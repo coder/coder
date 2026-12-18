@@ -7,7 +7,6 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/golang-jwt/jwt/v4"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 	"golang.org/x/xerrors"
@@ -31,13 +30,13 @@ func TestParseGroupClaims(t *testing.T) {
 	t.Run("EmptyConfig", func(t *testing.T) {
 		t.Parallel()
 
-		s := idpsync.NewAGPLSync(slogtest.Make(t, &slogtest.Options{}),
+		s := idpsync.NewAGPLSync(&coderdtest.FakeAuthorizer{}, slogtest.Make(t, &slogtest.Options{}),
 			runtimeconfig.NewManager(),
 			idpsync.DeploymentSyncSettings{})
 
 		ctx := testutil.Context(t, testutil.WaitMedium)
 
-		params, err := s.ParseGroupClaims(ctx, jwt.MapClaims{})
+		params, err := s.ParseGroupClaims(ctx, map[string]any{})
 		require.Nil(t, err)
 
 		require.False(t, params.SyncEntitled)
@@ -46,7 +45,7 @@ func TestParseGroupClaims(t *testing.T) {
 	t.Run("NotInAllowList", func(t *testing.T) {
 		t.Parallel()
 
-		s := idpsync.NewAGPLSync(slogtest.Make(t, &slogtest.Options{}),
+		s := idpsync.NewAGPLSync(&coderdtest.FakeAuthorizer{}, slogtest.Make(t, &slogtest.Options{}),
 			runtimeconfig.NewManager(),
 			idpsync.DeploymentSyncSettings{
 				GroupField: "groups",
@@ -58,14 +57,14 @@ func TestParseGroupClaims(t *testing.T) {
 		ctx := testutil.Context(t, testutil.WaitMedium)
 
 		// Invalid group
-		_, err := s.ParseGroupClaims(ctx, jwt.MapClaims{
+		_, err := s.ParseGroupClaims(ctx, map[string]any{
 			"groups": []string{"bar"},
 		})
 		require.NotNil(t, err)
 		require.Equal(t, 403, err.Code)
 
 		// No groups
-		_, err = s.ParseGroupClaims(ctx, jwt.MapClaims{})
+		_, err = s.ParseGroupClaims(ctx, map[string]any{})
 		require.NotNil(t, err)
 		require.Equal(t, 403, err.Code)
 	})
@@ -73,7 +72,7 @@ func TestParseGroupClaims(t *testing.T) {
 	t.Run("InAllowList", func(t *testing.T) {
 		t.Parallel()
 
-		s := idpsync.NewAGPLSync(slogtest.Make(t, &slogtest.Options{}),
+		s := idpsync.NewAGPLSync(&coderdtest.FakeAuthorizer{}, slogtest.Make(t, &slogtest.Options{}),
 			runtimeconfig.NewManager(),
 			idpsync.DeploymentSyncSettings{
 				GroupField: "groups",
@@ -84,7 +83,7 @@ func TestParseGroupClaims(t *testing.T) {
 
 		ctx := testutil.Context(t, testutil.WaitMedium)
 
-		claims := jwt.MapClaims{
+		claims := map[string]any{
 			"groups": []string{"foo", "bar"},
 		}
 		params, err := s.ParseGroupClaims(ctx, claims)
@@ -97,7 +96,7 @@ func TestParseGroupClaims(t *testing.T) {
 func TestGroupSyncTable(t *testing.T) {
 	t.Parallel()
 
-	userClaims := jwt.MapClaims{
+	userClaims := map[string]any{
 		"groups": []string{
 			"foo", "bar", "baz",
 			"create-bar", "create-baz",
@@ -278,7 +277,7 @@ func TestGroupSyncTable(t *testing.T) {
 		t.Run(tc.Name, func(t *testing.T) {
 			db, _ := dbtestutil.NewDB(t)
 			manager := runtimeconfig.NewManager()
-			s := idpsync.NewAGPLSync(slogtest.Make(t, &slogtest.Options{}),
+			s := idpsync.NewAGPLSync(&coderdtest.FakeAuthorizer{}, slogtest.Make(t, &slogtest.Options{}),
 				manager,
 				idpsync.DeploymentSyncSettings{
 					GroupField: "groups",
@@ -318,7 +317,7 @@ func TestGroupSyncTable(t *testing.T) {
 	t.Run("AllTogether", func(t *testing.T) {
 		db, _ := dbtestutil.NewDB(t)
 		manager := runtimeconfig.NewManager()
-		s := idpsync.NewAGPLSync(slogtest.Make(t, &slogtest.Options{}),
+		s := idpsync.NewAGPLSync(&coderdtest.FakeAuthorizer{}, slogtest.Make(t, &slogtest.Options{}),
 			manager,
 			// Also sync the default org!
 			idpsync.DeploymentSyncSettings{
@@ -400,7 +399,7 @@ func TestSyncDisabled(t *testing.T) {
 
 	db, _ := dbtestutil.NewDB(t)
 	manager := runtimeconfig.NewManager()
-	s := idpsync.NewAGPLSync(slogtest.Make(t, &slogtest.Options{}),
+	s := idpsync.NewAGPLSync(&coderdtest.FakeAuthorizer{}, slogtest.Make(t, &slogtest.Options{}),
 		manager,
 		idpsync.DeploymentSyncSettings{},
 	)
@@ -438,7 +437,7 @@ func TestSyncDisabled(t *testing.T) {
 	// Do the group sync!
 	err := s.SyncGroups(ctx, db, user, idpsync.GroupParams{
 		SyncEntitled: false,
-		MergedClaims: jwt.MapClaims{
+		MergedClaims: map[string]any{
 			"groups": []string{"baz", "bop"},
 		},
 	})
@@ -570,7 +569,7 @@ func TestSyncGroupsOutsideOrganization(t *testing.T) {
 			db, _ := dbtestutil.NewDB(t)
 			ctx := testutil.Context(t, testutil.WaitMedium)
 			sink := testutil.NewFakeSink(t)
-			s := idpsync.NewAGPLSync(sink.Logger(), runtimeconfig.NewManager(), idpsync.DeploymentSyncSettings{})
+			s := idpsync.NewAGPLSync(&coderdtest.FakeAuthorizer{}, sink.Logger(), runtimeconfig.NewManager(), idpsync.DeploymentSyncSettings{})
 			user := dbgen.User(t, db, database.User{})
 
 			var mappingA map[string][]uuid.UUID
@@ -600,7 +599,7 @@ func TestSyncGroupsOutsideOrganization(t *testing.T) {
 
 			err := s.SyncGroups(ctx, db, user, idpsync.GroupParams{
 				SyncEntitled: true,
-				MergedClaims: jwt.MapClaims{"groups": []string{"x"}},
+				MergedClaims: map[string]any{"groups": []string{"x"}},
 			})
 			require.NoError(t, err)
 
@@ -769,7 +768,7 @@ func TestApplyGroupDifference(t *testing.T) {
 				}
 			}
 
-			s := idpsync.NewAGPLSync(slogtest.Make(t, &slogtest.Options{}), mgr, idpsync.FromDeploymentValues(coderdtest.DeploymentValues(t)))
+			s := idpsync.NewAGPLSync(&coderdtest.FakeAuthorizer{}, slogtest.Make(t, &slogtest.Options{}), mgr, idpsync.FromDeploymentValues(coderdtest.DeploymentValues(t)))
 			err = s.ApplyGroupDifference(context.Background(), db, user, tc.Add, tc.Remove)
 			require.NoError(t, err)
 

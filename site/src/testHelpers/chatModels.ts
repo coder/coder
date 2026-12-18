@@ -4,10 +4,11 @@ import type {
 	ChatModelProviderDescriptor,
 	ChatPersonalModelOverride,
 	ChatProviderConfig,
+	OrganizationChatModelsResponse,
 	UserChatPersonalModelOverridesResponse,
 } from "#/api/typesGenerated";
 import type { ModelSelectorOption } from "#/modules/aiModels/ModelSelector";
-import { MOCK_TIMESTAMP } from "./chatEntities";
+import { MOCK_TIMESTAMP, MockChat } from "./chatEntities";
 import { MockDefaultOrganization } from "./entities";
 
 export const MockChatModel: ChatModel = {
@@ -78,6 +79,7 @@ export const MockPersonalReasoningChatModel: ChatModel = {
 		reasoning_effort: { default: "medium", max: "high" },
 	},
 	reasoning_efforts: ["none", "minimal", "low", "medium", "high"],
+	default_reasoning_effort: "medium",
 };
 
 export const MockPersonalModelOptions: ModelSelectorOption[] = [
@@ -133,6 +135,54 @@ export const MockChatModelProviderDescriptor: ChatModelProviderDescriptor = {
 	has_effective_api_key: true,
 	allow_user_api_key: false,
 	available: true,
+};
+
+/** The default chat model supports changing reasoning effort during an edit. */
+export const MockChatReasoningModelCatalog: OrganizationChatModelsResponse = {
+	models: [
+		{
+			...MockChatModel,
+			id: MockChat.last_model_config_id,
+			organization_id: MockChat.organization_id,
+			model: "gpt-4o",
+			display_name: "GPT-4o",
+			is_default: true,
+			model_config: {
+				reasoning_effort: { default: "medium", max: "high" },
+			},
+			reasoning_efforts: ["low", "medium", "high"],
+			default_reasoning_effort: "medium",
+			created_at: "2026-02-18T00:00:00.000Z",
+			updated_at: "2026-02-18T00:00:00.000Z",
+		},
+	],
+	providers: [MockChatModelProviderDescriptor],
+	unsupported_providers: [],
+};
+
+/** A stale model must fall back to the enabled model, not the disabled default. */
+export const MockChatRecoveryModelCatalog: OrganizationChatModelsResponse = {
+	...MockChatReasoningModelCatalog,
+	models: [
+		{
+			...MockChatModel,
+			id: "disabled-default-model-config",
+			organization_id: MockChat.organization_id,
+			model: "gpt-4o",
+			display_name: "Disabled local default",
+			enabled: false,
+			is_default: true,
+		},
+		{
+			...MockChatModel,
+			id: "recovery-model-config",
+			organization_id: MockChat.organization_id,
+			model: "gpt-4.1",
+			display_name: "Usable local model",
+			enabled: true,
+			is_default: false,
+		},
+	],
 };
 
 const unsetChatPersonalModelOverride = (

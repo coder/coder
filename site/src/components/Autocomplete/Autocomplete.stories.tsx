@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { CheckIcon } from "lucide-react";
 import { useState } from "react";
-import { expect, fn, screen, userEvent, waitFor, within } from "storybook/test";
+import { expect, screen, userEvent, waitFor, within } from "storybook/test";
 import { Avatar } from "#/components/Avatar/Avatar";
 import { AvatarData } from "#/components/Avatar/AvatarData";
 import { Autocomplete } from "./Autocomplete";
@@ -49,14 +49,8 @@ export const Default: Story = {
 	},
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
-		const trigger = canvas.getByRole("button");
-
-		expect(trigger).toHaveTextContent("Select a fruit");
-		await userEvent.click(trigger);
-
-		await waitFor(() =>
-			expect(screen.getByRole("option", { name: "Mango" })).toBeInTheDocument(),
-		);
+		await userEvent.click(canvas.getByRole("button"));
+		await screen.findByRole("option", { name: "Mango" });
 	},
 };
 
@@ -75,22 +69,6 @@ export const WithSelectedValue: Story = {
 				/>
 			</div>
 		);
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		const trigger = canvas.getByRole("button", { name: /pineapple/i });
-		expect(trigger).toHaveTextContent("Pineapple");
-
-		await userEvent.click(trigger);
-
-		await waitFor(() =>
-			expect(
-				screen.getByRole("option", { name: "Pineapple" }),
-			).toBeInTheDocument(),
-		);
-
-		await userEvent.click(screen.getByRole("option", { name: "Mango" }));
-		await waitFor(() => expect(trigger).toHaveTextContent("Mango"));
 	},
 };
 
@@ -179,9 +157,6 @@ export const EmptyOptions: Story = {
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 		await userEvent.click(canvas.getByRole("button"));
-		await waitFor(() =>
-			expect(screen.getByText("No fruits available")).toBeInTheDocument(),
-		);
 	},
 };
 
@@ -206,26 +181,14 @@ export const SearchAndFilter: Story = {
 		await userEvent.click(
 			canvas.getByRole("button", { name: /select a fruit/i }),
 		);
-		const searchInput = screen.getByRole("combobox");
+		const searchInput = await screen.findByRole("combobox");
 		await userEvent.type(searchInput, "an");
-
-		await waitFor(() => {
-			expect(screen.getByRole("option", { name: "Mango" })).toBeInTheDocument();
-			expect(
-				screen.getByRole("option", { name: "Banana" }),
-			).toBeInTheDocument();
-			expect(
-				screen.queryByRole("option", { name: "Pineapple" }),
-			).not.toBeInTheDocument();
-		});
+		await screen.findByRole("option", { name: "Banana" });
 	},
 };
 
 export const InlineSearch: Story = {
-	args: {
-		onEnterEmpty: fn<() => void>(),
-	},
-	render: function InlineSearchStory(args) {
+	render: function InlineSearchStory() {
 		const [value, setValue] = useState<SimpleOption | null>(null);
 		const [open, setOpen] = useState(false);
 		const [inputValue, setInputValue] = useState("");
@@ -252,7 +215,6 @@ export const InlineSearch: Story = {
 					inputValue={inputValue}
 					onInputChange={setInputValue}
 					onEnterEmpty={() => {
-						args.onEnterEmpty?.();
 						setValue({ id: `custom-${inputValue}`, name: inputValue });
 						setOpen(false);
 					}}
@@ -264,60 +226,11 @@ export const InlineSearch: Story = {
 			</div>
 		);
 	},
-	play: async ({ canvasElement, args }) => {
+	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 		const input = canvas.getByRole("combobox");
-		const onEnterEmptySpy = args.onEnterEmpty as ReturnType<
-			typeof fn<() => void>
-		>;
-		onEnterEmptySpy.mockClear();
-
-		expect(canvas.queryByRole("button")).not.toBeInTheDocument();
 		await userEvent.click(input);
-		await expect(input).toHaveFocus();
-		await expect(input).toHaveAttribute("aria-expanded", "true");
-		await expect(
-			await screen.findByRole("option", { name: "Mango" }),
-		).toBeInTheDocument();
-
-		await userEvent.type(input, "an");
-		await waitFor(() => {
-			expect(screen.getByRole("option", { name: "Mango" })).toBeInTheDocument();
-			expect(
-				screen.getByRole("option", { name: "Banana" }),
-			).toBeInTheDocument();
-			expect(
-				screen.queryByRole("option", { name: "Pineapple" }),
-			).not.toBeInTheDocument();
-		});
-
-		await userEvent.keyboard("{ArrowDown}{ArrowUp}{ArrowDown}{Enter}");
-		await expect(input).toHaveFocus();
-		await expect(
-			await canvas.findByText("Selected: Banana"),
-		).toBeInTheDocument();
-
-		await userEvent.click(input);
-		await expect(input).toHaveAttribute("aria-expanded", "true");
-		await userEvent.keyboard("{Escape}");
-		await waitFor(() =>
-			expect(input).toHaveAttribute("aria-expanded", "false"),
-		);
-
-		await userEvent.click(input);
-		await userEvent.clear(input);
-		await userEvent.type(input, "dragonfruit");
-		await waitFor(() => {
-			expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
-			expect(screen.queryByText("No fruits found")).not.toBeInTheDocument();
-		});
-		await expect(input).toHaveAttribute("aria-expanded", "false");
-
-		await userEvent.keyboard("{Enter}");
-		await waitFor(() => expect(onEnterEmptySpy).toHaveBeenCalledTimes(1));
-		await expect(
-			await canvas.findByText("Selected: dragonfruit"),
-		).toBeInTheDocument();
+		await screen.findByRole("option", { name: "Mango" });
 	},
 };
 

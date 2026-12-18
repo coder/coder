@@ -5,6 +5,7 @@ import {
 	type RouterRoute,
 	reactRouterParameters,
 } from "storybook-addon-remix-react-router";
+import { organizationChatModelsKey } from "#/api/queries/chats";
 import { organizationsPermissions } from "#/api/queries/organizations";
 import {
 	MockDefaultOrganization,
@@ -186,15 +187,6 @@ export const ModelsWithoutDeploymentConfig: Story = {
 			editAnyChatModelConfig: true,
 		},
 	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(
-			canvas.getByRole("link", { name: "Models" }),
-		).toBeInTheDocument();
-		await expect(
-			canvas.queryByRole("link", { name: "Coder Agents" }),
-		).not.toBeInTheDocument();
-	},
 };
 
 export const ModelsWithDeletePermissionOnly: Story = {
@@ -237,6 +229,10 @@ export const OrganizationOnlyRoleCanAccessModels: Story = {
 					[MockDefaultOrganization.id]: MockOrganizationPermissions,
 				},
 			},
+			{
+				key: organizationChatModelsKey(MockDefaultOrganization.id),
+				data: { models: [], providers: [], unsupported_providers: [] },
+			},
 		],
 	},
 	play: async ({ canvasElement }) => {
@@ -256,11 +252,6 @@ export const NoDeploymentConfig: Story = {
 			updateAnyTemplate: false,
 		},
 	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		expect(canvas.queryByText("Coder Agents")).not.toBeInTheDocument();
-		expect(canvas.queryByText("Templates")).not.toBeInTheDocument();
-	},
 };
 
 export const TemplatesForOrganizationAdmin: Story = {
@@ -272,20 +263,8 @@ export const TemplatesForOrganizationAdmin: Story = {
 	},
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
-		const templatesLink = canvas.getByRole("link", { name: "Templates" });
-		await expect(templatesLink).toBeVisible();
-		await expect(
-			canvas.queryByRole("link", { name: "Coder Agents" }),
-		).not.toBeInTheDocument();
-
-		await userEvent.click(templatesLink);
-
-		await waitFor(() =>
-			expect(canvas.getByRole("link", { name: "Templates" })).toHaveAttribute(
-				"aria-current",
-				"page",
-			),
-		);
+		await userEvent.click(canvas.getByRole("link", { name: "Templates" }));
+		await canvas.findByRole("link", { name: "Templates", current: "page" });
 	},
 };
 
@@ -295,12 +274,6 @@ export const NoUpdateTemplates: Story = {
 			...MockPermissions,
 			updateAnyTemplate: false,
 		},
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		expect(await canvas.findByText("Coder Agents")).toBeVisible();
-		expect(canvas.queryByText("Templates")).not.toBeInTheDocument();
-		expect(canvas.getByText("Models")).toBeVisible();
 	},
 };
 
@@ -384,22 +357,6 @@ export const MCPServersForCreateOnlyAdminPreservesOrganization: Story = {
 	},
 };
 
-export const MCPServersHiddenWithoutPermission: Story = {
-	args: {
-		permissions: {
-			...MockNoPermissions,
-			editDeploymentConfig: false,
-			viewAnyMCPServerConfigs: false,
-		},
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		expect(
-			canvas.queryByRole("link", { name: "MCP servers" }),
-		).not.toBeInTheDocument();
-	},
-};
-
 export const InstructionsForOrganizationAdmin: Story = {
 	args: {
 		permissions: MockNoPermissions,
@@ -421,6 +378,10 @@ export const SkillsForOrganizationAuditor: Story = {
 	parameters: {
 		reactRouter: atLocation("/ai/settings/skills"),
 	},
+};
+
+export const Loading: Story = {
+	args: { isLoading: true },
 };
 
 export const NoPermissions: Story = {

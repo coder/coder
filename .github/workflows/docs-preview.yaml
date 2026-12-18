@@ -29,8 +29,9 @@
 name: docs-preview
 
 on:
-  # Called with the caller's pull_request event, whose docs/** paths filter
-  # (minus docs/.style/**, contributor tooling that never deploys) applies.
+  # Called with the caller's pull_request event, whose paths filter applies:
+  # docs/** (minus docs/.style/**, contributor tooling that never deploys)
+  # and coderd/apidoc/swagger.json, the API reference's source.
   workflow_call:
     inputs:
       short_sha:

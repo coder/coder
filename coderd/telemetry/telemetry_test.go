@@ -22,6 +22,7 @@ import (
 
 	"github.com/coder/coder/v2/buildinfo"
 	"github.com/coder/coder/v2/coderd/boundaryusage"
+	"github.com/coder/coder/v2/coderd/coderdtest"
 	"github.com/coder/coder/v2/coderd/database"
 	"github.com/coder/coder/v2/coderd/database/dbgen"
 	"github.com/coder/coder/v2/coderd/database/dbmock"
@@ -290,6 +291,13 @@ func TestTelemetry(t *testing.T) {
 		require.Len(t, snapshot.WorkspaceProxies, 1)
 		require.Len(t, snapshot.WorkspaceModules, 1)
 		require.Len(t, snapshot.Organizations, 1)
+		// The test database was migrated from empty, which left one attempt.
+		require.Len(t, snapshot.DatabaseMigrationAttempts, 1)
+		attempt := snapshot.DatabaseMigrationAttempts[0]
+		require.NotNil(t, attempt.TransactionStatus)
+		require.Equal(t, "committed", *attempt.TransactionStatus)
+		require.Len(t, snapshot.DatabaseMigrationVersions, int(attempt.Applied))
+		require.Equal(t, attempt.ID, snapshot.DatabaseMigrationVersions[0].AttemptID)
 		telemetryItemKeys := slice.Convert(snapshot.TelemetryItems, func(item telemetry.TelemetryItem) string {
 			return item.Key
 		})
@@ -513,7 +521,7 @@ func TestTelemetry(t *testing.T) {
 		// 3. Org sync settings set in runtime config
 		org, err := db.GetDefaultOrganization(ctx)
 		require.NoError(t, err)
-		sync := idpsync.NewAGPLSync(testutil.Logger(t), runtimeconfig.NewManager(), idpsync.DeploymentSyncSettings{})
+		sync := idpsync.NewAGPLSync(&coderdtest.FakeAuthorizer{}, testutil.Logger(t), runtimeconfig.NewManager(), idpsync.DeploymentSyncSettings{})
 		err = sync.UpdateOrganizationSyncSettings(ctx, db, idpsync.OrganizationSyncSettings{
 			Field: "organizations",
 			Mapping: map[string][]uuid.UUID{

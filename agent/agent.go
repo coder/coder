@@ -10,6 +10,8 @@ import (
 	"hash/fnv"
 	"io"
 	"maps"
+	"math"
+	"math/rand/v2"
 	"net"
 	"net/http"
 	"net/netip"
@@ -44,6 +46,7 @@ import (
 	"github.com/coder/coder/v2/agent/agentexec"
 	"github.com/coder/coder/v2/agent/agentfiles"
 	"github.com/coder/coder/v2/agent/agentgit"
+	"github.com/coder/coder/v2/agent/agentpreview"
 	"github.com/coder/coder/v2/agent/agentproc"
 	"github.com/coder/coder/v2/agent/agentscripts"
 	"github.com/coder/coder/v2/agent/agentsocket"
@@ -66,7 +69,6 @@ import (
 	"github.com/coder/coder/v2/tailnet"
 	tailnetproto "github.com/coder/coder/v2/tailnet/proto"
 	"github.com/coder/quartz"
-	"github.com/coder/retry"
 )
 
 const (
@@ -80,6 +82,19 @@ const (
 const (
 	EnvProcPrioMgmt = "CODER_PROC_PRIO_MGMT"
 	EnvProcOOMScore = "CODER_PROC_OOM_SCORE"
+)
+
+const (
+	// reconnectFloor and reconnectCeil bound the backoff between redials.
+	reconnectFloor = 100 * time.Millisecond
+	reconnectCeil  = 10 * time.Second
+	// reconnectJitter is the upper bound of the random delay added to every
+	// redial after the first.
+	reconnectJitter = time.Second
+	// reconnectStable is how long a connection must last before the next
+	// failure starts a new backoff. A connection that fails sooner, even
+	// after the manifest, keeps growing the backoff.
+	reconnectStable = reconnectCeil
 )
 
 var ErrAgentClosing = xerrors.New("agent is closing")
@@ -344,6 +359,7 @@ type agent struct {
 	filesAPI         *agentfiles.API
 	gitAPI           *agentgit.API
 	processAPI       *agentproc.API
+	previewAPI       *agentpreview.API
 	toolCalls        *agenttoolcall.Table
 	desktopAPI       *agentdesktop.API
 	mcpManager       *agentmcp.Manager
@@ -372,7 +388,7 @@ func (a *agent) TailnetConn() *tailnet.Conn {
 // entries. This preserves the "set it on the template" workflow
 // while the user-facing CLI for source CRUD ships in a
 // follow-up.
-func initialContextSources(cfg agentcontextconfig.Config, workingDir func() string) []agentcontext.Source {
+func initialContextSources(envInfo usershell.EnvInfoer, cfg agentcontextconfig.Config, workingDir func() string) []agentcontext.Source {
 	base := ""
 	if workingDir != nil {
 		base = workingDir()
@@ -390,13 +406,13 @@ func initialContextSources(cfg agentcontextconfig.Config, workingDir func() stri
 		seen[path] = struct{}{}
 		sources = append(sources, agentcontext.Source{Path: path})
 	}
-	for _, p := range agentcontextconfig.ResolvePaths(cfg.InstructionsDirs, base) {
+	for _, p := range agentcontextconfig.ResolvePaths(envInfo, cfg.InstructionsDirs, base) {
 		add(p)
 	}
-	for _, p := range agentcontextconfig.ResolvePaths(cfg.SkillsDirs, base) {
+	for _, p := range agentcontextconfig.ResolvePaths(envInfo, cfg.SkillsDirs, base) {
 		add(p)
 	}
-	for _, p := range agentcontextconfig.ResolvePaths(cfg.MCPConfigFiles, base) {
+	for _, p := range agentcontextconfig.ResolvePaths(envInfo, cfg.MCPConfigFiles, base) {
 		add(p)
 	}
 	return sources
@@ -439,6 +455,7 @@ func (a *agent) init() {
 	containerAPIOpts := []agentcontainers.Option{
 		agentcontainers.WithExecer(a.execer),
 		agentcontainers.WithCommandEnv(a.sshServer.CommandEnv),
+		agentcontainers.WithEnvInfo(a.envInfo),
 		agentcontainers.WithScriptLogger(func(logSourceID uuid.UUID) agentcontainers.ScriptLogger {
 			return a.logSender.GetScriptLogger(logSourceID)
 		}),
@@ -457,6 +474,7 @@ func (a *agent) init() {
 		return ""
 	}
 	a.processAPI = agentproc.NewAPI(a.logger.Named("processes"), a.execer, a.filesystem, pathStore, a.envInfo, a.updateCommandEnv, workingDirFn)
+	a.previewAPI = agentpreview.NewAPI(a.logger.Named("preview"))
 	a.toolCalls = agenttoolcall.New(a.clock, a.processAPI.CancelToolCall)
 	gitOpts := append([]agentgit.Option{agentgit.WithClock(a.clock), agentgit.WithExecer(a.execer)}, a.gitAPIOptions...)
 	a.gitAPI = agentgit.NewAPI(a.logger.Named("git"), pathStore, gitOpts...)
@@ -467,7 +485,7 @@ func (a *agent) init() {
 	a.mcpManager = agentmcp.NewManager(a.gracefulCtx, a.logger.Named("mcp"), a.execer, a.filesystem, a.envInfo, a.updateCommandEnv, workingDirFn)
 	a.acpManager = agentacp.NewManager(a.gracefulCtx, agentacp.Options{Logger: a.logger.Named("acp"), Clock: a.clock, Execer: a.execer, Filesystem: a.filesystem, EnvInfo: a.envInfo, UpdateEnv: a.updateCommandEnv, WorkingDir: workingDirFn})
 	a.acpAPI = agentacp.NewAPI(a.acpManager)
-	a.contextConfigAPI = agentcontextconfig.NewAPI(workingDirFn, a.contextConfig)
+	a.contextConfigAPI = agentcontextconfig.NewAPI(workingDirFn, a.contextConfig, agentcontextconfig.WithEnvInfo(a.envInfo))
 	a.mcpAPI = agentmcp.NewAPI(a.mcpManager)
 
 	// agentcontext.Manager is the new consolidated resolver,
@@ -478,8 +496,9 @@ func (a *agent) init() {
 	a.contextManager = agentcontext.NewManager(agentcontext.ManagerOptions{
 		Logger:         a.logger.Named("agentcontext"),
 		Clock:          a.clock,
+		EnvInfo:        a.envInfo,
 		WorkingDir:     workingDirFn,
-		InitialSources: initialContextSources(a.contextConfig, workingDirFn),
+		InitialSources: initialContextSources(a.envInfo, a.contextConfig, workingDirFn),
 		// The manager surfaces MCP servers and their tools as
 		// KindMCPServer resources by reading the shared MCP engine's
 		// catalog (a.mcpManager). That engine owns the single set of
@@ -520,7 +539,7 @@ func (a *agent) init() {
 		}
 	}()
 
-	go a.runLoop()
+	a.closeWaitGroup.Go(a.runLoop)
 }
 
 // initSocketServer initializes server that allows direct communication with a workspace agent using IPC.
@@ -570,9 +589,19 @@ func (a *agent) runLoop() {
 	// messages.
 	ctx := a.hardCtx
 	defer a.logger.Info(ctx, "agent main loop exited")
-	for retrier := retry.New(100*time.Millisecond, 10*time.Second); retrier.Wait(ctx); {
+	var backoff time.Duration
+	for attempt := 0; ; attempt++ {
+		if attempt > 0 && !a.waitReconnect(ctx, backoff) {
+			return
+		}
 		a.logger.Info(ctx, "connecting to coderd")
+		start := a.clock.Now()
 		err := a.run()
+		if a.clock.Since(start) >= reconnectStable {
+			backoff = 0
+		} else {
+			backoff = nextReconnectBackoff(backoff)
+		}
 		if err == nil {
 			continue
 		}
@@ -602,6 +631,27 @@ func (a *agent) runLoop() {
 		// is available in the logs.
 		a.logger.Flush(ctx)
 		a.logger.Warn(ctx, "run exited with error", slog.Error(err))
+	}
+}
+
+// nextReconnectBackoff grows the backoff by the golden ratio, within
+// [reconnectFloor, reconnectCeil].
+func nextReconnectBackoff(d time.Duration) time.Duration {
+	return min(max(time.Duration(float64(d)*math.Phi), reconnectFloor), reconnectCeil)
+}
+
+// waitReconnect waits for the backoff plus a random time up to reconnectJitter,
+// so that agents that lost the same replica do not redial together. It returns
+// false if ctx ends first.
+func (a *agent) waitReconnect(ctx context.Context, backoff time.Duration) bool {
+	//nolint:gosec // Jitter does not need cryptographic randomness.
+	timer := a.clock.NewTimer(backoff+rand.N(reconnectJitter), "agent", "reconnect")
+	defer timer.Stop()
+	select {
+	case <-timer.C:
+		return ctx.Err() == nil
+	case <-ctx.Done():
+		return false
 	}
 }
 
@@ -1256,7 +1306,7 @@ func (a *agent) handleManifest(manifestOK *checkpoint) func(ctx context.Context,
 			return xerrors.Errorf("expand directory: %w", err)
 		}
 		// Normalize all devcontainer paths by making them absolute.
-		manifest.Devcontainers = agentcontainers.ExpandAllDevcontainerPaths(a.logger, a.expandPathToAbs, manifest.Devcontainers)
+		manifest.Devcontainers = agentcontainers.ExpandAllDevcontainerPaths(a.logger, a.envInfo, a.expandPathToAbs, manifest.Devcontainers)
 		subsys, err := agentsdk.ProtoFromSubsystems(a.subsystems)
 		if err != nil {
 			a.logger.Critical(ctx, "failed to convert subsystems", slog.Error(err))
@@ -1287,7 +1337,7 @@ func (a *agent) handleManifest(manifestOK *checkpoint) func(ctx context.Context,
 		// event. The Trigger result is handled by the Manager.Run
 		// loop, which respects gracefulCtx cancellation during
 		// shutdown.
-		a.contextManager.SeedSources(initialContextSources(a.contextConfig, func() string {
+		a.contextManager.SeedSources(initialContextSources(a.envInfo, a.contextConfig, func() string {
 			return manifest.Directory
 		}))
 		a.contextManager.Trigger()
@@ -2298,6 +2348,8 @@ func (a *agent) Close() error {
 		a.logger.Error(a.hardCtx, "container API close", slog.Error(err))
 	}
 
+	a.previewAPI.Close()
+
 	if err := a.processAPI.Close(); err != nil {
 		a.logger.Error(a.hardCtx, "process API close", slog.Error(err))
 	}
@@ -2391,10 +2443,9 @@ lifecycleWaitLoop:
 	return nil
 }
 
-// expandPathToAbs converts a path to an absolute path. It primarily resolves
-// the home directory and any environment variables that may be set. The home
-// directory is resolved through the agent's EnvInfoer so the injected
-// environment is honored.
+// expandPathToAbs converts a path to an absolute path. It resolves the home
+// directory and environment variables through the agent's EnvInfoer so the
+// injected environment is honored.
 func (a *agent) expandPathToAbs(path string) (string, error) {
 	if path == "" {
 		return "", nil
@@ -2406,7 +2457,7 @@ func (a *agent) expandPathToAbs(path string) (string, error) {
 		}
 		path = filepath.Join(home, path[1:])
 	}
-	path = os.ExpandEnv(path)
+	path = usershell.ExpandEnv(a.envInfo, path)
 
 	if !filepath.IsAbs(path) {
 		home, err := a.envInfo.HomeDir()

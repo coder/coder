@@ -168,53 +168,38 @@ WHERE
 	-- Optionally include deleted workspaces
 	workspaces.deleted = @deleted
 	AND CASE
-		WHEN @status :: text != '' THEN
-			CASE
-			    -- Some workspace specific status refer to the transition
-			    -- type. By default, the standard provisioner job status
-			    -- search strings are supported.
-			    -- 'running' states
-				WHEN @status = 'starting' THEN
-				    latest_build.job_status = 'running'::provisioner_job_status AND
-					latest_build.transition = 'start'::workspace_transition
-				WHEN @status = 'stopping' THEN
-					latest_build.job_status = 'running'::provisioner_job_status AND
-					latest_build.transition = 'stop'::workspace_transition
-				WHEN @status = 'deleting' THEN
-					latest_build.job_status = 'running' AND
-					latest_build.transition = 'delete'::workspace_transition
-
-			    -- 'succeeded' states
-			    WHEN @status = 'deleted' THEN
-			    	latest_build.job_status = 'succeeded'::provisioner_job_status AND
-			    	latest_build.transition = 'delete'::workspace_transition
-				WHEN @status = 'stopped' THEN
-					latest_build.job_status = 'succeeded'::provisioner_job_status AND
-					latest_build.transition = 'stop'::workspace_transition
-				WHEN @status = 'started' THEN
-					latest_build.job_status = 'succeeded'::provisioner_job_status AND
-					latest_build.transition = 'start'::workspace_transition
-
-			    -- Special case where the provisioner status and workspace status
-			    -- differ. A workspace is "running" if the job is "succeeded" and
-			    -- the transition is "start". This is because a workspace starts
-			    -- running when a job is complete.
-			    WHEN @status = 'running' THEN
-					latest_build.job_status = 'succeeded'::provisioner_job_status AND
-					latest_build.transition = 'start'::workspace_transition
-
-				WHEN @status != '' THEN
-				    -- By default just match the job status exactly
-			    	latest_build.job_status = @status::provisioner_job_status
-				ELSE
-					true
-			END
+		WHEN array_length(@statuses :: text[], 1) > 0 THEN
+			-- Mirrors codersdk.ConvertWorkspaceStatus.
+			(CASE latest_build.job_status
+				WHEN 'running' THEN
+					CASE latest_build.transition
+						WHEN 'start' THEN 'starting'
+						WHEN 'stop' THEN 'stopping'
+						WHEN 'delete' THEN 'deleting'
+					END
+				-- A workspace is "running" once its start job has succeeded.
+				WHEN 'succeeded' THEN
+					CASE latest_build.transition
+						WHEN 'start' THEN 'running'
+						WHEN 'stop' THEN 'stopped'
+						WHEN 'delete' THEN 'deleted'
+					END
+				ELSE latest_build.job_status::text
+			END) = ANY(@statuses :: text[])
 		ELSE true
 	END
-	-- Filter by owner_id
+	-- Filter by owner_id or owner_usernames (lowercase). When both are set, a
+	-- workspace owned by any of them matches.
 	AND CASE
-		WHEN @owner_id :: uuid != '00000000-0000-0000-0000-000000000000'::uuid THEN
+		-- Plain equality keeps the planner's row estimate for owner:me.
+		WHEN @owner_id :: uuid != '00000000-0000-0000-0000-000000000000'::uuid
+			AND array_length(@owner_usernames :: text[], 1) IS NULL THEN
 			workspaces.owner_id = @owner_id
+		WHEN array_length(@owner_usernames :: text[], 1) > 0 THEN
+			workspaces.owner_id = ANY(array_append(
+				ARRAY(SELECT id FROM users WHERE lower(users.username) = ANY(@owner_usernames) AND deleted = false),
+				@owner_id
+			))
 		ELSE true
 	END
   	-- Filter by organization_id
@@ -257,18 +242,12 @@ WHERE
 		ELSE true
 	END
 
-	-- Filter by owner_name
-	AND CASE
-		WHEN @owner_username :: text != '' THEN
-			workspaces.owner_id = (SELECT id FROM users WHERE lower(users.username) = lower(@owner_username) AND deleted = false)
-		ELSE true
-	END
-	-- Filter by template_name
+	-- Filter by template_names (lowercase)
 	-- There can be more than 1 template with the same name across organizations.
 	-- Use the organization filter to restrict to 1 org if needed.
 	AND CASE
-		WHEN @template_name :: text != '' THEN
-			workspaces.template_id = ANY(SELECT id FROM templates WHERE lower(name) = lower(@template_name) AND deleted = false)
+		WHEN array_length(@template_names :: text[], 1) > 0 THEN
+			workspaces.template_id = ANY(SELECT id FROM templates WHERE lower(name) = ANY(@template_names) AND deleted = false)
 		ELSE true
 	END
 	-- Filter by template_ids

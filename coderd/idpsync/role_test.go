@@ -3,30 +3,120 @@ package idpsync_test
 import (
 	"context"
 	"encoding/json"
+	"net/http"
 	"slices"
 	"testing"
 
-	"github.com/golang-jwt/jwt/v4"
 	"github.com/google/uuid"
+	"github.com/prometheus/client_golang/prometheus"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 
 	"cdr.dev/slog/v3/sloggers/slogtest"
+	"github.com/coder/coder/v2/coderd/coderdtest"
 	"github.com/coder/coder/v2/coderd/database"
+	"github.com/coder/coder/v2/coderd/database/dbauthz"
 	"github.com/coder/coder/v2/coderd/database/dbgen"
 	"github.com/coder/coder/v2/coderd/database/dbmock"
 	"github.com/coder/coder/v2/coderd/database/dbtestutil"
 	"github.com/coder/coder/v2/coderd/idpsync"
 	"github.com/coder/coder/v2/coderd/rbac"
+	"github.com/coder/coder/v2/coderd/rbac/policy"
 	"github.com/coder/coder/v2/coderd/runtimeconfig"
+	"github.com/coder/coder/v2/codersdk"
 	"github.com/coder/coder/v2/testutil"
 )
+
+func TestRoleSyncRequiresSettingsPermission(t *testing.T) {
+	t.Parallel()
+
+	db, _ := dbtestutil.NewDB(t)
+	auth := rbac.NewAuthorizer(prometheus.NewRegistry())
+	s := idpsync.NewAGPLSync(auth, slogtest.Make(t, nil), runtimeconfig.NewManager(), idpsync.DeploymentSyncSettings{})
+	ctx := dbauthz.As(testutil.Context(t, testutil.WaitLong), rbac.Subject{
+		ID: uuid.NewString(), Scope: rbac.ScopeAll, Roles: rbac.RoleIdentifiers{rbac.RoleMember()},
+	})
+	// A no-op requires settings permission even when there are no roles to check.
+	_, _, err := s.UpdateRoleSyncSettings(ctx, uuid.New(), db, codersdk.RoleSyncSettings{})
+	denied := idpsync.IsHTTPError(err)
+	require.NotNil(t, denied, "%v", err)
+	require.Equal(t, http.StatusForbidden, denied.Code)
+}
+
+func TestRoleSyncDeniedMappingPreservesAuditSnapshot(t *testing.T) {
+	t.Parallel()
+
+	db, _ := dbtestutil.NewDB(t)
+	auth := rbac.NewAuthorizer(prometheus.NewRegistry())
+	s := idpsync.NewAGPLSync(auth, slogtest.Make(t, nil), runtimeconfig.NewManager(), idpsync.DeploymentSyncSettings{})
+	orgID := uuid.New()
+	initial := idpsync.RoleSyncSettings{Field: "roles", Mapping: map[string][]string{"team": {rbac.RoleOrgMember()}}}
+	SetupOrganization(t, s, db, dbgen.User(t, db, database.User{}), orgID, orgSetupDefinition{RoleSettings: &initial})
+	ctx := dbauthz.As(testutil.Context(t, testutil.WaitLong), rbac.Subject{
+		ID: uuid.NewString(), Scope: rbac.ScopeAll, Roles: rbac.RoleIdentifiers{rbac.RoleUserAdmin()},
+	})
+	old, _, err := s.UpdateRoleSyncMapping(ctx, orgID, db, codersdk.PatchRoleIDPSyncMappingRequest{
+		Add: []codersdk.IDPSyncMapping[string]{{Given: "team", Gets: rbac.RoleOrgAdmin()}},
+	})
+	denied := idpsync.IsHTTPError(err)
+	require.NotNil(t, denied, "%v", err)
+	require.Equal(t, http.StatusForbidden, denied.Code)
+	require.Equal(t, initial, old)
+	stored, err := s.RoleSyncSettings(ctx, orgID, db)
+	require.NoError(t, err)
+	require.Equal(t, initial, *stored)
+}
+
+func TestRoleSyncRemoveMappingRestoresAdmin(t *testing.T) {
+	t.Parallel()
+
+	db, _ := dbtestutil.NewDB(t)
+	auth := rbac.NewAuthorizer(prometheus.NewRegistry())
+	s := idpsync.NewAGPLSync(auth, slogtest.Make(t, nil), runtimeconfig.NewManager(), idpsync.DeploymentSyncSettings{})
+	orgID := uuid.New()
+	user := dbgen.User(t, db, database.User{RBACRoles: []string{rbac.RoleUserAdmin().Name}})
+	old := idpsync.RoleSyncSettings{
+		Field:   "roles",
+		Mapping: map[string][]string{rbac.RoleOrgAdmin(): {rbac.RoleOrgMember()}},
+	}
+	SetupOrganization(t, s, db, user, orgID, orgSetupDefinition{RoleSettings: &old})
+	actor := rbac.Subject{
+		ID: user.ID.String(), Scope: rbac.ScopeAll,
+		Roles: rbac.RoleIdentifiers{rbac.RoleMember(), rbac.RoleUserAdmin()},
+	}
+	ctx := dbauthz.As(testutil.Context(t, testutil.WaitLong), actor)
+	syncRoles := func() []string {
+		t.Helper()
+		err := s.SyncRoles(ctx, db, user, idpsync.RoleParams{
+			SyncEntitled: true,
+			MergedClaims: map[string]any{"roles": []string{rbac.RoleOrgAdmin()}},
+		})
+		require.NoError(t, err)
+		members, err := db.OrganizationMembers(ctx, database.OrganizationMembersParams{OrganizationID: orgID, UserID: user.ID})
+		require.NoError(t, err)
+		require.Len(t, members, 1)
+		return members[0].OrganizationMember.Roles
+	}
+	require.NotContains(t, syncRoles(), rbac.RoleOrgAdmin())
+
+	// The explicit diff only removes organization-member. The missing key
+	// lets the same claim pass through as organization-admin on the next sync.
+	require.NoError(t, auth.Authorize(ctx, actor, policy.ActionUpdate, rbac.ResourceIdpsyncSettings.InOrg(orgID)))
+	require.False(t, rbac.CanAssignRole(actor.Roles, rbac.ScopedRoleOrgAdmin(orgID)))
+	_, _, err := s.UpdateRoleSyncSettings(ctx, orgID, db, codersdk.RoleSyncSettings{Field: old.Field})
+	if err != nil {
+		denied := idpsync.IsHTTPError(err)
+		require.NotNil(t, denied, "%v", err)
+		require.Equal(t, http.StatusForbidden, denied.Code)
+	}
+	require.NotContains(t, syncRoles(), rbac.RoleOrgAdmin())
+}
 
 //nolint:paralleltest, tparallel
 func TestRoleSyncTable(t *testing.T) {
 	t.Parallel()
 
-	userClaims := jwt.MapClaims{
+	userClaims := map[string]any{
 		"roles": []string{
 			"foo", "bar", "baz",
 			"create-bar", "create-baz",
@@ -231,7 +321,7 @@ func TestRoleSyncTable(t *testing.T) {
 		t.Run(tc.Name, func(t *testing.T) {
 			db, _ := dbtestutil.NewDB(t)
 			manager := runtimeconfig.NewManager()
-			s := idpsync.NewAGPLSync(slogtest.Make(t, &slogtest.Options{
+			s := idpsync.NewAGPLSync(&coderdtest.FakeAuthorizer{}, slogtest.Make(t, &slogtest.Options{
 				IgnoreErrors: true,
 			}),
 				manager,
@@ -265,7 +355,7 @@ func TestRoleSyncTable(t *testing.T) {
 	t.Run("AllTogether", func(t *testing.T) {
 		db, _ := dbtestutil.NewDB(t)
 		manager := runtimeconfig.NewManager()
-		s := idpsync.NewAGPLSync(slogtest.Make(t, &slogtest.Options{
+		s := idpsync.NewAGPLSync(&coderdtest.FakeAuthorizer{}, slogtest.Make(t, &slogtest.Options{
 			IgnoreErrors: true,
 		}),
 			manager,
@@ -339,7 +429,7 @@ func TestNoopNoDiff(t *testing.T) {
 	mDB := dbmock.NewMockStore(ctrl)
 
 	mgr := runtimeconfig.NewManager()
-	s := idpsync.NewAGPLSync(slogtest.Make(t, &slogtest.Options{}), mgr, idpsync.DeploymentSyncSettings{
+	s := idpsync.NewAGPLSync(&coderdtest.FakeAuthorizer{}, slogtest.Make(t, &slogtest.Options{}), mgr, idpsync.DeploymentSyncSettings{
 		SiteRoleField:    "",
 		SiteRoleMapping:  nil,
 		SiteDefaultRoles: nil,
@@ -395,7 +485,7 @@ func TestNoopNoDiff(t *testing.T) {
 		SyncEntitled:  true,
 		SyncSiteWide:  true,
 		SiteWideRoles: siteRoles,
-		MergedClaims: jwt.MapClaims{
+		MergedClaims: map[string]any{
 			"roles": orgRoles,
 		},
 	})

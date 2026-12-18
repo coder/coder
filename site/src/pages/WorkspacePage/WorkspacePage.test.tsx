@@ -1,6 +1,5 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import MockServerSocket from "jest-websocket-mock";
 import { HttpResponse, http } from "msw";
 import { useSearchParams } from "react-router";
 import type { MockInstance } from "vitest";
@@ -24,6 +23,7 @@ import {
 	MockStoppedWorkspace,
 	MockTemplate,
 	MockTemplateVersion2,
+	MockUserMember,
 	MockWorkspace,
 	MockWorkspaceBuild,
 	MockWorkspaceBuildDelete,
@@ -87,10 +87,6 @@ const testButton = async (
 	expect(actionMock).toHaveBeenCalled();
 };
 
-afterEach(() => {
-	MockServerSocket.clean();
-});
-
 describe("WorkspacePage", () => {
 	it("requests a delete job when the user presses Delete and confirms", async () => {
 		const user = userEvent.setup({ delay: 0 });
@@ -118,6 +114,36 @@ describe("WorkspacePage", () => {
 		});
 		await user.click(confirmButton);
 		expect(deleteWorkspaceMock).toBeCalled();
+	});
+
+	it("requires the owner-prefixed name to delete another user's workspace", async () => {
+		const user = userEvent.setup({ delay: 0 });
+		const deleteWorkspaceMock = vi
+			.spyOn(API, "deleteWorkspace")
+			.mockResolvedValueOnce(MockWorkspaceBuild);
+		const mockOtherUsersWorkspace: Workspace = {
+			...MockWorkspace,
+			owner_id: MockUserMember.id,
+			owner_name: MockUserMember.username,
+		};
+		await renderWorkspacePage(mockOtherUsersWorkspace);
+
+		await user.click(screen.getByRole("button", { name: "Workspace actions" }));
+		await user.click(await screen.findByRole("menuitem", { name: /^Delete/ }));
+
+		const dialog = await screen.findByRole("dialog", {
+			name: "Delete workspace",
+		});
+		const textField = within(dialog).getByLabelText("Workspace name");
+		await user.type(textField, `${mockOtherUsersWorkspace.name}{Enter}`);
+		expect(deleteWorkspaceMock).not.toHaveBeenCalled();
+
+		await user.clear(textField);
+		await user.type(
+			textField,
+			`${MockUserMember.username}/${mockOtherUsersWorkspace.name}{Enter}`,
+		);
+		await waitFor(() => expect(deleteWorkspaceMock).toHaveBeenCalled());
 	});
 
 	it("orphans the workspace on delete if option is selected", async () => {
@@ -449,6 +475,10 @@ describe("WorkspacePage", () => {
 	});
 
 	describe("Current state", () => {
+		// Opening a sidebar re-renders the whole page, and each role query
+		// scans it, which can pass the 1s default on a loaded CI runner.
+		const pageRender = { timeout: 5_000 };
+
 		it("conveys which sidebar panel is open", async () => {
 			const user = userEvent.setup();
 			await renderWorkspacePage(MockWorkspace);
@@ -456,12 +486,50 @@ describe("WorkspacePage", () => {
 			await user.click(
 				screen.getByRole("button", { name: "Resources", pressed: false }),
 			);
-			await screen.findByRole("button", { name: "Resources", pressed: true });
+			await screen.findByRole(
+				"button",
+				{ name: "Resources", pressed: true },
+				pageRender,
+			);
 			screen.getByRole("button", { name: "History", pressed: false });
 
 			await user.click(screen.getByRole("button", { name: "History" }));
-			await screen.findByRole("button", { name: "History", pressed: true });
+			await screen.findByRole(
+				"button",
+				{ name: "History", pressed: true },
+				pageRender,
+			);
 			screen.getByRole("button", { name: "Resources", pressed: false });
+		});
+
+		it("lets keyboard users reach and operate the sidebar rail", async () => {
+			const user = userEvent.setup();
+			await renderWorkspacePage(MockWorkspace);
+
+			const resourcesButton = screen.getByRole("button", { name: "Resources" });
+			const historyButton = screen.getByRole("button", { name: "History" });
+			const skipLink = screen.getByRole("link", {
+				name: "Skip to workspace sidebar",
+			});
+			skipLink.focus();
+			await user.keyboard("{Enter}");
+			expect(resourcesButton).toHaveFocus();
+
+			// The rail is a single tab stop, so Tab skips the other button.
+			await user.tab();
+			expect(resourcesButton).not.toHaveFocus();
+			expect(historyButton).not.toHaveFocus();
+
+			skipLink.focus();
+			await user.keyboard("{Enter}");
+			await user.keyboard("{ArrowDown}");
+			expect(historyButton).toHaveFocus();
+			await user.keyboard("{Enter}");
+			await screen.findByRole(
+				"button",
+				{ name: "History", pressed: true },
+				pageRender,
+			);
 		});
 
 		it("marks only the selected resource as current", async () => {
@@ -480,24 +548,29 @@ describe("WorkspacePage", () => {
 				},
 			});
 			await user.click(screen.getByRole("button", { name: "Resources" }));
-
-			await user.click(
-				await screen.findByRole("button", { name: agentResourceName }),
+			await screen.findByRole(
+				"button",
+				{ name: "Resources", pressed: true },
+				pageRender,
 			);
-			await screen.findByRole("button", {
-				name: agentResourceName,
-				current: true,
-			});
+
+			await user.click(screen.getByRole("button", { name: agentResourceName }));
+			await screen.findByRole(
+				"button",
+				{ name: agentResourceName, current: true },
+				pageRender,
+			);
 			await user.click(
 				screen.getByRole("button", {
 					name: volumeResourceName,
 					current: false,
 				}),
 			);
-			await screen.findByRole("button", {
-				name: volumeResourceName,
-				current: true,
-			});
+			await screen.findByRole(
+				"button",
+				{ name: volumeResourceName, current: true },
+				pageRender,
+			);
 			screen.getByRole("button", { name: agentResourceName, current: false });
 		});
 	});

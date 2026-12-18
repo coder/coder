@@ -1,4 +1,5 @@
 import type * as TypesGen from "#/api/typesGenerated";
+import { CONTEXT_BOUNDARY_TOOLS } from "./chatHelpers";
 import {
 	getMessageFileAttachments,
 	getVisibleContent,
@@ -55,7 +56,10 @@ export type WorkingBlock = {
 	pieceKeys: string[];
 	/** The work ordinal of the block's slice of the live row. */
 	liveWorkOrdinal?: number;
-	/** Distinct visible tools plus hidden provider calls, not rows. */
+	/**
+	 * Assistant messages with model output in the block (normally one per
+	 * model call), plus the live stream once its output joins the block.
+	 */
 	stepCount: number;
 	isLive: boolean;
 	/** Unloaded older history may hold earlier rows of this block. */
@@ -98,19 +102,18 @@ export type GroupWorkingBlocksOptions = {
 	liveBlocks: readonly RenderBlock[];
 	liveTools: readonly MergedTool[];
 	streamState?: StreamState | null;
-	/** Live keys of blocks the reader focused or toggled, kept even without steps. */
+	/**
+	 * Live keys of blocks the reader focused or toggled, kept even without a
+	 * tool call or search.
+	 */
 	keptBlockKeys?: ReadonlySet<string>;
 };
-
-const CONTEXT_BOUNDARY_TOOLS: ReadonlySet<string> = new Set([
-	"chat_summarized",
-	"chat_cleared",
-]);
 
 /** Tools that need the user's attention or record a transcript boundary. */
 const UNCOLLAPSIBLE_TOOLS: ReadonlySet<string> = new Set([
 	"ask_user_question",
 	"propose_plan",
+	"open_preview",
 	...CONTEXT_BOUNDARY_TOOLS,
 ]);
 
@@ -384,8 +387,9 @@ const hasNewestTurnEnded = (
 };
 
 /**
- * Files and deduplicated citations, keyed by each completed turn's last
- * eligible assistant row.
+ * Files, deduplicated citations, and the finish time, keyed by each completed
+ * turn's last eligible assistant row. latestCompletedRowKey names the newest
+ * completed turn's row.
  */
 export const getTurnPillsByRow = (
 	rows: readonly TimelineRow[],
@@ -393,10 +397,14 @@ export const getTurnPillsByRow = (
 ): {
 	attachmentsByRow: ReadonlyMap<string, readonly MessageAttachment[]>;
 	sourcesByRow: ReadonlyMap<string, SourceLink[]>;
+	completedAtByRow: ReadonlyMap<string, string>;
+	latestCompletedRowKey: string | undefined;
 } => {
 	const turns = splitIntoTurns(rows);
 	const attachmentsByRow = new Map<string, readonly MessageAttachment[]>();
 	const sourcesByRow = new Map<string, SourceLink[]>();
+	const completedAtByRow = new Map<string, string>();
+	let latestCompletedRowKey: string | undefined;
 	for (const [turnIndex, turnRows] of turns.entries()) {
 		const pillRowIndex = turnRows.findLastIndex((row) =>
 			canHostPill(row, options.hidesAttachmentRows),
@@ -409,30 +417,49 @@ export const getTurnPillsByRow = (
 			continue;
 		}
 
-		const attachments: MessageAttachment[] = [];
-		const sources = new Map<string, SourceLink>();
-		for (const row of turnRows) {
-			attachments.push(...getMessageFileAttachments(row.entry.message));
-			for (const source of row.entry.parsed.sources) {
-				const previous = sources.get(source.url);
-				if (
-					!previous ||
-					((!previous.title || previous.title === previous.url) && source.title)
-				) {
-					sources.set(source.url, source);
-				}
-			}
-		}
+		const attachments = turnRows.flatMap((row) =>
+			getMessageFileAttachments(row.entry.message),
+		);
+		const sources = dedupeTurnSources(turnRows);
 
-		const rowKey = turnRows[pillRowIndex].key;
+		const pillRow = turnRows[pillRowIndex];
+		completedAtByRow.set(
+			pillRow.key,
+			pillRow.entry.latestCreatedAt ?? pillRow.entry.message.created_at,
+		);
+		latestCompletedRowKey = pillRow.key;
 		if (attachments.length > 0) {
-			attachmentsByRow.set(rowKey, attachments);
+			attachmentsByRow.set(pillRow.key, attachments);
 		}
-		if (sources.size > 0) {
-			sourcesByRow.set(rowKey, [...sources.values()]);
+		if (sources.length > 0) {
+			sourcesByRow.set(pillRow.key, sources);
 		}
 	}
-	return { attachmentsByRow, sourcesByRow };
+	return {
+		attachmentsByRow,
+		sourcesByRow,
+		completedAtByRow,
+		latestCompletedRowKey,
+	};
+};
+
+/** One source per URL, preferring a real title over a bare URL. */
+const dedupeTurnSources = (
+	turnRows: readonly TimelineMessageRow[],
+): SourceLink[] => {
+	const sources = new Map<string, SourceLink>();
+	for (const row of turnRows) {
+		for (const source of row.entry.parsed.sources) {
+			const previous = sources.get(source.url);
+			if (
+				!previous ||
+				((!previous.title || previous.title === previous.url) && source.title)
+			) {
+				sources.set(source.url, source);
+			}
+		}
+	}
+	return [...sources.values()];
 };
 
 const sliceEndsRow = (
@@ -455,11 +482,20 @@ export const getBlockTurnAttachments = (
 	rows: readonly TimelineRow[],
 	turnAttachmentsByRow: ReadonlyMap<string, readonly MessageAttachment[]>,
 ): readonly MessageAttachment[] | undefined => {
+	const rowKey = getBlockTurnRowKey(block, rows, turnAttachmentsByRow);
+	return rowKey === undefined ? undefined : turnAttachmentsByRow.get(rowKey);
+};
+
+/** The key of a row in byRow that ends inside the block. */
+export const getBlockTurnRowKey = (
+	block: WorkingBlock,
+	rows: readonly TimelineRow[],
+	byRow: ReadonlyMap<string, unknown>,
+): string | undefined => {
 	for (const slice of block.slices) {
 		const row = rows[slice.rowIndex];
-		const attachments = turnAttachmentsByRow.get(row.key);
-		if (attachments && sliceEndsRow(row, slice)) {
-			return attachments;
+		if (byRow.has(row.key) && sliceEndsRow(row, slice)) {
+			return row.key;
 		}
 	}
 	return undefined;
@@ -543,7 +579,8 @@ const getPartTimestamps = (part: TypesGen.ChatMessagePart): number[] => {
 
 /**
  * A provider-executed call that renders no row, so only its result shows
- * that the step ran. Web searches render rows and count as tools.
+ * that it ran: an interrupt can leave the call unanswered, and the next step
+ * issues it again. Web searches render rows as tools.
  */
 const isHiddenProviderResult = (part: TypesGen.ChatMessagePart): boolean =>
 	part.type === "tool-result" && isHiddenProviderExecutedPart(part);
@@ -565,10 +602,8 @@ type DraftSlice = {
 
 type Draft = {
 	slices: DraftSlice[];
-	toolIds: Set<string>;
-	sourceBlocks: number;
-	searches: number;
-	hasProviderTool: boolean;
+	steps: Set<number | "live">;
+	hasToolCallOrSearch: boolean;
 	times: number[];
 	anchorKey?: string;
 	ordinal: number;
@@ -632,10 +667,8 @@ export const groupWorkingBlocks = (
 		if (!open) {
 			open = {
 				slices: [],
-				toolIds: new Set(),
-				sourceBlocks: 0,
-				searches: 0,
-				hasProviderTool: false,
+				steps: new Set(),
+				hasToolCallOrSearch: false,
 				times: [],
 				anchorKey,
 				ordinal,
@@ -662,7 +695,21 @@ export const groupWorkingBlocks = (
 				workOrdinals,
 			});
 		}
-		open.containsLiveRow ||= rows[rowIndex].type === "live";
+		const row = rows[rowIndex];
+		open.containsLiveRow ||= row.type === "live";
+		// chatd persists a tool batch's attachments as an assistant message of
+		// their own, so a file is not model output.
+		if (
+			rowPieces[rowIndex]?.pieces[pieceIndex].blocks.some(
+				(block) => block.type !== "file",
+			)
+		) {
+			const steps =
+				row.type === "live" ? (["live"] as const) : rowMessageIds(row);
+			for (const step of steps) {
+				open.steps.add(step);
+			}
+		}
 		pieceDrafts[rowIndex][pieceIndex] = open;
 		return open;
 	};
@@ -681,7 +728,8 @@ export const groupWorkingBlocks = (
 
 		const isEnded = isRowEnded(rowIndex);
 		// The empty stream before each step extends a block but never starts
-		// one, so a turn's first moments keep the thinking indicator.
+		// one, so a turn's first moments keep the thinking indicator. It is not
+		// a step yet: if it turns out to be the answer, it leaves the block.
 		if (split.pieces.length === 0 && open) {
 			open.slices.push({
 				rowIndex,
@@ -724,19 +772,15 @@ export const groupWorkingBlocks = (
 				isEnded,
 			});
 			workOrdinal += 1;
-			const tools =
-				row.type === "live" ? options.liveTools : row.entry.parsed.tools;
 			for (const block of piece.blocks) {
 				if (block.type === "tool") {
-					draft.toolIds.add(block.id);
 					draftOfTool.set(block.id, draft);
-					draft.hasProviderTool ||= tools.some(
-						(tool) => tool.id === block.id && tool.providerExecuted === true,
-					);
-				} else if (block.type === "sources") {
-					draft.sourceBlocks += 1;
 				}
 			}
+			// Citations count as a search: some providers cite without one.
+			draft.hasToolCallOrSearch ||= piece.blocks.some(
+				(block) => block.type === "tool" || block.type === "sources",
+			);
 		}
 		openAfter[rowIndex] = open;
 	}
@@ -792,9 +836,9 @@ export const groupWorkingBlocks = (
 				: (partIndex) =>
 						getDraftAtBlock(rowIndex, entry.parsed.partBlockIndices[partIndex]);
 		} else {
-			// A hidden entry, like a tool result, counts toward the block open
-			// after the previous row. A hidden provider call counts toward the
-			// block the next row starts or continues, when there is one.
+			// A hidden entry, like a tool result, joins the block open after the
+			// previous row. A hidden provider call joins the block the next row
+			// starts or continues, when there is one.
 			let draft =
 				previousRowIndex === undefined
 					? undefined
@@ -809,14 +853,6 @@ export const groupWorkingBlocks = (
 		}
 
 		for (const [partIndex, part] of parts.entries()) {
-			const timestamps = getPartTimestamps(part);
-			// Results, not calls: a step can end with a provider call
-			// unanswered, and the next step issues that call again.
-			const isSearch = isHiddenProviderResult(part);
-			if (timestamps.length === 0 && !isSearch) {
-				continue;
-			}
-
 			// A tool's parts join its call's block, even from a later message.
 			const toolId =
 				part.type === "tool-call" || part.type === "tool-result"
@@ -828,9 +864,17 @@ export const groupWorkingBlocks = (
 			if (!draft) {
 				continue;
 			}
-			draft.times.push(...timestamps);
-			if (isSearch) {
-				draft.searches += 1;
+			// Provider-executed parts can render no piece, so their message counts here.
+			if (
+				entry.message.role === "assistant" &&
+				(part.type === "tool-call" || part.type === "tool-result") &&
+				part.provider_executed
+			) {
+				draft.steps.add(entry.message.id);
+			}
+			draft.times.push(...getPartTimestamps(part));
+			if (isHiddenProviderResult(part)) {
+				draft.hasToolCallOrSearch = true;
 			}
 		}
 	}
@@ -879,28 +923,22 @@ export const groupWorkingBlocks = (
 					? getDraftAtBlock(liveRowIndex, searchLeadInIndex)
 					: liveDrafts[citedPieceIndex];
 			if (searchDraft) {
-				searchDraft.searches += 1;
+				searchDraft.hasToolCallOrSearch = true;
+				searchDraft.steps.add("live");
 			}
 		}
 	}
-
-	// Source blocks count as searches only when no provider search does,
-	// hidden or shown as a tool: some providers cite without a search, and an
-	// interrupt commits a search's result apart from the answer citing it.
-	const getStepCount = (draft: Draft) =>
-		draft.toolIds.size +
-		draft.searches +
-		(draft.searches > 0 || draft.hasProviderTool ? 0 : draft.sourceBlocks);
 
 	const getLiveKey = (draft: Draft) =>
 		`working:live:${draft.anchorKey ?? "head"}:${draft.ordinal}`;
 
 	// Completed reasoning alone stays visible. The live turn folds from its
 	// first reasoning, so thinking never shows and then vanishes once a tool
-	// call arrives, and unfolds only when text follows it without steps.
+	// call arrives, and unfolds only when text follows it without a tool call
+	// or search.
 	const blockDrafts = drafts.filter(
 		(draft) =>
-			getStepCount(draft) > 0 ||
+			draft.hasToolCallOrSearch ||
 			// Otherwise a tool-less ended turn's narration reads as its answer.
 			draft.containsNarration ||
 			(draft.containsLiveRow &&
@@ -956,7 +994,7 @@ export const groupWorkingBlocks = (
 			liveWorkOrdinal: draft.slices.find(
 				({ rowIndex }) => rowIndex === liveRowIndex,
 			)?.workOrdinals[0],
-			stepCount: getStepCount(draft),
+			stepCount: draft.steps.size,
 			isLive,
 			isPartial: draft.isPartial,
 			startedAt: draft.times.length > 0 ? Math.min(...draft.times) : undefined,

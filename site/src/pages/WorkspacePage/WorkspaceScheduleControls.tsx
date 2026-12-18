@@ -1,5 +1,5 @@
 import { cn } from "cn";
-import dayjs, { type Dayjs } from "dayjs";
+import type { Dayjs } from "dayjs";
 import { ClockIcon, MinusIcon, PlusIcon } from "lucide-react";
 import { useRef, useState } from "react";
 import { useMutation, useQueryClient } from "react-query";
@@ -28,6 +28,7 @@ import {
 	getMaxDeadline,
 	getMaxDeadlineChange,
 	getMinDeadline,
+	isRequiredStopSoon,
 } from "#/utils/schedule";
 import { isWorkspaceOn } from "#/utils/workspace";
 
@@ -188,13 +189,8 @@ const AutostopDisplay: React.FC<AutostopDisplayProps> = ({
 	if (activityStatus === "connected") {
 		onClickScheduleIcon = () => setShowControlsAnyway((it) => !it);
 
-		const now = dayjs();
-		const noRequiredStopSoon =
-			!workspace.latest_build.max_deadline ||
-			dayjs(workspace.latest_build.max_deadline).isAfter(now.add(2, "hour"));
-
 		// User has shown controls manually, or we should warn about a nearby required stop
-		if (!showControlsAnyway && noRequiredStopSoon) {
+		if (!showControlsAnyway && !isRequiredStopSoon(workspace)) {
 			return <WorkspaceScheduleContainer onClickIcon={onClickScheduleIcon} />;
 		}
 	}

@@ -13,7 +13,7 @@ import {
 } from "#/testHelpers/websockets";
 import { type OneWayMessageEvent, OneWayWebSocket } from "./OneWayWebSocket";
 
-describe(OneWayWebSocket.name, () => {
+describe("OneWayWebSocket", () => {
 	const dummyRoute = "/api/v2/blah";
 
 	it("Errors out if API route does not start with '/api/v2/'", () => {

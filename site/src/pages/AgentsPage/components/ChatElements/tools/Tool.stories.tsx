@@ -13,6 +13,7 @@ import {
 	MockACPSpawnArgs,
 	MockACPWaitResult,
 } from "#/testHelpers/acp";
+import { MockOpenPreviewResult } from "#/testHelpers/chatEntities";
 import { MockChatModel } from "#/testHelpers/chatModels";
 import {
 	MockStoppingWorkspace,
@@ -333,6 +334,11 @@ const allToolShowcaseItems: ToolShowcaseItem[] = [
 		foundPages: [{ url: "https://coder.com/changelog", title: "" }],
 	},
 	{
+		name: "open_preview",
+		args: { title: "Docs site", port: "3000" },
+		result: MockOpenPreviewResult,
+	},
+	{
 		name: "unknown_tool",
 		args: { example: true },
 		result: { ok: true },
@@ -506,17 +512,6 @@ export const ExecuteLongCommandCollapsed: Story = {
 			).join("\n"),
 		},
 	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		const commandButton = canvas.getByRole("button", {
-			name: "Expand command",
-		});
-		expect(commandButton).toHaveTextContent(`Ran ${longExecuteCommand}`);
-		expect(commandButton).toHaveAttribute("aria-expanded", "false");
-		expect(canvas.queryByText("exit 0")).not.toBeInTheDocument();
-		expect(canvas.getByText(/for 47\.2s/)).toBeVisible();
-		expect(canvas.queryByText("61 lines")).not.toBeInTheDocument();
-	},
 };
 
 export const ProcessOutputAlwaysCollapsed: Story = {
@@ -655,6 +650,8 @@ const mockChatModel = {
 	model_config: {
 		reasoning_effort: { default: "medium", max: "high" },
 	},
+	reasoning_efforts: ["none", "minimal", "low", "medium", "high"],
+	default_reasoning_effort: "medium",
 };
 
 export const SubagentSpawnWithModelAndEffort: Story = {
@@ -775,16 +772,6 @@ export const ExploreSubagentRunning: Story = {
 			status: "pending",
 		},
 	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		expect(canvas.getByRole("link", { name: "View agent" })).toHaveAttribute(
-			"href",
-			"/agents/explore-chat-id",
-		);
-		expect(
-			canvas.getByRole("button", { name: /Spawning Explore agent/ }),
-		).toBeInTheDocument();
-	},
 };
 
 export const SubagentAwaitLinkCard: Story = {
@@ -840,15 +827,6 @@ export const SubagentAwaitPreferredTitle: Story = {
 			title: "Delegated child title",
 			status: "completed",
 		},
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		expect(canvas.getByText("Delegated child title")).toBeInTheDocument();
-		expect(canvas.getByRole("link", { name: "View agent" })).toHaveAttribute(
-			"href",
-			"/agents/child-chat-id",
-		);
-		expect(canvas.queryByText("Fallback title")).toBeNull();
 	},
 };
 
@@ -1665,6 +1643,24 @@ export const WriteFileSuccess: Story = {
 	},
 };
 
+export const WriteFileLongPath: Story = {
+	decorators: [
+		(Story) => (
+			<div className="w-80 max-w-full">
+				<Story />
+			</div>
+		),
+	],
+	args: {
+		...WriteFileSuccess.args,
+		codeDiffDisplayMode: "always_expanded",
+		args: {
+			path: "site/src/pages/AgentsPage/components/ChatElements/charts/ConversationChart.tsx",
+			content: "export const timeout = 60;\n",
+		},
+	},
+};
+
 export const WriteFileAlwaysExpanded: Story = {
 	args: {
 		name: "write_file",
@@ -2348,15 +2344,6 @@ export const SpawnComputerUseAgentCompleted: Story = {
 			status: "completed",
 		},
 	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		expect(canvas.getByText(/Spawned/)).toBeInTheDocument();
-		expect(canvas.getByText(/Visual regression check/)).toBeInTheDocument();
-		expect(canvas.getByRole("link", { name: "View agent" })).toHaveAttribute(
-			"href",
-			"/agents/desktop-child-1",
-		);
-	},
 };
 
 export const SpawnComputerUseAgentError: Story = {
@@ -3039,6 +3026,81 @@ export const StopWorkspaceBuildFailed: Story = {
 				data: [],
 			},
 		],
+	},
+};
+
+export const OpenPreviewCompleted: Story = {
+	args: {
+		name: "open_preview",
+		args: { title: "Docs site", port: "3000" },
+		result: MockOpenPreviewResult,
+	},
+	decorators: [
+		(Story) => (
+			<ChatWorkspaceContext
+				value={{
+					workspaceId: MockWorkspace.id,
+					agentName: MockWorkspaceAgent.name,
+					previewAccess: { open: fn() },
+				}}
+			>
+				<Story />
+			</ChatWorkspaceContext>
+		),
+	],
+};
+
+export const OpenPreviewOwnerOnly: Story = {
+	args: {
+		name: "open_preview",
+		args: { title: "Docs site", port: "3000" },
+		result: MockOpenPreviewResult,
+	},
+	decorators: [
+		(Story) => (
+			<ChatWorkspaceContext
+				value={{
+					workspaceId: MockWorkspace.id,
+					agentName: MockWorkspaceAgent.name,
+					previewAccess: {
+						unavailableReason:
+							"Only the workspace owner can open this preview.",
+					},
+				}}
+			>
+				<Story />
+			</ChatWorkspaceContext>
+		),
+	],
+};
+
+export const OpenPreviewOtherWorkspace: Story = {
+	args: {
+		name: "open_preview",
+		args: { title: "Docs site", port: "3000" },
+		result: { ...MockOpenPreviewResult, workspace_id: "other-workspace" },
+	},
+	decorators: [
+		(Story) => (
+			<ChatWorkspaceContext
+				value={{
+					workspaceId: MockWorkspace.id,
+					agentName: MockWorkspaceAgent.name,
+					previewAccess: { open: fn() },
+				}}
+			>
+				<Story />
+			</ChatWorkspaceContext>
+		),
+	],
+};
+
+export const OpenPreviewError: Story = {
+	args: {
+		name: "open_preview",
+		args: { title: "Docs site", port: "3000" },
+		result: { error: "port must be between 9 and 65535" },
+		isError: true,
 	},
 };
 

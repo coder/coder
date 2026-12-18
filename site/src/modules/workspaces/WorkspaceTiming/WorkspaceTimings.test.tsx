@@ -1,9 +1,13 @@
+import { composeStories } from "@storybook/react-vite";
 import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 import { renderComponent } from "#/testHelpers/renderHelpers";
 import { WorkspaceTimingsResponse } from "./storybookData";
 import { WorkspaceTimings } from "./WorkspaceTimings";
+import * as stories from "./WorkspaceTimings.stories";
+
+const { Open } = composeStories(stories);
 
 describe("WorkspaceTimings", () => {
 	it("moves keyboard focus onto a script's bar", async () => {
@@ -29,5 +33,44 @@ describe("WorkspaceTimings", () => {
 
 		const scriptRow = screen.getByRole("row", { name: /^Git Clone / });
 		expect(within(scriptRow).getByRole("button")).toBe(document.activeElement);
+	});
+
+	it("exposes the stage breadcrumb as a navigation landmark", async () => {
+		const user = userEvent.setup();
+		renderComponent(
+			<WorkspaceTimings
+				defaultIsOpen
+				provisionerTimings={WorkspaceTimingsResponse.provisioner_timings}
+				agentScriptTimings={WorkspaceTimingsResponse.agent_script_timings}
+				agentConnectionTimings={
+					WorkspaceTimingsResponse.agent_connection_timings
+				}
+			/>,
+		);
+		await user.click(
+			screen.getByRole("button", {
+				name: /^View run startup scripts details \d/,
+			}),
+		);
+
+		const nav = screen.getByRole("navigation", { name: "breadcrumb" });
+		const list = within(nav).getByRole("list");
+		expect(
+			within(list).getByRole("listitem", { current: "location" }),
+		).toHaveTextContent(/^start$/);
+	});
+
+	it("collapses the build timeline on click and reopens it with Enter", async () => {
+		const user = userEvent.setup();
+		renderComponent(<Open />);
+
+		const trigger = screen.getByRole("button", { name: "Build timeline" });
+		expect(trigger).toHaveAttribute("aria-expanded", "true");
+
+		await user.click(trigger);
+
+		expect(trigger).toHaveAttribute("aria-expanded", "false");
+		await user.keyboard("{Enter}");
+		expect(trigger).toHaveAttribute("aria-expanded", "true");
 	});
 });

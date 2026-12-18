@@ -35,7 +35,7 @@ func TestRun(t *testing.T) {
 	})
 
 	// This is a real Terraform provisioner
-	_ = coderdenttest.NewExternalProvisionerDaemonTerraform(t, client, user.OrganizationID, nil)
+	_ = coderdenttest.NewExternalProvisionerDaemonTerraform(t, client, user.OrganizationID, nil, "")
 
 	numTemplates := 2
 	numPresets := 1

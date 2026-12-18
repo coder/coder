@@ -4,7 +4,7 @@ import {
 	Share2Icon,
 	UserPlusIcon,
 } from "lucide-react";
-import { useState } from "react";
+import { useId, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "react-query";
 import {
 	chatACL,
@@ -17,6 +17,7 @@ import { CheckIcon } from "#/components/AnimatedIcons/Check";
 import { Avatar } from "#/components/Avatar/Avatar";
 import { AvatarData } from "#/components/Avatar/AvatarData";
 import { Button } from "#/components/Button/Button";
+import { CopiedStatus } from "#/components/CopyButton/CopyButton";
 import {
 	DropdownMenu,
 	DropdownMenuContent,
@@ -24,6 +25,7 @@ import {
 	DropdownMenuTrigger,
 } from "#/components/DropdownMenu/DropdownMenu";
 import { TopbarButton } from "#/components/FullPageLayout/Topbar";
+import { Label } from "#/components/Label/Label";
 import {
 	Popover,
 	PopoverContent,
@@ -46,6 +48,7 @@ import {
 	UserOrGroupAutocomplete,
 	type UserOrGroupAutocompleteValue,
 } from "#/modules/workspaces/WorkspaceSharingForm/UserOrGroupAutocomplete";
+import { getBuiltinImageDescription } from "#/theme/builtinImages";
 
 type ChatShareButtonProps = {
 	chatId: string;
@@ -107,7 +110,7 @@ const AddChatMemberForm: React.FC<AddChatMemberFormProps> = ({
 	children,
 }) => (
 	<form action={onSubmit}>
-		<div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+		<div className="flex flex-col gap-2 sm:flex-row sm:items-end">
 			<div className="min-w-0 flex-1">{children}</div>
 			<Button
 				disabled={disabled || isLoading}
@@ -138,6 +141,7 @@ const MemberIdentity: React.FC<MemberIdentityProps> = (props) => {
 				avatar={
 					<Avatar
 						src={group.avatar_url}
+						alt={getBuiltinImageDescription(group.avatar_url) ?? ""}
 						fallback={group.display_name || group.name}
 						variant="icon"
 					/>
@@ -169,16 +173,19 @@ const CopyChatLinkButton: React.FC<CopyChatLinkButtonProps> = ({ chatId }) => {
 	const chatLink = new URL(`/agents/${chatId}`, window.location.origin).href;
 
 	return (
-		<Button
-			size="sm"
-			variant="outline"
-			onClick={() => {
-				void copyToClipboard(chatLink);
-			}}
-		>
-			{showCopiedSuccess ? <CheckIcon /> : <LinkIcon />}
-			{showCopiedSuccess ? "Copied" : "Copy link"}
-		</Button>
+		<>
+			<Button
+				size="sm"
+				variant="outline"
+				onClick={() => {
+					void copyToClipboard(chatLink);
+				}}
+			>
+				{showCopiedSuccess ? <CheckIcon /> : <LinkIcon />}
+				{showCopiedSuccess ? "Copied" : "Copy link"}
+			</Button>
+			<CopiedStatus show={showCopiedSuccess} />
+		</>
 	);
 };
 
@@ -209,6 +216,8 @@ export const ChatSharingPopoverContent: React.FC<
 	const queryClient = useQueryClient();
 	const [selectedOption, setSelectedOption] =
 		useState<UserOrGroupAutocompleteValue>(null);
+	const autocompleteId = useId();
+	const autocompleteLabelId = `${autocompleteId}-label`;
 
 	const aclQuery = useQuery({
 		...chatACL(chatId),
@@ -336,13 +345,19 @@ export const ChatSharingPopoverContent: React.FC<
 							disabled={!selectedOption}
 							onSubmit={handleAddMember}
 						>
-							<UserOrGroupAutocomplete
-								value={selectedOption}
-								onChange={setSelectedOption}
-								organizationId={organizationId}
-								exclude={excludeFromAutocomplete}
-								className="w-full sm:w-80"
-							/>
+							<div className="flex flex-col gap-2">
+								<Label id={autocompleteLabelId}>User or group</Label>
+								<UserOrGroupAutocomplete
+									id={autocompleteId}
+									// The name is the label, then the selection the trigger shows.
+									triggerAriaLabelledBy={`${autocompleteLabelId} ${autocompleteId}`}
+									value={selectedOption}
+									onChange={setSelectedOption}
+									organizationId={organizationId}
+									exclude={excludeFromAutocomplete}
+									className="w-full sm:w-80"
+								/>
+							</div>
 						</AddChatMemberForm>
 
 						{isEmpty ? (

@@ -75,7 +75,7 @@ type WorkspaceBuild struct {
 	WorkspaceID      uuid.UUID `json:"workspace_id" format:"uuid" wsrelated:"latest_build"`
 	WorkspaceName    string    `json:"workspace_name" wsrelated:"latest_build"`
 	WorkspaceOwnerID uuid.UUID `json:"workspace_owner_id" format:"uuid" wsrelated:"latest_build"`
-	// WorkspaceOwnerName is the username of the owner of the workspace.
+	// The username of the owner of the workspace.
 	WorkspaceOwnerName      string               `json:"workspace_owner_name" wsrelated:"latest_build"`
 	WorkspaceOwnerAvatarURL string               `json:"workspace_owner_avatar_url,omitempty" wsrelated:"latest_build"`
 	TemplateVersionID       uuid.UUID            `json:"template_version_id" format:"uuid" wsrelated:"latest_build"`
@@ -95,6 +95,24 @@ type WorkspaceBuild struct {
 	TemplateVersionPresetID *uuid.UUID           `json:"template_version_preset_id" format:"uuid" wsrelated:"latest_build"`
 	HasExternalAgent        *bool                `json:"has_external_agent,omitempty" wsrelated:"latest_build"`
 }
+
+// WorkspaceBuildDeadlineSourceType identifies activity that changed a deadline.
+type WorkspaceBuildDeadlineSourceType string
+
+const (
+	// WorkspaceBuildDeadlineSourceTypeApp is an app. Its method gives how it
+	// connects to the workspace, with the values of connection logs.
+	WorkspaceBuildDeadlineSourceTypeApp WorkspaceBuildDeadlineSourceType = "app"
+	// WorkspaceBuildDeadlineSourceTypeConnection is a connection that reported
+	// no app.
+	WorkspaceBuildDeadlineSourceTypeConnection WorkspaceBuildDeadlineSourceType = "connection"
+	// WorkspaceBuildDeadlineSourceTypeChatHeartbeat is a Coder Agents chat
+	// using the workspace.
+	WorkspaceBuildDeadlineSourceTypeChatHeartbeat WorkspaceBuildDeadlineSourceType = "chat_heartbeat"
+	// WorkspaceBuildDeadlineSourceTypeChatWorkspaceUpload is a Coder Agents
+	// chat uploading a file to the workspace.
+	WorkspaceBuildDeadlineSourceTypeChatWorkspaceUpload WorkspaceBuildDeadlineSourceType = "chat_workspace_upload"
+)
 
 // WorkspaceResource describes resources used to create a workspace, for instance:
 // containers, images, volumes.
@@ -143,8 +161,7 @@ func (c *Client) WorkspaceBuild(ctx context.Context, id uuid.UUID) (WorkspaceBui
 // WorkspaceBuildDebugEventRequest is the request body for
 // POST /api/v2/workspacebuilds/{workspacebuild}/debug-events.
 type WorkspaceBuildDebugEventRequest struct {
-	// ID identifies this click so a later step of the funnel can be
-	// attributed to it.
+	// Identifies this click so a later step of the funnel can be attributed to it.
 	ID uuid.UUID `json:"id" format:"uuid" validate:"required"`
 }
 
@@ -171,7 +188,7 @@ const (
 )
 
 type CancelWorkspaceBuildParams struct {
-	// ExpectStatus ensures the build is in the expected status before canceling.
+	// Ensures the build is in the expected status before canceling.
 	ExpectStatus CancelWorkspaceBuildStatus `json:"expect_status,omitempty"`
 }
 
@@ -312,6 +329,7 @@ type WorkspaceBuildTimings struct {
 	ProvisionerTimings []ProvisionerTiming `json:"provisioner_timings"`
 	// TODO: Consolidate agent-related timing metrics into a single struct when
 	// updating the API version
+
 	AgentScriptTimings     []AgentScriptTiming     `json:"agent_script_timings"`
 	AgentConnectionTimings []AgentConnectionTiming `json:"agent_connection_timings"`
 }

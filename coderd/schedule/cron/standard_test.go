@@ -64,6 +64,11 @@ func TestStandard(t *testing.T) {
 			{name: "CronTZPrefix", spec: "CRON_TZ=UTC 0 9 * * *", zone: "UTC", wantErr: "time zone"},
 			{name: "TZPrefix", spec: "TZ=UTC 0 9 * * *", zone: "UTC", wantErr: "time zone"},
 			{name: "NotANumber", spec: "a * * * *", zone: "UTC", wantErr: "parse"},
+			// Extensions of other cron dialects: Sunday as 7, the last day of
+			// the month and the nth weekday of the month.
+			{name: "SundayAsSeven", spec: "0 9 * * 7", zone: "UTC", wantErr: "parse"},
+			{name: "LastDayOfMonth", spec: "0 9 L * *", zone: "UTC", wantErr: "parse"},
+			{name: "NthWeekday", spec: "0 9 * * 1#2", zone: "UTC", wantErr: "parse"},
 			{name: "NeverRuns", spec: "0 0 30 2 *", zone: "UTC", wantErr: "never runs"},
 			{name: "EmptyZone", spec: "0 9 * * *", zone: "", wantErr: "time zone is empty"},
 			{name: "UnknownZone", spec: "0 9 * * *", zone: "Nowhere/Land", wantErr: "unknown time zone"},
@@ -84,6 +89,11 @@ func TestStandard(t *testing.T) {
 			{name: "PosixZone", spec: "0 9 * * *", zone: "posix/America/New_York", wantErr: "is not a zone name"},
 			// The files that are not zones, in any directory.
 			{name: "LocaltimeInADirectory", spec: "0 9 * * *", zone: "Etc/localtime", wantErr: `"Etc/localtime" is not supported`},
+			// Letter case does not change the rule: a case-insensitive file
+			// system loads factory as Factory.
+			{name: "LocalUppercase", spec: "0 9 * * *", zone: "LOCAL", wantErr: `"LOCAL" is not supported`},
+			{name: "FactoryLowercase", spec: "0 9 * * *", zone: "factory", wantErr: `"factory" is not supported`},
+			{name: "PosixUppercase", spec: "0 9 * * *", zone: "POSIX/UTC", wantErr: "is not a zone name"},
 		}
 		for _, tc := range testCases {
 			t.Run(tc.name, func(t *testing.T) {
@@ -113,6 +123,15 @@ func TestStandard_Next(t *testing.T) {
 			zone: "UTC",
 			from: "2026-12-10T12:00:00Z",
 			want: []string{"2026-12-11T00:00:00Z", "2026-12-13T00:00:00Z", "2026-12-18T00:00:00Z"},
+		},
+		{
+			// A step such as */2 restricts the day of month, so either field
+			// matches. A parser that reads */2 as * runs on Mondays only.
+			name: "DayOfMonthStepOrDayOfWeek",
+			spec: "0 9 */2 * 1",
+			zone: "Pacific/Auckland",
+			from: "2027-01-02T00:00:00+13:00",
+			want: []string{"2027-01-03T09:00:00+13:00", "2027-01-04T09:00:00+13:00", "2027-01-05T09:00:00+13:00", "2027-01-07T09:00:00+13:00"},
 		},
 		{
 			// 2100 is not a leap year, so the leap days are eight years apart,
@@ -283,6 +302,73 @@ func TestStandard_Next_Terminates(t *testing.T) {
 	require.NoError(t, err)
 	next := nextWithin(t, sched, time.Date(2040, 12, 30, 15, 0, 0, 0, time.UTC))
 	require.Equal(t, time.Date(2040, 12, 31, 14, 0, 0, 0, time.UTC), next)
+}
+
+func TestSchedule_FirstOnDate(t *testing.T) {
+	t.Parallel()
+
+	testCases := []struct {
+		name        string
+		spec        string
+		notBefore   string
+		want        time.Time
+		wantSkipped bool
+	}{
+		// Los Angeles, clocks go back on 2025-11-02: 02:00 becomes 01:00.
+		// 01:50 PDT is at the cutoff and precedes 01:30 PST.
+		{
+			name:      "EarliestMatchAtCutoffOnRollback",
+			spec:      "CRON_TZ=America/Los_Angeles 30,50 1 * * *",
+			notBefore: "2025-11-02T01:50:00-07:00",
+			want:      time.Date(2025, time.November, 2, 8, 50, 0, 0, time.UTC),
+		},
+		// The cutoff is at 22:00. The next match is at 00:00 on the
+		// next day, outside the requested local date.
+		{
+			name:      "ExcludesNextLocalDate",
+			spec:      "CRON_TZ=America/Los_Angeles 0 0 * * *",
+			notBefore: "2025-01-06T06:00:00Z",
+		},
+		// Sydney, clocks go forward on 2025-10-05: 02:00 becomes 03:00.
+		// The cutoff is at the jump that skips the 02:30 match.
+		{
+			name:        "GapAtCutoff",
+			spec:        "CRON_TZ=Australia/Sydney 30 2 * * *",
+			notBefore:   "2025-10-05T03:00:00+11:00",
+			wantSkipped: true,
+		},
+		// The cutoff is one second after the jump.
+		{
+			name:      "GapBeforeCutoff",
+			spec:      "CRON_TZ=Australia/Sydney 30 2 * * *",
+			notBefore: "2025-10-05T03:00:01+11:00",
+		},
+		// The clock showed 01:30 before the cutoff and skipped 02:30 after it.
+		{
+			name:        "GapAfterPastMatch",
+			spec:        "CRON_TZ=Australia/Sydney 30 1,2 * * *",
+			notBefore:   "2025-10-05T01:45:00+10:00",
+			wantSkipped: true,
+		},
+		// The jump at the cutoff skips 02:30. The 03:30 match still qualifies.
+		{
+			name:      "MatchAfterGap",
+			spec:      "CRON_TZ=Australia/Sydney 30 2,3 * * *",
+			notBefore: "2025-10-05T03:00:00+11:00",
+			want:      time.Date(2025, time.October, 4, 16, 30, 0, 0, time.UTC),
+		},
+	}
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			sched, err := cron.Daily(tc.spec)
+			require.NoError(t, err)
+			notBefore := mustParseTime(t, time.RFC3339, tc.notBefore)
+			got, skipped := sched.FirstOnDate(notBefore, notBefore)
+			require.Equal(t, tc.want, got.UTC())
+			require.Equal(t, tc.wantSkipped, skipped)
+		})
+	}
 }
 
 func TestSchedule_MinInterval(t *testing.T) {
