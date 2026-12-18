@@ -4633,9 +4633,10 @@ function getConfiguredAxiosInstance(): AxiosInstance {
 				tokenMetadataElement.getAttribute("content") ?? "";
 		}
 	} else {
-		// Do not write error logs if we are in a FE unit test or if there is no document (e.g., Electron)
+		// Storybook and unit tests run without a coderd-rendered document.
 		if (
 			typeof document !== "undefined" &&
+			process.env.STORYBOOK !== "true" &&
 			!process.env.JEST_WORKER_ID &&
 			!process.env.VITEST
 		) {

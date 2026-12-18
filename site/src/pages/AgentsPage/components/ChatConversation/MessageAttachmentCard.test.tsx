@@ -16,8 +16,8 @@ import {
 	renderComponent,
 } from "#/testHelpers/renderHelpers";
 import { server } from "#/testHelpers/server";
-import { ChatAttachments } from "./ChatAttachments";
-import { getMessageAttachments } from "./ChatConversation/messageHelpers";
+import { MessageAttachmentCard } from "./MessageAttachmentCard";
+import { getMessageAttachments } from "./messageHelpers";
 
 const mockAttachmentMessage: TypesGen.ChatMessage = {
 	...MockChatMessage,
@@ -47,14 +47,9 @@ const mockAttachmentMessage: TypesGen.ChatMessage = {
 const renderAttachments = (queryClient = createTestQueryClient()) =>
 	renderComponent(
 		<QueryClientProvider client={queryClient}>
-			<ChatAttachments
-				attachments={getMessageAttachments([mockAttachmentMessage])}
-				evictedFileIds={new Set()}
-				isLoadingEarlierAttachments={false}
-				earlierAttachmentsError={null}
-				isRetrying={false}
-				onRetry={vi.fn()}
-			/>
+			{getMessageAttachments([mockAttachmentMessage]).map((attachment) => (
+				<MessageAttachmentCard key={attachment.key} attachment={attachment} />
+			))}
 		</QueryClientProvider>,
 	);
 
@@ -69,7 +64,7 @@ const recordFileRequests = (respond: () => Response | Promise<Response>) => {
 	return requestedFileIds;
 };
 
-describe("ChatAttachments", () => {
+describe("MessageAttachmentCard", () => {
 	afterEach(() => {
 		vi.unstubAllGlobals();
 	});

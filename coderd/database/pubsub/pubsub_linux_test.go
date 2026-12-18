@@ -5,7 +5,6 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
-	"math/rand"
 	"strconv"
 	"testing"
 	"time"
@@ -129,12 +128,13 @@ func TestPubsub_ordering(t *testing.T) {
 	defer ps.Close()
 	event := "test"
 	messageChannel := make(chan []byte, 100)
-	cancelSub, err := ps.Subscribe(event, func(ctx context.Context, message []byte) {
-		// sleep a random amount of time to simulate handlers taking different amount of time
-		// to process, depending on the message
-		// nolint: gosec
-		n := rand.Intn(100)
-		time.Sleep(time.Duration(n) * time.Millisecond)
+	published := make(chan struct{})
+	cancelSub, err := ps.Subscribe(event, func(_ context.Context, message []byte) {
+		// Hold the first handler while the rest of the burst is published.
+		// Concurrent handlers could otherwise finish in publish order.
+		if string(message) == "0" {
+			<-published
+		}
 		messageChannel <- message
 	})
 	require.NoError(t, err)
@@ -143,6 +143,7 @@ func TestPubsub_ordering(t *testing.T) {
 		err = ps.Publish(event, []byte(fmt.Sprintf("%d", i)))
 		assert.NoError(t, err)
 	}
+	close(published)
 	for i := 0; i < 100; i++ {
 		select {
 		case <-time.After(testutil.WaitShort):
