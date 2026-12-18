@@ -1,3 +1,4 @@
+import { composeStories } from "@storybook/react-vite";
 import {
 	act,
 	fireEvent,
@@ -37,6 +38,7 @@ import {
 import { server } from "#/testHelpers/server";
 import { MessageScroller } from "#/vendor/message-scroller";
 import { ConversationTimeline } from "./ConversationTimeline";
+import * as stories from "./ConversationTimeline.stories";
 import {
 	getPendingToolCallIDs,
 	parseMessagesWithMergedTools,
@@ -1555,6 +1557,52 @@ describe("ConversationTimeline attachment previews", () => {
 
 		await waitFor(() => expect(attachment).toHaveFocus());
 	});
+
+	it("probes each failed image file ID once across repeated messages", async () => {
+		const requestedFileIds: string[] = [];
+		server.use(
+			http.get("/api/v2/chats/files/:fileId", ({ params }) => {
+				requestedFileIds.push(String(params.fileId));
+				return new HttpResponse(null, {
+					status: params.fileId === "expired" ? 404 : 500,
+				});
+			}),
+		);
+		renderTimeline({
+			messages: [1, 2].map(
+				(id): ChatMessage => ({
+					...MockChatMessage,
+					id,
+					content: [
+						{
+							type: "file",
+							media_type: "image/png",
+							file_id: "expired",
+							name: `expired-${id}.png`,
+						},
+						{
+							type: "file",
+							media_type: "image/png",
+							file_id: "failed",
+							name: `failed-${id}.png`,
+						},
+					],
+				}),
+			),
+		});
+
+		for (const name of [
+			"expired-1.png",
+			"failed-1.png",
+			"expired-2.png",
+			"failed-2.png",
+		]) {
+			fireEvent.error(screen.getByRole("img", { name }));
+		}
+		await waitFor(() =>
+			expect(requestedFileIds.toSorted()).toEqual(["expired", "failed"]),
+		);
+	});
 });
 
 describe("ConversationTimeline user message actions", () => {
@@ -1581,5 +1629,22 @@ describe("ConversationTimeline user message actions", () => {
 			await user.click(edit);
 		}
 		expect(onEditUserMessage.mock.calls.map(([id]) => id)).toEqual([1]);
+	});
+
+	it("copies a user message's raw text to the clipboard", async () => {
+		const user = userEvent.setup();
+		const writeText = vi
+			.spyOn(navigator.clipboard, "writeText")
+			.mockResolvedValue();
+		const { UserMessageCopyButton } = composeStories(stories);
+		renderComponent(
+			<QueryClientProvider client={createTestQueryClient()}>
+				<UserMessageCopyButton />
+			</QueryClientProvider>,
+		);
+
+		await user.click(screen.getByRole("button", { name: "Copy message" }));
+
+		expect(writeText).toHaveBeenCalledWith("Can you fix this bug?");
 	});
 });

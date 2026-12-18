@@ -879,12 +879,6 @@ func (s *MethodTestSuite) TestChats() {
 		dbm.EXPECT().GetChatQueuedForCapacity(gomock.Any(), arg).Return(true, nil).AnyTimes()
 		check.Args(arg).Asserts(rbac.ResourceChat, policy.ActionRead).Returns(true)
 	}))
-	s.Run("GetChatsByIDsForRunnerSync", s.Mocked(func(dbm *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
-		ids := []uuid.UUID{uuid.New(), uuid.New()}
-		chat := testutil.Fake(s.T(), faker, database.Chat{ID: ids[0]})
-		dbm.EXPECT().GetChatsByIDsForRunnerSync(gomock.Any(), ids).Return([]database.Chat{chat}, nil).AnyTimes()
-		check.Args(ids).Asserts(rbac.ResourceChat, policy.ActionUpdate).Returns([]database.Chat{chat})
-	}))
 	s.Run("ArchiveChatByID", s.Mocked(func(dbm *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
 		chat := testutil.Fake(s.T(), faker, database.Chat{})
 		dbm.EXPECT().GetChatByID(gomock.Any(), chat.ID).Return(chat, nil).AnyTimes()
@@ -4740,6 +4734,7 @@ func (s *MethodTestSuite) TestWorkspace() {
 		tv := testutil.Fake(s.T(), faker, database.TemplateVersion{TemplateID: uuid.NullUUID{UUID: t.ID, Valid: true}})
 		pj := testutil.Fake(s.T(), faker, database.ProvisionerJob{})
 		arg := database.InsertWorkspaceBuildParams{
+			DeadlineReason:    database.WorkspaceBuildDeadlineReasonBuild,
 			WorkspaceID:       w.ID,
 			TemplateVersionID: tv.ID,
 			Transition:        database.WorkspaceTransitionStart,
@@ -4756,6 +4751,7 @@ func (s *MethodTestSuite) TestWorkspace() {
 		tv := testutil.Fake(s.T(), faker, database.TemplateVersion{})
 		pj := testutil.Fake(s.T(), faker, database.ProvisionerJob{})
 		arg := database.InsertWorkspaceBuildParams{
+			DeadlineReason:    database.WorkspaceBuildDeadlineReasonBuild,
 			WorkspaceID:       w.ID,
 			TemplateVersionID: tv.ID,
 			Transition:        database.WorkspaceTransitionStop,
@@ -4773,6 +4769,7 @@ func (s *MethodTestSuite) TestWorkspace() {
 		v := testutil.Fake(s.T(), faker, database.TemplateVersion{TemplateID: uuid.NullUUID{UUID: t.ID, Valid: true}})
 		pj := testutil.Fake(s.T(), faker, database.ProvisionerJob{})
 		arg := database.InsertWorkspaceBuildParams{
+			DeadlineReason:    database.WorkspaceBuildDeadlineReasonBuild,
 			WorkspaceID:       w.ID,
 			Transition:        database.WorkspaceTransitionStart,
 			Reason:            database.BuildReasonInitiator,
@@ -4793,6 +4790,7 @@ func (s *MethodTestSuite) TestWorkspace() {
 		w := testutil.Fake(s.T(), faker, database.Workspace{TemplateID: t.ID})
 		pj := testutil.Fake(s.T(), faker, database.ProvisionerJob{})
 		arg := database.InsertWorkspaceBuildParams{
+			DeadlineReason:    database.WorkspaceBuildDeadlineReasonBuild,
 			WorkspaceID:       w.ID,
 			Transition:        database.WorkspaceTransitionStart,
 			Reason:            database.BuildReasonInitiator,
@@ -4811,6 +4809,7 @@ func (s *MethodTestSuite) TestWorkspace() {
 		tv := testutil.Fake(s.T(), faker, database.TemplateVersion{})
 		pj := testutil.Fake(s.T(), faker, database.ProvisionerJob{})
 		arg := database.InsertWorkspaceBuildParams{
+			DeadlineReason:    database.WorkspaceBuildDeadlineReasonBuild,
 			WorkspaceID:       w.ID,
 			Transition:        database.WorkspaceTransitionDelete,
 			Reason:            database.BuildReasonInitiator,
@@ -7195,6 +7194,7 @@ func (s *MethodTestSuite) TestAuthorizePrebuiltWorkspace() {
 			CreatedBy:      u.ID,
 		})
 		check.Args(database.InsertWorkspaceBuildParams{
+			DeadlineReason:    database.WorkspaceBuildDeadlineReasonBuild,
 			WorkspaceID:       w.ID,
 			Transition:        database.WorkspaceTransitionDelete,
 			Reason:            database.BuildReasonInitiator,

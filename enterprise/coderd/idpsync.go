@@ -1,9 +1,9 @@
 package coderd
 
 import (
+	"context"
 	"fmt"
 	"net/http"
-	"slices"
 
 	"github.com/google/uuid"
 
@@ -15,7 +15,6 @@ import (
 	"github.com/coder/coder/v2/coderd/idpsync"
 	"github.com/coder/coder/v2/coderd/rbac"
 	"github.com/coder/coder/v2/coderd/rbac/policy"
-	"github.com/coder/coder/v2/coderd/util/slice"
 	"github.com/coder/coder/v2/codersdk"
 )
 
@@ -258,7 +257,7 @@ func (api *API) patchGroupIDPSyncMapping(rw http.ResponseWriter, r *http.Request
 		}
 		aReq.Old = *existing
 
-		newMapping := applyIDPSyncMappingDiff(existing.Mapping, req.Add, req.Remove)
+		newMapping := idpsync.ApplyMappingDiff(existing.Mapping, req.Add, req.Remove)
 		settings = idpsync.GroupSyncSettings{
 			Field:             existing.Field,
 			RegexFilter:       existing.RegexFilter,
@@ -333,58 +332,7 @@ func (api *API) roleIDPSyncSettings(rw http.ResponseWriter, r *http.Request) {
 // @Success 200 {object} codersdk.RoleSyncSettings
 // @Router /api/v2/organizations/{organization}/settings/idpsync/roles [patch]
 func (api *API) patchRoleIDPSyncSettings(rw http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
-	org := httpmw.OrganizationParam(r)
-	auditor := *api.AGPL.Auditor.Load()
-
-	aReq, commitAudit := audit.InitRequest[idpsync.RoleSyncSettings](rw, &audit.RequestParams{
-		Audit:          auditor,
-		Log:            api.Logger,
-		Request:        r,
-		Action:         database.AuditActionWrite,
-		OrganizationID: org.ID,
-	})
-	defer commitAudit()
-
-	if !api.Authorize(r, policy.ActionUpdate, rbac.ResourceIdpsyncSettings.InOrg(org.ID)) {
-		httpapi.Forbidden(rw)
-		return
-	}
-
-	var req codersdk.RoleSyncSettings
-	if !httpapi.Read(ctx, rw, r, &req) {
-		return
-	}
-
-	//nolint:gocritic // Requires system context to update runtime config
-	sysCtx := dbauthz.AsSystemRestricted(ctx)
-	existing, err := api.IDPSync.RoleSyncSettings(sysCtx, org.ID, api.Database)
-	if err != nil {
-		httpapi.InternalServerError(rw, err)
-		return
-	}
-	aReq.Old = *existing
-
-	err = api.IDPSync.UpdateRoleSyncSettings(sysCtx, org.ID, api.Database, idpsync.RoleSyncSettings{
-		Field:   req.Field,
-		Mapping: req.Mapping,
-	})
-	if err != nil {
-		httpapi.InternalServerError(rw, err)
-		return
-	}
-
-	settings, err := api.IDPSync.RoleSyncSettings(sysCtx, org.ID, api.Database)
-	if err != nil {
-		httpapi.InternalServerError(rw, err)
-		return
-	}
-
-	aReq.New = *settings
-	httpapi.Write(ctx, rw, http.StatusOK, codersdk.RoleSyncSettings{
-		Field:   settings.Field,
-		Mapping: settings.Mapping,
-	})
+	patchRoleSync(api, rw, r, api.IDPSync.UpdateRoleSyncSettings)
 }
 
 // @Summary Update role IdP Sync config
@@ -400,60 +348,7 @@ func (api *API) patchRoleIDPSyncSettings(rw http.ResponseWriter, r *http.Request
 // @Param request body codersdk.PatchRoleIDPSyncConfigRequest true "New value for `field`. The mapping stays as it is."
 // @Router /api/v2/organizations/{organization}/settings/idpsync/roles/config [patch]
 func (api *API) patchRoleIDPSyncConfig(rw http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
-	org := httpmw.OrganizationParam(r)
-	auditor := *api.AGPL.Auditor.Load()
-	aReq, commitAudit := audit.InitRequest[idpsync.RoleSyncSettings](rw, &audit.RequestParams{
-		Audit:          auditor,
-		Log:            api.Logger,
-		Request:        r,
-		Action:         database.AuditActionWrite,
-		OrganizationID: org.ID,
-	})
-	defer commitAudit()
-
-	if !api.Authorize(r, policy.ActionUpdate, rbac.ResourceIdpsyncSettings.InOrg(org.ID)) {
-		httpapi.Forbidden(rw)
-		return
-	}
-
-	var req codersdk.PatchRoleIDPSyncConfigRequest
-	if !httpapi.Read(ctx, rw, r, &req) {
-		return
-	}
-
-	var settings idpsync.RoleSyncSettings
-	//nolint:gocritic // Requires system context to update runtime config
-	sysCtx := dbauthz.AsSystemRestricted(ctx)
-	err := database.ReadModifyUpdate(api.Database, func(tx database.Store) error {
-		existing, err := api.IDPSync.RoleSyncSettings(sysCtx, org.ID, tx)
-		if err != nil {
-			return err
-		}
-		aReq.Old = *existing
-
-		settings = idpsync.RoleSyncSettings{
-			Field:   req.Field,
-			Mapping: existing.Mapping,
-		}
-
-		err = api.IDPSync.UpdateRoleSyncSettings(sysCtx, org.ID, tx, settings)
-		if err != nil {
-			return err
-		}
-
-		return nil
-	})
-	if err != nil {
-		httpapi.InternalServerError(rw, err)
-		return
-	}
-
-	aReq.New = settings
-	httpapi.Write(ctx, rw, http.StatusOK, codersdk.RoleSyncSettings{
-		Field:   settings.Field,
-		Mapping: settings.Mapping,
-	})
+	patchRoleSync(api, rw, r, api.IDPSync.UpdateRoleSyncConfig)
 }
 
 // @Summary Update role IdP Sync mapping
@@ -470,6 +365,12 @@ func (api *API) patchRoleIDPSyncConfig(rw http.ResponseWriter, r *http.Request) 
 // @Param request body codersdk.PatchRoleIDPSyncMappingRequest true "Description of the mappings to add and remove"
 // @Router /api/v2/organizations/{organization}/settings/idpsync/roles/mapping [patch]
 func (api *API) patchRoleIDPSyncMapping(rw http.ResponseWriter, r *http.Request) {
+	patchRoleSync(api, rw, r, api.IDPSync.UpdateRoleSyncMapping)
+}
+
+func patchRoleSync[T any](api *API, rw http.ResponseWriter, r *http.Request,
+	update func(context.Context, uuid.UUID, database.Store, T) (idpsync.RoleSyncSettings, idpsync.RoleSyncSettings, error),
+) {
 	ctx := r.Context()
 	org := httpmw.OrganizationParam(r)
 	auditor := *api.AGPL.Auditor.Load()
@@ -482,49 +383,23 @@ func (api *API) patchRoleIDPSyncMapping(rw http.ResponseWriter, r *http.Request)
 	})
 	defer commitAudit()
 
-	if !api.Authorize(r, policy.ActionUpdate, rbac.ResourceIdpsyncSettings.InOrg(org.ID)) {
-		httpapi.Forbidden(rw)
-		return
-	}
-
-	var req codersdk.PatchRoleIDPSyncMappingRequest
+	var req T
 	if !httpapi.Read(ctx, rw, r, &req) {
 		return
 	}
 
-	var settings idpsync.RoleSyncSettings
-	//nolint:gocritic // Requires system context to update runtime config
-	sysCtx := dbauthz.AsSystemRestricted(ctx)
-	err := database.ReadModifyUpdate(api.Database, func(tx database.Store) error {
-		existing, err := api.IDPSync.RoleSyncSettings(sysCtx, org.ID, tx)
-		if err != nil {
-			return err
-		}
-		aReq.Old = *existing
-
-		newMapping := applyIDPSyncMappingDiff(existing.Mapping, req.Add, req.Remove)
-		settings = idpsync.RoleSyncSettings{
-			Field:   existing.Field,
-			Mapping: newMapping,
-		}
-
-		err = api.IDPSync.UpdateRoleSyncSettings(sysCtx, org.ID, tx, settings)
-		if err != nil {
-			return err
-		}
-
-		return nil
-	})
+	var err error
+	aReq.Old, aReq.New, err = update(ctx, org.ID, api.Database, req)
 	if err != nil {
+		if httpErr := idpsync.IsHTTPError(err); httpErr != nil {
+			httpErr.Write(rw, r)
+			return
+		}
 		httpapi.InternalServerError(rw, err)
 		return
 	}
 
-	aReq.New = settings
-	httpapi.Write(ctx, rw, http.StatusOK, codersdk.RoleSyncSettings{
-		Field:   settings.Field,
-		Mapping: settings.Mapping,
-	})
+	httpapi.Write(ctx, rw, http.StatusOK, codersdk.RoleSyncSettings(aReq.New))
 }
 
 // @Summary Get organization IdP Sync settings
@@ -739,7 +614,7 @@ func (api *API) patchOrganizationIDPSyncMapping(rw http.ResponseWriter, r *http.
 		}
 		aReq.Old = *existing
 
-		newMapping := applyIDPSyncMappingDiff(existing.Mapping, req.Add, req.Remove)
+		newMapping := idpsync.ApplyMappingDiff(existing.Mapping, req.Add, req.Remove)
 		settings = idpsync.OrganizationSyncSettings{
 			Field:         existing.Field,
 			Mapping:       newMapping,
@@ -884,32 +759,4 @@ func (api *API) idpSyncClaimFieldValues(orgID uuid.UUID, rw http.ResponseWriter,
 	}
 
 	httpapi.Write(ctx, rw, http.StatusOK, fieldValues)
-}
-
-func applyIDPSyncMappingDiff[IDType uuid.UUID | string](
-	previous map[string][]IDType,
-	add, remove []codersdk.IDPSyncMapping[IDType],
-) map[string][]IDType {
-	next := make(map[string][]IDType)
-
-	// Copy existing mapping
-	for key, ids := range previous {
-		next[key] = append(next[key], ids...)
-	}
-
-	// Add unique entries
-	for _, mapping := range add {
-		if !slice.Contains(next[mapping.Given], mapping.Gets) {
-			next[mapping.Given] = append(next[mapping.Given], mapping.Gets)
-		}
-	}
-
-	// Remove entries
-	for _, mapping := range remove {
-		next[mapping.Given] = slices.DeleteFunc(next[mapping.Given], func(u IDType) bool {
-			return u == mapping.Gets
-		})
-	}
-
-	return next
 }
