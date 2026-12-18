@@ -44,7 +44,7 @@ Check your own templates for the same kinds of downloads.
 
 ## Air-gapped container images
 
-The following instructions walk you through how to build a custom control plane image for Docker or Kubernetes
+The following instructions explain how to build a custom control plane image for Docker or Kubernetes
 
 First, build and push a container image extending our official image with the following:
 
@@ -270,7 +270,7 @@ This makes the builder generate module source paths pointing at your mirror rath
 The value is a bare host, optionally with a port (for example, `mirror.internal:8443`).
 A leading `http(s)://` scheme and trailing slash are stripped, and a path, query, fragment, or credentials is rejected at server start.
 
-For a complete walkthrough of setting up the mirror, see [Mirror the Coder Registry with JFrog Artifactory](./registry-mirror.md).
+For complete instructions to set up the mirror, refer to [Mirror the Coder Registry with JFrog Artifactory](./registry-mirror.md).
 
 ## Coder Modules
 
