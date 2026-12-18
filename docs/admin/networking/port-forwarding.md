@@ -295,14 +295,16 @@ The template's CORS behavior doesn't change these checks, so they also apply to 
 The checks don't cover reads, so for apps on the wildcard access URL, a `Passthru` app still decides which origins can read its responses.
 
 A refused request gets a `403 Forbidden` response, which you can see in the browser's network tools.
-Coder logs each refusal with the method, origin, and app at the debug level, which [`CODER_LOG_FILTER`](../../reference/cli/server/index.md#-l---log-filter) can show.
+Coder logs each refusal with the method, origin, and app at the debug level.
+To see these logs, set [`CODER_LOG_FILTER`](../../reference/cli/server/index.md#-l---log-filter) on the control plane or `CODER_VERBOSE=true` on a workspace proxy.
 
 On deployments without HTTPS, Coder can refuse an app's requests to itself that change state when the app sets `Referrer-Policy: no-referrer`.
 Serve the deployment over HTTPS or use the setting below.
 
 If your apps must accept requests that change state or open a WebSocket from other origins, set `--dangerous-allow-cross-origin-app-requests` or `CODER_DANGEROUS_ALLOW_CROSS_ORIGIN_APP_REQUESTS=true` on the control plane.
 Workspace proxies follow the control plane's setting.
-The setting doesn't change CORS headers, so for apps on the wildcard access URL, JavaScript requests from other origins that need a preflight also need the `Passthru` CORS behavior.
+The setting doesn't change CORS handling.
+Browsers send CORS preflight requests without cookies, and Coder redirects them to sign in, so JavaScript requests from other origins that need a preflight still fail for apps that aren't public.
 Only use it for applications that protect themselves against cross-site request forgery.
 
 ## SSH
