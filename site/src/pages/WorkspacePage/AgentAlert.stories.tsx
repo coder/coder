@@ -50,3 +50,14 @@ export const WithoutTroubleshootingURL: Story = {
 		troubleshootingURL: undefined,
 	},
 };
+
+export const WithSecondaryDocsLink: Story = {
+	args: {
+		severity: "warning",
+		prominent: false,
+		secondaryDocsLink: {
+			label: "View workspace logs docs",
+			path: "/admin/monitoring/logs#workspace-logs",
+		},
+	},
+};
