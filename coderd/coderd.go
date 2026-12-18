@@ -2166,14 +2166,27 @@ func New(options *Options) *API {
 		embedCSPHeaders[httpmw.CSPFrameAncestors] = []string{}
 	}
 	embedCSPMW := httpmw.CSPHeaders(options.Telemetry.Enabled(), cspProxyHosts, embedCSPHeaders)
-	embedHandler := embedCSPMW(compressHandler(httpmw.HSTS(api.SiteHandler, options.StrictTransportSecurityCfg)))
-	r.Get("/agents/{agentId}/embed", embedHandler.ServeHTTP)
-	r.Get("/agents/{agentId}/embed/*", embedHandler.ServeHTTP)
-
 	// Static file handler must be wrapped with HSTS handler if the
 	// StrictTransportSecurityAge is set. We only need to set this header on
 	// static files since it only affects browsers.
-	r.NotFound(cspMW(compressHandler(httpmw.HSTS(api.SiteHandler, options.StrictTransportSecurityCfg))).ServeHTTP)
+	siteHandler := compressHandler(httpmw.HSTS(api.SiteHandler, options.StrictTransportSecurityCfg))
+	pageHandler := cspMW(siteHandler)
+	embedHandler := embedCSPMW(siteHandler)
+	// Routes match on the decoded path, so a path like
+	// "/agents%2Fx%2Fembed%2F..%2F@user/workspace" also arrives here.
+	// Only the embed page itself, as the browser sent it, may be
+	// framed by other origins.
+	embedOrPage := func(rw http.ResponseWriter, r *http.Request) {
+		if isAgentEmbedPagePath(r.URL.EscapedPath()) {
+			embedHandler.ServeHTTP(rw, r)
+			return
+		}
+		pageHandler.ServeHTTP(rw, r)
+	}
+	r.Get("/agents/{agentId}/embed", embedOrPage)
+	r.Get("/agents/{agentId}/embed/*", embedOrPage)
+
+	r.NotFound(pageHandler.ServeHTTP)
 
 	api.RootHandler = r
 
@@ -2615,6 +2628,30 @@ func ReadExperiments(log slog.Logger, raw []string) codersdk.Experiments {
 		}
 	}
 	return exps
+}
+
+// uuidStringLen is the length of a UUID in its hyphenated form,
+// 32 hex digits and 4 hyphens.
+const uuidStringLen = 36
+
+// isAgentEmbedPagePath reports whether escapedPath is the agents embed
+// page, "/agents/<uuid>/embed" with an optional trailing slash.
+func isAgentEmbedPagePath(escapedPath string) bool {
+	rest, ok := strings.CutPrefix(escapedPath, "/agents/")
+	if !ok {
+		return false
+	}
+	id, tail, ok := strings.Cut(rest, "/")
+	if !ok || (tail != "embed" && tail != "embed/") {
+		return false
+	}
+	// uuid.Parse also accepts braces, a "urn:uuid:" prefix and bare
+	// hex digits. Allow one spelling only, so the exemption stays exact.
+	if len(id) != uuidStringLen {
+		return false
+	}
+	_, err := uuid.Parse(id)
+	return err == nil
 }
 
 var multipleSlashesRe = regexp.MustCompile(`/+`)
