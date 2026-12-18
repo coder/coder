@@ -35,6 +35,7 @@ import {
 	MockDefaultOrganization,
 	MockOrganization2,
 	MockUserOwner,
+	MockWorkspaceQuota,
 	mockApiError,
 } from "#/testHelpers/entities";
 import {
@@ -115,6 +116,7 @@ const meta: Meta<typeof ChatsSidebar> = {
 	component: ChatsSidebar,
 	decorators: [withAuthProvider, withDashboardProvider],
 	beforeEach: () => {
+		spyOn(API, "getWorkspaceQuota").mockResolvedValue(MockWorkspaceQuota);
 		spyOn(API.experimental, "getChatProjects").mockResolvedValue([]);
 		spyOn(API.experimental, "getChatProjectSummaries").mockResolvedValue([]);
 	},
