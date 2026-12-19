@@ -22,7 +22,6 @@ import { useDebouncedValue } from "#/hooks/debounce";
 import { formatContextLimit } from "#/modules/aiModels/ModelSelector";
 import { parseThresholdInteger } from "#/modules/aiModels/modelConfigFormLogic";
 import { ProviderIcon } from "#/modules/aiModels/ProviderIcon";
-import type { useCompactionThresholdEdits } from "../hooks/useCompactionThresholdEdits";
 import {
 	bindingCompactionTrigger,
 	compactionDisabledThresholdPercent,
@@ -157,24 +156,29 @@ const CompactionCaption: React.FC<CaptionProps> = ({ id, row, value }) => {
 	);
 };
 
+/** A null value resets the model to its default threshold. */
+export type ThresholdChange = { name: string; value: number | null };
+
 type RowProps = {
 	row: CompactionModel;
-	changes: ReturnType<typeof useCompactionThresholdEdits>;
+	override: number | null | undefined;
+	isQueued: boolean;
+	isSaving: boolean;
+	/** An incomplete entry cancels the draft with undefined. */
+	onChange: (id: string, change: ThresholdChange | undefined) => void;
+	onPause: (id: string) => () => void;
 };
 
 const thresholdState = (props: RowProps, drag: number | undefined) => {
-	const { row, changes } = props;
+	const { row, override, isQueued, onChange } = props;
 	const { id, compression_threshold: defaultPercent } = row.model;
-	const edit = changes.edits.get(id);
-	const override = edit ? edit.value : changes.overrides.get(id);
 	return {
 		percent: drag ?? override ?? defaultPercent,
-		saving: edit?.status === "saving",
-		held: drag !== undefined && edit?.status === "queued",
+		held: drag !== undefined && isQueued,
 		hasOverride: drag === undefined && typeof override === "number",
 		update: (percent: number | null) => {
-			if (percent === null) return changes.setDraft(id, undefined);
-			changes.setDraft(id, {
+			if (percent === null) return onChange(id, undefined);
+			onChange(id, {
 				name: row.target,
 				value: percent === defaultPercent ? null : percent,
 			});
@@ -184,7 +188,7 @@ const thresholdState = (props: RowProps, drag: number | undefined) => {
 
 /** A personal threshold with the effective compaction point for this model. */
 export const CompactionThresholdRow: React.FC<RowProps> = (props) => {
-	const { row, changes } = props;
+	const { row, isSaving, onPause } = props;
 	const { id, compression_threshold: defaultPercent } = row.model;
 	const descriptionID = useId();
 	const thumb = useRef<HTMLSpanElement>(null);
@@ -192,19 +196,15 @@ export const CompactionThresholdRow: React.FC<RowProps> = (props) => {
 	const [input, setInput] = useState<{ text?: string; delay: number }>({
 		delay: 0,
 	});
-	const { percent, saving, held, hasOverride, update } = thresholdState(
-		props,
-		drag,
-	);
+	const { percent, held, hasOverride, update } = thresholdState(props, drag);
 	const invalid = Boolean(input.text);
 	const value = useDebouncedValue(percent, input.delay);
 	const off = value === compactionDisabledThresholdPercent;
 	const showReset = value !== defaultPercent || hasOverride;
 	const finishInput = () => setInput({ delay: 0 });
 	const finishDrag = () => setDrag(undefined);
-	const { pause } = changes;
 	// Radix skips the commit on unchanged drags. Resume even if the row unmounts.
-	useEffect(() => (held ? pause(id) : undefined), [held, id, pause]);
+	useEffect(() => (held ? onPause(id) : undefined), [held, id, onPause]);
 	return (
 		<li
 			className={cn(
@@ -221,7 +221,7 @@ export const CompactionThresholdRow: React.FC<RowProps> = (props) => {
 				/>
 				<Slider
 					value={[value]}
-					disabled={saving}
+					disabled={isSaving}
 					className={cn(
 						"h-7 cursor-pointer data-disabled:cursor-wait",
 						"hover:text-content-primary has-focus-visible:text-content-primary active:text-content-primary",
@@ -237,7 +237,7 @@ export const CompactionThresholdRow: React.FC<RowProps> = (props) => {
 							"border-transparent bg-current focus-visible:ring-2 focus-visible:ring-content-link focus-visible:ring-offset-2",
 					}}
 					onPointerDown={() => {
-						if (!saving) setDrag(percent);
+						if (!isSaving) setDrag(percent);
 					}}
 					onPointerUp={finishDrag}
 					onPointerCancel={finishDrag}
@@ -268,7 +268,7 @@ export const CompactionThresholdRow: React.FC<RowProps> = (props) => {
 								size="xs"
 								className="min-h-6 min-w-6 p-0 text-content-link hover:underline"
 								aria-label={`Reset ${row.label} to default (${defaultPercent}%)`}
-								disabled={saving}
+								disabled={isSaving}
 								onClick={() => {
 									update(defaultPercent);
 									thumb.current?.focus({ preventScroll: true });
@@ -287,7 +287,7 @@ export const CompactionThresholdRow: React.FC<RowProps> = (props) => {
 					aria-describedby={descriptionID}
 					inputMode="numeric"
 					autoComplete="off"
-					readOnly={saving}
+					readOnly={isSaving}
 					className="h-full min-w-0 pl-2 text-xs tabular-nums text-content-primary"
 					value={input.text ?? percent}
 					onChange={(event) => {
@@ -308,7 +308,7 @@ export const CompactionThresholdRow: React.FC<RowProps> = (props) => {
 					onBlur={finishInput}
 				/>
 				<InputGroupAddon align="inline-end" className="text-xs">
-					<Spinner loading={saving} size="sm" label={`Saving ${row.label}`}>
+					<Spinner loading={isSaving} size="sm" label={`Saving ${row.label}`}>
 						<span aria-hidden>%</span>
 					</Spinner>
 				</InputGroupAddon>

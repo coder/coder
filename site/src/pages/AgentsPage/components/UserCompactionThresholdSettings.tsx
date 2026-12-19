@@ -1,4 +1,4 @@
-import { useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router";
 import { getErrorMessage } from "#/api/errors";
 import type { UserChatCompactionThreshold } from "#/api/typesGenerated";
@@ -11,6 +11,8 @@ import { useFilter } from "#/components/Filter/Filter";
 import { stringifyFilter } from "#/components/Filter/filterQuery";
 import { PaginationWidgetBase } from "#/components/PaginationWidget/PaginationWidgetBase";
 import { Spinner } from "#/components/Spinner/Spinner";
+import { toast } from "#/components/Toaster/toast";
+import { useDebouncedFunction } from "#/hooks/debounce";
 import { useUnsavedChangesPrompt } from "#/hooks/useUnsavedChangesPrompt";
 import { useUpdateSearchParams } from "#/hooks/useUpdateSearchParams";
 import {
@@ -20,24 +22,33 @@ import {
 import { getDefaultOrganizationName } from "#/modules/dashboard/useDashboard";
 import { paginateItems } from "#/utils/paginateItems";
 import {
-	type SaveCompactionThreshold,
-	useCompactionThresholdEdits,
-} from "../hooks/useCompactionThresholdEdits";
-import { CompactionThresholdRow } from "./CompactionThresholdRow";
+	CompactionThresholdRow,
+	type ThresholdChange,
+} from "./CompactionThresholdRow";
 import {
 	type CompactionCatalog,
+	type CompactionModel,
 	filterCompactionModels,
 	getCompactionModels,
 } from "./compactionModels";
 
 const pageSize = 10;
 
+type Failure = ThresholdChange & { status: "failed"; error: string };
+type Edit =
+	| Failure
+	| (ThresholdChange & { status: "saving" | "queued"; previous?: Failure });
+
 type UserCompactionThresholdSettingsProps = CompactionCatalog & {
 	modelsError?: unknown;
 	isLoading: boolean;
 	thresholds: readonly UserChatCompactionThreshold[] | undefined;
 	thresholdsError?: unknown;
-	onSaveThreshold: SaveCompactionThreshold;
+	/** Resolves after persisting the threshold or removing the override for null. */
+	onSaveThreshold: (
+		modelId: string,
+		percent: number | null,
+	) => Promise<unknown>;
 };
 
 /** Keeps pending changes available even when a model is no longer listed. */
@@ -47,12 +58,90 @@ export const UserCompactionThresholdSettings: React.FC<
 	const { thresholds, thresholdsError, modelsError, isLoading, loadErrors } =
 		props;
 	const catalog = getCompactionModels(props);
-	const changes = useCompactionThresholdEdits(
-		thresholds,
-		props.onSaveThreshold,
+	const overrides = new Map(
+		thresholds?.map((t) => [t.model_config_id, t.threshold_percent]),
 	);
-	const unsavedChanges = useUnsavedChangesPrompt(changes.edits.size > 0);
+	const [edits, setEdits] = useState(new Map<string, Edit>());
+	const dragging = useRef(new Set<string>());
+	const unsavedChanges = useUnsavedChangesPrompt(edits.size > 0);
 	const settingsRef = useRef<HTMLDivElement>(null);
+
+	const updateEdit = (id: string, edit?: Edit) =>
+		setEdits((current) => {
+			const next = new Map(current);
+			if (edit) next.set(id, edit);
+			else next.delete(id);
+			return next;
+		});
+
+	const save = async (id: string, { name, value }: ThresholdChange) => {
+		if (value === (overrides.get(id) ?? null)) {
+			updateEdit(id);
+			return;
+		}
+		updateEdit(id, { name, value, status: "saving" });
+		const action = value === null ? "reset" : "save";
+		try {
+			await props.onSaveThreshold(id, value);
+		} catch (error) {
+			const message = getErrorMessage(
+				error,
+				`Failed to ${action} the compaction threshold.`,
+			);
+			updateEdit(id, { name, value, status: "failed", error: message });
+			return;
+		}
+		updateEdit(id);
+		return value === null
+			? `Reset ${name} to its default threshold.`
+			: `Set the threshold for ${name} to ${value}%.`;
+	};
+	const { debounced: schedule, cancelDebounce } = useDebouncedFunction(
+		async () => {
+			const pending = [...edits].filter(
+				([id, edit]) => edit.status === "queued" && !dragging.current.has(id),
+			);
+			const results = await Promise.all(
+				pending.map(([id, edit]) => save(id, edit)),
+			);
+			const saved = results.filter((message) => message !== undefined);
+			if (saved.length) {
+				toast.success("Compaction settings saved", {
+					description:
+						saved.length === 1 ? saved[0] : `Updated ${saved.length} models.`,
+				});
+			}
+		},
+		1500,
+	);
+	useEffect(() => {
+		const active = dragging.current;
+		return () => {
+			// Row cleanup must not restart auto-save after the page unmounts.
+			active.clear();
+			cancelDebounce();
+		};
+	}, [cancelDebounce]);
+
+	const pause = (id: string) => {
+		dragging.current.add(id);
+		return () => {
+			if (dragging.current.delete(id)) schedule();
+		};
+	};
+	const setDraft = (id: string, change: ThresholdChange | undefined) => {
+		const edit = edits.get(id);
+		// A saved value can be a prefix of invalid input, such as 15 in 150.
+		const previous = edit?.status === "failed" ? edit : edit?.previous;
+		if (!change) return updateEdit(id, previous);
+		const { name, value } = change;
+		if (!previous && value === (overrides.get(id) ?? null)) {
+			return updateEdit(id);
+		}
+		updateEdit(id, { name, value, status: "queued", previous });
+		schedule();
+	};
+
 	const ready = !isLoading && thresholds !== undefined;
 	const showModels = ready && catalog.rows.length > 0;
 
@@ -60,41 +149,18 @@ export const UserCompactionThresholdSettings: React.FC<
 		<div className="flex flex-col gap-4" ref={settingsRef} tabIndex={-1}>
 			{Boolean(thresholdsError) && <ErrorAlert error={thresholdsError} />}
 			{Boolean(modelsError) && <ErrorAlert error={modelsError} />}
-			{[...changes.edits].map(
+			{[...edits].map(
 				([id, edit]) =>
 					edit.status === "failed" && (
-						<Alert
+						<SaveFailureAlert
 							key={id}
-							severity="error"
-							className="wrap-anywhere"
-							actions={
-								<>
-									<Button
-										size="xs"
-										variant="outline"
-										aria-label={`Discard changes for ${edit.name}`}
-										onClick={() => {
-											changes.discard(id);
-											settingsRef.current?.focus({ preventScroll: true });
-										}}
-									>
-										Discard
-									</Button>
-									<Button
-										size="xs"
-										aria-label={`Retry ${edit.value === null ? "resetting" : "saving"} ${edit.name}`}
-										onClick={() => {
-											changes.setDraft(id, edit);
-											settingsRef.current?.focus({ preventScroll: true });
-										}}
-									>
-										Retry
-									</Button>
-								</>
-							}
-						>
-							{edit.name}: {edit.error}
-						</Alert>
+							failure={edit}
+							onAction={(action) => {
+								if (action === "retry") setDraft(id, edit);
+								else updateEdit(id);
+								settingsRef.current?.focus({ preventScroll: true });
+							}}
+						/>
 					),
 			)}
 			<Spinner
@@ -123,7 +189,23 @@ export const UserCompactionThresholdSettings: React.FC<
 				</p>
 			)}
 			{showModels && (
-				<CompactionThresholdList catalog={catalog} changes={changes} />
+				<CompactionThresholdList catalog={catalog}>
+					{(row) => {
+						const { id } = row.model;
+						const edit = edits.get(id);
+						return (
+							<CompactionThresholdRow
+								key={id}
+								row={row}
+								override={edit ? edit.value : overrides.get(id)}
+								isQueued={edit?.status === "queued"}
+								isSaving={edit?.status === "saving"}
+								onChange={setDraft}
+								onPause={pause}
+							/>
+						);
+					}}
+				</CompactionThresholdList>
 			)}
 			<UnsavedChangesDialog
 				open={unsavedChanges.isOpen}
@@ -134,14 +216,50 @@ export const UserCompactionThresholdSettings: React.FC<
 	);
 };
 
+type SaveFailureAlertProps = {
+	failure: Failure;
+	onAction: (action: "retry" | "discard") => void;
+};
+
+const SaveFailureAlert: React.FC<SaveFailureAlertProps> = ({
+	failure,
+	onAction,
+}) => (
+	<Alert
+		severity="error"
+		className="wrap-anywhere"
+		actions={
+			<>
+				<Button
+					size="xs"
+					variant="outline"
+					aria-label={`Discard changes for ${failure.name}`}
+					onClick={() => onAction("discard")}
+				>
+					Discard
+				</Button>
+				<Button
+					size="xs"
+					aria-label={`Retry ${failure.value === null ? "resetting" : "saving"} ${failure.name}`}
+					onClick={() => onAction("retry")}
+				>
+					Retry
+				</Button>
+			</>
+		}
+	>
+		{failure.name}: {failure.error}
+	</Alert>
+);
+
 type CompactionThresholdListProps = {
 	catalog: ReturnType<typeof getCompactionModels>;
-	changes: ReturnType<typeof useCompactionThresholdEdits>;
+	children: (row: CompactionModel) => React.ReactNode;
 };
 
 const CompactionThresholdList: React.FC<CompactionThresholdListProps> = ({
 	catalog,
-	changes,
+	children,
 }) => {
 	const [searchParams, setSearchParams] = useSearchParams();
 	const updateSearchParams = useUpdateSearchParams();
@@ -217,13 +335,7 @@ const CompactionThresholdList: React.FC<CompactionThresholdListProps> = ({
 					aria-label="Compaction thresholds"
 					className="m-0 list-none divide-y divide-border rounded-md border border-border p-0"
 				>
-					{pagedItems.map((row) => (
-						<CompactionThresholdRow
-							key={row.model.id}
-							row={row}
-							changes={changes}
-						/>
-					))}
+					{pagedItems.map(children)}
 				</ul>
 			)}
 			{matches.length > pageSize && (
