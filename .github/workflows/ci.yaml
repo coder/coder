@@ -41,6 +41,7 @@ jobs:
       docs-gen: ${{ steps.filter.outputs.docs-gen }}
       go: ${{ steps.filter.outputs.go }}
       site: ${{ steps.filter.outputs.site }}
+      pixel-inputs: ${{ steps.filter.outputs.pixel-inputs }}
       k8s: ${{ steps.filter.outputs.k8s }}
       ci: ${{ steps.filter.outputs.ci }}
       db: ${{ steps.filter.outputs.db }}
@@ -124,6 +125,19 @@ jobs:
               - "go.sum"
             site:
               - "site/**"
+            # On main, paths-filter compares the entire push against event.before.
+            pixel-inputs:
+              - "site/**"
+              - ".github/**"
+              - "package.json"
+              - "pnpm-*"
+              - ".npmrc"
+              - ".pnpmfile.*"
+              - "patches/**"
+              - "mise.*"
+              - ".node-version"
+              - ".nvmrc"
+              - ".tool-versions"
             k8s:
               - "helm/**"
               - "scripts/Dockerfile"
@@ -1297,6 +1311,31 @@ jobs:
           name: debug-pprof-dumps-${{ matrix.variant.name }}-${{ github.sha }}
           path: ./site/test-results/**/debug-pprof-*.txt
           retention-days: 7
+
+  pixel-observe:
+    name: Observe Pixel baseline eligibility
+    needs: changes
+    if: github.repository == 'coder/coder' && github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    # Keep OIDC out of the shared Storybook job, which also runs PR code.
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: site/pixel.jsonc
+          sparse-checkout-cone-mode: false
+      - name: Observe baseline inheritance
+        uses: coder/pixel-storybook/inherit@3b7f1d81bdf00c95d0bc13b98b34c458830d8c69
+        with:
+          config-dir: site
+          inputs-changed: ${{ needs.changes.outputs.pixel-inputs }}
+          observe-only: "true"
+        env:
+          PIXEL_KEY: ${{ secrets.PIXEL_KEY }}
 
   storybook:
     name: Storybook
