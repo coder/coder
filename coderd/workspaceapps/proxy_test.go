@@ -6,11 +6,13 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"maps"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/http/httputil"
 	"net/url"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -197,6 +199,271 @@ func TestHandleSubdomain(t *testing.T) {
 		// The smuggled key is stripped and unrelated query params survive.
 		require.Empty(t, parsed.Query().Get(appurl.SubdomainProxyAPIKeyParam))
 		require.Equal(t, "1", parsed.Query().Get("x"))
+	})
+
+	// A browser that kept a host-only app cookie from before the wildcard
+	// cookie had a Domain sends both, the stale one first.
+	t.Run("ExpiresHostOnlyAppCookie", func(t *testing.T) {
+		t.Parallel()
+
+		hostnamePattern := "*--apps.test.coder.com:8443"
+		hostnameRegex, err := appurl.CompileHostnamePattern(hostnamePattern)
+		require.NoError(t, err)
+		dashboardURL, err := url.Parse("https://dashboard.test.coder.com")
+		require.NoError(t, err)
+
+		srv := workspaceapps.NewServer(workspaceapps.ServerOptions{
+			Logger:              testutil.Logger(t),
+			DashboardURL:        dashboardURL,
+			AccessURL:           dashboardURL,
+			Hostname:            hostnamePattern,
+			HostnameRegex:       hostnameRegex,
+			RealIPConfig:        &httpmw.RealIPConfig{},
+			SignedTokenProvider: &fakeSignedTokenProvider{},
+		})
+		host := appurl.ApplicationURL{
+			AppSlugOrPort: "app",
+			WorkspaceName: "workspace",
+			Username:      "user",
+		}.String() + "--apps.test.coder.com:8443"
+		cookieName := workspaceapps.SubdomainAppSessionTokenCookie(hostnamePattern)
+
+		expired := func(values ...string) bool {
+			req := httptest.NewRequest(http.MethodGet, "https://"+host+"/", nil)
+			for _, value := range values {
+				req.AddCookie(&http.Cookie{Name: cookieName, Value: value})
+			}
+			rec := httptest.NewRecorder()
+			srv.HandleSubdomain()(http.NotFoundHandler()).ServeHTTP(rec, req)
+			res := rec.Result()
+			defer res.Body.Close()
+			for _, cookie := range res.Cookies() {
+				if cookie.Name == cookieName && cookie.MaxAge < 0 {
+					require.Empty(t, cookie.Domain)
+					return true
+				}
+			}
+			return false
+		}
+		require.True(t, expired("stale-key", "fresh-key"))
+		require.False(t, expired("fresh-key"))
+	})
+}
+
+// The sign-in host trades a sign-in payload for the app session cookie on
+// the whole wildcard and sends the browser to the app. It refuses payloads
+// for other hosts, replays, non-navigation requests and other payload types.
+func TestAppSignInHost(t *testing.T) {
+	t.Parallel()
+
+	const (
+		hostnamePattern = "*--apps.test.coder.com"
+		signInHost      = "coder-signin--apps.test.coder.com"
+		connectKey      = "fake-connect-key"
+	)
+	hostnameRegex, err := appurl.CompileHostnamePattern(hostnamePattern)
+	require.NoError(t, err)
+	dashboardURL, err := url.Parse("https://dashboard.test.coder.com")
+	require.NoError(t, err)
+	appURL := "https://" + appurl.ApplicationURL{
+		AppSlugOrPort: "app",
+		WorkspaceName: "workspace",
+		Username:      "user",
+	}.String() + "--apps.test.coder.com/some/path?x=1"
+	cookieName := workspaceapps.SubdomainAppSessionTokenCookie(hostnamePattern)
+
+	keycache := jwtutils.StaticKey{ID: "test", Key: generateSecret(t, 32)}
+	newServerFor := func(t *testing.T, pattern string, regex *regexp.Regexp) *workspaceapps.Server {
+		return workspaceapps.NewServer(workspaceapps.ServerOptions{
+			Logger:                   testutil.Logger(t),
+			DashboardURL:             dashboardURL,
+			AccessURL:                dashboardURL,
+			Hostname:                 pattern,
+			HostnameRegex:            regex,
+			RealIPConfig:             &httpmw.RealIPConfig{},
+			SignedTokenProvider:      &fakeSignedTokenProvider{},
+			APIKeyEncryptionKeycache: keycache,
+		})
+	}
+	newServer := func(t *testing.T) *workspaceapps.Server {
+		return newServerFor(t, hostnamePattern, hostnameRegex)
+	}
+	mint := func(t *testing.T, host, redirectURI string) string {
+		payload := workspaceapps.AppSignInPayload{Host: host, RedirectURI: redirectURI, APIKey: connectKey}
+		payload.Fill(time.Now())
+		encrypted, err := jwtutils.Encrypt(testutil.Context(t, testutil.WaitShort), keycache, payload)
+		require.NoError(t, err)
+		return encrypted
+	}
+	signIn := func(srv *workspaceapps.Server, method, host, encrypted string, header http.Header) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(method, "https://"+host+"/", nil)
+		req.URL.RawQuery = url.Values{appurl.SubdomainProxyAPIKeyParam: {encrypted}}.Encode()
+		maps.Copy(req.Header, header)
+		rec := httptest.NewRecorder()
+		srv.HandleSubdomain()(http.NotFoundHandler()).ServeHTTP(rec, req)
+		return rec
+	}
+	cookiesOf := func(rec *httptest.ResponseRecorder) []*http.Cookie {
+		return (&http.Response{Header: rec.Header()}).Cookies()
+	}
+	requireSignedIn := func(t *testing.T, rec *httptest.ResponseRecorder) {
+		t.Helper()
+		require.Equal(t, http.StatusSeeOther, rec.Code)
+		require.Equal(t, appURL, rec.Header().Get("Location"))
+		require.Equal(t, "no-referrer", rec.Header().Get("Referrer-Policy"))
+		require.Equal(t, "no-store", rec.Header().Get("Cache-Control"))
+		require.Empty(t, rec.Header().Get("X-Frame-Options"), "sign-in responses must stay frameable")
+		cookies := cookiesOf(rec)
+		require.Len(t, cookies, 1)
+		require.Equal(t, cookieName, cookies[0].Name)
+		require.Equal(t, connectKey, cookies[0].Value)
+		require.Equal(t, "test.coder.com", cookies[0].Domain)
+		require.True(t, cookies[0].HttpOnly)
+	}
+	requireRefused := func(t *testing.T, rec *httptest.ResponseRecorder) {
+		t.Helper()
+		require.Equal(t, http.StatusBadRequest, rec.Code)
+		require.Empty(t, cookiesOf(rec))
+		require.Empty(t, rec.Header().Get("Location"))
+	}
+
+	t.Run("OK", func(t *testing.T) {
+		t.Parallel()
+		srv := newServer(t)
+		// The key parameter in the redirect URI is dropped.
+		encrypted := mint(t, signInHost, appURL+"&"+appurl.SubdomainProxyAPIKeyParam+"=x")
+		requireSignedIn(t, signIn(srv, http.MethodGet, signInHost, encrypted, http.Header{
+			"Sec-Fetch-Mode": {"navigate"},
+			"Sec-Fetch-Dest": {"document"},
+		}))
+	})
+
+	t.Run("FrameNavigation", func(t *testing.T) {
+		t.Parallel()
+		srv := newServer(t)
+		requireSignedIn(t, signIn(srv, http.MethodGet, signInHost, mint(t, signInHost, appURL), http.Header{
+			"Sec-Fetch-Mode": {"navigate"},
+			"Sec-Fetch-Dest": {"iframe"},
+		}))
+	})
+
+	t.Run("NoFetchMetadata", func(t *testing.T) {
+		t.Parallel()
+		srv := newServer(t)
+		requireSignedIn(t, signIn(srv, http.MethodGet, signInHost, mint(t, signInHost, appURL), nil))
+	})
+
+	t.Run("HostCaseAndPortIgnored", func(t *testing.T) {
+		t.Parallel()
+		srv := newServer(t)
+		requireSignedIn(t, signIn(srv, http.MethodGet, "CODER-SIGNIN--apps.test.coder.com:8443", mint(t, signInHost, appURL), nil))
+	})
+
+	// Cookies are not isolated by port, so a wildcard with a port still sets
+	// the cookie on the whole wildcard, where the app hosts can read it.
+	t.Run("WildcardPort", func(t *testing.T) {
+		t.Parallel()
+		const portPattern = hostnamePattern + ":8443"
+		portRegex, err := appurl.CompileHostnamePattern(portPattern)
+		require.NoError(t, err)
+		srv := newServerFor(t, portPattern, portRegex)
+		rec := signIn(srv, http.MethodGet, signInHost+":8443", mint(t, signInHost+":8443", appURL), nil)
+		require.Equal(t, http.StatusSeeOther, rec.Code)
+		cookies := cookiesOf(rec)
+		require.Len(t, cookies, 1)
+		require.Equal(t, workspaceapps.SubdomainAppSessionTokenCookie(portPattern), cookies[0].Name)
+		require.Equal(t, "test.coder.com", cookies[0].Domain)
+	})
+
+	// A proxy builds the redirect URI from its configured wildcard, which
+	// can be mixed case, while the pattern matches lowercase hosts.
+	t.Run("MixedCaseWildcard", func(t *testing.T) {
+		t.Parallel()
+		const mixedPattern = "*--Apps.test.coder.com"
+		mixedRegex, err := appurl.CompileHostnamePattern(mixedPattern)
+		require.NoError(t, err)
+		redirectURL, err := workspaceapps.IssueTokenRequest{
+			AppRequest: workspaceapps.Request{
+				AccessMethod:      workspaceapps.AccessMethodSubdomain,
+				BasePath:          "/",
+				UsernameOrID:      "user",
+				WorkspaceNameOrID: "workspace",
+				AppSlugOrPort:     "app",
+			},
+			PathAppBaseURL: dashboardURL.String(),
+			AppHostname:    mixedPattern,
+		}.AppBaseURL()
+		require.NoError(t, err)
+		require.Contains(t, redirectURL.Host, "--Apps.")
+
+		srv := newServerFor(t, mixedPattern, mixedRegex)
+		rec := signIn(srv, http.MethodGet, signInHost, mint(t, signInHost, redirectURL.String()), nil)
+		require.Equal(t, http.StatusSeeOther, rec.Code)
+		require.Equal(t, redirectURL.String(), rec.Header().Get("Location"))
+		require.Len(t, cookiesOf(rec), 1)
+	})
+
+	t.Run("Replay", func(t *testing.T) {
+		t.Parallel()
+		srv := newServer(t)
+		encrypted := mint(t, signInHost, appURL)
+		requireSignedIn(t, signIn(srv, http.MethodGet, signInHost, encrypted, nil))
+		requireRefused(t, signIn(srv, http.MethodGet, signInHost, encrypted, nil))
+	})
+
+	t.Run("NotNavigation", func(t *testing.T) {
+		t.Parallel()
+		srv := newServer(t)
+		encrypted := mint(t, signInHost, appURL)
+		requireRefused(t, signIn(srv, http.MethodGet, signInHost, encrypted, http.Header{
+			"Sec-Fetch-Mode": {"cors"},
+			"Sec-Fetch-Dest": {"empty"},
+		}))
+		// The refused request did not use up the payload.
+		requireSignedIn(t, signIn(srv, http.MethodGet, signInHost, encrypted, nil))
+	})
+
+	t.Run("NotGet", func(t *testing.T) {
+		t.Parallel()
+		srv := newServer(t)
+		requireRefused(t, signIn(srv, http.MethodPost, signInHost, mint(t, signInHost, appURL), nil))
+	})
+
+	t.Run("WrongHost", func(t *testing.T) {
+		t.Parallel()
+		srv := newServer(t)
+		requireRefused(t, signIn(srv, http.MethodGet, signInHost, mint(t, "coder-signin.proxy.test.coder.com", appURL), nil))
+	})
+
+	t.Run("RedirectNotAnApp", func(t *testing.T) {
+		t.Parallel()
+		srv := newServer(t)
+		for _, redirectURI := range []string{
+			"https://evil.com/",
+			"https://" + signInHost + "/",
+			"javascript://app--workspace--user--apps.test.coder.com/",
+		} {
+			requireRefused(t, signIn(srv, http.MethodGet, signInHost, mint(t, signInHost, redirectURI), nil))
+		}
+	})
+
+	// Path apps redeem EncryptedAPIKeyPayload in place. The sign-in host
+	// must not accept it, or a payload meant for a proxy access URL could
+	// set the wildcard cookie.
+	t.Run("PathAppPayload", func(t *testing.T) {
+		t.Parallel()
+		srv := newServer(t)
+		payload := workspaceapps.EncryptedAPIKeyPayload{Host: signInHost, APIKey: connectKey}
+		payload.Fill(time.Now())
+		encrypted, err := jwtutils.Encrypt(testutil.Context(t, testutil.WaitShort), keycache, payload)
+		require.NoError(t, err)
+		requireRefused(t, signIn(srv, http.MethodGet, signInHost, encrypted, nil))
+	})
+
+	t.Run("Missing", func(t *testing.T) {
+		t.Parallel()
+		srv := newServer(t)
+		requireRefused(t, signIn(srv, http.MethodGet, signInHost, "", nil))
 	})
 }
 

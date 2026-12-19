@@ -18,6 +18,29 @@ import (
 //nolint:gosec // A query parameter name, not a credential.
 const SubdomainProxyAPIKeyParam = "coder_application_connect_api_key_35e783"
 
+const (
+	// SignInHostnameLabel replaces the wildcard of an app hostname to form the
+	// host that signs browsers in to that wildcard's subdomain apps. It
+	// contains no "--", so it never parses as an app and no workspace can
+	// serve content on it.
+	SignInHostnameLabel = "coder-signin"
+	// LogoutHostnameLabel is the deprecated logout host. It still redirects
+	// to the dashboard.
+	LogoutHostnameLabel = "coder-logout"
+)
+
+// IsReservedHostnameLabel reports whether label, a wildcard match of an app
+// hostname pattern, names a host that Coder serves instead of an app.
+func IsReservedHostnameLabel(label string) bool {
+	return strings.EqualFold(label, SignInHostnameLabel) || strings.EqualFold(label, LogoutHostnameLabel)
+}
+
+// SignInHost returns the sign-in host of a wildcard app hostname, such as
+// "coder-signin.apps.example.com:8443" for "*.apps.example.com:8443".
+func SignInHost(wildcardHostname string) string {
+	return strings.ToLower(strings.Replace(wildcardHostname, "*", SignInHostnameLabel, 1))
+}
+
 var (
 	// nameRegex is the same as our UsernameRegex without the ^ and $.
 	nameRegex = "[a-zA-Z0-9]+(?:-[a-zA-Z0-9]+)*"

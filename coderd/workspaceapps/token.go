@@ -50,14 +50,22 @@ func (t SignedToken) MatchesRequest(req Request) bool {
 		t.AppSlugOrPort == req.AppSlugOrPort
 }
 
+// EncryptedAPIKeyPayload signs a browser in to the path apps of a workspace
+// proxy access URL.
 type EncryptedAPIKeyPayload struct {
 	jwtutils.RegisteredClaims
+	// Host is the host the payload may be redeemed on. Only the hostname is
+	// compared: cookies are not isolated by port.
+	Host   string `json:"host,omitempty"`
 	APIKey string `json:"api_key"`
 }
 
+// Fill sets the payload's issuer, audience and validity window, and gives it
+// a random ID so it can be redeemed once per server.
 func (e *EncryptedAPIKeyPayload) Fill(now time.Time) {
 	e.Issuer = "coderd"
 	e.Audience = jwt.Audience{"wsproxy"}
+	e.ID = uuid.NewString()
 	e.Expiry = jwt.NewNumericDate(now.Add(time.Minute))
 	e.NotBefore = jwt.NewNumericDate(now.Add(-time.Minute))
 }
@@ -71,6 +79,12 @@ func (e EncryptedAPIKeyPayload) Validate(ex jwt.Expected) error {
 	ex.AnyAudience = jwt.Audience{"wsproxy"}
 
 	return e.RegisteredClaims.Validate(ex)
+}
+
+// ReplayExpiry returns the last time Validate accepts the payload, so a
+// replay cache need not remember its ID any longer.
+func (e EncryptedAPIKeyPayload) ReplayExpiry() time.Time {
+	return e.Expiry.Time().Add(jwt.DefaultLeeway)
 }
 
 // PreviewSignInPayload signs a browser in to one preview host. Coderd
@@ -105,6 +119,66 @@ func (p PreviewSignInPayload) Validate(ex jwt.Expected) error {
 	ex.Issuer = "coderd"
 	ex.AnyAudience = jwt.Audience{previewSignInAudience}
 	return p.RegisteredClaims.Validate(ex)
+}
+
+// AppSignInPayload signs a browser in to the subdomain apps of one app
+// wildcard. Coderd mints it, and only the wildcard's sign-in host (see
+// appurl.SignInHostnameLabel) redeems it. That host serves no app content, so
+// the API key never reaches an origin that a workspace controls. Its audience
+// differs from the other payloads', so none is accepted as another.
+type AppSignInPayload struct {
+	jwtutils.RegisteredClaims
+	// Host is the sign-in host the payload may be redeemed on. Only the
+	// hostname is compared: cookies are not isolated by port, and a wildcard
+	// app hostname matches any port.
+	Host string `json:"host"`
+	// RedirectURI is the app URL the sign-in host sends the browser to.
+	RedirectURI string `json:"redirect_uri"`
+	// APIKey is an application_connect API key of the signed-in user.
+	APIKey string `json:"api_key"`
+}
+
+const (
+	appSignInAudience = "coder_app_signin"
+	// appSignInLifetime and appSignInLeeway keep the window in which a
+	// leaked payload works short. The leeway covers a redeeming server whose
+	// clock is ahead of the minting coderd's.
+	appSignInLifetime = 30 * time.Second
+	appSignInLeeway   = 30 * time.Second
+)
+
+// Fill sets the payload's issuer, audience, validity window and a random ID.
+// NotBefore is a minute early, like the other payloads', so a server whose
+// clock is behind coderd's accepts it. A payload does not exist before it is
+// minted, so this does not lengthen the window in which a leaked one works.
+func (p *AppSignInPayload) Fill(now time.Time) {
+	p.Issuer = "coderd"
+	p.Audience = jwt.Audience{appSignInAudience}
+	p.ID = uuid.NewString()
+	p.NotBefore = jwt.NewNumericDate(now.Add(-time.Minute))
+	p.Expiry = jwt.NewNumericDate(now.Add(appSignInLifetime))
+}
+
+// Validate checks the payload's issuer, audience, ID and validity window.
+func (p AppSignInPayload) Validate(ex jwt.Expected) error {
+	if p.NotBefore == nil || p.Expiry == nil {
+		return xerrors.New("not before and expiry are required")
+	}
+	if p.ID == "" {
+		return xerrors.New("id is required")
+	}
+	if ex.Time.IsZero() {
+		return xerrors.New("expected time is required")
+	}
+	ex.Issuer = "coderd"
+	ex.AnyAudience = jwt.Audience{appSignInAudience}
+	return jwt.Claims(p.RegisteredClaims).ValidateWithLeeway(ex, appSignInLeeway)
+}
+
+// ReplayExpiry returns the last time Validate accepts the payload, so a
+// replay cache need not remember its ID any longer.
+func (p AppSignInPayload) ReplayExpiry() time.Time {
+	return p.Expiry.Time().Add(appSignInLeeway)
 }
 
 // FromRequest returns the signed token from the request, if it exists and is
