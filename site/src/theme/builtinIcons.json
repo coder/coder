@@ -612,6 +612,11 @@
 		"sources": ["/icon/swift.svg"]
 	},
 	{
+		"name": "Tailscale",
+		"description": "Tailscale logo",
+		"sources": ["/icon/tailscale.svg"]
+	},
+	{
 		"name": "Tasks",
 		"description": "Tasks icon",
 		"sources": ["/icon/tasks.svg"]

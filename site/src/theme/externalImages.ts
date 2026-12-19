@@ -187,6 +187,7 @@ export const defaultParametersForBuiltinIcons = new Map<string, string>([
 	["/icon/rc-pade.svg", "monochrome"],
 	["/icon/roo-code.svg", "whiteWithColor"],
 	["/icon/rust.svg", "monochrome"],
+	["/icon/tailscale.svg", "monochrome"],
 	["/icon/tasks.svg", "monochrome"],
 	["/icon/terminal.svg", "monochrome"],
 	["/icon/vercel.svg", "whiteWithColor"],
