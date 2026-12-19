@@ -1,8 +1,10 @@
 package workspacesdk_test
 
 import (
+	"compress/gzip"
 	"context"
 	"encoding/binary"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -378,6 +380,54 @@ func TestAgentConnBoundsResponseBodies(t *testing.T) {
 	})
 
 	mux := http.NewServeMux()
+	// Pad a valid response to the exact decoded byte limit. Compression
+	// keeps the transfer small and trailing spaces keep decoder memory low.
+	paddedJSON := func(mib int, value string) http.HandlerFunc {
+		return func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Encoding", "gzip")
+			gz, err := gzip.NewWriterLevel(w, gzip.BestSpeed)
+			if !assert.NoError(t, err) {
+				return
+			}
+			block := []byte(strings.Repeat(" ", 1<<20))
+			copy(block, value)
+			for i := range mib {
+				if _, err := gz.Write(block); err != nil {
+					return
+				}
+				if i == 0 {
+					block = []byte(strings.Repeat(" ", 1<<20))
+				}
+			}
+			assert.NoError(t, gz.Close())
+		}
+	}
+	mux.HandleFunc("/api/v0/list-directory", func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Query().Get("path") {
+		case "/many":
+			_, _ = io.WriteString(w, `{"contents":[`+strings.Repeat(`{},`, 250_000)+`{}]}`)
+		case "/deep":
+			_, _ = io.WriteString(w, `{"absolute_path":[`+strings.Repeat(`"",`, 4096)+`""]}`)
+		default:
+			paddedJSON(128, `{"absolute_path":["home"],"contents":[`+strings.Repeat(`{},`, 249_999)+`{"name":"last"}]}`)(w, r)
+		}
+	})
+	mux.HandleFunc("/api/v0/read-file-lines", paddedJSON(64, `{}`))
+	mux.HandleFunc("/api/v0/mcp/call-tool", func(w http.ResponseWriter, r *http.Request) {
+		var req workspacesdk.CallMCPToolRequest
+		if !assert.NoError(t, json.NewDecoder(r.Body).Decode(&req)) {
+			return
+		}
+		if req.ToolName == "" {
+			paddedJSON(64, `{"content":[`+strings.Repeat(`{},`, 16_383)+`{"text":"last"}]}`)(w, r)
+			return
+		}
+		result := `{"content":[` + strings.Repeat(`{},`, 16_384) + `{}]}`
+		if req.IncludeResult {
+			result = `{"result":` + result + `}`
+		}
+		_, _ = io.WriteString(w, result)
+	})
 	mux.HandleFunc("/api/v0/read-file", func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write([]byte(strings.Repeat("a", 100)))
 	})
@@ -396,6 +446,27 @@ func TestAgentConnBoundsResponseBodies(t *testing.T) {
 		AgentID: agentID,
 	})
 	require.True(t, clientConn.AwaitReachable(ctx, agentIP))
+
+	listing, err := conn.LS(ctx, "", workspacesdk.LSRequest{})
+	require.NoError(t, err)
+	require.Equal(t, []string{"home"}, listing.AbsolutePath)
+	require.Len(t, listing.Contents, 250_000)
+	require.Equal(t, "last", listing.Contents[249_999].Name)
+	_, err = conn.ReadFileLines(ctx, "/file", 0, 0, workspacesdk.ReadFileLinesLimits{MaxResponseBytes: 16 << 20})
+	assert.NoError(t, err)
+	tool, err := conn.CallMCPTool(ctx, workspacesdk.CallMCPToolRequest{})
+	require.NoError(t, err)
+	require.Len(t, tool.Content, 16_384)
+	require.Equal(t, "last", tool.Content[16_383].Text)
+
+	_, err = conn.LS(ctx, "/many", workspacesdk.LSRequest{})
+	assert.ErrorContains(t, err, "exceeds 250000 elements")
+	_, err = conn.LS(ctx, "/deep", workspacesdk.LSRequest{})
+	assert.ErrorContains(t, err, "exceeds 4096 elements")
+	for _, includeResult := range []bool{false, true} {
+		_, err = conn.CallMCPTool(ctx, workspacesdk.CallMCPToolRequest{ToolName: "many", IncludeResult: includeResult})
+		assert.ErrorContains(t, err, "exceeds 16384 elements")
+	}
 
 	reader, _, err := conn.ReadFile(ctx, "/file", 0, 10)
 	require.NoError(t, err)

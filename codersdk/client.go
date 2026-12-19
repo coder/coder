@@ -442,9 +442,15 @@ func ReadBodyAsError(res *http.Response) error {
 	}
 	defer res.Body.Close()
 
-	resp, err := io.ReadAll(res.Body)
+	const maxErrorBytes = 64 << 10
+	resp, err := io.ReadAll(io.LimitReader(res.Body, maxErrorBytes+1))
 	if err != nil {
 		return xerrors.Errorf("read body: %w", err)
+	}
+	if len(resp) > maxErrorBytes {
+		return newResponseError(res, Response{
+			Message: fmt.Sprintf("error response exceeds %d bytes", maxErrorBytes),
+		})
 	}
 
 	if mimeErr := ExpectJSONMime(res); mimeErr != nil {
