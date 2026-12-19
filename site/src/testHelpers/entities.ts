@@ -3739,6 +3739,7 @@ export const MockOrganizationPermissions: OrganizationPermissions = {
 	editChatModelConfigs: true,
 	deleteChatModelConfigs: true,
 	shareChatModelConfigs: true,
+	viewAIModelConfigs: true,
 };
 
 export const MockNoOrganizationPermissions: OrganizationPermissions = {
@@ -3773,6 +3774,7 @@ export const MockNoOrganizationPermissions: OrganizationPermissions = {
 	editChatModelConfigs: false,
 	deleteChatModelConfigs: false,
 	shareChatModelConfigs: false,
+	viewAIModelConfigs: false,
 };
 
 export const MockDeploymentConfig: DeploymentConfig = {
