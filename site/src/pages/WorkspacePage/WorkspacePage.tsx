@@ -1,7 +1,7 @@
 import { useEffect } from "react";
 import { useQuery, useQueryClient } from "react-query";
 import { useParams } from "react-router";
-import { workspaceStreams } from "#/api/api";
+import { browserStreams } from "#/api/api";
 import { getErrorMessage } from "#/api/errors";
 import { template as templateQueryOptions } from "#/api/queries/templates";
 import { workspaceBuildsKey } from "#/api/queries/workspaceBuilds";
@@ -53,7 +53,7 @@ const WorkspacePage: React.FC = () => {
 		}
 
 		const queryKey = workspaceByOwnerAndNameKey(username, workspaceName);
-		return workspaceStreams.watchWorkspace(workspaceId, {
+		return browserStreams.watchWorkspace(workspaceId, {
 			onError(error) {
 				if (error instanceof Error) {
 					toast.error(

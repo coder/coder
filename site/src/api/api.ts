@@ -42,7 +42,6 @@ import {
 	type InboxFilters,
 	inboxWatchRequest,
 	WebSocketApi,
-	type WebSocketTransport,
 	workspaceWatchRequest,
 } from "./webSocketApi";
 
@@ -58,30 +57,23 @@ export const SessionTokenCookie = "coder_session_token";
 export const watchWorkspace = (id: string) =>
 	new OneWayWebSocket<TypesGen.ServerSentEvent>(workspaceWatchRequest(id));
 
-/** Open a same-origin stream using the browser session. */
-export const openBrowserStream: WebSocketTransport = ({
-	apiRoute,
-	searchParams,
-	onText,
-}) => openBrowserWebSocket({ apiRoute, searchParams, onText });
+/** Managed streams authenticated with the browser session. */
+export const browserStreams = new WebSocketApi((request) =>
+	// Resolve the export per connection so tests can intercept the socket.
+	openBrowserWebSocket(request),
+);
 
 /** Build logs also support embedded sessions, whose token can change between attempts. */
-export const openBuildLogStream: WebSocketTransport = ({
-	apiRoute,
-	searchParams,
-	onText,
-}) =>
-	openBrowserWebSocket({
-		apiRoute,
-		searchParams: withSessionToken(
-			new URLSearchParams(searchParams),
-			API.getSessionToken(),
-		),
-		onText,
-	});
-
-/** Live workspace and agent snapshots authenticated with the browser session. */
-export const workspaceStreams = new WebSocketApi(openBrowserStream);
+export const buildLogStreams = new WebSocketApi(
+	({ searchParams, ...request }) =>
+		openBrowserWebSocket({
+			...request,
+			searchParams: withSessionToken(
+				new URLSearchParams(searchParams),
+				API.getSessionToken(),
+			),
+		}),
+);
 
 export const watchChat = (
 	chatId: string,

@@ -22,11 +22,11 @@ function setup() {
 	const onError = vi.fn();
 	const onDone = vi.fn();
 	const received: typeof MockWorkspaceBuildLogs = [];
-	const client = new WebSocketApi(async (request) => open(request), {
-		buildLogs: { isActive, fetchFinalLogs },
-	});
+	const client = new WebSocketApi(async (request) => open(request));
 	async function start() {
 		const watch = client.followWorkspaceBuildLogs("build", {
+			isActive,
+			fetchFinalLogs,
 			after: first.id,
 			onError,
 			onDone,

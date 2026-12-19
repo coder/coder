@@ -5,11 +5,7 @@ import {
 	type SubscriptionOptions,
 } from "../utils/webSocketReconnectController";
 import { encodePathSegment } from "./encodePathSegment";
-import {
-	type FollowLogsOptions,
-	followLogs,
-	type LogRecovery,
-} from "./followLogs";
+import { type FollowLogsOptions, followLogs } from "./followLogs";
 import {
 	isAgentLog,
 	isBuildLog,
@@ -84,23 +80,9 @@ export function inboxWatchRequest({
 
 type Route = Pick<WebSocketRequest, "apiRoute" | "searchParams">;
 
-function requireLogRecovery<T>(recovery: LogRecovery<T> | undefined) {
-	if (!recovery)
-		throw new Error("Configure log recovery before following logs");
-	return recovery;
-}
-
-type LogRecoveryOptions = {
-	buildLogs?: LogRecovery<ProvisionerJobLog>;
-	agentLogs?: LogRecovery<WorkspaceAgentLog>;
-};
-
-/** Watch live data with automatic recovery. Only log followers need status and final-read callbacks. */
+/** Watch live data with automatic recovery. Log followers also take status and final-read callbacks. */
 export class WebSocketApi {
-	constructor(
-		private readonly open: WebSocketTransport,
-		private readonly recovery: LogRecoveryOptions = {},
-	) {}
+	constructor(private readonly open: WebSocketTransport) {}
 
 	private connect(
 		route: Route,
@@ -208,7 +190,6 @@ export class WebSocketApi {
 		return followLogs(options, {
 			id,
 			isLog: isAgentLog,
-			recovery: requireLogRecovery(this.recovery.agentLogs),
 			initialAfter: options.after ?? 0,
 			connect: (signal, after, onBatch) =>
 				this.connect(
@@ -229,7 +210,6 @@ export class WebSocketApi {
 		return followLogs(options, {
 			id,
 			isLog: isBuildLog,
-			recovery: requireLogRecovery(this.recovery.buildLogs),
 			initialAfter: options.after ?? -1,
 			connect: (signal, after, onBatch) =>
 				this.connect(
