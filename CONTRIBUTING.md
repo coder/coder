@@ -330,7 +330,8 @@ Things to know:
 
 - Only bug fixes belong on release branches. A PR against `release/*` whose
   title does not start with `fix:` or `fix(scope):` gets a warning comment
-  from the [cherry-pick check](./.github/workflows/pr-cherry-pick-check.yaml).
+  from the [release title check](./.github/workflows/pr-release-title-check.yaml)
+  within about 15 minutes.
 - Dependabot security updates are labeled `backport` automatically.
 - Re-running a workflow is safe. Branches and PRs that already exist are
   skipped.
