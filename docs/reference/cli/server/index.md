@@ -1168,7 +1168,7 @@ Two optional fields can be set in the Strict-Transport-Security header; 'include
 | YAML        | <code>sshKeygenAlgorithm</code>          |
 | Default     | <code>ed25519</code>                     |
 
-The algorithm to use for generating ssh keys. Accepted values are "ed25519", "ecdsa", or "rsa4096".
+The algorithm to use for generating ssh keys. Accepted values are "ed25519", "ecdsa", "ecdsa-p384", "ecdsa-p521", or "rsa4096". Changing this value only affects keys generated afterwards; existing keys keep working until they are regenerated.
 
 ### --browser-only
 

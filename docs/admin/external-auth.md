@@ -162,6 +162,42 @@ You must add the SSH key to your Git provider.
    - [GitHub](https://docs.github.com/en/authentication/connecting-to-github-with-ssh/adding-a-new-ssh-key-to-your-github-account#adding-a-new-ssh-key-to-your-account)
    - [GitLab](https://docs.gitlab.com/user/ssh/#add-an-ssh-key-to-your-gitlab-account)
 
+#### Change the SSH key algorithm
+
+The [`--ssh-keygen-algorithm`](../reference/cli/server/index.md#--ssh-keygen-algorithm) server option sets the type of key that Coder generates.
+
+| Value        | SSH key type          |
+|--------------|-----------------------|
+| `ed25519`    | `ssh-ed25519`         |
+| `ecdsa`      | `ecdsa-sha2-nistp256` |
+| `ecdsa-p384` | `ecdsa-sha2-nistp384` |
+| `ecdsa-p521` | `ecdsa-sha2-nistp521` |
+| `rsa4096`    | `ssh-rsa`, 4096 bits  |
+
+The default is `ed25519`.
+If your organization follows the Commercial National Security Algorithm (CNSA) Suite profile for SSH in [RFC 9212](https://www.rfc-editor.org/rfc/rfc9212.html), use `ecdsa-p384` or `rsa4096`.
+Check which key types your Git provider accepts before you change the value.
+
+The option applies to keys that Coder generates after you set it: the keys of new users, and keys that existing users regenerate.
+Existing keys don't change, and Git operations that use them keep working.
+
+To move an existing user to the configured algorithm, the user regenerates their key:
+
+1. Regenerate the key and print the new public key:
+
+   ```sh
+   coder publickey --reset
+   ```
+
+   Alternatively, go to **Account** > **SSH keys** in the Coder dashboard and select **Regenerate…**.
+
+1. Add the new public key to each Git provider account that had the previous key.
+
+1. Remove the previous key from those accounts.
+
+Regenerating replaces the previous key immediately, so Git operations over SSH fail until the new public key is registered.
+Workspaces use the new key on their next Git operation, with no restart or rebuild.
+
 ## PKCE Support
 
 [Proof Key for Code Exchange (PKCE)](https://datatracker.ietf.org/doc/html/rfc7636) is an OAuth 2.0 security extension that prevents authorization code interception attacks.

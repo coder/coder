@@ -1,6 +1,7 @@
 package gitsshkey_test
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -22,34 +23,37 @@ func TestGitSSHKeys(t *testing.T) {
 		require.Equal(t, publicKey, public)
 	}
 
-	t.Run("Ed25519", func(t *testing.T) {
-		t.Parallel()
-		pv, pb, err := gitsshkey.Generate(gitsshkey.AlgorithmEd25519)
-		require.NoError(t, err)
-		verifyKeyPair(t, pv, pb)
-	})
-	t.Run("ECDSA", func(t *testing.T) {
-		t.Parallel()
-		pv, pb, err := gitsshkey.Generate(gitsshkey.AlgorithmECDSA)
-		require.NoError(t, err)
-		verifyKeyPair(t, pv, pb)
-	})
-	t.Run("RSA4096", func(t *testing.T) {
-		t.Parallel()
-		pv, pb, err := gitsshkey.Generate(gitsshkey.AlgorithmRSA4096)
-		require.NoError(t, err)
-		verifyKeyPair(t, pv, pb)
-	})
+	// The key type is part of the contract: users register the public key
+	// with Git providers that may restrict which types they accept.
+	for _, tc := range []struct {
+		algorithm gitsshkey.Algorithm
+		keyType   string
+	}{
+		{gitsshkey.AlgorithmEd25519, ssh.KeyAlgoED25519},
+		{gitsshkey.AlgorithmECDSA, ssh.KeyAlgoECDSA256},
+		{gitsshkey.AlgorithmECDSAP384, ssh.KeyAlgoECDSA384},
+		{gitsshkey.AlgorithmECDSAP521, ssh.KeyAlgoECDSA521},
+		{gitsshkey.AlgorithmRSA4096, ssh.KeyAlgoRSA},
+	} {
+		t.Run(string(tc.algorithm), func(t *testing.T) {
+			t.Parallel()
+			pv, pb, err := gitsshkey.Generate(tc.algorithm)
+			require.NoError(t, err)
+			verifyKeyPair(t, pv, pb)
+
+			// The authorized key format starts with the key type.
+			require.Equal(t, tc.keyType, strings.Fields(pb)[0])
+		})
+	}
 	t.Run("ParseAlgorithm", func(t *testing.T) {
 		t.Parallel()
-		_, err := gitsshkey.ParseAlgorithm(string(gitsshkey.AlgorithmEd25519))
-		require.NoError(t, err)
-		_, err = gitsshkey.ParseAlgorithm(string(gitsshkey.AlgorithmECDSA))
-		require.NoError(t, err)
-		_, err = gitsshkey.ParseAlgorithm(string(gitsshkey.AlgorithmRSA4096))
-		require.NoError(t, err)
+		for _, algorithm := range gitsshkey.Algorithms() {
+			parsed, err := gitsshkey.ParseAlgorithm(strings.ToUpper(string(algorithm)))
+			require.NoError(t, err)
+			require.Equal(t, algorithm, parsed)
+		}
 		r, _ := cryptorand.String(6)
-		_, err = gitsshkey.ParseAlgorithm(r)
+		_, err := gitsshkey.ParseAlgorithm(r)
 		require.Error(t, err, "random string should fail")
 		_, err = gitsshkey.ParseAlgorithm("")
 		require.Error(t, err, "empty string should fail")
