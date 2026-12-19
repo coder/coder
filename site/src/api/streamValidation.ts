@@ -1,4 +1,7 @@
 import {
+	type GetInboxNotificationResponse,
+	type InboxNotification,
+	type InboxNotificationAction,
 	LogLevels,
 	LogSources,
 	type ProvisionerJobLog,
@@ -76,6 +79,56 @@ export function isAgentLog(value: unknown): value is WorkspaceAgentLog {
 		LogLevels.some((level) => level === value.level) &&
 		typeof value.source_id === "string"
 	);
+}
+
+function isInboxAction(value: unknown): value is InboxNotificationAction {
+	return (
+		isRecord(value) &&
+		typeof value.label === "string" &&
+		typeof value.url === "string"
+	);
+}
+
+function hasNotificationFields(
+	value: Record<string, unknown>,
+): value is Record<string, unknown> &
+	Omit<InboxNotification, "actions" | "targets"> {
+	return (
+		typeof value.id === "string" &&
+		value.id.length > 0 &&
+		typeof value.user_id === "string" &&
+		typeof value.template_id === "string" &&
+		typeof value.title === "string" &&
+		typeof value.content === "string" &&
+		typeof value.icon === "string" &&
+		typeof value.created_at === "string" &&
+		(value.read_at === null || typeof value.read_at === "string")
+	);
+}
+
+/** Decode a live inbox event, normalizing Go nil slices to empty lists. */
+export function decodeInboxEvent(
+	data: unknown,
+): GetInboxNotificationResponse | undefined {
+	if (!isRecord(data) || !isRecord(data.notification)) return;
+	const { notification, unread_count } = data;
+	if (
+		!Number.isSafeInteger(unread_count) ||
+		typeof unread_count !== "number" ||
+		unread_count < 0
+	) {
+		return;
+	}
+	if (!hasNotificationFields(notification)) return;
+	const actions = notification.actions === null ? [] : notification.actions;
+	const targets = notification.targets === null ? [] : notification.targets;
+	if (!Array.isArray(actions) || !actions.every(isInboxAction)) return;
+	if (
+		!Array.isArray(targets) ||
+		!targets.every((id: unknown) => typeof id === "string")
+	)
+		return;
+	return { unread_count, notification: { ...notification, actions, targets } };
 }
 
 function isMetadataDescription(value: unknown) {

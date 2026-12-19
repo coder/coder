@@ -2053,14 +2053,12 @@ describe("AgentChatPage", () => {
 				snapshot_version: 1,
 			});
 			vi.spyOn(API, "getWorkspace").mockResolvedValue(workspace);
-			vi.spyOn(apiModule, "watchWorkspace").mockImplementation(
-				() =>
-					new OneWayWebSocket({
-						apiRoute: `/api/v2/workspaces/${MockWorkspace.id}/watch-ws`,
-						websocketInit: (url, protocol) =>
-							createMockWebSocket(url, protocol)[0],
-					}),
-			);
+			vi.spyOn(apiModule.browserStreams, "watchWorkspace").mockReturnValue({
+				state: "disconnected",
+				disconnect() {},
+				reconnect() {},
+				dispose() {},
+			});
 			const getAddress = vi
 				.spyOn(API.experimental, "getPreviewAddress")
 				.mockResolvedValue(MockPreviewAddressResponse);

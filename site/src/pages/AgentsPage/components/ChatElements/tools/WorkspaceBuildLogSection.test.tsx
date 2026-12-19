@@ -1,11 +1,11 @@
 import { act, render, screen, waitFor } from "@testing-library/react";
 import { QueryClientProvider } from "react-query";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import * as apiModule from "#/api/api";
 import { API } from "#/api/api";
 import { workspaceBuildByIdKey } from "#/api/queries/workspaceBuilds";
 import { workspaceByIdKey } from "#/api/queries/workspaces";
 import type { Workspace } from "#/api/typesGenerated";
+import { createDeferred } from "#/testHelpers/deferred";
 import {
 	MockStoppedWorkspace,
 	MockStoppingWorkspace,
@@ -14,11 +14,7 @@ import {
 	MockWorkspaceBuildLogs,
 } from "#/testHelpers/entities";
 import { createTestQueryClient } from "#/testHelpers/renderHelpers";
-import {
-	createMockWebSocket,
-	mockBrowserStreams,
-} from "#/testHelpers/websockets";
-import { OneWayWebSocket } from "#/utils/OneWayWebSocket";
+import { mockBrowserStreams } from "#/testHelpers/websockets";
 import { ChatWorkspaceContext } from "../../../context/ChatWorkspaceContext";
 import { useWorkspaceWatch } from "../../ChatConversation/useWorkspaceWatch";
 import { WorkspaceBuildLogSection } from "./WorkspaceBuildLogSection";
@@ -85,7 +81,9 @@ describe("WorkspaceBuildLogSection", () => {
 		});
 	});
 
-	it("retains overflowed build metadata when the workspace watch advances to a newer build", async () => {
+	it("retains overflowed build metadata when the workspace watch reconnects to a newer build", async ({
+		onTestFinished,
+	}) => {
 		const mockOverflowedWorkspace: Workspace = {
 			...MockWorkspace,
 			latest_build: {
@@ -101,17 +99,11 @@ describe("WorkspaceBuildLogSection", () => {
 				build_number: MockWorkspace.latest_build.build_number + 1,
 			},
 		};
-		const [socket, server] = createMockWebSocket("ws://test");
-		vi.spyOn(apiModule, "watchWorkspace").mockImplementation(
-			(workspaceId) =>
-				new OneWayWebSocket({
-					apiRoute: `/api/v2/workspaces/${workspaceId}/watch-ws`,
-					websocketInit: () => socket,
-				}),
-		);
-		vi.spyOn(API, "getWorkspace").mockImplementation(
-			() => new Promise(() => {}),
-		);
+		const servers = mockBrowserStreams();
+		const pending = createDeferred<Workspace>();
+		const getWorkspace = vi
+			.spyOn(API, "getWorkspace")
+			.mockReturnValue(pending.promise);
 		const getWorkspaceBuild = vi
 			.spyOn(API, "getWorkspaceBuild")
 			.mockImplementation(() => new Promise(() => {}));
@@ -145,22 +137,32 @@ describe("WorkspaceBuildLogSection", () => {
 			</QueryClientProvider>,
 		);
 
-		act(() => {
-			server.publishMessage(
-				new MessageEvent("message", {
-					data: JSON.stringify({
-						type: "data",
-						data: mockWorkspaceWithNewerBuild,
-					}),
-				}),
-			);
+		getWorkspace.mockClear();
+		vi.useFakeTimers();
+		onTestFinished(() => {
+			vi.useRealTimers();
 		});
+		await act(async () => {
+			servers[0].publishOpen(new Event("open"));
+			servers[0].publishClose(new CloseEvent("close"));
+			await vi.advanceTimersByTimeAsync(2000);
+			servers[1].publishOpen(new Event("open"));
+			servers[1].publishJson({
+				type: "data",
+				data: mockWorkspaceWithNewerBuild,
+			});
+			servers[0].publishJson({ type: "data", data: mockOverflowedWorkspace });
+			pending.resolve(mockOverflowedWorkspace);
+			await vi.advanceTimersByTimeAsync(0);
+		});
+		expect(getWorkspace).toHaveBeenCalledTimes(2);
+		expect(
+			queryClient.getQueryData(workspaceByIdKey(MockWorkspace.id)),
+		).toEqual(mockWorkspaceWithNewerBuild);
 
-		await waitFor(() => {
-			expect(getWorkspaceBuild).toHaveBeenCalledWith(
-				mockOverflowedWorkspace.latest_build.id,
-			);
-		});
+		expect(getWorkspaceBuild).toHaveBeenCalledWith(
+			mockOverflowedWorkspace.latest_build.id,
+		);
 		expect(
 			queryClient.getQueryData(
 				workspaceBuildByIdKey(mockOverflowedWorkspace.latest_build.id),

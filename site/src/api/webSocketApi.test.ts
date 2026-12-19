@@ -142,8 +142,14 @@ it("resubscribes to filtered inbox events without replaying old connections", as
 		onError,
 	});
 	onTestFinished(watch.dispose);
-	servers[0].publishJson({ notification: null, unread_count: 0 });
-	expect(onError).toHaveBeenCalledOnce();
+	for (const notification of [
+		null,
+		{ id: "partial", title: "partial" },
+		{ ...MockNotification, actions: [null] },
+	]) {
+		servers[0].publishJson({ notification, unread_count: 0 });
+	}
+	expect(onError).toHaveBeenCalledTimes(3);
 	servers[0].publishClose(new CloseEvent("close"));
 	await vi.advanceTimersByTimeAsync(2000);
 	const mockInboxNotification = {
@@ -153,6 +159,14 @@ it("resubscribes to filtered inbox events without replaying old connections", as
 	servers[0].publishJson({ ...mockInboxNotification, unread_count: 2 });
 	servers[1].publishJson(mockInboxNotification);
 	expect(onMessage).toHaveBeenCalledExactlyOnceWith(mockInboxNotification);
+	servers[1].publishJson({
+		notification: { ...MockNotification, actions: null, targets: null },
+		unread_count: 4,
+	});
+	expect(onMessage).toHaveBeenLastCalledWith({
+		notification: { ...MockNotification, actions: [], targets: [] },
+		unread_count: 4,
+	});
 	expect(open.mock.calls[1][0].searchParams).toEqual({
 		format: "plaintext",
 		templates: "one,two",

@@ -7,6 +7,7 @@ import {
 import { encodePathSegment } from "./encodePathSegment";
 import { type FollowLogsOptions, followLogs } from "./followLogs";
 import {
+	decodeInboxEvent,
 	isAgentLog,
 	isBuildLog,
 	isMetadataSnapshot,
@@ -39,7 +40,7 @@ type WatchOptions<T> = SubscriptionOptions & {
 };
 
 /** Match every supplied target and any one of the supplied notification templates. */
-export type InboxFilters = {
+type InboxFilters = {
 	read_status?: "read" | "unread" | "all";
 	format?: "plaintext" | "markdown";
 	templates?: readonly string[];
@@ -58,18 +59,12 @@ function buildLogStreamRequest(
 	return { apiRoute, searchParams };
 }
 
-/** Request workspace snapshots as WebSocket event envelopes. */
-export const workspaceWatchRequest = (id: string) => ({
-	apiRoute: `/api/v2/workspaces/${encodePathSegment(id)}/watch-ws`,
-});
-
-/** Request new inbox notifications matching the supplied filters. */
-export function inboxWatchRequest({
+function inboxWatchRequest({
 	read_status,
 	format,
 	templates,
 	targets,
-}: InboxFilters = {}) {
+}: InboxFilters) {
 	const searchParams: Record<string, string> = {};
 	if (read_status) searchParams.read_status = read_status;
 	if (format) searchParams.format = format;
@@ -119,7 +114,7 @@ export class WebSocketApi {
 	/** Receive the current workspace on connection and after each change. */
 	watchWorkspace(id: string, options: WatchOptions<Workspace>) {
 		return this.watch(
-			workspaceWatchRequest(id),
+			{ apiRoute: `/api/v2/workspaces/${encodePathSegment(id)}/watch-ws` },
 			options,
 			eventData(options.onError, (data) =>
 				isWorkspaceSnapshot(data, id) ? data : undefined,
@@ -173,7 +168,8 @@ export class WebSocketApi {
 		options: InboxFilters & WatchOptions<GetInboxNotificationResponse>,
 	) {
 		return this.watch(inboxWatchRequest(options), options, (data) => {
-			if (isNotification(data)) return data;
+			const event = decodeInboxEvent(data);
+			if (event) return event;
 			options.onError(new Error("Invalid notification payload"));
 		});
 	}
@@ -240,13 +236,4 @@ function eventData<T>(
 		}
 		onError(new Error("Invalid snapshot payload"));
 	};
-}
-
-function isNotification(data: unknown): data is GetInboxNotificationResponse {
-	return (
-		isRecord(data) &&
-		Number.isSafeInteger(data.unread_count) &&
-		isRecord(data.notification) &&
-		typeof data.notification.title === "string"
-	);
 }
