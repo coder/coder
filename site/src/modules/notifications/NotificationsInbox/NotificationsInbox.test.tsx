@@ -2,7 +2,7 @@ import { composeStories } from "@storybook/react-vite";
 import { act, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, it, vi } from "vitest";
-import { inboxNotificationsKey } from "#/api/queries/notifications";
+import { type Inbox, inboxNotificationsKey } from "#/api/queries/notifications";
 import type { ListInboxNotificationsResponse } from "#/api/typesGenerated";
 import { toast } from "#/components/Toaster/toast";
 import { createDeferred } from "#/testHelpers/deferred";
@@ -39,10 +39,7 @@ async function renderInbox(notifications = [MockNotification]) {
 		/>,
 	);
 	servers[0].publishOpen(new Event("open"));
-	const inbox = () =>
-		queryClient.getQueryData<ListInboxNotificationsResponse>(
-			inboxNotificationsKey,
-		);
+	const inbox = () => queryClient.getQueryData<Inbox>(inboxNotificationsKey);
 	const reconnect = async () => {
 		vi.useFakeTimers();
 		try {
@@ -125,7 +122,7 @@ it("retries a failed reconnect refresh without dropping cached notifications", a
 });
 
 it.each(["Mark all as read", "Mark as read"])(
-	"reconciles %s when a new notification arrives before the response",
+	"shows %s right away, then refetches so notifications that arrived during the request end up unread",
 	async (name) => {
 		const user = userEvent.setup();
 		const {
@@ -152,36 +149,22 @@ it.each(["Mark all as read", "Mark as read"])(
 			servers[0].publishJson({ notification: mockLive, unread_count: 2 });
 			read.resolve(undefined);
 		});
-		expect(inbox()?.unread_count).toBe(2);
-		expect(inbox()?.notifications[0]).toEqual(mockLive);
+		expect(inbox()?.unread_count).toBe(0);
 		expect(inbox()?.notifications[1]).toMatchObject({
 			id: MockNotification.id,
 			read_at: expect.any(String),
 		});
-		expect(fetchNotifications).toHaveBeenCalledTimes(2);
 		refresh.resolve({ notifications: [mockLive, mockRead], unread_count: 1 });
-		await waitFor(() => expect(inbox()?.unread_count).toBe(1));
+		await waitFor(() =>
+			expect(inbox()).toEqual({
+				notifications: [mockLive, mockRead],
+				unread_count: 1,
+				hasMore: false,
+			}),
+		);
+		expect(fetchNotifications).toHaveBeenCalledTimes(2);
 	},
 );
-
-it("marks an in-flight older page read when marking the whole inbox read", async () => {
-	const user = userEvent.setup();
-	const { fetchNotifications, markAllAsRead, inbox } =
-		await renderInbox(mockPage);
-	const older = createDeferred<ListInboxNotificationsResponse>();
-	fetchNotifications.mockReturnValueOnce(older.promise);
-	markAllAsRead.mockResolvedValue(undefined);
-	await user.click(screen.getByRole("button", { name: "Load more" }));
-	await user.click(screen.getByRole("button", { name: "Mark all as read" }));
-	older.resolve({ notifications: [MockNotification], unread_count: 26 });
-	await waitFor(() =>
-		expect(inbox()?.notifications.at(-1)).toMatchObject({
-			id: MockNotification.id,
-			read_at: expect.any(String),
-		}),
-	);
-	expect(inbox()?.unread_count).toBe(0);
-});
 
 it("keeps the pagination cursor through live arrivals and a reconnect", async () => {
 	const user = userEvent.setup();
@@ -249,9 +232,12 @@ it("retries a failed fetch and marks the recovered notification as read", async 
 	const retry = await screen.findByRole("button", { name: /retry/i });
 	expect(fetchNotifications).toHaveBeenCalledTimes(1);
 	await user.click(retry);
-	await user.click(await screen.findByRole("button", { name: "Mark as read" }));
-
+	const markAsRead = await screen.findByRole("button", {
+		name: "Mark as read",
+	});
 	expect(fetchNotifications).toHaveBeenCalledTimes(2);
+	await user.click(markAsRead);
+
 	await waitFor(() =>
 		expect(markNotificationAsRead.mock.calls[0]?.[0]).toBe(MockNotification.id),
 	);

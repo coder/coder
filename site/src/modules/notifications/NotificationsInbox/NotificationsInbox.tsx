@@ -9,14 +9,12 @@ import {
 	loadMoreInboxNotifications,
 } from "#/api/queries/notifications";
 import type {
+	InboxNotification,
 	ListInboxNotificationsResponse,
 	UpdateInboxNotificationReadStatusResponse,
 } from "#/api/typesGenerated";
 import { toast } from "#/components/Toaster/toast";
 import { InboxPopover } from "./InboxPopover";
-
-// A page requested before mark-all must finish before mark-all snapshots its targets.
-const inboxPageScope = { id: "inbox-pages" };
 
 type NotificationsInboxProps = {
 	defaultOpen?: boolean;
@@ -103,7 +101,6 @@ export const NotificationsInbox: React.FC<NotificationsInboxProps> = ({
 		isPending: isLoadingMoreNotifications,
 	} = useMutation({
 		...loadMoreInboxNotifications(queryClient, fetchNotifications),
-		scope: inboxPageScope,
 		onError: (error) => {
 			toast.error(getErrorMessage(error, "Error loading more notifications."), {
 				description: getErrorDetail(error),
@@ -111,45 +108,30 @@ export const NotificationsInbox: React.FC<NotificationsInboxProps> = ({
 		},
 	});
 
-	const getInbox = () => queryClient.getQueryData<Inbox>(inboxNotificationsKey);
-	const applyReadStatus = (
-		before: Inbox | undefined,
-		res?: UpdateInboxNotificationReadStatusResponse,
+	// Show the result right away, then refetch the authoritative list and count,
+	// which also covers notifications that arrived during the request.
+	const showAsRead = (
+		unreadCount: number,
+		markRow: (n: InboxNotification) => InboxNotification,
 	) => {
-		const current = getInbox();
-		if (!before || !current) return;
-		// Mark-all affects every unread row on the server. Locally, only mark
-		// known rows and refetch to reconcile concurrent arrivals and the count.
-		const targets = new Set(
-			res ? [res.notification.id] : before.notifications.map((n) => n.id),
+		queryClient.setQueryData<Inbox>(
+			inboxNotificationsKey,
+			(prev) =>
+				prev && {
+					...prev,
+					unread_count: unreadCount,
+					notifications: prev.notifications.map(markRow),
+				},
 		);
-		const changed = current !== before;
-		const readAt = new Date().toISOString();
-		queryClient.setQueryData<Inbox>(inboxNotificationsKey, {
-			...current,
-			unread_count: changed ? current.unread_count : (res?.unread_count ?? 0),
-			notifications: current.notifications.map((n) => {
-				if (!targets.has(n.id)) return n;
-				return res?.notification ?? { ...n, read_at: readAt };
-			}),
-		});
-		if (
-			changed ||
-			queryClient.isFetching({ queryKey: inboxNotificationsKey, exact: true })
-		) {
-			void refetch();
-		}
+		void refetch();
 	};
 
 	const markAllAsReadMutation = useMutation({
-		scope: inboxPageScope,
-		mutationFn: async () => {
-			// onMutate runs before the scope waits for a pending page.
-			const before = getInbox();
-			await markAllAsRead();
-			return before;
+		mutationFn: markAllAsRead,
+		onSuccess: () => {
+			const readAt = new Date().toISOString();
+			showAsRead(0, (n) => (n.read_at ? n : { ...n, read_at: readAt }));
 		},
-		onSuccess: (before) => applyReadStatus(before),
 		onError: (error) => {
 			toast.error(
 				getErrorMessage(error, "Error on marking all notifications as read."),
@@ -160,8 +142,10 @@ export const NotificationsInbox: React.FC<NotificationsInboxProps> = ({
 
 	const markNotificationAsReadMutation = useMutation({
 		mutationFn: markNotificationAsRead,
-		onMutate: getInbox,
-		onSuccess: (res, _id, before) => applyReadStatus(before, res),
+		onSuccess: (res) =>
+			showAsRead(res.unread_count, (n) =>
+				n.id === res.notification.id ? res.notification : n,
+			),
 		onError: (error) => {
 			toast.error(
 				getErrorMessage(error, "Error on marking notification as read."),

@@ -21,65 +21,54 @@ const inboxPageSize = 25;
 /** Pagination follows the server page size, independent of prepended live rows. */
 export type Inbox = ListInboxNotificationsResponse & { hasMore: boolean };
 
-function reconcileInboxPage(
-	page: ListInboxNotificationsResponse,
-	current: Inbox | undefined,
-	firstId: string | undefined,
-): Inbox {
-	const full = page.notifications.length === inboxPageSize;
-	if (!current) return { ...page, hasMore: full };
-
-	// New events prepend to the cache while the request is in flight.
-	const rows = current.notifications;
-	const start = rows.findIndex((n) => n.id === firstId);
-	const live = start === -1 ? rows : rows.slice(0, start);
-	// Retain older pages only if the refreshed page reaches them.
-	const lastId = page.notifications.at(-1)?.id;
-	const end = rows.findIndex((n) => n.id === lastId);
-	const keepTail = full && end >= live.length;
-	const tail = keepTail ? rows.slice(end + 1) : [];
-	return {
-		unread_count: live.length ? current.unread_count : page.unread_count,
-		notifications: uniqBy(
-			[...live, ...page.notifications, ...tail],
-			(n) => n.id,
-		),
-		hasMore: keepTail ? current.hasMore : full,
-	};
-}
-
-/** Refresh the first page without overwriting concurrent inbox events. */
+/** Refresh the first page, keeping live rows that arrived during the request. */
 export const inboxNotifications = (
 	fetchNotifications: typeof API.getInboxNotifications,
 ) =>
 	queryOptions({
 		queryKey: inboxNotificationsKey,
-		queryFn: async ({ client, queryKey }) => {
+		queryFn: async ({ client, queryKey }): Promise<Inbox> => {
 			const firstId =
 				client.getQueryData<Inbox>(queryKey)?.notifications[0]?.id;
 			const page = await fetchNotifications();
-			return reconcileInboxPage(
-				page,
-				client.getQueryData<Inbox>(queryKey),
-				firstId,
-			);
+			const current = client.getQueryData<Inbox>(queryKey);
+			const rows = current?.notifications ?? [];
+			// Live events prepend to the cache while the request is in flight.
+			const start = rows.findIndex((n) => n.id === firstId);
+			const live = start === -1 ? rows : rows.slice(0, start);
+			// Keep loaded older pages only when the fresh page still reaches them.
+			const end = rows.findIndex((n) => n.id === page.notifications.at(-1)?.id);
+			const tail = end === -1 ? [] : rows.slice(end + 1);
+			return {
+				unread_count:
+					current && live.length ? current.unread_count : page.unread_count,
+				notifications: uniqBy(
+					[...live, ...page.notifications, ...tail],
+					(n) => n.id,
+				),
+				hasMore:
+					current && tail.length
+						? current.hasMore
+						: page.notifications.length === inboxPageSize,
+			};
 		},
 	});
 
-/** Append older notifications only while the original cursor is still current. */
+/** Append the next older page unless a refresh replaced the list meanwhile. */
 export const loadMoreInboxNotifications = (
 	queryClient: QueryClient,
 	fetchNotifications: typeof API.getInboxNotifications,
 ) => ({
 	mutationFn: async () => {
-		const before = queryClient.getQueryData<Inbox>(inboxNotificationsKey);
-		const lastId = before?.notifications.at(-1)?.id;
+		const lastId = queryClient
+			.getQueryData<Inbox>(inboxNotificationsKey)
+			?.notifications.at(-1)?.id;
 		if (!lastId) return;
 		const page = await fetchNotifications(lastId);
 		queryClient.setQueryData<Inbox>(inboxNotificationsKey, (prev) => {
 			if (!prev || prev.notifications.at(-1)?.id !== lastId) return prev;
 			return {
-				unread_count: prev === before ? page.unread_count : prev.unread_count,
+				...prev,
 				notifications: uniqBy(
 					[...prev.notifications, ...page.notifications],
 					(n) => n.id,
