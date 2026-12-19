@@ -14,6 +14,7 @@ import {
 import { CopyButton } from "#/components/CopyButton/CopyButton";
 import { useTheme } from "#/theme/context";
 import { chatRemarkPlugins } from "./chatMarkdown";
+import { rehypeInlineCodeSpacing } from "./inlineCodeSpacing";
 import {
 	type InlineNode,
 	inlineNodeIndexProperty,
@@ -41,8 +42,10 @@ type ResponseProps = Omit<React.ComponentProps<"div">, "children"> & {
 // this, JSX fragments such as <ComponentName prop={value} /> are
 // consumed by rehype-raw and then stripped by rehype-sanitize,
 // silently destroying content mid-stream.
+// Inline code spacing must run after sanitize, which strips its classes.
 const chatRehypePlugins = [
 	defaultRehypePlugins.sanitize,
+	rehypeInlineCodeSpacing,
 	defaultRehypePlugins.harden,
 ];
 
@@ -53,6 +56,7 @@ const chatRehypePlugins = [
 const inlineNodeRehypePlugins = [
 	defaultRehypePlugins.sanitize,
 	rehypeInlineNodes,
+	rehypeInlineCodeSpacing,
 	defaultRehypePlugins.harden,
 ];
 
@@ -67,19 +71,33 @@ const markdownRootClassName = cn(
 	// space-y-4 while bypassing our v3-compat @utility space-y-* rule (which
 	// only matches numeric steps and overrides heading and block margins).
 	"space-y-[0px] [&>*]:my-0 [&>*+*]:mt-4",
-	"[&>:where(h1)+*]:mt-3 [&>:where(h2)+*]:mt-2.5 [&>:where(h3)+*]:mt-2 [&>:where(h4,h5,h6)+*]:mt-1.5",
-	"[&>*+h1]:mt-7 [&>*+h2]:mt-6 [&>*+h3]:mt-5 [&>*+hr]:mt-6 [&>hr+*]:mt-6",
-	// Streamdown places list markers inside the text box, so wrapped lines
-	// start under the marker. Outside markers align them with the item text.
-	"[&_ol]:list-outside [&_ol]:pl-6 [&_ul]:list-outside [&_ul]:pl-6",
-	"[&_li>ol]:mt-1 [&_li>ul]:mt-1",
-	// The checkbox replaces the marker only on task items, so mixed lists
-	// keep their other bullets and nested task lists keep their indent.
-	"[&_.task-list-item]:list-none",
+	// Lists carry item padding, so they sit 2px closer than paragraphs.
+	"[&>:is(h1,h2,h3,h4,h5,h6)+*]:mt-2.5 [&>:is(h1,h2,h3,h4,h5,h6)+:is(p,h1,h2,h3,h4,h5,h6)]:mt-3",
+	"[&>*+:is(h1,h2)]:mt-8 [&>*+h3]:mt-7 [&>*+:is(h4,h5,h6)]:mt-5",
+	// A heading's tighter leading needs a smaller margin than the paragraph
+	// above the divider to look evenly spaced.
+	"[&>*+hr]:mt-6 [&>hr+*]:mt-6 [&>hr+:is(h1,h2,h3,h4,h5,h6)]:mt-6.5",
+	"[&>p+:is(ul,ol)]:mt-2",
+	// Markers are drawn in the gutter so numbers stay left-aligned and
+	// bullets center on the first line at any text size.
+	"[&_ul]:pl-4 [&_ol]:pl-6 [&_li]:relative [&_li]:list-none",
+	// Overrides Streamdown's nested-list indent so nested markers line up
+	// with the parent item's text.
+	"[&_li>ul]:pl-4 [&_li>ol]:pl-6 [&_.task-list-item>ul]:pl-10",
+	"[&_ul>li:not(.task-list-item)]:before:absolute [&_ul>li:not(.task-list-item)]:before:-left-4 [&_ul>li:not(.task-list-item)]:before:top-[calc(0.125rem_+_0.5lh)] [&_ul>li:not(.task-list-item)]:before:-translate-y-1/2",
+	"[&_ul>li:not(.task-list-item)]:before:size-[5px] [&_ul>li:not(.task-list-item)]:before:rounded-full [&_ul>li:not(.task-list-item)]:before:bg-current",
+	"[&_ul_ul>li:not(.task-list-item)]:before:size-1.5 [&_ul_ul>li:not(.task-list-item)]:before:border [&_ul_ul>li:not(.task-list-item)]:before:border-current [&_ul_ul>li:not(.task-list-item)]:before:bg-transparent",
+	"[&_ol>li:not(.task-list-item)]:before:absolute [&_ol>li:not(.task-list-item)]:before:-left-6 [&_ol>li:not(.task-list-item)]:before:top-0.5 [&_ol>li:not(.task-list-item)]:before:tabular-nums [&_ol>li:not(.task-list-item)]:before:content-[counter(list-item)_'.']",
+	"[&>:is(ul,ol)>li+li]:mt-1.5 [&_li>:is(ul,ol)]:mt-0.5 [&_li>:is(ul,ol)>li+li]:mt-0.5",
+	// Task items move into the marker gutter so checkboxes line up with
+	// bullets and numbers.
+	"[&_ul>li.task-list-item]:-ml-4 [&_ol>li.task-list-item]:-ml-6",
 	// Streamdown renders every paragraph in a list item inline, which joins
 	// the paragraphs of a multi-paragraph item into one line.
 	"[&_li]:py-0.5 [&_li>p]:my-0 [&_li>p]:block [&_li>p+p]:mt-2",
 	"[&_blockquote>p]:my-0 [&_blockquote>p+p]:mt-2",
+	// Optically aligns the 2px bar with the text and markers above.
+	"[&>blockquote]:ml-0.5",
 );
 
 const noInlineNodes: readonly InlineNode[] = [];
@@ -194,10 +212,10 @@ const createComponents = (
 			<h2 className="text-base font-semibold leading-snug">{children}</h2>
 		),
 		h3: ({ children }: MarkdownComponentProps) => (
-			<h3 className="text-[15px] font-semibold leading-snug">{children}</h3>
+			<h3 className="text-sm font-semibold leading-snug">{children}</h3>
 		),
 		h4: ({ children }: MarkdownComponentProps) => (
-			<h4 className="text-sm font-semibold leading-snug">{children}</h4>
+			<h4 className="text-[13px] font-semibold leading-snug">{children}</h4>
 		),
 		h5: ({ children }: MarkdownComponentProps) => (
 			<h5 className="text-[13px] font-semibold leading-snug">{children}</h5>
@@ -278,8 +296,13 @@ const createComponents = (
 			</td>
 		),
 		// Inline code only, fenced blocks are handled by the pre override.
-		code: ({ children }: MarkdownComponentProps) => (
-			<code className="rounded bg-surface-quaternary/25 px-1.5 py-0.5 font-mono text-xs font-normal leading-none text-content-primary">
+		code: ({ children, className }: MarkdownComponentProps) => (
+			<code
+				className={cn(
+					"rounded bg-surface-quaternary/25 px-1 py-0 font-mono text-xs font-normal leading-none text-content-primary",
+					className,
+				)}
+			>
 				{children}
 			</code>
 		),

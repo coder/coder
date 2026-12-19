@@ -771,6 +771,7 @@ export const ConversationTimeline = memo<ConversationTimelineProps>(
 								<MessageScroller.Item
 									key={itemKey}
 									messageId={itemKey}
+									data-working-block=""
 									className={cn(
 										isAfterEditingMessage && "opacity-40 pointer-events-none",
 										"group/msg transition-opacity duration-200",
