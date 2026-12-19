@@ -1,0 +1,172 @@
+name: chart-preview
+
+# Packages the Helm charts for pull requests that change them and pushes them
+# to oci://ghcr.io/coder/chart-preview, so chart changes can be installed
+# before merge. These are testing artifacts only: they are never promoted to
+# ghcr.io/coder/chart or helm.coder.com, which release.yaml owns.
+#
+# Only coder/ghcr-publisher can write ghcr.io/coder/coder-preview, and it
+# promotes only builds attested by build.yaml on main and release/*. A pull
+# request cannot produce that attestation, so PR charts go to their own
+# package, which the publisher never reads.
+
+on:
+  pull_request:
+    # Same chart inputs as the k8s filter in ci.yaml.
+    paths:
+      - "helm/**"
+      - "scripts/helm.sh"
+      - ".github/workflows/chart-preview.yaml"
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - name: Harden Runner
+        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
+        with:
+          egress-policy: audit
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+
+      - name: Chart version
+        id: version
+        env:
+          # The PR head commit, not the merge commit, so the tag names the
+          # commit the author pushed.
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          # helm package accepts this SemVer and keeps it as the OCI tag.
+          echo "version=0.0.0-dev-${HEAD_SHA:0:7}" >> "$GITHUB_OUTPUT"
+
+      # The same packaging path release.yaml uses (make build/*_helm_*.tgz):
+      # scripts/helm.sh updates dependencies (libcoder) and runs helm package.
+      - name: Package charts
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          for chart in coder provisioner ai-gateway; do
+            ./scripts/helm.sh --chart "$chart" --version "$VERSION"
+          done
+          ls -l build
+
+      - name: Lint and render charts
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          for chart in coder provisioner ai-gateway; do
+            helm lint "build/${chart}_helm_${VERSION}.tgz"
+          done
+          # The packaged appVersion is the dev version, which has no image, so
+          # rendering needs an explicit tag.
+          helm template x "build/coder_helm_${VERSION}.tgz" --set coder.image.tag=main > /dev/null
+          helm template x "build/provisioner_helm_${VERSION}.tgz" --set coder.image.tag=main > /dev/null
+          helm template x "build/ai-gateway_helm_${VERSION}.tgz" > /dev/null
+
+      - name: Upload charts
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: charts
+          path: build/*_helm_*.tgz
+          retention-days: 7
+          if-no-files-found: error
+
+  publish:
+    needs: package
+    # Forks and Dependabot get a read-only token, so they only build and lint.
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Harden Runner
+        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
+        with:
+          egress-policy: audit
+
+      # No checkout: the write token never sits next to PR code.
+      - name: Download charts
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: charts
+          path: build
+
+      - name: Push charts
+        env:
+          VERSION: ${{ needs.package.outputs.version }}
+          GH_TOKEN: ${{ github.token }}
+          ACTOR: ${{ github.actor }}
+        run: |
+          set -euo pipefail
+          helm registry login ghcr.io --username "$ACTOR" --password-stdin <<<"$GH_TOKEN"
+          for chart in coder provisioner ai-gateway; do
+            helm push "build/${chart}_helm_${VERSION}.tgz" oci://ghcr.io/coder/chart-preview
+          done
+
+      - name: Summary
+        env:
+          VERSION: ${{ needs.package.outputs.version }}
+        run: |
+          set -euo pipefail
+          {
+            echo "## Helm chart preview"
+            echo
+            echo "Chart version: \`${VERSION}\`"
+            echo
+            echo '```sh'
+            echo "helm pull oci://ghcr.io/coder/chart-preview/coder --version ${VERSION}"
+            echo "helm pull oci://ghcr.io/coder/chart-preview/coder-provisioner --version ${VERSION}"
+            echo "helm pull oci://ghcr.io/coder/chart-preview/coder-ai-gateway --version ${VERSION}"
+            echo '```'
+            echo
+            echo "The chart's appVersion is \`${VERSION}\`, which is not an image tag. Set \`coder.image.tag\` to a published tag from ghcr.io/coder/coder-preview or ghcr.io/coder/coder when installing:"
+            echo
+            echo '```sh'
+            echo "helm install coder oci://ghcr.io/coder/chart-preview/coder --version ${VERSION} --set coder.image.tag=<tag>"
+            echo '```'
+            echo
+            echo "These charts are for testing only and are pruned after 14 days."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  # Best-effort retention. Only dev tags from this workflow are removed.
+  prune:
+    needs: publish
+    runs-on: ubuntu-latest
+    permissions:
+      packages: write
+    strategy:
+      matrix:
+        package:
+          - chart-preview/coder
+          - chart-preview/coder-provisioner
+          - chart-preview/coder-ai-gateway
+    steps:
+      - name: Prune old dev charts
+        continue-on-error: true
+        uses: vlaurin/action-ghcr-prune@0cf7d39f88546edd31965acba78cdcb0be14d641 # v0.6.0
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          organization: coder
+          container: ${{ matrix.package }}
+          keep-younger-than: 14 # days
+          prune-tags-regexes: |
+            ^0\.0\.0-dev-
+          prune-untagged: true
