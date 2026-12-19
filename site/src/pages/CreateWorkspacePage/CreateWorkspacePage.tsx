@@ -62,7 +62,6 @@ const CreateWorkspacePage: React.FC = () => {
 	const [isEvaluatingParameters, setIsEvaluatingParameters] = useState(false);
 	const ws = useRef<WebSocket | null>(null);
 	const [wsError, setWsError] = useState<Error | null>(null);
-	const [isConnecting, setIsConnecting] = useState(false);
 	// The expected ID of the init message, so we can wait until the initial
 	// parameters have gone through before rendering the form.
 	const [initId, setInitId] = useState(Number.NaN);
@@ -222,7 +221,9 @@ const CreateWorkspacePage: React.FC = () => {
 
 	// Initialize the WebSocket connection when there is a valid template version ID
 	useEffect(() => {
-		if (!realizedVersionId) return;
+		if (!realizedVersionId) {
+			return;
+		}
 
 		const socket = API.templateVersionDynamicParameters(
 			realizedVersionId,
@@ -230,9 +231,6 @@ const CreateWorkspacePage: React.FC = () => {
 			{
 				// Send initial parameters once the web socket is open.
 				onOpen: () => {
-					if (ws.current === socket) {
-						setIsConnecting(false);
-					}
 					sendInitialParameters();
 				},
 				// Record the latest message every time we get one from the web
@@ -245,13 +243,11 @@ const CreateWorkspacePage: React.FC = () => {
 				},
 				onError: (error) => {
 					if (ws.current === socket) {
-						setIsConnecting(false);
 						setWsError(error);
 					}
 				},
 				onClose: () => {
 					if (ws.current === socket) {
-						setIsConnecting(false);
 						setWsError(
 							new DetailedError(
 								"Websocket connection for dynamic parameters unexpectedly closed.",
@@ -263,7 +259,6 @@ const CreateWorkspacePage: React.FC = () => {
 			},
 		);
 
-		setIsConnecting(true);
 		ws.current = socket;
 
 		return () => {
@@ -281,7 +276,6 @@ const CreateWorkspacePage: React.FC = () => {
 	} = useExternalAuth(realizedVersionId, owner.id);
 
 	const isLoadingFormData =
-		isConnecting ||
 		templateQuery.isLoading ||
 		// isPending stays true until the permission data exists, covering the
 		// renders where the query is still disabled or has not started fetching,
@@ -405,10 +399,7 @@ const CreateWorkspacePage: React.FC = () => {
 	}, [parameters]);
 
 	const isInitializing =
-		!latestResponse ||
-		Number.isNaN(initId) ||
-		latestResponse.id < initId ||
-		isConnecting;
+		!latestResponse || Number.isNaN(initId) || latestResponse.id < initId;
 
 	const shouldShowLoader =
 		!templateQuery.data ||

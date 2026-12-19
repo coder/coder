@@ -1,5 +1,5 @@
 import { EllipsisVerticalIcon, RefreshCcwIcon } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { useQuery } from "react-query";
 import { externalAuthProvider } from "#/api/queries/externalAuth";
 import type {
@@ -32,7 +32,6 @@ import {
 	TooltipContent,
 	TooltipTrigger,
 } from "#/components/Tooltip/Tooltip";
-import type { ExternalAuthPollingState } from "#/hooks/useExternalAuth";
 
 type ExternalAuthPageViewProps = {
 	isLoading: boolean;
@@ -115,12 +114,8 @@ const ExternalAuthRow: React.FC<ExternalAuthRowProps> = ({
 	const name = app.display_name || app.id || app.type;
 	const authURL = `/external-auth/${app.id}`;
 
-	const {
-		externalAuth,
-		externalAuthPollingState,
-		refetch,
-		startPollingExternalAuth,
-	} = useExternalAuth(app.id, unlinked);
+	const { externalAuth, isPolling, refetch, startPollingExternalAuth } =
+		useExternalAuth(app.id, unlinked);
 
 	const authenticated = externalAuth
 		? externalAuth.authenticated
@@ -156,13 +151,13 @@ const ExternalAuthRow: React.FC<ExternalAuthRowProps> = ({
 			</TableCell>
 			<TableCell className="text-right">
 				<Button
-					disabled={authenticated || externalAuthPollingState === "polling"}
+					disabled={authenticated || isPolling}
 					onClick={() => {
 						window.open(authURL, "_blank", "width=900,height=600");
 						startPollingExternalAuth();
 					}}
 				>
-					<Spinner loading={externalAuthPollingState === "polling"} />
+					<Spinner loading={isPolling} />
 					{authenticated ? "Authenticated" : "Click to login"}
 				</Button>
 			</TableCell>
@@ -206,21 +201,49 @@ const ExternalAuthRow: React.FC<ExternalAuthRowProps> = ({
 	);
 };
 
+const POLLING_INTERVAL_MS = 1_000;
+const POLLING_TIMEOUT_MS = 60_000;
+
+const isStillPolling = (
+	pollingStartedAt: number | undefined,
+	authenticated: boolean | undefined,
+	now: number,
+): boolean => {
+	if (pollingStartedAt === undefined || authenticated) {
+		return false;
+	}
+
+	return now - pollingStartedAt < POLLING_TIMEOUT_MS;
+};
+
 // useExternalAuth handles the polling of the auth to update the button.
 const useExternalAuth = (providerID: string, unlinked: number) => {
-	const [externalAuthPollingState, setExternalAuthPollingState] =
-		useState<ExternalAuthPollingState>("idle");
+	const [pollingStartedAt, setPollingStartedAt] = useState<number>();
 
-	const startPollingExternalAuth = useCallback(() => {
-		setExternalAuthPollingState("polling");
-	}, []);
+	const startPollingExternalAuth = () => {
+		setPollingStartedAt(Date.now());
+	};
 
-	const { data: externalAuth, refetch } = useQuery({
+	const {
+		data: externalAuth,
+		refetch,
+		dataUpdatedAt,
+		errorUpdatedAt,
+	} = useQuery({
 		...externalAuthProvider(providerID),
-		refetchInterval: externalAuthPollingState === "polling" ? 1000 : false,
-	});
+		refetchInterval: (query) => {
+			const now = Math.max(
+				query.state.dataUpdatedAt,
+				query.state.errorUpdatedAt,
+			);
+			const authenticated = query.state.data?.authenticated;
 
-	const signedIn = externalAuth?.authenticated;
+			if (isStillPolling(pollingStartedAt, authenticated, now)) {
+				return POLLING_INTERVAL_MS;
+			}
+			return false;
+		},
+	});
 
 	useEffect(() => {
 		if (unlinked > 0) {
@@ -228,30 +251,17 @@ const useExternalAuth = (providerID: string, unlinked: number) => {
 		}
 	}, [refetch, unlinked]);
 
-	useEffect(() => {
-		if (signedIn) {
-			setExternalAuthPollingState("idle");
-			return;
-		}
-
-		if (externalAuthPollingState !== "polling") {
-			return;
-		}
-
-		// Poll for a maximum of one minute
-		const quitPolling = setTimeout(
-			() => setExternalAuthPollingState("abandoned"),
-			60_000,
-		);
-		return () => {
-			clearTimeout(quitPolling);
-		};
-	}, [externalAuthPollingState, signedIn]);
+	const now = Math.max(dataUpdatedAt, errorUpdatedAt);
+	const isPolling = isStillPolling(
+		pollingStartedAt,
+		externalAuth?.authenticated,
+		now,
+	);
 
 	return {
 		startPollingExternalAuth,
 		externalAuth,
-		externalAuthPollingState,
+		isPolling,
 		refetch,
 	};
 };

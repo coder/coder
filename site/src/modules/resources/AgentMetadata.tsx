@@ -113,6 +113,7 @@ export const AgentMetadata: React.FC<AgentMetadataProps> = ({
 			});
 		};
 
+		// oxlint-disable-next-line react-you-might-not-need-an-effect/no-external-store-subscription -- Opens the agent metadata WebSocket; setActiveMetadata is only called inside socket event listeners.
 		createNewConnection();
 		return () => {
 			window.clearTimeout(timeoutId);
