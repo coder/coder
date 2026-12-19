@@ -2419,3 +2419,15 @@ Path-based apps can be disabled entirely with --disable-path-apps for further se
 - Type: `bool`
 - Environment variable: `CODER_DANGEROUS_ALLOW_PATH_APP_SITE_OWNER_ACCESS`
 - CLI flag: [`--dangerous-allow-path-app-site-owner-access`](../../reference/cli/server/index.md#--dangerous-allow-path-app-site-owner-access)
+
+### Allow template admins to pull workspace state
+
+Allow anyone who can update a template to download the Terraform state of every workspace built from it, even when they cannot connect to those workspaces.
+Terraform state can hold credentials for the workspace and for its owner.
+This is DISABLED by default: only users who can connect to a workspace and update its template can download its state.
+The default restricts the download only.
+Template code runs with the state and the owner's credentials during a build, so anyone who can update a template can still reach them that way.
+
+- Type: `bool`
+- Environment variable: `CODER_DANGEROUS_ALLOW_TEMPLATE_ADMIN_STATE_PULL`
+- CLI flag: [`--dangerous-allow-template-admin-state-pull`](../../reference/cli/server/index.md#--dangerous-allow-template-admin-state-pull)

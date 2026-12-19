@@ -273,7 +273,8 @@ Requires permission to read deployment configuration.
     "dangerous": {
       "allow_all_cors": true,
       "allow_path_app_sharing": true,
-      "allow_path_app_site_owner_access": true
+      "allow_path_app_site_owner_access": true,
+      "allow_template_admin_state_pull": true
     },
     "derp": {
       "config": {

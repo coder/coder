@@ -195,8 +195,16 @@ You can also do this in the CLI with the following command:
 coder update <your workspace name> --always-prompt
 ```
 
-If that does not work, a Coder admin can manually push and pull the Terraform state for a given workspace.
+If that does not work, you can manually pull and push the Terraform state for a given workspace.
 This can lead to state corruption or deleted resources if you do not know what you are doing.
+
+Pushing state requires permission to update the workspace's template.
+Pulling state also requires permission to connect to the workspace, because Terraform state can hold credentials for the workspace and its owner.
+A template admin who cannot connect to the workspace can ask someone who can both connect to it and update its template, such as a user with the Owner role, to pull the state.
+
+The connect requirement covers the state download only.
+Template code runs with the state and the workspace owner's credentials during a build, so anyone who can update a template can still reach them that way.
+Only give template update permission to users you trust with those credentials.
 
 ```sh
 coder state pull <username>/<workspace name>

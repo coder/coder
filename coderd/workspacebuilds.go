@@ -1070,7 +1070,7 @@ func (api *API) workspaceBuildLogs(rw http.ResponseWriter, r *http.Request) {
 
 // @Summary Get provisioner state for workspace build
 // @Description Returns the provisioner state that the build saved, as raw JSON.
-// @Description Requires permission to update the workspace's template.
+// @Description Requires permission to update the workspace's template and to connect to the workspace.
 // @ID get-provisioner-state-for-workspace-build
 // @Security CoderSessionToken
 // @Produce json
@@ -1081,6 +1081,24 @@ func (api *API) workspaceBuildLogs(rw http.ResponseWriter, r *http.Request) {
 func (api *API) workspaceBuildState(rw http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	workspaceBuild := httpmw.WorkspaceBuildParam(r)
+	workspace := httpmw.WorkspaceParam(r)
+
+	// Terraform state can hold credentials for the workspace and its
+	// owner, so reading it needs the same permission as connecting to
+	// the workspace. Operators can turn this off.
+	if !api.DeploymentValues.Dangerous.AllowTemplateAdminStatePull.Value() &&
+		!api.Authorize(r, policy.ActionSSH, workspace) {
+		// A caller who can read the workspace already knows that the
+		// build exists, so the response can say what is missing.
+		if api.Authorize(r, policy.ActionRead, workspace) {
+			httpapi.Write(ctx, rw, http.StatusForbidden, codersdk.Response{
+				Message: "Reading the state of a workspace build requires permission to connect to the workspace.",
+			})
+			return
+		}
+		httpapi.ResourceNotFound(rw)
+		return
+	}
 
 	// The dbauthz layer enforces policy.ActionUpdate on the template.
 	row, err := api.Database.GetWorkspaceBuildProvisionerStateByID(ctx, workspaceBuild.ID)

@@ -31,6 +31,9 @@ func (r *RootCmd) statePull() *serpent.Command {
 	cmd := &serpent.Command{
 		Use:   "pull <workspace> [file]",
 		Short: "Pull a Terraform state file from a workspace.",
+		Long: "Requires permission to update the workspace's template and to connect to the workspace. " +
+			"Template admins can always push state with \"coder state push\". " +
+			"The connect requirement covers this download only: template code can still read the state during a build.",
 		Middleware: serpent.Chain(
 			serpent.RequireRangeArgs(1, 2),
 		),

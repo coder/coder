@@ -6033,6 +6033,7 @@ export interface DangerousConfig {
 	readonly allow_path_app_sharing: boolean;
 	readonly allow_path_app_site_owner_access: boolean;
 	readonly allow_all_cors: boolean;
+	readonly allow_template_admin_state_pull: boolean;
 }
 
 // From codersdk/database.go
