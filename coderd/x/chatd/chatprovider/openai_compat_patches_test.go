@@ -12,6 +12,7 @@ import (
 	fantasyopenaicompat "charm.land/fantasy/providers/openaicompat"
 	"github.com/stretchr/testify/require"
 
+	"github.com/coder/coder/v2/coderd/database"
 	"github.com/coder/coder/v2/coderd/util/ptr"
 	"github.com/coder/coder/v2/coderd/x/chatd/chatprovider"
 	"github.com/coder/coder/v2/codersdk"
@@ -169,7 +170,9 @@ func TestModelFromConfig_GeminiOpenAICompatThinkingConfig(t *testing.T) {
 	t.Run("A level the model refuses moves up in both forms", func(t *testing.T) {
 		t.Parallel()
 
-		body := generateOpenAICompatRequest(t, "gemini-3-pro-preview", effortConfig)
+		config := effortConfig
+		config.Capabilities.ReasoningEfforts = []string{"low", "high"}
+		body := generateOpenAICompatRequest(t, "gemini-3-pro-preview", config)
 
 		require.Equal(t, "high", body["reasoning_effort"])
 		extraBody := body["extra_body"].(map[string]any)
@@ -180,41 +183,12 @@ func TestModelFromConfig_GeminiOpenAICompatThinkingConfig(t *testing.T) {
 		}, google["thinking_config"])
 	})
 
-	t.Run("The levels an admin lists replace the detected levels in both forms", func(t *testing.T) {
-		t.Parallel()
-
-		config := effortConfig
-		config.Capabilities.ReasoningEfforts = []string{"low", "medium", "high"}
-		body := generateOpenAICompatRequest(t, "gemini-3-pro-preview", config)
-
-		require.Equal(t, "medium", body["reasoning_effort"])
-		extraBody := body["extra_body"].(map[string]any)
-		google := extraBody["google"].(map[string]any)
-		require.Equal(t, map[string]any{
-			"include_thoughts": true,
-			"thinking_level":   "medium",
-		}, google["thinking_config"])
-	})
-
-	t.Run("Gemini 2.5 states the effort as a thinking budget too", func(t *testing.T) {
-		t.Parallel()
-
-		body := generateOpenAICompatRequest(t, "gemini-2.5-flash", effortConfig)
-
-		require.Equal(t, "medium", body["reasoning_effort"])
-		extraBody := body["extra_body"].(map[string]any)
-		google := extraBody["google"].(map[string]any)
-		require.Equal(t, map[string]any{
-			"include_thoughts": true,
-			"thinking_budget":  float64(8192),
-		}, google["thinking_config"])
-	})
-
-	t.Run("Gemini 4 Neon states xhigh as thinking_level xhigh", func(t *testing.T) {
+	t.Run("A listed xhigh is stated as thinking_level xhigh", func(t *testing.T) {
 		t.Parallel()
 
 		body := generateOpenAICompatRequest(t, "google/gemini-4-neon", codersdk.ChatModelCallConfig{
 			ReasoningEffort: &codersdk.ChatModelReasoningEffortConfig{Default: ptr.Ref("xhigh"), Max: ptr.Ref("max")},
+			Capabilities:    codersdk.ChatModelCapabilities{ReasoningEfforts: []string{"low", "medium", "high", "xhigh"}},
 		})
 
 		require.Equal(t, "xhigh", body["reasoning_effort"])
@@ -395,4 +369,54 @@ func TestProviderOptionsForCall_GoogleThinkingConfigSkipsNonCompatClients(t *tes
 		},
 	}, nil)
 	require.NotContains(t, providerOptions, fantasyopenaicompat.Name)
+}
+
+// TestProviderOptionsForCall_ModelData checks that a call to each model in the
+// model capability data that the OpenAI-compatible client serves reads the row
+// of the model's own provider type: it sends the lowest level the row lists,
+// and a call to a Gemini model states that level in the form the row gives.
+func TestProviderOptionsForCall_ModelData(t *testing.T) {
+	t.Parallel()
+
+	config := codersdk.ChatModelCallConfig{
+		ReasoningEffort: &codersdk.ChatModelReasoningEffortConfig{Default: ptr.Ref("none"), Max: ptr.Ref("max")},
+	}
+	for providerType, models := range modelCapabilityData(t) {
+		if !chatprovider.AgentsSupportsProvider(string(providerType)) {
+			continue
+		}
+		for modelID, capabilities := range models {
+			if chatprovider.ClientProvider(providerType, modelID) != fantasyopenaicompat.Name {
+				continue
+			}
+			name := string(providerType) + "/" + modelID
+			model, err := chatprovider.ModelFromConfig(fantasyopenaicompat.Name, modelID, chatprovider.ProviderAPIKeys{
+				ByProvider:        map[string]string{fantasyopenaicompat.Name: "test-key"},
+				BaseURLByProvider: map[string]string{fantasyopenaicompat.Name: aiGatewayBaseURL},
+			}, chatprovider.UserAgent(), nil, nil, nil)
+			require.NoError(t, err)
+			model = model.WithConfiguredProvider(string(providerType))
+
+			options, _ := chatprovider.ProviderOptionsForCall(model, config, nil)[fantasyopenaicompat.Name].(*fantasyopenaicompat.ProviderOptions)
+			if !capabilities.Reasoning {
+				require.Nil(t, options, name)
+				continue
+			}
+			require.NotNil(t, options, name)
+			require.NotNil(t, options.ReasoningEffort, name)
+			if len(capabilities.ReasoningEfforts) > 0 {
+				require.EqualValues(t, capabilities.ReasoningEfforts[0], *options.ReasoningEffort, name)
+			}
+			if providerType != database.AIProviderTypeGoogle || !strings.HasPrefix(modelID, "gemini-") {
+				continue
+			}
+			extraBody, _ := options.ExtraBody["extra_body"].(map[string]any)
+			google, _ := extraBody["google"].(map[string]any)
+			form := "thinking_level"
+			if capabilities.ThinkingBudget != nil {
+				form = "thinking_budget"
+			}
+			require.Contains(t, google["thinking_config"], form, name)
+		}
+	}
 }

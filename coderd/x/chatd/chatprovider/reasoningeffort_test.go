@@ -1,12 +1,16 @@
 package chatprovider_test
 
 import (
+	"encoding/json"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 
 	"github.com/coder/coder/v2/coderd/database"
 	"github.com/coder/coder/v2/coderd/x/chatd/chatprovider"
+	"github.com/coder/coder/v2/coderd/x/chatd/modelcaps"
 	"github.com/coder/coder/v2/codersdk"
 )
 
@@ -15,8 +19,6 @@ func TestReasoningEffortsForModel(t *testing.T) {
 
 	tests := []struct {
 		name         string
-		providerType database.AIProviderType
-		model        string
 		bounds       *codersdk.ChatModelReasoningEffortConfig
 		capabilities codersdk.ChatModelCapabilities
 		want         chatprovider.ReasoningEfforts
@@ -48,11 +50,9 @@ func TestReasoningEffortsForModel(t *testing.T) {
 			},
 		},
 		{
-			// Gemini 3 Pro accepts low and high.
 			name:         "DefaultMovesUp",
-			providerType: database.AIProviderTypeGoogle,
-			model:        "gemini-3-pro-preview",
 			bounds:       effortConfig("medium", "max"),
+			capabilities: codersdk.ChatModelCapabilities{ReasoningEfforts: []string{"low", "high"}},
 			want: chatprovider.ReasoningEfforts{
 				Selectable: []string{"low", "high"},
 				Default:    "high",
@@ -62,9 +62,8 @@ func TestReasoningEffortsForModel(t *testing.T) {
 			// The next accepted level above the default is past the
 			// maximum, so the default moves down.
 			name:         "DefaultStaysWithinMax",
-			providerType: database.AIProviderTypeGoogle,
-			model:        "gemini-3-pro-preview",
 			bounds:       effortConfig("medium", "medium"),
+			capabilities: codersdk.ChatModelCapabilities{ReasoningEfforts: []string{"low", "high"}},
 			want: chatprovider.ReasoningEfforts{
 				Selectable: []string{"low"},
 				Default:    "low",
@@ -72,34 +71,20 @@ func TestReasoningEffortsForModel(t *testing.T) {
 		},
 		{
 			name:         "LowestAcceptedPassesMax",
-			providerType: database.AIProviderTypeGoogle,
-			model:        "gemini-3-pro-preview",
 			bounds:       effortConfig("none", "minimal"),
+			capabilities: codersdk.ChatModelCapabilities{ReasoningEfforts: []string{"low", "high"}},
 			want: chatprovider.ReasoningEfforts{
 				Selectable: []string{"low"},
 				Default:    "low",
 			},
 		},
 		{
-			name:         "ListReplacesDetection",
-			providerType: database.AIProviderTypeGoogle,
-			model:        "gemini-3-pro-preview",
-			bounds:       effortConfig("medium", "max"),
-			capabilities: codersdk.ChatModelCapabilities{ReasoningEfforts: []string{"low", "medium", "high"}},
-			want: chatprovider.ReasoningEfforts{
-				Selectable: []string{"low", "medium", "high"},
-				Default:    "medium",
-			},
-		},
-		{
-			name:         "ListWithNoKnownLevelKeepsDetection",
-			providerType: database.AIProviderTypeGoogle,
-			model:        "gemini-3-pro-preview",
+			name:         "ListWithNoKnownLevelIsIgnored",
 			bounds:       effortConfig("medium", "max"),
 			capabilities: codersdk.ChatModelCapabilities{ReasoningEfforts: []string{"ultra"}},
 			want: chatprovider.ReasoningEfforts{
-				Selectable: []string{"low", "high"},
-				Default:    "high",
+				Selectable: []string{"none", "minimal", "low", "medium", "high", "xhigh", "max"},
+				Default:    "medium",
 			},
 		},
 		{
@@ -117,11 +102,7 @@ func TestReasoningEffortsForModel(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			providerType, model := tt.providerType, tt.model
-			if providerType == "" {
-				providerType, model = database.AIProviderTypeOpenaiCompat, "some-model"
-			}
-			got := chatprovider.ReasoningEffortsForModel(providerType, model, codersdk.ChatModelCallConfig{
+			got := chatprovider.ReasoningEffortsForModel(database.AIProviderTypeOpenaiCompat, "some-model", codersdk.ChatModelCallConfig{
 				ReasoningEffort: tt.bounds,
 				Capabilities:    tt.capabilities,
 			})
@@ -130,66 +111,59 @@ func TestReasoningEffortsForModel(t *testing.T) {
 	}
 }
 
-// TestReasoningEffortsForModel_Detected covers the levels Coder detects from
-// the model ID when capabilities.reasoning_efforts is empty.
-func TestReasoningEffortsForModel_Detected(t *testing.T) {
+// TestReasoningEffortsForModel_ModelData checks that each model in the model
+// capability data gets the reasoning efforts the data gives it.
+func TestReasoningEffortsForModel_ModelData(t *testing.T) {
+	t.Parallel()
+
+	for providerType, models := range modelCapabilityData(t) {
+		for model, capabilities := range models {
+			got := chatprovider.ReasoningEffortsForModel(providerType, model, codersdk.ChatModelCallConfig{
+				ReasoningEffort: effortConfig("none", "max"),
+			}).Selectable
+			switch {
+			case len(capabilities.ReasoningEfforts) > 0:
+				require.Equal(t, capabilities.ReasoningEfforts, got, "%s/%s", providerType, model)
+			case !capabilities.Reasoning:
+				require.Empty(t, got, "%s/%s", providerType, model)
+			default:
+				require.NotEmpty(t, got, "%s/%s", providerType, model)
+			}
+		}
+	}
+}
+
+// TestReasoningEffortsForModel_NoModelData covers a model the model capability
+// data does not know: it takes the whole scale, except that a Gemini model on
+// the OpenAI-compatible client takes the levels each thinking Gemini model
+// accepts.
+func TestReasoningEffortsForModel_NoModelData(t *testing.T) {
 	t.Parallel()
 
 	scale := codersdk.ChatModelReasoningEffortValues()
-	fromLow := []string{"low", "medium", "high", "xhigh", "max"}
+	gemini := []string{"low", "medium", "high"}
 
 	tests := []struct {
 		providerType database.AIProviderType
 		model        string
-		reasoning    *bool
 		want         []string
 	}{
-		// These OpenAI models reject none and minimal.
-		{providerType: database.AIProviderTypeOpenai, model: "gpt-6-astra", want: fromLow},
-		{providerType: database.AIProviderTypeOpenai, model: "gpt-6.1-sol", want: fromLow},
-		{providerType: database.AIProviderTypeOpenai, model: "gpt-6.2-astra", want: fromLow},
-		{providerType: database.AIProviderTypeOpenai, model: "gpt-6.2-sol", want: fromLow},
-		{providerType: database.AIProviderTypeOpenai, model: "gpt-6.3-astra", want: fromLow},
-		{providerType: database.AIProviderTypeOpenai, model: "GPT-6-Astra-2026-09-03", want: fromLow},
-		{providerType: database.AIProviderTypeOpenai, model: "gpt-5.6-sol", want: scale},
-		{providerType: database.AIProviderTypeOpenai, model: "gpt-6-sol", want: scale},
-		{providerType: database.AIProviderTypeOpenai, model: "gpt-6.1-terra", want: scale},
-		// Claude Opus 5.5 and Sonnet 5.5 cannot turn thinking off.
-		{providerType: database.AIProviderTypeAnthropic, model: "claude-opus-5-5", want: fromLow},
-		{providerType: database.AIProviderTypeAnthropic, model: "claude-sonnet-5-5", want: fromLow},
-		{providerType: database.AIProviderTypeBedrock, model: "global.anthropic.claude-opus-5-5", want: fromLow},
-		{providerType: database.AIProviderTypeBedrock, model: "global.anthropic.claude-sonnet-5-5", want: fromLow},
-		{providerType: database.AIProviderTypeAnthropic, model: "claude-opus-5", want: scale},
-		// A Gemini 3+ model accepts its thinking levels.
-		{providerType: database.AIProviderTypeGoogle, model: "gemini-3-pro-preview", want: []string{"low", "high"}},
-		{providerType: database.AIProviderTypeGoogle, model: "gemini-3-flash-preview", want: []string{"minimal", "low", "medium", "high"}},
-		{providerType: database.AIProviderTypeGoogle, model: "models/gemini-3.1-pro-preview", want: []string{"low", "medium", "high"}},
-		{providerType: database.AIProviderTypeOpenrouter, model: "google/gemini-4-neon", want: []string{"low", "medium", "high", "xhigh"}},
-		// Other Gemini models take a thinking budget, which only Pro
-		// cannot set to zero.
-		{providerType: database.AIProviderTypeGoogle, model: "gemini-2.5-flash", want: []string{"none", "low", "medium", "high"}},
-		{providerType: database.AIProviderTypeGoogle, model: "gemini-2.5-pro", want: []string{"low", "medium", "high"}},
-		{providerType: database.AIProviderTypeGoogle, model: "gemini-robotics-er-2-preview", want: []string{"none", "low", "medium", "high"}},
-		// Reasoning set to On gives an unknown Gemini model thinking
-		// levels.
-		{providerType: database.AIProviderTypeGoogle, model: "gemini-robotics-er-2-preview", reasoning: new(true), want: []string{"low", "medium", "high"}},
-		{providerType: database.AIProviderTypeOpenaiCompat, model: "deepseek/deepseek-v4", want: scale},
-		// A rule applies only on the client it names.
-		{providerType: database.AIProviderTypeOpenaiCompat, model: "gpt-6-astra", want: scale},
-		{providerType: database.AIProviderTypeOpenrouter, model: "anthropic/claude-opus-5-5", want: scale},
+		{providerType: database.AIProviderTypeOpenaiCompat, model: "some-model", want: scale},
+		{providerType: database.AIProviderTypeOpenaiCompat, model: "gemini-x", want: gemini},
+		{providerType: database.AIProviderTypeOpenaiCompat, model: " Models/Gemini-X ", want: gemini},
+		{providerType: database.AIProviderTypeOpenrouter, model: "google/gemini-x", want: gemini},
+		{providerType: database.AIProviderTypeGoogle, model: "gemini-x", want: gemini},
+		{providerType: database.AIProviderTypeOpenaiCompat, model: "not-gemini-x", want: scale},
+		// The OpenAI client sends no Google thinking config.
+		{providerType: database.AIProviderTypeOpenai, model: "gemini-x", want: scale},
 	}
 
 	for _, tt := range tests {
-		name := string(tt.providerType) + "/" + tt.model
-		if tt.reasoning != nil {
-			name += "/reasoning"
-		}
-		t.Run(name, func(t *testing.T) {
+		t.Run(string(tt.providerType)+"/"+tt.model, func(t *testing.T) {
 			t.Parallel()
 
 			got := chatprovider.ReasoningEffortsForModel(tt.providerType, tt.model, codersdk.ChatModelCallConfig{
 				ReasoningEffort: effortConfig("none", "max"),
-				Capabilities:    codersdk.ChatModelCapabilities{Reasoning: tt.reasoning},
 			})
 			require.Equal(t, tt.want, got.Selectable)
 		})
@@ -222,6 +196,18 @@ func TestReasoningEfforts_Resolve(t *testing.T) {
 			require.Equal(t, tt.want, tt.efforts.Resolve(tt.requested))
 		})
 	}
+}
+
+// modelCapabilityData reads the model capability data that ships with Coder.
+func modelCapabilityData(t *testing.T) modelcaps.Catalog {
+	t.Helper()
+
+	data, err := os.ReadFile(filepath.Join("..", "modelcaps", "data", "capabilities.json"))
+	require.NoError(t, err)
+	var catalog modelcaps.Catalog
+	require.NoError(t, json.Unmarshal(data, &catalog))
+	require.NotEmpty(t, catalog)
+	return catalog
 }
 
 func effortConfig(defaultEffort, maxEffort string) *codersdk.ChatModelReasoningEffortConfig {
