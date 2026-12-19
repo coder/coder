@@ -944,14 +944,18 @@ func TestSubAgentAPI(t *testing.T) {
 			})
 
 			// When: We delete the sub agent.
-			_, err := api.DeleteSubAgent(ctx, &proto.DeleteSubAgentRequest{
-				Id: childAgent.ID[:],
-			})
+			req := &proto.DeleteSubAgentRequest{Id: childAgent.ID[:]}
+			_, err := api.DeleteSubAgent(ctx, req)
 			require.NoError(t, err)
 
 			// Then: It is deleted.
 			_, err = db.GetWorkspaceAgentByID(dbauthz.AsSystemRestricted(ctx), childAgent.ID)
 			require.ErrorIs(t, err, sql.ErrNoRows)
+
+			// Retrying the delete also succeeds.
+			resp, err := api.DeleteSubAgent(ctx, req)
+			require.NoError(t, err)
+			require.NotNil(t, resp)
 		})
 
 		t.Run("WhenOneOfMany", func(t *testing.T) {

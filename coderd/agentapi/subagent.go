@@ -366,6 +366,9 @@ func (a *SubAgentAPI) DeleteSubAgent(ctx context.Context, req *agentproto.Delete
 	}
 
 	subAgent, err := a.Database.GetWorkspaceAgentByID(ctx, subAgentID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return &agentproto.DeleteSubAgentResponse{}, nil
+	}
 	if err != nil {
 		return nil, xerrors.Errorf("get workspace agent by id: %w", err)
 	}
