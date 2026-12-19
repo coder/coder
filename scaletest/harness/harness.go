@@ -2,6 +2,7 @@ package harness
 
 import (
 	"context"
+	"io"
 	"sync"
 	"time"
 
@@ -9,6 +10,7 @@ import (
 	"golang.org/x/xerrors"
 
 	"github.com/coder/coder/v2/coderd/tracing"
+	"github.com/coder/quartz"
 )
 
 // TestHarness runs a bunch of registered test runs using the given execution
@@ -17,13 +19,14 @@ type TestHarness struct {
 	runStrategy     ExecutionStrategy
 	cleanupStrategy ExecutionStrategy
 
-	mut     *sync.Mutex
-	runIDs  map[string]struct{}
-	runs    []*TestRun
-	started bool
-	done    chan struct{}
-	elapsed time.Duration
-	logs    *logCounters
+	mut            *sync.Mutex
+	runIDs         map[string]struct{}
+	runs           []*TestRun
+	started        bool
+	done           chan struct{}
+	elapsed        time.Duration
+	progressWriter io.Writer
+	logs           *logCounters
 }
 
 // NewTestHarness creates a new TestHarness with the given execution strategies.
@@ -37,6 +40,22 @@ func NewTestHarness(runStrategy, cleanupStrategy ExecutionStrategy) *TestHarness
 		done:            make(chan struct{}),
 		logs:            &logCounters{},
 	}
+}
+
+// SetProgressWriter enables progress reporting to w while Run executes. The
+// harness writes a line when it starts, a compact line for each failed run
+// (rate limited, with suppressed failures counted in the next progress line),
+// a progress line periodically, and a final line when Run finishes. Writes
+// are serialized and none happen after Run returns.
+//
+// Panics if the harness has already started.
+func (h *TestHarness) SetProgressWriter(w io.Writer) {
+	h.mut.Lock()
+	defer h.mut.Unlock()
+	if h.started {
+		panic("cannot set progress writer after the harness has started")
+	}
+	h.progressWriter = w
 }
 
 // LogBytes returns the number of log bytes currently retained across all
@@ -64,11 +83,26 @@ func (h *TestHarness) Run(ctx context.Context) (err error) {
 		panic("harness is already started")
 	}
 	h.started = true
+	progressWriter := h.progressWriter
 	h.mut.Unlock()
+
+	var progress *progressReporter
+	if progressWriter != nil {
+		progress = startProgressReporter(ctx, progressWriter, quartz.NewReal(), len(h.runs), h.logs)
+	}
 
 	runFns := make([]TestFn, len(h.runs))
 	for i, run := range h.runs {
-		runFns[i] = run.Run
+		if progress == nil {
+			runFns[i] = run.Run
+			continue
+		}
+		runFns[i] = func(ctx context.Context) error {
+			progress.runStarted()
+			err := run.Run(ctx)
+			progress.runFinished(run.FullID(), run.duration, err)
+			return err
+		}
 	}
 
 	defer close(h.done)
@@ -85,6 +119,9 @@ func (h *TestHarness) Run(ctx context.Context) (err error) {
 		defer h.mut.Unlock()
 		h.elapsed = time.Since(start)
 	}()
+	if progress != nil {
+		defer progress.stop()
+	}
 
 	// We don't care about test failures here since they already get recorded
 	// by the *TestRun.
