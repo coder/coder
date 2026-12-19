@@ -1,0 +1,10 @@
+<svg width="256" height="256" viewBox="0 0 256 256" fill="none" xmlns="http://www.w3.org/2000/svg">
+<defs>
+<linearGradient id="browserbox-gradient" x1="0%" y1="0%" x2="100%" y2="100%">
+<stop offset="0%" stop-color="#00BFFF"/>
+<stop offset="100%" stop-color="#7FFFD4"/>
+</linearGradient>
+</defs>
+<rect x="12.8" y="12.8" width="230.4" height="230.4" rx="12.8" ry="12.8" fill="url(#browserbox-gradient)"/>
+<circle cx="204.8" cy="204.8" r="7.68" fill="#FFFFFF"/>
+</svg>

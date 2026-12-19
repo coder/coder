@@ -104,6 +104,11 @@
 		"sources": ["/icon/bitbucket.svg"]
 	},
 	{
+		"name": "BrowserBox",
+		"description": "BrowserBox logo",
+		"sources": ["/icon/browserbox.svg"]
+	},
+	{
 		"name": "CentOS",
 		"description": "CentOS logo",
 		"sources": ["/icon/centos.svg"]
