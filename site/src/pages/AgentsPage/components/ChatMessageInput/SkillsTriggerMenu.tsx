@@ -92,68 +92,96 @@ const getEmptyMessage = (
 	return `No ${new Intl.ListFormat("en-US", { type: "disjunction" }).format(sources)} skills found.`;
 };
 
-const SkillCommandItem = ({
-	skill,
-	value,
-	selected,
+type SkillGroup = {
+	heading: string;
+	skills: readonly SkillMenuItem[];
+	startIndex: number;
+};
+
+const getSkillGroups = (
+	sources: readonly [string, readonly SkillMenuItem[]][],
+) => {
+	const skillGroups: SkillGroup[] = [];
+	let itemCount = 0;
+	for (const [heading, skills] of sources) {
+		if (skills.length === 0) continue;
+		skillGroups.push({ heading, skills, startIndex: itemCount });
+		itemCount += skills.length;
+	}
+	return { skillGroups, itemCount };
+};
+
+const SkillCommandGroup = ({
+	heading,
+	skills,
+	startIndex,
+	selectedIndex,
 	onSelect,
 	consumePointerHighlight,
-}: {
-	skill: SkillMenuItem;
-	value: string;
-	selected: boolean;
+}: SkillGroup & {
+	selectedIndex: number;
 	onSelect: (skill: SkillMenuItem) => void;
 	consumePointerHighlight: () => boolean;
 }) => {
-	const handleSelect = () => onSelect(skill);
-	const itemRef = useRef<HTMLDivElement>(null);
+	const headingRef = useRef<HTMLSpanElement>(null);
+	const selectedItemRef = useRef<HTMLDivElement>(null);
+	// Filtering can replace the highlighted skill without changing its index.
+	const groupIndex = selectedIndex - startIndex;
+	const selectedSkillName =
+		groupIndex >= 0 && groupIndex < skills.length
+			? skills[groupIndex].name
+			: undefined;
 
-	// cmdk only auto-scrolls for its own key handling; arrow keys here are
-	// consumed by the Lexical trigger plugin and arrive as a controlled value
-	// change, so the item scrolls itself when it becomes the highlight.
-	// Pointer highlights skip scrolling, like cmdk, to avoid hover/scroll loops.
+	// Lexical handles arrow keys outside cmdk, so controlled highlights need
+	// explicit scrolling. Skip pointer highlights to avoid hover/scroll loops.
 	useLayoutEffect(() => {
-		if (!selected || consumePointerHighlight()) {
+		if (selectedSkillName === undefined || consumePointerHighlight()) {
 			return;
 		}
-		const item = itemRef.current;
-		if (!item) {
-			return;
+		if (selectedIndex === startIndex) {
+			headingRef.current?.scrollIntoView({ block: "nearest" });
 		}
-		if (item.parentElement?.firstElementChild === item) {
-			// First item in a group: reveal the group heading as well. cmdk
-			// renders headings internally without exposing a ref, so locate
-			// it through the DOM the same way cmdk does.
-			item
-				.closest("[cmdk-group]")
-				?.querySelector("[cmdk-group-heading]")
-				?.scrollIntoView({ block: "nearest" });
-		}
-		item.scrollIntoView({ block: "nearest" });
-	}, [selected, consumePointerHighlight]);
+		selectedItemRef.current?.scrollIntoView({ block: "nearest" });
+	}, [selectedSkillName, selectedIndex, startIndex, consumePointerHighlight]);
 
 	return (
-		<CommandItem
-			ref={itemRef}
-			value={value}
-			aria-selected={selected}
-			className={cn(
-				"items-start",
-				selected && "bg-surface-secondary text-content-primary",
-			)}
-			onSelect={handleSelect}
+		<CommandGroup
+			heading={
+				// Include the padding on CommandGroup's heading wrapper.
+				<span ref={headingRef} className="block scroll-my-1.5">
+					{heading}
+				</span>
+			}
 		>
-			<div className="min-w-0 space-y-1">
-				<div className="truncate font-mono text-content-primary text-xs">
-					{skill.triggerText}
-				</div>
-				{skill.description.trim() && (
-					<div className="line-clamp-2 text-content-secondary text-xs leading-snug">
-						{skill.description}
-					</div>
-				)}
-			</div>
-		</CommandItem>
+			{skills.map((skill, index) => {
+				const itemIndex = startIndex + index;
+				const selected = itemIndex === selectedIndex;
+				return (
+					<CommandItem
+						key={`${skill.source}:${skill.name}:${itemIndex}`}
+						ref={selected ? selectedItemRef : undefined}
+						value={String(itemIndex)}
+						aria-selected={selected}
+						className={cn(
+							"items-start",
+							selected && "bg-surface-secondary text-content-primary",
+						)}
+						onSelect={() => onSelect(skill)}
+					>
+						<div className="min-w-0 space-y-1">
+							<div className="truncate font-mono text-content-primary text-xs">
+								{skill.triggerText}
+							</div>
+							{skill.description.trim() && (
+								<div className="line-clamp-2 text-content-secondary text-xs leading-snug">
+									{skill.description}
+								</div>
+							)}
+						</div>
+					</CommandItem>
+				);
+			})}
+		</CommandGroup>
 	);
 };
 
@@ -184,23 +212,13 @@ export const SkillsTriggerMenu = ({
 }: SkillsTriggerMenuProps) => {
 	const pointerHighlightRef = useRef(false);
 
-	// Groups follow selection order, so each starts where the previous ends.
-	const skillGroups: {
-		heading: string;
-		skills: readonly SkillMenuItem[];
-		startIndex: number;
-	}[] = [];
-	let nextStartIndex = commands.length;
-	for (const [heading, skills] of [
+	const { skillGroups, itemCount } = getSkillGroups([
+		["Commands", commands],
 		["Personal skills", personalSkills],
 		["Organization skills", organizationSkills],
 		["Project skills", projectSkills],
 		["Workspace skills", workspaceSkills],
-	] as const) {
-		skillGroups.push({ heading, skills, startIndex: nextStartIndex });
-		nextStartIndex += skills.length;
-	}
-	const itemCount = nextStartIndex;
+	]);
 	const statusItems = [
 		isPersonalLoading && personalSkills.length === 0
 			? "Loading personal skills..."
@@ -247,17 +265,6 @@ export const SkillsTriggerMenu = ({
 		}
 	};
 
-	const renderSkill = (skill: SkillMenuItem, index: number) => (
-		<SkillCommandItem
-			key={`${skill.source}:${skill.name}:${index}`}
-			skill={skill}
-			value={String(index)}
-			selected={index === selectedIndex}
-			onSelect={onSelect}
-			consumePointerHighlight={consumePointerHighlight}
-		/>
-	);
-
 	return (
 		<Popover
 			open={Boolean(shouldRender)}
@@ -285,20 +292,15 @@ export const SkillsTriggerMenu = ({
 					value={selectedValue}
 				>
 					<CommandList className="max-h-72 border-t-0 mobile-full-width-dropdown-scroll-area">
-						{commands.length > 0 && (
-							<CommandGroup heading="Commands">
-								{commands.map((skill, index) => renderSkill(skill, index))}
-							</CommandGroup>
-						)}
-						{skillGroups.map(({ heading, skills, startIndex }) =>
-							skills.length > 0 ? (
-								<CommandGroup key={heading} heading={heading}>
-									{skills.map((skill, index) =>
-										renderSkill(skill, startIndex + index),
-									)}
-								</CommandGroup>
-							) : null,
-						)}
+						{skillGroups.map((group) => (
+							<SkillCommandGroup
+								key={group.heading}
+								{...group}
+								selectedIndex={selectedIndex}
+								onSelect={onSelect}
+								consumePointerHighlight={consumePointerHighlight}
+							/>
+						))}
 						{statusItems.map((message) => (
 							<CommandItem key={message} value={message} disabled>
 								{message}
