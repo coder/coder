@@ -1203,10 +1203,23 @@ func (c *agentConn) LS(ctx context.Context, path string, req LSRequest) (LSRespo
 		return LSResponse{}, readAgentError(res)
 	}
 
+	// Keep room for large directories while bounding both slices before
+	// appending entries. Path components need a much smaller budget.
 	var m LSResponse
-	if err := decodeAgentJSON(res, &m); err != nil {
+	wire := struct {
+		*LSResponse
+		Contents     limitedAgentArray[LSFile] `json:"contents"`
+		AbsolutePath limitedAgentArray[string] `json:"absolute_path"`
+	}{
+		LSResponse:   &m,
+		Contents:     limitedAgentArray[LSFile]{limit: 250_000},
+		AbsolutePath: limitedAgentArray[string]{limit: 4096},
+	}
+	if err := decodeAgentJSON(res, &wire); err != nil {
 		return LSResponse{}, xerrors.Errorf("decode response body: %w", err)
 	}
+	m.Contents = wire.Contents.items
+	m.AbsolutePath = wire.AbsolutePath.items
 	return m, nil
 }
 
@@ -1704,8 +1717,33 @@ func (c *agentConn) CallMCPTool(ctx context.Context, req CallMCPToolRequest) (Ca
 	if res.StatusCode != http.StatusOK {
 		return CallMCPToolResponse{}, readAgentError(res)
 	}
+	// Large tool results typically carry media in a few blocks. Apply
+	// the same block budget to both agent response formats.
+	const maxBlocks = 16_384
 	var resp CallMCPToolResponse
-	return resp, decodeAgentJSON(res, &resp)
+	wire := struct {
+		*CallMCPToolResponse
+		Content limitedAgentArray[MCPToolContent] `json:"content"`
+	}{
+		CallMCPToolResponse: &resp,
+		Content:             limitedAgentArray[MCPToolContent]{limit: maxBlocks},
+	}
+	if err := decodeAgentJSON(res, &wire); err != nil {
+		return CallMCPToolResponse{}, err
+	}
+	resp.Content = wire.Content.items
+	if len(resp.Result) > 0 {
+		// Preserve the raw result for the caller, but check its content
+		// count before the MCP SDK expands it into typed blocks.
+		var result struct {
+			Content limitedAgentArray[struct{}] `json:"content"`
+		}
+		result.Content.limit = maxBlocks
+		if err := json.Unmarshal(resp.Result, &result); err != nil {
+			return CallMCPToolResponse{}, xerrors.Errorf("decode MCP result: %w", err)
+		}
+	}
+	return resp, nil
 }
 
 // ProcessOutput returns the output of a tracked process on the agent.
@@ -1935,6 +1973,40 @@ func (b *limitedResponseBody) Read(p []byte) (int, error) {
 
 func (b *limitedResponseBody) exceeded() error {
 	return xerrors.Errorf("workspace agent response exceeds %d bytes", b.limit)
+}
+
+// limitedAgentArray checks the element count during decoding. A byte limit
+// alone allows many small JSON values to expand into a large slice.
+type limitedAgentArray[T any] struct {
+	items []T
+	limit int
+}
+
+func (a *limitedAgentArray[T]) UnmarshalJSON(data []byte) error {
+	dec := json.NewDecoder(bytes.NewReader(data))
+	start, err := dec.Token()
+	if err != nil {
+		return err
+	}
+	if start == nil {
+		a.items = nil
+		return nil
+	}
+	if start != json.Delim('[') {
+		return xerrors.New("expected workspace agent response array")
+	}
+	a.items = []T{}
+	for dec.More() {
+		if len(a.items) >= a.limit {
+			return xerrors.Errorf("workspace agent response array exceeds %d elements", a.limit)
+		}
+		var item T
+		if err := dec.Decode(&item); err != nil {
+			return err
+		}
+		a.items = append(a.items, item)
+	}
+	return nil
 }
 
 // decodeAgentJSON decodes an agent-direct HTTP response body. Agent
