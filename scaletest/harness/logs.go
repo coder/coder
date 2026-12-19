@@ -72,3 +72,13 @@ func formatTruncated(head, tail string, dropped int64) string {
 	_, _ = sb.WriteString(tail)
 	return sb.String()
 }
+
+// truncateMiddle returns s unchanged if it fits in prefix+tail bytes.
+// Otherwise it keeps the first prefix and last tail bytes separated by a
+// truncation marker.
+func truncateMiddle(s string, prefix, tail int) string {
+	if len(s) <= prefix+tail {
+		return s
+	}
+	return formatTruncated(s[:prefix], s[len(s)-tail:], int64(len(s)-prefix-tail))
+}
