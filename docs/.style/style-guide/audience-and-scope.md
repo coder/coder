@@ -147,6 +147,7 @@ This page covers OIDC, GitHub OAuth, password authentication, and the API token 
 
 The Don't example forces every reader to scan the whole page for the section that applies to them.
 The Do example routes them to the right page in 4 lines.
+On a published page, put that list of links in cards, as [Cards for lists of destinations](./formatting.md#cards-for-lists-of-destinations) describes.
 
 A hub page doesn't need every link to be a direct child page in the file tree.
 Cross-references to sibling sections of the docs are valid when that's where the reader's next step lives.

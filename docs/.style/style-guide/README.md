@@ -22,9 +22,9 @@ The doctrine for adding Vale rules lives in the [Vale doctrine README](../README
 ## What the tooling checks, and what it doesn't
 
 A clean `make lint/prose` run is not evidence that a page follows this guide.
-The guide documents 101 rules.
+The guide documents 107 rules.
 Automated tooling checks 29 of them, and 1 of those 29 doesn't run on published pages.
-The other 72 are yours to apply by reading, 73 on published pages, where the one-sentence-per-line rule is off.
+The other 78 are yours to apply by reading, 79 on published pages, where the one-sentence-per-line rule is off.
 
 Open the section that matches what you're writing and work through it.
 The linters catch a narrow band of mechanical errors; they can't tell you that a page serves 2 audiences, buries a required step in a `NOTE`, or wraps every paragraph at 80 columns.
@@ -82,9 +82,9 @@ The markdownlint, emdash, docs HTML, and docs-manifest checks do fail the build.
 | [Word choice](./word-choice.md)                                       | 20    | 8            | 6       | 6                  |
 | [Accessibility and inclusion](./accessibility-and-inclusion.md)       | 17    | 10           | 1       | 6                  |
 | [Capitalization and punctuation](./capitalization-and-punctuation.md) | 12    | 4            | 6       | 2                  |
-| [Formatting](./formatting.md)                                         | 15    | 3            | 0       | 12                 |
+| [Formatting](./formatting.md)                                         | 21    | 3            | 0       | 18                 |
 | [Numbers, units, and dates](./numbers-units-and-dates.md)             | 5     | 1            | 4       | 0                  |
-| **Total**                                                             | 101   | 29           | 20      | 52                 |
+| **Total**                                                             | 107   | 29           | 20      | 58                 |
 
 Every column counts rule sections, not linter rule names.
 A rule section is a heading that carries an enforcement footer, the italic line that names the section's enforcement status.
@@ -130,7 +130,7 @@ This section is the only place that states the counts; the agent-facing guides l
 | [Word choice](./word-choice.md)                                       | Canonical brand and product names; feature versus instance; one term per concept; words that have one meaning; US spelling; noun stacks; "refer to" or "visit" over "see" or "check out"; "select" over "click"; weasel words; compliance claims; plain English for product actions; keep internal-only references out of published docs |
 | [Accessibility and inclusion](./accessibility-and-inclusion.md)       | WCAG target; no assumptions about the reader's abilities; inclusive pronouns, substitutions, and LGBTQ terms; descriptive link text; alt text; page descriptions; heading structure; reading level                                                                                                                                       |
 | [Capitalization and punctuation](./capitalization-and-punctuation.md) | Sentence-case headings; no gerund leads; no em-dashes; no semicolons in prose; no periods in acronyms; commas; US-style quotation                                                                                                                                                                                                        |
-| [Formatting](./formatting.md)                                         | Bold for UI; italics for emphasis; code font for identifiers; language fences on code blocks; copy-pasteable code samples; input and output side by side; callouts; tabs; lists; tables; links; images; screenshots sparingly                                                                                                            |
+| [Formatting](./formatting.md)                                         | Bold for UI; italics for emphasis; code font for identifiers; language fences on code blocks; copy-pasteable code samples; input and output side by side; callouts; tabs for tasks, settings, and workspace OSes; tab heading levels; cards; pointer-only sections; lists; tables; links; images; screenshots sparingly                  |
 | [Numbers, units, and dates](./numbers-units-and-dates.md)             | Digits for 6 and higher, either way for 0-5; "more than X"/"X or more" always spelled out below 6; non-breaking space between number and unit; `Month Day, Year` dates; 12-hour time with AM/PM                                                                                                                                          |
 | [Editor setup](./editor-setup.md)                                     | Vale editor integration for VS Code, Cursor, JetBrains, and Neovim (placeholder)                                                                                                                                                                                                                                                         |
 
@@ -169,6 +169,12 @@ Headings, fenced code blocks, and tables are out of scope: headings are single l
 The [Word choice page](./word-choice.md) bans "see" as a navigational verb across all docs.
 The style guide itself follows the rule: "refer to" for formal cross-references and "visit" for any other pointer, including external URLs.
 Reserve "see" for the rare case where the prose describes what a reader observes in the product UI.
+
+### Touch it, fix it
+
+Every line that a PR adds or changes, in any file, follows this whole guide.
+That includes a line where only a link target changed.
+Fix the violations in that line, or in its paragraph, in the same PR.
 
 ## Vale enforcement
 

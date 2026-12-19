@@ -56,6 +56,9 @@ Reserve gerund-leading headings for the rare case where neither alternative read
 ## Configuring your workspace
 ```
 
+The same rule covers page titles, sidebar labels, link text, and URL slugs: use the task verb, not the gerund.
+Write "Customize dev containers," not "Customizing dev containers," and name the file `troubleshoot.md`, not `troubleshooting.md`.
+
 ### Exceptions
 
 Not every `-ing` word is a gerund-leading violation.
@@ -69,7 +72,11 @@ The rule targets verb forms (`installing`, `configuring`, `deploying`), not the 
 When the `-ing` word is the actual subject the section describes (a feature, a noun, or an attribute), the heading is fine.
 When the `-ing` word is the verb form of a task the section walks through, rewrite as an imperative or as the noun form.
 
-*Enforced by `Coder.GerundHeading`, with the exceptions listed earlier scoped in the rule.*
+The word "Troubleshooting" stays in headings and labels, such as a `## Troubleshooting` section or a **Troubleshooting** sidebar label.
+It names a topic there, not a task, even when the page's file is `troubleshoot.md`.
+
+*Enforced by `Coder.GerundHeading` for headings, with the exceptions listed earlier scoped in the rule.
+Titles, sidebar labels, link text, and slugs are documentation-only.*
 
 ## No trailing punctuation in headings
 
