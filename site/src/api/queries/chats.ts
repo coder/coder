@@ -2910,47 +2910,39 @@ export const userCompactionThresholds = () => ({
 	queryFn: () => API.experimental.getUserChatCompactionThresholds(),
 });
 
-// Keep confirmed writes visible even if the subsequent refetch fails.
-const cacheCompactionThreshold = async (
-	queryClient: QueryClient,
-	modelId: string,
-	saved?: TypesGen.UserChatCompactionThreshold,
-) => {
-	const queryKey = userCompactionThresholdsKey;
-	await queryClient.cancelQueries({ queryKey });
-	queryClient.setQueryData<TypesGen.UserChatCompactionThresholds>(
-		queryKey,
-		(current) => {
-			if (!current) {
-				return current;
-			}
-			const thresholds = current.thresholds.filter(
-				(item) => item.model_config_id !== modelId,
-			);
-			if (saved) {
-				thresholds.push(saved);
-			}
-			return { thresholds };
-		},
-	);
-	void queryClient.invalidateQueries({ queryKey });
-};
+type UpdateThresholdArgs = { modelId: string; percent: number | null };
 
+/** A null percentage removes the user's override and follows the model default. */
 export const updateUserCompactionThreshold = (queryClient: QueryClient) => ({
-	mutationFn: (vars: {
-		modelId: string;
-		req: TypesGen.UpdateUserChatCompactionThresholdRequest;
-	}) =>
-		API.experimental.updateUserChatCompactionThreshold(vars.modelId, vars.req),
-	onSuccess: (saved: TypesGen.UserChatCompactionThreshold) =>
-		cacheCompactionThreshold(queryClient, saved.model_config_id, saved),
-});
-
-export const deleteUserCompactionThreshold = (queryClient: QueryClient) => ({
-	mutationFn: (modelId: string) =>
-		API.experimental.deleteUserChatCompactionThreshold(modelId),
-	onSuccess: (_data: unknown, modelId: string) =>
-		cacheCompactionThreshold(queryClient, modelId),
+	mutationFn: async ({ modelId, percent }: UpdateThresholdArgs) => {
+		if (percent === null) {
+			await API.experimental.deleteUserChatCompactionThreshold(modelId);
+			return;
+		}
+		return API.experimental.updateUserChatCompactionThreshold(modelId, {
+			threshold_percent: percent,
+		});
+	},
+	onSuccess: async (
+		saved: TypesGen.UserChatCompactionThreshold | undefined,
+		{ modelId }: UpdateThresholdArgs,
+	) => {
+		const queryKey = userCompactionThresholdsKey;
+		await queryClient.cancelQueries({ queryKey });
+		// Keep confirmed writes visible even if the subsequent refetch fails.
+		queryClient.setQueryData<TypesGen.UserChatCompactionThresholds>(
+			queryKey,
+			(current) => {
+				if (!current) return current;
+				const thresholds = current.thresholds.filter(
+					(item) => item.model_config_id !== modelId,
+				);
+				if (saved) thresholds.push(saved);
+				return { thresholds };
+			},
+		);
+		void queryClient.invalidateQueries({ queryKey });
+	},
 });
 
 const chatModelsKey = [...chatConfigKey, "models"] as const;

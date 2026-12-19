@@ -19,17 +19,9 @@ export const Slider: React.FC<SliderProps> = ({
 	rangeClassName,
 	thumbProps,
 	children,
-	defaultValue,
-	value,
-	min = 0,
-	max = 100,
 	...props
 }) => {
-	const thumbCount = Array.isArray(value)
-		? value.length
-		: Array.isArray(defaultValue)
-			? defaultValue.length
-			: 1;
+	const thumbCount = props.value?.length ?? props.defaultValue?.length ?? 1;
 
 	return (
 		<SliderPrimitive.Root
@@ -37,10 +29,6 @@ export const Slider: React.FC<SliderProps> = ({
 				"relative flex w-full touch-none select-none items-center h-1.5",
 				className,
 			)}
-			defaultValue={defaultValue}
-			value={value}
-			min={min}
-			max={max}
 			{...props}
 		>
 			<SliderPrimitive.Track

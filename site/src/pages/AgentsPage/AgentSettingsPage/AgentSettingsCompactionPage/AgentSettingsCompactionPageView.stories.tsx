@@ -1,7 +1,11 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { fn, userEvent, within } from "storybook/test";
-import { MockChatModel } from "#/testHelpers/chatModels";
+import {
+	MockChatModelProviderDescriptor,
+	MockPersonalDefaultChatModel,
+} from "#/testHelpers/chatModels";
 import { MockDefaultOrganization } from "#/testHelpers/entities";
+import { providerInfoByIDFromDescriptors } from "../../utils/modelOptions";
 import { AgentSettingsCompactionPageView } from "./AgentSettingsCompactionPageView";
 
 const meta = {
@@ -10,34 +14,24 @@ const meta = {
 	args: {
 		models: [
 			{
-				...MockChatModel,
-				id: "model-config-1",
+				...MockPersonalDefaultChatModel,
 				organization_id: MockDefaultOrganization.id,
-				ai_provider_id: "prov-openai",
-				model: "gpt-4.1-mini",
-				display_name: "GPT 4.1 Mini",
-				is_default: false,
-				context_limit: 1_000_000,
 			},
 		],
-		providerInfoByID: new Map([
-			["prov-openai", { provider: "openai", displayName: "OpenAI", icon: "" }],
+		providerInfoByID: providerInfoByIDFromDescriptors([
+			MockChatModelProviderDescriptor,
 		]),
 		organizations: [MockDefaultOrganization],
-		compactionTriggersByOrganizationID: new Map(),
-		compactionTriggerLoadErrors: [],
-		modelsError: undefined,
-		isLoadingModels: false,
+		triggersByOrganizationID: new Map(),
+		loadErrors: [],
+		isLoading: false,
 		thresholds: [
 			{
-				model_config_id: "model-config-1",
+				model_config_id: MockPersonalDefaultChatModel.id,
 				threshold_percent: 60,
 			},
 		],
-		isThresholdsLoading: false,
-		thresholdsError: undefined,
 		onSaveThreshold: fn(async () => undefined),
-		onResetThreshold: fn(async () => undefined),
 	},
 } satisfies Meta<typeof AgentSettingsCompactionPageView>;
 

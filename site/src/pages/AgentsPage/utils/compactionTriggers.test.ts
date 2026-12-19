@@ -6,7 +6,7 @@ import {
 	MockCompactionChatModel,
 } from "#/testHelpers/chatModels";
 import {
-	bindingCompactionTriggerPoint,
+	bindingCompactionTrigger,
 	bindingCompactionTriggerSource,
 	compactionOverrideWindowPercent,
 	compactionPointAsPercent,
@@ -52,7 +52,7 @@ describe("compaction triggers", () => {
 		[{ thresholdPercent: 50, contextLimit: 0 }, undefined],
 		[{ thresholdPercent: 50, contextLimit: -1 }, undefined],
 	])("reports the chat trigger point for %o", (chat, expected) => {
-		expect(bindingCompactionTriggerPoint(chat, undefined)).toBe(expected);
+		expect(bindingCompactionTrigger(chat, undefined).point).toBe(expected);
 	});
 
 	it("converts compaction points to percentages of a known window", () => {
@@ -119,19 +119,16 @@ describe("compaction triggers", () => {
 		expect(bindingCompactionTriggerSource(chat, organization)).toBe(expected);
 	});
 
-	it("reports the token point of whichever trigger binds", () => {
-		const chat = { thresholdPercent: 80, contextLimit: 128_000 };
-
-		expect(bindingCompactionTriggerPoint(chat, mockCompactionTrigger)).toBe(
-			16_000,
-		);
-		expect(
-			bindingCompactionTriggerPoint(
-				{ thresholdPercent: 100, contextLimit: 128_000 },
-				mockCompactionTrigger,
-			),
-		).toBe(16_000);
-	});
+	it.each([80, 100])(
+		"reports the binding override at %i percent",
+		(thresholdPercent) => {
+			const chat = { thresholdPercent, contextLimit: 128_000 };
+			expect(bindingCompactionTrigger(chat, mockCompactionTrigger)).toEqual({
+				point: 16_000,
+				override: mockCompactionTrigger,
+			});
+		},
+	);
 
 	it("treats a point past a known window as beyond it, but not one at the edge", () => {
 		expect(isCompactionPointBeyondWindow(16_000, 10_000)).toBe(true);

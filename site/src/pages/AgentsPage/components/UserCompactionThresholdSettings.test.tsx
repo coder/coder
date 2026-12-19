@@ -1,6 +1,6 @@
 import { act, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { createMemoryRouter, Link, Outlet } from "react-router";
+import { createMemoryRouter, Link } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { MockChatModel } from "#/testHelpers/chatModels";
 import { createDeferred } from "#/testHelpers/deferred";
@@ -29,41 +29,30 @@ const setup = (
 ) => {
 	vi.useFakeTimers();
 	const onSaveThreshold = vi.fn(
-		async (_id: string, _value: number) => undefined,
+		async (_id: string, _value: number | null) => undefined,
 	);
-	const onResetThreshold = vi.fn(async (_id: string) => undefined);
 	const router = createMemoryRouter(
 		[
 			{
+				path: "/compaction",
 				element: (
 					<>
 						<Link to="/general">General settings</Link>
-						<Outlet />
+						<UserCompactionThresholdSettings
+							models={[mockFirstModel, mockSecondModel]}
+							providerInfoByID={new Map()}
+							organizations={[MockDefaultOrganization]}
+							triggersByOrganizationID={new Map()}
+							loadErrors={[]}
+							isLoading={false}
+							thresholds={[]}
+							onSaveThreshold={onSaveThreshold}
+							{...props}
+						/>
 					</>
 				),
-				children: [
-					{
-						path: "/compaction",
-						element: (
-							<UserCompactionThresholdSettings
-								models={[mockFirstModel, mockSecondModel]}
-								providerInfoByID={new Map()}
-								organizations={[MockDefaultOrganization]}
-								compactionTriggersByOrganizationID={new Map()}
-								compactionTriggerLoadErrors={[]}
-								isLoadingModels={false}
-								thresholds={[]}
-								isThresholdsLoading={false}
-								thresholdsError={undefined}
-								onSaveThreshold={onSaveThreshold}
-								onResetThreshold={onResetThreshold}
-								{...props}
-							/>
-						),
-					},
-					{ path: "/general", element: <h1>General settings</h1> },
-				],
 			},
+			{ path: "/general", element: <h1>General settings</h1> },
 		],
 		{ initialEntries: ["/compaction"] },
 	);
@@ -74,8 +63,11 @@ const setup = (
 		await user.clear(input);
 		await user.type(input, text);
 	};
-	return { router, onSaveThreshold, onResetThreshold, user, typeThreshold };
+	return { router, onSaveThreshold, user, typeThreshold };
 };
+
+const modelSearch = () =>
+	screen.getByRole("combobox", { name: "Search and filter models…" });
 
 const advance = async (ms = 1500) => {
 	await act(async () => {
@@ -136,18 +128,17 @@ describe("UserCompactionThresholdSettings", () => {
 	);
 
 	it("does not submit an invalid number's prefix or a reverted edit", async () => {
-		const { typeThreshold, onSaveThreshold, onResetThreshold } = setup();
+		const { typeThreshold, onSaveThreshold } = setup();
 		await typeThreshold(/First model/, "150{Enter}");
 		await typeThreshold(/Second model/, "85");
 		await typeThreshold(/Second model/, "70");
 		await advance();
 		expect(onSaveThreshold).not.toHaveBeenCalled();
-		expect(onResetThreshold).not.toHaveBeenCalled();
 		expect(unloadIsBlocked()).toBe(false);
 	});
 
 	it("resets an existing override without storing the default as a personal threshold", async () => {
-		const { user, onResetThreshold, onSaveThreshold } = setup({
+		const { user, onSaveThreshold } = setup({
 			thresholds: [
 				{ model_config_id: mockFirstModel.id, threshold_percent: 90 },
 			],
@@ -157,8 +148,10 @@ describe("UserCompactionThresholdSettings", () => {
 			screen.getByRole("slider", { name: /First model/ }),
 		);
 		await advance();
-		expect(onResetThreshold).toHaveBeenCalledExactlyOnceWith(mockFirstModel.id);
-		expect(onSaveThreshold).not.toHaveBeenCalled();
+		expect(onSaveThreshold).toHaveBeenCalledExactlyOnceWith(
+			mockFirstModel.id,
+			null,
+		);
 	});
 
 	it("saves pending edits across pages and resets the page when filtering", async () => {
@@ -178,10 +171,7 @@ describe("UserCompactionThresholdSettings", () => {
 		await advance(0);
 		expect(router.state.location.search).toBe("?page=2");
 		await typeThreshold(/Second model/, "100");
-		await user.type(
-			screen.getByRole("combobox", { name: "Search and filter models…" }),
-			"alpha",
-		);
+		await user.type(modelSearch(), "alpha");
 		await advance();
 		expect(router.state.location.search).toBe("?filter=alpha");
 		expect(onSaveThreshold).toHaveBeenCalledTimes(2);
@@ -213,10 +203,7 @@ describe("UserCompactionThresholdSettings", () => {
 				],
 			]),
 		});
-		await user.type(
-			screen.getByRole("combobox", { name: "Search and filter models…" }),
-			"provider:",
-		);
+		await user.type(modelSearch(), "provider:");
 		await advance(300);
 		await user.click(screen.getByRole("option", { name: "Internal AI" }));
 		await advance(0);
@@ -226,10 +213,7 @@ describe("UserCompactionThresholdSettings", () => {
 		await advance(1);
 		expect(onSaveThreshold).toHaveBeenCalledExactlyOnceWith(mockTarget.id, 45);
 
-		await user.type(
-			screen.getByRole("combobox", { name: "Search and filter models…" }),
-			"provider:",
-		);
+		await user.type(modelSearch(), "provider:");
 		await advance(300);
 		await user.click(screen.getByRole("option", { name: "OpenAI" }));
 		await advance(0);
@@ -249,14 +233,23 @@ describe("UserCompactionThresholdSettings", () => {
 		expect(onSaveThreshold).toHaveBeenCalledWith(mockTarget.id, 60);
 	});
 
+	it("discards a failed change without retrying or blocking navigation", async () => {
+		const { user, typeThreshold, onSaveThreshold, router } = setup();
+		onSaveThreshold.mockRejectedValueOnce(new Error("Network error"));
+		await typeThreshold(/First model/, "55");
+		await advance();
+		await user.click(
+			screen.getByRole("button", { name: /Discard changes for First model/ }),
+		);
+		await advance();
+		expect(onSaveThreshold).toHaveBeenCalledTimes(1);
+		await user.click(screen.getByRole("link", { name: "General settings" }));
+		expect(router.state.location.pathname).toBe("/general");
+	});
+
 	it("keeps failed changes available for retry even when the organization is filtered out", async () => {
-		const pendingSave = createDeferred<unknown>();
-		const onSaveThreshold = vi
-			.fn()
-			.mockReturnValueOnce(pendingSave.promise)
-			.mockRejectedValueOnce(new Error("Network error"))
-			.mockResolvedValue(undefined);
-		const { user, typeThreshold, router } = setup({
+		const pendingSave = createDeferred<undefined>();
+		const { user, typeThreshold, router, onSaveThreshold } = setup({
 			models: [
 				mockFirstModel,
 				{ ...mockSecondModel, organization_id: MockOrganization2.id },
@@ -265,8 +258,10 @@ describe("UserCompactionThresholdSettings", () => {
 			thresholds: [
 				{ model_config_id: mockSecondModel.id, threshold_percent: 15 },
 			],
-			onSaveThreshold,
 		});
+		onSaveThreshold
+			.mockReturnValueOnce(pendingSave.promise)
+			.mockRejectedValueOnce(new Error("Network error"));
 		await typeThreshold(/First model/, "0");
 		await advance();
 		await user.click(
@@ -278,10 +273,7 @@ describe("UserCompactionThresholdSettings", () => {
 		await typeThreshold(/Second model/, "55");
 		await advance();
 		await typeThreshold(/Second model/, "150{Enter}");
-		await user.type(
-			screen.getByRole("combobox", { name: "Search and filter models…" }),
-			"first",
-		);
+		await user.type(modelSearch(), "first");
 		await advance();
 		expect(onSaveThreshold).toHaveBeenCalledTimes(2);
 		expect(onSaveThreshold).toHaveBeenNthCalledWith(1, mockFirstModel.id, 0);

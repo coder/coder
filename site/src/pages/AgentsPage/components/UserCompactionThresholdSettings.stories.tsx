@@ -135,14 +135,11 @@ const meta = {
 			],
 		]),
 		organizations: [mockModelsOrganization],
-		compactionTriggersByOrganizationID: new Map(),
-		compactionTriggerLoadErrors: [],
-		isLoadingModels: false,
+		triggersByOrganizationID: new Map(),
+		loadErrors: [],
+		isLoading: false,
 		thresholds: [],
-		isThresholdsLoading: false,
-		thresholdsError: undefined,
 		onSaveThreshold: fn(async () => undefined),
-		onResetThreshold: fn(async () => undefined),
 	},
 	parameters: { user: MockUserOwner },
 	render: function Settings(args) {
@@ -154,16 +151,14 @@ const meta = {
 					thresholds={thresholds}
 					onSaveThreshold={async (id, value) => {
 						await args.onSaveThreshold(id, value);
-						setThresholds((current) => [
-							...(current ?? []).filter((item) => item.model_config_id !== id),
-							{ model_config_id: id, threshold_percent: value },
-						]);
-					}}
-					onResetThreshold={async (id) => {
-						await args.onResetThreshold(id);
-						setThresholds((current) =>
-							current?.filter((item) => item.model_config_id !== id),
-						);
+						setThresholds((current = []) => {
+							const next = current.filter(
+								(item) => item.model_config_id !== id,
+							);
+							if (value !== null)
+								next.push({ model_config_id: id, threshold_percent: value });
+							return next;
+						});
 					}}
 				/>
 			</div>
@@ -193,6 +188,8 @@ export const DuplicateModelNames: Story = {
 		models: [
 			{ ...mockSonnet, display_name: "Assistant" },
 			{ ...mockGPT, display_name: "Assistant" },
+			{ ...mockGPT, id: "east", ai_provider_id: "missing-east" },
+			{ ...mockGPT, id: "west", ai_provider_id: "missing-west" },
 			{
 				...mockGPT,
 				id: "mini",
@@ -222,7 +219,7 @@ export const ConfiguredProviderIcon: Story = {
 export const OrganizationCompactionTriggerWarning: Story = {
 	args: {
 		models: [...mockModels, MockCompactionChatModel],
-		compactionTriggersByOrganizationID: mockCompactionTriggersByOrganizationID,
+		triggersByOrganizationID: mockCompactionTriggersByOrganizationID,
 	},
 	play: async ({ canvasElement }) => {
 		await userEvent.click(
@@ -237,7 +234,7 @@ export const OrganizationTriggerWarningAtDisabledThreshold: Story = {
 	args: {
 		models: [...mockModels, mockLargeCompactionModel],
 		thresholds: [{ model_config_id: "model-1", threshold_percent: 100 }],
-		compactionTriggersByOrganizationID: new Map([
+		triggersByOrganizationID: new Map([
 			[
 				MockChatModel.organization_id,
 				organizationTriggerFor(mockLargeCompactionModel),
@@ -250,7 +247,7 @@ export const OrganizationTriggerBeyondModelWindow: Story = {
 	args: {
 		models: [{ ...mockGPT, context_limit: 10_000 }, MockCompactionChatModel],
 		thresholds: [{ model_config_id: "model-1", threshold_percent: 100 }],
-		compactionTriggersByOrganizationID: mockCompactionTriggersByOrganizationID,
+		triggersByOrganizationID: mockCompactionTriggersByOrganizationID,
 	},
 	play: OrganizationCompactionTriggerWarning.play,
 };
@@ -258,7 +255,7 @@ export const OrganizationTriggerBeyondModelWindow: Story = {
 export const CompactionTriggersLoadError: Story = {
 	args: {
 		thresholds: [{ model_config_id: "model-1", threshold_percent: 100 }],
-		compactionTriggerLoadErrors: [
+		loadErrors: [
 			{
 				organizationID: mockModelsOrganization.id,
 				error: new Error("Network error"),
@@ -268,7 +265,7 @@ export const CompactionTriggersLoadError: Story = {
 };
 
 export const Loading: Story = {
-	args: { thresholds: undefined, isThresholdsLoading: true },
+	args: { thresholds: undefined, isLoading: true },
 };
 
 const changeThreshold = async (canvasElement: HTMLElement) => {
@@ -444,7 +441,7 @@ export const ThresholdRefreshError: Story = {
 export const ModelLoadErrorWhileLoading: Story = {
 	args: {
 		models: [],
-		isLoadingModels: true,
+		isLoading: true,
 		modelsError: new Error("Failed to load models from one organization"),
 	},
 };

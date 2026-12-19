@@ -5,7 +5,7 @@ import {
 	type ProviderInfo,
 } from "./modelOptions";
 
-export type CompactionTrigger = {
+type CompactionTrigger = {
 	readonly thresholdPercent: number;
 	readonly contextLimit: number;
 };
@@ -69,21 +69,22 @@ export const bindingCompactionTriggerSource = (
 		: "chat";
 };
 
-// Undefined when neither trigger is enabled.
-export const bindingCompactionTriggerPoint = (
+/** The point is undefined if both triggers are off. Only a binding override is returned. */
+export const bindingCompactionTrigger = (
 	chat: CompactionTrigger,
-	organizationTrigger: OrganizationCompactionTrigger | undefined,
-): number | undefined => {
+	override: OrganizationCompactionTrigger | undefined,
+) => {
 	if (
-		organizationTrigger &&
-		bindingCompactionTriggerSource(chat, organizationTrigger.trigger) ===
-			"organization"
+		override &&
+		bindingCompactionTriggerSource(chat, override.trigger) === "organization"
 	) {
-		return organizationTrigger.pointTokens;
+		return { point: override.pointTokens, override };
 	}
-	return isCompactionTriggerEnabled(chat)
-		? compactionTriggerPoint(chat)
-		: undefined;
+	return {
+		point: isCompactionTriggerEnabled(chat)
+			? compactionTriggerPoint(chat)
+			: undefined,
+	};
 };
 
 // "viewer" drops an override whose provider the current user cannot use, as
@@ -116,7 +117,7 @@ export const resolveOrganizationCompactionTrigger = (
 	return { model, trigger, pointTokens: compactionTriggerPoint(trigger) };
 };
 
-export type CompactionTriggerLoadError = {
+type CompactionTriggerLoadError = {
 	readonly organizationID: string;
 	readonly error: unknown;
 };
