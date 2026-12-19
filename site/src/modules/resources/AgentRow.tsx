@@ -297,8 +297,14 @@ export const AgentRow: React.FC<AgentRowProps> = ({
 	const shouldExpandLogs =
 		showLogs || (!hasStartupFeatures && hasConnectivityIssues);
 	const shouldShowLogsTabs = hasStartupFeatures && hasAnyLogs;
+	// An agent with no logs never gets log tabs, so only wait for logs the
+	// agent has reported.
 	const isLoadingLogs =
-		shouldExpandLogs && !(hasConnectivityIssues || shouldShowLogsTabs);
+		shouldExpandLogs &&
+		hasStartupFeatures &&
+		!(hasConnectivityIssues || shouldShowLogsTabs);
+	const hasNoLogs =
+		shouldExpandLogs && !hasStartupFeatures && !hasConnectivityIssues;
 	const logTabsMeasureEnabled = shouldShowLogsTabs && showLogs;
 	const {
 		containerRef: logTabsListContainerRef,
@@ -539,6 +545,11 @@ export const AgentRow: React.FC<AgentRowProps> = ({
 								<div className="h-75 flex items-center justify-center">
 									<Spinner size="lg" loading className="block mx-auto" />
 								</div>
+							)}
+							{hasNoLogs && (
+								<p className="m-0 text-sm text-content-secondary">
+									No logs yet
+								</p>
 							)}
 							{hasConnectivityIssues && (
 								<div className="mb-4 flex flex-col gap-3">
