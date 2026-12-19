@@ -2508,6 +2508,29 @@ export const ProjectFolderCollapsed: Story = {
 	},
 };
 
+export const ScrolledListFadesUnderNav: Story = {
+	args: {
+		chats: Array.from({ length: 30 }, (_, index) =>
+			buildChat({
+				id: `scrolled-chat-${index + 1}`,
+				title: `Scrolled chat ${index + 1}`,
+			}),
+		),
+	},
+	decorators: [
+		(Story) => (
+			<div className="h-125 w-90">
+				<Story />
+			</div>
+		),
+	],
+	play: async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		const row = await canvas.findByRole("link", { name: /Scrolled chat 12/ });
+		row.scrollIntoView({ block: "start" });
+	},
+};
+
 export const PinnedChatsAndProjects: Story = {
 	args: {
 		chats: [
