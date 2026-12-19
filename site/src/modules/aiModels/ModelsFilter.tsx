@@ -1,7 +1,8 @@
 import { Building2Icon, CloudCogIcon } from "lucide-react";
 import { useQueryClient } from "react-query";
+import { useSearchParams } from "react-router";
 import type { Organization } from "#/api/typesGenerated";
-import type { UseFilterResult } from "#/components/Filter/Filter";
+import { type UseFilterResult, useFilter } from "#/components/Filter/Filter";
 import { FilterCombobox } from "#/components/Filter/FilterCombobox/FilterCombobox";
 import {
 	extractFreeText,
@@ -11,27 +12,62 @@ import type {
 	FilterCategory,
 	FilterOption,
 } from "#/components/Filter/FilterCombobox/types";
-import { parseFilterTokens } from "#/components/Filter/filterQuery";
+import {
+	parseFilterTokens,
+	stringifyFilter,
+} from "#/components/Filter/filterQuery";
 import { toOrganizationFilterOptions } from "#/components/Filter/organizationOptions";
 import { getProviderFilterOptions } from "./providerFilterOptions";
 
-/** Filter key for the organizations whose models the page lists. */
-export const ORGANIZATION_FILTER_KEY = "organization";
+const ORGANIZATION_FILTER_KEY = "organization";
 /** Filter key for a provider name or catalog ID. */
 export const PROVIDER_FILTER_KEY = "provider";
 
+/** Search parameter for the current page of a model list. */
+export const MODELS_PAGE_PARAM = "page";
+
+/** Changing the filter resets pagination on the current page. */
+export const useModelsFilter = (defaultOrganization: string | undefined) => {
+	const [searchParams, setSearchParams] = useSearchParams();
+
+	return useFilter({
+		searchParams,
+		fallbackFilter: stringifyFilter({
+			[ORGANIZATION_FILTER_KEY]: defaultOrganization,
+		}),
+		onSearchParamsChange: (next) => {
+			next.delete(MODELS_PAGE_PARAM);
+			setSearchParams(next, { replace: true });
+		},
+	});
+};
+
 /** Reads all selected organizations, providers and free text, ignoring case. */
-export const parseModelFilters = (query: string) => {
-	const tokens = parseFilterTokens(query.toLowerCase());
+export const parseModelFilterQuery = (query: string) => {
+	const normalized = query.toLowerCase();
+	const tokens = parseFilterTokens(normalized);
 	const values = (key: string) =>
 		tokens.filter((token) => token.key === key).map((token) => token.value);
+
 	return {
 		organizations: values(ORGANIZATION_FILTER_KEY),
 		providers: values(PROVIDER_FILTER_KEY),
-		search: extractFreeText(query, [
+		search: extractFreeText(normalized, [
 			ORGANIZATION_FILTER_KEY,
 			PROVIDER_FILTER_KEY,
-		]).toLowerCase(),
+		]),
+	};
+};
+
+const multiSelectOptions = (key: string, options: readonly FilterOption[]) => {
+	const labels = options.map(({ value, label }) => [value, label]);
+
+	return {
+		key,
+		optionsKey: `aiModels.${key}.${JSON.stringify(labels)}`,
+		multiSelect: true,
+		chipLabelOnly: key === PROVIDER_FILTER_KEY,
+		getOptions: async (query: string) => filterOptionsByText(options, query),
 	};
 };
 
@@ -53,35 +89,30 @@ export const ModelsFilter: React.FC<ModelsFilterProps> = ({
 }) => {
 	const queryClient = useQueryClient();
 	const categories: FilterCategory[] = [];
+
 	if (organizations) {
-		const organizationOptions = toOrganizationFilterOptions(organizations);
+		const options = toOrganizationFilterOptions(organizations);
 		categories.push({
-			key: ORGANIZATION_FILTER_KEY,
-			optionsKey: `aiModels.organization.${organizationOptions.map(({ value, label }) => `${value}:${label}`).join(",")}`,
 			label: "Organization",
 			icon: <Building2Icon />,
-			multiSelect: true,
-			getOptions: async (query) =>
-				filterOptionsByText(organizationOptions, query),
+			...multiSelectOptions(ORGANIZATION_FILTER_KEY, options),
 		});
 	}
+
+	const providerSource = providerOptions
+		? multiSelectOptions(PROVIDER_FILTER_KEY, providerOptions)
+		: {
+				key: PROVIDER_FILTER_KEY,
+				optionsKey: "aiModels.provider",
+				singleSelect: true,
+				getOptions: (query: string) =>
+					getProviderFilterOptions(query, queryClient),
+			};
+
 	categories.push({
-		key: PROVIDER_FILTER_KEY,
 		label: "Provider",
 		icon: <CloudCogIcon />,
-		...(providerOptions
-			? {
-					optionsKey: `aiModels.providers.${providerOptions.map(({ value, label }) => `${value}:${label}`).join(",")}`,
-					multiSelect: true,
-					chipLabelOnly: true,
-					getOptions: async (query) =>
-						filterOptionsByText(providerOptions, query),
-				}
-			: {
-					optionsKey: "aiModels.provider",
-					singleSelect: true,
-					getOptions: (query) => getProviderFilterOptions(query, queryClient),
-				}),
+		...providerSource,
 	});
 
 	return (

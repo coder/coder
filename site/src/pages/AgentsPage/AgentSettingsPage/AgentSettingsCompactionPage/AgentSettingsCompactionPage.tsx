@@ -13,44 +13,45 @@ import { AgentSettingsCompactionPageView } from "./AgentSettingsCompactionPageVi
 const AgentSettingsCompactionPage: React.FC = () => {
 	const queryClient = useQueryClient();
 	const { organizations } = useDashboard();
-	const orgIDs = organizations.map((org) => org.id);
-	const { models, providers, isPending, error, partialError } =
-		useOrganizationChatModels(orgIDs);
-	const thresholdsQuery = useQuery(userCompactionThresholds());
+	const organizationIDs = organizations.map((org) => org.id);
+
+	const catalog = useOrganizationChatModels(organizationIDs);
+	const thresholds = useQuery(userCompactionThresholds());
 	const overrides = useQueries({
-		queries: orgIDs.map(organizationChatModelOverrides),
+		queries: organizationIDs.map(organizationChatModelOverrides),
 	});
-	const pendingOrgs = new Set(orgIDs.filter((_, i) => overrides[i].isPending));
-	const loadingOverrides = models.some(
-		(model) => model.enabled && pendingOrgs.has(model.organization_id),
+	const save = useMutation(updateUserCompactionThreshold(queryClient));
+
+	const pending = new Set(
+		organizationIDs.filter((_, i) => overrides[i].isPending),
 	);
-	const saveThresholdMutation = useMutation(
-		updateUserCompactionThreshold(queryClient),
+	const loadingOverrides = catalog.models.some(
+		(model) => model.enabled && pending.has(model.organization_id),
 	);
 
-	const providerInfoByID = providerInfoByIDFromDescriptors(providers);
+	const providerInfoByID = providerInfoByIDFromDescriptors(catalog.providers);
 	const compactionTriggers = resolveCompactionTriggersByOrganization(
-		orgIDs.map((organizationID, i) => ({
-			organizationID,
-			data: overrides[i].data,
-			error: overrides[i].error,
+		overrides.map(({ data, error }, index) => ({
+			organizationID: organizationIDs[index],
+			data,
+			error,
 		})),
-		models,
+		catalog.models,
 		providerInfoByID,
 	);
 
 	return (
 		<AgentSettingsCompactionPageView
-			models={models}
+			models={catalog.models}
 			providerInfoByID={providerInfoByID}
 			organizations={organizations}
 			{...compactionTriggers}
-			modelsError={error ?? partialError}
-			isLoading={isPending || loadingOverrides || thresholdsQuery.isPending}
-			thresholds={thresholdsQuery.data?.thresholds}
-			thresholdsError={thresholdsQuery.error}
+			modelsError={catalog.error ?? catalog.partialError}
+			isLoading={catalog.isPending || loadingOverrides || thresholds.isPending}
+			thresholds={thresholds.data?.thresholds}
+			thresholdsError={thresholds.error}
 			onSaveThreshold={(modelId, percent) =>
-				saveThresholdMutation.mutateAsync({ modelId, percent })
+				save.mutateAsync({ modelId, percent })
 			}
 		/>
 	);

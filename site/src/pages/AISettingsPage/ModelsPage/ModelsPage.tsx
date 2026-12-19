@@ -1,14 +1,11 @@
 import { useQueries, useQuery } from "react-query";
-import { useSearchParams } from "react-router";
 import { aiProvidersIncludingDeleted } from "#/api/queries/aiProviders";
 import { chatModels } from "#/api/queries/chats";
-import { useFilter } from "#/components/Filter/Filter";
-import { stringifyFilter } from "#/components/Filter/filterQuery";
-import { ORGANIZATION_FILTER_KEY } from "#/modules/aiModels/ModelsFilter";
+import { useModelsFilter } from "#/modules/aiModels/ModelsFilter";
 import { deriveProviderStates } from "#/modules/aiModels/providerStates";
 import { useDashboard } from "#/modules/dashboard/useDashboard";
 import { pageTitle } from "#/utils/page";
-import ModelsPageView, { MODELS_PAGE_PARAM } from "./ModelsPageView";
+import ModelsPageView from "./ModelsPageView";
 import {
 	listedOrganizations,
 	parseModelsFilter,
@@ -19,18 +16,6 @@ import {
 	useOrganizationModels,
 } from "./organizationModels";
 
-/**
- * The page waits for the providers request only when the provider filter is
- * set, because only that filter needs provider names.
- */
-const isModelsPageLoading = (
-	modelQueries: readonly { isLoading: boolean }[],
-	providersLoading: boolean,
-	query: string,
-): boolean =>
-	modelQueries.some((modelQuery) => modelQuery.isLoading) ||
-	(providersLoading && parseModelsFilter(query).provider !== undefined);
-
 const ModelsPage: React.FC = () => {
 	const {
 		organization,
@@ -39,20 +24,11 @@ const ModelsPage: React.FC = () => {
 		permissionsByOrganization,
 	} = useOrganizationModels();
 	const { showOrganizations } = useDashboard();
-	const [searchParams, setSearchParams] = useSearchParams();
-	const filter = useFilter({
-		fallbackFilter: showOrganizations
-			? stringifyFilter({ [ORGANIZATION_FILTER_KEY]: organization.name })
-			: "",
-		searchParams,
-		onSearchParamsChange: (next) => {
-			next.delete(MODELS_PAGE_PARAM);
-			setSearchParams(next, { replace: true });
-		},
-	});
-	const organizationFilter = showOrganizations
-		? parseModelsFilter(filter.query).organizations
-		: [];
+	const filter = useModelsFilter(
+		showOrganizations ? organization.name : undefined,
+	);
+	const filters = parseModelsFilter(filter.query);
+	const organizationFilter = showOrganizations ? filters.organizations : [];
 	const selectedOrganizations = listedOrganizations(
 		organizationFilter,
 		accessibleOrganizations,
@@ -63,14 +39,19 @@ const ModelsPage: React.FC = () => {
 		selectedOrganizations,
 		permissionsByOrganization,
 	);
+
 	const modelQueries = useQueries({
 		queries: selectedOrganizations.map((org) => chatModels(org.id)),
 	});
+
 	// The chat models response has provider IDs but not names, which the
 	// provider filter commits.
 	const providersQuery = useQuery(aiProvidersIncludingDeleted());
+	const isLoading =
+		modelQueries.some((query) => query.isLoading) ||
+		(filters.provider !== undefined && providersQuery.isLoading);
 	const providerNameByID = new Map(
-		(providersQuery.data ?? []).map((provider) => [provider.id, provider.name]),
+		providersQuery.data?.map((provider) => [provider.id, provider.name]),
 	);
 
 	// AI providers are deployment-wide, so each organization lists the same ones.
@@ -110,11 +91,7 @@ const ModelsPage: React.FC = () => {
 			<ModelsPageView
 				filter={filter}
 				showOrganizations={showOrganizations}
-				isLoading={isModelsPageLoading(
-					modelQueries,
-					providersQuery.isLoading,
-					filter.query,
-				)}
+				isLoading={isLoading}
 				loadError={loadError}
 				modelsFailed={modelsFailed}
 				partialError={loadError ? null : providersQuery.error}
