@@ -7,6 +7,9 @@ inputs:
   pixel-enabled:
     description: Report snapshots instead of only building Storybook.
     default: "true"
+  inputs-changed:
+    description: Set to false only for main pushes with unchanged render inputs.
+    default: "true"
   cache-mode:
     description: Set to reuse to restore Pixel snapshots.
     default: "off"
@@ -23,6 +26,15 @@ runs:
         run_install: true
         # Trusted runs must not restore a pnpm store written by a PR.
         cache: ${{ github.event_name == 'pull_request' }}
+
+    - name: Observe baseline inheritance
+      if: inputs.inputs-changed == 'false'
+      continue-on-error: true
+      shell: bash
+      working-directory: site/
+      run: pnpm exec pixel-storybook inherit --observe-only --inputs-unchanged
+      env:
+        PIXEL_KEY: ${{ inputs.pixel-key }}
 
     - name: Install Chromium
       shell: bash
