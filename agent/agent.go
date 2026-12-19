@@ -17,6 +17,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -1567,13 +1568,19 @@ func (a *agent) createOrUpdateNetwork(manifestOK, networkOK *checkpoint) func(co
 	}
 }
 
-// updateCommandEnv updates the provided command environment with the
-// following set of environment variables:
-// - Predefined workspace environment variables
-// - Environment variables currently set (overriding predefined)
-// - Environment variables passed via the agent manifest (overriding predefined and current)
-// - User secret variables passed via the agent manifest (overriding predefined, current, and manifest env vars)
-// - Agent-level environment variables (overriding all)
+// updateCommandEnv returns current merged with the following, from lowest to
+// highest precedence:
+//   - Variables from current (first occurrence wins; keys already defined as
+//     predefined workspace variables are not replaced)
+//   - Predefined workspace environment variables (CODER_*, GIT_SSH_COMMAND, etc.)
+//   - Environment variables passed via the agent manifest ($VAR expands against
+//     current, with PATH falling back to a.envInfo, excluding predefined keys
+//     and sibling manifest entries)
+//   - User secret variables passed via the agent manifest (assigned without expansion)
+//   - Agent-level environment variables
+//
+// The agent script bin directory is prepended to PATH. On Windows, keys match
+// case-insensitively.
 func (a *agent) updateCommandEnv(current []string) (updated []string, err error) {
 	manifest := a.manifest.Load()
 	if manifest == nil {
@@ -1617,36 +1624,78 @@ func (a *agent) updateCommandEnv(current []string) (updated []string, err error)
 		envs["VSCODE_PROXY_URI"] = manifest.VSCodePortProxyURI
 	}
 
-	// Allow any of the current env to override what we defined above.
+	// Populate session variables from current, keeping predefined keys above
+	// and the first occurrence of each key in current. On Windows, match keys
+	// case-insensitively so mixed-case keys like Path and UserProfile merge and
+	// expand consistently.
+	keyOf := func(k string) string {
+		if runtime.GOOS == "windows" {
+			return strings.ToUpper(k)
+		}
+		return k
+	}
+	canonical := make(map[string]string, len(envs)+len(current))
+	for k := range envs {
+		canonical[keyOf(k)] = k
+	}
+	// sessionEnv holds the non-predefined session variables used to expand
+	// manifest values (excluding predefined keys such as CODER_AGENT_TOKEN even
+	// if they also appear in current).
+	sessionEnv := make(map[string]string, len(current))
 	for _, env := range current {
-		parts := strings.SplitN(env, "=", 2)
-		if len(parts) != 2 {
+		k, v, ok := strings.Cut(env, "=")
+		if !ok {
 			continue
 		}
-		if _, ok := envs[parts[0]]; !ok {
-			envs[parts[0]] = parts[1]
+		norm := keyOf(k)
+		if _, exists := canonical[norm]; !exists {
+			canonical[norm] = k
+			envs[k] = v
+			sessionEnv[norm] = v
 		}
+	}
+
+	// Ensure PATH is populated before expanding manifest values so a manifest
+	// entry like PATH=/extra:$PATH expands against the same fallback PATH used
+	// when the manifest does not override PATH.
+	if _, ok := sessionEnv[keyOf("PATH")]; !ok {
+		if fallbackPath := usershell.ExpandEnv(a.envInfo, "$PATH"); fallbackPath != "" {
+			sessionEnv[keyOf("PATH")] = fallbackPath
+		}
+	}
+	if _, ok := canonical[keyOf("PATH")]; !ok {
+		canonical[keyOf("PATH")] = "PATH"
+		envs["PATH"] = sessionEnv[keyOf("PATH")]
+	}
+
+	setEnv := func(k, v string) {
+		norm := keyOf(k)
+		if existingKey, ok := canonical[norm]; ok {
+			envs[existingKey] = v
+			return
+		}
+		canonical[norm] = k
+		envs[k] = v
 	}
 
 	// Load environment variables passed via the agent manifest.
 	// These override all variables we manually specify.
 	for k, v := range manifest.EnvironmentVariables {
-		// Expanding environment variables allows for customization
-		// of the $PATH, among other variables. Customers can prepend
-		// or append to the $PATH, so allowing expand is required!
-		envs[k] = os.ExpandEnv(v)
+		setEnv(k, os.Expand(v, func(key string) string {
+			return sessionEnv[keyOf(key)]
+		}))
 	}
 
 	// User secrets override manifest env vars so that secrets
 	// take precedence over template-defined values, but are
 	// still overridden by agent-level bootstrap vars below.
-	// Values are assigned raw without os.ExpandEnv because
+	// Values are assigned raw without variable expansion because
 	// secret values may contain dollar signs (e.g. passwords)
 	// that must not be interpreted as variable references.
 	if secretsPtr := a.secrets.Load(); secretsPtr != nil {
 		for _, secret := range *secretsPtr {
 			if secret.EnvName != "" {
-				envs[secret.EnvName] = string(secret.Value)
+				setEnv(secret.EnvName, string(secret.Value))
 			}
 		}
 	}
@@ -1654,15 +1703,17 @@ func (a *agent) updateCommandEnv(current []string) (updated []string, err error)
 	// used for setting agent-specific variables like CODER_AGENT_TOKEN
 	// and GIT_ASKPASS.
 	for k, v := range a.environmentVariables {
-		envs[k] = v
+		setEnv(k, v)
 	}
 
 	// Prepend the agent script bin directory to the PATH
 	// (this is where Coder modules place their binaries).
-	if _, ok := envs["PATH"]; !ok {
-		envs["PATH"] = os.Getenv("PATH")
+	pathKey := canonical[keyOf("PATH")]
+	if envs[pathKey] == "" {
+		envs[pathKey] = a.scriptRunner.ScriptBinDir()
+	} else {
+		envs[pathKey] = fmt.Sprintf("%s%c%s", a.scriptRunner.ScriptBinDir(), filepath.ListSeparator, envs[pathKey])
 	}
-	envs["PATH"] = fmt.Sprintf("%s%c%s", a.scriptRunner.ScriptBinDir(), filepath.ListSeparator, envs["PATH"])
 
 	for k, v := range envs {
 		updated = append(updated, fmt.Sprintf("%s=%s", k, v))
