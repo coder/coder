@@ -6,6 +6,8 @@
 //     diffs.
 //   - "catalog": the frontend known-models JSON, joining the snapshot with
 //     the editorial curation in curation.json and preserving its entry order.
+//   - "capabilities": the model capability data that Coder Agents reads to
+//     learn what each model supports.
 //
 // Run via the gen/aibridge-prices Make target, which fetches and patches the
 // snapshot (_gen/models-dev.json). Kept out of `make gen` because the output
@@ -25,6 +27,7 @@ import (
 
 	"github.com/coder/coder/v2/coderd/aibridge/prices/pricebook"
 	"github.com/coder/coder/v2/coderd/aibridge/prices/providers"
+	"github.com/coder/coder/v2/coderd/x/chatd/modelcaps"
 )
 
 // upstreamProvider is the subset of a models.dev per-provider entry we read.
@@ -36,6 +39,9 @@ type upstreamModel struct {
 	Name  string        `json:"name"`
 	Limit upstreamLimit `json:"limit"`
 	Cost  *upstreamCost `json:"cost"`
+	// Reasoning is nil when upstream does not say whether the model reasons.
+	Reasoning        *bool                     `json:"reasoning"`
+	ReasoningOptions []upstreamReasoningOption `json:"reasoning_options"`
 }
 
 // Pointer fields in upstreamLimit and upstreamCost distinguish "key absent"
@@ -64,7 +70,7 @@ func (c *upstreamCost) hasPricing() bool {
 }
 
 func main() {
-	format := flag.String("format", "prices", `output format: "prices" (cost-control seed) or "catalog" (frontend known-models JSON)`)
+	format := flag.String("format", "prices", `output format: "prices" (cost-control seed), "catalog" (frontend known-models JSON), or "capabilities" (model capability data)`)
 	upstreamPath := flag.String("upstream", "", "path to a models.dev api.json snapshot (required)")
 	flag.Parse()
 	if err := run(*format, *upstreamPath); err != nil {
@@ -76,9 +82,9 @@ func main() {
 func run(format, upstreamPath string) error {
 	// Validate flags before touching the filesystem so a typo fails fast.
 	switch format {
-	case "prices", "catalog":
+	case "prices", "catalog", "capabilities":
 	default:
-		return xerrors.Errorf(`unknown -format %q (want "prices" or "catalog")`, format)
+		return xerrors.Errorf(`unknown -format %q (want "prices", "catalog", or "capabilities")`, format)
 	}
 	if upstreamPath == "" {
 		return xerrors.New("-upstream is required; run via `make gen/aibridge-prices`, which fetches and patches the snapshot")
@@ -88,10 +94,14 @@ func run(format, upstreamPath string) error {
 	if err != nil {
 		return xerrors.Errorf("read %s: %w", upstreamPath, err)
 	}
-	if format == "catalog" {
+	switch format {
+	case "catalog":
 		return runCatalog(upstream)
+	case "capabilities":
+		return runCapabilities(upstream)
+	default:
+		return runPrices(upstream)
 	}
-	return runPrices(upstream)
 }
 
 // readUpstream loads a models.dev api.json snapshot from disk, typically the
@@ -136,6 +146,18 @@ func runCatalog(upstream map[string]upstreamProvider) error {
 		return err
 	}
 	_, _ = fmt.Fprintf(os.Stderr, "aibridgepricesgen: wrote catalog for %d provider(s)\n", len(catalog))
+	return nil
+}
+
+func runCapabilities(upstream map[string]upstreamProvider) error {
+	catalog, err := buildCapabilities(upstream, providers.SupportedStrings())
+	if err != nil {
+		return err
+	}
+	if err := modelcaps.Write(os.Stdout, catalog); err != nil {
+		return xerrors.Errorf("encode: %w", err)
+	}
+	_, _ = fmt.Fprintf(os.Stderr, "aibridgepricesgen: wrote capabilities for %d provider(s)\n", len(catalog))
 	return nil
 }
 

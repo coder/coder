@@ -1213,8 +1213,9 @@ gen/db: $(DB_GEN_FILES)
 
 # Patched snapshot of the models.dev catalog. Fetched once per
 # gen/aibridge-prices run, with upstream corrections applied by
-# overrides.jq; both prices.json and the frontend known-models catalog are
-# generated from this single snapshot. Phony so each invocation refreshes it.
+# overrides.jq; prices.json, the frontend known-models catalog and the model
+# capability data are generated from this single snapshot. Phony so each
+# invocation refreshes it.
 _gen/models-dev.json: | _gen
 	set -o pipefail; $(call atomic_write,curl -fsSL https://models.dev/api.json | jq -f scripts/aibridgepricesgen/overrides.jq)
 .PHONY: _gen/models-dev.json
@@ -1235,9 +1236,18 @@ site/src/modules/aiModels/knownModels/knownModelsGenerated.json: site/node_modul
 	$(call atomic_write,_gen/bin/aibridgepricesgen -format=catalog -upstream _gen/models-dev.json,./scripts/biome_format.sh)
 .PHONY: site/src/modules/aiModels/knownModels/knownModelsGenerated.json
 
+# Model capability data read by Coder Agents, generated from the same patched
+# models.dev snapshot. Kept out of `make gen` for the same
+# live-upstream-data reason as prices.json.
+coderd/x/chatd/modelcaps/data/capabilities.json: _gen/bin/aibridgepricesgen _gen/models-dev.json | _gen
+	@mkdir -p $(dir $@)
+	$(call atomic_write,_gen/bin/aibridgepricesgen -format=capabilities -upstream _gen/models-dev.json)
+.PHONY: coderd/x/chatd/modelcaps/data/capabilities.json
+
 gen/aibridge-prices: \
 	coderd/aibridge/prices/data/prices.json \
-	site/src/modules/aiModels/knownModels/knownModelsGenerated.json
+	site/src/modules/aiModels/knownModels/knownModelsGenerated.json \
+	coderd/x/chatd/modelcaps/data/capabilities.json
 .PHONY: gen/aibridge-prices
 
 gen/golden-files: \
