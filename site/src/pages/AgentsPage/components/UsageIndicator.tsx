@@ -5,6 +5,7 @@ import { useQuery } from "react-query";
 import { meAISpend } from "#/api/queries/users";
 import { workspaceQuota } from "#/api/queries/workspaceQuota";
 import { workspaces } from "#/api/queries/workspaces";
+import { Button } from "#/components/Button/Button";
 import {
 	DropdownMenu,
 	DropdownMenuContent,
@@ -157,13 +158,13 @@ const UsageMenu: React.FC<{ sections: readonly UsageSectionData[] }> = ({
 	return (
 		<DropdownMenu>
 			<DropdownMenuTrigger asChild>
-				<button
-					type="button"
+				<Button
+					variant="subtle"
 					aria-label={triggerAriaLabel}
-					className="flex shrink-0 self-stretch items-center justify-center border-none bg-transparent px-3 cursor-pointer select-none transition-colors hover:bg-surface-tertiary/50 outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-content-link"
+					className="min-w-0 select-none px-2 hover:bg-surface-tertiary/50 data-[state=open]:bg-surface-tertiary/50"
 				>
 					<UsageTriggerProgress sections={sections} />
-				</button>
+				</Button>
 			</DropdownMenuTrigger>
 
 			<DropdownMenuContent align="end" className="w-60">
