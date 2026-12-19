@@ -42,11 +42,13 @@ Use a unique name for each token.
 
 #### UI
 
-Visit your account settings in the top right of the dashboard or by navigating to `https://coder.example.com/settings/account`
-
-Navigate to the tokens page in the sidebar and create a new token:
-
-![Create an API token](../../images/admin/users/create-token.png)
+1. Open your account settings.
+2. Select **Tokens**.
+3. Select **Create token** to open the **New token** page.
+4. Enter a name.
+5. Choose a lifetime.
+6. Select **Create token** to open the **Creation successful** dialog.
+7. Copy the token before closing the dialog.
 
 #### CLI
 

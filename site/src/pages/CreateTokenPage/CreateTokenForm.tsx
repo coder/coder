@@ -4,12 +4,7 @@ import type { FormikContextType } from "formik";
 import { useEffect, useId, useState } from "react";
 import { useNavigate } from "react-router";
 import { Button } from "#/components/Button/Button";
-import {
-	FormFields,
-	FormFooter,
-	FormSection,
-	HorizontalForm,
-} from "#/components/Form/Form";
+import { FormFields, FormFooter } from "#/components/Form/Form";
 import { FormField } from "#/components/FormField/FormField";
 import { Input } from "#/components/Input/Input";
 import { Label } from "#/components/Label/Label";
@@ -54,12 +49,20 @@ export const CreateTokenForm: React.FC<CreateTokenFormProps> = ({
 	const navigate = useNavigate();
 	const lifetimeId = useId();
 	const expiresOnId = useId();
+	const expirationDescriptionId = useId();
 
 	const [expDays, setExpDays] = useState<number>(1);
 	const [lifetimeDays, setLifetimeDays] = useState<number | string>(
 		determineDefaultLtValue(maxTokenLifetime),
 	);
-	const currentTime = dayjs(now ?? new Date());
+	const expirationDate = dayjs(now ?? new Date())
+		.add(form.values.lifetime * 24, "hours")
+		.utc()
+		.format(
+			form.values.lifetime < 1
+				? "MMMM DD, YYYY [at] HH:mm [UTC]"
+				: "MMMM DD, YYYY",
+		);
 
 	// Formik keeps setFieldValue stable across renders, unlike `form` itself.
 	const { setFieldValue } = form;
@@ -74,47 +77,21 @@ export const CreateTokenForm: React.FC<CreateTokenFormProps> = ({
 	const getFieldHelpers = getFormHelpers<CreateTokenData>(form, formError);
 
 	return (
-		<HorizontalForm onSubmit={form.handleSubmit}>
-			<FormSection
-				title="Name"
-				description="What is this token for?"
-				classes={{ sectionInfo: "min-w-[300px]" }}
-			>
-				<FormFields>
-					<FormField
-						field={getFieldHelpers("name")}
-						label="Name"
-						required
-						onChange={onChangeTrimmed(form, () => setFormError(undefined))}
-						className="w-full"
-					/>
-				</FormFields>
-			</FormSection>
-			<FormSection
-				title="Expiration"
-				description={
-					form.values.lifetime ? (
-						<>
-							The token will expire on{" "}
-							<span data-pixel="ignore">
-								{currentTime
-									.add(form.values.lifetime * 24, "hours")
-									.utc()
-									.format(
-										form.values.lifetime < 1
-											? "MMMM DD, YYYY [at] HH:mm [UTC]"
-											: "MMMM DD, YYYY",
-									)}
-							</span>
-						</>
-					) : (
-						"Please set a token expiration."
-					)
-				}
-				classes={{ sectionInfo: "min-w-[300px]" }}
-			>
-				<FormFields>
-					<div className="flex gap-4">
+		<form
+			className="flex flex-col gap-6 rounded-lg border p-6"
+			onSubmit={form.handleSubmit}
+		>
+			<FormFields>
+				<FormField
+					field={getFieldHelpers("name", {
+						helperText: "What is this token for?",
+					})}
+					label="Name"
+					required
+					onChange={onChangeTrimmed(form, () => setFormError(undefined))}
+				/>
+				<div>
+					<div className="flex flex-col gap-4 sm:flex-row">
 						<div className="flex flex-col gap-2 flex-1">
 							<Label htmlFor={lifetimeId}>
 								Lifetime{" "}
@@ -126,7 +103,11 @@ export const CreateTokenForm: React.FC<CreateTokenFormProps> = ({
 								value={String(lifetimeDays)}
 								onValueChange={setLifetimeDays}
 							>
-								<SelectTrigger id={lifetimeId} className="w-full">
+								<SelectTrigger
+									id={lifetimeId}
+									aria-describedby={expirationDescriptionId}
+									className="w-full"
+								>
 									<SelectValue />
 								</SelectTrigger>
 								<SelectContent>
@@ -154,6 +135,7 @@ export const CreateTokenForm: React.FC<CreateTokenFormProps> = ({
 								</Label>
 								<Input
 									id={expiresOnId}
+									aria-describedby={expirationDescriptionId}
 									type="date"
 									data-pixel="ignore"
 									defaultValue={dayjs()
@@ -178,11 +160,28 @@ export const CreateTokenForm: React.FC<CreateTokenFormProps> = ({
 							</div>
 						)}
 					</div>
-				</FormFields>
-			</FormSection>
+					<p
+						id={expirationDescriptionId}
+						className="mt-2 mb-0 text-sm text-content-secondary"
+					>
+						{form.values.lifetime ? (
+							<>
+								The token will expire on{" "}
+								<span data-pixel="ignore">{expirationDate}</span>
+							</>
+						) : (
+							"Please set a token expiration."
+						)}
+					</p>
+				</div>
+			</FormFields>
 
-			<FormFooter>
-				<Button onClick={() => navigate("/settings/tokens")} variant="outline">
+			<FormFooter className="mt-0">
+				<Button
+					type="button"
+					onClick={() => navigate("/settings/tokens")}
+					variant="outline"
+				>
 					Cancel
 				</Button>
 				<Button type="submit" disabled={isCreating}>
@@ -190,6 +189,6 @@ export const CreateTokenForm: React.FC<CreateTokenFormProps> = ({
 					{creationFailed ? "Retry" : "Create token"}
 				</Button>
 			</FormFooter>
-		</HorizontalForm>
+		</form>
 	);
 };
