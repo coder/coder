@@ -169,7 +169,7 @@ func TestAnthropic_CreateInterceptor(t *testing.T) {
 		var receivedHeaders http.Header
 
 		// Mock upstream that captures headers.
-		mockUpstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mockUpstream := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			receivedHeaders = r.Header.Clone()
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(http.StatusOK)
@@ -178,8 +178,9 @@ func TestAnthropic_CreateInterceptor(t *testing.T) {
 		t.Cleanup(mockUpstream.Close)
 
 		provider := newTestAnthropic(t, config.Anthropic{
-			BaseURL: mockUpstream.URL,
-			KeyPool: testutil.SingleKeyPool(config.ProviderAnthropic, "test-key"),
+			BaseURL:    mockUpstream.URL,
+			HTTPClient: mockUpstream.Client(),
+			KeyPool:    testutil.SingleKeyPool(config.ProviderAnthropic, "test-key"),
 		}, nil)
 
 		// Use a realistic multi-beta value as sent by Claude Code clients.
@@ -324,7 +325,7 @@ func TestAnthropic_CreateInterceptor_Credential(t *testing.T) {
 			t.Parallel()
 
 			var receivedHeaders http.Header
-			mockUpstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			mockUpstream := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				receivedHeaders = r.Header.Clone()
 				w.Header().Set("Content-Type", "application/json")
 				w.WriteHeader(http.StatusOK)
@@ -332,7 +333,7 @@ func TestAnthropic_CreateInterceptor_Credential(t *testing.T) {
 			}))
 			t.Cleanup(mockUpstream.Close)
 
-			acfg := config.Anthropic{BaseURL: mockUpstream.URL}
+			acfg := config.Anthropic{BaseURL: mockUpstream.URL, HTTPClient: mockUpstream.Client()}
 			if tc.pool {
 				acfg.KeyPool = testutil.SingleKeyPool(config.ProviderAnthropic, "test-key")
 			}

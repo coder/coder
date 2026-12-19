@@ -1,6 +1,8 @@
 package integrationtest
 
 import (
+	"net/http"
+	"net/http/httptest"
 	"testing"
 
 	"cdr.dev/slog/v3"
@@ -11,15 +13,16 @@ import (
 )
 
 // anthropicCfg creates a minimal Anthropic config for testing.
-func anthropicCfg(url string, key string) config.Anthropic {
+func anthropicCfg(url string, client *http.Client, key string) config.Anthropic {
 	return config.Anthropic{
-		BaseURL: url,
-		KeyPool: testutil.SingleKeyPool(config.ProviderAnthropic, key),
+		BaseURL:    url,
+		HTTPClient: client,
+		KeyPool:    testutil.SingleKeyPool(config.ProviderAnthropic, key),
 	}
 }
 
-func anthropicCfgWithAPIDump(url string, key string, dumpDir string) config.Anthropic {
-	cfg := anthropicCfg(url, key)
+func anthropicCfgWithAPIDump(upstream *httptest.Server, key, dumpDir string) config.Anthropic {
+	cfg := anthropicCfg(upstream.URL, upstream.Client(), key)
 	cfg.APIDumpDir = dumpDir
 	return cfg
 }
@@ -37,15 +40,16 @@ func bedrockCfg(url string) *config.AWSBedrock {
 }
 
 // openAICfg creates a minimal OpenAI config for testing.
-func openAICfg(url string, key string) config.OpenAI {
+func openAICfg(url string, client *http.Client, key string) config.OpenAI {
 	return config.OpenAI{
-		BaseURL: url,
-		KeyPool: testutil.SingleKeyPool(config.ProviderOpenAI, key),
+		BaseURL:    url,
+		HTTPClient: client,
+		KeyPool:    testutil.SingleKeyPool(config.ProviderOpenAI, key),
 	}
 }
 
-func openaiCfgWithAPIDump(url string, key string, dumpDir string) config.OpenAI {
-	cfg := openAICfg(url, key)
+func openaiCfgWithAPIDump(upstream *httptest.Server, key, dumpDir string) config.OpenAI {
+	cfg := openAICfg(upstream.URL, upstream.Client(), key)
 	cfg.APIDumpDir = dumpDir
 	return cfg
 }

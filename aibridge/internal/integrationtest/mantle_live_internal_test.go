@@ -21,6 +21,7 @@ import (
 
 	"github.com/coder/coder/v2/aibridge/aibridgetest"
 	"github.com/coder/coder/v2/aibridge/config"
+	aibtestutil "github.com/coder/coder/v2/aibridge/internal/testutil"
 	"github.com/coder/coder/v2/testutil"
 )
 
@@ -68,8 +69,9 @@ func TestMantleLive(t *testing.T) {
 	bridgeServer := newBridgeTestServer(ctx, t, "", // upstream URL unused for custom providers
 		withCustomProvider(aibridgetest.NewBedrockProvider(t,
 			config.Anthropic{
-				Name:    "bedrock",
-				BaseURL: "https://bedrock-mantle." + region + ".api.aws/anthropic",
+				Name:       "bedrock",
+				HTTPClient: aibtestutil.NewHTTPClient(t),
+				BaseURL:    "https://bedrock-mantle." + region + ".api.aws/anthropic",
 			},
 			config.AWSBedrock{
 				Region:   region,
@@ -208,7 +210,7 @@ func mantleLiveModels(ctx context.Context, t *testing.T, region string, creds aw
 	err = signer.SignHTTP(ctx, creds, req, hex.EncodeToString(emptyHash[:]), "bedrock-mantle", region, time.Now())
 	require.NoError(t, err, "sign catalog request")
 
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := aibtestutil.NewHTTPClient(t).Do(req)
 	require.NoError(t, err, "fetch mantle catalog")
 	defer resp.Body.Close()
 	respBody, err := io.ReadAll(resp.Body)
