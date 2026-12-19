@@ -656,8 +656,9 @@ func (s *Server) allowAppRequestOrigin(r *http.Request, appToken SignedToken, ap
 	if appToken.SharingLevel == codersdk.WorkspaceAppSharingLevelPublic || appToken.AllowCrossOriginRequests {
 		return true
 	}
-	// A page can't set Upgrade, so a browser request that has it is a
-	// WebSocket handshake.
+	// A browser sends a cross-origin OPTIONS request only as a CORS
+	// preflight, which carries no cookies. A page can't set Upgrade, so a
+	// browser request that has it is a WebSocket handshake.
 	switch r.Method {
 	case http.MethodGet, http.MethodHead, http.MethodOptions:
 		if r.Header.Get("Upgrade") == "" {
@@ -669,8 +670,9 @@ func (s *Server) allowAppRequestOrigin(r *http.Request, appToken SignedToken, ap
 	if len(r.Header.Values("Origin")) > 1 || len(r.Header.Values("Sec-Fetch-Site")) > 1 {
 		return false
 	}
-	// A same-origin write from a page with Referrer-Policy no-referrer
-	// carries "Origin: null".
+	// A form that a page with Referrer-Policy no-referrer submits to its own
+	// origin carries "Origin: null". Browsers that send Sec-Fetch-Site still
+	// mark it as same-origin, but only over HTTPS and to localhost.
 	if strings.EqualFold(r.Header.Get("Sec-Fetch-Site"), "same-origin") {
 		return true
 	}

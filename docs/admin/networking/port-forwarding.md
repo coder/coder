@@ -298,13 +298,16 @@ A refused request gets a `403 Forbidden` response, which you can see in the brow
 Coder logs each refusal with the method, origin, and app at the debug level.
 To see these logs, set [`CODER_LOG_FILTER`](../../reference/cli/server/index.md#-l---log-filter) on the control plane or `CODER_VERBOSE=true` on a workspace proxy.
 
-On deployments without HTTPS, Coder can refuse an app's requests to itself that change state when the app sets `Referrer-Policy: no-referrer`.
+On deployments without HTTPS, Coder refuses form submissions that an app's page sends to the app itself when the page uses the `no-referrer` referrer policy.
+Browsers send these forms with `Origin: null` and, without HTTPS, no `Sec-Fetch-Site` header.
+Requests that JavaScript sends with `fetch()` or `XMLHttpRequest` in the default CORS mode, and WebSockets, keep the page's origin and aren't affected.
 Serve the deployment over HTTPS or use the setting below.
 
 If your apps must accept requests that change state or open a WebSocket from other origins, set `--dangerous-allow-cross-origin-app-requests` or `CODER_DANGEROUS_ALLOW_CROSS_ORIGIN_APP_REQUESTS=true` on the control plane.
 Workspace proxies follow the control plane's setting.
 The setting doesn't change CORS handling.
-Browsers send CORS preflight requests without cookies, and Coder redirects them to sign in, so JavaScript requests from other origins that need a preflight still fail for apps that aren't public.
+Browsers send CORS preflight requests without cookies, so Coder redirects them to sign in unless the URL carries a session token.
+JavaScript requests from other origins that need a preflight still fail for apps that aren't public, unless the page puts its own token in the URL.
 Only use it for applications that protect themselves against cross-site request forgery.
 
 ## SSH
