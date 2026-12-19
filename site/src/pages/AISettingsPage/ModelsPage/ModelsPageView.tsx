@@ -21,6 +21,7 @@ import {
 import { TableEmpty } from "#/components/TableEmpty/TableEmpty";
 import { TableLoader } from "#/components/TableLoader/TableLoader";
 import { useUpdateSearchParams } from "#/hooks/useUpdateSearchParams";
+import { ModelsFilter } from "#/modules/aiModels/ModelsFilter";
 import { ProviderIcon } from "#/modules/aiModels/ProviderIcon";
 import {
 	canManageProviderModels,
@@ -30,7 +31,6 @@ import { SelectProviderDropdown } from "#/pages/AISettingsPage/components/Select
 import { docs } from "#/utils/docs";
 import { paginateItems } from "#/utils/paginateItems";
 import { ModelRow } from "./components/ModelRow";
-import { ModelsFilter } from "./components/ModelsFilter";
 import { filterModels, parseModelsFilter } from "./modelsList";
 import {
 	organizationAddModelPath,

@@ -146,7 +146,6 @@ export type ProviderInfo = {
 	readonly unavailableReason?: TypesGen.ChatModelProviderUnavailableReason;
 };
 
-// Provider descriptors use `id`; personal provider configs use `provider_id`.
 export const providerInfoByIDFromDescriptors = (
 	providerDescriptors:
 		| readonly TypesGen.ChatModelProviderDescriptor[]
@@ -162,24 +161,6 @@ export const providerInfoByIDFromDescriptors = (
 				icon: providerDescriptor.icon,
 				enabled: providerDescriptor.enabled,
 				available: providerDescriptor.available,
-			},
-		]),
-	);
-
-export const providerInfoByIDFromUserConfigs = (
-	providerConfigs:
-		| readonly TypesGen.UserChatProviderConfig[]
-		| null
-		| undefined,
-): ReadonlyMap<string, ProviderInfo> =>
-	new Map(
-		(providerConfigs ?? []).map((providerConfig) => [
-			providerConfig.provider_id,
-			{
-				provider: providerConfig.provider,
-				displayName: providerConfig.display_name,
-				icon: providerConfig.icon,
-				enabled: providerConfig.enabled,
 			},
 		]),
 	);

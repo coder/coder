@@ -2910,27 +2910,47 @@ export const userCompactionThresholds = () => ({
 	queryFn: () => API.experimental.getUserChatCompactionThresholds(),
 });
 
+// Keep confirmed writes visible even if the subsequent refetch fails.
+const cacheCompactionThreshold = async (
+	queryClient: QueryClient,
+	modelId: string,
+	saved?: TypesGen.UserChatCompactionThreshold,
+) => {
+	const queryKey = userCompactionThresholdsKey;
+	await queryClient.cancelQueries({ queryKey });
+	queryClient.setQueryData<TypesGen.UserChatCompactionThresholds>(
+		queryKey,
+		(current) => {
+			if (!current) {
+				return current;
+			}
+			const thresholds = current.thresholds.filter(
+				(item) => item.model_config_id !== modelId,
+			);
+			if (saved) {
+				thresholds.push(saved);
+			}
+			return { thresholds };
+		},
+	);
+	void queryClient.invalidateQueries({ queryKey });
+};
+
 export const updateUserCompactionThreshold = (queryClient: QueryClient) => ({
 	mutationFn: (vars: {
 		modelId: string;
 		req: TypesGen.UpdateUserChatCompactionThresholdRequest;
 	}) =>
 		API.experimental.updateUserChatCompactionThreshold(vars.modelId, vars.req),
-	onSuccess: async () => {
-		await queryClient.invalidateQueries({
-			queryKey: userCompactionThresholdsKey,
-		});
-	},
+	onSuccess: (saved: TypesGen.UserChatCompactionThreshold) =>
+		cacheCompactionThreshold(queryClient, saved.model_config_id, saved),
 });
 
 export const deleteUserCompactionThreshold = (queryClient: QueryClient) => ({
 	mutationFn: (modelId: string) =>
 		API.experimental.deleteUserChatCompactionThreshold(modelId),
-	onSuccess: async () => {
-		await queryClient.invalidateQueries({
-			queryKey: userCompactionThresholdsKey,
-		});
-	},
+	onSuccess: (_data: unknown, modelId: string) =>
+		cacheCompactionThreshold(queryClient, modelId),
 });
 
 const chatModelsKey = [...chatConfigKey, "models"] as const;

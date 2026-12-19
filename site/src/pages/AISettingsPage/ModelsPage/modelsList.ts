@@ -1,10 +1,5 @@
 import type { ChatModel, Organization } from "#/api/typesGenerated";
-import { extractFreeText } from "#/components/Filter/FilterCombobox/filterQuery";
-import { parseFilterTokens } from "#/components/Filter/filterQuery";
-import {
-	ORGANIZATION_FILTER_KEY,
-	PROVIDER_FILTER_KEY,
-} from "./components/ModelsFilter";
+import { parseModelFilters } from "#/modules/aiModels/ModelsFilter";
 
 /** The models list filter, lowercased so keys and values ignore case. */
 type ModelsFilterValues = {
@@ -17,20 +12,8 @@ type ModelsFilterValues = {
 
 /** Reads every organization, the last provider, and the free text, all lowercased. */
 export const parseModelsFilter = (query: string): ModelsFilterValues => {
-	const tokens = parseFilterTokens(query).map(({ key, value }) => ({
-		key: key.toLowerCase(),
-		value: value.toLowerCase(),
-	}));
-	return {
-		organizations: tokens
-			.filter(({ key }) => key === ORGANIZATION_FILTER_KEY)
-			.map(({ value }) => value),
-		provider: tokens.findLast(({ key }) => key === PROVIDER_FILTER_KEY)?.value,
-		search: extractFreeText(query, [
-			ORGANIZATION_FILTER_KEY,
-			PROVIDER_FILTER_KEY,
-		]).toLowerCase(),
-	};
+	const { organizations, providers, search } = parseModelFilters(query);
+	return { organizations, provider: providers.at(-1), search };
 };
 
 /**

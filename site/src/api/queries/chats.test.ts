@@ -73,6 +73,7 @@ import {
 	createChatMessage,
 	deleteChatModel,
 	deleteChatQueuedMessage,
+	deleteUserCompactionThreshold,
 	editChatMessage,
 	fetchNewestChatMessages,
 	fetchOlderChatMessages,
@@ -134,6 +135,8 @@ import {
 	updateChildInParentCache,
 	updateInfiniteChatsCache,
 	updateMCPServerConfigACL,
+	updateUserCompactionThreshold,
+	userCompactionThresholdsKey,
 } from "./chats";
 
 vi.mock("#/api/api", () => ({
@@ -242,6 +245,49 @@ const createTestQueryClient = (): QueryClient =>
 			},
 		},
 	});
+
+it("keeps confirmed compaction changes when refreshing the thresholds fails", async () => {
+	const client = createTestQueryClient();
+	const mockSaved = {
+		model_config_id: MockChatModel.id,
+		threshold_percent: 45,
+	};
+	const mockOther = { model_config_id: "another-model", threshold_percent: 65 };
+	const observer = new QueryObserver<TypesGen.UserChatCompactionThresholds>(
+		client,
+		{
+			queryKey: userCompactionThresholdsKey,
+			initialData: {
+				thresholds: [mockOther, { ...mockSaved, threshold_percent: 80 }],
+			},
+			staleTime: Number.POSITIVE_INFINITY,
+			queryFn: async () => {
+				throw new Error("Refresh failed");
+			},
+		},
+	);
+	const unsubscribe = observer.subscribe(() => {});
+	try {
+		await updateUserCompactionThreshold(client).onSuccess(mockSaved);
+		await vi.waitFor(() =>
+			expect(observer.getCurrentResult().isRefetchError).toBe(true),
+		);
+		expect(observer.getCurrentResult().data?.thresholds).toEqual([
+			mockOther,
+			mockSaved,
+		]);
+		await deleteUserCompactionThreshold(client).onSuccess(
+			undefined,
+			mockSaved.model_config_id,
+		);
+		await vi.waitFor(() =>
+			expect(observer.getCurrentResult().isRefetchError).toBe(true),
+		);
+		expect(observer.getCurrentResult().data?.thresholds).toEqual([mockOther]);
+	} finally {
+		unsubscribe();
+	}
+});
 
 const observeChatWithDeferredFirstFetch = (
 	queryClient: QueryClient,

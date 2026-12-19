@@ -1,6 +1,14 @@
 import { renderHook, waitFor } from "@testing-library/react";
-import { QueryClient, QueryClientProvider } from "react-query";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { onlineManager, QueryClient, QueryClientProvider } from "react-query";
+import {
+	afterEach,
+	beforeEach,
+	describe,
+	expect,
+	it,
+	onTestFinished,
+	vi,
+} from "vitest";
 import { API } from "#/api/api";
 import type { OrganizationChatModelsResponse } from "#/api/typesGenerated";
 import { MockChatModel } from "#/testHelpers/chatModels";
@@ -104,10 +112,15 @@ describe("useOrganizationChatModels", () => {
 		);
 		const { queryClient, wrapper } = createQueryWrapper();
 
+		const wasOnline = onlineManager.isOnline();
+		onTestFinished(() => onlineManager.setOnline(wasOnline));
+		onlineManager.setOnline(false);
 		const { result, unmount } = renderHook(
 			() => useOrganizationChatModels(["organization-1", "organization-2"]),
 			{ wrapper },
 		);
+		expect(result.current.isLoading).toBe(true);
+		onlineManager.setOnline(true);
 
 		await waitFor(() =>
 			expect(result.current.models).toEqual(

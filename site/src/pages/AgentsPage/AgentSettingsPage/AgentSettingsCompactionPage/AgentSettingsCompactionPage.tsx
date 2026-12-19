@@ -3,16 +3,12 @@ import {
 	deleteUserCompactionThreshold,
 	organizationChatModelOverrides,
 	updateUserCompactionThreshold,
-	userChatProviderConfigs,
 	userCompactionThresholds,
 } from "#/api/queries/chats";
 import { useDashboard } from "#/modules/dashboard/useDashboard";
 import { useOrganizationChatModels } from "../../hooks/useOrganizationChatModels";
 import { resolveCompactionTriggersByOrganization } from "../../utils/compactionTriggers";
-import {
-	providerInfoByIDFromDescriptors,
-	providerInfoByIDFromUserConfigs,
-} from "../../utils/modelOptions";
+import { providerInfoByIDFromDescriptors } from "../../utils/modelOptions";
 import { AgentSettingsCompactionPageView } from "./AgentSettingsCompactionPageView";
 
 const AgentSettingsCompactionPage: React.FC = () => {
@@ -21,13 +17,20 @@ const AgentSettingsCompactionPage: React.FC = () => {
 	const organizationModels = useOrganizationChatModels(
 		organizations.map((organization) => organization.id),
 	);
-	const providerConfigsQuery = useQuery(userChatProviderConfigs());
 	const thresholdsQuery = useQuery(userCompactionThresholds());
 	const modelOverrideQueries = useQueries({
 		queries: organizations.map((organization) =>
 			organizationChatModelOverrides(organization.id),
 		),
 	});
+	const isLoadingOverrides = modelOverrideQueries.some(
+		(query, index) =>
+			query.isPending &&
+			organizationModels.models.some(
+				(model) =>
+					model.enabled && model.organization_id === organizations[index].id,
+			),
+	);
 	const saveThresholdMutation = useMutation(
 		updateUserCompactionThreshold(queryClient),
 	);
@@ -44,8 +47,8 @@ const AgentSettingsCompactionPage: React.FC = () => {
 	const handleResetThreshold = (modelId: string) =>
 		resetThresholdMutation.mutateAsync(modelId);
 
-	const providerInfoByID = providerInfoByIDFromUserConfigs(
-		providerConfigsQuery.data,
+	const providerInfoByID = providerInfoByIDFromDescriptors(
+		organizationModels.providers,
 	);
 	const compactionTriggers = resolveCompactionTriggersByOrganization(
 		organizations.map((organization, index) => ({
@@ -54,7 +57,7 @@ const AgentSettingsCompactionPage: React.FC = () => {
 			error: modelOverrideQueries[index].error,
 		})),
 		organizationModels.models,
-		providerInfoByIDFromDescriptors(organizationModels.providers),
+		providerInfoByID,
 	);
 
 	return (
@@ -66,13 +69,10 @@ const AgentSettingsCompactionPage: React.FC = () => {
 				compactionTriggers.triggersByOrganizationID
 			}
 			modelsError={organizationModels.error ?? organizationModels.partialError}
-			isLoadingModels={
-				organizationModels.isLoading ||
-				modelOverrideQueries.some((query) => query.isLoading)
-			}
+			isLoadingModels={organizationModels.isLoading || isLoadingOverrides}
 			compactionTriggerLoadErrors={compactionTriggers.loadErrors}
 			thresholds={thresholdsQuery.data?.thresholds}
-			isThresholdsLoading={thresholdsQuery.isLoading}
+			isThresholdsLoading={thresholdsQuery.isPending}
 			thresholdsError={thresholdsQuery.error}
 			onSaveThreshold={handleSaveThreshold}
 			onResetThreshold={handleResetThreshold}
