@@ -355,7 +355,7 @@ func TestClaimPrebuild(t *testing.T) {
 				_, err = templateAdminClient.WorkspaceBuildState(ctx, userWorkspace.LatestBuild.ID)
 				var apiErr *codersdk.Error
 				require.ErrorAs(t, err, &apiErr)
-				require.Equal(t, http.StatusNotFound, apiErr.StatusCode())
+				require.Equal(t, http.StatusForbidden, apiErr.StatusCode())
 				_, err = client.WorkspaceBuildState(ctx, userWorkspace.LatestBuild.ID)
 				require.NoError(t, err)
 

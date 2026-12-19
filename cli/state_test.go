@@ -109,7 +109,8 @@ func TestStatePull(t *testing.T) {
 		err := inv.Run()
 		var apiErr *codersdk.Error
 		require.ErrorAs(t, err, &apiErr)
-		require.Equal(t, http.StatusNotFound, apiErr.StatusCode())
+		require.Equal(t, http.StatusForbidden, apiErr.StatusCode())
+		require.Contains(t, apiErr.Message, "permission to connect to the workspace")
 		require.NotContains(t, stdout.String(), state)
 		require.NoFileExists(t, statefilePath)
 	})

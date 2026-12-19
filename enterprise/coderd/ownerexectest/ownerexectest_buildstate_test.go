@@ -54,7 +54,7 @@ func TestBuildStateOwnerExecDisabled(t *testing.T) {
 			}
 			var apiErr *codersdk.Error
 			require.ErrorAs(t, err, &apiErr)
-			require.Equal(t, http.StatusNotFound, apiErr.StatusCode())
+			require.Equal(t, http.StatusForbidden, apiErr.StatusCode())
 		})
 	}
 }

@@ -1041,7 +1041,9 @@ Configure how workspace prebuilds behave.
           those workspaces. Terraform state can hold credentials for the
           workspace and for its owner. This is DISABLED by default: only users
           who can connect to a workspace and update its template can download
-          its state.
+          its state. The default restricts the download only. Template code runs
+          with the state and the owner's credentials during a build, so anyone
+          who can update a template can still reach them that way.
 
 ENTERPRISE OPTIONS: 
 These options are only available in the Enterprise Edition.

@@ -1260,15 +1260,29 @@ func canaryState(label string) []byte {
 		`","session_token":"` + stateCanarySession + `"}`)
 }
 
-// requireStateRefused asserts that the state download fails exactly as it
+const stateNeedsConnectMessage = "Reading the state of a workspace build requires permission to connect to the workspace."
+
+// requireStateNotFound asserts that the state download fails exactly as it
 // does for a build that does not exist.
-func requireStateRefused(t *testing.T, client *codersdk.Client, buildID uuid.UUID) {
+func requireStateNotFound(t *testing.T, client *codersdk.Client, buildID uuid.UUID) {
+	t.Helper()
+	requireStateRefused(t, client, buildID, http.StatusNotFound, httpapi.ResourceNotFoundResponse.Message)
+}
+
+// requireStateForbidden asserts that the state download fails with a
+// message that names the missing connect permission.
+func requireStateForbidden(t *testing.T, client *codersdk.Client, buildID uuid.UUID) {
+	t.Helper()
+	requireStateRefused(t, client, buildID, http.StatusForbidden, stateNeedsConnectMessage)
+}
+
+func requireStateRefused(t *testing.T, client *codersdk.Client, buildID uuid.UUID, status int, message string) {
 	t.Helper()
 	_, err := client.WorkspaceBuildState(testutil.Context(t, testutil.WaitShort), buildID)
 	var apiErr *codersdk.Error
 	require.ErrorAs(t, err, &apiErr)
-	require.Equal(t, http.StatusNotFound, apiErr.StatusCode())
-	require.Equal(t, httpapi.ResourceNotFoundResponse.Message, apiErr.Message)
+	require.Equal(t, status, apiErr.StatusCode())
+	require.Equal(t, message, apiErr.Message)
 	require.NotContains(t, err.Error(), stateCanaryAgent)
 	require.NotContains(t, err.Error(), stateCanarySession)
 }
@@ -1411,43 +1425,47 @@ func TestWorkspaceBuildStateAccess(t *testing.T) {
 				// readsBuild asserts the caller can read the build, so
 				// a refusal is not explained by a missing read.
 				readsBuild bool
+				// forbidden says a default server refuses with 403,
+				// because the caller can read the workspace but cannot
+				// connect to it. Other refusals are 404.
+				forbidden bool
 			}{
-				{"Regular/TemplateAdmin", env.templateAdmin, regular1.Build.ID, false, true, true},
-				{"Regular/OrgTemplateAdmin", env.orgTemplateAdmin, regular1.Build.ID, false, true, true},
-				{"Regular/OrgAdmin", env.orgAdmin, regular1.Build.ID, false, true, true},
-				{"Regular/SiteOwner", env.siteOwner, regular1.Build.ID, true, true, true},
-				{"Regular/WorkspaceOwner", env.member, regular1.Build.ID, false, false, true},
-				{"Regular/OtherMember", env.otherMember, regular1.Build.ID, false, false, false},
-				{"Regular/Auditor", env.auditor, regular1.Build.ID, false, false, false},
-				{"Regular/WorkspaceOwnerIsTemplateAdmin", env.templateAdmin, ownedByTemplateAdmin.Build.ID, true, true, true},
+				{"Regular/TemplateAdmin", env.templateAdmin, regular1.Build.ID, false, true, true, true},
+				{"Regular/OrgTemplateAdmin", env.orgTemplateAdmin, regular1.Build.ID, false, true, true, true},
+				{"Regular/OrgAdmin", env.orgAdmin, regular1.Build.ID, false, true, true, true},
+				{"Regular/SiteOwner", env.siteOwner, regular1.Build.ID, true, true, true, false},
+				{"Regular/WorkspaceOwner", env.member, regular1.Build.ID, false, false, true, false},
+				{"Regular/OtherMember", env.otherMember, regular1.Build.ID, false, false, false, false},
+				{"Regular/Auditor", env.auditor, regular1.Build.ID, false, false, false, false},
+				{"Regular/WorkspaceOwnerIsTemplateAdmin", env.templateAdmin, ownedByTemplateAdmin.Build.ID, true, true, true, false},
 
-				{"SecondStartBuild/TemplateAdmin", env.templateAdmin, regular2.Build.ID, false, true, true},
-				{"SecondStartBuild/SiteOwner", env.siteOwner, regular2.Build.ID, true, true, true},
-				{"StopBuild/TemplateAdmin", env.templateAdmin, regular3.Build.ID, false, true, true},
-				{"StopBuild/SiteOwner", env.siteOwner, regular3.Build.ID, true, true, true},
-				{"FailedBuild/TemplateAdmin", env.templateAdmin, failed.Build.ID, false, true, true},
-				{"FailedBuild/SiteOwner", env.siteOwner, failed.Build.ID, true, true, true},
+				{"SecondStartBuild/TemplateAdmin", env.templateAdmin, regular2.Build.ID, false, true, true, true},
+				{"SecondStartBuild/SiteOwner", env.siteOwner, regular2.Build.ID, true, true, true, false},
+				{"StopBuild/TemplateAdmin", env.templateAdmin, regular3.Build.ID, false, true, true, true},
+				{"StopBuild/SiteOwner", env.siteOwner, regular3.Build.ID, true, true, true, false},
+				{"FailedBuild/TemplateAdmin", env.templateAdmin, failed.Build.ID, false, true, true, true},
+				{"FailedBuild/SiteOwner", env.siteOwner, failed.Build.ID, true, true, true, false},
 
-				{"Dormant/TemplateAdmin", env.templateAdmin, dormant.Build.ID, false, true, true},
-				{"Dormant/SiteOwner", env.siteOwner, dormant.Build.ID, false, true, true},
+				{"Dormant/TemplateAdmin", env.templateAdmin, dormant.Build.ID, false, true, true, true},
+				{"Dormant/SiteOwner", env.siteOwner, dormant.Build.ID, false, true, true, true},
 
-				{"UnclaimedPrebuild/TemplateAdmin", env.templateAdmin, unclaimed.Build.ID, false, true, true},
-				{"UnclaimedPrebuild/OrgTemplateAdmin", env.orgTemplateAdmin, unclaimed.Build.ID, false, true, true},
-				{"UnclaimedPrebuild/OrgAdmin", env.orgAdmin, unclaimed.Build.ID, false, true, true},
-				{"UnclaimedPrebuild/SiteOwner", env.siteOwner, unclaimed.Build.ID, true, true, true},
+				{"UnclaimedPrebuild/TemplateAdmin", env.templateAdmin, unclaimed.Build.ID, false, true, true, true},
+				{"UnclaimedPrebuild/OrgTemplateAdmin", env.orgTemplateAdmin, unclaimed.Build.ID, false, true, true, true},
+				{"UnclaimedPrebuild/OrgAdmin", env.orgAdmin, unclaimed.Build.ID, false, true, true, true},
+				{"UnclaimedPrebuild/SiteOwner", env.siteOwner, unclaimed.Build.ID, true, true, true, false},
 
-				{"ClaimedPrebuild/PrebuildBuild/TemplateAdmin", env.templateAdmin, memberPrebuild.Build.ID, false, true, true},
-				{"ClaimedPrebuild/ClaimBuild/TemplateAdmin", env.templateAdmin, memberClaim.Build.ID, false, true, true},
-				{"ClaimedPrebuild/PrebuildBuild/OrgAdmin", env.orgAdmin, memberPrebuild.Build.ID, false, true, true},
-				{"ClaimedPrebuild/ClaimBuild/OrgAdmin", env.orgAdmin, memberClaim.Build.ID, false, true, true},
-				{"ClaimedPrebuild/PrebuildBuild/Claimer", env.member, memberPrebuild.Build.ID, false, false, true},
-				{"ClaimedPrebuild/ClaimBuild/Claimer", env.member, memberClaim.Build.ID, false, false, true},
-				{"ClaimedPrebuild/PrebuildBuild/SiteOwner", env.siteOwner, memberPrebuild.Build.ID, true, true, true},
-				{"ClaimedPrebuild/ClaimBuild/SiteOwner", env.siteOwner, memberClaim.Build.ID, true, true, true},
-				{"ClaimedPrebuild/PrebuildBuild/ClaimerIsTemplateAdmin", env.templateAdmin, adminPrebuild.Build.ID, true, true, true},
-				{"ClaimedPrebuild/ClaimBuild/ClaimerIsTemplateAdmin", env.templateAdmin, adminClaim.Build.ID, true, true, true},
+				{"ClaimedPrebuild/PrebuildBuild/TemplateAdmin", env.templateAdmin, memberPrebuild.Build.ID, false, true, true, true},
+				{"ClaimedPrebuild/ClaimBuild/TemplateAdmin", env.templateAdmin, memberClaim.Build.ID, false, true, true, true},
+				{"ClaimedPrebuild/PrebuildBuild/OrgAdmin", env.orgAdmin, memberPrebuild.Build.ID, false, true, true, true},
+				{"ClaimedPrebuild/ClaimBuild/OrgAdmin", env.orgAdmin, memberClaim.Build.ID, false, true, true, true},
+				{"ClaimedPrebuild/PrebuildBuild/Claimer", env.member, memberPrebuild.Build.ID, false, false, true, false},
+				{"ClaimedPrebuild/ClaimBuild/Claimer", env.member, memberClaim.Build.ID, false, false, true, false},
+				{"ClaimedPrebuild/PrebuildBuild/SiteOwner", env.siteOwner, memberPrebuild.Build.ID, true, true, true, false},
+				{"ClaimedPrebuild/ClaimBuild/SiteOwner", env.siteOwner, memberClaim.Build.ID, true, true, true, false},
+				{"ClaimedPrebuild/PrebuildBuild/ClaimerIsTemplateAdmin", env.templateAdmin, adminPrebuild.Build.ID, true, true, true, false},
+				{"ClaimedPrebuild/ClaimBuild/ClaimerIsTemplateAdmin", env.templateAdmin, adminClaim.Build.ID, true, true, true, false},
 
-				{"MissingBuild/TemplateAdmin", env.templateAdmin, uuid.New(), false, false, false},
+				{"MissingBuild/TemplateAdmin", env.templateAdmin, uuid.New(), false, false, false, false},
 			}
 			for _, tc := range cases {
 				t.Run(tc.name, func(t *testing.T) {
@@ -1464,7 +1482,13 @@ func TestWorkspaceBuildStateAccess(t *testing.T) {
 						allowed = tc.allowedWithOption
 					}
 					if !allowed {
-						requireStateRefused(t, tc.caller, tc.build)
+						// With the option on, the connect check does
+						// not run, so every refusal is a 404.
+						if tc.forbidden && !optionOn {
+							requireStateForbidden(t, tc.caller, tc.build)
+						} else {
+							requireStateNotFound(t, tc.caller, tc.build)
+						}
 						return
 					}
 					got, err := tc.caller.WorkspaceBuildState(ctx, tc.build)
@@ -1485,7 +1509,7 @@ func TestWorkspaceBuildStateAfterActivatingDormantWorkspace(t *testing.T) {
 		OwnerID:   env.memberID,
 		DormantAt: sql.NullTime{Time: dbtime.Now(), Valid: true},
 	})
-	requireStateRefused(t, env.siteOwner, r.Build.ID)
+	requireStateForbidden(t, env.siteOwner, r.Build.ID)
 
 	err := env.siteOwner.UpdateWorkspaceDormancy(ctx, r.Workspace.ID, codersdk.UpdateWorkspaceDormancy{Dormant: false})
 	require.NoError(t, err)
@@ -1493,7 +1517,7 @@ func TestWorkspaceBuildStateAfterActivatingDormantWorkspace(t *testing.T) {
 	got, err := env.siteOwner.WorkspaceBuildState(ctx, r.Build.ID)
 	require.NoError(t, err)
 	require.Equal(t, env.states[r.Build.ID], got)
-	requireStateRefused(t, env.templateAdmin, r.Build.ID)
+	requireStateForbidden(t, env.templateAdmin, r.Build.ID)
 }
 
 func TestWorkspaceBuildStateWriteDoesNotGrantRead(t *testing.T) {
@@ -1507,7 +1531,7 @@ func TestWorkspaceBuildStateWriteDoesNotGrantRead(t *testing.T) {
 	err := env.templateAdmin.UpdateWorkspaceBuildState(ctx, r.Build.ID, replaced)
 	require.NoError(t, err)
 
-	requireStateRefused(t, env.templateAdmin, r.Build.ID)
+	requireStateForbidden(t, env.templateAdmin, r.Build.ID)
 	got, err := env.siteOwner.WorkspaceBuildState(ctx, r.Build.ID)
 	require.NoError(t, err)
 	require.Equal(t, replaced, got)

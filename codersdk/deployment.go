@@ -3683,7 +3683,9 @@ communicating directly.`,
 			Name: "DANGEROUS: Allow Template Admins to Pull Workspace State",
 			Description: "Allow anyone who can update a template to download the Terraform state of every workspace built from it, " +
 				"even when they cannot connect to those workspaces. Terraform state can hold credentials for the workspace and for its owner. " +
-				"This is DISABLED by default: only users who can connect to a workspace and update its template can download its state.",
+				"This is DISABLED by default: only users who can connect to a workspace and update its template can download its state. " +
+				"The default restricts the download only. Template code runs with the state and the owner's credentials during a build, " +
+				"so anyone who can update a template can still reach them that way.",
 			Flag: "dangerous-allow-template-admin-state-pull",
 			Env:  "CODER_DANGEROUS_ALLOW_TEMPLATE_ADMIN_STATE_PULL",
 

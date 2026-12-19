@@ -1088,6 +1088,14 @@ func (api *API) workspaceBuildState(rw http.ResponseWriter, r *http.Request) {
 	// the workspace. Operators can turn this off.
 	if !api.DeploymentValues.Dangerous.AllowTemplateAdminStatePull.Value() &&
 		!api.Authorize(r, policy.ActionSSH, workspace) {
+		// A caller who can read the workspace already knows that the
+		// build exists, so the response can say what is missing.
+		if api.Authorize(r, policy.ActionRead, workspace) {
+			httpapi.Write(ctx, rw, http.StatusForbidden, codersdk.Response{
+				Message: "Reading the state of a workspace build requires permission to connect to the workspace.",
+			})
+			return
+		}
 		httpapi.ResourceNotFound(rw)
 		return
 	}
