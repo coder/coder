@@ -260,6 +260,7 @@ type htmlState struct {
 	// Below are HTML escaped JSON strings of the respective structs.
 	ApplicationName string
 	LogoURL         string
+	SquareLogoURL   string
 
 	BuildInfo      string
 	User           string
@@ -410,6 +411,7 @@ func (h *Handler) renderHTMLWithState(r *http.Request, filePath string, state ht
 		cfg, _ = af.Fetch(ctx)
 		state.ApplicationName = html.EscapeString(applicationNameOrDefault(cfg))
 		state.LogoURL = html.EscapeString(cfg.LogoURL)
+		state.SquareLogoURL = html.EscapeString(cfg.SquareLogoURL)
 		return execTmpl(tmpl, state)
 	}
 
@@ -502,6 +504,7 @@ func (h *Handler) populateHTMLState(
 				state.Appearance = html.EscapeString(string(appr))
 				state.ApplicationName = html.EscapeString(applicationNameOrDefault(cfg))
 				state.LogoURL = html.EscapeString(cfg.LogoURL)
+				state.SquareLogoURL = html.EscapeString(cfg.SquareLogoURL)
 			}
 		}
 	})

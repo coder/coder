@@ -50,6 +50,13 @@ ON CONFLICT (key) DO UPDATE SET value = $1 WHERE site_configs.key = 'logo_url';
 -- name: GetLogoURL :one
 SELECT value FROM site_configs WHERE key = 'logo_url';
 
+-- name: UpsertSquareLogoURL :exec
+INSERT INTO site_configs (key, value) VALUES ('square_logo_url', $1)
+ON CONFLICT (key) DO UPDATE SET value = $1 WHERE site_configs.key = 'square_logo_url';
+
+-- name: GetSquareLogoURL :one
+SELECT value FROM site_configs WHERE key = 'square_logo_url';
+
 -- name: UpsertApplicationName :exec
 INSERT INTO site_configs (key, value) VALUES ('application_name', $1)
 ON CONFLICT (key) DO UPDATE SET value = $1 WHERE site_configs.key = 'application_name';

@@ -57,6 +57,7 @@ func TestInjectionAppearanceEscapesMetaAttributes(t *testing.T) {
 
 	const (
 		applicationName = `Coder"><script>alert(1)</script>`
+		squareLogoURL   = `https://example.com/square.png?x=1&y="2"`
 		logoURL         = `https://example.com/logo.png"><img src=x onerror=alert(1)>`
 	)
 
@@ -79,7 +80,9 @@ func TestInjectionAppearanceEscapesMetaAttributes(t *testing.T) {
 
 			siteFS := fstest.MapFS{
 				"index.html": &fstest.MapFile{
-					Data: []byte(`<meta name="application-name" content="{{ .ApplicationName }}" /><meta property="logo-url" content="{{ .LogoURL }}" />`),
+					Data: []byte(`<meta name="application-name" content="{{ .ApplicationName }}" />
+						<meta property="logo-url" content="{{ .LogoURL }}" />
+						<meta property="square-logo-url" content="{{ .SquareLogoURL }}" />`),
 				},
 			}
 			db, _ := dbtestutil.NewDB(t)
@@ -87,6 +90,7 @@ func TestInjectionAppearanceEscapesMetaAttributes(t *testing.T) {
 			fetcher := appearance.Fetcher(staticAppearanceFetcher{cfg: codersdk.AppearanceConfig{
 				ApplicationName: applicationName,
 				LogoURL:         logoURL,
+				SquareLogoURL:   squareLogoURL,
 			}})
 			appearanceFetcher.Store(&fetcher)
 			handler, err := site.New(&site.Options{
@@ -114,6 +118,7 @@ func TestInjectionAppearanceEscapesMetaAttributes(t *testing.T) {
 
 			require.True(t, strings.Contains(body, html.EscapeString(applicationName)), "application name must be HTML escaped")
 			require.True(t, strings.Contains(body, html.EscapeString(logoURL)), "logo URL must be HTML escaped")
+			require.Contains(t, body, html.EscapeString(squareLogoURL))
 			require.False(t, strings.Contains(body, applicationName), "raw application name must not be rendered")
 			require.False(t, strings.Contains(body, logoURL), "raw logo URL must not be rendered")
 		})

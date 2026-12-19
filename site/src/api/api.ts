@@ -2667,6 +2667,7 @@ class ApiMethods {
 					application_name: "",
 					docs_url: "",
 					logo_url: "",
+					square_logo_url: "",
 					announcement_banners: [],
 					codernauts_enabled: true,
 					service_banner: {
