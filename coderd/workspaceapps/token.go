@@ -27,6 +27,14 @@ type SignedToken struct {
 	AgentID      uuid.UUID             `json:"agent_id"`
 	AppURL       string                `json:"app_url"`
 	CORSBehavior codersdk.CORSBehavior `json:"cors_behavior"`
+	// SharingLevel is the sharing level the app was authorized with. It's
+	// empty when an older coderd issued the token, and callers must then
+	// treat the app as non-public and apply their most restrictive handling.
+	SharingLevel codersdk.WorkspaceAppSharingLevel `json:"sharing_level,omitempty"`
+	// AllowCrossOriginRequests carries coderd's
+	// --dangerous-allow-cross-origin-app-requests setting, so workspace
+	// proxies apply it without their own configuration.
+	AllowCrossOriginRequests bool `json:"allow_cross_origin_requests,omitempty"`
 }
 
 // MatchesRequest returns true if the token matches the request. Any token that

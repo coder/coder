@@ -909,6 +909,201 @@ func Run(t *testing.T, appHostIsPrimary bool, factory DeploymentFactory) {
 		}
 	})
 
+	// Writes and WebSockets from origins the app's owner doesn't control
+	// never reach a non-public app.
+	t.Run("CrossOriginRequests", func(t *testing.T) {
+		t.Parallel()
+
+		echoHandler := http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+			if r.Header.Get("Upgrade") == "" {
+				_, err := rw.Write([]byte(proxyTestAppBody))
+				assert.NoError(t, err)
+				return
+			}
+			// Coder checks the origin, so the app accepts any.
+			conn, err := websocket.Accept(rw, r, &websocket.AcceptOptions{InsecureSkipVerify: true})
+			if !assert.NoError(t, err) {
+				return
+			}
+			typ, msg, err := conn.Read(r.Context())
+			if !assert.NoError(t, err) {
+				return
+			}
+			assert.NoError(t, conn.Write(r.Context(), typ, msg))
+			// The client closes the connection after reading the echo.
+			_, _, err = conn.Read(r.Context())
+			assert.Equal(t, websocket.StatusNormalClosure, websocket.CloseStatus(err))
+		})
+
+		originOf := func(u *url.URL) string {
+			return u.Scheme + "://" + u.Host
+		}
+		// otherOwnersOrigin is the origin an app of another user would have.
+		otherOwnersOrigin := func(details *Details) string {
+			app := details.Apps.Owner
+			app.Username = "other-user"
+			return originOf(details.SubdomainAppURL(app))
+		}
+		post := func(t *testing.T, client *codersdk.Client, u *url.URL, origin string) (int, string) {
+			t.Helper()
+			ctx := testutil.Context(t, testutil.WaitLong)
+			resp, err := requestWithRetries(ctx, t, client, http.MethodPost, u.String(), nil, func(r *http.Request) {
+				if origin != "" {
+					r.Header.Set("Origin", origin)
+				}
+			})
+			require.NoError(t, err)
+			defer resp.Body.Close()
+			body, err := io.ReadAll(resp.Body)
+			require.NoError(t, err)
+			if resp.StatusCode == http.StatusForbidden {
+				require.Empty(t, resp.Header.Get("Access-Control-Allow-Origin"))
+				if origin != "" {
+					require.NotContains(t, string(body), origin)
+				}
+			}
+			return resp.StatusCode, string(body)
+		}
+
+		appDetails := setupProxyTest(t, &DeploymentOptions{handler: echoHandler})
+
+		for _, tc := range []struct {
+			name   string
+			url    func(*Details) *url.URL
+			origin func(*Details) string
+			want   int
+		}{
+			{
+				name:   "Subdomain/OtherOwner",
+				url:    func(d *Details) *url.URL { return d.SubdomainAppURL(d.Apps.Owner) },
+				origin: otherOwnersOrigin,
+				want:   http.StatusForbidden,
+			},
+			{
+				name:   "Subdomain/SameHost",
+				url:    func(d *Details) *url.URL { return d.SubdomainAppURL(d.Apps.Owner) },
+				origin: func(d *Details) string { return originOf(d.SubdomainAppURL(d.Apps.Owner)) },
+				want:   http.StatusOK,
+			},
+			{
+				name:   "Subdomain/SameOwner",
+				url:    func(d *Details) *url.URL { return d.SubdomainAppURL(d.Apps.Owner) },
+				origin: func(d *Details) string { return originOf(d.SubdomainAppURL(d.Apps.Authenticated)) },
+				want:   http.StatusOK,
+			},
+			{
+				name:   "Subdomain/NoOrigin",
+				url:    func(d *Details) *url.URL { return d.SubdomainAppURL(d.Apps.Owner) },
+				origin: func(*Details) string { return "" },
+				want:   http.StatusOK,
+			},
+			{
+				name:   "Subdomain/Public",
+				url:    func(d *Details) *url.URL { return d.SubdomainAppURL(d.Apps.Public) },
+				origin: otherOwnersOrigin,
+				want:   http.StatusOK,
+			},
+			{
+				name:   "Subdomain/AuthenticatedApp/OtherOwner",
+				url:    func(d *Details) *url.URL { return d.SubdomainAppURL(d.Apps.Authenticated) },
+				origin: otherOwnersOrigin,
+				want:   http.StatusForbidden,
+			},
+			{
+				// A path app shares its host with the dashboard or the
+				// proxy, so even the owner's subdomain apps are another
+				// origin.
+				name:   "Path/OwnersAppHost",
+				url:    func(d *Details) *url.URL { return d.PathAppURL(d.Apps.Owner) },
+				origin: func(d *Details) string { return originOf(d.SubdomainAppURL(d.Apps.Owner)) },
+				want:   http.StatusForbidden,
+			},
+			{
+				name: "Path/OwnersAppHostByID",
+				url:  func(d *Details) *url.URL { return d.PathAppURL(d.Apps.Owner) },
+				origin: func(d *Details) string {
+					app := d.Apps.Owner
+					app.Username = d.Me.ID.String()
+					return originOf(d.SubdomainAppURL(app))
+				},
+				want: http.StatusForbidden,
+			},
+			{
+				// Path app sharing is off, so the public level doesn't
+				// apply to path apps.
+				name:   "Path/PublicAppSharingDisabled",
+				url:    func(d *Details) *url.URL { return d.PathAppURL(d.Apps.Public) },
+				origin: otherOwnersOrigin,
+				want:   http.StatusForbidden,
+			},
+			{
+				name:   "Path/SameHost",
+				url:    func(d *Details) *url.URL { return d.PathAppURL(d.Apps.Owner) },
+				origin: func(d *Details) string { return originOf(d.PathAppBaseURL) },
+				want:   http.StatusOK,
+			},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				origin := tc.origin(appDetails)
+				status, body := post(t, appDetails.AppClient(t), tc.url(appDetails), origin)
+				require.Equal(t, tc.want, status, body)
+				if tc.want == http.StatusOK {
+					require.Equal(t, proxyTestAppBody, body)
+				}
+			})
+		}
+
+		t.Run("WebSocket", func(t *testing.T) {
+			t.Parallel()
+			client := appDetails.AppClient(t)
+			u := appDetails.SubdomainAppURL(appDetails.Apps.Owner)
+			// Wait for the app to be reachable before dialing.
+			status, body := post(t, client, u, "")
+			require.Equal(t, http.StatusOK, status, body)
+
+			dial := func(ctx context.Context, origin string) (*websocket.Conn, *http.Response, error) {
+				return websocket.Dial(ctx, u.String(), &websocket.DialOptions{
+					HTTPClient: client.HTTPClient,
+					HTTPHeader: http.Header{
+						codersdk.SessionTokenHeader: {client.SessionToken()},
+						"Origin":                    {origin},
+					},
+				})
+			}
+
+			t.Run("OtherOwner", func(t *testing.T) {
+				t.Parallel()
+				ctx := testutil.Context(t, testutil.WaitLong)
+				//nolint:bodyclose // The websocket owns the response body.
+				_, resp, err := dial(ctx, otherOwnersOrigin(appDetails))
+				require.Error(t, err)
+				require.NotNil(t, resp)
+				require.Equal(t, http.StatusForbidden, resp.StatusCode)
+			})
+
+			t.Run("SameHost", func(t *testing.T) {
+				t.Parallel()
+				ctx := testutil.Context(t, testutil.WaitLong)
+				//nolint:bodyclose // The websocket owns the response body.
+				conn, _, err := dial(ctx, originOf(u))
+				require.NoError(t, err)
+				defer conn.Close(websocket.StatusNormalClosure, "")
+				require.NoError(t, conn.Write(ctx, websocket.MessageText, []byte("ping")))
+				_, msg, err := conn.Read(ctx)
+				require.NoError(t, err)
+				require.Equal(t, "ping", string(msg))
+			})
+		})
+
+		t.Run("DangerousAllowCrossOriginAppRequests", func(t *testing.T) {
+			t.Parallel()
+			details := setupProxyTest(t, &DeploymentOptions{DangerousAllowCrossOriginAppRequests: true})
+			status, body := post(t, details.AppClient(t), details.SubdomainAppURL(details.Apps.Owner), otherOwnersOrigin(details))
+			require.Equal(t, http.StatusOK, status, body)
+		})
+	})
+
 	t.Run("WorkspaceApplicationAuth", func(t *testing.T) {
 		t.Parallel()
 

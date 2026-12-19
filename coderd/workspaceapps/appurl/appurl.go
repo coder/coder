@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/google/uuid"
 	"golang.org/x/xerrors"
 )
 
@@ -246,6 +247,53 @@ func HostnamesMatch(a, b string) bool {
 	}
 
 	return strings.EqualFold(aHost, bHost)
+}
+
+// ParseOrigin parses origin, an Origin header value, and reports whether it
+// is an http or https origin with a host and nothing else: no userinfo, path,
+// query, or fragment.
+func ParseOrigin(origin string) (*url.URL, bool) {
+	originURL, err := url.Parse(origin)
+	if err != nil || (originURL.Scheme != "http" && originURL.Scheme != "https") || originURL.Host == "" {
+		return nil, false
+	}
+	if origin != originURL.Scheme+"://"+originURL.Host {
+		return nil, false
+	}
+	return originURL, true
+}
+
+// OriginOwnedBy reports whether origin, an Origin header value that
+// ParseOrigin accepts, is a subdomain app host under pattern whose owner is
+// username. Usernames compare case-insensitively, as they do in the
+// database. When ownerID is set, a host that names its owner by ID also
+// matches. A username that is itself an ID only matches hosts that use that
+// ID. Preview hosts never match, because previews are kept apart from the
+// owner's other apps.
+func OriginOwnedBy(pattern *regexp.Regexp, origin, username string, ownerID uuid.UUID) bool {
+	if pattern == nil {
+		return false
+	}
+	originURL, ok := ParseOrigin(origin)
+	if !ok {
+		return false
+	}
+	subdomain, ok := ExecuteHostnamePattern(pattern, strings.ToLower(originURL.Host))
+	if !ok {
+		return false
+	}
+	originApp, err := ParseSubdomainAppURL(subdomain)
+	if err != nil {
+		return false
+	}
+	if _, ok := ParsePreviewSlug(originApp.AppSlugOrPort); ok {
+		return false
+	}
+	if strings.EqualFold(originApp.Username, username) {
+		return true
+	}
+	id, err := uuid.Parse(originApp.Username)
+	return err == nil && ownerID != uuid.Nil && id == ownerID
 }
 
 // CompileHostnamePattern compiles a hostname pattern into a regular expression.

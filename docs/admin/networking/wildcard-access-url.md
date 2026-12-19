@@ -14,9 +14,10 @@ While optional for basic SSH usage, this feature becomes essential when teams ne
 - **Enables port access**:
   Each application gets a unique subdomain with [port support](../../workspaces/workspace-access/port-forwarding.md#dashboard) (for example, `8080--main--myworkspace--john.coder.example.com`).
 - **Enhanced security**:
-  Applications run in isolated subdomains with separate browser security contexts and prevents access to the Coder API from malicious JavaScript
+  Each application runs on its own subdomain, a separate browser origin, so malicious JavaScript in an application can't call the Coder API.
+  Coder also limits which origins can send state-changing and WebSocket requests to non-public applications, as described in [Requests from other origins](./port-forwarding.md#requests-from-other-origins).
 - **Better compatibility**:
-  Most applications are designed to work at the root of a hostname rather than at a subpath, making subdomain access more reliable
+  Most applications are designed to work at the root of a hostname rather than at a subpath, making subdomain access more reliable.
 
 ### Applications that require subdomain access
 
