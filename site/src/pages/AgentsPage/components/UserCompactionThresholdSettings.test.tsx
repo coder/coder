@@ -102,27 +102,35 @@ describe("UserCompactionThresholdSettings", () => {
 		expect(unloadIsBlocked()).toBe(false);
 	});
 
-	it.each([65, 42])(
-		"pauses a pending save while dragging and saves the released value of %i",
-		async (value) => {
+	it.each([
+		{ x: 65, end: "release", expected: 65 },
+		{ x: 42, end: "release", expected: 42 },
+		{ x: 42, end: "filter", expected: 65 },
+	])(
+		"pauses a pending save while dragging to $x and saves $expected after $end",
+		async ({ x, end, expected }) => {
 			vi.mocked(HTMLElement.prototype.hasPointerCapture).mockReturnValue(true);
 			vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(
 				new DOMRect(0, 0, 100, 20),
 			);
-			const { user, typeThreshold, onSaveThreshold } = setup();
+			const { user, router, typeThreshold, onSaveThreshold } = setup();
 			await typeThreshold(/First model/, "65");
 			const slider = screen.getByRole("slider", { name: /First model/ });
 			await user.pointer([
 				{ target: slider, keys: "[MouseLeft>]", coords: { x: 65 } },
-				{ target: slider, coords: { x: value } },
+				{ target: slider, coords: { x } },
 			]);
 			await advance(2000);
 			expect(onSaveThreshold).not.toHaveBeenCalled();
-			await user.pointer({ target: slider, keys: "[/MouseLeft]" });
+			if (end === "filter") {
+				await act(() => router.navigate("?filter=second"));
+			} else {
+				await user.pointer({ target: slider, keys: "[/MouseLeft]" });
+			}
 			await advance();
 			expect(onSaveThreshold).toHaveBeenCalledExactlyOnceWith(
 				mockFirstModel.id,
-				value,
+				expected,
 			);
 		},
 	);

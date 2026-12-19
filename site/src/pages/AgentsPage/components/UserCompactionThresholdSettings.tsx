@@ -62,19 +62,24 @@ export const UserCompactionThresholdSettings: React.FC<
 		thresholds?.map((t) => [t.model_config_id, t.threshold_percent]),
 	);
 	const [edits, setEdits] = useState(new Map<string, Edit>());
-	const dragging = useRef(new Set<string>());
+	// Each held slider has an entry. Only a queued edit restarts the timer on release.
+	const drags = useRef(new Map<string, boolean>());
 	const unsavedChanges = useUnsavedChangesPrompt(edits.size > 0);
 	const settingsRef = useRef<HTMLDivElement>(null);
 
-	const updateEdit = (id: string, edit?: Edit) =>
+	const updateEdit = (id: string, edit?: Edit) => {
+		if (drags.current.has(id)) {
+			drags.current.set(id, edit?.status === "queued");
+		}
 		setEdits((current) => {
 			const next = new Map(current);
 			if (edit) next.set(id, edit);
 			else next.delete(id);
 			return next;
 		});
+	};
 
-	const save = async (id: string, { name, value }: ThresholdChange) => {
+	const save = async ([id, { name, value }]: [string, Edit]) => {
 		if (value === (overrides.get(id) ?? null)) {
 			updateEdit(id);
 			return;
@@ -99,11 +104,9 @@ export const UserCompactionThresholdSettings: React.FC<
 	const { debounced: schedule, cancelDebounce } = useDebouncedFunction(
 		async () => {
 			const pending = [...edits].filter(
-				([id, edit]) => edit.status === "queued" && !dragging.current.has(id),
+				([id, edit]) => edit.status === "queued" && !drags.current.has(id),
 			);
-			const results = await Promise.all(
-				pending.map(([id, edit]) => save(id, edit)),
-			);
+			const results = await Promise.all(pending.map(save));
 			const saved = results.filter((message) => message !== undefined);
 			if (saved.length) {
 				toast.success("Compaction settings saved", {
@@ -115,7 +118,7 @@ export const UserCompactionThresholdSettings: React.FC<
 		1500,
 	);
 	useEffect(() => {
-		const active = dragging.current;
+		const active = drags.current;
 		return () => {
 			// Row cleanup must not restart auto-save after the page unmounts.
 			active.clear();
@@ -124,9 +127,11 @@ export const UserCompactionThresholdSettings: React.FC<
 	}, [cancelDebounce]);
 
 	const pause = (id: string) => {
-		dragging.current.add(id);
+		const active = drags.current;
+		active.set(id, edits.get(id)?.status === "queued");
 		return () => {
-			if (dragging.current.delete(id)) schedule();
+			if (active.get(id)) schedule();
+			active.delete(id);
 		};
 	};
 	const setDraft = (id: string, change: ThresholdChange | undefined) => {
@@ -198,7 +203,6 @@ export const UserCompactionThresholdSettings: React.FC<
 								key={id}
 								row={row}
 								override={edit ? edit.value : overrides.get(id)}
-								isQueued={edit?.status === "queued"}
 								isSaving={edit?.status === "saving"}
 								onChange={setDraft}
 								onPause={pause}

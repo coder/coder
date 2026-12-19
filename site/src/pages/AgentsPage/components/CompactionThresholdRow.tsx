@@ -162,7 +162,6 @@ export type ThresholdChange = { name: string; value: number | null };
 type RowProps = {
 	row: CompactionModel;
 	override: number | null | undefined;
-	isQueued: boolean;
 	isSaving: boolean;
 	/** An incomplete entry cancels the draft with undefined. */
 	onChange: (id: string, change: ThresholdChange | undefined) => void;
@@ -170,11 +169,10 @@ type RowProps = {
 };
 
 const thresholdState = (props: RowProps, drag: number | undefined) => {
-	const { row, override, isQueued, onChange } = props;
+	const { row, override, onChange } = props;
 	const { id, compression_threshold: defaultPercent } = row.model;
 	return {
 		percent: drag ?? override ?? defaultPercent,
-		held: drag !== undefined && isQueued,
 		hasOverride: drag === undefined && typeof override === "number",
 		update: (percent: number | null) => {
 			if (percent === null) return onChange(id, undefined);
@@ -196,15 +194,20 @@ export const CompactionThresholdRow: React.FC<RowProps> = (props) => {
 	const [input, setInput] = useState<{ text?: string; delay: number }>({
 		delay: 0,
 	});
-	const { percent, held, hasOverride, update } = thresholdState(props, drag);
+	const { percent, hasOverride, update } = thresholdState(props, drag);
 	const invalid = Boolean(input.text);
 	const value = useDebouncedValue(percent, input.delay);
 	const off = value === compactionDisabledThresholdPercent;
 	const showReset = value !== defaultPercent || hasOverride;
 	const finishInput = () => setInput({ delay: 0 });
-	const finishDrag = () => setDrag(undefined);
-	// Radix skips the commit on unchanged drags. Resume even if the row unmounts.
-	useEffect(() => (held ? onPause(id) : undefined), [held, id, onPause]);
+	const resumeSave = useRef<(() => void) | undefined>(undefined);
+	const finishDrag = () => {
+		setDrag(undefined);
+		resumeSave.current?.();
+		resumeSave.current = undefined;
+	};
+	// Filtering out a held slider removes it before pointerup.
+	useEffect(() => () => resumeSave.current?.(), []);
 	return (
 		<li
 			className={cn(
@@ -237,7 +240,9 @@ export const CompactionThresholdRow: React.FC<RowProps> = (props) => {
 							"border-transparent bg-current focus-visible:ring-2 focus-visible:ring-content-link focus-visible:ring-offset-2",
 					}}
 					onPointerDown={() => {
-						if (!isSaving) setDrag(percent);
+						if (isSaving) return;
+						setDrag(percent);
+						resumeSave.current = onPause(id);
 					}}
 					onPointerUp={finishDrag}
 					onPointerCancel={finishDrag}
