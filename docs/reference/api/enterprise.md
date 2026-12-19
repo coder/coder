@@ -405,6 +405,7 @@ The application name, logo URL, and announcement banners are empty unless the li
     "enabled": true,
     "message": "string"
   },
+  "square_logo_url": "string",
   "support_links": [
     {
       "icon": "bug",
@@ -460,7 +461,8 @@ The application name, logo URL, and announcement banners take effect only when t
     "background_color": "string",
     "enabled": true,
     "message": "string"
-  }
+  },
+  "square_logo_url": "string"
 }
 ```
 
@@ -490,7 +492,8 @@ The application name, logo URL, and announcement banners take effect only when t
     "background_color": "string",
     "enabled": true,
     "message": "string"
-  }
+  },
+  "square_logo_url": "string"
 }
 ```
 

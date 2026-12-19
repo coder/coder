@@ -42,6 +42,7 @@ func TestCustomLogoAndCompanyName(t *testing.T) {
 	uac := codersdk.UpdateAppearanceConfig{
 		ApplicationName: "ACME Ltd",
 		LogoURL:         "http://logo-url/file.png",
+		SquareLogoURL:   "http://logo-url/square.png",
 	}
 
 	err := adminClient.UpdateAppearance(ctx, uac)
@@ -53,6 +54,7 @@ func TestCustomLogoAndCompanyName(t *testing.T) {
 
 	require.Equal(t, uac.ApplicationName, got.ApplicationName)
 	require.Equal(t, uac.LogoURL, got.LogoURL)
+	require.Equal(t, uac.SquareLogoURL, got.SquareLogoURL)
 }
 
 func TestCodernautsEnabled(t *testing.T) {

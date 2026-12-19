@@ -2093,6 +2093,11 @@ export interface AppPreviewWatchEvent {
 export interface AppearanceConfig {
 	readonly application_name: string;
 	readonly logo_url: string;
+	/**
+	 * Logo for compact layouts such as the Coder Agents sidebar.
+	 * When empty, these layouts use logo_url.
+	 */
+	readonly square_logo_url: string;
 	readonly docs_url: string;
 	/**
 	 * @deprecated ServiceBanner has been replaced by AnnouncementBanners.
@@ -12081,6 +12086,11 @@ export interface UpdateAdvisorConfigRequest {
 export interface UpdateAppearanceConfig {
 	readonly application_name: string;
 	readonly logo_url: string;
+	/**
+	 * Logo for compact layouts such as the Coder Agents sidebar.
+	 * When empty, these layouts use logo_url.
+	 */
+	readonly square_logo_url: string;
 	/**
 	 * @deprecated ServiceBanner has been replaced by AnnouncementBanners.
 	 */

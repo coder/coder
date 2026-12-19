@@ -521,9 +521,9 @@ export const ChatsPanel: React.FC<ChatsPanelProps> = ({
 				className="hidden px-2 pt-1 pb-1.5 sm:flex sm:flex-col sm:gap-0.5"
 			>
 				<div className="flex items-center justify-between mb-2 ml-2.5">
-					<div className="flex items-center gap-2">
-						<NavLink to="/workspaces" className="inline-flex">
-							<ProductLogo className="size-6" />
+					<div className="flex min-w-0 items-center gap-2">
+						<NavLink to="/workspaces" className="inline-flex min-w-0">
+							<ProductLogo compact className="min-w-0" />
 						</NavLink>
 						<SectionSwitcher />
 					</div>

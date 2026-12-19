@@ -21,8 +21,11 @@ The default is Coder.
 
 ## Logo URL
 
-Specify a custom URL for your enterprise's logo to be displayed on the sign in page and in the top left corner of the dashboard.
-The default is the Coder logo.
+Set **Logo URL** to your horizontal logo for the sign-in page and dashboard.
+For the Coder Agents sidebar and mobile header, set **Square logo URL** to a square image.
+
+If you set only one URL, Coder uses that logo in both layouts.
+If you leave both fields empty, Coder shows the Coder logo.
 
 ## Announcement Banners
 

@@ -6489,6 +6489,21 @@ func (mr *MockStoreMockRecorder) GetScriptOrderTelemetrySummary(ctx any) *gomock
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetScriptOrderTelemetrySummary", reflect.TypeOf((*MockStore)(nil).GetScriptOrderTelemetrySummary), ctx)
 }
 
+// GetSquareLogoURL mocks base method.
+func (m *MockStore) GetSquareLogoURL(ctx context.Context) (string, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetSquareLogoURL", ctx)
+	ret0, _ := ret[0].(string)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetSquareLogoURL indicates an expected call of GetSquareLogoURL.
+func (mr *MockStoreMockRecorder) GetSquareLogoURL(ctx any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetSquareLogoURL", reflect.TypeOf((*MockStore)(nil).GetSquareLogoURL), ctx)
+}
+
 // GetStaleChats mocks base method.
 func (m *MockStore) GetStaleChats(ctx context.Context, staleThreshold time.Time) ([]database.Chat, error) {
 	m.ctrl.T.Helper()
@@ -14258,6 +14273,20 @@ func (m *MockStore) UpsertRuntimeConfig(ctx context.Context, arg database.Upsert
 func (mr *MockStoreMockRecorder) UpsertRuntimeConfig(ctx, arg any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpsertRuntimeConfig", reflect.TypeOf((*MockStore)(nil).UpsertRuntimeConfig), ctx, arg)
+}
+
+// UpsertSquareLogoURL mocks base method.
+func (m *MockStore) UpsertSquareLogoURL(ctx context.Context, value string) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "UpsertSquareLogoURL", ctx, value)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// UpsertSquareLogoURL indicates an expected call of UpsertSquareLogoURL.
+func (mr *MockStoreMockRecorder) UpsertSquareLogoURL(ctx, value any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpsertSquareLogoURL", reflect.TypeOf((*MockStore)(nil).UpsertSquareLogoURL), ctx, value)
 }
 
 // UpsertTailnetCoordinator mocks base method.
