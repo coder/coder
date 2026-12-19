@@ -187,7 +187,11 @@ export const AgentRow: React.FC<AgentRowProps> = ({
 	const [userShowLogs, setUserShowLogs] = useState<boolean>();
 	const showLogs = userShowLogs ?? defaultShowLogs;
 
-	const agentLogs = useAgentLogs({ agentId: agent.id, enabled: showLogs });
+	const agentLogs = useAgentLogs({
+		agentId: agent.id,
+		workspaceId: workspace.id,
+		enabled: showLogs,
+	});
 
 	const devcontainers = useAgentContainers(agent);
 

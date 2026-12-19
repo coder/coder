@@ -4,6 +4,7 @@ export type BrowserWebSocketInit = Readonly<{
 	serverProtocols?: string | string[];
 	searchParams?: Record<string, string> | URLSearchParams;
 	binaryType?: BinaryType;
+	onText?: (text: string) => void;
 	websocketInit?: (url: string, protocols?: string | string[]) => WebSocket;
 	location?: Pick<Location, "protocol" | "host">;
 }>;
@@ -14,6 +15,7 @@ export function openBrowserWebSocket({
 	searchParams,
 	serverProtocols,
 	binaryType = "blob",
+	onText,
 	location = window.location,
 	websocketInit = (url, protocols) => new WebSocket(url, protocols),
 }: BrowserWebSocketInit): WebSocket {
@@ -32,5 +34,10 @@ export function openBrowserWebSocket({
 		serverProtocols,
 	);
 	socket.binaryType = binaryType;
+	if (onText) {
+		socket.addEventListener("message", (event: MessageEvent<string>) =>
+			onText(event.data),
+		);
+	}
 	return socket;
 }

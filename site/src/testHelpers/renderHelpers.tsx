@@ -3,7 +3,7 @@ import {
 	render as testingLibraryRender,
 	waitFor,
 } from "@testing-library/react";
-import { QueryClient } from "react-query";
+import { QueryClient, QueryClientProvider } from "react-query";
 import {
 	createMemoryRouter,
 	type RouteObject,
@@ -38,6 +38,13 @@ export function createTestQueryClient() {
 			},
 		},
 	});
+}
+
+/** Give a hook an isolated cache that survives rerenders. */
+export function createQueryWrapper(client = createTestQueryClient()) {
+	return ({ children }: React.PropsWithChildren) => (
+		<QueryClientProvider client={client}>{children}</QueryClientProvider>
+	);
 }
 
 export const renderWithRouter = (

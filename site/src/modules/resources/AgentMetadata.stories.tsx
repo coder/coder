@@ -1,4 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
+import { screen, userEvent } from "storybook/test";
 import type {
 	WorkspaceAgentMetadataDescription,
 	WorkspaceAgentMetadataResult,
@@ -107,3 +108,27 @@ const Example: Story = {
 };
 
 export { Example as AgentMetadata };
+
+/** The initial connection has not yet delivered a snapshot or failed. */
+export const Loading: Story = {
+	args: { metadata: undefined },
+};
+
+/** Retained periodic metrics are stale until the next snapshot arrives. */
+export const Reconnecting: Story = {
+	args: { ...Example.args, reconnecting: true },
+};
+
+/** Keyboard users can inspect the stale reading without hovering. */
+export const StaleReadingFocused: Story = {
+	args: Reconnecting.args,
+	play: async () => {
+		await userEvent.tab();
+		await screen.findByRole("tooltip");
+	},
+};
+
+/** A rollout can interrupt the initial handshake before any metrics arrive. */
+export const ReconnectingBeforeFirstSnapshot: Story = {
+	args: { metadata: undefined, reconnecting: true },
+};

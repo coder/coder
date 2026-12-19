@@ -1,9 +1,9 @@
 import { cn } from "cn";
 import dayjs from "dayjs";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { watchAgentMetadata } from "#/api/api";
+import { browserStreams } from "#/api/api";
+import { getErrorMessage } from "#/api/errors";
 import type {
-	ServerSentEvent,
 	WorkspaceAgent,
 	WorkspaceAgentMetadata,
 } from "#/api/typesGenerated";
@@ -14,24 +14,38 @@ import {
 	TooltipContent,
 	TooltipTrigger,
 } from "#/components/Tooltip/Tooltip";
-import type { OneWayWebSocket } from "#/utils/OneWayWebSocket";
 
 type ItemStatus = "stale" | "valid" | "loading";
 
 type AgentMetadataViewProps = {
-	metadata: WorkspaceAgentMetadata[];
+	metadata: WorkspaceAgentMetadata[] | undefined;
+	reconnecting?: boolean;
 };
 
 export const AgentMetadataView: React.FC<AgentMetadataViewProps> = ({
 	metadata,
+	reconnecting = false,
 }) => {
-	if (metadata.length === 0) {
-		return null;
-	}
 	return (
-		<section className="flex items-baseline flex-wrap gap-8 gap-y-4">
-			{metadata.map((m) => (
-				<MetadataItem key={m.description.key} item={m} />
+		<section
+			className={cn(
+				"flex items-baseline flex-wrap gap-8 gap-y-4",
+				metadata?.length === 0 && !reconnecting && "sr-only",
+			)}
+		>
+			<span
+				role="status"
+				className="text-xs text-content-secondary empty:sr-only"
+			>
+				{reconnecting && "Reconnecting to agent metadata…"}
+			</span>
+			{metadata === undefined && !reconnecting && <AgentMetadataSkeleton />}
+			{metadata?.map((m) => (
+				<MetadataItem
+					key={m.description.key}
+					item={m}
+					reconnecting={reconnecting}
+				/>
 			))}
 		</section>
 	);
@@ -42,93 +56,44 @@ type AgentMetadataProps = {
 	initialMetadata?: WorkspaceAgentMetadata[];
 };
 
-const maxSocketErrorRetryCount = 3;
-
 export const AgentMetadata: React.FC<AgentMetadataProps> = ({
 	agent,
 	initialMetadata,
 }) => {
-	const [activeMetadata, setActiveMetadata] = useState(initialMetadata);
+	if (initialMetadata !== undefined) {
+		return <AgentMetadataView metadata={initialMetadata} />;
+	}
+	return <LiveAgentMetadata key={agent.id} agentId={agent.id} />;
+};
+
+type LiveAgentMetadataProps = { agentId: string };
+
+const LiveAgentMetadata: React.FC<LiveAgentMetadataProps> = ({ agentId }) => {
+	const [reconnecting, setReconnecting] = useState(false);
+	const [activeMetadata, setActiveMetadata] =
+		useState<WorkspaceAgentMetadata[]>();
 	useEffect(() => {
-		// This is an unfortunate pitfall with this component's testing setup,
-		// but even though we use the value of initialMetadata as the initial
-		// value of the activeMetadata, we cannot put activeMetadata itself into
-		// the dependency array. If we did, we would destroy and rebuild each
-		// connection every single time a new message comes in from the socket,
-		// because the socket has to be wired up to the state setter
-		if (initialMetadata !== undefined) {
-			return;
-		}
-
-		let timeoutId: number | undefined;
-		let activeSocket: OneWayWebSocket<ServerSentEvent> | null = null;
-		let retries = 0;
-
-		const createNewConnection = () => {
-			const socket = watchAgentMetadata(agent.id);
-			activeSocket = socket;
-
-			socket.addEventListener("error", () => {
-				setActiveMetadata(undefined);
-				window.clearTimeout(timeoutId);
-
-				// The error event is supposed to fire when an error happens
-				// with the connection itself, which implies that the connection
-				// would auto-close. Couldn't find a definitive answer on MDN,
-				// though, so closing it manually just to be safe
-				socket.close();
-				activeSocket = null;
-
-				retries++;
-				if (retries >= maxSocketErrorRetryCount) {
-					toast.error(
-						"Unexpected disconnect while watching metadata changes.",
-						{
-							description: "Please try refreshing the page.",
-						},
-					);
-					return;
-				}
-
-				toast.error("Unexpected disconnect while watching metadata changes.", {
-					description: "Creating new connection...",
-				});
-				timeoutId = window.setTimeout(() => {
-					createNewConnection();
-				}, 3_000);
-			});
-
-			socket.addEventListener("message", (e) => {
-				if (e.parseError) {
+		return browserStreams.watchAgentMetadata(agentId, {
+			retryPolicy: { onRetryScheduled: () => setReconnecting(true) },
+			onError(error) {
+				if (error instanceof Error) {
 					toast.error("Unable to process newest response from server.", {
 						description: "Please try refreshing the page.",
 					});
 					return;
 				}
+				toast.error(getErrorMessage(error, "Unable to load agent metadata."));
+			},
+			onMessage(data) {
+				setActiveMetadata(data);
+				setReconnecting(false);
+			},
+		}).dispose;
+	}, [agentId]);
 
-				const msg = e.parsedMessage;
-				if (msg.type === "data") {
-					setActiveMetadata(msg.data as WorkspaceAgentMetadata[]);
-				}
-			});
-		};
-
-		createNewConnection();
-		return () => {
-			window.clearTimeout(timeoutId);
-			activeSocket?.close();
-		};
-	}, [agent.id, initialMetadata]);
-
-	if (activeMetadata === undefined) {
-		return (
-			<section className="flex items-baseline flex-wrap gap-8 gap-y-4">
-				<AgentMetadataSkeleton />
-			</section>
-		);
-	}
-
-	return <AgentMetadataView metadata={activeMetadata} />;
+	return (
+		<AgentMetadataView metadata={activeMetadata} reconnecting={reconnecting} />
+	);
 };
 
 const AgentMetadataSkeleton: React.FC = () => {
@@ -154,9 +119,10 @@ const AgentMetadataSkeleton: React.FC = () => {
 
 type MetadataItemProps = {
 	item: WorkspaceAgentMetadata;
+	reconnecting: boolean;
 };
 
-const MetadataItem: React.FC<MetadataItemProps> = ({ item }) => {
+const MetadataItem: React.FC<MetadataItemProps> = ({ item, reconnecting }) => {
 	const staleThreshold = Math.max(
 		item.description.interval + item.description.timeout * 2,
 		// In case there is intense backpressure, we give a little bit of slack.
@@ -171,7 +137,10 @@ const MetadataItem: React.FC<MetadataItemProps> = ({ item }) => {
 		// There is a special circumstance for metadata with `interval: 0`. It is
 		// expected that they run once and never again, so never display them as
 		// stale.
-		if (item.result.age > staleThreshold && item.description.interval > 0) {
+		if (
+			(reconnecting || item.result.age > staleThreshold) &&
+			item.description.interval > 0
+		) {
 			return "stale";
 		}
 		return "valid";
@@ -185,11 +154,15 @@ const MetadataItem: React.FC<MetadataItemProps> = ({ item }) => {
 			<Skeleton width={65} height={12} variant="text" className="mt-1.5" />
 		) : status === "stale" ? (
 			<Tooltip>
-				<TooltipTrigger asChild>
-					<StaticWidth className="truncate max-w-64 text-sm text-content-disabled cursor-pointer">
-						{item.result.value}
-					</StaticWidth>
-				</TooltipTrigger>
+				<StaticWidth className="max-w-64">
+					<TooltipTrigger
+						type="button"
+						className="block max-w-full truncate text-sm text-content-secondary cursor-help focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-content-link"
+						aria-label={`${item.description.display_name}: ${item.result.value}`}
+					>
+						{item.result.value || item.description.display_name}
+					</TooltipTrigger>
+				</StaticWidth>
 				<TooltipContent side="bottom">
 					This data is stale and no longer up to date
 				</TooltipContent>

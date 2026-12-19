@@ -7,23 +7,22 @@ import {
 import { isRecord } from "./streamValidation";
 
 /** Resource-specific reads used to distinguish server shutdown from log completion. */
-export type LogRecovery<T> = {
+type LogRecovery<T> = {
 	isActive: (id: string, signal: AbortSignal) => Promise<boolean>;
 	fetchFinalLogs: (id: string, signal: AbortSignal) => Promise<readonly T[]>;
-	isPermanentError?: (error: unknown) => boolean;
 };
 
 /** Follow entries strictly after the supplied ID. Completion includes the final read. */
-export type FollowLogsOptions<T> = SubscriptionOptions & {
-	after?: number;
-	onLogs: (logs: T[]) => void;
-	onError: (error: unknown) => void;
-	onDone?: () => void;
-};
+export type FollowLogsOptions<T> = SubscriptionOptions &
+	LogRecovery<T> & {
+		after?: number;
+		onLogs: (logs: T[]) => void;
+		onError: (error: unknown) => void;
+		onDone?: () => void;
+	};
 
 type LogStream<T> = {
 	id: string;
-	recovery: LogRecovery<T>;
 	initialAfter: number;
 	isLog: (value: unknown) => value is T;
 	connect: (
@@ -46,9 +45,16 @@ export function followLogs<T extends { id: number }>(
 	options: FollowLogsOptions<T>,
 	stream: LogStream<T>,
 ): Subscription {
-	const { id, recovery, initialAfter, connect, isLog } = stream;
-	const { isPermanentError = isPermanentHttpError } = recovery;
-	const { retryPolicy, onStateChange, onLogs, onDone, onError } = options;
+	const { id, initialAfter, connect, isLog } = stream;
+	const {
+		isActive,
+		fetchFinalLogs,
+		retryPolicy,
+		onStateChange,
+		onLogs,
+		onDone,
+		onError,
+	} = options;
 	let lastSeenId = initialAfter;
 	let phase: "streaming" | "reconciling" | "completed" = "streaming";
 	const seen = new Set<number>();
@@ -70,7 +76,7 @@ export function followLogs<T extends { id: number }>(
 	}
 
 	async function reconcileFinalLogs(signal: AbortSignal) {
-		const logs = await recovery.fetchFinalLogs(id, signal);
+		const logs = await fetchFinalLogs(id, signal);
 		if (signal.aborted) return null;
 		if (!appendUnseenLogs(logs)) throw new Error("Invalid final logs");
 		if (!signal.aborted) {
@@ -85,7 +91,7 @@ export function followLogs<T extends { id: number }>(
 	async function shouldResumeStream(signal: AbortSignal) {
 		try {
 			if (phase === "streaming") {
-				const active = await recovery.isActive(id, signal);
+				const active = await isActive(id, signal);
 				if (signal.aborted) return false;
 				if (active) return true;
 				phase = "reconciling";
@@ -93,7 +99,7 @@ export function followLogs<T extends { id: number }>(
 			if (phase === "reconciling") await reconcileFinalLogs(signal);
 		} catch (error) {
 			if (signal.aborted) return false;
-			if (!isPermanentError(error)) throw error;
+			if (!isPermanentHttpError(error)) throw error;
 			onError(error);
 		}
 		return false;
@@ -109,7 +115,7 @@ export function followLogs<T extends { id: number }>(
 				: connect(signal, lastSeenId, appendUnseenLogs),
 		async shouldRetry(failure, signal) {
 			if (failure.type === "factory") {
-				if (isPermanentError(failure.error)) {
+				if (isPermanentHttpError(failure.error)) {
 					onError(failure.error);
 					return false;
 				}

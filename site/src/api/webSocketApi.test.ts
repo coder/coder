@@ -7,12 +7,7 @@ import {
 } from "#/testHelpers/entities";
 import { mockWebSocketServer } from "#/testHelpers/websocketServer";
 import { mockTransport } from "#/testHelpers/websockets";
-import {
-	API,
-	SessionTokenCookie,
-	watchBuildLogsByBuildId,
-	watchWorkspaceAgentLogs,
-} from "./api";
+import { buildLogStreams } from "./api";
 import { WebSocketApi } from "./webSocketApi";
 
 afterEach(() => {
@@ -171,23 +166,21 @@ it("normalizes log frames and checks the correct resource before fetching the fi
 	vi.useFakeTimers();
 	const { open, servers } = mockTransport();
 	const isActive = vi.fn(async (id: string) => id === "agent");
-	const client = new WebSocketApi(open, {
-		buildLogs: {
-			isActive,
-			fetchFinalLogs: async () => MockWorkspaceBuildLogs.slice(0, 2),
-		},
-		agentLogs: { isActive, fetchFinalLogs: async () => MockWorkspaceAgentLogs },
-	});
+	const client = new WebSocketApi(open);
 	const builds: typeof MockWorkspaceBuildLogs = [];
 	const agents: typeof MockWorkspaceAgentLogs = [];
 	const onError = vi.fn();
 	const onDone = vi.fn();
 	const buildWatch = client.followWorkspaceBuildLogs("build", {
+		isActive,
+		fetchFinalLogs: async () => MockWorkspaceBuildLogs.slice(0, 2),
 		onLogs: (logs) => builds.push(...logs),
 		onError,
 		onDone,
 	});
 	const agentWatch = client.followWorkspaceAgentLogs("agent", {
+		isActive,
+		fetchFinalLogs: async () => MockWorkspaceAgentLogs,
 		noCompression: true,
 		onLogs: (logs) => agents.push(...logs),
 		onError,
@@ -241,45 +234,28 @@ it("normalizes log frames and checks the correct resource before fetching the fi
 	expect(onError).not.toHaveBeenCalled();
 });
 
-it("uses the current embedded token only for build logs and recovers from malformed frames", async ({
+it("recovers from malformed browser frames without exposing their contents", async ({
 	onTestFinished,
 }) => {
-	const agents = mockWebSocketServer("/api/v2/workspaceagents/agent/logs");
 	const builds = mockWebSocketServer("/api/v2/workspacebuilds/build/logs");
-	const token = vi
-		.spyOn(API, "getSessionToken")
-		.mockReturnValue("test-session");
-	vi.spyOn(navigator, "userAgent", "get").mockReturnValue(
-		"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/16.5 Safari/605.1.15",
-	);
-	const agent = watchWorkspaceAgentLogs("agent", { after: 0 });
-	onTestFinished(() => agent.close());
-	const params = (await agents.connection()).url.searchParams;
-	expect(params.has(SessionTokenCookie)).toBe(false);
-	expect(params.has("no_compression")).toBe(true);
-	const onMessage = vi.fn();
+	const onLogs = vi.fn();
 	const onError = vi.fn();
-	function openBuildLogs() {
-		const socket = watchBuildLogsByBuildId("build", { onMessage, onError });
-		onTestFinished(() => socket.close());
-	}
-	openBuildLogs();
+	onTestFinished(
+		buildLogStreams.followWorkspaceBuildLogs("build", {
+			isActive: async () => true,
+			fetchFinalLogs: async () => [],
+			onLogs,
+			onError,
+		}).dispose,
+	);
 	const server = await builds.connection();
-	expect(server.url.searchParams.get(SessionTokenCookie)).toBe("test-session");
-	server.send("{");
+	server.send("private-log-data");
 	server.send(JSON.stringify(MockWorkspaceBuildLogs[0]));
 	await vi.waitFor(() =>
-		expect(onMessage).toHaveBeenCalledExactlyOnceWith(
-			MockWorkspaceBuildLogs[0],
-		),
+		expect(onLogs).toHaveBeenCalledExactlyOnceWith([MockWorkspaceBuildLogs[0]]),
 	);
 	expect(onError).toHaveBeenCalledOnce();
-	token.mockReturnValue("refreshed-session");
-	openBuildLogs();
-	const refreshed = await builds.connection(1);
-	expect(refreshed.url.searchParams.get(SessionTokenCookie)).toBe(
-		"refreshed-session",
-	);
+	expect(String(onError.mock.calls[0][0])).not.toContain("private-log-data");
 });
 
 it("rejects invalid IDs before retrying and encodes workspace paths", ({
