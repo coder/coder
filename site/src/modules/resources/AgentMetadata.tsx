@@ -1,7 +1,7 @@
 import { cn } from "cn";
 import dayjs from "dayjs";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { workspaceStreams } from "#/api/api";
+import { browserStreams } from "#/api/api";
 import { getErrorMessage } from "#/api/errors";
 import type {
 	WorkspaceAgent,
@@ -73,7 +73,7 @@ const LiveAgentMetadata: React.FC<LiveAgentMetadataProps> = ({ agentId }) => {
 	const [activeMetadata, setActiveMetadata] =
 		useState<WorkspaceAgentMetadata[]>();
 	useEffect(() => {
-		return workspaceStreams.watchAgentMetadata(agentId, {
+		return browserStreams.watchAgentMetadata(agentId, {
 			retryPolicy: { onRetryScheduled: () => setReconnecting(true) },
 			onError(error) {
 				if (error instanceof Error) {

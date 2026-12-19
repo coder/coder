@@ -1,6 +1,6 @@
 import { useEffect } from "react";
 import { useQuery, useQueryClient } from "react-query";
-import { workspaceStreams } from "#/api/api";
+import { browserStreams } from "#/api/api";
 import {
 	workspaceAgentContainers,
 	workspaceAgentContainersKey,
@@ -31,7 +31,7 @@ export function useAgentContainers(
 		}
 
 		const queryKey = workspaceAgentContainersKey(agent.id);
-		return workspaceStreams.watchAgentContainers(agent.id, {
+		return browserStreams.watchAgentContainers(agent.id, {
 			onError: () =>
 				toast.error("Failed to update containers.", {
 					description: "Please try refreshing the page.",

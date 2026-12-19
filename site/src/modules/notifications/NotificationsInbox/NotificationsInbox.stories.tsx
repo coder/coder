@@ -1,5 +1,10 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
+import { useQuery } from "react-query";
 import { expect, fn, userEvent, within } from "storybook/test";
+import {
+	inboxNotifications,
+	inboxNotificationsKey,
+} from "#/api/queries/notifications";
 import { MockNotifications, mockApiError } from "#/testHelpers/entities";
 import { mockInboxWatch, withToaster } from "#/testHelpers/storybook";
 import { NotificationsInbox } from "./NotificationsInbox";
@@ -41,6 +46,33 @@ export const Failure: Story = {
 			});
 		}),
 	},
+};
+
+/** A failed background refresh preserves cached notifications and offers a retry. */
+export const RefreshFailure: Story = {
+	...Failure,
+	parameters: {
+		queries: [
+			{
+				key: inboxNotificationsKey,
+				data: {
+					notifications: MockNotifications,
+					unread_count: 2,
+					hasMore: false,
+				},
+			},
+		],
+	},
+	decorators: [
+		withToaster,
+		(Story, { args }) => {
+			useQuery({
+				...inboxNotifications(args.fetchNotifications),
+				refetchOnMount: "always",
+			});
+			return <Story />;
+		},
+	],
 };
 
 export const MarkAllAsRead: Story = {

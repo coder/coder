@@ -27,6 +27,7 @@ import {
 	OneWayWebSocket,
 	type OneWayWebSocketApi,
 } from "../utils/OneWayWebSocket";
+import type { Subscription } from "../utils/webSocketReconnectController";
 import { encodePathSegment } from "./encodePathSegment";
 import { type FieldError, isApiError } from "./errors";
 import type {
@@ -38,13 +39,7 @@ import type {
 	UsersRequest,
 } from "./typesGenerated";
 import * as TypesGen from "./typesGenerated";
-import {
-	type InboxFilters,
-	inboxWatchRequest,
-	WebSocketApi,
-	type WebSocketTransport,
-	workspaceWatchRequest,
-} from "./webSocketApi";
+import { WebSocketApi, type WebSocketTransport } from "./webSocketApi";
 
 export { encodePathSegment };
 
@@ -53,10 +48,6 @@ export { encodePathSegment };
  * @public
  */
 export const SessionTokenCookie = "coder_session_token";
-
-/** Watch the current workspace and subsequent changes as full workspace snapshots. */
-export const watchWorkspace = (id: string) =>
-	new OneWayWebSocket<TypesGen.ServerSentEvent>(workspaceWatchRequest(id));
 
 /** Open a same-origin stream using the browser session. */
 export const openBrowserStream: WebSocketTransport = ({
@@ -80,8 +71,8 @@ export const openBuildLogStream: WebSocketTransport = ({
 		onText,
 	});
 
-/** Live workspace and agent snapshots authenticated with the browser session. */
-export const workspaceStreams = new WebSocketApi(openBrowserStream);
+/** Managed streams authenticated with the browser session. */
+export const browserStreams = new WebSocketApi(openBrowserStream);
 
 export const watchChat = (
 	chatId: string,
@@ -3121,13 +3112,10 @@ class ApiMethods {
 		return res.data;
 	};
 
-	/** Subscribe to new notifications matching the current inbox filter. */
+	/** Resubscribe to inbox events matching the current inbox filter. */
 	watchInboxNotifications = (
-		filters?: Pick<InboxFilters, "read_status">,
-	): OneWayWebSocketApi<TypesGen.GetInboxNotificationResponse> =>
-		new OneWayWebSocket<TypesGen.GetInboxNotificationResponse>(
-			inboxWatchRequest(filters),
-		);
+		options: Parameters<WebSocketApi["watchInboxNotifications"]>[0],
+	): Subscription => browserStreams.watchInboxNotifications(options);
 
 	getInboxNotifications = async (startingBeforeId?: string) => {
 		const params = new URLSearchParams();

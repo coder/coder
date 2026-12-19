@@ -1,11 +1,10 @@
 import { useEffect, useEffectEvent, useRef } from "react";
 import { useQueryClient } from "react-query";
-import { watchWorkspace } from "#/api/api";
+import { browserStreams } from "#/api/api";
 import { invalidateChatEntity } from "#/api/queries/chats";
 import { workspaceBuildByIdKey } from "#/api/queries/workspaceBuilds";
 import { workspaceByIdKey } from "#/api/queries/workspaces";
 import type * as TypesGen from "#/api/typesGenerated";
-import { createReconnectingWebSocket } from "#/utils/reconnectingWebSocket";
 import {
 	isChatAgentBindingUnresolved,
 	isWatchedWorkspaceViewUnchanged,
@@ -70,31 +69,21 @@ export function useWorkspaceWatch({
 		if (!workspaceId) {
 			return;
 		}
-		return createReconnectingWebSocket({
-			connect() {
-				const socket = watchWorkspace(workspaceId);
-				socket.addEventListener("message", (event) => {
-					if (event.parseError) {
-						return;
-					}
-					if (event.parsedMessage.type === "data") {
-						applyWatchedWorkspaceUpdate(
-							workspaceId,
-							event.parsedMessage.data as TypesGen.Workspace,
-						);
-					}
-				});
-				return socket;
+		const queryKey = workspaceByIdKey(workspaceId);
+		return browserStreams.watchWorkspace(workspaceId, {
+			onStateChange(state) {
+				if (state === "open") {
+					void queryClient.invalidateQueries({ queryKey });
+				}
 			},
-			onOpen() {
-				// Refetch workspace data on reconnection to cover
-				// events missed while disconnected. Also fires on the
-				// initial connection (harmless, may deduplicate with
-				// the in-flight useQuery fetch).
-				void queryClient.invalidateQueries({
-					queryKey: workspaceByIdKey(workspaceId),
-				});
+			onMessage(next) {
+				// The full snapshot supersedes any pending refetch from open.
+				void queryClient.cancelQueries({ queryKey, exact: true });
+				applyWatchedWorkspaceUpdate(workspaceId, next);
 			},
-		});
+			onError() {
+				console.warn("Unable to process workspace update.");
+			},
+		}).dispose;
 	}, [workspaceId, queryClient]);
 }

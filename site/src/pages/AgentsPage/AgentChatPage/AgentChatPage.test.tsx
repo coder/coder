@@ -65,6 +65,7 @@ import { mockWebSocketServer } from "#/testHelpers/websocketServer";
 import {
 	createMockWebSocket,
 	type MockWebSocketServer,
+	mockBrowserStreams,
 } from "#/testHelpers/websockets";
 import { belowLgViewportMediaQuery } from "#/utils/mobile";
 import { OneWayWebSocket } from "#/utils/OneWayWebSocket";
@@ -2053,14 +2054,7 @@ describe("AgentChatPage", () => {
 				snapshot_version: 1,
 			});
 			vi.spyOn(API, "getWorkspace").mockResolvedValue(workspace);
-			vi.spyOn(apiModule, "watchWorkspace").mockImplementation(
-				() =>
-					new OneWayWebSocket({
-						apiRoute: `/api/v2/workspaces/${MockWorkspace.id}/watch-ws`,
-						websocketInit: (url, protocol) =>
-							createMockWebSocket(url, protocol)[0],
-					}),
-			);
+			mockBrowserStreams();
 			const getAddress = vi
 				.spyOn(API.experimental, "getPreviewAddress")
 				.mockResolvedValue(MockPreviewAddressResponse);
