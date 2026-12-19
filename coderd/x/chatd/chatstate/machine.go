@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"time"
 
 	"github.com/google/uuid"
 	"golang.org/x/xerrors"
@@ -31,6 +32,7 @@ type ChatMachine struct {
 	store     database.Store
 	publisher Publisher
 	chatID    uuid.UUID
+	metrics   *Metrics
 }
 
 // NewChatMachine constructs a chat-scoped state machine handle. The
@@ -50,13 +52,24 @@ func NewChatMachine(
 	}
 }
 
+// WithMetrics makes Update record its transactions in metrics. A nil
+// value leaves recording off.
+func (m *ChatMachine) WithMetrics(metrics *Metrics) *ChatMachine {
+	m.metrics = metrics
+	return m
+}
+
 // Tx is the per-transaction handle passed to [ChatMachine.Update]
 // callbacks. A transition validates against its input's Snapshot when
 // set and reads the chat otherwise.
+//
+// The transitions the callback invoked are kept for metrics.
 type Tx struct {
 	ctx    context.Context
 	store  database.Store
 	chatID uuid.UUID
+
+	transitions []Transition
 }
 
 // ChatSnapshot is the locked chat row and its queue state, read by
@@ -131,6 +144,13 @@ func (tx *Tx) readState() (database.Chat, ExecutionState, error) {
 	return chat, ClassifyExecutionState(chat, queue, true), nil
 }
 
+// enter records that the callback invoked transition t, for metrics.
+// Transitions that validate through requireFromAllowed are recorded
+// there; the ones that load state directly call enter themselves.
+func (tx *Tx) enter(t Transition) {
+	tx.transitions = append(tx.transitions, t)
+}
+
 // requireFromAllowed validates t against the transition matrix from
 // snapshot, or from a fresh read when snapshot is nil. Returns that
 // chat and execution state on success, [ErrInvalidState] when the chat
@@ -138,6 +158,7 @@ func (tx *Tx) readState() (database.Chat, ExecutionState, error) {
 // [TransitionReconcileInvalidState], and a typed *TransitionError
 // otherwise.
 func (tx *Tx) requireFromAllowed(t Transition, snapshot *ChatSnapshot) (database.Chat, ExecutionState, error) {
+	tx.enter(t)
 	chat, from, err := tx.loadState(snapshot)
 	if err != nil {
 		return chat, from, err
@@ -198,20 +219,34 @@ func (m *ChatMachine) Update(
 	buffer := NewPublishBuffer(m.publisher)
 	defer buffer.Discard()
 
-	var updated database.Chat
+	// Phase boundaries for metrics: pre_lock is BeginTx (including any wait
+	// for a pooled connection), lock_wait is the lock statement, callback is
+	// everything run while holding the row, commit is COMMIT or ROLLBACK.
+	var (
+		start       = time.Now()
+		lockStart   time.Time
+		lockEnd     time.Time
+		callbackEnd time.Time
+		tx          *Tx
+		updated     database.Chat
+	)
 	err := m.store.InTx(func(store database.Store) error {
+		lockStart = time.Now()
 		locked, err := store.LockChatAndBumpSnapshotVersion(ctx, m.chatID)
+		lockEnd = time.Now()
 		if err != nil {
 			if errors.Is(err, sql.ErrNoRows) {
 				return ErrChatNotFound
 			}
 			return xerrors.Errorf("lock chat and bump snapshot: %w", err)
 		}
+		// Deferred after the lock so a failed lock records no callback phase.
+		defer func() { callbackEnd = time.Now() }()
 		queue, err := LoadQueueState(ctx, store, m.chatID)
 		if err != nil {
 			return xerrors.Errorf("load queue state: %w", err)
 		}
-		tx := &Tx{
+		tx = &Tx{
 			ctx:    ctx,
 			store:  store,
 			chatID: m.chatID,
@@ -247,6 +282,17 @@ func (m *ChatMachine) Update(
 		}
 		return nil
 	}, nil)
+	var transitions []Transition
+	if tx != nil {
+		transitions = tx.transitions
+	}
+	m.metrics.observe(transitions, err, transitionPhases{
+		start:       start,
+		lockStart:   lockStart,
+		lockEnd:     lockEnd,
+		callbackEnd: callbackEnd,
+		end:         time.Now(),
+	})
 	if err != nil {
 		return updated, err
 	}
