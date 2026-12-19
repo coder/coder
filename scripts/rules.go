@@ -515,6 +515,37 @@ func noPTYInAgent(m dsl.Matcher) {
 		Report("The agent and its subpackages should not use pty.Command or pty.CommandContext directly. Consider using an agentexec.Execer instead.")
 }
 
+// noHostEnvInAgent flags direct calls and function-value references (such as
+// os.Expand(s, os.Getenv)) to the listed host env/home/user functions in
+// agent/ outside usershell and tests, so injected EnvInfoer instances are not
+// bypassed. Matches unaliased imports only; indirect host inheritance (such as
+// exec.LookPath or a nil exec.Cmd.Env) is not covered by this rule.
+//
+//nolint:unused,deadcode,varnamelen
+func noHostEnvInAgent(m dsl.Matcher) {
+	m.Import("os")
+	m.Import("os/user")
+	m.Import("syscall")
+	m.Match(
+		`os.Getenv`,
+		`os.LookupEnv`,
+		`os.Environ`,
+		`os.ExpandEnv`,
+		`os.UserHomeDir`,
+		`os.UserConfigDir`,
+		`os.UserCacheDir`,
+		`user.Current`,
+		`syscall.Getenv`,
+		`syscall.Environ`,
+	).
+		Where(
+			m.File().PkgPath.Matches(`^github\.com/coder/coder/v2/agent(/|$)`) &&
+				!m.File().PkgPath.Matches(`^github\.com/coder/coder/v2/agent/usershell(/|$)`) &&
+				!m.File().Name.Matches(`_test\.go$`),
+		).
+		Report("The agent and its subpackages should resolve the user's environment, home directory, and user through a usershell.EnvInfoer. For agent process configuration, add a nolint:gocritic comment explaining why.")
+}
+
 func noTestutilRunRetry(m dsl.Matcher) {
 	m.Import("github.com/coder/coder/v2/testutil")
 	m.Match(

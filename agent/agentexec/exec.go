@@ -44,7 +44,7 @@ type Execer interface {
 }
 
 func NewExecer() (Execer, error) {
-	_, enabled := os.LookupEnv(EnvProcPrioMgmt)
+	_, enabled := os.LookupEnv(EnvProcPrioMgmt) //nolint:gocritic // Agent process configuration, not the user's environment.
 	if runtime.GOOS != "linux" || !enabled {
 		return DefaultExecer, nil
 	}
@@ -120,7 +120,7 @@ func (e priorityExecer) agentExecCmd(cmd string, args ...string) (string, []stri
 // envValInt searches for a key in a list of environment variables and parses it to an int.
 // If the key is not found or cannot be parsed, returns 0 and false.
 func envValInt(key string) (int, bool) {
-	val, ok := os.LookupEnv(key)
+	val, ok := os.LookupEnv(key) //nolint:gocritic // Agent process configuration, not the user's environment.
 	if !ok {
 		return 0, false
 	}

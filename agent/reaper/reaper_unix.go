@@ -83,7 +83,7 @@ func ForkReap(opt ...Option) (int, error) {
 
 	pattrs := &syscall.ProcAttr{
 		Dir: pwd,
-		Env: os.Environ(),
+		Env: os.Environ(), //nolint:gocritic // The child is the agent itself, so it keeps the agent process environment.
 		Sys: &syscall.SysProcAttr{
 			Setsid: true,
 		},

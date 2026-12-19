@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -22,6 +23,7 @@ import (
 	"cdr.dev/slog/v3/sloggers/slogtest"
 	"github.com/coder/coder/v2/agent/agentexec"
 	"github.com/coder/coder/v2/agent/usershell"
+	"github.com/coder/coder/v2/agent/usershell/usershelltest"
 	"github.com/coder/coder/v2/codersdk/workspacesdk"
 	"github.com/coder/coder/v2/testutil"
 	"github.com/coder/quartz"
@@ -289,7 +291,7 @@ func TestConnectServer_StdioProcessSurvivesConnect(t *testing.T) {
 
 	ctx := testutil.Context(t, testutil.WaitLong)
 	m := &Manager{execer: agentexec.DefaultExecer, fs: afero.NewOsFs(), envInfo: &usershell.SystemEnvInfo{}}
-	client, err := m.connectServer(ctx, cfg)
+	client, err := m.connectServer(ctx, cfg, m.serverEnviron(ctx))
 	require.NoError(t, err, "connectServer should succeed")
 	t.Cleanup(func() { _ = client.Close() })
 
@@ -349,7 +351,7 @@ func TestConnectServer_HTTPConnectsWhenStandaloneSSEHangs(t *testing.T) {
 			Name:      "fake",
 			Transport: "http",
 			URL:       srv.URL,
-		})
+		}, nil)
 		done <- connectResult{client: client, err: err}
 	}()
 
@@ -408,7 +410,7 @@ func TestCreateTransport_StdioSetsWorkingDir(t *testing.T) {
 		Name:      "fake",
 		Transport: "stdio",
 		Command:   "true",
-	})
+	}, m.serverEnviron(ctx))
 	require.NoError(t, err)
 
 	cmdTransport, ok := transport.(*mcp.CommandTransport)
@@ -449,6 +451,99 @@ func TestResolveWorkingDir(t *testing.T) {
 			assert.Equal(t, tt.want, m.resolveWorkingDir())
 		})
 	}
+}
+
+// PATH is absent from the injected env, so an empty ${PATH} shows the agent
+// process env does not leak.
+func TestParseAndDedup_ExpandsAgainstServerEnviron(t *testing.T) {
+	t.Parallel()
+
+	ctx := testutil.Context(t, testutil.WaitShort)
+	path := writeMCPConfig(t, t.TempDir(), map[string]mcpServerEntry{
+		"srv": {
+			Command: "run",
+			Env: map[string]string{
+				"OUT":      "${SESSION}/${ENRICHED}/${PATH}",
+				"OVERRIDE": "${OVERRIDE}:/extra",
+			},
+		},
+	})
+	var calls int
+	m := &Manager{
+		logger:  slogtest.Make(t, nil),
+		execer:  agentexec.DefaultExecer,
+		envInfo: &usershelltest.EnvInfo{Env: []string{"SESSION=session", "OVERRIDE=/usr/bin"}},
+		updateEnv: func(current []string) ([]string, error) {
+			calls++
+			return append(slices.Clone(current), fmt.Sprintf("ENRICHED=%d", calls)), nil
+		},
+	}
+
+	serverEnv := m.serverEnviron(ctx)
+	configs, _ := m.parseAndDedup(ctx, []string{path}, serverEnv)
+	require.Len(t, configs, 1)
+	assert.Equal(t, "session/1/", configs[0].Env["OUT"])
+	assert.Equal(t, "/usr/bin:/extra", configs[0].Env["OVERRIDE"])
+
+	transport, err := m.createTransport(ctx, configs[0], serverEnv)
+	require.NoError(t, err)
+	cmdTransport, ok := transport.(*mcp.CommandTransport)
+	require.True(t, ok)
+	assert.Equal(t, 1, calls)
+	assert.Contains(t, cmdTransport.Command.Env, "SESSION=session")
+	assert.Contains(t, cmdTransport.Command.Env, "ENRICHED=1")
+	assert.Contains(t, cmdTransport.Command.Env, "OUT=session/1/")
+	assert.Contains(t, cmdTransport.Command.Env, "OVERRIDE=/usr/bin:/extra")
+	assert.NotContains(t, cmdTransport.Command.Env, "OVERRIDE=/usr/bin")
+	assert.Contains(t, serverEnv, "OVERRIDE=/usr/bin", "shared serverEnv snapshot must not be mutated")
+}
+
+func TestDoReload_SingleUpdateEnvSnapshot(t *testing.T) {
+	t.Parallel()
+
+	if os.Getenv("TEST_MCP_FAKE_SERVER") == "1" {
+		if envFile := os.Getenv("TEST_MCP_ENV_OUT"); envFile != "" {
+			_ = os.WriteFile(envFile, []byte(os.Getenv("CALL_NUM")+"|"+os.Getenv("EXPANDED_CALL")+"|"+os.Getenv("OVERRIDE")), 0o600)
+		}
+		runFakeMCPServer()
+		return
+	}
+
+	testBin, err := os.Executable()
+	require.NoError(t, err)
+
+	ctx := testutil.Context(t, testutil.WaitLong)
+	envOut := filepath.Join(t.TempDir(), "env.txt")
+	path := writeMCPConfig(t, t.TempDir(), map[string]mcpServerEntry{
+		"srv": {
+			Command: testBin,
+			Args:    []string{"-test.run=^TestDoReload_SingleUpdateEnvSnapshot$"},
+			Env: map[string]string{
+				"TEST_MCP_FAKE_SERVER": "1",
+				"TEST_MCP_ENV_OUT":     envOut,
+				"EXPANDED_CALL":        "${CALL_NUM}",
+				"OVERRIDE":             "${OVERRIDE}:/extra",
+			},
+		},
+	})
+
+	var calls int
+	m := NewManager(ctx, slogtest.Make(t, nil), agentexec.DefaultExecer, afero.NewOsFs(),
+		&usershelltest.EnvInfo{Env: []string{"OVERRIDE=/usr/bin"}},
+		func(current []string) ([]string, error) {
+			calls++
+			return append(slices.Clone(current), fmt.Sprintf("CALL_NUM=%d", calls)), nil
+		},
+		nil,
+	)
+	t.Cleanup(func() { _ = m.Close() })
+
+	require.NoError(t, m.doReload(ctx, []string{path}))
+	assert.Equal(t, 1, calls)
+
+	got, err := os.ReadFile(envOut)
+	require.NoError(t, err)
+	assert.Equal(t, "1|1|/usr/bin:/extra", string(got))
 }
 
 // runFakeMCPServer implements a minimal JSON-RPC / MCP server over
