@@ -7,7 +7,7 @@ import {
 } from "#/testHelpers/entities";
 import { mockWebSocketServer } from "#/testHelpers/websocketServer";
 import { mockTransport } from "#/testHelpers/websockets";
-import { openBuildLogStream } from "./api";
+import { buildLogStreams } from "./api";
 import { WebSocketApi } from "./webSocketApi";
 
 afterEach(() => {
@@ -180,23 +180,21 @@ it("normalizes log frames and checks the correct resource before fetching the fi
 	vi.useFakeTimers();
 	const { open, servers } = mockTransport();
 	const isActive = vi.fn(async (id: string) => id === "agent");
-	const client = new WebSocketApi(open, {
-		buildLogs: {
-			isActive,
-			fetchFinalLogs: async () => MockWorkspaceBuildLogs.slice(0, 2),
-		},
-		agentLogs: { isActive, fetchFinalLogs: async () => MockWorkspaceAgentLogs },
-	});
+	const client = new WebSocketApi(open);
 	const builds: typeof MockWorkspaceBuildLogs = [];
 	const agents: typeof MockWorkspaceAgentLogs = [];
 	const onError = vi.fn();
 	const onDone = vi.fn();
 	const buildWatch = client.followWorkspaceBuildLogs("build", {
+		isActive,
+		fetchFinalLogs: async () => MockWorkspaceBuildLogs.slice(0, 2),
 		onLogs: (logs) => builds.push(...logs),
 		onError,
 		onDone,
 	});
 	const agentWatch = client.followWorkspaceAgentLogs("agent", {
+		isActive,
+		fetchFinalLogs: async () => MockWorkspaceAgentLogs,
 		noCompression: true,
 		onLogs: (logs) => agents.push(...logs),
 		onError,
@@ -254,13 +252,15 @@ it("recovers from malformed browser frames without exposing their contents", asy
 	onTestFinished,
 }) => {
 	const builds = mockWebSocketServer("/api/v2/workspacebuilds/build/logs");
-	const client = new WebSocketApi(openBuildLogStream, {
-		buildLogs: { isActive: async () => true, fetchFinalLogs: async () => [] },
-	});
 	const onLogs = vi.fn();
 	const onError = vi.fn();
 	onTestFinished(
-		client.followWorkspaceBuildLogs("build", { onLogs, onError }).dispose,
+		buildLogStreams.followWorkspaceBuildLogs("build", {
+			isActive: async () => true,
+			fetchFinalLogs: async () => [],
+			onLogs,
+			onError,
+		}).dispose,
 	);
 	const server = await builds.connection();
 	server.send("private-log-data");

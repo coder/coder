@@ -1,13 +1,12 @@
 import { useEffect, useState } from "react";
 import { useQueryClient } from "react-query";
-import { openBuildLogStream } from "#/api/api";
+import { buildLogStreams } from "#/api/api";
 import { getErrorMessage } from "#/api/errors";
 import {
 	workspaceBuildById,
 	workspaceBuildLogs,
 } from "#/api/queries/workspaceBuilds";
 import type { ProvisionerJobLog } from "#/api/typesGenerated";
-import { WebSocketApi } from "#/api/webSocketApi";
 import { toast } from "#/components/Toaster/toast";
 
 /** Retain streamed logs while a completed build's REST query takes over. */
@@ -29,25 +28,21 @@ export const useWorkspaceBuildLogs = (
 		if (!buildId || !enabled) {
 			return;
 		}
-		const client = new WebSocketApi(openBuildLogStream, {
-			buildLogs: {
-				async isActive(id) {
-					const { job } = await queryClient.fetchQuery({
-						...workspaceBuildById(id),
-						staleTime: 0,
-						retry: false,
-					});
-					return !["succeeded", "failed", "canceled"].includes(job.status);
-				},
-				fetchFinalLogs: (id) =>
-					queryClient.fetchQuery({
-						...workspaceBuildLogs(id),
-						staleTime: 0,
-						retry: false,
-					}),
+		return buildLogStreams.followWorkspaceBuildLogs(buildId, {
+			async isActive(id) {
+				const { job } = await queryClient.fetchQuery({
+					...workspaceBuildById(id),
+					staleTime: 0,
+					retry: false,
+				});
+				return !["succeeded", "failed", "canceled"].includes(job.status);
 			},
-		});
-		return client.followWorkspaceBuildLogs(buildId, {
+			fetchFinalLogs: (id) =>
+				queryClient.fetchQuery({
+					...workspaceBuildLogs(id),
+					staleTime: 0,
+					retry: false,
+				}),
 			onLogs: (batch) =>
 				setLogs((previous) => {
 					const logs = [...(previous ?? []), ...batch];

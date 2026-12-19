@@ -1,11 +1,10 @@
 import { useEffect, useState } from "react";
 import { useQueryClient } from "react-query";
 import userAgentParser from "ua-parser-js";
-import { openBrowserStream } from "#/api/api";
+import { browserStreams } from "#/api/api";
 import { getErrorMessage } from "#/api/errors";
 import { agentLogs, workspaceById } from "#/api/queries/workspaces";
 import type { WorkspaceAgentLog } from "#/api/typesGenerated";
-import { WebSocketApi } from "#/api/webSocketApi";
 import { toast } from "#/components/Toaster/toast";
 import { findWorkspaceAgent } from "#/utils/workspace";
 
@@ -33,25 +32,21 @@ export function useAgentLogs(
 		if (!enabled) {
 			return;
 		}
-		const client = new WebSocketApi(openBrowserStream, {
-			agentLogs: {
-				async isActive(id) {
-					const workspace = await queryClient.fetchQuery({
-						...workspaceById(workspaceId),
-						staleTime: 0,
-						retry: false,
-					});
-					return Boolean(findWorkspaceAgent(workspace, id));
-				},
-				fetchFinalLogs: (id) =>
-					queryClient.fetchQuery({
-						...agentLogs(id),
-						staleTime: 0,
-						retry: false,
-					}),
+		return browserStreams.followWorkspaceAgentLogs(agentId, {
+			async isActive(id) {
+				const workspace = await queryClient.fetchQuery({
+					...workspaceById(workspaceId),
+					staleTime: 0,
+					retry: false,
+				});
+				return Boolean(findWorkspaceAgent(workspace, id));
 			},
-		});
-		return client.followWorkspaceAgentLogs(agentId, {
+			fetchFinalLogs: (id) =>
+				queryClient.fetchQuery({
+					...agentLogs(id),
+					staleTime: 0,
+					retry: false,
+				}),
 			// Safari 16.5 can drop large compressed agent log batches.
 			noCompression:
 				userAgentParser(navigator.userAgent).browser.name === "Safari",
