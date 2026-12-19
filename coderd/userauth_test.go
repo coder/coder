@@ -3005,17 +3005,41 @@ func TestOIDCSkipIssuer(t *testing.T) {
 	require.Equal(t, found.LoginType, codersdk.LoginTypeOIDC)
 }
 
+type blockingPasscodeEnqueuer struct {
+	notificationstest.FakeEnqueuer
+	release chan struct{}
+}
+
+func (e *blockingPasscodeEnqueuer) Enqueue(ctx context.Context, userID, templateID uuid.UUID, labels map[string]string, createdBy string, targets ...uuid.UUID) ([]uuid.UUID, error) {
+	if templateID == notifications.TemplateUserRequestedOneTimePasscode {
+		select {
+		case <-e.release:
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
+	return e.FakeEnqueuer.Enqueue(ctx, userID, templateID, labels, createdBy, targets...)
+}
+
 func TestUserForgotPassword(t *testing.T) {
 	t.Parallel()
 
 	const oldPassword = "SomeSecurePassword!"
 	const newPassword = "SomeNewSecurePassword!"
 
-	requireOneTimePasscodeNotification := func(t *testing.T, notif *notificationstest.FakeNotification, userID uuid.UUID) {
+	requireOneTimePasscodeNotification := func(t *testing.T, ctx context.Context, notifyEnq *notificationstest.FakeEnqueuer, userID uuid.UUID) string {
+		t.Helper()
+		testutil.Eventually(ctx, t, func(context.Context) bool {
+			return len(notifyEnq.Sent()) > 0
+		}, testutil.IntervalFast)
+		sent := notifyEnq.Sent()
+		require.Len(t, sent, 1)
+		notif := sent[0]
 		require.Equal(t, notifications.TemplateUserRequestedOneTimePasscode, notif.TemplateID)
 		require.Equal(t, userID, notif.UserID)
 		require.Equal(t, 1, len(notif.Targets))
 		require.Equal(t, userID, notif.Targets[0])
+		return notif.Labels["one_time_passcode"]
 	}
 
 	requireCanLogin := func(t *testing.T, ctx context.Context, client *codersdk.Client, email string, password string) {
@@ -3041,11 +3065,7 @@ func TestUserForgotPassword(t *testing.T) {
 		notifyEnq.Clear()
 		err := client.RequestOneTimePasscode(ctx, codersdk.RequestOneTimePasscodeRequest{Email: email})
 		require.NoError(t, err)
-		sent := notifyEnq.Sent()
-		require.Len(t, sent, 1)
-
-		requireOneTimePasscodeNotification(t, sent[0], userID)
-		return sent[0].Labels["one_time_passcode"]
+		return requireOneTimePasscodeNotification(t, ctx, notifyEnq, userID)
 	}
 
 	requireChangePasswordWithOneTimePasscode := func(t *testing.T, ctx context.Context, client *codersdk.Client, email string, passcode string, password string) {
@@ -3056,6 +3076,22 @@ func TestUserForgotPassword(t *testing.T) {
 		})
 		require.NoError(t, err)
 	}
+
+	t.Run("ResponseDoesNotWaitForNotification", func(t *testing.T) {
+		t.Parallel()
+
+		enq := &blockingPasscodeEnqueuer{release: make(chan struct{})}
+		defer close(enq.release)
+		client := coderdtest.New(t, &coderdtest.Options{NotificationsEnqueuer: enq})
+		user := coderdtest.CreateFirstUser(t, client)
+		enq.Clear()
+
+		ctx := testutil.Context(t, testutil.WaitLong)
+		err := client.RequestOneTimePasscode(ctx, codersdk.RequestOneTimePasscodeRequest{Email: coderdtest.FirstUserParams.Email})
+		require.NoError(t, err)
+		testutil.RequireSend(ctx, t, enq.release, struct{}{})
+		require.NotEmpty(t, requireOneTimePasscodeNotification(t, ctx, &enq.FakeEnqueuer, user.UserID))
+	})
 
 	t.Run("CanChangePassword", func(t *testing.T) {
 		t.Parallel()
