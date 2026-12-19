@@ -10,6 +10,7 @@ import (
 	"maps"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
@@ -959,16 +960,22 @@ func (m *Manager) createTransport(ctx context.Context, cfg ServerConfig) (mcp.Tr
 // cwd: the configured workspace dir if it exists, otherwise the user's
 // home dir. It mirrors SSH and the process API via
 // usershell.ResolveWorkingDirectory so the three cannot drift.
+//
+// If neither is an existing directory it returns the filesystem root.
+// An empty Dir would inherit the agent's cwd, which may be a temp dir
+// that is later removed, breaking any process the server spawns.
 func (m *Manager) resolveWorkingDir() string {
 	var configured string
 	if m.workingDir != nil {
 		configured = m.workingDir()
 	}
 	dir, err := usershell.ResolveWorkingDirectory(m.fs, m.envInfo, configured)
-	if err != nil {
-		return ""
+	if err == nil && dir != "" {
+		if info, statErr := m.fs.Stat(dir); statErr == nil && info.IsDir() {
+			return dir
+		}
 	}
-	return dir
+	return string(filepath.Separator)
 }
 
 // buildEnv enriches the process environment via the agent's

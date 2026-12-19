@@ -418,20 +418,24 @@ func TestCreateTransport_StdioSetsWorkingDir(t *testing.T) {
 
 // TestResolveWorkingDir covers resolveWorkingDir's fallback: nil/empty,
 // a missing path, or a file all fall back to home; an existing dir is used.
+// Without a usable home it falls back to the filesystem root rather than
+// inheriting the agent's cwd.
 func TestResolveWorkingDir(t *testing.T) {
 	t.Parallel()
 
-	envInfo := &usershell.SystemEnvInfo{}
-	home, err := envInfo.HomeDir()
+	systemEnvInfo := &usershell.SystemEnvInfo{}
+	home, err := systemEnvInfo.HomeDir()
 	require.NoError(t, err)
 
 	existing := t.TempDir()
 	file := filepath.Join(existing, "a-file")
 	require.NoError(t, os.WriteFile(file, []byte("x"), 0o600))
 	missing := filepath.Join(existing, "does-not-exist")
+	root := string(filepath.Separator)
 
 	tests := []struct {
 		name       string
+		envInfo    usershell.EnvInfoer
 		workingDir func() string
 		want       string
 	}{
@@ -440,15 +444,43 @@ func TestResolveWorkingDir(t *testing.T) {
 		{name: "ExistingDir", workingDir: func() string { return existing }, want: existing},
 		{name: "MissingDir", workingDir: func() string { return missing }, want: home},
 		{name: "PathIsFile", workingDir: func() string { return file }, want: home},
+		{
+			name:       "HomeDirError",
+			envInfo:    homeDirEnvInfo{err: assert.AnError},
+			workingDir: func() string { return missing },
+			want:       root,
+		},
+		{
+			name:       "HomeDirMissing",
+			envInfo:    homeDirEnvInfo{home: missing},
+			workingDir: func() string { return "" },
+			want:       root,
+		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
+			envInfo := tt.envInfo
+			if envInfo == nil {
+				envInfo = systemEnvInfo
+			}
 			m := &Manager{fs: afero.NewOsFs(), envInfo: envInfo, workingDir: tt.workingDir}
 			assert.Equal(t, tt.want, m.resolveWorkingDir())
 		})
 	}
+}
+
+// homeDirEnvInfo reports a fixed home dir result and defers the rest to
+// the system.
+type homeDirEnvInfo struct {
+	usershell.SystemEnvInfo
+	home string
+	err  error
+}
+
+func (e homeDirEnvInfo) HomeDir() (string, error) {
+	return e.home, e.err
 }
 
 // runFakeMCPServer implements a minimal JSON-RPC / MCP server over
