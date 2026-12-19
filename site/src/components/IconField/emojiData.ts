@@ -8,14 +8,8 @@ import { DEPRECATED_ICONS } from "#/theme/deprecatedIcons";
 import { EMOJI_SHEET } from "./emojiSheet";
 
 const COMPONENT_GROUP = 2;
-/** Highest Emoji version in the Apple set shipped in static/emojis. */
+/** Highest Emoji version in the Noto set shipped in static/emojis. */
 const MAX_EMOJI_VERSION = 15.1;
-/** Emoji up to MAX_EMOJI_VERSION that the Apple set ships no PNG for. */
-const UNSHIPPED_EMOJI = new Set([
-	"\u2640\uFE0F",
-	"\u2642\uFE0F",
-	"\u2695\uFE0F",
-]);
 /** Category index for built-in icons, placed after every Emojibase group. */
 export const ICONS_CATEGORY = 100;
 
@@ -41,7 +35,7 @@ const emojiFile = (emoji: string): string => {
 
 /**
  * Returns the value IconField stores for a picked entry: custom icons are
- * already paths, and Unicode emoji map to their Apple PNG.
+ * already paths, and Unicode emoji map to their Noto PNG.
  */
 export const emojiToValue = (emoji: string): string =>
 	emoji.startsWith("/") ? emoji : `/emojis/${emojiFile(emoji)}.png`;
@@ -69,15 +63,12 @@ export const emojiSheetCell = (
 	};
 };
 
-const isShipped = (emoji: { emoji: string; version: number }) =>
-	emoji.version <= MAX_EMOJI_VERSION && !UNSHIPPED_EMOJI.has(emoji.emoji);
-
 const singleToneSkin = (
 	entry: EmojibaseEmoji,
 	tone: SkinTone,
 ): string | undefined => {
 	const skin = entry.skins?.find((s) => s.tone === tone);
-	return skin && isShipped(skin) ? skin.emoji : undefined;
+	return skin && skin.version <= MAX_EMOJI_VERSION ? skin.emoji : undefined;
 };
 
 /** Returns all five single-tone variants, or undefined if any isn't shipped. */
@@ -118,7 +109,7 @@ export const buildEmojiData = (): EmojiData => {
 		if (
 			entry.group === undefined ||
 			entry.group === COMPONENT_GROUP ||
-			!isShipped(entry)
+			entry.version > MAX_EMOJI_VERSION
 		) {
 			continue;
 		}
