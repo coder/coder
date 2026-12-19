@@ -120,6 +120,7 @@ func (api *API) writeOrganizationACLAvailable(rw http.ResponseWriter, r *http.Re
 		Status:           userFilter.Status,
 		IsServiceAccount: userFilter.IsServiceAccount,
 		RbacRole:         userFilter.RbacRole,
+		OrgRole:          nil,
 		LastSeenBefore:   userFilter.LastSeenBefore,
 		LastSeenAfter:    userFilter.LastSeenAfter,
 		CreatedAfter:     userFilter.CreatedAfter,

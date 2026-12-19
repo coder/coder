@@ -159,6 +159,35 @@ func TestGetOrgMembersFilter(t *testing.T) {
 	})
 }
 
+func TestGetOrgMembersOrganizationRoleFilter(t *testing.T) {
+	t.Parallel()
+
+	client := coderdtest.New(t, nil)
+	first := coderdtest.CreateFirstUser(t, client)
+	_, admin := coderdtest.CreateAnotherUser(t, client, first.OrganizationID)
+	_, member := coderdtest.CreateAnotherUser(t, client, first.OrganizationID)
+
+	ctx := testutil.Context(t, testutil.WaitLong)
+	_, err := client.UpdateOrganizationMemberRoles(ctx, first.OrganizationID, admin.Username, codersdk.UpdateRoles{
+		Roles: []string{codersdk.RoleOrganizationAdmin},
+	})
+	require.NoError(t, err)
+
+	response, err := client.OrganizationMembersPaginated(ctx, first.OrganizationID, codersdk.UsersRequest{
+		SearchQuery: "org_role:" + codersdk.RoleOrganizationAdmin,
+		Pagination:  codersdk.Pagination{Limit: 1},
+	})
+	require.NoError(t, err)
+	require.Equal(t, 1, response.Count)
+	require.Equal(t, []uuid.UUID{admin.ID}, slice.List(response.Members, onlyIDs))
+
+	response, err = client.OrganizationMembersPaginated(ctx, first.OrganizationID, codersdk.UsersRequest{
+		SearchQuery: "org_role:" + codersdk.RoleOrganizationMember,
+	})
+	require.NoError(t, err)
+	require.ElementsMatch(t, []uuid.UUID{first.UserID, admin.ID, member.ID}, slice.List(response.Members, onlyIDs))
+}
+
 func TestGetOrgMembersPagination(t *testing.T) {
 	t.Parallel()
 	client := coderdtest.New(t, nil)

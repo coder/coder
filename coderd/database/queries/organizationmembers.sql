@@ -180,6 +180,24 @@ WHERE
 			users.rbac_roles && @rbac_role :: text[]
 		ELSE true
 	END
+	-- Filter by organization roles, including organization-wide defaults.
+	AND CASE
+		WHEN cardinality(@org_role :: text[]) > 0 THEN (
+			(CASE WHEN users.is_service_account THEN 'organization-service-account' ELSE 'organization-member' END)
+				= ANY(@org_role :: text[])
+			OR organization_members.roles && @org_role :: text[]
+			OR EXISTS (
+				SELECT 1
+				FROM organizations
+				WHERE organizations.id = organization_members.organization_id
+					AND organizations.default_org_member_roles && CASE
+						WHEN users.is_service_account THEN array_remove(@org_role :: text[], 'agents-access')
+						ELSE @org_role :: text[]
+					END
+			)
+		)
+		ELSE true
+	END
 	-- Filter by last_seen
 	AND CASE
 		WHEN @last_seen_before :: timestamp with time zone != '0001-01-01 00:00:00Z' THEN
