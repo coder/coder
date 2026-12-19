@@ -23,7 +23,7 @@ import {
 	chatStoreKey,
 } from "#/api/queries/chats";
 import { permittedOrganizations } from "#/api/queries/organizations";
-import { preferenceSettingsKey } from "#/api/queries/users";
+import { meAISpendKey, preferenceSettingsKey } from "#/api/queries/users";
 import type * as TypesGen from "#/api/typesGenerated";
 import type { Chat } from "#/api/typesGenerated";
 import { debugWorkspaceBuildSearchParam } from "#/modules/workspaces/workspaceBuildDebugLink";
@@ -41,6 +41,7 @@ import {
 	MockNoPermissions,
 	MockOrganization2,
 	MockPermissions,
+	MockUserAISpendStatus,
 	MockUserOwner,
 	MockUserPreferenceSettings,
 	MockWorkspaceQuota,
@@ -523,6 +524,8 @@ export const ShortMobileViewport: Story = {
 	parameters: {
 		viewport: { defaultViewport: "mobile1" },
 		pixel: { matrix: { viewports: ["phone"] } },
+		features: ["aibridge"],
+		queries: [{ key: meAISpendKey, data: MockUserAISpendStatus }],
 	},
 };
 

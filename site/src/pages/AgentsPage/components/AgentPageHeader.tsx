@@ -18,6 +18,8 @@ import {
 	useOutletContext,
 } from "react-router";
 import { getErrorMessage } from "#/api/errors";
+import { ChevronDownIcon } from "#/components/AnimatedIcons/ChevronDown";
+import { Avatar } from "#/components/Avatar/Avatar";
 import { Button } from "#/components/Button/Button";
 import {
 	DropdownMenu,
@@ -29,12 +31,15 @@ import { ProductLogo } from "#/components/Icons/ProductLogo";
 import { Spinner } from "#/components/Spinner/Spinner";
 import { toast } from "#/components/Toaster/toast";
 import { useWebpushNotifications } from "#/contexts/useWebpushNotifications";
+import { useAuthenticated } from "#/hooks/useAuthenticated";
 import { useMediaQuery } from "#/hooks/useMediaQuery";
 import { useDashboard } from "#/modules/dashboard/useDashboard";
 import type { AgentsPageOutletContext } from "../AgentsPageLayout";
 import { getChimeEnabled, setChimeEnabled } from "../utils/chime";
+import { AccountMenu } from "./AccountMenu";
 import { LeftSidebarToggle } from "./ChatsSidebar/LeftSidebarToggle";
 import { normalizeLocationSearch } from "./ChatsSidebar/locationSearch";
+import { UsageIndicator } from "./UsageIndicator";
 
 type AgentPageHeaderProps = {
 	children?: React.ReactNode;
@@ -125,10 +130,12 @@ export const AgentPageHeader: React.FC<AgentPageHeaderProps> = ({
 					</Link>
 				</Button>
 			) : (
-				<div className="pointer-events-auto inline-flex shrink-0 items-center gap-2 sm:hidden">
-					<NavLink to="/workspaces" className="inline-flex">
+				<div className="pointer-events-auto inline-flex min-w-0 items-center gap-2 sm:hidden">
+					<NavLink to="/workspaces" className="inline-flex shrink-0">
 						<ProductLogo className="size-6" />
 					</NavLink>
+					{/* The sidebar footer hides on a small screen. */}
+					{!isDesktop && <MobileAccountMenu />}
 				</div>
 			)}
 			{isSidebarCollapsed && (
@@ -142,6 +149,11 @@ export const AgentPageHeader: React.FC<AgentPageHeaderProps> = ({
 			{children && isDesktop && (
 				<div className="pointer-events-auto hidden items-center gap-2 sm:flex">
 					{children}
+				</div>
+			)}
+			{!mobileBack && !isDesktop && (
+				<div className="pointer-events-auto flex h-7 shrink-0 items-stretch">
+					<UsageIndicator />
 				</div>
 			)}
 			{/* Mobile: meatball menu with all actions */}
@@ -221,5 +233,24 @@ export const AgentPageHeader: React.FC<AgentPageHeaderProps> = ({
 				</DropdownMenu>
 			)}
 		</div>
+	);
+};
+
+const MobileAccountMenu: React.FC = () => {
+	const { user } = useAuthenticated();
+	const displayName = user.name || user.username;
+
+	return (
+		<AccountMenu>
+			<button
+				type="button"
+				aria-label={`Account menu for ${displayName}`}
+				className="group flex h-7 min-w-0 cursor-pointer items-center gap-1.5 rounded-md border-none bg-transparent px-1 text-sm text-content-secondary transition-colors hover:text-content-primary focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-content-link"
+			>
+				<Avatar size="xs" src={user.avatar_url} fallback={user.username} />
+				<span className="truncate">{displayName}</span>
+				<ChevronDownIcon className="size-icon-sm shrink-0 text-content-secondary group-hover:text-content-primary" />
+			</button>
+		</AccountMenu>
 	);
 };
