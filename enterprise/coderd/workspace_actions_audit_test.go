@@ -8,9 +8,11 @@ import (
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
+	coderaudit "github.com/coder/coder/v2/coderd/audit"
 	"github.com/coder/coder/v2/coderd/coderdtest"
 	"github.com/coder/coder/v2/coderd/database"
 	"github.com/coder/coder/v2/coderd/database/dbfake"
+	"github.com/coder/coder/v2/coderd/database/dbgen"
 	"github.com/coder/coder/v2/coderd/database/dbtestutil"
 	"github.com/coder/coder/v2/codersdk"
 	"github.com/coder/coder/v2/enterprise/audit"
@@ -49,7 +51,6 @@ func TestWorkspaceActionsAudit(t *testing.T) {
 		require.NotNil(t, log.User)
 		require.Equal(t, owner.UserID, log.User.ID)
 		require.NotZero(t, log.Time)
-		require.NotEmpty(t, log.ResourceLink)
 		return log
 	}
 
@@ -83,9 +84,14 @@ func TestWorkspaceActionsAudit(t *testing.T) {
 			{codersdk.AuditActionDelete, updated},
 		} {
 			log := find(t, r.Workspace.ID, codersdk.ResourceTypeWorkspaceAgentPortShare, tc.action)
-			var share codersdk.WorkspaceAgentPortShare
-			require.NoError(t, json.Unmarshal(log.AdditionalFields, &share))
-			require.Equal(t, tc.share, share)
+			require.Equal(t, fmt.Sprintf("/@%s/%s", coderdtest.FirstUserParams.Username, r.Workspace.Name), log.ResourceLink)
+			var fields struct {
+				codersdk.WorkspaceAgentPortShare
+				WorkspaceOwner string `json:"workspace_owner"`
+			}
+			require.NoError(t, json.Unmarshal(log.AdditionalFields, &fields))
+			require.Equal(t, coderdtest.FirstUserParams.Username, fields.WorkspaceOwner)
+			require.Equal(t, tc.share, fields.WorkspaceAgentPortShare)
 			if tc.action == codersdk.AuditActionWrite {
 				require.Equal(t, codersdk.AuditDiffField{Old: "authenticated", New: "public"}, log.Diff["share_level"])
 				require.Equal(t, codersdk.AuditDiffField{Old: "http", New: "https"}, log.Diff["protocol"])
@@ -97,13 +103,19 @@ func TestWorkspaceActionsAudit(t *testing.T) {
 		t.Parallel()
 
 		r := dbfake.WorkspaceBuild(t, db, workspace).Pending().Do()
+		secret := dbgen.WorkspaceSecret(t, db, database.WorkspaceSecret{
+			WorkspaceID:      r.Workspace.ID,
+			WorkspaceBuildID: r.Build.ID,
+		})
 		err := client.CancelWorkspaceBuild(ctx, r.Build.ID, codersdk.CancelWorkspaceBuildParams{})
 		require.NoError(t, err)
 		log := find(t, r.Build.ID, codersdk.ResourceTypeWorkspaceBuild, codersdk.AuditActionCancel)
-		var fields struct {
-			WorkspaceID uuid.UUID `json:"workspace_id"`
-		}
+		require.NotEmpty(t, log.ResourceLink)
+		var fields coderaudit.AdditionalFields
 		require.NoError(t, json.Unmarshal(log.AdditionalFields, &fields))
 		require.Equal(t, r.Workspace.ID, fields.WorkspaceID)
+		require.Len(t, fields.WorkspaceSecrets, 1)
+		require.Equal(t, secret.Name, fields.WorkspaceSecrets[0].Name)
+		require.NotContains(t, string(log.AdditionalFields), secret.Value.String)
 	})
 }

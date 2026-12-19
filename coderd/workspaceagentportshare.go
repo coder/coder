@@ -233,7 +233,7 @@ func (api *API) initPortShareAudit(rw http.ResponseWriter, r *http.Request, work
 			codersdk.WorkspaceAgentPortShare
 			WorkspaceName  string `json:"workspace_name"`
 			WorkspaceOwner string `json:"workspace_owner"`
-		}{convertPortShare(share), workspace.Name, workspace.OwnerName},
+		}{convertPortShare(share), workspace.Name, workspace.OwnerUsername},
 	})
 }
 

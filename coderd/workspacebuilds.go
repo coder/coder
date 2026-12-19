@@ -961,18 +961,17 @@ func (api *API) patchCancelWorkspaceBuild(rw http.ResponseWriter, r *http.Reques
 		return
 	}
 
+	fields, err := audit.WorkspaceBuildFields(ctx, api.Database, workspace, workspaceBuild)
+	if err != nil {
+		api.Logger.Error(ctx, "failed to list workspace build secrets for audit", slog.Error(err))
+	}
 	auditReq, commitAudit := audit.InitRequest[database.WorkspaceBuild](rw, &audit.RequestParams{
-		Audit:          *api.Auditor.Load(),
-		Log:            api.Logger,
-		Request:        r,
-		OrganizationID: workspace.OrganizationID,
-		Action:         database.AuditActionCancel,
-		AdditionalFields: audit.AdditionalFields{
-			WorkspaceID:   workspace.ID,
-			WorkspaceName: workspace.Name,
-			BuildNumber:   strconv.FormatInt(int64(workspaceBuild.BuildNumber), 10),
-			BuildReason:   workspaceBuild.Reason,
-		},
+		Audit:            *api.Auditor.Load(),
+		Log:              api.Logger,
+		Request:          r,
+		OrganizationID:   workspace.OrganizationID,
+		Action:           database.AuditActionCancel,
+		AdditionalFields: fields,
 	})
 	defer commitAudit()
 	// Cancellation changes the provisioner job, not the build itself.
