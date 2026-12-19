@@ -5,6 +5,15 @@ description: Follow best practices and troubleshooting tips to plan and carry ou
 
 This guide provides best practices for upgrading Coder, along with troubleshooting steps for common issues encountered during upgrades, particularly with database migrations in high availability (HA) deployments.
 
+> [!WARNING]
+> Coder does not support zero-downtime upgrades between minor versions.
+> An upgrade that crosses a minor version, such as v2.38.x to v2.39.x, runs database migrations.
+> Stop every coderd replica running the old version before you start the new version, and plan for downtime while the migrations run.
+>
+> Patch releases of the same minor version don't include database migrations, so you can apply them with a rolling update.
+> Expect clients to reconnect briefly as replicas are replaced.
+> See [Patch releases](../../../reference/releases.md#patch-releases).
+
 ## Before you upgrade
 
 > [!TIP]
@@ -16,8 +25,10 @@ This guide provides best practices for upgrading Coder, along with troubleshooti
   Plan your maintenance window when the fewest developers are actively using their workspaces.
 - **The larger the version jump, the more migrations will run.**
   If you are upgrading across multiple minor versions, expect longer migration times.
-- **Large upgrades should complete in minutes** (typically 4-7&nbsp;minutes).
-  If your upgrade is taking significantly longer, there might be an issue requiring investigation.
+- **Upgrade time depends on your deployment.**
+  Database size, hardware, and the migrations in each release all affect how long an upgrade takes.
+  Most finish in a few minutes, but a migration that rewrites a large table can take much longer.
+  To size your maintenance window, time the upgrade against a copy of your production database.
 - **Check for known issues affecting your upgrade path.**
   Some version upgrades have known issues that might require a larger maintenance window or additional steps.
   For example, upgrades from v2.26.0 to v2.27.8 might encounter issues with the `api_keys` table.
@@ -29,29 +40,23 @@ This guide provides best practices for upgrading Coder, along with troubleshooti
 Standard Kubernetes rolling updates might fail when exclusive database locks are required because old replicas keep connections open.
 For production deployments running multiple replicas (HA), active connections from existing pods can prevent the new pod from acquiring necessary locks.
 
-### Recommended strategy for major upgrades
+<a id="recommended-strategy-for-major-upgrades"></a>
+
+### Upgrade to a new minor version
 
 1. **Scale down before upgrading:**
-   Before running `helm upgrade`, scale your Coder deployment down to eliminate database connection contention from existing pods.
+   Before running `helm upgrade`, scale your Coder deployment to zero so that no old pods are connected to the database.
+   This causes full downtime until the upgrade completes, but running workspaces keep running.
+   In exchange, the upgrade finishes faster and is less likely to fail, because the migrations don't wait for locks held by old pods.
 
-   - **Scale to zero** for a clean cutover with no active database connections when the upgrade starts.
-     This momentarily prevents application access to the database, allowing migrations to acquire locks immediately:
-
-     ```sh
-     kubectl scale deployment coder -n <namespace> --replicas=0
-     ```
-
-   - **Scale to one** if you prefer to minimize downtime.
-     This keeps one pod running but eliminates contention from multiple replicas:
-
-     ```sh
-     kubectl scale deployment coder -n <namespace> --replicas=1
-     ```
+   ```sh
+   kubectl scale deployment coder -n <namespace> --replicas=0
+   ```
 
 1. **Perform upgrade:**
    Run your standard Helm upgrade command.
 
-   When scaling to zero, this will bring up a fresh pod that can run migrations without competing for database locks.
+   This will bring up a fresh pod that can run migrations without competing for database locks.
 
 1. **Scale back:**
    Once the upgrade is healthy, scale back to your desired replica count.
@@ -173,9 +178,8 @@ Remove the `livenessProbe` section entirely, then proceed with the upgrade.
    If `client_addr` is the IP address of an old pod, that pod is blocking the migration.
 
 1. **Isolate the migration:**
-   Make sure all extra replica sets are shut down.
-
-   If you have clear evidence of database locks from old pods, scale the deployment to 1 replica to prevent old pods from holding locks on the tables being upgraded.
+   If an old pod is blocking the migration, scale the deployment to zero to stop every old pod.
+   Then restart the upgrade as described in [Upgrade to a new minor version](#upgrade-to-a-new-minor-version), so a single new pod runs the migrations.
 
 1. **Clear database locks:**
    Monitor database activity.
@@ -232,14 +236,15 @@ If an upgrade gets stuck in a restart loop due to database locks:
    Match your tag in the [migrations directory](../../../../coderd/database/migrations) to the value in the `schema_migrations` output.
 
 1. **Resume the upgrade:**
-   Follow the [pre-upgrade strategy](#recommended-strategy-for-major-upgrades) to scale back up and continue the upgrade process.
+   Follow the [pre-upgrade strategy](#upgrade-to-a-new-minor-version) to scale back up and continue the upgrade process.
 
 ## When to contact support
 
 If you encounter any of the following issues, contact [Coder support](../../../support/index.md):
 
-- Locking issues that cannot be mitigated by the steps in this guide
-- Migrations taking significantly longer than expected (more than 15&nbsp;minutes) without evidence of lock contention, which might indicate database resource constraints requiring investigation
+- The [migration outcome](#migration-outcomes) is a failure
+- [Migration progress](#migration-progress) still shows a lock wait after you follow the [workaround steps](#workaround-steps)
+- [Migration progress](#migration-progress) shows a migration running without a lock wait while PostgreSQL is near its CPU, memory, or disk I/O limits
 - Resource consumption issues (excessive memory, CPU, or out-of-memory (OOM) kills) during upgrades
 - Any other upgrade problems not covered by this documentation
 
