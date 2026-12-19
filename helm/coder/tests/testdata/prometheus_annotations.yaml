@@ -1,0 +1,13 @@
+coder:
+  image:
+    tag: latest
+  prometheus:
+    scrapeAnnotations: true
+  podAnnotations:
+    prometheus.io/path: /custom
+    com.coder/podAnnotation/foo: bar
+  env:
+    - name: CODER_PROMETHEUS_ENABLE
+      value: "true"
+    - name: CODER_PROMETHEUS_ADDRESS
+      value: "0.0.0.0:9090"

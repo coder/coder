@@ -107,3 +107,22 @@ varies. Restrict it with `coder.networkPolicy.egress.postgres.to`, and change
 `postgres.ports` if your connection URL uses another port. DNS defaults to
 port 53; set `egress.dns.ports` to `[5353]` on OpenShift. Setting any built-in
 `ports` list to `[]` removes that rule.
+
+## Prometheus scraping
+
+To let annotation-based scrapers (Grafana Alloy, the Prometheus Helm chart, the
+Coder observability chart) discover Coder pods, enable metrics and set
+`coder.prometheus.scrapeAnnotations`. The chart then adds the
+`prometheus.io/scrape`, `prometheus.io/port` and `prometheus.io/path`
+annotations to the pods. The port comes from `CODER_PROMETHEUS_ADDRESS` in
+`coder.env`. If you set that variable through `valueFrom` or `envFrom`, set
+`coder.prometheus.port` to match.
+
+```yaml
+coder:
+  env:
+    - name: CODER_PROMETHEUS_ENABLE
+      value: "true"
+  prometheus:
+    scrapeAnnotations: true
+```
