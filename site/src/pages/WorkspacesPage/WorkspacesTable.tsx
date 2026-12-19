@@ -70,6 +70,7 @@ import {
 	getTerminalHref,
 	getVSCodeHref,
 	isAppUrlValid,
+	isExternalApp,
 	openAppInNewWindow,
 } from "#/modules/apps/apps";
 import { useAppLink } from "#/modules/apps/useAppLink";
@@ -965,12 +966,18 @@ const IconAppLink: React.FC<IconAppLinkProps> = ({ app, workspace, agent }) => {
 		);
 	}
 
+	// Preserve the browser's normal handoff to custom protocol handlers.
+	const openInNewTab =
+		app.open_in === "tab" && (!isExternalApp(app) || /^https?:/i.test(app.url));
+
 	return (
 		<BaseIconLink
 			key={app.id}
 			label={`Open ${link.label}`}
 			href={link.href}
 			onClick={link.onClick}
+			target={openInNewTab ? "_blank" : undefined}
+			rel={openInNewTab ? "noreferrer" : undefined}
 		>
 			<ExternalImage src={app.icon ?? "/icon/widgets.svg"} />
 		</BaseIconLink>
@@ -1041,6 +1048,7 @@ type BaseIconLinkAnchorProps = BaseIconLinkCommonProps & {
 	href: string;
 	onClick?: (e: React.MouseEvent<HTMLAnchorElement>) => void;
 	target?: string;
+	rel?: string;
 };
 
 type BaseIconLinkButtonProps = BaseIconLinkCommonProps & {
@@ -1065,6 +1073,7 @@ const BaseIconLink: React.FC<BaseIconLinkProps> = ({
 					<Button variant="outline" size="icon-lg" asChild disabled={isLoading}>
 						<a
 							target={rest.target}
+							rel={rest.rel}
 							className={loadingClass}
 							href={rest.href}
 							onClick={(e) => {

@@ -21,6 +21,8 @@ test("app", async ({ context, page }) => {
 	const appContent = "Hello World";
 	const token = randomUUID();
 	const appName = "test-app";
+	const tabAppName = "tab-app";
+	const tabAppURL = "https://example.test/workspace-app";
 
 	// Start an HTTP server to act as the workspace app backend.
 	const server = http.createServer((_req, res) => {
@@ -61,6 +63,15 @@ test("app", async ({ context, page }) => {
 												order: 0,
 												openIn: AppOpenIn.SLIM_WINDOW,
 											},
+											{
+												id: randomUUID(),
+												slug: tabAppName,
+												displayName: tabAppName,
+												url: tabAppURL,
+												external: true,
+												order: 1,
+												openIn: AppOpenIn.TAB,
+											},
 										],
 										order: 0,
 									},
@@ -86,6 +97,21 @@ test("app", async ({ context, page }) => {
 		await expect(appPage.getByText(appContent)).toBeVisible({
 			timeout: 30_000,
 		});
+
+		await context.route(tabAppURL, (route) => route.fulfill({ status: 200 }));
+		const filter = new URLSearchParams({ filter: `name:${workspaceName}` });
+		await page.goto(`/workspaces?${filter}`, { waitUntil: "domcontentloaded" });
+		const workspacesURL = page.url();
+		await page.getByRole("link", { name: `Open ${tabAppName}` }).click();
+		await expect.soft
+			.poll(() =>
+				context
+					.pages()
+					.filter((tab) => tab !== page)
+					.map((tab) => tab.url()),
+			)
+			.toContain(tabAppURL);
+		expect.soft(page.url()).toBe(workspacesURL);
 
 		await stopWorkspace(page, workspaceName);
 		await stopAgent(agent);
