@@ -2762,25 +2762,11 @@ func (api *API) patchWorkspaceACL(rw http.ResponseWriter, r *http.Request) {
 			return xerrors.Errorf("get template by ID: %w", err)
 		}
 
-		for id, role := range req.UserRoles {
-			if role == codersdk.WorkspaceRoleDeleted {
-				delete(workspace.UserACL, id)
-				continue
-			}
-			workspace.UserACL[id] = database.WorkspaceACLEntry{
-				Permissions: db2sdk.WorkspaceRoleActions(role),
-			}
+		entry := func(role codersdk.WorkspaceRole) database.WorkspaceACLEntry {
+			return database.WorkspaceACLEntry{Permissions: db2sdk.WorkspaceRoleActions(role)}
 		}
-
-		for id, role := range req.GroupRoles {
-			if role == codersdk.WorkspaceRoleDeleted {
-				delete(workspace.GroupACL, id)
-				continue
-			}
-			workspace.GroupACL[id] = database.WorkspaceACLEntry{
-				Permissions: db2sdk.WorkspaceRoleActions(role),
-			}
-		}
+		acl.ApplyRoles(workspace.UserACL, req.UserRoles, entry)
+		acl.ApplyRoles(workspace.GroupACL, req.GroupRoles, entry)
 
 		err = tx.UpdateWorkspaceACLByID(ctx, database.UpdateWorkspaceACLByIDParams{
 			ID:       workspace.ID,
