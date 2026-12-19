@@ -383,6 +383,15 @@ const DesktopPopoutPage = lazy(
 const AgentAutomationsPage = lazy(
 	() => import("./pages/AgentsPage/AgentAutomationsPage/AgentAutomationsPage"),
 );
+const AgentCreateAutomationPage = lazy(
+	() =>
+		import(
+			"./pages/AgentsPage/AgentCreateAutomationPage/AgentCreateAutomationPage"
+		),
+);
+const AgentEditAutomationPage = lazy(
+	() => import("./pages/AgentsPage/AgentEditAutomationPage"),
+);
 const AgentCreatePage = lazy(
 	() => import("./pages/AgentsPage/AgentCreatePage/AgentCreatePage"),
 );
@@ -892,6 +901,14 @@ export const router = createBrowserRouter(
 				>
 					<Route index element={<AgentCreatePage />} />
 					<Route path="automations" element={<AgentAutomationsPage />} />
+					<Route
+						path="automations/new"
+						element={<AgentCreateAutomationPage />}
+					/>
+					<Route
+						path="automations/:organizationId/:automationId/edit"
+						element={<AgentEditAutomationPage />}
+					/>
 					<Route path="settings" element={<AgentSettingsLayout />}>
 						<Route index element={<AgentSettingsGeneralPage />} />
 						<Route path="general" element={<AgentSettingsGeneralPage />} />

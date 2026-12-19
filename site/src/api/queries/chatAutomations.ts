@@ -5,9 +5,11 @@ import {
 	queryOptions,
 } from "react-query";
 import { API } from "#/api/api";
+import { getErrorStatus } from "#/api/errors";
 import type {
 	AuthorizationRequest,
 	ChatAutomation,
+	CreateChatAutomationRequest,
 } from "#/api/typesGenerated";
 import { checkAuthorization, getAuthorizationKey } from "./authCheck";
 import {
@@ -20,9 +22,14 @@ import {
 export const chatAutomationsKey = (organizationId: string) =>
 	["chat-automations", organizationId] as const;
 
-/** Identifies one automation within its organization's query and mutation keys. */
+/** Detail queries share the list prefix, so list-only invalidations must be exact. */
 export const chatAutomationKey = (organizationId: string, id: string) =>
 	[...chatAutomationsKey(organizationId), id] as const;
+
+/** Matches both run and update mutations for one automation. */
+export const chatAutomationMutationFilter = (automation: ChatAutomation) => ({
+	mutationKey: chatAutomationKey(automation.organization_id, automation.id),
+});
 
 /** Identifies an action check shared by automations with the same owner and organization. */
 export const chatAutomationPermissionKey = (
@@ -83,7 +90,10 @@ export const updateChatAutomation = (
 		mutationFn: (enabled: boolean) =>
 			API.experimental.updateChatAutomation(organizationId, id, { enabled }),
 		retry: false,
-		onSuccess: (automation) => {
+		onSuccess: async (automation) => {
+			await queryClient.cancelQueries({
+				queryKey: chatAutomationKey(organizationId, id),
+			});
 			queryClient.setQueryData(
 				chatAutomationKey(organizationId, id),
 				automation,
@@ -94,10 +104,18 @@ export const updateChatAutomation = (
 					current?.map((item) => (item.id === id ? automation : item)),
 			);
 		},
-		onSettled: () =>
-			queryClient.invalidateQueries({
-				queryKey: chatAutomationsKey(organizationId),
-			}),
+		onSettled: (_data, error) =>
+			Promise.all([
+				queryClient.invalidateQueries({
+					queryKey: chatAutomationsKey(organizationId),
+					exact: true,
+				}),
+				error &&
+					queryClient.invalidateQueries({
+						queryKey: chatAutomationKey(organizationId, id),
+						exact: true,
+					}),
+			]),
 	});
 
 /** Runs a schedule once without retrying a potentially accepted prompt. */
@@ -133,6 +151,31 @@ export const runChatAutomation = (
 		},
 	});
 
+/** Fetches an automation with cancellation when the editor closes. */
+export const chatAutomation = (organizationId: string, id: string) =>
+	queryOptions({
+		queryKey: chatAutomationKey(organizationId, id),
+		queryFn: ({ signal }) =>
+			API.experimental.getChatAutomation(organizationId, id, signal),
+	});
+
+/** Creates a schedule without invalidating other open editors. */
+export const createChatAutomation = (queryClient: QueryClient) =>
+	mutationOptions({
+		mutationFn: ({
+			organizationId,
+			req,
+		}: {
+			organizationId: string;
+			req: CreateChatAutomationRequest;
+		}) => API.experimental.createChatAutomation(organizationId, req),
+		onSuccess: (_data, { organizationId }) =>
+			queryClient.invalidateQueries({
+				queryKey: chatAutomationsKey(organizationId),
+				exact: true,
+			}),
+	});
+
 /** Invalidates the owning organization's list after either deletion outcome. */
 export const deleteChatAutomation = (queryClient: QueryClient) =>
 	mutationOptions({
@@ -141,8 +184,19 @@ export const deleteChatAutomation = (queryClient: QueryClient) =>
 				automation.organization_id,
 				automation.id,
 			),
-		onSettled: (_data, _error, automation) =>
-			queryClient.invalidateQueries({
-				queryKey: chatAutomationsKey(automation.organization_id),
-			}),
+		onSettled: (_data, error, { organization_id, id }) => {
+			const detail = {
+				queryKey: chatAutomationKey(organization_id, id),
+				exact: true,
+			};
+			if (!error || getErrorStatus(error) === 404) {
+				queryClient.removeQueries(detail);
+			} else {
+				void queryClient.invalidateQueries(detail);
+			}
+			return queryClient.invalidateQueries({
+				queryKey: chatAutomationsKey(organization_id),
+				exact: true,
+			});
+		},
 	});

@@ -6,6 +6,7 @@ import {
 	CircleDotIcon,
 	CircleMinusIcon,
 	CircleXIcon,
+	PlusIcon,
 	UserIcon,
 } from "lucide-react";
 import { useState } from "react";
@@ -18,6 +19,7 @@ import { ErrorAlert } from "#/components/Alert/ErrorAlert";
 import { Avatar } from "#/components/Avatar/Avatar";
 import { AvatarData } from "#/components/Avatar/AvatarData";
 import { Badge } from "#/components/Badge/Badge";
+import { Button } from "#/components/Button/Button";
 import { FilterCombobox } from "#/components/Filter/FilterCombobox/FilterCombobox";
 import {
 	extractFreeText,
@@ -46,6 +48,7 @@ import {
 	TooltipTrigger,
 } from "#/components/Tooltip/Tooltip";
 import { autostartDisplay } from "#/utils/schedule";
+import { LinkWithSearch } from "../components/LinkWithSearch";
 import { SectionHeader } from "../components/SectionHeader";
 import { onRemovalWhileFocused } from "../utils/focus";
 import { AutomationActions } from "./AutomationActions";
@@ -219,9 +222,19 @@ export const AgentAutomationsPageView: React.FC<
 	return (
 		<div className="flex flex-col gap-8">
 			<SectionHeader
-				label="Automations"
+				label={
+					<span className="block text-2xl font-semibold">Automations</span>
+				}
 				description="Manage automations for your agents."
 				badge={<Badge variant="purple">Experimental</Badge>}
+				action={
+					<Button asChild>
+						<LinkWithSearch pathname="/agents/automations/new">
+							<PlusIcon />
+							Create automation
+						</LinkWithSearch>
+					</Button>
+				}
 			/>
 			<div className="flex flex-col gap-4">
 				<AutomationErrors
@@ -436,6 +449,7 @@ const AutomationRow: React.FC<AutomationRowProps> = ({
 				/>
 			</TableCell>
 			<AutomationActions
+				variant="list"
 				automation={automation}
 				permissions={permissions}
 				isCheckingPermissions={isCheckingPermissions}
