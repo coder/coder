@@ -2,6 +2,7 @@ import { cva } from "class-variance-authority";
 import { cn } from "cn";
 import { Dialog as DialogPrimitive } from "radix-ui";
 import { createContext, useContext } from "react";
+import { ignoreToastPointerDown } from "#/components/Toaster/Toaster";
 
 type DrawerDirection = "top" | "bottom" | "left" | "right";
 
@@ -81,7 +82,7 @@ const drawerContentVariants = cva(
 
 export const DrawerContent: React.FC<
 	React.ComponentProps<typeof DialogPrimitive.Content>
-> = ({ className, children, ...props }) => {
+> = ({ className, onPointerDownOutside, children, ...props }) => {
 	const direction = useContext(DrawerDirectionContext);
 
 	return (
@@ -89,6 +90,7 @@ export const DrawerContent: React.FC<
 			<DrawerOverlay />
 			<DialogPrimitive.Content
 				className={cn(drawerContentVariants({ direction }), className)}
+				onPointerDownOutside={ignoreToastPointerDown(onPointerDownOutside)}
 				{...props}
 			>
 				{children}
