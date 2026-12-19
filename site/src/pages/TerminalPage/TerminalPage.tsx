@@ -7,6 +7,11 @@ import {
 	workspaceByOwnerAndName,
 	workspaceUsage,
 } from "#/api/queries/workspaces";
+import type {
+	Workspace,
+	WorkspaceAgent,
+	WorkspaceApp,
+} from "#/api/typesGenerated";
 import { useProxy } from "#/contexts/ProxyContext";
 import { ThemeOverride } from "#/contexts/ThemeProvider";
 import { useAuthenticated } from "#/hooks/useAuthenticated";
@@ -23,13 +28,75 @@ import { isFramed } from "#/utils/frame";
 import { pageTitle } from "#/utils/page";
 import { openMaybePortForwardedURL } from "#/utils/portForward";
 import { generateConnectionSessionId, generateUUID } from "#/utils/random";
-import { getMatchingAgentOrFirst } from "#/utils/workspace";
+import { getMatchingAgentOrFirst, getWorkspaceAgents } from "#/utils/workspace";
 import { TerminalCommandConsentDialog } from "./TerminalCommandConsentDialog";
 
 // The user may not see the consent dialog in a frame, so a framed
 // page never takes a command from the link.
 const commandFromLink = (searchParams: URLSearchParams): string | undefined =>
 	isFramed() ? undefined : searchParams.get("command") || undefined;
+
+type TerminalPageHeadProps = {
+	workspace: Workspace;
+	agent: WorkspaceAgent | undefined;
+	containerName: string | undefined;
+	app: WorkspaceApp | undefined;
+	shellTitle: string;
+};
+
+const TerminalPageHead: React.FC<TerminalPageHeadProps> = ({
+	workspace,
+	agent,
+	containerName,
+	app,
+	shellTitle,
+}) => {
+	// Use the app's icon as the page icon, so a PWA installed from an
+	// app's terminal page carries the app's icon. Chrome keeps using the
+	// static icons from index.html over an icon added later, so take them
+	// out while the app's icon is shown and put them back on cleanup.
+	const appIcon = app?.icon;
+	useEffect(() => {
+		if (!appIcon) {
+			return;
+		}
+		const staticIcons = Array.from(
+			document.head.querySelectorAll<HTMLLinkElement>('link[rel~="icon"]'),
+		);
+		for (const link of staticIcons) {
+			link.remove();
+		}
+		const icon = document.createElement("link");
+		icon.rel = "icon";
+		icon.href = appIcon;
+		document.head.append(icon);
+		return () => {
+			icon.remove();
+			document.head.append(...staticIcons);
+		};
+	}, [appIcon]);
+
+	// Name the agent only when the workspace has several, so the common
+	// single-agent title stays short.
+	const context = [
+		getWorkspaceAgents(workspace).length > 1 ? agent?.name : undefined,
+		containerName,
+	]
+		.filter(Boolean)
+		.join("/");
+	const label = app?.display_name || "Terminal";
+	const defaultLabel = context ? `${label} (${context})` : label;
+	// An app's terminal keeps the app's name, so a PWA installed from it
+	// keeps a stable window name while the shell changes its title.
+	return (
+		<title>
+			{pageTitle(
+				(!app && shellTitle.trim()) || defaultLabel,
+				`${workspace.owner_name}/${workspace.name}`,
+			)}
+		</title>
+	);
+};
 
 const TerminalPage: React.FC = () => {
 	// Maybe one day we'll support a light themed terminal, but terminal coloring
@@ -45,6 +112,7 @@ const TerminalPage: React.FC = () => {
 	const [connectionStatus, setConnectionStatus] =
 		useState<ConnectionStatus>("initializing");
 	const [exitCode, setExitCode] = useState<number>();
+	const [shellTitle, setShellTitle] = useState("");
 	const [commandConfirmed, setCommandConfirmed] = useState(false);
 	const [searchParams] = useSearchParams();
 	const isDebugging = searchParams.has("debug");
@@ -174,43 +242,20 @@ const TerminalPage: React.FC = () => {
 		nextSearchParams.set("reconnect", generateUUID());
 		navigate({ search: nextSearchParams.toString() }, { replace: true });
 		setCommandConfirmed(false);
+		setShellTitle("");
 		setConnectionStatus("initializing");
 	};
-
-	// Use the app's icon as the page icon, so a PWA installed from an
-	// app's terminal page carries the app's icon. Chrome keeps using the
-	// static icons from index.html over an icon added later, so take them
-	// out while the app's icon is shown and put them back on cleanup.
-	const appIcon = app?.icon;
-	useEffect(() => {
-		if (!appIcon) {
-			return;
-		}
-		const staticIcons = Array.from(
-			document.head.querySelectorAll<HTMLLinkElement>('link[rel~="icon"]'),
-		);
-		for (const link of staticIcons) {
-			link.remove();
-		}
-		const icon = document.createElement("link");
-		icon.rel = "icon";
-		icon.href = appIcon;
-		document.head.append(icon);
-		return () => {
-			icon.remove();
-			document.head.append(...staticIcons);
-		};
-	}, [appIcon]);
 
 	return (
 		<ThemeOverride theme={theme}>
 			{workspace.data && (
-				<title>
-					{pageTitle(
-						app?.display_name || "Terminal",
-						`${workspace.data.owner_name}/${workspace.data.name}`,
-					)}
-				</title>
+				<TerminalPageHead
+					workspace={workspace.data}
+					agent={workspaceAgent}
+					containerName={containerName}
+					app={app}
+					shellTitle={shellTitle}
+				/>
 			)}
 
 			<div className="flex flex-col h-screen" data-status={connectionStatus}>
@@ -223,6 +268,7 @@ const TerminalPage: React.FC = () => {
 					containerUser={containerUser}
 					onStatusChange={setConnectionStatus}
 					onExit={setExitCode}
+					onTitleChange={setShellTitle}
 					onError={handleTerminalError}
 					reconnectionToken={reconnectionToken}
 					sessionId={sessionId}
