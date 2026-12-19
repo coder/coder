@@ -1318,7 +1318,6 @@ jobs:
     if: github.repository == 'coder/coder' && github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     continue-on-error: true
-    # Keep OIDC out of the shared Storybook job, which also runs PR code.
     permissions:
       contents: read
       id-token: write
@@ -1340,16 +1339,16 @@ jobs:
   storybook:
     name: Storybook
     needs: changes
-    # Pull requests only snapshot Storybook when the frontend or CI changes.
-    # Every push to main and release branches still snapshots, which keeps
-    # the Pixel baseline current.
-    if: needs.changes.outputs.site == 'true' || needs.changes.outputs.ci == 'true' || github.event_name != 'pull_request'
+    # Only storybook-main can request publisher proofs for captures.
+    if: >-
+      !(github.repository == 'coder/coder' && github.event_name == 'push' && github.ref == 'refs/heads/main') &&
+      (needs.changes.outputs.site == 'true' || needs.changes.outputs.ci == 'true' || github.event_name != 'pull_request')
 
-    runs-on: ${{ github.repository_owner == 'coder' && 'depot-ubuntu-24.04-16' || 'ubuntu-latest' }}
+    runs-on: &storybook-runner ${{ github.repository_owner == 'coder' && 'depot-ubuntu-24.04-16' || 'ubuntu-latest' }}
 
     # Forks and Dependabot receive no secrets, so they only build Storybook;
     # trusted runs snapshot it against Pixel instead.
-    env:
+    env: &storybook-env
       PIXEL_ENABLED: ${{ github.event_name != 'pull_request' || (!github.event.pull_request.head.repo.fork && github.actor != 'dependabot[bot]') }}
       PIXEL_CACHE_MODE: >-
         ${{ github.repository == 'coder/coder' &&
@@ -1357,7 +1356,7 @@ jobs:
             && 'reuse' || 'off' }}
       PIXEL_CACHE_PREFIX: pixel-storybook-shadow-v1-
 
-    steps:
+    steps: &storybook-steps
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         name: Checkout
         with:
@@ -1410,6 +1409,17 @@ jobs:
         with:
           path: ${{ runner.temp }}/pixel-storybook
           key: ${{ env.PIXEL_CACHE_PREFIX }}${{ github.sha }}
+
+  storybook-main:
+    name: Storybook (main)
+    needs: changes
+    if: github.repository == 'coder/coder' && github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: *storybook-runner
+    permissions:
+      contents: read
+      id-token: write
+    env: *storybook-env
+    steps: *storybook-steps
 
   offlinedocs:
     name: offlinedocs
