@@ -105,6 +105,24 @@ The `workspace-traffic` supports also other modes - SSH traffic, workspace app:
    - `wsec`: WebSocket echo
    - `wsra`: WebSocket read
 
+#### Traffic generator diagnostics
+
+The generator serves its metrics on the `--scaletest-prometheus-address` address, `0.0.0.0:21112` by default.
+
+The generator reports connection metrics, aggregated across all workspaces and labeled by connection `method` (`web_terminal`, `ssh`, or `app`):
+
+| Metric                                                                    | Description                                                            |
+|---------------------------------------------------------------------------|------------------------------------------------------------------------|
+| `coderd_scaletest_workspace_traffic_connection_attempts_total`            | Connection attempts.                                                   |
+| `coderd_scaletest_workspace_traffic_connections_established_total`        | Connections established.                                               |
+| `coderd_scaletest_workspace_traffic_connections_active`                   | Established connections that are still open.                           |
+| `coderd_scaletest_workspace_traffic_connection_failures_total`            | Failed connection attempts, also labeled by failure `reason`.          |
+| `coderd_scaletest_workspace_traffic_connection_handshake_latency_seconds` | Time to establish a connection, in histogram buckets up to 120&nbsp;s. |
+
+The `reason` label is one of `canceled`, `timeout`, `auth`, `http_4xx`, `http_5xx`, `http_other`, `network`, or `other`.
+`auth` counts HTTP 401 and 403 responses, and app connections that Coder redirects to sign in.
+`http_4xx` counts the other 4xx responses.
+
 ### Progress and results
 
 While a scale test runs, commands that run test jobs, such as `create-workspaces`, `workspace-traffic`, and `cleanup`, write progress to stderr:

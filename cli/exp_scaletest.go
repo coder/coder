@@ -1573,19 +1573,20 @@ func (r *RootCmd) scaletestWorkspaceTraffic() *serpent.Command {
 
 				// Setup our workspace agent connection.
 				config := workspacetraffic.Config{
-					AgentID:       agent.ID,
-					WorkspaceID:   ws.ID,
-					WorkspaceName: ws.Name,
-					AgentName:     agent.Name,
-					BytesPerTick:  bytesPerTick,
-					Duration:      strategy.timeout,
-					TickInterval:  tickInterval,
-					ReadMetrics:   metrics.ReadMetrics(ws.OwnerName, ws.Name, agent.Name),
-					WriteMetrics:  metrics.WriteMetrics(ws.OwnerName, ws.Name, agent.Name),
-					SSH:           ssh,
-					DisableDirect: disableDirect,
-					Echo:          ssh,
-					App:           appConfig,
+					AgentID:           agent.ID,
+					WorkspaceID:       ws.ID,
+					WorkspaceName:     ws.Name,
+					AgentName:         agent.Name,
+					BytesPerTick:      bytesPerTick,
+					Duration:          strategy.timeout,
+					TickInterval:      tickInterval,
+					ReadMetrics:       metrics.ReadMetrics(ws.OwnerName, ws.Name, agent.Name),
+					WriteMetrics:      metrics.WriteMetrics(ws.OwnerName, ws.Name, agent.Name),
+					ConnectionMetrics: metrics,
+					SSH:               ssh,
+					DisableDirect:     disableDirect,
+					Echo:              ssh,
+					App:               appConfig,
 				}
 
 				if webClient != nil {
