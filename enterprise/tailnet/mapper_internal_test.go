@@ -19,7 +19,7 @@ func TestMapperPanic(t *testing.T) {
 	bindings := make(chan binding, 1)
 	responses := make(chan *proto.CoordinateResponse, 2)
 	c := newConnIO(ctx, ctx, logger, bindings, make(chan tunnel, 1), nil,
-		make(chan *proto.CoordinateRequest), responses, uuid.New(), t.Name(), agpl.SingleTailnetCoordinateeAuth{})
+		make(chan *proto.CoordinateRequest), responses, uuid.New(), 1, t.Name(), agpl.SingleTailnetCoordinateeAuth{})
 	t.Cleanup(func() { require.NoError(t, c.Close()) })
 	coordinatorID := uuid.New()
 	m := &mapper{
