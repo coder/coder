@@ -5,7 +5,7 @@ import * as apiModule from "#/api/api";
 import { API } from "#/api/api";
 import { workspaceBuildByIdKey } from "#/api/queries/workspaceBuilds";
 import { workspaceByIdKey } from "#/api/queries/workspaces";
-import type { ProvisionerJobLog, Workspace } from "#/api/typesGenerated";
+import type { Workspace } from "#/api/typesGenerated";
 import {
 	MockStoppedWorkspace,
 	MockStoppingWorkspace,
@@ -14,7 +14,10 @@ import {
 	MockWorkspaceBuildLogs,
 } from "#/testHelpers/entities";
 import { createTestQueryClient } from "#/testHelpers/renderHelpers";
-import { createMockWebSocket } from "#/testHelpers/websockets";
+import {
+	createMockWebSocket,
+	mockBrowserStreams,
+} from "#/testHelpers/websockets";
 import { OneWayWebSocket } from "#/utils/OneWayWebSocket";
 import { ChatWorkspaceContext } from "../../../context/ChatWorkspaceContext";
 import { useWorkspaceWatch } from "../../ChatConversation/useWorkspaceWatch";
@@ -31,9 +34,7 @@ describe("WorkspaceBuildLogSection", () => {
 	])(
 		"polled build with status $workspace.latest_build.status streams: $streams",
 		({ workspace, streams }) => {
-			const watchBuildLogs = vi
-				.spyOn(apiModule, "watchBuildLogsByBuildId")
-				.mockImplementation(() => createMockWebSocket("ws://test")[0]);
+			const servers = mockBrowserStreams();
 			vi.spyOn(API, "getWorkspace").mockResolvedValue(workspace);
 			const queryClient = createTestQueryClient();
 			queryClient.setQueryData(workspaceByIdKey(workspace.id), workspace);
@@ -46,14 +47,11 @@ describe("WorkspaceBuildLogSection", () => {
 				</QueryClientProvider>,
 			);
 
-			if (streams) {
-				expect(watchBuildLogs).toHaveBeenCalledWith(
-					workspace.latest_build.id,
-					expect.anything(),
-				);
-			} else {
-				expect(watchBuildLogs).not.toHaveBeenCalled();
-			}
+			expect(servers.map(({ url }) => url.pathname)).toEqual(
+				streams
+					? [`/api/v2/workspacebuilds/${workspace.latest_build.id}/logs`]
+					: [],
+			);
 		},
 	);
 
@@ -172,13 +170,7 @@ describe("WorkspaceBuildLogSection", () => {
 
 	it("does not scroll the transcript as the build log streams and completes", async () => {
 		const scrollIntoView = vi.spyOn(HTMLElement.prototype, "scrollIntoView");
-		let publishLog: ((log: ProvisionerJobLog) => void) | undefined;
-		vi.spyOn(apiModule, "watchBuildLogsByBuildId").mockImplementation(
-			(_buildId, { onMessage }) => {
-				publishLog = onMessage;
-				return createMockWebSocket("ws://test")[0];
-			},
-		);
+		const servers = mockBrowserStreams();
 		vi.spyOn(API, "getWorkspaceBuildLogs").mockResolvedValue(
 			MockWorkspaceBuildLogs,
 		);
@@ -197,8 +189,8 @@ describe("WorkspaceBuildLogSection", () => {
 		);
 
 		const { rerender } = render(ui({ status: "running" }));
-		act(() => publishLog?.(MockWorkspaceBuildLogs[0]));
-		act(() => publishLog?.(MockWorkspaceBuildLogs[1]));
+		act(() => servers[0].publishJson(MockWorkspaceBuildLogs[0]));
+		act(() => servers[0].publishJson(MockWorkspaceBuildLogs[1]));
 
 		// The completed call's fetched logs replace the streamed ones.
 		rerender(ui({ status: "completed", buildId }));

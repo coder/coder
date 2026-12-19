@@ -1,6 +1,7 @@
-import type { Mock } from "vitest";
+import { type Mock, onTestFinished } from "vitest";
 import { API } from "#/api/api";
 import type { WebSocketTransport } from "#/api/webSocketApi";
+import * as browser from "#/utils/browserWebSocket";
 import {
 	OneWayWebSocket,
 	type WebSocketEventType,
@@ -9,6 +10,7 @@ import {
 type SocketSendData = Parameters<WebSocket["send"]>[0];
 
 export type MockWebSocketServer = Readonly<{
+	url: URL;
 	publishMessage: (event: MessageEvent<string>) => void;
 	publishJson: (data: unknown) => void;
 	publishError: (event: Event) => void;
@@ -123,6 +125,7 @@ export function createMockWebSocket(
 	};
 
 	const publisher: MockWebSocketServer = {
+		url: new URL(url),
 		get isConnectionOpen() {
 			return isOpen;
 		},
@@ -196,6 +199,26 @@ export function mockTransport() {
 export function createMockOneWayWebSocket<T>() {
 	const [socket, server] = createMockWebSocket("ws://test");
 	return [new OneWayWebSocket<T>(socket), server] as const;
+}
+
+/** Capture outgoing browser requests and let tests send frames on each connection. */
+export function mockBrowserStreams() {
+	const servers: MockWebSocketServer[] = [];
+	const open = browser.openBrowserWebSocket;
+	const spy = vi
+		.spyOn(browser, "openBrowserWebSocket")
+		.mockImplementation((request) =>
+			open({
+				...request,
+				websocketInit(url, protocols) {
+					const [socket, server] = createMockWebSocket(url, protocols);
+					servers.push(server);
+					return socket;
+				},
+			}),
+		);
+	onTestFinished(() => spy.mockRestore());
+	return servers;
 }
 
 export function mockDynamicParameterWebSocket(): readonly [

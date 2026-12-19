@@ -85,7 +85,7 @@ const logs = [
 	"Starting VS Code...",
 	"\r  0     0    0     0    0     0      0      0 --:--:-- --:--:-- --:--:--     0\r100  1475    0  1475    0     0   4231      0 --:--:-- --:--:-- --:--:--  4238",
 ].map((line, index) => ({
-	id: index,
+	id: index + 1,
 	level: "info",
 	output: line,
 	source_id: M.MockWorkspaceAgentLogSource.id,
@@ -281,7 +281,7 @@ export const StartError: Story = {
 					M.MockWorkspaceAgentStartError.log_sources.flatMap((l, i) => {
 						return [
 							{
-								id: i,
+								id: i + 1,
 								level: "info",
 								output: `running '${l.display_name}' script`,
 								source_id: l.id,
@@ -335,7 +335,7 @@ export const StartErrorWithoutFailedSourceLogs: Story = {
 						})
 						.flatMap((source, i) => [
 							{
-								id: i,
+								id: i + 1,
 								level: "info",
 								output: `output from '${source.display_name}'`,
 								source_id: source.id,

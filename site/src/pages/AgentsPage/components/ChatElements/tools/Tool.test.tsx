@@ -4,7 +4,6 @@ import userEvent from "@testing-library/user-event";
 import { QueryClientProvider } from "react-query";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import * as apiModule from "#/api/api";
 import { API } from "#/api/api";
 import { workspaceByIdKey } from "#/api/queries/workspaces";
 import { MockOpenPreviewResult } from "#/testHelpers/chatEntities";
@@ -13,8 +12,7 @@ import {
 	createTestQueryClient,
 	renderComponent,
 } from "#/testHelpers/renderHelpers";
-import { createMockWebSocket } from "#/testHelpers/websockets";
-import { OneWayWebSocket } from "#/utils/OneWayWebSocket";
+import { mockBrowserStreams } from "#/testHelpers/websockets";
 import { ChatWorkspaceContext } from "../../../context/ChatWorkspaceContext";
 import { Tool } from "./Tool";
 import * as stories from "./Tool.stories";
@@ -181,22 +179,10 @@ describe("Tool workspace lifecycle rows", () => {
 		async ({ name, status, streamsAgentLogs }) => {
 			const buildId = MockWorkspace.latest_build.id;
 			const isRunning = status === "running";
-			const watchBuildLogs = vi
-				.spyOn(apiModule, "watchBuildLogsByBuildId")
-				.mockImplementation(() => createMockWebSocket("ws://test")[0]);
+			const servers = mockBrowserStreams();
 			const getBuildLogs = vi
 				.spyOn(API, "getWorkspaceBuildLogs")
 				.mockResolvedValue([]);
-			const watchAgentLogs = vi
-				.spyOn(apiModule, "watchWorkspaceAgentLogs")
-				.mockImplementation(
-					(agentId) =>
-						new OneWayWebSocket({
-							apiRoute: `/api/v2/workspaceagents/${agentId}/logs`,
-							websocketInit: (url, protocol) =>
-								createMockWebSocket(url, protocol)[0],
-						}),
-				);
 			vi.spyOn(API, "getWorkspace").mockResolvedValue(MockWorkspace);
 			const queryClient = createTestQueryClient();
 			queryClient.setQueryData(
@@ -231,23 +217,23 @@ describe("Tool workspace lifecycle rows", () => {
 			);
 			if (!isRunning) {
 				await userEvent.click(screen.getByRole("button", { expanded: false }));
-			}
-
-			if (isRunning) {
-				expect(watchBuildLogs).toHaveBeenCalledWith(buildId, expect.anything());
-			} else {
 				await waitFor(() => {
 					expect(getBuildLogs).toHaveBeenCalledWith(buildId);
 				});
 			}
-			if (streamsAgentLogs) {
-				expect(watchAgentLogs).toHaveBeenCalledWith(
-					MockWorkspaceAgent.id,
-					expect.anything(),
-				);
-			} else {
-				expect(watchAgentLogs).not.toHaveBeenCalled();
+
+			const expectedPaths = new Set<string>();
+			if (isRunning) {
+				expectedPaths.add(`/api/v2/workspacebuilds/${buildId}/logs`);
 			}
+			if (streamsAgentLogs) {
+				expectedPaths.add(
+					`/api/v2/workspaceagents/${MockWorkspaceAgent.id}/logs`,
+				);
+			}
+			expect(new Set(servers.map(({ url }) => url.pathname))).toEqual(
+				expectedPaths,
+			);
 		},
 	);
 });

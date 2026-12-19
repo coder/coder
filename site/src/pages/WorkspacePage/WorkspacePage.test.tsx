@@ -1,15 +1,18 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { useSearchParams } from "react-router";
 import type { MockInstance } from "vitest";
 import * as apiModule from "#/api/api";
+import { workspaceBuildsKey } from "#/api/queries/workspaceBuilds";
+import { workspaceByOwnerAndNameKey } from "#/api/queries/workspaces";
 import type { Workspace } from "#/api/typesGenerated";
 import {
 	DashboardContext,
 	type DashboardProvider,
 } from "#/modules/dashboard/DashboardProvider";
 import type { WorkspacePermissions } from "#/modules/workspaces/permissions";
+import { createDeferred } from "#/testHelpers/deferred";
 import {
 	MockAppearanceConfig,
 	MockBuildInfo,
@@ -36,6 +39,7 @@ import {
 	renderWithAuth,
 } from "#/testHelpers/renderHelpers";
 import { server } from "#/testHelpers/server";
+import { mockBrowserStreams } from "#/testHelpers/websockets";
 import WorkspacePage from "./WorkspacePage";
 
 const { API } = apiModule;
@@ -52,7 +56,6 @@ const renderWorkspacePage = async (
 	vi.spyOn(API, "getDeploymentConfig").mockResolvedValueOnce(
 		MockDeploymentConfig,
 	);
-	vi.spyOn(apiModule, "watchWorkspaceAgentLogs");
 
 	const result = renderWithAuth(<WorkspacePage />, {
 		...options,
@@ -88,6 +91,54 @@ const testButton = async (
 };
 
 describe("WorkspacePage", () => {
+	it("recovers a missed build without losing the snapshot to late socket or HTTP data", async ({
+		onTestFinished,
+	}) => {
+		const streams = mockBrowserStreams();
+		const workspaceStream = (index: number) =>
+			streams.filter(({ url }) => url.pathname.endsWith("/watch-ws"))[index];
+		const { queryClient } = await renderWorkspacePage(MockWorkspace);
+		vi.useFakeTimers();
+		onTestFinished(() => {
+			vi.useRealTimers();
+		});
+		const key = workspaceByOwnerAndNameKey(
+			MockWorkspace.owner_name,
+			MockWorkspace.name,
+		);
+		const builds = workspaceBuildsKey(MockWorkspace.id);
+		const pending = createDeferred<Workspace>();
+		vi.mocked(API.getWorkspaceByOwnerAndName).mockReturnValueOnce(
+			pending.promise,
+		);
+		const refetch = queryClient.refetchQueries({ queryKey: key });
+		const mockUpdatedWorkspace = {
+			...MockWorkspace,
+			latest_build: { ...MockWorkspace.latest_build, id: "new-build" },
+		};
+		await act(async () => {
+			workspaceStream(0).publishClose(new CloseEvent("close"));
+			await vi.advanceTimersByTimeAsync(2000);
+			queryClient.setQueryData(builds, [MockWorkspace.latest_build]);
+			workspaceStream(1).publishJson({
+				type: "data",
+				data: mockUpdatedWorkspace,
+			});
+			workspaceStream(1).publishJson({
+				type: "data",
+				data: {
+					id: MockWorkspace.id,
+					latest_build: { id: "partial", status: "running" },
+				},
+			});
+			workspaceStream(0).publishJson({ type: "data", data: MockWorkspace });
+			pending.resolve(MockWorkspace);
+			await refetch;
+		});
+		expect(queryClient.getQueryData(key)).toEqual(mockUpdatedWorkspace);
+		expect(queryClient.getQueryState(builds)?.isInvalidated).toBe(true);
+	});
+
 	it("requests a delete job when the user presses Delete and confirms", async () => {
 		const user = userEvent.setup({ delay: 0 });
 		const deleteWorkspaceMock = vi

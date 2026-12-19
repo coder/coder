@@ -1,10 +1,9 @@
 import { act, render } from "@testing-library/react";
 import { QueryClientProvider } from "react-query";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import * as apiModule from "#/api/api";
 import { API } from "#/api/api";
 import { workspaceByIdKey } from "#/api/queries/workspaces";
-import type { Workspace, WorkspaceAgentLog } from "#/api/typesGenerated";
+import type { Workspace } from "#/api/typesGenerated";
 import {
 	MockStartingWorkspace,
 	MockWorkspace,
@@ -13,11 +12,7 @@ import {
 	MockWorkspaceAgentStarting,
 } from "#/testHelpers/entities";
 import { createTestQueryClient } from "#/testHelpers/renderHelpers";
-import {
-	createMockWebSocket,
-	type MockWebSocketServer,
-} from "#/testHelpers/websockets";
-import { OneWayWebSocket } from "#/utils/OneWayWebSocket";
+import { mockBrowserStreams } from "#/testHelpers/websockets";
 import { ChatWorkspaceContext } from "../../../context/ChatWorkspaceContext";
 import { WorkspaceAgentLogSection } from "./WorkspaceAgentLogSection";
 
@@ -38,20 +33,7 @@ const renderSection = ({
 	chatAgentId?: string;
 	workspace: Workspace;
 }) => {
-	let server: MockWebSocketServer | undefined;
-	const watchAgentLogs = vi
-		.spyOn(apiModule, "watchWorkspaceAgentLogs")
-		.mockImplementation(
-			(agentId) =>
-				new OneWayWebSocket({
-					apiRoute: `/api/v2/workspaceagents/${agentId}/logs`,
-					websocketInit: (url, protocol) => {
-						const [socket, mockServer] = createMockWebSocket(url, protocol);
-						server = mockServer;
-						return socket;
-					},
-				}),
-		);
+	const servers = mockBrowserStreams();
 	vi.spyOn(API, "getWorkspace").mockResolvedValue(workspace);
 
 	const queryClient = createTestQueryClient();
@@ -73,24 +55,12 @@ const renderSection = ({
 	const { rerender } = render(ui(props));
 
 	return {
-		watchAgentLogs,
+		servers,
 		rerender: (next: SectionProps) => rerender(ui(next)),
-		socketServer: () => server,
 	};
 };
 
 const currentBuildId = MockWorkspace.latest_build.id;
-
-const publishLogs = (
-	server: MockWebSocketServer | undefined,
-	logs: WorkspaceAgentLog[],
-) => {
-	act(() => {
-		server?.publishMessage(
-			new MessageEvent("message", { data: JSON.stringify(logs) }),
-		);
-	});
-};
 
 describe("WorkspaceAgentLogSection", () => {
 	it.each([
@@ -145,32 +115,27 @@ describe("WorkspaceAgentLogSection", () => {
 		workspace: Workspace;
 		streams: boolean;
 	}>)("$case", ({ streams, ...input }) => {
-		const { watchAgentLogs } = renderSection(input);
+		const { servers } = renderSection(input);
 
-		if (streams) {
-			expect(watchAgentLogs).toHaveBeenCalledWith(
-				MockWorkspaceAgent.id,
-				expect.anything(),
-			);
-		} else {
-			expect(watchAgentLogs).not.toHaveBeenCalled();
-		}
+		expect(servers.map(({ url }) => url.pathname)).toEqual(
+			streams ? [`/api/v2/workspaceagents/${MockWorkspaceAgent.id}/logs`] : [],
+		);
 	});
 
 	it("keeps streaming agent logs after the call completes without scrolling the transcript", () => {
 		const scrollIntoView = vi.spyOn(HTMLElement.prototype, "scrollIntoView");
-		const { watchAgentLogs, rerender, socketServer } = renderSection({
+		const { servers, rerender } = renderSection({
 			props: { status: "running" },
 			chatBuildId: currentBuildId,
 			workspace: MockWorkspace,
 		});
-		publishLogs(socketServer(), MockWorkspaceAgentLogs.slice(0, 2));
+		act(() => servers[0].publishJson(MockWorkspaceAgentLogs.slice(0, 2)));
 
 		rerender({ status: "completed", buildId: currentBuildId });
-		publishLogs(socketServer(), MockWorkspaceAgentLogs.slice(2, 4));
+		act(() => servers[0].publishJson(MockWorkspaceAgentLogs.slice(2, 4)));
 
-		expect(watchAgentLogs).toHaveBeenCalledTimes(1);
-		expect(socketServer()?.isConnectionOpen).toBe(true);
+		expect(servers).toHaveLength(1);
+		expect(servers[0].isConnectionOpen).toBe(true);
 		expect(scrollIntoView).not.toHaveBeenCalled();
 	});
 });
