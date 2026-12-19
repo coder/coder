@@ -16,6 +16,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/spf13/afero"
 	"golang.org/x/sync/errgroup"
@@ -733,10 +734,17 @@ func (m *Manager) CallTool(ctx context.Context, req workspacesdk.CallMCPToolRequ
 	callCtx, cancel := context.WithTimeout(ctx, toolCallTimeout)
 	defer cancel()
 
-	result, err := entry.client.CallTool(callCtx, &mcp.CallToolParams{
+	params := &mcp.CallToolParams{
 		Name:      originalName,
 		Arguments: req.Arguments,
-	})
+	}
+	if chat, ok := agentchat.FromContext(ctx); ok && chat.ToolCallID != uuid.Nil {
+		params.Meta = mcp.Meta{
+			workspacesdk.MCPToolCallIDMetaKey: chat.ToolCallID.String(),
+		}
+	}
+
+	result, err := entry.client.CallTool(callCtx, params)
 	if err != nil {
 		return workspacesdk.CallMCPToolResponse{}, xerrors.Errorf("call tool %q on %q: %w", originalName, serverName, err)
 	}

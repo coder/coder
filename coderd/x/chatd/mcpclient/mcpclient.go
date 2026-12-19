@@ -37,6 +37,7 @@ import (
 	"github.com/coder/coder/v2/coderd/database"
 	"github.com/coder/coder/v2/coderd/database/dbauthz"
 	"github.com/coder/coder/v2/coderd/x/chatfiles"
+	"github.com/coder/coder/v2/codersdk/workspacesdk"
 	"github.com/coder/quartz"
 	"github.com/coder/safedial"
 )
@@ -1025,13 +1026,6 @@ func AppendTools(
 	return out
 }
 
-// toolCallIDMetaKey is the _meta key that carries the model's tool
-// call ID on every tools/call request. It is a correlation ID for one
-// model tool call and is stable across chatd retries of that call, so a
-// server MAY use it to deduplicate. No other idempotency guarantee is
-// made. The key is reverse-DNS namespaced per the MCP _meta guidance.
-const toolCallIDMetaKey = "com.coder/tool_call_id"
-
 // redactedPlaceholder replaces each sensitive value in redacted text.
 const redactedPlaceholder = "[REDACTED]"
 
@@ -1324,7 +1318,7 @@ func (t *mcpToolWrapper) Run(
 		Arguments: args,
 	}
 	if params.ID != "" {
-		callParams.Meta = mcp.Meta{toolCallIDMetaKey: params.ID}
+		callParams.Meta = mcp.Meta{workspacesdk.MCPToolCallIDMetaKey: params.ID}
 	}
 	result, err := t.session.CallTool(callCtx, callParams)
 	var resp fantasy.ToolResponse
