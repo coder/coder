@@ -199,7 +199,7 @@ require (
 	github.com/charmbracelet/bubbletea v1.3.10
 	github.com/charmbracelet/glamour v1.0.0
 	github.com/charmbracelet/lipgloss v1.1.1-0.20250404203927-76690c660834
-	github.com/chromedp/cdproto v0.160.12
+	github.com/chromedp/cdproto v0.161.1
 	github.com/chromedp/chromedp v0.24.2
 	github.com/cli/safeexec v1.0.1
 	github.com/coder/acp-go-sdk v0.13.6-0.20261028153106-0da7315c23b5
