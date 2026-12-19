@@ -25,6 +25,7 @@ type UserDropdownProps = {
 	codernautsEnabled?: boolean;
 	onSignOut: () => void;
 	canViewLicenses: boolean;
+	avatarSize?: "sm" | "lg";
 };
 
 export const UserDropdown: React.FC<UserDropdownProps> = ({
@@ -34,6 +35,7 @@ export const UserDropdown: React.FC<UserDropdownProps> = ({
 	codernautsEnabled,
 	onSignOut,
 	canViewLicenses,
+	avatarSize = "lg",
 }) => {
 	const aibridgeVisible = Boolean(useFeatureVisibility().aibridge);
 	const siteWideQuery = useQuery({
@@ -68,7 +70,11 @@ export const UserDropdown: React.FC<UserDropdownProps> = ({
 					type="button"
 					className="relative bg-transparent cursor-pointer p-0"
 				>
-					<Avatar fallback={user.username} src={user.avatar_url} size="lg" />
+					<Avatar
+						fallback={user.username}
+						src={user.avatar_url}
+						size={avatarSize}
+					/>
 					<span className="sr-only">
 						{indicator ? `User menu. ${indicator.label}` : "User menu"}
 					</span>

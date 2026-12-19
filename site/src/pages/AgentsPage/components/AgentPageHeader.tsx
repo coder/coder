@@ -29,7 +29,9 @@ import { ProductLogo } from "#/components/Icons/ProductLogo";
 import { Spinner } from "#/components/Spinner/Spinner";
 import { toast } from "#/components/Toaster/toast";
 import { useWebpushNotifications } from "#/contexts/useWebpushNotifications";
+import { useAuthenticated } from "#/hooks/useAuthenticated";
 import { useMediaQuery } from "#/hooks/useMediaQuery";
+import { UserDropdown } from "#/modules/dashboard/Navbar/UserDropdown/UserDropdown";
 import { useDashboard } from "#/modules/dashboard/useDashboard";
 import type { AgentsPageOutletContext } from "../AgentsPageLayout";
 import { getChimeEnabled, setChimeEnabled } from "../utils/chime";
@@ -64,7 +66,8 @@ export const AgentPageHeader: React.FC<AgentPageHeaderProps> = ({
 		useOutletContext<AgentsPageOutletContext>();
 	const location = useLocation();
 	// Projects need an organization, as in the sidebar.
-	const { organizations } = useDashboard();
+	const { organizations, appearance, buildInfo } = useDashboard();
+	const { user, permissions, signOut } = useAuthenticated();
 	const chatProjectsEnabled = organizations.length > 0;
 
 	const [internalChimeEnabled, setInternalChimeEnabled] =
@@ -219,6 +222,24 @@ export const AgentPageHeader: React.FC<AgentPageHeaderProps> = ({
 						)}
 					</DropdownMenuContent>
 				</DropdownMenu>
+			)}
+			{/* The sidebar's account footer hides on a small screen. */}
+			{!mobileBack && !isDesktop && (
+				<div className="pointer-events-auto flex size-7 items-center justify-center sm:hidden">
+					<UserDropdown
+						user={user}
+						buildInfo={buildInfo}
+						supportLinks={
+							appearance.support_links?.filter(
+								(link) => link.location !== "navbar",
+							) ?? []
+						}
+						codernautsEnabled={appearance.codernauts_enabled}
+						onSignOut={signOut}
+						canViewLicenses={permissions.viewAllLicenses}
+						avatarSize="sm"
+					/>
+				</div>
 			)}
 		</div>
 	);
