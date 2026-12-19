@@ -1,9 +1,10 @@
 import { renderHook, waitFor } from "@testing-library/react";
-import { QueryClient, QueryClientProvider } from "react-query";
+import { onlineManager, QueryClient, QueryClientProvider } from "react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { API } from "#/api/api";
 import type { OrganizationChatModelsResponse } from "#/api/typesGenerated";
 import { MockChatModel } from "#/testHelpers/chatModels";
+import { createDeferred } from "#/testHelpers/deferred";
 import { useOrganizationChatModels } from "./useOrganizationChatModels";
 
 const createQueryWrapper = (staleTime = 0) => {
@@ -88,26 +89,27 @@ describe("useOrganizationChatModels", () => {
 		queryClient.clear();
 	});
 
-	it("stays loading until every organization request settles", async () => {
-		let resolveSecond: (value: OrganizationChatModelsResponse) => void =
-			() => {};
-		const secondResponse = new Promise<OrganizationChatModelsResponse>(
-			(resolve) => {
-				resolveSecond = resolve;
-			},
-		);
+	it("stays pending offline and until every organization request settles", async ({
+		onTestFinished,
+	}) => {
+		const secondResponse = createDeferred<OrganizationChatModelsResponse>();
 		vi.spyOn(API.experimental, "getChatModels").mockImplementation(
 			async (organizationId) =>
 				organizationId === "organization-1"
 					? modelsResponse("organization-1")
-					: secondResponse,
+					: secondResponse.promise,
 		);
 		const { queryClient, wrapper } = createQueryWrapper();
-
+		const wasOnline = onlineManager.isOnline();
+		onTestFinished(() => onlineManager.setOnline(wasOnline));
+		onlineManager.setOnline(false);
 		const { result, unmount } = renderHook(
 			() => useOrganizationChatModels(["organization-1", "organization-2"]),
 			{ wrapper },
 		);
+		expect(result.current.isLoading).toBe(false);
+		expect(result.current.isPending).toBe(true);
+		onlineManager.setOnline(true);
 
 		await waitFor(() =>
 			expect(result.current.models).toEqual(
@@ -116,8 +118,9 @@ describe("useOrganizationChatModels", () => {
 		);
 		expect(result.current.isLoading).toBe(true);
 
-		resolveSecond(modelsResponse("organization-2"));
+		secondResponse.resolve(modelsResponse("organization-2"));
 		await waitFor(() => expect(result.current.isLoading).toBe(false));
+		expect(result.current.isPending).toBe(false);
 		expect(result.current.models).toHaveLength(2);
 
 		unmount();

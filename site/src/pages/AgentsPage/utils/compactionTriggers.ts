@@ -1,11 +1,9 @@
+import groupBy from "lodash/groupBy";
 import type { UseQueryResult } from "react-query";
 import type * as TypesGen from "#/api/typesGenerated";
-import {
-	filterModelsWithEnabledProvider,
-	type ProviderInfo,
-} from "./modelOptions";
+import { isProviderEnabled, type ProviderInfo } from "./modelOptions";
 
-export type CompactionTrigger = {
+type CompactionTrigger = {
 	readonly thresholdPercent: number;
 	readonly contextLimit: number;
 };
@@ -69,21 +67,22 @@ export const bindingCompactionTriggerSource = (
 		: "chat";
 };
 
-// Undefined when neither trigger is enabled.
-export const bindingCompactionTriggerPoint = (
+/** The point is undefined if both triggers are off. Only a binding override is returned. */
+export const bindingCompactionTrigger = (
 	chat: CompactionTrigger,
-	organizationTrigger: OrganizationCompactionTrigger | undefined,
-): number | undefined => {
+	override: OrganizationCompactionTrigger | undefined,
+) => {
 	if (
-		organizationTrigger &&
-		bindingCompactionTriggerSource(chat, organizationTrigger.trigger) ===
-			"organization"
+		override &&
+		bindingCompactionTriggerSource(chat, override.trigger) === "organization"
 	) {
-		return organizationTrigger.pointTokens;
+		return { point: override.pointTokens, override };
 	}
-	return isCompactionTriggerEnabled(chat)
-		? compactionTriggerPoint(chat)
-		: undefined;
+	return {
+		point: isCompactionTriggerEnabled(chat)
+			? compactionTriggerPoint(chat)
+			: undefined,
+	};
 };
 
 // "viewer" drops an override whose provider the current user cannot use, as
@@ -94,18 +93,13 @@ export const resolveOrganizationCompactionTrigger = (
 	providerInfoByID: ReadonlyMap<string, ProviderInfo>,
 	scope: "viewer" | "organization" = "viewer",
 ): OrganizationCompactionTrigger | undefined => {
-	const model = filterModelsWithEnabledProvider(models, providerInfoByID).find(
-		(candidate) => candidate.id === modelConfigID,
-	);
-	// Override models that are disabled or whose provider is disabled fall
-	// back to the chat model on the backend.
-	if (!model?.enabled) {
+	// chatd falls back to the chat model when the override model or provider is disabled.
+	const model = models.find((candidate) => candidate.id === modelConfigID);
+	const provider = model && providerInfoByID.get(model.ai_provider_id);
+	if (!model?.enabled || !isProviderEnabled(provider)) {
 		return undefined;
 	}
-	if (
-		scope === "viewer" &&
-		providerInfoByID.get(model.ai_provider_id)?.available === false
-	) {
+	if (scope === "viewer" && provider.available === false) {
 		return undefined;
 	}
 
@@ -116,19 +110,12 @@ export const resolveOrganizationCompactionTrigger = (
 	return { model, trigger, pointTokens: compactionTriggerPoint(trigger) };
 };
 
-export type CompactionTriggerLoadError = {
-	readonly organizationID: string;
-	readonly error: unknown;
-};
-
-type OverridesQueryState = Pick<
+type OverridesQuery = Pick<
 	UseQueryResult<TypesGen.ChatModelOverridesResponse>,
 	"data" | "error"
 >;
 
-type OrganizationOverridesState = OverridesQueryState & {
-	readonly organizationID: string;
-};
+type OrgOverrides = OverridesQuery & { readonly organizationID: string };
 
 const compactionOverrideModelConfigID = (
 	data: TypesGen.ChatModelOverridesResponse | undefined,
@@ -141,36 +128,36 @@ const compactionOverrideModelConfigID = (
  * organization has an enabled model, since only those have threshold rows.
  */
 export const resolveCompactionTriggersByOrganization = (
-	organizationOverrides: readonly OrganizationOverridesState[],
+	organizationOverrides: readonly OrgOverrides[],
 	models: readonly TypesGen.ChatModel[],
 	providerInfoByID: ReadonlyMap<string, ProviderInfo>,
 ) => {
-	const triggersByOrganizationID = new Map<
-		string,
-		OrganizationCompactionTrigger
-	>();
-	const loadErrors: CompactionTriggerLoadError[] = [];
+	const modelsByOrg: Partial<Record<string, TypesGen.ChatModel[]>> = groupBy(
+		models.filter((model) => model.enabled),
+		(model) => model.organization_id,
+	);
+	const triggers = new Map<string, OrganizationCompactionTrigger>();
+	const loadErrors = [];
+
 	for (const { organizationID, data, error } of organizationOverrides) {
-		const organizationModels = models.filter(
-			(model) => model.organization_id === organizationID,
-		);
-		if (
-			error !== null &&
-			data === undefined &&
-			organizationModels.some((model) => model.enabled)
-		) {
+		const orgModels = modelsByOrg[organizationID];
+		if (!orgModels) {
+			continue;
+		}
+		if (error !== null && !data) {
 			loadErrors.push({ organizationID, error });
+			continue;
 		}
 		const trigger = resolveOrganizationCompactionTrigger(
 			compactionOverrideModelConfigID(data),
-			organizationModels,
+			orgModels,
 			providerInfoByID,
 		);
 		if (trigger) {
-			triggersByOrganizationID.set(organizationID, trigger);
+			triggers.set(organizationID, trigger);
 		}
 	}
-	return { triggersByOrganizationID, loadErrors };
+	return { triggersByOrganizationID: triggers, loadErrors };
 };
 
 export const compactionPointAsPercent = (
@@ -196,13 +183,10 @@ export const resolveChatCompactionThreshold = (
 	userThresholds: readonly TypesGen.UserChatCompactionThreshold[] | undefined,
 	models: readonly TypesGen.ChatModel[] | undefined,
 	providerInfoByID: ReadonlyMap<string, ProviderInfo>,
-	overrides: OverridesQueryState,
+	{ data, error }: OverridesQuery,
 ): ResolvedCompactionThreshold | undefined => {
-	if (!models) {
-		return undefined;
-	}
-	const config = models.find((candidate) => candidate.id === modelID);
-	if (!config) {
+	const config = models?.find((candidate) => candidate.id === modelID);
+	if (!models || !config) {
 		return undefined;
 	}
 
@@ -212,31 +196,22 @@ export const resolveChatCompactionThreshold = (
 	const thresholdPercent =
 		userOverride?.threshold_percent ?? config.compression_threshold;
 	const organizationTrigger = resolveOrganizationCompactionTrigger(
-		compactionOverrideModelConfigID(overrides.data),
+		compactionOverrideModelConfigID(data),
 		models,
 		providerInfoByID,
 	);
-	if (
-		organizationTrigger &&
-		bindingCompactionTriggerSource(
-			{
-				thresholdPercent,
-				contextLimit: config.context_limit,
-			},
-			organizationTrigger.trigger,
-		) === "organization"
-	) {
-		return {
-			source: "organization",
-			pointTokens: organizationTrigger.pointTokens,
-		};
+	const { override } = bindingCompactionTrigger(
+		{ thresholdPercent, contextLimit: config.context_limit },
+		organizationTrigger,
+	);
+	if (override) {
+		return { source: "organization", pointTokens: override.pointTokens };
 	}
 
 	return {
 		percent: thresholdPercent,
 		source: userOverride ? "user" : "model",
-		organizationOverrideNotLoaded:
-			overrides.error !== null && overrides.data === undefined,
+		organizationOverrideNotLoaded: error !== null && data === undefined,
 	};
 };
 

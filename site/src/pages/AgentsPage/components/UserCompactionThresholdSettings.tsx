@@ -1,771 +1,375 @@
-import { cn } from "cn";
-import { RotateCcwIcon, TriangleAlertIcon } from "lucide-react";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { getErrorMessage } from "#/api/errors";
-import type * as TypesGen from "#/api/typesGenerated";
+import type { UserChatCompactionThreshold } from "#/api/typesGenerated";
+import { Alert } from "#/components/Alert/Alert";
 import { ErrorAlert } from "#/components/Alert/ErrorAlert";
-import { Badge } from "#/components/Badge/Badge";
 import { Button } from "#/components/Button/Button";
 import { UnsavedChangesDialog } from "#/components/Dialog/UnsavedChangesDialog/UnsavedChangesDialog";
-import {
-	HelpPopover,
-	HelpPopoverContent,
-	HelpPopoverIconTrigger,
-	HelpPopoverText,
-	HelpPopoverTitle,
-} from "#/components/HelpPopover/HelpPopover";
-import { Input } from "#/components/Input/Input";
-import {
-	getOrganizationLabel,
-	OrganizationAutocomplete,
-} from "#/components/OrganizationAutocomplete/OrganizationAutocomplete";
+import { EmptyState } from "#/components/EmptyState/EmptyState";
+import { PaginationWidgetBase } from "#/components/PaginationWidget/PaginationWidgetBase";
 import { Spinner } from "#/components/Spinner/Spinner";
-import {
-	Table,
-	TableBody,
-	TableCell,
-	TableHead,
-	TableHeader,
-	TableRow,
-} from "#/components/Table/Table";
-import { TableEmpty } from "#/components/TableEmpty/TableEmpty";
-import { TableLoader } from "#/components/TableLoader/TableLoader";
-import {
-	TemporarySavedState,
-	useTemporarySavedState,
-} from "#/components/TemporarySavedState/TemporarySavedState";
-import {
-	Tooltip,
-	TooltipContent,
-	TooltipTrigger,
-} from "#/components/Tooltip/Tooltip";
+import { toast } from "#/components/Toaster/toast";
+import { useDebouncedFunction } from "#/hooks/debounce";
+import { useSearchParamsKey } from "#/hooks/useSearchParamsKey";
 import { useUnsavedChangesPrompt } from "#/hooks/useUnsavedChangesPrompt";
-import { formatContextLimit } from "#/modules/aiModels/ModelSelector";
-import { ProviderIcon } from "#/modules/aiModels/ProviderIcon";
-import { formatProviderLabel } from "#/utils/aiProviders";
 import {
-	bindingCompactionTriggerPoint,
-	bindingCompactionTriggerSource,
-	type CompactionTrigger,
-	type CompactionTriggerLoadError,
-	compactionDisabledThresholdPercent,
-	compactionPointAsPercent,
-	formatCompactionPercent,
-	isCompactionPointBeyondWindow,
-	type OrganizationCompactionTrigger,
-} from "../utils/compactionTriggers";
-import { getModelLabel, type ProviderInfo } from "../utils/modelOptions";
+	MODELS_PAGE_PARAM,
+	ModelsFilter,
+	useModelsFilter,
+} from "#/modules/aiModels/ModelsFilter";
+import { getDefaultOrganizationName } from "#/modules/dashboard/useDashboard";
+import { paginateItems } from "#/utils/paginateItems";
+import { CompactionThresholdRow } from "./CompactionThresholdRow";
+import {
+	type CompactionCatalog,
+	type CompactionModel,
+	filterCompactionModels,
+	getCompactionModels,
+} from "./compactionModels";
 
-type UserCompactionThresholdSettingsProps = {
-	models: readonly TypesGen.ChatModel[];
-	providerInfoByID: ReadonlyMap<string, ProviderInfo>;
-	organizations: readonly TypesGen.Organization[];
-	compactionTriggersByOrganizationID: ReadonlyMap<
-		string,
-		OrganizationCompactionTrigger
-	>;
+const pageSize = 10;
+
+type Change = { name: string; percent: number | null };
+type FailedEdit = Change & { status: "failed"; error: string };
+type Edit =
+	| FailedEdit
+	| (Change & { status: "saving" | "queued"; previous?: FailedEdit });
+
+type UserCompactionThresholdSettingsProps = CompactionCatalog & {
 	modelsError?: unknown;
-	compactionTriggerLoadErrors: readonly CompactionTriggerLoadError[];
-	isLoadingModels: boolean;
-	thresholds: readonly TypesGen.UserChatCompactionThreshold[] | undefined;
-	isThresholdsLoading: boolean;
-	thresholdsError: unknown;
-	onSaveThreshold: (
-		modelId: string,
-		thresholdPercent: number,
-	) => Promise<unknown>;
-	onResetThreshold: (modelId: string) => Promise<unknown>;
+	isLoading: boolean;
+	thresholds: readonly UserChatCompactionThreshold[] | undefined;
+	thresholdsError?: unknown;
+	/** Resolves after persisting the threshold or removing the override for null. */
+	onSaveThreshold: (id: string, percent: number | null) => Promise<unknown>;
 };
 
-const parseThresholdDraft = (value: string): number | null => {
-	const trimmedValue = value.trim();
-	if (!/^\d+$/.test(trimmedValue)) {
-		return null;
-	}
-
-	const parsedValue = Number(trimmedValue);
-	if (!Number.isInteger(parsedValue) || parsedValue < 0 || parsedValue > 100) {
-		return null;
-	}
-
-	return parsedValue;
-};
-
-const isThresholdDraftDirty = (
-	draft: string | undefined,
-	existingOverride: number | undefined,
-): boolean =>
-	draft !== undefined &&
-	(draft.trim() === ""
-		? existingOverride !== undefined
-		: parseThresholdDraft(draft) !== existingOverride);
-
-type ContextCompactionHeaderProps = {
-	mayHaveOrganizationCompactionOverride: boolean;
-};
-
-const ContextCompactionHeader: React.FC<ContextCompactionHeaderProps> = ({
-	mayHaveOrganizationCompactionOverride,
-}) => (
-	<div className="flex flex-col gap-2">
-		<h3 className="m-0 text-sm font-semibold text-content-primary">
-			Context compaction
-		</h3>
-		<p className="mt-0.5! m-0 text-xs text-content-secondary">
-			Control when conversation context is automatically summarized for each
-			model.{" "}
-			{mayHaveOrganizationCompactionOverride
-				? "Setting 100% turns off that model's own compaction threshold. An organization override may still compact chats with that model."
-				: "Setting 100% turns off automatic compaction for that model."}
-		</p>
-	</div>
-);
-
-type CompactionContextCellProps = {
-	contextLimit: number;
-	chatTrigger: CompactionTrigger | undefined;
-	organizationTrigger: OrganizationCompactionTrigger | undefined;
-};
-
-const CompactionContextCell: React.FC<CompactionContextCellProps> = ({
-	contextLimit,
-	chatTrigger,
-	organizationTrigger,
-}) => {
-	const compactionPoint =
-		chatTrigger &&
-		bindingCompactionTriggerPoint(chatTrigger, organizationTrigger);
-	const isCompactionPointReachable =
-		compactionPoint !== undefined &&
-		!isCompactionPointBeyondWindow(compactionPoint, contextLimit);
-
-	return (
-		<TableCell className="w-0 whitespace-nowrap tabular-nums">
-			<div className="flex flex-col">
-				{contextLimit > 0 ? (
-					<span>{formatContextLimit(contextLimit)} tokens</span>
-				) : (
-					<span className="text-content-secondary">Unknown</span>
-				)}
-				{isCompactionPointReachable && (
-					<span className="text-2xs text-content-secondary">
-						Compacts at ~{formatContextLimit(compactionPoint)}
-					</span>
-				)}
-			</div>
-		</TableCell>
-	);
-};
-
-type EffectiveCompactionThresholdProps = {
-	modelConfig: TypesGen.ChatModel;
-	chatTrigger: CompactionTrigger | undefined;
-	organizationTrigger: OrganizationCompactionTrigger | undefined;
-	organizationTriggerPercentLabel: string | undefined;
-	isOrganizationPointBeyondWindow: boolean;
-};
-
-const EffectiveCompactionThreshold: React.FC<
-	EffectiveCompactionThresholdProps
-> = ({
-	modelConfig,
-	chatTrigger,
-	organizationTrigger,
-	organizationTriggerPercentLabel,
-	isOrganizationPointBeyondWindow,
-}) => {
-	const off = <span className="text-content-secondary">Off</span>;
-
-	if (
-		chatTrigger !== undefined &&
-		organizationTrigger !== undefined &&
-		organizationTriggerPercentLabel !== undefined &&
-		bindingCompactionTriggerSource(chatTrigger, organizationTrigger.trigger) ===
-			"organization"
-	) {
-		const organizationModelName = getModelLabel(organizationTrigger.model);
-		const organizationWindowLabel =
-			organizationTrigger.model.context_limit.toLocaleString("en-US");
-
-		return (
-			<TableCell className="w-0 whitespace-nowrap tabular-nums">
-				<div className="flex items-center gap-1">
-					{isOrganizationPointBeyondWindow ? (
-						off
-					) : (
-						<span>{organizationTriggerPercentLabel}%</span>
-					)}
-					<HelpPopover>
-						<HelpPopoverIconTrigger
-							size="small"
-							hoverEffect={isOrganizationPointBeyondWindow}
-							aria-label={`Organization override for ${getModelLabel(modelConfig)}`}
-							className={cn(
-								!isOrganizationPointBeyondWindow && "text-content-warning",
-							)}
-						>
-							{isOrganizationPointBeyondWindow ? undefined : (
-								<TriangleAlertIcon />
-							)}
-						</HelpPopoverIconTrigger>
-						<HelpPopoverContent>
-							<HelpPopoverTitle>Organization override</HelpPopoverTitle>
-							<HelpPopoverText>
-								{isOrganizationPointBeyondWindow ? (
-									<>
-										The organization override compacts chats at{" "}
-										{organizationTrigger.pointTokens.toLocaleString("en-US")}{" "}
-										tokens ({organizationTrigger.trigger.thresholdPercent}% of{" "}
-										{organizationModelName}&apos;s {organizationWindowLabel}
-										-token window), beyond this model&apos;s{" "}
-										{modelConfig.context_limit.toLocaleString("en-US")}
-										-token window. Chats with this model do not compact
-										automatically. Set a threshold below 100% to turn compaction
-										back on.
-									</>
-								) : (
-									<>
-										The organization override compacts chats at{" "}
-										{organizationTrigger.trigger.thresholdPercent}% of{" "}
-										{organizationModelName}&apos;s {organizationWindowLabel}
-										-token window, about {organizationTriggerPercentLabel}% of
-										this model&apos;s window.
-									</>
-								)}
-							</HelpPopoverText>
-						</HelpPopoverContent>
-					</HelpPopover>
-				</div>
-			</TableCell>
-		);
-	}
-
-	return (
-		<TableCell className="w-0 whitespace-nowrap tabular-nums">
-			{chatTrigger &&
-				(chatTrigger.thresholdPercent >= compactionDisabledThresholdPercent
-					? off
-					: `${chatTrigger.thresholdPercent}%`)}
-		</TableCell>
-	);
-};
-
-type CompactionThresholdRowProps = {
-	modelConfig: TypesGen.ChatModel;
-	existingOverride: number | undefined;
-	draft: string | undefined;
-	isThisModelMutating: boolean;
-	rowError: string | undefined;
-	provider: ProviderInfo | undefined;
-	organizationName: string;
-	organizationTrigger: OrganizationCompactionTrigger | undefined;
-	organizationOverrideNotLoaded: boolean;
-	onDraftChange: (value: string) => void;
-	onSave: (thresholdPercent: number, onSuccess: () => void) => void;
-	onCancel: () => void;
-	onReset: () => void;
-};
-
-const CompactionThresholdRow: React.FC<CompactionThresholdRowProps> = ({
-	modelConfig,
-	existingOverride,
-	draft,
-	isThisModelMutating,
-	rowError,
-	provider,
-	organizationName,
-	organizationTrigger,
-	organizationOverrideNotLoaded,
-	onDraftChange,
-	onSave,
-	onCancel,
-	onReset,
-}) => {
-	const inputRef = useRef<HTMLInputElement>(null);
-	const { isSavedVisible, showSavedState } = useTemporarySavedState();
-	const isDirty = isThresholdDraftDirty(draft, existingOverride);
-	const hasOverride = existingOverride !== undefined;
-	const draftValue =
-		draft ?? (existingOverride !== undefined ? String(existingOverride) : "");
-	const parsedDraftValue = parseThresholdDraft(draftValue);
-	const isInvalid =
-		parsedDraftValue === null && (draftValue.length > 0 || isDirty);
-	// Only warn when user-typed, not when loaded from the server.
-	const isDraftDisablingCompaction =
-		draftValue === String(compactionDisabledThresholdPercent) &&
-		draft !== undefined;
-	// A point past this window can only bind while the chat trigger is off,
-	// so no trigger fires within this window.
-	const isOrganizationPointBeyondWindow =
-		organizationTrigger !== undefined &&
-		isCompactionPointBeyondWindow(
-			organizationTrigger.pointTokens,
-			modelConfig.context_limit,
-		);
-	const organizationTriggerPercent =
-		organizationTrigger &&
-		compactionPointAsPercent(
-			organizationTrigger.pointTokens,
-			modelConfig.context_limit,
-		);
-	const organizationTriggerPercentLabel =
-		organizationTriggerPercent === undefined
-			? undefined
-			: formatCompactionPercent(organizationTriggerPercent);
-
-	let disablingCompactionWarning =
-		"Setting 100% turns off automatic compaction for this model.";
-	if (
-		organizationTriggerPercentLabel !== undefined &&
-		!isOrganizationPointBeyondWindow
-	) {
-		disablingCompactionWarning = `Setting 100% turns off this model's own compaction threshold. Chats still compact at about ${organizationTriggerPercentLabel}% of this model's window, set by the organization override.`;
-	} else if (organizationOverrideNotLoaded) {
-		disablingCompactionWarning =
-			"Setting 100% turns off this model's own compaction threshold. An organization override may still compact chats with this model.";
-	}
-
-	const modelName = getModelLabel(modelConfig);
-	const providerLabel =
-		provider?.displayName || formatProviderLabel(provider?.provider ?? "");
-	const effectiveThresholdPercent =
-		parsedDraftValue ??
-		(draftValue.length === 0 ? modelConfig.compression_threshold : undefined);
-	const chatTrigger =
-		effectiveThresholdPercent === undefined
-			? undefined
-			: {
-					thresholdPercent: effectiveThresholdPercent,
-					contextLimit: modelConfig.context_limit,
-				};
-
-	return (
-		<TableRow>
-			<TableCell className="text-sm font-medium text-content-primary">
-				<Badge
-					size="md"
-					variant="default"
-					className="w-fit"
-					aria-label={`${providerLabel} ${modelName} in ${organizationName}`}
-				>
-					<span className="flex size-4 shrink-0 items-center justify-center rounded-full bg-surface-secondary">
-						<ProviderIcon
-							provider={provider?.provider ?? ""}
-							icon={provider?.icon}
-							className="size-3/5 text-content-secondary"
-						/>
-					</span>
-					{modelName}
-				</Badge>
-				{rowError && (
-					<p
-						aria-live="polite"
-						className="m-0 mt-0.5 text-2xs font-normal text-content-destructive"
-					>
-						{rowError}
-					</p>
-				)}
-			</TableCell>
-			<CompactionContextCell
-				contextLimit={modelConfig.context_limit}
-				chatTrigger={chatTrigger}
-				organizationTrigger={organizationTrigger}
-			/>
-			<TableCell className="w-0 whitespace-nowrap tabular-nums">
-				{modelConfig.compression_threshold}%
-			</TableCell>
-			<TableCell className="w-0 whitespace-nowrap">
-				<form
-					className="grid grid-cols-[auto_auto] items-center gap-1.5 sm:flex"
-					onSubmit={(event) => {
-						event.preventDefault();
-						if (isDirty && parsedDraftValue !== null && !isThisModelMutating) {
-							inputRef.current?.focus({ preventScroll: true });
-							onSave(parsedDraftValue, showSavedState);
-						}
-					}}
-				>
-					<Tooltip>
-						<TooltipTrigger asChild>
-							<div className="relative">
-								<Input
-									ref={inputRef}
-									aria-label={`${modelName} compaction threshold for ${organizationName}`}
-									aria-invalid={isInvalid || undefined}
-									type="text"
-									min={0}
-									max={100}
-									maxLength={3}
-									inputMode="numeric"
-									className={cn(
-										"h-7 w-16 px-2 pr-5 text-xs tabular-nums",
-										isInvalid &&
-											"border-content-destructive focus:ring-content-destructive/30",
-									)}
-									value={draftValue}
-									placeholder={String(modelConfig.compression_threshold)}
-									onChange={(event) => onDraftChange(event.target.value)}
-									readOnly={isThisModelMutating}
-								/>
-								<span
-									aria-hidden="true"
-									className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-xs text-content-secondary"
-								>
-									%
-								</span>
-							</div>
-						</TooltipTrigger>
-						{(isInvalid || isDraftDisablingCompaction) && (
-							<TooltipContent>
-								{isInvalid
-									? "Enter a whole number between 0 and 100."
-									: disablingCompactionWarning}
-							</TooltipContent>
-						)}
-					</Tooltip>
-					<Tooltip>
-						<TooltipTrigger asChild>
-							<Button
-								size="icon"
-								variant="subtle"
-								className={cn(
-									"size-7",
-									hasOverride ? "opacity-100" : "pointer-events-none opacity-0",
-								)}
-								type="button"
-								aria-label={`Reset ${modelName} for ${organizationName} to default`}
-								aria-hidden={!hasOverride}
-								tabIndex={hasOverride ? 0 : -1}
-								disabled={isThisModelMutating || !hasOverride}
-								onClick={onReset}
-							>
-								<RotateCcwIcon className="size-3.5" />
-							</Button>
-						</TooltipTrigger>
-						{hasOverride && (
-							<TooltipContent>
-								Reset to default ({modelConfig.compression_threshold}%)
-							</TooltipContent>
-						)}
-					</Tooltip>
-					<div className="contents sm:block sm:w-32 sm:shrink-0">
-						{isDirty ? (
-							<div className="flex flex-col gap-1.5 sm:flex-row">
-								<Button
-									size="xs"
-									type="submit"
-									disabled={parsedDraftValue === null || isThisModelMutating}
-									aria-busy={isThisModelMutating}
-									aria-label={`Save ${modelName} threshold for ${organizationName}`}
-								>
-									{isThisModelMutating && (
-										<Spinner loading size="sm" aria-hidden />
-									)}
-									Save
-								</Button>
-								<Button
-									size="xs"
-									variant="outline"
-									type="button"
-									onClick={() => {
-										inputRef.current?.focus({ preventScroll: true });
-										onCancel();
-									}}
-									aria-label={`Cancel ${modelName} threshold for ${organizationName}`}
-									disabled={isThisModelMutating}
-								>
-									Cancel
-								</Button>
-							</div>
-						) : isSavedVisible ? (
-							<TemporarySavedState />
-						) : null}
-					</div>
-				</form>
-				{isInvalid && (
-					<span className="sr-only" aria-live="polite">
-						Enter a whole number between 0 and 100.
-					</span>
-				)}
-				{isDraftDisablingCompaction && (
-					<span className="sr-only" aria-live="polite">
-						{disablingCompactionWarning}
-					</span>
-				)}
-			</TableCell>
-			<EffectiveCompactionThreshold
-				modelConfig={modelConfig}
-				chatTrigger={chatTrigger}
-				organizationTrigger={organizationTrigger}
-				organizationTriggerPercentLabel={organizationTriggerPercentLabel}
-				isOrganizationPointBeyondWindow={isOrganizationPointBeyondWindow}
-			/>
-		</TableRow>
-	);
-};
-
+/** Keeps pending changes available even when a model is no longer listed. */
 export const UserCompactionThresholdSettings: React.FC<
 	UserCompactionThresholdSettingsProps
-> = ({
-	models,
-	providerInfoByID,
-	organizations,
-	compactionTriggersByOrganizationID,
-	modelsError,
-	compactionTriggerLoadErrors,
-	isLoadingModels,
-	thresholds,
-	isThresholdsLoading,
-	thresholdsError,
-	onSaveThreshold,
-	onResetThreshold,
-}) => {
-	const [drafts, setDrafts] = useState<Record<string, string>>({});
-	const [rowErrors, setRowErrors] = useState<Record<string, string>>({});
-	const [pendingModels, setPendingModels] = useState<Set<string>>(new Set());
-	const [selectedOrganizationID, setSelectedOrganizationID] = useState<
-		string | null
-	>(null);
-
-	const enabledModels = models.filter((config) => config.enabled);
-	const organizationNameByID = new Map(
-		organizations.map((organization) => [
-			organization.id,
-			organization.display_name || organization.name,
-		]),
-	);
-	const organizationIDsWithLoadErrors = new Set(
-		compactionTriggerLoadErrors.map(({ organizationID }) => organizationID),
-	);
-	const organizationOptions = organizations.filter((organization) =>
-		enabledModels.some((config) => config.organization_id === organization.id),
-	);
-	const activeOrganization =
-		organizationOptions.find(
-			(organization) => organization.id === selectedOrganizationID,
-		) ??
-		organizationOptions.find((organization) => organization.is_default) ??
-		organizationOptions[0];
-	const visibleModels = activeOrganization
-		? enabledModels.filter(
-				(config) => config.organization_id === activeOrganization.id,
-			)
-		: enabledModels;
-	const overridesByModelID = new Map(
-		(thresholds ?? []).map(
-			(threshold: TypesGen.UserChatCompactionThreshold) => [
-				threshold.model_config_id,
-				threshold.threshold_percent,
-			],
-		),
+> = (props) => {
+	const { thresholds, thresholdsError, modelsError, isLoading, loadErrors } =
+		props;
+	const catalog = getCompactionModels(props);
+	const savedThresholds = new Map(
+		thresholds?.map((item) => [item.model_config_id, item.threshold_percent]),
 	);
 
-	const clearDraft = (modelID: string) => {
-		setDrafts((currentDrafts) => {
-			const nextDrafts = { ...currentDrafts };
-			delete nextDrafts[modelID];
-			return nextDrafts;
-		});
-	};
+	const [edits, setEdits] = useState(new Map<string, Edit>());
+	// Holding a slider pauses only its model. Release resumes only a queued edit.
+	const heldSliders = useRef(new Map<string, Edit["status"] | undefined>());
+	const settingsRef = useRef<HTMLDivElement>(null);
+	const unsavedChanges = useUnsavedChangesPrompt(edits.size > 0);
 
-	const clearRowError = (modelID: string) => {
-		setRowErrors((currentErrors) => {
-			if (!(modelID in currentErrors)) {
-				return currentErrors;
+	const updateEdit = (id: string, edit: Edit | undefined) => {
+		// A retry or discard can change what needs saving during a drag.
+		if (heldSliders.current.has(id)) {
+			heldSliders.current.set(id, edit?.status);
+		}
+
+		setEdits((current) => {
+			const next = new Map(current);
+			if (edit) {
+				next.set(id, edit);
+			} else {
+				next.delete(id);
 			}
-			const nextErrors = { ...currentErrors };
-			delete nextErrors[modelID];
-			return nextErrors;
-		});
-	};
-
-	const addPending = (id: string) => {
-		setPendingModels((pending) => new Set(pending).add(id));
-	};
-
-	const removePending = (id: string) => {
-		setPendingModels((pending) => {
-			const next = new Set(pending);
-			next.delete(id);
 			return next;
 		});
 	};
 
-	const handleReset = (modelId: string) => {
-		clearRowError(modelId);
-		addPending(modelId);
-		onResetThreshold(modelId)
-			.then(() => {
-				clearDraft(modelId);
-				clearRowError(modelId);
-			})
-			.catch((error: unknown) => {
-				setRowErrors((currentErrors) => ({
-					...currentErrors,
-					[modelId]: getErrorMessage(
-						error,
-						"Failed to reset compaction threshold.",
-					),
-				}));
-			})
-			.finally(() => {
-				removePending(modelId);
-			});
+	const saveThreshold = async (id: string, edit: Edit) => {
+		if (edit.status !== "queued" || heldSliders.current.has(id)) {
+			return;
+		}
+
+		const { name, percent } = edit;
+		if (percent === (savedThresholds.get(id) ?? null)) {
+			updateEdit(id, undefined);
+			return;
+		}
+
+		updateEdit(id, { name, percent, status: "saving" });
+		const action = percent === null ? "reset" : "save";
+		try {
+			await props.onSaveThreshold(id, percent);
+		} catch (error) {
+			const message = getErrorMessage(
+				error,
+				`Failed to ${action} the compaction threshold.`,
+			);
+			updateEdit(id, { name, percent, status: "failed", error: message });
+			return;
+		}
+
+		updateEdit(id, undefined);
+		return percent === null
+			? `Reset ${name} to its default threshold.`
+			: `Set the threshold for ${name} to ${percent}%.`;
 	};
 
-	const handleSave = (
-		modelId: string,
-		thresholdPercent: number,
-		onSuccess: () => void,
-	) => {
-		clearRowError(modelId);
-		addPending(modelId);
-		onSaveThreshold(modelId, thresholdPercent)
-			.then(() => {
-				clearDraft(modelId);
-				clearRowError(modelId);
-				onSuccess();
-			})
-			.catch((error: unknown) => {
-				setRowErrors((currentErrors) => ({
-					...currentErrors,
-					[modelId]: getErrorMessage(
-						error,
-						"Failed to save compaction threshold.",
-					),
-				}));
-			})
-			.finally(() => {
-				removePending(modelId);
+	const saveQueuedEdits = async () => {
+		const saves = [...edits].map(([id, edit]) => saveThreshold(id, edit));
+		const results = await Promise.all(saves);
+		const messages = results.filter((message) => message !== undefined);
+		const count = messages.length;
+		if (count > 0) {
+			toast.success("Compaction settings saved", {
+				description: count === 1 ? messages[0] : `Updated ${count} models.`,
 			});
+		}
 	};
 
-	const unsavedChanges = useUnsavedChangesPrompt(
-		Object.entries(drafts).some(([modelId, draft]) =>
-			isThresholdDraftDirty(draft, overridesByModelID.get(modelId)),
-		),
+	const { debounced: scheduleSave, cancelDebounce } = useDebouncedFunction(
+		saveQueuedEdits,
+		1500,
 	);
-	const isTableLoading = isThresholdsLoading || isLoadingModels;
-	const showRows =
-		!isTableLoading && !thresholdsError && enabledModels.length > 0;
-	// A failed load is the alert above the table. The in-table empty state is
-	// only for a successful load with no enabled models.
-	const blockingError =
-		Boolean(thresholdsError) ||
-		(!isLoadingModels && Boolean(modelsError) && enabledModels.length === 0);
+
+	useEffect(() => {
+		const held = heldSliders.current;
+		return () => {
+			// Row cleanup must not restart auto-save after the page unmounts.
+			held.clear();
+			cancelDebounce();
+		};
+	}, [cancelDebounce]);
+
+	const pauseSave = (id: string) => {
+		const held = heldSliders.current;
+		held.set(id, edits.get(id)?.status);
+
+		return () => {
+			if (held.get(id) === "queued") {
+				scheduleSave();
+			}
+			held.delete(id);
+		};
+	};
+
+	const changeThreshold = (id: string, change: Change | undefined) => {
+		const edit = edits.get(id);
+		const previous = edit?.status === "failed" ? edit : edit?.previous;
+		const saved = savedThresholds.get(id) ?? null;
+
+		// A saved value can be a prefix of invalid input, such as 15 in 150.
+		if (!change || (!previous && change.percent === saved)) {
+			updateEdit(id, previous);
+			return;
+		}
+
+		const { name, percent } = change;
+		updateEdit(id, { name, percent, status: "queued", previous });
+		scheduleSave();
+	};
+
+	const renderRow = (row: CompactionModel) => {
+		const { id, compression_threshold: defaultPercent } = row.model;
+		const edit = edits.get(id);
+
+		return (
+			<CompactionThresholdRow
+				key={id}
+				row={row}
+				override={edit ? edit.percent : savedThresholds.get(id)}
+				isSaving={edit?.status === "saving"}
+				onChange={(input) => {
+					const percent = input === defaultPercent ? null : input;
+					const change =
+						input === null ? undefined : { name: row.target, percent };
+					changeThreshold(id, change);
+				}}
+				onPauseSave={pauseSave}
+			/>
+		);
+	};
+
+	const ready = !isLoading && thresholds !== undefined;
+	const showModels = ready && catalog.rows.length > 0;
 
 	return (
-		<div className="flex flex-col gap-4">
-			<ContextCompactionHeader
-				mayHaveOrganizationCompactionOverride={
-					isLoadingModels ||
-					compactionTriggersByOrganizationID.size > 0 ||
-					compactionTriggerLoadErrors.length > 0
-				}
-			/>
+		<div className="flex flex-col gap-4" ref={settingsRef} tabIndex={-1}>
 			{Boolean(thresholdsError) && <ErrorAlert error={thresholdsError} />}
 			{Boolean(modelsError) && <ErrorAlert error={modelsError} />}
-			{showRows && compactionTriggerLoadErrors.length > 0 && (
-				<p className="m-0 text-xs text-content-destructive">
-					{getErrorMessage(
-						compactionTriggerLoadErrors[0]?.error,
-						"Failed to load organization compaction settings.",
-					)}
-					<span className="block">
-						Effective values in{" "}
-						{compactionTriggerLoadErrors
-							.map(
-								({ organizationID }) =>
-									organizationNameByID.get(organizationID) ?? organizationID,
-							)
-							.join(", ")}{" "}
-						ignore the organization override. Reload the page to retry.
-					</span>
-				</p>
+			{[...edits].map(
+				([id, edit]) =>
+					edit.status === "failed" && (
+						<SaveFailureAlert
+							key={id}
+							edit={edit}
+							onDiscard={() => {
+								updateEdit(id, undefined);
+								settingsRef.current?.focus({ preventScroll: true });
+							}}
+							onRetry={() => {
+								changeThreshold(id, edit);
+								settingsRef.current?.focus({ preventScroll: true });
+							}}
+						/>
+					),
 			)}
-			{showRows && organizationOptions.length > 1 && activeOrganization && (
-				<OrganizationAutocomplete
-					value={activeOrganization}
-					ariaLabel={`Organization ${getOrganizationLabel(
-						activeOrganization,
-						organizationOptions,
-					)}`}
-					options={organizationOptions}
-					triggerClassName="w-60"
-					optionsTabbable
-					onChange={(organization) => {
-						if (!organization) {
-							return;
-						}
-						setSelectedOrganizationID(organization.id);
-					}}
+			<Spinner
+				loading={isLoading}
+				label="Loading compaction settings"
+				className="self-center"
+			/>
+			{ready && !modelsError && !showModels && (
+				<EmptyState
+					isCompact
+					message="No enabled chat models"
+					description="An administrator must configure chat models before compaction thresholds can be set."
 				/>
 			)}
-			{!blockingError && (
-				<Table aria-label="Compaction thresholds">
-					<TableHeader>
-						<TableRow>
-							<TableHead>Model</TableHead>
-							<TableHead className="whitespace-nowrap">Context</TableHead>
-							<TableHead className="whitespace-nowrap">Default</TableHead>
-							<TableHead className="whitespace-nowrap">Threshold</TableHead>
-							<TableHead className="whitespace-nowrap">Effective</TableHead>
-						</TableRow>
-					</TableHeader>
-					<TableBody>
-						{isTableLoading ? (
-							<TableLoader />
-						) : enabledModels.length === 0 ? (
-							<TableEmpty
-								message="No enabled chat models"
-								description="An administrator must configure chat models before compaction thresholds can be set."
-							/>
-						) : (
-							visibleModels.map((modelConfig) => (
-								<CompactionThresholdRow
-									key={modelConfig.id}
-									modelConfig={modelConfig}
-									existingOverride={overridesByModelID.get(modelConfig.id)}
-									draft={drafts[modelConfig.id]}
-									isThisModelMutating={pendingModels.has(modelConfig.id)}
-									rowError={rowErrors[modelConfig.id]}
-									provider={providerInfoByID.get(modelConfig.ai_provider_id)}
-									organizationName={
-										organizationNameByID.get(modelConfig.organization_id) ??
-										modelConfig.organization_id
-									}
-									organizationTrigger={compactionTriggersByOrganizationID.get(
-										modelConfig.organization_id,
-									)}
-									organizationOverrideNotLoaded={organizationIDsWithLoadErrors.has(
-										modelConfig.organization_id,
-									)}
-									onDraftChange={(value) => {
-										setDrafts((currentDrafts) => ({
-											...currentDrafts,
-											[modelConfig.id]: value,
-										}));
-										clearRowError(modelConfig.id);
-									}}
-									onSave={(thresholdPercent, onSuccess) =>
-										handleSave(modelConfig.id, thresholdPercent, onSuccess)
-									}
-									onCancel={() => {
-										clearDraft(modelConfig.id);
-										clearRowError(modelConfig.id);
-									}}
-									onReset={() => handleReset(modelConfig.id)}
-								/>
-							))
-						)}
-					</TableBody>
-				</Table>
+			{showModels && loadErrors.length > 0 && (
+				<p
+					role="alert"
+					className="m-0 text-xs text-content-destructive wrap-anywhere"
+				>
+					{getErrorMessage(
+						loadErrors[0].error,
+						"Failed to load organization compaction settings.",
+					)}{" "}
+					Estimates for {[...catalog.unavailable.values()].join(", ")} ignore
+					the organization override. Reload the page to retry.
+				</p>
+			)}
+			{showModels && (
+				<CompactionThresholdList catalog={catalog} renderRow={renderRow} />
 			)}
 			<UnsavedChangesDialog
 				open={unsavedChanges.isOpen}
 				onClose={unsavedChanges.onCancel}
 				onConfirm={unsavedChanges.onConfirm}
 			/>
+		</div>
+	);
+};
+
+type SaveFailureAlertProps = {
+	edit: FailedEdit;
+	onDiscard: () => void;
+	onRetry: () => void;
+};
+
+const SaveFailureAlert: React.FC<SaveFailureAlertProps> = ({
+	edit: { name, percent, error },
+	onDiscard,
+	onRetry,
+}) => {
+	const actions = (
+		<>
+			<Button
+				size="xs"
+				variant="outline"
+				aria-label={`Discard changes for ${name}`}
+				onClick={onDiscard}
+			>
+				Discard
+			</Button>
+			<Button
+				size="xs"
+				aria-label={`Retry ${percent === null ? "resetting" : "saving"} ${name}`}
+				onClick={onRetry}
+			>
+				Retry
+			</Button>
+		</>
+	);
+
+	return (
+		<Alert severity="error" className="wrap-anywhere" actions={actions}>
+			{name}: {error}
+		</Alert>
+	);
+};
+
+type CompactionThresholdListProps = {
+	catalog: ReturnType<typeof getCompactionModels>;
+	renderRow: (row: CompactionModel) => React.ReactNode;
+};
+
+const CompactionThresholdList: React.FC<CompactionThresholdListProps> = ({
+	catalog,
+	renderRow,
+}) => {
+	const { filterOrganizations, rows, providerOptions } = catalog;
+	const filter = useModelsFilter(
+		getDefaultOrganizationName(filterOrganizations ?? []),
+	);
+	const matches = filterCompactionModels(rows, filter.query);
+
+	const listRef = useRef<HTMLDivElement>(null);
+	const page = useSearchParamsKey({ key: MODELS_PAGE_PARAM });
+	const requestedPage = Number(page.value);
+	const { pagedItems, clampedPage } = paginateItems(
+		matches,
+		pageSize,
+		Number.isSafeInteger(requestedPage) ? requestedPage : 1,
+	);
+
+	const clearFilters = () => {
+		filter.update("");
+		listRef.current?.focus();
+	};
+
+	return (
+		<div
+			className="@container"
+			role="region"
+			aria-label="Model settings"
+			tabIndex={-1}
+			ref={listRef}
+		>
+			<div className="sticky top-0 z-10 -mt-2 bg-surface-primary pt-2">
+				{(filterOrganizations || rows.length > pageSize || filter.query) && (
+					<ModelsFilter
+						filter={filter}
+						className="w-full min-w-0 self-start @lg:w-auto @lg:min-w-lg @lg:max-w-full"
+						organizations={filterOrganizations}
+						providerOptions={providerOptions}
+					/>
+				)}
+				<div
+					aria-hidden
+					className="flex px-px text-xs font-semibold text-content-secondary"
+				>
+					<span className="w-46 p-3">Model</span>
+					{filterOrganizations && (
+						<span className="hidden p-3 @xl:block">Organization</span>
+					)}
+				</div>
+			</div>
+			{matches.length === 0 ? (
+				<EmptyState
+					isCompact
+					className="rounded-md border border-border"
+					message="No models match your filters"
+					description="Try a different search, or remove a filter."
+					cta={
+						<Button variant="outline" size="sm" onClick={clearFilters}>
+							Clear filters
+						</Button>
+					}
+				/>
+			) : (
+				<ul
+					aria-label="Compaction thresholds"
+					className="m-0 list-none divide-y divide-border rounded-md border border-border p-0"
+				>
+					{pagedItems.map(renderRow)}
+				</ul>
+			)}
+			<div className="mt-4 empty:hidden">
+				<PaginationWidgetBase
+					currentPage={clampedPage}
+					pageSize={pageSize}
+					totalRecords={matches.length}
+					onPageChange={(nextPage) => {
+						page.setValue(String(nextPage));
+						listRef.current?.focus({ preventScroll: true });
+						listRef.current?.scrollIntoView({ block: "start" });
+					}}
+				/>
+			</div>
 		</div>
 	);
 };

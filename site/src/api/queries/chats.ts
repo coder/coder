@@ -2910,26 +2910,38 @@ export const userCompactionThresholds = () => ({
 	queryFn: () => API.experimental.getUserChatCompactionThresholds(),
 });
 
+type UpdateThresholdArgs = { modelId: string; percent: number | null };
+
+/** A null percentage removes the user's override and follows the model default. */
 export const updateUserCompactionThreshold = (queryClient: QueryClient) => ({
-	mutationFn: (vars: {
-		modelId: string;
-		req: TypesGen.UpdateUserChatCompactionThresholdRequest;
-	}) =>
-		API.experimental.updateUserChatCompactionThreshold(vars.modelId, vars.req),
-	onSuccess: async () => {
-		await queryClient.invalidateQueries({
-			queryKey: userCompactionThresholdsKey,
+	mutationFn: async ({ modelId, percent }: UpdateThresholdArgs) => {
+		if (percent === null) {
+			await API.experimental.deleteUserChatCompactionThreshold(modelId);
+			return;
+		}
+		return API.experimental.updateUserChatCompactionThreshold(modelId, {
+			threshold_percent: percent,
 		});
 	},
-});
-
-export const deleteUserCompactionThreshold = (queryClient: QueryClient) => ({
-	mutationFn: (modelId: string) =>
-		API.experimental.deleteUserChatCompactionThreshold(modelId),
-	onSuccess: async () => {
-		await queryClient.invalidateQueries({
-			queryKey: userCompactionThresholdsKey,
-		});
+	onSuccess: async (
+		saved: TypesGen.UserChatCompactionThreshold | undefined,
+		{ modelId }: UpdateThresholdArgs,
+	) => {
+		const queryKey = userCompactionThresholdsKey;
+		await queryClient.cancelQueries({ queryKey });
+		// Keep confirmed writes visible even if the subsequent refetch fails.
+		queryClient.setQueryData<TypesGen.UserChatCompactionThresholds>(
+			queryKey,
+			(current) => {
+				if (!current) return current;
+				const thresholds = current.thresholds.filter(
+					(item) => item.model_config_id !== modelId,
+				);
+				if (saved) thresholds.push(saved);
+				return { thresholds };
+			},
+		);
+		void queryClient.invalidateQueries({ queryKey });
 	},
 });
 

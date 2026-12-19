@@ -20,7 +20,11 @@ import {
 } from "#/components/Table/Table";
 import { TableEmpty } from "#/components/TableEmpty/TableEmpty";
 import { TableLoader } from "#/components/TableLoader/TableLoader";
-import { useUpdateSearchParams } from "#/hooks/useUpdateSearchParams";
+import { useSearchParamsKey } from "#/hooks/useSearchParamsKey";
+import {
+	MODELS_PAGE_PARAM,
+	ModelsFilter,
+} from "#/modules/aiModels/ModelsFilter";
 import { ProviderIcon } from "#/modules/aiModels/ProviderIcon";
 import {
 	canManageProviderModels,
@@ -30,7 +34,6 @@ import { SelectProviderDropdown } from "#/pages/AISettingsPage/components/Select
 import { docs } from "#/utils/docs";
 import { paginateItems } from "#/utils/paginateItems";
 import { ModelRow } from "./components/ModelRow";
-import { ModelsFilter } from "./components/ModelsFilter";
 import { filterModels, parseModelsFilter } from "./modelsList";
 import {
 	organizationAddModelPath,
@@ -39,8 +42,6 @@ import {
 } from "./organizationModels";
 
 const MODELS_PAGE_SIZE = 10;
-/** Search param holding the current page of the models table. */
-export const MODELS_PAGE_PARAM = "page";
 
 const getProviderIconByModelId = (
 	providerStates: readonly ProviderState[],
@@ -194,16 +195,8 @@ const ModelsPageView: React.FC<ModelsPageViewProps> = ({
 	const [searchParams] = useSearchParams();
 	const { organization, accessibleOrganizations } = useOrganizationModels();
 
-	const { provider: providerFilter, search: searchQuery } = parseModelsFilter(
-		filter.query,
-	);
-	const rawPage = Number.parseInt(
-		searchParams.get(MODELS_PAGE_PARAM) ?? "1",
-		10,
-	);
-	const page = Number.isNaN(rawPage) || rawPage <= 0 ? 1 : rawPage;
-
-	const updateSearchParams = useUpdateSearchParams();
+	const filters = parseModelsFilter(filter.query);
+	const page = useSearchParamsKey({ key: MODELS_PAGE_PARAM });
 
 	const organizationByID = new Map(
 		accessibleOrganizations.map((org) => [org.id, org]),
@@ -243,25 +236,27 @@ const ModelsPageView: React.FC<ModelsPageViewProps> = ({
 
 	const filteredModels = filterModels(
 		models,
-		{ provider: providerFilter, search: searchQuery },
+		filters,
 		providerNameByID,
 		providerLabelByModelId,
 	);
 
-	const { pagedItems, clampedPage, hasPreviousPage, hasNextPage } =
-		paginateItems(filteredModels, MODELS_PAGE_SIZE, page);
+	const { pagedItems, clampedPage } = paginateItems(
+		filteredModels,
+		MODELS_PAGE_SIZE,
+		Number.parseInt(page.value, 10) || 1,
+	);
 
 	const hasModels = models.length > 0;
-	const hasFilters = searchQuery.length > 0 || providerFilter !== undefined;
+	const hasFilters =
+		filters.search.length > 0 || filters.provider !== undefined;
 
 	const handlePageChange = (newPage: number) => {
-		updateSearchParams((params) => {
-			if (newPage <= 1) {
-				params.delete(MODELS_PAGE_PARAM);
-			} else {
-				params.set(MODELS_PAGE_PARAM, String(newPage));
-			}
-		});
+		if (newPage <= 1) {
+			page.deleteValue();
+		} else {
+			page.setValue(String(newPage));
+		}
 	};
 
 	return (
@@ -360,8 +355,6 @@ const ModelsPageView: React.FC<ModelsPageViewProps> = ({
 							pageSize={MODELS_PAGE_SIZE}
 							totalRecords={filteredModels.length}
 							onPageChange={handlePageChange}
-							hasPreviousPage={hasPreviousPage}
-							hasNextPage={hasNextPage}
 						/>
 					</div>
 					<span className="text-xs text-content-secondary">

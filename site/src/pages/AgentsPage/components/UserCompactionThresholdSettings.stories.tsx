@@ -1,4 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
+import { useState } from "react";
 import { Link } from "react-router";
 import { fn, screen, userEvent, within } from "storybook/test";
 import { reactRouterParameters } from "storybook-addon-remix-react-router";
@@ -15,6 +16,7 @@ import {
 import {
 	withAuthProvider,
 	withDashboardProvider,
+	withToaster,
 } from "#/testHelpers/storybook";
 import {
 	compactionOverrideWindowPercent,
@@ -22,17 +24,19 @@ import {
 } from "../utils/compactionTriggers";
 import { UserCompactionThresholdSettings } from "./UserCompactionThresholdSettings";
 
-const modelsOrganization = {
+const mockModelsOrganization = {
 	...MockDefaultOrganization,
 	id: MockChatModel.organization_id,
+	name: "coder",
+	display_name: "Coder",
+	icon: "",
 };
-
-const organizationWithEmptyDisplayName = {
-	...MockDefaultOrganization,
-	id: MockChatModel.organization_id,
-	display_name: "",
+const mockPlatformOrganization = {
+	...MockOrganization2,
+	name: "platform-eng",
+	display_name: "Platform Engineering",
+	icon: "",
 };
-
 const organizationTriggerFor = (
 	model: TypesGen.ChatModel,
 ): OrganizationCompactionTrigger => ({
@@ -43,55 +47,84 @@ const organizationTriggerFor = (
 	},
 	pointTokens: (model.context_limit * compactionOverrideWindowPercent) / 100,
 });
-const mockCompactionTrigger = organizationTriggerFor(MockCompactionChatModel);
 const mockCompactionTriggersByOrganizationID = new Map([
-	[MockChatModel.organization_id, mockCompactionTrigger],
+	[
+		MockChatModel.organization_id,
+		organizationTriggerFor(MockCompactionChatModel),
+	],
 ]);
-// Window smaller than mockCompactionTrigger's 16K point.
-const mockSmallWindowModel: TypesGen.ChatModel = {
-	...MockChatModel,
-	display_name: "GPT-4o",
-	context_limit: 10_000,
+const mockLargeCompactionModel = {
+	...MockCompactionChatModel,
+	context_limit: 160_000,
 };
-
+const mockGPT = {
+	...MockChatModel,
+	model: "gpt-4o",
+	display_name: "GPT-4o",
+	context_limit: 128000,
+	compression_threshold: 80,
+};
+const mockSonnet = {
+	...MockChatModel,
+	id: "model-2",
+	ai_provider_id: "provider-anthropic",
+	model: "claude-sonnet",
+	display_name: "Claude Sonnet 4.5",
+	context_limit: 1_000_000,
+};
 const mockModels: TypesGen.ChatModel[] = [
-	{
-		...MockChatModel,
-		id: "model-1",
-		model: "gpt-4o",
-		display_name: "GPT-4o",
-		is_default: true,
-		context_limit: 128000,
-		compression_threshold: 80,
-		created_at: "2025-01-01T00:00:00Z",
-		updated_at: "2025-01-01T00:00:00Z",
-	},
-	{
-		...MockChatModel,
-		id: "model-2",
-		ai_provider_id: "provider-anthropic",
-		model: "claude-sonnet",
-		display_name: "Claude Sonnet",
-		created_at: "2025-01-01T00:00:00Z",
-		updated_at: "2025-01-01T00:00:00Z",
-	},
+	mockGPT,
+	mockSonnet,
 	{
 		...MockChatModel,
 		id: "model-3",
 		model: "gpt-3.5",
 		display_name: "GPT-3.5 (Disabled)",
 		enabled: false,
-		context_limit: 16000,
-		compression_threshold: 60,
-		created_at: "2025-01-01T00:00:00Z",
-		updated_at: "2025-01-01T00:00:00Z",
 	},
+];
+const mockCatalog = [
+	...mockModels,
+	{
+		...mockSonnet,
+		id: "opus",
+		model: "claude-opus",
+		display_name: "Claude Opus 4.6",
+		context_limit: 200_000,
+	},
+	{
+		...mockSonnet,
+		id: "haiku",
+		model: "claude-haiku",
+		display_name: "Claude Haiku 4.5",
+		context_limit: 200_000,
+	},
+	{
+		...MockChatModel,
+		id: "gpt-mini",
+		model: "gpt-5-mini",
+		display_name: "GPT-5 mini",
+		context_limit: 400_000,
+	},
+	{
+		...MockChatModel,
+		id: "gpt",
+		model: "gpt-5.1",
+		display_name: "GPT-5.1",
+		context_limit: 400_000,
+	},
+];
+const mockOverrides = [
+	{ model_config_id: "model-1", threshold_percent: 90 },
+	{ model_config_id: "model-2", threshold_percent: 55 },
+	{ model_config_id: "gpt-mini", threshold_percent: 100 },
+	{ model_config_id: "opus", threshold_percent: 62 },
 ];
 
 const meta = {
 	title: "pages/AgentsPage/UserCompactionThresholdSettings",
 	component: UserCompactionThresholdSettings,
-	decorators: [withAuthProvider, withDashboardProvider],
+	decorators: [withToaster, withAuthProvider, withDashboardProvider],
 	args: {
 		models: mockModels,
 		providerInfoByID: new Map([
@@ -101,63 +134,75 @@ const meta = {
 				{ provider: "anthropic", displayName: "Anthropic", icon: "" },
 			],
 		]),
-		organizations: [modelsOrganization],
-		compactionTriggersByOrganizationID: new Map(),
-		compactionTriggerLoadErrors: [],
-		isLoadingModels: false,
+		organizations: [mockModelsOrganization],
+		triggersByOrganizationID: new Map(),
+		loadErrors: [],
+		isLoading: false,
 		thresholds: [],
-		isThresholdsLoading: false,
-		thresholdsError: undefined,
 		onSaveThreshold: fn(async () => undefined),
-		onResetThreshold: fn(async () => undefined),
 	},
-	parameters: {
-		user: MockUserOwner,
+	parameters: { user: MockUserOwner },
+	render: function Settings(args) {
+		const [thresholds, setThresholds] = useState(args.thresholds);
+		return (
+			<div className="mx-auto max-w-3xl">
+				<UserCompactionThresholdSettings
+					{...args}
+					thresholds={thresholds}
+					onSaveThreshold={async (id, value) => {
+						await args.onSaveThreshold(id, value);
+						setThresholds((current = []) => {
+							const next = current.filter(
+								(item) => item.model_config_id !== id,
+							);
+							if (value !== null)
+								next.push({ model_config_id: id, threshold_percent: value });
+							return next;
+						});
+					}}
+				/>
+			</div>
+		);
 	},
 } satisfies Meta<typeof UserCompactionThresholdSettings>;
 
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-// The click inside userEvent.type closes the Radix tooltip, and it reopens
-// only on a fresh pointer enter.
-const reopenTooltip = async (element: HTMLElement) => {
-	await userEvent.unhover(element);
-	await userEvent.hover(element);
-};
-
 export const Default: Story = {
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		const gpt4oInput = await canvas.findByRole("textbox", {
-			name: /GPT-4o compaction threshold/i,
-		});
-
-		await userEvent.type(gpt4oInput, "95");
-	},
+	args: { models: mockCatalog, thresholds: mockOverrides },
 };
 
-export const ContextWindowTracksDraft: Story = {
-	name: "Context Window Tracks Draft",
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		const gpt4oInput = await canvas.findByRole("textbox", {
-			name: /GPT-4o compaction threshold/i,
-		});
-
-		// 128K window: default 80% compacts at ~102K, the draft moves it to ~64K.
-		await userEvent.type(gpt4oInput, "50");
+export const SliderKeyboardFocus: Story = {
+	play: async () => {
+		await userEvent.tab();
 	},
 };
 
 export const UnknownContextWindow: Story = {
+	args: { models: [{ ...mockGPT, context_limit: 0 }] },
+};
+
+export const DuplicateModelNames: Story = {
 	args: {
-		models: [{ ...mockModels[0], context_limit: 0 }],
+		models: [
+			{ ...mockSonnet, display_name: "Assistant" },
+			{ ...mockGPT, display_name: "Assistant" },
+			{ ...mockGPT, id: "east", ai_provider_id: "missing-east" },
+			{ ...mockGPT, id: "west", ai_provider_id: "missing-west" },
+			{
+				...mockGPT,
+				id: "mini",
+				model: "gpt-4o-mini",
+				display_name: "Assistant",
+			},
+		],
 	},
 };
 
 export const ConfiguredProviderIcon: Story = {
 	args: {
+		models: [mockGPT],
 		providerInfoByID: new Map([
 			[
 				"provider-1",
@@ -171,95 +216,14 @@ export const ConfiguredProviderIcon: Story = {
 	},
 };
 
-export const EmptyOrganizationDisplayNameFallsBackToName: Story = {
-	args: {
-		organizations: [organizationWithEmptyDisplayName],
-		thresholds: [{ model_config_id: "model-1", threshold_percent: 90 }],
-	},
-};
-
-export const MultipleUnsavedRows: Story = {
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await userEvent.type(
-			await canvas.findByRole("textbox", {
-				name: /GPT-4o compaction threshold/i,
-			}),
-			"95",
-		);
-		await userEvent.type(
-			await canvas.findByRole("textbox", {
-				name: /Claude Sonnet compaction threshold/i,
-			}),
-			"50",
-		);
-	},
-};
-
-export const WithOverrides: Story = {
-	args: {
-		thresholds: [
-			{ model_config_id: "model-1", threshold_percent: 90 },
-			{ model_config_id: "model-2", threshold_percent: 50 },
-		],
-	},
-};
-
-export const InvalidDraftShowsActions: Story = {
-	name: "Invalid Draft Shows Actions",
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		const gpt4oInput = await canvas.findByRole("textbox", {
-			name: /GPT-4o compaction threshold/i,
-		});
-
-		// Type an out-of-range value.
-		await userEvent.type(gpt4oInput, "150");
-	},
-};
-
-export const DisableCompactionWarning: Story = {
-	name: "100% Disable Compaction Warning",
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		const gpt4oInput = await canvas.findByRole("textbox", {
-			name: /GPT-4o compaction threshold/i,
-		});
-
-		await userEvent.type(gpt4oInput, "100");
-		await reopenTooltip(gpt4oInput);
-	},
-};
-
-export const DisableCompactionWithOverridesLoadError: Story = {
-	name: "100% Disable Compaction Warning With Overrides Load Error",
-	args: {
-		compactionTriggerLoadErrors: [
-			{
-				organizationID: MockChatModel.organization_id,
-				error: new Error("Network Error"),
-			},
-		],
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		const gpt4oInput = await canvas.findByRole("textbox", {
-			name: /GPT-4o compaction threshold/i,
-		});
-
-		await userEvent.type(gpt4oInput, "100");
-		await reopenTooltip(gpt4oInput);
-	},
-};
-
 export const OrganizationCompactionTriggerWarning: Story = {
 	args: {
-		compactionTriggersByOrganizationID: mockCompactionTriggersByOrganizationID,
+		models: [...mockModels, MockCompactionChatModel],
+		triggersByOrganizationID: mockCompactionTriggersByOrganizationID,
 	},
 	play: async ({ canvasElement }) => {
-		const row = within(canvasElement).getByRole("row", { name: /GPT-4o/i });
 		await userEvent.click(
-			within(row).getByRole("button", {
+			within(canvasElement).getByRole("button", {
 				name: /Organization override for GPT-4o/i,
 			}),
 		);
@@ -268,198 +232,82 @@ export const OrganizationCompactionTriggerWarning: Story = {
 
 export const OrganizationTriggerWarningAtDisabledThreshold: Story = {
 	args: {
-		compactionTriggersByOrganizationID: new Map([
+		models: [...mockModels, mockLargeCompactionModel],
+		thresholds: [{ model_config_id: "model-1", threshold_percent: 100 }],
+		triggersByOrganizationID: new Map([
 			[
 				MockChatModel.organization_id,
-				organizationTriggerFor({
-					...MockCompactionChatModel,
-					context_limit: 160_000,
-				}),
+				organizationTriggerFor(mockLargeCompactionModel),
 			],
 		]),
-	},
-	play: async ({ canvasElement }) => {
-		const row = within(canvasElement).getByRole("row", { name: /GPT-4o/i });
-		const input = within(row).getByRole("textbox", {
-			name: /GPT-4o compaction threshold/i,
-		});
-		await userEvent.type(input, "100");
-		await reopenTooltip(input);
 	},
 };
 
 export const OrganizationTriggerBeyondModelWindow: Story = {
 	args: {
-		models: [mockSmallWindowModel],
-		thresholds: [
-			{ model_config_id: mockSmallWindowModel.id, threshold_percent: 100 },
-		],
-		compactionTriggersByOrganizationID: mockCompactionTriggersByOrganizationID,
+		models: [{ ...mockGPT, context_limit: 10_000 }, MockCompactionChatModel],
+		thresholds: [{ model_config_id: "model-1", threshold_percent: 100 }],
+		triggersByOrganizationID: mockCompactionTriggersByOrganizationID,
 	},
-	play: async ({ canvasElement }) => {
-		const row = within(canvasElement).getByRole("row", { name: /GPT-4o/i });
-		await userEvent.click(
-			within(row).getByRole("button", {
-				name: /Organization override for GPT-4o/i,
-			}),
-		);
-	},
-};
-
-export const DisableCompactionBeyondOrganizationPoint: Story = {
-	args: {
-		models: [mockSmallWindowModel],
-		compactionTriggersByOrganizationID: mockCompactionTriggersByOrganizationID,
-	},
-	play: async ({ canvasElement }) => {
-		const row = within(canvasElement).getByRole("row", { name: /GPT-4o/i });
-		const input = within(row).getByRole("textbox", {
-			name: /GPT-4o compaction threshold/i,
-		});
-		await userEvent.type(input, "100");
-		await reopenTooltip(input);
-	},
+	play: OrganizationCompactionTriggerWarning.play,
 };
 
 export const CompactionTriggersLoadError: Story = {
 	args: {
-		models: [
-			...mockModels,
+		thresholds: [{ model_config_id: "model-1", threshold_percent: 100 }],
+		loadErrors: [
 			{
-				...mockModels[0],
-				id: "model-organization-2",
-				organization_id: MockOrganization2.id,
-			},
-		],
-		organizations: [modelsOrganization, MockOrganization2],
-		compactionTriggerLoadErrors: [
-			{
-				organizationID: MockOrganization2.id,
-				error: new Error("Network Error"),
+				organizationID: mockModelsOrganization.id,
+				error: new Error("Network error"),
 			},
 		],
 	},
 };
 
 export const Loading: Story = {
-	args: {
-		isThresholdsLoading: true,
-	},
+	args: { thresholds: undefined, isLoading: true },
+};
+
+const changeThreshold = async (canvasElement: HTMLElement) => {
+	const input = within(canvasElement).getByRole("textbox", {
+		name: /GPT-4o compaction threshold/i,
+	});
+	await userEvent.clear(input);
+	await userEvent.type(input, "50");
 };
 
 export const RowSaveFailure: Story = {
-	name: "Row Save Failure",
 	args: {
-		onSaveThreshold: fn(async (modelId: string) => {
-			if (modelId === "model-2") {
-				throw new globalThis.Error("Network error");
-			}
+		onSaveThreshold: fn(async () => {
+			throw new Error("Network error");
 		}),
 	},
 	play: async ({ canvasElement }) => {
-		const claudeRow = within(
-			within(canvasElement).getByRole("row", { name: /Claude Sonnet/i }),
+		await changeThreshold(canvasElement);
+		await within(canvasElement).findByRole(
+			"button",
+			{ name: /Retry saving GPT-4o/ },
+			{ timeout: 4000 },
 		);
-		await userEvent.type(claudeRow.getByRole("textbox"), "55");
-		await userEvent.click(claudeRow.getByRole("button", { name: /^Save / }));
-		await claudeRow.findByText("Network error");
 	},
 };
 
-export const OrganizationFilter: Story = {
-	args: {
-		models: [
-			mockModels[0],
-			{
-				...mockModels[1],
-				organization_id: MockOrganization2.id,
-			},
-		],
-		organizations: [modelsOrganization, MockOrganization2],
-	},
+export const PendingRowSave: Story = {
+	args: { onSaveThreshold: fn(() => new Promise<void>(() => {})) },
 	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		const filter = await canvas.findByRole("combobox", {
-			name: `Organization ${modelsOrganization.display_name}`,
-		});
-
-		await userEvent.click(filter);
-		const option = await screen.findByRole("option", {
-			name: new RegExp(`${MockOrganization2.display_name}$`),
-		});
-		await userEvent.click(option);
-	},
-};
-
-export const SingleOrganizationHidesFilter: Story = {};
-
-export const OrganizationFilterPreservesDraft: Story = {
-	args: {
-		models: [
-			mockModels[0],
-			{
-				...mockModels[1],
-				organization_id: MockOrganization2.id,
-			},
-		],
-		organizations: [modelsOrganization, MockOrganization2],
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await userEvent.type(
-			await canvas.findByRole("textbox", {
-				name: /GPT-4o compaction threshold/i,
-			}),
-			"95",
-		);
-		await userEvent.click(canvas.getByRole("combobox"));
-		await userEvent.click(
-			await screen.findByRole("option", {
-				name: new RegExp(`${MockOrganization2.display_name}$`),
-			}),
-		);
-		await userEvent.click(canvas.getByRole("combobox"));
-		await userEvent.click(
-			await screen.findByRole("option", {
-				name: new RegExp(`${modelsOrganization.display_name}$`),
-			}),
+		await changeThreshold(canvasElement);
+		await within(canvasElement).findByRole(
+			"status",
+			{ name: /Saving GPT-4o/ },
+			{ timeout: 4000 },
 		);
 	},
 };
 
 export const SavedRow: Story = {
 	play: async ({ canvasElement }) => {
-		const row = within(
-			within(canvasElement).getByRole("row", { name: /GPT-4o/i }),
-		);
-		await userEvent.type(row.getByRole("textbox"), "90");
-		await userEvent.click(row.getByRole("button", { name: /^Save / }));
-		await row.findByText("Saved");
-	},
-};
-
-export const ClearedOverrideDraft: Story = {
-	args: {
-		thresholds: [{ model_config_id: "model-1", threshold_percent: 90 }],
-	},
-	play: async ({ canvasElement }) => {
-		const row = within(
-			within(canvasElement).getByRole("row", { name: /GPT-4o/i }),
-		);
-		await userEvent.clear(row.getByRole("textbox"));
-	},
-};
-
-export const PendingRowSave: Story = {
-	args: {
-		onSaveThreshold: fn(() => new Promise<void>(() => {})),
-	},
-	play: async ({ canvasElement }) => {
-		const row = within(
-			within(canvasElement).getByRole("row", { name: /GPT-4o/i }),
-		);
-		await userEvent.type(row.getByRole("textbox"), "90");
-		await userEvent.click(row.getByRole("button", { name: /^Save / }));
+		await changeThreshold(canvasElement);
+		await screen.findByText("Compaction settings saved", {}, { timeout: 4000 });
 	},
 };
 
@@ -481,13 +329,14 @@ export const UnsavedLeaveDialog: Story = {
 			],
 		}),
 	},
+	args: RowSaveFailure.args,
 	play: async ({ canvasElement }) => {
+		await changeThreshold(canvasElement);
 		const canvas = within(canvasElement);
-		await userEvent.type(
-			await canvas.findByRole("textbox", {
-				name: /GPT-4o compaction threshold/i,
-			}),
-			"95",
+		await canvas.findByRole(
+			"button",
+			{ name: /Retry saving GPT-4o/ },
+			{ timeout: 4000 },
 		);
 		await userEvent.click(
 			canvas.getByRole("link", { name: "General settings" }),
@@ -495,75 +344,114 @@ export const UnsavedLeaveDialog: Story = {
 	},
 };
 
+export const OrganizationFilter: Story = {
+	args: {
+		models: [
+			...mockCatalog,
+			...mockCatalog.map((model) => ({
+				...model,
+				organization_id: mockPlatformOrganization.id,
+				id: `platform-${model.id}`,
+				compression_threshold: 60,
+			})),
+		],
+		organizations: [mockModelsOrganization, mockPlatformOrganization],
+		thresholds: mockOverrides,
+	},
+};
+
+export const AllOrganizations: Story = {
+	args: OrganizationFilter.args,
+	play: async ({ canvasElement }) => {
+		await userEvent.click(
+			within(canvasElement).getByRole("button", {
+				name: "Remove organization:coder",
+			}),
+		);
+	},
+};
+
+export const ProviderFilter: Story = {
+	args: OrganizationFilter.args,
+	play: async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		await userEvent.type(
+			canvas.getByRole("combobox", { name: "Search and filter models…" }),
+			"provider:",
+		);
+		await userEvent.click(
+			await screen.findByRole("option", { name: "Anthropic" }),
+		);
+		await userEvent.keyboard("{Escape}");
+	},
+};
+
+export const NoMatches: Story = {
+	args: OrganizationFilter.args,
+	play: async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		await userEvent.type(
+			canvas.getByRole("combobox", { name: "Search and filter models…" }),
+			"no matches",
+		);
+		await canvas.findByRole("button", { name: "Clear filters" });
+	},
+};
+
 export const LongListNarrowViewport: Story = {
 	args: {
 		models: Array.from({ length: 12 }, (_, index) => ({
-			...mockModels[0],
+			...mockGPT,
 			id: `model-long-list-${index}`,
 			display_name: `GPT-4o model ${index + 1}`,
 		})),
 	},
+	parameters: { pixel: { matrix: { viewports: ["tablet"] } } },
 	globals: { viewport: { value: "ipad" } },
 	play: async ({ canvasElement }) => {
-		await userEvent.type(
-			await within(canvasElement).findByRole("textbox", {
-				name: /GPT-4o model 1 compaction threshold/i,
-			}),
-			"95",
+		await userEvent.click(
+			within(canvasElement).getByRole("button", { name: "Next page" }),
 		);
 	},
 };
 
-export const MobileEditedRow: Story = {
-	args: {
-		models: [mockModels[0]],
-	},
+export const Mobile: Story = {
+	args: OrganizationFilter.args,
+	parameters: { pixel: { matrix: { viewports: ["phone"] } } },
 	globals: { viewport: { value: "iphone12" } },
-	play: async ({ canvasElement }) => {
-		await userEvent.type(
-			await within(canvasElement).findByRole("textbox", {
-				name: /GPT-4o compaction threshold/i,
-			}),
-			"95",
-		);
-	},
 };
 
-export const NoEnabledModels: Story = {
-	args: {
-		models: [],
-	},
-};
+export const NoEnabledModels: Story = { args: { models: [] } };
 
 export const ErrorState: Story = {
 	name: "Error",
 	args: {
-		thresholdsError: new globalThis.Error("Failed to load thresholds"),
+		thresholds: undefined,
+		thresholdsError: new Error("Failed to load thresholds"),
+	},
+};
+
+export const ThresholdRefreshError: Story = {
+	args: {
+		thresholds: mockOverrides,
+		thresholdsError: new Error("Failed to refresh thresholds"),
 	},
 };
 
 export const ModelLoadErrorWhileLoading: Story = {
 	args: {
 		models: [],
-		isLoadingModels: true,
-		modelsError: new globalThis.Error(
-			"Failed to load models from one organization",
-		),
+		isLoading: true,
+		modelsError: new Error("Failed to load models from one organization"),
 	},
 };
 
 export const ModelLoadError: Story = {
-	args: {
-		models: [],
-		isLoadingModels: false,
-		modelsError: new globalThis.Error("Failed to load models"),
-	},
+	args: { models: [], modelsError: new Error("Failed to load models") },
 };
 
 export const PartialModelLoadError: Story = {
 	args: {
-		modelsError: new globalThis.Error(
-			"Failed to load models from one organization",
-		),
+		modelsError: new Error("Failed to load models from one organization"),
 	},
 };

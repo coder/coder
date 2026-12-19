@@ -1,69 +1,19 @@
-import type * as TypesGen from "#/api/typesGenerated";
 import { SectionHeader } from "../../components/SectionHeader";
 import { UserCompactionThresholdSettings } from "../../components/UserCompactionThresholdSettings";
-import type {
-	CompactionTriggerLoadError,
-	OrganizationCompactionTrigger,
-} from "../../utils/compactionTriggers";
-import type { ProviderInfo } from "../../utils/modelOptions";
 
-export type AgentSettingsCompactionPageViewProps = {
-	models: readonly TypesGen.ChatModel[];
-	providerInfoByID: ReadonlyMap<string, ProviderInfo>;
-	organizations: readonly TypesGen.Organization[];
-	compactionTriggersByOrganizationID: ReadonlyMap<
-		string,
-		OrganizationCompactionTrigger
-	>;
-	modelsError: unknown;
-	compactionTriggerLoadErrors: readonly CompactionTriggerLoadError[];
-	isLoadingModels: boolean;
-	thresholds: readonly TypesGen.UserChatCompactionThreshold[] | undefined;
-	isThresholdsLoading: boolean;
-	thresholdsError: unknown;
-	onSaveThreshold: (
-		modelId: string,
-		thresholdPercent: number,
-	) => Promise<unknown>;
-	onResetThreshold: (modelId: string) => Promise<unknown>;
-};
+type AgentSettingsCompactionPageViewProps = React.ComponentProps<
+	typeof UserCompactionThresholdSettings
+>;
 
+/** Users edit personal thresholds, but estimates include organization overrides. */
 export const AgentSettingsCompactionPageView: React.FC<
 	AgentSettingsCompactionPageViewProps
-> = ({
-	models,
-	providerInfoByID,
-	organizations,
-	compactionTriggersByOrganizationID,
-	modelsError,
-	compactionTriggerLoadErrors,
-	isLoadingModels,
-	thresholds,
-	isThresholdsLoading,
-	thresholdsError,
-	onSaveThreshold,
-	onResetThreshold,
-}) => {
-	return (
-		<div className="flex flex-col gap-8">
-			<SectionHeader
-				label="Compaction"
-				description="Customize when conversations with models are automatically compacted."
-			/>
-			<UserCompactionThresholdSettings
-				models={models}
-				providerInfoByID={providerInfoByID}
-				organizations={organizations}
-				compactionTriggersByOrganizationID={compactionTriggersByOrganizationID}
-				modelsError={modelsError}
-				compactionTriggerLoadErrors={compactionTriggerLoadErrors}
-				isLoadingModels={isLoadingModels}
-				thresholds={thresholds}
-				isThresholdsLoading={isThresholdsLoading}
-				thresholdsError={thresholdsError}
-				onSaveThreshold={onSaveThreshold}
-				onResetThreshold={onResetThreshold}
-			/>
-		</div>
-	);
-};
+> = (props) => (
+	<div className="flex flex-col gap-8">
+		<SectionHeader
+			label="Compaction"
+			description="Choose when to summarize a conversation as a percentage of the model's context window. Set it to 100% to turn off the model's threshold. Organization overrides still apply."
+		/>
+		<UserCompactionThresholdSettings {...props} />
+	</div>
+);

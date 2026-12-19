@@ -83,6 +83,18 @@ When token usage exceeds a threshold, the agent generates a compressed summary a
 Earlier messages remain in the database and are still visible to users, but are excluded from the model's context window.
 This happens transparently and keeps long-running sessions productive.
 
+In **Agents** > **Settings** > **Compaction**, you can set a personal threshold for each enabled chat model.
+Use the slider or enter a whole-number percentage from 0 to 100 for the model's context window.
+Coder saves changes automatically, even if you switch pages in the model list or change filters.
+If a change fails to save, select **Retry** or **Discard** for the affected model.
+Select **Reset** to follow the model's default threshold again.
+Setting the threshold to 100% turns off the model's trigger, but an organization override can still trigger automatic compaction.
+Your personal threshold doesn't change which model your administrator configures to summarize conversations.
+
+The list shows up to 10 models per page.
+For longer lists, use **Search and filter models…** to search by model name or filter by provider.
+If the default organization filter is applied, remove it to search across organizations.
+
 You can also trigger a compaction on demand by sending `/compact` while the agent is idle or in an error state, which clears the error.
 Manual compaction runs the same summarization regardless of current token usage and is labeled as manual in the conversation.
 You can also select **Compact now** in the context usage popover without sending or clearing your draft or attachments.

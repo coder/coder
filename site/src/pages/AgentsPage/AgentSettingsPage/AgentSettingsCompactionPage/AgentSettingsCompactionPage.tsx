@@ -1,81 +1,58 @@
 import { useMutation, useQueries, useQuery, useQueryClient } from "react-query";
 import {
-	deleteUserCompactionThreshold,
 	organizationChatModelOverrides,
 	updateUserCompactionThreshold,
-	userChatProviderConfigs,
 	userCompactionThresholds,
 } from "#/api/queries/chats";
 import { useDashboard } from "#/modules/dashboard/useDashboard";
 import { useOrganizationChatModels } from "../../hooks/useOrganizationChatModels";
 import { resolveCompactionTriggersByOrganization } from "../../utils/compactionTriggers";
-import {
-	providerInfoByIDFromDescriptors,
-	providerInfoByIDFromUserConfigs,
-} from "../../utils/modelOptions";
+import { providerInfoByIDFromDescriptors } from "../../utils/modelOptions";
 import { AgentSettingsCompactionPageView } from "./AgentSettingsCompactionPageView";
 
 const AgentSettingsCompactionPage: React.FC = () => {
 	const queryClient = useQueryClient();
 	const { organizations } = useDashboard();
-	const organizationModels = useOrganizationChatModels(
-		organizations.map((organization) => organization.id),
-	);
-	const providerConfigsQuery = useQuery(userChatProviderConfigs());
-	const thresholdsQuery = useQuery(userCompactionThresholds());
-	const modelOverrideQueries = useQueries({
-		queries: organizations.map((organization) =>
-			organizationChatModelOverrides(organization.id),
-		),
+	const organizationIDs = organizations.map((org) => org.id);
+
+	const catalog = useOrganizationChatModels(organizationIDs);
+	const thresholds = useQuery(userCompactionThresholds());
+	const overrides = useQueries({
+		queries: organizationIDs.map(organizationChatModelOverrides),
 	});
-	const saveThresholdMutation = useMutation(
-		updateUserCompactionThreshold(queryClient),
+	const save = useMutation(updateUserCompactionThreshold(queryClient));
+
+	const pending = new Set(
+		organizationIDs.filter((_, i) => overrides[i].isPending),
 	);
-	const resetThresholdMutation = useMutation(
-		deleteUserCompactionThreshold(queryClient),
+	const loadingOverrides = catalog.models.some(
+		(model) => model.enabled && pending.has(model.organization_id),
 	);
 
-	const handleSaveThreshold = (modelId: string, thresholdPercent: number) =>
-		saveThresholdMutation.mutateAsync({
-			modelId,
-			req: { threshold_percent: thresholdPercent },
-		});
-
-	const handleResetThreshold = (modelId: string) =>
-		resetThresholdMutation.mutateAsync(modelId);
-
-	const providerInfoByID = providerInfoByIDFromUserConfigs(
-		providerConfigsQuery.data,
-	);
+	const providerInfoByID = providerInfoByIDFromDescriptors(catalog.providers);
 	const compactionTriggers = resolveCompactionTriggersByOrganization(
-		organizations.map((organization, index) => ({
-			organizationID: organization.id,
-			data: modelOverrideQueries[index].data,
-			error: modelOverrideQueries[index].error,
+		overrides.map(({ data, error }, index) => ({
+			organizationID: organizationIDs[index],
+			data,
+			error,
 		})),
-		organizationModels.models,
-		providerInfoByIDFromDescriptors(organizationModels.providers),
+		catalog.models,
+		providerInfoByID,
 	);
 
 	return (
 		<AgentSettingsCompactionPageView
-			models={organizationModels.models}
+			models={catalog.models}
 			providerInfoByID={providerInfoByID}
 			organizations={organizations}
-			compactionTriggersByOrganizationID={
-				compactionTriggers.triggersByOrganizationID
+			{...compactionTriggers}
+			modelsError={catalog.error ?? catalog.partialError}
+			isLoading={catalog.isPending || loadingOverrides || thresholds.isPending}
+			thresholds={thresholds.data?.thresholds}
+			thresholdsError={thresholds.error}
+			onSaveThreshold={(modelId, percent) =>
+				save.mutateAsync({ modelId, percent })
 			}
-			modelsError={organizationModels.error ?? organizationModels.partialError}
-			isLoadingModels={
-				organizationModels.isLoading ||
-				modelOverrideQueries.some((query) => query.isLoading)
-			}
-			compactionTriggerLoadErrors={compactionTriggers.loadErrors}
-			thresholds={thresholdsQuery.data?.thresholds}
-			isThresholdsLoading={thresholdsQuery.isLoading}
-			thresholdsError={thresholdsQuery.error}
-			onSaveThreshold={handleSaveThreshold}
-			onResetThreshold={handleResetThreshold}
 		/>
 	);
 };

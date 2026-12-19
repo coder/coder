@@ -1,36 +1,10 @@
 import type { ChatModel, Organization } from "#/api/typesGenerated";
-import { extractFreeText } from "#/components/Filter/FilterCombobox/filterQuery";
-import { parseFilterTokens } from "#/components/Filter/filterQuery";
-import {
-	ORGANIZATION_FILTER_KEY,
-	PROVIDER_FILTER_KEY,
-} from "./components/ModelsFilter";
+import { parseModelFilterQuery } from "#/modules/aiModels/ModelsFilter";
 
-/** The models list filter, lowercased so keys and values ignore case. */
-type ModelsFilterValues = {
-	/** Organization names to list. Empty lists every organization. */
-	organizations: readonly string[];
-	/** Provider name to keep, or undefined for every provider. */
-	provider: string | undefined;
-	search: string;
-};
-
-/** Reads every organization, the last provider, and the free text, all lowercased. */
-export const parseModelsFilter = (query: string): ModelsFilterValues => {
-	const tokens = parseFilterTokens(query).map(({ key, value }) => ({
-		key: key.toLowerCase(),
-		value: value.toLowerCase(),
-	}));
-	return {
-		organizations: tokens
-			.filter(({ key }) => key === ORGANIZATION_FILTER_KEY)
-			.map(({ value }) => value),
-		provider: tokens.findLast(({ key }) => key === PROVIDER_FILTER_KEY)?.value,
-		search: extractFreeText(query, [
-			ORGANIZATION_FILTER_KEY,
-			PROVIDER_FILTER_KEY,
-		]).toLowerCase(),
-	};
+/** The admin list accepts only the last provider selected. */
+export const parseModelsFilter = (query: string) => {
+	const { organizations, providers, search } = parseModelFilterQuery(query);
+	return { organizations, provider: providers.at(-1), search };
 };
 
 /**
@@ -53,7 +27,7 @@ export const listedOrganizations = (
  */
 export const filterModels = (
 	models: readonly ChatModel[],
-	{ provider, search }: Pick<ModelsFilterValues, "provider" | "search">,
+	{ provider, search }: { provider: string | undefined; search: string },
 	providerNameByID: ReadonlyMap<string, string>,
 	providerLabelByModelID: ReadonlyMap<string, string>,
 ): readonly ChatModel[] =>
