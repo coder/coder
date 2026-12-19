@@ -42,6 +42,11 @@ jobs:
       go: ${{ steps.filter.outputs.go }}
       site: ${{ steps.filter.outputs.site }}
       pixel-inputs: ${{ steps.filter.outputs.pixel-inputs }}
+      # Only the main route grants OIDC permission for Pixel publication.
+      storybook: >-
+        ${{ (github.repository == 'coder/coder' && github.event_name == 'push' && github.ref == 'refs/heads/main') && 'main' ||
+            (github.event_name != 'pull_request' || steps.filter.outputs.site == 'true' || steps.filter.outputs.ci == 'true') && 'standard' ||
+            'skip' }}
       k8s: ${{ steps.filter.outputs.k8s }}
       ci: ${{ steps.filter.outputs.ci }}
       db: ${{ steps.filter.outputs.db }}
@@ -1315,7 +1320,7 @@ jobs:
   storybook-main:
     name: Storybook (main)
     needs: changes
-    if: github.repository == 'coder/coder' && github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: needs.changes.outputs.storybook == 'main'
     runs-on: ${{ github.repository_owner == 'coder' && 'depot-ubuntu-24.04-16' || 'ubuntu-latest' }}
     permissions:
       contents: read
@@ -1341,11 +1346,7 @@ jobs:
   storybook:
     name: Storybook
     needs: changes
-    # Only storybook-main can request publisher proofs for captures.
-    if: >-
-      !(github.repository == 'coder/coder' && github.event_name == 'push' && github.ref == 'refs/heads/main') &&
-      (needs.changes.outputs.site == 'true' || needs.changes.outputs.ci == 'true' || github.event_name != 'pull_request')
-
+    if: needs.changes.outputs.storybook == 'standard'
     runs-on: ${{ github.repository_owner == 'coder' && 'depot-ubuntu-24.04-16' || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
