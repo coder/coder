@@ -43,6 +43,7 @@ type ChatToolStatus struct {
 	LastError       *codersdk.ChatError `json:"last_error,omitempty"`
 	LastTurnSummary string              `json:"last_turn_summary,omitempty"`
 	WorkspaceID     string              `json:"workspace_id,omitempty"`
+	ProjectID       string              `json:"project_id,omitempty"`
 	URL             string              `json:"url"`
 	Labels          map[string]string   `json:"labels,omitempty"`
 	Files           []ChatToolFile      `json:"files,omitempty"`
@@ -64,6 +65,9 @@ func chatToolStatus(deps Deps, chat codersdk.Chat) ChatToolStatus {
 	if chat.WorkspaceID != nil {
 		resp.WorkspaceID = chat.WorkspaceID.String()
 	}
+	if chat.ProjectID != nil {
+		resp.ProjectID = chat.ProjectID.String()
+	}
 	for _, file := range chat.Files {
 		resp.Files = append(resp.Files, ChatToolFile{
 			ID:        file.ID.String(),
@@ -81,6 +85,7 @@ type CreateChatArgs struct {
 	OrganizationID string            `json:"organization_id"`
 	OwnerID        string            `json:"owner_id"`
 	ModelConfigID  string            `json:"model_config_id"`
+	ProjectID      string            `json:"project_id"`
 	Title          string            `json:"title,omitempty"`
 	Labels         map[string]string `json:"labels,omitempty"`
 }
@@ -108,6 +113,10 @@ The chat runs asynchronously. Poll coder_get_chat for status and read the transc
 				"model_config_id": map[string]any{
 					"type":        "string",
 					"description": "Optional chat model config UUID from coder_list_chat_model_configs. Must belong to the chat's organization. When omitted, the server uses an applicable personal override or the organization's default model.",
+				},
+				"project_id": map[string]any{
+					"type":        "string",
+					"description": "Optional UUID of a Coder Agents project to start the chat in. The chat gets the project's instructions, skills, and memories. The project must belong to the chat's organization, and the chat's owner must be able to use it.",
 				},
 				"title": map[string]any{
 					"type":        "string",
@@ -150,6 +159,17 @@ The chat runs asynchronously. Poll coder_get_chat for status and read the transc
 			}
 			modelConfigID = &id
 		}
+		var projectID *uuid.UUID
+		if args.ProjectID != "" {
+			id, err := uuid.Parse(args.ProjectID)
+			if err != nil {
+				return ChatToolStatus{}, xerrors.New("project_id must be a valid UUID")
+			}
+			if id == uuid.Nil {
+				return ChatToolStatus{}, xerrors.New("project_id must be a valid nonzero UUID")
+			}
+			projectID = &id
+		}
 		var title *string
 		if args.Title != "" {
 			title = &args.Title
@@ -163,6 +183,7 @@ The chat runs asynchronously. Poll coder_get_chat for status and read the transc
 			}},
 			Title:         title,
 			ModelConfigID: modelConfigID,
+			ProjectID:     projectID,
 			Labels:        args.Labels,
 		})
 		if err != nil {
@@ -179,7 +200,7 @@ type GetChatArgs struct {
 var GetChat = Tool[GetChatArgs, ChatToolStatus]{
 	Tool: tooldef.Tool{
 		Name:        ToolNameGetChat,
-		Description: `Get the status of a Coder Agents chat, including its last error, last turn summary, workspace, and attached files.`,
+		Description: `Get the status of a Coder Agents chat, including its last error, last turn summary, workspace, project, and attached files.`,
 		Schema: tooldef.Schema{
 			Properties: map[string]any{
 				"chat_id": map[string]any{
