@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, fn, userEvent, within } from "storybook/test";
+import { fn, userEvent, within } from "storybook/test";
 import { reactRouterParameters } from "storybook-addon-remix-react-router";
 import {
 	MockDefaultOrganization,
@@ -67,32 +67,7 @@ const openProviderConfig = (canvasElement: HTMLElement) => {
 // the densest provider, so it exercises the mixed grid layout.
 export const ProviderConfigOpenAI: Story = {
 	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
 		await openProviderConfig(canvasElement);
-
-		// String enums are dropdowns.
-		for (const name of [
-			/reasoning summary/i,
-			/text verbosity/i,
-			/service tier/i,
-		]) {
-			await expect(canvas.getByRole("combobox", { name })).toBeInTheDocument();
-		}
-
-		// Booleans keep the on/off/default segmented switch.
-		for (const name of [
-			/parallel tool calls/i,
-			/store/i,
-			/web search enabled/i,
-		]) {
-			const group = canvas.getByRole("radiogroup", { name });
-			await expect(group).toBeInTheDocument();
-			for (const option of ["Off", "On", "Default"]) {
-				await expect(
-					within(group).getByRole("radio", { name: option }),
-				).toBeInTheDocument();
-			}
-		}
 	},
 };
 

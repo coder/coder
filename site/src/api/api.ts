@@ -152,15 +152,6 @@ type WatchInboxNotificationsParams = Readonly<{
 	read_status?: "read" | "unread" | "all";
 }>;
 
-export function watchInboxNotifications(
-	params?: WatchInboxNotificationsParams,
-): OneWayWebSocket<TypesGen.GetInboxNotificationResponse> {
-	return new OneWayWebSocket({
-		apiRoute: "/api/v2/notifications/inbox/watch",
-		searchParams: params,
-	});
-}
-
 export const getURLWithSearchParams = (
 	basePath: string,
 	options?: object,
@@ -3201,6 +3192,15 @@ class ApiMethods {
 				`/api/v2/workspaceagents/${encodePathSegment(agentId)}/containers?${params.toString()}`,
 			);
 		return res.data;
+	};
+
+	watchInboxNotifications = (
+		params?: WatchInboxNotificationsParams,
+	): OneWayWebSocketApi<TypesGen.GetInboxNotificationResponse> => {
+		return new OneWayWebSocket({
+			apiRoute: "/api/v2/notifications/inbox/watch",
+			searchParams: params,
+		});
 	};
 
 	getInboxNotifications = async (startingBeforeId?: string) => {

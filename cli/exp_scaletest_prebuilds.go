@@ -42,6 +42,9 @@ func (r *RootCmd) scaletestPrebuilds() *serpent.Command {
 		Use:   "prebuilds",
 		Short: "Creates prebuild workspaces on the Coder server.",
 		Handler: func(inv *serpent.Invocation) error {
+			// The CLI and the background harness both report progress.
+			progress := loadtestutil.NewSyncWriter(inv.Stderr)
+			defer progress.Close()
 			ctx := inv.Context()
 			client, err := r.InitClient(inv)
 			if err != nil {
@@ -86,11 +89,11 @@ func (r *RootCmd) scaletestPrebuilds() *serpent.Command {
 			defer prometheusSrvClose()
 
 			defer func() {
-				_, _ = fmt.Fprintln(inv.Stderr, "\nUploading traces...")
+				_, _ = fmt.Fprintln(progress, "\nUploading traces...")
 				if err := closeTracing(ctx); err != nil {
-					_, _ = fmt.Fprintf(inv.Stderr, "\nError uploading traces: %+v\n", err)
+					_, _ = fmt.Fprintf(progress, "\nError uploading traces: %+v\n", err)
 				}
-				_, _ = fmt.Fprintf(inv.Stderr, "Waiting %s for prometheus metrics to be scraped\n", prometheusFlags.Wait)
+				_, _ = fmt.Fprintf(progress, "Waiting %s for prometheus metrics to be scraped\n", prometheusFlags.Wait)
 				<-time.After(prometheusFlags.Wait)
 			}()
 
@@ -156,21 +159,22 @@ func (r *RootCmd) scaletestPrebuilds() *serpent.Command {
 				th.AddRun("prebuilds", id, runner)
 			}
 
-			_, _ = fmt.Fprintf(inv.Stderr, "Creating %d templates with %d presets and %d prebuilds per preset...\n",
+			_, _ = fmt.Fprintf(progress, "Creating %d templates with %d presets and %d prebuilds per preset...\n",
 				numTemplates, numPresets, numPresetPrebuilds)
-			_, _ = fmt.Fprintf(inv.Stderr, "Total expected prebuilds: %d\n", numTemplates*numPresets*numPresetPrebuilds)
+			_, _ = fmt.Fprintf(progress, "Total expected prebuilds: %d\n", numTemplates*numPresets*numPresetPrebuilds)
 
 			testCtx, testCancel := timeoutStrategy.toContext(ctx)
 			defer testCancel()
 
+			th.SetProgressWriter(progress)
 			runErrCh := make(chan error, 1)
 			go func() {
 				runErrCh <- th.Run(testCtx)
 			}()
 
-			_, _ = fmt.Fprintln(inv.Stderr, "Waiting for all templates to be created...")
+			_, _ = fmt.Fprintln(progress, "Waiting for all templates to be created...")
 			setupBarrier.Wait()
-			_, _ = fmt.Fprintln(inv.Stderr, "All templates created")
+			_, _ = fmt.Fprintln(progress, "All templates created")
 
 			err = client.PutPrebuildsSettings(ctx, codersdk.PrebuildsSettings{
 				ReconciliationPaused: false,
@@ -179,9 +183,9 @@ func (r *RootCmd) scaletestPrebuilds() *serpent.Command {
 				return xerrors.Errorf("resume prebuilds: %w", err)
 			}
 
-			_, _ = fmt.Fprintln(inv.Stderr, "Waiting for all prebuilds to be created...")
+			_, _ = fmt.Fprintln(progress, "Waiting for all prebuilds to be created...")
 			creationBarrier.Wait()
-			_, _ = fmt.Fprintln(inv.Stderr, "All prebuilds created")
+			_, _ = fmt.Fprintln(progress, "All prebuilds created")
 
 			err = client.PutPrebuildsSettings(ctx, codersdk.PrebuildsSettings{
 				ReconciliationPaused: true,
@@ -190,12 +194,12 @@ func (r *RootCmd) scaletestPrebuilds() *serpent.Command {
 				return xerrors.Errorf("pause prebuilds before deletion: %w", err)
 			}
 
-			_, _ = fmt.Fprintln(inv.Stderr, "Prebuilds paused, signaling runners to prepare for deletion")
+			_, _ = fmt.Fprintln(progress, "Prebuilds paused, signaling runners to prepare for deletion")
 			deletionSetupBarrier.Done()
 
-			_, _ = fmt.Fprintln(inv.Stderr, "Waiting for all templates to be updated with 0 prebuilds...")
+			_, _ = fmt.Fprintln(progress, "Waiting for all templates to be updated with 0 prebuilds...")
 			deletionBarrier.Wait()
-			_, _ = fmt.Fprintln(inv.Stderr, "All templates updated")
+			_, _ = fmt.Fprintln(progress, "All templates updated")
 
 			err = client.PutPrebuildsSettings(ctx, codersdk.PrebuildsSettings{
 				ReconciliationPaused: false,
@@ -204,7 +208,7 @@ func (r *RootCmd) scaletestPrebuilds() *serpent.Command {
 				return xerrors.Errorf("resume prebuilds for deletion: %w", err)
 			}
 
-			_, _ = fmt.Fprintln(inv.Stderr, "Waiting for all prebuilds to be deleted...")
+			_, _ = fmt.Fprintln(progress, "Waiting for all prebuilds to be deleted...")
 			err = <-runErrCh
 			if err != nil {
 				return xerrors.Errorf("run test harness (harness failure, not a test failure): %w", err)
@@ -224,7 +228,7 @@ func (r *RootCmd) scaletestPrebuilds() *serpent.Command {
 			}
 
 			if !noCleanup {
-				_, _ = fmt.Fprintln(inv.Stderr, "\nStarting cleanup (deleting templates)...")
+				_, _ = fmt.Fprintln(progress, "\nStarting cleanup (deleting templates)...")
 
 				cleanupCtx, cleanupCancel := cleanupStrategy.toContext(ctx)
 				defer cleanupCancel()

@@ -13,6 +13,7 @@ import { CheckIcon } from "#/components/AnimatedIcons/Check";
 import { CopiedStatus } from "#/components/CopyButton/CopyButton";
 import {
 	DropdownMenuItem,
+	DropdownMenuLabel,
 	DropdownMenuSeparator,
 } from "#/components/DropdownMenu/DropdownMenu";
 import {
@@ -186,9 +187,9 @@ export const UserDropdownContent: React.FC<UserDropdownContentProps> = ({
 					</TooltipContent>
 				</Tooltip>
 			)}
-			<DropdownMenuItem className="text-xs" disabled>
-				<span>&copy; {new Date().getFullYear()} Coder Technologies, Inc.</span>
-			</DropdownMenuItem>
+			<DropdownMenuLabel>
+				&copy; {new Date().getFullYear()} Coder Technologies, Inc.
+			</DropdownMenuLabel>
 		</>
 	);
 };

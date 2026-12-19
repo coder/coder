@@ -3053,6 +3053,29 @@ describe("ChatsSidebar pull requests", () => {
 	});
 });
 
+describe("ChatsSidebar settings", () => {
+	it("opens Manage agents for an organization model admin", async () => {
+		const user = userEvent.setup();
+		render(
+			<Wrapper initialEntry="/agents/settings/general">
+				<ChatsSidebar
+					{...defaultProps}
+					isAdmin={false}
+					canManageAgentSettings
+				/>
+				<ProjectLocationProbe />
+			</Wrapper>,
+		);
+
+		await user.click(screen.getByRole("link", { name: "Manage agents" }));
+		await waitFor(() =>
+			expect(screen.getByTestId("location-pathname").textContent).toBe(
+				"/ai/settings/coder-agents",
+			),
+		);
+	});
+});
+
 describe("ChatsSidebar subtitles", () => {
 	const modelConfigs: TypesGen.ChatModel[] = [
 		{

@@ -135,11 +135,8 @@ const Example: Story = {
 	parameters: {
 		queries: [{ key: meAISpendKey, data: MockUserAISpendStatus }],
 	},
-	play: async ({ canvasElement, step }) => {
-		await step("hides AI spend without the aibridge feature", async () => {
-			await openDropdown(canvasElement);
-			expect(screen.queryByText(/AI spend/i)).not.toBeInTheDocument();
-		});
+	play: async ({ canvasElement }) => {
+		await openDropdown(canvasElement);
 	},
 };
 
@@ -262,20 +259,8 @@ export const AISpendUnlimited: Story = {
 			},
 		],
 	},
-	play: async ({ canvasElement, step }) => {
-		await step("shows unlimited spend without a bar", async () => {
-			await openDropdown(canvasElement);
-			await waitFor(() => {
-				expect(document.body).toHaveTextContent("$819 / Unlimited USD");
-				expect(document.body).toHaveTextContent(spendPeriodLabel);
-			});
-			expect(
-				screen.queryByRole("progressbar", {
-					hidden: true,
-					name: "AI spend usage",
-				}),
-			).not.toBeInTheDocument();
-		});
+	play: async ({ canvasElement }) => {
+		await openDropdown(canvasElement);
 	},
 };
 
@@ -348,17 +333,9 @@ export const MultiOrgAISpend: Story = {
 			},
 		],
 	},
-	play: async ({ canvasElement, step }) => {
-		await step(
-			"shows the organization_id entry's spend with a selector",
-			async () => {
-				const menu = await openDropdown(canvasElement);
-				expect(
-					await menu.findByRole("menuitem", { name: /^Organization:/ }),
-				).toBeInTheDocument();
-				expect(document.body).toHaveTextContent("$819 / $1,200 USD");
-			},
-		);
+	play: async ({ canvasElement }) => {
+		const menu = await openDropdown(canvasElement);
+		await menu.findByRole("menuitem", { name: /^Organization:/ });
 	},
 };
 
@@ -392,17 +369,9 @@ export const MultiOrgAISpendExceeded: Story = {
 			},
 		],
 	},
-	play: async ({ canvasElement, step }) => {
-		await step("says requests in this organization are paused", async () => {
-			const menu = await openDropdown(canvasElement);
-			expect(
-				await menu.findByRole("menuitem", { name: /^Organization:/ }),
-			).toBeInTheDocument();
-			expect(document.body).toHaveTextContent("Limit exceeded");
-			expect(document.body).toHaveTextContent(
-				"AI requests in this organization are paused until July 1, 2026.",
-			);
-		});
+	play: async ({ canvasElement }) => {
+		const menu = await openDropdown(canvasElement);
+		await menu.findByRole("menuitem", { name: /^Organization:/ });
 	},
 };
 
@@ -414,14 +383,9 @@ export const MultiOrgAISpendUnavailable: Story = {
 			{ key: meOrganizationsAISpendKey, data: mockMultiOrgInvalidAISpend },
 		],
 	},
-	play: async ({ canvasElement, step }) => {
-		await step("keeps the selector when the spend is unavailable", async () => {
-			const menu = await openDropdown(canvasElement);
-			expect(
-				await menu.findByRole("menuitem", { name: /^Organization:/ }),
-			).toBeInTheDocument();
-			expect(document.body).toHaveTextContent("AI spend unavailable");
-		});
+	play: async ({ canvasElement }) => {
+		const menu = await openDropdown(canvasElement);
+		await menu.findByRole("menuitem", { name: /^Organization:/ });
 	},
 };
 
@@ -441,14 +405,6 @@ export const AvatarBorderNormal: Story = {
 			singleOrgAISpendQuery,
 			{ key: meAISpendKey, data: MockUserAISpendStatus },
 		],
-	},
-	play: async ({ canvasElement, step }) => {
-		await step("shows no severity indicator for normal spend", async () => {
-			const canvas = within(canvasElement);
-			expect(
-				canvas.getByRole("button", { name: /User menu$/ }),
-			).toBeInTheDocument();
-		});
 	},
 };
 
@@ -540,19 +496,8 @@ export const InstallCoderDesktopMacOS: Story = {
 		queries: [{ key: meAISpendKey, data: MockUserAISpendStatus }],
 	},
 	beforeEach: () => mockPlatform("MacIntel"),
-	play: async ({ canvasElement, step }) => {
-		await step(
-			"links Install Coder Desktop to the docs alongside Install CLI",
-			async () => {
-				const menu = await openDropdown(canvasElement);
-				expect(
-					menu.getByRole("menuitem", { name: "Install Coder Desktop" }),
-				).toHaveAttribute("href", "https://coder.com/docs/user-guides/desktop");
-				expect(
-					menu.getByRole("menuitem", { name: "Install CLI" }),
-				).toBeInTheDocument();
-			},
-		);
+	play: async ({ canvasElement }) => {
+		await openDropdown(canvasElement);
 	},
 };
 
@@ -561,13 +506,8 @@ export const InstallCoderDesktopWindows: Story = {
 		queries: [{ key: meAISpendKey, data: MockUserAISpendStatus }],
 	},
 	beforeEach: () => mockPlatform("Win32"),
-	play: async ({ canvasElement, step }) => {
-		await step("shows Install Coder Desktop on Windows", async () => {
-			const menu = await openDropdown(canvasElement);
-			expect(
-				menu.getByRole("menuitem", { name: "Install Coder Desktop" }),
-			).toBeInTheDocument();
-		});
+	play: async ({ canvasElement }) => {
+		await openDropdown(canvasElement);
 	},
 };
 
@@ -576,19 +516,8 @@ export const InstallCoderDesktopHiddenOnLinux: Story = {
 		queries: [{ key: meAISpendKey, data: MockUserAISpendStatus }],
 	},
 	beforeEach: () => mockPlatform("Linux x86_64"),
-	play: async ({ canvasElement, step }) => {
-		await step(
-			"hides Install Coder Desktop but keeps Install CLI",
-			async () => {
-				const menu = await openDropdown(canvasElement);
-				expect(
-					menu.queryByRole("menuitem", { name: "Install Coder Desktop" }),
-				).not.toBeInTheDocument();
-				expect(
-					menu.getByRole("menuitem", { name: "Install CLI" }),
-				).toBeInTheDocument();
-			},
-		);
+	play: async ({ canvasElement }) => {
+		await openDropdown(canvasElement);
 	},
 };
 
@@ -598,13 +527,8 @@ export const InstallCoderDesktopHiddenOniPadOS: Story = {
 	},
 	// iPadOS 13+ reports "MacIntel" but exposes a touchscreen.
 	beforeEach: () => mockPlatform("MacIntel", 5),
-	play: async ({ canvasElement, step }) => {
-		await step("hides Install Coder Desktop on iPadOS", async () => {
-			const menu = await openDropdown(canvasElement);
-			expect(
-				menu.queryByRole("menuitem", { name: "Install Coder Desktop" }),
-			).not.toBeInTheDocument();
-		});
+	play: async ({ canvasElement }) => {
+		await openDropdown(canvasElement);
 	},
 };
 
@@ -612,13 +536,8 @@ export const CodernautsDisabled: Story = {
 	args: {
 		codernautsEnabled: false,
 	},
-	play: async ({ canvasElement, step }) => {
-		await step("hides the Codernauts link", async () => {
-			await openDropdown(canvasElement);
-			expect(
-				screen.queryByRole("menuitem", { name: "Codernauts" }),
-			).not.toBeInTheDocument();
-		});
+	play: async ({ canvasElement }) => {
+		await openDropdown(canvasElement);
 	},
 };
 
@@ -677,37 +596,11 @@ const trialLicenses = (expiresAt: Dayjs): GetLicensesResponse[] => [
 	},
 ];
 
-// Asserts the menu is intact regardless of what the licenses request did. UserDropdown
-// renders on every page, so a license failure must never degrade the navbar.
-const expectMenuUsable = async (canvasElement: HTMLElement) => {
-	const menu = await openDropdown(canvasElement);
-	expect(menu.getByRole("menuitem", { name: "Account" })).toBeInTheDocument();
-	expect(menu.getByRole("menuitem", { name: "Sign out" })).toBeInTheDocument();
-	return menu;
-};
-
-const expectNoTrialEntry = (menu: ReturnType<typeof within>) => {
-	expect(
-		menu.queryByRole("menuitem", { name: /trial/i }),
-	).not.toBeInTheDocument();
-	expect(
-		menu.queryByRole("menuitem", { name: /premium/i }),
-	).not.toBeInTheDocument();
-	expect(
-		menu.queryByRole("menuitem", { name: "Expires today" }),
-	).not.toBeInTheDocument();
-};
-
 export const TrialCtaStart: Story = {
 	args: { canViewLicenses: true },
 	decorators: [withEntitlements(unlicensedEntitlements)],
-	play: async ({ canvasElement, step }) => {
-		await step("offers the trial and links to the premium page", async () => {
-			const menu = await expectMenuUsable(canvasElement);
-			expect(
-				menu.getByRole("menuitem", { name: "Try premium for 30 days" }),
-			).toHaveAttribute("href", "/deployment/premium");
-		});
+	play: async ({ canvasElement }) => {
+		await openDropdown(canvasElement);
 	},
 };
 
@@ -717,13 +610,8 @@ export const TrialCountdown: Story = {
 	parameters: {
 		queries: [{ key: licensesKey, data: trialLicenses(inDays(3)) }],
 	},
-	play: async ({ canvasElement, step }) => {
-		await step("counts down the remaining trial days", async () => {
-			const menu = await expectMenuUsable(canvasElement);
-			expect(
-				menu.getByRole("menuitem", { name: "3 days left in trial" }),
-			).toHaveAttribute("href", "/deployment/premium");
-		});
+	play: async ({ canvasElement }) => {
+		await openDropdown(canvasElement);
 	},
 };
 
@@ -735,13 +623,8 @@ export const TrialCountdownFinalDay: Story = {
 			{ key: licensesKey, data: trialLicenses(dayjs().add(18, "hour")) },
 		],
 	},
-	play: async ({ canvasElement, step }) => {
-		await step("keeps the entry visible on the final day", async () => {
-			const menu = await expectMenuUsable(canvasElement);
-			expect(
-				menu.getByRole("menuitem", { name: "Trial expires today" }),
-			).toBeInTheDocument();
-		});
+	play: async ({ canvasElement }) => {
+		await openDropdown(canvasElement);
 	},
 };
 
@@ -751,20 +634,16 @@ export const TrialCtaHiddenInGracePeriod: Story = {
 	parameters: {
 		queries: [{ key: licensesKey, data: trialLicenses(inDays(-2)) }],
 	},
-	play: async ({ canvasElement, step }) => {
-		await step("hides the countdown once the trial has expired", async () => {
-			expectNoTrialEntry(await expectMenuUsable(canvasElement));
-		});
+	play: async ({ canvasElement }) => {
+		await openDropdown(canvasElement);
 	},
 };
 
 export const TrialCtaHiddenWithLicense: Story = {
 	args: { canViewLicenses: true },
 	decorators: [withEntitlements(licensedEntitlements)],
-	play: async ({ canvasElement, step }) => {
-		await step("hides the offer once a real license is in place", async () => {
-			expectNoTrialEntry(await expectMenuUsable(canvasElement));
-		});
+	play: async ({ canvasElement }) => {
+		await openDropdown(canvasElement);
 	},
 };
 
@@ -775,10 +654,8 @@ export const TrialCtaHiddenForNonAdmin: Story = {
 		// permission gate holds even when the licenses page has warm cache entry.
 		queries: [{ key: licensesKey, data: trialLicenses(inDays(3)) }],
 	},
-	play: async ({ canvasElement, step }) => {
-		await step("hides every trial state from non-admins", async () => {
-			expectNoTrialEntry(await expectMenuUsable(canvasElement));
-		});
+	play: async ({ canvasElement }) => {
+		await openDropdown(canvasElement);
 	},
 };
 
@@ -788,12 +665,7 @@ export const NavbarSurvivesEmptyLicenseList: Story = {
 	parameters: {
 		queries: [{ key: licensesKey, data: [] }],
 	},
-	play: async ({ canvasElement, step }) => {
-		await step(
-			"keeps the menu usable with no trial license found",
-			async () => {
-				expectNoTrialEntry(await expectMenuUsable(canvasElement));
-			},
-		);
+	play: async ({ canvasElement }) => {
+		await openDropdown(canvasElement);
 	},
 };

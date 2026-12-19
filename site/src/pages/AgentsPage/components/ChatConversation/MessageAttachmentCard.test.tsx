@@ -18,6 +18,7 @@ import {
 import { server } from "#/testHelpers/server";
 import { MessageAttachmentCard } from "./MessageAttachmentCard";
 import { getMessageAttachments } from "./messageHelpers";
+import { TurnAttachments } from "./TurnAttachments";
 
 const mockAttachmentMessage: TypesGen.ChatMessage = {
 	...MockChatMessage,
@@ -50,6 +51,15 @@ const renderAttachments = (queryClient = createTestQueryClient()) =>
 			{getMessageAttachments([mockAttachmentMessage]).map((attachment) => (
 				<MessageAttachmentCard key={attachment.key} attachment={attachment} />
 			))}
+		</QueryClientProvider>,
+	);
+
+const renderTurnAttachments = () =>
+	renderComponent(
+		<QueryClientProvider client={createTestQueryClient()}>
+			<TurnAttachments
+				attachments={getMessageAttachments([mockAttachmentMessage])}
+			/>
 		</QueryClientProvider>,
 	);
 
@@ -121,6 +131,66 @@ describe("MessageAttachmentCard", () => {
 
 		await screen.findByRole("dialog", { name: "Pasted text" });
 		expect(requestedFileIds).toEqual([]);
+	});
+
+	it("cycles through a turn's previews in both directions and focuses the last viewed card", async () => {
+		const user = userEvent.setup();
+		const requests = recordFileRequests(() => HttpResponse.text("# Plan"));
+		renderTurnAttachments();
+		await user.click(screen.getByRole("button", { name: "Attachments (3)" }));
+		await user.click(
+			screen.getByRole("button", { name: "Pasted text View file" }),
+		);
+		await user.keyboard("{ArrowLeft}");
+		await waitFor(() => expect(requests).toEqual(["plan-file"]));
+		await user.keyboard("{ArrowRight}{ArrowRight}");
+		// In the same call as an arrow key, Escape would also close the popover:
+		// it arrives before the next preview has finished opening.
+		await user.keyboard("{Escape}");
+		await waitFor(() =>
+			expect(
+				screen.getByRole("button", { name: "dashboard.png View file" }),
+			).toHaveFocus(),
+		);
+	});
+
+	it("skips an expired file when cycling through previews", async () => {
+		const user = userEvent.setup();
+		recordFileRequests(() => new HttpResponse(null, { status: 404 }));
+		renderTurnAttachments();
+		await user.click(screen.getByRole("button", { name: "Attachments (3)" }));
+		await user.click(screen.getByRole("button", { name: "PLAN.md View file" }));
+		await screen.findByRole("button", { name: "PLAN.md Attachment expired" });
+		await user.click(
+			screen.getByRole("button", { name: "Pasted text View file" }),
+		);
+
+		await user.keyboard("{ArrowLeft}");
+
+		expect(screen.getByRole("dialog", { name: "Image preview" })).toHaveFocus();
+	});
+
+	it("leaves the arrow keys to a horizontally scrolling part of a preview", async () => {
+		const user = userEvent.setup();
+		recordFileRequests(() =>
+			HttpResponse.text(
+				"| Step |\n| --- |\n| [Deploy](https://example.com/deploy) |",
+			),
+		);
+		renderTurnAttachments();
+		await user.click(screen.getByRole("button", { name: "Attachments (3)" }));
+		await user.click(screen.getByRole("button", { name: "PLAN.md View file" }));
+		// jsdom has no layout, so the table is made wider than its box by hand.
+		const table = await screen.findByRole("table");
+		table.style.overflowX = "auto";
+		Object.defineProperty(table, "scrollWidth", { value: 800 });
+		Object.defineProperty(table, "clientWidth", { value: 400 });
+		const link = screen.getByRole("link", { name: "Deploy" });
+		link.focus();
+
+		await user.keyboard("{ArrowRight}");
+
+		expect(link).toHaveFocus();
 	});
 
 	it("returns focus to an image card once its preview closes", async () => {
