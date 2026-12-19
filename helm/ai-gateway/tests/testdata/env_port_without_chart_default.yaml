@@ -1,0 +1,15 @@
+coder:
+  image:
+    tag: v2.36.0
+  env:
+    - name: CODER_URL
+      value: http://coder.default.svc.cluster.local:80
+    # A leading zero must be read as decimal, the way the gateway reads it.
+    - name: CODER_AI_GATEWAY_HTTP_ADDRESS
+      value: "0.0.0.0:04002"
+aigateway:
+  keySecret:
+    name: ai-gateway-key
+  # A null removes the chart default, which is what a release upgraded with
+  # --reuse-values from a chart without this value sees.
+  containerPorts: null

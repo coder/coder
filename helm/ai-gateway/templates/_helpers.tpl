@@ -4,7 +4,7 @@ these entries, including when a name is duplicated.
 */}}
 {{- define "coder-ai-gateway.defaultEnv" -}}
 - name: CODER_AI_GATEWAY_HTTP_ADDRESS
-  value: 0.0.0.0:4001
+  value: 0.0.0.0:{{ include "coder-ai-gateway.containerPort" . | atoi }}
 {{- if .Values.aigateway.keySecret.name }}
 - name: CODER_AI_GATEWAY_KEY_FILE
   value: /etc/coder/ai-gateway-auth/key
@@ -29,6 +29,26 @@ these entries, including when a name is duplicated.
 - name: CODER_CLIENT_TLS_KEY_FILE
   value: /etc/coder/coder-client-tls/tls.key
 {{- end }}
+{{- end -}}
+
+{{/*
+Data-plane listener port. CODER_AI_GATEWAY_HTTP_ADDRESS in coder.env takes
+precedence over aigateway.containerPorts.http because user variables render
+after chart defaults. A variable supplied through valueFrom or envFrom is not
+seen. The fallback to 4001 covers values that lack aigateway.containerPorts,
+such as an upgrade with --reuse-values from a chart that predates it. Callers
+convert the result with atoi so that a leading zero is read as decimal, as the
+gateway reads it, and not as YAML octal.
+*/}}
+{{- define "coder-ai-gateway.containerPort" -}}
+{{- $ports := .Values.aigateway.containerPorts | default dict -}}
+{{- $port := $ports.http | default 4001 | toString -}}
+{{- range .Values.coder.env -}}
+{{- if and (eq .name "CODER_AI_GATEWAY_HTTP_ADDRESS") .value -}}
+{{- $port = toString .value | splitList ":" | last -}}
+{{- end -}}
+{{- end -}}
+{{- $port -}}
 {{- end -}}
 
 {{/*
@@ -69,5 +89,18 @@ message is asserted verbatim in tests/chart_test.go.
 {{- end }}
 {{- if and .Values.service.nodePort (not (has .Values.service.type (list "NodePort" "LoadBalancer"))) }}
 {{- fail "service.nodePort requires service.type to be NodePort or LoadBalancer." }}
+{{- end }}
+{{- $containerPort := include "coder-ai-gateway.containerPort" . }}
+{{- if not (regexMatch "^[0-9]+$" $containerPort) }}
+{{- fail "CODER_AI_GATEWAY_HTTP_ADDRESS in coder.env must end with a numeric port." }}
+{{- end }}
+{{- $port := atoi $containerPort }}
+{{- if or (lt $port 1) (gt $port 65535) }}
+{{- fail "AI Gateway listener port must be between 1 and 65535." }}
+{{- end }}
+{{- /* The metrics containerPort is always 2112, even when CODER_PROMETHEUS_ADDRESS moves the listener. */}}
+{{- $metricsPort := include "libcoder.prometheusPort" (list . true) | atoi }}
+{{- if or (eq $port 2112) (eq $port $metricsPort) }}
+{{- fail "aigateway.containerPorts.http must differ from the Prometheus metrics port." }}
 {{- end }}
 {{- end -}}
