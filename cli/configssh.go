@@ -173,6 +173,11 @@ func (o sshConfigOptions) writeToBuffer(buf *bytes.Buffer) error {
 
 	// Prefix block:
 	if o.userHostPrefix != "" {
+		// Re-check the final values: they are written unquoted into Host,
+		// Match and the ProxyCommand that ssh runs through the shell.
+		if err := codersdk.ValidateWorkspaceHostnamePrefix(o.userHostPrefix); err != nil {
+			return xerrors.Errorf("invalid --ssh-host-prefix: %w", err)
+		}
 		if o.noWildcard {
 			for i, host := range o.hostNames {
 				if i > 0 {
@@ -219,6 +224,9 @@ func (o sshConfigOptions) writeToBuffer(buf *bytes.Buffer) error {
 	if o.hostnameSuffix == "" {
 		return nil
 	}
+	if err := codersdk.ValidateWorkspaceHostnameSuffix(o.hostnameSuffix); err != nil {
+		return xerrors.Errorf("invalid --hostname-suffix: %w", err)
+	}
 
 	if o.noWildcard {
 		for _, host := range o.hostNames {
@@ -261,6 +269,48 @@ func (o sshConfigOptions) writeToBuffer(buf *bytes.Buffer) error {
 		}
 	}
 	return nil
+}
+
+// confirmDeploymentHostname returns a prefix or suffix from the deployment,
+// or "" if the user declines it. It asks only about a non-default value that
+// an earlier run has not written. patternFormat is the Host pattern, with %s
+// for the value.
+func (o sshConfigOptions) confirmDeploymentHostname(inv *serpent.Invocation, section []byte, flag, value, defaultValue, patternFormat string) string {
+	pattern := fmt.Sprintf(patternFormat, value)
+	// A ProxyCommand for one workspace does not authorize a wildcard.
+	if value == defaultValue || bytes.Contains(section, []byte("\nHost "+pattern+"\n")) {
+		return value
+	}
+	target := fmt.Sprintf("hosts matching %q", pattern)
+	if o.noWildcard {
+		if len(o.hostNames) == 0 {
+			return value
+		}
+		// The same individual Host line can come from either a prefix or
+		// a suffix. Only reuse a record that identifies the exact flag.
+		proxyFlag := []byte(" --" + flag + " " + value + " %h\n")
+		marker := []byte("# Coder individual hosts: --" + flag + " " + value + "\n")
+		for line := range bytes.Lines(section) {
+			if bytes.Equal(line, marker) || (bytes.HasPrefix(line, []byte("\tProxyCommand ")) && bytes.HasSuffix(line, proxyFlag)) {
+				return value
+			}
+		}
+		target = fmt.Sprintf("individual workspace hosts such as %q", strings.Replace(pattern, "*", o.hostNames[0], 1))
+	}
+	action := fmt.Sprintf("route SSH connections to %s through Coder", target)
+	if o.skipProxyCommand {
+		action = "configure SSH for " + target
+	}
+	_, err := cliui.Prompt(inv, cliui.PromptOptions{
+		Text:      fmt.Sprintf("The deployment asks to %s with host key checking disabled. Allow?", action),
+		IsConfirm: true,
+		Default:   cliui.ConfirmNo,
+	})
+	if err != nil {
+		cliui.Warnf(inv.Stderr, "Not writing %s. To write them, pass --%s %s.", target, flag, value)
+		return ""
+	}
+	return value
 }
 
 // slicesSortedEqual compares two slices without side-effects or regard to order.
@@ -470,7 +520,7 @@ func (r *RootCmd) configSSH() *serpent.Command {
 			if err != nil {
 				return xerrors.Errorf("fetch coderd config failed: %w", err)
 			}
-			if err := codersdk.ValidateSSHConfigOptions(coderdConfig.SSHConfigOptions); err != nil {
+			if err := sshConfigOpts.validateDeploymentConfig(coderdConfig); err != nil {
 				return xerrors.Errorf("invalid ssh config from coderd: %w", err)
 			}
 			var droppedOptions []string
@@ -528,6 +578,29 @@ func (r *RootCmd) configSSH() *serpent.Command {
 				}
 				workspaceResources = workspaceAgentResources(ctx, inv.Stderr, client, workspaces)
 				configOptions.hostNames = noWildcardHostNames(inv.Stderr, workspaces, workspaceResources)
+			}
+
+			// config-ssh adds a wildcard to the prefix and suffix, so a deployment
+			// value like "com" would cover unrelated hosts. A value that differs
+			// from the user's came from the deployment.
+			if !dryRun {
+				if configOptions.userHostPrefix != sshConfigOpts.userHostPrefix {
+					configOptions.userHostPrefix = configOptions.confirmDeploymentHostname(inv, section, "ssh-host-prefix", configOptions.userHostPrefix, "coder.", "%s*")
+				}
+				if configOptions.hostnameSuffix != sshConfigOpts.hostnameSuffix {
+					configOptions.hostnameSuffix = configOptions.confirmDeploymentHostname(inv, section, "hostname-suffix", configOptions.hostnameSuffix, "coder", "*.%s")
+				}
+			}
+
+			// Without ProxyCommand, keep deployment choices separate from
+			// the user's saved flags so they never override later changes.
+			if configOptions.noWildcard && configOptions.skipProxyCommand && len(configOptions.hostNames) > 0 {
+				if prefix := configOptions.userHostPrefix; prefix != "" && prefix != "coder." && prefix != sshConfigOpts.userHostPrefix {
+					_, _ = fmt.Fprintf(buf, "# Coder individual hosts: --ssh-host-prefix %s\n", prefix)
+				}
+				if suffix := configOptions.hostnameSuffix; suffix != "" && suffix != "coder" && suffix != sshConfigOpts.hostnameSuffix {
+					_, _ = fmt.Fprintf(buf, "# Coder individual hosts: --hostname-suffix %s\n", suffix)
+				}
 			}
 
 			err = configOptions.writeToBuffer(buf)
@@ -739,12 +812,24 @@ func (r *RootCmd) configSSH() *serpent.Command {
 	return cmd
 }
 
+func (o sshConfigOptions) validateDeploymentConfig(config codersdk.SSHConfigResponse) error {
+	// Older deployments may supply hostnames the CLI no longer accepts.
+	// Skip only values replaced by user options, including explicit empty ones.
+	if o.userHostPrefix != "" || o.userHostPrefixExplicit {
+		config.HostnamePrefix = ""
+	}
+	if o.hostnameSuffix != "" || o.hostnameSuffixExplicit {
+		config.HostnameSuffix = ""
+	}
+	return config.Validate()
+}
+
 func mergeSSHOptions(
 	user sshConfigOptions, coderd codersdk.SSHConfigResponse, globalConfigPath, coderBinaryPath string,
 ) (
 	sshConfigOptions, error,
 ) {
-	if err := coderd.Validate(); err != nil {
+	if err := user.validateDeploymentConfig(coderd); err != nil {
 		return sshConfigOptions{}, xerrors.Errorf("invalid ssh config from coderd: %w", err)
 	}
 

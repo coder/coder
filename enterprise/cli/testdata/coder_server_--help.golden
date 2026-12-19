@@ -349,8 +349,8 @@ Clients include the Coder CLI, Coder Desktop, IDE extensions, and the web UI.
       --workspace-hostname-suffix string, $CODER_WORKSPACE_HOSTNAME_SUFFIX (default: coder)
           Workspace hostnames use this suffix in SSH config and Coder Connect on
           Coder Desktop. By default it is coder, resulting in names like
-          myworkspace.coder. The suffix must not start with a dot, and must not
-          contain spaces, newlines, or glob characters (* and ?).
+          myworkspace.coder. The suffix may contain only ASCII letters, digits,
+          '.', '-' and '_', and must not start with a dot or a hyphen.
 
 CONFIG OPTIONS: 
 Use a YAML configuration file when your server launch become unwieldy.
