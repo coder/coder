@@ -1,6 +1,7 @@
 package sqltypes
 
 import (
+	"github.com/lib/pq"
 	"golang.org/x/xerrors"
 )
 
@@ -16,7 +17,7 @@ func String(v string) Node {
 func (AstString) UseAs() Node { return AstString{} }
 
 func (s AstString) SQLString(_ *SQLGenerator) string {
-	return "'" + s.Value + "'"
+	return pq.QuoteLiteral(s.Value)
 }
 
 func (s AstString) EqualsSQLString(cfg *SQLGenerator, not bool, other Node) (string, error) {

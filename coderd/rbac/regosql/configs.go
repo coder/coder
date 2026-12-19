@@ -3,109 +3,90 @@ package regosql
 import "github.com/coder/coder/v2/coderd/rbac/regosql/sqltypes"
 
 func resourceIDMatcher() sqltypes.VariableMatcher {
-	return sqltypes.StringVarMatcher("id :: text", []string{"input", "object", "id"})
+	return sqltypes.StringVarMatcher("id :: text", "id")
 }
 
 func chatResourceIDMatcher() sqltypes.VariableMatcher {
-	return sqltypes.StringVarMatcher("chats_expanded.id :: text", []string{"input", "object", "id"})
+	return sqltypes.StringVarMatcher("chats_expanded.id :: text", "id")
 }
 
 func organizationOwnerMatcher() sqltypes.VariableMatcher {
-	return sqltypes.StringVarMatcher("organization_id :: text", []string{"input", "object", "org_owner"})
+	return sqltypes.StringVarMatcher("organization_id :: text", "org_owner")
 }
 
 func userOwnerMatcher() sqltypes.VariableMatcher {
-	return sqltypes.StringVarMatcher("owner_id :: text", []string{"input", "object", "owner"})
+	return sqltypes.StringVarMatcher("owner_id :: text", "owner")
 }
 
-func groupACLMatcher(m sqltypes.VariableMatcher) ACLMappingVar {
-	return ACLMappingMatcher(m, "group_acl", []string{"input", "object", "acl_group_list"})
+func groupACLMatcher() ACLMappingVar {
+	return ACLMappingMatcher("group_acl", "acl_group_list")
 }
 
-func userACLMatcher(m sqltypes.VariableMatcher) ACLMappingVar {
-	return ACLMappingMatcher(m, "user_acl", []string{"input", "object", "acl_user_list"})
+func userACLMatcher() ACLMappingVar {
+	return ACLMappingMatcher("user_acl", "acl_user_list")
 }
 
 func TemplateConverter() *sqltypes.VariableConverter {
-	matcher := sqltypes.NewVariableConverter().RegisterMatcher(
-		sqltypes.StringVarMatcher("t.id :: text", []string{"input", "object", "id"}),
-		sqltypes.StringVarMatcher("t.organization_id :: text", []string{"input", "object", "org_owner"}),
+	return sqltypes.NewVariableConverter().RegisterMatcher(
+		sqltypes.StringVarMatcher("t.id :: text", "id"),
+		sqltypes.StringVarMatcher("t.organization_id :: text", "org_owner"),
 		// Templates have no user owner, only owner by an organization.
 		sqltypes.AlwaysFalse(userOwnerMatcher()),
+		groupACLMatcher(),
+		userACLMatcher(),
 	)
-	matcher.RegisterMatcher(
-		groupACLMatcher(matcher),
-		userACLMatcher(matcher),
-	)
-	return matcher
 }
 
 func WorkspaceConverter() *sqltypes.VariableConverter {
-	matcher := sqltypes.NewVariableConverter().RegisterMatcher(
-		sqltypes.StringVarMatcher("workspaces.id :: text", []string{"input", "object", "id"}),
-		sqltypes.StringVarMatcher("workspaces.organization_id :: text", []string{"input", "object", "org_owner"}),
+	return sqltypes.NewVariableConverter().RegisterMatcher(
+		sqltypes.StringVarMatcher("workspaces.id :: text", "id"),
+		sqltypes.StringVarMatcher("workspaces.organization_id :: text", "org_owner"),
 		userOwnerMatcher(),
+		ACLMappingMatcher("workspaces.group_acl", "acl_group_list").UsingSubfield("permissions"),
+		ACLMappingMatcher("workspaces.user_acl", "acl_user_list").UsingSubfield("permissions"),
 	)
-	matcher.RegisterMatcher(
-		ACLMappingMatcher(matcher, "workspaces.group_acl", []string{"input", "object", "acl_group_list"}).UsingSubfield("permissions"),
-		ACLMappingMatcher(matcher, "workspaces.user_acl", []string{"input", "object", "acl_user_list"}).UsingSubfield("permissions"),
-	)
-
-	return matcher
 }
 
 func ChatConverter() *sqltypes.VariableConverter {
-	matcher := chatBaseConverter()
-	matcher.RegisterMatcher(
-		ACLMappingMatcher(matcher, "chats_expanded.group_acl", []string{"input", "object", "acl_group_list"}).UsingSubfield("permissions"),
-		ACLMappingMatcher(matcher, "chats_expanded.user_acl", []string{"input", "object", "acl_user_list"}).UsingSubfield("permissions"),
+	return chatBaseConverter().RegisterMatcher(
+		ACLMappingMatcher("chats_expanded.group_acl", "acl_group_list").UsingSubfield("permissions"),
+		ACLMappingMatcher("chats_expanded.user_acl", "acl_user_list").UsingSubfield("permissions"),
 	)
-
-	return matcher
 }
 
 func ChatNoACLConverter() *sqltypes.VariableConverter {
-	matcher := chatBaseConverter()
-	matcher.RegisterMatcher(
-		sqltypes.AlwaysFalse(groupACLMatcher(matcher)),
-		sqltypes.AlwaysFalse(userACLMatcher(matcher)),
+	return chatBaseConverter().RegisterMatcher(
+		sqltypes.AlwaysFalse(groupACLMatcher()),
+		sqltypes.AlwaysFalse(userACLMatcher()),
 	)
-
-	return matcher
 }
 
 func MCPServerConfigConverter() *sqltypes.VariableConverter {
-	matcher := sqltypes.NewVariableConverter().RegisterMatcher(
+	return sqltypes.NewVariableConverter().RegisterMatcher(
 		resourceIDMatcher(),
-		sqltypes.StringVarMatcher("mcp_server_configs.organization_id :: text", []string{"input", "object", "org_owner"}),
+		sqltypes.StringVarMatcher("mcp_server_configs.organization_id :: text", "org_owner"),
 		sqltypes.AlwaysFalse(userOwnerMatcher()),
+		ACLMappingMatcher("mcp_server_configs.group_acl", "acl_group_list").UsingSubfield("permissions"),
+		ACLMappingMatcher("mcp_server_configs.user_acl", "acl_user_list").UsingSubfield("permissions"),
 	)
-	matcher.RegisterMatcher(
-		ACLMappingMatcher(matcher, "mcp_server_configs.group_acl", []string{"input", "object", "acl_group_list"}).UsingSubfield("permissions"),
-		ACLMappingMatcher(matcher, "mcp_server_configs.user_acl", []string{"input", "object", "acl_user_list"}).UsingSubfield("permissions"),
-	)
-	return matcher
 }
 
 // OrganizationSkillConverter compiles organization skill authorization into
 // a filter over the skills table.
 func OrganizationSkillConverter() *sqltypes.VariableConverter {
-	matcher := sqltypes.NewVariableConverter().RegisterMatcher(
+	return sqltypes.NewVariableConverter().RegisterMatcher(
 		resourceIDMatcher(),
-		sqltypes.StringVarMatcher("skills.organization_id :: text", []string{"input", "object", "org_owner"}),
+		sqltypes.StringVarMatcher("skills.organization_id :: text", "org_owner"),
 		sqltypes.AlwaysFalse(userOwnerMatcher()),
+		ACLMappingMatcher("skills.group_acl", "acl_group_list").UsingSubfield("permissions"),
+		ACLMappingMatcher("skills.user_acl", "acl_user_list").UsingSubfield("permissions"),
 	)
-	matcher.RegisterMatcher(
-		ACLMappingMatcher(matcher, "skills.group_acl", []string{"input", "object", "acl_group_list"}).UsingSubfield("permissions"),
-		ACLMappingMatcher(matcher, "skills.user_acl", []string{"input", "object", "acl_user_list"}).UsingSubfield("permissions"),
-	)
-	return matcher
 }
 
 func chatBaseConverter() *sqltypes.VariableConverter {
 	return sqltypes.NewVariableConverter().RegisterMatcher(
 		chatResourceIDMatcher(),
-		sqltypes.StringVarMatcher("chats_expanded.organization_id :: text", []string{"input", "object", "org_owner"}),
+		sqltypes.StringVarMatcher("chats_expanded.organization_id :: text", "org_owner"),
 		userOwnerMatcher(),
 	)
 }
@@ -114,105 +95,81 @@ func chatBaseConverter() *sqltypes.VariableConverter {
 // GetChatModelConfigs. Chat model configs have no user owner,
 // only an organization owner.
 func ChatModelConfigConverter() *sqltypes.VariableConverter {
-	matcher := sqltypes.NewVariableConverter().RegisterMatcher(
-		sqltypes.StringVarMatcher("cmc.id :: text", []string{"input", "object", "id"}),
-		sqltypes.StringVarMatcher("cmc.organization_id :: text", []string{"input", "object", "org_owner"}),
+	return sqltypes.NewVariableConverter().RegisterMatcher(
+		sqltypes.StringVarMatcher("cmc.id :: text", "id"),
+		sqltypes.StringVarMatcher("cmc.organization_id :: text", "org_owner"),
 		sqltypes.AlwaysFalse(userOwnerMatcher()),
+		ACLMappingMatcher("cmc.group_acl", "acl_group_list").UsingSubfield("permissions"),
+		ACLMappingMatcher("cmc.user_acl", "acl_user_list").UsingSubfield("permissions"),
 	)
-	matcher.RegisterMatcher(
-		ACLMappingMatcher(matcher, "cmc.group_acl", []string{"input", "object", "acl_group_list"}).UsingSubfield("permissions"),
-		ACLMappingMatcher(matcher, "cmc.user_acl", []string{"input", "object", "acl_user_list"}).UsingSubfield("permissions"),
-	)
-
-	return matcher
 }
 
 func AuditLogConverter() *sqltypes.VariableConverter {
-	matcher := sqltypes.NewVariableConverter().RegisterMatcher(
-		sqltypes.StringVarMatcher("audit_logs.id :: text", []string{"input", "object", "id"}),
-		sqltypes.UUIDVarMatcher("audit_logs.organization_id", []string{"input", "object", "org_owner"}),
+	return sqltypes.NewVariableConverter().RegisterMatcher(
+		sqltypes.StringVarMatcher("audit_logs.id :: text", "id"),
+		sqltypes.UUIDVarMatcher("audit_logs.organization_id", "org_owner"),
 		// Audit logs have no user owner, only owner by an organization.
 		sqltypes.AlwaysFalse(userOwnerMatcher()),
+		sqltypes.AlwaysFalse(groupACLMatcher()),
+		sqltypes.AlwaysFalse(userACLMatcher()),
 	)
-	matcher.RegisterMatcher(
-		sqltypes.AlwaysFalse(groupACLMatcher(matcher)),
-		sqltypes.AlwaysFalse(userACLMatcher(matcher)),
-	)
-	return matcher
 }
 
 func ConnectionLogConverter() *sqltypes.VariableConverter {
-	matcher := sqltypes.NewVariableConverter().RegisterMatcher(
-		sqltypes.StringVarMatcher("connection_logs.id :: text", []string{"input", "object", "id"}),
-		sqltypes.UUIDVarMatcher("connection_logs.organization_id", []string{"input", "object", "org_owner"}),
+	return sqltypes.NewVariableConverter().RegisterMatcher(
+		sqltypes.StringVarMatcher("connection_logs.id :: text", "id"),
+		sqltypes.UUIDVarMatcher("connection_logs.organization_id", "org_owner"),
 		// Connection logs have no user owner, only owner by an organization.
 		sqltypes.AlwaysFalse(userOwnerMatcher()),
+		sqltypes.AlwaysFalse(groupACLMatcher()),
+		sqltypes.AlwaysFalse(userACLMatcher()),
 	)
-	matcher.RegisterMatcher(
-		sqltypes.AlwaysFalse(groupACLMatcher(matcher)),
-		sqltypes.AlwaysFalse(userACLMatcher(matcher)),
-	)
-	return matcher
 }
 
 func AIBridgeInterceptionConverter() *sqltypes.VariableConverter {
-	matcher := sqltypes.NewVariableConverter().RegisterMatcher(
+	return sqltypes.NewVariableConverter().RegisterMatcher(
 		resourceIDMatcher(),
 		// AI Bridge interceptions are not tied to any organization.
-		sqltypes.StringVarMatcher("''", []string{"input", "object", "org_owner"}),
-		sqltypes.StringVarMatcher("initiator_id :: text", []string{"input", "object", "owner"}),
-	)
-	matcher.RegisterMatcher(
+		sqltypes.StringVarMatcher("''", "org_owner"),
+		sqltypes.StringVarMatcher("initiator_id :: text", "owner"),
 		// No ACLs on the aibridge interception type
-		sqltypes.AlwaysFalse(groupACLMatcher(matcher)),
-		sqltypes.AlwaysFalse(userACLMatcher(matcher)),
+		sqltypes.AlwaysFalse(groupACLMatcher()),
+		sqltypes.AlwaysFalse(userACLMatcher()),
 	)
-	return matcher
 }
 
 func UserConverter() *sqltypes.VariableConverter {
-	matcher := sqltypes.NewVariableConverter().RegisterMatcher(
+	return sqltypes.NewVariableConverter().RegisterMatcher(
 		resourceIDMatcher(),
 		// Users are never owned by an organization, so always return the empty string
 		// for the org owner.
-		sqltypes.StringVarMatcher("''", []string{"input", "object", "org_owner"}),
+		sqltypes.StringVarMatcher("''", "org_owner"),
 		// Users are always owned by themselves.
-		sqltypes.StringVarMatcher("id :: text", []string{"input", "object", "owner"}),
-	)
-	matcher.RegisterMatcher(
+		sqltypes.StringVarMatcher("id :: text", "owner"),
 		// No ACLs on the user type
-		sqltypes.AlwaysFalse(groupACLMatcher(matcher)),
-		sqltypes.AlwaysFalse(userACLMatcher(matcher)),
+		sqltypes.AlwaysFalse(groupACLMatcher()),
+		sqltypes.AlwaysFalse(userACLMatcher()),
 	)
-	return matcher
 }
 
 // NoACLConverter should be used when the target SQL table does not contain
 // group or user ACL columns.
 func NoACLConverter() *sqltypes.VariableConverter {
-	matcher := sqltypes.NewVariableConverter().RegisterMatcher(
+	return sqltypes.NewVariableConverter().RegisterMatcher(
 		resourceIDMatcher(),
 		organizationOwnerMatcher(),
 		userOwnerMatcher(),
+		sqltypes.AlwaysFalse(groupACLMatcher()),
+		sqltypes.AlwaysFalse(userACLMatcher()),
 	)
-	matcher.RegisterMatcher(
-		sqltypes.AlwaysFalse(groupACLMatcher(matcher)),
-		sqltypes.AlwaysFalse(userACLMatcher(matcher)),
-	)
-
-	return matcher
 }
 
 func DefaultVariableConverter() *sqltypes.VariableConverter {
-	matcher := sqltypes.NewVariableConverter().RegisterMatcher(
+	return sqltypes.NewVariableConverter().RegisterMatcher(
 		resourceIDMatcher(),
 		organizationOwnerMatcher(),
 		userOwnerMatcher(),
+		groupACLMatcher(),
+		userACLMatcher(),
 	)
-	matcher.RegisterMatcher(
-		groupACLMatcher(matcher),
-		userACLMatcher(matcher),
-	)
-
-	return matcher
 }
