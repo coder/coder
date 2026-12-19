@@ -30,6 +30,28 @@ type UpdateValidator[R Role] interface {
 	ValidateRole(role R) error
 }
 
+// ApplyRoles applies a validated update keyed by canonical UUID. Remove all
+// stored spellings of each updated ID, leaving unrelated entries untouched.
+func ApplyRoles[R Role, E any](entries map[string]E, roles map[string]R, entry func(R) E) {
+	if len(roles) == 0 {
+		return
+	}
+	for key := range entries {
+		id, err := uuid.Parse(key)
+		if err != nil {
+			continue
+		}
+		if _, updated := roles[id.String()]; updated {
+			delete(entries, key)
+		}
+	}
+	for id, role := range roles {
+		if role != "" {
+			entries[id] = entry(role)
+		}
+	}
+}
+
 func Validate[R Role](
 	ctx context.Context,
 	db database.Store,

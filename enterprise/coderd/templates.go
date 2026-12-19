@@ -249,7 +249,8 @@ func (api *API) patchTemplateACL(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	validErrs := acl.Validate(ctx, api.Database, TemplateACLUpdateValidator(req))
+	var validErrs []codersdk.ValidationError
+	req.UserPerms, req.GroupPerms, validErrs = agpl.ValidateACLUpdate(ctx, api.Database, TemplateACLUpdateValidator(req))
 	if len(validErrs) > 0 {
 		httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{
 			Message:     "Invalid request to update template ACL",
@@ -265,21 +266,8 @@ func (api *API) patchTemplateACL(rw http.ResponseWriter, r *http.Request) {
 			return xerrors.Errorf("get template by ID: %w", err)
 		}
 
-		for id, role := range req.UserPerms {
-			if role == codersdk.TemplateRoleDeleted {
-				delete(template.UserACL, id)
-				continue
-			}
-			template.UserACL[id] = db2sdk.TemplateRoleActions(role)
-		}
-
-		for id, role := range req.GroupPerms {
-			if role == codersdk.TemplateRoleDeleted {
-				delete(template.GroupACL, id)
-				continue
-			}
-			template.GroupACL[id] = db2sdk.TemplateRoleActions(role)
-		}
+		acl.ApplyRoles(template.UserACL, req.UserPerms, db2sdk.TemplateRoleActions)
+		acl.ApplyRoles(template.GroupACL, req.GroupPerms, db2sdk.TemplateRoleActions)
 
 		err = tx.UpdateTemplateACLByID(ctx, database.UpdateTemplateACLByIDParams{
 			ID:       template.ID,
