@@ -1,6 +1,6 @@
 import type * as TypesGen from "#/api/typesGenerated";
 import { MockChatMessage } from "#/testHelpers/chatEntities";
-import { buildDisplayMessages } from "./messageHelpers";
+import { buildDisplayMessages, getVisibleContent } from "./messageHelpers";
 import { parseMessagesWithMergedTools } from "./messageParsing";
 import {
 	workingFixtureTime as at,
@@ -261,7 +261,7 @@ describe("groupWorkingBlocks", () => {
 		expect(rowIds(rows, block.slices)).toEqual([steps[0].id, steps[2].id]);
 		expect(block).toMatchObject({
 			stepCount: 2,
-			isLive: false,
+			state: "complete",
 			isPartial: false,
 			startedAt: WORKING_FIXTURE_START + 1000,
 			endedAt: WORKING_FIXTURE_START + 13000,
@@ -945,7 +945,7 @@ describe("groupWorkingBlocks", () => {
 			expect(blocks).toHaveLength(1);
 			expect(rowIds(rows, blocks[0].slices)).toEqual([steps[0].id, "live"]);
 			expect(blocks[0]).toMatchObject({
-				isLive: true,
+				state: "working",
 				stepCount: 2,
 				memberIds: [steps[0].id],
 				startedAt: WORKING_FIXTURE_START + 1000,
@@ -964,7 +964,7 @@ describe("groupWorkingBlocks", () => {
 
 			expect(blocks).toHaveLength(1);
 			expect(rowIds(rows, blocks[0].slices)).toEqual([steps[0].id]);
-			expect(blocks[0].isLive).toBe(true);
+			expect(blocks[0].state).toBe("replying");
 		});
 
 		it("keeps a live answer row with reasoning in the live block", () => {
@@ -980,7 +980,7 @@ describe("groupWorkingBlocks", () => {
 				[`${steps[0].id}`, "live[0]"],
 				"live[1]",
 			]);
-			expect(live.blocks[0]).toMatchObject({ isLive: true, stepCount: 2 });
+			expect(live.blocks[0]).toMatchObject({ state: "replying", stepCount: 2 });
 		});
 
 		it("counts an answer's hidden call without citations toward the block it closes", () => {
@@ -1000,7 +1000,7 @@ describe("groupWorkingBlocks", () => {
 				[`${steps[0].id}`],
 				"live",
 			]);
-			expect(live.blocks).toMatchObject([{ stepCount: 2, isLive: true }]);
+			expect(live.blocks).toMatchObject([{ stepCount: 2, state: "replying" }]);
 			expect(layoutOf(persisted)).toEqual([
 				`${prompt.id}`,
 				[`${steps[0].id}`],
@@ -1051,7 +1051,9 @@ describe("groupWorkingBlocks", () => {
 				[`${steps[0].id}`],
 				"live",
 			]);
-			expect(streaming.blocks).toMatchObject([{ key: first, isLive: true }]);
+			expect(streaming.blocks).toMatchObject([
+				{ key: first, state: "replying" },
+			]);
 			expect(layoutOf(next)).toEqual([
 				`${prompt.id}`,
 				[`${steps[0].id}`],
@@ -1061,12 +1063,12 @@ describe("groupWorkingBlocks", () => {
 			expect(next.blocks).toMatchObject([
 				{
 					liveKey: first,
-					isLive: false,
+					state: "complete",
 					endedAt: WORKING_FIXTURE_START + 2000,
 				},
 				{
 					key: second,
-					isLive: true,
+					state: "working",
 					liveWorkOrdinal: 0,
 					pieceKeys: [],
 					startedAt: WORKING_FIXTURE_START + 3000,
@@ -1084,8 +1086,8 @@ describe("groupWorkingBlocks", () => {
 				[`${answer.id}[1]`, "live"],
 			]);
 			expect(persisted.blocks).toMatchObject([
-				{ liveKey: first, isLive: false },
-				{ key: second, isLive: true, pieceKeys: [`${answer.id}:0`] },
+				{ liveKey: first, state: "complete" },
+				{ key: second, state: "working", pieceKeys: [`${answer.id}:0`] },
 			]);
 		});
 
@@ -1239,7 +1241,7 @@ describe("groupWorkingBlocks", () => {
 						{
 							key: liveKey,
 							stepCount: 1,
-							isLive: true,
+							state: expect.stringMatching(/^(working|replying)$/),
 							startedAt: WORKING_FIXTURE_START + 1000,
 						},
 					]);
@@ -1250,7 +1252,7 @@ describe("groupWorkingBlocks", () => {
 					{
 						liveKey,
 						stepCount: 1,
-						isLive: false,
+						state: "complete",
 						startedAt: WORKING_FIXTURE_START + 1000,
 					},
 				]);
@@ -1272,7 +1274,7 @@ describe("groupWorkingBlocks", () => {
 
 			expect(blocks).toHaveLength(1);
 			expect(blocks[0]).toMatchObject({
-				isLive: false,
+				state: "complete",
 				endedAt: WORKING_FIXTURE_START + 4000,
 			});
 		});
@@ -1284,7 +1286,7 @@ describe("groupWorkingBlocks", () => {
 
 			expect(blocks).toHaveLength(1);
 			expect(rowIds(rows, blocks[0].slices)).toEqual([steps[0].id, "live"]);
-			expect(blocks[0]).toMatchObject({ isLive: true, stepCount: 1 });
+			expect(blocks[0]).toMatchObject({ state: "working", stepCount: 1 });
 		});
 
 		it("does not start a block from an idle live row", () => {
@@ -1303,7 +1305,7 @@ describe("groupWorkingBlocks", () => {
 			expect(blocks).toHaveLength(1);
 			expect(rowIds(rows, blocks[0].slices)).toEqual(["live"]);
 			expect(blocks[0]).toMatchObject({
-				isLive: true,
+				state: "working",
 				stepCount: 1,
 				startedAt: WORKING_FIXTURE_START + 1000,
 				key: `working:live:message:${prompt.id}:0`,
@@ -1320,8 +1322,39 @@ describe("groupWorkingBlocks", () => {
 			);
 
 			expect(rowIds(rows, blocks[0].slices)).toEqual([steps[0].id]);
-			expect(blocks[0].isLive).toBe(true);
 		});
+
+		it.each([
+			["reply text", [text("Here is what I found")], "replying"],
+			["an attachment only", [mockAttachment], "working"],
+			["work only", [call("b", at(3))], "working"],
+		] as const)(
+			"keeps a block replying only after a reply when the stream reconnects after %s",
+			(_, parts, state) => {
+				const prompt = user("Go");
+				const steps = step("a", 1, 2);
+				const { blocks } = groupLive([prompt, ...steps], [...parts], {
+					isLiveRowCollapsible: false,
+				});
+
+				expect(blocks).toMatchObject([{ state }]);
+			},
+		);
+
+		it.each(["ask_user_question", "propose_plan"])(
+			"closes the block as replying when the live row streams %s",
+			(name) => {
+				const prompt = user("Go");
+				const steps = step("a", 1, 2);
+				const { rows, blocks } = groupLive(
+					[prompt, ...steps],
+					[call("q", at(3), name)],
+				);
+
+				expect(rowIds(rows, blocks[0].slices)).toEqual([steps[0].id]);
+				expect(blocks[0].state).toBe("replying");
+			},
+		);
 
 		it("hands the live block off to a completed block that shares its liveKey", () => {
 			const prompt = user("Go");
@@ -1334,7 +1367,7 @@ describe("groupWorkingBlocks", () => {
 			expect(done.blocks[0].liveKey).toBe(running.blocks[0].liveKey);
 			expect(done.blocks[0].key).not.toBe(running.blocks[0].key);
 			expect(done.blocks[0]).toMatchObject({
-				isLive: false,
+				state: "complete",
 				startedAt: WORKING_FIXTURE_START + 1000,
 				endedAt: WORKING_FIXTURE_START + 4000,
 			});
@@ -1359,7 +1392,7 @@ describe("groupWorkingBlocks", () => {
 
 			expect(blocks).toHaveLength(1);
 			expect(blocks[0]).toMatchObject({
-				isLive: true,
+				state: "working",
 				stepCount: 2,
 				startedAt: WORKING_FIXTURE_START + 1000,
 				endedAt: undefined,
@@ -1378,7 +1411,7 @@ describe("groupWorkingBlocks", () => {
 				isWorking: true,
 			});
 
-			expect(blocks).toMatchObject([{ isLive: true, endedAt: undefined }]);
+			expect(blocks).toMatchObject([{ state: "working", endedAt: undefined }]);
 		});
 
 		it("does not count files a tool attaches while its batch runs as a step", () => {
@@ -1390,7 +1423,7 @@ describe("groupWorkingBlocks", () => {
 				`${prompt.id}`,
 				[`${attachCall.id}`, "live"],
 			]);
-			expect(live.blocks).toMatchObject([{ isLive: true, stepCount: 1 }]);
+			expect(live.blocks).toMatchObject([{ state: "working", stepCount: 1 }]);
 		});
 
 		it("stops the block's clock while an interrupt drains the turn", () => {
@@ -1411,7 +1444,7 @@ describe("groupWorkingBlocks", () => {
 
 			expect(blocks).toHaveLength(1);
 			expect(blocks[0]).toMatchObject({
-				isLive: false,
+				state: "complete",
 				stepCount: 2,
 				endedAt: WORKING_FIXTURE_START + 3000,
 			});
@@ -1437,7 +1470,7 @@ describe("groupWorkingBlocks", () => {
 			expect(blocks).toHaveLength(1);
 			expect(rowIds(rows, blocks[0].slices)).toEqual([steps[0].id]);
 			expect(blocks[0]).toMatchObject({
-				isLive: false,
+				state: "complete",
 				stepCount: 1,
 				endedAt: WORKING_FIXTURE_START + 2000,
 			});
@@ -1450,7 +1483,7 @@ describe("groupWorkingBlocks", () => {
 			});
 
 			expect(running.blocks[0]).toMatchObject({
-				isLive: true,
+				state: "working",
 				isPartial: true,
 				key: "working:live:head:0",
 				liveKey: "working:live:head:0",
@@ -1517,8 +1550,8 @@ describe("groupWorkingBlocks", () => {
 			);
 
 			expect(blocks).toHaveLength(2);
-			expect(blocks[0].isLive).toBe(false);
-			expect(blocks[1].isLive).toBe(true);
+			expect(blocks[0].state).toBe("complete");
+			expect(blocks[1].state).toBe("working");
 		});
 	});
 });
@@ -1528,7 +1561,8 @@ describe("splitRowPieces", () => {
 		const [{ parsed }] = parseMessagesWithMergedTools([
 			message("assistant", content),
 		]);
-		return splitRowPieces(parsed.blocks, parsed.tools).pieces;
+		const visible = getVisibleContent(parsed.blocks, parsed.tools);
+		return splitRowPieces(parsed.blocks, visible).pieces;
 	};
 	const work = (...blocks: RenderBlock[]) => ({ kind: "work", blocks });
 	const output = (...blocks: RenderBlock[]) => ({ kind: "output", blocks });
@@ -1649,7 +1683,8 @@ describe("splitRowPieces", () => {
 			}
 
 			expect(piecesOf(persisted)).toEqual(pieces);
-			expect(splitRowPieces(streamState.blocks, streamTools).pieces).toEqual(
+			const visible = getVisibleContent(streamState.blocks, streamTools);
+			expect(splitRowPieces(streamState.blocks, visible).pieces).toEqual(
 				pieces,
 			);
 		},

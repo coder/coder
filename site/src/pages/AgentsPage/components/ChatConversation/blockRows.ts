@@ -18,6 +18,16 @@ type CallRow =
  */
 export type BlockRow = (ContentRow | CallRow) & { key: string };
 
+/** A reasoning, read, or tool row: a step of the agent's work. */
+export type StepBlockRow = Extract<
+	BlockRow,
+	{ type: "thinking" | "reads" | "tool" }
+>;
+
+/** Whether the row belongs in the working block's step preview. */
+export const isStepRow = (row: BlockRow): row is StepBlockRow =>
+	row.type === "thinking" || row.type === "reads" || row.type === "tool";
+
 /**
  * Share one key sequence across a working block's slices in display order.
  * Repeated call and file IDs get distinct keys. A read group uses its first
@@ -41,7 +51,9 @@ export const createRowKeys = () => {
 		},
 		call: (id: string) => identify("call", id),
 		file: (id: string) => identify("file", id),
-		ordinal: (kind: string) => {
+		ordinal: (
+			kind: "response" | "thinking" | "file-reference" | "inline-file",
+		) => {
 			const ordinal = ordinals.get(kind) ?? 0;
 			ordinals.set(kind, ordinal + 1);
 			return anchor ? `${kind}:${ordinal}:${anchor}` : `${kind}:${ordinal}`;
