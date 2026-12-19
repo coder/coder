@@ -14,6 +14,12 @@ Pull a Terraform state file from a workspace.
 coder state pull [flags] <workspace> [file]
 ```
 
+## Description
+
+```console
+Requires permission to update the workspace's template and to connect to the workspace. Template admins can always push state with "coder state push".
+```
+
 ## Options
 
 ### -b, --build

@@ -18653,7 +18653,7 @@ const docTemplate = `{
         },
         "/api/v2/workspacebuilds/{workspacebuild}/state": {
             "get": {
-                "description": "Returns the provisioner state that the build saved, as raw JSON.\nRequires permission to update the workspace's template.",
+                "description": "Returns the provisioner state that the build saved, as raw JSON.\nRequires permission to update the workspace's template and to connect to the workspace.",
                 "produces": [
                     "application/json"
                 ],
@@ -28171,6 +28171,9 @@ const docTemplate = `{
                     "type": "boolean"
                 },
                 "allow_path_app_site_owner_access": {
+                    "type": "boolean"
+                },
+                "allow_template_admin_state_pull": {
                     "type": "boolean"
                 }
             }
