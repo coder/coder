@@ -16,6 +16,11 @@ USAGE:
        $ coder config-ssh --dry-run
 
 OPTIONS:
+      --accept-forward-agent bool (default: false)
+          Automatically accept ForwardAgent yes if the deployment requests it.
+          This lets workspaces use your SSH keys while connected. To disable
+          forwarding, pass --ssh-option ForwardAgent=no.
+
       --coder-binary-path string, $CODER_SSH_CONFIG_BINARY_PATH
           Optionally specify the absolute path to the coder binary used in
           ProxyCommand. By default, the binary invoking this command ('config
@@ -60,7 +65,9 @@ OPTIONS:
           configured in the workspace template is used.
 
   -y, --yes bool
-          Bypass confirmation prompts.
+          Approve file changes without prompting. For new deployment hostname
+          patterns, pass --ssh-host-prefix or --hostname-suffix. To accept new
+          deployment agent forwarding, pass --accept-forward-agent.
 
 ———
 Run `coder --help` for a list of global options.

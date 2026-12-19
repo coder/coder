@@ -414,6 +414,106 @@ func TestConfigSSH_DeploymentOptions(t *testing.T) {
 	}
 }
 
+func TestConfigSSH_UnattendedDeploymentOptions(t *testing.T) {
+	t.Parallel()
+
+	client := coderdtest.New(t, &coderdtest.Options{
+		ConfigSSH: codersdk.SSHConfigResponse{
+			HostnamePrefix:   "dev.",
+			HostnameSuffix:   "work.example",
+			SSHConfigOptions: map[string]string{"ForwardAgent": "yes"},
+		},
+	})
+	_ = coderdtest.CreateFirstUser(t, client)
+
+	t.Run("PreviousOptionsRecovery", func(t *testing.T) {
+		t.Parallel()
+		path := sshConfigFileName(t)
+		const original = "# ------------START-CODER-----------\n# Last config-ssh options:\n# :hostname-suffix=\n#\n# ------------END-CODER------------\n"
+		sshConfigFileCreate(t, path, strings.NewReader(original))
+		run := func(args ...string) error {
+			inv, root := clitest.New(t, append([]string{"config-ssh", "--yes", "--ssh-config-file", path, "--hostname-suffix=", "--ssh-host-prefix", "dev."}, args...)...)
+			clitest.SetupConfig(t, client, root)
+			inv.Environ.Set("CODER_SSH_USE_PREVIOUS_OPTIONS", "true")
+			return inv.Run()
+		}
+		err := run()
+		require.ErrorContains(t, err, "--use-previous-options=false")
+		require.ErrorContains(t, err, "--ssh-host-prefix dev.")
+		require.Equal(t, original, sshConfigFileRead(t, path))
+		require.NoError(t, run("--use-previous-options=false"))
+		require.Contains(t, sshConfigFileRead(t, path), "Host dev.*\n")
+	})
+
+	t.Run("DryRunForwarding", func(t *testing.T) {
+		t.Parallel()
+		path := sshConfigFileName(t)
+		const original = "Host existing\n"
+		sshConfigFileCreate(t, path, strings.NewReader(original))
+		inv, root := clitest.New(t, "config-ssh", "--yes", "--dry-run", "--ssh-config-file", path, "--hostname-suffix=", "--ssh-host-prefix=dev.")
+		clitest.SetupConfig(t, client, root)
+		var stdout, stderr bytes.Buffer
+		inv.Stdout, inv.Stderr = &stdout, &stderr
+		require.NoError(t, inv.Run())
+		require.Contains(t, stdout.String(), "Host dev.*")
+		require.NotContains(t, stdout.String(), "ForwardAgent yes")
+		require.Contains(t, stderr.String(), "--accept-forward-agent")
+		require.Equal(t, original, sshConfigFileRead(t, path))
+	})
+
+	for _, tc := range []struct {
+		name    string
+		args    []string
+		wantErr string
+		forward string
+	}{
+		{name: "Prefix", args: []string{"--hostname-suffix="}, wantErr: "--ssh-host-prefix dev."},
+		{name: "DryRunPrefix", args: []string{"--dry-run", "--hostname-suffix="}, wantErr: "--ssh-host-prefix dev."},
+		{name: "Suffix", args: []string{"--ssh-host-prefix="}, wantErr: "--hostname-suffix work.example"},
+		{name: "SkipForwarding", args: []string{"--ssh-host-prefix=", "--hostname-suffix=work.example"}},
+		{name: "AcceptForwarding", args: []string{"--ssh-host-prefix=", "--hostname-suffix=work.example", "--accept-forward-agent"}, forward: "ForwardAgent yes"},
+		{name: "ExplicitTrue", args: []string{"--ssh-host-prefix=", "--hostname-suffix=work.example", "--accept-forward-agent=true"}, forward: "ForwardAgent yes"},
+		{name: "ExplicitFalse", args: []string{"--ssh-host-prefix=", "--hostname-suffix=work.example", "--accept-forward-agent=false"}},
+		{name: "ExplicitOptionWins", args: []string{"--ssh-host-prefix=", "--hostname-suffix=work.example", "--accept-forward-agent", "-o", "ForwardAgent=no"}, forward: "ForwardAgent=no"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			path := sshConfigFileName(t)
+			// Text inside a comment is not an existing ForwardAgent directive.
+			const original = "# ------------START-CODER-----------\n# note:\tForwardAgent yes\n# ------------END-CODER------------\n"
+			sshConfigFileCreate(t, path, strings.NewReader(original))
+			inv, root := clitest.New(t, append([]string{"config-ssh", "--yes", "--ssh-config-file", path}, tc.args...)...)
+			clitest.SetupConfig(t, client, root)
+			var stderr bytes.Buffer
+			inv.Stderr = &stderr
+			err := inv.Run()
+			if tc.wantErr != "" {
+				require.ErrorContains(t, err, tc.wantErr)
+				require.Equal(t, original, sshConfigFileRead(t, path))
+				return
+			}
+			require.NoError(t, err)
+			config := sshConfigFileRead(t, path)
+			require.Contains(t, config, "Host *.work.example\n")
+			require.NotContains(t, config, "Host dev.*")
+			// SSH uses the first ForwardAgent directive in the host block.
+			var forward string
+			for line := range strings.Lines(config) {
+				if strings.HasPrefix(line, "\tForwardAgent") {
+					forward = strings.TrimSpace(line)
+					break
+				}
+			}
+			require.Equal(t, tc.forward, forward)
+			if tc.forward == "" {
+				require.Contains(t, stderr.String(), "--accept-forward-agent")
+			} else {
+				require.NotContains(t, stderr.String(), "--accept-forward-agent")
+			}
+		})
+	}
+}
+
 func TestConfigSSH_DeploymentHostnameSuffix(t *testing.T) {
 	t.Parallel()
 
@@ -464,13 +564,14 @@ func TestConfigSSH_DeploymentHostnameSuffix(t *testing.T) {
 		require.Contains(t, sshConfigFileRead(t, path), "Host *.com\n")
 		// Each run uses a new global config path, so the section still changes.
 		run(t, path, nil, "Continue?", "yes")
+		run(t, path, []string{"--yes"})
 		require.Contains(t, sshConfigFileRead(t, path), "Host *.com\n")
 	})
 
 	t.Run("IndividualHostDoesNotApproveWildcard", func(t *testing.T) {
 		t.Parallel()
 		path := sshConfigFileName(t)
-		run(t, path, []string{"--no-wildcard", "--yes"})
+		run(t, path, []string{"--no-wildcard"}, `"dev.com"`, "yes", "Continue?", "yes")
 		require.Contains(t, sshConfigFileRead(t, path), "Host dev.com\n")
 		run(t, path, nil, "Use new options?", "yes", `"*.com"`, "no", "Continue?", "yes")
 		require.NotContains(t, sshConfigFileRead(t, path), "Host *.com\n")
