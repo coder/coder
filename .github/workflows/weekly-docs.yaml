@@ -95,7 +95,7 @@ jobs:
             echo "    replacement: \"https://github.com/coder/coder/blob/${HEAD_SHA}/\""
             echo "  - pattern: \"https://github.com/coder/coder/tree/main/\""
             echo "    replacement: \"https://github.com/coder/coder/tree/${HEAD_SHA}/\""
-          } >> .github/.linkspector.yml
+          } >> docs/.linkspector.yml
 
       # TODO: Remove this workaround once action-linkspector sets
       # package-manager-cache: false in its internal setup-node step.
@@ -125,7 +125,7 @@ jobs:
           # use local so reviewdog actually reports failures instead of silently
           # exiting 0 (github-pr-review requires a PR context).
           reporter: ${{ github.event_name == 'pull_request' && 'github-pr-review' || 'local' }}
-          config_file: ".github/.linkspector.yml"
+          config_file: "docs/.linkspector.yml"
           fail_on_error: "true"
           filter_mode: ${{ github.event_name == 'pull_request' && 'file' || 'nofilter' }}
 
