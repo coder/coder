@@ -34,6 +34,16 @@ type keyVal struct {
 	val any
 }
 
+type responsesTestMode struct {
+	suffix string
+	proxy  bool
+}
+
+var (
+	responsesInterceptOnly = []responsesTestMode{{}}
+	responsesAllModes      = []responsesTestMode{{}, {suffix: "_proxy", proxy: true}}
+)
+
 func TestResponsesOutputMatchesUpstream(t *testing.T) {
 	t.Parallel()
 
@@ -466,69 +476,83 @@ func TestResponsesOutputMatchesUpstream(t *testing.T) {
 	}
 
 	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
+		modes := responsesAllModes
+		if tc.streaming {
+			modes = responsesInterceptOnly
+		}
+		for _, mode := range modes {
+			t.Run(tc.name+mode.suffix, func(t *testing.T) {
+				t.Parallel()
+				proxy := mode.proxy
 
-			ctx, cancel := context.WithTimeout(t.Context(), testutil.WaitLong)
-			t.Cleanup(cancel)
+				ctx, cancel := context.WithTimeout(t.Context(), testutil.WaitLong)
+				t.Cleanup(cancel)
 
-			fix := fixtures.Parse(t, tc.fixture)
-			upstream := testutil.NewMockUpstream(ctx, t, testutil.NewFixtureResponse(fix))
+				fix := fixtures.Parse(t, tc.fixture)
+				upstream := testutil.NewMockUpstream(ctx, t, testutil.NewFixtureResponse(fix))
 
-			bridgeServer := newBridgeTestServer(ctx, t, upstream.URL)
+				bridgeServer := newBridgeTestServer(ctx, t, upstream.URL, withProxyMode(proxy))
 
-			resp, err := bridgeServer.makeRequest(t, http.MethodPost, pathOpenAIResponses, fix.Request(), http.Header{"User-Agent": {tc.userAgent}})
-			require.NoError(t, err)
-			defer resp.Body.Close()
-			require.Equal(t, http.StatusOK, resp.StatusCode)
-			got, err := io.ReadAll(resp.Body)
+				resp, err := bridgeServer.makeRequest(t, http.MethodPost, pathOpenAIResponses, fix.Request(), http.Header{"User-Agent": {tc.userAgent}})
+				require.NoError(t, err)
+				defer resp.Body.Close()
+				require.Equal(t, http.StatusOK, resp.StatusCode)
+				got, err := io.ReadAll(resp.Body)
 
-			require.NoError(t, err)
-			if tc.streaming {
-				require.Equal(t, string(fix.Streaming()), string(got))
-			} else {
-				require.Equal(t, string(fix.NonStreaming()), string(got))
-			}
+				require.NoError(t, err)
+				if tc.streaming {
+					require.Equal(t, string(fix.Streaming()), string(got))
+				} else {
+					require.Equal(t, string(fix.NonStreaming()), string(got))
+				}
+				bridgeServer.awaitRecordings(t)
 
-			interceptions := bridgeServer.Recorder.RecordedInterceptions()
-			require.Len(t, interceptions, 1)
-			intc := interceptions[0]
-			require.Equal(t, intc.InitiatorID, defaultActorID)
-			require.Equal(t, intc.Provider, config.ProviderOpenAI)
-			require.Equal(t, intc.Model, tc.expectModel)
-			require.Equal(t, tc.userAgent, intc.UserAgent)
-			require.Equal(t, string(tc.expectedClient), intc.Client)
-			require.Equal(t, tc.expectCorrelatingToolCallID, intc.CorrelatingToolCallID)
+				interceptions := bridgeServer.Recorder.RecordedInterceptions()
+				require.Len(t, interceptions, 1)
+				intc := interceptions[0]
+				require.Equal(t, intc.InitiatorID, defaultActorID)
+				require.Equal(t, intc.Provider, config.ProviderOpenAI)
+				require.Equal(t, intc.Model, tc.expectModel)
+				require.Equal(t, tc.userAgent, intc.UserAgent)
+				require.Equal(t, string(tc.expectedClient), intc.Client)
+				require.Equal(t, tc.expectCorrelatingToolCallID, intc.CorrelatingToolCallID)
 
-			recordedPrompts := bridgeServer.Recorder.RecordedPromptUsages()
-			if tc.expectPromptRecorded != "" {
-				require.Len(t, recordedPrompts, 1)
-				promptEq := func(pur *recorder.PromptUsageRecord) bool { return pur.Prompt == tc.expectPromptRecorded }
-				require.Truef(t, slices.ContainsFunc(recordedPrompts, promptEq), "promnt not found, got: %v, want: %v", recordedPrompts, tc.expectPromptRecorded)
-			} else {
-				require.Empty(t, recordedPrompts)
-			}
+				recordedPrompts := bridgeServer.Recorder.RecordedPromptUsages()
+				if tc.expectPromptRecorded != "" {
+					require.Len(t, recordedPrompts, 1)
+					promptEq := func(pur *recorder.PromptUsageRecord) bool { return pur.Prompt == tc.expectPromptRecorded }
+					require.Truef(t, slices.ContainsFunc(recordedPrompts, promptEq), "promnt not found, got: %v, want: %v", recordedPrompts, tc.expectPromptRecorded)
+				} else {
+					require.Empty(t, recordedPrompts)
+				}
 
-			recordedTools := bridgeServer.Recorder.RecordedToolUsages()
-			if tc.expectToolRecorded != nil {
-				require.Len(t, recordedTools, 1)
-				recordedTools[0].InterceptionID = tc.expectToolRecorded.InterceptionID // ignore interception id (interception id is not constant and response doesn't contain it)
-				recordedTools[0].CreatedAt = tc.expectToolRecorded.CreatedAt           // ignore time
-				require.Equal(t, tc.expectToolRecorded, recordedTools[0])
-			} else {
-				require.Empty(t, recordedTools)
-			}
+				recordedTools := bridgeServer.Recorder.RecordedToolUsages()
+				if tc.expectToolRecorded != nil {
+					require.Len(t, recordedTools, 1)
+					recordedTools[0].InterceptionID = tc.expectToolRecorded.InterceptionID // ignore interception id (interception id is not constant and response doesn't contain it)
+					recordedTools[0].CreatedAt = tc.expectToolRecorded.CreatedAt           // ignore time
+					// Proxy mode preserves function arguments as raw JSON.
+					if args, ok := recordedTools[0].Args.(json.RawMessage); ok {
+						var decoded any
+						require.NoError(t, json.Unmarshal(args, &decoded))
+						recordedTools[0].Args = decoded
+					}
+					require.Equal(t, tc.expectToolRecorded, recordedTools[0])
+				} else {
+					require.Empty(t, recordedTools)
+				}
 
-			recordedTokens := bridgeServer.Recorder.RecordedTokenUsages()
-			if tc.expectTokenUsage != nil {
-				require.Len(t, recordedTokens, 1)
-				recordedTokens[0].InterceptionID = tc.expectTokenUsage.InterceptionID // ignore interception id
-				recordedTokens[0].CreatedAt = tc.expectTokenUsage.CreatedAt           // ignore time
-				require.Equal(t, tc.expectTokenUsage, recordedTokens[0])
-			} else {
-				require.Empty(t, recordedTokens)
-			}
-		})
+				recordedTokens := bridgeServer.Recorder.RecordedTokenUsages()
+				if tc.expectTokenUsage != nil {
+					require.Len(t, recordedTokens, 1)
+					recordedTokens[0].InterceptionID = tc.expectTokenUsage.InterceptionID // ignore interception id
+					recordedTokens[0].CreatedAt = tc.expectTokenUsage.CreatedAt           // ignore time
+					require.Equal(t, tc.expectTokenUsage, recordedTokens[0])
+				} else {
+					require.Empty(t, recordedTokens)
+				}
+			})
+		}
 	}
 }
 
@@ -988,13 +1012,25 @@ func TestUpstreamError(t *testing.T) {
 		statusCode  int
 		contentType string
 		body        string
+		wantType    recorder.ErrorType
+		wantMessage string
 	}{
+		{
+			name:        "blocking_failed_response",
+			statusCode:  http.StatusOK,
+			contentType: "application/json",
+			body:        `{"id":"resp_1","object":"response","status":"failed","error":{"code":"server_error","message":"Model failed"},"output":[]}`,
+			wantType:    recorder.ErrorTypeServerError,
+			wantMessage: "Model failed",
+		},
 		{
 			name:        "blocking_responses_error",
 			streaming:   false,
 			statusCode:  http.StatusBadRequest,
 			contentType: "application/json",
 			body:        responsesError,
+			wantType:    recorder.ErrorTypeBadRequest,
+			wantMessage: "Something went wrong",
 		},
 		{
 			name:        "streaming_responses_error",
@@ -1009,6 +1045,8 @@ func TestUpstreamError(t *testing.T) {
 			statusCode:  http.StatusBadGateway,
 			contentType: "text/plain",
 			body:        nonResponsesError,
+			wantType:    recorder.ErrorTypeServerError,
+			wantMessage: nonResponsesError,
 		},
 		{
 			name:        "streaming_non_responses_error",
@@ -1020,35 +1058,54 @@ func TestUpstreamError(t *testing.T) {
 	}
 
 	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
+		modes := responsesAllModes
+		if tc.streaming {
+			modes = responsesInterceptOnly
+		}
+		for _, mode := range modes {
+			t.Run(tc.name+mode.suffix, func(t *testing.T) {
+				t.Parallel()
+				proxy := mode.proxy
 
-			ctx, cancel := context.WithTimeout(t.Context(), testutil.WaitLong)
-			t.Cleanup(cancel)
+				ctx, cancel := context.WithTimeout(t.Context(), testutil.WaitLong)
+				t.Cleanup(cancel)
 
-			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				w.Header().Set("Content-Type", tc.contentType)
-				w.WriteHeader(tc.statusCode)
-				_, err := w.Write([]byte(tc.body))
+				upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					w.Header().Set("Content-Type", tc.contentType)
+					w.WriteHeader(tc.statusCode)
+					_, err := w.Write([]byte(tc.body))
+					require.NoError(t, err)
+				}))
+				t.Cleanup(upstream.Close)
+
+				cfg := openAICfg(upstream.URL, apiKey)
+				bridgeServer := newBridgeTestServer(ctx, t, upstream.URL, withCustomProvider(provider.NewOpenAI(cfg)), withProxyMode(proxy))
+
+				reqBytes := responsesRequestBytes(t, tc.streaming)
+				resp, err := bridgeServer.makeRequest(t, http.MethodPost, pathOpenAIResponses, reqBytes)
 				require.NoError(t, err)
-			}))
-			t.Cleanup(upstream.Close)
+				defer resp.Body.Close()
 
-			cfg := openAICfg(upstream.URL, apiKey)
-			bridgeServer := newBridgeTestServer(ctx, t, upstream.URL, withCustomProvider(provider.NewOpenAI(cfg)))
+				require.Equal(t, tc.statusCode, resp.StatusCode)
+				require.Equal(t, tc.contentType, resp.Header.Get("Content-Type"))
 
-			reqBytes := responsesRequestBytes(t, tc.streaming)
-			resp, err := bridgeServer.makeRequest(t, http.MethodPost, pathOpenAIResponses, reqBytes)
-			require.NoError(t, err)
-			defer resp.Body.Close()
+				body, err := io.ReadAll(resp.Body)
+				require.NoError(t, err)
+				require.Equal(t, tc.body, string(body))
 
-			require.Equal(t, tc.statusCode, resp.StatusCode)
-			require.Equal(t, tc.contentType, resp.Header.Get("Content-Type"))
-
-			body, err := io.ReadAll(resp.Body)
-			require.NoError(t, err)
-			require.Equal(t, tc.body, string(body))
-		})
+				// Interception mode records SDK errors, which have different
+				// messages and do not cover failures inside HTTP 200 responses.
+				if proxy {
+					bridgeServer.awaitRecordings(t)
+					starts := bridgeServer.Recorder.RecordedInterceptions()
+					require.Len(t, starts, 1)
+					end := bridgeServer.Recorder.RecordedInterceptionEnd(starts[0].ID)
+					require.NotNil(t, end)
+					require.Equal(t, tc.wantType, end.ErrorType)
+					require.Equal(t, tc.wantMessage, end.ErrorMessage)
+				}
+			})
+		}
 	}
 }
 
@@ -1397,28 +1454,36 @@ func TestResponsesModelThoughts(t *testing.T) {
 	}
 
 	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
+		modes := responsesInterceptOnly
+		if fixtures.Parse(t, tc.fixture).Has(fixtures.SectionNonStreaming) {
+			modes = responsesAllModes
+		}
+		for _, mode := range modes {
+			t.Run(tc.name+mode.suffix, func(t *testing.T) {
+				t.Parallel()
+				proxy := mode.proxy
 
-			ctx, cancel := context.WithTimeout(t.Context(), testutil.WaitLong)
-			t.Cleanup(cancel)
+				ctx, cancel := context.WithTimeout(t.Context(), testutil.WaitLong)
+				t.Cleanup(cancel)
 
-			fix := fixtures.Parse(t, tc.fixture)
-			upstream := testutil.NewMockUpstream(ctx, t, testutil.NewFixtureResponse(fix))
+				fix := fixtures.Parse(t, tc.fixture)
+				upstream := testutil.NewMockUpstream(ctx, t, testutil.NewFixtureResponse(fix))
 
-			bridgeServer := newBridgeTestServer(ctx, t, upstream.URL)
+				bridgeServer := newBridgeTestServer(ctx, t, upstream.URL, withProxyMode(proxy))
 
-			resp, err := bridgeServer.makeRequest(t, http.MethodPost, pathOpenAIResponses, fix.Request())
-			require.NoError(t, err)
-			defer resp.Body.Close()
-			require.Equal(t, http.StatusOK, resp.StatusCode)
+				resp, err := bridgeServer.makeRequest(t, http.MethodPost, pathOpenAIResponses, fix.Request())
+				require.NoError(t, err)
+				defer resp.Body.Close()
+				require.Equal(t, http.StatusOK, resp.StatusCode)
 
-			_, err = io.ReadAll(resp.Body)
-			require.NoError(t, err)
+				_, err = io.ReadAll(resp.Body)
+				require.NoError(t, err)
 
-			bridgeServer.Recorder.VerifyModelThoughtsRecorded(t, tc.expectedThoughts)
-			bridgeServer.Recorder.VerifyAllInterceptionsEnded(t)
-		})
+				bridgeServer.awaitRecordings(t)
+				bridgeServer.Recorder.VerifyModelThoughtsRecorded(t, tc.expectedThoughts)
+				bridgeServer.Recorder.VerifyAllInterceptionsEnded(t)
+			})
+		}
 	}
 }
 
