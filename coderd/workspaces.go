@@ -1637,7 +1637,8 @@ func (api *API) putWorkspaceTTL(rw http.ResponseWriter, r *http.Request) {
 // @Description Marks a workspace as dormant, or makes a dormant workspace active again, depending on `dormant` in the request body.
 // @Description Returns `304` if the workspace is already in that state, and `409` for prebuilt workspaces.
 // @Description When you mark another user's workspace dormant, Coder notifies its owner.
-// @Description Requires permission to update the workspace. Marking it dormant also requires permission to delete it, because the template can auto-delete dormant workspaces.
+// @Description Requires permission to update the workspace.
+// @Description Marking it dormant also requires permission to delete it, because the template can auto-delete dormant workspaces.
 // @ID update-workspace-dormancy-status-by-id
 // @Security CoderSessionToken
 // @Accept json
