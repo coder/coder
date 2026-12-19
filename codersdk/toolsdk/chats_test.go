@@ -460,6 +460,36 @@ func TestChatTools(t *testing.T) {
 		coderdtest.WaitForChatSettled(ctx, t, api, nonmatching.ID)
 	})
 
+	t.Run("ListChatsByProject", func(t *testing.T) {
+		ctx := testutil.Context(t, testutil.WaitLong)
+		project, err := expClient.CreateChatProject(ctx, firstUser.OrganizationID, codersdk.CreateChatProjectRequest{
+			Name: "toolsdk-list-chats-project",
+		})
+		require.NoError(t, err)
+		inProject, err := expClient.CreateChat(ctx, codersdk.CreateChatRequest{
+			OrganizationID: firstUser.OrganizationID,
+			Content:        []codersdk.ChatInputPart{{Type: codersdk.ChatInputPartTypeText, Text: "Chat in project."}},
+			ProjectID:      &project.ID,
+		})
+		require.NoError(t, err)
+		outside, err := expClient.CreateChat(ctx, codersdk.CreateChatRequest{
+			OrganizationID: firstUser.OrganizationID,
+			Content:        []codersdk.ChatInputPart{{Type: codersdk.ChatInputPartTypeText, Text: "Chat outside project."}},
+		})
+		require.NoError(t, err)
+
+		result, err := testTool(t, toolsdk.ListChats, tb, toolsdk.ListChatsArgs{
+			ProjectID: project.ID.String(),
+			Limit:     100,
+		})
+		require.NoError(t, err)
+		require.Len(t, result.Chats, 1)
+		require.Equal(t, inProject.ID.String(), result.Chats[0].ID)
+
+		coderdtest.WaitForChatSettled(ctx, t, api, inProject.ID)
+		coderdtest.WaitForChatSettled(ctx, t, api, outside.ID)
+	})
+
 	t.Run("AwaitChat", func(t *testing.T) {
 		ctx := testutil.Context(t, testutil.WaitLong)
 		settled, err := expClient.CreateChat(ctx, codersdk.CreateChatRequest{
@@ -947,6 +977,14 @@ func TestChatTools(t *testing.T) {
 		listed, err := testTool(t, toolsdk.ListChats, tb, toolsdk.ListChatsArgs{Limit: 1})
 		require.NoError(t, err)
 		require.LessOrEqual(t, len(listed.Chats), 1)
+
+		for projectID, expected := range map[string]string{
+			"not-a-uuid":      "project_id must be a valid UUID",
+			uuid.Nil.String(): "project_id must be a valid nonzero UUID",
+		} {
+			_, err = testTool(t, toolsdk.ListChats, tb, toolsdk.ListChatsArgs{ProjectID: projectID})
+			require.ErrorContains(t, err, expected)
+		}
 
 		_, err = testTool(t, toolsdk.GetChatMessages, tb, toolsdk.GetChatMessagesArgs{
 			ChatID:   uuid.NewString(),
