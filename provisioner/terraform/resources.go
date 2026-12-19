@@ -7,6 +7,7 @@ import (
 	"math"
 	"slices"
 	"strings"
+	"unicode/utf16"
 
 	"github.com/awalterschulze/gographviz"
 	"github.com/google/uuid"
@@ -1063,6 +1064,75 @@ func ConvertState(ctx context.Context, modules []*tfjson.StateModule, rawGraph s
 		agentCatalog:          agentCatalog,
 		scriptsByAddress:      scriptsByAddress,
 	}, nil
+}
+
+// validateScriptLengths rejects plan graphs with scripts too large to fit.
+func validateScriptLengths(source proto.GraphSource, resources []*proto.Resource) error {
+	if source != proto.GraphSource_SOURCE_PLAN {
+		return nil
+	}
+	for _, resource := range resources {
+		for _, agent := range resource.Agents {
+			for _, script := range agent.Scripts {
+				if err := validateScriptLength(agent.Name, agent.OperatingSystem, agent.Architecture, script); err != nil {
+					return err
+				}
+			}
+			for _, dc := range agent.Devcontainers {
+				for _, script := range dc.Scripts {
+					// Devcontainers use Linux on the agent architecture.
+					if err := validateScriptLength(dc.Name, "linux", agent.Architecture, script); err != nil {
+						return err
+					}
+				}
+			}
+		}
+	}
+	return nil
+}
+
+// Script size limits exclude the terminating null.
+const (
+	// Linux caps a single argument at MAX_ARG_STRLEN (32 pages).
+	linuxMaxArgPages = 32
+	// x86 Linux always uses 4 KiB pages.
+	linux4KiBPageMaxScriptBytes = linuxMaxArgPages*4<<10 - 1
+	// Largest supported page size is 64 KiB (arm64 kernels, including armv7 agents).
+	linux64KiBPageMaxScriptBytes = linuxMaxArgPages*64<<10 - 1
+	// Upper bound: macOS caps arguments and environment together at 1 MiB.
+	darwinMaxScriptBytes = 1<<20 - 1
+	// Upper bound: Windows caps the whole command line at 32,767 UTF-16 characters.
+	windowsMaxScriptChars = 1<<15 - 2
+)
+
+func validateScriptLength(agentName, operatingSystem, architecture string, script *proto.Script) error {
+	length, unit := len(script.Script), "bytes"
+	var maxLength int
+	switch operatingSystem {
+	case "linux":
+		maxLength = linux64KiBPageMaxScriptBytes
+		if architecture == "amd64" {
+			maxLength = linux4KiBPageMaxScriptBytes
+		}
+	case "darwin":
+		maxLength = darwinMaxScriptBytes
+	case "windows":
+		length, unit = len(utf16.Encode([]rune(script.Script))), "characters"
+		maxLength = windowsMaxScriptChars
+	default:
+		return nil
+	}
+	if length <= maxLength {
+		return nil
+	}
+	name := script.DisplayName
+	if script.ResourceAddress != "" {
+		name = script.ResourceAddress
+	}
+	return xerrors.Errorf(
+		"script %q for agent %q is %d %s, which exceeds the %d %s the agent can run on %s/%s",
+		name, agentName, length, unit, maxLength, unit, operatingSystem, architecture,
+	)
 }
 
 func convertScheduling(scheduling provider.Scheduling) *proto.Scheduling {
