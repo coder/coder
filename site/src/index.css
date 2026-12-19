@@ -414,18 +414,33 @@
 
 @utility mobile-full-width-dropdown-above-composer {
 	@media (max-width: 767px) {
+		/* `--mobile-dropdown-above-composer-offset` raises the dropdown
+			further, past controls that sit between it and the composer. */
 		[data-radix-popper-content-wrapper]:has(> &) {
-			bottom: var(--mobile-dropdown-above-composer-bottom, 9rem) !important;
+			bottom: calc(
+				var(--mobile-dropdown-above-composer-bottom, 9rem) +
+				var(--mobile-dropdown-above-composer-offset, 0px)
+			) !important;
 			top: auto !important;
-			max-height: var(
-				--mobile-dropdown-above-composer-max-height,
-				calc(100vh - var(--mobile-dropdown-above-composer-bottom, 9rem) - 1rem)
+			max-height: calc(
+				var(
+					--mobile-dropdown-above-composer-max-height,
+					calc(
+						100vh -
+						var(--mobile-dropdown-above-composer-bottom, 9rem) -
+						1rem
+					)
+				) -
+				var(--mobile-dropdown-above-composer-offset, 0px)
 			) !important;
 			overflow: hidden !important;
 		}
-		max-height: var(
-			--mobile-dropdown-above-composer-max-height,
-			calc(100vh - var(--mobile-dropdown-above-composer-bottom, 9rem) - 1rem)
+		max-height: calc(
+			var(
+				--mobile-dropdown-above-composer-max-height,
+				calc(100vh - var(--mobile-dropdown-above-composer-bottom, 9rem) - 1rem)
+			) -
+			var(--mobile-dropdown-above-composer-offset, 0px)
 		) !important;
 		overflow: hidden !important;
 		display: flex !important;
@@ -447,6 +462,16 @@
 			overflow-y: auto !important;
 			overscroll-behavior: contain;
 			-webkit-overflow-scrolling: touch;
+		}
+	}
+}
+
+/* With `-above-composer`, raises the dropdown past the organization and
+	project selector row above the new-chat composer. */
+@utility mobile-full-width-dropdown-above-composer-toolbar {
+	@media (max-width: 767px) {
+		[data-radix-popper-content-wrapper]:has(> &) {
+			--mobile-dropdown-above-composer-offset: 2rem;
 		}
 	}
 }

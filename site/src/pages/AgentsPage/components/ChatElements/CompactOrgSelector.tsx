@@ -82,7 +82,7 @@ export const CompactOrgSelector: React.FC<CompactOrgSelectorProps> = ({
 			<PopoverContent
 				side={dropdownSide}
 				align={dropdownAlign}
-				className="mobile-full-width-dropdown mobile-full-width-dropdown-bottom w-64 p-0"
+				className="mobile-full-width-dropdown mobile-full-width-dropdown-above-composer mobile-full-width-dropdown-above-composer-toolbar w-64 p-0"
 			>
 				<Command loop label="Find organization">
 					<CommandInput placeholder="Find organization…" className="text-xs" />
