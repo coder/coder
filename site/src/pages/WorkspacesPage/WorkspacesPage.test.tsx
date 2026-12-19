@@ -24,7 +24,8 @@ const {
 	BatchUpdateRunningWorkspace,
 	FiltersWorkspaceAppsByHealthAndVisibility,
 } = composeStories(stories);
-const { ParentAgentApps, InvalidAppUrl } = composeStories(viewStories);
+const { MultipleAppsFromDifferentAgents, InvalidAppUrl } =
+	composeStories(viewStories);
 
 describe("workspace app shortcuts", () => {
 	afterEach(() => {
@@ -34,13 +35,19 @@ describe("workspace app shortcuts", () => {
 	});
 
 	it.each([
-		["parent agent only", ParentAgentApps, ["parent-agent-app"]],
+		[
+			"apps from every agent",
+			MultipleAppsFromDifferentAgents,
+			/^Open (VS Code Web|pgAdmin|Claude Code)$/,
+			["code-server", "pgadmin", "claude-code"],
+		],
 		[
 			"visible apps with healthy or disabled checks",
 			FiltersWorkspaceAppsByHealthAndVisibility,
+			/^Open .* App$/i,
 			["healthy-app", "disabled-app"],
 		],
-	] as const)("opens shortcuts for %s", async (_, Story, slugs) => {
+	] as const)("opens shortcuts for %s", async (_, Story, name, slugs) => {
 		const user = userEvent.setup();
 		const popups: { location: { href: string } }[] = [];
 		vi.stubGlobal("open", () => {
@@ -51,9 +58,7 @@ describe("workspace app shortcuts", () => {
 		await Story.load();
 		renderWithAuth(<Story />, { route: "/workspaces", path: "/workspaces" });
 
-		for (const shortcut of await screen.findAllByRole("link", {
-			name: /^Open .* App$/i,
-		})) {
+		for (const shortcut of await screen.findAllByRole("link", { name })) {
 			await user.click(shortcut);
 		}
 		expect(popups.map((popup) => popup.location.href)).toEqual(
