@@ -1987,8 +1987,9 @@ func (b *limitedResponseBody) exceeded() error {
 //
 // Workspace code can impersonate the agent API, so the body is read
 // within its byte limit and checked against its JSON value budget and
-// agentResponseMaxDepth before any Go value is decoded. As with
-// json.Decoder, only the first JSON value in the body is decoded.
+// agentResponseMaxDepth before any Go value is decoded. The buffer
+// grows only as bytes arrive, whatever Content-Length declares. As
+// with json.Decoder, only the first JSON value in the body is decoded.
 //
 //nolint:gocritic // See doc comment.
 func decodeAgentJSON(res *http.Response, v any) error {
@@ -1997,9 +1998,6 @@ func decodeAgentJSON(res *http.Response, v any) error {
 		body = newLimitedResponseBody(res.Body, agentResponseMaxBytes)
 	}
 	var buf bytes.Buffer
-	if res.ContentLength > 0 && res.ContentLength <= body.limit {
-		buf.Grow(int(res.ContentLength) + bytes.MinRead)
-	}
 	if _, err := buf.ReadFrom(body); err != nil {
 		return err
 	}

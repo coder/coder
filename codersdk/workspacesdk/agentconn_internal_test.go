@@ -132,6 +132,34 @@ func TestDecodeAgentJSONLimit(t *testing.T) {
 	}
 }
 
+// TestDecodeAgentJSONIgnoresContentLength checks that the declared
+// Content-Length does not size the read buffer, so a response that
+// declares the byte limit and sends nothing allocates almost nothing.
+func TestDecodeAgentJSONIgnoresContentLength(t *testing.T) {
+	t.Parallel()
+
+	src := &largestReadReader{}
+	res := &http.Response{
+		ContentLength: agentResponseMaxBytes,
+		Body:          newLimitedResponseBody(io.NopCloser(src), agentResponseMaxBytes),
+	}
+	err := decodeAgentJSON(res, &struct{}{})
+	require.ErrorContains(t, err, "unexpected end of JSON input")
+	require.Positive(t, src.largest)
+	require.LessOrEqual(t, src.largest, 64<<10)
+}
+
+// largestReadReader sends no bytes and records the largest buffer that
+// it was offered.
+type largestReadReader struct {
+	largest int
+}
+
+func (r *largestReadReader) Read(p []byte) (int, error) {
+	r.largest = max(r.largest, len(p))
+	return 0, io.EOF
+}
+
 // TestScanAgentJSON compares scanAgentJSON with the values and depth
 // that json.Decoder tokens report.
 func TestScanAgentJSON(t *testing.T) {
