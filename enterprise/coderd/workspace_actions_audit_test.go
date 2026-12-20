@@ -56,8 +56,7 @@ func TestWorkspaceActionsAudit(t *testing.T) {
 
 	t.Run("PortShare", func(t *testing.T) {
 		t.Parallel()
-		// Each parallel subtest gets its own context so that time spent
-		// waiting to run does not count against its deadline.
+		// Time spent waiting in t.Parallel must not count against the deadline.
 		ctx := testutil.Context(t, testutil.WaitLong)
 
 		r := dbfake.WorkspaceBuild(t, db, workspace).WithAgent().Do()

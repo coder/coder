@@ -104,11 +104,9 @@ func (api *API) postWorkspaceAgentPortShare(rw http.ResponseWriter, r *http.Requ
 		return
 	}
 
-	// Serialize writers of this share with a transaction-scoped advisory
-	// lock so the audit entry records the row this request replaced. Under
-	// the default READ COMMITTED isolation each statement takes a new
-	// snapshot, so the read below sees any share committed by a writer that
-	// held the lock before us. Requests for other shares do not contend.
+	// The lock orders the port share handlers for this share, so old is the
+	// row this upsert replaces. READ COMMITTED takes a new snapshot per
+	// statement, so the read sees the previous lock holder's commit.
 	var old, share database.WorkspaceAgentPortShare
 	err = api.Database.InTx(func(tx database.Store) error {
 		err := tx.AcquireLock(ctx, database.LockIDWorkspaceAgentPortShare(workspace.ID, req.AgentName, req.Port))
@@ -194,9 +192,8 @@ func (api *API) deleteWorkspaceAgentPortShare(rw http.ResponseWriter, r *http.Re
 		return
 	}
 
-	// DELETE ... RETURNING gives the removed row for the audit entry in one
-	// statement. The lock orders this delete against concurrent upserts of
-	// the same share, so an upsert never audits a row deleted under it.
+	// The lock orders this delete against upserts of the same share, so an
+	// upsert never audits a row this handler deleted under it.
 	var share database.WorkspaceAgentPortShare
 	err := api.Database.InTx(func(tx database.Store) error {
 		err := tx.AcquireLock(ctx, database.LockIDWorkspaceAgentPortShare(workspace.ID, req.AgentName, req.Port))

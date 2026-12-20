@@ -224,9 +224,8 @@ func TestDeleteWorkspaceAgentPortShare(t *testing.T) {
 	require.Error(t, err)
 }
 
-// TestWorkspaceAgentPortShareConcurrent sends port share writes at the same
-// moment. None may fail, and each must produce exactly one audit entry whose
-// action matches what happened to the row.
+// Concurrent port share writes must all succeed, each with one audit entry
+// whose action matches the row change.
 func TestWorkspaceAgentPortShareConcurrent(t *testing.T) {
 	t.Parallel()
 
@@ -256,9 +255,7 @@ func TestWorkspaceAgentPortShareConcurrent(t *testing.T) {
 		}
 	}
 
-	// all starts fn(i) for every i in [0, n) at the same moment and requires
-	// every call to succeed.
-	all := func(n int, fn func(i int) error) {
+	runConcurrently := func(n int, fn func(i int) error) {
 		t.Helper()
 		start := make(chan struct{})
 		var eg errgroup.Group
@@ -304,8 +301,7 @@ func TestWorkspaceAgentPortShareConcurrent(t *testing.T) {
 		return fmt.Sprintf("%s/%s:%d", s.workspaceID, s.agentName, s.port)
 	}
 
-	// Different shares across several workspaces: one create each.
-	all(len(shares), func(i int) error {
+	runConcurrently(len(shares), func(i int) error {
 		return upsert(shares[i], codersdk.WorkspaceAgentPortShareLevelAuthenticated)
 	})
 	creates := map[string]int{}
@@ -314,10 +310,9 @@ func TestWorkspaceAgentPortShareConcurrent(t *testing.T) {
 	}
 	requireAudit(map[database.AuditAction]map[string]int{database.AuditActionCreate: creates})
 
-	// The same new share from several requests: exactly one of them
-	// creates it and the rest update it.
+	// One new share from concurrent requests.
 	same := shareKey{shares[0].workspaceID, shares[0].agentName, 9999}
-	all(sameShareCount, func(int) error {
+	runConcurrently(sameShareCount, func(int) error {
 		return upsert(same, codersdk.WorkspaceAgentPortShareLevelPublic)
 	})
 	creates[target(same)] = 1
@@ -326,9 +321,8 @@ func TestWorkspaceAgentPortShareConcurrent(t *testing.T) {
 		database.AuditActionWrite:  {target(same): sameShareCount - 1},
 	})
 
-	// Delete every share at once: one delete each.
 	shares = append(shares, same)
-	all(len(shares), func(i int) error {
+	runConcurrently(len(shares), func(i int) error {
 		return client.DeleteWorkspaceAgentPortShare(ctx, shares[i].workspaceID, codersdk.DeleteWorkspaceAgentPortShareRequest{
 			AgentName: shares[i].agentName,
 			Port:      shares[i].port,

@@ -17,8 +17,7 @@ WHERE
 	workspace_id = $1;
 
 -- name: DeleteWorkspaceAgentPortShare :one
--- Returns the deleted share, or sql.ErrNoRows when it does not exist, so
--- callers get the removed row for the audit log without a separate read.
+-- Returns sql.ErrNoRows when no share matches.
 DELETE FROM
 	workspace_agent_port_share
 WHERE

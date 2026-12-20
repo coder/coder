@@ -39679,8 +39679,7 @@ type DeleteWorkspaceAgentPortShareParams struct {
 	Port        int32     `db:"port" json:"port"`
 }
 
-// Returns the deleted share, or sql.ErrNoRows when it does not exist, so
-// callers get the removed row for the audit log without a separate read.
+// Returns sql.ErrNoRows when no share matches.
 func (q *sqlQuerier) DeleteWorkspaceAgentPortShare(ctx context.Context, arg DeleteWorkspaceAgentPortShareParams) (WorkspaceAgentPortShare, error) {
 	row := q.db.QueryRowContext(ctx, deleteWorkspaceAgentPortShare, arg.WorkspaceID, arg.AgentName, arg.Port)
 	var i WorkspaceAgentPortShare
