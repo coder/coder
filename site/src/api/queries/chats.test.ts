@@ -1,4 +1,9 @@
-import { InfiniteQueryObserver, QueryClient, QueryObserver } from "react-query";
+import {
+	InfiniteQueryObserver,
+	MutationObserver,
+	QueryClient,
+	QueryObserver,
+} from "react-query";
 import { describe, expect, it, vi } from "vitest";
 import { API } from "#/api/api";
 import { authorizationKey } from "#/api/queries/authCheck";
@@ -134,6 +139,8 @@ import {
 	updateChildInParentCache,
 	updateInfiniteChatsCache,
 	updateMCPServerConfigACL,
+	updateUserCompactionThreshold,
+	userCompactionThresholdsKey,
 } from "./chats";
 
 vi.mock("#/api/api", () => ({
@@ -167,6 +174,8 @@ vi.mock("#/api/api", () => ({
 			updateMCPServerConfigACL: vi.fn(),
 			updateChatModel: vi.fn(),
 			deleteChatModel: vi.fn(),
+			updateUserChatCompactionThreshold: vi.fn(),
+			deleteUserChatCompactionThreshold: vi.fn(),
 		},
 	},
 }));
@@ -242,6 +251,52 @@ const createTestQueryClient = (): QueryClient =>
 			},
 		},
 	});
+
+it("keeps confirmed compaction saves and resets when refreshes fail", async ({
+	onTestFinished,
+}) => {
+	const client = createTestQueryClient();
+	const modelId = MockChatModel.id;
+	const mockSaved = { model_config_id: modelId, threshold_percent: 45 };
+	const mockOther = { model_config_id: "another-model", threshold_percent: 65 };
+	const refresh = vi.fn().mockRejectedValue(new Error("Refresh failed"));
+	const observer = new QueryObserver<TypesGen.UserChatCompactionThresholds>(
+		client,
+		{
+			queryKey: userCompactionThresholdsKey,
+			initialData: {
+				thresholds: [mockOther, { ...mockSaved, threshold_percent: 80 }],
+			},
+			staleTime: Number.POSITIVE_INFINITY,
+			queryFn: refresh,
+		},
+	);
+	onTestFinished(observer.subscribe(() => {}));
+	const mutation = new MutationObserver(
+		client,
+		updateUserCompactionThreshold(client),
+	);
+	const {
+		deleteUserChatCompactionThreshold: remove,
+		updateUserChatCompactionThreshold: update,
+	} = vi.mocked(API.experimental, true);
+	remove.mockResolvedValueOnce(undefined);
+	update.mockResolvedValueOnce(mockSaved);
+
+	await mutation.mutate({ modelId, percent: 45 });
+	expect(observer.getCurrentResult().isRefetchError).toBe(true);
+	expect(observer.getCurrentResult().data?.thresholds).toEqual([
+		mockOther,
+		mockSaved,
+	]);
+
+	await mutation.mutate({ modelId: mockOther.model_config_id, percent: null });
+	expect(observer.getCurrentResult().isRefetchError).toBe(true);
+	expect(refresh).toHaveBeenCalledTimes(2);
+	expect(observer.getCurrentResult().data?.thresholds).toEqual([mockSaved]);
+	expect(update).toHaveBeenCalledWith(modelId, { threshold_percent: 45 });
+	expect(remove).toHaveBeenCalledWith(mockOther.model_config_id);
+});
 
 const observeChatWithDeferredFirstFetch = (
 	queryClient: QueryClient,

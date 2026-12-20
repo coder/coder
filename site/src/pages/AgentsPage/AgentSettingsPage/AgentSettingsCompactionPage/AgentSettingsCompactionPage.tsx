@@ -1,6 +1,5 @@
 import { useMutation, useQueries, useQuery, useQueryClient } from "react-query";
 import {
-	deleteUserCompactionThreshold,
 	organizationChatModelOverrides,
 	updateUserCompactionThreshold,
 	userCompactionThresholds,
@@ -22,8 +21,9 @@ const AgentSettingsCompactionPage: React.FC = () => {
 	const overrides = useQueries({
 		queries: organizationIDs.map(organizationChatModelOverrides),
 	});
-	const save = useMutation(updateUserCompactionThreshold(queryClient));
-	const reset = useMutation(deleteUserCompactionThreshold(queryClient));
+	const updateThreshold = useMutation(
+		updateUserCompactionThreshold(queryClient),
+	);
 
 	return (
 		<div className="flex flex-col gap-8">
@@ -43,12 +43,14 @@ const AgentSettingsCompactionPage: React.FC = () => {
 					isLoading || overrides.some((query) => query.isLoading)
 				}
 				thresholds={thresholds.data?.thresholds}
-				isThresholdsLoading={thresholds.isLoading}
+				isThresholdsLoading={thresholds.isPending}
 				thresholdsError={thresholds.error}
 				onSaveThreshold={(modelId, percent) =>
-					save.mutateAsync({ modelId, req: { threshold_percent: percent } })
+					updateThreshold.mutateAsync({ modelId, percent })
 				}
-				onResetThreshold={reset.mutateAsync}
+				onResetThreshold={(modelId) =>
+					updateThreshold.mutateAsync({ modelId, percent: null })
+				}
 			/>
 		</div>
 	);
