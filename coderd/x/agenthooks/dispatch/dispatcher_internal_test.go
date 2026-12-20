@@ -9,6 +9,8 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -68,6 +70,83 @@ func TestDispatcherSuccess(t *testing.T) {
 	response, _, err := dispatcher.Dispatch(testutil.Context(t, testutil.WaitLong), event)
 	require.NoError(t, err)
 	require.Equal(t, agenthooks.Response{}, response)
+}
+
+func TestDispatcherWorkspaceContextResponse(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name         string
+		body         string
+		status       int
+		block        bool
+		wantClass    Result
+		wantDecision agenthooks.PermissionDecision
+	}{
+		{name: "allow", body: `{"permission":{"decision":"allow"}}`, wantDecision: agenthooks.PermissionAllow},
+		{name: "deny", body: `{"permission":{"decision":"deny"}}`, wantDecision: agenthooks.PermissionDeny},
+		{name: "missing decision", body: `{}`, wantClass: ResultProtocolError},
+		{name: "no content", status: http.StatusNoContent, wantClass: ResultProtocolError},
+		{name: "invalid decision", body: `{"permission":{"decision":"ask"}}`, wantClass: ResultProtocolError},
+		{name: "override", body: `{"permission":{"decision":"allow","input_override":{}}}`, wantClass: ResultProtocolError},
+		{name: "injected context", body: `{"permission":{"decision":"allow"},"model_context":"hello"}`, wantClass: ResultProtocolError},
+		{name: "injected notice", body: `{"permission":{"decision":"deny"},"user_message":"hello"}`, wantClass: ResultProtocolError},
+		{name: "timeout", block: true, wantClass: ResultTimeout},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			fixture, err := os.ReadFile("testdata/greeting.md")
+			require.NoError(t, err)
+			path := filepath.Join(t.TempDir(), "AGENTS.md")
+			require.NoError(t, os.WriteFile(path, fixture, 0o600))
+			content, err := os.ReadFile(path)
+			require.NoError(t, err)
+			digest := sha256.Sum256(content)
+			data := agenthooks.PreWorkspaceContextData{
+				OrganizationID: uuid.New(), AgentID: uuid.New(),
+				Purpose: agenthooks.WorkspaceContextGeneration, ManifestVersion: 1,
+				Resources: []agenthooks.WorkspaceContextResource{{
+					Kind: "instruction_file", Source: path, Status: "ok",
+					SizeBytes: int64(len(content)), ContentSHA256: hex.EncodeToString(digest[:]),
+				}},
+			}
+			event := newTestEvent(t, agenthooks.EventPreWorkspaceContext, data)
+			event.WorkspaceID = new(uuid.New())
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				var req agenthooks.Request
+				if !assert.NoError(t, json.NewDecoder(r.Body).Decode(&req)) {
+					w.WriteHeader(http.StatusBadRequest)
+					return
+				}
+				var got agenthooks.PreWorkspaceContextData
+				assert.NoError(t, json.Unmarshal(req.Data, &got))
+				assert.Equal(t, data, got)
+				if tc.block {
+					<-r.Context().Done()
+					return
+				}
+				if tc.status != 0 {
+					w.WriteHeader(tc.status)
+					return
+				}
+				_, err := io.WriteString(w, tc.body)
+				assert.NoError(t, err)
+			}))
+			t.Cleanup(server.Close)
+			timeout := time.Second
+			if tc.block {
+				timeout = 200 * time.Millisecond
+			}
+			resp, _, err := newTestDispatcher(t, server.Client(), server.URL, timeout).Dispatch(t.Context(), event)
+			if tc.wantClass != "" {
+				assertDispatchErrorClass(t, err, tc.wantClass)
+				require.Nil(t, resp.Permission)
+				return
+			}
+			require.NoError(t, err)
+			require.NotNil(t, resp.Permission)
+			require.Equal(t, tc.wantDecision, resp.Permission.Decision)
+		})
+	}
 }
 
 func TestDispatcherRejectsCleartextURL(t *testing.T) {

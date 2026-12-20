@@ -28,13 +28,14 @@ const SchemaVersion = 1
 type EventType string
 
 const (
-	EventSessionStart     EventType = "session_start"
-	EventUserPromptSubmit EventType = "user_prompt_submit"
-	EventPreToolUse       EventType = "pre_tool_use"
-	EventPostToolUse      EventType = "post_tool_use"
-	EventPreCompact       EventType = "pre_compact"
-	EventPostCompact      EventType = "post_compact"
-	EventStop             EventType = "stop"
+	EventSessionStart        EventType = "session_start"
+	EventUserPromptSubmit    EventType = "user_prompt_submit"
+	EventPreToolUse          EventType = "pre_tool_use"
+	EventPreWorkspaceContext EventType = "pre_workspace_context"
+	EventPostToolUse         EventType = "post_tool_use"
+	EventPreCompact          EventType = "pre_compact"
+	EventPostCompact         EventType = "post_compact"
+	EventStop                EventType = "stop"
 )
 
 // Request is the body coderd posts to the configured lifecycle hook URL.
@@ -82,6 +83,40 @@ type PreToolUseData struct {
 	ToolInput json.RawMessage `json:"tool_input"`
 }
 
+// WorkspaceContextPurpose identifies the operation consuming a workspace pin.
+type WorkspaceContextPurpose string
+
+const (
+	WorkspaceContextGeneration      WorkspaceContextPurpose = "generation"
+	WorkspaceContextSkillInvocation WorkspaceContextPurpose = "skill_invocation"
+)
+
+// WorkspaceContextManifestVersion identifies the Markdown inventory format.
+const WorkspaceContextManifestVersion = 1
+
+// PreWorkspaceContextData describes the pinned Markdown before chatd consumes it.
+type PreWorkspaceContextData struct {
+	OrganizationID  uuid.UUID                  `json:"organization_id"`
+	AgentID         uuid.UUID                  `json:"agent_id"`
+	Purpose         WorkspaceContextPurpose    `json:"purpose"`
+	ManifestVersion int                        `json:"manifest_version"`
+	Resources       []WorkspaceContextResource `json:"resources"`
+}
+
+// WorkspaceContextResource describes one instruction or skill, with digests
+// computed by coderd. An excluded resource has no content digest. Skill
+// metadata digests bind the independently supplied values used by chatd.
+type WorkspaceContextResource struct {
+	Kind                   string `json:"kind"`
+	Source                 string `json:"source"`
+	Plugin                 string `json:"plugin"`
+	Status                 string `json:"status"`
+	SizeBytes              int64  `json:"size_bytes"`
+	ContentSHA256          string `json:"content_sha256,omitempty"`
+	SkillNameSHA256        string `json:"skill_name_sha256,omitempty"`
+	SkillDescriptionSHA256 string `json:"skill_description_sha256,omitempty"`
+}
+
 // PostToolUseData describes a completed tool call, carrying either
 // ToolResponse or ToolError.
 type PostToolUseData struct {
@@ -101,7 +136,9 @@ type PostCompactData struct{}
 type StopData struct{}
 
 // Response carries a consumer's decision and optional injected content.
-// Permission is honored for user_prompt_submit and pre_tool_use only.
+// Permission is honored for user_prompt_submit, pre_tool_use and pre_workspace_context.
+// pre_workspace_context requires an explicit decision and forbids overrides
+// and injected content.
 // user_prompt_submit folds injected content into the submitted message.
 // A denied pre_tool_use yields a synthetic tool result carrying only the
 // policy text and any Reason; ModelContext persists separately as

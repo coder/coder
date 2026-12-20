@@ -1672,6 +1672,7 @@ export type AgentHookEventType =
 	| "post_tool_use"
 	| "pre_compact"
 	| "pre_tool_use"
+	| "pre_workspace_context"
 	| "session_start"
 	| "stop"
 	| "user_prompt_submit";
@@ -1681,6 +1682,7 @@ export const AgentHookEventTypes: AgentHookEventType[] = [
 	"post_tool_use",
 	"pre_compact",
 	"pre_tool_use",
+	"pre_workspace_context",
 	"session_start",
 	"stop",
 	"user_prompt_submit",
@@ -1697,6 +1699,8 @@ export interface AgentHookHooks {
 	readonly UserPromptSubmit: unknown;
 	// Function type detected, and unsupported. Leaving the type as unknown
 	readonly PreToolUse: unknown;
+	// Function type detected, and unsupported. Leaving the type as unknown
+	readonly PreWorkspaceContext: unknown;
 	// Function type detected, and unsupported. Leaving the type as unknown
 	readonly PostToolUse: unknown;
 	// Function type detected, and unsupported. Leaving the type as unknown
@@ -1784,6 +1788,18 @@ export interface AgentHookPreToolUseData {
 
 // From agenthooks/types.go
 /**
+ * PreWorkspaceContextData describes the pinned Markdown before chatd consumes it.
+ */
+export interface AgentHookPreWorkspaceContextData {
+	readonly organization_id: string;
+	readonly agent_id: string;
+	readonly purpose: AgentHookWorkspaceContextPurpose;
+	readonly manifest_version: number;
+	readonly resources: readonly AgentHookWorkspaceContextResource[];
+}
+
+// From agenthooks/types.go
+/**
  * Request is the body coderd posts to the configured lifecycle hook URL.
  */
 export interface AgentHookRequest {
@@ -1795,7 +1811,9 @@ export interface AgentHookRequest {
 // From agenthooks/types.go
 /**
  * Response carries a consumer's decision and optional injected content.
- * Permission is honored for user_prompt_submit and pre_tool_use only.
+ * Permission is honored for user_prompt_submit, pre_tool_use and pre_workspace_context.
+ * pre_workspace_context requires an explicit decision and forbids overrides
+ * and injected content.
  * user_prompt_submit folds injected content into the submitted message.
  * A denied pre_tool_use yields a synthetic tool result carrying only the
  * policy text and any Reason; ModelContext persists separately as
@@ -1836,6 +1854,37 @@ export interface AgentHookStopData {}
 export interface AgentHookUserPromptSubmitData {
 	readonly prompt: string;
 	readonly parts?: unknown;
+}
+
+// From agenthooks/types.go
+/**
+ * WorkspaceContextManifestVersion identifies the Markdown inventory format.
+ */
+export const AgentHookWorkspaceContextManifestVersion = 1;
+
+// From agenthooks/types.go
+export type AgentHookWorkspaceContextPurpose =
+	| "generation"
+	| "skill_invocation";
+
+export const AgentHookWorkspaceContextPurposes: AgentHookWorkspaceContextPurpose[] =
+	["generation", "skill_invocation"];
+
+// From agenthooks/types.go
+/**
+ * WorkspaceContextResource describes one instruction or skill, with digests
+ * computed by coderd. An excluded resource has no content digest. Skill
+ * metadata digests bind the independently supplied values used by chatd.
+ */
+export interface AgentHookWorkspaceContextResource {
+	readonly kind: string;
+	readonly source: string;
+	readonly plugin: string;
+	readonly status: string;
+	readonly size_bytes: number;
+	readonly content_sha256?: string;
+	readonly skill_name_sha256?: string;
+	readonly skill_description_sha256?: string;
 }
 
 // From codersdk/workspacebuilds.go
@@ -2899,6 +2948,7 @@ export interface ChatConfig {
 	 * value has no effect. This option will be removed in a future release.
 	 */
 	readonly ai_gateway_routing_enabled: boolean;
+	readonly require_workspace_context_approval: boolean;
 }
 
 // From codersdk/chats.go

@@ -8234,14 +8234,19 @@ func (api *API) writeChatFileError(ctx context.Context, rw http.ResponseWriter, 
 	return maybeWriteChatError(ctx, rw, api.chatFileError(err))
 }
 
-// chatSkillInvocationError returns a 400 response error for a message that
-// invokes too many skills or a skill the chat owner cannot use, or nil for
-// any other error.
+// chatSkillInvocationError maps skill invocation errors to API responses.
+// Other errors return nil.
 func chatSkillInvocationError(err error) error {
 	if errors.Is(err, chatd.ErrTooManySkillInvocations) {
 		return httperror.WrapResponseError(http.StatusBadRequest, codersdk.Response{
 			Message: "Too many skill invocations.",
 			Detail:  err.Error(),
+		}, err)
+	}
+	var approval *chatd.WorkspaceContextApprovalError
+	if errors.As(err, &approval) {
+		return httperror.WrapResponseError(http.StatusForbidden, codersdk.Response{
+			Message: approval.Error(),
 		}, err)
 	}
 	var unavailable *chatd.SkillInvocationUnavailableError
