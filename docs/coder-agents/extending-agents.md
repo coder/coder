@@ -30,6 +30,35 @@ The pin only moves when the chat is first hydrated or when you refresh it.
 The agent publishes nothing until the workspace is ready.
 Until startup scripts finish, the agent holds an empty snapshot, so a chat opened during workspace startup can show no skills and no MCP tools until the first real push lands.
 
+### Review changes before you refresh a chat
+
+If you own the chat and have permission to run commands in its workspace, you can review changes to pinned instruction files and `SKILL.md` files.
+Use an interactive terminal when you want to apply a review.
+
+```sh
+coder exp chat context review <chat-id>
+```
+
+Replace `<chat-id>` with the chat's ID.
+The preview shows additions, removals, and edits as plain text with escaped control characters and line endings.
+It includes the original text of changed files, so run it in a terminal you trust.
+The review covers instruction files and `SKILL.md` metadata and contents.
+MCP settings and supporting skill files are outside the review.
+
+To refresh the chat using the displayed changes, run:
+
+```sh
+coder exp chat context review <chat-id> --apply
+```
+
+Confirm with `yes` at the interactive prompt.
+Press Enter to decline.
+If the pinned or candidate context changed during the review, run the command again to review the current versions.
+If the agent hasn't reported a complete snapshot, wait for the workspace agent to report one before applying.
+The chat uses the refreshed instructions and skills on its next turn.
+
+For a direct refresh, select **Refresh context** or run `coder exp chat context refresh <chat-id>`.
+
 ### Where the agent looks
 
 Each scan location is a scan root.
