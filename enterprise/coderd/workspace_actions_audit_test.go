@@ -1,6 +1,7 @@
 package coderd_test
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"testing"
@@ -37,10 +38,9 @@ func TestWorkspaceActionsAudit(t *testing.T) {
 			Features: license.Features{codersdk.FeatureAuditLog: 1},
 		},
 	})
-	ctx := testutil.Context(t, testutil.WaitMedium)
 	workspace := database.WorkspaceTable{OrganizationID: owner.OrganizationID, OwnerID: owner.UserID}
 
-	find := func(t *testing.T, id uuid.UUID, resource codersdk.ResourceType, action codersdk.AuditAction) codersdk.AuditLog {
+	find := func(ctx context.Context, t *testing.T, id uuid.UUID, resource codersdk.ResourceType, action codersdk.AuditAction) codersdk.AuditLog {
 		t.Helper()
 		logs, err := client.AuditLogs(ctx, codersdk.AuditLogsRequest{
 			SearchQuery: fmt.Sprintf("resource_id:%s username:%s action:%s resource_type:%s", id, coderdtest.FirstUserParams.Username, action, resource),
@@ -56,6 +56,9 @@ func TestWorkspaceActionsAudit(t *testing.T) {
 
 	t.Run("PortShare", func(t *testing.T) {
 		t.Parallel()
+		// Each parallel subtest gets its own context so that time spent
+		// waiting to run does not count against its deadline.
+		ctx := testutil.Context(t, testutil.WaitLong)
 
 		r := dbfake.WorkspaceBuild(t, db, workspace).WithAgent().Do()
 		req := codersdk.UpsertWorkspaceAgentPortShareRequest{
@@ -83,7 +86,7 @@ func TestWorkspaceActionsAudit(t *testing.T) {
 			{codersdk.AuditActionWrite, updated},
 			{codersdk.AuditActionDelete, updated},
 		} {
-			log := find(t, r.Workspace.ID, codersdk.ResourceTypeWorkspaceAgentPortShare, tc.action)
+			log := find(ctx, t, r.Workspace.ID, codersdk.ResourceTypeWorkspaceAgentPortShare, tc.action)
 			require.Equal(t, fmt.Sprintf("/@%s/%s", coderdtest.FirstUserParams.Username, r.Workspace.Name), log.ResourceLink)
 			var fields struct {
 				codersdk.WorkspaceAgentPortShare
@@ -101,6 +104,7 @@ func TestWorkspaceActionsAudit(t *testing.T) {
 
 	t.Run("CancelBuild", func(t *testing.T) {
 		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
 
 		r := dbfake.WorkspaceBuild(t, db, workspace).Pending().Do()
 		secret := dbgen.WorkspaceSecret(t, db, database.WorkspaceSecret{
@@ -109,7 +113,7 @@ func TestWorkspaceActionsAudit(t *testing.T) {
 		})
 		err := client.CancelWorkspaceBuild(ctx, r.Build.ID, codersdk.CancelWorkspaceBuildParams{})
 		require.NoError(t, err)
-		log := find(t, r.Build.ID, codersdk.ResourceTypeWorkspaceBuild, codersdk.AuditActionCancel)
+		log := find(ctx, t, r.Build.ID, codersdk.ResourceTypeWorkspaceBuild, codersdk.AuditActionCancel)
 		require.NotEmpty(t, log.ResourceLink)
 		var fields coderaudit.AdditionalFields
 		require.NoError(t, json.Unmarshal(log.AdditionalFields, &fields))
