@@ -3333,7 +3333,7 @@ type ChatContextReview struct {
 }
 
 // ChatContextReviewChange contains the original and candidate versions of one
-// resource. A nil side denotes an addition or removal.
+// resource. Additions omit before and removals omit after.
 type ChatContextReviewChange struct {
 	Before *ChatContextReviewResource `json:"before,omitempty"`
 	After  *ChatContextReviewResource `json:"after,omitempty"`
