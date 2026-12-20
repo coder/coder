@@ -158,11 +158,12 @@ describe("UserCompactionThresholdSettings", () => {
 		},
 	);
 
-	it.each(["cancel", "revert", "reset"])(
-		"stops warning after %s removes the last change",
+	it.each(["cancel", "revert", "save", "reset"])(
+		"stops warning when %s clears the last draft after a failed refresh",
 		async (action) => {
-			const { user, router, onResetThreshold } = setup({
+			const { user, router, onSaveThreshold, onResetThreshold } = setup({
 				thresholds: [{ model_config_id: "model-1", threshold_percent: 90 }],
+				thresholdsError: new Error("Failed to refresh thresholds"),
 			});
 			const first = rowFor("First model");
 			const input = first.getByRole("textbox");
@@ -173,6 +174,10 @@ describe("UserCompactionThresholdSettings", () => {
 				await user.click(first.getByRole("button", { name: /^Cancel/ }));
 			} else if (action === "revert") {
 				await user.type(input, "90");
+			} else if (action === "save") {
+				await user.type(input, "45");
+				await user.click(first.getByRole("button", { name: /^Save/ }));
+				expect(onSaveThreshold).toHaveBeenCalledExactlyOnceWith("model-1", 45);
 			} else {
 				await user.click(first.getByRole("button", { name: /Reset/ }));
 				expect(onResetThreshold).toHaveBeenCalledExactlyOnceWith("model-1");

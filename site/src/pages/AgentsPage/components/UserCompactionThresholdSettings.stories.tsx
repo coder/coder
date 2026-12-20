@@ -520,6 +520,13 @@ export const ErrorState: Story = {
 	},
 };
 
+export const ThresholdRefreshError: Story = {
+	args: {
+		...WithOverrides.args,
+		thresholdsError: new Error("Failed to refresh thresholds"),
+	},
+};
+
 export const ModelLoadErrorWhileLoading: Story = {
 	args: {
 		...catalogFor([]),

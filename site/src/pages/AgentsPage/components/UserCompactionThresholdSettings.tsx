@@ -639,13 +639,13 @@ export const UserCompactionThresholdSettings: React.FC<
 		),
 	);
 	const isTableLoading = isThresholdsLoading || isLoadingModels;
+	const hasEnabledModels = enabledModels.length > 0;
 	const showRows =
-		!isTableLoading && !thresholdsError && enabledModels.length > 0;
-	// A failed load is the alert above the table. The in-table empty state is
-	// only for a successful load with no enabled models.
+		!isTableLoading && thresholds !== undefined && hasEnabledModels;
+	// A failed refresh can leave confirmed thresholds in the cache. Keep those
+	// rows editable, but never present a load error as an empty model list.
 	const blockingError =
-		Boolean(thresholdsError) ||
-		(!isLoadingModels && Boolean(modelsError) && enabledModels.length === 0);
+		!isTableLoading && !showRows && Boolean(thresholdsError || modelsError);
 
 	return (
 		<div className="flex flex-col gap-4">
@@ -708,7 +708,7 @@ export const UserCompactionThresholdSettings: React.FC<
 					<TableBody>
 						{isTableLoading ? (
 							<TableLoader />
-						) : enabledModels.length === 0 ? (
+						) : !hasEnabledModels ? (
 							<TableEmpty
 								message="No enabled chat models"
 								description="An administrator must configure chat models before compaction thresholds can be set."
