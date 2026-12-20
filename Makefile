@@ -947,8 +947,8 @@ lint/architecture:
 .PHONY: lint/architecture
 
 lint/agents:
-	./scripts/check_agents_structure.sh
 	go run ./scripts/agentfilecheck
+	./scripts/check_agents_structure.sh
 .PHONY: lint/agents
 
 lint/helm:

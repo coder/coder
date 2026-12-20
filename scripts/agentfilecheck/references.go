@@ -48,7 +48,8 @@ func referenced(t *tree, notices report) map[string]bool {
 				continue
 			}
 			ref := strings.TrimRight(match[2], ",:;)")
-			if !strings.Contains(ref, "/") && ref != "package.json" && ref != "AGENTS.local.md" {
+			// Ignore bare mentions but follow sibling files such as @guide.md.
+			if !strings.Contains(ref, "/") && path.Ext(ref) == "" {
 				continue
 			}
 			name := path.Join(path.Dir(item.name), ref)
