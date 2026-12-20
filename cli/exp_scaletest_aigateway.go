@@ -183,6 +183,7 @@ Examples:
 			_, _ = fmt.Fprintln(inv.Stderr, "\nRunning AI Gateway scaletest...")
 			testCtx, testCancel := timeoutStrategy.toContext(ctx)
 			defer testCancel()
+			th.SetProgressWriter(inv.Stderr)
 			err = th.Run(testCtx)
 			if err != nil {
 				return xerrors.Errorf("run test harness (harness failure, not a test failure): %w", err)

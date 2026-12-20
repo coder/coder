@@ -11,6 +11,24 @@ const mockMultiProviderSession = {
 	providers: ["anthropic", "openai", "copilot"],
 };
 
+const mockUnmonitoredSession = { ...MockSession, network_calls: undefined };
+
+const mockUnmonitoredLoginSession = {
+	...mockUnmonitoredSession,
+	last_prompt: "Fix the login bug",
+};
+
+const mockUnmonitoredNotesSession = {
+	...mockUnmonitoredSession,
+	last_prompt: "Write release notes",
+};
+
+const mockUnmonitoredPromptlessSession = {
+	...mockUnmonitoredSession,
+	last_prompt: undefined,
+	last_active_at: "2026-08-12T12:00:00Z",
+};
+
 const renderMultiProviderRow = () => {
 	const onClick = vi.fn();
 	renderComponent(
@@ -58,5 +76,46 @@ describe("last prompt tooltip inside the clickable session row", () => {
 		await user.hover(screen.getByText(MockSession.last_prompt ?? ""));
 		await user.click(await screen.findByRole("tooltip"));
 		expect(onClick).not.toHaveBeenCalled();
+	});
+});
+
+describe("network monitoring info buttons in a list of sessions", () => {
+	it("names each button after its session's prompt", () => {
+		renderComponent(
+			<Table>
+				<TableBody>
+					<ListSessionsRow session={mockUnmonitoredLoginSession} />
+					<ListSessionsRow session={mockUnmonitoredNotesSession} />
+				</TableBody>
+			</Table>,
+		);
+
+		const [first, second] = screen.getAllByRole("button", {
+			name: /^About network monitoring/,
+		});
+		expect(first).toHaveAccessibleName(
+			"About network monitoring for prompt: Fix the login bug",
+		);
+		expect(second).toHaveAccessibleName(
+			"About network monitoring for prompt: Write release notes",
+		);
+	});
+
+	it("names a prompt-less session's button after its last activity", () => {
+		renderComponent(
+			<Table>
+				<TableBody>
+					<ListSessionsRow session={mockUnmonitoredPromptlessSession} />
+				</TableBody>
+			</Table>,
+		);
+
+		expect(
+			screen.getByRole("button", { name: /^About network monitoring/ }),
+		).toHaveAccessibleName(
+			expect.stringMatching(
+				/^About network monitoring for session last active \w{3} \d{1,2}, 2026 \d{1,2}:\d{2} [AP]M$/,
+			),
+		);
 	});
 });

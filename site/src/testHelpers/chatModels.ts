@@ -1,6 +1,7 @@
 import type {
 	AIModelPrice,
 	ChatModel,
+	ChatModelOverridesResponse,
 	ChatModelProviderDescriptor,
 	ChatPersonalModelOverride,
 	ChatProviderConfig,
@@ -32,6 +33,13 @@ export const MockCompactionChatModel: ChatModel = {
 	display_name: "Compact Mini",
 	context_limit: 20_000,
 	compression_threshold: 50,
+};
+
+/** Organization override pointing at the shared compaction model. */
+export const MockCompactionOverrides: ChatModelOverridesResponse = {
+	overrides: [
+		{ context: "compaction", model_config_id: MockCompactionChatModel.id },
+	],
 };
 
 export const MockComputerUseChatModel: ChatModel = {

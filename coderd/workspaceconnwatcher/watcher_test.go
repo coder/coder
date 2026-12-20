@@ -531,6 +531,117 @@ func TestWatcher_DisconnectWithPendingEvent(t *testing.T) {
 	})
 }
 
+// TestWatcher_UnhandledEventsDoNotBlock verifies that workspace events the
+// watcher does not act on, such as periodic stats updates, neither block
+// pubsub delivery nor delay a later state change while the watcher is busy.
+func TestWatcher_UnhandledEventsDoNotBlock(t *testing.T) {
+	t.Parallel()
+
+	ctx := testutil.Context(t, testutil.WaitShort)
+	logger := testutil.Logger(t)
+	h := newHarness(ctx, t, logger)
+
+	buildRow := func(status database.ProvisionerJobStatus) database.GetLatestWorkspaceBuildWithStatusByWorkspaceIDRow {
+		return database.GetLatestWorkspaceBuildWithStatusByWorkspaceIDRow{
+			Transition:  database.WorkspaceTransitionStop,
+			BuildNumber: 1,
+			JobStatus:   status,
+			WorkspaceTable: database.WorkspaceTable{
+				ID:             h.workspace.ID,
+				OwnerID:        userID,
+				OrganizationID: orgID,
+			},
+		}
+	}
+
+	// Hold the watcher inside its initial build query so it cannot drain the
+	// event channel while events are published.
+	entered := make(chan struct{})
+	release := make(chan struct{})
+	releaseOnce := sync.OnceFunc(func() { close(release) })
+	defer releaseOnce()
+	build0 := h.db.EXPECT().GetLatestWorkspaceBuildWithStatusByWorkspaceID(gomock.Any(), h.workspace.ID).
+		Times(1).
+		DoAndReturn(func(ctx context.Context, _ uuid.UUID) (database.GetLatestWorkspaceBuildWithStatusByWorkspaceIDRow, error) {
+			close(entered)
+			select {
+			case <-release:
+			case <-ctx.Done():
+				return database.GetLatestWorkspaceBuildWithStatusByWorkspaceIDRow{}, ctx.Err()
+			}
+			return buildRow(database.ProvisionerJobStatusRunning), nil
+		})
+	h.db.EXPECT().GetLatestWorkspaceBuildWithStatusByWorkspaceID(gomock.Any(), h.workspace.ID).
+		After(build0).
+		Times(1).
+		Return(buildRow(database.ProvisionerJobStatusSucceeded), nil)
+
+	dec, err := h.Dial(ctx, "wss://local.test/")
+	require.NoError(t, err)
+	defer func() {
+		_ = dec.Close()
+	}()
+	events := dec.Chan()
+	testutil.TryReceive(ctx, t, entered)
+
+	publish := func(kind wspubsub.WorkspaceEventKind) error {
+		msg, err := json.Marshal(wspubsub.WorkspaceEvent{
+			Kind:        kind,
+			WorkspaceID: h.workspace.ID,
+			AgentID:     &agentID,
+		})
+		if err != nil {
+			return err
+		}
+		return h.pub.Publish(wspubsub.WorkspaceEventChannel(h.workspace.OwnerID), msg)
+	}
+
+	// The in-memory pubsub returns from Publish only after the listener
+	// returns, so these publishes complete only if the watcher drops events
+	// instead of waiting for room in its event channel.
+	unhandled := []wspubsub.WorkspaceEventKind{
+		wspubsub.WorkspaceEventKindStatsUpdate,
+		wspubsub.WorkspaceEventKindMetadataUpdate,
+		wspubsub.WorkspaceEventKindAppHealthUpdate,
+		wspubsub.WorkspaceEventKindAgentConnectionUpdate,
+		wspubsub.WorkspaceEventKindAgentFirstLogs,
+		wspubsub.WorkspaceEventKindAgentLogsOverflow,
+		wspubsub.WorkspaceEventKindAgentTimeout,
+		wspubsub.WorkspaceEventKindAgentAppStatusUpdate,
+	}
+	published := make(chan error, 1)
+	go func() {
+		for _, kind := range unhandled {
+			if err := publish(kind); err != nil {
+				published <- err
+				return
+			}
+		}
+		published <- nil
+	}()
+	require.NoError(t, testutil.TryReceive(ctx, t, published))
+
+	// A state change published while the watcher is still busy must be kept
+	// and handled once the watcher is free.
+	require.NoError(t, publish(wspubsub.WorkspaceEventKindStateChange))
+	releaseOnce()
+
+	e0 := testutil.RequireReceive(ctx, t, events)
+	require.Equal(t, workspacesdk.ConnectionWatchEvent{
+		BuildUpdate: &workspacesdk.BuildUpdate{
+			Transition: codersdk.WorkspaceTransitionStop,
+			JobStatus:  codersdk.ProvisionerJobRunning,
+		},
+	}, e0)
+	e1 := testutil.RequireReceive(ctx, t, events)
+	require.Equal(t, workspacesdk.ConnectionWatchEvent{
+		BuildUpdate: &workspacesdk.BuildUpdate{
+			Transition: codersdk.WorkspaceTransitionStop,
+			JobStatus:  codersdk.ProvisionerJobSucceeded,
+		},
+	}, e1)
+}
+
 func TestWatcher_ClosedBeforeDial(t *testing.T) {
 	t.Parallel()
 
