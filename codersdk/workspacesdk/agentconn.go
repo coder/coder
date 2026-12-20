@@ -1190,9 +1190,9 @@ func (c *agentConn) LS(ctx context.Context, path string, req LSRequest) (LSRespo
 	ctx, span := tracing.StartSpan(ctx)
 	defer span.End()
 
-	res, err := c.apiRequestWithOptions(ctx, http.MethodPost, agentAPIPath("/api/v0/list-directory", neturl.Values{
+	res, err := c.apiRequest(ctx, http.MethodPost, agentAPIPath("/api/v0/list-directory", neturl.Values{
 		"path": []string{path},
-	}), req, agentRequestOptions{maxResponseValues: lsResponseMaxValues})
+	}), req)
 	if err != nil {
 		return LSResponse{}, xerrors.Errorf("do request: %w", err)
 	}
@@ -1686,15 +1686,23 @@ func (c *agentConn) ContextConfig(ctx context.Context) (ContextConfigResponse, e
 	return resp, decodeAgentJSON(res, &resp)
 }
 
+// callMCPToolMaxValues bounds the JSON values in a CallMCPTool response.
+// coderd decodes the MCP result again into the MCP SDK's CallToolResult,
+// which builds a map for every _meta object. A result of
+// {"type":"text","_meta":{}} blocks peaks there at about 1.8 KiB of heap
+// per value, so this budget keeps that decode near 230 MiB.
+const callMCPToolMaxValues = 128 << 10
+
 // CallMCPTool proxies a tool call to an MCP server running in
 // the workspace.
 func (c *agentConn) CallMCPTool(ctx context.Context, req CallMCPToolRequest) (CallMCPToolResponse, error) {
 	ctx, span := tracing.StartSpan(ctx)
 	defer span.End()
-	// Allow room for base64 media. decodeAgentJSON bounds the values in
-	// the whole body, including result.structuredContent and _meta.
+	// Allow room for base64 media. The value budget counts the whole
+	// body, including result.structuredContent and _meta.
 	res, err := c.apiRequestWithOptions(ctx, http.MethodPost, "/api/v0/mcp/call-tool", req, agentRequestOptions{
-		maxResponseBytes: 64 << 20,
+		maxResponseBytes:  64 << 20,
+		maxResponseValues: callMCPToolMaxValues,
 	})
 	if err != nil {
 		return CallMCPToolResponse{}, xerrors.Errorf("do request: %w", err)
@@ -1807,8 +1815,8 @@ type agentRequestOptions struct {
 	// maxResponseBytes bounds the response body. Zero means
 	// agentResponseMaxBytes.
 	maxResponseBytes int64
-	// maxResponseValues bounds the JSON values decodeAgentJSON accepts.
-	// Zero means agentResponseMaxValues.
+	// maxResponseValues, if positive, lowers the JSON value budget that
+	// decodeAgentJSON derives from the decoded type.
 	maxResponseValues int
 }
 
@@ -1818,14 +1826,6 @@ func (o agentRequestOptions) responseLimit() int64 {
 		return agentResponseMaxBytes
 	}
 	return o.maxResponseBytes
-}
-
-// valueLimit returns the JSON value budget for the request.
-func (o agentRequestOptions) valueLimit() int {
-	if o.maxResponseValues <= 0 {
-		return agentResponseMaxValues
-	}
-	return o.maxResponseValues
 }
 
 // apiRequestWithOptions makes a request to the workspace agent's HTTP API
@@ -1881,7 +1881,7 @@ func (c *agentConn) apiRequestWithOptions(ctx context.Context, method, path stri
 		return nil, err
 	}
 	limited := newLimitedResponseBody(res.Body, opts.responseLimit())
-	limited.maxValues = opts.valueLimit()
+	limited.maxValues = opts.maxResponseValues
 	res.Body = limited
 	return res, nil
 }
@@ -1897,32 +1897,6 @@ const (
 	// agentErrorResponseMaxBytes bounds agent error bodies, which only
 	// carry a short codersdk.Response.
 	agentErrorResponseMaxBytes int64 = 64 << 10
-
-	// agentResponseMaxValues bounds the JSON values in an agent response
-	// body. A byte limit alone does not bound decoded memory: each value
-	// costs a Go allocation that is far larger than its JSON text, so a
-	// 32 MiB body of "{}," decodes to about 1.5 GiB and a 64 MiB MCP
-	// result of "[]," to about 5 GiB. The costliest shape measured,
-	// "[]," in an MCP result, peaks at about 220 bytes of heap per value,
-	// so this budget keeps the worst case near 220 MiB per response.
-	// Legitimate responses other than LS (ports, processes, containers,
-	// MCP results meant for a model) hold far fewer values.
-	agentResponseMaxValues = 1 << 20
-	// lsResponseMaxValues lets LS return every listing that fits in
-	// agentResponseMaxBytes. Each entry holds four values (the object
-	// and its three fields) in at least len(lsMinEntry) bytes, and 4,096
-	// more values cover the response's own fields and path components.
-	// LS decodes into a fixed struct, so its worst case, a body of empty
-	// entries, peaks near 300 MiB.
-	lsResponseMaxValues = 4*int(agentResponseMaxBytes)/len(lsMinEntry) + 4096
-	// lsMinEntry is the shortest realistic directory entry.
-	lsMinEntry = `{"name":"a","absolute_path_string":"/a","is_dir":true},`
-	// agentResponseMaxDepth bounds array and object nesting in an agent
-	// response. Agent response types nest a few levels, and the rest
-	// leaves room for MCP structured results. It keeps recursive
-	// consumers of decoded values, such as model provider encoders, far
-	// from encoding/json's own limit of 10,000.
-	agentResponseMaxDepth = 128
 )
 
 // readAgentError is codersdk.ReadBodyAsError with a bounded body read.
@@ -1950,12 +1924,13 @@ type limitedResponseBody struct {
 	io.ReadCloser
 	remaining int64
 	limit     int64
-	// maxValues is the JSON value budget decodeAgentJSON applies.
+	// maxValues, if positive, lowers the JSON value budget that
+	// decodeAgentJSON derives from the decoded type.
 	maxValues int
 }
 
 func newLimitedResponseBody(body io.ReadCloser, limit int64) *limitedResponseBody {
-	return &limitedResponseBody{ReadCloser: body, remaining: limit, limit: limit, maxValues: agentResponseMaxValues}
+	return &limitedResponseBody{ReadCloser: body, remaining: limit, limit: limit}
 }
 
 func (b *limitedResponseBody) Read(p []byte) (int, error) {
@@ -1977,107 +1952,6 @@ func (b *limitedResponseBody) Read(p []byte) (int, error) {
 
 func (b *limitedResponseBody) exceeded() error {
 	return xerrors.Errorf("workspace agent response exceeds %d bytes", b.limit)
-}
-
-// decodeAgentJSON decodes an agent-direct HTTP response body. Agent
-// endpoints are served by the workspace agent over tailnet, not the
-// Coder control plane, so no reverse proxy or SSO portal can intercept
-// the response and codersdk.ReadBodyAsJSON's proxy/SSO-oriented error
-// guidance would be misleading here.
-//
-// Workspace code can impersonate the agent API, so the body is read
-// within its byte limit and checked against its JSON value budget and
-// agentResponseMaxDepth before any Go value is decoded. The buffer
-// grows only as bytes arrive, whatever Content-Length declares. As
-// with json.Decoder, only the first JSON value in the body is decoded.
-//
-//nolint:gocritic // See doc comment.
-func decodeAgentJSON(res *http.Response, v any) error {
-	body, ok := res.Body.(*limitedResponseBody)
-	if !ok {
-		body = newLimitedResponseBody(res.Body, agentResponseMaxBytes)
-	}
-	var buf bytes.Buffer
-	if _, err := buf.ReadFrom(body); err != nil {
-		return err
-	}
-	data := buf.Bytes()
-	n, err := scanAgentJSON(data, body.maxValues, agentResponseMaxDepth)
-	if err != nil {
-		return err
-	}
-	return json.Unmarshal(data[:n], v)
-}
-
-// scanAgentJSON returns the length of the first JSON value in data, or
-// an error once that value holds more than maxValues values or nests
-// arrays and objects deeper than maxDepth. Every object, array, string,
-// number, true, false, and null counts as one value; object keys do
-// not. The scan does not allocate.
-//
-// The scan does not validate data. json.Unmarshal checks the syntax of
-// the returned value before it decodes any of it, and the count is exact
-// for valid JSON, so invalid JSON that the scan miscounts fails to
-// decode.
-func scanAgentJSON(data []byte, maxValues, maxDepth int) (int, error) {
-	values, depth := 0, 0
-	for i := 0; i < len(data); i++ {
-		switch data[i] {
-		case ' ', '\t', '\n', '\r', ',', ':':
-			continue
-		case '}', ']':
-			depth--
-			if depth == 0 {
-				return i + 1, nil
-			}
-			continue
-		case '{', '[':
-			depth++
-			if depth > maxDepth {
-				return 0, xerrors.Errorf("workspace agent response exceeds JSON nesting depth %d", maxDepth)
-			}
-		case '"':
-			for i++; i < len(data) && data[i] != '"'; i++ {
-				if data[i] == '\\' {
-					i++
-				}
-			}
-			// A string followed by a colon is an object key.
-			j := i + 1
-			for j < len(data) && isJSONSpace(data[j]) {
-				j++
-			}
-			if j < len(data) && data[j] == ':' {
-				i = j
-				continue
-			}
-		default:
-			// A number or literal ends at the next structural byte.
-			for i+1 < len(data) && !isJSONStructural(data[i+1]) {
-				i++
-			}
-		}
-		values++
-		if values > maxValues {
-			return 0, xerrors.Errorf("workspace agent response exceeds %d JSON values", maxValues)
-		}
-		if depth == 0 {
-			return min(i+1, len(data)), nil
-		}
-	}
-	return len(data), nil
-}
-
-func isJSONSpace(c byte) bool {
-	return c == ' ' || c == '\t' || c == '\n' || c == '\r'
-}
-
-func isJSONStructural(c byte) bool {
-	switch c {
-	case ' ', '\t', '\n', '\r', ',', ':', '[', ']', '{', '}', '"':
-		return true
-	}
-	return false
 }
 
 // apiClient returns an HTTP client that can be used to make
