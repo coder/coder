@@ -2,11 +2,15 @@ package workspacesdk
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"io"
 	"math"
+	"math/rand/v2"
 	"net"
 	"net/http"
 	neturl "net/url"
+	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -125,6 +129,148 @@ func TestDecodeAgentJSONLimit(t *testing.T) {
 		err := decodeAgentJSON(&http.Response{Body: body}, &struct{}{})
 		require.ErrorContains(t, err, "workspace agent response exceeds 1024 bytes")
 		require.EqualValues(t, 1025, src.read)
+	}
+}
+
+// TestScanAgentJSON compares scanAgentJSON with the values and depth
+// that json.Decoder tokens report.
+func TestScanAgentJSON(t *testing.T) {
+	t.Parallel()
+
+	docs := []string{
+		`null`, `0`, `-1.5e+10`, `"x"`, `true`, `[]`, `{}`, " \n[ ] \n",
+		`{"a":1,"b":[true,false,null],"c":{"d":"e"}}`,
+		`{"k:ey" : "va\"l:ue", "\\":"\\\\", "u":"\u00e9\u2028é", "s" :[ "a" , "b:" ], "\"":"\":"}`,
+		`[[[[]]],[{}],{"x":[{"y":[1,2.5,-3e-2]}]}]`,
+		`["a\\", ":", {"\\\"":":"}]`,
+	}
+	rng := rand.New(rand.NewPCG(1, 2)) //nolint:gosec // Deterministic test data.
+	for range 200 {
+		v := randomJSON(rng, 6)
+		data, err := json.Marshal(v)
+		require.NoError(t, err)
+		indented, err := json.MarshalIndent(v, "", "  ")
+		require.NoError(t, err)
+		docs = append(docs, string(data), string(indented))
+	}
+	for _, doc := range docs {
+		values, depth := tokenJSONBudget(t, doc)
+		data := []byte(doc)
+		n, err := scanAgentJSON(data, values, depth)
+		require.NoError(t, err, doc)
+		require.Empty(t, strings.TrimSpace(doc[n:]), doc)
+		_, err = scanAgentJSON(data, values-1, depth)
+		require.ErrorContains(t, err, "JSON values", doc)
+		if depth > 0 {
+			_, err = scanAgentJSON(data, values, depth-1)
+			require.ErrorContains(t, err, "nesting depth", doc)
+		}
+	}
+
+	// Only the first value counts, since only it is decoded.
+	for doc, want := range map[string]int{
+		`{"a":[1,2]} [3,4,5]`: len(`{"a":[1,2]}`),
+		` 12 [3,4,5]`:         len(` 12`),
+		`"a\"" [3,4,5]`:       len(`"a\""`),
+	} {
+		n, err := scanAgentJSON([]byte(doc), 4, 2)
+		require.NoError(t, err, doc)
+		require.Equal(t, want, n, doc)
+	}
+}
+
+// tokenJSONBudget counts the values, not including object keys, and the
+// nesting depth of doc from json.Decoder tokens.
+func tokenJSONBudget(t *testing.T, doc string) (values, depth int) {
+	t.Helper()
+
+	dec := json.NewDecoder(strings.NewReader(doc))
+	var objects []bool
+	expectKey := false
+	for {
+		tok, err := dec.Token()
+		if errors.Is(err, io.EOF) {
+			return values, depth
+		}
+		require.NoError(t, err, doc)
+		if _, ok := tok.(string); ok && expectKey {
+			expectKey = false
+			continue
+		}
+		switch tok {
+		case json.Delim('{'), json.Delim('['):
+			values++
+			objects = append(objects, tok == json.Delim('{'))
+			depth = max(depth, len(objects))
+		case json.Delim('}'), json.Delim(']'):
+			objects = objects[:len(objects)-1]
+		default:
+			values++
+		}
+		expectKey = len(objects) > 0 && objects[len(objects)-1] && tok != json.Delim('[')
+	}
+}
+
+func randomJSON(rng *rand.Rand, depth int) any {
+	kinds := 8
+	if depth == 0 {
+		kinds = 5
+	}
+	switch rng.IntN(kinds) {
+	case 0:
+		return nil
+	case 1:
+		return rng.IntN(2) == 0
+	case 2:
+		return rng.NormFloat64() * 1e6
+	case 3, 4:
+		return randomJSONString(rng)
+	case 5, 6:
+		object := map[string]any{}
+		for range rng.IntN(5) {
+			object[randomJSONString(rng)] = randomJSON(rng, depth-1)
+		}
+		return object
+	default:
+		array := make([]any, rng.IntN(5))
+		for i := range array {
+			array[i] = randomJSON(rng, depth-1)
+		}
+		return array
+	}
+}
+
+func randomJSONString(rng *rand.Rand) string {
+	chars := []rune("ab:\"\\,{}[] é\n\t\u2028")
+	s := make([]rune, rng.IntN(6))
+	for i := range s {
+		s[i] = chars[rng.IntN(len(chars))]
+	}
+	return string(s)
+}
+
+// TestLSResponseMaxValues checks that LS accepts every listing of
+// realistic entries that fits in agentResponseMaxBytes, which the
+// default value budget would reject.
+func TestLSResponseMaxValues(t *testing.T) {
+	t.Parallel()
+
+	// A path at PATH_MAX has at most 2,048 components.
+	path := strings.Repeat("/a", 2048)
+	prefix := `{"absolute_path":[` + strings.Repeat(`"a",`, 2047) + `"a"],"absolute_path_string":"` + path + `","contents":[`
+	for _, entry := range []string{
+		lsMinEntry,
+		`{"name":"a","absolute_path_string":"/a","is_dir":false},`,
+	} {
+		n := (int(agentResponseMaxBytes) - len(prefix) - len(`]}`)) / len(entry)
+		body := []byte(prefix + strings.TrimSuffix(strings.Repeat(entry, n), ",") + `]}`)
+		require.LessOrEqual(t, len(body), int(agentResponseMaxBytes))
+		require.True(t, json.Valid(body))
+		n, err := scanAgentJSON(body, lsResponseMaxValues, agentResponseMaxDepth)
+		require.NoError(t, err)
+		require.Equal(t, len(body), n)
+		_, err = scanAgentJSON(body, agentResponseMaxValues, agentResponseMaxDepth)
+		require.ErrorContains(t, err, "JSON values")
 	}
 }
 

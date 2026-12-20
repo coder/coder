@@ -384,49 +384,100 @@ func TestAgentConnBoundsResponseBodies(t *testing.T) {
 	// keeps the transfer small and trailing spaces keep decoder memory low.
 	paddedJSON := func(mib int, value string) http.HandlerFunc {
 		return func(w http.ResponseWriter, _ *http.Request) {
+			pad := mib<<20 - len(value)
+			if !assert.GreaterOrEqual(t, pad, 0) {
+				return
+			}
 			w.Header().Set("Content-Encoding", "gzip")
 			gz, err := gzip.NewWriterLevel(w, gzip.BestSpeed)
 			if !assert.NoError(t, err) {
 				return
 			}
-			block := []byte(strings.Repeat(" ", 1<<20))
-			copy(block, value)
-			for i := range mib {
-				if _, err := gz.Write(block); err != nil {
+			if _, err := io.WriteString(gz, value); err != nil {
+				return
+			}
+			spaces := strings.Repeat(" ", 1<<20)
+			for pad > 0 {
+				n := min(pad, len(spaces))
+				if _, err := io.WriteString(gz, spaces[:n]); err != nil {
 					return
 				}
-				if i == 0 {
-					block = []byte(strings.Repeat(" ", 1<<20))
-				}
+				pad -= n
 			}
 			assert.NoError(t, gz.Close())
 		}
 	}
+	// The JSON value budgets in workspacesdk. LS allows four values per
+	// shortest realistic entry within 32 MiB, plus 4,096.
+	const (
+		maxValues   = 1 << 20
+		lsMaxValues = 4*(32<<20)/len(`{"name":"a","absolute_path_string":"/a","is_dir":true},`) + 4096
+		maxDepth    = 128
+	)
+	// repeatJSON joins n copies of item with commas between prefix and
+	// suffix.
+	repeatJSON := func(prefix, item string, n int, suffix string) string {
+		return prefix + strings.TrimSuffix(strings.Repeat(item+",", n), ",") + suffix
+	}
+	// nestJSON nests n arrays between prefix and suffix.
+	nestJSON := func(prefix string, n int, suffix string) string {
+		return prefix + strings.Repeat("[", n) + strings.Repeat("]", n) + suffix
+	}
 	mux.HandleFunc("/api/v0/list-directory", func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Query().Get("path") {
 		case "/many":
-			_, _ = io.WriteString(w, `{"contents":[`+strings.Repeat(`{},`, 250_000)+`{}]}`)
+			_, _ = io.WriteString(w, repeatJSON(`{"contents":[`, `{}`, lsMaxValues, `]}`))
 		case "/deep":
-			_, _ = io.WriteString(w, `{"absolute_path":[`+strings.Repeat(`"",`, 4096)+`""]}`)
+			_, _ = io.WriteString(w, nestJSON(`{"absolute_path":`, maxDepth, `}`))
 		default:
-			paddedJSON(128, `{"absolute_path":["home"],"contents":[`+strings.Repeat(`{},`, 249_999)+`{"name":"last"}]}`)(w, r)
+			// A directory of short names that the 32 MiB limit has always
+			// accepted, with more entries than the default value budget
+			// allows.
+			var body strings.Builder
+			_, _ = body.WriteString(`{"absolute_path":["home","coder","cache"],"absolute_path_string":"/home/coder/cache","contents":[`)
+			for i := range 300_000 {
+				if i > 0 {
+					_, _ = body.WriteString(",")
+				}
+				_, _ = fmt.Fprintf(&body, `{"name":"f%06d.txt","absolute_path_string":"/home/coder/cache/f%06d.txt","is_dir":false}`, i, i)
+			}
+			_, _ = body.WriteString(`]}`)
+			paddedJSON(32, body.String())(w, r)
 		}
 	})
 	mux.HandleFunc("/api/v0/read-file-lines", paddedJSON(64, `{}`))
+	var portsBody atomic.Pointer[string]
+	mux.HandleFunc("/api/v0/listening-ports", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, *portsBody.Load())
+	})
 	mux.HandleFunc("/api/v0/mcp/call-tool", func(w http.ResponseWriter, r *http.Request) {
 		var req workspacesdk.CallMCPToolRequest
 		if !assert.NoError(t, json.NewDecoder(r.Body).Decode(&req)) {
 			return
 		}
-		if req.ToolName == "" {
+		switch req.ToolName {
+		case "":
 			paddedJSON(64, `{"content":[`+strings.Repeat(`{},`, 16_383)+`{"text":"last"}]}`)(w, r)
-			return
+		case "null-content":
+			// The agent leaves content null when IncludeResult is set.
+			_, _ = io.WriteString(w, `{"content":null,"is_error":true,"result":{"content":[{"type":"text","text":"ok"}]}}`)
+		case "content":
+			_, _ = io.WriteString(w, repeatJSON(`{"content":[`, `{}`, maxValues, `]}`))
+		case "structured":
+			_, _ = io.WriteString(w, repeatJSON(`{"content":null,"result":{"content":[],"structuredContent":[`, `[]`, maxValues, `]}}`))
+		case "meta":
+			_, _ = io.WriteString(w, repeatJSON(`{"content":null,"result":{"content":[],"_meta":{"k":[`, `{}`, maxValues, `]}}}`))
+		case "nested":
+			// Each nested block holds two values.
+			_, _ = io.WriteString(w, repeatJSON(`{"content":null,"result":{"content":[{"type":"tool_result","toolUseId":"x","content":[`, `{"type":"text"}`, maxValues/2, `]}]}}`))
+		case "deep":
+			// The response and result objects are two levels.
+			_, _ = io.WriteString(w, nestJSON(`{"content":null,"result":{"content":[],"structuredContent":`, maxDepth-2, `}}`))
+		case "deeper":
+			_, _ = io.WriteString(w, nestJSON(`{"content":null,"result":{"content":[],"structuredContent":`, maxDepth-1, `}}`))
+		default:
+			t.Errorf("unexpected tool %q", req.ToolName)
 		}
-		result := `{"content":[` + strings.Repeat(`{},`, 16_384) + `{}]}`
-		if req.IncludeResult {
-			result = `{"result":` + result + `}`
-		}
-		_, _ = io.WriteString(w, result)
 	})
 	mux.HandleFunc("/api/v0/read-file", func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write([]byte(strings.Repeat("a", 100)))
@@ -449,24 +500,48 @@ func TestAgentConnBoundsResponseBodies(t *testing.T) {
 
 	listing, err := conn.LS(ctx, "", workspacesdk.LSRequest{})
 	require.NoError(t, err)
-	require.Equal(t, []string{"home"}, listing.AbsolutePath)
-	require.Len(t, listing.Contents, 250_000)
-	require.Equal(t, "last", listing.Contents[249_999].Name)
+	require.Equal(t, []string{"home", "coder", "cache"}, listing.AbsolutePath)
+	require.Len(t, listing.Contents, 300_000)
+	require.Equal(t, "f299999.txt", listing.Contents[299_999].Name)
 	_, err = conn.ReadFileLines(ctx, "/file", 0, 0, workspacesdk.ReadFileLinesLimits{MaxResponseBytes: 16 << 20})
 	assert.NoError(t, err)
 	tool, err := conn.CallMCPTool(ctx, workspacesdk.CallMCPToolRequest{})
 	require.NoError(t, err)
 	require.Len(t, tool.Content, 16_384)
 	require.Equal(t, "last", tool.Content[16_383].Text)
+	tool, err = conn.CallMCPTool(ctx, workspacesdk.CallMCPToolRequest{ToolName: "null-content", IncludeResult: true})
+	require.NoError(t, err)
+	require.Nil(t, tool.Content)
+	require.True(t, tool.IsError)
+	require.JSONEq(t, `{"content":[{"type":"text","text":"ok"}]}`, string(tool.Result))
+	tool, err = conn.CallMCPTool(ctx, workspacesdk.CallMCPToolRequest{ToolName: "deep", IncludeResult: true})
+	require.NoError(t, err)
+	require.NotEmpty(t, tool.Result)
 
+	// Every agent JSON response shares the value and depth budgets,
+	// which apply to the whole body before it is decoded.
 	_, err = conn.LS(ctx, "/many", workspacesdk.LSRequest{})
-	assert.ErrorContains(t, err, "exceeds 250000 elements")
+	assert.ErrorContains(t, err, fmt.Sprintf("exceeds %d JSON values", lsMaxValues))
 	_, err = conn.LS(ctx, "/deep", workspacesdk.LSRequest{})
-	assert.ErrorContains(t, err, "exceeds 4096 elements")
-	for _, includeResult := range []bool{false, true} {
-		_, err = conn.CallMCPTool(ctx, workspacesdk.CallMCPToolRequest{ToolName: "many", IncludeResult: includeResult})
-		assert.ErrorContains(t, err, "exceeds 16384 elements")
+	assert.ErrorContains(t, err, fmt.Sprintf("exceeds JSON nesting depth %d", maxDepth))
+	for _, body := range []string{
+		repeatJSON(`{"ports":[`, `{}`, maxValues, `]}`),
+		repeatJSON(`{"ports":[`, `{"process_name":"","network":"","port":1}`, maxValues/4, `]}`),
+	} {
+		portsBody.Store(&body)
+		_, err = conn.ListeningPorts(ctx)
+		assert.ErrorContains(t, err, fmt.Sprintf("exceeds %d JSON values", maxValues))
 	}
+	deepPorts := nestJSON(`{"ports":`, maxDepth, `}`)
+	portsBody.Store(&deepPorts)
+	_, err = conn.ListeningPorts(ctx)
+	assert.ErrorContains(t, err, fmt.Sprintf("exceeds JSON nesting depth %d", maxDepth))
+	for _, name := range []string{"content", "structured", "meta", "nested"} {
+		_, err = conn.CallMCPTool(ctx, workspacesdk.CallMCPToolRequest{ToolName: name, IncludeResult: true})
+		assert.ErrorContains(t, err, fmt.Sprintf("exceeds %d JSON values", maxValues), name)
+	}
+	_, err = conn.CallMCPTool(ctx, workspacesdk.CallMCPToolRequest{ToolName: "deeper", IncludeResult: true})
+	assert.ErrorContains(t, err, fmt.Sprintf("exceeds JSON nesting depth %d", maxDepth))
 
 	reader, _, err := conn.ReadFile(ctx, "/file", 0, 10)
 	require.NoError(t, err)
