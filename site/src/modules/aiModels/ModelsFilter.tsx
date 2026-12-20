@@ -3,15 +3,39 @@ import { useQueryClient } from "react-query";
 import type { Organization } from "#/api/typesGenerated";
 import type { UseFilterResult } from "#/components/Filter/Filter";
 import { FilterCombobox } from "#/components/Filter/FilterCombobox/FilterCombobox";
-import { filterOptionsByText } from "#/components/Filter/FilterCombobox/filterQuery";
+import {
+	extractFreeText,
+	filterOptionsByText,
+} from "#/components/Filter/FilterCombobox/filterQuery";
 import type { FilterCategory } from "#/components/Filter/FilterCombobox/types";
+import { parseFilterTokens } from "#/components/Filter/filterQuery";
 import { toOrganizationFilterOptions } from "#/components/Filter/organizationOptions";
-import { getProviderFilterOptions } from "#/modules/aiModels/providerFilterOptions";
+import { getProviderFilterOptions } from "./providerFilterOptions";
 
-/** Filter key for the organizations whose models the page lists. */
+/** Filter key for organizations whose models the list shows. */
 export const ORGANIZATION_FILTER_KEY = "organization";
-/** Filter key for the provider name the models list is narrowed to. */
+/** Filter key for a provider name. */
 export const PROVIDER_FILTER_KEY = "provider";
+/** Search parameter for the current page of a model list. */
+export const MODELS_PAGE_PARAM = "page";
+
+/** Reads all selected organizations, providers and free text, ignoring case. */
+export const parseModelFilterQuery = (query: string) => {
+	const tokens = parseFilterTokens(query);
+	const values = (key: string) =>
+		tokens
+			.filter((token) => token.key.toLowerCase() === key)
+			.map((token) => token.value.toLowerCase());
+
+	return {
+		organizations: values(ORGANIZATION_FILTER_KEY),
+		providers: values(PROVIDER_FILTER_KEY),
+		search: extractFreeText(query, [
+			ORGANIZATION_FILTER_KEY,
+			PROVIDER_FILTER_KEY,
+		]).toLowerCase(),
+	};
+};
 
 type ModelsFilterProps = {
 	filter: UseFilterResult;
@@ -19,35 +43,33 @@ type ModelsFilterProps = {
 	organizations: readonly Organization[] | undefined;
 };
 
-/**
- * Filters the models list by any number of organizations, one provider, and
- * free text.
- */
+/** Model filter controls. Callers apply the query to their own lists. */
 export const ModelsFilter: React.FC<ModelsFilterProps> = ({
 	filter,
 	organizations,
 }) => {
 	const queryClient = useQueryClient();
 	const categories: FilterCategory[] = [];
+
 	if (organizations) {
-		const organizationOptions = toOrganizationFilterOptions(organizations);
+		const options = toOrganizationFilterOptions(organizations);
 		categories.push({
 			key: ORGANIZATION_FILTER_KEY,
-			optionsKey: `aiModels.organization.${organizationOptions.map((option) => option.value).join(",")}`,
+			optionsKey: `aiModels.organization.${options.map((option) => option.value).join(",")}`,
 			label: "Organization",
 			icon: <Building2Icon />,
 			multiSelect: true,
-			getOptions: async (query) =>
-				filterOptionsByText(organizationOptions, query),
+			getOptions: async (query: string) => filterOptionsByText(options, query),
 		});
 	}
+
 	categories.push({
 		key: PROVIDER_FILTER_KEY,
 		optionsKey: "aiModels.provider",
 		label: "Provider",
 		icon: <CloudCogIcon />,
 		singleSelect: true,
-		getOptions: (query) => getProviderFilterOptions(query, queryClient),
+		getOptions: (query: string) => getProviderFilterOptions(query, queryClient),
 	});
 
 	return (
