@@ -3125,15 +3125,15 @@ func (q *querier) DeleteWorkspaceACLsByOrganization(ctx context.Context, params 
 	return q.db.DeleteWorkspaceACLsByOrganization(ctx, params)
 }
 
-func (q *querier) DeleteWorkspaceAgentPortShare(ctx context.Context, arg database.DeleteWorkspaceAgentPortShareParams) error {
+func (q *querier) DeleteWorkspaceAgentPortShare(ctx context.Context, arg database.DeleteWorkspaceAgentPortShareParams) (database.WorkspaceAgentPortShare, error) {
 	w, err := q.db.GetWorkspaceByID(ctx, arg.WorkspaceID)
 	if err != nil {
-		return err
+		return database.WorkspaceAgentPortShare{}, err
 	}
 
 	// deleting a workspace port share is more akin to just updating the workspace.
 	if err = q.authorizeContext(ctx, policy.ActionUpdate, w.RBACObject()); err != nil {
-		return xerrors.Errorf("authorize context: %w", err)
+		return database.WorkspaceAgentPortShare{}, xerrors.Errorf("authorize context: %w", err)
 	}
 
 	return q.db.DeleteWorkspaceAgentPortShare(ctx, arg)

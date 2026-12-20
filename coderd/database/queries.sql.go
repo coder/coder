@@ -39663,13 +39663,14 @@ func (q *sqlQuerier) InsertWorkspaceAgentDevcontainers(ctx context.Context, arg 
 	return items, nil
 }
 
-const deleteWorkspaceAgentPortShare = `-- name: DeleteWorkspaceAgentPortShare :exec
+const deleteWorkspaceAgentPortShare = `-- name: DeleteWorkspaceAgentPortShare :one
 DELETE FROM
 	workspace_agent_port_share
 WHERE
 	workspace_id = $1
 	AND agent_name = $2
 	AND port = $3
+RETURNING workspace_id, agent_name, port, share_level, protocol
 `
 
 type DeleteWorkspaceAgentPortShareParams struct {
@@ -39678,9 +39679,19 @@ type DeleteWorkspaceAgentPortShareParams struct {
 	Port        int32     `db:"port" json:"port"`
 }
 
-func (q *sqlQuerier) DeleteWorkspaceAgentPortShare(ctx context.Context, arg DeleteWorkspaceAgentPortShareParams) error {
-	_, err := q.db.ExecContext(ctx, deleteWorkspaceAgentPortShare, arg.WorkspaceID, arg.AgentName, arg.Port)
-	return err
+// Returns the deleted share, or sql.ErrNoRows when it does not exist, so
+// callers get the removed row for the audit log without a separate read.
+func (q *sqlQuerier) DeleteWorkspaceAgentPortShare(ctx context.Context, arg DeleteWorkspaceAgentPortShareParams) (WorkspaceAgentPortShare, error) {
+	row := q.db.QueryRowContext(ctx, deleteWorkspaceAgentPortShare, arg.WorkspaceID, arg.AgentName, arg.Port)
+	var i WorkspaceAgentPortShare
+	err := row.Scan(
+		&i.WorkspaceID,
+		&i.AgentName,
+		&i.Port,
+		&i.ShareLevel,
+		&i.Protocol,
+	)
+	return i, err
 }
 
 const deleteWorkspaceAgentPortSharesByTemplate = `-- name: DeleteWorkspaceAgentPortSharesByTemplate :exec

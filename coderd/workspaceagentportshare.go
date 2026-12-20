@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"slices"
 
+	"golang.org/x/xerrors"
+
 	"github.com/coder/coder/v2/coderd/audit"
 	"github.com/coder/coder/v2/coderd/database"
 	"github.com/coder/coder/v2/coderd/httpapi"
@@ -102,11 +104,17 @@ func (api *API) postWorkspaceAgentPortShare(rw http.ResponseWriter, r *http.Requ
 		return
 	}
 
-	// Keep the audit snapshot consistent with the mutation even when two
-	// requests share the same port concurrently.
+	// Serialize writers of this share with a transaction-scoped advisory
+	// lock so the audit entry records the row this request replaced. Under
+	// the default READ COMMITTED isolation each statement takes a new
+	// snapshot, so the read below sees any share committed by a writer that
+	// held the lock before us. Requests for other shares do not contend.
 	var old, share database.WorkspaceAgentPortShare
 	err = api.Database.InTx(func(tx database.Store) error {
-		var err error
+		err := tx.AcquireLock(ctx, database.LockIDWorkspaceAgentPortShare(workspace.ID, req.AgentName, req.Port))
+		if err != nil {
+			return xerrors.Errorf("acquire port share lock: %w", err)
+		}
 		old, err = tx.GetWorkspaceAgentPortShare(ctx, database.GetWorkspaceAgentPortShareParams{
 			WorkspaceID: workspace.ID,
 			AgentName:   req.AgentName,
@@ -123,7 +131,7 @@ func (api *API) postWorkspaceAgentPortShare(rw http.ResponseWriter, r *http.Requ
 			Protocol:    database.PortShareProtocol(req.Protocol),
 		})
 		return err
-	}, &database.TxOptions{Isolation: sql.LevelSerializable})
+	}, nil)
 	if err != nil {
 		httpapi.InternalServerError(rw, err)
 		return
@@ -186,23 +194,22 @@ func (api *API) deleteWorkspaceAgentPortShare(rw http.ResponseWriter, r *http.Re
 		return
 	}
 
+	// DELETE ... RETURNING gives the removed row for the audit entry in one
+	// statement. The lock orders this delete against concurrent upserts of
+	// the same share, so an upsert never audits a row deleted under it.
 	var share database.WorkspaceAgentPortShare
 	err := api.Database.InTx(func(tx database.Store) error {
-		var err error
-		share, err = tx.GetWorkspaceAgentPortShare(ctx, database.GetWorkspaceAgentPortShareParams{
-			WorkspaceID: workspace.ID,
-			AgentName:   req.AgentName,
-			Port:        req.Port,
-		})
+		err := tx.AcquireLock(ctx, database.LockIDWorkspaceAgentPortShare(workspace.ID, req.AgentName, req.Port))
 		if err != nil {
-			return err
+			return xerrors.Errorf("acquire port share lock: %w", err)
 		}
-		return tx.DeleteWorkspaceAgentPortShare(ctx, database.DeleteWorkspaceAgentPortShareParams{
+		share, err = tx.DeleteWorkspaceAgentPortShare(ctx, database.DeleteWorkspaceAgentPortShareParams{
 			WorkspaceID: workspace.ID,
 			AgentName:   req.AgentName,
 			Port:        req.Port,
 		})
-	}, &database.TxOptions{Isolation: sql.LevelSerializable})
+		return err
+	}, nil)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			httpapi.Write(ctx, rw, http.StatusNotFound, codersdk.Response{

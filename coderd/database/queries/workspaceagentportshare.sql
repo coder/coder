@@ -16,13 +16,16 @@ FROM
 WHERE
 	workspace_id = $1;
 
--- name: DeleteWorkspaceAgentPortShare :exec
+-- name: DeleteWorkspaceAgentPortShare :one
+-- Returns the deleted share, or sql.ErrNoRows when it does not exist, so
+-- callers get the removed row for the audit log without a separate read.
 DELETE FROM
 	workspace_agent_port_share
 WHERE
 	workspace_id = $1
 	AND agent_name = $2
-	AND port = $3;
+	AND port = $3
+RETURNING *;
 
 -- name: UpsertWorkspaceAgentPortShare :one
 INSERT INTO
