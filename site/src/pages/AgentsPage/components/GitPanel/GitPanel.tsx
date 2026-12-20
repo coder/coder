@@ -39,7 +39,7 @@ import {
 	TooltipTrigger,
 } from "#/components/Tooltip/Tooltip";
 import { originRepoLabel } from "../../utils/originRepoLabel";
-import { parsePullRequestUrl } from "../../utils/pullRequest";
+import { prNumber } from "../../utils/pullRequest";
 import type { ChatMessageInputRef } from "../AgentChatInput";
 import { useTabPanelState } from "../ChatsSidebar/tabs/SidebarTabView";
 import { DiffStatBadge } from "../DiffViewer/DiffStats";
@@ -200,8 +200,7 @@ const buildRemoteItem = (
 	status: ChatDiffStatus,
 	hasMultipleOrigins: boolean,
 ): ViewItem => {
-	const prNumber =
-		status.pr_number ?? parsePullRequestUrl(status.url ?? "")?.number;
+	const number = prNumber(status);
 	const state = status.pull_request_state;
 	const draft = status.pull_request_draft;
 	// head_branch falls back for legacy rows that predate git_branch.
@@ -210,13 +209,13 @@ const buildRemoteItem = (
 		hasMultipleOrigins && status.remote_origin
 			? `${originRepoLabel(status.remote_origin)} · `
 			: "";
-	if (prNumber) {
+	if (number) {
 		return {
 			kind: "remote",
 			id: viewIdFor(status),
 			stateLabel: prStateLabel(state, draft),
-			triggerIdentifier: `${originPrefix}PR #${prNumber}`,
-			itemPrimary: `${originPrefix}PR #${prNumber}`,
+			triggerIdentifier: `${originPrefix}PR #${number}`,
+			itemPrimary: `${originPrefix}PR #${number}`,
 			itemSecondary: status.pull_request_title || undefined,
 			stateClasses: prStateClasses(state, draft),
 			icon: (
@@ -346,9 +345,9 @@ export const GitPanel: React.FC<GitPanelProps> = ({
 		) ?? primaryDiffStatus;
 
 	const prTitle = selectedRemote?.pull_request_title;
-	const selectedPrNumber =
-		selectedRemote?.pr_number ??
-		parsePullRequestUrl(selectedRemote?.url ?? "")?.number;
+	const selectedPrNumber = selectedRemote
+		? prNumber(selectedRemote)
+		: undefined;
 
 	// The selected ref can be branch-only with no PR, so the title
 	// row needs a PR number to belong to.
