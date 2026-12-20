@@ -35,6 +35,15 @@ export const MockCompactionChatModel: ChatModel = {
 	compression_threshold: 50,
 };
 
+/** Default organization for the shared chat models. */
+export const MockCompactionOrganization = {
+	...MockDefaultOrganization,
+	id: MockChatModel.organization_id,
+	name: "coder",
+	display_name: "Coder",
+	icon: "",
+};
+
 /** Organization override pointing at the shared compaction model. */
 export const MockCompactionOverrides: ChatModelOverridesResponse = {
 	overrides: [

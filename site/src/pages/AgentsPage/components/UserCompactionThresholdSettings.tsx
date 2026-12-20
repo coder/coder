@@ -42,12 +42,10 @@ import {
 import { useUnsavedChangesPrompt } from "#/hooks/useUnsavedChangesPrompt";
 import { formatContextLimit } from "#/modules/aiModels/ModelSelector";
 import { ProviderIcon } from "#/modules/aiModels/ProviderIcon";
-import { formatProviderLabel } from "#/utils/aiProviders";
 import {
 	bindingCompactionTrigger,
 	bindingCompactionTriggerSource,
 	type CompactionTrigger,
-	type CompactionTriggerLoadError,
 	compactionDisabledThresholdPercent,
 	compactionPointAsPercent,
 	formatCompactionPercent,
@@ -55,17 +53,10 @@ import {
 	type OrganizationCompactionTrigger,
 } from "../utils/compactionTriggers";
 import { getModelLabel, type ProviderInfo } from "../utils/modelOptions";
+import type { CompactionCatalog, CompactionModel } from "./compactionModels";
 
-type UserCompactionThresholdSettingsProps = {
-	models: readonly TypesGen.ChatModel[];
-	providerInfoByID: ReadonlyMap<string, ProviderInfo>;
-	organizations: readonly TypesGen.Organization[];
-	compactionTriggersByOrganizationID: ReadonlyMap<
-		string,
-		OrganizationCompactionTrigger
-	>;
+type UserCompactionThresholdSettingsProps = CompactionCatalog & {
 	modelsError?: unknown;
-	compactionTriggerLoadErrors: readonly CompactionTriggerLoadError[];
 	isLoadingModels: boolean;
 	thresholds: readonly TypesGen.UserChatCompactionThreshold[] | undefined;
 	isThresholdsLoading: boolean;
@@ -158,7 +149,7 @@ const CompactionContextCell: React.FC<CompactionContextCellProps> = ({
 };
 
 type EffectiveCompactionThresholdProps = {
-	modelConfig: TypesGen.ChatModel;
+	modelConfig: CompactionModel;
 	chatTrigger: CompactionTrigger | undefined;
 	organizationTrigger: OrganizationCompactionTrigger | undefined;
 	organizationTriggerPercentLabel: string | undefined;
@@ -199,7 +190,7 @@ const EffectiveCompactionThreshold: React.FC<
 						<HelpPopoverIconTrigger
 							size="small"
 							hoverEffect={isOrganizationPointBeyondWindow}
-							aria-label={`Organization override for ${getModelLabel(modelConfig)}`}
+							aria-label={`Organization override for ${modelConfig.target}`}
 							className={cn(
 								!isOrganizationPointBeyondWindow && "text-content-warning",
 							)}
@@ -251,7 +242,7 @@ const EffectiveCompactionThreshold: React.FC<
 };
 
 type CompactionThresholdRowProps = {
-	modelConfig: TypesGen.ChatModel;
+	modelConfig: CompactionModel;
 	existingOverride: number | undefined;
 	draft: string | undefined;
 	isThisModelMutating: boolean;
@@ -325,9 +316,7 @@ const CompactionThresholdRow: React.FC<CompactionThresholdRowProps> = ({
 			"Setting 100% turns off this model's own compaction threshold. An organization override may still compact chats with this model.";
 	}
 
-	const modelName = getModelLabel(modelConfig);
-	const providerLabel =
-		provider?.displayName || formatProviderLabel(provider?.provider ?? "");
+	const { name, detail, showDetail, target } = modelConfig;
 	const effectiveThresholdPercent =
 		parsedDraftValue ??
 		(draftValue.length === 0 ? modelConfig.compression_threshold : undefined);
@@ -342,12 +331,7 @@ const CompactionThresholdRow: React.FC<CompactionThresholdRowProps> = ({
 	return (
 		<TableRow>
 			<TableCell className="text-sm font-medium text-content-primary">
-				<Badge
-					size="md"
-					variant="default"
-					className="w-fit"
-					aria-label={`${providerLabel} ${modelName} in ${organizationName}`}
-				>
+				<Badge className="w-fit" title={`${target} in ${organizationName}`}>
 					<span className="flex size-4 shrink-0 items-center justify-center rounded-full bg-surface-secondary">
 						<ProviderIcon
 							provider={provider?.provider ?? ""}
@@ -355,8 +339,17 @@ const CompactionThresholdRow: React.FC<CompactionThresholdRowProps> = ({
 							className="size-3/5 text-content-secondary"
 						/>
 					</span>
-					{modelName}
+					{name}
 				</Badge>
+				<span
+					className={
+						showDetail
+							? "mt-1 block text-xs text-content-secondary wrap-anywhere"
+							: "sr-only"
+					}
+				>
+					{detail}
+				</span>
 				{rowError && (
 					<p
 						aria-live="polite"
@@ -390,7 +383,7 @@ const CompactionThresholdRow: React.FC<CompactionThresholdRowProps> = ({
 							<div className="relative">
 								<Input
 									ref={inputRef}
-									aria-label={`${modelName} compaction threshold for ${organizationName}`}
+									aria-label={`${name} compaction threshold for ${organizationName} (${detail})`}
 									aria-invalid={isInvalid || undefined}
 									type="text"
 									min={0}
@@ -433,7 +426,7 @@ const CompactionThresholdRow: React.FC<CompactionThresholdRowProps> = ({
 									hasOverride ? "opacity-100" : "pointer-events-none opacity-0",
 								)}
 								type="button"
-								aria-label={`Reset ${modelName} for ${organizationName} to default`}
+								aria-label={`Reset ${target} for ${organizationName} to default`}
 								aria-hidden={!hasOverride}
 								tabIndex={hasOverride ? 0 : -1}
 								disabled={isThisModelMutating || !hasOverride}
@@ -456,7 +449,7 @@ const CompactionThresholdRow: React.FC<CompactionThresholdRowProps> = ({
 									type="submit"
 									disabled={parsedDraftValue === null || isThisModelMutating}
 									aria-busy={isThisModelMutating}
-									aria-label={`Save ${modelName} threshold for ${organizationName}`}
+									aria-label={`Save threshold for ${target} in ${organizationName}`}
 								>
 									{isThisModelMutating && (
 										<Spinner loading size="sm" aria-hidden />
@@ -471,7 +464,7 @@ const CompactionThresholdRow: React.FC<CompactionThresholdRowProps> = ({
 										inputRef.current?.focus({ preventScroll: true });
 										onCancel();
 									}}
-									aria-label={`Cancel ${modelName} threshold for ${organizationName}`}
+									aria-label={`Cancel threshold edit for ${target} in ${organizationName}`}
 									disabled={isThisModelMutating}
 								>
 									Cancel
@@ -507,7 +500,7 @@ const CompactionThresholdRow: React.FC<CompactionThresholdRowProps> = ({
 export const UserCompactionThresholdSettings: React.FC<
 	UserCompactionThresholdSettingsProps
 > = ({
-	models,
+	enabledModels,
 	providerInfoByID,
 	organizations,
 	compactionTriggersByOrganizationID,
@@ -527,7 +520,7 @@ export const UserCompactionThresholdSettings: React.FC<
 		string | null
 	>(null);
 
-	const enabledModels = models.filter((config) => config.enabled);
+	const modelOrgIDs = new Set(enabledModels.map((row) => row.organization_id));
 	const organizationNameByID = new Map(
 		organizations.map((organization) => [
 			organization.id,
@@ -538,7 +531,7 @@ export const UserCompactionThresholdSettings: React.FC<
 		compactionTriggerLoadErrors.map(({ organizationID }) => organizationID),
 	);
 	const organizationOptions = organizations.filter((organization) =>
-		enabledModels.some((config) => config.organization_id === organization.id),
+		modelOrgIDs.has(organization.id),
 	);
 	const activeOrganization =
 		organizationOptions.find(
