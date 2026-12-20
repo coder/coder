@@ -2,6 +2,7 @@ package chattool
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"io"
@@ -262,7 +263,8 @@ func bestEffortSkillFiles(
 // LoadSkillFile reads a supporting file from a skill's directory.
 // The relativePath is validated to prevent directory traversal and
 // access to hidden files, and the workspace agent refuses a path that
-// leaves the skill directory through a symlink.
+// leaves the skill directory through a symlink. Markdown references with
+// a pinned manifest must match the declared path and digest.
 func LoadSkillFile(
 	ctx context.Context,
 	conn workspacesdk.AgentConn,
@@ -270,6 +272,11 @@ func LoadSkillFile(
 	relativePath string,
 ) (string, error) {
 	if err := validateSkillFilePath(relativePath); err != nil {
+		return "", err
+	}
+
+	hash, verify, err := skillFileHash(skill, relativePath)
+	if err != nil {
 		return "", err
 	}
 
@@ -287,11 +294,49 @@ func LoadSkillFile(
 		)
 	}
 
-	if int64(len(raw)) > maxSkillFileBytes {
+	if len(raw) > maxSkillFileBytes {
+		if verify {
+			return "", xerrors.Errorf("Markdown reference exceeds the %d-byte read limit", maxSkillFileBytes)
+		}
 		raw = raw[:maxSkillFileBytes]
 	}
-
+	if verify {
+		if sha256.Sum256(raw) != hash {
+			return "", xerrors.New("Markdown reference hash mismatch; update the skill manifest and refresh context if the change was intentional")
+		}
+		if !utf8.Valid(raw) {
+			return "", xerrors.New("Markdown reference is not valid UTF-8 text")
+		}
+	}
 	return string(raw), nil
+}
+
+func skillFileHash(skill SkillMeta, relativePath string) ([sha256.Size]byte, bool, error) {
+	// Recognize alternate spellings for classification only. A manifest
+	// lookup still uses the exact requested path.
+	name := path.Clean(strings.ReplaceAll(relativePath, "\\", "/"))
+	file, _, _ := strings.Cut(path.Base(name), ":")
+	file = strings.TrimRight(file, ". ")
+	switch strings.ToLower(path.Ext(file)) {
+	case ".md", ".markdown":
+	default:
+		return [sha256.Size]byte{}, false, nil
+	}
+	hashes, err := codersdk.ParseSkillMarkdownHashes(string(skill.Meta))
+	if err != nil {
+		return [sha256.Size]byte{}, false, xerrors.Errorf("invalid Markdown reference manifest: %w", err)
+	}
+	if hashes == nil {
+		return [sha256.Size]byte{}, false, nil
+	}
+	if path.Dir(name) == "." && strings.EqualFold(file, DefaultSkillMetaFile) {
+		return [sha256.Size]byte{}, false, xerrors.New("use read_skill to load the pinned skill body")
+	}
+	hash, listed := hashes[relativePath]
+	if !listed {
+		return [sha256.Size]byte{}, false, xerrors.New("Markdown reference is not listed in the pinned skill manifest")
+	}
+	return hash, true, nil
 }
 
 // skillFileReadError rewrites an agent error for the model. It omits

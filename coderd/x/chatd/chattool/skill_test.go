@@ -173,6 +173,8 @@ func TestFormatResolvedSkillIndex(t *testing.T) {
 func TestLoadSkillFile(t *testing.T) {
 	t.Parallel()
 
+	t.Run("MarkdownManifest", testSkillMarkdownManifest)
+
 	t.Run("ValidFile", func(t *testing.T) {
 		t.Parallel()
 
@@ -664,6 +666,8 @@ func TestReadSkillTool(t *testing.T) {
 
 func TestReadSkillFileTool(t *testing.T) {
 	t.Parallel()
+
+	t.Run("PinnedMarkdownRefresh", testPinnedSkillMarkdownRefresh)
 
 	t.Run("ValidFile", func(t *testing.T) {
 		t.Parallel()
