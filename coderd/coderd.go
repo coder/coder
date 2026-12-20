@@ -2312,7 +2312,10 @@ type API struct {
 	ctx    context.Context
 	cancel context.CancelFunc
 
-	// Serialize notification startup with shutdown so Wait cannot race with Go.
+	// passcodeWG tracks one-time passcode work that runs after the request
+	// is answered (storing the passcode, auditing, and enqueuing the
+	// notification). Start it only while holding passcodeMu and after
+	// checking that ctx is not done, so Close cannot race Wait with Go.
 	passcodeMu sync.Mutex
 	passcodeWG sync.WaitGroup
 
@@ -2480,7 +2483,8 @@ func (api *API) StopChatAcquisition() {
 	}
 }
 
-// Close waits for all WebSocket connections to drain before returning.
+// Close cancels background one-time passcode work and waits for it, then waits
+// for all WebSocket connections to drain before returning.
 func (api *API) Close() error {
 	select {
 	case <-api.ctx.Done():
