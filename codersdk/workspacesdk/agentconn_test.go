@@ -414,6 +414,16 @@ func TestAgentConnBoundsResponseBodies(t *testing.T) {
 		lsMaxValues = 4*(32<<20)/len(`{"name":"a","absolute_path_string":"/a","is_dir":true},`) + 4096
 		maxDepth    = 128
 	)
+	// gzipJSON sends body compressed, which keeps large bodies quick to
+	// transfer. The client limits apply after decompression.
+	gzipJSON := func(w http.ResponseWriter, body string) {
+		w.Header().Set("Content-Encoding", "gzip")
+		gz := gzip.NewWriter(w)
+		if _, err := io.WriteString(gz, body); err != nil {
+			return
+		}
+		assert.NoError(t, gz.Close())
+	}
 	// repeatJSON joins n copies of item with commas between prefix and
 	// suffix.
 	repeatJSON := func(prefix, item string, n int, suffix string) string {
@@ -426,9 +436,9 @@ func TestAgentConnBoundsResponseBodies(t *testing.T) {
 	mux.HandleFunc("/api/v0/list-directory", func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Query().Get("path") {
 		case "/many":
-			_, _ = io.WriteString(w, repeatJSON(`{"contents":[`, `{}`, lsMaxValues, `]}`))
+			gzipJSON(w, repeatJSON(`{"contents":[`, `{}`, lsMaxValues, `]}`))
 		case "/deep":
-			_, _ = io.WriteString(w, nestJSON(`{"absolute_path":`, maxDepth, `}`))
+			gzipJSON(w, nestJSON(`{"absolute_path":`, maxDepth, `}`))
 		default:
 			// A directory of short names that the 32 MiB limit has always
 			// accepted, with more entries than the default value budget
@@ -448,7 +458,7 @@ func TestAgentConnBoundsResponseBodies(t *testing.T) {
 	mux.HandleFunc("/api/v0/read-file-lines", paddedJSON(64, `{}`))
 	var portsBody atomic.Pointer[string]
 	mux.HandleFunc("/api/v0/listening-ports", func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = io.WriteString(w, *portsBody.Load())
+		gzipJSON(w, *portsBody.Load())
 	})
 	mux.HandleFunc("/api/v0/mcp/call-tool", func(w http.ResponseWriter, r *http.Request) {
 		var req workspacesdk.CallMCPToolRequest
@@ -460,21 +470,21 @@ func TestAgentConnBoundsResponseBodies(t *testing.T) {
 			paddedJSON(64, `{"content":[`+strings.Repeat(`{},`, 16_383)+`{"text":"last"}]}`)(w, r)
 		case "null-content":
 			// The agent leaves content null when IncludeResult is set.
-			_, _ = io.WriteString(w, `{"content":null,"is_error":true,"result":{"content":[{"type":"text","text":"ok"}]}}`)
+			gzipJSON(w, `{"content":null,"is_error":true,"result":{"content":[{"type":"text","text":"ok"}]}}`)
 		case "content":
-			_, _ = io.WriteString(w, repeatJSON(`{"content":[`, `{}`, maxValues, `]}`))
+			gzipJSON(w, repeatJSON(`{"content":[`, `{}`, maxValues, `]}`))
 		case "structured":
-			_, _ = io.WriteString(w, repeatJSON(`{"content":null,"result":{"content":[],"structuredContent":[`, `[]`, maxValues, `]}}`))
+			gzipJSON(w, repeatJSON(`{"content":null,"result":{"content":[],"structuredContent":[`, `[]`, maxValues, `]}}`))
 		case "meta":
-			_, _ = io.WriteString(w, repeatJSON(`{"content":null,"result":{"content":[],"_meta":{"k":[`, `{}`, maxValues, `]}}}`))
+			gzipJSON(w, repeatJSON(`{"content":null,"result":{"content":[],"_meta":{"k":[`, `{}`, maxValues, `]}}}`))
 		case "nested":
 			// Each nested block holds two values.
-			_, _ = io.WriteString(w, repeatJSON(`{"content":null,"result":{"content":[{"type":"tool_result","toolUseId":"x","content":[`, `{"type":"text"}`, maxValues/2, `]}]}}`))
+			gzipJSON(w, repeatJSON(`{"content":null,"result":{"content":[{"type":"tool_result","toolUseId":"x","content":[`, `{"type":"text"}`, maxValues/2, `]}]}}`))
 		case "deep":
 			// The response and result objects are two levels.
-			_, _ = io.WriteString(w, nestJSON(`{"content":null,"result":{"content":[],"structuredContent":`, maxDepth-2, `}}`))
+			gzipJSON(w, nestJSON(`{"content":null,"result":{"content":[],"structuredContent":`, maxDepth-2, `}}`))
 		case "deeper":
-			_, _ = io.WriteString(w, nestJSON(`{"content":null,"result":{"content":[],"structuredContent":`, maxDepth-1, `}}`))
+			gzipJSON(w, nestJSON(`{"content":null,"result":{"content":[],"structuredContent":`, maxDepth-1, `}}`))
 		default:
 			t.Errorf("unexpected tool %q", req.ToolName)
 		}
