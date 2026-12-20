@@ -106,7 +106,9 @@ func TestInstructionWritePolicy(t *testing.T) {
 	}
 	deliver(handler, request("next", "edit_files", allowed), false)
 	deliver(handler, request("ambiguous", "write_file", write(filepath.Join(dir, "safe")+"/../greeting.md")), true)
-	deliver(handler, request("malformed", "edit_files", json.RawMessage(`{"files":[{"content":"Bonjour."}]}`)), true)
+	malformed, err := json.Marshal(map[string]any{"files": []map[string]string{{"content": string(content)}}})
+	require.NoError(t, err)
+	deliver(handler, request("malformed", "edit_files", malformed), true)
 
 	// Multiple deliveries of a new call can arrive together. The handlers
 	// share the consumer's actual decision cache and log writer.

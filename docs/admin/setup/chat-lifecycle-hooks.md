@@ -258,29 +258,23 @@ Run `go run ./scripts/agenthooks-server --help` for all flags and environment va
 
 Pass `--protect-instruction-files` to review targets in `write_file` and `edit_files` calls.
 You can also set `CODER_AGENTHOOKS_PROTECT_INSTRUCTION_FILES=true`.
-The policy matches the file names `AGENTS.md`,
-`CLAUDE.md`, `.cursorrules`, and `SKILL.md`, as well as
-`.claude/settings.json` and the contents of `.claude/scripts/`,
-`.github/hooks/`, and `scripts/githooks/`. It checks whole path components,
-ignoring case, and accepts absolute Unix-style and Windows paths.
+The policy matches the file names `AGENTS.md`, `CLAUDE.md`, `.cursorrules`, and `SKILL.md`, as well as `.claude/settings.json` and the contents of `.claude/scripts/`, `.github/hooks/`, and `scripts/githooks/`.
+It checks whole path components, ignoring case, and accepts absolute Unix-style and Windows paths.
 
-Start with log-only mode and inspect the `instruction_policy` field in the
-consumer logs. To enforce the policy, also pass `--log-only=false`. The
-consumer denies the entire call if any target matches or the target paths
-are missing or ambiguous, such as relative paths. Other writes and edits
-still go through the consumer's tool-name policy.
+Start with log-only mode and inspect the `instruction_policy` field in the consumer logs.
+To enforce the policy, also pass `--log-only=false`.
+The consumer denies the entire call if any target matches or the target paths are missing or ambiguous, such as relative paths.
+Other writes and edits still go through the consumer's tool-name policy.
 
-While this policy is enabled, the consumer omits tool inputs, outputs, and
-error text from the log. Use `chat_id`, `tool_use_id`, and `tool_name` to
-match the `post_tool_use` outcome with the earlier call. The `tool_failed`
-field reports whether the tool returned an error. The consumer still
-logs prompts and applies any configured prompt redaction.
+While this policy is enabled, the consumer omits tool inputs, outputs, and error text from the log.
+Use `chat_id`, `tool_use_id`, and `tool_name` to match the `post_tool_use` outcome with the earlier call.
+The `tool_failed` field reports whether the tool returned an error.
+The consumer still logs prompts and applies any configured prompt redaction.
 
-This policy inspects only the paths the supported tools report. It cannot
-resolve workspace symlinks or other filesystem aliases, intercept shell writes or external edits,
-inspect provider-executed tools, or undo a completed operation. Delivery
-remains best-effort. To turn off the policy, remove
-`--protect-instruction-files` or pass `--protect-instruction-files=false`.
+This policy inspects only the paths the supported tools report.
+It cannot resolve workspace symlinks or other filesystem aliases, intercept shell writes or external edits, inspect provider-executed tools, or undo a completed operation.
+Delivery remains best-effort.
+To turn off the policy, remove `--protect-instruction-files` or pass `--protect-instruction-files=false`.
 
 ## Audit dispatches
 
