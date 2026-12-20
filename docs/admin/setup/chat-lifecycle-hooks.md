@@ -146,7 +146,8 @@ Permission rules depend on the event:
 - For either event, `deny` blocks the input and must not include `input_override`.
   A denied prompt isn't persisted: Coder rejects the submission and surfaces any returned `user_message` in the rejection, ignoring `model_context`.
   A denied tool call becomes a synthetic error result, and any returned `model_context` reaches the model separately, so the model can choose another action.
-- For `pre_workspace_context`, return an explicit `allow` or `deny`. Omit `input_override`, `model_context`, and `user_message`.
+- For `pre_workspace_context`, return an explicit `allow` or `deny`.
+  Omit `input_override`, `model_context`, and `user_message`.
 - For all other events, omit `permission`.
 
 For `user_prompt_submit`, `model_context` and `user_message` are stored as typed parts of the prompt message itself: the model-context part goes to the model but never to clients, and the user-message part is shown to the user attached to the prompt but never sent to the model.
@@ -237,6 +238,7 @@ Keep the break-glass procedure available throughout the rollout.
 The optional `pre_workspace_context` event covers workspace instruction files and `SKILL.md` files, including plugin skills and skills users can invoke manually.
 Coder reads the chat's pin before building the model prompt or storing the body of a manually invoked workspace skill.
 With approval enabled, denied or failed policy checks stop that generation or reject the skill invocation.
+For a manual skill invocation, the API returns HTTP 403 for an explicit denial or HTTP 502 when the hook check fails.
 A pending snapshot or one with unreadable, invalid, or oversized Markdown is blocked until the user resolves the issue and refreshes workspace context.
 Chats without a workspace can proceed without this decision.
 
@@ -291,7 +293,8 @@ Treat additions, deletions, and changes to source paths or metadata as mismatche
 Keep only the decision, dispatch and scope identifiers, approved manifest digest, and a reason code in the audit log.
 Review files before enrolling them.
 For a change, review the new files outside Coder, replace the approved set atomically, refresh the chat's workspace context, and retry.
-To revoke approval, remove the set. The next load requires a fresh decision, and removing approval leaves existing chat history intact.
+To revoke approval, remove the set.
+The next load requires a fresh decision, and removing approval leaves existing chat history intact.
 
 ### Roll out workspace context approval
 

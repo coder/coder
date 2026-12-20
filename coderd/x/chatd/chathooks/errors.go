@@ -52,6 +52,12 @@ func UserPromptDenial(err error) error {
 	return err
 }
 
+// WorkspaceContextDenied reports an explicit denial of a workspace context load.
+func WorkspaceContextDenied(err error) bool {
+	denied, ok := errors.AsType[*deniedError](err)
+	return ok && denied.Event == agenthooks.EventPreWorkspaceContext
+}
+
 func DispatchErrorMessage(eventType agenthooks.EventType, dispatchErr error) (string, bool) {
 	structured, ok := errors.AsType[*dispatch.Error](dispatchErr)
 	if !ok {

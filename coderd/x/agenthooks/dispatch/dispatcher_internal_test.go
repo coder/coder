@@ -111,32 +111,50 @@ func TestDispatcherWorkspaceContextResponse(t *testing.T) {
 			}
 			event := newTestEvent(t, agenthooks.EventPreWorkspaceContext, data)
 			event.WorkspaceID = new(uuid.New())
-			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			checkRequest := func(r *http.Request) bool {
 				var req agenthooks.Request
 				if !assert.NoError(t, json.NewDecoder(r.Body).Decode(&req)) {
-					w.WriteHeader(http.StatusBadRequest)
-					return
+					return false
 				}
 				var got agenthooks.PreWorkspaceContextData
-				assert.NoError(t, json.Unmarshal(req.Data, &got))
-				assert.Equal(t, data, got)
-				if tc.block {
-					<-r.Context().Done()
-					return
-				}
-				if tc.status != 0 {
-					w.WriteHeader(tc.status)
-					return
-				}
-				_, err := io.WriteString(w, tc.body)
-				assert.NoError(t, err)
-			}))
-			t.Cleanup(server.Close)
+				return assert.NoError(t, json.Unmarshal(req.Data, &got)) && assert.Equal(t, data, got)
+			}
+			var requests atomic.Int32
+			var client *http.Client
+			var endpoint string
 			timeout := time.Second
 			if tc.block {
-				timeout = 200 * time.Millisecond
+				endpoint = "https://hooks.example.com/workspace-context-timeout"
+				timeout = 50 * time.Millisecond
+				client = &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+					checkRequest(r)
+					requests.Add(1)
+					return &http.Response{
+						StatusCode: http.StatusOK,
+						Body:       contextBlockedBody{ctx: r.Context()},
+						Request:    r,
+					}, nil
+				})}
+			} else {
+				server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					if !checkRequest(r) {
+						w.WriteHeader(http.StatusBadRequest)
+						return
+					}
+					if tc.status != 0 {
+						w.WriteHeader(tc.status)
+						return
+					}
+					_, err := io.WriteString(w, tc.body)
+					assert.NoError(t, err)
+				}))
+				t.Cleanup(server.Close)
+				client, endpoint = server.Client(), server.URL
 			}
-			resp, _, err := newTestDispatcher(t, server.Client(), server.URL, timeout).Dispatch(t.Context(), event)
+			resp, _, err := newTestDispatcher(t, client, endpoint, timeout).Dispatch(t.Context(), event)
+			if tc.block {
+				require.EqualValues(t, 1, requests.Load())
+			}
 			if tc.wantClass != "" {
 				assertDispatchErrorClass(t, err, tc.wantClass)
 				require.Nil(t, resp.Permission)

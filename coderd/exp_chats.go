@@ -133,13 +133,17 @@ func writeChatError(ctx context.Context, rw http.ResponseWriter, err error) {
 		denied      *chathooks.UserPromptDeniedError
 		dispatchErr *dispatch.Error
 	)
+	var approvalKind codersdk.ChatErrorKind
+	if approval, ok := errors.AsType[*chatd.WorkspaceContextApprovalError](err); ok {
+		approvalKind = approval.Kind()
+	}
 	switch {
-	case errors.As(err, &denied):
+	case errors.As(err, &denied) || approvalKind == codersdk.ChatErrorKindHookDenied:
 		httpapi.Write(ctx, rw, status, codersdk.ChatHookDeniedResponse{
 			Response: resp,
 			Kind:     codersdk.ChatErrorKindHookDenied,
 		})
-	case errors.As(err, &dispatchErr):
+	case errors.As(err, &dispatchErr) || approvalKind == codersdk.ChatErrorKindHookDispatchFailed:
 		httpapi.Write(ctx, rw, status, codersdk.ChatHookDispatchFailedResponse{
 			Response: resp,
 			Kind:     codersdk.ChatErrorKindHookDispatchFailed,
@@ -8245,7 +8249,11 @@ func chatSkillInvocationError(err error) error {
 	}
 	var approval *chatd.WorkspaceContextApprovalError
 	if errors.As(err, &approval) {
-		return httperror.WrapResponseError(http.StatusForbidden, codersdk.Response{
+		status := http.StatusForbidden
+		if approval.Kind() == codersdk.ChatErrorKindHookDispatchFailed {
+			status = http.StatusBadGateway
+		}
+		return httperror.WrapResponseError(status, codersdk.Response{
 			Message: approval.Error(),
 		}, err)
 	}

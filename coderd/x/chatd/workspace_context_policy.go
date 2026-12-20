@@ -25,9 +25,13 @@ import (
 // could not be used. Its messages contain only Coder's recovery guidance.
 type WorkspaceContextApprovalError struct {
 	message string
+	kind    codersdk.ChatErrorKind
 }
 
 func (e *WorkspaceContextApprovalError) Error() string { return e.message }
+
+// Kind returns the hook classification, or an empty kind for a local pin error.
+func (e *WorkspaceContextApprovalError) Kind() codersdk.ChatErrorKind { return e.kind }
 
 func (p *Server) workspaceContextResources(ctx context.Context, chat database.Chat, purpose agenthooks.WorkspaceContextPurpose) (database.Chat, []database.ChatContextResource, error) {
 	if !p.workspaceContextApproval {
@@ -90,7 +94,16 @@ func (p *Server) workspaceContextResources(ctx context.Context, chat database.Ch
 			continue
 		}
 		if verdictErr != nil {
-			return database.Chat{}, nil, &WorkspaceContextApprovalError{message: "Workspace context approval was not granted. Ask your administrator to review the pinned instructions and skills and check the policy service, then try again."}
+			if chathooks.WorkspaceContextDenied(verdictErr) {
+				return database.Chat{}, nil, &WorkspaceContextApprovalError{
+					message: "Workspace context approval was denied. Ask your administrator to review the pinned instructions and skills.",
+					kind:    codersdk.ChatErrorKindHookDenied,
+				}
+			}
+			return database.Chat{}, nil, &WorkspaceContextApprovalError{
+				message: "Workspace context approval could not be checked. Ask your administrator to check the policy service, then try again.",
+				kind:    codersdk.ChatErrorKindHookDispatchFailed,
+			}
 		}
 		// Use the exact rows included in the request. The agent's aggregate
 		// hash helps detect a concurrent refresh but never authorizes new rows.

@@ -480,7 +480,8 @@ func (p *Server) buildTurnEnvironment(
 			var approvalErr *WorkspaceContextApprovalError
 			if errors.As(resolveErr, &approvalErr) {
 				return turnEnvironment{}, terminalGeneration(chaterror.WithClassification(resolveErr, chaterror.ClassifiedError{
-					Kind: codersdk.ChatErrorKindHookDispatchFailed, Message: approvalErr.Error(),
+					Kind:    cmp.Or(approvalErr.Kind(), codersdk.ChatErrorKindHookDispatchFailed),
+					Message: approvalErr.Error(),
 				}))
 			}
 			return turnEnvironment{}, resolveErr

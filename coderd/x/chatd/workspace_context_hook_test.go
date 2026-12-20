@@ -44,13 +44,14 @@ func TestWorkspaceContextHookBeforeGeneration(t *testing.T) {
 		child        bool
 		response     string
 		wantError    bool
+		wantDenied   bool
 	}{
 		{name: "Approved", enforce: true, response: `{"permission":{"decision":"allow"}}`},
 		{name: "UnknownFirstPin", enforce: true, response: `{}`, wantError: true},
-		{name: "DeniedHiddenGreeting", enforce: true, hideGreeting: true, response: `{"permission":{"decision":"deny"}}`, wantError: true},
-		{name: "ChildUsesOwnPin", enforce: true, hideGreeting: true, child: true, response: `{"permission":{"decision":"deny"}}`, wantError: true},
+		{name: "DeniedHiddenGreeting", enforce: true, hideGreeting: true, response: `{"permission":{"decision":"deny"}}`, wantError: true, wantDenied: true},
+		{name: "ChildUsesOwnPin", enforce: true, hideGreeting: true, child: true, response: `{"permission":{"decision":"deny"}}`, wantError: true, wantDenied: true},
 		{name: "Pending", enforce: true, pending: true, wantError: true},
-		{name: "DeniedEmptyManifest", enforce: true, empty: true, response: `{"permission":{"decision":"deny"}}`, wantError: true},
+		{name: "DeniedEmptyManifest", enforce: true, empty: true, response: `{"permission":{"decision":"deny"}}`, wantError: true, wantDenied: true},
 		{name: "Disabled", response: `{"permission":{"decision":"deny"}}`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -196,6 +197,11 @@ func TestWorkspaceContextHookBeforeGeneration(t *testing.T) {
 				var storedErr codersdk.ChatError
 				require.NoError(t, json.Unmarshal(settled.LastError.RawMessage, &storedErr))
 				require.False(t, storedErr.Retryable)
+				if tc.wantDenied {
+					require.Equal(t, codersdk.ChatErrorKindHookDenied, storedErr.Kind)
+				} else {
+					require.Equal(t, codersdk.ChatErrorKindHookDispatchFailed, storedErr.Kind)
+				}
 			} else {
 				require.Equal(t, database.ChatStatusWaiting, settled.Status, chatLastErrorMessage(settled.LastError))
 				require.Equal(t, int32(1), modelWithMarkdown.Load())
