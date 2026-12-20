@@ -44,7 +44,7 @@ import { formatContextLimit } from "#/modules/aiModels/ModelSelector";
 import { ProviderIcon } from "#/modules/aiModels/ProviderIcon";
 import { formatProviderLabel } from "#/utils/aiProviders";
 import {
-	bindingCompactionTriggerPoint,
+	bindingCompactionTrigger,
 	bindingCompactionTriggerSource,
 	type CompactionTrigger,
 	type CompactionTriggerLoadError,
@@ -134,7 +134,7 @@ const CompactionContextCell: React.FC<CompactionContextCellProps> = ({
 }) => {
 	const compactionPoint =
 		chatTrigger &&
-		bindingCompactionTriggerPoint(chatTrigger, organizationTrigger);
+		bindingCompactionTrigger(chatTrigger, organizationTrigger).point;
 	const isCompactionPointReachable =
 		compactionPoint !== undefined &&
 		!isCompactionPointBeyondWindow(compactionPoint, contextLimit);
