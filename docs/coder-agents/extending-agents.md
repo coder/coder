@@ -147,12 +147,12 @@ For details, refer to [Turn off automatic use](#turn-off-automatic-use).
 
 ### Verify supporting Markdown files
 
-Use `metadata.coder-markdown-sha256` in a workspace skill's `SKILL.md` to
-verify supporting Markdown files read through `read_skill_file`. Calculate a
-SHA-256 digest for each file, for example with `sha256sum roles/reviewer.md`.
-Add each lowercase digest, a space, and the exact relative path on its own
-line. Paths are case-sensitive, use forward slashes, and have a `.md` or
-`.markdown` extension.
+Use `metadata.coder-markdown-sha256` in a workspace skill's `SKILL.md` to verify supporting Markdown files read through `read_skill_file`.
+Calculate a SHA-256 digest for each file, for example with `sha256sum roles/reviewer.md`.
+Add each lowercase digest, a space, and the exact relative path on its own line.
+Paths are case-sensitive, use forward slashes, and have a `.md` or `.markdown` extension.
+
+The following example uses a `roles/reviewer.md` file containing `# Greeting`, a blank line, and `Bonjour.`, with LF line endings and a final newline.
 
 ```md
 ---
@@ -168,16 +168,15 @@ metadata:
 Bonjour.
 ```
 
-With this metadata in the pinned skill, `read_skill_file` returns a supporting
-Markdown file only if its bytes match the listed digest. Files larger than
-512&nbsp;KiB, missing files, malformed manifests, and unlisted Markdown paths
-produce an error. Use `read_skill` for the pinned `SKILL.md` body.
+With this metadata in the pinned skill, `read_skill_file` returns a supporting Markdown file only if its bytes match the listed digest.
+Files larger than 512&nbsp;KiB, missing files, malformed manifests, and unlisted Markdown paths produce an error.
+Use `read_skill` for the pinned `SKILL.md` body.
 
-After intentionally editing a reference, update its digest in `SKILL.md` and
-refresh the chat's workspace context. To turn off verification, remove the
-metadata key and refresh. File listings, non-Markdown paths, and reads
-through other tools stay live. Verification checks consistency with the
-selected skill. Review changes to that skill and its digests before refreshing.
+After intentionally editing a reference, update its digest in `SKILL.md` and refresh the chat's workspace context.
+To turn off verification, remove the metadata key and refresh.
+File listings, non-Markdown paths, and reads through other tools stay live.
+Verification checks consistency with the selected skill.
+Review changes to that skill and its digests before refreshing.
 
 ### Naming and size constraints
 

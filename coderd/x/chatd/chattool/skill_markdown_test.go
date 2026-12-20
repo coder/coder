@@ -70,15 +70,17 @@ func testSkillMarkdownManifest(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name      string
-		file      string
-		size      int
-		declare   func(string) string
-		change    func(*testing.T, string, []byte)
-		wantError string
-		wantReads int
+		name        string
+		file        string
+		size        int
+		invalidUTF8 bool
+		declare     func(string) string
+		change      func(*testing.T, string, []byte)
+		wantError   string
+		wantReads   int
 	}{
 		{name: "MatchingUppercaseExtension", file: "roles/reviewer.MARKDOWN", wantReads: 1},
+		{name: "MatchingHashInvalidUTF8", invalidUTF8: true, wantError: "not valid UTF-8", wantReads: 1},
 		{name: "ExactSizeLimit", size: markdownReadLimit, wantReads: 1},
 		{name: "OverLimit", size: markdownReadLimit + 1, wantError: "Markdown reference exceeds", wantReads: 1},
 		{name: "LineEndingsChanged", change: func(t *testing.T, name string, raw []byte) {
@@ -130,6 +132,10 @@ func testSkillMarkdownManifest(t *testing.T) {
 				file = reviewerGuide
 			}
 			root, raw := markdownSkillFixture(t, file, tc.size)
+			if tc.invalidUTF8 {
+				raw = append(raw, 0xff)
+				require.NoError(t, os.WriteFile(filepath.Join(root, file), raw, 0o600))
+			}
 			entry := markdownEntry(file, raw)
 			declaration := markdownDeclaration(entry)
 			if tc.declare != nil {
