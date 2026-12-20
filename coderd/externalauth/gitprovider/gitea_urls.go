@@ -14,7 +14,7 @@ const defaultGiteaAPIBaseURL = "https://gitea.com/api/v1"
 type giteaURLs struct {
 	apiBaseURL string
 	// webBaseURL retains the instance subpath, if any.
-	webBaseURL string
+	webBaseURL *url.URL
 }
 
 func newGiteaURLs(apiBaseURL string) (giteaURLs, error) {
@@ -32,22 +32,15 @@ func newGiteaURLs(apiBaseURL string) (giteaURLs, error) {
 
 	return giteaURLs{
 		apiBaseURL: apiBaseURL,
-		webBaseURL: web.String(),
+		webBaseURL: web,
 	}, nil
-}
-
-// webURL returns the parsed web base URL. It never fails because the
-// constructor validated it.
-func (g *giteaURLs) webURL() *url.URL {
-	u, _ := url.Parse(g.webBaseURL)
-	return u
 }
 
 // repoPath extracts "owner/repo" from a web URL path, stripping the
 // instance subpath. Gitea and Forgejo have no nested groups, so the
 // result must be exactly two segments, optionally followed by rest.
 func (g *giteaURLs) repoPath(path string) (owner, repo, rest string, ok bool) {
-	base := strings.TrimSuffix(g.webURL().Path, "/")
+	base := strings.TrimSuffix(g.webBaseURL.Path, "/")
 	path, ok = strings.CutPrefix(path, base+"/")
 	if !ok {
 		return "", "", "", false
@@ -70,10 +63,10 @@ func (g *giteaURLs) ParseRepositoryOrigin(raw string) (owner, repo, normalizedOr
 	if raw == "" {
 		return "", "", "", false
 	}
-	web := g.webURL()
+	webHost := g.webBaseURL.Host
 
 	// SSH remotes never include the HTTP subpath.
-	if path, matched := parseSSHOrigin(raw, web.Host); matched {
+	if path, matched := parseSSHOrigin(raw, webHost); matched {
 		owner, repo = splitOwnerRepo(path)
 		if owner == "" || repo == "" || strings.Contains(owner, "/") {
 			return "", "", "", false
@@ -82,7 +75,7 @@ func (g *giteaURLs) ParseRepositoryOrigin(raw string) (owner, repo, normalizedOr
 	}
 
 	u, err := url.Parse(raw)
-	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || !strings.EqualFold(u.Host, web.Host) {
+	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || !strings.EqualFold(u.Host, webHost) {
 		return "", "", "", false
 	}
 	owner, repo, rest, ok := g.repoPath(strings.TrimSuffix(u.Path, "/"))
@@ -95,7 +88,7 @@ func (g *giteaURLs) ParseRepositoryOrigin(raw string) (owner, repo, normalizedOr
 // ParsePullRequestURL identifies a pull request on the configured instance.
 func (g *giteaURLs) ParsePullRequestURL(raw string) (PRRef, bool) {
 	u, err := url.Parse(strings.TrimSpace(raw))
-	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || !strings.EqualFold(u.Host, g.webURL().Host) {
+	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || !strings.EqualFold(u.Host, g.webBaseURL.Host) {
 		return PRRef{}, false
 	}
 	owner, repo, rest, ok := g.repoPath(u.Path)
@@ -138,7 +131,7 @@ func (g *giteaURLs) BuildBranchURL(owner, repo, branch string) string {
 	}
 	return fmt.Sprintf(
 		"%s/%s/%s/src/branch/%s",
-		g.webBaseURL,
+		g.webBaseURL.String(),
 		url.PathEscape(owner),
 		url.PathEscape(repo),
 		escapePathPreserveSlashes(branch),
@@ -152,7 +145,7 @@ func (g *giteaURLs) BuildRepositoryURL(owner, repo string) string {
 	if owner == "" || repo == "" {
 		return ""
 	}
-	return fmt.Sprintf("%s/%s/%s", g.webBaseURL, url.PathEscape(owner), url.PathEscape(repo))
+	return fmt.Sprintf("%s/%s/%s", g.webBaseURL.String(), url.PathEscape(owner), url.PathEscape(repo))
 }
 
 // BuildPullRequestURL returns the web URL for a pull request.
@@ -160,7 +153,7 @@ func (g *giteaURLs) BuildPullRequestURL(ref PRRef) string {
 	if ref.Owner == "" || ref.Repo == "" || ref.Number <= 0 {
 		return ""
 	}
-	return fmt.Sprintf("%s/%s/%s/pulls/%d", g.webBaseURL, url.PathEscape(ref.Owner), url.PathEscape(ref.Repo), ref.Number)
+	return fmt.Sprintf("%s/%s/%s/pulls/%d", g.webBaseURL.String(), url.PathEscape(ref.Owner), url.PathEscape(ref.Repo), ref.Number)
 }
 
 func (g *giteaURLs) repoAPIURL(owner, repo string) string {
