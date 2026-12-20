@@ -260,14 +260,14 @@ func TestGiteaDefaults(t *testing.T) {
 			name: "SelfHostedOnlyAuthURL",
 			input: codersdk.ExternalAuthConfig{
 				Type:    string(codersdk.EnhancedExternalAuthProviderGitea),
-				AuthURL: "https://git.example.org/login/oauth/authorize",
+				AuthURL: "https://git.example.org:8443/login/oauth/authorize",
 			},
 			mutateExpected: func(config *codersdk.ExternalAuthConfig) {
-				config.AuthURL = "https://git.example.org/login/oauth/authorize"
-				config.TokenURL = "https://git.example.org/login/oauth/access_token"
-				config.ValidateURL = "https://git.example.org/login/oauth/userinfo"
-				config.Regex = `^(https?://)?git\.example\.org(/.*)?$`
-				config.APIBaseURL = "https://git.example.org/api/v1"
+				config.AuthURL = "https://git.example.org:8443/login/oauth/authorize"
+				config.TokenURL = "https://git.example.org:8443/login/oauth/access_token"
+				config.ValidateURL = "https://git.example.org:8443/login/oauth/userinfo"
+				config.Regex = `^(https?://)?git\.example\.org:8443(/.*)?$`
+				config.APIBaseURL = "https://git.example.org:8443/api/v1"
 			},
 		},
 		{
