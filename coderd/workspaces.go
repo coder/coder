@@ -2732,7 +2732,7 @@ func (api *API) patchWorkspaceACL(rw http.ResponseWriter, r *http.Request) {
 	}
 
 	var validErrs []codersdk.ValidationError
-	req.UserRoles, req.GroupRoles, validErrs = ValidateACLUpdate(ctx, api.Database, WorkspaceACLUpdateValidator(req))
+	req.UserRoles, req.GroupRoles, validErrs = acl.ValidateUpdate(ctx, api.Database, WorkspaceACLUpdateValidator(req))
 	if len(validErrs) > 0 {
 		httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{
 			Message:     "Invalid request to update workspace ACL",
@@ -2765,8 +2765,12 @@ func (api *API) patchWorkspaceACL(rw http.ResponseWriter, r *http.Request) {
 		entry := func(role codersdk.WorkspaceRole) database.WorkspaceACLEntry {
 			return database.WorkspaceACLEntry{Permissions: db2sdk.WorkspaceRoleActions(role)}
 		}
-		acl.ApplyRoles(workspace.UserACL, req.UserRoles, entry)
-		acl.ApplyRoles(workspace.GroupACL, req.GroupRoles, entry)
+		if err := acl.ApplyRoles(workspace.UserACL, req.UserRoles, entry); err != nil {
+			return xerrors.Errorf("apply user roles: %w", err)
+		}
+		if err := acl.ApplyRoles(workspace.GroupACL, req.GroupRoles, entry); err != nil {
+			return xerrors.Errorf("apply group roles: %w", err)
+		}
 
 		err = tx.UpdateWorkspaceACLByID(ctx, database.UpdateWorkspaceACLByIDParams{
 			ID:       workspace.ID,
