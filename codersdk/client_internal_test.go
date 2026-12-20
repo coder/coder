@@ -210,13 +210,31 @@ func Test_readBodyAsError(t *testing.T) {
 	t.Run("Oversized", func(t *testing.T) {
 		t.Parallel()
 
-		for _, contentType := range []string{jsonCT, "text/plain"} {
-			body := strings.NewReader(strings.Repeat("a", 1<<20))
-			res := newResponse(http.StatusConflict, contentType, body)
+		body := strings.NewReader(`{"message":"` + strings.Repeat("a", 1<<20))
+		res := newResponse(http.StatusConflict, jsonCT, body)
+		err := ReadBodyAsError(res)
+		sdkErr := assertSDKError(t, err)
+		require.Equal(t, http.StatusConflict, sdkErr.StatusCode())
+		require.ErrorContains(t, err, "exceeds 65536 bytes")
+		require.Equal(t, (64<<10)+1, int(body.Size())-body.Len())
+	})
+
+	// Pages from SSO portals and proxies can be larger than the JSON
+	// limit. They still report their content type and an excerpt.
+	//nolint:bodyclose // ReadBodyAsError closes the response body.
+	t.Run("OversizedNonJSON", func(t *testing.T) {
+		t.Parallel()
+
+		for _, contentType := range []string{"text/html; charset=utf-8", "text/plain"} {
+			page := "<!DOCTYPE html><html><head><style>" + strings.Repeat("a", 1<<20) + "</style></head></html>"
+			body := strings.NewReader(page)
+			res := newResponse(http.StatusForbidden, contentType, body)
 			err := ReadBodyAsError(res)
 			sdkErr := assertSDKError(t, err)
-			require.Equal(t, http.StatusConflict, sdkErr.StatusCode())
-			require.ErrorContains(t, err, "exceeds 65536 bytes")
+			require.Equal(t, http.StatusForbidden, sdkErr.StatusCode())
+			require.Equal(t, fmt.Sprintf("unexpected non-JSON response %q", contentType), sdkErr.Message)
+			require.Equal(t, page[:2048]+"...", sdkErr.Detail)
+			require.NotContains(t, err.Error(), "exceeds")
 			require.Equal(t, (64<<10)+1, int(body.Size())-body.Len())
 		}
 	})
