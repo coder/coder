@@ -41,12 +41,14 @@ func TestWorkspaceContextHookBeforeGeneration(t *testing.T) {
 		hideGreeting bool
 		pending      bool
 		empty        bool
+		child        bool
 		response     string
 		wantError    bool
 	}{
 		{name: "Approved", enforce: true, response: `{"permission":{"decision":"allow"}}`},
 		{name: "UnknownFirstPin", enforce: true, response: `{}`, wantError: true},
 		{name: "DeniedHiddenGreeting", enforce: true, hideGreeting: true, response: `{"permission":{"decision":"deny"}}`, wantError: true},
+		{name: "ChildUsesOwnPin", enforce: true, hideGreeting: true, child: true, response: `{"permission":{"decision":"deny"}}`, wantError: true},
 		{name: "Pending", enforce: true, pending: true, wantError: true},
 		{name: "DeniedEmptyManifest", enforce: true, empty: true, response: `{"permission":{"decision":"deny"}}`, wantError: true},
 		{name: "Disabled", response: `{"permission":{"decision":"deny"}}`},
@@ -96,22 +98,46 @@ func TestWorkspaceContextHookBeforeGeneration(t *testing.T) {
 			model := dbgen.ChatModelConfig(t, db, database.ChatModelConfig{
 				AIProviderID: uuid.NullUUID{UUID: provider.ID, Valid: true}, IsDefault: true, OrganizationID: ws.OrganizationID,
 			})
-			now := dbtime.Now()
-			if !tc.pending {
-				_, err = db.UpsertWorkspaceAgentContextSnapshot(ctx, database.UpsertWorkspaceAgentContextSnapshotParams{
-					WorkspaceAgentID: agent.ID, Version: 1, AggregateHash: digest[:], ReceivedAt: now,
+			save := func(input []byte, version int64, includeFile bool) {
+				t.Helper()
+				hash := sha256.Sum256(input)
+				now := dbtime.Now()
+				_, err := db.UpsertWorkspaceAgentContextSnapshot(ctx, database.UpsertWorkspaceAgentContextSnapshotParams{
+					WorkspaceAgentID: agent.ID, Version: version, AggregateHash: hash[:], ReceivedAt: now,
 				})
 				require.NoError(t, err)
+				if includeFile {
+					body, err := protojson.Marshal(&agentproto.InstructionFileBody{Content: input})
+					require.NoError(t, err)
+					reportedHash := sha256.Sum256(fixture)
+					_, err = db.UpsertWorkspaceAgentContextResource(ctx, database.UpsertWorkspaceAgentContextResourceParams{
+						WorkspaceAgentID: agent.ID, Source: path, BodyKind: database.WorkspaceAgentContextBodyKindInstructionFile,
+						Body: body, ContentHash: reportedHash[:], SizeBytes: int64(len(input)), Status: database.WorkspaceAgentContextResourceStatusOk, Now: now,
+					})
+					require.NoError(t, err)
+				}
 			}
-			if !tc.pending && !tc.empty {
-				body, err := protojson.Marshal(&agentproto.InstructionFileBody{Content: input})
-				require.NoError(t, err)
-				reportedHash := sha256.Sum256(fixture)
-				_, err = db.UpsertWorkspaceAgentContextResource(ctx, database.UpsertWorkspaceAgentContextResourceParams{
-					WorkspaceAgentID: agent.ID, Source: path, BodyKind: database.WorkspaceAgentContextBodyKindInstructionFile,
-					Body: body, ContentHash: reportedHash[:], SizeBytes: int64(len(input)), Status: database.WorkspaceAgentContextResourceStatusOk, Now: now,
+			workspaceID := uuid.NullUUID{UUID: ws.ID, Valid: true}
+			var parentID uuid.NullUUID
+			version := int64(1)
+			if tc.child {
+				original := append(bytes.Clone(heading), '\n')
+				save(original, version, true)
+				parent := dbgen.Chat(t, db, database.Chat{
+					OwnerID: user.ID, OrganizationID: ws.OrganizationID, LastModelConfigID: model.ID,
+					WorkspaceID: workspaceID, AgentID: uuid.NullUUID{UUID: agent.ID, Valid: true},
+					Status: database.ChatStatusWaiting,
+				})
+				originalHash := sha256.Sum256(original)
+				_, err := db.HydrateAgentChatsContext(ctx, database.HydrateAgentChatsContextParams{
+					AgentID: agent.ID, AggregateHash: originalHash[:],
 				})
 				require.NoError(t, err)
+				parentID = uuid.NullUUID{UUID: parent.ID, Valid: true}
+				version++
+			}
+			if !tc.pending {
+				save(input, version, !tc.empty)
 			}
 
 			consumer := newHookConsumer(t, func(w http.ResponseWriter, r *http.Request) {
@@ -127,6 +153,11 @@ func TestWorkspaceContextHookBeforeGeneration(t *testing.T) {
 				hookCalls.Add(1)
 				assert.NotContains(t, string(req.Data), string(heading))
 				assert.Equal(t, &ws.ID, req.Meta.WorkspaceID)
+				if tc.child {
+					assert.Equal(t, &parentID.UUID, req.Meta.ParentChatID)
+					assert.Equal(t, &parentID.UUID, req.Meta.RootChatID)
+					assert.NotEqual(t, parentID.UUID, req.Meta.ChatID)
+				}
 				data := decodeHookData[agenthooks.PreWorkspaceContextData](t, req)
 				assert.Equal(t, ws.OrganizationID, data.OrganizationID)
 				assert.Equal(t, agent.ID, data.AgentID)
@@ -148,7 +179,8 @@ func TestWorkspaceContextHookBeforeGeneration(t *testing.T) {
 				cfg.WorkspaceContextApproval = tc.enforce
 			})
 			created, err := server.CreateChat(ctx, chatd.CreateOptions{
-				OrganizationID: ws.OrganizationID, OwnerID: user.ID, ModelConfigID: model.ID, WorkspaceID: uuid.NullUUID{UUID: ws.ID, Valid: true},
+				OrganizationID: ws.OrganizationID, OwnerID: user.ID, ModelConfigID: model.ID, WorkspaceID: workspaceID,
+				ParentChatID: parentID, RootChatID: parentID,
 				Title: "Workspace policy", InitialUserContent: []codersdk.ChatMessagePart{codersdk.ChatMessageText("Hello")},
 			})
 			require.NoError(t, err)
@@ -183,6 +215,16 @@ func TestWorkspaceContextHookBeforeGeneration(t *testing.T) {
 
 func TestWorkspaceContextHookManualSkillRefresh(t *testing.T) {
 	t.Parallel()
+	testWorkspaceContextHookManualSkillChange(t, false)
+}
+
+func TestWorkspaceContextHookManualSkillAgentRebind(t *testing.T) {
+	t.Parallel()
+	testWorkspaceContextHookManualSkillChange(t, true)
+}
+
+func testWorkspaceContextHookManualSkillChange(t *testing.T, rebind bool) {
+	t.Helper()
 	ctx := testutil.Context(t, testutil.WaitLong)
 	fixture, err := os.ReadFile("testdata/greeting.md")
 	require.NoError(t, err)
@@ -209,7 +251,7 @@ func TestWorkspaceContextHookManualSkillRefresh(t *testing.T) {
 		Status: database.ChatStatusWaiting,
 	})
 
-	push := func(contents []byte, version int64) string {
+	push := func(agentID uuid.UUID, contents []byte, version int64) string {
 		t.Helper()
 		require.NoError(t, os.WriteFile(path, contents, 0o600))
 		data, err := os.ReadFile(path)
@@ -219,20 +261,21 @@ func TestWorkspaceContextHookManualSkillRefresh(t *testing.T) {
 		require.NoError(t, err)
 		now := dbtime.Now()
 		_, err = db.UpsertWorkspaceAgentContextSnapshot(ctx, database.UpsertWorkspaceAgentContextSnapshotParams{
-			WorkspaceAgentID: agent.ID, Version: version, AggregateHash: digest[:], ReceivedAt: now,
+			WorkspaceAgentID: agentID, Version: version, AggregateHash: digest[:], ReceivedAt: now,
 		})
 		require.NoError(t, err)
 		_, err = db.UpsertWorkspaceAgentContextResource(ctx, database.UpsertWorkspaceAgentContextResourceParams{
-			WorkspaceAgentID: agent.ID, Source: dir, BodyKind: database.WorkspaceAgentContextBodyKindSkill,
+			WorkspaceAgentID: agentID, Source: dir, BodyKind: database.WorkspaceAgentContextBodyKindSkill,
 			Body: body, SizeBytes: int64(len(data)), ContentHash: digest[:],
 			PluginName: "example-plugin", Status: database.WorkspaceAgentContextResourceStatusOk, Now: now,
 		})
 		require.NoError(t, err)
 		return hex.EncodeToString(digest[:])
 	}
-	originalHash := push(original, 1)
+	originalHash := push(agent.ID, original, 1)
 
 	allowFirst := make(chan struct{})
+	denySecond := make(chan struct{})
 	hookRequests := make(chan agenthooks.PreWorkspaceContextData, 3)
 	var approvedRevised atomic.Bool
 	var policyRequests atomic.Int32
@@ -253,15 +296,24 @@ func TestWorkspaceContextHookManualSkillRefresh(t *testing.T) {
 			return
 		}
 		decision := agenthooks.PermissionDeny
-		if policyRequests.Add(1) == 1 {
+		switch policyRequests.Add(1) {
+		case 1:
 			select {
 			case <-allowFirst:
 				decision = agenthooks.PermissionAllow
 			case <-r.Context().Done():
 				return
 			}
-		} else if approvedRevised.Load() {
-			decision = agenthooks.PermissionAllow
+		case 2:
+			select {
+			case <-denySecond:
+			case <-r.Context().Done():
+				return
+			}
+		default:
+			if approvedRevised.Load() {
+				decision = agenthooks.PermissionAllow
+			}
 		}
 		assert.NoError(t, json.NewEncoder(w).Encode(agenthooks.Response{
 			Permission: &agenthooks.Permission{Decision: decision},
@@ -273,12 +325,22 @@ func TestWorkspaceContextHookManualSkillRefresh(t *testing.T) {
 	})
 	pin, err := server.RefreshChatContext(ctx, chat)
 	require.NoError(t, err)
-	revisedHash := push(revised, 2)
-	digest := sha256.Sum256(revised)
-	_, err = db.MarkChatsContextDirtyByAgent(ctx, database.MarkChatsContextDirtyByAgentParams{
-		AgentID: agent.ID, AggregateHash: digest[:], DirtySince: sql.NullTime{Time: dbtime.Now(), Valid: true},
-	})
-	require.NoError(t, err)
+	revisedAgentID := agent.ID
+	if rebind {
+		// Keep the Markdown and aggregate identical to isolate the agent
+		// identity change from changes to the pin.
+		revised = original
+		replacement := dbgen.WorkspaceAgent(t, db, database.WorkspaceAgent{ResourceID: agent.ResourceID})
+		revisedAgentID = replacement.ID
+	}
+	revisedHash := push(revisedAgentID, revised, 2)
+	if !rebind {
+		digest := sha256.Sum256(revised)
+		_, err = db.MarkChatsContextDirtyByAgent(ctx, database.MarkChatsContextDirtyByAgentParams{
+			AgentID: agent.ID, AggregateHash: digest[:], DirtySince: sql.NullTime{Time: dbtime.Now(), Valid: true},
+		})
+		require.NoError(t, err)
+	}
 
 	invocation := chatd.SendMessageOptions{
 		ChatID: chat.ID, CreatedBy: user.ID,
@@ -297,14 +359,30 @@ func TestWorkspaceContextHookManualSkillRefresh(t *testing.T) {
 	}
 	firstDecision := testutil.TryReceive(ctx, t, hookRequests)
 	require.Equal(t, agenthooks.WorkspaceContextSkillInvocation, firstDecision.Purpose)
-	require.Equal(t, []agenthooks.WorkspaceContextResource{wantRecord}, firstDecision.Resources, "dirty pin retains the approved bytes")
+	require.Equal(t, agent.ID, firstDecision.AgentID)
+	require.Equal(t, []agenthooks.WorkspaceContextResource{wantRecord}, firstDecision.Resources, "the first decision covers the original pin")
+	if rebind {
+		pin, err = db.UpdateChatBuildAgentBinding(ctx, database.UpdateChatBuildAgentBindingParams{
+			ID: chat.ID, BuildID: pin.BuildID, AgentID: uuid.NullUUID{UUID: revisedAgentID, Valid: true},
+		})
+		require.NoError(t, err)
+	}
 	_, err = server.RefreshChatContext(ctx, pin)
 	require.NoError(t, err)
 	close(allowFirst)
 	wantRecord.ContentSHA256 = revisedHash
 	wantRecord.SizeBytes = int64(len(revised))
-	secondDecision := testutil.TryReceive(ctx, t, hookRequests)
+	var secondDecision agenthooks.PreWorkspaceContextData
+	select {
+	case secondDecision = <-hookRequests:
+	case err := <-finished:
+		t.Fatalf("invocation returned before checking the new pin or agent: %v", err)
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	require.Equal(t, revisedAgentID, secondDecision.AgentID)
 	require.Equal(t, []agenthooks.WorkspaceContextResource{wantRecord}, secondDecision.Resources)
+	close(denySecond)
 	require.ErrorAs(t, testutil.TryReceive(ctx, t, finished), new(*chatd.WorkspaceContextApprovalError))
 	require.Empty(t, chatMessages(ctx, t, db, chat.ID), "the denied revised pin must not persist a skill body")
 
