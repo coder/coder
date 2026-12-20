@@ -74,7 +74,7 @@ CODER_EXTERNAL_AUTH_0_REGEX=gitlab\.example\.com
 ## Gitea and Forgejo configuration
 
 Forgejo uses the `gitea` external auth type.
-Create the OAuth application as described in [Gitea](../../admin/external-auth.md#gitea).
+Register an OAuth application on your Git server with the [Gitea callback URL](../../admin/external-auth.md#gitea) for your Coder deployment.
 For a self-hosted instance, set `AUTH_URL` to your instance’s OAuth authorization URL.
 Coder derives the default token, validation, and API URLs from its scheme and host.
 For Forgejo, set `DISPLAY_NAME` to show Forgejo on the link button.
