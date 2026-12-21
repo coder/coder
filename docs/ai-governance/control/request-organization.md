@@ -76,7 +76,9 @@ Budget notifications follow the same rule: Coder sends them for the budget in th
 
 ### Model prices
 
-The request's organization doesn't change the price, because the custom prices that you set with [`coder exp ai-model-prices`](./cost-controls.md#configure-model-prices) apply in every organization.
+The custom prices that you set with [`coder exp ai-model-prices`](./cost-controls.md#configure-model-prices) apply in every organization.
+When the request's organization has its own price for the model, that price applies instead.
+For the full order, refer to [How spend is calculated](./cost-controls.md#how-spend-is-calculated).
 
 ## Users in several organizations
 

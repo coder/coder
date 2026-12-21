@@ -51,6 +51,7 @@ import {
 	parseMultiSelectFormValue,
 	toMultiSelectFormValue,
 } from "./modelConfigFormLogic";
+import { PriceTierNotes } from "./PriceTierNotes";
 
 const booleanFieldOptions = (unsetLabel = "Default") => [
 	{ label: "Off", value: "false" },
@@ -912,6 +913,7 @@ export const PricingEstimateFields: React.FC<{
 					</div>
 				);
 			})}
+			<PriceTierNotes price={livePrice} />
 		</>
 	);
 };
