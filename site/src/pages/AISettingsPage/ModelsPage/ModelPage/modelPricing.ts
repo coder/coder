@@ -4,6 +4,14 @@ import type {
 	AIModelTokenPrices,
 } from "#/api/typesGenerated";
 
+/** Labels for each token price, in the order the page shows them. */
+export const priceFields: ReadonlyArray<[string, keyof AIModelTokenPrices]> = [
+	["Input", "input_price"],
+	["Output", "output_price"],
+	["Cache read", "cache_read_price"],
+	["Cache write", "cache_write_price"],
+];
+
 /**
  * "none" means no price is set; "unavailable" means no price can apply to the
  * model at all.
