@@ -333,10 +333,10 @@ type sqlcQuerier interface {
 	EnqueueNotificationMessage(ctx context.Context, arg EnqueueNotificationMessageParams) error
 	// Returns the active model for the key, creating it when there is none.
 	// Coder Agents configuration writes use it to find or create their model,
-	// passing the configuration's display name. A new model takes it, and so does
-	// an existing model without one; a model that has a display name keeps it.
-	// The update on conflict makes RETURNING yield the existing row, and the
-	// unique index makes concurrent callers agree on one row.
+	// passing the configuration's display name, which a new model takes. They
+	// then call SyncAIModelDisplayNameFromConfigs, which names an existing model.
+	// The no-op update makes RETURNING yield the existing row on conflict, and
+	// the unique index makes concurrent callers agree on one row.
 	EnsureActiveAIModel(ctx context.Context, arg EnsureActiveAIModelParams) (AIModel, error)
 	// Firstly, collect api_keys owned by the prebuilds user that correlate
 	// to workspaces no longer owned by the prebuilds user.
@@ -1775,8 +1775,9 @@ type sqlcQuerier interface {
 	SteerChatQueuedMessage(ctx context.Context, arg SteerChatQueuedMessageParams) (int64, error)
 	// Sets an active model's display name to the one its live Coder Agents
 	// configurations share, or empty when they disagree or there are none.
-	// Configuration writes call it after renaming, relinking or deleting a
-	// configuration, passing that configuration's previous display name. Only a
+	// Configuration writes call it after creating, renaming, relinking or
+	// deleting a configuration, passing that configuration's previous display
+	// name, which is empty for a new one. Only a
 	// model whose display name is empty or still that previous name changes, so
 	// a name copied from a configuration follows it and any other name stays.
 	SyncAIModelDisplayNameFromConfigs(ctx context.Context, arg SyncAIModelDisplayNameFromConfigsParams) error

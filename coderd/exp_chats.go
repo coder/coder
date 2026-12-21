@@ -8839,6 +8839,9 @@ func (api *API) createChatModelConfig(rw http.ResponseWriter, r *http.Request) {
 			return err
 		}
 		inserted = config
+		if err := syncChatModelConfigAIModelName(ctx, tx, config.OrganizationID, config.AIModelID, ""); err != nil {
+			return err
+		}
 
 		//nolint:gocritic // The provider fetch only reads the redacted descriptor fields.
 		lockedAIProvider, err := tx.GetAIProviderSummaryByIDForReferenceLock(dbauthz.AsAIProviderMetadataReader(ctx), insertParams.AIProviderID.UUID)
@@ -9089,11 +9092,15 @@ func (api *API) updateChatModelConfig(rw http.ResponseWriter, r *http.Request) {
 			return err
 		}
 
-		// A name copied from this configuration follows its rename, and the
-		// model it leaves no longer takes its name from it.
+		// A name copied from this configuration follows its rename, the model
+		// it leaves no longer takes its name from it, and the model it joins
+		// may take its name.
 		if updated.DisplayName != lockedExisting.DisplayName || updated.AIModelID != lockedExisting.AIModelID {
-			for _, aiModelID := range []uuid.NullUUID{lockedExisting.AIModelID, updated.AIModelID} {
-				if err := syncChatModelConfigAIModelName(ctx, tx, lockedExisting.OrganizationID, aiModelID, lockedExisting.DisplayName); err != nil {
+			if err := syncChatModelConfigAIModelName(ctx, tx, lockedExisting.OrganizationID, updated.AIModelID, lockedExisting.DisplayName); err != nil {
+				return err
+			}
+			if lockedExisting.AIModelID != updated.AIModelID {
+				if err := syncChatModelConfigAIModelName(ctx, tx, lockedExisting.OrganizationID, lockedExisting.AIModelID, lockedExisting.DisplayName); err != nil {
 					return err
 				}
 			}
@@ -9305,8 +9312,9 @@ func chatModelConfigToUpdateParams(
 
 // ensureChatModelConfigAIModel returns the active AI Governance model for a
 // Coder Agents configuration's organization, provider and model, creating it
-// when there is none. The model takes the configuration's display name when
-// it has none of its own. Call it in the configuration's write transaction.
+// when there is none. A new model takes the configuration's display name;
+// syncChatModelConfigAIModelName names an existing one. Call it in the
+// configuration's write transaction.
 func ensureChatModelConfigAIModel(ctx context.Context, tx database.Store, organizationID, providerID uuid.UUID, model, displayName string) (uuid.NullUUID, error) {
 	// The configuration write owns authorization. Its AI Governance model is
 	// a consequence of it, so members who may configure Coder Agents models do

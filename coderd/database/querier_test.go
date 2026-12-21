@@ -21853,18 +21853,13 @@ func TestEnsureActiveAIModelDisplayName(t *testing.T) {
 	// A new model takes the display name.
 	require.Equal(t, "Claude", ensure("named", "Claude").DisplayName)
 
-	// A model without a display name takes the next one, and an empty one
-	// leaves it unchanged.
+	// An existing model is returned unchanged, with or without a name.
+	// SyncAIModelDisplayNameFromConfigs names existing models.
 	unnamed := ensure("unnamed", "")
 	require.Empty(t, unnamed.DisplayName)
-	require.Equal(t, unnamed, ensure("unnamed", ""))
-	filled := ensure("unnamed", "Sonnet")
-	require.Equal(t, unnamed.ID, filled.ID)
-	require.Equal(t, "Sonnet", filled.DisplayName)
-
-	// A model that has a display name keeps it.
-	kept := ensure("unnamed", "Other")
-	require.Equal(t, filled, kept)
+	require.Equal(t, unnamed, ensure("unnamed", "Sonnet"))
+	named := ensure("named", "Other")
+	require.Equal(t, "Claude", named.DisplayName)
 }
 
 func TestSyncAIModelDisplayNameFromConfigs(t *testing.T) {
