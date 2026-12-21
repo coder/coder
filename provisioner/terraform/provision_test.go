@@ -786,6 +786,76 @@ func TestProvision_TextFileBusy(t *testing.T) {
 	}
 }
 
+//nolint:paralleltest // Avoid the Terraform shim descriptor race described above.
+func TestWorkspaceScriptLength(t *testing.T) {
+	const resources = `{"root_module":{"resources":[
+		{"address":"terraform_data.workspace","mode":"managed","type":"terraform_data","name":"workspace","values":{}},
+		{"address":"coder_agent.arm","mode":"managed","type":"coder_agent","name":"arm","values":{"arch":"arm64","os":"linux","id":"arm-id"}},
+        {"address":"coder_script.arm","mode":"managed","type":"coder_script","name":"arm","values":{"agent_id":"arm-id","run_on_start":true%s}},
+        {"address":"coder_agent.main","mode":"managed","type":"coder_agent","name":"main","values":{"arch":"amd64","os":"linux","id":"agent-id"}},
+		{"address":"coder_script.setup","mode":"managed","type":"coder_script","name":"setup","values":{"agent_id":"agent-id","run_on_start":true%s}}
+	]}}`
+	const graph = `digraph {
+		"terraform_data.workspace" [label = "terraform_data.workspace"]
+		"coder_agent.arm" [label = "coder_agent.arm"]
+        "terraform_data.workspace" -> "coder_agent.arm"
+        "coder_agent.main" [label = "coder_agent.main"]
+		"terraform_data.workspace" -> "coder_agent.main"
+	}`
+	const lengthError = `script "coder_script.setup" for agent "main" is 131072 bytes`
+	oversized := fmt.Sprintf(`,"script":%q`, strings.Repeat("x", 128<<10))
+	for _, test := range []struct {
+		name      string
+		source    proto.GraphSource
+		script    string
+		wantError bool
+	}{
+		{"KnownInPlan", proto.GraphSource_SOURCE_PLAN, oversized, true},
+		{"UnknownInPlan", proto.GraphSource_SOURCE_PLAN, "", false},
+		{"ResolvedByApply", proto.GraphSource_SOURCE_STATE, oversized, false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			dir := t.TempDir()
+			values := fmt.Sprintf(resources, oversized, test.script)
+			data := fmt.Sprintf(`{"format_version":"1.2","planned_values":%s}`, values)
+			if test.source == proto.GraphSource_SOURCE_STATE {
+				data = fmt.Sprintf(`{"format_version":"1.0","values":%s}`, values)
+			}
+			path := filepath.Join(dir, "show.json")
+			require.NoError(t, os.WriteFile(path, []byte(data), 0o600))
+			binaryPath := filepath.Join(dir, "terraform")
+			shim := fmt.Sprintf(`#!/bin/sh
+case "$1" in
+version) echo '{"terraform_version":"1.15.0"}' ;;
+init) exit 0 ;;
+show) cat %q ;;
+graph) echo '%s' ;;
+*) exit 1 ;;
+esac
+`, path, graph)
+			// #nosec G306 - The test Terraform shim must be executable.
+			require.NoError(t, os.WriteFile(binaryPath, []byte(shim), 0o700))
+			ctx, api := setupProvisioner(t, &provisionerServeOptions{binaryPath: binaryPath})
+			sess := configure(ctx, t, api, &proto.Config{})
+			require.Empty(t, sendInitAndGetResp(t, sess, testutil.CreateTar(t, nil)).Error)
+
+			require.NoError(t, sess.Send(&proto.Request{Type: &proto.Request_Graph{Graph: &proto.GraphRequest{
+				Metadata: &proto.Metadata{WorkspaceTransition: proto.WorkspaceTransition_START},
+				Source:   test.source,
+			}}}))
+			_, response := readProvisionLog(t, sess)
+			graphComplete := response.GetGraph()
+			require.NotNil(t, graphComplete)
+			if test.wantError {
+				require.Contains(t, graphComplete.Error, lengthError)
+				require.Contains(t, graphComplete.Error, "Run the script from a file instead.")
+			} else {
+				require.Empty(t, graphComplete.Error)
+			}
+		})
+	}
+}
+
 func TestProvision(t *testing.T) {
 	t.Parallel()
 

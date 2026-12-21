@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"os/user"
 	"path/filepath"
+	"runtime"
 	"sync"
 	"time"
 
@@ -504,6 +505,11 @@ func (r *Runner) run(ctx context.Context, script codersdk.WorkspaceAgentScript, 
 	if err != nil {
 		if errors.Is(err, context.DeadlineExceeded) {
 			return ErrTimeout
+		}
+		if errors.Is(err, commandSizeError) {
+			message := fmt.Sprintf("Cannot start %d-byte script on %s/%s. Check the command, path and environment size limits. Run the script from a file instead.", len(script.Script), runtime.GOOS, runtime.GOARCH)
+			_, _ = fmt.Fprintln(cmd.Stderr, message)
+			return xerrors.Errorf("%s script: start command: %s: %w", logPath, message, err)
 		}
 		return xerrors.Errorf("%s script: start command: %w", logPath, err)
 	}

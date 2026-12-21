@@ -7,7 +7,6 @@ import (
 	"math"
 	"slices"
 	"strings"
-	"unicode/utf16"
 
 	"github.com/awalterschulze/gographviz"
 	"github.com/google/uuid"
@@ -1091,48 +1090,68 @@ func validateScriptLengths(source proto.GraphSource, resources []*proto.Resource
 	return nil
 }
 
-// Script size limits exclude the terminating null.
+// Unix argument limits below exclude the terminating null.
 const (
 	// Linux caps a single argument at MAX_ARG_STRLEN (32 pages).
 	linuxMaxArgPages = 32
 	// x86 Linux always uses 4 KiB pages.
 	linux4KiBPageMaxScriptBytes = linuxMaxArgPages*4<<10 - 1
-	// arm64 Linux kernels largest supported page size is 64 KiB.
+	// ARM64 Linux kernels support pages up to 64 KiB.
 	linux64KiBPageMaxScriptBytes = linuxMaxArgPages*64<<10 - 1
 	// Upper bound: macOS caps arguments and environment together at 1 MiB.
 	darwinMaxScriptBytes = 1<<20 - 1
-	// Upper bound: Windows caps the whole command line at 32,767 UTF-16 characters.
-	windowsMaxScriptChars = 1<<15 - 2
+	// CreateProcessW counts the entire command line including its terminator.
+	windowsMaxCommandUnits = 1<<15 - 1
+	// Windows escaping and the actual shell require additional space at runtime.
+	windowsCommandOverheadBytes = 256
 )
 
 func validateScriptLength(agentName, operatingSystem, architecture string, script *proto.Script) error {
-	length, unit := len(script.Script), "bytes"
-	var maxLength int
+	length := len(script.Script)
+	var limit int
+	var valid bool
 	switch operatingSystem {
 	case "linux":
-		maxLength = linux64KiBPageMaxScriptBytes
-		if architecture == "amd64" {
-			maxLength = linux4KiBPageMaxScriptBytes
-		}
+		limit, valid = validateLinuxScriptLength(length, architecture)
 	case "darwin":
-		maxLength = darwinMaxScriptBytes
+		limit, valid = validateDarwinScriptLength(length)
 	case "windows":
-		length, unit = len(utf16.Encode([]rune(script.Script))), "characters"
-		maxLength = windowsMaxScriptChars
+		limit, valid = validateWindowsScriptLength(script.Script)
 	default:
 		return nil
 	}
-	if length <= maxLength {
+	if valid {
 		return nil
 	}
-	name := script.DisplayName
-	if script.ResourceAddress != "" {
-		name = script.ResourceAddress
+
+	name := cmp.Or(script.ResourceAddress, script.DisplayName)
+	target := operatingSystem
+	if architecture != "" {
+		target += "/" + architecture
 	}
+	description := "-byte argument limit"
 	return xerrors.Errorf(
-		"script %q for agent %q is %d %s, which exceeds the %d %s the agent can run on %s/%s",
-		name, agentName, length, unit, maxLength, unit, operatingSystem, architecture,
+		"script %q for agent %q is %d bytes and cannot fit within the %d%s on %s",
+		name, agentName, length, limit, description, target,
 	)
+}
+
+func validateLinuxScriptLength(length int, architecture string) (int, bool) {
+	limit := linux64KiBPageMaxScriptBytes
+	if architecture == "amd64" {
+		limit = linux4KiBPageMaxScriptBytes
+	}
+	return limit, length <= limit
+}
+
+func validateDarwinScriptLength(length int) (int, bool) {
+	return darwinMaxScriptBytes, length <= darwinMaxScriptBytes
+}
+
+func validateWindowsScriptLength(script string) (int, bool) {
+	// Each code point requires at least one Windows command unit, extending command length
+	const maxRunes = windowsMaxCommandUnits - windowsCommandOverheadBytes
+	return windowsMaxCommandUnits, len(script) <= maxRunes
 }
 
 func convertScheduling(scheduling provider.Scheduling) *proto.Scheduling {
