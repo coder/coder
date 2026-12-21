@@ -2135,6 +2135,7 @@ export interface AssignableRoles extends Role {
 
 // From codersdk/audit.go
 export type AuditAction =
+	| "cancel"
 	| "close"
 	| "connect"
 	| "create"
@@ -2150,6 +2151,7 @@ export type AuditAction =
 	| "write";
 
 export const AuditActions: AuditAction[] = [
+	"cancel",
 	"close",
 	"connect",
 	"create",
@@ -10497,6 +10499,7 @@ export type ResourceType =
 	| "user_skill"
 	| "workspace"
 	| "workspace_agent"
+	| "workspace_agent_port_share"
 	| "workspace_app"
 	| "workspace_build"
 	| "workspace_proxy";
@@ -10550,6 +10553,7 @@ export const ResourceTypes: ResourceType[] = [
 	"user_skill",
 	"workspace",
 	"workspace_agent",
+	"workspace_agent_port_share",
 	"workspace_app",
 	"workspace_build",
 	"workspace_proxy",
