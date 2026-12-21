@@ -143,6 +143,14 @@ Users can edit a queued message before it is delivered.
 While a message under **After turn** is being edited, it and the messages behind it wait.
 While a message under **Next step** is being edited, every held message waits.
 
+### Assistant steps
+
+Coder collapses assistant steps in your chats by default and keeps any choice you've already saved.
+Answers and questions stay visible.
+Select a collapsed row to show its steps.
+
+To show assistant steps without expanding each row, turn off **Collapse assistant steps** in **Agents** > **Settings** > **General**.
+
 ### File attachments
 
 Users can attach files to chat messages by pasting from the clipboard, dragging files into the input area, or using the attachment button.

@@ -444,12 +444,12 @@ RETURNING value AS favorite_model_ids;
 
 -- name: GetUserCollapseAssistantSteps :one
 SELECT
-	value::boolean as collapse_assistant_steps
-FROM
-	user_configs
-WHERE
-	user_id = @user_id
-	AND key = 'preference_collapse_assistant_steps';
+	COALESCE((
+		SELECT value::boolean
+		FROM user_configs
+		WHERE user_id = @user_id
+			AND key = 'preference_collapse_assistant_steps'
+	), true)::boolean AS collapse_assistant_steps;
 
 -- name: UpdateUserCollapseAssistantSteps :one
 INSERT INTO

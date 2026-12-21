@@ -2763,9 +2763,13 @@ func TestUserCollapseAssistantSteps(t *testing.T) {
 
 	settings, err := client.GetUserPreferenceSettings(ctx, codersdk.Me)
 	require.NoError(t, err)
-	require.False(t, settings.CollapseAssistantSteps)
+	require.True(t, settings.CollapseAssistantSteps)
 
-	for _, collapse := range []bool{true, false} {
+	settings, err = client.UpdateUserPreferenceSettings(ctx, codersdk.Me, codersdk.UpdateUserPreferenceSettingsRequest{})
+	require.NoError(t, err)
+	require.True(t, settings.CollapseAssistantSteps)
+
+	for _, collapse := range []bool{false, true} {
 		updated, err := client.UpdateUserPreferenceSettings(ctx, codersdk.Me, codersdk.UpdateUserPreferenceSettingsRequest{
 			CollapseAssistantSteps: &collapse,
 		})

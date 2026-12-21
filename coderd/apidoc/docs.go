@@ -16281,7 +16281,7 @@ const docTemplate = `{
         },
         "/api/v2/users/{user}/preferences": {
             "get": {
-                "description": "Returns the user's Coder Agents chat preferences: the display modes for thinking, shell tool output, and code diffs, whether to collapse assistant steps, the send shortcut, the order of the chat overview sections, and the favorite model IDs.\nYou can read your own settings, and reading another user's settings requires permission to read personal user data.",
+                "description": "Returns the user's Coder Agents chat preferences: the display modes for thinking, shell tool output, and code diffs, whether to collapse assistant steps, the send shortcut, the order of the chat overview sections, and the favorite model IDs.\n` + "`" + `collapse_assistant_steps` + "`" + ` defaults to ` + "`" + `true` + "`" + ` unless the user turns it off.\nYou can read your own settings, and reading another user's settings requires permission to read personal user data.",
                 "produces": [
                     "application/json"
                 ],
@@ -16314,7 +16314,7 @@ const docTemplate = `{
                 ]
             },
             "put": {
-                "description": "Updates the user's Coder Agents chat preferences and returns all of them.\nFields you omit keep their current values.\nYou can update your own settings, and updating another user's settings requires permission to update personal user data.",
+                "description": "Updates the user's Coder Agents chat preferences and returns all of them.\nFields you omit keep their current values.\nIf you omit ` + "`" + `collapse_assistant_steps` + "`" + ` and the user hasn't saved a choice, the response returns ` + "`" + `true` + "`" + ` for that field.\nYou can update your own settings, and updating another user's settings requires permission to update personal user data.",
                 "consumes": [
                     "application/json"
                 ],

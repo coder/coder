@@ -1345,6 +1345,7 @@ curl -X GET http://coder-server:8080/api/v2/users/{user}/preferences \
 `GET /api/v2/users/{user}/preferences`
 
 Returns the user's Coder Agents chat preferences: the display modes for thinking, shell tool output, and code diffs, whether to collapse assistant steps, the send shortcut, the order of the chat overview sections, and the favorite model IDs.
+`collapse_assistant_steps` defaults to `true` unless the user turns it off.
 You can read your own settings, and reading another user's settings requires permission to read personal user data.
 
 ### Parameters
@@ -1398,6 +1399,7 @@ curl -X PUT http://coder-server:8080/api/v2/users/{user}/preferences \
 
 Updates the user's Coder Agents chat preferences and returns all of them.
 Fields you omit keep their current values.
+If you omit `collapse_assistant_steps` and the user hasn't saved a choice, the response returns `true` for that field.
 You can update your own settings, and updating another user's settings requires permission to update personal user data.
 
 > Body parameter

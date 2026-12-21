@@ -1473,6 +1473,7 @@ func (api *API) putUserAppearanceSettings(rw http.ResponseWriter, r *http.Reques
 
 // @Summary Get user preference settings
 // @Description Returns the user's Coder Agents chat preferences: the display modes for thinking, shell tool output, and code diffs, whether to collapse assistant steps, the send shortcut, the order of the chat overview sections, and the favorite model IDs.
+// @Description `collapse_assistant_steps` defaults to `true` unless the user turns it off.
 // @Description You can read your own settings, and reading another user's settings requires permission to read personal user data.
 // @ID get-user-preference-settings
 // @Security CoderSessionToken
@@ -1515,7 +1516,7 @@ func (api *API) userPreferenceSettings(rw http.ResponseWriter, r *http.Request) 
 	}
 
 	collapseAssistantSteps, err := api.Database.GetUserCollapseAssistantSteps(ctx, user.ID)
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+	if err != nil {
 		httpapi.Write(ctx, rw, http.StatusInternalServerError, codersdk.Response{
 			Message: "Error reading user preference settings.",
 			Detail:  err.Error(),
@@ -1574,6 +1575,7 @@ func (api *API) userPreferenceSettings(rw http.ResponseWriter, r *http.Request) 
 // @Summary Update user preference settings
 // @Description Updates the user's Coder Agents chat preferences and returns all of them.
 // @Description Fields you omit keep their current values.
+// @Description If you omit `collapse_assistant_steps` and the user hasn't saved a choice, the response returns `true` for that field.
 // @Description You can update your own settings, and updating another user's settings requires permission to update personal user data.
 // @ID update-user-preference-settings
 // @Security CoderSessionToken
@@ -1717,7 +1719,7 @@ func (api *API) putUserPreferenceSettings(rw http.ResponseWriter, r *http.Reques
 			settings.CollapseAssistantSteps = updated
 		} else {
 			stored, err := tx.GetUserCollapseAssistantSteps(ctx, user.ID)
-			if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			if err != nil {
 				return newUserPreferenceSettingsAPIError("Error reading collapse assistant steps.", err)
 			}
 			settings.CollapseAssistantSteps = stored
