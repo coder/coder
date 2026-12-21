@@ -1,4 +1,5 @@
-import { screen, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import {
 	renderWithAuth,
 	waitForLoaderToBeRemoved,
@@ -19,6 +20,7 @@ const TERRAFORM_FILENAME = "main.tf";
 const README_FILENAME = "readme.md";
 const TEMPLATE_VERSION_FILES = {
 	[TERRAFORM_FILENAME]: "{}",
+	"build/Dockerfile": "FROM scratch",
 	[README_FILENAME]: "Readme",
 };
 
@@ -40,6 +42,21 @@ const setup = async () => {
 
 describe("TemplateVersionPage", () => {
 	beforeEach(setup);
+
+	it("keeps the selected file in the URL when collapsing its folder", async () => {
+		const user = userEvent.setup();
+		const originalURL = window.location.href;
+		try {
+			await user.click(screen.getByRole("link", { name: "Dockerfile" }));
+			await waitFor(() =>
+				expect(window.location.hash).toBe("#build/Dockerfile"),
+			);
+			await user.click(screen.getByRole("button", { name: "build" }));
+			expect(window.location.hash).toBe("#build/Dockerfile");
+		} finally {
+			window.history.replaceState(window.history.state, "", originalURL);
+		}
+	});
 
 	it("shows files", () => {
 		const files = screen.getByTestId("template-files-content");

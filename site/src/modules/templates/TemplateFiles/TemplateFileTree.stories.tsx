@@ -36,6 +36,7 @@ const meta: Meta<typeof TemplateFileTree> = {
 	args: {
 		fileTree,
 		activePath: "main.tf",
+		onSelect: action("select"),
 		onDelete: action("delete"),
 		onRename: action("rename"),
 	},
