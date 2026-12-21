@@ -2578,30 +2578,24 @@ func (api *API) getChatDiffLocalFile(rw http.ResponseWriter, r *http.Request) {
 	dialCtx, dialCancel := context.WithTimeout(ctx, 30*time.Second)
 	agentConn, release, err := api.agentProvider.AgentConn(dialCtx, agentID)
 	dialCancel()
-
 	if err != nil {
 		writeReadError(err)
 		return
 	}
-
 	defer release()
 
 	const limit = codersdk.ChatDiffFileMaxSize + 1
-
 	readCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 
 	reader, _, err := agentConn.ReadFileInRoot(readCtx, repoRoot, filePath, 0, limit)
-
 	if err != nil {
 		writeReadError(err)
 		return
 	}
-
 	defer reader.Close()
 
 	contents, err := io.ReadAll(io.LimitReader(reader, limit))
-
 	if err != nil {
 		writeReadError(err)
 		return
