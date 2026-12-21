@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"net/http"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -347,6 +348,16 @@ func TestClaimPrebuild(t *testing.T) {
 				workspace, err := spy.GetWorkspaceByID(ctx, claimed.ID)
 				require.NoError(t, err)
 				require.Equal(t, user.ID, workspace.OwnerID)
+
+				// Then: reading the claim build's state needs permission to
+				// connect to the workspace, as it does for any other build.
+				templateAdminClient, _ := coderdtest.CreateAnotherUser(t, client, orgID, rbac.RoleTemplateAdmin())
+				_, err = templateAdminClient.WorkspaceBuildState(ctx, userWorkspace.LatestBuild.ID)
+				var apiErr *codersdk.Error
+				require.ErrorAs(t, err, &apiErr)
+				require.Equal(t, http.StatusForbidden, apiErr.StatusCode())
+				_, err = client.WorkspaceBuildState(ctx, userWorkspace.LatestBuild.ID)
+				require.NoError(t, err)
 
 				// Then: the owner change and the claim's build were written in
 				// one transaction. Workspace quota relies on it: the claim moves
