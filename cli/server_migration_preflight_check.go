@@ -5,8 +5,10 @@ package cli
 import (
 	"context"
 	"database/sql"
+	"flag"
 	"net/http"
 	"net/url"
+	"strconv"
 	"time"
 
 	"golang.org/x/xerrors"
@@ -100,11 +102,12 @@ func (r *RootCmd) newMigrationPreflightCheckCommand() *serpent.Command {
 		},
 		serpent.Option{
 			Name:        "Telemetry Enable",
-			Description: "Send the result of the check to Coder when the deployment has telemetry turned on.",
+			Description: "Send a short summary of the check to Coder when the deployment has telemetry turned on.",
 			Flag:        "telemetry",
 			Env:         "CODER_TELEMETRY_ENABLE",
-			Default:     "true",
-			Value:       serpent.BoolOf(&telemetryEnable),
+			// Off in tests, so a test sends only when it passes --telemetry.
+			Default: strconv.FormatBool(flag.Lookup("test.v") == nil),
+			Value:   serpent.BoolOf(&telemetryEnable),
 		},
 		serpent.Option{
 			Name:        "Telemetry URL",
