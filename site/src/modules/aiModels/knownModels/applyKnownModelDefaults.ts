@@ -128,3 +128,50 @@ export const applyKnownModelDefaults = ({
 
 	return { values: nextValues, appliedFields };
 };
+
+type ReapplyKnownModelDefaultsResult = ApplyKnownModelDefaultsResult & {
+	/** Every path the picks so far have written, mapped to its value. */
+	appliedDefaults: Record<string, unknown>;
+};
+
+/**
+ * Applies a known model's defaults after an earlier pick may already have
+ * applied another model's. A path still holding an earlier default counts as
+ * untouched, so the new default replaces it, or the initial value returns
+ * when the new model has none. Paths the admin edited are kept.
+ */
+export const reapplyKnownModelDefaults = ({
+	appliedDefaults,
+	...parameters
+}: ApplyKnownModelDefaultsParameters & {
+	/** The `appliedDefaults` the previous pick returned. */
+	appliedDefaults: Readonly<Record<string, unknown>>;
+}): ReapplyKnownModelDefaultsResult => {
+	const untouchedValues = structuredClone(parameters.initialValues);
+	for (const [path, value] of Object.entries(appliedDefaults)) {
+		const segments = path.split(".");
+		if (deepGet(parameters.values, segments) === value) {
+			deepSet(untouchedValues as Record<string, unknown>, segments, value);
+		}
+	}
+
+	const result = applyKnownModelDefaults({
+		...parameters,
+		initialValues: untouchedValues,
+	});
+	const nextApplied: Record<string, unknown> = { ...appliedDefaults };
+	const appliedFields = new Set(result.appliedFields);
+	for (const [path, value] of Object.entries(appliedDefaults)) {
+		const segments = path.split(".");
+		if (appliedFields.has(path) || deepGet(result.values, segments) !== value) {
+			continue;
+		}
+		const initialValue = deepGet(parameters.initialValues, segments);
+		deepSet(result.values as Record<string, unknown>, segments, initialValue);
+		nextApplied[path] = initialValue;
+	}
+	for (const path of result.appliedFields) {
+		nextApplied[path] = deepGet(result.values, path.split("."));
+	}
+	return { ...result, appliedDefaults: nextApplied };
+};

@@ -1,4 +1,7 @@
 import type {
+	AIModel,
+	AIModelProvider,
+	AIModelTokenPrices,
 	AIProvider,
 	ChatModel,
 	ChatModelProviderDescriptor,
@@ -233,3 +236,199 @@ export const MockModelAIProviders: AIProvider[] = [
 	{ ...MockAIProviderAnthropic, id: "prov-anthropic" },
 	{ ...MockAIProviderBedrock, id: "prov-bedrock" },
 ];
+
+const MockOpenAIAIModelProvider: AIModelProvider = {
+	id: "prov-openai",
+	name: "openai",
+	display_name: "OpenAI",
+	type: "openai",
+	deleted: false,
+	enabled: true,
+};
+
+export const mockAIModelGPT5: AIModel = {
+	id: "ai-model-gpt5",
+	organization_id: MockDefaultOrganization.id,
+	provider: MockOpenAIAIModelProvider,
+	model: "gpt-5",
+	display_name: "GPT-5",
+	state: "active",
+	org_price_id: "org-price-gpt5",
+	org_price: {
+		// Micro-units per million tokens: $1.25 input and $10 output.
+		input_price: 1_250_000,
+		output_price: 10_000_000,
+		cache_read_price: 0,
+		cache_write_price: 0,
+	},
+	price_source: "organization",
+	site_wide_price: null,
+	coder_agents_configurations: [mockGPT5],
+	created_at: now,
+	updated_at: now,
+};
+
+export const mockAIModelProviderDeleted: AIModel = {
+	...mockAIModelGPT5,
+	id: "ai-model-provider-deleted",
+	model: "gpt-4.1",
+	display_name: "GPT-4.1 (Provider Deleted)",
+	provider: {
+		...MockOpenAIAIModelProvider,
+		id: "prov-openai-deleted",
+		name: "openai-old",
+		display_name: "OpenAI (old)",
+		deleted: true,
+		// Deleting a provider also disables it.
+		enabled: false,
+	},
+	// The recorded price no longer applies once the provider is deleted.
+	price_source: "none",
+};
+
+export const mockAIModelProviderDisabled: AIModel = {
+	...mockAIModelGPT5,
+	id: "ai-model-provider-disabled",
+	model: "gpt-5-mini",
+	display_name: "GPT-5 mini (Provider Disabled)",
+	provider: {
+		...MockOpenAIAIModelProvider,
+		id: "prov-openai-disabled",
+		name: "openai-off",
+		display_name: "OpenAI (off)",
+		enabled: false,
+	},
+};
+
+export const mockAIModelNoGateway: AIModel = {
+	...mockAIModelGPT5,
+	id: "ai-model-no-gateway",
+	model: "gpt-4o",
+	display_name: "GPT-4o (no gateway)",
+	org_price_id: null,
+	org_price: {
+		input_price: null,
+		output_price: null,
+		cache_read_price: null,
+		cache_write_price: null,
+	},
+	price_source: "none",
+};
+
+/** An organization price that was removed: its row is kept with every price null. */
+export const mockAIModelPriceRemoved: AIModel = {
+	...mockAIModelNoGateway,
+	id: "ai-model-price-removed",
+	model: "gpt-4o-mini",
+	display_name: "GPT-4o mini (price removed)",
+	org_price_id: "org-price-removed",
+};
+
+/**
+ * A model created by saving a Coder Agents configuration has no display name
+ * of its own, so the list shows its model ID.
+ */
+export const mockAIModelNoDisplayName: AIModel = {
+	...mockAIModelGPT5,
+	id: "ai-model-no-display-name",
+	model: "o4-mini",
+	display_name: "",
+	coder_agents_configurations: [],
+};
+
+/** Has no display name of its own, so it shows its configuration's. */
+export const mockAIModelConfigurationName: AIModel = {
+	...mockAIModelGPT5,
+	id: "ai-model-configuration-name",
+	model: "gpt-5-nano",
+	display_name: "",
+	coder_agents_configurations: [
+		{
+			...mockGPT5,
+			id: "gpt-5-nano-config",
+			model: "gpt-5-nano",
+			display_name: "Nano (configuration name)",
+			is_default: false,
+		},
+	],
+};
+
+export const mockAIModelConfigsDisabled: AIModel = {
+	...mockAIModelGPT5,
+	id: "ai-model-configs-disabled",
+	model: "gpt-4o-mini",
+	display_name: "GPT-4o mini",
+	coder_agents_configurations: [mockDisabledModel],
+};
+
+export const mockAIModelTwoAgentConfigs: AIModel = {
+	...mockAIModelGPT5,
+	id: "ai-model-two-agent-configs",
+	model: "gpt-5-mini",
+	display_name: "GPT-5 mini (Two Agent Configs)",
+	coder_agents_configurations: [
+		{ ...mockGPT5, id: "gpt-5-mini-first", model: "gpt-5-mini" },
+		{
+			...mockGPT5,
+			id: "gpt-5-mini-second",
+			model: "gpt-5-mini",
+			is_default: false,
+		},
+	],
+};
+
+export const mockAIModelClaude: AIModel = {
+	...mockAIModelGPT5,
+	id: "ai-model-claude",
+	model: "claude-sonnet",
+	display_name: "Claude Sonnet",
+	provider: {
+		...MockOpenAIAIModelProvider,
+		id: "prov-anthropic",
+		name: "anthropic",
+		display_name: "Anthropic",
+		type: "anthropic",
+	},
+	coder_agents_configurations: [],
+};
+
+export const mockAIModelOrgPrice: AIModelTokenPrices = {
+	input_price: 1_000_000,
+	output_price: 8_000_000,
+	cache_read_price: 100_000,
+	cache_write_price: null,
+};
+
+export const mockAIModelSiteWidePrice: AIModelTokenPrices = {
+	input_price: 1_250_000,
+	output_price: 10_000_000,
+	cache_read_price: 125_000,
+	cache_write_price: 1_250_000,
+};
+
+/** `mockAIModelGPT5` with both prices set and a disabled configuration. */
+export const mockAIModel: AIModel = {
+	...mockAIModelGPT5,
+	org_price: mockAIModelOrgPrice,
+	site_wide_price: mockAIModelSiteWidePrice,
+	coder_agents_configurations: [
+		mockGPT5,
+		{
+			...mockDisabledModel,
+			model: "gpt-5",
+			display_name: "GPT-5 (low effort)",
+		},
+	],
+};
+
+export const mockAIModelWithSiteWidePrice: AIModel = {
+	...mockAIModel,
+	org_price_id: null,
+	org_price: {
+		input_price: null,
+		output_price: null,
+		cache_read_price: null,
+		cache_write_price: null,
+	},
+	price_source: "custom",
+};
