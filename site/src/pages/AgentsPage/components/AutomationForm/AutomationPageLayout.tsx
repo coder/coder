@@ -1,5 +1,6 @@
 import { ArrowLeftIcon } from "lucide-react";
-import { Link, useNavigate } from "react-router";
+import { createContext, useContext, useEffect, useRef } from "react";
+import { useLocation, useNavigate } from "react-router";
 import type { Organization } from "#/api/typesGenerated";
 import { ErrorAlert } from "#/components/Alert/ErrorAlert";
 import { Button } from "#/components/Button/Button";
@@ -9,9 +10,13 @@ import { ScrollArea } from "#/components/ScrollArea/ScrollArea";
 import { useUnsavedChangesPrompt } from "#/hooks/useUnsavedChangesPrompt";
 import { pageTitle } from "#/utils/page";
 import { AgentPageHeader } from "../AgentPageHeader";
+import { normalizeLocationSearch } from "../ChatsSidebar/locationSearch";
+import { LinkWithSearch } from "../LinkWithSearch";
 import { SectionHeader } from "../SectionHeader";
 import { AutomationForm, type AutomationFormState } from "./AutomationForm";
 import type { useAutomationResources } from "./useAutomationResources";
+
+const AutomationPageFocusContext = createContext<(() => void) | null>(null);
 
 type AutomationPageLayoutProps = {
 	title: string;
@@ -24,38 +29,85 @@ export const AutomationPageLayout: React.FC<AutomationPageLayoutProps> = ({
 	title,
 	actions,
 	children,
-}) => (
-	<ScrollArea className="min-h-0 flex-1" viewportClassName="[&>div]:block!">
-		<title>{pageTitle(title, "Agents")}</title>
-		<div className="relative">
-			<AgentPageHeader
-				mobileBack={{ to: "/agents/automations", label: "Automations" }}
-			/>
-			<div className="p-4 pt-8 pb-12 sm:pt-10">
-				<section className="mx-auto flex w-full max-w-3xl flex-col gap-6">
-					<div className="contents sm:flex sm:items-center sm:justify-between">
-						<Button
-							asChild
-							variant="subtle"
-							className="-ml-3 hidden sm:inline-flex"
+}) => {
+	const location = useLocation();
+	const sectionRef = useRef<HTMLElement>(null);
+	useEffect(() => {
+		// The editor may already have focused its loaded heading.
+		if (document.activeElement === document.body) {
+			sectionRef.current?.focus();
+		}
+	}, []);
+
+	return (
+		<ScrollArea className="min-h-0 flex-1" viewportClassName="[&>div]:block!">
+			<title>{pageTitle(title, "Agents")}</title>
+			<div className="relative">
+				<AgentPageHeader
+					mobileBack={{
+						to: {
+							pathname: "/agents/automations",
+							search: normalizeLocationSearch(location.search),
+						},
+						label: "Automations",
+					}}
+				/>
+				<div className="p-4 pt-8 pb-12 sm:pt-10">
+					<section
+						ref={sectionRef}
+						tabIndex={-1}
+						aria-label={title}
+						className="mx-auto flex w-full max-w-3xl flex-col gap-6"
+					>
+						<div className="contents sm:flex sm:items-center sm:justify-between">
+							<Button
+								asChild
+								variant="subtle"
+								className="-ml-3 hidden sm:inline-flex"
+							>
+								<LinkWithSearch pathname="/agents/automations">
+									<ArrowLeftIcon />
+									Back to automations
+								</LinkWithSearch>
+							</Button>
+							{actions && (
+								<div className="max-sm:absolute max-sm:top-2.5 max-sm:right-4">
+									{actions}
+								</div>
+							)}
+						</div>
+						<AutomationPageFocusContext
+							value={() => sectionRef.current?.focus()}
 						>
-							<Link to="/agents/automations">
-								<ArrowLeftIcon />
-								Back to automations
-							</Link>
-						</Button>
-						{actions && (
-							<div className="max-sm:absolute max-sm:top-2.5 max-sm:right-4">
-								{actions}
-							</div>
-						)}
-					</div>
-					{children}
-				</section>
+							{children}
+						</AutomationPageFocusContext>
+					</section>
+				</div>
 			</div>
-		</div>
-	</ScrollArea>
-);
+		</ScrollArea>
+	);
+};
+
+/** Keeps focus on the page when refetching removes the Retry button. */
+export const AutomationRetryButton: React.FC<
+	React.ComponentProps<typeof RetryButton>
+> = ({ onRetry, ...props }) => {
+	const focusPage = useContext(AutomationPageFocusContext);
+	if (!focusPage) {
+		throw new Error(
+			"AutomationRetryButton must be inside AutomationPageLayout.",
+		);
+	}
+	return (
+		<RetryButton
+			{...props}
+			onRetry={() => {
+				focusPage();
+				onRetry();
+			}}
+		/>
+	);
+};
 
 type AutomationSetupSectionProps = AutomationFormState & {
 	action?: React.ReactNode;
@@ -79,6 +131,7 @@ export const AutomationSetupSection: React.FC<AutomationSetupSectionProps> = ({
 	...state
 }) => {
 	const { automation, form } = state;
+	const location = useLocation();
 	const navigate = useNavigate();
 	const {
 		modelsQuery,
@@ -129,7 +182,7 @@ export const AutomationSetupSection: React.FC<AutomationSetupSectionProps> = ({
 								showDebugDetail={false}
 								actions={
 									!isPending && (
-										<RetryButton
+										<AutomationRetryButton
 											aria-label={`Retry loading ${name}`}
 											isRetrying={query.isFetching}
 											onRetry={() => {
@@ -163,7 +216,12 @@ export const AutomationSetupSection: React.FC<AutomationSetupSectionProps> = ({
 						onLoadMoreChats={() => void chatsQuery.fetchNextPage()}
 						isPending={isPending}
 						submitError={submitError}
-						onCancel={() => navigate("/agents/automations")}
+						onCancel={() =>
+							navigate({
+								pathname: "/agents/automations",
+								search: normalizeLocationSearch(location.search),
+							})
+						}
 					/>
 				</>
 			)}

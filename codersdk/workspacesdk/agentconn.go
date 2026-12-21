@@ -299,21 +299,31 @@ func (c *agentConn) ReconnectingPTY(ctx context.Context, id uuid.UUID, height, w
 	for _, o := range initOpts {
 		o(&rptyInit)
 	}
-	data, err := json.Marshal(rptyInit)
-	if err != nil {
+	if err := writePTYInit(ctx, conn, rptyInit); err != nil {
 		_ = conn.Close()
 		return nil, err
+	}
+	return conn, nil
+}
+
+func writePTYInit(ctx context.Context, conn net.Conn, init AgentReconnectingPTYInit) error {
+	data, err := json.Marshal(init)
+	if err != nil {
+		return err
 	}
 	data = append(make([]byte, 2), data...)
 	// #nosec G115 - Safe conversion as the data length is expected to be within uint16 range for PTY initialization
 	binary.LittleEndian.PutUint16(data, uint16(len(data)-2))
 
+	// An upgraded connection does not implement write deadlines. Close it
+	// to interrupt a stalled init write, but detach cancellation before
+	// returning the established session to the caller.
+	stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
 	_, err = conn.Write(data)
-	if err != nil {
-		_ = conn.Close()
-		return nil, err
+	if !stop() {
+		return ctx.Err()
 	}
-	return conn, nil
+	return err
 }
 
 // SSH pipes the SSH protocol over the returned gonet.TCPConn.

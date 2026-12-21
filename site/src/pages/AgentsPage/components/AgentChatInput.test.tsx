@@ -1,3 +1,4 @@
+import { composeStories } from "@storybook/react-vite";
 import {
 	act,
 	fireEvent,
@@ -7,6 +8,7 @@ import {
 	within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { HttpResponse, http } from "msw";
 import { createRef } from "react";
 import { createMemoryRouter, MemoryRouter, useLocation } from "react-router";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
@@ -34,17 +36,20 @@ import {
 	createTestQueryClient,
 	renderWithRouter,
 } from "#/testHelpers/renderHelpers";
+import { server } from "#/testHelpers/server";
 import {
 	MockOrganizationSkillPreferences,
 	MockSkill,
 } from "#/testHelpers/skills";
 import {
 	belowMdViewportMediaQuery,
+	coarsePointerMediaQuery,
 	mobileViewportMediaQuery,
 } from "#/utils/mobile";
 import type * as speechRecognition from "../hooks/useSpeechRecognition";
 import { useSpeechRecognition } from "../hooks/useSpeechRecognition";
 import { AgentChatInput, type ChatMessageInputRef } from "./AgentChatInput";
+import * as stories from "./AgentChatInput.stories";
 
 vi.mock("#/modules/dashboard/useDashboard", () => ({
 	useDashboard: () => ({
@@ -152,11 +157,85 @@ const mockNotionMCP: TypesGen.MCPServerConfig = {
 const mockMCPServers = [mockSentryMCP, mockLinearMCP, mockGitHubMCP];
 const mockSelectedMCPServerIds = mockMCPServers.map((server) => server.id);
 
+const { UncheckSelectedWorkspaceFromPicker, LongWorkspaceNameMobile } =
+	composeStories(stories);
+
 const renderInput = (children: React.ReactNode) => {
 	return render(<AppProviders>{children}</AppProviders>, {
 		wrapper: MemoryRouter,
 	});
 };
+
+it("retries failed favorite loads without closing the model picker", async () => {
+	const user = userEvent.setup();
+	const getPreferences = vi
+		.spyOn(API, "getUserPreferenceSettings")
+		.mockRejectedValue(new Error("Offline"));
+	render(
+		<AppProviders queryClient={createTestQueryClient()}>
+			<AgentChatInput {...inputProps} />
+		</AppProviders>,
+		{ wrapper: MemoryRouter },
+	);
+	await user.click(screen.getByRole("combobox", { name: "GPT-4o" }));
+	const retry = await screen.findByRole("button", {
+		name: "Retry loading favorites",
+	});
+	getPreferences.mockClear().mockResolvedValue({
+		...MockUserPreferenceSettings,
+		favorite_model_ids: [modelOptions[0].id],
+	});
+	await user.click(retry);
+	expect(getPreferences).toHaveBeenCalledOnce();
+	await screen.findByRole("group", { name: "Favorites" });
+});
+
+it("saves and removes model favorites across composers without dropping unavailable models", async () => {
+	const user = userEvent.setup();
+	let preferences: TypesGen.UserPreferenceSettings = MockUserPreferenceSettings;
+	vi.spyOn(API, "getUserPreferenceSettings").mockImplementation(
+		async () => preferences,
+	);
+	const update = vi
+		.spyOn(API, "updateUserPreferenceSettings")
+		.mockImplementation(async (request) => {
+			preferences = { ...preferences, ...request };
+			return preferences;
+		});
+	const mount = () => {
+		const queryClient = createTestQueryClient();
+		return render(
+			<AppProviders queryClient={queryClient}>
+				<AgentChatInput {...inputProps} />
+			</AppProviders>,
+			{ wrapper: MemoryRouter },
+		);
+	};
+	const first = mount();
+	await user.click(screen.getByRole("combobox", { name: "GPT-4o" }));
+	await user.hover(screen.getByRole("option", { name: "GPT-4o" }));
+	const star = await screen.findByLabelText("Add to favorites: GPT-4o");
+	// Another session starred a model outside this composer's catalog.
+	preferences = { ...preferences, favorite_model_ids: ["unavailable"] };
+	await user.click(star);
+	expect(update).toHaveBeenCalledWith({
+		favorite_model_ids: ["unavailable", modelOptions[0].id],
+	});
+	first.unmount();
+	stubViewport(true, coarsePointerMediaQuery);
+	mount();
+	await user.click(screen.getByRole("combobox", { name: "GPT-4o" }));
+	await screen.findByRole("group", { name: "Favorites" });
+	await user.click(
+		await screen.findByRole("button", {
+			name: "Favorite GPT-4o",
+			pressed: true,
+		}),
+	);
+	expect(update).toHaveBeenLastCalledWith({
+		favorite_model_ids: ["unavailable"],
+	});
+});
 
 beforeAll(() => {
 	Object.defineProperty(Range.prototype, "getBoundingClientRect", {
@@ -475,6 +554,72 @@ describe("AgentChatInput", () => {
 			"Unsupported file type: archive.zip",
 		);
 	});
+
+	it("cycles through draft previews and focuses the last viewed thumbnail", async () => {
+		const user = userEvent.setup();
+		const image = createMockFile("photo.png", "image/png");
+		const text = createMockFile("notes.txt", "text/plain");
+		renderInput(
+			<AgentChatInput
+				{...inputProps}
+				attachments={[image, text]}
+				onRemoveAttachment={vi.fn()}
+				previewUrls={new Map([[image, "blob:photo"]])}
+				textContents={new Map([[text, "Notes"]])}
+			/>,
+		);
+
+		await user.click(screen.getByRole("button", { name: "photo.png" }));
+		await user.keyboard("{ArrowRight}");
+		await screen.findByRole("dialog", { name: "notes.txt" });
+		await user.keyboard("{Escape}");
+
+		await waitFor(() =>
+			expect(
+				screen.getByRole("button", { name: "View notes.txt" }),
+			).toHaveFocus(),
+		);
+	});
+
+	it.each([404, 503])(
+		"keeps the draft preview open after a %i and skips only expired files",
+		async (status) => {
+			const user = userEvent.setup();
+			const image = createMockFile("photo.png", "image/png");
+			const text = createMockFile("notes.txt", "text/plain");
+			const last = createMockFile("last.txt", "text/plain");
+			const toastError = vi.spyOn(toast, "error");
+			server.use(
+				http.get(
+					"/api/v2/chats/files/notes",
+					() => new HttpResponse(null, { status }),
+					{ once: true },
+				),
+				http.get("/api/v2/chats/files/notes", () => HttpResponse.text("Notes")),
+			);
+			renderInput(
+				<AgentChatInput
+					{...inputProps}
+					attachments={[image, text, last]}
+					onRemoveAttachment={vi.fn()}
+					previewUrls={new Map([[image, "blob:photo"]])}
+					uploadStates={
+						new Map([[text, { status: "uploaded", fileId: "notes" }]])
+					}
+					textContents={new Map([[last, "Last"]])}
+				/>,
+			);
+			await user.click(screen.getByRole("button", { name: "photo.png" }));
+			const dialog = screen.getByRole("dialog");
+			await user.keyboard("{ArrowRight}");
+			await waitFor(() => expect(toastError).toHaveBeenCalled());
+			expect(dialog).toBeInTheDocument();
+			await user.keyboard("{ArrowRight}");
+			await screen.findByRole("dialog", {
+				name: status === 404 ? "last.txt" : "notes.txt",
+			});
+		},
+	);
 
 	it("turns a server off from the group pill's menu", async () => {
 		const user = userEvent.setup();
@@ -1634,5 +1779,59 @@ describe("AgentChatInput", () => {
 		for (const name of mobileDropdownVariables) {
 			expect(document.documentElement.style.getPropertyValue(name)).toBe("");
 		}
+	});
+
+	it("detaches a linked workspace from the workspace menu even when input is disabled", async () => {
+		const user = userEvent.setup();
+		const onWorkspaceChange = vi.fn();
+
+		renderInput(
+			<UncheckSelectedWorkspaceFromPicker
+				onWorkspaceChange={onWorkspaceChange}
+			/>,
+		);
+
+		await user.click(
+			screen.getByRole("button", {
+				name: `${MockWorkspace.name} workspace menu`,
+			}),
+		);
+		await user.click(
+			await screen.findByRole("menuitem", { name: "Detach workspace" }),
+		);
+		expect(onWorkspaceChange).toHaveBeenCalledWith(null);
+	});
+
+	it("returns focus to the editor on one outside click and lets the user reopen the overflow menu to detach", async () => {
+		const user = userEvent.setup();
+		const onWorkspaceChange = vi.fn();
+		// Each badge fills the available width, forcing both into overflow.
+		vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(
+			new DOMRect(0, 0, 120, 28),
+		);
+
+		renderInput(
+			<LongWorkspaceNameMobile onWorkspaceChange={onWorkspaceChange} />,
+		);
+
+		const overflowPill = await screen.findByRole("button", {
+			name: /more item/,
+		});
+		const openWorkspaceMenu = async () => {
+			await user.click(overflowPill);
+			const popover = await screen.findByRole("dialog", {
+				name: "More chat tools",
+			});
+			await user.click(
+				within(popover).getByRole("button", { name: /workspace menu/ }),
+			);
+			return screen.findByRole("menuitem", { name: "Detach workspace" });
+		};
+		const editor = screen.getByRole("textbox", { name: "Chat message" });
+		await openWorkspaceMenu();
+		await user.click(editor);
+		expect(editor).toHaveFocus();
+		await user.click(await openWorkspaceMenu());
+		expect(onWorkspaceChange).toHaveBeenCalledWith(null);
 	});
 });

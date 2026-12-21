@@ -2910,28 +2910,50 @@ export const userCompactionThresholds = () => ({
 	queryFn: () => API.experimental.getUserChatCompactionThresholds(),
 });
 
+/** A personal threshold change. A null percentage restores the model default. */
+export type UpdateThresholdArgs = { modelId: string; percent: number | null };
+
+/** Keep confirmed changes visible even if the next refresh fails. */
 export const updateUserCompactionThreshold = (queryClient: QueryClient) => ({
-	mutationFn: (vars: {
-		modelId: string;
-		req: TypesGen.UpdateUserChatCompactionThresholdRequest;
-	}) =>
-		API.experimental.updateUserChatCompactionThreshold(vars.modelId, vars.req),
-	onSuccess: async () => {
-		await queryClient.invalidateQueries({
-			queryKey: userCompactionThresholdsKey,
+	mutationKey: userCompactionThresholdsKey,
+	// Surface offline failures instead of pausing the save until reconnect.
+	networkMode: "always" as const,
+	mutationFn: async ({ modelId, percent }: UpdateThresholdArgs) => {
+		if (percent === null) {
+			await API.experimental.deleteUserChatCompactionThreshold(modelId);
+			return;
+		}
+		return API.experimental.updateUserChatCompactionThreshold(modelId, {
+			threshold_percent: percent,
 		});
+	},
+	onSuccess: async (
+		saved: TypesGen.UserChatCompactionThreshold | undefined,
+		{ modelId }: UpdateThresholdArgs,
+	) => {
+		const queryKey = userCompactionThresholdsKey;
+		await queryClient.cancelQueries({ queryKey });
+		queryClient.setQueryData<TypesGen.UserChatCompactionThresholds>(
+			queryKey,
+			(current) => {
+				if (!current) return current;
+				const thresholds = current.thresholds.filter(
+					(item) => item.model_config_id !== modelId,
+				);
+				if (saved) thresholds.push(saved);
+				return { thresholds };
+			},
+		);
 	},
 });
 
-export const deleteUserCompactionThreshold = (queryClient: QueryClient) => ({
-	mutationFn: (modelId: string) =>
-		API.experimental.deleteUserChatCompactionThreshold(modelId),
-	onSuccess: async () => {
-		await queryClient.invalidateQueries({
-			queryKey: userCompactionThresholdsKey,
-		});
-	},
-});
+/** Call after each save settles. Skip the refresh while another save is pending. */
+export const refreshUserCompactionThresholds = (client: QueryClient) => {
+	const queryKey = userCompactionThresholdsKey;
+	if (!client.isMutating({ mutationKey: queryKey })) {
+		void client.invalidateQueries({ queryKey }, { cancelRefetch: false });
+	}
+};
 
 const chatModelsKey = [...chatConfigKey, "models"] as const;
 

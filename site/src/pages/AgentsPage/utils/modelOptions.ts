@@ -146,7 +146,6 @@ export type ProviderInfo = {
 	readonly unavailableReason?: TypesGen.ChatModelProviderUnavailableReason;
 };
 
-// Provider descriptors use `id`; personal provider configs use `provider_id`.
 export const providerInfoByIDFromDescriptors = (
 	providerDescriptors:
 		| readonly TypesGen.ChatModelProviderDescriptor[]
@@ -166,40 +165,23 @@ export const providerInfoByIDFromDescriptors = (
 		]),
 	);
 
-export const providerInfoByIDFromUserConfigs = (
-	providerConfigs:
-		| readonly TypesGen.UserChatProviderConfig[]
-		| null
-		| undefined,
-): ReadonlyMap<string, ProviderInfo> =>
-	new Map(
-		(providerConfigs ?? []).map((providerConfig) => [
-			providerConfig.provider_id,
-			{
-				provider: providerConfig.provider,
-				displayName: providerConfig.display_name,
-				icon: providerConfig.icon,
-				enabled: providerConfig.enabled,
-			},
-		]),
-	);
-
 export const getModelLabel = (model: TypesGen.ChatModel): string =>
 	model.display_name.trim() || model.model || model.id;
 
-/**
- * Drops models whose provider row is disabled or missing. Provider descriptors
- * include disabled providers, while user provider configs may omit inaccessible
- * providers.
- */
+/** A missing provider is disabled. A missing enabled flag defaults to true. */
+export const isProviderEnabled = (
+	info: ProviderInfo | undefined,
+): info is ProviderInfo & { readonly enabled?: true } =>
+	info !== undefined && info.enabled !== false;
+
+/** Drops models whose provider is disabled or absent from the supplied map. */
 export const filterModelsWithEnabledProvider = (
 	models: readonly TypesGen.ChatModel[],
 	providerInfoByID: ReadonlyMap<string, ProviderInfo>,
 ): readonly TypesGen.ChatModel[] =>
-	models.filter((model) => {
-		const info = providerInfoByID.get(model.ai_provider_id);
-		return info !== undefined && info.enabled !== false;
-	});
+	models.filter((model) =>
+		isProviderEnabled(providerInfoByID.get(model.ai_provider_id)),
+	);
 
 /** Unlike getModelOptionsFromModels, neither filters nor sorts. */
 export const toEnabledModelSelectorOptions = (

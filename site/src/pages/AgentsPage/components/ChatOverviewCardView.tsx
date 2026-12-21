@@ -4,7 +4,7 @@ import { DragDropProvider } from "@dnd-kit/react";
 import { isSortable } from "@dnd-kit/react/sortable";
 import { cn } from "cn";
 import { FolderGit2Icon, GitBranchIcon, type LucideIcon } from "lucide-react";
-import { Fragment, useId, useRef, useState } from "react";
+import { Fragment, useId, useRef } from "react";
 import { Link } from "react-router";
 import type { Chat, ChatDiffStatus, ChatStatus } from "#/api/typesGenerated";
 import {
@@ -15,6 +15,10 @@ import {
 import { useIsTruncated } from "../hooks/useIsTruncated";
 import { buildAgentChatPath } from "../utils/navigation";
 import type { OverviewAttachment } from "../utils/overviewAttachments";
+import {
+	getOverviewBranches,
+	type OverviewBranch,
+} from "../utils/overviewBranches";
 import { overviewSectionDragAccessibility } from "../utils/overviewSectionDrag";
 import {
 	moveOverviewSection,
@@ -29,10 +33,9 @@ import {
 	type OverviewEarlierAttachmentsRequest,
 } from "./ChatOverviewCardAttachments";
 import {
-	ChatOverviewCardRowsToggle,
 	ChatOverviewCardSection,
 	type ChatOverviewCardSectionProps,
-	OVERVIEW_MAX_LIST_ROWS,
+	OverviewListSection,
 } from "./ChatOverviewCardSection";
 import {
 	ChatOverviewCardLoadingRows,
@@ -47,8 +50,9 @@ import {
 	getChatStatusDisplay,
 	getPRIconConfig,
 } from "./ChatsSidebar/tree/statusConfig";
-import { DiffStatBadge } from "./DiffViewer/DiffStats";
-import { type DiffStats, type GitView, viewIdFor } from "./GitPanel/gitViews";
+import { DiffStatBadge, DiffStatsText } from "./DiffViewer/DiffStats";
+import type { DiffStats, GitView } from "./GitPanel/gitViews";
+import { OverviewPullRequestMenu } from "./OverviewPullRequestMenu";
 
 /**
  * Subagent rows the card shows, with no toggle: a chat can have 100+
@@ -60,13 +64,6 @@ const OVERVIEW_MAX_SUBAGENT_ROWS = 5;
 export type OverviewTarget = { tabId: "git"; view: GitView };
 
 type OverviewSubagent = Pick<Chat, "id" | "title" | "status">;
-
-type OverviewPullRequest = {
-	number: string;
-	status: ChatDiffStatus;
-	/** Whether the Git panel can open this pull request's diff. */
-	isSelectable: boolean;
-};
 
 type OverviewRepo = DiffStats & {
 	root: string;
@@ -88,7 +85,9 @@ export type ChatOverview = {
 	/** Absent while the chat has no workspace, or it is still loading. */
 	workspace?: OverviewWorkspace;
 	repos: OverviewRepo[];
-	pullRequests: OverviewPullRequest[];
+	branches: readonly ChatDiffStatus[];
+	/** The ref with the most recent Git report. */
+	primaryBranch?: ChatDiffStatus;
 	/** Child chats, with their live status. */
 	subagents: OverviewSubagent[];
 	/** The files still stored for the chat's messages, newest first. */
@@ -131,9 +130,13 @@ export const ChatOverviewCardView: React.FC<ChatOverviewCardViewProps> = ({
 	onOpenTarget,
 	className,
 }) => {
+	const branchSection = getOverviewBranches(
+		overview.branches,
+		overview.primaryBranch,
+	);
 	const hasContent: Record<OverviewSectionId, boolean> = {
 		repositories: overview.repos.length > 0,
-		pull_requests: overview.pullRequests.length > 0,
+		pull_requests: branchSection.rows.length > 0,
 		subagents: overview.subagents.length > 0,
 		attachments:
 			overview.attachments.length > 0 ||
@@ -174,7 +177,11 @@ export const ChatOverviewCardView: React.FC<ChatOverviewCardViewProps> = ({
 						icon={FolderGit2Icon}
 						label={repo.name}
 						subtitle={repo.branch || "No branch"}
-						detail={<RepoDiffStat {...repo} />}
+						detail={
+							<span className="shrink-0 tabular-nums">
+								<RepoDiffStat {...repo} />
+							</span>
+						}
 						onClick={
 							hasChanges(repo)
 								? () =>
@@ -191,34 +198,21 @@ export const ChatOverviewCardView: React.FC<ChatOverviewCardViewProps> = ({
 		pull_requests: (
 			<OverviewListSection
 				{...getSectionProps("pull_requests")}
-				items={overview.pullRequests}
-				render={({ number, status, isSelectable }) => {
-					const iconConfig = getPRIconConfig(status);
-					return (
-						<OverviewRow
-							key={status.url ?? number}
-							icon={iconConfig?.icon ?? GitBranchIcon}
-							iconClassName={iconConfig?.className}
-							iconLabel={iconConfig?.label}
-							label={`#${number} ${status.pull_request_title || "Pull request"}`}
-							detail={
-								<DiffStatBadge
-									additions={status.additions}
-									deletions={status.deletions}
-								/>
-							}
-							onClick={
-								isSelectable
-									? () =>
-											onOpenTarget({
-												tabId: "git",
-												view: { type: "remote", refId: viewIdFor(status) },
-											})
-									: undefined
-							}
-						/>
-					);
-				}}
+				title={branchSection.title}
+				actions={
+					<span className="shrink-0 text-xs text-content-secondary">
+						{branchSection.summary}
+					</span>
+				}
+				items={branchSection.rows}
+				groupByRepo={
+					branchSection.showRepoNames
+						? (row) => row.repo ?? { id: "", label: "Unknown repository" }
+						: undefined
+				}
+				render={(row) => (
+					<BranchRow key={row.id} row={row} onOpenTarget={onOpenTarget} />
+				)}
 			/>
 		),
 		subagents: (
@@ -282,6 +276,50 @@ export const ChatOverviewCardView: React.FC<ChatOverviewCardViewProps> = ({
 				))}
 			</DragDropProvider>
 		</ChatOverviewCardShell>
+	);
+};
+
+type BranchRowProps = {
+	row: OverviewBranch;
+	onOpenTarget: ChatOverviewCardViewProps["onOpenTarget"];
+};
+
+const BranchRow: React.FC<BranchRowProps> = ({ row, onOpenTarget }) => {
+	const { state, status } = row;
+	const icon = getPRIconConfig(status);
+	const isPullRequest = state !== "branch" && state !== "detached";
+	const showStats = isPullRequest && hasChanges(status);
+	return (
+		<OverviewPullRequestMenu
+			url={isPullRequest && row.isSelectable ? status.url : undefined}
+		>
+			<OverviewRow
+				icon={icon?.icon ?? GitBranchIcon}
+				iconClassName={icon?.className}
+				iconLabel={icon?.label}
+				label={row.label}
+				subtitle={row.subtitle}
+				detail={
+					showStats && (
+						<span className="flex h-lh shrink-0 items-center self-start tabular-nums">
+							<DiffStatsText
+								additions={status.additions}
+								deletions={status.deletions}
+							/>
+						</span>
+					)
+				}
+				onClick={
+					row.isSelectable
+						? () =>
+								onOpenTarget({
+									tabId: "git",
+									view: { type: "remote", refId: row.id },
+								})
+						: undefined
+				}
+			/>
+		</OverviewPullRequestMenu>
 	);
 };
 
@@ -379,40 +417,6 @@ const RepoDiffStat: React.FC<DiffStats> = (changes) =>
 		</span>
 	);
 
-type OverviewListSectionProps<T> = Omit<
-	ChatOverviewCardSectionProps,
-	"children"
-> & {
-	items: readonly T[];
-	render: (item: T) => React.ReactNode;
-};
-
-/**
- * A titled list: the first rows, then a toggle for the rest. The toggle stays
- * rendered so it keeps focus.
- */
-const OverviewListSection = <T,>({
-	items,
-	render,
-	...sectionProps
-}: OverviewListSectionProps<T>) => {
-	const [showAll, setShowAll] = useState(false);
-	const hiddenCount = items.length - OVERVIEW_MAX_LIST_ROWS;
-	return (
-		<ChatOverviewCardSection {...sectionProps}>
-			{(showAll ? items : items.slice(0, OVERVIEW_MAX_LIST_ROWS)).map(render)}
-			{hiddenCount > 0 && (
-				<ChatOverviewCardRowsToggle
-					section={sectionProps.section}
-					hiddenCount={hiddenCount}
-					showAll={showAll}
-					onToggle={() => setShowAll(!showAll)}
-				/>
-			)}
-		</ChatOverviewCardSection>
-	);
-};
-
 type OverviewRowProps = {
 	icon: LucideIcon;
 	iconClassName?: string;
@@ -462,7 +466,7 @@ const OverviewRow: React.FC<OverviewRowProps> = ({
 					</span>
 				)}
 			</span>
-			{detail && <span className="shrink-0 tabular-nums">{detail}</span>}
+			{detail}
 		</>
 	);
 	const className =

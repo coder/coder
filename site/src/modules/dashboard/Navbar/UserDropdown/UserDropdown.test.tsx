@@ -1,11 +1,14 @@
-import { screen } from "@testing-library/react";
+import { composeStories } from "@storybook/react-vite";
+import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
-import { withDefaultFeatures } from "#/api/api";
+import { API, type GetLicensesResponse, withDefaultFeatures } from "#/api/api";
+import { licensesKey } from "#/api/queries/licenses";
 import { meOrganizationsAISpendKey } from "#/api/queries/users";
 import {
 	MockBuildInfo,
 	MockEntitlements,
+	MockLicenseResponse,
 	MockMultiOrgExceededUserAISpendStatus,
 	MockMultiOrgExceededUserOrganizationsAISpendStatus,
 	MockOrganization,
@@ -15,14 +18,20 @@ import {
 import { render } from "#/testHelpers/renderHelpers";
 import { server } from "#/testHelpers/server";
 import { UserDropdown } from "./UserDropdown";
+import * as stories from "./UserDropdown.stories";
+
+const { TrialCountdown } = composeStories(stories);
+
+let trialEntitlement = false;
 
 vi.mock("#/modules/dashboard/useDashboard", () => ({
 	useDashboard: () => ({
 		entitlements: {
 			...MockEntitlements,
 			has_license: true,
+			trial: trialEntitlement,
 			features: withDefaultFeatures({
-				aibridge: { enabled: true, entitlement: "entitled" },
+				aibridge: { enabled: !trialEntitlement, entitlement: "entitled" },
 			}),
 		},
 	}),
@@ -126,5 +135,65 @@ describe("UserDropdown AI spend", () => {
 		);
 		expect(menu).toHaveTextContent("$1,250 / $1,200 USD");
 		expect(orgTrigger).toHaveAttribute("aria-expanded", "true");
+	});
+});
+
+describe("UserDropdown trial", () => {
+	beforeEach(() => {
+		trialEntitlement = true;
+	});
+
+	afterEach(() => {
+		trialEntitlement = false;
+	});
+
+	it("links the trial countdown to the Premium page", async () => {
+		const [license] = MockLicenseResponse;
+		vi.spyOn(API, "getLicenses").mockResolvedValue([
+			{
+				...license,
+				claims: {
+					...license.claims,
+					trial: true,
+					license_expires: Math.floor(Date.now() / 1000) + 84 * 60 * 60,
+				},
+			},
+		]);
+		const user = userEvent.setup();
+		render(<TrialCountdown />);
+
+		await user.click(screen.getByRole("button", { name: /User menu/ }));
+		expect(
+			await screen.findByRole("menuitem", { name: "3 days left in trial" }),
+		).toHaveAttribute("href", "/deployment/premium");
+	});
+
+	describe("license fetch resilience", () => {
+		it.each(["error", "pending"])(
+			"allows sign out when the trial license query is %s",
+			async (status) => {
+				const getLicenses = vi.spyOn(API, "getLicenses");
+				if (status === "error") {
+					getLicenses.mockRejectedValue(new Error("licenses unavailable"));
+				} else {
+					getLicenses.mockImplementation(
+						() => new Promise<GetLicensesResponse[]>(() => {}),
+					);
+				}
+				const user = userEvent.setup();
+				const onSignOut = vi.fn();
+				const { queryClient } = render(
+					<TrialCountdown onSignOut={onSignOut} />,
+				);
+
+				await user.click(screen.getByRole("button", { name: /User menu/ }));
+				await waitFor(() => {
+					expect(getLicenses).toHaveBeenCalledTimes(1);
+					expect(queryClient.getQueryState(licensesKey)?.status).toBe(status);
+				});
+				await user.click(screen.getByRole("menuitem", { name: "Sign out" }));
+				expect(onSignOut).toHaveBeenCalledTimes(1);
+			},
+		);
 	});
 });

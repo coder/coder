@@ -1,32 +1,33 @@
+import maxBy from "lodash/maxBy";
 import { useQueries } from "react-query";
 import { chatModels } from "#/api/queries/chats";
 
 /**
- * Aggregates chat models across the given organizations.
- *
- * Each model endpoint applies its model ACL. Any request failure is reported
- * through partialError while cached data is present, so callers keep showing
- * cached models during a failed background refetch. isLoading stays true until
- * every model request settles.
+ * Aggregates models each organization allows the user to see. With cached data,
+ * failures surface as partialError. isPending includes initial requests paused offline.
  */
 export const useOrganizationChatModels = (
 	organizationIds: readonly string[],
 ) => {
 	const queries = useQueries({
-		queries: organizationIds.map((organizationId) =>
-			chatModels(organizationId),
-		),
+		queries: organizationIds.map(chatModels),
 	});
 
 	const modelError = queries.find((query) => query.error)?.error ?? null;
-	const hasData = queries.some((query) => query.data !== undefined);
+	// Each organization returns the same deployment-wide provider list.
+	const latest = maxBy(
+		queries,
+		(query) => query.data && query.dataUpdatedAt,
+	)?.data;
 
 	return {
 		models: queries.flatMap((query) => query.data?.models ?? []),
-		providers: queries.flatMap((query) => query.data?.providers ?? []),
+		providers: latest?.providers ?? [],
 		isLoading: queries.some((query) => query.isLoading),
+		isFetched: queries.every((query) => query.isFetched),
+		isPending: queries.some((query) => query.isPending),
 		isFetching: queries.some((query) => query.isFetching),
-		error: hasData ? null : modelError,
-		partialError: hasData ? modelError : null,
+		error: latest ? null : modelError,
+		partialError: latest ? modelError : null,
 	};
 };
