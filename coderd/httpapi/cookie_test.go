@@ -6,6 +6,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/coder/coder/v2/coderd/httpapi"
+	"github.com/coder/coder/v2/codersdk"
 )
 
 func TestStripCoderCookies(t *testing.T) {
@@ -20,9 +21,6 @@ func TestStripCoderCookies(t *testing.T) {
 		"coder_session_token=moo; wow=test",
 		"wow=test",
 	}, {
-		"__Host-coder_session_token=x; wow=test",
-		"wow=test",
-	}, {
 		"another_token=wow; coder_session_token=ok",
 		"another_token=wow",
 	}, {
@@ -30,9 +28,6 @@ func TestStripCoderCookies(t *testing.T) {
 		"",
 	}, {
 		"oauth_pkce_verifier=x; oauth_redirect_uri=x; coder_oauth_convert_jwt=x; wow=test",
-		"wow=test",
-	}, {
-		"__Host-oauth_state=x; wow=test",
 		"wow=test",
 	}, {
 		"coder_path_app_session_token=ok; wow=test",
@@ -54,5 +49,15 @@ func TestStripCoderCookies(t *testing.T) {
 			t.Parallel()
 			require.Equal(t, tc.Output, httpapi.StripCoderCookies(tc.Input))
 		})
+	}
+
+	// Every cookie that can get the host prefix must be stripped in both forms.
+	for _, name := range codersdk.HostPrefixedCookies() {
+		for _, input := range []string{name + "=x; wow=test", "__Host-" + name + "=x; wow=test"} {
+			t.Run(input, func(t *testing.T) {
+				t.Parallel()
+				require.Equal(t, "wow=test", httpapi.StripCoderCookies(input))
+			})
+		}
 	}
 }

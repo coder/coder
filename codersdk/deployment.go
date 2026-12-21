@@ -1308,13 +1308,16 @@ type HTTPCookieConfig struct {
 	EnableHostPrefix bool         `json:"host_prefix,omitempty" typescript:",notnull"`
 }
 
-// cookiesToPrefix names the cookies that get the host prefix when EnableHostPrefix is true. It is read-only after init.
+// HostPrefixedCookies returns the names of the cookies that get the __Host-
+// prefix when EnableHostPrefix is true.
+func HostPrefixedCookies() []string {
+	return append([]string{SessionTokenCookie, OAuthConvertCookie}, OAuth2FlowCookies()...)
+}
+
+// cookiesToPrefix is the set form of HostPrefixedCookies. It is read-only after init.
 var cookiesToPrefix = func() map[string]struct{} {
-	m := map[string]struct{}{
-		SessionTokenCookie: {},
-		OAuthConvertCookie: {},
-	}
-	for _, name := range OAuth2FlowCookies() {
+	m := map[string]struct{}{}
+	for _, name := range HostPrefixedCookies() {
 		m[name] = struct{}{}
 	}
 	return m
