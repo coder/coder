@@ -2,26 +2,25 @@ import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createMemoryRouter, Link, Outlet } from "react-router";
 import { describe, expect, it, vi } from "vitest";
-import { MockChatModel } from "#/testHelpers/chatModels";
-import { createDeferred } from "#/testHelpers/deferred";
 import {
-	MockDefaultOrganization,
-	MockOrganization2,
-} from "#/testHelpers/entities";
+	MockChatModel,
+	MockCompactionOrganization,
+} from "#/testHelpers/chatModels";
+import { createDeferred } from "#/testHelpers/deferred";
+import { MockOrganization2 } from "#/testHelpers/entities";
 import { renderWithRouter } from "#/testHelpers/renderHelpers";
+import { catalogFor } from "./compactionFixtures";
 import { UserCompactionThresholdSettings } from "./UserCompactionThresholdSettings";
 
 const mockModels = [
 	{
 		...MockChatModel,
 		id: "model-1",
-		organization_id: MockDefaultOrganization.id,
 		display_name: "First model",
 	},
 	{
 		...MockChatModel,
 		id: "model-2",
-		organization_id: MockDefaultOrganization.id,
 		display_name: "Second model",
 	},
 ];
@@ -47,15 +46,11 @@ const setup = (
 						path: "/compaction",
 						element: (
 							<UserCompactionThresholdSettings
-								models={mockModels}
-								providerInfoByID={new Map()}
-								organizations={[MockDefaultOrganization]}
-								compactionTriggersByOrganizationID={new Map()}
-								compactionTriggerLoadErrors={[]}
+								{...catalogFor(mockModels)}
 								isLoadingModels={false}
-								thresholds={[]}
 								isThresholdsLoading={false}
 								thresholdsError={undefined}
+								thresholds={[]}
 								onSaveThreshold={onSaveThreshold}
 								onResetThreshold={onResetThreshold}
 								{...props}
@@ -111,10 +106,15 @@ describe("UserCompactionThresholdSettings", () => {
 		expect(router.state.location.pathname).toBe("/general");
 	});
 
-	it("cancels only its own row and submits the remaining draft with Enter", async () => {
-		const { user, onSaveThreshold } = setup();
-		const first = rowFor("First model");
-		const second = rowFor("Second model");
+	it("targets the right model when cancelling and submitting drafts with identical display names", async () => {
+		const { user, onSaveThreshold } = setup({
+			...catalogFor([
+				{ ...mockModels[0], display_name: "Assistant", model: "chat-east" },
+				{ ...mockModels[1], display_name: "Assistant", model: "chat-west" },
+			]),
+		});
+		const first = rowFor("chat-east");
+		const second = rowFor("chat-west");
 		await user.type(first.getByRole("textbox"), "90");
 		await user.type(second.getByRole("textbox"), "55");
 		await user.click(first.getByRole("button", { name: /^Cancel/ }));
@@ -158,11 +158,12 @@ describe("UserCompactionThresholdSettings", () => {
 		},
 	);
 
-	it.each(["cancel", "revert", "reset"])(
-		"stops warning after %s removes the last change",
+	it.each(["cancel", "revert", "save", "reset"])(
+		"stops warning when %s clears the last draft after a failed refresh",
 		async (action) => {
-			const { user, router, onResetThreshold } = setup({
+			const { user, router, onSaveThreshold, onResetThreshold } = setup({
 				thresholds: [{ model_config_id: "model-1", threshold_percent: 90 }],
+				thresholdsError: new Error("Failed to refresh thresholds"),
 			});
 			const first = rowFor("First model");
 			const input = first.getByRole("textbox");
@@ -173,6 +174,10 @@ describe("UserCompactionThresholdSettings", () => {
 				await user.click(first.getByRole("button", { name: /^Cancel/ }));
 			} else if (action === "revert") {
 				await user.type(input, "90");
+			} else if (action === "save") {
+				await user.type(input, "45");
+				await user.click(first.getByRole("button", { name: /^Save/ }));
+				expect(onSaveThreshold).toHaveBeenCalledExactlyOnceWith("model-1", 45);
 			} else {
 				await user.click(first.getByRole("button", { name: /Reset/ }));
 				expect(onResetThreshold).toHaveBeenCalledExactlyOnceWith("model-1");
@@ -185,11 +190,13 @@ describe("UserCompactionThresholdSettings", () => {
 
 	it("protects hidden organization drafts while saving another row", async () => {
 		const { user, router, onSaveThreshold } = setup({
-			models: [
-				mockModels[0],
-				{ ...mockModels[1], organization_id: MockOrganization2.id },
-			],
-			organizations: [MockDefaultOrganization, MockOrganization2],
+			...catalogFor(
+				[
+					mockModels[0],
+					{ ...mockModels[1], organization_id: MockOrganization2.id },
+				],
+				{ organizations: [MockCompactionOrganization, MockOrganization2] },
+			),
 		});
 		await user.type(rowFor("First model").getByRole("textbox"), "95");
 		await user.click(screen.getByRole("combobox"));
@@ -210,7 +217,7 @@ describe("UserCompactionThresholdSettings", () => {
 		await user.click(await screen.findByRole("combobox"));
 		await user.click(
 			screen.getByRole("option", {
-				name: new RegExp(`${MockDefaultOrganization.display_name}$`),
+				name: new RegExp(`${MockCompactionOrganization.display_name}$`),
 			}),
 		);
 		await user.click(
