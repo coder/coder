@@ -89,6 +89,7 @@ For production deployments running multiple replicas (HA), active connections fr
 
 1. **Scale down before upgrading:**
    Before running `helm upgrade`, scale your Coder deployment to zero so that no old pods are connected to the database.
+
    This causes full downtime until the upgrade completes, but running workspaces keep running.
    In exchange, the upgrade finishes faster and is less likely to fail, because the migrations don't wait for locks held by old pods.
 
@@ -223,15 +224,19 @@ Remove the `livenessProbe` section entirely, then proceed with the upgrade.
    If `client_addr` is the IP address of an old pod, that pod is blocking the migration.
 
 1. **Isolate the migration:**
-   If an old pod is blocking the migration, scale the deployment to zero to stop every old pod.
-   After the old pods stop, scale it to one replica, so a single new pod runs the migrations.
+   If an old pod is blocking the migration, scale the deployment to zero to stop every old pod:
 
    ```sh
    kubectl scale deployment coder -n <namespace> --replicas=0
+   ```
+
+   After the old pods stop, scale it to one replica, so a single new pod runs the migrations:
+
+   ```sh
    kubectl scale deployment coder -n <namespace> --replicas=1
    ```
 
-   Don't run `helm upgrade` again.
+   Do not run `helm upgrade` again.
    The Deployment already uses the new version, and `helm upgrade` restores the liveness probe if your Helm values enable it.
    Once the pod is healthy, scale back to your desired replica count.
 
