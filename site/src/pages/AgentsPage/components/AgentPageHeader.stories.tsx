@@ -220,38 +220,16 @@ export const MobileSectionSwitcher: Story = {
 	},
 };
 
-export const AgentPreferencesAtShortHeight: Story = {
-	beforeEach: () => {
-		const originalMatchMedia = window.matchMedia;
-		window.matchMedia = createMatchMediaController(false).matchMedia;
-
-		return () => {
-			window.matchMedia = originalMatchMedia;
-		};
-	},
-	render: () => <HeaderStateHarness />,
+export const WithoutOrganization: Story = {
+	...MobileSectionSwitcher,
 	parameters: {
-		layout: "fullscreen",
-		viewport: { defaultViewport: "shortMobile256" },
-		pixel: { matrix: pixelWithPhone },
-		reactRouter: {
-			location: { path: "/agents" },
-			routing: [
-				{
-					path: "/",
-					element: (
-						<Outlet
-							context={{
-								isSidebarCollapsed: false,
-								onExpandSidebar: () => undefined,
-							}}
-						/>
-					),
-					children: [{ path: "agents", useStoryElement: true }],
-				},
-			],
-		},
+		...MobileSectionSwitcher.parameters,
+		organizations: [],
 	},
+};
+
+export const AgentPreferencesAtShortHeight: Story = {
+	...MobileSectionSwitcher,
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 		await userEvent.click(canvas.getByRole("button", { name: "Agents" }));

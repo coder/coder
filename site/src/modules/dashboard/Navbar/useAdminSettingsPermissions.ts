@@ -12,7 +12,7 @@ import { useFeatureVisibility } from "../useFeatureVisibility";
 import type { AdminSettingsPermissions } from "./AdminSettings";
 
 /**
- * Resolves the same permission gates for Admin settings in dashboard navigation.
+ * Includes feature-visibility and organization-entitlement gates, not only RBAC.
  */
 export const useAdminSettingsPermissions = (): AdminSettingsPermissions => {
 	const { canViewOrganizationSettings, entitlements, organizations } =
