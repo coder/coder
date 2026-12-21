@@ -76,6 +76,8 @@ kubectl logs -l app.kubernetes.io/name=coder -n <namespace> --tail=-1 -f | jq -R
 
 ### Migration progress
 
+The following table lists the migration progress messages and their meaning:
+
 | Message                                      | Description                                                                |
 |----------------------------------------------|----------------------------------------------------------------------------|
 | `database migration required`                | Migrations are pending.                                                    |
