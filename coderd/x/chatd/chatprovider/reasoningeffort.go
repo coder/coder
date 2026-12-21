@@ -145,11 +145,10 @@ func detectedReasoningEfforts(provider, modelID string, reasoning *bool) []strin
 			return fromLow
 		}
 	case fantasyanthropic.Name:
-		// Claude Opus 5.5 and Sonnet 5.5 always run adaptive thinking and
-		// reject the thinking: {type: "disabled"} that fantasy sends for
-		// none with HTTP 400. Anthropic has no minimal: fantasy sends it
-		// as low.
-		if strings.Contains(id, "claude-opus-5-5") || strings.Contains(id, "claude-sonnet-5-5") {
+		// These models reject the disabled thinking that fantasy sends for
+		// none. Anthropic has no minimal: fantasy sends it as low.
+		if strings.Contains(id, "claude-opus-5-5") || strings.Contains(id, "claude-sonnet-5-5") ||
+			strings.Contains(id, "claude-opus-5-6") || strings.Contains(id, "claude-sonnet-5-6") {
 			return fromLow
 		}
 	case fantasyopenaicompat.Name:
