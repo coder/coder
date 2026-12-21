@@ -12,7 +12,7 @@ import { TemplateFileTree } from "./TemplateFileTree";
 
 // Browsers try the literal fragment before decoding it. Keep spaces and
 // literal percent escapes distinct without changing nested paths like build/Dockerfile.
-const fileId = (path: string) =>
+const encodeFilePathSegments = (path: string) =>
 	path.split("/").map(encodeURIComponent).join("/");
 
 type TemplateFilesProps = {
@@ -70,7 +70,7 @@ export const TemplateFiles: React.FC<TemplateFilesProps> = ({
 				<div className="sticky top-28 max-h-[calc(100vh-8rem)] w-60 shrink-0 overflow-auto rounded-lg border border-surface-quaternary py-1">
 					<TemplateFileTree
 						fileTree={fileTree}
-						getFileHref={(path) => `#${fileId(path)}`}
+						getFileHref={(path) => `#${encodeFilePathSegments(path)}`}
 						Label={({ path, filename, isFolder }) => {
 							if (isFolder) {
 								return filename;
@@ -99,7 +99,7 @@ export const TemplateFiles: React.FC<TemplateFilesProps> = ({
 							return (
 								<div
 									key={filename}
-									id={fileId(filename)}
+									id={encodeFilePathSegments(filename)}
 									className="overflow-hidden rounded-lg border border-surface-quaternary"
 								>
 									<header className="flex items-center gap-2 border-b border-surface-quaternary px-4 py-2 text-sm">
