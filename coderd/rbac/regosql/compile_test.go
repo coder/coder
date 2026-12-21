@@ -7,6 +7,7 @@ import (
 	"github.com/open-policy-agent/opa/v1/rego"
 	"github.com/stretchr/testify/require"
 
+	"github.com/coder/coder/v2/coderd/rbac/internal/regotest"
 	"github.com/coder/coder/v2/coderd/rbac/regosql"
 	"github.com/coder/coder/v2/coderd/rbac/regosql/sqltypes"
 )
@@ -62,13 +63,11 @@ func TestRegoQueries(t *testing.T) {
 			// Always return a constant string for all variables.
 			Name: "V_Basic",
 			Queries: []string{
-				`input.x = "hello_world"`,
+				`input.object.x = "hello_world"`,
 			},
 			ExpectedSQL: p("only_var = 'hello_world'"),
 			VariableConverter: sqltypes.NewVariableConverter().RegisterMatcher(
-				sqltypes.StringVarMatcher("only_var", []string{
-					"input", "x",
-				}),
+				sqltypes.StringVarMatcher("only_var", "x"),
 			),
 		},
 		// Coder Variables
@@ -447,6 +446,40 @@ neq(input.object.owner, "");
 					"(false)"),
 			VariableConverter: regosql.ConnectionLogConverter(),
 		},
+		// String literals must be escaped so values cannot break out of the
+		// SQL literal.
+		{
+			Name: "QuotedStringLiteral",
+			Queries: []string{
+				`input.object.org_owner = "x' OR true --"`,
+				`input.object.org_owner in {"a'b"}`,
+				`input.object.org_owner = "a\\b"`,
+			},
+			ExpectedSQL: p(
+				p("organization_id :: text = 'x'' OR true --'") + " OR " +
+					p("organization_id :: text = ANY(ARRAY ['a''b'])") + " OR " +
+					p(`organization_id :: text =  E'a\\b'`)),
+			VariableConverter: regosql.DefaultVariableConverter(),
+		},
+		{
+			Name: "QuotedUUIDLiteral",
+			Queries: []string{
+				`input.object.org_owner = "x' OR true --"`,
+				`input.object.org_owner in {"a'b"}`,
+			},
+			ExpectedSQL: p(
+				p("audit_logs.organization_id = 'x'' OR true --'::uuid") + " OR " +
+					p("audit_logs.organization_id = ANY(ARRAY ['a''b'::uuid])")),
+			VariableConverter: regosql.AuditLogConverter(),
+		},
+		{
+			Name: "QuotedACLIndexLiteral",
+			Queries: []string{
+				`"read" in input.object.acl_user_list["a'b"]`,
+			},
+			ExpectedSQL:       p("workspaces.user_acl#>array['a''b', 'permissions'] ? 'read'"),
+			VariableConverter: regosql.WorkspaceConverter(),
+		},
 	}
 
 	for _, tc := range testCases {
@@ -488,7 +521,7 @@ func requireConvert(t *testing.T, tc convertTestCase) {
 		t.Logf("Support %d: %s", i, s.String())
 	}
 
-	root, err := regosql.ConvertRegoAst(tc.cfg, tc.part)
+	root, err := regotest.ConvertRegoAst(tc.cfg, tc.part)
 	if tc.expectConvertError {
 		require.Error(t, err)
 	} else {
@@ -503,6 +536,35 @@ func requireConvert(t *testing.T, tc convertTestCase) {
 			require.Equal(t, tc.expectSQL, sqlString, "sql match")
 		}
 	}
+}
+
+// TestConvertVariable covers resolving object fields without Rego, including
+// an ACL mapping indexed by the resolved org_owner column.
+func TestConvertVariable(t *testing.T) {
+	t.Parallel()
+
+	cfg := regosql.ConvertConfig{VariableConverter: regosql.WorkspaceConverter()}
+	gen := sqltypes.NewSQLGenerator()
+
+	orgOwner, ok := cfg.VariableConverter.ConvertVariable(sqltypes.Variable{Field: "org_owner"})
+	require.True(t, ok)
+	require.Equal(t, "workspaces.organization_id :: text", orgOwner.SQLString(gen))
+
+	groupACL, ok := cfg.VariableConverter.ConvertVariable(sqltypes.Variable{Field: "acl_group_list", Index: orgOwner})
+	require.True(t, ok)
+	member := sqltypes.MemberOf(sqltypes.String("read"), groupACL)
+	require.Equal(t,
+		"workspaces.group_acl#>array[workspaces.organization_id :: text, 'permissions'] ? 'read'",
+		member.SQLString(gen))
+
+	// ACL fields require an index and other fields do not accept one.
+	_, ok = cfg.VariableConverter.ConvertVariable(sqltypes.Variable{Field: "acl_group_list"})
+	require.False(t, ok)
+	_, ok = cfg.VariableConverter.ConvertVariable(sqltypes.Variable{Field: "owner", Index: sqltypes.String("x")})
+	require.False(t, ok)
+	_, ok = cfg.VariableConverter.ConvertVariable(sqltypes.Variable{Field: "unknown"})
+	require.False(t, ok)
+	require.Empty(t, gen.Errors())
 }
 
 func partialQueries(queries ...string) *rego.PartialQueries {

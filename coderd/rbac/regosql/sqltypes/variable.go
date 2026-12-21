@@ -1,12 +1,22 @@
 package sqltypes
 
 import (
-	"github.com/open-policy-agent/opa/ast"
 	"golang.org/x/xerrors"
 )
 
+// Variable identifies an object field referenced by an authorization
+// condition. Field is one of "id", "org_owner", "owner", "acl_user_list", or
+// "acl_group_list".
+type Variable struct {
+	Field string
+	// Index selects an entry of an ACL mapping field. It is either a String
+	// literal or a resolved variable Node, such as the org_owner column. It is
+	// nil for non-ACL fields.
+	Index Node
+}
+
 type VariableMatcher interface {
-	ConvertVariable(rego ast.Ref) (Node, bool)
+	ConvertVariable(v Variable) (Node, bool)
 }
 
 type VariableConverter struct {
@@ -23,48 +33,13 @@ func (vc *VariableConverter) RegisterMatcher(m ...VariableMatcher) *VariableConv
 	return vc
 }
 
-func (vc *VariableConverter) ConvertVariable(rego ast.Ref) (Node, bool) {
+func (vc *VariableConverter) ConvertVariable(v Variable) (Node, bool) {
 	for _, c := range vc.converters {
-		if n, ok := c.ConvertVariable(rego); ok {
+		if n, ok := c.ConvertVariable(v); ok {
 			return n, true
 		}
 	}
 	return nil, false
-}
-
-// RegoVarPath will consume the following terms from the given rego Ref and
-// return the remaining terms. If the path does not fully match, an error is
-// returned. The first term must always be a Var.
-func RegoVarPath(path []string, terms []*ast.Term) ([]*ast.Term, error) {
-	if len(terms) < len(path) {
-		return nil, xerrors.Errorf("path %s longer than rego path %s", path, terms)
-	}
-
-	if len(terms) == 0 || len(path) == 0 {
-		return nil, xerrors.Errorf("path %s and rego path %s must not be empty", path, terms)
-	}
-
-	varTerm, ok := terms[0].Value.(ast.Var)
-	if !ok {
-		return nil, xerrors.Errorf("expected var, got %T", terms[0])
-	}
-
-	if string(varTerm) != path[0] {
-		return nil, xerrors.Errorf("expected var %s, got %s", path[0], varTerm)
-	}
-
-	for i := 1; i < len(path); i++ {
-		nextTerm, ok := terms[i].Value.(ast.String)
-		if !ok {
-			return nil, xerrors.Errorf("expected ast.string, got %T", terms[i])
-		}
-
-		if string(nextTerm) != path[i] {
-			return nil, xerrors.Errorf("expected string %s, got %s", path[i], nextTerm)
-		}
-	}
-
-	return terms[len(path):], nil
 }
 
 var (
@@ -74,25 +49,22 @@ var (
 
 // astStringVar is any variable that represents a string.
 type astStringVar struct {
-	Source       RegoSource
-	FieldPath    []string
+	Field        string
 	ColumnString string
 }
 
-func StringVarMatcher(sqlString string, regoPath []string) VariableMatcher {
-	return astStringVar{FieldPath: regoPath, ColumnString: sqlString}
+func StringVarMatcher(sqlString string, field string) VariableMatcher {
+	return astStringVar{Field: field, ColumnString: sqlString}
 }
 
 func (astStringVar) UseAs() Node { return AstString{} }
 
-// ConvertVariable will return a new astStringVar Node if the given rego Ref
+// ConvertVariable will return a new astStringVar Node if the given variable
 // matches this astStringVar.
-func (s astStringVar) ConvertVariable(rego ast.Ref) (Node, bool) {
-	left, err := RegoVarPath(s.FieldPath, rego)
-	if err == nil && len(left) == 0 {
+func (s astStringVar) ConvertVariable(v Variable) (Node, bool) {
+	if v.Field == s.Field && v.Index == nil {
 		return astStringVar{
-			Source:       RegoSource(rego.String()),
-			FieldPath:    s.FieldPath,
+			Field:        s.Field,
 			ColumnString: s.ColumnString,
 		}, true
 	}

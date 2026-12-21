@@ -1641,6 +1641,7 @@ type authTestCase struct {
 func testAuthorize(t *testing.T, name string, subject Subject, sets ...[]authTestCase) {
 	t.Helper()
 	authorizer := NewAuthorizer(prometheus.NewRegistry())
+	oracle := newRegoAuthorizer(prometheus.NewRegistry())
 	for i, cases := range sets {
 		for j, c := range cases {
 			caseName := fmt.Sprintf("%s/Set%d/Case%d", name, i, j)
@@ -1651,6 +1652,8 @@ func testAuthorize(t *testing.T, name string, subject Subject, sets ...[]authTes
 					t.Cleanup(cancel)
 
 					authError := authorizer.Authorize(ctx, subject, a, c.resource)
+					regoErr := oracle.Authorize(ctx, subject, a, c.resource)
+					require.Equal(t, regoErr == nil, authError == nil, "Rego direct decision")
 
 					d, _ := json.Marshal(map[string]interface{}{
 						// This is not perfect marshal, but it is good enough for debugging this test.
@@ -1670,22 +1673,25 @@ func testAuthorize(t *testing.T, name string, subject Subject, sets ...[]authTes
 						var uerr *UnauthorizedError
 						if xerrors.As(authError, &uerr) {
 							t.Logf("internal error: %+v", uerr.Internal().Error())
-							t.Logf("output: %+v", uerr.Output())
 						}
 					}
 
 					if c.allow {
 						assert.NoError(t, authError, "expected no error for testcase action %s", a)
 					} else {
-						assert.Error(t, authError, "expected unauthorized")
+						assert.True(t, IsUnauthorizedError(authError), "expected unauthorized, got %v", authError)
 					}
 
 					prepared, err := authorizer.Prepare(ctx, subject, a, c.resource.Type)
 					require.NoError(t, err, "make prepared authorizer")
 
+					_, err = prepared.CompileToSQL(ctx, ConfigWithACL())
+					require.NoError(t, err)
+					reference, err := oracle.Prepare(ctx, subject, a, c.resource.Type)
+					require.NoError(t, err)
 					// For unit testing logging and assertions, we want the PartialAuthorizer
 					// struct.
-					partialAuthz, ok := prepared.(*PartialAuthorizer)
+					partialAuthz, ok := reference.(*PartialAuthorizer)
 					require.True(t, ok, "prepared authorizer is partial")
 
 					// Ensure the partial can compile to a SQL clause.
@@ -1705,11 +1711,12 @@ func testAuthorize(t *testing.T, name string, subject Subject, sets ...[]authTes
 
 					require.Equal(t, 0, len(partialAuthz.partialQueries.Support), "expected 0 support rules in scope authorizer")
 
-					partialErr := partialAuthz.Authorize(ctx, c.resource)
+					partialErr := prepared.Authorize(ctx, c.resource)
 					// If 'AnyOrgOwner' is true, a partial eval does not make sense.
 					// Run the partial eval to ensure no panics, but the actual authz
 					// response does not matter.
 					if !c.resource.AnyOrgOwner {
+						require.Equal(t, partialAuthz.Authorize(ctx, c.resource) == nil, partialErr == nil, "Rego prepared decision")
 						if authError != nil {
 							assert.Error(t, partialErr, "partial allowed invalid request  (false positive)")
 						} else {

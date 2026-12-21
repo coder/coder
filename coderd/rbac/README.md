@@ -150,41 +150,14 @@ Example of a scope for a workspace agent token, using an `allow_list` containing
 }
 ```
 
-## OPA (Open Policy Agent)
+## Policy evaluation
 
-Open Policy Agent (OPA) is an open source tool used to define and enforce policies.
-Policies are written in a high-level, declarative language called Rego.
-Coder’s RBAC rules are defined in the [`policy.rego`](policy.rego) file under the `authz` package.
-
-When OPA evaluates policies, it binds input data to a global variable called `input`.
-In the `rbac` package, this structured data is defined as JSON and contains the action, object and subject (see `regoInputValue` in [astvalue.go](astvalue.go)).
-OPA evaluates whether the subject is allowed to perform the action on the object across three levels: `site`, `org`, and `user`.
-This is determined by the final rule `allow`, which aggregates the results of multiple rules to decide if the user has the necessary permissions.
-Similarly to the input, OPA produces structured output data, which includes the `allow` variable as part of the evaluation result.
-Authorization succeeds only if `allow` explicitly evaluates to `true`. If no `allow` is returned, it is considered unauthorized.
-To learn more about OPA and Rego, see https://www.openpolicyagent.org/docs.
-
-### Application and Database Integration
-
-- [`rbac/authz.go`](authz.go) – Application layer integration: provides the core authorization logic that integrates with Rego for policy evaluation.
-- [`database/dbauthz/dbauthz.go`](../database/dbauthz/dbauthz.go) – Database layer integration: wraps the database layer with authorization checks to enforce access control.
-
-There are two types of evaluation in OPA:
-
-- **Full evaluation**: Produces a decision that can be enforced.
-  This is the default evaluation mode, where OPA evaluates the policy using `input` data that contains all known values and returns output data with the `allow` variable.
-- **Partial evaluation**: Produces a new policy that can be evaluated later when the _unknowns_ become _known_.
-  This is an optimization in OPA where it evaluates as much of the policy as possible without resolving expressions that depend on _unknown_ values from the `input`.
-  To learn more about partial evaluation, see this [OPA blog post](https://blog.openpolicyagent.org/partial-evaluation-162750eaf422).
-
-Application of Full and Partial evaluation in `rbac` package:
-
-- **Full Evaluation** is handled by the `RegoAuthorizer.Authorize()` method in [`authz.go`](authz.go).
-  This method determines whether a subject (user) can perform a specific action on an object.
-  It performs a full evaluation of the Rego policy, which returns the `allow` variable to decide whether access is granted (`true`) or denied (`false` or undefined).
-- **Partial Evaluation** is handled by the `RegoAuthorizer.Prepare()` method in [`authz.go`](authz.go).
-  This method compiles OPA’s partial evaluation queries into `SQL WHERE` clauses.
-  These clauses are then used to enforce authorization directly in database queries, rather than in application code.
+[`PolicyAuthorizer`](authz.go) evaluates [the policy in Go](evaluate.go).
+`Authorize` resolves permissions for one object. `Prepare` resolves the same
+permissions for all organizations the subject belongs to. It keeps the object
+ID, ownership, and ACL conditions for later checks. The resulting grants can
+be checked in memory or [compiled into a SQL filter](filter_sql.go) for
+[`dbauthz`](../database/dbauthz/dbauthz.go).
 
 Authorization Patterns:
 
@@ -193,6 +166,12 @@ Authorization Patterns:
   `dbauthz` methods that enforce authorization directly in the SQL query are prefixed with `Authorized`, for example, `GetAuthorizedWorkspaces`.
 
 ## Testing
+
+[`policy.rego`](policy.rego) is the independent reference policy in tests,
+not a runtime configuration file. When changing authorization semantics,
+update both implementations and add a case that exercises the change.
+`TestNativeAuthorizerMatchesRego` compares direct and prepared decisions.
+`TestSQLFilterEquivalence` compares the rows selected by both filters in PostgreSQL.
 
 - OPA Playground: https://play.openpolicyagent.org/
 - OPA CLI (`opa eval`): useful for experimenting with different inputs and understanding how the policy behaves under various conditions.
@@ -227,7 +206,8 @@ This command answers the question: “What conditions must be met for the user t
 
 ### Benchmarking
 
-Benchmark tests to evaluate the performance of full and partial evaluation can be found in `authz_test.go`.
+Run `go test -run '^$' -bench '^BenchmarkPolicy$' -benchmem` in this directory
+to compare Go and Rego for the same subjects and objects.
 You can run these tests with the `-bench` flag, for example:
 
 ```bash

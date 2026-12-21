@@ -67,8 +67,8 @@ func regoPartialInputValue(subject Subject, action policy.Action, objectType str
 
 // regoValue returns the ast.Object representation of the subject.
 func (s Subject) regoValue() (ast.Value, error) {
-	if s.cachedASTValue != nil {
-		return s.cachedASTValue, nil
+	if cached, ok := s.Roles.(regoBenchmarkRoles); ok {
+		return cached.value, nil
 	}
 
 	subjRoles, err := s.Roles.Expand()
@@ -143,20 +143,7 @@ func (z Object) regoValue() ast.Value {
 	)
 }
 
-// withCachedRegoValue returns a copy of the role with the cachedRegoValue.
-// It does not mutate the underlying role.
-// Avoid using this function if possible, it should only be used if the
-// caller can guarantee the role is static and will never change.
-func (role Role) withCachedRegoValue() Role {
-	tmp := role
-	tmp.cachedRegoValue = role.regoValue()
-	return tmp
-}
-
 func (role Role) regoValue() ast.Value {
-	if role.cachedRegoValue != nil {
-		return role.cachedRegoValue
-	}
 	byOrgIDMap := ast.NewObject()
 	for k, p := range role.ByOrgID {
 		byOrgIDMap.Insert(ast.StringTerm(k), ast.NewTerm(
@@ -253,4 +240,11 @@ func regoSliceString[T ~string](slice ...T) *ast.Array {
 		terms[i] = ast.StringTerm(string(v))
 	}
 	return ast.NewArray(terms...)
+}
+
+// regoBenchmarkRoles supplies the precomputed subject input used on the
+// request path, without retaining an OPA value in production subjects.
+type regoBenchmarkRoles struct {
+	Roles
+	value ast.Value
 }

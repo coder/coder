@@ -3,7 +3,7 @@ package regosql
 import (
 	"fmt"
 
-	"github.com/open-policy-agent/opa/ast"
+	"github.com/lib/pq"
 	"golang.org/x/xerrors"
 
 	"github.com/coder/coder/v2/coderd/rbac/regosql/sqltypes"
@@ -31,27 +31,20 @@ type ACLMappingVar struct {
 	// given resource. ie. if the full query might look like `SELECT group_acl
 	// FROM things;` then you would want this to be `"group_acl"`.
 	SelectSQL string
-	// IndexMatcher handles variable references when indexing into the mapping.
-	// (ie. `input.object.acl_group_list[input.object.org_owner]`). We need one
-	// from the local context because the global one might not be correctly
-	// scoped.
-	IndexMatcher sqltypes.VariableMatcher
 	// Used if the action list isn't directly in the ACL entry. For example, in
 	// the `workspaces.group_acl` and `workspaces.user_acl` columns they're stored
 	// under a `"permissions"` key.
 	Subfield string
 
-	// StructPath represents the path of the value in rego
-	// ie. input.object.group_acl -> ["input", "object", "group_acl"]
-	StructPath []string
+	// Field is the object field this mapping represents, ie. "acl_group_list".
+	Field string
 
 	// Instance fields
-	Source    sqltypes.RegoSource
 	GroupNode sqltypes.Node
 }
 
-func ACLMappingMatcher(indexMatcher sqltypes.VariableMatcher, selectSQL string, structPath []string) ACLMappingVar {
-	return ACLMappingVar{IndexMatcher: indexMatcher, SelectSQL: selectSQL, StructPath: structPath}
+func ACLMappingMatcher(selectSQL string, field string) ACLMappingVar {
+	return ACLMappingVar{SelectSQL: selectSQL, Field: field}
 }
 
 func (g ACLMappingVar) UsingSubfield(subfield string) ACLMappingVar {
@@ -61,52 +54,21 @@ func (g ACLMappingVar) UsingSubfield(subfield string) ACLMappingVar {
 
 func (ACLMappingVar) UseAs() sqltypes.Node { return ACLMappingVar{} }
 
-func (g ACLMappingVar) ConvertVariable(rego ast.Ref) (sqltypes.Node, bool) {
-	// left is the rego variable that maps the actor's id to the actions they
-	// are allowed to take.
-	// {
-	//   "<actor_id>": ["<action>", "<action>"]
-	// }
-	left, err := sqltypes.RegoVarPath(g.StructPath, rego)
-	if err != nil {
+// ConvertVariable matches an indexed reference into the ACL mapping. The
+// index is the key that maps the actor's id to the actions they are allowed
+// to take, and must already be resolved to a String literal or a variable
+// Node by the caller.
+func (g ACLMappingVar) ConvertVariable(v sqltypes.Variable) (sqltypes.Node, bool) {
+	if v.Field != g.Field || v.Index == nil {
 		return nil, false
 	}
 
-	aclGrp := ACLMappingVar{
-		SelectSQL:    g.SelectSQL,
-		IndexMatcher: g.IndexMatcher,
-		Subfield:     g.Subfield,
-
-		StructPath: g.StructPath,
-
-		Source: sqltypes.RegoSource(rego.String()),
-	}
-
-	// We expect 1 more term. Either a ref or a string.
-	if len(left) != 1 {
-		return nil, false
-	}
-
-	// If the remaining is a variable, then we need to convert it.
-	// Assuming we support variable fields.
-	ref, ok := left[0].Value.(ast.Ref)
-	if ok && g.IndexMatcher != nil {
-		groupNode, ok := g.IndexMatcher.ConvertVariable(ref)
-		if ok {
-			aclGrp.GroupNode = groupNode
-			return aclGrp, true
-		}
-	}
-
-	// If it is a string, we assume it is a literal
-	groupName, ok := left[0].Value.(ast.String)
-	if ok {
-		aclGrp.GroupNode = sqltypes.String(string(groupName))
-		return aclGrp, true
-	}
-
-	// If we have not matched it yet, then it is something we do not recognize.
-	return nil, false
+	return ACLMappingVar{
+		SelectSQL: g.SelectSQL,
+		Subfield:  g.Subfield,
+		Field:     g.Field,
+		GroupNode: v.Index,
+	}, true
 }
 
 func (g ACLMappingVar) SQLString(cfg *sqltypes.SQLGenerator) string {
@@ -114,7 +76,7 @@ func (g ACLMappingVar) SQLString(cfg *sqltypes.SQLGenerator) string {
 		// We can't use subsequent -> operators because the first one might return
 		// NULL, which would result in an error like "column does not exist"' from
 		// the second.
-		return fmt.Sprintf("%s#>array[%s, '%s']", g.SelectSQL, g.GroupNode.SQLString(cfg), g.Subfield)
+		return fmt.Sprintf("%s#>array[%s, %s]", g.SelectSQL, g.GroupNode.SQLString(cfg), pq.QuoteLiteral(g.Subfield))
 	}
 	return fmt.Sprintf("%s->%s", g.SelectSQL, g.GroupNode.SQLString(cfg))
 }

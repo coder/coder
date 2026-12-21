@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/open-policy-agent/opa/ast"
+	"github.com/lib/pq"
 	"golang.org/x/xerrors"
 )
 
@@ -19,23 +19,20 @@ var (
 // instead of text-based ones (COALESCE(column::text, ”) = 'val').
 // This allows PostgreSQL to use indexes on UUID columns.
 type astUUIDVar struct {
-	Source       RegoSource
-	FieldPath    []string
+	Field        string
 	ColumnString string
 }
 
-func UUIDVarMatcher(sqlColumn string, regoPath []string) VariableMatcher {
-	return astUUIDVar{FieldPath: regoPath, ColumnString: sqlColumn}
+func UUIDVarMatcher(sqlColumn string, field string) VariableMatcher {
+	return astUUIDVar{Field: field, ColumnString: sqlColumn}
 }
 
 func (astUUIDVar) UseAs() Node { return astUUIDVar{} }
 
-func (u astUUIDVar) ConvertVariable(rego ast.Ref) (Node, bool) {
-	left, err := RegoVarPath(u.FieldPath, rego)
-	if err == nil && len(left) == 0 {
+func (u astUUIDVar) ConvertVariable(v Variable) (Node, bool) {
+	if v.Field == u.Field && v.Index == nil {
 		return astUUIDVar{
-			Source:       RegoSource(rego.String()),
-			FieldPath:    u.FieldPath,
+			Field:        u.Field,
 			ColumnString: u.ColumnString,
 		}, true
 	}
@@ -75,8 +72,8 @@ func (u astUUIDVar) EqualsSQLString(cfg *SQLGenerator, not bool, other Node) (st
 			}
 			return fmt.Sprintf("%s %s", u.ColumnString, op), nil
 		}
-		return fmt.Sprintf("%s %s '%s'::uuid",
-			u.ColumnString, equalsOp(not), s.Value), nil
+		return fmt.Sprintf("%s %s %s::uuid",
+			u.ColumnString, equalsOp(not), pq.QuoteLiteral(s.Value)), nil
 	case astUUIDVar:
 		return basicSQLEquality(cfg, not, u, other), nil
 	default:
@@ -105,7 +102,7 @@ func (u astUUIDVar) ContainedInSQL(_ *SQLGenerator, haystack Node) (string, erro
 		if !ok {
 			return "", xerrors.Errorf("expected AstString array element, got %T", v)
 		}
-		values = append(values, fmt.Sprintf("'%s'::uuid", s.Value))
+		values = append(values, pq.QuoteLiteral(s.Value)+"::uuid")
 	}
 
 	return fmt.Sprintf("%s = ANY(ARRAY [%s])",
