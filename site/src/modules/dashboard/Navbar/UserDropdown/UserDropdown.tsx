@@ -11,6 +11,7 @@ import {
 	DropdownMenuSeparator,
 	DropdownMenuTrigger,
 } from "#/components/DropdownMenu/DropdownMenu";
+import { useMediaQuery } from "#/hooks/useMediaQuery";
 import { useFeatureVisibility } from "#/modules/dashboard/useFeatureVisibility";
 import { SeverityBadge, severityIndicators } from "./severityIndicators";
 import { UserDropdownAISpend } from "./UserDropdownAISpend";
@@ -39,6 +40,10 @@ export const UserDropdown: React.FC<UserDropdownProps> = ({
 	avatarSize = "lg",
 }) => {
 	const aibridgeVisible = Boolean(useFeatureVisibility().aibridge);
+	const isDesktop = useMediaQuery("(min-width: 768px)");
+	const menuSupportLinks = supportLinks.filter(
+		(link) => !isDesktop || link.location !== "navbar",
+	);
 	const siteWideQuery = useQuery({
 		...meAISpend(),
 		enabled: aibridgeVisible,
@@ -93,7 +98,11 @@ export const UserDropdown: React.FC<UserDropdownProps> = ({
 				</button>
 			</DropdownMenuTrigger>
 
-			<DropdownMenuContent align="end" className="w-65">
+			<DropdownMenuContent
+				tabIndex={0}
+				align="end"
+				className="w-65 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-content-link"
+			>
 				<UserDropdownContent
 					user={user}
 					buildInfo={buildInfo}
@@ -130,7 +139,7 @@ export const UserDropdown: React.FC<UserDropdownProps> = ({
 							</>
 						)
 					}
-					supportLinks={supportLinks}
+					supportLinks={menuSupportLinks}
 					codernautsEnabled={codernautsEnabled}
 					onSignOut={onSignOut}
 					trialCta={

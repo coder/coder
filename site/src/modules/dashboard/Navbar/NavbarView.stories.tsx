@@ -211,3 +211,29 @@ export const MobileNavbar: Story = {
 		},
 	},
 };
+
+export const MobileNavbarUserMenu: Story = {
+	args: {
+		supportLinks: [
+			{
+				name: "Documentation",
+				icon: "docs",
+				target: "https://example.com/docs",
+				location: "navbar",
+			},
+		],
+	},
+	parameters: {
+		viewport: { defaultViewport: "shortMobile256" },
+		pixel: { matrix: pixelWithPhone },
+		reactRouter: {
+			location: { path: "/workspaces" },
+			routing: [{ path: "/workspaces", useStoryElement: true }],
+		},
+	},
+	play: async ({ canvasElement }) => {
+		await userEvent.click(
+			within(canvasElement).getByRole("button", { name: /User menu/ }),
+		);
+	},
+};

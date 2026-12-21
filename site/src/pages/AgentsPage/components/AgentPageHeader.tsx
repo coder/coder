@@ -197,11 +197,7 @@ export const AgentPageHeader: React.FC<AgentPageHeaderProps> = ({
 					<UserDropdown
 						user={user}
 						buildInfo={buildInfo}
-						supportLinks={
-							appearance.support_links?.filter(
-								(link) => link.location !== "navbar",
-							) ?? []
-						}
+						supportLinks={appearance.support_links ?? []}
 						codernautsEnabled={appearance.codernauts_enabled}
 						onSignOut={signOut}
 						canViewLicenses={permissions.viewAllLicenses}
