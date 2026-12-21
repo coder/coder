@@ -53,13 +53,7 @@ export const VersionRow: React.FC<VersionRowProps> = ({
 								<strong>{version.created_by.username}</strong> created the
 								version{" "}
 								<strong>
-									{canOpen ? (
-										<TableRowLink to={version.name}>
-											{version.name}
-										</TableRowLink>
-									) : (
-										version.name
-									)}
+									<VersionName name={version.name} canOpen={canOpen} />
 								</strong>
 							</span>
 							{version.message && (
@@ -130,3 +124,8 @@ export const VersionRow: React.FC<VersionRowProps> = ({
 		</TimelineEntry>
 	);
 };
+
+const VersionName: React.FC<{ name: string; canOpen: boolean }> = ({
+	name,
+	canOpen,
+}) => (canOpen ? <TableRowLink to={name}>{name}</TableRowLink> : name);

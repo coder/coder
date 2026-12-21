@@ -88,19 +88,7 @@ export const ModelRow: React.FC<ModelRowProps> = ({
 						)}
 					</Avatar>
 					<div className="flex min-w-0 items-center gap-2">
-						<span
-							className={cn(
-								"min-w-0 text-sm font-medium leading-6",
-								model.enabled
-									? "text-content-primary"
-									: "text-content-secondary",
-							)}
-							title={displayName}
-						>
-							<TableRowLink to={link} className="block truncate">
-								{displayName}
-							</TableRowLink>
-						</span>
+						<ModelName name={displayName} link={link} enabled={model.enabled} />
 						{model.is_default && (
 							<Badge variant="default" className="shrink-0">
 								Default
@@ -162,3 +150,21 @@ export const ModelRow: React.FC<ModelRowProps> = ({
 		</TableRow>
 	);
 };
+
+const ModelName: React.FC<{ name: string; link: string; enabled: boolean }> = ({
+	name,
+	link,
+	enabled,
+}) => (
+	<span
+		className={cn(
+			"min-w-0 text-sm font-medium leading-6",
+			enabled ? "text-content-primary" : "text-content-secondary",
+		)}
+		title={name}
+	>
+		<TableRowLink to={link} className="block truncate">
+			{name}
+		</TableRowLink>
+	</span>
+);
