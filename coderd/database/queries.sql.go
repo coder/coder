@@ -24130,6 +24130,33 @@ func (q *sqlQuerier) UpsertMCPServerUserToken(ctx context.Context, arg UpsertMCP
 	return i, err
 }
 
+const deleteOldMCPServerProducerEvents = `-- name: DeleteOldMCPServerProducerEvents :execrows
+DELETE FROM mcp_server_producer_events
+WHERE id IN (
+    SELECT id
+    FROM mcp_server_producer_events
+    WHERE created_at < $1::timestamptz
+    ORDER BY id
+    LIMIT $2::int
+)
+`
+
+type DeleteOldMCPServerProducerEventsParams struct {
+	BeforeTime time.Time `db:"before_time" json:"before_time"`
+	LimitCount int32     `db:"limit_count" json:"limit_count"`
+}
+
+// Deletes up to limit_count events created before before_time. Readers never
+// deliver an event older than one day, so older rows only serve the
+// truncated check and the repeat check of the insert.
+func (q *sqlQuerier) DeleteOldMCPServerProducerEvents(ctx context.Context, arg DeleteOldMCPServerProducerEventsParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteOldMCPServerProducerEvents, arg.BeforeTime, arg.LimitCount)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const getMCPServerProducerChatEventsAfter = `-- name: GetMCPServerProducerChatEventsAfter :many
 SELECT
     e.id,

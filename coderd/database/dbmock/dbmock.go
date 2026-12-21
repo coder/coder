@@ -1593,6 +1593,21 @@ func (mr *MockStoreMockRecorder) DeleteOldConnectionLogs(ctx, arg any) *gomock.C
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "DeleteOldConnectionLogs", reflect.TypeOf((*MockStore)(nil).DeleteOldConnectionLogs), ctx, arg)
 }
 
+// DeleteOldMCPServerProducerEvents mocks base method.
+func (m *MockStore) DeleteOldMCPServerProducerEvents(ctx context.Context, arg database.DeleteOldMCPServerProducerEventsParams) (int64, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "DeleteOldMCPServerProducerEvents", ctx, arg)
+	ret0, _ := ret[0].(int64)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// DeleteOldMCPServerProducerEvents indicates an expected call of DeleteOldMCPServerProducerEvents.
+func (mr *MockStoreMockRecorder) DeleteOldMCPServerProducerEvents(ctx, arg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "DeleteOldMCPServerProducerEvents", reflect.TypeOf((*MockStore)(nil).DeleteOldMCPServerProducerEvents), ctx, arg)
+}
+
 // DeleteOldNotificationMessages mocks base method.
 func (m *MockStore) DeleteOldNotificationMessages(ctx context.Context) error {
 	m.ctrl.T.Helper()
