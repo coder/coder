@@ -234,6 +234,19 @@ When multiple workspace proxies are deployed:
 - The system can automatically select the lowest-latency proxy.
 - The dashboard latency indicator shows latency to the currently selected proxy.
 
+## Upgrade workspace proxies
+
+Upgrade the Coder control plane first, then upgrade each workspace proxy right after it.
+While the versions differ, browsers can't sign in to some workspace apps on the proxy:
+
+- With a newer control plane and an older proxy, opening a subdomain app or port on the proxy shows an **Invalid Application URL** page.
+  Path-based apps keep working, and apps on the proxy can still register service workers at any sharing level until you upgrade it.
+- With an older control plane and a newer proxy, sign-in to apps on the proxy fails.
+  For subdomain apps, the browser redirects between the control plane and the app until it reports too many redirects, and the proxy logs a warning that an app host received an API key.
+  Apps on the proxy also can't register service workers.
+
+Apps that a browser already signed in to keep working.
+
 ## Observability
 
 Coder workspace proxy exports metrics via the HTTP endpoint, which can be

@@ -157,12 +157,13 @@ func (p *DBTokenProvider) Issue(ctx context.Context, rw http.ResponseWriter, r *
 	token.CORSBehavior = codersdk.CORSBehavior(dbReq.CorsBehavior)
 
 	// Verify the user has access to the app.
-	authed, warnings, err := p.authorizeRequest(r.Context(), authz, dbReq)
+	admittedLevel, warnings, err := p.authorizeRequest(r.Context(), authz, dbReq)
 	if err != nil {
 		WriteWorkspaceApp500(p.Logger, p.DashboardURL, rw, r, &appReq, err, "verify authz")
 		return nil, "", false
 	}
-	if !authed {
+	token.AdmittedLevel = codersdk.WorkspaceAppSharingLevel(admittedLevel)
+	if admittedLevel == "" {
 		if apiKey != nil {
 			// The request has a valid API key but insufficient permissions.
 			WriteWorkspaceApp404(p.Logger, p.DashboardURL, rw, r, &appReq, warnings, "insufficient permissions")
@@ -261,11 +262,26 @@ func (p *DBTokenProvider) Issue(ctx context.Context, rw http.ResponseWriter, r *
 	return &token, tokenStr, true
 }
 
-// authorizeRequest returns true if the request is authorized. The returned []string
-// are warnings that aid in debugging. These messages do not prevent authorization,
-// but may indicate that the request is not configured correctly.
+// effectiveSharingLevel returns the app's sharing level for the request.
+// Path apps are forced to the owner level unless path app sharing is
+// enabled.
+func (p *DBTokenProvider) effectiveSharingLevel(dbReq *databaseRequest) database.AppSharingLevel {
+	isPathApp := dbReq.AccessMethod == "" || dbReq.AccessMethod == AccessMethodPath
+	if isPathApp && !p.DeploymentValues.Dangerous.AllowPathAppSharing.Value() {
+		return database.AppSharingLevelOwner
+	}
+	return dbReq.AppSharingLevel
+}
+
+// authorizeRequest returns the sharing level the request is admitted at, or
+// an empty level if it is not authorized. The level is "owner" when the
+// workspace's own permissions admit the user, such as its owner and users and
+// groups it is shared with. Otherwise it is the app's sharing level that
+// admitted them. The returned []string are warnings that aid in
+// debugging. These messages do not prevent authorization, but may indicate
+// that the request is not configured correctly.
 // If an error is returned, the request should be aborted with a 500 error.
-func (p *DBTokenProvider) authorizeRequest(ctx context.Context, roles *rbac.Subject, dbReq *databaseRequest) (bool, []string, error) {
+func (p *DBTokenProvider) authorizeRequest(ctx context.Context, roles *rbac.Subject, dbReq *databaseRequest) (database.AppSharingLevel, []string, error) {
 	var warnings []string
 	accessMethod := dbReq.AccessMethod
 	if accessMethod == "" {
@@ -279,24 +295,24 @@ func (p *DBTokenProvider) authorizeRequest(ctx context.Context, roles *rbac.Subj
 	//
 	// Site owners are blocked from accessing path-based apps unless the
 	// Dangerous.AllowPathAppSiteOwnerAccess flag is enabled in the check below.
-	sharingLevel := dbReq.AppSharingLevel
-	if isPathApp && !p.DeploymentValues.Dangerous.AllowPathAppSharing.Value() {
-		if dbReq.AppSharingLevel != database.AppSharingLevelOwner {
-			// This is helpful for debugging, and ok to leak to the user.
-			// This is because the app has the sharing level set to something that
-			// should be shared, but we are disabling it from a deployment wide
-			// flag. So the template should be fixed to set the sharing level to
-			// "owner" instead and this will not appear.
-			warnings = append(warnings, fmt.Sprintf("unable to use configured sharing level %q because path-based app sharing is disabled (see --dangerous-allow-path-app-sharing), using sharing level \"owner\" instead", sharingLevel))
-		}
-		sharingLevel = database.AppSharingLevelOwner
+	sharingLevel := p.effectiveSharingLevel(dbReq)
+	if sharingLevel != dbReq.AppSharingLevel {
+		// This is helpful for debugging, and ok to leak to the user.
+		// This is because the app has the sharing level set to something that
+		// should be shared, but we are disabling it from a deployment wide
+		// flag. So the template should be fixed to set the sharing level to
+		// "owner" instead and this will not appear.
+		warnings = append(warnings, fmt.Sprintf("unable to use configured sharing level %q because path-based app sharing is disabled (see --dangerous-allow-path-app-sharing), using sharing level \"owner\" instead", dbReq.AppSharingLevel))
 	}
 
 	// Short circuit if not authenticated.
 	if roles == nil {
 		// The user is not authenticated, so they can only access the app if it
 		// is public.
-		return sharingLevel == database.AppSharingLevelPublic, warnings, nil
+		if sharingLevel == database.AppSharingLevelPublic {
+			return database.AppSharingLevelPublic, warnings, nil
+		}
+		return "", warnings, nil
 	}
 
 	// Block anyone from accessing workspaces they don't own in path-based apps
@@ -316,7 +332,7 @@ func (p *DBTokenProvider) authorizeRequest(ctx context.Context, roles *rbac.Subj
 		if slices.Contains(roles.Roles.Names(), rbac.RoleOwner()) {
 			warnings = append(warnings, "path-based apps with \"owner\" share level are only accessible by the workspace owner (see --dangerous-allow-path-app-site-owner-access)")
 		}
-		return false, warnings, nil
+		return "", warnings, nil
 	}
 
 	// Figure out which RBAC resource to check. For terminals we use execution
@@ -350,7 +366,7 @@ func (p *DBTokenProvider) authorizeRequest(ctx context.Context, roles *rbac.Subj
 	// scope allows it).
 	err := p.Authorizer.Authorize(ctx, *roles, rbacAction, rbacResource)
 	if err == nil {
-		return true, []string{}, nil
+		return database.AppSharingLevelOwner, []string{}, nil
 	}
 
 	switch sharingLevel {
@@ -363,35 +379,35 @@ func (p *DBTokenProvider) authorizeRequest(ctx context.Context, roles *rbac.Subj
 		// to connect to the actor's own workspace. This enforces scopes.
 		err := p.Authorizer.Authorize(ctx, *roles, rbacAction, rbacResourceOwned)
 		if err == nil {
-			return true, []string{}, nil
+			return database.AppSharingLevelAuthenticated, []string{}, nil
 		}
 	case database.AppSharingLevelOrganization:
 		// First check if they have permission to connect to their own workspace (enforces scopes)
 		err := p.Authorizer.Authorize(ctx, *roles, rbacAction, rbacResourceOwned)
 		if err != nil {
-			return false, warnings, nil
+			return "", warnings, nil
 		}
 
 		// Check if the user is a member of the same organization as the workspace.
 		workspaceOrgID := dbReq.Workspace.OrganizationID
 		isMember, err := roles.HasOrganizationMembership(workspaceOrgID)
 		if err != nil {
-			return false, warnings, xerrors.Errorf("check organization membership: %w", err)
+			return "", warnings, xerrors.Errorf("check organization membership: %w", err)
 		}
 		if isMember {
-			return true, []string{}, nil
+			return database.AppSharingLevelOrganization, []string{}, nil
 		}
 		// User is not a member of the workspace's organization.
-		return false, warnings, nil
+		return "", warnings, nil
 	case database.AppSharingLevelPublic:
 		// We don't really care about scopes and stuff if it's public anyways.
 		// Someone with a restricted-scope API key could just not submit the API
 		// key cookie in the request and access the page.
-		return true, []string{}, nil
+		return database.AppSharingLevelPublic, []string{}, nil
 	}
 
 	// No checks were successful.
-	return false, warnings, nil
+	return "", warnings, nil
 }
 
 type connLogRequest struct {
