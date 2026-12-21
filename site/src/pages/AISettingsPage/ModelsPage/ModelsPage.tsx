@@ -1,13 +1,12 @@
 import { useQueries, useQuery } from "react-query";
 import { useSearchParams } from "react-router";
-import { aiProvidersIncludingDeleted } from "#/api/queries/aiProviders";
+import {
+	aiModels,
+	aiProvidersIncludingDeleted,
+} from "#/api/queries/aiProviders";
 import { chatModels } from "#/api/queries/chats";
 import { useFilter } from "#/components/Filter/Filter";
-import { stringifyFilter } from "#/components/Filter/filterQuery";
-import {
-	MODELS_PAGE_PARAM,
-	ORGANIZATION_FILTER_KEY,
-} from "#/modules/aiModels/ModelsFilter";
+import { modelsFilterOptions } from "#/modules/aiModels/ModelsFilter";
 import { deriveProviderStates } from "#/modules/aiModels/providerStates";
 import { useDashboard } from "#/modules/dashboard/useDashboard";
 import { pageTitle } from "#/utils/page";
@@ -15,12 +14,36 @@ import ModelsPageView from "./ModelsPageView";
 import {
 	listedOrganizations,
 	parseModelsFilter,
+	sortAIModels,
 	sortModels,
 } from "./modelsList";
 import {
 	addModelOrganizationFor,
+	canUseAdminView,
 	useOrganizationModels,
 } from "./organizationModels";
+
+type ListQuery = { data?: unknown; error: unknown };
+
+/**
+ * The errors the page reports. The layout reports organizations whose Coder
+ * Agents models failed to load, so the page reports the providers request
+ * and, in the admin view, the AI Governance models requests.
+ */
+const listLoadState = (
+	listQueries: readonly ListQuery[],
+	aiModelQueries: readonly ListQuery[],
+	providersError: unknown,
+) => {
+	const hasData = listQueries.some((query) => query.data !== undefined);
+	const error =
+		aiModelQueries.find((query) => query.error)?.error ?? providersError;
+	return {
+		loadError: hasData ? null : error,
+		modelsFailed: !hasData && listQueries.some((query) => query.error),
+		partialError: hasData ? error : null,
+	};
+};
 
 const ModelsPage: React.FC = () => {
 	const {
@@ -29,25 +52,22 @@ const ModelsPage: React.FC = () => {
 		permissions,
 		permissionsByOrganization,
 	} = useOrganizationModels();
-	const { showOrganizations } = useDashboard();
-	const [searchParams, setSearchParams] = useSearchParams();
-	const filter = useFilter({
-		searchParams,
-		fallbackFilter: stringifyFilter({
-			[ORGANIZATION_FILTER_KEY]: showOrganizations
-				? organization.name
-				: undefined,
-		}),
-		onSearchParamsChange: (next) => {
-			next.delete(MODELS_PAGE_PARAM);
-			setSearchParams(next, { replace: true });
-		},
-	});
+	const { entitlements, showOrganizations } = useDashboard();
+	const filterOptions = modelsFilterOptions(
+		useSearchParams(),
+		showOrganizations ? organization.name : undefined,
+	);
+	const filter = useFilter(filterOptions);
 	const filters = parseModelsFilter(filter.query);
 	const organizationFilter = showOrganizations ? filters.organizations : [];
 	const selectedOrganizations = listedOrganizations(
 		organizationFilter,
 		accessibleOrganizations,
+	);
+	const isAdminView = canUseAdminView(
+		entitlements.features.aibridge.enabled,
+		selectedOrganizations,
+		permissionsByOrganization,
 	);
 	const addModelOrganization = addModelOrganizationFor(
 		organization,
@@ -59,13 +79,14 @@ const ModelsPage: React.FC = () => {
 	const modelQueries = useQueries({
 		queries: selectedOrganizations.map((org) => chatModels(org.id)),
 	});
-
+	const aiModelQueries = useQueries({
+		queries: isAdminView
+			? selectedOrganizations.map((org) => aiModels(org.id))
+			: [],
+	});
 	// The chat models response has provider IDs but not names, which the
 	// provider filter commits.
 	const providersQuery = useQuery(aiProvidersIncludingDeleted());
-	const isLoading =
-		modelQueries.some((query) => query.isLoading) ||
-		(filters.provider !== undefined && providersQuery.isLoading);
 	const providerNameByID = new Map(
 		providersQuery.data?.map((provider) => [provider.id, provider.name]),
 	);
@@ -90,15 +111,22 @@ const ModelsPage: React.FC = () => {
 		selectedOrganizations,
 		new Map(providerStates.map((state) => [state.key, state.label])),
 	);
-
-	// The layout reports failed organizations above the page, so the page only
-	// reports the providers request.
-	const hasData = modelQueries.some(
-		(modelQuery) => modelQuery.data !== undefined,
+	const aiModelList = sortAIModels(
+		aiModelQueries.flatMap((query) => query.data ?? []),
+		selectedOrganizations,
 	);
-	const loadError = hasData ? null : providersQuery.error;
-	const modelsFailed =
-		!hasData && modelQueries.some((modelQuery) => modelQuery.error);
+
+	const listQueries = isAdminView ? aiModelQueries : modelQueries;
+	// Only the provider filter needs provider names, so the page waits for
+	// the providers request only when it is set.
+	const isLoading =
+		listQueries.some((query) => query.isLoading) ||
+		(filters.provider !== undefined && providersQuery.isLoading);
+	const { loadError, modelsFailed, partialError } = listLoadState(
+		listQueries,
+		aiModelQueries,
+		providersQuery.error,
+	);
 
 	return (
 		<>
@@ -110,8 +138,10 @@ const ModelsPage: React.FC = () => {
 				isLoading={isLoading}
 				loadError={loadError}
 				modelsFailed={modelsFailed}
-				partialError={loadError ? null : providersQuery.error}
+				partialError={partialError}
 				models={models}
+				isAdminView={isAdminView}
+				aiModels={aiModelList}
 				providerStates={providerStates}
 				providerTypeByID={providerTypeByID}
 				providerNameByID={providerNameByID}

@@ -9,6 +9,7 @@ import (
 	"io"
 	"math/rand"
 	"net/http"
+	"net/http/pprof"
 	"net/url"
 	"os"
 	"os/signal"
@@ -20,6 +21,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/prometheus/client_golang/prometheus"
+	"github.com/prometheus/client_golang/prometheus/collectors"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 	"go.opentelemetry.io/otel/trace"
 	"golang.org/x/xerrors"
@@ -1452,14 +1454,74 @@ func (r *RootCmd) scaletestWorkspaceUpdates() *serpent.Command {
 	return cmd
 }
 
+// Do not serve the default mux: the CLI command line can contain credentials.
+func trafficProfiles() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /debug/pprof/profile", pprof.Profile)
+	mux.Handle("GET /debug/pprof/heap", pprof.Handler("heap"))
+	return mux
+}
+
+type trafficMetrics struct {
+	metrics      *workspacetraffic.Metrics
+	perWorkspace bool
+}
+
+func (m *trafficMetrics) register(reg prometheus.Registerer) {
+	var labels []string
+	if m.perWorkspace {
+		labels = []string{"username", "workspace_name", "agent_name"}
+	}
+	m.metrics = workspacetraffic.NewMetrics(reg, labels...)
+}
+
+func (m *trafficMetrics) configure(cfg *workspacetraffic.Config, owner string) {
+	var values []string
+	if m.perWorkspace {
+		values = []string{owner, cfg.WorkspaceName, cfg.AgentName}
+	}
+	cfg.ReadMetrics = m.metrics.ReadMetrics(values...)
+	cfg.WriteMetrics = m.metrics.WriteMetrics(values...)
+	cfg.ConnectionMetrics = m.metrics
+}
+
+func trafficMetricsHandler(reg *prometheus.Registry, th *harness.TestHarness) http.Handler {
+	duration := prometheus.NewHistogramVec(prometheus.HistogramOpts{
+		Name: "coderd_scaletest_scrape_duration_seconds",
+		Help: "Time to collect and serve a traffic generator scrape, visible on the next scrape.",
+	}, nil)
+	reg.MustRegister(
+		collectors.NewGoCollector(),
+		collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}),
+		duration,
+		prometheus.NewGaugeFunc(prometheus.GaugeOpts{
+			Name: "coderd_scaletest_log_buffer_bytes",
+			Help: "Test log bytes currently retained by the harness.",
+		}, func() float64 {
+			retained, _ := th.LogBytes()
+			return float64(retained)
+		}),
+		prometheus.NewCounterFunc(prometheus.CounterOpts{
+			Name: "coderd_scaletest_log_discarded_bytes_total",
+			Help: "Test log bytes discarded by the harness log limit.",
+		}, func() float64 {
+			_, discarded := th.LogBytes()
+			return float64(discarded)
+		}),
+	)
+	return promhttp.InstrumentHandlerDuration(duration, promhttp.HandlerFor(reg, promhttp.HandlerOpts{}))
+}
+
 func (r *RootCmd) scaletestWorkspaceTraffic() *serpent.Command {
 	var (
-		tickInterval      time.Duration
-		bytesPerTick      int64
-		ssh               bool
-		disableDirect     bool
-		app               string
-		workspaceProxyURL string
+		tickInterval        time.Duration
+		bytesPerTick        int64
+		ssh                 bool
+		disableDirect       bool
+		app                 string
+		workspaceProxyURL   string
+		perWorkspaceMetrics bool
+		pprofPort           int64
 
 		targetFlags     = &workspaceTargetFlags{}
 		tracingFlags    = &scaletestTracingFlags{}
@@ -1489,11 +1551,23 @@ func (r *RootCmd) scaletestWorkspaceTraffic() *serpent.Command {
 				return err
 			}
 
-			reg := prometheus.NewRegistry()
-			metrics := workspacetraffic.NewMetrics(reg, "username", "workspace_name", "agent_name")
+			if pprofPort < 0 || pprofPort > 65535 {
+				return xerrors.New("--pprof-port must be between 0 and 65535")
+			}
+			if pprofPort != 0 {
+				addr := fmt.Sprintf("127.0.0.1:%d", pprofPort)
+				closeProfiles, err := listenAndServeHandler(ctx, inv.Logger, trafficProfiles(), addr, "pprof")
+				if err != nil {
+					return xerrors.Errorf("serve profiles for --pprof-port %d: %w", pprofPort, err)
+				}
+				defer closeProfiles()
+			}
 
-			logger := inv.Logger
-			prometheusSrvClose := ServeHandler(ctx, logger, promhttp.HandlerFor(reg, promhttp.HandlerOpts{}), prometheusFlags.Address, "prometheus")
+			th := harness.NewTestHarness(strategy.toStrategy(), cleanupStrategy.toStrategy())
+			reg := prometheus.NewRegistry()
+			metrics := trafficMetrics{perWorkspace: perWorkspaceMetrics}
+			metrics.register(reg)
+			prometheusSrvClose := ServeHandler(ctx, inv.Logger, trafficMetricsHandler(reg, th), prometheusFlags.Address, "prometheus")
 			defer prometheusSrvClose()
 
 			workspaces, err := targetFlags.getTargetedWorkspaces(ctx, client, me.OrganizationIDs, inv.Stdout)
@@ -1528,7 +1602,6 @@ func (r *RootCmd) scaletestWorkspaceTraffic() *serpent.Command {
 				return xerrors.Errorf("could not parse --output flags")
 			}
 
-			th := harness.NewTestHarness(strategy.toStrategy(), cleanupStrategy.toStrategy())
 			for idx, ws := range workspaces {
 				var (
 					agent codersdk.WorkspaceAgent
@@ -1571,23 +1644,20 @@ func (r *RootCmd) scaletestWorkspaceTraffic() *serpent.Command {
 					}
 				}
 
-				// Setup our workspace agent connection.
 				config := workspacetraffic.Config{
-					AgentID:           agent.ID,
-					WorkspaceID:       ws.ID,
-					WorkspaceName:     ws.Name,
-					AgentName:         agent.Name,
-					BytesPerTick:      bytesPerTick,
-					Duration:          strategy.timeout,
-					TickInterval:      tickInterval,
-					ReadMetrics:       metrics.ReadMetrics(ws.OwnerName, ws.Name, agent.Name),
-					WriteMetrics:      metrics.WriteMetrics(ws.OwnerName, ws.Name, agent.Name),
-					ConnectionMetrics: metrics,
-					SSH:               ssh,
-					DisableDirect:     disableDirect,
-					Echo:              ssh,
-					App:               appConfig,
+					AgentID:       agent.ID,
+					WorkspaceID:   ws.ID,
+					WorkspaceName: ws.Name,
+					AgentName:     agent.Name,
+					BytesPerTick:  bytesPerTick,
+					Duration:      strategy.timeout,
+					TickInterval:  tickInterval,
+					SSH:           ssh,
+					DisableDirect: disableDirect,
+					Echo:          ssh,
+					App:           appConfig,
 				}
+				metrics.configure(&config, ws.OwnerName)
 
 				if webClient != nil {
 					config.WebClient = webClient
@@ -1645,6 +1715,19 @@ func (r *RootCmd) scaletestWorkspaceTraffic() *serpent.Command {
 	}
 
 	cmd.Options = []serpent.Option{
+		{
+			Flag:        "per-workspace-metrics",
+			Env:         "CODER_SCALETEST_WORKSPACE_TRAFFIC_PER_WORKSPACE_METRICS",
+			Description: "Label traffic metrics by user, workspace and agent instead of aggregating them. Use only for small runs.",
+			Value:       serpent.BoolOf(&perWorkspaceMetrics),
+		},
+		{
+			Flag:        "pprof-port",
+			Env:         "CODER_SCALETEST_WORKSPACE_TRAFFIC_PPROF_PORT",
+			Description: "Serve CPU and heap profiles on this IPv4 loopback port (0 turns profiling off).",
+			Default:     "0",
+			Value:       serpent.Int64Of(&pprofPort),
+		},
 		{
 			Flag:        "bytes-per-tick",
 			Env:         "CODER_SCALETEST_WORKSPACE_TRAFFIC_BYTES_PER_TICK",

@@ -380,6 +380,18 @@ const AgentEmbedPage = lazy(
 const DesktopPopoutPage = lazy(
 	() => import("./pages/AgentsPage/DesktopPopoutPage/DesktopPopoutPage"),
 );
+const AgentAutomationsPage = lazy(
+	() => import("./pages/AgentsPage/AgentAutomationsPage/AgentAutomationsPage"),
+);
+const AgentCreateAutomationPage = lazy(
+	() =>
+		import(
+			"./pages/AgentsPage/AgentCreateAutomationPage/AgentCreateAutomationPage"
+		),
+);
+const AgentEditAutomationPage = lazy(
+	() => import("./pages/AgentsPage/AgentEditAutomationPage"),
+);
 const AgentCreatePage = lazy(
 	() => import("./pages/AgentsPage/AgentCreatePage/AgentCreatePage"),
 );
@@ -496,6 +508,9 @@ const AISettingsAddModelPage = lazy(
 const AISettingsUpdateModelPage = lazy(
 	() =>
 		import("./pages/AISettingsPage/ModelsPage/UpdateModelPage/UpdateModelPage"),
+);
+const AISettingsModelPage = lazy(
+	() => import("./pages/AISettingsPage/ModelsPage/ModelPage/ModelPage"),
 );
 const AISettingsMCPServersPage = lazy(
 	() => import("./pages/AISettingsPage/MCPServersPage/MCPServersPage"),
@@ -807,6 +822,10 @@ export const router = createBrowserRouter(
 						>
 							<Route index element={<AISettingsModelsPage />} />
 							<Route path="add" element={<AISettingsAddModelPage />} />
+							<Route
+								path="governance/:aiModelId"
+								element={<AISettingsModelPage />}
+							/>
 							<Route path=":modelId" element={<AISettingsUpdateModelPage />} />
 						</Route>
 						<Route
@@ -888,6 +907,15 @@ export const router = createBrowserRouter(
 					}
 				>
 					<Route index element={<AgentCreatePage />} />
+					<Route path="automations" element={<AgentAutomationsPage />} />
+					<Route
+						path="automations/new"
+						element={<AgentCreateAutomationPage />}
+					/>
+					<Route
+						path="automations/:organizationId/:automationId/edit"
+						element={<AgentEditAutomationPage />}
+					/>
 					<Route path="settings" element={<AgentSettingsLayout />}>
 						<Route index element={<AgentSettingsGeneralPage />} />
 						<Route path="general" element={<AgentSettingsGeneralPage />} />

@@ -72,15 +72,15 @@ describe("WorkingBlockDisclosure", () => {
 		try {
 			render(
 				<ControlledDisclosure
-					block={{ ...MockWorkingBlock, isLive: true, endedAt: undefined }}
+					block={{ ...MockWorkingBlock, state: "working", endedAt: undefined }}
 				/>,
 			);
-			screen.getByRole("button", { name: "Working for 12s" });
+			screen.getByRole("button", { name: "Working for 12s (2 steps)" });
 
 			act(() => {
 				vi.advanceTimersByTime(1000);
 			});
-			screen.getByRole("button", { name: "Working for 13s" });
+			screen.getByRole("button", { name: "Working for 13s (2 steps)" });
 		} finally {
 			vi.useRealTimers();
 		}

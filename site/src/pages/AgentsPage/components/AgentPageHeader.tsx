@@ -5,6 +5,7 @@ import {
 	BellOffIcon,
 	EllipsisIcon,
 	FoldersIcon,
+	RotateCwFadingClockIcon,
 	SettingsIcon,
 	Volume2Icon,
 	VolumeOffIcon,
@@ -62,11 +63,6 @@ export const AgentPageHeader: React.FC<AgentPageHeaderProps> = ({
 }) => {
 	const { isSidebarCollapsed, onExpandSidebar } =
 		useOutletContext<AgentsPageOutletContext>();
-	const location = useLocation();
-	// Projects need an organization, as in the sidebar.
-	const { organizations } = useDashboard();
-	const chatProjectsEnabled = organizations.length > 0;
-
 	const [internalChimeEnabled, setInternalChimeEnabled] =
 		useState(getChimeEnabled);
 	const internalWebPush = useWebpushNotifications();
@@ -161,29 +157,7 @@ export const AgentPageHeader: React.FC<AgentPageHeaderProps> = ({
 						align="end"
 						className="mobile-full-width-dropdown mobile-full-width-dropdown-top **:[[role=menuitem]]:text-sm"
 					>
-						{/* The sidebar's Projects item hides on a small screen. */}
-						{chatProjectsEnabled && (
-							<DropdownMenuItem asChild>
-								<Link
-									to={{
-										pathname: "/agents/projects",
-										search: normalizeLocationSearch(location.search),
-									}}
-								>
-									<FoldersIcon className="size-icon-sm" />
-									Projects
-								</Link>
-							</DropdownMenuItem>
-						)}
-						<DropdownMenuItem asChild>
-							<Link
-								to="/agents/settings"
-								state={{ from: location.pathname + location.search }}
-							>
-								<SettingsIcon className="size-icon-sm" />
-								Settings
-							</Link>
-						</DropdownMenuItem>
+						<AgentMobileNavigation />
 						<DropdownMenuItem
 							onSelect={(e) => {
 								e.preventDefault();
@@ -221,5 +195,53 @@ export const AgentPageHeader: React.FC<AgentPageHeaderProps> = ({
 				</DropdownMenu>
 			)}
 		</div>
+	);
+};
+
+const AgentMobileNavigation: React.FC = () => {
+	const location = useLocation();
+	// Projects need an organization, as in the sidebar.
+	const { organizations, experiments } = useDashboard();
+	const chatProjectsEnabled = organizations.length > 0;
+
+	return (
+		<>
+			{/* The sidebar's Projects item hides on a small screen. */}
+			{chatProjectsEnabled && (
+				<DropdownMenuItem asChild>
+					<Link
+						to={{
+							pathname: "/agents/projects",
+							search: normalizeLocationSearch(location.search),
+						}}
+					>
+						<FoldersIcon className="size-icon-sm" />
+						Projects
+					</Link>
+				</DropdownMenuItem>
+			)}
+			{experiments.includes("chat-automations") && (
+				<DropdownMenuItem asChild>
+					<Link
+						to={{
+							pathname: "/agents/automations",
+							search: normalizeLocationSearch(location.search),
+						}}
+					>
+						<RotateCwFadingClockIcon className="size-icon-sm" />
+						Automations
+					</Link>
+				</DropdownMenuItem>
+			)}
+			<DropdownMenuItem asChild>
+				<Link
+					to="/agents/settings"
+					state={{ from: location.pathname + location.search }}
+				>
+					<SettingsIcon className="size-icon-sm" />
+					Settings
+				</Link>
+			</DropdownMenuItem>
+		</>
 	);
 };

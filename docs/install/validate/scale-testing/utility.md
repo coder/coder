@@ -108,8 +108,10 @@ The `workspace-traffic` supports also other modes - SSH traffic, workspace app:
 #### Traffic generator diagnostics
 
 The generator serves its metrics on the `--scaletest-prometheus-address` address, `0.0.0.0:21112` by default.
+By default, `workspace-traffic` aggregates its byte, error, and latency metrics, such as `coderd_scaletest_bytes_read_total` and `coderd_scaletest_read_latency_seconds`, across all workspaces.
+For small runs, add `--per-workspace-metrics` to label those metrics by `username`, `workspace_name`, and `agent_name`.
 
-The generator reports connection metrics, aggregated across all workspaces and labeled by connection `method` (`web_terminal`, `ssh`, or `app`):
+The generator also reports connection metrics, aggregated across all workspaces and labeled by connection `method` (`web_terminal`, `ssh`, or `app`):
 
 | Metric                                                                    | Description                                                            |
 |---------------------------------------------------------------------------|------------------------------------------------------------------------|
@@ -122,6 +124,20 @@ The generator reports connection metrics, aggregated across all workspaces and l
 The `reason` label is one of `canceled`, `timeout`, `auth`, `http_4xx`, `http_5xx`, `http_other`, `network`, or `other`.
 `auth` counts HTTP 401 and 403 responses, and app connections that Coder redirects to sign in.
 `http_4xx` counts the other 4xx responses.
+
+To monitor the generator process itself, the same address serves Go runtime and process metrics, and these metrics:
+
+- `coderd_scaletest_log_buffer_bytes`: test log bytes the generator holds in memory.
+- `coderd_scaletest_log_discarded_bytes_total`: test log bytes the generator dropped because a run exceeded its log limit.
+- `coderd_scaletest_scrape_duration_seconds`: time to serve each scrape, reported on the next scrape.
+
+To profile a generator, add `--pprof-port 6070`.
+Profiling is off by default.
+If the port is already in use, the command exits with an error before it starts traffic.
+The generator listens only on `127.0.0.1` and serves CPU profiles at `/debug/pprof/profile` and heap profiles at `/debug/pprof/heap`.
+
+When you run several generators, confirm in Prometheus that `up` is `1` for each generator's `--scaletest-prometheus-address` target before you interpret traffic totals.
+A target that Prometheus can't scrape is missing from the totals.
 
 ### Progress and results
 

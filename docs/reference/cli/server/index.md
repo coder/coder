@@ -16,13 +16,14 @@ coder server [flags]
 
 ## Subcommands
 
-| Name                                                               | Purpose                                                                                                |
-|--------------------------------------------------------------------|--------------------------------------------------------------------------------------------------------|
-| [<code>create-admin-user</code>](./create-admin-user.md)           | Create a new admin user with the given username, email and password and adds it to every organization. |
-| [<code>postgres-builtin-url</code>](./postgres-builtin-url.md)     | Output the connection URL for the built-in PostgreSQL deployment.                                      |
-| [<code>postgres-builtin-serve</code>](./postgres-builtin-serve.md) | Run the built-in PostgreSQL deployment.                                                                |
-| [<code>fix-oidc-links</code>](./fix-oidc-links.md)                 | Reset OIDC linked IDs that do not match the expected issuer, allowing users to re-authenticate.        |
-| [<code>dbcrypt</code>](./dbcrypt/index.md)                         | Manage database encryption.                                                                            |
+| Name                                                                     | Purpose                                                                                                |
+|--------------------------------------------------------------------------|--------------------------------------------------------------------------------------------------------|
+| [<code>create-admin-user</code>](./create-admin-user.md)                 | Create a new admin user with the given username, email and password and adds it to every organization. |
+| [<code>postgres-builtin-url</code>](./postgres-builtin-url.md)           | Output the connection URL for the built-in PostgreSQL deployment.                                      |
+| [<code>postgres-builtin-serve</code>](./postgres-builtin-serve.md)       | Run the built-in PostgreSQL deployment.                                                                |
+| [<code>fix-oidc-links</code>](./fix-oidc-links.md)                       | Reset OIDC linked IDs that do not match the expected issuer, allowing users to re-authenticate.        |
+| [<code>migration-preflight-check</code>](./migration-preflight-check.md) | Show the pending database migrations and the tables they change, without applying them.                |
+| [<code>dbcrypt</code>](./dbcrypt/index.md)                               | Manage database encryption.                                                                            |
 
 ## Options
 
@@ -1993,6 +1994,17 @@ Which process emits AI Gateway interception records when structured logging is e
 | Default     | <code>false</code>                                       |
 
 Stop recording the content of intercepted conversations. No user prompt, tool call or model reasoning record is stored, including tool names and the arguments they were called with. Interceptions and token usage are still recorded, so cost controls, budget enforcement and spend reporting are unaffected. Sessions show no conversation detail, prompt and tool call telemetry report zero, and interceptions are no longer grouped into threads for clients that do not send their own session ID. Combine with --ai-gateway-structured-logging-source=gateway to keep exporting these records to a SIEM instead.
+
+### --ai-gateway-allow-any-scope
+
+| Property    | Value                                          |
+|-------------|------------------------------------------------|
+| Type        | <code>bool</code>                              |
+| Environment | <code>$CODER_AI_GATEWAY_ALLOW_ANY_SCOPE</code> |
+| YAML        | <code>ai_gateway.allow_any_scope</code>        |
+| Default     | <code>false</code>                             |
+
+Let API keys without the coder:all, user:* or user:read_personal scope use AI Gateway. Keys with the coder:application_connect scope are still rejected. Use this only while replacing keys that are rejected.
 
 ### --ai-gateway-send-actor-headers
 

@@ -7,7 +7,7 @@ import {
 	MockDefaultOrganization,
 	MockOrganizationPermissions,
 } from "#/testHelpers/entities";
-import { withToaster } from "#/testHelpers/storybook";
+import { withDashboardProvider, withToaster } from "#/testHelpers/storybook";
 import { OrganizationModelsContext } from "../organizationModels";
 import {
 	MockAnthropicProviderState,
@@ -120,6 +120,7 @@ export const ReadOnlyUser: Story = {
 };
 
 export const DuplicateNavigatesToStructuralAddPath: Story = {
+	decorators: [withDashboardProvider],
 	render: () => (
 		<>
 			<UpdateModelPage />
