@@ -390,23 +390,31 @@ describe("ChatOverviewCardView", () => {
 			...mockChatOverview,
 			branches: [
 				mockDocsPR,
-				mockBranch,
-				{ ...mockBranch, git_branch: "fix/docs", url: undefined },
 				MockChatDiffStatus,
+				mockBranch,
+				{
+					...MockChatDiffStatus,
+					git_branch: "fix/docs",
+					pr_number: 124,
+					url: "https://github.example.com/coder/coder/pull/124",
+					pull_request_state: "merged",
+				},
 			],
 		});
 		const section = within(
 			screen.getByRole("region", { name: "4 branches in 2 repos" }),
 		);
-		const docs = within(section.getByRole("group", { name: "coder/docs" }));
-		await user.click(docs.getByRole("button", { name: /#123/ }));
+		const coder = within(
+			section.getAllByRole("group", { name: "coder/coder" })[0],
+		);
+		await user.click(coder.getByRole("button", { name: /#123/ }));
 		expect(onOpenTarget).toHaveBeenLastCalledWith({
 			tabId: "git",
-			view: { type: "remote", refId: viewIdFor(mockDocsPR) },
+			view: { type: "remote", refId: viewIdFor(MockChatDiffStatus) },
 		});
 		await user.tab();
-		const coder = within(section.getByRole("group", { name: "coder/coder" }));
-		expect(coder.getByRole("button", { name: /#123/ })).toHaveFocus();
+		const docs = within(section.getByRole("group", { name: "coder/docs" }));
+		expect(docs.getByRole("button", { name: /#123/ })).toHaveFocus();
 		await user.click(
 			section.getByRole("button", { name: "Show 1 more branch" }),
 		);

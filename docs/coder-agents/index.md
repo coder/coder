@@ -204,8 +204,11 @@ The branch section starts collapsed and summarizes pull request status.
 The heading counts all tracked branches, including those without a pull request.
 If the branches span multiple repositories, the heading also counts the repositories, as in **5 branches in 2 repos**.
 Select the heading to show up to three branches.
+Open pull requests, including drafts, come before other branches.
+The last branch the chat reported leads its group.
+Coder lists the remaining branches in each group from newest to oldest by when the chat started tracking them.
 Each pull request row shows its review status and the number of lines the pull request adds or deletes.
-The card groups rows by repository only when more than one repository has a pull request.
+When multiple repositories have pull requests, the card groups consecutive rows from the same repository.
 If two repositories have the same path on different Git hosts, their labels include the host names.
 To show the remaining branches, select the button that counts them, such as **Show 2 more**.
 

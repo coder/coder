@@ -207,7 +207,11 @@ export const ChatOverviewCardView: React.FC<ChatOverviewCardViewProps> = ({
 				items={branchSection.rows}
 				groupByRepo={
 					branchSection.showRepoNames
-						? (row) => row.repo ?? { id: "", label: "Unknown repository" }
+						? (row) => ({
+								groupKey: row.id,
+								id: row.repo?.id ?? "",
+								label: row.repo?.label ?? "Unknown repository",
+							})
 						: undefined
 				}
 				render={(row) => (

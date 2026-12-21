@@ -65,15 +65,10 @@ const summarize = (rows: readonly OverviewBranch[]) => {
 		: "No open PRs";
 };
 
-const priority = ({ state }: OverviewBranch) => {
-	if (state === "approved") return 0;
-	if (state === "changes") return 1;
-	return 2;
-};
-
 /**
- * Summarizes all tracked refs and orders them by approval, requested changes,
- * then recency. Only PRs spanning multiple repositories need repo labels.
+ * Summarizes and orders all tracked refs, open PRs first. Within each group
+ * the most recent Git report wins, then the most recently tracked branches.
+ * Only PRs spanning multiple repositories need repo labels.
  */
 export function getOverviewBranches(
 	statuses: readonly ChatDiffStatus[],
@@ -119,7 +114,8 @@ export function getOverviewBranches(
 	// The primary ref was reported most recently, even if first tracked long ago.
 	rows.sort(
 		(a, b) =>
-			priority(a) - priority(b) ||
+			Number(b.status.pull_request_state === "open") -
+				Number(a.status.pull_request_state === "open") ||
 			Number(b.id === primaryId) - Number(a.id === primaryId),
 	);
 	const count = rows.length === 1 ? "1 branch" : `${rows.length} branches`;

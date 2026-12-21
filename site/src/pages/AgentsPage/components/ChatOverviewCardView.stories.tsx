@@ -202,6 +202,26 @@ const mockMultiRepoOverview: ChatOverview = {
 	],
 };
 
+/** An open PR competes with three more recently tracked merged PRs. */
+export const OpenPullRequestsFirst: Story = {
+	args: {
+		overview: {
+			...mockEmptyChatOverview,
+			branches: [
+				MockChatDiffStatus,
+				...Array.from({ length: 3 }, (_, index) => ({
+					...MockChatDiffStatus,
+					git_branch: `fix/cache-${index}`,
+					pr_number: 124 + index,
+					url: `https://github.example.com/coder/coder/pull/${124 + index}`,
+					pull_request_title: `Update cache key for shard ${index + 1}`,
+					pull_request_state: "merged",
+				})),
+			],
+		},
+	},
+};
+
 export const MultipleRepos: Story = {
 	args: { overview: mockMultiRepoOverview },
 };

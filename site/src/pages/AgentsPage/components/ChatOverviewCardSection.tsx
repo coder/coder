@@ -249,18 +249,24 @@ const SectionFrame: React.FC<SectionFrameProps> = ({
 	);
 };
 
+type RepoGroup = OverviewBranchRepo & {
+	/** A repository can head several groups, so each uses its first row's key. */
+	groupKey: string;
+};
+
 type OverviewListSectionProps<T> = Omit<
 	ChatOverviewCardSectionProps,
 	"children"
 > & {
 	items: readonly T[];
 	render: (item: T) => React.ReactNode;
-	groupByRepo?: (item: T) => OverviewBranchRepo;
+	groupByRepo?: (item: T) => RepoGroup;
 };
 
 /**
- * One cap applies across repositories so a busy repo cannot hide a higher
- * priority row. The toggle stays rendered after expansion so it keeps focus.
+ * Cap the list across repositories and group only adjacent rows so a busy
+ * repo cannot hide a higher priority row. Keep the toggle mounted after
+ * expansion so it retains focus.
  */
 export const OverviewListSection = <T,>({
 	items,
@@ -271,21 +277,24 @@ export const OverviewListSection = <T,>({
 	const [showAll, setShowAll] = useState(false);
 	const hiddenCount = items.length - OVERVIEW_MAX_LIST_ROWS;
 	const visible = showAll ? items : items.slice(0, OVERVIEW_MAX_LIST_ROWS);
-	const groups = new Map<string, { label: string; rows: T[] }>();
+	const groups: (RepoGroup & { rows: T[] })[] = [];
 	if (groupByRepo) {
 		for (const item of visible) {
-			const { id, label } = groupByRepo(item);
-			const group = groups.get(id) ?? { label, rows: [] };
-			group.rows.push(item);
-			groups.set(id, group);
+			const repo = groupByRepo(item);
+			const last = groups.at(-1);
+			if (last?.id === repo.id) {
+				last.rows.push(item);
+			} else {
+				groups.push({ ...repo, rows: [item] });
+			}
 		}
 	}
 	return (
 		<ChatOverviewCardSection {...sectionProps}>
 			{groupByRepo
-				? Array.from(groups, ([id, { label, rows }]) => (
+				? groups.map(({ groupKey, label, rows }) => (
 						<div
-							key={id}
+							key={groupKey}
 							role="group"
 							aria-label={label}
 							className="flex flex-col"
