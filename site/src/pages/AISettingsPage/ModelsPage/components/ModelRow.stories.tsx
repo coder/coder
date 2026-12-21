@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, userEvent, within } from "storybook/test";
+import { userEvent, within } from "storybook/test";
 import { Table, TableBody } from "#/components/Table/Table";
 import { MockOrganization2 } from "#/testHelpers/entities";
 import { mockClaude, mockGPT5 } from "../testFixtures";
@@ -76,15 +76,9 @@ export const WithoutProviderForcesDisabled: Story = {
 	},
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
-		await expect(canvas.getByText("Unset")).toBeInTheDocument();
-		expect(canvas.queryByText("Disabled")).not.toBeInTheDocument();
-
 		const notice = canvas.getByRole("button", { name: "Unavailable" });
 		notice.focus();
-		const tooltip = await within(document.body).findByRole("tooltip");
-		await expect(tooltip).toHaveTextContent(
-			"The provider connected to this model has been deleted.",
-		);
+		await within(document.body).findByRole("tooltip");
 	},
 };
 

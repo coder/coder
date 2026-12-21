@@ -582,6 +582,108 @@ const docTemplate = `{
                 }
             }
         },
+        "/api/experimental/organizations/{organization}/ai/models": {
+            "get": {
+                "description": "Returns the organization's active AI Governance models. Each model lists the Coder Agents configurations that serve it and that the caller can read.\nprovider_id and model select one model and must be provided together.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Enterprise"
+                ],
+                "summary": "List AI Governance models",
+                "operationId": "list-organization-ai-models",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Organization ID",
+                        "name": "organization",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Provider ID",
+                        "name": "provider_id",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Model identifier",
+                        "name": "model",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/codersdk.AIModel"
+                            }
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "CoderSessionToken": []
+                    }
+                ],
+                "x-apidocgen": {
+                    "skip": true
+                }
+            }
+        },
+        "/api/experimental/organizations/{organization}/ai/models/{aimodel}": {
+            "get": {
+                "description": "Returns one of the organization's AI Governance models, in any lifecycle state, with the Coder Agents configurations that serve it and that the caller can read.\nAs in the list, a model whose provider is deleted is not found unless a live Coder Agents configuration still serves it.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Enterprise"
+                ],
+                "summary": "Get AI Governance model",
+                "operationId": "get-organization-ai-model",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Organization ID",
+                        "name": "organization",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "AI Governance model ID",
+                        "name": "aimodel",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/codersdk.AIModel"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "CoderSessionToken": []
+                    }
+                ],
+                "x-apidocgen": {
+                    "skip": true
+                }
+            }
+        },
         "/api/experimental/organizations/{organization}/ai/spend": {
             "get": {
                 "description": "Returns the AI spend of the organization in the period, read from the daily spend aggregate: the number of users with spend, the total spend of all users, the median spend across users with spend, the daily spend as one interval per UTC day in the period (omitting days after the current day, and with the current day only including the spend recorded so far), and one page of users, most spend first, with the groups their spend was attributed to. The count, totals, and daily spend cover every user with spend.\nThe optional period_start and period_end query parameters set the period. They must be provided together, be at 00:00:00 UTC, and span at most 31 days. When both are omitted, the current budget period is used.\nUnknown query parameters are rejected.\nRequires organization-level administrator permissions.",
@@ -21074,6 +21176,10 @@ const docTemplate = `{
                 "actor_header_username": {
                     "type": "string"
                 },
+                "allow_any_scope": {
+                    "description": "Lets API keys without the coder:all, user:* or user:read_personal scope\nuse AI Gateway. Keys with the coder:application_connect scope are still\nrejected.",
+                    "type": "boolean"
+                },
                 "allow_byok": {
                     "type": "boolean"
                 },
@@ -21701,6 +21807,91 @@ const docTemplate = `{
                 }
             }
         },
+        "codersdk.AIModel": {
+            "type": "object",
+            "properties": {
+                "coder_agents_configurations": {
+                    "description": "CoderAgentsConfigurations lists the Coder Agents configurations that\nserve the model, limited to those the caller can read.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/codersdk.ChatModel"
+                    }
+                },
+                "created_at": {
+                    "type": "string",
+                    "format": "date-time"
+                },
+                "display_name": {
+                    "description": "DisplayName is empty when the model has none.",
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string",
+                    "format": "uuid"
+                },
+                "model": {
+                    "type": "string"
+                },
+                "org_price": {
+                    "description": "OrgPrice is the organization's latest recorded price. Read PriceSource\nto tell whether it applies.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/codersdk.AIModelTokenPrices"
+                        }
+                    ]
+                },
+                "org_price_id": {
+                    "description": "OrgPriceID identifies the organization's latest price row. It is nil\nwhen the organization never set a price for the model, and it stays set\nafter the price is cleared, so read PriceSource to tell whether the\norganization price applies.",
+                    "type": "string",
+                    "format": "uuid"
+                },
+                "organization_id": {
+                    "type": "string",
+                    "format": "uuid"
+                },
+                "price_source": {
+                    "description": "PriceSource is where the price in effect for the model comes from. It\nis none when the provider is deleted, whatever prices are recorded. A\nretired model's organization price does not apply, so its source is the\nsite-wide price, or none.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/codersdk.AIModelEffectivePriceSource"
+                        }
+                    ]
+                },
+                "provider": {
+                    "$ref": "#/definitions/codersdk.AIModelProvider"
+                },
+                "site_wide_price": {
+                    "description": "SiteWidePrice is the site-wide price for the provider's type, preferring\na custom price over the price book. It is nil when there is none. Read\nPriceSource to tell whether it applies.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/codersdk.AIModelTokenPrices"
+                        }
+                    ]
+                },
+                "state": {
+                    "$ref": "#/definitions/codersdk.AIModelState"
+                },
+                "updated_at": {
+                    "type": "string",
+                    "format": "date-time"
+                }
+            }
+        },
+        "codersdk.AIModelEffectivePriceSource": {
+            "type": "string",
+            "enum": [
+                "organization",
+                "custom",
+                "default",
+                "none"
+            ],
+            "x-enum-varnames": [
+                "AIModelEffectivePriceSourceOrganization",
+                "AIModelEffectivePriceSourceCustom",
+                "AIModelEffectivePriceSourceDefault",
+                "AIModelEffectivePriceSourceNone"
+            ]
+        },
         "codersdk.AIModelPrice": {
             "type": "object",
             "properties": {
@@ -21766,6 +21957,62 @@ const docTemplate = `{
                 },
                 "provider": {
                     "type": "string"
+                }
+            }
+        },
+        "codersdk.AIModelProvider": {
+            "type": "object",
+            "properties": {
+                "deleted": {
+                    "description": "Deleted is true when the provider is deleted. Its models stay listed\nonly while a Coder Agents configuration serves them.",
+                    "type": "boolean"
+                },
+                "display_name": {
+                    "description": "DisplayName is the provider's display name, or its name when it has\nnone.",
+                    "type": "string"
+                },
+                "enabled": {
+                    "description": "Enabled is false when the provider is disabled. Its models stay listed.",
+                    "type": "boolean"
+                },
+                "id": {
+                    "type": "string",
+                    "format": "uuid"
+                },
+                "name": {
+                    "description": "Name is unique among providers that are not deleted.",
+                    "type": "string"
+                },
+                "type": {
+                    "$ref": "#/definitions/codersdk.AIProviderType"
+                }
+            }
+        },
+        "codersdk.AIModelState": {
+            "type": "string",
+            "enum": [
+                "active",
+                "retired"
+            ],
+            "x-enum-varnames": [
+                "AIModelStateActive",
+                "AIModelStateRetired"
+            ]
+        },
+        "codersdk.AIModelTokenPrices": {
+            "type": "object",
+            "properties": {
+                "cache_read_price": {
+                    "type": "integer"
+                },
+                "cache_write_price": {
+                    "type": "integer"
+                },
+                "input_price": {
+                    "type": "integer"
+                },
+                "output_price": {
+                    "type": "integer"
                 }
             }
         },
@@ -33303,7 +33550,8 @@ const docTemplate = `{
                 "chat_project_skill",
                 "experiment_rule",
                 "chat_organization_model_override",
-                "chat_user_model_override"
+                "chat_user_model_override",
+                "ai_model"
             ],
             "x-enum-varnames": [
                 "ResourceTypeTemplate",
@@ -33355,7 +33603,8 @@ const docTemplate = `{
                 "ResourceTypeChatProjectSkill",
                 "ResourceTypeExperimentRule",
                 "ResourceTypeChatOrganizationModelOverride",
-                "ResourceTypeChatUserModelOverride"
+                "ResourceTypeChatUserModelOverride",
+                "ResourceTypeAIModel"
             ]
         },
         "codersdk.Response": {

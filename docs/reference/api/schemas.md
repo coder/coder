@@ -411,6 +411,7 @@ title: Schemas
   "actor_header_email": "string",
   "actor_header_id": "string",
   "actor_header_username": "string",
+  "allow_any_scope": true,
   "allow_byok": true,
   "api_dump_dir": "string",
   "budget_period": "string",
@@ -440,6 +441,7 @@ title: Schemas
 | `actor_header_email`                | string  | false    |              |                                                                                                                                                                                                                                              |
 | `actor_header_id`                   | string  | false    |              |                                                                                                                                                                                                                                              |
 | `actor_header_username`             | string  | false    |              |                                                                                                                                                                                                                                              |
+| `allow_any_scope`                   | boolean | false    |              | Lets API keys without the coder:all, user:* or user:read_personal scope use AI Gateway. Keys with the coder:application_connect scope are still rejected.                                                                                    |
 | `allow_byok`                        | boolean | false    |              |                                                                                                                                                                                                                                              |
 | `api_dump_dir`                      | string  | false    |              | The base directory under which each provider's request/response dumps are written, in a subdirectory named after the provider. Empty disables dumping.                                                                                       |
 | `budget_period`                     | string  | false    |              |                                                                                                                                                                                                                                              |
@@ -1233,6 +1235,7 @@ title: Schemas
     "actor_header_email": "string",
     "actor_header_id": "string",
     "actor_header_username": "string",
+    "allow_any_scope": true,
     "allow_byok": true,
     "api_dump_dir": "string",
     "budget_period": "string",
@@ -1328,6 +1331,255 @@ title: Schemas
 |----------------|---------|----------|--------------|------------------------------------------------------------------------------------------|
 | `retention_ms` | integer | false    |              | Retention ms is the retention duration in milliseconds. Zero means data is never purged. |
 
+## codersdk.AIModel
+
+```json
+{
+  "coder_agents_configurations": [
+    {
+      "ai_provider_id": "5a3b8ff9-20e7-4c37-ba1a-5b433e355819",
+      "compression_threshold": 0,
+      "computer_use_provider": "anthropic",
+      "context_limit": 0,
+      "created_at": "2019-08-24T14:15:22Z",
+      "default_reasoning_effort": "string",
+      "display_name": "string",
+      "enabled": true,
+      "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+      "is_default": true,
+      "model": "string",
+      "model_config": {
+        "capabilities": {
+          "reasoning": true,
+          "reasoning_efforts": [
+            "string"
+          ]
+        },
+        "frequency_penalty": 0,
+        "max_output_tokens": 0,
+        "openai_config": {
+          "reasoning_model": true,
+          "use_responses_api": true
+        },
+        "presence_penalty": 0,
+        "provider_options": {
+          "anthropic": {
+            "allowed_domains": [
+              "string"
+            ],
+            "blocked_domains": [
+              "string"
+            ],
+            "context_1m_enabled": true,
+            "disable_parallel_tool_use": true,
+            "send_reasoning": true,
+            "thinking": {
+              "budget_tokens": 0
+            },
+            "thinking_display": "string",
+            "web_search_enabled": true
+          },
+          "google": {
+            "cached_content": "string",
+            "safety_settings": [
+              {
+                "category": "string",
+                "threshold": "string"
+              }
+            ],
+            "thinking_config": {
+              "include_thoughts": true,
+              "thinking_budget": 0,
+              "thinking_level": "string"
+            },
+            "threshold": "string",
+            "web_search_enabled": true
+          },
+          "openai": {
+            "allowed_domains": [
+              "string"
+            ],
+            "include": [
+              "string"
+            ],
+            "instructions": "string",
+            "log_probs": true,
+            "logit_bias": {
+              "property1": 0,
+              "property2": 0
+            },
+            "max_completion_tokens": 0,
+            "max_tool_calls": 0,
+            "metadata": {
+              "property1": null,
+              "property2": null
+            },
+            "parallel_tool_calls": true,
+            "prediction": {
+              "property1": null,
+              "property2": null
+            },
+            "prompt_cache_key": "string",
+            "reasoning_mode": "string",
+            "reasoning_summary": "string",
+            "safety_identifier": "string",
+            "search_context_size": "string",
+            "service_tier": "string",
+            "store": true,
+            "strict_json_schema": true,
+            "structured_outputs": true,
+            "text_verbosity": "string",
+            "top_log_probs": 0,
+            "user": "string",
+            "web_search_enabled": true
+          },
+          "openaicompat": {
+            "user": "string"
+          },
+          "openrouter": {
+            "extra_body": {
+              "property1": null,
+              "property2": null
+            },
+            "include_usage": true,
+            "log_probs": true,
+            "logit_bias": {
+              "property1": 0,
+              "property2": 0
+            },
+            "parallel_tool_calls": true,
+            "provider": {
+              "allow_fallbacks": true,
+              "data_collection": "string",
+              "ignore": [
+                "string"
+              ],
+              "only": [
+                "string"
+              ],
+              "order": [
+                "string"
+              ],
+              "quantizations": [
+                "string"
+              ],
+              "require_parameters": true,
+              "sort": "string"
+            },
+            "reasoning": {
+              "enabled": true,
+              "exclude": true,
+              "max_tokens": 0
+            },
+            "user": "string"
+          },
+          "vercel": {
+            "extra_body": {
+              "property1": null,
+              "property2": null
+            },
+            "logit_bias": {
+              "property1": 0,
+              "property2": 0
+            },
+            "logprobs": true,
+            "parallel_tool_calls": true,
+            "providerOptions": {
+              "models": [
+                "string"
+              ],
+              "order": [
+                "string"
+              ]
+            },
+            "reasoning": {
+              "enabled": true,
+              "exclude": true,
+              "max_tokens": 0
+            },
+            "top_logprobs": 0,
+            "user": "string"
+          }
+        },
+        "reasoning_effort": {
+          "default": "string",
+          "max": "string"
+        },
+        "temperature": 0,
+        "top_k": 0,
+        "top_p": 0
+      },
+      "organization_id": "7c60d51f-b44e-4682-87d6-449835ea4de6",
+      "reasoning_efforts": [
+        "string"
+      ],
+      "updated_at": "2019-08-24T14:15:22Z"
+    }
+  ],
+  "created_at": "2019-08-24T14:15:22Z",
+  "display_name": "string",
+  "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+  "model": "string",
+  "org_price": {
+    "cache_read_price": 0,
+    "cache_write_price": 0,
+    "input_price": 0,
+    "output_price": 0
+  },
+  "org_price_id": "5388a112-a491-479b-95ed-126e89fe0ac7",
+  "organization_id": "7c60d51f-b44e-4682-87d6-449835ea4de6",
+  "price_source": "organization",
+  "provider": {
+    "deleted": true,
+    "display_name": "string",
+    "enabled": true,
+    "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+    "name": "string",
+    "type": "openai"
+  },
+  "site_wide_price": {
+    "cache_read_price": 0,
+    "cache_write_price": 0,
+    "input_price": 0,
+    "output_price": 0
+  },
+  "state": "active",
+  "updated_at": "2019-08-24T14:15:22Z"
+}
+```
+
+### Properties
+
+| Name                          | Type                                                                         | Required | Restrictions | Description                                                                                                                                                                                                                                    |
+|-------------------------------|------------------------------------------------------------------------------|----------|--------------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `coder_agents_configurations` | array of [codersdk.ChatModel](#codersdkchatmodel)                            | false    |              | Coder agents configurations lists the Coder Agents configurations that serve the model, limited to those the caller can read.                                                                                                                  |
+| `created_at`                  | string                                                                       | false    |              |                                                                                                                                                                                                                                                |
+| `display_name`                | string                                                                       | false    |              | Display name is empty when the model has none.                                                                                                                                                                                                 |
+| `id`                          | string                                                                       | false    |              |                                                                                                                                                                                                                                                |
+| `model`                       | string                                                                       | false    |              |                                                                                                                                                                                                                                                |
+| `org_price`                   | [codersdk.AIModelTokenPrices](#codersdkaimodeltokenprices)                   | false    |              | Org price is the organization's latest recorded price. Read PriceSource to tell whether it applies.                                                                                                                                            |
+| `org_price_id`                | string                                                                       | false    |              | Org price ID identifies the organization's latest price row. It is nil when the organization never set a price for the model, and it stays set after the price is cleared, so read PriceSource to tell whether the organization price applies. |
+| `organization_id`             | string                                                                       | false    |              |                                                                                                                                                                                                                                                |
+| `price_source`                | [codersdk.AIModelEffectivePriceSource](#codersdkaimodeleffectivepricesource) | false    |              | Price source is where the price in effect for the model comes from. It is none when the provider is deleted, whatever prices are recorded. A retired model's organization price does not apply, so its source is the site-wide price, or none. |
+| `provider`                    | [codersdk.AIModelProvider](#codersdkaimodelprovider)                         | false    |              |                                                                                                                                                                                                                                                |
+| `site_wide_price`             | [codersdk.AIModelTokenPrices](#codersdkaimodeltokenprices)                   | false    |              | Site wide price is the site-wide price for the provider's type, preferring a custom price over the price book. It is nil when there is none. Read PriceSource to tell whether it applies.                                                      |
+| `state`                       | [codersdk.AIModelState](#codersdkaimodelstate)                               | false    |              |                                                                                                                                                                                                                                                |
+| `updated_at`                  | string                                                                       | false    |              |                                                                                                                                                                                                                                                |
+
+## codersdk.AIModelEffectivePriceSource
+
+```json
+"organization"
+```
+
+### Properties
+
+#### Enumerated Values
+
+| Value(s)                                    |
+|---------------------------------------------|
+| `custom`, `default`, `none`, `organization` |
+
 ## codersdk.AIModelPrice
 
 ```json
@@ -1395,6 +1647,64 @@ title: Schemas
 | `model`             | string  | false    |              |             |
 | `output_price`      | integer | false    |              |             |
 | `provider`          | string  | false    |              |             |
+
+## codersdk.AIModelProvider
+
+```json
+{
+  "deleted": true,
+  "display_name": "string",
+  "enabled": true,
+  "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+  "name": "string",
+  "type": "openai"
+}
+```
+
+### Properties
+
+| Name           | Type                                               | Required | Restrictions | Description                                                                                                               |
+|----------------|----------------------------------------------------|----------|--------------|---------------------------------------------------------------------------------------------------------------------------|
+| `deleted`      | boolean                                            | false    |              | Deleted is true when the provider is deleted. Its models stay listed only while a Coder Agents configuration serves them. |
+| `display_name` | string                                             | false    |              | Display name is the provider's display name, or its name when it has none.                                                |
+| `enabled`      | boolean                                            | false    |              | Enabled is false when the provider is disabled. Its models stay listed.                                                   |
+| `id`           | string                                             | false    |              |                                                                                                                           |
+| `name`         | string                                             | false    |              | Name is unique among providers that are not deleted.                                                                      |
+| `type`         | [codersdk.AIProviderType](#codersdkaiprovidertype) | false    |              |                                                                                                                           |
+
+## codersdk.AIModelState
+
+```json
+"active"
+```
+
+### Properties
+
+#### Enumerated Values
+
+| Value(s)            |
+|---------------------|
+| `active`, `retired` |
+
+## codersdk.AIModelTokenPrices
+
+```json
+{
+  "cache_read_price": 0,
+  "cache_write_price": 0,
+  "input_price": 0,
+  "output_price": 0
+}
+```
+
+### Properties
+
+| Name                | Type    | Required | Restrictions | Description |
+|---------------------|---------|----------|--------------|-------------|
+| `cache_read_price`  | integer | false    |              |             |
+| `cache_write_price` | integer | false    |              |             |
+| `input_price`       | integer | false    |              |             |
+| `output_price`      | integer | false    |              |             |
 
 ## codersdk.AIProvider
 
@@ -8944,6 +9254,7 @@ CreateWorkspaceRequest provides options for creating a new workspace. Only one o
         "actor_header_email": "string",
         "actor_header_id": "string",
         "actor_header_username": "string",
+        "allow_any_scope": true,
         "allow_byok": true,
         "api_dump_dir": "string",
         "budget_period": "string",
@@ -9586,6 +9897,7 @@ CreateWorkspaceRequest provides options for creating a new workspace. Only one o
       "actor_header_email": "string",
       "actor_header_id": "string",
       "actor_header_username": "string",
+      "allow_any_scope": true,
       "allow_byok": true,
       "api_dump_dir": "string",
       "budget_period": "string",
@@ -15692,9 +16004,9 @@ Deprecated: Use `mapping` instead.|
 
 #### Enumerated Values
 
-| Value(s)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `ai_gateway_key`, `ai_provider`, `ai_provider_key`, `ai_seat`, `api_key`, `chat`, `chat_automation`, `chat_instruction_settings`, `chat_model_config`, `chat_operational_settings`, `chat_organization_model_override`, `chat_organization_system_prompt`, `chat_project`, `chat_project_instructions`, `chat_project_memory`, `chat_project_skill`, `chat_user_model_override`, `convert_login`, `custom_role`, `experiment_rule`, `git_ssh_key`, `group`, `group_ai_budget`, `health_settings`, `idp_sync_settings_group`, `idp_sync_settings_organization`, `idp_sync_settings_role`, `license`, `mcp_server_config`, `notification_template`, `notifications_settings`, `oauth2_provider_app`, `oauth2_provider_app_secret`, `oauth2_provider_settings`, `organization`, `organization_member`, `organization_skill`, `prebuilds_settings`, `task`, `template`, `template_version`, `user`, `user_ai_budget_override`, `user_secret`, `user_skill`, `workspace`, `workspace_agent`, `workspace_app`, `workspace_build`, `workspace_proxy` |
+| Value(s)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `ai_gateway_key`, `ai_model`, `ai_provider`, `ai_provider_key`, `ai_seat`, `api_key`, `chat`, `chat_automation`, `chat_instruction_settings`, `chat_model_config`, `chat_operational_settings`, `chat_organization_model_override`, `chat_organization_system_prompt`, `chat_project`, `chat_project_instructions`, `chat_project_memory`, `chat_project_skill`, `chat_user_model_override`, `convert_login`, `custom_role`, `experiment_rule`, `git_ssh_key`, `group`, `group_ai_budget`, `health_settings`, `idp_sync_settings_group`, `idp_sync_settings_organization`, `idp_sync_settings_role`, `license`, `mcp_server_config`, `notification_template`, `notifications_settings`, `oauth2_provider_app`, `oauth2_provider_app_secret`, `oauth2_provider_settings`, `organization`, `organization_member`, `organization_skill`, `prebuilds_settings`, `task`, `template`, `template_version`, `user`, `user_ai_budget_override`, `user_secret`, `user_skill`, `workspace`, `workspace_agent`, `workspace_app`, `workspace_build`, `workspace_proxy` |
 
 ## codersdk.Response
 

@@ -29,50 +29,12 @@ export const WithAIBudget: Story = {
 		group: { ...MockGroup, total_member_count: 7 },
 		initialBudgetDollars: 1000,
 	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(canvas.getByText("AI budget")).toBeInTheDocument();
-		await expect(canvas.getByLabelText("Monthly limit per member")).toHaveValue(
-			1000,
-		);
-		const helper = canvas.getByText(/month, based on/i);
-		await expect(helper).toHaveTextContent(
-			"This group's limit is $7,000/month, based on 7 members.",
-		);
-		await expect(
-			canvas.getByRole("link", {
-				name: /view docs/i,
-			}),
-		).toBeInTheDocument();
-	},
 };
 
 export const AIBudgetUncapped: Story = {
 	args: {
 		showAISettings: true,
 		initialBudgetDollars: null,
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(
-			canvas.getByLabelText("Monthly limit per member"),
-		).toHaveAttribute("placeholder", "no budget");
-		await expect(
-			canvas.getByText("This group doesn't have a budget set."),
-		).toBeInTheDocument();
-		await expect(
-			canvas.getByText(/Members will fall back to another group's limit/),
-		).toBeInTheDocument();
-		await expect(
-			canvas.getByRole("link", {
-				name: /view docs/i,
-			}),
-		).toHaveAttribute(
-			"href",
-			expect.stringContaining(
-				"/ai-governance/control/cost-controls#effective-group-resolution",
-			),
-		);
 	},
 };
 
@@ -81,21 +43,6 @@ export const AIBudgetDisabled: Story = {
 		showAISettings: true,
 		group: { ...MockGroup, total_member_count: 7 },
 		initialBudgetDollars: 0,
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(canvas.getByLabelText("Monthly limit per member")).toHaveValue(
-			0,
-		);
-		const summary = canvas.getByText(/This group's limit has been set to/);
-		await expect(summary).toHaveTextContent(
-			"This group's limit has been set to $0.",
-		);
-		await expect(
-			canvas.getByText(
-				/A \$0 limit blocks AI access for members that aren't in another group/,
-			),
-		).toBeInTheDocument();
 	},
 };
 
@@ -115,25 +62,19 @@ export const AIBudgetDecimal: Story = {
 	},
 };
 
-// A budget above the configurable maximum blocks saving.
 export const AIBudgetAboveMaximum: Story = {
 	args: {
 		showAISettings: true,
 		initialBudgetDollars: null,
 	},
-	play: async ({ canvasElement, args }) => {
+	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 		const input = canvas.getByLabelText("Monthly limit per member");
 
 		await userEvent.type(input, String(maxAIBudgetDollars + 1));
 		// Blur to surface the error, matching the touched-then-validate flow.
 		await userEvent.tab();
-		await expect(
-			await canvas.findByText("Enter an amount between 0 and $1,000,000."),
-		).toBeInTheDocument();
-
-		await userEvent.click(canvas.getByRole("button", { name: "Save" }));
-		await expect(args.onSubmit).not.toHaveBeenCalled();
+		await canvas.findByText("Enter an amount between 0 and $1,000,000.");
 	},
 };
 

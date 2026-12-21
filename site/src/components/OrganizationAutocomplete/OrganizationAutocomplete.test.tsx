@@ -51,6 +51,63 @@ const getOption = (name: string) =>
 	screen.getByRole("option", { name: new RegExp(`${name}$`) });
 
 describe("OrganizationAutocomplete", () => {
+	it("announces the picker as expanded and links it to its dialog", async () => {
+		const user = userEvent.setup();
+		renderComponent(
+			<OrganizationAutocomplete
+				ariaLabel="Organization"
+				value={null}
+				onChange={vi.fn()}
+				options={[MockOrganization, MockOrganization2]}
+			/>,
+		);
+		const trigger = getTrigger();
+		expect(trigger).toHaveAttribute("aria-expanded", "false");
+
+		await user.click(trigger);
+
+		const dialog = await screen.findByRole("dialog");
+		expect(trigger).toHaveAttribute("aria-expanded", "true");
+		expect(trigger).toHaveAttribute("aria-controls", dialog.id);
+	});
+
+	it.each([
+		{
+			initialState: "one of several organizations is preselected",
+			value: MockOrganization2,
+			options: [MockOrganization, MockOrganization2],
+		},
+		{
+			initialState: "the only organization is preselected",
+			value: MockOrganization,
+			options: [MockOrganization],
+		},
+	])("waits for a user pick when $initialState", async ({ value, options }) => {
+		const user = userEvent.setup();
+		const onChange = vi.fn();
+		renderComponent(
+			<OrganizationAutocomplete
+				label="Organization"
+				value={value}
+				onChange={onChange}
+				options={options}
+			/>,
+		);
+		const trigger = screen.getByRole("combobox", {
+			name: `Organization: ${value.display_name}`,
+		});
+		expect(onChange).not.toHaveBeenCalled();
+
+		await user.click(trigger);
+		const option = await screen.findByRole("option", {
+			name: (name) => name.endsWith(MockOrganization.display_name),
+		});
+		expect(onChange).not.toHaveBeenCalled();
+
+		await user.click(option);
+		expect(onChange).toHaveBeenCalledExactlyOnceWith(MockOrganization);
+	});
+
 	it("shows a truncated name in a tooltip for the keyboard-highlighted option", async () => {
 		stubLabelWidths({ scrollWidth: 200, clientWidth: 100 });
 		const user = await openAutocomplete();
