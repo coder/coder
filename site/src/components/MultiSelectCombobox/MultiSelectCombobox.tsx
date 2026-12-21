@@ -135,6 +135,27 @@ function isOptionsExist(groupOption: GroupOption, targetOption: Option[]) {
 	);
 }
 
+/**
+ * cmdk prevents the default of Enter, so a chip button fires no native click.
+ * Clicking it here lets the field wrapper refocus the input before the button
+ * unmounts or hides.
+ */
+function clickOnEnter(e: React.KeyboardEvent<HTMLButtonElement>) {
+	if (e.key === "Enter") {
+		e.currentTarget.click();
+	}
+}
+
+/**
+ * Once a chip button moves focus to the input, auto-repeated Enter keydowns
+ * land on the input and would select options. cmdk skips prevented events.
+ */
+function ignoreHeldEnter(e: React.KeyboardEvent) {
+	if (e.key === "Enter" && e.repeat) {
+		e.preventDefault();
+	}
+}
+
 export const MultiSelectCombobox: React.FC<MultiSelectComboboxProps> = ({
 	value,
 	onChange,
@@ -295,6 +316,7 @@ export const MultiSelectCombobox: React.FC<MultiSelectComboboxProps> = ({
 			{...commandProps}
 			data-testid={dataTestId}
 			onKeyDown={(e) => {
+				ignoreHeldEnter(e);
 				handleKeyDown(e);
 				commandProps?.onKeyDown?.(e);
 			}}
@@ -352,12 +374,7 @@ export const MultiSelectCombobox: React.FC<MultiSelectComboboxProps> = ({
 											"focus-visible:ring-2 focus-visible:ring-content-link focus-visible:ml-2.5 focus-visible:pl-0 cursor-pointer",
 											(disabled || option.fixed) && "hidden",
 										)}
-										// cmdk prevents the default of Enter; click so the wrapper refocuses the input.
-										onKeyDown={(e) => {
-											if (e.key === "Enter") {
-												e.currentTarget.click();
-											}
-										}}
+										onKeyDown={clickOnEnter}
 										onMouseDown={(e) => {
 											e.preventDefault();
 											e.stopPropagation();
@@ -413,12 +430,7 @@ export const MultiSelectCombobox: React.FC<MultiSelectComboboxProps> = ({
 								setSelected(fixedOptions);
 								onChange?.(fixedOptions);
 							}}
-							// cmdk prevents the default of Enter; click so the wrapper refocuses the input.
-							onKeyDown={(e) => {
-								if (e.key === "Enter") {
-									e.currentTarget.click();
-								}
-							}}
+							onKeyDown={clickOnEnter}
 							className={cn(
 								"bg-transparent mt-1 border-none rounded-sm",
 								"cursor-pointer text-content-secondary hover:text-content-primary",
