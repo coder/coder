@@ -1888,6 +1888,17 @@ Maximum number of AI Gateway requests per second per replica. Set to 0 to disabl
 
 Emit structured logs for AI Gateway interception records. Use this for exporting these records to external SIEM or observability systems.
 
+### --ai-gateway-allow-any-scope
+
+|             |                                                |
+|-------------|------------------------------------------------|
+| Type        | <code>bool</code>                              |
+| Environment | <code>$CODER_AI_GATEWAY_ALLOW_ANY_SCOPE</code> |
+| YAML        | <code>ai_gateway.allow_any_scope</code>        |
+| Default     | <code>false</code>                             |
+
+Let API keys without the coder:all, user:* or user:read_personal scope use AI Gateway. Keys with the coder:application_connect scope are still rejected. Use this only while replacing keys that are rejected.
+
 ### --ai-gateway-send-actor-headers
 
 |             |                                                   |

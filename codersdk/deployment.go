@@ -2136,6 +2136,16 @@ func (c *DeploymentValues) Options() serpent.OptionSet {
 		Group:       &deploymentGroupAIGateway,
 		YAML:        "structured_logging",
 	}
+	aiGatewayAllowAnyScope := serpent.Option{
+		Name:        "AI Gateway Allow Any Scope",
+		Description: "Let API keys without the coder:all, user:* or user:read_personal scope use AI Gateway. Keys with the coder:application_connect scope are still rejected. Use this only while replacing keys that are rejected.",
+		Flag:        "ai-gateway-allow-any-scope",
+		Env:         "CODER_AI_GATEWAY_ALLOW_ANY_SCOPE",
+		Value:       &c.AI.BridgeConfig.AllowAnyScope,
+		Default:     "false",
+		Group:       &deploymentGroupAIGateway,
+		YAML:        "allow_any_scope",
+	}
 	aiGatewayAPIDumpDir := serpent.Option{
 		Name:        "AI Gateway API Dump Directory",
 		Description: "Base directory for dumping AI Bridge request/response pairs to disk for debugging. When set, each provider writes under a subdirectory named after the provider. Sensitive headers are redacted. Leave empty to disable.",
@@ -4604,6 +4614,7 @@ Write out the current server config as YAML to stdout.`,
 			UseInstead:  serpent.OptionSet{aiGatewayStructuredLogging},
 		},
 		aiGatewayStructuredLogging,
+		aiGatewayAllowAnyScope,
 		{
 			Name: "AI Bridge Send Actor Headers",
 			Description: "Deprecated: use --ai-gateway-send-actor-headers or CODER_AI_GATEWAY_SEND_ACTOR_HEADERS instead. Once enabled, extra headers will be added to upstream requests to identify the user (actor) making requests to AI Bridge. " +
@@ -4981,6 +4992,10 @@ type AIBridgeConfig struct {
 	// request/response dumps are written, in a subdirectory named after
 	// the provider. Empty disables dumping.
 	APIDumpDir serpent.String `json:"api_dump_dir" typescript:",notnull"`
+	// Lets API keys without the coder:all, user:* or user:read_personal scope
+	// use AI Gateway. Keys with the coder:application_connect scope are still
+	// rejected.
+	AllowAnyScope serpent.Bool `json:"allow_any_scope" typescript:",notnull"`
 }
 
 type AIBridgeOpenAIConfig struct {

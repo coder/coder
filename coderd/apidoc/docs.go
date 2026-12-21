@@ -14440,6 +14440,10 @@ const docTemplate = `{
         "codersdk.AIBridgeConfig": {
             "type": "object",
             "properties": {
+                "allow_any_scope": {
+                    "description": "Lets API keys without the coder:all, user:* or user:read_personal scope\nuse AI Gateway. Keys with the coder:application_connect scope are still\nrejected.",
+                    "type": "boolean"
+                },
                 "allow_byok": {
                     "type": "boolean"
                 },

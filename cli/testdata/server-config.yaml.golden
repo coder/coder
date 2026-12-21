@@ -958,6 +958,11 @@ ai_gateway:
   # these records to external SIEM or observability systems.
   # (default: false, type: bool)
   structured_logging: false
+  # Let API keys without the coder:all, user:* or user:read_personal scope use AI
+  # Gateway. Keys with the coder:application_connect scope are still rejected. Use
+  # this only while replacing keys that are rejected.
+  # (default: false, type: bool)
+  allow_any_scope: false
   # Once enabled, extra headers will be added to upstream requests to identify the
   # user (actor) making requests to AI Gateway. This is only needed if you are using
   # a proxy between AI Gateway and an upstream AI provider. This will send
