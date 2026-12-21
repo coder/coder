@@ -549,7 +549,7 @@ func (s *Server) refuseSharedServiceWorker(rw http.ResponseWriter, r *http.Reque
 	// script.
 	isServiceWorker := r.Header.Get("Service-Worker") != "" ||
 		strings.EqualFold(r.Header.Get("Sec-Fetch-Dest"), "serviceworker")
-	if !isServiceWorker || token.SharingLevel == codersdk.WorkspaceAppSharingLevelOwner {
+	if !isServiceWorker || token.AdmittedLevel == codersdk.WorkspaceAppSharingLevelOwner {
 		return false
 	}
 	site.RenderStaticErrorPage(rw, r, site.ErrorPageData{

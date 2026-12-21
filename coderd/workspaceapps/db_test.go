@@ -308,7 +308,7 @@ func Test_ResolveRequest(t *testing.T) {
 						CORSBehavior: codersdk.CORSBehaviorSimple,
 						// The workspace owner is admitted at the owner level
 						// whatever the app's sharing level.
-						SharingLevel: codersdk.WorkspaceAppSharingLevelOwner,
+						AdmittedLevel: codersdk.WorkspaceAppSharingLevelOwner,
 					}, token)
 					require.NotZero(t, token.Expiry)
 					require.WithinDuration(t, dbtime.Now().Add(workspaceapps.DefaultTokenExpiry), token.Expiry.Time(), time.Minute)
@@ -404,7 +404,7 @@ func Test_ResolveRequest(t *testing.T) {
 			if app == appNamePublic {
 				wantLevel = codersdk.WorkspaceAppSharingLevelPublic
 			}
-			require.Equal(t, wantLevel, token.SharingLevel)
+			require.Equal(t, wantLevel, token.AdmittedLevel)
 
 			assertConnLogContains(t, rw, r, connLogger, workspace, agentName, app, database.ConnectionLogMethodWorkspaceApp, secondUser.ID)
 			require.Len(t, connLogger.ConnectionLogs(), 1)
@@ -456,7 +456,7 @@ func Test_ResolveRequest(t *testing.T) {
 					return
 				}
 				require.NotNil(t, token)
-				require.Equal(t, codersdk.WorkspaceAppSharingLevelPublic, token.SharingLevel)
+				require.Equal(t, codersdk.WorkspaceAppSharingLevelPublic, token.AdmittedLevel)
 				if rw.Code != 0 && rw.Code != http.StatusOK {
 					t.Fatalf("expected 200 (or unset) response code, got %d", rw.Code)
 				}

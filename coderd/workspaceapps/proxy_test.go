@@ -500,8 +500,8 @@ func TestHandleSubdomainServiceWorker(t *testing.T) {
 					WorkspaceNameOrID: "workspace",
 					AppSlugOrPort:     "app",
 				},
-				AppURL:       "http://127.0.0.1",
-				SharingLevel: tc.level,
+				AppURL:        "http://127.0.0.1",
+				AdmittedLevel: tc.level,
 			}}
 			srv := workspaceapps.NewServer(workspaceapps.ServerOptions{
 				Logger:              testutil.Logger(t),

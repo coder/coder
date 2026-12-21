@@ -213,7 +213,7 @@ func (p *DBTokenProvider) Issue(ctx context.Context, rw http.ResponseWriter, r *
 		WriteWorkspaceApp500(p.Logger, p.DashboardURL, rw, r, &appReq, err, "verify authz")
 		return nil, "", false
 	}
-	token.SharingLevel = codersdk.WorkspaceAppSharingLevel(admittedLevel)
+	token.AdmittedLevel = codersdk.WorkspaceAppSharingLevel(admittedLevel)
 	if admittedLevel == "" {
 		if apiKey != nil {
 			// The request has a valid API key but insufficient permissions.
