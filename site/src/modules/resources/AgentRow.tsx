@@ -54,8 +54,10 @@ import { useProxy } from "#/contexts/ProxyContext";
 import { useClipboard } from "#/hooks/useClipboard";
 import { useFeatureVisibility } from "#/modules/dashboard/useFeatureVisibility";
 import {
+	BOOTSTRAP_LOG_SOURCE_ID,
 	getAgentConnectivityIssues,
 	getAgentScriptIssues,
+	hasAgentBootstrapFailure,
 } from "#/modules/workspaces/health";
 import { AgentAlert } from "#/pages/WorkspacePage/AgentAlert";
 import { AppStatuses } from "#/pages/WorkspacePage/AppStatuses";
@@ -113,6 +115,7 @@ const statusBorderClassByLifecycle: Partial<
 const getAgentBorderClass = (
 	agent: WorkspaceAgent,
 	hasErrorState: boolean,
+	hasBootstrapFailure: boolean,
 ): string => {
 	if (hasErrorState) {
 		return "";
@@ -121,7 +124,9 @@ const getAgentBorderClass = (
 	// Lifecycle state is more specific than connection status, so it wins.
 	return (
 		statusBorderClassByLifecycle[agent.lifecycle_state] ??
-		statusBorderClassByStatus[agent.status] ??
+		(hasBootstrapFailure
+			? "border-border-warning"
+			: statusBorderClassByStatus[agent.status]) ??
 		""
 	);
 };
@@ -169,25 +174,33 @@ export const AgentRow: React.FC<AgentRowProps> = ({
 	// badge). Script issues are kept out of that styling so a failed script
 	// does not imply a connectivity problem, but they still auto-expand the
 	// logs so the failing script's tab surfaces on its own.
-	const connectivityIssues = getAgentConnectivityIssues(agent);
-	const hasConnectivityIssues = connectivityIssues.length > 0;
-	const hasWarningConnectivityIssues = connectivityIssues.some(
-		(i) => i.severity === "warning",
-	);
 	const hasScriptIssues = getAgentScriptIssues(agent).length > 0;
 	const { proxy } = useProxy();
 
-	const hasIssues =
-		agent.lifecycle_state !== "ready" ||
-		hasConnectivityIssues ||
-		hasScriptIssues;
-	const defaultShowLogs = hasIssues && hasStartupFeatures;
+	const defaultShowLogs =
+		getAgentConnectivityIssues(agent).length > 0 ||
+		(hasStartupFeatures &&
+			(agent.lifecycle_state !== "ready" || hasScriptIssues));
 
 	// The logs follow the agent's state until the user opens or closes them.
 	const [userShowLogs, setUserShowLogs] = useState<boolean>();
 	const showLogs = userShowLogs ?? defaultShowLogs;
 
-	const agentLogs = useAgentLogs({ agentId: agent.id, enabled: showLogs });
+	// Keep bootstrap logs loaded while connecting or timed out so diagnosed
+	// bootstrap warnings and badges persist when the user collapses Logs.
+	const keepBootstrapLogsLoaded =
+		(agent.status === "connecting" || agent.status === "timeout") &&
+		agent.log_sources.some((s) => s.id === BOOTSTRAP_LOG_SOURCE_ID);
+	const agentLogs = useAgentLogs({
+		agentId: agent.id,
+		enabled: hasStartupFeatures && (showLogs || keepBootstrapLogsLoaded),
+	});
+	const connectivityIssues = getAgentConnectivityIssues(agent, agentLogs);
+	const hasConnectivityIssues = connectivityIssues.length > 0;
+	const hasWarningConnectivityIssues = connectivityIssues.some(
+		(i) => i.severity === "warning",
+	);
+	const hasBootstrapFailure = hasAgentBootstrapFailure(agent, agentLogs);
 
 	const devcontainers = useAgentContainers(agent);
 
@@ -216,15 +229,17 @@ export const AgentRow: React.FC<AgentRowProps> = ({
 	const borderClass = getAgentBorderClass(
 		agent,
 		Boolean(hasDevcontainerErrors || shouldShowWildcardWarning),
+		hasBootstrapFailure,
 	);
 
 	// Undefined until the user picks a tab.
 	const [chosenLogTab, setChosenLogTab] = useState<string>();
 
-	// Until then, show the first log tab whose script failed and has rendered output.
 	const failedSourceWithLogs = agent.log_sources.find((logSource) => {
 		const script = agent.scripts.find((s) => s.log_source_id === logSource.id);
-		if (!isScriptFailed(script)) {
+		const isBootstrapFailed =
+			hasBootstrapFailure && logSource.id === BOOTSTRAP_LOG_SOURCE_ID;
+		if (!isScriptFailed(script) && !isBootstrapFailed) {
 			return false;
 		}
 		return agentLogs.some(
@@ -247,20 +262,21 @@ export const AgentRow: React.FC<AgentRowProps> = ({
 				(s) => s.log_source_id === logSource.id,
 			);
 			return {
-				// Show the icon for the log source if it has one.
-				// In the startup script case, we show a bespoke play icon.
 				startIcon: logSource.icon ? (
 					<ExternalImage
 						src={logSource.icon}
 						alt=""
 						className="size-icon-xs shrink-0"
 					/>
-				) : logSource.display_name === STARTUP_SCRIPT_DISPLAY_NAME ? (
+				) : logSource.display_name === STARTUP_SCRIPT_DISPLAY_NAME ||
+					logSource.id === BOOTSTRAP_LOG_SOURCE_ID ? (
 					<PlayIcon className="size-icon-xs shrink-0" />
 				) : null,
 				title: logSource.display_name,
 				value: logSource.id,
-				error: isScriptFailed(script),
+				error:
+					isScriptFailed(script) ||
+					(hasBootstrapFailure && logSource.id === BOOTSTRAP_LOG_SOURCE_ID),
 			};
 		})
 		.sort((a, b) => {
@@ -294,11 +310,11 @@ export const AgentRow: React.FC<AgentRowProps> = ({
 		...sortedSourceLogTabs,
 	];
 	const hasAnyLogs = agentLogs.length > 0;
-	const shouldExpandLogs =
-		showLogs || (!hasStartupFeatures && hasConnectivityIssues);
 	const shouldShowLogsTabs = hasStartupFeatures && hasAnyLogs;
 	const isLoadingLogs =
-		shouldExpandLogs && !(hasConnectivityIssues || shouldShowLogsTabs);
+		showLogs &&
+		hasStartupFeatures &&
+		!(hasConnectivityIssues || shouldShowLogsTabs);
 	const logTabsMeasureEnabled = shouldShowLogsTabs && showLogs;
 	const {
 		containerRef: logTabsListContainerRef,
@@ -482,7 +498,7 @@ export const AgentRow: React.FC<AgentRowProps> = ({
 			</div>
 
 			<section className="border-t">
-				<Collapsible open={shouldExpandLogs} onOpenChange={setUserShowLogs}>
+				<Collapsible open={showLogs} onOpenChange={setUserShowLogs}>
 					<div className="px-4 py-2 relative">
 						<CollapsibleTrigger asChild>
 							<Button
@@ -532,7 +548,7 @@ export const AgentRow: React.FC<AgentRowProps> = ({
 					<CollapsibleContent>
 						<div className={cn("px-4", hasStartupFeatures ? "pb-4" : "py-4")}>
 							{/*
-								Gate the spinner on `shouldExpandLogs` so it does not flash while
+								Gate the spinner on `showLogs` so it does not flash while
 								CollapsibleContent is closing.
 							*/}
 							{isLoadingLogs && (
@@ -540,6 +556,13 @@ export const AgentRow: React.FC<AgentRowProps> = ({
 									<Spinner size="lg" loading className="block mx-auto" />
 								</div>
 							)}
+							{!isLoadingLogs &&
+								!hasConnectivityIssues &&
+								!shouldShowLogsTabs && (
+									<p className="m-0 text-content-secondary">
+										No logs reported for this agent.
+									</p>
+								)}
 							{hasConnectivityIssues && (
 								<div className="mb-4 flex flex-col gap-3">
 									{connectivityIssues.map((issue) => (

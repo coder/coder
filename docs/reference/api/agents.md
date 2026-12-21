@@ -449,21 +449,23 @@ Authenticates with the workspace agent token instead of a session token.
 
 To perform this operation, you must be authenticated. [Learn more](authentication.md).
 
-## Patch workspace agent logs
+## Post workspace agent logs
 
 ### Code samples
 
 ```sh
 # Example request using curl
-curl -X PATCH http://coder-server:8080/api/v2/workspaceagents/me/logs \
+curl -X POST http://coder-server:8080/api/v2/workspaceagents/me/logs \
   -H 'Content-Type: application/json' \
-  -H 'Accept: application/json' \
+  -H 'Accept: */*' \
   -H 'Coder-Session-Token: API_KEY'
 ```
 
-`PATCH /api/v2/workspaceagents/me/logs`
+`POST /api/v2/workspaceagents/me/logs`
 
-Appends log lines from the workspace agent to the agent's logs, under the log source `log_source_id`.
+Appends log lines from the workspace agent or its bootstrap script to the agent's logs, under the log source `log_source_id`.
+Accepts `POST` in addition to `PATCH` so minimal HTTP clients such as BusyBox `wget` can upload bootstrap diagnostics before the agent connects.
+Built-in log sources are auto-registered on first use: `00000000-0000-0000-0000-000000000000` for external logs and `9f4e2a1c-6b3d-4e8a-9c1f-2d7b8e5a3f10` for bootstrap script logs.
 Each agent can store up to 1 MiB of log output, and the route returns `413` once the agent exceeds that limit.
 Authenticates with the workspace agent token instead of a session token.
 
@@ -484,32 +486,72 @@ Authenticates with the workspace agent token instead of a session token.
 
 ### Parameters
 
-| Name   | In   | Type                                               | Required | Description                                                                                                                                              |
-|--------|------|----------------------------------------------------|----------|----------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `body` | body | [agentsdk.PatchLogs](schemas.md#agentsdkpatchlogs) | true     | Log lines to append. `log_source_id` selects the log source, and each entry in `logs` has `created_at`, `output`, and `level`, which defaults to `info`. |
+| Name   | In   | Type                                               | Required | Description                                                                                                                                                                                                        |
+|--------|------|----------------------------------------------------|----------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `body` | body | [agentsdk.PatchLogs](schemas.md#agentsdkpatchlogs) | true     | Log lines to append. `log_source_id` selects the log source, and each entry in `logs` has `output`, optional `level` (defaults to `info`), and optional `created_at` (ignored on input; stored using server time). |
 
 ### Example responses
 
-> 200 Response
-
-```json
-{
-  "detail": "string",
-  "message": "string",
-  "validations": [
-    {
-      "detail": "string",
-      "field": "string"
-    }
-  ]
-}
-```
+> 413 Response
 
 ### Responses
 
 | Status | Meaning                                                                 | Description                      | Schema                                           |
 |--------|-------------------------------------------------------------------------|----------------------------------|--------------------------------------------------|
-| 200    | [OK](https://tools.ietf.org/html/rfc7231#section-6.3.1)                 | OK                               | [codersdk.Response](schemas.md#codersdkresponse) |
+| 200    | [OK](https://tools.ietf.org/html/rfc7231#section-6.3.1)                 | OK                               |                                                  |
+| 413    | [Payload Too Large](https://tools.ietf.org/html/rfc7231#section-6.5.11) | Agent log storage limit exceeded | [codersdk.Response](schemas.md#codersdkresponse) |
+
+To perform this operation, you must be authenticated. [Learn more](authentication.md).
+
+## Patch workspace agent logs
+
+### Code samples
+
+```sh
+# Example request using curl
+curl -X PATCH http://coder-server:8080/api/v2/workspaceagents/me/logs \
+  -H 'Content-Type: application/json' \
+  -H 'Accept: */*' \
+  -H 'Coder-Session-Token: API_KEY'
+```
+
+`PATCH /api/v2/workspaceagents/me/logs`
+
+Appends log lines from the workspace agent or its bootstrap script to the agent's logs, under the log source `log_source_id`.
+Built-in log sources are auto-registered on first use: `00000000-0000-0000-0000-000000000000` for external logs and `9f4e2a1c-6b3d-4e8a-9c1f-2d7b8e5a3f10` for bootstrap script logs.
+Each agent can store up to 1 MiB of log output, and the route returns `413` once the agent exceeds that limit.
+Authenticates with the workspace agent token instead of a session token.
+
+> Body parameter
+
+```json
+{
+  "log_source_id": "string",
+  "logs": [
+    {
+      "created_at": "string",
+      "level": "trace",
+      "output": "string"
+    }
+  ]
+}
+```
+
+### Parameters
+
+| Name   | In   | Type                                               | Required | Description                                                                                                                                                                                                        |
+|--------|------|----------------------------------------------------|----------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `body` | body | [agentsdk.PatchLogs](schemas.md#agentsdkpatchlogs) | true     | Log lines to append. `log_source_id` selects the log source, and each entry in `logs` has `output`, optional `level` (defaults to `info`), and optional `created_at` (ignored on input; stored using server time). |
+
+### Example responses
+
+> 413 Response
+
+### Responses
+
+| Status | Meaning                                                                 | Description                      | Schema                                           |
+|--------|-------------------------------------------------------------------------|----------------------------------|--------------------------------------------------|
+| 200    | [OK](https://tools.ietf.org/html/rfc7231#section-6.3.1)                 | OK                               |                                                  |
 | 413    | [Payload Too Large](https://tools.ietf.org/html/rfc7231#section-6.5.11) | Agent log storage limit exceeded | [codersdk.Response](schemas.md#codersdkresponse) |
 
 To perform this operation, you must be authenticated. [Learn more](authentication.md).
