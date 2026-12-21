@@ -1,8 +1,10 @@
 package workspacesdk_test
 
 import (
+	"compress/gzip"
 	"context"
 	"encoding/binary"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -360,7 +362,9 @@ func TestAgentConnReadFileInRoot(t *testing.T) {
 }
 
 // TestAgentConnBoundsResponseBodies verifies that workspace code serving
-// the agent API cannot make coderd read unbounded bodies.
+// the agent API cannot make coderd read unbounded bodies. The budgets
+// themselves are tested in agentjson_internal_test.go; these cases check
+// that each endpoint applies its own.
 func TestAgentConnBoundsResponseBodies(t *testing.T) {
 	t.Parallel()
 
@@ -376,12 +380,114 @@ func TestAgentConnBoundsResponseBodies(t *testing.T) {
 	})
 
 	mux := http.NewServeMux()
-	mux.HandleFunc("/api/v0/read-file", func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = w.Write([]byte(strings.Repeat("a", 100)))
+	// Pad a valid response to the exact decoded byte limit. Compression
+	// keeps the transfer small and trailing spaces keep decoder memory low.
+	paddedJSON := func(mib int, value string) http.HandlerFunc {
+		return func(w http.ResponseWriter, _ *http.Request) {
+			pad := mib<<20 - len(value)
+			if !assert.GreaterOrEqual(t, pad, 0) {
+				return
+			}
+			w.Header().Set("Content-Encoding", "gzip")
+			gz, err := gzip.NewWriterLevel(w, gzip.BestSpeed)
+			if !assert.NoError(t, err) {
+				return
+			}
+			if _, err := io.WriteString(gz, value); err != nil {
+				return
+			}
+			spaces := strings.Repeat(" ", 1<<20)
+			for pad > 0 {
+				n := min(pad, len(spaces))
+				if _, err := io.WriteString(gz, spaces[:n]); err != nil {
+					return
+				}
+				pad -= n
+			}
+			assert.NoError(t, gz.Close())
+		}
+	}
+	const (
+		// mcpMaxValues is the JSON value budget of CallMCPTool.
+		mcpMaxValues = 128 << 10
+		maxDepth     = 128
+	)
+	// gzipJSON sends body compressed, which keeps large bodies quick to
+	// transfer. The client limits apply after decompression.
+	gzipJSON := func(w http.ResponseWriter, body string) {
+		w.Header().Set("Content-Encoding", "gzip")
+		gz := gzip.NewWriter(w)
+		if _, err := io.WriteString(gz, body); err != nil {
+			return
+		}
+		assert.NoError(t, gz.Close())
+	}
+	// repeatJSON joins n copies of item with commas between prefix and
+	// suffix.
+	repeatJSON := func(prefix, item string, n int, suffix string) string {
+		return prefix + strings.TrimSuffix(strings.Repeat(item+",", n), ",") + suffix
+	}
+	// nestJSON nests n arrays between prefix and suffix.
+	nestJSON := func(prefix string, n int, suffix string) string {
+		return prefix + strings.Repeat("[", n) + strings.Repeat("]", n) + suffix
+	}
+	mux.HandleFunc("/api/v0/list-directory", func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("path") == "/deep" {
+			gzipJSON(w, nestJSON(`{"absolute_path":`, maxDepth, `}`))
+			return
+		}
+		// A directory of 300,000 short names, which the 32 MiB limit has
+		// always accepted.
+		var body strings.Builder
+		_, _ = body.WriteString(`{"absolute_path":["home","coder","cache"],"absolute_path_string":"/home/coder/cache","contents":[`)
+		for i := range 300_000 {
+			if i > 0 {
+				_, _ = body.WriteString(",")
+			}
+			_, _ = fmt.Fprintf(&body, `{"name":"f%06d.txt","absolute_path_string":"/home/coder/cache/f%06d.txt","is_dir":false}`, i, i)
+		}
+		_, _ = body.WriteString(`]}`)
+		paddedJSON(32, body.String())(w, r)
+	})
+	mux.HandleFunc("/api/v0/read-file-lines", paddedJSON(64, `{}`))
+	mux.HandleFunc("/api/v0/context-config", func(w http.ResponseWriter, _ *http.Request) {
+		// More parts than ContextConfigResponse allows, though far fewer
+		// values than responses of small types may hold.
+		gzipJSON(w, repeatJSON(`{"parts":[`, `{}`, 100_000, `]}`))
 	})
 	mux.HandleFunc("/api/v0/listening-ports", func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"ports":"` + strings.Repeat("a", 33<<20)))
+		gzipJSON(w, nestJSON(`{"ports":`, maxDepth, `}`))
+	})
+	mux.HandleFunc("/api/v0/mcp/call-tool", func(w http.ResponseWriter, r *http.Request) {
+		var req workspacesdk.CallMCPToolRequest
+		if !assert.NoError(t, json.NewDecoder(r.Body).Decode(&req)) {
+			return
+		}
+		// structured holds n values in structuredContent. The response,
+		// its content and result, and structuredContent are four more.
+		structured := func(n int) string {
+			return repeatJSON(`{"content":null,"result":{"structuredContent":[`, `0`, n-4, `]}}`)
+		}
+		switch req.ToolName {
+		case "large":
+			paddedJSON(64, `{"content":[`+strings.Repeat(`{},`, 16_383)+`{"text":"last"}]}`)(w, r)
+		case "null-content":
+			gzipJSON(w, `{"content":null,"is_error":true,"result":{"content":[{"type":"text","text":"ok"}]}}`)
+		case "max-values":
+			gzipJSON(w, structured(mcpMaxValues))
+		case "too-many-values":
+			gzipJSON(w, structured(mcpMaxValues+1))
+		case "deep":
+			// The response and result objects are two levels.
+			gzipJSON(w, nestJSON(`{"content":null,"result":{"content":[],"structuredContent":`, maxDepth-2, `}}`))
+		case "deeper":
+			gzipJSON(w, nestJSON(`{"content":null,"result":{"content":[],"structuredContent":`, maxDepth-1, `}}`))
+		default:
+			t.Errorf("unexpected tool %q", req.ToolName)
+		}
+	})
+	mux.HandleFunc("/api/v0/read-file", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(strings.Repeat("a", 100)))
 	})
 	mux.HandleFunc("/api/v0/containers", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -399,35 +505,87 @@ func TestAgentConnBoundsResponseBodies(t *testing.T) {
 	})
 	require.True(t, clientConn.AwaitReachable(ctx, agentIP))
 
-	reader, _, err := conn.ReadFile(ctx, "/file", 0, 10)
-	require.NoError(t, err)
-	got, err := io.ReadAll(reader)
-	require.NoError(t, reader.Close())
-	require.ErrorContains(t, err, "workspace agent response exceeds 10 bytes")
-	require.Len(t, got, 10)
+	t.Run("FullSizeBodies", func(t *testing.T) {
+		t.Parallel()
+		if testutil.RaceEnabled() {
+			t.Skip("decoding bodies at the byte limits is slow under the race detector")
+		}
+		ctx := testutil.Context(t, testutil.WaitLong)
 
-	_, err = conn.ListeningPorts(ctx)
-	require.ErrorContains(t, err, "workspace agent response exceeds 33554432 bytes")
+		listing, err := conn.LS(ctx, "", workspacesdk.LSRequest{})
+		require.NoError(t, err)
+		require.Equal(t, []string{"home", "coder", "cache"}, listing.AbsolutePath)
+		require.Len(t, listing.Contents, 300_000)
+		require.Equal(t, "f299999.txt", listing.Contents[299_999].Name)
+		_, err = conn.ReadFileLines(ctx, "/file", 0, 0, workspacesdk.ReadFileLinesLimits{MaxResponseBytes: 16 << 20})
+		require.NoError(t, err)
+		tool, err := conn.CallMCPTool(ctx, workspacesdk.CallMCPToolRequest{ToolName: "large"})
+		require.NoError(t, err)
+		require.Len(t, tool.Content, 16_384)
+		require.Equal(t, "last", tool.Content[16_383].Text)
+	})
 
-	for _, tc := range []struct {
-		name   string
-		status int
-		call   func() error
-	}{
-		{name: "ErrorStatus", status: http.StatusConflict, call: func() error {
-			_, err := conn.ListContainers(ctx)
-			return err
-		}},
-		{name: "UnexpectedSuccessStatus", status: http.StatusOK, call: func() error {
-			return conn.DeleteDevcontainer(ctx, "id")
-		}},
-	} {
-		err := tc.call()
-		var sdkErr *codersdk.Error
-		require.ErrorAs(t, err, &sdkErr, tc.name)
-		require.Equal(t, tc.status, sdkErr.StatusCode(), tc.name)
-		require.Contains(t, sdkErr.Detail, "workspace agent response exceeds 65536 bytes", tc.name)
-	}
+	t.Run("MCPResults", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+
+		tool, err := conn.CallMCPTool(ctx, workspacesdk.CallMCPToolRequest{ToolName: "null-content"})
+		require.NoError(t, err)
+		require.Nil(t, tool.Content)
+		require.True(t, tool.IsError)
+		_, err = conn.CallMCPTool(ctx, workspacesdk.CallMCPToolRequest{ToolName: "max-values"})
+		require.NoError(t, err)
+		_, err = conn.CallMCPTool(ctx, workspacesdk.CallMCPToolRequest{ToolName: "too-many-values"})
+		require.ErrorContains(t, err, fmt.Sprintf("exceeds %d JSON values", mcpMaxValues))
+		_, err = conn.CallMCPTool(ctx, workspacesdk.CallMCPToolRequest{ToolName: "deep"})
+		require.NoError(t, err)
+		_, err = conn.CallMCPTool(ctx, workspacesdk.CallMCPToolRequest{ToolName: "deeper"})
+		require.ErrorContains(t, err, fmt.Sprintf("exceeds JSON nesting depth %d", maxDepth))
+	})
+
+	t.Run("TypeBudgets", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+
+		_, err := conn.ContextConfig(ctx)
+		require.ErrorContains(t, err, "JSON array elements")
+		_, err = conn.LS(ctx, "/deep", workspacesdk.LSRequest{})
+		require.ErrorContains(t, err, fmt.Sprintf("exceeds JSON nesting depth %d", maxDepth))
+		_, err = conn.ListeningPorts(ctx)
+		require.ErrorContains(t, err, fmt.Sprintf("exceeds JSON nesting depth %d", maxDepth))
+	})
+
+	t.Run("ByteLimits", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+
+		reader, _, err := conn.ReadFile(ctx, "/file", 0, 10)
+		require.NoError(t, err)
+		got, err := io.ReadAll(reader)
+		require.NoError(t, reader.Close())
+		require.ErrorContains(t, err, "workspace agent response exceeds 10 bytes")
+		require.Len(t, got, 10)
+
+		for _, tc := range []struct {
+			name   string
+			status int
+			call   func() error
+		}{
+			{name: "ErrorStatus", status: http.StatusConflict, call: func() error {
+				_, err := conn.ListContainers(ctx)
+				return err
+			}},
+			{name: "UnexpectedSuccessStatus", status: http.StatusOK, call: func() error {
+				return conn.DeleteDevcontainer(ctx, "id")
+			}},
+		} {
+			err := tc.call()
+			var sdkErr *codersdk.Error
+			require.ErrorAs(t, err, &sdkErr, tc.name)
+			require.Equal(t, tc.status, sdkErr.StatusCode(), tc.name)
+			require.Contains(t, sdkErr.Detail, "workspace agent response exceeds 65536 bytes", tc.name)
+		}
+	})
 }
 
 func newTailnetConn(t *testing.T, derpMap *tailcfg.DERPMap, id uuid.UUID, name string) (*tailnet.Conn, netip.Addr) {
