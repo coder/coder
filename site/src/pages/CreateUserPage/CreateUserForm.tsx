@@ -225,9 +225,6 @@ const CreateUserFormFields: React.FC<CreateUserFormFieldsProps> = ({
 	const loginTypeOptionId = useId();
 	const organizationField = getFieldHelpers("organization", {
 		backendFieldName: "organization_ids",
-		helperText: permittedOrgsQuery.isPending
-			? "Loading organizations…"
-			: undefined,
 	});
 
 	return (
@@ -274,6 +271,12 @@ const CreateUserFormFields: React.FC<CreateUserFormFieldsProps> = ({
 										field={organizationField}
 										label="Organization"
 										required
+										// A description, unlike helper text, stays visible next to a validation error.
+										description={
+											permittedOrgsQuery.isPending
+												? "Loading organizations…"
+												: undefined
+										}
 										control={(controlProps) => (
 											<OrganizationAutocomplete
 												{...controlProps}
