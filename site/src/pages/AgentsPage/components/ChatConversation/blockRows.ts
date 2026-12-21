@@ -28,6 +28,8 @@ export type StepBlockRow = Extract<
 export const isStepRow = (row: BlockRow): row is StepBlockRow =>
 	row.type === "thinking" || row.type === "reads" || row.type === "tool";
 
+type OrdinalKind = Exclude<ContentRow["type"], "file"> | "inline-file";
+
 /**
  * Share one key sequence across a working block's slices in display order.
  * Repeated call and file IDs get distinct keys. A read group uses its first
@@ -42,7 +44,7 @@ export const createRowKeys = () => {
 		return occurrence === 0 ? first : `${kind}#${occurrence}:${id}`;
 	};
 	let anchor = "";
-	const ordinals = new Map<string, number>();
+	const ordinals = new Map<OrdinalKind, number>();
 	return {
 		toolBlock: (id: string) => {
 			anchor = identify("call", id);
@@ -51,9 +53,7 @@ export const createRowKeys = () => {
 		},
 		call: (id: string) => identify("call", id),
 		file: (id: string) => identify("file", id),
-		ordinal: (
-			kind: "response" | "thinking" | "file-reference" | "inline-file",
-		) => {
+		ordinal: (kind: OrdinalKind) => {
 			const ordinal = ordinals.get(kind) ?? 0;
 			ordinals.set(kind, ordinal + 1);
 			return anchor ? `${kind}:${ordinal}:${anchor}` : `${kind}:${ordinal}`;
