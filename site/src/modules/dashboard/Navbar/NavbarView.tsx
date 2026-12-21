@@ -70,7 +70,7 @@ export const NavbarView: React.FC<NavbarViewProps> = ({
 			}}
 		>
 			<NavLink to="/workspaces">
-				<ProductLogo className="h-6 md:h-7" />
+				<ProductLogo className="size-6 md:size-7" />
 			</NavLink>
 			<div className="ml-2 md:hidden">
 				<SectionSwitcher

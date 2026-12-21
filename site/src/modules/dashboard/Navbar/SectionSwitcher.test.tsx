@@ -26,6 +26,47 @@ const CurrentRoute: React.FC = () => {
 	return <output aria-label="Current route">{location.pathname}</output>;
 };
 
+const renderProxySwitcher = (
+	proxyLatencies: ProxyContextValue["proxyLatencies"] = MockProxyLatencies,
+) => {
+	const setProxy = vi.fn<ProxyContextValue["setProxy"]>();
+	const refetchProxyLatencies = vi.fn(() => new Date(0));
+	render(
+		<AppearanceProvider externalImages={{}}>
+			<TooltipProvider>
+				<MemoryRouter initialEntries={["/workspaces"]}>
+					<SectionSwitcher
+						adminPermissions={{}}
+						canCreateChat
+						proxyContextValue={{
+							latenciesLoaded: true,
+							proxy: {
+								preferredPathAppURL: "",
+								preferredWildcardHostname: "",
+								proxy: MockPrimaryWorkspaceProxy,
+							},
+							isFetched: true,
+							isLoading: false,
+							proxyLatencies,
+							proxies: MockWorkspaceProxies,
+							setProxy,
+							clearProxy: vi.fn(),
+							refetchProxyLatencies,
+						}}
+					/>
+				</MemoryRouter>
+			</TooltipProvider>
+		</AppearanceProvider>,
+	);
+	return { setProxy, refetchProxyLatencies };
+};
+
+const mockProxyLatenciesWithoutSelectedProxy = Object.fromEntries(
+	Object.entries(MockProxyLatencies).filter(
+		([id]) => id !== MockPrimaryWorkspaceProxy.id,
+	),
+);
+
 describe("SectionSwitcher", () => {
 	it("uses arrow keys to expand Agents and navigate to Projects", async () => {
 		const user = userEvent.setup();
@@ -42,37 +83,32 @@ describe("SectionSwitcher", () => {
 		).toHaveTextContent(/^\/agents\/projects$/);
 	});
 
+	it.each([
+		{
+			proxyLatencies: MockProxyLatencies,
+			latencyText: "78 milliseconds",
+		},
+		{
+			proxyLatencies: mockProxyLatenciesWithoutSelectedProxy,
+			latencyText: "latency not available",
+		},
+	])(
+		"includes $latencyText in the collapsed proxy row's accessible name",
+		async ({ proxyLatencies, latencyText }) => {
+			const user = userEvent.setup();
+			renderProxySwitcher(proxyLatencies);
+
+			await user.click(screen.getByRole("button", { name: "Workspaces" }));
+			await screen.findByRole("menu");
+
+			const name = `Workspace proxy. Latency for Default: ${latencyText}`;
+			expect(screen.getByRole("menuitem", { name })).toHaveAccessibleName(name);
+		},
+	);
+
 	it("selects a healthy proxy and refreshes its latency", async () => {
 		const user = userEvent.setup();
-		const setProxy = vi.fn<ProxyContextValue["setProxy"]>();
-		const refetchProxyLatencies = vi.fn(() => new Date(0));
-		render(
-			<AppearanceProvider externalImages={{}}>
-				<TooltipProvider>
-					<MemoryRouter initialEntries={["/workspaces"]}>
-						<SectionSwitcher
-							adminPermissions={{}}
-							canCreateChat
-							proxyContextValue={{
-								latenciesLoaded: true,
-								proxy: {
-									preferredPathAppURL: "",
-									preferredWildcardHostname: "",
-									proxy: MockPrimaryWorkspaceProxy,
-								},
-								isFetched: true,
-								isLoading: false,
-								proxyLatencies: MockProxyLatencies,
-								proxies: MockWorkspaceProxies,
-								setProxy,
-								clearProxy: vi.fn(),
-								refetchProxyLatencies,
-							}}
-						/>
-					</MemoryRouter>
-				</TooltipProvider>
-			</AppearanceProvider>,
-		);
+		const { setProxy, refetchProxyLatencies } = renderProxySwitcher();
 
 		await user.click(screen.getByRole("button", { name: "Workspaces" }));
 		await screen.findByRole("menu");

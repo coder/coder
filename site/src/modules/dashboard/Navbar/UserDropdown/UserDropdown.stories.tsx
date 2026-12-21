@@ -30,6 +30,7 @@ import {
 	MockUserOrganizationsAISpendStatus,
 	MockUserOwner,
 } from "#/testHelpers/entities";
+import { pixelWithPhone } from "#/testHelpers/pixel";
 import { withDashboardProvider } from "#/testHelpers/storybook";
 import { UserDropdown } from "./UserDropdown";
 
@@ -667,5 +668,13 @@ export const NavbarSurvivesEmptyLicenseList: Story = {
 	},
 	play: async ({ canvasElement }) => {
 		await openDropdown(canvasElement);
+	},
+};
+
+export const MobileAvatar: Story = {
+	args: { avatarSize: "sm" },
+	parameters: {
+		viewport: { defaultViewport: "shortMobile256" },
+		pixel: { matrix: pixelWithPhone },
 	},
 };

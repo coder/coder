@@ -143,3 +143,12 @@ export const IconButtonSubtle: Story = {
 		children: <PlusIcon />,
 	},
 };
+
+export const IconButtonSubtleMedium: Story = {
+	args: {
+		variant: "subtle",
+		size: "icon-md",
+		"aria-label": "Add item",
+		children: <PlusIcon />,
+	},
+};

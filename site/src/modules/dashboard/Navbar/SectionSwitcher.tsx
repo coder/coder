@@ -67,7 +67,7 @@ export const SectionSwitcher: React.FC<SectionSwitcherProps> = ({
 				<Button
 					variant="subtle"
 					size="sm"
-					className="min-w-0 px-1.5 text-sm text-content-primary"
+					className="min-w-0 gap-1 px-1.5 text-sm font-medium text-content-primary"
 				>
 					{section}
 					<ChevronDownIcon
@@ -187,7 +187,8 @@ const WorkspaceProxySection: React.FC<WorkspaceProxySectionProps> = ({
 		return null;
 	}
 
-	const selectedLatency = proxyContextValue.proxyLatencies[selectedProxy.id];
+	const selectedLatencyMS =
+		proxyContextValue.proxyLatencies[selectedProxy.id]?.latencyMS;
 
 	return (
 		<>
@@ -202,23 +203,20 @@ const WorkspaceProxySection: React.FC<WorkspaceProxySectionProps> = ({
 				}}
 			>
 				<button type="button" className="flex w-full items-center gap-2">
-					<span className="flex-1 text-left">Workspace proxy</span>
+					<span className="flex-1 text-left" aria-hidden="true">
+						Workspace proxy
+					</span>
 					<span className="sr-only">
-						Latency for {selectedProxy.display_name || selectedProxy.name}
+						Workspace proxy. Latency for{" "}
+						{selectedProxy.display_name || selectedProxy.name}:{" "}
+						{selectedLatencyMS
+							? `${selectedLatencyMS.toFixed(0)} milliseconds`
+							: "latency not available"}
 					</span>
-					<span className="flex items-center gap-1">
-						<span
-							className={getLatencyColor(selectedLatency?.latencyMS, "icon")}
-						>
-							<RadioIcon aria-hidden="true" className="size-4" />
-						</span>
-						<Latency
-							className={
-								selectedLatency?.latencyMS ? "text-content-primary" : undefined
-							}
-							latency={selectedLatency?.latencyMS}
-						/>
-					</span>
+					<RadioIcon
+						aria-hidden="true"
+						className={cn("size-4", getLatencyColor(selectedLatencyMS, "icon"))}
+					/>
 					<ChevronRightIcon
 						aria-hidden="true"
 						className={cn(
