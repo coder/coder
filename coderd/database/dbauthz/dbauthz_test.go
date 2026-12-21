@@ -482,6 +482,56 @@ func TestUpdateChatModelConfigACLByIDAuthorization(t *testing.T) {
 	}
 }
 
+func TestUpdateRoles(t *testing.T) {
+	t.Parallel()
+
+	db, _ := dbtestutil.NewDB(t)
+	q := dbauthz.New(db, rbac.NewAuthorizer(prometheus.NewRegistry()), slog.Make(), rbactest.AccessControlStorePointer())
+	org := dbgen.Organization(t, db, database.Organization{})
+	ownerID := uuid.New()
+	owner := rbac.Subject{
+		ID:    ownerID.String(),
+		Roles: rbac.RoleIdentifiers{rbac.RoleOwner()},
+		Scope: rbac.ScopeAll,
+	}
+	ctx := dbauthz.As(t.Context(), owner)
+	for _, tc := range []struct {
+		name   string
+		ctx    context.Context
+		userID uuid.UUID
+		deny   bool
+	}{
+		{"OwnerSelf", ctx, ownerID, true},
+		{"OwnerOther", ctx, uuid.New(), false},
+		{"System", dbauthz.AsSystemRestricted(ctx), uuid.New(), false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			user := dbgen.User(t, db, database.User{ID: tc.userID})
+			dbgen.OrganizationMember(t, db, database.OrganizationMember{OrganizationID: org.ID, UserID: user.ID})
+			updated, siteErr := q.UpdateUserRoles(tc.ctx, database.UpdateUserRolesParams{
+				ID:           user.ID,
+				GrantedRoles: []string{codersdk.RoleUserAdmin},
+			})
+			member, orgErr := q.UpdateMemberRoles(tc.ctx, database.UpdateMemberRolesParams{
+				OrgID:        org.ID,
+				UserID:       user.ID,
+				GrantedRoles: []string{codersdk.RoleOrganizationAdmin},
+			})
+			if tc.deny {
+				require.ErrorAs(t, siteErr, &dbauthz.NotAuthorizedError{})
+				require.ErrorAs(t, orgErr, &dbauthz.NotAuthorizedError{})
+				return
+			}
+			require.NoError(t, siteErr)
+			require.Contains(t, updated.RBACRoles, codersdk.RoleUserAdmin)
+			require.NoError(t, orgErr)
+			require.Contains(t, member.Roles, codersdk.RoleOrganizationAdmin)
+		})
+	}
+}
+
 // TestDBAuthzRecursive is a simple test to search for infinite recursion
 // bugs. It isn't perfect, and only catches a subset of the possible bugs
 // as only the first db call will be made. But it is better than nothing.
