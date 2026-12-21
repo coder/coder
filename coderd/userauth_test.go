@@ -3212,6 +3212,39 @@ func TestUserForgotPassword(t *testing.T) {
 		require.Empty(t, notifyEnq.Sent())
 	})
 
+	t.Run("UnknownEmailDoesTheSameBackgroundWork", func(t *testing.T) {
+		t.Parallel()
+
+		db, ps := dbtestutil.NewDB(t)
+		store := newBlockingPasscodeStore(db)
+		auditor := audit.NewMock()
+		notifyEnq := &notificationstest.FakeEnqueuer{}
+		client, _, api := coderdtest.NewWithAPI(t, &coderdtest.Options{
+			Database:              store,
+			Pubsub:                ps,
+			Auditor:               auditor,
+			NotificationsEnqueuer: notifyEnq,
+		})
+		_ = coderdtest.CreateFirstUser(t, client)
+		notifyEnq.Clear()
+		auditor.ResetLogs()
+
+		ctx := testutil.Context(t, testutil.WaitLong)
+		err := client.RequestOneTimePasscode(ctx, codersdk.RequestOneTimePasscodeRequest{Email: "nobody@coder.com"})
+		require.NoError(t, err)
+
+		// The passcode write is only reached after the hash, so an unknown
+		// address pays for the hash like a registered one.
+		testutil.TryReceive(ctx, t, store.started)
+		close(store.release)
+
+		closed := make(chan error, 1)
+		go func() { closed <- api.Close() }()
+		require.NoError(t, testutil.TryReceive(ctx, t, closed))
+		require.Empty(t, passwordResetAuditLogs(auditor))
+		require.Empty(t, notifyEnq.Sent())
+	})
+
 	t.Run("CanChangePassword", func(t *testing.T) {
 		t.Parallel()
 

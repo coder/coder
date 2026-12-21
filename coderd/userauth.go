@@ -267,7 +267,6 @@ func (api *API) postRequestOneTimePasscode(rw http.ResponseWriter, r *http.Reque
 	}
 	if user.ID == uuid.Nil {
 		logger.Warn(ctx, "password reset requested for account that does not exist", slog.F("email", req.Email))
-		return
 	}
 
 	// Capture the request details now: the audit entry is written after
@@ -292,7 +291,9 @@ func (api *API) postRequestOneTimePasscode(rw http.ResponseWriter, r *http.Reque
 	api.passcodeWG.Go(func() {
 		// Store the passcode, write the audit entry, and enqueue the
 		// notification off the request path. The work may outlive the
-		// request, but not the API.
+		// request, but not the API. An unknown address starts the same
+		// work, so the hash does not slow later requests only for
+		// addresses that exist.
 		bgCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 		defer cancel()
 		stop := context.AfterFunc(api.ctx, cancel)
@@ -304,7 +305,9 @@ func (api *API) postRequestOneTimePasscode(rw http.ResponseWriter, r *http.Reque
 
 // issueOneTimePasscode stores a new one-time passcode for the user, writes
 // the audit entry for the request, and then enqueues the notification that
-// delivers the passcode. It runs after the request has been answered.
+// delivers the passcode. It runs after the request has been answered. For
+// an unknown address user is empty: the passcode is hashed and the update
+// matches no row, and nothing is audited or sent.
 func (api *API) issueOneTimePasscode(ctx context.Context, logger slog.Logger, user database.User, auditParams *audit.BackgroundAuditParams[database.User]) {
 	passcode := uuid.New()
 	passcodeExpiresAt := dbtime.Now().Add(api.OneTimePasscodeValidityPeriod)
@@ -327,6 +330,12 @@ func (api *API) issueOneTimePasscode(ctx context.Context, logger slog.Logger, us
 	}
 
 	hashedPasscode, err := storePasscode()
+	if user.ID == uuid.Nil {
+		if err != nil {
+			logger.Error(ctx, "unable to set user hashed one-time passcode", slog.Error(err))
+		}
+		return
+	}
 	if err != nil {
 		logger.Error(ctx, "unable to set user hashed one-time passcode", slog.Error(err))
 		// Still record the request, as a failed one.
