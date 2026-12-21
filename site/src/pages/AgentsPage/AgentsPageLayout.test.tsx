@@ -1,5 +1,5 @@
 import { composeStories } from "@storybook/react-vite";
-import { act, screen, waitFor } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import {
 	type InfiniteData,
@@ -224,7 +224,12 @@ it("opens automations from mobile actions and returns to the filtered chat list"
 	await waitFor(() =>
 		expect(router.state.location.pathname).toBe("/agents/automations/new"),
 	);
-	await user.click(screen.getByRole("link", { name: "Automations" }));
+	// The sidebar also has an Automations link, so scope to the page's mobile back link.
+	await user.click(
+		await within(screen.getByTestId("agents-main-panel")).findByRole("link", {
+			name: "Automations",
+		}),
+	);
 	await waitFor(() =>
 		expect(router.state.location.pathname).toBe("/agents/automations"),
 	);
