@@ -11,7 +11,8 @@ import type { LiveStatusModel } from "./liveStatusModel";
 import { BlockList, type BlockListProps } from "./MessageBlocks";
 import { shouldShowGenericThinking } from "./streamingActivity";
 
-const LiveActivitySlot: React.FC<{ interrupting: boolean }> = ({
+/** The live turn's generic activity row: Thinking, or Interrupting. */
+export const LiveActivitySlot: React.FC<{ interrupting: boolean }> = ({
 	interrupting,
 }) => (
 	<div
