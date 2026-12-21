@@ -523,7 +523,8 @@ export const AIModelEffectivePriceSources: AIModelEffectivePriceSource[] = [
  * Prices are integer micro-units per million tokens, so 1000000 is $1.00 per
  * million tokens. A nil price means the price is not known, which the cost
  * calculation treats the same as zero. Distinguish that from an explicit 0,
- * which declares the model free of charge.
+ * which declares the model free of charge. A nil cache_write_1h_price instead
+ * uses cache_write_price.
  */
 export interface AIModelPrice {
 	readonly provider: string;
@@ -532,6 +533,7 @@ export interface AIModelPrice {
 	readonly output_price: number | null;
 	readonly cache_read_price: number | null;
 	readonly cache_write_price: number | null;
+	readonly cache_write_1h_price: number | null;
 	/**
 	 * Long-context prices, sorted by threshold_tokens.
 	 */
@@ -558,12 +560,18 @@ export interface AIModelPriceTier {
 	readonly output_price: number | null;
 	readonly cache_read_price: number | null;
 	readonly cache_write_price: number | null;
+	/**
+	 * When nil, falls back to the cache write price that applies to the
+	 * tier, not to the base cache_write_1h_price.
+	 */
+	readonly cache_write_1h_price: number | null;
 }
 
 // From codersdk/aimodelprices.go
 /**
  * AIModelPriceUpsert is one model's prices in an upsert request. It carries
- * only the writable fields of AIModelPrice. Omitting tiers clears them.
+ * only the writable fields of AIModelPrice. Omitting cache_write_1h_price or
+ * tiers clears them.
  */
 export interface AIModelPriceUpsert {
 	readonly provider: string;
@@ -572,6 +580,7 @@ export interface AIModelPriceUpsert {
 	readonly output_price: number | null;
 	readonly cache_read_price: number | null;
 	readonly cache_write_price: number | null;
+	readonly cache_write_1h_price?: number;
 	readonly tiers?: readonly AIModelPriceTier[];
 }
 

@@ -1585,6 +1585,7 @@ title: Schemas
 ```json
 {
   "cache_read_price": 0,
+  "cache_write_1h_price": 0,
   "cache_write_price": 0,
   "created_at": "2019-08-24T14:15:22Z",
   "input_price": 0,
@@ -1595,6 +1596,7 @@ title: Schemas
   "tiers": [
     {
       "cache_read_price": 0,
+      "cache_write_1h_price": 0,
       "cache_write_price": 0,
       "input_price": 0,
       "output_price": 0,
@@ -1607,18 +1609,19 @@ title: Schemas
 
 ### Properties
 
-| Name                | Type                                                            | Required | Restrictions | Description                                      |
-|---------------------|-----------------------------------------------------------------|----------|--------------|--------------------------------------------------|
-| `cache_read_price`  | integer                                                         | false    |              |                                                  |
-| `cache_write_price` | integer                                                         | false    |              |                                                  |
-| `created_at`        | string                                                          | false    |              |                                                  |
-| `input_price`       | integer                                                         | false    |              |                                                  |
-| `model`             | string                                                          | false    |              |                                                  |
-| `output_price`      | integer                                                         | false    |              |                                                  |
-| `provider`          | string                                                          | false    |              |                                                  |
-| `source`            | [codersdk.AIModelPriceSource](#codersdkaimodelpricesource)      | false    |              |                                                  |
-| `tiers`             | array of [codersdk.AIModelPriceTier](#codersdkaimodelpricetier) | false    |              | Long-context prices, sorted by threshold_tokens. |
-| `updated_at`        | string                                                          | false    |              |                                                  |
+| Name                   | Type                                                            | Required | Restrictions | Description                                      |
+|------------------------|-----------------------------------------------------------------|----------|--------------|--------------------------------------------------|
+| `cache_read_price`     | integer                                                         | false    |              |                                                  |
+| `cache_write_1h_price` | integer                                                         | false    |              |                                                  |
+| `cache_write_price`    | integer                                                         | false    |              |                                                  |
+| `created_at`           | string                                                          | false    |              |                                                  |
+| `input_price`          | integer                                                         | false    |              |                                                  |
+| `model`                | string                                                          | false    |              |                                                  |
+| `output_price`         | integer                                                         | false    |              |                                                  |
+| `provider`             | string                                                          | false    |              |                                                  |
+| `source`               | [codersdk.AIModelPriceSource](#codersdkaimodelpricesource)      | false    |              |                                                  |
+| `tiers`                | array of [codersdk.AIModelPriceTier](#codersdkaimodelpricetier) | false    |              | Long-context prices, sorted by threshold_tokens. |
+| `updated_at`           | string                                                          | false    |              |                                                  |
 
 ## codersdk.AIModelPriceSource
 
@@ -1639,6 +1642,7 @@ title: Schemas
 ```json
 {
   "cache_read_price": 0,
+  "cache_write_1h_price": 0,
   "cache_write_price": 0,
   "input_price": 0,
   "output_price": 0,
@@ -1648,19 +1652,21 @@ title: Schemas
 
 ### Properties
 
-| Name                | Type    | Required | Restrictions | Description |
-|---------------------|---------|----------|--------------|-------------|
-| `cache_read_price`  | integer | false    |              |             |
-| `cache_write_price` | integer | false    |              |             |
-| `input_price`       | integer | false    |              |             |
-| `output_price`      | integer | false    |              |             |
-| `threshold_tokens`  | integer | false    |              |             |
+| Name                   | Type    | Required | Restrictions | Description                                                                                                   |
+|------------------------|---------|----------|--------------|---------------------------------------------------------------------------------------------------------------|
+| `cache_read_price`     | integer | false    |              |                                                                                                               |
+| `cache_write_1h_price` | integer | false    |              | When nil, falls back to the cache write price that applies to the tier, not to the base cache_write_1h_price. |
+| `cache_write_price`    | integer | false    |              |                                                                                                               |
+| `input_price`          | integer | false    |              |                                                                                                               |
+| `output_price`         | integer | false    |              |                                                                                                               |
+| `threshold_tokens`     | integer | false    |              |                                                                                                               |
 
 ## codersdk.AIModelPriceUpsert
 
 ```json
 {
   "cache_read_price": 0,
+  "cache_write_1h_price": 0,
   "cache_write_price": 0,
   "input_price": 0,
   "model": "string",
@@ -1669,6 +1675,7 @@ title: Schemas
   "tiers": [
     {
       "cache_read_price": 0,
+      "cache_write_1h_price": 0,
       "cache_write_price": 0,
       "input_price": 0,
       "output_price": 0,
@@ -1680,15 +1687,16 @@ title: Schemas
 
 ### Properties
 
-| Name                | Type                                                            | Required | Restrictions | Description |
-|---------------------|-----------------------------------------------------------------|----------|--------------|-------------|
-| `cache_read_price`  | integer                                                         | false    |              |             |
-| `cache_write_price` | integer                                                         | false    |              |             |
-| `input_price`       | integer                                                         | false    |              |             |
-| `model`             | string                                                          | false    |              |             |
-| `output_price`      | integer                                                         | false    |              |             |
-| `provider`          | string                                                          | false    |              |             |
-| `tiers`             | array of [codersdk.AIModelPriceTier](#codersdkaimodelpricetier) | false    |              |             |
+| Name                   | Type                                                            | Required | Restrictions | Description |
+|------------------------|-----------------------------------------------------------------|----------|--------------|-------------|
+| `cache_read_price`     | integer                                                         | false    |              |             |
+| `cache_write_1h_price` | integer                                                         | false    |              |             |
+| `cache_write_price`    | integer                                                         | false    |              |             |
+| `input_price`          | integer                                                         | false    |              |             |
+| `model`                | string                                                          | false    |              |             |
+| `output_price`         | integer                                                         | false    |              |             |
+| `provider`             | string                                                          | false    |              |             |
+| `tiers`                | array of [codersdk.AIModelPriceTier](#codersdkaimodelpricetier) | false    |              |             |
 
 ## codersdk.AIModelProvider
 
@@ -19487,6 +19495,7 @@ Deprecated: use `shareable_workspace_owners` instead|
   "prices": [
     {
       "cache_read_price": 0,
+      "cache_write_1h_price": 0,
       "cache_write_price": 0,
       "input_price": 0,
       "model": "string",
@@ -19495,6 +19504,7 @@ Deprecated: use `shareable_workspace_owners` instead|
       "tiers": [
         {
           "cache_read_price": 0,
+          "cache_write_1h_price": 0,
           "cache_write_price": 0,
           "input_price": 0,
           "output_price": 0,
