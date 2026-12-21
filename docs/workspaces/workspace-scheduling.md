@@ -122,7 +122,7 @@ If an automatic build set the deadline or Coder has no record of the change, the
 
 If activity extended the deadline, the tooltip lists up to three distinct activity names and counts any others.
 For example, the tooltip might say, "VS Code, Cursor, SSH, and 2 more extended this deadline 2&nbsp;minutes ago."
-The list describes that extension, not all open sessions.
+The list shows what activity last bumped the deadline, not necessarily all open connections.
 Several connections can share one name, such as **SSH**.
 
 - **Open connection** means Coder detected a connection without a named session.
