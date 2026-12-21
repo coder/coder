@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -14,14 +15,19 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
+	"github.com/prometheus/common/expfmt"
+	"github.com/prometheus/common/model"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"cdr.dev/slog/v3/sloggers/slogtest"
 	"github.com/coder/coder/v2/cli/clitest"
 	"github.com/coder/coder/v2/coderd/coderdtest"
+	"github.com/coder/coder/v2/coderd/httpapi"
 	"github.com/coder/coder/v2/codersdk"
 	"github.com/coder/coder/v2/scaletest/loadtestutil"
 	"github.com/coder/coder/v2/testutil"
+	"github.com/coder/websocket"
 )
 
 func TestScaleTestCreateWorkspaces(t *testing.T) {
@@ -264,6 +270,111 @@ func TestScaleTestWorkspaceTraffic(t *testing.T) {
 	clitest.SetupConfig(t, client, root)
 	err := inv.WithContext(ctx).Run()
 	require.ErrorContains(t, err, "no scaletest workspaces exist")
+}
+
+// Each app sends one fixed payload and stays connected while we scrape.
+func newTrafficAppServer(t *testing.T) *httptest.Server {
+	t.Helper()
+	mux := http.NewServeMux()
+	mux.HandleFunc("/api/v2/users/me", func(w http.ResponseWriter, r *http.Request) {
+		httpapi.Write(r.Context(), w, http.StatusOK, codersdk.User{Roles: []codersdk.SlimRole{{Name: "owner"}}})
+	})
+	mux.HandleFunc("/api/v2/workspaces", func(w http.ResponseWriter, r *http.Request) {
+		var page codersdk.WorkspacesResponse
+		if r.URL.Query().Get("offset") == "" {
+			for _, name := range []string{"scaletest-a", "scaletest-b"} {
+				agent := codersdk.WorkspaceAgent{ID: uuid.New(), Name: "main", Apps: []codersdk.WorkspaceApp{{Slug: "test"}}}
+				ws := codersdk.Workspace{ID: uuid.New(), OwnerName: "alice", Name: name}
+				ws.LatestBuild.Resources = []codersdk.WorkspaceResource{{Agents: []codersdk.WorkspaceAgent{agent}}}
+				page.Workspaces = append(page.Workspaces, ws)
+			}
+		}
+		httpapi.Write(r.Context(), w, http.StatusOK, page)
+	})
+	for _, path := range []string{"/api/v2/deployment/config", "/api/v2/applications/host"} {
+		mux.HandleFunc(path, func(w http.ResponseWriter, r *http.Request) {
+			httpapi.Write(r.Context(), w, http.StatusOK, struct{}{})
+		})
+	}
+	mux.HandleFunc("/@alice/{workspace}/apps/test/", func(w http.ResponseWriter, r *http.Request) {
+		conn, err := websocket.Accept(w, r, nil)
+		if err != nil {
+			return
+		}
+		nc := websocket.NetConn(r.Context(), conn, websocket.MessageBinary)
+		defer nc.Close()
+		if _, err := io.WriteString(nc, "abc"); err == nil {
+			_, _ = io.Copy(io.Discard, nc)
+		}
+	})
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+func TestScaleTestWorkspaceTraffic_Metrics(t *testing.T) {
+	t.Parallel()
+
+	srv := newTrafficAppServer(t)
+	u, err := url.Parse(srv.URL)
+	require.NoError(t, err)
+	client := codersdk.New(u, codersdk.WithSessionToken("test"))
+
+	const reads = "coderd_scaletest_bytes_read_total"
+	for _, tc := range []struct {
+		name string
+		args []string
+		want model.Vector
+	}{
+		{
+			name: "Aggregate",
+			want: model.Vector{{Metric: model.Metric{model.MetricNameLabel: reads}, Value: 6}},
+		},
+		{
+			name: "PerWorkspace",
+			args: []string{"--per-workspace-metrics"},
+			want: model.Vector{
+				{Metric: model.Metric{model.MetricNameLabel: reads, "username": "alice", "workspace_name": "scaletest-a", "agent_name": "main"}, Value: 3},
+				{Metric: model.Metric{model.MetricNameLabel: reads, "username": "alice", "workspace_name": "scaletest-b", "agent_name": "main"}, Value: 3},
+			},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := testutil.Context(t, testutil.WaitMedium)
+			addr := fmt.Sprintf("127.0.0.1:%d", testutil.RandomPort(t))
+			args := []string{
+				"exp", "scaletest", "workspace-traffic", "--app", "test", "--concurrency", "2",
+				"--scaletest-prometheus-address", addr, "--scaletest-prometheus-wait", "0s",
+			}
+			inv, root := clitest.New(t, append(args, tc.args...)...)
+			clitest.SetupConfig(t, client, root)
+			waiter := clitest.StartWithWaiter(t, inv.WithContext(ctx))
+			defer waiter.Cancel()
+
+			// Scrape duration is reported on the following scrape.
+			require.EventuallyWithT(t, func(c *assert.CollectT) {
+				req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+addr+"/metrics", nil)
+				require.NoError(c, err)
+				resp, err := srv.Client().Do(req)
+				require.NoError(c, err)
+				defer resp.Body.Close()
+				parser := expfmt.NewTextParser(model.UTF8Validation)
+				metrics, err := parser.TextToMetricFamilies(resp.Body)
+				require.NoError(c, err)
+				for _, name := range []string{"go_goroutines", "coderd_scaletest_log_buffer_bytes", "coderd_scaletest_log_discarded_bytes_total"} {
+					require.NotEmpty(c, metrics[name].GetMetric(), name)
+				}
+				scrapes := metrics["coderd_scaletest_scrape_duration_seconds"].GetMetric()
+				require.Len(c, scrapes, 1)
+				require.Positive(c, scrapes[0].GetHistogram().GetSampleCount())
+				require.Contains(c, metrics, reads)
+				got, err := expfmt.ExtractSamples(&expfmt.DecodeOptions{}, metrics[reads])
+				require.NoError(c, err)
+				require.ElementsMatch(c, tc.want, got)
+			}, testutil.WaitShort, testutil.IntervalFast)
+		})
+	}
 }
 
 func TestScaleTestWorkspaceTraffic_PprofPortInUse(t *testing.T) {
