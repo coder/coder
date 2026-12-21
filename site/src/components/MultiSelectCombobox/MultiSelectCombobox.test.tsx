@@ -79,13 +79,17 @@ it.each(["{Backspace}", "{Delete}"])(
 it.each([
 	[`Remove ${mockFirstOption.label}`, [mockSecondOption]],
 	["Clear all", []],
-])("moves focus to the input after Enter on %s", async (name, expected) => {
-	const user = userEvent.setup();
-	const onChange = renderWithChips();
+])(
+	"moves focus to the input and adds no option back when Enter is held on %s",
+	async (name, expected) => {
+		const user = userEvent.setup();
+		const onChange = renderWithChips();
 
-	screen.getByRole("button", { name }).focus();
-	await user.keyboard("{Enter}");
+		screen.getByRole("button", { name }).focus();
+		// Auto-repeated keydowns land on the input once focus moves there.
+		await user.keyboard("{Enter>3/}");
 
-	expect(onChange).toHaveBeenLastCalledWith(expected);
-	expect(screen.getByRole("combobox")).toHaveFocus();
-});
+		expect(onChange).toHaveBeenLastCalledWith(expected);
+		expect(screen.getByRole("combobox")).toHaveFocus();
+	},
+);
