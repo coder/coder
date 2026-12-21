@@ -354,9 +354,8 @@ export const MultiSelectCombobox: React.FC<MultiSelectComboboxProps> = ({
 											"focus-visible:ring-2 focus-visible:ring-content-link focus-visible:ml-2.5 focus-visible:pl-0 cursor-pointer",
 											(disabled || option.fixed) && "hidden",
 										)}
-										// cmdk prevents the default of Enter, so Enter never fires a native
-										// click, and the wrapper's click handler never refocuses the input
-										// after this button unmounts.
+										// cmdk prevents the default of Enter, so no click reaches the
+										// wrapper's refocus handler; refocus before this button unmounts.
 										onKeyDown={(e) => {
 											if (e.key === "Enter") {
 												inputRef.current?.focus();
@@ -418,9 +417,8 @@ export const MultiSelectCombobox: React.FC<MultiSelectComboboxProps> = ({
 								setSelected(fixedOptions);
 								onChange?.(fixedOptions);
 							}}
-							// cmdk prevents the default of Enter, so Enter never fires a native
-							// click, and the wrapper's click handler never refocuses the input
-							// after this button hides.
+							// cmdk prevents the default of Enter, so no click reaches the
+							// wrapper's refocus handler; refocus before this button hides.
 							onKeyDown={(e) => {
 								if (e.key === "Enter") {
 									inputRef.current?.focus();
