@@ -871,6 +871,11 @@ type sqlcQuerier interface {
 	// "now". xmax is the next xid to be assigned. A cursor past xmax comes from
 	// another cluster, for example before a restore from a dump.
 	GetMCPServerProducerEventsHead(ctx context.Context) (GetMCPServerProducerEventsHeadRow, error)
+	// The age in seconds of the oldest committed event of a type that readers
+	// cannot see yet, because a transaction older than its own is still open.
+	// 0 when no event waits. A value that grows means a long transaction
+	// holds back delivery.
+	GetMCPServerProducerEventsPendingAge(ctx context.Context, eventType string) (float64, error)
 	// The rows of GetMCPServerProducerEventsAfter whose workspace the caller can
 	// read, after the optional filters: resource_id (the nil UUID matches every
 	// workspace) and data_match, a JSON object that the payload must contain.

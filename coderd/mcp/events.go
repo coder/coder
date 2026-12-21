@@ -296,7 +296,8 @@ func InvalidEventArguments(format string, args ...any) error {
 // must have been created with WithEvents so that it advertises the
 // extension. reqCtx is the HTTP request context, which carries the
 // caller's authorization; the SDK does not pass it to custom methods.
-func (s *Server) RegisterEvents(reqCtx context.Context, src EventSource) error {
+// metrics may be nil.
+func (s *Server) RegisterEvents(reqCtx context.Context, src EventSource, metrics *EventMetrics) error {
 	if !s.eventsEnabled {
 		return xerrors.New("server was not created with WithEvents")
 	}
@@ -310,8 +311,18 @@ func (s *Server) RegisterEvents(reqCtx context.Context, src EventSource) error {
 			}),
 		mcp.AddReceivingCustomMethod(s.mcpServer, "events/poll",
 			func(_ context.Context, _ *mcp.ServerSession, p *eventsPollParams) (*eventsPollResult, error) {
+				start := time.Now()
 				res, err := pollEvents(reqCtx, src, p)
-				return res, s.wireError(reqCtx, err)
+				err = s.wireError(reqCtx, err)
+				if p != nil && knownEventType(p.Name) {
+					metrics.observePoll(p.Name, time.Since(start), err)
+					if res != nil {
+						for _, e := range res.Events {
+							metrics.observeDelivery(e.Name, start.Sub(e.Timestamp))
+						}
+					}
+				}
+				return res, err
 			}),
 	)
 }

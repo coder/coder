@@ -43,8 +43,12 @@ var scanDirs = []string{
 // coderd/aibridged and registered by the CLI through a prefixed registerer, a
 // chain the resolver does not follow, so scanning it would publish a name
 // without its coder_ai_gateway_ prefix. Its metric is documented statically.
+// The MCP Server Producer Events metrics exist only behind a hidden
+// experiment, so they are not published until the experiment is.
 var excludeDirs = []string{
 	"aibridge/keypool",
+	"coderd/mcp/events_metrics.go",
+	"coderd/mcp/events_stall.go",
 	"enterprise/scaletest/agentfake",
 }
 

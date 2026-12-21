@@ -2501,6 +2501,10 @@ func (s *MethodTestSuite) TestChats() {
 		dbm.EXPECT().GetMCPServerProducerEventsHead(gomock.Any()).Return(row, nil).AnyTimes()
 		check.Args().Asserts(rbac.ResourceSystem, policy.ActionRead).Returns(row)
 	}))
+	s.Run("GetMCPServerProducerEventsPendingAge", s.Mocked(func(dbm *dbmock.MockStore, _ *gofakeit.Faker, check *expects) {
+		dbm.EXPECT().GetMCPServerProducerEventsPendingAge(gomock.Any(), "workspace.build.completed").Return(float64(3), nil).AnyTimes()
+		check.Args("workspace.build.completed").Asserts(rbac.ResourceSystem, policy.ActionRead).Returns(float64(3))
+	}))
 	s.Run("GetMCPServerProducerEventsAfter", s.Mocked(func(dbm *dbmock.MockStore, _ *gofakeit.Faker, check *expects) {
 		arg := database.GetMCPServerProducerEventsAfterParams{EventType: "workspace.build.completed", LimitCount: 10}
 		dbm.EXPECT().GetMCPServerProducerEventsAfter(gomock.Any(), arg).Return([]database.MCPServerProducerEvent{}, nil).AnyTimes()

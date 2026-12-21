@@ -142,3 +142,16 @@ WHERE id IN (
     ORDER BY id
     LIMIT @limit_count::int
 );
+
+-- name: GetMCPServerProducerEventsPendingAge :one
+-- The age in seconds of the oldest committed event of a type that readers
+-- cannot see yet, because a transaction older than its own is still open.
+-- 0 when no event waits. A value that grows means a long transaction
+-- holds back delivery.
+SELECT
+    COALESCE(EXTRACT(EPOCH FROM (now() - MIN(created_at))), 0)::float8 AS pending_age_seconds
+FROM
+    mcp_server_producer_events
+WHERE
+    event_type = @event_type
+    AND xid >= pg_snapshot_xmin(pg_current_snapshot())::text::bigint;
