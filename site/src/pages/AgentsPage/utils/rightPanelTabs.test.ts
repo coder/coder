@@ -24,6 +24,7 @@ import {
 	visibleSingletonTabsStorageKeyPrefix,
 } from "./rightPanelTabStorage";
 import {
+	openPreviewTab,
 	type UserRightPanelTab,
 	validateUserRightPanelTabs,
 } from "./rightPanelTabs";
@@ -47,6 +48,46 @@ const mockPreviewTab: Extract<UserRightPanelTab, { kind: "preview" }> = {
 	agentName: MockWorkspaceAgent.name,
 	slug: "preview--0123abcd",
 };
+
+describe("openPreviewTab", () => {
+	it("does not reuse a tab from another workspace with the same agent and URL", () => {
+		const mockStaleTab = {
+			...mockPreviewTab,
+			id: "stale",
+			workspaceId: "old-workspace",
+		};
+		const state = openPreviewTab(
+			{
+				userRightPanelTabs: [mockStaleTab],
+				sidebarTabId: mockStaleTab.id,
+				previewReloadCounts: {},
+			},
+			mockPreviewTab,
+			{ activate: true },
+		);
+
+		expect(state.userRightPanelTabs).toEqual([mockStaleTab, mockPreviewTab]);
+		expect(state.sidebarTabId).toBe(mockPreviewTab.id);
+	});
+
+	it("reloads and relabels an unselected preview without selecting it", () => {
+		const state = openPreviewTab(
+			{
+				userRightPanelTabs: [mockPreviewTab],
+				sidebarTabId: "git",
+				previewReloadCounts: { [mockPreviewTab.id]: 1 },
+			},
+			{ ...mockPreviewTab, id: "new", label: "Updated" },
+			{ activate: false },
+		);
+
+		expect(state.sidebarTabId).toBe("git");
+		expect(state.userRightPanelTabs).toEqual([
+			{ ...mockPreviewTab, label: "Updated" },
+		]);
+		expect(state.previewReloadCounts[mockPreviewTab.id]).toBe(2);
+	});
+});
 
 describe("right-panel tab validation", () => {
 	const tabs: UserRightPanelTab[] = [

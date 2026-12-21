@@ -3,7 +3,6 @@ import { useMutation, useQuery, useQueryClient } from "react-query";
 import { useNavigate } from "react-router";
 import { getErrorDetail, getErrorMessage } from "#/api/errors";
 import { createTrialLicense, licenses } from "#/api/queries/licenses";
-import { Link } from "#/components/Link/Link";
 import {
 	SettingsHeader,
 	SettingsHeaderDescription,
@@ -54,18 +53,9 @@ const PremiumPage: React.FC = () => {
 					For enterprises ready to achieve world-class security, scalability,
 					and developer experience.{" "}
 					<SettingsHeaderDocsLink href={docs(DATABASE_DOCS_LINK)}>
-						Review Coder system requirements
+						Review database requirements
 					</SettingsHeaderDocsLink>
 				</SettingsHeaderDescription>
-				<Link
-					href="https://coder.com/pricing#compare"
-					target="_blank"
-					rel="noreferrer"
-					size="sm"
-					className="w-fit"
-				>
-					Learn more
-				</Link>
 			</SettingsHeader>
 
 			<PremiumPageView

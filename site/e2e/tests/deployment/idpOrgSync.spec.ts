@@ -160,7 +160,6 @@ test.describe("IdP organization sync", () => {
 		await expect(orgSelector).toBeAttached();
 		await expect(orgSelector).toBeVisible();
 		await orgSelector.click();
-		await page.waitForTimeout(1000);
 
 		const option = page.getByRole("option", { name: orgName });
 		await expect(option).toBeAttached({ timeout: 30000 });

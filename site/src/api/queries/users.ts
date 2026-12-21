@@ -7,7 +7,6 @@ import type {
 import { API } from "#/api/api";
 import { isApiError } from "#/api/errors";
 import type {
-	AuthorizationRequest,
 	GenerateAPIKeyResponse,
 	GetUsersResponse,
 	MinimalUser,
@@ -31,7 +30,6 @@ import {
 } from "#/hooks/useEmbeddedMetadata";
 import type { UsePaginatedQueryOptions } from "#/hooks/usePaginatedQuery";
 import { prepareQuery } from "#/utils/filters";
-import { getAuthorizationKey } from "./authCheck";
 import { invalidateGroupMembersAISpend } from "./groups";
 import { cachedQuery } from "./util";
 
@@ -279,43 +277,6 @@ export const hasFirstUser = (userMetadata: MetadataState<User>) => {
 	});
 };
 
-export const login = (
-	authorization: AuthorizationRequest,
-	queryClient: QueryClient,
-) => {
-	return {
-		mutationFn: async (credentials: { email: string; password: string }) =>
-			loginFn({ ...credentials, authorization }),
-		onSuccess: async (data: Awaited<ReturnType<typeof loginFn>>) => {
-			queryClient.setQueryData(meKey, data.user);
-			queryClient.setQueryData(
-				getAuthorizationKey(authorization),
-				data.permissions,
-			);
-		},
-	};
-};
-
-const loginFn = async ({
-	email,
-	password,
-	authorization,
-}: {
-	email: string;
-	password: string;
-	authorization: AuthorizationRequest;
-}) => {
-	await API.login(email, password);
-	const [user, permissions] = await Promise.all([
-		API.getAuthenticatedUser(),
-		API.checkAuthorization(authorization),
-	]);
-	return {
-		user,
-		permissions,
-	};
-};
-
 export const logout = (queryClient: QueryClient): MutationOptions => {
 	return {
 		mutationFn: API.logout,
@@ -455,6 +416,41 @@ export const updatePreferenceSettings = (
 			}),
 	};
 };
+
+/** A single star change, independent of the other models in the catalog. */
+export type FavoriteModelChange = { id: string; favorite: boolean };
+
+/** Applies a pending star change to a working copy of the preference. */
+export const applyFavoriteModelChange = (
+	ids: Set<string>,
+	{ id, favorite }: FavoriteModelChange,
+) => {
+	if (favorite) ids.add(id);
+	else ids.delete(id);
+};
+
+/** Serializes edits across composers because the API replaces the entire list. */
+export const updateFavoriteModels = (client: QueryClient) => ({
+	mutationKey: [...preferenceSettingsKey, "favorite-models"],
+	scope: { id: "favorite-models" },
+	mutationFn: async (change: FavoriteModelChange) => {
+		// Another device may have changed the list since the picker opened.
+		const settings = await client.fetchQuery({
+			...preferenceSettings(),
+			staleTime: 0,
+		});
+		const ids = new Set(settings.favorite_model_ids);
+		applyFavoriteModelChange(ids, change);
+		return API.updateUserPreferenceSettings({ favorite_model_ids: [...ids] });
+	},
+	onSuccess: async ({ favorite_model_ids }: UserPreferenceSettings) => {
+		client.setQueryData<UserPreferenceSettings>(
+			preferenceSettingsKey,
+			(current) => current && { ...current, favorite_model_ids },
+		);
+		await client.invalidateQueries({ queryKey: preferenceSettingsKey });
+	},
+});
 
 export const requestOneTimePassword = () => {
 	return {

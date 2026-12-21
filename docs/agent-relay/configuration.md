@@ -1,9 +1,9 @@
 ---
 title: Agent Relay configuration reference
-description: Every Agent Relay option, pool field, and Helm chart value for the beta.
+description: Every Agent Relay option, pool field, and Helm chart value.
 ---
 
-This page lists the Agent Relay options, pool fields, and Helm chart values that the beta supports.
+This page lists the Agent Relay options, pool fields, and Helm chart values.
 For a guided installation, refer to [Set up Agent Relay](./setup.md).
 
 ## Configuration sources
@@ -100,24 +100,24 @@ Refer to [Pool fields](#pool-fields) and [Agent Relay for Claude Code](./claude-
 | YAML        | <code>cursorWorkerPools</code>                      |
 | Helm        | <code>pools.cursor</code>                           |
 
-The Cursor self-hosted pools to serve.
-Each pool maps a Cursor service account API key to a Coder organization and template.
-Refer to [Pool fields](#pool-fields) and [Agent Relay for Cursor](./cursor.md).
+The Grok Build self-hosted pools to serve.
+Each pool maps a Grok Build service account API key to a Coder organization and template.
+Refer to [Pool fields](#pool-fields) and [Agent Relay for Grok Build](./cursor.md).
 
 ## Pool fields
 
 ### Fields for every pool
 
-| Field                  | Required | Description                                                                                                                                                                                                                                                                                                                                                                                           |
-|------------------------|----------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `name`                 | Yes      | A unique label for the pool in Agent Relay logs and metrics. It has no meaning to the provider.                                                                                                                                                                                                                                                                                                       |
-| `secret_env`           | Yes      | The name of the environment variable that holds the pool's secret: the environment key for Claude Code, or the service account API key for Cursor. Agent Relay doesn't start if the variable is unset or empty.                                                                                                                                                                                       |
-| `organization`         | Yes      | The name or UUID of the Coder organization whose members run sessions from this pool. The Agent Relay service account must be a member of it.                                                                                                                                                                                                                                                         |
-| `template`             | Yes      | The name or UUID of the template that the pool's workspaces build from. Each pool uses one template.                                                                                                                                                                                                                                                                                                  |
-| `template_parameters`  | No       | Fixed parameter values that Agent Relay sets on every build from this pool, as a map of parameter names to values. Use it for required or environment-specific parameters. Agent Relay doesn't log the values.                                                                                                                                                                                        |
-| `idle_release_timeout` | No       | How long a session can go without a new message after the agent finishes a turn before it's released and its workspace is deleted, as a duration such as `30m`. Defaults to `1h`. `0` turns off idle release. Claude Code needs whole minutes, up to `168h`. Cursor needs whole seconds and logs a warning at startup for values below `5m`. Agent Relay refuses to start on a number without a unit. |
-| `template_version`     | No       | A version name or UUID of `template` that every build from this pool uses, including rebuilds. Leave it unset to use the active version. Refer to [Pin a template version](#pin-a-template-version).                                                                                                                                                                                                  |
-| `reap_delay`           | No       | Overrides [`--reap-delay`](#--reap-delay) for this pool, as a duration that isn't negative, such as `10m`. Set `0s` to turn off the delay for this pool.                                                                                                                                                                                                                                              |
+| Field                  | Required | Description                                                                                                                                                                                                                                                                                                                                                                                               |
+|------------------------|----------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `name`                 | Yes      | A unique label for the pool in Agent Relay logs and metrics. It has no meaning to the provider.                                                                                                                                                                                                                                                                                                           |
+| `secret_env`           | Yes      | The name of the environment variable that holds the pool's secret: the environment key for Claude Code, or the service account API key for Grok Build. Agent Relay doesn't start if the variable is unset or empty.                                                                                                                                                                                       |
+| `organization`         | Yes      | The name or UUID of the Coder organization whose members run sessions from this pool. The Agent Relay service account must be a member of it.                                                                                                                                                                                                                                                             |
+| `template`             | Yes      | The name or UUID of the template that the pool's workspaces build from. Each pool uses one template. A UUID must name a template in the pool's `organization`.                                                                                                                                                                                                                                            |
+| `template_parameters`  | No       | Fixed parameter values that Agent Relay sets on every build from this pool, as a map of parameter names to values. Use it for required or environment-specific parameters. Agent Relay doesn't log the values.                                                                                                                                                                                            |
+| `idle_release_timeout` | No       | How long a session can go without a new message after the agent finishes a turn before it's released and its workspace is deleted, as a duration such as `30m`. Defaults to `1h`. `0` turns off idle release. Claude Code needs whole minutes, up to `168h`. Grok Build needs whole seconds and logs a warning at startup for values below `5m`. Agent Relay refuses to start on a number without a unit. |
+| `template_version`     | No       | A version name or UUID of `template` that every build from this pool uses, including rebuilds. Leave it unset to use the active version. Refer to [Pin a template version](#pin-a-template-version).                                                                                                                                                                                                      |
+| `reap_delay`           | No       | Overrides [`--reap-delay`](#--reap-delay) for this pool, as a duration that isn't negative, such as `10m`. Set `0s` to turn off the delay for this pool.                                                                                                                                                                                                                                                  |
 
 Agent Relay also accepts an inline `secret` field in place of `secret_env`.
 Set exactly one of the two.
@@ -130,13 +130,13 @@ Use `secret_env` to keep the secret out of configuration files and Helm values.
 | `claude_tag_channel_user` | No       | The Coder user who owns workspaces for Claude Tag channel sessions. Set `me` for the Agent Relay service account, or the UUID of a user in the pool's organization. When it's unset, Agent Relay rejects channel sessions. Refer to [Configure Slack for Agent Relay](./slack.md).                                                                        |
 | `dispatch_deadline`       | No       | The spawn budget, from when Anthropic issues the work order to a successful build, as a duration in whole seconds such as `5m`. Defaults to `5m`, with a minimum of `10s` and a maximum of `15m`. You can't turn it off. Agent Relay also sends it to Anthropic as the time to wait for a runner. Refer to [Build budget](./claude-code.md#build-budget). |
 
-### Cursor pool fields
+### Grok Build pool fields
 
-| Field               | Required | Description                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
-|---------------------|----------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `cursor_pool_name`  | Yes      | The pool name that workers register under in Cursor and that developers select. It's separate from `name`, which only labels the pool in Agent Relay.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
-| `repo_url`          | No       | Ties the pool to one repository, such as `https://github.com/coder/coder`. The URL path must end in `<owner>/<repo>`. Agent Relay registers the pool in Cursor with this repository, and sets `agent_relay_cursor_repo_url` to it on builds for requests that don't name a repository. The template must clone the repository and provide Git credentials before the worker starts, for example in the image or in a [script that runs before the module](./setup.md#start-the-worker-after-workspace-setup), and start the worker in the clone. Leave it unset for a pool that isn't tied to a repository. For when to set it, refer to [Source control](./cursor.md#source-control). |
-| `dispatch_deadline` | No       | The longest time from claim to a ready workspace, as a duration such as `10m`. Defaults to `10m`, with a maximum of `15m`. `0` turns off the deadline, but Agent Relay still deletes a workspace that is building after the [startup grace](#--reap-startup-grace).                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| Field               | Required | Description                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+|---------------------|----------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `cursor_pool_name`  | Yes      | The pool name that workers register under in Grok Build and that developers select. It's separate from `name`, which only labels the pool in Agent Relay.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| `repo_url`          | No       | Ties the pool to one repository, such as `https://github.com/coder/coder`. The URL path must end in `<owner>/<repo>`. Agent Relay registers the pool in Grok Build with this repository, and sets `agent_relay_cursor_repo_url` to it on builds for requests that don't name a repository. The template must clone the repository and provide Git credentials before the worker starts, for example in the image or in a [script that runs before the module](./setup.md#start-the-worker-after-workspace-setup), and start the worker in the clone. Leave it unset for a pool that isn't tied to a repository. For when to set it, refer to [Source control](./cursor.md#source-control). |
+| `dispatch_deadline` | No       | The longest time from claim to a ready workspace, as a duration such as `10m`. Defaults to `10m`, with a maximum of `15m`. `0` turns off the deadline, but Agent Relay still deletes a workspace that is building after the [startup grace](#--reap-startup-grace).                                                                                                                                                                                                                                                                                                                                                                                                                        |
 
 Agent Relay refuses to start if:
 
@@ -164,14 +164,20 @@ When a pool sets `template_version`, all of its builds use that version, includi
 Agent Relay sets these parameters on every build to carry the session's identity.
 It refuses to start if a pool's `template_parameters` uses one of them.
 
+Any user who can use the pool's template can set `agent_relay_session_id` on their own workspace, so Agent Relay doesn't trust it alone.
+Agent Relay reuses a workspace for a session only when the session's user owns it, it's in the pool's organization, and it's built from the pool's template.
+Agent Relay searches only the session user's workspaces in the pool's organization on the pool's template, so another workspace that carries the session's ID is never found and leaves no log line.
+Agent Relay checks each result again. If Coder returns a workspace outside the search, Agent Relay ignores it, logs `foreign workspace ignored`, and counts it in [`agent_relay_dispatcher_foreign_workspaces_ignored_total`](./monitoring/index.md#shared-metrics).
+After you change a pool's `template`, Agent Relay doesn't reuse workspaces built from the old template.
+
 | Provider    | Reserved names                                                                                                                                                                                                                                         |
 |-------------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | Claude Code | `agent_relay_session_id`, `agent_relay_delivery_id`, `agent_relay_pool`, `agent_relay_client_platform`, `agent_relay_claude_code_release_idle_session_min`, `agent_relay_credential`, `agent_relay_claude_code_lock_to_account`, `agent_relay_attempt` |
-| Cursor      | `agent_relay_session_id`, `agent_relay_delivery_id`, `agent_relay_pool`, `agent_relay_cursor_pool_name`, `agent_relay_cursor_repo_url`, `agent_relay_credential`, `agent_relay_cursor_idle_release_timeout`, `agent_relay_cursor_credential_kind`      |
+| Grok Build  | `agent_relay_session_id`, `agent_relay_delivery_id`, `agent_relay_pool`, `agent_relay_cursor_pool_name`, `agent_relay_cursor_repo_url`, `agent_relay_credential`, `agent_relay_cursor_idle_release_timeout`, `agent_relay_cursor_credential_kind`      |
 
-## Cursor request queue
+## Grok Build request queue
 
-These options apply to every Cursor pool.
+These options apply to every Grok Build pool.
 The Helm chart has no dedicated values for them.
 Set them with [`extraEnv`](#helm-values).
 
@@ -184,10 +190,10 @@ Set them with [`extraEnv`](#helm-values).
 | YAML        | <code>cursorRelistInterval</code>                      |
 | Default     | <code>5m0s</code>                                      |
 
-How often each Cursor pool lists pending requests.
-Agent Relay also follows Cursor's event stream, but the list is the source of truth.
-A shorter interval makes more Cursor API calls in exchange for a more current view of the queue.
-Cursor expires a stream position 5&nbsp;minutes after the list that issued it, so a longer interval still lists again when the position expires.
+How often each Grok Build pool lists pending requests.
+Agent Relay also follows Grok Build's event stream, but the list is the source of truth.
+A shorter interval makes more Grok Build API calls in exchange for a more current view of the queue.
+Grok Build expires a stream position 5&nbsp;minutes after the list that issued it, so a longer interval still lists again when the position expires.
 
 ### `--cursor-relist-jitter`
 
@@ -210,7 +216,7 @@ Set `0` to list exactly on the interval.
 | YAML        | <code>cursorAPIURL</code>                      |
 | Default     | <code>https://api.cursor.com/</code>           |
 
-The base URL of Cursor's fleet management API.
+The base URL of Grok Build's fleet management API.
 
 ## Logging
 
@@ -304,7 +310,7 @@ Must be positive.
 
 - If a build is still pending or starting after the longer of this grace and the pool's `dispatch_deadline`, the reaper deletes the workspace.
 - A workspace where the build succeeded but the worker still reports no status, or `pending`, fails after this grace.
-  In Agent Relay v0.16.0 or later, a workspace whose agent reports that startup scripts failed or timed out fails sooner, about a minute after the agent reports it.
+  A workspace whose agent reports that startup scripts failed or timed out fails sooner, about a minute after the agent reports it.
   Refer to [Start the worker after workspace setup](./setup.md#start-the-worker-after-workspace-setup).
 - A short grace can fail workspaces where the agent connects slowly or the worker starts slowly.
   Unless you run an isolated test deployment, keep the default.
@@ -336,6 +342,7 @@ A pool's `reap_delay` overrides this option.
 - If autostop could stop the workspace before the delay ends, the reaper deletes it right away.
 - A worker that never starts fails after the startup grace, so its delay might already have passed.
 - If the provider sends the session again and Agent Relay rebuilds the workspace, the delay starts over from the new build.
+  Agent Relay doesn't rebuild a Claude Code workspace that still has a start build or a delete in progress, and fails the session instead.
 - While the reaper keeps a workspace, each sweep counts a `delayed` verdict instead of `delete` or `failed`.
   When the delay passes, the next sweep counts `delete` or `failed` and acts.
   With `--log-level` set to `debug`, each kept workspace logs `workspace awaiting reap` with `reap_at`, the time when the delay ends.
@@ -469,5 +476,5 @@ Two relays that serve the same pools both claim sessions and compete over the sa
 
 - [Set up Agent Relay](./setup.md)
 - [Agent Relay for Claude Code](./claude-code.md)
-- [Agent Relay for Cursor](./cursor.md)
+- [Agent Relay for Grok Build](./cursor.md)
 - [Monitor Agent Relay](./monitoring/index.md)

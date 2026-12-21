@@ -8,6 +8,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/coder/coder/v2/coderd"
 	"github.com/coder/coder/v2/coderd/aibridge"
 	"github.com/coder/coder/v2/coderd/coderdtest"
 	"github.com/coder/coder/v2/testutil"
@@ -97,4 +98,38 @@ func TestAIBridgeTransportFactory_Registration(t *testing.T) {
 	require.Equal(t, http.StatusOK, resp.StatusCode)
 	require.Equal(t, `{"bridged":true}`, string(body))
 	require.Equal(t, "application/json", resp.Header.Get("Content-Type"))
+}
+
+// Chat turns use the in-process transport and are stopped by chatd, so a drain
+// of the HTTP route must not refuse them.
+func TestDrainAIGatewayRequests_SparesInProcessTransport(t *testing.T) {
+	t.Parallel()
+
+	api := &coderd.API{Options: &coderd.Options{Logger: testutil.Logger(t)}}
+	api.RegisterInMemoryAIBridgedHTTPHandler(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte("served"))
+	}))
+
+	ctx := testutil.Context(t, testutil.WaitShort)
+	require.NoError(t, api.DrainAIGatewayRequests(ctx))
+
+	// The route refuses requests, so the drain is in effect.
+	rec := httptest.NewRecorder()
+	routeReq := httptest.NewRequestWithContext(ctx, http.MethodPost, aibridge.AIGatewayRootPath+"/openai/v1/responses", nil)
+	api.AIGatewayHandler().ServeHTTP(rec, routeReq)
+	require.Equal(t, http.StatusServiceUnavailable, rec.Code)
+
+	rt, err := (*api.AIBridgeTransportFactory.Load()).TransportFor("openai", aibridge.SourceAgents)
+	require.NoError(t, err)
+	inProcessReq, err := http.NewRequestWithContext(
+		aibridge.WithDelegatedAPIKeyID(ctx, "key-id"), http.MethodPost, "http://aibridge/v1/responses", nil,
+	)
+	require.NoError(t, err)
+	resp, err := rt.RoundTrip(inProcessReq)
+	require.NoError(t, err)
+	defer resp.Body.Close()
+	body, err := io.ReadAll(resp.Body)
+	require.NoError(t, err)
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+	require.Equal(t, "served", string(body))
 }

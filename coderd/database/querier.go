@@ -46,7 +46,9 @@ type sqlcQuerier interface {
 	// the workspace was to autostart from a stopped state.
 	//
 	// Max deadline is respected, and the deadline will never be bumped past it.
-	// The deadline will never decrease.
+	// The deadline will never decrease. A bump that moves it records the reason and
+	// sources; other bumps are skipped.
+	// We only bump if the deadline moves forward.
 	// We only bump if the template has an activity bump duration set.
 	// We only bump if the raw interval is positive and non-zero.
 	// We only bump if workspace shutdown is manual.
@@ -88,6 +90,12 @@ type sqlcQuerier interface {
 	// Calculates the telemetry summary for a given provider, model, and client
 	// combination for telemetry reporting.
 	CalculateAIBridgeInterceptionsTelemetrySummary(ctx context.Context, arg CalculateAIBridgeInterceptionsTelemetrySummaryParams) (CalculateAIBridgeInterceptionsTelemetrySummaryRow, error)
+	// Admits a build's daily cost against its owner's quota and records it, in
+	// one statement. The caller must hold the owner's quota locks. A build is
+	// admitted if it fits the allowance or costs less than the workspace's
+	// previous build. consumed and allowance match GetQuotaConsumedForUser and
+	// GetQuotaAllowanceForUser.
+	ChargeWorkspaceBuildQuota(ctx context.Context, arg ChargeWorkspaceBuildQuotaParams) (ChargeWorkspaceBuildQuotaRow, error)
 	// Leases subscriptions of enabled automations with undelivered inbox rows
 	// whose drain_after has passed by moving drain_after to @lease_until.
 	ClaimChatAutomationInboxDrains(ctx context.Context, arg ClaimChatAutomationInboxDrainsParams) ([]ChatAutomationMCPSubscription, error)
@@ -281,9 +289,6 @@ type sqlcQuerier interface {
 	DeleteOldWorkspaceAgentLogs(ctx context.Context, threshold time.Time) (int64, error)
 	DeleteOldWorkspaceAgentStats(ctx context.Context) error
 	DeleteOldWorkspaceBuildOrchestrations(ctx context.Context, arg DeleteOldWorkspaceBuildOrchestrationsParams) (int64, error)
-	// Soft deletes the organization's live config for one model on one configured
-	// provider. Returns zero rows when there is no live config.
-	DeleteOrganizationAIProviderModelConfig(ctx context.Context, arg DeleteOrganizationAIProviderModelConfigParams) (int64, error)
 	DeleteOrganizationMember(ctx context.Context, arg DeleteOrganizationMemberParams) error
 	DeleteOrganizationMemberDisabledSkill(ctx context.Context, arg DeleteOrganizationMemberDisabledSkillParams) error
 	DeleteOrganizationSkillByOrganizationIDAndName(ctx context.Context, arg DeleteOrganizationSkillByOrganizationIDAndNameParams) (Skill, error)
@@ -326,6 +331,11 @@ type sqlcQuerier interface {
 	// of the test-only in-memory database. Do not use this in new code.
 	DisableForeignKeysAndTriggers(ctx context.Context) error
 	EnqueueNotificationMessage(ctx context.Context, arg EnqueueNotificationMessageParams) error
+	// Returns the active model for the key, creating it when there is none.
+	// Coder Agents configuration writes use it to find or create their model.
+	// The no-op update makes RETURNING yield the existing row on conflict, and
+	// the unique index makes concurrent callers agree on one row.
+	EnsureActiveAIModel(ctx context.Context, arg EnsureActiveAIModelParams) (AIModel, error)
 	// Firstly, collect api_keys owned by the prebuilds user that correlate
 	// to workspaces no longer owned by the prebuilds user.
 	// Next, collect api_keys that belong to the prebuilds user but have no token name.
@@ -362,6 +372,9 @@ type sqlcQuerier interface {
 	// COALESCE ensures that if the parent has no thread_root_id (i.e. it IS
 	// the root), we return its own ID as the root.
 	GetAIBridgeInterceptionLineageByToolCallID(ctx context.Context, toolCallID string) (GetAIBridgeInterceptionLineageByToolCallIDRow, error)
+	// Returns only the columns that authorize an interception, so authorizing
+	// its sub-resources does not read the whole row.
+	GetAIBridgeInterceptionOwnersByIDs(ctx context.Context, ids []uuid.UUID) ([]GetAIBridgeInterceptionOwnersByIDsRow, error)
 	GetAIBridgeInterceptions(ctx context.Context) ([]AIBridgeInterception, error)
 	// Returns the most contacted destination hosts for an AI session, ordered by
 	// call count descending and limited to the top @limit_ rows. total_domains is
@@ -377,6 +390,9 @@ type sqlcQuerier interface {
 	// sessions that share one firewall session, and falls back to the maximum
 	// sequence_number for the last interception so the window stays an
 	// index-satisfiable range.
+	//
+	// The authorize filter limits the logs to interceptions the viewer may read.
+	// next_seq still considers every interception, so the windows do not change.
 	GetAIBridgeSessionTopDomains(ctx context.Context, arg GetAIBridgeSessionTopDomainsParams) ([]GetAIBridgeSessionTopDomainsRow, error)
 	GetAIBridgeTokenUsagesByInterceptionID(ctx context.Context, interceptionID uuid.UUID) ([]AIBridgeTokenUsage, error)
 	GetAIBridgeToolUsagesByInterceptionID(ctx context.Context, interceptionID uuid.UUID) ([]AIBridgeToolUsage, error)
@@ -385,6 +401,8 @@ type sqlcQuerier interface {
 	// returning the matched key. The lookup is an exact match on a unique index,
 	// so a returned row is itself proof the secret is valid.
 	GetAIGatewayKeyByHashedSecret(ctx context.Context, hashedSecret []byte) (AIGatewayKey, error)
+	// Returns one AI Governance model in any state.
+	GetAIModelByID(ctx context.Context, id uuid.UUID) (AIModel, error)
 	// Returns the price in effect for the model served by the configured provider.
 	// The requested model is preferred over the model reported by the provider,
 	// whatever the kind of price. For each model, the lookup order is:
@@ -392,10 +410,10 @@ type sqlcQuerier interface {
 	//   2. A site-wide custom price.
 	//   3. The price book price.
 	// A NULL organization_id matches no organization price, so only site-wide
-	// prices apply. Soft-deleted organization configs, and those that set no
+	// prices apply. The organization price is the latest ai_model_org_prices row
+	// of the active model. Retired models, and models whose latest row sets no
 	// price, are ignored. A matched price is used as a whole: its NULL prices are
-	// not filled in from a less specific price. Each branch is a unique index
-	// lookup.
+	// not filled in from a less specific price. Each branch is an index lookup.
 	GetAIModelPriceForProvider(ctx context.Context, arg GetAIModelPriceForProviderParams) (GetAIModelPriceForProviderRow, error)
 	// Returns the price in effect for each model, preferring a custom price over
 	// the price book. Filtering by source narrows the rows considered first, so a
@@ -404,6 +422,17 @@ type sqlcQuerier interface {
 	// each source forms its own group and nothing collapses. Every other source
 	// contributes the same constant, leaving the key as (provider, model).
 	GetAIModelPrices(ctx context.Context, arg GetAIModelPricesParams) ([]AIModelPrice, error)
+	// Lists the organization's models in the given states, each with its latest
+	// organization price. The price columns are NULL when the model has no price
+	// row, and org_price_id tells that apart from a row that clears the price.
+	// Each row also carries its provider, whether deleted, disabled or neither,
+	// and the site-wide price for the provider's type, preferring a custom price
+	// over the price book. site_wide_source is empty when there is no site-wide
+	// price. Models of deleted providers are skipped unless a live Coder Agents
+	// configuration still serves them.
+	// sqlc.narg('id') selects one model, and sqlc.narg('provider_id') with
+	// sqlc.narg('model') selects one provider and model. NULL skips a filter.
+	GetAIModels(ctx context.Context, arg GetAIModelsParams) ([]GetAIModelsRow, error)
 	GetAIProviderByID(ctx context.Context, id uuid.UUID) (AIProvider, error)
 	GetAIProviderByName(ctx context.Context, name string) (AIProvider, error)
 	GetAIProviderKeyByID(ctx context.Context, id uuid.UUID) (AIProviderKey, error)
@@ -436,6 +465,9 @@ type sqlcQuerier interface {
 	GetAPIKeysByLoginType(ctx context.Context, arg GetAPIKeysByLoginTypeParams) ([]APIKey, error)
 	GetAPIKeysByUserID(ctx context.Context, arg GetAPIKeysByUserIDParams) ([]APIKey, error)
 	GetAPIKeysLastUsedAfter(ctx context.Context, lastUsed time.Time) ([]APIKey, error)
+	// Returns the organization's active model for one model on one configured
+	// provider.
+	GetActiveAIModelByKey(ctx context.Context, arg GetActiveAIModelByKeyParams) (AIModel, error)
 	GetActiveAISeatCount(ctx context.Context) (int64, error)
 	GetActiveChatsByAgentID(ctx context.Context, agentID uuid.UUID) ([]Chat, error)
 	GetActivePresetPrebuildSchedules(ctx context.Context) ([]TemplateVersionPresetPrebuildSchedule, error)
@@ -575,6 +607,9 @@ type sqlcQuerier interface {
 	GetChatMessagesWithFilePartsByChatID(ctx context.Context, arg GetChatMessagesWithFilePartsByChatIDParams) ([]ChatMessage, error)
 	GetChatModelConfigByID(ctx context.Context, id uuid.UUID) (ChatModelConfig, error)
 	GetChatModelConfigs(ctx context.Context, organizationID uuid.UUID) ([]ChatModelConfig, error)
+	// Live configs that serve one AI Governance model: its Coder Agents
+	// configurations.
+	GetChatModelConfigsByAIModelID(ctx context.Context, aiModelID uuid.UUID) ([]ChatModelConfig, error)
 	// All live configs in one organization, unfiltered. Consumed ONLY by
 	// ensureDefaultChatModelConfig's default-election read inside the write
 	// transaction; authorization is the caller's update-in-org check that every
@@ -670,13 +705,13 @@ type sqlcQuerier interface {
 	// a saturated pool's refused high-priority rows cannot crowd the other pool's
 	// candidates out of the limit.
 	GetChatWorkerAcquisitionCandidates(ctx context.Context, arg GetChatWorkerAcquisitionCandidatesParams) ([]GetChatWorkerAcquisitionCandidatesRow, error)
+	GetChatWorkerStartupState(ctx context.Context) (GetChatWorkerStartupStateRow, error)
 	// Returns the global TTL for chat workspaces as a Go duration string.
 	// Returns "0s" (disabled) when no value has been configured.
 	GetChatWorkspaceTTL(ctx context.Context) (string, error)
 	GetChats(ctx context.Context, arg GetChatsParams) ([]GetChatsRow, error)
 	GetChatsByChatFileID(ctx context.Context, fileID uuid.UUID) ([]Chat, error)
 	GetChatsByIDs(ctx context.Context, ids []uuid.UUID) ([]Chat, error)
-	GetChatsByIDsForRunnerSync(ctx context.Context, ids []uuid.UUID) ([]Chat, error)
 	GetChatsByWorkspaceIDs(ctx context.Context, ids []uuid.UUID) ([]Chat, error)
 	// Retrieves chats updated after the given timestamp for telemetry
 	// snapshot collection. Uses updated_at so that long-running chats
@@ -851,9 +886,6 @@ type sqlcQuerier interface {
 	GetOAuth2ProviderAppsByUserID(ctx context.Context, userID uuid.UUID) ([]GetOAuth2ProviderAppsByUserIDRow, error)
 	// Locks candidate rows against foreign-key inserts for the transaction.
 	GetOldUnlinkedChatFileIDs(ctx context.Context, arg GetOldUnlinkedChatFileIDsParams) ([]uuid.UUID, error)
-	// Returns the organization's live config for one model on one configured
-	// provider. Soft-deleted rows are ignored.
-	GetOrganizationAIProviderModelConfig(ctx context.Context, arg GetOrganizationAIProviderModelConfigParams) (AIModelConfig, error)
 	// Returns the AI spend in @organization_id for every UTC day in the
 	// [period_start, period_end) window, including days without spend. Both
 	// bounds are normalized to their UTC calendar day, matching
@@ -957,6 +989,17 @@ type sqlcQuerier interface {
 	GetProvisionerKeyByName(ctx context.Context, arg GetProvisionerKeyByNameParams) (ProvisionerKey, error)
 	GetProvisionerLogsAfterID(ctx context.Context, arg GetProvisionerLogsAfterIDParams) ([]ProvisionerJobLog, error)
 	GetQuotaAllowanceForUser(ctx context.Context, arg GetQuotaAllowanceForUserParams) (int64, error)
+	// Sum the daily cost of the latest build of each of the user's non-deleted
+	// workspaces in the organization. The LATERAL subquery reads one row per
+	// workspace through the unique (workspace_id, build_number) index instead of
+	// every build in the user's history. CommitQuota runs this query under
+	// SERIALIZABLE isolation, where a sequential scan of workspace_builds takes a
+	// relation-level SIRead lock that makes every concurrent quota commit
+	// conflict. The index reads can still be promoted: to a page lock when more
+	// than max_pred_locks_per_page rows on one page are locked, and to locks on
+	// the whole table and the whole index for owners with about 32 or more
+	// workspaces, such as the prebuilds system user. In those cases commits for
+	// unrelated owners can still conflict.
 	GetQuotaConsumedForUser(ctx context.Context, arg GetQuotaConsumedForUserParams) (int64, error)
 	// Returns the chats among ids that exist. dbauthz leaves out the chats that the
 	// caller cannot read, where GetChatsByIDs fails when one of them is unreadable.
@@ -1126,7 +1169,6 @@ type sqlcQuerier interface {
 	GetUserChatDebugLoggingEnabled(ctx context.Context, userID uuid.UUID) (bool, error)
 	GetUserChatOverviewSectionOrder(ctx context.Context, userID uuid.UUID) (string, error)
 	GetUserCodeDiffDisplayMode(ctx context.Context, userID uuid.UUID) (string, error)
-	GetUserCollapseAssistantSteps(ctx context.Context, userID uuid.UUID) (bool, error)
 	GetUserCount(ctx context.Context, includeSystem bool) (int64, error)
 	GetUserDefaultWorkspaceSchedule(ctx context.Context, userID uuid.UUID) (string, error)
 	// Returns the "Everyone" group (id == organization_id) to attribute a user's
@@ -1135,6 +1177,7 @@ type sqlcQuerier interface {
 	// no organization membership. When organization_id is set, returns that
 	// organization's Everyone group only if the user is a member of it.
 	GetUserEveryoneFallbackGroup(ctx context.Context, arg GetUserEveryoneFallbackGroupParams) (uuid.UUID, error)
+	GetUserFavoriteModelIDs(ctx context.Context, userID uuid.UUID) (string, error)
 	GetUserForChatSyntheticAPIKeyByID(ctx context.Context, id uuid.UUID) (User, error)
 	// GetUserLatencyInsights returns the median and 95th percentile connection
 	// latency that users have experienced. The result can be filtered on
@@ -1284,6 +1327,7 @@ type sqlcQuerier interface {
 	// reminder notification (which only stamps a marker, no transition).
 	GetWorkspacesEligibleForLifecycleAction(ctx context.Context, now time.Time) ([]GetWorkspacesEligibleForLifecycleActionRow, error)
 	GetWorkspacesForWorkspaceMetrics(ctx context.Context) ([]GetWorkspacesForWorkspaceMetricsRow, error)
+	HasChatAutomationMCPSubscriptions(ctx context.Context) (bool, error)
 	// Returns true when any of the given daemons is making progress, using the
 	// progress rule from GetProvisionerJobsToBeReaped (keep the two in sync). It
 	// does not check heartbeat or eligibility, so callers must pass only online,
@@ -1318,9 +1362,27 @@ type sqlcQuerier interface {
 	InsertAIBridgeToolUsage(ctx context.Context, arg InsertAIBridgeToolUsageParams) (AIBridgeToolUsage, error)
 	InsertAIBridgeUserPrompt(ctx context.Context, arg InsertAIBridgeUserPromptParams) (AIBridgeUserPrompt, error)
 	InsertAIGatewayKey(ctx context.Context, arg InsertAIGatewayKeyParams) (InsertAIGatewayKeyRow, error)
+	// Creates an active model. Fails on ai_models_active_key when the
+	// organization already has an active model for the provider and model.
+	// Retired models do not block it.
+	InsertAIModel(ctx context.Context, arg InsertAIModelParams) (AIModel, error)
+	// Sets a model's organization price by inserting a new row, which becomes the
+	// latest. A NULL price is unknown, and a row with every price NULL clears the
+	// organization price.
+	// It doesn't check the model or its provider, so request paths must use
+	// InsertActiveAIModelOrgPrice.
+	InsertAIModelOrgPrice(ctx context.Context, arg InsertAIModelOrgPriceParams) (AIModelOrgPrice, error)
 	InsertAIProvider(ctx context.Context, arg InsertAIProviderParams) (AIProvider, error)
 	InsertAIProviderKey(ctx context.Context, arg InsertAIProviderKeyParams) (AIProviderKey, error)
 	InsertAPIKey(ctx context.Context, arg InsertAPIKeyParams) (APIKey, error)
+	// Sets the organization price of an active model in the organization whose
+	// provider is not deleted, as InsertAIModelOrgPrice does. Returns no rows
+	// otherwise. The model and provider rows are locked so that a concurrent
+	// retirement or provider deletion either waits for this insert or is seen by
+	// it. The two rows are locked in no fixed order, so a transaction that writes
+	// both must lock ai_models before ai_providers, or it can deadlock with this
+	// insert.
+	InsertActiveAIModelOrgPrice(ctx context.Context, arg InsertActiveAIModelOrgPriceParams) (AIModelOrgPrice, error)
 	// Copies an agent's current context resources onto a single chat. Pair
 	// with DeleteChatContextResourcesByChatID (clear-then-copy, in a
 	// transaction) to re-pin a chat to its agent's latest snapshot from the
@@ -1366,6 +1428,9 @@ type sqlcQuerier interface {
 	// insert and the k-th smallest is assigned to input index k, so callers may
 	// index the result positionally.
 	InsertChatMessages(ctx context.Context, arg InsertChatMessagesParams) ([]InsertChatMessagesRow, error)
+	// ai_model_id must name a model with the config's organization, provider and
+	// model, which chat_model_configs_ai_model_fkey enforces. See
+	// EnsureActiveAIModel.
 	InsertChatModelConfig(ctx context.Context, arg InsertChatModelConfigParams) (ChatModelConfig, error)
 	InsertChatProject(ctx context.Context, arg InsertChatProjectParams) (ChatProject, error)
 	InsertChatProjectMemory(ctx context.Context, arg InsertChatProjectMemoryParams) (ChatProjectMemory, error)
@@ -1454,6 +1519,8 @@ type sqlcQuerier interface {
 	InsertWorkspaceAgentStats(ctx context.Context, arg InsertWorkspaceAgentStatsParams) error
 	InsertWorkspaceAppStats(ctx context.Context, arg InsertWorkspaceAppStatsParams) error
 	InsertWorkspaceAppStatus(ctx context.Context, arg InsertWorkspaceAppStatusParams) (WorkspaceAppStatus, error)
+	// Records the initial deadline as a build change. The actor is derived from the
+	// initiator and build reason, so callers cannot attribute it to another user.
 	InsertWorkspaceBuild(ctx context.Context, arg InsertWorkspaceBuildParams) error
 	InsertWorkspaceBuildOrchestration(ctx context.Context, arg InsertWorkspaceBuildOrchestrationParams) (WorkspaceBuildOrchestration, error)
 	InsertWorkspaceBuildParameters(ctx context.Context, arg InsertWorkspaceBuildParametersParams) error
@@ -1496,6 +1563,9 @@ type sqlcQuerier interface {
 	// sessions that share one firewall session, and falls back to the maximum
 	// sequence_number for the last interception so the window stays an
 	// index-satisfiable range.
+	//
+	// The authorize filter limits the logs to interceptions the viewer may read,
+	// as in GetAIBridgeSessionTopDomains.
 	// created_at leads because a session can span several firewall sessions, whose
 	// sequence numbers are independent streams. id breaks remaining ties so the row
 	// that lands on the limit boundary is stable across identical requests.
@@ -1585,6 +1655,10 @@ type sqlcQuerier interface {
 	// is held the key cannot be deleted, and a committed deletion is observed as
 	// no rows by later calls.
 	LockProvisionerKeyByIDForShare(ctx context.Context, id uuid.UUID) (uuid.UUID, error)
+	// Locks and bumps the quota fence row of an owner and organization, creating
+	// it on first use. RETURNING runs once the row is locked and restores
+	// lock_timeout to restore_lock_timeout.
+	LockWorkspaceQuotaFence(ctx context.Context, arg LockWorkspaceQuotaFenceParams) error
 	MarkAllInboxNotificationsAsRead(ctx context.Context, arg MarkAllInboxNotificationsAsReadParams) error
 	MarkChatAutomationInboxDelivered(ctx context.Context, arg MarkChatAutomationInboxDeliveredParams) (int64, error)
 	// Flips active, already-hydrated chats for an agent to dirty when the
@@ -1651,6 +1725,8 @@ type sqlcQuerier interface {
 	// ends, so the receiver refuses the old server and the next tick subscribes
 	// again. Rows lock in automation_id order.
 	ResetChatAutomationMCPSubscriptions(ctx context.Context, mcpServerConfigID uuid.UUID) error
+	// Retires an active model. Returns no rows when the model is not active.
+	RetireAIModel(ctx context.Context, id uuid.UUID) (AIModel, error)
 	RevokeDBCryptKey(ctx context.Context, activeKeyDigest string) error
 	// Note that this selects from the CTE, not the original table. The CTE is named
 	// the same as the original table to trick sqlc into reusing the existing struct
@@ -1666,6 +1742,18 @@ type sqlcQuerier interface {
 	// refresh endpoint. Does not bump updated_at: context pinning is
 	// background state and must not reorder chat lists.
 	SetChatContextSnapshot(ctx context.Context, arg SetChatContextSnapshotParams) error
+	// Sets transaction-local lock and idle timeouts for a quota commit and
+	// returns the previous lock_timeout. lock_timeout_ms <= 0 leaves lock_timeout
+	// unchanged, and a stricter non-zero idle timeout is kept. The CTE reads the
+	// settings before set_config changes them.
+	SetQuotaCommitTimeouts(ctx context.Context, arg SetQuotaCommitTimeoutsParams) (SetQuotaCommitTimeoutsRow, error)
+	// Bounds how long the current transaction may sit idle between statements.
+	// After idle_timeout_ms of idleness the server ends the session, which
+	// rolls back the transaction and releases its locks. The setting only
+	// tightens: it is left alone when idle_in_transaction_session_timeout is
+	// already at most idle_timeout_ms. The setting reverts when the
+	// transaction ends.
+	SetTransactionIdleTimeout(ctx context.Context, idleTimeoutMs int64) error
 	// Bounds how long later lock waits in the current transaction may block.
 	// A wait longer than lock_timeout_ms fails with lock_not_available
 	// instead of blocking. The setting reverts when the transaction ends.
@@ -1804,6 +1892,8 @@ type sqlcQuerier interface {
 	// Two summary workers using the same freshness marker are last-write-wins.
 	UpdateChatLastTurnSummary(ctx context.Context, arg UpdateChatLastTurnSummaryParams) (int64, error)
 	UpdateChatMCPServerIDs(ctx context.Context, arg UpdateChatMCPServerIDsParams) (Chat, error)
+	// Changing the provider or model needs the matching ai_model_id, see
+	// InsertChatModelConfig.
 	UpdateChatModelConfig(ctx context.Context, arg UpdateChatModelConfigParams) (ChatModelConfig, error)
 	UpdateChatModelConfigACLByID(ctx context.Context, arg UpdateChatModelConfigACLByIDParams) (ChatModelConfig, error)
 	UpdateChatPinOrder(ctx context.Context, arg UpdateChatPinOrderParams) error
@@ -1909,10 +1999,10 @@ type sqlcQuerier interface {
 	UpdateUserChatCustomPrompt(ctx context.Context, arg UpdateUserChatCustomPromptParams) (UserConfig, error)
 	UpdateUserChatOverviewSectionOrder(ctx context.Context, arg UpdateUserChatOverviewSectionOrderParams) (string, error)
 	UpdateUserCodeDiffDisplayMode(ctx context.Context, arg UpdateUserCodeDiffDisplayModeParams) (string, error)
-	UpdateUserCollapseAssistantSteps(ctx context.Context, arg UpdateUserCollapseAssistantStepsParams) (bool, error)
 	UpdateUserDefaultWorkspaceSchedule(ctx context.Context, arg UpdateUserDefaultWorkspaceScheduleParams) (UserConfig, error)
 	UpdateUserDeletedByID(ctx context.Context, id uuid.UUID) error
 	UpdateUserEmail(ctx context.Context, arg UpdateUserEmailParams) (User, error)
+	UpdateUserFavoriteModelIDs(ctx context.Context, arg UpdateUserFavoriteModelIDsParams) (string, error)
 	UpdateUserGithubComUserID(ctx context.Context, arg UpdateUserGithubComUserIDParams) error
 	UpdateUserHashedOneTimePasscode(ctx context.Context, arg UpdateUserHashedOneTimePasscodeParams) error
 	UpdateUserHashedPassword(ctx context.Context, arg UpdateUserHashedPasswordParams) error
@@ -1952,6 +2042,9 @@ type sqlcQuerier interface {
 	UpdateWorkspaceAutomaticUpdates(ctx context.Context, arg UpdateWorkspaceAutomaticUpdatesParams) error
 	UpdateWorkspaceAutostart(ctx context.Context, arg UpdateWorkspaceAutostartParams) error
 	UpdateWorkspaceBuildCostByID(ctx context.Context, arg UpdateWorkspaceBuildCostByIDParams) error
+	// Records why the deadline changed only when it changes, so rewriting the same
+	// deadline keeps the previous explanation. A build change derives its actor
+	// from the build itself; other reasons use deadline_changed_by.
 	UpdateWorkspaceBuildDeadlineByID(ctx context.Context, arg UpdateWorkspaceBuildDeadlineByIDParams) error
 	UpdateWorkspaceBuildFlagsByID(ctx context.Context, arg UpdateWorkspaceBuildFlagsByIDParams) error
 	// Stamps the deadline value that an autostop reminder was last sent for. Once
@@ -2042,11 +2135,6 @@ type sqlcQuerier interface {
 	UpsertNotificationsSettings(ctx context.Context, value string) error
 	UpsertOAuth2DCREnabled(ctx context.Context, enabled bool) error
 	UpsertOAuth2GithubDefaultEligible(ctx context.Context, eligible bool) error
-	// Sets the organization's config for one model on one configured provider. A
-	// NULL price is unknown. An existing live row is only rewritten when a price
-	// differs, so updated_at records when a price last changed. Soft-deleted rows
-	// are left untouched, and a new live row is inserted beside them.
-	UpsertOrganizationAIProviderModelConfig(ctx context.Context, arg UpsertOrganizationAIProviderModelConfigParams) error
 	UpsertOrganizationMemberSkillSettings(ctx context.Context, arg UpsertOrganizationMemberSkillSettingsParams) error
 	UpsertPrebuildsSettings(ctx context.Context, value string) error
 	UpsertProvisionerDaemon(ctx context.Context, arg UpsertProvisionerDaemonParams) (ProvisionerDaemon, error)

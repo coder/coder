@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/tls"
+	"database/sql"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -22,17 +23,59 @@ import (
 	"github.com/coder/serpent"
 )
 
+func TestStartBuiltinPostgresReopen(t *testing.T) {
+	t.Parallel()
+	if testing.Short() {
+		t.SkipNow()
+	}
+
+	// This test bypasses the server command's cleanup of idle connections
+	// from the embedded-postgres download.
+	t.Cleanup(http.DefaultClient.CloseIdleConnections)
+	cfg := config.Root(t.TempDir())
+	ctx := testutil.Context(t, testutil.WaitSuperLong*3)
+	withPostgres := func(fn func(*sql.DB)) {
+		t.Helper()
+		pgURL, stop, err := startBuiltinPostgres(ctx, cfg, testutil.Logger(t), "")
+		require.NoError(t, err)
+		defer func() { assert.NoError(t, stop()) }()
+
+		db, err := sql.Open("postgres", pgURL)
+		require.NoError(t, err)
+		defer func() { assert.NoError(t, db.Close()) }()
+		fn(db)
+	}
+
+	withPostgres(func(db *sql.DB) {
+		_, err := db.ExecContext(ctx, `CREATE TABLE sentinel AS SELECT 'preserved'::text AS value`)
+		require.NoError(t, err)
+	})
+	// Another parallel test process can take the persisted port after the
+	// first server stops, and reopening an existing data dir does not retry.
+	// Drop the port so the reopen picks a free one just before starting; the
+	// data dir does not depend on it.
+	require.NoError(t, cfg.PostgresPort().Delete())
+	withPostgres(func(db *sql.DB) {
+		var value string
+		err := db.QueryRowContext(ctx, `SELECT value FROM sentinel`).Scan(&value)
+		require.NoError(t, err)
+		require.Equal(t, "preserved", value)
+	})
+}
+
 func TestStartBuiltinPostgresRejectsUnknownVersion(t *testing.T) {
 	t.Parallel()
 
 	for _, tc := range []struct {
 		name    string
 		version string
+		both    bool
 		wantErr string
 	}{
 		{name: "Future19", version: "19\n", wantErr: "unsupported built-in PostgreSQL version"},
 		{name: "MissingMarker", wantErr: "Do not create PG_VERSION manually"},
 		{name: "Malformed13", version: "13 \n", wantErr: "unsupported built-in PostgreSQL version"},
+		{name: "BothDirectories", version: "13\n", both: true, wantErr: "both built-in PostgreSQL data directories exist"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -45,6 +88,12 @@ func TestStartBuiltinPostgresRejectsUnknownVersion(t *testing.T) {
 			}
 			keepPath := filepath.Join(dataDir, "keep")
 			require.NoError(t, os.WriteFile(keepPath, []byte("existing data"), 0o600))
+			if tc.both {
+				newDataDir := filepath.Join(cfg.PostgresPath(), "data-v2")
+				require.NoError(t, os.Mkdir(newDataDir, 0o700))
+				require.NoError(t, os.WriteFile(filepath.Join(newDataDir, "PG_VERSION"), []byte("18\n"), 0o600))
+				require.NoError(t, os.WriteFile(filepath.Join(newDataDir, "keep"), []byte("new data"), 0o600))
+			}
 			require.NoError(t, cfg.PostgresPort().Write("59999"))
 
 			_, stopPG, err := startBuiltinPostgres(t.Context(), cfg, testutil.Logger(t), "")
@@ -55,6 +104,11 @@ func TestStartBuiltinPostgresRejectsUnknownVersion(t *testing.T) {
 			contents, readErr := os.ReadFile(keepPath)
 			require.NoError(t, readErr)
 			require.Equal(t, "existing data", string(contents))
+			if tc.both {
+				contents, readErr = os.ReadFile(filepath.Join(cfg.PostgresPath(), "data-v2", "keep"))
+				require.NoError(t, readErr)
+				require.Equal(t, "new data", string(contents))
+			}
 			_, readErr = cfg.PostgresPassword().Read()
 			require.ErrorIs(t, readErr, os.ErrNotExist)
 		})

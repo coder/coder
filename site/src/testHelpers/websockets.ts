@@ -1,11 +1,16 @@
 import type { Mock } from "vitest";
 import { API } from "#/api/api";
-import type { WebSocketEventType } from "#/utils/OneWayWebSocket";
+import type { WebSocketTransport } from "#/api/webSocketApi";
+import {
+	OneWayWebSocket,
+	type WebSocketEventType,
+} from "#/utils/OneWayWebSocket";
 
 type SocketSendData = Parameters<WebSocket["send"]>[0];
 
 export type MockWebSocketServer = Readonly<{
 	publishMessage: (event: MessageEvent<string>) => void;
+	publishJson: (data: unknown) => void;
 	publishError: (event: Event) => void;
 	publishClose: (event: CloseEvent) => void;
 	publishOpen: (event: Event) => void;
@@ -145,6 +150,10 @@ export function createMockWebSocket(
 			}
 		},
 
+		publishJson: (data) =>
+			publisher.publishMessage(
+				new MessageEvent("message", { data: JSON.stringify(data) }),
+			),
 		publishMessage: (event) => {
 			if (!isOpen) {
 				return;
@@ -165,6 +174,28 @@ export function createMockWebSocket(
 	};
 
 	return [mockSocket, publisher] as const;
+}
+
+/** Expose each connection for tests that send frames across retries. */
+export function mockTransport() {
+	const servers: MockWebSocketServer[] = [];
+	const open = vi.fn<WebSocketTransport>(({ apiRoute, onText }) => {
+		const [socket, server] = createMockWebSocket(
+			`wss://example.test${apiRoute}`,
+		);
+		servers.push(server);
+		socket.addEventListener("message", (event: MessageEvent<string>) =>
+			onText(event.data),
+		);
+		return socket;
+	});
+	return { open, servers };
+}
+
+/** Pair the real one-way message parser with a controllable server. */
+export function createMockOneWayWebSocket<T>() {
+	const [socket, server] = createMockWebSocket("ws://test");
+	return [new OneWayWebSocket<T>(socket), server] as const;
 }
 
 export function mockDynamicParameterWebSocket(): readonly [

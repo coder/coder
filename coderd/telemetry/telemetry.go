@@ -34,7 +34,7 @@ import (
 	"github.com/coder/coder/v2/coderd/database/dbauthz"
 	"github.com/coder/coder/v2/coderd/database/dbtime"
 	"github.com/coder/coder/v2/coderd/util/ptr"
-	"github.com/coder/coder/v2/coderd/x/chatd/chatprovider"
+	"github.com/coder/coder/v2/coderd/x/chatd/chatmodel"
 	"github.com/coder/coder/v2/codersdk"
 	tailnetproto "github.com/coder/coder/v2/tailnet/proto"
 	"github.com/coder/quartz"
@@ -86,10 +86,6 @@ func New(options Options) (Reporter, error) {
 	if options.SnapshotFrequency == 0 {
 		options.SnapshotFrequency = DefaultSnapshotFrequency
 	}
-	snapshotURL, err := options.URL.Parse("/snapshot")
-	if err != nil {
-		return nil, xerrors.Errorf("parse snapshot url: %w", err)
-	}
 	deploymentURL, err := options.URL.Parse("/deployment")
 	if err != nil {
 		return nil, xerrors.Errorf("parse deployment url: %w", err)
@@ -102,7 +98,6 @@ func New(options Options) (Reporter, error) {
 		closeFunc:     cancelFunc,
 		options:       options,
 		deploymentURL: deploymentURL,
-		snapshotURL:   snapshotURL,
 		startedAt:     dbtime.Time(options.Clock.Now()).UTC(),
 		client:        &http.Client{},
 	}
@@ -139,12 +134,11 @@ type remoteReporter struct {
 	closeMutex sync.Mutex
 	closeFunc  context.CancelFunc
 
-	options Options
-	deploymentURL,
-	snapshotURL *url.URL
-	startedAt  time.Time
-	shutdownAt *time.Time
-	client     *http.Client
+	options       Options
+	deploymentURL *url.URL
+	startedAt     time.Time
+	shutdownAt    *time.Time
+	client        *http.Client
 }
 
 func (r *remoteReporter) Enabled() bool {
@@ -157,30 +151,38 @@ func (r *remoteReporter) Report(snapshot *Snapshot) {
 
 func (r *remoteReporter) reportSync(snapshot *Snapshot) {
 	snapshot.DeploymentID = r.options.DeploymentID
-	data, err := json.Marshal(snapshot)
-	if err != nil {
-		r.options.Logger.Error(r.ctx, "marshal snapshot: %w", slog.Error(err))
-		return
-	}
-	req, err := http.NewRequestWithContext(r.ctx, "POST", r.snapshotURL.String(), bytes.NewReader(data))
-	if err != nil {
-		r.options.Logger.Error(r.ctx, "unable to create snapshot request", slog.Error(err))
-		return
-	}
-	req.Header.Set(VersionHeader, buildinfo.Version())
-	resp, err := r.client.Do(req)
-	if err != nil {
-		// If the request fails it's not necessarily an error.
-		// In an airgapped environment, it's fine if this fails!
-		r.options.Logger.Debug(r.ctx, "submit", slog.Error(err))
-		return
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusAccepted {
-		r.options.Logger.Debug(r.ctx, "bad response from telemetry server", slog.F("status", resp.StatusCode))
+	if err := SubmitSnapshot(r.ctx, r.client, r.options.URL, snapshot); err != nil {
+		// Failures are expected in airgapped environments.
+		r.options.Logger.Debug(r.ctx, "submit snapshot", slog.Error(err))
 		return
 	}
 	r.options.Logger.Debug(r.ctx, "submitted snapshot")
+}
+
+// SubmitSnapshot sends a snapshot to the telemetry server at serverURL.
+func SubmitSnapshot(ctx context.Context, client *http.Client, serverURL *url.URL, snapshot *Snapshot) error {
+	snapshotURL, err := serverURL.Parse("/snapshot")
+	if err != nil {
+		return xerrors.Errorf("parse snapshot url: %w", err)
+	}
+	data, err := json.Marshal(snapshot)
+	if err != nil {
+		return xerrors.Errorf("marshal snapshot: %w", err)
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, snapshotURL.String(), bytes.NewReader(data))
+	if err != nil {
+		return xerrors.Errorf("create snapshot request: %w", err)
+	}
+	req.Header.Set(VersionHeader, buildinfo.Version())
+	resp, err := client.Do(req)
+	if err != nil {
+		return xerrors.Errorf("post snapshot: %w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusAccepted {
+		return xerrors.Errorf("bad response from telemetry server: %d", resp.StatusCode)
+	}
+	return nil
 }
 
 func (r *remoteReporter) Close() {
@@ -451,6 +453,12 @@ func checkIDPOrgSync(ctx context.Context, db database.Store, values *codersdk.De
 	return syncConfig.Field != "", nil
 }
 
+// snapshotQueryConcurrency limits the queries that each errgroup in a snapshot
+// runs at once. It matches the default of --postgres-conn-max-open, so a
+// deployment with the default pool size runs them the same way as before the
+// limit.
+const snapshotQueryConcurrency = 10
+
 // createSnapshot collects a full snapshot from the database.
 func (r *remoteReporter) createSnapshot() (*Snapshot, error) {
 	var (
@@ -464,6 +472,12 @@ func (r *remoteReporter) createSnapshot() (*Snapshot, error) {
 			DeploymentID: r.options.DeploymentID,
 		}
 	)
+	// Each query below holds its own database connection. Without a limit, a
+	// snapshot opens about 30 connections at once when the pool has no
+	// MaxOpenConns. Windows CI failures suggest that parallel snapshots fill
+	// the OS listen backlog of the shared test server, which Windows answers
+	// by refusing new connections from every test.
+	eg.SetLimit(snapshotQueryConcurrency)
 
 	eg.Go(func() error {
 		apiKeys, err := r.options.Database.GetAPIKeysLastUsedAfter(ctx, createdAfter)
@@ -950,6 +964,7 @@ func (r *remoteReporter) generateAIBridgeInterceptionsSummaries(ctx context.Cont
 		mu        sync.Mutex
 		summaries = make([]AIBridgeInterceptionsSummary, 0, len(summaryCategories))
 	)
+	eg.SetLimit(snapshotQueryConcurrency)
 	for _, category := range summaryCategories {
 		eg.Go(func() error {
 			summary, err := r.options.Database.CalculateAIBridgeInterceptionsTelemetrySummary(egCtx, database.CalculateAIBridgeInterceptionsTelemetrySummaryParams{
@@ -1632,6 +1647,7 @@ type Snapshot struct {
 	WorkspaceBuildDebugEvents            []WorkspaceBuildDebugEvent            `json:"workspace_build_debug_events"`
 	DatabaseMigrationAttempts            []DatabaseMigrationAttempt            `json:"database_migration_attempts"`
 	DatabaseMigrationVersions            []DatabaseMigrationVersion            `json:"database_migration_versions"`
+	MigrationPreflightChecks             []MigrationPreflightCheck             `json:"migration_preflight_checks"`
 }
 
 // Deployment contains information about the host running Coder.
@@ -2362,7 +2378,7 @@ func CollectAgentsVirtualDesktop(ctx context.Context, opts Options) json.RawMess
 			// When the override's model is disabled or deleted, or the model
 			// does not support computer use, the runtime falls back to the
 			// organization's default chat model.
-			_, supported := chatprovider.ComputerUseProvider(database.AIProviderType(override.ProviderType), override.Model)
+			_, supported := chatmodel.ComputerUseProvider(database.AIProviderType(override.ProviderType), override.Model)
 			provider, model := AgentsExperimentComputerUseOrgDefaultModel, AgentsExperimentComputerUseOrgDefaultModel
 			if override.ModelAvailable && supported {
 				provider, model = override.ProviderType, override.Model
@@ -2459,6 +2475,35 @@ type DatabaseMigrationVersion struct {
 	Version    int64     `json:"version"`
 	Name       string    `json:"name"`
 	DurationMS int64     `json:"duration_ms"`
+}
+
+// MigrationPreflightResult is the outcome of a migration preflight check.
+// Error means the check couldn't run.
+type MigrationPreflightResult string
+
+const (
+	MigrationPreflightResultOK       MigrationPreflightResult = "ok"
+	MigrationPreflightResultDirty    MigrationPreflightResult = "dirty"
+	MigrationPreflightResultLockHeld MigrationPreflightResult = "lock_held"
+	MigrationPreflightResultError    MigrationPreflightResult = "error"
+)
+
+// MigrationPreflightCheck is the result of one coder server
+// migration-preflight-check run. Fields the check didn't determine are omitted.
+type MigrationPreflightCheck struct {
+	// CoderVersion is the version of the binary that ran the check.
+	CoderVersion  string                       `json:"coder_version"`
+	Result        MigrationPreflightResult     `json:"result"`
+	FromVersion   *int64                       `json:"from_version,omitempty"`
+	TargetVersion *int64                       `json:"target_version,omitempty"`
+	PendingCount  *int64                       `json:"pending_count,omitempty"`
+	Conditions    MigrationPreflightConditions `json:"conditions"`
+}
+
+// MigrationPreflightConditions are the database states the check found.
+type MigrationPreflightConditions struct {
+	MigrationLockHeld       *bool `json:"migration_lock_held,omitempty"`
+	VersionMismatchDetected *bool `json:"version_mismatch_detected,omitempty"`
 }
 
 type UserTailnetConnection struct {

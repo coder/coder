@@ -35,6 +35,24 @@ Actions: `create`, `delete`
 </tbody>
 </table>
 
+### AIModel
+
+Actions: `create`
+
+<table width="100%">
+<thead><tr><th width="75%">Field</th><th width="25%">Tracked</th></tr></thead>
+<tbody>
+<tr><td><code>created_at</code></td><td>No</td></tr>
+<tr><td><code>display_name</code></td><td>Yes</td></tr>
+<tr><td><code>id</code></td><td>No</td></tr>
+<tr><td><code>model</code></td><td>Yes</td></tr>
+<tr><td><code>organization_id</code></td><td>No</td></tr>
+<tr><td><code>provider_id</code></td><td>Yes</td></tr>
+<tr><td><code>state</code></td><td>Yes</td></tr>
+<tr><td><code>updated_at</code></td><td>No</td></tr>
+</tbody>
+</table>
+
 ### AIProvider
 
 Actions: `create`, `write`, `delete`
@@ -123,6 +141,24 @@ Actions: `login`, `logout`, `register`, `create`, `write`, `delete`
 <tr><td><code>from_login_type</code></td><td>Yes</td></tr>
 <tr><td><code>to_login_type</code></td><td>Yes</td></tr>
 <tr><td><code>user_id</code></td><td>Yes</td></tr>
+</tbody>
+</table>
+
+### AuditableAIModelOrgPrice
+
+Actions: `write`
+
+<table width="100%">
+<thead><tr><th width="75%">Field</th><th width="25%">Tracked</th></tr></thead>
+<tbody>
+<tr><td><code>ai_model_id</code></td><td>No</td></tr>
+<tr><td><code>cache_read_price</code></td><td>Yes</td></tr>
+<tr><td><code>cache_write_price</code></td><td>Yes</td></tr>
+<tr><td><code>input_price</code></td><td>Yes</td></tr>
+<tr><td><code>model</code></td><td>No</td></tr>
+<tr><td><code>organization_id</code></td><td>No</td></tr>
+<tr><td><code>output_price</code></td><td>Yes</td></tr>
+<tr><td><code>provider_name</code></td><td>No</td></tr>
 </tbody>
 </table>
 
@@ -407,6 +443,7 @@ Actions: `create`, `write`, `delete`
 <table width="100%">
 <thead><tr><th width="75%">Field</th><th width="25%">Tracked</th></tr></thead>
 <tbody>
+<tr><td><code>ai_model_id</code></td><td>Yes</td></tr>
 <tr><td><code>ai_provider_id</code></td><td>Yes</td></tr>
 <tr><td><code>compression_threshold</code></td><td>Yes</td></tr>
 <tr><td><code>context_limit</code></td><td>Yes</td></tr>
@@ -958,6 +995,13 @@ Actions: `start`, `stop`
 <tr><td><code>created_at</code></td><td>No</td></tr>
 <tr><td><code>daily_cost</code></td><td>No</td></tr>
 <tr><td><code>deadline</code></td><td>No</td></tr>
+<tr><td><code>deadline_changed_at</code></td><td>No</td></tr>
+<tr><td><code>deadline_changed_by</code></td><td>No</td></tr>
+<tr><td><code>deadline_changed_by_avatar_url</code></td><td>No</td></tr>
+<tr><td><code>deadline_changed_by_name</code></td><td>No</td></tr>
+<tr><td><code>deadline_changed_by_username</code></td><td>No</td></tr>
+<tr><td><code>deadline_reason</code></td><td>No</td></tr>
+<tr><td><code>deadline_sources</code></td><td>No</td></tr>
 <tr><td><code>has_external_agent</code></td><td>No</td></tr>
 <tr><td><code>id</code></td><td>No</td></tr>
 <tr><td><code>initiator_by_avatar_url</code></td><td>No</td></tr>
