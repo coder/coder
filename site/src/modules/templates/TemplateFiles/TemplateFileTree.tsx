@@ -41,6 +41,7 @@ function compareFileTreeEntries(
 }
 
 type TemplateFilesTreeProps = {
+	onSelect: (path: string) => void;
 	onDelete?: (path: string) => void;
 	onRename?: (path: string) => void;
 	fileTree: FileTree;
@@ -51,14 +52,10 @@ type TemplateFilesTreeProps = {
 		label: string;
 		isFolder: boolean;
 	}>;
-} & (
-	| { getFileHref: (path: string) => string; onSelect?: never }
-	| { getFileHref?: never; onSelect: (path: string) => void }
-);
+};
 
 export const TemplateFileTree: React.FC<TemplateFilesTreeProps> = ({
 	fileTree,
-	getFileHref,
 	activePath,
 	onDelete,
 	onRename,
@@ -78,6 +75,7 @@ export const TemplateFileTree: React.FC<TemplateFilesTreeProps> = ({
 			isFolder(content) &&
 			Object.keys(content).length === 1 &&
 			isFolder(Object.values(content)[0]);
+		const isHiddenFile = currentPath.startsWith(".");
 
 		if (shouldGroupFolder) {
 			const firstChildFileName = Object.keys(content)[0];
@@ -91,30 +89,30 @@ export const TemplateFileTree: React.FC<TemplateFilesTreeProps> = ({
 			);
 		}
 
-		const nodeProps = {
-			label: Label ? (
-				<Label
-					path={currentPath}
-					label={label}
-					filename={filename}
-					isFolder={isFolder(content)}
-				/>
-			) : (
-				label
-			),
-			isHidden: currentPath.startsWith("."),
-			isActive: currentPath === activePath,
-			depth,
-			onDelete: onDelete && (() => onDelete(currentPath)),
-			onRename: onRename && (() => onRename(currentPath)),
-		};
+		const isActive = currentPath === activePath;
+
+		const labelContent = Label ? (
+			<Label
+				path={currentPath}
+				label={label}
+				filename={filename}
+				isFolder={isFolder(content)}
+			/>
+		) : (
+			label
+		);
 
 		if (isFolder(content)) {
 			return (
 				<FolderNode
 					key={currentPath}
-					{...nodeProps}
-					onClick={onSelect && (() => onSelect(currentPath))}
+					label={labelContent}
+					isHidden={isHiddenFile}
+					isActive={isActive}
+					depth={depth}
+					onClick={() => onSelect(currentPath)}
+					onDelete={onDelete && (() => onDelete(currentPath))}
+					onRename={onRename && (() => onRename(currentPath))}
 				>
 					{Object.entries(content)
 						.sort(compareFileTreeEntries)
@@ -126,18 +124,18 @@ export const TemplateFileTree: React.FC<TemplateFilesTreeProps> = ({
 		}
 
 		const Icon = getTemplateFileIcon(filename);
-		const interaction = getFileHref
-			? { href: getFileHref(currentPath) }
-			: { onClick: () => onSelect(currentPath) };
 
 		return (
 			<FileNode
 				key={currentPath}
-				icon={
-					<Icon aria-hidden="true" className="size-3 shrink-0 text-current" />
-				}
-				{...nodeProps}
-				{...interaction}
+				label={labelContent}
+				icon={<Icon className="size-3 shrink-0 text-current" />}
+				isHidden={isHiddenFile}
+				isActive={isActive}
+				depth={depth}
+				onClick={() => onSelect(currentPath)}
+				onDelete={onDelete && (() => onDelete(currentPath))}
+				onRename={onRename && (() => onRename(currentPath))}
 			/>
 		);
 	};
@@ -157,6 +155,7 @@ type TreeNodeProps = {
 	isHidden: boolean;
 	isActive: boolean;
 	depth: number;
+	onClick: () => void;
 	onDelete?: () => void;
 	onRename?: () => void;
 };
@@ -166,11 +165,7 @@ const nodeClasses =
 	"border-none bg-transparent px-4 text-sm text-left " +
 	"focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-content-link focus-visible:ring-inset";
 
-type FileNodeProps = TreeNodeProps &
-	({ href: string; onClick?: never } | { href?: never; onClick: () => void });
-
-const FileNode: React.FC<FileNodeProps> = ({
-	href,
+const FileNode: React.FC<TreeNodeProps> = ({
 	label,
 	icon,
 	isHidden,
@@ -180,19 +175,6 @@ const FileNode: React.FC<FileNodeProps> = ({
 	onDelete,
 	onRename,
 }) => {
-	const className = cn(
-		nodeClasses,
-		isHidden ? "text-content-secondary" : "text-content-primary",
-		isActive && "text-content-link",
-	);
-	const style = { paddingLeft: `${(depth + 1) * 8 + 8}px` };
-	const content = (
-		<>
-			{icon}
-			<span className="truncate">{label}</span>
-		</>
-	);
-
 	return (
 		<div
 			className={cn(
@@ -201,27 +183,25 @@ const FileNode: React.FC<FileNodeProps> = ({
 				isActive && "bg-surface-sky",
 			)}
 		>
-			{href !== undefined ? (
-				<a href={href} className={cn(className, "no-underline")} style={style}>
-					{content}
-				</a>
-			) : (
-				<button
-					type="button"
-					onClick={onClick}
-					className={className}
-					style={style}
-				>
-					{content}
-				</button>
-			)}
+			<button
+				type="button"
+				className={cn(
+					nodeClasses,
+					isHidden ? "text-content-secondary" : "text-content-primary",
+					isActive && "text-content-link",
+				)}
+				style={{ paddingLeft: `${(depth + 1) * 8 + 8}px` }}
+				onClick={onClick}
+			>
+				{icon}
+				<span className="truncate">{label}</span>
+			</button>
 			<MoreMenu onRename={onRename} onDelete={onDelete} />
 		</div>
 	);
 };
 
 type FolderNodeProps = Omit<TreeNodeProps, "icon"> & {
-	onClick?: () => void;
 	children: React.ReactNode;
 };
 
