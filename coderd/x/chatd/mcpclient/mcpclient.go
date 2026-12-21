@@ -26,6 +26,7 @@ import (
 	"cdr.dev/slog/v3"
 	"github.com/coder/coder/v2/buildinfo"
 	"github.com/coder/coder/v2/coderd/database"
+	"github.com/coder/safedial"
 )
 
 // toolNameSep separates the server slug from the original tool
@@ -75,6 +76,7 @@ func ConnectAll(
 	userID uuid.UUID,
 	oidcSrc UserOIDCTokenSource,
 	coderHeaders map[string]string,
+	httpClient *http.Client,
 ) ([]fantasy.AgentTool, func()) {
 	// Index tokens by server config ID so auth header
 	// construction is O(1) per server.
@@ -110,7 +112,7 @@ func ConnectAll(
 
 		eg.Go(func() error {
 			serverTools, mcpClient, connectErr := connectOne(
-				ctx, logger, cfg, tokensByConfigID, userID, oidcSrc, coderHeaders,
+				ctx, logger, cfg, tokensByConfigID, userID, oidcSrc, coderHeaders, httpClient,
 			)
 			if connectErr != nil {
 				logger.Warn(ctx,
@@ -177,13 +179,14 @@ func connectOne(
 	userID uuid.UUID,
 	oidcSrc UserOIDCTokenSource,
 	coderHeaders map[string]string,
+	httpClient *http.Client,
 ) ([]fantasy.AgentTool, *client.Client, error) {
 	headers := buildAuthHeaders(ctx, logger, cfg, tokensByConfigID, userID, oidcSrc)
 
 	// When opted-in, merge Coder identity headers BEFORE the
 	// transport is created so any auth header already set above
 	// wins on a conflict. Conflict detection uses
-	// http.CanonicalHeaderKey because the upstream transport applies
+	// http.CanonicalHeaderKey because headerRoundTripper applies
 	// http.Header.Set, which canonicalizes keys; without that, an
 	// admin-configured header that differs only in case from a Coder
 	// identity header would land in the request map twice and the
@@ -201,7 +204,7 @@ func connectOne(
 		}
 	}
 
-	tr, err := createTransport(cfg, headers)
+	tr, err := createTransport(cfg, headers, httpClient)
 	if err != nil {
 		return nil, nil, xerrors.Errorf(
 			"create transport: %w", err,
@@ -284,30 +287,20 @@ func connectOne(
 func createTransport(
 	cfg database.MCPServerConfig,
 	headers map[string]string,
+	baseHTTPClient *http.Client,
 ) (transport.Interface, error) {
-	// Each connection gets its own HTTP client with a dedicated
-	// transport so that httptest.Server.Close() (which calls
-	// CloseIdleConnections on http.DefaultTransport) does not
-	// disrupt unrelated connections during parallel tests.
-	var httpClient *http.Client
-	if dt, ok := http.DefaultTransport.(*http.Transport); ok {
-		httpClient = &http.Client{Transport: dt.Clone()}
-	} else {
-		httpClient = &http.Client{}
-	}
+	httpClient := httpClientWithHeaders(baseHTTPClient, headers)
 
 	switch cfg.Transport {
 	case "sse":
 		return transport.NewSSE(
 			cfg.Url,
-			transport.WithHeaders(headers),
 			transport.WithHTTPClient(httpClient),
 		)
 	case "", "streamable_http":
 		// Default to streamable HTTP, the newer transport.
 		return transport.NewStreamableHTTP(
 			cfg.Url,
-			transport.WithHTTPHeaders(headers),
 			transport.WithHTTPBasicClient(httpClient),
 		)
 	default:
@@ -839,6 +832,7 @@ type RefreshResult struct {
 // Refreshed is true.
 func RefreshOAuth2Token(
 	ctx context.Context,
+	httpClient *http.Client,
 	cfg database.MCPServerConfig,
 	tok database.MCPServerUserToken,
 ) (RefreshResult, error) {
@@ -864,6 +858,12 @@ func RefreshOAuth2Token(
 	// matches connectTimeout used for MCP server connections.
 	refreshCtx, cancel := context.WithTimeout(ctx, connectTimeout)
 	defer cancel()
+	if httpClient == nil {
+		httpClient = NewHTTPClient(nil)
+	}
+	refreshClient := *httpClient
+	refreshClient.CheckRedirect = safedial.CheckSameOriginRedirect
+	refreshCtx = context.WithValue(refreshCtx, oauth2.HTTPClient, &refreshClient)
 
 	// TokenSource automatically refreshes expired tokens. It
 	// uses a 10-second expiry window, so tokens about to expire

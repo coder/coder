@@ -31,6 +31,15 @@ This is an admin-only feature accessible at **Agents** > **Settings** >
 | `url`       | Yes      | The MCP server endpoint URL.                    |
 | `transport` | Yes      | Transport protocol. `streamable_http` or `sse`. |
 
+#### Connect to internal endpoints
+
+By default, Coder blocks connections to private or reserved IP ranges for these servers and their OAuth2 discovery, registration, and token endpoints.
+If you use internal endpoints, allow only the ranges they need when you upgrade.
+Set `--mcp-allowed-private-cidrs` on `coder server` or set `CODER_MCP_ALLOWED_PRIVATE_CIDRS` to a comma-separated list of ranges in Classless Inter-Domain Routing (CIDR) notation.
+
+Coder must reach these endpoints directly, without an HTTP proxy.
+For tool calls and token requests, use the final URL because Coder rejects redirects that change the scheme, host, port, or HTTP method.
+
 ### Availability
 
 | Field                   | Required | Description                                                                                                                         |

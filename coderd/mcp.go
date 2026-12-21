@@ -30,6 +30,7 @@ import (
 	"github.com/coder/coder/v2/coderd/rbac/policy"
 	"github.com/coder/coder/v2/coderd/x/chatd/mcpclient"
 	"github.com/coder/coder/v2/codersdk"
+	"github.com/coder/safedial"
 )
 
 // oidcMCPTokenSource implements mcpclient.UserOIDCTokenSource using
@@ -312,11 +313,11 @@ func (api *API) createMCPServerConfig(rw http.ResponseWriter, r *http.Request) {
 
 			// Now build the callback URL with the actual ID.
 			callbackURL := fmt.Sprintf("%s/api/experimental/mcp/servers/%s/oauth2/callback", api.AccessURL.String(), inserted.ID)
-			httpClient := api.HTTPClient
-			if httpClient == nil {
-				httpClient = &http.Client{Timeout: 30 * time.Second}
+			httpClient := *api.mcpHTTPClient
+			if httpClient.Timeout == 0 {
+				httpClient.Timeout = 30 * time.Second
 			}
-			result, err := discoverAndRegisterMCPOAuth2(ctx, httpClient, strings.TrimSpace(req.URL), callbackURL)
+			result, err := discoverAndRegisterMCPOAuth2(ctx, &httpClient, strings.TrimSpace(req.URL), callbackURL)
 			if err != nil {
 				// Clean up: delete the partially created config.
 				deleteErr := api.Database.DeleteMCPServerConfigByID(ctx, inserted.ID)
@@ -1077,14 +1078,12 @@ func (api *API) mcpServerOAuth2Callback(rw http.ResponseWriter, r *http.Request)
 	}
 	oauth2Config.Scopes = scopes
 
-	// Use the deployment's HTTP client for the token exchange to
-	// respect proxy settings and avoid using http.DefaultClient.
-	// Guard against nil so the oauth2 library falls back to the
-	// default client instead of panicking.
-	exchangeCtx := ctx
-	if api.HTTPClient != nil {
-		exchangeCtx = context.WithValue(ctx, oauth2.HTTPClient, api.HTTPClient)
+	exchangeClient := *api.mcpHTTPClient
+	exchangeClient.CheckRedirect = safedial.CheckSameOriginRedirect
+	if exchangeClient.Timeout == 0 {
+		exchangeClient.Timeout = 30 * time.Second
 	}
+	exchangeCtx := context.WithValue(ctx, oauth2.HTTPClient, &exchangeClient)
 	token, err := oauth2Config.Exchange(exchangeCtx, code, exchangeOpts...)
 	if err != nil {
 		httpapi.Write(ctx, rw, http.StatusBadGateway, codersdk.Response{
@@ -1188,7 +1187,7 @@ func (api *API) refreshMCPUserToken(
 		return !tok.Expiry.Valid || tok.Expiry.Time.After(time.Now())
 	}
 
-	result, err := mcpclient.RefreshOAuth2Token(ctx, cfg, tok)
+	result, err := mcpclient.RefreshOAuth2Token(ctx, api.mcpHTTPClient, cfg, tok)
 	if err != nil {
 		api.Logger.Warn(ctx, "failed to refresh MCP oauth2 token",
 			slog.F("server_slug", cfg.Slug),

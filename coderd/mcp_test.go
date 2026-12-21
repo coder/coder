@@ -4,9 +4,12 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/google/uuid"
@@ -1122,6 +1125,70 @@ func TestMCPServerConfigsOAuth2AutoDiscovery(t *testing.T) {
 		require.Equal(t, "https://auth.example.com/authorize", created.OAuth2AuthURL)
 		require.Equal(t, "https://auth.example.com/token", created.OAuth2TokenURL)
 	})
+}
+
+func TestMCPServerConfigsOAuth2AutoDiscoverySSRF(t *testing.T) {
+	t.Parallel()
+
+	canaryLn, err := net.Listen("tcp", "127.0.0.2:0")
+	if err != nil {
+		t.Skipf("cannot bind a second loopback address: %v", err)
+	}
+	var canaryHits atomic.Int64
+	canary := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		canaryHits.Add(1)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"status":"ok"}`))
+	}))
+	_ = canary.Listener.Close()
+	canary.Listener = canaryLn
+	canary.Start()
+	t.Cleanup(canary.Close)
+
+	var originHits atomic.Int64
+	origin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		originHits.Add(1)
+		http.Redirect(w, r, canary.URL+r.URL.Path, http.StatusFound)
+	}))
+	t.Cleanup(origin.Close)
+
+	originAddr, ok := origin.Listener.Addr().(*net.TCPAddr)
+	require.True(t, ok)
+	originIP := originAddr.AddrPort().Addr().Unmap()
+	providerKeys := coderdtest.FakeOpenAICompatProviderAPIKeys(t)
+	client := coderdtest.New(t, &coderdtest.Options{
+		DeploymentValues:    mcpDeploymentValues(t),
+		ChatProviderAPIKeys: &providerKeys,
+		// Allow the discovery origin but not the redirect destination.
+		MCPAllowedPrivateCIDRs: []netip.Prefix{netip.PrefixFrom(originIP, originIP.BitLen())},
+	})
+	_ = coderdtest.CreateFirstUser(t, client)
+
+	slug := "ssrf-redirect-" + uuid.NewString()[:8]
+	ctx := testutil.Context(t, testutil.WaitLong)
+	_, err = client.CreateMCPServerConfig(ctx, codersdk.CreateMCPServerConfigRequest{
+		DisplayName:   slug,
+		Slug:          slug,
+		Transport:     "streamable_http",
+		URL:           origin.URL + "/v1/mcp",
+		AuthType:      "oauth2",
+		Availability:  "default_on",
+		Enabled:       true,
+		ToolAllowList: []string{},
+		ToolDenyList:  []string{},
+	})
+	var sdkErr *codersdk.Error
+	require.ErrorAs(t, err, &sdkErr)
+	require.Equal(t, http.StatusBadRequest, sdkErr.StatusCode())
+	require.Contains(t, sdkErr.Message, "auto-discovery failed")
+	require.Positive(t, originHits.Load(), "discovery must reach the allowed origin")
+	require.Zero(t, canaryHits.Load(), "discovery must not reach the redirect destination")
+
+	configs, err := client.MCPServerConfigs(ctx)
+	require.NoError(t, err)
+	for _, config := range configs {
+		require.NotEqual(t, slug, config.Slug, "failed discovery must not leave a config behind")
+	}
 }
 
 // nolint:bodyclose
