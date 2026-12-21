@@ -28,7 +28,6 @@ test("one local split-view expansion click loads context that can be quoted in c
 	const chatId = "chat-1";
 	const workspaceId = generateUUID();
 	const repoRoot = "/home/coder/project";
-	const objectId = "2222222";
 	const permission = vi
 		.spyOn(API, "checkAuthorization")
 		.mockResolvedValue({ canReadFile: true });
@@ -50,7 +49,7 @@ test("one local split-view expansion click loads context that can be quoted in c
 							repo={{
 								repo_root: repoRoot,
 								branch: "feature",
-								unified_diff: `diff --git a/a.txt b/a.txt\nindex 1111111..${objectId} 100644\n${patch}`,
+								unified_diff: `diff --git a/a.txt b/a.txt\n${patch}`,
 							}}
 							chatInputRef={{
 								current: {
@@ -110,7 +109,6 @@ test("one local split-view expansion click loads context that can be quoted in c
 			{
 				path: "a.txt",
 				repoRoot,
-				objectId,
 			},
 			expect.any(AbortSignal),
 		);

@@ -52,15 +52,10 @@ export const LocalDiffPanel: React.FC<LocalDiffPanelProps> = ({
 			chatInputRef={chatInputRef}
 			getFileQuery={
 				workspaceId && permission.isSuccess && permission.data.canReadFile
-					? (path, objectId) => {
-							if (!objectId) return undefined;
-							return chatDiffLocalFile(chatId, {
-								workspaceId,
-								repoRoot,
-								path,
-								objectId,
-							});
-						}
+					? (path) => ({
+							...chatDiffLocalFile(chatId, { repoRoot, path }),
+							normalizeLineEndings: true,
+						})
 					: undefined
 			}
 		/>

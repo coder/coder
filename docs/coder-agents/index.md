@@ -247,9 +247,10 @@ Coder saves the order to your account and uses it for every chat.
 ### Git panel
 
 In the Git panel, open a file in the **Working** diff and select an expand control between changes to show unchanged lines.
-To expand context, you need SSH access to the workspace, and the file must be 1&nbsp;MiB or smaller.
+Coder reads the current workspace file when you expand the diff.
+If the file no longer matches the visible changes, refresh the diff and try again.
+You need SSH access to the workspace, and the file must be UTF-8 and no larger than 1&nbsp;MiB.
 The diff renderer's expand controls currently require a pointer.
-Expansion is unavailable for non-UTF-8 files or when a Git clean filter changes the contents beyond CRLF-to-LF conversion.
 
 ## Security benefits of the control plane architecture
 

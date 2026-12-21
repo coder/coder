@@ -40,7 +40,6 @@ vi.mock("@pierre/diffs/react", () => ({
 
 const patch = [
 	"diff --git a/a.ts b/a.ts",
-	"index 1111111..2222222 100644",
 	"--- a/a.ts",
 	"+++ b/a.ts",
 	"@@ -20,3 +20,3 @@",
@@ -124,10 +123,10 @@ describe("Local diff context loading", () => {
 		const readFile = vi.fn(() =>
 			HttpResponse.json(
 				{
-					message: "File no longer matches the diff.",
-					detail: "Refresh and try again.",
+					message: "File is too large to expand.",
+					detail: "Files larger than 1 MiB cannot load hidden context lines.",
 				},
-				{ status: 412 },
+				{ status: 413 },
 			),
 		);
 		server.use(http.get(localFileEndpoint, readFile));
@@ -136,13 +135,14 @@ describe("Local diff context loading", () => {
 		await waitForLoader();
 
 		await expect(loadFirstDiff()).rejects.toMatchObject({
-			response: { status: 412 },
+			response: { status: 413 },
 		});
 		expect(readFile).toHaveBeenCalledTimes(1);
 		expect(toastError).toHaveBeenCalledExactlyOnceWith(
-			"File no longer matches the diff.",
+			"File is too large to expand.",
 			{
-				description: "Refresh and try again.",
+				description:
+					"Files larger than 1 MiB cannot load hidden context lines.",
 			},
 		);
 	});
@@ -172,13 +172,15 @@ describe("Local diff context loading", () => {
 		const oldLoad = loadFirstDiff();
 		await firstReadStarted.promise;
 
-		const newerPatch = patch
-			.replace("2222222", "3333333")
-			.replace("+new", "+updated");
-		rerender(<TestLocalDiffPanel patch={newerPatch} />);
+		rerender(<TestLocalDiffPanel patch={patch.replace("+new", "+updated")} />);
 		const newLoad = loadFirstDiff();
-		finishFirstRead.resolve(undefined);
-
+		const reads = Promise.allSettled([oldLoad, newLoad]);
+		try {
+			await waitFor(() => expect(query).toBeDefined());
+		} finally {
+			finishFirstRead.resolve(undefined);
+			await reads;
+		}
 		await expect(oldLoad).rejects.toThrow("The file does not match this diff.");
 		await expect(newLoad).resolves.toMatchObject({
 			newFile: { name: "a.ts", contents: context },
@@ -186,7 +188,7 @@ describe("Local diff context loading", () => {
 		expect(toastError).not.toHaveBeenCalled();
 		expect(query?.get("repo_root")).toBe(repoRoot);
 		expect(query?.get("path")).toBe("a.ts");
-		expect(query?.get("object_id")).toBe("3333333");
+		expect(query?.has("object_id")).toBe(false);
 	});
 
 	it("keeps expansion disabled until the current workspace passes the SSH check", async () => {
@@ -225,24 +227,34 @@ describe("Local diff context loading", () => {
 		expect(codeView.current?.options?.loadDiffFiles).toBeUndefined();
 	});
 
-	it("does not read a local file without a blob ID", async () => {
-		const readFile = vi.fn(() => HttpResponse.json({ contents: fileContents }));
-		server.use(http.get(localFileEndpoint, readFile));
-		const toastError = vi.spyOn(toast, "error").mockImplementation(() => "");
-		renderComponent(
-			<TestLocalDiffPanel patch={patch.replace(/^index .*\n/m, "")} />,
-		);
+	it.each([
+		["\n", "\r\n"],
+		["\r\n", "\n"],
+	])(
+		"expands a %j patch against a %j workspace file",
+		async (patchEol, fileEol) => {
+			server.use(
+				http.get(localFileEndpoint, () =>
+					HttpResponse.json({
+						contents: fileContents.replaceAll("\n", fileEol),
+					}),
+				),
+			);
+			renderComponent(
+				<TestLocalDiffPanel patch={patch.replaceAll("\n", patchEol)} />,
+			);
 
-		await waitForLoader();
-		await expect(loadFirstDiff()).rejects.toThrow("Cannot verify this file");
-		expect(readFile).not.toHaveBeenCalled();
-		expect(toastError).toHaveBeenCalledWith(
-			"Cannot verify this file against the diff.",
-			expect.objectContaining({
-				description: "Refresh to load the latest changes.",
-			}),
-		);
-	});
+			await waitForLoader();
+			await expect(loadFirstDiff()).resolves.toMatchObject({
+				oldFile: {
+					contents: fileContents
+						.replace("\nnew\n", "\nold\n")
+						.replaceAll("\n", patchEol),
+				},
+				newFile: { contents: fileContents.replaceAll("\n", patchEol) },
+			});
+		},
+	);
 
 	it("takes symbolic links from the diff instead of reading them", async () => {
 		let requests = 0;

@@ -3864,22 +3864,17 @@ class ExperimentalApiMethods {
 	};
 
 	/**
-	 * Requires workspace SSH access. `path` must stay within the caller-selected
-	 * absolute `repoRoot`. The server returns 422 for invalid UTF-8 and 412
-	 * for a blob mismatch, converting CRLF to LF if needed to match `objectId`.
+	 * Requires workspace SSH access. The relative `path` must stay within
+	 * the absolute `repoRoot`.
 	 */
 	getChatDiffLocalFile = async (
 		chatId: string,
-		{
-			repoRoot,
-			path,
-			objectId,
-		}: { repoRoot: string; path: string; objectId: string },
+		{ repoRoot, path }: { repoRoot: string; path: string },
 		signal?: AbortSignal,
 	): Promise<TypesGen.ChatDiffFileContents> => {
 		const response = await this.axios.get<TypesGen.ChatDiffFileContents>(
 			`/api/v2/chats/${encodePathSegment(chatId)}/diff/local-file`,
-			{ params: { repo_root: repoRoot, path, object_id: objectId }, signal },
+			{ params: { repo_root: repoRoot, path }, signal },
 		);
 		return response.data;
 	};

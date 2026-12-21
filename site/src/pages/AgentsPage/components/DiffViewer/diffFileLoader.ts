@@ -9,8 +9,9 @@ import { restoreDiffFiles } from "./restoreDiffFiles";
 /** Builds the query for the new side of a file in the current patch. */
 export type GetFileQuery = (
 	path: string,
-	newObjectId: string | undefined,
-) => FetchQueryOptions<ChatDiffFileContents> | undefined;
+) => FetchQueryOptions<ChatDiffFileContents> & {
+	normalizeLineEndings?: boolean;
+};
 
 // File APIs follow symlinks or refuse non-regular files. Use the link target
 // or submodule commit recorded in the patch instead.
@@ -34,16 +35,12 @@ export async function loadDiffFile(
 	};
 
 	let contents: string;
-	if (patchOnlyModes.has(file.mode ?? "")) {
+	const query = patchOnlyModes.has(file.mode ?? "")
+		? undefined
+		: getFileQuery(file.name);
+	if (!query) {
 		contents = file.additionLines.join("");
 	} else {
-		const query = getFileQuery(file.name, file.newObjectId);
-		if (!query) {
-			return keepCollapsed({
-				message: "Cannot verify this file against the diff.",
-				detail: "Refresh to load the latest changes.",
-			});
-		}
 		try {
 			({ contents } = await queryClient.fetchQuery({
 				...query,
@@ -55,7 +52,12 @@ export async function loadDiffFile(
 		}
 	}
 
-	const files = restoreDiffFiles(file, contents);
+	let files = restoreDiffFiles(file, contents);
+	// Git can check out a workspace file with different line endings than its patch.
+	if (!files && query?.normalizeLineEndings) {
+		const eol = file.additionLines[0]?.endsWith("\r\n") ? "\r\n" : "\n";
+		files = restoreDiffFiles(file, contents.replace(/\r?\n/g, eol));
+	}
 	if (!files) {
 		return keepCollapsed({
 			message: "The file does not match this diff.",
