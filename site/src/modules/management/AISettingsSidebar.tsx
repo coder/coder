@@ -2,17 +2,14 @@ import { useQuery } from "react-query";
 import { aiSpendOrganizations } from "#/api/queries/aiBridge";
 import { useAuthenticated } from "#/hooks/useAuthenticated";
 import { useDashboard } from "#/modules/dashboard/useDashboard";
-import AISettingsSidebarView from "#/modules/management/AISettingsSidebarView";
 import { canViewAISpend } from "#/pages/AISettingsPage/AISpendPage/spendAccess";
 import { readableInstructionsOrganizations } from "#/pages/AISettingsPage/InstructionsPage/readableInstructionsOrganizations";
 import { useCanShareOrganizationMCPServers } from "#/pages/AISettingsPage/MCPServersPage/organizationSharing";
 import { useAccessibleModelOrganizations } from "#/pages/AISettingsPage/ModelsPage/organizationModels";
 import { readableSkillsOrganizations } from "#/pages/AISettingsPage/SkillsPage/readableSkillsOrganizations";
 
-/**
- * A sidebar for AI settings.
- */
-export const AISettingsSidebar: React.FC = () => {
+/** Returns the data used by the AI settings sidebar and mobile navigation. */
+export const useAISettingsSidebarProps = () => {
 	const { permissions } = useAuthenticated();
 	const { entitlements, organizations } = useDashboard();
 	const accessibleOrgsQuery = useAccessibleModelOrganizations(organizations);
@@ -25,36 +22,27 @@ export const AISettingsSidebar: React.FC = () => {
 		enabled: entitlements.features.aibridge.enabled,
 	});
 
-	// Every item shows at once, so the sidebar waits for each query an item
-	// depends on.
 	const isLoading = [
 		accessibleOrgsQuery,
 		organizationMCPSharing,
 		spendOrganizationsQuery,
 	].some((query) => query.isLoading);
 
-	return (
-		<AISettingsSidebarView
-			isLoading={isLoading}
-			permissions={permissions}
-			canViewAISpend={canViewAISpend(
-				entitlements,
-				spendOrganizationsQuery.data,
-			)}
-			canAccessOrganizationModels={
-				(accessibleOrgsQuery.organizations.length ?? 0) > 0
-			}
-			canShareOrganizationMCPServers={organizationMCPSharing.canShare}
-			canViewOrganizationInstructions={
-				readableInstructionsOrganizations(
-					organizations,
-					accessibleOrgsQuery.permissionsByOrganization,
-				).length > 0
-			}
-			skillOrganizations={readableSkillsOrganizations(
+	return {
+		isLoading,
+		permissions,
+		canViewAISpend: canViewAISpend(entitlements, spendOrganizationsQuery.data),
+		canAccessOrganizationModels:
+			(accessibleOrgsQuery.organizations.length ?? 0) > 0,
+		canShareOrganizationMCPServers: organizationMCPSharing.canShare,
+		canViewOrganizationInstructions:
+			readableInstructionsOrganizations(
 				organizations,
 				accessibleOrgsQuery.permissionsByOrganization,
-			)}
-		/>
-	);
+			).length > 0,
+		skillOrganizations: readableSkillsOrganizations(
+			organizations,
+			accessibleOrgsQuery.permissionsByOrganization,
+		),
+	};
 };

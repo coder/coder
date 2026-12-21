@@ -4,6 +4,7 @@ import { createMemoryRouter } from "react-router";
 import { beforeEach, expect, it, vi } from "vitest";
 import { API, withDefaultFeatures } from "#/api/api";
 import type { Permissions } from "#/modules/permissions";
+import AISettingsLayout from "#/pages/AISettingsPage/AISettingsLayout";
 import {
 	MockEntitlements,
 	MockNoPermissions,
@@ -12,7 +13,6 @@ import {
 	MockUserMember,
 } from "#/testHelpers/entities";
 import { renderWithRouter } from "#/testHelpers/renderHelpers";
-import { AISettingsSidebar } from "./AISettingsSidebar";
 
 const mockAIGatewayEntitlements = {
 	...MockEntitlements,
@@ -52,7 +52,7 @@ it("opens Templates for an organization admin and marks it as the current page",
 		unsupported_providers: [],
 	});
 	const router = createMemoryRouter(
-		[{ path: "/ai/settings/*", element: <AISettingsSidebar /> }],
+		[{ path: "/ai/settings/*", element: <AISettingsLayout /> }],
 		{ initialEntries: ["/ai/settings"] },
 	);
 	renderWithRouter(router);
@@ -78,10 +78,7 @@ it("links organization group member readers to the Spend page", async () => {
 		unsupported_providers: [],
 	});
 	const router = createMemoryRouter(
-		[
-			{ path: "/ai/settings", element: <AISettingsSidebar /> },
-			{ path: "/ai/settings/spend", element: <div /> },
-		],
+		[{ path: "/ai/settings/*", element: <AISettingsLayout /> }],
 		{ initialEntries: ["/ai/settings?org=second"] },
 	);
 	renderWithRouter(router);
@@ -114,10 +111,7 @@ it.each([
 			unsupported_providers: [],
 		});
 		const router = createMemoryRouter(
-			[
-				{ path: "/ai/settings", element: <AISettingsSidebar /> },
-				{ path: "/ai/settings/instructions", element: <div /> },
-			],
+			[{ path: "/ai/settings/*", element: <AISettingsLayout /> }],
 			{ initialEntries: ["/ai/settings?org=second"] },
 		);
 		renderWithRouter(router);
@@ -147,10 +141,7 @@ it.each([
 			unsupported_providers: [],
 		});
 		const router = createMemoryRouter(
-			[
-				{ path: "/ai/settings", element: <AISettingsSidebar /> },
-				{ path: "/ai/settings/skills", element: <div /> },
-			],
+			[{ path: "/ai/settings/*", element: <AISettingsLayout /> }],
 			{ initialEntries: [`/ai/settings?org=${requested}`] },
 		);
 		renderWithRouter(router);
