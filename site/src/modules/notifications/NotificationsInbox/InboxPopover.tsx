@@ -58,20 +58,18 @@ export const InboxPopover: React.FC<InboxPopoverProps> = ({
 				<InboxButton unreadCount={unreadCount} />
 			</PopoverTrigger>
 			<PopoverContent
-				className="w-(--radix-popper-available-width) max-w-116.5"
+				// The list scrolls inside the ScrollArea, which fills the popover's
+				// content box, so the popover itself never scrolls at any zoom level
+				// or rendered border width.
+				className="w-(--radix-popper-available-width) max-w-116.5 flex flex-col overflow-y-hidden"
 				align="end"
 				aria-labelledby={titleId}
 				onFocus={scrollKeyboardFocusIntoView}
 			>
-				{/*
-				 * data-radix-scroll-area-viewport is used to set the max-height of the ScrollArea
-				 * https://github.com/shadcn-ui/ui/issues/542#issuecomment-2339361283
-				 */}
 				<ScrollArea
 					// Keep focused items clear of the sticky header.
-					viewportClassName="[@media(min-height:30rem)]:scroll-pt-15"
-					// Subtract the popover's top and bottom borders so it doesn't scroll too.
-					className="*:data-radix-scroll-area-viewport:max-h-[calc(var(--radix-popover-content-available-height)-2px)]"
+					viewportClassName="[@media(min-height:30rem)]:scroll-pt-15 min-h-0 flex-1"
+					className="flex min-h-0 flex-col"
 				>
 					<div
 						className={cn([
