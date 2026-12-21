@@ -3986,19 +3986,6 @@ func (s *MethodTestSuite) TestUser() {
 		dbm.EXPECT().UpdateUserCodeDiffDisplayMode(gomock.Any(), arg).Return("always_collapsed", nil).AnyTimes()
 		check.Args(arg).Asserts(u, policy.ActionUpdatePersonal).Returns("always_collapsed")
 	}))
-	s.Run("GetUserCollapseAssistantSteps", s.Mocked(func(dbm *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
-		u := testutil.Fake(s.T(), faker, database.User{})
-		dbm.EXPECT().GetUserByID(gomock.Any(), u.ID).Return(u, nil).AnyTimes()
-		dbm.EXPECT().GetUserCollapseAssistantSteps(gomock.Any(), u.ID).Return(false, nil).AnyTimes()
-		check.Args(u.ID).Asserts(u, policy.ActionReadPersonal).Returns(false)
-	}))
-	s.Run("UpdateUserCollapseAssistantSteps", s.Mocked(func(dbm *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
-		u := testutil.Fake(s.T(), faker, database.User{})
-		arg := database.UpdateUserCollapseAssistantStepsParams{UserID: u.ID, CollapseAssistantSteps: true}
-		dbm.EXPECT().GetUserByID(gomock.Any(), u.ID).Return(u, nil).AnyTimes()
-		dbm.EXPECT().UpdateUserCollapseAssistantSteps(gomock.Any(), arg).Return(true, nil).AnyTimes()
-		check.Args(arg).Asserts(u, policy.ActionUpdatePersonal).Returns(true)
-	}))
 	s.Run("GetUserAgentChatOverviewOpen", s.Mocked(func(dbm *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
 		u := testutil.Fake(s.T(), faker, database.User{})
 		dbm.EXPECT().GetUserByID(gomock.Any(), u.ID).Return(u, nil).AnyTimes()
@@ -8104,6 +8091,18 @@ func (s *MethodTestSuite) TestAIBridge() {
 		check.Args(database.InsertAIModelOrgPriceParams{
 			AIModelID:  model.ID,
 			InputPrice: price.InputPrice,
+		}).Asserts(model, policy.ActionUpdate).Returns(price)
+	}))
+
+	s.Run("InsertActiveAIModelOrgPrice", s.Mocked(func(db *dbmock.MockStore, _ *gofakeit.Faker, check *expects) {
+		model := database.AIModel{ID: uuid.New(), OrganizationID: uuid.New(), ProviderID: uuid.New(), Model: "claude-sonnet-4-5", State: "active"}
+		price := database.AIModelOrgPrice{ID: uuid.New(), AIModelID: model.ID, InputPrice: sql.NullInt64{Int64: 1, Valid: true}}
+		db.EXPECT().GetAIModelByID(gomock.Any(), model.ID).Return(model, nil).AnyTimes()
+		db.EXPECT().InsertActiveAIModelOrgPrice(gomock.Any(), gomock.Any()).Return(price, nil).AnyTimes()
+		check.Args(database.InsertActiveAIModelOrgPriceParams{
+			AIModelID:      model.ID,
+			OrganizationID: model.OrganizationID,
+			InputPrice:     price.InputPrice,
 		}).Asserts(model, policy.ActionUpdate).Returns(price)
 	}))
 

@@ -2,7 +2,7 @@ import type { UseQueryResult } from "react-query";
 import type * as TypesGen from "#/api/typesGenerated";
 import { isProviderEnabled, type ProviderInfo } from "./modelOptions";
 
-export type CompactionTrigger = {
+type CompactionTrigger = {
 	readonly thresholdPercent: number;
 	readonly contextLimit: number;
 };
@@ -109,62 +109,17 @@ export const resolveOrganizationCompactionTrigger = (
 	return { model, trigger, pointTokens: compactionTriggerPoint(trigger) };
 };
 
-type CompactionTriggerLoadError = {
-	readonly organizationID: string;
-	readonly error: unknown;
-};
-
 type OverridesQuery = Pick<
 	UseQueryResult<TypesGen.ChatModelOverridesResponse>,
 	"data" | "error"
 >;
 
-type OrganizationOverridesState = OverridesQuery & {
-	readonly organizationID: string;
-};
-
-const compactionOverrideModelConfigID = (
+/** Returns the configured model ID, or undefined without a compaction override. */
+export const compactionOverrideModelConfigID = (
 	data: TypesGen.ChatModelOverridesResponse | undefined,
 ) =>
 	data?.overrides.find((override) => override.context === "compaction")
 		?.model_config_id;
-
-/**
- * Reports a failed overrides fetch only when nothing is cached and the
- * organization has an enabled model, since only those have threshold rows.
- */
-export const resolveCompactionTriggersByOrganization = (
-	organizationOverrides: readonly OrganizationOverridesState[],
-	models: readonly TypesGen.ChatModel[],
-	providerInfoByID: ReadonlyMap<string, ProviderInfo>,
-) => {
-	const triggersByOrganizationID = new Map<
-		string,
-		OrganizationCompactionTrigger
-	>();
-	const loadErrors: CompactionTriggerLoadError[] = [];
-	for (const { organizationID, data, error } of organizationOverrides) {
-		const organizationModels = models.filter(
-			(model) => model.organization_id === organizationID,
-		);
-		if (
-			error !== null &&
-			data === undefined &&
-			organizationModels.some((model) => model.enabled)
-		) {
-			loadErrors.push({ organizationID, error });
-		}
-		const trigger = resolveOrganizationCompactionTrigger(
-			compactionOverrideModelConfigID(data),
-			organizationModels,
-			providerInfoByID,
-		);
-		if (trigger) {
-			triggersByOrganizationID.set(organizationID, trigger);
-		}
-	}
-	return { triggersByOrganizationID, loadErrors };
-};
 
 export const compactionPointAsPercent = (
 	point: number,

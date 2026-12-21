@@ -1,6 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, fn, spyOn, userEvent, waitFor, within } from "storybook/test";
-import { API } from "#/api/api";
+import { expect, fn, userEvent, waitFor, within } from "storybook/test";
 import { preferenceSettingsKey } from "#/api/queries/users";
 import { MockUserPreferenceSettings } from "#/testHelpers/entities";
 import {
@@ -137,50 +136,6 @@ export const TogglesSendShortcut: Story = {
 				},
 			},
 		],
-	},
-};
-
-export const CollapseAssistantStepsEnabled: Story = {
-	parameters: {
-		queries: [
-			{
-				key: preferenceSettingsKey,
-				data: { ...MockUserPreferenceSettings, collapse_assistant_steps: true },
-			},
-		],
-	},
-};
-
-export const CollapseAssistantStepsLoadError: Story = {
-	// Drop the seeded preferences so the component fetches and hits the error.
-	parameters: { queries: [] },
-	beforeEach: () => {
-		spyOn(API, "getUserPreferenceSettings").mockRejectedValue(
-			new Error("boom"),
-		);
-	},
-	play: async ({ canvasElement }) => {
-		await within(canvasElement).findByText(
-			"Failed to load your collapse assistant steps preference.",
-		);
-	},
-};
-
-export const CollapseAssistantStepsSaveError: Story = {
-	beforeEach: () => {
-		spyOn(API, "updateUserPreferenceSettings").mockRejectedValue(
-			new Error("boom"),
-		);
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-
-		await userEvent.click(
-			await canvas.findByRole("switch", { name: "Collapse assistant steps" }),
-		);
-		await canvas.findByText(
-			"Failed to save your collapse assistant steps preference.",
-		);
 	},
 };
 
