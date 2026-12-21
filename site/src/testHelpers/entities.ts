@@ -293,13 +293,6 @@ export const MockSupportLinks: TypesGen.LinkConfig[] = [
 	},
 ];
 
-export const MockNavbarSupportLink: TypesGen.LinkConfig = {
-	...MockSupportLinks[1],
-	name: "Documentation",
-	target: "https://example.com/docs",
-	location: "navbar",
-};
-
 export const MockUpdateCheck: TypesGen.UpdateCheckResponse = {
 	current: true,
 	url: "file:///mock-url",
