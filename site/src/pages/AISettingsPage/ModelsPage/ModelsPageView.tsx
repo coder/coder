@@ -1,4 +1,3 @@
-import { useMemo } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 import type { AIModel, ChatModel, Organization } from "#/api/typesGenerated";
 import { ErrorAlert } from "#/components/Alert/ErrorAlert";
@@ -21,6 +20,10 @@ import {
 import { TableEmpty } from "#/components/TableEmpty/TableEmpty";
 import { TableLoader } from "#/components/TableLoader/TableLoader";
 import { useUpdateSearchParams } from "#/hooks/useUpdateSearchParams";
+import {
+	MODELS_PAGE_PARAM,
+	ModelsFilter,
+} from "#/modules/aiModels/ModelsFilter";
 import { ProviderIcon } from "#/modules/aiModels/ProviderIcon";
 import {
 	canManageProviderModels,
@@ -31,7 +34,6 @@ import { docs } from "#/utils/docs";
 import { paginateItems } from "#/utils/paginateItems";
 import { AIModelRow } from "./components/AIModelRow";
 import { ModelRow } from "./components/ModelRow";
-import { ModelsFilter } from "./components/ModelsFilter";
 import { filterAIModels, filterModels, parseModelsFilter } from "./modelsList";
 import {
 	organizationAddModelPath,
@@ -40,9 +42,6 @@ import {
 } from "./organizationModels";
 
 const MODELS_PAGE_SIZE = 10;
-/** Search param holding the current page of the models table. */
-export const MODELS_PAGE_PARAM = "page";
-
 /** Reads the page search param. A missing, invalid, or non-positive page is page 1. */
 const parsePageParam = (value: string | null): number => {
 	const page = Number.parseInt(value ?? "1", 10);
@@ -129,18 +128,6 @@ const listAIModelRows = (
 					showOrganizations ? organizationFor(model.organization_id) : undefined
 				}
 			/>
-		),
-	);
-
-const getProviderIconByModelId = (
-	providerStates: readonly ProviderState[],
-): ReadonlyMap<string, string> =>
-	new Map(
-		providerStates.flatMap((providerState) =>
-			providerState.models.map((model): [string, string] => [
-				model.id,
-				providerState.providerDescriptor.icon,
-			]),
 		),
 	);
 
@@ -334,9 +321,7 @@ const ModelsPageView: React.FC<ModelsPageViewProps> = ({
 	const [searchParams] = useSearchParams();
 	const { organization, accessibleOrganizations } = useOrganizationModels();
 
-	const { provider: providerFilter, search: searchQuery } = parseModelsFilter(
-		filter.query,
-	);
+	const filters = parseModelsFilter(filter.query);
 	const page = parsePageParam(searchParams.get(MODELS_PAGE_PARAM));
 
 	const updateSearchParams = useUpdateSearchParams();
@@ -345,37 +330,9 @@ const ModelsPageView: React.FC<ModelsPageViewProps> = ({
 		accessibleOrganizations.map((org) => [org.id, org]),
 	);
 
-	const providerLabelByModelId = useMemo(() => {
-		const map = new Map<string, string>();
-		for (const providerState of providerStates) {
-			for (const providerModel of providerState.models) {
-				map.set(providerModel.id, providerState.label);
-			}
-		}
-		return map;
-	}, [providerStates]);
-
-	const providerIconByModelId = getProviderIconByModelId(providerStates);
-
-	const hasProviderByModelId = useMemo(() => {
-		const map = new Map<string, boolean>();
-		for (const providerState of providerStates) {
-			for (const providerModel of providerState.models) {
-				map.set(providerModel.id, true);
-			}
-		}
-		return map;
-	}, [providerStates]);
-
-	const providerEnabledByModelId = useMemo(() => {
-		const map = new Map<string, boolean>();
-		for (const providerState of providerStates) {
-			for (const providerModel of providerState.models) {
-				map.set(providerModel.id, providerState.providerDescriptor.enabled);
-			}
-		}
-		return map;
-	}, [providerStates]);
+	const providerByID = new Map(
+		providerStates.map((state) => [state.key, state]),
+	);
 
 	const renderModelRow = (model: ChatModel) => {
 		const modelOrganization = organizationOf(
@@ -383,16 +340,17 @@ const ModelsPageView: React.FC<ModelsPageViewProps> = ({
 			organization,
 			model.organization_id,
 		);
+		const provider = providerByID.get(model.ai_provider_id);
 		return (
 			<ModelRow
 				key={model.id}
 				model={model}
 				organization={showOrganizations ? modelOrganization : undefined}
-				providerLabel={providerLabelByModelId.get(model.id) ?? ""}
+				providerLabel={provider?.label ?? ""}
 				providerTypeByID={providerTypeByID}
-				providerIcon={providerIconByModelId.get(model.id)}
-				hasProvider={hasProviderByModelId.get(model.id) ?? false}
-				providerEnabled={providerEnabledByModelId.get(model.id) ?? false}
+				providerIcon={provider?.providerDescriptor.icon}
+				hasProvider={provider !== undefined}
+				providerEnabled={provider?.providerDescriptor.enabled ?? false}
 				onClick={() =>
 					void navigate(
 						organizationModelPath(modelOrganization, model.id, searchParams),
@@ -404,23 +362,19 @@ const ModelsPageView: React.FC<ModelsPageViewProps> = ({
 	const listing = isAdminView
 		? listAIModelRows(
 				aiModels,
-				{ provider: providerFilter, search: searchQuery },
+				filters,
 				page,
 				(id) => organizationOf(organizationByID, organization, id),
 				showOrganizations,
 			)
 		: listModelRows(
-				filterModels(
-					models,
-					{ provider: providerFilter, search: searchQuery },
-					providerNameByID,
-					providerLabelByModelId,
-				),
+				filterModels(models, filters, providerNameByID, providerByID),
 				models.length,
 				page,
 				renderModelRow,
 			);
-	const hasFilters = searchQuery.length > 0 || providerFilter !== undefined;
+	const hasFilters =
+		filters.search.length > 0 || filters.provider !== undefined;
 
 	const handlePageChange = (newPage: number) => {
 		updateSearchParams((params) => {

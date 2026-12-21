@@ -7,11 +7,14 @@ import {
 import { chatModels } from "#/api/queries/chats";
 import { useFilter } from "#/components/Filter/Filter";
 import { stringifyFilter } from "#/components/Filter/filterQuery";
+import {
+	MODELS_PAGE_PARAM,
+	ORGANIZATION_FILTER_KEY,
+} from "#/modules/aiModels/ModelsFilter";
 import { deriveProviderStates } from "#/modules/aiModels/providerStates";
 import { useDashboard } from "#/modules/dashboard/useDashboard";
 import { pageTitle } from "#/utils/page";
-import { ORGANIZATION_FILTER_KEY } from "./components/ModelsFilter";
-import ModelsPageView, { MODELS_PAGE_PARAM } from "./ModelsPageView";
+import ModelsPageView from "./ModelsPageView";
 import {
 	listedOrganizations,
 	parseModelsFilter,
@@ -23,18 +26,6 @@ import {
 	canUseAdminView,
 	useOrganizationModels,
 } from "./organizationModels";
-
-/**
- * The page waits for the providers request only when the provider filter is
- * set, because only that filter needs provider names.
- */
-const isModelsPageLoading = (
-	listQueries: readonly { isLoading: boolean }[],
-	providersLoading: boolean,
-	providerFilter: string | undefined,
-): boolean =>
-	listQueries.some((query) => query.isLoading) ||
-	(providersLoading && providerFilter !== undefined);
 
 type ListQuery = { data?: unknown; error: unknown };
 
@@ -68,19 +59,19 @@ const ModelsPage: React.FC = () => {
 	const { entitlements, showOrganizations } = useDashboard();
 	const [searchParams, setSearchParams] = useSearchParams();
 	const filter = useFilter({
-		fallbackFilter: showOrganizations
-			? stringifyFilter({ [ORGANIZATION_FILTER_KEY]: organization.name })
-			: "",
 		searchParams,
+		fallbackFilter: stringifyFilter({
+			[ORGANIZATION_FILTER_KEY]: showOrganizations
+				? organization.name
+				: undefined,
+		}),
 		onSearchParamsChange: (next) => {
 			next.delete(MODELS_PAGE_PARAM);
 			setSearchParams(next, { replace: true });
 		},
 	});
-	const parsedFilter = parseModelsFilter(filter.query);
-	const organizationFilter = showOrganizations
-		? parsedFilter.organizations
-		: [];
+	const filters = parseModelsFilter(filter.query);
+	const organizationFilter = showOrganizations ? filters.organizations : [];
 	const selectedOrganizations = listedOrganizations(
 		organizationFilter,
 		accessibleOrganizations,
@@ -96,6 +87,7 @@ const ModelsPage: React.FC = () => {
 		selectedOrganizations,
 		permissionsByOrganization,
 	);
+
 	const modelQueries = useQueries({
 		queries: selectedOrganizations.map((org) => chatModels(org.id)),
 	});
@@ -108,7 +100,7 @@ const ModelsPage: React.FC = () => {
 	// provider filter commits.
 	const providersQuery = useQuery(aiProvidersIncludingDeleted());
 	const providerNameByID = new Map(
-		(providersQuery.data ?? []).map((provider) => [provider.id, provider.name]),
+		providersQuery.data?.map((provider) => [provider.id, provider.name]),
 	);
 
 	// AI providers are deployment-wide, so each organization lists the same ones.
@@ -137,6 +129,11 @@ const ModelsPage: React.FC = () => {
 	);
 
 	const listQueries = isAdminView ? aiModelQueries : modelQueries;
+	// Only the provider filter needs provider names, so the page waits for
+	// the providers request only when it is set.
+	const isLoading =
+		listQueries.some((query) => query.isLoading) ||
+		(filters.provider !== undefined && providersQuery.isLoading);
 	const { loadError, modelsFailed, partialError } = listLoadState(
 		listQueries,
 		aiModelQueries,
@@ -150,11 +147,7 @@ const ModelsPage: React.FC = () => {
 			<ModelsPageView
 				filter={filter}
 				showOrganizations={showOrganizations}
-				isLoading={isModelsPageLoading(
-					listQueries,
-					providersQuery.isLoading,
-					parsedFilter.provider,
-				)}
+				isLoading={isLoading}
 				loadError={loadError}
 				modelsFailed={modelsFailed}
 				partialError={partialError}

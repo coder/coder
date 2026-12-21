@@ -12,6 +12,9 @@ import {
 	sortModels,
 } from "./modelsList";
 import {
+	MockAnthropicProviderState,
+	MockBedrockProviderState,
+	MockOpenAIProviderState,
 	mockAIModelClaude,
 	mockAIModelGPT5,
 	mockAIModelTwoAgentConfigs,
@@ -42,17 +45,19 @@ describe("filterModels", () => {
 		["prov-anthropic", "anthropic"],
 		["prov-bedrock", "bedrock"],
 	]);
-	const providerLabelByModelID = new Map([
-		[mockGPT5.id, "OpenAI"],
-		[mockClaude.id, "Anthropic"],
-		[mockBedrockClaude.id, "AWS Bedrock"],
-	]);
+	const providerByID = new Map(
+		[
+			MockOpenAIProviderState,
+			MockAnthropicProviderState,
+			MockBedrockProviderState,
+		].map((state) => [state.key, state]),
+	);
 	const filterIDs = (query: string) =>
 		filterModels(
 			models,
 			parseModelsFilter(query),
 			providerNameByID,
-			providerLabelByModelID,
+			providerByID,
 		).map((model) => model.id);
 
 	it("keeps the models of the provider named in the filter, ignoring case", () => {

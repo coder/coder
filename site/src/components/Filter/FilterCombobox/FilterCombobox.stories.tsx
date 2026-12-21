@@ -10,6 +10,7 @@ import {
 import { useRef, useState } from "react";
 import {
 	expect,
+	screen,
 	userEvent,
 	waitFor,
 	waitForElementToBeRemoved,
@@ -82,6 +83,14 @@ const filterOptions = (
 	);
 };
 
+const templateCategory: FilterCategory = {
+	key: "template",
+	optionsKey: "template",
+	label: "Template",
+	icon: <LayoutGridIcon />,
+	getOptions: async (query) => filterOptions(templateOptions, query),
+};
+
 const categories: FilterCategory[] = [
 	{
 		key: "status",
@@ -90,13 +99,7 @@ const categories: FilterCategory[] = [
 		icon: <CircleDotIcon />,
 		getOptions: async (query) => filterOptions(statusOptions, query),
 	},
-	{
-		key: "template",
-		optionsKey: "template",
-		label: "Template",
-		icon: <LayoutGridIcon />,
-		getOptions: async (query) => filterOptions(templateOptions, query),
-	},
+	templateCategory,
 	{
 		key: "owner",
 		optionsKey: "owner",
@@ -291,6 +294,27 @@ export const LongOptionLabelsMobile: Story = {
 export const SearchableHoverFlyoutNoMatches: Story = {
 	...SearchableHoverFlyout,
 	play: ({ canvasElement }) => searchOwnerFlyout(canvasElement, "nobody"),
+};
+
+export const FlyoutAfterScroll: Story = {
+	render: () => (
+		<FilterComboboxHarness
+			initialQuery=""
+			categories={Array.from({ length: 60 }, (_, index) => ({
+				...templateCategory,
+				key: `template-${index}`,
+				optionsKey: `template-${index}`,
+				label: `Template ${index + 1}`,
+			}))}
+		/>
+	),
+	play: async ({ canvas }) => {
+		await userEvent.click(canvas.getByRole("button", { name: "Filters" }));
+		const row = await screen.findByRole("option", { name: "Template 30" });
+		row.scrollIntoView({ block: "center" });
+		await userEvent.hover(row);
+		await screen.findByRole("button", { name: "kubernetes" });
+	},
 };
 
 export const FlyoutNearRightEdge: Story = {

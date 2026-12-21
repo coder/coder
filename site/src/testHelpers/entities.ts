@@ -4157,6 +4157,23 @@ export const MockDeploymentSSH: TypesGen.SSHConfigResponse = {
 	hostname_suffix: "coder",
 };
 
+/** A periodic agent reading with both the sampling policy and the latest value. */
+export const MockWorkspaceAgentMetadata: TypesGen.WorkspaceAgentMetadata = {
+	description: {
+		key: "cpu",
+		display_name: "CPU",
+		interval: 10,
+		timeout: 5,
+		script: "",
+	},
+	result: {
+		value: "1%",
+		age: 1,
+		collected_at: "2025-01-01T00:00:00Z",
+		error: "",
+	},
+};
+
 export const MockWorkspaceAgentLogs: TypesGen.WorkspaceAgentLog[] = [
 	{
 		id: 166663,
