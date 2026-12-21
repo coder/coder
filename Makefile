@@ -806,7 +806,7 @@ gen/docs-manifest: fmt/docs-manifest site/node_modules/.installed | _gen
 # GitHub Actions linters are run in a separate CI job (lint-actions) that only
 # triggers when workflow files change, so we skip them here when CI=true.
 LINT_ACTIONS_TARGETS := $(if $(CI),,lint/actions/actionlint)
-lint: lint/shellcheck lint/go lint/go/new-code lint/ts lint/ts/new-code lint/examples lint/helm lint/site-icons lint/markdown lint/docs-html lint/docs-manifest lint/docs-redirects lint/style-claims lint/check-scopes lint/check-experiment-keys lint/migrations lint/bootstrap lint/githooks lint/architecture lint/emdash lint/agents lint/mise-versions lint/dogfood-playwright lint/docs-gen-filter $(LINT_ACTIONS_TARGETS)
+lint: lint/shellcheck lint/go lint/go/new-code lint/go/complexity lint/ts lint/ts/new-code lint/examples lint/helm lint/site-icons lint/markdown lint/docs-html lint/docs-manifest lint/docs-redirects lint/style-claims lint/check-scopes lint/check-experiment-keys lint/migrations lint/bootstrap lint/githooks lint/architecture lint/emdash lint/agents lint/mise-versions lint/dogfood-playwright lint/docs-gen-filter $(LINT_ACTIONS_TARGETS)
 .PHONY: lint
 
 # Lint subset for manual pre-commit-light runs. Some targets use mise-managed tools.
@@ -863,6 +863,13 @@ lint/go/new-code:
 	GOMEMLIMIT="$${GOMEMLIMIT:-$(GO_LINT_MEMLIMIT)}" golangci-lint run --allow-serial-runners --concurrency="$(GO_LINT_CONCURRENCY)" \
 		--config=.golangci.new-code.yaml --new-from-merge-base="$(GO_LINT_NEW_CODE_BASE)"
 .PHONY: lint/go/new-code
+
+# Fails when a changed Go function is new or grew and is over the cognitive
+# (15) or cyclomatic (20) complexity limit. Existing functions over a limit
+# pass while they do not grow. The limits match fallow's for site/ code.
+lint/go/complexity:
+	go run ./scripts/complexitycheck -base "$(GO_LINT_NEW_CODE_BASE)"
+.PHONY: lint/go/complexity
 
 lint/examples: | _gen/bin/examplegen
 	_gen/bin/examplegen -lint
