@@ -24,7 +24,7 @@ type ModelRowProps = {
 	providerIcon?: string;
 	hasProvider: boolean;
 	providerEnabled: boolean;
-	to: string;
+	link: string;
 };
 
 export const ModelRow: React.FC<ModelRowProps> = ({
@@ -35,10 +35,12 @@ export const ModelRow: React.FC<ModelRowProps> = ({
 	providerIcon,
 	hasProvider,
 	providerEnabled,
-	to,
+	link,
 }) => {
 	const navigate = useNavigate();
-	const clickableProps = useClickableTableRow({ onClick: () => navigate(to) });
+	const clickableProps = useClickableTableRow({
+		onClick: () => navigate(link),
+	});
 	const displayName = model.display_name || model.model;
 	const providerType = providerTypeByID.get(model.ai_provider_id) ?? "";
 	// Models whose provider is missing or disabled cannot be used, so the
@@ -95,7 +97,7 @@ export const ModelRow: React.FC<ModelRowProps> = ({
 							)}
 							title={displayName}
 						>
-							<TableRowLink to={to} className="block truncate">
+							<TableRowLink to={link} className="block truncate">
 								{displayName}
 							</TableRowLink>
 						</span>

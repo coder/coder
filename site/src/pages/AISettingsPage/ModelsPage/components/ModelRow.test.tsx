@@ -11,7 +11,7 @@ describe("ModelRow", () => {
 	it("opens the model from its name link but not from the Unavailable badge", async () => {
 		const user = userEvent.setup();
 		const { router } = render(
-			<WithoutProviderForcesDisabled to="/models/claude" />,
+			<WithoutProviderForcesDisabled link="/models/claude" />,
 		);
 
 		const notice = screen.getByRole("button", { name: "Unavailable" });

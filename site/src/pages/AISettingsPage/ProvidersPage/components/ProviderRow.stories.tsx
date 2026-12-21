@@ -19,7 +19,7 @@ const meta: Meta<typeof ProviderRow> = {
 	title: "pages/AISettingsPage/ProviderRow",
 	component: ProviderRow,
 	args: {
-		to: "/ai/settings/providers/openai",
+		link: "/ai/settings/providers/openai",
 	},
 	decorators: [
 		(Story) => (

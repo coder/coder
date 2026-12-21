@@ -19,7 +19,7 @@ describe("ProviderRow", () => {
 		"activating the $name badge does not open the provider",
 		async ({ Story, name }) => {
 			const user = userEvent.setup();
-			const { router } = render(<Story to="/providers/openai" />);
+			const { router } = render(<Story link="/providers/openai" />);
 			const badge = screen.getByRole("button", { name });
 
 			await user.tab();

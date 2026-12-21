@@ -177,7 +177,7 @@ const MCPServersPageView: React.FC<MCPServersPageViewProps> = ({
 							<MCPServerRow
 								key={server.id}
 								server={server}
-								to={
+								link={
 									canOpenServer
 										? updateMCPServerPath(server.id, organization)
 										: undefined

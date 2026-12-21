@@ -10,23 +10,23 @@ import { AUTH_TYPE_LABELS, AVAILABILITY_LABELS } from "./mcpServerFormLogic";
 
 type MCPServerRowProps = {
 	server: TypesGen.MCPServerConfig;
-	/** Path of the server's edit page; omit when the user cannot open it. */
-	to?: string;
+	/** Path of the server's edit page; omitted when the user cannot open it. */
+	link?: string;
 };
 
-export const MCPServerRow: React.FC<MCPServerRowProps> = ({ server, to }) => {
+export const MCPServerRow: React.FC<MCPServerRowProps> = ({ server, link }) => {
 	const navigate = useNavigate();
 	const clickableProps = useClickableTableRow({
 		onClick: () => {
-			if (to) {
-				navigate(to);
+			if (link) {
+				navigate(link);
 			}
 		},
 	});
 	const enabled = server.enabled;
 
 	return (
-		<TableRow {...(to ? clickableProps : {})}>
+		<TableRow {...(link ? clickableProps : {})}>
 			<TableCell className="min-w-0 px-4 py-3">
 				<div className="flex min-w-0 items-center gap-3">
 					<MCPServerIcon
@@ -36,12 +36,12 @@ export const MCPServerRow: React.FC<MCPServerRowProps> = ({ server, to }) => {
 					<span
 						className={cn(
 							"min-w-0 text-sm font-medium",
-							!to && "truncate",
+							!link && "truncate",
 							enabled ? "text-content-primary" : "text-content-secondary",
 						)}
 					>
-						{to ? (
-							<TableRowLink to={to} className="block truncate">
+						{link ? (
+							<TableRowLink to={link} className="block truncate">
 								{server.display_name}
 							</TableRowLink>
 						) : (
@@ -66,7 +66,7 @@ export const MCPServerRow: React.FC<MCPServerRowProps> = ({ server, to }) => {
 				{AVAILABILITY_LABELS[server.availability] ?? server.availability}
 			</TableCell>
 			<TableCell className="w-12">
-				{to && (
+				{link && (
 					<ChevronRightIcon className="size-icon-sm text-content-secondary" />
 				)}
 			</TableCell>

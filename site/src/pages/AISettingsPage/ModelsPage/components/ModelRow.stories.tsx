@@ -19,7 +19,7 @@ const meta: Meta<typeof ModelRow> = {
 		providerTypeByID,
 		hasProvider: true,
 		providerEnabled: true,
-		to: "/ai/settings/models/gpt-5",
+		link: "/ai/settings/models/gpt-5",
 	},
 	render: (args) => (
 		<Table>

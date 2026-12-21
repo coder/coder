@@ -108,7 +108,7 @@ const ProvidersPageView: React.FC<ProvidersPageViewProps> = ({
 							<ProviderRow
 								key={provider.name}
 								provider={provider}
-								to={`/ai/settings/providers/${provider.name}`}
+								link={`/ai/settings/providers/${provider.name}`}
 							/>
 						))
 					)}

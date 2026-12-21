@@ -336,7 +336,7 @@ const ModelsPageView: React.FC<ModelsPageViewProps> = ({
 									providerEnabled={
 										providerEnabledByModelId.get(model.id) ?? false
 									}
-									to={organizationModelPath(
+									link={organizationModelPath(
 										modelOrganization,
 										model.id,
 										searchParams,

@@ -165,7 +165,7 @@ export const TableRowLink: React.FC<
 			)}
 		>
 			<RouterLink
-				// The row would otherwise handle the same click a second time.
+				// Without `event.stopPropagation()`, the row would handle each click twice.
 				onClick={(event) => {
 					event.stopPropagation();
 					onClick?.(event);

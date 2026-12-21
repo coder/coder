@@ -20,13 +20,13 @@ import { getProviderDisplayType } from "./providerFormApiMap";
 
 type ProviderRowProps = {
 	provider: AIProvider;
-	to: string;
+	link: string;
 };
 
-export const ProviderRow: React.FC<ProviderRowProps> = ({ provider, to }) => {
+export const ProviderRow: React.FC<ProviderRowProps> = ({ provider, link }) => {
 	const navigate = useNavigate();
 	const clickableProps = useClickableTableRow({
-		onClick: () => navigate(to),
+		onClick: () => navigate(link),
 	});
 	const displayName = provider.display_name || provider.name;
 	const disabled = !provider.enabled;
@@ -46,7 +46,7 @@ export const ProviderRow: React.FC<ProviderRowProps> = ({ provider, to }) => {
 							<span
 								className={cn("min-w-0", disabled && "text-content-secondary")}
 							>
-								<TableRowLink to={to} className="block truncate">
+								<TableRowLink to={link} className="block truncate">
 									{displayName}
 								</TableRowLink>
 							</span>
