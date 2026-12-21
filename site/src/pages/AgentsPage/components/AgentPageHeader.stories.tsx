@@ -2,11 +2,12 @@ import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useMemo, useState } from "react";
 import { Outlet } from "react-router";
 import { userEvent, within } from "storybook/test";
-import { MockUserOwner } from "#/testHelpers/entities";
+import { MockPermissions, MockUserOwner } from "#/testHelpers/entities";
 import { pixelWithPhone } from "#/testHelpers/pixel";
 import {
 	withAuthProvider,
 	withDashboardProvider,
+	withProxyProvider,
 } from "#/testHelpers/storybook";
 import { AgentPageHeader } from "./AgentPageHeader";
 import { ChimeButton } from "./ChimeButton";
@@ -163,8 +164,8 @@ const HeaderStateHarness: React.FC = () => {
 const meta: Meta<typeof AgentPageHeader> = {
 	title: "pages/AgentsPage/AgentPageHeader",
 	component: AgentPageHeader,
-	decorators: [withAuthProvider, withDashboardProvider],
-	parameters: { user: MockUserOwner },
+	decorators: [withAuthProvider, withDashboardProvider, withProxyProvider()],
+	parameters: { user: MockUserOwner, permissions: MockPermissions },
 	beforeEach: () => {
 		const originalMatchMedia = window.matchMedia;
 		const controller = createMatchMediaController(true);
@@ -179,7 +180,7 @@ const meta: Meta<typeof AgentPageHeader> = {
 export default meta;
 type Story = StoryObj<typeof AgentPageHeader>;
 
-export const MobileActionsExcludeAnalytics: Story = {
+export const MobileSectionSwitcher: Story = {
 	beforeEach: () => {
 		const originalMatchMedia = window.matchMedia;
 		window.matchMedia = createMatchMediaController(false).matchMedia;
@@ -191,7 +192,7 @@ export const MobileActionsExcludeAnalytics: Story = {
 	render: () => <HeaderStateHarness />,
 	parameters: {
 		layout: "fullscreen",
-		viewport: { defaultViewport: "mobile1" },
+		viewport: { defaultViewport: "shortMobile256" },
 		pixel: { matrix: pixelWithPhone },
 		reactRouter: {
 			location: {
@@ -215,7 +216,48 @@ export const MobileActionsExcludeAnalytics: Story = {
 	},
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
-		await userEvent.click(canvas.getByRole("button", { name: "More options" }));
+		await userEvent.click(canvas.getByRole("button", { name: "Agents" }));
+	},
+};
+
+export const AgentPreferencesAtShortHeight: Story = {
+	beforeEach: () => {
+		const originalMatchMedia = window.matchMedia;
+		window.matchMedia = createMatchMediaController(false).matchMedia;
+
+		return () => {
+			window.matchMedia = originalMatchMedia;
+		};
+	},
+	render: () => <HeaderStateHarness />,
+	parameters: {
+		layout: "fullscreen",
+		viewport: { defaultViewport: "shortMobile256" },
+		pixel: { matrix: pixelWithPhone },
+		reactRouter: {
+			location: { path: "/agents" },
+			routing: [
+				{
+					path: "/",
+					element: (
+						<Outlet
+							context={{
+								isSidebarCollapsed: false,
+								onExpandSidebar: () => undefined,
+							}}
+						/>
+					),
+					children: [{ path: "agents", useStoryElement: true }],
+				},
+			],
+		},
+	},
+	play: async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		await userEvent.click(canvas.getByRole("button", { name: "Agents" }));
+		await userEvent.keyboard(
+			"{ArrowDown}{ArrowDown}{ArrowDown}{ArrowDown}{ArrowDown}{ArrowDown}{ArrowDown}{ArrowDown}",
+		);
 	},
 };
 

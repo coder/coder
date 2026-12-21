@@ -3,9 +3,7 @@ import {
 	ArrowLeftIcon,
 	BellIcon,
 	BellOffIcon,
-	EllipsisIcon,
-	FoldersIcon,
-	SettingsIcon,
+	SquarePenIcon,
 	Volume2Icon,
 	VolumeOffIcon,
 } from "lucide-react";
@@ -17,22 +15,25 @@ import {
 	useLocation,
 	useOutletContext,
 } from "react-router";
+import { API } from "#/api/api";
 import { getErrorMessage } from "#/api/errors";
 import { Button } from "#/components/Button/Button";
 import {
-	DropdownMenu,
-	DropdownMenuContent,
-	DropdownMenuItem,
-	DropdownMenuTrigger,
+	DropdownMenuCheckboxItem,
+	DropdownMenuSeparator,
 } from "#/components/DropdownMenu/DropdownMenu";
 import { ProductLogo } from "#/components/Icons/ProductLogo";
 import { Spinner } from "#/components/Spinner/Spinner";
 import { toast } from "#/components/Toaster/toast";
+import { useProxy } from "#/contexts/ProxyContext";
 import { useWebpushNotifications } from "#/contexts/useWebpushNotifications";
 import { useAuthenticated } from "#/hooks/useAuthenticated";
 import { useMediaQuery } from "#/hooks/useMediaQuery";
+import { SectionSwitcher } from "#/modules/dashboard/Navbar/SectionSwitcher";
 import { UserDropdown } from "#/modules/dashboard/Navbar/UserDropdown/UserDropdown";
+import { useAdminSettingsPermissions } from "#/modules/dashboard/Navbar/useAdminSettingsPermissions";
 import { useDashboard } from "#/modules/dashboard/useDashboard";
+import { NotificationsInbox } from "#/modules/notifications/NotificationsInbox/NotificationsInbox";
 import type { AgentsPageOutletContext } from "../AgentsPageLayout";
 import { getChimeEnabled, setChimeEnabled } from "../utils/chime";
 import { LeftSidebarToggle } from "./ChatsSidebar/LeftSidebarToggle";
@@ -132,6 +133,17 @@ export const AgentPageHeader: React.FC<AgentPageHeaderProps> = ({
 					<NavLink to="/workspaces" className="inline-flex">
 						<ProductLogo className="size-6" />
 					</NavLink>
+					{!isDesktop && (
+						<AgentMobileSectionSwitcher
+							canCreateChat={permissions.createChat}
+							chatProjectsEnabled={chatProjectsEnabled}
+							location={location}
+							chimeEnabled={chimeEnabled}
+							onToggleChime={handleChimeToggle}
+							webPush={webPush}
+							onToggleNotifications={handleNotificationToggle}
+						/>
+					)}
 				</div>
 			)}
 			{isSidebarCollapsed && (
@@ -147,81 +159,34 @@ export const AgentPageHeader: React.FC<AgentPageHeaderProps> = ({
 					{children}
 				</div>
 			)}
-			{/* Mobile: meatball menu with all actions */}
 			{!mobileBack && !isDesktop && (
-				<DropdownMenu>
-					<DropdownMenuTrigger asChild>
-						<Button
-							variant="subtle"
-							size="icon"
-							aria-label="More options"
-							className="pointer-events-auto size-7 text-content-secondary hover:text-content-primary sm:hidden"
-						>
-							<EllipsisIcon />
-						</Button>
-					</DropdownMenuTrigger>
-					<DropdownMenuContent
-						align="end"
-						className="mobile-full-width-dropdown mobile-full-width-dropdown-top **:[[role=menuitem]]:text-sm"
+				<div className="pointer-events-auto flex items-center gap-1 sm:hidden">
+					<Button
+						asChild
+						variant="subtle"
+						size="icon"
+						aria-label="New chat"
+						className="size-8"
 					>
-						{/* The sidebar's Projects item hides on a small screen. */}
-						{chatProjectsEnabled && (
-							<DropdownMenuItem asChild>
-								<Link
-									to={{
-										pathname: "/agents/projects",
-										search: normalizeLocationSearch(location.search),
-									}}
-								>
-									<FoldersIcon className="size-icon-sm" />
-									Projects
-								</Link>
-							</DropdownMenuItem>
-						)}
-						<DropdownMenuItem asChild>
-							<Link
-								to="/agents/settings"
-								state={{ from: location.pathname + location.search }}
-							>
-								<SettingsIcon className="size-icon-sm" />
-								Settings
-							</Link>
-						</DropdownMenuItem>
-						<DropdownMenuItem
-							onSelect={(e) => {
-								e.preventDefault();
-								handleChimeToggle();
+						<Link
+							to={{
+								pathname: "/agents",
+								search: normalizeLocationSearch(location.search),
 							}}
 						>
-							{chimeEnabled ? (
-								<Volume2Icon className="size-icon-sm" />
-							) : (
-								<VolumeOffIcon className="size-icon-sm" />
-							)}
-							{chimeEnabled ? "Turn sound off" : "Turn sound on"}
-						</DropdownMenuItem>
-						{webPush.enabled && (
-							<DropdownMenuItem
-								onSelect={(e) => {
-									e.preventDefault();
-									void handleNotificationToggle();
-								}}
-								disabled={webPush.loading}
-							>
-								{webPush.loading ? (
-									<Spinner size="sm" loading className="h-icon w-icon-sm" />
-								) : webPush.subscribed ? (
-									<BellIcon className="size-icon-sm" />
-								) : (
-									<BellOffIcon className="size-icon-sm" />
-								)}
-								{webPush.subscribed
-									? "Turn notifications off"
-									: "Turn notifications on"}
-							</DropdownMenuItem>
-						)}
-					</DropdownMenuContent>
-				</DropdownMenu>
+							<SquarePenIcon />
+						</Link>
+					</Button>
+					<NotificationsInbox
+						fetchNotifications={API.getInboxNotifications}
+						markAllAsRead={API.markAllInboxNotificationsAsRead}
+						markNotificationAsRead={(notificationId) =>
+							API.updateInboxNotificationReadStatus(notificationId, {
+								is_read: true,
+							})
+						}
+					/>
+				</div>
 			)}
 			{/* The sidebar's account footer hides on a small screen. */}
 			{!mobileBack && !isDesktop && (
@@ -242,5 +207,75 @@ export const AgentPageHeader: React.FC<AgentPageHeaderProps> = ({
 				</div>
 			)}
 		</div>
+	);
+};
+
+type AgentMobileSectionSwitcherProps = {
+	canCreateChat: boolean;
+	chatProjectsEnabled: boolean;
+	location: ReturnType<typeof useLocation>;
+	chimeEnabled: boolean;
+	onToggleChime: () => void;
+	webPush: ReturnType<typeof useWebpushNotifications>;
+	onToggleNotifications: () => Promise<void> | void;
+};
+
+const AgentMobileSectionSwitcher: React.FC<AgentMobileSectionSwitcherProps> = ({
+	canCreateChat,
+	chatProjectsEnabled,
+	location,
+	chimeEnabled,
+	onToggleChime,
+	webPush,
+	onToggleNotifications,
+}) => {
+	const adminPermissions = useAdminSettingsPermissions();
+	const proxyContextValue = useProxy();
+
+	return (
+		<SectionSwitcher
+			adminPermissions={adminPermissions}
+			canCreateChat={canCreateChat}
+			proxyContextValue={proxyContextValue}
+			agentsProjectsEnabled={chatProjectsEnabled}
+			agentsProjectsSearch={normalizeLocationSearch(location.search)}
+			agentsSettingsState={{ from: location.pathname + location.search }}
+			agentsGroupFooter={
+				<>
+					<DropdownMenuSeparator className="my-2" />
+					<DropdownMenuCheckboxItem
+						checked={chimeEnabled}
+						onCheckedChange={onToggleChime}
+						onSelect={(event) => event.preventDefault()}
+					>
+						{chimeEnabled ? (
+							<Volume2Icon className="size-icon-sm" />
+						) : (
+							<VolumeOffIcon className="size-icon-sm" />
+						)}
+						Completion chime
+					</DropdownMenuCheckboxItem>
+					{webPush.enabled && (
+						<DropdownMenuCheckboxItem
+							checked={webPush.subscribed}
+							disabled={webPush.loading}
+							onCheckedChange={() => {
+								void onToggleNotifications();
+							}}
+							onSelect={(event) => event.preventDefault()}
+						>
+							{webPush.loading ? (
+								<Spinner size="sm" loading className="h-icon w-icon-sm" />
+							) : webPush.subscribed ? (
+								<BellIcon className="size-icon-sm" />
+							) : (
+								<BellOffIcon className="size-icon-sm" />
+							)}
+							Push notifications
+						</DropdownMenuCheckboxItem>
+					)}
+				</>
+			}
+		/>
 	);
 };

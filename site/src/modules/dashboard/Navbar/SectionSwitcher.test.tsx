@@ -1,6 +1,7 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, useLocation } from "react-router";
+import { DropdownMenuCheckboxItem } from "#/components/DropdownMenu/DropdownMenu";
 import { TooltipProvider } from "#/components/Tooltip/Tooltip";
 import type { ProxyContextValue } from "#/contexts/ProxyContext";
 import {
@@ -127,6 +128,32 @@ describe("SectionSwitcher", () => {
 			await screen.findByRole("menuitem", { name: "Refresh latencies" }),
 		);
 		expect(refetchProxyLatencies).toHaveBeenCalledTimes(1);
+	});
+
+	it("forwards checkbox changes from the Agents group", async () => {
+		const user = userEvent.setup();
+		const onCheckedChange = vi.fn();
+		render(
+			<MemoryRouter initialEntries={["/agents"]}>
+				<SectionSwitcher
+					adminPermissions={{}}
+					canCreateChat
+					agentsGroupFooter={
+						<DropdownMenuCheckboxItem checked onCheckedChange={onCheckedChange}>
+							Completion chime
+						</DropdownMenuCheckboxItem>
+					}
+				/>
+			</MemoryRouter>,
+		);
+
+		await user.click(screen.getByRole("button", { name: "Agents" }));
+		await screen.findByRole("menu");
+		await user.click(
+			screen.getByRole("menuitemcheckbox", { name: "Completion chime" }),
+		);
+
+		expect(onCheckedChange).toHaveBeenCalledWith(false);
 	});
 
 	it("returns focus to the trigger when Escape closes the menu", async () => {

@@ -264,7 +264,14 @@ const agentsWithChatTopBarRouting = {
 const meta: Meta<typeof AgentsPageLayout> = {
 	title: "pages/AgentsPage/AgentsPageLayout",
 	component: AgentsPageLayout,
-	decorators: [withAuthProvider, withDashboardProvider, withWebSocket],
+	// The mobile header's section switcher reads the workspace proxy, which
+	// RequireAuth provides in the app.
+	decorators: [
+		withAuthProvider,
+		withDashboardProvider,
+		withWebSocket,
+		withProxyProvider(),
+	],
 	parameters: {
 		layout: "fullscreen",
 		// The layout opens a chat-watch WebSocket on mount. An empty
@@ -972,7 +979,6 @@ const mockAgentChatPageAPIs = () => {
 };
 
 export const ArchiveWatchEventKeepsOpenChatMounted: Story = {
-	decorators: [withProxyProvider()],
 	beforeEach: () => {
 		mockChats([watchedChat()]);
 		return mockAgentChatPageAPIs();
@@ -987,7 +993,6 @@ export const ArchiveWatchEventKeepsOpenChatMounted: Story = {
 };
 
 export const UnarchiveWatchEventRecoversArchivedChat: Story = {
-	decorators: [withProxyProvider()],
 	beforeEach: () => {
 		mockChats([watchedChat({ archived: true })]);
 		return mockAgentChatPageAPIs();
