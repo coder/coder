@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import {
 	renderWithAuth,
@@ -43,16 +43,24 @@ const setup = async () => {
 describe("TemplateVersionPage", () => {
 	beforeEach(setup);
 
-	it("keeps the selected file in the URL when collapsing its folder", async () => {
+	it("scrolls smoothly each time a file is selected", async () => {
 		const user = userEvent.setup();
 		const originalURL = window.location.href;
+		const scrollIntoView = vi.mocked(HTMLElement.prototype.scrollIntoView);
 		try {
-			await user.click(screen.getByRole("link", { name: "Dockerfile" }));
-			await waitFor(() =>
-				expect(window.location.hash).toBe("#build/Dockerfile"),
-			);
-			await user.click(screen.getByRole("button", { name: "build" }));
+			const file = screen.getByRole("button", { name: /Dockerfile$/ });
+			await user.click(file);
+			await user.click(file);
+
 			expect(window.location.hash).toBe("#build/Dockerfile");
+			expect(scrollIntoView.mock.instances).toEqual([
+				expect.objectContaining({ id: "build/Dockerfile" }),
+				expect.objectContaining({ id: "build/Dockerfile" }),
+			]);
+			expect(scrollIntoView).toHaveBeenLastCalledWith({
+				behavior: "smooth",
+				block: "start",
+			});
 		} finally {
 			window.history.replaceState(window.history.state, "", originalURL);
 		}
