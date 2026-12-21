@@ -873,6 +873,33 @@ func accumulateUsage(dest, src any) {
 	}
 }
 
+// unrecordedUsage returns the part of the cumulative usage reported by a
+// message_delta that is not in recorded yet, and adds it to recorded.
+//
+// Anthropic documents the usage of message_delta as cumulative:
+// https://platform.claude.com/docs/en/build-with-claude/streaming#event-types
+// A field the event does not carry is left out, so an upstream that reports
+// only output_tokens (as older API versions did) does not make the others
+// negative. A cumulative value below what is recorded is ignored.
+func unrecordedUsage(recorded *anthropic.Usage, cumulative anthropic.MessageDeltaUsage) anthropic.Usage {
+	var out anthropic.Usage
+	take := func(present bool, total int64, recordedField *int64, outField *int64) {
+		if !present {
+			return
+		}
+		if total > *recordedField {
+			*outField = total - *recordedField
+			*recordedField = total
+		}
+	}
+	take(cumulative.JSON.InputTokens.Valid(), cumulative.InputTokens, &recorded.InputTokens, &out.InputTokens)
+	take(cumulative.JSON.OutputTokens.Valid(), cumulative.OutputTokens, &recorded.OutputTokens, &out.OutputTokens)
+	take(cumulative.JSON.CacheReadInputTokens.Valid(), cumulative.CacheReadInputTokens, &recorded.CacheReadInputTokens, &out.CacheReadInputTokens)
+	take(cumulative.JSON.CacheCreationInputTokens.Valid(), cumulative.CacheCreationInputTokens, &recorded.CacheCreationInputTokens, &out.CacheCreationInputTokens)
+	take(cumulative.JSON.ServerToolUse.Valid(), cumulative.ServerToolUse.WebSearchRequests, &recorded.ServerToolUse.WebSearchRequests, &out.ServerToolUse.WebSearchRequests)
+	return out
+}
+
 // For centralized requests, markKeyOnError extracts an
 // Anthropic SDK error from err and marks the key based on
 // its status code. Returns true if the status was a key-specific
