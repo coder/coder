@@ -34,7 +34,8 @@ func AssertRBAC(t *testing.T, api *coderd.API, client *codersdk.Client) RBACAsse
 	}
 	recorder, ok := api.Authorizer.(*RecordingAuthorizer)
 	if !ok {
-		t.Fatal("expected RecordingAuthorizer")
+		t.Fatalf("AssertRBAC requires a *coderdtest.RecordingAuthorizer, got %T: "+
+			"create the server with coderdtest.Options{RecordAuthz: true}", api.Authorizer)
 	}
 
 	// We use the database directly to not cause additional auth checks on behalf

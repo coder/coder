@@ -381,6 +381,7 @@ func TestCreateUserWorkspace(t *testing.T) {
 		owner, _, api, first := coderdenttest.NewWithAPI(t, &coderdenttest.Options{
 			Options: &coderdtest.Options{
 				IncludeProvisionerDaemon: true,
+				RecordAuthz:              true,
 			},
 			LicenseOptions: &coderdenttest.LicenseOptions{
 				Features: license.Features{
