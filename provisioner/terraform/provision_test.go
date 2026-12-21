@@ -634,10 +634,10 @@ func TestProvision_Cancel(t *testing.T) {
 	}
 }
 
-// below we exec fake_cancel_hang.sh, which causes the kernel to execute it, and if more than
-// one process tries to do this, it can cause "text file busy"
-// nolint: paralleltest
+//nolint:tparallel,paralleltest // Only the subtests share fake_cancel_hang.sh; keep them serial to avoid text file busy.
 func TestProvision_CancelTimeout(t *testing.T) {
+	t.Parallel()
+
 	cwd, err := os.Getwd()
 	require.NoError(t, err)
 	fakeBin := filepath.Join(cwd, "testdata", "fake_cancel_hang.sh")
