@@ -4,8 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/prometheus/client_golang/prometheus"
@@ -44,6 +46,116 @@ type objectBomb struct {
 func (o *objectBomb) RBACObject() Object {
 	o.bomb()
 	return o.Objecter.RBACObject()
+}
+
+func TestPrepareCache(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	cached := NewCachingAuthorizer(prometheus.NewRegistry())
+	uncached := NewAuthorizer(prometheus.NewRegistry())
+	workspace := ResourceWorkspace.WithID(uuid.New())
+	other := ResourceWorkspace.WithID(uuid.New())
+	read := Permission{ResourceType: workspace.Type, Action: policy.ActionRead}
+	role := Role{Identifier: RoleIdentifier{Name: "custom"}, Site: []Permission{read}}
+	actor := Subject{ID: uuid.NewString(), Roles: Roles{role}, Scope: ScopeAll}
+
+	// Prime with a site-wide grant. Neither a role name nor a subject ID
+	// identifies the permissions that are in effect on a later request.
+	_, err := cached.Prepare(ctx, actor, policy.ActionRead, workspace.Type)
+	require.NoError(t, err)
+	canceled, cancel := context.WithCancel(ctx)
+	cancel()
+	_, err = cached.Prepare(canceled, actor, policy.ActionRead, workspace.Type)
+	require.ErrorIs(t, err, context.Canceled)
+
+	revoked := actor
+	role.Site = nil
+	revoked.Roles = Roles{role}
+	restricted := actor
+	restricted.Scope = Scope{
+		Role:        Role{Site: []Permission{read}},
+		AllowIDList: []AllowListElement{{Type: workspace.Type, ID: workspace.ID}},
+	}
+	for _, tc := range []struct {
+		name   string
+		actor  Subject
+		action policy.Action
+		object Object
+		allow  bool
+	}{
+		{"Warm", actor.WithCachedASTValue(), policy.ActionRead, workspace, true},
+		{"Revoked", revoked, policy.ActionRead, workspace, false},
+		{"DifferentAction", actor, policy.ActionDelete, workspace, false},
+		{"DifferentType", actor, policy.ActionRead, ResourceTemplate, false},
+		{"AllowedID", restricted, policy.ActionRead, workspace, true},
+		{"OtherID", restricted, policy.ActionRead, other, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			want, err := uncached.Prepare(ctx, tc.actor, tc.action, tc.object.Type)
+			require.NoError(t, err)
+			wantSQL, err := want.CompileToSQL(ctx, ConfigWithACL())
+			require.NoError(t, err)
+			for range 2 {
+				got, err := cached.Prepare(ctx, tc.actor, tc.action, tc.object.Type)
+				require.NoError(t, err)
+				gotSQL, err := got.CompileToSQL(ctx, ConfigWithACL())
+				require.NoError(t, err)
+				require.Equal(t, wantSQL, gotSQL)
+				err = got.Authorize(ctx, tc.object)
+				if tc.allow {
+					require.NoError(t, err)
+				} else {
+					require.True(t, IsUnauthorizedError(err))
+				}
+			}
+		})
+	}
+}
+
+func TestPrepareCacheOversizedInput(t *testing.T) {
+	t.Parallel()
+
+	auth := newCachingRegoAuthorizer(prometheus.NewRegistry(), false)
+	actor := Subject{ID: uuid.NewString(), Roles: RoleIdentifiers{RoleOwner()}, Scope: ScopeAll}
+	small, err := regoPartialInputValue(actor, policy.ActionRead, ResourceUser.Type)
+	require.NoError(t, err)
+	auth.cacheGrant(small)
+
+	// An oversized grant must not evict the working set or survive itself.
+	actor.Groups = []string{strings.Repeat("x", prepareCacheBudget)}
+	large, err := regoPartialInputValue(actor, policy.ActionRead, ResourceUser.Type)
+	require.NoError(t, err)
+	auth.cacheGrant(large)
+	entry, _, ok := auth.unconditional.Get(small.Hash())
+	require.True(t, ok)
+	require.Zero(t, small.Compare(entry.input))
+	entry, _, ok = auth.unconditional.Get(large.Hash())
+	require.False(t, ok && large.Compare(entry.input) == 0)
+}
+
+func TestPrepareCacheCollision(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	auth := newCachingRegoAuthorizer(prometheus.NewRegistry(), true)
+	actor := Subject{ID: uuid.NewString(), Roles: RoleIdentifiers{RoleOwner()}, Scope: ScopeAll}
+	_, err := auth.Prepare(ctx, actor, policy.ActionRead, ResourceUser.Type)
+	require.NoError(t, err)
+	grant, err := regoPartialInputValue(actor, policy.ActionRead, ResourceUser.Type)
+	require.NoError(t, err)
+	entry, _, ok := auth.unconditional.Get(grant.Hash())
+	require.True(t, ok)
+
+	// Force a hash collision with a real cached grant.
+	actor.Roles = RoleIdentifiers{}
+	denied, err := regoPartialInputValue(actor, policy.ActionRead, ResourceUser.Type)
+	require.NoError(t, err)
+	auth.unconditional.Set(denied.Hash(), entry, time.Minute)
+	prepared, err := auth.Prepare(ctx, actor, policy.ActionRead, ResourceUser.Type)
+	require.NoError(t, err)
+	require.True(t, IsUnauthorizedError(prepared.Authorize(ctx, ResourceUser.WithID(uuid.New()))))
 }
 
 func TestFilterError(t *testing.T) {
