@@ -25,6 +25,17 @@ import (
 	"github.com/coder/websocket"
 )
 
+const (
+	// desktopActionWriteTimeout covers hold_key's 300s maximum duration plus
+	// 30s for screenshot encoding and response delivery, overriding the
+	// server's 20s WriteTimeout.
+	desktopActionWriteTimeout = 330 * time.Second
+
+	// keyReleaseTimeout bounds the cleanup KeyUp after a hold_key completes
+	// or is canceled so a canceled request context cannot leave a key stuck down.
+	keyReleaseTimeout = 5 * time.Second
+)
+
 // DesktopAction is the request body for the desktop action endpoint.
 type DesktopAction struct {
 	Action          string  `json:"action"`
@@ -132,6 +143,10 @@ func (a *API) handleAction(rw http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	logger := a.logger.With(agentchat.Fields(ctx)...)
 	handlerStart := a.clock.Now()
+
+	if err := http.NewResponseController(rw).SetWriteDeadline(time.Now().Add(desktopActionWriteTimeout)); err != nil && !errors.Is(err, http.ErrNotSupported) {
+		logger.Warn(ctx, "handleAction: extend response write deadline", slog.Error(err))
+	}
 
 	// Update last desktop action timestamp for idle recording monitor.
 	a.desktop.RecordActivity()
@@ -472,16 +487,21 @@ func (a *API) handleAction(rw http.ResponseWriter, r *http.Request) {
 		}
 		timer := a.clock.NewTimer(time.Duration(dur)*time.Millisecond, "agentdesktop", "hold_key")
 		defer timer.Stop()
+		releaseKey := func() error {
+			releaseCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), keyReleaseTimeout)
+			defer cancel()
+			return a.desktop.KeyUp(releaseCtx, *action.Text)
+		}
 		select {
 		case <-ctx.Done():
 			// Context canceled; release the key immediately.
-			if err := a.desktop.KeyUp(ctx, *action.Text); err != nil {
+			if err := releaseKey(); err != nil {
 				logger.Warn(ctx, "handleAction: KeyUp after context cancel", slog.Error(err))
 			}
 			return
 		case <-timer.C:
 		}
-		if err := a.desktop.KeyUp(ctx, *action.Text); err != nil {
+		if err := releaseKey(); err != nil {
 			httpapi.Write(ctx, rw, http.StatusInternalServerError, codersdk.Response{
 				Message: "Key up failed.",
 				Detail:  err.Error(),
