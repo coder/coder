@@ -42,7 +42,7 @@ const ModelBadge: React.FC<ModelBadgeProps> = ({ row }) => {
 	return (
 		<>
 			<div className="min-w-0 px-3 @xl:w-46 @xl:shrink-0">
-				<Badge className="max-w-full" title={name}>
+				<Badge className="max-w-full" title={`${name} (${detail})`}>
 					<span className="flex size-4 shrink-0 items-center justify-center">
 						<ProviderIcon
 							provider={row.provider}
