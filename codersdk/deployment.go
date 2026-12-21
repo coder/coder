@@ -5765,6 +5765,7 @@ const (
 	ExperimentChatAutomations           Experiment = "chat-automations"            // Enables webhook and scheduled automations that deliver prompts to agent chats.
 	ExperimentAgentPlugins              Experiment = "agent-plugins"               // Enables skills and MCP servers from Agent Plugins (agent-plugins.org) in workspaces.
 	ExperimentOpenPreview               Experiment = "open-preview"                // Enables workspace previews in Coder Agents.
+	ExperimentMCPServerProducerEvents   Experiment = "mcp-server-producer-events"  // Enables MCP Events produced by the Coder MCP server.
 )
 
 func (e Experiment) DisplayName() string {
@@ -5805,6 +5806,8 @@ func (e Experiment) DisplayName() string {
 		return "Agent Plugins"
 	case ExperimentOpenPreview:
 		return "Open Preview"
+	case ExperimentMCPServerProducerEvents:
+		return "MCP Server Producer Events"
 	default:
 		// Split on hyphen and convert to title case
 		// e.g. "mcp-server-http" -> "Mcp Server Http"
@@ -5834,6 +5837,7 @@ var ExperimentsKnown = Experiments{
 	ExperimentChatAutomations,
 	ExperimentAgentPlugins,
 	ExperimentOpenPreview,
+	ExperimentMCPServerProducerEvents,
 }
 
 // ExperimentsSafe should include all experiments that are safe for
