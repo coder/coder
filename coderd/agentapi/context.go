@@ -13,8 +13,6 @@ import (
 	"github.com/google/uuid"
 	"golang.org/x/xerrors"
 	"google.golang.org/grpc/codes"
-	"google.golang.org/protobuf/encoding/protojson"
-	"google.golang.org/protobuf/proto"
 	"storj.io/drpc/drpcerr"
 
 	"cdr.dev/slog/v3"
@@ -22,32 +20,8 @@ import (
 	"github.com/coder/coder/v2/coderd/database"
 	"github.com/coder/coder/v2/coderd/database/dbtime"
 	"github.com/coder/coder/v2/codersdk"
-	"github.com/coder/coder/v2/codersdk/workspacesdk"
+	"github.com/coder/coder/v2/codersdk/agentsdk"
 	"github.com/coder/quartz"
-)
-
-// Server-side caps on a single PushContextState request. The agent
-// enforces its own caps (64KiB per resource payload, 2MiB aggregate,
-// 500 resources; see agent/agentcontext/resolve.go), but coderd
-// cannot trust a workspace process, so pushes are re-validated here
-// with headroom above the agent caps:
-//
-//   - maxContextResourcesPerPush allows excluded stub entries past
-//     the agent's 500-resource cap.
-//   - maxContextResourceBodyBytes covers protojson and base64
-//     expansion of a 64KiB payload.
-//   - maxContextAggregateBodyBytes matches the 4MiB DRPC message
-//     cap so the invariant survives transport changes.
-//   - The string and hash caps bound the remaining row columns;
-//     source doubles as a btree primary key column, which PostgreSQL
-//     limits to roughly 2704 bytes per index entry.
-const (
-	maxContextResourcesPerPush   = 1000
-	maxContextResourceBodyBytes  = 256 * 1024
-	maxContextAggregateBodyBytes = 4 * 1024 * 1024
-	maxContextSourceBytes        = 1024
-	maxContextErrorBytes         = 4096
-	maxContextHashBytes          = 64
 )
 
 // ContextAPI implements the v2.10 PushContextState RPC. It persists
@@ -269,14 +243,14 @@ func validateContextPushRequest(req *agentproto.PushContextStateRequest) error {
 	if req.Version > math.MaxInt64 {
 		return xerrors.Errorf("agentapi: PushContextState version %d exceeds int64 range", req.Version)
 	}
-	if len(req.AggregateHash) > maxContextHashBytes {
-		return xerrors.Errorf("agentapi: PushContextState aggregate hash is %d bytes, exceeds %d byte cap", len(req.AggregateHash), maxContextHashBytes)
+	if len(req.AggregateHash) > agentsdk.MaxContextHashBytes {
+		return xerrors.Errorf("agentapi: PushContextState aggregate hash is %d bytes, exceeds %d byte cap", len(req.AggregateHash), agentsdk.MaxContextHashBytes)
 	}
-	if len(req.SnapshotError) > maxContextErrorBytes {
-		return xerrors.Errorf("agentapi: PushContextState snapshot error is %d bytes, exceeds %d byte cap", len(req.SnapshotError), maxContextErrorBytes)
+	if len(req.SnapshotError) > agentsdk.MaxContextErrorBytes {
+		return xerrors.Errorf("agentapi: PushContextState snapshot error is %d bytes, exceeds %d byte cap", len(req.SnapshotError), agentsdk.MaxContextErrorBytes)
 	}
-	if n := contextResourceCount(req.Resources); n > maxContextResourcesPerPush {
-		return xerrors.Errorf("agentapi: PushContextState has %d resources, exceeds %d resource cap", n, maxContextResourcesPerPush)
+	if n := contextResourceCount(req.Resources); n > agentsdk.MaxContextResources {
+		return xerrors.Errorf("agentapi: PushContextState has %d resources, exceeds %d resource cap", n, agentsdk.MaxContextResources)
 	}
 	return nil
 }
@@ -322,14 +296,11 @@ func validateAndConvertContextResources(resources []*agentproto.ContextResource,
 	}
 	var okPlugins []*agentproto.ContextResource
 	for i, r := range resources {
-		if r == nil {
-			return nil, xerrors.Errorf("agentapi: PushContextState resource at index %d is nil", i)
-		}
-		_, isPlugin := r.Body.(*agentproto.ContextResource_Plugin)
+		_, isPlugin := r.GetBody().(*agentproto.ContextResource_Plugin)
 		if isPlugin && !pluginsEnabled {
 			continue
 		}
-		location := fmt.Sprintf("resource at index %d", i)
+		location := fmt.Sprintf("agentapi: PushContextState resource at index %d", i)
 		var pluginName string
 		if isPlugin && r.Status == agentproto.ContextResource_OK {
 			pluginName = r.GetPlugin().GetName()
@@ -364,43 +335,24 @@ type contextRowConverter struct {
 // add validates r and appends its row with pluginName as its
 // plugin_name. location names r in errors that cannot quote its source.
 func (c *contextRowConverter) add(r *agentproto.ContextResource, location, pluginName string) error {
-	if r.Source == "" {
-		return xerrors.Errorf("agentapi: PushContextState %s has empty source", location)
-	}
-	if len(r.Source) > maxContextSourceBytes {
-		return xerrors.Errorf("agentapi: PushContextState %s has %d byte source, exceeds %d byte cap", location, len(r.Source), maxContextSourceBytes)
-	}
-	if _, ok := c.seen[r.Source]; ok {
+	if _, ok := c.seen[r.GetSource()]; ok {
 		return xerrors.Errorf("agentapi: PushContextState duplicate source %q", r.Source)
+	}
+
+	body, err := agentsdk.ValidateContextResource(r, location)
+	// The aggregate cap takes precedence over an unknown status.
+	c.aggregateBodyBytes += len(body)
+	if c.aggregateBodyBytes > agentsdk.MaxContextAggregateBodyBytes {
+		return xerrors.Errorf("agentapi: PushContextState aggregate body size exceeds %d byte cap", agentsdk.MaxContextAggregateBodyBytes)
+	}
+	if err != nil {
+		return err
 	}
 	c.seen[r.Source] = struct{}{}
 
-	if len(r.GetSourcePath()) > maxContextSourceBytes {
-		return xerrors.Errorf("resource %q: source path is %d bytes, exceeds %d byte cap", r.Source, len(r.GetSourcePath()), maxContextSourceBytes)
-	}
-	if len(r.Error) > maxContextErrorBytes {
-		return xerrors.Errorf("resource %q: error is %d bytes, exceeds %d byte cap", r.Source, len(r.Error), maxContextErrorBytes)
-	}
-	if len(r.ContentHash) > maxContextHashBytes {
-		return xerrors.Errorf("resource %q: content hash is %d bytes, exceeds %d byte cap", r.Source, len(r.ContentHash), maxContextHashBytes)
-	}
-	if r.SizeBytes > math.MaxInt64 {
-		return xerrors.Errorf("resource %q: size %d exceeds int64 range", r.Source, r.SizeBytes)
-	}
-
-	kind, body, err := marshalContextResourceBody(r)
+	kind, err := contextResourceBodyKind(r)
 	if err != nil {
 		return xerrors.Errorf("resource %q: %w", r.Source, err)
-	}
-	if len(body) > maxContextResourceBodyBytes {
-		return xerrors.Errorf("resource %q: body is %d bytes, exceeds %d byte cap", r.Source, len(body), maxContextResourceBodyBytes)
-	}
-	if err := validatePluginName(r); err != nil {
-		return xerrors.Errorf("resource %q: %w", r.Source, err)
-	}
-	c.aggregateBodyBytes += len(body)
-	if c.aggregateBodyBytes > maxContextAggregateBodyBytes {
-		return xerrors.Errorf("agentapi: PushContextState aggregate body size exceeds %d byte cap", maxContextAggregateBodyBytes)
 	}
 	status, err := contextResourceStatus(r.Status)
 	if err != nil {
@@ -414,7 +366,7 @@ func (c *contextRowConverter) add(r *agentproto.ContextResource, location, plugi
 		BodyKind:    kind,
 		Body:        body,
 		ContentHash: append([]byte(nil), r.ContentHash...),
-		//nolint:gosec // Bounded above.
+		//nolint:gosec // Bounded by ValidateContextResource.
 		SizeBytes:  int64(r.SizeBytes),
 		Status:     status,
 		Error:      r.Error,
@@ -473,24 +425,6 @@ func (c *contextRowConverter) addNested(r *agentproto.ContextResource, location 
 	return nil
 }
 
-// validatePluginName checks the name of a plugin resource: an OK plugin
-// must have one, and a non-empty name must pass
-// workspacesdk.ValidatePluginName.
-func validatePluginName(r *agentproto.ContextResource) error {
-	plugin, ok := r.Body.(*agentproto.ContextResource_Plugin)
-	if !ok {
-		return nil
-	}
-	name := plugin.Plugin.GetName()
-	if name == "" {
-		if r.Status == agentproto.ContextResource_OK {
-			return xerrors.New("plugin name is required on an OK plugin resource")
-		}
-		return nil
-	}
-	return workspacesdk.ValidatePluginName(name)
-}
-
 // validateUniquePluginNames rejects two OK plugin resources with the
 // same name.
 func validateUniquePluginNames(plugins []*agentproto.ContextResource) error {
@@ -505,89 +439,23 @@ func validateUniquePluginNames(plugins []*agentproto.ContextResource) error {
 	return nil
 }
 
-// marshalContextResourceBody picks the body variant set on the wire
-// resource and returns the (body_kind, body_jsonb) pair stored in
-// the resource row. The body is protojson encoded so the schema can
-// be evolved by adding fields to the proto without coderd changes,
-// and a future reader can round-trip back to the proto type by
-// switching on body_kind.
-//
-// Body is always populated, even on non-OK statuses: the wire
-// guarantees the oneof variant is set so coderd can still attribute
-// the failure to a known kind. For variants with no content fields
-// (mcp_config), an empty JSON object is stored. A plugin body is stored
-// without skills and mcp_servers.
-func marshalContextResourceBody(r *agentproto.ContextResource) (kind database.WorkspaceAgentContextBodyKind, body []byte, err error) {
-	switch b := r.Body.(type) {
+func contextResourceBodyKind(r *agentproto.ContextResource) (database.WorkspaceAgentContextBodyKind, error) {
+	switch r.Body.(type) {
 	case *agentproto.ContextResource_InstructionFile:
-		payload := b.InstructionFile
-		if payload == nil {
-			payload = &agentproto.InstructionFileBody{}
-		}
-		body, err = marshalBody(payload)
-		return database.WorkspaceAgentContextBodyKindInstructionFile, body, err
+		return database.WorkspaceAgentContextBodyKindInstructionFile, nil
 	case *agentproto.ContextResource_Skill:
-		payload := b.Skill
-		if payload == nil {
-			payload = &agentproto.SkillMetaBody{}
-		}
-		body, err = marshalBody(payload)
-		return database.WorkspaceAgentContextBodyKindSkill, body, err
+		return database.WorkspaceAgentContextBodyKindSkill, nil
 	case *agentproto.ContextResource_McpConfig:
-		payload := b.McpConfig
-		if payload == nil {
-			payload = &agentproto.MCPConfigBody{}
-		}
-		body, err = marshalBody(payload)
-		return database.WorkspaceAgentContextBodyKindMcpConfig, body, err
+		return database.WorkspaceAgentContextBodyKindMcpConfig, nil
 	case *agentproto.ContextResource_McpServer:
-		payload := b.McpServer
-		if payload == nil {
-			payload = &agentproto.MCPServerBody{}
-		}
-		body, err = marshalBody(payload)
-		return database.WorkspaceAgentContextBodyKindMcpServer, body, err
+		return database.WorkspaceAgentContextBodyKindMcpServer, nil
 	case *agentproto.ContextResource_AcpHarness:
-		payload := b.AcpHarness
-		if payload == nil {
-			payload = &agentproto.ACPHarnessBody{}
-		}
-		body, err = marshalBody(payload)
-		return database.WorkspaceAgentContextBodyKindAcpHarness, body, err
+		return database.WorkspaceAgentContextBodyKindAcpHarness, nil
 	case *agentproto.ContextResource_Plugin:
-		body, err = marshalBody(&agentproto.PluginBody{
-			Name:        b.Plugin.GetName(),
-			Version:     b.Plugin.GetVersion(),
-			Description: b.Plugin.GetDescription(),
-		})
-		return database.WorkspaceAgentContextBodyKindPlugin, body, err
-	case nil:
-		return "", nil, xerrors.Errorf("missing body variant; status %s requires a typed body", r.Status)
+		return database.WorkspaceAgentContextBodyKindPlugin, nil
 	default:
-		return "", nil, xerrors.Errorf("unsupported body variant %T", r.Body)
+		return "", xerrors.Errorf("unsupported body variant %T", r.Body)
 	}
-}
-
-// contextBodyMarshalOptions produces deterministic-ish JSON for the
-// body so the stored value compares equal across pushes that yield
-// equivalent protos. Strict canonicalization (RFC 8785) is not
-// required here; the enum column plus the protojson round trip give
-// us a stable enough store.
-var contextBodyMarshalOptions = protojson.MarshalOptions{
-	UseProtoNames:   true,
-	EmitUnpopulated: false,
-}
-
-// marshalBody is a small wrapper around protojson.Marshal that
-// keeps the body encoding in one place; future phases that read
-// these rows mirror the call with protojson.Unmarshal into the
-// matching proto.Message.
-func marshalBody(msg proto.Message) ([]byte, error) {
-	out, err := contextBodyMarshalOptions.Marshal(msg)
-	if err != nil {
-		return nil, xerrors.Errorf("marshal body: %w", err)
-	}
-	return out, nil
 }
 
 // contextResourceStatus translates the wire status enum to the

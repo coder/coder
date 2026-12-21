@@ -1,3 +1,4 @@
+import { composeStories } from "@storybook/react-vite";
 import { act, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import {
@@ -35,17 +36,30 @@ import type {
 	WorkspaceBuild,
 } from "#/api/typesGenerated";
 import { MockChat, MockChatDiffStatus } from "#/testHelpers/chatEntities";
-import { MockUnsetUserChatPersonalModelOverrides } from "#/testHelpers/chatModels";
+import {
+	MockChatModel,
+	MockChatModelProviderDescriptor,
+	MockUnsetUserChatPersonalModelOverrides,
+} from "#/testHelpers/chatModels";
 import { createDeferred } from "#/testHelpers/deferred";
 import {
 	MockChatProject,
 	MockChatProjectSummary,
+	MockDefaultOrganization,
+	MockEntitlements,
+	MockOrganization2,
 	MockUserMember,
+	MockUserOwner,
+	MockUserPreferenceSettings,
 	MockWorkspace,
 	MockWorkspaceBuildDelete,
 	MockWorkspaceQuota,
 } from "#/testHelpers/entities";
 import { renderWithAuth } from "#/testHelpers/renderHelpers";
+import {
+	withAuthProvider,
+	withDashboardProvider,
+} from "#/testHelpers/storybook";
 import {
 	createMockWebSocket,
 	type MockWebSocketServer,
@@ -55,6 +69,7 @@ import AgentCreatePage from "./AgentCreatePage/AgentCreatePage";
 import AgentsPageLayout, {
 	type AgentsPageOutletContext,
 } from "./AgentsPageLayout";
+import * as stories from "./AgentsPageLayout.stories";
 import { emptyInputStorageKey } from "./components/AgentCreateForm";
 import { ChatTopBar } from "./components/ChatTopBar";
 import ProjectsPage from "./ProjectsPage/ProjectsPage";
@@ -1306,5 +1321,93 @@ describe("AgentsPageLayout project chats", () => {
 		// Past the refresh debounce.
 		await act(() => vi.advanceTimersByTimeAsync(2000));
 		expect(getSummaries).toHaveBeenCalledTimes(1);
+	});
+});
+
+describe("AgentsPageLayout organization switching", () => {
+	it("refetches organization-scoped MCP servers when switching organizations", async () => {
+		vi.spyOn(API, "getAuthenticatedUser").mockResolvedValue({
+			...MockUserOwner,
+			organization_ids: [MockDefaultOrganization.id, MockOrganization2.id],
+		});
+		vi.spyOn(API, "getOrganizations").mockResolvedValue([
+			MockDefaultOrganization,
+			MockOrganization2,
+		]);
+		vi.spyOn(API, "getEntitlements").mockResolvedValue({
+			...MockEntitlements,
+			features: {
+				...MockEntitlements.features,
+				multiple_organizations: {
+					enabled: true,
+					entitlement: "entitled",
+				},
+			},
+		});
+		vi.spyOn(API, "checkAuthorization").mockImplementation(async ({ checks }) =>
+			Object.fromEntries(Object.keys(checks).map((key) => [key, true])),
+		);
+		vi.spyOn(API, "getUserPreferenceSettings").mockResolvedValue(
+			MockUserPreferenceSettings,
+		);
+		vi.spyOn(API, "getAIProviders").mockResolvedValue([]);
+		vi.spyOn(API.experimental, "getChats").mockResolvedValue([]);
+		vi.spyOn(API.experimental, "getChatProjects").mockResolvedValue([]);
+		vi.spyOn(API.experimental, "getChatProjectSummaries").mockResolvedValue([]);
+		vi.spyOn(API.experimental, "getChatModels").mockImplementation(
+			async (organizationId) => ({
+				models: [
+					{
+						...MockChatModel,
+						id: `model-${organizationId}`,
+						organization_id: organizationId,
+						is_default: true,
+					},
+				],
+				providers: [MockChatModelProviderDescriptor],
+				unsupported_providers: [],
+			}),
+		);
+		const getMCPServerConfigs = vi
+			.spyOn(API.experimental, "getMCPServerConfigs")
+			.mockResolvedValue([]);
+
+		const user = userEvent.setup();
+		// The unit environment owns WebSocket, so omit the story's socket decorator.
+		const { OrganizationScopedMCPServers } = composeStories({
+			...stories,
+			default: {
+				...stories.default,
+				decorators: [withAuthProvider, withDashboardProvider],
+			},
+		});
+		renderWithAuth(<OrganizationScopedMCPServers />, {
+			path: "/agents",
+			route: "/agents",
+			children: [{ index: true, element: <AgentCreatePage /> }],
+		});
+
+		await waitFor(() => {
+			expect(getMCPServerConfigs).toHaveBeenCalledWith(
+				MockDefaultOrganization.id,
+			);
+		});
+
+		getMCPServerConfigs.mockClear();
+
+		await user.click(
+			await screen.findByRole("button", {
+				name: `Organization: ${MockDefaultOrganization.display_name}`,
+			}),
+		);
+		await user.click(
+			await screen.findByRole("option", {
+				name: MockOrganization2.display_name,
+			}),
+		);
+
+		await waitFor(() => {
+			expect(getMCPServerConfigs).toHaveBeenCalledWith(MockOrganization2.id);
+		});
 	});
 });

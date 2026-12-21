@@ -67,7 +67,6 @@ import (
 	"github.com/coder/coder/v2/coderd/x/chatd/chattool"
 	"github.com/coder/coder/v2/coderd/x/chatfiles"
 	"github.com/coder/coder/v2/coderd/x/gitsync"
-	"github.com/coder/coder/v2/coderd/x/skills"
 	"github.com/coder/coder/v2/codersdk"
 	"github.com/coder/coder/v2/codersdk/workspacesdk"
 	"github.com/coder/coder/v2/codersdk/wsjson"
@@ -2236,6 +2235,7 @@ func (api *API) getChatAttachments(rw http.ResponseWriter, r *http.Request) {
 				MessageID: msg.ID,
 				PartIndex: i,
 				Role:      codersdk.ChatAttachmentRole(msg.Role),
+				CreatedBy: msg.CreatedBy,
 				File: codersdk.ChatAttachmentFile{
 					Type:      codersdk.ChatAttachmentFileTypeFile,
 					MediaType: part.MediaType,
@@ -3213,7 +3213,7 @@ func (api *API) sendChatMessage(
 	chat database.Chat,
 	req codersdk.CreateChatMessageRequest,
 ) (codersdk.CreateChatMessageResponse, error) {
-	contentBlocks, _, inputError := createChatInputFromParts(ctx, api.Database, chat.ID, chat.WorkspaceID, req.Content, "content")
+	contentBlocks, _, inputError := createChatInputFromParts(ctx, api.Database, chat.ID, chat.WorkspaceID, req.Content, "content", chatd.RejectUnavailableSkills)
 	if inputError != nil {
 		return codersdk.CreateChatMessageResponse{}, httperror.NewResponseError(http.StatusBadRequest, codersdk.Response{
 			Message: inputError.Message,
@@ -3466,7 +3466,7 @@ func (api *API) patchChatMessage(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	contentBlocks, _, inputError := createChatInputFromParts(ctx, api.Database, chat.ID, chat.WorkspaceID, req.Content, "content")
+	contentBlocks, _, inputError := createChatInputFromParts(ctx, api.Database, chat.ID, chat.WorkspaceID, req.Content, "content", chatd.UnavailableSkillsAsText)
 	if inputError != nil {
 		httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{
 			Message: inputError.Message,
@@ -3822,7 +3822,7 @@ func (api *API) patchChatQueuedMessage(rw http.ResponseWriter, r *http.Request) 
 		Editing:         req.Editing,
 	}
 	if req.Content != nil {
-		contentBlocks, _, inputError := createChatInputFromParts(ctx, api.Database, chat.ID, chat.WorkspaceID, req.Content, "content")
+		contentBlocks, _, inputError := createChatInputFromParts(ctx, api.Database, chat.ID, chat.WorkspaceID, req.Content, "content", chatd.UnavailableSkillsAsText)
 		if inputError != nil {
 			httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{
 				Message: inputError.Message,
@@ -4456,7 +4456,8 @@ func (api *API) proposeChatTitle(rw http.ResponseWriter, r *http.Request) {
 
 // @Summary Get chat diff contents
 // @Description Returns the diff for the pull request or branch a chat is tracking, fetched from the git provider.
-// @Description The `diff` field is empty when the chat tracks no repository, no git provider matches the remote, or the chat owner has no access token for it.
+// @Description The `diff` field is empty when the chat tracks no repository or no git provider matches the remote.
+// @Description When the chat owner has no usable token for the provider, `diff` is empty and `external_auth_required` is set.
 // @Description Set `origin` and `branch` together to pick one tracked ref, or omit both to use the chat's primary ref.
 // @ID get-chat-diff-contents
 // @Security CoderSessionToken
@@ -4733,40 +4734,65 @@ func (api *API) resolveChatDiffContents(
 		return result, nil
 	}
 
-	gp := api.resolveGitProvider(ctx, reference.RepositoryRef.RemoteOrigin)
+	gitConfig, gp := api.resolveExternalAuthConfig(ctx, reference.RepositoryRef.RemoteOrigin)
 	if gp == nil {
 		return result, nil
 	}
 
 	token, err := api.resolveChatGitAccessToken(ctx, chat.OwnerID, reference.RepositoryRef.RemoteOrigin)
 	if errors.Is(err, gitsync.ErrNoTokenAvailable) || token == nil {
-		// No token available; return metadata without fetching diff.
-		return result, nil
+		// No token available; return metadata and ask the owner to
+		// link the provider.
+		return api.withChatDiffExternalAuthRequired(result, gitConfig)
 	} else if err != nil {
 		return result, xerrors.Errorf("resolve git access token: %w", err)
 	}
 
+	var diff string
 	if reference.PullRequestURL != "" {
 		ref, ok := gp.ParsePullRequestURL(reference.PullRequestURL)
 		if !ok {
 			return result, xerrors.Errorf("invalid pull request URL %q", reference.PullRequestURL)
 		}
-		diff, err := gp.FetchPullRequestDiff(ctx, *token, ref)
-		if err != nil {
-			return result, err
-		}
-		result.Diff = diff
-		return result, nil
+		diff, err = gp.FetchPullRequestDiff(ctx, *token, ref)
+	} else {
+		diff, err = gp.FetchBranchDiff(ctx, *token, gitprovider.BranchRef{
+			Owner:  reference.RepositoryRef.Owner,
+			Repo:   reference.RepositoryRef.Repo,
+			Branch: reference.RepositoryRef.Branch,
+		})
 	}
-	diff, err := gp.FetchBranchDiff(ctx, *token, gitprovider.BranchRef{
-		Owner:  reference.RepositoryRef.Owner,
-		Repo:   reference.RepositoryRef.Repo,
-		Branch: reference.RepositoryRef.Branch,
-	})
+	if unauthorized, ok := errors.AsType[gitprovider.UnauthorizedError](err); ok {
+		api.Logger.Debug(ctx, "git provider rejected chat owner token for chat diff",
+			slog.F("chat_id", chat.ID),
+			slog.F("remote_origin", reference.RepositoryRef.RemoteOrigin),
+			slog.Error(unauthorized),
+		)
+		return api.withChatDiffExternalAuthRequired(result, gitConfig)
+	}
 	if err != nil {
 		return result, err
 	}
 	result.Diff = diff
+	return result, nil
+}
+
+// withChatDiffExternalAuthRequired marks result as needing the chat owner to
+// authenticate with config before the diff can be fetched.
+func (api *API) withChatDiffExternalAuthRequired(
+	result codersdk.ChatDiffContents,
+	config *externalauth.Config,
+) (codersdk.ChatDiffContents, error) {
+	authenticateURL, err := api.AccessURL.Parse(fmt.Sprintf("/external-auth/%s", config.ID))
+	if err != nil {
+		return result, xerrors.Errorf("build external auth url: %w", err)
+	}
+	result.ExternalAuthRequired = &codersdk.ChatDiffExternalAuth{
+		ProviderID:      config.ID,
+		DisplayName:     config.DisplayName,
+		DisplayIcon:     config.DisplayIcon,
+		AuthenticateURL: authenticateURL.String(),
+	}
 	return result, nil
 }
 
@@ -4908,9 +4934,21 @@ func selectChatDiffStatus(
 // (e.g. "github") and the gitprovider.Provider. Returns ("", nil)
 // if no matching config is found or no provider could be constructed.
 func (api *API) resolveExternalAuth(ctx context.Context, origin string) (providerType string, gp gitprovider.Provider) {
+	config, gp := api.resolveExternalAuthConfig(ctx, origin)
+	if gp == nil {
+		return "", nil
+	}
+	return strings.ToLower(strings.TrimSpace(config.Type)), gp
+}
+
+// resolveExternalAuthConfig finds the external auth config matching the
+// given remote origin URL and returns it with its gitprovider.Provider.
+// Returns (nil, nil) if no matching config is found or no provider could
+// be constructed.
+func (api *API) resolveExternalAuthConfig(ctx context.Context, origin string) (*externalauth.Config, gitprovider.Provider) {
 	origin = strings.TrimSpace(origin)
 	if origin == "" {
-		return "", nil
+		return nil, nil
 	}
 	for _, extAuth := range api.ExternalAuthConfigs {
 		if extAuth.Regex == nil || !extAuth.Regex.MatchString(origin) {
@@ -4928,9 +4966,9 @@ func (api *API) resolveExternalAuth(ctx context.Context, origin string) (provide
 		if p == nil {
 			continue
 		}
-		return strings.ToLower(strings.TrimSpace(extAuth.Type)), p
+		return extAuth, p
 	}
-	return "", nil
+	return nil, nil
 }
 
 // resolveGitProvider finds the external auth config matching the
@@ -7773,7 +7811,7 @@ func (api *API) postChatWorkspaceFile(rw http.ResponseWriter, r *http.Request) {
 		clock: api.Clock,
 		report: func() {
 			api.WorkspaceUsageTracker.Add(workspace.ID)
-			workspacestats.ActivityBumpWorkspace(bumpCtx, api.Logger.Named("activity_bump"), api.Database, workspace.ID, time.Time{}, workspacestats.ActivityBumpReasonChatWorkspaceUpload)
+			workspacestats.ActivityBumpWorkspace(bumpCtx, api.Logger.Named("activity_bump"), api.Database, workspace.ID, time.Time{}, workspacestats.ActivityBumpReasonChatWorkspaceUpload, database.WorkspaceBuildDeadlineSource{Type: codersdk.WorkspaceBuildDeadlineSourceTypeChatWorkspaceUpload})
 		},
 	}
 	body.reportNow()
@@ -7938,7 +7976,7 @@ func createChatInputFromRequest(ctx context.Context, db database.Store, req code
 	}
 	// Chat creation has no chat ID yet, so workspace-file-reference
 	// parts are rejected (they require an existing chat's uploads).
-	content, pasteData, inputError := createChatInputFromParts(ctx, db, uuid.Nil, uuid.NullUUID{}, req.Content, "content")
+	content, pasteData, inputError := createChatInputFromParts(ctx, db, uuid.Nil, uuid.NullUUID{}, req.Content, "content", chatd.RejectUnavailableSkills)
 	if inputError != nil {
 		return nil, "", inputError
 	}
@@ -7964,6 +8002,7 @@ func createChatInputFromParts(
 	chatWorkspaceID uuid.NullUUID,
 	parts []codersdk.ChatInputPart,
 	fieldName string,
+	skillPolicy chatd.UnavailableSkillPolicy,
 ) ([]codersdk.ChatMessagePart, map[uuid.UUID][]byte, *codersdk.Response) {
 	if len(parts) == 0 {
 		return nil, nil, &codersdk.Response{
@@ -8116,12 +8155,14 @@ func createChatInputFromParts(
 			case codersdk.ChatSkillSourcePersonal, codersdk.ChatSkillSourceOrganization,
 				codersdk.ChatSkillSourceProject, codersdk.ChatSkillSourceWorkspace:
 			default:
-				return nil, nil, &codersdk.Response{
-					Message: "Invalid input part.",
-					Detail:  fmt.Sprintf("%s[%d].skill_source %q is not supported.", fieldName, i, part.SkillSource),
+				if skillPolicy != chatd.UnavailableSkillsAsText {
+					return nil, nil, &codersdk.Response{
+						Message: "Invalid input part.",
+						Detail:  fmt.Sprintf("%s[%d].skill_source %q is not supported.", fieldName, i, part.SkillSource),
+					}
 				}
 			}
-			if !workspacesdk.SkillNamePattern.MatchString(part.SkillName) || len(part.SkillName) > skills.MaxPersonalSkillNameBytes {
+			if !codersdk.SkillNamePattern.MatchString(part.SkillName) || len(part.SkillName) > codersdk.MaxSkillNameBytes {
 				return nil, nil, &codersdk.Response{
 					Message: "Invalid input part.",
 					Detail:  fmt.Sprintf("%s[%d].skill_name must be a kebab-case skill name.", fieldName, i),
@@ -8768,6 +8809,7 @@ func (api *API) createChatModelConfig(rw http.ResponseWriter, r *http.Request) {
 		CompressionThreshold: compressionThreshold,
 		Options:              modelConfigRaw,
 		AIProviderID:         aiProviderID,
+		AIModelID:            uuid.NullUUID{}, // Set in the write transaction.
 		CreatedBy:            uuid.NullUUID{UUID: apiKey.UserID, Valid: apiKey.UserID != uuid.Nil},
 		UpdatedBy:            uuid.NullUUID{UUID: apiKey.UserID, Valid: apiKey.UserID != uuid.Nil},
 		OrganizationID:       organization.ID,
@@ -8780,6 +8822,12 @@ func (api *API) createChatModelConfig(rw http.ResponseWriter, r *http.Request) {
 		providerType     database.AIProviderType
 		auditTransitions []chatModelConfigAuditTransition
 	)
+	// The write ensures the configuration's AI Governance model with system
+	// privileges, so authorize the create before it.
+	if !api.Authorize(r, policy.ActionCreate, rbac.ResourceChatModelConfig.InOrg(organization.ID)) {
+		httpapi.Forbidden(rw)
+		return
+	}
 	err := api.inChatModelConfigWriteTx(ctx, insertParams.OrganizationID, func(tx database.Store) error {
 		currentDefault, err := tx.GetDefaultChatModelConfig(ctx, insertParams.OrganizationID)
 		defaultExists := err == nil
@@ -8800,6 +8848,11 @@ func (api *API) createChatModelConfig(rw http.ResponseWriter, r *http.Request) {
 			auditTransitions = append(auditTransitions, chatModelConfigAuditTransition{Old: currentDefault, New: demoted})
 		}
 		insertParams.IsDefault = insertAsDefault
+
+		insertParams.AIModelID, err = ensureChatModelConfigAIModel(ctx, tx, insertParams.OrganizationID, insertParams.AIProviderID.UUID, insertParams.Model)
+		if err != nil {
+			return err
+		}
 
 		config, err := tx.InsertChatModelConfig(ctx, insertParams)
 		if err != nil {
@@ -8995,8 +9048,20 @@ func (api *API) updateChatModelConfig(rw http.ResponseWriter, r *http.Request) {
 			CompressionThreshold: compressionThreshold,
 			Options:              modelConfigRaw,
 			AIProviderID:         aiProviderID,
+			AIModelID:            lockedExisting.AIModelID,
 			UpdatedBy:            uuid.NullUUID{UUID: apiKey.UserID, Valid: apiKey.UserID != uuid.Nil},
 			ID:                   lockedExisting.ID,
+		}
+
+		// A new provider or model needs its own AI Governance model, which
+		// chat_model_configs_ai_model_fkey enforces. An unchanged key keeps
+		// the model the configuration already serves.
+		keyChanged := updateParams.AIProviderID != lockedExisting.AIProviderID || updateParams.Model != lockedExisting.Model
+		if updateParams.AIProviderID.Valid && (keyChanged || !updateParams.AIModelID.Valid) {
+			updateParams.AIModelID, err = ensureChatModelConfigAIModel(ctx, tx, lockedExisting.OrganizationID, updateParams.AIProviderID.UUID, updateParams.Model)
+			if err != nil {
+				return err
+			}
 		}
 
 		// An update that touches neither the provider nor the model cannot
@@ -9242,9 +9307,32 @@ func chatModelConfigToUpdateParams(
 		CompressionThreshold: config.CompressionThreshold,
 		Options:              config.Options,
 		AIProviderID:         config.AIProviderID,
+		AIModelID:            config.AIModelID,
 		UpdatedBy:            uuid.NullUUID{},
 		ID:                   config.ID,
 	}
+}
+
+// ensureChatModelConfigAIModel returns the active AI Governance model for a
+// Coder Agents configuration's organization, provider and model, creating it
+// when there is none. Call it in the configuration's write transaction.
+func ensureChatModelConfigAIModel(ctx context.Context, tx database.Store, organizationID, providerID uuid.UUID, model string) (uuid.NullUUID, error) {
+	// The configuration write owns authorization. Its AI Governance model is
+	// a consequence of it, so members who may configure Coder Agents models do
+	// not also need to create AI Governance models.
+	//nolint:gocritic // Authorized by the configuration write, see above.
+	aiModel, err := tx.EnsureActiveAIModel(dbauthz.AsSystemRestricted(ctx), database.EnsureActiveAIModelParams{
+		OrganizationID: organizationID,
+		ProviderID:     providerID,
+		Model:          model,
+	})
+	if err != nil {
+		if database.IsForeignKeyViolation(err, database.ForeignKeyAIModelsProviderID) {
+			return uuid.NullUUID{}, errChatProviderMissing
+		}
+		return uuid.NullUUID{}, xerrors.Errorf("ensure AI model: %w", err)
+	}
+	return uuid.NullUUID{UUID: aiModel.ID, Valid: true}, nil
 }
 
 func parseChatModelConfigID(rw http.ResponseWriter, r *http.Request) (uuid.UUID, bool) {
@@ -9257,6 +9345,11 @@ func parseChatModelConfigID(rw http.ResponseWriter, r *http.Request) (uuid.UUID,
 		return uuid.Nil, false
 	}
 	return modelConfigID, true
+}
+
+// ChatModelConfigToSDK converts a chat model config to its API form.
+func ChatModelConfigToSDK(config database.ChatModelConfig, providerType database.AIProviderType) codersdk.ChatModel {
+	return convertChatModelConfig(config, providerType)
 }
 
 func convertChatModelConfig(config database.ChatModelConfig, providerType database.AIProviderType) codersdk.ChatModel {
@@ -9315,6 +9408,11 @@ func validateChatModelCallConfig(modelConfig *codersdk.ChatModelCallConfig) erro
 
 	if err := validateChatModelReasoningEffortConfig(modelConfig); err != nil {
 		return err
+	}
+	for _, effort := range modelConfig.Capabilities.ReasoningEfforts {
+		if !chatprovider.IsValidReasoningEffort(effort) {
+			return xerrors.Errorf("capabilities.reasoning_efforts value %q must be one of %s", effort, allowedReasoningEffortValues)
+		}
 	}
 
 	return validateChatModelProviderOptions(modelConfig.ProviderOptions)
@@ -9400,7 +9498,8 @@ func isZeroChatModelCallConfig(config *codersdk.ChatModelCallConfig) bool {
 		config.PresencePenalty == nil &&
 		config.FrequencyPenalty == nil &&
 		config.ReasoningEffort == nil &&
-		config.Capabilities == (codersdk.ChatModelCapabilities{}) &&
+		config.Capabilities.Reasoning == nil &&
+		len(config.Capabilities.ReasoningEfforts) == 0 &&
 		isZeroChatModelOpenAIConfig(config.OpenAIConfig) &&
 		isZeroChatModelProviderOptions(config.ProviderOptions)
 }

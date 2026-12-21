@@ -26,6 +26,17 @@ const MaxSkillInvocationsPerMessage = 8
 // MaxSkillInvocationsPerMessage skill-invocation parts.
 var ErrTooManySkillInvocations = xerrors.Errorf("a message can invoke at most %d skills", MaxSkillInvocationsPerMessage)
 
+// UnavailableSkillPolicy controls how to handle an invocation whose source
+// is unknown or whose skill the chat owner can no longer use.
+type UnavailableSkillPolicy uint8
+
+const (
+	// RejectUnavailableSkills rejects a new message with an unavailable skill.
+	RejectUnavailableSkills UnavailableSkillPolicy = iota
+	// UnavailableSkillsAsText preserves stale invocations as /name on edits.
+	UnavailableSkillsAsText
+)
+
 // SkillInvocationUnavailableError reports a skill-invocation part whose
 // skill the chat owner cannot use: it is missing, disabled, or not readable.
 type SkillInvocationUnavailableError struct {
@@ -44,6 +55,7 @@ func (p *Server) resolveChatSkillInvocations(
 	ctx context.Context,
 	chatID uuid.UUID,
 	parts []codersdk.ChatMessagePart,
+	policy UnavailableSkillPolicy,
 ) ([]codersdk.ChatMessagePart, error) {
 	if !slices.ContainsFunc(parts, isSkillInvocation) {
 		return parts, nil
@@ -52,7 +64,7 @@ func (p *Server) resolveChatSkillInvocations(
 	if err != nil {
 		return nil, xerrors.Errorf("load chat for skill invocations: %w", err)
 	}
-	return p.resolveSkillInvocations(ctx, chat, parts)
+	return p.resolveSkillInvocations(ctx, chat, parts, policy)
 }
 
 // resolveSkillInvocations stores the current body of every invoked skill on
@@ -70,6 +82,7 @@ func (p *Server) resolveSkillInvocations(
 	ctx context.Context,
 	chat database.Chat,
 	parts []codersdk.ChatMessagePart,
+	policy UnavailableSkillPolicy,
 ) ([]codersdk.ChatMessagePart, error) {
 	invocations := countSkillInvocations(parts)
 	if invocations == 0 {
@@ -89,19 +102,20 @@ func (p *Server) resolveSkillInvocations(
 		body        string
 		dir         string
 		workspaceID uuid.UUID
+		unavailable bool
 	}
 	loadSkill := func(part codersdk.ChatMessagePart) (invokedSkill, error) {
 		switch part.SkillSource {
 		case codersdk.ChatSkillSourcePersonal:
-			parsed, err := p.loadPersonalSkillBody(ctx, chat.OwnerID, part.SkillName, skillLoaderUser)
-			return invokedSkill{body: parsed.Body}, err
+			body, err := p.loadPersonalSkillBody(ctx, chat.OwnerID, part.SkillName, skillLoaderUser)
+			return invokedSkill{body: body}, err
 		case codersdk.ChatSkillSourceOrganization:
 			owner, err := loadOwner()
 			if err != nil {
 				return invokedSkill{}, err
 			}
-			parsed, err := p.loadOrganizationSkillBody(ctx, owner, chat.OwnerID, chat.OrganizationID, part.SkillName, skillLoaderUser)
-			return invokedSkill{body: parsed.Body}, err
+			body, err := p.loadOrganizationSkillBody(ctx, owner, chat.OwnerID, chat.OrganizationID, part.SkillName, skillLoaderUser)
+			return invokedSkill{body: body}, err
 		case codersdk.ChatSkillSourceProject:
 			// Read as chatd behind the chat owner's project usability check,
 			// like project skill loading for turns.
@@ -111,8 +125,8 @@ func (p *Server) resolveSkillInvocations(
 			if !projectID.Valid {
 				return invokedSkill{}, skillspkg.ErrSkillNotFound
 			}
-			parsed, err := p.loadProjectSkillBody(chatdCtx, projectID.UUID, part.SkillName, skillLoaderUser)
-			return invokedSkill{body: parsed.Body}, err
+			body, err := p.loadProjectSkillBody(chatdCtx, projectID.UUID, part.SkillName, skillLoaderUser)
+			return invokedSkill{body: body}, err
 		case codersdk.ChatSkillSourceWorkspace:
 			skills, err := loadWorkspaceSkills()
 			if err != nil {
@@ -145,12 +159,18 @@ func (p *Server) resolveSkillInvocations(
 			var err error
 			skill, err = loadSkill(part)
 			if errors.Is(err, skillspkg.ErrSkillNotFound) {
-				return nil, &SkillInvocationUnavailableError{Source: part.SkillSource, Name: part.SkillName}
-			}
-			if err != nil {
+				if policy != UnavailableSkillsAsText {
+					return nil, &SkillInvocationUnavailableError{Source: part.SkillSource, Name: part.SkillName}
+				}
+				skill = invokedSkill{unavailable: true}
+			} else if err != nil {
 				return nil, xerrors.Errorf("load invoked skill %s/%s: %w", part.SkillSource, part.SkillName, err)
 			}
 			loaded[key] = skill
+		}
+		if skill.unavailable {
+			resolved[i] = codersdk.ChatMessageText("/" + part.SkillName)
+			continue
 		}
 		resolved[i].SkillBody = skill.body
 		resolved[i].SkillDir = skill.dir

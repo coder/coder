@@ -9,7 +9,9 @@ import (
 	"github.com/stretchr/testify/require"
 	"golang.org/x/xerrors"
 
+	"github.com/coder/coder/v2/agent/agentcontext"
 	"github.com/coder/coder/v2/agent/agentcontextconfig"
+	"github.com/coder/coder/v2/agent/usershell/usershelltest"
 	"github.com/coder/coder/v2/codersdk"
 	agentsdk "github.com/coder/coder/v2/codersdk/agentsdk"
 )
@@ -105,4 +107,104 @@ func TestClassifyCoordinatorRPCExit(t *testing.T) {
 			require.Equal(t, tc.initiator, initiator)
 		})
 	}
+}
+
+func TestExpandPathToAbs_UsesEnvInfo(t *testing.T) {
+	t.Parallel()
+
+	home := platformAbsPath("injected", "home")
+	proj := platformAbsPath("injected", "proj")
+	a := &agent{
+		envInfo: &usershelltest.EnvInfo{
+			Home: home,
+			Env: []string{
+				"HOME=" + home,
+				"PROJECT_DIR=" + proj,
+				"DUP=first",
+				"DUP=second",
+			},
+		},
+	}
+
+	t.Run("Empty", func(t *testing.T) {
+		t.Parallel()
+		got, err := a.expandPathToAbs("")
+		require.NoError(t, err)
+		require.Equal(t, "", got)
+	})
+
+	t.Run("Tilde", func(t *testing.T) {
+		t.Parallel()
+		got, err := a.expandPathToAbs("~/repo")
+		require.NoError(t, err)
+		require.Equal(t, filepath.Join(home, "repo"), got)
+	})
+
+	t.Run("Relative", func(t *testing.T) {
+		t.Parallel()
+		got, err := a.expandPathToAbs("sub/dir")
+		require.NoError(t, err)
+		require.Equal(t, filepath.Join(home, "sub", "dir"), got)
+	})
+
+	t.Run("EnvVars", func(t *testing.T) {
+		t.Parallel()
+		got, err := a.expandPathToAbs(filepath.Join("$HOME", "code"))
+		require.NoError(t, err)
+		require.Equal(t, filepath.Join(home, "code"), got)
+
+		got, err = a.expandPathToAbs(filepath.Join("${PROJECT_DIR}", "$DUP"))
+		require.NoError(t, err)
+		require.Equal(t, filepath.Join(proj, "second"), got)
+	})
+
+	t.Run("EmptyExpansionResolvesToHomeDir", func(t *testing.T) {
+		t.Parallel()
+		noHomeEnv := &agent{
+			envInfo: &usershelltest.EnvInfo{
+				Home: home,
+				Env:  []string{},
+			},
+		}
+		got, err := noHomeEnv.expandPathToAbs("$HOME")
+		require.NoError(t, err)
+		require.Equal(t, home, got)
+
+		// When $UNSET expands to empty before a separator, the remaining path
+		// is rooted on Unix ("/code") and relative on Windows ("\code" -> joined with home).
+		got, err = noHomeEnv.expandPathToAbs(filepath.Join("$UNSET", "code"))
+		require.NoError(t, err)
+		want := filepath.FromSlash("/code")
+		if !filepath.IsAbs(want) {
+			want = filepath.Join(home, want)
+		}
+		require.Equal(t, want, got)
+	})
+
+	t.Run("IgnoresHostEnv", func(t *testing.T) {
+		t.Parallel()
+		// Even though PATH is set in the host environment, an agent with an
+		// isolated Environ() must not expand $PATH from the host.
+		isolated := &agent{
+			envInfo: &usershelltest.EnvInfo{
+				Home: home,
+				Env:  []string{"CUSTOM=custom"},
+			},
+		}
+		got, err := isolated.expandPathToAbs(filepath.Join("$CUSTOM", "$PATH"))
+		require.NoError(t, err)
+		require.Equal(t, filepath.Join(home, "custom"), got)
+	})
+}
+
+func TestInitialContextSourcesUsesEnvInfo(t *testing.T) {
+	t.Parallel()
+
+	home := platformAbsPath("injected", "home")
+	sources := initialContextSources(
+		usershelltest.HomeEnvInfo(home),
+		agentcontextconfig.Config{InstructionsDirs: "~/.coder"},
+		nil,
+	)
+	require.Contains(t, sources, agentcontext.Source{Path: filepath.Join(home, ".coder")})
 }

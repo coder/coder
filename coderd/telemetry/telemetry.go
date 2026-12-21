@@ -34,7 +34,7 @@ import (
 	"github.com/coder/coder/v2/coderd/database/dbauthz"
 	"github.com/coder/coder/v2/coderd/database/dbtime"
 	"github.com/coder/coder/v2/coderd/util/ptr"
-	"github.com/coder/coder/v2/coderd/x/chatd/chatprovider"
+	"github.com/coder/coder/v2/coderd/x/chatd/chatmodel"
 	"github.com/coder/coder/v2/codersdk"
 	tailnetproto "github.com/coder/coder/v2/tailnet/proto"
 	"github.com/coder/quartz"
@@ -451,6 +451,12 @@ func checkIDPOrgSync(ctx context.Context, db database.Store, values *codersdk.De
 	return syncConfig.Field != "", nil
 }
 
+// snapshotQueryConcurrency limits the queries that each errgroup in a snapshot
+// runs at once. It matches the default of --postgres-conn-max-open, so a
+// deployment with the default pool size runs them the same way as before the
+// limit.
+const snapshotQueryConcurrency = 10
+
 // createSnapshot collects a full snapshot from the database.
 func (r *remoteReporter) createSnapshot() (*Snapshot, error) {
 	var (
@@ -464,6 +470,12 @@ func (r *remoteReporter) createSnapshot() (*Snapshot, error) {
 			DeploymentID: r.options.DeploymentID,
 		}
 	)
+	// Each query below holds its own database connection. Without a limit, a
+	// snapshot opens about 30 connections at once when the pool has no
+	// MaxOpenConns. Windows CI failures suggest that parallel snapshots fill
+	// the OS listen backlog of the shared test server, which Windows answers
+	// by refusing new connections from every test.
+	eg.SetLimit(snapshotQueryConcurrency)
 
 	eg.Go(func() error {
 		apiKeys, err := r.options.Database.GetAPIKeysLastUsedAfter(ctx, createdAfter)
@@ -950,6 +962,7 @@ func (r *remoteReporter) generateAIBridgeInterceptionsSummaries(ctx context.Cont
 		mu        sync.Mutex
 		summaries = make([]AIBridgeInterceptionsSummary, 0, len(summaryCategories))
 	)
+	eg.SetLimit(snapshotQueryConcurrency)
 	for _, category := range summaryCategories {
 		eg.Go(func() error {
 			summary, err := r.options.Database.CalculateAIBridgeInterceptionsTelemetrySummary(egCtx, database.CalculateAIBridgeInterceptionsTelemetrySummaryParams{
@@ -2361,7 +2374,7 @@ func CollectAgentsVirtualDesktop(ctx context.Context, opts Options) json.RawMess
 			// When the override's model is disabled or deleted, or the model
 			// does not support computer use, the runtime falls back to the
 			// organization's default chat model.
-			_, supported := chatprovider.ComputerUseProvider(database.AIProviderType(override.ProviderType), override.Model)
+			_, supported := chatmodel.ComputerUseProvider(database.AIProviderType(override.ProviderType), override.Model)
 			provider, model := AgentsExperimentComputerUseOrgDefaultModel, AgentsExperimentComputerUseOrgDefaultModel
 			if override.ModelAvailable && supported {
 				provider, model = override.ProviderType, override.Model

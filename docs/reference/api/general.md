@@ -206,6 +206,7 @@ Requires permission to read deployment configuration.
         "actor_header_email": "string",
         "actor_header_id": "string",
         "actor_header_username": "string",
+        "allow_any_scope": true,
         "allow_byok": true,
         "api_dump_dir": "string",
         "budget_period": "string",
@@ -688,6 +689,7 @@ Requires permission to read deployment configuration.
       "reconciliation_backoff_lookback": 0,
       "reconciliation_interval": 0
     },
+    "workspace_quota_serializable_commits": true,
     "write_config": true
   },
   "options": [

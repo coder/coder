@@ -362,6 +362,42 @@ func TestAutomationEvents(t *testing.T) {
 		return subs[0]
 	}
 
+	t.Run("FirstSubscriptionAfterStartup", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+		f := setup(t)
+		clock := quartz.NewMock(t)
+		// Subscription creation uses wall time and sets a minimum first poll
+		// delay. Put the worker clock ahead so the first tick is due.
+		clock.Set(time.Now().Add(time.Minute))
+		worker := &chatWorker{server: f.server, opts: chatWorkerOptions{Clock: clock, Logger: f.server.logger}}
+		ticker := clock.Trap().NewTicker("chatworker", "automations")
+		defer ticker.Close()
+		loopCtx, cancel := context.WithCancel(ctx)
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			worker.automationLoop(loopCtx, database.GetChatWorkerStartupStateRow{HasAutomations: true})
+		}()
+		defer func() {
+			cancel()
+			select {
+			case <-done:
+			case <-ctx.Done():
+				t.Fatal("automation loop did not exit")
+			}
+		}()
+
+		// The initial pass has already observed an empty deployment.
+		ticker.MustWait(ctx).MustRelease(ctx)
+		automation := subscribe(ctx, t, f)
+		f.events.emit("first_event")
+		clock.Advance(automationTickInterval).MustWait(ctx)
+		testutil.Eventually(ctx, t, func(ctx context.Context) bool {
+			return len(sent(ctx, t, f, automation.ID)) == 1
+		}, testutil.IntervalFast, "first subscription should deliver on the next tick")
+	})
+
 	t.Run("Delivery", func(t *testing.T) {
 		t.Parallel()
 		ctx := testutil.Context(t, testutil.WaitLong)

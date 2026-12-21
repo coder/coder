@@ -1,3 +1,4 @@
+import { composeStories } from "@storybook/react-vite";
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
@@ -8,10 +9,33 @@ import {
 	type ProviderFormValues,
 	SAVED_CREDENTIAL_MASK,
 } from "./ProviderForm";
+import * as stories from "./ProviderForm.stories";
 import {
 	aiProviderToFormValues,
 	providerFormValuesToUpdate,
 } from "./providerFormApiMap";
+
+const { EditCopilot } = composeStories(stories);
+
+it("preserves the immutable Copilot provider name when saving edits", async () => {
+	const user = userEvent.setup();
+	const onSubmit = vi.fn<(values: ProviderFormValues) => void>();
+	render(<EditCopilot onSubmit={onSubmit} />);
+	await user.type(screen.getByLabelText(/^name/i), "-renamed");
+	await user.type(
+		screen.getByRole("textbox", { name: "Display name" }),
+		" updated",
+	);
+	await user.click(screen.getByRole("button", { name: "Update provider" }));
+	await waitFor(() =>
+		expect(onSubmit).toHaveBeenCalledExactlyOnceWith(
+			expect.objectContaining({
+				name: "copilot",
+				displayName: "GitHub Copilot updated",
+			}),
+		),
+	);
+});
 
 describe("Claude Platform provider form", () => {
 	it.each(["", "workspace-key"])(
@@ -254,3 +278,74 @@ it.each([
 		}
 	},
 );
+
+const { AddBedrock, AddBedrockMantle } = composeStories(stories);
+
+describe("Bedrock protocol switching", () => {
+	it("submits the regional Mantle endpoint after switching from InvokeModel", async () => {
+		const user = userEvent.setup();
+		const onSubmit = vi.fn<(values: ProviderFormValues) => void>();
+		render(
+			<AddBedrock
+				initialValues={{
+					...AddBedrock.args.initialValues,
+					name: "bedrock",
+					baseUrl: "https://bedrock-runtime.eu-west-1.amazonaws.com",
+					model: "anthropic.claude-sonnet-4-5",
+					smallFastModel: "anthropic.claude-haiku-4-5",
+				}}
+				onSubmit={onSubmit}
+			/>,
+		);
+
+		await user.click(screen.getByRole("combobox", { name: /protocol/i }));
+		await user.click(await screen.findByRole("option", { name: /mantle/i }));
+
+		await user.click(screen.getByRole("button", { name: /add provider/i }));
+		await waitFor(() => expect(onSubmit).toHaveBeenCalledOnce());
+		expect(onSubmit.mock.calls[0][0]).toEqual(
+			expect.objectContaining({
+				type: "bedrock",
+				protocol: "mantle",
+				baseUrl: "https://bedrock-mantle.eu-west-1.api.aws/anthropic",
+			}),
+		);
+	});
+
+	it("submits the chosen models and regional InvokeModel endpoint after switching from Mantle", async () => {
+		const user = userEvent.setup();
+		const onSubmit = vi.fn<(values: ProviderFormValues) => void>();
+		render(
+			<AddBedrockMantle
+				onSubmit={onSubmit}
+				initialValues={{
+					...AddBedrockMantle.args.initialValues,
+					name: "bedrock",
+					baseUrl: "https://bedrock-mantle.eu-west-1.api.aws/anthropic",
+				}}
+			/>,
+		);
+
+		await user.click(screen.getByRole("combobox", { name: /protocol/i }));
+		await user.click(
+			await screen.findByRole("option", { name: /invokemodel/i }),
+		);
+
+		const model = screen.getByRole("textbox", { name: /^Model/ });
+		const smallFastModel = screen.getByRole("textbox", {
+			name: /^Small-fast model/,
+		});
+		await user.clear(model);
+		await user.type(model, "anthropic.claude-sonnet-4-5");
+		await user.clear(smallFastModel);
+		await user.type(smallFastModel, "anthropic.claude-haiku-4-5");
+		await user.click(screen.getByRole("button", { name: /add provider/i }));
+		await waitFor(() => expect(onSubmit).toHaveBeenCalledOnce());
+		expect(onSubmit.mock.calls[0][0]).toMatchObject({
+			protocol: "invoke-model",
+			baseUrl: "https://bedrock-runtime.eu-west-1.amazonaws.com",
+			model: "anthropic.claude-sonnet-4-5",
+			smallFastModel: "anthropic.claude-haiku-4-5",
+		});
+	});
+});

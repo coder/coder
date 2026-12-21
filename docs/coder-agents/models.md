@@ -53,7 +53,9 @@ A provider is deployment-wide, while the models that reference it are organizati
 1. Select **Save**.
 
 After saving a provider, add an Agents model for it from **Admin settings** > **AI** > **Models**.
-Select the organization that should own the new model before you add it.
+**Add model** creates the model in an organization that the Models list shows and where you can create models.
+If no listed organization lets you create models, **Add model** doesn't appear.
+To pick the owning organization, filter the list to it, or change the organization on the **Add model** page when you can create models in more than one organization.
 For provider-specific setup, including AWS Bedrock, refer to [AI Gateway provider configuration](../ai-governance/connect/providers.md#provider-types).
 
 ## Endpoint/base URL for OpenAI-compatible providers
@@ -118,7 +120,14 @@ Model settings use the stable path `/ai/settings/models` and the `org` query par
 For example, `/ai/settings/models?org=engineering` opens the models that you can read in the `engineering` organization.
 
 If the requested organization isn't accessible, Coder selects your accessible default organization or your first accessible organization.
-Coder shows the organization picker when you can access more than 1 organization.
+
+The Models list shows each model's name and provider.
+Open a model to view its context limit and other settings.
+
+When your deployment has more than one organization, or a license for multiple organizations, the Models list has an **Organization** column and an **Organization** filter.
+The list starts filtered to the selected organization.
+Add organizations to the filter to list their models together, or remove every organization from the filter to list the models of all organizations that you can access.
+Use the **Provider** filter or a search term to narrow the list further.
 
 Members with model read access can open the model list and model details.
 Coder shows model fields as read-only unless the member also has update permission.
@@ -135,7 +144,7 @@ A member without read access to at least one model in the organization can't use
 New models grant read access to the whole organization by default.
 
 1. Navigate to **Admin settings** > **AI** > **Models**.
-2. Select the organization that owns the model.
+2. If the list has an **Organization** filter, filter the list to the organization that owns the model.
 3. Select the model.
 4. Open **Model actions** and select **Manage permissions**.
 5. Add or remove organization members and groups.
@@ -173,6 +182,7 @@ The collection response also includes provider descriptors and unsupported provi
 ### Add a model
 
 1. Navigate to **Admin settings** > **AI** > **Models**.
+1. If the list has an **Organization** filter, filter the list to the organization to add the model to.
 1. Select **Add model** and select the provider for the new model.
 1. Enter the **Model Identifier**, the exact model string your provider expects (for example, `claude-opus-4-6`, `gpt-5.3-codex`).
 1. Set a **Display Name** so developers see a human-readable label in the model selector.
@@ -182,7 +192,7 @@ The collection response also includes provider descriptors and unsupported provi
 
 <img src="../images/guides/ai-agents/models-list.png" alt="Screenshot of the models list in the Agents settings">
 
-<small>The models list shows all configured models grouped by provider.</small>
+<small>The Models list sorts models by organization, then by provider type.</small>
 
 <img src="../images/guides/ai-agents/models-add-model.png" alt="Screenshot of the add model form">
 
@@ -199,7 +209,7 @@ The default model is pre-selected when developers start a new chat in the organi
 To change the default model from the Models page:
 
 1. Navigate to **Admin settings** > **AI** > **Models**.
-1. Select the organization that owns the model.
+1. If the list has an **Organization** filter, filter the list to the organization that owns the model.
 1. Open the model, or select **Add model** to create a new one.
 1. Select **Set as Coder Agents default model**.
 1. Select **Save**.
@@ -258,6 +268,13 @@ If no selectable level is above it, the level moves to the highest selectable le
 Coder applies this rule to **Default Reasoning Effort**.
 Coder also applies it to a level that a user selected before the selectable levels changed, and to a level that an API request sets on a chat.
 
+The detection can be wrong for a model released after your Coder version, or for a model behind a gateway that accepts other levels.
+To set the accepted levels for a model yourself, expand **Advanced** in the model form and select the levels in **Accepted Reasoning Efforts**.
+Your selection replaces the detected levels for that model.
+Leave the field empty to keep **Auto**, which uses the detection.
+Coder doesn't check your selection against the model, so requests might fail if you select a level that the model rejects.
+Users can select a level only when **Default Reasoning Effort** and **Max Reasoning Effort** are both set.
+
 Coder detects a reasoning model from the model identifier.
 Coder treats a Gemini 3 or later model as a reasoning model, including a model released after your Coder version.
 To override the detection for a model, expand **Advanced** in the model form and set **Reasoning** to one of these values:
@@ -272,6 +289,7 @@ To override the detection for a model, expand **Advanced** in the model form and
   Coder sends no reasoning effort and no Gemini thinking configuration.
   Coder also sends no **Thinking Budget Tokens**, **Reasoning Mode**, **Reasoning Summary**, or thinking options in the [Google](#google) table.
   Coder keeps the saved values.
+  The model form hides **Accepted Reasoning Efforts** and shows it again, with your selection, when you set **Reasoning** to **Auto** or **On**.
   Users can't select a reasoning effort for the model.
   For a model on an OpenAI or Azure OpenAI provider, or a non-Claude model on AWS Bedrock, Coder sends **Temperature** and **Top P**.
   Chat Completions requests to an Azure OpenAI model use `max_tokens`.
@@ -339,6 +357,11 @@ Cached tokens are reported as `cache_read_tokens` in each assistant message's us
 Developers see a model selector dropdown when starting or continuing a chat on the Agents page.
 The selector shows only models in the chat's organization that come from providers with valid credentials.
 Models are grouped by provider if multiple providers are active.
+
+Developers can mark models as favorites to keep them at the top of the selector.
+To add or remove a favorite, select the star that appears next to the model, or highlight the model with the arrow keys and press Alt+Enter (Option+Enter on macOS).
+Favorites appear in a **Favorites** group above the provider groups, and each model also stays in its provider group.
+Coder saves favorites in your account preferences, so you can use them across browsers and devices.
 
 The model selector uses the following precedence to pre-select a model:
 

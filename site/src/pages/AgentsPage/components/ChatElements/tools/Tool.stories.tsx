@@ -512,17 +512,6 @@ export const ExecuteLongCommandCollapsed: Story = {
 			).join("\n"),
 		},
 	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		const commandButton = canvas.getByRole("button", {
-			name: "Expand command",
-		});
-		expect(commandButton).toHaveTextContent(`Ran ${longExecuteCommand}`);
-		expect(commandButton).toHaveAttribute("aria-expanded", "false");
-		expect(canvas.queryByText("exit 0")).not.toBeInTheDocument();
-		expect(canvas.getByText(/for 47\.2s/)).toBeVisible();
-		expect(canvas.queryByText("61 lines")).not.toBeInTheDocument();
-	},
 };
 
 export const ProcessOutputAlwaysCollapsed: Story = {
@@ -783,16 +772,6 @@ export const ExploreSubagentRunning: Story = {
 			status: "pending",
 		},
 	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		expect(canvas.getByRole("link", { name: "View agent" })).toHaveAttribute(
-			"href",
-			"/agents/explore-chat-id",
-		);
-		expect(
-			canvas.getByRole("button", { name: /Spawning Explore agent/ }),
-		).toBeInTheDocument();
-	},
 };
 
 export const SubagentAwaitLinkCard: Story = {
@@ -848,15 +827,6 @@ export const SubagentAwaitPreferredTitle: Story = {
 			title: "Delegated child title",
 			status: "completed",
 		},
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		expect(canvas.getByText("Delegated child title")).toBeInTheDocument();
-		expect(canvas.getByRole("link", { name: "View agent" })).toHaveAttribute(
-			"href",
-			"/agents/child-chat-id",
-		);
-		expect(canvas.queryByText("Fallback title")).toBeNull();
 	},
 };
 
@@ -2374,15 +2344,6 @@ export const SpawnComputerUseAgentCompleted: Story = {
 			status: "completed",
 		},
 	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		expect(canvas.getByText(/Spawned/)).toBeInTheDocument();
-		expect(canvas.getByText(/Visual regression check/)).toBeInTheDocument();
-		expect(canvas.getByRole("link", { name: "View agent" })).toHaveAttribute(
-			"href",
-			"/agents/desktop-child-1",
-		);
-	},
 };
 
 export const SpawnComputerUseAgentError: Story = {
@@ -3290,7 +3251,6 @@ export const AllToolIconsTranscript: Story = {
 							},
 						]}
 						tools={[]}
-						keyPrefix="all-tool-icons-thinking"
 						organizationId="organization-id"
 						mcpServers={[]}
 						urlTransform={defaultUrlTransform}

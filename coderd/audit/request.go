@@ -169,6 +169,8 @@ func ResourceTarget[T Auditable](tgt T) string {
 		return fmt.Sprintf("%s/%s", typed.Username, typed.Context)
 	case database.ChatAutomation:
 		return typed.Name
+	case database.AIModel:
+		return cmp.Or(typed.DisplayName, typed.Model)
 	case database.MCPServerConfig:
 		// Updates can persist an empty display name; fall back to the slug, or
 		// the ID if both are empty, so the audit entry stays identifiable.
@@ -301,6 +303,8 @@ func ResourceID[T Auditable](tgt T) uuid.UUID {
 		return typed.ID
 	case database.ChatAutomation:
 		return typed.ID
+	case database.AIModel:
+		return typed.ID
 	case database.MCPServerConfig:
 		return typed.ID
 	case database.UserSecret:
@@ -407,6 +411,8 @@ func ResourceType[T Auditable](tgt T) database.ResourceType {
 		return database.ResourceTypeChatUserModelOverride
 	case database.ChatAutomation:
 		return database.ResourceTypeChatAutomation
+	case database.AIModel:
+		return database.ResourceTypeAIModel
 	case database.MCPServerConfig:
 		return database.ResourceTypeMCPServerConfig
 	case database.UserSecret:
@@ -517,7 +523,7 @@ func ResourceRequiresOrgID[T Auditable]() bool {
 		return true
 	case database.ChatModelConfig, database.ChatOrganizationModelOverride, database.AuditableChatUserModelOverride:
 		return true
-	case database.ChatAutomation:
+	case database.ChatAutomation, database.AIModel:
 		return true
 	case database.MCPServerConfig:
 		// MCP server configs always carry a non-null organization_id.

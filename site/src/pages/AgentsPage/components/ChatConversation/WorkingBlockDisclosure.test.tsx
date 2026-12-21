@@ -5,14 +5,18 @@ import {
 	flushLayout,
 	history,
 	nextRow,
+	PROMPT_HEIGHT,
 	prompt,
 	renderTranscript,
 	row,
+	scrollByWheel,
 	setupMessageScrollerLayout,
+	VIEWPORT_HEIGHT,
 	viewport,
 	visibleRowsAfterLayout,
 } from "#/testHelpers/messageScrollerLayout";
 import { MessageScroller, useMessageScroller } from "#/vendor/message-scroller";
+import { DEFAULT_SCROLL_PREVIOUS_ITEM_PEEK } from "#/vendor/message-scroller/types";
 import { FIXTURE_NOW, MockWorkingBlock } from "./storyFixtures";
 import {
 	didPrependIntoBlock,
@@ -68,15 +72,15 @@ describe("WorkingBlockDisclosure", () => {
 		try {
 			render(
 				<ControlledDisclosure
-					block={{ ...MockWorkingBlock, isLive: true, endedAt: undefined }}
+					block={{ ...MockWorkingBlock, state: "working", endedAt: undefined }}
 				/>,
 			);
-			screen.getByRole("button", { name: "Working for 12s" });
+			screen.getByRole("button", { name: "Working for 12s (2 steps)" });
 
 			act(() => {
 				vi.advanceTimersByTime(1000);
 			});
-			screen.getByRole("button", { name: "Working for 13s" });
+			screen.getByRole("button", { name: "Working for 13s (2 steps)" });
 		} finally {
 			vi.useRealTimers();
 		}
@@ -112,12 +116,16 @@ const BlockRow: React.FC<BlockRowProps> = ({
 const summaryButton = () =>
 	screen.getByRole("button", { name: "Worked for 12s (2 steps)" });
 
-const JumpRow: React.FC = () => {
+type JumpRowProps = {
+	messageId: string;
+};
+
+const JumpRow: React.FC<JumpRowProps> = ({ messageId }) => {
 	const { scrollToMessage } = useMessageScroller();
 	return (
 		<MessageScroller.Item messageId="jump" data-height={0}>
-			<button type="button" onClick={() => scrollToMessage("history-9")}>
-				Jump to history-9
+			<button type="button" onClick={() => scrollToMessage(messageId)}>
+				Jump to {messageId}
 			</button>
 		</MessageScroller.Item>
 	);
@@ -136,7 +144,7 @@ const RevealTranscript: React.FC<RevealTranscriptProps> = ({
 		{history}
 		<BlockRow expandedHeight={expandedHeight} width={width} />
 		{row("answer", 100)}
-		<JumpRow />
+		<JumpRow messageId="history-9" />
 	</>
 );
 
@@ -154,6 +162,29 @@ describe("WorkingBlockDisclosure in a MessageScroller", () => {
 		await user.click(summaryButton());
 
 		expect(await visibleRowsAfterLayout()).toEqual(["history-9", "block"]);
+	});
+
+	it("drops the reveal margin when jumping to the bottom without a pinned prompt", async () => {
+		const user = userEvent.setup();
+		renderTranscript(
+			[
+				history,
+				<BlockRow key="block" expandedHeight={200} />,
+				row("answer", 40),
+			],
+			{ scrollMargin: 80 },
+		);
+		await user.click(summaryButton());
+		await flushLayout();
+		scrollByWheel(-400);
+		await flushLayout();
+
+		await user.click(screen.getByRole("button", { name: "Scroll to bottom" }));
+		expect(await visibleRowsAfterLayout()).toEqual([
+			"history-9",
+			"block",
+			"answer",
+		]);
 	});
 
 	it("scrolls a block taller than the view only until its summary reaches the top", async () => {
@@ -320,11 +351,31 @@ describe("WorkingBlockDisclosure in a MessageScroller", () => {
 		},
 	);
 
+	it("keeps the current prompt selected when a new one arrives after a short block collapses", async () => {
+		const user = userEvent.setup();
+		const update = renderTranscript([history]);
+		const rows = [
+			history,
+			prompt,
+			<BlockRow key="block" expandedHeight={200} />,
+		];
+		await update(rows);
+		await user.click(summaryButton());
+		await flushLayout();
+		await user.click(summaryButton());
+		await flushLayout();
+
+		await update([...rows, row("incoming", 40, "follow")]);
+		expect(await visibleRowsAfterLayout()).toContain("prompt");
+	});
+
+	const exactFitHeight =
+		VIEWPORT_HEIGHT - DEFAULT_SCROLL_PREVIOUS_ITEM_PEEK - PROMPT_HEIGHT;
+
 	it("follows new output after the last block of an anchored turn expands to fill the view", async () => {
 		const user = userEvent.setup();
 		const update = renderTranscript([history]);
-		// Ends at the bottom of the view, using up the tail spacer.
-		const blockRow = <BlockRow key="block" expandedHeight={296} />;
+		const blockRow = <BlockRow key="block" expandedHeight={exactFitHeight} />;
 		await update([history, prompt, blockRow]);
 
 		await user.click(summaryButton());
@@ -332,6 +383,147 @@ describe("WorkingBlockDisclosure in a MessageScroller", () => {
 
 		expect(await visibleRowsAfterLayout()).toContain("next");
 	});
+
+	it.each([
+		["fills the view", exactFitHeight, []],
+		// At 350px the block fits alone but not below the pinned prompt.
+		["reveals its end above the answer", 350, [nextRow]],
+	])(
+		"restores the prompt after a block %s and collapses",
+		async (_, height, below) => {
+			const user = userEvent.setup();
+			const update = renderTranscript([history]);
+			await update([
+				history,
+				prompt,
+				<BlockRow key="block" expandedHeight={height} />,
+				below,
+			]);
+			const pinned = await visibleRowsAfterLayout();
+
+			await user.click(summaryButton());
+			await flushLayout();
+			await user.click(summaryButton());
+
+			expect(await visibleRowsAfterLayout()).toEqual(pinned);
+		},
+	);
+
+	const renderJumpTranscript = async (
+		messageId: string,
+		beforePrompt?: React.ReactNode,
+	) => {
+		const update = renderTranscript([history]);
+		await update([
+			history,
+			beforePrompt,
+			prompt,
+			<BlockRow key="block" expandedHeight={350} />,
+			nextRow,
+			<JumpRow key="jump" messageId={messageId} />,
+		]);
+		await flushLayout();
+		return screen.getByRole("button", { name: `Jump to ${messageId}` });
+	};
+
+	it.each([
+		["prompt", null],
+		// The note fits inside the peek above a newly pinned prompt.
+		["note", row("note", 40)],
+	] as const)(
+		"preserves a jump to the %s when the expanded block collapses",
+		async (messageId, beforePrompt) => {
+			const user = userEvent.setup();
+			const jump = await renderJumpTranscript(messageId, beforePrompt);
+			await user.click(summaryButton());
+			await flushLayout();
+			await user.click(jump);
+			await flushLayout();
+			const jumped = viewport().scrollTop;
+
+			await user.click(summaryButton());
+			await flushLayout();
+			expect(viewport().scrollTop).toBe(jumped);
+		},
+	);
+
+	it.each([
+		["stays closed", "history-9", false],
+		["collapses on return", "history-3", true],
+	] as const)(
+		"can scroll back to the pinned prompt after a jump into history if the block %s",
+		async (_, messageId, expand) => {
+			const user = userEvent.setup();
+			const jump = await renderJumpTranscript(messageId);
+			const pinned = viewport().scrollTop;
+			if (expand) {
+				await user.click(summaryButton());
+				await flushLayout();
+			}
+			await user.click(jump);
+			await flushLayout();
+			expect(viewport().scrollTop).toBeLessThan(pinned);
+
+			scrollByWheel(1000);
+			await flushLayout();
+			if (expand) {
+				await user.click(summaryButton());
+				await flushLayout();
+			}
+			expect(viewport().scrollTop).toBe(pinned);
+		},
+	);
+
+	it("keeps the reader above the prompt when a tall block collapses", async () => {
+		const user = userEvent.setup();
+		const update = renderTranscript([history]);
+		await update([
+			history,
+			prompt,
+			<BlockRow key="block" expandedHeight={600} />,
+			nextRow,
+		]);
+		await user.click(summaryButton());
+		await flushLayout();
+		scrollByWheel(-240);
+		await flushLayout();
+		const reading = viewport().scrollTop;
+
+		await user.click(summaryButton());
+		await flushLayout();
+		expect(viewport().scrollTop).toBe(reading);
+	});
+
+	it.each([
+		["the pinned prompt", prompt, "history-9", 0],
+		// Leave the disclosure above the jump destination within reach.
+		["a history jump", row("note", 40), "note", 64],
+	] as const)(
+		"keeps an earlier block in view after returning to %s",
+		async (_, target, messageId, scrollMargin) => {
+			const user = userEvent.setup();
+			const block = <BlockRow key="block" expandedHeight={200} />;
+			const jump = <JumpRow key="jump" messageId={messageId} />;
+			const update = renderTranscript([history, block], { scrollMargin });
+			await update([history, block, target, jump]);
+			await flushLayout();
+			await user.click(
+				screen.getByRole("button", { name: `Jump to ${messageId}` }),
+			);
+			await flushLayout();
+			scrollByWheel(-100);
+			await flushLayout();
+			scrollByWheel(1000);
+			await flushLayout();
+			const reading = viewport().scrollTop;
+
+			await act(() => user.click(summaryButton()));
+			await flushLayout();
+			expect(viewport().scrollTop).toBe(reading);
+			await update([history, block, target, nextRow, jump]);
+			expect((await visibleRowsAfterLayout())[0]).toBe("block");
+		},
+	);
 
 	it("keeps the reader in place when the last block collapses", async () => {
 		const user = userEvent.setup();

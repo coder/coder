@@ -42,8 +42,7 @@ To configure Coder Agents:
 1. Navigate to **Admin settings** > **AI** and select **Providers**.
 1. Add or update a provider with its credentials and upstream endpoint, then save it.
 1. Navigate to **Admin settings** > **AI** > **Models**.
-1. Select the correct organization.
-   Coder shows the organization picker when you can access more than 1 organization.
+1. If the list has an **Organization** filter, filter the list to the organization to add the model to.
 1. Select **Add model** and configure at least one model with its identifier, display name, and context limit.
 
 Coder makes the first model of an organization the default model.
@@ -148,6 +147,13 @@ If your access URL uses plain HTTP, push notifications might not function.
 
 This does not affect agents themselves, only the browser notification delivery.
 If you terminate TLS at a reverse proxy, make sure the [access URL](../admin/setup/index.md) is configured with an `https://` scheme.
+
+### Plan for apps in the right panel
+
+The right panel of the Agents page shows workspace apps and port previews in a frame.
+Port previews and apps that have `subdomain = true` need a [wildcard access URL](../admin/networking/wildcard-access-url.md).
+A reverse proxy, load balancer, or ingress that adds its own `Content-Security-Policy` header can block these frames.
+To find the hosts that this header must allow, refer to [Apps in the dashboard](../admin/networking/wildcard-access-url.md#apps-in-the-dashboard).
 
 ### Set a deployment-wide system prompt
 

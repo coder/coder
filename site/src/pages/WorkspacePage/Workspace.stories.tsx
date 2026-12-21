@@ -313,6 +313,25 @@ export const Favorite: Story = {
 	},
 };
 
+export const SkipToSidebarLinkFocused: Story = {
+	args: Running.args,
+	play: async ({ canvasElement }) => {
+		within(canvasElement)
+			.getByRole("link", { name: "Skip to workspace sidebar" })
+			.focus();
+	},
+};
+
+export const SidebarRailKeyboardFocus: Story = {
+	args: Running.args,
+	play: async ({ canvasElement }) => {
+		within(canvasElement)
+			.getByRole("link", { name: "Skip to workspace sidebar" })
+			.focus();
+		await userEvent.keyboard("{Enter}{ArrowDown}");
+	},
+};
+
 export const WithoutUpdateAccess: Story = {
 	args: {
 		...Running.args,

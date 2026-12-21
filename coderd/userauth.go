@@ -57,8 +57,8 @@ var (
 
 const (
 	userAuthLoggerName      = "userauth"
-	OAuthConvertCookieValue = "coder_oauth_convert_jwt"
-	mergeStateStringPrefix  = "convert-"
+	OAuthConvertCookieValue = codersdk.OAuthConvertCookie
+	mergeStateStringPrefix  = httpmw.OAuth2MergeStatePrefix
 )
 
 type OAuthConvertStateClaims struct {
@@ -201,17 +201,17 @@ func (api *API) postConvertLoginType(rw http.ResponseWriter, r *http.Request) {
 		UserID:        claims.UserID,
 	}
 
-	http.SetCookie(rw, &http.Cookie{
+	convertCookie := api.DeploymentValues.HTTPCookies.Apply(&http.Cookie{
 		Name:     OAuthConvertCookieValue,
 		Path:     "/",
 		Value:    token,
 		Expires:  claims.Expiry.Time(),
-		Secure:   api.DeploymentValues.HTTPCookies.Secure.Value(),
 		HttpOnly: true,
-		// Must be SameSite to work on the redirected auth flow from the
-		// oauth provider.
-		SameSite: http.SameSiteLaxMode,
 	})
+	// Must be SameSite=Lax, whatever the deployment's SameSite setting, to
+	// work on the redirected auth flow from the oauth provider.
+	convertCookie.SameSite = http.SameSiteLaxMode
+	http.SetCookie(rw, convertCookie)
 	httpapi.Write(ctx, rw, http.StatusCreated, codersdk.OAuthConversionResponse{
 		StateString: stateString,
 		ExpiresAt:   claims.Expiry.Time(),
@@ -1116,6 +1116,9 @@ func (api *API) userOAuth2Github(rw http.ResponseWriter, r *http.Request) {
 	cookies, user, key, err := api.oauthLogin(r, params)
 	defer params.CommitAuditLogs()
 	if err != nil {
+		for _, cookie := range cookies {
+			http.SetCookie(rw, cookie)
+		}
 		if httpErr := idpsync.IsHTTPError(err); httpErr != nil {
 			// In the device flow, the error page is rendered client-side.
 			if api.GithubOAuth2Config.DeviceFlowEnabled && httpErr.RenderStaticPage {
@@ -1576,6 +1579,9 @@ func (api *API) userOIDC(rw http.ResponseWriter, r *http.Request) {
 	cookies, user, key, err := api.oauthLogin(r, params)
 	defer params.CommitAuditLogs()
 	if err != nil {
+		for i := range cookies {
+			http.SetCookie(rw, cookies[i])
+		}
 		if hErr := idpsync.IsHTTPError(err); hErr != nil {
 			hErr.Write(rw, r)
 			return
@@ -1788,7 +1794,7 @@ func (api *API) oauthLogin(r *http.Request, params *oauthLoginParams) ([]*http.C
 		if isMergeStateString(params.State.StateString) {
 			// Always clear this cookie. If it succeeds, we no longer need it.
 			// If it fails, we no longer care about it.
-			cookies = append(cookies, clearOAuthConvertCookie())
+			cookies = append(cookies, clearOAuthConvertCookie(api.DeploymentValues.HTTPCookies))
 			user, err = api.convertUserToOauth(ctx, r, tx, params)
 			if err != nil {
 				return err
@@ -2089,7 +2095,8 @@ func (api *API) oauthLogin(r *http.Request, params *oauthLoginParams) ([]*http.C
 		return nil
 	}, firstUserSetupTxOptions())
 	if err != nil {
-		return nil, database.User{}, database.APIKey{}, xerrors.Errorf("in tx: %w", err)
+		// The caller sets cookies on failure too, which expires the conversion cookie.
+		return cookies, database.User{}, database.APIKey{}, xerrors.Errorf("in tx: %w", err)
 	}
 
 	var key database.APIKey
@@ -2330,12 +2337,12 @@ func isMergeStateString(state string) bool {
 	return strings.HasPrefix(state, mergeStateStringPrefix)
 }
 
-func clearOAuthConvertCookie() *http.Cookie {
-	return &http.Cookie{
+func clearOAuthConvertCookie(cookieCfg codersdk.HTTPCookieConfig) *http.Cookie {
+	return cookieCfg.Apply(&http.Cookie{
 		Name:   OAuthConvertCookieValue,
 		Path:   "/",
 		MaxAge: -1,
-	}
+	})
 }
 
 func wrongLoginTypeHTTPError(user database.LoginType, params database.LoginType) idpsync.HTTPError {
