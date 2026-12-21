@@ -1,13 +1,7 @@
 import { useQueries, useQuery } from "react-query";
-import { useSearchParams } from "react-router";
 import { aiProvidersIncludingDeleted } from "#/api/queries/aiProviders";
 import { chatModels } from "#/api/queries/chats";
-import { useFilter } from "#/components/Filter/Filter";
-import { stringifyFilter } from "#/components/Filter/filterQuery";
-import {
-	MODELS_PAGE_PARAM,
-	ORGANIZATION_FILTER_KEY,
-} from "#/modules/aiModels/ModelsFilter";
+import { useModelsFilter } from "#/modules/aiModels/ModelsFilter";
 import { deriveProviderStates } from "#/modules/aiModels/providerStates";
 import { useDashboard } from "#/modules/dashboard/useDashboard";
 import { pageTitle } from "#/utils/page";
@@ -30,19 +24,9 @@ const ModelsPage: React.FC = () => {
 		permissionsByOrganization,
 	} = useOrganizationModels();
 	const { showOrganizations } = useDashboard();
-	const [searchParams, setSearchParams] = useSearchParams();
-	const filter = useFilter({
-		searchParams,
-		fallbackFilter: stringifyFilter({
-			[ORGANIZATION_FILTER_KEY]: showOrganizations
-				? organization.name
-				: undefined,
-		}),
-		onSearchParamsChange: (next) => {
-			next.delete(MODELS_PAGE_PARAM);
-			setSearchParams(next, { replace: true });
-		},
-	});
+	const filter = useModelsFilter(
+		showOrganizations ? organization.name : undefined,
+	);
 	const filters = parseModelsFilter(filter.query);
 	const organizationFilter = showOrganizations ? filters.organizations : [];
 	const selectedOrganizations = listedOrganizations(
