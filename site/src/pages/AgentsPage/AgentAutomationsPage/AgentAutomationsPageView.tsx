@@ -1,6 +1,5 @@
 import { Building2Icon, CircleDotIcon, PlusIcon, UserIcon } from "lucide-react";
 import { useQueryClient } from "react-query";
-import { Link } from "react-router";
 import type {
 	AuthorizationResponse,
 	ChatAutomation,
@@ -39,6 +38,7 @@ import { useAuthenticated } from "#/hooks/useAuthenticated";
 import { useMediaQuery } from "#/hooks/useMediaQuery";
 import { mobileViewportMediaQuery } from "#/utils/mobile";
 import { AgentPageTitleBar } from "../components/AgentPageTitleBar";
+import { LinkWithSearch } from "../components/LinkWithSearch";
 import { SectionHeader } from "../components/SectionHeader";
 import { AutomationActions } from "./AutomationActions";
 import { AutomationItem } from "./AutomationItem";
@@ -279,10 +279,13 @@ const AutomationsHeader: React.FC<AutomationsHeaderProps> = ({ isMobile }) => {
 			variant={isMobile ? "outline" : "default"}
 			size={isMobile ? "icon" : "lg"}
 		>
-			<Link to="/agents/automations/new" aria-label="Create automation">
+			<LinkWithSearch
+				pathname="/agents/automations/new"
+				aria-label="Create automation"
+			>
 				<PlusIcon />
 				{!isMobile && "Create automation"}
-			</Link>
+			</LinkWithSearch>
 		</Button>
 	);
 	if (isMobile) {

@@ -8,7 +8,6 @@ import {
 	CircleXIcon,
 	ZapIcon,
 } from "lucide-react";
-import { Link } from "react-router";
 import type { ChatAutomation, Organization } from "#/api/typesGenerated";
 import { Avatar } from "#/components/Avatar/Avatar";
 import { AvatarData } from "#/components/Avatar/AvatarData";
@@ -19,6 +18,7 @@ import {
 	TooltipTrigger,
 } from "#/components/Tooltip/Tooltip";
 import { autostartDisplay } from "#/utils/schedule";
+import { LinkWithSearch } from "../components/LinkWithSearch";
 import { onRemovalWhileFocused } from "../utils/focus";
 import { buildAgentAutomationEditPath } from "../utils/navigation";
 
@@ -134,12 +134,12 @@ export const AutomationItem: React.FC<AutomationItemProps> = ({
 				</div>
 				<div className="flex flex-col gap-1 wrap-anywhere text-sm leading-5">
 					<h3 className="m-0 text-sm font-semibold leading-5">
-						<Link
+						<LinkWithSearch
 							className="text-content-primary no-underline hover:underline"
-							to={buildAgentAutomationEditPath(automation)}
+							pathname={buildAgentAutomationEditPath(automation)}
 						>
 							{automation.name}
-						</Link>
+						</LinkWithSearch>
 					</h3>
 					{prompt}
 				</div>

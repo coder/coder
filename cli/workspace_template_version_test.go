@@ -197,10 +197,10 @@ func TestTemplateVersionClassicParameterContinuity(t *testing.T) {
 				client := coderdtest.New(t, &coderdtest.Options{IncludeProvisionerDaemon: true})
 				owner := coderdtest.CreateFirstUser(t, client)
 				member, _ := coderdtest.CreateAnotherUser(t, client, owner.OrganizationID)
-				prior := coderdtest.CreateTemplateVersion(t, client, owner.OrganizationID,
-					prepareEchoResponses([]*proto.RichParameter{{
-						Name: "disk_size", Type: "string", Required: required, DefaultValue: "64",
-					}}))
+				parameters := []*proto.RichParameter{{
+					Name: "disk_size", Type: "string", Required: required, DefaultValue: "64",
+				}}
+				prior := coderdtest.CreateTemplateVersion(t, client, owner.OrganizationID, prepareEchoResponses(parameters))
 				coderdtest.AwaitTemplateVersionJobCompleted(t, client, prior.ID)
 				template := coderdtest.CreateTemplate(t, client, owner.OrganizationID, prior.ID,
 					func(req *codersdk.CreateTemplateRequest) {
@@ -222,6 +222,7 @@ func TestTemplateVersionClassicParameterContinuity(t *testing.T) {
 					clitest.SetupConfig(t, member, root)
 					return inv.Run()
 				}
+				finalBuildNumber := int32(3)
 				if mode == "SeparateCommands" {
 					require.NoError(t, run("stop", workspace.Name, "--template-version", stopTarget.Name, "-y"))
 				} else {
@@ -230,10 +231,23 @@ func TestTemplateVersionClassicParameterContinuity(t *testing.T) {
 						"--use-parameter-defaults", "-y",
 					}
 					if mode == "InterruptedUpdate" {
-						args = append(args, "--parameter", "unknown=value")
+						const failure = "start apply failed"
+						responses := prepareEchoResponses(parameters)
+						responses.ProvisionApplyMap = map[proto.WorkspaceTransition][]*proto.Response{
+							proto.WorkspaceTransition_START: {
+								{Type: &proto.Response_Apply{Apply: &proto.ApplyComplete{Error: failure}}},
+							},
+						}
+						failing := coderdtest.CreateTemplateVersion(t, client, owner.OrganizationID, responses,
+							func(req *codersdk.CreateTemplateVersionRequest) { req.TemplateID = template.ID })
+						coderdtest.AwaitTemplateVersionJobCompleted(t, client, failing.ID)
+						args = append(args, "--template-version", failing.Name)
 						err := run(args...)
-						require.Error(t, err)
-						require.Contains(t, err.Error(), "workspace is stopped")
+						require.ErrorContains(t, err, failure)
+						require.ErrorContains(t, err, "workspace did not restart successfully")
+						// The failed start and the cleanup stop before the
+						// retry each add a build.
+						finalBuildNumber += 2
 					} else {
 						require.NoError(t, run(args...))
 					}
@@ -252,7 +266,7 @@ func TestTemplateVersionClassicParameterContinuity(t *testing.T) {
 						"--use-parameter-defaults", "-y"))
 				}
 				after := coderdtest.MustWorkspace(t, client, workspace.ID)
-				require.Equal(t, int32(3), after.LatestBuild.BuildNumber)
+				require.Equal(t, finalBuildNumber, after.LatestBuild.BuildNumber)
 				require.Equal(t, prior.ID, after.LatestBuild.TemplateVersionID)
 				require.Equal(t, codersdk.WorkspaceStatusRunning, after.LatestBuild.Status)
 				params, err = client.WorkspaceBuildParameters(ctx, after.LatestBuild.ID)

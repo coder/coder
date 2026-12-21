@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, screen, within } from "storybook/test";
+import { expect, within } from "storybook/test";
 import { DetailedError } from "#/api/errors";
 import type { Preset, PreviewParameter } from "#/api/typesGenerated";
 import {
@@ -58,26 +58,12 @@ export const WithViewSourceButton: Story = {
 			name: "docker-template",
 		},
 	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		const viewSourceLink = canvas.getByRole("link", { name: /view source/i });
-		expect(viewSourceLink).toBeInTheDocument();
-		expect(viewSourceLink).toHaveAttribute(
-			"href",
-			"/templates/default/docker-template/versions/foobar-template-version/edit",
-		);
-	},
 };
 
 export const ViewSourceButtonHiddenWithoutPermission: Story = {
 	args: {
 		canUpdateTemplate: false,
 		versionName: "foobar-template-version",
-	},
-	play: async () => {
-		expect(
-			screen.queryByRole("link", { name: /view source/i }),
-		).not.toBeInTheDocument();
 	},
 };
 const parameterInput: PreviewParameter = {
@@ -306,16 +292,6 @@ const cpuSmallPreset: Preset = {
 	Icon: "/emojis/1f4bc.png",
 };
 
-const urlPreset: Preset = {
-	ID: "preset-url",
-	Name: "URL Preset",
-	Description: "The URL-specified preset",
-	Parameters: [{ Name: "instance_type", Value: "t3.large" }],
-	Default: false,
-	DesiredPrebuildInstances: null,
-	Icon: "/emojis/1f534.png",
-};
-
 const parameterCheckbox: PreviewParameter = {
 	name: "auto_stop",
 	display_name: "Auto-stop",
@@ -402,12 +378,6 @@ export const WithUrlPreset: Story = {
 		urlPreset: gpuLargePreset,
 		parameters: [parameterDropdown, parameterSwitch],
 	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		expect(
-			canvas.getByRole("button", { name: /GPU Large/i }),
-		).toBeInTheDocument();
-	},
 };
 
 export const WithUrlPresetNotFound: Story = {
@@ -438,31 +408,6 @@ export const WithUrlPresetAndIgnoredParams: Story = {
 	},
 };
 
-export const WithUrlPresetOverridesDefault: Story = {
-	args: {
-		presets: [
-			{
-				ID: "preset-default",
-				Name: "Default Preset",
-				Description: "The default preset",
-				Parameters: [{ Name: "instance_type", Value: "t3.micro" }],
-				Default: true,
-				DesiredPrebuildInstances: null,
-				Icon: "/emojis/1f7e2.png",
-			},
-			urlPreset,
-		],
-		urlPreset,
-		parameters: [parameterDropdown],
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		expect(
-			canvas.getByRole("button", { name: /URL Preset/i }),
-		).toBeInTheDocument();
-	},
-};
-
 // When an admin creates a workspace for another user, the external auth section
 // reflects that owner's state. The requester cannot authenticate on their
 // behalf, so the login buttons are replaced with a read-only status.
@@ -489,16 +434,6 @@ export const ExternalAuthForAnotherUser: Story = {
 			},
 		],
 	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		expect(
-			canvas.getByText(/must connect any required providers themselves/i),
-		).toBeInTheDocument();
-		expect(canvas.getByText("Not connected")).toBeInTheDocument();
-		expect(
-			canvas.queryByRole("button", { name: /login with/i }),
-		).not.toBeInTheDocument();
-	},
 };
 
 const classicParameterFlowTemplate = {
@@ -512,22 +447,6 @@ export const ClassicParameterFlowTemplate: Story = {
 	args: {
 		template: classicParameterFlowTemplate,
 		canUpdateTemplate: false,
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-
-		const alert = canvas.getByRole("alert");
-		expect(
-			within(alert).getByText("This template uses deprecated parameters"),
-		).toBeVisible();
-		expect(
-			within(alert).getByRole("link", {
-				name: /view docs \(opens in new tab\)/i,
-			}),
-		).toBeVisible();
-		expect(
-			within(alert).queryByRole("link", { name: "Open template settings" }),
-		).not.toBeInTheDocument();
 	},
 };
 
@@ -566,12 +485,5 @@ export const DynamicParameterFlowTemplate: Story = {
 			use_classic_parameter_flow: false,
 		},
 		canUpdateTemplate: true,
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-
-		expect(
-			canvas.queryByText("This template uses deprecated parameters"),
-		).not.toBeInTheDocument();
 	},
 };

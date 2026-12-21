@@ -358,6 +358,11 @@ Developers see a model selector dropdown when starting or continuing a chat on t
 The selector shows only models in the chat's organization that come from providers with valid credentials.
 Models are grouped by provider if multiple providers are active.
 
+Developers can mark models as favorites to keep them at the top of the selector.
+To add or remove a favorite, select the star that appears next to the model, or highlight the model with the arrow keys and press Alt+Enter (Option+Enter on macOS).
+Favorites appear in a **Favorites** group above the provider groups, and each model also stays in its provider group.
+Coder saves favorites in your account preferences, so you can use them across browsers and devices.
+
 The model selector uses the following precedence to pre-select a model:
 
 1. **Last used model**, stored in the browser's local storage.

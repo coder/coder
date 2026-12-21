@@ -654,6 +654,8 @@ Other input states are not supported.
 
 ### `PATCH /api/v2/chats/{chat}/messages/{message}`
 
+Skill invocations with an unknown `skill_source` or an unavailable skill become plain `/name` text. Creating a chat or sending a new message with either returns `400`.
+
 This endpoint uses `EditMessage(k, replacement)`:
 
 - `W -> EditMessage(k, replacement) -> R0`
@@ -727,7 +729,7 @@ No other input states are supported. In the other unarchived states the queue is
 
 ### `PATCH /api/v2/chats/{chat}/queue/{queuedMessage}`
 
-This endpoint uses `EditQueuedMessage(qid, content?, editing?)`. It is owner-only because ending the head's edit from `P` promotes it, which runs LLM inference with the owner's delegated credentials. The request accepts any of `content`, `model_config_id`, `reasoning_effort`, and `editing`; at least one of `content` or `editing` is required, and empty `content` is rejected. `content` goes through the same input validation, skill resolution, `user_prompt_submit` hook, model and effort checks, and file linking as `POST /api/v2/chats/{chat}/messages`. The response is `204`; the outcome arrives through the stream as a `queue_update` event and, when the status changes, a status event.
+This endpoint uses `EditQueuedMessage(qid, content?, editing?)`. It is owner-only because ending the head's edit from `P` promotes it, which runs LLM inference with the owner's delegated credentials. The request accepts any of `content`, `model_config_id`, `reasoning_effort`, and `editing`; at least one of `content` or `editing` is required, and empty `content` is rejected. When provided, `content` goes through the same input validation, `user_prompt_submit` hook, model and effort checks, and file linking as `POST /api/v2/chats/{chat}/messages`. Skill invocations follow the same fallback rules as message edits. The response is `204`; the outcome arrives through the stream as a `queue_update` event and, when the status changes, a status event.
 
 - `E1 -> EditQueuedMessage(qid, content?, editing?) -> E1P` if `qid` is the head and its edit begins, otherwise `E1`
 - `R1 -> EditQueuedMessage(qid, content?, editing?) -> R1P` if `qid` is the head and its edit begins, otherwise `R1`

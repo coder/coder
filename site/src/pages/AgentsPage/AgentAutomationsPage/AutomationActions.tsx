@@ -37,6 +37,7 @@ import {
 	TooltipContent,
 	TooltipTrigger,
 } from "#/components/Tooltip/Tooltip";
+import { LinkWithSearch } from "../components/LinkWithSearch";
 import { buildAgentAutomationEditPath } from "../utils/navigation";
 
 type AutomationListVariant = "list" | "card";
@@ -205,10 +206,10 @@ export const AutomationActions: React.FC<AutomationActionsProps> = ({
 					)}
 				{variant !== "editor" && (
 					<DropdownMenuItem asChild>
-						<Link to={buildAgentAutomationEditPath(automation)}>
+						<LinkWithSearch pathname={buildAgentAutomationEditPath(automation)}>
 							<PencilIcon />
 							Edit
-						</Link>
+						</LinkWithSearch>
 					</DropdownMenuItem>
 				)}
 				<DropdownMenuSeparator />

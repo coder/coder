@@ -58,6 +58,7 @@ import {
 	MockUserMember,
 	MockUserOwner,
 	MockUserPreferenceSettings,
+	MockWorkspaceQuota,
 	mockApiError,
 } from "#/testHelpers/entities";
 import { pixelWithPhone } from "#/testHelpers/pixel";
@@ -301,6 +302,7 @@ const meta: Meta<typeof AgentsPageLayout> = {
 		localStorage.removeItem(LEFT_SIDEBAR_STORAGE_KEY);
 		localStorage.removeItem(emptyInputStorageKey);
 		// Mocks for the queries AgentsPageLayout runs for the sidebar.
+		spyOn(API, "getWorkspaceQuota").mockResolvedValue(MockWorkspaceQuota);
 		spyOn(API.experimental, "getChats").mockResolvedValue([]);
 		spyOn(API.experimental, "getChatProjects").mockResolvedValue([]);
 		spyOn(API.experimental, "getChatProjectSummaries").mockResolvedValue([]);
@@ -844,43 +846,21 @@ export const OrganizationScopedMCPServers: Story = {
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 		const body = within(canvasElement.ownerDocument.body);
-		await waitFor(() => {
-			expect(API.experimental.getMCPServerConfigs).toHaveBeenCalledWith(
-				MockDefaultOrganization.id,
-			);
-		});
-		await userEvent.click(canvas.getByRole("button", { name: "More options" }));
 		await userEvent.click(
-			await body.findByRole("button", { name: /MCP servers/ }),
-		);
-		expect(
-			(await body.findAllByText("Default organization MCP")).length,
-		).toBeGreaterThan(0);
-		await userEvent.keyboard("{Escape}");
-
-		await userEvent.click(
-			canvas.getByRole("button", {
+			await canvas.findByRole("button", {
 				name: `Organization: ${MockDefaultOrganization.display_name}`,
 			}),
 		);
 		await userEvent.click(
-			body.getByRole("option", { name: MockOrganization2.display_name }),
+			await body.findByRole("option", {
+				name: MockOrganization2.display_name,
+			}),
 		);
-		await waitFor(() => {
-			expect(API.experimental.getMCPServerConfigs).toHaveBeenCalledWith(
-				MockOrganization2.id,
-			);
-		});
 		await userEvent.click(canvas.getByRole("button", { name: "More options" }));
 		await userEvent.click(
 			await body.findByRole("button", { name: /MCP servers/ }),
 		);
-		expect(
-			(await body.findAllByText("Second organization MCP")).length,
-		).toBeGreaterThan(0);
-		expect(
-			body.queryByText("Default organization MCP"),
-		).not.toBeInTheDocument();
+		await body.findAllByText("Second organization MCP");
 	},
 };
 

@@ -292,7 +292,9 @@ func TestAgent_ReconnectingPTYUpgrade_Fallback(t *testing.T) {
 	})
 	require.True(t, clientConn.AwaitReachable(ctx, agentIP))
 
-	ptyConn, err := conn.ReconnectingPTY(ctx, uuid.New(), 128, 128, "bash")
+	dialCtx, cancelDial := context.WithCancel(ctx)
+	ptyConn, err := conn.ReconnectingPTY(dialCtx, uuid.New(), 128, 128, "bash")
+	cancelDial() // The established PTY must outlive its setup context.
 	require.NoError(t, err)
 	defer ptyConn.Close()
 
