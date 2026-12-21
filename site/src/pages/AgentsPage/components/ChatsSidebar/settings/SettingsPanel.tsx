@@ -46,7 +46,7 @@ export const getAgentSettingsNavigationItems = ({
 	showApiKeysItem: boolean;
 	isPersonalModelOverridesEnabled: boolean;
 	canManageAgentSettings: boolean;
-	state?: unknown;
+	state: unknown;
 }): AgentSettingsNavigationItem[] => [
 	{
 		icon: UserIcon,
