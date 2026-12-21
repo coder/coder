@@ -1462,6 +1462,29 @@ func trafficProfiles() http.Handler {
 	return mux
 }
 
+type trafficMetrics struct {
+	metrics      *workspacetraffic.Metrics
+	perWorkspace bool
+}
+
+func (m *trafficMetrics) register(reg prometheus.Registerer) {
+	var labels []string
+	if m.perWorkspace {
+		labels = []string{"username", "workspace_name", "agent_name"}
+	}
+	m.metrics = workspacetraffic.NewMetrics(reg, labels...)
+}
+
+func (m *trafficMetrics) configure(cfg *workspacetraffic.Config, owner string) {
+	var values []string
+	if m.perWorkspace {
+		values = []string{owner, cfg.WorkspaceName, cfg.AgentName}
+	}
+	cfg.ReadMetrics = m.metrics.ReadMetrics(values...)
+	cfg.WriteMetrics = m.metrics.WriteMetrics(values...)
+	cfg.ConnectionMetrics = m.metrics
+}
+
 func trafficMetricsHandler(reg *prometheus.Registry, th *harness.TestHarness) http.Handler {
 	duration := prometheus.NewHistogramVec(prometheus.HistogramOpts{
 		Name: "coderd_scaletest_scrape_duration_seconds",
@@ -1542,11 +1565,8 @@ func (r *RootCmd) scaletestWorkspaceTraffic() *serpent.Command {
 
 			th := harness.NewTestHarness(strategy.toStrategy(), cleanupStrategy.toStrategy())
 			reg := prometheus.NewRegistry()
-			var labels []string
-			if perWorkspaceMetrics {
-				labels = []string{"username", "workspace_name", "agent_name"}
-			}
-			metrics := workspacetraffic.NewMetrics(reg, labels...)
+			metrics := trafficMetrics{perWorkspace: perWorkspaceMetrics}
+			metrics.register(reg)
 			prometheusSrvClose := ServeHandler(ctx, inv.Logger, trafficMetricsHandler(reg, th), prometheusFlags.Address, "prometheus")
 			defer prometheusSrvClose()
 
@@ -1624,26 +1644,20 @@ func (r *RootCmd) scaletestWorkspaceTraffic() *serpent.Command {
 					}
 				}
 
-				var values []string
-				if perWorkspaceMetrics {
-					values = []string{ws.OwnerName, ws.Name, agent.Name}
-				}
 				config := workspacetraffic.Config{
-					AgentID:           agent.ID,
-					WorkspaceID:       ws.ID,
-					WorkspaceName:     ws.Name,
-					AgentName:         agent.Name,
-					BytesPerTick:      bytesPerTick,
-					Duration:          strategy.timeout,
-					TickInterval:      tickInterval,
-					ReadMetrics:       metrics.ReadMetrics(values...),
-					WriteMetrics:      metrics.WriteMetrics(values...),
-					ConnectionMetrics: metrics,
-					SSH:               ssh,
-					DisableDirect:     disableDirect,
-					Echo:              ssh,
-					App:               appConfig,
+					AgentID:       agent.ID,
+					WorkspaceID:   ws.ID,
+					WorkspaceName: ws.Name,
+					AgentName:     agent.Name,
+					BytesPerTick:  bytesPerTick,
+					Duration:      strategy.timeout,
+					TickInterval:  tickInterval,
+					SSH:           ssh,
+					DisableDirect: disableDirect,
+					Echo:          ssh,
+					App:           appConfig,
 				}
+				metrics.configure(&config, ws.OwnerName)
 
 				if webClient != nil {
 					config.WebClient = webClient
