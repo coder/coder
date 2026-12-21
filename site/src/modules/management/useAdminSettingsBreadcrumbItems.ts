@@ -19,7 +19,7 @@ import {
  * Builds the Admin settings menu with the same visibility gates as the navbar.
  */
 export const useAdminSettingsBreadcrumbItems = (
-	currentItem: string,
+	currentItem: "Deployment" | "Organizations",
 ): readonly MobileSettingsBreadcrumbMenuItem[] => {
 	const { permissions } = useAuthenticated();
 	const { canViewOrganizationSettings, entitlements, organizations } =
@@ -75,47 +75,42 @@ export const useAdminSettingsBreadcrumbItems = (
 		{
 			label: "AI",
 			to: "/ai/settings",
-			current: currentItem === "AI",
 		},
 		{
 			label: "Audit logs",
 			to: "/audit",
-			current: currentItem === "Audit logs",
 		},
 		{
 			label: "Connection logs",
 			to: "/connectionlog",
-			current: currentItem === "Connection logs",
 		},
 		{
 			label: "AI sessions",
 			to: "/ai-gateway/sessions",
-			current: currentItem === "AI sessions",
 		},
 		{
 			label: "Healthcheck",
 			to: "/health",
-			current: currentItem === "Healthcheck",
 		},
 	];
-	const visibleItems = items.filter((item) => {
-		switch (item.label) {
-			case "Deployment":
-				return permissionsForAdminSettings.canViewDeployment;
-			case "Organizations":
-				return permissionsForAdminSettings.canViewOrganizations;
-			case "AI":
-				return permissionsForAdminSettings.canViewAISettings;
-			case "Audit logs":
-				return permissionsForAdminSettings.canViewAuditLog;
-			case "Connection logs":
-				return permissionsForAdminSettings.canViewConnectionLog;
-			case "AI sessions":
-				return permissionsForAdminSettings.canViewAIBridge;
-			case "Healthcheck":
-				return permissionsForAdminSettings.canViewHealth;
-		}
-	});
-
-	return canViewAdminSettings(permissionsForAdminSettings) ? visibleItems : [];
+	return canViewAdminSettings(permissionsForAdminSettings)
+		? items.filter((item) => {
+				switch (item.label) {
+					case "Deployment":
+						return permissionsForAdminSettings.canViewDeployment;
+					case "Organizations":
+						return permissionsForAdminSettings.canViewOrganizations;
+					case "AI":
+						return permissionsForAdminSettings.canViewAISettings;
+					case "Audit logs":
+						return permissionsForAdminSettings.canViewAuditLog;
+					case "Connection logs":
+						return permissionsForAdminSettings.canViewConnectionLog;
+					case "AI sessions":
+						return permissionsForAdminSettings.canViewAIBridge;
+					case "Healthcheck":
+						return permissionsForAdminSettings.canViewHealth;
+				}
+			})
+		: [];
 };

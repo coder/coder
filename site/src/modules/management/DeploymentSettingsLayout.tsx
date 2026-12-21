@@ -12,6 +12,7 @@ import {
 	MobileSettingsBreadcrumb,
 	type MobileSettingsBreadcrumbMenuItem,
 	markCurrentMobileSettingsBreadcrumbItem,
+	SettingsBreadcrumbDivider,
 } from "#/components/MobileSettingsBreadcrumb/MobileSettingsBreadcrumb";
 import { useAuthenticated } from "#/hooks/useAuthenticated";
 import { useDashboard } from "#/modules/dashboard/useDashboard";
@@ -87,7 +88,7 @@ const DeploymentSettingsLayout: React.FC = () => {
 						},
 					]}
 				/>
-				<div className="hidden h-px border-none bg-border lg:block" />
+				<SettingsBreadcrumbDivider className="hidden lg:block" />
 				<section className="px-4 sm:px-6 lg:px-10 max-w-(--breakpoint-2xl) mx-auto">
 					<div className="flex flex-col gap-8 py-6 lg:flex-row lg:gap-28 lg:py-10">
 						<div className="hidden lg:block">

@@ -18,6 +18,7 @@ import {
 	MobileSettingsBreadcrumb,
 	type MobileSettingsBreadcrumbMenuItem,
 	markCurrentMobileSettingsBreadcrumbItem,
+	SettingsBreadcrumbDivider,
 } from "#/components/MobileSettingsBreadcrumb/MobileSettingsBreadcrumb";
 import { useAuthenticated } from "#/hooks/useAuthenticated";
 import { useDashboard } from "#/modules/dashboard/useDashboard";
@@ -193,7 +194,7 @@ const OrganizationSettingsLayout: React.FC = () => {
 							: []),
 					]}
 				/>
-				<div className="hidden h-px border-none bg-border lg:block" />
+				<SettingsBreadcrumbDivider className="hidden lg:block" />
 
 				<Suspense fallback={<Loader />}>
 					<Outlet />

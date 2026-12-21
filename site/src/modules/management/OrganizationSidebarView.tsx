@@ -34,8 +34,7 @@ type OrganizationsSettingsNavigationProps = {
 	permissions: Permissions;
 };
 
-/** Organization route data used by the desktop and mobile settings navigation. */
-export type OrganizationSettingsNavigationItem = Readonly<{
+type OrganizationSettingsNavigationItem = Readonly<{
 	label: string;
 	to: To;
 	end?: boolean;

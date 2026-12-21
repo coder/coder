@@ -44,14 +44,18 @@ const AISettingsLayout = () => {
 		<>
 			<MobileSettingsBreadcrumb
 				className="lg:hidden"
-				items={[
-					{ label: "AI settings" },
-					{
-						label: currentPage?.label ?? "AI settings",
-						current: true,
-						menu: currentAIItems,
-					},
-				]}
+				items={
+					sidebarProps.isLoading
+						? [{ label: "AI settings", current: true }]
+						: [
+								{ label: "AI settings" },
+								{
+									label: currentPage?.label ?? "AI settings",
+									current: true,
+									menu: currentAIItems,
+								},
+							]
+				}
 			/>
 			<section className="px-4 sm:px-6 lg:px-10 w-full max-w-(--breakpoint-2xl) mx-auto">
 				<div className="flex flex-col gap-8 py-6 lg:flex-row lg:gap-28 lg:py-10">

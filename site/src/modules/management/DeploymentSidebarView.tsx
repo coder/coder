@@ -91,22 +91,32 @@ export const DeploymentSidebarView: React.FC<DeploymentSidebarViewProps> = (
 	return (
 		<BaseSidebar>
 			<div className="flex flex-col gap-1">
-				{getDeploymentSettingsNavigationItems(props).map((item) => (
-					<SidebarNavItem href={item.to} key={item.label}>
-						{item.label === "Groups" && item.trailingIcon ? (
-							<div className="flex items-center gap-1">
-								{item.label}
-								{item.trailingIcon}
-							</div>
-						) : item.label === "Notifications" ? (
-							<div className="flex items-center gap-2">
-								<span>{item.label}</span>
-							</div>
-						) : (
-							item.label
-						)}
-					</SidebarNavItem>
-				))}
+				{getDeploymentSettingsNavigationItems(props).map((item) => {
+					if (item.label === "Groups") {
+						return (
+							<SidebarNavItem href={item.to} key={item.label}>
+								<div className="flex items-center gap-1">
+									{item.label}
+									{item.trailingIcon}
+								</div>
+							</SidebarNavItem>
+						);
+					}
+					if (item.label === "Notifications") {
+						return (
+							<SidebarNavItem href={item.to} key={item.label}>
+								<div className="flex items-center gap-2">
+									<span>{item.label}</span>
+								</div>
+							</SidebarNavItem>
+						);
+					}
+					return (
+						<SidebarNavItem href={item.to} key={item.label}>
+							{item.label}
+						</SidebarNavItem>
+					);
+				})}
 			</div>
 		</BaseSidebar>
 	);

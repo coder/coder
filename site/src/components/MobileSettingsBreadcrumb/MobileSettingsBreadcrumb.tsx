@@ -16,7 +16,6 @@ import {
 	DropdownMenuSeparator,
 	DropdownMenuTrigger,
 } from "#/components/DropdownMenu/DropdownMenu";
-import { menuMaxHeightClassName } from "#/components/DropdownMenu/menuClasses";
 
 /** A route available from a settings breadcrumb menu. */
 export type MobileSettingsBreadcrumbMenuItem = Readonly<{
@@ -63,6 +62,17 @@ export const markCurrentMobileSettingsBreadcrumbItem = (
 	);
 };
 
+type SettingsBreadcrumbDividerProps = {
+	className?: string;
+};
+
+/** Separates a settings breadcrumb row from page content. */
+export const SettingsBreadcrumbDivider: React.FC<
+	SettingsBreadcrumbDividerProps
+> = ({ className }) => (
+	<div className={cn("h-px border-none bg-border", className)} />
+);
+
 type MobileSettingsBreadcrumbProps = {
 	items: readonly MobileSettingsBreadcrumbItem[];
 	className?: string;
@@ -100,11 +110,7 @@ export const MobileSettingsBreadcrumb: React.FC<
 										</DropdownMenuTrigger>
 										<DropdownMenuContent
 											align="start"
-											className={cn(
-												"w-[min(20rem,calc(100vw-2rem))] max-w-[calc(100vw-2rem)]",
-												menuMaxHeightClassName,
-												"max-h-[min(16rem,var(--radix-popper-available-height))]",
-											)}
+											className="w-[min(20rem,calc(100vw-2rem))] max-w-[calc(100vw-2rem)] max-h-[min(16rem,var(--radix-popper-available-height))]"
 										>
 											{item.menu.map((menuItem, menuIndex) =>
 												menuItem === "separator" ? (
@@ -168,7 +174,7 @@ export const MobileSettingsBreadcrumb: React.FC<
 					))}
 				</BreadcrumbList>
 			</Breadcrumb>
-			<div className="h-px bg-border" />
+			<SettingsBreadcrumbDivider />
 		</div>
 	);
 };
