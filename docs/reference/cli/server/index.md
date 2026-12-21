@@ -1963,6 +1963,17 @@ Which process emits AI Gateway interception records when structured logging is e
 
 Stop recording the content of intercepted conversations. No user prompt, tool call or model reasoning record is stored, including tool names and the arguments they were called with. Interceptions and token usage are still recorded, so cost controls, budget enforcement and spend reporting are unaffected. Sessions show no conversation detail, prompt and tool call telemetry report zero, and interceptions are no longer grouped into threads for clients that do not send their own session ID. Combine with --ai-gateway-structured-logging-source=gateway to keep exporting these records to a SIEM instead.
 
+### --ai-gateway-allow-any-scope
+
+| Property    | Value                                          |
+|-------------|------------------------------------------------|
+| Type        | <code>bool</code>                              |
+| Environment | <code>$CODER_AI_GATEWAY_ALLOW_ANY_SCOPE</code> |
+| YAML        | <code>ai_gateway.allow_any_scope</code>        |
+| Default     | <code>false</code>                             |
+
+Let API keys without the coder:all, user:* or user:read_personal scope use AI Gateway. Keys with the coder:application_connect scope are still rejected. Use this only while replacing keys that are rejected.
+
 ### --ai-gateway-send-actor-headers
 
 |             |                                                   |

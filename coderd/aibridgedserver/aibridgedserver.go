@@ -116,6 +116,8 @@ type Server struct {
 	externalAuthConfigs map[string]*externalauth.Config
 	// accessURL is the OAuth2 audience expected on provider app tokens.
 	accessURL string
+	// allowAnyScope turns off the API key scope check.
+	allowAnyScope bool
 
 	coderMCPConfig    *proto.MCPServerConfig // may be nil if not available
 	structuredLogging bool
@@ -178,6 +180,7 @@ func NewServer(lifecycleCtx context.Context, opts Options) (*Server, error) {
 		logger:              opts.Logger,
 		externalAuthConfigs: eac,
 		accessURL:           opts.AccessURL,
+		allowAnyScope:       opts.GatewayCfg.AllowAnyScope.Value(),
 		structuredLogging:   opts.GatewayCfg.EmitsStructuredLogs(codersdk.AIStructuredLoggingSourceCoderd),
 		aiSeatTracker:       opts.AISeatTracker,
 		experiments:         opts.Experiments,
@@ -841,6 +844,11 @@ func (s *Server) IsAuthorized(ctx context.Context, in *proto.IsAuthorizedRequest
 	if key.Scopes.Has(database.ApiKeyScopeCoderApplicationConnect) {
 		return nil, ErrKeyScopeNotAllowed
 	}
+	if !delegated && !s.allowAnyScope && !slices.ContainsFunc(key.Scopes, isAIGatewayScope) {
+		s.logger.Warn(ctx, "rejected API key at AI Gateway: its scopes don't include coder:all, user:* or user:read_personal; use a key with one of these scopes, or set --ai-gateway-allow-any-scope to accept it",
+			slog.F("key_id", keyID), slog.F("user_id", key.UserID))
+		return nil, ErrKeyScopeNotAllowed
+	}
 	if key.LoginType == database.LoginTypeOAuth2ProviderApp {
 		err := httpmw.ValidateOAuth2ProviderAppTokenAudience(ctx, s.store, key, s.accessURL)
 		switch {
@@ -886,6 +894,18 @@ func (s *Server) IsAuthorized(ctx context.Context, in *proto.IsAuthorizedRequest
 		}
 	}
 	return resp, nil
+}
+
+// isAIGatewayScope reports whether a key with this scope may call AI Gateway.
+// A key needs at least one such scope. These are the scopes that grant
+// user:read_personal.
+func isAIGatewayScope(scope database.APIKeyScope) bool {
+	switch scope {
+	case database.ApiKeyScopeCoderAll, database.ApiKeyScopeUser, database.ApiKeyScopeUserReadPersonal:
+		return true
+	default:
+		return false
+	}
 }
 
 // workspaceAttribution parses the workspace UUID from a strict server-minted
