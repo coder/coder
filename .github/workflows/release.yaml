@@ -1200,3 +1200,58 @@ jobs:
           # different repo.
           GH_TOKEN: ${{ secrets.CDRCI_GITHUB_TOKEN }}
           VERSION: ${{ needs.release.outputs.version }}
+
+  # Tells coder.com the release is out: coder/coder-site's refresh-releases.yml checks that
+  # coder.com/downloads shows it, asks the site to read GitHub again if it doesn't, and posts to
+  # Slack if it's still behind. The coder-site-dispatch App (Actions: write, installed on
+  # coder/coder-site only) has its ID and key only in the coder-site-deploy environment, so the
+  # dispatch runs here rather than in the release job.
+  refresh-coder-site:
+    name: Refresh coder.com/downloads
+    runs-on: ubuntu-latest
+    needs: release
+    if: ${{ !inputs.dry_run && inputs.release_channel != 'rc' }}
+    environment: coder-site-deploy
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Harden Runner
+        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
+        with:
+          egress-policy: audit
+
+      # Without the App this warns instead of failing: the release itself is done, and
+      # refresh-releases.yml's daily run still catches it.
+      - name: Check the App secrets
+        id: app
+        env:
+          HAS_APP_ID: ${{ secrets.CODER_SITE_DISPATCH_APP_ID != '' }}
+          HAS_APP_KEY: ${{ secrets.CODER_SITE_DISPATCH_APP_PRIVATE_KEY != '' }}
+        run: |
+          set -euo pipefail
+          if [[ "$HAS_APP_ID" != true || "$HAS_APP_KEY" != true ]]; then
+            echo "::warning::Set CODER_SITE_DISPATCH_APP_ID and CODER_SITE_DISPATCH_APP_PRIVATE_KEY in the coder-site-deploy environment so releases reach coder.com/downloads at once; until then its daily check catches them."
+            exit 0
+          fi
+          echo "configured=true" >> "$GITHUB_OUTPUT"
+
+      - name: Mint a coder-site dispatch token
+        id: app-token
+        if: steps.app.outputs.configured == 'true'
+        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        with:
+          app-id: ${{ secrets.CODER_SITE_DISPATCH_APP_ID }}
+          private-key: ${{ secrets.CODER_SITE_DISPATCH_APP_PRIVATE_KEY }}
+          owner: coder
+          repositories: coder-site
+          permission-actions: write
+
+      - name: Start coder.com's release check
+        if: steps.app.outputs.configured == 'true'
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          VERSION: ${{ needs.release.outputs.version }}
+        run: |
+          set -euo pipefail
+          gh workflow run refresh-releases.yml -R coder/coder-site --ref main -f version="$VERSION"
+          echo "Started coder/coder-site's refresh-releases.yml for ${VERSION}."
