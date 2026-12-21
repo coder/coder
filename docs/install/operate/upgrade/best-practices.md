@@ -12,7 +12,7 @@ This guide provides best practices for upgrading Coder, along with troubleshooti
 >
 > Patch releases of the same minor version don't include database migrations, so you can apply them with a rolling update.
 > Expect clients to reconnect briefly as replicas are replaced.
-> See [Patch releases](../../../reference/releases.md#patch-releases).
+> For details, refer to [Patch releases](../../../reference/releases.md#patch-releases).
 
 ## Before you upgrade
 
