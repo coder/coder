@@ -231,6 +231,7 @@ export const IdpOrgSyncPageView: React.FC<IdpSyncPageViewProps> = ({
 									>
 										<ComboboxTrigger asChild>
 											<ComboboxButton
+												id={`${id}-idp-org-name`}
 												className="w-72"
 												selectedOption={
 													idpOrgName

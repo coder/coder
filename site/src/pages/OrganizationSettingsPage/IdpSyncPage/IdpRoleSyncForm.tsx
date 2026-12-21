@@ -189,6 +189,7 @@ export const IdpRoleSyncForm: React.FC<IdpRoleSyncFormProps> = ({
 								>
 									<ComboboxTrigger asChild>
 										<ComboboxButton
+											id={`${id}-idp-role-name`}
 											className="w-72"
 											selectedOption={
 												idpRoleName
