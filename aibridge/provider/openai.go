@@ -46,16 +46,15 @@ var openAIStreamErrorCategories = map[string]recorder.ErrorType{
 }
 
 // The Responses API reports failures in successful HTTP responses by code.
-// Codes without an SDK constant are ones upstream sends in response.failed.
 var openAIResponseErrorCategories = map[oairesponses.ResponseErrorCode]recorder.ErrorType{
-	oairesponses.ResponseErrorCodeServerError:       recorder.ErrorTypeServerError,
-	"server_is_overloaded":                          recorder.ErrorTypeOverloaded,
-	oairesponses.ResponseErrorCodeRateLimitExceeded: recorder.ErrorTypeRateLimited,
-	"slow_down":          recorder.ErrorTypeRateLimited,
-	"insufficient_quota": recorder.ErrorTypeRateLimited,
-	oairesponses.ResponseErrorCodeVectorStoreTimeout: recorder.ErrorTypeTimeout,
-	oairesponses.ResponseErrorCodeInvalidPrompt:      recorder.ErrorTypeBadRequest,
-	"context_length_exceeded":                        recorder.ErrorTypeBadRequest,
+	oairesponses.ResponseErrorCodeServerError:           recorder.ErrorTypeServerError,
+	oairesponses.ResponseErrorCodeRateLimitExceeded:     recorder.ErrorTypeRateLimited,
+	oairesponses.ResponseErrorCodeVectorStoreTimeout:    recorder.ErrorTypeTimeout,
+	oairesponses.ResponseErrorCodeInvalidPrompt:         recorder.ErrorTypeBadRequest,
+	oairesponses.ResponseErrorCodeDataResidencyMismatch: recorder.ErrorTypeBadRequest,
+	oairesponses.ResponseErrorCodeBioPolicy:             recorder.ErrorTypeBadRequest,
+	// https://github.com/openai/openai-go/blob/v4.15.0/responses/response.go#L9942
+	"misalignment_policy_violation": recorder.ErrorTypeBadRequest,
 
 	// Rejected input images.
 	oairesponses.ResponseErrorCodeInvalidImage:                recorder.ErrorTypeBadRequest,
@@ -72,6 +71,43 @@ var openAIResponseErrorCategories = map[oairesponses.ResponseErrorCode]recorder.
 	oairesponses.ResponseErrorCodeEmptyImageFile:              recorder.ErrorTypeBadRequest,
 	oairesponses.ResponseErrorCodeFailedToDownloadImage:       recorder.ErrorTypeBadRequest,
 	oairesponses.ResponseErrorCodeImageFileNotFound:           recorder.ErrorTypeBadRequest,
+
+	// Additional response.failed codes recognized by Codex:
+	// https://github.com/openai/codex/blob/ef93530497d835e5eb4f209b96ba2b8678d2859d/codex-rs/codex-api/src/sse/responses_error.rs#L55-L93
+	// https://github.com/openai/codex/blob/ef93530497d835e5eb4f209b96ba2b8678d2859d/codex-rs/codex-api/src/error.rs#L170-L293
+	"server_is_overloaded":        recorder.ErrorTypeOverloaded,
+	"policy_capacity_unavailable": recorder.ErrorTypeOverloaded,
+	"slow_down":                   recorder.ErrorTypeRateLimited,
+	// Codex treats unavailable Flex capacity as HTTP 429, not 503.
+	"flex_unavailable": recorder.ErrorTypeRateLimited,
+
+	// Codex groups plan exclusions with exhausted quotas.
+	// https://github.com/openai/codex/blob/ef93530497d835e5eb4f209b96ba2b8678d2859d/codex-rs/protocol/src/error.rs#L644-L646
+	"insufficient_quota":                recorder.ErrorTypeRateLimited,
+	"credit_balance_exhausted":          recorder.ErrorTypeRateLimited,
+	"usage_not_included":                recorder.ErrorTypeRateLimited,
+	"api_key_spend_limit_exceeded":      recorder.ErrorTypeRateLimited,
+	"project_spend_limit_exceeded":      recorder.ErrorTypeRateLimited,
+	"organization_spend_limit_exceeded": recorder.ErrorTypeRateLimited,
+	// Codex treats session budgets as HTTP 400, unlike spend limits (429).
+	"budget_reached": recorder.ErrorTypeBadRequest,
+
+	"inference_hook_denied":                recorder.ErrorTypeUnauthorized,
+	"access_program_not_enabled":           recorder.ErrorTypeUnauthorized,
+	"daybreak_red_strong_session_required": recorder.ErrorTypeUnauthorized,
+	"invalid_access_program":               recorder.ErrorTypeBadRequest,
+	"unsupported_access_program":           recorder.ErrorTypeBadRequest,
+	"context_length_exceeded":              recorder.ErrorTypeBadRequest,
+	"content_policy_violation":             recorder.ErrorTypeBadRequest,
+	"cyber_policy":                         recorder.ErrorTypeBadRequest,
+	"model_not_found":                      recorder.ErrorTypeBadRequest,
+
+	"audio_too_large":           recorder.ErrorTypeBadRequest,
+	"audio_too_short":           recorder.ErrorTypeBadRequest,
+	"invalid_audio":             recorder.ErrorTypeBadRequest,
+	"invalid_audio_data":        recorder.ErrorTypeBadRequest,
+	"invalid_audio_format":      recorder.ErrorTypeBadRequest,
+	"missing_audio_sample_rate": recorder.ErrorTypeBadRequest,
 }
 
 var _ Provider = &OpenAI{}
