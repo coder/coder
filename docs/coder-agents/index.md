@@ -143,6 +143,12 @@ Users can edit a queued message before it is delivered.
 While a message under **After turn** is being edited, it and the messages behind it wait.
 While a message under **Next step** is being edited, every held message waits.
 
+### Assistant steps
+
+Coder groups assistant steps into expandable rows in your chats.
+Answers and questions stay visible.
+Select a row to show its steps.
+
 ### File attachments
 
 Users can attach files to chat messages by pasting from the clipboard, dragging files into the input area, or using the attachment button.

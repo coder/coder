@@ -16293,7 +16293,7 @@ const docTemplate = `{
         },
         "/api/v2/users/{user}/preferences": {
             "get": {
-                "description": "Returns the user's Coder Agents chat preferences: the display modes for thinking, shell tool output, and code diffs, whether to collapse assistant steps, the send shortcut, the order of the chat overview sections, and the favorite model IDs.\nYou can read your own settings, and reading another user's settings requires permission to read personal user data.",
+                "description": "Returns the user's Coder Agents chat preferences: the display modes for thinking, shell tool output, and code diffs, the send shortcut, the order of the chat overview sections, and the favorite model IDs.\nYou can read your own settings, and reading another user's settings requires permission to read personal user data.",
                 "produces": [
                     "application/json"
                 ],
@@ -36323,9 +36323,6 @@ const docTemplate = `{
                 "code_diff_display_mode": {
                     "$ref": "#/definitions/codersdk.AgentDisplayMode"
                 },
-                "collapse_assistant_steps": {
-                    "type": "boolean"
-                },
                 "favorite_model_ids": {
                     "description": "Replaces the stored favorite model IDs when set. Omitting it leaves\nthe favorites unchanged, and an empty list clears them.",
                     "type": "array",
@@ -37068,9 +37065,6 @@ const docTemplate = `{
                 },
                 "code_diff_display_mode": {
                     "$ref": "#/definitions/codersdk.AgentDisplayMode"
-                },
-                "collapse_assistant_steps": {
-                    "type": "boolean"
                 },
                 "favorite_model_ids": {
                     "description": "The IDs of the chat models the user marked as favorites, in the order\nthey were saved. Empty, never null, when the user has no favorites.",
