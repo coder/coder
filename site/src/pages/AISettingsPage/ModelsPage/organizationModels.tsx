@@ -12,7 +12,8 @@ import {
 
 export const modelOrganizationSearchParam = "org";
 
-const isInaccessibleOrganizationError = (error: unknown): boolean =>
+/** The request was refused or found nothing, so the user can't see it. */
+export const isForbiddenOrNotFoundError = (error: unknown): boolean =>
 	isAxiosError(error) &&
 	(error.response?.status === 403 || error.response?.status === 404);
 
@@ -36,7 +37,7 @@ export const useAccessibleModelOrganizations = (
 	);
 	const requestError =
 		queries.find(
-			(query) => query.error && !isInaccessibleOrganizationError(query.error),
+			(query) => query.error && !isForbiddenOrNotFoundError(query.error),
 		)?.error ?? permissionsQuery.error;
 	const hasData = accessibleOrganizations.length > 0;
 
@@ -190,6 +191,27 @@ export const organizationModelPath = (
 	organizationModelSettingsPath(
 		organization,
 		`/${encodeURIComponent(modelId)}`,
+		searchParams,
+	);
+
+/**
+ * The search param that names the Coder Agents configuration whose panel opens
+ * on an AI Governance model's page.
+ */
+export const CONFIGURATION_SEARCH_PARAM = "configuration";
+
+/**
+ * Path to an AI Governance model's page. The fixed segment keeps it apart from
+ * organizationModelPath, whose ID is a Coder Agents configuration.
+ */
+export const organizationAIModelPath = (
+	organization: Organization,
+	aiModelId: string,
+	searchParams?: URLSearchParams,
+): string =>
+	organizationModelSettingsPath(
+		organization,
+		`/governance/${encodeURIComponent(aiModelId)}`,
 		searchParams,
 	);
 

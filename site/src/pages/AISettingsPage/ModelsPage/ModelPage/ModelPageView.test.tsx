@@ -2,6 +2,7 @@ import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createMemoryRouter } from "react-router";
 import { describe, expect, it, vi } from "vitest";
+import type { AIModel } from "#/api/typesGenerated";
 import {
 	MockDefaultOrganization,
 	MockOrganizationPermissions,
@@ -27,6 +28,7 @@ const mockConfigurationEditing: ConfigurationEditing = {
 	canDelete: true,
 	canShare: false,
 	organizationDefault: mockGPT5,
+	organizationDefaultLoaded: true,
 	onCreate: vi.fn().mockResolvedValue(undefined),
 	onUpdate: vi.fn().mockResolvedValue(undefined),
 	onDelete: vi.fn().mockResolvedValue(undefined),
@@ -34,7 +36,7 @@ const mockConfigurationEditing: ConfigurationEditing = {
 
 const modelPath = `/ai/settings/models/governance/${mockAIModel.id}`;
 
-const renderView = () =>
+const renderView = (model: AIModel = mockAIModel) =>
 	renderWithRouter(
 		createMemoryRouter(
 			[
@@ -54,7 +56,7 @@ const renderView = () =>
 						>
 							<ModelPageView
 								state="loaded"
-								model={mockAIModel}
+								model={model}
 								organizationName={MockDefaultOrganization.name}
 								priceEditing={mockPriceEditing}
 								configurationEditing={mockConfigurationEditing}
@@ -63,6 +65,10 @@ const renderView = () =>
 					),
 				},
 				{ path: "/ai/settings/models", element: <div>Models</div> },
+				{
+					path: "/ai/settings/models/:modelId",
+					element: <div>Configuration editor</div>,
+				},
 			],
 			{ initialEntries: [`${modelPath}?search=gpt`] },
 		),
@@ -80,6 +86,25 @@ describe("ModelPageView", () => {
 		await waitFor(() => {
 			expect(router.state.location.pathname).toBe("/ai/settings/models");
 		});
+		const params = new URLSearchParams(router.state.location.search);
+		expect(params.get("org")).toBe(MockDefaultOrganization.name);
+		expect(params.get("search")).toBe("gpt");
+	});
+
+	it("links a deleted provider's configurations to their editor, which can reconnect them", async () => {
+		const user = userEvent.setup();
+		const { router } = renderView({
+			...mockAIModel,
+			provider: { ...mockAIModel.provider, deleted: true },
+		});
+
+		await user.click(await screen.findByRole("link", { name: "GPT-5" }));
+
+		await waitFor(() =>
+			expect(router.state.location.pathname).toBe(
+				`/ai/settings/models/${mockGPT5.id}`,
+			),
+		);
 		const params = new URLSearchParams(router.state.location.search);
 		expect(params.get("org")).toBe(MockDefaultOrganization.name);
 		expect(params.get("search")).toBe("gpt");

@@ -80,12 +80,13 @@ export const ModelConfigurationPanel: React.FC<ConfigurationPanelProps> = ({
 	const panelRef = useRef<HTMLDivElement>(null);
 	const triggerRef = useRef<HTMLButtonElement>(null);
 	const isDraft = configuration === undefined;
-	// A new draft is added below the existing panels, often off screen.
+	// A panel that opens on mount, such as a new draft below the existing
+	// panels, is often off screen.
 	useEffect(() => {
-		if (isDraft) {
+		if (defaultOpen) {
 			panelRef.current?.scrollIntoView({ block: "nearest" });
 		}
-	}, [isDraft]);
+	}, [defaultOpen]);
 
 	const menuAction = useMenuAction(setError);
 	const canEditFields =

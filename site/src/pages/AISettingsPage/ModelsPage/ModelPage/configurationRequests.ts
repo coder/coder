@@ -30,6 +30,8 @@ export type ConfigurationEditing = {
 	canShare: boolean;
 	/** The organization's default configuration, which may serve another model. */
 	organizationDefault?: ChatModel;
+	/** Until true, an undefined organizationDefault doesn't mean there is none. */
+	organizationDefaultLoaded: boolean;
 	/** Each resolves once the model shows the change, and rejects on failure. */
 	onCreate: (req: CreateChatModelRequest) => Promise<unknown>;
 	onUpdate: (id: string, req: UpdateChatModelRequest) => Promise<unknown>;

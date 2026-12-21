@@ -99,6 +99,12 @@ export const ModelConfigurationMenu: React.FC<ModelConfigurationMenuProps> = ({
 			? () => setConfirming("setDefault")
 			: setDefault;
 
+	// Only the default blocks Disable and Delete, and only another
+	// configuration offers Set as default, so one hint covers every blocked item.
+	const blockedAction = actions.find(
+		(action) => "blocked" in action && action.blocked,
+	);
+
 	return (
 		<>
 			<MenuShell title={title}>
@@ -123,12 +129,14 @@ export const ModelConfigurationMenu: React.FC<ModelConfigurationMenuProps> = ({
 						onDelete={() => setConfirming("delete")}
 					/>
 				))}
-				{actions.some((action) => "blocked" in action && action.blocked) && (
+				{blockedAction && (
 					<p
 						id={defaultHintId}
 						className="m-0 max-w-56 px-2 py-1.5 text-xs text-content-secondary"
 					>
-						Set another configuration as default first.
+						{blockedAction.kind === "setDefault"
+							? "The current default isn't available."
+							: "Set another configuration as default first."}
 					</p>
 				)}
 			</MenuShell>
@@ -206,10 +214,15 @@ const ConfigurationActionItem: React.FC<ConfigurationActionItemProps> = ({
 			);
 		case "setDefault":
 			return (
-				<DropdownMenuItem disabled={disabled} onClick={onSetDefault}>
+				<BlockableMenuItem
+					disabled={disabled}
+					blocked={action.blocked}
+					hintId={hintId}
+					onSelect={onSetDefault}
+				>
 					<StarIcon />
 					Set as default
-				</DropdownMenuItem>
+				</BlockableMenuItem>
 			);
 		case "duplicate":
 			return (

@@ -6,7 +6,7 @@ import type { ConfigurationEditing } from "./configurationRequests";
  */
 export type ConfigurationAction =
 	| { kind: "toggle"; blocked: boolean }
-	| { kind: "setDefault" }
+	| { kind: "setDefault"; blocked: boolean }
 	| { kind: "duplicate" }
 	| { kind: "managePermissions" }
 	| { kind: "delete"; blocked: boolean };
@@ -24,7 +24,8 @@ type ConfigurationActionOptions = {
  * The API accepts disabling or deleting the default, but chats that don't
  * pick a model would then fail or move to a default the admin didn't choose.
  * Both are blocked until another configuration is the default, and a disabled
- * configuration can't become the default.
+ * configuration can't become the default. Without the current default, Set
+ * as default couldn't ask before replacing it, so it's blocked too.
  */
 export const configurationActions = (
 	configuration: ChatModel,
@@ -40,7 +41,10 @@ export const configurationActions = (
 			blocked: isDefault && configuration.enabled,
 		});
 		if (!isDefault && configuration.enabled) {
-			actions.push({ kind: "setDefault" });
+			actions.push({
+				kind: "setDefault",
+				blocked: !editing.organizationDefaultLoaded,
+			});
 		}
 	}
 	if (editing.canCreate && available && options.hasDuplicateHandler) {
