@@ -682,11 +682,12 @@ export const ManyAttachmentsExpanded: Story = {
 	},
 };
 
-/** Focus shows a thumbnail's download and the image's name. */
+/** Focus reveals the teammate's name behind the Team badge. */
 export const AttachmentThumbnailFocused: Story = {
+	...MixedAttachmentSources,
 	play: async ({ canvasElement }) => {
 		within(getAttachmentsSection(canvasElement))
-			.getByRole("button", { name: "View queue-1440.png" })
+			.getByRole("button", { name: "View schema-before.png, Team" })
 			.focus();
 	},
 };

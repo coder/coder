@@ -168,7 +168,7 @@ Any other file the provider rejects reaches the model as a short note that names
 For example, the Azure OpenAI and Google providers reject PDFs, and the Google provider rejects GIF images.
 
 The agent can also attach files to its messages (for example, with the `attach_file` tool).
-After a turn ends, an **Attachments** button at the end of the turn opens a list of the files the agent attached during it.
+Select **Attachments** at the end of a completed turn to list the files the agent attached, newest first.
 In that list, you can download the files, and open PNG, JPEG, GIF, and WebP images and plain text, Markdown, CSV, and JSON files in the chat.
 The chat's [overview card](#chat-overview) lists the files attached across the chat.
 
@@ -233,6 +233,7 @@ To show the rest, select the button that counts them, such as **Show 4 more**.
 
 When the files come from more than one source (you, other users, or the agent), a filter appears in the section's heading.
 Each file row then says who added its file, such as **Added by you** or **Created by agent**.
+Each thumbnail shows **You**, **Team**, or **Agent**.
 Select the filter, and then select **You** for your files, **Team** for the files of other users, **Agent** for the agent's files, or **All** for every file.
 
 Select a section's heading to collapse or expand that section.
