@@ -199,8 +199,6 @@ export const MultiSelectCombobox: React.FC<MultiSelectComboboxProps> = ({
 	const handleKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
 		const input = inputRef.current;
 		if (input) {
-			// Removing the last chip is the input's shortcut; a focused chip
-			// button must not trigger it.
 			if (e.target === input && (e.key === "Delete" || e.key === "Backspace")) {
 				if (input.value === "" && selected.length > 0) {
 					const lastSelectOption = selected[selected.length - 1];
@@ -354,12 +352,10 @@ export const MultiSelectCombobox: React.FC<MultiSelectComboboxProps> = ({
 											"focus-visible:ring-2 focus-visible:ring-content-link focus-visible:ml-2.5 focus-visible:pl-0 cursor-pointer",
 											(disabled || option.fixed) && "hidden",
 										)}
-										// cmdk prevents the default of Enter, so no click reaches the
-										// wrapper's refocus handler; refocus before this button unmounts.
+										// cmdk prevents the default of Enter; click so the wrapper refocuses the input.
 										onKeyDown={(e) => {
 											if (e.key === "Enter") {
-												inputRef.current?.focus();
-												handleUnselect(option);
+												e.currentTarget.click();
 											}
 										}}
 										onMouseDown={(e) => {
@@ -417,13 +413,10 @@ export const MultiSelectCombobox: React.FC<MultiSelectComboboxProps> = ({
 								setSelected(fixedOptions);
 								onChange?.(fixedOptions);
 							}}
-							// cmdk prevents the default of Enter, so no click reaches the
-							// wrapper's refocus handler; refocus before this button hides.
+							// cmdk prevents the default of Enter; click so the wrapper refocuses the input.
 							onKeyDown={(e) => {
 								if (e.key === "Enter") {
-									inputRef.current?.focus();
-									setSelected(fixedOptions);
-									onChange?.(fixedOptions);
+									e.currentTarget.click();
 								}
 							}}
 							className={cn(
