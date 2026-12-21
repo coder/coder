@@ -2555,6 +2555,11 @@ WHERE agent_id = @agent_id::uuid
     AND status IN ('waiting', 'running', 'requires_action', 'paused')
 ORDER BY updated_at DESC;
 
+-- name: GetChatWorkerStartupState :one
+SELECT
+    EXISTS (SELECT 1 FROM chats) AS has_chats,
+    EXISTS (SELECT 1 FROM chat_automations) AS has_automations;
+
 -- name: GetChatWorkerAcquisitionCandidates :many
 -- Returns a bounded, pool-interleaved set of chats that workers may acquire.
 -- Within each pool, interrupting chats finish active work first, and
@@ -2562,30 +2567,25 @@ ORDER BY updated_at DESC;
 -- before new generations start. Pools are interleaved by that per-pool rank, so
 -- a saturated pool's refused high-priority rows cannot crowd the other pool's
 -- candidates out of the limit.
-WITH candidate_partitions AS (
-    SELECT true AS is_root, 'interrupting'::chat_status AS status, 0 AS status_priority, 0 AS pool_priority
-    UNION ALL
-    SELECT false, 'interrupting'::chat_status, 0, 1
-    UNION ALL
-    SELECT true, 'requires_action'::chat_status, 1, 0
-    UNION ALL
-    SELECT false, 'requires_action'::chat_status, 1, 1
-    UNION ALL
-    SELECT true, 'running'::chat_status, 2, 0
-    UNION ALL
-    SELECT false, 'running'::chat_status, 2, 1
-),
-candidates AS (
+WITH candidates AS (
     SELECT
         candidate.id,
-        candidate_partitions.pool_priority,
+        candidate.status,
+        candidate.parent_chat_id,
         ROW_NUMBER() OVER (
             PARTITION BY candidate_partitions.is_root
             ORDER BY candidate_partitions.status_priority ASC, candidate.updated_at ASC, candidate.id ASC
         ) AS pool_position
-    FROM candidate_partitions
+    FROM (VALUES
+        (true,  'interrupting'::chat_status, 0),
+        (false, 'interrupting'::chat_status, 0),
+        (true,  'requires_action'::chat_status, 1),
+        (false, 'requires_action'::chat_status, 1),
+        (true,  'running'::chat_status, 2),
+        (false, 'running'::chat_status, 2)
+    ) AS candidate_partitions(is_root, status, status_priority)
     CROSS JOIN LATERAL (
-        SELECT chats.id, chats.updated_at
+        SELECT chats.id, chats.updated_at, chats.status, chats.parent_chat_id
         FROM chats
         WHERE (chats.parent_chat_id IS NULL) = candidate_partitions.is_root
           AND chats.status = candidate_partitions.status
@@ -2606,21 +2606,21 @@ candidates AS (
     ) candidate
 )
 SELECT
-    chats.id,
-    chats.status,
-    chats.parent_chat_id
+    candidates.id,
+    candidates.status,
+    candidates.parent_chat_id
 FROM candidates
-JOIN chats ON chats.id = candidates.id
 ORDER BY
     candidates.pool_position ASC,
-    candidates.pool_priority ASC,
-    chats.id ASC
+    (candidates.parent_chat_id IS NULL) DESC,
+    candidates.id ASC
 LIMIT @limit_count::int;
 
 -- name: GetChatsByIDs :many
 SELECT *
 FROM chats_expanded
-WHERE id = ANY(@ids::uuid[]);
+WHERE id = ANY(@ids::uuid[])
+ORDER BY id ASC;
 
 -- name: GetReadableChatsByIDs :many
 -- Returns the chats among ids that exist. dbauthz leaves out the chats that the
@@ -2628,12 +2628,6 @@ WHERE id = ANY(@ids::uuid[]);
 SELECT *
 FROM chats_expanded
 WHERE id = ANY(@ids::uuid[]);
-
--- name: GetChatsByIDsForRunnerSync :many
-SELECT *
-FROM chats_expanded
-WHERE id = ANY(@ids::uuid[])
-ORDER BY id ASC;
 
 -- name: RenewChatHeartbeats :many
 -- Renews (chat_id, runner_id) leases that are still fresh and still own

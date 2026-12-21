@@ -676,6 +676,7 @@ func (r *RootCmd) scaletestCleanup() *serpent.Command {
 
 				prebuildWsCtx, prebuildWsCancel := cleanupStrategy.toContext(ctx)
 				defer prebuildWsCancel()
+				prebuildWsHarness.SetProgressWriter(inv.Stderr)
 				if err := prebuildWsHarness.Run(prebuildWsCtx); err != nil {
 					return xerrors.Errorf("run test harness to delete prebuild workspaces (harness failure, not a test failure): %w", err)
 				}
@@ -710,6 +711,7 @@ func (r *RootCmd) scaletestCleanup() *serpent.Command {
 
 				prebuildTplCtx, prebuildTplCancel := cleanupStrategy.toContext(ctx)
 				defer prebuildTplCancel()
+				prebuildTplHarness.SetProgressWriter(inv.Stderr)
 				if err := prebuildTplHarness.Run(prebuildTplCtx); err != nil {
 					return xerrors.Errorf("run test harness to delete prebuilds templates (harness failure, not a test failure): %w", err)
 				}
@@ -742,6 +744,7 @@ func (r *RootCmd) scaletestCleanup() *serpent.Command {
 
 				ctx, cancel := cleanupStrategy.toContext(ctx)
 				defer cancel()
+				harness.SetProgressWriter(inv.Stderr)
 				err := harness.Run(ctx)
 				if err != nil {
 					return xerrors.Errorf("run test harness to delete workspaces (harness failure, not a test failure): %w", err)
@@ -778,6 +781,7 @@ func (r *RootCmd) scaletestCleanup() *serpent.Command {
 
 				ctx, cancel := cleanupStrategy.toContext(ctx)
 				defer cancel()
+				harness.SetProgressWriter(inv.Stderr)
 				err := harness.Run(ctx)
 				if err != nil {
 					return xerrors.Errorf("run test harness to delete users (harness failure, not a test failure): %w", err)
@@ -992,10 +996,10 @@ func (r *RootCmd) scaletestCreateWorkspaces() *serpent.Command {
 				th.AddRun(name, id, runner)
 			}
 
-			// TODO: live progress output
 			_, _ = fmt.Fprintln(inv.Stderr, "Running load test...")
 			testCtx, testCancel := strategy.toContext(ctx)
 			defer testCancel()
+			th.SetProgressWriter(inv.Stderr)
 			err = th.Run(testCtx)
 			if err != nil {
 				return xerrors.Errorf("run test harness (harness failure, not a test failure): %w", err)
@@ -1349,6 +1353,7 @@ func (r *RootCmd) scaletestWorkspaceUpdates() *serpent.Command {
 			_, _ = fmt.Fprintln(inv.Stderr, "Running workspace updates scaletest...")
 			testCtx, testCancel := timeoutStrategy.toContext(ctx)
 			defer testCancel()
+			th.SetProgressWriter(inv.Stderr)
 			err = th.Run(testCtx)
 			if err != nil {
 				return xerrors.Errorf("run test harness (harness failure, not a test failure): %w", err)
@@ -1568,19 +1573,20 @@ func (r *RootCmd) scaletestWorkspaceTraffic() *serpent.Command {
 
 				// Setup our workspace agent connection.
 				config := workspacetraffic.Config{
-					AgentID:       agent.ID,
-					WorkspaceID:   ws.ID,
-					WorkspaceName: ws.Name,
-					AgentName:     agent.Name,
-					BytesPerTick:  bytesPerTick,
-					Duration:      strategy.timeout,
-					TickInterval:  tickInterval,
-					ReadMetrics:   metrics.ReadMetrics(ws.OwnerName, ws.Name, agent.Name),
-					WriteMetrics:  metrics.WriteMetrics(ws.OwnerName, ws.Name, agent.Name),
-					SSH:           ssh,
-					DisableDirect: disableDirect,
-					Echo:          ssh,
-					App:           appConfig,
+					AgentID:           agent.ID,
+					WorkspaceID:       ws.ID,
+					WorkspaceName:     ws.Name,
+					AgentName:         agent.Name,
+					BytesPerTick:      bytesPerTick,
+					Duration:          strategy.timeout,
+					TickInterval:      tickInterval,
+					ReadMetrics:       metrics.ReadMetrics(ws.OwnerName, ws.Name, agent.Name),
+					WriteMetrics:      metrics.WriteMetrics(ws.OwnerName, ws.Name, agent.Name),
+					ConnectionMetrics: metrics,
+					SSH:               ssh,
+					DisableDirect:     disableDirect,
+					Echo:              ssh,
+					App:               appConfig,
 				}
 
 				if webClient != nil {
@@ -1611,6 +1617,7 @@ func (r *RootCmd) scaletestWorkspaceTraffic() *serpent.Command {
 			_, _ = fmt.Fprintln(inv.Stderr, "Running load test...")
 			testCtx, testCancel := strategy.toContext(ctx)
 			defer testCancel()
+			th.SetProgressWriter(inv.Stderr)
 			err = th.Run(testCtx)
 			if err != nil {
 				return xerrors.Errorf("run test harness (harness failure, not a test failure): %w", err)
@@ -1830,6 +1837,7 @@ func (r *RootCmd) scaletestDashboard() *serpent.Command {
 			_, _ = fmt.Fprintln(inv.Stderr, "Running load test...")
 			testCtx, testCancel := strategy.toContext(ctx)
 			defer testCancel()
+			th.SetProgressWriter(inv.Stderr)
 			err = th.Run(testCtx)
 			if err != nil {
 				return xerrors.Errorf("run test harness (harness failure, not a test failure): %w", err)
@@ -2058,6 +2066,7 @@ func (r *RootCmd) scaletestAutostart() *serpent.Command {
 			_, _ = fmt.Fprintln(inv.Stderr, "Running autostart load test...")
 			testCtx, testCancel := timeoutStrategy.toContext(ctx)
 			defer testCancel()
+			th.SetProgressWriter(inv.Stderr)
 			err = th.Run(testCtx)
 			if err != nil {
 				return xerrors.Errorf("run test harness (harness failure, not a test failure): %w", err)
@@ -2402,7 +2411,8 @@ func createWorkspaceAppConfig(client *codersdk.Client, appHost, app string, work
 
 		c.URL = fmt.Sprintf("%s://%s", client.URL.Scheme, strings.Replace(appHost, "*", agent.Apps[i].SubdomainName, 1))
 	} else {
-		c.URL = fmt.Sprintf("%s/@%s/%s.%s/apps/%s", client.URL.String(), workspace.OwnerName, workspace.Name, agent.Name, agent.Apps[i].Slug)
+		// Dial the canonical app root so proxies need not redirect the handshake.
+		c.URL = fmt.Sprintf("%s/@%s/%s.%s/apps/%s/", client.URL.String(), workspace.OwnerName, workspace.Name, agent.Name, agent.Apps[i].Slug)
 	}
 
 	return c, nil

@@ -582,6 +582,108 @@ const docTemplate = `{
                 }
             }
         },
+        "/api/experimental/organizations/{organization}/ai/models": {
+            "get": {
+                "description": "Returns the organization's active AI Governance models. Each model lists the Coder Agents configurations that serve it and that the caller can read.\nprovider_id and model select one model and must be provided together.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Enterprise"
+                ],
+                "summary": "List AI Governance models",
+                "operationId": "list-organization-ai-models",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Organization ID",
+                        "name": "organization",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Provider ID",
+                        "name": "provider_id",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Model identifier",
+                        "name": "model",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/codersdk.AIModel"
+                            }
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "CoderSessionToken": []
+                    }
+                ],
+                "x-apidocgen": {
+                    "skip": true
+                }
+            }
+        },
+        "/api/experimental/organizations/{organization}/ai/models/{aimodel}": {
+            "get": {
+                "description": "Returns one of the organization's AI Governance models, in any lifecycle state, with the Coder Agents configurations that serve it and that the caller can read.\nAs in the list, a model whose provider is deleted is not found unless a live Coder Agents configuration still serves it.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Enterprise"
+                ],
+                "summary": "Get AI Governance model",
+                "operationId": "get-organization-ai-model",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Organization ID",
+                        "name": "organization",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "AI Governance model ID",
+                        "name": "aimodel",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/codersdk.AIModel"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "CoderSessionToken": []
+                    }
+                ],
+                "x-apidocgen": {
+                    "skip": true
+                }
+            }
+        },
         "/api/experimental/organizations/{organization}/ai/spend": {
             "get": {
                 "description": "Returns the AI spend of the organization in the period, read from the daily spend aggregate: the number of users with spend, the total spend of all users, the median spend across users with spend, the daily spend as one interval per UTC day in the period (omitting days after the current day, and with the current day only including the spend recorded so far), and one page of users, most spend first, with the groups their spend was attributed to. The count, totals, and daily spend cover every user with spend.\nThe optional period_start and period_end query parameters set the period. They must be provided together, be at 00:00:00 UTC, and span at most 31 days. When both are omitted, the current budget period is used.\nUnknown query parameters are rejected.\nRequires organization-level administrator permissions.",
@@ -3039,6 +3141,58 @@ const docTemplate = `{
                 }
             }
         },
+        "/api/experimental/workspaces/{workspace}/app-previews/watch": {
+            "get": {
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Agents"
+                ],
+                "summary": "Watch a workspace file preview for changes",
+                "operationId": "watch-a-workspace-file-preview",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Workspace ID",
+                        "name": "workspace",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Workspace agent name",
+                        "name": "agent_name",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Preview slug (file preview only)",
+                        "name": "preview_slug",
+                        "in": "query",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "101": {
+                        "description": "Switching Protocols",
+                        "schema": {
+                            "$ref": "#/definitions/codersdk.AppPreviewWatchEvent"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "CoderSessionToken": []
+                    }
+                ],
+                "x-apidocgen": {
+                    "skip": true
+                }
+            }
+        },
         "/api/v2/": {
             "get": {
                 "description": "Returns a short greeting from the API root, which you can use to check that the API is reachable.\nDoesn't require a session token.",
@@ -5464,7 +5618,7 @@ const docTemplate = `{
         },
         "/api/v2/chats/{chat}/diff": {
             "get": {
-                "description": "Returns the diff for the pull request or branch a chat is tracking, fetched from the git provider.\nThe ` + "`" + `diff` + "`" + ` field is empty when the chat tracks no repository, no git provider matches the remote, or the chat owner has no access token for it.\nSet ` + "`" + `origin` + "`" + ` and ` + "`" + `branch` + "`" + ` together to pick one tracked ref, or omit both to use the chat's primary ref.",
+                "description": "Returns the diff for the pull request or branch a chat is tracking, fetched from the git provider.\nThe ` + "`" + `diff` + "`" + ` field is empty when the chat tracks no repository or no git provider matches the remote.\nWhen the chat owner has no usable token for the provider, ` + "`" + `diff` + "`" + ` is empty and ` + "`" + `external_auth_required` + "`" + ` is set.\nSet ` + "`" + `origin` + "`" + ` and ` + "`" + `branch` + "`" + ` together to pick one tracked ref, or omit both to use the chat's primary ref.",
                 "produces": [
                     "application/json"
                 ],
@@ -16127,7 +16281,7 @@ const docTemplate = `{
         },
         "/api/v2/users/{user}/preferences": {
             "get": {
-                "description": "Returns the user's Coder Agents chat preferences: the display modes for thinking, shell tool output, and code diffs, whether to collapse assistant steps, the send shortcut, and the order of the chat overview sections.\nYou can read your own settings, and reading another user's settings requires permission to read personal user data.",
+                "description": "Returns the user's Coder Agents chat preferences: the display modes for thinking, shell tool output, and code diffs, whether to collapse assistant steps, the send shortcut, the order of the chat overview sections, and the favorite model IDs.\nYou can read your own settings, and reading another user's settings requires permission to read personal user data.",
                 "produces": [
                     "application/json"
                 ],
@@ -16181,7 +16335,7 @@ const docTemplate = `{
                         "required": true
                     },
                     {
-                        "description": "New preference settings. ` + "`" + `thinking_display_mode` + "`" + ` accepts ` + "`" + `auto` + "`" + `, ` + "`" + `preview` + "`" + `, ` + "`" + `always_expanded` + "`" + `, or ` + "`" + `always_collapsed` + "`" + `. ` + "`" + `shell_tool_display_mode` + "`" + ` and ` + "`" + `code_diff_display_mode` + "`" + ` accept ` + "`" + `auto` + "`" + `, ` + "`" + `always_expanded` + "`" + `, or ` + "`" + `always_collapsed` + "`" + `. ` + "`" + `agent_chat_send_shortcut` + "`" + ` accepts ` + "`" + `enter` + "`" + ` or ` + "`" + `modifier_enter` + "`" + `. ` + "`" + `chat_overview_section_order` + "`" + ` accepts up to 16 unique section IDs, each 1 to 32 lowercase letters, digits, or underscores, and an empty list restores the default order.",
+                        "description": "New preference settings. ` + "`" + `thinking_display_mode` + "`" + ` accepts ` + "`" + `auto` + "`" + `, ` + "`" + `preview` + "`" + `, ` + "`" + `always_expanded` + "`" + `, or ` + "`" + `always_collapsed` + "`" + `. ` + "`" + `shell_tool_display_mode` + "`" + ` and ` + "`" + `code_diff_display_mode` + "`" + ` accept ` + "`" + `auto` + "`" + `, ` + "`" + `always_expanded` + "`" + `, or ` + "`" + `always_collapsed` + "`" + `. ` + "`" + `agent_chat_send_shortcut` + "`" + ` accepts ` + "`" + `enter` + "`" + ` or ` + "`" + `modifier_enter` + "`" + `. ` + "`" + `chat_overview_section_order` + "`" + ` accepts up to 16 unique section IDs, each 1 to 32 lowercase letters, digits, or underscores, and an empty list restores the default order. ` + "`" + `favorite_model_ids` + "`" + ` accepts up to 100 unique, non-empty model IDs of at most 64 bytes each, and an empty list clears the favorites.",
                         "name": "request",
                         "in": "body",
                         "required": true,
@@ -16924,6 +17078,51 @@ const docTemplate = `{
                         "name": "user",
                         "in": "path",
                         "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/codersdk.UserDefaultWorkspaceSchedule"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "CoderSessionToken": []
+                    }
+                ]
+            },
+            "put": {
+                "description": "Saves the schedule that the user's new workspaces get when created without one. An empty autostart schedule turns autostart off, and an omitted TTL keeps each template's default.\nWhile apply_to_existing_workspaces is true, each save also copies the schedule onto the user's existing workspaces, except those in excluded_workspace_ids. Only the user can set it, and it returns ` + "`" + `403` + "`" + ` for anyone else.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Users"
+                ],
+                "summary": "Update user default workspace schedule",
+                "operationId": "update-user-default-workspace-schedule",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "User ID, name, or me",
+                        "name": "user",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "New default workspace schedule",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/codersdk.UpdateUserDefaultWorkspaceScheduleRequest"
+                        }
                     }
                 ],
                 "responses": {
@@ -21604,6 +21803,91 @@ const docTemplate = `{
                 }
             }
         },
+        "codersdk.AIModel": {
+            "type": "object",
+            "properties": {
+                "coder_agents_configurations": {
+                    "description": "CoderAgentsConfigurations lists the Coder Agents configurations that\nserve the model, limited to those the caller can read.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/codersdk.ChatModel"
+                    }
+                },
+                "created_at": {
+                    "type": "string",
+                    "format": "date-time"
+                },
+                "display_name": {
+                    "description": "DisplayName is empty when the model has none.",
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string",
+                    "format": "uuid"
+                },
+                "model": {
+                    "type": "string"
+                },
+                "org_price": {
+                    "description": "OrgPrice is the organization's latest recorded price. Read PriceSource\nto tell whether it applies.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/codersdk.AIModelTokenPrices"
+                        }
+                    ]
+                },
+                "org_price_id": {
+                    "description": "OrgPriceID identifies the organization's latest price row. It is nil\nwhen the organization never set a price for the model, and it stays set\nafter the price is cleared, so read PriceSource to tell whether the\norganization price applies.",
+                    "type": "string",
+                    "format": "uuid"
+                },
+                "organization_id": {
+                    "type": "string",
+                    "format": "uuid"
+                },
+                "price_source": {
+                    "description": "PriceSource is where the price in effect for the model comes from. It\nis none when the provider is deleted, whatever prices are recorded. A\nretired model's organization price does not apply, so its source is the\nsite-wide price, or none.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/codersdk.AIModelEffectivePriceSource"
+                        }
+                    ]
+                },
+                "provider": {
+                    "$ref": "#/definitions/codersdk.AIModelProvider"
+                },
+                "site_wide_price": {
+                    "description": "SiteWidePrice is the site-wide price for the provider's type, preferring\na custom price over the price book. It is nil when there is none. Read\nPriceSource to tell whether it applies.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/codersdk.AIModelTokenPrices"
+                        }
+                    ]
+                },
+                "state": {
+                    "$ref": "#/definitions/codersdk.AIModelState"
+                },
+                "updated_at": {
+                    "type": "string",
+                    "format": "date-time"
+                }
+            }
+        },
+        "codersdk.AIModelEffectivePriceSource": {
+            "type": "string",
+            "enum": [
+                "organization",
+                "custom",
+                "default",
+                "none"
+            ],
+            "x-enum-varnames": [
+                "AIModelEffectivePriceSourceOrganization",
+                "AIModelEffectivePriceSourceCustom",
+                "AIModelEffectivePriceSourceDefault",
+                "AIModelEffectivePriceSourceNone"
+            ]
+        },
         "codersdk.AIModelPrice": {
             "type": "object",
             "properties": {
@@ -21669,6 +21953,62 @@ const docTemplate = `{
                 },
                 "provider": {
                     "type": "string"
+                }
+            }
+        },
+        "codersdk.AIModelProvider": {
+            "type": "object",
+            "properties": {
+                "deleted": {
+                    "description": "Deleted is true when the provider is deleted. Its models stay listed\nonly while a Coder Agents configuration serves them.",
+                    "type": "boolean"
+                },
+                "display_name": {
+                    "description": "DisplayName is the provider's display name, or its name when it has\nnone.",
+                    "type": "string"
+                },
+                "enabled": {
+                    "description": "Enabled is false when the provider is disabled. Its models stay listed.",
+                    "type": "boolean"
+                },
+                "id": {
+                    "type": "string",
+                    "format": "uuid"
+                },
+                "name": {
+                    "description": "Name is unique among providers that are not deleted.",
+                    "type": "string"
+                },
+                "type": {
+                    "$ref": "#/definitions/codersdk.AIProviderType"
+                }
+            }
+        },
+        "codersdk.AIModelState": {
+            "type": "string",
+            "enum": [
+                "active",
+                "retired"
+            ],
+            "x-enum-varnames": [
+                "AIModelStateActive",
+                "AIModelStateRetired"
+            ]
+        },
+        "codersdk.AIModelTokenPrices": {
+            "type": "object",
+            "properties": {
+                "cache_read_price": {
+                    "type": "integer"
+                },
+                "cache_write_price": {
+                    "type": "integer"
+                },
+                "input_price": {
+                    "type": "integer"
+                },
+                "output_price": {
+                    "type": "integer"
                 }
             }
         },
@@ -22012,6 +22352,9 @@ const docTemplate = `{
                 "crypto_key:delete",
                 "crypto_key:read",
                 "crypto_key:update",
+                "database_migration_attempt:*",
+                "database_migration_attempt:read",
+                "database_migration_attempt:update",
                 "debug_info:*",
                 "debug_info:read",
                 "deployment_config:*",
@@ -22292,6 +22635,9 @@ const docTemplate = `{
                 "APIKeyScopeCryptoKeyDelete",
                 "APIKeyScopeCryptoKeyRead",
                 "APIKeyScopeCryptoKeyUpdate",
+                "APIKeyScopeDatabaseMigrationAttemptAll",
+                "APIKeyScopeDatabaseMigrationAttemptRead",
+                "APIKeyScopeDatabaseMigrationAttemptUpdate",
                 "APIKeyScopeDebugInfoAll",
                 "APIKeyScopeDebugInfoRead",
                 "APIKeyScopeDeploymentConfigAll",
@@ -22729,6 +23075,19 @@ const docTemplate = `{
                 "url": {
                     "description": "URL is the preview URL. From sign-in, it also carries a sign-in token\nfor the preview's host, valid for one minute, plus up to one minute of\nclock leeway between coderd and the server that checks it.",
                     "type": "string"
+                }
+            }
+        },
+        "codersdk.AppPreviewWatchEvent": {
+            "type": "object",
+            "properties": {
+                "revision": {
+                    "description": "Compare revisions only for equality. A new watcher starts with a fresh\nrevision even if the files have not changed.",
+                    "type": "string"
+                },
+                "truncated": {
+                    "description": "Some served paths may not trigger updates because of exclusions,\nsymlinks, directory limits, or watch errors.",
+                    "type": "boolean"
                 }
             }
         },
@@ -23404,6 +23763,11 @@ const docTemplate = `{
         "codersdk.ChatAttachment": {
             "type": "object",
             "properties": {
+                "created_by": {
+                    "description": "The user who posted the message. Absent when the message has no\nauthor, such as one the agent wrote.",
+                    "type": "string",
+                    "format": "uuid"
+                },
                 "file": {
                     "$ref": "#/definitions/codersdk.ChatAttachmentFile"
                 },
@@ -23997,6 +24361,14 @@ const docTemplate = `{
                 "diff": {
                     "type": "string"
                 },
+                "external_auth_required": {
+                    "description": "ExternalAuthRequired is set when the diff cannot be fetched because\nthe chat owner has no usable token for the git provider, either\nbecause the account was never linked or because the provider\nrejected the stored token. The owner must authenticate.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/codersdk.ChatDiffExternalAuth"
+                        }
+                    ]
+                },
                 "provider": {
                     "type": "string"
                 },
@@ -24004,6 +24376,23 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "remote_origin": {
+                    "type": "string"
+                }
+            }
+        },
+        "codersdk.ChatDiffExternalAuth": {
+            "type": "object",
+            "properties": {
+                "authenticate_url": {
+                    "type": "string"
+                },
+                "display_icon": {
+                    "type": "string"
+                },
+                "display_name": {
+                    "type": "string"
+                },
+                "provider_id": {
                     "type": "string"
                 }
             }
@@ -24689,6 +25078,10 @@ const docTemplate = `{
                     "type": "string",
                     "format": "date-time"
                 },
+                "default_reasoning_effort": {
+                    "description": "The level a request uses when the user selects no level. It is one of\n` + "`" + `reasoning_efforts` + "`" + `.",
+                    "type": "string"
+                },
                 "display_name": {
                     "type": "string"
                 },
@@ -24713,7 +25106,7 @@ const docTemplate = `{
                     "format": "uuid"
                 },
                 "reasoning_efforts": {
-                    "description": "Lists selectable reasoning effort values through the model's configured\nmaximum.",
+                    "description": "Lists the reasoning effort levels a user can select: the levels the model\naccepts, up to the model's configured maximum. When every accepted level is\nabove the maximum, it lists the lowest accepted level alone.",
                     "type": "array",
                     "items": {
                         "type": "string"
@@ -24825,6 +25218,13 @@ const docTemplate = `{
             "properties": {
                 "reasoning": {
                     "type": "boolean"
+                },
+                "reasoning_efforts": {
+                    "description": "Lists the reasoning effort levels the model accepts. When the list is\nempty, Coder detects them from the model identifier.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
                 }
             }
         },
@@ -28113,6 +28513,9 @@ const docTemplate = `{
                 },
                 "workspace_prebuilds": {
                     "$ref": "#/definitions/codersdk.PrebuildsConfig"
+                },
+                "workspace_quota_serializable_commits": {
+                    "type": "boolean"
                 },
                 "write_config": {
                     "type": "boolean"
@@ -32805,6 +33208,7 @@ const docTemplate = `{
                 "chat_project_memory",
                 "connection_log",
                 "crypto_key",
+                "database_migration_attempt",
                 "debug_info",
                 "deployment_config",
                 "deployment_stats",
@@ -32865,6 +33269,7 @@ const docTemplate = `{
                 "ResourceChatProjectMemory",
                 "ResourceConnectionLog",
                 "ResourceCryptoKey",
+                "ResourceDatabaseMigrationAttempt",
                 "ResourceDebugInfo",
                 "ResourceDeploymentConfig",
                 "ResourceDeploymentStats",
@@ -33139,7 +33544,10 @@ const docTemplate = `{
                 "chat_organization_system_prompt",
                 "chat_project_instructions",
                 "chat_project_skill",
-                "experiment_rule"
+                "experiment_rule",
+                "chat_organization_model_override",
+                "chat_user_model_override",
+                "ai_model"
             ],
             "x-enum-varnames": [
                 "ResourceTypeTemplate",
@@ -33189,7 +33597,10 @@ const docTemplate = `{
                 "ResourceTypeChatOrganizationSystemPrompt",
                 "ResourceTypeChatProjectInstructions",
                 "ResourceTypeChatProjectSkill",
-                "ResourceTypeExperimentRule"
+                "ResourceTypeExperimentRule",
+                "ResourceTypeChatOrganizationModelOverride",
+                "ResourceTypeChatUserModelOverride",
+                "ResourceTypeAIModel"
             ]
         },
         "codersdk.Response": {
@@ -35776,6 +36187,30 @@ const docTemplate = `{
                 }
             }
         },
+        "codersdk.UpdateUserDefaultWorkspaceScheduleRequest": {
+            "type": "object",
+            "properties": {
+                "apply_to_existing_workspaces": {
+                    "description": "ApplyToExistingWorkspaces, while true, makes each save of the default\nalso copy it onto the user's existing workspaces, except those in\nExcludedWorkspaceIDs. A workspace's own schedule can still change between\nsaves.",
+                    "type": "boolean"
+                },
+                "autostart_schedule": {
+                    "description": "AutostartSchedule is a weekly cron expression with a CRON_TZ prefix.\nEmpty means autostart is off.",
+                    "type": "string"
+                },
+                "excluded_workspace_ids": {
+                    "type": "array",
+                    "items": {
+                        "type": "string",
+                        "format": "uuid"
+                    }
+                },
+                "ttl_ms": {
+                    "description": "TTLMillis is how long a workspace runs after it starts. Zero or nil\nmeans the workspace uses the template's default TTL.",
+                    "type": "integer"
+                }
+            }
+        },
         "codersdk.UpdateUserEmailRequest": {
             "type": "object",
             "required": [
@@ -35821,6 +36256,9 @@ const docTemplate = `{
         "codersdk.UpdateUserPreferenceSettingsRequest": {
             "type": "object",
             "properties": {
+                "agent_chat_overview_open": {
+                    "type": "boolean"
+                },
                 "agent_chat_send_shortcut": {
                     "$ref": "#/definitions/codersdk.AgentChatSendShortcut"
                 },
@@ -35836,6 +36274,13 @@ const docTemplate = `{
                 },
                 "collapse_assistant_steps": {
                     "type": "boolean"
+                },
+                "favorite_model_ids": {
+                    "description": "Replaces the stored favorite model IDs when set. Omitting it leaves\nthe favorites unchanged, and an empty list clears them.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
                 },
                 "shell_tool_display_mode": {
                     "$ref": "#/definitions/codersdk.AgentDisplayMode"
@@ -36412,12 +36857,23 @@ const docTemplate = `{
         "codersdk.UserDefaultWorkspaceSchedule": {
             "type": "object",
             "properties": {
+                "apply_to_existing_workspaces": {
+                    "description": "ApplyToExistingWorkspaces, while true, makes each save of the default\nalso copy it onto the user's existing workspaces, except those in\nExcludedWorkspaceIDs. A workspace's own schedule can still change between\nsaves.",
+                    "type": "boolean"
+                },
                 "autostart_schedule": {
                     "description": "AutostartSchedule is a weekly cron expression with a CRON_TZ prefix.\nEmpty means autostart is off.",
                     "type": "string"
                 },
+                "excluded_workspace_ids": {
+                    "type": "array",
+                    "items": {
+                        "type": "string",
+                        "format": "uuid"
+                    }
+                },
                 "ttl_ms": {
-                    "description": "TTLMillis is how long a workspace runs after it starts. Nil means the\nworkspace uses the template's default TTL.",
+                    "description": "TTLMillis is how long a workspace runs after it starts. Zero or nil\nmeans the workspace uses the template's default TTL.",
                     "type": "integer"
                 }
             }
@@ -36545,6 +37001,10 @@ const docTemplate = `{
         "codersdk.UserPreferenceSettings": {
             "type": "object",
             "properties": {
+                "agent_chat_overview_open": {
+                    "description": "AgentChatOverviewOpen is whether the chat overview card shows when the\nchat has room for it. It is true until the user closes the card.",
+                    "type": "boolean"
+                },
                 "agent_chat_send_shortcut": {
                     "$ref": "#/definitions/codersdk.AgentChatSendShortcut"
                 },
@@ -36560,6 +37020,13 @@ const docTemplate = `{
                 },
                 "collapse_assistant_steps": {
                     "type": "boolean"
+                },
+                "favorite_model_ids": {
+                    "description": "The IDs of the chat models the user marked as favorites, in the order\nthey were saved. Empty, never null, when the user has no favorites.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
                 },
                 "shell_tool_display_mode": {
                     "$ref": "#/definitions/codersdk.AgentDisplayMode"
@@ -36856,6 +37323,10 @@ const docTemplate = `{
                 "template_id": {
                     "type": "string",
                     "format": "uuid"
+                },
+                "template_loaded": {
+                    "description": "Whether the fields that need the workspace's template are populated.\nIt is false when the requester can't read the template, the template\nis deleted, or ` + "`" + `include_related` + "`" + ` leaves out ` + "`" + `template` + "`" + `. Most of those\nfields then hold zero values, ` + "`" + `ttl_ms` + "`" + ` is omitted, and ` + "`" + `outdated` + "`" + ` is\nfalse because it can't be determined. ` + "`" + `template_name` + "`" + `,\n` + "`" + `template_display_name` + "`" + `, and ` + "`" + `template_icon` + "`" + ` are always populated.",
+                    "type": "boolean"
                 },
                 "template_name": {
                     "type": "string"

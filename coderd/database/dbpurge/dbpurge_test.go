@@ -253,6 +253,7 @@ func TestMetrics(t *testing.T) {
 		mDB.EXPECT().DeleteOldNotificationMessages(gomock.Any()).Return(nil).AnyTimes()
 		mDB.EXPECT().ExpirePrebuildsAPIKeys(gomock.Any(), gomock.Any()).Return(nil).AnyTimes()
 		mDB.EXPECT().DeleteOldTelemetryLocks(gomock.Any(), gomock.Any()).Return(nil).AnyTimes()
+		mDB.EXPECT().UpdateInterruptedDatabaseMigrationAttempts(gomock.Any()).Return(nil).AnyTimes()
 		mDB.EXPECT().DeleteOldWorkspaceBuildOrchestrations(gomock.Any(), gomock.Any()).Return(int64(0), nil).AnyTimes()
 		mDB.EXPECT().DeleteOldChatAutomationInboxRows(gomock.Any(), gomock.Any()).Return(int64(0), nil).AnyTimes()
 		mDB.EXPECT().DeleteOldAuditLogConnectionEvents(gomock.Any(), gomock.Any()).Return(nil).AnyTimes()
@@ -307,6 +308,7 @@ func TestMetrics(t *testing.T) {
 		mDB.EXPECT().DeleteOldNotificationMessages(gomock.Any()).Return(nil).AnyTimes()
 		mDB.EXPECT().ExpirePrebuildsAPIKeys(gomock.Any(), gomock.Any()).Return(nil).AnyTimes()
 		mDB.EXPECT().DeleteOldTelemetryLocks(gomock.Any(), gomock.Any()).Return(nil).AnyTimes()
+		mDB.EXPECT().UpdateInterruptedDatabaseMigrationAttempts(gomock.Any()).Return(nil).AnyTimes()
 		mDB.EXPECT().DeleteOldWorkspaceBuildOrchestrations(gomock.Any(), gomock.Any()).Return(int64(0), nil).AnyTimes()
 		mDB.EXPECT().DeleteOldChatAutomationInboxRows(gomock.Any(), gomock.Any()).Return(int64(0), nil).AnyTimes()
 		mDB.EXPECT().DeleteOldAuditLogConnectionEvents(gomock.Any(), gomock.Any()).Return(nil).AnyTimes()
@@ -764,8 +766,9 @@ func TestDeleteOldWorkspaceAgentLogsRetention(t *testing.T) {
 	}
 }
 
-//nolint:paralleltest // It uses LockIDDBPurge.
 func TestDeleteOldProvisionerDaemons(t *testing.T) {
+	t.Parallel()
+
 	// TODO: must refactor DeleteOldProvisionerDaemons to allow passing in cutoff
 	//       before using quartz.NewMock
 	clk := quartz.NewReal()
@@ -1129,6 +1132,79 @@ func TestDeleteOldTelemetryHeartbeats(t *testing.T) {
 		t.Logf("eventually: total count: %d, old count: %d", totalCount, oldCount)
 		return totalCount == 2 && oldCount == 0
 	}, testutil.WaitShort, testutil.IntervalFast, "it should delete old telemetry heartbeats")
+}
+
+// An attempt whose instance stopped before it saved the end gets its
+// transaction_status, unless the transaction is still in progress or ran on
+// another server.
+func TestUpdateInterruptedDatabaseMigrationAttempts(t *testing.T) {
+	t.Parallel()
+
+	ctx := testutil.Context(t, testutil.WaitLong)
+	db, _, sqlDB := dbtestutil.NewDBWithSQLDB(t, dbtestutil.WithDumpOnFailure())
+	logger := slogtest.Make(t, &slogtest.Options{IgnoreErrors: true})
+	clk := quartz.NewMock(t)
+
+	insertStarted := func(name, xid string, otherServer bool) {
+		t.Helper()
+		_, err := sqlDB.ExecContext(ctx, `
+			INSERT INTO database_migration_attempts (
+				id, coder_version, initial_schema_version, target_schema_version,
+				started_at, transaction_id, system_identifier
+			)
+			SELECT gen_random_uuid(), $1, 1, 2, now(), $2::xid8,
+				CASE WHEN $3 THEN system_identifier + 1 ELSE system_identifier END
+			FROM pg_control_system()
+		`, name, xid, otherServer)
+		require.NoError(t, err)
+	}
+	xidOf := func(tx *sql.Tx) string {
+		t.Helper()
+		var xid string
+		require.NoError(t, tx.QueryRowContext(ctx, `SELECT pg_current_xact_id()::text`).Scan(&xid))
+		return xid
+	}
+
+	stopped, err := sqlDB.BeginTx(ctx, nil)
+	require.NoError(t, err)
+	insertStarted("stopped", xidOf(stopped), false)
+	require.NoError(t, stopped.Rollback())
+
+	running, err := sqlDB.BeginTx(ctx, nil)
+	require.NoError(t, err)
+	defer func() { _ = running.Rollback() }()
+	insertStarted("running", xidOf(running), false)
+
+	// An ID from another server can be in the future here.
+	insertStarted("other server", "4000000000", true)
+
+	done := awaitDoTick(ctx, t, clk)
+	closer := dbpurge.New(ctx, logger, db, &codersdk.DeploymentValues{}, prometheus.NewRegistry(), dbpurge.WithClock(clk))
+	defer closer.Close()
+	<-done // doTick() has now run.
+
+	// The test database also has the attempt that migrated it.
+	rows, err := sqlDB.QueryContext(ctx, `
+		SELECT coder_version, transaction_status FROM database_migration_attempts
+		WHERE coder_version IN ('stopped', 'running', 'other server')
+	`)
+	require.NoError(t, err)
+	defer rows.Close()
+	status := map[string]sql.NullString{}
+	for rows.Next() {
+		var (
+			name string
+			s    sql.NullString
+		)
+		require.NoError(t, rows.Scan(&name, &s))
+		status[name] = s
+	}
+	require.NoError(t, rows.Err())
+	require.Equal(t, map[string]sql.NullString{
+		"stopped":      {String: "aborted", Valid: true},
+		"running":      {},
+		"other server": {},
+	}, status)
 }
 
 func TestDeleteOldWorkspaceBuildOrchestrations(t *testing.T) {
@@ -2215,8 +2291,9 @@ func ptr[T any](v T) *T {
 	return &v
 }
 
-//nolint:paralleltest // It uses LockIDDBPurge.
 func TestPurgeChatDebugRuns(t *testing.T) {
+	t.Parallel()
+
 	now := time.Date(2025, 6, 15, 12, 0, 0, 0, time.UTC)
 
 	type chatDebugDeps struct {
@@ -2404,14 +2481,16 @@ func TestPurgeChatDebugRuns(t *testing.T) {
 	}
 
 	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) { //nolint:paralleltest // subtests use LockIDDBPurge.
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			tt.run(t)
 		})
 	}
 }
 
-//nolint:paralleltest // It uses LockIDDBPurge.
 func TestDeleteOldChatFiles(t *testing.T) {
+	t.Parallel()
+
 	now := time.Date(2025, 6, 15, 12, 0, 0, 0, time.UTC)
 
 	// createChatFile inserts a chat file and backdates created_at.
@@ -2956,6 +3035,7 @@ func TestDeleteOldChatFiles(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			tc.run(t)
 		})
 	}
@@ -3011,8 +3091,9 @@ func awaitDoTicks(ctx context.Context, t *testing.T, clk *quartz.Mock, n int) fu
 	}
 }
 
-//nolint:paralleltest // It uses LockIDDBPurge.
 func TestBackfillChatMessagesSearchTsv(t *testing.T) {
+	t.Parallel()
+
 	now := time.Date(2025, 6, 15, 12, 0, 0, 0, time.UTC)
 
 	type chatSearchDeps struct {
@@ -3113,8 +3194,8 @@ func TestBackfillChatMessagesSearchTsv(t *testing.T) {
 		require.True(t, isNull, msg)
 	}
 
-	//nolint:paralleltest // It uses LockIDDBPurge.
 	t.Run("DrainConverges", func(t *testing.T) {
+		t.Parallel()
 		ctx := testutil.Context(t, testutil.WaitLong)
 		clk := quartz.NewMock(t)
 		clk.Set(now).MustWait(ctx)
@@ -3144,8 +3225,8 @@ func TestBackfillChatMessagesSearchTsv(t *testing.T) {
 		requireNotBackfilled(ctx, t, rawDB, deletedMsg.ID, "deleted message should never be backfilled")
 	})
 
-	//nolint:paralleltest // It uses LockIDDBPurge.
 	t.Run("BackfillsNewestFirst", func(t *testing.T) {
+		t.Parallel()
 		ctx := testutil.Context(t, testutil.WaitLong)
 		clk := quartz.NewMock(t)
 		clk.Set(now).MustWait(ctx)
@@ -3173,8 +3254,8 @@ func TestBackfillChatMessagesSearchTsv(t *testing.T) {
 		}
 	})
 
-	//nolint:paralleltest // It uses LockIDDBPurge.
 	t.Run("NoTextSentinel", func(t *testing.T) {
+		t.Parallel()
 		ctx := testutil.Context(t, testutil.WaitLong)
 		clk := quartz.NewMock(t)
 		clk.Set(now).MustWait(ctx)
@@ -3198,8 +3279,8 @@ func TestBackfillChatMessagesSearchTsv(t *testing.T) {
 		require.Zero(t, countPending(ctx, t, rawDB), "sentinel rows should not reappear as pending")
 	})
 
-	//nolint:paralleltest // It uses LockIDDBPurge.
 	t.Run("PerTickBound", func(t *testing.T) {
+		t.Parallel()
 		ctx := testutil.Context(t, testutil.WaitLong)
 		clk := quartz.NewMock(t)
 		clk.Set(now).MustWait(ctx)
@@ -3223,8 +3304,8 @@ func TestBackfillChatMessagesSearchTsv(t *testing.T) {
 		require.Zero(t, countPending(ctx, t, rawDB), "next tick continues draining")
 	})
 
-	//nolint:paralleltest // It uses LockIDDBPurge.
 	t.Run("SkipsDeletedRows", func(t *testing.T) {
+		t.Parallel()
 		ctx := testutil.Context(t, testutil.WaitLong)
 		clk := quartz.NewMock(t)
 		clk.Set(now).MustWait(ctx)
@@ -3244,8 +3325,8 @@ func TestBackfillChatMessagesSearchTsv(t *testing.T) {
 		requireNotBackfilled(ctx, t, rawDB, msg.ID, "deleted row should never be backfilled")
 	})
 
-	//nolint:paralleltest // It uses LockIDDBPurge.
 	t.Run("BackfillsNewMessagesAfterDrain", func(t *testing.T) {
+		t.Parallel()
 		ctx := testutil.Context(t, testutil.WaitLong)
 		clk := quartz.NewMock(t)
 		clk.Set(now).MustWait(ctx)
@@ -3268,8 +3349,8 @@ func TestBackfillChatMessagesSearchTsv(t *testing.T) {
 		requireBackfilled(ctx, t, rawDB, fresh.ID, "message inserted after drain should be backfilled on the next tick")
 	})
 
-	//nolint:paralleltest // It uses LockIDDBPurge.
 	t.Run("ReindexesStaleConfigVectors", func(t *testing.T) {
+		t.Parallel()
 		ctx := testutil.Context(t, testutil.WaitLong)
 		clk := quartz.NewMock(t)
 		clk.Set(now).MustWait(ctx)
@@ -3333,8 +3414,8 @@ func TestBackfillChatMessagesSearchTsv(t *testing.T) {
 		require.Zero(t, countStale())
 	})
 
-	//nolint:paralleltest // It uses LockIDDBPurge.
 	t.Run("SteadyStateNoop", func(t *testing.T) {
+		t.Parallel()
 		ctx := testutil.Context(t, testutil.WaitLong)
 		clk := quartz.NewMock(t)
 		clk.Set(now).MustWait(ctx)
@@ -3353,8 +3434,8 @@ func TestBackfillChatMessagesSearchTsv(t *testing.T) {
 		require.Zero(t, backfilled, "empty queue should backfill zero rows")
 	})
 
-	//nolint:paralleltest // It uses LockIDDBPurge.
 	t.Run("MetricsCountsBackfilledRows", func(t *testing.T) {
+		t.Parallel()
 		ctx := testutil.Context(t, testutil.WaitLong)
 		clk := quartz.NewMock(t)
 		clk.Set(now).MustWait(ctx)
@@ -3377,8 +3458,8 @@ func TestBackfillChatMessagesSearchTsv(t *testing.T) {
 		require.Equal(t, 3, backfilled, "counter should count exactly the eligible backfilled rows")
 	})
 
-	//nolint:paralleltest // It uses LockIDDBPurge.
 	t.Run("SkippedWhenLockHeld", func(t *testing.T) {
+		t.Parallel()
 		ctx, cancel := context.WithTimeout(context.Background(), testutil.WaitShort)
 		defer cancel()
 

@@ -23,7 +23,6 @@ import {
 	isUnavailableHistoricalModelID,
 	isUnsetModelRef,
 	NIL_UUID,
-	providerInfoByIDFromUserConfigs,
 	resolveModelOptionId,
 	resolveModelSelector,
 } from "./modelOptions";
@@ -466,17 +465,20 @@ describe("getModelOptionsFromModels", () => {
 		]);
 	});
 
-	it("populates reasoning effort bounds from the model config", () => {
+	it("reads the selectable efforts and the default the server resolved", () => {
 		const models = [
 			createConfig({
 				id: "config-effort",
 				ai_provider_id: "prov-openai",
 				model: "gpt-5",
 				display_name: "GPT-5",
+				// The model accepts no level below low, so the server moved the
+				// configured default up to it.
 				model_config: {
-					reasoning_effort: { default: "medium", max: "xhigh" },
+					reasoning_effort: { default: "none", max: "xhigh" },
 				},
-				reasoning_efforts: ["minimal", "low", "medium", "high", "xhigh"],
+				reasoning_efforts: ["low", "medium", "high", "xhigh"],
+				default_reasoning_effort: "low",
 			}),
 			createConfig({
 				id: "config-no-effort",
@@ -515,8 +517,8 @@ describe("getModelOptionsFromModels", () => {
 				model: "gpt-5",
 				displayName: "GPT-5",
 				contextLimit: 0,
-				reasoningEffortDefault: "medium",
-				reasoningEfforts: ["minimal", "low", "medium", "high", "xhigh"],
+				reasoningEffortDefault: "low",
+				reasoningEfforts: ["low", "medium", "high", "xhigh"],
 			},
 		]);
 	});
@@ -1005,31 +1007,6 @@ describe("filterModelsWithEnabledProvider", () => {
 		expect(filterModelsWithEnabledProvider(models, flaglessProviders)).toEqual(
 			models,
 		);
-	});
-});
-
-describe("providerInfoByIDFromUserConfigs", () => {
-	it("maps UserChatProviderConfig.provider_id to provider metadata", () => {
-		const map = providerInfoByIDFromUserConfigs([
-			{
-				provider_id: "prov-openai",
-				provider: "openai",
-				display_name: "Primary OpenAI",
-				icon: "/icon/openai.svg",
-				enabled: true,
-				has_user_api_key: false,
-				has_central_api_key_fallback: true,
-				byok_enabled: true,
-			},
-		]);
-
-		expect(map.get("prov-openai")).toEqual({
-			provider: "openai",
-			displayName: "Primary OpenAI",
-			icon: "/icon/openai.svg",
-			enabled: true,
-		});
-		expect(map.size).toBe(1);
 	});
 });
 

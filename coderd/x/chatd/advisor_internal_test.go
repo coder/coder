@@ -387,10 +387,13 @@ func TestNewAdvisorRuntime(t *testing.T) {
 			withInternalTestServerTransportFactory(advisorTestTransportFactory()),
 		}, opts...)
 		p := newAdvisorTestServer(ctx, t, store, opts...)
+		chatModel, err := p.resolveModelCallSource(ctx, modelCallSpec{chat: chat})
+		require.NoError(t, err)
 
 		rt, err := p.newAdvisorRuntime(
 			ctx,
 			chat,
+			chatModel,
 			advisorCfg,
 			0,
 			modelBuildOptions{ActiveAPIKeyID: uuid.NewString()},
@@ -497,6 +500,7 @@ func TestNewAdvisorRuntime(t *testing.T) {
 		rt, err := p.newAdvisorRuntime(
 			ctx,
 			database.Chat{},
+			modelCallSource{},
 			advisorRuntimeConfig{
 				MaxUsesPerRun:   -1,
 				MaxOutputTokens: 16384,
@@ -522,31 +526,6 @@ func TestNewAdvisorRuntime(t *testing.T) {
 		require.Equal(t, 3, rt.RemainingUses())
 		require.EqualValues(t, defaultAdvisorMaxOutputTokens, sendAdvisorRequest(t, rt, &body).MaxOutputTokens,
 			"zero max output tokens must be replaced with defaultAdvisorMaxOutputTokens")
-	})
-
-	t.Run("ChatModelResolutionFailureSkipsAdvisor", func(t *testing.T) {
-		t.Parallel()
-		ctx := testutil.Context(t, testutil.WaitShort)
-		store := &advisorOverrideStubStore{
-			getEnabledChatModelConfigByID: func(context.Context, uuid.UUID) (database.ChatModelConfig, error) {
-				return database.ChatModelConfig{}, xerrors.New("lookup failed")
-			},
-		}
-		p := newAdvisorTestServer(ctx, t, store)
-
-		rt, err := p.newAdvisorRuntime(
-			ctx,
-			database.Chat{LastModelConfigID: uuid.New()},
-			advisorRuntimeConfig{
-				MaxUsesPerRun:   3,
-				MaxOutputTokens: 16384,
-			},
-			0,
-			modelBuildOptions{},
-			logger,
-		)
-		require.NoError(t, err, "a failed chat-model resolution must skip the advisor, not fail the turn")
-		require.Nil(t, rt)
 	})
 
 	t.Run("AppliesChatModelEffortToProviderOptions", func(t *testing.T) {

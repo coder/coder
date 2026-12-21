@@ -266,8 +266,8 @@ func workspaceTTL(workspace database.WorkspaceTable, templateSchedule TemplateSc
 		}
 		return 0
 	}
-	if workspace.Ttl.Valid {
-		return time.Duration(workspace.Ttl.Int64)
+	if workspace.TTL.Valid {
+		return time.Duration(workspace.TTL.Int64)
 	}
 	return 0
 }

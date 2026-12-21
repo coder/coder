@@ -135,6 +135,20 @@ func (o UserAIBudgetOverride) Auditable(username, groupName string) AuditableUse
 	}
 }
 
+// AuditableChatUserModelOverride names the user affected by a personal override.
+type AuditableChatUserModelOverride struct {
+	ChatUserModelOverride
+	Username string `json:"username"`
+}
+
+// Auditable returns the personal override with the affected user's name.
+func (o ChatUserModelOverride) Auditable(username string) AuditableChatUserModelOverride {
+	return AuditableChatUserModelOverride{
+		ChatUserModelOverride: o,
+		Username:              username,
+	}
+}
+
 // AuditableChatProjectInstructions is the audit-log representation of
 // ChatProjectInstruction. It adds the project's name so audit entries name
 // the project instead of only its UUID.
@@ -580,7 +594,7 @@ func (w Workspace) WorkspaceTable() WorkspaceTable {
 		Deleted:           w.Deleted,
 		Name:              w.Name,
 		AutostartSchedule: w.AutostartSchedule,
-		Ttl:               w.Ttl,
+		TTL:               w.TTL,
 		LastUsedAt:        w.LastUsedAt,
 		DormantAt:         w.DormantAt,
 		DeletingAt:        w.DeletingAt,
@@ -886,7 +900,7 @@ func ConvertWorkspaceRows(rows []GetWorkspacesRow) ([]Workspace, error) {
 			Deleted:                 r.Deleted,
 			Name:                    r.Name,
 			AutostartSchedule:       r.AutostartSchedule,
-			Ttl:                     r.Ttl,
+			TTL:                     r.TTL,
 			LastUsedAt:              r.LastUsedAt,
 			DormantAt:               r.DormantAt,
 			DeletingAt:              r.DeletingAt,
@@ -1072,6 +1086,10 @@ func (s UserSecret) RBACObject() rbac.Object {
 
 func (s AIBridgeInterception) RBACObject() rbac.Object {
 	return rbac.ResourceAibridgeInterception.WithOwner(s.InitiatorID.String())
+}
+
+func (m AIModel) RBACObject() rbac.Object {
+	return rbac.ResourceAIModelConfig.WithID(m.ID).InOrg(m.OrganizationID)
 }
 
 // WorkspaceIdentity contains the minimal workspace fields needed for agent API metadata/stats reporting

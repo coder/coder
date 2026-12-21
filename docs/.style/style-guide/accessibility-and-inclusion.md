@@ -13,6 +13,21 @@ They also cover plain English for international readers, page descriptions, and 
 > Color contrast and other rendered-output accessibility concerns belong to the docs site theme, not to prose conventions.
 > The Coder docs team tracks color-contrast conformance separately.
 
+## Do not assume the reader's abilities
+
+Never assume what the reader can do: their sight, their mobility, how comfortable they are with a technology, or how hard a procedure is for them.
+The rules on this page and the following rules apply the principle to specific cases:
+
+- [Directional language](#directional-language), for readers who don't see the page layout.
+- [Input-device-agnostic language](#input-device-agnostic-language), for readers who don't use a mouse.
+- [Alt text for images](#alt-text-for-images), for readers who don't see images.
+- [Don't assume simplicity or difficulty](./word-choice.md#dont-assume-simplicity-or-difficulty), for comfort and difficulty.
+
+When no specific rule covers a case, apply the principle directly.
+
+*Documentation-only.
+No Vale rule.*
+
 ## Heading structure and placement
 
 Each page has exactly one H1.
@@ -328,11 +343,11 @@ Replace them with the literal meaning.
 > Coder ships with a default template out of the box.
 
 The rule covers developer idiom too.
-"Spin up a workspace" becomes "create a workspace," "tear down the deployment" becomes "delete the deployment," and "stand up a cluster" becomes "deploy a cluster."
+"Spin up a workspace" becomes "create a workspace," "tear down the deployment" becomes "delete the deployment," "stand up a cluster" becomes "deploy a cluster," and "from scratch" becomes "from the beginning."
 The figurative forms are so common in developer conversation that they no longer register as figurative, but they translate as badly as any other idiom.
 
-*Documentation-only.
-Planned Vale rule `Coder.Idioms`.*
+*Enforced by `Coder.Idioms` at `suggestion` severity, for the idioms this section names.
+No list of idioms is complete, so reviewers still check for the ones the rule misses.*
 
 ### Latin abbreviations
 
@@ -503,6 +518,10 @@ When the H1 and the sidebar title coincide (common for short-titled pages), that
 When they diverge, the divergence is intentional and serves the reader.
 The same pattern is common in mature docs sites.
 AWS, Microsoft Learn, and GitHub Docs all pair task-focused H1s with shorter noun-focused sidebar titles.
+
+Sibling sidebar titles, the entries under the same parent, share one grammatical shape.
+Use all nouns, such as `Rancher`, `OpenShift`, and `Air-gapped K3s`, or all tasks, not a mix.
+A reader scanning the tree compares siblings, and a mixed list reads as unrelated pages.
 
 **Do**:
 

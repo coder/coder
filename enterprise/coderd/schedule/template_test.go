@@ -23,6 +23,7 @@ import (
 	"github.com/coder/coder/v2/coderd/database/dbtime"
 	"github.com/coder/coder/v2/coderd/notifications"
 	"github.com/coder/coder/v2/coderd/notifications/notificationstest"
+	"github.com/coder/coder/v2/coderd/rbac"
 	agplschedule "github.com/coder/coder/v2/coderd/schedule"
 	"github.com/coder/coder/v2/coderd/schedule/cron"
 	"github.com/coder/coder/v2/codersdk"
@@ -44,6 +45,9 @@ func TestTemplateUpdateBuildDeadlines(t *testing.T) {
 		})
 		noQuietUser = dbgen.User(t, db, database.User{
 			Username: "no-quiet",
+		})
+		templateAdmin = dbgen.User(t, db, database.User{
+			Username: "template-admin",
 		})
 		file = dbgen.File(t, db, database.File{
 			CreatedBy: quietUser.ID,
@@ -93,8 +97,9 @@ func TestTemplateUpdateBuildDeadlines(t *testing.T) {
 		noQuietHours bool
 		// Note that ttl will not influence the new build at all unless it's 0
 		// AND the build does not have a max deadline post recalculation.
-		ttl         time.Duration
-		autostopReq *agplschedule.TemplateAutostopRequirement
+		ttl          time.Duration
+		autostopReq  *agplschedule.TemplateAutostopRequirement
+		serviceActor bool
 	}{
 		{
 			name:        "SkippedWorkspaceMaxDeadlineTooSoon",
@@ -152,6 +157,16 @@ func TestTemplateUpdateBuildDeadlines(t *testing.T) {
 			newDeadline:    nextQuietHours,
 			newMaxDeadline: nextQuietHours,
 			ttl:            defaultTTL, // no effect
+		},
+		{
+			name:           "ServiceActorDeadlineAfterNewWorkspaceMaxDeadline",
+			now:            nextQuietHours.Add(-6 * time.Hour),
+			deadline:       nextQuietHours.Add(24 * time.Hour),
+			maxDeadline:    nextQuietHours.Add(24 * time.Hour),
+			newDeadline:    nextQuietHours,
+			newMaxDeadline: nextQuietHours,
+			ttl:            defaultTTL, // no effect
+			serviceActor:   true,
 		},
 		{
 			// There was a bug if a user has no quiet hours set, and autostop
@@ -267,10 +282,11 @@ func TestTemplateUpdateBuildDeadlines(t *testing.T) {
 			require.NotEmpty(t, buildProvisionerState, "provisioner state must not be empty")
 
 			err = db.UpdateWorkspaceBuildDeadlineByID(ctx, database.UpdateWorkspaceBuildDeadlineByIDParams{
-				ID:          buildResp.Build.ID,
-				UpdatedAt:   buildCompletedAt,
-				Deadline:    c.deadline,
-				MaxDeadline: c.maxDeadline,
+				DeadlineReason: database.WorkspaceBuildDeadlineReasonBuild,
+				ID:             buildResp.Build.ID,
+				UpdatedAt:      buildCompletedAt,
+				Deadline:       c.deadline,
+				MaxDeadline:    c.maxDeadline,
 			})
 			require.NoError(t, err)
 
@@ -298,7 +314,11 @@ func TestTemplateUpdateBuildDeadlines(t *testing.T) {
 			if c.autostopReq != nil {
 				autostopReq = *c.autostopReq
 			}
-			_, err = templateScheduleStore.Set(ctx, db, template, agplschedule.TemplateScheduleOptions{
+			setCtx := dbauthz.As(ctx, rbac.Subject{Type: rbac.SubjectTypeUser, ID: templateAdmin.ID.String()})
+			if c.serviceActor {
+				setCtx = dbauthz.AsSystemRestricted(ctx)
+			}
+			_, err = templateScheduleStore.Set(setCtx, db, template, agplschedule.TemplateScheduleOptions{
 				UserAutostartEnabled:     false,
 				UserAutostopEnabled:      false,
 				DefaultTTL:               c.ttl,
@@ -315,6 +335,19 @@ func TestTemplateUpdateBuildDeadlines(t *testing.T) {
 
 			require.WithinDuration(t, c.newDeadline, newBuild.Deadline, time.Second, "deadline")
 			require.WithinDuration(t, c.newMaxDeadline, newBuild.MaxDeadline, time.Second, "max_deadline")
+
+			// Only a schedule change that moves the deadline claims it.
+			wantReason := wsBuild.DeadlineReason
+			wantChangedBy := wsBuild.DeadlineChangedBy
+			if !newBuild.Deadline.Equal(wsBuild.Deadline) {
+				wantReason = database.NullWorkspaceBuildDeadlineReason{WorkspaceBuildDeadlineReason: database.WorkspaceBuildDeadlineReasonTemplateSchedule, Valid: true}
+				wantChangedBy = uuid.NullUUID{UUID: templateAdmin.ID, Valid: true}
+				if c.serviceActor {
+					wantChangedBy = uuid.NullUUID{}
+				}
+			}
+			require.Equal(t, wantReason, newBuild.DeadlineReason, "deadline_reason")
+			require.Equal(t, wantChangedBy, newBuild.DeadlineChangedBy, "deadline_changed_by")
 
 			// Check that the new build has the same state as before.
 			newBuildProvisionerStateRow, err := db.GetWorkspaceBuildProvisionerStateByID(ctx, newBuild.ID)
@@ -512,10 +545,11 @@ func TestTemplateUpdateBuildDeadlinesSkip(t *testing.T) {
 		require.NotEmpty(t, wsBuildProvisionerState, "provisioner state must not be empty")
 
 		err = db.UpdateWorkspaceBuildDeadlineByID(ctx, database.UpdateWorkspaceBuildDeadlineByIDParams{
-			ID:          wsBuild.ID,
-			UpdatedAt:   buildTime,
-			Deadline:    originalMaxDeadline,
-			MaxDeadline: originalMaxDeadline,
+			DeadlineReason: database.WorkspaceBuildDeadlineReasonBuild,
+			ID:             wsBuild.ID,
+			UpdatedAt:      buildTime,
+			Deadline:       originalMaxDeadline,
+			MaxDeadline:    originalMaxDeadline,
 		})
 		require.NoError(t, err)
 
@@ -1043,19 +1077,19 @@ func TestTemplateTTL(t *testing.T) {
 				TemplateID:     template.ID,
 				OrganizationID: templateJob.OrganizationID,
 				LastUsedAt:     dbtime.Now(),
-				Ttl:            sql.NullInt64{Valid: true, Int64: int64(tt.fromTTL)},
+				TTL:            sql.NullInt64{Valid: true, Int64: int64(tt.fromTTL)},
 			})
 			otherWorkspace := dbgen.Workspace(t, db, database.WorkspaceTable{
 				OwnerID:        user.ID,
 				TemplateID:     otherTemplate.ID,
 				OrganizationID: otherTemplateJob.OrganizationID,
 				LastUsedAt:     dbtime.Now(),
-				Ttl:            sql.NullInt64{Valid: true, Int64: int64(otherTTL)},
+				TTL:            sql.NullInt64{Valid: true, Int64: int64(otherTTL)},
 			})
 
 			// Ensure the workspace's start with the correct TTLs
-			require.Equal(t, sql.NullInt64{Valid: true, Int64: int64(tt.fromTTL)}, workspace.Ttl)
-			require.Equal(t, sql.NullInt64{Valid: true, Int64: int64(otherTTL)}, otherWorkspace.Ttl)
+			require.Equal(t, sql.NullInt64{Valid: true, Int64: int64(tt.fromTTL)}, workspace.TTL)
+			require.Equal(t, sql.NullInt64{Valid: true, Int64: int64(otherTTL)}, otherWorkspace.TTL)
 
 			// Update _only_ the primary template's TTL
 			_, err = templateScheduleStore.Set(ctx, db, template, agplschedule.TemplateScheduleOptions{
@@ -1067,12 +1101,12 @@ func TestTemplateTTL(t *testing.T) {
 			// Verify the primary workspace's TTL is what we expect
 			ws, err := db.GetWorkspaceByID(ctx, workspace.ID)
 			require.NoError(t, err)
-			require.Equal(t, tt.expected, ws.Ttl)
+			require.Equal(t, tt.expected, ws.TTL)
 
 			// Verify we haven't changed the other workspace's TTL
 			ws, err = db.GetWorkspaceByID(ctx, otherWorkspace.ID)
 			require.NoError(t, err)
-			require.Equal(t, sql.NullInt64{Valid: true, Int64: int64(otherTTL)}, ws.Ttl)
+			require.Equal(t, sql.NullInt64{Valid: true, Int64: int64(otherTTL)}, ws.TTL)
 		})
 	}
 
@@ -1125,11 +1159,11 @@ func TestTemplateTTL(t *testing.T) {
 			TemplateID:     template.ID,
 			OrganizationID: templateJob.OrganizationID,
 			LastUsedAt:     dbtime.Now(),
-			Ttl:            sql.NullInt64{Valid: true, Int64: int64(48 * time.Hour)},
+			TTL:            sql.NullInt64{Valid: true, Int64: int64(48 * time.Hour)},
 		})
 
 		// Ensure the workspace start with the correct TTLs
-		require.Equal(t, sql.NullInt64{Valid: true, Int64: int64(48 * time.Hour)}, workspace.Ttl)
+		require.Equal(t, sql.NullInt64{Valid: true, Int64: int64(48 * time.Hour)}, workspace.TTL)
 
 		// Disable AllowUserAutostop
 		template, err = templateScheduleStore.Set(ctx, db, template, agplschedule.TemplateScheduleOptions{
@@ -1141,7 +1175,7 @@ func TestTemplateTTL(t *testing.T) {
 		// Ensure the workspace ends with the correct TTLs
 		ws, err := db.GetWorkspaceByID(ctx, workspace.ID)
 		require.NoError(t, err)
-		require.Equal(t, sql.NullInt64{Valid: true, Int64: int64(23 * time.Hour)}, ws.Ttl)
+		require.Equal(t, sql.NullInt64{Valid: true, Int64: int64(23 * time.Hour)}, ws.TTL)
 	})
 }
 
@@ -1221,10 +1255,10 @@ func TestTemplateUpdatePrebuilds(t *testing.T) {
 			) {
 				if isPrebuild {
 					// The unclaimed prebuild should have an empty TTL
-					require.Equal(t, sql.NullInt64{}, workspace.Ttl)
+					require.Equal(t, sql.NullInt64{}, workspace.TTL)
 				} else {
 					// The claimed workspace should have its TTL updated
-					require.Equal(t, sql.NullInt64{Int64: int64(ttl), Valid: true}, workspace.Ttl)
+					require.Equal(t, sql.NullInt64{Int64: int64(ttl), Valid: true}, workspace.TTL)
 				}
 			},
 		},

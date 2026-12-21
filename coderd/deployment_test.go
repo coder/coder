@@ -61,7 +61,7 @@ func TestDeploymentStats(t *testing.T) {
 		ConnectionMedianLatencyMS: 10,
 		SessionCounts:             dbgen.SessionCounts(t, map[string]int64{"vscode": 1, "cursor": 2, "future_ide": 3}),
 	})
-	client := coderdtest.New(t, &coderdtest.Options{Database: db})
+	client := coderdtest.New(t, &coderdtest.Options{Database: db, BackgroundStats: true})
 	_ = coderdtest.CreateFirstUser(t, client)
 	var stats codersdk.DeploymentStats
 	require.True(t, testutil.Eventually(ctx, t, func(tctx context.Context) bool {

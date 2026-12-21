@@ -199,6 +199,14 @@ var (
 		Type: "crypto_key",
 	}
 
+	// ResourceDatabaseMigrationAttempt
+	// Valid Actions
+	//  - "ActionRead" :: read database migration attempts
+	//  - "ActionUpdate" :: upsert database migration attempts
+	ResourceDatabaseMigrationAttempt = Object{
+		Type: "database_migration_attempt",
+	}
+
 	// ResourceDebugInfo
 	// Valid Actions
 	//  - "ActionRead" :: access to debug routes
@@ -594,6 +602,7 @@ func AllResources() []Objecter {
 		ResourceChatProjectMemory,
 		ResourceConnectionLog,
 		ResourceCryptoKey,
+		ResourceDatabaseMigrationAttempt,
 		ResourceDebugInfo,
 		ResourceDeploymentConfig,
 		ResourceDeploymentStats,

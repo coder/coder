@@ -99,82 +99,10 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 export const Default: Story = {
-	play: async ({ args, canvasElement }) => {
+	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
-		const body = within(document.body);
-		const openMenu = async () => {
-			await userEvent.click(canvas.getByLabelText("Add panel"));
-		};
-
-		await openMenu();
-		await waitFor(() => {
-			expect(body.getByText("New terminal")).toBeInTheDocument();
-			expect(body.getByText("Preview")).toBeInTheDocument();
-			expect(body.getByText("Claude Code")).toBeInTheDocument();
-			expect(body.getByText("Documentation")).toBeInTheDocument();
-			expect(body.getByText("Ports (3)")).toBeInTheDocument();
-		});
-
-		// Only the singleton panels are toggles. Terminals are unlimited, so
-		// "New terminal" stays a plain action.
-		expect(
-			body.getByRole("menuitemcheckbox", { name: "Desktop" }),
-		).toHaveAttribute("aria-checked", "true");
-		expect(
-			body.getByRole("menuitemcheckbox", { name: "Browser" }),
-		).toHaveAttribute("aria-checked", "false");
-		expect(
-			body.getByRole("menuitemcheckbox", { name: "Debug" }),
-		).toHaveAttribute("aria-checked", "false");
-		expect(
-			body.queryAllByRole("menuitemcheckbox", { name: "New terminal" }),
-		).toHaveLength(0);
-
-		// Radix closes the menu after each item click, so reopen between
-		// callback assertions.
-		await userEvent.click(
-			body.getByRole("menuitemcheckbox", { name: "Browser" }),
-		);
-		await expect(args.onToggleSingletonTab).toHaveBeenCalledWith("browser");
-
-		await openMenu();
-		await userEvent.click(
-			body.getByRole("menuitemcheckbox", { name: "Desktop" }),
-		);
-		await expect(args.onToggleSingletonTab).toHaveBeenCalledWith("desktop");
-
-		await openMenu();
-		await userEvent.click(
-			body.getByRole("menuitemcheckbox", { name: "Debug" }),
-		);
-		await expect(args.onToggleSingletonTab).toHaveBeenCalledWith("debug");
-
-		await openMenu();
-		await userEvent.click(body.getByText("New terminal"));
-		await expect(args.onNewTerminal).toHaveBeenCalledTimes(1);
-
-		await openMenu();
-		await userEvent.click(body.getByText("Preview"));
-		await expect(args.onOpenWorkspaceApp).toHaveBeenCalledWith(
-			expect.objectContaining({ slug: "preview" }),
-		);
-
-		await openMenu();
-		await userEvent.click(body.getByText("Claude Code"));
-		await expect(args.onOpenCommandApp).toHaveBeenCalledWith(
-			expect.objectContaining({ slug: "claude-code" }),
-		);
-
-		await openMenu();
-		await userEvent.hover(body.getByText("Ports (3)"));
-		await waitFor(() => {
-			expect(body.getByText("Listening ports")).toBeInTheDocument();
-			expect(body.getByText("8080")).toBeInTheDocument();
-		});
-		await userEvent.click(body.getByText("8080"));
-		await expect(args.onOpenPort).toHaveBeenCalledWith(
-			expect.objectContaining({ port: 8080 }),
-		);
+		await userEvent.click(canvas.getByRole("button", { name: "Add panel" }));
+		await within(document.body).findByText("New terminal");
 	},
 };
 

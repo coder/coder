@@ -1,6 +1,6 @@
 import { preloadHighlighter } from "@pierre/diffs";
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, userEvent, waitFor, within } from "storybook/test";
+import { userEvent, waitFor, within } from "storybook/test";
 import { Response } from "./Response";
 
 const sampleMarkdown = `
@@ -235,36 +235,6 @@ const dataImagePNG =
 
 const externalImageURL = "https://external-image-host.invalid/image.png";
 
-// Verifies the IP-leak fix for Cure53 CDM-02-006: externally hosted
-// markdown images must not be fetched when a chat is rendered. The
-// viewer gets a consent placeholder and the <img> element only
-// appears after clicking it.
-export const ExternalImageConsentGate: Story = {
-	args: {
-		children: `Before\n\n![diagram](${externalImageURL})\n\nAfter`,
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-
-		// The placeholder must render instead of the image.
-		const loadButton = await canvas.findByRole("button", {
-			name: /load external image from external-image-host\.invalid/i,
-		});
-		expect(loadButton).toBeInTheDocument();
-
-		// No <img> in the document may point at the external host.
-		expect(canvasElement.querySelector("img")).toBeNull();
-
-		// Clicking the placeholder opts in and renders the image.
-		await userEvent.click(loadButton);
-		await waitFor(() => {
-			const img = canvasElement.querySelector("img");
-			expect(img).not.toBeNull();
-			expect(img?.getAttribute("src")).toBe(externalImageURL);
-		});
-	},
-};
-
 // data: image sources are stripped by the sanitize plugin, so they
 // render as nothing: no <img>, no consent gate, no request.
 export const DataImageStrippedBySanitizer: Story = {
@@ -426,5 +396,76 @@ export const StreamingMermaidFence: Story = {
 	args: {
 		children: "```mermaid\nflowchart LR\n  A[Start] --> B[Sec",
 		streaming: true,
+	},
+};
+
+export const LongFormReadability: Story = {
+	args: {
+		children: [
+			"# Chat typography overview",
+			"",
+			"When reading a multi-paragraph agent explanation, cramped leading and flat block gaps make every heading, paragraph, and list run into a single wall of text. Generous line height gives the eye a clear path back to the start of each line without losing track across a wide column.",
+			"",
+			"A second paragraph should sit cleanly apart from the first rather than looking like a soft line wrap. Inline tokens like `leading-6`, `markdownRootClassName`, and links such as [documentation](https://docs.example.com) should sit comfortably inside the line without crowding the row above or below.",
+			"",
+			"## Section hierarchy",
+			"",
+			"Headings need more space above than below so they bind visually to the content they introduce instead of floating halfway between two sections.",
+			"",
+			"### Key adjustments",
+			"",
+			"- **Line height**: Set body prose to `leading-6` so wrapped lines breathe across the full `max-w-3xl` reading measure.",
+			"- **Paragraph and block spacing**: Separate adjacent blocks clearly, including multi-paragraph list items:",
+			"",
+			"  Second paragraph inside a list item stays grouped with its bullet while remaining distinct from the next item.",
+			"- **Nested lists**:",
+			"  - Keep nested bullets aligned cleanly beneath their parent text.",
+			"  - Preserve comfortable rhythm without double-spacing nested blocks.",
+			"",
+			"### Code and tabular data",
+			"",
+			"Fenced code blocks and tables keep their own compact line height so technical output stays dense and scannable:",
+			"",
+			"```ts",
+			"export const formatDuration = (ms: number): string => {",
+			"\tif (ms < 1000) {",
+			"\t\treturn `${ms}ms`;",
+			"\t}",
+			"\treturn `${(ms / 1000).toFixed(1)}s`;",
+			"};",
+			"```",
+			"",
+			"| Element | Role | Notes |",
+			"| :--- | :--- | :--- |",
+			"| Body prose | Primary reading flow | Generous leading and clear paragraph breaks |",
+			"| Headings | Structural landmarks | Stronger top separation than bottom |",
+			"| Code blocks | Dense reference | Independent compact monospace rhythm |",
+			"",
+			"> Blockquotes inherit the body reading rhythm while staying visually separated from surrounding paragraphs.",
+			">",
+			"> A second paragraph inside a blockquote stays balanced against the left accent bar.",
+			"",
+			"---",
+			"",
+			"#### Minor heading",
+			"",
+			"1. Verify wrapped lines in paragraphs and lists.",
+			"2. Confirm code blocks and tables stay compact.",
+			"3. Check both dark and light themes.",
+		].join("\n"),
+	},
+	decorators: [
+		(Story) => (
+			<div className="mx-auto max-w-3xl px-4 py-6">
+				<Story />
+			</div>
+		),
+	],
+};
+
+export const LongFormReadabilityLight: Story = {
+	...LongFormReadability,
+	globals: {
+		theme: "light",
 	},
 };

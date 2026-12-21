@@ -3,6 +3,8 @@ package usershell
 import (
 	"os"
 	"os/user"
+	"runtime"
+	"strings"
 
 	"github.com/spf13/afero"
 	"golang.org/x/xerrors"
@@ -39,6 +41,28 @@ func ResolveWorkingDirectory(fs afero.Fs, ei EnvInfoer, dir string) (string, err
 		}
 	}
 	return ei.HomeDir()
+}
+
+// ExpandEnv replaces ${var} or $var in s using the environment reported by ei.
+// A nil ei defaults to SystemEnvInfo{}. When a key appears more than once, the
+// last entry wins. On Windows key comparison is case-insensitive.
+func ExpandEnv(ei EnvInfoer, s string) string {
+	if ei == nil {
+		ei = SystemEnvInfo{}
+	}
+	environ := ei.Environ()
+	return os.Expand(s, func(key string) string {
+		for i := len(environ) - 1; i >= 0; i-- {
+			k, v, ok := strings.Cut(environ[i], "=")
+			if !ok {
+				continue
+			}
+			if k == key || (runtime.GOOS == "windows" && strings.EqualFold(k, key)) {
+				return v
+			}
+		}
+		return ""
+	})
 }
 
 // EnvInfoer encapsulates external information about the environment.

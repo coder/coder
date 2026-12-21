@@ -212,6 +212,12 @@ sql:
               import: "github.com/shopspring/decimal"
               type: "NullDecimal"
               package: "decimal"
+          - column: "workspace_builds.deadline_sources"
+            go_type:
+              type: "WorkspaceBuildDeadlineSources"
+          - column: "workspace_build_with_user.deadline_sources"
+            go_type:
+              type: "WorkspaceBuildDeadlineSources"
         rename:
           connection_log_method_ssh: ConnectionLogMethodSSH
           connection_log_method_reconnecting_pty: ConnectionLogMethodReconnectingPTY
@@ -270,6 +276,7 @@ sql:
           acl_enabled: ACLEnabled
           troubleshooting_url: TroubleshootingURL
           default_ttl: DefaultTTL
+          ttl: TTL
           motd_file: MOTDFile
           uuid: UUID
           failure_ttl: FailureTTL
@@ -322,6 +329,7 @@ sql:
           mcp_server_ids: MCPServerIDs
           chat_automation_mcp_subscription: ChatAutomationMCPSubscription
           disabled_skill_ids: DisabledSkillIDs
+          favorite_model_ids: FavoriteModelIDs
           max_file_links: MaxFileLinks
           icon_url: IconURL
           oauth2_client_id: OAuth2ClientID

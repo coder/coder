@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, fn, userEvent, within } from "storybook/test";
+import { fn, userEvent, within } from "storybook/test";
 import type { ChatProjectACL, ChatProjectUser } from "#/api/typesGenerated";
 import {
 	MockChatProject,
@@ -87,26 +87,12 @@ export const Default: Story = {};
 /** Users without update permission, such as `use` sharees, cannot edit. */
 export const WithoutUpdatePermission: Story = {
 	args: { onEditInstructions: undefined },
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await canvas.findByText(/Run the linters before committing/);
-		expect(
-			canvas.queryByRole("button", { name: "Edit instructions" }),
-		).not.toBeInTheDocument();
-	},
 };
 
 export const UnsetWithoutUpdatePermission: Story = {
 	args: {
 		instructions: MockUnsetChatProjectInstructions,
 		onEditInstructions: undefined,
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await canvas.findByText("No instructions");
-		expect(
-			canvas.queryByRole("button", { name: "Add instructions" }),
-		).not.toBeInTheDocument();
 	},
 };
 

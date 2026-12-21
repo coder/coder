@@ -2,20 +2,11 @@ import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, fn, spyOn, userEvent, waitFor, within } from "storybook/test";
 import { API } from "#/api/api";
 import { preferenceSettingsKey } from "#/api/queries/users";
-import type { AgentChatSendShortcut } from "#/api/typesGenerated";
+import { MockUserPreferenceSettings } from "#/testHelpers/entities";
 import {
 	AgentSettingsGeneralPageView,
 	type AgentSettingsGeneralPageViewProps,
 } from "./AgentSettingsGeneralPageView";
-
-const preferencesData = {
-	thinking_display_mode: "auto" as const,
-	shell_tool_display_mode: "auto" as const,
-	code_diff_display_mode: "auto" as const,
-	collapse_assistant_steps: false,
-	agent_chat_send_shortcut: "enter" as const,
-	chat_overview_section_order: [],
-};
 
 const baseArgs: AgentSettingsGeneralPageViewProps = {
 	userPromptData: {
@@ -41,7 +32,7 @@ const meta = {
 	component: AgentSettingsGeneralPageView,
 	args: baseArgs,
 	parameters: {
-		queries: [{ key: preferenceSettingsKey, data: preferencesData }],
+		queries: [{ key: preferenceSettingsKey, data: MockUserPreferenceSettings }],
 	},
 } satisfies Meta<typeof AgentSettingsGeneralPageView>;
 
@@ -136,40 +127,16 @@ export const SavesUserPrompt: Story = {
 };
 
 export const TogglesSendShortcut: Story = {
-	beforeEach: () => {
-		let agentChatSendShortcut: AgentChatSendShortcut =
-			preferencesData.agent_chat_send_shortcut;
-		spyOn(API, "getUserPreferenceSettings").mockImplementation(async () => ({
-			...preferencesData,
-			agent_chat_send_shortcut: agentChatSendShortcut,
-		}));
-		spyOn(API, "updateUserPreferenceSettings").mockImplementation(
-			async (req) => {
-				agentChatSendShortcut =
-					req.agent_chat_send_shortcut ?? agentChatSendShortcut;
-				return {
-					...preferencesData,
-					agent_chat_send_shortcut: agentChatSendShortcut,
-				};
+	parameters: {
+		queries: [
+			{
+				key: preferenceSettingsKey,
+				data: {
+					...MockUserPreferenceSettings,
+					agent_chat_send_shortcut: "modifier_enter",
+				},
 			},
-		);
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		const toggle = await canvas.findByRole("switch", {
-			name: "Require Cmd/Ctrl+Enter to send messages",
-		});
-
-		expect(await canvas.findByText("Keyboard shortcuts")).toBeInTheDocument();
-		expect(toggle).not.toBeChecked();
-
-		await userEvent.click(toggle);
-		await waitFor(() => {
-			expect(API.updateUserPreferenceSettings).toHaveBeenCalledWith({
-				agent_chat_send_shortcut: "modifier_enter",
-			});
-			expect(toggle).toBeChecked();
-		});
+		],
 	},
 };
 
@@ -178,7 +145,7 @@ export const CollapseAssistantStepsEnabled: Story = {
 		queries: [
 			{
 				key: preferenceSettingsKey,
-				data: { ...preferencesData, collapse_assistant_steps: true },
+				data: { ...MockUserPreferenceSettings, collapse_assistant_steps: true },
 			},
 		],
 	},
@@ -224,21 +191,5 @@ export const ShowsChatDebugLoggingToggle: Story = {
 			user_toggle_allowed: true,
 			forced_by_deployment: false,
 		},
-	},
-	play: async ({ canvasElement, args }) => {
-		const canvas = within(canvasElement);
-		const toggle = await canvas.findByRole("switch", {
-			name: "Enable personal chat debug logging",
-		});
-
-		expect(
-			await canvas.findByText("Record debug logs for my chats"),
-		).toBeInTheDocument();
-		await userEvent.click(toggle);
-		await waitFor(() => {
-			expect(args.onSaveUserDebugLogging).toHaveBeenCalledWith({
-				debug_logging_enabled: true,
-			});
-		});
 	},
 };

@@ -4,6 +4,7 @@ import { planModeFieldsForCreateMessage } from "#/api/queries/chats";
 import type * as TypesGen from "#/api/typesGenerated";
 import { toast } from "#/components/Toaster/toast";
 import type { ModelSelectorOption } from "#/modules/aiModels/ModelSelector";
+import type { useMessageScrollerContext } from "#/vendor/message-scroller";
 import { BuiltInCommandPendingError } from "../../hooks/useConversationEditingState";
 import {
 	buildAttachmentMediaTypes,
@@ -28,6 +29,7 @@ import {
 	selectMessagesByID,
 	selectQueuedMessages,
 } from "./chatStore";
+import { getDisplayMessageKey, queuedPromptKey } from "./messageHelpers";
 import { buildPendingContent } from "./pendingContent";
 import type { EditingTarget } from "./types";
 
@@ -64,12 +66,12 @@ export type SubmitChatTurnParams = {
 		queuedMessageId: number,
 		req: TypesGen.EditChatQueuedMessageRequest,
 	) => Promise<unknown>;
+	preparePin: ReturnType<typeof useMessageScrollerContext>["preparePin"];
 	sendMessage: (
 		req: CreateChatMessageRequestWithClearablePlanMode,
 	) => Promise<TypesGen.CreateChatMessageResponse>;
 	onRequestError: (error: unknown) => void;
 	invalidateChat: (chatId: string) => void;
-	scrollToEnd: (options: { behavior: "smooth" }) => void;
 	setCachedChatPlanMode: (
 		chatId: string,
 		planMode?: TypesGen.ChatPlanMode,
@@ -156,31 +158,17 @@ const findBuiltInChatCommand = (
 
 const runBuiltInChatCommand = async ({
 	command,
-	store,
-	agentId,
-	clearChatErrorReason,
 	compact,
 	clearChatContext,
 }: {
 	command: (typeof CHAT_SLASH_COMMANDS)[number];
-	store: ChatStore;
-	agentId: string;
-	clearChatErrorReason: (chatId: string) => void;
 	compact: () => Promise<unknown>;
 	clearChatContext: () => Promise<unknown>;
 }): Promise<void> => {
 	switch (command.name) {
-		case COMPACT_SLASH_COMMAND.name: {
-			clearChatErrorReason(agentId);
-			store.clearClientError();
-			try {
-				await compact();
-			} catch (error) {
-				toast.error(getErrorMessage(error, "Failed to compact chat."));
-				throw error;
-			}
+		case COMPACT_SLASH_COMMAND.name:
+			await compact();
 			return;
-		}
 		case CLEAR_SLASH_COMMAND.name:
 			try {
 				await clearChatContext();
@@ -188,6 +176,30 @@ const runBuiltInChatCommand = async ({
 				toast.error(getErrorMessage(error, "Failed to clear chat."));
 				throw error;
 			}
+	}
+};
+
+// A correction may not appear in the transcript until delivery. An explicit
+// after-turn send should never pull the reader out of history.
+const sendAndPin = async (
+	{
+		preparePin,
+		sendMessage,
+	}: Pick<SubmitChatTurnParams, "preparePin" | "sendMessage">,
+	request: CreateChatMessageRequestWithClearablePlanMode,
+) => {
+	const finishPin =
+		request.busy_behavior === "queue" ? undefined : preparePin();
+	let key: string | undefined;
+	try {
+		const { queued_message, message } = await sendMessage(request);
+		if (queued_message) {
+			key = queuedPromptKey(queued_message.id);
+		} else if (message) {
+			key = getDisplayMessageKey({ message });
+		}
+	} finally {
+		finishPin?.(key);
 	}
 };
 
@@ -221,15 +233,11 @@ export async function submitChatTurn(
 		mcpServerIds,
 		editMessage,
 		saveQueuedMessage,
-		sendMessage,
 		onRequestError,
 		invalidateChat,
-		scrollToEnd,
 		setCachedChatPlanMode,
 	} = params;
 
-	// A failed send or edit removes what its pending action showed at the
-	// click, so the transcript scrolls to the end, where the latest state is.
 	const runTurnRequest = async (
 		action: PendingAction,
 		request: () => Promise<unknown>,
@@ -239,7 +247,6 @@ export async function submitChatTurn(
 		try {
 			await store.runPendingAction(action, request);
 		} catch (error) {
-			scrollToEnd({ behavior: "smooth" });
 			onRequestError(error);
 			invalidateChat(agentId);
 			throw error;
@@ -275,9 +282,6 @@ export async function submitChatTurn(
 	if (builtInCommandResolution === "available" && builtInCommand) {
 		await runBuiltInChatCommand({
 			command: builtInCommand,
-			store,
-			agentId,
-			clearChatErrorReason,
 			compact,
 			clearChatContext,
 		});
@@ -373,7 +377,7 @@ export async function submitChatTurn(
 			}),
 			modelConfigID: selectedModelConfigID,
 		},
-		() => sendMessage(request),
+		() => sendAndPin(params, request),
 	);
 	if (clearPlanMode) {
 		setCachedChatPlanMode(agentId, undefined);

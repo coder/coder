@@ -117,6 +117,7 @@ type AgentConn interface {
 	ListeningPorts(ctx context.Context) (codersdk.WorkspaceAgentListeningPortsResponse, error)
 	Netcheck(ctx context.Context) (healthsdk.AgentNetcheckReport, error)
 	OpenPreview(ctx context.Context, request OpenPreviewRequest) (OpenPreviewResponse, error)
+	WatchPreview(ctx context.Context, logger slog.Logger, id appurl.PreviewID) (<-chan codersdk.AppPreviewWatchEvent, io.Closer, error)
 	Ping(ctx context.Context) (time.Duration, bool, *ipnstate.PingResult, error)
 	ProcessOutput(ctx context.Context, id string, opts *ProcessOutputOptions) (ProcessOutputResponse, error)
 	PrometheusMetrics(ctx context.Context) ([]byte, error)
@@ -298,21 +299,31 @@ func (c *agentConn) ReconnectingPTY(ctx context.Context, id uuid.UUID, height, w
 	for _, o := range initOpts {
 		o(&rptyInit)
 	}
-	data, err := json.Marshal(rptyInit)
-	if err != nil {
+	if err := writePTYInit(ctx, conn, rptyInit); err != nil {
 		_ = conn.Close()
 		return nil, err
+	}
+	return conn, nil
+}
+
+func writePTYInit(ctx context.Context, conn net.Conn, init AgentReconnectingPTYInit) error {
+	data, err := json.Marshal(init)
+	if err != nil {
+		return err
 	}
 	data = append(make([]byte, 2), data...)
 	// #nosec G115 - Safe conversion as the data length is expected to be within uint16 range for PTY initialization
 	binary.LittleEndian.PutUint16(data, uint16(len(data)-2))
 
+	// An upgraded connection does not implement write deadlines. Close it
+	// to interrupt a stalled init write, but detach cancellation before
+	// returning the established session to the caller.
+	stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
 	_, err = conn.Write(data)
-	if err != nil {
-		_ = conn.Close()
-		return nil, err
+	if !stop() {
+		return ctx.Err()
 	}
-	return conn, nil
+	return err
 }
 
 // SSH pipes the SSH protocol over the returned gonet.TCPConn.
@@ -1567,6 +1578,35 @@ func (c *agentConn) OpenPreview(ctx context.Context, req OpenPreviewRequest) (Op
 	}
 	var resp OpenPreviewResponse
 	return resp, decodeAgentJSON(res, &resp)
+}
+
+// WatchPreview opens a WebSocket to the agent's preview file watcher and
+// streams change events. The first event carries the current revision. ctx
+// bounds only the dial; callers must close the returned io.Closer to stop the
+// stream and release the agent watcher.
+func (c *agentConn) WatchPreview(ctx context.Context, logger slog.Logger, id appurl.PreviewID) (<-chan codersdk.AppPreviewWatchEvent, io.Closer, error) {
+	ctx, span := tracing.StartSpan(ctx)
+	defer span.End()
+
+	host := net.JoinHostPort(c.agentAddress().String(), strconv.Itoa(AgentHTTPAPIServerPort))
+	url := fmt.Sprintf("http://%s/api/v0/previews/watch/%s", host, id)
+
+	conn, res, err := websocket.Dial(ctx, url, &websocket.DialOptions{
+		HTTPClient:      c.apiClient(ctx),
+		CompressionMode: websocket.CompressionNoContextTakeover,
+	})
+	if err != nil {
+		if res == nil {
+			return nil, nil, err
+		}
+		return nil, nil, readAgentError(res)
+	}
+	if res != nil && res.Body != nil {
+		defer res.Body.Close()
+	}
+
+	d := wsjson.NewDecoder[codersdk.AppPreviewWatchEvent](conn, websocket.MessageText, logger)
+	return d.Chan(), d, nil
 }
 
 // StartProcess starts a new process on the workspace agent.

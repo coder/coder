@@ -60,6 +60,22 @@ if (.google.models | has("gemini-4-argon") | not) then
     )
   end
 
+# claude-mythos-5-2: same situation as claude-mythos-5. Anthropic prices it
+# identically to claude-fable-5-2, so inject it as a copy with its own id and
+# display name.
+# Ref: https://platform.claude.com/docs/en/about-claude/pricing#model-pricing
+| if (.anthropic.models | has("claude-fable-5-2") | not) then
+    error("overrides.jq: claude-fable-5-2 gone from upstream; the claude-mythos-5-2 copy has no source")
+  elif (.anthropic.models | has("claude-mythos-5-2")) then
+    error("overrides.jq: claude-mythos-5-2 now present upstream; drop the injection")
+  else
+    .anthropic.models."claude-mythos-5-2" = (
+      .anthropic.models."claude-fable-5-2"
+      | .id = "claude-mythos-5-2"
+      | .name = "Claude Mythos 5.2"
+    )
+  end
+
 # Copilot does not charge for background utility calls using GPT-4o mini,
 # GPT-4o, or GPT-4.1, so record zero prices for these models.
 # Ref: https://docs.github.com/en/copilot/concepts/models/utility-models#list-of-utility-models

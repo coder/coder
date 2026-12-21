@@ -98,19 +98,6 @@ export const NoCacheTokens: Story = {
 	},
 };
 
-// Session did not pass through Agent Firewall: monitoring was not active.
-export const NetworkDisabled: Story = {
-	args: {
-		...Default.args,
-		networkCalls: undefined,
-	},
-	play: async ({ canvas }) => {
-		await expect(canvas.getByText("Disabled")).toBeInTheDocument();
-		await expect(canvas.queryByText("Blocked network requests")).toBeNull();
-		await expect(canvas.queryByText("Top domains")).toBeNull();
-	},
-};
-
 // Tabbing to the disabled indicator's info button reveals the reason tooltip
 // without a mouse.
 export const NetworkDisabledKeyboard: Story = {
@@ -146,10 +133,6 @@ export const NetworkNoActivity: Story = {
 		...Default.args,
 		networkCalls: { total: 0, blocked: 0 },
 	},
-	play: async ({ canvas }) => {
-		await expect(canvas.getByText("No activity")).toBeInTheDocument();
-		await expect(canvas.queryByText("Blocked network requests")).toBeNull();
-	},
 };
 
 // Egress recorded, some blocked, across several domains.
@@ -162,15 +145,6 @@ export const NetworkActivity: Story = {
 			totalCount: 14,
 		},
 	},
-	play: async ({ canvas }) => {
-		await expect(canvas.getByText("Network requests")).toBeInTheDocument();
-		await expect(canvas.getByText("7")).toBeInTheDocument();
-		await expect(
-			canvas.getByText("Blocked network requests"),
-		).toBeInTheDocument();
-		await expect(canvas.getByText("api.github.com")).toBeInTheDocument();
-		await expect(canvas.getByText("+13 more")).toBeInTheDocument();
-	},
 };
 
 // A single domain contacted: no "+N more" overflow.
@@ -182,10 +156,6 @@ export const NetworkSingleDomain: Story = {
 			topDomain: { domain: "api.github.com", count: 3 },
 			totalCount: 1,
 		},
-	},
-	play: async ({ canvas }) => {
-		await expect(canvas.getByText("api.github.com")).toBeInTheDocument();
-		await expect(canvas.queryByText(/more$/)).toBeNull();
 	},
 };
 

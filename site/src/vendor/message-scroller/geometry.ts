@@ -29,9 +29,11 @@ function getMessageScrollerScrollable({
   }
 
   const contentBottom = getContentBottom({ content, spacer, viewport })
+  // LOCAL CHANGE: scrolling through the reserved peek does not hide history.
+  const startMargin = readCssPixel(window.getComputedStyle(content).marginBlockStart)
 
   return {
-    start: viewport.scrollTop > scrollEdgeThreshold,
+    start: viewport.scrollTop > startMargin + scrollEdgeThreshold,
     end:
       contentBottom - viewport.scrollTop - viewport.clientHeight >
       scrollEdgeThreshold,
@@ -119,52 +121,19 @@ function getMessageScrollerItems(
   )
 }
 
-function getNewScrollAnchor(items: HTMLElement[], previousItemCount: number) {
-  for (let index = previousItemCount; index < items.length; index++) {
-    const item = items[index]
-
-    if (item?.dataset.scrollAnchor === "true") {
-      return item
-    }
-  }
-
-  return null
-}
-
-function getUnanchoredScrollAnchor(
+/** LOCAL CHANGE: returns unhandled anchors in row order and marks them handled. */
+function collectNewScrollAnchors(
   items: HTMLElement[],
-  handledAnchors: { has(element: HTMLElement): boolean }
+  handledAnchors: WeakSet<HTMLElement>
 ) {
+  const anchors: HTMLElement[] = []
   for (const item of items) {
     if (item.dataset.scrollAnchor === "true" && !handledAnchors.has(item)) {
-      return item
+      handledAnchors.add(item)
+      anchors.push(item)
     }
   }
-
-  return null
-}
-
-function hasMultipleNewScrollAnchors(
-  items: HTMLElement[],
-  previousItemCount: number
-) {
-  let count = 0
-
-  for (let index = previousItemCount; index < items.length; index++) {
-    const item = items[index]
-
-    if (item?.dataset.scrollAnchor !== "true") {
-      continue
-    }
-
-    count += 1
-
-    if (count > 1) {
-      return true
-    }
-  }
-
-  return false
+  return anchors
 }
 
 function getLastScrollAnchor(items: HTMLElement[]) {
@@ -328,6 +297,11 @@ function getMaxScrollTop(viewport: HTMLElement) {
   return Math.max(0, viewport.scrollHeight - viewport.clientHeight)
 }
 
+/** LOCAL CHANGE: tests the physical end, including the tail spacer. */
+function isAtScrollEnd(viewport: HTMLElement, threshold = SCROLL_POSITION_EPSILON) {
+  return getMaxScrollTop(viewport) - viewport.scrollTop <= threshold
+}
+
 function getBlockPadding(element: HTMLElement) {
   const style = window.getComputedStyle(element)
 
@@ -372,6 +346,7 @@ function readCssPixel(value: string | undefined) {
 }
 
 export {
+  collectNewScrollAnchors, // LOCAL CHANGE
   getContentBlockPadding,
   getContentBottom,
   getElementScrollTop,
@@ -381,11 +356,9 @@ export {
   getFlexGap,
   getLastScrollAnchor,
   getMaxScrollTop,
+  isAtScrollEnd, // LOCAL CHANGE
   getMessageScrollerItems,
   getMessageScrollerScrollable,
   getMessageScrollerVisibilityState,
-  getNewScrollAnchor,
   getTailSpacerHeight,
-  getUnanchoredScrollAnchor,
-  hasMultipleNewScrollAnchors,
 }

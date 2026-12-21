@@ -9,7 +9,11 @@ import {
 } from "#/modules/apps/apps";
 import { findWorkspaceAppWithAgent } from "#/modules/apps/workspaceApps";
 import { canShowPortForwarding } from "#/modules/resources/usePortsData";
-import { findWorkspaceAgent, getMatchingAgentOrFirst } from "#/utils/workspace";
+import {
+	findWorkspaceAgent,
+	getMatchingAgentOrFirst,
+	getWorkspaceAgents,
+} from "#/utils/workspace";
 
 /**
  * Built-in panels that the user shows or hides from the add-tab dropdown.
@@ -80,6 +84,54 @@ export type NewPreviewTab = Omit<
 	Extract<UserRightPanelTab, { kind: "preview" }>,
 	"id"
 >;
+
+/** Keeps tab identity, selection and frame reloads consistent across batched opens. */
+export type RightPanelTabState = {
+	userRightPanelTabs: UserRightPanelTab[];
+	sidebarTabId: string | null;
+	/** Not persisted: each frame mounts fresh on page load. */
+	previewReloadCounts: Record<string, number>;
+};
+
+/** Whether to select the opened tab or leave it in the background. */
+export type OpenTabOptions = { activate: boolean };
+
+/**
+ * Replaces and reloads a matching tab to show the latest preview. A background
+ * open leaves the selected tab unchanged so it doesn't interrupt the user.
+ */
+export function openPreviewTab(
+	state: RightPanelTabState,
+	preview: Extract<UserRightPanelTab, { kind: "preview" }>,
+	{ activate }: OpenTabOptions,
+): RightPanelTabState {
+	const existing = state.userRightPanelTabs.find(
+		(tab) =>
+			tab.kind === "preview" &&
+			tab.workspaceId === preview.workspaceId &&
+			tab.agentName === preview.agentName &&
+			tab.slug === preview.slug &&
+			tab.urlPath === preview.urlPath,
+	);
+	if (!activate && existing?.id === state.sidebarTabId) {
+		return state;
+	}
+	const id = existing?.id ?? preview.id;
+	return {
+		sidebarTabId: activate ? id : state.sidebarTabId,
+		userRightPanelTabs: existing
+			? state.userRightPanelTabs.map((tab) =>
+					tab.id === id ? { ...preview, id } : tab,
+				)
+			: [...state.userRightPanelTabs, preview],
+		previewReloadCounts: existing
+			? {
+					...state.previewReloadCounts,
+					[id]: (state.previewReloadCounts[id] ?? 0) + 1,
+				}
+			: state.previewReloadCounts,
+	};
+}
 
 type ValidateUserRightPanelTabsOptions = {
 	workspace: Workspace | undefined;
@@ -163,10 +215,12 @@ export function validateUserRightPanelTabs(
 		}
 
 		if (tab.kind === "preview") {
+			const hasAgents = getWorkspaceAgents(workspace).length > 0;
 			return (
 				openPreviewEnabled &&
 				tab.workspaceId === workspace.id &&
-				getMatchingAgentOrFirst(workspace, tab.agentName) !== undefined
+				(!hasAgents ||
+					getMatchingAgentOrFirst(workspace, tab.agentName) !== undefined)
 			);
 		}
 
