@@ -855,6 +855,9 @@ type sqlcQuerier interface {
 	GetMCPServerConfigByIDForUpdate(ctx context.Context, id uuid.UUID) (MCPServerConfig, error)
 	GetMCPServerConfigByOrganizationAndSlug(ctx context.Context, arg GetMCPServerConfigByOrganizationAndSlugParams) (MCPServerConfig, error)
 	GetMCPServerConfigsByOrganization(ctx context.Context, organizationID uuid.UUID) ([]MCPServerConfig, error)
+	// GetMCPServerProducerWorkspaceEventsAfter for events about chats. dbauthz
+	// injects the chat read filter, and a removed chat hides its events.
+	GetMCPServerProducerChatEventsAfter(ctx context.Context, arg GetMCPServerProducerChatEventsAfterParams) ([]GetMCPServerProducerChatEventsAfterRow, error)
 	// Rows after the cursor whose writing transaction is older than every
 	// transaction still in progress. A row of a transaction that is still open
 	// waits for the next read instead of being skipped.

@@ -4955,6 +4955,16 @@ func (q *querier) GetMCPServerConfigsByOrganization(ctx context.Context, organiz
 	return q.db.GetAuthorizedMCPServerConfigs(ctx, organizationID, prepared)
 }
 
+// GetMCPServerProducerChatEventsAfter returns only the events whose chat the
+// caller can read, with the chat read filter in SQL.
+func (q *querier) GetMCPServerProducerChatEventsAfter(ctx context.Context, arg database.GetMCPServerProducerChatEventsAfterParams) ([]database.GetMCPServerProducerChatEventsAfterRow, error) {
+	prep, err := prepareSQLFilter(ctx, q.auth, policy.ActionRead, rbac.ResourceChat.Type)
+	if err != nil {
+		return nil, xerrors.Errorf("(dev error) prepare sql filter: %w", err)
+	}
+	return q.db.GetAuthorizedMCPServerProducerChatEventsAfter(ctx, arg, prep)
+}
+
 // The outbox is read as the system. Callers authorize each event against the
 // resource it names.
 func (q *querier) GetMCPServerProducerEventsAfter(ctx context.Context, arg database.GetMCPServerProducerEventsAfterParams) ([]database.MCPServerProducerEvent, error) {
@@ -10791,6 +10801,10 @@ func (q *querier) GetAuthorizedMCPServerConfigs(ctx context.Context, organizatio
 
 func (q *querier) GetAuthorizedOrganizationSkillMetadata(ctx context.Context, organizationID uuid.UUID, prepared rbac.PreparedAuthorized) ([]database.ListOrganizationSkillMetadataByOrganizationIDRow, error) {
 	return q.db.GetAuthorizedOrganizationSkillMetadata(ctx, organizationID, prepared)
+}
+
+func (q *querier) GetAuthorizedMCPServerProducerChatEventsAfter(ctx context.Context, arg database.GetMCPServerProducerChatEventsAfterParams, _ rbac.PreparedAuthorized) ([]database.GetMCPServerProducerChatEventsAfterRow, error) {
+	return q.GetMCPServerProducerChatEventsAfter(ctx, arg)
 }
 
 func (q *querier) GetAuthorizedMCPServerProducerWorkspaceEventsAfter(ctx context.Context, arg database.GetMCPServerProducerWorkspaceEventsAfterParams, _ rbac.PreparedAuthorized) ([]database.GetMCPServerProducerWorkspaceEventsAfterRow, error) {

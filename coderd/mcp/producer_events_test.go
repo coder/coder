@@ -16,6 +16,7 @@ import (
 	"cdr.dev/slog/v3/sloggers/slogtest"
 	"github.com/coder/coder/v2/coderd/coderdtest"
 	"github.com/coder/coder/v2/coderd/database"
+	"github.com/coder/coder/v2/coderd/database/dbauthz"
 	"github.com/coder/coder/v2/coderd/database/dbfake"
 	"github.com/coder/coder/v2/coderd/database/dbtestutil"
 	mcpserver "github.com/coder/coder/v2/coderd/mcp"
@@ -81,7 +82,7 @@ func TestMCPHTTP_ProducerEvents_List(t *testing.T) {
 		for _, et := range types {
 			names = append(names, et.Name)
 		}
-		require.Equal(t, []string{mcpserver.EventWorkspaceBuildCompleted}, names)
+		require.Equal(t, []string{mcpserver.EventWorkspaceBuildCompleted, mcpserver.EventChatStatusChanged}, names)
 	})
 
 	t.Run("ChatGPTToolset", func(t *testing.T) {
@@ -489,4 +490,125 @@ func TestMCPHTTP_ProducerEvents_BuildCompleted(t *testing.T) {
 	data := buildCompletedData(t, events[0])
 	require.Equal(t, stopBuild.ID, data.BuildID)
 	require.Equal(t, string(codersdk.WorkspaceTransitionStop), data.Transition)
+}
+
+func TestMCPHTTP_ProducerEvents_ChatStatus(t *testing.T) {
+	t.Parallel()
+	client, closer, api := coderdtest.NewWithAPI(t, &coderdtest.Options{DeploymentValues: producerEventsDeploymentValues(t)})
+	t.Cleanup(func() { _ = closer.Close() })
+	owner := coderdtest.CreateFirstUser(t, client)
+	memberClient, _ := coderdtest.CreateAnotherUser(t, client, owner.OrganizationID)
+	ctx := testutil.Context(t, testutil.WaitSuperLong)
+	_ = coderdtest.CreateOpenAICompatChatModel(t, codersdk.NewExperimentalClient(client), "")
+
+	session := connectEvents(ctx, t, api.AccessURL.String()+mcpserver.MCPEndpoint, memberClient.SessionToken())
+	start, err := session.Poll(ctx, mcpclient.PollParams{Name: mcpserver.EventChatStatusChanged})
+	require.NoError(t, err)
+
+	// Chats are created through the API, so chatd's status writes record
+	// the events.
+	createChat := func(c *codersdk.Client) codersdk.Chat {
+		t.Helper()
+		chat, err := codersdk.NewExperimentalClient(c).CreateChat(ctx, codersdk.CreateChatRequest{
+			OrganizationID: owner.OrganizationID,
+			Content:        []codersdk.ChatInputPart{{Type: codersdk.ChatInputPartTypeText, Text: "hello"}},
+		})
+		require.NoError(t, err)
+		return chat
+	}
+	ownerChat := createChat(client)
+	memberChat := createChat(memberClient)
+
+	// The owner's chat was created first, so its events come first. The
+	// member cannot read it, so every event is about the member's chat.
+	var events []mcpclient.EventOccurrence
+	cursor := start.Cursor
+	testutil.Eventually(ctx, t, func(context.Context) bool {
+		res, err := session.Poll(ctx, mcpclient.PollParams{Name: mcpserver.EventChatStatusChanged, Cursor: cursor})
+		require.NoError(t, err)
+		events = append(events, res.Events...)
+		cursor = res.Cursor
+		return len(events) >= 1
+	}, testutil.IntervalFast)
+	for _, e := range events {
+		var data mcpserver.ChatStatusChangedData
+		require.NoError(t, json.Unmarshal(e.Data, &data))
+		require.Equal(t, memberChat.ID, data.ChatID)
+		require.True(t, database.ChatStatus(data.Status).Valid(), "status %q", data.Status)
+	}
+
+	// The owner's chat committed its events before the member's chat was
+	// created, so they are in the outbox below the cursor the member
+	// reached: the read filter hid them.
+	//nolint:gocritic // The test reads the outbox directly.
+	rows, err := api.Database.GetMCPServerProducerEventsAfter(dbauthz.AsSystemRestricted(ctx), database.GetMCPServerProducerEventsAfterParams{
+		EventType:    mcpserver.EventChatStatusChanged,
+		CreatedAfter: time.Now().Add(-time.Hour),
+		LimitCount:   100,
+	})
+	require.NoError(t, err)
+	var ownerRows int
+	for _, row := range rows {
+		if row.ResourceID == ownerChat.ID {
+			ownerRows++
+		}
+	}
+	require.Positive(t, ownerRows, "the owner's chat recorded events")
+}
+
+// TestMCPHTTP_ProducerEvents_ExperimentOff checks that no producer writes
+// to the outbox while the experiment is off.
+func TestMCPHTTP_ProducerEvents_ExperimentOff(t *testing.T) {
+	t.Parallel()
+	db, ps, sqlDB := dbtestutil.NewDBWithSQLDB(t)
+	client, closeDaemon := coderdtest.NewWithProvisionerCloser(t, &coderdtest.Options{
+		Database:                 db,
+		Pubsub:                   ps,
+		IncludeProvisionerDaemon: true,
+	})
+	t.Cleanup(func() { _ = closeDaemon.Close() })
+	owner := coderdtest.CreateFirstUser(t, client)
+	ctx := testutil.Context(t, testutil.WaitSuperLong)
+
+	t.Log("Step: a chat is created, which sets its status")
+	_ = coderdtest.CreateOpenAICompatChatModel(t, codersdk.NewExperimentalClient(client), "")
+	_, err := codersdk.NewExperimentalClient(client).CreateChat(ctx, codersdk.CreateChatRequest{
+		OrganizationID: owner.OrganizationID,
+		Content:        []codersdk.ChatInputPart{{Type: codersdk.ChatInputPartTypeText, Text: "hello"}},
+	})
+	require.NoError(t, err)
+
+	t.Log("Step: a build succeeds and a build fails")
+	version := coderdtest.CreateTemplateVersion(t, client, owner.OrganizationID, nil)
+	coderdtest.AwaitTemplateVersionJobCompleted(t, client, version.ID)
+	template := coderdtest.CreateTemplate(t, client, owner.OrganizationID, version.ID)
+	okWS := coderdtest.CreateWorkspace(t, client, template.ID)
+	coderdtest.AwaitWorkspaceBuildJobCompleted(t, client, okWS.LatestBuild.ID)
+	failVersion := coderdtest.CreateTemplateVersion(t, client, owner.OrganizationID, &echo.Responses{
+		Parse:          echo.ParseComplete,
+		ProvisionInit:  echo.InitComplete,
+		ProvisionPlan:  echo.PlanComplete,
+		ProvisionApply: echo.ApplyFailed,
+		ProvisionGraph: echo.GraphComplete,
+	})
+	coderdtest.AwaitTemplateVersionJobCompleted(t, client, failVersion.ID)
+	failTemplate := coderdtest.CreateTemplate(t, client, owner.OrganizationID, failVersion.ID)
+	failWS := coderdtest.CreateWorkspace(t, client, failTemplate.ID)
+	coderdtest.AwaitWorkspaceBuildJobCompleted(t, client, failWS.LatestBuild.ID)
+
+	t.Log("Step: a build that no provisioner picked up is canceled")
+	require.NoError(t, closeDaemon.Close())
+	_, err = sqlDB.ExecContext(ctx, `DELETE FROM provisioner_daemons`)
+	require.NoError(t, err)
+	stopBuild, err := client.CreateWorkspaceBuild(ctx, okWS.ID, codersdk.CreateWorkspaceBuildRequest{Transition: codersdk.WorkspaceTransitionStop})
+	require.NoError(t, err)
+	require.NoError(t, client.CancelWorkspaceBuild(ctx, stopBuild.ID, codersdk.CancelWorkspaceBuildParams{
+		ExpectStatus: codersdk.CancelWorkspaceBuildStatusPending,
+	}))
+
+	// Each producer writes in the transaction of its change, which has
+	// committed, so a plain count sees every row.
+	var count int
+	require.NoError(t, sqlDB.QueryRowContext(ctx, `SELECT count(*) FROM mcp_server_producer_events`).Scan(&count))
+	require.Zero(t, count)
 }

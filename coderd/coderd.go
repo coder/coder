@@ -76,6 +76,7 @@ import (
 	"github.com/coder/coder/v2/coderd/httpmw/loggermw"
 	"github.com/coder/coder/v2/coderd/idpsync"
 	"github.com/coder/coder/v2/coderd/mcp"
+	"github.com/coder/coder/v2/coderd/mcp/producerevents"
 	"github.com/coder/coder/v2/coderd/metricscache"
 	"github.com/coder/coder/v2/coderd/notifications"
 	"github.com/coder/coder/v2/coderd/oauth2provider"
@@ -972,9 +973,13 @@ func New(options *Options) *API {
 					options.PrometheusRegistry,
 				)
 			}
+			chatDB := options.Database
+			if api.Experiments.Enabled(codersdk.ExperimentMCPServerProducerEvents) {
+				chatDB = producerevents.RecordChatStatusChanges(chatDB)
+			}
 			api.chatDaemon, err = chatd.New(options.Pubsub, chatd.Config{
 				Logger:                         options.Logger.Named("chatd"),
-				Database:                       options.Database,
+				Database:                       chatDB,
 				ReplicaID:                      api.ID,
 				StreamPartsDialer:              options.ChatStreamPartsDialer,
 				MaxChatsPerAcquire:             int32(maxChatsPerAcquire), //nolint:gosec // maxChatsPerAcquire is clamped to int32 range above.
