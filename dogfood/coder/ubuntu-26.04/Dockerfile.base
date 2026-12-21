@@ -240,6 +240,26 @@ RUN sudo --login --user=coder env \
 	test -x /home/linuxbrew/.linuxbrew/bin/brew && \
 	sudo --login --user=coder /bin/bash -lc '/home/linuxbrew/.linuxbrew/bin/brew --version'
 
+# Bake the Chromium build used by site/ Playwright tests so workspaces
+# do not download it on start. Playwright MCP and agent-browser use the
+# Google Chrome installed above instead. PLAYWRIGHT_VERSION must match
+# @playwright/test in site/package.json (checked by
+# scripts/check_dogfood_playwright_version.sh).
+#
+# The builds stay root-owned in /opt/ms-playwright and are not a
+# Playwright registry: the workspace templates in coder/dogfood symlink
+# each build into the default ~/.cache/ms-playwright on start. Keeping
+# the registry on the home volume means other browsers and versions
+# still persist across restarts, and registry cleanup in a workspace
+# only removes the symlinks. Node is only needed for the installer, so
+# it lives in a throwaway mise dir.
+ARG PLAYWRIGHT_VERSION=1.66.0
+RUN mise_tmp="$(mktemp --directory)" && \
+	PLAYWRIGHT_BROWSERS_PATH=/opt/ms-playwright \
+		MISE_DATA_DIR="${mise_tmp}" MISE_CACHE_DIR="${mise_tmp}/cache" mise exec node@22 -- \
+		npx --yes "playwright@${PLAYWRIGHT_VERSION}" install --with-deps chromium && \
+	rm -rf "${mise_tmp}" /root/.npm /var/lib/apt/lists/* /opt/ms-playwright/.links
+
 # Adjust OpenSSH config and drop the apt lists / cache that survived
 # the package installs above. No later step in this image needs apt.
 RUN echo "PermitUserEnvironment yes" >>/etc/ssh/sshd_config && \

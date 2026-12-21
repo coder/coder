@@ -16,7 +16,7 @@ import (
 
 	"github.com/coder/coder/v2/agent"
 	"github.com/coder/coder/v2/agent/agenttest"
-	"github.com/coder/coder/v2/agent/usershell"
+	"github.com/coder/coder/v2/agent/usershell/usershelltest"
 	"github.com/coder/coder/v2/coderd/coderdtest"
 	"github.com/coder/coder/v2/coderd/database"
 	"github.com/coder/coder/v2/coderd/database/dbauthz"
@@ -387,22 +387,13 @@ func TestCreateChatMessageWorkspaceFileWorkspaceValidation(t *testing.T) {
 	})
 }
 
-// homeDirEnvInfo pins the agent's home directory so upload tests can run
-// in parallel instead of overriding HOME for the whole process.
-type homeDirEnvInfo struct {
-	usershell.SystemEnvInfo
-	home string
-}
-
-func (e homeDirEnvInfo) HomeDir() (string, error) { return e.home, nil }
-
 // startChatUploadAgent connects a real agent with its own home directory
 // and returns that directory.
 func startChatUploadAgent(t *testing.T, client *codersdk.ExperimentalClient, workspaceBuild dbfake.WorkspaceResponse) string {
 	t.Helper()
 	home := t.TempDir()
 	_ = agenttest.New(t, client.URL, workspaceBuild.AgentToken, func(o *agent.Options) {
-		o.EnvInfo = homeDirEnvInfo{home: home}
+		o.EnvInfo = usershelltest.HomeEnvInfo(home)
 	})
 	coderdtest.NewWorkspaceAgentWaiter(t, client.Client, workspaceBuild.Workspace.ID).WaitFor(coderdtest.AgentsReady)
 	return home

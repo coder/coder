@@ -272,6 +272,14 @@ func (m queryMetricsStore) CalculateAIBridgeInterceptionsTelemetrySummary(ctx co
 	return r0, r1
 }
 
+func (m queryMetricsStore) ChargeWorkspaceBuildQuota(ctx context.Context, arg database.ChargeWorkspaceBuildQuotaParams) (database.ChargeWorkspaceBuildQuotaRow, error) {
+	start := time.Now()
+	r0, r1 := m.s.ChargeWorkspaceBuildQuota(ctx, arg)
+	m.queryLatencies.WithLabelValues("ChargeWorkspaceBuildQuota").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "ChargeWorkspaceBuildQuota").Inc()
+	return r0, r1
+}
+
 func (m queryMetricsStore) ClaimChatAutomationInboxDrains(ctx context.Context, arg database.ClaimChatAutomationInboxDrainsParams) ([]database.ChatAutomationMCPSubscription, error) {
 	start := time.Now()
 	r0, r1 := m.s.ClaimChatAutomationInboxDrains(ctx, arg)
@@ -960,14 +968,6 @@ func (m queryMetricsStore) DeleteOldWorkspaceBuildOrchestrations(ctx context.Con
 	return r0, r1
 }
 
-func (m queryMetricsStore) DeleteOrganizationAIProviderModelConfig(ctx context.Context, arg database.DeleteOrganizationAIProviderModelConfigParams) (int64, error) {
-	start := time.Now()
-	r0, r1 := m.s.DeleteOrganizationAIProviderModelConfig(ctx, arg)
-	m.queryLatencies.WithLabelValues("DeleteOrganizationAIProviderModelConfig").Observe(time.Since(start).Seconds())
-	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "DeleteOrganizationAIProviderModelConfig").Inc()
-	return r0, r1
-}
-
 func (m queryMetricsStore) DeleteOrganizationMember(ctx context.Context, arg database.DeleteOrganizationMemberParams) error {
 	start := time.Now()
 	r0 := m.s.DeleteOrganizationMember(ctx, arg)
@@ -1184,6 +1184,14 @@ func (m queryMetricsStore) EnqueueNotificationMessage(ctx context.Context, arg d
 	return r0
 }
 
+func (m queryMetricsStore) EnsureActiveAIModel(ctx context.Context, arg database.EnsureActiveAIModelParams) (database.AIModel, error) {
+	start := time.Now()
+	r0, r1 := m.s.EnsureActiveAIModel(ctx, arg)
+	m.queryLatencies.WithLabelValues("EnsureActiveAIModel").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "EnsureActiveAIModel").Inc()
+	return r0, r1
+}
+
 func (m queryMetricsStore) ExpirePrebuildsAPIKeys(ctx context.Context, now time.Time) error {
 	start := time.Now()
 	r0 := m.s.ExpirePrebuildsAPIKeys(ctx, now)
@@ -1280,6 +1288,14 @@ func (m queryMetricsStore) GetAIBridgeInterceptionLineageByToolCallID(ctx contex
 	return r0, r1
 }
 
+func (m queryMetricsStore) GetAIBridgeInterceptionOwnersByIDs(ctx context.Context, ids []uuid.UUID) ([]database.GetAIBridgeInterceptionOwnersByIDsRow, error) {
+	start := time.Now()
+	r0, r1 := m.s.GetAIBridgeInterceptionOwnersByIDs(ctx, ids)
+	m.queryLatencies.WithLabelValues("GetAIBridgeInterceptionOwnersByIDs").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "GetAIBridgeInterceptionOwnersByIDs").Inc()
+	return r0, r1
+}
+
 func (m queryMetricsStore) GetAIBridgeInterceptions(ctx context.Context) ([]database.AIBridgeInterception, error) {
 	start := time.Now()
 	r0, r1 := m.s.GetAIBridgeInterceptions(ctx)
@@ -1328,6 +1344,14 @@ func (m queryMetricsStore) GetAIGatewayKeyByHashedSecret(ctx context.Context, ha
 	return r0, r1
 }
 
+func (m queryMetricsStore) GetAIModelByID(ctx context.Context, id uuid.UUID) (database.AIModel, error) {
+	start := time.Now()
+	r0, r1 := m.s.GetAIModelByID(ctx, id)
+	m.queryLatencies.WithLabelValues("GetAIModelByID").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "GetAIModelByID").Inc()
+	return r0, r1
+}
+
 func (m queryMetricsStore) GetAIModelPriceForProvider(ctx context.Context, arg database.GetAIModelPriceForProviderParams) (database.GetAIModelPriceForProviderRow, error) {
 	start := time.Now()
 	r0, r1 := m.s.GetAIModelPriceForProvider(ctx, arg)
@@ -1341,6 +1365,14 @@ func (m queryMetricsStore) GetAIModelPrices(ctx context.Context, arg database.Ge
 	r0, r1 := m.s.GetAIModelPrices(ctx, arg)
 	m.queryLatencies.WithLabelValues("GetAIModelPrices").Observe(time.Since(start).Seconds())
 	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "GetAIModelPrices").Inc()
+	return r0, r1
+}
+
+func (m queryMetricsStore) GetAIModels(ctx context.Context, arg database.GetAIModelsParams) ([]database.GetAIModelsRow, error) {
+	start := time.Now()
+	r0, r1 := m.s.GetAIModels(ctx, arg)
+	m.queryLatencies.WithLabelValues("GetAIModels").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "GetAIModels").Inc()
 	return r0, r1
 }
 
@@ -1461,6 +1493,14 @@ func (m queryMetricsStore) GetAPIKeysLastUsedAfter(ctx context.Context, lastUsed
 	r0, r1 := m.s.GetAPIKeysLastUsedAfter(ctx, lastUsed)
 	m.queryLatencies.WithLabelValues("GetAPIKeysLastUsedAfter").Observe(time.Since(start).Seconds())
 	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "GetAPIKeysLastUsedAfter").Inc()
+	return r0, r1
+}
+
+func (m queryMetricsStore) GetActiveAIModelByKey(ctx context.Context, arg database.GetActiveAIModelByKeyParams) (database.AIModel, error) {
+	start := time.Now()
+	r0, r1 := m.s.GetActiveAIModelByKey(ctx, arg)
+	m.queryLatencies.WithLabelValues("GetActiveAIModelByKey").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "GetActiveAIModelByKey").Inc()
 	return r0, r1
 }
 
@@ -1944,6 +1984,14 @@ func (m queryMetricsStore) GetChatModelConfigs(ctx context.Context, organization
 	return r0, r1
 }
 
+func (m queryMetricsStore) GetChatModelConfigsByAIModelID(ctx context.Context, aiModelID uuid.UUID) ([]database.ChatModelConfig, error) {
+	start := time.Now()
+	r0, r1 := m.s.GetChatModelConfigsByAIModelID(ctx, aiModelID)
+	m.queryLatencies.WithLabelValues("GetChatModelConfigsByAIModelID").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "GetChatModelConfigsByAIModelID").Inc()
+	return r0, r1
+}
+
 func (m queryMetricsStore) GetChatModelConfigsByOrganization(ctx context.Context, organizationID uuid.UUID) ([]database.ChatModelConfig, error) {
 	start := time.Now()
 	r0, r1 := m.s.GetChatModelConfigsByOrganization(ctx, organizationID)
@@ -2192,6 +2240,14 @@ func (m queryMetricsStore) GetChatWorkerAcquisitionCandidates(ctx context.Contex
 	return r0, r1
 }
 
+func (m queryMetricsStore) GetChatWorkerStartupState(ctx context.Context) (database.GetChatWorkerStartupStateRow, error) {
+	start := time.Now()
+	r0, r1 := m.s.GetChatWorkerStartupState(ctx)
+	m.queryLatencies.WithLabelValues("GetChatWorkerStartupState").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "GetChatWorkerStartupState").Inc()
+	return r0, r1
+}
+
 func (m queryMetricsStore) GetChatWorkspaceTTL(ctx context.Context) (string, error) {
 	start := time.Now()
 	r0, r1 := m.s.GetChatWorkspaceTTL(ctx)
@@ -2221,14 +2277,6 @@ func (m queryMetricsStore) GetChatsByIDs(ctx context.Context, ids []uuid.UUID) (
 	r0, r1 := m.s.GetChatsByIDs(ctx, ids)
 	m.queryLatencies.WithLabelValues("GetChatsByIDs").Observe(time.Since(start).Seconds())
 	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "GetChatsByIDs").Inc()
-	return r0, r1
-}
-
-func (m queryMetricsStore) GetChatsByIDsForRunnerSync(ctx context.Context, ids []uuid.UUID) ([]database.Chat, error) {
-	start := time.Now()
-	r0, r1 := m.s.GetChatsByIDsForRunnerSync(ctx, ids)
-	m.queryLatencies.WithLabelValues("GetChatsByIDsForRunnerSync").Observe(time.Since(start).Seconds())
-	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "GetChatsByIDsForRunnerSync").Inc()
 	return r0, r1
 }
 
@@ -2973,14 +3021,6 @@ func (m queryMetricsStore) GetOldUnlinkedChatFileIDs(ctx context.Context, arg da
 	r0, r1 := m.s.GetOldUnlinkedChatFileIDs(ctx, arg)
 	m.queryLatencies.WithLabelValues("GetOldUnlinkedChatFileIDs").Observe(time.Since(start).Seconds())
 	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "GetOldUnlinkedChatFileIDs").Inc()
-	return r0, r1
-}
-
-func (m queryMetricsStore) GetOrganizationAIProviderModelConfig(ctx context.Context, arg database.GetOrganizationAIProviderModelConfigParams) (database.AIModelConfig, error) {
-	start := time.Now()
-	r0, r1 := m.s.GetOrganizationAIProviderModelConfig(ctx, arg)
-	m.queryLatencies.WithLabelValues("GetOrganizationAIProviderModelConfig").Observe(time.Since(start).Seconds())
-	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "GetOrganizationAIProviderModelConfig").Inc()
 	return r0, r1
 }
 
@@ -3848,14 +3888,6 @@ func (m queryMetricsStore) GetUserCodeDiffDisplayMode(ctx context.Context, userI
 	return r0, r1
 }
 
-func (m queryMetricsStore) GetUserCollapseAssistantSteps(ctx context.Context, userID uuid.UUID) (bool, error) {
-	start := time.Now()
-	r0, r1 := m.s.GetUserCollapseAssistantSteps(ctx, userID)
-	m.queryLatencies.WithLabelValues("GetUserCollapseAssistantSteps").Observe(time.Since(start).Seconds())
-	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "GetUserCollapseAssistantSteps").Inc()
-	return r0, r1
-}
-
 func (m queryMetricsStore) GetUserCount(ctx context.Context, includeSystem bool) (int64, error) {
 	start := time.Now()
 	r0, r1 := m.s.GetUserCount(ctx, includeSystem)
@@ -3877,6 +3909,14 @@ func (m queryMetricsStore) GetUserEveryoneFallbackGroup(ctx context.Context, use
 	r0, r1 := m.s.GetUserEveryoneFallbackGroup(ctx, userID)
 	m.queryLatencies.WithLabelValues("GetUserEveryoneFallbackGroup").Observe(time.Since(start).Seconds())
 	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "GetUserEveryoneFallbackGroup").Inc()
+	return r0, r1
+}
+
+func (m queryMetricsStore) GetUserFavoriteModelIDs(ctx context.Context, userID uuid.UUID) (string, error) {
+	start := time.Now()
+	r0, r1 := m.s.GetUserFavoriteModelIDs(ctx, userID)
+	m.queryLatencies.WithLabelValues("GetUserFavoriteModelIDs").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "GetUserFavoriteModelIDs").Inc()
 	return r0, r1
 }
 
@@ -4544,6 +4584,14 @@ func (m queryMetricsStore) GetWorkspacesForWorkspaceMetrics(ctx context.Context)
 	return r0, r1
 }
 
+func (m queryMetricsStore) HasChatAutomationMCPSubscriptions(ctx context.Context) (bool, error) {
+	start := time.Now()
+	r0, r1 := m.s.HasChatAutomationMCPSubscriptions(ctx)
+	m.queryLatencies.WithLabelValues("HasChatAutomationMCPSubscriptions").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "HasChatAutomationMCPSubscriptions").Inc()
+	return r0, r1
+}
+
 func (m queryMetricsStore) HasProvisionerDaemonMakingProgress(ctx context.Context, arg database.HasProvisionerDaemonMakingProgressParams) (bool, error) {
 	start := time.Now()
 	r0, r1 := m.s.HasProvisionerDaemonMakingProgress(ctx, arg)
@@ -4632,6 +4680,22 @@ func (m queryMetricsStore) InsertAIGatewayKey(ctx context.Context, arg database.
 	return r0, r1
 }
 
+func (m queryMetricsStore) InsertAIModel(ctx context.Context, arg database.InsertAIModelParams) (database.AIModel, error) {
+	start := time.Now()
+	r0, r1 := m.s.InsertAIModel(ctx, arg)
+	m.queryLatencies.WithLabelValues("InsertAIModel").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "InsertAIModel").Inc()
+	return r0, r1
+}
+
+func (m queryMetricsStore) InsertAIModelOrgPrice(ctx context.Context, arg database.InsertAIModelOrgPriceParams) (database.AIModelOrgPrice, error) {
+	start := time.Now()
+	r0, r1 := m.s.InsertAIModelOrgPrice(ctx, arg)
+	m.queryLatencies.WithLabelValues("InsertAIModelOrgPrice").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "InsertAIModelOrgPrice").Inc()
+	return r0, r1
+}
+
 func (m queryMetricsStore) InsertAIProvider(ctx context.Context, arg database.InsertAIProviderParams) (database.AIProvider, error) {
 	start := time.Now()
 	r0, r1 := m.s.InsertAIProvider(ctx, arg)
@@ -4653,6 +4717,14 @@ func (m queryMetricsStore) InsertAPIKey(ctx context.Context, arg database.Insert
 	r0, r1 := m.s.InsertAPIKey(ctx, arg)
 	m.queryLatencies.WithLabelValues("InsertAPIKey").Observe(time.Since(start).Seconds())
 	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "InsertAPIKey").Inc()
+	return r0, r1
+}
+
+func (m queryMetricsStore) InsertActiveAIModelOrgPrice(ctx context.Context, arg database.InsertActiveAIModelOrgPriceParams) (database.AIModelOrgPrice, error) {
+	start := time.Now()
+	r0, r1 := m.s.InsertActiveAIModelOrgPrice(ctx, arg)
+	m.queryLatencies.WithLabelValues("InsertActiveAIModelOrgPrice").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "InsertActiveAIModelOrgPrice").Inc()
 	return r0, r1
 }
 
@@ -5616,6 +5688,14 @@ func (m queryMetricsStore) LockProvisionerKeyByIDForShare(ctx context.Context, i
 	return r0, r1
 }
 
+func (m queryMetricsStore) LockWorkspaceQuotaFence(ctx context.Context, arg database.LockWorkspaceQuotaFenceParams) error {
+	start := time.Now()
+	r0 := m.s.LockWorkspaceQuotaFence(ctx, arg)
+	m.queryLatencies.WithLabelValues("LockWorkspaceQuotaFence").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "LockWorkspaceQuotaFence").Inc()
+	return r0
+}
+
 func (m queryMetricsStore) MarkAllInboxNotificationsAsRead(ctx context.Context, arg database.MarkAllInboxNotificationsAsReadParams) error {
 	start := time.Now()
 	r0 := m.s.MarkAllInboxNotificationsAsRead(ctx, arg)
@@ -5768,6 +5848,14 @@ func (m queryMetricsStore) ResetChatAutomationMCPSubscriptions(ctx context.Conte
 	return r0
 }
 
+func (m queryMetricsStore) RetireAIModel(ctx context.Context, id uuid.UUID) (database.AIModel, error) {
+	start := time.Now()
+	r0, r1 := m.s.RetireAIModel(ctx, id)
+	m.queryLatencies.WithLabelValues("RetireAIModel").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "RetireAIModel").Inc()
+	return r0, r1
+}
+
 func (m queryMetricsStore) RevokeDBCryptKey(ctx context.Context, activeKeyDigest string) error {
 	start := time.Now()
 	r0 := m.s.RevokeDBCryptKey(ctx, activeKeyDigest)
@@ -5805,6 +5893,22 @@ func (m queryMetricsStore) SetChatContextSnapshot(ctx context.Context, arg datab
 	r0 := m.s.SetChatContextSnapshot(ctx, arg)
 	m.queryLatencies.WithLabelValues("SetChatContextSnapshot").Observe(time.Since(start).Seconds())
 	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "SetChatContextSnapshot").Inc()
+	return r0
+}
+
+func (m queryMetricsStore) SetQuotaCommitTimeouts(ctx context.Context, arg database.SetQuotaCommitTimeoutsParams) (database.SetQuotaCommitTimeoutsRow, error) {
+	start := time.Now()
+	r0, r1 := m.s.SetQuotaCommitTimeouts(ctx, arg)
+	m.queryLatencies.WithLabelValues("SetQuotaCommitTimeouts").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "SetQuotaCommitTimeouts").Inc()
+	return r0, r1
+}
+
+func (m queryMetricsStore) SetTransactionIdleTimeout(ctx context.Context, idleTimeoutMs int64) error {
+	start := time.Now()
+	r0 := m.s.SetTransactionIdleTimeout(ctx, idleTimeoutMs)
+	m.queryLatencies.WithLabelValues("SetTransactionIdleTimeout").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "SetTransactionIdleTimeout").Inc()
 	return r0
 }
 
@@ -6689,14 +6793,6 @@ func (m queryMetricsStore) UpdateUserCodeDiffDisplayMode(ctx context.Context, ar
 	return r0, r1
 }
 
-func (m queryMetricsStore) UpdateUserCollapseAssistantSteps(ctx context.Context, arg database.UpdateUserCollapseAssistantStepsParams) (bool, error) {
-	start := time.Now()
-	r0, r1 := m.s.UpdateUserCollapseAssistantSteps(ctx, arg)
-	m.queryLatencies.WithLabelValues("UpdateUserCollapseAssistantSteps").Observe(time.Since(start).Seconds())
-	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "UpdateUserCollapseAssistantSteps").Inc()
-	return r0, r1
-}
-
 func (m queryMetricsStore) UpdateUserDefaultWorkspaceSchedule(ctx context.Context, arg database.UpdateUserDefaultWorkspaceScheduleParams) (database.UserConfig, error) {
 	start := time.Now()
 	r0, r1 := m.s.UpdateUserDefaultWorkspaceSchedule(ctx, arg)
@@ -6718,6 +6814,14 @@ func (m queryMetricsStore) UpdateUserEmail(ctx context.Context, arg database.Upd
 	r0, r1 := m.s.UpdateUserEmail(ctx, arg)
 	m.queryLatencies.WithLabelValues("UpdateUserEmail").Observe(time.Since(start).Seconds())
 	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "UpdateUserEmail").Inc()
+	return r0, r1
+}
+
+func (m queryMetricsStore) UpdateUserFavoriteModelIDs(ctx context.Context, arg database.UpdateUserFavoriteModelIDsParams) (string, error) {
+	start := time.Now()
+	r0, r1 := m.s.UpdateUserFavoriteModelIDs(ctx, arg)
+	m.queryLatencies.WithLabelValues("UpdateUserFavoriteModelIDs").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "UpdateUserFavoriteModelIDs").Inc()
 	return r0, r1
 }
 
@@ -7441,14 +7545,6 @@ func (m queryMetricsStore) UpsertOAuth2GithubDefaultEligible(ctx context.Context
 	return r0
 }
 
-func (m queryMetricsStore) UpsertOrganizationAIProviderModelConfig(ctx context.Context, arg database.UpsertOrganizationAIProviderModelConfigParams) error {
-	start := time.Now()
-	r0 := m.s.UpsertOrganizationAIProviderModelConfig(ctx, arg)
-	m.queryLatencies.WithLabelValues("UpsertOrganizationAIProviderModelConfig").Observe(time.Since(start).Seconds())
-	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "UpsertOrganizationAIProviderModelConfig").Inc()
-	return r0
-}
-
 func (m queryMetricsStore) UpsertOrganizationMemberSkillSettings(ctx context.Context, arg database.UpsertOrganizationMemberSkillSettingsParams) error {
 	start := time.Now()
 	r0 := m.s.UpsertOrganizationMemberSkillSettings(ctx, arg)
@@ -7737,6 +7833,22 @@ func (m queryMetricsStore) ListAuthorizedAIBridgeSessionThreads(ctx context.Cont
 	return r0, r1
 }
 
+func (m queryMetricsStore) GetAuthorizedAIBridgeSessionTopDomains(ctx context.Context, arg database.GetAIBridgeSessionTopDomainsParams, prepared rbac.PreparedAuthorized) ([]database.GetAIBridgeSessionTopDomainsRow, error) {
+	start := time.Now()
+	r0, r1 := m.s.GetAuthorizedAIBridgeSessionTopDomains(ctx, arg, prepared)
+	m.queryLatencies.WithLabelValues("GetAuthorizedAIBridgeSessionTopDomains").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "GetAuthorizedAIBridgeSessionTopDomains").Inc()
+	return r0, r1
+}
+
+func (m queryMetricsStore) ListAuthorizedAIBridgeSessionNetworkCalls(ctx context.Context, arg database.ListAIBridgeSessionNetworkCallsParams, prepared rbac.PreparedAuthorized) ([]database.BoundaryLog, error) {
+	start := time.Now()
+	r0, r1 := m.s.ListAuthorizedAIBridgeSessionNetworkCalls(ctx, arg, prepared)
+	m.queryLatencies.WithLabelValues("ListAuthorizedAIBridgeSessionNetworkCalls").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "ListAuthorizedAIBridgeSessionNetworkCalls").Inc()
+	return r0, r1
+}
+
 func (m queryMetricsStore) DeleteOldChatFiles(ctx context.Context, arg database.DeleteOldChatFilesParams) (int64, error) {
 	start := time.Now()
 	r0, r1 := m.s.DeleteOldChatFiles(ctx, arg)
@@ -7782,6 +7894,14 @@ func (m queryMetricsStore) GetAuthorizedChatModelConfigs(ctx context.Context, or
 	r0, r1 := m.s.GetAuthorizedChatModelConfigs(ctx, organizationID, prepared)
 	m.queryLatencies.WithLabelValues("GetAuthorizedChatModelConfigs").Observe(time.Since(start).Seconds())
 	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "GetAuthorizedChatModelConfigs").Inc()
+	return r0, r1
+}
+
+func (m queryMetricsStore) GetAuthorizedChatModelConfigsByAIModelID(ctx context.Context, aiModelID uuid.UUID, prepared rbac.PreparedAuthorized) ([]database.ChatModelConfig, error) {
+	start := time.Now()
+	r0, r1 := m.s.GetAuthorizedChatModelConfigsByAIModelID(ctx, aiModelID, prepared)
+	m.queryLatencies.WithLabelValues("GetAuthorizedChatModelConfigsByAIModelID").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "GetAuthorizedChatModelConfigsByAIModelID").Inc()
 	return r0, r1
 }
 

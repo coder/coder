@@ -23,9 +23,9 @@ describe("IconField", () => {
 	});
 
 	it.each([
-		["/emojis/1f524.png", "🔤"],
-		["/emojis/1f9d1-200d-1f4bb.png", "🧑‍💻"],
-	])("names the %s emoji preview", (value, name) => {
+		["/emojis/1f524.png", "input latin letters emoji"],
+		["/icon/fedora.svg", "Fedora logo"],
+	])("names the %s preview", (value, name) => {
 		renderComponent(
 			<IconField value={value} onChange={vi.fn()} onPickEmoji={vi.fn()} />,
 		);
@@ -33,7 +33,7 @@ describe("IconField", () => {
 		expect(screen.getByRole("img")).toHaveAccessibleName(name);
 	});
 
-	it("keeps the preview decorative for an invalid emoji code point", () => {
+	it("keeps the preview decorative for an unknown emoji", () => {
 		renderComponent(
 			<IconField
 				value="/emojis/ffffffff.png"

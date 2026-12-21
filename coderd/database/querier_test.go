@@ -25,7 +25,6 @@ import (
 	"golang.org/x/xerrors"
 
 	"cdr.dev/slog/v3/sloggers/slogtest"
-	"github.com/coder/coder/v2/coderd/coderdtest"
 	"github.com/coder/coder/v2/coderd/database"
 	"github.com/coder/coder/v2/coderd/database/dbauthz"
 	"github.com/coder/coder/v2/coderd/database/dbfake"
@@ -37,6 +36,7 @@ import (
 	"github.com/coder/coder/v2/coderd/provisionerdserver"
 	"github.com/coder/coder/v2/coderd/rbac"
 	"github.com/coder/coder/v2/coderd/rbac/policy"
+	"github.com/coder/coder/v2/coderd/rbac/rbactest"
 	"github.com/coder/coder/v2/coderd/usage/usagetypes"
 	"github.com/coder/coder/v2/coderd/util/slice"
 	"github.com/coder/coder/v2/coderd/x/chatd/chatprompt"
@@ -205,7 +205,7 @@ func TestGetDeploymentWorkspaceAgentUsageStats(t *testing.T) {
 
 		db, _ := dbtestutil.NewDB(t)
 		authz := rbac.NewAuthorizer(prometheus.NewRegistry())
-		db = dbauthz.New(db, authz, slogtest.Make(t, &slogtest.Options{}), coderdtest.AccessControlStorePointer())
+		db = dbauthz.New(db, authz, slogtest.Make(t, &slogtest.Options{}), rbactest.AccessControlStorePointer())
 		ctx := context.Background()
 		agentID := uuid.New()
 		// Since the queries exclude the current minute
@@ -273,7 +273,7 @@ func TestGetDeploymentWorkspaceAgentUsageStats(t *testing.T) {
 
 		db, _ := dbtestutil.NewDB(t)
 		authz := rbac.NewAuthorizer(prometheus.NewRegistry())
-		db = dbauthz.New(db, authz, slogtest.Make(t, &slogtest.Options{}), coderdtest.AccessControlStorePointer())
+		db = dbauthz.New(db, authz, slogtest.Make(t, &slogtest.Options{}), rbactest.AccessControlStorePointer())
 		ctx := context.Background()
 		agentID := uuid.New()
 		minute := dbtime.Now().Add(-2 * time.Minute).Truncate(time.Minute)
@@ -303,7 +303,7 @@ func TestGetDeploymentWorkspaceAgentUsageStats(t *testing.T) {
 
 		db, _ := dbtestutil.NewDB(t)
 		authz := rbac.NewAuthorizer(prometheus.NewRegistry())
-		db = dbauthz.New(db, authz, slogtest.Make(t, &slogtest.Options{}), coderdtest.AccessControlStorePointer())
+		db = dbauthz.New(db, authz, slogtest.Make(t, &slogtest.Options{}), rbactest.AccessControlStorePointer())
 		ctx := context.Background()
 		agentID := uuid.New()
 		// Since the queries exclude the current minute
@@ -1011,7 +1011,7 @@ func TestGetWorkspaceAgentUsageStats(t *testing.T) {
 
 		db, _ := dbtestutil.NewDB(t)
 		authz := rbac.NewAuthorizer(prometheus.NewRegistry())
-		db = dbauthz.New(db, authz, slogtest.Make(t, &slogtest.Options{}), coderdtest.AccessControlStorePointer())
+		db = dbauthz.New(db, authz, slogtest.Make(t, &slogtest.Options{}), rbactest.AccessControlStorePointer())
 		ctx := context.Background()
 		// Since the queries exclude the current minute
 		insertTime := dbtime.Now().Add(-time.Minute)
@@ -1147,7 +1147,7 @@ func TestGetWorkspaceAgentUsageStats(t *testing.T) {
 
 		db, _ := dbtestutil.NewDB(t)
 		authz := rbac.NewAuthorizer(prometheus.NewRegistry())
-		db = dbauthz.New(db, authz, slogtest.Make(t, &slogtest.Options{}), coderdtest.AccessControlStorePointer())
+		db = dbauthz.New(db, authz, slogtest.Make(t, &slogtest.Options{}), rbactest.AccessControlStorePointer())
 		ctx := context.Background()
 		// Since the queries exclude the current minute
 		insertTime := dbtime.Now().Add(-time.Minute)
@@ -1303,7 +1303,7 @@ func TestGetTemplatesWithAgentsAllowedFilter(t *testing.T) {
 		}
 	}
 
-	prepared, err := (&coderdtest.FakeAuthorizer{}).Prepare(
+	prepared, err := (&rbactest.FakeAuthorizer{}).Prepare(
 		ctx,
 		rbac.Subject{},
 		policy.ActionRead,
@@ -1688,7 +1688,7 @@ func TestGetAuthorizedWorkspacesAndAgentsByOwnerID(t *testing.T) {
 		t.Parallel()
 		ctx := testutil.Context(t, testutil.WaitMedium)
 
-		authzdb := dbauthz.New(db, authorizer, slogtest.Make(t, &slogtest.Options{}), coderdtest.AccessControlStorePointer())
+		authzdb := dbauthz.New(db, authorizer, slogtest.Make(t, &slogtest.Options{}), rbactest.AccessControlStorePointer())
 
 		userSubject, _, err := httpmw.UserRBACSubject(ctx, authzdb, user.ID, rbac.ExpandableScope(rbac.ScopeAll))
 		require.NoError(t, err)
@@ -1706,6 +1706,54 @@ func TestGetAuthorizedWorkspacesAndAgentsByOwnerID(t *testing.T) {
 		require.NoError(t, err)
 		ownerCheckFn(ownerRows)
 	})
+}
+
+func TestGetChatsByIDs(t *testing.T) {
+	t.Parallel()
+	if testing.Short() {
+		t.SkipNow()
+	}
+
+	sqlDB := testSQLDB(t)
+	require.NoError(t, migrations.Up(sqlDB))
+	db := database.New(sqlDB)
+	ctx := testutil.Context(t, testutil.WaitMedium)
+
+	org := dbgen.Organization(t, db, database.Organization{})
+	owner := dbgen.User(t, db, database.User{})
+	_ = dbgen.ChatProvider(t, db, database.ChatProvider{Provider: "openai", DisplayName: "OpenAI"})
+	modelCfg := dbgen.ChatModelConfig(t, db, database.ChatModelConfig{
+		Model:                "test-model",
+		CreatedBy:            uuid.NullUUID{UUID: owner.ID, Valid: true},
+		UpdatedBy:            uuid.NullUUID{UUID: owner.ID, Valid: true},
+		IsDefault:            true,
+		CompressionThreshold: 80,
+	})
+	ids := make([]uuid.UUID, 0, 5)
+	for range 5 {
+		ids = append(ids, dbgen.Chat(t, db, database.Chat{
+			OrganizationID:    org.ID,
+			OwnerID:           owner.ID,
+			LastModelConfigID: modelCfg.ID,
+		}).ID)
+	}
+	// An unknown ID is skipped rather than failing the query.
+	requested := append(slices.Clone(ids), uuid.New())
+	slices.Reverse(requested)
+
+	chatIDs := func(chats []database.Chat) []uuid.UUID {
+		out := make([]uuid.UUID, 0, len(chats))
+		for _, c := range chats {
+			out = append(out, c.ID)
+		}
+		return out
+	}
+
+	chats, err := db.GetChatsByIDs(ctx, requested)
+	require.NoError(t, err)
+	want := slices.Clone(ids)
+	slices.SortFunc(want, func(a, b uuid.UUID) int { return bytes.Compare(a[:], b[:]) })
+	require.Equal(t, want, chatIDs(chats))
 }
 
 func TestChatContextHydration(t *testing.T) {
@@ -2087,7 +2135,7 @@ func TestGetAuthorizedChats(t *testing.T) {
 		t.Parallel()
 		ctx := testutil.Context(t, testutil.WaitMedium)
 
-		authzdb := dbauthz.New(db, authorizer, slogtest.Make(t, &slogtest.Options{}), coderdtest.AccessControlStorePointer())
+		authzdb := dbauthz.New(db, authorizer, slogtest.Make(t, &slogtest.Options{}), rbactest.AccessControlStorePointer())
 
 		// As member: should see only own 2 chats.
 		memberSubject, _, err := httpmw.UserRBACSubject(ctx, authzdb, member.ID, rbac.ExpandableScope(rbac.ScopeAll))
@@ -2281,7 +2329,7 @@ func TestGetAuthorizedChatsACLSharing(t *testing.T) {
 	require.NoError(t, err)
 	require.ElementsMatch(t, []uuid.UUID{ownerChat.ID, recipientChat.ID}, chatIDs(ownedAndShared))
 
-	authzdb := dbauthz.New(db, authorizer, slogtest.Make(t, &slogtest.Options{}), coderdtest.AccessControlStorePointer())
+	authzdb := dbauthz.New(db, authorizer, slogtest.Make(t, &slogtest.Options{}), rbactest.AccessControlStorePointer())
 	recipientCtx := dbauthz.As(ctx, recipientSubject)
 	authzRows, err := authzdb.GetChats(recipientCtx, database.GetChatsParams{})
 	require.NoError(t, err)
@@ -2549,7 +2597,7 @@ func TestGetChatProjectsOwnedOrSharedWithUserID(t *testing.T) {
 	all := []uuid.UUID{private.ID, userShared.ID, groupShared.ID, everyoneShared.ID, outsiderShared.ID, noRead.ID, groupNoRead.ID, everyoneNoRead.ID, wildcardShared.ID, groupWildcard.ID, everyoneWildcard.ID}
 
 	authorizer := rbac.NewStrictCachingAuthorizer(prometheus.NewRegistry())
-	authzdb := dbauthz.New(db, authorizer, slogtest.Make(t, &slogtest.Options{}), coderdtest.AccessControlStorePointer())
+	authzdb := dbauthz.New(db, authorizer, slogtest.Make(t, &slogtest.Options{}), rbactest.AccessControlStorePointer())
 	ids := func(projects []database.ChatProject) []uuid.UUID {
 		got := make([]uuid.UUID, 0, len(projects))
 		for _, project := range projects {
@@ -2690,7 +2738,7 @@ func TestGetAuthorizedChatsACLSharingGroupACL(t *testing.T) {
 	require.Empty(t, sharedOnly[0].Chat.UserACL)
 	require.Equal(t, sharedGroupACL, sharedOnly[0].Chat.GroupACL)
 
-	authzdb := dbauthz.New(db, authorizer, slogtest.Make(t, &slogtest.Options{}), coderdtest.AccessControlStorePointer())
+	authzdb := dbauthz.New(db, authorizer, slogtest.Make(t, &slogtest.Options{}), rbactest.AccessControlStorePointer())
 	recipientCtx := dbauthz.As(ctx, recipientSubject)
 	authzSharedOnly, err := authzdb.GetChats(recipientCtx, database.GetChatsParams{
 		SharedOnly:         true,
@@ -4731,7 +4779,7 @@ func TestAuthorizedAuditLogs(t *testing.T) {
 	var allLogs []database.AuditLog
 	db, _ := dbtestutil.NewDB(t)
 	authz := rbac.NewAuthorizer(prometheus.NewRegistry())
-	db = dbauthz.New(db, authz, slogtest.Make(t, &slogtest.Options{}), coderdtest.AccessControlStorePointer())
+	db = dbauthz.New(db, authz, slogtest.Make(t, &slogtest.Options{}), rbactest.AccessControlStorePointer())
 
 	siteWideIDs := []uuid.UUID{uuid.New(), uuid.New()}
 	for _, id := range siteWideIDs {
@@ -4921,7 +4969,7 @@ func TestGetAuthorizedConnectionLogsOffset(t *testing.T) {
 	var allLogs []database.ConnectionLog
 	db, _ := dbtestutil.NewDB(t)
 	authz := rbac.NewAuthorizer(prometheus.NewRegistry())
-	authDB := dbauthz.New(db, authz, slogtest.Make(t, &slogtest.Options{}), coderdtest.AccessControlStorePointer())
+	authDB := dbauthz.New(db, authz, slogtest.Make(t, &slogtest.Options{}), rbactest.AccessControlStorePointer())
 
 	orgA := dbfake.Organization(t, db).Do()
 	orgB := dbfake.Organization(t, db).Do()
@@ -10826,7 +10874,7 @@ func TestUserSecretsAuthorization(t *testing.T) {
 	// Use raw database and wrap with dbauthz for authorization testing
 	db, _ := dbtestutil.NewDB(t)
 	authorizer := rbac.NewStrictCachingAuthorizer(prometheus.NewRegistry())
-	authDB := dbauthz.New(db, authorizer, slogtest.Make(t, &slogtest.Options{}), coderdtest.AccessControlStorePointer())
+	authDB := dbauthz.New(db, authorizer, slogtest.Make(t, &slogtest.Options{}), rbactest.AccessControlStorePointer())
 
 	// Create test users
 	user1 := dbgen.User(t, db, database.User{})
@@ -11513,37 +11561,7 @@ func TestWorkspaceBuildDeadlineConstraint(t *testing.T) {
 	ctx := testutil.Context(t, testutil.WaitLong)
 
 	db, _ := dbtestutil.NewDB(t)
-	org := dbgen.Organization(t, db, database.Organization{})
-	user := dbgen.User(t, db, database.User{})
-	template := dbgen.Template(t, db, database.Template{
-		CreatedBy:      user.ID,
-		OrganizationID: org.ID,
-	})
-	templateVersion := dbgen.TemplateVersion(t, db, database.TemplateVersion{
-		TemplateID:     uuid.NullUUID{UUID: template.ID, Valid: true},
-		OrganizationID: org.ID,
-		CreatedBy:      user.ID,
-	})
-	workspace := dbgen.Workspace(t, db, database.WorkspaceTable{
-		OwnerID:    user.ID,
-		TemplateID: template.ID,
-		Name:       "test-workspace",
-		Deleted:    false,
-	})
-	job := dbgen.ProvisionerJob(t, db, nil, database.ProvisionerJob{
-		OrganizationID: org.ID,
-		InitiatorID:    database.PrebuildsSystemUserID,
-		Provisioner:    database.ProvisionerTypeEcho,
-		Type:           database.ProvisionerJobTypeWorkspaceBuild,
-		StartedAt:      sql.NullTime{Time: time.Now().Add(-time.Minute), Valid: true},
-		CompletedAt:    sql.NullTime{Time: time.Now(), Valid: true},
-	})
-	workspaceBuild := dbgen.WorkspaceBuild(t, db, database.WorkspaceBuild{
-		WorkspaceID:       workspace.ID,
-		TemplateVersionID: templateVersion.ID,
-		JobID:             job.ID,
-		BuildNumber:       1,
-	})
+	workspaceBuild := deadlineChangeBuild(t, db, database.WorkspaceBuild{})
 
 	cases := []struct {
 		name        string
@@ -11592,10 +11610,11 @@ func TestWorkspaceBuildDeadlineConstraint(t *testing.T) {
 
 	for _, c := range cases {
 		err := db.UpdateWorkspaceBuildDeadlineByID(ctx, database.UpdateWorkspaceBuildDeadlineByIDParams{
-			ID:          workspaceBuild.ID,
-			Deadline:    c.deadline,
-			MaxDeadline: c.maxDeadline,
-			UpdatedAt:   time.Now(),
+			DeadlineReason: database.WorkspaceBuildDeadlineReasonBuild,
+			ID:             workspaceBuild.ID,
+			Deadline:       c.deadline,
+			MaxDeadline:    c.maxDeadline,
+			UpdatedAt:      time.Now(),
 		})
 		if c.expectOK {
 			require.NoError(t, err)
@@ -11603,6 +11622,362 @@ func TestWorkspaceBuildDeadlineConstraint(t *testing.T) {
 			require.Error(t, err)
 			require.True(t, database.IsCheckViolation(err, database.CheckWorkspaceBuildsDeadlineBelowMaxDeadline))
 		}
+	}
+}
+
+// Each build has its own workspace so activity bumps target it even in parallel tests.
+func deadlineChangeBuild(t *testing.T, db database.Store, seed database.WorkspaceBuild) database.WorkspaceBuild {
+	t.Helper()
+
+	org := dbgen.Organization(t, db, database.Organization{})
+	user := dbgen.User(t, db, database.User{})
+	tpl := dbgen.Template(t, db, database.Template{CreatedBy: user.ID, OrganizationID: org.ID})
+	tv := dbgen.TemplateVersion(t, db, database.TemplateVersion{
+		TemplateID:     uuid.NullUUID{UUID: tpl.ID, Valid: true},
+		OrganizationID: org.ID,
+		CreatedBy:      user.ID,
+	})
+	ws := dbgen.Workspace(t, db, database.WorkspaceTable{OwnerID: user.ID, TemplateID: tpl.ID})
+	job := dbgen.ProvisionerJob(t, db, nil, database.ProvisionerJob{
+		OrganizationID: org.ID,
+		InitiatorID:    database.PrebuildsSystemUserID,
+		Provisioner:    database.ProvisionerTypeEcho,
+		Type:           database.ProvisionerJobTypeWorkspaceBuild,
+		StartedAt:      sql.NullTime{Time: time.Now().Add(-time.Minute), Valid: true},
+		CompletedAt:    sql.NullTime{Time: time.Now(), Valid: true},
+	})
+	seed.WorkspaceID = ws.ID
+	seed.TemplateVersionID = tv.ID
+	seed.JobID = job.ID
+	seed.Deadline = dbtime.Now().Add(30 * time.Minute)
+	return dbgen.WorkspaceBuild(t, db, seed)
+}
+
+type deadlineChange struct {
+	Deadline    time.Time
+	MaxDeadline time.Time
+	Reason      database.WorkspaceBuildDeadlineReason
+	ChangedAt   sql.NullTime
+	ChangedBy   uuid.NullUUID
+	Sources     database.WorkspaceBuildDeadlineSources
+}
+
+func getDeadlineChange(ctx context.Context, t *testing.T, db database.Store, buildID uuid.UUID) deadlineChange {
+	t.Helper()
+
+	build, err := db.GetWorkspaceBuildByID(ctx, buildID)
+	require.NoError(t, err)
+	return deadlineChange{
+		Deadline:    build.Deadline.UTC(),
+		MaxDeadline: build.MaxDeadline.UTC(),
+		Reason:      build.DeadlineReason.WorkspaceBuildDeadlineReason,
+		ChangedAt:   sql.NullTime{Time: build.DeadlineChangedAt.Time.UTC(), Valid: build.DeadlineChangedAt.Valid},
+		ChangedBy:   build.DeadlineChangedBy,
+		Sources:     build.DeadlineSources,
+	}
+}
+
+func TestWorkspaceBuildDeadlineWritersRequireReason(t *testing.T) {
+	t.Parallel()
+
+	ctx := testutil.Context(t, testutil.WaitLong)
+	db, _ := dbtestutil.NewDB(t)
+	build := deadlineChangeBuild(t, db, database.WorkspaceBuild{})
+	before := getDeadlineChange(ctx, t, db, build.ID)
+
+	err := db.UpdateWorkspaceBuildDeadlineByID(ctx, database.UpdateWorkspaceBuildDeadlineByIDParams{
+		ID:        build.ID,
+		Deadline:  before.Deadline.Add(time.Hour),
+		UpdatedAt: dbtime.Now(),
+	})
+	require.ErrorContains(t, err, "workspace_build_deadline_reason")
+	err = db.ActivityBumpWorkspace(ctx, database.ActivityBumpWorkspaceParams{WorkspaceID: build.WorkspaceID})
+	require.ErrorContains(t, err, "workspace_build_deadline_reason")
+	err = db.InsertWorkspaceBuild(ctx, database.InsertWorkspaceBuildParams{
+		ID:                uuid.New(),
+		WorkspaceID:       build.WorkspaceID,
+		TemplateVersionID: build.TemplateVersionID,
+		BuildNumber:       2,
+		Transition:        database.WorkspaceTransitionStart,
+		InitiatorID:       build.InitiatorID,
+		JobID:             build.JobID,
+		Reason:            database.BuildReasonInitiator,
+	})
+	require.ErrorContains(t, err, "workspace_build_deadline_reason")
+	require.Equal(t, before, getDeadlineChange(ctx, t, db, build.ID))
+}
+
+func TestWorkspaceBuildDeadlineBuildActor(t *testing.T) {
+	t.Parallel()
+
+	db, _ := dbtestutil.NewDB(t)
+	user := dbgen.User(t, db, database.User{})
+	other := dbgen.User(t, db, database.User{})
+	initiatorID := uuid.NullUUID{UUID: user.ID, Valid: true}
+
+	for _, tc := range []struct {
+		name      string
+		initiator uuid.UUID
+		reason    database.BuildReason
+		want      uuid.NullUUID
+	}{
+		{"Initiator", user.ID, database.BuildReasonInitiator, initiatorID},
+		{"Dashboard", user.ID, database.BuildReasonDashboard, initiatorID},
+		{"CLI", user.ID, database.BuildReasonCli, initiatorID},
+		{"SSHConnection", user.ID, database.BuildReasonSshConnection, initiatorID},
+		{"VSCodeConnection", user.ID, database.BuildReasonVscodeConnection, initiatorID},
+		{"JetBrainsConnection", user.ID, database.BuildReasonJetbrainsConnection, initiatorID},
+		{"Autostart", user.ID, database.BuildReasonAutostart, uuid.NullUUID{}},
+		{"Autostop", user.ID, database.BuildReasonAutostop, uuid.NullUUID{}},
+		{"Prebuild", database.PrebuildsSystemUserID, database.BuildReasonInitiator, uuid.NullUUID{}},
+		{"MissingUser", uuid.New(), database.BuildReasonInitiator, uuid.NullUUID{}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			ctx := testutil.Context(t, testutil.WaitLong)
+			build := deadlineChangeBuild(t, db, database.WorkspaceBuild{InitiatorID: tc.initiator, Reason: tc.reason})
+			require.Equal(t, database.WorkspaceBuildDeadlineReasonBuild, build.DeadlineReason.WorkspaceBuildDeadlineReason)
+			require.Equal(t, build.CreatedAt, build.DeadlineChangedAt.Time)
+			require.Equal(t, tc.want, build.DeadlineChangedBy)
+
+			// A build change takes its actor from the build, not the caller.
+			require.NoError(t, db.UpdateWorkspaceBuildDeadlineByID(ctx, database.UpdateWorkspaceBuildDeadlineByIDParams{
+				ID:                build.ID,
+				Deadline:          build.Deadline.Add(time.Hour),
+				UpdatedAt:         dbtime.Now(),
+				DeadlineReason:    database.WorkspaceBuildDeadlineReasonBuild,
+				DeadlineChangedBy: uuid.NullUUID{UUID: other.ID, Valid: true},
+			}))
+			completed := getDeadlineChange(ctx, t, db, build.ID)
+			require.Equal(t, database.WorkspaceBuildDeadlineReasonBuild, completed.Reason)
+			require.Equal(t, tc.want, completed.ChangedBy)
+		})
+	}
+}
+
+func TestWorkspaceBuildDeadlineChangeConstraints(t *testing.T) {
+	t.Parallel()
+
+	ctx := testutil.Context(t, testutil.WaitLong)
+	db, _, sqlDB := dbtestutil.NewDBWithSQLDB(t)
+	build := deadlineChangeBuild(t, db, database.WorkspaceBuild{})
+	actor := uuid.NullUUID{UUID: dbgen.User(t, db, database.User{}).ID, Valid: true}
+	now := sql.NullTime{Time: dbtime.Now(), Valid: true}
+	text := func(s string) sql.NullString { return sql.NullString{String: s, Valid: true} }
+	activity, userChanged := text("activity"), text("user_changed")
+	noSources, chatSources := text(`[]`), text(`[{"type": "chat_heartbeat"}]`)
+
+	for _, tc := range []struct {
+		name        string
+		reason      sql.NullString
+		changedAt   sql.NullTime
+		changedBy   uuid.NullUUID
+		sources     sql.NullString
+		wantCheck   database.CheckConstraint
+		wantNotNull bool
+	}{
+		{name: "UnknownWithTime", changedAt: now, sources: noSources},
+		{name: "ActivityWithoutSources", reason: activity, changedAt: now, sources: noSources},
+		{name: "ReasonWithoutTime", reason: userChanged, sources: noSources, wantCheck: database.CheckWorkspaceBuildsDeadlineChangeCheck},
+		{name: "UnknownWithActor", changedAt: now, changedBy: actor, sources: noSources, wantCheck: database.CheckWorkspaceBuildsDeadlineChangeCheck},
+		{name: "UnknownWithSources", changedAt: now, sources: chatSources, wantCheck: database.CheckWorkspaceBuildsDeadlineChangeCheck},
+		{name: "SourcesWithoutActivity", reason: userChanged, changedAt: now, changedBy: actor, sources: chatSources, wantCheck: database.CheckWorkspaceBuildsDeadlineChangeCheck},
+		{name: "ObjectSources", reason: activity, changedAt: now, sources: text(`{}`), wantCheck: database.CheckWorkspaceBuildsDeadlineSourcesCheck},
+		{name: "JSONNullSources", reason: activity, changedAt: now, sources: text(`null`), wantCheck: database.CheckWorkspaceBuildsDeadlineSourcesCheck},
+		{name: "SQLNullSources", reason: activity, changedAt: now, wantNotNull: true},
+	} {
+		_, err := sqlDB.ExecContext(ctx, `UPDATE workspace_builds SET
+			deadline_reason = $2::workspace_build_deadline_reason,
+			deadline_changed_at = $3,
+			deadline_changed_by = $4,
+			deadline_sources = $5::jsonb
+			WHERE id = $1`, build.ID, tc.reason, tc.changedAt, tc.changedBy, tc.sources)
+		switch {
+		case tc.wantCheck != "":
+			require.Truef(t, database.IsCheckViolation(err, tc.wantCheck), "%s: want %s violation, got %v", tc.name, tc.wantCheck, err)
+		case tc.wantNotNull:
+			var pqErr *pq.Error
+			require.Truef(t, errors.As(err, &pqErr) && pqErr.Code.Name() == "not_null_violation", "%s: want not-null violation, got %v", tc.name, err)
+		default:
+			require.NoError(t, err, tc.name)
+		}
+	}
+}
+
+func TestWorkspaceBuildDeadlineChangeSnapshot(t *testing.T) {
+	t.Parallel()
+
+	ctx := testutil.Context(t, testutil.WaitLong)
+	db, _, sqlDB := dbtestutil.NewDBWithSQLDB(t)
+	build := deadlineChangeBuild(t, db, database.WorkspaceBuild{})
+	actor := dbgen.User(t, db, database.User{})
+	agentID, appID := uuid.New(), uuid.New()
+	sources := database.WorkspaceBuildDeadlineSources{
+		{Type: codersdk.WorkspaceBuildDeadlineSourceTypeApp, Method: codersdk.ConnectionLogMethodSSH, AppName: "codium", AgentID: agentID},
+		{Type: codersdk.WorkspaceBuildDeadlineSourceTypeApp, Method: codersdk.ConnectionLogMethodSSH, AppName: "vscodium", AgentID: agentID},
+		{Type: codersdk.WorkspaceBuildDeadlineSourceTypeApp, Method: codersdk.ConnectionLogMethodSSH, AppName: "codium", AgentID: uuid.New()},
+		{Type: codersdk.WorkspaceBuildDeadlineSourceTypeApp, Method: codersdk.ConnectionLogMethodWorkspaceApp, AppID: uuid.New(), AgentID: agentID, DisplayName: "App"},
+		{Type: codersdk.WorkspaceBuildDeadlineSourceTypeApp, Method: codersdk.ConnectionLogMethodWorkspaceApp, AppID: appID, AgentID: agentID, DisplayName: "App"},
+		{Type: codersdk.WorkspaceBuildDeadlineSourceTypeConnection, AgentID: agentID},
+		{Type: codersdk.WorkspaceBuildDeadlineSourceTypeChatHeartbeat},
+	}
+
+	// Invalid sources are rejected by Value() before touching the row.
+	before := getDeadlineChange(ctx, t, db, build.ID)
+	err := db.ActivityBumpWorkspace(ctx, database.ActivityBumpWorkspaceParams{
+		WorkspaceID:     build.WorkspaceID,
+		DeadlineReason:  database.WorkspaceBuildDeadlineReasonActivity,
+		DeadlineSources: database.WorkspaceBuildDeadlineSources{{Type: codersdk.WorkspaceBuildDeadlineSourceTypeConnection}},
+	})
+	require.ErrorContains(t, err, "connection source requires")
+	require.Equal(t, before, getDeadlineChange(ctx, t, db, build.ID))
+
+	// Keep the first label and source order, even when two apps share a label.
+	renamed := sources[4]
+	renamed.DisplayName = "Renamed"
+	bump := database.ActivityBumpWorkspaceParams{
+		WorkspaceID:     build.WorkspaceID,
+		DeadlineReason:  database.WorkspaceBuildDeadlineReasonActivity,
+		DeadlineSources: append(sources, sources[0], renamed),
+	}
+	require.NoError(t, db.ActivityBumpWorkspace(ctx, bump))
+	activity := getDeadlineChange(ctx, t, db, build.ID)
+	require.Equal(t, database.WorkspaceBuildDeadlineReasonActivity, activity.Reason)
+	require.Equal(t, sources, activity.Sources)
+
+	// Changing only the maximum keeps the snapshot.
+	change := database.UpdateWorkspaceBuildDeadlineByIDParams{
+		ID: build.ID, Deadline: activity.Deadline, MaxDeadline: activity.Deadline.Add(time.Hour),
+		UpdatedAt: dbtime.Now(), DeadlineReason: database.WorkspaceBuildDeadlineReasonUserChanged,
+		DeadlineChangedBy: uuid.NullUUID{UUID: actor.ID, Valid: true},
+	}
+	require.NoError(t, db.UpdateWorkspaceBuildDeadlineByID(ctx, change))
+	activity.MaxDeadline = change.MaxDeadline
+	require.Equal(t, activity, getDeadlineChange(ctx, t, db, build.ID))
+
+	// A bump capped at max deadline does not overwrite a user change.
+	change.Deadline = dbtime.Now().Add(time.Minute)
+	change.MaxDeadline = change.Deadline
+	change.UpdatedAt = dbtime.Now()
+	require.NoError(t, db.UpdateWorkspaceBuildDeadlineByID(ctx, change))
+	userChange := getDeadlineChange(ctx, t, db, build.ID)
+	require.Equal(t, database.WorkspaceBuildDeadlineReasonUserChanged, userChange.Reason)
+	require.Equal(t, change.DeadlineChangedBy, userChange.ChangedBy)
+	require.Empty(t, userChange.Sources)
+
+	require.NoError(t, db.ActivityBumpWorkspace(ctx, bump))
+	require.Equal(t, userChange, getDeadlineChange(ctx, t, db, build.ID))
+
+	// Hard-deleting the actor clears deadline_changed_by via ON DELETE SET NULL.
+	_, err = sqlDB.ExecContext(ctx, `DELETE FROM user_status_changes WHERE user_id = $1`, actor.ID)
+	require.NoError(t, err)
+	_, err = sqlDB.ExecContext(ctx, `DELETE FROM users WHERE id = $1`, actor.ID)
+	require.NoError(t, err)
+	userChange.ChangedBy = uuid.NullUUID{}
+	require.Equal(t, userChange, getDeadlineChange(ctx, t, db, build.ID))
+}
+
+func TestWorkspaceBuildDeadlineChangeConcurrentWriters(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name           string
+		userDeadline   time.Duration
+		userMax        time.Duration
+		rollback       bool
+		wantActivity   bool
+		wantCappedToMx bool
+	}{
+		{name: "LaterUserChangeWins", userDeadline: 5 * time.Hour},
+		{name: "EarlierUserChangeIsBumped", userDeadline: 10 * time.Minute, wantActivity: true},
+		{name: "LoweredMaxDeadlineCapsBump", userDeadline: 10 * time.Minute, userMax: 20 * time.Minute, wantActivity: true, wantCappedToMx: true},
+		{name: "RolledBackUserChange", userDeadline: 5 * time.Hour, rollback: true, wantActivity: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			ctx := testutil.Context(t, testutil.WaitLong)
+			// Each case gets its own database so the lock wait below is ours.
+			db, _, sqlDB := dbtestutil.NewDBWithSQLDB(t)
+			build := deadlineChangeBuild(t, db, database.WorkspaceBuild{})
+			actor := dbgen.User(t, db, database.User{})
+			sources := database.WorkspaceBuildDeadlineSources{{Type: codersdk.WorkspaceBuildDeadlineSourceTypeChatHeartbeat}}
+			changedAt := dbtime.Now()
+			var maxDeadline time.Time
+			if tc.userMax > 0 {
+				maxDeadline = changedAt.Add(tc.userMax)
+			}
+			userChange := deadlineChange{
+				Deadline:    changedAt.Add(tc.userDeadline),
+				MaxDeadline: maxDeadline,
+				Reason:      database.WorkspaceBuildDeadlineReasonUserChanged,
+				ChangedAt:   sql.NullTime{Time: changedAt, Valid: true},
+				ChangedBy:   uuid.NullUUID{UUID: actor.ID, Valid: true},
+				Sources:     database.WorkspaceBuildDeadlineSources{},
+			}
+
+			errRollback := xerrors.New("roll back user change")
+			// The competing writer needs its own connection to contend for the row lock.
+			bumpErr := make(chan error, 1)
+			bump := func() {
+				bumpErr <- db.ActivityBumpWorkspace(ctx, database.ActivityBumpWorkspaceParams{
+					WorkspaceID:     build.WorkspaceID,
+					DeadlineReason:  database.WorkspaceBuildDeadlineReasonActivity,
+					DeadlineSources: sources,
+				})
+			}
+			txErr := db.InTx(func(tx database.Store) error {
+				err := tx.UpdateWorkspaceBuildDeadlineByID(ctx, database.UpdateWorkspaceBuildDeadlineByIDParams{
+					ID:                build.ID,
+					Deadline:          userChange.Deadline,
+					MaxDeadline:       userChange.MaxDeadline,
+					UpdatedAt:         changedAt,
+					DeadlineReason:    database.WorkspaceBuildDeadlineReasonUserChanged,
+					DeadlineChangedBy: userChange.ChangedBy,
+				})
+				if err != nil {
+					return err
+				}
+
+				go bump()
+				testutil.Eventually(ctx, t, func(ctx context.Context) bool {
+					var waiting bool
+					err := sqlDB.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM pg_stat_activity
+					WHERE datname = current_database() AND wait_event_type = 'Lock')`).Scan(&waiting)
+					return err == nil && waiting
+				}, testutil.IntervalFast, "activity bump never waited for the user change")
+				if tc.rollback {
+					return errRollback
+				}
+				return nil
+			}, nil)
+
+			if tc.rollback {
+				require.ErrorIs(t, txErr, errRollback)
+			} else {
+				require.NoError(t, txErr)
+			}
+			require.NoError(t, testutil.RequireReceive(ctx, t, bumpErr))
+
+			got := getDeadlineChange(ctx, t, db, build.ID)
+			if !tc.wantActivity {
+				require.Equal(t, userChange, got)
+				return
+			}
+			require.True(t, got.ChangedAt.Time.After(changedAt), "the bump must explain its own write")
+			wantDeadline := got.ChangedAt.Time.Add(time.Hour)
+			if tc.wantCappedToMx {
+				wantDeadline = maxDeadline
+			}
+			require.Equal(t, deadlineChange{
+				Deadline:    wantDeadline,
+				MaxDeadline: maxDeadline,
+				Reason:      database.WorkspaceBuildDeadlineReasonActivity,
+				ChangedAt:   sql.NullTime{Time: got.ChangedAt.Time, Valid: true},
+				Sources:     sources,
+			}, got)
+		})
 	}
 }
 
@@ -13521,6 +13896,122 @@ func TestGetEnabledChatModelConfigsByOrganization(t *testing.T) {
 	rows, err = store.GetEnabledChatModelConfigsByOrganization(ctx, emptyOrg.ID)
 	require.NoError(t, err)
 	require.Empty(t, rows)
+}
+
+func TestGetChatModelConfigsByAIModelID(t *testing.T) {
+	t.Parallel()
+
+	rawDB, _ := dbtestutil.NewDB(t)
+	ctx := testutil.Context(t, testutil.WaitMedium)
+	db := dbauthz.New(rawDB, rbac.NewAuthorizer(prometheus.NewRegistry()), slogtest.Make(t, &slogtest.Options{}), rbactest.AccessControlStorePointer())
+
+	org := dbgen.Organization(t, rawDB, database.Organization{})
+	otherOrg := dbgen.Organization(t, rawDB, database.Organization{})
+	provider := dbgen.AIProvider(t, rawDB, database.AIProvider{Type: database.AIProviderTypeAnthropic})
+	otherProvider := dbgen.AIProvider(t, rawDB, database.AIProvider{Type: database.AIProviderTypeAnthropic})
+	config := func(orgID, providerID uuid.UUID, model string, groupACL database.ChatACL) database.ChatModelConfig {
+		return dbgen.ChatModelConfig(t, rawDB, database.ChatModelConfig{
+			Model:          model,
+			AIProviderID:   uuid.NullUUID{UUID: providerID, Valid: true},
+			OrganizationID: orgID,
+			GroupACL:       groupACL,
+		})
+	}
+
+	shared := config(org.ID, provider.ID, "claude", nil)
+	require.True(t, shared.AIModelID.Valid, "dbgen links the config to its model")
+	// Not shared with the Everyone group, so only those with org-wide read
+	// access see it.
+	private := config(org.ID, provider.ID, "claude", database.ChatACL{})
+	require.Equal(t, shared.AIModelID, private.AIModelID, "configs with one key share a model")
+	config(org.ID, otherProvider.ID, "claude", nil)
+	config(org.ID, provider.ID, "claude-other", nil)
+	config(otherOrg.ID, provider.ID, "claude", nil)
+	deleted := config(org.ID, provider.ID, "claude", nil)
+	_, err := rawDB.DeleteChatModelConfigByID(ctx, deleted.ID)
+	require.NoError(t, err)
+
+	ids := func(configs []database.ChatModelConfig) []uuid.UUID {
+		out := make([]uuid.UUID, 0, len(configs))
+		for _, c := range configs {
+			out = append(out, c.ID)
+		}
+		return out
+	}
+
+	adminRole, err := rbac.RoleByName(rbac.ScopedRoleOrgAdmin(org.ID))
+	require.NoError(t, err)
+	got, err := db.GetChatModelConfigsByAIModelID(dbauthz.As(ctx, rbac.Subject{
+		FriendlyName: "org-admin",
+		ID:           uuid.NewString(),
+		Roles:        rbac.Roles{adminRole},
+		Scope:        rbac.ScopeAll,
+	}), shared.AIModelID.UUID)
+	require.NoError(t, err)
+	require.ElementsMatch(t, []uuid.UUID{shared.ID, private.ID}, ids(got))
+
+	memberRole, err := rbac.RoleByName(rbac.RoleMember())
+	require.NoError(t, err)
+	// The organization-member role lives in the database, so build it the way
+	// rolestore does. Members see only the configs shared with the Everyone
+	// group.
+	memberPerms := rbac.OrgMemberPermissions(rbac.OrgSettings{})
+	orgMemberRole := rbac.Role{
+		Identifier: rbac.RoleIdentifier{Name: rbac.RoleOrgMember(), OrganizationID: org.ID},
+		ByOrgID: map[string]rbac.OrgPermissions{
+			org.ID.String(): {Org: memberPerms.Org, Member: memberPerms.Member},
+		},
+	}
+	got, err = db.GetChatModelConfigsByAIModelID(dbauthz.As(ctx, rbac.Subject{
+		FriendlyName: "org-member",
+		ID:           uuid.NewString(),
+		Roles:        rbac.Roles{memberRole, orgMemberRole},
+		Scope:        rbac.ScopeAll,
+	}), shared.AIModelID.UUID)
+	require.NoError(t, err)
+	require.Equal(t, []uuid.UUID{shared.ID}, ids(got), "the authorize filter must apply")
+}
+
+// A configuration's model must have the configuration's organization,
+// provider and model.
+func TestChatModelConfigAIModelForeignKey(t *testing.T) {
+	t.Parallel()
+
+	ctx := testutil.Context(t, testutil.WaitShort)
+	db, _ := dbtestutil.NewDB(t)
+	org := dbgen.Organization(t, db, database.Organization{})
+	provider := dbgen.AIProvider(t, db, database.AIProvider{Type: database.AIProviderTypeAnthropic})
+	cfg := dbgen.ChatModelConfig(t, db, database.ChatModelConfig{
+		OrganizationID: org.ID,
+		AIProviderID:   uuid.NullUUID{UUID: provider.ID, Valid: true},
+		Model:          "claude",
+	})
+
+	params := chatModelConfigUpdateParams(cfg)
+	params.Model = "claude-other"
+	_, err := db.UpdateChatModelConfig(ctx, params)
+	require.True(t, database.IsForeignKeyViolation(err, database.ForeignKeyChatModelConfigsAIModel), "got %v", err)
+
+	other := dbgen.AIModel(t, db, database.AIModel{OrganizationID: org.ID, ProviderID: provider.ID, Model: "claude-other"})
+	params.AIModelID = uuid.NullUUID{UUID: other.ID, Valid: true}
+	updated, err := db.UpdateChatModelConfig(ctx, params)
+	require.NoError(t, err)
+	require.Equal(t, params.AIModelID, updated.AIModelID)
+}
+
+func chatModelConfigUpdateParams(cfg database.ChatModelConfig) database.UpdateChatModelConfigParams {
+	return database.UpdateChatModelConfigParams{
+		ID:                   cfg.ID,
+		Model:                cfg.Model,
+		DisplayName:          cfg.DisplayName,
+		Enabled:              cfg.Enabled,
+		IsDefault:            cfg.IsDefault,
+		ContextLimit:         cfg.ContextLimit,
+		CompressionThreshold: cfg.CompressionThreshold,
+		Options:              cfg.Options,
+		AIProviderID:         cfg.AIProviderID,
+		AIModelID:            cfg.AIModelID,
+	}
 }
 
 func insertChatModelConfigForTest(
@@ -20314,16 +20805,19 @@ func TestGetUnpricedAIModels(t *testing.T) {
 			Source: database.AIModelPriceSourceCustom,
 		}))
 	}
-	// configureOrgModel sets an organization config for the model on the
-	// provider, priced only when price is set.
-	configureOrgModel := func(t *testing.T, f fixture, org database.Organization, provider database.AIProvider, model string, price sql.NullInt64) {
+	// configureOrgModel creates an organization model on the provider,
+	// priced only when price is set.
+	configureOrgModel := func(t *testing.T, f fixture, org database.Organization, provider database.AIProvider, model string, price sql.NullInt64) database.AIModel {
 		t.Helper()
-		require.NoError(t, f.db.UpsertOrganizationAIProviderModelConfig(f.ctx, database.UpsertOrganizationAIProviderModelConfigParams{
+		orgModel := dbgen.AIModel(t, f.db, database.AIModel{
 			OrganizationID: org.ID,
 			ProviderID:     provider.ID,
 			Model:          model,
-			InputPrice:     price,
-		}))
+		})
+		if price.Valid {
+			dbgen.AIModelOrgPrice(t, f.db, database.AIModelOrgPrice{AIModelID: orgModel.ID, InputPrice: price})
+		}
+		return orgModel
 	}
 	orgInputPrice := sql.NullInt64{Int64: 3_000_000, Valid: true}
 	unpricedModel := func(provider database.AIProvider, model string, tokens int64) database.GetUnpricedAIModelsRow {
@@ -20689,23 +21183,25 @@ func TestGetUnpricedAIModels(t *testing.T) {
 				},
 			},
 			{
-				// Given orgA configured the model without any price, or priced it
-				// and deleted the config since, then it is still listed.
+				// Given orgA configured the model without any price, priced it and
+				// retired the model since, or cleared its price, then it is still
+				// listed.
 				name: "OrganizationConfigWithoutPriceIsListed",
 				given: func(t *testing.T, f fixture) {
 					configureOrgModel(t, f, f.orgA, f.anthropic, "model-x", sql.NullInt64{})
-					configureOrgModel(t, f, f.orgA, f.anthropic, "model-y", orgInputPrice)
-					_, err := f.db.DeleteOrganizationAIProviderModelConfig(f.ctx, database.DeleteOrganizationAIProviderModelConfigParams{
-						OrganizationID: f.orgA.ID, ProviderID: f.anthropic.ID, Model: "model-y",
-					})
+					retired := configureOrgModel(t, f, f.orgA, f.anthropic, "model-y", orgInputPrice)
+					_, err := f.db.RetireAIModel(f.ctx, retired.ID)
 					require.NoError(t, err)
+					cleared := configureOrgModel(t, f, f.orgA, f.anthropic, "model-z", orgInputPrice)
+					dbgen.AIModelOrgPrice(t, f.db, database.AIModelOrgPrice{AIModelID: cleared.ID})
+					recordTokenUsage(t, f, usage{provider: f.anthropic, model: "model-z", group: f.groupA, createdAt: inPeriod, inputTokens: 15, outputTokens: 5})
 					recordTokenUsage(t, f, usage{provider: f.anthropic, model: "model-x", group: f.groupA, createdAt: inPeriod, inputTokens: 60, outputTokens: 40})
 					recordTokenUsage(t, f, usage{provider: f.anthropic, model: "model-y", group: f.groupA, createdAt: inPeriod, inputTokens: 30, outputTokens: 20})
 				},
 				want: func(f fixture) unpricedModelsByScope {
 					return unpricedModelsByScope{
-						all:  withCount(2, unpricedModel(f.anthropic, "model-x", 100), unpricedModel(f.anthropic, "model-y", 50)),
-						orgA: withCount(2, unpricedModel(f.anthropic, "model-x", 100), unpricedModel(f.anthropic, "model-y", 50)),
+						all:  withCount(3, unpricedModel(f.anthropic, "model-x", 100), unpricedModel(f.anthropic, "model-y", 50), unpricedModel(f.anthropic, "model-z", 20)),
+						orgA: withCount(3, unpricedModel(f.anthropic, "model-x", 100), unpricedModel(f.anthropic, "model-y", 50), unpricedModel(f.anthropic, "model-z", 20)),
 						orgB: nil,
 					}
 				},
@@ -20948,16 +21444,20 @@ func aiModelPriceSeed(t *testing.T, keys map[string]string, inputPrice int64) js
 	return raw
 }
 
-// upsertOrgProviderPrice sets an organization's price for a model on a
-// configured provider, with only an input price.
-func upsertOrgProviderPrice(ctx context.Context, t *testing.T, db database.Store, orgID, providerID uuid.UUID, model string, inputPrice int64) {
+// insertOrgProviderPrice creates an organization's model on a configured
+// provider, with only an input price.
+func insertOrgProviderPrice(t *testing.T, db database.Store, orgID, providerID uuid.UUID, model string, inputPrice int64) database.AIModel {
 	t.Helper()
-	require.NoError(t, db.UpsertOrganizationAIProviderModelConfig(ctx, database.UpsertOrganizationAIProviderModelConfigParams{
+	orgModel := dbgen.AIModel(t, db, database.AIModel{
 		OrganizationID: orgID,
 		ProviderID:     providerID,
 		Model:          model,
-		InputPrice:     sql.NullInt64{Int64: inputPrice, Valid: true},
-	}))
+	})
+	dbgen.AIModelOrgPrice(t, db, database.AIModelOrgPrice{
+		AIModelID:  orgModel.ID,
+		InputPrice: sql.NullInt64{Int64: inputPrice, Valid: true},
+	})
+	return orgModel
 }
 
 func TestGetAIModelPriceForProvider(t *testing.T) {
@@ -21025,10 +21525,10 @@ func TestGetAIModelPriceForProvider(t *testing.T) {
 				}))
 			}
 			if tt.orgProvider {
-				upsertOrgProviderPrice(ctx, t, db, org.ID, provider.ID, model, orgProvider)
+				insertOrgProviderPrice(t, db, org.ID, provider.ID, model, orgProvider)
 			}
 			if tt.otherProvider {
-				upsertOrgProviderPrice(ctx, t, db, org.ID, otherProvider.ID, model, otherOrgProvider)
+				insertOrgProviderPrice(t, db, org.ID, otherProvider.ID, model, otherOrgProvider)
 			}
 
 			orgID := uuid.NullUUID{UUID: org.ID, Valid: true}
@@ -21081,7 +21581,7 @@ func TestGetAIModelPriceForProviderProviderModel(t *testing.T) {
 	}
 
 	// Only the reported model is priced, by the organization for the provider.
-	upsertOrgProviderPrice(ctx, t, db, org.ID, provider.ID, reported, 4)
+	insertOrgProviderPrice(t, db, org.ID, provider.ID, reported, 4)
 	got, err := db.GetAIModelPriceForProvider(ctx, lookup)
 	require.NoError(t, err)
 	require.Equal(t, reported, got.Model)
@@ -21139,7 +21639,7 @@ func TestGetAIModelPriceForProviderOrganizationConfig(t *testing.T) {
 	t.Run("PriceIsUsedWhole", func(t *testing.T) {
 		t.Parallel()
 		ctx, db, lookup := setup(t)
-		upsertOrgProviderPrice(ctx, t, db, lookup.OrganizationID.UUID, lookup.ProviderID, model, 10)
+		insertOrgProviderPrice(t, db, lookup.OrganizationID.UUID, lookup.ProviderID, model, 10)
 
 		got, err := db.GetAIModelPriceForProvider(ctx, lookup)
 		require.NoError(t, err)
@@ -21149,21 +21649,48 @@ func TestGetAIModelPriceForProviderOrganizationConfig(t *testing.T) {
 		require.False(t, got.CacheWritePrice.Valid)
 	})
 
-	t.Run("NoPricesFallsBackToSite", func(t *testing.T) {
+	t.Run("LatestPriceWins", func(t *testing.T) {
 		t.Parallel()
 		ctx, db, lookup := setup(t)
-		require.NoError(t, db.UpsertOrganizationAIProviderModelConfig(ctx, database.UpsertOrganizationAIProviderModelConfigParams{
-			OrganizationID: lookup.OrganizationID.UUID,
-			ProviderID:     lookup.ProviderID,
-			Model:          model,
-		}))
+		orgModel := insertOrgProviderPrice(t, db, lookup.OrganizationID.UUID, lookup.ProviderID, model, 10)
+		dbgen.AIModelOrgPrice(t, db, database.AIModelOrgPrice{
+			AIModelID:  orgModel.ID,
+			InputPrice: sql.NullInt64{Int64: 20, Valid: true},
+		})
 
 		got, err := db.GetAIModelPriceForProvider(ctx, lookup)
 		require.NoError(t, err)
-		require.Equal(t, sql.NullInt64{Int64: 1, Valid: true}, got.InputPrice)
-		require.Equal(t, sql.NullInt64{Int64: 2, Valid: true}, got.OutputPrice)
-		require.Equal(t, sql.NullInt64{Int64: 3, Valid: true}, got.CacheReadPrice)
-		require.Equal(t, sql.NullInt64{Int64: 4, Valid: true}, got.CacheWritePrice)
+		require.Equal(t, sql.NullInt64{Int64: 20, Valid: true}, got.InputPrice)
+	})
+
+	// A model without a price row, and one whose latest row clears the price,
+	// both fall back to the site-wide price.
+	t.Run("NoPricesFallsBackToSite", func(t *testing.T) {
+		t.Parallel()
+		ctx, db, lookup := setup(t)
+		unpriced := dbgen.AIModel(t, db, database.AIModel{
+			OrganizationID: lookup.OrganizationID.UUID,
+			ProviderID:     lookup.ProviderID,
+			Model:          model,
+		})
+
+		sitePrice := func() {
+			t.Helper()
+			got, err := db.GetAIModelPriceForProvider(ctx, lookup)
+			require.NoError(t, err)
+			require.Equal(t, sql.NullInt64{Int64: 1, Valid: true}, got.InputPrice)
+			require.Equal(t, sql.NullInt64{Int64: 2, Valid: true}, got.OutputPrice)
+			require.Equal(t, sql.NullInt64{Int64: 3, Valid: true}, got.CacheReadPrice)
+			require.Equal(t, sql.NullInt64{Int64: 4, Valid: true}, got.CacheWritePrice)
+		}
+		sitePrice()
+
+		dbgen.AIModelOrgPrice(t, db, database.AIModelOrgPrice{
+			AIModelID:  unpriced.ID,
+			InputPrice: sql.NullInt64{Int64: 10, Valid: true},
+		})
+		dbgen.AIModelOrgPrice(t, db, database.AIModelOrgPrice{AIModelID: unpriced.ID})
+		sitePrice()
 	})
 }
 
@@ -21177,7 +21704,7 @@ func TestOrganizationAIModelPricesOpenAICompat(t *testing.T) {
 	const model = "bedrock/claude-sonnet-4-5"
 
 	// A price for one gateway is matched.
-	upsertOrgProviderPrice(ctx, t, db, org.ID, gateway.ID, model, 7)
+	insertOrgProviderPrice(t, db, org.ID, gateway.ID, model, 7)
 	got, err := db.GetAIModelPriceForProvider(ctx, database.GetAIModelPriceForProviderParams{
 		ProviderType:   string(database.AIProviderTypeOpenaiCompat),
 		Model:          model,
@@ -21196,7 +21723,7 @@ func TestOrganizationAIModelPricesOpenAICompat(t *testing.T) {
 	require.ErrorIs(t, err, sql.ErrNoRows)
 }
 
-func TestGetOrganizationAIProviderModelConfig(t *testing.T) {
+func TestGetActiveAIModelByKey(t *testing.T) {
 	t.Parallel()
 
 	ctx := testutil.Context(t, testutil.WaitShort)
@@ -21206,150 +21733,325 @@ func TestGetOrganizationAIProviderModelConfig(t *testing.T) {
 	provider := dbgen.AIProvider(t, db, database.AIProvider{Type: database.AIProviderTypeAnthropic})
 	otherProvider := dbgen.AIProvider(t, db, database.AIProvider{Type: database.AIProviderTypeAnthropic})
 
-	upsertOrgProviderPrice(ctx, t, db, org.ID, provider.ID, "model-a", 1)
-	upsertOrgProviderPrice(ctx, t, db, otherOrg.ID, provider.ID, "model-a", 2)
-	upsertOrgProviderPrice(ctx, t, db, org.ID, otherProvider.ID, "model-a", 3)
-	upsertOrgProviderPrice(ctx, t, db, org.ID, provider.ID, "model-b", 4)
+	key := database.AIModel{OrganizationID: org.ID, ProviderID: provider.ID, Model: "model-a"}
+	retired := dbgen.AIModel(t, db, key)
+	_, err := db.RetireAIModel(ctx, retired.ID)
+	require.NoError(t, err)
+	active := dbgen.AIModel(t, db, key)
+	dbgen.AIModel(t, db, database.AIModel{OrganizationID: otherOrg.ID, ProviderID: provider.ID, Model: "model-a"})
+	dbgen.AIModel(t, db, database.AIModel{OrganizationID: org.ID, ProviderID: otherProvider.ID, Model: "model-a"})
+	dbgen.AIModel(t, db, database.AIModel{OrganizationID: org.ID, ProviderID: provider.ID, Model: "model-b"})
 
-	got, err := db.GetOrganizationAIProviderModelConfig(ctx, database.GetOrganizationAIProviderModelConfigParams{
+	got, err := db.GetActiveAIModelByKey(ctx, database.GetActiveAIModelByKeyParams{
 		OrganizationID: org.ID, ProviderID: provider.ID, Model: "model-a",
 	})
 	require.NoError(t, err)
-	require.Equal(t, org.ID, got.OrganizationID)
-	require.Equal(t, provider.ID, got.ProviderID)
-	require.Equal(t, "model-a", got.Model)
-	require.Equal(t, sql.NullInt64{Int64: 1, Valid: true}, got.InputPrice)
-	require.False(t, got.OutputPrice.Valid)
+	require.Equal(t, active, got)
 
-	_, err = db.GetOrganizationAIProviderModelConfig(ctx, database.GetOrganizationAIProviderModelConfigParams{
+	_, err = db.GetActiveAIModelByKey(ctx, database.GetActiveAIModelByKeyParams{
 		OrganizationID: org.ID, ProviderID: provider.ID, Model: "model-c",
 	})
 	require.ErrorIs(t, err, sql.ErrNoRows)
 }
 
-func TestUpsertOrganizationAIProviderModelConfig(t *testing.T) {
+func TestInsertAIModel(t *testing.T) {
 	t.Parallel()
 
 	db, _ := dbtestutil.NewDB(t)
 	org := dbgen.Organization(t, db, database.Organization{})
 	provider := dbgen.AIProvider(t, db, database.AIProvider{Type: database.AIProviderTypeAnthropic})
 
-	get := func(ctx context.Context, t *testing.T, model string) database.AIModelConfig {
-		t.Helper()
-		got, err := db.GetOrganizationAIProviderModelConfig(ctx, database.GetOrganizationAIProviderModelConfigParams{
-			OrganizationID: org.ID, ProviderID: provider.ID, Model: model,
+	t.Run("StoresActiveModel", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitShort)
+		inserted, err := db.InsertAIModel(ctx, database.InsertAIModelParams{
+			OrganizationID: org.ID,
+			ProviderID:     provider.ID,
+			Model:          "stored",
+			DisplayName:    "Stored Model",
 		})
 		require.NoError(t, err)
-		return got
-	}
+		require.Equal(t, "active", inserted.State)
 
-	t.Run("IdenticalPricesKeepUpdatedAt", func(t *testing.T) {
-		t.Parallel()
-		ctx := testutil.Context(t, testutil.WaitShort)
-		upsertOrgProviderPrice(ctx, t, db, org.ID, provider.ID, "identical", 1)
-		before := get(ctx, t, "identical")
-
-		upsertOrgProviderPrice(ctx, t, db, org.ID, provider.ID, "identical", 1)
-		require.Equal(t, before, get(ctx, t, "identical"))
+		got, err := db.GetAIModelByID(ctx, inserted.ID)
+		require.NoError(t, err)
+		require.Equal(t, inserted, got)
+		require.Equal(t, "Stored Model", got.DisplayName)
 	})
 
-	t.Run("ChangedPricesAdvanceUpdatedAt", func(t *testing.T) {
+	t.Run("DuplicateActiveModel", func(t *testing.T) {
 		t.Parallel()
 		ctx := testutil.Context(t, testutil.WaitShort)
-		upsertOrgProviderPrice(ctx, t, db, org.ID, provider.ID, "changed", 1)
-		before := get(ctx, t, "changed")
+		dbgen.AIModel(t, db, database.AIModel{OrganizationID: org.ID, ProviderID: provider.ID, Model: "duplicate"})
 
-		upsertOrgProviderPrice(ctx, t, db, org.ID, provider.ID, "changed", 2)
-		after := get(ctx, t, "changed")
-		require.Equal(t, int64(2), after.InputPrice.Int64)
-		require.Equal(t, before.CreatedAt, after.CreatedAt)
-		require.True(t, after.UpdatedAt.After(before.UpdatedAt), "updated_at must advance")
+		_, err := db.InsertAIModel(ctx, database.InsertAIModelParams{
+			OrganizationID: org.ID,
+			ProviderID:     provider.ID,
+			Model:          "duplicate",
+		})
+		require.True(t, database.IsUniqueViolation(err, database.UniqueAIModelsActiveKey), "got %v", err)
 	})
 
 	t.Run("EmptyModel", func(t *testing.T) {
 		t.Parallel()
 		ctx := testutil.Context(t, testutil.WaitShort)
-		err := db.UpsertOrganizationAIProviderModelConfig(ctx, database.UpsertOrganizationAIProviderModelConfigParams{
+		_, err := db.InsertAIModel(ctx, database.InsertAIModelParams{
 			OrganizationID: org.ID,
 			ProviderID:     provider.ID,
 			Model:          "",
-			InputPrice:     sql.NullInt64{Int64: 1, Valid: true},
 		})
-		require.True(t, database.IsCheckViolation(err, database.CheckAIModelConfigsModelCheck), "got %v", err)
+		require.True(t, database.IsCheckViolation(err, database.CheckAIModelsModelCheck), "got %v", err)
 	})
 }
 
-func TestDeleteOrganizationAIProviderModelConfig(t *testing.T) {
+func TestEnsureActiveAIModel(t *testing.T) {
 	t.Parallel()
 
 	ctx := testutil.Context(t, testutil.WaitShort)
-	db, _, sqlDB := dbtestutil.NewDBWithSQLDB(t)
+	db, _ := dbtestutil.NewDB(t)
+	org := dbgen.Organization(t, db, database.Organization{})
+	provider := dbgen.AIProvider(t, db, database.AIProvider{Type: database.AIProviderTypeAnthropic})
+	key := database.EnsureActiveAIModelParams{OrganizationID: org.ID, ProviderID: provider.ID, Model: "model-a"}
+
+	created, err := db.EnsureActiveAIModel(ctx, key)
+	require.NoError(t, err)
+	require.Equal(t, "active", created.State)
+
+	// An existing active model is returned unchanged.
+	again, err := db.EnsureActiveAIModel(ctx, key)
+	require.NoError(t, err)
+	require.Equal(t, created, again)
+
+	// A retired model does not count, so a new active model is created.
+	_, err = db.RetireAIModel(ctx, created.ID)
+	require.NoError(t, err)
+	replacement, err := db.EnsureActiveAIModel(ctx, key)
+	require.NoError(t, err)
+	require.NotEqual(t, created.ID, replacement.ID)
+	require.Equal(t, "active", replacement.State)
+}
+
+func TestRetireAIModel(t *testing.T) {
+	t.Parallel()
+
+	ctx := testutil.Context(t, testutil.WaitShort)
+	db, _ := dbtestutil.NewDB(t)
 	org := dbgen.Organization(t, db, database.Organization{})
 	otherOrg := dbgen.Organization(t, db, database.Organization{})
 	provider := dbgen.AIProvider(t, db, database.AIProvider{Type: database.AIProviderTypeAnthropic})
 
-	upsertOrgProviderPrice(ctx, t, db, org.ID, provider.ID, "model-a", 1)
-	upsertOrgProviderPrice(ctx, t, db, otherOrg.ID, provider.ID, "model-a", 2)
-	deletedRow, err := db.GetOrganizationAIProviderModelConfig(ctx, database.GetOrganizationAIProviderModelConfigParams{
-		OrganizationID: org.ID, ProviderID: provider.ID, Model: "model-a",
-	})
+	model := insertOrgProviderPrice(t, db, org.ID, provider.ID, "model-a", 1)
+	otherOrgModel := insertOrgProviderPrice(t, db, otherOrg.ID, provider.ID, "model-a", 2)
+
+	retired, err := db.RetireAIModel(ctx, model.ID)
 	require.NoError(t, err)
+	require.Equal(t, "retired", retired.State)
 
-	del := func(orgID uuid.UUID, model string) int64 {
-		t.Helper()
-		n, err := db.DeleteOrganizationAIProviderModelConfig(ctx, database.DeleteOrganizationAIProviderModelConfigParams{
-			OrganizationID: orgID, ProviderID: provider.ID, Model: model,
-		})
-		require.NoError(t, err)
-		return n
-	}
+	// Retiring an already retired model matches nothing.
+	_, err = db.RetireAIModel(ctx, model.ID)
+	require.ErrorIs(t, err, sql.ErrNoRows)
 
-	require.EqualValues(t, 1, del(org.ID, "model-a"))
-	_, err = db.GetOrganizationAIProviderModelConfig(ctx, database.GetOrganizationAIProviderModelConfigParams{
+	// The retired model is kept, with its prices, but is no longer active.
+	got, err := db.GetAIModelByID(ctx, model.ID)
+	require.NoError(t, err)
+	require.Equal(t, retired, got)
+	_, err = db.GetActiveAIModelByKey(ctx, database.GetActiveAIModelByKeyParams{
 		OrganizationID: org.ID, ProviderID: provider.ID, Model: "model-a",
 	})
 	require.ErrorIs(t, err, sql.ErrNoRows)
-
-	// The other organization's price for the same model is untouched.
-	_, err = db.GetOrganizationAIProviderModelConfig(ctx, database.GetOrganizationAIProviderModelConfigParams{
-		OrganizationID: otherOrg.ID, ProviderID: provider.ID, Model: "model-a",
-	})
+	rows, err := db.GetAIModels(ctx, database.GetAIModelsParams{OrganizationID: org.ID, States: []string{"retired"}})
 	require.NoError(t, err)
+	require.Len(t, rows, 1)
+	require.EqualValues(t, 1, rows[0].InputPrice.Int64)
 
-	// Deleting a price that is already soft deleted matches nothing.
-	require.Zero(t, del(org.ID, "model-a"))
-
-	// readRow reads a row by ID, including soft-deleted rows, which the
-	// queries under test cannot see.
-	readRow := func(id uuid.UUID) (deleted bool, inputPrice int64) {
-		t.Helper()
-		require.NoError(t, sqlDB.QueryRowContext(ctx,
-			`SELECT deleted, input_price FROM ai_model_configs WHERE id = $1`, id,
-		).Scan(&deleted, &inputPrice))
-		return deleted, inputPrice
-	}
-	deleted, inputPrice := readRow(deletedRow.ID)
-	require.True(t, deleted, "the row must be kept and flagged as deleted")
-	require.EqualValues(t, 1, inputPrice)
-
-	// Setting the price again inserts a new live row and leaves the
-	// soft-deleted row untouched.
-	upsertOrgProviderPrice(ctx, t, db, org.ID, provider.ID, "model-a", 5)
-	live, err := db.GetOrganizationAIProviderModelConfig(ctx, database.GetOrganizationAIProviderModelConfigParams{
-		OrganizationID: org.ID, ProviderID: provider.ID, Model: "model-a",
-	})
+	// The other organization's model for the same key is untouched.
+	got, err = db.GetAIModelByID(ctx, otherOrgModel.ID)
 	require.NoError(t, err)
-	require.NotEqual(t, deletedRow.ID, live.ID)
-	require.False(t, live.Deleted)
-	require.EqualValues(t, 5, live.InputPrice.Int64)
-	deleted, inputPrice = readRow(deletedRow.ID)
-	require.True(t, deleted)
-	require.EqualValues(t, 1, inputPrice)
+	require.Equal(t, "active", got.State)
+
+	// Creating the model again gives it a new identity.
+	recreated := insertOrgProviderPrice(t, db, org.ID, provider.ID, "model-a", 5)
+	require.NotEqual(t, model.ID, recreated.ID)
 }
 
-// Deleting an organization price makes the lookup fall back to the site-wide
-// price, which the delete leaves in place.
-func TestGetAIModelPriceForProviderAfterDelete(t *testing.T) {
+// The guarded insert prices only an active model in the given organization
+// whose provider is not deleted.
+func TestInsertActiveAIModelOrgPrice(t *testing.T) {
+	t.Parallel()
+
+	ctx := testutil.Context(t, testutil.WaitShort)
+	db, _ := dbtestutil.NewDB(t)
+	org := dbgen.Organization(t, db, database.Organization{})
+	otherOrg := dbgen.Organization(t, db, database.Organization{})
+	provider := dbgen.AIProvider(t, db, database.AIProvider{Type: database.AIProviderTypeAnthropic})
+	deletedProvider := dbgen.AIProvider(t, db, database.AIProvider{Type: database.AIProviderTypeAnthropic})
+
+	active := dbgen.AIModel(t, db, database.AIModel{OrganizationID: org.ID, ProviderID: provider.ID, Model: "model-a"})
+	retired := dbgen.AIModel(t, db, database.AIModel{OrganizationID: org.ID, ProviderID: provider.ID, Model: "model-b"})
+	_, err := db.RetireAIModel(ctx, retired.ID)
+	require.NoError(t, err)
+	onDeletedProvider := dbgen.AIModel(t, db, database.AIModel{OrganizationID: org.ID, ProviderID: deletedProvider.ID, Model: "model-a"})
+	require.NoError(t, db.DeleteAIProviderByID(ctx, deletedProvider.ID))
+
+	insert := func(modelID, orgID uuid.UUID) (database.AIModelOrgPrice, error) {
+		return db.InsertActiveAIModelOrgPrice(ctx, database.InsertActiveAIModelOrgPriceParams{
+			AIModelID:      modelID,
+			OrganizationID: orgID,
+			InputPrice:     sql.NullInt64{Int64: 3, Valid: true},
+		})
+	}
+
+	for _, tc := range []struct {
+		name    string
+		modelID uuid.UUID
+		orgID   uuid.UUID
+	}{
+		{name: "Retired", modelID: retired.ID, orgID: org.ID},
+		{name: "DeletedProvider", modelID: onDeletedProvider.ID, orgID: org.ID},
+		{name: "OtherOrganization", modelID: active.ID, orgID: otherOrg.ID},
+		{name: "UnknownModel", modelID: uuid.New(), orgID: org.ID},
+	} {
+		_, err := insert(tc.modelID, tc.orgID)
+		require.ErrorIs(t, err, sql.ErrNoRows, tc.name)
+	}
+
+	price, err := insert(active.ID, org.ID)
+	require.NoError(t, err)
+	rows, err := db.GetAIModels(ctx, database.GetAIModelsParams{OrganizationID: org.ID, States: []string{"active", "retired"}})
+	require.NoError(t, err)
+	priceIDs := make(map[uuid.UUID]uuid.NullUUID, len(rows))
+	for _, row := range rows {
+		priceIDs[row.AIModel.ID] = row.OrgPriceID
+	}
+	// Only the active model was priced, and its new row is the latest. The
+	// deleted provider's model is not listed because no configuration serves it.
+	require.Equal(t, map[uuid.UUID]uuid.NullUUID{
+		active.ID:  {UUID: price.ID, Valid: true},
+		retired.ID: {},
+	}, priceIDs)
+}
+
+// A provider deletion that is in flight when the guarded insert runs is seen by
+// the insert once it commits, rather than the insert pricing the model of a
+// provider that has just been deleted.
+// An insert waits for a pending retirement or provider deletion, then sees it,
+// so each half of the row lock is covered.
+func TestInsertActiveAIModelOrgPriceConcurrentChange(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name   string
+		change func(ctx context.Context, tx database.Store, model database.AIModel) error
+	}{
+		{
+			name: "RetireAIModel",
+			change: func(ctx context.Context, tx database.Store, model database.AIModel) error {
+				_, err := tx.RetireAIModel(ctx, model.ID)
+				return err
+			},
+		},
+		{
+			name: "DeleteAIProviderByID",
+			change: func(ctx context.Context, tx database.Store, model database.AIModel) error {
+				return tx.DeleteAIProviderByID(ctx, model.ProviderID)
+			},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			ctx := testutil.Context(t, testutil.WaitMedium)
+			db, _, sqlDB := dbtestutil.NewDBWithSQLDB(t)
+			org := dbgen.Organization(t, db, database.Organization{})
+			provider := dbgen.AIProvider(t, db, database.AIProvider{Type: database.AIProviderTypeAnthropic})
+			model := dbgen.AIModel(t, db, database.AIModel{OrganizationID: org.ID, ProviderID: provider.ID, Model: "model-a"})
+
+			changed := make(chan struct{})
+			release := make(chan struct{})
+			releaseChange := sync.OnceFunc(func() { close(release) })
+			t.Cleanup(releaseChange)
+			changeErr := make(chan error, 1)
+			go func() {
+				changeErr <- db.InTx(func(tx database.Store) error {
+					if err := tc.change(ctx, tx, model); err != nil {
+						return err
+					}
+					close(changed)
+					<-release
+					return nil
+				}, nil)
+			}()
+			testutil.TryReceive(ctx, t, changed)
+
+			insertErr := make(chan error, 1)
+			go func() {
+				_, err := db.InsertActiveAIModelOrgPrice(ctx, database.InsertActiveAIModelOrgPriceParams{
+					AIModelID:      model.ID,
+					OrganizationID: org.ID,
+					InputPrice:     sql.NullInt64{Int64: 3, Valid: true},
+				})
+				insertErr <- err
+			}()
+			testutil.Eventually(ctx, t, func(ctx context.Context) bool {
+				var waiting int
+				err := sqlDB.QueryRowContext(ctx, `SELECT count(*) FROM pg_stat_activity
+					WHERE datname = current_database() AND wait_event_type = 'Lock'
+					AND query LIKE '%name: InsertActiveAIModelOrgPrice%'`).Scan(&waiting)
+				return err == nil && waiting == 1
+			}, testutil.IntervalFast, "the insert waits for the pending change")
+
+			releaseChange()
+			require.NoError(t, testutil.TryReceive(ctx, t, changeErr))
+			require.ErrorIs(t, testutil.TryReceive(ctx, t, insertErr), sql.ErrNoRows)
+		})
+	}
+}
+
+func TestGetAIModels(t *testing.T) {
+	t.Parallel()
+
+	ctx := testutil.Context(t, testutil.WaitShort)
+	db, _ := dbtestutil.NewDB(t)
+	org := dbgen.Organization(t, db, database.Organization{})
+	otherOrg := dbgen.Organization(t, db, database.Organization{})
+	provider := dbgen.AIProvider(t, db, database.AIProvider{Type: database.AIProviderTypeAnthropic})
+
+	repriced := insertOrgProviderPrice(t, db, org.ID, provider.ID, "model-a", 1)
+	latest := dbgen.AIModelOrgPrice(t, db, database.AIModelOrgPrice{
+		AIModelID:  repriced.ID,
+		InputPrice: sql.NullInt64{Int64: 2, Valid: true},
+	})
+	unpriced := dbgen.AIModel(t, db, database.AIModel{OrganizationID: org.ID, ProviderID: provider.ID, Model: "model-b"})
+	retired := dbgen.AIModel(t, db, database.AIModel{OrganizationID: org.ID, ProviderID: provider.ID, Model: "model-c"})
+	_, err := db.RetireAIModel(ctx, retired.ID)
+	require.NoError(t, err)
+	dbgen.AIModel(t, db, database.AIModel{OrganizationID: otherOrg.ID, ProviderID: provider.ID, Model: "model-a"})
+
+	modelIDs := func(rows []database.GetAIModelsRow) []uuid.UUID {
+		out := make([]uuid.UUID, 0, len(rows))
+		for _, row := range rows {
+			out = append(out, row.AIModel.ID)
+		}
+		return out
+	}
+
+	active, err := db.GetAIModels(ctx, database.GetAIModelsParams{OrganizationID: org.ID, States: []string{"active"}})
+	require.NoError(t, err)
+	require.Equal(t, []uuid.UUID{repriced.ID, unpriced.ID}, modelIDs(active))
+	// Each model carries its latest price, and no price row reads as NULL.
+	require.Equal(t, uuid.NullUUID{UUID: latest.ID, Valid: true}, active[0].OrgPriceID)
+	require.Equal(t, sql.NullInt64{Int64: 2, Valid: true}, active[0].InputPrice)
+	require.False(t, active[1].OrgPriceID.Valid)
+	require.False(t, active[1].InputPrice.Valid)
+
+	all, err := db.GetAIModels(ctx, database.GetAIModelsParams{OrganizationID: org.ID, States: []string{"active", "retired"}})
+	require.NoError(t, err)
+	require.Equal(t, []uuid.UUID{repriced.ID, unpriced.ID, retired.ID}, modelIDs(all))
+}
+
+// Retiring a model makes the price lookup fall back to the site-wide price,
+// which the retirement leaves in place.
+func TestGetAIModelPriceForProviderAfterRetire(t *testing.T) {
 	t.Parallel()
 
 	ctx := testutil.Context(t, testutil.WaitShort)
@@ -21361,7 +22063,7 @@ func TestGetAIModelPriceForProviderAfterDelete(t *testing.T) {
 		Seed:   aiModelPriceSeed(t, map[string]string{"provider": "anthropic", "model": "model-a"}, 1),
 		Source: database.AIModelPriceSourceDefault,
 	}))
-	upsertOrgProviderPrice(ctx, t, db, org.ID, provider.ID, "model-a", 2)
+	orgModel := insertOrgProviderPrice(t, db, org.ID, provider.ID, "model-a", 2)
 
 	lookup := func() int64 {
 		t.Helper()
@@ -21376,11 +22078,8 @@ func TestGetAIModelPriceForProviderAfterDelete(t *testing.T) {
 	}
 	require.Equal(t, int64(2), lookup())
 
-	n, err := db.DeleteOrganizationAIProviderModelConfig(ctx, database.DeleteOrganizationAIProviderModelConfigParams{
-		OrganizationID: org.ID, ProviderID: provider.ID, Model: "model-a",
-	})
+	_, err := db.RetireAIModel(ctx, orgModel.ID)
 	require.NoError(t, err)
-	require.EqualValues(t, 1, n)
 	// The site-wide price is untouched.
 	require.Equal(t, int64(1), lookup())
 }

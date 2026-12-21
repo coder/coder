@@ -5,7 +5,8 @@
 import * as React from "react"
 
 import { composeRefs, mergeProps, useRender } from "../use-render"
-import { USER_SCROLL_KEYS } from "./types"
+import { getElementViewportTop } from "./geometry" // LOCAL CHANGE
+import { SCROLL_POSITION_EPSILON, USER_SCROLL_KEYS } from "./types" // LOCAL CHANGE
 import type {
   MessageScrollerButtonProps,
   MessageScrollerContentProps,
@@ -168,9 +169,12 @@ function isScrollbarPress(event: React.PointerEvent<HTMLDivElement>) {
 function MessageScrollerViewport({
   "aria-label": ariaLabel,
   children,
+  onBlurCapture, // LOCAL CHANGE
+  onFocusCapture, // LOCAL CHANGE
   onKeyDown,
   onPointerDown, // LOCAL CHANGE
   onScroll,
+  onScrollEnd, // LOCAL CHANGE
   onTouchMove,
   onTouchStart, // LOCAL CHANGE
   onWheel,
@@ -181,11 +185,14 @@ function MessageScrollerViewport({
   ...props
 }: MessageScrollerViewportProps) {
   const {
+    diagonalGestureRef, // LOCAL CHANGE
     handleResize,
+    onViewportBlur, // LOCAL CHANGE
+    onViewportFocus, // LOCAL CHANGE
+    onViewportScrollEnd, // LOCAL CHANGE
     preserveScrollOnPrependRef,
     resetBrowserScrollAnchor, // LOCAL CHANGE
     setViewportElement,
-    stateStore, // LOCAL CHANGE
     syncAfterScroll,
     syncAfterScrollbarPress, // LOCAL CHANGE
     // LOCAL CHANGE
@@ -193,31 +200,51 @@ function MessageScrollerViewport({
     userScrollIntent,
     viewportRef,
   } = useMessageScrollerContext()
-  const touchStartYRef = React.useRef(-Infinity) // LOCAL CHANGE
+  // LOCAL CHANGE
+  const lastTouchRef = React.useRef<React.Touch | undefined>(undefined)
+  // A passive wheel handler can already see the new position before scroll fires.
+  const lastScrollEventTopRef = React.useRef(0)
 
   preserveScrollOnPrependRef.current = preserveScrollOnPrepend
 
   const setViewportRef = React.useCallback(
     (element: HTMLDivElement | null) => {
       setViewportElement(element)
+      lastScrollEventTopRef.current = element?.scrollTop ?? 0 // LOCAL CHANGE
       composeRefs(ref)?.(element)
     },
     [ref, setViewportElement]
   )
 
   function handleScroll(event: React.UIEvent<HTMLDivElement>) {
-    syncAfterScroll()
+    // LOCAL CHANGE: only a viewport scroll in the pan's direction counts.
+    const viewport = event.currentTarget
+    const { scrollTop } = viewport
+    const movement = scrollTop - lastScrollEventTopRef.current
+    lastScrollEventTopRef.current = scrollTop
+    const gesture = diagonalGestureRef.current
+    diagonalGestureRef.current = null
+    // Native scroll anchoring can change scrollTop without moving the content
+    // under the pointer. Allow for subpixel rounding.
+    const target = gesture?.target
+    if (
+      gesture &&
+      movement * gesture.deltaY > 0 &&
+      (!target ||
+        Math.abs(getElementViewportTop(target.element, viewport) - target.top) >
+          SCROLL_POSITION_EPSILON)
+    ) {
+      userScrollIntent(movement > 0 ? "down" : "up")
+    }
+    syncAfterScroll(movement > 0)
     onScroll?.(event)
   }
 
   // LOCAL CHANGE: a scrollbar drag fires no wheel, touch, or key event. A
   // press at the end may start a drag up, so it syncs only once released.
   function handlePointerDown(event: React.PointerEvent<HTMLDivElement>) {
-    if (
-      isScrollbarPress(event) &&
-      userScrollIntent() &&
-      !stateStore.getSnapshot().end
-    ) {
+    diagonalGestureRef.current = null
+    if (isScrollbarPress(event) && userScrollIntent("scrollbar")) {
       const viewport = event.currentTarget
       const pressScrollTop = viewport.scrollTop
       // A touch that turns into a pan ends with pointercancel, not pointerup,
@@ -238,27 +265,69 @@ function MessageScrollerViewport({
     onPointerDown?.(event)
   }
 
-  function handleWheel(event: React.WheelEvent<HTMLDivElement>) {
-    // LOCAL CHANGE
-    if (userScrollIntent() && event.deltaY > 0) {
-      syncAfterScroll()
+  // LOCAL CHANGE: a horizontal pan inside a code block must not release the
+  // anchor hold. For mostly horizontal input, wait for a viewport scroll.
+  function handleGesture(
+    event: React.UIEvent<HTMLDivElement>,
+    deltaX: number,
+    deltaY: number
+  ) {
+    if (Math.abs(deltaX) >= Math.abs(deltaY)) {
+      if (deltaY === 0) {
+        diagonalGestureRef.current = null
+        return
+      }
+      const { target, currentTarget: viewport } = event
+      const gesture = {
+        deltaY,
+        target:
+          target instanceof HTMLElement &&
+          target !== viewport &&
+          viewport.scrollTop === lastScrollEventTopRef.current
+            ? { element: target, top: getElementViewportTop(target, viewport) }
+            : null,
+      }
+      diagonalGestureRef.current = gesture
+      // A touch scroll can arrive after the first rAF. Allow one full frame
+      // for it before discarding a pan that moved nothing.
+      window.requestAnimationFrame(() => {
+        window.requestAnimationFrame(() => {
+          if (diagonalGestureRef.current === gesture) {
+            diagonalGestureRef.current = null
+          }
+        })
+      })
+      return
     }
+    if (userScrollIntent(deltaY > 0 ? "down" : "up")) {
+      syncAfterScroll(true)
+    }
+  }
+
+  function handleWheel(event: React.WheelEvent<HTMLDivElement>) {
+    handleGesture(event, event.deltaX, event.deltaY) // LOCAL CHANGE
     onWheel?.(event)
   }
 
   function handleTouchStart(event: React.TouchEvent<HTMLDivElement>) {
     // LOCAL CHANGE
-    touchStartYRef.current = event.touches[0]?.clientY ?? -Infinity
+    diagonalGestureRef.current = null
+    lastTouchRef.current = event.touches[0]
     onTouchStart?.(event)
   }
 
   function handleTouchMove(event: React.TouchEvent<HTMLDivElement>) {
-    // LOCAL CHANGE: a finger moving up pans toward the end, so at the end it
-    // fires no scroll event, as a wheel down does.
-    const touchY = event.touches[0]?.clientY
-    if (userScrollIntent() && touchY < touchStartYRef.current) {
-      syncAfterScroll()
+    // LOCAL CHANGE: a finger moving up pans toward the end.
+    const touch = event.touches[0]
+    const last = lastTouchRef.current
+    if (touch && last) {
+      handleGesture(
+        event,
+        last.clientX - touch.clientX,
+        last.clientY - touch.clientY
+      )
     }
+    lastTouchRef.current = touch
     onTouchMove?.(event)
   }
 
@@ -269,12 +338,10 @@ function MessageScrollerViewport({
 
     if (USER_SCROLL_KEYS.has(event.key) && !activatesButton) {
       // LOCAL CHANGE
-      if (
-        userScrollIntent() &&
-        TOWARD_END_KEYS.has(event.key) &&
-        !(event.key === " " && event.shiftKey)
-      ) {
-        syncAfterScroll()
+      const towardEnd =
+        TOWARD_END_KEYS.has(event.key) && !(event.key === " " && event.shiftKey)
+      if (userScrollIntent(towardEnd ? "down" : "up")) {
+        syncAfterScroll(true)
       }
     }
 
@@ -317,9 +384,28 @@ function MessageScrollerViewport({
         role={role ?? "region"}
         aria-label={ariaLabel ?? "Messages"}
         tabIndex={tabIndex ?? 0}
+        onBlurCapture={(event) => {
+          // LOCAL CHANGE: the viewport is itself a tab stop.
+          if (!event.currentTarget.contains(event.relatedTarget)) {
+            onViewportBlur()
+          }
+          onBlurCapture?.(event)
+        }}
+        onFocusCapture={(event) => {
+          // LOCAL CHANGE: a pointer pan can focus the viewport itself.
+          const focusVisible = event.target.matches(":focus-visible")
+          if (focusVisible || event.target !== event.currentTarget) {
+            onViewportFocus(focusVisible)
+          }
+          onFocusCapture?.(event)
+        }}
         onKeyDown={handleKeyDown}
         onPointerDown={handlePointerDown} // LOCAL CHANGE
         onScroll={handleScroll}
+        onScrollEnd={(event) => { // LOCAL CHANGE
+          onViewportScrollEnd()
+          onScrollEnd?.(event)
+        }}
         onTouchMove={handleTouchMove}
         onTouchStart={handleTouchStart} // LOCAL CHANGE
         onWheel={handleWheel}
@@ -426,6 +512,7 @@ function MessageScrollerContent({
 
 function MessageScrollerItem({
   messageId,
+  pinOrder, // LOCAL CHANGE
   ref,
   scrollAnchor = false,
   ...props
@@ -440,12 +527,12 @@ function MessageScrollerItem({
       elementRef.current = element
 
       if (messageId) {
-        registerMessage(messageId, element, previousElement)
+        registerMessage(messageId, element, previousElement, pinOrder) // LOCAL CHANGE
       }
 
       composeRefs(ref)?.(element)
     },
-    [messageId, ref, registerMessage]
+    [messageId, pinOrder, ref, registerMessage] // LOCAL CHANGE
   )
 
   return (
@@ -453,6 +540,9 @@ function MessageScrollerItem({
       ref={setItemRef}
       data-message-id={messageId}
       data-scroll-anchor={scrollAnchor ? "true" : "false"}
+      data-anchor-kind={
+        typeof scrollAnchor === "string" ? scrollAnchor : undefined // LOCAL CHANGE
+      }
       {...props}
     />
   )

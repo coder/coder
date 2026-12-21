@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "react-query";
-import { useLocation, useNavigate, useParams } from "react-router";
+import { useLocation, useMatch, useNavigate, useParams } from "react-router";
 import { getErrorMessage } from "#/api/errors";
 import {
 	chatProjectSummaries,
@@ -112,6 +112,7 @@ export const ChatsSidebar: React.FC<ChatsSidebarProps> = (props) => {
 	const queryClient = useQueryClient();
 	const navigate = useNavigate();
 	const location = useLocation();
+	const isChatsActive = useMatch("/agents") !== null;
 	const sidebarView = sidebarViewFromPath(location.pathname);
 	const viewedProjectId =
 		sidebarView.panel === "chats" ? sidebarView.projectId : undefined;
@@ -279,12 +280,7 @@ export const ChatsSidebar: React.FC<ChatsSidebarProps> = (props) => {
 				activeChatId={activeChatId}
 				viewedProjectId={viewedProjectId}
 				isSettingsPanel={isSettingsPanel}
-				isChatsActive={
-					!activeChatId &&
-					sidebarView.panel === "chats" &&
-					!sidebarView.projectId &&
-					!sidebarView.projectsPage
-				}
+				isChatsActive={isChatsActive}
 				isProjectsActive={
 					sidebarView.panel === "chats" && Boolean(sidebarView.projectsPage)
 				}

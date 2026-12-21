@@ -22,6 +22,7 @@ import (
 	"github.com/coder/coder/v2/coderd/httpapi"
 	"github.com/coder/coder/v2/coderd/workspaceapps/appurl"
 	"github.com/coder/coder/v2/codersdk"
+	"github.com/coder/quartz"
 	"github.com/coder/websocket"
 	"github.com/coder/websocket/wsjson"
 )
@@ -51,9 +52,10 @@ type previewWatch struct {
 	subscribers int
 	idleSince   time.Time
 
-	stop chan struct{}
-	done chan struct{}
-	err  error // Set before done closes.
+	clock quartz.Clock
+	stop  chan struct{}
+	done  chan struct{}
+	err   error // Set before done closes.
 
 	mu      sync.Mutex
 	event   codersdk.AppPreviewWatchEvent
@@ -163,6 +165,7 @@ func (api *API) acquireWatch(id appurl.PreviewID, logger slog.Logger) (*previewW
 	}
 	w := &previewWatch{
 		subscribers: 1,
+		clock:       quartz.NewReal(),
 		stop:        make(chan struct{}),
 		done:        make(chan struct{}),
 		changed:     make(chan struct{}),
@@ -222,13 +225,12 @@ func (api *API) handleWatch(rw http.ResponseWriter, r *http.Request) {
 }
 
 func (w *previewWatch) run(p preview, logger slog.Logger) error {
-	var earliest time.Time
 	for {
 		watcher, err := fsnotify.NewWatcher()
 		if err != nil {
 			return xerrors.Errorf("create fsnotify watcher (check fs.inotify.max_user_instances): %w", err)
 		}
-		err = w.watchTree(p, watcher, logger, earliest)
+		err = w.watchTree(p, watcher, logger)
 		_ = watcher.Close()
 		if err != nil {
 			if w.event.Revision != "" {
@@ -240,20 +242,37 @@ func (w *previewWatch) run(p preview, logger slog.Logger) error {
 		case <-w.stop:
 			return net.ErrClosed
 		default:
-			earliest = time.Now().Add(watchMinInterval)
 		}
 	}
 }
 
-func (w *previewWatch) publish(truncated bool) {
+// publish broadcasts a new revision and updates the pending change schedule.
+func (w *previewWatch) publish(truncated bool, pending *pendingChange) {
 	w.mu.Lock()
-	defer w.mu.Unlock()
+	initial := w.event.Revision == ""
 	w.event = codersdk.AppPreviewWatchEvent{Revision: rand.Text(), Truncated: truncated}
 	close(w.changed)
 	w.changed = make(chan struct{})
+	w.mu.Unlock()
+
+	// Skip the interval on a previewWatch's first revision so its first
+	// change only waits for watchDebounce. Starting the interval at
+	// publication also limits how often we walk the tree.
+	if !initial {
+		pending.earliest = pending.clock.Now().Add(watchMinInterval)
+	}
+
+	// A revision covers pending writes, but a changed tree still needs a resync.
+	if pending.needsResync {
+		pending.add(true)
+	} else {
+		pending.deadline = time.Time{}
+		pending.flushAt = nil
+	}
 }
 
 type pendingChange struct {
+	clock       quartz.Clock
 	earliest    time.Time
 	deadline    time.Time
 	flushAt     <-chan time.Time
@@ -263,10 +282,10 @@ type pendingChange struct {
 func (c *pendingChange) add(resync bool) {
 	c.needsResync = c.needsResync || resync
 	if c.deadline.IsZero() {
-		c.deadline = time.Now().Add(watchMaxWait)
+		c.deadline = c.clock.Now().Add(watchMaxWait)
 	}
-	delay := min(watchDebounce, time.Until(c.deadline))
-	c.flushAt = time.After(max(time.Until(c.earliest), delay))
+	delay := min(watchDebounce, c.clock.Until(c.deadline))
+	c.flushAt = c.clock.NewTimer(max(c.clock.Until(c.earliest), delay), "agentpreview", "flush").C
 }
 
 func resolveWatchRoot(dir string) (string, error) {
@@ -293,7 +312,7 @@ func resolveWatchRoot(dir string) (string, error) {
 	return "", err
 }
 
-func (w *previewWatch) watchTree(p preview, watcher *fsnotify.Watcher, logger slog.Logger, earliest time.Time) error {
+func (w *previewWatch) watchTree(p preview, watcher *fsnotify.Watcher, logger slog.Logger) error {
 	// kqueue can register a symlink as a file when watching its parent.
 	resolved, err := resolveWatchRoot(p.dir)
 	root := resolved
@@ -321,7 +340,7 @@ func (w *previewWatch) watchTree(p preview, watcher *fsnotify.Watcher, logger sl
 		return target != resolved
 	}
 	var checkLink <-chan time.Time
-	pending := pendingChange{earliest: earliest}
+	pending := pendingChange{clock: w.clock}
 	for {
 		stop, flush := w.stop, pending.flushAt
 		if registered != nil {
@@ -342,20 +361,14 @@ func (w *previewWatch) watchTree(p preview, watcher *fsnotify.Watcher, logger sl
 			}
 			// kqueue and indirect symlink chains can miss link replacement events.
 			if resolved != p.dir {
-				checkLink = time.After(watchMinInterval)
+				checkLink = w.clock.NewTimer(watchMinInterval, "agentpreview", "check_link").C
 			}
-			// The initial revision covers writes, but not a changed directory tree.
-			if pending.needsResync {
-				pending.add(true)
-			} else {
-				pending = pendingChange{earliest: earliest}
-			}
-			w.publish(truncated)
+			w.publish(truncated, &pending)
 		case <-checkLink:
 			if rootChanged() {
 				pending.add(true)
 			} else {
-				checkLink = time.After(watchMinInterval)
+				checkLink = w.clock.NewTimer(watchMinInterval, "agentpreview", "check_link").C
 			}
 		case event, ok := <-watcher.Events:
 			if !ok {
@@ -376,8 +389,7 @@ func (w *previewWatch) watchTree(p preview, watcher *fsnotify.Watcher, logger sl
 			if pending.needsResync {
 				return nil
 			}
-			pending = pendingChange{earliest: time.Now().Add(watchMinInterval)}
-			w.publish(truncated)
+			w.publish(truncated, &pending)
 		}
 	}
 }

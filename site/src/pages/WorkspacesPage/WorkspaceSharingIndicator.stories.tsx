@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, screen, userEvent, waitFor } from "storybook/test";
+import { expect, screen, userEvent, waitFor, within } from "storybook/test";
 import type { SharedWorkspaceActor } from "#/api/typesGenerated";
 import { generateUUID } from "#/utils/random";
 import { WorkspaceSharingIndicator } from "./WorkspaceSharingIndicator";
@@ -64,6 +64,21 @@ export const SingleUser: Story = {
 	},
 };
 
+export const WithoutChangePermissionsLink: Story = {
+	args: {
+		sharedWith: [mockUser("alice")],
+		settingsPath: undefined,
+	},
+	play: async ({ canvasElement }) => {
+		await userEvent.hover(
+			within(canvasElement).getByRole("button", {
+				name: "Workspace permissions",
+			}),
+		);
+		await screen.findByRole("dialog");
+	},
+};
+
 export const SingleAdmin: Story = {
 	args: {
 		sharedWith: [mockUser("alice", ["admin"])],
@@ -101,6 +116,22 @@ export const TriggerFocused: Story = {
 		sharedWith: [mockUser("alice")],
 	},
 	play: async () => {
+		await userEvent.tab();
+	},
+};
+
+// Tab from the trigger focuses the capped list so keyboard users can scroll it.
+export const ListFocused: Story = {
+	args: {
+		sharedWith: [
+			mockUser("alice", ["admin"]),
+			mockUser("bob"),
+			mockGroup("Engineering"),
+		],
+	},
+	play: async () => {
+		await userEvent.tab();
+		await screen.findByRole("dialog");
 		await userEvent.tab();
 	},
 };

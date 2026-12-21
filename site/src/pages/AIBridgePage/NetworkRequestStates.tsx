@@ -5,10 +5,26 @@ import { TooltipMessage } from "#/components/Tooltip/Tooltip";
 // render the same two non-numeric states for a session's network requests but
 // differ in how they present a live count.
 
-export const NetworkMonitoringDisabled: React.FC = () => (
+type NetworkMonitoringDisabledProps = {
+	/** Ends the info button's name, such as `for prompt: Fix the bug`. */
+	accessibleNameSuffix?: string;
+};
+
+/** "Disabled" with an info button that explains the missing monitoring. */
+export const NetworkMonitoringDisabled: React.FC<
+	NetworkMonitoringDisabledProps
+> = ({ accessibleNameSuffix }) => (
 	<span className="inline-flex items-center gap-1 whitespace-nowrap text-content-secondary">
 		Disabled
-		<InfoTooltip size="small" side="top" ariaLabel="About network monitoring">
+		<InfoTooltip
+			size="small"
+			side="top"
+			ariaLabel={
+				accessibleNameSuffix
+					? `About network monitoring ${accessibleNameSuffix}`
+					: "About network monitoring"
+			}
+		>
 			<TooltipMessage className="max-w-52">
 				Network request monitoring was not active for this session.
 			</TooltipMessage>

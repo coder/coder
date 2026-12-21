@@ -653,8 +653,8 @@
 							"path": "./workspaces/workspace-access/zed.md"
 						},
 						{
-							"title": "Cursor",
-							"description": "Access your Coder workspace with Cursor, the AI-powered code editor, over SSH.",
+							"title": "Grok Build",
+							"description": "Access your Coder workspace over SSH with the Grok Build desktop app, formerly Cursor.",
 							"path": "./workspaces/workspace-access/cursor.md"
 						},
 						{
@@ -1151,7 +1151,7 @@
 			"description": "Connect supported cloud-hosted AI agents to self-hosted Coder workspaces with Agent Relay.",
 			"path": "./agent-relay/index.md",
 			"icon_path": "./images/icons/link.svg",
-			"state": ["premium", "beta"],
+			"state": ["premium"],
 			"children": [
 				{
 					"title": "Set up",
@@ -1164,13 +1164,13 @@
 					"path": "./agent-relay/claude-code.md"
 				},
 				{
-					"title": "Cursor",
-					"description": "Run Cursor's cloud agent sessions inside self-hosted Coder workspaces with Agent Relay.",
+					"title": "Grok Build",
+					"description": "Run Grok Build's cloud agent sessions inside self-hosted Coder workspaces with Agent Relay.",
 					"path": "./agent-relay/cursor.md"
 				},
 				{
 					"title": "Slack",
-					"description": "Configure Claude Code and Cursor Slack integrations to run sessions on Agent Relay pools, and choose who owns their workspaces.",
+					"description": "Configure Claude Code and Grok Build Slack integrations to run sessions on Agent Relay pools, and choose who owns their workspaces.",
 					"path": "./agent-relay/slack.md"
 				},
 				{
@@ -1192,12 +1192,12 @@
 				},
 				{
 					"title": "Troubleshoot",
-					"description": "Diagnose Agent Relay startup, pool, build, session, and Slack problems for Claude Code and Cursor.",
+					"description": "Diagnose Agent Relay startup, pool, build, session, and Slack problems for Claude Code and Grok Build.",
 					"path": "./agent-relay/troubleshooting.md"
 				},
 				{
 					"title": "Configuration reference",
-					"description": "Every Agent Relay option, pool field, and Helm chart value for the beta.",
+					"description": "Every Agent Relay option, pool field, and Helm chart value.",
 					"path": "./agent-relay/configuration.md"
 				}
 			]
@@ -2401,6 +2401,11 @@
 									"title": "`fix-oidc-links`",
 									"description": "Reset OIDC linked IDs that do not match the expected issuer, allowing users to re-authenticate.",
 									"path": "reference/cli/server/fix-oidc-links.md"
+								},
+								{
+									"title": "`migration-preflight-check`",
+									"description": "Show the pending database migrations and the tables they change, without applying them.",
+									"path": "reference/cli/server/migration-preflight-check.md"
 								},
 								{
 									"title": "`postgres-builtin-serve`",

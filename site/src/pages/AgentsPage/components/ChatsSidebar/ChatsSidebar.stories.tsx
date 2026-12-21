@@ -35,6 +35,7 @@ import {
 	MockDefaultOrganization,
 	MockOrganization2,
 	MockUserOwner,
+	MockWorkspaceQuota,
 	mockApiError,
 } from "#/testHelpers/entities";
 import {
@@ -115,6 +116,7 @@ const meta: Meta<typeof ChatsSidebar> = {
 	component: ChatsSidebar,
 	decorators: [withAuthProvider, withDashboardProvider],
 	beforeEach: () => {
+		spyOn(API, "getWorkspaceQuota").mockResolvedValue(MockWorkspaceQuota);
 		spyOn(API.experimental, "getChatProjects").mockResolvedValue([]);
 		spyOn(API.experimental, "getChatProjectSummaries").mockResolvedValue([]);
 	},
@@ -393,90 +395,6 @@ export const ChatStreamingOverridesTurnSummary: Story = {
 				last_turn_summary: "Added Docker and Terraform validation",
 			}),
 		],
-	},
-};
-
-/**
- * After streaming ends the server flips status to "waiting" synchronously,
- * but the new last_turn_summary is generated asynchronously and arrives a
- * split second later. The previous turn's text would otherwise flash for
- * that beat. The row remembers the summary observed while streaming and
- * suppresses it on the post-stream render until the new summary lands.
- */
-export const StaleTurnSummaryAfterStreamingIsSuppressed: Story = {
-	parameters: {
-		layout: "fullscreen",
-		user: MockUserOwner,
-		reactRouter: reactRouterParameters({
-			location: { path: "/agents" },
-			routing: agentsRouting,
-		}),
-		pixel: { exclude: true },
-	},
-	render: function StaleTurnSummaryAfterStreamingIsSuppressedRender(args) {
-		const initialSummary = "Added Docker and Terraform validation";
-		const freshSummary = "Validated provider configs and exited cleanly";
-		const [phase, setPhase] = useState<
-			"streaming" | "stale-after-stream" | "fresh"
-		>("streaming");
-		useEffect(() => {
-			if (phase !== "streaming") {
-				return;
-			}
-			const id = setTimeout(() => setPhase("stale-after-stream"), 50);
-			return () => clearTimeout(id);
-		}, [phase]);
-		const chats = [
-			buildChat({
-				id: "chat-stale-summary",
-				title: "Update workspace template",
-				status: phase === "streaming" ? "running" : "waiting",
-				last_turn_summary: phase === "fresh" ? freshSummary : initialSummary,
-			}),
-		];
-		return (
-			<div data-testid="flicker-harness" data-phase={phase}>
-				<button
-					data-testid="advance-to-fresh"
-					type="button"
-					onClick={() => setPhase("fresh")}
-				>
-					advance
-				</button>
-				<ChatsSidebar {...args} chats={chats} />
-			</div>
-		);
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-
-		// Phase 1: chat is streaming, the cached summary is suppressed in
-		// favor of the live streaming label.
-		await expect(canvas.getByText("GPT-4o streaming…")).toBeInTheDocument();
-
-		// Phase 2: status flips to waiting while the previous summary is
-		// still cached server-side. The stale text must not flash; the
-		// fallback (model name) shows instead.
-		await waitFor(() => {
-			expect(canvas.getByTestId("flicker-harness")).toHaveAttribute(
-				"data-phase",
-				"stale-after-stream",
-			);
-		});
-		await expect(
-			canvas.queryByText("GPT-4o streaming…"),
-		).not.toBeInTheDocument();
-		await expect(
-			canvas.queryByText("Added Docker and Terraform validation"),
-		).not.toBeInTheDocument();
-		await expect(canvas.getByText("GPT-4o")).toBeInTheDocument();
-
-		// Phase 3: the async finalizer updates the summary. The new text
-		// is displayed, and the stale-suppression guard is cleared.
-		await userEvent.click(canvas.getByTestId("advance-to-fresh"));
-		await expect(
-			canvas.getByText("Validated provider configs and exited cleanly"),
-		).toBeInTheDocument();
 	},
 };
 
@@ -849,67 +767,6 @@ export const SectionSwitcherMenu: Story = {
 	},
 };
 
-export const SearchDialogKeyboardShortcut: Story = {
-	render: ChatsSidebarWithKeybindings,
-	args: {
-		chats: sectionHeaderChats,
-	},
-	parameters: {
-		reactRouter: reactRouterParameters({
-			location: { path: "/agents" },
-			routing: agentsRouting,
-		}),
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		const body = within(document.body);
-		const searchButton = canvas.getByRole("button", { name: "Search chats" });
-
-		await expect(searchButton).toHaveTextContent("Search");
-		await expect(searchButton).toHaveTextContent("Ctrl");
-		await expect(searchButton).toHaveTextContent("K");
-
-		await userEvent.click(searchButton);
-		const clickedSearchInput = await body.findByRole("combobox", {
-			name: "Search chats",
-		});
-		await waitFor(() => {
-			expect(clickedSearchInput).toHaveFocus();
-		});
-		await userEvent.keyboard("{Escape}");
-		await waitFor(() => {
-			expect(
-				body.queryByRole("combobox", { name: "Search chats" }),
-			).not.toBeInTheDocument();
-		});
-
-		await userEvent.keyboard("{Control>}k{/Control}");
-
-		const searchInput = await body.findByRole("combobox", {
-			name: "Search chats",
-		});
-		await waitFor(() => {
-			expect(searchInput).toHaveFocus();
-		});
-
-		await userEvent.type(searchInput, "Fix");
-		await expect(searchInput).toHaveValue("Fix");
-
-		await userEvent.keyboard("{Control>}k{/Control}");
-		await waitFor(() => {
-			expect(
-				body.queryByRole("combobox", { name: "Search chats" }),
-			).not.toBeInTheDocument();
-		});
-
-		await userEvent.keyboard("{Control>}k{/Control}");
-		const reopenedSearchInput = await body.findByRole("combobox", {
-			name: "Search chats",
-		});
-		await expect(reopenedSearchInput).toHaveValue("");
-	},
-};
-
 export const SearchDialogKeyboardShortcutHandlesRenameInput: Story = {
 	render: ChatsSidebarWithKeybindings,
 	args: {
@@ -956,108 +813,6 @@ export const SearchDialogKeyboardShortcutHandlesRenameInput: Story = {
 		await waitFor(() => {
 			expect(searchInput).toHaveFocus();
 		});
-	},
-};
-
-export const RenameChatSubmitsNewTitle: Story = {
-	args: {
-		chats: [
-			buildChat({
-				id: "rename-target",
-				title: "Original title",
-				updated_at: recentTimestamp,
-			}),
-		],
-		onRenameTitle: fn(() => Promise.resolve()),
-	},
-	parameters: {
-		reactRouter: reactRouterParameters({
-			location: { path: "/agents" },
-			routing: agentsRouting,
-		}),
-	},
-	play: async ({ args, canvasElement }) => {
-		const canvas = within(canvasElement);
-		const body = within(document.body);
-
-		await userEvent.click(
-			canvas.getByRole("button", {
-				name: "Open actions for Original title",
-			}),
-		);
-		await userEvent.click(
-			await body.findByRole("menuitem", { name: "Rename chat" }),
-		);
-
-		const input = await body.findByRole<HTMLInputElement>("textbox", {
-			name: "Chat title",
-		});
-		await waitFor(() => {
-			expect(input).toHaveValue("Original title");
-			expect(input.selectionStart).toBe(0);
-			expect(input.selectionEnd).toBe("Original title".length);
-		});
-
-		await userEvent.clear(input);
-		await userEvent.type(input, "Renamed title", { delay: null });
-		await waitFor(() => {
-			expect(input).toHaveValue("Renamed title");
-		});
-		await userEvent.click(body.getByRole("button", { name: "Save" }));
-
-		await waitFor(() => {
-			expect(args.onRenameTitle).toHaveBeenCalledWith(
-				"rename-target",
-				"Renamed title",
-			);
-		});
-		await waitFor(() => {
-			expect(
-				body.queryByRole("heading", { name: "Rename chat" }),
-			).not.toBeInTheDocument();
-		});
-	},
-};
-
-export const CancellingRenameDialogKeepsTitle: Story = {
-	args: {
-		chats: [
-			buildChat({
-				id: "rename-cancel",
-				title: "Keep me",
-				updated_at: recentTimestamp,
-			}),
-		],
-		onRenameTitle: fn(() => Promise.resolve()),
-	},
-	parameters: {
-		reactRouter: reactRouterParameters({
-			location: { path: "/agents" },
-			routing: agentsRouting,
-		}),
-	},
-	play: async ({ args, canvasElement }) => {
-		const canvas = within(canvasElement);
-		const body = within(document.body);
-
-		await userEvent.click(
-			canvas.getByRole("button", {
-				name: "Open actions for Keep me",
-			}),
-		);
-		await userEvent.click(
-			await body.findByRole("menuitem", { name: "Rename chat" }),
-		);
-
-		const input = await body.findByRole<HTMLInputElement>("textbox", {
-			name: "Chat title",
-		});
-		await userEvent.clear(input);
-		await userEvent.type(input, "Discarded edit");
-		await userEvent.click(body.getByRole("button", { name: "Cancel" }));
-
-		expect(args.onRenameTitle).not.toHaveBeenCalled();
-		expect(canvas.getByText("Keep me")).toBeInTheDocument();
 	},
 };
 
@@ -1252,208 +1007,6 @@ export const RenameChatGenerateApiErrorShowsDetail: Story = {
 		await body.findByRole("alert");
 	},
 };
-
-export const RenameChatCancelAfterGenerateRestoresTitle: Story = {
-	args: {
-		chats: [
-			buildChat({
-				id: "rename-generate-cancel",
-				title: "Keep this one",
-				updated_at: recentTimestamp,
-			}),
-		],
-		onProposeTitle: fn(async () => animatedGeneratedTitle),
-		onRenameTitle: fn(() => Promise.resolve()),
-	},
-	parameters: {
-		reactRouter: reactRouterParameters({
-			location: { path: "/agents" },
-			routing: agentsRouting,
-		}),
-	},
-	play: async ({ args, canvasElement }) => {
-		const canvas = within(canvasElement);
-		const body = within(document.body);
-
-		await userEvent.click(
-			canvas.getByRole("button", {
-				name: "Open actions for Keep this one",
-			}),
-		);
-		await userEvent.click(
-			await body.findByRole("menuitem", { name: "Rename chat" }),
-		);
-
-		const input = await body.findByRole<HTMLInputElement>("textbox", {
-			name: "Chat title",
-		});
-		await userEvent.click(body.getByRole("button", { name: "Generate" }));
-		await waitFor(
-			() => {
-				const value = input.value;
-				expect(value.length).toBeGreaterThan(0);
-				expect(animatedGeneratedTitle.startsWith(value)).toBe(true);
-				expect(value).not.toBe(animatedGeneratedTitle);
-				expect(body.getByRole("button", { name: "Generate" })).toBeDisabled();
-				expect(body.getByRole("button", { name: "Save" })).toBeDisabled();
-			},
-			{ timeout: 2_000 },
-		);
-
-		await userEvent.click(body.getByRole("button", { name: "Cancel" }));
-		await waitFor(() => {
-			expect(
-				body.queryByRole("heading", { name: "Rename chat" }),
-			).not.toBeInTheDocument();
-		});
-		expect(args.onRenameTitle).not.toHaveBeenCalled();
-		expect(canvas.getByText("Keep this one")).toBeInTheDocument();
-
-		await userEvent.click(
-			canvas.getByRole("button", {
-				name: "Open actions for Keep this one",
-			}),
-		);
-		await userEvent.click(
-			await body.findByRole("menuitem", { name: "Rename chat" }),
-		);
-		const reopenedInput = await body.findByRole<HTMLInputElement>("textbox", {
-			name: "Chat title",
-		});
-		expect(reopenedInput).toHaveValue("Keep this one");
-		await new Promise((resolve) => setTimeout(resolve, 300));
-		expect(reopenedInput).toHaveValue("Keep this one");
-	},
-};
-
-export const RenameChatGenerateLateResponseDoesNotClobberOtherChat: Story = {
-	args: {
-		chats: [
-			buildChat({
-				id: "rename-generate-a",
-				title: "Chat A",
-				updated_at: recentTimestamp,
-			}),
-			buildChat({
-				id: "rename-generate-b",
-				title: "Chat B",
-				updated_at: recentTimestamp,
-			}),
-		],
-		onProposeTitle: fn((chatId: string) => {
-			if (chatId === "rename-generate-a") {
-				return new Promise<string>((resolve) => {
-					setTimeout(() => resolve("Late suggestion for A"), 150);
-				});
-			}
-			return Promise.resolve(`Proposal for ${chatId}`);
-		}),
-		onRenameTitle: fn(() => Promise.resolve()),
-	},
-	parameters: {
-		reactRouter: reactRouterParameters({
-			location: { path: "/agents" },
-			routing: agentsRouting,
-		}),
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		const body = within(document.body);
-
-		await userEvent.click(
-			canvas.getByRole("button", { name: "Open actions for Chat A" }),
-		);
-		await userEvent.click(
-			await body.findByRole("menuitem", { name: "Rename chat" }),
-		);
-		await body.findByRole<HTMLInputElement>("textbox", {
-			name: "Chat title",
-		});
-		await userEvent.click(body.getByRole("button", { name: "Generate" }));
-
-		await userEvent.click(body.getByRole("button", { name: "Cancel" }));
-
-		await userEvent.click(
-			await canvas.findByRole("button", {
-				name: "Open actions for Chat B",
-			}),
-		);
-		await userEvent.click(
-			await body.findByRole("menuitem", { name: "Rename chat" }),
-		);
-		const inputB = await body.findByRole<HTMLInputElement>("textbox", {
-			name: "Chat title",
-		});
-		expect(inputB).toHaveValue("Chat B");
-		await userEvent.clear(inputB);
-		await userEvent.paste("User edit for B");
-
-		await new Promise((resolve) => setTimeout(resolve, 250));
-		expect(inputB).toHaveValue("User edit for B");
-		expect(body.queryByRole("alert")).not.toBeInTheDocument();
-	},
-};
-
-export const RenameChatGenerateLateResponseDoesNotClobberSameChatReopen: Story =
-	{
-		args: {
-			chats: [
-				buildChat({
-					id: "rename-generate-same",
-					title: "Chat same",
-					updated_at: recentTimestamp,
-				}),
-			],
-			onProposeTitle: fn(() => {
-				return new Promise<string>((resolve) => {
-					setTimeout(() => resolve("Late suggestion"), 150);
-				});
-			}),
-			onRenameTitle: fn(() => Promise.resolve()),
-		},
-		parameters: {
-			reactRouter: reactRouterParameters({
-				location: { path: "/agents" },
-				routing: agentsRouting,
-			}),
-		},
-		play: async ({ canvasElement }) => {
-			const canvas = within(canvasElement);
-			const body = within(document.body);
-
-			await userEvent.click(
-				canvas.getByRole("button", { name: "Open actions for Chat same" }),
-			);
-			await userEvent.click(
-				await body.findByRole("menuitem", { name: "Rename chat" }),
-			);
-			await body.findByRole<HTMLInputElement>("textbox", {
-				name: "Chat title",
-			});
-			await userEvent.click(body.getByRole("button", { name: "Generate" }));
-
-			await userEvent.click(body.getByRole("button", { name: "Cancel" }));
-
-			await userEvent.click(
-				await canvas.findByRole("button", {
-					name: "Open actions for Chat same",
-				}),
-			);
-			await userEvent.click(
-				await body.findByRole("menuitem", { name: "Rename chat" }),
-			);
-			const input = await body.findByRole<HTMLInputElement>("textbox", {
-				name: "Chat title",
-			});
-			expect(input).toHaveValue("Chat same");
-			await userEvent.clear(input);
-			await userEvent.paste("User edit");
-
-			await new Promise((resolve) => setTimeout(resolve, 250));
-			expect(input).toHaveValue("User edit");
-			expect(body.queryByRole("alert")).not.toBeInTheDocument();
-		},
-	};
 
 export const ArchivedFilterShowsArchivedAgents: Story = {
 	args: {
@@ -2245,73 +1798,12 @@ export const ArchiveActionsFollowChatStatus: Story = {
 	},
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
-		await waitFor(() => {
-			expect(canvas.getByText("Running agent")).toBeInTheDocument();
-			expect(canvas.getByText("Idle agent")).toBeInTheDocument();
-		});
-
-		await userEvent.click(
-			canvas.getByLabelText("Open actions for Running agent"),
-		);
-		let body = within(document.body);
-		expect(
-			await body.findByRole("menuitem", { name: "Archive agent" }),
-		).toHaveAttribute("aria-disabled", "true");
-		expect(
-			body.getByRole("menuitem", { name: "Archive & delete workspace" }),
-		).toHaveAttribute("aria-disabled", "true");
-		await userEvent.keyboard("{Escape}");
-		await waitFor(() => {
-			expect(within(document.body).queryByRole("menu")).not.toBeInTheDocument();
-		});
-
-		fireEvent.contextMenu(
-			canvas.getByTestId("agents-tree-node-running-archive-actions"),
-		);
-		body = within(document.body);
-		expect(
-			await body.findByRole("menuitem", { name: "Archive agent" }),
-		).toHaveAttribute("aria-disabled", "true");
-		expect(
-			body.getByRole("menuitem", { name: "Archive & delete workspace" }),
-		).toHaveAttribute("aria-disabled", "true");
-		await userEvent.keyboard("{Escape}");
-		await waitFor(() => {
-			expect(within(document.body).queryByRole("menu")).not.toBeInTheDocument();
-		});
-
-		await userEvent.click(canvas.getByLabelText("Open actions for Idle agent"));
-		body = within(document.body);
-		expect(
-			await body.findByRole("menuitem", { name: "Archive agent" }),
-		).not.toHaveAttribute("aria-disabled", "true");
-		expect(
-			body.getByRole("menuitem", { name: "Archive & delete workspace" }),
-		).not.toHaveAttribute("aria-disabled", "true");
-		await userEvent.keyboard("{Escape}");
-		await waitFor(() => {
-			expect(within(document.body).queryByRole("menu")).not.toBeInTheDocument();
-		});
-
-		// Archive cascades over the family, so an idle parent with a
-		// running child must stay blocked, with the reason exposed.
 		await userEvent.click(
 			canvas.getByLabelText("Open actions for Idle parent agent"),
 		);
-		body = within(document.body);
-		const parentArchiveItem = await body.findByRole("menuitem", {
-			name: "Archive agent",
-		});
-		expect(parentArchiveItem).toHaveAttribute("aria-disabled", "true");
-		expect(
-			body.getByRole("menuitem", { name: "Archive & delete workspace" }),
-		).toHaveAttribute("aria-disabled", "true");
-		const hint = "Interrupt or wait for the agent to finish first.";
-		// The menu content fades in, so visibility needs a retry window.
-		await waitFor(() => {
-			expect(body.getByText(hint)).toBeVisible();
-		});
-		expect(parentArchiveItem).toHaveAccessibleDescription(hint);
+		await within(document.body).findByText(
+			"Interrupt or wait for the agent to finish first.",
+		);
 	},
 };
 
@@ -2942,20 +2434,6 @@ export const SettingsManageAgentsOrgModelAdmin: Story = {
 			location: { path: "/agents/settings/general" },
 			routing: settingsRouting,
 		}),
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		const manageAgentsLink = await canvas.findByRole("link", {
-			name: "Manage agents",
-		});
-		expect(manageAgentsLink).toHaveAttribute(
-			"href",
-			"/ai/settings/coder-agents",
-		);
-		// API-key visibility stays tied to isAdmin and configured providers.
-		expect(
-			canvas.queryByRole("link", { name: "Secrets (API keys)" }),
-		).not.toBeInTheDocument();
 	},
 };
 

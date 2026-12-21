@@ -21,6 +21,52 @@ Then open the **Schedule** tab to see your workspace scheduling options.
 
 ![Workspace schedule settings](../images/user-guides/schedule-settings-workspace.png)
 
+## Default workspace schedule
+
+A default schedule gives your new workspaces the same autostart and autostop settings, so you don't set them one workspace at a time.
+Template rules still apply: if a template doesn't let users change autostart or autostop, its workspaces keep the template's setting.
+
+To set your default schedule:
+
+1. In the Coder dashboard, select your avatar, then select **Account** > **Workspace schedule**.
+1. Turn on **Auto-start**.
+1. Select a **Start time**.
+1. Select a **Timezone**.
+1. Under **Days of week**, select the days your workspaces start.
+1. Turn on **Auto-stop**.
+1. In **Stop after**, select how many hours a workspace runs after it starts.
+
+Coder saves your changes about a second after your last edit and confirms the save with a message.
+It doesn't save while no day is selected, or while **Apply to my existing workspaces** is selected and every workspace is [excluded](#apply-your-default-to-existing-workspaces).
+If you close the tab right after an edit, that edit can be lost.
+
+If you leave **Auto-stop** off, your workspaces use their template's default autostop time.
+
+Workspaces you create from the dashboard get your default schedule.
+If you set a start or stop time when you create a workspace, for example with `coder create --start-at` or `--stop-after`, Coder doesn't use any part of your default.
+This includes `--stop-after 0s`, which uses the template's default autostop time.
+Workspaces that [Coder Agents](../coder-agents/index.md) creates don't get your default either.
+Once a workspace exists, it keeps its own copy: changing your default later doesn't change it, unless you [apply your default to existing workspaces](#apply-your-default-to-existing-workspaces).
+
+### Apply your default to existing workspaces
+
+You can also keep the workspaces you already have on your default schedule.
+The **Scope** section of the **Workspace schedule** page appears once you own at least one workspace.
+
+1. Optional: to keep some workspaces on their own schedule, add them under **Exclude workspaces**.
+1. Select **Apply to my existing workspaces**.
+
+Add exclusions before you select the option, because selecting it copies your default to every workspace that isn't excluded.
+
+While the option is selected, every change to your default is copied to your existing workspaces, except the excluded ones.
+This also replaces a schedule that you set on one of those workspaces after your last change to the default.
+Clear the option to stop copying. Workspaces keep the schedule they have.
+
+Each workspace gets both parts of your default.
+If **Auto-start** is off in your default, autostart turns off on those workspaces.
+If **Auto-stop** is off, those workspaces use their template's default autostop time, which replaces any stop time you set on them.
+A new autostop time takes effect the next time each workspace starts.
+
 ## Autostart
 
 Autostart must be enabled in the template settings by your administrator.
@@ -33,10 +79,8 @@ Admins can restrict which days of the week your workspace is allowed to autostar
 
 ## Autostop
 
-Use autostop to stop a workspace after a number of hours.
-Autostop won't stop a workspace if you're still using it.
-It will wait for the user to become inactive before checking connections again (1&nbsp;hour by default).
-Template admins can modify this duration with the **activity bump** template setting.
+Use autostop to set how long your workspace runs after it starts.
+Coder calls the scheduled stop time the *autostop deadline*.
 
 > [!NOTE]
 > Autostop must be enabled on the template prior to workspace creation, it is not applied to existing running workspaces.
@@ -45,37 +89,48 @@ Template admins can modify this duration with the **activity bump** template set
 
 ## Activity detection
 
-Workspaces automatically shut down after a period of inactivity.
-The **activity bump** duration can be configured at the template level and is visible in the autostop description for your workspace.
+When Coder detects activity, it can extend your workspace's autostop deadline.
+Your template admin sets the *activity bump* duration (1&nbsp;hour by default).
+Activity can't extend the deadline past a required stop.
 
-### What counts as workspace activity?
+### What counts as workspace activity
 
-A workspace is considered "active" when Coder detects one or more active sessions with your workspace.
-Coder specifically tracks these session types:
+Coder counts the following as activity:
 
-- **VSCode sessions**:
-  Using code-server or VS Code with a remote extension
-- **JetBrains IDE sessions**:
-  Using JetBrains Gateway or remote IDE plugins
-- **Terminal sessions**:
-  Using the web terminal (including reconnecting to the web terminal)
-- **SSH sessions**:
-  Connecting via `coder ssh` or SSH config integration
-- **AI agent task status**:
-  When a coding agent reports "working" status, the workspace deadline is extended
+- Open sessions in VS Code, code-server, JetBrains IDEs, the web terminal, or SSH
+- Traffic through other Coder connections, such as a forwarded port or a workspace app in your browser
+- Reports from a workspace app that it's working or has stopped working
+- Coder Agents chats that run tools in your workspace or upload files to it
 
-Activity is only detected when there is at least one active session.
-An open session will keep your workspace marked as active and prevent automatic shutdown.
+Viewing workspace details, changing workspace settings, and reading build or audit logs don't count as activity.
+Periodic statistics reports from the workspace agent don't count on their own.
 
-The following actions do **not** count as workspace activity:
+When you finish work, close your IDE windows, SSH sessions, and other connections to avoid unexpected cloud costs.
 
-- Viewing workspace details in the dashboard
-- Viewing or editing workspace settings
-- Viewing build logs or audit logs
-- Accessing ports through direct URLs without an active session
-- Background agent statistics reporting (note: AI agent _task status_ reporting is different and does count as activity, see above)
+### Find out why the deadline changed
 
-To avoid unexpected cloud costs, close your connections, this includes IDE windows, SSH sessions, and others, when you finish using your workspace.
+The workspace header can show you when and why the autostop deadline last changed.
+Coder records only the most recent change for each build.
+
+1. Open a running workspace that has an autostop deadline.
+1. If the header shows only the **Schedule** icon, select it to show the stop time.
+1. Hover over or focus **Stop in** or **Required to stop soon**.
+
+The tooltip can tell you who started the build, changed the deadline, turned off autostop, or changed the template schedule.
+If Coder knows when the deadline changed but not why, the tooltip shows only the time of the change.
+If an automatic build set the deadline or Coder has no record of the change, the tooltip doesn't show an explanation.
+
+If activity extended the deadline, the tooltip lists up to three distinct activity names and counts any others.
+For example, the tooltip might say, "VS Code, Cursor, SSH, and 2 more extended this deadline 2&nbsp;minutes ago."
+The list shows what activity last bumped the deadline, not necessarily all open connections.
+Several connections can share one name, such as **SSH**.
+
+- **Open connection** means Coder detected a connection without a named session.
+- **Coder Agents** identifies chat activity in your workspace.
+- **Coder Agents file upload** identifies a file upload from a chat.
+- For app status reports, Coder shows the app's display name or, if it has none, its slug.
+
+In the API, the workspace build's [`deadline_change` field](../reference/api/schemas.md#codersdkworkspacebuilddeadlinechange) describes the last change.
 
 ### Keep a workspace running without a connection
 
@@ -255,10 +310,10 @@ Admins: See the template schedule settings for more information on configuring A
 > User quiet hours are a Premium feature.
 > [Learn more](https://coder.com/pricing#compare-plans).
 
-User quiet hours can be configured in the user's schedule settings page.
+To set your quiet hours, select your avatar, then select **Account** > **Quiet hours**.
 Workspaces on templates with an autostop requirement will only be forcibly stopped due to the policy at the **start** of the user's quiet hours.
 
-![User schedule settings](../images/admin/templates/schedule/user-quiet-hours.png)
+![Quiet hours settings](../images/admin/templates/schedule/user-quiet-hours.png)
 
 ## Scheduling configuration examples
 

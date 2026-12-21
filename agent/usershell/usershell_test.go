@@ -12,6 +12,7 @@ import (
 	"golang.org/x/xerrors"
 
 	"github.com/coder/coder/v2/agent/usershell"
+	"github.com/coder/coder/v2/agent/usershell/usershelltest"
 )
 
 //nolint:paralleltest,tparallel // This test sets an environment variable.
@@ -59,30 +60,11 @@ func TestShell(t *testing.T) {
 	})
 }
 
-// homeEnvInfo reports a fixed home directory and otherwise delegates to
-// SystemEnvInfo, isolating ResolveWorkingDirectory tests from the host's real
-// home directory.
-type homeEnvInfo struct {
-	usershell.SystemEnvInfo
-	home string
-}
-
-func (e homeEnvInfo) HomeDir() (string, error) { return e.home, nil }
-
-// errorEnvInfo reports an error from HomeDir to exercise the fallback
-// error path.
-type errorEnvInfo struct {
-	usershell.SystemEnvInfo
-	err error
-}
-
-func (e errorEnvInfo) HomeDir() (string, error) { return "", e.err }
-
 func TestResolveWorkingDirectory(t *testing.T) {
 	t.Parallel()
 
 	const home = "/home/coder"
-	ei := homeEnvInfo{home: home}
+	ei := usershelltest.HomeEnvInfo(home)
 
 	t.Run("Exists", func(t *testing.T) {
 		t.Parallel()
@@ -118,7 +100,7 @@ func TestResolveWorkingDirectory(t *testing.T) {
 
 	t.Run("HomeDirError", func(t *testing.T) {
 		t.Parallel()
-		ei := errorEnvInfo{err: xerrors.New("no home")}
+		ei := &usershelltest.EnvInfo{HomeErr: xerrors.New("no home")}
 		_, err := usershell.ResolveWorkingDirectory(afero.NewMemMapFs(), ei, "")
 		require.ErrorContains(t, err, "no home")
 	})
@@ -150,4 +132,30 @@ func TestResolveWorkingDirectory(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, home, dir, "symlink to a non-directory should fall back to home")
 	})
+}
+
+func TestExpandEnv(t *testing.T) {
+	t.Parallel()
+
+	ei := &usershelltest.EnvInfo{
+		Env: []string{
+			"MALFORMED",
+			"=empty-key",
+			"FOO=bar=baz",
+			"DUP=first",
+			"DUP=second",
+			"UserProfile=C:\\Users\\coder",
+		},
+	}
+
+	require.Equal(t, "bar=baz/second/", usershell.ExpandEnv(ei, "$FOO/${DUP}/$MISSING"))
+	require.Equal(t, "", usershell.ExpandEnv(ei, "$MALFORMED"))
+	require.Equal(t, "C:\\Users\\coder", usershell.ExpandEnv(ei, "$UserProfile"))
+	if runtime.GOOS == "windows" {
+		require.Equal(t, "C:\\Users\\coder", usershell.ExpandEnv(ei, "$USERPROFILE"))
+	} else {
+		require.Equal(t, "", usershell.ExpandEnv(ei, "$USERPROFILE"))
+	}
+	// Host env vars not in ei.Environ() must not leak.
+	require.Equal(t, "", usershell.ExpandEnv(ei, "$PATH"))
 }
