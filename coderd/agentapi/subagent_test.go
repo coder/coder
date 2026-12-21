@@ -38,8 +38,7 @@ func TestSubAgentAPI(t *testing.T) {
 		return db, org
 	}
 
-	newUserWithWorkspaceAgent := func(t *testing.T, db database.Store, org database.Organization) (database.User, database.WorkspaceAgent) {
-		user := dbgen.User(t, db, database.User{})
+	newWorkspaceAgentForUser := func(t *testing.T, db database.Store, org database.Organization, user database.User) database.WorkspaceAgent {
 		template := dbgen.Template(t, db, database.Template{
 			OrganizationID: org.ID,
 			CreatedBy:      user.ID,
@@ -66,11 +65,14 @@ func TestSubAgentAPI(t *testing.T) {
 		resource := dbgen.WorkspaceResource(t, db, database.WorkspaceResource{
 			JobID: build.JobID,
 		})
-		agent := dbgen.WorkspaceAgent(t, db, database.WorkspaceAgent{
+		return dbgen.WorkspaceAgent(t, db, database.WorkspaceAgent{
 			ResourceID: resource.ID,
 		})
+	}
 
-		return user, agent
+	newUserWithWorkspaceAgent := func(t *testing.T, db database.Store, org database.Organization) (database.User, database.WorkspaceAgent) {
+		user := dbgen.User(t, db, database.User{})
+		return user, newWorkspaceAgentForUser(t, db, org, user)
 	}
 
 	newAgentAPI := func(t *testing.T, logger slog.Logger, db database.Store, clock quartz.Clock, user database.User, org database.Organization, agent database.WorkspaceAgent) *agentapi.SubAgentAPI {
@@ -943,14 +945,18 @@ func TestSubAgentAPI(t *testing.T) {
 			})
 
 			// When: We delete the sub agent.
-			_, err := api.DeleteSubAgent(ctx, &proto.DeleteSubAgentRequest{
-				Id: childAgent.ID[:],
-			})
+			req := &proto.DeleteSubAgentRequest{Id: childAgent.ID[:]}
+			_, err := api.DeleteSubAgent(ctx, req)
 			require.NoError(t, err)
 
 			// Then: It is deleted.
 			_, err = db.GetWorkspaceAgentByID(dbauthz.AsSystemRestricted(ctx), childAgent.ID)
 			require.ErrorIs(t, err, sql.ErrNoRows)
+
+			// Retrying the delete also succeeds.
+			resp, err := api.DeleteSubAgent(ctx, req)
+			require.NoError(t, err)
+			require.NotNil(t, resp)
 		})
 
 		t.Run("WhenOneOfMany", func(t *testing.T) {
@@ -996,6 +1002,40 @@ func TestSubAgentAPI(t *testing.T) {
 			_, err = api.Database.GetWorkspaceAgentByID(dbauthz.AsSystemRestricted(ctx), childAgentTwo.ID)
 			require.NoError(t, err)
 		})
+
+		for _, tc := range []struct {
+			name          string
+			sameWorkspace bool
+		}{
+			{name: "DifferentParent/OtherWorkspaceSameOwner"},
+			{name: "DifferentParent/SameWorkspace", sameWorkspace: true},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+
+				db, org := newDatabaseWithOrg(t)
+				user, agent := newUserWithWorkspaceAgent(t, db, org)
+				api := newAgentAPI(t, testutil.Logger(t), db, quartz.NewMock(t), user, org, agent)
+
+				var parent database.WorkspaceAgent
+				if tc.sameWorkspace {
+					parent = dbgen.WorkspaceAgent(t, db, database.WorkspaceAgent{ResourceID: agent.ResourceID})
+				} else {
+					parent = newWorkspaceAgentForUser(t, db, org, user)
+				}
+				child := dbgen.WorkspaceAgent(t, db, database.WorkspaceAgent{
+					ParentID:   uuid.NullUUID{Valid: true, UUID: parent.ID},
+					ResourceID: parent.ResourceID,
+				})
+
+				ctx := testutil.Context(t, testutil.WaitShort)
+				_, err := api.DeleteSubAgent(ctx, &proto.DeleteSubAgentRequest{Id: child.ID[:]})
+				require.ErrorContains(t, err, "subagent does not belong to this parent agent")
+
+				_, err = db.GetWorkspaceAgentByID(dbauthz.AsSystemRestricted(ctx), child.ID)
+				require.NoError(t, err)
+			})
+		}
 
 		t.Run("CannotDeleteOtherAgentsChild", func(t *testing.T) {
 			t.Parallel()
