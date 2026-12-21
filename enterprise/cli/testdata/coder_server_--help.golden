@@ -148,6 +148,11 @@ AI GATEWAY OPTIONS:
           Header name for the authenticated user's username. Empty disables this
           header. Requires AI Gateway actor headers to be enabled.
 
+      --ai-gateway-allow-any-scope bool, $CODER_AI_GATEWAY_ALLOW_ANY_SCOPE (default: false)
+          Let API keys without the coder:all, user:* or user:read_personal scope
+          use AI Gateway. Keys with the coder:application_connect scope are
+          still rejected. Use this only while replacing keys that are rejected.
+
       --ai-gateway-allow-byok bool, $CODER_AI_GATEWAY_ALLOW_BYOK (default: true)
           Allow users to provide their own LLM API keys or subscriptions. When
           disabled, only centralized key authentication is permitted.
