@@ -281,11 +281,8 @@ Header name for the authenticated user's username. Empty disables this header. R
 
 ### Allow any scope
 
-Let API keys without the coder:all, user:* or user:read_personal scope use AI Gateway.
-Keys with the coder:application_connect scope are still rejected.
-Use this only while replacing keys that are rejected.
+Let API keys without the coder:all, user:* or user:read_personal scope use AI Gateway. Keys with the coder:application_connect scope are still rejected. Use this only while replacing keys that are rejected.
 
-- Type: `bool`
 - Environment variable: `CODER_AI_GATEWAY_ALLOW_ANY_SCOPE`
 - CLI flag: [`--ai-gateway-allow-any-scope`](../../reference/cli/server/index.md#--ai-gateway-allow-any-scope)
 - YAML key: `ai_gateway.allow_any_scope`

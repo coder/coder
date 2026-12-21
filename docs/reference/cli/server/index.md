@@ -1965,7 +1965,7 @@ Stop recording the content of intercepted conversations. No user prompt, tool ca
 
 ### --ai-gateway-allow-any-scope
 
-| Property    | Value                                          |
+|             |                                                |
 |-------------|------------------------------------------------|
 | Type        | <code>bool</code>                              |
 | Environment | <code>$CODER_AI_GATEWAY_ALLOW_ANY_SCOPE</code> |
