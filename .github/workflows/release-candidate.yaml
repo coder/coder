@@ -81,6 +81,53 @@ jobs:
             exit "${status}"
           fi
 
+      # The candidate job runs the scripts at the release commit, not the ones
+      # on main. Refuses a commit whose scripts lack an option that job passes,
+      # before anything is built. Keep the options in step with that job.
+      - name: Check the release commit's scripts
+        env:
+          COMMIT: ${{ inputs.commit }}
+          BRANCH: ${{ steps.plan.outputs.branch }}
+        run: |
+          set -euo pipefail
+
+          failed=0
+          # require_options <script> <option>... checks the long options the
+          # script declares at the release commit. Options use getopt syntax:
+          # a trailing colon means the option takes a value.
+          require_options() {
+            local script="$1" contents declared option missing=()
+            shift
+            if ! contents="$(git show "${COMMIT}:${script}" 2>/dev/null)"; then
+              echo "::error::${script} does not exist at ${COMMIT:0:7}"
+              failed=1
+              return
+            fi
+            declared="$(sed -nE '/\$\(getopt /{s/.* -l ([^ ]+) .*/\1/p;q}' <<<"${contents}")"
+            if [[ -z "${declared}" ]]; then
+              echo "::error::could not read the options ${script} declares at ${COMMIT:0:7}"
+              failed=1
+              return
+            fi
+            for option in "$@"; do
+              if [[ ",${declared}," != *",${option},"* ]]; then
+                missing+=("--${option%:}")
+              fi
+            done
+            if [[ ${#missing[@]} -gt 0 ]]; then
+              echo "::error::${script} at ${COMMIT:0:7} does not accept ${missing[*]}, which the candidate job passes. Add that support to ${BRANCH} before cutting a candidate from it."
+              failed=1
+            fi
+          }
+
+          require_options scripts/helm.sh version: chart: output:
+          require_options scripts/release/publish.sh rc tag: release-notes-file: dry-run
+
+          if [[ "${failed}" -ne 0 ]]; then
+            exit 1
+          fi
+          echo "The scripts at ${COMMIT:0:7} accept every option the candidate job passes."
+
       - name: Upload release notes
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -238,7 +285,8 @@ jobs:
           ac-apikey-id: ${{ secrets.AC_APIKEY_ID }}
           ac-apikey-p8-base64: ${{ secrets.AC_APIKEY_P8_BASE64 }}
 
-      # The same charts as above, versioned as the candidate.
+      # The same charts as above, versioned as the candidate. The plan job
+      # checks that helm.sh at the release commit accepts these options.
       - name: Package candidate Helm charts
         env:
           CANDIDATE_VERSION: ${{ steps.release.outputs.candidate_version }}
@@ -543,6 +591,8 @@ jobs:
           predicate: ${{ steps.release_predicates.outputs.chart_ai_gateway }}
 
       # Runs the publish script on the built assets without creating a release.
+      # The plan job checks that publish.sh at the release commit accepts
+      # these options.
       - name: Dry-run the prerelease
         env:
           VERSION: ${{ steps.release.outputs.version }}
@@ -827,6 +877,8 @@ jobs:
             contents: write
             workflows: write
 
+      # The plan job checks that publish.sh at the release commit accepts
+      # these options.
       - name: Publish prerelease
         env:
           GITHUB_TOKEN: ${{ steps.release_app_token.outputs.token }}
