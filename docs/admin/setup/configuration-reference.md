@@ -1937,6 +1937,13 @@ How often to reconcile workspace prebuilds state.
 > [!CAUTION]
 > These options can break your deployment or weaken its security. Change them only when you understand the consequences.
 
+### Allow cross-origin app requests
+
+Allow requests that change state or open a WebSocket to reach non-public workspace apps from any origin. By default, Coder refuses them unless they come from the app's own origin or, for apps on the wildcard access URL, another app of the same user. Only enable this if your apps must accept such requests and protect themselves against cross-site request forgery.
+
+- Environment variable: `CODER_DANGEROUS_ALLOW_CROSS_ORIGIN_APP_REQUESTS`
+- CLI flag: [`--dangerous-allow-cross-origin-app-requests`](../../reference/cli/server/index.md#--dangerous-allow-cross-origin-app-requests)
+
 ### Allow path app sharing
 
 Allow workspace apps that are not served from subdomains to be shared. Path-based app sharing is DISABLED by default for security purposes. Path-based apps can make requests to the Coder API and pose a security risk when the workspace serves malicious JavaScript. Path-based apps can be disabled entirely with --disable-path-apps for further security.
