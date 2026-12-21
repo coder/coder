@@ -2496,6 +2496,21 @@ func (s *MethodTestSuite) TestChats() {
 		dbm.EXPECT().GetMCPServerConfigByOrganizationAndSlug(gomock.Any(), arg).Return(config, nil).AnyTimes()
 		check.Args(arg).Asserts(config, policy.ActionRead).Returns(config)
 	}))
+	s.Run("GetMCPServerProducerEventsHead", s.Mocked(func(dbm *dbmock.MockStore, _ *gofakeit.Faker, check *expects) {
+		row := database.GetMCPServerProducerEventsHeadRow{Xmin: 42, Xmax: 43}
+		dbm.EXPECT().GetMCPServerProducerEventsHead(gomock.Any()).Return(row, nil).AnyTimes()
+		check.Args().Asserts(rbac.ResourceSystem, policy.ActionRead).Returns(row)
+	}))
+	s.Run("GetMCPServerProducerEventsAfter", s.Mocked(func(dbm *dbmock.MockStore, _ *gofakeit.Faker, check *expects) {
+		arg := database.GetMCPServerProducerEventsAfterParams{EventType: "workspace.build.completed", LimitCount: 10}
+		dbm.EXPECT().GetMCPServerProducerEventsAfter(gomock.Any(), arg).Return([]database.MCPServerProducerEvent{}, nil).AnyTimes()
+		check.Args(arg).Asserts(rbac.ResourceSystem, policy.ActionRead).Returns([]database.MCPServerProducerEvent{})
+	}))
+	s.Run("InsertMCPServerProducerEvent", s.Mocked(func(dbm *dbmock.MockStore, _ *gofakeit.Faker, check *expects) {
+		arg := database.InsertMCPServerProducerEventParams{EventType: "workspace.build.completed", Data: []byte("{}")}
+		dbm.EXPECT().InsertMCPServerProducerEvent(gomock.Any(), arg).Return(nil).AnyTimes()
+		check.Args(arg).Asserts(rbac.ResourceSystem, policy.ActionCreate).Returns()
+	}))
 	s.Run("GetMCPServerConfigsByOrganization", s.Mocked(func(dbm *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
 		orgID := uuid.New()
 		configA := testutil.Fake(s.T(), faker, database.MCPServerConfig{OrganizationID: orgID})

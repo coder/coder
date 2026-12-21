@@ -5365,6 +5365,36 @@ func (mr *MockStoreMockRecorder) GetMCPServerConfigsByOrganization(ctx, organiza
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetMCPServerConfigsByOrganization", reflect.TypeOf((*MockStore)(nil).GetMCPServerConfigsByOrganization), ctx, organizationID)
 }
 
+// GetMCPServerProducerEventsAfter mocks base method.
+func (m *MockStore) GetMCPServerProducerEventsAfter(ctx context.Context, arg database.GetMCPServerProducerEventsAfterParams) ([]database.MCPServerProducerEvent, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetMCPServerProducerEventsAfter", ctx, arg)
+	ret0, _ := ret[0].([]database.MCPServerProducerEvent)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetMCPServerProducerEventsAfter indicates an expected call of GetMCPServerProducerEventsAfter.
+func (mr *MockStoreMockRecorder) GetMCPServerProducerEventsAfter(ctx, arg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetMCPServerProducerEventsAfter", reflect.TypeOf((*MockStore)(nil).GetMCPServerProducerEventsAfter), ctx, arg)
+}
+
+// GetMCPServerProducerEventsHead mocks base method.
+func (m *MockStore) GetMCPServerProducerEventsHead(ctx context.Context) (database.GetMCPServerProducerEventsHeadRow, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetMCPServerProducerEventsHead", ctx)
+	ret0, _ := ret[0].(database.GetMCPServerProducerEventsHeadRow)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetMCPServerProducerEventsHead indicates an expected call of GetMCPServerProducerEventsHead.
+func (mr *MockStoreMockRecorder) GetMCPServerProducerEventsHead(ctx any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetMCPServerProducerEventsHead", reflect.TypeOf((*MockStore)(nil).GetMCPServerProducerEventsHead), ctx)
+}
+
 // GetMCPServerUserToken mocks base method.
 func (m *MockStore) GetMCPServerUserToken(ctx context.Context, arg database.GetMCPServerUserTokenParams) (database.MCPServerUserToken, error) {
 	m.ctrl.T.Helper()
@@ -9450,6 +9480,20 @@ func (m *MockStore) InsertMCPServerConfig(ctx context.Context, arg database.Inse
 func (mr *MockStoreMockRecorder) InsertMCPServerConfig(ctx, arg any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "InsertMCPServerConfig", reflect.TypeOf((*MockStore)(nil).InsertMCPServerConfig), ctx, arg)
+}
+
+// InsertMCPServerProducerEvent mocks base method.
+func (m *MockStore) InsertMCPServerProducerEvent(ctx context.Context, arg database.InsertMCPServerProducerEventParams) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "InsertMCPServerProducerEvent", ctx, arg)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// InsertMCPServerProducerEvent indicates an expected call of InsertMCPServerProducerEvent.
+func (mr *MockStoreMockRecorder) InsertMCPServerProducerEvent(ctx, arg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "InsertMCPServerProducerEvent", reflect.TypeOf((*MockStore)(nil).InsertMCPServerProducerEvent), ctx, arg)
 }
 
 // InsertMemoryResourceMonitor mocks base method.
