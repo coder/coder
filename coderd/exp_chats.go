@@ -2532,10 +2532,12 @@ func (api *API) getChatDiffLocalFile(rw http.ResponseWriter, r *http.Request) {
 	parser := httpapi.NewQueryParamParser().RequiredNotEmpty("repo_root", "path")
 	repoRoot := parser.String(query, "", "repo_root")
 	filePath := parser.String(query, "", "path")
+
 	if queryErr != nil {
 		parser.Errors = append(parser.Errors, codersdk.ValidationError{Field: "query", Detail: "Query parameters must use valid URL encoding."})
 	}
 	parser.ErrorExcessParams(query)
+
 	if len(parser.Errors) > 0 {
 		httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{
 			Message:     "Query parameters have invalid values.",
@@ -2548,6 +2550,7 @@ func (api *API) getChatDiffLocalFile(rw http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+
 	// repo_root is caller-selected, so ApplicationConnect alone must not grant filesystem access.
 	if !api.Authorize(r, policy.ActionSSH, workspace) {
 		httpapi.Write(ctx, rw, http.StatusForbidden, codersdk.Response{
@@ -2560,11 +2563,13 @@ func (api *API) getChatDiffLocalFile(rw http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+
 	writeReadError := func(err error) {
 		const message = "Failed to read workspace file."
 		if ctx.Err() != nil || writeAgentError(ctx, rw, err, message) {
 			return
 		}
+
 		// Transport errors can include the agent's tailnet URL.
 		api.Logger.Warn(ctx, "read chat diff file", slog.F("agent_id", agentID), slog.Error(err))
 		httpapi.Write(ctx, rw, http.StatusBadGateway, codersdk.Response{Message: message})
@@ -2582,17 +2587,20 @@ func (api *API) getChatDiffLocalFile(rw http.ResponseWriter, r *http.Request) {
 	const limit = codersdk.ChatDiffFileMaxSize + 1
 	readCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
+
 	reader, _, err := agentConn.ReadFileInRoot(readCtx, repoRoot, filePath, 0, limit)
 	if err != nil {
 		writeReadError(err)
 		return
 	}
 	defer reader.Close()
+
 	contents, err := io.ReadAll(io.LimitReader(reader, limit))
 	if err != nil {
 		writeReadError(err)
 		return
 	}
+
 	if int64(len(contents)) > codersdk.ChatDiffFileMaxSize {
 		httpapi.Write(ctx, rw, http.StatusRequestEntityTooLarge, codersdk.Response{
 			Message: chatDiffFileTooLargeMessage,
@@ -2600,6 +2608,7 @@ func (api *API) getChatDiffLocalFile(rw http.ResponseWriter, r *http.Request) {
 		})
 		return
 	}
+
 	if !utf8.Valid(contents) {
 		httpapi.Write(ctx, rw, http.StatusUnprocessableEntity, codersdk.Response{Message: chatDiffFileInvalidUTF8Message})
 		return

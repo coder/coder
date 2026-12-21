@@ -54,14 +54,17 @@ func TestGetChatDiffLocalFile(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			ctx := testutil.Context(t, testutil.WaitLong)
+
 			res, err := client.Request(ctx, http.MethodGet, "/api/v2/chats/"+chat.ID.String()+"/diff/local-file", nil,
 				codersdk.WithQueryParam("repo_root", repoRoot), codersdk.WithQueryParam("path", tc.path),
 			)
 			require.NoError(t, err)
 			defer res.Body.Close()
+
 			require.Equal(t, tc.status, res.StatusCode)
 			if tc.status == http.StatusOK {
 				require.Equal(t, "no-store", res.Header.Get("Cache-Control"))
+
 				var file codersdk.ChatDiffFileContents
 				require.NoError(t, json.NewDecoder(res.Body).Decode(&file))
 				require.Equal(t, tc.want, file.Contents)
@@ -91,6 +94,7 @@ func TestGetChatDiffLocalFile(t *testing.T) {
 		ctx := testutil.Context(t, testutil.WaitLong)
 
 		otherClient, _ := coderdtest.CreateAnotherUser(t, client.Client, firstUser.OrganizationID)
+
 		_, err := codersdk.NewExperimentalClient(otherClient).GetChatDiffLocalFile(ctx, chat.ID, repoRoot, "crlf.txt")
 		requireSDKError(t, err, http.StatusNotFound)
 	})
