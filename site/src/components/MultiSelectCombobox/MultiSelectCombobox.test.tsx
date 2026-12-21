@@ -41,7 +41,7 @@ const renderWithChips = () => {
 	render(
 		<Default
 			options={[mockFirstOption, mockSecondOption]}
-			defaultOptions={[mockFirstOption, mockSecondOption]}
+			value={[mockFirstOption, mockSecondOption]}
 			onChange={onChange}
 		/>,
 	);
