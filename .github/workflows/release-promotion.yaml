@@ -211,17 +211,22 @@ jobs:
           VERSION: ${{ steps.request.outputs.version }}
           CANDIDATE: ${{ inputs.candidate }}
           COMMIT: ${{ steps.request.outputs.commit }}
+          # Fingerprint of the release signing key.
+          RELEASE_KEY_FINGERPRINT: "0F685EFE0AE5A8182A473DD86E3A8E5613707520"
         run: |
           set -euo pipefail
           cd "${RUNNER_TEMP}/assets"
           checksums="coder_${VERSION}_checksums.txt"
           manifest="coder_${VERSION}_manifest.json"
 
-          # Signature of the checksums file.
+          # Keyring with the release signing key.
           mkdir -m 700 "${RUNNER_TEMP}/gnupg"
           export GNUPGHOME="${RUNNER_TEMP}/gnupg"
           gpg --batch --import "${GITHUB_WORKSPACE}/release.key"
-          gpg --batch --verify "${checksums}.asc" "${checksums}"
+          gpg --batch --export "${RELEASE_KEY_FINGERPRINT}" >"${RUNNER_TEMP}/release.gpg"
+
+          # Signature of the checksums file.
+          gpgv --keyring "${RUNNER_TEMP}/release.gpg" "${checksums}.v2.asc" "${checksums}"
 
           # Every listed file matches, and every file is listed.
           sha256sum --check --strict "${checksums}"
@@ -354,10 +359,9 @@ jobs:
           mkdir "${RUNNER_TEMP}/cli"
           cd "${RUNNER_TEMP}/cli"
           gcloud storage cp "${candidate_url}*" .
-          export GNUPGHOME="${RUNNER_TEMP}/gnupg"
           for file in *; do
             if [[ "${file}" != *.asc ]]; then
-              gpg --batch --verify "${file}.asc" "${file}"
+              gpgv --keyring "${RUNNER_TEMP}/release.gpg" "${file}.v2.asc" "${file}"
             fi
           done
           sha256sum ./* | sed 's|  \./|  |' >"${RUNNER_TEMP}/cli.sha256"
