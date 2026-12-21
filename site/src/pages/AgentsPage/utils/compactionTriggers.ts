@@ -109,7 +109,7 @@ export const resolveOrganizationCompactionTrigger = (
 	return { model, trigger, pointTokens: compactionTriggerPoint(trigger) };
 };
 
-export type CompactionTriggerLoadError = {
+type CompactionTriggerLoadError = {
 	readonly organizationID: string;
 	readonly error: unknown;
 };

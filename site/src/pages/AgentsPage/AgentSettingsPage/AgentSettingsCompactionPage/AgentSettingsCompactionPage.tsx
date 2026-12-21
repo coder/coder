@@ -1,77 +1,58 @@
 import { useMutation, useQueries, useQuery, useQueryClient } from "react-query";
 import {
-	deleteUserCompactionThreshold,
 	organizationChatModelOverrides,
 	updateUserCompactionThreshold,
 	userCompactionThresholds,
 } from "#/api/queries/chats";
 import { useDashboard } from "#/modules/dashboard/useDashboard";
+import { getCompactionCatalog } from "../../components/compactionModels";
+import { SectionHeader } from "../../components/SectionHeader";
+import { UserCompactionThresholdSettings } from "../../components/UserCompactionThresholdSettings";
 import { useOrganizationChatModels } from "../../hooks/useOrganizationChatModels";
-import { resolveCompactionTriggersByOrganization } from "../../utils/compactionTriggers";
-import { providerInfoByIDFromDescriptors } from "../../utils/modelOptions";
-import { AgentSettingsCompactionPageView } from "./AgentSettingsCompactionPageView";
 
 const AgentSettingsCompactionPage: React.FC = () => {
 	const queryClient = useQueryClient();
 	const { organizations } = useDashboard();
-	const organizationModels = useOrganizationChatModels(
-		organizations.map((organization) => organization.id),
-	);
-	const thresholdsQuery = useQuery(userCompactionThresholds());
-	const modelOverrideQueries = useQueries({
-		queries: organizations.map((organization) =>
-			organizationChatModelOverrides(organization.id),
-		),
+	const organizationIDs = organizations.map((org) => org.id);
+
+	const { models, providers, error, partialError, isLoading } =
+		useOrganizationChatModels(organizationIDs);
+	const thresholds = useQuery(userCompactionThresholds());
+	const overrides = useQueries({
+		queries: organizationIDs.map(organizationChatModelOverrides),
 	});
-	const saveThresholdMutation = useMutation(
+	const updateThreshold = useMutation(
 		updateUserCompactionThreshold(queryClient),
-	);
-	const resetThresholdMutation = useMutation(
-		deleteUserCompactionThreshold(queryClient),
-	);
-
-	const handleSaveThreshold = (modelId: string, thresholdPercent: number) =>
-		saveThresholdMutation.mutateAsync({
-			modelId,
-			req: { threshold_percent: thresholdPercent },
-		});
-
-	const handleResetThreshold = (modelId: string) =>
-		resetThresholdMutation.mutateAsync(modelId);
-
-	const providerInfoByID = providerInfoByIDFromDescriptors(
-		organizationModels.providers,
-	);
-	const compactionTriggers = resolveCompactionTriggersByOrganization(
-		organizations.map((organization, index) => ({
-			organizationID: organization.id,
-			data: modelOverrideQueries[index].data,
-			error: modelOverrideQueries[index].error,
-		})),
-		organizationModels.models,
-		providerInfoByID,
 	);
 
 	return (
-		<AgentSettingsCompactionPageView
-			models={organizationModels.models}
-			providerInfoByID={providerInfoByID}
-			organizations={organizations}
-			compactionTriggersByOrganizationID={
-				compactionTriggers.triggersByOrganizationID
-			}
-			modelsError={organizationModels.error ?? organizationModels.partialError}
-			isLoadingModels={
-				organizationModels.isLoading ||
-				modelOverrideQueries.some((query) => query.isLoading)
-			}
-			compactionTriggerLoadErrors={compactionTriggers.loadErrors}
-			thresholds={thresholdsQuery.data?.thresholds}
-			isThresholdsLoading={thresholdsQuery.isLoading}
-			thresholdsError={thresholdsQuery.error}
-			onSaveThreshold={handleSaveThreshold}
-			onResetThreshold={handleResetThreshold}
-		/>
+		<div className="flex flex-col gap-8">
+			<SectionHeader
+				label="Compaction"
+				description="Customize when conversations with models are automatically compacted."
+			/>
+			<UserCompactionThresholdSettings
+				{...getCompactionCatalog({
+					models,
+					providers,
+					organizations,
+					overrides,
+				})}
+				modelsError={error ?? partialError}
+				isLoadingModels={
+					isLoading || overrides.some((query) => query.isLoading)
+				}
+				thresholds={thresholds.data?.thresholds}
+				isThresholdsLoading={thresholds.isPending}
+				thresholdsError={thresholds.error}
+				onSaveThreshold={(modelId, percent) =>
+					updateThreshold.mutateAsync({ modelId, percent })
+				}
+				onResetThreshold={(modelId) =>
+					updateThreshold.mutateAsync({ modelId, percent: null })
+				}
+			/>
+		</div>
 	);
 };
 

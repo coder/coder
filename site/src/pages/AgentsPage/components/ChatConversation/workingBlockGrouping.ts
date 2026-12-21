@@ -28,6 +28,13 @@ export type RowSlice = {
 	key: string;
 };
 
+/**
+ * What a block is doing. Only the newest block of a running turn is live: it
+ * is working on steps until a reply follows it, and then it is replying.
+ * Every other block is complete.
+ */
+type WorkingBlockState = "working" | "replying" | "complete";
+
 export type WorkingBlock = {
 	/** Follows the newest row, so prepending older history never changes it. */
 	key: string;
@@ -61,7 +68,7 @@ export type WorkingBlock = {
 	 * model call), plus the live stream once its output joins the block.
 	 */
 	stepCount: number;
-	isLive: boolean;
+	state: WorkingBlockState;
 	/** Unloaded older history may hold earlier rows of this block. */
 	isPartial: boolean;
 	/** Epoch ms. */
@@ -74,7 +81,7 @@ export const getExpansionKeys = (block: WorkingBlock, itemKey: string) =>
 	block.turnKey ? [block.turnKey] : [itemKey, ...block.pieceKeys];
 
 /** The timeline in render order: rows, parts of rows, and working blocks. */
-type TimelineItem =
+export type TimelineItem =
 	| { type: "slice"; slice: RowSlice }
 	| { type: "block"; block: WorkingBlock };
 
@@ -157,13 +164,14 @@ const isNarration = (block: RenderBlock | undefined) =>
 
 /**
  * Work and output pieces alternate, except that labeled narration is an
- * output piece of its own.
+ * output piece of its own. Pass the original blocks alongside their visible
+ * subset so hidden blocks still separate text and retain their indices.
  */
 export const splitRowPieces = (
 	blocks: readonly RenderBlock[],
-	tools: readonly MergedTool[],
+	{ visibleBlocks }: { visibleBlocks: readonly RenderBlock[] },
 ): RowPieces => {
-	const visible = new Set(getVisibleContent(blocks, tools).visibleBlocks);
+	const visible = new Set(visibleBlocks);
 	const pieces: PieceDraft[] = [];
 	const push = (kind: RowPiece["kind"], item: PieceItem) => {
 		const last = pieces.at(-1);
@@ -178,8 +186,7 @@ export const splitRowPieces = (
 		}
 	};
 
-	// Hidden blocks still separate text, so adjacency uses every block but
-	// citations.
+	// Citations don't break text adjacency.
 	let previousIndex = -1;
 	for (const [index, block] of blocks.entries()) {
 		const priorText = textBefore(pieces.at(-1), previousIndex);
@@ -269,7 +276,7 @@ export const getSliceContent = (
 		};
 	}
 
-	const { pieces } = splitRowPieces(blocks, tools);
+	const { pieces } = splitRowPieces(blocks, getVisibleContent(blocks, tools));
 	const sliceBlocks = pieces
 		.slice(pieceRange.start, pieceRange.end)
 		.flatMap((piece) => shownBlocks(piece.blocks));
@@ -470,7 +477,8 @@ const sliceEndsRow = (
 		return false;
 	}
 	const { blocks, tools } = row.entry.parsed;
-	return pieceRange.end === splitRowPieces(blocks, tools).pieces.length;
+	const { pieces } = splitRowPieces(blocks, getVisibleContent(blocks, tools));
+	return pieceRange.end === pieces.length;
 };
 
 /**
@@ -513,51 +521,53 @@ export const getBlockSources = (
 		return sources && sliceEndsRow(row, slice) ? sources : [];
 	});
 
+// A question or a client tool still running while the turn is parked
+// (requires_action) needs the user, so its row stays visible.
+const keepsRowVisible = (
+	visibleTools: readonly MergedTool[],
+	{ isTurnActive }: GroupWorkingBlocksOptions,
+) =>
+	visibleTools.some((tool) => UNCOLLAPSIBLE_TOOLS.has(tool.name)) ||
+	(!isTurnActive && visibleTools.some((tool) => tool.status === "running"));
+
 /**
- * Pieces of a row that can fold, or undefined for a row that never folds and
- * closes any open block. A live row that shows nothing yet has no pieces: it
- * is the turn working on its next step.
+ * Pieces of a persisted row that can fold, or undefined for a row that never
+ * folds and closes any open block.
  */
-const getRowPieces = (
-	row: TimelineRow,
+const getMessagePieces = (
+	{ entry: { message, parsed } }: TimelineMessageRow,
 	options: GroupWorkingBlocksOptions,
 ): RowPieces | undefined => {
-	let blocks: readonly RenderBlock[];
-	let tools: readonly MergedTool[];
-	if (row.type === "live") {
-		if (!options.isLiveRowCollapsible) {
-			return undefined;
-		}
-		blocks = options.liveBlocks;
-		tools = options.liveTools;
-	} else {
-		const { message, parsed } = row.entry;
-		if (message.role !== "assistant" || parsed.hookNotices.length > 0) {
-			return undefined;
-		}
-		blocks = parsed.blocks;
-		tools = parsed.tools;
-	}
-
-	const { visibleBlocks, visibleTools } = getVisibleContent(blocks, tools);
-	if (visibleBlocks.length === 0) {
-		return row.type === "live" ? splitRowPieces(blocks, tools) : undefined;
-	}
-
-	if (visibleTools.some((tool) => UNCOLLAPSIBLE_TOOLS.has(tool.name))) {
+	if (message.role !== "assistant" || parsed.hookNotices.length > 0) {
 		return undefined;
 	}
+	const visible = getVisibleContent(parsed.blocks, parsed.tools);
+	return visible.visibleBlocks.length === 0 ||
+		keepsRowVisible(visible.visibleTools, options)
+		? undefined
+		: splitRowPieces(parsed.blocks, visible);
+};
 
-	// A tool still running while the turn is parked (requires_action) is
-	// waiting on a client, so it stays visible like a question.
-	if (
-		!options.isTurnActive &&
-		visibleTools.some((tool) => tool.status === "running")
-	) {
-		return undefined;
+/**
+ * The live row's pieces when they can fold, and the state of a block it
+ * closes: output or a row the user must see is a reply, while a status row or
+ * work it shows unfolded is not. A live row that shows nothing yet has no
+ * pieces: it is the turn working on its next step.
+ */
+const getLiveRow = (
+	options: GroupWorkingBlocksOptions,
+): { pieces?: RowPieces; closedState: WorkingBlockState } => {
+	const visible = getVisibleContent(options.liveBlocks, options.liveTools);
+	if (keepsRowVisible(visible.visibleTools, options)) {
+		return { closedState: "replying" };
 	}
-
-	return splitRowPieces(blocks, tools);
+	const split = splitRowPieces(options.liveBlocks, visible);
+	return {
+		pieces: options.isLiveRowCollapsible ? split : undefined,
+		closedState: split.pieces.some((piece) => piece.kind === "output")
+			? "replying"
+			: "working",
+	};
 };
 
 /**
@@ -609,8 +619,8 @@ type Draft = {
 	ordinal: number;
 	containsLiveRow: boolean;
 	containsNarration: boolean;
-	/** Type of the row whose text, or non-folding content, closed the block. */
-	closedByRowType?: TimelineRow["type"];
+	/** The block's state while it is the newest of a running turn. */
+	state: WorkingBlockState;
 	isPartial: boolean;
 };
 
@@ -624,7 +634,10 @@ export const groupWorkingBlocks = (
 	entries: readonly ParsedMessageEntry[],
 	options: GroupWorkingBlocksOptions,
 ): WorkingBlockLayout => {
-	const rowPieces = rows.map((row) => getRowPieces(row, options));
+	const liveRow = getLiveRow(options);
+	const rowPieces = rows.map((row) =>
+		row.type === "live" ? liveRow.pieces : getMessagePieces(row, options),
+	);
 	const drafts: Draft[] = [];
 	const pieceDrafts: (Draft | undefined)[][] = rows.map(() => []);
 	const openAtStart: (Draft | undefined)[] = [];
@@ -652,7 +665,7 @@ export const groupWorkingBlocks = (
 	let ordinal = 0;
 	const closeAnyBlock = (row: TimelineRow) => {
 		if (open) {
-			open.closedByRowType = row.type;
+			open.state = row.type === "message" ? "complete" : liveRow.closedState;
 			open = undefined;
 		}
 		pendingText = [];
@@ -674,6 +687,7 @@ export const groupWorkingBlocks = (
 				ordinal,
 				containsLiveRow: false,
 				containsNarration: false,
+				state: "working",
 				isPartial: mayContinueOlderBlock,
 			};
 			ordinal += 1;
@@ -943,7 +957,7 @@ export const groupWorkingBlocks = (
 			draft.containsNarration ||
 			(draft.containsLiveRow &&
 				options.isTurnActive &&
-				draft.closedByRowType === undefined) ||
+				draft.state === "working") ||
 			options.keptBlockKeys?.has(getLiveKey(draft)),
 	);
 
@@ -966,16 +980,18 @@ export const groupWorkingBlocks = (
 		const throughKey = lastWork
 			? sliceKey(lastWork.rowIndex, lastWork.workOrdinal)
 			: rows[last.rowIndex].key;
-		// A persisted row closing a block completes it even while the chat
-		// still runs; text still streaming does not.
-		const isLive =
-			options.isWorking &&
-			draftIndex === blockDrafts.length - 1 &&
-			draft.closedByRowType !== "message";
+		const state =
+			options.isWorking && draftIndex === blockDrafts.length - 1
+				? draft.state
+				: "complete";
 		const liveKey = getLiveKey(draft);
+		const [startedAt, lastAt] =
+			draft.times.length > 0
+				? [Math.min(...draft.times), Math.max(...draft.times)]
+				: [];
 
 		const block: WorkingBlock = {
-			key: isLive ? liveKey : `working:through:${throughKey}`,
+			key: state === "complete" ? `working:through:${throughKey}` : liveKey,
 			liveKey,
 			turnKey: isRowEnded(last.rowIndex)
 				? `working:turn:${throughKey}`
@@ -995,13 +1011,10 @@ export const groupWorkingBlocks = (
 				({ rowIndex }) => rowIndex === liveRowIndex,
 			)?.workOrdinals[0],
 			stepCount: draft.steps.size,
-			isLive,
+			state,
 			isPartial: draft.isPartial,
-			startedAt: draft.times.length > 0 ? Math.min(...draft.times) : undefined,
-			endedAt:
-				isLive || draft.times.length === 0
-					? undefined
-					: Math.max(...draft.times),
+			startedAt,
+			endedAt: state === "complete" ? lastAt : undefined,
 		};
 
 		for (const { rowIndex, start, end } of draft.slices) {

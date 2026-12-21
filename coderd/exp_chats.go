@@ -3213,7 +3213,7 @@ func (api *API) sendChatMessage(
 	chat database.Chat,
 	req codersdk.CreateChatMessageRequest,
 ) (codersdk.CreateChatMessageResponse, error) {
-	contentBlocks, _, inputError := createChatInputFromParts(ctx, api.Database, chat.ID, chat.WorkspaceID, req.Content, "content")
+	contentBlocks, _, inputError := createChatInputFromParts(ctx, api.Database, chat.ID, chat.WorkspaceID, req.Content, "content", chatd.RejectUnavailableSkills)
 	if inputError != nil {
 		return codersdk.CreateChatMessageResponse{}, httperror.NewResponseError(http.StatusBadRequest, codersdk.Response{
 			Message: inputError.Message,
@@ -3466,7 +3466,7 @@ func (api *API) patchChatMessage(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	contentBlocks, _, inputError := createChatInputFromParts(ctx, api.Database, chat.ID, chat.WorkspaceID, req.Content, "content")
+	contentBlocks, _, inputError := createChatInputFromParts(ctx, api.Database, chat.ID, chat.WorkspaceID, req.Content, "content", chatd.UnavailableSkillsAsText)
 	if inputError != nil {
 		httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{
 			Message: inputError.Message,
@@ -3822,7 +3822,7 @@ func (api *API) patchChatQueuedMessage(rw http.ResponseWriter, r *http.Request) 
 		Editing:         req.Editing,
 	}
 	if req.Content != nil {
-		contentBlocks, _, inputError := createChatInputFromParts(ctx, api.Database, chat.ID, chat.WorkspaceID, req.Content, "content")
+		contentBlocks, _, inputError := createChatInputFromParts(ctx, api.Database, chat.ID, chat.WorkspaceID, req.Content, "content", chatd.UnavailableSkillsAsText)
 		if inputError != nil {
 			httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{
 				Message: inputError.Message,
@@ -7976,7 +7976,7 @@ func createChatInputFromRequest(ctx context.Context, db database.Store, req code
 	}
 	// Chat creation has no chat ID yet, so workspace-file-reference
 	// parts are rejected (they require an existing chat's uploads).
-	content, pasteData, inputError := createChatInputFromParts(ctx, db, uuid.Nil, uuid.NullUUID{}, req.Content, "content")
+	content, pasteData, inputError := createChatInputFromParts(ctx, db, uuid.Nil, uuid.NullUUID{}, req.Content, "content", chatd.RejectUnavailableSkills)
 	if inputError != nil {
 		return nil, "", inputError
 	}
@@ -8002,6 +8002,7 @@ func createChatInputFromParts(
 	chatWorkspaceID uuid.NullUUID,
 	parts []codersdk.ChatInputPart,
 	fieldName string,
+	skillPolicy chatd.UnavailableSkillPolicy,
 ) ([]codersdk.ChatMessagePart, map[uuid.UUID][]byte, *codersdk.Response) {
 	if len(parts) == 0 {
 		return nil, nil, &codersdk.Response{
@@ -8154,9 +8155,11 @@ func createChatInputFromParts(
 			case codersdk.ChatSkillSourcePersonal, codersdk.ChatSkillSourceOrganization,
 				codersdk.ChatSkillSourceProject, codersdk.ChatSkillSourceWorkspace:
 			default:
-				return nil, nil, &codersdk.Response{
-					Message: "Invalid input part.",
-					Detail:  fmt.Sprintf("%s[%d].skill_source %q is not supported.", fieldName, i, part.SkillSource),
+				if skillPolicy != chatd.UnavailableSkillsAsText {
+					return nil, nil, &codersdk.Response{
+						Message: "Invalid input part.",
+						Detail:  fmt.Sprintf("%s[%d].skill_source %q is not supported.", fieldName, i, part.SkillSource),
+					}
 				}
 			}
 			if !codersdk.SkillNamePattern.MatchString(part.SkillName) || len(part.SkillName) > codersdk.MaxSkillNameBytes {
