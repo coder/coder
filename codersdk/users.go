@@ -286,30 +286,34 @@ type UpdateUserAppearanceSettingsRequest struct {
 }
 
 type UserPreferenceSettings struct {
-	ThinkingDisplayMode    ThinkingDisplayMode   `json:"thinking_display_mode"`
-	ShellToolDisplayMode   AgentDisplayMode      `json:"shell_tool_display_mode"`
-	CodeDiffDisplayMode    AgentDisplayMode      `json:"code_diff_display_mode"`
-	CollapseAssistantSteps bool                  `json:"collapse_assistant_steps"`
-	AgentChatSendShortcut  AgentChatSendShortcut `json:"agent_chat_send_shortcut"`
+	ThinkingDisplayMode   ThinkingDisplayMode   `json:"thinking_display_mode"`
+	ShellToolDisplayMode  AgentDisplayMode      `json:"shell_tool_display_mode"`
+	CodeDiffDisplayMode   AgentDisplayMode      `json:"code_diff_display_mode"`
+	AgentChatSendShortcut AgentChatSendShortcut `json:"agent_chat_send_shortcut"`
 	// AgentChatOverviewOpen is whether the chat overview card shows when the
 	// chat has room for it. It is true until the user closes the card.
 	AgentChatOverviewOpen bool `json:"agent_chat_overview_open"`
 	// The chat overview section IDs in the user's display order. Empty, never
 	// null, when the user keeps the default order.
 	ChatOverviewSectionOrder []string `json:"chat_overview_section_order"`
+	// The IDs of the chat models the user marked as favorites, in the order
+	// they were saved. Empty, never null, when the user has no favorites.
+	FavoriteModelIDs []string `json:"favorite_model_ids"`
 }
 
 type UpdateUserPreferenceSettingsRequest struct {
-	ThinkingDisplayMode    ThinkingDisplayMode   `json:"thinking_display_mode,omitempty"`
-	ShellToolDisplayMode   AgentDisplayMode      `json:"shell_tool_display_mode,omitempty"`
-	CodeDiffDisplayMode    AgentDisplayMode      `json:"code_diff_display_mode,omitempty"`
-	CollapseAssistantSteps *bool                 `json:"collapse_assistant_steps,omitempty"`
-	AgentChatSendShortcut  AgentChatSendShortcut `json:"agent_chat_send_shortcut,omitempty"`
-	AgentChatOverviewOpen  *bool                 `json:"agent_chat_overview_open,omitempty"`
+	ThinkingDisplayMode   ThinkingDisplayMode   `json:"thinking_display_mode,omitempty"`
+	ShellToolDisplayMode  AgentDisplayMode      `json:"shell_tool_display_mode,omitempty"`
+	CodeDiffDisplayMode   AgentDisplayMode      `json:"code_diff_display_mode,omitempty"`
+	AgentChatSendShortcut AgentChatSendShortcut `json:"agent_chat_send_shortcut,omitempty"`
+	AgentChatOverviewOpen *bool                 `json:"agent_chat_overview_open,omitempty"`
 	// Replaces the stored chat overview section order when set. Omitting it
 	// leaves the order unchanged, and an empty list resets it to the default
 	// order.
 	ChatOverviewSectionOrder []string `json:"chat_overview_section_order,omitzero"`
+	// Replaces the stored favorite model IDs when set. Omitting it leaves
+	// the favorites unchanged, and an empty list clears them.
+	FavoriteModelIDs []string `json:"favorite_model_ids,omitzero"`
 }
 
 const (
@@ -319,6 +323,12 @@ const (
 	// ChatOverviewSectionIDMaxLength is the longest allowed section ID in a
 	// ChatOverviewSectionOrder.
 	ChatOverviewSectionIDMaxLength = 32
+	// FavoriteModelIDsMaxEntries is the most model IDs FavoriteModelIDs can
+	// hold.
+	FavoriteModelIDsMaxEntries = 100
+	// FavoriteModelIDMaxLength is the longest allowed model ID, in bytes, in
+	// FavoriteModelIDs.
+	FavoriteModelIDMaxLength = 64
 )
 
 type AgentChatSendShortcut string

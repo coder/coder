@@ -688,7 +688,7 @@ func (p *Server) CreateChat(ctx context.Context, opts CreateOptions) (database.C
 		OrganizationID: opts.OrganizationID,
 		ProjectID:      opts.ProjectID,
 		RootChatID:     opts.RootChatID,
-	}, opts.InitialUserContent)
+	}, opts.InitialUserContent, RejectUnavailableSkills)
 	if err != nil {
 		return database.Chat{}, err
 	}

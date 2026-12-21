@@ -35,7 +35,7 @@ const continuesLiveBlock = (
 	// A live-only block's first persisted step keeps its streamed part
 	// timestamps, even when the stream clears in the same render.
 	return (
-		block.isLive &&
+		block.state !== "complete" &&
 		identity.startedAt !== undefined &&
 		block.startedAt === identity.startedAt
 	);
@@ -80,7 +80,7 @@ export const reconcileLiveBlockKeys = (
 				continuesLiveBlock(block, nextIdentity, streamStartedAt)
 			) {
 				itemKey = nextIdentity.itemKey;
-			} else if (block.isLive) {
+			} else if (block.state !== "complete") {
 				itemKey = block.liveKey;
 			} else if (!liveBlockContinues) {
 				itemKey = nextItemKeys.get(block.liveKey);
@@ -95,7 +95,7 @@ export const reconcileLiveBlockKeys = (
 
 		const firstPieceKey = block.pieceKeys.at(0);
 		if (
-			block.isLive &&
+			block.state !== "complete" &&
 			(nextIdentity?.itemKey !== itemKey ||
 				nextIdentity.firstPieceKey !== firstPieceKey ||
 				nextIdentity.liveWorkOrdinal !== block.liveWorkOrdinal ||

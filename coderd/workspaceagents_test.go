@@ -2472,7 +2472,8 @@ func TestWorkspaceAgent_Metadata(t *testing.T) {
 
 	client, db := coderdtest.NewWithDatabase(t, &coderdtest.Options{
 		MetadataBatcherOptions: []metadatabatcher.Option{
-			metadatabatcher.WithInterval(100 * time.Millisecond),
+			// Flush each post so the initial snapshot can include the first result.
+			metadatabatcher.WithBatchSize(1),
 		},
 	})
 	user := coderdtest.CreateFirstUser(t, client)
@@ -2747,6 +2748,8 @@ func TestWorkspaceAgent_Metadata_CatchMemoryLeak(t *testing.T) {
 		Pubsub:                   psub,
 		IncludeProvisionerDaemon: true,
 		Logger:                   &logger,
+		// Flush when both distinct keys arrive instead of waiting for the periodic flush.
+		MetadataBatcherOptions: []metadatabatcher.Option{metadatabatcher.WithBatchSize(2)},
 	})
 	user := coderdtest.CreateFirstUser(t, client)
 	r := dbfake.WorkspaceBuild(t, db, database.WorkspaceTable{
