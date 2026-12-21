@@ -831,7 +831,7 @@ export const ChatsPanel: React.FC<ChatsPanelProps> = ({
 const AutomationsNavItem: React.FC = () => {
 	const { experiments } = useDashboard();
 	const location = useLocation();
-	const isActive = useMatch("/agents/automations") !== null;
+	const isActive = useMatch("/agents/automations/*") !== null;
 
 	if (!experiments.includes("chat-automations")) {
 		return null;

@@ -10,6 +10,7 @@ import {
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { afterEach, expect, it, onTestFinished, vi } from "vitest";
 import {
+	chatAutomationKey,
 	chatAutomationPermissionKey,
 	chatAutomationPermissionsKey,
 	chatAutomationsKey,
@@ -99,6 +100,11 @@ const renderPage = (
 	const router = createMemoryRouter(
 		[
 			{ path: "/agents/automations", element: <AgentAutomationsPage /> },
+			{ path: "/agents/automations/new", element: <div /> },
+			{
+				path: "/agents/automations/:organizationId/:automationId/edit",
+				element: <div />,
+			},
 			{ path: "/agents/:chatId", element: <div /> },
 			{ path: "/agents", element: <div /> },
 		],
@@ -175,6 +181,12 @@ it("fetches both organizations, cancels safely, then deletes in the right organi
 			queryClient.getQueryData(chatAutomationsKey(MockOrganization2.id)),
 		).toEqual([mockSecondAutomation]),
 	);
+	const detailKey = chatAutomationKey(
+		MockOrganization2.id,
+		mockSecondAutomation.id,
+	);
+	queryClient.setQueryDefaults(detailKey, { gcTime: Number.POSITIVE_INFINITY });
+	queryClient.setQueryData(detailKey, mockSecondAutomation);
 	await openDelete(user, mockSecondAutomation);
 	await user.click(screen.getByRole("button", { name: "Cancel" }));
 	expect(deleted).toEqual([]);
@@ -202,6 +214,7 @@ it("fetches both organizations, cancels safely, then deletes in the right organi
 	await waitFor(() =>
 		expect(fetched.filter((id) => id === MockOrganization2.id)).toHaveLength(2),
 	);
+	expect(queryClient.getQueryData(detailKey)).toBeUndefined();
 	expect(
 		fetched.filter((id) => id === MockDefaultOrganization.id),
 	).toHaveLength(1);
@@ -286,6 +299,8 @@ it("retries only the failed organization while keeping the filter and usable row
 	await user.keyboard("{Enter}");
 	expect(screen.getByRole("region", { name: "Automations" })).toHaveFocus();
 	await user.tab();
+	expect(screen.getByRole("link", { name: "Create automation" })).toHaveFocus();
+	await user.tab();
 	expect(screen.getByRole("button", { name: "Filters" })).toHaveFocus();
 	await user.tab();
 	expect(
@@ -305,7 +320,7 @@ it("retries only the failed organization while keeping the filter and usable row
 	await user.click(await screen.findByRole("button", { name: "Cancel" }));
 });
 
-it("navigates to a readable existing target chat", async () => {
+it("navigates to the target chat, editor, and creation page", async () => {
 	const user = userEvent.setup();
 	server.use(
 		http.get(endpoint, ({ params }) =>
@@ -329,6 +344,27 @@ it("navigates to a readable existing target chat", async () => {
 			`/agents/${MockChatAutomation.target_chat_id}`,
 		),
 	);
+	await act(() => router.navigate("/agents/automations?archived=archived"));
+	await user.click(
+		await screen.findByRole("button", {
+			name: `More actions for ${MockChatAutomation.name}`,
+		}),
+	);
+	await user.click(screen.getByRole("menuitem", { name: "Edit" }));
+	await waitFor(() =>
+		expect(router.state.location.pathname).toBe(
+			`/agents/automations/${MockChatAutomation.organization_id}/${MockChatAutomation.id}/edit`,
+		),
+	);
+	expect(router.state.location.search).toBe("?archived=archived");
+	await act(() => router.navigate("/agents/automations?archived=archived"));
+	await user.click(
+		await screen.findByRole("link", { name: "Create automation" }),
+	);
+	await waitFor(() =>
+		expect(router.state.location.pathname).toBe("/agents/automations/new"),
+	);
+	expect(router.state.location.search).toBe("?archived=archived");
 });
 
 it.each([
