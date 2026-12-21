@@ -1201,7 +1201,13 @@ func (c *agentConn) ReadFileLines(ctx context.Context, path string, offset, limi
 	ctx, span := tracing.StartSpan(ctx)
 	defer span.End()
 
-	res, err := c.apiRequest(ctx, http.MethodGet, agentAPIPath("/api/v0/read-file-lines", neturl.Values{
+	// The requested byte budget applies before JSON escaping, which can
+	// expand a byte to six characters. Keep the default for small reads.
+	var opts agentRequestOptions
+	if limits.MaxResponseBytes >= int(agentResponseMaxBytes)/6 {
+		opts.maxResponseBytes = 64 << 20
+	}
+	res, err := c.apiRequestWithOptions(ctx, http.MethodGet, agentAPIPath("/api/v0/read-file-lines", neturl.Values{
 		"path":               []string{path},
 		"offset":             []string{strconv.FormatInt(offset, 10)},
 		"limit":              []string{strconv.FormatInt(limit, 10)},
@@ -1209,7 +1215,7 @@ func (c *agentConn) ReadFileLines(ctx context.Context, path string, offset, limi
 		"max_line_bytes":     []string{strconv.Itoa(limits.MaxLineBytes)},
 		"max_response_lines": []string{strconv.Itoa(limits.MaxResponseLines)},
 		"max_response_bytes": []string{strconv.Itoa(limits.MaxResponseBytes)},
-	}), nil)
+	}), nil, opts)
 	if err != nil {
 		return ReadFileLinesResponse{}, xerrors.Errorf("do request: %w", err)
 	}
@@ -1568,12 +1574,24 @@ func (c *agentConn) ContextConfig(ctx context.Context) (ContextConfigResponse, e
 	return resp, decodeAgentJSON(res, &resp)
 }
 
+// callMCPToolMaxValues bounds the JSON values in a CallMCPTool response.
+// coderd decodes the MCP result again into the MCP SDK's CallToolResult,
+// which builds a map for every _meta object. A result of
+// {"type":"text","_meta":{}} blocks peaks there at about 1.8 KiB of heap
+// per value, so this budget keeps that decode near 230 MiB.
+const callMCPToolMaxValues = 128 << 10
+
 // CallMCPTool proxies a tool call to an MCP server running in
 // the workspace.
 func (c *agentConn) CallMCPTool(ctx context.Context, req CallMCPToolRequest) (CallMCPToolResponse, error) {
 	ctx, span := tracing.StartSpan(ctx)
 	defer span.End()
-	res, err := c.apiRequest(ctx, http.MethodPost, "/api/v0/mcp/call-tool", req)
+	// Allow room for base64 media. The value budget counts the whole
+	// body, including result.structuredContent and _meta.
+	res, err := c.apiRequestWithOptions(ctx, http.MethodPost, "/api/v0/mcp/call-tool", req, agentRequestOptions{
+		maxResponseBytes:  64 << 20,
+		maxResponseValues: callMCPToolMaxValues,
+	})
 	if err != nil {
 		return CallMCPToolResponse{}, xerrors.Errorf("do request: %w", err)
 	}
@@ -1685,6 +1703,9 @@ type agentRequestOptions struct {
 	// maxResponseBytes bounds the response body. Zero means
 	// agentResponseMaxBytes.
 	maxResponseBytes int64
+	// maxResponseValues, if positive, lowers the JSON value budget that
+	// decodeAgentJSON derives from the decoded type.
+	maxResponseValues int
 }
 
 // apiRequestWithOptions makes a request to the workspace agent's HTTP API
@@ -1743,15 +1764,19 @@ func (c *agentConn) apiRequestWithOptions(ctx context.Context, method, path stri
 	if limit <= 0 {
 		limit = agentResponseMaxBytes
 	}
-	res.Body = newLimitedResponseBody(res.Body, limit)
+	limited := newLimitedResponseBody(res.Body, limit)
+	limited.maxValues = opts.maxResponseValues
+	res.Body = limited
 	return res, nil
 }
 
 const (
 	// agentResponseMaxBytes bounds coderd memory against workspace code
-	// impersonating the agent API. Legitimate JSON responses are far
-	// smaller: MCP results and screenshots carry media sized for model
-	// providers, whose whole request limits are about this size.
+	// impersonating the agent API. It is the default; a few endpoints
+	// that return media or file contents set a larger limit. Legitimate
+	// JSON responses are far smaller: MCP results and screenshots carry
+	// media sized for model providers, whose whole request limits are
+	// about this size.
 	agentResponseMaxBytes int64 = 32 << 20
 	// agentErrorResponseMaxBytes bounds agent error bodies, which only
 	// carry a short codersdk.Response.
@@ -1783,6 +1808,9 @@ type limitedResponseBody struct {
 	io.ReadCloser
 	remaining int64
 	limit     int64
+	// maxValues, if positive, lowers the JSON value budget that
+	// decodeAgentJSON derives from the decoded type.
+	maxValues int
 }
 
 func newLimitedResponseBody(body io.ReadCloser, limit int64) *limitedResponseBody {
@@ -1808,17 +1836,6 @@ func (b *limitedResponseBody) Read(p []byte) (int, error) {
 
 func (b *limitedResponseBody) exceeded() error {
 	return xerrors.Errorf("workspace agent response exceeds %d bytes", b.limit)
-}
-
-// decodeAgentJSON decodes an agent-direct HTTP response body. Agent
-// endpoints are served by the workspace agent over tailnet, not the
-// Coder control plane, so no reverse proxy or SSO portal can intercept
-// the response and codersdk.ReadBodyAsJSON's proxy/SSO-oriented error
-// guidance would be misleading here.
-//
-//nolint:gocritic // See doc comment.
-func decodeAgentJSON(res *http.Response, v any) error {
-	return json.NewDecoder(res.Body).Decode(v)
 }
 
 // apiClient returns an HTTP client that can be used to make
