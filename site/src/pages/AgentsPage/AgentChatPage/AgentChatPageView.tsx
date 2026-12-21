@@ -149,6 +149,7 @@ type AgentChatPageViewProps = {
 	debugLoggingEnabled: boolean;
 	openPreviewEnabled: boolean;
 	gitWatcher: {
+		staleRepoRoots?: readonly string[];
 		repositories: ReadonlyMap<string, TypesGen.WorkspaceAgentRepoChanges>;
 		everDirty: ReadonlySet<string>;
 		hasReceivedChanges: boolean;
@@ -745,6 +746,7 @@ export const AgentChatPageView: React.FC<AgentChatPageViewProps> = ({
 									workspaceAgent={workspaceAgent}
 									isWorkspaceUnavailable={isWorkspaceUnavailable}
 									repositories={gitWatcher.repositories}
+									staleRepoRoots={gitWatcher.staleRepoRoots}
 									hasMoreMessages={hasMoreMessages}
 									onOpenTarget={openOverviewTarget}
 								/>

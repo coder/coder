@@ -59,6 +59,7 @@ type ChatOverviewCardProps = {
 	/** The chat has a workspace, but it could not be loaded. */
 	isWorkspaceUnavailable: boolean;
 	repositories: ReadonlyMap<string, WorkspaceAgentRepoChanges>;
+	staleRepoRoots?: readonly string[];
 	hasMoreMessages: boolean;
 	onOpenTarget: (target: OverviewTarget) => void;
 };
@@ -76,6 +77,7 @@ export const ChatOverviewCard: React.FC<ChatOverviewCardProps> = ({
 	workspaceAgent,
 	isWorkspaceUnavailable,
 	repositories,
+	staleRepoRoots,
 	hasMoreMessages,
 	onOpenTarget,
 }) => {
@@ -140,14 +142,19 @@ export const ChatOverviewCard: React.FC<ChatOverviewCardProps> = ({
 			isWorkspaceUnavailable,
 			now,
 		),
-		repos: [...repositories]
-			.map(([root, repo]) => ({
-				root,
-				name: repoLabel(root),
-				branch: repo.branch.trim(),
-				...countRepoChanges(repo),
-			}))
-			.sort((a, b) => a.root.localeCompare(b.root)),
+		repos: (staleRepoRoots ?? [...repositories.keys()])
+			.toSorted((a, b) => a.localeCompare(b))
+			.map((root) => {
+				const repo = staleRepoRoots ? undefined : repositories.get(root);
+				const name = repoLabel(root);
+				if (!repo) return { root, name, lastKnown: true };
+				return {
+					root,
+					name,
+					branch: repo.branch.trim(),
+					...countRepoChanges(repo),
+				};
+			}),
 		branches: chat.diff_statuses ?? [],
 		primaryBranch: chat.diff_status,
 		subagents: (activeChatChildren ?? chat.children).map((child) => ({

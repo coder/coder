@@ -129,6 +129,11 @@ type Story = StoryObj<typeof ChatOverviewCard>;
 
 export const Default: Story = {};
 
+/** During a socket reconnect the card hides the cached diff and its link. */
+export const RepositoriesReconnecting: Story = {
+	args: { staleRepoRoots: ["/home/coder/coder"] },
+};
+
 /** The user's saved order puts Branches above Repositories. */
 export const SavedSectionOrder: Story = {
 	parameters: {

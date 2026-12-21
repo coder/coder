@@ -362,6 +362,11 @@ describe("useGitWatcher", () => {
 
 			const socket2 = createMockSocket();
 			act(() => socket1.simulateClose());
+			expect(result.current.repositories.size).toBe(2);
+			expect(result.current.staleRepoRoots).toEqual([
+				"/home/user/project-a",
+				"/home/user/project-b",
+			]);
 			act(() => vi.advanceTimersByTime(1000));
 			act(() => socket2.simulateOpen());
 
@@ -553,6 +558,7 @@ describe("useGitWatcher", () => {
 		// Repositories should be reset immediately after chatId changes.
 		expect(result.current.repositories.size).toBe(0);
 		expect(result.current.hasReceivedChanges).toBe(false);
+		expect(result.current.staleRepoRoots).toBeUndefined();
 
 		// The new socket should work independently.
 		act(() => socket2.simulateOpen());
@@ -1043,7 +1049,7 @@ describe("useGitWatcher", () => {
 		expect(result.current.everDirty.has("/repo")).toBe(true);
 	});
 
-	it("tracks everDirty: preserves across agentStatus flap on the same chat", async () => {
+	it("keeps last known roots and dirty history but not diffs through an agent status change", async () => {
 		const socket1 = createMockSocket();
 
 		const { result, rerender } = renderHook(
@@ -1076,8 +1082,15 @@ describe("useGitWatcher", () => {
 		rerender({ agentStatus: "connecting" as WorkspaceAgentStatus });
 		expect(result.current.everDirty.has("/repo")).toBe(true);
 
-		createMockSocket();
+		expect(result.current.repositories.size).toBe(0);
+		expect(result.current.staleRepoRoots).toEqual(["/repo"]);
+		const socket2 = createMockSocket();
 		rerender({ agentStatus: "connected" as WorkspaceAgentStatus });
 		expect(result.current.everDirty.has("/repo")).toBe(true);
+		expect(result.current.staleRepoRoots).toEqual(["/repo"]);
+		act(() => socket2.simulateOpen());
+		act(() => socket2.simulateMessage({ type: "changes" }));
+		expect(result.current.staleRepoRoots).toBeUndefined();
+		expect(result.current.repositories.size).toBe(0);
 	});
 });
