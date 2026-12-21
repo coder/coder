@@ -296,6 +296,39 @@ configurable by either admins or users.
 
 > '\*' means `credentials: "include"` is required
 
+#### Requests from other origins
+
+Coder refuses requests to an app that isn't public when they come from another origin and either change state or open a WebSocket.
+A request changes state when its method is anything other than `GET`, `HEAD`, or `OPTIONS`.
+
+Coder allows these requests when they come from:
+
+- The app's own origin.
+- Another app or port of the same user, for apps on the wildcard access URL.
+  Both apps must be on the same wildcard access URL, either the control plane's or the same workspace proxy's.
+- A client that sends no `Origin` header, such as the Coder CLI or an editor extension.
+
+Path-based apps don't accept these requests from apps on the wildcard access URL, even apps of the same user.
+Path-based apps on the same access URL share an origin, so these checks don't separate one path-based app from another.
+The template's CORS behavior doesn't change these checks, so they also apply to `Passthru` templates.
+The checks don't cover reads, so for apps on the wildcard access URL, a `Passthru` app still decides which origins can read its responses.
+
+A refused request gets a `403 Forbidden` response, which you can see in the browser's network tools.
+Coder logs each refusal with the method, origin, and app at the debug level.
+To see these logs, set [`CODER_LOG_FILTER`](../../reference/cli/server.md#-l---log-filter) on the control plane or `CODER_VERBOSE=true` on a workspace proxy.
+
+On deployments without HTTPS, Coder refuses form submissions that an app's page sends to the app itself when the page uses the `no-referrer` referrer policy.
+Browsers send these forms with `Origin: null` and, without HTTPS, no `Sec-Fetch-Site` header.
+Requests that JavaScript sends with `fetch()` or `XMLHttpRequest` in the default CORS mode, and WebSockets, keep the page's origin and aren't affected.
+Serve the deployment over HTTPS or use the setting below.
+
+If your apps must accept requests that change state or open a WebSocket from other origins, set `--dangerous-allow-cross-origin-app-requests` or `CODER_DANGEROUS_ALLOW_CROSS_ORIGIN_APP_REQUESTS=true` on the control plane.
+Workspace proxies follow the control plane's setting.
+The setting doesn't change CORS handling.
+Browsers send CORS preflight requests without cookies, so Coder redirects them to sign in unless the URL carries a session token.
+JavaScript requests from other origins that need a preflight still fail for apps that aren't public, unless the page puts its own token in the URL.
+Only use it for applications that protect themselves against cross-site request forgery.
+
 ## SSH
 
 First,
