@@ -116,19 +116,26 @@ else
   .copilot = ."github-copilot" | del(."github-copilot")
 end
 
-# Bedrock offers Opus and Sonnet 5.6 on global and US profiles. Until
-# models.dev lists them, reuse 5.5's limits and rates per profile, including
-# the regional premium on the base model and US IDs.
+# Bedrock global profiles use Claude API rates. Base and US IDs carry
+# the 10% regional premium. Fill the gap until models.dev lists them.
+# Ref: https://platform.claude.com/docs/en/about-claude/pricing#cloud-platform-pricing
 # Ref: https://platform.claude.com/docs/en/build-with-claude/claude-on-amazon-bedrock-legacy#api-model-ids
-| reduce (("", "global.", "us.") + "anthropic.claude-" + ("opus", "sonnet")) as $base (.;
-    ($base + "-5-5") as $source | ($base + "-5-6") as $id |
-    if (.bedrock.models | has($source) | not) then
-      error("overrides.jq: bedrock/\($source) gone from upstream; the \($id) copy has no source")
-    elif (.bedrock.models | has($id)) then
-      error("overrides.jq: bedrock/\($id) now present upstream; drop the injection")
-    else
-      .bedrock.models[$id] = (
-        .bedrock.models[$source] | .id = $id | .name |= sub("5\\.5"; "5.6")
+| reduce ("claude-opus-5-6", "claude-sonnet-5-6") as $model (.;
+    (.anthropic.models[$model] // error("overrides.jq: anthropic/\($model) missing upstream")) as $source
+    | reduce [
+        {prefix: "global.", suffix: " (Global)"},
+        {prefix: "us.", suffix: " (US)"},
+        {prefix: "", suffix: ""}
+      ][] as $profile (.;
+        ($profile.prefix + "anthropic." + $model) as $id
+        | if (.bedrock.models | has($id)) then
+            error("overrides.jq: bedrock/\($id) now present upstream; drop the injection")
+          else
+            .bedrock.models[$id] = ($source
+              | .id = $id
+              | .name += $profile.suffix
+              | if $profile.prefix == "global." then . else .cost |= map_values(. * 1.1) end
+            )
+          end
       )
-    end
   )
