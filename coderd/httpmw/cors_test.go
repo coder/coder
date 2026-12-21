@@ -73,7 +73,7 @@ func TestWorkspaceAppCors(t *testing.T) {
 		{
 			// Usernames compare case-insensitively, as in the database.
 			name:   "SameUserDifferentCase",
-			origin: "https://8000--agent2--ws2--user--apps.coder.example.com",
+			origin: "https://8000--agent2--ws2--user--apps.dev.coder.com",
 			app: appurl.ApplicationURL{
 				AppSlugOrPort: "3000",
 				AgentName:     "agent",
@@ -84,7 +84,7 @@ func TestWorkspaceAppCors(t *testing.T) {
 		},
 		{
 			name:   "SameUserByID",
-			origin: "https://8000--agent2--ws2--" + ownerID.String() + "--apps.coder.example.com",
+			origin: "https://8000--agent2--ws2--" + ownerID.String() + "--apps.dev.coder.com",
 			app: appurl.ApplicationURL{
 				AppSlugOrPort: "3000",
 				AgentName:     "agent",
@@ -96,7 +96,7 @@ func TestWorkspaceAppCors(t *testing.T) {
 		},
 		{
 			name:   "OtherUserByID",
-			origin: "https://8000--agent2--ws2--" + uuid.NewString() + "--apps.coder.example.com",
+			origin: "https://8000--agent2--ws2--" + uuid.NewString() + "--apps.dev.coder.com",
 			app: appurl.ApplicationURL{
 				AppSlugOrPort: "3000",
 				AgentName:     "agent",
@@ -108,7 +108,7 @@ func TestWorkspaceAppCors(t *testing.T) {
 		},
 		{
 			name:   "SameUserWebSocketScheme",
-			origin: "ws://8000--agent2--ws2--user--apps.coder.example.com",
+			origin: "ws://8000--agent2--ws2--user--apps.dev.coder.com",
 			app: appurl.ApplicationURL{
 				AppSlugOrPort: "3000",
 				AgentName:     "agent",
