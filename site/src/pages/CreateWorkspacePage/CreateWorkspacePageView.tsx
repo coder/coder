@@ -688,9 +688,7 @@ export const CreateWorkspacePageView: React.FC<
 							{presets.length > 0 && (
 								<div className="flex flex-col gap-2">
 									<div className="flex gap-2 items-center">
-										<Label className="text-sm" htmlFor={`${id}-preset`}>
-											Preset
-										</Label>
+										<Label className="text-sm">Preset</Label>
 									</div>
 									<div className="flex flex-col gap-4">
 										<div className="max-w-lg">
@@ -716,7 +714,6 @@ export const CreateWorkspacePageView: React.FC<
 											>
 												<ComboboxTrigger asChild>
 													<ComboboxButton
-														id={`${id}-preset`}
 														selectedOption={{
 															label:
 																presetOptions[selectedPresetIndex]?.label || "",

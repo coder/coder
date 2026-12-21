@@ -1040,9 +1040,9 @@ describe("CreateWorkspacePage", () => {
 
 			await waitForLoaderToBeRemoved();
 
-			expect(screen.getByRole("button", { name: "Preset" })).toHaveTextContent(
-				/gpu-large/i,
-			);
+			expect(
+				screen.getByRole("button", { name: /gpu-large/i }),
+			).toBeInTheDocument();
 		});
 
 		it("resolves a preset against the pinned template version", async () => {

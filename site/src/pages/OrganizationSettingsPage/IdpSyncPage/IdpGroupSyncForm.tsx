@@ -252,7 +252,6 @@ export const IdpGroupSyncForm: React.FC<IdpGroupSyncFormProps> = ({
 									>
 										<ComboboxTrigger asChild>
 											<ComboboxButton
-												id={`${id}-idp-group-name`}
 												className="w-72"
 												selectedOption={
 													idpGroupName
