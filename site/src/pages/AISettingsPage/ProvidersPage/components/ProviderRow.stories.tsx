@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { fn, userEvent, within } from "storybook/test";
+import { userEvent, within } from "storybook/test";
 import {
 	Table,
 	TableBody,
@@ -19,7 +19,7 @@ const meta: Meta<typeof ProviderRow> = {
 	title: "pages/AISettingsPage/ProviderRow",
 	component: ProviderRow,
 	args: {
-		onClick: fn(),
+		link: "/ai/settings/providers/openai",
 	},
 	decorators: [
 		(Story) => (
