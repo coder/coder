@@ -92,7 +92,7 @@ func TestTimingsFromProvision(t *testing.T) {
 	handleResponse(t, "apply")
 
 	// When: the apply has completed, graph the results
-	err = sendGraph(sess, proto.GraphSource_SOURCE_STATE)
+	err = sendGraph(sess, proto.GraphSource_SOURCE_STATE, nil)
 	require.NoError(t, err)
 
 	handleResponse(t, "graph")
