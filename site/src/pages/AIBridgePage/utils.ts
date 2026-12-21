@@ -1,3 +1,5 @@
+import { clampContent } from "#/utils/text";
+
 const compactTokenFormatter = new Intl.NumberFormat("en-US", {
 	notation: "compact",
 	maximumFractionDigits: 1,
@@ -6,6 +8,13 @@ const compactTokenFormatter = new Intl.NumberFormat("en-US", {
 /** Formats a token count compactly, such as `22.5M`. */
 export const roundTokenDisplay = (tokens: number) =>
 	compactTokenFormatter.format(tokens);
+
+/** Longest excerpt of user text that a control's accessible name repeats. */
+export const ACCESSIBLE_NAME_CONTEXT_MAX_CHARS = 40;
+
+/** Accessible name suffix that tells repeated controls apart by prompt. */
+export const promptAccessibleNameSuffix = (prompt: string) =>
+	`for prompt: ${clampContent(prompt, ACCESSIBLE_NAME_CONTEXT_MAX_CHARS)}`;
 
 export const roundDurationDisplay = (duration: number) => {
 	if (duration >= 1000) {

@@ -22,7 +22,7 @@ func (r *RootCmd) update() *serpent.Command {
 		Annotations: serpent.Annotations(workspaceCommand).Mark(annotationClientSessionID, "").Mark(annotationFlightRecorder, ""),
 		Use:         "update <workspace>",
 		Short:       "Will update and start a given workspace if it is out of date. If the workspace is already running, it will be stopped first.",
-		Long:        "Use --parameter or --rich-parameter-file to set mutable parameter values; the workspace is rebuilt when a value differs from the current build, even if it is on the active version. Use --always-prompt to change the parameter values of the workspace.",
+		Long:        "Use --parameter or --rich-parameter-file to set mutable parameter values; the workspace is rebuilt when a value differs from the current build or the last build failed, even if it is on the active version. Use --always-prompt to change the parameter values of the workspace.",
 		Middleware: serpent.Chain(
 			serpent.RequireNArgs(1),
 		),
@@ -54,7 +54,10 @@ func (r *RootCmd) update() *serpent.Command {
 			if err != nil {
 				return err
 			}
-			hasStartWork := templateVersion != "" || workspace.Outdated || parameterFlags.promptRichParameters || parameterFlags.promptEphemeralParameters || len(changedParameters) > 0
+			hasParameterFlags := len(parameterFlags.richParameters) > 0 || parameterFlags.richParameterFile != "" || len(parameterFlags.ephemeralParameters) > 0
+			// A failed or canceled build records its values without applying them.
+			lastBuildFailed := workspace.LatestBuild.Job.Status == codersdk.ProvisionerJobFailed || workspace.LatestBuild.Job.Status == codersdk.ProvisionerJobCanceled
+			hasStartWork := templateVersion != "" || workspace.Outdated || parameterFlags.promptRichParameters || parameterFlags.promptEphemeralParameters || len(changedParameters) > 0 || (hasParameterFlags && lastBuildFailed)
 			// The stop version only applies when update stops the workspace first.
 			willStop := workspace.LatestBuild.Transition == codersdk.WorkspaceTransitionStart
 			if stopTemplateVersion != "" && !willStop {

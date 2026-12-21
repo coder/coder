@@ -104,3 +104,21 @@ export const OnMarkNotificationAsRead: Story = {
 		pixel: { exclude: true },
 	},
 };
+
+export const ShiftTabWrapsFocusIntoView: Story = {
+	args: {
+		unreadCount: 2,
+		// Enough notifications to overflow the popover, so the wrapped-to
+		// "Load more" button starts out of view.
+		notifications: Array.from({ length: 12 }, (_, i) => ({
+			...MockNotifications[i % MockNotifications.length],
+			id: `${i}`,
+		})),
+		hasMoreNotifications: true,
+	},
+	play: async ({ canvasElement }) => {
+		const body = within(canvasElement.ownerDocument.body);
+		body.getByRole("button", { name: "Mark all as read" }).focus();
+		await userEvent.tab({ shift: true });
+	},
+};

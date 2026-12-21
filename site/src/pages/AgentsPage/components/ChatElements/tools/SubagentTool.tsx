@@ -234,23 +234,25 @@ export const SubagentTool: React.FC<{
 				)}
 			</ToolCall.HeaderLayout>
 
-			{showDesktopPreview && desktopChatId && toolStatus !== "completed" && (
-				<div className="mt-1.5 overflow-hidden rounded-lg border">
-					<InlineDesktopPreview
-						chatId={desktopChatId}
-						onClick={onOpenDesktop}
-					/>
-				</div>
-			)}
+			<ToolCall.FullOnly>
+				{showDesktopPreview && desktopChatId && toolStatus !== "completed" && (
+					<div className="mt-1.5 overflow-hidden rounded-lg border">
+						<InlineDesktopPreview
+							chatId={desktopChatId}
+							onClick={onOpenDesktop}
+						/>
+					</div>
+				)}
 
-			{recordingFileId && toolStatus === "completed" && (
-				<div className="mt-1.5 w-fit">
-					<RecordingPreview
-						recordingFileId={recordingFileId}
-						thumbnailFileId={thumbnailFileId}
-					/>
-				</div>
-			)}
+				{recordingFileId && toolStatus === "completed" && (
+					<div className="mt-1.5 w-fit">
+						<RecordingPreview
+							recordingFileId={recordingFileId}
+							thumbnailFileId={thumbnailFileId}
+						/>
+					</div>
+				)}
+			</ToolCall.FullOnly>
 			<ToolCall.Content>
 				{hasPrompt && (
 					<ToolCall.Scrollable
