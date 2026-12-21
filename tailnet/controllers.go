@@ -1,6 +1,7 @@
 package tailnet
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -181,7 +182,10 @@ func (c *BasicCoordinationController) New(client CoordinatorClient) CloserWaiter
 
 // NewCoordination creates a BasicCoordination
 func (c *BasicCoordinationController) NewCoordination(client CoordinatorClient) *BasicCoordination {
+	ctx, cancel := context.WithCancel(context.Background())
 	b := &BasicCoordination{
+		ctx:          ctx,
+		cancel:       cancel,
 		logger:       c.Logger,
 		errChan:      make(chan error, 1),
 		coordinatee:  c.Coordinatee,
@@ -190,6 +194,11 @@ func (c *BasicCoordinationController) NewCoordination(client CoordinatorClient) 
 		sendAcks:     c.SendAcks,
 		initiator:    c.Initiator,
 		direction:    c.Direction,
+	}
+	if b.sendAcks {
+		b.ackSignal = make(chan struct{}, 1)
+		b.ackLoopDone = make(chan struct{})
+		go b.ackLoop()
 	}
 
 	c.Coordinatee.SetNodeCallback(func(node *Node) {
@@ -224,7 +233,10 @@ func (c *BasicCoordinationController) NewCoordination(client CoordinatorClient) 
 // BasicCoordinationController with a more advanced controller.
 type BasicCoordination struct {
 	sync.Mutex
-	closed       bool
+	closed bool
+	// ctx is canceled when the coordination is closed.
+	ctx          context.Context
+	cancel       context.CancelFunc
 	errChan      chan error
 	coordinatee  Coordinatee
 	logger       slog.Logger
@@ -233,6 +245,14 @@ type BasicCoordination struct {
 	sendAcks     bool
 	initiator    codersdk.DisconnectInitiator
 	direction    codersdk.ConnectionDirection
+
+	// pendingAcks are batches of READY_FOR_HANDSHAKE acks queued for ackLoop,
+	// one per coordinate response, in the order the responses arrived.
+	// ackSignal wakes ackLoop.
+	ackMu       sync.Mutex
+	pendingAcks [][]*proto.CoordinateRequest_ReadyForHandshake
+	ackSignal   chan struct{}
+	ackLoopDone chan struct{}
 }
 
 // CloseClient forcibly closes the underlying coordinator client connection
@@ -262,6 +282,7 @@ func (c *BasicCoordination) Close(ctx context.Context) (retErr error) {
 		return nil
 	}
 	c.closed = true
+	c.cancel()
 	err := c.client.Send(&proto.CoordinateRequest{Disconnect: &proto.CoordinateRequest_Disconnect{}})
 	c.Unlock()
 	if err != nil && !xerrors.Is(err, io.EOF) {
@@ -341,6 +362,10 @@ func (c *BasicCoordination) respLoop() {
 				"failed to close coordinate client after respLoop exit", slog.Error(cErr))
 		}
 		c.coordinatee.SetAllPeersLost()
+		c.cancel()
+		if c.ackLoopDone != nil {
+			<-c.ackLoopDone
+		}
 		close(c.respLoopDone)
 	}()
 	for {
@@ -377,27 +402,138 @@ func (c *BasicCoordination) respLoop() {
 			// potentially be smarter to only send an ACK once per client,
 			// but there's nothing currently stopping clients from reusing
 			// IDs.
-			rfh := []*proto.CoordinateRequest_ReadyForHandshake{}
-			for _, peer := range resp.GetPeerUpdates() {
-				if peer.Kind != proto.CoordinateResponse_PeerUpdate_NODE {
-					continue
-				}
+			c.queueAcks(resp.GetPeerUpdates())
+		}
+	}
+}
 
-				rfh = append(rfh, &proto.CoordinateRequest_ReadyForHandshake{Id: peer.Id})
-			}
-			if len(rfh) > 0 {
-				err := c.SendRequest(&proto.CoordinateRequest{
-					ReadyForHandshake: rfh,
-				})
-				if err != nil {
-					c.logger.Debug(context.Background(),
-						"failed to send ready for handshake", slog.Error(err))
-					c.SendErr(xerrors.Errorf("send: %w", err))
-					return
-				}
+// queueAcks queues a READY_FOR_HANDSHAKE ack for each NODE update for ackLoop
+// to send, as one request per response. It drops pending acks for peers that
+// the updates report as gone, because coordinators answer an ack for a peer
+// without a tunnel with an error.
+func (c *BasicCoordination) queueAcks(updates []*proto.CoordinateResponse_PeerUpdate) {
+	c.ackMu.Lock()
+	defer c.ackMu.Unlock()
+	var rfh []*proto.CoordinateRequest_ReadyForHandshake
+	for _, update := range updates {
+		switch update.Kind {
+		case proto.CoordinateResponse_PeerUpdate_NODE:
+			rfh = append(rfh, &proto.CoordinateRequest_ReadyForHandshake{Id: update.Id})
+		case proto.CoordinateResponse_PeerUpdate_DISCONNECTED, proto.CoordinateResponse_PeerUpdate_LOST:
+			rfh = removeAcks(rfh, update.Id)
+			for i := range c.pendingAcks {
+				c.pendingAcks[i] = removeAcks(c.pendingAcks[i], update.Id)
 			}
 		}
 	}
+	if len(rfh) == 0 {
+		return
+	}
+	c.pendingAcks = append(c.pendingAcks, rfh)
+	select {
+	case c.ackSignal <- struct{}{}:
+	default:
+	}
+}
+
+// removeAcks returns rfh without the acks for the peer id.
+func removeAcks(rfh []*proto.CoordinateRequest_ReadyForHandshake, id []byte) []*proto.CoordinateRequest_ReadyForHandshake {
+	return slices.DeleteFunc(rfh, func(r *proto.CoordinateRequest_ReadyForHandshake) bool {
+		return bytes.Equal(r.Id, id)
+	})
+}
+
+// ackLoop sends queued READY_FOR_HANDSHAKE acks. Before sending the first, it
+// waits once per coordination for the home DERP connection (see awaitHomeDERP).
+// It runs apart from respLoop so that peer updates are applied while it waits.
+func (c *BasicCoordination) ackLoop() {
+	defer close(c.ackLoopDone)
+	waited := false
+	for {
+		select {
+		case <-c.ctx.Done():
+			return
+		case <-c.ackSignal:
+		}
+		if !waited {
+			if !c.awaitHomeDERP() {
+				return
+			}
+			waited = true
+		}
+		if !c.sendPendingAcks() {
+			return
+		}
+	}
+}
+
+// sendPendingAcks sends the queued ack batches in order. It returns false if
+// the coordination is closing or sending failed.
+func (c *BasicCoordination) sendPendingAcks() bool {
+	for {
+		c.ackMu.Lock()
+		if len(c.pendingAcks) == 0 {
+			c.ackMu.Unlock()
+			return true
+		}
+		rfh := c.pendingAcks[0]
+		c.pendingAcks = c.pendingAcks[1:]
+		c.ackMu.Unlock()
+		if len(rfh) == 0 {
+			// Every peer in the batch has gone.
+			continue
+		}
+		err := c.SendRequest(&proto.CoordinateRequest{ReadyForHandshake: rfh})
+		if err != nil {
+			if c.ctx.Err() != nil {
+				// The coordination is closing.
+				return false
+			}
+			c.logger.Debug(context.Background(),
+				"failed to send ready for handshake", slog.Error(err))
+			c.SendErr(xerrors.Errorf("send: %w", err))
+			// Closing the client ends respLoop, which ends the coordination.
+			_ = c.client.Close()
+			return false
+		}
+	}
+}
+
+// homeDERPAwaiter is implemented by Coordinatees, such as Conn, that can report
+// when peers can reach them through their home DERP region.
+type homeDERPAwaiter interface {
+	AwaitHomeDERP(ctx context.Context) bool
+}
+
+// readyForHandshakeDERPTimeout bounds how long a tunnel destination delays its
+// first READY_FOR_HANDSHAKE acks in a coordination while its home DERP
+// connection comes up. It is shorter than readyForHandshakeTimeout, after which
+// the source handshakes anyway.
+const readyForHandshakeDERPTimeout = 3 * time.Second
+
+// awaitHomeDERP waits, up to readyForHandshakeDERPTimeout, until peers can reach
+// the Coordinatee through its home DERP region. The source sends its first
+// WireGuard handshake initiation as soon as it gets our READY_FOR_HANDSHAKE, and
+// the DERP server drops it if we have not connected yet, which stalls the
+// connection for WireGuard's 5 second handshake retry. It returns false if the
+// coordination closed while waiting.
+func (c *BasicCoordination) awaitHomeDERP() bool {
+	awaiter, ok := c.coordinatee.(homeDERPAwaiter)
+	if !ok {
+		return true
+	}
+	ctx, cancel := context.WithTimeout(c.ctx, readyForHandshakeDERPTimeout)
+	defer cancel()
+	if awaiter.AwaitHomeDERP(ctx) {
+		return true
+	}
+	if c.ctx.Err() != nil {
+		return false
+	}
+	c.logger.Debug(context.Background(),
+		"home DERP connection not ready, sending ready for handshake anyway",
+		slog.F("timeout", readyForHandshakeDERPTimeout))
+	return true
 }
 
 type TunnelSrcCoordController struct {

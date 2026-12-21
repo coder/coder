@@ -349,6 +349,63 @@ func TestConn_PreferredDERP(t *testing.T) {
 	}
 }
 
+func TestConn_AwaitHomeDERP(t *testing.T) {
+	t.Parallel()
+
+	newConn := func(t *testing.T, derpMap *tailcfg.DERPMap) *tailnet.Conn {
+		conn, err := tailnet.NewConn(&tailnet.Options{
+			Addresses: []netip.Prefix{tailnet.TailscaleServicePrefix.RandomPrefix()},
+			Logger:    testutil.Logger(t),
+			DERPMap:   derpMap,
+		})
+		require.NoError(t, err)
+		t.Cleanup(func() { _ = conn.Close() })
+		return conn
+	}
+
+	t.Run("Connected", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitShort)
+		derpMap, derpServer := tailnettest.RunDERPAndSTUN(t)
+		conn := newConn(t, derpMap)
+
+		require.True(t, conn.AwaitHomeDERP(ctx))
+		require.True(t, derpServer.IsClientConnectedForTest(conn.Node().Key),
+			"home DERP not connected")
+	})
+
+	t.Run("NoDERPMap", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitShort)
+		conn := newConn(t, nil)
+
+		require.True(t, conn.AwaitHomeDERP(ctx))
+	})
+
+	t.Run("DERPUnreachable", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitShort)
+		// Reserve a port, then close it so DERP connections are refused.
+		ln, err := net.Listen("tcp", "127.0.0.1:0")
+		require.NoError(t, err)
+		addr, ok := ln.Addr().(*net.TCPAddr)
+		require.True(t, ok)
+		require.NoError(t, ln.Close())
+		conn := newConn(t, &tailcfg.DERPMap{Regions: map[int]*tailcfg.DERPRegion{
+			1: {
+				RegionID:   1,
+				RegionCode: "test",
+				Nodes: []*tailcfg.DERPNode{{
+					Name: "test", RegionID: 1, IPv4: "127.0.0.1", IPv6: "none",
+					STUNPort: -1, DERPPort: addr.Port, InsecureForTests: true,
+				}},
+			},
+		}})
+
+		require.True(t, conn.AwaitHomeDERP(ctx))
+	})
+}
+
 // TestConn_UpdateDERP tests that when update the DERP map we pick a new
 // preferred DERP server and new connections can be made from clients.
 func TestConn_UpdateDERP(t *testing.T) {
