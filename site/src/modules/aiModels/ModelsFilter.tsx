@@ -1,8 +1,8 @@
 import { Building2Icon, CloudCogIcon } from "lucide-react";
 import { useQueryClient } from "react-query";
-import { useSearchParams } from "react-router";
+import type { useSearchParams } from "react-router";
 import type { Organization } from "#/api/typesGenerated";
-import { type UseFilterResult, useFilter } from "#/components/Filter/Filter";
+import type { UseFilterResult } from "#/components/Filter/Filter";
 import { FilterCombobox } from "#/components/Filter/FilterCombobox/FilterCombobox";
 import {
 	extractFreeText,
@@ -26,23 +26,20 @@ export const PROVIDER_FILTER_KEY = "provider";
 /** Search parameter for the current page of a model list. */
 export const MODELS_PAGE_PARAM = "page";
 
-/** Changing the filter resets pagination on the current page. */
-export const useModelsFilter = (defaultOrganization: string | undefined) => {
-	const [searchParams, setSearchParams] = useSearchParams();
-
-	const filter = useFilter({
-		searchParams,
-		fallbackFilter: stringifyFilter({
-			[ORGANIZATION_FILTER_KEY]: defaultOrganization,
-		}),
-		onSearchParamsChange: (next) => {
-			next.delete(MODELS_PAGE_PARAM);
-			setSearchParams(next, { replace: true });
-		},
-	});
-	// Pagination needs the same params when a filter update hasn't reached the URL yet.
-	return { ...filter, searchParams };
-};
+/** Configure model filters to reset pagination when the query changes. */
+export const modelsFilterOptions = (
+	[searchParams, setSearchParams]: ReturnType<typeof useSearchParams>,
+	defaultOrganization?: string,
+) => ({
+	searchParams,
+	fallbackFilter: stringifyFilter({
+		[ORGANIZATION_FILTER_KEY]: defaultOrganization,
+	}),
+	onSearchParamsChange: (next: URLSearchParams) => {
+		next.delete(MODELS_PAGE_PARAM);
+		setSearchParams(next, { replace: true });
+	},
+});
 
 /** Reads all selected organizations, providers and free text, ignoring case. */
 export const parseModelFilterQuery = (query: string) => {

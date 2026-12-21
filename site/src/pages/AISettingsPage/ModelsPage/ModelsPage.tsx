@@ -1,7 +1,9 @@
 import { useQueries, useQuery } from "react-query";
+import { useSearchParams } from "react-router";
 import { aiProvidersIncludingDeleted } from "#/api/queries/aiProviders";
 import { chatModels } from "#/api/queries/chats";
-import { useModelsFilter } from "#/modules/aiModels/ModelsFilter";
+import { useFilter } from "#/components/Filter/Filter";
+import { modelsFilterOptions } from "#/modules/aiModels/ModelsFilter";
 import { deriveProviderStates } from "#/modules/aiModels/providerStates";
 import { useDashboard } from "#/modules/dashboard/useDashboard";
 import { pageTitle } from "#/utils/page";
@@ -24,9 +26,11 @@ const ModelsPage: React.FC = () => {
 		permissionsByOrganization,
 	} = useOrganizationModels();
 	const { showOrganizations } = useDashboard();
-	const filter = useModelsFilter(
+	const filterOptions = modelsFilterOptions(
+		useSearchParams(),
 		showOrganizations ? organization.name : undefined,
 	);
+	const filter = useFilter(filterOptions);
 	const filters = parseModelsFilter(filter.query);
 	const organizationFilter = showOrganizations ? filters.organizations : [];
 	const selectedOrganizations = listedOrganizations(
