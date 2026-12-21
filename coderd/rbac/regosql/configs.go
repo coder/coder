@@ -158,8 +158,9 @@ func ConnectionLogConverter() *sqltypes.VariableConverter {
 func AIBridgeInterceptionConverter() *sqltypes.VariableConverter {
 	matcher := sqltypes.NewVariableConverter().RegisterMatcher(
 		resourceIDMatcher(),
-		// AI Bridge interceptions are not tied to any organization.
-		sqltypes.StringVarMatcher("''", []string{"input", "object", "org_owner"}),
+		// Interceptions without an organization compare as NULL, so only
+		// site-wide permissions match them.
+		sqltypes.UUIDVarMatcher("organization_id", []string{"input", "object", "org_owner"}),
 		sqltypes.StringVarMatcher("initiator_id :: text", []string{"input", "object", "owner"}),
 	)
 	matcher.RegisterMatcher(
