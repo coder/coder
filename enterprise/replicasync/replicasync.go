@@ -428,9 +428,13 @@ func (m *Manager) FetchNATSPeers() []string {
 		if replica.ClusterHost == "" || replica.NATSPort == 0 {
 			continue
 		}
-		// JoinHostPort adds the brackets that IPv6 hosts need.
-		hostPort := net.JoinHostPort(replica.ClusterHost, strconv.Itoa(int(replica.NATSPort)))
-		addresses = append(addresses, "nats://"+hostPort)
+		// JoinHostPort brackets IPv6 hosts. url.URL escapes the "%" in an IPv6
+		// zone, because one address that doesn't parse fails the whole peer list.
+		natsURL := url.URL{
+			Scheme: "nats",
+			Host:   net.JoinHostPort(replica.ClusterHost, strconv.Itoa(int(replica.NATSPort))),
+		}
+		addresses = append(addresses, natsURL.String())
 	}
 	return addresses
 }
