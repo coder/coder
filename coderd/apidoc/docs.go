@@ -582,6 +582,108 @@ const docTemplate = `{
                 }
             }
         },
+        "/api/experimental/organizations/{organization}/ai/models": {
+            "get": {
+                "description": "Returns the organization's active AI Governance models. Each model lists the Coder Agents configurations that serve it and that the caller can read.\nprovider_id and model select one model and must be provided together.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Enterprise"
+                ],
+                "summary": "List AI Governance models",
+                "operationId": "list-organization-ai-models",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Organization ID",
+                        "name": "organization",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Provider ID",
+                        "name": "provider_id",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Model identifier",
+                        "name": "model",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/codersdk.AIModel"
+                            }
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "CoderSessionToken": []
+                    }
+                ],
+                "x-apidocgen": {
+                    "skip": true
+                }
+            }
+        },
+        "/api/experimental/organizations/{organization}/ai/models/{aimodel}": {
+            "get": {
+                "description": "Returns one of the organization's AI Governance models, in any lifecycle state, with the Coder Agents configurations that serve it and that the caller can read.\nAs in the list, a model whose provider is deleted is not found unless a live Coder Agents configuration still serves it.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Enterprise"
+                ],
+                "summary": "Get AI Governance model",
+                "operationId": "get-organization-ai-model",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Organization ID",
+                        "name": "organization",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "AI Governance model ID",
+                        "name": "aimodel",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/codersdk.AIModel"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "CoderSessionToken": []
+                    }
+                ],
+                "x-apidocgen": {
+                    "skip": true
+                }
+            }
+        },
         "/api/experimental/organizations/{organization}/ai/spend": {
             "get": {
                 "description": "Returns the AI spend of the organization in the period, read from the daily spend aggregate: the number of users with spend, the total spend of all users, the median spend across users with spend, the daily spend as one interval per UTC day in the period (omitting days after the current day, and with the current day only including the spend recorded so far), and one page of users, most spend first, with the groups their spend was attributed to. The count, totals, and daily spend cover every user with spend.\nThe optional period_start and period_end query parameters set the period. They must be provided together, be at 00:00:00 UTC, and span at most 31 days. When both are omitted, the current budget period is used.\nUnknown query parameters are rejected.\nRequires organization-level administrator permissions.",
@@ -16191,7 +16293,7 @@ const docTemplate = `{
         },
         "/api/v2/users/{user}/preferences": {
             "get": {
-                "description": "Returns the user's Coder Agents chat preferences: the display modes for thinking, shell tool output, and code diffs, whether to collapse assistant steps, the send shortcut, and the order of the chat overview sections.\nYou can read your own settings, and reading another user's settings requires permission to read personal user data.",
+                "description": "Returns the user's Coder Agents chat preferences: the display modes for thinking, shell tool output, and code diffs, whether to collapse assistant steps, the send shortcut, the order of the chat overview sections, and the favorite model IDs.\nYou can read your own settings, and reading another user's settings requires permission to read personal user data.",
                 "produces": [
                     "application/json"
                 ],
@@ -16245,7 +16347,7 @@ const docTemplate = `{
                         "required": true
                     },
                     {
-                        "description": "New preference settings. ` + "`" + `thinking_display_mode` + "`" + ` accepts ` + "`" + `auto` + "`" + `, ` + "`" + `preview` + "`" + `, ` + "`" + `always_expanded` + "`" + `, or ` + "`" + `always_collapsed` + "`" + `. ` + "`" + `shell_tool_display_mode` + "`" + ` and ` + "`" + `code_diff_display_mode` + "`" + ` accept ` + "`" + `auto` + "`" + `, ` + "`" + `always_expanded` + "`" + `, or ` + "`" + `always_collapsed` + "`" + `. ` + "`" + `agent_chat_send_shortcut` + "`" + ` accepts ` + "`" + `enter` + "`" + ` or ` + "`" + `modifier_enter` + "`" + `. ` + "`" + `chat_overview_section_order` + "`" + ` accepts up to 16 unique section IDs, each 1 to 32 lowercase letters, digits, or underscores, and an empty list restores the default order.",
+                        "description": "New preference settings. ` + "`" + `thinking_display_mode` + "`" + ` accepts ` + "`" + `auto` + "`" + `, ` + "`" + `preview` + "`" + `, ` + "`" + `always_expanded` + "`" + `, or ` + "`" + `always_collapsed` + "`" + `. ` + "`" + `shell_tool_display_mode` + "`" + ` and ` + "`" + `code_diff_display_mode` + "`" + ` accept ` + "`" + `auto` + "`" + `, ` + "`" + `always_expanded` + "`" + `, or ` + "`" + `always_collapsed` + "`" + `. ` + "`" + `agent_chat_send_shortcut` + "`" + ` accepts ` + "`" + `enter` + "`" + ` or ` + "`" + `modifier_enter` + "`" + `. ` + "`" + `chat_overview_section_order` + "`" + ` accepts up to 16 unique section IDs, each 1 to 32 lowercase letters, digits, or underscores, and an empty list restores the default order. ` + "`" + `favorite_model_ids` + "`" + ` accepts up to 100 unique, non-empty model IDs of at most 64 bytes each, and an empty list clears the favorites.",
                         "name": "request",
                         "in": "body",
                         "required": true,
@@ -21086,6 +21188,10 @@ const docTemplate = `{
                 "actor_header_username": {
                     "type": "string"
                 },
+                "allow_any_scope": {
+                    "description": "Lets API keys without the coder:all, user:* or user:read_personal scope\nuse AI Gateway. Keys with the coder:application_connect scope are still\nrejected.",
+                    "type": "boolean"
+                },
                 "allow_byok": {
                     "type": "boolean"
                 },
@@ -21713,6 +21819,91 @@ const docTemplate = `{
                 }
             }
         },
+        "codersdk.AIModel": {
+            "type": "object",
+            "properties": {
+                "coder_agents_configurations": {
+                    "description": "CoderAgentsConfigurations lists the Coder Agents configurations that\nserve the model, limited to those the caller can read.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/codersdk.ChatModel"
+                    }
+                },
+                "created_at": {
+                    "type": "string",
+                    "format": "date-time"
+                },
+                "display_name": {
+                    "description": "DisplayName is empty when the model has none.",
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string",
+                    "format": "uuid"
+                },
+                "model": {
+                    "type": "string"
+                },
+                "org_price": {
+                    "description": "OrgPrice is the organization's latest recorded price. Read PriceSource\nto tell whether it applies.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/codersdk.AIModelTokenPrices"
+                        }
+                    ]
+                },
+                "org_price_id": {
+                    "description": "OrgPriceID identifies the organization's latest price row. It is nil\nwhen the organization never set a price for the model, and it stays set\nafter the price is cleared, so read PriceSource to tell whether the\norganization price applies.",
+                    "type": "string",
+                    "format": "uuid"
+                },
+                "organization_id": {
+                    "type": "string",
+                    "format": "uuid"
+                },
+                "price_source": {
+                    "description": "PriceSource is where the price in effect for the model comes from. It\nis none when the provider is deleted, whatever prices are recorded. A\nretired model's organization price does not apply, so its source is the\nsite-wide price, or none.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/codersdk.AIModelEffectivePriceSource"
+                        }
+                    ]
+                },
+                "provider": {
+                    "$ref": "#/definitions/codersdk.AIModelProvider"
+                },
+                "site_wide_price": {
+                    "description": "SiteWidePrice is the site-wide price for the provider's type, preferring\na custom price over the price book. It is nil when there is none. Read\nPriceSource to tell whether it applies.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/codersdk.AIModelTokenPrices"
+                        }
+                    ]
+                },
+                "state": {
+                    "$ref": "#/definitions/codersdk.AIModelState"
+                },
+                "updated_at": {
+                    "type": "string",
+                    "format": "date-time"
+                }
+            }
+        },
+        "codersdk.AIModelEffectivePriceSource": {
+            "type": "string",
+            "enum": [
+                "organization",
+                "custom",
+                "default",
+                "none"
+            ],
+            "x-enum-varnames": [
+                "AIModelEffectivePriceSourceOrganization",
+                "AIModelEffectivePriceSourceCustom",
+                "AIModelEffectivePriceSourceDefault",
+                "AIModelEffectivePriceSourceNone"
+            ]
+        },
         "codersdk.AIModelPrice": {
             "type": "object",
             "properties": {
@@ -21778,6 +21969,62 @@ const docTemplate = `{
                 },
                 "provider": {
                     "type": "string"
+                }
+            }
+        },
+        "codersdk.AIModelProvider": {
+            "type": "object",
+            "properties": {
+                "deleted": {
+                    "description": "Deleted is true when the provider is deleted. Its models stay listed\nonly while a Coder Agents configuration serves them.",
+                    "type": "boolean"
+                },
+                "display_name": {
+                    "description": "DisplayName is the provider's display name, or its name when it has\nnone.",
+                    "type": "string"
+                },
+                "enabled": {
+                    "description": "Enabled is false when the provider is disabled. Its models stay listed.",
+                    "type": "boolean"
+                },
+                "id": {
+                    "type": "string",
+                    "format": "uuid"
+                },
+                "name": {
+                    "description": "Name is unique among providers that are not deleted.",
+                    "type": "string"
+                },
+                "type": {
+                    "$ref": "#/definitions/codersdk.AIProviderType"
+                }
+            }
+        },
+        "codersdk.AIModelState": {
+            "type": "string",
+            "enum": [
+                "active",
+                "retired"
+            ],
+            "x-enum-varnames": [
+                "AIModelStateActive",
+                "AIModelStateRetired"
+            ]
+        },
+        "codersdk.AIModelTokenPrices": {
+            "type": "object",
+            "properties": {
+                "cache_read_price": {
+                    "type": "integer"
+                },
+                "cache_write_price": {
+                    "type": "integer"
+                },
+                "input_price": {
+                    "type": "integer"
+                },
+                "output_price": {
+                    "type": "integer"
                 }
             }
         },
@@ -33315,7 +33562,8 @@ const docTemplate = `{
                 "chat_project_skill",
                 "experiment_rule",
                 "chat_organization_model_override",
-                "chat_user_model_override"
+                "chat_user_model_override",
+                "ai_model"
             ],
             "x-enum-varnames": [
                 "ResourceTypeTemplate",
@@ -33367,7 +33615,8 @@ const docTemplate = `{
                 "ResourceTypeChatProjectSkill",
                 "ResourceTypeExperimentRule",
                 "ResourceTypeChatOrganizationModelOverride",
-                "ResourceTypeChatUserModelOverride"
+                "ResourceTypeChatUserModelOverride",
+                "ResourceTypeAIModel"
             ]
         },
         "codersdk.Response": {
@@ -36042,6 +36291,13 @@ const docTemplate = `{
                 "collapse_assistant_steps": {
                     "type": "boolean"
                 },
+                "favorite_model_ids": {
+                    "description": "Replaces the stored favorite model IDs when set. Omitting it leaves\nthe favorites unchanged, and an empty list clears them.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
                 "shell_tool_display_mode": {
                     "$ref": "#/definitions/codersdk.AgentDisplayMode"
                 },
@@ -36780,6 +37036,13 @@ const docTemplate = `{
                 },
                 "collapse_assistant_steps": {
                     "type": "boolean"
+                },
+                "favorite_model_ids": {
+                    "description": "The IDs of the chat models the user marked as favorites, in the order\nthey were saved. Empty, never null, when the user has no favorites.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
                 },
                 "shell_tool_display_mode": {
                     "$ref": "#/definitions/codersdk.AgentDisplayMode"
@@ -38028,6 +38291,14 @@ const docTemplate = `{
                     "type": "string",
                     "format": "date-time"
                 },
+                "deadline_change": {
+                    "description": "DeadlineChange explains why the deadline changed. Older servers omit it.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/codersdk.WorkspaceBuildDeadlineChange"
+                        }
+                    ]
+                },
                 "has_external_agent": {
                     "type": "boolean"
                 },
@@ -38101,6 +38372,110 @@ const docTemplate = `{
                     "type": "string"
                 }
             }
+        },
+        "codersdk.WorkspaceBuildDeadlineChange": {
+            "type": "object",
+            "properties": {
+                "changed_at": {
+                    "description": "ChangedAt is when the deadline last changed, or null if unknown.",
+                    "type": "string",
+                    "format": "date-time"
+                },
+                "changed_by": {
+                    "description": "ChangedBy identifies the user who made the change, if known.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/codersdk.MinimalUser"
+                        }
+                    ]
+                },
+                "reason": {
+                    "description": "Reason is null if the cause is unknown. Treat unrecognized values as null.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/codersdk.WorkspaceBuildDeadlineReason"
+                        }
+                    ]
+                },
+                "sources": {
+                    "description": "Sources lists the activity that extended the deadline, busiest first.\nIt's empty unless Reason is \"activity\". Ignore unknown source types.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/codersdk.WorkspaceBuildDeadlineSource"
+                    }
+                }
+            }
+        },
+        "codersdk.WorkspaceBuildDeadlineReason": {
+            "type": "string",
+            "enum": [
+                "build",
+                "activity",
+                "user_changed",
+                "autostop_disabled",
+                "template_schedule"
+            ],
+            "x-enum-varnames": [
+                "WorkspaceBuildDeadlineReasonBuild",
+                "WorkspaceBuildDeadlineReasonActivity",
+                "WorkspaceBuildDeadlineReasonUserChanged",
+                "WorkspaceBuildDeadlineReasonAutostopDisabled",
+                "WorkspaceBuildDeadlineReasonTemplateSchedule"
+            ]
+        },
+        "codersdk.WorkspaceBuildDeadlineSource": {
+            "type": "object",
+            "properties": {
+                "agent_id": {
+                    "description": "AgentID is the agent that reported the activity. It is set for app and\nconnection sources.",
+                    "type": "string",
+                    "format": "uuid"
+                },
+                "app_id": {
+                    "description": "AppID identifies the workspace app when Method is \"workspace_app\".",
+                    "type": "string",
+                    "format": "uuid"
+                },
+                "app_name": {
+                    "description": "AppName is the normalized session name, such as \"ssh\".\nWorkspace apps use AppID instead.",
+                    "type": "string"
+                },
+                "display_name": {
+                    "description": "DisplayName is a human-readable label, such as \"VS Code\". It is not a\nstable identifier.",
+                    "type": "string"
+                },
+                "method": {
+                    "description": "Method describes how the app connects to the workspace.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/codersdk.ConnectionLogMethod"
+                        }
+                    ]
+                },
+                "type": {
+                    "description": "Type is the kind of activity.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/codersdk.WorkspaceBuildDeadlineSourceType"
+                        }
+                    ]
+                }
+            }
+        },
+        "codersdk.WorkspaceBuildDeadlineSourceType": {
+            "type": "string",
+            "enum": [
+                "app",
+                "connection",
+                "chat_heartbeat",
+                "chat_workspace_upload"
+            ],
+            "x-enum-varnames": [
+                "WorkspaceBuildDeadlineSourceTypeApp",
+                "WorkspaceBuildDeadlineSourceTypeConnection",
+                "WorkspaceBuildDeadlineSourceTypeChatHeartbeat",
+                "WorkspaceBuildDeadlineSourceTypeChatWorkspaceUpload"
+            ]
         },
         "codersdk.WorkspaceBuildDebugEventRequest": {
             "type": "object",

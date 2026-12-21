@@ -6,7 +6,7 @@ import {
 	useQuery,
 	useQueryClient,
 } from "react-query";
-import { Navigate, useParams } from "react-router";
+import { Navigate, useLocation, useParams } from "react-router";
 import {
 	chatAutomation,
 	chatAutomationMutationFilter,
@@ -19,16 +19,17 @@ import type {
 	UpdateChatAutomationRequest,
 } from "#/api/typesGenerated";
 import { ErrorAlert } from "#/components/Alert/ErrorAlert";
-import { RetryButton } from "#/components/RetryButton/RetryButton";
 import { Spinner } from "#/components/Spinner/Spinner";
 import { Switch } from "#/components/Switch/Switch";
 import { useDashboard } from "#/modules/dashboard/useDashboard";
 import { AutomationActions } from "./AgentAutomationsPage/AutomationActions";
 import {
 	AutomationPageLayout,
+	AutomationRetryButton,
 	AutomationSetupSection,
 } from "./components/AutomationForm/AutomationPageLayout";
 import { useAutomationResources } from "./components/AutomationForm/useAutomationResources";
+import { normalizeLocationSearch } from "./components/ChatsSidebar/locationSearch";
 import { DeleteAutomationDialog } from "./components/DeleteAutomationDialog";
 import { useDialogFocusReturn } from "./components/useDialogFocusReturn";
 
@@ -63,7 +64,7 @@ const AutomationEditor: React.FC<AutomationEditorProps> = ({
 		<ErrorAlert
 			error={query.error}
 			actions={
-				<RetryButton
+				<AutomationRetryButton
 					isRetrying={query.isFetching}
 					onRetry={() => void query.refetch()}
 				/>
@@ -96,6 +97,7 @@ const LoadedAutomationEditor: React.FC<LoadedAutomationEditorProps> = ({
 	automation,
 	loadError,
 }) => {
+	const location = useLocation();
 	const { rememberTrigger, restoreFocus } = useDialogFocusReturn();
 	const [deleteState, setDeleteState] = useState<"closed" | "open" | "deleted">(
 		"closed",
@@ -110,7 +112,15 @@ const LoadedAutomationEditor: React.FC<LoadedAutomationEditorProps> = ({
 		: undefined;
 
 	if (deleteState === "deleted") {
-		return <Navigate to="/agents/automations" replace />;
+		return (
+			<Navigate
+				to={{
+					pathname: "/agents/automations",
+					search: normalizeLocationSearch(location.search),
+				}}
+				replace
+			/>
+		);
 	}
 	return (
 		<AutomationPageLayout
@@ -133,7 +143,7 @@ const LoadedAutomationEditor: React.FC<LoadedAutomationEditorProps> = ({
 				<ErrorAlert
 					error={permissionsQuery.error}
 					actions={
-						<RetryButton
+						<AutomationRetryButton
 							isRetrying={permissionsQuery.isFetching}
 							onRetry={() => void permissionsQuery.refetch()}
 						/>

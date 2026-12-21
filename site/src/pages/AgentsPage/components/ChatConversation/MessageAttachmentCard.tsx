@@ -11,9 +11,12 @@ import {
 	getTextAttachmentErrorMessage,
 } from "../../utils/fetchTextAttachment";
 import { ImageThumbnail } from "../AttachmentPreview";
+import {
+	type AttachmentDialogProps,
+	useAttachmentGalleryItems,
+} from "../attachmentGallery";
 import { ImageLightbox } from "../ImageLightbox";
 import { TextPreviewDialog } from "../TextPreviewDialog";
-import { useDialogFocusReturn } from "../useDialogFocusReturn";
 import {
 	FileCard,
 	FileCardDetails,
@@ -35,27 +38,22 @@ type AttachmentFile = MessageAttachment["file"];
 export const useAttachmentViewer = (
 	onViewingChange?: (open: boolean) => void,
 ) => {
-	const [isViewing, setIsViewing] = useState(false);
-	const { rememberTrigger, restoreFocus } = useDialogFocusReturn();
+	const { dialogProps } = useAttachmentGalleryItems();
+	const [trigger, setTrigger] = useState<HTMLButtonElement | null>(null);
 	const close = () => {
-		setIsViewing(false);
+		setTrigger(null);
 		onViewingChange?.(false);
 	};
 	return {
-		isViewing,
-		open: (event: React.MouseEvent<HTMLButtonElement>) => {
-			rememberTrigger(event);
-			setIsViewing(true);
+		isViewing: trigger !== null,
+		open: (trigger: HTMLButtonElement) => {
+			setTrigger(trigger);
 			onViewingChange?.(true);
 		},
 		close,
-		dialogProps: { onClose: close, onCloseAutoFocus: restoreFocus },
+		dialogProps: trigger && dialogProps(trigger, close),
 	};
 };
-
-type AttachmentDialogProps = ReturnType<
-	typeof useAttachmentViewer
->["dialogProps"];
 
 type ViewableFileCardProps = {
 	file: AttachmentFile;
@@ -67,7 +65,7 @@ type ViewableFileCardProps = {
 	ref?: React.RefCallback<HTMLElement>;
 } & (
 	| {
-			onView: (event: React.MouseEvent<HTMLButtonElement>) => void;
+			onView: (trigger: HTMLButtonElement) => void;
 			/**
 			 * The file is gone: the button keeps focus but no longer views or
 			 * downloads it.
@@ -92,6 +90,8 @@ const ViewableFileCard: React.FC<ViewableFileCardProps> = ({
 }) => {
 	const nameId = useId();
 	const statusId = useId();
+	const { previewButtonProps } = useAttachmentGalleryItems();
+	const view = expired ? undefined : onView;
 
 	return (
 		<div
@@ -106,7 +106,7 @@ const ViewableFileCard: React.FC<ViewableFileCardProps> = ({
 				aria-labelledby={`${nameId} ${statusId}`}
 				aria-disabled={expired || undefined}
 				className="flex h-full min-w-0 flex-1 items-center gap-3 bg-transparent py-2 pl-3 text-left focus-visible:outline-hidden aria-disabled:cursor-default"
-				onClick={expired ? undefined : onView}
+				{...(view && previewButtonProps(file, view))}
 			>
 				<FileCardDetails
 					block={file}
@@ -232,7 +232,9 @@ const ImageAttachmentCard: React.FC<ExpirableAttachmentCardProps> = ({
 				onView={viewer.open}
 				ref={swapFocusRef}
 			/>
-			{viewer.isViewing && <ImageLightbox src={href} {...viewer.dialogProps} />}
+			{viewer.dialogProps && (
+				<ImageLightbox src={href} {...viewer.dialogProps} />
+			)}
 		</>
 	);
 };
@@ -243,7 +245,7 @@ type StoredTextAttachmentCardProps = AttachmentCardProps & { fileId: string };
  * The text endpoint's error bodies stay unparsed strings, which
  * getErrorStatus does not read.
  */
-export const isExpiredFileError = (error: unknown) =>
+const isExpiredFileError = (error: unknown) =>
 	isAxiosError(error) && error.response?.status === 404;
 
 /** A text-preview file's stored ID; undefined for inline text and other media types. */
@@ -271,10 +273,10 @@ export const useStoredTextPreview = (
 		loadError: textQuery.isError
 			? getTextAttachmentErrorMessage(textQuery.error)
 			: null,
-		view: (event: React.MouseEvent<HTMLButtonElement>) => {
+		view: (trigger: HTMLButtonElement) => {
 			// The preview opens before the text loads, so no other file
 			// can open a second one meanwhile.
-			viewer.open(event);
+			viewer.open(trigger);
 			if (textQuery.data !== undefined) {
 				return;
 			}
@@ -311,7 +313,7 @@ const StoredTextAttachmentCard: React.FC<StoredTextAttachmentCardProps> = ({
 				status={isLoading ? "Loading file" : loadError}
 				onView={view}
 			/>
-			{viewer.isViewing && (
+			{viewer.dialogProps && (
 				<TextAttachmentDialog
 					file={file}
 					content={content}
@@ -354,7 +356,7 @@ const InlineTextAttachmentCard: React.FC<InlineTextAttachmentCardProps> = ({
 	return (
 		<>
 			<ViewableFileCard file={file} href={href} onView={viewer.open} />
-			{viewer.isViewing && (
+			{viewer.dialogProps && (
 				<TextAttachmentDialog
 					file={file}
 					content={decodeInlineTextAttachment(data)}

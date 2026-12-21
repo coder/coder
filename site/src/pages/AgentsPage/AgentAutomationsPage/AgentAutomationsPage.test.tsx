@@ -432,7 +432,7 @@ it("navigates to the target chat, editor, and creation page", async () => {
 			`/agents/${MockChatAutomation.target_chat_id}`,
 		),
 	);
-	await act(() => router.navigate("/agents/automations"));
+	await act(() => router.navigate("/agents/automations?archived=archived"));
 	await user.click(
 		await screen.findByRole("button", {
 			name: `More actions for ${MockChatAutomation.name}`,
@@ -444,13 +444,15 @@ it("navigates to the target chat, editor, and creation page", async () => {
 			`/agents/automations/${MockChatAutomation.organization_id}/${MockChatAutomation.id}/edit`,
 		),
 	);
-	await act(() => router.navigate("/agents/automations"));
+	expect(router.state.location.search).toBe("?archived=archived");
+	await act(() => router.navigate("/agents/automations?archived=archived"));
 	await user.click(
 		await screen.findByRole("link", { name: "Create automation" }),
 	);
 	await waitFor(() =>
 		expect(router.state.location.pathname).toBe("/agents/automations/new"),
 	);
+	expect(router.state.location.search).toBe("?archived=archived");
 });
 
 it.each([

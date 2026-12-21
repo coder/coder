@@ -1,6 +1,5 @@
 import "../src/index.css";
 import "../src/theme/globalFonts";
-import { isPixel } from "@coder/pixel-storybook/storyapi";
 import { DecoratorHelpers } from "@storybook/addon-themes";
 import type { Decorator, Parameters } from "@storybook/react-vite";
 import { MotionConfig, MotionGlobalConfig } from "motion/react";
@@ -15,6 +14,7 @@ import {
 import themes, { baseModeFor, isConcreteThemeName } from "../src/theme";
 import { AppearanceProvider } from "../src/theme/appearance";
 import { ThemeContextProvider } from "../src/theme/context";
+import { isPixel } from "../src/utils/isPixel";
 
 DecoratorHelpers.initializeThemeState(Object.keys(themes), "dark");
 
@@ -124,7 +124,8 @@ const withQuery: Decorator = (Story, { parameters }) => {
 
 const withTheme: Decorator = function WithTheme(Story, context) {
 	const selectedTheme = DecoratorHelpers.pluckThemeFromContext(context);
-	const { themeOverride } = DecoratorHelpers.useThemeParameters() ?? {};
+	const themeOverride: string | undefined =
+		context.parameters.themes?.themeOverride;
 	const selected = themeOverride || selectedTheme || "dark";
 	const concreteName = isConcreteThemeName(selected) ? selected : "dark";
 	const htmlClassName = `${baseModeFor(concreteName)} ${concreteName}`;

@@ -6,7 +6,7 @@ const meta: Meta<typeof Avatar> = {
 	title: "components/Avatar",
 	component: Avatar,
 	args: {
-		src: "https://github.com/kylecarbs.png",
+		src: "/pwa-icon-192.png",
 	},
 };
 
@@ -31,14 +31,14 @@ export const IconLgSize: Story = {
 	args: {
 		size: "lg",
 		variant: "icon",
-		src: "https://em-content.zobj.net/source/apple/391/billed-cap_1f9e2.png",
+		src: "/icon/code.svg",
 	},
 };
 
 export const IconMdSize: Story = {
 	args: {
 		variant: "icon",
-		src: "https://em-content.zobj.net/source/apple/391/billed-cap_1f9e2.png",
+		src: "/icon/code.svg",
 	},
 };
 
@@ -46,7 +46,7 @@ export const IconSmSize: Story = {
 	args: {
 		variant: "icon",
 		size: "sm",
-		src: "https://em-content.zobj.net/source/apple/391/billed-cap_1f9e2.png",
+		src: "/icon/code.svg",
 	},
 };
 
@@ -54,7 +54,7 @@ export const IconXsSize: Story = {
 	args: {
 		variant: "icon",
 		size: "xs",
-		src: "https://em-content.zobj.net/source/apple/391/billed-cap_1f9e2.png",
+		src: "/icon/code.svg",
 	},
 };
 

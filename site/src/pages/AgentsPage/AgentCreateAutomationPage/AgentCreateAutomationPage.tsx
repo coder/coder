@@ -7,7 +7,7 @@ import {
 	useQuery,
 	useQueryClient,
 } from "react-query";
-import { Navigate } from "react-router";
+import { Navigate, useLocation } from "react-router";
 import * as Yup from "yup";
 import { isApiError, mapApiErrorToFieldErrors } from "#/api/errors";
 import { createChatAutomation } from "#/api/queries/chatAutomations";
@@ -17,7 +17,6 @@ import type {
 	Organization,
 } from "#/api/typesGenerated";
 import { ErrorAlert } from "#/components/Alert/ErrorAlert";
-import { RetryButton } from "#/components/RetryButton/RetryButton";
 import { Spinner } from "#/components/Spinner/Spinner";
 import {
 	getDefaultOrganizationId,
@@ -28,9 +27,11 @@ import { timeZones } from "#/utils/timeZones";
 import type { AutomationFormValues } from "../components/AutomationForm/AutomationForm";
 import {
 	AutomationPageLayout,
+	AutomationRetryButton,
 	AutomationSetupSection,
 } from "../components/AutomationForm/AutomationPageLayout";
 import { useAutomationResources } from "../components/AutomationForm/useAutomationResources";
+import { normalizeLocationSearch } from "../components/ChatsSidebar/locationSearch";
 import { buildAgentAutomationEditPath } from "../utils/navigation";
 
 const validationSchema = Yup.object({
@@ -149,7 +150,7 @@ const AgentCreateAutomationPage: React.FC = () => {
 				<ErrorAlert
 					error={permitted.error}
 					actions={
-						<RetryButton
+						<AutomationRetryButton
 							isRetrying={permitted.isFetching}
 							onRetry={() => void permitted.refetch()}
 						/>
@@ -190,6 +191,7 @@ const CreateAutomationForm: React.FC<CreateAutomationFormProps> = ({
 	organizations,
 	permissionsReady,
 }) => {
+	const location = useLocation();
 	const createMutation = useMutation(createChatAutomation(useQueryClient()));
 	const form = useFormik<AutomationFormValues>({
 		initialValues: {
@@ -249,7 +251,10 @@ const CreateAutomationForm: React.FC<CreateAutomationFormProps> = ({
 	if (createMutation.isSuccess) {
 		return (
 			<Navigate
-				to={buildAgentAutomationEditPath(createMutation.data)}
+				to={{
+					pathname: buildAgentAutomationEditPath(createMutation.data),
+					search: normalizeLocationSearch(location.search),
+				}}
 				replace
 			/>
 		);

@@ -21,15 +21,18 @@ import (
 	"sync/atomic"
 	"syscall"
 	"time"
+	"unicode"
 
 	"github.com/elazarl/goproxy"
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
+	"golang.org/x/net/idna"
 	"golang.org/x/xerrors"
 
 	"cdr.dev/slog/v3"
 	aibridgeconfig "github.com/coder/coder/v2/aibridge/config"
 	agplaibridge "github.com/coder/coder/v2/coderd/aibridge"
+	"github.com/coder/coder/v2/coderd/util/xurl"
 )
 
 // Known AI provider hosts.
@@ -91,6 +94,7 @@ var blockedIPRanges = func() []net.IPNet {
 		"192.168.0.0/16", // RFC 1918: Private-Use
 		"198.18.0.0/15",  // RFC 2544: Benchmarking
 		"240.0.0.0/4",    // RFC 1112: Reserved for Future Use
+		"::/128",         // RFC 4291: Unspecified
 		"::1/128",        // RFC 4291: Loopback
 		"64:ff9b::/96",   // RFC 6052: NAT64 well-known prefix
 		"64:ff9b:1::/48", // RFC 8215: NAT64 local-use prefix
@@ -127,9 +131,12 @@ type Server struct {
 	httpServer *http.Server
 	listener   net.Listener
 	tlsEnabled bool
+	// gatewayURL is the configured base URL for requests forwarded to AI Gateway.
 	gatewayURL *url.URL
-	// gatewayPort is the resolved port for the AI Gateway URL.
-	gatewayPort string
+	// gatewayDialHost and gatewayPort are derived from gatewayURL and identify
+	// the only destination the bridged transport may dial.
+	gatewayDialHost string
+	gatewayPort     string
 	// refreshProviders fetches the live provider snapshot on Reload.
 	// Nil disables hot-reload.
 	refreshProviders RefreshProvidersFunc
@@ -180,6 +187,9 @@ type requestContext struct {
 	// Set in authMiddleware during the CONNECT handshake.
 	// Used to correlate requests/responses with their originating CONNECT.
 	ConnectSessionID uuid.UUID
+	// ConnectAuthority is the host:port accepted at CONNECT. Requests on this
+	// tunnel must match it before the proxy forwards them to AI Gateway.
+	ConnectAuthority string
 	// CoderToken is the authentication token extracted from Proxy-Authorization.
 	// Set in authMiddleware during the CONNECT handshake.
 	CoderToken string
@@ -279,6 +289,14 @@ func New(ctx context.Context, logger slog.Logger, opts Options) (*Server, error)
 			gatewayPort = "80"
 		}
 	}
+	gatewayDialHost := gatewayURL.Hostname()
+	// Match the ASCII hostname used when dialing AI Gateway.
+	if strings.IndexFunc(gatewayDialHost, func(r rune) bool { return r > unicode.MaxASCII }) != -1 {
+		gatewayDialHost, err = idna.Lookup.ToASCII(gatewayDialHost)
+		if err != nil {
+			return nil, xerrors.Errorf("invalid AI Gateway hostname: %w", err)
+		}
+	}
 
 	// MITM cert and key are required to intercept and decrypt HTTPS traffic.
 	if opts.MITMCertFile == "" || opts.MITMKeyFile == "" {
@@ -316,28 +334,13 @@ func New(ctx context.Context, logger slog.Logger, opts Options) (*Server, error)
 		proxy.CertStore = NewCertCache()
 	}
 
-	// Override goproxy's default transport, which has InsecureSkipVerify: true.
-	// This applies to all proxy.Tr traffic: MITM'd requests forwarded to AI Gateway,
-	// passthrough requests, and HTTPS upstream proxy connections. Proxy is
-	// intentionally unset so MITM'd requests go directly to AI Gateway, never
-	// through an upstream proxy or HTTPS_PROXY env var.
-	rootCAs, err := x509.SystemCertPool()
-	if err != nil {
-		return nil, xerrors.Errorf("failed to load system certificate pool: %w", err)
-	}
-	proxy.Tr = &http.Transport{
-		TLSClientConfig: &tls.Config{
-			MinVersion: tls.VersionTLS12,
-			RootCAs:    rootCAs,
-		},
-	}
-
 	srv := &Server{
 		ctx:                  ctx,
 		logger:               logger,
 		proxy:                proxy,
 		tlsEnabled:           opts.TLSCertFile != "",
 		gatewayURL:           gatewayURL,
+		gatewayDialHost:      gatewayDialHost,
 		gatewayPort:          gatewayPort,
 		refreshProviders:     opts.RefreshProviders,
 		allowedPorts:         allowedPorts,
@@ -350,6 +353,29 @@ func New(ctx context.Context, logger slog.Logger, opts Options) (*Server, error)
 	// the configured provider source. The proxy fails closed (no MITM)
 	// until that happens.
 	srv.providerRouter.Store(emptyProviderRouter)
+
+	// TLS settings for connections to AI Gateway and to HTTPS upstream proxies.
+	rootCAs, err := x509.SystemCertPool()
+	if err != nil {
+		return nil, xerrors.Errorf("failed to load system certificate pool: %w", err)
+	}
+	tlsConfig := &tls.Config{
+		MinVersion: tls.VersionTLS12,
+		RootCAs:    rootCAs,
+	}
+
+	// Override goproxy's default transport, which has InsecureSkipVerify: true.
+	// For bridged requests, configure proxy.Tr to dial only the AI Gateway host
+	// and port. Leave Proxy unset so these requests go directly to AI Gateway,
+	// even when an upstream proxy is configured.
+	proxy.Tr = srv.newGatewayTransport(tlsConfig)
+
+	// Passthrough tunnels use proxy.ConnectDial to reach the destination directly
+	// or through an upstream proxy. Use a separate transport for the upstream hop
+	// so it shares the TLS settings without restricting dials to AI Gateway.
+	upstreamDialer := goproxy.NewProxyHttpServer()
+	upstreamDialer.Tr = &http.Transport{TLSClientConfig: tlsConfig}
+	proxy.ConnectDial = upstreamDialer.ConnectDial
 
 	// Configure upstream proxy for tunneled (non-provider-host) CONNECT requests.
 	// Provider-host domains are MITM'd and forwarded to AI Gateway directly,
@@ -393,7 +419,7 @@ func New(ctx context.Context, logger slog.Logger, opts Options) (*Server, error)
 			}
 		}
 
-		connectDialer := proxy.NewConnectDialToProxyWithHandler(opts.UpstreamProxy, connectReqHandler)
+		connectDialer := upstreamDialer.NewConnectDialToProxyWithHandler(opts.UpstreamProxy, connectReqHandler)
 		proxy.ConnectDial = func(network, addr string) (net.Conn, error) {
 			// Block CONNECT tunnels to private/reserved IP ranges.
 			// addr is the CONNECT target, not the upstream proxy address.
@@ -442,7 +468,7 @@ func New(ctx context.Context, logger slog.Logger, opts Options) (*Server, error)
 	// so it only handles requests that weren't matched as provider hosts.
 	proxy.OnRequest().HandleConnectFunc(srv.tunneledMiddleware)
 
-	// Handle decrypted requests: route to aibridged for known AI providers, or tunnel to original destination.
+	// Handle decrypted requests: route to aibridged for known AI providers, or reject mismatched destinations.
 	proxy.OnRequest().DoFunc(srv.handleRequest)
 	// Handle responses from aibridged.
 	proxy.OnResponse().DoFunc(srv.handleResponse)
@@ -692,6 +718,7 @@ func (s *Server) authMiddleware(host string, ctx *goproxy.ProxyCtx) (*goproxy.Co
 	// for decrypted requests within this MITM session.
 	ctx.UserData = &requestContext{
 		ConnectSessionID: connectSessionID,
+		ConnectAuthority: strings.ToLower(host),
 		CoderToken:       coderToken,
 		Provider:         provider.name,
 	}
@@ -907,18 +934,98 @@ func (s *Server) checkBlockedIPAndDial(ctx context.Context, network, addr string
 	return dialer.DialContext(ctx, network, addr)
 }
 
+// newGatewayTransport returns the transport for bridged requests. It uses
+// tlsConfig and dials only the configured AI Gateway host and port.
+func (s *Server) newGatewayTransport(tlsConfig *tls.Config) *http.Transport {
+	return &http.Transport{
+		TLSClientConfig: tlsConfig,
+		DialContext:     s.dialGateway,
+	}
+}
+
+// dialGateway dials only the configured AI Gateway host and port.
+func (s *Server) dialGateway(ctx context.Context, network, addr string) (net.Conn, error) {
+	host, port, err := net.SplitHostPort(addr)
+	if err != nil {
+		return nil, xerrors.Errorf("invalid address %q: %w", addr, err)
+	}
+	if s.gatewayDialHost == "" || port != s.gatewayPort || !strings.EqualFold(host, s.gatewayDialHost) {
+		s.logger.Warn(ctx, "blocked bridged connection outside the configured AI Gateway",
+			slog.F("hostname", host),
+			slog.F("port", port),
+			slog.F("ai_gateway_hostname", s.gatewayDialHost),
+			slog.F("ai_gateway_port", s.gatewayPort),
+		)
+		return nil, xerrors.New("bridged connections may only dial the configured AI Gateway host and port")
+	}
+	var dialer net.Dialer
+	return dialer.DialContext(ctx, network, addr)
+}
+
+// effectivePort returns the explicit port, the HTTP(S) default, or "".
+func effectivePort(u *url.URL) string {
+	if port := u.Port(); port != "" {
+		return port
+	}
+	switch u.Scheme {
+	case "http":
+		return "80"
+	case "https":
+		return "443"
+	default:
+		return ""
+	}
+}
+
+// urlAuthority normalizes hostname case and default ports for comparison.
+func urlAuthority(u *url.URL) string {
+	return net.JoinHostPort(strings.ToLower(u.Hostname()), effectivePort(u))
+}
+
+// matchesAuthority checks the request URL and any Host header against the
+// host and port accepted at CONNECT.
+func (t *requestContext) matchesAuthority(req *http.Request) bool {
+	if urlAuthority(req.URL) != t.ConnectAuthority {
+		return false
+	}
+	return req.Host == "" || urlAuthority(&url.URL{Host: req.Host, Scheme: req.URL.Scheme}) == t.ConnectAuthority
+}
+
+// gatewayURLForProviderRequest returns the AI Gateway target or nil if the
+// resolved path leaves the provider route or is unsafe to forward.
+func gatewayURLForProviderRequest(gatewayURL url.URL, provider string, requestURL *url.URL) *url.URL {
+	if gatewayURL.Path == "" {
+		gatewayURL.Path = "/"
+	}
+	root := gatewayURL.JoinPath(url.PathEscape(provider))
+	target := root.JoinPath(requestURL.EscapedPath())
+	rootPath, targetPath := root.EscapedPath(), target.EscapedPath()
+	if targetPath != rootPath && !strings.HasPrefix(targetPath, rootPath+"/") {
+		return nil
+	}
+	if xurl.ContainsEncodedPath(target) {
+		return nil
+	}
+	target.RawQuery = requestURL.RawQuery
+	target.ForceQuery = requestURL.ForceQuery
+	return target
+}
+
 // handleRequest intercepts HTTP requests after MITM decryption.
 //   - Requests to known AI providers are rewritten to point at aibridged.
 //     In centralized mode the Coder token is already in the
 //     Authorization header. For BYOK clients that cannot set custom
 //     headers, the proxy injects the BYOK header.
-//   - Unknown hosts are passed through to the original upstream.
+//   - Requests outside the original provider tunnel's destination are rejected.
 func (s *Server) handleRequest(req *http.Request, ctx *goproxy.ProxyCtx) (*http.Request, *http.Response) {
+	if req.URL == nil {
+		return req, goproxy.NewResponse(req, goproxy.ContentTypeText, http.StatusBadRequest, "Invalid request URL")
+	}
 	originalPath := req.URL.Path
 
-	// Get the request context stored during CONNECT.
-	reqCtx, _ := ctx.UserData.(*requestContext)
-	if reqCtx == nil {
+	// Each request starts with the context shared by its CONNECT tunnel.
+	tunnelCtx, _ := ctx.UserData.(*requestContext)
+	if tunnelCtx == nil {
 		s.logger.Warn(s.ctx, "rejecting request with missing context",
 			slog.F("host", req.Host),
 			slog.F("method", req.Method),
@@ -932,32 +1039,26 @@ func (s *Server) handleRequest(req *http.Request, ctx *goproxy.ProxyCtx) (*http.
 
 	// Re-validate the CONNECT-time provider against the live router.
 	// A long-lived CONNECT tunnel can outlive a provider being disabled,
-	// removed, or renamed: the captured reqCtx.Provider is stale, but
+	// removed, or renamed: the captured tunnelCtx.Provider is stale, but
 	// subsequent decrypted requests would still route to aibridged if we
 	// trusted it. Look up the provider for the current request's host
-	// and pass through if the mapping is gone or has changed.
-	host := req.URL.Hostname()
-	if host == "" {
-		host = req.Host
-		if h, _, splitErr := net.SplitHostPort(host); splitErr == nil {
-			host = h
-		}
-	}
-	liveProvider := s.loadProviderRouter().providerFromHost(host)
-	if liveProvider.name == "" || liveProvider.name != reqCtx.Provider {
-		s.logger.Warn(s.ctx, "provider mapping changed or removed since CONNECT, passing through",
-			slog.F("connect_id", reqCtx.ConnectSessionID.String()),
+	// and reject the request if the mapping is gone or has changed.
+	liveProvider := s.loadProviderRouter().providerFromHost(req.URL.Hostname())
+	if !tunnelCtx.matchesAuthority(req) || liveProvider.name == "" || liveProvider.name != tunnelCtx.Provider {
+		s.logger.Warn(s.ctx, "rejecting request outside the CONNECT provider destination",
+			slog.F("connect_id", tunnelCtx.ConnectSessionID.String()),
 			slog.F("host", req.Host),
 			slog.F("method", req.Method),
 			slog.F("path", originalPath),
-			slog.F("connect_provider", reqCtx.Provider),
+			slog.F("connect_provider", tunnelCtx.Provider),
 			slog.F("live_provider", liveProvider.name),
 		)
-		return req, nil
+		return req, goproxy.NewResponse(req, goproxy.ContentTypeText, http.StatusForbidden, "Provider destination not allowed")
 	}
 
-	// Generate a unique request ID for this request.
-	// This ID is sent to aibridged for cross-service log correlation.
+	// Give this request its own context so later requests on the same tunnel
+	// don't inherit its request ID or dumper.
+	reqCtx := *tunnelCtx
 	reqCtx.RequestID = uuid.New()
 
 	logger := s.logger.With(
@@ -982,23 +1083,18 @@ func (s *Server) handleRequest(req *http.Request, ctx *goproxy.ProxyCtx) (*http.
 		return req, goproxy.NewResponse(req, goproxy.ContentTypeText, http.StatusInternalServerError, "Proxy misconfigured")
 	}
 
-	gatewayTargetURL, err := url.JoinPath(s.gatewayURL.String(), reqCtx.Provider, originalPath)
-	if err != nil {
-		logger.Error(s.ctx, "failed to build AI Gateway target URL", slog.Error(err))
-		return req, goproxy.NewResponse(req, goproxy.ContentTypeText, http.StatusInternalServerError, "Failed to build AI Gateway URL")
+	targetURL := gatewayURLForProviderRequest(*s.gatewayURL, reqCtx.Provider, req.URL)
+	if targetURL == nil {
+		logger.Warn(s.ctx, "rejecting request outside the AI Gateway provider route")
+		return req, goproxy.NewResponse(req, goproxy.ContentTypeText, http.StatusForbidden, "Provider destination not allowed")
 	}
 
-	parsedGatewayTargetURL, err := url.Parse(gatewayTargetURL)
-	if err != nil {
-		logger.Error(s.ctx, "failed to parse AI Gateway target URL", slog.Error(err))
-		return req, goproxy.NewResponse(req, goproxy.ContentTypeText, http.StatusInternalServerError, "Failed to parse AI Gateway URL")
-	}
-
-	// Preserve query parameters from the original request.
 	// Both URL and Host must be set for the request to be properly routed.
-	parsedGatewayTargetURL.RawQuery = req.URL.RawQuery
-	req.URL = parsedGatewayTargetURL
-	req.Host = parsedGatewayTargetURL.Host
+	req.URL = targetURL
+	req.Host = targetURL.Host
+
+	// Only forwarded requests should count toward AI Gateway response metrics.
+	ctx.UserData = &reqCtx
 
 	// Prepare Coder authentication for centralized and BYOK requests.
 	prepareAIGatewayAuth(req.Header, reqCtx.CoderToken, liveProvider.providerType)
@@ -1007,7 +1103,7 @@ func (s *Server) handleRequest(req *http.Request, ctx *goproxy.ProxyCtx) (*http.
 	req.Header.Set(agplaibridge.HeaderCoderRequestID, reqCtx.RequestID.String())
 
 	logger.Info(s.ctx, "routing MITM request to AI Gateway",
-		slog.F("gateway_target_url", parsedGatewayTargetURL.String()),
+		slog.F("gateway_target_url", targetURL.String()),
 	)
 
 	// Dump the outgoing request when API dumping is enabled.
@@ -1059,14 +1155,10 @@ func prepareAIGatewayAuth(headers http.Header, coderToken, providerType string) 
 	}
 }
 
-// handleResponse handles responses received from aibridged.
-// This is called for every MITM'd request, including the pass-through
-// path where handleRequest re-validated the CONNECT-time provider and
-// forwarded the request to the original upstream instead of aibridged.
-// Pass-through responses are identified by reqCtx.RequestID == uuid.Nil
-// (set only when handleRequest routes to aibridged) and are skipped here
-// to avoid mislabeled logs and corrupting MITM metrics.
-// Tunneled requests (non-provider-host domains) bypass this handler entirely.
+// handleResponse handles responses to bridged requests, including local rejections.
+// If the destination or provider no longer matches the CONNECT tunnel,
+// handleRequest rejects the request instead of forwarding it to the upstream.
+// Ordinary passthrough responses come from the upstream and bypass this handler.
 func (s *Server) handleResponse(resp *http.Response, ctx *goproxy.ProxyCtx) *http.Response {
 	if resp == nil {
 		return nil
@@ -1089,10 +1181,7 @@ func (s *Server) handleResponse(resp *http.Response, ctx *goproxy.ProxyCtx) *htt
 		slog.F("status", resp.StatusCode),
 	)
 
-	// Pass-through responses (handleRequest returned without routing to
-	// aibridged) come from the real upstream. The aibridged-specific log
-	// and metrics do not apply; the pass-through itself is already logged
-	// in handleRequest.
+	// Without a request ID, skip AI Gateway response logging, metrics, and dumping.
 	if requestID == uuid.Nil {
 		return resp
 	}

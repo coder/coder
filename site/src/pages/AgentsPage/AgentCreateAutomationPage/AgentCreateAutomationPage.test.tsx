@@ -19,6 +19,7 @@ import type {
 	OrganizationChatModelsResponse,
 	UpdateChatAutomationRequest,
 } from "#/api/typesGenerated";
+import { toast } from "#/components/Toaster/toast";
 import { DashboardContext } from "#/modules/dashboard/DashboardProvider";
 import {
 	MockChat,
@@ -78,10 +79,10 @@ const mockModelCatalog: OrganizationChatModelsResponse = {
 	unsupported_providers: [],
 };
 
-const renderPage = (enabled = true) =>
+const renderPage = ({ enabled = true, search = "" } = {}) =>
 	renderWithAuth(<AgentCreateAutomationPage />, {
 		path: "/agents/automations/new",
-		route: "/agents/automations/new",
+		route: `/agents/automations/new${search}`,
 		extraRoutes: [
 			{
 				path: "/agents/automations/:organizationId/:automationId/edit",
@@ -194,7 +195,12 @@ it("creates a fully configured schedule and invalidates only its organization's 
 			},
 		),
 	);
-	const { router, queryClient } = renderPage();
+	const { router, queryClient } = renderPage({ search: "?archived=archived" });
+	await waitFor(() =>
+		expect(
+			screen.getByRole("region", { name: "Create automation" }),
+		).toHaveFocus(),
+	);
 	for (const organization of [MockDefaultOrganization, MockOrganization2]) {
 		queryClient.setQueryDefaults(chatAutomationsKey(organization.id), {
 			gcTime: Number.POSITIVE_INFINITY,
@@ -252,6 +258,7 @@ it("creates a fully configured schedule and invalidates only its organization's 
 		),
 	);
 	expect(queryClient.getQueryState(otherDetail)?.isInvalidated).toBe(false);
+	expect(router.state.location.search).toBe("?archived=archived");
 	expect(router.state.historyAction).toBe("REPLACE");
 	await waitFor(() =>
 		expect(
@@ -367,13 +374,19 @@ it("clears organization-scoped selections without discarding the automation draf
 it("retries a failed catalog and preserves edits through a background refetch", async () => {
 	const user = userEvent.setup();
 	let modelRequests = 0;
+	const modelRetry = createDeferred<undefined>();
 	const requests: CreateChatAutomationRequest[] = [];
 	server.use(
-		http.get(modelsEndpoint, () => {
+		http.get(modelsEndpoint, async () => {
 			modelRequests++;
-			return modelRequests === 1
-				? HttpResponse.json({ message: "Models unavailable" }, { status: 503 })
-				: HttpResponse.json(mockModelCatalog);
+			if (modelRequests === 1) {
+				return HttpResponse.json(
+					{ message: "Models unavailable" },
+					{ status: 503 },
+				);
+			}
+			await modelRetry.promise;
+			return HttpResponse.json(mockModelCatalog);
 		}),
 		http.post<{ organizationId: string }, CreateChatAutomationRequest>(
 			endpoint,
@@ -385,9 +398,18 @@ it("retries a failed catalog and preserves edits through a background refetch", 
 	);
 	const { queryClient } = renderPage();
 	await fillDetails(user);
-	await user.click(
-		await screen.findByRole("button", { name: "Retry loading models" }),
-	);
+	const retry = await screen.findByRole("button", {
+		name: "Retry loading models",
+	});
+	act(() => retry.focus());
+	try {
+		await user.keyboard("{Enter}");
+		expect(
+			screen.getByRole("region", { name: "Create automation" }),
+		).toHaveFocus();
+	} finally {
+		modelRetry.resolve(undefined);
+	}
 	await waitFor(() =>
 		expect(
 			queryClient.getQueryState(
@@ -395,6 +417,9 @@ it("retries a failed catalog and preserves edits through a background refetch", 
 			)?.status,
 		).toBe("success"),
 	);
+	expect(
+		screen.getByRole("region", { name: "Create automation" }),
+	).toHaveFocus();
 	await chooseModel(user);
 	await select(user, "Model", /^gpt-5\b/);
 	await act(() =>
@@ -569,7 +594,7 @@ it("prevents duplicate creation and navigation while a request is pending", asyn
 
 it("warns before discarding a draft and restores focus when staying", async () => {
 	const user = userEvent.setup();
-	const { router } = renderPage();
+	const { router } = renderPage({ search: "?archived=archived" });
 	await fillDetails(user);
 	await user.click(screen.getByRole("button", { name: "Cancel" }));
 	const dialog = within(
@@ -589,6 +614,7 @@ it("warns before discarding a draft and restores focus when staying", async () =
 	await waitFor(() =>
 		expect(router.state.location.pathname).toBe("/agents/automations"),
 	);
+	expect(router.state.location.search).toBe("?archived=archived");
 });
 
 it("loads later chat pages and selects only an owned active root chat in the selected organization", async () => {
@@ -684,7 +710,7 @@ it("redirects without loading resources when the experiment is off", async () =>
 			return HttpResponse.json([]);
 		}),
 	);
-	const { router } = renderPage(false);
+	const { router } = renderPage({ enabled: false });
 	await waitFor(() => expect(router.state.location.pathname).toBe("/agents"));
 	expect(requested).not.toHaveBeenCalled();
 });
@@ -719,7 +745,7 @@ it("opens the created automation and disables it", async () => {
 			return HttpResponse.json(automation);
 		}),
 	);
-	const { queryClient, router } = renderPage();
+	const { queryClient, router } = renderPage({ search: "?archived=archived" });
 	await fillDetails(user);
 	expect(document.title).toBe("Create automation - Agents - Coder");
 	await chooseModel(user);
@@ -777,6 +803,7 @@ it("opens the created automation and disables it", async () => {
 		await waitFor(() =>
 			expect(router.state.location.pathname).toBe("/agents/automations"),
 		);
+		expect(router.state.location.search).toBe("?archived=archived");
 	} finally {
 		patch.resolve(undefined);
 		staleRead.resolve(undefined);
@@ -864,44 +891,74 @@ it("holds unsaved changes while a manual run is in flight", async () => {
 	expect(toggle).not.toBeChecked();
 });
 
-it("returns to the list after deleting an automation with unsaved changes", async () => {
-	const user = userEvent.setup();
-	const deleted: string[] = [];
-	server.use(
-		http.delete(`${endpoint}/:automationId`, ({ params }) => {
-			deleted.push(`${params.organizationId}/${params.automationId}`);
-			return new HttpResponse(null, { status: 204 });
-		}),
-	);
-	const { router } = renderPage();
-	await act(() =>
-		router.navigate(buildAgentAutomationEditPath(MockNewChatAutomation)),
-	);
-	const toggle = await screen.findByRole("switch", { name: "Enable" });
-	await waitFor(() => expect(toggle).toBeEnabled());
-	await user.click(toggle);
-	const actions = screen.getByRole("button", { name: "Automation actions" });
-	await user.click(actions);
-	await user.click(await screen.findByRole("menuitem", { name: "Delete…" }));
-	await user.click(
-		await screen.findByRole("textbox", {
-			name: "Name of the automation to delete",
-		}),
-	);
-	await user.paste(MockNewChatAutomation.name);
-	await user.click(screen.getByRole("button", { name: "Delete" }));
-	await waitFor(() =>
-		expect(router.state.location.pathname).toBe("/agents/automations"),
-	);
-	expect(deleted).toEqual([
-		`${MockNewChatAutomation.organization_id}/${MockNewChatAutomation.id}`,
-	]);
-});
+it.each([204, 404])(
+	"returns to the filtered list after deleting an automation with unsaved changes when the server returns %s",
+	async (status) => {
+		const user = userEvent.setup();
+		const deleted: string[] = [];
+		const errorToast = vi
+			.spyOn(toast, "error")
+			.mockImplementation(() => "error");
+		server.use(
+			http.delete(`${endpoint}/:automationId`, ({ params }) => {
+				deleted.push(`${params.organizationId}/${params.automationId}`);
+				return status === 404
+					? HttpResponse.json(
+							{
+								message:
+									"Resource not found or you do not have access to this resource",
+							},
+							{ status },
+						)
+					: new HttpResponse(null, { status });
+			}),
+		);
+		const { router } = renderPage();
+		await act(() =>
+			router.navigate({
+				pathname: buildAgentAutomationEditPath(MockNewChatAutomation),
+				search: "?archived=archived",
+			}),
+		);
+		const toggle = await screen.findByRole("switch", { name: "Enable" });
+		await waitFor(() => expect(toggle).toBeEnabled());
+		await user.click(toggle);
+		const actions = screen.getByRole("button", { name: "Automation actions" });
+		await user.click(actions);
+		await user.click(await screen.findByRole("menuitem", { name: "Delete…" }));
+		await user.click(
+			await screen.findByRole("textbox", {
+				name: "Name of the automation to delete",
+			}),
+		);
+		await user.paste(MockNewChatAutomation.name);
+		await user.click(screen.getByRole("button", { name: "Delete" }));
+		await waitFor(() =>
+			expect(router.state.location.pathname).toBe("/agents/automations"),
+		);
+		expect(router.state.location.search).toBe("?archived=archived");
+		expect(router.state.historyAction).toBe("REPLACE");
+		expect(deleted).toEqual([
+			`${MockNewChatAutomation.organization_id}/${MockNewChatAutomation.id}`,
+		]);
+		expect(errorToast).not.toHaveBeenCalled();
+	},
+);
 
-it("keeps a direct editor visit read-only without update permission", async () => {
+it("retries a failed editor load and keeps it read-only without update permission", async () => {
 	const user = userEvent.setup();
 	const patch = vi.fn();
+	let detailRequests = 0;
+	const detailRetry = createDeferred<undefined>();
 	server.use(
+		http.get(`${endpoint}/:automationId`, async () => {
+			detailRequests++;
+			if (detailRequests === 1) {
+				return HttpResponse.json({ message: "Unavailable" }, { status: 503 });
+			}
+			await detailRetry.promise;
+			return HttpResponse.json(MockNewChatAutomation);
+		}),
 		http.post<never, AuthorizationRequest>(
 			"/api/v2/authcheck",
 			async ({ request }) => {
@@ -921,9 +978,22 @@ it("keeps a direct editor visit read-only without update permission", async () =
 	await act(() =>
 		router.navigate(buildAgentAutomationEditPath(MockNewChatAutomation)),
 	);
+	const retry = await screen.findByRole("button", { name: "Retry" });
+	act(() => retry.focus());
+	try {
+		await user.keyboard("{Enter}");
+		expect(
+			screen.getByRole("region", { name: "Edit automation" }),
+		).toHaveFocus();
+	} finally {
+		detailRetry.resolve(undefined);
+	}
 	await screen.findByText(
 		"You do not have permission to update this automation.",
 	);
+	expect(
+		screen.getByRole("heading", { name: MockNewChatAutomation.name }),
+	).toHaveFocus();
 	const toggle = screen.getByRole("switch", { name: "Enable" });
 	await user.click(toggle);
 	await user.click(screen.getByRole("button", { name: "Save changes" }));

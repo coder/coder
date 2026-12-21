@@ -892,5 +892,14 @@ func setupServerTailnetAgentWithExperiments(t *testing.T, agentNum int, experime
 		_ = serverTailnet.Close()
 	})
 
+	// Dialing before the server advertises its relay can lose the first
+	// handshake and leave the test waiting for a WireGuard retry.
+	if agentNum > 0 {
+		require.Eventually(t, func() bool {
+			node := coord.Node(dialer.ClientID)
+			return node != nil && node.PreferredDERP != 0
+		}, testutil.WaitShort, testutil.IntervalFast)
+	}
+
 	return agents, serverTailnet
 }

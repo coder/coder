@@ -9,6 +9,7 @@ import (
 	"golang.org/x/xerrors"
 
 	"cdr.dev/slog/v3"
+	"github.com/coder/coder/v2/agent/usershell"
 	"github.com/coder/quartz"
 )
 
@@ -20,6 +21,9 @@ type ManagerOptions struct {
 	// Clock is the time source used for the watcher's
 	// debounce timer. Optional; defaults to quartz.NewReal().
 	Clock quartz.Clock
+	// EnvInfo provides home directory resolution when expanding ~ paths.
+	// Optional; defaults to usershell.SystemEnvInfo{}.
+	EnvInfo usershell.EnvInfoer
 	// WorkingDir is evaluated on every resolve, mirroring the
 	// existing agent convention. The result is used as a
 	// scan root.
@@ -69,6 +73,7 @@ type Source struct {
 type Manager struct {
 	logger       slog.Logger
 	clock        quartz.Clock
+	envInfo      usershell.EnvInfoer
 	workingDir   func() string
 	allowedRoots []string
 	resolver     *Resolver
@@ -129,6 +134,10 @@ func NewManager(opts ManagerOptions) *Manager {
 	if clock == nil {
 		clock = quartz.NewReal()
 	}
+	envInfo := opts.EnvInfo
+	if envInfo == nil {
+		envInfo = usershell.SystemEnvInfo{}
+	}
 	debounce := opts.Debounce
 	if debounce <= 0 {
 		debounce = DefaultWatchDebounce
@@ -141,6 +150,7 @@ func NewManager(opts ManagerOptions) *Manager {
 	m := &Manager{
 		logger:       opts.Logger,
 		clock:        clock,
+		envInfo:      envInfo,
 		workingDir:   opts.WorkingDir,
 		allowedRoots: append([]string(nil), opts.AllowedRoots...),
 		resolver:     resolver,
@@ -172,7 +182,7 @@ func NewManager(opts ManagerOptions) *Manager {
 	}
 
 	for _, s := range opts.InitialSources {
-		identity, err := lexicalPath(s.Path)
+		identity, err := lexicalPathIn(m.envInfo.HomeDir, s.Path)
 		if err != nil {
 			// Initial sources may not exist yet at boot
 			// time; log and skip rather than abort the
@@ -291,7 +301,7 @@ func (m *Manager) Sources() []Source {
 // HasSource reports whether path matches a registered source,
 // returning its lexical identity.
 func (m *Manager) HasSource(path string) (canonical string, ok bool) {
-	c, err := lexicalPath(path)
+	c, err := lexicalPathIn(m.envInfo.HomeDir, path)
 	if err != nil {
 		return "", false
 	}
@@ -305,16 +315,16 @@ func (m *Manager) HasSource(path string) (canonical string, ok bool) {
 // and registers it by its lexical identity. AddSource is
 // idempotent.
 func (m *Manager) AddSource(s Source) (Source, error) {
-	identity, err := lexicalPath(s.Path)
+	identity, err := lexicalPathIn(m.envInfo.HomeDir, s.Path)
 	if err != nil {
 		return Source{}, xerrors.Errorf("canonicalize: %w", err)
 	}
 	// Validate the resolved path so symlinks can't escape the allowed roots.
-	resolved, err := CanonicalizePath(s.Path)
+	resolved, err := resolveCanonicalPath(m.envInfo.HomeDir, s.Path)
 	if err != nil {
 		return Source{}, xerrors.Errorf("canonicalize: %w", err)
 	}
-	if err := ValidateSourcePath(resolved, m.effectiveAllowedRoots()); err != nil {
+	if err := validateSourcePath(m.envInfo.HomeDir, resolved, m.effectiveAllowedRoots()); err != nil {
 		return Source{}, err
 	}
 
@@ -347,7 +357,7 @@ func (m *Manager) SeedSources(sources []Source) {
 	m.mu.Lock()
 	changed := false
 	for _, s := range sources {
-		identity, err := lexicalPath(s.Path)
+		identity, err := lexicalPathIn(m.envInfo.HomeDir, s.Path)
 		if err != nil {
 			m.logger.Warn(context.Background(),
 				"skipping invalid seeded source",
@@ -368,7 +378,7 @@ func (m *Manager) SeedSources(sources []Source) {
 // RemoveSource removes the source matching path by its lexical
 // identity, returning ErrSourceNotFound if none matches.
 func (m *Manager) RemoveSource(path string) error {
-	identity, err := lexicalPath(path)
+	identity, err := lexicalPathIn(m.envInfo.HomeDir, path)
 	if err != nil {
 		// A path that does not canonicalize cannot match any
 		// existing source. Mirror HasSource semantics by
@@ -595,7 +605,7 @@ func (m *Manager) scanRootsLocked() []ScanRoot {
 		out = append(out, ScanRoot{Path: s.Path, UserSource: s.Path})
 	}
 	for _, r := range builtinRoots {
-		canonical, err := CanonicalizePath(r)
+		canonical, err := resolveCanonicalPath(m.envInfo.HomeDir, r)
 		if err != nil {
 			continue
 		}
