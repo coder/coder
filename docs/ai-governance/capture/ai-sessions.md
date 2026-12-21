@@ -47,13 +47,13 @@ Reasoning data gives auditors insight into **why** a tool was called, not just w
 
 The sessions you can view depend on your role:
 
-| Role                                 | Sessions you can view                                                 |
-|--------------------------------------|-----------------------------------------------------------------------|
-| Owner or Auditor                     | Every session                                                         |
-| Organization Admin, or a custom role | Requests attributed to that organization, grouped into their sessions |
-| Any other role                       | None                                                                  |
+| Role                                              | Sessions you can view                                                 |
+|---------------------------------------------------|-----------------------------------------------------------------------|
+| Owner or Auditor                                  | Every session                                                         |
+| Organization Admin, or a custom organization role | Requests attributed to that organization, grouped into their sessions |
+| Any other role                                    | None                                                                  |
 
-A [custom role](../../admin/users/groups-roles.md#custom-roles) grants this access when it includes `read` on `aibridge_interception`.
+A [custom organization role](../../admin/users/groups-roles.md#custom-roles) grants this access when it includes `read` on `aibridge_interception`.
 The role editor lists it under **Show advanced permissions**.
 
 For organization-scoped roles, a session's prompts, token usage, cost, and network requests cover only the requests you can view.

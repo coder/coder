@@ -47,6 +47,26 @@ import (
 	"github.com/coder/serpent"
 )
 
+// insertOrgInterceptions inserts one ended interception per organization, with
+// uuid.Nil for an interception that has no organization.
+func insertOrgInterceptions(t *testing.T, db database.Store, initiatorID uuid.UUID, byOrg map[uuid.UUID]database.InsertAIBridgeInterceptionParams) {
+	t.Helper()
+	now := dbtime.Now()
+	endedAt := now.Add(time.Minute)
+	for orgID, params := range byOrg {
+		params.InitiatorID = initiatorID
+		params.StartedAt = now
+		if orgID != uuid.Nil {
+			params.OrganizationID = uuid.NullUUID{UUID: orgID, Valid: true}
+			params.OrganizationSource = database.NullAIBridgeInterceptionOrganizationSource{
+				AIBridgeInterceptionOrganizationSource: database.AibridgeInterceptionOrganizationSourceWorkspace,
+				Valid:                                  true,
+			}
+		}
+		dbgen.AIBridgeInterception(t, db, params, &endedAt)
+	}
+}
+
 func aibridgeOpts(t *testing.T) *coderdenttest.Options {
 	t.Helper()
 	dv := coderdtest.DeploymentValues(t)
@@ -1456,6 +1476,26 @@ func TestAIBridgeListSessions(t *testing.T) {
 func TestAIBridgeListModels(t *testing.T) {
 	t.Parallel()
 
+	// An organization role lists only models used by requests in its
+	// organization, not those of another organization or with none.
+	t.Run("OrganizationRoleSeesOwnOrganization", func(t *testing.T) {
+		t.Parallel()
+		ownerClient, db, firstUser := coderdenttest.NewWithDatabase(t, aibridgeOpts(t))
+		ctx := testutil.Context(t, testutil.WaitLong)
+
+		orgAdminClient, _ := coderdtest.CreateAnotherUser(t, ownerClient, firstUser.OrganizationID, rbac.ScopedRoleOrgAdmin(firstUser.OrganizationID))
+		otherOrgID := dbgen.Organization(t, db, database.Organization{}).ID
+		insertOrgInterceptions(t, db, firstUser.UserID, map[uuid.UUID]database.InsertAIBridgeInterceptionParams{
+			firstUser.OrganizationID: {Model: "own-org-model"},
+			otherOrgID:               {Model: "other-org-model"},
+			uuid.Nil:                 {Model: "no-org-model"},
+		})
+
+		got, err := orgAdminClient.AIBridgeListModels(ctx, codersdk.AIBridgeListModelsFilter{})
+		require.NoError(t, err)
+		require.Equal(t, []string{"own-org-model"}, got)
+	})
+
 	dv := coderdtest.DeploymentValues(t)
 	dv.AI.BridgeConfig.Enabled = serpent.Bool(true)
 	client, db, firstUser := coderdenttest.NewWithDatabase(t, &coderdenttest.Options{
@@ -1558,6 +1598,26 @@ func TestAIBridgeListModels(t *testing.T) {
 
 func TestAIBridgeListClients(t *testing.T) {
 	t.Parallel()
+
+	// An organization role lists only clients used by requests in its
+	// organization, not those of another organization or with none.
+	t.Run("OrganizationRoleSeesOwnOrganization", func(t *testing.T) {
+		t.Parallel()
+		ownerClient, db, firstUser := coderdenttest.NewWithDatabase(t, aibridgeOpts(t))
+		ctx := testutil.Context(t, testutil.WaitLong)
+
+		orgAdminClient, _ := coderdtest.CreateAnotherUser(t, ownerClient, firstUser.OrganizationID, rbac.ScopedRoleOrgAdmin(firstUser.OrganizationID))
+		otherOrgID := dbgen.Organization(t, db, database.Organization{}).ID
+		insertOrgInterceptions(t, db, firstUser.UserID, map[uuid.UUID]database.InsertAIBridgeInterceptionParams{
+			firstUser.OrganizationID: {Client: sql.NullString{String: string(aibclient.Cursor), Valid: true}},
+			otherOrgID:               {Client: sql.NullString{String: string(aibclient.ClaudeCode), Valid: true}},
+			uuid.Nil:                 {Client: sql.NullString{String: string(aibclient.CopilotCLI), Valid: true}},
+		})
+
+		got, err := orgAdminClient.AIBridgeListClients(ctx)
+		require.NoError(t, err)
+		require.Equal(t, []string{string(aibclient.Cursor)}, got)
+	})
 
 	t.Run("RequiresLicenseFeature", func(t *testing.T) {
 		t.Parallel()
@@ -3421,7 +3481,7 @@ func TestAIBridgeGetSessionThreads(t *testing.T) {
 		// Thread A: the root is in another organization, the child in the
 		// admin's.
 		rootA := intercept(otherOrg, now, nil, "hidden root prompt", "hidden root thought", 1000)
-		childA := intercept(ownOrg, now.Add(time.Minute), &rootA, "", "visible child thought", 5)
+		childA := intercept(ownOrg, now.Add(time.Minute), &rootA, "visible child prompt", "visible child thought", 5)
 		// Thread B: the root is in the admin's organization, the child in
 		// another.
 		rootB := intercept(ownOrg, now.Add(2*time.Minute), nil, "visible root prompt", "visible root thought", 7)
@@ -3433,7 +3493,12 @@ func TestAIBridgeGetSessionThreads(t *testing.T) {
 
 		threadA, threadB := res.Threads[0], res.Threads[1]
 		require.Equal(t, rootA.ID, threadA.ID)
-		require.Nil(t, threadA.Prompt, "the hidden root's prompt must not be shown")
+		// The hidden root's details are replaced by those of the first
+		// request the admin can read.
+		require.NotNil(t, threadA.Prompt)
+		require.Equal(t, "visible child prompt", *threadA.Prompt, "the hidden root's prompt must not be shown")
+		require.NotNil(t, threadA.Organization)
+		require.Equal(t, firstUser.OrganizationID, threadA.Organization.ID)
 		require.Len(t, threadA.AgenticActions, 1)
 		require.Equal(t, childA.ID, threadA.AgenticActions[0].InterceptionID)
 
