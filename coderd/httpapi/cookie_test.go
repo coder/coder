@@ -20,6 +20,9 @@ func TestStripCoderCookies(t *testing.T) {
 		"coder_session_token=moo; wow=test",
 		"wow=test",
 	}, {
+		"__Host-coder_session_token=x; wow=test",
+		"wow=test",
+	}, {
 		"another_token=wow; coder_session_token=ok",
 		"another_token=wow",
 	}, {

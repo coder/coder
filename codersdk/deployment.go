@@ -1332,9 +1332,10 @@ func (cfg *HTTPCookieConfig) Middleware(next http.Handler) http.Handler {
 	}
 	return http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
 		if !cfg.EnableHostPrefix {
-			// If a deployment has this config on, then turned it off. Then some old __Host-
-			// cookies could exist on the browsers of the clients. These cookies have no
-			// impact, so we are going to ignore them if they exist (niche scenario)
+			// If a deployment turns this setting off after having it on, browsers can
+			// still send old __Host- cookies. coderd ignores them for authentication,
+			// and httpapi.StripCoderCookies removes them before requests are proxied
+			// to workspace apps.
 			next.ServeHTTP(rw, r)
 			return
 		}

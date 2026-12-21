@@ -31,8 +31,11 @@ func StripCoderCookies(header string) string {
 			continue
 		}
 		name, _, _ := strings.Cut(part, "=")
-		_, isFlowCookie := strippedFlowCookies[strings.TrimPrefix(name, "__Host-")]
-		if name == codersdk.SessionTokenCookie ||
+		// A browser can still hold __Host- cookies after the host prefix
+		// setting is turned off, so match names with and without the prefix.
+		trimmed := strings.TrimPrefix(name, "__Host-")
+		_, isFlowCookie := strippedFlowCookies[trimmed]
+		if trimmed == codersdk.SessionTokenCookie ||
 			isFlowCookie ||
 			name == codersdk.PathAppSessionTokenCookie ||
 			// This uses a prefix check because the subdomain cookie is unique
@@ -42,7 +45,7 @@ func StripCoderCookies(header string) string {
 			strings.HasPrefix(name, codersdk.SubdomainAppSessionTokenCookie) ||
 			// Preview hosts use the __Host- name over HTTPS and the plain
 			// name over HTTP, so strip both.
-			strings.TrimPrefix(name, "__Host-") == codersdk.PreviewSessionTokenCookie ||
+			trimmed == codersdk.PreviewSessionTokenCookie ||
 			name == codersdk.SignedAppTokenCookie {
 			continue
 		}
