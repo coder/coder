@@ -75,7 +75,6 @@ import {
 } from "../components/ChatConversation/chatStore";
 import {
 	buildLongConversation,
-	MockCollapsedStepsPreferences,
 	MockWorkingMessages,
 } from "../components/ChatConversation/storyFixtures";
 import { RIGHT_PANEL_OPEN_KEY } from "../components/RightPanel/RightPanel";
@@ -392,11 +391,6 @@ describe("AgentChatPage", () => {
 					: buildLongConversation(MockChat.id, 12).slice(2),
 				queuedMessages: [],
 			});
-			if (withWorkingBlock) {
-				vi.mocked(API.getUserPreferenceSettings).mockResolvedValue(
-					MockCollapsedStepsPreferences,
-				);
-			}
 			const send = createDeferred<TypesGen.CreateChatMessageResponse>();
 			const createMessage = vi
 				.spyOn(API.experimental, "createChatMessage")
@@ -2029,23 +2023,17 @@ describe("AgentChatPage", () => {
 			chat = mockPreviewChat,
 			workspace = MockWorkspace,
 			experiments = ["open-preview"],
-			collapseAssistantSteps = false,
 		}: {
 			messages?: readonly TypesGen.ChatMessage[];
 			showTerminal?: boolean;
 			chat?: Chat;
 			workspace?: TypesGen.Workspace;
 			experiments?: readonly string[];
-			collapseAssistantSteps?: boolean;
 		}) => {
 			server.use(
 				http.get("/api/v2/experiments", () => HttpResponse.json(experiments)),
 			);
 			const publish = mockChatPageApi(chat);
-			vi.spyOn(API, "getUserPreferenceSettings").mockResolvedValue({
-				...MockUserPreferenceSettings,
-				collapse_assistant_steps: collapseAssistantSteps,
-			});
 			vi.spyOn(API.experimental, "getChatMessages").mockResolvedValue({
 				messages: [...messages],
 				queued_messages: [],
@@ -2307,7 +2295,6 @@ describe("AgentChatPage", () => {
 			});
 			const build = { tool_call_id: "call-6", tool_name: "execute" };
 			const page = renderPreviewChat({
-				collapseAssistantSteps: true,
 				messages: [
 					{ ...MockChatMessage, chat_id: mockPreviewChat.id },
 					message(6, { type: "tool-call", ...build, args: { command: "ls" } }),
@@ -2316,9 +2303,6 @@ describe("AgentChatPage", () => {
 					message(12, { type: "text", text: "The docs are up." }),
 				],
 			});
-			// The build step folds into a summary once the setting applies.
-			await screen.findByRole("button", { name: /^Completed/ });
-
 			await page.user.click(
 				await screen.findByRole("button", { name: "Open preview" }),
 			);

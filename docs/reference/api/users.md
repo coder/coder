@@ -1344,7 +1344,7 @@ curl -X GET http://coder-server:8080/api/v2/users/{user}/preferences \
 
 `GET /api/v2/users/{user}/preferences`
 
-Returns the user's Coder Agents chat preferences: the display modes for thinking, shell tool output, and code diffs, whether to collapse assistant steps, the send shortcut, the order of the chat overview sections, and the favorite model IDs.
+Returns the user's Coder Agents chat preferences: the display modes for thinking, shell tool output, and code diffs, the send shortcut, the order of the chat overview sections, and the favorite model IDs.
 You can read your own settings, and reading another user's settings requires permission to read personal user data.
 
 ### Parameters
@@ -1365,7 +1365,6 @@ You can read your own settings, and reading another user's settings requires per
     "string"
   ],
   "code_diff_display_mode": "auto",
-  "collapse_assistant_steps": true,
   "favorite_model_ids": [
     "string"
   ],
@@ -1410,7 +1409,6 @@ You can update your own settings, and updating another user's settings requires 
     "string"
   ],
   "code_diff_display_mode": "auto",
-  "collapse_assistant_steps": true,
   "favorite_model_ids": [
     "string"
   ],
@@ -1438,7 +1436,6 @@ You can update your own settings, and updating another user's settings requires 
     "string"
   ],
   "code_diff_display_mode": "auto",
-  "collapse_assistant_steps": true,
   "favorite_model_ids": [
     "string"
   ],
