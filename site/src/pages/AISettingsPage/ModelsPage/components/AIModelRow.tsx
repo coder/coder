@@ -1,5 +1,6 @@
 import type { AIModel, Organization } from "#/api/typesGenerated";
 import { TableCell, TableRow } from "#/components/Table/Table";
+import { aiModelDisplayName } from "../modelsList";
 import {
 	ModelCellPlaceholder,
 	ModelCellText,
@@ -39,7 +40,7 @@ export const AIModelRow: React.FC<AIModelRowProps> = ({
 	return (
 		<TableRow>
 			<ModelNameCell
-				displayName={model.display_name || model.model}
+				displayName={aiModelDisplayName(model)}
 				providerType={model.provider.type}
 				isDefault={isDefault}
 				disabled={disabled}

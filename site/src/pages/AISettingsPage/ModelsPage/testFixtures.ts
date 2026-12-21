@@ -332,6 +332,24 @@ export const mockAIModelNoDisplayName: AIModel = {
 	id: "ai-model-no-display-name",
 	model: "o4-mini",
 	display_name: "",
+	coder_agents_configurations: [],
+};
+
+/** Has no display name of its own, so it shows its configuration's. */
+export const mockAIModelConfigurationName: AIModel = {
+	...mockAIModelGPT5,
+	id: "ai-model-configuration-name",
+	model: "gpt-5-nano",
+	display_name: "",
+	coder_agents_configurations: [
+		{
+			...mockGPT5,
+			id: "gpt-5-nano-config",
+			model: "gpt-5-nano",
+			display_name: "Nano (configuration name)",
+			is_default: false,
+		},
+	],
 };
 
 export const mockAIModelConfigsDisabled: AIModel = {

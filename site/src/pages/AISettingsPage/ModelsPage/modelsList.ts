@@ -14,6 +14,24 @@ type ListFilter = Pick<
 >;
 
 /**
+ * The name an AI Governance model shows: its display name, else the display
+ * name its Coder Agents configurations share, else its model ID. Models
+ * created by Coder Agents configurations have no display name of their own.
+ */
+export const aiModelDisplayName = (model: AIModel): string => {
+	if (model.display_name) {
+		return model.display_name;
+	}
+	const configurationNames = new Set(
+		model.coder_agents_configurations
+			.map((configuration) => configuration.display_name)
+			.filter(Boolean),
+	);
+	const [sharedName] = configurationNames;
+	return configurationNames.size === 1 ? sharedName : model.model;
+};
+
+/**
  * The organizations the list shows: those the organization filter names, or
  * every accessible one when it names none.
  */
@@ -84,7 +102,7 @@ export const filterAIModels = (
 		filter,
 		(model) => model.provider.name,
 		(model) => [
-			model.display_name,
+			aiModelDisplayName(model),
 			model.model,
 			model.provider.display_name || model.provider.name,
 		],
@@ -92,13 +110,12 @@ export const filterAIModels = (
 
 /**
  * Orders models by the labels their columns show: organization, then model
- * name (the display name, or the model ID without one), then provider.
+ * name, then provider.
  */
-const sortByOrganizationModelProvider = <
-	T extends { organization_id: string; model: string; display_name: string },
->(
+const sortByOrganizationModelProvider = <T extends { organization_id: string }>(
 	models: readonly T[],
 	organizations: readonly Organization[],
+	modelLabel: (model: T) => string,
 	providerLabel: (model: T) => string,
 ): T[] => {
 	const organizationLabelByID = new Map(
@@ -109,7 +126,7 @@ const sortByOrganizationModelProvider = <
 		const bOrganization = organizationLabelByID.get(b.organization_id) ?? "";
 		return (
 			aOrganization.localeCompare(bOrganization) ||
-			(a.display_name || a.model).localeCompare(b.display_name || b.model) ||
+			modelLabel(a).localeCompare(modelLabel(b)) ||
 			providerLabel(a).localeCompare(providerLabel(b))
 		);
 	});
@@ -124,6 +141,7 @@ export const sortModels = (
 	sortByOrganizationModelProvider(
 		models,
 		organizations,
+		(model) => model.display_name || model.model,
 		(model) => providerLabelByID.get(model.ai_provider_id) ?? "",
 	);
 
@@ -135,5 +153,6 @@ export const sortAIModels = (
 	sortByOrganizationModelProvider(
 		models,
 		organizations,
+		aiModelDisplayName,
 		(model) => model.provider.display_name || model.provider.name,
 	);

@@ -24,6 +24,7 @@ import {
 	MockModelAIProviders,
 	MockOpenAIProviderState,
 	mockAIModelConfigsDisabled,
+	mockAIModelConfigurationName,
 	mockAIModelGPT5,
 	mockAIModelNoDisplayName,
 	mockAIModelNoGateway,
@@ -171,6 +172,7 @@ describe("ModelsPage", () => {
 			mockAIModelConfigsDisabled,
 			mockAIModelProviderDeleted,
 			mockAIModelNoDisplayName,
+			mockAIModelConfigurationName,
 		]);
 		renderModelsPage(
 			"/ai/settings/models",
@@ -207,6 +209,10 @@ describe("ModelsPage", () => {
 		expect((await cellTexts(/GPT-4\.1/)).at(-2)).toBe("Not configured");
 		// A model without a display name is listed by its model ID.
 		expect((await cellTexts(/o4-mini/))[0]).toContain("o4-mini");
+		// Without one, a model shows its Coder Agents configuration's name.
+		expect((await cellTexts(/Nano \(configuration name\)/))[0]).toContain(
+			"Nano (configuration name)",
+		);
 	});
 
 	it("lists Coder Agents models for organization admins without the AI Governance license", async () => {

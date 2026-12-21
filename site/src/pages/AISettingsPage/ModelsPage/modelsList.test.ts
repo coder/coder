@@ -5,6 +5,7 @@ import {
 	MockOrganization2,
 } from "#/testHelpers/entities";
 import {
+	aiModelDisplayName,
 	filterAIModels,
 	filterModels,
 	parseModelsFilter,
@@ -68,6 +69,52 @@ describe("filterModels", () => {
 		expect(filterIDs("sonnet")).toEqual([mockClaude.id, mockBedrockClaude.id]);
 		expect(filterIDs(mockGPT5.model)).toEqual([mockGPT5.id]);
 		expect(filterIDs("aws")).toEqual([mockBedrockClaude.id]);
+	});
+});
+
+describe("aiModelDisplayName", () => {
+	const configuration = (displayName: string) => ({
+		...mockGPT5,
+		display_name: displayName,
+	});
+	const unnamed: AIModel = { ...mockAIModelGPT5, display_name: "" };
+
+	it.each([
+		{
+			name: "the model's own display name",
+			model: {
+				...mockAIModelGPT5,
+				coder_agents_configurations: [configuration("Other")],
+			},
+			expected: "GPT-5",
+		},
+		{
+			name: "the name every configuration shares",
+			model: {
+				...unnamed,
+				coder_agents_configurations: [
+					configuration("Fast GPT"),
+					configuration("Fast GPT"),
+					configuration(""),
+				],
+			},
+			expected: "Fast GPT",
+		},
+		{
+			name: "the model ID when configurations disagree",
+			model: {
+				...unnamed,
+				coder_agents_configurations: [configuration("A"), configuration("B")],
+			},
+			expected: "gpt-5",
+		},
+		{
+			name: "the model ID without configurations",
+			model: { ...unnamed, coder_agents_configurations: [] },
+			expected: "gpt-5",
+		},
+	])("shows $name", ({ model, expected }) => {
+		expect(aiModelDisplayName(model)).toBe(expected);
 	});
 });
 
