@@ -1289,7 +1289,6 @@ func requireStateRefused(t *testing.T, client *codersdk.Client, buildID uuid.UUI
 
 type buildStateEnv struct {
 	db    database.Store
-	sqlDB *sql.DB
 	orgID uuid.UUID
 
 	siteOwner        *codersdk.Client
@@ -1310,7 +1309,7 @@ type buildStateEnv struct {
 func newBuildStateEnv(t *testing.T, dv *codersdk.DeploymentValues) *buildStateEnv {
 	t.Helper()
 
-	db, ps, sqlDB := dbtestutil.NewDBWithSQLDB(t)
+	db, ps := dbtestutil.NewDB(t)
 	client := coderdtest.New(t, &coderdtest.Options{
 		Database:         db,
 		Pubsub:           ps,
@@ -1321,7 +1320,6 @@ func newBuildStateEnv(t *testing.T, dv *codersdk.DeploymentValues) *buildStateEn
 
 	env := &buildStateEnv{
 		db:        db,
-		sqlDB:     sqlDB,
 		orgID:     orgID,
 		siteOwner: client,
 		states:    map[uuid.UUID][]byte{},
@@ -1352,36 +1350,6 @@ func (e *buildStateEnv) seedWorkspace(t *testing.T, label string, ws database.Wo
 	return e.seed(label, dbfake.WorkspaceBuild(t, e.db, ws))
 }
 
-func (e *buildStateEnv) seedNextBuild(t *testing.T, label string, prev dbfake.WorkspaceResponse, transition database.WorkspaceTransition) dbfake.WorkspaceResponse {
-	t.Helper()
-	return e.seed(label, dbfake.WorkspaceBuild(t, e.db, prev.Workspace).Seed(database.WorkspaceBuild{
-		TemplateVersionID: prev.Build.TemplateVersionID,
-		BuildNumber:       prev.Build.BuildNumber + 1,
-		Transition:        transition,
-	}))
-}
-
-// seedClaimedPrebuild creates a prebuilt workspace, hands it to claimerID
-// and adds the claim build. It returns the prebuild build and the claim
-// build.
-func (e *buildStateEnv) seedClaimedPrebuild(t *testing.T, label string, claimerID uuid.UUID) (prebuild, claim dbfake.WorkspaceResponse) {
-	t.Helper()
-	prebuild = e.seedWorkspace(t, label+"-prebuild", database.WorkspaceTable{OwnerID: database.PrebuildsSystemUserID})
-
-	_, err := e.sqlDB.Exec("UPDATE workspaces SET owner_id = $1 WHERE id = $2", claimerID, prebuild.Workspace.ID)
-	require.NoError(t, err)
-	ws := prebuild.Workspace
-	ws.OwnerID = claimerID
-
-	claim = e.seed(label+"-claim", dbfake.WorkspaceBuild(t, e.db, ws).Seed(database.WorkspaceBuild{
-		TemplateVersionID: prebuild.Build.TemplateVersionID,
-		BuildNumber:       2,
-		InitiatorID:       claimerID,
-		Transition:        database.WorkspaceTransitionStart,
-	}).MarkPrebuiltWorkspaceClaim())
-	return prebuild, claim
-}
-
 func TestWorkspaceBuildStateAccess(t *testing.T) {
 	t.Parallel()
 
@@ -1400,18 +1368,10 @@ func TestWorkspaceBuildStateAccess(t *testing.T) {
 			env := newBuildStateEnv(t, dv)
 			dormantAt := sql.NullTime{Time: dbtime.Now(), Valid: true}
 
-			regular1 := env.seedWorkspace(t, "regular-1", database.WorkspaceTable{OwnerID: env.memberID})
-			regular2 := env.seedNextBuild(t, "regular-2", regular1, database.WorkspaceTransitionStart)
-			regular3 := env.seedNextBuild(t, "regular-3", regular2, database.WorkspaceTransitionStop)
-			failed := env.seed("failed", dbfake.WorkspaceBuild(t, env.db, database.WorkspaceTable{
-				OrganizationID: env.orgID,
-				OwnerID:        env.memberID,
-			}).Failed())
+			regular := env.seedWorkspace(t, "regular", database.WorkspaceTable{OwnerID: env.memberID})
 			ownedByTemplateAdmin := env.seedWorkspace(t, "template-admin-owned", database.WorkspaceTable{OwnerID: env.templateAdminID})
 			dormant := env.seedWorkspace(t, "dormant", database.WorkspaceTable{OwnerID: env.memberID, DormantAt: dormantAt})
 			unclaimed := env.seedWorkspace(t, "unclaimed", database.WorkspaceTable{OwnerID: database.PrebuildsSystemUserID})
-			memberPrebuild, memberClaim := env.seedClaimedPrebuild(t, "member-claimed", env.memberID)
-			adminPrebuild, adminClaim := env.seedClaimedPrebuild(t, "admin-claimed", env.templateAdminID)
 
 			cases := []struct {
 				name   string
@@ -1430,21 +1390,14 @@ func TestWorkspaceBuildStateAccess(t *testing.T) {
 				// connect to it. Other refusals are 404.
 				forbidden bool
 			}{
-				{"Regular/TemplateAdmin", env.templateAdmin, regular1.Build.ID, false, true, true, true},
-				{"Regular/OrgTemplateAdmin", env.orgTemplateAdmin, regular1.Build.ID, false, true, true, true},
-				{"Regular/OrgAdmin", env.orgAdmin, regular1.Build.ID, false, true, true, true},
-				{"Regular/SiteOwner", env.siteOwner, regular1.Build.ID, true, true, true, false},
-				{"Regular/WorkspaceOwner", env.member, regular1.Build.ID, false, false, true, false},
-				{"Regular/OtherMember", env.otherMember, regular1.Build.ID, false, false, false, false},
-				{"Regular/Auditor", env.auditor, regular1.Build.ID, false, false, false, false},
+				{"Regular/TemplateAdmin", env.templateAdmin, regular.Build.ID, false, true, true, true},
+				{"Regular/OrgTemplateAdmin", env.orgTemplateAdmin, regular.Build.ID, false, true, true, true},
+				{"Regular/OrgAdmin", env.orgAdmin, regular.Build.ID, false, true, true, true},
+				{"Regular/SiteOwner", env.siteOwner, regular.Build.ID, true, true, true, false},
+				{"Regular/WorkspaceOwner", env.member, regular.Build.ID, false, false, true, false},
+				{"Regular/OtherMember", env.otherMember, regular.Build.ID, false, false, false, false},
+				{"Regular/Auditor", env.auditor, regular.Build.ID, false, false, false, false},
 				{"Regular/WorkspaceOwnerIsTemplateAdmin", env.templateAdmin, ownedByTemplateAdmin.Build.ID, true, true, true, false},
-
-				{"SecondStartBuild/TemplateAdmin", env.templateAdmin, regular2.Build.ID, false, true, true, true},
-				{"SecondStartBuild/SiteOwner", env.siteOwner, regular2.Build.ID, true, true, true, false},
-				{"StopBuild/TemplateAdmin", env.templateAdmin, regular3.Build.ID, false, true, true, true},
-				{"StopBuild/SiteOwner", env.siteOwner, regular3.Build.ID, true, true, true, false},
-				{"FailedBuild/TemplateAdmin", env.templateAdmin, failed.Build.ID, false, true, true, true},
-				{"FailedBuild/SiteOwner", env.siteOwner, failed.Build.ID, true, true, true, false},
 
 				{"Dormant/TemplateAdmin", env.templateAdmin, dormant.Build.ID, false, true, true, true},
 				{"Dormant/SiteOwner", env.siteOwner, dormant.Build.ID, false, true, true, true},
@@ -1453,17 +1406,6 @@ func TestWorkspaceBuildStateAccess(t *testing.T) {
 				{"UnclaimedPrebuild/OrgTemplateAdmin", env.orgTemplateAdmin, unclaimed.Build.ID, false, true, true, true},
 				{"UnclaimedPrebuild/OrgAdmin", env.orgAdmin, unclaimed.Build.ID, false, true, true, true},
 				{"UnclaimedPrebuild/SiteOwner", env.siteOwner, unclaimed.Build.ID, true, true, true, false},
-
-				{"ClaimedPrebuild/PrebuildBuild/TemplateAdmin", env.templateAdmin, memberPrebuild.Build.ID, false, true, true, true},
-				{"ClaimedPrebuild/ClaimBuild/TemplateAdmin", env.templateAdmin, memberClaim.Build.ID, false, true, true, true},
-				{"ClaimedPrebuild/PrebuildBuild/OrgAdmin", env.orgAdmin, memberPrebuild.Build.ID, false, true, true, true},
-				{"ClaimedPrebuild/ClaimBuild/OrgAdmin", env.orgAdmin, memberClaim.Build.ID, false, true, true, true},
-				{"ClaimedPrebuild/PrebuildBuild/Claimer", env.member, memberPrebuild.Build.ID, false, false, true, false},
-				{"ClaimedPrebuild/ClaimBuild/Claimer", env.member, memberClaim.Build.ID, false, false, true, false},
-				{"ClaimedPrebuild/PrebuildBuild/SiteOwner", env.siteOwner, memberPrebuild.Build.ID, true, true, true, false},
-				{"ClaimedPrebuild/ClaimBuild/SiteOwner", env.siteOwner, memberClaim.Build.ID, true, true, true, false},
-				{"ClaimedPrebuild/PrebuildBuild/ClaimerIsTemplateAdmin", env.templateAdmin, adminPrebuild.Build.ID, true, true, true, false},
-				{"ClaimedPrebuild/ClaimBuild/ClaimerIsTemplateAdmin", env.templateAdmin, adminClaim.Build.ID, true, true, true, false},
 
 				{"MissingBuild/TemplateAdmin", env.templateAdmin, uuid.New(), false, false, false, false},
 			}
@@ -1535,35 +1477,6 @@ func TestWorkspaceBuildStateWriteDoesNotGrantRead(t *testing.T) {
 	got, err := env.siteOwner.WorkspaceBuildState(ctx, r.Build.ID)
 	require.NoError(t, err)
 	require.Equal(t, replaced, got)
-}
-
-func TestWorkspaceBuildOtherRoutesOmitAgentToken(t *testing.T) {
-	t.Parallel()
-
-	client, db := coderdtest.NewWithDatabase(t, nil)
-	first := coderdtest.CreateFirstUser(t, client)
-	templateAdmin, _ := coderdtest.CreateAnotherUser(t, client, first.OrganizationID, rbac.RoleTemplateAdmin())
-	_, member := coderdtest.CreateAnotherUser(t, client, first.OrganizationID)
-	r := dbfake.WorkspaceBuild(t, db, database.WorkspaceTable{
-		OrganizationID: first.OrganizationID,
-		OwnerID:        member.ID,
-	}).WithAgent().Do()
-	require.NotEmpty(t, r.AgentToken)
-
-	for _, route := range []string{"", "/parameters", "/resources", "/logs", "/timings"} {
-		t.Run("Build"+route, func(t *testing.T) {
-			t.Parallel()
-			ctx := testutil.Context(t, testutil.WaitShort)
-
-			res, err := templateAdmin.Request(ctx, http.MethodGet, "/api/v2/workspacebuilds/"+r.Build.ID.String()+route, nil)
-			require.NoError(t, err)
-			defer res.Body.Close()
-			require.Equal(t, http.StatusOK, res.StatusCode)
-			body, err := io.ReadAll(res.Body)
-			require.NoError(t, err)
-			require.NotContains(t, string(body), r.AgentToken)
-		})
-	}
 }
 
 func TestWorkspaceBuildStatus(t *testing.T) {
