@@ -145,7 +145,7 @@ describe("AgentPageHeader mobile navigation", () => {
 		expect(onToggleNotifications).toHaveBeenCalledTimes(1);
 
 		await user.keyboard("{Escape}");
-		await user.click(screen.getByRole("link", { name: "New chat" }));
+		await user.click(screen.getByRole("link", { name: "Start a new chat" }));
 
 		expect(
 			screen.getByRole("status", { name: "Current route" }),

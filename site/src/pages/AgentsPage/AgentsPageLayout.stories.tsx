@@ -522,8 +522,8 @@ export const WithChatList: Story = {
 	},
 };
 
-// 320x256 matches a 1280px window at 400% zoom, where the chat list must keep
-// a usable height next to the composer.
+// Keep the chat list and composer visible in the 320x256 frame. The floating
+// New action stays over the list without covering its last row or the composer.
 export const ShortMobileViewport: Story = {
 	beforeEach: WithChatList.beforeEach,
 	decorators: [

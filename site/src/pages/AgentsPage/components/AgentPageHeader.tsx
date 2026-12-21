@@ -41,10 +41,7 @@ import { normalizeLocationSearch } from "./ChatsSidebar/locationSearch";
 
 type AgentPageHeaderProps = {
 	children?: React.ReactNode;
-	/** When set, shows a back link on mobile instead of the logo
-	 *  and hides the mobile actions menu. `alignWithChatTopBar` gives the
-	 *  row the chat top bar's mobile padding, so both back links sit in the
-	 *  same place. */
+	/** Shows a mobile back link instead of the logo and section switcher. */
 	mobileBack?: { to: To; label: string; alignWithChatTopBar?: boolean };
 	/** Overlays the page instead of taking its own row. */
 	floating?: boolean;
@@ -108,10 +105,8 @@ export const AgentPageHeader: React.FC<AgentPageHeaderProps> = ({
 	return (
 		<div
 			className={cn(
-				"order-first flex shrink-0 items-center gap-2 sm:order-0 sm:px-4 sm:py-1",
-				mobileBack?.alignWithChatTopBar
-					? "px-4 py-1.5"
-					: "pl-4 pr-2 pt-3 pb-0.5",
+				"order-first flex h-12 w-full shrink-0 items-center gap-2 border-b px-4 sm:order-0 sm:h-auto sm:w-auto sm:border-b-0 sm:px-4 sm:py-1",
+				mobileBack?.alignWithChatTopBar && "py-1.5",
 				// The row spans the page width, so only its buttons take clicks.
 				floating && "pointer-events-none absolute inset-x-0 top-0 z-10",
 			)}
@@ -159,25 +154,28 @@ export const AgentPageHeader: React.FC<AgentPageHeaderProps> = ({
 					{children}
 				</div>
 			)}
-			{!mobileBack && !isDesktop && (
-				<div className="pointer-events-auto flex items-center gap-1 sm:hidden">
-					<Button
-						asChild
-						variant="subtle"
-						size="icon"
-						aria-label="New chat"
-						className="size-8"
-					>
-						<Link
-							to={{
-								pathname: "/agents",
-								search: normalizeLocationSearch(location.search),
-							}}
+			{!isDesktop && (
+				<div className="pointer-events-auto ml-auto flex items-center gap-1 sm:hidden">
+					{location.pathname !== "/agents" && (
+						<Button
+							asChild
+							variant="subtle"
+							size="icon-md"
+							aria-label="Start a new chat"
+							className="text-content-secondary hover:text-content-primary"
 						>
-							<SquarePenIcon />
-						</Link>
-					</Button>
+							<Link
+								to={{
+									pathname: "/agents",
+									search: normalizeLocationSearch(location.search),
+								}}
+							>
+								<SquarePenIcon />
+							</Link>
+						</Button>
+					)}
 					<NotificationsInbox
+						triggerVariant="mobile"
 						fetchNotifications={API.getInboxNotifications}
 						markAllAsRead={API.markAllInboxNotificationsAsRead}
 						markNotificationAsRead={(notificationId) =>
@@ -186,11 +184,6 @@ export const AgentPageHeader: React.FC<AgentPageHeaderProps> = ({
 							})
 						}
 					/>
-				</div>
-			)}
-			{/* The sidebar's account footer hides on a small screen. */}
-			{!mobileBack && !isDesktop && (
-				<div className="pointer-events-auto flex size-7 items-center justify-center sm:hidden">
 					<UserDropdown
 						user={user}
 						buildInfo={buildInfo}
