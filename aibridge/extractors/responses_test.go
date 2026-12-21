@@ -182,6 +182,20 @@ func TestResponsesExtractResponse(t *testing.T) {
 			want:        extracted,
 		},
 		{
+			name:        "ToolSearch",
+			status:      http.StatusOK,
+			contentType: "application/json",
+			body: []byte(`{"id":"resp_1","output":[` +
+				`{"id":"ts_1","type":"tool_search_call","call_id":"call_1","arguments":{"query":"weather"}},` +
+				`{"id":"tso_1","type":"tool_search_output","call_id":"call_1","tools":[]}]}`),
+			want: extractors.ResponseResult{
+				Prompt: extracted.Prompt,
+				Tools: []recorder.ToolUsageRecord{
+					{MsgID: "resp_1", ItemID: "ts_1", ToolCallID: "call_1", Tool: "tool_search_call"},
+				},
+			},
+		},
+		{
 			name:         "WithoutUsage",
 			status:       http.StatusOK,
 			contentType:  "application/json",

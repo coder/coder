@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
-	"slices"
 
 	"github.com/openai/openai-go/v3/shared"
 	"github.com/openai/openai-go/v3/shared/constant"
@@ -64,8 +63,6 @@ const (
 	// responsesPhaseCommentary marks an assistant message that the model
 	// sends instead of a reasoning summary.
 	responsesPhaseCommentary = "commentary"
-	// responsesItemTypeComputerCall has no SDK constant.
-	responsesItemTypeComputerCall = "computer_call"
 )
 
 // Output item and content part types.
@@ -79,21 +76,6 @@ var (
 	responsesPartTypeOutputText  = string(constant.ValueOf[constant.OutputText]())
 	responsesRoleAssistant       = string(constant.ValueOf[constant.Assistant]())
 )
-
-// responsesBuiltinToolTypes are the types of built-in tool calls. Like the
-// interceptor, they are recorded without arguments: they carry no uniform
-// arguments, and usually no name.
-var responsesBuiltinToolTypes = []string{
-	string(constant.ValueOf[constant.WebSearchCall]()),
-	responsesItemTypeComputerCall,
-	string(constant.ValueOf[constant.LocalShellCall]()),
-	string(constant.ValueOf[constant.ShellCall]()),
-	string(constant.ValueOf[constant.ApplyPatchCall]()),
-	string(constant.ValueOf[constant.CodeInterpreterCall]()),
-	string(constant.ValueOf[constant.McpCall]()),
-	string(constant.ValueOf[constant.FileSearchCall]()),
-	string(constant.ValueOf[constant.ImageGenerationCall]()),
-}
 
 // responsesExtraTokenTypes maps the token usage extra types to the usage paths
 // they are read from.
@@ -287,7 +269,7 @@ func (item *responsesOutputItem) facts(msgID string) (*recorder.ToolUsageRecord,
 	case item.itemType == responsesItemTypeCustomToolCall:
 		// Custom tool input is free-form text, so it is recorded verbatim.
 		tool.Args = item.input
-	case slices.Contains(responsesBuiltinToolTypes, item.itemType):
+	case responses.IsBuiltinToolCall(item.itemType):
 		if tool.Tool == "" {
 			tool.Tool = item.itemType
 		}
