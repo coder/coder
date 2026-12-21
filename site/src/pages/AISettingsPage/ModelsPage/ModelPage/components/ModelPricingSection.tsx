@@ -7,19 +7,21 @@ import { ModelPriceForm, type ModelPriceFormProps } from "./ModelPriceForm";
 /** Everything the price form needs except the current price. */
 export type ModelPriceEditing = Omit<
 	ModelPriceFormProps,
-	"orgPrice" | "siteWidePrice"
+	"orgPrice" | "siteWidePrice" | "onUnsavedChangesChange"
 >;
 
 type ModelPricingSectionProps = {
 	pricing: ModelPricing;
 	/** Omitted when the user can't change the organization price. */
 	priceEditing?: ModelPriceEditing;
+	onUnsavedChangesChange: (hasUnsavedChanges: boolean) => void;
 };
 
 /** Renders nothing when the provider is deleted or the model is retired. */
 export const ModelPricingSection: React.FC<ModelPricingSectionProps> = ({
 	pricing,
 	priceEditing,
+	onUnsavedChangesChange,
 }) => {
 	if (pricing.kind === "unavailable") {
 		return null;
@@ -28,7 +30,11 @@ export const ModelPricingSection: React.FC<ModelPricingSectionProps> = ({
 	// The form keeps one place in the tree for every kind, so a refetch that
 	// adds or removes the org price doesn't remount it and drop a draft.
 	const orgPriceForm = priceEditing ? (
-		<OrganizationPriceEditor pricing={pricing} priceEditing={priceEditing} />
+		<OrganizationPriceEditor
+			pricing={pricing}
+			priceEditing={priceEditing}
+			onUnsavedChangesChange={onUnsavedChangesChange}
+		/>
 	) : (
 		pricing.kind === "organization" && (
 			<PriceTable label="Organization price" price={pricing.price} />
@@ -77,11 +83,13 @@ type AvailablePricing = Exclude<ModelPricing, { kind: "unavailable" }>;
 type OrganizationPriceEditorProps = {
 	pricing: AvailablePricing;
 	priceEditing: ModelPriceEditing;
+	onUnsavedChangesChange: (hasUnsavedChanges: boolean) => void;
 };
 
 const OrganizationPriceEditor: React.FC<OrganizationPriceEditorProps> = ({
 	pricing,
 	priceEditing,
+	onUnsavedChangesChange,
 }) => {
 	const { orgPrice, siteWidePrice } = formPrices(pricing);
 	return (
@@ -98,6 +106,7 @@ const OrganizationPriceEditor: React.FC<OrganizationPriceEditorProps> = ({
 				orgPrice={orgPrice}
 				siteWidePrice={siteWidePrice}
 				{...priceEditing}
+				onUnsavedChangesChange={onUnsavedChangesChange}
 			/>
 		</div>
 	);

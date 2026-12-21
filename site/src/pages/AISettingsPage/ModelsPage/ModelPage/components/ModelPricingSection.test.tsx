@@ -24,7 +24,11 @@ describe("ModelPricingSection", () => {
 	it("keeps an edit when another admin adds an organization price", async () => {
 		const user = userEvent.setup();
 		const section = (pricing: ModelPricing) => (
-			<ModelPricingSection pricing={pricing} priceEditing={mockPriceEditing} />
+			<ModelPricingSection
+				pricing={pricing}
+				priceEditing={mockPriceEditing}
+				onUnsavedChangesChange={vi.fn()}
+			/>
 		);
 		const { rerender } = renderComponent(
 			section({
