@@ -45,6 +45,8 @@ const ModelsPageViewWithFilter: React.FC = () => {
 				mockBedrockClaude,
 				mockSecondOrganizationClaude,
 			]}
+			isAdminView={false}
+			aiModels={[]}
 			providerStates={[
 				MockOpenAIProviderState,
 				MockAnthropicProviderStateInTwoOrganizations,
@@ -122,7 +124,7 @@ describe("ModelsPageView", () => {
 			`/ai/settings/models?filter=${encodeURIComponent("provider:anthropic")}`,
 		);
 
-		await user.click(screen.getByRole("button", { name: /Claude Opus 4\.1/ }));
+		await user.click(screen.getByRole("link", { name: /Claude Opus 4\.1/ }));
 
 		await waitFor(() =>
 			expect(router.state.location.pathname).toBe(

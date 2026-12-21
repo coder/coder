@@ -1,7 +1,7 @@
 import { composeStories } from "@storybook/react-vite";
 import { screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { render } from "#/testHelpers/renderHelpers";
 import * as stories from "./ProviderRow.stories";
 
@@ -16,11 +16,10 @@ describe("ProviderRow", () => {
 			name: /^Warning:.*api\.openai\.com/,
 		},
 	])(
-		"activating the $name badge does not activate the row",
+		"activating the $name badge does not open the provider",
 		async ({ Story, name }) => {
 			const user = userEvent.setup();
-			const onClick = vi.fn();
-			render(<Story onClick={onClick} />);
+			const { router } = render(<Story link="/providers/openai" />);
 			const badge = screen.getByRole("button", { name });
 
 			await user.tab();
@@ -28,11 +27,11 @@ describe("ProviderRow", () => {
 			expect(badge).toHaveFocus();
 			await user.keyboard("{Enter} ");
 			await user.click(badge);
-			expect(onClick).not.toHaveBeenCalled();
+			expect(router.state.location.pathname).toBe("/");
 
 			await user.tab({ shift: true });
 			await user.keyboard("{Enter}");
-			expect(onClick).toHaveBeenCalledOnce();
+			expect(router.state.location.pathname).toBe("/providers/openai");
 		},
 	);
 });

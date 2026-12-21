@@ -3,7 +3,6 @@ package coderd
 import (
 	"context"
 	"database/sql"
-	"fmt"
 	"maps"
 	"net/http"
 	"slices"
@@ -328,39 +327,9 @@ func aclGroupMemberCounts(ctx context.Context, db database.Store, groupIDs []uui
 func validateOrganizationACLUpdate[R acl.Role](ctx context.Context, db database.Store, organizationID uuid.UUID, v acl.UpdateValidator[R]) (userRoles, groupRoles map[string]R, validations []codersdk.ValidationError) {
 	users, usersField := v.Users()
 	groups, groupsField := v.Groups()
-	validations = acl.Validate(ctx, db, v)
+	userRoles, groupRoles, validations = acl.ValidateUpdate(ctx, db, v)
 	validations = append(validations, validateACLOrganization(ctx, db, organizationID, usersField, users, groupsField, groups)...)
-	userRoles, dupErrs := canonicalACLRoles(usersField, users)
-	validations = append(validations, dupErrs...)
-	groupRoles, dupErrs = canonicalACLRoles(groupsField, groups)
-	validations = append(validations, dupErrs...)
 	return userRoles, groupRoles, validations
-}
-
-// canonicalACLRoles rekeys the request map by canonical uuid.String() values
-// so noncanonical spellings hit the same keys RBAC reads, and rejects requests
-// where two spellings collapse to one principal because map order would
-// decide which role wins. Unparsable keys are skipped; acl.Validate already
-// reports them.
-func canonicalACLRoles[R acl.Role](field string, roles map[string]R) (map[string]R, []codersdk.ValidationError) {
-	canonical := make(map[string]R, len(roles))
-	var validErrs []codersdk.ValidationError
-	for rawID, role := range roles {
-		parsed, err := uuid.Parse(rawID)
-		if err != nil {
-			continue
-		}
-		id := parsed.String()
-		if _, ok := canonical[id]; ok {
-			validErrs = append(validErrs, codersdk.ValidationError{
-				Field:  field,
-				Detail: fmt.Sprintf("duplicate entries for ID %s", id),
-			})
-			continue
-		}
-		canonical[id] = role
-	}
-	return canonical, validErrs
 }
 
 // applyACLReadRoles applies sparse roles to entries: the empty role removes an

@@ -2341,9 +2341,9 @@ None
 
 #### Enumerated Values
 
-| Value(s)                                                                                                                                        |
-|-------------------------------------------------------------------------------------------------------------------------------------------------|
-| `close`, `connect`, `create`, `delete`, `disconnect`, `login`, `logout`, `open`, `register`, `request_password_reset`, `start`, `stop`, `write` |
+| Value(s)                                                                                                                                                  |
+|-----------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `cancel`, `close`, `connect`, `create`, `delete`, `disconnect`, `login`, `logout`, `open`, `register`, `request_password_reset`, `start`, `stop`, `write` |
 
 ## codersdk.AuditDiff
 
@@ -3928,6 +3928,20 @@ AuthorizationObject can represent a "set" of objects, such as: all workspaces in
 | `display_icon`     | string | false    |              |             |
 | `display_name`     | string | false    |              |             |
 | `provider_id`      | string | false    |              |             |
+
+## codersdk.ChatDiffFileContents
+
+```json
+{
+  "contents": "string"
+}
+```
+
+### Properties
+
+| Name       | Type   | Required | Restrictions | Description |
+|------------|--------|----------|--------------|-------------|
+| `contents` | string | false    |              |             |
 
 ## codersdk.ChatDiffStatus
 
@@ -9134,7 +9148,8 @@ CreateWorkspaceRequest provides options for creating a new workspace. Only one o
 {
   "allow_all_cors": true,
   "allow_path_app_sharing": true,
-  "allow_path_app_site_owner_access": true
+  "allow_path_app_site_owner_access": true,
+  "allow_template_admin_state_pull": true
 }
 ```
 
@@ -9145,6 +9160,7 @@ CreateWorkspaceRequest provides options for creating a new workspace. Only one o
 | `allow_all_cors`                   | boolean | false    |              |             |
 | `allow_path_app_sharing`           | boolean | false    |              |             |
 | `allow_path_app_site_owner_access` | boolean | false    |              |             |
+| `allow_template_admin_state_pull`  | boolean | false    |              |             |
 
 ## codersdk.DeleteExternalAuthByIDResponse
 
@@ -9322,7 +9338,8 @@ CreateWorkspaceRequest provides options for creating a new workspace. Only one o
     "dangerous": {
       "allow_all_cors": true,
       "allow_path_app_sharing": true,
-      "allow_path_app_site_owner_access": true
+      "allow_path_app_site_owner_access": true,
+      "allow_template_admin_state_pull": true
     },
     "derp": {
       "config": {
@@ -9965,7 +9982,8 @@ CreateWorkspaceRequest provides options for creating a new workspace. Only one o
   "dangerous": {
     "allow_all_cors": true,
     "allow_path_app_sharing": true,
-    "allow_path_app_site_owner_access": true
+    "allow_path_app_site_owner_access": true,
+    "allow_template_admin_state_pull": true
   },
   "derp": {
     "config": {
@@ -10983,9 +11001,9 @@ CreateWorkspaceRequest provides options for creating a new workspace. Only one o
 
 #### Enumerated Values
 
-| Value(s)                                                                                                                                                                                                                                                                                                                                                                                                   |
-|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `agent-lifecycle-hooks`, `agent-plugins`, `ai-gateway-reverse-proxy`, `ai-gateway-seat-exclusion`, `chat-acp-subagents`, `chat-automations`, `chat-inline-mcp-servers`, `chat-project-sharing`, `chat-stage-metrics`, `chat-virtual-desktop`, `example`, `mcp-server-http`, `no_nats_pubsub`, `notifications`, `open-preview`, `workspace-build-updates`, `workspace-capable-licensing`, `workspace-usage` |
+| Value(s)                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `agent-lifecycle-hooks`, `agent-plugins`, `ai-gateway-reverse-proxy`, `ai-gateway-seat-exclusion`, `chat-acp-subagents`, `chat-automations`, `chat-inline-mcp-servers`, `chat-project-sharing`, `chat-stage-metrics`, `chat-virtual-desktop`, `example`, `mcp-server-http`, `mcp-server-producer-events`, `no_nats_pubsub`, `notifications`, `open-preview`, `workspace-build-updates`, `workspace-capable-licensing`, `workspace-usage` |
 
 ## codersdk.ExperimentRule
 
@@ -16004,9 +16022,9 @@ Deprecated: Use `mapping` instead.|
 
 #### Enumerated Values
 
-| Value(s)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
-|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `ai_gateway_key`, `ai_model`, `ai_provider`, `ai_provider_key`, `ai_seat`, `api_key`, `chat`, `chat_automation`, `chat_instruction_settings`, `chat_model_config`, `chat_operational_settings`, `chat_organization_model_override`, `chat_organization_system_prompt`, `chat_project`, `chat_project_instructions`, `chat_project_memory`, `chat_project_skill`, `chat_user_model_override`, `convert_login`, `custom_role`, `experiment_rule`, `git_ssh_key`, `group`, `group_ai_budget`, `health_settings`, `idp_sync_settings_group`, `idp_sync_settings_organization`, `idp_sync_settings_role`, `license`, `mcp_server_config`, `notification_template`, `notifications_settings`, `oauth2_provider_app`, `oauth2_provider_app_secret`, `oauth2_provider_settings`, `organization`, `organization_member`, `organization_skill`, `prebuilds_settings`, `task`, `template`, `template_version`, `user`, `user_ai_budget_override`, `user_secret`, `user_skill`, `workspace`, `workspace_agent`, `workspace_app`, `workspace_build`, `workspace_proxy` |
+| Value(s)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `ai_gateway_key`, `ai_model`, `ai_provider`, `ai_provider_key`, `ai_seat`, `api_key`, `chat`, `chat_automation`, `chat_instruction_settings`, `chat_model_config`, `chat_operational_settings`, `chat_organization_model_override`, `chat_organization_system_prompt`, `chat_project`, `chat_project_instructions`, `chat_project_memory`, `chat_project_skill`, `chat_user_model_override`, `convert_login`, `custom_role`, `experiment_rule`, `git_ssh_key`, `group`, `group_ai_budget`, `health_settings`, `idp_sync_settings_group`, `idp_sync_settings_organization`, `idp_sync_settings_role`, `license`, `mcp_server_config`, `notification_template`, `notifications_settings`, `oauth2_provider_app`, `oauth2_provider_app_secret`, `oauth2_provider_settings`, `organization`, `organization_member`, `organization_skill`, `prebuilds_settings`, `task`, `template`, `template_version`, `user`, `user_ai_budget_override`, `user_secret`, `user_skill`, `workspace`, `workspace_agent`, `workspace_agent_port_share`, `workspace_app`, `workspace_build`, `workspace_proxy` |
 
 ## codersdk.Response
 
@@ -19187,7 +19205,6 @@ The cursor is owner-scoped, so only the chat owner may set this. Opening a chat'
     "string"
   ],
   "code_diff_display_mode": "auto",
-  "collapse_assistant_steps": true,
   "favorite_model_ids": [
     "string"
   ],
@@ -19204,7 +19221,6 @@ The cursor is owner-scoped, so only the chat owner may set this. Opening a chat'
 | `agent_chat_send_shortcut`    | [codersdk.AgentChatSendShortcut](#codersdkagentchatsendshortcut) | false    |              |                                                                                                                                                     |
 | `chat_overview_section_order` | array of string                                                  | false    |              | Replaces the stored chat overview section order when set. Omitting it leaves the order unchanged, and an empty list resets it to the default order. |
 | `code_diff_display_mode`      | [codersdk.AgentDisplayMode](#codersdkagentdisplaymode)           | false    |              |                                                                                                                                                     |
-| `collapse_assistant_steps`    | boolean                                                          | false    |              |                                                                                                                                                     |
 | `favorite_model_ids`          | array of string                                                  | false    |              | Replaces the stored favorite model IDs when set. Omitting it leaves the favorites unchanged, and an empty list clears them.                         |
 | `shell_tool_display_mode`     | [codersdk.AgentDisplayMode](#codersdkagentdisplaymode)           | false    |              |                                                                                                                                                     |
 | `thinking_display_mode`       | [codersdk.ThinkingDisplayMode](#codersdkthinkingdisplaymode)     | false    |              |                                                                                                                                                     |
@@ -20106,7 +20122,6 @@ Deprecated: use `shareable_workspace_owners` instead|
     "string"
   ],
   "code_diff_display_mode": "auto",
-  "collapse_assistant_steps": true,
   "favorite_model_ids": [
     "string"
   ],
@@ -20123,7 +20138,6 @@ Deprecated: use `shareable_workspace_owners` instead|
 | `agent_chat_send_shortcut`    | [codersdk.AgentChatSendShortcut](#codersdkagentchatsendshortcut) | false    |              |                                                                                                                                            |
 | `chat_overview_section_order` | array of string                                                  | false    |              | The chat overview section IDs in the user's display order. Empty, never null, when the user keeps the default order.                       |
 | `code_diff_display_mode`      | [codersdk.AgentDisplayMode](#codersdkagentdisplaymode)           | false    |              |                                                                                                                                            |
-| `collapse_assistant_steps`    | boolean                                                          | false    |              |                                                                                                                                            |
 | `favorite_model_ids`          | array of string                                                  | false    |              | The IDs of the chat models the user marked as favorites, in the order they were saved. Empty, never null, when the user has no favorites.  |
 | `shell_tool_display_mode`     | [codersdk.AgentDisplayMode](#codersdkagentdisplaymode)           | false    |              |                                                                                                                                            |
 | `thinking_display_mode`       | [codersdk.ThinkingDisplayMode](#codersdkthinkingdisplaymode)     | false    |              |                                                                                                                                            |

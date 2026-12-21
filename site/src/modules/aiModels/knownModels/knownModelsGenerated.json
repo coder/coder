@@ -80,6 +80,19 @@
 		},
 		{
 			"provider": "anthropic",
+			"modelIdentifier": "claude-opus-5-6",
+			"displayName": "Claude Opus 5.6",
+			"aliases": [],
+			"contextLimit": 1000000,
+			"maxOutputTokens": 128000,
+			"reasoningEffort": "high",
+			"inputCost": 4,
+			"outputCost": 20,
+			"cacheReadCost": 0.2,
+			"cacheWriteCost": 5
+		},
+		{
+			"provider": "anthropic",
 			"modelIdentifier": "claude-opus-5-5",
 			"displayName": "Claude Opus 5.5",
 			"aliases": [],
@@ -142,6 +155,19 @@
 			"outputCost": 25,
 			"cacheReadCost": 0.5,
 			"cacheWriteCost": 6.25
+		},
+		{
+			"provider": "anthropic",
+			"modelIdentifier": "claude-sonnet-5-6",
+			"displayName": "Claude Sonnet 5.6",
+			"aliases": [],
+			"contextLimit": 1000000,
+			"maxOutputTokens": 128000,
+			"reasoningEffort": "high",
+			"inputCost": 2,
+			"outputCost": 10,
+			"cacheReadCost": 0.1,
+			"cacheWriteCost": 2.5
 		},
 		{
 			"provider": "anthropic",
@@ -235,6 +261,18 @@
 		},
 		{
 			"provider": "azure",
+			"modelIdentifier": "claude-opus-5-6",
+			"displayName": "Claude Opus 5.6",
+			"aliases": [],
+			"contextLimit": 1000000,
+			"maxOutputTokens": 128000,
+			"inputCost": 4,
+			"outputCost": 20,
+			"cacheReadCost": 0.2,
+			"cacheWriteCost": 5
+		},
+		{
+			"provider": "azure",
 			"modelIdentifier": "claude-opus-5-5",
 			"displayName": "Claude Opus 5.5",
 			"aliases": [],
@@ -256,6 +294,18 @@
 			"outputCost": 25,
 			"cacheReadCost": 0.5,
 			"cacheWriteCost": 6.25
+		},
+		{
+			"provider": "azure",
+			"modelIdentifier": "claude-sonnet-5-6",
+			"displayName": "Claude Sonnet 5.6",
+			"aliases": [],
+			"contextLimit": 1000000,
+			"maxOutputTokens": 128000,
+			"inputCost": 2,
+			"outputCost": 10,
+			"cacheReadCost": 0.1,
+			"cacheWriteCost": 2.5
 		},
 		{
 			"provider": "azure",
@@ -508,6 +558,18 @@
 		},
 		{
 			"provider": "bedrock",
+			"modelIdentifier": "global.anthropic.claude-sonnet-5-6",
+			"displayName": "Claude Sonnet 5.6 (Global)",
+			"aliases": [],
+			"contextLimit": 1000000,
+			"maxOutputTokens": 128000,
+			"inputCost": 2,
+			"outputCost": 10,
+			"cacheReadCost": 0.1,
+			"cacheWriteCost": 2.5
+		},
+		{
+			"provider": "bedrock",
 			"modelIdentifier": "global.anthropic.claude-sonnet-5-5",
 			"displayName": "Claude Sonnet 5.5 (Global)",
 			"aliases": [],
@@ -529,6 +591,18 @@
 			"outputCost": 11,
 			"cacheReadCost": 0.22,
 			"cacheWriteCost": 2.75
+		},
+		{
+			"provider": "bedrock",
+			"modelIdentifier": "global.anthropic.claude-opus-5-6",
+			"displayName": "Claude Opus 5.6 (Global)",
+			"aliases": [],
+			"contextLimit": 1000000,
+			"maxOutputTokens": 128000,
+			"inputCost": 4,
+			"outputCost": 20,
+			"cacheReadCost": 0.2,
+			"cacheWriteCost": 5
 		},
 		{
 			"provider": "bedrock",
@@ -1208,6 +1282,18 @@
 		},
 		{
 			"provider": "openrouter",
+			"modelIdentifier": "anthropic/claude-opus-5.6",
+			"displayName": "Claude Opus 5.6",
+			"aliases": [],
+			"contextLimit": 1000000,
+			"maxOutputTokens": 128000,
+			"inputCost": 4,
+			"outputCost": 20,
+			"cacheReadCost": 0.2,
+			"cacheWriteCost": 5
+		},
+		{
+			"provider": "openrouter",
 			"modelIdentifier": "anthropic/claude-opus-5.5",
 			"displayName": "Claude Opus 5.5",
 			"aliases": [],
@@ -1229,6 +1315,18 @@
 			"outputCost": 25,
 			"cacheReadCost": 0.5,
 			"cacheWriteCost": 6.25
+		},
+		{
+			"provider": "openrouter",
+			"modelIdentifier": "anthropic/claude-sonnet-5.6",
+			"displayName": "Claude Sonnet 5.6",
+			"aliases": [],
+			"contextLimit": 1000000,
+			"maxOutputTokens": 128000,
+			"inputCost": 2,
+			"outputCost": 10,
+			"cacheReadCost": 0.1,
+			"cacheWriteCost": 2.5
 		},
 		{
 			"provider": "openrouter",
@@ -1769,6 +1867,18 @@
 		},
 		{
 			"provider": "vercel",
+			"modelIdentifier": "anthropic/claude-opus-5.6",
+			"displayName": "Claude Opus 5.6",
+			"aliases": [],
+			"contextLimit": 1000000,
+			"maxOutputTokens": 128000,
+			"inputCost": 4,
+			"outputCost": 20,
+			"cacheReadCost": 0.2,
+			"cacheWriteCost": 5
+		},
+		{
+			"provider": "vercel",
 			"modelIdentifier": "anthropic/claude-opus-5.5",
 			"displayName": "Claude Opus 5.5",
 			"aliases": [],
@@ -1790,6 +1900,18 @@
 			"outputCost": 25,
 			"cacheReadCost": 0.5,
 			"cacheWriteCost": 6.25
+		},
+		{
+			"provider": "vercel",
+			"modelIdentifier": "anthropic/claude-sonnet-5.6",
+			"displayName": "Claude Sonnet 5.6",
+			"aliases": [],
+			"contextLimit": 1000000,
+			"maxOutputTokens": 128000,
+			"inputCost": 2,
+			"outputCost": 10,
+			"cacheReadCost": 0.1,
+			"cacheWriteCost": 2.5
 		},
 		{
 			"provider": "vercel",

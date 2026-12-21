@@ -87,6 +87,8 @@ func ResourceTarget[T Auditable](tgt T) string {
 		return typed.Username
 	case database.WorkspaceTable:
 		return typed.Name
+	case database.WorkspaceAgentPortShare:
+		return fmt.Sprintf("%s:%d", typed.AgentName, typed.Port)
 	case database.WorkspaceBuild:
 		// this isn't used
 		return ""
@@ -171,6 +173,10 @@ func ResourceTarget[T Auditable](tgt T) string {
 		return typed.Name
 	case database.AIModel:
 		return cmp.Or(typed.DisplayName, typed.Model)
+	case database.AuditableAIModelOrgPrice:
+		// Name the model by provider and model identifier, since the price
+		// diff shows neither.
+		return typed.ProviderName + "/" + typed.Model
 	case database.MCPServerConfig:
 		// Updates can persist an empty display name; fall back to the slug, or
 		// the ID if both are empty, so the audit entry stays identifiable.
@@ -227,6 +233,9 @@ func ResourceID[T Auditable](tgt T) uuid.UUID {
 		return typed.ID
 	case database.WorkspaceTable:
 		return typed.ID
+	case database.WorkspaceAgentPortShare:
+		// Shares are keyed by workspace, agent name, and port, without a separate UUID.
+		return typed.WorkspaceID
 	case database.WorkspaceBuild:
 		return typed.ID
 	case database.GitSSHKey:
@@ -305,6 +314,8 @@ func ResourceID[T Auditable](tgt T) uuid.UUID {
 		return typed.ID
 	case database.AIModel:
 		return typed.ID
+	case database.AuditableAIModelOrgPrice:
+		return typed.AIModelID
 	case database.MCPServerConfig:
 		return typed.ID
 	case database.UserSecret:
@@ -340,6 +351,8 @@ func ResourceType[T Auditable](tgt T) database.ResourceType {
 		return database.ResourceTypeUser
 	case database.WorkspaceTable:
 		return database.ResourceTypeWorkspace
+	case database.WorkspaceAgentPortShare:
+		return database.ResourceTypeWorkspaceAgentPortShare
 	case database.WorkspaceBuild:
 		return database.ResourceTypeWorkspaceBuild
 	case database.GitSSHKey:
@@ -413,6 +426,10 @@ func ResourceType[T Auditable](tgt T) database.ResourceType {
 		return database.ResourceTypeChatAutomation
 	case database.AIModel:
 		return database.ResourceTypeAIModel
+	case database.AuditableAIModelOrgPrice:
+		// The price is part of the model, so its changes are filed with the
+		// model's own entries.
+		return database.ResourceTypeAIModel
 	case database.MCPServerConfig:
 		return database.ResourceTypeMCPServerConfig
 	case database.UserSecret:
@@ -443,7 +460,7 @@ func ResourceRequiresOrgID[T Auditable]() bool {
 	switch any(tgt).(type) {
 	case database.Template, database.TemplateVersion:
 		return true
-	case database.WorkspaceTable, database.WorkspaceBuild:
+	case database.WorkspaceTable, database.WorkspaceBuild, database.WorkspaceAgentPortShare:
 		return true
 	case database.AuditableGroup:
 		return true
@@ -524,6 +541,8 @@ func ResourceRequiresOrgID[T Auditable]() bool {
 	case database.ChatModelConfig, database.ChatOrganizationModelOverride, database.AuditableChatUserModelOverride:
 		return true
 	case database.ChatAutomation, database.AIModel:
+		return true
+	case database.AuditableAIModelOrgPrice:
 		return true
 	case database.MCPServerConfig:
 		// MCP server configs always carry a non-null organization_id.

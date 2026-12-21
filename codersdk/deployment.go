@@ -1486,6 +1486,7 @@ type DangerousConfig struct {
 	AllowPathAppSharing         serpent.Bool `json:"allow_path_app_sharing" typescript:",notnull"`
 	AllowPathAppSiteOwnerAccess serpent.Bool `json:"allow_path_app_site_owner_access" typescript:",notnull"`
 	AllowAllCors                serpent.Bool `json:"allow_all_cors" typescript:",notnull"`
+	AllowTemplateAdminStatePull serpent.Bool `json:"allow_template_admin_state_pull" typescript:",notnull"`
 }
 
 type UserQuietHoursScheduleConfig struct {
@@ -3688,6 +3689,19 @@ communicating directly.`,
 			Value: &c.Dangerous.AllowPathAppSiteOwnerAccess,
 			Group: &deploymentGroupDangerous,
 		},
+		{
+			Name: "DANGEROUS: Allow Template Admins to Pull Workspace State",
+			Description: "Allow anyone who can update a template to download the Terraform state of every workspace built from it, " +
+				"even when they cannot connect to those workspaces. Terraform state can hold credentials for the workspace and for its owner. " +
+				"This is DISABLED by default: only users who can connect to a workspace and update its template can download its state. " +
+				"The default restricts the download only. Template code runs with the state and the owner's credentials during a build, " +
+				"so anyone who can update a template can still reach them that way.",
+			Flag: "dangerous-allow-template-admin-state-pull",
+			Env:  "CODER_DANGEROUS_ALLOW_TEMPLATE_ADMIN_STATE_PULL",
+
+			Value: &c.Dangerous.AllowTemplateAdminStatePull,
+			Group: &deploymentGroupDangerous,
+		},
 		// Misc. settings
 		{
 			Name:        "Experiments",
@@ -5750,6 +5764,7 @@ const (
 	ExperimentChatAutomations           Experiment = "chat-automations"            // Enables webhook and scheduled automations that deliver prompts to agent chats.
 	ExperimentAgentPlugins              Experiment = "agent-plugins"               // Enables skills and MCP servers from Agent Plugins (agent-plugins.org) in workspaces.
 	ExperimentOpenPreview               Experiment = "open-preview"                // Enables workspace previews in Coder Agents.
+	ExperimentMCPServerProducerEvents   Experiment = "mcp-server-producer-events"  // Enables MCP Events produced by the Coder MCP server.
 )
 
 func (e Experiment) DisplayName() string {
@@ -5788,6 +5803,8 @@ func (e Experiment) DisplayName() string {
 		return "Agent Plugins"
 	case ExperimentOpenPreview:
 		return "Open Preview"
+	case ExperimentMCPServerProducerEvents:
+		return "MCP Server Producer Events"
 	default:
 		// Split on hyphen and convert to title case
 		// e.g. "mcp-server-http" -> "Mcp Server Http"
@@ -5816,6 +5833,7 @@ var ExperimentsKnown = Experiments{
 	ExperimentChatAutomations,
 	ExperimentAgentPlugins,
 	ExperimentOpenPreview,
+	ExperimentMCPServerProducerEvents,
 }
 
 // ExperimentsSafe should include all experiments that are safe for

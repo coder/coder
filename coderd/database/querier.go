@@ -314,7 +314,8 @@ type sqlcQuerier interface {
 	DeleteWebpushSubscriptions(ctx context.Context, ids []uuid.UUID) error
 	DeleteWorkspaceACLByID(ctx context.Context, id uuid.UUID) error
 	DeleteWorkspaceACLsByOrganization(ctx context.Context, arg DeleteWorkspaceACLsByOrganizationParams) error
-	DeleteWorkspaceAgentPortShare(ctx context.Context, arg DeleteWorkspaceAgentPortShareParams) error
+	// Returns sql.ErrNoRows when no share matches.
+	DeleteWorkspaceAgentPortShare(ctx context.Context, arg DeleteWorkspaceAgentPortShareParams) (WorkspaceAgentPortShare, error)
 	DeleteWorkspaceAgentPortSharesByTemplate(ctx context.Context, templateID uuid.UUID) error
 	// Soft-deletes a single sub-agent (a child agent such as a devcontainer
 	// agent). Called from the DeleteSubAgent RPC when a sub-agent is torn
@@ -372,6 +373,9 @@ type sqlcQuerier interface {
 	// COALESCE ensures that if the parent has no thread_root_id (i.e. it IS
 	// the root), we return its own ID as the root.
 	GetAIBridgeInterceptionLineageByToolCallID(ctx context.Context, toolCallID string) (GetAIBridgeInterceptionLineageByToolCallIDRow, error)
+	// Returns only the columns that authorize an interception, so authorizing
+	// its sub-resources does not read the whole row.
+	GetAIBridgeInterceptionOwnersByIDs(ctx context.Context, ids []uuid.UUID) ([]GetAIBridgeInterceptionOwnersByIDsRow, error)
 	GetAIBridgeInterceptions(ctx context.Context) ([]AIBridgeInterception, error)
 	// Returns the most contacted destination hosts for an AI session, ordered by
 	// call count descending and limited to the top @limit_ rows. total_domains is
@@ -387,6 +391,9 @@ type sqlcQuerier interface {
 	// sessions that share one firewall session, and falls back to the maximum
 	// sequence_number for the last interception so the window stays an
 	// index-satisfiable range.
+	//
+	// The authorize filter limits the logs to interceptions the viewer may read.
+	// next_seq still considers every interception, so the windows do not change.
 	GetAIBridgeSessionTopDomains(ctx context.Context, arg GetAIBridgeSessionTopDomainsParams) ([]GetAIBridgeSessionTopDomainsRow, error)
 	GetAIBridgeTokenUsagesByInterceptionID(ctx context.Context, interceptionID uuid.UUID) ([]AIBridgeTokenUsage, error)
 	GetAIBridgeToolUsagesByInterceptionID(ctx context.Context, interceptionID uuid.UUID) ([]AIBridgeToolUsage, error)
@@ -1163,7 +1170,6 @@ type sqlcQuerier interface {
 	GetUserChatDebugLoggingEnabled(ctx context.Context, userID uuid.UUID) (bool, error)
 	GetUserChatOverviewSectionOrder(ctx context.Context, userID uuid.UUID) (string, error)
 	GetUserCodeDiffDisplayMode(ctx context.Context, userID uuid.UUID) (string, error)
-	GetUserCollapseAssistantSteps(ctx context.Context, userID uuid.UUID) (bool, error)
 	GetUserCount(ctx context.Context, includeSystem bool) (int64, error)
 	GetUserDefaultWorkspaceSchedule(ctx context.Context, userID uuid.UUID) (string, error)
 	// Returns the "Everyone" group (id == organization_id) to attribute a user's
@@ -1364,10 +1370,20 @@ type sqlcQuerier interface {
 	// Sets a model's organization price by inserting a new row, which becomes the
 	// latest. A NULL price is unknown, and a row with every price NULL clears the
 	// organization price.
+	// It doesn't check the model or its provider, so request paths must use
+	// InsertActiveAIModelOrgPrice.
 	InsertAIModelOrgPrice(ctx context.Context, arg InsertAIModelOrgPriceParams) (AIModelOrgPrice, error)
 	InsertAIProvider(ctx context.Context, arg InsertAIProviderParams) (AIProvider, error)
 	InsertAIProviderKey(ctx context.Context, arg InsertAIProviderKeyParams) (AIProviderKey, error)
 	InsertAPIKey(ctx context.Context, arg InsertAPIKeyParams) (APIKey, error)
+	// Sets the organization price of an active model in the organization whose
+	// provider is not deleted, as InsertAIModelOrgPrice does. Returns no rows
+	// otherwise. The model and provider rows are locked so that a concurrent
+	// retirement or provider deletion either waits for this insert or is seen by
+	// it. The two rows are locked in no fixed order, so a transaction that writes
+	// both must lock ai_models before ai_providers, or it can deadlock with this
+	// insert.
+	InsertActiveAIModelOrgPrice(ctx context.Context, arg InsertActiveAIModelOrgPriceParams) (AIModelOrgPrice, error)
 	// Copies an agent's current context resources onto a single chat. Pair
 	// with DeleteChatContextResourcesByChatID (clear-then-copy, in a
 	// transaction) to re-pin a chat to its agent's latest snapshot from the
@@ -1548,6 +1564,9 @@ type sqlcQuerier interface {
 	// sessions that share one firewall session, and falls back to the maximum
 	// sequence_number for the last interception so the window stays an
 	// index-satisfiable range.
+	//
+	// The authorize filter limits the logs to interceptions the viewer may read,
+	// as in GetAIBridgeSessionTopDomains.
 	// created_at leads because a session can span several firewall sessions, whose
 	// sequence numbers are independent streams. id breaks remaining ties so the row
 	// that lands on the limit boundary is stable across identical requests.
@@ -1981,7 +2000,6 @@ type sqlcQuerier interface {
 	UpdateUserChatCustomPrompt(ctx context.Context, arg UpdateUserChatCustomPromptParams) (UserConfig, error)
 	UpdateUserChatOverviewSectionOrder(ctx context.Context, arg UpdateUserChatOverviewSectionOrderParams) (string, error)
 	UpdateUserCodeDiffDisplayMode(ctx context.Context, arg UpdateUserCodeDiffDisplayModeParams) (string, error)
-	UpdateUserCollapseAssistantSteps(ctx context.Context, arg UpdateUserCollapseAssistantStepsParams) (bool, error)
 	UpdateUserDefaultWorkspaceSchedule(ctx context.Context, arg UpdateUserDefaultWorkspaceScheduleParams) (UserConfig, error)
 	UpdateUserDeletedByID(ctx context.Context, id uuid.UUID) error
 	UpdateUserEmail(ctx context.Context, arg UpdateUserEmailParams) (User, error)
