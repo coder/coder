@@ -1,5 +1,6 @@
 import type { ChatComputerUseProvider } from "#/api/typesGenerated";
 import { normalizeProvider } from "#/modules/aiModels/helpers";
+import { microsToDollars } from "#/utils/currency";
 import knownModelsGenerated from "./knownModelsGenerated.json";
 import type { KnownModel } from "./types";
 
@@ -88,11 +89,13 @@ export const knownComputerUseModels: readonly {
 }[] = [
 	{ provider: "anthropic", modelIdentifier: "claude-fable-5-1" },
 	{ provider: "anthropic", modelIdentifier: "claude-fable-5" },
+	{ provider: "anthropic", modelIdentifier: "claude-opus-5-6" },
 	{ provider: "anthropic", modelIdentifier: "claude-opus-5-5" },
 	{ provider: "anthropic", modelIdentifier: "claude-opus-5" },
 	{ provider: "anthropic", modelIdentifier: "claude-opus-4-8" },
 	{ provider: "anthropic", modelIdentifier: "claude-opus-4-7" },
 	{ provider: "anthropic", modelIdentifier: "claude-opus-4-6" },
+	{ provider: "anthropic", modelIdentifier: "claude-sonnet-5-6" },
 	{ provider: "anthropic", modelIdentifier: "claude-sonnet-5-5" },
 	{ provider: "anthropic", modelIdentifier: "claude-sonnet-5" },
 	{ provider: "anthropic", modelIdentifier: "claude-sonnet-4-6" },
@@ -178,4 +181,16 @@ export const formatPricePerMillionTokens = (
 	const [whole, decimals = ""] = value.toFixed(4).split(".");
 	const trimmed = decimals.slice(0, 2) + decimals.slice(2).replace(/0+$/, "");
 	return { belowThreshold: false, value: `${whole}.${trimmed}` };
+};
+
+/**
+ * Formats a stored per-million-token price in micro-dollars as `$x`, or
+ * `<$0.0001` when too small to show. A null price is "Not set".
+ */
+export const formatMicrosPerMillionTokens = (micros: number | null): string => {
+	if (micros === null) {
+		return "Not set";
+	}
+	const price = formatPricePerMillionTokens(microsToDollars(micros));
+	return `${price.belowThreshold ? "<$" : "$"}${price.value}`;
 };

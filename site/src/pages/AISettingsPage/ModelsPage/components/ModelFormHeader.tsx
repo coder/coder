@@ -8,6 +8,7 @@ import {
 } from "lucide-react";
 import { Link } from "react-router";
 import type * as TypesGen from "#/api/typesGenerated";
+import { ErrorAlert } from "#/components/Alert/ErrorAlert";
 import { Avatar } from "#/components/Avatar/Avatar";
 import { Badge } from "#/components/Badge/Badge";
 import { Button } from "#/components/Button/Button";
@@ -32,14 +33,22 @@ import { useOrganizationModelsPath } from "../organizationModels";
 export const ModelFormBackLink: React.FC = () => {
 	const modelsPath = useOrganizationModelsPath();
 	return (
-		<Link to={modelsPath} className="-ml-3">
-			<Button variant="subtle" type="button">
+		<Button variant="subtle" asChild className="-ml-3 w-fit">
+			<Link to={modelsPath}>
 				<ArrowLeftIcon />
 				<span>Back to models</span>
-			</Button>
-		</Link>
+			</Link>
+		</Button>
 	);
 };
+
+/** Replaces a model page whose model couldn't be loaded. */
+export const ModelLoadError: React.FC<{ error: unknown }> = ({ error }) => (
+	<div className="flex flex-col items-start gap-4">
+		<ModelFormBackLink />
+		<ErrorAlert error={error} />
+	</div>
+);
 
 export const ModelFormHeader: React.FC<{
 	title: string;

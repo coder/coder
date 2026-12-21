@@ -62,6 +62,7 @@ Not every `-ing` word is a gerund-leading violation.
 The rule targets verb forms (`installing`, `configuring`, `deploying`), not the following:
 
 - Nouns that happen to end in `-ing` and have no verb counterpart in the heading: `String formatting`, `Heading structure`.
+- Pronouns that end in `-thing` (`anything`, `everything`, `nothing`, `something`): `Something's wrong?`, `Nothing happens after you sign in`.
 - Compound nouns where the `-ing` word names a category or feature: `Pricing`, `Billing`, `Logging`, `Monitoring`, `Tracing`, `Networking`.
 - Adjectives derived from verbs that modify the head noun: `Running workspaces`, `Pending invitations`.
 

@@ -1,14 +1,33 @@
 package workspacesdk
 
 import (
+	"context"
 	"io"
 	"math"
+	"net"
 	neturl "net/url"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/require"
+
+	"github.com/coder/coder/v2/testutil"
 )
+
+func TestWritePTYInitDeadline(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		// A connected agent can stop reading before accepting the init frame.
+		conn, agent := net.Pipe()
+		defer conn.Close()
+		defer agent.Close()
+		ctx := testutil.Context(t, testutil.WaitShort)
+		// Bound the test even if the write ignores the setup deadline.
+		require.NoError(t, conn.SetWriteDeadline(time.Now().Add(time.Minute)))
+		require.ErrorIs(t, writePTYInit(ctx, conn, AgentReconnectingPTYInit{}), context.DeadlineExceeded)
+	})
+}
 
 func TestAgentAPIPath(t *testing.T) {
 	t.Parallel()

@@ -1,6 +1,7 @@
 import type { StoryContext } from "@storybook/react-vite";
 import { useQueryClient } from "react-query";
-import { withDefaultFeatures } from "#/api/api";
+import { spyOn } from "storybook/test";
+import { API, withDefaultFeatures } from "#/api/api";
 import { getAuthorizationKey } from "#/api/queries/authCheck";
 import { hasFirstUserKey, meKey } from "#/api/queries/users";
 import type { Entitlements } from "#/api/typesGenerated";
@@ -74,6 +75,25 @@ export const withDashboardProvider = (
 		</DashboardContext.Provider>
 	);
 };
+
+/** Keep the inbox subscription idle for the current story. */
+export function mockInboxWatch() {
+	spyOn(API, "watchInboxNotifications").mockReturnValue({
+		url: "",
+		addEventListener() {},
+		removeEventListener() {},
+		close() {},
+	});
+}
+
+/** Provide an empty inbox for stories that include the navbar. */
+export function mockEmptyInbox() {
+	mockInboxWatch();
+	spyOn(API, "getInboxNotifications").mockResolvedValue({
+		notifications: [],
+		unread_count: 0,
+	});
+}
 
 type MessageEvent = Record<"data", string | ArrayBuffer>;
 type CallbackFn = (ev?: MessageEvent | CloseEvent) => void;

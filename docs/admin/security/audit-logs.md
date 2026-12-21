@@ -35,6 +35,24 @@ Actions: `create`, `delete`
 </tbody>
 </table>
 
+### AIModel
+
+Actions: `create`
+
+<table width="100%">
+<thead><tr><th width="75%">Field</th><th width="25%">Tracked</th></tr></thead>
+<tbody>
+<tr><td><code>created_at</code></td><td>No</td></tr>
+<tr><td><code>display_name</code></td><td>Yes</td></tr>
+<tr><td><code>id</code></td><td>No</td></tr>
+<tr><td><code>model</code></td><td>Yes</td></tr>
+<tr><td><code>organization_id</code></td><td>No</td></tr>
+<tr><td><code>provider_id</code></td><td>Yes</td></tr>
+<tr><td><code>state</code></td><td>Yes</td></tr>
+<tr><td><code>updated_at</code></td><td>No</td></tr>
+</tbody>
+</table>
+
 ### AIProvider
 
 Actions: `create`, `write`, `delete`
@@ -123,6 +141,24 @@ Actions: `login`, `logout`, `register`, `create`, `write`, `delete`
 <tr><td><code>from_login_type</code></td><td>Yes</td></tr>
 <tr><td><code>to_login_type</code></td><td>Yes</td></tr>
 <tr><td><code>user_id</code></td><td>Yes</td></tr>
+</tbody>
+</table>
+
+### AuditableAIModelOrgPrice
+
+Actions: `write`
+
+<table width="100%">
+<thead><tr><th width="75%">Field</th><th width="25%">Tracked</th></tr></thead>
+<tbody>
+<tr><td><code>ai_model_id</code></td><td>No</td></tr>
+<tr><td><code>cache_read_price</code></td><td>Yes</td></tr>
+<tr><td><code>cache_write_price</code></td><td>Yes</td></tr>
+<tr><td><code>input_price</code></td><td>Yes</td></tr>
+<tr><td><code>model</code></td><td>No</td></tr>
+<tr><td><code>organization_id</code></td><td>No</td></tr>
+<tr><td><code>output_price</code></td><td>Yes</td></tr>
+<tr><td><code>provider_name</code></td><td>No</td></tr>
 </tbody>
 </table>
 
@@ -407,6 +443,7 @@ Actions: `create`, `write`, `delete`
 <table width="100%">
 <thead><tr><th width="75%">Field</th><th width="25%">Tracked</th></tr></thead>
 <tbody>
+<tr><td><code>ai_model_id</code></td><td>Yes</td></tr>
 <tr><td><code>ai_provider_id</code></td><td>Yes</td></tr>
 <tr><td><code>compression_threshold</code></td><td>Yes</td></tr>
 <tr><td><code>context_limit</code></td><td>Yes</td></tr>
@@ -947,9 +984,24 @@ Actions: `create`, `write`, `delete`
 </tbody>
 </table>
 
+### WorkspaceAgentPortShare
+
+Actions: `create`, `write`, `delete`
+
+<table width="100%">
+<thead><tr><th width="75%">Field</th><th width="25%">Tracked</th></tr></thead>
+<tbody>
+<tr><td><code>agent_name</code></td><td>Yes</td></tr>
+<tr><td><code>port</code></td><td>Yes</td></tr>
+<tr><td><code>protocol</code></td><td>Yes</td></tr>
+<tr><td><code>share_level</code></td><td>Yes</td></tr>
+<tr><td><code>workspace_id</code></td><td>No</td></tr>
+</tbody>
+</table>
+
 ### WorkspaceBuild
 
-Actions: `start`, `stop`
+Actions: `start`, `stop`, `cancel`
 
 <table width="100%">
 <thead><tr><th width="75%">Field</th><th width="25%">Tracked</th></tr></thead>
@@ -1041,6 +1093,8 @@ You can filter audit logs by the following parameters:
   or user. For more resource types, refer to the
   [CoderSDK package documentation](https://pkg.go.dev/github.com/coder/coder/v2/codersdk#ResourceType).
 - `resource_id` - The ID of the resource.
+  For port shares (`resource_type:workspace_agent_port_share`), use the workspace ID.
+  For build cancellations (`resource_type:workspace_build action:cancel`), use the build ID.
 - `resource_target` - The name of the resource. Can be used instead of
   `resource_id`.
 - `action`- The action applied to a resource, such as `create` or `delete`.

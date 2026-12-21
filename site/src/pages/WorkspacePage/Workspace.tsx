@@ -1,6 +1,6 @@
 import { BlocksIcon, HistoryIcon } from "lucide-react";
 import { Toolbar } from "radix-ui";
-import { useId } from "react";
+import { useId, useRef } from "react";
 import type * as TypesGen from "#/api/typesGenerated";
 import { SidebarIconButton } from "#/components/FullPageLayout/Sidebar";
 import { SkipLink } from "#/components/SkipLink/SkipLink";
@@ -87,6 +87,7 @@ export const Workspace: React.FC<WorkspaceProps> = ({
 		}
 	};
 	const sidebarRailId = useId();
+	const sidebarRailRef = useRef<HTMLDivElement>(null);
 	const sidebarPanelId = useId();
 	const isSidebarPanelOpen =
 		sidebarOption.value === "resources" || sidebarOption.value === "history";
@@ -113,7 +114,9 @@ export const Workspace: React.FC<WorkspaceProps> = ({
 	return (
 		<div className="flex flex-col flex-1 min-h-0">
 			{/* Focusing the toolbar moves focus to its current button. */}
-			<SkipLink targetId={sidebarRailId}>Skip to workspace sidebar</SkipLink>
+			<SkipLink targetId={sidebarRailId} targetRef={sidebarRailRef}>
+				Skip to workspace sidebar
+			</SkipLink>
 			<WorkspaceTopbar
 				workspace={workspace}
 				template={template}
@@ -135,6 +138,7 @@ export const Workspace: React.FC<WorkspaceProps> = ({
 			<div className="flex flex-1 min-h-0">
 				<section aria-label="Workspace sidebar" className="flex">
 					<Toolbar.Root
+						ref={sidebarRailRef}
 						id={sidebarRailId}
 						orientation="vertical"
 						aria-label="Sidebar panels"

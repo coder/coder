@@ -1,5 +1,5 @@
 import { cn } from "cn";
-import { Suspense } from "react";
+import { Suspense, useRef } from "react";
 import { Outlet } from "react-router";
 import { Loader } from "#/components/Loader/Loader";
 import { SkipLink } from "#/components/SkipLink/SkipLink";
@@ -12,6 +12,7 @@ import { UpdateCheckNotice } from "./UpdateCheckNotice/UpdateCheckNotice";
 import { useUpdateCheck } from "./useUpdateCheck";
 
 export const DashboardLayout: React.FC = () => {
+	const mainRef = useRef<HTMLElement>(null);
 	const { permissions } = useAuthenticated();
 	const updateCheck = useUpdateCheck(permissions.viewDeploymentConfig);
 	const canViewDeployment = Boolean(permissions.viewDeploymentConfig);
@@ -22,10 +23,13 @@ export const DashboardLayout: React.FC = () => {
 			<AnnouncementBanners />
 
 			<div className="flex flex-col min-h-screen justify-between">
-				<SkipLink targetId="main-content">Skip to main content</SkipLink>
+				<SkipLink targetId="main-content" targetRef={mainRef}>
+					Skip to main content
+				</SkipLink>
 				<Navbar />
 
 				<main
+					ref={mainRef}
 					id="main-content"
 					tabIndex={-1}
 					className={cn(

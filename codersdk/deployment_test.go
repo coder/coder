@@ -91,6 +91,9 @@ func TestDeploymentValues_HighlyConfigurable(t *testing.T) {
 		"DANGEROUS: Allow Site Owners to Access Path Apps": {
 			yaml: true,
 		},
+		"DANGEROUS: Allow Template Admins to Pull Workspace State": {
+			yaml: true,
+		},
 		// Secrets
 		"Trace Honeycomb API Key": {
 			yaml: true,

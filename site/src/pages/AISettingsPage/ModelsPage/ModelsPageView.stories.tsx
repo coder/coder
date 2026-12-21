@@ -19,6 +19,13 @@ import {
 	MockDisabledProviderState,
 	MockModelAIProviders,
 	MockOpenAIProviderState,
+	mockAIModelConfigurationName,
+	mockAIModelGPT5,
+	mockAIModelNoDisplayName,
+	mockAIModelNoGateway,
+	mockAIModelProviderDeleted,
+	mockAIModelProviderDisabled,
+	mockAIModelTwoAgentConfigs,
 	mockBedrockClaude,
 	mockClaude,
 	mockDisabledModel,
@@ -66,6 +73,8 @@ const meta: Meta<typeof ModelsPageView> = {
 			mockGPT5,
 			mockSecondOrganizationClaude,
 		],
+		isAdminView: false,
+		aiModels: [],
 		providerStates: [
 			MockOpenAIProviderState,
 			MockAnthropicProviderStateInTwoOrganizations,
@@ -140,13 +149,10 @@ export const WithoutOrganizations: Story = {
 };
 
 export const CreateOnlyUserCanAdd: Story = {
-	parameters: {
-		// TODO: This story fails when pixel runs its play function. Fix it and remove the exclude.
-		pixel: { exclude: true },
-	},
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 		await userEvent.click(canvas.getByRole("button", { name: /add model/i }));
+		await within(document.body).findByRole("menu");
 	},
 };
 
@@ -233,5 +239,38 @@ const manyModels: ChatModel[] = Array.from({ length: 23 }, (_, i) => ({
 export const Paginated: Story = {
 	args: {
 		models: manyModels,
+	},
+};
+
+export const AdminView: Story = {
+	args: {
+		isAdminView: true,
+		models: [],
+		aiModels: [
+			mockAIModelGPT5,
+			mockAIModelProviderDeleted,
+			mockAIModelProviderDisabled,
+			mockAIModelNoGateway,
+			mockAIModelNoDisplayName,
+			mockAIModelConfigurationName,
+			mockAIModelTwoAgentConfigs,
+		],
+	},
+};
+
+export const AdminEmpty: Story = {
+	args: {
+		isAdminView: true,
+		models: [],
+		aiModels: [],
+	},
+};
+
+export const AdminNoMatchingModels: Story = {
+	args: {
+		isAdminView: true,
+		models: [],
+		aiModels: [mockAIModelGPT5, mockAIModelNoGateway],
+		filter: filterFor("no-such-model"),
 	},
 };

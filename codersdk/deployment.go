@@ -1486,6 +1486,7 @@ type DangerousConfig struct {
 	AllowPathAppSharing         serpent.Bool `json:"allow_path_app_sharing" typescript:",notnull"`
 	AllowPathAppSiteOwnerAccess serpent.Bool `json:"allow_path_app_site_owner_access" typescript:",notnull"`
 	AllowAllCors                serpent.Bool `json:"allow_all_cors" typescript:",notnull"`
+	AllowTemplateAdminStatePull serpent.Bool `json:"allow_template_admin_state_pull" typescript:",notnull"`
 }
 
 type UserQuietHoursScheduleConfig struct {
@@ -2238,6 +2239,16 @@ communicating directly.`,
 		Default:     "false",
 		Group:       &deploymentGroupAIGateway,
 		YAML:        "disable_content_recording",
+	}
+	aiGatewayAllowAnyScope := serpent.Option{
+		Name:        "AI Gateway Allow Any Scope",
+		Description: "Let API keys without the coder:all, user:* or user:read_personal scope use AI Gateway. Keys with the coder:application_connect scope are still rejected. Use this only while replacing keys that are rejected.",
+		Flag:        "ai-gateway-allow-any-scope",
+		Env:         "CODER_AI_GATEWAY_ALLOW_ANY_SCOPE",
+		Value:       &c.AI.BridgeConfig.AllowAnyScope,
+		Default:     "false",
+		Group:       &deploymentGroupAIGateway,
+		YAML:        "allow_any_scope",
 	}
 	aiGatewayAPIDumpDir := serpent.Option{
 		Name:        "AI Gateway API Dump Directory",
@@ -3678,6 +3689,19 @@ communicating directly.`,
 			Value: &c.Dangerous.AllowPathAppSiteOwnerAccess,
 			Group: &deploymentGroupDangerous,
 		},
+		{
+			Name: "DANGEROUS: Allow Template Admins to Pull Workspace State",
+			Description: "Allow anyone who can update a template to download the Terraform state of every workspace built from it, " +
+				"even when they cannot connect to those workspaces. Terraform state can hold credentials for the workspace and for its owner. " +
+				"This is DISABLED by default: only users who can connect to a workspace and update its template can download its state. " +
+				"The default restricts the download only. Template code runs with the state and the owner's credentials during a build, " +
+				"so anyone who can update a template can still reach them that way.",
+			Flag: "dangerous-allow-template-admin-state-pull",
+			Env:  "CODER_DANGEROUS_ALLOW_TEMPLATE_ADMIN_STATE_PULL",
+
+			Value: &c.Dangerous.AllowTemplateAdminStatePull,
+			Group: &deploymentGroupDangerous,
+		},
 		// Misc. settings
 		{
 			Name:        "Experiments",
@@ -4867,6 +4891,7 @@ Write out the current server config as YAML to stdout.`,
 		aiGatewayStructuredLogging,
 		aiGatewayStructuredLoggingSource,
 		aiGatewayDisableContentRecording,
+		aiGatewayAllowAnyScope,
 		{
 			Name: "AI Bridge Send Actor Headers",
 			Description: "Deprecated: use --ai-gateway-send-actor-headers or CODER_AI_GATEWAY_SEND_ACTOR_HEADERS instead. Once enabled, extra headers will be added to upstream requests to identify the user (actor) making requests to AI Bridge. " +
@@ -5263,6 +5288,10 @@ type AIBridgeConfig struct {
 	// still recorded, so cost controls, budget enforcement and spend reporting are
 	// unaffected.
 	DisableContentRecording serpent.Bool `json:"disable_content_recording" typescript:",notnull"`
+	// Lets API keys without the coder:all, user:* or user:read_personal scope
+	// use AI Gateway. Keys with the coder:application_connect scope are still
+	// rejected.
+	AllowAnyScope serpent.Bool `json:"allow_any_scope" typescript:",notnull"`
 }
 
 // EmitsStructuredLogs reports whether source should emit AI Gateway
