@@ -1017,6 +1017,29 @@ describe("CreateWorkspacePage", () => {
 		});
 	});
 
+	it("selects a preset with the keyboard", async () => {
+		const user = userEvent.setup();
+		vi.spyOn(API, "getTemplateVersionPresets").mockResolvedValue([
+			mockGpuPreset,
+		]);
+		const { mockPublisher } = await renderPageWithSocket();
+		await expectSocketHandshake({
+			mockPublisher,
+			parameters: [MockDropdownParameter],
+		});
+		await waitForLoaderToBeRemoved();
+
+		const picker = screen.getByRole("button", { name: "None" });
+		picker.focus();
+		await user.keyboard("{Enter}");
+		expect(
+			await screen.findByRole("listbox", { name: "Presets" }),
+		).toHaveFocus();
+		await user.keyboard("{ArrowDown}{Enter}");
+
+		await waitFor(() => expect(picker).toHaveTextContent(mockGpuPreset.Name));
+	});
+
 	describe("URL Presets", () => {
 		const parameters = [MockDropdownParameter];
 		it("resolves a preset from the URL and selects it in the form", async () => {
