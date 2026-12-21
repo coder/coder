@@ -2910,10 +2910,14 @@ export const userCompactionThresholds = () => ({
 	queryFn: () => API.experimental.getUserChatCompactionThresholds(),
 });
 
-type UpdateThresholdArgs = { modelId: string; percent: number | null };
+/** A personal threshold change. A null percentage restores the model default. */
+export type UpdateThresholdArgs = { modelId: string; percent: number | null };
 
-/** A null percentage removes the user's override and follows the model default. */
+/** Keep confirmed changes visible even if the next refresh fails. */
 export const updateUserCompactionThreshold = (queryClient: QueryClient) => ({
+	mutationKey: userCompactionThresholdsKey,
+	// Surface offline failures instead of pausing the save until reconnect.
+	networkMode: "always" as const,
 	mutationFn: async ({ modelId, percent }: UpdateThresholdArgs) => {
 		if (percent === null) {
 			await API.experimental.deleteUserChatCompactionThreshold(modelId);
@@ -2929,7 +2933,6 @@ export const updateUserCompactionThreshold = (queryClient: QueryClient) => ({
 	) => {
 		const queryKey = userCompactionThresholdsKey;
 		await queryClient.cancelQueries({ queryKey });
-		// Keep confirmed writes visible even if the subsequent refetch fails.
 		queryClient.setQueryData<TypesGen.UserChatCompactionThresholds>(
 			queryKey,
 			(current) => {
@@ -2941,9 +2944,16 @@ export const updateUserCompactionThreshold = (queryClient: QueryClient) => ({
 				return { thresholds };
 			},
 		);
-		await queryClient.invalidateQueries({ queryKey });
 	},
 });
+
+/** Call after each save settles. Skip the refresh while another save is pending. */
+export const refreshUserCompactionThresholds = (client: QueryClient) => {
+	const queryKey = userCompactionThresholdsKey;
+	if (!client.isMutating({ mutationKey: queryKey })) {
+		void client.invalidateQueries({ queryKey }, { cancelRefetch: false });
+	}
+};
 
 const chatModelsKey = [...chatConfigKey, "models"] as const;
 

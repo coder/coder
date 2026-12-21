@@ -1,5 +1,5 @@
 import { renderHook, waitFor } from "@testing-library/react";
-import { QueryClient, QueryClientProvider } from "react-query";
+import { onlineManager, QueryClient, QueryClientProvider } from "react-query";
 import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { API } from "#/api/api";
 import { organizationChatModelsKey } from "#/api/queries/chats";
@@ -77,7 +77,7 @@ describe("useOrganizationChatModels", () => {
 		expect(getChatModels).toHaveBeenCalledTimes(2);
 	});
 
-	it("stays loading until every organization request settles", async () => {
+	it("stays pending offline and until every organization request settles", async () => {
 		const secondResponse = createDeferred<OrganizationChatModelsResponse>();
 		vi.spyOn(API.experimental, "getChatModels").mockImplementation(
 			async (organizationId) =>
@@ -85,7 +85,14 @@ describe("useOrganizationChatModels", () => {
 					? modelsResponse("organization-1")
 					: secondResponse.promise,
 		);
+		const wasOnline = onlineManager.isOnline();
+		onTestFinished(() => onlineManager.setOnline(wasOnline));
+		onlineManager.setOnline(false);
 		const { result } = renderModels(["organization-1", "organization-2"]);
+		expect(result.current.isLoading).toBe(false);
+		expect(result.current.isPending).toBe(true);
+		expect(result.current.isFetched).toBe(false);
+		onlineManager.setOnline(true);
 
 		await waitFor(() =>
 			expect(result.current.models).toEqual(
@@ -93,9 +100,12 @@ describe("useOrganizationChatModels", () => {
 			),
 		);
 		expect(result.current.isLoading).toBe(true);
+		expect(result.current.isFetched).toBe(false);
 
 		secondResponse.resolve(modelsResponse("organization-2"));
 		await waitFor(() => expect(result.current.isLoading).toBe(false));
+		expect(result.current.isFetched).toBe(true);
+		expect(result.current.isPending).toBe(false);
 		expect(result.current.models).toHaveLength(2);
 	});
 
@@ -151,6 +161,7 @@ describe("useOrganizationChatModels", () => {
 		]);
 		expect(result.current.error).toBeNull();
 		expect(result.current.partialError).not.toBeNull();
+		expect(result.current.isFetched).toBe(true);
 
 		rerender(["cached", "fresh", "missing"]);
 		expect(result.current.providers).toEqual([MockChatModelProviderDescriptor]);

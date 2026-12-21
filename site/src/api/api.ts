@@ -3411,6 +3411,48 @@ class ExperimentalApiMethods {
 		);
 		return response.data;
 	};
+	getChatAutomations = async (
+		organizationId: string,
+		signal?: AbortSignal,
+	): Promise<TypesGen.ChatAutomation[]> => {
+		const response = await this.axios.get<TypesGen.ChatAutomation[]>(
+			`/api/experimental/organizations/${encodeURIComponent(organizationId)}/chats/automations`,
+			{ signal },
+		);
+		return response.data;
+	};
+
+	updateChatAutomation = async (
+		organizationId: string,
+		automationId: string,
+		req: TypesGen.UpdateChatAutomationRequest,
+	): Promise<TypesGen.ChatAutomation> => {
+		const response = await this.axios.patch<TypesGen.ChatAutomation>(
+			`/api/experimental/organizations/${encodeURIComponent(organizationId)}/chats/automations/${encodeURIComponent(automationId)}`,
+			req,
+		);
+		return response.data;
+	};
+
+	runChatAutomation = async (
+		organizationId: string,
+		automationId: string,
+	): Promise<TypesGen.ChatAutomationRunResult> => {
+		const response = await this.axios.post<TypesGen.ChatAutomationRunResult>(
+			`/api/experimental/organizations/${encodeURIComponent(organizationId)}/chats/automations/${encodeURIComponent(automationId)}/runs`,
+		);
+		return response.data;
+	};
+
+	deleteChatAutomation = async (
+		organizationId: string,
+		automationId: string,
+	): Promise<void> => {
+		await this.axios.delete(
+			`/api/experimental/organizations/${encodeURIComponent(organizationId)}/chats/automations/${encodeURIComponent(automationId)}`,
+		);
+	};
+
 	getChatProjects = async (): Promise<TypesGen.ChatProject[]> => {
 		const response = await this.axios.get<TypesGen.ChatProject[]>(
 			"/api/experimental/chats/projects",
