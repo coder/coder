@@ -213,6 +213,7 @@ func TestWithExecerRunsGit(t *testing.T) {
 	git := gitPath(t)
 	commands := execer.recorded()
 	require.Contains(t, commands, git+" rev-parse --show-toplevel")
+	require.Contains(t, commands, git+" -C "+repoDir+" diff --no-ext-diff --no-textconv --full-index --no-color --src-prefix=a/ --dst-prefix=b/ HEAD")
 	require.Contains(t, commands, git+" -C "+repoDir+" ls-files --others --exclude-standard")
 }
 
@@ -1801,17 +1802,28 @@ func TestScanProducesVerifiableBlobDiff(t *testing.T) {
 	repoDir := initTestRepo(t)
 	path := filepath.Join(repoDir, "README.md")
 	gitCmd(t, repoDir, "config", "core.abbrev", "7")
+	gitCmd(t, repoDir, "config", "color.ui", "always")
+	gitCmd(t, repoDir, "config", "diff.noprefix", "true")
+	gitCmd(t, repoDir, "config", "diff.external", "echo external")
 	gitCmd(t, repoDir, "config", "diff.converted.textconv", "echo converted")
-	require.NoError(t, os.WriteFile(filepath.Join(repoDir, ".gitattributes"), []byte("README.md diff=converted\n"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(repoDir, ".gitattributes"), []byte("*.md diff=converted\n"), 0o600))
 	gitCmd(t, repoDir, "add", ".gitattributes")
 	gitCmd(t, repoDir, "commit", "-m", "configure text conversion")
 	require.NoError(t, os.WriteFile(path, []byte("raw new text\n"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(repoDir, "new.md"), []byte("untracked text\n"), 0o600))
+
 	h := agentgit.NewHandler(slogtest.Make(t, nil))
 	h.Subscribe([]string{path})
 	msg := h.Scan(testutil.Context(t, testutil.WaitLong))
 	require.NotNil(t, msg)
 	require.Len(t, msg.Repositories, 1)
 	diff := msg.Repositories[0].UnifiedDiff
-	require.Contains(t, diff, "\n+raw new text\n")
+	require.NotContains(t, diff, "\x1b")
+	require.Contains(t, diff, "diff --git a/README.md b/README.md\n")
 	require.Regexp(t, `(?m)^index [a-f0-9]{40}\.\.[a-f0-9]{40} 100644$`, diff)
+	require.Contains(t, diff, "\n+raw new text\n")
+
+	require.Contains(t, diff, "diff --git a/new.md b/new.md\n")
+	require.Regexp(t, `(?m)^index 0{40}\.\.[a-f0-9]{40}$`, diff)
+	require.Contains(t, diff, "\n+untracked text\n")
 }
