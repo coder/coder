@@ -1797,7 +1797,8 @@ func (c *turnWorkspaceContext) workspaceStartupError(ctx context.Context, agent 
 		return nil
 	}
 
-	scripts, err := c.server.db.GetWorkspaceAgentScriptsByAgentIDs(ctx, []uuid.UUID{agent.ID})
+	//nolint:gocritic // Agent access is authorized before this system-only query.
+	scripts, err := c.server.db.GetWorkspaceAgentScriptsByAgentIDs(dbauthz.AsSystemRestricted(ctx), []uuid.UUID{agent.ID})
 	if err != nil {
 		return xerrors.Errorf("get agent startup scripts: %w", err)
 	}
