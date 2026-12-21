@@ -335,7 +335,11 @@ const ParameterField: React.FC<ParameterFieldProps> = ({
 					</SelectTrigger>
 					<SelectContent>
 						{parameter.options.map((option) => (
-							<SelectItem key={option.value.value} value={option.value.value}>
+							<SelectItem
+								key={option.value.value}
+								value={option.value.value}
+								description={option.description}
+							>
 								{option.name}
 							</SelectItem>
 						))}

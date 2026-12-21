@@ -102,6 +102,13 @@ export const Dropdown: Story = {
 	},
 };
 
+export const DropdownOpen: Story = {
+	args: { ...Dropdown.args, value: "nissa" },
+	play: async ({ canvas, userEvent }) => {
+		await userEvent.click(canvas.getByRole("combobox"));
+	},
+};
+
 export const MultiSelect: Story = {
 	args: {
 		parameter: {
