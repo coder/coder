@@ -733,6 +733,22 @@ func (api *API) deleteUser(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	apiKey := httpmw.APIKey(r)
+	accountDeleter, err := api.Database.GetUserByID(ctx, apiKey.UserID)
+	if err != nil {
+		httpapi.Write(ctx, rw, http.StatusInternalServerError, codersdk.Response{
+			Message: "Unable to determine the details of the actor deleting the account.",
+		})
+		return
+	}
+	if slices.Contains(user.RBACRoles, rbac.RoleOwner().String()) &&
+		!slices.Contains(accountDeleter.RBACRoles, rbac.RoleOwner().String()) {
+		httpapi.Write(ctx, rw, http.StatusForbidden, codersdk.Response{
+			Message: "Only owners can delete an owner.",
+		})
+		return
+	}
+
 	// This query is ONLY done to get the workspace count, so we use a system
 	// context to return ALL workspaces. Not just workspaces the user can view.
 	// nolint:gocritic
@@ -773,16 +789,6 @@ func (api *API) deleteUser(rw http.ResponseWriter, r *http.Request) {
 		httpapi.Write(ctx, rw, http.StatusInternalServerError, codersdk.Response{
 			Message: "Internal error fetching user admins.",
 			Detail:  err.Error(),
-		})
-		return
-	}
-
-	apiKey := httpmw.APIKey(r)
-
-	accountDeleter, err := api.Database.GetUserByID(ctx, apiKey.UserID)
-	if err != nil {
-		httpapi.Write(ctx, rw, http.StatusInternalServerError, codersdk.Response{
-			Message: "Unable to determine the details of the actor deleting the account.",
 		})
 		return
 	}
