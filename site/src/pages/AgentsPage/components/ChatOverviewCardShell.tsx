@@ -3,9 +3,6 @@ import { useId } from "react";
 import { ScrollArea } from "#/components/ScrollArea/ScrollArea";
 import { Skeleton } from "#/components/Skeleton/Skeleton";
 
-const OVERVIEW_CARD_MAX_HEIGHT = "36rem";
-const OVERVIEW_CARD_VIEWPORT_MAX_HEIGHT = "calc(100vh - 6rem)";
-
 // React capture follows the card's portals, which DOM containment misses.
 const pointerDownCards = new WeakMap<PointerEvent, HTMLElement>();
 
@@ -65,12 +62,9 @@ export const ChatOverviewCardShell: React.FC<ChatOverviewCardShellProps> = ({
 			aria-labelledby={headingId}
 			aria-busy={isLoading}
 			className={cn(
-				"flex w-75 flex-col overflow-hidden rounded-lg border border-solid border-border bg-surface-secondary text-sm shadow-md",
+				"flex max-h-[calc(100dvh-6rem)] w-75 flex-col overflow-hidden rounded-lg border border-solid border-border bg-surface-secondary text-sm shadow-md",
 				className,
 			)}
-			style={{
-				maxHeight: `min(${OVERVIEW_CARD_MAX_HEIGHT}, ${OVERVIEW_CARD_VIEWPORT_MAX_HEIGHT})`,
-			}}
 		>
 			<h2 id={headingId} className="sr-only">
 				Overview
