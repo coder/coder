@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/google/go-github/v43/github"
+	"github.com/google/uuid"
 	"github.com/lib/pq"
 	"github.com/stretchr/testify/require"
 	"golang.org/x/oauth2"
@@ -21,6 +22,8 @@ import (
 	"github.com/coder/coder/v2/coderd/database/dbauthz"
 	"github.com/coder/coder/v2/coderd/database/dbgen"
 	"github.com/coder/coder/v2/coderd/database/dbtestutil"
+	"github.com/coder/coder/v2/coderd/notifications"
+	"github.com/coder/coder/v2/coderd/notifications/notificationstest"
 	"github.com/coder/coder/v2/coderd/rbac"
 	"github.com/coder/coder/v2/codersdk"
 	"github.com/coder/coder/v2/testutil"
@@ -99,7 +102,7 @@ func createFirstUserStatus(ctx context.Context, client *codersdk.Client, req cod
 	return 0, err
 }
 
-func requireOneOwner(ctx context.Context, t *testing.T, db database.Store) {
+func requireOneOwner(ctx context.Context, t *testing.T, db database.Store) uuid.UUID {
 	t.Helper()
 	//nolint:gocritic // The test reads all users.
 	owners, err := db.GetUsers(dbauthz.AsSystemRestricted(ctx), database.GetUsersParams{
@@ -107,6 +110,7 @@ func requireOneOwner(ctx context.Context, t *testing.T, db database.Store) {
 	})
 	require.NoError(t, err)
 	require.Len(t, owners, 1)
+	return owners[0].ID
 }
 
 // holdFirstUserSetupLock takes the lock in a transaction of its own and
@@ -234,8 +238,10 @@ func TestFirstUserSetup_ConcurrentOAuth(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
+			notifyEnq := notificationstest.NewFakeEnqueuer()
 			client, db := coderdtest.NewWithDatabase(t, &coderdtest.Options{
-				GithubOAuth2Config: githubSignupConfig(tc.allowSignups),
+				GithubOAuth2Config:    githubSignupConfig(tc.allowSignups),
+				NotificationsEnqueuer: notifyEnq,
 			})
 			ctx := testutil.Context(t, testutil.WaitLong)
 
@@ -268,7 +274,15 @@ func TestFirstUserSetup_ConcurrentOAuth(t *testing.T) {
 			userCount, err := db.GetUserCount(dbauthz.AsSystemRestricted(ctx), false)
 			require.NoError(t, err)
 			require.Equal(t, tc.wantUsers, userCount)
-			requireOneOwner(ctx, t, db)
+			ownerID := requireOneOwner(ctx, t, db)
+
+			// Only the first signup skips notifying the owner, even when
+			// multiple requests initially see an empty deployment.
+			sent := notifyEnq.Sent(notificationstest.WithTemplateID(notifications.TemplateUserAccountCreated))
+			require.Len(t, sent, int(tc.wantUsers)-1)
+			for _, n := range sent {
+				require.Equal(t, ownerID, n.UserID)
+			}
 		})
 	}
 }
