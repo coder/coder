@@ -617,3 +617,28 @@ export const NoLogs: Story = {
 		await userEvent.click(canvas.getByRole("button", { name: "Logs" }));
 	},
 };
+
+export const LogsBeforeLogsLength: Story = {
+	args: NoLogs.args,
+	parameters: {
+		webSocket: [
+			{
+				event: "message",
+				data: JSON.stringify([
+					{
+						id: 1,
+						level: "info",
+						output: "Starting",
+						source_id: M.MockWorkspaceAgentLogSource.id,
+						created_at: fixedLogTimestamp,
+					},
+				]),
+			},
+		],
+	},
+	play: async (context) => {
+		await NoLogs.play?.(context);
+		// Streamed logs arrive before logs_length refreshes.
+		await within(context.canvasElement).findByText("Loading logs");
+	},
+};

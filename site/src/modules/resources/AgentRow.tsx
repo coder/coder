@@ -139,22 +139,19 @@ const isScriptFailed = (script: WorkspaceAgentScript | undefined): boolean =>
 
 type LogsPlaceholderState = "loading" | "empty" | undefined;
 
-/**
- * Picks what an open logs panel shows before any log content: a spinner while
- * expected logs load, or an empty state for an agent that has none. Gated on
- * `showLogs`, not the collapsible's open state, so the spinner does not flash
- * while the panel closes.
- */
+/** Uses `showLogs`, not the panel's open state, so the spinner does not flash while closing. */
 const getLogsPlaceholder = (
 	showLogs: boolean,
+	hasConnectivityIssues: boolean,
+	shouldShowLogsTabs: boolean,
 	hasStartupFeatures: boolean,
 	hasAnyLogs: boolean,
-	hasConnectivityIssues: boolean,
 ): LogsPlaceholderState => {
-	if (!showLogs || hasAnyLogs || hasConnectivityIssues) {
+	if (!showLogs || hasConnectivityIssues || shouldShowLogsTabs) {
 		return undefined;
 	}
-	return hasStartupFeatures ? "loading" : "empty";
+	// Streamed logs can arrive before `logs_length` updates.
+	return hasStartupFeatures || hasAnyLogs ? "loading" : "empty";
 };
 
 const LogsPlaceholder: React.FC<{ state: LogsPlaceholderState }> = ({
@@ -339,9 +336,10 @@ export const AgentRow: React.FC<AgentRowProps> = ({
 	const shouldShowLogsTabs = hasStartupFeatures && hasAnyLogs;
 	const logsPlaceholder = getLogsPlaceholder(
 		showLogs,
+		hasConnectivityIssues,
+		shouldShowLogsTabs,
 		hasStartupFeatures,
 		hasAnyLogs,
-		hasConnectivityIssues,
 	);
 	const logTabsMeasureEnabled = shouldShowLogsTabs && showLogs;
 	const {
