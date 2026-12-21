@@ -14,6 +14,7 @@ import { Button } from "#/components/Button/Button";
 import { FormFields, FormFooter } from "#/components/Form/Form";
 import { FormField } from "#/components/FormField/FormField";
 import { OrganizationAutocomplete } from "#/components/OrganizationAutocomplete/OrganizationAutocomplete";
+import { RetryButton } from "#/components/RetryButton/RetryButton";
 import { SelectField } from "#/components/SelectField/SelectField";
 import {
 	SettingsHeader,
@@ -193,6 +194,7 @@ const CreateUserFormFields: React.FC<CreateUserFormFieldsProps> = ({
 		enabled: showOrganizations,
 	});
 	const orgOptions = permittedOrgsQuery.data ?? emptyOrgs;
+	const showOrgsError = permittedOrgsQuery.isError && !permittedOrgsQuery.data;
 
 	// Clear invalid selections when permission filtering removes the
 	// selected org. Uses the React render-time adjustment pattern.
@@ -223,6 +225,9 @@ const CreateUserFormFields: React.FC<CreateUserFormFieldsProps> = ({
 	const loginTypeOptionId = useId();
 	const organizationField = getFieldHelpers("organization", {
 		backendFieldName: "organization_ids",
+		helperText: permittedOrgsQuery.isPending
+			? "Loading organizations…"
+			: undefined,
 	});
 
 	return (
@@ -250,33 +255,48 @@ const CreateUserFormFields: React.FC<CreateUserFormFieldsProps> = ({
 							<ErrorAlert error={error} />
 						)}
 						<FormFields>
-							{showOrganizations && (
-								<FormField
-									field={organizationField}
-									label="Organization"
-									required
-									control={(controlProps) => (
-										<OrganizationAutocomplete
-											{...controlProps}
-											required
-											triggerClassName={
-												organizationField.error
-													? "border-border-destructive"
-													: undefined
-											}
-											value={selectedOrg}
-											options={orgOptions}
-											onChange={(newValue) => {
-												setSelectedOrg(newValue);
-												void form.setFieldValue(
-													"organization",
-													newValue?.id ?? "",
-												);
-											}}
-										/>
-									)}
-								/>
-							)}
+							{showOrganizations &&
+								(showOrgsError ? (
+									<ErrorAlert
+										error={permittedOrgsQuery.error}
+										showDebugDetail={false}
+										actions={
+											<RetryButton
+												size="sm"
+												variant="outline"
+												isRetrying={permittedOrgsQuery.isFetching}
+												onRetry={() => void permittedOrgsQuery.refetch()}
+											/>
+										}
+									/>
+								) : (
+									<FormField
+										field={organizationField}
+										label="Organization"
+										required
+										control={(controlProps) => (
+											<OrganizationAutocomplete
+												{...controlProps}
+												required
+												disabled={permittedOrgsQuery.isPending}
+												triggerClassName={
+													organizationField.error
+														? "border-border-destructive"
+														: undefined
+												}
+												value={selectedOrg}
+												options={orgOptions}
+												onChange={(newValue) => {
+													setSelectedOrg(newValue);
+													void form.setFieldValue(
+														"organization",
+														newValue?.id ?? "",
+													);
+												}}
+											/>
+										)}
+									/>
+								))}
 
 							<SelectField
 								id="login_type"
