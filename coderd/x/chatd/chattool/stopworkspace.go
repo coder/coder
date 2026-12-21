@@ -10,12 +10,14 @@ import (
 
 	"cdr.dev/slog/v3"
 	"github.com/coder/coder/v2/coderd/database"
+	"github.com/coder/coder/v2/coderd/database/pubsub"
 	"github.com/coder/coder/v2/coderd/httpapi/httperror"
 	"github.com/coder/coder/v2/codersdk"
 )
 
 // StopWorkspaceOptions configures the stop_workspace tool.
 type StopWorkspaceOptions struct {
+	Pubsub        pubsub.Subscriber
 	OwnerID       uuid.UUID
 	BuildFn       BuildWorkspaceFn
 	WorkspaceMu   *sync.Mutex
@@ -91,7 +93,7 @@ func StopWorkspace(db database.Store, chatID uuid.UUID, options StopWorkspaceOpt
 					return fantasy.NewTextErrorResponse(err.Error()), nil
 				}
 
-				waitErr := waitForBuild(ctx, db, build.ID)
+				waitErr := waitForBuild(ctx, db, options.Pubsub, build.ID)
 				// Re-read after waiting because another transition may
 				// have completed while this tool was blocked.
 				ws, err = db.GetWorkspaceByID(ctx, ws.ID)
@@ -154,7 +156,7 @@ func StopWorkspace(db database.Store, chatID uuid.UUID, options StopWorkspaceOpt
 			if err := publishBuildBinding(ctx, db, chatID, ws.ID, stopBuild.ID, options.OnChatUpdated); err != nil {
 				return fantasy.NewTextErrorResponse(err.Error()), nil
 			}
-			if err := waitForBuild(ctx, db, stopBuild.ID); err != nil {
+			if err := waitForBuild(ctx, db, options.Pubsub, stopBuild.ID); err != nil {
 				return buildToolResponse(newBuildError(
 					xerrors.Errorf("workspace stop build failed: %w", err).Error(),
 					stopBuild.ID,
