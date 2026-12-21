@@ -4439,6 +4439,8 @@ type InsertAIModelOrgPriceParams struct {
 // Sets a model's organization price by inserting a new row, which becomes the
 // latest. A NULL price is unknown, and a row with every price NULL clears the
 // organization price.
+// It doesn't check the model or its provider, so request paths must use
+// InsertActiveAIModelOrgPrice.
 func (q *sqlQuerier) InsertAIModelOrgPrice(ctx context.Context, arg InsertAIModelOrgPriceParams) (AIModelOrgPrice, error) {
 	row := q.db.QueryRowContext(ctx, insertAIModelOrgPrice,
 		arg.AIModelID,
@@ -4447,6 +4449,68 @@ func (q *sqlQuerier) InsertAIModelOrgPrice(ctx context.Context, arg InsertAIMode
 		arg.CacheReadPrice,
 		arg.CacheWritePrice,
 		arg.CreatedBy,
+	)
+	var i AIModelOrgPrice
+	err := row.Scan(
+		&i.ID,
+		&i.AIModelID,
+		&i.InputPrice,
+		&i.OutputPrice,
+		&i.CacheReadPrice,
+		&i.CacheWritePrice,
+		&i.CreatedBy,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const insertActiveAIModelOrgPrice = `-- name: InsertActiveAIModelOrgPrice :one
+INSERT INTO ai_model_org_prices (
+	ai_model_id, input_price, output_price, cache_read_price, cache_write_price, created_by
+)
+SELECT
+	ai_models.id,
+	$1::bigint,
+	$2::bigint,
+	$3::bigint,
+	$4::bigint,
+	$5::uuid
+FROM ai_models
+JOIN ai_providers ON ai_providers.id = ai_models.provider_id
+WHERE ai_models.id = $6::uuid
+	AND ai_models.organization_id = $7::uuid
+	AND ai_models.state = 'active'
+	AND NOT ai_providers.deleted
+FOR SHARE OF ai_models, ai_providers
+RETURNING id, ai_model_id, input_price, output_price, cache_read_price, cache_write_price, created_by, created_at
+`
+
+type InsertActiveAIModelOrgPriceParams struct {
+	InputPrice      sql.NullInt64 `db:"input_price" json:"input_price"`
+	OutputPrice     sql.NullInt64 `db:"output_price" json:"output_price"`
+	CacheReadPrice  sql.NullInt64 `db:"cache_read_price" json:"cache_read_price"`
+	CacheWritePrice sql.NullInt64 `db:"cache_write_price" json:"cache_write_price"`
+	CreatedBy       uuid.NullUUID `db:"created_by" json:"created_by"`
+	AIModelID       uuid.UUID     `db:"ai_model_id" json:"ai_model_id"`
+	OrganizationID  uuid.UUID     `db:"organization_id" json:"organization_id"`
+}
+
+// Sets the organization price of an active model in the organization whose
+// provider is not deleted, as InsertAIModelOrgPrice does. Returns no rows
+// otherwise. The model and provider rows are locked so that a concurrent
+// retirement or provider deletion either waits for this insert or is seen by
+// it. The two rows are locked in no fixed order, so a transaction that writes
+// both must lock ai_models before ai_providers, or it can deadlock with this
+// insert.
+func (q *sqlQuerier) InsertActiveAIModelOrgPrice(ctx context.Context, arg InsertActiveAIModelOrgPriceParams) (AIModelOrgPrice, error) {
+	row := q.db.QueryRowContext(ctx, insertActiveAIModelOrgPrice,
+		arg.InputPrice,
+		arg.OutputPrice,
+		arg.CacheReadPrice,
+		arg.CacheWritePrice,
+		arg.CreatedBy,
+		arg.AIModelID,
+		arg.OrganizationID,
 	)
 	var i AIModelOrgPrice
 	err := row.Scan(
@@ -37485,23 +37549,6 @@ func (q *sqlQuerier) GetUserCodeDiffDisplayMode(ctx context.Context, userID uuid
 	return code_diff_display_mode, err
 }
 
-const getUserCollapseAssistantSteps = `-- name: GetUserCollapseAssistantSteps :one
-SELECT
-	value::boolean as collapse_assistant_steps
-FROM
-	user_configs
-WHERE
-	user_id = $1
-	AND key = 'preference_collapse_assistant_steps'
-`
-
-func (q *sqlQuerier) GetUserCollapseAssistantSteps(ctx context.Context, userID uuid.UUID) (bool, error) {
-	row := q.db.QueryRowContext(ctx, getUserCollapseAssistantSteps, userID)
-	var collapse_assistant_steps bool
-	err := row.Scan(&collapse_assistant_steps)
-	return collapse_assistant_steps, err
-}
-
 const getUserCount = `-- name: GetUserCount :one
 SELECT
 	COUNT(*)
@@ -38227,33 +38274,6 @@ func (q *sqlQuerier) UpdateUserCodeDiffDisplayMode(ctx context.Context, arg Upda
 	var code_diff_display_mode string
 	err := row.Scan(&code_diff_display_mode)
 	return code_diff_display_mode, err
-}
-
-const updateUserCollapseAssistantSteps = `-- name: UpdateUserCollapseAssistantSteps :one
-INSERT INTO
-	user_configs (user_id, key, value)
-VALUES
-	($1, 'preference_collapse_assistant_steps', ($2::boolean)::text)
-ON CONFLICT
-	ON CONSTRAINT user_configs_pkey
-DO UPDATE
-SET
-	value = $2
-WHERE user_configs.user_id = $1
-	AND user_configs.key = 'preference_collapse_assistant_steps'
-RETURNING value::boolean AS collapse_assistant_steps
-`
-
-type UpdateUserCollapseAssistantStepsParams struct {
-	UserID                 uuid.UUID `db:"user_id" json:"user_id"`
-	CollapseAssistantSteps bool      `db:"collapse_assistant_steps" json:"collapse_assistant_steps"`
-}
-
-func (q *sqlQuerier) UpdateUserCollapseAssistantSteps(ctx context.Context, arg UpdateUserCollapseAssistantStepsParams) (bool, error) {
-	row := q.db.QueryRowContext(ctx, updateUserCollapseAssistantSteps, arg.UserID, arg.CollapseAssistantSteps)
-	var collapse_assistant_steps bool
-	err := row.Scan(&collapse_assistant_steps)
-	return collapse_assistant_steps, err
 }
 
 const updateUserDefaultWorkspaceSchedule = `-- name: UpdateUserDefaultWorkspaceSchedule :one

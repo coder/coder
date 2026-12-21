@@ -6042,17 +6042,6 @@ func (q *querier) GetUserCodeDiffDisplayMode(ctx context.Context, userID uuid.UU
 	return q.db.GetUserCodeDiffDisplayMode(ctx, userID)
 }
 
-func (q *querier) GetUserCollapseAssistantSteps(ctx context.Context, userID uuid.UUID) (bool, error) {
-	user, err := q.db.GetUserByID(ctx, userID)
-	if err != nil {
-		return false, err
-	}
-	if err := q.authorizeContext(ctx, policy.ActionReadPersonal, user); err != nil {
-		return false, err
-	}
-	return q.db.GetUserCollapseAssistantSteps(ctx, userID)
-}
-
 func (q *querier) GetUserCount(ctx context.Context, includeSystem bool) (int64, error) {
 	// If you can read every user, then you can read the count of users.
 	if err := q.authorizeContext(ctx, policy.ActionRead, rbac.ResourceUser); err != nil {
@@ -6947,6 +6936,19 @@ func (q *querier) InsertAPIKey(ctx context.Context, arg database.InsertAPIKeyPar
 	return insert(q.log, q.auth,
 		rbac.ResourceApiKey.WithOwner(arg.UserID.String()),
 		q.db.InsertAPIKey)(ctx, arg)
+}
+
+// InsertActiveAIModelOrgPrice changes the price of the model, so it is
+// authorized as an update of the model, as InsertAIModelOrgPrice is.
+func (q *querier) InsertActiveAIModelOrgPrice(ctx context.Context, arg database.InsertActiveAIModelOrgPriceParams) (database.AIModelOrgPrice, error) {
+	model, err := q.db.GetAIModelByID(ctx, arg.AIModelID)
+	if err != nil {
+		return database.AIModelOrgPrice{}, err
+	}
+	if err := q.authorizeContext(ctx, policy.ActionUpdate, model); err != nil {
+		return database.AIModelOrgPrice{}, err
+	}
+	return q.db.InsertActiveAIModelOrgPrice(ctx, arg)
 }
 
 func (q *querier) InsertAgentContextResourcesIntoChat(ctx context.Context, arg database.InsertAgentContextResourcesIntoChatParams) error {
@@ -9442,17 +9444,6 @@ func (q *querier) UpdateUserCodeDiffDisplayMode(ctx context.Context, arg databas
 		return "", err
 	}
 	return q.db.UpdateUserCodeDiffDisplayMode(ctx, arg)
-}
-
-func (q *querier) UpdateUserCollapseAssistantSteps(ctx context.Context, arg database.UpdateUserCollapseAssistantStepsParams) (bool, error) {
-	user, err := q.db.GetUserByID(ctx, arg.UserID)
-	if err != nil {
-		return false, err
-	}
-	if err := q.authorizeContext(ctx, policy.ActionUpdatePersonal, user); err != nil {
-		return false, err
-	}
-	return q.db.UpdateUserCollapseAssistantSteps(ctx, arg)
 }
 
 func (q *querier) UpdateUserDefaultWorkspaceSchedule(ctx context.Context, arg database.UpdateUserDefaultWorkspaceScheduleParams) (database.UserConfig, error) {

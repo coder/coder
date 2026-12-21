@@ -147,7 +147,7 @@ export const UserCompactionThresholdSettings: React.FC<
 		<div className="flex flex-col gap-8">
 			<SectionHeader
 				label="Compaction"
-				description="Choose when to summarize a conversation as a percentage of the model's context window. Set it to 100% to turn off the model's threshold. Organization overrides still apply."
+				description="Automatically summarize a conversation when it reaches this share of the model's context window. Set to 100% to turn off the model's threshold. Organization overrides may still apply."
 			/>
 			<section
 				className="flex flex-col gap-4"
@@ -279,16 +279,17 @@ const CompactionThresholdList: React.FC<CompactionThresholdListProps> = (
 	};
 
 	return (
-		<div className="@container" tabIndex={-1} ref={listRef}>
+		<div tabIndex={-1} ref={listRef}>
+			{/* Keep the non-portaled filter popup outside query containers. */}
 			<ModelsFilter
 				filter={filter}
-				className="w-full min-w-0 self-start @lg:w-auto @lg:min-w-lg @lg:max-w-full"
+				className="w-full min-w-0 self-start sm:w-auto sm:min-w-[min(100%,var(--container-lg))] sm:max-w-full"
 				organizations={filterOrganizations}
 				providerOptions={providerOptions}
 			/>
 			<div
 				aria-hidden
-				className="flex px-px text-xs font-semibold text-content-secondary"
+				className="@container flex px-px text-xs font-semibold text-content-secondary"
 			>
 				<span className="w-46 p-3">Model</span>
 				{filterOrganizations && (
@@ -312,7 +313,7 @@ const CompactionThresholdList: React.FC<CompactionThresholdListProps> = (
 			{matches.length > 0 && (
 				<ul
 					aria-label="Compaction thresholds"
-					className="m-0 list-disc divide-y divide-border rounded-md border border-border p-0 marker:text-transparent"
+					className="@container m-0 list-disc divide-y divide-border rounded-md border border-border p-0 marker:text-transparent"
 				>
 					{pagedItems.map((row) => (
 						<li key={row.model.id}>{props.renderRow(row)}</li>
