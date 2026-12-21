@@ -445,6 +445,97 @@ func TestPathAppSignIn(t *testing.T) {
 	})
 }
 
+// A service worker stays installed in each visitor's browser and handles
+// their later requests to its host, so a visitor admitted only by an app's
+// sharing level is refused one, including from a cached token. Tokens without
+// a sharing level, such as those from an older coderd, are refused too.
+func TestHandleSubdomainServiceWorker(t *testing.T) {
+	t.Parallel()
+
+	const hostnamePattern = "*--apps.test.coder.com"
+	hostnameRegex, err := appurl.CompileHostnamePattern(hostnamePattern)
+	require.NoError(t, err)
+	dashboardURL, err := url.Parse("https://dashboard.test.coder.com")
+	require.NoError(t, err)
+
+	upstream := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, _ *http.Request) {
+		rw.Header().Set("Service-Worker-Allowed", "/")
+		_, _ = rw.Write([]byte("app ok"))
+	}))
+	t.Cleanup(upstream.Close)
+	upstreamURL, err := url.Parse(upstream.URL)
+	require.NoError(t, err)
+
+	appHost := appurl.ApplicationURL{
+		AppSlugOrPort: "app",
+		WorkspaceName: "workspace",
+		Username:      "user",
+	}.String() + "--apps.test.coder.com"
+
+	for _, tc := range []struct {
+		name       string
+		level      codersdk.WorkspaceAppSharingLevel
+		header     string
+		value      string
+		wantStatus int
+	}{
+		{name: "OwnerAllowed", level: codersdk.WorkspaceAppSharingLevelOwner, header: "Service-Worker", value: "script", wantStatus: http.StatusOK},
+		{name: "AuthenticatedRefused", level: codersdk.WorkspaceAppSharingLevelAuthenticated, header: "Service-Worker", value: "script", wantStatus: http.StatusForbidden},
+		{name: "OrganizationRefused", level: codersdk.WorkspaceAppSharingLevelOrganization, header: "Service-Worker", value: "script", wantStatus: http.StatusForbidden},
+		{name: "PublicRefused", level: codersdk.WorkspaceAppSharingLevelPublic, header: "Service-Worker", value: "script", wantStatus: http.StatusForbidden},
+		{name: "FetchDestRefused", level: codersdk.WorkspaceAppSharingLevelPublic, header: "Sec-Fetch-Dest", value: "serviceworker", wantStatus: http.StatusForbidden},
+		{name: "NoLevelRefused", header: "Service-Worker", value: "script", wantStatus: http.StatusForbidden},
+		{name: "SharedPageAllowed", level: codersdk.WorkspaceAppSharingLevelPublic, header: "Sec-Fetch-Dest", value: "document", wantStatus: http.StatusOK},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			// The provider returns the token as if it came from the
+			// request's cookie, so nothing is issued.
+			provider := &fakeSignedTokenProvider{token: &workspaceapps.SignedToken{
+				Request: workspaceapps.Request{
+					AccessMethod:      workspaceapps.AccessMethodSubdomain,
+					BasePath:          "/",
+					UsernameOrID:      "user",
+					WorkspaceNameOrID: "workspace",
+					AppSlugOrPort:     "app",
+				},
+				AppURL:        "http://127.0.0.1",
+				AdmittedLevel: tc.level,
+			}}
+			srv := workspaceapps.NewServer(workspaceapps.ServerOptions{
+				Logger:              testutil.Logger(t),
+				DashboardURL:        dashboardURL,
+				AccessURL:           dashboardURL,
+				Hostname:            hostnamePattern,
+				HostnameRegex:       hostnameRegex,
+				RealIPConfig:        &httpmw.RealIPConfig{},
+				SignedTokenProvider: provider,
+				AgentProvider:       &fakeAgentProvider{upstream: upstreamURL},
+			})
+
+			req := httptest.NewRequest(http.MethodGet, "https://"+appHost+"/sw.js", nil)
+			req.Header.Set(tc.header, tc.value)
+			rec := httptest.NewRecorder()
+			httpmw.ExtractRealIP(srv.RealIPConfig)(srv.HandleSubdomain()(http.NotFoundHandler())).ServeHTTP(rec, req)
+			res := rec.Result()
+			defer res.Body.Close()
+
+			body, _ := io.ReadAll(res.Body)
+			require.Equal(t, tc.wantStatus, res.StatusCode, string(body))
+			require.Zero(t, provider.issueCalls)
+			if tc.wantStatus == http.StatusOK {
+				// A subdomain app may widen a service worker's scope: it
+				// cannot leave the app's own origin.
+				require.Equal(t, "/", res.Header.Get("Service-Worker-Allowed"))
+				// No response can be taken from the HTTP cache as a worker
+				// script for another visitor.
+				require.Contains(t, res.Header.Values("Vary"), "Service-Worker")
+			}
+		})
+	}
+}
+
 // The sign-in host trades a sign-in payload for the app session cookie on
 // the whole wildcard and sends the browser to the app. It refuses payloads
 // for other hosts, replays, non-navigation requests and other payload types.
