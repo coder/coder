@@ -163,20 +163,21 @@ For example, the Azure OpenAI and Google providers reject PDFs, and the Google p
 
 The agent can also attach files to its messages (for example, with the `attach_file` tool).
 After a turn ends, an **Attachments** button at the end of the turn opens a list of the files the agent attached during it.
-The **Attachments** section of the chat's **Summary** tab lists the files the agent attached across the chat.
-In either list, you can download the files, and open PNG, JPEG, GIF, and WebP images and plain text, Markdown, CSV, and JSON files in the chat.
+In that list, you can download the files, and open PNG, JPEG, GIF, and WebP images and plain text, Markdown, CSV, and JSON files in the chat.
+The chat's [overview card](#chat-overview) lists the files attached across the chat.
 
 ### Chat overview
 
 A chat has an overview card.
 The top of the card shows the chat's cost and its workspace.
-Below them, the card lists the uncommitted changes in each repository, the pull requests, the sub-agents, and the attachments.
+The card also lists uncommitted changes by repository, branches and their pull requests, sub-agents, and attachments.
 The cost appears when the deployment has the AI Gateway entitlement and the chat has sent at least one model request.
 The workspace appears when the chat has one, with its status under its name, such as **Running**, **Starting**, or **Stopped**.
 A running workspace reads **Preparing** while its agent connects or runs its startup scripts, and **Unhealthy** when an agent has a problem, such as a lost connection.
 A running workspace shows the time left, such as **Stops in 58m**, when it stops within the hour or its [required stop](../workspaces/workspace-scheduling.md#autostop-requirement) is less than two hours away.
 Select the workspace name to open the workspace in a new tab.
-A repository without uncommitted changes shows zero added and zero deleted lines, and you cannot select it.
+**Repositories** counts lines you added and deleted in the workspace but haven't committed.
+You cannot select a repository when both counts are zero.
 The card lists up to five sub-agents and shows the ones that are not idle first.
 
 To show or hide the card, select **Toggle overview** (the list icon) in the chat top bar.
@@ -193,8 +194,21 @@ Where the card appears depends on the room the chat has:
   To hide the card again, select **Toggle overview**, press <kbd>Esc</kbd>, or select anywhere outside the card.
   Coder doesn't save this choice.
 
-Select a repository or a pull request to open the **Git** tab in the right panel, or select a sub-agent to open its chat.
-A pull request row opens that pull request's diff, and a repository row with uncommitted changes opens those changes.
+The branch section starts collapsed and summarizes pull request status.
+The heading counts all tracked branches, including those without a pull request.
+If the branches span multiple repositories, the heading also counts the repositories, as in **5 branches in 2 repos**.
+Select the heading to show up to three branches.
+Each pull request row shows its review status and the number of lines the pull request adds or deletes.
+The card groups rows by repository only when more than one repository has a pull request.
+If two repositories have the same path on different Git hosts, their labels include the host names.
+To show the remaining branches, select the button that counts them, such as **Show 2 more**.
+
+Select a branch or pull request to open its diff in the **Git** tab in the right panel.
+If the pull request has a link, select **View PR** in the **Git** tab to open it in a new browser tab.
+To open a linked GitHub pull request in a new tab, hold <kbd>Cmd</kbd> on macOS or <kbd>Ctrl</kbd> on other systems and select its row.
+The row's context menu has **Open pull request** and **Copy link**.
+Select a repository with uncommitted changes to open those changes in **Git**.
+Select a sub-agent to open its chat.
 What the card does when a row opens the right panel depends on where the card is:
 
 - A card beside the conversation stays if the chat still has room for it.

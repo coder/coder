@@ -4,9 +4,10 @@ import {
 	MockChatModel,
 	MockChatModelProviderDescriptor,
 	MockCompactionChatModel,
+	MockCompactionOverrides,
 } from "#/testHelpers/chatModels";
 import {
-	bindingCompactionTriggerPoint,
+	bindingCompactionTrigger,
 	bindingCompactionTriggerSource,
 	compactionOverrideWindowPercent,
 	compactionPointAsPercent,
@@ -16,7 +17,6 @@ import {
 	type OrganizationCompactionTrigger,
 	type ResolvedCompactionThreshold,
 	resolveChatCompactionThreshold,
-	resolveCompactionTriggersByOrganization,
 	resolveOrganizationCompactionTrigger,
 } from "./compactionTriggers";
 import { providerInfoByIDFromDescriptors } from "./modelOptions";
@@ -31,11 +31,6 @@ const mockCompactionTrigger: OrganizationCompactionTrigger = {
 	model: MockCompactionChatModel,
 	trigger: { thresholdPercent: 80, contextLimit: 20_000 },
 	pointTokens: 16_000,
-};
-const mockCompactionOverrides: TypesGen.ChatModelOverridesResponse = {
-	overrides: [
-		{ context: "compaction", model_config_id: MockCompactionChatModel.id },
-	],
 };
 const providers = providerInfoByIDFromDescriptors([
 	MockChatModelProviderDescriptor,
@@ -52,7 +47,7 @@ describe("compaction triggers", () => {
 		[{ thresholdPercent: 50, contextLimit: 0 }, undefined],
 		[{ thresholdPercent: 50, contextLimit: -1 }, undefined],
 	])("reports the chat trigger point for %o", (chat, expected) => {
-		expect(bindingCompactionTriggerPoint(chat, undefined)).toBe(expected);
+		expect(bindingCompactionTrigger(chat, undefined).point).toBe(expected);
 	});
 
 	it("converts compaction points to percentages of a known window", () => {
@@ -119,19 +114,20 @@ describe("compaction triggers", () => {
 		expect(bindingCompactionTriggerSource(chat, organization)).toBe(expected);
 	});
 
-	it("reports the token point of whichever trigger binds", () => {
-		const chat = { thresholdPercent: 80, contextLimit: 128_000 };
-
-		expect(bindingCompactionTriggerPoint(chat, mockCompactionTrigger)).toBe(
-			16_000,
-		);
-		expect(
-			bindingCompactionTriggerPoint(
-				{ thresholdPercent: 100, contextLimit: 128_000 },
-				mockCompactionTrigger,
-			),
-		).toBe(16_000);
-	});
+	it.each([80, 100])(
+		"reports the binding override at %i percent",
+		(thresholdPercent) => {
+			expect(
+				bindingCompactionTrigger(
+					{ thresholdPercent, contextLimit: 128_000 },
+					mockCompactionTrigger,
+				),
+			).toEqual({
+				point: 16_000,
+				override: mockCompactionTrigger,
+			});
+		},
+	);
 
 	it("treats a point past a known window as beyond it, but not one at the edge", () => {
 		expect(isCompactionPointBeyondWindow(16_000, 10_000)).toBe(true);
@@ -140,280 +136,161 @@ describe("compaction triggers", () => {
 		expect(isCompactionPointBeyondWindow(16_000, 0)).toBe(false);
 	});
 
-	it("resolves an enabled override at 80% of its window, ignoring its own threshold", () => {
-		expect(
-			resolveOrganizationCompactionTrigger(
-				MockCompactionChatModel.id,
-				[MockCompactionChatModel],
-				providers,
-			),
-		).toEqual(mockCompactionTrigger);
-		expect(
-			resolveOrganizationCompactionTrigger(
-				undefined,
-				[MockCompactionChatModel],
-				providers,
-			),
-		).toBeUndefined();
-		expect(
-			resolveOrganizationCompactionTrigger(
-				MockCompactionChatModel.id,
-				[],
-				providers,
-			),
-		).toBeUndefined();
-		expect(
-			resolveOrganizationCompactionTrigger(
-				MockCompactionChatModel.id,
-				[{ ...MockCompactionChatModel, enabled: false }],
-				providers,
-			),
-		).toBeUndefined();
-		expect(
-			resolveOrganizationCompactionTrigger(
-				MockCompactionChatModel.id,
-				[{ ...MockCompactionChatModel, compression_threshold: 100 }],
-				providers,
-			),
-		).toEqual({
-			...mockCompactionTrigger,
-			model: { ...MockCompactionChatModel, compression_threshold: 100 },
+	describe("resolveOrganizationCompactionTrigger", () => {
+		const { id } = MockCompactionChatModel;
+		const models = [MockCompactionChatModel];
+
+		it("uses 80% of the enabled override's window regardless of its own threshold", () => {
+			const resolve = (
+				modelID: string | undefined,
+				configs: TypesGen.ChatModel[],
+			) => resolveOrganizationCompactionTrigger(modelID, configs, providers);
+
+			expect(resolve(id, models)).toEqual(mockCompactionTrigger);
+			expect(resolve(undefined, models)).toBeUndefined();
+			expect(resolve(id, [])).toBeUndefined();
+			expect(
+				resolve(id, [{ ...MockCompactionChatModel, enabled: false }]),
+			).toBeUndefined();
+
+			const mockThresholdDisabledModel = {
+				...MockCompactionChatModel,
+				compression_threshold: 100,
+			};
+			expect(resolve(id, [mockThresholdDisabledModel])).toEqual({
+				...mockCompactionTrigger,
+				model: mockThresholdDisabledModel,
+			});
 		});
-	});
 
-	it("ignores an organization override model whose provider is disabled", () => {
-		const disabledProviders = providerInfoByIDFromDescriptors([
-			{ ...MockChatModelProviderDescriptor, enabled: false },
-		]);
-
-		expect(
-			resolveOrganizationCompactionTrigger(
-				MockCompactionChatModel.id,
-				[MockCompactionChatModel],
-				disabledProviders,
-			),
-		).toBeUndefined();
-		expect(
-			resolveOrganizationCompactionTrigger(
-				MockCompactionChatModel.id,
-				[MockCompactionChatModel],
-				disabledProviders,
-				"organization",
-			),
-		).toBeUndefined();
-	});
-
-	it("ignores an override the viewer lacks provider credentials for", () => {
-		const unavailableProviders = providerInfoByIDFromDescriptors([
+		it.each([
 			{
-				...MockChatModelProviderDescriptor,
-				available: false,
-				unavailable_reason: "user_api_key_required",
+				reason: "the provider is disabled",
+				provider: { ...MockChatModelProviderDescriptor, enabled: false },
+				organizationTrigger: undefined,
 			},
-		]);
-
-		expect(
-			resolveOrganizationCompactionTrigger(
-				MockCompactionChatModel.id,
-				[MockCompactionChatModel],
-				unavailableProviders,
-			),
-		).toBeUndefined();
-		expect(
-			resolveOrganizationCompactionTrigger(
-				MockCompactionChatModel.id,
-				[MockCompactionChatModel],
-				unavailableProviders,
-				"organization",
-			),
-		).toEqual(mockCompactionTrigger);
-	});
-
-	describe("resolveCompactionTriggersByOrganization", () => {
-		const organizationID = MockCompactionChatModel.organization_id;
-
-		it("reports an organization whose first overrides load failed", () => {
-			expect(
-				resolveCompactionTriggersByOrganization(
-					[{ organizationID, data: undefined, error }],
-					[MockCompactionChatModel],
-					providers,
-				),
-			).toEqual({
-				triggersByOrganizationID: new Map(),
-				loadErrors: [{ organizationID, error }],
-			});
-		});
-
-		it("keeps cached overrides without reporting a failed refetch", () => {
-			expect(
-				resolveCompactionTriggersByOrganization(
-					[{ organizationID, data: mockCompactionOverrides, error }],
-					[MockCompactionChatModel],
-					providers,
-				),
-			).toEqual({
-				triggersByOrganizationID: new Map([
-					[organizationID, mockCompactionTrigger],
-				]),
-				loadErrors: [],
-			});
-		});
-
-		it("reports nothing when the overrides load succeeds", () => {
-			expect(
-				resolveCompactionTriggersByOrganization(
-					[{ organizationID, data: mockCompactionOverrides, error: null }],
-					[MockCompactionChatModel],
-					providers,
-				).loadErrors,
-			).toEqual([]);
-		});
-
-		it("ignores a failed load for an organization without enabled models", () => {
-			expect(
-				resolveCompactionTriggersByOrganization(
-					[{ organizationID, data: undefined, error }],
-					[{ ...MockCompactionChatModel, enabled: false }],
-					providers,
-				).loadErrors,
-			).toEqual([]);
-		});
+			{
+				reason: "the viewer lacks credentials",
+				provider: {
+					...MockChatModelProviderDescriptor,
+					available: false,
+					unavailable_reason: "user_api_key_required",
+				},
+				organizationTrigger: mockCompactionTrigger,
+			},
+		] as const)(
+			"checks viewer and organization scope when $reason",
+			({ provider, organizationTrigger }) => {
+				const byID = providerInfoByIDFromDescriptors([provider]);
+				expect(
+					resolveOrganizationCompactionTrigger(id, models, byID),
+				).toBeUndefined();
+				expect(
+					resolveOrganizationCompactionTrigger(
+						id,
+						models,
+						byID,
+						"organization",
+					),
+				).toEqual(organizationTrigger);
+			},
+		);
 	});
 
 	describe("resolveChatCompactionThreshold", () => {
+		const mockLoadedOverrides = { data: MockCompactionOverrides, error: null };
+		const mockModels = [mockChatModel, MockCompactionChatModel];
+		const bindingOverride = { source: "organization", pointTokens: 16_000 };
+		const defaultThreshold = {
+			percent: 80,
+			source: "model",
+			organizationOverrideNotLoaded: false,
+		} satisfies ResolvedCompactionThreshold;
 		const resolve = (
-			overrides: Parameters<typeof resolveChatCompactionThreshold>[4],
-			{
-				models = [mockChatModel, MockCompactionChatModel],
-				userThresholds,
-			}: {
-				models?: readonly TypesGen.ChatModel[];
-				userThresholds?: readonly TypesGen.UserChatCompactionThreshold[];
-			} = {},
+			models: readonly TypesGen.ChatModel[] | undefined,
+			overrides: Parameters<
+				typeof resolveChatCompactionThreshold
+			>[4] = mockLoadedOverrides,
+			percent?: number,
 		) =>
 			resolveChatCompactionThreshold(
 				mockChatModel.id,
-				userThresholds,
+				percent === undefined
+					? undefined
+					: [{ model_config_id: mockChatModel.id, threshold_percent: percent }],
 				models,
 				providers,
 				overrides,
 			);
 
 		it("returns the organization point when its trigger binds", () => {
-			expect(resolve({ data: mockCompactionOverrides, error: null })).toEqual({
-				source: "organization",
-				pointTokens: 16_000,
-			});
+			expect(resolve(mockModels)).toEqual(bindingOverride);
 		});
 
-		it("keeps the user threshold when the organization point is higher", () => {
+		it.each([
+			[
+				"keeps the user threshold when the organization point is higher",
+				60,
+				128_000,
+				{ percent: 60, source: "user", organizationOverrideNotLoaded: false },
+			],
+			[
+				"reports the binding organization trigger when the chat threshold is disabled",
+				100,
+				160_000,
+				{ source: "organization", pointTokens: 128_000 },
+			],
+		] as const)("%s", (_name, percent, overrideWindow, expected) => {
+			const mockOverrideModel = {
+				...MockCompactionChatModel,
+				context_limit: overrideWindow,
+			};
 			expect(
 				resolve(
-					{ data: mockCompactionOverrides, error: null },
-					{
-						models: [
-							mockChatModel,
-							{ ...MockCompactionChatModel, context_limit: 128_000 },
-						],
-						userThresholds: [
-							{ model_config_id: mockChatModel.id, threshold_percent: 60 },
-						],
-					},
+					[mockChatModel, mockOverrideModel],
+					mockLoadedOverrides,
+					percent,
 				),
-			).toEqual({
-				percent: 60,
-				source: "user",
-				organizationOverrideNotLoaded: false,
-			});
-		});
-
-		it("reports the binding organization trigger when the chat threshold is disabled", () => {
-			expect(
-				resolve(
-					{ data: mockCompactionOverrides, error: null },
-					{
-						models: [
-							mockChatModel,
-							{ ...MockCompactionChatModel, context_limit: 160_000 },
-						],
-						userThresholds: [
-							{ model_config_id: mockChatModel.id, threshold_percent: 100 },
-						],
-					},
-				),
-			).toEqual({
-				source: "organization",
-				pointTokens: 128_000,
-			});
+			).toEqual(expected);
 		});
 
 		it("binds the organization trigger when the chat window is zero", () => {
-			expect(
-				resolve(
-					{ data: mockCompactionOverrides, error: null },
-					{
-						models: [
-							{ ...mockChatModel, context_limit: 0 },
-							MockCompactionChatModel,
-						],
-					},
-				),
-			).toEqual({ source: "organization", pointTokens: 16_000 });
+			const mockUnknownWindow = { ...mockChatModel, context_limit: 0 };
+			expect(resolve([mockUnknownWindow, MockCompactionChatModel])).toEqual(
+				bindingOverride,
+			);
 		});
 
 		it("returns undefined for unknown or unloaded models", () => {
-			expect(
-				resolve(
-					{ data: mockCompactionOverrides, error: null },
-					{ models: [MockCompactionChatModel] },
-				),
-			).toBeUndefined();
-			expect(
-				resolveChatCompactionThreshold(
-					mockChatModel.id,
-					undefined,
-					undefined,
-					providers,
-					{ data: mockCompactionOverrides, error: null },
-				),
-			).toBeUndefined();
+			expect(resolve([MockCompactionChatModel])).toBeUndefined();
+			expect(resolve(undefined)).toBeUndefined();
 		});
 
-		it("flags the chat threshold when the first overrides load failed", () => {
-			expect(resolve({ data: undefined, error })).toEqual({
-				percent: 80,
-				source: "model",
-				organizationOverrideNotLoaded: true,
-			});
-		});
+		it.each([
+			["first load failed", { data: undefined, error }, true],
+			[
+				"loaded without a compaction override",
+				{ data: { overrides: [] }, error: null },
+				false,
+			],
+			["first load pending", { data: undefined, error: null }, false],
+		] as const)(
+			"reports the model threshold: %s",
+			(_state, overrides, organizationOverrideNotLoaded) => {
+				expect(resolve(mockModels, overrides)).toEqual({
+					...defaultThreshold,
+					organizationOverrideNotLoaded,
+				});
+			},
+		);
 
 		it("does not flag a failed refetch with cached overrides", () => {
-			expect(resolve({ data: { overrides: [] }, error })).toEqual({
-				percent: 80,
-				source: "model",
-				organizationOverrideNotLoaded: false,
-			});
-			expect(resolve({ data: mockCompactionOverrides, error })).toEqual({
-				source: "organization",
-				pointTokens: 16_000,
-			});
-		});
-
-		it("does not flag loaded overrides without a compaction override", () => {
-			expect(resolve({ data: { overrides: [] }, error: null })).toEqual({
-				percent: 80,
-				source: "model",
-				organizationOverrideNotLoaded: false,
-			});
-		});
-
-		it("does not flag a pending overrides load", () => {
-			expect(resolve({ data: undefined, error: null })).toEqual({
-				percent: 80,
-				source: "model",
-				organizationOverrideNotLoaded: false,
-			});
+			expect(resolve(mockModels, { data: { overrides: [] }, error })).toEqual(
+				defaultThreshold,
+			);
+			expect(resolve(mockModels, { ...mockLoadedOverrides, error })).toEqual(
+				bindingOverride,
+			);
 		});
 	});
 
@@ -492,7 +369,7 @@ describe("compaction triggers", () => {
 		[
 			{ percent: 100, source: "user", organizationOverrideNotLoaded: true },
 			200_000,
-			"Compaction off (organization override not loaded)",
+			"Couldn’t load your organization’s automatic compaction settings.",
 		],
 	])("labels %o in a %i-token window", (compaction, contextLimit, expected) => {
 		expect(compactionThresholdLabel(compaction, contextLimit)).toBe(expected);

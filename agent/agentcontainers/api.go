@@ -67,6 +67,7 @@ type API struct {
 	logger                      slog.Logger
 	watcher                     watcher.Watcher
 	fs                          afero.Fs
+	envInfo                     usershell.EnvInfoer
 	execer                      agentexec.Execer
 	wsWatcher                   *httpapi.WSWatcher
 	commandEnv                  CommandEnv
@@ -284,6 +285,15 @@ func WithFileSystem(fileSystem afero.Fs) Option {
 	}
 }
 
+// WithEnvInfo sets the EnvInfoer used to resolve user paths.
+func WithEnvInfo(envInfo usershell.EnvInfoer) Option {
+	return func(api *API) {
+		if envInfo != nil {
+			api.envInfo = envInfo
+		}
+	}
+}
+
 // WithProjectDiscovery sets if the API should attempt to discover
 // projects on the filesystem.
 func WithProjectDiscovery(projectDiscovery bool) Option {
@@ -374,6 +384,9 @@ func NewAPI(logger slog.Logger, options ...Option) *API {
 	}
 	if api.fs == nil {
 		api.fs = afero.NewOsFs()
+	}
+	if api.envInfo == nil {
+		api.envInfo = usershell.SystemEnvInfo{}
 	}
 	if api.subAgentClient.Load() == nil {
 		var c SubAgentClient = noopSubAgentClient{}
@@ -486,7 +499,7 @@ func (api *API) discoverDevcontainersInProject(projectPath string) error {
 		Named("project-discovery").
 		With(slog.F("project_path", projectPath))
 
-	globalPatterns, err := ignore.LoadGlobalPatterns(api.fs)
+	globalPatterns, err := ignore.LoadGlobalPatterns(api.fs, api.envInfo)
 	if err != nil {
 		return xerrors.Errorf("read global git ignore patterns: %w", err)
 	}

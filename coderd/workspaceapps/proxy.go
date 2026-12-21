@@ -905,10 +905,13 @@ func (s *Server) workspaceAgentPTY(rw http.ResponseWriter, r *http.Request) {
 	ctx, wsNetConn := WebsocketNetConn(ctx, conn, websocket.MessageBinary)
 	defer wsNetConn.Close() // Also closes conn.
 
-	ctx = s.WSWatcher.Watch(ctx, s.Logger, conn)
-
-	agentConn, release, err := s.AgentProvider.AgentConn(ctx, appToken.AgentID)
+	// Neither agent discovery nor PTY setup reads the WebSocket. A probe
+	// during either phase cannot observe its pong. Give both phases one
+	// deadline and start probing only when Bicopy can read the socket.
+	dialCtx, cancelDial := context.WithTimeout(ctx, ptySetupTimeout)
+	agentConn, release, err := s.AgentProvider.AgentConn(dialCtx, appToken.AgentID)
 	if err != nil {
+		cancelDial()
 		// A 101 response logs the request at debug, so log unreachable agents
 		// at warn here. Use s.Logger: Fields already has agent_id.
 		if unreachable, ok := errors.AsType[*AgentUnreachableError](err); ok {
@@ -930,11 +933,12 @@ func (s *Server) workspaceAgentPTY(rw http.ResponseWriter, r *http.Request) {
 	}
 
 	// #nosec G115 - Safe conversion for terminal height/width which are expected to be within uint16 range (0-65535)
-	ptNetConn, err := agentConn.ReconnectingPTY(ctx, reconnect, uint16(height), uint16(width), r.URL.Query().Get("command"), func(arp *workspacesdk.AgentReconnectingPTYInit) {
+	ptNetConn, err := agentConn.ReconnectingPTY(dialCtx, reconnect, uint16(height), uint16(width), r.URL.Query().Get("command"), func(arp *workspacesdk.AgentReconnectingPTYInit) {
 		arp.Container = container
 		arp.ContainerUser = containerUser
 		arp.BackendType = backendType
 	})
+	cancelDial()
 	if err != nil {
 		log.Debug(ctx, "dial reconnecting pty server in workspace agent", slog.Error(err))
 		_ = conn.Close(websocket.StatusInternalError, httpapi.WebsocketCloseSprintf("dial: %s", err))
@@ -973,6 +977,7 @@ func (s *Server) workspaceAgentPTY(rw http.ResponseWriter, r *http.Request) {
 		_ = conn.Close(workspacesdk.ReconnectingPTYExitedCloseCode, reason)
 	}}
 
+	ctx = s.WSWatcher.Watch(ctx, s.Logger, conn)
 	agentssh.Bicopy(ctx, wsNetConn, ptyConn)
 	log.Debug(ctx, "pty Bicopy finished")
 }
@@ -980,6 +985,9 @@ func (s *Server) workspaceAgentPTY(rw http.ResponseWriter, r *http.Request) {
 // ptyStatusTimeout bounds how long closing a terminal websocket waits on the
 // agent to report whether the session's process exited.
 const ptyStatusTimeout = 5 * time.Second
+
+// ptySetupTimeout matches the cap on app proxy dials.
+const ptySetupTimeout = time.Minute
 
 // ptyEOFConn calls onEOF once when the agent ends the stream, before the read
 // returns.

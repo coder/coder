@@ -6,12 +6,14 @@ import {
 	SquareArrowOutUpRightIcon,
 	TerminalIcon,
 } from "lucide-react";
+import { createPortal } from "react-dom";
 import { Link } from "react-router";
 import type * as TypesGen from "#/api/typesGenerated";
 import { CheckIcon } from "#/components/AnimatedIcons/Check";
 import { CopiedStatus } from "#/components/CopyButton/CopyButton";
 import {
 	DropdownMenuItem,
+	DropdownMenuLabel,
 	DropdownMenuSeparator,
 } from "#/components/DropdownMenu/DropdownMenu";
 import {
@@ -157,6 +159,10 @@ export const UserDropdownContent: React.FC<UserDropdownContentProps> = ({
 				</TooltipTrigger>
 				<TooltipContent side="left">Browse the source code</TooltipContent>
 			</Tooltip>
+			{buildInfo?.deployment_id &&
+				// Screen readers miss a live region inside a menuitem, and a menu
+				// may only contain items, so announce outside the menu.
+				createPortal(<CopiedStatus show={showCopiedSuccess} />, document.body)}
 			{buildInfo?.deployment_id && (
 				<Tooltip>
 					<TooltipTrigger asChild>
@@ -174,7 +180,6 @@ export const UserDropdownContent: React.FC<UserDropdownContentProps> = ({
 							) : (
 								<CopyIcon className="size-icon-xs! ml-auto" />
 							)}
-							<CopiedStatus show={showCopiedSuccess} />
 						</DropdownMenuItem>
 					</TooltipTrigger>
 					<TooltipContent side="left">
@@ -182,9 +187,9 @@ export const UserDropdownContent: React.FC<UserDropdownContentProps> = ({
 					</TooltipContent>
 				</Tooltip>
 			)}
-			<DropdownMenuItem className="text-xs" disabled>
-				<span>&copy; {new Date().getFullYear()} Coder Technologies, Inc.</span>
-			</DropdownMenuItem>
+			<DropdownMenuLabel>
+				&copy; {new Date().getFullYear()} Coder Technologies, Inc.
+			</DropdownMenuLabel>
 		</>
 	);
 };

@@ -1,9 +1,13 @@
+import { composeStories } from "@storybook/react-vite";
 import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 import { renderComponent } from "#/testHelpers/renderHelpers";
 import { WorkspaceTimingsResponse } from "./storybookData";
 import { WorkspaceTimings } from "./WorkspaceTimings";
+import * as stories from "./WorkspaceTimings.stories";
+
+const { Open } = composeStories(stories);
 
 describe("WorkspaceTimings", () => {
 	it("moves keyboard focus onto a script's bar", async () => {
@@ -54,5 +58,19 @@ describe("WorkspaceTimings", () => {
 		expect(
 			within(list).getByRole("listitem", { current: "location" }),
 		).toHaveTextContent(/^start$/);
+	});
+
+	it("collapses the build timeline on click and reopens it with Enter", async () => {
+		const user = userEvent.setup();
+		renderComponent(<Open />);
+
+		const trigger = screen.getByRole("button", { name: "Build timeline" });
+		expect(trigger).toHaveAttribute("aria-expanded", "true");
+
+		await user.click(trigger);
+
+		expect(trigger).toHaveAttribute("aria-expanded", "false");
+		await user.keyboard("{Enter}");
+		expect(trigger).toHaveAttribute("aria-expanded", "true");
 	});
 });
