@@ -6938,6 +6938,19 @@ func (q *querier) InsertAPIKey(ctx context.Context, arg database.InsertAPIKeyPar
 		q.db.InsertAPIKey)(ctx, arg)
 }
 
+// InsertActiveAIModelOrgPrice changes the price of the model, so it is
+// authorized as an update of the model, as InsertAIModelOrgPrice is.
+func (q *querier) InsertActiveAIModelOrgPrice(ctx context.Context, arg database.InsertActiveAIModelOrgPriceParams) (database.AIModelOrgPrice, error) {
+	model, err := q.db.GetAIModelByID(ctx, arg.AIModelID)
+	if err != nil {
+		return database.AIModelOrgPrice{}, err
+	}
+	if err := q.authorizeContext(ctx, policy.ActionUpdate, model); err != nil {
+		return database.AIModelOrgPrice{}, err
+	}
+	return q.db.InsertActiveAIModelOrgPrice(ctx, arg)
+}
+
 func (q *querier) InsertAgentContextResourcesIntoChat(ctx context.Context, arg database.InsertAgentContextResourcesIntoChatParams) error {
 	if err := q.authorizeChatByID(ctx, arg.ChatID, policy.ActionUpdate); err != nil {
 		return err
