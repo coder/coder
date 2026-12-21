@@ -76,11 +76,10 @@ describe("ModelPriceForm", () => {
 		expect(onSave).not.toHaveBeenCalled();
 	});
 
-	it("removes the organization price while editing it", async () => {
+	it("removes the organization price without editing it", async () => {
 		const user = userEvent.setup();
 		const { onSave, onRemove } = renderForm({ orgPrice: mockAIModelOrgPrice });
 
-		await user.clear(screen.getByLabelText("Input"));
 		await user.click(
 			screen.getByRole("button", { name: "Remove organization price" }),
 		);

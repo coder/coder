@@ -13,6 +13,7 @@ import {
 } from "#/components/InputGroup/InputGroup";
 import { Label } from "#/components/Label/Label";
 import { Spinner } from "#/components/Spinner/Spinner";
+import { formatMicrosPerMillionTokens } from "#/modules/aiModels/knownModels/catalog";
 import { dollarsToMicros, MICROS_PER_DOLLAR } from "#/utils/currency";
 import { priceFields } from "../modelPricing";
 
@@ -86,13 +87,18 @@ export type ModelPriceFormProps = {
 	/** The organization's price, or null when it has none. */
 	orgPrice: AIModelTokenPrices | null;
 	/**
-	 * The site-wide price, shown as placeholders while there's no organization
+	 * The site-wide price, shown under each field while there's no organization
 	 * price. It's never copied into the form.
 	 */
 	siteWidePrice: AIModelTokenPrices | null;
 	onSave: (price: AIModelTokenPrices) => void;
 	/** Removes the organization price, so the site-wide price, if any, applies. */
 	onRemove: () => void;
+	/**
+	 * True while a save runs. Pass the saved price as orgPrice before this turns
+	 * false: the form takes its own saved price only while busy, so a price that
+	 * arrives later is treated as another admin's and the edits stay.
+	 */
 	isSaving: boolean;
 	isRemoving: boolean;
 	error: unknown;
@@ -137,7 +143,7 @@ export const ModelPriceForm: React.FC<ModelPriceFormProps> = ({
 						label={label}
 						name={key}
 						value={form.values[key]}
-						placeholder={orgPrice ? undefined : toDollars(siteWidePrice?.[key])}
+						siteWidePrice={orgPrice ? null : (siteWidePrice?.[key] ?? null)}
 						error={form.touched[key] ? form.errors[key] : undefined}
 						disabled={isBusy}
 						onChange={form.handleChange}
@@ -156,8 +162,7 @@ export const ModelPriceForm: React.FC<ModelPriceFormProps> = ({
 			{Boolean(error) && <ErrorAlert error={error} />}
 			<PriceFormActions
 				showEditActions={showEditActions}
-				// Removing is part of editing the price, so it shows with Save and Cancel.
-				showRemove={Boolean(orgPrice) && (showEditActions || isRemoving)}
+				showRemove={Boolean(orgPrice)}
 				canSave={!isBusy && form.isValid && !allBlank}
 				isSaving={isSaving}
 				isRemoving={isRemoving}
@@ -223,7 +228,8 @@ type PriceFieldProps = {
 	label: string;
 	name: keyof AIModelTokenPrices;
 	value: string;
-	placeholder?: string;
+	/** The site-wide price this field would replace, in micro-dollars. */
+	siteWidePrice: number | null;
 	error?: string;
 	disabled: boolean;
 	onChange: React.ChangeEventHandler<HTMLInputElement>;
@@ -236,12 +242,18 @@ const PriceField: React.FC<PriceFieldProps> = ({
 	label,
 	name,
 	value,
-	placeholder,
+	siteWidePrice,
 	error,
 	disabled,
 	onChange,
 	onBlur,
 }) => {
+	// Shown as a hint, not a placeholder, so a blank field doesn't look like it
+	// uses the site-wide price: it's saved as unset and billed at $0.
+	const hint =
+		siteWidePrice === null
+			? "USD per 1M tokens"
+			: `USD per 1M tokens. Site-wide: ${formatMicrosPerMillionTokens(siteWidePrice)}`;
 	const fieldId = `org-price-${name}`;
 	const hintId = error ? `${fieldId}-error` : `${fieldId}-unit`;
 	return (
@@ -255,7 +267,6 @@ const PriceField: React.FC<PriceFieldProps> = ({
 					name={name}
 					inputMode="decimal"
 					value={value}
-					placeholder={placeholder}
 					onChange={onChange}
 					onBlur={onBlur}
 					disabled={disabled}
@@ -270,7 +281,7 @@ const PriceField: React.FC<PriceFieldProps> = ({
 					error ? "text-content-destructive" : "text-content-secondary",
 				)}
 			>
-				{error || "USD per 1M tokens"}
+				{error || hint}
 			</p>
 		</div>
 	);
