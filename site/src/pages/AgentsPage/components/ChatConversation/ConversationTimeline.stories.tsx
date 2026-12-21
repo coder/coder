@@ -1303,6 +1303,13 @@ export const AssistantMessageWithMismatchedExtensionFile: Story = {
 	play: openSingleAttachmentPopover,
 };
 
+export const StandaloneAttachmentDuringTurn: Story = {
+	args: {
+		...AssistantMessageWithMismatchedExtensionFile.args,
+		chatStatus: "running",
+	},
+};
+
 /** Images and file-references coexist without interfering. */
 export const UserMessageWithImagesAndFileRefs: Story = {
 	args: {

@@ -249,8 +249,7 @@ type GetSliceContentOptions = {
 
 /**
  * The blocks and tools a slice renders: its pieces, or the whole row. Files
- * that hideAttachments drops from agent rows are listed under Attachments once
- * their step persists.
+ * hidden from completed agent rows are listed under Attachments.
  */
 export const getSliceContent = (
 	blocks: readonly RenderBlock[],
@@ -379,12 +378,14 @@ export const getTurnPillsByRow = (
 	options: TurnPillOptions,
 ): {
 	attachmentsByRow: ReadonlyMap<string, readonly MessageAttachment[]>;
+	inlineAttachmentRowKeys: ReadonlySet<string>;
 	sourcesByRow: ReadonlyMap<string, SourceLink[]>;
 	completedAtByRow: ReadonlyMap<string, string>;
 	latestCompletedRowKey: string | undefined;
 } => {
 	const turns = splitIntoTurns(rows);
 	const attachmentsByRow = new Map<string, readonly MessageAttachment[]>();
+	const inlineAttachmentRowKeys = new Set<string>();
 	const sourcesByRow = new Map<string, SourceLink[]>();
 	const completedAtByRow = new Map<string, string>();
 	let latestCompletedRowKey: string | undefined;
@@ -396,11 +397,18 @@ export const getTurnPillsByRow = (
 		if (pillRowIndex === -1) {
 			pillRowIndex = turnRows.findLastIndex(isAgentAttachmentOnlyRow);
 		}
+		if (pillRowIndex === -1) {
+			continue;
+		}
 		if (
-			pillRowIndex === -1 ||
-			(turnIndex === turns.length - 1 &&
-				!hasNewestTurnEnded(turnRows, pillRowIndex, options))
+			turnIndex === turns.length - 1 &&
+			!hasNewestTurnEnded(turnRows, pillRowIndex, options)
 		) {
+			for (const row of turnRows) {
+				if (isAgentAttachmentOnlyRow(row)) {
+					inlineAttachmentRowKeys.add(row.key);
+				}
+			}
 			continue;
 		}
 
@@ -424,6 +432,7 @@ export const getTurnPillsByRow = (
 	}
 	return {
 		attachmentsByRow,
+		inlineAttachmentRowKeys,
 		sourcesByRow,
 		completedAtByRow,
 		latestCompletedRowKey,

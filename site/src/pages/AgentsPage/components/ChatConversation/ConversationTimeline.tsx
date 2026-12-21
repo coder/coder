@@ -125,6 +125,7 @@ const ChatMessageItem = memo<{
 	pieceStart?: number;
 	pieceEnd?: number;
 	inWorkingBlock: boolean;
+	hideAttachments: boolean;
 	parsed?: ParsedMessageContent;
 	liveStatus?: LiveStatusModel;
 	// Live blocks and tools are normalized at the live row callsite, so this
@@ -162,6 +163,7 @@ const ChatMessageItem = memo<{
 		pieceStart,
 		pieceEnd,
 		inWorkingBlock,
+		hideAttachments,
 		parsed,
 		liveStatus,
 		liveBlocks = [],
@@ -205,7 +207,7 @@ const ChatMessageItem = memo<{
 					pieceStart === undefined || pieceEnd === undefined
 						? undefined
 						: { start: pieceStart, end: pieceEnd },
-				hideAttachments: !inWorkingBlock,
+				hideAttachments,
 			},
 		);
 
@@ -698,6 +700,8 @@ export const ConversationTimeline = memo<ConversationTimelineProps>(
 				pieceStart: slice.pieceRange?.start,
 				pieceEnd: slice.pieceRange?.end,
 				inWorkingBlock,
+				hideAttachments:
+					!inWorkingBlock && !turnPills.inlineAttachmentRowKeys.has(row.key),
 				...getRowEnvironment(row),
 			};
 			if (row.type === "live") {
@@ -803,6 +807,7 @@ export const ConversationTimeline = memo<ConversationTimelineProps>(
 						const row = renderRows[slice.rowIndex];
 						if (
 							isAgentAttachmentOnlyRow(row) &&
+							!turnPills.inlineAttachmentRowKeys.has(row.key) &&
 							!turnPills.attachmentsByRow.has(row.key)
 						) {
 							return null;
