@@ -46,7 +46,7 @@ export const ProviderRow: React.FC<ProviderRowProps> = ({ provider, link }) => {
 							<span
 								className={cn("min-w-0", disabled && "text-content-secondary")}
 							>
-								<TableRowLink to={link} className="block truncate">
+								<TableRowLink to={link} className="block max-w-full truncate">
 									{displayName}
 								</TableRowLink>
 							</span>

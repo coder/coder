@@ -285,6 +285,7 @@ sql:
           template_ids: TemplateIDs
           project_ids: ProjectIDs
           active_user_ids: ActiveUserIDs
+          interception_ids: InterceptionIDs
           display_app_ssh_helper: DisplayAppSSHHelper
           oauth2_provider_app: OAuth2ProviderApp
           oauth2_provider_app_secret: OAuth2ProviderAppSecret

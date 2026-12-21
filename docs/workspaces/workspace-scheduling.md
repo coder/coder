@@ -79,10 +79,8 @@ Admins can restrict which days of the week your workspace is allowed to autostar
 
 ## Autostop
 
-Use autostop to stop a workspace after a number of hours.
-Autostop won't stop a workspace if you're still using it.
-It will wait for the user to become inactive before checking connections again (1&nbsp;hour by default).
-Template admins can modify this duration with the **activity bump** template setting.
+Use autostop to set how long your workspace runs after it starts.
+Coder calls the scheduled stop time the *autostop deadline*.
 
 > [!NOTE]
 > Autostop must be enabled on the template prior to workspace creation, it is not applied to existing running workspaces.
@@ -91,37 +89,48 @@ Template admins can modify this duration with the **activity bump** template set
 
 ## Activity detection
 
-Workspaces automatically shut down after a period of inactivity.
-The **activity bump** duration can be configured at the template level and is visible in the autostop description for your workspace.
+When Coder detects activity, it can extend your workspace's autostop deadline.
+Your template admin sets the *activity bump* duration (1&nbsp;hour by default).
+Activity can't extend the deadline past a required stop.
 
-### What counts as workspace activity?
+### What counts as workspace activity
 
-A workspace is considered "active" when Coder detects one or more active sessions with your workspace.
-Coder specifically tracks these session types:
+Coder counts the following as activity:
 
-- **VSCode sessions**:
-  Using code-server or VS Code with a remote extension
-- **JetBrains IDE sessions**:
-  Using JetBrains Gateway or remote IDE plugins
-- **Terminal sessions**:
-  Using the web terminal (including reconnecting to the web terminal)
-- **SSH sessions**:
-  Connecting via `coder ssh` or SSH config integration
-- **AI agent task status**:
-  When a coding agent reports "working" status, the workspace deadline is extended
+- Open sessions in VS Code, code-server, JetBrains IDEs, the web terminal, or SSH
+- Traffic through other Coder connections, such as a forwarded port or a workspace app in your browser
+- Reports from a workspace app that it's working or has stopped working
+- Coder Agents chats that run tools in your workspace or upload files to it
 
-Activity is only detected when there is at least one active session.
-An open session will keep your workspace marked as active and prevent automatic shutdown.
+Viewing workspace details, changing workspace settings, and reading build or audit logs don't count as activity.
+Periodic statistics reports from the workspace agent don't count on their own.
 
-The following actions do **not** count as workspace activity:
+When you finish work, close your IDE windows, SSH sessions, and other connections to avoid unexpected cloud costs.
 
-- Viewing workspace details in the dashboard
-- Viewing or editing workspace settings
-- Viewing build logs or audit logs
-- Accessing ports through direct URLs without an active session
-- Background agent statistics reporting (note: AI agent _task status_ reporting is different and does count as activity, see above)
+### Find out why the deadline changed
 
-To avoid unexpected cloud costs, close your connections, this includes IDE windows, SSH sessions, and others, when you finish using your workspace.
+The workspace header can show you when and why the autostop deadline last changed.
+Coder records only the most recent change for each build.
+
+1. Open a running workspace that has an autostop deadline.
+1. If the header shows only the **Schedule** icon, select it to show the stop time.
+1. Hover over or focus **Stop in** or **Required to stop soon**.
+
+The tooltip can tell you who started the build, changed the deadline, turned off autostop, or changed the template schedule.
+If Coder knows when the deadline changed but not why, the tooltip shows only the time of the change.
+If an automatic build set the deadline or Coder has no record of the change, the tooltip doesn't show an explanation.
+
+If activity extended the deadline, the tooltip lists up to three distinct activity names and counts any others.
+For example, the tooltip might say, "VS Code, Cursor, SSH, and 2 more extended this deadline 2&nbsp;minutes ago."
+The list shows what activity last bumped the deadline, not necessarily all open connections.
+Several connections can share one name, such as **SSH**.
+
+- **Open connection** means Coder detected a connection without a named session.
+- **Coder Agents** identifies chat activity in your workspace.
+- **Coder Agents file upload** identifies a file upload from a chat.
+- For app status reports, Coder shows the app's display name or, if it has none, its slug.
+
+In the API, the workspace build's [`deadline_change` field](../reference/api/schemas.md#codersdkworkspacebuilddeadlinechange) describes the last change.
 
 ### Keep a workspace running without a connection
 

@@ -45,6 +45,8 @@ const ModelsPageViewWithFilter: React.FC = () => {
 				mockBedrockClaude,
 				mockSecondOrganizationClaude,
 			]}
+			isAdminView={false}
+			aiModels={[]}
 			providerStates={[
 				MockOpenAIProviderState,
 				MockAnthropicProviderStateInTwoOrganizations,

@@ -41,7 +41,7 @@ export const MCPServerRow: React.FC<MCPServerRowProps> = ({ server, link }) => {
 						)}
 					>
 						{link ? (
-							<TableRowLink to={link} className="block truncate">
+							<TableRowLink to={link} className="block max-w-full truncate">
 								{server.display_name}
 							</TableRowLink>
 						) : (
