@@ -385,7 +385,7 @@ export const getTurnPillsByRow = (
 } => {
 	const turns = splitIntoTurns(rows);
 	const attachmentsByRow = new Map<string, readonly MessageAttachment[]>();
-	const inlineAttachmentRowKeys = new Set<string>();
+	let inlineAttachmentRowKeys: string[] = [];
 	const sourcesByRow = new Map<string, SourceLink[]>();
 	const completedAtByRow = new Map<string, string>();
 	let latestCompletedRowKey: string | undefined;
@@ -404,11 +404,9 @@ export const getTurnPillsByRow = (
 			turnIndex === turns.length - 1 &&
 			!hasNewestTurnEnded(turnRows, pillRowIndex, options)
 		) {
-			for (const row of turnRows) {
-				if (isAgentAttachmentOnlyRow(row)) {
-					inlineAttachmentRowKeys.add(row.key);
-				}
-			}
+			inlineAttachmentRowKeys = turnRows
+				.filter(isAgentAttachmentOnlyRow)
+				.map((row) => row.key);
 			continue;
 		}
 
@@ -432,7 +430,7 @@ export const getTurnPillsByRow = (
 	}
 	return {
 		attachmentsByRow,
-		inlineAttachmentRowKeys,
+		inlineAttachmentRowKeys: new Set(inlineAttachmentRowKeys),
 		sourcesByRow,
 		completedAtByRow,
 		latestCompletedRowKey,

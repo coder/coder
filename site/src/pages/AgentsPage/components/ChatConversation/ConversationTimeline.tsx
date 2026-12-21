@@ -361,6 +361,11 @@ const ChatMessageItem = memo<{
 
 type TurnPills = ReturnType<typeof getTurnPillsByRow>;
 
+const shouldHideAttachmentRow = (row: TimelineRow, turnPills: TurnPills) =>
+	isAgentAttachmentOnlyRow(row) &&
+	!turnPills.inlineAttachmentRowKeys.has(row.key) &&
+	!turnPills.attachmentsByRow.has(row.key);
+
 /**
  * Rows without sources or a timestamp get no footer, so the memoized row keeps
  * stable props and skips re-rendering on each streamed chunk.
@@ -805,11 +810,7 @@ export const ConversationTimeline = memo<ConversationTimelineProps>(
 
 						const { slice } = item;
 						const row = renderRows[slice.rowIndex];
-						if (
-							isAgentAttachmentOnlyRow(row) &&
-							!turnPills.inlineAttachmentRowKeys.has(row.key) &&
-							!turnPills.attachmentsByRow.has(row.key)
-						) {
+						if (shouldHideAttachmentRow(row, turnPills)) {
 							return null;
 						}
 						return (
