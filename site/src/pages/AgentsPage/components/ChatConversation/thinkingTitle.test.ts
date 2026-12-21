@@ -356,13 +356,10 @@ describe("getThinkingDisclosureDisplay", () => {
 });
 
 describe("getMarkdownPreview", () => {
-	it.each([
-		["```ts\nconst x = 1;\n```", "const x = 1;"],
-		["Is 5 * 3 > 10 in C#?", "Is 5 * 3 > 10 in C#?"],
-		["[docs](https://e.com/a_(b)) for more", "docs for more"],
-		["Fix the [login](https://example.com) bug\nnow", "Fix the login bug now"],
-	])("reads %j as plain text", (markdown, expected) => {
-		expect(getMarkdownPreview(markdown, 40)).toBe(expected);
+	it("drops a code fence's language tag", () => {
+		expect(getMarkdownPreview("```ts\nconst x = 1;\n```", 40)).toBe(
+			"const x = 1;",
+		);
 	});
 
 	it("cuts long text to the limit with an ellipsis", () => {

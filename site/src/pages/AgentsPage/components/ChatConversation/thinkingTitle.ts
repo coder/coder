@@ -295,7 +295,7 @@ const isHeadingInProgress = (text: string): boolean =>
 
 /**
  * Returns the plain text of the start of `markdown`, at most `maxGraphemes`
- * long and ending in an ellipsis when cut. Only the start of the source is
+ * graphemes plus an ellipsis when cut. Only the start of the source is
  * parsed, so the cost does not grow with the message.
  */
 export const getMarkdownPreview = (
