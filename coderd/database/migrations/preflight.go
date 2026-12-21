@@ -66,27 +66,32 @@ func Preflight(ctx context.Context, logger slog.Logger, db *sql.DB) (PreflightCh
 	// Each read runs in its own short transaction, so the check holds a table
 	// lock only while one query runs. A query that waits for a lock held by a
 	// migration fails after lock_timeout instead of waiting for it to end.
-	tx, err := readOnlyTx(ctx, db)
+	var (
+		held, dirty bool
+		version     int
+	)
+	err := inReadOnlyTx(ctx, db, func(tx *sql.Tx) error {
+		var err error
+		held, err = migrationLockHeld(ctx, tx)
+		if err != nil {
+			return xerrors.Errorf("check migration lock: %w", err)
+		}
+		if held {
+			return nil
+		}
+		version, dirty, err = scanVersion(tx.QueryRowContext(ctx, versionQuery))
+		if err != nil {
+			return xerrors.Errorf("read schema version: %w", err)
+		}
+		return nil
+	})
 	if err != nil {
 		return check, err
-	}
-	defer func() { _ = tx.Rollback() }()
-
-	held, err := migrationLockHeld(ctx, tx)
-	if err != nil {
-		return check, xerrors.Errorf("check migration lock: %w", err)
 	}
 	if held {
 		check.Conditions.MigrationLockHeld = true
 		return check, nil
 	}
-
-	version, dirty, err := scanVersion(tx.QueryRowContext(ctx, versionQuery))
-	if err != nil {
-		return check, xerrors.Errorf("read schema version: %w", err)
-	}
-	// Release the lock on schema_migrations before the table lookups.
-	_ = tx.Rollback()
 	check.FromVersion = version
 	if dirty {
 		check.Dirty = true
@@ -197,18 +202,25 @@ func (r PreflightCheck) Render(w io.Writer) error {
 	return err
 }
 
-// readOnlyTx starts a read-only transaction in which a query gives up waiting
-// for a lock after 1s and runs for at most 5s. The limits end with it.
-func readOnlyTx(ctx context.Context, db *sql.DB) (*sql.Tx, error) {
+// inReadOnlyTx runs function in a read-only transaction in which a query
+// gives up waiting for a lock after 1s and runs for at most 5s.
+func inReadOnlyTx(ctx context.Context, db *sql.DB, function func(tx *sql.Tx) error) (err error) {
 	tx, err := db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
-		return nil, xerrors.Errorf("begin transaction: %w", err)
+		return xerrors.Errorf("begin transaction: %w", err)
 	}
+	defer func() {
+		// Nothing is written, so a rollback ends the transaction. A commit would
+		// fail after a handled error, such as a missing table.
+		rerr := tx.Rollback()
+		if err == nil && rerr != nil && !errors.Is(rerr, sql.ErrTxDone) {
+			err = xerrors.Errorf("rollback: %w", rerr)
+		}
+	}()
 	if _, err := tx.ExecContext(ctx, `SET LOCAL lock_timeout = '1s'; SET LOCAL statement_timeout = '5s'`); err != nil {
-		_ = tx.Rollback()
-		return nil, xerrors.Errorf("set transaction limits: %w", err)
+		return xerrors.Errorf("set transaction limits: %w", err)
 	}
-	return tx, nil
+	return function(tx)
 }
 
 // migrationLockHeld reports whether a session holds the migration advisory
@@ -231,15 +243,11 @@ func migrationLockHeld(ctx context.Context, tx *sql.Tx) (bool, error) {
 // tableSize returns the total size and the row estimate of table, or -1 for
 // both when the table doesn't exist or the lookup fails. It logs why.
 func tableSize(ctx context.Context, logger slog.Logger, db *sql.DB, table string) (size int64, rows int64) {
-	tx, err := readOnlyTx(ctx, db)
-	if err != nil {
-		logger.Warn(ctx, "cannot read table size", slog.F("table", table), slog.Error(err))
-		return -1, -1
-	}
-	defer func() { _ = tx.Rollback() }()
-	err = tx.QueryRowContext(ctx, `
-		SELECT pg_total_relation_size(oid), reltuples::bigint
-		FROM pg_class WHERE oid = to_regclass(quote_ident($1))`, table).Scan(&size, &rows)
+	err := inReadOnlyTx(ctx, db, func(tx *sql.Tx) error {
+		return tx.QueryRowContext(ctx, `
+			SELECT pg_total_relation_size(oid), reltuples::bigint
+			FROM pg_class WHERE oid = to_regclass(quote_ident($1))`, table).Scan(&size, &rows)
+	})
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
 		logger.Warn(ctx, "table does not exist", slog.F("table", table))
@@ -255,34 +263,31 @@ func tableSize(ctx context.Context, logger slog.Logger, db *sql.DB, table string
 // replicas, using replicasync's 15 second liveness window. Workspace proxies
 // aren't primary replicas. primary is read through to_jsonb because it
 // doesn't exist before migration 142.
-func connectedVersions(ctx context.Context, db *sql.DB) ([]string, error) {
-	tx, err := readOnlyTx(ctx, db)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = tx.Rollback() }()
-	rows, err := tx.QueryContext(ctx, `
-		SELECT DISTINCT version FROM replicas
-		WHERE stopped_at IS NULL AND updated_at > now() - interval '15 seconds'
-			AND coalesce((to_jsonb(replicas) ->> 'primary')::boolean, true)
-		ORDER BY version`)
+func connectedVersions(ctx context.Context, db *sql.DB) (versions []string, err error) {
+	err = inReadOnlyTx(ctx, db, func(tx *sql.Tx) error {
+		rows, err := tx.QueryContext(ctx, `
+			SELECT DISTINCT version FROM replicas
+			WHERE stopped_at IS NULL AND updated_at > now() - interval '15 seconds'
+				AND coalesce((to_jsonb(replicas) ->> 'primary')::boolean, true)
+			ORDER BY version`)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var version string
+			if err := rows.Scan(&version); err != nil {
+				return err
+			}
+			versions = append(versions, version)
+		}
+		return rows.Err()
+	})
 	if isUndefinedTable(err) {
 		// The database is older than the replicas table.
 		return nil, nil
 	}
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var versions []string
-	for rows.Next() {
-		var version string
-		if err := rows.Scan(&version); err != nil {
-			return nil, err
-		}
-		versions = append(versions, version)
-	}
-	return versions, rows.Err()
+	return versions, err
 }
 
 // tableNames maps the name of a table during the upgrade to its name before
