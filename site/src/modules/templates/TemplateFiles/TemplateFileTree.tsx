@@ -78,7 +78,6 @@ export const TemplateFileTree: React.FC<TemplateFilesTreeProps> = ({
 			isFolder(content) &&
 			Object.keys(content).length === 1 &&
 			isFolder(Object.values(content)[0]);
-		const isHiddenFile = currentPath.startsWith(".");
 
 		if (shouldGroupFolder) {
 			const firstChildFileName = Object.keys(content)[0];
@@ -92,20 +91,18 @@ export const TemplateFileTree: React.FC<TemplateFilesTreeProps> = ({
 			);
 		}
 
-		const labelContent = Label ? (
-			<Label
-				path={currentPath}
-				label={label}
-				filename={filename}
-				isFolder={isFolder(content)}
-			/>
-		) : (
-			label
-		);
-
 		const nodeProps = {
-			label: labelContent,
-			isHidden: isHiddenFile,
+			label: Label ? (
+				<Label
+					path={currentPath}
+					label={label}
+					filename={filename}
+					isFolder={isFolder(content)}
+				/>
+			) : (
+				label
+			),
+			isHidden: currentPath.startsWith("."),
 			isActive: currentPath === activePath,
 			depth,
 			onDelete: onDelete && (() => onDelete(currentPath)),
