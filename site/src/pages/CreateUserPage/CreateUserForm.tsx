@@ -2,7 +2,7 @@ import { useFormik } from "formik";
 import { ArrowLeftIcon, CheckIcon } from "lucide-react";
 import { Select as SelectPrimitive } from "radix-ui";
 import { useId, useState } from "react";
-import { useQuery } from "react-query";
+import { type UseQueryResult, useQuery } from "react-query";
 import { Link } from "react-router";
 import * as Yup from "yup";
 import { hasApiFieldErrors, isApiError } from "#/api/errors";
@@ -25,6 +25,7 @@ import { Spinner } from "#/components/Spinner/Spinner";
 import { RoleSelector } from "#/modules/roles/RoleSelector";
 import {
 	displayNameValidator,
+	type FormHelpers,
 	getFormHelpers,
 	nameValidator,
 	onChangeTrimmed,
@@ -150,6 +151,62 @@ export const CreateUserForm: React.FC<CreateUserFormProps> = (props) => {
 
 type AvailableLoginType = keyof typeof loginTypeOptions;
 
+type OrganizationFormFieldProps = {
+	field: FormHelpers;
+	query: UseQueryResult<TypesGen.Organization[]>;
+	value: TypesGen.Organization | null;
+	options: readonly TypesGen.Organization[];
+	onChange: (organization: TypesGen.Organization | null) => void;
+};
+
+const OrganizationFormField: React.FC<OrganizationFormFieldProps> = ({
+	field,
+	query,
+	value,
+	options,
+	onChange,
+}) => {
+	if (query.isError && !query.data) {
+		return (
+			<ErrorAlert
+				error={query.error}
+				showDebugDetail={false}
+				actions={
+					<RetryButton
+						size="sm"
+						variant="outline"
+						isRetrying={query.isFetching}
+						onRetry={() => void query.refetch()}
+					/>
+				}
+			/>
+		);
+	}
+
+	return (
+		<FormField
+			field={field}
+			label="Organization"
+			required
+			// A description, unlike helper text, stays visible next to a validation error.
+			description={query.isPending ? "Loading organizations…" : undefined}
+			control={(controlProps) => (
+				<OrganizationAutocomplete
+					{...controlProps}
+					required
+					disabled={query.isPending}
+					triggerClassName={
+						field.error ? "border-border-destructive" : undefined
+					}
+					value={value}
+					options={options}
+					onChange={onChange}
+				/>
+			)}
+		/>
+	);
+};
+
 type CreateUserFormFieldsProps = CreateUserFormProps & {
 	availableLoginTypes: readonly AvailableLoginType[];
 	defaultLoginType: AvailableLoginType;
@@ -194,7 +251,6 @@ const CreateUserFormFields: React.FC<CreateUserFormFieldsProps> = ({
 		enabled: showOrganizations,
 	});
 	const orgOptions = permittedOrgsQuery.data ?? emptyOrgs;
-	const showOrgsError = permittedOrgsQuery.isError && !permittedOrgsQuery.data;
 
 	// Clear invalid selections when permission filtering removes the
 	// selected org. Uses the React render-time adjustment pattern.
@@ -252,54 +308,18 @@ const CreateUserFormFields: React.FC<CreateUserFormFieldsProps> = ({
 							<ErrorAlert error={error} />
 						)}
 						<FormFields>
-							{showOrganizations &&
-								(showOrgsError ? (
-									<ErrorAlert
-										error={permittedOrgsQuery.error}
-										showDebugDetail={false}
-										actions={
-											<RetryButton
-												size="sm"
-												variant="outline"
-												isRetrying={permittedOrgsQuery.isFetching}
-												onRetry={() => void permittedOrgsQuery.refetch()}
-											/>
-										}
-									/>
-								) : (
-									<FormField
-										field={organizationField}
-										label="Organization"
-										required
-										// A description, unlike helper text, stays visible next to a validation error.
-										description={
-											permittedOrgsQuery.isPending
-												? "Loading organizations…"
-												: undefined
-										}
-										control={(controlProps) => (
-											<OrganizationAutocomplete
-												{...controlProps}
-												required
-												disabled={permittedOrgsQuery.isPending}
-												triggerClassName={
-													organizationField.error
-														? "border-border-destructive"
-														: undefined
-												}
-												value={selectedOrg}
-												options={orgOptions}
-												onChange={(newValue) => {
-													setSelectedOrg(newValue);
-													void form.setFieldValue(
-														"organization",
-														newValue?.id ?? "",
-													);
-												}}
-											/>
-										)}
-									/>
-								))}
+							{showOrganizations && (
+								<OrganizationFormField
+									field={organizationField}
+									query={permittedOrgsQuery}
+									value={selectedOrg}
+									options={orgOptions}
+									onChange={(newValue) => {
+										setSelectedOrg(newValue);
+										void form.setFieldValue("organization", newValue?.id ?? "");
+									}}
+								/>
+							)}
 
 							<SelectField
 								id="login_type"
