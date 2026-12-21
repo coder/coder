@@ -1,9 +1,7 @@
 import { cn } from "cn";
 import { InfoIcon } from "lucide-react";
 import { memo, useLayoutEffect, useRef, useState } from "react";
-import { useQuery } from "react-query";
 import type { UrlTransform } from "streamdown";
-import { preferenceSettings } from "#/api/queries/users";
 import type * as TypesGen from "#/api/typesGenerated";
 import { AlertTitle } from "#/components/Alert/Alert";
 import {
@@ -70,7 +68,6 @@ import {
 	isAgentAttachmentOnlyRow,
 	type RowSlice,
 	type WorkingBlock,
-	wholeRowItem,
 } from "./workingBlockGrouping";
 
 const getChatMessageTextContent = (
@@ -128,7 +125,6 @@ const ChatMessageItem = memo<{
 	pieceStart?: number;
 	pieceEnd?: number;
 	inWorkingBlock: boolean;
-	hideAttachments: boolean;
 	parsed?: ParsedMessageContent;
 	liveStatus?: LiveStatusModel;
 	// Live blocks and tools are normalized at the live row callsite, so this
@@ -166,7 +162,6 @@ const ChatMessageItem = memo<{
 		pieceStart,
 		pieceEnd,
 		inWorkingBlock,
-		hideAttachments,
 		parsed,
 		liveStatus,
 		liveBlocks = [],
@@ -210,7 +205,7 @@ const ChatMessageItem = memo<{
 					pieceStart === undefined || pieceEnd === undefined
 						? undefined
 						: { start: pieceStart, end: pieceEnd },
-				hideAttachments,
+				hideAttachments: !inWorkingBlock,
 			},
 		);
 
@@ -509,7 +504,6 @@ export const ConversationTimeline = memo<ConversationTimelineProps>(
 		const { scrollToMessage } = useMessageScroller();
 		const { handleResize } = useMessageScrollerContext();
 		const committedPeekCounts = useRef<ReadonlyMap<string, number>>(new Map());
-		const preferences = useQuery(preferenceSettings());
 		const [expandedBlocks, setExpandedBlocks] = useState<
 			ReadonlyMap<string, boolean>
 		>(new Map());
@@ -541,29 +535,23 @@ export const ConversationTimeline = memo<ConversationTimelineProps>(
 		const liveBlocks = showsStreamOutput ? (streamState?.blocks ?? []) : [];
 		const liveTools = showsStreamOutput ? streamTools : [];
 
-		const collapseSteps = Boolean(preferences.data?.collapse_assistant_steps);
 		const turnPills = getTurnPillsByRow(renderRows, {
-			hidesAttachmentRows: collapseSteps,
 			isChatActive,
 			isCompacting: liveTools.some((tool) => tool.name === "chat_summarized"),
 		});
 
-		const layout = collapseSteps
-			? groupWorkingBlocks(renderRows, parsedMessages, {
-					hasMoreMessages,
-					// requires_action is the agent waiting on the user, not working.
-					isTurnActive:
-						chatStatus === "running" || chatStatus === "interrupting",
-					isTurnParked: chatStatus === "requires_action",
-					isWorking: chatStatus === "running",
-					isLiveRowCollapsible:
-						liveStatus.phase === "streaming" || liveStatus.phase === "starting",
-					liveBlocks,
-					liveTools,
-					streamState,
-					keptBlockKeys,
-				})
-			: { blocks: [], items: renderRows.map(wholeRowItem) };
+		const layout = groupWorkingBlocks(renderRows, parsedMessages, {
+			hasMoreMessages,
+			isTurnActive: chatStatus === "running" || chatStatus === "interrupting",
+			isTurnParked: chatStatus === "requires_action",
+			isWorking: chatStatus === "running",
+			isLiveRowCollapsible:
+				liveStatus.phase === "streaming" || liveStatus.phase === "starting",
+			liveBlocks,
+			liveTools,
+			streamState,
+			keptBlockKeys,
+		});
 
 		const nextLiveBlockKeys = reconcileLiveBlockKeys(
 			layout.blocks,
@@ -710,7 +698,6 @@ export const ConversationTimeline = memo<ConversationTimelineProps>(
 				pieceStart: slice.pieceRange?.start,
 				pieceEnd: slice.pieceRange?.end,
 				inWorkingBlock,
-				hideAttachments: collapseSteps && !inWorkingBlock,
 				...getRowEnvironment(row),
 			};
 			if (row.type === "live") {
@@ -814,7 +801,10 @@ export const ConversationTimeline = memo<ConversationTimelineProps>(
 
 						const { slice } = item;
 						const row = renderRows[slice.rowIndex];
-						if (collapseSteps && isAgentAttachmentOnlyRow(row)) {
+						if (
+							isAgentAttachmentOnlyRow(row) &&
+							!turnPills.attachmentsByRow.has(row.key)
+						) {
 							return null;
 						}
 						return (

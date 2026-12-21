@@ -2754,40 +2754,6 @@ func TestUserThemeMode(t *testing.T) {
 	})
 }
 
-func TestUserCollapseAssistantSteps(t *testing.T) {
-	t.Parallel()
-
-	client := coderdtest.New(t, nil)
-	coderdtest.CreateFirstUser(t, client)
-	ctx := testutil.Context(t, testutil.WaitShort)
-
-	settings, err := client.GetUserPreferenceSettings(ctx, codersdk.Me)
-	require.NoError(t, err)
-	require.True(t, settings.CollapseAssistantSteps)
-
-	settings, err = client.UpdateUserPreferenceSettings(ctx, codersdk.Me, codersdk.UpdateUserPreferenceSettingsRequest{})
-	require.NoError(t, err)
-	require.True(t, settings.CollapseAssistantSteps)
-
-	for _, collapse := range []bool{false, true} {
-		updated, err := client.UpdateUserPreferenceSettings(ctx, codersdk.Me, codersdk.UpdateUserPreferenceSettingsRequest{
-			CollapseAssistantSteps: &collapse,
-		})
-		require.NoError(t, err)
-		require.Equal(t, collapse, updated.CollapseAssistantSteps)
-
-		settings, err := client.GetUserPreferenceSettings(ctx, codersdk.Me)
-		require.NoError(t, err)
-		require.Equal(t, collapse, settings.CollapseAssistantSteps)
-
-		updated, err = client.UpdateUserPreferenceSettings(ctx, codersdk.Me, codersdk.UpdateUserPreferenceSettingsRequest{
-			ThinkingDisplayMode: codersdk.ThinkingDisplayModePreview,
-		})
-		require.NoError(t, err)
-		require.Equal(t, collapse, updated.CollapseAssistantSteps)
-	}
-}
-
 func TestUserAgentChatOverviewOpen(t *testing.T) {
 	t.Parallel()
 

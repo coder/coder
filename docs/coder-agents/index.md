@@ -145,11 +145,9 @@ While a message under **Next step** is being edited, every held message waits.
 
 ### Assistant steps
 
-Coder collapses assistant steps in your chats by default and keeps any choice you've already saved.
+Coder groups assistant steps into expandable rows in your chats.
 Answers and questions stay visible.
-Select a collapsed row to show its steps.
-
-To show assistant steps without expanding each row, turn off **Collapse assistant steps** in **Agents** > **Settings** > **General**.
+Select a row to show its steps.
 
 ### File attachments
 
