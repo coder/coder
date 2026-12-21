@@ -7,8 +7,10 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -426,8 +428,9 @@ func (m *Manager) FetchNATSPeers() []string {
 		if replica.ClusterHost == "" || replica.NATSPort == 0 {
 			continue
 		}
-		natsAddr := fmt.Sprintf("nats://%s:%d", replica.ClusterHost, replica.NATSPort)
-		addresses = append(addresses, natsAddr)
+		// JoinHostPort adds the brackets that IPv6 hosts need.
+		hostPort := net.JoinHostPort(replica.ClusterHost, strconv.Itoa(int(replica.NATSPort)))
+		addresses = append(addresses, "nats://"+hostPort)
 	}
 	return addresses
 }
