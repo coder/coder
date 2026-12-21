@@ -307,15 +307,17 @@ func NewOptions(t testing.TB, options *Options) (func(http.Handler), context.Can
 		usageInserter.Store(&options.UsageInserter)
 	}
 	if options.Database == nil {
-		// Only enterprise coderd uses ReplicaSyncPubsub, so its PostgreSQL
-		// connection starts when something first subscribes or publishes.
-		options.Database, options.ReplicaSyncPubsub = dbtestutil.NewDB(t, dbtestutil.WithLazyPubsub())
+		// No other server can use a database created here, so replica sync
+		// has no peers to reach over PostgreSQL. The in-memory pubsub below
+		// saves the PostgreSQL connection that a pubsub on this database
+		// would open for LISTEN as soon as enterprise coderd subscribes.
+		options.Database, _ = dbtestutil.NewDB(t, dbtestutil.WithLazyPubsub())
 	}
 	if options.ReplicaSyncPubsub == nil {
-		// To get here, the database must have been passed in, but not the ReplicSyncPubsub. We can't create a PGPubsub
-		// just from the database.Store since it could be anything including a mock. We need this to be independent from
-		// the main Pubsub in case it's NATS, since that uses the ReplicaSync to bootstrap the cluster. The in-mem
-		// pubsub satisfies these requirements.
+		// We can't create a PGPubsub just from the database.Store since it could be anything including a mock. We need
+		// this to be independent from the main Pubsub in case it's NATS, since that uses the ReplicaSync to bootstrap the
+		// cluster. The in-mem pubsub satisfies these requirements. Tests that run several replicas on one database pass a
+		// shared ReplicaSyncPubsub.
 		options.ReplicaSyncPubsub = pubsub.NewInMemory()
 	}
 	if options.Pubsub == nil {
