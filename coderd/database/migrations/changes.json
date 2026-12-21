@@ -3153,5 +3153,8 @@
     {"kind":"SCAN","table":"chat_model_configs"},
     {"kind":"ALTER TABLE","table":"ai_models"},
     {"kind":"SCAN","table":"ai_models"}
+  ],
+  "000663": [
+    {"kind":"UPDATE","table":"ai_models"}
   ]
 }

@@ -2920,12 +2920,20 @@ func (q *sqlQuerier) DeleteUserAIBudgetOverride(ctx context.Context, userID uuid
 
 const ensureActiveAIModel = `-- name: EnsureActiveAIModel :one
 INSERT INTO ai_models (
-	organization_id, provider_id, model
+	organization_id, provider_id, model, display_name
 ) VALUES (
-	$1::uuid, $2::uuid, $3::text
+	$1::uuid, $2::uuid, $3::text, $4::text
 )
 ON CONFLICT (organization_id, provider_id, model) WHERE state = 'active'
-DO UPDATE SET updated_at = ai_models.updated_at
+DO UPDATE SET
+	display_name = CASE
+		WHEN ai_models.display_name = '' THEN EXCLUDED.display_name
+		ELSE ai_models.display_name
+	END,
+	updated_at = CASE
+		WHEN ai_models.display_name = '' AND EXCLUDED.display_name <> '' THEN NOW()
+		ELSE ai_models.updated_at
+	END
 RETURNING id, organization_id, provider_id, model, created_at, updated_at, display_name, state
 `
 
@@ -2933,14 +2941,22 @@ type EnsureActiveAIModelParams struct {
 	OrganizationID uuid.UUID `db:"organization_id" json:"organization_id"`
 	ProviderID     uuid.UUID `db:"provider_id" json:"provider_id"`
 	Model          string    `db:"model" json:"model"`
+	DisplayName    string    `db:"display_name" json:"display_name"`
 }
 
 // Returns the active model for the key, creating it when there is none.
-// Coder Agents configuration writes use it to find or create their model.
-// The no-op update makes RETURNING yield the existing row on conflict, and
-// the unique index makes concurrent callers agree on one row.
+// Coder Agents configuration writes use it to find or create their model,
+// passing the configuration's display name. A new model takes it, and so does
+// an existing model without one; a model that has a display name keeps it.
+// The update on conflict makes RETURNING yield the existing row, and the
+// unique index makes concurrent callers agree on one row.
 func (q *sqlQuerier) EnsureActiveAIModel(ctx context.Context, arg EnsureActiveAIModelParams) (AIModel, error) {
-	row := q.db.QueryRowContext(ctx, ensureActiveAIModel, arg.OrganizationID, arg.ProviderID, arg.Model)
+	row := q.db.QueryRowContext(ctx, ensureActiveAIModel,
+		arg.OrganizationID,
+		arg.ProviderID,
+		arg.Model,
+		arg.DisplayName,
+	)
 	var i AIModel
 	err := row.Scan(
 		&i.ID,

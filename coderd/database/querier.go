@@ -332,9 +332,11 @@ type sqlcQuerier interface {
 	DisableForeignKeysAndTriggers(ctx context.Context) error
 	EnqueueNotificationMessage(ctx context.Context, arg EnqueueNotificationMessageParams) error
 	// Returns the active model for the key, creating it when there is none.
-	// Coder Agents configuration writes use it to find or create their model.
-	// The no-op update makes RETURNING yield the existing row on conflict, and
-	// the unique index makes concurrent callers agree on one row.
+	// Coder Agents configuration writes use it to find or create their model,
+	// passing the configuration's display name. A new model takes it, and so does
+	// an existing model without one; a model that has a display name keeps it.
+	// The update on conflict makes RETURNING yield the existing row, and the
+	// unique index makes concurrent callers agree on one row.
 	EnsureActiveAIModel(ctx context.Context, arg EnsureActiveAIModelParams) (AIModel, error)
 	// Firstly, collect api_keys owned by the prebuilds user that correlate
 	// to workspaces no longer owned by the prebuilds user.

@@ -4520,11 +4520,12 @@ func TestCreateChatModelConfig(t *testing.T) {
 		aiProvider := createAIProviderForTest(t, client, "openai", "test-api-key")
 
 		contextLimit := int64(4096)
-		create := func() database.ChatModelConfig {
+		create := func(displayName string) database.ChatModelConfig {
 			t.Helper()
 			created, err := client.CreateChatModel(ctx, firstUser.OrganizationID, codersdk.CreateChatModelRequest{
 				AIProviderID: &aiProvider.ID,
 				Model:        "gpt-4o-mini",
+				DisplayName:  displayName,
 				ContextLimit: &contextLimit,
 			})
 			require.NoError(t, err)
@@ -4532,7 +4533,9 @@ func TestCreateChatModelConfig(t *testing.T) {
 			require.NoError(t, err)
 			return stored
 		}
-		first, second := create(), create()
+		// The first configuration names the model, and a later one with
+		// another name does not rename it.
+		first, second := create("GPT-4o mini"), create("Fast mini")
 		require.True(t, first.AIModelID.Valid)
 		require.Equal(t, first.AIModelID, second.AIModelID)
 
@@ -4541,6 +4544,7 @@ func TestCreateChatModelConfig(t *testing.T) {
 		require.Equal(t, firstUser.OrganizationID, aiModel.OrganizationID)
 		require.Equal(t, aiProvider.ID, aiModel.ProviderID)
 		require.Equal(t, "gpt-4o-mini", aiModel.Model)
+		require.Equal(t, "GPT-4o mini", aiModel.DisplayName)
 		require.Equal(t, "active", aiModel.State)
 	})
 

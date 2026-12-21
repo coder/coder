@@ -21831,6 +21831,42 @@ func TestEnsureActiveAIModel(t *testing.T) {
 	require.Equal(t, "active", replacement.State)
 }
 
+func TestEnsureActiveAIModelDisplayName(t *testing.T) {
+	t.Parallel()
+
+	ctx := testutil.Context(t, testutil.WaitShort)
+	db, _ := dbtestutil.NewDB(t)
+	org := dbgen.Organization(t, db, database.Organization{})
+	provider := dbgen.AIProvider(t, db, database.AIProvider{Type: database.AIProviderTypeAnthropic})
+	ensure := func(model, displayName string) database.AIModel {
+		t.Helper()
+		got, err := db.EnsureActiveAIModel(ctx, database.EnsureActiveAIModelParams{
+			OrganizationID: org.ID,
+			ProviderID:     provider.ID,
+			Model:          model,
+			DisplayName:    displayName,
+		})
+		require.NoError(t, err)
+		return got
+	}
+
+	// A new model takes the display name.
+	require.Equal(t, "Claude", ensure("named", "Claude").DisplayName)
+
+	// A model without a display name takes the next one, and an empty one
+	// leaves it unchanged.
+	unnamed := ensure("unnamed", "")
+	require.Empty(t, unnamed.DisplayName)
+	require.Equal(t, unnamed, ensure("unnamed", ""))
+	filled := ensure("unnamed", "Sonnet")
+	require.Equal(t, unnamed.ID, filled.ID)
+	require.Equal(t, "Sonnet", filled.DisplayName)
+
+	// A model that has a display name keeps it.
+	kept := ensure("unnamed", "Other")
+	require.Equal(t, filled, kept)
+}
+
 func TestRetireAIModel(t *testing.T) {
 	t.Parallel()
 

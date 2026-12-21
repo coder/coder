@@ -8849,7 +8849,7 @@ func (api *API) createChatModelConfig(rw http.ResponseWriter, r *http.Request) {
 		}
 		insertParams.IsDefault = insertAsDefault
 
-		insertParams.AIModelID, err = ensureChatModelConfigAIModel(ctx, tx, insertParams.OrganizationID, insertParams.AIProviderID.UUID, insertParams.Model)
+		insertParams.AIModelID, err = ensureChatModelConfigAIModel(ctx, tx, insertParams.OrganizationID, insertParams.AIProviderID.UUID, insertParams.Model, insertParams.DisplayName)
 		if err != nil {
 			return err
 		}
@@ -9058,7 +9058,7 @@ func (api *API) updateChatModelConfig(rw http.ResponseWriter, r *http.Request) {
 		// the model the configuration already serves.
 		keyChanged := updateParams.AIProviderID != lockedExisting.AIProviderID || updateParams.Model != lockedExisting.Model
 		if updateParams.AIProviderID.Valid && (keyChanged || !updateParams.AIModelID.Valid) {
-			updateParams.AIModelID, err = ensureChatModelConfigAIModel(ctx, tx, lockedExisting.OrganizationID, updateParams.AIProviderID.UUID, updateParams.Model)
+			updateParams.AIModelID, err = ensureChatModelConfigAIModel(ctx, tx, lockedExisting.OrganizationID, updateParams.AIProviderID.UUID, updateParams.Model, updateParams.DisplayName)
 			if err != nil {
 				return err
 			}
@@ -9315,8 +9315,9 @@ func chatModelConfigToUpdateParams(
 
 // ensureChatModelConfigAIModel returns the active AI Governance model for a
 // Coder Agents configuration's organization, provider and model, creating it
-// when there is none. Call it in the configuration's write transaction.
-func ensureChatModelConfigAIModel(ctx context.Context, tx database.Store, organizationID, providerID uuid.UUID, model string) (uuid.NullUUID, error) {
+// when there is none. The model takes the configuration's display name when
+// it has none of its own. Call it in the configuration's write transaction.
+func ensureChatModelConfigAIModel(ctx context.Context, tx database.Store, organizationID, providerID uuid.UUID, model, displayName string) (uuid.NullUUID, error) {
 	// The configuration write owns authorization. Its AI Governance model is
 	// a consequence of it, so members who may configure Coder Agents models do
 	// not also need to create AI Governance models.
@@ -9325,6 +9326,7 @@ func ensureChatModelConfigAIModel(ctx context.Context, tx database.Store, organi
 		OrganizationID: organizationID,
 		ProviderID:     providerID,
 		Model:          model,
+		DisplayName:    displayName,
 	})
 	if err != nil {
 		if database.IsForeignKeyViolation(err, database.ForeignKeyAIModelsProviderID) {

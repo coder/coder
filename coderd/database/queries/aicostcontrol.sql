@@ -188,16 +188,26 @@ RETURNING *;
 
 -- name: EnsureActiveAIModel :one
 -- Returns the active model for the key, creating it when there is none.
--- Coder Agents configuration writes use it to find or create their model.
--- The no-op update makes RETURNING yield the existing row on conflict, and
--- the unique index makes concurrent callers agree on one row.
+-- Coder Agents configuration writes use it to find or create their model,
+-- passing the configuration's display name. A new model takes it, and so does
+-- an existing model without one; a model that has a display name keeps it.
+-- The update on conflict makes RETURNING yield the existing row, and the
+-- unique index makes concurrent callers agree on one row.
 INSERT INTO ai_models (
-	organization_id, provider_id, model
+	organization_id, provider_id, model, display_name
 ) VALUES (
-	@organization_id::uuid, @provider_id::uuid, @model::text
+	@organization_id::uuid, @provider_id::uuid, @model::text, @display_name::text
 )
 ON CONFLICT (organization_id, provider_id, model) WHERE state = 'active'
-DO UPDATE SET updated_at = ai_models.updated_at
+DO UPDATE SET
+	display_name = CASE
+		WHEN ai_models.display_name = '' THEN EXCLUDED.display_name
+		ELSE ai_models.display_name
+	END,
+	updated_at = CASE
+		WHEN ai_models.display_name = '' AND EXCLUDED.display_name <> '' THEN NOW()
+		ELSE ai_models.updated_at
+	END
 RETURNING *;
 
 -- name: RetireAIModel :one
