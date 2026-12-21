@@ -1,7 +1,7 @@
 import { cn } from "cn";
 import set from "lodash/set";
 import { EditIcon } from "lucide-react";
-import { useCallback, useMemo, useRef } from "react";
+import { useCallback, useMemo } from "react";
 import { Link as RouterLink } from "react-router";
 import { SyntaxHighlighter } from "#/components/SyntaxHighlighter/SyntaxHighlighter";
 import { linkToTemplate, useLinks } from "#/modules/navigation";
@@ -9,6 +9,11 @@ import type { FileTree } from "#/utils/filetree";
 import type { TemplateVersionFiles } from "#/utils/templateVersion";
 import { getTemplateFileIcon } from "./TemplateFileIcon";
 import { TemplateFileTree } from "./TemplateFileTree";
+
+// Browsers try the literal fragment before decoding it. Keep spaces and
+// literal percent escapes distinct without changing nested paths like build/Dockerfile.
+const fileId = (path: string) =>
+	path.split("/").map(encodeURIComponent).join("/");
 
 type TemplateFilesProps = {
 	organizationName: string;
@@ -29,7 +34,6 @@ export const TemplateFiles: React.FC<TemplateFilesProps> = ({
 	baseFiles,
 }) => {
 	const getLink = useLinks();
-	const fileRefs = useRef(new Map<string, HTMLDivElement>());
 
 	const fileInfo = useCallback(
 		(filename: string) => {
@@ -66,13 +70,7 @@ export const TemplateFiles: React.FC<TemplateFilesProps> = ({
 				<div className="sticky top-28 max-h-[calc(100vh-8rem)] w-60 shrink-0 overflow-auto rounded-lg border border-surface-quaternary py-1">
 					<TemplateFileTree
 						fileTree={fileTree}
-						onSelect={(path: string) => {
-							location.hash = path;
-							fileRefs.current.get(path)?.scrollIntoView({
-								behavior: "smooth",
-								block: "start",
-							});
-						}}
+						getFileHref={(path) => `#${fileId(path)}`}
 						Label={({ path, filename, isFolder }) => {
 							if (isFolder) {
 								return filename;
@@ -101,14 +99,7 @@ export const TemplateFiles: React.FC<TemplateFilesProps> = ({
 							return (
 								<div
 									key={filename}
-									id={filename}
-									ref={(element) => {
-										if (!element) return;
-										fileRefs.current.set(filename, element);
-										return () => {
-											fileRefs.current.delete(filename);
-										};
-									}}
+									id={fileId(filename)}
 									className="overflow-hidden rounded-lg border border-surface-quaternary"
 								>
 									<header className="flex items-center gap-2 border-b border-surface-quaternary px-4 py-2 text-sm">

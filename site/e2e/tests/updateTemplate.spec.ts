@@ -17,6 +17,24 @@ test.beforeEach(async ({ page }) => {
 	await login(page, users.templateAdmin);
 });
 
+test("file links distinguish spaces from literal percent escapes", async ({
+	page,
+}) => {
+	await createTemplate(page, {
+		extraFiles: new Map([
+			["notes draft.md", "Draft"],
+			["notes%20draft.md", "Literal percent escape"],
+		]),
+	});
+
+	for (const name of ["notes draft.md", "notes%20draft.md"]) {
+		await page.getByRole("link", { name, exact: true }).click();
+		await expect(
+			page.locator(":target").getByText(name, { exact: true }),
+		).toBeInViewport();
+	}
+});
+
 test("template update with new name redirects on successful submit", async ({
 	page,
 }) => {
