@@ -5177,6 +5177,100 @@
 				]
 			}
 		},
+		"/api/v2/chats/{chat}/diff/local-file": {
+			"get": {
+				"description": "Returns the current file contents without changing line endings. Requires workspace SSH access. Paths and symlinks that leave the caller-selected repo_root are refused.",
+				"produces": ["application/json"],
+				"tags": ["Chats"],
+				"summary": "Get a file from a chat's workspace",
+				"operationId": "get-a-file-from-a-chats-workspace",
+				"parameters": [
+					{
+						"type": "string",
+						"format": "uuid",
+						"description": "Chat ID",
+						"name": "chat",
+						"in": "path",
+						"required": true
+					},
+					{
+						"type": "string",
+						"description": "Caller-selected absolute directory in the workspace",
+						"name": "repo_root",
+						"in": "query",
+						"required": true
+					},
+					{
+						"type": "string",
+						"description": "File path relative to repo_root",
+						"name": "path",
+						"in": "query",
+						"required": true
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "OK",
+						"schema": {
+							"$ref": "#/definitions/codersdk.ChatDiffFileContents"
+						}
+					},
+					"400": {
+						"description": "Bad Request",
+						"schema": {
+							"$ref": "#/definitions/codersdk.Response"
+						}
+					},
+					"403": {
+						"description": "Forbidden",
+						"schema": {
+							"$ref": "#/definitions/codersdk.Response"
+						}
+					},
+					"404": {
+						"description": "Not Found",
+						"schema": {
+							"$ref": "#/definitions/codersdk.Response"
+						}
+					},
+					"409": {
+						"description": "Restart the workspace to update the agent",
+						"schema": {
+							"$ref": "#/definitions/codersdk.Response"
+						}
+					},
+					"413": {
+						"description": "Request Entity Too Large",
+						"schema": {
+							"$ref": "#/definitions/codersdk.Response"
+						}
+					},
+					"422": {
+						"description": "File contents are not valid UTF-8",
+						"schema": {
+							"$ref": "#/definitions/codersdk.Response"
+						}
+					},
+					"500": {
+						"description": "Internal Server Error",
+						"schema": {
+							"$ref": "#/definitions/codersdk.Response"
+						}
+					},
+					"502": {
+						"description": "Bad Gateway",
+						"schema": {
+							"$ref": "#/definitions/codersdk.Response"
+						}
+					}
+				},
+				"security": [
+					{
+						"CoderSessionToken": []
+					}
+				]
+			}
+		},
 		"/api/v2/chats/{chat}/interrupt": {
 			"post": {
 				"description": "Stops a chat's active run, or cancels the client-executed tool calls it is waiting on.\nA running chat moves to `interrupting` until the chat worker stops it, and an idle chat returns `409`.\nInterrupts the active turn of a chat.\nIf the chat has nothing to interrupt, for example because its turn already ended, the endpoint returns the chat unchanged.",
@@ -22158,6 +22252,14 @@
 					"type": "string"
 				},
 				"provider_id": {
+					"type": "string"
+				}
+			}
+		},
+		"codersdk.ChatDiffFileContents": {
+			"type": "object",
+			"properties": {
+				"contents": {
 					"type": "string"
 				}
 			}
