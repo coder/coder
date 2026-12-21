@@ -37,12 +37,12 @@ import type { CompactionModel } from "./compactionModels";
 type ModelBadgeProps = { row: CompactionModel };
 
 const ModelBadge: React.FC<ModelBadgeProps> = ({ row }) => {
-	const { name, detail, showDetail, orgLabel, multiOrg } = row;
+	const { name, detail, orgLabel, multiOrg } = row;
 
 	return (
 		<>
 			<div className="min-w-0 px-3 @xl:w-46 @xl:shrink-0">
-				<Badge className="max-w-full" title={`${detail} ${name}`}>
+				<Badge className="max-w-full" title={name}>
 					<span className="flex size-4 shrink-0 items-center justify-center">
 						<ProviderIcon
 							provider={row.provider}
@@ -50,12 +50,9 @@ const ModelBadge: React.FC<ModelBadgeProps> = ({ row }) => {
 							className="size-3/5 text-content-secondary"
 						/>
 					</span>
-					{!showDetail && <span className="sr-only">{detail}</span>}
+					<span className="sr-only">{detail}</span>
 					<span className="truncate">{name}</span>
 				</Badge>
-				{showDetail && (
-					<span className="mt-1 block wrap-anywhere">{detail}</span>
-				)}
 				{multiOrg && (
 					<span className="mt-1 block truncate text-xs @xl:hidden">
 						{orgLabel}
@@ -254,7 +251,7 @@ export const CompactionThresholdRow: React.FC<RowProps> = (props) => {
 			}}
 		>
 			<ModelBadge row={row} />
-			<div className="col-span-full row-start-2 min-w-0 flex-1 px-3 pt-2.5 pb-1 text-2xs tabular-nums">
+			<div className="col-span-full row-start-2 min-w-0 flex-1 px-3 pt-2.5 pb-0.5 text-2xs tabular-nums">
 				<CompactionCaption id={captionID} row={row} inputValue={inputValue} />
 				<Slider
 					value={[percent]}
