@@ -1,34 +1,24 @@
 import { cn } from "cn";
-import type { FormikContextType } from "formik";
 import { CheckIcon } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
 import { Autocomplete } from "#/components/Autocomplete/Autocomplete";
 import { Input } from "#/components/Input/Input";
 import { Label } from "#/components/Label/Label";
 import { normalizeProvider } from "#/modules/aiModels/helpers";
 import type { FormHelpers } from "#/utils/formUtils";
-import { reapplyKnownModelDefaults } from "./knownModels/applyKnownModelDefaults";
 import {
-	findKnownModelByCanonicalId,
-	findKnownModelByExactAlias,
 	formatContextBadge,
 	getKnownModelsForProvider,
-	searchKnownModels,
 } from "./knownModels/catalog";
-import type { KnownModel } from "./knownModels/types";
-import type { ModelFormValues } from "./modelConfigFormLogic";
+import {
+	type KnownModelDefaultsForm,
+	type KnownModelSearch,
+	type ModelIdentifierForm,
+	type ModelIdentifierOption,
+	useKnownModelDefaults,
+	useKnownModelSearch,
+} from "./useKnownModelSearch";
 
 type ModelFormMode = "add" | "edit" | "duplicate";
-
-type ModelIdentifierForm = Pick<
-	FormikContextType<{ model: string }>,
-	"values" | "setFieldValue" | "setFieldTouched"
->;
-
-type KnownModelDefaultsForm = Pick<
-	FormikContextType<ModelFormValues>,
-	"values" | "initialValues" | "setValues"
->;
 
 type ModelIdentifierFieldProps = {
 	form: ModelIdentifierForm;
@@ -45,21 +35,6 @@ type ModelIdentifierFieldProps = {
 	disabled: boolean;
 	controlClassName?: string;
 };
-
-type ModelIdentifierOption = {
-	model: string;
-	displayName: string;
-	contextLimit?: number;
-	knownModel?: KnownModel;
-};
-
-const knownModelToOption = (knownModel: KnownModel): ModelIdentifierOption => ({
-	model: knownModel.modelIdentifier,
-	displayName: knownModel.displayName,
-	contextLimit: knownModel.contextLimit,
-	knownModel,
-});
-
 /**
  * The model identifier input. When adding a model, it also offers a
  * searchable list of the selected provider's known models.
@@ -84,327 +59,35 @@ const ProviderModelIdentifierField: React.FC<ModelIdentifierFieldProps> = ({
 	disabled,
 	controlClassName,
 }) => {
-	const [initialFormValues] = useState(
-		() => knownModelDefaultsForm?.initialValues,
-	);
-	const [open, setOpen] = useState(false);
-	const [searchValue, setSearchValue] = useState("");
-	const [feedback, setFeedback] = useState<string | null>(null);
-	// Mirror of `open` for synchronous reads from blur handlers; React state may not have committed when Radix shifts focus on open.
-	const openRef = useRef(false);
-	const searchValueRef = useRef("");
-	const searchDirtyRef = useRef(false);
-	const justSelectedRef = useRef(false);
-	const closeIntentRef = useRef<"escape" | null>(null);
-	// Selecting and blurring can both observe the same canonical model. This
-	// ref skips the repeat apply so feedback does not flicker or duplicate.
-	const lastAppliedModelRef = useRef<string | null>(null);
-	const appliedDefaultsRef = useRef<Record<string, unknown>>({});
-
 	const normalizedProvider = normalizeProvider(selectedProvider ?? "");
-	const providerKnownModels = getKnownModelsForProvider(normalizedProvider);
 	const usesKnownModelCatalog =
-		mode === "add" && providerKnownModels.length > 0;
-	const currentModel = String(form.values.model ?? "");
-	const activeSearchQuery = open ? searchValue : currentModel;
-	const knownModelOptions = searchKnownModels(
+		mode === "add" && getKnownModelsForProvider(normalizedProvider).length > 0;
+	const defaults = useKnownModelDefaults(
+		form,
+		knownModelDefaultsForm,
 		normalizedProvider,
-		activeSearchQuery,
-	).map(knownModelToOption);
-	const selectedKnownModel = findKnownModelByCanonicalId(
-		normalizedProvider,
-		currentModel,
 	);
-	const selectedOption: ModelIdentifierOption | null = (() => {
-		if (selectedKnownModel) return knownModelToOption(selectedKnownModel);
-		if (currentModel) return { model: currentModel, displayName: currentModel };
-		return null;
-	})();
+	const search = useKnownModelSearch({
+		form,
+		normalizedProvider,
+		enabled: usesKnownModelCatalog,
+		defaults,
+	});
 	const hasError = Boolean(modelField.error);
 	const errorId = hasError ? `${modelField.id}-error` : undefined;
-
-	useEffect(() => {
-		if (!usesKnownModelCatalog || !open) {
-			return;
-		}
-
-		// Radix closes the popover from a document capture listener, before
-		// React's handlers run, so the Escape intent is recorded on window.
-		const markEscapeCloseIntent = (event: globalThis.KeyboardEvent) => {
-			if (event.key === "Escape") {
-				closeIntentRef.current = "escape";
-			}
-		};
-
-		window.addEventListener("keydown", markEscapeCloseIntent, true);
-		return () => {
-			window.removeEventListener("keydown", markEscapeCloseIntent, true);
-		};
-	}, [open, usesKnownModelCatalog]);
-
-	const markTouched = () => {
-		void form.setFieldTouched("model", true);
-	};
-
-	const setSearchSnapshot = (value: string) => {
-		setSearchValue(value);
-		searchValueRef.current = value;
-	};
-
-	const clearSearchSnapshot = () => {
-		setSearchSnapshot("");
-		searchDirtyRef.current = false;
-	};
-
-	const clearAppliedModelFeedback = () => {
-		setFeedback(null);
-		lastAppliedModelRef.current = null;
-	};
-
-	const applyDefaultsForKnownModel = (knownModel: KnownModel) => {
-		if (knownModel.provider !== normalizedProvider) {
-			return;
-		}
-		lastAppliedModelRef.current = knownModel.modelIdentifier;
-		if (!knownModelDefaultsForm || !initialFormValues) {
-			void form.setFieldValue("model", knownModel.modelIdentifier);
-			setFeedback(null);
-			return;
-		}
-
-		const result = reapplyKnownModelDefaults({
-			values: {
-				...knownModelDefaultsForm.values,
-				model: knownModel.modelIdentifier,
-			},
-			initialValues: initialFormValues,
-			provider: normalizedProvider,
-			knownModel,
-			appliedDefaults: appliedDefaultsRef.current,
-		});
-		void knownModelDefaultsForm.setValues(result.values);
-		appliedDefaultsRef.current = result.appliedDefaults;
-		setFeedback(
-			result.appliedFields.length > 0
-				? `Defaults applied from ${knownModel.displayName}. Review and adjust before saving.`
-				: null,
-		);
-	};
-
-	const applyDefaultsOnExactCanonicalModel = () => {
-		const found = findKnownModelByCanonicalId(normalizedProvider, currentModel);
-		if (!found || lastAppliedModelRef.current === found.modelIdentifier) {
-			return;
-		}
-
-		// Exact canonical-id blur is safe because the submitted value already
-		// matches the catalog id. Aliases stay free text and do not apply defaults.
-		applyDefaultsForKnownModel(found);
-	};
-
-	const handleChange = (option: ModelIdentifierOption | null) => {
-		if (!option) {
-			void form.setFieldValue("model", "");
-			setSearchSnapshot("");
-			clearAppliedModelFeedback();
-			return;
-		}
-
-		if (!option.knownModel) {
-			void form.setFieldValue("model", option.model);
-			clearAppliedModelFeedback();
-			return;
-		}
-
-		justSelectedRef.current = true;
-		setSearchSnapshot(option.knownModel.modelIdentifier);
-		applyDefaultsForKnownModel(option.knownModel);
-	};
-
-	const handleInputChange = (value: string) => {
-		setSearchSnapshot(value);
-		searchDirtyRef.current = true;
-	};
-
-	const handleOpenChange = (nextOpen: boolean) => {
-		if (nextOpen) {
-			openRef.current = true;
-			setSearchSnapshot(currentModel);
-			searchDirtyRef.current = false;
-			closeIntentRef.current = null;
-			setOpen(true);
-			return;
-		}
-
-		openRef.current = false;
-		setOpen(false);
-
-		const justSelected = justSelectedRef.current;
-		const closeIntent = closeIntentRef.current;
-		justSelectedRef.current = false;
-		closeIntentRef.current = null;
-		const typed = searchValueRef.current;
-
-		// A selection already wrote the canonical model via handleSelect; mark
-		// touched so validation reflects the committed value.
-		if (justSelected) {
-			markTouched();
-			clearSearchSnapshot();
-			return;
-		}
-
-		// Escape and open-then-close-without-typing must leave validation
-		// untouched. Marking touched here would surface "Model ID is required."
-		// for an admin who clicked the field, changed their mind, and clicked
-		// off without ever attempting to commit a value.
-		if (closeIntent === "escape" || !searchDirtyRef.current) {
-			clearSearchSnapshot();
-			return;
-		}
-
-		// All remaining paths commit a value, so mark touched to surface validation.
-		markTouched();
-
-		const exactKnownModel = findKnownModelByCanonicalId(
-			normalizedProvider,
-			typed,
-		);
-		if (exactKnownModel) {
-			if (lastAppliedModelRef.current !== exactKnownModel.modelIdentifier) {
-				applyDefaultsForKnownModel(exactKnownModel);
-			}
-			clearSearchSnapshot();
-			return;
-		}
-
-		const aliasKnownModel = findKnownModelByExactAlias(
-			normalizedProvider,
-			typed,
-		);
-		if (aliasKnownModel) {
-			clearSearchSnapshot();
-			return;
-		}
-
-		void form.setFieldValue("model", typed);
-		clearAppliedModelFeedback();
-		clearSearchSnapshot();
-	};
-
-	const handleBlur = (event: React.FocusEvent<HTMLDivElement>) => {
-		const relatedTarget = event.relatedTarget;
-		if (
-			relatedTarget instanceof Node &&
-			event.currentTarget.contains(relatedTarget)
-		) {
-			return;
-		}
-		// Popover is rendered, so let Radix handle the close.
-		if (openRef.current && knownModelOptions.length > 0) {
-			return;
-		}
-		// Popover is auto-hidden with no matches, but isOpen is still true.
-		// Treat blur as close intent so close logic can commit or restore.
-		if (openRef.current) {
-			handleOpenChange(false);
-			return;
-		}
-		// Only mark touched once a value is in play. An empty currentModel
-		// here means the user left the wrapper without committing anything,
-		// so leave validation untouched (Formik flips touched on submit).
-		if (currentModel !== "") {
-			markTouched();
-		}
-		applyDefaultsOnExactCanonicalModel();
-	};
-
-	const handleKeyDownCapture = (event: React.KeyboardEvent<HTMLDivElement>) => {
-		if (event.key === "Escape") {
-			closeIntentRef.current = "escape";
-		}
-	};
-
-	const renderControl = () => {
-		if (!usesKnownModelCatalog) {
-			return (
-				<Input
-					id={modelField.id}
-					name={modelField.name}
-					className={cn(
-						"placeholder:text-content-disabled",
-						controlClassName,
-						hasError && "border-content-destructive",
-					)}
-					placeholder="e.g. gpt-5, claude-sonnet-4-5"
-					value={modelField.value}
-					onChange={modelField.onChange}
-					onBlur={modelField.onBlur}
-					disabled={disabled}
-					aria-invalid={hasError}
-					aria-describedby={errorId}
-				/>
-			);
-		}
-
-		// Required field; off-catalog typing is the supported clear or replace path.
-		return (
-			<Autocomplete
-				id={modelField.id}
-				clearable={false}
-				value={selectedOption}
-				onChange={handleChange}
-				options={knownModelOptions}
-				getOptionValue={(option) => option.model}
-				getOptionLabel={(option) => option.model}
-				isOptionEqualToValue={(option, value) => option.model === value.model}
-				renderOption={(option, isSelected) => (
-					<div className="flex w-full min-w-0 items-center justify-between gap-3">
-						<div className="min-w-0">
-							<div className="truncate text-sm text-content-primary">
-								{option.displayName}
-							</div>
-							<div className="truncate text-xs text-content-secondary">
-								{option.model}
-							</div>
-						</div>
-						<div className="flex shrink-0 items-center gap-2 text-xs text-content-secondary">
-							{option.contextLimit !== undefined && (
-								<span>{formatContextBadge(option.contextLimit)}</span>
-							)}
-							{isSelected && <CheckIcon className="size-4 shrink-0" />}
-						</div>
-					</div>
-				)}
-				open={open}
-				onOpenChange={handleOpenChange}
-				inputValue={activeSearchQuery}
-				onInputChange={handleInputChange}
-				onEscapeKeyDown={() => {
-					closeIntentRef.current = "escape";
-				}}
-				inlineSearch
-				onEnterEmpty={() => handleOpenChange(false)}
-				placeholder="e.g. gpt-5, claude-sonnet-4-5"
-				className={cn(
-					"placeholder:text-content-disabled",
-					controlClassName,
-					hasError && "border-content-destructive",
-				)}
-				triggerAriaInvalid={hasError}
-				triggerAriaDescribedBy={errorId}
-				disabled={disabled}
-			/>
-		);
+	const controlProps = {
+		id: modelField.id,
+		className: cn(
+			"placeholder:text-content-disabled",
+			controlClassName,
+			hasError && "border-content-destructive",
+		),
+		placeholder: "e.g. gpt-5, claude-sonnet-4-5",
+		disabled,
 	};
 
 	return (
-		<div
-			className="grid gap-1.5"
-			onBlur={usesKnownModelCatalog ? handleBlur : undefined}
-			onKeyDownCapture={
-				usesKnownModelCatalog ? handleKeyDownCapture : undefined
-			}
-		>
+		<div className="grid gap-1.5" {...search.wrapperProps}>
 			<Label
 				htmlFor={modelField.id}
 				className="flex items-center gap-1 leading-6 text-content-primary"
@@ -415,21 +98,105 @@ const ProviderModelIdentifierField: React.FC<ModelIdentifierFieldProps> = ({
 			<p className="m-0 text-xs text-content-secondary">
 				The model identifier sent to the provider API.
 			</p>
-			{renderControl()}
+			{usesKnownModelCatalog ? (
+				<KnownModelAutocomplete
+					{...controlProps}
+					search={search}
+					hasError={hasError}
+					errorId={errorId}
+				/>
+			) : (
+				<Input
+					{...controlProps}
+					name={modelField.name}
+					value={modelField.value}
+					onChange={modelField.onChange}
+					onBlur={modelField.onBlur}
+					aria-invalid={hasError}
+					aria-describedby={errorId}
+				/>
+			)}
 			{hasError && (
 				<p id={errorId} className="m-0 text-xs text-content-destructive">
 					{modelField.helperText}
 				</p>
 			)}
-			{feedback && (
+			{defaults.feedback && (
 				<p
 					className="m-0 text-xs text-content-secondary"
 					role="status"
 					aria-live="polite"
 				>
-					{feedback}
+					{defaults.feedback}
 				</p>
 			)}
 		</div>
 	);
 };
+type KnownModelAutocompleteProps = {
+	id: string;
+	className: string;
+	placeholder: string;
+	disabled: boolean;
+	search: KnownModelSearch;
+	hasError: boolean;
+	errorId: string | undefined;
+};
+
+const KnownModelAutocomplete: React.FC<KnownModelAutocompleteProps> = ({
+	search,
+	hasError,
+	errorId,
+	...controlProps
+}) => (
+	// Required field; off-catalog typing is the supported clear or replace path.
+	<Autocomplete
+		{...controlProps}
+		clearable={false}
+		value={search.selectedOption}
+		onChange={search.onChange}
+		options={search.options}
+		getOptionValue={(option) => option.model}
+		getOptionLabel={(option) => option.model}
+		isOptionEqualToValue={(option, value) => option.model === value.model}
+		renderOption={(option, isSelected) => (
+			<KnownModelOption option={option} isSelected={isSelected} />
+		)}
+		open={search.open}
+		onOpenChange={search.onOpenChange}
+		inputValue={search.inputValue}
+		onInputChange={search.onInputChange}
+		onEscapeKeyDown={search.onEscapeKeyDown}
+		inlineSearch
+		onEnterEmpty={() => search.onOpenChange(false)}
+		triggerAriaInvalid={hasError}
+		triggerAriaDescribedBy={errorId}
+	/>
+);
+
+type KnownModelOptionProps = {
+	option: ModelIdentifierOption;
+	isSelected: boolean;
+};
+
+const KnownModelOption: React.FC<KnownModelOptionProps> = ({
+	option,
+	isSelected,
+}) => (
+	<div className="flex w-full min-w-0 items-center justify-between gap-3">
+		<div className="min-w-0">
+			<div className="truncate text-sm text-content-primary">
+				{option.displayName}
+			</div>
+			<div className="truncate text-xs text-content-secondary">
+				{option.model}
+			</div>
+		</div>
+		<div className="flex shrink-0 items-center gap-2 text-xs text-content-secondary">
+			{option.contextLimit !== undefined && (
+				<span>{formatContextBadge(option.contextLimit)}</span>
+			)}
+			{isSelected && <CheckIcon className="size-4 shrink-0" />}
+		</div>
+	</div>
+);
