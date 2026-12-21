@@ -303,11 +303,13 @@ Auditors and Organization Auditors can view it.
 1. Select the model to open its [model page](../../coder-agents/models.md#the-model-page).
 1. Under **Cost estimate**, enter the prices in dollars per million tokens.
 
-   With no organization price, each field shows the deployment's price, if it has one, as a placeholder.
+   With no organization price, each field shows the deployment's price, if it has one, below it.
+   A blank field isn't filled in from that price.
 1. Select **Save price**.
 
-To remove the organization price, start editing a price, then select **Remove organization price**.
+To remove the organization price, select **Remove organization price**.
 The deployment's price then applies again.
+Leaving every field blank doesn't remove the price, and **Save price** stays disabled.
 
 > [!IMPORTANT]
 >
