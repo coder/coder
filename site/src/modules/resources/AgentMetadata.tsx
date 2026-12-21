@@ -1,9 +1,9 @@
 import { cn } from "cn";
 import dayjs from "dayjs";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { watchAgentMetadata } from "#/api/api";
+import { browserStreams } from "#/api/api";
+import { getErrorMessage } from "#/api/errors";
 import type {
-	ServerSentEvent,
 	WorkspaceAgent,
 	WorkspaceAgentMetadata,
 } from "#/api/typesGenerated";
@@ -14,7 +14,6 @@ import {
 	TooltipContent,
 	TooltipTrigger,
 } from "#/components/Tooltip/Tooltip";
-import type { OneWayWebSocket } from "#/utils/OneWayWebSocket";
 
 type ItemStatus = "stale" | "valid" | "loading";
 
@@ -42,82 +41,30 @@ type AgentMetadataProps = {
 	initialMetadata?: WorkspaceAgentMetadata[];
 };
 
-const maxSocketErrorRetryCount = 3;
-
 export const AgentMetadata: React.FC<AgentMetadataProps> = ({
 	agent,
 	initialMetadata,
 }) => {
 	const [activeMetadata, setActiveMetadata] = useState(initialMetadata);
+	const [current, setCurrent] = useState(true);
 	useEffect(() => {
-		// This is an unfortunate pitfall with this component's testing setup,
-		// but even though we use the value of initialMetadata as the initial
-		// value of the activeMetadata, we cannot put activeMetadata itself into
-		// the dependency array. If we did, we would destroy and rebuild each
-		// connection every single time a new message comes in from the socket,
-		// because the socket has to be wired up to the state setter
+		// Stories and tests pass fixed readings instead of opening a stream.
 		if (initialMetadata !== undefined) {
 			return;
 		}
-
-		let timeoutId: number | undefined;
-		let activeSocket: OneWayWebSocket<ServerSentEvent> | null = null;
-		let retries = 0;
-
-		const createNewConnection = () => {
-			const socket = watchAgentMetadata(agent.id);
-			activeSocket = socket;
-
-			socket.addEventListener("error", () => {
-				setActiveMetadata(undefined);
-				window.clearTimeout(timeoutId);
-
-				// The error event is supposed to fire when an error happens
-				// with the connection itself, which implies that the connection
-				// would auto-close. Couldn't find a definitive answer on MDN,
-				// though, so closing it manually just to be safe
-				socket.close();
-				activeSocket = null;
-
-				retries++;
-				if (retries >= maxSocketErrorRetryCount) {
-					toast.error(
-						"Unexpected disconnect while watching metadata changes.",
-						{
-							description: "Please try refreshing the page.",
-						},
-					);
-					return;
-				}
-
-				toast.error("Unexpected disconnect while watching metadata changes.", {
-					description: "Creating new connection...",
-				});
-				timeoutId = window.setTimeout(() => {
-					createNewConnection();
-				}, 3_000);
-			});
-
-			socket.addEventListener("message", (e) => {
-				if (e.parseError) {
-					toast.error("Unable to process newest response from server.", {
-						description: "Please try refreshing the page.",
-					});
-					return;
-				}
-
-				const msg = e.parsedMessage;
-				if (msg.type === "data") {
-					setActiveMetadata(msg.data as WorkspaceAgentMetadata[]);
-				}
-			});
-		};
-
-		createNewConnection();
-		return () => {
-			window.clearTimeout(timeoutId);
-			activeSocket?.close();
-		};
+		return browserStreams.watchAgentMetadata(agent.id, {
+			onStateChange(state) {
+				if (state !== "open") setCurrent(false);
+				// A new agent's subscription must not show the old agent's readings.
+				if (state === "disposed") setActiveMetadata(undefined);
+			},
+			onMessage(metadata) {
+				setActiveMetadata(metadata);
+				setCurrent(true);
+			},
+			onError: (error) =>
+				toast.error(getErrorMessage(error, "Unable to load agent metadata.")),
+		}).dispose;
 	}, [agent.id, initialMetadata]);
 
 	if (activeMetadata === undefined) {
@@ -128,8 +75,18 @@ export const AgentMetadata: React.FC<AgentMetadataProps> = ({
 		);
 	}
 
-	return <AgentMetadataView metadata={activeMetadata} />;
+	return (
+		<AgentMetadataView
+			metadata={current ? activeMetadata : activeMetadata.map(markStale)}
+		/>
+	);
 };
+
+/** While the stream is down, an infinite age makes MetadataItem show readings as stale. */
+const markStale = (item: WorkspaceAgentMetadata): WorkspaceAgentMetadata => ({
+	...item,
+	result: { ...item.result, age: Number.POSITIVE_INFINITY },
+});
 
 const AgentMetadataSkeleton: React.FC = () => {
 	return (

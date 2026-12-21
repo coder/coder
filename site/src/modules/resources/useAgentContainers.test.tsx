@@ -1,254 +1,80 @@
-import { renderHook, waitFor } from "@testing-library/react";
-import { HttpResponse, http } from "msw";
-import { act } from "react";
-import { QueryClientProvider } from "react-query";
-import * as API from "#/api/api";
-import type { WorkspaceAgentListContainersResponse } from "#/api/typesGenerated";
+import { act, renderHook, waitFor } from "@testing-library/react";
+import { API } from "#/api/api";
+import { workspaceAgentContainersKey } from "#/api/queries/workspaces";
 import { toast } from "#/components/Toaster/toast";
 import {
 	MockWorkspaceAgent,
 	MockWorkspaceAgentDevcontainer,
+	mockAxiosError,
 } from "#/testHelpers/entities";
-import { createTestQueryClient } from "#/testHelpers/renderHelpers";
-import { server } from "#/testHelpers/server";
-import type { OneWayWebSocket } from "#/utils/OneWayWebSocket";
+import {
+	createQueryWrapper,
+	createTestQueryClient,
+} from "#/testHelpers/renderHelpers";
+import { mockBrowserStreams } from "#/testHelpers/websockets";
 import { useAgentContainers } from "./useAgentContainers";
 
-const createWrapper = (): React.FC<React.PropsWithChildren> => {
-	const queryClient = createTestQueryClient();
-	return ({ children }) => (
-		<QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+const queryKey = workspaceAgentContainersKey(MockWorkspaceAgent.id);
+
+afterEach(() => {
+	vi.useRealTimers();
+	vi.restoreAllMocks();
+});
+
+function mountContainers(agent = MockWorkspaceAgent) {
+	const client = createTestQueryClient();
+	const servers = mockBrowserStreams();
+	const view = renderHook(() => useAgentContainers(agent), {
+		wrapper: createQueryWrapper(client),
+	});
+	return { ...view, client, servers };
+}
+
+it("skips the initial request and watch for disconnected agents", () => {
+	const getContainers = vi.spyOn(API, "getAgentContainers");
+	const { result, servers } = mountContainers({
+		...MockWorkspaceAgent,
+		status: "disconnected",
+	});
+	expect(getContainers).not.toHaveBeenCalled();
+	expect(servers).toHaveLength(0);
+	expect(result.current).toBeUndefined();
+});
+
+it("does not subscribe when the initial container request is forbidden", async () => {
+	vi.spyOn(API, "getAgentContainers").mockRejectedValue(
+		mockAxiosError({ status: 403 }),
 	);
-};
+	const { client, result, servers } = mountContainers();
+	await waitFor(() =>
+		expect(client.getQueryState(queryKey)?.status).toBe("error"),
+	);
+	expect(servers).toHaveLength(0);
+	expect(result.current).toBeUndefined();
+});
 
-describe("useAgentContainers", () => {
-	it("returns containers when agent is connected", async () => {
-		server.use(
-			http.get(
-				`/api/v2/workspaceagents/${MockWorkspaceAgent.id}/containers`,
-				() => {
-					return HttpResponse.json({
-						devcontainers: [MockWorkspaceAgentDevcontainer],
-						containers: [],
-					});
-				},
-			),
-		);
-
-		const { result } = renderHook(
-			() => useAgentContainers(MockWorkspaceAgent),
-			{
-				wrapper: createWrapper(),
-			},
-		);
-
-		await waitFor(() => {
-			expect(result.current).toEqual([MockWorkspaceAgentDevcontainer]);
-		});
+it("keeps watching after a failed refetch and replaces the cache with each snapshot", async () => {
+	const error = vi.spyOn(toast, "error");
+	vi.spyOn(API, "getAgentContainers")
+		.mockResolvedValueOnce({
+			devcontainers: [MockWorkspaceAgentDevcontainer],
+			containers: [],
+		})
+		.mockRejectedValue(mockAxiosError({ status: 502 }));
+	const { client, result, servers, unmount } = mountContainers();
+	await waitFor(() =>
+		expect(result.current).toEqual([MockWorkspaceAgentDevcontainer]),
+	);
+	await act(async () => {
+		await client.refetchQueries({ queryKey });
 	});
-
-	it("returns undefined when agent is not connected", () => {
-		const disconnectedAgent = {
-			...MockWorkspaceAgent,
-			status: "disconnected" as const,
-		};
-
-		const { result } = renderHook(() => useAgentContainers(disconnectedAgent), {
-			wrapper: createWrapper(),
-		});
-
-		expect(result.current).toBeUndefined();
-	});
-
-	it("handles API errors gracefully", async () => {
-		server.use(
-			http.get(
-				`/api/v2/workspaceagents/${MockWorkspaceAgent.id}/containers`,
-				() => {
-					return HttpResponse.error();
-				},
-			),
-		);
-
-		const { result } = renderHook(
-			() => useAgentContainers(MockWorkspaceAgent),
-			{
-				wrapper: createWrapper(),
-			},
-		);
-
-		await waitFor(() => {
-			expect(result.current).toBeUndefined();
-		});
-	});
-
-	it("handles parsing errors from WebSocket", async () => {
-		const toastErrorSpy = vi.spyOn(toast, "error");
-		const watchAgentContainersSpy = vi.spyOn(API, "watchAgentContainers");
-
-		const mockSocket = {
-			addEventListener: vi.fn(),
-			close: vi.fn(),
-		};
-		watchAgentContainersSpy.mockReturnValue(
-			mockSocket as unknown as OneWayWebSocket<WorkspaceAgentListContainersResponse>,
-		);
-
-		server.use(
-			http.get(
-				`/api/v2/workspaceagents/${MockWorkspaceAgent.id}/containers`,
-				() => {
-					return HttpResponse.json({
-						devcontainers: [MockWorkspaceAgentDevcontainer],
-						containers: [],
-					});
-				},
-			),
-		);
-
-		const { result, unmount } = renderHook(
-			() => useAgentContainers(MockWorkspaceAgent),
-			{
-				wrapper: createWrapper(),
-			},
-		);
-
-		// Wait for initial query to complete
-		await waitFor(() => {
-			expect(result.current).toEqual([MockWorkspaceAgentDevcontainer]);
-		});
-
-		// Now simulate message event with parsing error
-		const messageHandler = mockSocket.addEventListener.mock.calls.find(
-			(call) => call[0] === "message",
-		)?.[1];
-
-		if (messageHandler) {
-			act(() => {
-				messageHandler({
-					parseError: new Error("Parse error"),
-					parsedMessage: null,
-				});
-			});
-		}
-
-		await waitFor(() => {
-			expect(toastErrorSpy).toHaveBeenCalledWith(
-				"Failed to update containers.",
-				{ description: "Please try refreshing the page." },
-			);
-		});
-
-		unmount();
-		toastErrorSpy.mockRestore();
-		watchAgentContainersSpy.mockRestore();
-	});
-
-	it("handles WebSocket errors", async () => {
-		const toastErrorSpy = vi.spyOn(toast, "error");
-		const watchAgentContainersSpy = vi.spyOn(API, "watchAgentContainers");
-
-		const mockSocket = {
-			addEventListener: vi.fn(),
-			close: vi.fn(),
-		};
-		watchAgentContainersSpy.mockReturnValue(
-			mockSocket as unknown as OneWayWebSocket<WorkspaceAgentListContainersResponse>,
-		);
-
-		server.use(
-			http.get(
-				`/api/v2/workspaceagents/${MockWorkspaceAgent.id}/containers`,
-				() => {
-					return HttpResponse.json({
-						devcontainers: [MockWorkspaceAgentDevcontainer],
-						containers: [],
-					});
-				},
-			),
-		);
-
-		const { result, unmount } = renderHook(
-			() => useAgentContainers(MockWorkspaceAgent),
-			{
-				wrapper: createWrapper(),
-			},
-		);
-
-		// Wait for initial query to complete
-		await waitFor(() => {
-			expect(result.current).toEqual([MockWorkspaceAgentDevcontainer]);
-		});
-
-		// Now simulate error event
-		const errorHandler = mockSocket.addEventListener.mock.calls.find(
-			(call) => call[0] === "error",
-		)?.[1];
-
-		if (errorHandler) {
-			act(() => {
-				errorHandler(new Error("WebSocket error"));
-			});
-		}
-
-		await waitFor(() => {
-			expect(toastErrorSpy).toHaveBeenCalledWith("Failed to load containers.", {
-				description: "Please try refreshing the page.",
-			});
-		});
-
-		unmount();
-		toastErrorSpy.mockRestore();
-		watchAgentContainersSpy.mockRestore();
-	});
-
-	it("does not establish WebSocket connection when agent is not connected", () => {
-		const watchAgentContainersSpy = vi.spyOn(API, "watchAgentContainers");
-
-		const disconnectedAgent = {
-			...MockWorkspaceAgent,
-			status: "disconnected" as const,
-		};
-
-		const { result } = renderHook(() => useAgentContainers(disconnectedAgent), {
-			wrapper: createWrapper(),
-		});
-
-		expect(watchAgentContainersSpy).not.toHaveBeenCalled();
-		expect(result.current).toBeUndefined();
-
-		watchAgentContainersSpy.mockRestore();
-	});
-
-	it("does not establish WebSocket connection when dev container feature is not enabled", async () => {
-		const watchAgentContainersSpy = vi.spyOn(API, "watchAgentContainers");
-
-		server.use(
-			http.get(
-				`/api/v2/workspaceagents/${MockWorkspaceAgent.id}/containers`,
-				() => {
-					return HttpResponse.json(
-						{ message: "Dev Container feature not enabled." },
-						{ status: 403 },
-					);
-				},
-			),
-		);
-
-		const { result } = renderHook(
-			() => useAgentContainers(MockWorkspaceAgent),
-			{
-				wrapper: createWrapper(),
-			},
-		);
-
-		// Wait for the query to complete and error to be processed
-		await waitFor(() => {
-			expect(result.current).toBeUndefined();
-		});
-
-		expect(watchAgentContainersSpy).not.toHaveBeenCalled();
-
-		watchAgentContainersSpy.mockRestore();
-	});
+	expect(servers[0].isConnectionOpen).toBe(true);
+	act(() =>
+		servers[0].publishMessage(new MessageEvent("message", { data: "{" })),
+	);
+	expect(error).toHaveBeenCalledWith("Received a malformed stream message.");
+	act(() => servers[0].publishJson({ containers: [], devcontainers: [] }));
+	await waitFor(() => expect(result.current).toEqual([]));
+	unmount();
+	expect(servers[0].isConnectionOpen).toBe(false);
 });
