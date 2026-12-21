@@ -224,7 +224,9 @@ it("opens automations from mobile actions and returns to the filtered chat list"
 	await waitFor(() =>
 		expect(router.state.location.pathname).toBe("/agents/automations/new"),
 	);
-	await user.click(screen.getByRole("link", { name: "Automations" }));
+	await user.click(
+		await screen.findByRole("link", { name: "Automations", current: false }),
+	);
 	await waitFor(() =>
 		expect(router.state.location.pathname).toBe("/agents/automations"),
 	);
