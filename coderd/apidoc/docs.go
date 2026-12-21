@@ -5724,6 +5724,12 @@ const docTemplate = `{
                             "$ref": "#/definitions/codersdk.Response"
                         }
                     },
+                    "409": {
+                        "description": "Restart the workspace to update the agent",
+                        "schema": {
+                            "$ref": "#/definitions/codersdk.Response"
+                        }
+                    },
                     "413": {
                         "description": "Request Entity Too Large",
                         "schema": {

@@ -2516,6 +2516,7 @@ func chatDiffFileTooLargeDetail() string {
 // @Failure 400 {object} codersdk.Response
 // @Failure 403 {object} codersdk.Response
 // @Failure 404 {object} codersdk.Response
+// @Failure 409 {object} codersdk.Response "Restart the workspace to update the agent"
 // @Failure 413 {object} codersdk.Response
 // @Failure 422 {object} codersdk.Response "File contents are not valid UTF-8"
 // @Failure 500 {object} codersdk.Response
@@ -2564,22 +2565,11 @@ func (api *API) getChatDiffLocalFile(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	writeReadError := func(err error) {
-		const message = "Failed to read workspace file."
-		if ctx.Err() != nil || writeAgentError(ctx, rw, err, message) {
-			return
-		}
-
-		// Transport errors can include the agent's tailnet URL.
-		api.Logger.Warn(ctx, "read chat diff file", slog.F("agent_id", agentID), slog.Error(err))
-		httpapi.Write(ctx, rw, http.StatusBadGateway, codersdk.Response{Message: message})
-	}
-
 	dialCtx, dialCancel := context.WithTimeout(ctx, 30*time.Second)
 	agentConn, release, err := api.agentProvider.AgentConn(dialCtx, agentID)
 	dialCancel()
 	if err != nil {
-		writeReadError(err)
+		api.writeChatDiffLocalFileError(ctx, rw, agentID, err)
 		return
 	}
 	defer release()
@@ -2590,14 +2580,14 @@ func (api *API) getChatDiffLocalFile(rw http.ResponseWriter, r *http.Request) {
 
 	reader, _, err := agentConn.ReadFileInRoot(readCtx, repoRoot, filePath, 0, limit)
 	if err != nil {
-		writeReadError(err)
+		api.writeChatDiffLocalFileError(ctx, rw, agentID, err)
 		return
 	}
 	defer reader.Close()
 
 	contents, err := io.ReadAll(io.LimitReader(reader, limit))
 	if err != nil {
-		writeReadError(err)
+		api.writeChatDiffLocalFileError(ctx, rw, agentID, err)
 		return
 	}
 
@@ -2616,6 +2606,34 @@ func (api *API) getChatDiffLocalFile(rw http.ResponseWriter, r *http.Request) {
 
 	rw.Header().Set("Cache-Control", "no-store")
 	httpapi.Write(ctx, rw, http.StatusOK, codersdk.ChatDiffFileContents{Contents: string(contents)})
+}
+
+func (api *API) writeChatDiffLocalFileError(ctx context.Context, rw http.ResponseWriter, agentID uuid.UUID, err error) {
+	if ctx.Err() != nil {
+		return
+	}
+
+	// Agents that predate rooted reads reject the root query parameter.
+	if agentErr, ok := errors.AsType[*codersdk.Error](err); ok && agentErr.StatusCode() == http.StatusBadRequest {
+		for _, v := range agentErr.Validations {
+			if v.Field == "root" {
+				httpapi.Write(ctx, rw, http.StatusConflict, codersdk.Response{
+					Message: "Your workspace agent is out of date.",
+					Detail:  "Restart your workspace to expand the diff.",
+				})
+				return
+			}
+		}
+	}
+
+	const message = "Failed to read workspace file."
+	if writeAgentError(ctx, rw, err, message) {
+		return
+	}
+
+	// Transport errors can include the agent's tailnet URL.
+	api.Logger.Warn(ctx, "read chat diff file", slog.F("agent_id", agentID), slog.Error(err))
+	httpapi.Write(ctx, rw, http.StatusBadGateway, codersdk.Response{Message: message})
 }
 
 // EXPERIMENTAL: this endpoint is experimental and is subject to change.
