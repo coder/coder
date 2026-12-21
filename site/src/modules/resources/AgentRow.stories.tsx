@@ -606,3 +606,14 @@ export const LogsTabs: Story = {
 		await canvas.findByText("install: pnpm install");
 	},
 };
+
+export const NoLogs: Story = {
+	args: {
+		agent: { ...M.MockWorkspaceAgentReady, logs_length: 0 },
+	},
+	parameters: { webSocket: [] },
+	play: async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		await userEvent.click(canvas.getByRole("button", { name: "Logs" }));
+	},
+};

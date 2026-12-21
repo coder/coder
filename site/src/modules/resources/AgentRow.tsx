@@ -137,6 +137,46 @@ const STARTUP_SCRIPT_DISPLAY_NAME = "Startup Script";
 const isScriptFailed = (script: WorkspaceAgentScript | undefined): boolean =>
 	Boolean(script?.exit_code || (script?.status && script.status !== "ok"));
 
+type LogsPlaceholderState = "loading" | "empty" | undefined;
+
+/**
+ * Picks what an open logs panel shows before any log content: a spinner while
+ * expected logs load, or an empty state for an agent that has none. Gated on
+ * `showLogs`, not the collapsible's open state, so the spinner does not flash
+ * while the panel closes.
+ */
+const getLogsPlaceholder = (
+	showLogs: boolean,
+	hasStartupFeatures: boolean,
+	hasAnyLogs: boolean,
+	hasConnectivityIssues: boolean,
+): LogsPlaceholderState => {
+	if (!showLogs || hasAnyLogs || hasConnectivityIssues) {
+		return undefined;
+	}
+	return hasStartupFeatures ? "loading" : "empty";
+};
+
+const LogsPlaceholder: React.FC<{ state: LogsPlaceholderState }> = ({
+	state,
+}) => {
+	if (state === "loading") {
+		return (
+			<div className="h-75 flex items-center justify-center">
+				<Spinner size="lg" loading className="block mx-auto" />
+			</div>
+		);
+	}
+	if (state === "empty") {
+		return (
+			<p className="m-0 text-center text-sm text-content-secondary">
+				No logs yet.
+			</p>
+		);
+	}
+	return null;
+};
+
 export const AgentRow: React.FC<AgentRowProps> = ({
 	agent,
 	subAgents,
@@ -297,8 +337,12 @@ export const AgentRow: React.FC<AgentRowProps> = ({
 	const shouldExpandLogs =
 		showLogs || (!hasStartupFeatures && hasConnectivityIssues);
 	const shouldShowLogsTabs = hasStartupFeatures && hasAnyLogs;
-	const isLoadingLogs =
-		shouldExpandLogs && !(hasConnectivityIssues || shouldShowLogsTabs);
+	const logsPlaceholder = getLogsPlaceholder(
+		showLogs,
+		hasStartupFeatures,
+		hasAnyLogs,
+		hasConnectivityIssues,
+	);
 	const logTabsMeasureEnabled = shouldShowLogsTabs && showLogs;
 	const {
 		containerRef: logTabsListContainerRef,
@@ -527,19 +571,11 @@ export const AgentRow: React.FC<AgentRowProps> = ({
 					</div>
 					{/* Outside the collapsible content so it is mounted before logs load. */}
 					<span role="status" className="sr-only">
-						{isLoadingLogs && "Loading logs"}
+						{logsPlaceholder === "loading" && "Loading logs"}
 					</span>
 					<CollapsibleContent>
 						<div className={cn("px-4", hasStartupFeatures ? "pb-4" : "py-4")}>
-							{/*
-								Gate the spinner on `shouldExpandLogs` so it does not flash while
-								CollapsibleContent is closing.
-							*/}
-							{isLoadingLogs && (
-								<div className="h-75 flex items-center justify-center">
-									<Spinner size="lg" loading className="block mx-auto" />
-								</div>
-							)}
+							<LogsPlaceholder state={logsPlaceholder} />
 							{hasConnectivityIssues && (
 								<div className="mb-4 flex flex-col gap-3">
 									{connectivityIssues.map((issue) => (
