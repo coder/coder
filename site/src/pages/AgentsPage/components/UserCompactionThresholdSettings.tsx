@@ -147,7 +147,7 @@ export const UserCompactionThresholdSettings: React.FC<
 		<div className="flex flex-col gap-8">
 			<SectionHeader
 				label="Compaction"
-				description="Choose when to summarize a conversation as a percentage of the model's context window. Set it to 100% to turn off the model's threshold. Organization overrides still apply."
+				description="Automatically summarize a conversation when it reaches this share of the model's context window. Set to 100% to turn off the model's threshold. Organization overrides may still apply."
 			/>
 			<section
 				className="flex flex-col gap-4"
