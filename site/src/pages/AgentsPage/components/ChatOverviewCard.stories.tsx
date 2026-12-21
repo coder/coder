@@ -78,6 +78,21 @@ const mockAgentReportMessage: TypesGen.ChatMessage = {
 	],
 };
 
+const mockGitWatcher: React.ComponentProps<
+	typeof ChatOverviewCard
+>["gitWatcher"] = {
+	repositories: new Map([
+		[
+			"/home/coder/coder",
+			{
+				repo_root: "/home/coder/coder",
+				branch: "main",
+				unified_diff: "+added\n-removed\n",
+			},
+		],
+	]),
+};
+
 const meta: Meta<typeof ChatOverviewCard> = {
 	title: "pages/AgentsPage/ChatOverviewCard",
 	component: ChatOverviewCard,
@@ -108,16 +123,7 @@ const meta: Meta<typeof ChatOverviewCard> = {
 		},
 		workspaceAgent: MockWorkspaceAgent,
 		isWorkspaceUnavailable: false,
-		repositories: new Map([
-			[
-				"/home/coder/coder",
-				{
-					repo_root: "/home/coder/coder",
-					branch: "main",
-					unified_diff: "+added\n-removed\n",
-				},
-			],
-		]),
+		gitWatcher: mockGitWatcher,
 		hasMoreMessages: false,
 		onOpenTarget: fn(),
 	},
@@ -131,7 +137,9 @@ export const Default: Story = {};
 
 /** During a socket reconnect the card hides the cached diff and its link. */
 export const RepositoriesReconnecting: Story = {
-	args: { staleRepoRoots: ["/home/coder/coder"] },
+	args: {
+		gitWatcher: { ...mockGitWatcher, staleRepoRoots: ["/home/coder/coder"] },
+	},
 };
 
 /** The user's saved order puts Branches above Repositories. */

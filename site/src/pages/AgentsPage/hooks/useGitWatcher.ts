@@ -29,7 +29,8 @@ type UseGitWatcherOptions = {
 const emptyRepositories: ReadonlyMap<string, WorkspaceAgentRepoChanges> =
 	new Map();
 
-type UseGitWatcherResult = {
+/** Repository snapshots and connection state for one chat. */
+export type UseGitWatcherResult = {
 	/** Last known roots while the agent or Git socket reconnects, even if a diff is cached. */
 	staleRepoRoots?: readonly string[];
 	/** Current repo state, keyed by repo root path. */
