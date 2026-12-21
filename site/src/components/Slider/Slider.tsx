@@ -6,10 +6,11 @@
 import { cn } from "cn";
 import { Slider as SliderPrimitive } from "radix-ui";
 
+type ThumbProps = React.ComponentProps<typeof SliderPrimitive.Thumb>;
 type SliderProps = React.ComponentProps<typeof SliderPrimitive.Root> & {
 	trackClassName?: string;
 	rangeClassName?: string;
-	thumbProps?: React.ComponentProps<typeof SliderPrimitive.Thumb>;
+	thumbProps?: (index: number) => ThumbProps;
 };
 
 /** A range control with one thumb per value and optional track markers. */
@@ -42,19 +43,22 @@ export const Slider: React.FC<SliderProps> = ({
 				/>
 			</SliderPrimitive.Track>
 			{children}
-			{Array.from({ length: thumbCount }, (_, index) => (
-				<SliderPrimitive.Thumb
-					key={`slider-thumb-${index}`}
-					{...thumbProps}
-					className={cn(
-						"block size-4 rounded-full border border-surface-invert-secondary bg-surface-primary shadow transition-colors",
-						"focus-visible:outline-hidden hover:border-content-primary",
-						"focus-visible:ring-0 focus-visible:ring-content-primary focus-visible:ring-offset-surface-primary",
-						"disabled:pointer-events-none data-disabled:opacity-100 data-disabled:border-border",
-						thumbProps?.className,
-					)}
-				/>
-			))}
+			{Array.from({ length: thumbCount }, (_, index) => {
+				const thumb = thumbProps?.(index);
+				return (
+					<SliderPrimitive.Thumb
+						key={`slider-thumb-${index}`}
+						{...thumb}
+						className={cn(
+							"block size-4 rounded-full border border-surface-invert-secondary bg-surface-primary shadow transition-colors",
+							"focus-visible:outline-hidden hover:border-content-primary",
+							"focus-visible:ring-0 focus-visible:ring-content-primary focus-visible:ring-offset-surface-primary",
+							"disabled:pointer-events-none data-disabled:opacity-100 data-disabled:border-border",
+							thumb?.className,
+						)}
+					/>
+				);
+			})}
 		</SliderPrimitive.Root>
 	);
 };
