@@ -1,0 +1,24 @@
+version: 1
+mode: observe
+rules:
+  - purpose: Markdown docs approve on a low-risk review.
+    paths: ["**/*.md"]
+    verdict: { superblink: comments }
+    override:
+      - if: "superblink/review = low_risk"
+        verdict: { superblink: approves }
+  - purpose: Tests approve on a low-risk review.
+    paths: ["**/*_test.go", "**/*.test.ts", "**/*.test.tsx"]
+    verdict: { superblink: comments }
+    override:
+      - if: "superblink/review = low_risk"
+        verdict: { superblink: approves }
+  - purpose: Generated docs, or docs with generated sections, change through make gen, so they need a person.
+    paths: ["docs/reference/api/**", "docs/reference/cli/**", "docs/reference/api-key-scopes.md", "docs/reference/workspace-related-data.md", "docs/admin/integrations/prometheus.md", "docs/admin/security/audit-logs.md", "docs/admin/setup/configuration-reference.md"]
+    verdict: { superblink: comments }
+  - purpose: Agent instructions always need a person.
+    paths: ["**/AGENTS.md", "**/AGENT.md", "**/CLAUDE.md", "**/GEMINI.md", "**/CONVENTIONS.md", "**/*SKILL.md", "**/.cursorrules", "**/.*/**"]
+    verdict: { superblink: comments }
+  - purpose: Everything else needs a person.
+    paths: ["**", "!**/*.md", "!**/*_test.go", "!**/*.test.ts", "!**/*.test.tsx"]
+    verdict: { superblink: comments }
