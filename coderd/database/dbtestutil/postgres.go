@@ -23,6 +23,7 @@ import (
 	"github.com/ory/dockertest/v3/docker"
 	"golang.org/x/xerrors"
 
+	"github.com/coder/coder/v2/coderd/database"
 	"github.com/coder/coder/v2/coderd/database/migrations"
 	"github.com/coder/retry"
 )
@@ -200,6 +201,23 @@ type OpenOptions struct {
 	// timezone, when set, makes the broker apply the NewDB settings to the
 	// new database through its own connection.
 	timezone string
+	// templateSeed, when set and no template is chosen with DBFrom or DB_FROM,
+	// makes the broker copy a seeded template, see WithTemplateSeed.
+	templateSeed *templateSeed
+}
+
+// templateSeed describes a template that is the migrated template plus the
+// rows written by seed.
+type templateSeed struct {
+	name string
+	seed func(ctx context.Context, db database.Store) error
+}
+
+// withSeededTemplate makes Open copy the template described by seed.
+func withSeededTemplate(seed templateSeed) OpenOption {
+	return func(o *OpenOptions) {
+		o.templateSeed = &seed
+	}
 }
 
 // withDBSettings makes Open apply the settings of NewDB, with the given time
