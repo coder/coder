@@ -63,6 +63,11 @@ func Test_ResolveRequest(t *testing.T) {
 		appURL = "http://localhost:8080"
 	)
 	allApps := []string{appNameOwner, appNameAuthed, appNamePublic}
+	allAppSharingLevels := map[string]codersdk.WorkspaceAppSharingLevel{
+		appNameOwner:  codersdk.WorkspaceAppSharingLevelOwner,
+		appNameAuthed: codersdk.WorkspaceAppSharingLevelAuthenticated,
+		appNamePublic: codersdk.WorkspaceAppSharingLevelPublic,
+	}
 
 	// Start a listener for a server that always responds with 500 for the
 	// unhealthy app.
@@ -309,6 +314,8 @@ func Test_ResolveRequest(t *testing.T) {
 						// The workspace owner is admitted at the owner level
 						// whatever the app's sharing level.
 						AdmittedLevel: codersdk.WorkspaceAppSharingLevelOwner,
+						// Path app sharing is enabled in this deployment.
+						AppSharingLevel: allAppSharingLevels[app],
 					}, token)
 					require.NotZero(t, token.Expiry)
 					require.WithinDuration(t, dbtime.Now().Add(workspaceapps.DefaultTokenExpiry), token.Expiry.Time(), time.Minute)
@@ -405,6 +412,7 @@ func Test_ResolveRequest(t *testing.T) {
 				wantLevel = codersdk.WorkspaceAppSharingLevelPublic
 			}
 			require.Equal(t, wantLevel, token.AdmittedLevel)
+			require.Equal(t, allAppSharingLevels[app], token.AppSharingLevel)
 
 			assertConnLogContains(t, rw, r, connLogger, workspace, agentName, app, database.ConnectionLogMethodWorkspaceApp, secondUser.ID)
 			require.Len(t, connLogger.ConnectionLogs(), 1)
@@ -457,6 +465,7 @@ func Test_ResolveRequest(t *testing.T) {
 				}
 				require.NotNil(t, token)
 				require.Equal(t, codersdk.WorkspaceAppSharingLevelPublic, token.AdmittedLevel)
+				require.Equal(t, codersdk.WorkspaceAppSharingLevelPublic, token.AppSharingLevel)
 				if rw.Code != 0 && rw.Code != http.StatusOK {
 					t.Fatalf("expected 200 (or unset) response code, got %d", rw.Code)
 				}

@@ -2,6 +2,7 @@ package workspaceapps_test
 
 import (
 	"crypto/rand"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -337,6 +338,48 @@ func Test_FromRequest(t *testing.T) {
 		// Confirm it is the correct token.
 		require.Equal(t, signed.UserID, token.UserID)
 	})
+}
+
+// Workspace proxies decode the token's JSON, so each level needs its own JSON
+// name. encoding/json silently drops fields that share one.
+func Test_SignedTokenJSON(t *testing.T) {
+	t.Parallel()
+
+	token := workspaceapps.SignedToken{
+		Request: workspaceapps.Request{
+			AccessMethod:      workspaceapps.AccessMethodSubdomain,
+			BasePath:          "/",
+			UsernameOrID:      "user",
+			WorkspaceNameOrID: "workspace",
+			AppSlugOrPort:     "app",
+		},
+		UserID:      uuid.New(),
+		WorkspaceID: uuid.New(),
+		AgentID:     uuid.New(),
+		AppURL:      "http://127.0.0.1:8080",
+		// The owner opening their own public app.
+		AdmittedLevel:            codersdk.WorkspaceAppSharingLevelOwner,
+		AppSharingLevel:          codersdk.WorkspaceAppSharingLevelPublic,
+		AllowCrossOriginRequests: true,
+	}
+	raw, err := json.Marshal(token)
+	require.NoError(t, err)
+
+	var fields map[string]any
+	require.NoError(t, json.Unmarshal(raw, &fields))
+	require.Equal(t, "owner", fields["sharing_level"])
+	require.Equal(t, "public", fields["app_sharing_level"])
+
+	var got workspaceapps.SignedToken
+	require.NoError(t, json.Unmarshal(raw, &got))
+	require.Equal(t, token, got)
+
+	// A coderd that sets only the admitted level leaves the app's level
+	// empty, which callers treat as non-public.
+	var admittedOnly workspaceapps.SignedToken
+	require.NoError(t, json.Unmarshal([]byte(`{"sharing_level":"public"}`), &admittedOnly))
+	require.Equal(t, codersdk.WorkspaceAppSharingLevelPublic, admittedOnly.AdmittedLevel)
+	require.Empty(t, admittedOnly.AppSharingLevel)
 }
 
 func Test_AppSignInPayload(t *testing.T) {

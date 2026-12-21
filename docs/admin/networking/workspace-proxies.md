@@ -229,6 +229,9 @@ While the versions differ, browsers can't sign in to some workspace apps on the 
 
 Apps that a browser already signed in to keep working.
 
+A workspace proxy applies the [checks on requests from other origins](./port-forwarding.md#requests-from-other-origins) only when its release includes them, so upgrade every proxy.
+When a workspace proxy runs a newer release than the control plane, it also checks requests to public apps and ignores `--dangerous-allow-cross-origin-app-requests`.
+
 ## Observability
 
 Coder workspace proxy exports metrics via the HTTP endpoint, which can be enabled using either the environment variable `CODER_PROMETHEUS_ENABLE` or the flag `--prometheus-enable`.

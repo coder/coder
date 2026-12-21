@@ -206,6 +206,8 @@ func (p *DBTokenProvider) Issue(ctx context.Context, rw http.ResponseWriter, r *
 		token.AppURL = dbReq.AppURL.String()
 	}
 	token.CORSBehavior = codersdk.CORSBehavior(dbReq.CorsBehavior)
+	token.AppSharingLevel = codersdk.WorkspaceAppSharingLevel(p.effectiveSharingLevel(dbReq))
+	token.AllowCrossOriginRequests = p.DeploymentValues.Dangerous.AllowCrossOriginAppRequests.Value()
 
 	// Verify the user has access to the app.
 	admittedLevel, warnings, err := p.authorizeRequest(r.Context(), authz, dbReq)

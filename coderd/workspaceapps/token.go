@@ -34,6 +34,16 @@ type SignedToken struct {
 	// tokens without it, which callers must treat as shared. The JSON name
 	// stays sharing_level for compatibility with workspace proxies.
 	AdmittedLevel codersdk.WorkspaceAppSharingLevel `json:"sharing_level,omitempty"`
+	// AppSharingLevel is the app's effective sharing level, whoever the
+	// visitor is. Unlike AdmittedLevel, it is "public" for a public app even
+	// when the workspace's own permissions admitted the visitor. It's empty
+	// when an older coderd issued the token, and callers must then treat the
+	// app as non-public and apply their most restrictive handling.
+	AppSharingLevel codersdk.WorkspaceAppSharingLevel `json:"app_sharing_level,omitempty"`
+	// AllowCrossOriginRequests carries coderd's
+	// --dangerous-allow-cross-origin-app-requests setting, so workspace
+	// proxies apply it without their own configuration.
+	AllowCrossOriginRequests bool `json:"allow_cross_origin_requests,omitempty"`
 }
 
 // MatchesRequest returns true if the token matches the request. Any token that
