@@ -412,8 +412,10 @@ func TestInboxNotification_Watch(t *testing.T) {
 		q.Set(codersdk.SessionTokenCookie, member.SessionToken())
 		u.RawQuery = q.Encode()
 
-		//nolint:bodyclose
 		wsConn, resp, err := websocket.Dial(ctx, u.String(), nil)
+		if resp != nil && resp.Body != nil {
+			defer resp.Body.Close()
+		}
 		if err != nil {
 			if resp != nil && resp.StatusCode != http.StatusSwitchingProtocols {
 				err = codersdk.ReadBodyAsError(resp)

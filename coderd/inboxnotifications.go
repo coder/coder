@@ -138,9 +138,7 @@ func (api *API) watchInboxNotifications(rw http.ResponseWriter, r *http.Request)
 		format     = p.String(vals, notificationFormatMarkdown, "format")
 		logger     = api.Logger.Named("inbox_notifications_watcher")
 	)
-	// Browser WebSockets cannot send auth headers when cookies are unavailable
-	// (for example, in embedded views), so auth middleware accepts the session
-	// token in the query string.
+	// Browser WebSockets without cookies authenticate via the query token.
 	vals.Del(codersdk.SessionTokenCookie)
 	p.ErrorExcessParams(vals)
 	if len(p.Errors) > 0 {
