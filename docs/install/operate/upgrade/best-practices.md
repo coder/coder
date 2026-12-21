@@ -179,7 +179,16 @@ Remove the `livenessProbe` section entirely, then proceed with the upgrade.
 
 1. **Isolate the migration:**
    If an old pod is blocking the migration, scale the deployment to zero to stop every old pod.
-   Then restart the upgrade as described in [Upgrade to a new minor version](#upgrade-to-a-new-minor-version), so a single new pod runs the migrations.
+   After the old pods stop, scale it to one replica, so a single new pod runs the migrations.
+
+   ```sh
+   kubectl scale deployment coder -n <namespace> --replicas=0
+   kubectl scale deployment coder -n <namespace> --replicas=1
+   ```
+
+   Don't run `helm upgrade` again.
+   The Deployment already uses the new version, and `helm upgrade` restores the liveness probe if your Helm values enable it.
+   Once the pod is healthy, scale back to your desired replica count.
 
 1. **Clear database locks:**
    Monitor database activity.
