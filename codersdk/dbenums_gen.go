@@ -19,3 +19,22 @@ func (e ConnectionLogMethod) Valid() bool {
 	}
 	return false
 }
+
+// WorkspaceBuildDeadlineReason mirrors database.WorkspaceBuildDeadlineReason.
+type WorkspaceBuildDeadlineReason string
+
+const (
+	WorkspaceBuildDeadlineReasonBuild            WorkspaceBuildDeadlineReason = "build"
+	WorkspaceBuildDeadlineReasonActivity         WorkspaceBuildDeadlineReason = "activity"
+	WorkspaceBuildDeadlineReasonUserChanged      WorkspaceBuildDeadlineReason = "user_changed"
+	WorkspaceBuildDeadlineReasonAutostopDisabled WorkspaceBuildDeadlineReason = "autostop_disabled"
+	WorkspaceBuildDeadlineReasonTemplateSchedule WorkspaceBuildDeadlineReason = "template_schedule"
+)
+
+func (e WorkspaceBuildDeadlineReason) Valid() bool {
+	switch e {
+	case WorkspaceBuildDeadlineReasonBuild, WorkspaceBuildDeadlineReasonActivity, WorkspaceBuildDeadlineReasonUserChanged, WorkspaceBuildDeadlineReasonAutostopDisabled, WorkspaceBuildDeadlineReasonTemplateSchedule:
+		return true
+	}
+	return false
+}

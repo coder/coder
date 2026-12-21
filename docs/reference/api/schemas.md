@@ -20371,6 +20371,26 @@ Deprecated: use `shareable_workspace_owners` instead|
     "created_at": "2019-08-24T14:15:22Z",
     "daily_cost": 0,
     "deadline": "2019-08-24T14:15:22Z",
+    "deadline_change": {
+      "changed_at": "2019-08-24T14:15:22Z",
+      "changed_by": {
+        "avatar_url": "http://example.com",
+        "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+        "name": "string",
+        "username": "string"
+      },
+      "reason": "build",
+      "sources": [
+        {
+          "agent_id": "2b1e3b65-2c04-4fa2-a2d7-467901e98978",
+          "app_id": "affd1d10-9538-4fc8-9e0b-4594a28c1335",
+          "app_name": "string",
+          "display_name": "string",
+          "method": "ssh",
+          "type": "app"
+        }
+      ]
+    },
     "has_external_agent": true,
     "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
     "initiator_id": "06588898-9a84-4b35-ba8f-f9cbd64946f3",
@@ -21739,6 +21759,26 @@ Deprecated: Remove in the future!|
   "created_at": "2019-08-24T14:15:22Z",
   "daily_cost": 0,
   "deadline": "2019-08-24T14:15:22Z",
+  "deadline_change": {
+    "changed_at": "2019-08-24T14:15:22Z",
+    "changed_by": {
+      "avatar_url": "http://example.com",
+      "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+      "name": "string",
+      "username": "string"
+    },
+    "reason": "build",
+    "sources": [
+      {
+        "agent_id": "2b1e3b65-2c04-4fa2-a2d7-467901e98978",
+        "app_id": "affd1d10-9538-4fc8-9e0b-4594a28c1335",
+        "app_name": "string",
+        "display_name": "string",
+        "method": "ssh",
+        "type": "app"
+      }
+    ]
+  },
   "has_external_agent": true,
   "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
   "initiator_id": "06588898-9a84-4b35-ba8f-f9cbd64946f3",
@@ -21967,32 +22007,119 @@ Deprecated: Remove in the future!|
 
 ### Properties
 
-| Name                         | Type                                                              | Required | Restrictions | Description                                 |
-|------------------------------|-------------------------------------------------------------------|----------|--------------|---------------------------------------------|
-| `build_number`               | integer                                                           | false    |              |                                             |
-| `created_at`                 | string                                                            | false    |              |                                             |
-| `daily_cost`                 | integer                                                           | false    |              |                                             |
-| `deadline`                   | string                                                            | false    |              |                                             |
-| `has_external_agent`         | boolean                                                           | false    |              |                                             |
-| `id`                         | string                                                            | false    |              |                                             |
-| `initiator_id`               | string                                                            | false    |              |                                             |
-| `initiator_name`             | string                                                            | false    |              |                                             |
-| `job`                        | [codersdk.ProvisionerJob](#codersdkprovisionerjob)                | false    |              |                                             |
-| `matched_provisioners`       | [codersdk.MatchedProvisioners](#codersdkmatchedprovisioners)      | false    |              |                                             |
-| `max_deadline`               | string                                                            | false    |              |                                             |
-| `reason`                     | [codersdk.BuildReason](#codersdkbuildreason)                      | false    |              |                                             |
-| `resources`                  | array of [codersdk.WorkspaceResource](#codersdkworkspaceresource) | false    |              |                                             |
-| `status`                     | [codersdk.WorkspaceStatus](#codersdkworkspacestatus)              | false    |              |                                             |
-| `template_version_id`        | string                                                            | false    |              |                                             |
-| `template_version_name`      | string                                                            | false    |              |                                             |
-| `template_version_preset_id` | string                                                            | false    |              |                                             |
-| `transition`                 | [codersdk.WorkspaceTransition](#codersdkworkspacetransition)      | false    |              |                                             |
-| `updated_at`                 | string                                                            | false    |              |                                             |
-| `workspace_id`               | string                                                            | false    |              |                                             |
-| `workspace_name`             | string                                                            | false    |              |                                             |
-| `workspace_owner_avatar_url` | string                                                            | false    |              |                                             |
-| `workspace_owner_id`         | string                                                            | false    |              |                                             |
-| `workspace_owner_name`       | string                                                            | false    |              | The username of the owner of the workspace. |
+| Name                         | Type                                                                           | Required | Restrictions | Description                                                               |
+|------------------------------|--------------------------------------------------------------------------------|----------|--------------|---------------------------------------------------------------------------|
+| `build_number`               | integer                                                                        | false    |              |                                                                           |
+| `created_at`                 | string                                                                         | false    |              |                                                                           |
+| `daily_cost`                 | integer                                                                        | false    |              |                                                                           |
+| `deadline`                   | string                                                                         | false    |              |                                                                           |
+| `deadline_change`            | [codersdk.WorkspaceBuildDeadlineChange](#codersdkworkspacebuilddeadlinechange) | false    |              | Deadline change explains why the deadline changed. Older servers omit it. |
+| `has_external_agent`         | boolean                                                                        | false    |              |                                                                           |
+| `id`                         | string                                                                         | false    |              |                                                                           |
+| `initiator_id`               | string                                                                         | false    |              |                                                                           |
+| `initiator_name`             | string                                                                         | false    |              |                                                                           |
+| `job`                        | [codersdk.ProvisionerJob](#codersdkprovisionerjob)                             | false    |              |                                                                           |
+| `matched_provisioners`       | [codersdk.MatchedProvisioners](#codersdkmatchedprovisioners)                   | false    |              |                                                                           |
+| `max_deadline`               | string                                                                         | false    |              |                                                                           |
+| `reason`                     | [codersdk.BuildReason](#codersdkbuildreason)                                   | false    |              |                                                                           |
+| `resources`                  | array of [codersdk.WorkspaceResource](#codersdkworkspaceresource)              | false    |              |                                                                           |
+| `status`                     | [codersdk.WorkspaceStatus](#codersdkworkspacestatus)                           | false    |              |                                                                           |
+| `template_version_id`        | string                                                                         | false    |              |                                                                           |
+| `template_version_name`      | string                                                                         | false    |              |                                                                           |
+| `template_version_preset_id` | string                                                                         | false    |              |                                                                           |
+| `transition`                 | [codersdk.WorkspaceTransition](#codersdkworkspacetransition)                   | false    |              |                                                                           |
+| `updated_at`                 | string                                                                         | false    |              |                                                                           |
+| `workspace_id`               | string                                                                         | false    |              |                                                                           |
+| `workspace_name`             | string                                                                         | false    |              |                                                                           |
+| `workspace_owner_avatar_url` | string                                                                         | false    |              |                                                                           |
+| `workspace_owner_id`         | string                                                                         | false    |              |                                                                           |
+| `workspace_owner_name`       | string                                                                         | false    |              | The username of the owner of the workspace.                               |
+
+## codersdk.WorkspaceBuildDeadlineChange
+
+```json
+{
+  "changed_at": "2019-08-24T14:15:22Z",
+  "changed_by": {
+    "avatar_url": "http://example.com",
+    "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+    "name": "string",
+    "username": "string"
+  },
+  "reason": "build",
+  "sources": [
+    {
+      "agent_id": "2b1e3b65-2c04-4fa2-a2d7-467901e98978",
+      "app_id": "affd1d10-9538-4fc8-9e0b-4594a28c1335",
+      "app_name": "string",
+      "display_name": "string",
+      "method": "ssh",
+      "type": "app"
+    }
+  ]
+}
+```
+
+### Properties
+
+| Name         | Type                                                                                    | Required | Restrictions | Description                                                                                                                                |
+|--------------|-----------------------------------------------------------------------------------------|----------|--------------|--------------------------------------------------------------------------------------------------------------------------------------------|
+| `changed_at` | string                                                                                  | false    |              | Changed at is when the deadline last changed, or null if unknown.                                                                          |
+| `changed_by` | [codersdk.MinimalUser](#codersdkminimaluser)                                            | false    |              | Changed by identifies the user who made the change, if known.                                                                              |
+| `reason`     | [codersdk.WorkspaceBuildDeadlineReason](#codersdkworkspacebuilddeadlinereason)          | false    |              | Reason is null if the cause is unknown. Treat unrecognized values as null.                                                                 |
+| `sources`    | array of [codersdk.WorkspaceBuildDeadlineSource](#codersdkworkspacebuilddeadlinesource) | false    |              | Sources lists the activity that extended the deadline, busiest first. It's empty unless Reason is "activity". Ignore unknown source types. |
+
+## codersdk.WorkspaceBuildDeadlineReason
+
+```json
+"build"
+```
+
+### Properties
+
+#### Enumerated Values
+
+| Value(s)                                                                      |
+|-------------------------------------------------------------------------------|
+| `activity`, `autostop_disabled`, `build`, `template_schedule`, `user_changed` |
+
+## codersdk.WorkspaceBuildDeadlineSource
+
+```json
+{
+  "agent_id": "2b1e3b65-2c04-4fa2-a2d7-467901e98978",
+  "app_id": "affd1d10-9538-4fc8-9e0b-4594a28c1335",
+  "app_name": "string",
+  "display_name": "string",
+  "method": "ssh",
+  "type": "app"
+}
+```
+
+### Properties
+
+| Name           | Type                                                                                   | Required | Restrictions | Description                                                                                 |
+|----------------|----------------------------------------------------------------------------------------|----------|--------------|---------------------------------------------------------------------------------------------|
+| `agent_id`     | string                                                                                 | false    |              | Agent ID is the agent that reported the activity. It is set for app and connection sources. |
+| `app_id`       | string                                                                                 | false    |              | App ID identifies the workspace app when Method is "workspace_app".                         |
+| `app_name`     | string                                                                                 | false    |              | App name is the normalized session name, such as "ssh". Workspace apps use AppID instead.   |
+| `display_name` | string                                                                                 | false    |              | Display name is a human-readable label, such as "VS Code". It is not a stable identifier.   |
+| `method`       | [codersdk.ConnectionLogMethod](#codersdkconnectionlogmethod)                           | false    |              | Method describes how the app connects to the workspace.                                     |
+| `type`         | [codersdk.WorkspaceBuildDeadlineSourceType](#codersdkworkspacebuilddeadlinesourcetype) | false    |              | Type is the kind of activity.                                                               |
+
+## codersdk.WorkspaceBuildDeadlineSourceType
+
+```json
+"app"
+```
+
+### Properties
+
+#### Enumerated Values
+
+| Value(s)                                                       |
+|----------------------------------------------------------------|
+| `app`, `chat_heartbeat`, `chat_workspace_upload`, `connection` |
 
 ## codersdk.WorkspaceBuildDebugEventRequest
 
@@ -22671,6 +22798,26 @@ Deprecated: use `shareable_workspace_owners` instead|
         "created_at": "2019-08-24T14:15:22Z",
         "daily_cost": 0,
         "deadline": "2019-08-24T14:15:22Z",
+        "deadline_change": {
+          "changed_at": "2019-08-24T14:15:22Z",
+          "changed_by": {
+            "avatar_url": "http://example.com",
+            "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+            "name": "string",
+            "username": "string"
+          },
+          "reason": "build",
+          "sources": [
+            {
+              "agent_id": "2b1e3b65-2c04-4fa2-a2d7-467901e98978",
+              "app_id": "affd1d10-9538-4fc8-9e0b-4594a28c1335",
+              "app_name": "string",
+              "display_name": "string",
+              "method": "ssh",
+              "type": "app"
+            }
+          ]
+        },
         "has_external_agent": true,
         "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
         "initiator_id": "06588898-9a84-4b35-ba8f-f9cbd64946f3",
