@@ -238,14 +238,35 @@ func stripQueryParam(rawQuery, key string) (string, bool) {
 // handleAPIKeySmuggling is called by the proxy path and subdomain handlers to
 // process any "smuggled" API keys in the query parameters.
 //
-// If a smuggled key is found, it is decrypted and the cookie is set, and the
-// user is redirected to strip the query parameter.
+// Path apps on a workspace proxy decrypt a smuggled key, set the cookie and
+// redirect to strip the query parameter. Subdomain apps never redeem a key,
+// see handleAppSignIn.
 func (s *Server) handleAPIKeySmuggling(rw http.ResponseWriter, r *http.Request, accessMethod AccessMethod) bool {
 	ctx := r.Context()
 
 	encryptedAPIKey := r.URL.Query().Get(appurl.SubdomainProxyAPIKeyParam)
 	if encryptedAPIKey == "" {
 		return true
+	}
+
+	// An app host serves content the workspace controls, which could read a
+	// key sent there. Reloading without the parameter starts a sign-in on the
+	// sign-in host if the browser needs one.
+	if accessMethod == AccessMethodSubdomain {
+		// Anyone can add the parameter to a URL, and any user can get a
+		// current path app key. Only a key in the shape an older coderd
+		// mints, with no host, is worth a warning.
+		var payload EncryptedAPIKeyPayload
+		err := jwtutils.Decrypt(ctx, s.APIKeyEncryptionKeycache, encryptedAPIKey, &payload, jwtutils.WithDecryptExpected(jwt.Expected{
+			Time: time.Now(),
+		}))
+		if err == nil && payload.Host == "" {
+			s.Logger.Warn(ctx, "removed a workspace app API key that an older coderd sent to an app host, subdomain app sign-in fails until every coderd is upgraded")
+		} else {
+			s.Logger.Debug(ctx, "removed a workspace app API key parameter from an app host", slog.Error(err))
+		}
+		redirectWithoutAPIKeyParam(rw, r)
+		return false
 	}
 
 	// API key smuggling is not permitted for path apps on the primary access
@@ -269,8 +290,9 @@ func (s *Server) handleAPIKeySmuggling(rw http.ResponseWriter, r *http.Request, 
 
 	// Exchange the encoded API key for a real one.
 	var payload EncryptedAPIKeyPayload
+	now := time.Now()
 	err := jwtutils.Decrypt(ctx, s.APIKeyEncryptionKeycache, encryptedAPIKey, &payload, jwtutils.WithDecryptExpected(jwt.Expected{
-		Time: time.Now(),
+		Time: now,
 	}))
 	if err != nil {
 		s.Logger.Debug(ctx, "could not decrypt smuggled workspace app API key", slog.Error(err))
@@ -290,11 +312,57 @@ func (s *Server) handleAPIKeySmuggling(rw http.ResponseWriter, r *http.Request, 
 		return false
 	}
 
+	// A valid payload is refused with a redirect, not an error page: a path
+	// app framing this URL on the same origin could read the key from it. A
+	// reload without a session signs in again, so a refusal that would
+	// repeat goes to the dashboard instead.
+	if ok, retry := s.redeemPathAppSignIn(r, payload, now); !ok {
+		if retry {
+			redirectWithoutAPIKeyParam(rw, r)
+			return false
+		}
+		rw.Header().Set("Referrer-Policy", "no-referrer")
+		http.Redirect(rw, r, s.DashboardURL.String(), http.StatusSeeOther)
+		return false
+	}
+
 	if !s.setAppSessionCookie(rw, r, accessMethod, payload.APIKey) {
 		return false
 	}
 	redirectWithoutAPIKeyParam(rw, r)
 	return false
+}
+
+// redeemPathAppSignIn checks the parts of a path app sign-in that decrypting
+// the payload at now does not: that it was meant for this host, arrives as a
+// navigation and has not been redeemed on this server before. A true ok uses
+// up the payload ID. On a refusal, retry reports whether reloading without
+// the payload can still sign in. It logs why it refuses, at Warn only for a
+// payload that an older coderd minted or a full replay cache, because clients
+// can cause the others.
+func (s *Server) redeemPathAppSignIn(r *http.Request, payload EncryptedAPIKeyPayload, now time.Time) (ok bool, retry bool) {
+	ctx := r.Context()
+	if !isNavigation(r) {
+		s.Logger.Debug(ctx, "refused workspace app API key sent by a request that is not a navigation")
+		return false, true
+	}
+	if payload.Host == "" || payload.ID == "" {
+		s.Logger.Warn(ctx, "refused workspace app API key without a host or ID, upgrade coderd before workspace proxies")
+		return false, false
+	}
+	if host := httpmw.EffectiveHost(s.RealIPConfig, r); !appurl.HostnamesMatch(payload.Host, host) {
+		s.Logger.Debug(ctx, "refused workspace app API key for another host, check that the ingress preserves the Host header",
+			slog.F("payload_host", payload.Host),
+			slog.F("request_host", host),
+		)
+		return false, false
+	}
+	if err := s.useSignInPayload(ctx, payload.ID, payload.ReplayExpiry(), now); err != nil {
+		s.Logger.Debug(ctx, "refused workspace app API key", slog.Error(err))
+		// A full cache refuses every new payload, so a reload would loop.
+		return false, !errors.Is(err, ErrReplayCacheFull)
+	}
+	return true, false
 }
 
 // useSignInPayload records that the payload with id was redeemed, see
