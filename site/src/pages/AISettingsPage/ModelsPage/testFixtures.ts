@@ -1,6 +1,7 @@
 import type {
 	AIModel,
 	AIModelProvider,
+	AIModelTokenPrices,
 	AIProvider,
 	ChatModel,
 	ChatModelProviderDescriptor,
@@ -389,4 +390,45 @@ export const mockAIModelClaude: AIModel = {
 		type: "anthropic",
 	},
 	coder_agents_configurations: [],
+};
+
+export const mockAIModelOrgPrice: AIModelTokenPrices = {
+	input_price: 1_000_000,
+	output_price: 8_000_000,
+	cache_read_price: 100_000,
+	cache_write_price: null,
+};
+
+export const mockAIModelSiteWidePrice: AIModelTokenPrices = {
+	input_price: 1_250_000,
+	output_price: 10_000_000,
+	cache_read_price: 125_000,
+	cache_write_price: 1_250_000,
+};
+
+/** `mockAIModelGPT5` with both prices set and a disabled configuration. */
+export const mockAIModel: AIModel = {
+	...mockAIModelGPT5,
+	org_price: mockAIModelOrgPrice,
+	site_wide_price: mockAIModelSiteWidePrice,
+	coder_agents_configurations: [
+		mockGPT5,
+		{
+			...mockDisabledModel,
+			model: "gpt-5",
+			display_name: "GPT-5 (low effort)",
+		},
+	],
+};
+
+export const mockAIModelWithSiteWidePrice: AIModel = {
+	...mockAIModel,
+	org_price_id: null,
+	org_price: {
+		input_price: null,
+		output_price: null,
+		cache_read_price: null,
+		cache_write_price: null,
+	},
+	price_source: "custom",
 };
