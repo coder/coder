@@ -5,7 +5,11 @@ import {
 	mockApiError,
 } from "#/testHelpers/entities";
 import { OrganizationModelsContext } from "../organizationModels";
-import { mockAIModel, mockAIModelWithSiteWidePrice } from "../testFixtures";
+import {
+	mockAIModel,
+	mockAIModelConfigurationName,
+	mockAIModelWithSiteWidePrice,
+} from "../testFixtures";
 import ModelPageView from "./ModelPageView";
 
 const meta: Meta<typeof ModelPageView> = {
@@ -63,6 +67,10 @@ export const NoConfigurations: Story = {
 
 export const NoDisplayName: Story = {
 	args: { model: { ...mockAIModel, display_name: "" } },
+};
+
+export const ConfigurationDisplayName: Story = {
+	args: { model: mockAIModelConfigurationName },
 };
 
 export const ProviderDeleted: Story = {

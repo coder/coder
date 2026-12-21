@@ -10,6 +10,7 @@ import {
 	ModelFormBackLink,
 	ModelLoadError,
 } from "../components/ModelFormHeader";
+import { aiModelDisplayName } from "../modelsList";
 import { ModelConfigurationsSection } from "./components/ModelConfigurationsSection";
 import { ModelDetailsSection } from "./components/ModelDetailsSection";
 import { ModelPricingSection } from "./components/ModelPricingSection";
@@ -36,7 +37,7 @@ const ModelPageView: React.FC<ModelPageViewProps> = (props) => {
 	}
 
 	const { model, organizationName, refetchError } = props;
-	const title = model.display_name || model.model;
+	const title = aiModelDisplayName(model);
 	const pricing = getModelPricing(model);
 
 	return (
