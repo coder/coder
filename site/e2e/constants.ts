@@ -25,6 +25,8 @@ export const coderdPProfPort = 6062;
 
 // The name of the organization that should be used by default when needed.
 export const defaultOrganizationName = "coder";
+// Pickers show the display name, which differs from the name in case.
+export const defaultOrganizationDisplayName = "Coder";
 export const defaultOrganizationId = "00000000-0000-0000-0000-000000000000";
 export const defaultPassword = "SomeSecurePassword!";
 
