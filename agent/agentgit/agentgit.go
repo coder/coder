@@ -431,7 +431,9 @@ func computeGitDiff(ctx context.Context, logger slog.Logger, execer agentexec.Ex
 	if hasCommits {
 		// `git diff HEAD` captures both staged and unstaged changes
 		// relative to HEAD in a single unified diff.
-		cmd := execer.CommandContext(ctx, gitBin, "-C", repoRoot, "diff", "HEAD")
+		// Keep patches machine-readable and include full blob IDs so
+		// clients can verify file contents against the diff.
+		cmd := execer.CommandContext(ctx, gitBin, "-C", repoRoot, "diff", "--no-ext-diff", "--no-textconv", "--full-index", "HEAD")
 		out, err := cmd.Output()
 		if err != nil {
 			return "", xerrors.Errorf("git diff HEAD: %w", err)
