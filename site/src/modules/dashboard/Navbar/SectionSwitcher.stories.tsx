@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { NavLink } from "react-router";
-import { fn, screen, userEvent } from "storybook/test";
+import { fn, screen, userEvent, within } from "storybook/test";
 import { ProductLogo } from "#/components/Icons/ProductLogo";
 import {
 	MockPrimaryWorkspaceProxy,
@@ -64,35 +64,39 @@ const meta: Meta<typeof SectionSwitcher> = {
 export default meta;
 type Story = StoryObj<typeof SectionSwitcher>;
 
+const openSwitcher = async (canvasElement: HTMLElement) => {
+	await userEvent.click(within(canvasElement).getByRole("button"));
+};
+
 export const Closed: Story = {};
 
 export const Agents: Story = {
-	args: { isDefaultOpen: true },
 	parameters: { reactRouter: { location: { path: "/agents" } } },
+	play: ({ canvasElement }) => openSwitcher(canvasElement),
 };
 
 export const Admin: Story = {
-	args: { isDefaultOpen: true },
 	parameters: { reactRouter: { location: { path: "/deployment" } } },
+	play: ({ canvasElement }) => openSwitcher(canvasElement),
 };
 
 export const Auditor: Story = {
 	args: {
-		isDefaultOpen: true,
 		adminPermissions: { canViewAuditLog: true },
 	},
 	parameters: { reactRouter: { location: { path: "/deployment" } } },
+	play: ({ canvasElement }) => openSwitcher(canvasElement),
 };
 
 export const OrgAdmin: Story = {
 	args: {
-		isDefaultOpen: true,
 		adminPermissions: {
 			canViewAuditLog: true,
 			canViewOrganizations: true,
 		},
 	},
 	parameters: { reactRouter: { location: { path: "/deployment" } } },
+	play: ({ canvasElement }) => openSwitcher(canvasElement),
 };
 
 export const Member: Story = {
@@ -103,18 +107,17 @@ export const Member: Story = {
 };
 
 export const OpenShortViewport: Story = {
-	args: { isDefaultOpen: true },
 	parameters: {
 		viewport: { defaultViewport: "shortMobile256" },
 		reactRouter: { location: { path: "/deployment" } },
 	},
+	play: ({ canvasElement }) => openSwitcher(canvasElement),
 };
 
 export const ProxySettings: Story = {
-	args: { isDefaultOpen: true },
-	play: async () => {
-		const user = userEvent.setup();
-		await user.click(
+	play: async ({ canvasElement }) => {
+		await openSwitcher(canvasElement);
+		await userEvent.click(
 			await screen.findByRole("menuitem", { name: /workspace proxy/i }),
 		);
 	},
@@ -135,6 +138,7 @@ export const ProxyWarningLatency: Story = {
 			},
 		},
 	},
+	play: ({ canvasElement }) => openSwitcher(canvasElement),
 };
 
 export const ProxyCriticalLatency: Story = {
@@ -152,6 +156,7 @@ export const ProxyCriticalLatency: Story = {
 			},
 		},
 	},
+	play: ({ canvasElement }) => openSwitcher(canvasElement),
 };
 
 export const ProxyNoLatency: Story = {
@@ -165,6 +170,7 @@ export const ProxyNoLatency: Story = {
 			),
 		},
 	},
+	play: ({ canvasElement }) => openSwitcher(canvasElement),
 };
 
 function withNavbarMock(StoryComponent: React.FC) {

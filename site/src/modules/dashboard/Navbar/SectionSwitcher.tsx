@@ -30,7 +30,6 @@ type SectionSwitcherProps = {
 	adminPermissions: AdminSettingsPermissions;
 	canCreateChat: boolean;
 	proxyContextValue?: ProxyContextValue;
-	isDefaultOpen?: boolean;
 };
 
 const groupButtonClassName =
@@ -45,18 +44,13 @@ export const SectionSwitcher: React.FC<SectionSwitcherProps> = ({
 	adminPermissions,
 	canCreateChat,
 	proxyContextValue,
-	isDefaultOpen = false,
 }) => {
 	const location = useLocation();
 	const section = getSection(location.pathname);
-	const [open, setOpen] = useState(isDefaultOpen);
+	const [open, setOpen] = useState(false);
 	const [agentsExpanded, setAgentsExpanded] = useState(section === "Agents");
 	const [adminExpanded, setAdminExpanded] = useState(section === "Admin");
 	const [proxyExpanded, setProxyExpanded] = useState(false);
-	const selectedProxy = proxyContextValue?.proxy.proxy;
-	const selectedLatency = selectedProxy
-		? proxyContextValue?.proxyLatencies[selectedProxy.id]
-		: undefined;
 
 	const handleOpenChange = (nextOpen: boolean) => {
 		if (nextOpen) {
@@ -165,117 +159,132 @@ export const SectionSwitcher: React.FC<SectionSwitcherProps> = ({
 					</>
 				)}
 
-				{selectedProxy && proxyContextValue && (
-					<>
-						<DropdownMenuSeparator className="my-2" />
-						<DropdownMenuItem
-							asChild
-							className={cn(
-								groupButtonClassName,
-								proxyExpanded && "text-content-primary",
-							)}
-							aria-expanded={proxyExpanded}
-							onSelect={(event) => {
-								event.preventDefault();
-								setProxyExpanded((expanded) => !expanded);
-							}}
-						>
-							<button type="button" className="flex w-full items-center gap-2">
-								<span className="flex-1 text-left">Workspace proxy</span>
-								<span className="sr-only">
-									Latency for {selectedProxy.display_name || selectedProxy.name}
-								</span>
-								<span className="flex items-center gap-1">
-									<span
-										className={getLatencyColor(
-											selectedLatency?.latencyMS,
-											"icon",
-										)}
-									>
-										<RadioIcon aria-hidden="true" className="size-4" />
-									</span>
-									<Latency
-										className={
-											selectedLatency?.latencyMS
-												? "text-content-primary"
-												: undefined
-										}
-										latency={selectedLatency?.latencyMS}
-									/>
-								</span>
-								<ChevronRightIcon
-									aria-hidden="true"
-									className={cn(
-										"ml-auto transition-transform",
-										proxyExpanded && "rotate-90",
-									)}
-								/>
-							</button>
-						</DropdownMenuItem>
-						{proxyExpanded && (
-							<div
-								role="group"
-								aria-label="Workspace proxy regions and settings"
-								className="flex shrink-0 flex-col"
-							>
-								{proxyContextValue.proxies &&
-									sortProxiesByLatency(
-										proxyContextValue.proxies,
-										proxyContextValue.proxyLatencies,
-									).map((proxy) => {
-										const latency = proxyContextValue.proxyLatencies[proxy.id];
-										return (
-											<DropdownMenuItem
-												key={proxy.id}
-												className="py-1.5 pl-8 pr-2"
-												onSelect={(event) => {
-													event.preventDefault();
-													if (!proxy.healthy) {
-														toast.error("Failed to select proxy.", {
-															description:
-																"Please select a healthy workspace proxy.",
-														});
-														return;
-													}
-
-													proxyContextValue.setProxy(proxy);
-													setProxyExpanded(false);
-												}}
-											>
-												<ExternalImage
-													src={proxy.icon_url}
-													alt=""
-													className="size-4"
-												/>
-												<span className="min-w-0 flex-1 truncate">
-													{proxy.display_name || proxy.name}
-												</span>
-												<Latency
-													className="ml-auto"
-													latency={latency?.latencyMS}
-												/>
-											</DropdownMenuItem>
-										);
-									})}
-								<DropdownMenuSeparator />
-								<DropdownMenuItem asChild className="py-1.5 pl-8 pr-2">
-									<Link to="/deployment/workspace-proxies">Proxy settings</Link>
-								</DropdownMenuItem>
-								<DropdownMenuItem
-									className="py-1.5 pl-8 pr-2"
-									onSelect={(event) => {
-										event.preventDefault();
-										proxyContextValue.refetchProxyLatencies();
-									}}
-								>
-									Refresh latencies
-								</DropdownMenuItem>
-							</div>
-						)}
-					</>
+				{proxyContextValue && (
+					<WorkspaceProxySection
+						proxyContextValue={proxyContextValue}
+						expanded={proxyExpanded}
+						onExpandedChange={setProxyExpanded}
+					/>
 				)}
 			</DropdownMenuContent>
 		</DropdownMenu>
+	);
+};
+
+type WorkspaceProxySectionProps = {
+	proxyContextValue: ProxyContextValue;
+	expanded: boolean;
+	onExpandedChange: (expanded: boolean) => void;
+};
+
+const WorkspaceProxySection: React.FC<WorkspaceProxySectionProps> = ({
+	proxyContextValue,
+	expanded,
+	onExpandedChange,
+}) => {
+	const selectedProxy = proxyContextValue.proxy.proxy;
+	if (!selectedProxy) {
+		return null;
+	}
+
+	const selectedLatency = proxyContextValue.proxyLatencies[selectedProxy.id];
+
+	return (
+		<>
+			<DropdownMenuSeparator className="my-2" />
+			<DropdownMenuItem
+				asChild
+				className={cn(groupButtonClassName, expanded && "text-content-primary")}
+				aria-expanded={expanded}
+				onSelect={(event) => {
+					event.preventDefault();
+					onExpandedChange(!expanded);
+				}}
+			>
+				<button type="button" className="flex w-full items-center gap-2">
+					<span className="flex-1 text-left">Workspace proxy</span>
+					<span className="sr-only">
+						Latency for {selectedProxy.display_name || selectedProxy.name}
+					</span>
+					<span className="flex items-center gap-1">
+						<span
+							className={getLatencyColor(selectedLatency?.latencyMS, "icon")}
+						>
+							<RadioIcon aria-hidden="true" className="size-4" />
+						</span>
+						<Latency
+							className={
+								selectedLatency?.latencyMS ? "text-content-primary" : undefined
+							}
+							latency={selectedLatency?.latencyMS}
+						/>
+					</span>
+					<ChevronRightIcon
+						aria-hidden="true"
+						className={cn(
+							"ml-auto transition-transform",
+							expanded && "rotate-90",
+						)}
+					/>
+				</button>
+			</DropdownMenuItem>
+			{expanded && (
+				<div
+					role="group"
+					aria-label="Workspace proxy regions and settings"
+					className="flex shrink-0 flex-col"
+				>
+					{proxyContextValue.proxies &&
+						sortProxiesByLatency(
+							proxyContextValue.proxies,
+							proxyContextValue.proxyLatencies,
+						).map((proxy) => {
+							const latency = proxyContextValue.proxyLatencies[proxy.id];
+							return (
+								<DropdownMenuItem
+									key={proxy.id}
+									className="py-1.5 pl-8 pr-2"
+									onSelect={(event) => {
+										event.preventDefault();
+										if (!proxy.healthy) {
+											toast.error("Failed to select proxy.", {
+												description: "Please select a healthy workspace proxy.",
+											});
+											return;
+										}
+
+										proxyContextValue.setProxy(proxy);
+										onExpandedChange(false);
+									}}
+								>
+									<ExternalImage
+										src={proxy.icon_url}
+										alt=""
+										className="size-4"
+									/>
+									<span className="min-w-0 flex-1 truncate">
+										{proxy.display_name || proxy.name}
+									</span>
+									<Latency className="ml-auto" latency={latency?.latencyMS} />
+								</DropdownMenuItem>
+							);
+						})}
+					<DropdownMenuSeparator />
+					<DropdownMenuItem asChild className="py-1.5 pl-8 pr-2">
+						<Link to="/deployment/workspace-proxies">Proxy settings</Link>
+					</DropdownMenuItem>
+					<DropdownMenuItem
+						className="py-1.5 pl-8 pr-2"
+						onSelect={(event) => {
+							event.preventDefault();
+							proxyContextValue.refetchProxyLatencies();
+						}}
+					>
+						Refresh latencies
+					</DropdownMenuItem>
+				</div>
+			)}
+		</>
 	);
 };
 
