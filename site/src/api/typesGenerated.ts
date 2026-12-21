@@ -88,6 +88,12 @@ export interface AIBridgeConfig {
 	 * the provider. Empty disables dumping.
 	 */
 	readonly api_dump_dir: string;
+	/**
+	 * Lets API keys without the coder:all, user:* or user:read_personal scope
+	 * use AI Gateway. Keys with the coder:application_connect scope are still
+	 * rejected.
+	 */
+	readonly allow_any_scope: boolean;
 }
 
 // From codersdk/aibridge.go
