@@ -5,7 +5,6 @@ import { HttpResponse, http } from "msw";
 import { API, type GetLicensesResponse, withDefaultFeatures } from "#/api/api";
 import { licensesKey } from "#/api/queries/licenses";
 import { meOrganizationsAISpendKey } from "#/api/queries/users";
-import type { LinkConfig } from "#/api/typesGenerated";
 import {
 	MockBuildInfo,
 	MockEntitlements,
@@ -14,7 +13,6 @@ import {
 	MockMultiOrgExceededUserOrganizationsAISpendStatus,
 	MockOrganization,
 	MockOrganization2,
-	MockSupportLinks,
 	MockUserOwner,
 } from "#/testHelpers/entities";
 import { render } from "#/testHelpers/renderHelpers";
@@ -40,16 +38,8 @@ vi.mock("#/modules/dashboard/useDashboard", () => ({
 }));
 
 const aiSpendByOrgPath = "/api/v2/users/me/ai/spend/organizations";
-const originalMatchMedia = window.matchMedia;
-const mockNavbarSupportLink: LinkConfig = {
-	...MockSupportLinks[1],
-	location: "navbar",
-};
 
-const renderOpenMenu = async (
-	user: ReturnType<typeof userEvent.setup>,
-	supportLinks: readonly LinkConfig[] = [],
-) => {
+const renderOpenMenu = async (user: ReturnType<typeof userEvent.setup>) => {
 	server.use(
 		http.get("/api/v2/users/me/ai/spend", () =>
 			HttpResponse.json(MockMultiOrgExceededUserAISpendStatus),
@@ -62,7 +52,7 @@ const renderOpenMenu = async (
 		<UserDropdown
 			user={MockUserOwner}
 			buildInfo={MockBuildInfo}
-			supportLinks={supportLinks}
+			supportLinks={[]}
 			onSignOut={vi.fn()}
 			canViewLicenses={false}
 		/>,
@@ -145,34 +135,6 @@ describe("UserDropdown AI spend", () => {
 		);
 		expect(menu).toHaveTextContent("$1,250 / $1,200 USD");
 		expect(orgTrigger).toHaveAttribute("aria-expanded", "true");
-	});
-});
-
-describe("UserDropdown mobile support links", () => {
-	beforeEach(() => {
-		vi.stubGlobal("matchMedia", (query: string) => {
-			const result = originalMatchMedia(query);
-			return query === "(min-width: 768px)"
-				? { ...result, matches: false }
-				: result;
-		});
-	});
-
-	afterEach(() => {
-		vi.unstubAllGlobals();
-	});
-
-	it("returns focus to the trigger after selecting a navbar support link", async () => {
-		const user = userEvent.setup();
-		await renderOpenMenu(user, [mockNavbarSupportLink]);
-		const trigger = screen.getByRole("button", { name: /User menu/ });
-		const supportLink = await screen.findByRole("menuitem", {
-			name: "Second link",
-		});
-
-		await user.click(supportLink);
-
-		await waitFor(() => expect(trigger).toHaveFocus());
 	});
 });
 

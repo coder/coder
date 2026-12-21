@@ -2,6 +2,7 @@ import type { Meta, StoryObj } from "@storybook/react-vite";
 import { userEvent, within } from "storybook/test";
 import {
 	MockBuildInfo,
+	MockNavbarSupportLink,
 	MockUserMember,
 	MockUserOwner,
 } from "#/testHelpers/entities";
@@ -151,6 +152,11 @@ export const SupportLinks: Story = {
 			},
 		],
 	},
+	play: async ({ canvasElement }) => {
+		await userEvent.click(
+			within(canvasElement).getByRole("button", { name: /User menu/ }),
+		);
+	},
 };
 
 export const DefaultSupportLinks: Story = {
@@ -214,14 +220,7 @@ export const MobileNavbar: Story = {
 
 export const MobileNavbarUserMenu: Story = {
 	args: {
-		supportLinks: [
-			{
-				name: "Documentation",
-				icon: "docs",
-				target: "https://example.com/docs",
-				location: "navbar",
-			},
-		],
+		supportLinks: [MockNavbarSupportLink],
 	},
 	parameters: {
 		viewport: { defaultViewport: "shortMobile256" },
