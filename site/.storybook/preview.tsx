@@ -74,6 +74,14 @@ export const parameters: Parameters = {
 				},
 				type: "mobile",
 			},
+			shortMobile256: {
+				name: "Short mobile (320x256)",
+				styles: {
+					height: "256px",
+					width: "320px",
+				},
+				type: "mobile",
+			},
 			// Approximates a 1440x900 desktop viewed at 200% browser zoom,
 			// which collapses the CSS viewport to 720x450. Used by stories
 			// that verify the desktop layout still renders at common zoom
