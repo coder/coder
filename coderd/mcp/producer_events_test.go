@@ -2,14 +2,24 @@ package mcp_test
 
 import (
 	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
+	"time"
 
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
+	"golang.org/x/xerrors"
 
 	"cdr.dev/slog/v3/sloggers/slogtest"
 	"github.com/coder/coder/v2/coderd/coderdtest"
 	"github.com/coder/coder/v2/coderd/database"
+	"github.com/coder/coder/v2/coderd/database/dbfake"
+	"github.com/coder/coder/v2/coderd/database/dbtestutil"
 	mcpserver "github.com/coder/coder/v2/coderd/mcp"
+	"github.com/coder/coder/v2/coderd/util/ptr"
 	"github.com/coder/coder/v2/coderd/x/chatd/mcpclient"
 	"github.com/coder/coder/v2/codersdk"
 	"github.com/coder/coder/v2/testutil"
@@ -82,5 +92,331 @@ func TestMCPHTTP_ProducerEvents_List(t *testing.T) {
 
 		session := connectEvents(ctx, t, api.AccessURL.String()+mcpserver.MCPEndpoint+"?toolset=chatgpt", client.SessionToken())
 		require.False(t, session.Supported(), "the ChatGPT toolset does not offer events")
+	})
+}
+
+func TestMCPHTTP_ProducerEvents_Poll(t *testing.T) {
+	t.Parallel()
+	db, ps, sqlDB := dbtestutil.NewDBWithSQLDB(t)
+	client, closer, api := coderdtest.NewWithAPI(t, &coderdtest.Options{
+		Database:         db,
+		Pubsub:           ps,
+		DeploymentValues: producerEventsDeploymentValues(t),
+	})
+	defer closer.Close()
+	owner := coderdtest.CreateFirstUser(t, client)
+	memberClient, member := coderdtest.CreateAnotherUser(t, client, owner.OrganizationID)
+	ctx := testutil.Context(t, testutil.WaitSuperLong)
+
+	ownerWS := dbfake.WorkspaceBuild(t, db, database.WorkspaceTable{OrganizationID: owner.OrganizationID, OwnerID: owner.UserID}).Do()
+	memberWS := dbfake.WorkspaceBuild(t, db, database.WorkspaceTable{OrganizationID: owner.OrganizationID, OwnerID: member.ID}).Do()
+
+	session := connectEvents(ctx, t, api.AccessURL.String()+mcpserver.MCPEndpoint, memberClient.SessionToken())
+
+	// A null cursor starts from now.
+	start, err := session.Poll(ctx, mcpclient.PollParams{Name: mcpserver.EventWorkspaceBuildCompleted})
+	require.NoError(t, err)
+	require.Empty(t, start.Events)
+	require.NotNil(t, start.Cursor)
+	cursor := start.Cursor
+
+	t.Log("Step: only events of readable workspaces arrive")
+	insertBuildCompleted(ctx, t, db, ownerWS, mcpserver.WorkspaceBuildStatusFailed)
+	insertBuildCompleted(ctx, t, db, memberWS, mcpserver.WorkspaceBuildStatusFailed)
+	events, cursor := pollUntil(ctx, t, session, cursor, nil, 1)
+	require.Equal(t, memberWS.Workspace.ID, buildCompletedData(t, events[0]).WorkspaceID)
+
+	t.Log("Step: arguments filter events")
+	otherWS := dbfake.WorkspaceBuild(t, db, database.WorkspaceTable{OrganizationID: owner.OrganizationID, OwnerID: member.ID}).Do()
+	insertBuildCompleted(ctx, t, db, otherWS, mcpserver.WorkspaceBuildStatusFailed)
+	insertBuildCompleted(ctx, t, db, memberWS, mcpserver.WorkspaceBuildStatusSucceeded)
+	insertBuildCompleted(ctx, t, db, memberWS, mcpserver.WorkspaceBuildStatusFailed)
+	events, cursor = pollUntil(ctx, t, session, cursor, map[string]any{
+		"workspace_id": memberWS.Workspace.ID.String(),
+		"status":       string(mcpserver.WorkspaceBuildStatusFailed),
+	}, 1)
+	data := buildCompletedData(t, events[0])
+	require.Equal(t, memberWS.Workspace.ID, data.WorkspaceID)
+	require.Equal(t, mcpserver.WorkspaceBuildStatusFailed, data.Status)
+
+	t.Log("Step: a page holds at most maxEvents")
+	insertBuildCompleted(ctx, t, db, memberWS, mcpserver.WorkspaceBuildStatusSucceeded)
+	insertBuildCompleted(ctx, t, db, memberWS, mcpserver.WorkspaceBuildStatusSucceeded)
+	var page mcpclient.PollResult
+	testutil.Eventually(ctx, t, func(context.Context) bool {
+		page, err = session.Poll(ctx, mcpclient.PollParams{Name: mcpserver.EventWorkspaceBuildCompleted, Cursor: cursor, MaxEvents: ptr.Ref[int64](1)})
+		require.NoError(t, err)
+		return len(page.Events) == 1
+	}, testutil.IntervalFast)
+	require.True(t, page.HasMore)
+	_, cursor = pollUntil(ctx, t, session, page.Cursor, nil, 1)
+
+	t.Log("Step: a row of a transaction that commits late is not skipped")
+	// T1 takes its transaction ID first, T2 then writes and commits, and
+	// T1 writes last. T1's row has the lower xid but the higher id, so a
+	// reader in id order would deliver T2's row and then skip T1's.
+	tx, err := sqlDB.BeginTx(ctx, nil)
+	require.NoError(t, err)
+	// An open transaction holds back xmin for every test on the cluster.
+	t.Cleanup(func() { _ = tx.Rollback() })
+	_, err = tx.ExecContext(ctx, `SELECT pg_current_xact_id()`)
+	require.NoError(t, err)
+	insertBuildCompleted(ctx, t, db, memberWS, mcpserver.WorkspaceBuildStatusSucceeded)
+	blocked, err := session.Poll(ctx, mcpclient.PollParams{Name: mcpserver.EventWorkspaceBuildCompleted, Cursor: cursor})
+	require.NoError(t, err)
+	require.Empty(t, blocked.Events, "events wait while an older transaction is open")
+	_, err = tx.ExecContext(ctx,
+		`INSERT INTO mcp_server_producer_events (event_type, organization_id, owner_id, resource_id, data) VALUES ($1, $2, $3, $4, $5)`,
+		mcpserver.EventWorkspaceBuildCompleted, memberWS.Workspace.OrganizationID, memberWS.Workspace.OwnerID, memberWS.Workspace.ID,
+		buildCompletedJSON(t, memberWS, mcpserver.WorkspaceBuildStatusCanceled))
+	require.NoError(t, err)
+	require.NoError(t, tx.Commit())
+	events, cursor = pollUntil(ctx, t, session, blocked.Cursor, nil, 2)
+	require.Equal(t, mcpserver.WorkspaceBuildStatusCanceled, buildCompletedData(t, events[0]).Status,
+		"the row of the transaction that started first comes first")
+	require.Equal(t, mcpserver.WorkspaceBuildStatusSucceeded, buildCompletedData(t, events[1]).Status)
+
+	t.Log("Step: an old row that the caller cannot read does not report truncated")
+	_, err = sqlDB.ExecContext(ctx,
+		`INSERT INTO mcp_server_producer_events (event_type, organization_id, owner_id, resource_id, data, created_at) VALUES ($1, $2, $3, $4, $5, $6)`,
+		mcpserver.EventWorkspaceBuildCompleted, ownerWS.Workspace.OrganizationID, ownerWS.Workspace.OwnerID, ownerWS.Workspace.ID,
+		buildCompletedJSON(t, ownerWS, mcpserver.WorkspaceBuildStatusFailed), time.Now().Add(-2*time.Hour))
+	require.NoError(t, err)
+	insertBuildCompleted(ctx, t, db, memberWS, mcpserver.WorkspaceBuildStatusSucceeded)
+	// The member's row was written after the hidden row, so the poll that
+	// returns it has the hidden row in view too.
+	testutil.Eventually(ctx, t, func(context.Context) bool {
+		res, err := session.Poll(ctx, mcpclient.PollParams{
+			Name:     mcpserver.EventWorkspaceBuildCompleted,
+			Cursor:   cursor,
+			MaxAgeMs: ptr.Ref(time.Hour.Milliseconds()),
+		})
+		require.NoError(t, err)
+		require.False(t, res.Truncated, "a hidden row reports nothing")
+		if len(res.Events) == 0 {
+			return false
+		}
+		cursor = res.Cursor
+		return true
+	}, testutil.IntervalFast)
+
+	t.Log("Step: a row older than maxAgeMs is skipped and reported as truncated")
+	_, err = sqlDB.ExecContext(ctx,
+		`INSERT INTO mcp_server_producer_events (event_type, organization_id, owner_id, resource_id, data, created_at) VALUES ($1, $2, $3, $4, $5, $6)`,
+		mcpserver.EventWorkspaceBuildCompleted, memberWS.Workspace.OrganizationID, memberWS.Workspace.OwnerID, memberWS.Workspace.ID,
+		buildCompletedJSON(t, memberWS, mcpserver.WorkspaceBuildStatusFailed), time.Now().Add(-2*time.Hour))
+	require.NoError(t, err)
+	testutil.Eventually(ctx, t, func(context.Context) bool {
+		res, err := session.Poll(ctx, mcpclient.PollParams{
+			Name:     mcpserver.EventWorkspaceBuildCompleted,
+			Cursor:   cursor,
+			MaxAgeMs: ptr.Ref(time.Hour.Milliseconds()),
+		})
+		require.NoError(t, err)
+		require.Empty(t, res.Events)
+		return res.Truncated
+	}, testutil.IntervalFast)
+
+	t.Log("Step: bad arguments are refused")
+	_, err = session.Poll(ctx, mcpclient.PollParams{
+		Name:      mcpserver.EventWorkspaceBuildCompleted,
+		Arguments: map[string]any{"status": "running"},
+		Cursor:    cursor,
+	})
+	var eventsErr *mcpclient.EventsError
+	require.ErrorAs(t, err, &eventsErr)
+	require.EqualValues(t, -32602, eventsErr.Code)
+}
+
+func TestMCPHTTP_ProducerEvents_PollRequiresMcpName(t *testing.T) {
+	t.Parallel()
+	client, closer, api := coderdtest.NewWithAPI(t, &coderdtest.Options{DeploymentValues: producerEventsDeploymentValues(t)})
+	t.Cleanup(func() { _ = closer.Close() })
+	_ = coderdtest.CreateFirstUser(t, client)
+
+	body := `{"jsonrpc":"2.0","id":7,"method":"events/poll","params":{"name":"workspace.build.completed","arguments":{},"cursor":null}}`
+	for _, tc := range []struct {
+		name    string
+		body    string
+		mcpName string
+	}{
+		{name: "Missing", body: body},
+		{name: "Mismatch", body: body, mcpName: "chat.status_changed"},
+		{
+			// The SDK reads only the exact key "name", so a key that
+			// differs in case must not satisfy the check.
+			name:    "KeyCase",
+			body:    `{"jsonrpc":"2.0","id":7,"method":"events/poll","params":{"name":"chat.status_changed","NAME":"workspace.build.completed","arguments":{},"cursor":null}}`,
+			mcpName: "workspace.build.completed",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := testutil.Context(t, testutil.WaitShort)
+			req, err := http.NewRequestWithContext(ctx, http.MethodPost, api.AccessURL.String()+mcpserver.MCPEndpoint, strings.NewReader(tc.body))
+			require.NoError(t, err)
+			req.Header.Set("Content-Type", "application/json")
+			req.Header.Set("Accept", "application/json, text/event-stream")
+			req.Header.Set(codersdk.SessionTokenHeader, client.SessionToken())
+			req.Header.Set("Mcp-Protocol-Version", "2026-07-28")
+			req.Header.Set("Mcp-Method", "events/poll")
+			if tc.mcpName != "" {
+				req.Header.Set("Mcp-Name", tc.mcpName)
+			}
+			resp, err := coderdtest.NewIsolatedHTTPClient(nil).Do(req)
+			require.NoError(t, err)
+			defer resp.Body.Close()
+			require.Equal(t, http.StatusBadRequest, resp.StatusCode)
+			var msg struct {
+				ID    int `json:"id"`
+				Error struct {
+					Code int `json:"code"`
+				} `json:"error"`
+			}
+			require.NoError(t, json.NewDecoder(resp.Body).Decode(&msg))
+			require.Equal(t, 7, msg.ID)
+			require.Equal(t, -32020, msg.Error.Code)
+		})
+	}
+}
+
+func buildCompletedJSON(t *testing.T, ws dbfake.WorkspaceResponse, status mcpserver.WorkspaceBuildStatus) json.RawMessage {
+	t.Helper()
+	data, err := json.Marshal(mcpserver.WorkspaceBuildCompletedData{
+		WorkspaceID: ws.Workspace.ID,
+		TemplateID:  ws.Workspace.TemplateID,
+		BuildID:     uuid.New(),
+		BuildNumber: ws.Build.BuildNumber,
+		Transition:  string(ws.Build.Transition),
+		Status:      status,
+	})
+	require.NoError(t, err)
+	return data
+}
+
+func insertBuildCompleted(ctx context.Context, t *testing.T, db database.Store, ws dbfake.WorkspaceResponse, status mcpserver.WorkspaceBuildStatus) {
+	t.Helper()
+	require.NoError(t, db.InsertMCPServerProducerEvent(ctx, database.InsertMCPServerProducerEventParams{
+		EventType:      mcpserver.EventWorkspaceBuildCompleted,
+		OrganizationID: ws.Workspace.OrganizationID,
+		OwnerID:        ws.Workspace.OwnerID,
+		ResourceID:     ws.Workspace.ID,
+		Data:           buildCompletedJSON(t, ws, status),
+	}))
+}
+
+func buildCompletedData(t *testing.T, e mcpclient.EventOccurrence) mcpserver.WorkspaceBuildCompletedData {
+	t.Helper()
+	var d mcpserver.WorkspaceBuildCompletedData
+	require.NoError(t, json.Unmarshal(e.Data, &d))
+	return d
+}
+
+// pollUntil polls from cursor until it has collected n events. Delivery
+// waits for every older transaction in the Postgres cluster to end, so
+// transactions of parallel tests can delay it.
+func pollUntil(ctx context.Context, t *testing.T, s *mcpclient.EventsSession, cursor *string, args map[string]any, n int) ([]mcpclient.EventOccurrence, *string) {
+	t.Helper()
+	var events []mcpclient.EventOccurrence
+	testutil.Eventually(ctx, t, func(context.Context) bool {
+		res, err := s.Poll(ctx, mcpclient.PollParams{Name: mcpserver.EventWorkspaceBuildCompleted, Arguments: args, Cursor: cursor})
+		require.NoError(t, err)
+		events = append(events, res.Events...)
+		cursor = res.Cursor
+		return len(events) >= n
+	}, testutil.IntervalFast)
+	require.Len(t, events, n)
+	return events, cursor
+}
+
+// fakeEventSource serves a fixed head and page.
+type fakeEventSource struct {
+	head    mcpserver.EventHead
+	page    mcpserver.EventPage
+	readErr error
+}
+
+func (f *fakeEventSource) Head(context.Context) (mcpserver.EventHead, error) {
+	return f.head, nil
+}
+
+func (f *fakeEventSource) Read(context.Context, mcpserver.EventReadParams) (mcpserver.EventPage, error) {
+	return f.page, f.readErr
+}
+
+// TestProducerEventsPollCursor checks the cursor that events/poll returns
+// against the head, without a database.
+func TestProducerEventsPollCursor(t *testing.T) {
+	t.Parallel()
+	after := mcpserver.EventCursor{Xid: 100, ID: 5}
+	afterStr := after.Encode()
+
+	poll := func(t *testing.T, src *fakeEventSource) (mcpclient.PollResult, error) {
+		t.Helper()
+		ctx := testutil.Context(t, testutil.WaitShort)
+		srv, err := mcpserver.NewServer(slogtest.Make(t, &slogtest.Options{IgnoreErrors: true}), mcpserver.WithEvents())
+		require.NoError(t, err)
+		require.NoError(t, srv.RegisterEvents(ctx, src))
+		httpSrv := httptest.NewServer(srv)
+		t.Cleanup(httpSrv.Close)
+		session := connectEvents(ctx, t, httpSrv.URL, "unused")
+		return session.Poll(ctx, mcpclient.PollParams{Name: mcpserver.EventWorkspaceBuildCompleted, Cursor: &afterStr})
+	}
+	decode := func(t *testing.T, res mcpclient.PollResult) mcpserver.EventCursor {
+		t.Helper()
+		require.NotNil(t, res.Cursor)
+		c, err := mcpserver.DecodeEventCursor(*res.Cursor)
+		require.NoError(t, err)
+		return c
+	}
+
+	t.Run("MovesToHead", func(t *testing.T) {
+		t.Parallel()
+		src := &fakeEventSource{
+			head: mcpserver.EventHead{Cursor: mcpserver.EventCursor{Xid: 200}, NextXid: 210},
+			page: mcpserver.EventPage{Next: after},
+		}
+		res, err := poll(t, src)
+		require.NoError(t, err)
+		require.Equal(t, int64(200), decode(t, res).Xid)
+	})
+
+	t.Run("StaysPastHead", func(t *testing.T) {
+		t.Parallel()
+		// A row of a transaction newer than the head was read. Moving
+		// back to the head would deliver it again.
+		next := mcpserver.EventCursor{Xid: 205, ID: 9}
+		src := &fakeEventSource{
+			head: mcpserver.EventHead{Cursor: mcpserver.EventCursor{Xid: 200}, NextXid: 210},
+			page: mcpserver.EventPage{Next: next},
+		}
+		res, err := poll(t, src)
+		require.NoError(t, err)
+		got := decode(t, res)
+		require.Equal(t, next.Xid, got.Xid)
+		require.Equal(t, next.ID, got.ID)
+	})
+
+	t.Run("ForeignCursor", func(t *testing.T) {
+		t.Parallel()
+		// After a restore the cluster's xids restart below the cursor.
+		src := &fakeEventSource{head: mcpserver.EventHead{Cursor: mcpserver.EventCursor{Xid: 40}, NextXid: 50}}
+		res, err := poll(t, src)
+		require.NoError(t, err)
+		require.True(t, res.Truncated)
+		require.Equal(t, int64(40), decode(t, res).Xid)
+	})
+
+	t.Run("InternalError", func(t *testing.T) {
+		t.Parallel()
+		src := &fakeEventSource{
+			head:    mcpserver.EventHead{Cursor: mcpserver.EventCursor{Xid: 200}, NextXid: 210},
+			readErr: xerrors.New("pq: secret detail"),
+		}
+		_, err := poll(t, src)
+		var eventsErr *mcpclient.EventsError
+		require.ErrorAs(t, err, &eventsErr)
+		require.EqualValues(t, -32603, eventsErr.Code)
+		require.NotContains(t, eventsErr.Message, "secret")
 	})
 }

@@ -11,6 +11,7 @@ import (
 
 	"cdr.dev/slog/v3"
 	"github.com/coder/coder/v2/coderd/database/dbauthz"
+	"github.com/coder/coder/v2/coderd/database/dbtime"
 	"github.com/coder/coder/v2/coderd/httpapi"
 	"github.com/coder/coder/v2/coderd/httpmw"
 	"github.com/coder/coder/v2/coderd/mcp"
@@ -113,7 +114,8 @@ func (api *API) mcpHTTPHandler() http.Handler {
 			}
 			mcpServer.RegisterPrompts()
 			if producerEvents {
-				if err := mcpServer.RegisterEvents(); err != nil {
+				src := &mcpProducerEventSource{db: api.Database, now: dbtime.Now}
+				if err := mcpServer.RegisterEvents(r.Context(), src); err != nil {
 					api.Logger.Warn(r.Context(), "failed to register MCP events methods", slog.Error(err))
 				}
 			}
