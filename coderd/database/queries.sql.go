@@ -1347,6 +1347,46 @@ func (q *sqlQuerier) GetAIBridgeInterceptionLineageByToolCallID(ctx context.Cont
 	return i, err
 }
 
+const getAIBridgeInterceptionOwnersByIDs = `-- name: GetAIBridgeInterceptionOwnersByIDs :many
+SELECT
+	id, initiator_id, organization_id
+FROM
+	aibridge_interceptions
+WHERE
+	id = ANY($1::uuid[])
+`
+
+type GetAIBridgeInterceptionOwnersByIDsRow struct {
+	ID             uuid.UUID     `db:"id" json:"id"`
+	InitiatorID    uuid.UUID     `db:"initiator_id" json:"initiator_id"`
+	OrganizationID uuid.NullUUID `db:"organization_id" json:"organization_id"`
+}
+
+// Returns only the columns that authorize an interception, so authorizing
+// its sub-resources does not read the whole row.
+func (q *sqlQuerier) GetAIBridgeInterceptionOwnersByIDs(ctx context.Context, ids []uuid.UUID) ([]GetAIBridgeInterceptionOwnersByIDsRow, error) {
+	rows, err := q.db.QueryContext(ctx, getAIBridgeInterceptionOwnersByIDs, pq.Array(ids))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []GetAIBridgeInterceptionOwnersByIDsRow
+	for rows.Next() {
+		var i GetAIBridgeInterceptionOwnersByIDsRow
+		if err := rows.Scan(&i.ID, &i.InitiatorID, &i.OrganizationID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const getAIBridgeInterceptions = `-- name: GetAIBridgeInterceptions :many
 SELECT
 	id, initiator_id, provider, model, started_at, metadata, ended_at, api_key_id, client, thread_parent_id, thread_root_id, client_session_id, session_id, provider_name, credential_kind, credential_hint, agent_firewall_session_id, agent_firewall_sequence_number, error_type, error_message, workspace_id, organization_id, organization_source
@@ -1420,6 +1460,13 @@ WITH session_boundary_logs AS (
 		AND afi.agent_firewall_session_id IS NOT NULL
 		AND afi.agent_firewall_sequence_number IS NOT NULL
 		AND bl.proto = 'http'
+		-- Unqualified columns in the injected filter resolve to the inner
+		-- table, not to boundary_logs.
+		AND EXISTS (
+			SELECT 1 FROM aibridge_interceptions
+			WHERE aibridge_interceptions.id = afi.id
+			-- @authorize_filter
+		)
 ),
 extracted AS (
 	-- Strip an optional scheme, then keep the host up to the first port, path,
@@ -1473,6 +1520,9 @@ type GetAIBridgeSessionTopDomainsRow struct {
 // sessions that share one firewall session, and falls back to the maximum
 // sequence_number for the last interception so the window stays an
 // index-satisfiable range.
+//
+// The authorize filter limits the logs to interceptions the viewer may read.
+// next_seq still considers every interception, so the windows do not change.
 func (q *sqlQuerier) GetAIBridgeSessionTopDomains(ctx context.Context, arg GetAIBridgeSessionTopDomainsParams) ([]GetAIBridgeSessionTopDomainsRow, error) {
 	rows, err := q.db.QueryContext(ctx, getAIBridgeSessionTopDomains, arg.Limit, arg.SessionID)
 	if err != nil {
@@ -2138,6 +2188,11 @@ WHERE afi.session_id = $1::text
 	AND afi.ended_at IS NOT NULL
 	AND afi.agent_firewall_session_id IS NOT NULL
 	AND afi.agent_firewall_sequence_number IS NOT NULL
+	AND EXISTS (
+		SELECT 1 FROM aibridge_interceptions
+		WHERE aibridge_interceptions.id = afi.id
+		-- @authorize_filter
+	)
 ORDER BY bl.created_at ASC, bl.sequence_number ASC, bl.id ASC
 LIMIT COALESCE(NULLIF($2::integer, 0), 1000)
 `
@@ -2163,6 +2218,9 @@ type ListAIBridgeSessionNetworkCallsParams struct {
 // sessions that share one firewall session, and falls back to the maximum
 // sequence_number for the last interception so the window stays an
 // index-satisfiable range.
+//
+// The authorize filter limits the logs to interceptions the viewer may read,
+// as in GetAIBridgeSessionTopDomains.
 // created_at leads because a session can span several firewall sessions, whose
 // sequence numbers are independent streams. id breaks remaining ties so the row
 // that lands on the limit boundary is stable across identical requests.
@@ -2205,31 +2263,42 @@ WITH paginated_threads AS (
 	SELECT
 		-- Find thread root interceptions (thread_root_id IS NULL), apply cursor
 		-- pagination, and return the page.
-		aibridge_interceptions.id AS thread_id,
-		aibridge_interceptions.started_at
+		root.id AS thread_id,
+		root.started_at
 	FROM
-		aibridge_interceptions
+		aibridge_interceptions root
 	WHERE
-		aibridge_interceptions.session_id = $1::text
-		AND aibridge_interceptions.ended_at IS NOT NULL
-		AND aibridge_interceptions.thread_root_id IS NULL
+		root.session_id = $1::text
+		AND root.ended_at IS NOT NULL
+		AND root.thread_root_id IS NULL
 		-- Pagination cursor.
 		AND ($2::uuid = '00000000-0000-0000-0000-000000000000'::uuid OR
-			(aibridge_interceptions.started_at, aibridge_interceptions.id) > (
+			(root.started_at, root.id) > (
 				(SELECT started_at FROM aibridge_interceptions ai2 WHERE ai2.id = $2),
 				$2::uuid
 			)
 		)
 		AND ($3::uuid = '00000000-0000-0000-0000-000000000000'::uuid OR
-			(aibridge_interceptions.started_at, aibridge_interceptions.id) < (
+			(root.started_at, root.id) < (
 				(SELECT started_at FROM aibridge_interceptions ai2 WHERE ai2.id = $3),
 				$3::uuid
 			)
 		)
-		-- @authorize_filter
+		-- Keep a thread when the viewer can read any of its interceptions, even
+		-- if they cannot read the root. The outer query returns only the
+		-- interceptions they can read. Unqualified columns in the injected
+		-- filter resolve to the inner table.
+		AND EXISTS (
+			SELECT 1
+			FROM aibridge_interceptions
+			WHERE aibridge_interceptions.session_id = root.session_id
+				AND aibridge_interceptions.ended_at IS NOT NULL
+				AND (aibridge_interceptions.id = root.id OR aibridge_interceptions.thread_root_id = root.id)
+				-- @authorize_filter
+		)
 	ORDER BY
-		aibridge_interceptions.started_at ASC,
-		aibridge_interceptions.id ASC
+		root.started_at ASC,
+		root.id ASC
 	LIMIT NULLIF($4::integer, 0)
 )
 SELECT
@@ -2346,6 +2415,12 @@ WITH cursor_pos AS (
 	FROM aibridge_interceptions ai
 	LEFT JOIN aibridge_user_prompts up ON up.interception_id = ai.id
 	WHERE ai.session_id = $1 AND ai.ended_at IS NOT NULL
+		-- Match session_page, which only sees authorized interceptions. The
+		-- subquery keeps the filter's unqualified columns unambiguous.
+		AND ai.id IN (
+			SELECT aibridge_interceptions.id FROM aibridge_interceptions WHERE TRUE
+			-- @authorize_filter
+		)
 ),
 session_page AS (
 	-- Paginate at the session level first; only cheap aggregates here.
@@ -2362,7 +2437,6 @@ session_page AS (
 		ai.initiator_id,
 		MIN(ai.started_at) AS started_at,
 		MAX(ai.ended_at) AS ended_at,
-		COUNT(*) FILTER (WHERE ai.thread_root_id IS NULL) AS threads,
 		COALESCE(MAX(latest_prompt.latest_prompt_at), MIN(ai.started_at))::timestamptz AS last_active_at
 	FROM
 		aibridge_interceptions ai
@@ -2456,7 +2530,7 @@ SELECT
 	COALESCE(sr.metadata, '{}'::jsonb)::jsonb AS metadata,
 	sp.started_at::timestamptz AS started_at,
 	sp.ended_at::timestamptz AS ended_at,
-	sp.threads,
+	COALESCE(sr.threads, 0)::bigint AS threads,
 	COALESCE(st.input_tokens, 0)::bigint AS input_tokens,
 	COALESCE(st.output_tokens, 0)::bigint AS output_tokens,
 	COALESCE(st.cache_read_input_tokens, 0)::bigint AS cache_read_input_tokens,
@@ -2480,11 +2554,28 @@ LEFT JOIN LATERAL (
 		ARRAY_AGG(DISTINCT ai.provider ORDER BY ai.provider) AS providers,
 		ARRAY_AGG(DISTINCT ai.model ORDER BY ai.model) AS models,
 		ARRAY_AGG(ai.id) AS interception_ids,
-		BOOL_OR(ai.agent_firewall_session_id IS NOT NULL) AS firewall_active
+		BOOL_OR(ai.agent_firewall_session_id IS NOT NULL) AS firewall_active,
+		-- Count threads as ListAIBridgeSessionThreads lists them: one per
+		-- ended root in this session that has a readable interception, even
+		-- when the root itself is not readable. Computed here rather than in
+		-- session_page so the root lookup runs only for the page.
+		COUNT(DISTINCT CASE
+			WHEN ai.thread_root_id IS NULL THEN ai.id
+			WHEN EXISTS (
+				SELECT 1 FROM aibridge_interceptions root
+				WHERE root.id = ai.thread_root_id
+					AND root.session_id = ai.session_id
+					AND root.ended_at IS NOT NULL
+					AND root.thread_root_id IS NULL
+			) THEN ai.thread_root_id
+		END) AS threads
 	FROM aibridge_interceptions ai
 	WHERE ai.session_id = sp.session_id
 		AND ai.initiator_id = sp.initiator_id
 		AND ai.ended_at IS NOT NULL
+		-- Every aggregate below derives from interception_ids, so a viewer
+		-- scoped to one organization only sees that organization's requests.
+		-- @authorize_filter
 ) sr ON true
 LEFT JOIN LATERAL (
 	-- Organizations this session's interceptions were attributed to, with
@@ -4439,6 +4530,8 @@ type InsertAIModelOrgPriceParams struct {
 // Sets a model's organization price by inserting a new row, which becomes the
 // latest. A NULL price is unknown, and a row with every price NULL clears the
 // organization price.
+// It doesn't check the model or its provider, so request paths must use
+// InsertActiveAIModelOrgPrice.
 func (q *sqlQuerier) InsertAIModelOrgPrice(ctx context.Context, arg InsertAIModelOrgPriceParams) (AIModelOrgPrice, error) {
 	row := q.db.QueryRowContext(ctx, insertAIModelOrgPrice,
 		arg.AIModelID,
@@ -4447,6 +4540,68 @@ func (q *sqlQuerier) InsertAIModelOrgPrice(ctx context.Context, arg InsertAIMode
 		arg.CacheReadPrice,
 		arg.CacheWritePrice,
 		arg.CreatedBy,
+	)
+	var i AIModelOrgPrice
+	err := row.Scan(
+		&i.ID,
+		&i.AIModelID,
+		&i.InputPrice,
+		&i.OutputPrice,
+		&i.CacheReadPrice,
+		&i.CacheWritePrice,
+		&i.CreatedBy,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const insertActiveAIModelOrgPrice = `-- name: InsertActiveAIModelOrgPrice :one
+INSERT INTO ai_model_org_prices (
+	ai_model_id, input_price, output_price, cache_read_price, cache_write_price, created_by
+)
+SELECT
+	ai_models.id,
+	$1::bigint,
+	$2::bigint,
+	$3::bigint,
+	$4::bigint,
+	$5::uuid
+FROM ai_models
+JOIN ai_providers ON ai_providers.id = ai_models.provider_id
+WHERE ai_models.id = $6::uuid
+	AND ai_models.organization_id = $7::uuid
+	AND ai_models.state = 'active'
+	AND NOT ai_providers.deleted
+FOR SHARE OF ai_models, ai_providers
+RETURNING id, ai_model_id, input_price, output_price, cache_read_price, cache_write_price, created_by, created_at
+`
+
+type InsertActiveAIModelOrgPriceParams struct {
+	InputPrice      sql.NullInt64 `db:"input_price" json:"input_price"`
+	OutputPrice     sql.NullInt64 `db:"output_price" json:"output_price"`
+	CacheReadPrice  sql.NullInt64 `db:"cache_read_price" json:"cache_read_price"`
+	CacheWritePrice sql.NullInt64 `db:"cache_write_price" json:"cache_write_price"`
+	CreatedBy       uuid.NullUUID `db:"created_by" json:"created_by"`
+	AIModelID       uuid.UUID     `db:"ai_model_id" json:"ai_model_id"`
+	OrganizationID  uuid.UUID     `db:"organization_id" json:"organization_id"`
+}
+
+// Sets the organization price of an active model in the organization whose
+// provider is not deleted, as InsertAIModelOrgPrice does. Returns no rows
+// otherwise. The model and provider rows are locked so that a concurrent
+// retirement or provider deletion either waits for this insert or is seen by
+// it. The two rows are locked in no fixed order, so a transaction that writes
+// both must lock ai_models before ai_providers, or it can deadlock with this
+// insert.
+func (q *sqlQuerier) InsertActiveAIModelOrgPrice(ctx context.Context, arg InsertActiveAIModelOrgPriceParams) (AIModelOrgPrice, error) {
+	row := q.db.QueryRowContext(ctx, insertActiveAIModelOrgPrice,
+		arg.InputPrice,
+		arg.OutputPrice,
+		arg.CacheReadPrice,
+		arg.CacheWritePrice,
+		arg.CreatedBy,
+		arg.AIModelID,
+		arg.OrganizationID,
 	)
 	var i AIModelOrgPrice
 	err := row.Scan(
@@ -37485,23 +37640,6 @@ func (q *sqlQuerier) GetUserCodeDiffDisplayMode(ctx context.Context, userID uuid
 	return code_diff_display_mode, err
 }
 
-const getUserCollapseAssistantSteps = `-- name: GetUserCollapseAssistantSteps :one
-SELECT
-	value::boolean as collapse_assistant_steps
-FROM
-	user_configs
-WHERE
-	user_id = $1
-	AND key = 'preference_collapse_assistant_steps'
-`
-
-func (q *sqlQuerier) GetUserCollapseAssistantSteps(ctx context.Context, userID uuid.UUID) (bool, error) {
-	row := q.db.QueryRowContext(ctx, getUserCollapseAssistantSteps, userID)
-	var collapse_assistant_steps bool
-	err := row.Scan(&collapse_assistant_steps)
-	return collapse_assistant_steps, err
-}
-
 const getUserCount = `-- name: GetUserCount :one
 SELECT
 	COUNT(*)
@@ -38227,33 +38365,6 @@ func (q *sqlQuerier) UpdateUserCodeDiffDisplayMode(ctx context.Context, arg Upda
 	var code_diff_display_mode string
 	err := row.Scan(&code_diff_display_mode)
 	return code_diff_display_mode, err
-}
-
-const updateUserCollapseAssistantSteps = `-- name: UpdateUserCollapseAssistantSteps :one
-INSERT INTO
-	user_configs (user_id, key, value)
-VALUES
-	($1, 'preference_collapse_assistant_steps', ($2::boolean)::text)
-ON CONFLICT
-	ON CONSTRAINT user_configs_pkey
-DO UPDATE
-SET
-	value = $2
-WHERE user_configs.user_id = $1
-	AND user_configs.key = 'preference_collapse_assistant_steps'
-RETURNING value::boolean AS collapse_assistant_steps
-`
-
-type UpdateUserCollapseAssistantStepsParams struct {
-	UserID                 uuid.UUID `db:"user_id" json:"user_id"`
-	CollapseAssistantSteps bool      `db:"collapse_assistant_steps" json:"collapse_assistant_steps"`
-}
-
-func (q *sqlQuerier) UpdateUserCollapseAssistantSteps(ctx context.Context, arg UpdateUserCollapseAssistantStepsParams) (bool, error) {
-	row := q.db.QueryRowContext(ctx, updateUserCollapseAssistantSteps, arg.UserID, arg.CollapseAssistantSteps)
-	var collapse_assistant_steps bool
-	err := row.Scan(&collapse_assistant_steps)
-	return collapse_assistant_steps, err
 }
 
 const updateUserDefaultWorkspaceSchedule = `-- name: UpdateUserDefaultWorkspaceSchedule :one
@@ -39663,13 +39774,14 @@ func (q *sqlQuerier) InsertWorkspaceAgentDevcontainers(ctx context.Context, arg 
 	return items, nil
 }
 
-const deleteWorkspaceAgentPortShare = `-- name: DeleteWorkspaceAgentPortShare :exec
+const deleteWorkspaceAgentPortShare = `-- name: DeleteWorkspaceAgentPortShare :one
 DELETE FROM
 	workspace_agent_port_share
 WHERE
 	workspace_id = $1
 	AND agent_name = $2
 	AND port = $3
+RETURNING workspace_id, agent_name, port, share_level, protocol
 `
 
 type DeleteWorkspaceAgentPortShareParams struct {
@@ -39678,9 +39790,18 @@ type DeleteWorkspaceAgentPortShareParams struct {
 	Port        int32     `db:"port" json:"port"`
 }
 
-func (q *sqlQuerier) DeleteWorkspaceAgentPortShare(ctx context.Context, arg DeleteWorkspaceAgentPortShareParams) error {
-	_, err := q.db.ExecContext(ctx, deleteWorkspaceAgentPortShare, arg.WorkspaceID, arg.AgentName, arg.Port)
-	return err
+// Returns sql.ErrNoRows when no share matches.
+func (q *sqlQuerier) DeleteWorkspaceAgentPortShare(ctx context.Context, arg DeleteWorkspaceAgentPortShareParams) (WorkspaceAgentPortShare, error) {
+	row := q.db.QueryRowContext(ctx, deleteWorkspaceAgentPortShare, arg.WorkspaceID, arg.AgentName, arg.Port)
+	var i WorkspaceAgentPortShare
+	err := row.Scan(
+		&i.WorkspaceID,
+		&i.AgentName,
+		&i.Port,
+		&i.ShareLevel,
+		&i.Protocol,
+	)
+	return i, err
 }
 
 const deleteWorkspaceAgentPortSharesByTemplate = `-- name: DeleteWorkspaceAgentPortSharesByTemplate :exec

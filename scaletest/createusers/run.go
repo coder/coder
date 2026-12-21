@@ -41,8 +41,10 @@ func (r *Runner) RunReturningUser(ctx context.Context, id string, logs io.Writer
 
 	logs = loadtestutil.NewSyncWriter(logs)
 	logger := slog.Make(sloghuman.Sink(logs)).Leveled(slog.LevelDebug)
+	// Request bodies are not logged because the create user and login
+	// requests carry the password.
+	r.client.SetLogBodies(false)
 	r.client.SetLogger(logger)
-	r.client.SetLogBodies(true)
 
 	if r.cfg.Username == "" || r.cfg.Email == "" {
 		genUsername, genEmail, err := loadtestutil.GenerateUserIdentifier(id)

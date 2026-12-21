@@ -23,7 +23,6 @@ const LiveAssistantOutput = ({
 	return (
 		<AssistantOutput
 			attachmentGallery={attachmentGallery}
-			keyPrefix="stream"
 			organizationId="organization-id"
 			mcpServers={[]}
 			urlTransform={defaultUrlTransform}

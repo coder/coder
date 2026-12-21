@@ -166,9 +166,9 @@ it("names the labelled trigger with its picked value", () => {
 	);
 });
 
-it("wraps roving focus across the quick-picks radiogroup with arrow keys", async () => {
+it("wraps arrow-key focus even after the quick picks shrink", async () => {
 	const user = userEvent.setup();
-	render(<OpenShowsOnlyQuickPicks />);
+	const { rerender } = render(<OpenShowsOnlyQuickPicks />);
 
 	await user.click(screen.getByRole("combobox", { name: "Time range" }));
 	const quickPicks = within(await screen.findByRole("radiogroup"));
@@ -179,7 +179,16 @@ it("wraps roving focus across the quick-picks radiogroup with arrow keys", async
 	await user.keyboard("{ArrowDown}");
 	expect(quickPicks.getByRole("radio", { name: "Last hour" })).toHaveFocus();
 	await user.keyboard("{ArrowUp}{ArrowUp}");
-	expect(quickPicks.getByRole("radio", { name: "Custom range" })).toHaveFocus();
+	const customRange = quickPicks.getByRole("radio", { name: "Custom range" });
+	expect(customRange).toHaveFocus();
+
+	await user.keyboard("{ArrowDown}");
+	rerender(<OpenShowsOnlyQuickPicks maxDays={1} />);
+	expect(firstOption).toHaveFocus();
+	await user.keyboard("{ArrowUp}");
+	expect(customRange).toHaveFocus();
+	await user.keyboard("{ArrowUp}");
+	expect(quickPicks.getByRole("radio", { name: "Today" })).toHaveFocus();
 });
 
 it("applies a multi-day custom range with a changed meridiem", async () => {

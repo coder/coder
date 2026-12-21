@@ -3741,6 +3741,9 @@ func TestWorkspaceExtend(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, otherAdmin.Username, deleted.DeadlineChangedByUsername)
 	require.Equal(t, replaced.DeadlineChangedBy, deleted.DeadlineChangedBy)
+	presented, err := client.Workspace(ctx, workspace.ID)
+	require.NoError(t, err)
+	require.Equal(t, otherAdmin.Username, presented.LatestBuild.DeadlineChange.ChangedBy.Username)
 
 	// Zero time should fail
 	err = client.PutExtendWorkspace(ctx, workspace.ID, codersdk.PutExtendWorkspaceRequest{
@@ -5892,7 +5895,7 @@ func TestUpdateWorkspaceACL(t *testing.T) {
 		// The workspace owner should also not be able to change their own role.
 		err = workspaceOwnerClient.UpdateWorkspaceACL(ctx, ws.ID, codersdk.UpdateWorkspaceACL{
 			UserRoles: map[string]codersdk.WorkspaceRole{
-				workspaceOwner.ID.String(): codersdk.WorkspaceRoleUse,
+				workspaceOwner.ID.URN(): codersdk.WorkspaceRoleUse,
 			},
 		})
 		require.Error(t, err)

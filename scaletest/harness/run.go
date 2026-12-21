@@ -1,10 +1,8 @@
 package harness
 
 import (
-	"bytes"
 	"context"
 	"io"
-	"sync"
 	"time"
 
 	"golang.org/x/xerrors"
@@ -64,6 +62,7 @@ func (h *TestHarness) RegisterRun(run *TestRun) {
 		panic("cannot add test with duplicate full ID: " + run.FullID())
 	}
 	h.runIDs[run.FullID()] = struct{}{}
+	run.logCounters = h.logs
 	h.runs = append(h.runs, run)
 }
 
@@ -73,12 +72,13 @@ type TestRun struct {
 	id       string
 	runner   Runnable
 
-	logs     *syncBuffer
-	done     chan struct{}
-	started  time.Time
-	duration time.Duration
-	err      error
-	metrics  map[string]any
+	logs        *boundedLog
+	logCounters *logCounters
+	done        chan struct{}
+	started     time.Time
+	duration    time.Duration
+	err         error
+	metrics     map[string]any
 }
 
 func NewTestRun(testName string, id string, runner Runnable) *TestRun {
@@ -94,11 +94,10 @@ func (r *TestRun) FullID() string {
 }
 
 // Run executes the Run function with a self-managed log writer, panic handler,
-// error recording and duration recording. The test error is returned.
+// error recording and duration recording. The test error is returned. The log
+// writer keeps the first 4 KiB and the last 28 KiB of output.
 func (r *TestRun) Run(ctx context.Context) (err error) {
-	r.logs = &syncBuffer{
-		buf: new(bytes.Buffer),
-	}
+	r.logs = newBoundedLog(r.logCounters)
 	r.done = make(chan struct{})
 	defer close(r.done)
 
@@ -148,21 +147,4 @@ func (r *TestRun) Cleanup(ctx context.Context) (err error) {
 	err = c.Cleanup(ctx, r.id, r.logs)
 	//nolint:revive // we use named returns because we mutate it in a defer
 	return
-}
-
-type syncBuffer struct {
-	buf *bytes.Buffer
-	mut sync.Mutex
-}
-
-func (sb *syncBuffer) Write(p []byte) (n int, err error) {
-	sb.mut.Lock()
-	defer sb.mut.Unlock()
-	return sb.buf.Write(p)
-}
-
-func (sb *syncBuffer) String() string {
-	sb.mut.Lock()
-	defer sb.mut.Unlock()
-	return sb.buf.String()
 }

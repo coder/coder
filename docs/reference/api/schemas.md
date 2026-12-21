@@ -411,6 +411,7 @@ title: Schemas
   "actor_header_email": "string",
   "actor_header_id": "string",
   "actor_header_username": "string",
+  "allow_any_scope": true,
   "allow_byok": true,
   "api_dump_dir": "string",
   "budget_period": "string",
@@ -440,6 +441,7 @@ title: Schemas
 | `actor_header_email`                | string  | false    |              |                                                                                                                                                                                                                                              |
 | `actor_header_id`                   | string  | false    |              |                                                                                                                                                                                                                                              |
 | `actor_header_username`             | string  | false    |              |                                                                                                                                                                                                                                              |
+| `allow_any_scope`                   | boolean | false    |              | Lets API keys without the coder:all, user:* or user:read_personal scope use AI Gateway. Keys with the coder:application_connect scope are still rejected.                                                                                    |
 | `allow_byok`                        | boolean | false    |              |                                                                                                                                                                                                                                              |
 | `api_dump_dir`                      | string  | false    |              | The base directory under which each provider's request/response dumps are written, in a subdirectory named after the provider. Empty disables dumping.                                                                                       |
 | `budget_period`                     | string  | false    |              |                                                                                                                                                                                                                                              |
@@ -1233,6 +1235,7 @@ title: Schemas
     "actor_header_email": "string",
     "actor_header_id": "string",
     "actor_header_username": "string",
+    "allow_any_scope": true,
     "allow_byok": true,
     "api_dump_dir": "string",
     "budget_period": "string",
@@ -2338,9 +2341,9 @@ None
 
 #### Enumerated Values
 
-| Value(s)                                                                                                                                        |
-|-------------------------------------------------------------------------------------------------------------------------------------------------|
-| `close`, `connect`, `create`, `delete`, `disconnect`, `login`, `logout`, `open`, `register`, `request_password_reset`, `start`, `stop`, `write` |
+| Value(s)                                                                                                                                                  |
+|-----------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `cancel`, `close`, `connect`, `create`, `delete`, `disconnect`, `login`, `logout`, `open`, `register`, `request_password_reset`, `start`, `stop`, `write` |
 
 ## codersdk.AuditDiff
 
@@ -3925,6 +3928,20 @@ AuthorizationObject can represent a "set" of objects, such as: all workspaces in
 | `display_icon`     | string | false    |              |             |
 | `display_name`     | string | false    |              |             |
 | `provider_id`      | string | false    |              |             |
+
+## codersdk.ChatDiffFileContents
+
+```json
+{
+  "contents": "string"
+}
+```
+
+### Properties
+
+| Name       | Type   | Required | Restrictions | Description |
+|------------|--------|----------|--------------|-------------|
+| `contents` | string | false    |              |             |
 
 ## codersdk.ChatDiffStatus
 
@@ -9132,7 +9149,8 @@ CreateWorkspaceRequest provides options for creating a new workspace. Only one o
   "allow_all_cors": true,
   "allow_cross_origin_app_requests": true,
   "allow_path_app_sharing": true,
-  "allow_path_app_site_owner_access": true
+  "allow_path_app_site_owner_access": true,
+  "allow_template_admin_state_pull": true
 }
 ```
 
@@ -9144,6 +9162,7 @@ CreateWorkspaceRequest provides options for creating a new workspace. Only one o
 | `allow_cross_origin_app_requests`  | boolean | false    |              |             |
 | `allow_path_app_sharing`           | boolean | false    |              |             |
 | `allow_path_app_site_owner_access` | boolean | false    |              |             |
+| `allow_template_admin_state_pull`  | boolean | false    |              |             |
 
 ## codersdk.DeleteExternalAuthByIDResponse
 
@@ -9253,6 +9272,7 @@ CreateWorkspaceRequest provides options for creating a new workspace. Only one o
         "actor_header_email": "string",
         "actor_header_id": "string",
         "actor_header_username": "string",
+        "allow_any_scope": true,
         "allow_byok": true,
         "api_dump_dir": "string",
         "budget_period": "string",
@@ -9321,7 +9341,8 @@ CreateWorkspaceRequest provides options for creating a new workspace. Only one o
       "allow_all_cors": true,
       "allow_cross_origin_app_requests": true,
       "allow_path_app_sharing": true,
-      "allow_path_app_site_owner_access": true
+      "allow_path_app_site_owner_access": true,
+      "allow_template_admin_state_pull": true
     },
     "derp": {
       "config": {
@@ -9896,6 +9917,7 @@ CreateWorkspaceRequest provides options for creating a new workspace. Only one o
       "actor_header_email": "string",
       "actor_header_id": "string",
       "actor_header_username": "string",
+      "allow_any_scope": true,
       "allow_byok": true,
       "api_dump_dir": "string",
       "budget_period": "string",
@@ -9964,7 +9986,8 @@ CreateWorkspaceRequest provides options for creating a new workspace. Only one o
     "allow_all_cors": true,
     "allow_cross_origin_app_requests": true,
     "allow_path_app_sharing": true,
-    "allow_path_app_site_owner_access": true
+    "allow_path_app_site_owner_access": true,
+    "allow_template_admin_state_pull": true
   },
   "derp": {
     "config": {
@@ -16003,9 +16026,9 @@ Deprecated: Use `mapping` instead.|
 
 #### Enumerated Values
 
-| Value(s)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
-|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `ai_gateway_key`, `ai_model`, `ai_provider`, `ai_provider_key`, `ai_seat`, `api_key`, `chat`, `chat_automation`, `chat_instruction_settings`, `chat_model_config`, `chat_operational_settings`, `chat_organization_model_override`, `chat_organization_system_prompt`, `chat_project`, `chat_project_instructions`, `chat_project_memory`, `chat_project_skill`, `chat_user_model_override`, `convert_login`, `custom_role`, `experiment_rule`, `git_ssh_key`, `group`, `group_ai_budget`, `health_settings`, `idp_sync_settings_group`, `idp_sync_settings_organization`, `idp_sync_settings_role`, `license`, `mcp_server_config`, `notification_template`, `notifications_settings`, `oauth2_provider_app`, `oauth2_provider_app_secret`, `oauth2_provider_settings`, `organization`, `organization_member`, `organization_skill`, `prebuilds_settings`, `task`, `template`, `template_version`, `user`, `user_ai_budget_override`, `user_secret`, `user_skill`, `workspace`, `workspace_agent`, `workspace_app`, `workspace_build`, `workspace_proxy` |
+| Value(s)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `ai_gateway_key`, `ai_model`, `ai_provider`, `ai_provider_key`, `ai_seat`, `api_key`, `chat`, `chat_automation`, `chat_instruction_settings`, `chat_model_config`, `chat_operational_settings`, `chat_organization_model_override`, `chat_organization_system_prompt`, `chat_project`, `chat_project_instructions`, `chat_project_memory`, `chat_project_skill`, `chat_user_model_override`, `convert_login`, `custom_role`, `experiment_rule`, `git_ssh_key`, `group`, `group_ai_budget`, `health_settings`, `idp_sync_settings_group`, `idp_sync_settings_organization`, `idp_sync_settings_role`, `license`, `mcp_server_config`, `notification_template`, `notifications_settings`, `oauth2_provider_app`, `oauth2_provider_app_secret`, `oauth2_provider_settings`, `organization`, `organization_member`, `organization_skill`, `prebuilds_settings`, `task`, `template`, `template_version`, `user`, `user_ai_budget_override`, `user_secret`, `user_skill`, `workspace`, `workspace_agent`, `workspace_agent_port_share`, `workspace_app`, `workspace_build`, `workspace_proxy` |
 
 ## codersdk.Response
 
@@ -19186,7 +19209,6 @@ The cursor is owner-scoped, so only the chat owner may set this. Opening a chat'
     "string"
   ],
   "code_diff_display_mode": "auto",
-  "collapse_assistant_steps": true,
   "favorite_model_ids": [
     "string"
   ],
@@ -19203,7 +19225,6 @@ The cursor is owner-scoped, so only the chat owner may set this. Opening a chat'
 | `agent_chat_send_shortcut`    | [codersdk.AgentChatSendShortcut](#codersdkagentchatsendshortcut) | false    |              |                                                                                                                                                     |
 | `chat_overview_section_order` | array of string                                                  | false    |              | Replaces the stored chat overview section order when set. Omitting it leaves the order unchanged, and an empty list resets it to the default order. |
 | `code_diff_display_mode`      | [codersdk.AgentDisplayMode](#codersdkagentdisplaymode)           | false    |              |                                                                                                                                                     |
-| `collapse_assistant_steps`    | boolean                                                          | false    |              |                                                                                                                                                     |
 | `favorite_model_ids`          | array of string                                                  | false    |              | Replaces the stored favorite model IDs when set. Omitting it leaves the favorites unchanged, and an empty list clears them.                         |
 | `shell_tool_display_mode`     | [codersdk.AgentDisplayMode](#codersdkagentdisplaymode)           | false    |              |                                                                                                                                                     |
 | `thinking_display_mode`       | [codersdk.ThinkingDisplayMode](#codersdkthinkingdisplaymode)     | false    |              |                                                                                                                                                     |
@@ -20105,7 +20126,6 @@ Deprecated: use `shareable_workspace_owners` instead|
     "string"
   ],
   "code_diff_display_mode": "auto",
-  "collapse_assistant_steps": true,
   "favorite_model_ids": [
     "string"
   ],
@@ -20122,7 +20142,6 @@ Deprecated: use `shareable_workspace_owners` instead|
 | `agent_chat_send_shortcut`    | [codersdk.AgentChatSendShortcut](#codersdkagentchatsendshortcut) | false    |              |                                                                                                                                            |
 | `chat_overview_section_order` | array of string                                                  | false    |              | The chat overview section IDs in the user's display order. Empty, never null, when the user keeps the default order.                       |
 | `code_diff_display_mode`      | [codersdk.AgentDisplayMode](#codersdkagentdisplaymode)           | false    |              |                                                                                                                                            |
-| `collapse_assistant_steps`    | boolean                                                          | false    |              |                                                                                                                                            |
 | `favorite_model_ids`          | array of string                                                  | false    |              | The IDs of the chat models the user marked as favorites, in the order they were saved. Empty, never null, when the user has no favorites.  |
 | `shell_tool_display_mode`     | [codersdk.AgentDisplayMode](#codersdkagentdisplaymode)           | false    |              |                                                                                                                                            |
 | `thinking_display_mode`       | [codersdk.ThinkingDisplayMode](#codersdkthinkingdisplaymode)     | false    |              |                                                                                                                                            |
@@ -20370,6 +20389,26 @@ Deprecated: use `shareable_workspace_owners` instead|
     "created_at": "2019-08-24T14:15:22Z",
     "daily_cost": 0,
     "deadline": "2019-08-24T14:15:22Z",
+    "deadline_change": {
+      "changed_at": "2019-08-24T14:15:22Z",
+      "changed_by": {
+        "avatar_url": "http://example.com",
+        "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+        "name": "string",
+        "username": "string"
+      },
+      "reason": "build",
+      "sources": [
+        {
+          "agent_id": "2b1e3b65-2c04-4fa2-a2d7-467901e98978",
+          "app_id": "affd1d10-9538-4fc8-9e0b-4594a28c1335",
+          "app_name": "string",
+          "display_name": "string",
+          "method": "ssh",
+          "type": "app"
+        }
+      ]
+    },
     "has_external_agent": true,
     "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
     "initiator_id": "06588898-9a84-4b35-ba8f-f9cbd64946f3",
@@ -21738,6 +21777,26 @@ Deprecated: Remove in the future!|
   "created_at": "2019-08-24T14:15:22Z",
   "daily_cost": 0,
   "deadline": "2019-08-24T14:15:22Z",
+  "deadline_change": {
+    "changed_at": "2019-08-24T14:15:22Z",
+    "changed_by": {
+      "avatar_url": "http://example.com",
+      "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+      "name": "string",
+      "username": "string"
+    },
+    "reason": "build",
+    "sources": [
+      {
+        "agent_id": "2b1e3b65-2c04-4fa2-a2d7-467901e98978",
+        "app_id": "affd1d10-9538-4fc8-9e0b-4594a28c1335",
+        "app_name": "string",
+        "display_name": "string",
+        "method": "ssh",
+        "type": "app"
+      }
+    ]
+  },
   "has_external_agent": true,
   "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
   "initiator_id": "06588898-9a84-4b35-ba8f-f9cbd64946f3",
@@ -21966,32 +22025,119 @@ Deprecated: Remove in the future!|
 
 ### Properties
 
-| Name                         | Type                                                              | Required | Restrictions | Description                                 |
-|------------------------------|-------------------------------------------------------------------|----------|--------------|---------------------------------------------|
-| `build_number`               | integer                                                           | false    |              |                                             |
-| `created_at`                 | string                                                            | false    |              |                                             |
-| `daily_cost`                 | integer                                                           | false    |              |                                             |
-| `deadline`                   | string                                                            | false    |              |                                             |
-| `has_external_agent`         | boolean                                                           | false    |              |                                             |
-| `id`                         | string                                                            | false    |              |                                             |
-| `initiator_id`               | string                                                            | false    |              |                                             |
-| `initiator_name`             | string                                                            | false    |              |                                             |
-| `job`                        | [codersdk.ProvisionerJob](#codersdkprovisionerjob)                | false    |              |                                             |
-| `matched_provisioners`       | [codersdk.MatchedProvisioners](#codersdkmatchedprovisioners)      | false    |              |                                             |
-| `max_deadline`               | string                                                            | false    |              |                                             |
-| `reason`                     | [codersdk.BuildReason](#codersdkbuildreason)                      | false    |              |                                             |
-| `resources`                  | array of [codersdk.WorkspaceResource](#codersdkworkspaceresource) | false    |              |                                             |
-| `status`                     | [codersdk.WorkspaceStatus](#codersdkworkspacestatus)              | false    |              |                                             |
-| `template_version_id`        | string                                                            | false    |              |                                             |
-| `template_version_name`      | string                                                            | false    |              |                                             |
-| `template_version_preset_id` | string                                                            | false    |              |                                             |
-| `transition`                 | [codersdk.WorkspaceTransition](#codersdkworkspacetransition)      | false    |              |                                             |
-| `updated_at`                 | string                                                            | false    |              |                                             |
-| `workspace_id`               | string                                                            | false    |              |                                             |
-| `workspace_name`             | string                                                            | false    |              |                                             |
-| `workspace_owner_avatar_url` | string                                                            | false    |              |                                             |
-| `workspace_owner_id`         | string                                                            | false    |              |                                             |
-| `workspace_owner_name`       | string                                                            | false    |              | The username of the owner of the workspace. |
+| Name                         | Type                                                                           | Required | Restrictions | Description                                                               |
+|------------------------------|--------------------------------------------------------------------------------|----------|--------------|---------------------------------------------------------------------------|
+| `build_number`               | integer                                                                        | false    |              |                                                                           |
+| `created_at`                 | string                                                                         | false    |              |                                                                           |
+| `daily_cost`                 | integer                                                                        | false    |              |                                                                           |
+| `deadline`                   | string                                                                         | false    |              |                                                                           |
+| `deadline_change`            | [codersdk.WorkspaceBuildDeadlineChange](#codersdkworkspacebuilddeadlinechange) | false    |              | Deadline change explains why the deadline changed. Older servers omit it. |
+| `has_external_agent`         | boolean                                                                        | false    |              |                                                                           |
+| `id`                         | string                                                                         | false    |              |                                                                           |
+| `initiator_id`               | string                                                                         | false    |              |                                                                           |
+| `initiator_name`             | string                                                                         | false    |              |                                                                           |
+| `job`                        | [codersdk.ProvisionerJob](#codersdkprovisionerjob)                             | false    |              |                                                                           |
+| `matched_provisioners`       | [codersdk.MatchedProvisioners](#codersdkmatchedprovisioners)                   | false    |              |                                                                           |
+| `max_deadline`               | string                                                                         | false    |              |                                                                           |
+| `reason`                     | [codersdk.BuildReason](#codersdkbuildreason)                                   | false    |              |                                                                           |
+| `resources`                  | array of [codersdk.WorkspaceResource](#codersdkworkspaceresource)              | false    |              |                                                                           |
+| `status`                     | [codersdk.WorkspaceStatus](#codersdkworkspacestatus)                           | false    |              |                                                                           |
+| `template_version_id`        | string                                                                         | false    |              |                                                                           |
+| `template_version_name`      | string                                                                         | false    |              |                                                                           |
+| `template_version_preset_id` | string                                                                         | false    |              |                                                                           |
+| `transition`                 | [codersdk.WorkspaceTransition](#codersdkworkspacetransition)                   | false    |              |                                                                           |
+| `updated_at`                 | string                                                                         | false    |              |                                                                           |
+| `workspace_id`               | string                                                                         | false    |              |                                                                           |
+| `workspace_name`             | string                                                                         | false    |              |                                                                           |
+| `workspace_owner_avatar_url` | string                                                                         | false    |              |                                                                           |
+| `workspace_owner_id`         | string                                                                         | false    |              |                                                                           |
+| `workspace_owner_name`       | string                                                                         | false    |              | The username of the owner of the workspace.                               |
+
+## codersdk.WorkspaceBuildDeadlineChange
+
+```json
+{
+  "changed_at": "2019-08-24T14:15:22Z",
+  "changed_by": {
+    "avatar_url": "http://example.com",
+    "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+    "name": "string",
+    "username": "string"
+  },
+  "reason": "build",
+  "sources": [
+    {
+      "agent_id": "2b1e3b65-2c04-4fa2-a2d7-467901e98978",
+      "app_id": "affd1d10-9538-4fc8-9e0b-4594a28c1335",
+      "app_name": "string",
+      "display_name": "string",
+      "method": "ssh",
+      "type": "app"
+    }
+  ]
+}
+```
+
+### Properties
+
+| Name         | Type                                                                                    | Required | Restrictions | Description                                                                                                                                |
+|--------------|-----------------------------------------------------------------------------------------|----------|--------------|--------------------------------------------------------------------------------------------------------------------------------------------|
+| `changed_at` | string                                                                                  | false    |              | Changed at is when the deadline last changed, or null if unknown.                                                                          |
+| `changed_by` | [codersdk.MinimalUser](#codersdkminimaluser)                                            | false    |              | Changed by identifies the user who made the change, if known.                                                                              |
+| `reason`     | [codersdk.WorkspaceBuildDeadlineReason](#codersdkworkspacebuilddeadlinereason)          | false    |              | Reason is null if the cause is unknown. Treat unrecognized values as null.                                                                 |
+| `sources`    | array of [codersdk.WorkspaceBuildDeadlineSource](#codersdkworkspacebuilddeadlinesource) | false    |              | Sources lists the activity that extended the deadline, busiest first. It's empty unless Reason is "activity". Ignore unknown source types. |
+
+## codersdk.WorkspaceBuildDeadlineReason
+
+```json
+"build"
+```
+
+### Properties
+
+#### Enumerated Values
+
+| Value(s)                                                                      |
+|-------------------------------------------------------------------------------|
+| `activity`, `autostop_disabled`, `build`, `template_schedule`, `user_changed` |
+
+## codersdk.WorkspaceBuildDeadlineSource
+
+```json
+{
+  "agent_id": "2b1e3b65-2c04-4fa2-a2d7-467901e98978",
+  "app_id": "affd1d10-9538-4fc8-9e0b-4594a28c1335",
+  "app_name": "string",
+  "display_name": "string",
+  "method": "ssh",
+  "type": "app"
+}
+```
+
+### Properties
+
+| Name           | Type                                                                                   | Required | Restrictions | Description                                                                                 |
+|----------------|----------------------------------------------------------------------------------------|----------|--------------|---------------------------------------------------------------------------------------------|
+| `agent_id`     | string                                                                                 | false    |              | Agent ID is the agent that reported the activity. It is set for app and connection sources. |
+| `app_id`       | string                                                                                 | false    |              | App ID identifies the workspace app when Method is "workspace_app".                         |
+| `app_name`     | string                                                                                 | false    |              | App name is the normalized session name, such as "ssh". Workspace apps use AppID instead.   |
+| `display_name` | string                                                                                 | false    |              | Display name is a human-readable label, such as "VS Code". It is not a stable identifier.   |
+| `method`       | [codersdk.ConnectionLogMethod](#codersdkconnectionlogmethod)                           | false    |              | Method describes how the app connects to the workspace.                                     |
+| `type`         | [codersdk.WorkspaceBuildDeadlineSourceType](#codersdkworkspacebuilddeadlinesourcetype) | false    |              | Type is the kind of activity.                                                               |
+
+## codersdk.WorkspaceBuildDeadlineSourceType
+
+```json
+"app"
+```
+
+### Properties
+
+#### Enumerated Values
+
+| Value(s)                                                       |
+|----------------------------------------------------------------|
+| `app`, `chat_heartbeat`, `chat_workspace_upload`, `connection` |
 
 ## codersdk.WorkspaceBuildDebugEventRequest
 
@@ -22670,6 +22816,26 @@ Deprecated: use `shareable_workspace_owners` instead|
         "created_at": "2019-08-24T14:15:22Z",
         "daily_cost": 0,
         "deadline": "2019-08-24T14:15:22Z",
+        "deadline_change": {
+          "changed_at": "2019-08-24T14:15:22Z",
+          "changed_by": {
+            "avatar_url": "http://example.com",
+            "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+            "name": "string",
+            "username": "string"
+          },
+          "reason": "build",
+          "sources": [
+            {
+              "agent_id": "2b1e3b65-2c04-4fa2-a2d7-467901e98978",
+              "app_id": "affd1d10-9538-4fc8-9e0b-4594a28c1335",
+              "app_name": "string",
+              "display_name": "string",
+              "method": "ssh",
+              "type": "app"
+            }
+          ]
+        },
         "has_external_agent": true,
         "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
         "initiator_id": "06588898-9a84-4b35-ba8f-f9cbd64946f3",

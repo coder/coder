@@ -6,6 +6,8 @@ import (
 	"errors"
 	"io"
 	"net"
+	"net/http"
+	"net/url"
 	"sync"
 	"time"
 
@@ -325,15 +327,45 @@ func (w *wrappedSSHConn) Write(p []byte) (n int, err error) {
 	return w.stdin.Write(p)
 }
 
-func appClientConn(ctx context.Context, client *codersdk.Client, url string) (*countReadWriteCloser, error) {
+// appClientConn dials the app at appURL. dashboardURL is the primary Coder
+// access URL, which serves the sign-in redirects for unauthenticated app
+// requests.
+func appClientConn(ctx context.Context, client *codersdk.Client, appURL string, dashboardURL *url.URL) (*countReadWriteCloser, error) {
+	// Stop at Coder's sign-in redirect for an unauthenticated request rather
+	// than following it to the sign-in page, so the failure can be reported
+	// as an auth failure. Other redirects keep the behavior of client.
+	var redirectedToLogin bool
+	httpClient := *client.HTTPClient
+	next := httpClient.CheckRedirect
+	httpClient.CheckRedirect = func(req *http.Request, via []*http.Request) error {
+		if isLoginRedirect(req.URL, dashboardURL) {
+			redirectedToLogin = true
+			return http.ErrUseLastResponse
+		}
+		if next != nil {
+			return next(req, via)
+		}
+		// Match the http.Client default for a nil CheckRedirect.
+		if len(via) >= 10 {
+			return xerrors.New("stopped after 10 redirects")
+		}
+		return nil
+	}
 	wsOptions := &websocket.DialOptions{
-		HTTPClient: client.HTTPClient,
+		HTTPClient: &httpClient,
 	}
 	client.SessionTokenProvider.SetDialOption(wsOptions)
 
 	//nolint:bodyclose // The websocket conn manages the body.
-	conn, _, err := websocket.Dial(ctx, url, wsOptions)
+	conn, res, err := websocket.Dial(ctx, appURL, wsOptions)
 	if err != nil {
+		if res != nil {
+			err = &handshakeStatusError{
+				statusCode:    res.StatusCode,
+				loginRedirect: redirectedToLogin,
+				err:           err,
+			}
+		}
 		return nil, xerrors.Errorf("websocket dial: %w", err)
 	}
 
@@ -342,6 +374,37 @@ func appClientConn(ctx context.Context, client *codersdk.Client, url string) (*c
 	// Wrap the conn in a countReadWriteCloser so we can monitor bytes sent/rcvd.
 	crw := &countReadWriteCloser{rwc: netConn}
 	return crw, nil
+}
+
+// isLoginRedirect reports whether u is one of the sign-in redirects that
+// coderd's app proxy sends for an unauthenticated request: the app auth
+// endpoint, or the dashboard login page for path apps on the dashboard host.
+func isLoginRedirect(u, dashboardURL *url.URL) bool {
+	if u.Host != dashboardURL.Host {
+		return false
+	}
+	return u.Path == "/api/v2/applications/auth-redirect" || u.Path == "/login"
+}
+
+// handshakeStatusError carries the HTTP status of a failed WebSocket
+// handshake so connection failures can be classified by status.
+type handshakeStatusError struct {
+	statusCode int
+	// loginRedirect is set when the handshake stopped at a Coder sign-in
+	// redirect.
+	loginRedirect bool
+	err           error
+}
+
+func (e *handshakeStatusError) Error() string {
+	if e.loginRedirect {
+		return "redirected to Coder sign-in: " + e.err.Error()
+	}
+	return e.err.Error()
+}
+
+func (e *handshakeStatusError) Unwrap() error {
+	return e.err
 }
 
 // wsNetConn wraps net.Conn created by websocket.NetConn(). Cancel func

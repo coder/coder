@@ -3005,17 +3005,81 @@ func TestOIDCSkipIssuer(t *testing.T) {
 	require.Equal(t, found.LoginType, codersdk.LoginTypeOIDC)
 }
 
+type blockingPasscodeEnqueuer struct {
+	notificationstest.FakeEnqueuer
+	release chan struct{}
+}
+
+func (e *blockingPasscodeEnqueuer) Enqueue(ctx context.Context, userID, templateID uuid.UUID, labels map[string]string, createdBy string, targets ...uuid.UUID) ([]uuid.UUID, error) {
+	if templateID == notifications.TemplateUserRequestedOneTimePasscode {
+		select {
+		case <-e.release:
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
+	return e.FakeEnqueuer.Enqueue(ctx, userID, templateID, labels, createdBy, targets...)
+}
+
+// blockingPasscodeStore holds UpdateUserHashedOneTimePasscode until release
+// is closed or the context is canceled, and signals started when a call
+// begins.
+type blockingPasscodeStore struct {
+	database.Store
+	started chan struct{}
+	release chan struct{}
+}
+
+func newBlockingPasscodeStore(db database.Store) *blockingPasscodeStore {
+	return &blockingPasscodeStore{
+		Store:   db,
+		started: make(chan struct{}, 1),
+		release: make(chan struct{}),
+	}
+}
+
+func (s *blockingPasscodeStore) UpdateUserHashedOneTimePasscode(ctx context.Context, arg database.UpdateUserHashedOneTimePasscodeParams) error {
+	select {
+	case s.started <- struct{}{}:
+	default:
+	}
+	select {
+	case <-s.release:
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	return s.Store.UpdateUserHashedOneTimePasscode(ctx, arg)
+}
+
+func passwordResetAuditLogs(auditor *audit.MockAuditor) []database.AuditLog {
+	var logs []database.AuditLog
+	for _, l := range auditor.AuditLogs() {
+		if l.Action == database.AuditActionRequestPasswordReset {
+			logs = append(logs, l)
+		}
+	}
+	return logs
+}
+
 func TestUserForgotPassword(t *testing.T) {
 	t.Parallel()
 
 	const oldPassword = "SomeSecurePassword!"
 	const newPassword = "SomeNewSecurePassword!"
 
-	requireOneTimePasscodeNotification := func(t *testing.T, notif *notificationstest.FakeNotification, userID uuid.UUID) {
+	requireOneTimePasscodeNotification := func(t *testing.T, ctx context.Context, notifyEnq *notificationstest.FakeEnqueuer, userID uuid.UUID) string {
+		t.Helper()
+		testutil.Eventually(ctx, t, func(context.Context) bool {
+			return len(notifyEnq.Sent()) > 0
+		}, testutil.IntervalFast)
+		sent := notifyEnq.Sent()
+		require.Len(t, sent, 1)
+		notif := sent[0]
 		require.Equal(t, notifications.TemplateUserRequestedOneTimePasscode, notif.TemplateID)
 		require.Equal(t, userID, notif.UserID)
 		require.Equal(t, 1, len(notif.Targets))
 		require.Equal(t, userID, notif.Targets[0])
+		return notif.Labels["one_time_passcode"]
 	}
 
 	requireCanLogin := func(t *testing.T, ctx context.Context, client *codersdk.Client, email string, password string) {
@@ -3041,11 +3105,7 @@ func TestUserForgotPassword(t *testing.T) {
 		notifyEnq.Clear()
 		err := client.RequestOneTimePasscode(ctx, codersdk.RequestOneTimePasscodeRequest{Email: email})
 		require.NoError(t, err)
-		sent := notifyEnq.Sent()
-		require.Len(t, sent, 1)
-
-		requireOneTimePasscodeNotification(t, sent[0], userID)
-		return sent[0].Labels["one_time_passcode"]
+		return requireOneTimePasscodeNotification(t, ctx, notifyEnq, userID)
 	}
 
 	requireChangePasswordWithOneTimePasscode := func(t *testing.T, ctx context.Context, client *codersdk.Client, email string, passcode string, password string) {
@@ -3056,6 +3116,134 @@ func TestUserForgotPassword(t *testing.T) {
 		})
 		require.NoError(t, err)
 	}
+
+	t.Run("ResponseDoesNotWaitForNotification", func(t *testing.T) {
+		t.Parallel()
+
+		enq := &blockingPasscodeEnqueuer{release: make(chan struct{})}
+		defer close(enq.release)
+		client := coderdtest.New(t, &coderdtest.Options{NotificationsEnqueuer: enq})
+		user := coderdtest.CreateFirstUser(t, client)
+		enq.Clear()
+
+		ctx := testutil.Context(t, testutil.WaitLong)
+		err := client.RequestOneTimePasscode(ctx, codersdk.RequestOneTimePasscodeRequest{Email: coderdtest.FirstUserParams.Email})
+		require.NoError(t, err)
+		testutil.RequireSend(ctx, t, enq.release, struct{}{})
+		require.NotEmpty(t, requireOneTimePasscodeNotification(t, ctx, &enq.FakeEnqueuer, user.UserID))
+	})
+
+	t.Run("StoresPasscodeAndAuditsAfterResponding", func(t *testing.T) {
+		t.Parallel()
+
+		db, ps := dbtestutil.NewDB(t)
+		store := newBlockingPasscodeStore(db)
+		auditor := audit.NewMock()
+		notifyEnq := &notificationstest.FakeEnqueuer{}
+		client := coderdtest.New(t, &coderdtest.Options{
+			Database:              store,
+			Pubsub:                ps,
+			Auditor:               auditor,
+			NotificationsEnqueuer: notifyEnq,
+		})
+		user := coderdtest.CreateFirstUser(t, client)
+		notifyEnq.Clear()
+		auditor.ResetLogs()
+
+		ctx := testutil.Context(t, testutil.WaitLong)
+		err := client.RequestOneTimePasscode(ctx, codersdk.RequestOneTimePasscodeRequest{Email: coderdtest.FirstUserParams.Email})
+		require.NoError(t, err)
+
+		// The response arrived while the passcode write is still held, so
+		// neither the audit entry nor the notification exists yet.
+		testutil.TryReceive(ctx, t, store.started)
+		require.Empty(t, passwordResetAuditLogs(auditor))
+		require.Empty(t, notifyEnq.Sent())
+
+		close(store.release)
+
+		// The notification is enqueued last, after the passcode row and the
+		// audit entry.
+		passcode := requireOneTimePasscodeNotification(t, ctx, notifyEnq, user.UserID)
+		require.NotEmpty(t, passcode)
+
+		//nolint:gocritic // Reading the stored passcode requires the system context.
+		dbUser, err := db.GetUserByID(dbauthz.AsSystemRestricted(ctx), user.UserID)
+		require.NoError(t, err)
+		require.NotEmpty(t, dbUser.HashedOneTimePasscode)
+		require.True(t, dbUser.OneTimePasscodeExpiresAt.Valid)
+
+		logs := passwordResetAuditLogs(auditor)
+		require.Len(t, logs, 1)
+		require.Equal(t, user.UserID, logs[0].UserID)
+		require.Equal(t, user.UserID, logs[0].ResourceID)
+		require.Equal(t, database.ResourceTypeUser, logs[0].ResourceType)
+		require.EqualValues(t, http.StatusNoContent, logs[0].StatusCode)
+
+		// The emailed passcode is the stored one.
+		requireChangePasswordWithOneTimePasscode(t, ctx, client, coderdtest.FirstUserParams.Email, passcode, newPassword)
+		requireCanLogin(t, ctx, client, coderdtest.FirstUserParams.Email, newPassword)
+	})
+
+	t.Run("CloseWaitsForPendingPasscodeWork", func(t *testing.T) {
+		t.Parallel()
+
+		db, ps := dbtestutil.NewDB(t)
+		store := newBlockingPasscodeStore(db)
+		notifyEnq := &notificationstest.FakeEnqueuer{}
+		client, _, api := coderdtest.NewWithAPI(t, &coderdtest.Options{
+			Database:              store,
+			Pubsub:                ps,
+			NotificationsEnqueuer: notifyEnq,
+		})
+		_ = coderdtest.CreateFirstUser(t, client)
+		notifyEnq.Clear()
+
+		ctx := testutil.Context(t, testutil.WaitLong)
+		err := client.RequestOneTimePasscode(ctx, codersdk.RequestOneTimePasscodeRequest{Email: coderdtest.FirstUserParams.Email})
+		require.NoError(t, err)
+		testutil.TryReceive(ctx, t, store.started)
+
+		// Close cancels the held write and waits for the background work
+		// to return before it does.
+		closed := make(chan error, 1)
+		go func() { closed <- api.Close() }()
+		require.NoError(t, testutil.TryReceive(ctx, t, closed))
+		require.Empty(t, notifyEnq.Sent())
+	})
+
+	t.Run("UnknownEmailDoesTheSameBackgroundWork", func(t *testing.T) {
+		t.Parallel()
+
+		db, ps := dbtestutil.NewDB(t)
+		store := newBlockingPasscodeStore(db)
+		auditor := audit.NewMock()
+		notifyEnq := &notificationstest.FakeEnqueuer{}
+		client, _, api := coderdtest.NewWithAPI(t, &coderdtest.Options{
+			Database:              store,
+			Pubsub:                ps,
+			Auditor:               auditor,
+			NotificationsEnqueuer: notifyEnq,
+		})
+		_ = coderdtest.CreateFirstUser(t, client)
+		notifyEnq.Clear()
+		auditor.ResetLogs()
+
+		ctx := testutil.Context(t, testutil.WaitLong)
+		err := client.RequestOneTimePasscode(ctx, codersdk.RequestOneTimePasscodeRequest{Email: "nobody@coder.com"})
+		require.NoError(t, err)
+
+		// The passcode write is only reached after the hash, so an unknown
+		// address pays for the hash like a registered one.
+		testutil.TryReceive(ctx, t, store.started)
+		close(store.release)
+
+		closed := make(chan error, 1)
+		go func() { closed <- api.Close() }()
+		require.NoError(t, testutil.TryReceive(ctx, t, closed))
+		require.Empty(t, passwordResetAuditLogs(auditor))
+		require.Empty(t, notifyEnq.Sent())
+	})
 
 	t.Run("CanChangePassword", func(t *testing.T) {
 		t.Parallel()

@@ -1,6 +1,7 @@
 package database
 
 import (
+	"fmt"
 	"hash/fnv"
 
 	"github.com/google/uuid"
@@ -50,10 +51,24 @@ func LockIDChatOrganizationSystemPrompt(organizationID uuid.UUID) int64 {
 	return GenLockID("chat_organization_system_prompt:" + organizationID.String())
 }
 
+// LockIDAIModelOrgPrice returns the advisory lock ID that serializes
+// changes to one AI Governance model's organization price, so each change
+// reads the price it replaces.
+func LockIDAIModelOrgPrice(aiModelID uuid.UUID) int64 {
+	return GenLockID("ai_model_org_price:" + aiModelID.String())
+}
+
 // LockIDChatDebugRunSteps returns the advisory lock ID that serializes
 // step numbering within one chat debug run.
 func LockIDChatDebugRunSteps(runID uuid.UUID) int64 {
 	return GenLockID("chat_debug_run_steps:" + runID.String())
+}
+
+// LockIDWorkspaceAgentPortShare returns the advisory lock ID that
+// serializes writes to one workspace agent port share, so each write can
+// read the row it replaces for the audit log.
+func LockIDWorkspaceAgentPortShare(workspaceID uuid.UUID, agentName string, port int32) int64 {
+	return GenLockID(fmt.Sprintf("workspace_agent_port_share:%s:%s:%d", workspaceID, agentName, port))
 }
 
 // GenLockID generates a unique and consistent lock ID from a given string.

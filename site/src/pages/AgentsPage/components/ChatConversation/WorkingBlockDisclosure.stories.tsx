@@ -73,7 +73,7 @@ export const Live: Story = {
 	args: {
 		block: {
 			...MockWorkingBlock,
-			isLive: true,
+			state: "working",
 			endedAt: undefined,
 		},
 	},
@@ -83,7 +83,7 @@ export const LiveWithoutTimestamp: Story = {
 	args: {
 		block: {
 			...MockWorkingBlock,
-			isLive: true,
+			state: "working",
 			startedAt: undefined,
 			endedAt: undefined,
 		},
@@ -94,7 +94,7 @@ export const PartialLive: Story = {
 	args: {
 		block: {
 			...MockWorkingBlock,
-			isLive: true,
+			state: "working",
 			isPartial: true,
 			endedAt: undefined,
 		},

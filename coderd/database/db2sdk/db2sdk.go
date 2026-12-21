@@ -275,6 +275,57 @@ func TemplateVersionParameter(param database.TemplateVersionParameter) (codersdk
 	}, nil
 }
 
+// WorkspaceBuildDeadlineChange describes the last change to a build's deadline.
+func WorkspaceBuildDeadlineChange(build database.WorkspaceBuild) *codersdk.WorkspaceBuildDeadlineChange {
+	var reason *codersdk.WorkspaceBuildDeadlineReason
+	if r := build.DeadlineReason; r.Valid {
+		reason = new(codersdk.WorkspaceBuildDeadlineReason(r.WorkspaceBuildDeadlineReason))
+	}
+	var actor *codersdk.MinimalUser
+	if build.DeadlineChangedBy.Valid {
+		actor = &codersdk.MinimalUser{
+			ID:        build.DeadlineChangedBy.UUID,
+			Username:  build.DeadlineChangedByUsername,
+			Name:      build.DeadlineChangedByName,
+			AvatarURL: build.DeadlineChangedByAvatarUrl,
+		}
+	}
+	return &codersdk.WorkspaceBuildDeadlineChange{
+		Reason:    reason,
+		ChangedAt: nullTimePtr(build.DeadlineChangedAt),
+		ChangedBy: actor,
+		Sources:   slice.List(build.DeadlineSources, deadlineSource),
+	}
+}
+
+func deadlineSource(source database.WorkspaceBuildDeadlineSource) codersdk.WorkspaceBuildDeadlineSource {
+	converted := codersdk.WorkspaceBuildDeadlineSource{
+		Type:        source.Type,
+		Method:      source.Method,
+		AppName:     source.AppName,
+		DisplayName: source.DisplayName,
+	}
+	if source.AppID != uuid.Nil {
+		converted.AppID = new(source.AppID)
+	}
+	if source.AgentID != uuid.Nil {
+		converted.AgentID = new(source.AgentID)
+	}
+	switch source.Type {
+	case codersdk.WorkspaceBuildDeadlineSourceTypeApp:
+		if source.AppName != "" {
+			converted.DisplayName, _, _ = codersdk.SessionAppPresentation(source.AppName)
+		}
+	case codersdk.WorkspaceBuildDeadlineSourceTypeConnection:
+		converted.DisplayName = "Open connection"
+	case codersdk.WorkspaceBuildDeadlineSourceTypeChatHeartbeat:
+		converted.DisplayName = "Coder Agents"
+	case codersdk.WorkspaceBuildDeadlineSourceTypeChatWorkspaceUpload:
+		converted.DisplayName = "Coder Agents file upload"
+	}
+	return converted
+}
+
 func MinimalUser(user database.User) codersdk.MinimalUser {
 	return codersdk.MinimalUser{
 		ID:        user.ID,
@@ -1432,7 +1483,9 @@ func buildAIBridgeThread(
 			break
 		}
 	}
-	// Fallback to first interception if root not found.
+	// Fall back to the first interception if the root is not found, which
+	// happens when the viewer can read part of the thread but not its root.
+	// The thread then shows details from a request the viewer can read.
 	if rootIntc == nil && len(interceptions) > 0 {
 		rootIntc = &interceptions[0]
 	}
