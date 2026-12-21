@@ -23,10 +23,10 @@ import globalAxios, { type AxiosInstance, isAxiosError } from "axios";
 import type dayjs from "dayjs";
 import { openBrowserWebSocket } from "../utils/browserWebSocket";
 import { delay } from "../utils/delay";
-import {
-	OneWayWebSocket,
-	type OneWayWebSocketApi,
-} from "../utils/OneWayWebSocket";
+import type {
+	SocketResult,
+	SubscriptionOptions,
+} from "../utils/webSocketReconnectController";
 import { encodePathSegment } from "./encodePathSegment";
 import { type FieldError, isApiError } from "./errors";
 import type {
@@ -38,12 +38,7 @@ import type {
 	UsersRequest,
 } from "./typesGenerated";
 import * as TypesGen from "./typesGenerated";
-import {
-	type InboxFilters,
-	inboxWatchRequest,
-	WebSocketApi,
-	workspaceWatchRequest,
-} from "./webSocketApi";
+import { WebSocketApi, type WebSocketRequest } from "./webSocketApi";
 
 export { encodePathSegment };
 
@@ -52,83 +47,6 @@ export { encodePathSegment };
  * @public
  */
 export const SessionTokenCookie = "coder_session_token";
-
-/** Watch the current workspace and subsequent changes as full workspace snapshots. */
-export const watchWorkspace = (id: string) =>
-	new OneWayWebSocket<TypesGen.ServerSentEvent>(workspaceWatchRequest(id));
-
-/** Managed dashboard streams. Each attempt rereads the embedded session token. */
-export const browserStreams = new WebSocketApi(({ searchParams, ...request }) =>
-	openBrowserWebSocket({
-		...request,
-		searchParams: withSessionToken(
-			new URLSearchParams(searchParams),
-			API.getSessionToken(),
-		),
-	}),
-);
-
-export const watchChat = (
-	chatId: string,
-	snapshotVersion: number,
-): OneWayWebSocketApi<TypesGen.ChatStreamEvent[]> => {
-	const params = new URLSearchParams();
-	params.set("snapshot_version", snapshotVersion.toString());
-	const token = API.getSessionToken();
-	if (token) {
-		params.set(SessionTokenCookie, token);
-	}
-	const query = params.toString();
-	const route = `/api/v2/chats/${encodePathSegment(chatId)}/stream${query ? `?${query}` : ""}`;
-	return new OneWayWebSocket({
-		apiRoute: route,
-	});
-};
-
-export const watchChats = (): OneWayWebSocket<TypesGen.ChatWatchEvent> => {
-	const searchParams: Record<string, string> = {};
-	const token = API.getSessionToken();
-	if (token) {
-		searchParams[SessionTokenCookie] = token;
-	}
-	return new OneWayWebSocket({
-		apiRoute: "/api/v2/chats/watch",
-		searchParams,
-	});
-};
-
-export const watchChatGit = (chatId: string): WebSocket => {
-	return createWebSocket(
-		`/api/v2/chats/${encodePathSegment(chatId)}/stream/git`,
-		API.getSessionToken(),
-	);
-};
-
-export const watchChatDesktop = (chatId: string): WebSocket => {
-	const socket = createWebSocket(
-		`/api/experimental/chats/${encodePathSegment(chatId)}/stream/desktop`,
-		API.getSessionToken(),
-	);
-	// RFB is a binary protocol — noVNC expects arraybuffer, not blob.
-	socket.binaryType = "arraybuffer";
-	return socket;
-};
-
-export const watchAppPreview = (
-	workspaceId: string,
-	agentName: string,
-	previewSlug: string,
-): OneWayWebSocket<TypesGen.AppPreviewWatchEvent> => {
-	const token = API.getSessionToken();
-	return new OneWayWebSocket({
-		apiRoute: `/api/experimental/workspaces/${encodePathSegment(workspaceId)}/app-previews/watch`,
-		searchParams: {
-			agent_name: agentName,
-			preview_slug: previewSlug,
-			...(token ? { [SessionTokenCookie]: token } : {}),
-		},
-	});
-};
 
 export const getURLWithSearchParams = (
 	basePath: string,
@@ -167,50 +85,6 @@ export const withDefaultFeatures = (
 	}
 
 	return fs as TypesGen.Entitlements["features"];
-};
-
-type WatchBuildLogsByTemplateVersionIdOptions = {
-	after?: number;
-	onMessage: (log: TypesGen.ProvisionerJobLog) => void;
-	onDone?: () => void;
-	onError: (error: Error) => void;
-};
-
-export const watchBuildLogsByTemplateVersionId = (
-	versionId: string,
-	{
-		onMessage,
-		onDone,
-		onError,
-		after,
-	}: WatchBuildLogsByTemplateVersionIdOptions,
-) => {
-	const searchParams = new URLSearchParams({ follow: "true" });
-	if (after !== undefined) {
-		searchParams.append("after", after.toString());
-	}
-
-	const socket = createWebSocket(
-		`/api/v2/templateversions/${encodePathSegment(versionId)}/logs`,
-		API.getSessionToken(),
-		searchParams,
-	);
-
-	socket.addEventListener("message", (event) =>
-		onMessage(JSON.parse(event.data) as TypesGen.ProvisionerJobLog),
-	);
-
-	socket.addEventListener("error", () => {
-		onError(new Error("Connection for logs failed."));
-		socket.close();
-	});
-
-	socket.addEventListener("close", () => {
-		// When the socket closes, logs have finished streaming!
-		onDone?.();
-	});
-
-	return socket;
 };
 
 // This is the base header that is used for several requests. This is defined as
@@ -1089,47 +963,6 @@ class ApiMethods {
 			`/api/v2/templateversions/${encodePathSegment(versionId)}/rich-parameters`,
 		);
 		return response.data;
-	};
-
-	templateVersionDynamicParameters = (
-		versionId: string,
-		userId: string,
-		{
-			onOpen,
-			onMessage,
-			onError,
-			onClose,
-		}: {
-			onOpen?: () => void;
-			onMessage: (response: TypesGen.DynamicParametersResponse) => void;
-			onError: (error: Error) => void;
-			onClose: () => void;
-		},
-	): WebSocket => {
-		const socket = createWebSocket(
-			`/api/v2/templateversions/${encodePathSegment(versionId)}/dynamic-parameters`,
-			API.getSessionToken(),
-			new URLSearchParams({ user_id: userId }),
-		);
-
-		socket.addEventListener("open", () => {
-			onOpen?.();
-		});
-
-		socket.addEventListener("message", (event) =>
-			onMessage(JSON.parse(event.data) as TypesGen.DynamicParametersResponse),
-		);
-
-		socket.addEventListener("error", () => {
-			onError(new Error("Connection for dynamic parameters failed."));
-			socket.close();
-		});
-
-		socket.addEventListener("close", () => {
-			onClose();
-		});
-
-		return socket;
 	};
 
 	/**
@@ -3114,14 +2947,6 @@ class ApiMethods {
 		return res.data;
 	};
 
-	/** Subscribe to new notifications matching the current inbox filter. */
-	watchInboxNotifications = (
-		filters?: Pick<InboxFilters, "read_status">,
-	): OneWayWebSocketApi<TypesGen.GetInboxNotificationResponse> =>
-		new OneWayWebSocket<TypesGen.GetInboxNotificationResponse>(
-			inboxWatchRequest(filters),
-		);
-
 	getInboxNotifications = async (startingBeforeId?: string) => {
 		const params = new URLSearchParams();
 		if (startingBeforeId) {
@@ -4692,23 +4517,6 @@ function getConfiguredAxiosInstance(): AxiosInstance {
 	return instance;
 }
 
-function createWebSocket(
-	path: string,
-	token: string | undefined,
-	params = new URLSearchParams(),
-) {
-	return openBrowserWebSocket({
-		apiRoute: path,
-		searchParams: withSessionToken(params, token),
-	});
-}
-
-function withSessionToken(params: URLSearchParams, token: string | undefined) {
-	// Browser WebSockets cannot send the embedded session header.
-	if (token) params.set(SessionTokenCookie, token);
-	return params;
-}
-
 // Other non-API methods defined here to make it a little easier to find them.
 type ClientApi = ApiMethods & {
 	getCsrfToken: () => string;
@@ -4729,12 +4537,49 @@ export class Api extends ApiMethods implements ClientApi {
 	// function syntax to ensure they can be passed around the React UI without
 	// losing/detaching their `this` context!
 
+	/**
+	 * Live data with automatic reconnects, using openWebSocket and
+	 * streamDefaults. Changing the host or token reconnects every stream.
+	 */
+	readonly streams = new WebSocketApi(
+		(request) => this.openWebSocket(request),
+		(apiRoute) => this.streamDefaults(apiRoute),
+	);
+
+	/**
+	 * Open a socket to the page's host with the browser session. A method, not
+	 * an arrow property, so subclasses can override it and call super.
+	 */
+	protected openWebSocket(request: WebSocketRequest): SocketResult {
+		// Browser sockets cannot send headers, so the embedded token goes in the query.
+		const token = this.getSessionToken();
+		if (!token) return openBrowserWebSocket(request);
+		return openBrowserWebSocket({
+			...request,
+			searchParams: { ...request.searchParams, [SessionTokenCookie]: token },
+		});
+	}
+
+	/** Retry rules and state hooks for every stream on a route, such as logging. */
+	protected streamDefaults(_apiRoute: string): SubscriptionOptions {
+		return {};
+	}
+
+	/** Restart streams so the next connection uses the new host or credentials. */
+	protected reconnectStreams(): void {
+		for (const subscription of this.streams.subscriptions) {
+			subscription.reconnect();
+		}
+	}
+
 	getCsrfToken = (): string => {
 		return csrfToken;
 	};
 
 	setSessionToken = (token: string): void => {
+		if (token === this.getSessionToken()) return;
 		this.axios.defaults.headers.common["Coder-Session-Token"] = token;
+		this.reconnectStreams();
 	};
 
 	getSessionToken = (): string | undefined => {
@@ -4744,7 +4589,9 @@ export class Api extends ApiMethods implements ClientApi {
 	};
 
 	setHost = (host: string | undefined): void => {
+		if (host === this.axios.defaults.baseURL) return;
 		this.axios.defaults.baseURL = host;
+		this.reconnectStreams();
 	};
 
 	getAxiosInstance = (): AxiosInstance => {

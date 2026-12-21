@@ -7,7 +7,8 @@ import {
 } from "#/testHelpers/entities";
 import { mockWebSocketServer } from "#/testHelpers/websocketServer";
 import { mockTransport } from "#/testHelpers/websockets";
-import { API, browserStreams, SessionTokenCookie } from "./api";
+import type { SubscriptionOptions } from "#/utils/webSocketReconnectController";
+import { API, SessionTokenCookie } from "./api";
 import { WebSocketApi } from "./webSocketApi";
 
 afterEach(() => {
@@ -118,6 +119,70 @@ it.each([
 	expect(onMessage).toHaveBeenCalledExactlyOnceWith(mockWorkspace);
 });
 
+it("runs client defaults before caller hooks and tracks undisposed subscriptions", async () => {
+	vi.useFakeTimers();
+	const { open, servers } = mockTransport();
+	const calls: string[] = [];
+	const defaults = vi.fn(
+		(): SubscriptionOptions => ({
+			onStateChange: (state) => calls.push(`client ${state}`),
+			retryPolicy: {
+				shouldRetry({ type }) {
+					calls.push(`client check ${type}`);
+					return type !== "error";
+				},
+			},
+		}),
+	);
+	const api = new WebSocketApi(open, defaults);
+	const watch = api.watchWorkspace(MockWorkspace.id, {
+		onMessage() {},
+		onError() {},
+		onStateChange: (state) => calls.push(`caller ${state}`),
+		retryPolicy: {
+			shouldRetry() {
+				calls.push("caller check");
+				return true;
+			},
+		},
+	});
+
+	servers[0].publishClose(new CloseEvent("close", { code: 1001 }));
+	await vi.advanceTimersByTimeAsync(2000);
+	servers[1].publishError(new Event("error"));
+	await vi.advanceTimersByTimeAsync(0);
+	expect(calls).toEqual([
+		"client connecting",
+		"caller connecting",
+		"client retrying",
+		"caller retrying",
+		"client check close",
+		"caller check",
+		"client connecting",
+		"caller connecting",
+		"client retrying",
+		"caller retrying",
+		"client check error",
+		"client disconnected",
+		"caller disconnected",
+	]);
+
+	const logs = api.followBuildLogs("build", {
+		isActive: async () => true,
+		fetchFinalLogs: async () => [],
+		onLogs() {},
+		onError() {},
+	});
+	expect(defaults.mock.calls).toEqual([
+		[`/api/v2/workspaces/${MockWorkspace.id}/watch-ws`],
+		["/api/v2/workspacebuilds/build/logs"],
+	]);
+	expect([...api.subscriptions]).toEqual([watch, logs]);
+	watch.dispose();
+	logs.dispose();
+	expect(api.subscriptions.size).toBe(0);
+});
+
 it("unwraps agent metadata events but keeps bare container lists intact", ({
 	onTestFinished,
 }) => {
@@ -152,7 +217,7 @@ it("unwraps agent metadata events but keeps bare container lists intact", ({
 	expect(onError).toHaveBeenCalledTimes(2);
 });
 
-it("resubscribes to filtered inbox events without replaying old connections", async ({
+it("reconnects to filtered inbox events without replaying old connections", async ({
 	onTestFinished,
 }) => {
 	vi.useFakeTimers();
@@ -168,8 +233,14 @@ it("resubscribes to filtered inbox events without replaying old connections", as
 		onError,
 	});
 	onTestFinished(watch.dispose);
-	servers[0].publishJson({ notification: null, unread_count: 0 });
-	expect(onError).toHaveBeenCalledOnce();
+	for (const notification of [
+		null,
+		{ id: "partial", title: "partial" },
+		{ ...MockNotification, actions: [null] },
+	]) {
+		servers[0].publishJson({ notification, unread_count: 0 });
+	}
+	expect(onError).toHaveBeenCalledTimes(3);
 	servers[0].publishClose(new CloseEvent("close"));
 	await vi.advanceTimersByTimeAsync(2000);
 	const mockInboxNotification = {
@@ -179,6 +250,14 @@ it("resubscribes to filtered inbox events without replaying old connections", as
 	servers[0].publishJson({ ...mockInboxNotification, unread_count: 2 });
 	servers[1].publishJson(mockInboxNotification);
 	expect(onMessage).toHaveBeenCalledExactlyOnceWith(mockInboxNotification);
+	servers[1].publishJson({
+		notification: { ...MockNotification, actions: null, targets: null },
+		unread_count: 4,
+	});
+	expect(onMessage).toHaveBeenLastCalledWith({
+		notification: { ...MockNotification, actions: [], targets: [] },
+		unread_count: 4,
+	});
 	expect(open.mock.calls[1][0].searchParams).toEqual({
 		format: "plaintext",
 		templates: "one,two",
@@ -270,7 +349,7 @@ it("reads the current embedded token on each attempt and hides malformed frames"
 	const onLogs = vi.fn();
 	const onError = vi.fn();
 	onTestFinished(
-		browserStreams.followBuildLogs("build", {
+		API.streams.followBuildLogs("build", {
 			retryPolicy: { baseMs: 0 },
 			isActive: async () => true,
 			fetchFinalLogs: async () => [],

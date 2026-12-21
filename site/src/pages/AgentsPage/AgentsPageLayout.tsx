@@ -15,7 +15,7 @@ import {
 	useParams,
 	useSearchParams,
 } from "react-router";
-import { watchChats } from "#/api/api";
+import { watchChats } from "#/api/browserStreams";
 import { getErrorMessage } from "#/api/errors";
 import { chatProjectSummariesKey } from "#/api/queries/chatProjects";
 import {

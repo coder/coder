@@ -1,5 +1,5 @@
 import { type Mock, onTestFinished } from "vitest";
-import { API } from "#/api/api";
+import * as browserStreamsModule from "#/api/browserStreams";
 import type { WebSocketTransport } from "#/api/webSocketApi";
 import * as browser from "#/utils/browserWebSocket";
 import {
@@ -229,24 +229,23 @@ export function mockDynamicParameterWebSocket(): readonly [
 	MockWebSocketServer,
 ] {
 	const [mockWebSocket, mockPublisher] = createMockWebSocket("ws://test");
-	vi.spyOn(API, "templateVersionDynamicParameters").mockImplementation(
-		(_versionId, _ownerId, callbacks) => {
-			mockWebSocket.addEventListener("open", () => {
-				callbacks.onOpen?.();
-			});
-			mockWebSocket.addEventListener("message", (event) => {
-				callbacks.onMessage(JSON.parse(event.data));
-			});
-			mockWebSocket.addEventListener("error", () => {
-				callbacks.onError(
-					new Error("Connection for dynamic parameters failed."),
-				);
-			});
-			mockWebSocket.addEventListener("close", () => {
-				callbacks.onClose();
-			});
-			return mockWebSocket;
-		},
-	);
+	vi.spyOn(
+		browserStreamsModule,
+		"templateVersionDynamicParameters",
+	).mockImplementation((_versionId, _ownerId, callbacks) => {
+		mockWebSocket.addEventListener("open", () => {
+			callbacks.onOpen?.();
+		});
+		mockWebSocket.addEventListener("message", (event) => {
+			callbacks.onMessage(JSON.parse(event.data));
+		});
+		mockWebSocket.addEventListener("error", () => {
+			callbacks.onError(new Error("Connection for dynamic parameters failed."));
+		});
+		mockWebSocket.addEventListener("close", () => {
+			callbacks.onClose();
+		});
+		return mockWebSocket;
+	});
 	return [mockWebSocket, mockPublisher];
 }

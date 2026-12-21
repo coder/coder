@@ -1,6 +1,6 @@
 import { useEffect } from "react";
 import { useQuery, useQueryClient } from "react-query";
-import { browserStreams } from "#/api/api";
+import { API } from "#/api/api";
 import {
 	workspaceAgentContainers,
 	workspaceAgentContainersKey,
@@ -34,7 +34,7 @@ export function useAgentContainers(
 		const notice = createStreamNotice(
 			`Live container updates for "${agent.name}" are unavailable.`,
 		);
-		return browserStreams.watchAgentContainers(agent.id, {
+		return API.streams.watchAgentContainers(agent.id, {
 			onError: (error) => notice.showError(error, "Unable to load containers."),
 			onStateChange: notice.onStateChange,
 			onMessage(data) {

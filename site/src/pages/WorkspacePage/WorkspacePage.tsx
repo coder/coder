@@ -1,7 +1,7 @@
 import { useEffect } from "react";
 import { useQuery, useQueryClient } from "react-query";
 import { useParams } from "react-router";
-import { browserStreams } from "#/api/api";
+import { API } from "#/api/api";
 import { template as templateQueryOptions } from "#/api/queries/templates";
 import { workspaceBuildsKey } from "#/api/queries/workspaceBuilds";
 import {
@@ -55,7 +55,7 @@ const WorkspacePage: React.FC = () => {
 		const notice = createStreamNotice(
 			"Live workspace updates are unavailable.",
 		);
-		return browserStreams.watchWorkspace(workspaceId, {
+		return API.streams.watchWorkspace(workspaceId, {
 			onError: (error) =>
 				notice.showError(error, "Unable to load workspace updates."),
 			onStateChange: notice.onStateChange,

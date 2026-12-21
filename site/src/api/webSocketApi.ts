@@ -1,12 +1,15 @@
 import { OneWayMessages } from "../utils/oneWayMessages";
 import {
 	createWebSocketReconnectController,
+	type RetryPolicy,
 	type SocketResult,
+	type Subscription,
 	type SubscriptionOptions,
 } from "../utils/webSocketReconnectController";
 import { encodePathSegment } from "./encodePathSegment";
 import { type FollowLogsOptions, followLogs } from "./followLogs";
 import {
+	decodeInboxEvent,
 	isAgentLog,
 	isBuildLog,
 	isMetadataSnapshot,
@@ -23,7 +26,7 @@ import type {
 } from "./typesGenerated";
 
 /** A relative stream request. Only the transport knows the host and credentials. */
-type WebSocketRequest = {
+export type WebSocketRequest = {
 	apiRoute: string;
 	searchParams?: Record<string, string>;
 	signal: AbortSignal;
@@ -32,6 +35,9 @@ type WebSocketRequest = {
 
 /** Install onText before returning the connecting socket. Async transports own errors until handoff. */
 export type WebSocketTransport = (request: WebSocketRequest) => SocketResult;
+
+/** Client-wide options per route. Their hooks run first, and both retry checks must pass. */
+type DefaultsForRoute = (apiRoute: string) => SubscriptionOptions;
 
 /** Watchers retry every drop until disposed. Observe onStateChange for "retrying". */
 type WatchOptions<T> = SubscriptionOptions & {
@@ -42,12 +48,16 @@ type WatchOptions<T> = SubscriptionOptions & {
 };
 
 /** Match every supplied target and any one of the supplied notification templates. */
-export type InboxFilters = {
+type InboxFilters = {
 	read_status?: "read" | "unread" | "all";
 	format?: "plaintext" | "markdown";
 	templates?: readonly string[];
 	targets?: readonly string[];
 };
+
+/** Server-side inbox filters. onMessage gets validated events, with null lists as empty. */
+type InboxWatchOptions = InboxFilters &
+	WatchOptions<GetInboxNotificationResponse>;
 
 function logStreamRequest(
 	apiRoute: string,
@@ -62,18 +72,12 @@ function logStreamRequest(
 	return { apiRoute, searchParams };
 }
 
-/** Request workspace snapshots as WebSocket event envelopes. */
-export const workspaceWatchRequest = (id: string) => ({
-	apiRoute: `/api/v2/workspaces/${encodePathSegment(id)}/watch-ws`,
-});
-
-/** Request new inbox notifications matching the supplied filters. */
-export function inboxWatchRequest({
+function inboxWatchRequest({
 	read_status,
 	format,
 	templates,
 	targets,
-}: InboxFilters = {}) {
+}: InboxFilters) {
 	const searchParams: Record<string, string> = {};
 	if (read_status) searchParams.read_status = read_status;
 	if (format) searchParams.format = format;
@@ -84,9 +88,82 @@ export function inboxWatchRequest({
 
 type Route = Pick<WebSocketRequest, "apiRoute" | "searchParams">;
 
+function chain<A extends unknown[]>(
+	first?: (...args: A) => void,
+	second?: (...args: A) => void,
+) {
+	if (!first || !second) return first ?? second;
+	return (...args: A) => {
+		first(...args);
+		second(...args);
+	};
+}
+
+function withDefaults<T extends SubscriptionOptions>(
+	options: T,
+	defaults: SubscriptionOptions,
+): T {
+	const base = defaults.retryPolicy ?? {};
+	const own = options.retryPolicy ?? {};
+	const baseRetry = base.shouldRetry;
+	const ownRetry = own.shouldRetry;
+	const shouldRetry: RetryPolicy["shouldRetry"] =
+		baseRetry && ownRetry
+			? async (failure, signal) => {
+					const allowed = await baseRetry(failure, signal);
+					if (!allowed || signal.aborted) return false;
+					return ownRetry(failure, signal);
+				}
+			: (baseRetry ?? ownRetry);
+	return {
+		...options,
+		retryPolicy: {
+			...base,
+			...own,
+			shouldRetry,
+			onRetryScheduled: chain(base.onRetryScheduled, own.onRetryScheduled),
+		},
+		onStateChange: chain(defaults.onStateChange, options.onStateChange),
+	};
+}
+
 /** Watch live data with automatic recovery. */
 export class WebSocketApi {
-	constructor(private readonly open: WebSocketTransport) {}
+	private readonly undisposed = new Set<Subscription>();
+
+	constructor(
+		private readonly open: WebSocketTransport,
+		private readonly defaultsForRoute: DefaultsForRoute = () => ({}),
+	) {}
+
+	/** Undisposed subscriptions, so a client can reconnect or close them together. */
+	get subscriptions(): ReadonlySet<Subscription> {
+		return this.undisposed;
+	}
+
+	/** Apply the client's defaults for the route and track the subscription until disposed. */
+	private manage<T extends SubscriptionOptions>(
+		apiRoute: string,
+		options: T,
+		start: (options: T) => Subscription,
+	): Subscription {
+		const subscription = start(
+			withDefaults(options, this.defaultsForRoute(apiRoute)),
+		);
+		const tracked: Subscription = {
+			get state() {
+				return subscription.state;
+			},
+			disconnect: () => subscription.disconnect(),
+			reconnect: () => subscription.reconnect(),
+			dispose: () => {
+				this.undisposed.delete(tracked);
+				subscription.dispose();
+			},
+		};
+		this.undisposed.add(tracked);
+		return tracked;
+	}
 
 	private connect(
 		route: Route,
@@ -109,22 +186,26 @@ export class WebSocketApi {
 		options: WatchOptions<T>,
 		decode: (frame: unknown, fail: (error: unknown) => void) => T | undefined,
 	) {
-		const { onMessage, onError, retryPolicy, onStateChange } = options;
-		return createWebSocketReconnectController({
-			...retryPolicy,
-			onStateChange,
-			connect: (signal, fail) =>
-				this.connect(route, signal, onError, (frame) => {
-					const value = decode(frame, fail);
-					if (value !== undefined) onMessage(value);
+		return this.manage(
+			route.apiRoute,
+			options,
+			({ onMessage, onError, retryPolicy, onStateChange }) =>
+				createWebSocketReconnectController({
+					...retryPolicy,
+					onStateChange,
+					connect: (signal, fail) =>
+						this.connect(route, signal, onError, (frame) => {
+							const value = decode(frame, fail);
+							if (value !== undefined) onMessage(value);
+						}),
 				}),
-		});
+		);
 	}
 
 	/** Receive the current workspace on connection and after each change. */
 	watchWorkspace(id: string, options: WatchOptions<Workspace>) {
 		return this.watch(
-			workspaceWatchRequest(id),
+			{ apiRoute: `/api/v2/workspaces/${encodePathSegment(id)}/watch-ws` },
 			options,
 			eventData(options.onError, (data) =>
 				isWorkspaceSnapshot(data, id) ? data : undefined,
@@ -173,12 +254,11 @@ export class WebSocketApi {
 		);
 	}
 
-	/** Resubscribe to inbox events. Notifications missed during an outage are not replayed. */
-	watchInboxNotifications(
-		options: InboxFilters & WatchOptions<GetInboxNotificationResponse>,
-	) {
+	/** Notifications created after each open. Missed ones are not replayed, so refetch on "open". */
+	watchInboxNotifications(options: InboxWatchOptions) {
 		return this.watch(inboxWatchRequest(options), options, (data) => {
-			if (isNotification(data)) return data;
+			const event = decodeInboxEvent(data);
+			if (event) return event;
 			options.onError(new Error("Received an invalid notification."));
 		});
 	}
@@ -191,41 +271,40 @@ export class WebSocketApi {
 			noCompression?: boolean;
 		},
 	) {
-		return followLogs(options, {
-			id,
-			isLog: isAgentLog,
-			initialAfter: options.after ?? 0,
-			connect: (signal, after, onBatch) =>
-				this.connect(
-					logStreamRequest(
-						`/api/v2/workspaceagents/${encodePathSegment(id)}/logs`,
-						after,
-						options.noCompression,
+		const path = `/api/v2/workspaceagents/${encodePathSegment(id)}/logs`;
+		return this.manage(path, options, (managed) =>
+			followLogs(managed, {
+				id,
+				isLog: isAgentLog,
+				initialAfter: options.after ?? 0,
+				connect: (signal, after, onBatch) =>
+					this.connect(
+						logStreamRequest(path, after, options.noCompression),
+						signal,
+						options.onError,
+						onBatch,
 					),
-					signal,
-					options.onError,
-					onBatch,
-				),
-		});
+			}),
+		);
 	}
 
 	/** Deliver build logs once per ID, reconciling the tail after completion. */
 	followBuildLogs(id: string, options: FollowLogsOptions<ProvisionerJobLog>) {
-		return followLogs(options, {
-			id,
-			isLog: isBuildLog,
-			initialAfter: options.after ?? -1,
-			connect: (signal, after, onBatch) =>
-				this.connect(
-					logStreamRequest(
-						`/api/v2/workspacebuilds/${encodePathSegment(id)}/logs`,
-						after,
+		const path = `/api/v2/workspacebuilds/${encodePathSegment(id)}/logs`;
+		return this.manage(path, options, (managed) =>
+			followLogs(managed, {
+				id,
+				isLog: isBuildLog,
+				initialAfter: options.after ?? -1,
+				connect: (signal, after, onBatch) =>
+					this.connect(
+						logStreamRequest(path, after),
+						signal,
+						options.onError,
+						(log) => onBatch([log]),
 					),
-					signal,
-					options.onError,
-					(log) => onBatch([log]),
-				),
-		});
+			}),
+		);
 	}
 }
 
@@ -249,13 +328,4 @@ function eventData<T>(
 		}
 		onError(new Error("Received an invalid snapshot."));
 	};
-}
-
-function isNotification(data: unknown): data is GetInboxNotificationResponse {
-	return (
-		isRecord(data) &&
-		Number.isSafeInteger(data.unread_count) &&
-		isRecord(data.notification) &&
-		typeof data.notification.title === "string"
-	);
 }

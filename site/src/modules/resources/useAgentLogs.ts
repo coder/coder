@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useQueryClient } from "react-query";
 import userAgentParser from "ua-parser-js";
-import { API, browserStreams } from "#/api/api";
+import { API } from "#/api/api";
 import { getErrorMessage } from "#/api/errors";
 import { workspaceById } from "#/api/queries/workspaces";
 import type { WorkspaceAgentLog } from "#/api/typesGenerated";
@@ -33,7 +33,7 @@ export function useAgentLogs(
 		if (!enabled) {
 			return;
 		}
-		return browserStreams.followAgentLogs(agentId, {
+		return API.streams.followAgentLogs(agentId, {
 			async isActive(id) {
 				const workspace = await queryClient.fetchQuery({
 					...workspaceById(workspaceId),

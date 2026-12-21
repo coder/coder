@@ -1,7 +1,7 @@
 import { cn } from "cn";
 import dayjs from "dayjs";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { browserStreams } from "#/api/api";
+import { API } from "#/api/api";
 import type {
 	WorkspaceAgent,
 	WorkspaceAgentMetadata,
@@ -54,7 +54,7 @@ export const AgentMetadata: React.FC<AgentMetadataProps> = ({
 		const notice = createStreamNotice(
 			`Live metadata for "${agent.name}" is unavailable.`,
 		);
-		return browserStreams.watchAgentMetadata(agent.id, {
+		return API.streams.watchAgentMetadata(agent.id, {
 			onStateChange(state) {
 				notice.onStateChange(state);
 				if (state !== "open") setCurrent(false);

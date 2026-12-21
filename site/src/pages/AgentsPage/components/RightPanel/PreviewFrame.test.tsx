@@ -2,8 +2,8 @@ import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClientProvider } from "react-query";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import * as apiModule from "#/api/api";
 import { API } from "#/api/api";
+import * as browserStreamsModule from "#/api/browserStreams";
 import {
 	type AppPreviewSignInRequest,
 	type AppPreviewSignInResponse,
@@ -87,7 +87,7 @@ const renderWatchedFrame = () => {
 		MockPreviewAddressResponse,
 	);
 	const servers: MockWebSocketServer[] = [];
-	vi.spyOn(apiModule, "watchAppPreview").mockImplementation(
+	vi.spyOn(browserStreamsModule, "watchAppPreview").mockImplementation(
 		() =>
 			new OneWayWebSocket({
 				apiRoute: "/api/experimental/watch",
