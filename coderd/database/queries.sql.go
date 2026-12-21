@@ -4887,6 +4887,45 @@ func (q *sqlQuerier) RetireAIModel(ctx context.Context, id uuid.UUID) (AIModel, 
 	return i, err
 }
 
+const syncAIModelDisplayNameFromConfigs = `-- name: SyncAIModelDisplayNameFromConfigs :exec
+WITH shared AS (
+	SELECT COALESCE((
+		SELECT MIN(configs.display_name)
+		FROM chat_model_configs AS configs
+		WHERE configs.ai_model_id = $1::uuid
+			AND configs.deleted = FALSE
+			AND configs.display_name <> ''
+		HAVING COUNT(DISTINCT configs.display_name) = 1
+	), '')::text AS display_name
+)
+UPDATE ai_models
+SET display_name = shared.display_name,
+	updated_at = NOW()
+FROM shared
+WHERE ai_models.id = $1::uuid
+	AND ai_models.organization_id = $2::uuid
+	AND ai_models.state = 'active'
+	AND ai_models.display_name IN ('', $3::text)
+	AND ai_models.display_name <> shared.display_name
+`
+
+type SyncAIModelDisplayNameFromConfigsParams struct {
+	AIModelID           uuid.UUID `db:"ai_model_id" json:"ai_model_id"`
+	OrganizationID      uuid.UUID `db:"organization_id" json:"organization_id"`
+	PreviousDisplayName string    `db:"previous_display_name" json:"previous_display_name"`
+}
+
+// Sets an active model's display name to the one its live Coder Agents
+// configurations share, or empty when they disagree or there are none.
+// Configuration writes call it after renaming, relinking or deleting a
+// configuration, passing that configuration's previous display name. Only a
+// model whose display name is empty or still that previous name changes, so
+// a name copied from a configuration follows it and any other name stays.
+func (q *sqlQuerier) SyncAIModelDisplayNameFromConfigs(ctx context.Context, arg SyncAIModelDisplayNameFromConfigsParams) error {
+	_, err := q.db.ExecContext(ctx, syncAIModelDisplayNameFromConfigs, arg.AIModelID, arg.OrganizationID, arg.PreviousDisplayName)
+	return err
+}
+
 const upsertAIModelPrices = `-- name: UpsertAIModelPrices :exec
 INSERT INTO ai_model_prices (
 	provider, model, input_price, output_price, cache_read_price, cache_write_price, source

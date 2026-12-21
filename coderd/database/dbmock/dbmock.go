@@ -11296,6 +11296,20 @@ func (mr *MockStoreMockRecorder) SteerChatQueuedMessage(ctx, arg any) *gomock.Ca
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SteerChatQueuedMessage", reflect.TypeOf((*MockStore)(nil).SteerChatQueuedMessage), ctx, arg)
 }
 
+// SyncAIModelDisplayNameFromConfigs mocks base method.
+func (m *MockStore) SyncAIModelDisplayNameFromConfigs(ctx context.Context, arg database.SyncAIModelDisplayNameFromConfigsParams) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "SyncAIModelDisplayNameFromConfigs", ctx, arg)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// SyncAIModelDisplayNameFromConfigs indicates an expected call of SyncAIModelDisplayNameFromConfigs.
+func (mr *MockStoreMockRecorder) SyncAIModelDisplayNameFromConfigs(ctx, arg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SyncAIModelDisplayNameFromConfigs", reflect.TypeOf((*MockStore)(nil).SyncAIModelDisplayNameFromConfigs), ctx, arg)
+}
+
 // SyncAgentChatsContextLiveResources mocks base method.
 func (m *MockStore) SyncAgentChatsContextLiveResources(ctx context.Context, agentID uuid.UUID) ([]uuid.UUID, error) {
 	m.ctrl.T.Helper()

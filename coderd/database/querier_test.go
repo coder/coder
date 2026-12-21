@@ -21867,6 +21867,57 @@ func TestEnsureActiveAIModelDisplayName(t *testing.T) {
 	require.Equal(t, filled, kept)
 }
 
+func TestSyncAIModelDisplayNameFromConfigs(t *testing.T) {
+	t.Parallel()
+
+	ctx := testutil.Context(t, testutil.WaitShort)
+	db, _ := dbtestutil.NewDB(t)
+	org := dbgen.Organization(t, db, database.Organization{})
+	provider := dbgen.AIProvider(t, db, database.AIProvider{Type: database.AIProviderTypeAnthropic})
+	model := func(name, displayName string, configNames ...string) database.AIModel {
+		t.Helper()
+		aiModel := dbgen.AIModel(t, db, database.AIModel{OrganizationID: org.ID, ProviderID: provider.ID, Model: name, DisplayName: displayName})
+		for _, configName := range configNames {
+			dbgen.ChatModelConfig(t, db, database.ChatModelConfig{
+				OrganizationID: org.ID,
+				AIProviderID:   uuid.NullUUID{UUID: provider.ID, Valid: true},
+				AIModelID:      uuid.NullUUID{UUID: aiModel.ID, Valid: true},
+				Model:          name,
+				DisplayName:    configName,
+			})
+		}
+		return aiModel
+	}
+	syncName := func(aiModel database.AIModel, previous string) string {
+		t.Helper()
+		require.NoError(t, db.SyncAIModelDisplayNameFromConfigs(ctx, database.SyncAIModelDisplayNameFromConfigsParams{
+			AIModelID:           aiModel.ID,
+			OrganizationID:      org.ID,
+			PreviousDisplayName: previous,
+		}))
+		got, err := db.GetAIModelByID(ctx, aiModel.ID)
+		require.NoError(t, err)
+		return got.DisplayName
+	}
+
+	// A name copied from the configuration follows it.
+	require.Equal(t, "New", syncName(model("renamed", "Old", "New"), "Old"))
+	// A model without a name takes the shared one.
+	require.Equal(t, "Shared", syncName(model("unnamed", "", "Shared", "Shared"), ""))
+	// Disagreeing configurations clear a copied name.
+	require.Empty(t, syncName(model("disagree", "Old", "A", "B"), "Old"))
+	// Any other name stays.
+	require.Equal(t, "Own", syncName(model("own", "Own", "Config"), "Old"))
+	// Another organization's ID matches nothing.
+	other := model("other-org", "Old", "New")
+	require.NoError(t, db.SyncAIModelDisplayNameFromConfigs(ctx, database.SyncAIModelDisplayNameFromConfigsParams{
+		AIModelID: other.ID, OrganizationID: uuid.New(), PreviousDisplayName: "Old",
+	}))
+	got, err := db.GetAIModelByID(ctx, other.ID)
+	require.NoError(t, err)
+	require.Equal(t, "Old", got.DisplayName)
+}
+
 func TestRetireAIModel(t *testing.T) {
 	t.Parallel()
 

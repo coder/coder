@@ -9089,6 +9089,16 @@ func (api *API) updateChatModelConfig(rw http.ResponseWriter, r *http.Request) {
 			return err
 		}
 
+		// A name copied from this configuration follows its rename, and the
+		// model it leaves no longer takes its name from it.
+		if updated.DisplayName != lockedExisting.DisplayName || updated.AIModelID != lockedExisting.AIModelID {
+			for _, aiModelID := range []uuid.NullUUID{lockedExisting.AIModelID, updated.AIModelID} {
+				if err := syncChatModelConfigAIModelName(ctx, tx, lockedExisting.OrganizationID, aiModelID, lockedExisting.DisplayName); err != nil {
+					return err
+				}
+			}
+		}
+
 		excludeConfigID := uuid.Nil
 		if lockedExisting.IsDefault && req.IsDefault != nil && !*req.IsDefault {
 			excludeConfigID = lockedExisting.ID
@@ -9167,6 +9177,9 @@ func (api *API) deleteChatModelConfig(rw http.ResponseWriter, r *http.Request) {
 			if xerrors.Is(err, sql.ErrNoRows) {
 				return errChatModelConfigNotFound
 			}
+			return err
+		}
+		if err := syncChatModelConfigAIModelName(ctx, tx, current.OrganizationID, current.AIModelID, current.DisplayName); err != nil {
 			return err
 		}
 		transition, err := ensureDefaultChatModelConfig(ctx, tx, current.OrganizationID)
@@ -9312,6 +9325,27 @@ func ensureChatModelConfigAIModel(ctx context.Context, tx database.Store, organi
 		return uuid.NullUUID{}, xerrors.Errorf("ensure AI model: %w", err)
 	}
 	return uuid.NullUUID{UUID: aiModel.ID, Valid: true}, nil
+}
+
+// syncChatModelConfigAIModelName updates the display name of an AI Governance
+// model that a configuration's write may have changed, see
+// SyncAIModelDisplayNameFromConfigs. previousDisplayName is the configuration's
+// display name before the write. Call it in the write transaction.
+func syncChatModelConfigAIModelName(ctx context.Context, tx database.Store, organizationID uuid.UUID, aiModelID uuid.NullUUID, previousDisplayName string) error {
+	if !aiModelID.Valid {
+		return nil
+	}
+	// Authorized by the configuration write, as in ensureChatModelConfigAIModel.
+	//nolint:gocritic // Authorized by the configuration write, see above.
+	err := tx.SyncAIModelDisplayNameFromConfigs(dbauthz.AsSystemRestricted(ctx), database.SyncAIModelDisplayNameFromConfigsParams{
+		AIModelID:           aiModelID.UUID,
+		OrganizationID:      organizationID,
+		PreviousDisplayName: previousDisplayName,
+	})
+	if err != nil {
+		return xerrors.Errorf("sync AI model display name: %w", err)
+	}
+	return nil
 }
 
 func parseChatModelConfigID(rw http.ResponseWriter, r *http.Request) (uuid.UUID, bool) {

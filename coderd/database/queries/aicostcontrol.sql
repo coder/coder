@@ -210,6 +210,33 @@ DO UPDATE SET
 	END
 RETURNING *;
 
+-- name: SyncAIModelDisplayNameFromConfigs :exec
+-- Sets an active model's display name to the one its live Coder Agents
+-- configurations share, or empty when they disagree or there are none.
+-- Configuration writes call it after renaming, relinking or deleting a
+-- configuration, passing that configuration's previous display name. Only a
+-- model whose display name is empty or still that previous name changes, so
+-- a name copied from a configuration follows it and any other name stays.
+WITH shared AS (
+	SELECT COALESCE((
+		SELECT MIN(configs.display_name)
+		FROM chat_model_configs AS configs
+		WHERE configs.ai_model_id = @ai_model_id::uuid
+			AND configs.deleted = FALSE
+			AND configs.display_name <> ''
+		HAVING COUNT(DISTINCT configs.display_name) = 1
+	), '')::text AS display_name
+)
+UPDATE ai_models
+SET display_name = shared.display_name,
+	updated_at = NOW()
+FROM shared
+WHERE ai_models.id = @ai_model_id::uuid
+	AND ai_models.organization_id = @organization_id::uuid
+	AND ai_models.state = 'active'
+	AND ai_models.display_name IN ('', @previous_display_name::text)
+	AND ai_models.display_name <> shared.display_name;
+
 -- name: RetireAIModel :one
 -- Retires an active model. Returns no rows when the model is not active.
 UPDATE ai_models

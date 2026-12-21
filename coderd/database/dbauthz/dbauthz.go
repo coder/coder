@@ -701,7 +701,8 @@ var (
 					rbac.ResourceChat.Type:                        {policy.ActionCreate, policy.ActionRead, policy.ActionUpdate, policy.ActionDelete},
 					rbac.ResourceAIProvider.Type:                  {policy.ActionCreate, policy.ActionRead, policy.ActionReadSecret, policy.ActionUpdate, policy.ActionDelete},
 					rbac.ResourceAIGatewayKey.Type:                {policy.ActionRead, policy.ActionUpdate},
-					// Coder Agents configuration writes ensure their AI Governance model.
+					// Coder Agents configuration writes ensure their AI Governance model
+					// and keep the display name they gave it in step.
 					rbac.ResourceAIModelConfig.Type: {policy.ActionCreate},
 				}),
 				User:    []rbac.Permission{},
@@ -8331,6 +8332,17 @@ func (q *querier) SteerChatQueuedMessage(ctx context.Context, arg database.Steer
 		return 0, err
 	}
 	return q.db.SteerChatQueuedMessage(ctx, arg)
+}
+
+func (q *querier) SyncAIModelDisplayNameFromConfigs(ctx context.Context, arg database.SyncAIModelDisplayNameFromConfigsParams) error {
+	// Only the display name a Coder Agents configuration gave the model
+	// changes, so this takes the same permission as EnsureActiveAIModel, which
+	// also fills it in. Requiring update would grant the configuration write
+	// path, which runs as the system, every other AI model change.
+	if err := q.authorizeContext(ctx, policy.ActionCreate, rbac.ResourceAIModelConfig.InOrg(arg.OrganizationID)); err != nil {
+		return err
+	}
+	return q.db.SyncAIModelDisplayNameFromConfigs(ctx, arg)
 }
 
 func (q *querier) SyncAgentChatsContextLiveResources(ctx context.Context, agentID uuid.UUID) ([]uuid.UUID, error) {

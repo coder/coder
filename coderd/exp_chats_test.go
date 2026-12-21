@@ -4548,6 +4548,57 @@ func TestCreateChatModelConfig(t *testing.T) {
 		require.Equal(t, "active", aiModel.State)
 	})
 
+	t.Run("AIGovernanceModelNameFollowsConfigurations", func(t *testing.T) {
+		t.Parallel()
+
+		ctx := testutil.Context(t, testutil.WaitLong)
+		client, db := newChatClientWithDatabase(t)
+		firstUser := coderdtest.CreateFirstUser(t, client.Client)
+		aiProvider := createAIProviderForTest(t, client, "openai", "test-api-key")
+
+		contextLimit := int64(4096)
+		create := func(displayName string) codersdk.ChatModel {
+			t.Helper()
+			created, err := client.CreateChatModel(ctx, firstUser.OrganizationID, codersdk.CreateChatModelRequest{
+				AIProviderID: &aiProvider.ID,
+				Model:        "gpt-4o-mini",
+				DisplayName:  displayName,
+				ContextLimit: &contextLimit,
+			})
+			require.NoError(t, err)
+			return created
+		}
+		modelName := func(configID uuid.UUID) string {
+			t.Helper()
+			config, err := db.GetChatModelConfigByID(dbauthz.AsSystemRestricted(ctx), configID)
+			require.NoError(t, err)
+			aiModel, err := db.GetAIModelByID(dbauthz.AsSystemRestricted(ctx), config.AIModelID.UUID)
+			require.NoError(t, err)
+			return aiModel.DisplayName
+		}
+
+		first := create("GPT Fast")
+		require.Equal(t, "GPT Fast", modelName(first.ID))
+
+		// Renaming the configuration that named the model renames the model.
+		_, err := client.UpdateChatModel(ctx, firstUser.OrganizationID, first.ID, codersdk.UpdateChatModelRequest{DisplayName: "GPT 5"})
+		require.NoError(t, err)
+		require.Equal(t, "GPT 5", modelName(first.ID))
+
+		// Another configuration with another name leaves the name alone, and
+		// renaming it does not take the name over.
+		second := create("Other")
+		require.Equal(t, "GPT 5", modelName(second.ID))
+		_, err = client.UpdateChatModel(ctx, firstUser.OrganizationID, second.ID, codersdk.UpdateChatModelRequest{DisplayName: "Still other"})
+		require.NoError(t, err)
+		require.Equal(t, "GPT 5", modelName(second.ID))
+
+		// Deleting the configuration that named the model gives it the name
+		// of the configuration left.
+		require.NoError(t, client.DeleteChatModel(ctx, firstUser.OrganizationID, first.ID))
+		require.Equal(t, "Still other", modelName(second.ID))
+	})
+
 	t.Run("ProviderReferenceLockFailureUsesCreateErrorText", func(t *testing.T) {
 		t.Parallel()
 

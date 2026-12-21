@@ -5944,6 +5944,14 @@ func (m queryMetricsStore) SteerChatQueuedMessage(ctx context.Context, arg datab
 	return r0, r1
 }
 
+func (m queryMetricsStore) SyncAIModelDisplayNameFromConfigs(ctx context.Context, arg database.SyncAIModelDisplayNameFromConfigsParams) error {
+	start := time.Now()
+	r0 := m.s.SyncAIModelDisplayNameFromConfigs(ctx, arg)
+	m.queryLatencies.WithLabelValues("SyncAIModelDisplayNameFromConfigs").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "SyncAIModelDisplayNameFromConfigs").Inc()
+	return r0
+}
+
 func (m queryMetricsStore) SyncAgentChatsContextLiveResources(ctx context.Context, agentID uuid.UUID) ([]uuid.UUID, error) {
 	start := time.Now()
 	r0, r1 := m.s.SyncAgentChatsContextLiveResources(ctx, agentID)

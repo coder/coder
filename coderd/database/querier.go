@@ -1773,6 +1773,13 @@ type sqlcQuerier interface {
 	// SoftDeletePriorWorkspaceAgents.
 	SoftDeleteWorkspaceAgentsByWorkspaceID(ctx context.Context, workspaceID uuid.UUID) error
 	SteerChatQueuedMessage(ctx context.Context, arg SteerChatQueuedMessageParams) (int64, error)
+	// Sets an active model's display name to the one its live Coder Agents
+	// configurations share, or empty when they disagree or there are none.
+	// Configuration writes call it after renaming, relinking or deleting a
+	// configuration, passing that configuration's previous display name. Only a
+	// model whose display name is empty or still that previous name changes, so
+	// a name copied from a configuration follows it and any other name stays.
+	SyncAIModelDisplayNameFromConfigs(ctx context.Context, arg SyncAIModelDisplayNameFromConfigsParams) error
 	// MCP and ACP resources bypass context drift and are live-synced on each push.
 	// Changed chats are locked in ID order so concurrent clear-then-copy re-pins
 	// cannot interleave with the replacement.

@@ -8074,6 +8074,12 @@ func (s *MethodTestSuite) TestAIBridge() {
 		}).Asserts(rbac.ResourceAIModelConfig.InOrg(model.OrganizationID), policy.ActionCreate).Returns(model)
 	}))
 
+	s.Run("SyncAIModelDisplayNameFromConfigs", s.Mocked(func(db *dbmock.MockStore, _ *gofakeit.Faker, check *expects) {
+		arg := database.SyncAIModelDisplayNameFromConfigsParams{AIModelID: uuid.New(), OrganizationID: uuid.New(), PreviousDisplayName: "Claude"}
+		db.EXPECT().SyncAIModelDisplayNameFromConfigs(gomock.Any(), arg).Return(nil).AnyTimes()
+		check.Args(arg).Asserts(rbac.ResourceAIModelConfig.InOrg(arg.OrganizationID), policy.ActionCreate).Returns()
+	}))
+
 	s.Run("RetireAIModel", s.Mocked(func(db *dbmock.MockStore, _ *gofakeit.Faker, check *expects) {
 		model := database.AIModel{ID: uuid.New(), OrganizationID: uuid.New(), ProviderID: uuid.New(), Model: "claude-sonnet-4-5", State: "active"}
 		retired := model
