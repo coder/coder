@@ -1367,7 +1367,6 @@ type UserValues = {
 export async function createUser(
 	page: Page,
 	userValues: Partial<UserValues> = {},
-	orgDisplayName = defaultOrganizationDisplayName,
 ): Promise<UserValues> {
 	const returnTo = page.url();
 
@@ -1400,7 +1399,7 @@ export async function createUser(
 			await orgPicker.click();
 			await page
 				.getByRole("option")
-				.getByText(orgDisplayName, { exact: true })
+				.getByText(defaultOrganizationDisplayName, { exact: true })
 				.click();
 		}
 	}
