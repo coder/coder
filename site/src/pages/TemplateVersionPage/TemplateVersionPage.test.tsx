@@ -57,10 +57,10 @@ describe("TemplateVersionPage", () => {
 				expect.objectContaining({ id: "build/Dockerfile" }),
 				expect.objectContaining({ id: "build/Dockerfile" }),
 			]);
-			expect(scrollIntoView).toHaveBeenLastCalledWith({
-				behavior: "smooth",
-				block: "start",
-			});
+			expect(scrollIntoView.mock.calls).toEqual([
+				[{ behavior: "smooth", block: "start" }],
+				[{ behavior: "smooth", block: "start" }],
+			]);
 		} finally {
 			window.history.replaceState(window.history.state, "", originalURL);
 		}
