@@ -1,9 +1,11 @@
 import { useState } from "react";
+import { Link as RouterLink, useSearchParams } from "react-router";
 import type { AIModel } from "#/api/typesGenerated";
 import { Alert, AlertDescription, AlertTitle } from "#/components/Alert/Alert";
 import { ErrorAlert } from "#/components/Alert/ErrorAlert";
 import { Avatar } from "#/components/Avatar/Avatar";
 import { UnsavedChangesDialog } from "#/components/Dialog/UnsavedChangesDialog/UnsavedChangesDialog";
+import { Link } from "#/components/Link/Link";
 import { SettingsHeaderTitle } from "#/components/SettingsHeader/SettingsHeader";
 import { useUnsavedChangesPrompt } from "#/hooks/useUnsavedChangesPrompt";
 import { getProviderIcon } from "#/modules/aiModels/ProviderIcon";
@@ -14,6 +16,11 @@ import {
 	ModelLoadError,
 } from "../components/ModelFormHeader";
 import { aiModelDisplayName } from "../modelsList";
+import {
+	CONFIGURATION_SEARCH_PARAM,
+	organizationModelPath,
+	useOrganizationModels,
+} from "../organizationModels";
 import { ModelConfigurationsSection } from "./components/ModelConfigurationsSection";
 import { ModelDetailsSection } from "./components/ModelDetailsSection";
 import {
@@ -113,6 +120,9 @@ const LoadedModelPage: React.FC<LoadedModelPageProps> = ({
 								) &&
 									" To delete the organization's default configuration, first set another default from the Coder Agents page."}
 							</AlertDescription>
+							{configurationEditing?.canUpdate && (
+								<ConfigurationEditorLinks model={model} />
+							)}
 						</Alert>
 					)}
 				{pricing.kind === "unavailable" && pricing.reason === "retired" && (
@@ -147,6 +157,54 @@ const LoadedModelPage: React.FC<LoadedModelPageProps> = ({
 				onClose={unsavedChanges.onCancel}
 				onConfirm={unsavedChanges.onConfirm}
 			/>
+		</>
+	);
+};
+
+type ConfigurationEditorLinksProps = {
+	model: AIModel;
+};
+
+/**
+ * Links to each configuration's own editor, which can connect it to another
+ * provider. The model page can't, because the model belongs to the deleted
+ * provider.
+ */
+const ConfigurationEditorLinks: React.FC<ConfigurationEditorLinksProps> = ({
+	model,
+}) => {
+	const { organization } = useOrganizationModels();
+	const [searchParams] = useSearchParams();
+	const configurations = model.coder_agents_configurations;
+	if (configurations.length === 0) {
+		return null;
+	}
+	// Keep the list's filters, but not the panel this page opened.
+	const editorSearchParams = new URLSearchParams(searchParams);
+	editorSearchParams.delete(CONFIGURATION_SEARCH_PARAM);
+	return (
+		<>
+			<p className="m-0 mt-2">
+				To connect a configuration to another provider, open it in the
+				configuration editor:
+			</p>
+			<ul className="m-0 mt-1 list-disc pl-5">
+				{configurations.map((configuration) => (
+					<li key={configuration.id}>
+						<Link asChild>
+							<RouterLink
+								to={organizationModelPath(
+									organization,
+									configuration.id,
+									editorSearchParams,
+								)}
+							>
+								{configuration.display_name || configuration.model}
+							</RouterLink>
+						</Link>
+					</li>
+				))}
+			</ul>
 		</>
 	);
 };

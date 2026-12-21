@@ -13,7 +13,8 @@ import {
 /**
  * Where to send a configuration's editor: its AI Governance model page, with
  * the configuration open, once that's known. `to` stays undefined when the
- * user can't use that page, the list fails, or nothing matches.
+ * user can't use that page, the list fails, nothing matches, or the model's
+ * provider is deleted, since only this editor can reconnect the configuration.
  */
 export const useAIModelPageRedirect = (
 	model: ChatModel | undefined,
@@ -39,7 +40,8 @@ export const useAIModelPageRedirect = (
 		aiModelsQuery.data?.find(
 			(candidate) =>
 				candidate.provider.id === model.ai_provider_id &&
-				candidate.model === model.model,
+				candidate.model === model.model &&
+				!candidate.provider.deleted,
 		);
 	if (pending || !governanceModel) {
 		return { pending };

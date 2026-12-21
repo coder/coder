@@ -165,6 +165,22 @@ describe("UpdateModelPage", () => {
 		expect(API.experimental.getAIModels).not.toHaveBeenCalled();
 	});
 
+	it("keeps the configuration page when the model's provider is deleted, so it can be reconnected", async () => {
+		vi.spyOn(API.experimental, "getAIModels").mockResolvedValue([
+			{ ...mockAIModel, provider: { ...mockAIModel.provider, deleted: true } },
+		]);
+		const { router } = renderUpdateModelPage();
+
+		await waitFor(() =>
+			expect(document.title).toBe(
+				pageTitle(mockGPT5.display_name, "AI settings"),
+			),
+		);
+		expect(router.state.location.pathname).toBe(
+			`/ai/settings/models/${mockGPT5.id}`,
+		);
+	});
+
 	it("keeps the configuration page for users who can't read AI Governance models", async () => {
 		const { router } = renderUpdateModelPage({
 			permissions: {
