@@ -939,7 +939,7 @@ Allow site-owners to access workspace apps from workspaces they do not own. Owne
 
 ### --dangerous-allow-template-admin-state-pull
 
-| Property    | Value                                                         |
+|             |                                                               |
 |-------------|---------------------------------------------------------------|
 | Type        | <code>bool</code>                                             |
 | Environment | <code>$CODER_DANGEROUS_ALLOW_TEMPLATE_ADMIN_STATE_PULL</code> |
