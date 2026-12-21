@@ -5666,7 +5666,7 @@ const docTemplate = `{
         },
         "/api/v2/chats/{chat}/diff/local-file": {
             "get": {
-                "description": "Requires workspace SSH access. Paths and symlinks that leave the caller-selected repo_root are refused.",
+                "description": "Returns the current file contents without changing line endings. Requires workspace SSH access. Paths and symlinks that leave the caller-selected repo_root are refused.",
                 "produces": [
                     "application/json"
                 ],
@@ -5697,12 +5697,6 @@ const docTemplate = `{
                         "name": "path",
                         "in": "query",
                         "required": true
-                    },
-                    {
-                        "type": "string",
-                        "description": "Expected new-side Git blob ID or lowercase hex prefix; returns LF text if only CRLF-to-LF normalization matches, or 412 if neither matches",
-                        "name": "object_id",
-                        "in": "query"
                     }
                 ],
                 "responses": {
@@ -5730,18 +5724,6 @@ const docTemplate = `{
                             "$ref": "#/definitions/codersdk.Response"
                         }
                     },
-                    "409": {
-                        "description": "Workspace agent does not support rooted file reads",
-                        "schema": {
-                            "$ref": "#/definitions/codersdk.Response"
-                        }
-                    },
-                    "412": {
-                        "description": "File contents do not match object_id",
-                        "schema": {
-                            "$ref": "#/definitions/codersdk.Response"
-                        }
-                    },
                     "413": {
                         "description": "Request Entity Too Large",
                         "schema": {
@@ -5762,12 +5744,6 @@ const docTemplate = `{
                     },
                     "502": {
                         "description": "Bad Gateway",
-                        "schema": {
-                            "$ref": "#/definitions/codersdk.Response"
-                        }
-                    },
-                    "504": {
-                        "description": "Gateway Timeout",
                         "schema": {
                             "$ref": "#/definitions/codersdk.Response"
                         }
