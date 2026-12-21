@@ -339,6 +339,54 @@ func Test_FromRequest(t *testing.T) {
 	})
 }
 
+func Test_AppSignInPayload(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Lifetime", func(t *testing.T) {
+		t.Parallel()
+
+		now := time.Now()
+		var payload workspaceapps.AppSignInPayload
+		payload.Fill(now)
+		require.NotEmpty(t, payload.ID)
+		require.Equal(t, payload.Expiry.Time().Add(30*time.Second), payload.ReplayExpiry())
+
+		require.NoError(t, payload.Validate(jwt.Expected{Time: now}))
+		// Valid until 30s past expiry to allow for clock skew, and no longer.
+		require.NoError(t, payload.Validate(jwt.Expected{Time: now.Add(59 * time.Second)}))
+		require.Error(t, payload.Validate(jwt.Expected{Time: now.Add(61 * time.Second)}))
+		// Valid from 90s before minting, for a server whose clock is behind.
+		require.NoError(t, payload.Validate(jwt.Expected{Time: now.Add(-89 * time.Second)}))
+		require.Error(t, payload.Validate(jwt.Expected{Time: now.Add(-91 * time.Second)}))
+
+		payload.ID = ""
+		require.Error(t, payload.Validate(jwt.Expected{Time: now}))
+	})
+
+	// Old servers only know EncryptedAPIKeyPayload, so they must refuse the
+	// new payload, and the sign-in host must refuse the old one.
+	t.Run("AudiencesDiffer", func(t *testing.T) {
+		t.Parallel()
+
+		ctx := testutil.Context(t, testutil.WaitShort)
+		key := jwtutils.StaticKey{ID: "test", Key: generateSecret(t, 32)}
+
+		var signIn workspaceapps.AppSignInPayload
+		signIn.Fill(time.Now())
+		signInStr, err := jwtutils.Encrypt(ctx, key, signIn)
+		require.NoError(t, err)
+		var asPath workspaceapps.EncryptedAPIKeyPayload
+		require.Error(t, jwtutils.Decrypt(ctx, key, signInStr, &asPath))
+
+		var path workspaceapps.EncryptedAPIKeyPayload
+		path.Fill(time.Now())
+		pathStr, err := jwtutils.Encrypt(ctx, key, path)
+		require.NoError(t, err)
+		var asSignIn workspaceapps.AppSignInPayload
+		require.Error(t, jwtutils.Decrypt(ctx, key, pathStr, &asSignIn))
+	})
+}
+
 func newSigner(t *testing.T) jwtutils.StaticKey {
 	t.Helper()
 
