@@ -3153,5 +3153,10 @@
     {"kind":"SCAN","table":"chat_model_configs"},
     {"kind":"ALTER TABLE","table":"ai_models"},
     {"kind":"SCAN","table":"ai_models"}
+  ],
+  "000664": [
+    {"kind":"ALTER TABLE","table":"ai_model_prices"},
+    {"kind":"SCAN","table":"ai_model_prices"},
+    {"kind":"ALTER TABLE","table":"aibridge_token_usages"}
   ]
 }
