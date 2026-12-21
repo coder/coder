@@ -481,6 +481,7 @@ func TestHandleSubdomainServiceWorker(t *testing.T) {
 	}{
 		{name: "OwnerAllowed", level: codersdk.WorkspaceAppSharingLevelOwner, header: "Service-Worker", value: "script", wantStatus: http.StatusOK},
 		{name: "AuthenticatedRefused", level: codersdk.WorkspaceAppSharingLevelAuthenticated, header: "Service-Worker", value: "script", wantStatus: http.StatusForbidden},
+		{name: "OrganizationRefused", level: codersdk.WorkspaceAppSharingLevelOrganization, header: "Service-Worker", value: "script", wantStatus: http.StatusForbidden},
 		{name: "PublicRefused", level: codersdk.WorkspaceAppSharingLevelPublic, header: "Service-Worker", value: "script", wantStatus: http.StatusForbidden},
 		{name: "FetchDestRefused", level: codersdk.WorkspaceAppSharingLevelPublic, header: "Sec-Fetch-Dest", value: "serviceworker", wantStatus: http.StatusForbidden},
 		{name: "NoLevelRefused", header: "Service-Worker", value: "script", wantStatus: http.StatusForbidden},

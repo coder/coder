@@ -120,7 +120,9 @@ Once a port is shared at either `authenticated` or `public` levels, it will stay
 Apps and ports shared at the `organization`, `authenticated`, or `public` level can't register a service worker for visitors who reach them only through that sharing level.
 A service worker stays installed in each visitor's browser and keeps handling that visitor's requests to the app's URL, even after the app or port is no longer shared.
 Coder answers those visitors' requests for the service worker script with `403 Forbidden`.
-You, users and groups you share the workspace with, and users with the Owner role can still register service workers at any sharing level.
+You, users and groups you share the workspace with, and users with the Owner role (unless your deployment disables owner workspace access) can still register service workers at any sharing level.
+On a `public` subdomain app or port, Coder knows who you are only after your browser signs in to workspace apps on that domain, for example when you open an `owner`-level app.
+Until then, Coder treats you as an anonymous visitor, so you can't register a service worker there.
 Someone you share your workspace with can change what its apps serve, including a service worker in your browser that stays after you remove them.
 After you remove someone from your workspace, clear the site data for the workspace's app URLs in your browser.
 Your browser keeps service workers that apps registered before your Coder deployment was upgraded.

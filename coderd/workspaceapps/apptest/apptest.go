@@ -1598,6 +1598,12 @@ func Run(t *testing.T, appHostIsPrimary bool, factory DeploymentFactory) {
 				require.Equal(t, http.StatusOK, status, app.AppSlugOrPort)
 			}
 
+			// An anonymous visitor to a public app may not.
+			anonClient := appDetails.AppClient(t)
+			anonClient.SetSessionToken("")
+			status, _ := serviceWorkerScriptStatus(ctx, t, anonClient, appDetails.SubdomainAppURL(appDetails.Apps.Public).String())
+			require.Equal(t, http.StatusForbidden, status)
+
 			// The app's signed token cookie alone, with no session, still
 			// allows a worker on an owner-level app.
 			ownerURL := appDetails.SubdomainAppURL(appDetails.Apps.Owner).String()
@@ -1605,9 +1611,7 @@ func Run(t *testing.T, appHostIsPrimary bool, factory DeploymentFactory) {
 			require.NoError(t, err)
 			_ = resp.Body.Close()
 			tokenCookie := mustFindCookie(t, resp.Cookies(), codersdk.SignedAppTokenCookie)
-			anonClient := appDetails.AppClient(t)
-			anonClient.SetSessionToken("")
-			status, _ := serviceWorkerScriptStatus(ctx, t, anonClient, ownerURL, tokenCookie)
+			status, _ = serviceWorkerScriptStatus(ctx, t, anonClient, ownerURL, tokenCookie)
 			require.Equal(t, http.StatusOK, status)
 		})
 

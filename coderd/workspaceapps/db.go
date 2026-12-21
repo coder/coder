@@ -327,9 +327,9 @@ func (p *DBTokenProvider) effectiveSharingLevel(dbReq *databaseRequest) database
 
 // authorizeRequest returns the sharing level the request is admitted at, or
 // an empty level if it is not authorized. The level is "owner" when the
-// workspace's own permissions admit the user: its owner, users and groups it
-// is shared with, and site owners. Otherwise it is the app's sharing level
-// that admitted them. The returned []string are warnings that aid in
+// workspace's own permissions admit the user, such as its owner and users and
+// groups it is shared with. Otherwise it is the app's sharing level that
+// admitted them. The returned []string are warnings that aid in
 // debugging. These messages do not prevent authorization, but may indicate
 // that the request is not configured correctly.
 // If an error is returned, the request should be aborted with a 500 error.

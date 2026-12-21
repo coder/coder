@@ -393,11 +393,18 @@ func Test_ResolveRequest(t *testing.T) {
 				require.NotZero(t, w.StatusCode)
 				require.Equal(t, http.StatusNotFound, w.StatusCode)
 				require.Len(t, connLogger.ConnectionLogs(), 1)
-				return
+				continue
 			}
 			require.True(t, ok)
 			require.NotNil(t, token)
-			require.Zero(t, w.StatusCode)
+			require.Equal(t, http.StatusOK, w.StatusCode)
+			// The app's sharing level admitted this user, not the
+			// workspace's own permissions.
+			wantLevel := codersdk.WorkspaceAppSharingLevelAuthenticated
+			if app == appNamePublic {
+				wantLevel = codersdk.WorkspaceAppSharingLevelPublic
+			}
+			require.Equal(t, wantLevel, token.SharingLevel)
 
 			assertConnLogContains(t, rw, r, connLogger, workspace, agentName, app, database.ConnectionLogMethodWorkspaceApp, secondUser.ID)
 			require.Len(t, connLogger.ConnectionLogs(), 1)
@@ -449,6 +456,7 @@ func Test_ResolveRequest(t *testing.T) {
 					return
 				}
 				require.NotNil(t, token)
+				require.Equal(t, codersdk.WorkspaceAppSharingLevelPublic, token.SharingLevel)
 				if rw.Code != 0 && rw.Code != http.StatusOK {
 					t.Fatalf("expected 200 (or unset) response code, got %d", rw.Code)
 				}
