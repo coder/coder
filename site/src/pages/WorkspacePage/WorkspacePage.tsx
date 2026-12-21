@@ -60,7 +60,11 @@ const WorkspacePage: React.FC = () => {
 				),
 			onMessage(next) {
 				const previous = queryClient.getQueryData<Workspace>(queryKey);
-				if (previous?.id !== workspaceId) {
+				// After a rename, the URL's name may now belong to another workspace.
+				if (
+					previous?.id !== workspaceId ||
+					next.name.toLowerCase() !== workspaceName.toLowerCase()
+				) {
 					return;
 				}
 				// A full snapshot; an older HTTP refetch must not overwrite it.

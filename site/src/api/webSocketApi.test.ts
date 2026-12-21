@@ -69,6 +69,32 @@ it("delivers the first snapshot from an asynchronous transport on every connecti
 	]);
 });
 
+it("reconnects with growing backoff while the server sends errors", async ({
+	onTestFinished,
+}) => {
+	vi.useFakeTimers();
+	const { open, servers } = mockTransport();
+	const delays: number[] = [];
+	const watch = new WebSocketApi(open).watchWorkspace(MockWorkspace.id, {
+		onMessage: vi.fn(),
+		onError: vi.fn(),
+		retryPolicy: {
+			jitter: 0,
+			onRetryScheduled: ({ delayMs }) => delays.push(delayMs),
+		},
+	});
+	onTestFinished(watch.dispose);
+	for (const delay of [1000, 2000]) {
+		const server = servers[servers.length - 1];
+		server.publishOpen(new Event("open"));
+		server.publishJson({ type: "error", data: "subscribe failed" });
+		expect(server.isConnectionOpen).toBe(false);
+		await vi.advanceTimersByTimeAsync(delay);
+	}
+	expect(servers).toHaveLength(3);
+	expect(delays).toEqual([1000, 2000]);
+});
+
 const uuid = "4aa23000-526a-481f-a007-0f20b98b1e12";
 it.each([
 	uuid.toUpperCase(),

@@ -37,7 +37,7 @@ export type WebSocketTransport = (request: WebSocketRequest) => SocketResult;
 type WatchOptions<T> = SubscriptionOptions & {
 	/** A validated value. Snapshot streams send a complete value on each connection. */
 	onMessage: (value: T) => void;
-	/** A frame was rejected or the server sent an error event. The stream stays open. */
+	/** A frame was rejected, or the server sent an error event and the stream reconnects. */
 	onError: (error: unknown) => void;
 };
 
@@ -107,15 +107,15 @@ export class WebSocketApi {
 	private watch<T>(
 		route: Route,
 		options: WatchOptions<T>,
-		decode: (data: unknown) => T | undefined,
+		decode: (frame: unknown, fail: (error: unknown) => void) => T | undefined,
 	) {
 		const { onMessage, onError, retryPolicy, onStateChange } = options;
 		return createWebSocketReconnectController({
 			...retryPolicy,
 			onStateChange,
-			connect: (signal) =>
+			connect: (signal, fail) =>
 				this.connect(route, signal, onError, (frame) => {
-					const value = decode(frame);
+					const value = decode(frame, fail);
 					if (value !== undefined) onMessage(value);
 				}),
 		});
@@ -233,11 +233,13 @@ function eventData<T>(
 	onError: (error: unknown) => void,
 	decode: (data: unknown) => T | undefined,
 ) {
-	return (event: unknown) => {
+	return (event: unknown, fail: (error: unknown) => void) => {
 		if (isRecord(event)) {
 			if (event.type === "ping") return;
 			if (event.type === "error") {
+				// An error means a missed or stalled update; reconnecting sends a new snapshot.
 				onError(event.data);
+				fail(event.data);
 				return;
 			}
 			if (event.type === "data") {

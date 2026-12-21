@@ -127,6 +127,30 @@ describe("WorkspacePage", () => {
 		expect(queryClient.getQueryState(builds)?.isInvalidated).toBe(true);
 	});
 
+	it("lets the lookup finish when the watched workspace was renamed", async () => {
+		const streams = mockBrowserStreams();
+		const { queryClient } = await renderWorkspacePage(MockWorkspace);
+		const watch = streams.find(({ url }) => url.pathname.endsWith("/watch-ws"));
+		assert.isDefined(watch);
+		const key = workspaceByOwnerAndNameKey(
+			MockWorkspace.owner_name,
+			MockWorkspace.name,
+		);
+		const replacement = { ...MockWorkspace, id: "replacement" };
+		vi.mocked(API.getWorkspaceByOwnerAndName).mockResolvedValueOnce(
+			replacement,
+		);
+		const refetch = queryClient.refetchQueries({ queryKey: key });
+		await act(async () => {
+			watch.publishJson({
+				type: "data",
+				data: { ...MockWorkspace, name: `${MockWorkspace.name}-old` },
+			});
+			await refetch;
+		});
+		expect(queryClient.getQueryData(key)).toEqual(replacement);
+	});
+
 	it("requests a delete job when the user presses Delete and confirms", async () => {
 		const user = userEvent.setup({ delay: 0 });
 		const deleteWorkspaceMock = vi

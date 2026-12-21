@@ -33,14 +33,18 @@ it("reconnects silently, follows the new agent and toasts stream errors", ({
 		"/api/v2/workspaceagents/another-agent/watch-metadata-ws",
 	);
 	act(() => {
+		next.publishJson({ type: "data", data: [{ description: {} }] });
 		next.publishJson({
 			type: "error",
 			data: { message: "Metadata unavailable" },
 		});
-		next.publishJson({ type: "data", data: [{ description: {} }] });
 	});
-	expect(error).toHaveBeenNthCalledWith(1, "Metadata unavailable");
-	expect(error).toHaveBeenNthCalledWith(2, "Received an invalid snapshot.");
-	unmount();
+	expect(error).toHaveBeenNthCalledWith(1, "Received an invalid snapshot.");
+	expect(error).toHaveBeenNthCalledWith(2, "Metadata unavailable");
+	// A server error reconnects for a new snapshot.
 	expect(next.isConnectionOpen).toBe(false);
+	act(() => vi.advanceTimersByTime(2000));
+	expect(servers).toHaveLength(4);
+	unmount();
+	expect(servers[3].isConnectionOpen).toBe(false);
 });

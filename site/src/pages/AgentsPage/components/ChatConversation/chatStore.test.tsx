@@ -2740,8 +2740,9 @@ describe("useChatStore", () => {
 			mockSocket2.emitError();
 		});
 
+		// The second socket failed before it was stable, so the backoff grew.
 		await act(async () => {
-			vi.advanceTimersByTime(1_500);
+			vi.advanceTimersByTime(3_000);
 		});
 		expect(watchChat).toHaveBeenNthCalledWith(3, chatID, 7);
 	});

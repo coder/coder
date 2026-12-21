@@ -62,7 +62,7 @@ it.each([
 	},
 );
 
-it("schedules one retry per failure, resets on open and cancels a pending retry on disposal", () => {
+it("schedules one retry per failure, resets after a stable connection and cancels a pending retry on disposal", () => {
 	const { connect, sockets, onDisconnect, onOpen } = setup();
 	const dispose = createReconnectingWebSocket({
 		connect,
@@ -78,6 +78,7 @@ it("schedules one retry per failure, resets on open and cancels a pending retry 
 	const second = sockets[1];
 	second.dispatchEvent(new Event("open"));
 	expect(onOpen).toHaveBeenCalledExactlyOnceWith(second);
+	vi.advanceTimersByTime(10_000);
 	second.dispatchEvent(new CloseEvent("close"));
 	expect(onDisconnect).toHaveBeenLastCalledWith(
 		expect.objectContaining({ attempt: 1, delayMs: 1000 }),

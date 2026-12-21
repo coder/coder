@@ -10,7 +10,7 @@ export type ReconnectSocket = {
 /** Async factories must handle socket errors, including cancellation, until handoff. */
 export type SocketResult = ReconnectSocket | Promise<ReconnectSocket>;
 
-/** Timing of the next retry. Attempts start at one and reset on open or manual reconnect. */
+/** Timing of the next retry. Attempts start at one and reset after a stable connection or manual reconnect. */
 export type ReconnectSchedule = {
 	attempt: number;
 	delayMs: number;
@@ -35,6 +35,8 @@ export type RetryPolicy = {
 	jitter?: number;
 	/** Defaults to a hard cap. With beforeJitter the randomized delay can exceed maxMs. */
 	cap?: "beforeJitter" | "afterJitter";
+	/** How long a connection must stay open to reset the backoff. Defaults to 10 seconds. */
+	stableMs?: number;
 	random?: () => number;
 };
 
@@ -62,8 +64,14 @@ export type SubscriptionOptions = {
 
 type ReconnectOptions<TSocket extends ReconnectSocket> = RetryPolicy & {
 	onStateChange?: SubscriptionOptions["onStateChange"];
-	/** Hand over the socket before open, or resolve to null if recovery finished without one. */
-	connect: (signal: AbortSignal) => TSocket | Promise<TSocket | null>;
+	/**
+	 * Hand over the socket before open, or resolve to null if recovery finished without one.
+	 * fail reconnects an open socket whose server reported an error.
+	 */
+	connect: (
+		signal: AbortSignal,
+		fail: (error: unknown) => void,
+	) => TSocket | Promise<TSocket | null>;
 	onOpen?: (socket: TSocket) => void;
 };
 
@@ -184,7 +192,9 @@ export function createWebSocketReconnectController<
 		if (signal.aborted) return;
 		let socket: TSocket | null;
 		try {
-			const result = options.connect(signal);
+			const result = options.connect(signal, (event) => {
+				handleFailure(signal, { type: "error", event });
+			});
 			// A synchronous factory must not yield before listeners are attached.
 			socket = "then" in result ? await result : result;
 		} catch (error) {
@@ -206,7 +216,11 @@ export function createWebSocketReconnectController<
 		activeSocket = socket;
 		socket.addEventListener("open", () => {
 			if (signal.aborted) return;
-			attempt = 0;
+			// Only a connection that stays open resets the backoff, so a server that
+			// accepts and then fails is still retried with growing delays.
+			timer = setTimeout(() => {
+				attempt = 0;
+			}, options.stableMs ?? 10_000);
 			setState("open");
 			if (!signal.aborted)
 				void notify("onOpen", () => options.onOpen?.(socket));
