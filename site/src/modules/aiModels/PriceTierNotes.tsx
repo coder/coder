@@ -28,14 +28,15 @@ export const formatTierNote = (
 };
 
 type PriceTierNotesProps = {
-	price: AIModelPrice;
+	/** Renders nothing while the model has no live price. */
+	price: AIModelPrice | undefined;
 };
 
 /**
  * Renders one note per long-context tier of the price.
  */
 export const PriceTierNotes: React.FC<PriceTierNotesProps> = ({ price }) =>
-	price.tiers.map((tier) => (
+	price?.tiers.map((tier) => (
 		<p
 			key={tier.threshold_tokens}
 			className="col-span-full m-0 text-xs text-content-secondary"

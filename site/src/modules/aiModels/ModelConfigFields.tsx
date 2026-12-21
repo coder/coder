@@ -913,7 +913,7 @@ export const PricingEstimateFields: React.FC<{
 					</div>
 				);
 			})}
-			{livePrice && <PriceTierNotes price={livePrice} />}
+			<PriceTierNotes price={livePrice} />
 		</>
 	);
 };
