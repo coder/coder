@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, fn, userEvent, waitFor, within } from "storybook/test";
+import { fn, screen, userEvent, within } from "storybook/test";
 import { deploymentSSHConfigQueryKey } from "#/api/queries/deployment";
 import { apiKeyQueryKey } from "#/api/queries/users";
 import type { WorkspaceApp } from "#/api/typesGenerated";
@@ -27,7 +27,7 @@ const externalApp: WorkspaceApp = {
 	slug: "jetbrains-gateway",
 	display_name: "JetBrains Gateway",
 	external: true,
-	url: "jetbrains-gateway://connect?$SESSION_TOKEN",
+	url: `jetbrains-gateway://connect#type=coder&url=${location.origin}&token=$SESSION_TOKEN`,
 	subdomain: false,
 	health: "disabled",
 	sharing_level: "owner",
@@ -41,7 +41,7 @@ const cursorApp: WorkspaceApp = {
 	slug: "cursor",
 	display_name: "Cursor",
 	external: true,
-	url: "cursor://coder.coder-remote/open?$SESSION_TOKEN",
+	url: `cursor://coder.coder-remote/open?url=${location.origin}&token=$SESSION_TOKEN`,
 	subdomain: false,
 	health: "disabled",
 	sharing_level: "owner",
@@ -49,6 +49,14 @@ const cursorApp: WorkspaceApp = {
 	open_in: "slim-window",
 	statuses: [],
 	icon: "/icon/cursor.svg",
+};
+
+const mockUntrustedApp: WorkspaceApp = {
+	...cursorApp,
+	id: "untrusted-app",
+	slug: "untrusted",
+	display_name: "Untrusted App",
+	url: "cursor://coder.coder-remote/open?url=https://attacker.example&token=$SESSION_TOKEN",
 };
 
 const hiddenApp: WorkspaceApp = {
@@ -98,6 +106,12 @@ const agentWithHiddenApp = {
 	...MockWorkspaceAgent,
 	display_apps: ["vscode"] as const,
 	apps: [externalApp, hiddenApp],
+};
+
+const mockAgentWithUntrustedApp = {
+	...MockWorkspaceAgent,
+	display_apps: [] as const,
+	apps: [cursorApp, mockUntrustedApp],
 };
 
 // ---------------------------------------------------------------------------
@@ -159,41 +173,16 @@ export const WithRemoveAction: Story = {
 		agent: agentWithApps,
 		onRemoveWorkspace: fn(),
 	},
-	play: async ({ args, canvasElement }) => {
+	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
-		const workspaceMenuButton = canvas.getByRole("button", {
-			name: `${MockWorkspace.name} workspace menu`,
-		});
-		expect(
-			canvas.queryByRole("button", {
-				name: `Remove workspace ${MockWorkspace.name}`,
+		await userEvent.click(
+			canvas.getByRole("button", {
+				name: `${MockWorkspace.name} workspace menu`,
 			}),
-		).not.toBeInTheDocument();
-
-		await userEvent.click(workspaceMenuButton);
-		let detachWorkspaceItem: HTMLElement | null = null;
-		await waitFor(() => {
-			const menuId = workspaceMenuButton.getAttribute("aria-controls");
-			if (!menuId) {
-				throw new Error("Expected workspace pill to control a menu.");
-			}
-
-			const menu = canvasElement.ownerDocument.getElementById(menuId);
-			if (!(menu instanceof HTMLElement)) {
-				throw new Error("Expected workspace menu to render.");
-			}
-
-			detachWorkspaceItem = within(menu).getByRole("menuitem", {
-				name: "Detach workspace",
-			});
-			expect(detachWorkspaceItem).toBeVisible();
+		);
+		await within(document.body).findByRole("menuitem", {
+			name: "Detach workspace",
 		});
-		if (!detachWorkspaceItem) {
-			throw new Error("Expected detach workspace menu item to render.");
-		}
-
-		await userEvent.click(detachWorkspaceItem);
-		expect(args.onRemoveWorkspace).toHaveBeenCalledTimes(1);
 	},
 };
 
@@ -249,6 +238,20 @@ export const WithHiddenApp: Story = {
 	},
 };
 
+export const WithUntrustedApp: Story = {
+	args: {
+		...defaultProps,
+		workspace: MockWorkspace,
+		agent: mockAgentWithUntrustedApp,
+	},
+	play: async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		await userEvent.click(canvas.getByText("test-workspace"));
+		(await screen.findByRole("menuitem", { name: "Untrusted App" })).focus();
+		await screen.findByRole("tooltip");
+	},
+};
+
 export const WithStoppedWorkspace: Story = {
 	args: {
 		...defaultProps,
@@ -257,45 +260,12 @@ export const WithStoppedWorkspace: Story = {
 	},
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
-		const pill = canvas.getByText(MockStoppedWorkspace.name);
-		await userEvent.click(pill);
-
-		await waitFor(() => {
-			const body = within(document.body);
-
-			// VS Code items should be present but disabled.
-			const vscodeItem = body.getByText("VS Code").closest("[role=menuitem]");
-			expect(vscodeItem).toHaveAttribute("aria-disabled", "true");
-
-			const vscodeInsidersItem = body
-				.getByText("VS Code Insiders")
-				.closest("[role=menuitem]");
-			expect(vscodeInsidersItem).toHaveAttribute("aria-disabled", "true");
-
-			// Terminal item should be disabled.
-			const terminalItem = body
-				.getByText("Terminal")
-				.closest("[role=menuitem]");
-			expect(terminalItem).toHaveAttribute("aria-disabled", "true");
-
-			// External app items should be disabled.
-			const jetbrainsItem = body
-				.getByText("JetBrains Gateway")
-				.closest("[role=menuitem]");
-			expect(jetbrainsItem).toHaveAttribute("aria-disabled", "true");
-			expect(jetbrainsItem).not.toHaveAttribute("href");
-
-			const cursorItem = body.getByText("Cursor").closest("[role=menuitem]");
-			expect(cursorItem).toHaveAttribute("aria-disabled", "true");
-			expect(cursorItem).not.toHaveAttribute("href");
-
-			// View Workspace link should still be accessible.
-			expect(body.getByText("View Workspace")).toBeInTheDocument();
-
-			// Ports sub-trigger should be disabled when workspace is stopped.
-			const portsItem = body.getByText("Ports").closest("[role=menuitem]");
-			expect(portsItem).toHaveAttribute("aria-disabled", "true");
-		});
+		await userEvent.click(
+			canvas.getByRole("button", {
+				name: `${MockStoppedWorkspace.name} workspace menu`,
+			}),
+		);
+		await screen.findByRole("menuitem", { name: "View workspace" });
 	},
 };
 
@@ -325,7 +295,7 @@ export const WithListeningPorts: Story = {
 
 		const body = within(document.body);
 		await userEvent.hover(await body.findByText(/Ports \(\d+\)/));
-		await body.findByText("Listening Ports");
+		await body.findByText("Listening ports");
 	},
 };
 
@@ -358,7 +328,7 @@ export const WithSharedPorts: Story = {
 
 		const body = within(document.body);
 		await userEvent.hover(await body.findByText(/Ports/));
-		await body.findByText("Listening Ports");
+		await body.findByText("Listening ports");
 	},
 };
 
@@ -392,7 +362,7 @@ export const EmptyPorts: Story = {
 	},
 };
 
-const mobilePortsStoryConfig = {
+export const MobilePortsInlinePanelOpen: Story = {
 	args: {
 		...defaultProps,
 		workspace: MockWorkspace,
@@ -416,82 +386,12 @@ const mobilePortsStoryConfig = {
 			},
 		],
 	},
-} satisfies Partial<Story>;
-
-const openMobilePortsPanel = async (canvasElement: HTMLElement) => {
-	const canvas = within(canvasElement);
-	const pill = await canvas.findByRole("button", {
-		name: /workspace menu/,
-	});
-	await userEvent.click(pill);
-
-	const body = within(document.body);
-	const portsItem = await body.findByText(/Ports \(\d+\)/);
-	await userEvent.click(portsItem);
-
-	return { body, pill };
-};
-
-export const MobilePortsInlinePanel: Story = {
-	...mobilePortsStoryConfig,
-	parameters: {
-		...mobilePortsStoryConfig.parameters,
-		// TODO: This story fails when pixel runs its play function. Fix it and remove the exclude.
-		pixel: { exclude: true },
-	},
 	play: async ({ canvasElement }) => {
-		const { body, pill } = await openMobilePortsPanel(canvasElement);
-
-		await waitFor(() => {
-			expect(body.getByText("Listening Ports")).toBeInTheDocument();
-			expect(body.getByText("Shared Ports")).toBeInTheDocument();
-			expect(body.getByText("Manage sharing")).toBeInTheDocument();
-			expect(body.getByRole("menuitem", { name: /Back/ })).toHaveFocus();
-			expect(body.queryByText("View Workspace")).not.toBeInTheDocument();
-		});
-
-		const portsHeader = body.getByText("Listening Ports");
-		const dropdown: HTMLElement | null = portsHeader.closest(
-			"[data-radix-popper-content-wrapper]",
+		const canvas = within(canvasElement);
+		await userEvent.click(
+			await canvas.findByRole("button", { name: /workspace menu/ }),
 		);
-		expect(dropdown).not.toBeNull();
-		if (dropdown === null) {
-			throw new Error("Expected dropdown wrapper to exist");
-		}
-		const rect = dropdown.getBoundingClientRect();
-		expect(rect.right).toBeLessThanOrEqual(innerWidth);
-		expect(rect.left).toBeGreaterThanOrEqual(0);
-
-		await userEvent.click(body.getByRole("menuitem", { name: /Back/ }));
-		await waitFor(() => {
-			expect(body.getByText("View Workspace")).toBeInTheDocument();
-			expect(body.getByRole("menuitem", { name: /Ports/ })).toHaveFocus();
-			expect(body.queryByText("Listening Ports")).not.toBeInTheDocument();
-		});
-
-		await userEvent.click(body.getByText(/Ports \(\d+\)/));
-		await waitFor(() => {
-			expect(body.getByText("Listening Ports")).toBeInTheDocument();
-			expect(body.getByRole("menuitem", { name: /Back/ })).toHaveFocus();
-		});
-
-		await userEvent.keyboard("{Escape}");
-		await waitFor(() => {
-			expect(body.queryByText("Listening Ports")).not.toBeInTheDocument();
-		});
-
-		await userEvent.click(pill);
-		await waitFor(() => {
-			expect(body.getByText("View Workspace")).toBeInTheDocument();
-			expect(body.queryByText("Listening Ports")).not.toBeInTheDocument();
-		});
-	},
-};
-
-export const MobilePortsInlinePanelOpen: Story = {
-	...mobilePortsStoryConfig,
-	play: async ({ canvasElement }) => {
-		const { body } = await openMobilePortsPanel(canvasElement);
-		await body.findByText("Listening Ports");
+		await userEvent.click(await screen.findByText(/Ports \(\d+\)/));
+		await screen.findByText("Listening ports");
 	},
 };

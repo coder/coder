@@ -11,12 +11,16 @@ import {
 	CommandItem,
 	CommandList,
 } from "#/components/Command/Command";
-import type { SelectFilterOption } from "#/components/Filter/SelectFilter";
 import {
 	Popover,
 	PopoverContent,
 	PopoverTrigger,
 } from "#/components/Popover/Popover";
+import {
+	Tooltip,
+	TooltipContent,
+	TooltipTrigger,
+} from "#/components/Tooltip/Tooltip";
 
 type ComboboxContextProps = {
 	open: boolean;
@@ -65,14 +69,20 @@ export const Combobox = ({
 
 export const ComboboxTrigger = PopoverTrigger;
 
-type ComboboxButtonProps = React.ComponentProps<"button"> & {
+/** An option shown in a `ComboboxButton` trigger. */
+export type ComboboxOption = {
+	startIcon?: React.ReactNode;
+	label: string;
+	value: string;
+};
+
+type ComboboxButtonProps = Omit<React.ComponentProps<"button">, "children"> & {
 	width?: number;
-	selectedOption?: SelectFilterOption;
+	selectedOption?: ComboboxOption;
 	placeholder?: string;
 };
 
 export const ComboboxButton = ({
-	children,
 	className,
 	width,
 	selectedOption,
@@ -80,25 +90,59 @@ export const ComboboxButton = ({
 	ref,
 	...props
 }: ComboboxButtonProps) => {
+	const { open: isPopoverOpen } = useCombobox();
+	const labelRef = useRef<HTMLSpanElement>(null);
+	const [isTooltipOpen, setIsTooltipOpen] = useState(false);
+	const label = selectedOption?.label ?? placeholder;
+
 	return (
-		<Button
-			className="flex items-center justify-between shrink-0 grow gap-2 pr-1.5"
-			style={{ flexBasis: width }}
-			variant="outline"
-			ref={ref}
-			{...props}
+		<Tooltip
+			open={isTooltipOpen}
+			// Measured on open rather than on render, so a text spacing override
+			// applied after mount still reveals the full label. Stays closed while
+			// the popover is open so it never covers the list.
+			onOpenChange={(open) => {
+				const span = labelRef.current;
+				setIsTooltipOpen(
+					open &&
+						!isPopoverOpen &&
+						span !== null &&
+						span.scrollWidth > span.clientWidth,
+				);
+			}}
 		>
-			{selectedOption?.startIcon}
-			<span className="text-left block overflow-hidden text-ellipsis grow">
-				{selectedOption?.label ?? placeholder}
-			</span>
-			<ChevronDownIcon className="size-icon-sm" />
-		</Button>
+			<TooltipTrigger asChild>
+				<Button
+					className={cn(
+						"flex items-center justify-between shrink-0 grow gap-2 pr-1.5",
+						className,
+					)}
+					style={{ flexBasis: width }}
+					variant="outline"
+					ref={ref}
+					{...props}
+				>
+					{selectedOption?.startIcon}
+					<span
+						ref={labelRef}
+						className="text-left block overflow-hidden text-ellipsis grow"
+					>
+						{label}
+					</span>
+					<ChevronDownIcon className="size-icon-sm" />
+				</Button>
+			</TooltipTrigger>
+			<TooltipContent side="bottom" align="start" className="max-w-65">
+				{label}
+			</TooltipContent>
+		</Tooltip>
 	);
 };
 
 type ComboboxContentProps = React.ComponentProps<typeof PopoverContent> & {
 	shouldFilter?: boolean;
+	/** Accessible name for the search input. */
+	label?: string;
 };
 
 export const ComboboxContent = ({
@@ -106,6 +150,7 @@ export const ComboboxContent = ({
 	className,
 	ref,
 	shouldFilter,
+	label,
 	onOpenAutoFocus,
 	...props
 }: ComboboxContentProps) => {
@@ -115,7 +160,7 @@ export const ComboboxContent = ({
 		<PopoverContent
 			ref={ref}
 			className={cn(
-				"flex w-auto flex-col overflow-y-hidden border-border text-sm",
+				"flex w-auto flex-col overflow-y-hidden text-sm",
 				className,
 			)}
 			onOpenAutoFocus={(event) => {
@@ -133,6 +178,7 @@ export const ComboboxContent = ({
 			<Command
 				ref={commandRef}
 				shouldFilter={shouldFilter}
+				label={label}
 				className="min-h-0 flex-1"
 			>
 				{children}
@@ -167,6 +213,7 @@ export const ComboboxItem = ({
 	return (
 		<CommandItem
 			value={value}
+			aria-selected={isSelected}
 			className={className}
 			onSelect={(itemValue) => {
 				setOpen(false);

@@ -15,10 +15,11 @@ export type FieldSchema = {
 	description?: string;
 	/** Optional display label override. When absent, derive from json_name. */
 	label?: string;
+	unset_label?: string;
 	/** Whether this field is required when configuring the provider. */
 	required: boolean;
 	/** Hint for how the frontend should render the input control. */
-	input_type: "input" | "select" | "json";
+	input_type: "input" | "select" | "multiselect" | "json";
 	/** If present, the field value must be one of these options. */
 	enum?: string[];
 	/** If true, this field should not be rendered in admin UI forms. */

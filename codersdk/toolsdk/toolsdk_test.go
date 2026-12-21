@@ -10,7 +10,6 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
-	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -422,10 +421,11 @@ func TestGenericToolArgumentValidation_Concurrent(t *testing.T) {
 	}
 }
 
-// These tests are dependent on the state of the coder server.
-// Running them in parallel is prone to racy behavior.
+// Keep the subtests sequential because they share this test's coderd instance.
 // nolint:tparallel,paralleltest
 func TestTools(t *testing.T) {
+	t.Parallel()
+
 	// Given: a running coderd instance using SSH test setup pattern
 	setupCtx := testutil.Context(t, testutil.WaitShort)
 	client, store := coderdtest.NewWithDatabase(t, nil)
@@ -1373,19 +1373,18 @@ func TestTools(t *testing.T) {
 		require.ErrorContains(t, err, "exceeds the maximum of 5m0s")
 
 		// The workdir argument sets the command's working directory.
+		// Check via a relative-path marker file rather than pwd, since
+		// pwd under Git Bash on Windows prints POSIX paths (/tmp/...)
+		// that Go cannot resolve.
 		workDir := t.TempDir()
 		result, err = testTool(t, toolsdk.WorkspaceExecute, tb, toolsdk.WorkspaceExecuteArgs{
 			Workspace: workspace.Name,
-			Command:   "pwd",
+			Command:   "touch marker.txt",
 			WorkDir:   ptr.Ref(workDir),
 		})
 		require.NoError(t, err)
-		require.Equal(t, 0, result.ExitCode)
-		gotDir, err := filepath.EvalSymlinks(strings.TrimSpace(result.Output))
-		require.NoError(t, err)
-		wantDir, err := filepath.EvalSymlinks(workDir)
-		require.NoError(t, err)
-		require.Equal(t, wantDir, gotDir)
+		require.Equal(t, 0, result.ExitCode, "result: %+v", result)
+		require.FileExists(t, filepath.Join(workDir, "marker.txt"))
 
 		// A long-running background command can be listed and stopped.
 		result, err = testTool(t, toolsdk.WorkspaceExecute, tb, toolsdk.WorkspaceExecuteArgs{
@@ -1905,7 +1904,7 @@ func TestTools(t *testing.T) {
 			agents[0].Apps = []*proto.App{
 				{
 					Slug: "zero",
-					Url:  "http://zero.dev.coder.com",
+					Url:  "http://zero.coder.example.com",
 				},
 			}
 			return agents
@@ -1920,15 +1919,15 @@ func TestTools(t *testing.T) {
 			agents[0].Apps = []*proto.App{
 				{
 					Slug: "one",
-					Url:  "http://one.dev.coder.com",
+					Url:  "http://one.coder.example.com",
 				},
 				{
 					Slug: "two",
-					Url:  "http://two.dev.coder.com",
+					Url:  "http://two.coder.example.com",
 				},
 				{
 					Slug: "three",
-					Url:  "http://three.dev.coder.com",
+					Url:  "http://three.coder.example.com",
 				},
 			}
 			agents = append(agents, &proto.Agent{
@@ -1941,7 +1940,7 @@ func TestTools(t *testing.T) {
 				Apps: []*proto.App{
 					{
 						Slug: "four",
-						Url:  "http://four.dev.coder.com",
+						Url:  "http://four.coder.example.com",
 					},
 				},
 			})
@@ -1969,7 +1968,7 @@ func TestTools(t *testing.T) {
 				expected: []toolsdk.WorkspaceListApp{
 					{
 						Name: "zero",
-						URL:  "http://zero.dev.coder.com",
+						URL:  "http://zero.coder.example.com",
 					},
 				},
 			},
@@ -1988,7 +1987,7 @@ func TestTools(t *testing.T) {
 				expected: []toolsdk.WorkspaceListApp{
 					{
 						Name: "four",
-						URL:  "http://four.dev.coder.com",
+						URL:  "http://four.coder.example.com",
 					},
 				},
 			},
@@ -2000,15 +1999,15 @@ func TestTools(t *testing.T) {
 				expected: []toolsdk.WorkspaceListApp{
 					{
 						Name: "one",
-						URL:  "http://one.dev.coder.com",
+						URL:  "http://one.coder.example.com",
 					},
 					{
 						Name: "three",
-						URL:  "http://three.dev.coder.com",
+						URL:  "http://three.coder.example.com",
 					},
 					{
 						Name: "two",
-						URL:  "http://two.dev.coder.com",
+						URL:  "http://two.coder.example.com",
 					},
 				},
 			},

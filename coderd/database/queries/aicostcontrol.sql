@@ -44,10 +44,10 @@ WHERE (
 --   2. A site-wide custom price.
 --   3. The price book price.
 -- A NULL organization_id matches no organization price, so only site-wide
--- prices apply. Soft-deleted organization configs, and those that set no
+-- prices apply. The organization price is the latest ai_model_org_prices row
+-- of the active model. Retired models, and models whose latest row sets no
 -- price, are ignored. A matched price is used as a whole: its NULL prices are
--- not filled in from a less specific price. Each branch is a unique index
--- lookup.
+-- not filled in from a less specific price. Each branch is an index lookup.
 WITH prices AS (
 	SELECT
 		CASE source WHEN 'custom' THEN 2 ELSE 3 END AS specificity,
@@ -62,21 +62,23 @@ WITH prices AS (
 	UNION ALL
 	SELECT
 		1,
-		model,
-		input_price,
-		output_price,
-		cache_read_price,
-		cache_write_price
-	FROM ai_model_configs
-	WHERE ai_model_configs.organization_id = sqlc.narg('organization_id')::uuid
-		AND ai_model_configs.provider_id = @provider_id::uuid
-		AND ai_model_configs.model IN (@model::text, @provider_model::text)
-		AND ai_model_configs.deleted = FALSE
+		ai_models.model,
+		org_price.input_price,
+		org_price.output_price,
+		org_price.cache_read_price,
+		org_price.cache_write_price
+	FROM ai_models
+	JOIN ai_model_latest_org_prices AS org_price
+		ON org_price.ai_model_id = ai_models.id
+	WHERE ai_models.organization_id = sqlc.narg('organization_id')::uuid
+		AND ai_models.provider_id = @provider_id::uuid
+		AND ai_models.model IN (@model::text, @provider_model::text)
+		AND ai_models.state = 'active'
 		AND COALESCE(
-			ai_model_configs.input_price,
-			ai_model_configs.output_price,
-			ai_model_configs.cache_read_price,
-			ai_model_configs.cache_write_price
+			org_price.input_price,
+			org_price.output_price,
+			org_price.cache_read_price,
+			org_price.cache_write_price
 		) IS NOT NULL
 )
 SELECT
@@ -91,54 +93,137 @@ ORDER BY
 	prices.specificity ASC
 LIMIT 1;
 
--- name: GetOrganizationAIProviderModelConfig :one
--- Returns the organization's live config for one model on one configured
--- provider. Soft-deleted rows are ignored.
+-- name: GetAIModelByID :one
+-- Returns one AI Governance model in any state.
 SELECT *
-FROM ai_model_configs
-WHERE organization_id = @organization_id
-	AND provider_id = @provider_id
-	AND model = @model
-	AND deleted = FALSE;
+FROM ai_models
+WHERE id = @id::uuid;
 
--- name: UpsertOrganizationAIProviderModelConfig :exec
--- Sets the organization's config for one model on one configured provider. A
--- NULL price is unknown. An existing live row is only rewritten when a price
--- differs, so updated_at records when a price last changed. Soft-deleted rows
--- are left untouched, and a new live row is inserted beside them.
-INSERT INTO ai_model_configs (
-	organization_id, provider_id, model, input_price, output_price, cache_read_price, cache_write_price
+-- name: GetActiveAIModelByKey :one
+-- Returns the organization's active model for one model on one configured
+-- provider.
+SELECT *
+FROM ai_models
+WHERE organization_id = @organization_id::uuid
+	AND provider_id = @provider_id::uuid
+	AND model = @model::text
+	AND state = 'active';
+
+-- name: GetAIModels :many
+-- Lists the organization's models in the given states, each with its latest
+-- organization price. The price columns are NULL when the model has no price
+-- row, and org_price_id tells that apart from a row that clears the price.
+-- Each row also carries its provider, whether deleted, disabled or neither,
+-- and the site-wide price for the provider's type, preferring a custom price
+-- over the price book. site_wide_source is empty when there is no site-wide
+-- price. Models of deleted providers are skipped unless a live Coder Agents
+-- configuration still serves them.
+-- sqlc.narg('id') selects one model, and sqlc.narg('provider_id') with
+-- sqlc.narg('model') selects one provider and model. NULL skips a filter.
+SELECT
+	sqlc.embed(ai_models),
+	org_price.id AS org_price_id,
+	org_price.input_price,
+	org_price.output_price,
+	org_price.cache_read_price,
+	org_price.cache_write_price,
+	providers.name AS provider_name,
+	providers.display_name AS provider_display_name,
+	providers.type AS provider_type,
+	providers.deleted AS provider_deleted,
+	providers.enabled AS provider_enabled,
+	COALESCE(site_wide.source::text, '')::text AS site_wide_source,
+	site_wide.input_price AS site_wide_input_price,
+	site_wide.output_price AS site_wide_output_price,
+	site_wide.cache_read_price AS site_wide_cache_read_price,
+	site_wide.cache_write_price AS site_wide_cache_write_price
+FROM ai_models
+JOIN ai_providers AS providers
+	ON providers.id = ai_models.provider_id
+LEFT JOIN ai_model_latest_org_prices AS org_price
+	ON org_price.ai_model_id = ai_models.id
+LEFT JOIN LATERAL (
+	SELECT
+		prices.source,
+		prices.input_price,
+		prices.output_price,
+		prices.cache_read_price,
+		prices.cache_write_price
+	FROM ai_model_prices AS prices
+	WHERE prices.provider = providers.type::text
+		AND prices.model = ai_models.model
+	ORDER BY CASE WHEN prices.source = 'custom' THEN 0 ELSE 1 END ASC
+	LIMIT 1
+) AS site_wide ON TRUE
+WHERE ai_models.organization_id = @organization_id::uuid
+	AND ai_models.state = ANY(@states::text[])
+	AND (
+		providers.deleted = FALSE
+		OR EXISTS (
+			SELECT 1
+			FROM chat_model_configs AS configs
+			WHERE configs.ai_model_id = ai_models.id
+				AND configs.deleted = FALSE
+		)
+	)
+	AND (sqlc.narg('id')::uuid IS NULL OR ai_models.id = sqlc.narg('id')::uuid)
+	AND (sqlc.narg('provider_id')::uuid IS NULL OR ai_models.provider_id = sqlc.narg('provider_id')::uuid)
+	AND (sqlc.narg('model')::text IS NULL OR ai_models.model = sqlc.narg('model')::text)
+ORDER BY
+	ai_models.model ASC,
+	ai_models.provider_id ASC,
+	ai_models.created_at DESC,
+	ai_models.id ASC;
+
+-- name: InsertAIModel :one
+-- Creates an active model. Fails on ai_models_active_key when the
+-- organization already has an active model for the provider and model.
+-- Retired models do not block it.
+INSERT INTO ai_models (
+	organization_id, provider_id, model, display_name
 ) VALUES (
-	@organization_id, @provider_id, @model, @input_price, @output_price, @cache_read_price, @cache_write_price
+	@organization_id::uuid, @provider_id::uuid, @model::text, @display_name::text
 )
-ON CONFLICT (organization_id, provider_id, model) WHERE deleted = FALSE DO UPDATE SET
-	input_price       = EXCLUDED.input_price,
-	output_price      = EXCLUDED.output_price,
-	cache_read_price  = EXCLUDED.cache_read_price,
-	cache_write_price = EXCLUDED.cache_write_price,
-	updated_at        = NOW()
-WHERE (
-	ai_model_configs.input_price,
-	ai_model_configs.output_price,
-	ai_model_configs.cache_read_price,
-	ai_model_configs.cache_write_price
-) IS DISTINCT FROM (
-	EXCLUDED.input_price,
-	EXCLUDED.output_price,
-	EXCLUDED.cache_read_price,
-	EXCLUDED.cache_write_price
-);
+RETURNING *;
 
--- name: DeleteOrganizationAIProviderModelConfig :execrows
--- Soft deletes the organization's live config for one model on one configured
--- provider. Returns zero rows when there is no live config.
-UPDATE ai_model_configs
-SET deleted = TRUE,
+-- name: EnsureActiveAIModel :one
+-- Returns the active model for the key, creating it when there is none.
+-- Coder Agents configuration writes use it to find or create their model.
+-- The no-op update makes RETURNING yield the existing row on conflict, and
+-- the unique index makes concurrent callers agree on one row.
+INSERT INTO ai_models (
+	organization_id, provider_id, model
+) VALUES (
+	@organization_id::uuid, @provider_id::uuid, @model::text
+)
+ON CONFLICT (organization_id, provider_id, model) WHERE state = 'active'
+DO UPDATE SET updated_at = ai_models.updated_at
+RETURNING *;
+
+-- name: RetireAIModel :one
+-- Retires an active model. Returns no rows when the model is not active.
+UPDATE ai_models
+SET state = 'retired',
 	updated_at = NOW()
-WHERE organization_id = @organization_id
-	AND provider_id = @provider_id
-	AND model = @model
-	AND deleted = FALSE;
+WHERE id = @id::uuid
+	AND state = 'active'
+RETURNING *;
+
+-- name: InsertAIModelOrgPrice :one
+-- Sets a model's organization price by inserting a new row, which becomes the
+-- latest. A NULL price is unknown, and a row with every price NULL clears the
+-- organization price.
+INSERT INTO ai_model_org_prices (
+	ai_model_id, input_price, output_price, cache_read_price, cache_write_price, created_by
+) VALUES (
+	@ai_model_id::uuid,
+	sqlc.narg('input_price')::bigint,
+	sqlc.narg('output_price')::bigint,
+	sqlc.narg('cache_read_price')::bigint,
+	sqlc.narg('cache_write_price')::bigint,
+	sqlc.narg('created_by')::uuid
+)
+RETURNING *;
 
 -- name: GetAIModelPrices :many
 -- Returns the price in effect for each model, preferring a custom price over
@@ -290,6 +375,20 @@ FROM ai_user_daily_spend
 WHERE user_id = @user_id
 	AND effective_group_id = @effective_group_id
 	AND day >= ((@period_start::timestamptz) AT TIME ZONE 'UTC')::date;
+
+-- name: GetUserAISpendByEffectiveGroupsSince :many
+-- Total spend for user_id per effective group in @effective_group_ids on or
+-- after period_start until NOW. Groups with no spend return 0. The
+-- period_start parameter is normalized to its UTC calendar day.
+SELECT
+	g.id::uuid AS effective_group_id,
+	COALESCE(SUM(s.spend_micros), 0)::BIGINT AS spend_micros
+FROM UNNEST(@effective_group_ids::uuid[]) AS g(id)
+LEFT JOIN ai_user_daily_spend s
+	ON s.effective_group_id = g.id
+	AND s.user_id = @user_id
+	AND s.day >= ((@period_start::timestamptz) AT TIME ZONE 'UTC')::date
+GROUP BY g.id;
 
 -- name: GetOrganizationGroupsAISpend :many
 -- Returns AI spend limits and aggregate spend for groups in @group_ids that
@@ -563,10 +662,11 @@ GROUP BY effective_group_id
 ORDER BY effective_group_id;
 
 -- name: ExportOrganizationAISpend :many
--- Returns per-user, per-group, per-model, per-provider aggregated AI spend for
--- @organization_id over the [period_start, period_end) window. Spend is
--- attributed through the token usage's effective group, and rows are bucketed
--- by the token usage created_at, matching how ai_user_daily_spend is derived.
+-- Returns per-user, per-group, per-model, per-provider, per-client aggregated
+-- AI spend for @organization_id over the [period_start, period_end) window.
+-- Spend is attributed through the token usage's effective group, and rows are
+-- bucketed by the token usage created_at, matching how ai_user_daily_spend is
+-- derived. Usage without a recorded client is reported as Unknown.
 SELECT
 	ai.initiator_id AS user_id,
 	users.username AS username,
@@ -577,6 +677,7 @@ SELECT
 	ai.model AS model,
 	ai.provider AS provider,
 	ai.provider_name AS provider_name,
+	COALESCE(ai.client, 'Unknown')::text AS client,
 	COALESCE(SUM(tu.input_tokens), 0)::BIGINT AS input_tokens,
 	COALESCE(SUM(tu.output_tokens), 0)::BIGINT AS output_tokens,
 	COALESCE(SUM(tu.cache_read_input_tokens), 0)::BIGINT AS cache_read_tokens,
@@ -595,6 +696,7 @@ WHERE groups.organization_id = @organization_id
 	AND (@group_id::uuid = '00000000-0000-0000-0000-000000000000'::uuid OR tu.effective_group_id = @group_id)
 	AND (@provider_name::text = '' OR ai.provider_name = @provider_name)
 	AND (@model::text = '' OR ai.model = @model)
+	AND (@client::text = '' OR COALESCE(ai.client, 'Unknown') = @client::text)
 GROUP BY
 	ai.initiator_id,
 	users.username,
@@ -604,25 +706,29 @@ GROUP BY
 	organizations.name,
 	ai.model,
 	ai.provider,
-	ai.provider_name
-ORDER BY ai.initiator_id, tu.effective_group_id, ai.provider, ai.provider_name, ai.model
+	ai.provider_name,
+	COALESCE(ai.client, 'Unknown')
+ORDER BY ai.initiator_id, tu.effective_group_id, ai.provider, ai.provider_name, ai.model, COALESCE(ai.client, 'Unknown')
 OFFSET @offset_opt
 LIMIT NULLIF(@limit_opt::int, 0);
 
 -- name: ListOrganizationAISpendUsers :many
 -- Returns one page of per-user AI spend for @organization_id over the
--- [period_start, period_end) window, most expensive first, together with the
--- providers, clients, and models each user spent through and the count and
--- totals over every matching user. It must keep the same joins and predicates as
--- ExportOrganizationAISpend so both report the same token usage.
+-- [period_start, period_end) window, most expensive first. Each user has one
+-- row per provider, model, and client they spent through, and every row
+-- carries the user's spend and the count and totals over every matching user.
+-- It must count the same token usage as the CSV export for the same filters.
 WITH spend AS (
 	SELECT
 		ai.initiator_id AS user_id,
+		ai.provider_name,
+		ai.model,
+		COALESCE(ai.client, 'Unknown') AS client,
+		GROUPING(ai.provider_name) = 0 AS is_provider,
+		GROUPING(ai.model) = 0 AS is_model,
+		GROUPING(COALESCE(ai.client, 'Unknown')) = 0 AS is_client,
 		COALESCE(SUM(tu.cost_micros), 0)::BIGINT AS cost_micros,
-		COUNT(*) FILTER (WHERE tu.cost_micros IS NULL)::BIGINT AS unpriced_usage_count,
-		ARRAY_AGG(DISTINCT ai.provider_name ORDER BY ai.provider_name)::text[] AS providers,
-		ARRAY_AGG(DISTINCT COALESCE(ai.client, 'Unknown') ORDER BY COALESCE(ai.client, 'Unknown'))::text[] AS clients,
-		ARRAY_AGG(DISTINCT ai.model ORDER BY ai.model)::text[] AS models
+		BOOL_OR(tu.cost_micros IS NULL) AS has_unpriced_usage
 	FROM aibridge_token_usages tu
 	JOIN aibridge_interceptions ai ON ai.id = tu.interception_id
 	JOIN groups ON groups.id = tu.effective_group_id
@@ -630,7 +736,17 @@ WITH spend AS (
 		AND tu.created_at >= @period_start::timestamptz
 		AND tu.created_at < @period_end::timestamptz
 		AND CASE
-			WHEN @provider_name::text != '' THEN ai.provider_name = @provider_name::text
+			WHEN COALESCE(cardinality(@user_ids::uuid[]), 0) > 0
+				THEN ai.initiator_id = ANY(@user_ids::uuid[])
+			ELSE true
+		END
+		AND (
+			@group_id::uuid = '00000000-0000-0000-0000-000000000000'::uuid
+			OR tu.effective_group_id = @group_id
+		)
+		AND CASE
+			WHEN @provider_name::text != ''
+				THEN ai.provider_name = @provider_name::text
 			ELSE true
 		END
 		AND CASE
@@ -638,57 +754,266 @@ WITH spend AS (
 			ELSE true
 		END
 		AND CASE
-			WHEN @client::text != '' THEN COALESCE(ai.client, 'Unknown') = @client::text
+			WHEN @client::text != ''
+				THEN COALESCE(ai.client, 'Unknown') = @client::text
 			ELSE true
 		END
-	GROUP BY ai.initiator_id
+	GROUP BY GROUPING SETS (
+		(ai.initiator_id),
+		(ai.initiator_id, ai.provider_name),
+		(ai.initiator_id, ai.model),
+		(ai.initiator_id, COALESCE(ai.client, 'Unknown'))
+	)
+),
+-- The page, count, and totals apply to users, not to their provider, model,
+-- and client rows.
+user_page AS (
+	SELECT
+		spend.user_id,
+		users.username,
+		users.name,
+		users.avatar_url,
+		spend.cost_micros,
+		COUNT(*) OVER ()::BIGINT AS count,
+		COALESCE(SUM(spend.cost_micros) OVER (), 0)::BIGINT AS total_cost_micros,
+		BOOL_OR(spend.has_unpriced_usage) OVER () AS total_has_unpriced_usage
+	FROM spend
+	JOIN users ON users.id = spend.user_id
+	WHERE NOT (spend.is_provider OR spend.is_model OR spend.is_client)
+	ORDER BY spend.cost_micros DESC, LOWER(users.username), spend.user_id
+	LIMIT NULLIF(@limit_opt::int, 0)
+	OFFSET @offset_opt::int
 )
 SELECT
-	spend.user_id,
+	user_page.user_id,
+	user_page.username,
+	user_page.name,
+	user_page.avatar_url,
+	@organization_id::uuid AS organization_id,
+	user_page.cost_micros,
+	user_page.count,
+	user_page.total_cost_micros,
+	user_page.total_has_unpriced_usage,
+	(CASE
+		WHEN spend.is_provider THEN 'provider'
+		WHEN spend.is_model THEN 'model'
+		WHEN spend.is_client THEN 'client'
+	END)::text AS dimension,
+	(CASE
+		WHEN spend.is_provider THEN spend.provider_name
+		WHEN spend.is_model THEN spend.model
+		WHEN spend.is_client THEN spend.client
+	END)::text AS dimension_name,
+	COALESCE(providers.display_name, '')::text AS provider_display_name,
+	COALESCE(providers.icon, '')::text AS provider_icon,
+	COALESCE(providers.type::text, '')::text AS provider_type,
+	spend.cost_micros AS dimension_cost_micros,
+	spend.has_unpriced_usage AS dimension_has_unpriced_usage
+FROM user_page
+JOIN spend
+	ON spend.user_id = user_page.user_id
+	AND (spend.is_provider OR spend.is_model OR spend.is_client)
+-- Provider details include deleted providers, since usage still references
+-- them, and prefer the live provider when a name was reused.
+LEFT JOIN LATERAL (
+	SELECT ai_providers.display_name, ai_providers.icon, ai_providers.type
+	FROM ai_providers
+	WHERE ai_providers.name = spend.provider_name
+	ORDER BY ai_providers.deleted ASC, ai_providers.updated_at DESC
+	LIMIT 1
+) AS providers ON spend.is_provider
+ORDER BY
+	user_page.cost_micros DESC,
+	LOWER(user_page.username),
+	user_page.user_id,
+	CASE
+		WHEN spend.is_provider THEN 1
+		WHEN spend.is_model THEN 2
+		WHEN spend.is_client THEN 3
+	END,
+	spend.cost_micros DESC,
+	dimension_name ASC;
+
+-- name: GetOrganizationAISpendPerDay :many
+-- Returns the AI spend in @organization_id for every UTC day in the
+-- [period_start, period_end) window, including days without spend. Both
+-- bounds are normalized to their UTC calendar day, matching
+-- ai_user_daily_spend, so a period_end after midnight excludes that day.
+SELECT
+	period_days.day::date AS day,
+	COALESCE(org_spend.spend_micros, 0)::BIGINT AS spend_micros
+FROM generate_series(
+	((@period_start::timestamptz) AT TIME ZONE 'UTC')::date,
+	((@period_end::timestamptz) AT TIME ZONE 'UTC')::date - 1,
+	'1 day'::interval
+) AS period_days(day)
+LEFT JOIN (
+	SELECT
+		spend.day,
+		SUM(spend.spend_micros) AS spend_micros
+	FROM ai_user_daily_spend spend
+	JOIN groups ON groups.id = spend.effective_group_id
+	WHERE groups.organization_id = @organization_id
+		AND spend.day >= ((@period_start::timestamptz) AT TIME ZONE 'UTC')::date
+		AND spend.day < ((@period_end::timestamptz) AT TIME ZONE 'UTC')::date
+	GROUP BY spend.day
+) org_spend ON org_spend.day = period_days.day::date
+ORDER BY period_days.day;
+
+-- name: GetOrganizationAISpendTotals :one
+-- Returns the number of users with AI spend in @organization_id over the
+-- [period_start, period_end) window, their total spend, and the median of
+-- their per-user totals. Both bounds are normalized to their UTC calendar day,
+-- matching ai_user_daily_spend, so a period_end after midnight excludes that
+-- day.
+WITH user_spend AS (
+	SELECT
+		spend.user_id,
+		SUM(spend.spend_micros) AS spend_micros
+	FROM ai_user_daily_spend spend
+	JOIN groups ON groups.id = spend.effective_group_id
+	WHERE groups.organization_id = @organization_id
+		AND spend.day >= ((@period_start::timestamptz) AT TIME ZONE 'UTC')::date
+		AND spend.day < ((@period_end::timestamptz) AT TIME ZONE 'UTC')::date
+	GROUP BY spend.user_id
+	HAVING SUM(spend.spend_micros) > 0
+)
+SELECT
+	COUNT(*)::BIGINT AS user_count,
+	COALESCE(SUM(spend_micros), 0)::BIGINT AS spend_micros,
+	COALESCE(ROUND(percentile_cont(0.5) WITHIN GROUP (ORDER BY spend_micros::double precision)), 0)::BIGINT AS median_spend_micros
+FROM user_spend;
+
+-- name: ListOrganizationAISpendPerUser :many
+-- Returns one page of users with AI spend in @organization_id over the
+-- [period_start, period_end) window, most spend first, with one row for each
+-- group their spend was attributed to. A user's rows are adjacent and ordered
+-- by group spend. Both bounds are normalized to their UTC calendar day,
+-- matching ai_user_daily_spend, so a period_end after midnight excludes that
+-- day. Users match GetOrganizationAISpendTotals.
+WITH group_spend AS (
+	SELECT
+		spend.user_id,
+		spend.effective_group_id AS group_id,
+		SUM(spend.spend_micros)::BIGINT AS spend_micros
+	FROM ai_user_daily_spend spend
+	JOIN groups ON groups.id = spend.effective_group_id
+	WHERE groups.organization_id = @organization_id
+		AND spend.day >= ((@period_start::timestamptz) AT TIME ZONE 'UTC')::date
+		AND spend.day < ((@period_end::timestamptz) AT TIME ZONE 'UTC')::date
+	GROUP BY spend.user_id, spend.effective_group_id
+	HAVING SUM(spend.spend_micros) > 0
+),
+user_page AS (
+	SELECT
+		group_spend.user_id,
+		SUM(group_spend.spend_micros)::BIGINT AS spend_micros
+	FROM group_spend
+	JOIN users ON users.id = group_spend.user_id
+	GROUP BY group_spend.user_id, users.username
+	ORDER BY spend_micros DESC, LOWER(users.username), group_spend.user_id
+	LIMIT NULLIF(@limit_opt::int, 0)
+	OFFSET @offset_opt::int
+)
+SELECT
+	user_page.user_id,
 	users.username,
 	users.name,
 	users.avatar_url,
-	@organization_id::uuid AS organization_id,
-	spend.cost_micros,
-	spend.unpriced_usage_count,
-	spend.providers,
-	spend.clients,
-	spend.models,
-	COUNT(*) OVER ()::BIGINT AS count,
-	COALESCE(SUM(spend.cost_micros) OVER (), 0)::BIGINT AS total_cost_micros,
-	COALESCE(SUM(spend.unpriced_usage_count) OVER (), 0)::BIGINT AS total_unpriced_usage_count
-FROM spend
-JOIN users ON users.id = spend.user_id
-ORDER BY cost_micros DESC, LOWER(users.username), spend.user_id
-LIMIT NULLIF(@limit_opt::int, 0)
-OFFSET @offset_opt::int;
+	user_page.spend_micros,
+	groups.id AS group_id,
+	groups.name AS group_name,
+	groups.display_name AS group_display_name,
+	group_spend.spend_micros AS group_spend_micros
+FROM user_page
+JOIN users ON users.id = user_page.user_id
+JOIN group_spend ON group_spend.user_id = user_page.user_id
+JOIN groups ON groups.id = group_spend.group_id
+ORDER BY
+	user_page.spend_micros DESC,
+	LOWER(users.username),
+	user_page.user_id,
+	group_spend.spend_micros DESC,
+	LOWER(groups.name),
+	groups.id;
 
--- name: GetUnpricedAIModelsSince :many
--- Returns the models used since the given time that hold no price, most used
--- first. openai-compat providers cannot be priced, so their models are excluded.
+-- name: GetUnpricedAIModels :many
+-- Returns, for each live provider, the requested models with unpriced token
+-- usage in the [period_start, period_end) window, most unpriced tokens first.
+-- Only models without a price now are returned. A model has a price if it has a
+-- site-wide price for the provider's type, or an organization price in the
+-- organization of the usage's effective group. Usage priced through the model
+-- reported by the provider, or whose cost could not be computed from a found
+-- price, is not reported as unpriced. openai-compat providers cannot be priced,
+-- so they are excluded. @organization_id limits the usage to one organization,
+-- and null includes all. count is the number of models before the limit, and a
+-- @limit_opt of zero returns every model.
+WITH unpriced_usage AS (
+	SELECT
+		groups.organization_id,
+		interceptions.provider_name,
+		interceptions.model,
+		SUM(
+			token_usages.input_tokens
+			+ token_usages.output_tokens
+			+ token_usages.cache_read_input_tokens
+			+ token_usages.cache_write_input_tokens
+		)::bigint AS token_count
+	FROM aibridge_token_usages AS token_usages
+	JOIN aibridge_interceptions AS interceptions
+		ON interceptions.id = token_usages.interception_id
+	LEFT JOIN groups
+		ON groups.id = token_usages.effective_group_id
+	WHERE token_usages.created_at >= @period_start::timestamptz
+		AND token_usages.created_at < @period_end::timestamptz
+		AND token_usages.cost_micros IS NULL
+		AND token_usages.priced_model IS NULL
+		AND (
+			sqlc.narg('organization_id')::uuid IS NULL
+			OR groups.organization_id = sqlc.narg('organization_id')::uuid
+		)
+	GROUP BY groups.organization_id, interceptions.provider_name, interceptions.model
+)
 SELECT
+	providers.name AS provider_name,
+	providers.display_name AS provider_display_name,
+	providers.icon AS provider_icon,
 	providers.type::text AS provider_type,
-	interceptions.model AS model,
-	SUM(
-		token_usages.input_tokens
-		+ token_usages.output_tokens
-		+ token_usages.cache_read_input_tokens
-		+ token_usages.cache_write_input_tokens
-	)::bigint AS token_count
-FROM aibridge_interceptions AS interceptions
-JOIN aibridge_token_usages AS token_usages
-	ON token_usages.interception_id = interceptions.id
+	unpriced_usage.model,
+	SUM(unpriced_usage.token_count)::bigint AS token_count,
+	COUNT(*) OVER ()::BIGINT AS count
+FROM unpriced_usage
 JOIN ai_providers AS providers
-	ON providers.name = interceptions.provider_name
+	ON providers.name = unpriced_usage.provider_name
 	AND providers.deleted = false
-WHERE interceptions.started_at >= @since::timestamptz
-	AND token_usages.cost_micros IS NULL
-	AND providers.type::text = ANY(@priceable_providers::text[])
+WHERE providers.type::text = ANY(@priceable_providers::text[])
 	AND NOT EXISTS (
 		SELECT 1
 		FROM ai_model_prices AS prices
 		WHERE prices.provider = providers.type::text
-			AND prices.model = interceptions.model
+			AND prices.model = unpriced_usage.model
 	)
-GROUP BY providers.type, interceptions.model
-ORDER BY token_count DESC, provider_type ASC, model ASC;
+	AND NOT EXISTS (
+		SELECT 1
+		FROM ai_models AS models
+		JOIN ai_model_latest_org_prices AS org_price
+			ON org_price.ai_model_id = models.id
+		WHERE models.organization_id = unpriced_usage.organization_id
+			AND models.provider_id = providers.id
+			AND models.model = unpriced_usage.model
+			AND models.state = 'active'
+			AND COALESCE(
+				org_price.input_price,
+				org_price.output_price,
+				org_price.cache_read_price,
+				org_price.cache_write_price
+			) IS NOT NULL
+	)
+GROUP BY providers.name, providers.display_name, providers.icon, providers.type, unpriced_usage.model
+ORDER BY
+	token_count DESC,
+	provider_name ASC,
+	LOWER(unpriced_usage.model) ASC,
+	unpriced_usage.model ASC
+LIMIT NULLIF(@limit_opt::int, 0)
+OFFSET @offset_opt::int;

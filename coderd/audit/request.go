@@ -159,8 +159,18 @@ func ResourceTarget[T Auditable](tgt T) string {
 		return typed.Name
 	case database.AuditableChatProjectInstructions:
 		return typed.ProjectName
+	case database.AuditableChatProjectTemplates:
+		return typed.ProjectName
 	case database.ChatModelConfig:
 		return cmp.Or(typed.DisplayName, typed.ID.String())
+	case database.ChatOrganizationModelOverride:
+		return typed.Context
+	case database.AuditableChatUserModelOverride:
+		return fmt.Sprintf("%s/%s", typed.Username, typed.Context)
+	case database.ChatAutomation:
+		return typed.Name
+	case database.AIModel:
+		return cmp.Or(typed.DisplayName, typed.Model)
 	case database.MCPServerConfig:
 		// Updates can persist an empty display name; fall back to the slug, or
 		// the ID if both are empty, so the audit entry stays identifiable.
@@ -283,7 +293,17 @@ func ResourceID[T Auditable](tgt T) uuid.UUID {
 	case database.AuditableChatProjectInstructions:
 		// One row per project, keyed by the project.
 		return typed.ProjectID
+	case database.AuditableChatProjectTemplates:
+		return typed.ProjectID
 	case database.ChatModelConfig:
+		return typed.ID
+	case database.ChatOrganizationModelOverride:
+		return typed.ID
+	case database.AuditableChatUserModelOverride:
+		return typed.ID
+	case database.ChatAutomation:
+		return typed.ID
+	case database.AIModel:
 		return typed.ID
 	case database.MCPServerConfig:
 		return typed.ID
@@ -380,8 +400,19 @@ func ResourceType[T Auditable](tgt T) database.ResourceType {
 		return database.ResourceTypeChatProjectMemory
 	case database.AuditableChatProjectInstructions:
 		return database.ResourceTypeChatProjectInstructions
+	case database.AuditableChatProjectTemplates:
+		// Attachments are part of the project, so they share its type.
+		return database.ResourceTypeChatProject
 	case database.ChatModelConfig:
 		return database.ResourceTypeChatModelConfig
+	case database.ChatOrganizationModelOverride:
+		return database.ResourceTypeChatOrganizationModelOverride
+	case database.AuditableChatUserModelOverride:
+		return database.ResourceTypeChatUserModelOverride
+	case database.ChatAutomation:
+		return database.ResourceTypeChatAutomation
+	case database.AIModel:
+		return database.ResourceTypeAIModel
 	case database.MCPServerConfig:
 		return database.ResourceTypeMCPServerConfig
 	case database.UserSecret:
@@ -488,7 +519,11 @@ func ResourceRequiresOrgID[T Auditable]() bool {
 		return true
 	case database.AuditableChatProjectInstructions:
 		return true
-	case database.ChatModelConfig:
+	case database.AuditableChatProjectTemplates:
+		return true
+	case database.ChatModelConfig, database.ChatOrganizationModelOverride, database.AuditableChatUserModelOverride:
+		return true
+	case database.ChatAutomation, database.AIModel:
 		return true
 	case database.MCPServerConfig:
 		// MCP server configs always carry a non-null organization_id.

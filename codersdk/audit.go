@@ -59,18 +59,21 @@ const (
 	ResourceTypeChatProjectMemory    ResourceType = "chat_project_memory"
 	ResourceTypeMCPServerConfig      ResourceType = "mcp_server_config"
 	ResourceTypeChatModelConfig      ResourceType = "chat_model_config"
-	// ResourceTypeChatAutomation is retained for audit logs recorded before
-	// the chat automations experiment was removed.
-	ResourceTypeChatAutomation               ResourceType = "chat_automation"
-	ResourceTypeUserSecret                   ResourceType = "user_secret"
-	ResourceTypeUserSkill                    ResourceType = "user_skill"
-	ResourceTypeOrganizationSkill            ResourceType = "organization_skill"
-	ResourceTypeChatInstructionSettings      ResourceType = "chat_instruction_settings"
-	ResourceTypeChatOperationalSettings      ResourceType = "chat_operational_settings"
-	ResourceTypeChatOrganizationSystemPrompt ResourceType = "chat_organization_system_prompt"
-	ResourceTypeChatProjectInstructions      ResourceType = "chat_project_instructions"
-	ResourceTypeChatProjectSkill             ResourceType = "chat_project_skill"
-	ResourceTypeExperimentRule               ResourceType = "experiment_rule"
+	// ResourceTypeChatAutomation is an automation that sends a saved prompt
+	// to a chat as its owner.
+	ResourceTypeChatAutomation                ResourceType = "chat_automation"
+	ResourceTypeUserSecret                    ResourceType = "user_secret"
+	ResourceTypeUserSkill                     ResourceType = "user_skill"
+	ResourceTypeOrganizationSkill             ResourceType = "organization_skill"
+	ResourceTypeChatInstructionSettings       ResourceType = "chat_instruction_settings"
+	ResourceTypeChatOperationalSettings       ResourceType = "chat_operational_settings"
+	ResourceTypeChatOrganizationSystemPrompt  ResourceType = "chat_organization_system_prompt"
+	ResourceTypeChatProjectInstructions       ResourceType = "chat_project_instructions"
+	ResourceTypeChatProjectSkill              ResourceType = "chat_project_skill"
+	ResourceTypeExperimentRule                ResourceType = "experiment_rule"
+	ResourceTypeChatOrganizationModelOverride ResourceType = "chat_organization_model_override"
+	ResourceTypeChatUserModelOverride         ResourceType = "chat_user_model_override"
+	ResourceTypeAIModel                       ResourceType = "ai_model"
 )
 
 func (r ResourceType) FriendlyString() string {
@@ -153,6 +156,10 @@ func (r ResourceType) FriendlyString() string {
 		return "mcp server config"
 	case ResourceTypeChatModelConfig:
 		return "chat model config"
+	case ResourceTypeChatOrganizationModelOverride:
+		return "chat organization model override"
+	case ResourceTypeChatUserModelOverride:
+		return "chat personal model override"
 	case ResourceTypeChatAutomation:
 		return "chat automation"
 	case ResourceTypeUserSecret:
@@ -173,6 +180,8 @@ func (r ResourceType) FriendlyString() string {
 		return "chat project skill"
 	case ResourceTypeExperimentRule:
 		return "experiment rule"
+	case ResourceTypeAIModel:
+		return "AI model"
 	default:
 		return "unknown"
 	}
@@ -252,7 +261,7 @@ type AuditLog struct {
 	UserAgent    string       `json:"user_agent"`
 	ResourceType ResourceType `json:"resource_type"`
 	ResourceID   uuid.UUID    `json:"resource_id" format:"uuid"`
-	// ResourceTarget is the name of the resource.
+	// The name of the resource.
 	ResourceTarget   string          `json:"resource_target"`
 	ResourceIcon     string          `json:"resource_icon"`
 	Action           AuditAction     `json:"action"`
@@ -283,12 +292,12 @@ type AuditLogResponse struct {
 }
 
 type CreateTestAuditLogRequest struct {
-	Action           AuditAction     `json:"action,omitempty" enums:"create,write,delete,start,stop"`
-	ResourceType     ResourceType    `json:"resource_type,omitempty" enums:"template,template_version,user,workspace,workspace_build,git_ssh_key,auditable_group"`
+	Action           AuditAction     `json:"action,omitempty"`
+	ResourceType     ResourceType    `json:"resource_type,omitempty"`
 	ResourceID       uuid.UUID       `json:"resource_id,omitempty" format:"uuid"`
 	AdditionalFields json.RawMessage `json:"additional_fields,omitempty"`
 	Time             time.Time       `json:"time,omitempty" format:"date-time"`
-	BuildReason      BuildReason     `json:"build_reason,omitempty" enums:"autostart,autostop,initiator"`
+	BuildReason      BuildReason     `json:"build_reason,omitempty"`
 	OrganizationID   uuid.UUID       `json:"organization_id,omitempty" format:"uuid"`
 	RequestID        uuid.UUID       `json:"request_id,omitempty" format:"uuid"`
 }

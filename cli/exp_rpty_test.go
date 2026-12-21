@@ -124,6 +124,9 @@ func TestExpRpty(t *testing.T) {
 		}, func(config *docker.HostConfig) {
 			config.AutoRemove = true
 			config.RestartPolicy = docker.RestartPolicy{Name: "no"}
+			// A container that joins the bridge changes docker0's flags, and
+			// every tailnet on the host then rebinds its sockets.
+			config.NetworkMode = "none"
 		})
 		require.NoError(t, err, "Could not start container")
 		// Wait for container to start
@@ -159,7 +162,7 @@ func TestExpRpty(t *testing.T) {
 		stdout.ExpectMatch(ctx, " #")
 		stdin.WriteLine("hostname")
 		stdout.ExpectMatch(ctx, ct.Container.Config.Hostname)
-		stdin.WriteLine("exit")
+		stdin.WriteLine("exit 0")
 		<-cmdDone
 	})
 }

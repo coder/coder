@@ -62,21 +62,21 @@ export const OrganizationInstructionsSettings: React.FC<
 
 	return (
 		<form
-			className="flex flex-col rounded-lg border border-solid border-border p-6"
+			className="flex flex-col rounded-lg border p-6"
 			onSubmit={handleSubmit}
 		>
-			{loadError != null ? (
+			{loadError ? (
 				<ErrorAlert error={loadError} />
 			) : isLoading ? (
 				<Loader label="Loading organization instructions" />
 			) : (
 				<>
-					{refetchError != null && (
+					{Boolean(refetchError) && (
 						<ErrorAlert error={refetchError} className="mb-4" />
 					)}
 					<TextareaAutosize
 						aria-label="Organization instructions"
-						className="w-full resize-none overflow-y-auto rounded-lg border border-solid border-border bg-surface-primary px-4 py-3 font-sans text-sm font-normal leading-6 text-content-primary placeholder:text-content-secondary focus:outline-hidden focus:ring-2 focus:ring-content-link/30 scrollbar-thin"
+						className="w-full resize-none overflow-y-auto rounded-lg border bg-surface-primary px-4 py-3 font-sans text-sm font-normal leading-6 text-content-primary placeholder:text-content-secondary focus:outline-hidden focus:ring-2 focus:ring-content-link/30 scrollbar-thin"
 						placeholder={
 							canEdit
 								? "Instructions added to new chats in this organization"
@@ -90,7 +90,7 @@ export const OrganizationInstructionsSettings: React.FC<
 						maxRows={9}
 					/>
 					<InvisibleCharactersAlert text={value} className="mt-2" />
-					{saveError != null && (
+					{Boolean(saveError) && (
 						<p
 							role="alert"
 							className="m-0 mt-4 text-xs text-content-destructive"
@@ -110,7 +110,7 @@ export const OrganizationInstructionsSettings: React.FC<
 									onResetSave();
 									setDraft(undefined);
 								}}
-								disabled={isSaving || (!isDirty && saveError == null)}
+								disabled={isSaving || (!isDirty && !saveError)}
 							>
 								Cancel
 							</Button>

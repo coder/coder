@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { getThinkingDisclosureDisplay } from "./thinkingTitle";
+import {
+	getMarkdownPreview,
+	getThinkingDisclosureDisplay,
+} from "./thinkingTitle";
 
 describe("getThinkingDisclosureDisplay", () => {
 	it("returns the default title for empty text", () => {
@@ -331,6 +334,14 @@ describe("getThinkingDisclosureDisplay", () => {
 		});
 	});
 
+	it("keeps single tildes in headings and strikes only double tildes", () => {
+		expect(
+			getThinkingDisclosureDisplay("### Estimating ~5 min, ~~not~~ 10~15 min", {
+				isStreaming: false,
+			}).title,
+		).toBe("Thinking about estimating ~5 min, not 10~15 min");
+	});
+
 	it("preserves acronym and mixed-case heading starts", () => {
 		expect(
 			getThinkingDisclosureDisplay("### API configuration", {
@@ -341,5 +352,20 @@ describe("getThinkingDisclosureDisplay", () => {
 			getThinkingDisclosureDisplay("### GitHub Actions", { isStreaming: false })
 				.title,
 		).toBe("Thinking about GitHub Actions");
+	});
+});
+
+describe("getMarkdownPreview", () => {
+	it.each([
+		["```ts\nconst x = 1;\n```", "const x = 1;"],
+		["Is 5 * 3 > 10 in C#?", "Is 5 * 3 > 10 in C#?"],
+		["[docs](https://e.com/a_(b)) for more", "docs for more"],
+		["Fix the [login](https://example.com) bug\nnow", "Fix the login bug now"],
+	])("reads %j as plain text", (markdown, expected) => {
+		expect(getMarkdownPreview(markdown, 40)).toBe(expected);
+	});
+
+	it("cuts long text to the limit with an ellipsis", () => {
+		expect(getMarkdownPreview("a".repeat(5000), 40)).toBe(`${"a".repeat(40)}…`);
 	});
 });

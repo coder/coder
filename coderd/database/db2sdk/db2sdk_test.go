@@ -25,6 +25,70 @@ import (
 	"github.com/coder/coder/v2/provisionersdk/proto"
 )
 
+func TestWorkspaceBuildDeadlineChange(t *testing.T) {
+	t.Parallel()
+
+	agentID, appID, actorID := uuid.New(), uuid.New(), uuid.New()
+	changedAt := dbtime.Now()
+	for _, tc := range []struct {
+		name     string
+		build    database.WorkspaceBuild
+		expected string
+	}{
+		{
+			name:     "UnknownSnapshot",
+			expected: `{"reason":null,"changed_at":null,"changed_by":null,"sources":[]}`,
+		},
+		{
+			name:     "UnknownReasonWithTime",
+			build:    database.WorkspaceBuild{DeadlineChangedAt: sql.NullTime{Time: changedAt, Valid: true}},
+			expected: fmt.Sprintf(`{"reason":null,"changed_at":%q,"changed_by":null,"sources":[]}`, changedAt.Format(time.RFC3339Nano)),
+		},
+		{
+			name: "UserChange",
+			build: database.WorkspaceBuild{
+				DeadlineReason:             database.NullWorkspaceBuildDeadlineReason{WorkspaceBuildDeadlineReason: database.WorkspaceBuildDeadlineReasonUserChanged, Valid: true},
+				DeadlineChangedAt:          sql.NullTime{Time: changedAt, Valid: true},
+				DeadlineChangedBy:          uuid.NullUUID{UUID: actorID, Valid: true},
+				DeadlineChangedByUsername:  "actor",
+				DeadlineChangedByName:      "Actor Name",
+				DeadlineChangedByAvatarUrl: "/avatar.png",
+			},
+			expected: fmt.Sprintf(`{"reason":"user_changed","changed_at":%q,"changed_by":{"id":%q,"username":"actor","name":"Actor Name","avatar_url":"/avatar.png"},"sources":[]}`, changedAt.Format(time.RFC3339Nano), actorID),
+		},
+		{
+			name: "ActivitySources",
+			build: database.WorkspaceBuild{
+				DeadlineReason:    database.NullWorkspaceBuildDeadlineReason{WorkspaceBuildDeadlineReason: database.WorkspaceBuildDeadlineReasonActivity, Valid: true},
+				DeadlineChangedAt: sql.NullTime{Time: changedAt, Valid: true},
+				DeadlineSources: database.WorkspaceBuildDeadlineSources{
+					{Type: codersdk.WorkspaceBuildDeadlineSourceTypeApp, Method: codersdk.ConnectionLogMethodSSH, AppName: "codium", AgentID: agentID},
+					{Type: codersdk.WorkspaceBuildDeadlineSourceTypeApp, Method: codersdk.ConnectionLogMethodSSH, AppName: "overflow", AgentID: agentID},
+					{Type: codersdk.WorkspaceBuildDeadlineSourceTypeApp, Method: codersdk.ConnectionLogMethodWorkspaceApp, AppID: appID, AgentID: agentID, DisplayName: "Original label"},
+					{Type: codersdk.WorkspaceBuildDeadlineSourceTypeConnection, AgentID: agentID},
+					{Type: codersdk.WorkspaceBuildDeadlineSourceTypeChatHeartbeat},
+					{Type: codersdk.WorkspaceBuildDeadlineSourceTypeChatWorkspaceUpload},
+				},
+			},
+			expected: fmt.Sprintf(`{"reason":"activity","changed_at":%q,"changed_by":null,"sources":[
+				{"type":"app","method":"ssh","app_name":"codium","agent_id":%q,"display_name":"VSCodium"},
+				{"type":"app","method":"ssh","app_name":"overflow","agent_id":%q,"display_name":"Other apps"},
+				{"type":"app","method":"workspace_app","app_id":%q,"agent_id":%q,"display_name":"Original label"},
+				{"type":"connection","agent_id":%q,"display_name":"Open connection"},
+				{"type":"chat_heartbeat","display_name":"Coder Agents"},
+				{"type":"chat_workspace_upload","display_name":"Coder Agents file upload"}
+			]}`, changedAt.Format(time.RFC3339Nano), agentID, agentID, appID, agentID, agentID),
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			encoded, err := json.Marshal(db2sdk.WorkspaceBuildDeadlineChange(tc.build))
+			require.NoError(t, err)
+			require.JSONEq(t, tc.expected, string(encoded))
+		})
+	}
+}
+
 func TestGroupMemberAISpend(t *testing.T) {
 	t.Parallel()
 
@@ -892,6 +956,7 @@ func TestChat_AllFieldsPopulated(t *testing.T) {
 		AgentID:             uuid.NullUUID{UUID: uuid.New(), Valid: true},
 		ParentChatID:        uuid.NullUUID{UUID: uuid.New(), Valid: true},
 		RootChatID:          uuid.NullUUID{UUID: uuid.New(), Valid: true},
+		AutomationID:        uuid.NullUUID{UUID: uuid.New(), Valid: true},
 		LastModelConfigID:   uuid.New(),
 		LastReasoningEffort: database.NullChatReasoningEffort{ChatReasoningEffort: database.ChatReasoningEffortHigh, Valid: true},
 		Title:               "all-fields-test",
@@ -1265,6 +1330,103 @@ func TestConnectionLogType(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			require.Equal(t, tc.want, db2sdk.ConnectionLogType(tc.method, tc.appName))
+		})
+	}
+}
+
+func TestAIBridgeInterceptionOrganizationSource(t *testing.T) {
+	t.Parallel()
+
+	known := []codersdk.AIBridgeInterceptionOrganizationSource{
+		codersdk.AIBridgeInterceptionOrganizationSourceWorkspace,
+		codersdk.AIBridgeInterceptionOrganizationSourceChatd,
+		codersdk.AIBridgeInterceptionOrganizationSourceEffectiveGroup,
+	}
+	for _, source := range database.AllAIBridgeInterceptionOrganizationSourceValues() {
+		t.Run(string(source), func(t *testing.T) {
+			t.Parallel()
+			require.Contains(t, known, db2sdk.AIBridgeInterceptionOrganizationSource(source))
+		})
+	}
+}
+
+func TestOrganizationAISpendUsers(t *testing.T) {
+	t.Parallel()
+
+	aliceID := uuid.MustParse("5e1a2b3c-4d5e-4f60-8a9b-0c1d2e3f4a5b")
+	// aliceRow holds the user columns that every row of alice repeats.
+	aliceRow := database.ListOrganizationAISpendUsersRow{
+		UserID:     aliceID,
+		Username:   "alice",
+		Name:       "Alice Liddell",
+		CostMicros: 1500,
+	}
+	withDimension := func(dimension, name string, costMicros int64, hasUnpricedUsage bool) database.ListOrganizationAISpendUsersRow {
+		row := aliceRow
+		row.Dimension = dimension
+		row.DimensionName = name
+		row.DimensionCostMicros = costMicros
+		row.DimensionHasUnpricedUsage = hasUnpricedUsage
+		return row
+	}
+	anthropicRow := withDimension("provider", "anthropic-prod", 1500, true)
+	anthropicRow.ProviderDisplayName = "Anthropic"
+	anthropicRow.ProviderType = "anthropic"
+
+	cases := []struct {
+		name    string
+		rows    []database.ListOrganizationAISpendUsersRow
+		want    []codersdk.OrganizationAISpendUser
+		wantErr string
+	}{
+		{
+			// The rows of one user are grouped into one user, with a list for
+			// each dimension.
+			name: "GroupsDimensionsByUser",
+			rows: []database.ListOrganizationAISpendUsersRow{
+				anthropicRow,
+				withDimension("model", "claude-opus-4-6", 1000, false),
+				withDimension("model", "gpt-4o", 500, true),
+				withDimension("client", "Claude Code", 1500, true),
+			},
+			want: []codersdk.OrganizationAISpendUser{{
+				UserID:     aliceID,
+				Username:   "alice",
+				Name:       "Alice Liddell",
+				CostMicros: 1500,
+				ProviderSpend: []codersdk.OrganizationAISpendProvider{
+					{Name: "anthropic-prod", DisplayName: "Anthropic", Type: codersdk.AIProviderTypeAnthropic, CostMicros: 1500, HasUnpricedUsage: true},
+				},
+				ModelSpend: []codersdk.OrganizationAISpendModel{
+					{Name: "claude-opus-4-6", CostMicros: 1000},
+					{Name: "gpt-4o", CostMicros: 500, HasUnpricedUsage: true},
+				},
+				ClientSpend: []codersdk.OrganizationAISpendClient{
+					{Name: "Claude Code", CostMicros: 1500, HasUnpricedUsage: true},
+				},
+			}},
+			wantErr: "",
+		},
+		{
+			// A dimension the converter does not know fails the conversion.
+			name:    "UnknownDimension",
+			rows:    []database.ListOrganizationAISpendUsersRow{withDimension("region", "us-east-1", 1500, false)},
+			want:    nil,
+			wantErr: `unknown AI spend dimension "region"`,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			got, err := db2sdk.OrganizationAISpendUsers(tc.rows)
+
+			if tc.wantErr != "" {
+				require.ErrorContains(t, err, tc.wantErr)
+			} else {
+				require.NoError(t, err)
+			}
+			require.Equal(t, tc.want, got)
 		})
 	}
 }

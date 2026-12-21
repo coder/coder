@@ -1,12 +1,14 @@
 ---
 title: Persistent shared workspaces with service accounts
+description: Set up long-lived shared workspaces with service accounts and workspace sharing.
+state: [premium]
 ---
 
 > [!NOTE]
 > This guide requires a [Premium license](https://coder.com/pricing#compare-plans) because service accounts are a Premium feature.
 > For more details, [contact your account team](https://coder.com/contact).
 
-This guide walks through setting up a long-lived workspace that is owned by a service account and shared with a rotating set of users.
+This guide explains how to set up a long-lived workspace that is owned by a service account and shared with a rotating set of users.
 Because no single person owns the workspace, it persists across team changes and every user authenticates as themselves.
 
 This pattern is useful for any scenario where a workspace outlives the people who use it:

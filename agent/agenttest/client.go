@@ -220,6 +220,13 @@ func (c *Client) ConnectRPC216WithRole(ctx context.Context, role string) (
 	return c.ConnectRPC215WithRole(ctx, role)
 }
 
+// v2.17 adds no RPCs, so the v2.16 client satisfies it as-is.
+func (c *Client) ConnectRPC217WithRole(ctx context.Context, role string) (
+	agentproto.DRPCAgentClient217, proto.DRPCTailnetClient28, error,
+) {
+	return c.ConnectRPC216WithRole(ctx, role)
+}
+
 func (c *Client) ConnectRPC29(ctx context.Context) (
 	agentproto.DRPCAgentClient29, proto.DRPCTailnetClient28, error,
 ) {
@@ -228,9 +235,9 @@ func (c *Client) ConnectRPC29(ctx context.Context) (
 		_ = conn.Close()
 		_ = lis.Close()
 	}
-	c.t.Cleanup(c.LastWorkspaceAgent)
+	testutil.Cleanup(c.t, c.LastWorkspaceAgent)
 	serveCtx, cancel := context.WithCancel(ctx)
-	c.t.Cleanup(cancel)
+	testutil.Cleanup(c.t, cancel)
 	streamID := tailnet.StreamID{
 		Name: "agenttest",
 		ID:   c.agentID,
@@ -245,6 +252,36 @@ func (c *Client) ConnectRPC29(ctx context.Context) (
 
 func (c *Client) GetLifecycleStates() []codersdk.WorkspaceAgentLifecycle {
 	return c.fakeAgentAPI.GetLifecycleStates()
+}
+
+// WaitForLifecycle waits for the fake API to receive want and returns a
+// snapshot of all lifecycle reports, including any received before the wait.
+func (c *Client) WaitForLifecycle(want codersdk.WorkspaceAgentLifecycle) []codersdk.WorkspaceAgentLifecycle {
+	c.t.Helper()
+	timer := time.NewTimer(testutil.WaitShort)
+	defer timer.Stop()
+	f := c.fakeAgentAPI
+	for {
+		// Check the history and subscribe under the same lock so an update
+		// cannot slip between the two.
+		f.Lock()
+		if slices.Contains(f.lifecycleStates, want) {
+			states := slices.Clone(f.lifecycleStates)
+			f.Unlock()
+			return states
+		}
+		if f.lifecycleChanged == nil {
+			f.lifecycleChanged = make(chan struct{})
+		}
+		changed := f.lifecycleChanged
+		f.Unlock()
+
+		select {
+		case <-changed:
+		case <-timer.C:
+			c.t.Fatalf("timed out waiting for lifecycle %q, received %v", want, c.GetLifecycleStates())
+		}
+	}
 }
 
 func (c *Client) GetStartup() <-chan *agentproto.Startup {
@@ -322,6 +359,7 @@ type FakeAgentAPI struct {
 	appHealthCh         chan *agentproto.BatchUpdateAppHealthRequest
 	logsCh              chan<- *agentproto.BatchCreateLogsRequest
 	lifecycleStates     []codersdk.WorkspaceAgentLifecycle
+	lifecycleChanged    chan struct{}
 	metadata            map[string]agentsdk.Metadata
 	timings             []*agentproto.Timing
 	connectionReports   []*agentproto.ReportConnectionRequest
@@ -475,6 +513,10 @@ func (f *FakeAgentAPI) UpdateLifecycle(_ context.Context, req *agentproto.Update
 	s, err := agentsdk.LifecycleStateFromProto(req.GetLifecycle().GetState())
 	if assert.NoError(f.t, err) {
 		f.lifecycleStates = append(f.lifecycleStates, s)
+		if f.lifecycleChanged != nil {
+			close(f.lifecycleChanged)
+			f.lifecycleChanged = nil
+		}
 	}
 	return req.GetLifecycle(), nil
 }

@@ -1227,6 +1227,9 @@ func TestCreateWorkspace_GlobalTTL(t *testing.T) {
 			var result map[string]any
 			require.NoError(t, json.Unmarshal([]byte(resp.Content), &result))
 			require.Equal(t, buildID.String(), result["build_id"])
+			// An empty schedule keeps the owner's default schedule off chat
+			// workspaces.
+			require.Equal(t, new(""), capturedReq.AutostartSchedule)
 
 			if tc.wantTTLMs != nil {
 				require.NotNil(t, capturedReq.TTLMillis)

@@ -1,13 +1,13 @@
 ---
 title: Configure control plane access
+description: Configure your Coder control plane with server settings and environment variables.
+icon_path: ./images/icons/toggle_on.svg
 ---
 
-The control plane's primary configuration is done via environment variables.
-For a full list of the options, run `coder server --help` or see our [CLI documentation](../../reference/cli/server/index.md).
-
-> [!TIP]
-> Need to look up an exact environment variable, CLI flag, or YAML key for a setting?
-> See the [configuration reference](./configuration-reference.md) for a searchable list of every option.
+You configure the control plane primarily with environment variables.
+This page covers access URLs, listen addresses, TLS, the database, and outbound proxies.
+To look up any other setting by its environment variable, CLI flag, or YAML key, refer to the [configuration reference](./configuration-reference.md).
+You can also run `coder server --help` or read the [`coder server` CLI reference](../../reference/cli/server/index.md).
 
 ## Access URL
 
@@ -110,9 +110,30 @@ You must have the certificate `.key` and `.crt` files in your working directory 
 Coder uses a PostgreSQL database to store users, workspace metadata, and other deployment information.
 Use `CODER_PG_CONNECTION_URL` to set the database that Coder connects to.
 If unset, PostgreSQL binaries will be downloaded from Maven (<https://repo1.maven.org/maven2>) and store all data in the config root.
+With `CODER_PG_CONNECTION_URL` unset, Coder selects the built-in database using the directories in the config root:
+
+| `postgres/data`                                   | `postgres/data-v2`                                | Coder startup                                         |
+|---------------------------------------------------|---------------------------------------------------|-------------------------------------------------------|
+| Missing                                           | Missing                                           | Initializes PostgreSQL 18 in `postgres/data-v2`.      |
+| `PG_VERSION` is `13`                              | Missing                                           | Opens the existing PostgreSQL 13 database.            |
+| Missing                                           | `PG_VERSION` is `18`                              | Opens the existing PostgreSQL 18 database.            |
+| Present                                           | Present                                           | Refuses to start without changing either directory.   |
+| Missing `PG_VERSION` or any value other than `13` | Missing                                           | Refuses to start without changing `postgres/data`.    |
+| Missing                                           | Missing `PG_VERSION` or any value other than `18` | Refuses to start without changing `postgres/data-v2`. |
+
+Coder also refuses to start if it cannot inspect either directory.
+Updating Coder does not upgrade an existing built-in PostgreSQL 13 database to 18.
 
 > [!NOTE]
-> Postgres 13 is the minimum supported version.
+> PostgreSQL 13 is the minimum supported version for external databases.
+
+To move an existing database off PostgreSQL 13, follow [Migrate from the built-in database to an external database](#migrate-from-the-built-in-database-to-an-external-database).
+
+> [!WARNING]
+> Older Coder releases cannot open `postgres/data-v2`.
+> If you downgrade, an older release can start a separate, empty PostgreSQL 13 database in `postgres/data` instead of using your PostgreSQL 18 data.
+> Back up the built-in database before downgrading.
+> If both directories exist when you return to this release, Coder refuses to start until you back up both and move aside the directory you do not intend to use.
 
 If you are using the built-in PostgreSQL deployment and need to use `psql` (aka the PostgreSQL interactive terminal), output the connection URL with the following command:
 
@@ -125,7 +146,9 @@ psql "postgres://coder@localhost:49627/coder?sslmode=disable&password=feU...yI1"
 
 ### Migrate from the built-in database to an external database
 
-To migrate from the built-in database to an external database, follow these steps:
+If your built-in database uses PostgreSQL 18 (`postgres/data-v2`), choose an external database that runs PostgreSQL 18 or later.
+Use `pg_dump` and `psql` from the same major version as the external database.
+[`pg_dump`](https://www.postgresql.org/docs/18/app-pgdump.html) can't dump a database that runs a newer major version of PostgreSQL.
 
 1. Stop your Coder deployment.
 1. Run `coder server postgres-builtin-serve` in a background terminal.
@@ -151,7 +174,7 @@ External authentication can also be used to integrate with external services lik
 
 Refer to the [external authentication](../external-auth.md) section for more information.
 
-## Up Next
+## Next steps
 
-- [Setup and manage templates](../../templates/index.md)
-- [Setup external provisioners](../../install/operate/provisioners/index.md)
+- [Set up and manage templates](../../templates/index.md)
+- [Set up external provisioners](../../install/operate/provisioners/index.md)

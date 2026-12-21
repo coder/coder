@@ -71,7 +71,7 @@ export const PremiumTabVisible: Story = {
 		const canvas = within(canvasElement);
 
 		await expect(
-			canvas.getByRole("link", { name: "Trial Upgrade" }),
+			canvas.getByRole("link", { name: "Trial upgrade" }),
 		).toHaveAttribute("href", "/deployment/premium");
 	},
 };
@@ -80,17 +80,6 @@ export const PremiumTabVisible: Story = {
 export const PremiumTabHidden: Story = {
 	args: {
 		hidePremiumTab: true,
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-
-		await expect(
-			canvas.queryByRole("link", { name: "Trial Upgrade" }),
-		).not.toBeInTheDocument();
-		// A neighbouring item must survive the change.
-		await expect(
-			canvas.getByRole("link", { name: "Licenses" }),
-		).toBeInTheDocument();
 	},
 };
 

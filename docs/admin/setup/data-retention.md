@@ -1,11 +1,12 @@
 ---
 title: Data retention
+description: Configure retention policies that automatically purge old records from Coder database tables.
 ---
 
 Coder supports configurable retention policies that automatically purge old Audit Logs, Connection Logs, Workspace Agent Logs, API keys, and AI Gateway records.
 These policies help manage database growth by removing records older than a specified duration.
 
-## Overview
+## Why use retention policies
 
 Large deployments can accumulate significant amounts of data over time.
 Retention policies help you:
@@ -19,7 +20,7 @@ Retention policies help you:
 
 > [!NOTE]
 > Retention policies are disabled by default (set to `0`) to preserve existing behavior.
-> The exceptions are API keys and workspace agent logs, which default to 7&nbsp;days.
+> The exceptions are API keys and workspace agent logs, which default to 7&nbsp;days, and AI Gateway records, which default to 60&nbsp;days.
 
 ## Configuration
 
@@ -37,7 +38,7 @@ You can configure retention policies using CLI flags, environment variables, or 
 
 > [!NOTE]
 > AI Gateway retention is configured separately from other retention settings.
-> See [AI Gateway Setup](../../ai-governance/ai-gateway/setup.md#data-retention) for detailed configuration options.
+> See [AI Gateway Setup](../../ai-governance/connect/setup.md#data-retention) for detailed configuration options.
 
 ### Duration Format
 
@@ -129,7 +130,7 @@ Setting `--workspace-agent-logs-retention=7d` deletes logs for agents that haven
 AI Gateway retention applies to interception records and all related data, including token usage, prompts, and tool invocations.
 The default of 60&nbsp;days provides a reasonable balance between storage costs and the ability to analyze usage patterns.
 
-For details on what data is retained, see the [AI Gateway Data Retention](../../ai-governance/ai-gateway/setup.md#data-retention) documentation.
+For details on what data is retained, see the [AI Gateway Data Retention](../../ai-governance/connect/setup.md#data-retention) documentation.
 
 ## Best Practices
 
@@ -155,16 +156,8 @@ ai_gateway:
 > Purging Audit Logs might impact your organization's ability to investigate security incidents or meet compliance requirements.
 > Consult your security and compliance teams before configuring Audit Log retention.
 
-Common compliance frameworks have varying retention requirements:
-
-- **System and Organization Controls (SOC) 2**:
-  Typically requires 1&nbsp;year of audit logs.
-- **Health Insurance Portability and Accountability Act (HIPAA)**:
-  Requires 6&nbsp;years for certain records.
-- **Payment Card Industry Data Security Standard (PCI DSS)**:
-  Requires 1&nbsp;year of audit logs, with 3&nbsp;months immediately available.
-- **General Data Protection Regulation (GDPR)**:
-  Requires data minimization but does not specify maximum retention.
+Retention requirements depend on the regulations and frameworks your organization follows, and on how your organization applies them.
+Some frameworks set a minimum period for audit records, and others don't prescribe one, so Coder doesn't recommend a period for any specific framework.
 
 ### External Log Aggregation
 
@@ -202,6 +195,6 @@ To monitor retention activity, enable debug logging or search your logs for entr
 
 - [Audit Logs](../security/audit-logs.md): Learn about Audit Logs and manual purge procedures.
 - [Connection Logs](../monitoring/connection-logs.md): Learn about Connection Logs and monitoring.
-- [AI Gateway](../../ai-governance/ai-gateway/index.md): Learn about AI Gateway for centralized large language model (LLM) and Model Context Protocol (MCP) proxy management.
-- [AI Gateway Setup](../../ai-governance/ai-gateway/setup.md#data-retention): Configure AI Gateway data retention.
-- [AI Gateway Monitoring](../../ai-governance/ai-gateway/monitoring.md): Monitor AI Gateway usage and metrics.
+- [AI Gateway](../../ai-governance/connect/ai-gateway.md): Learn about AI Gateway for centralized large language model (LLM) and Model Context Protocol (MCP) proxy management.
+- [AI Gateway Setup](../../ai-governance/connect/setup.md#data-retention): Configure AI Gateway data retention.
+- [AI Gateway Monitoring](../../ai-governance/capture/monitoring.md): Monitor AI Gateway usage and metrics.

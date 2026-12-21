@@ -1,5 +1,6 @@
 ---
 title: Web Terminal
+description: Use the browser-based web terminal to run commands in your workspace without any local setup.
 ---
 
 The Web Terminal is a browser-based terminal interface that provides instant access to your workspace's shell environment directly from the Coder dashboard.
@@ -7,7 +8,7 @@ It's automatically enabled for all workspaces and requires no additional configu
 
 ![Terminal Access](../../images/user-guides/terminal-access.png)
 
-## Overview
+## What the Web Terminal provides
 
 The Web Terminal leverages [xterm.js](https://xtermjs.org/), an industry-standard terminal emulator, combined with WebSocket technology to provide a responsive and feature-rich terminal experience in your browser.
 
@@ -78,16 +79,16 @@ The terminal uses reconnection tokens to maintain session state:
 - Each terminal session has a unique universally unique identifier (UUID)
 - If the connection drops, the same token is used to reconnect
 - The workspace agent buffers output during disconnections
-- Your shell session continues running even when the browser is closed
+- Your shell session keeps running while the browser is connected and for about 5&nbsp;minutes after it disconnects, then it ends.
 
 ## Customization
 
-### Font Selection
+### Font selection
 
 You can customize the terminal font through your user settings:
 
 1. Select your avatar in the top-right corner
-2. Select **Settings** → **Appearance**
+2. Select **Account** > **Appearance**
 3. Choose from available fonts:
    - **Geist Mono** (default)
    - **IBM Plex Mono**
@@ -97,13 +98,22 @@ You can customize the terminal font through your user settings:
 
 The font change applies immediately to all open terminal sessions.
 
+### Font size
+
+You can customize the terminal font size through your user settings:
+
+1. Select your avatar in the top-right corner
+2. Select **Account** > **Appearance**
+3. Choose your preferred font size
+
 ### Rendering Engine
 
 Administrators can configure the terminal renderer for performance optimization:
 
 ```yaml
 # In your Coder deployment configuration
-webTerminalRenderer: "canvas"  # Options: canvas, webgl, dom
+client:
+  webTerminalRenderer: "canvas" # Options: canvas, webgl, dom
 ```
 
 Or via environment variable:
@@ -169,6 +179,10 @@ https://coder.example.com/@user/workspace/terminal?command=htop
 When a `?command=` parameter is present, a confirmation dialog is shown before the command executes.
 The user must select **Run command** to proceed or **Cancel** to close the terminal window.
 This prevents external links from silently executing arbitrary commands in a workspace.
+
+A terminal shown inside a frame, such as an `<iframe>` on another page, ignores the `?command=` parameter.
+No dialog is shown and a plain shell opens instead.
+To run a command from a link, open the link in its own browser tab or window.
 
 Template-configured apps that use the `command` attribute in [`coder_app`](https://registry.terraform.io/providers/coder/coder/latest/docs/resources/app) are trusted and bypass the confirmation dialog.
 These apps use the `?app=` parameter internally, which resolves the command from the agent's app list.

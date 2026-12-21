@@ -30,9 +30,6 @@ func ValidateReasoningMode(provider string, config *codersdk.ChatModelCallConfig
 		return xerrors.New("provider_options.openai.reasoning_mode requires an OpenAI provider")
 	}
 	if openAIConfig := config.OpenAIConfig; openAIConfig != nil {
-		if openAIConfig.ReasoningModel != nil && !*openAIConfig.ReasoningModel {
-			return xerrors.New("provider_options.openai.reasoning_mode requires a reasoning model")
-		}
 		if openAIConfig.UseResponsesAPI != nil && !*openAIConfig.UseResponsesAPI {
 			return xerrors.New("provider_options.openai.reasoning_mode requires the Responses API")
 		}

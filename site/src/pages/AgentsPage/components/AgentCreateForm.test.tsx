@@ -1,3 +1,4 @@
+import { composeStories } from "@storybook/react-vite";
 import {
 	act,
 	fireEvent,
@@ -19,7 +20,7 @@ import {
 	it,
 	vi,
 } from "vitest";
-import { AppProviders } from "#/App";
+import { AppProviders } from "#/AppProviders";
 import { API } from "#/api/api";
 import { chatProjectSkillsKey } from "#/api/queries/chatProjectSkills";
 import { chatProjectsKey } from "#/api/queries/chatProjects";
@@ -43,6 +44,9 @@ import {
 	MockChatModel,
 	MockChatModelProviderDescriptor,
 	MockDefaultChatModel,
+	MockPersonalClaudeChatModel,
+	MockPersonalDefaultChatModel,
+	MockPersonalReasoningChatModel,
 	MockUnsetUserChatPersonalModelOverrides,
 } from "#/testHelpers/chatModels";
 import { createDeferred } from "#/testHelpers/deferred";
@@ -64,6 +68,10 @@ import { persistedAttachmentsStorageKey } from "../hooks/useFileAttachments";
 import { readAgentAttachmentText } from "../utils/fileAttachmentLimits";
 import { mcpSelectionStorageKey } from "../utils/mcpSelection";
 import {
+	getReasoningEffortForModel,
+	saveReasoningEffortForModel,
+} from "../utils/reasoningEffort";
+import {
 	AgentCreateForm,
 	type CreateChatOptions,
 	draftStorageKeys,
@@ -71,6 +79,7 @@ import {
 	selectedOrganizationIdStorageKey,
 	selectedWorkspaceIdStorageKey,
 } from "./AgentCreateForm";
+import * as stories from "./AgentCreateForm.stories";
 import { serializeMessageDraft } from "./ChatMessageInput/SkillInvocationNode";
 
 const dashboard = vi.hoisted((): { showOrganizations: boolean } => ({
@@ -191,9 +200,18 @@ const createQueryClient = () => {
 
 type FormProps = React.ComponentProps<typeof AgentCreateForm>;
 
+const {
+	Default,
+	ManualSelectionOverridesRootChatDefault,
+	PersistedReasoningEffortOutranksRootOverride,
+} = composeStories(stories);
+
 const renderForm = (
 	props: Partial<FormProps> = {},
-	{ queryClient = createQueryClient() } = {},
+	{
+		queryClient = createQueryClient(),
+		Form = AgentCreateForm,
+	}: { queryClient?: QueryClient; Form?: React.ComponentType<FormProps> } = {},
 ) => {
 	const onCreateChat = vi
 		.fn<FormProps["onCreateChat"]>()
@@ -201,7 +219,7 @@ const renderForm = (
 	const renderTree = (overrides: Partial<FormProps>) => (
 		<AppProviders queryClient={queryClient}>
 			<MemoryRouter>
-				<AgentCreateForm
+				<Form
 					onCreateChat={onCreateChat}
 					isCreating={false}
 					createError={undefined}
@@ -531,17 +549,16 @@ afterEach(() => {
 	dashboard.showOrganizations = false;
 });
 
-const mockChatCreatePermissions = (permitted: (id: string) => boolean) =>
-	http.post("/api/v2/authcheck", async ({ request }) => {
-		const { checks } = (await request.json()) as {
-			checks: Record<string, unknown>;
-		};
-		return HttpResponse.json(
-			Object.fromEntries(
-				Object.keys(checks).map((key) => [key, permitted(key)]),
-			),
-		);
-	});
+const mockChatCreatePermissions = (
+	authorize: (
+		request: TypesGen.AuthorizationRequest,
+	) => Promise<TypesGen.AuthorizationResponse>,
+) => vi.spyOn(API, "checkAuthorization").mockImplementation(authorize);
+
+const allowAllOrganizations = async ({
+	checks,
+}: TypesGen.AuthorizationRequest) =>
+	Object.fromEntries(Object.keys(checks).map((key) => [key, true]));
 
 describe("AgentCreateForm organization lock", () => {
 	beforeEach(() => {
@@ -614,7 +631,7 @@ describe("AgentCreateForm organization lock", () => {
 			MockDefaultOrganization.id,
 		);
 		localStorage.setItem(selectedWorkspaceIdStorageKey, "ws-default-org");
-		server.use(mockChatCreatePermissions(() => true));
+		mockChatCreatePermissions(allowAllOrganizations);
 		const mcpRequests = recordMCPRequests();
 		const projectWorkspace: TypesGen.Workspace = {
 			...mockWorkspace,
@@ -652,7 +669,10 @@ describe("AgentCreateForm organization lock", () => {
 			selectedOrganizationIdStorageKey,
 			MockDefaultOrganization.id,
 		);
-		server.use(mockChatCreatePermissions((id) => id === MockOrganization2.id));
+		mockChatCreatePermissions(async () => ({
+			[MockDefaultOrganization.id]: false,
+			[MockOrganization2.id]: true,
+		}));
 		const mcpRequests = recordMCPRequests();
 
 		const { unmount } = renderLockTest({ project: projectInOrg2 });
@@ -667,7 +687,7 @@ describe("AgentCreateForm organization lock", () => {
 	});
 
 	it("does not adopt the project's organization as the user's default", async () => {
-		server.use(mockChatCreatePermissions(() => true));
+		mockChatCreatePermissions(allowAllOrganizations);
 		const mcpRequests = recordMCPRequests();
 
 		const { unmount } = renderLockTest({ project: projectInOrg2 });
@@ -776,17 +796,10 @@ describe("AgentCreateForm organization lock", () => {
 
 	it("keeps a message typed while permissions load", async () => {
 		const permissions = createDeferred<undefined>();
-		server.use(
-			http.post("/api/v2/authcheck", async ({ request }) => {
-				await permissions.promise;
-				const { checks } = (await request.json()) as {
-					checks: Record<string, unknown>;
-				};
-				return HttpResponse.json(
-					Object.fromEntries(Object.keys(checks).map((key) => [key, true])),
-				);
-			}),
-		);
+		mockChatCreatePermissions(async (request) => {
+			await permissions.promise;
+			return allowAllOrganizations(request);
+		});
 		const queryClient = createQueryClient();
 		queryClient.removeQueries({
 			queryKey: permittedOrganizationsKey({
@@ -1167,5 +1180,465 @@ describe("AgentCreateForm project actions", () => {
 			source: "project",
 			name: "triage",
 		});
+	});
+});
+
+describe("AgentCreateForm reasoning effort", () => {
+	it("sends a stored effort the model stopped offering at the nearest selectable level", async () => {
+		const mockReasoningModel: TypesGen.ChatModel = {
+			...MockDefaultChatModel,
+			reasoning_efforts: ["low", "medium", "high"],
+			default_reasoning_effort: "medium",
+		};
+		const queryClient = createQueryClient();
+		queryClient.setQueryData(
+			organizationChatModelsKey(MockDefaultOrganization.id),
+			{ ...mockModelCatalog, models: [mockReasoningModel] },
+		);
+		queryClient.setQueryData(
+			userChatPersonalModelOverridesKey(MockDefaultOrganization.id, "me"),
+			{
+				...MockUnsetUserChatPersonalModelOverrides,
+				root: {
+					context: "root",
+					mode: "model",
+					model_config_id: mockReasoningModel.id,
+					reasoning_effort: "low",
+					is_set: true,
+				},
+			},
+		);
+		saveReasoningEffortForModel(mockReasoningModel.id, "max");
+		const { onCreateChat } = renderForm({}, { queryClient });
+
+		await submitMessage("think as hard as the model allows");
+
+		await waitFor(() => expect(onCreateChat).toHaveBeenCalledTimes(1));
+		expect(submittedOptions(onCreateChat).reasoningEffort).toBe("high");
+		expect(getReasoningEffortForModel(mockReasoningModel.id)).toBe("max");
+	});
+});
+
+describe("AgentCreateForm model overrides and reasoning effort", () => {
+	const modelID = MockPersonalReasoningChatModel.id;
+	const claudeModelConfigID = MockPersonalClaudeChatModel.id;
+	const mockTwoModelCatalog: TypesGen.OrganizationChatModelsResponse = {
+		models: [
+			{
+				...MockPersonalClaudeChatModel,
+				organization_id: MockDefaultOrganization.id,
+				reasoning_efforts: ["low", "medium", "high"],
+				default_reasoning_effort: "low",
+			},
+			{
+				...MockPersonalReasoningChatModel,
+				organization_id: MockDefaultOrganization.id,
+				is_default: true,
+			},
+		],
+		providers: [
+			MockChatModelProviderDescriptor,
+			{
+				...MockChatModelProviderDescriptor,
+				id: "provider-anthropic",
+				type: "anthropic",
+				display_name: "Anthropic",
+			},
+		],
+		unsupported_providers: [],
+	};
+
+	const createModelQueryClient = (
+		root?: Partial<TypesGen.ChatPersonalModelOverride>,
+	) => {
+		const queryClient = createQueryClient();
+		queryClient.setQueryData(
+			organizationChatModelsKey(MockDefaultOrganization.id),
+			mockTwoModelCatalog,
+		);
+		queryClient.setQueryData<TypesGen.UserChatPersonalModelOverridesResponse>(
+			userChatPersonalModelOverridesKey(MockDefaultOrganization.id, "me"),
+			{
+				...MockUnsetUserChatPersonalModelOverrides,
+				root: {
+					...MockUnsetUserChatPersonalModelOverrides.root,
+					is_set: Boolean(root),
+					...root,
+				},
+			},
+		);
+		return queryClient;
+	};
+
+	it("submits the root personal model override when mode is model", async () => {
+		const queryClient = createModelQueryClient({
+			mode: "model",
+			model_config_id: claudeModelConfigID,
+		});
+		const { onCreateChat } = renderForm({}, { queryClient, Form: Default });
+
+		await submitMessage("create with saved root model");
+
+		await waitFor(() => expect(onCreateChat).toHaveBeenCalledTimes(1));
+		expect(submittedOptions(onCreateChat).model).toBe(claudeModelConfigID);
+	});
+
+	it("submits the organization default model when root override mode is chat_default", async () => {
+		const queryClient = createModelQueryClient({
+			mode: "chat_default",
+		});
+		const { onCreateChat } = renderForm(
+			{},
+			{ queryClient, Form: ManualSelectionOverridesRootChatDefault },
+		);
+
+		await submitMessage("create with chat default");
+
+		await waitFor(() => expect(onCreateChat).toHaveBeenCalledTimes(1));
+		expect(submittedOptions(onCreateChat).model).toBe(modelID);
+	});
+
+	it("falls back to the organization default model when the root override is missing from the catalog", async () => {
+		const queryClient = createModelQueryClient({
+			mode: "model",
+			model_config_id: "model-does-not-exist",
+		});
+		const { onCreateChat } = renderForm({}, { queryClient, Form: Default });
+
+		await submitMessage("create with missing root model");
+
+		await waitFor(() => expect(onCreateChat).toHaveBeenCalledTimes(1));
+		expect(submittedOptions(onCreateChat).model).toBe(modelID);
+	});
+
+	it("submits the organization default model when no root override is set", async () => {
+		const queryClient = createModelQueryClient();
+		const { onCreateChat } = renderForm({}, { queryClient, Form: Default });
+
+		await submitMessage("create with the default model");
+
+		await waitFor(() => expect(onCreateChat).toHaveBeenCalledTimes(1));
+		expect(submittedOptions(onCreateChat).model).toBe(modelID);
+	});
+
+	it("remembers reasoning effort independently per model and persists slider changes", async () => {
+		saveReasoningEffortForModel(modelID, "high");
+		saveReasoningEffortForModel(claudeModelConfigID, "medium");
+		const queryClient = createModelQueryClient();
+		renderForm(
+			{},
+			{ queryClient, Form: PersistedReasoningEffortOutranksRootOverride },
+		);
+
+		const actor = user();
+		await actor.click(screen.getByRole("combobox", { name: "GPT-5" }));
+		await actor.click(
+			await screen.findByRole("option", { name: /Claude Sonnet 4/i }),
+		);
+		await actor.keyboard("{Escape}");
+		await actor.click(
+			await screen.findByRole("combobox", { name: "Claude Sonnet 4" }),
+		);
+		const claudeSlider = await screen.findByRole("slider");
+		act(() => claudeSlider.focus());
+		await actor.keyboard("{ArrowLeft}");
+		expect(getReasoningEffortForModel(claudeModelConfigID)).toBe("low");
+
+		await actor.click(await screen.findByRole("option", { name: /GPT-5/i }));
+		await actor.keyboard("{Escape}");
+		await actor.click(await screen.findByRole("combobox", { name: "GPT-5" }));
+		const restoredSlider = await screen.findByRole("slider");
+		act(() => restoredSlider.focus());
+		await actor.keyboard("{ArrowLeft}");
+		expect(getReasoningEffortForModel(modelID)).toBe("medium");
+		expect(getReasoningEffortForModel(claudeModelConfigID)).toBe("low");
+	});
+
+	it("keeps the root override reasoning effort when re-selecting the override model", async () => {
+		const queryClient = createModelQueryClient({
+			mode: "model",
+			model_config_id: modelID,
+			reasoning_effort: "high",
+		});
+		const { onCreateChat } = renderForm(
+			{},
+			{ queryClient, Form: PersistedReasoningEffortOutranksRootOverride },
+		);
+
+		const actor = user();
+		await actor.click(screen.getByRole("combobox", { name: "GPT-5" }));
+		await actor.click(await screen.findByRole("option", { name: /GPT-5/i }));
+		await actor.keyboard("{Escape}");
+		await submitMessage("use the root effort");
+		await waitFor(() => expect(onCreateChat).toHaveBeenCalledTimes(1));
+		expect(submittedOptions(onCreateChat).reasoningEffort).toBe("high");
+	});
+});
+
+describe("AgentCreateForm attachment and organization authorization lifecycle", () => {
+	const mockOrganization2ModelCatalog: TypesGen.OrganizationChatModelsResponse =
+		{
+			...mockModelCatalog,
+			models: [
+				{
+					...MockPersonalDefaultChatModel,
+					organization_id: MockOrganization2.id,
+				},
+			],
+		};
+
+	it("preserves restored attachments in state and localStorage when onCreateChat rejects", async () => {
+		localStorage.setItem(
+			persistedAttachmentsStorageKey,
+			JSON.stringify([
+				{
+					fileId: "persisted-file-1",
+					fileName: "photo.png",
+					fileType: "image/png",
+					lastModified: 1000,
+					organizationId: MockDefaultOrganization.id,
+				},
+			]),
+		);
+		const onCreateChat = vi
+			.fn<FormProps["onCreateChat"]>()
+			.mockRejectedValueOnce(new Error("server error"))
+			.mockResolvedValue(undefined);
+		renderForm({ onCreateChat });
+
+		await submitMessage("test message");
+
+		await waitFor(() => expect(onCreateChat).toHaveBeenCalledTimes(1));
+		expect(submittedOptions(onCreateChat).fileIDs).toEqual([
+			"persisted-file-1",
+		]);
+		await waitFor(() => {
+			expect(screen.getByRole("button", { name: "Send" })).toBeEnabled();
+			expect(localStorage.getItem(persistedAttachmentsStorageKey)).toContain(
+				"persisted-file-1",
+			);
+		});
+		await clickSend();
+		await waitFor(() =>
+			expect(onCreateChat).toHaveBeenNthCalledWith(
+				2,
+				expect.objectContaining({ fileIDs: ["persisted-file-1"] }),
+			),
+		);
+	});
+
+	const mockOrganizationAccess = (
+		authorize: () => Promise<TypesGen.AuthorizationResponse>,
+	) => {
+		dashboard.showOrganizations = true;
+		vi.spyOn(API, "getOrganizations").mockResolvedValue([
+			MockDefaultOrganization,
+			MockOrganization2,
+		]);
+		const checkAuthorization = mockChatCreatePermissions(authorize);
+		const getChatModels = vi
+			.spyOn(API.experimental, "getChatModels")
+			.mockImplementation(async (organizationId) =>
+				organizationId === MockOrganization2.id
+					? mockOrganization2ModelCatalog
+					: mockModelCatalog,
+			);
+		const getMCPServerConfigs = vi
+			.spyOn(API.experimental, "getMCPServerConfigs")
+			.mockResolvedValue([]);
+		const getOverrides = vi
+			.spyOn(API.experimental, "getUserChatPersonalModelOverrides")
+			.mockResolvedValue(mockPersonalModelOverrides);
+		vi.spyOn(API, "getUserPreferenceSettings").mockResolvedValue(
+			MockUserPreferenceSettings,
+		);
+		return {
+			checkAuthorization,
+			getChatModels,
+			getMCPServerConfigs,
+			getOverrides,
+		};
+	};
+
+	it("gates API fetches and file drops while organization authorization is pending, then loads only the permitted organization", async () => {
+		localStorage.setItem(emptyInputStorageKey, "draft message");
+		const pendingAuth = createDeferred<TypesGen.AuthorizationResponse>();
+		const {
+			checkAuthorization,
+			getChatModels,
+			getMCPServerConfigs,
+			getOverrides,
+		} = mockOrganizationAccess(() => pendingAuth.promise);
+		const uploadChatFile = vi
+			.spyOn(API.experimental, "uploadChatFile")
+			.mockResolvedValue({
+				id: "uploaded-after-auth",
+			});
+
+		renderForm({}, { queryClient: createTestQueryClient() });
+
+		await waitFor(() => expect(checkAuthorization).toHaveBeenCalled());
+		const sendButton = screen.getByRole("button", { name: "Send" });
+		const moreOptions = screen.getByRole("button", { name: "More options" });
+		expect(sendButton).toBeDisabled();
+		expect(moreOptions).toBeDisabled();
+		expect(getChatModels).not.toHaveBeenCalled();
+		expect(getMCPServerConfigs).not.toHaveBeenCalled();
+		expect(getOverrides).not.toHaveBeenCalled();
+		const file = new File(["hello"], "drop.txt", { type: "text/plain" });
+		// A handled drop cancels the browser default, so fireEvent returns false.
+		const dropFile = () =>
+			fireEvent.drop(screen.getByRole("textbox", { name: "Chat message" }), {
+				dataTransfer: { files: [file] },
+			});
+		expect(dropFile()).toBe(true);
+		expect(uploadChatFile).not.toHaveBeenCalled();
+
+		pendingAuth.resolve({
+			[MockDefaultOrganization.id]: false,
+			[MockOrganization2.id]: true,
+		});
+
+		await waitFor(() => expect(sendButton).toBeEnabled());
+		expect(moreOptions).toBeEnabled();
+		expect(getChatModels).toHaveBeenCalledExactlyOnceWith(MockOrganization2.id);
+		expect(getMCPServerConfigs).toHaveBeenCalledExactlyOnceWith(
+			MockOrganization2.id,
+		);
+		expect(getOverrides).toHaveBeenCalledExactlyOnceWith(
+			MockOrganization2.id,
+			"me",
+		);
+
+		expect(dropFile()).toBe(false);
+		await waitFor(() =>
+			expect(uploadChatFile).toHaveBeenCalledExactlyOnceWith(
+				file,
+				MockOrganization2.id,
+			),
+		);
+	});
+
+	it("clears the stored workspace when its organization permission is revoked and later restored", async () => {
+		localStorage.setItem(selectedWorkspaceIdStorageKey, mockWorkspace.id);
+		const permissions: TypesGen.AuthorizationResponse = {
+			[MockDefaultOrganization.id]: true,
+			[MockOrganization2.id]: true,
+		};
+		const { getChatModels } = mockOrganizationAccess(async () => ({
+			...permissions,
+		}));
+		const queryClient = createTestQueryClient();
+		const { onCreateChat } = renderForm({}, { queryClient });
+		await waitFor(() =>
+			expect(getChatModels).toHaveBeenCalledWith(MockDefaultOrganization.id),
+		);
+		expect(localStorage.getItem(selectedWorkspaceIdStorageKey)).toBe(
+			mockWorkspace.id,
+		);
+
+		permissions[MockDefaultOrganization.id] = false;
+		await act(async () => {
+			await queryClient.invalidateQueries();
+		});
+		await waitFor(() =>
+			expect(localStorage.getItem(selectedWorkspaceIdStorageKey)).toBeNull(),
+		);
+
+		permissions[MockDefaultOrganization.id] = true;
+		await act(async () => {
+			await queryClient.invalidateQueries();
+		});
+		await submitMessage("after permission restored");
+		await waitFor(() => expect(onCreateChat).toHaveBeenCalledTimes(1));
+		expect(submittedOptions(onCreateChat).organizationId).toBe(
+			MockOrganization2.id,
+		);
+		expect(submittedOptions(onCreateChat).workspaceId).toBeUndefined();
+		expect(localStorage.getItem(selectedWorkspaceIdStorageKey)).toBeNull();
+	});
+
+	it("blocks editing and sending without permission but allows a retry after a 403 with permission", async () => {
+		localStorage.setItem(emptyInputStorageKey, "saved draft");
+		const queryClient = createQueryClient();
+		queryClient.setQueryData(chatProjectsKey, []);
+		const { onCreateChat, rerender } = renderForm(
+			{
+				canCreateChat: false,
+				createError: stories.ForbiddenErrorWithPermission.args?.createError,
+			},
+			{ queryClient },
+		);
+		const textbox = screen.getByRole("textbox", { name: "Chat message" });
+
+		expect(textbox).toHaveAttribute("aria-disabled", "true");
+		await typeMessage("blocked edit");
+		await user().click(screen.getByRole("button", { name: "Send" }));
+		expect(textbox).toHaveTextContent(/^saved draft$/);
+		expect(onCreateChat).not.toHaveBeenCalled();
+
+		rerender({ canCreateChat: true });
+		expect(textbox).not.toHaveAttribute("aria-disabled", "true");
+		await submitMessage("retry");
+		await waitFor(() => expect(onCreateChat).toHaveBeenCalledTimes(1));
+		expect(submittedOptions(onCreateChat).message).toContain("retry");
+	});
+
+	it("blocks sending and preserves another organization's attachments until permission is granted", async () => {
+		localStorage.setItem(emptyInputStorageKey, "draft message");
+		localStorage.setItem(
+			persistedAttachmentsStorageKey,
+			JSON.stringify([
+				{
+					fileId: "file-other-org",
+					fileName: "keep.txt",
+					fileType: "text/plain",
+					lastModified: 1000,
+					organizationId: MockOrganization2.id,
+				},
+			]),
+		);
+		const { checkAuthorization } = mockOrganizationAccess(async () => ({
+			[MockDefaultOrganization.id]: false,
+			[MockOrganization2.id]: false,
+		}));
+		const queryClient = createTestQueryClient();
+		const { onCreateChat } = renderForm({}, { queryClient });
+
+		await screen.findByText(/don't have permission to use Coder Agents/i);
+		await user().click(screen.getByRole("button", { name: "Send" }));
+		expect(onCreateChat).not.toHaveBeenCalled();
+		expect(localStorage.getItem(persistedAttachmentsStorageKey)).toContain(
+			"file-other-org",
+		);
+		checkAuthorization.mockResolvedValue({
+			[MockDefaultOrganization.id]: false,
+			[MockOrganization2.id]: true,
+		});
+		await act(async () => {
+			await queryClient.invalidateQueries();
+		});
+		await clickSend();
+		await waitFor(() => expect(onCreateChat).toHaveBeenCalledTimes(1));
+		expect(submittedOptions(onCreateChat).fileIDs).toEqual(["file-other-org"]);
+	});
+
+	it("submits the sole permitted organization when permissions resolve to a subset", async () => {
+		mockOrganizationAccess(async () => ({
+			[MockDefaultOrganization.id]: false,
+			[MockOrganization2.id]: true,
+		}));
+
+		const { onCreateChat } = renderForm(
+			{},
+			{ queryClient: createTestQueryClient() },
+		);
+
+		await submitMessage("test message");
+
+		await waitFor(() => expect(onCreateChat).toHaveBeenCalledTimes(1));
+		expect(submittedOptions(onCreateChat).organizationId).toBe(
+			MockOrganization2.id,
+		);
 	});
 });

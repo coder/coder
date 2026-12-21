@@ -81,11 +81,7 @@ func TestResolveModelCallDerivesProviderOptions(t *testing.T) {
 	chat.LastModelConfigID = config.ID
 
 	db.EXPECT().GetEnabledChatModelConfigByID(gomock.Any(), config.ID).Return(config, nil)
-	db.EXPECT().GetAIProviderByID(gomock.Any(), providerID).Return(aibridgeTestAIProvider(providerID, "primary-openai", database.AIProviderTypeOpenai), nil).AnyTimes()
-	db.EXPECT().GetAIProviderKeysByProviderID(gomock.Any(), providerID).Return([]database.AIProviderKey{{
-		ProviderID: providerID,
-		APIKey:     "test-key",
-	}}, nil).AnyTimes()
+	expectAIProviderWithKey(db, aibridgeTestProvider(providerID, "primary-openai", database.AIProviderTypeOpenai))
 
 	server := titleOverrideTestServer(db, logger)
 	resolved, err := server.resolveModelCall(ctx, modelCallSpec{
@@ -104,6 +100,9 @@ func TestResolveModelCallStageModel(t *testing.T) {
 	tests := []struct {
 		name            string
 		providerType    database.AIProviderType
+		model           string
+		reasoning       *bool
+		accepted        []string
 		reasoningEffort *codersdk.ChatModelReasoningEffortConfig
 		requestedEffort *string
 		wantEffort      string
@@ -121,11 +120,35 @@ func TestResolveModelCallStageModel(t *testing.T) {
 			wantEffort:   "",
 		},
 		{
+			name:            "EmptyWhenReasoningOff",
+			providerType:    database.AIProviderTypeOpenai,
+			reasoning:       ptr.Ref(false),
+			reasoningEffort: &codersdk.ChatModelReasoningEffortConfig{Default: ptr.Ref("low"), Max: ptr.Ref("medium")},
+			wantEffort:      "",
+		},
+		{
+			// This model rejects none and minimal on the OpenAI client.
+			name:            "MovesToAcceptedLevel",
+			providerType:    database.AIProviderTypeOpenai,
+			model:           "gpt-6-astra",
+			reasoningEffort: &codersdk.ChatModelReasoningEffortConfig{Default: ptr.Ref("low"), Max: ptr.Ref("max")},
+			requestedEffort: ptr.Ref("minimal"),
+			wantEffort:      "low",
+		},
+		{
+			name:            "MovesToListedLevel",
+			providerType:    database.AIProviderTypeOpenai,
+			accepted:        []string{"low", "high"},
+			reasoningEffort: &codersdk.ChatModelReasoningEffortConfig{Default: ptr.Ref("low"), Max: ptr.Ref("max")},
+			requestedEffort: ptr.Ref("medium"),
+			wantEffort:      "high",
+		},
+		{
 			// gpt-5 infers openai, so the provider type must come from the
 			// configured provider.
 			name:            "CopilotProviderType",
 			providerType:    database.AIProviderTypeCopilot,
-			reasoningEffort: &codersdk.ChatModelReasoningEffortConfig{Default: ptr.Ref("low")},
+			reasoningEffort: &codersdk.ChatModelReasoningEffortConfig{Default: ptr.Ref("low"), Max: ptr.Ref("medium")},
 			wantEffort:      "low",
 		},
 	}
@@ -139,19 +162,22 @@ func TestResolveModelCallStageModel(t *testing.T) {
 			logger := slogtest.Make(t, &slogtest.Options{IgnoreErrors: true})
 			chat, _ := titleOverrideTestChatAndMessages(t)
 			providerID := uuid.New()
-			config := titleOverrideModelConfig("gpt-5", true)
+			modelName := tt.model
+			if modelName == "" {
+				modelName = "gpt-5"
+			}
+			config := titleOverrideModelConfig(modelName, true)
 			config.AIProviderID = uuid.NullUUID{UUID: providerID, Valid: true}
-			options, err := json.Marshal(codersdk.ChatModelCallConfig{ReasoningEffort: tt.reasoningEffort})
+			options, err := json.Marshal(codersdk.ChatModelCallConfig{
+				Capabilities:    codersdk.ChatModelCapabilities{Reasoning: tt.reasoning, ReasoningEfforts: tt.accepted},
+				ReasoningEffort: tt.reasoningEffort,
+			})
 			require.NoError(t, err)
 			config.Options = options
 			chat.LastModelConfigID = config.ID
 
 			db.EXPECT().GetEnabledChatModelConfigByID(gomock.Any(), config.ID).Return(config, nil)
-			db.EXPECT().GetAIProviderByID(gomock.Any(), providerID).Return(aibridgeTestAIProvider(providerID, "primary", tt.providerType), nil).AnyTimes()
-			db.EXPECT().GetAIProviderKeysByProviderID(gomock.Any(), providerID).Return([]database.AIProviderKey{{
-				ProviderID: providerID,
-				APIKey:     "test-key",
-			}}, nil).AnyTimes()
+			expectAIProviderWithKey(db, aibridgeTestProvider(providerID, "primary", tt.providerType))
 
 			tracer, recorder := newStageTestTracer(t)
 			server := titleOverrideTestServer(db, logger)
@@ -174,7 +200,7 @@ func TestResolveModelCallStageModel(t *testing.T) {
 			require.NoError(t, err)
 			require.Equal(t, tt.wantEffort, resolved.resolvedEffort)
 			require.NotEmpty(t, resolved.model.Provider())
-			wantStageModel := chatloop.StageModel{Provider: resolved.model.Provider(), ProviderType: string(tt.providerType), Model: "gpt-5", Effort: tt.wantEffort}
+			wantStageModel := chatloop.StageModel{Provider: resolved.model.Provider(), ProviderType: string(tt.providerType), Model: modelName, Effort: tt.wantEffort}
 			require.Equal(t, wantStageModel, resolved.stageModel())
 			if tt.providerType == database.AIProviderTypeOpenai && tt.wantEffort != "" {
 				requireOpenAIReasoningEffort(t, resolved.providerOptions, tt.wantEffort)
@@ -185,13 +211,18 @@ func TestResolveModelCallStageModel(t *testing.T) {
 			}}})
 			require.Error(t, err)
 			ended := recorder.Ended()
-			require.Len(t, ended, 1)
-			require.Equal(t, string(chatloop.StageProviderAttempt), ended[0].Name())
-			require.Contains(t, ended[0].Attributes(), attribute.String(chatloop.AttrProvider, wantStageModel.Provider))
-			require.Contains(t, ended[0].Attributes(), attribute.String(chatloop.AttrProviderType, wantStageModel.ProviderType))
-			require.Contains(t, ended[0].Attributes(), attribute.String(chatloop.AttrModel, wantStageModel.Model))
+			require.Len(t, ended, 2)
+			// The provider attempt ends inside the model call's chat span.
+			attemptSpan, modelCall := ended[0], ended[1]
+			require.Equal(t, chatloop.StageModelCall, spanStage(modelCall))
+			require.Equal(t, modelCall.SpanContext().SpanID(), attemptSpan.Parent().SpanID())
+			require.Contains(t, modelCall.Attributes(), attribute.String(chatloop.AttrProvider, wantStageModel.Provider))
+			require.Equal(t, string(chatloop.StageProviderAttempt), attemptSpan.Name())
+			require.Contains(t, attemptSpan.Attributes(), attribute.String(chatloop.AttrProvider, wantStageModel.Provider))
+			require.Contains(t, attemptSpan.Attributes(), attribute.String(chatloop.AttrProviderType, wantStageModel.ProviderType))
+			require.Contains(t, attemptSpan.Attributes(), attribute.String(chatloop.AttrModel, wantStageModel.Model))
 			if wantStageModel.Effort != "" {
-				require.Contains(t, ended[0].Attributes(), attribute.String(chatloop.AttrReasoningEffort, wantStageModel.Effort))
+				require.Contains(t, attemptSpan.Attributes(), attribute.String(chatloop.AttrReasoningEffort, wantStageModel.Effort))
 			}
 		})
 	}

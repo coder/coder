@@ -38,8 +38,8 @@ type AuthCall struct {
 // If two hashes are equal, then the result of a given authorize() call
 // will be the same.
 //
-// Note that this ignores some fields such as the permissions within a given
-// role, as this assumes all roles are static to a given role name.
+// Expanded roles are hashed with their permissions, in order, so a role must
+// encode the same way every time it is built or its checks never hit.
 func hashAuthorizeCall(actor Subject, action policy.Action, object Object) [32]byte {
 	var hashOut [32]byte
 	hash := sha256.New()
@@ -78,6 +78,7 @@ const (
 	SubjectTypeAPIKeyRevoker                SubjectType = "api_key_revoker"   // #nosec G101, not a credential.
 	SubjectTypeChatdKeyMinter               SubjectType = "chatd_key_minter"  // #nosec G101, not a credential.
 	SubjectTypeChatdTokenOwner              SubjectType = "chatd_token_owner" // #nosec G101, not a credential.
+	SubjectTypeChatAutomationCounter        SubjectType = "chat_automation_counter"
 	SubjectTypeNotifier                     SubjectType = "notifier"
 	SubjectTypeSubAgentAPI                  SubjectType = "sub_agent_api"
 	SubjectTypeFileReader                   SubjectType = "file_reader"

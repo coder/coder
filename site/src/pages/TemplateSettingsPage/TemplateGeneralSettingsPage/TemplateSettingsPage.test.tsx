@@ -47,6 +47,7 @@ const validFormValues: FormValues = {
 	cors_behavior: "simple",
 	disable_module_cache: false,
 	allow_workspace_renames: false,
+	browser_only: false,
 };
 
 describe("TemplateSettingsPage", () => {
@@ -57,7 +58,7 @@ describe("TemplateSettingsPage", () => {
 				"The quick brown fox jumps over the lazy dog repeatedly, enjoying the weather of the bright, summer day in the lush, scenic park.",
 		};
 		const validate = () => validationSchema.validateSync(values);
-		expect(validate).not.toThrowError();
+		expect(validate).not.toThrow();
 	});
 
 	it("disallows a description of 128 + 1 chars", () => {
@@ -67,6 +68,8 @@ describe("TemplateSettingsPage", () => {
 				"The quick brown fox jumps over the lazy dog multiple times, enjoying the warmth of the bright, sunny day in the lush, green park.",
 		};
 		const validate = () => validationSchema.validateSync(values);
-		expect(validate).toThrowError();
+		expect(validate).toThrow(
+			"Please enter a description that is no longer than 128 characters.",
+		);
 	});
 });

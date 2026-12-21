@@ -1,0 +1,14 @@
+title: Monitoring
+path: ./index.md
+children:
+  - title: Logs
+    path: ./logs.md
+  - title: Metrics
+    path: ./metrics.md
+  - title: Deployment health
+    path: ./health-check.md
+  - title: Connection logs
+    path: ./connection-logs.md
+  - title: Trace workspace connections
+    path: ./trace-connections.md
+  - folder: notifications

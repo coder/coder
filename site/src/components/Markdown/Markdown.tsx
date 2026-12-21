@@ -2,8 +2,8 @@ import { cn } from "cn";
 import isEqual from "lodash/isEqual";
 import { createElement, isValidElement, memo } from "react";
 import ReactMarkdown, { type Options } from "react-markdown";
-import { Prism as SyntaxHighlighter } from "react-syntax-highlighter";
-import { dracula } from "react-syntax-highlighter/dist/cjs/styles/prism";
+// PrismAsync loads the grammars on first use. Prism would bundle all of them.
+import { PrismAsync as SyntaxHighlighter } from "react-syntax-highlighter";
 import gfm from "remark-gfm";
 import { Link } from "#/components/Link/Link";
 import {
@@ -44,7 +44,7 @@ export const Markdown: React.FC<MarkdownProps> = (props) => {
 							href={href}
 							target={isExternal ? "_blank" : undefined}
 							showExternalIcon={isExternal}
-							className="text-[length:inherit] p-0"
+							className="text-[length:inherit] pl-0"
 						>
 							{children}
 						</Link>
@@ -69,7 +69,6 @@ export const Markdown: React.FC<MarkdownProps> = (props) => {
 
 					return match ? (
 						<SyntaxHighlighter
-							style={dracula}
 							language={match[1].toLowerCase() ?? "language-shell"}
 							useInlineStyles={false}
 							codeTagProps={{ style: {} }}
@@ -298,7 +297,7 @@ const MarkdownGfmAlert: React.FC<MarkdownGfmAlertProps> = ({
 			<aside
 				{...delegatedProps}
 				className={cn(
-					"border-0 border-l-4 border-solid border-border p-4 text-content-primary",
+					"border-l-4 p-4 text-content-primary",
 					"[&_p]:m-0 [&_p]:mb-2",
 
 					alertType === "important" &&

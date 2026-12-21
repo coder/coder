@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { act } from "react";
 import { API } from "#/api/api";
@@ -15,6 +15,7 @@ import {
 	MockTagSelectParameter,
 	MockTemplate,
 	MockTemplateVersion,
+	MockTemplateVersionExternalAuthAzure,
 	MockTemplateVersionExternalAuthGithub,
 	MockTemplateVersionExternalAuthGithubAuthenticated,
 	MockUserOwner,
@@ -394,14 +395,17 @@ describe("CreateWorkspacePage", () => {
 					value: "not-blank",
 				},
 			];
-			editParameters(...editedParameters);
+			await editParameters(...editedParameters);
 
-			// Send a message with different values.
+			// Respond to the edit's request with different values.
+			await waitFor(() => {
+				expect(mockPublisher.clientSentData).toHaveLength(1);
+			});
 			await act(async () => {
 				mockPublisher.publishMessage(
 					new MessageEvent("message", {
 						data: JSON.stringify({
-							id: 2,
+							id: 0,
 							parameters: [
 								MockPreviewParameter1,
 								MockPreviewParameter2, // new field
@@ -454,6 +458,176 @@ describe("CreateWorkspacePage", () => {
 				parameters: [...parameters, MockPreviewParameter2],
 				urlfill,
 			});
+		});
+
+		it("disables submit until the latest parameter change is evaluated", async () => {
+			const parameters = [MockPreviewParameter1, MockPreviewParameter7];
+			const { mockPublisher } = await renderPageWithSocket();
+			await expectSocketHandshake({ mockPublisher, parameters });
+			await expectFormFields({ parameters });
+
+			const form = screen.getByTestId("form");
+			const submitButton = within(form).getByRole("button", {
+				name: /create workspace/i,
+			});
+			await editParameters({ name: MockPreviewParameter1.name, value: "new" });
+
+			// Disabled while the input is debounced, and still disabled once the
+			// request is sent but not yet answered.
+			expect(submitButton).toBeDisabled();
+			await waitFor(() => {
+				expect(mockPublisher.clientSentData).toHaveLength(1);
+			});
+			expect(submitButton).toBeDisabled();
+
+			await act(async () => {
+				mockPublisher.publishMessage(
+					new MessageEvent("message", {
+						data: JSON.stringify({ id: 0, parameters, diagnostics: [] }),
+					}),
+				);
+			});
+			await waitFor(() => expect(submitButton).toBeEnabled());
+
+			await userEvent.type(
+				screen.getByRole("textbox", { name: /workspace name/i }),
+				"my-workspace",
+			);
+			await userEvent.click(submitButton);
+			await waitFor(() => {
+				expect(API.createWorkspace).toHaveBeenCalledWith(
+					expect.any(String),
+					expect.objectContaining({
+						rich_parameter_values: expect.arrayContaining([
+							{ name: MockPreviewParameter1.name, value: "new" },
+						]),
+					}),
+				);
+			});
+		});
+
+		it("keeps an edit when an earlier response arrives during the change", async () => {
+			const parameters = [MockPreviewParameter1, MockPreviewParameter7];
+			const { mockPublisher } = await renderPageWithSocket();
+			await expectSocketHandshake({ mockPublisher, parameters });
+			await expectFormFields({ parameters });
+
+			const field = within(
+				screen.getByTestId(`parameter-field-${MockPreviewParameter1.name}`),
+			).getByRole("textbox");
+			await act(async () => {
+				fireEvent.change(field, { target: { value: "new" } });
+				// A response to an earlier request, carrying the old value.
+				mockPublisher.publishMessage(
+					new MessageEvent("message", {
+						data: JSON.stringify({
+							id: -1,
+							parameters: [...parameters],
+							diagnostics: [],
+						}),
+					}),
+				);
+			});
+
+			await checkParameters(
+				{ name: MockPreviewParameter1.name, value: "new" },
+				MockPreviewParameter7,
+			);
+		});
+
+		// Answers the latest request the client sent with the given parameters.
+		const respondToLatestRequest = async (
+			mockPublisher: MockWebSocketServer,
+			sentCount: number,
+			parameters: PreviewParameter[],
+		) => {
+			await waitFor(() => {
+				expect(mockPublisher.clientSentData).toHaveLength(sentCount);
+			});
+			const request = JSON.parse(
+				mockPublisher.clientSentData[sentCount - 1] as string,
+			);
+			await act(async () => {
+				mockPublisher.publishMessage(
+					new MessageEvent("message", {
+						data: JSON.stringify({
+							id: request.id,
+							parameters,
+							diagnostics: [],
+						}),
+					}),
+				);
+			});
+			return request.inputs as Record<string, string>;
+		};
+
+		it("keeps edits after a blocked submit attempt", async () => {
+			const parameters = [MockPreviewParameter1, MockPreviewParameter7];
+			const { mockPublisher } = await renderPageWithSocket();
+			await expectSocketHandshake({ mockPublisher, parameters });
+			await expectFormFields({ parameters });
+
+			await editParameters({ name: MockPreviewParameter1.name, value: "new" });
+			await respondToLatestRequest(mockPublisher, 1, parameters);
+
+			// The workspace name is empty, so validation blocks this submit.
+			const submitButton = within(screen.getByTestId("form")).getByRole(
+				"button",
+				{ name: /create workspace/i },
+			);
+			await waitFor(() => expect(submitButton).toBeEnabled());
+			await userEvent.click(submitButton);
+			expect(API.createWorkspace).not.toHaveBeenCalled();
+
+			await editParameters({ name: MockPreviewParameter7.name, value: "x" });
+			const inputs = await respondToLatestRequest(mockPublisher, 2, parameters);
+
+			expect(inputs).toEqual({
+				[MockPreviewParameter1.name]: "new",
+				[MockPreviewParameter7.name]: "x",
+			});
+			await checkParameters(
+				{ name: MockPreviewParameter1.name, value: "new" },
+				{ name: MockPreviewParameter7.name, value: "x" },
+			);
+		});
+
+		it("sends cleared parameters as empty values", async () => {
+			const parameters = [MockPreviewParameter1, MockPreviewParameter7];
+			const { mockPublisher } = await renderPageWithSocket();
+			await expectSocketHandshake({ mockPublisher, parameters });
+			await expectFormFields({ parameters });
+
+			await editParameters({ name: MockPreviewParameter1.name, value: "" });
+			await respondToLatestRequest(mockPublisher, 1, parameters);
+			await editParameters({ name: MockPreviewParameter7.name, value: "x" });
+			const inputs = await respondToLatestRequest(mockPublisher, 2, parameters);
+
+			expect(inputs).toEqual({
+				[MockPreviewParameter1.name]: "",
+				[MockPreviewParameter7.name]: "x",
+			});
+		});
+
+		it("keeps edits to parameters with dots in their names", async () => {
+			const dottedParameter: PreviewParameter = {
+				...MockPreviewParameter1,
+				name: "region.zone",
+				display_name: "Region zone",
+			};
+			const parameters = [dottedParameter];
+			const { mockPublisher } = await renderPageWithSocket();
+			await expectSocketHandshake({ mockPublisher, parameters });
+			await expectFormFields({ parameters });
+
+			await editParameters({
+				name: dottedParameter.name,
+				display_name: dottedParameter.display_name,
+				value: "new",
+			});
+			await respondToLatestRequest(mockPublisher, 1, parameters);
+
+			await checkParameters({ name: dottedParameter.name, value: "new" });
 		});
 	});
 
@@ -560,7 +734,7 @@ describe("CreateWorkspacePage", () => {
 		});
 	});
 
-	describe("External Authentication", () => {
+	describe("External authentication", () => {
 		it("displays external auth providers", async () => {
 			vi.spyOn(API, "getTemplateVersionExternalAuth").mockResolvedValue([
 				MockTemplateVersionExternalAuthGithub,
@@ -613,6 +787,45 @@ describe("CreateWorkspacePage", () => {
 					screen.getByText(/auto-creation has been disabled/i),
 				).toBeInTheDocument();
 			});
+		});
+
+		it("polls a clicked provider until authenticated while keeping other providers enabled", async () => {
+			const open = vi.spyOn(window, "open").mockReturnValue(null);
+			const mockAzure = {
+				...MockTemplateVersionExternalAuthAzure,
+				optional: true,
+			};
+			vi.mocked(API.getTemplateVersionExternalAuth)
+				.mockResolvedValueOnce([
+					MockTemplateVersionExternalAuthGithub,
+					mockAzure,
+				])
+				.mockResolvedValue([
+					MockTemplateVersionExternalAuthGithubAuthenticated,
+					mockAzure,
+				]);
+
+			const user = userEvent.setup();
+			const { mockPublisher } = await renderPageWithSocket();
+			await expectSocketHandshake({ mockPublisher, parameters: [] });
+
+			const githubButton = await screen.findByRole("button", {
+				name: /login with github/i,
+			});
+			const azureButton = screen.getByRole("button", {
+				name: /login with azure/i,
+			});
+			const submit = screen.getByRole("button", { name: /create workspace/i });
+			expect(submit).toBeDisabled();
+			await user.click(githubButton);
+			expect(githubButton).toBeDisabled();
+			expect(azureButton).toBeEnabled();
+			await waitFor(() => expect(submit).toBeEnabled(), { timeout: 5000 });
+			await user.click(azureButton);
+			expect(open.mock.calls.map(([url]) => url)).toEqual([
+				MockTemplateVersionExternalAuthGithub.authenticate_url,
+				mockAzure.authenticate_url,
+			]);
 		});
 	});
 
@@ -895,14 +1108,24 @@ describe("CreateWorkspacePage", () => {
 			expect(API.createWorkspace).not.toHaveBeenCalled();
 		});
 
-		it("uses preset parameters instead of param values", async () => {
+		it("submits the URL preset instead of the default preset or param values", async () => {
+			vi.mocked(API.getTemplateVersionPresets).mockResolvedValue([
+				{
+					...mockGpuPreset,
+					ID: "preset-default",
+					Name: "default-preset",
+					Default: true,
+					Parameters: [{ Name: MockDropdownParameter.name, Value: "t3.micro" }],
+				},
+				mockGpuPreset,
+			]);
 			const parameters = [MockDropdownParameter, MockSliderParameter];
 			const urlfill = {
 				[MockDropdownParameter.name]: "t3.small",
 				[MockSliderParameter.name]: "99",
 			};
 			const { mockPublisher } = await renderPageWithSocket({
-				preset: mockGpuPreset,
+				route: `/templates/${MockTemplate.name}/workspace?preset=${mockGpuPreset.Name}`,
 				// Will be overridden by the preset values.
 				urlfill,
 			});
@@ -987,6 +1210,23 @@ describe("CreateWorkspacePage", () => {
 	});
 
 	describe("Navigation", () => {
+		it("links to the source editor for the template version being used", async () => {
+			mockCheckAuthorization({
+				createWorkspaceForUserID: true,
+				createWorkspaceForAny: true,
+				canUpdateTemplate: true,
+			});
+			const { mockPublisher } = await renderPageWithSocket();
+			await expectSocketHandshake({ mockPublisher, parameters: [] });
+
+			expect(
+				await screen.findByRole("link", { name: "View source" }),
+			).toHaveAttribute(
+				"href",
+				"/templates/my-organization/test-template/versions/test-version/edit",
+			);
+		});
+
 		it("navigates to workspace after successful creation", async () => {
 			const { mockPublisher, router } = await renderPageWithSocket();
 			await expectSocketHandshake({ mockPublisher, parameters: [] });

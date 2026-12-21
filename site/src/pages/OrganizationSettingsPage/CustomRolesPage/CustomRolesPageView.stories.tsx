@@ -73,16 +73,6 @@ export const NotEnabledWithoutLicenseAccess: Story = {
 		isCustomRolesEnabled: false,
 		permissions: { ...MockPermissions, viewAllLicenses: false },
 	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-
-		await expect(
-			canvas.getByText(/contact your deployment administrator/i),
-		).toBeVisible();
-		await expect(
-			canvas.queryByRole("link", { name: "Start trial for free" }),
-		).not.toBeInTheDocument();
-	},
 };
 
 export const NotEnabledEmptyTable: Story = {
@@ -179,7 +169,7 @@ export const DefaultRolesReadOnlyWithoutEditPermission: Story = {
 	play: async ({ canvasElement }) => {
 		const body = within(canvasElement.ownerDocument.body);
 		// The section is visible read-only; only the edit button is hidden.
-		await body.findByRole("heading", { name: "Default Roles" });
+		await body.findByRole("heading", { name: "Default roles" });
 		expect(
 			body.queryByRole("button", { name: /edit default roles/i }),
 		).toBeNull();

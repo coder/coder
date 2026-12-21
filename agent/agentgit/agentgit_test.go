@@ -27,11 +27,27 @@ import (
 	"github.com/coder/websocket"
 )
 
+// lookGitPath searches PATH for git once for the whole test binary, so
+// that the tests do not repeat the search for each git command.
+var lookGitPath = sync.OnceValues(func() (string, error) {
+	return exec.LookPath("git")
+})
+
+// gitPath returns the path of the git binary and fails the test if git
+// is not installed.
+func gitPath(t *testing.T) string {
+	t.Helper()
+	path, err := lookGitPath()
+	require.NoError(t, err)
+	return path
+}
+
 // gitCmd runs a git command in the given directory and fails the test
 // on error.
 func gitCmd(t *testing.T, dir string, args ...string) {
 	t.Helper()
-	cmd := exec.Command("git", args...)
+	//nolint:gosec // The binary is git from PATH, and tests pass the arguments.
+	cmd := exec.Command(gitPath(t), args...)
 	cmd.Dir = dir
 	cmd.Env = append(os.Environ(),
 		"GIT_AUTHOR_NAME=Test",
@@ -71,18 +87,20 @@ func TestSubscribeBulkPathsAndDedupes(t *testing.T) {
 	repoDir := initTestRepo(t)
 	logger := slogtest.Make(t, nil)
 
-	h := agentgit.NewHandler(logger)
+	execer := &recordingExecer{Execer: agentexec.DefaultExecer}
+	h := agentgit.NewHandler(logger, agentgit.WithExecer(execer))
 
-	// Subscribe with multiple paths in the same repo — should dedupe
-	// to one repo root.
+	// Sibling paths should share a single Git lookup.
 	filePath1 := filepath.Join(repoDir, "a.go")
 	filePath2 := filepath.Join(repoDir, "b.go")
 	added := h.Subscribe([]string{filePath1, filePath2})
 	require.True(t, added, "first subscribe should add a repo")
+	require.Len(t, execer.recorded(), 1)
 
-	// Subscribing again with the same paths should not add new repos.
+	// A later refresh must resolve the directory again in case it changed.
 	added = h.Subscribe([]string{filePath1})
 	require.False(t, added, "duplicate subscribe should not add repos")
+	require.Len(t, execer.recorded(), 2)
 }
 
 func TestSubscribeNonGitPathsIgnored(t *testing.T) {
@@ -191,10 +209,12 @@ func TestWithExecerRunsGit(t *testing.T) {
 	require.Len(t, msg.Repositories, 1)
 	require.Contains(t, msg.Repositories[0].UnifiedDiff, "new.go")
 
+	// The handler resolves git from PATH and runs it by its path.
+	git := gitPath(t)
 	commands := execer.recorded()
-	require.Contains(t, commands, "git rev-parse --show-toplevel")
-	require.Contains(t, commands, "git -C "+repoDir+" diff HEAD")
-	require.Contains(t, commands, "git -C "+repoDir+" ls-files --others --exclude-standard")
+	require.Contains(t, commands, git+" rev-parse --show-toplevel")
+	require.Contains(t, commands, git+" -C "+repoDir+" diff --no-ext-diff --no-textconv --full-index --no-color --src-prefix=a/ --dst-prefix=b/ HEAD")
+	require.Contains(t, commands, git+" -C "+repoDir+" ls-files --others --exclude-standard")
 }
 
 func TestScanRespectsGitignore(t *testing.T) {
@@ -1774,4 +1794,36 @@ func TestFallbackPollSkipsWhenRecentlyScanned(t *testing.T) {
 
 	msg3 := recvMsg(ctx, t, ch)
 	require.Equal(t, codersdk.WorkspaceAgentGitServerMessageTypeChanges, msg3.Type)
+}
+
+func TestScanProducesVerifiableBlobDiff(t *testing.T) {
+	t.Parallel()
+
+	repoDir := initTestRepo(t)
+	path := filepath.Join(repoDir, "README.md")
+	gitCmd(t, repoDir, "config", "core.abbrev", "7")
+	gitCmd(t, repoDir, "config", "color.ui", "always")
+	gitCmd(t, repoDir, "config", "diff.noprefix", "true")
+	gitCmd(t, repoDir, "config", "diff.external", "echo external")
+	gitCmd(t, repoDir, "config", "diff.converted.textconv", "echo converted")
+	require.NoError(t, os.WriteFile(filepath.Join(repoDir, ".gitattributes"), []byte("*.md diff=converted\n"), 0o600))
+	gitCmd(t, repoDir, "add", ".gitattributes")
+	gitCmd(t, repoDir, "commit", "-m", "configure text conversion")
+	require.NoError(t, os.WriteFile(path, []byte("raw new text\n"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(repoDir, "new.md"), []byte("untracked text\n"), 0o600))
+
+	h := agentgit.NewHandler(slogtest.Make(t, nil))
+	h.Subscribe([]string{path})
+	msg := h.Scan(testutil.Context(t, testutil.WaitLong))
+	require.NotNil(t, msg)
+	require.Len(t, msg.Repositories, 1)
+	diff := msg.Repositories[0].UnifiedDiff
+	require.NotContains(t, diff, "\x1b")
+	require.Contains(t, diff, "diff --git a/README.md b/README.md\n")
+	require.Regexp(t, `(?m)^index [a-f0-9]{40}\.\.[a-f0-9]{40} 100644$`, diff)
+	require.Contains(t, diff, "\n+raw new text\n")
+
+	require.Contains(t, diff, "diff --git a/new.md b/new.md\n")
+	require.Regexp(t, `(?m)^index 0{40}\.\.[a-f0-9]{40}$`, diff)
+	require.Contains(t, diff, "\n+untracked text\n")
 }

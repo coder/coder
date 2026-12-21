@@ -1,9 +1,10 @@
 import type {
+	ChatProject,
 	ChatProjectACL,
 	ChatProjectRole,
 	MinimalUser,
 } from "#/api/typesGenerated";
-import { getGroupSubtitle } from "#/modules/groups";
+import { getGroupSubtitle, isEveryoneGroup } from "#/modules/groups";
 
 type ProjectAccessEntryBase = {
 	readonly id: string;
@@ -19,8 +20,14 @@ type ProjectAccessEntryBase = {
 export type ProjectAccessEntry =
 	| (ProjectAccessEntryBase & { readonly kind: "owner" })
 	| (ProjectAccessEntryBase & {
-			readonly kind: "user" | "group";
+			readonly kind: "user";
 			readonly role: ChatProjectRole;
+	  })
+	| (ProjectAccessEntryBase & {
+			readonly kind: "group";
+			readonly role: ChatProjectRole;
+			/** The organization's Everyone group, which reaches every member. */
+			readonly isEveryone: boolean;
 	  });
 
 /** A user or group that can be granted a project role. */
@@ -35,16 +42,29 @@ export type AccessChangeCallbacks = {
 	readonly onSettled?: () => void;
 };
 
-/** `memberCount` includes the owner; groups are counted separately. */
-export const formatMembersHeading = (
-	memberCount: number,
-	groupCount: number,
-): string => {
-	const members = memberCount === 1 ? "1 member" : `${memberCount} members`;
-	if (groupCount === 0) {
-		return members;
+/**
+ * Describes who a project is shared with, such as "2 members, 1 group", from
+ * the counts its ACL entries give: members include the owner, and groups
+ * include the Everyone group. The Everyone group is named first instead of
+ * counted, because it reaches the whole organization.
+ */
+export const formatProjectMembers = ({
+	member_count,
+	group_count,
+	shared_with_everyone,
+}: Pick<
+	ChatProject,
+	"member_count" | "group_count" | "shared_with_everyone"
+>): string => {
+	const parts = [member_count === 1 ? "1 member" : `${member_count} members`];
+	if (shared_with_everyone) {
+		parts.unshift("Everyone");
 	}
-	return `${members}, ${groupCount === 1 ? "1 group" : `${groupCount} groups`}`;
+	const otherGroups = shared_with_everyone ? group_count - 1 : group_count;
+	if (otherGroups > 0) {
+		parts.push(otherGroups === 1 ? "1 group" : `${otherGroups} groups`);
+	}
+	return parts.join(", ");
 };
 
 const userSubtitle = (user: MinimalUser) =>
@@ -93,6 +113,7 @@ export const buildAccessEntries = (
 				subtitle: getGroupSubtitle(group),
 				avatarUrl: group.avatar_url,
 				role: group.role,
+				isEveryone: isEveryoneGroup(group),
 			}),
 		)
 		.sort(compareEntries),

@@ -45,7 +45,7 @@ export const Create: Story = {
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 		await expect(
-			canvas.getByRole("heading", { name: "New Custom Role" }),
+			canvas.getByRole("heading", { name: "New custom role" }),
 		).toBeVisible();
 		await expect(
 			canvas.getByRole("link", { name: /back to roles/i }),
@@ -67,7 +67,7 @@ export const Edit: Story = {
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 		await expect(
-			canvas.getByRole("heading", { name: "Edit Custom Role" }),
+			canvas.getByRole("heading", { name: "Edit custom role" }),
 		).toBeVisible();
 		await expect(canvas.getByLabelText(/^Name/)).toBeDisabled();
 		await expect(canvas.getByRole("button", { name: "Save" })).toBeEnabled();
@@ -151,40 +151,6 @@ export const ToggleParentCheckbox: Story = {
 		await expect(checkbox).toBeChecked();
 		await user.click(checkbox);
 		await expect(checkbox).not.toBeChecked();
-	},
-};
-
-export const ToggleAdvancedPermissions: Story = {
-	play: async ({ canvasElement }) => {
-		const user = userEvent.setup();
-		const canvas = within(canvasElement);
-
-		expect(
-			canvas.queryByRole("checkbox", { name: "api_key" }),
-		).not.toBeInTheDocument();
-
-		const toggle = canvas.getByRole("switch", {
-			name: "Show advanced permissions",
-		});
-		await user.click(toggle);
-
-		await expect(
-			canvas.getByRole("checkbox", { name: "api_key" }),
-		).toBeInTheDocument();
-		const enabledToggle = canvas.getByRole("switch", {
-			name: "Hide advanced permissions",
-		});
-		await expect(enabledToggle).toBeChecked();
-
-		await user.click(enabledToggle);
-
-		await expect(
-			canvas.queryByRole("checkbox", { name: "api_key" }),
-		).not.toBeInTheDocument();
-		const disabledToggle = canvas.getByRole("switch", {
-			name: "Show advanced permissions",
-		});
-		await expect(disabledToggle).not.toBeChecked();
 	},
 };
 

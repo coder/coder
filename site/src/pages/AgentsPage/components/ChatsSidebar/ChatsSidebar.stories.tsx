@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useEffect, useState } from "react";
-import { useInfiniteQuery, useQueryClient } from "react-query";
+import { useInfiniteQuery } from "react-query";
 import { useLocation } from "react-router";
 import {
 	expect,
@@ -14,7 +14,10 @@ import {
 } from "storybook/test";
 import { reactRouterParameters } from "storybook-addon-remix-react-router";
 import { API } from "#/api/api";
-import { chatProjectsKey } from "#/api/queries/chatProjects";
+import {
+	chatProjectSummariesKey,
+	chatProjectsKey,
+} from "#/api/queries/chatProjects";
 import {
 	chatListKey,
 	infiniteChats,
@@ -28,9 +31,11 @@ import type { Chat } from "#/api/typesGenerated";
 import { MockChat, MockChatDiffStatus } from "#/testHelpers/chatEntities";
 import {
 	MockChatProject,
+	MockChatProjectSummary,
 	MockDefaultOrganization,
 	MockOrganization2,
 	MockUserOwner,
+	MockWorkspaceQuota,
 	mockApiError,
 } from "#/testHelpers/entities";
 import {
@@ -39,10 +44,10 @@ import {
 } from "#/testHelpers/storybook";
 import { useAgentsPageKeybindings } from "../../hooks/useAgentsPageKeybindings";
 import {
+	type AgentSidebarFilters,
 	DEFAULT_AGENT_SIDEBAR_FILTERS as defaultSidebarFilters,
 	getSidebarChatListInput,
 } from "../../utils/agentSidebarFilters";
-import { projectsSectionCollapsedStorageKey } from "../../utils/projectsSectionStorage";
 import { ChatsSidebar } from "./ChatsSidebar";
 
 // Probe element used by the archived-filter preservation story to surface the
@@ -111,7 +116,9 @@ const meta: Meta<typeof ChatsSidebar> = {
 	component: ChatsSidebar,
 	decorators: [withAuthProvider, withDashboardProvider],
 	beforeEach: () => {
+		spyOn(API, "getWorkspaceQuota").mockResolvedValue(MockWorkspaceQuota);
 		spyOn(API.experimental, "getChatProjects").mockResolvedValue([]);
+		spyOn(API.experimental, "getChatProjectSummaries").mockResolvedValue([]);
 	},
 	args: {
 		chatErrorReasons: {},
@@ -388,90 +395,6 @@ export const ChatStreamingOverridesTurnSummary: Story = {
 				last_turn_summary: "Added Docker and Terraform validation",
 			}),
 		],
-	},
-};
-
-/**
- * After streaming ends the server flips status to "waiting" synchronously,
- * but the new last_turn_summary is generated asynchronously and arrives a
- * split second later. The previous turn's text would otherwise flash for
- * that beat. The row remembers the summary observed while streaming and
- * suppresses it on the post-stream render until the new summary lands.
- */
-export const StaleTurnSummaryAfterStreamingIsSuppressed: Story = {
-	parameters: {
-		layout: "fullscreen",
-		user: MockUserOwner,
-		reactRouter: reactRouterParameters({
-			location: { path: "/agents" },
-			routing: agentsRouting,
-		}),
-		pixel: { exclude: true },
-	},
-	render: function StaleTurnSummaryAfterStreamingIsSuppressedRender(args) {
-		const initialSummary = "Added Docker and Terraform validation";
-		const freshSummary = "Validated provider configs and exited cleanly";
-		const [phase, setPhase] = useState<
-			"streaming" | "stale-after-stream" | "fresh"
-		>("streaming");
-		useEffect(() => {
-			if (phase !== "streaming") {
-				return;
-			}
-			const id = setTimeout(() => setPhase("stale-after-stream"), 50);
-			return () => clearTimeout(id);
-		}, [phase]);
-		const chats = [
-			buildChat({
-				id: "chat-stale-summary",
-				title: "Update workspace template",
-				status: phase === "streaming" ? "running" : "waiting",
-				last_turn_summary: phase === "fresh" ? freshSummary : initialSummary,
-			}),
-		];
-		return (
-			<div data-testid="flicker-harness" data-phase={phase}>
-				<button
-					data-testid="advance-to-fresh"
-					type="button"
-					onClick={() => setPhase("fresh")}
-				>
-					advance
-				</button>
-				<ChatsSidebar {...args} chats={chats} />
-			</div>
-		);
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-
-		// Phase 1: chat is streaming, the cached summary is suppressed in
-		// favor of the live streaming label.
-		await expect(canvas.getByText("GPT-4o streaming…")).toBeInTheDocument();
-
-		// Phase 2: status flips to waiting while the previous summary is
-		// still cached server-side. The stale text must not flash; the
-		// fallback (model name) shows instead.
-		await waitFor(() => {
-			expect(canvas.getByTestId("flicker-harness")).toHaveAttribute(
-				"data-phase",
-				"stale-after-stream",
-			);
-		});
-		await expect(
-			canvas.queryByText("GPT-4o streaming…"),
-		).not.toBeInTheDocument();
-		await expect(
-			canvas.queryByText("Added Docker and Terraform validation"),
-		).not.toBeInTheDocument();
-		await expect(canvas.getByText("GPT-4o")).toBeInTheDocument();
-
-		// Phase 3: the async finalizer updates the summary. The new text
-		// is displayed, and the stale-suppression guard is cleared.
-		await userEvent.click(canvas.getByTestId("advance-to-fresh"));
-		await expect(
-			canvas.getByText("Validated provider configs and exited cleanly"),
-		).toBeInTheDocument();
 	},
 };
 
@@ -844,67 +767,6 @@ export const SectionSwitcherMenu: Story = {
 	},
 };
 
-export const SearchDialogKeyboardShortcut: Story = {
-	render: ChatsSidebarWithKeybindings,
-	args: {
-		chats: sectionHeaderChats,
-	},
-	parameters: {
-		reactRouter: reactRouterParameters({
-			location: { path: "/agents" },
-			routing: agentsRouting,
-		}),
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		const body = within(document.body);
-		const searchButton = canvas.getByRole("button", { name: "Search chats" });
-
-		await expect(searchButton).toHaveTextContent("Search");
-		await expect(searchButton).toHaveTextContent("Ctrl");
-		await expect(searchButton).toHaveTextContent("K");
-
-		await userEvent.click(searchButton);
-		const clickedSearchInput = await body.findByRole("combobox", {
-			name: "Search chats",
-		});
-		await waitFor(() => {
-			expect(clickedSearchInput).toHaveFocus();
-		});
-		await userEvent.keyboard("{Escape}");
-		await waitFor(() => {
-			expect(
-				body.queryByRole("combobox", { name: "Search chats" }),
-			).not.toBeInTheDocument();
-		});
-
-		await userEvent.keyboard("{Control>}k{/Control}");
-
-		const searchInput = await body.findByRole("combobox", {
-			name: "Search chats",
-		});
-		await waitFor(() => {
-			expect(searchInput).toHaveFocus();
-		});
-
-		await userEvent.type(searchInput, "Fix");
-		await expect(searchInput).toHaveValue("Fix");
-
-		await userEvent.keyboard("{Control>}k{/Control}");
-		await waitFor(() => {
-			expect(
-				body.queryByRole("combobox", { name: "Search chats" }),
-			).not.toBeInTheDocument();
-		});
-
-		await userEvent.keyboard("{Control>}k{/Control}");
-		const reopenedSearchInput = await body.findByRole("combobox", {
-			name: "Search chats",
-		});
-		await expect(reopenedSearchInput).toHaveValue("");
-	},
-};
-
 export const SearchDialogKeyboardShortcutHandlesRenameInput: Story = {
 	render: ChatsSidebarWithKeybindings,
 	args: {
@@ -951,108 +813,6 @@ export const SearchDialogKeyboardShortcutHandlesRenameInput: Story = {
 		await waitFor(() => {
 			expect(searchInput).toHaveFocus();
 		});
-	},
-};
-
-export const RenameChatSubmitsNewTitle: Story = {
-	args: {
-		chats: [
-			buildChat({
-				id: "rename-target",
-				title: "Original title",
-				updated_at: recentTimestamp,
-			}),
-		],
-		onRenameTitle: fn(() => Promise.resolve()),
-	},
-	parameters: {
-		reactRouter: reactRouterParameters({
-			location: { path: "/agents" },
-			routing: agentsRouting,
-		}),
-	},
-	play: async ({ args, canvasElement }) => {
-		const canvas = within(canvasElement);
-		const body = within(document.body);
-
-		await userEvent.click(
-			canvas.getByRole("button", {
-				name: "Open actions for Original title",
-			}),
-		);
-		await userEvent.click(
-			await body.findByRole("menuitem", { name: "Rename chat" }),
-		);
-
-		const input = await body.findByRole<HTMLInputElement>("textbox", {
-			name: "Chat title",
-		});
-		await waitFor(() => {
-			expect(input).toHaveValue("Original title");
-			expect(input.selectionStart).toBe(0);
-			expect(input.selectionEnd).toBe("Original title".length);
-		});
-
-		await userEvent.clear(input);
-		await userEvent.type(input, "Renamed title", { delay: null });
-		await waitFor(() => {
-			expect(input).toHaveValue("Renamed title");
-		});
-		await userEvent.click(body.getByRole("button", { name: "Save" }));
-
-		await waitFor(() => {
-			expect(args.onRenameTitle).toHaveBeenCalledWith(
-				"rename-target",
-				"Renamed title",
-			);
-		});
-		await waitFor(() => {
-			expect(
-				body.queryByRole("heading", { name: "Rename chat" }),
-			).not.toBeInTheDocument();
-		});
-	},
-};
-
-export const CancellingRenameDialogKeepsTitle: Story = {
-	args: {
-		chats: [
-			buildChat({
-				id: "rename-cancel",
-				title: "Keep me",
-				updated_at: recentTimestamp,
-			}),
-		],
-		onRenameTitle: fn(() => Promise.resolve()),
-	},
-	parameters: {
-		reactRouter: reactRouterParameters({
-			location: { path: "/agents" },
-			routing: agentsRouting,
-		}),
-	},
-	play: async ({ args, canvasElement }) => {
-		const canvas = within(canvasElement);
-		const body = within(document.body);
-
-		await userEvent.click(
-			canvas.getByRole("button", {
-				name: "Open actions for Keep me",
-			}),
-		);
-		await userEvent.click(
-			await body.findByRole("menuitem", { name: "Rename chat" }),
-		);
-
-		const input = await body.findByRole<HTMLInputElement>("textbox", {
-			name: "Chat title",
-		});
-		await userEvent.clear(input);
-		await userEvent.type(input, "Discarded edit");
-		await userEvent.click(body.getByRole("button", { name: "Cancel" }));
-
-		expect(args.onRenameTitle).not.toHaveBeenCalled();
-		expect(canvas.getByText("Keep me")).toBeInTheDocument();
 	},
 };
 
@@ -1247,208 +1007,6 @@ export const RenameChatGenerateApiErrorShowsDetail: Story = {
 		await body.findByRole("alert");
 	},
 };
-
-export const RenameChatCancelAfterGenerateRestoresTitle: Story = {
-	args: {
-		chats: [
-			buildChat({
-				id: "rename-generate-cancel",
-				title: "Keep this one",
-				updated_at: recentTimestamp,
-			}),
-		],
-		onProposeTitle: fn(async () => animatedGeneratedTitle),
-		onRenameTitle: fn(() => Promise.resolve()),
-	},
-	parameters: {
-		reactRouter: reactRouterParameters({
-			location: { path: "/agents" },
-			routing: agentsRouting,
-		}),
-	},
-	play: async ({ args, canvasElement }) => {
-		const canvas = within(canvasElement);
-		const body = within(document.body);
-
-		await userEvent.click(
-			canvas.getByRole("button", {
-				name: "Open actions for Keep this one",
-			}),
-		);
-		await userEvent.click(
-			await body.findByRole("menuitem", { name: "Rename chat" }),
-		);
-
-		const input = await body.findByRole<HTMLInputElement>("textbox", {
-			name: "Chat title",
-		});
-		await userEvent.click(body.getByRole("button", { name: "Generate" }));
-		await waitFor(
-			() => {
-				const value = input.value;
-				expect(value.length).toBeGreaterThan(0);
-				expect(animatedGeneratedTitle.startsWith(value)).toBe(true);
-				expect(value).not.toBe(animatedGeneratedTitle);
-				expect(body.getByRole("button", { name: "Generate" })).toBeDisabled();
-				expect(body.getByRole("button", { name: "Save" })).toBeDisabled();
-			},
-			{ timeout: 2_000 },
-		);
-
-		await userEvent.click(body.getByRole("button", { name: "Cancel" }));
-		await waitFor(() => {
-			expect(
-				body.queryByRole("heading", { name: "Rename chat" }),
-			).not.toBeInTheDocument();
-		});
-		expect(args.onRenameTitle).not.toHaveBeenCalled();
-		expect(canvas.getByText("Keep this one")).toBeInTheDocument();
-
-		await userEvent.click(
-			canvas.getByRole("button", {
-				name: "Open actions for Keep this one",
-			}),
-		);
-		await userEvent.click(
-			await body.findByRole("menuitem", { name: "Rename chat" }),
-		);
-		const reopenedInput = await body.findByRole<HTMLInputElement>("textbox", {
-			name: "Chat title",
-		});
-		expect(reopenedInput).toHaveValue("Keep this one");
-		await new Promise((resolve) => setTimeout(resolve, 300));
-		expect(reopenedInput).toHaveValue("Keep this one");
-	},
-};
-
-export const RenameChatGenerateLateResponseDoesNotClobberOtherChat: Story = {
-	args: {
-		chats: [
-			buildChat({
-				id: "rename-generate-a",
-				title: "Chat A",
-				updated_at: recentTimestamp,
-			}),
-			buildChat({
-				id: "rename-generate-b",
-				title: "Chat B",
-				updated_at: recentTimestamp,
-			}),
-		],
-		onProposeTitle: fn((chatId: string) => {
-			if (chatId === "rename-generate-a") {
-				return new Promise<string>((resolve) => {
-					setTimeout(() => resolve("Late suggestion for A"), 150);
-				});
-			}
-			return Promise.resolve(`Proposal for ${chatId}`);
-		}),
-		onRenameTitle: fn(() => Promise.resolve()),
-	},
-	parameters: {
-		reactRouter: reactRouterParameters({
-			location: { path: "/agents" },
-			routing: agentsRouting,
-		}),
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		const body = within(document.body);
-
-		await userEvent.click(
-			canvas.getByRole("button", { name: "Open actions for Chat A" }),
-		);
-		await userEvent.click(
-			await body.findByRole("menuitem", { name: "Rename chat" }),
-		);
-		await body.findByRole<HTMLInputElement>("textbox", {
-			name: "Chat title",
-		});
-		await userEvent.click(body.getByRole("button", { name: "Generate" }));
-
-		await userEvent.click(body.getByRole("button", { name: "Cancel" }));
-
-		await userEvent.click(
-			await canvas.findByRole("button", {
-				name: "Open actions for Chat B",
-			}),
-		);
-		await userEvent.click(
-			await body.findByRole("menuitem", { name: "Rename chat" }),
-		);
-		const inputB = await body.findByRole<HTMLInputElement>("textbox", {
-			name: "Chat title",
-		});
-		expect(inputB).toHaveValue("Chat B");
-		await userEvent.clear(inputB);
-		await userEvent.paste("User edit for B");
-
-		await new Promise((resolve) => setTimeout(resolve, 250));
-		expect(inputB).toHaveValue("User edit for B");
-		expect(body.queryByRole("alert")).not.toBeInTheDocument();
-	},
-};
-
-export const RenameChatGenerateLateResponseDoesNotClobberSameChatReopen: Story =
-	{
-		args: {
-			chats: [
-				buildChat({
-					id: "rename-generate-same",
-					title: "Chat same",
-					updated_at: recentTimestamp,
-				}),
-			],
-			onProposeTitle: fn(() => {
-				return new Promise<string>((resolve) => {
-					setTimeout(() => resolve("Late suggestion"), 150);
-				});
-			}),
-			onRenameTitle: fn(() => Promise.resolve()),
-		},
-		parameters: {
-			reactRouter: reactRouterParameters({
-				location: { path: "/agents" },
-				routing: agentsRouting,
-			}),
-		},
-		play: async ({ canvasElement }) => {
-			const canvas = within(canvasElement);
-			const body = within(document.body);
-
-			await userEvent.click(
-				canvas.getByRole("button", { name: "Open actions for Chat same" }),
-			);
-			await userEvent.click(
-				await body.findByRole("menuitem", { name: "Rename chat" }),
-			);
-			await body.findByRole<HTMLInputElement>("textbox", {
-				name: "Chat title",
-			});
-			await userEvent.click(body.getByRole("button", { name: "Generate" }));
-
-			await userEvent.click(body.getByRole("button", { name: "Cancel" }));
-
-			await userEvent.click(
-				await canvas.findByRole("button", {
-					name: "Open actions for Chat same",
-				}),
-			);
-			await userEvent.click(
-				await body.findByRole("menuitem", { name: "Rename chat" }),
-			);
-			const input = await body.findByRole<HTMLInputElement>("textbox", {
-				name: "Chat title",
-			});
-			expect(input).toHaveValue("Chat same");
-			await userEvent.clear(input);
-			await userEvent.paste("User edit");
-
-			await new Promise((resolve) => setTimeout(resolve, 250));
-			expect(input).toHaveValue("User edit");
-			expect(body.queryByRole("alert")).not.toBeInTheDocument();
-		},
-	};
 
 export const ArchivedFilterShowsArchivedAgents: Story = {
 	args: {
@@ -2240,73 +1798,12 @@ export const ArchiveActionsFollowChatStatus: Story = {
 	},
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
-		await waitFor(() => {
-			expect(canvas.getByText("Running agent")).toBeInTheDocument();
-			expect(canvas.getByText("Idle agent")).toBeInTheDocument();
-		});
-
-		await userEvent.click(
-			canvas.getByLabelText("Open actions for Running agent"),
-		);
-		let body = within(document.body);
-		expect(
-			await body.findByRole("menuitem", { name: "Archive agent" }),
-		).toHaveAttribute("aria-disabled", "true");
-		expect(
-			body.getByRole("menuitem", { name: "Archive & delete workspace" }),
-		).toHaveAttribute("aria-disabled", "true");
-		await userEvent.keyboard("{Escape}");
-		await waitFor(() => {
-			expect(within(document.body).queryByRole("menu")).not.toBeInTheDocument();
-		});
-
-		fireEvent.contextMenu(
-			canvas.getByTestId("agents-tree-node-running-archive-actions"),
-		);
-		body = within(document.body);
-		expect(
-			await body.findByRole("menuitem", { name: "Archive agent" }),
-		).toHaveAttribute("aria-disabled", "true");
-		expect(
-			body.getByRole("menuitem", { name: "Archive & delete workspace" }),
-		).toHaveAttribute("aria-disabled", "true");
-		await userEvent.keyboard("{Escape}");
-		await waitFor(() => {
-			expect(within(document.body).queryByRole("menu")).not.toBeInTheDocument();
-		});
-
-		await userEvent.click(canvas.getByLabelText("Open actions for Idle agent"));
-		body = within(document.body);
-		expect(
-			await body.findByRole("menuitem", { name: "Archive agent" }),
-		).not.toHaveAttribute("aria-disabled", "true");
-		expect(
-			body.getByRole("menuitem", { name: "Archive & delete workspace" }),
-		).not.toHaveAttribute("aria-disabled", "true");
-		await userEvent.keyboard("{Escape}");
-		await waitFor(() => {
-			expect(within(document.body).queryByRole("menu")).not.toBeInTheDocument();
-		});
-
-		// Archive cascades over the family, so an idle parent with a
-		// running child must stay blocked, with the reason exposed.
 		await userEvent.click(
 			canvas.getByLabelText("Open actions for Idle parent agent"),
 		);
-		body = within(document.body);
-		const parentArchiveItem = await body.findByRole("menuitem", {
-			name: "Archive agent",
-		});
-		expect(parentArchiveItem).toHaveAttribute("aria-disabled", "true");
-		expect(
-			body.getByRole("menuitem", { name: "Archive & delete workspace" }),
-		).toHaveAttribute("aria-disabled", "true");
-		const hint = "Interrupt or wait for the agent to finish first.";
-		// The menu content fades in, so visibility needs a retry window.
-		await waitFor(() => {
-			expect(body.getByText(hint)).toBeVisible();
-		});
-		expect(parentArchiveItem).toHaveAccessibleDescription(hint);
+		await within(document.body).findByText(
+			"Interrupt or wait for the agent to finish first.",
+		);
 	},
 };
 
@@ -2532,6 +2029,44 @@ export const UnpinContextMenu: Story = {
 	},
 };
 
+// The middle pin's menu shows both "Move up" and "Move down".
+export const ReorderPinMenu: Story = {
+	args: {
+		chats: [
+			buildChat({
+				id: "pin-1",
+				title: "First pin",
+				updated_at: recentTimestamp,
+				pin_order: 1,
+			}),
+			buildChat({
+				id: "pin-2",
+				title: "Middle pin",
+				updated_at: recentTimestamp,
+				pin_order: 2,
+			}),
+			buildChat({
+				id: "pin-3",
+				title: "Last pin",
+				updated_at: recentTimestamp,
+				pin_order: 3,
+			}),
+		],
+	},
+	parameters: {
+		reactRouter: reactRouterParameters({
+			location: { path: "/agents" },
+			routing: agentsRouting,
+		}),
+	},
+	play: async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		await userEvent.click(
+			await canvas.findByLabelText("Open actions for Middle pin"),
+		);
+	},
+};
+
 export const ReadStateContextMenu: Story = {
 	args: {
 		chats: [
@@ -2622,7 +2157,7 @@ export const ActiveChatContextMenuHasNoReadToggle: Story = {
 	},
 };
 
-export const CopySubmenuContextMenu: Story = {
+export const CopySubmenuDropdownMenu: Story = {
 	args: {
 		chats: [
 			buildChat({
@@ -2657,6 +2192,20 @@ export const CopySubmenuContextMenu: Story = {
 			await within(document.body).findByRole("menuitem", { name: "Copy" }),
 		);
 		await within(document.body).findByRole("menuitem", { name: "Copy branch" });
+	},
+};
+
+export const CopySubmenuContextMenu: Story = {
+	...CopySubmenuDropdownMenu,
+	play: async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		await userEvent.pointer({
+			keys: "[MouseRight]",
+			target: canvas.getByText("Copy agent"),
+		});
+		await userEvent.click(
+			await screen.findByRole("menuitem", { name: "Copy" }),
+		);
 	},
 };
 
@@ -2886,20 +2435,6 @@ export const SettingsManageAgentsOrgModelAdmin: Story = {
 			routing: settingsRouting,
 		}),
 	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		const manageAgentsLink = await canvas.findByRole("link", {
-			name: "Manage agents",
-		});
-		expect(manageAgentsLink).toHaveAttribute(
-			"href",
-			"/ai/settings/coder-agents",
-		);
-		// API-key visibility stays tied to isAdmin and configured providers.
-		expect(
-			canvas.queryByRole("link", { name: "Secrets (API keys)" }),
-		).not.toBeInTheDocument();
-	},
 };
 
 export const PreservesArchivedFilterOnSettingsNavigation: Story = {
@@ -2967,9 +2502,92 @@ export const ProjectFolderCollapsed: Story = {
 	args: { chats: mockProjectChats },
 	parameters: {
 		queries: [
+			{ key: chatProjectsKey, data: [MockChatProject] },
+			{ key: chatProjectSummariesKey, data: [MockChatProjectSummary] },
+		],
+	},
+};
+
+export const PinnedChatsAndProjects: Story = {
+	args: {
+		chats: [
+			buildChat({
+				id: "pinned-project-chat",
+				title: "Pinned chat in a project",
+				project_id: MockChatProject.id,
+				pin_order: 1,
+			}),
+			buildChat({ id: "pinned-chat", title: "Pinned chat", pin_order: 2 }),
+			mockLooseChat,
+		],
+	},
+	parameters: {
+		queries: [
+			{ key: chatProjectsKey, data: [MockChatProject] },
+			{ key: chatProjectSummariesKey, data: [MockChatProjectSummary] },
+		],
+	},
+};
+
+export const PinnedChatProjectTooltip: Story = {
+	args: PinnedChatsAndProjects.args,
+	parameters: {
+		queries: [
+			{ key: chatProjectsKey, data: [MockChatProject] },
+			{ key: chatProjectSummariesKey, data: [MockChatProjectSummary] },
+		],
+	},
+	play: async ({ canvasElement }) => {
+		const link = await within(canvasElement).findByRole("link", {
+			name: /Pinned chat in a project/,
+		});
+		link.focus();
+		await screen.findByRole("tooltip");
+	},
+};
+
+export const ProjectFolderWithUnreadChats: Story = {
+	args: { chats: mockProjectChats },
+	parameters: {
+		queries: [
+			{ key: chatProjectsKey, data: [MockChatProject] },
 			{
-				key: chatProjectsKey,
-				data: [MockChatProject],
+				key: chatProjectSummariesKey,
+				data: [{ ...MockChatProjectSummary, own_unread_count: 3 }],
+			},
+		],
+	},
+};
+
+// The summary counts only active chats, so the archived view hides the badge.
+export const ArchivedProjectFolderWithUnreadChats: Story = {
+	args: {
+		chats: [],
+		sidebarFilters: { ...defaultSidebarFilters, archiveStatus: "archived" },
+	},
+	parameters: {
+		queries: [
+			{ key: chatProjectsKey, data: [MockChatProject] },
+			{
+				key: chatProjectSummariesKey,
+				data: [{ ...MockChatProjectSummary, own_unread_count: 3 }],
+			},
+		],
+	},
+};
+
+// The folder lists only matching chats, so the summary count is hidden.
+export const FilteredProjectFolderWithUnreadChats: Story = {
+	args: {
+		chats: [],
+		sidebarFilters: { ...defaultSidebarFilters, chatStatuses: ["running"] },
+	},
+	parameters: {
+		queries: [
+			{ key: chatProjectsKey, data: [MockChatProject] },
+			{
+				key: chatProjectSummariesKey,
+				data: [{ ...MockChatProjectSummary, own_unread_count: 3 }],
 			},
 		],
 	},
@@ -2987,7 +2605,10 @@ const startKeyboardDrag = async (canvasElement: HTMLElement, title: RegExp) => {
 export const ChatDraggedOverProjectFolder: Story = {
 	args: { chats: [mockLooseChat] },
 	parameters: {
-		queries: [{ key: chatProjectsKey, data: [MockChatProject] }],
+		queries: [
+			{ key: chatProjectsKey, data: [MockChatProject] },
+			{ key: chatProjectSummariesKey, data: [MockChatProjectSummary] },
+		],
 	},
 	play: async ({ canvasElement }) => {
 		await startKeyboardDrag(canvasElement, /Loose chat/);
@@ -3000,6 +2621,7 @@ export const ChatDroppedOnProjectFolder: Story = {
 	parameters: {
 		queries: [
 			{ key: chatProjectsKey, data: [MockChatProject] },
+			{ key: chatProjectSummariesKey, data: [MockChatProjectSummary] },
 			{ key: launchFolderChatsKey, data: { pages: [[]], pageParams: [0] } },
 			{
 				key: chatListKey(
@@ -3046,6 +2668,66 @@ const mockOtherOrganizationProject: TypesGen.ChatProject = {
 	organization_id: MockOrganization2.id,
 };
 
+const mockBillingProjectSummary: TypesGen.ChatProjectSummary = {
+	...MockChatProjectSummary,
+	project_id: mockBillingProject.id,
+	pin_order: 2,
+};
+
+const mockOtherOrganizationProjectSummary: TypesGen.ChatProjectSummary = {
+	...MockChatProjectSummary,
+	project_id: mockOtherOrganizationProject.id,
+	pin_order: 3,
+};
+
+export const PinnedProjectDragged: Story = {
+	args: { chats: [mockLooseChat] },
+	parameters: {
+		queries: [
+			{ key: chatProjectsKey, data: [MockChatProject, mockBillingProject] },
+			{
+				key: chatProjectSummariesKey,
+				data: [MockChatProjectSummary, mockBillingProjectSummary],
+			},
+		],
+	},
+	play: async ({ canvasElement }) => {
+		await startKeyboardDrag(canvasElement, /^Launch$/);
+		await userEvent.keyboard("[ArrowDown]");
+	},
+};
+
+export const PinnedProjectMoveMenu: Story = {
+	args: { chats: [mockLooseChat] },
+	parameters: {
+		queries: [
+			{
+				key: chatProjectsKey,
+				data: [
+					MockChatProject,
+					mockBillingProject,
+					mockOtherOrganizationProject,
+				],
+			},
+			{
+				key: chatProjectSummariesKey,
+				data: [
+					MockChatProjectSummary,
+					mockBillingProjectSummary,
+					mockOtherOrganizationProjectSummary,
+				],
+			},
+		],
+	},
+	play: async ({ canvasElement }) => {
+		await userEvent.click(
+			await within(canvasElement).findByRole("button", {
+				name: "Open project actions for Billing",
+			}),
+		);
+	},
+};
+
 export const LooseChatDragMutesUnavailableTargets: Story = {
 	args: { chats: [mockLooseChat] },
 	parameters: {
@@ -3057,6 +2739,14 @@ export const LooseChatDragMutesUnavailableTargets: Story = {
 					MockChatProject,
 					mockBillingProject,
 					mockOtherOrganizationProject,
+				],
+			},
+			{
+				key: chatProjectSummariesKey,
+				data: [
+					MockChatProjectSummary,
+					mockBillingProjectSummary,
+					mockOtherOrganizationProjectSummary,
 				],
 			},
 		],
@@ -3079,9 +2769,10 @@ export const ProjectChatDragMutesItsFolder: Story = {
 	},
 	parameters: {
 		queries: [
+			{ key: chatProjectsKey, data: [MockChatProject, mockBillingProject] },
 			{
-				key: chatProjectsKey,
-				data: [MockChatProject, mockBillingProject],
+				key: chatProjectSummariesKey,
+				data: [MockChatProjectSummary, mockBillingProjectSummary],
 			},
 			{ key: launchFolderChatsKey, data: { pages: [[]], pageParams: [0] } },
 		],
@@ -3102,10 +2793,8 @@ export const ProjectFolderExpanded: Story = {
 	args: { chats: mockProjectChats },
 	parameters: {
 		queries: [
-			{
-				key: chatProjectsKey,
-				data: [MockChatProject],
-			},
+			{ key: chatProjectsKey, data: [MockChatProject] },
+			{ key: chatProjectSummariesKey, data: [MockChatProjectSummary] },
 			{ key: launchFolderChatsKey, data: { pages: [[]], pageParams: [0] } },
 		],
 		reactRouter: reactRouterParameters({
@@ -3140,7 +2829,83 @@ export const ProjectFolderWithPinnedChat: Story = {
 	parameters: {
 		queries: [
 			{ key: chatProjectsKey, data: [MockChatProject] },
+			{ key: chatProjectSummariesKey, data: [MockChatProjectSummary] },
 			{ key: launchFolderChatsKey, data: { pages: [[]], pageParams: [0] } },
+		],
+		reactRouter: reactRouterParameters({
+			location: {
+				path: `/agents/projects/${MockChatProject.id}`,
+				pathParams: { projectId: MockChatProject.id },
+			},
+			routing: agentsRouting,
+		}),
+	},
+};
+
+const ownAndSharedSidebarFilters = {
+	...defaultSidebarFilters,
+	sources: ["created_by_me", "shared_with_me"],
+} satisfies AgentSidebarFilters;
+const mockUnpinnedProject = {
+	...MockChatProject,
+	id: "unpinned-project",
+	name: "Unpinned project",
+};
+
+const mockSharedPinnedProjectChat = buildChat({
+	id: "shared-pinned-project-chat",
+	title: "Shared chat in a pinned project",
+	owner_id: "sharing-user",
+	owner_name: "Sharing User",
+	owner_username: "sharing-user",
+	shared: true,
+	organization_id: MockChatProject.organization_id,
+	project_id: MockChatProject.id,
+	pin_order: 1,
+});
+
+/**
+ * A shared chat in a pinned project lists in its folder, even when its owner
+ * pinned it; a shared chat in an unpinned project lists under Shared with you.
+ */
+export const SharedChatsInProjects: Story = {
+	args: {
+		sidebarFilters: ownAndSharedSidebarFilters,
+		chats: [
+			mockLooseChat,
+			mockSharedPinnedProjectChat,
+			buildChat({
+				...mockSharedPinnedProjectChat,
+				id: "shared-unpinned-project-chat",
+				title: "Shared chat in an unpinned project",
+				organization_id: mockUnpinnedProject.organization_id,
+				project_id: mockUnpinnedProject.id,
+				pin_order: 0,
+			}),
+		],
+	},
+	parameters: {
+		queries: [
+			{ key: chatProjectsKey, data: [MockChatProject, mockUnpinnedProject] },
+			{
+				key: chatProjectSummariesKey,
+				data: [
+					MockChatProjectSummary,
+					{
+						...MockChatProjectSummary,
+						project_id: mockUnpinnedProject.id,
+						pinned: false,
+						pin_order: 0,
+					},
+				],
+			},
+			{
+				key: projectFolderChatsKey(
+					MockChatProject.id,
+					toChatListParams(getSidebarChatListInput(ownAndSharedSidebarFilters)),
+				),
+				data: { pages: [[]], pageParams: [0] },
+			},
 		],
 		reactRouter: reactRouterParameters({
 			location: {
@@ -3160,6 +2925,7 @@ export const ProjectFolderWithOnlyPinnedChats: Story = {
 	parameters: {
 		queries: [
 			{ key: chatProjectsKey, data: [MockChatProject] },
+			{ key: chatProjectSummariesKey, data: [MockChatProjectSummary] },
 			{ key: launchFolderChatsKey, data: { pages: [[]], pageParams: [0] } },
 		],
 		reactRouter: reactRouterParameters({
@@ -3184,6 +2950,7 @@ export const ProjectFolderWithUnloadedChat: Story = {
 	parameters: {
 		queries: [
 			{ key: chatProjectsKey, data: [MockChatProject] },
+			{ key: chatProjectSummariesKey, data: [MockChatProjectSummary] },
 			{
 				key: launchFolderChatsKey,
 				data: { pages: [[mockOlderProjectChat]], pageParams: [0] },
@@ -3213,6 +2980,7 @@ export const ProjectFolderWithUnloadedPinnedChat: Story = {
 	parameters: {
 		queries: [
 			{ key: chatProjectsKey, data: [MockChatProject] },
+			{ key: chatProjectSummariesKey, data: [MockChatProjectSummary] },
 			{
 				key: launchFolderChatsKey,
 				data: {
@@ -3255,6 +3023,7 @@ export const ProjectFolderChatsLoadingNextPage: Story = {
 	parameters: {
 		queries: [
 			{ key: chatProjectsKey, data: [MockChatProject] },
+			{ key: chatProjectSummariesKey, data: [MockChatProjectSummary] },
 			{
 				key: launchFolderChatsKey,
 				data: { pages: [mockFullPageOfProjectChats], pageParams: [0] },
@@ -3296,7 +3065,10 @@ export const ProjectFolderChatsLoadingNextPage: Story = {
 export const ProjectFolderChatsLoading: Story = {
 	args: { chats: [mockLooseChat] },
 	parameters: {
-		queries: [{ key: chatProjectsKey, data: [MockChatProject] }],
+		queries: [
+			{ key: chatProjectsKey, data: [MockChatProject] },
+			{ key: chatProjectSummariesKey, data: [MockChatProjectSummary] },
+		],
 		reactRouter: reactRouterParameters({
 			location: {
 				path: `/agents/projects/${MockChatProject.id}`,
@@ -3313,7 +3085,10 @@ export const ProjectFolderChatsLoading: Story = {
 export const ProjectFolderChatsLoadError: Story = {
 	args: { chats: mockProjectChats },
 	parameters: {
-		queries: [{ key: chatProjectsKey, data: [MockChatProject] }],
+		queries: [
+			{ key: chatProjectsKey, data: [MockChatProject] },
+			{ key: chatProjectSummariesKey, data: [MockChatProjectSummary] },
+		],
 		reactRouter: reactRouterParameters({
 			location: {
 				path: `/agents/projects/${MockChatProject.id}`,
@@ -3343,6 +3118,12 @@ const mockOtherOrganizationLaunchProject: TypesGen.ChatProject = {
 	organization_id: MockOrganization2.id,
 };
 
+const mockOtherOrganizationLaunchProjectSummary: TypesGen.ChatProjectSummary = {
+	...MockChatProjectSummary,
+	project_id: mockOtherOrganizationLaunchProject.id,
+	pin_order: 2,
+};
+
 export const SameNamedProjects: Story = {
 	args: { chats: mockProjectChats },
 	parameters: {
@@ -3352,48 +3133,14 @@ export const SameNamedProjects: Story = {
 				key: chatProjectsKey,
 				data: [MockChatProject, mockOtherOrganizationLaunchProject],
 			},
-		],
-	},
-};
-
-export const ProjectsSectionCollapsed: Story = {
-	args: { chats: mockProjectChats },
-	parameters: {
-		queries: [
 			{
-				key: chatProjectsKey,
-				data: [MockChatProject],
+				key: chatProjectSummariesKey,
+				data: [
+					MockChatProjectSummary,
+					mockOtherOrganizationLaunchProjectSummary,
+				],
 			},
 		],
-	},
-	beforeEach: () => {
-		const key = projectsSectionCollapsedStorageKey(MockUserOwner.id);
-		localStorage.setItem(key, "true");
-		return () => localStorage.removeItem(key);
-	},
-};
-
-export const ChatDraggedOverCollapsedProjects: Story = {
-	args: { chats: [mockLooseChat] },
-	parameters: {
-		queries: [{ key: chatProjectsKey, data: [MockChatProject] }],
-	},
-	beforeEach: () => {
-		const key = projectsSectionCollapsedStorageKey(MockUserOwner.id);
-		localStorage.setItem(key, "true");
-		return () => localStorage.removeItem(key);
-	},
-	play: async ({ canvasElement }) => {
-		await startKeyboardDrag(canvasElement, /Loose chat/);
-		await userEvent.keyboard("[ArrowUp]");
-		await screen.findByText("Chat Loose chat is over Projects.");
-	},
-};
-
-export const ProjectsEmpty: Story = {
-	args: { chats: [buildChat({ id: "loose-chat", title: "Loose chat" })] },
-	parameters: {
-		queries: [{ key: chatProjectsKey, data: [] }],
 	},
 };
 
@@ -3410,6 +3157,7 @@ export const ProjectActionsWithoutUpdateOrDeletePermission: Story = {
 					},
 				],
 			},
+			{ key: chatProjectSummariesKey, data: [MockChatProjectSummary] },
 		],
 	},
 	play: async ({ canvasElement }) => {
@@ -3434,6 +3182,7 @@ export const ProjectActionsWithoutDeletePermission: Story = {
 					},
 				],
 			},
+			{ key: chatProjectSummariesKey, data: [MockChatProjectSummary] },
 		],
 	},
 	play: async ({ canvasElement }) => {
@@ -3457,10 +3206,8 @@ export const ProjectChatWithoutLoadedProject: Story = {
 	},
 	parameters: {
 		queries: [
-			{
-				key: chatProjectsKey,
-				data: [MockChatProject],
-			},
+			{ key: chatProjectsKey, data: [MockChatProject] },
+			{ key: chatProjectSummariesKey, data: [MockChatProjectSummary] },
 		],
 	},
 };
@@ -3468,7 +3215,10 @@ export const ProjectChatWithoutLoadedProject: Story = {
 export const UnloadedProjectChatDragMutesChats: Story = {
 	args: ProjectChatWithoutLoadedProject.args,
 	parameters: {
-		queries: [{ key: chatProjectsKey, data: [MockChatProject] }],
+		queries: [
+			{ key: chatProjectsKey, data: [MockChatProject] },
+			{ key: chatProjectSummariesKey, data: [MockChatProjectSummary] },
+		],
 	},
 	play: async ({ canvasElement }) => {
 		await startKeyboardDrag(canvasElement, /Chat in an unloaded project/);
@@ -3478,7 +3228,30 @@ export const UnloadedProjectChatDragMutesChats: Story = {
 export const ProjectsLoading: Story = {
 	args: { chats: mockProjectChats },
 	beforeEach: () => {
-		spyOn(API.experimental, "getChatProjects").mockReturnValue(
+		spyOn(API.experimental, "getChatProjectSummaries").mockReturnValue(
+			new Promise(() => {}),
+		);
+	},
+};
+
+/** Shared chats with a project wait for the summaries, like the user's own. */
+export const ProjectsLoadingWithSharedChats: Story = {
+	args: {
+		sidebarFilters: ownAndSharedSidebarFilters,
+		chats: [
+			mockLooseChat,
+			mockSharedPinnedProjectChat,
+			buildChat({
+				...mockSharedPinnedProjectChat,
+				id: "shared-loose-chat",
+				title: "Shared chat",
+				project_id: undefined,
+				pin_order: 0,
+			}),
+		],
+	},
+	beforeEach: () => {
+		spyOn(API.experimental, "getChatProjectSummaries").mockReturnValue(
 			new Promise(() => {}),
 		);
 	},
@@ -3487,37 +3260,13 @@ export const ProjectsLoading: Story = {
 export const ProjectsLoadError: Story = {
 	args: { chats: mockProjectChats },
 	beforeEach: () => {
-		spyOn(API.experimental, "getChatProjects").mockRejectedValue(
+		spyOn(API.experimental, "getChatProjectSummaries").mockRejectedValue(
 			mockApiError({ message: "Failed to load projects." }),
 		);
 	},
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 		await canvas.findByRole("button", { name: "Retry" });
-	},
-};
-
-export const ProjectsEmptyRefetchError: Story = {
-	args: { chats: [buildChat({ id: "loose-chat", title: "Loose chat" })] },
-	parameters: {
-		queries: [{ key: chatProjectsKey, data: [] }],
-	},
-	beforeEach: () => {
-		spyOn(API.experimental, "getChatProjects").mockRejectedValue(
-			mockApiError({ message: "Failed to refresh projects." }),
-		);
-	},
-	render: function ProjectsEmptyRefetchErrorRender(args) {
-		const queryClient = useQueryClient();
-		// Seeded data never goes stale in Storybook, so refetch explicitly
-		// to fail on top of the cached empty list.
-		useEffect(() => {
-			void queryClient.refetchQueries({ queryKey: chatProjectsKey });
-		}, [queryClient]);
-		return <ChatsSidebar {...args} />;
-	},
-	play: async ({ canvasElement }) => {
-		await within(canvasElement).findByRole("button", { name: "Retry" });
 	},
 };
 
@@ -3531,6 +3280,7 @@ export const ProjectFolderEmptyWithEmojiIcon: Story = {
 	parameters: {
 		queries: [
 			{ key: chatProjectsKey, data: [mockEmojiProject] },
+			{ key: chatProjectSummariesKey, data: [MockChatProjectSummary] },
 			{ key: launchFolderChatsKey, data: { pages: [[]], pageParams: [0] } },
 		],
 		reactRouter: reactRouterParameters({

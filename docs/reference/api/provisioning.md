@@ -18,21 +18,25 @@ curl -X GET http://coder-server:8080/api/v2/organizations/{organization}/provisi
 
 `GET /api/v2/organizations/{organization}/provisionerdaemons`
 
+Returns the provisioner daemons in an organization, including each daemon's status and its current and previous provisioner job.
+Use the `ids`, `status`, and `tags` query parameters to narrow the list.
+Requires permission to read provisioner jobs in the organization, and returns `404` without it.
+
 ### Parameters
 
-| Name           | In    | Type          | Required | Description                                                                          |
-|----------------|-------|---------------|----------|--------------------------------------------------------------------------------------|
-| `organization` | path  | string(uuid)  | true     | Organization ID                                                                      |
-| `limit`        | query | integer       | false    | Page limit                                                                           |
-| `ids`          | query | array[string] | false    | Filter results by provisioner daemon IDs (UUIDs)                                     |
-| `status`       | query | string        | false    | Filter results by status                                                             |
-| `tags`         | query | string        | false    | Provisioner tags to filter by (JSON of the form `{'tag1':'value1','tag2':'value2'}`) |
+| Name           | In    | Type          | Required | Description                                                                            |
+|----------------|-------|---------------|----------|----------------------------------------------------------------------------------------|
+| `organization` | path  | string        | true     | Organization ID, name, or `default` for the default organization.                      |
+| `limit`        | query | integer       | false    | Maximum number of results to return. The default is `50`, and `0` returns all results. |
+| `ids`          | query | array[string] | false    | Filter results by provisioner daemon IDs (UUIDs)                                       |
+| `status`       | query | array[string] | false    | Filter results by status                                                               |
+| `tags`         | query | string        | false    | Provisioner tags to filter by (JSON of the form `{'tag1':'value1','tag2':'value2'}`)   |
 
 #### Enumerated Values
 
-| Parameter | Value(s)                                                                        |
-|-----------|---------------------------------------------------------------------------------|
-| `status`  | `canceled`, `canceling`, `failed`, `pending`, `running`, `succeeded`, `unknown` |
+| Parameter | Value(s)                  |
+|-----------|---------------------------|
+| `status`  | `busy`, `idle`, `offline` |
 
 ### Example responses
 
@@ -112,8 +116,8 @@ Status Code **200**
 
 #### Enumerated Values
 
-| Property | Value(s)                                                                                        |
-|----------|-------------------------------------------------------------------------------------------------|
-| `status` | `busy`, `canceled`, `canceling`, `failed`, `idle`, `offline`, `pending`, `running`, `succeeded` |
+| Property | Value(s)                                                                                                   |
+|----------|------------------------------------------------------------------------------------------------------------|
+| `status` | `busy`, `canceled`, `canceling`, `failed`, `idle`, `offline`, `pending`, `running`, `succeeded`, `unknown` |
 
 To perform this operation, you must be authenticated. [Learn more](authentication.md).

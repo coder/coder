@@ -1,11 +1,13 @@
 ---
 title: Monitor Agent Relay
+description: Trace sessions and failures with Agent Relay logs and Prometheus metrics.
 ---
 
 > [!NOTE]
-> Agent Relay is in [beta](../../reference/feature-stages.md#beta) and requires a Premium license.
+> Agent Relay requires a Premium license.
 > To try it, [request a Premium trial](https://coder.com/trial).
-> Metric names, labels, and log fields can change between beta releases.
+> Agent Relay doesn't rename or remove metrics, or change their types, labels, histogram buckets, or meanings, without calling out the change in its release notes.
+> Log messages and fields can change between releases, so review your log searches and alerts when you upgrade.
 
 This page is for operators who run Agent Relay and need to answer how many sessions ran, who ran them, and which failed and why.
 Use Agent Relay's logs and Prometheus metrics, ingested into your own observability stack:
@@ -39,7 +41,7 @@ When you parse logs, skip lines that aren't JSON instead of failing on them, as 
 Each JSON log line has `ts`, `level`, `msg`, and a `fields` object.
 The correlation fields are inside `fields`, so a log query reads them as `fields.session_id`, for example.
 
-These fields mean the same thing for both providers, so one query works across Claude Code and Cursor:
+These fields mean the same thing for both providers, so one query works across Claude Code and Grok Build:
 
 | Field            | Meaning                                    | Available                                        |
 |------------------|--------------------------------------------|--------------------------------------------------|
@@ -56,7 +58,7 @@ For Claude Code, some log lines carry the session ID only as `session_uuid`, suc
 To trace a Claude Code session, match both `session_id` and `session_uuid`.
 
 For Claude Code, `client_platform` records where the session started: `web_claude_ai`, `desktop_app`, `ios`, `android`, `claude_code_cli`, `claude_in_slack`, or `unknown`.
-Cursor doesn't report a client platform.
+Grok Build doesn't report a client platform.
 
 To trace a session, start with `provider`, `pool`, and `session_id`.
 After Agent Relay creates the workspace, use `workspace_id` to find the matching build in Coder and the workspace's entry in the [audit log](../../admin/security/audit-logs.md).
@@ -105,34 +107,45 @@ Shared dispatcher, reaper, and pool health metrics also carry a `provider` label
 
 ### Shared metrics
 
-| Metric                                                    | What it tells you                                                                                                                                            |
-|-----------------------------------------------------------|--------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `agent_relay_dispatcher_dispatches_total{result}`         | Dispatch outcomes: `created`, `rebuilt`, `skipped_serving`, `skipped_deleting`, `expired`, or `failed`.                                                      |
-| `agent_relay_dispatcher_claim_to_workspace_built_seconds` | Time from claim to a successful build. Compare it with the pool's build budget or deadline.                                                                  |
-| `agent_relay_reaper_workspaces{status}`                   | Workspaces by worker status, updated each sweep. Active sessions are `working` plus `serving`.                                                               |
-| `agent_relay_reaper_verdicts_total{verdict}`              | Reaper decisions, such as `keep`, `delete`, `failed`, and `stuck`. `stuck` means three delete builds failed in a row and the workspace needs manual cleanup. |
-| `agent_relay_pool_healthy`                                | `1` if the pool's last verification passed, `0` if it failed or hasn't run yet.                                                                              |
+| Metric                                                    | What it tells you                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+|-----------------------------------------------------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `agent_relay_dispatcher_dispatches_total{result}`         | Dispatch outcomes: `created`, `rebuilt`, `skipped_serving`, `skipped_deleting`, `expired`, or `failed`.                                                                                                                                                                                                                                                                                                                                                             |
+| `agent_relay_dispatcher_foreign_workspaces_ignored_total` | Workspaces that carry a session's ID but have a different owner, organization, or template, which Agent Relay ignored. Agent Relay's search already filters on all three, so this stays at `0` unless Coder returns a workspace outside the search. The series exists at `0` from startup.                                                                                                                                                                          |
+| `agent_relay_dispatcher_claim_to_workspace_built_seconds` | Time from claim to a successful build. Compare it with the pool's build budget or deadline.                                                                                                                                                                                                                                                                                                                                                                         |
+| `agent_relay_reaper_workspaces{status}`                   | Workspaces by worker status, updated each sweep. Active sessions are `working` plus `serving`.                                                                                                                                                                                                                                                                                                                                                                      |
+| `agent_relay_reaper_verdicts_total{verdict}`              | Reaper decisions: `keep`, `delete`, `failed`, `stuck`, and `delayed`. `stuck` means three delete builds failed in a row and the workspace needs manual cleanup. `delayed` means the reaper decided on `delete` or `failed` and is waiting for the workspace's [reap delay](../configuration.md#--reap-delay) to pass. It counts once per sweep while the reaper waits, not once per workspace. When the delay passes, the workspace counts as `delete` or `failed`. |
+| `agent_relay_pool_healthy`                                | `1` if the pool's last verification passed, `0` if it failed or hasn't run yet.                                                                                                                                                                                                                                                                                                                                                                                     |
+| `agent_relay_reaper_sweeps_total`                         | Completed reaper sweeps per pool.                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| `agent_relay_reaper_sweep_seconds`                        | Histogram of how long one pool's sweep takes.                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| `agent_relay_reaper_claim_to_runner_up_seconds`           | Histogram of the time from the workspace build starting to the first sweep that sees a live runner. Quantized to the sweep interval.                                                                                                                                                                                                                                                                                                                                |
+| `agent_relay_reaper_claim_to_agent_ready_seconds`         | Histogram of the time from the workspace build starting to the first sweep that sees the workspace agent ready, after its startup scripts finish. Quantized to the sweep interval. A runner that's up before the agent is ready started while startup scripts were still running.                                                                                                                                                                                   |
 
 ### Claude Code metrics
 
-| Metric                                                                        | What it tells you                                                                                                                    |
-|-------------------------------------------------------------------------------|--------------------------------------------------------------------------------------------------------------------------------------|
-| `agent_relay_claude_code_work_orders_claimed_total`                           | Work orders Agent Relay claimed from Anthropic. If it stays flat while developers start sessions, sessions aren't reaching the pool. |
-| `agent_relay_claude_code_work_orders_rejected_total{reason, client_platform}` | Work orders Agent Relay rejected, by reason and origin.                                                                              |
+| Metric                                                                             | What it tells you                                                                                                                                                                                                     |
+|------------------------------------------------------------------------------------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `agent_relay_claude_code_work_orders_claimed_total{client_platform, spawn_reason}` | Work orders Agent Relay claimed from Anthropic, by origin and by why Anthropic offered them: `session_created` or `runner_lost`. If it stays flat while developers start sessions, sessions aren't reaching the pool. |
+| `agent_relay_claude_code_work_orders_rejected_total{reason, client_platform}`      | Work orders Agent Relay rejected, by reason and origin.                                                                                                                                                               |
+| `agent_relay_claude_code_polls_total{outcome}`                                     | Polls to Anthropic for new sessions, by outcome: `ok` or `error`. An empty poll counts as `ok`.                                                                                                                       |
+| `agent_relay_claude_code_last_poll_timestamp_seconds`                              | Unix time of the pool's most recent poll. A value that stops advancing means the pool stopped polling.                                                                                                                |
+| `agent_relay_claude_code_nacks_total{retryable, applied}`                          | Sessions Agent Relay handed back to Anthropic. `applied` is `true` or `false` for whether Anthropic accepted the nack, or `error` when the call itself failed.                                                        |
+| `agent_relay_claude_code_pool_sessions{state}`                                     | Anthropic's count of the pool's `active` and `pending` sessions, from the latest poll.                                                                                                                                |
+| `agent_relay_claude_code_issued_to_claimed_seconds`                                | Histogram of the time from Anthropic issuing a work order to Agent Relay claiming it.                                                                                                                                 |
+| `agent_relay_claude_code_queue_wait_seconds{client_platform}`                      | Histogram of the time from Anthropic queueing a session for a runner to Agent Relay claiming it.                                                                                                                      |
 
-### Cursor metrics
+### Grok Build metrics
 
-| Metric                                                     | What it tells you                                                                                                                             |
-|------------------------------------------------------------|-----------------------------------------------------------------------------------------------------------------------------------------------|
-| `agent_relay_cursor_pending_requests`                      | Requests waiting in the pool's queue. A sustained rise means requests aren't being claimed.                                                   |
-| `agent_relay_cursor_claims_total`                          | Requests Agent Relay claimed from Cursor.                                                                                                     |
-| `agent_relay_cursor_skips_total{reason}`                   | Requests left unclaimed: `throttle`, or `degraded` when the pool's template failed validation.                                                |
-| `agent_relay_cursor_claim_fails_total{retryable, applied}` | Claims that Agent Relay failed in Cursor. `applied="error"` means the call itself failed, so the chat waits until Cursor expires the request. |
-| `agent_relay_cursor_requests_rejected_total{reason}`       | Requests that no active Coder user can own: `no_email`, `no_match`, `inactive`, or `dormant`.                                                 |
-| `agent_relay_cursor_stream_reconnects_total`               | Reconnects of the event stream to Cursor. A steady climb usually points to a proxy or network problem.                                        |
+| Metric                                                     | What it tells you                                                                                                                                     |
+|------------------------------------------------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `agent_relay_cursor_pending_requests`                      | Requests waiting in the pool's queue. A sustained rise means requests aren't being claimed.                                                           |
+| `agent_relay_cursor_claims_total`                          | Requests Agent Relay claimed from Grok Build.                                                                                                         |
+| `agent_relay_cursor_skips_total{reason}`                   | Requests left unclaimed: `throttle`, or `degraded` when the pool's template failed validation.                                                        |
+| `agent_relay_cursor_claim_fails_total{retryable, applied}` | Claims that Agent Relay failed in Grok Build. `applied="error"` means the call itself failed, so the chat waits until Grok Build expires the request. |
+| `agent_relay_cursor_requests_rejected_total{reason}`       | Requests that no active Coder user can own: `no_email`, `no_match`, `inactive`, or `dormant`.                                                         |
+| `agent_relay_cursor_stream_reconnects_total`               | Reconnects of the event stream to Grok Build. A steady climb usually points to a proxy or network problem.                                            |
 
-Agent Relay doesn't expose a metric for successful Cursor polls yet.
-Use `agent_relay_cursor_pending_requests` and `agent_relay_cursor_stream_reconnects_total` to confirm that a Cursor pool is live.
+Agent Relay doesn't expose a metric for successful Grok Build polls yet.
+Use `agent_relay_cursor_pending_requests` and `agent_relay_cursor_stream_reconnects_total` to confirm that a Grok Build pool is live.
 
 ### Suggested alerts
 
@@ -140,6 +153,8 @@ Use `agent_relay_cursor_pending_requests` and `agent_relay_cursor_stream_reconne
   A Claude Code pool that stops because Anthropic rejected its environment key stays down until Agent Relay restarts.
 - Any increase in `agent_relay_dispatcher_dispatches_total{result="failed"}`.
 - Any increase in `agent_relay_reaper_verdicts_total{verdict="stuck"}`, which leaves a workspace for you to clean up.
+- Any increase in `agent_relay_dispatcher_foreign_workspaces_ignored_total`, such as `increase(agent_relay_dispatcher_foreign_workspaces_ignored_total[5m]) > 0`.
+  It means Coder returned a workspace outside Agent Relay's search, not that someone copied a session's ID, which this alert doesn't detect.
 - Any increase in `agent_relay_cursor_claim_fails_total{applied="error"}`, which leaves chats waiting.
 - A sustained rise in rejected requests, which usually means developer emails don't match Coder accounts.
 - `agent_relay_cursor_pending_requests` above zero for longer than the pool's `dispatch_deadline`.

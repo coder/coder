@@ -32,7 +32,6 @@ import (
 // - Chdir
 // - Setenv
 // - Skip, SkipNow, Skipf, Skipped
-// - TempDir
 //
 // Cleanup functions will be executed after each attempt.
 func RunRetry(t *testing.T, count int, fn func(t testing.TB)) {
@@ -232,9 +231,10 @@ func (*fakeT) Skipped() bool {
 	panic("t.Skipped is not implemented in testutil.RunRetry closures")
 }
 
-// TempDir implements testing.TB.
-func (*fakeT) TempDir() string {
-	panic("t.TempDir is not implemented in testutil.RunRetry closures")
+// TempDir implements testing.TB by delegating to the outer *testing.T.
+func (t *fakeT) TempDir() string {
+	t.Helper()
+	return t.T.TempDir()
 }
 
 // private is proxied to the original *testing.T. It cannot be implemented by

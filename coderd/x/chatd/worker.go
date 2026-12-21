@@ -2,7 +2,6 @@ package chatd
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"sync"
 
@@ -23,6 +22,7 @@ type chatWorker struct {
 	started     bool
 	ctx         context.Context
 	cancel      context.CancelFunc
+	stopAcquire context.CancelFunc
 	manager     *runnerManager
 	unsubscribe func()
 	wakeCh      chan struct{}
@@ -77,26 +77,51 @@ func (w *chatWorker) Start(ctx context.Context) error {
 		return xerrors.Errorf("subscribe ownership hints: %w", err)
 	}
 
+	acquisitionCtx, stopAcquire := context.WithCancel(workerCtx)
+
 	w.started = true
 	w.ctx = workerCtx
 	w.cancel = cancel
+	w.stopAcquire = stopAcquire
 	w.manager = manager
 	w.unsubscribe = unsubscribe
 	w.wakeCh = wakeCh
 
 	manager.start()
-	w.wg.Go(func() {
-		w.acquisitionLoop(workerCtx, workerID, manager, wakeCh)
+	// Share one initial read instead of opening separate connections for
+	// acquisition, archival and automations on an empty deployment. Only
+	// the startup passes use this snapshot; subsequent wakes and ticks
+	// always check for work. On error, run all the usual startup passes.
+	startup := sync.OnceValue(func() database.GetChatWorkerStartupStateRow {
+		state, err := w.opts.Store.GetChatWorkerStartupState(workerCtx)
+		if workerCtx.Err() != nil {
+			return database.GetChatWorkerStartupStateRow{}
+		}
+		if err != nil {
+			return database.GetChatWorkerStartupStateRow{HasChats: true, HasAutomations: true}
+		}
+		return state
 	})
 	w.wg.Go(func() {
-		w.archiveLoop(workerCtx)
+		// Ownership hints received during the read are already queued.
+		if startup().HasChats {
+			wake(wakeCh)
+		}
+		w.acquisitionLoop(acquisitionCtx, workerID, manager, wakeCh)
 	})
+	w.wg.Go(func() {
+		w.archiveLoop(workerCtx, startup())
+	})
+	if w.server.automationsEnabled != nil {
+		w.wg.Go(func() {
+			w.automationLoop(workerCtx, startup())
+		})
+	}
 	if w.opts.CapacityMetrics != nil {
 		w.wg.Go(func() {
 			w.capacityMetricsLoop(workerCtx)
 		})
 	}
-	wake(wakeCh)
 	return nil
 }
 
@@ -107,6 +132,17 @@ func (w *chatWorker) Wake() {
 	w.mu.Unlock()
 	if wakeCh != nil {
 		wake(wakeCh)
+	}
+}
+
+// StopAcquisition stops the worker from acquiring more chats. The runners of
+// the chats it owns keep running until Close.
+func (w *chatWorker) StopAcquisition() {
+	w.mu.Lock()
+	stopAcquire := w.stopAcquire
+	w.mu.Unlock()
+	if stopAcquire != nil {
+		stopAcquire()
 	}
 }
 
@@ -122,6 +158,7 @@ func (w *chatWorker) Close() error {
 	manager := w.manager
 	w.started = false
 	w.cancel = nil
+	w.stopAcquire = nil
 	w.unsubscribe = nil
 	w.manager = nil
 	w.wakeCh = nil
@@ -241,19 +278,9 @@ func (w *chatWorker) acquireCandidate(
 	runnerID := uuid.New()
 	var takenOver bool
 	machine := chatstate.NewChatMachine(w.opts.Store, w.opts.Pubsub, chatID)
-	err := machine.Update(ctx, func(tx *chatstate.Tx, store database.Store) error {
-		chat, err := store.GetChatByID(ctx, chatID)
-		if errors.Is(err, sql.ErrNoRows) {
-			return errSkipAcquire
-		}
-		if err != nil {
-			return xerrors.Errorf("load chat: %w", err)
-		}
-		queue, err := chatstate.LoadQueueState(ctx, store, chatID)
-		if err != nil {
-			return xerrors.Errorf("load queue state: %w", err)
-		}
-		if !chatstate.ClassifyExecutionState(chat, queue, true).IsRunnable() || chat.Archived {
+	_, err := machine.Update(ctx, func(tx *chatstate.Tx, store database.Store, snapshot *chatstate.ChatSnapshot) error {
+		chat, state := snapshot.Chat, snapshot.State()
+		if !state.IsRunnable() || chat.Archived {
 			return errSkipAcquire
 		}
 		if chat.WorkerID.Valid && chat.RunnerID.Valid {
@@ -291,7 +318,7 @@ func (w *chatWorker) acquireCandidate(
 				return errSkipAcquire
 			}
 		}
-		_, err = tx.Acquire(chatstate.AcquireInput{WorkerID: workerID, RunnerID: runnerID})
+		_, err = tx.Acquire(chatstate.AcquireInput{Snapshot: snapshot, WorkerID: workerID, RunnerID: runnerID})
 		return err
 	})
 	if errors.Is(err, errCapacityRefused) {
@@ -338,18 +365,12 @@ func (w *chatWorker) abandonAcquiredChat(ctx context.Context, workerID uuid.UUID
 	cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), shutdownCleanupTimeout)
 	defer cancel()
 	machine := chatstate.NewChatMachine(w.opts.Store, w.opts.Pubsub, chatID)
-	err := machine.Update(cleanupCtx, func(tx *chatstate.Tx, store database.Store) error {
-		chat, err := store.GetChatByID(cleanupCtx, chatID)
-		if errors.Is(err, sql.ErrNoRows) {
-			return errSkipAcquire
-		}
-		if err != nil {
-			return xerrors.Errorf("load chat: %w", err)
-		}
+	_, err := machine.Update(cleanupCtx, func(tx *chatstate.Tx, _ database.Store, snapshot *chatstate.ChatSnapshot) error {
+		chat := snapshot.Chat
 		if !chat.WorkerID.Valid || chat.WorkerID.UUID != workerID || !chat.RunnerID.Valid || chat.RunnerID.UUID != runnerID {
 			return errSkipAcquire
 		}
-		_, err = tx.Abandon(chatstate.AbandonInput{})
+		_, err := tx.Abandon(chatstate.AbandonInput{Snapshot: snapshot})
 		return err
 	})
 	if errors.Is(err, errSkipAcquire) || errors.Is(err, chatstate.ErrChatNotFound) {

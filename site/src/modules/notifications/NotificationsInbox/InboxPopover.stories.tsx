@@ -78,24 +78,6 @@ export const OnRetry: Story = {
 	},
 };
 
-export const OnMarkAllAsRead: Story = {
-	args: {
-		defaultOpen: true,
-		unreadCount: 2,
-		notifications: MockNotifications.slice(0, 3),
-		onMarkAllAsRead: fn(),
-	},
-	play: async ({ canvasElement, args }) => {
-		const body = within(canvasElement.ownerDocument.body);
-		const markButton = body.getByRole("button", { name: /mark all as read/i });
-		await userEvent.click(markButton);
-		await expect(args.onMarkAllAsRead).toHaveBeenCalledTimes(1);
-	},
-	parameters: {
-		pixel: { exclude: true },
-	},
-};
-
 export const OnMarkNotificationAsRead: Story = {
 	args: {
 		unreadCount: 2,
@@ -120,5 +102,23 @@ export const OnMarkNotificationAsRead: Story = {
 	},
 	parameters: {
 		pixel: { exclude: true },
+	},
+};
+
+export const ShiftTabWrapsFocusIntoView: Story = {
+	args: {
+		unreadCount: 2,
+		// Enough notifications to overflow the popover, so the wrapped-to
+		// "Load more" button starts out of view.
+		notifications: Array.from({ length: 12 }, (_, i) => ({
+			...MockNotifications[i % MockNotifications.length],
+			id: `${i}`,
+		})),
+		hasMoreNotifications: true,
+	},
+	play: async ({ canvasElement }) => {
+		const body = within(canvasElement.ownerDocument.body);
+		body.getByRole("button", { name: "Mark all as read" }).focus();
+		await userEvent.tab({ shift: true });
 	},
 };

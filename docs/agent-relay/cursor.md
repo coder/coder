@@ -1,57 +1,59 @@
 ---
-title: Agent Relay for Cursor
+title: Agent Relay for Grok Build
+description: Run Grok Build's cloud agent sessions inside self-hosted Coder workspaces with Agent Relay.
 ---
 
 > [!NOTE]
-> Agent Relay for Cursor is in [beta](../reference/feature-stages.md#beta) and requires a Premium license.
+> Agent Relay for Grok Build requires a Premium license.
 > To try it, [request a Premium trial](https://coder.com/trial).
 
-[Agent Relay](./index.md) connects [Cursor Cloud Agents](https://cursor.com/cloud) to self-hosted Coder workspaces.
-Cursor calls this self-hosted worker model [self-hosted machines](https://cursor.com/docs/cloud-agent/self-hosted).
-Developers keep using the Cursor client and cloud agent workflow they already know.
-The agent's tool calls run inside a Coder workspace on infrastructure you control instead of a Cursor-managed environment.
+[Agent Relay](./index.md) connects [Grok Build Cloud Agents](https://cursor.com/cloud) to self-hosted Coder workspaces.
+Grok Build was formerly called Cursor.
+Grok Build calls this self-hosted worker model [self-hosted machines](https://docs.grok.com/build/agents-window/cloud-agent/self-hosted).
+Developers keep using the Grok Build client and cloud agent workflow they already know.
+The agent's tool calls run inside a Coder workspace on infrastructure you control instead of a Grok Build-managed environment.
 
-Cursor's agent orchestration and AI inference remain cloud-hosted.
+Grok Build's agent orchestration and AI inference remain cloud-hosted.
 Coder doesn't proxy or observe model inference.
 
-This page is for Coder administrators who set up Agent Relay for Cursor.
+This page is for Coder administrators who set up Agent Relay for Grok Build.
 Complete the shared steps in [Set up Agent Relay](./setup.md) alongside this page.
 
 ## How it works
 
-1. A developer selects a Cursor pool that Agent Relay serves, then starts a cloud agent.
-1. Agent Relay claims the pending request and matches the developer's Cursor account email to a Coder user.
+1. A developer selects a Grok Build pool that Agent Relay serves, then starts a cloud agent.
+1. Agent Relay claims the pending request and matches the developer's Grok Build account email to a Coder user.
 1. Agent Relay builds a workspace for that user from the pool's mapped template.
-1. A Cursor worker in the workspace connects to the request and runs the agent's tool calls.
+1. A Grok Build worker in the workspace connects to the request and runs the agent's tool calls.
 1. When the worker releases the session, Agent Relay deletes the workspace.
 
-Each Agent Relay pool maps to one Cursor pool, one Coder organization, and one template.
-Cursor allows up to 200 workers per user and 1,000 per team.
-Refer to [Cursor's team pools documentation](https://cursor.com/docs/cloud-agent/self-hosted/pool).
+Each Agent Relay pool maps to one Grok Build pool, one Coder organization, and one template.
+Grok Build allows up to 200 workers per user and 1,000 per team.
+Refer to [Grok Build's team pools documentation](https://docs.grok.com/build/agents-window/cloud-agent/self-hosted/pool).
 
 ## Requirements
 
-- A Cursor Enterprise plan with [self-hosted machines](https://cursor.com/docs/cloud-agent/self-hosted).
-- A Cursor team admin who can turn on **Allow Self-Hosted Machines** in the Cloud Agents dashboard.
-- A Cursor service account API key.
+- A Grok Build Enterprise plan with [self-hosted machines](https://docs.grok.com/build/agents-window/cloud-agent/self-hosted).
+- A Grok Build team admin who can turn on **Enable self-hosted machines** in the Cloud Agents dashboard.
+- A Grok Build service account API key.
   One key can serve at most four pools.
 
-## Configure a Cursor pool
+## Configure a Grok Build pool
 
 These steps are [Step 4 of Set up Agent Relay](./setup.md#step-4-configure-provider-pools).
 When you finish them, return to [Step 5: Install Agent Relay](./setup.md#step-5-install-agent-relay).
 
 ### Step 1: Allow self-hosted machines
 
-A Cursor team admin must turn on **Allow Self-Hosted Machines** in the Cursor Cloud Agents dashboard.
+A Grok Build team admin must turn on **Enable self-hosted machines** in the Grok Build Cloud Agents dashboard.
 With this setting turned on, developers can send cloud agents to self-hosted workers.
 
-To send every cloud agent to self-hosted workers, also turn on **Require Self-Hosted Machines**.
+To send every cloud agent to self-hosted workers, also turn on **Require self-hosted and personal machines**.
 
-### Step 2: Create a Cursor service account API key
+### Step 2: Create a Grok Build service account API key
 
-1. Open the [Cursor API key dashboard](https://cursor.com/dashboard/api).
-1. Go to **API & SSH Keys**.
+1. Open the [Grok Dashboard](https://grok.com/dashboard).
+1. Go to **Settings** > **API Keys** > **Service Accounts**.
 1. Select **New Service Account**.
 1. Enter a name and description.
 1. Select **Create** and copy the key.
@@ -72,7 +74,7 @@ Agent Relay reads pool secrets only at startup.
 When you rotate a key, update the secret, then restart Agent Relay.
 
 The API key never leaves Agent Relay.
-When Agent Relay claims a request, it exchanges the key for a session-scoped Cursor token and delivers that token to the workspace as an ephemeral workspace build secret, which the workspace agent sets as `AGENT_RELAY_CURSOR_TOKEN`.
+When Agent Relay claims a request, it exchanges the key for a session-scoped Grok Build token and delivers that token to the workspace as an ephemeral workspace build secret, which the workspace agent sets as `AGENT_RELAY_CURSOR_TOKEN`.
 Coder delivers the secret only to the workspace agent, never to the provisioner, so it doesn't appear in build parameters or Terraform state and can't be read back through the API.
 The token:
 
@@ -87,7 +89,7 @@ Add the [`coder/agent-relay-cursor`](https://registry.coder.com/modules/coder/ag
 ```tf
 module "cursor_worker" {
   source   = "registry.coder.com/coder/agent-relay-cursor/coder"
-  version  = "1.0.0"
+  version  = "1.0.2"
   agent_id = coder_agent.main.id
   # Set to false and bake the CLI into your image for faster starts.
   install_cli = true
@@ -108,7 +110,8 @@ resource "coder_agent" "main" {
 Use the latest module version from the registry.
 
 > [!NOTE]
-> Module version 1.0.0 and later need Coder 2.39 or later and Agent Relay v0.14.0 or later, and receive the credential as a workspace build secret.
+> Module version 1.0.0 and later receive the credential as a workspace build secret, which needs Coder 2.39 or later.
+> For the other components, refer to [Version requirements](./setup.md#version-requirements).
 > Do not set `AGENT_RELAY_CURSOR_TOKEN` in the template yourself.
 > To upgrade from an early access module version, refer to [Upgrade from early access](./setup.md#upgrade-from-early-access).
 
@@ -132,7 +135,7 @@ pools:
   cursor:
     - name: example
       secret_env: CURSOR_SERVICE_ACCOUNT_KEY
-      # The pool name developers select in Cursor.
+      # The pool name developers select in Grok Build.
       cursor_pool_name: example-pool
       organization: coder
       template: cursor-relay
@@ -160,7 +163,7 @@ Add the pool to `config.yaml`:
 cursorWorkerPools:
   - name: example
     secret_env: CURSOR_SERVICE_ACCOUNT_KEY
-    # The pool name developers select in Cursor.
+    # The pool name developers select in Grok Build.
     cursor_pool_name: example-pool
     organization: coder
     template: cursor-relay
@@ -197,10 +200,11 @@ Worker startup after the build doesn't.
 - The default is `10m` and the maximum is `15m`.
   Set `0` to turn off the deadline.
 - When the deadline passes, Agent Relay deletes the workspace and the developer's chat shows `agent-relay: workspace build exceeded the spawn budget`.
-- Regardless of the deadline, Agent Relay deletes a workspace that's still building 15&nbsp;minutes after its latest build started.
+- Regardless of the deadline, Agent Relay deletes a workspace that's still building after the longer of `dispatch_deadline` and the reaper's [startup grace](./configuration.md#--reap-startup-grace).
+  The grace is 15&nbsp;minutes by default and starts when the latest build is created.
 
 Slow templates are the most common reason sessions don't start.
-Pre-pull images, avoid persistent volumes, and bake the Cursor CLI into the image with `install_cli = false`.
+Pre-pull images, avoid persistent volumes, and bake the `cursor-agent` CLI into the image with `install_cli = false`.
 For templates whose cold build approaches the deadline, use prebuilds.
 
 ## Prebuilds
@@ -212,6 +216,8 @@ Prebuilds require a Premium license.
 The `coder/agent-relay-cursor` module supports prebuilds without changes.
 An unclaimed prebuild reports `idle`, which Agent Relay ignores.
 When a session claims the prebuild, Coder applies the session's parameters and the module starts the worker.
+When the template orders the module after setup scripts, setup runs again on the claim, and the status item keeps reporting `idle` until the worker starts.
+If that setup fails, the status stays `idle` and Agent Relay neither fails the session nor deletes the workspace.
 
 Add a preset with a `prebuilds` block to the template:
 
@@ -241,7 +247,7 @@ data "coder_workspace_preset" "relay" {
 - **Size `instances` to concurrent session starts.**
   When every prebuild is claimed, new sessions fall back to a cold build.
 - **Expire unclaimed prebuilds.**
-  Cursor rejects an outdated agent CLI, which matters most with `install_cli = false`.
+  Grok Build rejects an outdated agent CLI, which matters most with `install_cli = false`.
 - **Keep the claim from replacing infrastructure.**
   Claiming changes the workspace owner and name.
   Keep owner- and name-derived values out of fields that force resource replacement, such as immutable Kubernetes pod fields.
@@ -265,7 +271,7 @@ Agent Relay needs outbound HTTPS to:
 - Your Coder deployment's access URL.
 - `api.cursor.com`.
 
-Agent Relay keeps a long-lived event stream open to Cursor's API.
+Agent Relay keeps a long-lived event stream open to Grok Build's API.
 A proxy in front of Agent Relay must not buffer the stream.
 
 Workspaces need outbound HTTPS to at least:
@@ -274,40 +280,40 @@ Workspaces need outbound HTTPS to at least:
 - `api2.cursor.sh` and `api2direct.cursor.sh`.
 - `downloads.cursor.com`.
 - `cursor.com`, if `install_cli = true`.
-- `cloud-agent-artifacts.s3.us-east-1.amazonaws.com`, the Cursor artifact bucket.
-  Refer to [Cursor's artifacts documentation](https://cursor.com/docs/cloud-agent/self-hosted/pool#artifacts).
+- `cloud-agent-artifacts.s3.us-east-1.amazonaws.com`, the Grok Build artifact bucket.
+  Refer to [Grok Build's artifacts documentation](https://docs.grok.com/build/agents-window/cloud-agent/self-hosted/pool#artifacts).
 - Your Git host, over port 443 or 22, whenever sessions clone or push.
 
-Refer to [Cursor's team pools documentation](https://cursor.com/docs/cloud-agent/self-hosted/pool) for the authoritative list before you finalize your allowlist.
+Refer to [Grok Build's team pools documentation](https://docs.grok.com/build/agents-window/cloud-agent/self-hosted/pool) for the authoritative list before you finalize your allowlist.
 
 ## User identity
 
-Agent Relay matches the email that Cursor reports for the request to a Coder user.
+Agent Relay matches the email that Grok Build reports for the request to a Coder user.
 The match is exact, case-insensitive, and limited to members of the pool's organization.
 
 When Agent Relay can't serve a request, it claims the request and fails it immediately, so the developer's chat explains what to fix.
 This happens when:
 
-- The request has no email, for example because a Cursor service account started it.
+- The request has no email, for example because a Grok Build service account started it.
 - No member of the organization has the email.
 - The matching Coder user is suspended or dormant.
 
-Confirm that Cursor and Coder emails match before you onboard users, especially when your identity provider uses a different primary address.
+Confirm that Grok Build and Coder emails match before you onboard users, especially when your identity provider uses a different primary address.
 
 ## Source control
 
 Source control for a session has two independent sides, and you must configure both:
 
-1. **Cursor must see the repository.**
-   Connect every repository developers will select to your Cursor team's source control integration.
+1. **Grok Build must see the repository.**
+   Connect every repository developers will select to your Grok Build team's source control integration.
 1. **The workspace must be able to clone and push.**
    Coder can supply each developer's Git credentials through external authentication, but the template must declare the provider.
-   The worker token that Agent Relay provides authenticates to Cursor only.
+   The worker token that Agent Relay provides authenticates to Grok Build only.
 
 The worker doesn't clone repositories.
-Clone them in your image, in a Cursor hook, or let the agent clone them after the claim.
+Clone them in your image, in a Grok Build hook, or let the agent clone them after the claim.
 The worker doesn't switch branches.
-To check out a requested branch or commit, use a Cursor `sessionStart` hook.
+To check out a requested branch or commit, use a Grok Build `sessionStart` hook.
 
 For workspace credentials:
 
@@ -325,22 +331,63 @@ For workspace credentials:
 Each pool maps to one template.
 Use separate pools when repositories need different templates or credentials.
 
+To give one repository a template of its own, such as an image that has the repository cloned and its toolchain installed, set [`repo_url`](./configuration.md#grok-build-pool-fields) on a pool for that repository.
+Grok Build calls this a repo-backed pool.
+A pool without `repo_url` is an any-repo pool, which serves sessions for any repository, so its workspaces get the repository in one of the ways described earlier in this section.
+For how Grok Build routes sessions to each kind of pool, refer to [Grok Build's any-repo pools documentation](https://docs.grok.com/build/agents-window/cloud-agent/self-hosted/pool#any-repo-pools).
+
+In a repo-backed pool, start the worker in the clone.
+The worker runs sessions in the directory it starts in, and the module doesn't pass `--worker-dir`, so the worker starts in the agent's directory, which is usually the home directory.
+Set `dir` on `coder_agent` to the clone's path:
+
+```tf
+resource "coder_agent" "main" {
+  os   = "linux"
+  arch = "amd64"
+  # The path the template or image clones the repository into.
+  dir  = "/home/coder/repo"
+}
+```
+
+The directory must exist before the worker starts, so clone into it in the image or in a [script that runs before the module](./setup.md#start-the-worker-after-workspace-setup).
+To start the worker in a different directory than the agent, pass `additional_args = ["--worker-dir", "/home/coder/repo"]` to the module instead.
+
+For example, these two pools share one API key:
+
+```yaml
+# Under cursorWorkerPools in config.yaml, or pools.cursor in values.yaml.
+- name: coder-repo
+  secret_env: CURSOR_SERVICE_ACCOUNT_KEY
+  cursor_pool_name: coder-repo
+  organization: coder
+  # The image has coder/coder cloned and its toolchain installed.
+  template: cursor-coder
+  repo_url: https://github.com/coder/coder
+- name: any-repo
+  secret_env: CURSOR_SERVICE_ACCOUNT_KEY
+  cursor_pool_name: any-repo
+  organization: coder
+  template: cursor-relay
+```
+
+In the Grok Build dashboard, `coder-repo` appears under the `coder/coder` repository, and `any-repo` appears under **Any repo**.
+
 ## Workspace lifecycle
 
 The module reports the worker's state through `agent_relay_status`, and Agent Relay's reaper acts on it:
 
-| Value             | Meaning                                                                            | Reaper action                         |
-|-------------------|------------------------------------------------------------------------------------|---------------------------------------|
-| `pending`         | No state recorded yet.                                                             | Keep. Fail after 15&nbsp;minutes.     |
-| `idle`            | No credential: created manually, an unclaimed prebuild, or restarted after a stop. | Keep.                                 |
-| `working`         | The worker is alive, with or without a session.                                    | Keep.                                 |
-| `serving`         | The worker is alive and a session is attached.                                     | Keep.                                 |
-| `orphaned`        | The worker process is gone without recording an exit.                              | Fail.                                 |
-| `done <exitcode>` | The worker exited with that status. `0` is a normal release.                       | Delete on `0`, fail on anything else. |
-| `failed <reason>` | The worker couldn't start, such as `runner-agent-missing` when the CLI is absent.  | Fail.                                 |
+| Value             | Meaning                                                                            | Reaper action                                                   |
+|-------------------|------------------------------------------------------------------------------------|-----------------------------------------------------------------|
+| `pending`         | No state recorded yet.                                                             | Keep. Fail after the startup grace, 15&nbsp;minutes by default. |
+| `idle`            | No credential: created manually, an unclaimed prebuild, or restarted after a stop. | Keep.                                                           |
+| `working`         | The worker is alive, with or without a session.                                    | Keep.                                                           |
+| `serving`         | The worker is alive and a session is attached.                                     | Keep.                                                           |
+| `orphaned`        | The worker process is gone without recording an exit.                              | Fail.                                                           |
+| `done <exitcode>` | The worker exited with that status. `0` is a normal release.                       | Delete on `0`, fail on anything else.                           |
+| `failed <reason>` | The worker couldn't start, such as `runner-agent-missing` when the CLI is absent.  | Fail.                                                           |
 
-Both delete and fail remove the workspace.
-A failure is also recorded in logs and metrics, and ends the developer's turn in Cursor with an error if the turn is still waiting.
+Both delete and fail remove the workspace, after the [reap delay](./configuration.md#--reap-delay) if you set one.
+A failure is also recorded in logs and metrics, and ends the developer's turn in Grok Build with an error if the turn is still waiting.
 
 After each turn, the worker waits for a follow-up for the pool's `idle_release_timeout`, then exits, and Agent Relay deletes the workspace.
 
@@ -357,13 +404,13 @@ They're deleted with the workspace.
 ## Troubleshoot
 
 Refer to [Troubleshoot Agent Relay](./troubleshooting.md).
-Problems that only affect Cursor are under [Cursor sessions](./troubleshooting.md#cursor-sessions).
+Problems that only affect Grok Build are under [Grok Build sessions](./troubleshooting.md#grok-build-sessions).
 
 ## Learn more
 
 - [Set up Agent Relay](./setup.md)
-- [Configure Slack for Agent Relay](./slack.md#cursor-in-slack)
+- [Configure Slack for Agent Relay](./slack.md#grok-build-in-slack)
 - [Monitor Agent Relay](./monitoring/index.md)
 - [Troubleshoot Agent Relay](./troubleshooting.md)
 - [Agent Relay configuration reference](./configuration.md)
-- [Cursor self-hosted machines](https://cursor.com/docs/cloud-agent/self-hosted)
+- [Grok Build self-hosted machines](https://docs.grok.com/build/agents-window/cloud-agent/self-hosted)

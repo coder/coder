@@ -1,0 +1,4 @@
+title: Validate your deployment
+path: ./index.md
+children:
+  - folder: scale-testing

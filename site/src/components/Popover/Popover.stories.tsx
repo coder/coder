@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, screen, userEvent, waitFor, within } from "storybook/test";
+import { screen, userEvent, within } from "storybook/test";
 import { Button } from "#/components/Button/Button";
 import { Popover, PopoverContent, PopoverTrigger } from "./Popover";
 
@@ -33,11 +33,7 @@ export const Default: Story = {
 
 		await step("click to open", async () => {
 			await userEvent.click(canvas.getByRole("button"));
-			await waitFor(() =>
-				expect(
-					screen.getByText(/according to all known laws/i),
-				).toBeInTheDocument(),
-			);
+			await screen.findByText(/according to all known laws/i);
 		});
 	},
 };
@@ -54,4 +50,26 @@ export const AlignStart: Story = {
 		),
 	},
 	play: Default.play,
+};
+
+export const NarrowViewport: Story = {
+	args: {
+		children: (
+			<Popover>
+				<PopoverTrigger asChild>
+					<Button>Click here!</Button>
+				</PopoverTrigger>
+				<PopoverContent align="start" className="w-101">
+					{content}
+				</PopoverContent>
+			</Popover>
+		),
+	},
+	parameters: {
+		viewport: { defaultViewport: "mobile1" },
+		pixel: { matrix: { viewports: ["phone"] } },
+	},
+	play: async ({ canvasElement }) => {
+		await userEvent.click(within(canvasElement).getByRole("button"));
+	},
 };

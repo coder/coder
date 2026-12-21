@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/joho/godotenv"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"gopkg.in/yaml.v3"
@@ -53,6 +54,9 @@ func TestExperimentDisplayNames(t *testing.T) {
 		codersdk.ExperimentEnableAIWorkspaceDebug:    "AI Workspace Debugging",
 		codersdk.ExperimentChatStageMetrics:          "Chat Stage Metrics",
 		codersdk.ExperimentChatACPSubagents:          "Chat ACP Subagents",
+		codersdk.ExperimentChatAutomations:           "Chat Automations",
+		codersdk.ExperimentAgentPlugins:              "Agent Plugins",
+		codersdk.ExperimentOpenPreview:               "Open Preview",
 	}
 
 	require.Len(t, expected, len(codersdk.ExperimentsKnown))
@@ -122,6 +126,9 @@ func TestDeploymentValues_HighlyConfigurable(t *testing.T) {
 			yaml: true,
 		},
 		"Notifications: Email Auth: Password": {
+			yaml: true,
+		},
+		"Setup Token": {
 			yaml: true,
 		},
 	}
@@ -330,6 +337,9 @@ func TestValidateWorkspaceHostnamePrefix(t *testing.T) {
 		{name: "Tab", prefix: "coder.\t*", wantErr: true},
 		{name: "NUL", prefix: "coder.\x00", wantErr: true},
 		{name: "NonBreakingSpace", prefix: "coder.\u00A0x", wantErr: true},
+		{name: "Glob", prefix: "*", wantErr: true},
+		{name: "GlobSuffix", prefix: "coder.*", wantErr: true},
+		{name: "QuestionMark", prefix: "code?.", wantErr: true},
 	}
 
 	for _, tt := range testCases {
@@ -359,6 +369,7 @@ func TestValidateSSHConfigOptions(t *testing.T) {
 		{name: "Port", options: map[string]string{"Port": "22"}},
 		{name: "SetEnv", options: map[string]string{"SetEnv": "FOO=bar BAZ=qux"}},
 		{name: "UserKnownHostsFile", options: map[string]string{"UserKnownHostsFile": "/tmp/coder_known_hosts"}},
+		{name: "ProxyCommand", options: map[string]string{"ProxyCommand": "ssh -W %h:%p bastion"}, wantErr: true},
 		{name: "EmptyKey", options: map[string]string{"": "value"}, wantErr: true},
 		{name: "NewlineInKey", options: map[string]string{"User\nProxyCommand": "evil"}, wantErr: true},
 		{name: "CarriageReturnInKey", options: map[string]string{"User\rProxyCommand": "evil"}, wantErr: true},
@@ -369,21 +380,19 @@ func TestValidateSSHConfigOptions(t *testing.T) {
 		{name: "HostCaseInsensitive", options: map[string]string{"hOsT": "*"}, wantErr: true},
 		{name: "Match", options: map[string]string{"Match": "all"}, wantErr: true},
 		{name: "Include", options: map[string]string{"Include": "~/.ssh/config.d/*"}, wantErr: true},
-		{name: "ProxyCommand", options: map[string]string{"ProxyCommand": "ssh -W %h:%p bastion"}, wantErr: true},
 		{name: "ProxyCommandCaseInsensitive", options: map[string]string{"proxycommand": "ssh -W %h:%p bastion"}, wantErr: true},
 		{name: "LocalCommand", options: map[string]string{"LocalCommand": "echo pwned"}, wantErr: true},
 		{name: "PermitLocalCommand", options: map[string]string{"PermitLocalCommand": "yes"}, wantErr: true},
 		{name: "RemoteCommand", options: map[string]string{"RemoteCommand": "some-command"}, wantErr: true},
 		{name: "KnownHostsCommand", options: map[string]string{"KnownHostsCommand": "echo key"}, wantErr: true},
 		{name: "PKCS11Provider", options: map[string]string{"PKCS11Provider": "/tmp/evil.so"}, wantErr: true},
-		{name: "PKCS11ProviderCaseInsensitive", options: map[string]string{"pkcs11provider": "/tmp/evil.so"}, wantErr: true},
 		{name: "SecurityKeyProvider", options: map[string]string{"SecurityKeyProvider": "/tmp/evil.so"}, wantErr: true},
-		{name: "NewlineInValue", options: map[string]string{"UserKnownHostsFile": "/tmp/known_hosts\nHost *\nProxyCommand evil"}, wantErr: true},
-		{name: "CarriageReturnInValue", options: map[string]string{"UserKnownHostsFile": "/tmp/known_hosts\r\nHost *"}, wantErr: true},
-		{name: "NULInValue", options: map[string]string{"UserKnownHostsFile": "/tmp/known_hosts\x00suffix"}, wantErr: true},
 		{name: "SmartcardDevice", options: map[string]string{"SmartcardDevice": "/path/to/lib"}, wantErr: true},
 		{name: "XAuthLocation", options: map[string]string{"XAuthLocation": "/usr/bin/xauth"}, wantErr: true},
 		{name: "ProxyJump", options: map[string]string{"ProxyJump": "bastion.example.com"}, wantErr: true},
+		{name: "NewlineInValue", options: map[string]string{"UserKnownHostsFile": "/tmp/known_hosts\nHost *\nProxyCommand evil"}, wantErr: true},
+		{name: "CarriageReturnInValue", options: map[string]string{"UserKnownHostsFile": "/tmp/known_hosts\r\nHost *"}, wantErr: true},
+		{name: "NULInValue", options: map[string]string{"UserKnownHostsFile": "/tmp/known_hosts\x00suffix"}, wantErr: true},
 	}
 
 	for _, tt := range testCases {
@@ -396,6 +405,137 @@ func TestValidateSSHConfigOptions(t *testing.T) {
 				return
 			}
 			require.NoError(t, err)
+		})
+	}
+}
+
+func TestFilterSSHConfigOptions(t *testing.T) {
+	t.Parallel()
+
+	allowed, dropped := codersdk.FilterSSHConfigOptions(map[string]string{
+		"ServerAliveInterval":   "30",
+		"compression":           "yes",
+		"LogLevel":              "ERROR",
+		"loglevel":              "DEBUG",
+		"ProxyCommand":          "ssh -W %h:%p bastion",
+		"HostName":              "example.com",
+		"ForwardAgent":          "yes",
+		"StrictHostKeyChecking": "",
+	})
+	require.Equal(t, map[string]string{"ServerAliveInterval": "30", "compression": "yes", "ForwardAgent": "yes"}, allowed)
+	require.Equal(t, []string{"HostName", "LogLevel", "ProxyCommand", "StrictHostKeyChecking", "loglevel"}, dropped)
+}
+
+func TestFilterSSHConfigOptions_CheckedOptionValues(t *testing.T) {
+	t.Parallel()
+
+	testCases := []struct {
+		key, value string
+		accepted   bool
+	}{
+		{key: "ForwardAgent", value: "yes", accepted: true},
+		{key: "forwardagent", value: "NO", accepted: true},
+		// A path or variable forwards that local socket, such as the Docker socket.
+		{key: "ForwardAgent", value: "/var/run/docker.sock"},
+		{key: "ForwardAgent", value: "$SSH_AUTH_SOCK"},
+		{key: "ForwardAgent", value: "true"},
+		{key: "SetEnv", value: "FOO=bar", accepted: true},
+		{key: "setenv", value: "FOO=bar BAZ_2=a=b,c:/d", accepted: true},
+		{key: "SetEnv", value: "EMPTY=", accepted: true},
+		// OpenSSH 10.0 and later expand these from the local environment.
+		{key: "SetEnv", value: "X=${AWS_SECRET_ACCESS_KEY}"},
+		{key: "SetEnv", value: "X=%u"},
+		{key: "SetEnv", value: `X="a b"`},
+		{key: "SetEnv", value: "X='a'"},
+		{key: "SetEnv", value: `X=a\ b`},
+		{key: "SetEnv", value: "X=a #comment"},
+		{key: "SetEnv", value: "X=a\tY=b"},
+		{key: "SetEnv", value: "X=a  Y=b"},
+		{key: "SetEnv", value: "NOVALUE"},
+		{key: "SetEnv", value: "=a"},
+		{key: "SetEnv", value: ""},
+	}
+
+	for _, tt := range testCases {
+		t.Run(tt.key+"="+tt.value, func(t *testing.T) {
+			t.Parallel()
+
+			allowed, _ := codersdk.FilterSSHConfigOptions(map[string]string{tt.key: tt.value})
+			require.Equal(t, tt.accepted, len(allowed) == 1)
+		})
+	}
+}
+
+func TestFilterSSHConfigOptions_DropsHostProxyFileAndForwardingOptions(t *testing.T) {
+	t.Parallel()
+
+	keys := []string{
+		// Written by Coder
+		"ProxyCommand",
+		"StrictHostKeyChecking",
+		"UserKnownHostsFile",
+		"PermitLocalCommand",
+		// Host name, user and key
+		"HostName",
+		"User",
+		"CanonicalizeHostname",
+		"CanonicalDomains",
+		"HostKeyAlias",
+		"ProxyJump",
+		// Commands
+		"LocalCommand",
+		"RemoteCommand",
+		"KnownHostsCommand",
+		// Config structure
+		"Host",
+		"Match",
+		"Include",
+		// Forwarding and environment
+		"LocalForward",
+		"RemoteForward",
+		"DynamicForward",
+		"StreamLocalBindUnlink",
+		"PermitRemoteOpen",
+		"GatewayPorts",
+		"ForwardAgent",
+		"ForwardX11",
+		"ForwardX11Trusted",
+		"SendEnv",
+		"SetEnv",
+		"Tunnel",
+		"TunnelDevice",
+		// Local files and sockets
+		"CertificateFile",
+		"ControlPath",
+		"GlobalKnownHostsFile",
+		"IdentityAgent",
+		"IdentityFile",
+		"PKCS11Provider",
+		"RevokedHostKeys",
+		"SmartcardDevice",
+		"XAuthLocation",
+	}
+
+	testCases := []struct {
+		name   string
+		format func(string) string
+	}{
+		{name: "AsDocumented", format: func(key string) string { return key }},
+		{name: "Lowercase", format: strings.ToLower},
+		{name: "Uppercase", format: strings.ToUpper},
+	}
+
+	for _, tt := range testCases {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			options := make(map[string]string, len(keys))
+			for _, key := range keys {
+				options[tt.format(key)] = "value"
+			}
+			allowed, dropped := codersdk.FilterSSHConfigOptions(options)
+			require.Empty(t, allowed)
+			require.Len(t, dropped, len(keys))
 		})
 	}
 }
@@ -413,7 +553,7 @@ func TestSSHConfigResponse_Validate(t *testing.T) {
 			response: codersdk.SSHConfigResponse{
 				HostnamePrefix:   "coder.",
 				HostnameSuffix:   "coder",
-				SSHConfigOptions: map[string]string{"HostName": "example.com"},
+				SSHConfigOptions: map[string]string{"ServerAliveInterval": "30"},
 			},
 		},
 		{
@@ -426,14 +566,19 @@ func TestSSHConfigResponse_Validate(t *testing.T) {
 			wantErr:  "workspace hostname prefix",
 		},
 		{
+			name:     "PrefixGlob",
+			response: codersdk.SSHConfigResponse{HostnamePrefix: "*"},
+			wantErr:  `workspace hostname prefix "*" must not contain glob characters`,
+		},
+		{
 			name:     "SuffixUnsafe",
 			response: codersdk.SSHConfigResponse{HostnameSuffix: "coder\nHost *"},
 			wantErr:  "workspace hostname suffix",
 		},
 		{
 			name:     "OptionUnsafe",
-			response: codersdk.SSHConfigResponse{SSHConfigOptions: map[string]string{"ProxyCommand": "ssh -W %h:%p bastion"}},
-			wantErr:  `ssh config option "ProxyCommand" is not allowed`,
+			response: codersdk.SSHConfigResponse{SSHConfigOptions: map[string]string{"LogLevel": "ERROR\nHost *"}},
+			wantErr:  "must not contain carriage return, newline, or NUL characters",
 		},
 	}
 
@@ -2193,4 +2338,38 @@ func TestExperimentsSafeAreKnown(t *testing.T) {
 	for _, ex := range codersdk.ExperimentsSafe {
 		require.Contains(t, codersdk.ExperimentsKnown, ex)
 	}
+}
+
+// TestPackagedCoderEnvKeepsDefaults checks that the coder.env shipped in the
+// Linux packages changes no server option from its default. An empty
+// CODER_HTTP_ADDRESS= makes a server with TLS off exit at startup.
+func TestPackagedCoderEnvKeepsDefaults(t *testing.T) {
+	t.Parallel()
+
+	env, err := godotenv.Read(filepath.Join("..", "coder.env"))
+	require.NoError(t, err)
+	require.NotEmpty(t, env)
+
+	envVars := make([]serpent.EnvVar, 0, len(env))
+	for name, value := range env {
+		envVars = append(envVars, serpent.EnvVar{Name: name, Value: value})
+	}
+
+	var packaged, defaults codersdk.DeploymentValues
+	packagedOpts := packaged.Options()
+	// SetDefaults skips the options that ParseEnv set, as in a real invocation.
+	require.NoError(t, packagedOpts.ParseEnv(envVars))
+	require.NoError(t, packagedOpts.SetDefaults())
+	defaultOpts := defaults.Options()
+	require.NoError(t, defaultOpts.SetDefaults())
+
+	for i, opt := range packagedOpts {
+		if _, ok := env[opt.Env]; !ok {
+			continue
+		}
+		delete(env, opt.Env)
+		assert.Equal(t, defaultOpts[i].Value.String(), opt.Value.String(),
+			"%s in coder.env replaces the default", opt.Env)
+	}
+	assert.Empty(t, env, "coder.env sets variables that are not server options")
 }

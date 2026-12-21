@@ -1,10 +1,18 @@
 package cli_test
 
 import (
+	"bytes"
 	"context"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"net/http/httputil"
+	"net/url"
 	"path/filepath"
+	"strconv"
 	"testing"
 
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
 	"cdr.dev/slog/v3/sloggers/slogtest"
@@ -180,6 +188,52 @@ func TestScaleTestNotifications_ReuseUsersInsufficient(t *testing.T) {
 	require.ErrorContains(t, err, "not enough scaletest users to reuse")
 }
 
+// TestScaleTestAIGateway_LegacyBridgeAliases verifies that the hidden legacy
+// "bridge" command and "--mode=bridge" value still resolve to AI Gateway mode.
+func TestScaleTestAIGateway_LegacyBridgeAliases(t *testing.T) {
+	t.Parallel()
+
+	ctx, cancelFunc := context.WithTimeout(context.Background(), testutil.WaitLong)
+	defer cancelFunc()
+
+	log := slogtest.Make(t, &slogtest.Options{IgnoreErrors: true})
+	client := coderdtest.New(t, &coderdtest.Options{
+		Logger: &log,
+	})
+	first := coderdtest.CreateFirstUser(t, client)
+	member, _ := coderdtest.CreateAnotherUser(t, client, first.OrganizationID)
+
+	helpInv, _ := clitest.New(t, "exp", "scaletest", "--help")
+	helpOut := new(bytes.Buffer)
+	helpInv.Stdout = helpOut
+	require.NoError(t, helpInv.WithContext(ctx).Run())
+	require.Contains(t, helpOut.String(), "ai-gateway")
+	require.NotContains(t, helpOut.String(), "bridge")
+
+	cmdHelpInv, _ := clitest.New(t, "exp", "scaletest", "ai-gateway", "--help")
+	cmdHelpOut := new(bytes.Buffer)
+	cmdHelpInv.Stdout = cmdHelpOut
+	require.NoError(t, cmdHelpInv.WithContext(ctx).Run())
+	require.Contains(t, cmdHelpOut.String(), "ai-gateway|direct")
+	require.NotContains(t, cmdHelpOut.String(), "enum[")
+
+	inv, root := clitest.New(t, "exp", "scaletest", "bridge",
+		"--mode", "bridge",
+		"--provider", "completions",
+		"--concurrent-users", "1",
+		"--scaletest-prometheus-address", "127.0.0.1:0",
+		"--scaletest-prometheus-wait", "0s",
+	)
+	clitest.SetupConfig(t, member, root)
+	stderr := new(bytes.Buffer)
+	inv.Stderr = stderr
+	// Only AI Gateway mode requires a site owner, so this error shows that
+	// "--mode=bridge" resolved to AI Gateway mode.
+	err := inv.WithContext(ctx).Run()
+	require.ErrorContains(t, err, "Scale testing is only available to site owners")
+	require.Contains(t, stderr.String(), "use 'coder exp scaletest ai-gateway' instead")
+}
+
 // This test just validates that the CLI command accepts its known arguments.
 // A more comprehensive test is performed in workspacetraffic/run_test.go
 func TestScaleTestWorkspaceTraffic(t *testing.T) {
@@ -284,6 +338,61 @@ func TestScaleTestCleanup_Template(t *testing.T) {
 	clitest.SetupConfig(t, client, root)
 	err := inv.WithContext(ctx).Run()
 	require.ErrorContains(t, err, "could not find template \"doesnotexist\" in any organization")
+}
+
+func TestScaleTestCleanup_ReportsProgress(t *testing.T) {
+	t.Parallel()
+
+	ctx, cancelFunc := context.WithTimeout(context.Background(), testutil.WaitLong)
+	defer cancelFunc()
+
+	log := slogtest.Make(t, &slogtest.Options{IgnoreErrors: true})
+	client := coderdtest.New(t, &coderdtest.Options{
+		Logger: &log,
+	})
+	first := coderdtest.CreateFirstUser(t, client)
+
+	const userCount = 2
+	for i := range userCount {
+		username, email, err := loadtestutil.GenerateUserIdentifier(strconv.Itoa(i))
+		require.NoError(t, err)
+		_, err = client.CreateUserWithOrgs(ctx, codersdk.CreateUserRequestWithOrgs{
+			Email:           email,
+			Username:        username,
+			Password:        "SomeSecurePassword!",
+			OrganizationIDs: []uuid.UUID{first.OrganizationID},
+		})
+		require.NoError(t, err)
+	}
+
+	// Pausing prebuilds is an enterprise endpoint, so accept it in front of
+	// the AGPL test server.
+	coderdProxy := httputil.NewSingleHostReverseProxy(client.URL)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPut && r.URL.Path == "/api/v2/prebuilds/settings" {
+			w.WriteHeader(http.StatusOK)
+			return
+		}
+		coderdProxy.ServeHTTP(w, r)
+	}))
+	t.Cleanup(srv.Close)
+	srvURL, err := url.Parse(srv.URL)
+	require.NoError(t, err)
+	srvClient := codersdk.New(srvURL, codersdk.WithSessionToken(client.SessionToken()))
+
+	inv, root := clitest.New(t, "exp", "scaletest", "cleanup")
+	clitest.SetupConfig(t, srvClient, root)
+	stderr := new(bytes.Buffer)
+	inv.Stderr = stderr
+	require.NoError(t, inv.WithContext(ctx).Run())
+
+	require.Contains(t, stderr.String(), fmt.Sprintf("harness: starting %d runs", userCount))
+	require.Contains(t, stderr.String(), fmt.Sprintf("harness: finished: %d/%d done (%d pass, 0 fail)", userCount, userCount, userCount))
+	res, err := client.Users(ctx, codersdk.UsersRequest{Search: loadtestutil.ScaleTestPrefix + "-"})
+	require.NoError(t, err)
+	for _, u := range res.Users {
+		require.False(t, loadtestutil.IsScaleTestUser(u.Username, u.Email), "scaletest user %q was not deleted", u.Username)
+	}
 }
 
 // This test just validates that the CLI command accepts its known arguments.

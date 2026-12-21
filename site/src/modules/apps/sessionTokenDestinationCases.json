@@ -13,6 +13,12 @@
 			"trusted": true
 		},
 		{
+			"name": "LocalhostWithPortAndTrailingSlash",
+			"url": "vscode://coder.coder-remote/open?url=http://localhost:3000/&token=$SESSION_TOKEN",
+			"trusted": true,
+			"origin": "http://localhost:3000"
+		},
+		{
 			"name": "JetBrainsToolbox",
 			"url": "jetbrains://gateway/coder?&workspace=b&url=https://coder.example.com&token=$SESSION_TOKEN&ide_product_code=GO",
 			"trusted": true
@@ -149,6 +155,61 @@
 			"trusted": false
 		},
 		{
+			"name": "UserinfoInDestination",
+			"url": "vscode://coder.coder-remote/open?url=https://attacker.example@coder.example.com&token=$SESSION_TOKEN",
+			"trusted": false
+		},
+		{
+			"name": "DotSegmentInDestination",
+			"url": "vscode://coder.coder-remote/open?url=https://coder.example.com/.&token=$SESSION_TOKEN",
+			"trusted": false
+		},
+		{
+			"name": "QueryInDestination",
+			"url": "vscode://coder.coder-remote/open?url=https://coder.example.com/?x=1&token=$SESSION_TOKEN",
+			"trusted": false
+		},
+		{
+			"name": "FragmentInDestination",
+			"url": "vscode://coder.coder-remote/open?url=https://coder.example.com/%23x&token=$SESSION_TOKEN",
+			"trusted": false
+		},
+		{
+			"name": "TrailingSpaceInDestination",
+			"url": "vscode://coder.coder-remote/open?url=https://coder.example.com%20&token=$SESSION_TOKEN",
+			"trusted": false
+		},
+		{
+			"name": "BackslashAuthorityInDestination",
+			"url": "vscode://coder.coder-remote/open?url=https:\\\\coder.example.com&token=$SESSION_TOKEN",
+			"trusted": false
+		},
+		{
+			"name": "MixedSlashAuthorityInDestination",
+			"url": "vscode://coder.coder-remote/open?url=https:/\\coder.example.com&token=$SESSION_TOKEN",
+			"trusted": false
+		},
+		{
+			"name": "MissingSlashesInDestination",
+			"url": "vscode://coder.coder-remote/open?url=https:coder.example.com&token=$SESSION_TOKEN",
+			"trusted": false
+		},
+		{
+			"name": "SingleSlashInDestination",
+			"url": "vscode://coder.coder-remote/open?url=https:/coder.example.com&token=$SESSION_TOKEN",
+			"trusted": false
+		},
+		{
+			"name": "EmptyAuthorityInDestination",
+			"url": "vscode://coder.coder-remote/open?url=https:///coder.example.com&token=$SESSION_TOKEN",
+			"trusted": false
+		},
+		{
+			"name": "EmptyPort",
+			"url": "vscode://coder.coder-remote/open?url=https://coder.example.com:&token=$SESSION_TOKEN",
+			"trusted": true
+		},
+		{
 			"name": "DoubleEncodedHost",
 			"url": "vscode://coder.coder-remote/open?url=https://attacker.example%252Fx@coder.example.com/&token=$SESSION_TOKEN",
 			"trusted": false
@@ -280,6 +341,119 @@
 			"url": "vscode://coder.coder-remote/open?url=https://cod%C4%B0ng.example.com&token=$SESSION_TOKEN",
 			"trusted": false,
 			"origin": "https://coding.example.com"
+		},
+		{
+			"name": "IPv4Origin",
+			"url": "vscode://coder.coder-remote/open?url=https://100.85.112.44&token=$SESSION_TOKEN",
+			"trusted": true,
+			"origin": "https://100.85.112.44"
+		},
+		{
+			"name": "IdeographicDotIPv4",
+			"url": "vscode://coder.coder-remote/open?url=https://100\u300285\u3002112\u300244&token=$SESSION_TOKEN",
+			"trusted": false,
+			"origin": "https://100.85.112.44"
+		},
+		{
+			"name": "FullWidthDotHost",
+			"url": "vscode://coder.coder-remote/open?url=https://coder\uff0eexample.com&token=$SESSION_TOKEN",
+			"trusted": false
+		},
+		{
+			"name": "HexIPv4",
+			"url": "vscode://coder.coder-remote/open?url=https://0x64.85.112.44&token=$SESSION_TOKEN",
+			"trusted": false,
+			"origin": "https://100.85.112.44"
+		},
+		{
+			"name": "DecimalIPv4",
+			"url": "vscode://coder.coder-remote/open?url=https://1683320876&token=$SESSION_TOKEN",
+			"trusted": false,
+			"origin": "https://100.85.112.44"
+		},
+		{
+			"name": "UnicodeHost",
+			"url": "vscode://coder.coder-remote/open?url=https://b\u00fccher.example&token=$SESSION_TOKEN",
+			"trusted": false,
+			"origin": "https://xn--bcher-kva.example"
+		},
+		{
+			"name": "KelvinSignHostLowercasingToTrustedHost",
+			"url": "vscode://coder.coder-remote/open?url=https://Koder.example.com&token=$SESSION_TOKEN",
+			"trusted": false,
+			"origin": "https://koder.example.com"
+		},
+		{
+			"name": "SoftHyphenInHost",
+			"url": "vscode://coder.coder-remote/open?url=https://coder.ex­ample.com&token=$SESSION_TOKEN",
+			"trusted": false
+		},
+		{
+			"name": "EncodedSoftHyphenInHost",
+			"url": "vscode://coder.coder-remote/open?url=https://coder.ex%C2%ADample.com&token=$SESSION_TOKEN",
+			"trusted": false
+		},
+		{
+			"name": "ZeroWidthSpaceInHost",
+			"url": "vscode://coder.coder-remote/open?url=https://coder.ex​ample.com&token=$SESSION_TOKEN",
+			"trusted": false
+		},
+		{
+			"name": "MathematicalBoldHost",
+			"url": "vscode://coder.coder-remote/open?url=https://𝐜oder.example.com&token=$SESSION_TOKEN",
+			"trusted": false
+		},
+		{
+			"name": "LigatureHost",
+			"url": "vscode://coder.coder-remote/open?url=https://ﬁle.example.com&token=$SESSION_TOKEN",
+			"trusted": false,
+			"origin": "https://file.example.com"
+		},
+		{
+			"name": "CombiningAccentHost",
+			"url": "vscode://coder.coder-remote/open?url=https://coder.example.cóm&token=$SESSION_TOKEN",
+			"trusted": false,
+			"origin": "https://coder.example.xn--cm-5ja"
+		},
+		{
+			"name": "RightToLeftOverrideHost",
+			"url": "vscode://coder.coder-remote/open?url=https://‮coder.example.com&token=$SESSION_TOKEN",
+			"trusted": false
+		},
+		{
+			"name": "OctalIPv4",
+			"url": "vscode://coder.coder-remote/open?url=https://0144.85.112.44&token=$SESSION_TOKEN",
+			"trusted": false,
+			"origin": "https://100.85.112.44"
+		},
+		{
+			"name": "IPv4MappedIPv6",
+			"url": "vscode://coder.coder-remote/open?url=https://[::ffff:100.85.112.44]&token=$SESSION_TOKEN",
+			"trusted": false,
+			"origin": "https://[::ffff:6455:702c]"
+		},
+		{
+			"name": "TrailingDotHost",
+			"url": "vscode://coder.coder-remote/open?url=https://coder.example.com.&token=$SESSION_TOKEN",
+			"trusted": false
+		},
+		{
+			"name": "TrustedPunycodeHost",
+			"url": "vscode://coder.coder-remote/open?url=https://xn--bcher-kva.example&token=$SESSION_TOKEN",
+			"trusted": true,
+			"origin": "https://xn--bcher-kva.example"
+		},
+		{
+			"name": "LongFormIPv6",
+			"url": "vscode://coder.coder-remote/open?url=https://[2001:0db8::1]&token=$SESSION_TOKEN",
+			"trusted": false,
+			"origin": "https://[2001:db8::1]"
+		},
+		{
+			"name": "TrustedIPv6WithPort",
+			"url": "vscode://coder.coder-remote/open?url=https://[2001:db8::1]:8443&token=$SESSION_TOKEN",
+			"trusted": true,
+			"origin": "https://[2001:db8::1]:8443"
 		}
 	]
 }

@@ -85,13 +85,16 @@ const CoderAgentsPage: React.FC = () => {
 				showComputerUse={showComputerUseSettings}
 			/>
 		);
-	} else if (activeOrganization && organizationPermissionsQuery.error == null) {
+	} else if (
+		activeOrganization &&
+		organizationPermissionsQuery.error === null
+	) {
 		organizationSettings = <Loader />;
 	}
 
 	return (
 		<RequirePermission isFeatureVisible={isFeatureVisible}>
-			<title>{pageTitle("Coder Agents", "AI Settings")}</title>
+			<title>{pageTitle("Coder Agents", "AI settings")}</title>
 			<CoderAgentsPageView
 				organization={activeOrganization}
 				organizations={accessibleOrganizationsQuery.organizations}

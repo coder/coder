@@ -34,7 +34,7 @@ import (
 )
 
 func TestMain(m *testing.M) {
-	goleak.VerifyTestMain(m, testutil.GoleakOptions...)
+	goleak.VerifyTestMain(migrationTests{m}, testutil.GoleakOptions...)
 }
 
 func TestMigrate(t *testing.T) {
@@ -92,7 +92,12 @@ func testSQLDB(t testing.TB) *sql.DB {
 	// dbtestutil.Open clones an already migrated template database, but this
 	// package tests the migrations themselves, so start from Postgres' stock
 	// empty template instead.
-	connection, err := dbtestutil.Open(t, dbtestutil.WithDBFrom("template1"))
+	return cloneDB(t, "template1")
+}
+
+func cloneDB(t testing.TB, template string) *sql.DB {
+	t.Helper()
+	connection, err := dbtestutil.Open(t, dbtestutil.WithDBFrom(template))
 	require.NoError(t, err)
 
 	db, err := sql.Open("postgres", connection)
@@ -100,6 +105,72 @@ func testSQLDB(t testing.TB) *sql.DB {
 	t.Cleanup(func() { _ = db.Close() })
 
 	return db
+}
+
+// The template belongs to the package, not the first parallel test to use it.
+// Run the broker's cleanups before goleak checks its connection pool.
+type migrationTests struct{ *testing.M }
+
+func (m migrationTests) Run() int {
+	code := m.M.Run()
+	for _, cleanup := range slices.Backward(snapshot.cleanups) {
+		cleanup()
+	}
+	return code
+}
+
+var snapshot struct {
+	once     sync.Once
+	name     string
+	cleanups []func()
+}
+
+type snapshotTB struct{ *testing.T }
+
+func (snapshotTB) Cleanup(f func()) { snapshot.cleanups = append(snapshot.cleanups, f) }
+
+// Broker cleanup can log after the requesting test has finished.
+func (snapshotTB) Logf(format string, args ...any) {
+	_, _ = fmt.Fprintf(os.Stderr, format+"\n", args...)
+}
+
+// testDBAt returns an isolated database and a stepper for the next migration.
+// Only individual migration tests can skip replaying the common prefix.
+func testDBAt(t *testing.T, version uint) (*sql.DB, migrationStepper) {
+	t.Helper()
+	const snapshotVersion = 500
+	template := "template1"
+	if version > snapshotVersion {
+		snapshot.once.Do(func() {
+			params, err := dbtestutil.DefaultBroker.Create(snapshotTB{t}, dbtestutil.WithDBFrom("template1"))
+			require.NoError(t, err)
+			db, err := sql.Open("postgres", params.DSN())
+			require.NoError(t, err)
+			defer db.Close()
+			stepTo(t, db, snapshotVersion)
+			// Postgres cannot clone a database with active connections.
+			require.NoError(t, db.Close())
+			snapshot.name = params.DBName
+		})
+		require.NotEmpty(t, snapshot.name, "migration snapshot setup failed")
+		template = snapshot.name
+	}
+	db := cloneDB(t, template)
+	return db, stepTo(t, db, version)
+}
+
+func stepTo(t *testing.T, db *sql.DB, version uint) migrationStepper {
+	t.Helper()
+	next, err := migrations.Stepper(db)
+	require.NoError(t, err)
+	for {
+		got, more, err := next()
+		require.NoError(t, err)
+		require.Truef(t, more, "migration %d not found", version)
+		if got == version {
+			return next
+		}
+	}
 }
 
 // paralleltest linter doesn't correctly handle table-driven tests (https://github.com/kunwardeep/paralleltest/issues/8)
@@ -377,15 +448,16 @@ func TestMigrationChain(t *testing.T) {
 	next, err := migrations.Stepper(sqlDB)
 	require.NoError(t, err)
 
+	// current is the version the chain has reached. Each step applies its own
+	// migration, so consecutive versions need no stepping in between.
+	var current uint
 	stepTo := func(target uint) {
 		t.Helper()
-		for {
+		for current != target {
 			version, more, err := next()
 			require.NoError(t, err)
 			require.Truef(t, more, "migration %d not found", target)
-			if version == target {
-				return
-			}
+			current = version
 		}
 	}
 
@@ -410,6 +482,9 @@ func TestMigrationChain(t *testing.T) {
 		{"Migration000625TemplateVersionScriptOrderUsage", 625, testMigration000625TemplateVersionScriptOrderUsage},
 		{"Migration000635ChatModelOverrideComputerUse", 635, testMigration000635ChatModelOverrideComputerUse},
 		{"Migration000637DeleteMCPToolSearchExperimentRule", 637, testMigration000637DeleteMCPToolSearchExperimentRule},
+		{"Migration000656AIModelConfigCustomRoles", 656, testMigration000656AIModelConfigCustomRoles},
+		{"Migration000661WorkspaceBuildDeadlineReason", 661, testMigration000661WorkspaceBuildDeadlineReason},
+		{"Migration000662AIGovernanceModels", 662, testMigration000662AIGovernanceModels},
 	}
 	for _, step := range steps {
 		stepTo(step.version - 1)
@@ -418,6 +493,7 @@ func TestMigrationChain(t *testing.T) {
 		}) {
 			t.Fatalf("%s failed, the chain state is unknown so the remaining steps are skipped", step.name)
 		}
+		current = step.version
 	}
 
 	for {
@@ -1201,19 +1277,7 @@ func TestMigration000593RemoveHasAITaskAndTaskBuildReasons(t *testing.T) {
 	t.Parallel()
 
 	const migrationVersion = 593
-	sqlDB := testSQLDB(t)
-	next, err := migrations.Stepper(sqlDB)
-	require.NoError(t, err)
-	for {
-		version, more, err := next()
-		require.NoError(t, err)
-		if !more {
-			t.Fatalf("migration %d not found", migrationVersion)
-		}
-		if version == migrationVersion-1 {
-			break
-		}
-	}
+	sqlDB, next := testDBAt(t, migrationVersion-1)
 
 	ctx := testutil.Context(t, testutil.WaitLong)
 	now := time.Now().UTC().Truncate(time.Microsecond)
@@ -1258,7 +1322,7 @@ func TestMigration000593RemoveHasAITaskAndTaskBuildReasons(t *testing.T) {
 	}
 	for i, reason := range []string{"task_auto_pause", "task_manual_pause", "task_resume", "initiator", "autostop"} {
 		jobID := uuid.New()
-		_, err = sqlDB.ExecContext(ctx,
+		_, err := sqlDB.ExecContext(ctx,
 			"INSERT INTO provisioner_jobs (id, created_at, updated_at, organization_id, initiator_id, provisioner, storage_method, file_id, type, input) VALUES ($1, $2, $2, $3, $4, 'echo', 'file', $1, 'workspace_build', '{}')",
 			jobID, now, orgID, userID)
 		require.NoError(t, err)
@@ -1267,7 +1331,7 @@ func TestMigration000593RemoveHasAITaskAndTaskBuildReasons(t *testing.T) {
 			buildIDs[i], now, workspaceID, versionID, i+1, userID, jobID, reason, i == 0)
 		require.NoError(t, err)
 	}
-	_, err = sqlDB.ExecContext(ctx,
+	_, err := sqlDB.ExecContext(ctx,
 		"INSERT INTO workspace_build_orchestrations (id, created_at, updated_at, workspace_id, parent_build_id, child_transition, child_reason) VALUES ($1, $2, $2, $3, $4, 'start', 'task_auto_pause')",
 		uuid.New(), now, workspaceID, buildIDs[0])
 	require.NoError(t, err)
@@ -1328,19 +1392,7 @@ func TestMigration000593TaskBuildReasonRewriteTiming(t *testing.T) {
 		taskReasonBuilds   = 3 * buildCount / 10
 	)
 
-	sqlDB := testSQLDB(t)
-	next, err := migrations.Stepper(sqlDB)
-	require.NoError(t, err)
-	for {
-		version, more, err := next()
-		require.NoError(t, err)
-		if !more {
-			t.Fatalf("migration %d not found", migrationVersion)
-		}
-		if version == migrationVersion-1 {
-			break
-		}
-	}
+	sqlDB, next := testDBAt(t, migrationVersion-1)
 
 	ctx := testutil.Context(t, testutil.WaitSuperLong)
 	now := time.Now().UTC().Truncate(time.Microsecond)
@@ -2027,20 +2079,7 @@ func TestMigration000504AIProvidersBackfill(t *testing.T) {
 
 	const migrationVersion = 504
 
-	sqlDB := testSQLDB(t)
-
-	next, err := migrations.Stepper(sqlDB)
-	require.NoError(t, err)
-	for {
-		version, more, err := next()
-		require.NoError(t, err)
-		if !more {
-			t.Fatalf("migration %d not found", migrationVersion)
-		}
-		if version == migrationVersion-1 {
-			break
-		}
-	}
+	sqlDB, next := testDBAt(t, migrationVersion-1)
 
 	ctx := testutil.Context(t, testutil.WaitSuperLong)
 	now := time.Now().UTC().Truncate(time.Microsecond)
@@ -2259,20 +2298,7 @@ func TestMigration000504AIProvidersBackfillOverridesNameConflict(t *testing.T) {
 
 	const migrationVersion = 504
 
-	sqlDB := testSQLDB(t)
-
-	next, err := migrations.Stepper(sqlDB)
-	require.NoError(t, err)
-	for {
-		version, more, err := next()
-		require.NoError(t, err)
-		if !more {
-			t.Fatalf("migration %d not found", migrationVersion)
-		}
-		if version == migrationVersion-1 {
-			break
-		}
-	}
+	sqlDB, next := testDBAt(t, migrationVersion-1)
 
 	ctx := testutil.Context(t, testutil.WaitSuperLong)
 	now := time.Now().UTC().Truncate(time.Microsecond)
@@ -2422,17 +2448,7 @@ func TestMigration000542ChatReasoningEffortBackfill(t *testing.T) {
 
 	const priorMigrationVersion = 539
 
-	sqlDB := testSQLDB(t)
-
-	next, err := migrations.Stepper(sqlDB)
-	require.NoError(t, err)
-	for {
-		version, more, err := next()
-		require.NoError(t, err)
-		if !more || version == priorMigrationVersion {
-			break
-		}
-	}
+	sqlDB, _ := testDBAt(t, priorMigrationVersion)
 
 	ctx := testutil.Context(t, testutil.WaitSuperLong)
 	now := time.Now().UTC().Truncate(time.Microsecond)
@@ -2540,17 +2556,7 @@ func TestMigration000555LegacyNoneLoginToPassword(t *testing.T) {
 
 	const priorMigrationVersion = 554
 
-	sqlDB := testSQLDB(t)
-
-	next, err := migrations.Stepper(sqlDB)
-	require.NoError(t, err)
-	for {
-		version, more, err := next()
-		require.NoError(t, err)
-		if !more || version == priorMigrationVersion {
-			break
-		}
-	}
+	sqlDB, _ := testDBAt(t, priorMigrationVersion)
 
 	ctx := testutil.Context(t, testutil.WaitSuperLong)
 	now := time.Now().UTC().Truncate(time.Microsecond)
@@ -2562,7 +2568,7 @@ func TestMigration000555LegacyNoneLoginToPassword(t *testing.T) {
 
 	// A legacy machine user: login_type 'none', not a service account, not a
 	// system user. This is the only row the migration should convert.
-	_, err = sqlDB.ExecContext(ctx,
+	_, err := sqlDB.ExecContext(ctx,
 		`INSERT INTO users (id, username, email, hashed_password, created_at, updated_at, status, rbac_roles, login_type, is_service_account, is_system)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
 		legacyNoneID, "legacy-none", "legacy-none@test.com", []byte{}, now, now, "active", pq.StringArray{}, "none", false, false)
@@ -2880,19 +2886,7 @@ func setupMigration000563Templates(t *testing.T) (
 
 	const migrationVersion = 562
 
-	sqlDB = testSQLDB(t)
-	next, err := migrations.Stepper(sqlDB)
-	require.NoError(t, err)
-	for {
-		version, more, err := next()
-		require.NoError(t, err)
-		if !more {
-			t.Fatalf("migration %d not found", migrationVersion)
-		}
-		if version == migrationVersion-1 {
-			break
-		}
-	}
+	sqlDB, _ = testDBAt(t, migrationVersion-1)
 
 	ctx = testutil.Context(t, testutil.WaitSuperLong)
 	now := time.Now().UTC().Truncate(time.Microsecond)
@@ -2900,7 +2894,7 @@ func setupMigration000563Templates(t *testing.T) (
 	userID = uuid.New()
 	templateIDs = []uuid.UUID{uuid.New(), uuid.New()}
 
-	_, err = sqlDB.ExecContext(ctx, `
+	_, err := sqlDB.ExecContext(ctx, `
 		INSERT INTO organizations (id, name, display_name, description, created_at, updated_at, default_org_member_roles)
 		VALUES ($1, $2, $3, $4, $5, $5, '{}')
 	`, orgID, "agents-allowed-org", "Agents Allowed Org", "Migration test", now)
@@ -3563,17 +3557,7 @@ func TestMigration000562OAuth2PublicClientTokensBackfill(t *testing.T) {
 
 	const priorMigrationVersion = 561
 
-	sqlDB := testSQLDB(t)
-
-	next, err := migrations.Stepper(sqlDB)
-	require.NoError(t, err)
-	for {
-		version, more, err := next()
-		require.NoError(t, err)
-		if !more || version == priorMigrationVersion {
-			break
-		}
-	}
+	sqlDB, _ := testDBAt(t, priorMigrationVersion)
 
 	ctx := testutil.Context(t, testutil.WaitSuperLong)
 	now := time.Now().UTC().Truncate(time.Microsecond)
@@ -3651,19 +3635,7 @@ func setupMigration000565Apps(t *testing.T) (*sql.DB, context.Context, map[strin
 
 	const priorMigrationVersion = 564
 
-	sqlDB := testSQLDB(t)
-	next, err := migrations.Stepper(sqlDB)
-	require.NoError(t, err)
-	for {
-		version, more, err := next()
-		require.NoError(t, err)
-		if !more {
-			t.Fatalf("migration %d not found", priorMigrationVersion)
-		}
-		if version == priorMigrationVersion {
-			break
-		}
-	}
+	sqlDB, _ := testDBAt(t, priorMigrationVersion)
 
 	ctx := testutil.Context(t, testutil.WaitSuperLong)
 	now := time.Now().UTC().Truncate(time.Microsecond)
@@ -4029,21 +4001,7 @@ func TestMigration000580ChatModelConfigOrganization(t *testing.T) {
 	const migrationVersion = 580
 	const previousMigrationVersion = 579
 
-	sqlDB := testSQLDB(t)
-
-	// Migrate up to the migration before the org-scoping migration.
-	next, err := migrations.Stepper(sqlDB)
-	require.NoError(t, err)
-	for {
-		version, more, err := next()
-		require.NoError(t, err)
-		if !more {
-			t.Fatalf("migration %d not found", previousMigrationVersion)
-		}
-		if version == previousMigrationVersion {
-			break
-		}
-	}
+	sqlDB, next := testDBAt(t, previousMigrationVersion)
 
 	ctx := testutil.Context(t, testutil.WaitSuperLong)
 
@@ -4292,6 +4250,13 @@ func testMigration000583ChatModelOverrideOrgScope(t *testing.T, db *sql.DB) {
 	downSQL, err := os.ReadFile("000583_chat_model_override_org_scope.down.sql")
 	require.NoError(t, err)
 
+	// This test replays 583 on the fully migrated schema. Migration 651 adds
+	// a foreign key on (organization_id, id) that depends on the unique
+	// constraint 583 creates, so drop it first and restore it at the end.
+	const automationModelFKey = "chat_automations_new_chat_model_config_fkey"
+	_, err = db.ExecContext(ctx, "ALTER TABLE chat_automations DROP CONSTRAINT "+automationModelFKey)
+	require.NoError(t, err)
+
 	_, err = db.ExecContext(ctx, string(downSQL))
 	require.NoError(t, err)
 
@@ -4393,6 +4358,10 @@ func testMigration000583ChatModelOverrideOrgScope(t *testing.T, db *sql.DB) {
 	require.NoError(t, err)
 	_, err = db.ExecContext(ctx, string(upSQL))
 	require.NoError(t, err)
+
+	_, err = db.ExecContext(ctx, "ALTER TABLE chat_automations ADD CONSTRAINT "+automationModelFKey+
+		" FOREIGN KEY (organization_id, new_chat_model_config_id) REFERENCES chat_model_configs (organization_id, id)")
+	require.NoError(t, err)
 }
 
 // Migration 000599 makes redirect_uris the source of truth for an OAuth2
@@ -4405,20 +4374,7 @@ func TestMigration000599OAuth2RedirectURIsPrimary(t *testing.T) {
 
 	const migrationVersion = 599
 
-	sqlDB := testSQLDB(t)
-
-	next, err := migrations.Stepper(sqlDB)
-	require.NoError(t, err)
-	for {
-		version, more, err := next()
-		require.NoError(t, err)
-		if !more {
-			t.Fatalf("migration %d not found", migrationVersion)
-		}
-		if version == migrationVersion-1 {
-			break
-		}
-	}
+	sqlDB, next := testDBAt(t, migrationVersion-1)
 
 	ctx := testutil.Context(t, testutil.WaitSuperLong)
 	now := time.Now().UTC().Truncate(time.Microsecond)
@@ -4441,7 +4397,7 @@ func TestMigration000599OAuth2RedirectURIsPrimary(t *testing.T) {
 		{name: "callback-second", id: uuid.New(), before: pq.StringArray{other, callback}, after: pq.StringArray{callback, other}},
 	}
 	for _, row := range rows {
-		_, err = sqlDB.ExecContext(ctx, `
+		_, err := sqlDB.ExecContext(ctx, `
 			INSERT INTO oauth2_provider_apps (id, created_at, updated_at, name, icon, callback_url, redirect_uris)
 			VALUES ($1, $2, $2, $3, '', $4, $5)
 		`, row.id, now, row.name, callback, row.before)
@@ -4789,4 +4745,256 @@ func testMigration000637DeleteMCPToolSearchExperimentRule(t *testing.T, sqlDB *s
 		WHERE key IN ('experiment_rule:mcp-tool-search', 'experiment_rule:example')`).Scan(&keys)
 	require.NoError(t, err)
 	require.Equal(t, []string{"experiment_rule:example"}, []string(keys))
+}
+
+type migrationTestPermission struct {
+	Negate       bool   `json:"negate"`
+	ResourceType string `json:"resource_type"`
+	Action       string `json:"action"`
+}
+
+func testMigration000656AIModelConfigCustomRoles(t *testing.T, sqlDB *sql.DB, next migrationStepper) {
+	const migrationVersion = 656
+
+	price := func(negate bool, action string) migrationTestPermission {
+		return migrationTestPermission{Negate: negate, ResourceType: "ai_model_price", Action: action}
+	}
+	config := func(negate bool, action string) migrationTestPermission {
+		return migrationTestPermission{Negate: negate, ResourceType: "ai_model_config", Action: action}
+	}
+	templateRead := migrationTestPermission{ResourceType: "template", Action: "read"}
+
+	roles := []struct {
+		name   string
+		before []migrationTestPermission
+		want   []migrationTestPermission
+	}{
+		{"read", []migrationTestPermission{price(false, "read")}, []migrationTestPermission{price(false, "read"), config(false, "read")}},
+		{"update", []migrationTestPermission{price(false, "update")}, []migrationTestPermission{price(false, "update"), config(false, "create"), config(false, "update"), config(false, "delete")}},
+		{"wildcard", []migrationTestPermission{price(false, "*")}, []migrationTestPermission{price(false, "*"), config(false, "*")}},
+		{"negated", []migrationTestPermission{price(true, "read"), templateRead}, []migrationTestPermission{price(true, "read"), templateRead, config(true, "read")}},
+		{"unrelated", []migrationTestPermission{templateRead}, []migrationTestPermission{templateRead}},
+	}
+
+	ctx := testutil.Context(t, testutil.WaitLong)
+	orgID := insertMigrationTestOrganization(ctx, t, sqlDB, []string{})
+	for _, role := range roles {
+		before, err := json.Marshal(role.before)
+		require.NoError(t, err)
+		_, err = sqlDB.ExecContext(ctx,
+			`INSERT INTO custom_roles (name, display_name, organization_id, org_permissions) VALUES ($1, $1, $2, $3)`,
+			role.name, orgID, before)
+		require.NoError(t, err)
+	}
+
+	version, _, err := next()
+	require.NoError(t, err)
+	require.EqualValues(t, migrationVersion, version)
+
+	for _, role := range roles {
+		var raw []byte
+		err := sqlDB.QueryRowContext(ctx,
+			`SELECT org_permissions FROM custom_roles WHERE organization_id = $1 AND name = $2`,
+			orgID, role.name).Scan(&raw)
+		require.NoError(t, err)
+		var got []migrationTestPermission
+		require.NoError(t, json.Unmarshal(raw, &got))
+		require.ElementsMatch(t, role.want, got, role.name)
+	}
+}
+
+// Migration 000662 turns ai_model_configs into ai_models with a lifecycle
+// state, moves organization prices into ai_model_org_prices, and gives every
+// live Coder Agents configuration an AI Governance model.
+func testMigration000662AIGovernanceModels(t *testing.T, sqlDB *sql.DB, next migrationStepper) {
+	const migrationVersion = 662
+
+	ctx := testutil.Context(t, testutil.WaitLong)
+	orgID := insertMigrationTestOrganization(ctx, t, sqlDB, []string{})
+	providerID, restrictedProviderID := uuid.New(), uuid.New()
+	pricedID, liveID, deletedID, claudeID, restrictedID := uuid.New(), uuid.New(), uuid.New(), uuid.New(), uuid.New()
+	cfgLive, cfgAgentsA, cfgAgentsB := uuid.New(), uuid.New(), uuid.New()
+	cfgDeletedUnmodeled, cfgDeletedModeled, cfgNoProvider := uuid.New(), uuid.New(), uuid.New()
+	pricedAt := time.Date(2026, time.January, 2, 3, 4, 5, 0, time.UTC)
+
+	for i, fixture := range []struct {
+		query string
+		args  []any
+	}{
+		{
+			`INSERT INTO ai_providers (id, type, name, base_url) VALUES ($1, 'anthropic', $2, 'https://example.com'), ($3, 'anthropic', $4, 'https://example.com')`,
+			[]any{providerID, "provider-" + providerID.String(), restrictedProviderID, "provider-" + restrictedProviderID.String()},
+		},
+		{
+			`INSERT INTO ai_model_configs (id, organization_id, provider_id, model, input_price, output_price, cache_read_price, cache_write_price, deleted, updated_at) VALUES
+				($1, $6, $7, 'priced', 1, 2, NULL, 4, FALSE, $8),
+				($2, $6, $7, 'live', NULL, NULL, NULL, NULL, FALSE, NOW()),
+				($3, $6, $7, 'claude', 5, NULL, NULL, NULL, TRUE, NOW()),
+				($4, $6, $7, 'claude', 6, NULL, NULL, NULL, FALSE, NOW()),
+				($5, $6, $9, 'restricted', NULL, NULL, NULL, NULL, FALSE, NOW())`,
+			[]any{pricedID, liveID, deletedID, claudeID, restrictedID, orgID, providerID, pricedAt, restrictedProviderID},
+		},
+		{
+			`INSERT INTO chat_model_configs (id, model, context_limit, compression_threshold, ai_provider_id, organization_id, deleted) VALUES
+				($1, 'live', 128000, 70, $7, $8, FALSE),
+				($2, 'agents-only', 128000, 70, $7, $8, FALSE),
+				($3, 'agents-only', 128000, 70, $7, $8, FALSE),
+				($4, 'gone', 128000, 70, $7, $8, TRUE),
+				($5, 'claude', 128000, 70, $7, $8, TRUE),
+				($6, 'orphan', 128000, 70, NULL, $8, TRUE)`,
+			[]any{cfgLive, cfgAgentsA, cfgAgentsB, cfgDeletedUnmodeled, cfgDeletedModeled, cfgNoProvider, providerID, orgID},
+		},
+	} {
+		_, err := sqlDB.ExecContext(ctx, fixture.query, fixture.args...)
+		require.NoError(t, err, "fixture %d", i)
+	}
+
+	version, _, err := next()
+	require.NoError(t, err)
+	require.EqualValues(t, migrationVersion, version)
+
+	// modelStates maps each model of the organization to its state, keyed by
+	// model identifier and then ID.
+	modelStates := func() map[string]map[uuid.UUID]string {
+		t.Helper()
+		rows, err := sqlDB.QueryContext(ctx, `SELECT id, model, state FROM ai_models WHERE organization_id = $1`, orgID)
+		require.NoError(t, err)
+		defer rows.Close()
+		got := map[string]map[uuid.UUID]string{}
+		for rows.Next() {
+			var (
+				id           uuid.UUID
+				model, state string
+			)
+			require.NoError(t, rows.Scan(&id, &model, &state))
+			if got[model] == nil {
+				got[model] = map[uuid.UUID]string{}
+			}
+			got[model][id] = state
+		}
+		require.NoError(t, rows.Err())
+		return got
+	}
+	configModel := func(id uuid.UUID) uuid.NullUUID {
+		t.Helper()
+		var aiModelID uuid.NullUUID
+		require.NoError(t, sqlDB.QueryRowContext(ctx, `SELECT ai_model_id FROM chat_model_configs WHERE id = $1`, id).Scan(&aiModelID))
+		return aiModelID
+	}
+
+	// Existing rows keep their IDs, and soft-deleted ones are retired. Only the
+	// live Coder Agents configuration without a model gets a new one.
+	states := modelStates()
+	require.Len(t, states["agents-only"], 1)
+	var agentsOnlyID uuid.UUID
+	for id := range states["agents-only"] {
+		agentsOnlyID = id
+	}
+	require.Equal(t, map[string]map[uuid.UUID]string{
+		"priced":      {pricedID: "active"},
+		"live":        {liveID: "active"},
+		"claude":      {deletedID: "retired", claudeID: "active"},
+		"restricted":  {restrictedID: "active"},
+		"agents-only": {agentsOnlyID: "active"},
+	}, states)
+
+	// Priced rows become price rows dated when the price last changed.
+	type price struct {
+		input, output, cacheRead, cacheWrite sql.NullInt64
+	}
+	prices := map[uuid.UUID]price{}
+	rows, err := sqlDB.QueryContext(ctx, `
+		SELECT p.ai_model_id, p.input_price, p.output_price, p.cache_read_price, p.cache_write_price, p.created_at
+		FROM ai_model_org_prices p JOIN ai_models m ON m.id = p.ai_model_id
+		WHERE m.organization_id = $1`, orgID)
+	require.NoError(t, err)
+	for rows.Next() {
+		var (
+			id        uuid.UUID
+			p         price
+			createdAt time.Time
+		)
+		require.NoError(t, rows.Scan(&id, &p.input, &p.output, &p.cacheRead, &p.cacheWrite, &createdAt))
+		if id == pricedID {
+			require.True(t, pricedAt.Equal(createdAt), "created_at %s", createdAt)
+		}
+		prices[id] = p
+	}
+	require.NoError(t, rows.Err())
+	require.NoError(t, rows.Close())
+	valid := func(v int64) sql.NullInt64 { return sql.NullInt64{Int64: v, Valid: true} }
+	require.Equal(t, map[uuid.UUID]price{
+		pricedID:  {input: valid(1), output: valid(2), cacheWrite: valid(4)},
+		deletedID: {input: valid(5)},
+		claudeID:  {input: valid(6)},
+	}, prices)
+
+	// Configurations point at the active model for their key. Soft-deleted
+	// ones without an active model, or without a provider, stay unlinked.
+	require.Equal(t, uuid.NullUUID{UUID: liveID, Valid: true}, configModel(cfgLive))
+	require.Equal(t, uuid.NullUUID{UUID: agentsOnlyID, Valid: true}, configModel(cfgAgentsA))
+	require.Equal(t, uuid.NullUUID{UUID: agentsOnlyID, Valid: true}, configModel(cfgAgentsB))
+	require.Equal(t, uuid.NullUUID{UUID: claudeID, Valid: true}, configModel(cfgDeletedModeled))
+	require.False(t, configModel(cfgDeletedUnmodeled).Valid)
+	require.False(t, configModel(cfgNoProvider).Valid)
+
+	// A configuration cannot drift from its model.
+	_, err = sqlDB.ExecContext(ctx, `UPDATE chat_model_configs SET model = 'drifted' WHERE id = $1`, cfgLive)
+	require.True(t, database.IsForeignKeyViolation(err, database.ForeignKeyChatModelConfigsAIModel), "got %v", err)
+
+	// One active model per key, beside any number of retired ones.
+	_, err = sqlDB.ExecContext(ctx, `INSERT INTO ai_models (organization_id, provider_id, model) VALUES ($1, $2, 'live')`, orgID, providerID)
+	require.True(t, database.IsUniqueViolation(err, database.UniqueAIModelsActiveKey), "got %v", err)
+	_, err = sqlDB.ExecContext(ctx, `INSERT INTO ai_models (organization_id, provider_id, model, state) VALUES ($1, $2, 'live', 'retired')`, orgID, providerID)
+	require.NoError(t, err)
+
+	// Deleting a provider no longer deletes its models.
+	_, err = sqlDB.ExecContext(ctx, `DELETE FROM ai_providers WHERE id = $1`, restrictedProviderID)
+	require.True(t, database.IsForeignKeyViolation(err, database.ForeignKeyAIModelsProviderID), "got %v", err)
+
+	downSQL, err := os.ReadFile("000662_ai_governance_models.down.sql")
+	require.NoError(t, err)
+	_, err = sqlDB.ExecContext(ctx, string(downSQL))
+	require.NoError(t, err)
+
+	// Each model goes back to a config row carrying its latest price.
+	type config struct {
+		model   string
+		deleted bool
+		input   sql.NullInt64
+	}
+	configs := map[uuid.UUID]config{}
+	rows, err = sqlDB.QueryContext(ctx, `SELECT id, model, deleted, input_price FROM ai_model_configs WHERE organization_id = $1`, orgID)
+	require.NoError(t, err)
+	for rows.Next() {
+		var (
+			id uuid.UUID
+			c  config
+		)
+		require.NoError(t, rows.Scan(&id, &c.model, &c.deleted, &c.input))
+		configs[id] = c
+	}
+	require.NoError(t, rows.Err())
+	require.NoError(t, rows.Close())
+	require.Len(t, configs, 7)
+	require.Equal(t, config{model: "priced", input: valid(1)}, configs[pricedID])
+	require.Equal(t, config{model: "live"}, configs[liveID])
+	require.Equal(t, config{model: "claude", deleted: true, input: valid(5)}, configs[deletedID])
+	require.Equal(t, config{model: "claude", input: valid(6)}, configs[claudeID])
+	require.Equal(t, config{model: "agents-only"}, configs[agentsOnlyID])
+
+	var hasAIModelID bool
+	require.NoError(t, sqlDB.QueryRowContext(ctx, `
+		SELECT EXISTS (
+			SELECT 1 FROM information_schema.columns
+			WHERE table_name = 'chat_model_configs' AND column_name = 'ai_model_id'
+		)`).Scan(&hasAIModelID))
+	require.False(t, hasAIModelID)
+
+	// Leave the chain at this version.
+	upSQL, err := os.ReadFile("000662_ai_governance_models.up.sql")
+	require.NoError(t, err)
+	_, err = sqlDB.ExecContext(ctx, string(upSQL))
+	require.NoError(t, err)
+	require.Equal(t, uuid.NullUUID{UUID: agentsOnlyID, Valid: true}, configModel(cfgAgentsA))
 }

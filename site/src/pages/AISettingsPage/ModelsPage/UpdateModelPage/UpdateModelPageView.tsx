@@ -67,9 +67,9 @@ const UpdateModelPageView: React.FC<UpdateModelPageViewProps> = (props) => {
 	return (
 		<>
 			<title>
-				{pageTitle(model.display_name || model.model, "AI Settings")}
+				{pageTitle(model.display_name || model.model, "AI settings")}
 			</title>
-			{refetchError != null && <ErrorAlert error={refetchError} />}
+			{Boolean(refetchError) && <ErrorAlert error={refetchError} />}
 			<ModelForm
 				key={model.id}
 				editingModel={model}

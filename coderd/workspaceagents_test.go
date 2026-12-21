@@ -97,6 +97,41 @@ func TestWorkspaceAgent(t *testing.T) {
 		require.NoError(t, err)
 		require.False(t, workspace.LatestBuild.Resources[0].Agents[0].Health.Healthy)
 	})
+	t.Run("RedactsEnvironmentVariables", func(t *testing.T) {
+		t.Parallel()
+		client, db := coderdtest.NewWithDatabase(t, nil)
+		user := coderdtest.CreateFirstUser(t, client)
+
+		r := dbfake.WorkspaceBuild(t, db, database.WorkspaceTable{
+			OrganizationID: user.OrganizationID,
+			OwnerID:        user.UserID,
+		}).WithAgent(func(agents []*proto.Agent) []*proto.Agent {
+			agents[0].Env = map[string]string{
+				"GITHUB_TOKEN": "ghp_supersecret",
+				"EMPTY":        "",
+			}
+			return agents
+		}).Do()
+
+		ctx := testutil.Context(t, testutil.WaitLong)
+		want := map[string]string{
+			"GITHUB_TOKEN": db2sdk.RedactedEnvValue,
+			"EMPTY":        "",
+		}
+
+		workspace, err := client.Workspace(ctx, r.Workspace.ID)
+		require.NoError(t, err)
+		agentID := workspace.LatestBuild.Resources[0].Agents[0].ID
+		require.Equal(t, want, workspace.LatestBuild.Resources[0].Agents[0].EnvironmentVariables)
+
+		agent, err := client.WorkspaceAgent(ctx, agentID)
+		require.NoError(t, err)
+		require.Equal(t, want, agent.EnvironmentVariables)
+
+		build, err := client.WorkspaceBuild(ctx, r.Build.ID)
+		require.NoError(t, err)
+		require.Equal(t, want, build.Resources[0].Agents[0].EnvironmentVariables)
+	})
 	t.Run("ScriptDependencies", func(t *testing.T) {
 		t.Parallel()
 		client, db := coderdtest.NewWithDatabase(t, nil)
@@ -721,10 +756,11 @@ func TestWorkspaceAgentAppStatus_ActivityBump(t *testing.T) {
 			// threshold is met for activity bumping.
 			pastDeadline := dbtime.Now().Add(-30 * time.Minute)
 			err = db.UpdateWorkspaceBuildDeadlineByID(dbauthz.AsSystemRestricted(ctx), database.UpdateWorkspaceBuildDeadlineByIDParams{
-				ID:          r.Build.ID,
-				UpdatedAt:   dbtime.Now(),
-				Deadline:    pastDeadline,
-				MaxDeadline: time.Time{},
+				DeadlineReason: database.WorkspaceBuildDeadlineReasonBuild,
+				ID:             r.Build.ID,
+				UpdatedAt:      dbtime.Now(),
+				Deadline:       pastDeadline,
+				MaxDeadline:    time.Time{},
 			})
 			require.NoError(t, err)
 
@@ -741,10 +777,11 @@ func TestWorkspaceAgentAppStatus_ActivityBump(t *testing.T) {
 
 				// Reset deadline to past again to meet 5% threshold for next bump.
 				err = db.UpdateWorkspaceBuildDeadlineByID(dbauthz.AsSystemRestricted(ctx), database.UpdateWorkspaceBuildDeadlineByIDParams{
-					ID:          r.Build.ID,
-					UpdatedAt:   dbtime.Now(),
-					Deadline:    pastDeadline,
-					MaxDeadline: time.Time{},
+					DeadlineReason: database.WorkspaceBuildDeadlineReasonBuild,
+					ID:             r.Build.ID,
+					UpdatedAt:      dbtime.Now(),
+					Deadline:       pastDeadline,
+					MaxDeadline:    time.Time{},
 				})
 				require.NoError(t, err)
 			}
@@ -2435,7 +2472,8 @@ func TestWorkspaceAgent_Metadata(t *testing.T) {
 
 	client, db := coderdtest.NewWithDatabase(t, &coderdtest.Options{
 		MetadataBatcherOptions: []metadatabatcher.Option{
-			metadatabatcher.WithInterval(100 * time.Millisecond),
+			// Flush each post so the initial snapshot can include the first result.
+			metadatabatcher.WithBatchSize(1),
 		},
 	})
 	user := coderdtest.CreateFirstUser(t, client)
@@ -2710,6 +2748,8 @@ func TestWorkspaceAgent_Metadata_CatchMemoryLeak(t *testing.T) {
 		Pubsub:                   psub,
 		IncludeProvisionerDaemon: true,
 		Logger:                   &logger,
+		// Flush when both distinct keys arrive instead of waiting for the periodic flush.
+		MetadataBatcherOptions: []metadatabatcher.Option{metadatabatcher.WithBatchSize(2)},
 	})
 	user := coderdtest.CreateFirstUser(t, client)
 	r := dbfake.WorkspaceBuild(t, db, database.WorkspaceTable{

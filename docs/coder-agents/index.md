@@ -1,5 +1,7 @@
 ---
 title: Coder Agents
+description: Delegate development work to coding agents in your deployment with Coder Agents, a chat interface and API.
+icon_path: ./images/icons/wand.svg
 ---
 
 Coder Agents is a chat interface and API for delegating development work and research to coding agents in your Coder deployment.
@@ -32,7 +34,7 @@ There is no SaaS or managed component, and your code never passes through Coder'
 
 Coder Agents isn't a replacement for your IDE.
 It's where developers start, steer, and review agent work.
-Developers can still open the workspace in VS Code, Cursor, JetBrains, or another editor to refine and finish what the agent produces.
+Developers can still open the workspace in VS Code, Grok Build, JetBrains, or another editor to refine and finish what the agent produces.
 
 ## Who Coder Agents is for
 
@@ -85,6 +87,7 @@ This means:
 When a workspace _is_ needed, the agent reads the templates available to that user (including their descriptions and parameters), selects the appropriate one, and creates a workspace automatically.
 Template visibility is scoped to the user's role and permissions, so the agent can only select templates the user is authorized to use.
 Users can also manually choose which workspace is used when starting a new chat.
+Before you attach a workspace to more than one chat, refer to [Chats that share a workspace are not isolated](./architecture.md#chats-that-share-a-workspace-are-not-isolated).
 
 Platform teams control template routing by writing clear template descriptions.
 For example, a description like "Use this template for Python backend services in the payments repo" helps the agent select the correct infrastructure.
@@ -140,6 +143,12 @@ Users can edit a queued message before it is delivered.
 While a message under **After turn** is being edited, it and the messages behind it wait.
 While a message under **Next step** is being edited, every held message waits.
 
+### Assistant steps
+
+Coder groups assistant steps into expandable rows in your chats.
+Answers and questions stay visible.
+Select a row to show its steps.
+
 ### File attachments
 
 Users can attach files to chat messages by pasting from the clipboard, dragging files into the input area, or using the attachment button.
@@ -154,12 +163,86 @@ This is useful for sharing screenshots of errors, UI mockups, terminal output, l
 Messages can contain attachments alone or combined with text.
 Image attachments require a model that supports vision input, and Anthropic models (including Bedrock-hosted Claude) cap each inline image at 5&nbsp;MiB.
 Providers differ in which types they accept as native file content.
-A part the provider rejects is downgraded to text instead of being dropped.
+A text file the provider rejects reaches the model as text.
+Any other file the provider rejects reaches the model as a short note that names the file.
+For example, the Azure OpenAI and Google providers reject PDFs, and the Google provider rejects GIF images.
 
 The agent can also attach files to its messages (for example, with the `attach_file` tool).
 After a turn ends, an **Attachments** button at the end of the turn opens a list of the files the agent attached during it.
-The **Attachments** section of the chat's **Summary** tab lists the files the agent attached across the chat.
-In either list, you can download the files, and open PNG, JPEG, GIF, and WebP images and plain text, Markdown, CSV, and JSON files in the chat.
+In that list, you can download the files, and open PNG, JPEG, GIF, and WebP images and plain text, Markdown, CSV, and JSON files in the chat.
+The chat's [overview card](#chat-overview) lists the files attached across the chat.
+
+### Chat overview
+
+A chat has an overview card.
+The top of the card shows the chat's cost and its workspace.
+The card also lists uncommitted changes by repository, branches and their pull requests, sub-agents, and attachments.
+The cost appears when the deployment has the AI Gateway entitlement and the chat has sent at least one model request.
+The workspace appears when the chat has one, with its status under its name, such as **Running**, **Starting**, or **Stopped**.
+A running workspace reads **Preparing** while its agent connects or runs its startup scripts, and **Unhealthy** when an agent has a problem, such as a lost connection.
+A running workspace shows the time left, such as **Stops in 58m**, when it stops within the hour or its [required stop](../workspaces/workspace-scheduling.md#autostop-requirement) is less than two hours away.
+Select the workspace name to open the workspace in a new tab.
+**Repositories** counts lines you added and deleted in the workspace but haven't committed.
+You cannot select a repository when both counts are zero.
+The card lists up to five sub-agents and shows the ones that are not idle first.
+
+To show or hide the card, select **Toggle overview** (the list icon) in the chat top bar.
+Where the card appears depends on the room the chat has:
+
+- **Beside the conversation.**
+  A wide chat has room for the card beside the conversation, where the card covers nothing.
+  The card shows by default.
+  When you hide or show the card, Coder saves the choice to your account, so the choice applies to every chat in every browser.
+- **Over the conversation.**
+  A narrow chat and a chat that uses the full width start with the card hidden.
+  The right panel takes its width from the chat, so a chat with the right panel open can be too narrow on a display where the chat alone is wide enough.
+  **Toggle overview** shows the card over the conversation, which keeps its width.
+  To hide the card again, select **Toggle overview**, press <kbd>Esc</kbd>, or select anywhere outside the card.
+  Coder doesn't save this choice.
+
+The branch section starts collapsed and summarizes pull request status.
+The heading counts all tracked branches, including those without a pull request.
+If the branches span multiple repositories, the heading also counts the repositories, as in **5 branches in 2 repos**.
+Select the heading to show up to three branches.
+Each pull request row shows its review status and the number of lines the pull request adds or deletes.
+The card groups rows by repository only when more than one repository has a pull request.
+If two repositories have the same path on different Git hosts, their labels include the host names.
+To show the remaining branches, select the button that counts them, such as **Show 2 more**.
+
+Select a branch or pull request to open its diff in the **Git** tab in the right panel.
+If the pull request has a link, select **View PR** in the **Git** tab to open it in a new browser tab.
+To open a linked GitHub pull request in a new tab, hold <kbd>Cmd</kbd> on macOS or <kbd>Ctrl</kbd> on other systems and select its row.
+The row's context menu has **Open pull request** and **Copy link**.
+Select a repository with uncommitted changes to open those changes in **Git**.
+Select a sub-agent to open its chat.
+What the card does when a row opens the right panel depends on where the card is:
+
+- A card beside the conversation stays if the chat still has room for it.
+  If the chat is now too narrow, the card hides, and it returns when you close the right panel.
+- A card over the conversation hides.
+  If the right panel is already open, the card stays, so you can select another row.
+
+The attachments section lists the files that users and the agent attached to the chat, and its heading counts them.
+When the [attachment limit](#file-attachments) has deleted some of the chat's files, the section leaves them out and shows the note **Older attachments are removed.**
+PNG, JPEG, GIF, and WebP images appear as thumbnails, and other files appear as rows.
+Select a thumbnail to open the image in the chat.
+Select a plain text, Markdown, CSV, or JSON file to open it in the chat, or select any other file to download it.
+To download an image or a file that opens in the chat, select its download button, which appears when you point to the file or move the focus to it.
+The section shows up to 6 images and 3 files.
+To show the rest, select the button that counts them, such as **Show 4 more**.
+
+When the files come from more than one source (you, other users, or the agent), a filter appears in the section's heading.
+Each file row then says who added its file, such as **Added by you** or **Created by agent**.
+Select the filter, and then select **You** for your files, **Team** for the files of other users, **Agent** for the agent's files, or **All** for every file.
+
+Select a section's heading to collapse or expand that section.
+Your browser remembers the collapsed sections of each chat.
+
+To reorder the sections, point to a section and use the handle that appears at the right of its heading.
+Drag the handle to move the section to any place, or select the handle and then **Move up** or **Move down** to move it one place.
+With the keyboard, move focus from the heading to the handle and press <kbd>Enter</kbd> to open the same menu.
+To drag with the keyboard instead, press <kbd>Space</kbd>, move the section with the arrow keys, and press <kbd>Space</kbd> again.
+Coder saves the order to your account and uses it for every chat.
 
 ## Security benefits of the control plane architecture
 
@@ -263,7 +346,7 @@ The agent has access to a set of workspace tools that it uses to accomplish task
 | `interrupt_agent`                           | Halt a sub-agent's current turn; it transitions to waiting, to running if there are queued messages, or to paused if the next queued message, or any message under **Next step**, is being edited |
 | `spawn_agent` (`type=computer_use`)         | Spawn a sub-agent with desktop interaction (screenshot, mouse, keyboard)                                                                                                                          |
 | `list_agents`                               | List spawned child agents, most recently active first                                                                                                                                             |
-| `read_skill`                                | Read the instructions for a workspace skill by name                                                                                                                                               |
+| `read_skill`                                | Read the instructions for a skill by name                                                                                                                                                         |
 | `read_skill_file`                           | Read a supporting file from a skill's directory                                                                                                                                                   |
 | `web_search`                                | Search the internet (provider-native, when enabled)                                                                                                                                               |
 | `find_tools`                                | Search the deferred MCP tool catalog and activate matching tools. Only available when the turn has MCP tools to defer                                                                             |
@@ -276,7 +359,7 @@ Sub-agents do not have access to these tools and cannot create workspaces or spa
 
 `spawn_agent` with `type=computer_use` works only after an administrator enables the [virtual desktop](./platform-controls/virtual-desktop.md) feature.
 It also requires a model from an Anthropic, OpenAI, or OpenAI-compatible AI provider, or a Claude model from an AWS Bedrock AI provider.
-`read_skill` and `read_skill_file` are available when the workspace contains skills in its `.agents/skills/` directory.
+`read_skill` is available when personal, organization, project, or workspace skills exist, and `read_skill_file` is available when the workspace has skills.
 
 `propose_plan` and `ask_user_question` are only available while plan mode is active.
 In plan mode, the agent can still inspect the workspace and template metadata, execute shell commands for exploration, and read process output.

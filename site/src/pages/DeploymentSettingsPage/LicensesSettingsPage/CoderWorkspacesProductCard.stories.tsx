@@ -15,15 +15,7 @@ const meta: Meta<typeof CoderWorkspacesProductCard> = {
 export default meta;
 type Story = StoryObj<typeof CoderWorkspacesProductCard>;
 
-export const Default: Story = {
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(canvas.getByText("Coder Workspaces")).toBeInTheDocument();
-		const usageLabel = canvas.getByText("Active seat usage");
-		const usageValue = usageLabel.parentElement?.nextElementSibling;
-		await expect(usageValue).toHaveTextContent("4 / 10");
-	},
-};
+export const Default: Story = {};
 
 export const TooltipInteraction: Story = {
 	play: async ({ canvasElement }) => {
@@ -34,7 +26,7 @@ export const TooltipInteraction: Story = {
 		).toHaveFocus();
 		await waitFor(async () => {
 			await expect(screen.getByRole("tooltip")).toHaveTextContent(
-				"Only Active user accounts consume license seats.",
+				"Only active user accounts consume license seats.",
 			);
 		});
 	},

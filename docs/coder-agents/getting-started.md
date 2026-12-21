@@ -1,5 +1,6 @@
 ---
 title: Getting started
+description: Enable Coder Agents, prepare your deployment, and run your first Coder Agent.
 ---
 
 This guide walks platform teams and administrators through setting up Coder Agents, preparing your deployment, and running your first Coder Agent.
@@ -41,8 +42,7 @@ To configure Coder Agents:
 1. Navigate to **Admin settings** > **AI** and select **Providers**.
 1. Add or update a provider with its credentials and upstream endpoint, then save it.
 1. Navigate to **Admin settings** > **AI** > **Models**.
-1. Select the correct organization.
-   Coder shows the organization picker when you can access more than 1 organization.
+1. If the list has an **Organization** filter, filter the list to the organization to add the model to.
 1. Select **Add model** and configure at least one model with its identifier, display name, and context limit.
 
 Coder makes the first model of an organization the default model.
@@ -80,7 +80,7 @@ To limit Coder Agents to a subset of members in an organization (requires a Prem
 
 1. Remove **Coder Agents User** from the organization's default roles.
 
-   In the dashboard, go to **Admin settings** > **Organizations** > **Roles** > **Default Roles**.
+   In the dashboard, go to **Admin settings** > **Organizations** > **Roles** > **Default roles**.
    From the CLI, run `coder organizations edit --org <organization> --default-org-member-roles organization-workspace-access`, keeping any other default roles in the list.
 1. Grant `agents-access` to the members who need it:
    - With [IdP organization role sync](../admin/users/idp-sync.md#role-sync), map an IdP group or role to `agents-access`.
@@ -147,6 +147,13 @@ If your access URL uses plain HTTP, push notifications might not function.
 
 This does not affect agents themselves, only the browser notification delivery.
 If you terminate TLS at a reverse proxy, make sure the [access URL](../admin/setup/index.md) is configured with an `https://` scheme.
+
+### Plan for apps in the right panel
+
+The right panel of the Agents page shows workspace apps and port previews in a frame.
+Port previews and apps that have `subdomain = true` need a [wildcard access URL](../admin/networking/wildcard-access-url.md).
+A reverse proxy, load balancer, or ingress that adds its own `Content-Security-Policy` header can block these frames.
+To find the hosts that this header must allow, refer to [Apps in the dashboard](../admin/networking/wildcard-access-url.md#apps-in-the-dashboard).
 
 ### Set a deployment-wide system prompt
 
@@ -232,11 +239,15 @@ This is useful for building automations such as:
 
 **Quick example — create a Coder Agent via the API:**
 
+Replace `<your-org-id>` with the ID of an organization you belong to.
+To find the ID, run `coder organizations list` and copy the value in the `id` column.
+
 ```sh
 curl -X POST https://coder.example.com/api/v2/chats \
   -H "Coder-Session-Token: $CODER_SESSION_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{
+    "organization_id": "<your-org-id>",
     "content": [
       {"type": "text", "text": "Fix the failing tests in the auth service"}
     ]

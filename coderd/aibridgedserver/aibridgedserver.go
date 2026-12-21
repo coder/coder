@@ -64,6 +64,8 @@ var (
 	ErrUnknownWorkspace             = rejectionError("unknown workspace")
 	ErrUnknownOrganizationMember    = rejectionError("user is not a member of the request organization")
 	ErrNoOrganization               = rejectionError("no organization could be resolved for the user")
+	ErrKeyScopeNotAllowed           = rejectionError("key scope not allowed")
+	ErrInvalidTokenAudience         = rejectionError("invalid token audience")
 
 	ErrNoExternalAuthLinkFound = xerrors.New("no external auth link found")
 )
@@ -105,6 +107,7 @@ type store interface {
 
 	// Authorizer-related queries.
 	GetAPIKeyByID(ctx context.Context, id string) (database.APIKey, error)
+	GetOAuth2ProviderAppTokenByAPIKeyID(ctx context.Context, apiKeyID string) (database.OAuth2ProviderAppToken, error)
 	GetUserByID(ctx context.Context, id uuid.UUID) (database.User, error)
 	GetWorkspaceByID(ctx context.Context, id uuid.UUID) (database.Workspace, error)
 	GetOrganizationsByUserID(ctx context.Context, arg database.GetOrganizationsByUserIDParams) ([]database.Organization, error)
@@ -125,6 +128,10 @@ type Server struct {
 	pubsub              pubsub.Pubsub
 	logger              slog.Logger
 	externalAuthConfigs map[string]*externalauth.Config
+	// accessURL is the OAuth2 audience expected on provider app tokens.
+	accessURL string
+	// allowAnyScope turns off the API key scope check.
+	allowAnyScope bool
 
 	coderMCPConfig    *proto.MCPServerConfig // may be nil if not available
 	structuredLogging bool
@@ -186,6 +193,8 @@ func NewServer(lifecycleCtx context.Context, opts Options) (*Server, error) {
 		pubsub:              opts.Pubsub,
 		logger:              opts.Logger,
 		externalAuthConfigs: eac,
+		accessURL:           opts.AccessURL,
+		allowAnyScope:       opts.GatewayCfg.AllowAnyScope.Value(),
 		structuredLogging:   opts.GatewayCfg.EmitsStructuredLogs(codersdk.AIStructuredLoggingSourceCoderd),
 		aiSeatTracker:       opts.AISeatTracker,
 		experiments:         opts.Experiments,
@@ -886,6 +895,26 @@ func (s *Server) authorize(ctx context.Context, in *proto.IsAuthorizedRequest) (
 		return nil, ErrInvalidKey
 	}
 
+	// Key is allowed at AI Gateway. Run after the secret check.
+	if key.Scopes.Has(database.ApiKeyScopeCoderApplicationConnect) {
+		return nil, ErrKeyScopeNotAllowed
+	}
+	if !delegated && !s.allowAnyScope && !slices.ContainsFunc(key.Scopes, isAIGatewayScope) {
+		s.logger.Warn(ctx, "rejected API key at AI Gateway: its scopes don't include coder:all, user:* or user:read_personal; use a key with one of these scopes, or set --ai-gateway-allow-any-scope to accept it",
+			slog.F("key_id", keyID), slog.F("user_id", key.UserID))
+		return nil, ErrKeyScopeNotAllowed
+	}
+	if key.LoginType == database.LoginTypeOAuth2ProviderApp {
+		err := httpmw.ValidateOAuth2ProviderAppTokenAudience(ctx, s.store, key, s.accessURL)
+		switch {
+		case errors.Is(err, httpmw.ErrOAuth2TokenAudienceMismatch), errors.Is(err, sql.ErrNoRows):
+			return nil, ErrInvalidTokenAudience
+		case err != nil:
+			s.logger.Warn(ctx, "failed to validate OAuth2 token audience", slog.F("key_id", keyID), slog.Error(err))
+			return nil, xerrors.Errorf("validate OAuth2 token audience for key %s: %w", keyID, err)
+		}
+	}
+
 	// User exists.
 	user, err := s.store.GetUserByID(ctx, key.UserID)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -933,6 +962,18 @@ func (s *Server) authorize(ctx context.Context, in *proto.IsAuthorizedRequest) (
 	resp.OrganizationId = org.ID.String()
 	resp.OrganizationSource = string(org.Source)
 	return resp, nil
+}
+
+// isAIGatewayScope reports whether a key with this scope may call AI Gateway.
+// A key needs at least one such scope. These are the scopes that grant
+// user:read_personal.
+func isAIGatewayScope(scope database.APIKeyScope) bool {
+	switch scope {
+	case database.ApiKeyScopeCoderAll, database.ApiKeyScopeUser, database.ApiKeyScopeUserReadPersonal:
+		return true
+	default:
+		return false
+	}
 }
 
 // workspaceAttribution parses the workspace UUID from a strict server-minted

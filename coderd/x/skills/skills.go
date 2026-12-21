@@ -6,21 +6,7 @@ import (
 	"strings"
 
 	"golang.org/x/xerrors"
-
-	"github.com/coder/coder/v2/codersdk/workspacesdk"
 )
-
-// MaxPersonalSkillSizeBytes is the maximum raw Markdown size accepted for a
-// personal skill upload.
-const MaxPersonalSkillSizeBytes = workspacesdk.MaxSkillMetaBytes
-
-// MaxPersonalSkillNameBytes is the maximum skill name length accepted for a
-// personal skill upload. Skill names are also used in URL paths.
-const MaxPersonalSkillNameBytes = 256
-
-// MaxPersonalSkillDescriptionBytes is the maximum frontmatter description size
-// accepted for a personal skill upload.
-const MaxPersonalSkillDescriptionBytes = 4096
 
 // MaxPersonalSkillsPerUser is the maximum number of personal skills a user may
 // create.
@@ -41,15 +27,6 @@ const (
 )
 
 var (
-	// ErrInvalidSkillName indicates that a skill name is missing, not valid
-	// kebab-case, or exceeds the maximum length.
-	ErrInvalidSkillName = xerrors.New("invalid skill name")
-	// ErrSkillBodyRequired indicates that the skill has no body after frontmatter.
-	ErrSkillBodyRequired = xerrors.New("skill body is required")
-	// ErrSkillTooLarge indicates that the raw skill Markdown is too large.
-	ErrSkillTooLarge = xerrors.New("skill is too large")
-	// ErrSkillDescriptionTooLarge indicates that the description is too large.
-	ErrSkillDescriptionTooLarge = xerrors.New("skill description is too large")
 	// ErrSkillNotFound indicates that a skill lookup did not match any alias.
 	ErrSkillNotFound = xerrors.New("skill not found")
 	// ErrSkillAmbiguous indicates that a skill lookup matched multiple sources.
@@ -63,85 +40,10 @@ type Skill struct {
 	Source      Source
 }
 
-// ParsedSkill is a parsed skill with the Markdown body after frontmatter.
-// Body has HTML comments stripped and surrounding whitespace trimmed.
-type ParsedSkill struct {
-	Skill
-	Body string
-}
-
 // ResolvedSkill is a skill with the alias exposed to chat tools.
 type ResolvedSkill struct {
 	Skill
 	Alias string
-}
-
-// ParsePersonalSkillMarkdown parses raw personal skill Markdown and enforces
-// the personal skill contract. The raw size must not exceed
-// MaxPersonalSkillSizeBytes, frontmatter must contain a valid kebab-case name,
-// the skill name must not exceed MaxPersonalSkillNameBytes, the description must
-// not exceed MaxPersonalSkillDescriptionBytes, and the body after frontmatter
-// must be non-empty.
-func ParsePersonalSkillMarkdown(raw []byte) (ParsedSkill, error) {
-	if len(raw) > MaxPersonalSkillSizeBytes {
-		return ParsedSkill{}, xerrors.Errorf(
-			"got %d bytes, maximum is %d bytes: %w",
-			len(raw),
-			MaxPersonalSkillSizeBytes,
-			ErrSkillTooLarge,
-		)
-	}
-
-	name, description, body, err := workspacesdk.ParseSkillFrontmatter(string(raw))
-	if err != nil {
-		if xerrors.Is(err, workspacesdk.ErrFrontmatterNameRequired) {
-			return ParsedSkill{}, xerrors.Errorf("frontmatter must contain a 'name' field: %w", ErrInvalidSkillName)
-		}
-		return ParsedSkill{}, xerrors.Errorf("parse skill frontmatter: %w", err)
-	}
-	if !workspacesdk.SkillNamePattern.MatchString(name) {
-		return ParsedSkill{}, xerrors.Errorf(
-			"%q must match %s: %w",
-			name,
-			workspacesdk.SkillNameRegex,
-			ErrInvalidSkillName,
-		)
-	}
-	nameBytes := len(name)
-	if nameBytes > MaxPersonalSkillNameBytes {
-		return ParsedSkill{}, xerrors.Errorf(
-			"%q is %d bytes, maximum is %d bytes: %w",
-			name,
-			nameBytes,
-			MaxPersonalSkillNameBytes,
-			ErrInvalidSkillName,
-		)
-	}
-	descriptionBytes := len(description)
-	if descriptionBytes > MaxPersonalSkillDescriptionBytes {
-		return ParsedSkill{}, xerrors.Errorf(
-			"got %d bytes, maximum is %d bytes: %w",
-			descriptionBytes,
-			MaxPersonalSkillDescriptionBytes,
-			ErrSkillDescriptionTooLarge,
-		)
-	}
-	if strings.TrimSpace(body) == "" {
-		return ParsedSkill{}, xerrors.Errorf(
-			"skill %q has no content after frontmatter: %w",
-			name,
-			ErrSkillBodyRequired,
-		)
-	}
-
-	return ParsedSkill{
-		Skill: Skill{
-			Name:        name,
-			Description: description,
-			Source:      SourcePersonal,
-		},
-		Body: body,
-	}, nil
 }
 
 // SourceSkills holds the skills found in one source.
