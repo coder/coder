@@ -175,9 +175,9 @@ func Run(t *testing.T, appHostIsPrimary bool, factory DeploymentFactory) {
 			assertWorkspaceLastUsedAtNotUpdated(t, appDetails, testutil.WaitLong)
 		})
 
-		// Path apps share one origin, so a path app shared beyond its owner
-		// may not register a service worker, and no path app may widen a
-		// worker's scope beyond its path.
+		// Path apps share one origin, so a visitor who reaches a path app
+		// only through its sharing level may not register a service worker,
+		// and no path app may widen a worker's scope beyond its path.
 		t.Run("ServiceWorker", func(t *testing.T) {
 			t.Parallel()
 
@@ -196,14 +196,18 @@ func Run(t *testing.T, appHostIsPrimary bool, factory DeploymentFactory) {
 					require.Equal(t, http.StatusOK, status)
 					require.Empty(t, header.Get("Service-Worker-Allowed"))
 
-					// Without path app sharing, a public path app is used at
-					// the owner level.
-					want := http.StatusOK
+					// The owner may register one on a public path app too.
+					publicURL := appDetails.PathAppURL(appDetails.Apps.Public).String()
+					status, _ = serviceWorkerScriptStatus(ctx, t, client, publicURL)
+					require.Equal(t, http.StatusOK, status)
+
 					if pathAppSharing {
-						want = http.StatusForbidden
+						userClient, _ := coderdtest.CreateAnotherUser(t, appDetails.SDKClient, appDetails.FirstUser.OrganizationID, rbac.RoleMember())
+						userAppClient := appDetails.AppClient(t)
+						userAppClient.SetSessionToken(userClient.SessionToken())
+						status, _ = serviceWorkerScriptStatus(ctx, t, userAppClient, publicURL)
+						require.Equal(t, http.StatusForbidden, status)
 					}
-					status, _ = serviceWorkerScriptStatus(ctx, t, client, appDetails.PathAppURL(appDetails.Apps.Public).String())
-					require.Equal(t, want, status)
 				})
 			}
 		})
@@ -1552,8 +1556,8 @@ func Run(t *testing.T, appHostIsPrimary bool, factory DeploymentFactory) {
 		})
 
 		// A service worker stays installed in each visitor's browser and
-		// handles their later requests to its host, so only apps that are not
-		// shared beyond their owner may register one.
+		// handles their later requests to its host, so only visitors the
+		// workspace itself admits may register one.
 		t.Run("ServiceWorker", func(t *testing.T) {
 			t.Parallel()
 
@@ -1563,15 +1567,36 @@ func Run(t *testing.T, appHostIsPrimary bool, factory DeploymentFactory) {
 			ctx := testutil.Context(t, testutil.WaitLong)
 			client := appDetails.AppClient(t)
 
-			// An owner-level app may register one, with any scope on its own
-			// origin.
-			status, header := serviceWorkerScriptStatus(ctx, t, client, appDetails.SubdomainAppURL(appDetails.Apps.Owner).String())
-			require.Equal(t, http.StatusOK, status)
-			require.Equal(t, "/", header.Get("Service-Worker-Allowed"))
+			// The owner may register one at any sharing level, with any scope
+			// on the app's own origin.
+			for _, app := range []App{appDetails.Apps.Owner, appDetails.Apps.Authenticated, appDetails.Apps.Public} {
+				status, header := serviceWorkerScriptStatus(ctx, t, client, appDetails.SubdomainAppURL(app).String())
+				require.Equal(t, http.StatusOK, status, app.AppSlugOrPort)
+				require.Equal(t, "/", header.Get("Service-Worker-Allowed"))
+			}
 
-			// A public app may not, even for its owner.
-			status, _ = serviceWorkerScriptStatus(ctx, t, client, appDetails.SubdomainAppURL(appDetails.Apps.Public).String())
-			require.Equal(t, http.StatusForbidden, status)
+			// A user who reaches an app only through its sharing level may
+			// not.
+			otherClient, _ := coderdtest.CreateAnotherUser(t, appDetails.SDKClient, appDetails.FirstUser.OrganizationID, rbac.RoleMember())
+			otherAppClient := appDetails.AppClient(t)
+			otherAppClient.SetSessionToken(otherClient.SessionToken())
+			for _, app := range []App{appDetails.Apps.Authenticated, appDetails.Apps.Public} {
+				status, _ := serviceWorkerScriptStatus(ctx, t, otherAppClient, appDetails.SubdomainAppURL(app).String())
+				require.Equal(t, http.StatusForbidden, status, app.AppSlugOrPort)
+			}
+
+			// A user the workspace is shared with may, at any sharing level.
+			sharedClient, sharedUser := coderdtest.CreateAnotherUser(t, appDetails.SDKClient, appDetails.FirstUser.OrganizationID, rbac.RoleMember())
+			err := appDetails.SDKClient.UpdateWorkspaceACL(ctx, appDetails.Workspace.ID, codersdk.UpdateWorkspaceACL{
+				UserRoles: map[string]codersdk.WorkspaceRole{sharedUser.ID.String(): codersdk.WorkspaceRoleUse},
+			})
+			require.NoError(t, err)
+			sharedAppClient := appDetails.AppClient(t)
+			sharedAppClient.SetSessionToken(sharedClient.SessionToken())
+			for _, app := range []App{appDetails.Apps.Owner, appDetails.Apps.Public} {
+				status, _ := serviceWorkerScriptStatus(ctx, t, sharedAppClient, appDetails.SubdomainAppURL(app).String())
+				require.Equal(t, http.StatusOK, status, app.AppSlugOrPort)
+			}
 
 			// The app's signed token cookie alone, with no session, still
 			// allows a worker on an owner-level app.
@@ -1582,7 +1607,7 @@ func Run(t *testing.T, appHostIsPrimary bool, factory DeploymentFactory) {
 			tokenCookie := mustFindCookie(t, resp.Cookies(), codersdk.SignedAppTokenCookie)
 			anonClient := appDetails.AppClient(t)
 			anonClient.SetSessionToken("")
-			status, _ = serviceWorkerScriptStatus(ctx, t, anonClient, ownerURL, tokenCookie)
+			status, _ := serviceWorkerScriptStatus(ctx, t, anonClient, ownerURL, tokenCookie)
 			require.Equal(t, http.StatusOK, status)
 		})
 
@@ -2589,7 +2614,8 @@ func Run(t *testing.T, appHostIsPrimary bool, factory DeploymentFactory) {
 				deduped = append(deduped, value)
 			}
 		}
-		require.Equal(t, []string{"Origin", "X-Foobar"}, deduped)
+		// Every app response also varies on Service-Worker.
+		require.Equal(t, []string{"Origin", "X-Foobar", "Service-Worker"}, deduped)
 		require.Equal(t, []string{"baz"}, resp.Header.Values("X-Foobar"))
 	})
 

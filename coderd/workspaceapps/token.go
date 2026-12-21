@@ -27,9 +27,12 @@ type SignedToken struct {
 	AgentID      uuid.UUID             `json:"agent_id"`
 	AppURL       string                `json:"app_url"`
 	CORSBehavior codersdk.CORSBehavior `json:"cors_behavior"`
-	// SharingLevel is the sharing level the app was authorized with. A coderd
+	// SharingLevel is the sharing level the user was admitted at. It is
+	// "owner" when the workspace's own permissions admitted them: the
+	// workspace owner, users and groups it is shared with, and site owners.
+	// Otherwise it is the app's sharing level that admitted them. A coderd
 	// that doesn't set it issues tokens without it, which callers must treat
-	// as shared beyond the owner.
+	// as shared.
 	SharingLevel codersdk.WorkspaceAppSharingLevel `json:"sharing_level,omitempty"`
 }
 

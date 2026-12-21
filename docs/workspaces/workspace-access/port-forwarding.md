@@ -117,10 +117,12 @@ Using the open ports interface, you can assign a sharing level to a port.
 
 Once a port is shared at either `authenticated` or `public` levels, it will stay pinned in the open ports UI for better visibility regardless of whether or not it is still accessible.
 
-Apps and ports shared at the `organization`, `authenticated`, or `public` level can't register a service worker.
+Apps and ports shared at the `organization`, `authenticated`, or `public` level can't register a service worker for visitors who reach them only through that sharing level.
 A service worker stays installed in each visitor's browser and keeps handling that visitor's requests to the app's URL, even after the app or port is no longer shared.
-Coder answers the browser's request for the service worker script with `403 Forbidden`.
-Apps and ports at the `owner` level aren't affected.
+Coder answers those visitors' requests for the service worker script with `403 Forbidden`.
+You, users and groups you share the workspace with, and users with the Owner role can still register service workers at any sharing level.
+Someone you share your workspace with can change what its apps serve, including a service worker in your browser that stays after you remove them.
+After you remove someone from your workspace, clear the site data for the workspace's app URLs in your browser.
 Your browser keeps service workers that apps registered before your Coder deployment was upgraded.
 To remove one, clear the site data for the app's URL in your browser.
 

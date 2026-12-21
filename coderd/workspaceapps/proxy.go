@@ -538,11 +538,13 @@ func (s *Server) setAppSessionCookie(rw http.ResponseWriter, r *http.Request, ac
 }
 
 // refuseSharedServiceWorker refuses a request for a service worker script
-// when the app is shared beyond its owner, and reports whether it did. A
-// service worker stays installed in each visitor's browser and handles that
-// visitor's later requests to its host, even after the app is unshared, so an
-// app shared with other users must not register one. Tokens with no sharing
-// level are refused too.
+// unless the workspace's own permissions admitted the visitor, and reports
+// whether it did. A service worker stays installed in each visitor's browser
+// and handles that visitor's later requests to its host, even after the app
+// is unshared, so a visitor who reaches the app only through its sharing level
+// must not register one. The workspace owner, users and groups the workspace
+// is shared with, and site owners may. Tokens with no sharing level are
+// refused too.
 func (s *Server) refuseSharedServiceWorker(rw http.ResponseWriter, r *http.Request, token SignedToken) bool {
 	// Browsers send these headers only when fetching a service worker
 	// script.
@@ -554,7 +556,7 @@ func (s *Server) refuseSharedServiceWorker(rw http.ResponseWriter, r *http.Reque
 	site.RenderStaticErrorPage(rw, r, site.ErrorPageData{
 		Status:      http.StatusForbidden,
 		Title:       "Forbidden",
-		Description: "Shared workspace apps cannot register service workers.",
+		Description: "Service workers are only available to the workspace owner and people the workspace is shared with.",
 		Actions: []site.Action{
 			{
 				URL:  s.DashboardURL.String(),
@@ -997,11 +999,10 @@ func (s *Server) proxyWorkspaceApp(rw http.ResponseWriter, r *http.Request, appT
 			r.Header.Del("Service-Worker-Allowed")
 		}
 		// A browser may take a service worker script from its HTTP cache
-		// without sending the request here, so a response for an app that
-		// may not register one must not be reused as one.
-		if appToken.SharingLevel != codersdk.WorkspaceAppSharingLevelOwner {
-			r.Header.Add("Vary", "Service-Worker")
-		}
+		// without sending the request here. Whether a worker is allowed
+		// depends on the visitor, so no response may be reused as a worker
+		// script, whoever it was served to.
+		r.Header.Add("Vary", "Service-Worker")
 
 		// If passthru behavior is set, disable our CORS header stripping.
 		if cors.HasBehavior(r.Request.Context(), codersdk.CORSBehaviorPassthru) {

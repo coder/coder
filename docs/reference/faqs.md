@@ -127,7 +127,8 @@ resource "coder_app" "code-server" {
 }
 ```
 
-A shared code-server can't register service workers, so webviews such as Markdown preview and extension panels don't load in it.
+A code-server shared above the `owner` level keeps webviews, such as Markdown preview and extension panels, for the workspace owner and people the workspace is shared with.
+Other visitors can't register its service workers, so webviews don't load for them.
 
 ## I installed Coder and created a workspace but the icons do not load
 

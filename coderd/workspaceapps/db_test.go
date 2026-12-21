@@ -63,11 +63,6 @@ func Test_ResolveRequest(t *testing.T) {
 		appURL = "http://localhost:8080"
 	)
 	allApps := []string{appNameOwner, appNameAuthed, appNamePublic}
-	allAppSharingLevels := map[string]codersdk.WorkspaceAppSharingLevel{
-		appNameOwner:  codersdk.WorkspaceAppSharingLevelOwner,
-		appNameAuthed: codersdk.WorkspaceAppSharingLevelAuthenticated,
-		appNamePublic: codersdk.WorkspaceAppSharingLevelPublic,
-	}
 
 	// Start a listener for a server that always responds with 500 for the
 	// unhealthy app.
@@ -311,8 +306,9 @@ func Test_ResolveRequest(t *testing.T) {
 						AgentID:      agentID,
 						AppURL:       appURL,
 						CORSBehavior: codersdk.CORSBehaviorSimple,
-						// Path app sharing is enabled in this deployment.
-						SharingLevel: allAppSharingLevels[app],
+						// The workspace owner is admitted at the owner level
+						// whatever the app's sharing level.
+						SharingLevel: codersdk.WorkspaceAppSharingLevelOwner,
 					}, token)
 					require.NotZero(t, token.Expiry)
 					require.WithinDuration(t, dbtime.Now().Add(workspaceapps.DefaultTokenExpiry), token.Expiry.Time(), time.Minute)
