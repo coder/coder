@@ -10,12 +10,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"mime"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"path"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -2494,6 +2494,15 @@ proxyLoop:
 	_ = clientStream.Close(websocket.StatusGoingAway)
 }
 
+const (
+	chatDiffFileTooLargeMessage    = "File is too large to expand."
+	chatDiffFileInvalidUTF8Message = "Files that are not valid UTF-8 cannot be expanded."
+)
+
+func chatDiffFileTooLargeDetail() string {
+	return fmt.Sprintf("Files larger than %g MiB cannot load hidden context lines.", float64(codersdk.ChatDiffFileMaxSize)/(1<<20))
+}
+
 // EXPERIMENTAL: this endpoint is experimental and is subject to change.
 //
 // @Summary Get a file from a chat's workspace
@@ -2577,37 +2586,27 @@ func (api *API) getChatDiffLocalFile(rw http.ResponseWriter, r *http.Request) {
 	}
 	defer reader.Close()
 
-	if err := writeChatDiffFile(ctx, rw, reader); err != nil {
-		api.writeChatDiffLocalFileError(ctx, rw, agentID, err)
-	}
-}
-
-// writeChatDiffFile responds with the text from reader, or with an error if it
-// is too large or not valid UTF-8. It returns read errors without responding.
-func writeChatDiffFile(ctx context.Context, rw http.ResponseWriter, reader io.Reader) error {
-	contents, err := io.ReadAll(io.LimitReader(reader, codersdk.ChatDiffFileMaxSize+1))
+	contents, err := io.ReadAll(io.LimitReader(reader, limit))
 	if err != nil {
-		return err
+		api.writeChatDiffLocalFileError(ctx, rw, agentID, err)
+		return
 	}
 
 	if int64(len(contents)) > codersdk.ChatDiffFileMaxSize {
 		httpapi.Write(ctx, rw, http.StatusRequestEntityTooLarge, codersdk.Response{
-			Message: "File is too large to expand.",
-			Detail:  fmt.Sprintf("Files larger than %g MiB cannot load hidden context lines.", float64(codersdk.ChatDiffFileMaxSize)/(1<<20)),
+			Message: chatDiffFileTooLargeMessage,
+			Detail:  chatDiffFileTooLargeDetail(),
 		})
-		return nil
+		return
 	}
 
 	if !utf8.Valid(contents) {
-		httpapi.Write(ctx, rw, http.StatusUnprocessableEntity, codersdk.Response{
-			Message: "Files that are not valid UTF-8 cannot be expanded.",
-		})
-		return nil
+		httpapi.Write(ctx, rw, http.StatusUnprocessableEntity, codersdk.Response{Message: chatDiffFileInvalidUTF8Message})
+		return
 	}
 
 	rw.Header().Set("Cache-Control", "no-store")
 	httpapi.Write(ctx, rw, http.StatusOK, codersdk.ChatDiffFileContents{Contents: string(contents)})
-	return nil
 }
 
 func (api *API) writeChatDiffLocalFileError(ctx context.Context, rw http.ResponseWriter, agentID uuid.UUID, err error) {
@@ -4635,18 +4634,18 @@ func (api *API) getChatDiffContents(rw http.ResponseWriter, r *http.Request) {
 // @Param chat path string true "Chat ID" format(uuid)
 // @Param origin query string false "Git remote origin of the tracked ref. Set it together with `branch`, or omit both to use the primary ref."
 // @Param branch query string false "Git branch of the tracked ref. Set it together with `origin`, or omit both to use the primary ref."
-// @Param path query string true "File path relative to the repository root"
+// @Param blob_id query string true "Git blob ID of the file version, which can be abbreviated. Diffs contain it in their index lines."
 // @Success 200 {object} codersdk.ChatDiffFileContents
 // @Failure 400 {object} codersdk.Response
 // @Failure 403 {object} codersdk.Response "The caller has not linked the git provider, or it denied access"
 // @Failure 404 {object} codersdk.Response
 // @Failure 413 {object} codersdk.Response
-// @Failure 422 {object} codersdk.Response "File contents are not valid UTF-8, or the git provider is not supported"
+// @Failure 422 {object} codersdk.Response "The git provider is not supported"
 // @Failure 429 {object} codersdk.Response "The git provider rate limited the caller"
 // @Failure 500 {object} codersdk.Response
 // @Failure 502 {object} codersdk.Response
 // @Router /api/v2/chats/{chat}/diff/file [get]
-// @Description Returns a file at the latest commit of the pull request or branch a chat is tracking. Reads it with the caller's git provider account, not the chat owner's. Supports GitHub only.
+// @Description Returns the text of a file version in the repository of the pull request or branch a chat is tracking. Reads it with the caller's git provider account, not the chat owner's. Supports GitHub only.
 //
 //nolint:revive // HTTP handler writes to ResponseWriter.
 func (api *API) getChatDiffFile(rw http.ResponseWriter, r *http.Request) {
@@ -4665,11 +4664,10 @@ func (api *API) getChatDiffFile(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Git providers resolve dot segments, which could leave the repository.
-	filePath := query.Get("path")
-	if !fs.ValidPath(filePath) || filePath == "." {
+	blobID := query.Get("blob_id")
+	if !gitBlobIDRegex.MatchString(blobID) {
 		httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{
-			Message: "The path query parameter must be a file path relative to the repository root.",
+			Message: "The blob_id query parameter must be a hexadecimal git blob ID.",
 		})
 		return
 	}
@@ -4687,23 +4685,23 @@ func (api *API) getChatDiffFile(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	reader, err := api.fetchChatDiffFile(ctx, httpmw.APIKey(r).UserID, status, filePath)
+	contents, err := api.fetchChatDiffFile(ctx, httpmw.APIKey(r).UserID, status, blobID)
 	if err != nil {
 		api.writeChatDiffFileError(ctx, rw, chat.ID, err)
 		return
 	}
-	defer reader.Close()
 
-	if err := writeChatDiffFile(ctx, rw, reader); err != nil {
-		api.writeChatDiffFileError(ctx, rw, chat.ID, err)
-	}
+	rw.Header().Set("Cache-Control", "no-store")
+	httpapi.Write(ctx, rw, http.StatusOK, codersdk.ChatDiffFileContents{Contents: contents})
 }
+
+var gitBlobIDRegex = regexp.MustCompile(`^[0-9a-f]{7,64}$`)
 
 var errChatDiffFileUnsupported = xerrors.New("no configured git provider can read files from the repository")
 
-// fetchChatDiffFile fetches a file from the pull request or branch in status
-// using userID's git provider account. The caller must close the reader.
-func (api *API) fetchChatDiffFile(ctx context.Context, userID uuid.UUID, status database.ChatDiffStatus, filePath string) (io.ReadCloser, error) {
+// fetchChatDiffFile fetches a file version from the repository in status using
+// userID's git provider account.
+func (api *API) fetchChatDiffFile(ctx context.Context, userID uuid.UUID, status database.ChatDiffStatus, blobID string) (string, error) {
 	origin := strings.TrimSpace(status.GitRemoteOrigin)
 	pullRequestURL := strings.TrimSpace(status.Url.String)
 
@@ -4716,9 +4714,9 @@ func (api *API) fetchChatDiffFile(ctx context.Context, userID uuid.UUID, status 
 		}
 		gp, err := config.Git()
 		if err != nil {
-			return nil, xerrors.Errorf("construct git provider: %w", err)
+			return "", xerrors.Errorf("construct git provider: %w", err)
 		}
-		fetcher, ok := gp.(gitprovider.FileFetcher)
+		fetcher, ok := gp.(gitprovider.BlobFetcher)
 		if !ok {
 			continue
 		}
@@ -4729,18 +4727,17 @@ func (api *API) fetchChatDiffFile(ctx context.Context, userID uuid.UUID, status 
 			continue
 		}
 		if err != nil {
-			return nil, err
+			return "", err
 		}
 
 		if ref, ok := gp.ParsePullRequestURL(pullRequestURL); ok {
-			return fetcher.FetchPullRequestFile(ctx, token, ref, filePath)
+			return fetcher.FetchTextBlob(ctx, token, ref.Owner, ref.Repo, blobID)
 		}
 		if owner, repo, _, ok := gp.ParseRepositoryOrigin(origin); ok {
-			ref := gitprovider.BranchRef{Owner: owner, Repo: repo, Branch: status.GitBranch}
-			return fetcher.FetchBranchFile(ctx, token, ref, filePath)
+			return fetcher.FetchTextBlob(ctx, token, owner, repo, blobID)
 		}
 	}
-	return nil, unavailableErr
+	return "", unavailableErr
 }
 
 func (api *API) writeChatDiffFileError(ctx context.Context, rw http.ResponseWriter, chatID uuid.UUID, err error) {
@@ -4754,6 +4751,10 @@ func (api *API) writeChatDiffFileError(ctx context.Context, rw http.ResponseWrit
 	case errors.Is(err, errChatDiffFileUnsupported):
 		httpapi.Write(ctx, rw, http.StatusUnprocessableEntity, codersdk.Response{
 			Message: "Diffs from this git provider cannot be expanded.",
+		})
+	case errors.Is(err, gitprovider.ErrBlobTooLarge):
+		httpapi.Write(ctx, rw, http.StatusRequestEntityTooLarge, codersdk.Response{
+			Message: chatDiffFileTooLargeMessage,
 		})
 	case errors.Is(err, gitsync.ErrNoTokenAvailable):
 		httpapi.Write(ctx, rw, http.StatusForbidden, codersdk.Response{

@@ -3,7 +3,6 @@ package gitprovider
 import (
 	"context"
 	"fmt"
-	"io"
 	"math"
 	"net/http"
 	"strconv"
@@ -201,14 +200,16 @@ type Provider interface {
 	BuildPullRequestURL(ref PRRef) string
 }
 
-// FileFetcher is implemented by providers that can fetch a repository file.
-// The path must satisfy fs.ValidPath. Callers must close the returned reader.
-type FileFetcher interface {
-	// FetchPullRequestFile fetches a file at a pull request's latest commit.
-	FetchPullRequestFile(ctx context.Context, token string, ref PRRef, path string) (io.ReadCloser, error)
+// ErrBlobTooLarge is returned when a provider cannot return a whole blob.
+var ErrBlobTooLarge = xerrors.New("blob is too large")
 
-	// FetchBranchFile fetches a file at a branch's latest commit.
-	FetchBranchFile(ctx context.Context, token string, ref BranchRef, path string) (io.ReadCloser, error)
+// BlobFetcher is implemented by providers that can fetch a file version by the
+// blob ID in a diff's index line.
+type BlobFetcher interface {
+	// FetchTextBlob returns the text of a blob. blobID can be abbreviated. It
+	// returns a NotFoundError if the token cannot access a text blob with that
+	// ID, or ErrBlobTooLarge.
+	FetchTextBlob(ctx context.Context, token, owner, repo, blobID string) (string, error)
 }
 
 // New creates a Provider for the given provider type and API base
@@ -329,8 +330,8 @@ func (e UnauthorizedError) Error() string {
 	return string(e)
 }
 
-// NotFoundError indicates an HTTP 404. Providers also return it for
-// repositories the token cannot access.
+// NotFoundError indicates that something does not exist or that the token
+// cannot access it.
 type NotFoundError string
 
 func (e NotFoundError) Error() string {
@@ -338,14 +339,11 @@ func (e NotFoundError) Error() string {
 }
 
 // rejectedOrOriginal returns err's text as an UnauthorizedError for a 401,
-// as a NotFoundError for a 404, as a RejectedError for a rate-limit status, or
-// err otherwise. Call it after checkRateLimitError returns nil.
+// as a RejectedError for a rate-limit status, or err otherwise. Call it after
+// checkRateLimitError returns nil.
 func rejectedOrOriginal(resp *http.Response, err error) error {
 	if resp != nil && resp.StatusCode == http.StatusUnauthorized {
 		return UnauthorizedError(err.Error())
-	}
-	if resp != nil && resp.StatusCode == http.StatusNotFound {
-		return NotFoundError(err.Error())
 	}
 	if resp != nil && isRateLimitStatus(resp.StatusCode) {
 		return RejectedError(err.Error())

@@ -3,6 +3,8 @@ package coderd_test
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"regexp"
@@ -43,8 +45,13 @@ func TestGetChatDiffFile(t *testing.T) {
 		refreshedToken = "refreshed-token"
 		unrelatedToken = "unrelated-token"
 
-		pullRequestFile = "/api/v3/repos/upstream/project/contents/src/a%20%23.go?ref=refs%2Fpull%2F7%2Fhead"
-		branchFile      = "/api/v3/repos/acme/fork/contents/main.go?ref=refs%2Fheads%2Ffeature%2Fbranch-only"
+		pullRequestBlob = "abc0001"
+		branchBlob      = "abc0002"
+		tooLargeBlob    = "abc0003"
+		deniedBlob      = "abc0004"
+		limitedBlob     = "abc0005"
+		brokenBlob      = "abc0006"
+		missingBlob     = "abc0007"
 	)
 
 	github := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -53,19 +60,31 @@ func TestGetChatDiffFile(t *testing.T) {
 			t.Error("sent a token for another provider")
 		}
 
-		switch requestURI := r.URL.RequestURI(); {
-		case strings.Contains(requestURI, "/contents/denied.go"):
-			w.WriteHeader(http.StatusForbidden)
-		case strings.Contains(requestURI, "/contents/limited.go"):
+		var query struct {
+			Variables struct{ Owner, Repo, BlobID string }
+		}
+		if err := json.NewDecoder(r.Body).Decode(&query); err != nil || r.URL.Path != "/api/graphql" {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+
+		repository := query.Variables.Owner + "/" + query.Variables.Repo
+		switch blobID := query.Variables.BlobID; {
+		case blobID == limitedBlob:
 			w.Header().Set("Retry-After", "60")
 			w.WriteHeader(http.StatusTooManyRequests)
-		case strings.Contains(requestURI, "/contents/broken.go"):
+		case blobID == brokenBlob:
 			w.WriteHeader(http.StatusInternalServerError)
-		case requestURI == pullRequestFile, requestURI == branchFile:
+		case blobID == deniedBlob:
+			_, _ = w.Write([]byte(`{"data":{"repository":null},"errors":[{"type":"FORBIDDEN","message":"SAML enforcement"}]}`))
+		case blobID == tooLargeBlob:
+			_, _ = w.Write([]byte(`{"data":{"repository":{"object":{"text":"partial","isTruncated":true}}}}`))
+		case blobID == pullRequestBlob && repository == "upstream/project",
+			blobID == branchBlob && repository == "acme/fork":
 			// Echo the token to show whose account read the file.
-			_, _ = w.Write([]byte(token))
+			_, _ = fmt.Fprintf(w, `{"data":{"repository":{"object":{"text":%q,"isTruncated":false}}}}`, token)
 		default:
-			w.WriteHeader(http.StatusNotFound)
+			_, _ = w.Write([]byte(`{"data":{"repository":{"object":null}}}`))
 		}
 	}))
 	t.Cleanup(github.Close)
@@ -157,27 +176,28 @@ func TestGetChatDiffFile(t *testing.T) {
 		name   string
 		client *codersdk.ExperimentalClient
 		ref    codersdk.DiffStatusRef
-		path   string
+		blobID string
 		want   string
 		status int
 	}{
-		{name: "PullRequestAsViewer", client: viewerClient, ref: pullRequestRef, path: "src/a #.go", want: viewerToken},
-		{name: "BranchAsViewer", client: viewerClient, ref: branchRef, path: "main.go", want: viewerToken},
-		{name: "ExpiredToken", client: expiredClient, ref: branchRef, path: "main.go", want: refreshedToken},
-		{name: "UnlinkedViewer", client: unlinkedClient, ref: pullRequestRef, path: "src/a #.go", status: http.StatusForbidden},
-		{name: "PathLeavesRepository", client: viewerClient, ref: pullRequestRef, path: "../../other/contents/main.go", status: http.StatusBadRequest},
-		{name: "UntrackedRef", client: viewerClient, ref: codersdk.DiffStatusRef{RemoteOrigin: github.URL + "/acme/other.git", GitBranch: "main"}, path: "main.go", status: http.StatusNotFound},
-		{name: "UnsupportedProvider", client: viewerClient, ref: gitlabRef, path: "main.go", status: http.StatusUnprocessableEntity},
-		{name: "MissingFile", client: viewerClient, ref: pullRequestRef, path: "missing.go", status: http.StatusNotFound},
-		{name: "AccessDenied", client: viewerClient, ref: pullRequestRef, path: "denied.go", status: http.StatusForbidden},
-		{name: "RateLimited", client: viewerClient, ref: pullRequestRef, path: "limited.go", status: http.StatusTooManyRequests},
-		{name: "ProviderError", client: viewerClient, ref: pullRequestRef, path: "broken.go", status: http.StatusBadGateway},
+		{name: "PullRequestAsViewer", client: viewerClient, ref: pullRequestRef, blobID: pullRequestBlob, want: viewerToken},
+		{name: "BranchAsViewer", client: viewerClient, ref: branchRef, blobID: branchBlob, want: viewerToken},
+		{name: "ExpiredToken", client: expiredClient, ref: branchRef, blobID: branchBlob, want: refreshedToken},
+		{name: "UnlinkedViewer", client: unlinkedClient, ref: pullRequestRef, blobID: pullRequestBlob, status: http.StatusForbidden},
+		{name: "NotABlobID", client: viewerClient, ref: pullRequestRef, blobID: "main:secret.go", status: http.StatusBadRequest},
+		{name: "UntrackedRef", client: viewerClient, ref: codersdk.DiffStatusRef{RemoteOrigin: github.URL + "/acme/other.git", GitBranch: "main"}, blobID: branchBlob, status: http.StatusNotFound},
+		{name: "UnsupportedProvider", client: viewerClient, ref: gitlabRef, blobID: branchBlob, status: http.StatusUnprocessableEntity},
+		{name: "TooLarge", client: viewerClient, ref: pullRequestRef, blobID: tooLargeBlob, status: http.StatusRequestEntityTooLarge},
+		{name: "MissingFile", client: viewerClient, ref: pullRequestRef, blobID: missingBlob, status: http.StatusNotFound},
+		{name: "AccessDenied", client: viewerClient, ref: pullRequestRef, blobID: deniedBlob, status: http.StatusForbidden},
+		{name: "RateLimited", client: viewerClient, ref: pullRequestRef, blobID: limitedBlob, status: http.StatusTooManyRequests},
+		{name: "ProviderError", client: viewerClient, ref: pullRequestRef, blobID: brokenBlob, status: http.StatusBadGateway},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			ctx := testutil.Context(t, testutil.WaitLong)
 
-			file, err := tc.client.GetChatDiffFile(ctx, chat.ID, tc.path, codersdk.WithChatDiffStatusRef(tc.ref))
+			file, err := tc.client.GetChatDiffFile(ctx, chat.ID, tc.blobID, codersdk.WithChatDiffStatusRef(tc.ref))
 			if tc.status != 0 {
 				requireSDKError(t, err, tc.status)
 				return
@@ -193,7 +213,7 @@ func TestGetChatDiffFile(t *testing.T) {
 		ctx := testutil.Context(t, testutil.WaitLong)
 
 		otherRaw, _ := coderdtest.CreateAnotherUser(t, client, owner.OrganizationID)
-		_, err := codersdk.NewExperimentalClient(otherRaw).GetChatDiffFile(ctx, chat.ID, "main.go")
+		_, err := codersdk.NewExperimentalClient(otherRaw).GetChatDiffFile(ctx, chat.ID, branchBlob)
 		requireSDKError(t, err, http.StatusNotFound)
 	})
 
@@ -214,7 +234,7 @@ func TestGetChatDiffFile(t *testing.T) {
 		})
 		require.NoError(t, err)
 
-		file, err := ownerClient.GetChatDiffFile(ctx, singleRef.ID, "main.go")
+		file, err := ownerClient.GetChatDiffFile(ctx, singleRef.ID, branchBlob)
 		require.NoError(t, err)
 		require.Equal(t, ownerToken, file.Contents)
 	})

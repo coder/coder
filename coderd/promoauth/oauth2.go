@@ -41,7 +41,7 @@ const (
 	SourceGitProviderRepository       Oauth2Source = "GitProviderRepository"
 	SourceGitProviderPullRequestDiff  Oauth2Source = "GitProviderPullRequestDiff"
 	SourceGitProviderBranchDiff       Oauth2Source = "GitProviderBranchDiff"
-	SourceGitProviderFile             Oauth2Source = "GitProviderFile"
+	SourceGitProviderBlob             Oauth2Source = "GitProviderBlob"
 )
 
 // OAuth2Config exposes a subset of *oauth2.Config functions for easier testing.

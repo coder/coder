@@ -5782,7 +5782,7 @@ const docTemplate = `{
         },
         "/api/v2/chats/{chat}/diff/file": {
             "get": {
-                "description": "Returns a file at the latest commit of the pull request or branch a chat is tracking. Reads it with the caller's git provider account, not the chat owner's. Supports GitHub only.",
+                "description": "Returns the text of a file version in the repository of the pull request or branch a chat is tracking. Reads it with the caller's git provider account, not the chat owner's. Supports GitHub only.",
                 "produces": [
                     "application/json"
                 ],
@@ -5814,8 +5814,8 @@ const docTemplate = `{
                     },
                     {
                         "type": "string",
-                        "description": "File path relative to the repository root",
-                        "name": "path",
+                        "description": "Git blob ID of the file version, which can be abbreviated. Diffs contain it in their index lines.",
+                        "name": "blob_id",
                         "in": "query",
                         "required": true
                     }
@@ -5852,7 +5852,7 @@ const docTemplate = `{
                         }
                     },
                     "422": {
-                        "description": "File contents are not valid UTF-8, or the git provider is not supported",
+                        "description": "The git provider is not supported",
                         "schema": {
                             "$ref": "#/definitions/codersdk.Response"
                         }

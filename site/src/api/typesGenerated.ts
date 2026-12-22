@@ -3253,7 +3253,7 @@ export interface ChatDiffFileContents {
 // From codersdk/chats.go
 /**
  * ChatDiffFileMaxSize is the largest file size, in bytes, returned by
- * GetChatDiffFile and GetChatDiffLocalFile. Larger files return HTTP 413.
+ * GetChatDiffLocalFile. Larger files return HTTP 413.
  */
 export const ChatDiffFileMaxSize = 1048576;
 
