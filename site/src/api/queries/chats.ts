@@ -3034,15 +3034,31 @@ export const deleteUserChatProviderKey = (queryClient: QueryClient) => ({
 	},
 });
 
+// The AI Governance model query keys live here, not with those queries, so
+// Coder Agents configuration and provider writes, which change the models,
+// can refresh them without an import cycle.
+const aiModelsKeyPrefix = ["ai", "models"] as const;
+
+/** Prefix of every query for one organization's AI Governance models. */
+export const organizationAIModelsKey = (organizationId: string) =>
+	[...aiModelsKeyPrefix, organizationId] as const;
+
 const invalidateChatConfigurationQueries = async (
 	queryClient: QueryClient,
 	organizationId?: string,
 ) => {
-	await queryClient.invalidateQueries({
-		queryKey: organizationId
-			? organizationChatModelsKey(organizationId)
-			: chatModelsKey,
-	});
+	await Promise.all([
+		queryClient.invalidateQueries({
+			queryKey: organizationId
+				? organizationChatModelsKey(organizationId)
+				: chatModelsKey,
+		}),
+		queryClient.invalidateQueries({
+			queryKey: organizationId
+				? organizationAIModelsKey(organizationId)
+				: aiModelsKeyPrefix,
+		}),
+	]);
 };
 
 // Called after AI provider mutations so open model pickers refresh.

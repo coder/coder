@@ -9,7 +9,9 @@ import { getErrorStatus } from "#/api/errors";
 import type {
 	AuthorizationRequest,
 	ChatAutomation,
+	ChatAutomationsFilter,
 	CreateChatAutomationRequest,
+	UpdateChatAutomationRequest,
 } from "#/api/typesGenerated";
 import { checkAuthorization, getAuthorizationKey } from "./authCheck";
 import {
@@ -18,13 +20,18 @@ import {
 	invalidateChatPrompts,
 } from "./chats";
 
-/** Identifies an organization's automation list in the query cache. */
-export const chatAutomationsKey = (organizationId: string) =>
+const chatAutomationScope = (organizationId: string) =>
 	["chat-automations", organizationId] as const;
 
-/** Detail queries share the list prefix, so list-only invalidations must be exact. */
+/** An empty filter also matches every filtered list during invalidation. */
+export const chatAutomationsKey = (
+	organizationId: string,
+	filter: ChatAutomationsFilter = {},
+) => [...chatAutomationScope(organizationId), "list", filter] as const;
+
+/** Identifies a single automation independently of the list filters. */
 export const chatAutomationKey = (organizationId: string, id: string) =>
-	[...chatAutomationsKey(organizationId), id] as const;
+	[...chatAutomationScope(organizationId), id] as const;
 
 /** Matches both run and update mutations for one automation. */
 export const chatAutomationMutationFilter = (automation: ChatAutomation) => ({
@@ -71,15 +78,18 @@ export const chatAutomationPermissions = (
 	});
 
 /** Lists the automations the caller can read in an organization. */
-export const chatAutomations = (organizationId: string) =>
+export const chatAutomations = (
+	organizationId: string,
+	filter: ChatAutomationsFilter,
+) =>
 	queryOptions({
-		queryKey: chatAutomationsKey(organizationId),
+		queryKey: chatAutomationsKey(organizationId, filter),
 		queryFn: ({ signal }) =>
-			API.experimental.getChatAutomations(organizationId, signal),
+			API.experimental.getChatAutomations(organizationId, filter, signal),
 		refetchInterval: 30_000,
 	});
 
-/** Updates enabled state and reconciles the list even after an ambiguous error. */
+/** Updates automation settings and reconciles the list even after an ambiguous error. */
 export const updateChatAutomation = (
 	queryClient: QueryClient,
 	organizationId: string,
@@ -87,8 +97,8 @@ export const updateChatAutomation = (
 ) =>
 	mutationOptions({
 		mutationKey: [...chatAutomationKey(organizationId, id), "update"],
-		mutationFn: (enabled: boolean) =>
-			API.experimental.updateChatAutomation(organizationId, id, { enabled }),
+		mutationFn: (req: UpdateChatAutomationRequest) =>
+			API.experimental.updateChatAutomation(organizationId, id, req),
 		retry: false,
 		onSuccess: async (automation) => {
 			await queryClient.cancelQueries({
@@ -98,8 +108,17 @@ export const updateChatAutomation = (
 				chatAutomationKey(organizationId, id),
 				automation,
 			);
-			queryClient.setQueryData<ChatAutomation[]>(
-				chatAutomationsKey(organizationId),
+			// A successful toggle can remove a row even if the following refetch fails.
+			queryClient.setQueriesData<ChatAutomation[]>(
+				{
+					queryKey: chatAutomationsKey(organizationId, {
+						enabled: !automation.enabled,
+					}),
+				},
+				(current) => current?.filter((item) => item.id !== id),
+			);
+			queryClient.setQueriesData<ChatAutomation[]>(
+				{ queryKey: chatAutomationsKey(organizationId) },
 				(current) =>
 					current?.map((item) => (item.id === id ? automation : item)),
 			);
@@ -108,7 +127,6 @@ export const updateChatAutomation = (
 			Promise.all([
 				queryClient.invalidateQueries({
 					queryKey: chatAutomationsKey(organizationId),
-					exact: true,
 				}),
 				error &&
 					queryClient.invalidateQueries({
@@ -139,6 +157,13 @@ export const runChatAutomation = (
 			await Promise.all([
 				queryClient.invalidateQueries({
 					queryKey: chatAutomationsKey(automation.organization_id),
+				}),
+				queryClient.invalidateQueries({
+					queryKey: chatAutomationKey(
+						automation.organization_id,
+						automation.id,
+					),
+					exact: true,
 				}),
 				invalidateChatListQueries(queryClient),
 				...(chatId
@@ -172,7 +197,6 @@ export const createChatAutomation = (queryClient: QueryClient) =>
 		onSuccess: (_data, { organizationId }) =>
 			queryClient.invalidateQueries({
 				queryKey: chatAutomationsKey(organizationId),
-				exact: true,
 			}),
 	});
 
@@ -196,7 +220,6 @@ export const deleteChatAutomation = (queryClient: QueryClient) =>
 			}
 			return queryClient.invalidateQueries({
 				queryKey: chatAutomationsKey(organization_id),
-				exact: true,
 			});
 		},
 	});

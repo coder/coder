@@ -320,6 +320,17 @@ export const AllOrganizations: Story = {
 	},
 };
 
+export const ProviderFilterOpen: Story = {
+	args: OrganizationFilter.args,
+	parameters: { pixel: { matrix: { viewports: ["phone", "desktop"] } } },
+	play: async ({ canvasElement }) => {
+		const search = within(canvasElement).getByRole("combobox", {
+			name: "Search and filter models…",
+		});
+		await userEvent.type(search, "provider:");
+	},
+};
+
 export const ProviderFilter: Story = {
 	args: OrganizationFilter.args,
 	play: async ({ canvasElement }) => {

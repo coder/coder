@@ -2,6 +2,7 @@ package coderd_test
 
 import (
 	"database/sql"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"testing"
@@ -54,7 +55,7 @@ func TestChatAutomations(t *testing.T) {
 	target := dbgen.Chat(t, db, database.Chat{OrganizationID: org, OwnerID: member.ID, LastModelConfigID: model.ID, Title: "Target"})
 	// A daily schedule in a zone with daylight saving time.
 	mine := dbgen.ChatAutomation(t, db, database.ChatAutomation{
-		OrganizationID: org, OwnerID: member.ID, Enabled: true,
+		OrganizationID: org, OwnerID: member.ID, Enabled: true, Prompt: "Review 100% of changes",
 		TargetChatID:     uuid.NullUUID{UUID: target.ID, Valid: true},
 		ScheduleCron:     sql.NullString{String: "30 9 * * *", Valid: true},
 		ScheduleTimeZone: sql.NullString{String: "America/New_York", Valid: true},
@@ -102,6 +103,67 @@ func TestChatAutomations(t *testing.T) {
 		}
 	})
 
+	t.Run("ListFiltered", func(t *testing.T) {
+		for _, tc := range []struct {
+			filter codersdk.ChatAutomationsFilter
+			want   uuid.UUID
+		}{
+			{codersdk.ChatAutomationsFilter{Enabled: new(false)}, theirs.ID},
+			{codersdk.ChatAutomationsFilter{Owner: other.Username, Enabled: new(true)}, uuid.Nil},
+			{codersdk.ChatAutomationsFilter{Search: "100% OF", Enabled: new(true)}, mine.ID},
+			{codersdk.ChatAutomationsFilter{Search: mine.Name}, mine.ID},
+			{codersdk.ChatAutomationsFilter{Search: mine.ScheduleCron.String}, uuid.Nil},
+			{codersdk.ChatAutomationsFilter{Search: "09:30 AM America/New_York"}, uuid.Nil},
+			{codersdk.ChatAutomationsFilter{Search: other.Username}, theirs.ID},
+		} {
+			got, err := asAdmin.ChatAutomationsWithFilter(ctx, org, tc.filter)
+			require.NoError(t, err)
+			if tc.want == uuid.Nil {
+				require.Empty(t, got)
+				continue
+			}
+			require.Len(t, got, 1, "filter %+v", tc.filter)
+			require.Equal(t, tc.want, got[0].ID)
+		}
+		got, err := asMember.ChatAutomationsWithFilter(ctx, org, codersdk.ChatAutomationsFilter{Search: theirs.Name})
+		require.NoError(t, err)
+		require.Empty(t, got)
+	})
+
+	t.Run("EventSettings", func(t *testing.T) {
+		config := dbgen.MCPServerConfig(t, db, database.MCPServerConfig{OrganizationID: otherOrg.ID})
+		event, err := db.InsertChatAutomation(ctx, database.InsertChatAutomationParams{
+			OrganizationID: otherOrg.ID, OwnerID: member.ID, Name: "Review changes", Prompt: "Check the build.",
+			Kind: database.ChatAutomationKindMcpEvent, TargetMode: database.ChatAutomationTargetModeExistingChat,
+		})
+		require.NoError(t, err)
+		_, err = db.InsertChatAutomationMCPSubscription(ctx, database.InsertChatAutomationMCPSubscriptionParams{
+			AutomationID: event.ID, MCPServerConfigID: config.ID, EventName: "pull_request.opened", Arguments: json.RawMessage(`{}`),
+			Delivery: database.ChatAutomationEventDeliveryPoll, State: database.ChatAutomationSubscriptionStateActive,
+			NextPollAt: sql.NullTime{Time: time.Now().Add(time.Hour), Valid: true},
+		})
+		require.NoError(t, err)
+		got, err := asMember.ChatAutomationsWithFilter(ctx, otherOrg.ID, codersdk.ChatAutomationsFilter{Search: "pull_request.opened"})
+		require.NoError(t, err)
+		require.Len(t, got, 1)
+		require.Equal(t, event.ID, got[0].ID)
+
+		edited, err := asMember.UpdateChatAutomation(ctx, otherOrg.ID, event.ID, codersdk.UpdateChatAutomationRequest{
+			Prompt: new("Summarize the build."),
+		})
+		require.NoError(t, err)
+		require.Equal(t, "Summarize the build.", edited.Prompt)
+		require.Equal(t, got[0].Event, edited.Event)
+		require.Nil(t, edited.ScheduleNextRunAt)
+		for _, req := range []codersdk.UpdateChatAutomationRequest{
+			{ScheduleCron: new("0 8 * * *")},
+			{TargetMode: new(codersdk.ChatAutomationTargetModeNewChat), NewChatModelConfigID: &model.ID},
+		} {
+			_, err := asMember.UpdateChatAutomation(ctx, otherOrg.ID, event.ID, req)
+			require.Equal(t, http.StatusBadRequest, status(t, err))
+		}
+	})
+
 	t.Run("Get", func(t *testing.T) {
 		got, err := asMember.ChatAutomation(ctx, org, mine.ID)
 		require.NoError(t, err)
@@ -128,6 +190,19 @@ func TestChatAutomations(t *testing.T) {
 		require.Equal(t, http.StatusNotFound, status(t, err))
 	})
 
+	t.Run("SettingsRequireOwner", func(t *testing.T) {
+		// An administrator can pause this automation but must not run
+		// a different prompt as its owner, even in a combined update.
+		_, err := asAdmin.UpdateChatAutomation(ctx, org, mine.ID, codersdk.UpdateChatAutomationRequest{
+			Enabled: new(false), Prompt: new("Changed by an administrator"),
+		})
+		require.Equal(t, http.StatusForbidden, status(t, err))
+		got, err := asMember.ChatAutomation(ctx, org, mine.ID)
+		require.NoError(t, err)
+		require.True(t, got.Enabled)
+		require.Equal(t, mine.Prompt, got.Prompt)
+	})
+
 	t.Run("RunNow", func(t *testing.T) {
 		// An administrator manages the automation but cannot send its prompt
 		// as the owner.
@@ -141,15 +216,15 @@ func TestChatAutomations(t *testing.T) {
 	t.Run("Disable", func(t *testing.T) {
 		// A reader is refused whether or not the request changes the state.
 		for _, enabled := range []bool{true, false} {
-			_, err := asReader.UpdateChatAutomation(ctx, org, mine.ID, codersdk.UpdateChatAutomationRequest{Enabled: enabled})
+			_, err := asReader.UpdateChatAutomation(ctx, org, mine.ID, codersdk.UpdateChatAutomationRequest{Enabled: new(enabled)})
 			require.Equal(t, http.StatusForbidden, status(t, err), "enabled %v", enabled)
 		}
-		got, err := asAdmin.UpdateChatAutomation(ctx, org, mine.ID, codersdk.UpdateChatAutomationRequest{Enabled: false})
+		got, err := asAdmin.UpdateChatAutomation(ctx, org, mine.ID, codersdk.UpdateChatAutomationRequest{Enabled: new(false)})
 		require.NoError(t, err)
 		require.False(t, got.Enabled)
 		require.Nil(t, got.ScheduleNextRunAt)
 		// Turning it on again schedules the next occurrence, not a missed one.
-		got, err = asMember.UpdateChatAutomation(ctx, org, mine.ID, codersdk.UpdateChatAutomationRequest{Enabled: true})
+		got, err = asMember.UpdateChatAutomation(ctx, org, mine.ID, codersdk.UpdateChatAutomationRequest{Enabled: new(true)})
 		require.NoError(t, err)
 		require.NotNil(t, got.ScheduleNextRunAt)
 		require.WithinDuration(t, got.NextRunTimes[0], *got.ScheduleNextRunAt, 0)
@@ -260,6 +335,76 @@ func TestCreateChatAutomation(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, &model.ID, got.NewChatModelConfigID)
 		require.Equal(t, &project.ID, got.ProjectID)
+	})
+
+	t.Run("EditSchedule", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+		created, err := asMember.CreateChatAutomation(ctx, org, request(own, "*/5 * * * *"))
+		require.NoError(t, err)
+		edited, err := asMember.UpdateChatAutomation(ctx, org, created.ID, codersdk.UpdateChatAutomationRequest{
+			Name: new("  Weekly report  "), Prompt: new("  Keep spacing.\n"),
+			ScheduleCron: new("30 8 * * 1"), ScheduleTimeZone: new("America/New_York"),
+			TargetMode: new(codersdk.ChatAutomationTargetModeNewChat), NewChatModelConfigID: &model.ID, ProjectID: &project.ID,
+		})
+		require.NoError(t, err)
+		require.Equal(t, "Weekly report", edited.Name)
+		require.Equal(t, "  Keep spacing.\n", edited.Prompt)
+		require.Equal(t, new("30 8 * * 1"), edited.ScheduleCron)
+		require.Equal(t, new("America/New_York"), edited.ScheduleTimeZone)
+		require.True(t, edited.Enabled)
+		require.NotEmpty(t, edited.NextRunTimes)
+		require.NotNil(t, edited.ScheduleNextRunAt)
+		require.WithinDuration(t, edited.NextRunTimes[0], *edited.ScheduleNextRunAt, 0)
+		require.Nil(t, edited.TargetChatID)
+		require.Equal(t, &model.ID, edited.NewChatModelConfigID)
+		require.Equal(t, &project.ID, edited.ProjectID)
+
+		cleared, err := asMember.UpdateChatAutomation(ctx, org, created.ID, codersdk.UpdateChatAutomationRequest{
+			TargetMode: new(codersdk.ChatAutomationTargetModeNewChat), NewChatModelConfigID: &model.ID,
+		})
+		require.NoError(t, err)
+		require.Nil(t, cleared.ProjectID)
+		require.Equal(t, edited.ScheduleNextRunAt, cleared.ScheduleNextRunAt)
+		_, err = asMember.UpdateChatAutomation(ctx, org, created.ID, codersdk.UpdateChatAutomationRequest{
+			Enabled: new(false), TargetMode: new(codersdk.ChatAutomationTargetModeExistingChat), TargetChatID: &own,
+		})
+		require.NoError(t, err)
+		got, err := asMember.ChatAutomation(ctx, org, created.ID)
+		require.NoError(t, err)
+		require.Equal(t, edited.Prompt, got.Prompt)
+		require.False(t, got.Enabled)
+		require.Nil(t, got.ScheduleNextRunAt)
+		require.Nil(t, got.NewChatModelConfigID)
+		require.Equal(t, &own, got.TargetChatID)
+	})
+
+	t.Run("RejectInvalidEdit", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+		created, err := asMember.CreateChatAutomation(ctx, org, request(own, "*/5 * * * *"))
+		require.NoError(t, err)
+		for _, req := range []codersdk.UpdateChatAutomationRequest{
+			{},
+			{Name: new("  ")},
+			{Prompt: new(" "), Enabled: new(false)},
+			{ScheduleCron: new("* * * * *")},
+			{ScheduleTimeZone: new("invalid")},
+			{ProjectID: &project.ID},
+			{TargetMode: new(codersdk.ChatAutomationTargetModeExistingChat), TargetChatID: &ownElsewhere},
+			{TargetMode: new(codersdk.ChatAutomationTargetModeNewChat), NewChatModelConfigID: &model.ID, ProjectID: &otherProject.ID},
+		} {
+			_, err := asMember.UpdateChatAutomation(ctx, org, created.ID, req)
+			require.Equal(t, http.StatusBadRequest, status(t, err).StatusCode())
+		}
+		_, err = asMember.UpdateChatAutomation(ctx, org, created.ID, codersdk.UpdateChatAutomationRequest{
+			TargetMode: new(codersdk.ChatAutomationTargetModeExistingChat), TargetChatID: &theirs,
+		})
+		require.Equal(t, http.StatusForbidden, status(t, err).StatusCode())
+		got, err := asMember.ChatAutomation(ctx, org, created.ID)
+		require.NoError(t, err)
+		require.Equal(t, created.UpdatedAt, got.UpdatedAt)
+		require.True(t, got.Enabled)
 	})
 
 	t.Run("Rejected", func(t *testing.T) {

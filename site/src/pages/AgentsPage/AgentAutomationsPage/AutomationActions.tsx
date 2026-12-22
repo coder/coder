@@ -1,4 +1,3 @@
-import { cn } from "cn";
 import {
 	EllipsisVerticalIcon,
 	MessagesSquareIcon,
@@ -6,7 +5,7 @@ import {
 	PlayIcon,
 	TrashIcon,
 } from "lucide-react";
-import { useId, useRef } from "react";
+import { useRef, useState } from "react";
 import { useIsMutating, useMutation, useQueryClient } from "react-query";
 import { Link } from "react-router";
 import { getErrorMessage, isApiError } from "#/api/errors";
@@ -276,7 +275,7 @@ const AutomationSwitchCell: React.FC<AutomationSwitchCellProps> = ({
 		},
 	});
 	const checked = updateMutation.isPending
-		? updateMutation.variables
+		? (updateMutation.variables.enabled ?? automation.enabled)
 		: automation.enabled;
 	const updateDisabledReason =
 		unavailableReason ||
@@ -300,7 +299,7 @@ const AutomationSwitchCell: React.FC<AutomationSwitchCellProps> = ({
 								!updateDisabledReason &&
 								!queryClient.isMutating(mutationFilter)
 							) {
-								updateMutation.mutate(enabled);
+								updateMutation.mutate({ enabled });
 							}
 						}}
 					/>
@@ -329,36 +328,36 @@ const AutomationMenuItem: React.FC<AutomationMenuItemProps> = ({
 	disabledReason,
 	onSelect,
 }) => {
-	const descriptionId = useId();
+	const [tooltipOpen, setTooltipOpen] = useState(false);
+
 	return (
-		<DropdownMenuItem
-			className={cn(
-				"aria-disabled:opacity-100 aria-disabled:text-content-secondary",
-				className,
-			)}
-			aria-label={label}
-			aria-describedby={disabledReason ? descriptionId : undefined}
-			aria-disabled={Boolean(disabledReason)}
-			onSelect={(event) => {
-				if (disabledReason) {
-					event.preventDefault();
-					return;
-				}
-				onSelect();
-			}}
+		<Tooltip
+			open={Boolean(disabledReason) && tooltipOpen}
+			onOpenChange={setTooltipOpen}
 		>
-			{icon}
-			<div className="flex min-w-0 flex-col">
-				<span>{label}</span>
-				{disabledReason && (
-					<span
-						id={descriptionId}
-						className="max-w-52 whitespace-normal text-xs font-normal text-content-secondary"
-					>
-						{disabledReason}
-					</span>
-				)}
-			</div>
-		</DropdownMenuItem>
+			<TooltipTrigger asChild>
+				<DropdownMenuItem
+					className={className}
+					aria-label={label}
+					aria-description={disabledReason}
+					aria-disabled={Boolean(disabledReason)}
+					onSelect={(event) => {
+						if (disabledReason) {
+							event.preventDefault();
+							// Touch users can reveal the reason without activating the action.
+							setTooltipOpen(true);
+							return;
+						}
+						onSelect();
+					}}
+				>
+					{icon}
+					{label}
+				</DropdownMenuItem>
+			</TooltipTrigger>
+			{disabledReason && (
+				<TooltipContent side="left">{disabledReason}</TooltipContent>
+			)}
+		</Tooltip>
 	);
 };
