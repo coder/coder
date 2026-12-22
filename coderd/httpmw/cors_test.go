@@ -5,6 +5,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
 	"github.com/coder/coder/v2/coderd/httpmw"
@@ -16,6 +17,7 @@ func TestWorkspaceAppCors(t *testing.T) {
 
 	regex, err := appurl.CompileHostnamePattern("*--apps.dev.coder.com")
 	require.NoError(t, err)
+	ownerID := uuid.New()
 
 	methods := []string{
 		http.MethodOptions,
@@ -31,6 +33,7 @@ func TestWorkspaceAppCors(t *testing.T) {
 		name    string
 		origin  string
 		app     appurl.ApplicationURL
+		ownerID uuid.UUID
 		allowed bool
 	}{
 		{
@@ -65,6 +68,64 @@ func TestWorkspaceAppCors(t *testing.T) {
 				Username:      "user",
 			},
 			allowed: true,
+		},
+		{
+			// Usernames compare case-insensitively, as in the database.
+			name:   "SameUserDifferentCase",
+			origin: "https://8000--agent2--ws2--user--apps.dev.coder.com",
+			app: appurl.ApplicationURL{
+				AppSlugOrPort: "3000",
+				AgentName:     "agent",
+				WorkspaceName: "ws",
+				Username:      "User",
+			},
+			allowed: true,
+		},
+		{
+			name:   "SameUserByID",
+			origin: "https://8000--agent2--ws2--" + ownerID.String() + "--apps.dev.coder.com",
+			app: appurl.ApplicationURL{
+				AppSlugOrPort: "3000",
+				AgentName:     "agent",
+				WorkspaceName: "ws",
+				Username:      "user",
+			},
+			ownerID: ownerID,
+			allowed: true,
+		},
+		{
+			name:   "OtherUserByID",
+			origin: "https://8000--agent2--ws2--" + uuid.NewString() + "--apps.dev.coder.com",
+			app: appurl.ApplicationURL{
+				AppSlugOrPort: "3000",
+				AgentName:     "agent",
+				WorkspaceName: "ws",
+				Username:      "user",
+			},
+			ownerID: ownerID,
+			allowed: false,
+		},
+		{
+			name:   "SameUserWebSocketScheme",
+			origin: "ws://8000--agent2--ws2--user--apps.dev.coder.com",
+			app: appurl.ApplicationURL{
+				AppSlugOrPort: "3000",
+				AgentName:     "agent",
+				WorkspaceName: "ws",
+				Username:      "user",
+			},
+			allowed: false,
+		},
+		{
+			name:   "InvalidOrigin",
+			origin: "http://[::1",
+			app: appurl.ApplicationURL{
+				AppSlugOrPort: "3000",
+				AgentName:     "agent",
+				WorkspaceName: "ws",
+				Username:      "user",
+			},
+			allowed: false,
 		},
 		{
 			name:   "DifferentOriginOwner",
@@ -104,7 +165,7 @@ func TestWorkspaceAppCors(t *testing.T) {
 					r.Header.Set("Access-Control-Request-Method", method)
 				}
 
-				handler := httpmw.WorkspaceAppCors(regex, test.app)(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+				handler := httpmw.WorkspaceAppCors(regex, test.app, test.ownerID)(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
 					rw.WriteHeader(http.StatusNoContent)
 				}))
 

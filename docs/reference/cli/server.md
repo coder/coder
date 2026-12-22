@@ -909,6 +909,15 @@ Allow site-owners to access workspace apps from workspaces they do not own. Owne
 
 Allow anyone who can update a template to download the Terraform state of every workspace built from it, even when they cannot connect to those workspaces. Terraform state can hold credentials for the workspace and for its owner. This is DISABLED by default: only users who can connect to a workspace and update its template can download its state. The default restricts the download only. Template code runs with the state and the owner's credentials during a build, so anyone who can update a template can still reach them that way.
 
+### --dangerous-allow-cross-origin-app-requests
+
+|             |                                                               |
+|-------------|---------------------------------------------------------------|
+| Type        | <code>bool</code>                                             |
+| Environment | <code>$CODER_DANGEROUS_ALLOW_CROSS_ORIGIN_APP_REQUESTS</code> |
+
+Allow requests that change state or open a WebSocket to reach non-public workspace apps from any origin. By default, Coder refuses them unless they come from the app's own origin or, for apps on the wildcard access URL, another app of the same user. Only enable this if your apps must accept such requests and protect themselves against cross-site request forgery.
+
 ### --experiments
 
 |             |                                 |

@@ -2,11 +2,11 @@ package httpmw
 
 import (
 	"net/http"
-	"net/url"
 	"regexp"
 	"strings"
 
 	"github.com/go-chi/cors"
+	"github.com/google/uuid"
 
 	"github.com/coder/coder/v2/coderd/workspaceapps/appurl"
 )
@@ -91,22 +91,12 @@ func Cors(allowAll bool, origins ...string) func(next http.Handler) http.Handler
 	}
 }
 
-func WorkspaceAppCors(regex *regexp.Regexp, app appurl.ApplicationURL) func(next http.Handler) http.Handler {
+// WorkspaceAppCors allows CORS requests to app from the subdomain apps of its
+// owner, named by username or by ownerID.
+func WorkspaceAppCors(regex *regexp.Regexp, app appurl.ApplicationURL, ownerID uuid.UUID) func(next http.Handler) http.Handler {
 	return cors.Handler(cors.Options{
 		AllowOriginFunc: func(_ *http.Request, rawOrigin string) bool {
-			origin, err := url.Parse(rawOrigin)
-			if rawOrigin == "" || origin.Host == "" || err != nil {
-				return false
-			}
-			subdomain, ok := appurl.ExecuteHostnamePattern(regex, origin.Host)
-			if !ok {
-				return false
-			}
-			originApp, err := appurl.ParseSubdomainAppURL(subdomain)
-			if err != nil {
-				return false
-			}
-			return ok && originApp.Username == app.Username
+			return appurl.OriginOwnedBy(regex, rawOrigin, app.Username, ownerID)
 		},
 		AllowedMethods: []string{
 			http.MethodHead,

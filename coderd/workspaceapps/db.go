@@ -155,6 +155,8 @@ func (p *DBTokenProvider) Issue(ctx context.Context, rw http.ResponseWriter, r *
 		token.AppURL = dbReq.AppURL.String()
 	}
 	token.CORSBehavior = codersdk.CORSBehavior(dbReq.CorsBehavior)
+	token.AppSharingLevel = codersdk.WorkspaceAppSharingLevel(p.effectiveSharingLevel(dbReq))
+	token.AllowCrossOriginRequests = p.DeploymentValues.Dangerous.AllowCrossOriginAppRequests.Value()
 
 	// Verify the user has access to the app.
 	authed, warnings, err := p.authorizeRequest(r.Context(), authz, dbReq)
@@ -259,6 +261,17 @@ func (p *DBTokenProvider) Issue(ctx context.Context, rw http.ResponseWriter, r *
 	}
 
 	return &token, tokenStr, true
+}
+
+// effectiveSharingLevel returns the app's sharing level for the request.
+// Path apps are forced to the owner level unless path app sharing is
+// enabled.
+func (p *DBTokenProvider) effectiveSharingLevel(dbReq *databaseRequest) database.AppSharingLevel {
+	isPathApp := dbReq.AccessMethod == "" || dbReq.AccessMethod == AccessMethodPath
+	if isPathApp && !p.DeploymentValues.Dangerous.AllowPathAppSharing.Value() {
+		return database.AppSharingLevelOwner
+	}
+	return dbReq.AppSharingLevel
 }
 
 // authorizeRequest returns true if the request is authorized. The returned []string

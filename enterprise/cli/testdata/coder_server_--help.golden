@@ -960,6 +960,14 @@ Configure how workspace prebuilds behave.
           How often to reconcile workspace prebuilds state.
 
 ⚠️ DANGEROUS OPTIONS: 
+      --dangerous-allow-cross-origin-app-requests bool, $CODER_DANGEROUS_ALLOW_CROSS_ORIGIN_APP_REQUESTS
+          Allow requests that change state or open a WebSocket to reach
+          non-public workspace apps from any origin. By default, Coder refuses
+          them unless they come from the app's own origin or, for apps on the
+          wildcard access URL, another app of the same user. Only enable this if
+          your apps must accept such requests and protect themselves against
+          cross-site request forgery.
+
       --dangerous-allow-path-app-sharing bool, $CODER_DANGEROUS_ALLOW_PATH_APP_SHARING
           Allow workspace apps that are not served from subdomains to be shared.
           Path-based app sharing is DISABLED by default for security purposes.

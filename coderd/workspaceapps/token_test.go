@@ -2,6 +2,7 @@ package workspaceapps_test
 
 import (
 	"crypto/rand"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -337,6 +338,46 @@ func Test_FromRequest(t *testing.T) {
 		// Confirm it is the correct token.
 		require.Equal(t, signed.UserID, token.UserID)
 	})
+}
+
+// Workspace proxies decode the token's JSON, so the fields must round-trip
+// under their JSON names.
+func Test_SignedTokenJSON(t *testing.T) {
+	t.Parallel()
+
+	token := workspaceapps.SignedToken{
+		Request: workspaceapps.Request{
+			AccessMethod:      workspaceapps.AccessMethodSubdomain,
+			BasePath:          "/",
+			UsernameOrID:      "user",
+			WorkspaceNameOrID: "workspace",
+			AppSlugOrPort:     "app",
+		},
+		UserID:                   uuid.New(),
+		WorkspaceID:              uuid.New(),
+		AgentID:                  uuid.New(),
+		AppURL:                   "http://127.0.0.1:8080",
+		AppSharingLevel:          codersdk.WorkspaceAppSharingLevelPublic,
+		AllowCrossOriginRequests: true,
+	}
+	raw, err := json.Marshal(token)
+	require.NoError(t, err)
+
+	var fields map[string]any
+	require.NoError(t, json.Unmarshal(raw, &fields))
+	require.Equal(t, "public", fields["app_sharing_level"])
+	require.Equal(t, true, fields["allow_cross_origin_requests"])
+
+	var got workspaceapps.SignedToken
+	require.NoError(t, json.Unmarshal(raw, &got))
+	require.Equal(t, token, got)
+
+	// A token from an older coderd has no app sharing level, which callers
+	// treat as non-public.
+	var older workspaceapps.SignedToken
+	require.NoError(t, json.Unmarshal([]byte(`{"app_url":"http://127.0.0.1:8080"}`), &older))
+	require.Empty(t, older.AppSharingLevel)
+	require.False(t, older.AllowCrossOriginRequests)
 }
 
 func newSigner(t *testing.T) jwtutils.StaticKey {

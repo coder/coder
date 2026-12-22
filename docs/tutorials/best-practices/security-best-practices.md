@@ -512,6 +512,12 @@ in the workspace via the Coder Server or Workspace Proxy.
    send API requests to the Coder Server, authenticated as the logged-in user
    without their explicit consent.
 
+1. Leave
+   [`--dangerous-allow-cross-origin-app-requests`](../../reference/cli/server.md#--dangerous-allow-cross-origin-app-requests)
+   unset. It lets requests that change state or open a WebSocket reach
+   non-public workspace apps from any origin, so each app has to protect itself
+   against cross-site request forgery.
+
 #### Port sharing
 
 Coder supports the option to allow users to designate specific network ports on
