@@ -186,6 +186,13 @@ Select the workspace name to open the workspace in a new tab.
 You cannot select a repository when both counts are zero.
 The card lists up to five sub-agents and shows the ones that are not idle first.
 
+When the chat automations experiment is enabled for your account, **Automations** lists automations that send prompts to this chat and the automation that created it.
+Select an automation to open its settings.
+**Paused** marks an automation that's turned off, and **Created this chat** identifies the automation that created the chat.
+The section initially shows up to three automations.
+To show the rest, select the button that counts them, such as **Show 2 more**.
+You can collapse and reorder **Automations** like the other overview sections.
+
 To show or hide the card, select **Toggle overview** (the list icon) in the chat top bar.
 Where the card appears depends on the room the chat has:
 

@@ -8,17 +8,35 @@ describe("resolveOverviewSectionOrder", () => {
 		{
 			name: "nothing stored",
 			stored: [],
-			expected: ["repositories", "pull_requests", "subagents", "attachments"],
+			expected: [
+				"automations",
+				"repositories",
+				"pull_requests",
+				"subagents",
+				"attachments",
+			],
 		},
 		{
-			name: "a full stored order",
+			name: "a stored order predating automations",
 			stored: ["attachments", "subagents", "pull_requests", "repositories"],
-			expected: ["attachments", "subagents", "pull_requests", "repositories"],
+			expected: [
+				"attachments",
+				"subagents",
+				"pull_requests",
+				"repositories",
+				"automations",
+			],
 		},
 		{
-			name: "a stored order with an unknown section and two missing ones",
+			name: "a stored order with an unknown section and missing sections",
 			stored: ["subagents", "removed_section", "repositories"],
-			expected: ["subagents", "repositories", "pull_requests", "attachments"],
+			expected: [
+				"subagents",
+				"repositories",
+				"automations",
+				"pull_requests",
+				"attachments",
+			],
 		},
 	])("returns every section for $name", ({ stored, expected }) => {
 		expect(resolveOverviewSectionOrder(stored)).toEqual(expected);

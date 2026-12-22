@@ -81,26 +81,7 @@ export const ChatOverviewCard: React.FC<ChatOverviewCardProps> = ({
 	hasMoreMessages,
 	onOpenTarget,
 }) => {
-	const showAutomations =
-		useDashboard().experiments.includes("chat-automations");
-	const automations = useQuery({
-		...chatAutomations(chat.organization_id, {}),
-		enabled: showAutomations,
-		select: (items) =>
-			items
-				.filter(
-					(item) =>
-						item.target_chat_id === chat.id || item.id === chat.automation_id,
-				)
-				.map(({ id, organization_id, name, enabled, kind }) => ({
-					id,
-					name,
-					enabled,
-					organization_id,
-					kind,
-					createdChat: id === chat.automation_id,
-				})),
-	});
+	const automations = useOverviewAutomations(chat);
 	const showCost = Boolean(useFeatureVisibility().aibridge);
 	const costQuery = useQuery({
 		...chatCost(getChatCostTreeID(chat) ?? chat.id),
@@ -154,9 +135,7 @@ export const ChatOverviewCard: React.FC<ChatOverviewCardProps> = ({
 		Boolean(chat.workspace_id) && !workspace && !isWorkspaceUnavailable;
 
 	const overview: ChatOverview = {
-		automations: showAutomations
-			? (automations.data ?? (automations.isError ? "unavailable" : undefined))
-			: undefined,
+		automations: automations.data,
 		cost: getOverviewCost(showCost, costQuery),
 		isSubagent: Boolean(chat.parent_chat_id),
 		workspace: getOverviewWorkspace(
@@ -188,11 +167,12 @@ export const ChatOverviewCard: React.FC<ChatOverviewCardProps> = ({
 			ref={ref}
 			id={id}
 			overview={overview}
-			isLoading={
-				(showCost && costQuery.isPending) ||
-				isWorkspaceLoading ||
-				earlierAttachmentsRequest.isLoading
-			}
+			isLoading={[
+				showCost && costQuery.isPending,
+				automations.isPending,
+				isWorkspaceLoading,
+				earlierAttachmentsRequest.isLoading,
+			].some(Boolean)}
 			sectionOrder={resolveOverviewSectionOrder(storedSectionOrder ?? [])}
 			onReorderSections={
 				// A move saves the whole order, so it waits for the saved one.
@@ -207,6 +187,39 @@ export const ChatOverviewCard: React.FC<ChatOverviewCardProps> = ({
 			className={chatOverviewCardPositionClassName}
 		/>
 	);
+};
+
+const useOverviewAutomations = (chat: Chat) => {
+	const enabled = useDashboard().experiments.includes("chat-automations");
+	const query = useQuery({
+		...chatAutomations(chat.organization_id, {}),
+		enabled,
+		select: (items) =>
+			items
+				.filter(
+					(item) =>
+						item.target_chat_id === chat.id || item.id === chat.automation_id,
+				)
+				.map(({ id, organization_id, name, enabled, kind }) => ({
+					id,
+					name,
+					enabled,
+					organization_id,
+					kind,
+					createdChat: id === chat.automation_id,
+				})),
+	});
+	// Keep the failure and retry control visible while a retry is pending.
+	const failure: ChatOverview["automations"] =
+		query.errorUpdatedAt > 0
+			? {
+					status: "unavailable",
+					isRetrying: query.isFetching,
+					retry: query.refetch,
+				}
+			: undefined;
+	const data = enabled ? (query.data ?? failure) : undefined;
+	return { data, isPending: enabled && query.isPending && data === undefined };
 };
 
 /**

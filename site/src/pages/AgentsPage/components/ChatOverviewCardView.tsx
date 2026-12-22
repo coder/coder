@@ -4,7 +4,6 @@ import { DragDropProvider } from "@dnd-kit/react";
 import { isSortable } from "@dnd-kit/react/sortable";
 import { cn } from "cn";
 import {
-	ChevronRightIcon,
 	ClockIcon,
 	FolderGit2Icon,
 	GitBranchIcon,
@@ -67,6 +66,7 @@ import {
 } from "./ChatsSidebar/tree/statusConfig";
 import { DiffStatBadge, DiffStatsText } from "./DiffViewer/DiffStats";
 import type { DiffStats, GitView } from "./GitPanel/gitViews";
+import { OverviewErrorAlert } from "./OverviewErrorAlert";
 import { OverviewPullRequestMenu } from "./OverviewPullRequestMenu";
 
 /**
@@ -100,7 +100,7 @@ export type ChatOverview = {
 		  > & {
 				createdChat: boolean;
 		  })[]
-		| "unavailable";
+		| { status: "unavailable"; isRetrying: boolean; retry: () => void };
 	/** Absent without AI Gateway or before the first request. */
 	cost?: OverviewCost;
 	/** The cost covers the parent chat and its other subagents too. */
@@ -158,6 +158,9 @@ export const ChatOverviewCardView: React.FC<ChatOverviewCardViewProps> = ({
 		overview.primaryBranch,
 	);
 	const hasContent: Record<OverviewSectionId, boolean> = {
+		automations: Array.isArray(overview.automations)
+			? overview.automations.length > 0
+			: overview.automations?.status === "unavailable",
 		repositories: overview.repos.length > 0,
 		pull_requests: branchSection.rows.length > 0,
 		subagents: overview.subagents.length > 0,
@@ -185,12 +188,17 @@ export const ChatOverviewCardView: React.FC<ChatOverviewCardViewProps> = ({
 		onToggle: () => onToggleSection(section),
 	});
 	const isEmpty =
-		!overview.automations?.length &&
 		overview.cost === undefined &&
 		overview.workspace === undefined &&
 		shownSections.length === 0;
 
 	const sections: Record<OverviewSectionId, React.ReactNode> = {
+		automations: (
+			<AutomationsSection
+				{...getSectionProps("automations")}
+				automations={overview.automations}
+			/>
+		),
 		repositories: (
 			<OverviewListSection
 				{...getSectionProps("repositories")}
@@ -271,42 +279,6 @@ export const ChatOverviewCardView: React.FC<ChatOverviewCardViewProps> = ({
 				workspace={overview.workspace}
 			/>
 
-			{Boolean(overview.automations?.length) && (
-				<section aria-label="Automations" className="px-1.5 py-2">
-					<h3 className="m-0 mb-1 px-1.5 text-xs font-normal text-content-secondary">
-						Automations
-					</h3>
-					{overview.automations === "unavailable" ? (
-						<div className="px-1.5 text-sm text-content-secondary">
-							Unavailable
-						</div>
-					) : (
-						overview.automations?.map((item) => (
-							<OverviewRow
-								key={item.id}
-								icon={item.kind === "schedule" ? ClockIcon : ZapIcon}
-								iconLabel={item.kind === "schedule" ? "Scheduled" : "MCP event"}
-								label={item.name}
-								subtitle={item.createdChat ? "Created this chat" : undefined}
-								to={buildAgentAutomationEditPath(item)}
-								detail={
-									<>
-										{!item.enabled && (
-											<span className="rounded bg-surface-tertiary px-1.5 py-0.5 text-xs text-content-secondary">
-												Paused
-											</span>
-										)}
-										<ChevronRightIcon
-											aria-hidden
-											className="size-3.5 shrink-0 text-content-secondary"
-										/>
-									</>
-								}
-							/>
-						))
-					)}
-				</section>
-			)}
 			<DragDropProvider
 				sensors={clickableHandleDragSensors}
 				plugins={(defaults) => [
@@ -380,6 +352,53 @@ const BranchRow: React.FC<BranchRowProps> = ({ row, onOpenTarget }) => {
 				}
 			/>
 		</OverviewPullRequestMenu>
+	);
+};
+
+type AutomationsSectionProps = Omit<
+	ChatOverviewCardSectionProps,
+	"children"
+> & {
+	automations: ChatOverview["automations"];
+};
+
+const AutomationsSection: React.FC<AutomationsSectionProps> = ({
+	automations,
+	...sectionProps
+}) => {
+	if (!Array.isArray(automations)) {
+		return (
+			<ChatOverviewCardSection {...sectionProps}>
+				{automations?.status === "unavailable" && (
+					<OverviewErrorAlert
+						error="Failed to check automations"
+						isRetrying={automations.isRetrying}
+						onRetry={automations.retry}
+					/>
+				)}
+			</ChatOverviewCardSection>
+		);
+	}
+	return (
+		<OverviewListSection
+			{...sectionProps}
+			items={automations}
+			render={(item) => (
+				<OverviewRow
+					key={item.id}
+					icon={item.kind === "schedule" ? ClockIcon : ZapIcon}
+					iconLabel={item.kind === "schedule" ? "Scheduled" : "MCP event"}
+					label={item.name}
+					subtitle={item.createdChat ? "Created this chat" : undefined}
+					to={buildAgentAutomationEditPath(item)}
+					detail={
+						!item.enabled && (
+							<span className="text-xs text-content-secondary">Paused</span>
+						)
+					}
+				/>
+			)}
+		/>
 	);
 };
 

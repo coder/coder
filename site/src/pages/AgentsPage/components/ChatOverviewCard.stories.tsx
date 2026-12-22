@@ -1,11 +1,15 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
+import { useEffect } from "react";
+import { useQueryClient } from "react-query";
 import { fn, spyOn } from "storybook/test";
 import { API } from "#/api/api";
+import { chatAutomationsKey } from "#/api/queries/chatAutomations";
 import { chatCostTreeKey } from "#/api/queries/chats";
 import { preferenceSettingsKey } from "#/api/queries/users";
 import type * as TypesGen from "#/api/typesGenerated";
 import {
 	MockChat,
+	MockChatAutomation,
 	MockChatDiffStatus,
 	MockChatFileMetadata,
 	MockChatMessage,
@@ -128,6 +132,63 @@ export default meta;
 type Story = StoryObj<typeof ChatOverviewCard>;
 
 export const Default: Story = {};
+
+export const AutomationsLoading: Story = {
+	args: {
+		chat: MockChat,
+		workspace: undefined,
+		workspaceAgent: undefined,
+		repositories: new Map(),
+	},
+	parameters: {
+		features: [],
+		experiments: ["chat-automations"],
+		queries: [{ key: preferenceSettingsKey, data: MockUserPreferenceSettings }],
+	},
+	beforeEach: () => {
+		spyOn(API.experimental, "getChatAutomations").mockReturnValue(
+			new Promise(() => undefined),
+		);
+	},
+};
+
+export const AutomationsDisabled: Story = {
+	...AutomationsLoading,
+	parameters: {
+		features: [],
+		experiments: [],
+		queries: [{ key: preferenceSettingsKey, data: MockUserPreferenceSettings }],
+	},
+};
+
+export const AutomationsRefetching: Story = {
+	...AutomationsLoading,
+	parameters: {
+		features: [],
+		experiments: ["chat-automations"],
+		queries: [
+			{ key: preferenceSettingsKey, data: MockUserPreferenceSettings },
+			{
+				key: chatAutomationsKey(MockChat.organization_id),
+				data: [
+					{ ...MockChatAutomation, organization_id: MockChat.organization_id },
+				],
+			},
+		],
+	},
+	decorators: [
+		(Story) => {
+			const queryClient = useQueryClient();
+			useEffect(() => {
+				void queryClient.invalidateQueries({
+					queryKey: chatAutomationsKey(MockChat.organization_id),
+					exact: true,
+				});
+			}, [queryClient]);
+			return <Story />;
+		},
+	],
+};
 
 /** The user's saved order puts Branches above Repositories. */
 export const SavedSectionOrder: Story = {
