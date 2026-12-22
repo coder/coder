@@ -19,6 +19,9 @@ import (
 	"github.com/coder/coder/v2/aibridge/recorder"
 )
 
+// openAIStreamDone marks the end of an OpenAI-compatible SSE stream.
+const openAIStreamDone = "[DONE]"
+
 // Extractor provides a way to extract facts from a request and response body.
 // It is request-scoped. Each method runs at most once, in declaration order.
 // Methods only parse the bytes they are given and do no I/O, so they do not
