@@ -7462,6 +7462,7 @@ CreateWorkspaceRequest provides options for creating a new workspace. Only one o
 ```json
 {
   "allow_all_cors": true,
+  "allow_cross_origin_app_requests": true,
   "allow_path_app_sharing": true,
   "allow_path_app_site_owner_access": true,
   "allow_template_admin_state_pull": true
@@ -7473,6 +7474,7 @@ CreateWorkspaceRequest provides options for creating a new workspace. Only one o
 | Name                               | Type    | Required | Restrictions | Description |
 |------------------------------------|---------|----------|--------------|-------------|
 | `allow_all_cors`                   | boolean | false    |              |             |
+| `allow_cross_origin_app_requests`  | boolean | false    |              |             |
 | `allow_path_app_sharing`           | boolean | false    |              |             |
 | `allow_path_app_site_owner_access` | boolean | false    |              |             |
 | `allow_template_admin_state_pull`  | boolean | false    |              |             |
@@ -7651,6 +7653,7 @@ CreateWorkspaceRequest provides options for creating a new workspace. Only one o
     },
     "dangerous": {
       "allow_all_cors": true,
+      "allow_cross_origin_app_requests": true,
       "allow_path_app_sharing": true,
       "allow_path_app_site_owner_access": true,
       "allow_template_admin_state_pull": true
@@ -8292,6 +8295,7 @@ CreateWorkspaceRequest provides options for creating a new workspace. Only one o
   },
   "dangerous": {
     "allow_all_cors": true,
+    "allow_cross_origin_app_requests": true,
     "allow_path_app_sharing": true,
     "allow_path_app_site_owner_access": true,
     "allow_template_admin_state_pull": true

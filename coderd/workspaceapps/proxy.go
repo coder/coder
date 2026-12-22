@@ -396,8 +396,12 @@ func (s *Server) workspaceAppsProxyPath(rw http.ResponseWriter, r *http.Request)
 // CORS middleware if the token specifies that behavior.
 func (s *Server) determineCORSBehavior(token *SignedToken, app appurl.ApplicationURL) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
+		var ownerID uuid.UUID
+		if token != nil {
+			ownerID = token.UserID
+		}
 		// Create the CORS middleware handler upfront.
-		corsHandler := httpmw.WorkspaceAppCors(s.HostnameRegex, app)(next)
+		corsHandler := httpmw.WorkspaceAppCors(s.HostnameRegex, app, ownerID)(next)
 
 		return http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
 			var behavior codersdk.CORSBehavior
@@ -589,8 +593,79 @@ func (s *Server) parseHostname(rw http.ResponseWriter, r *http.Request, next htt
 	return app, true
 }
 
+// allowAppRequestOrigin reports whether r may reach the app. A write or
+// WebSocket to a non-public app must come from the app's own origin or, for
+// subdomain apps, another app of the same owner. Origin and Sec-Fetch-Site
+// can't be set by a page, so they show where the request came from.
+// http.CrossOriginProtection doesn't fit because it lets WebSocket
+// handshakes through and can't trust the owner's other app hosts, and
+// httpapi.IsWebsocketUpgrade doesn't because the proxy upgrades on any
+// Upgrade value.
+func (s *Server) allowAppRequestOrigin(r *http.Request, appToken SignedToken, app appurl.ApplicationURL) bool {
+	// A token without an app sharing level, such as one an older coderd
+	// issued, is treated as non-public.
+	if appToken.AppSharingLevel == codersdk.WorkspaceAppSharingLevelPublic || appToken.AllowCrossOriginRequests {
+		return true
+	}
+	// A browser sends a cross-origin OPTIONS request only as a CORS
+	// preflight, which carries no cookies. A page can't set Upgrade, so a
+	// browser request that has it is a WebSocket handshake.
+	switch r.Method {
+	case http.MethodGet, http.MethodHead, http.MethodOptions:
+		if r.Header.Get("Upgrade") == "" {
+			return true
+		}
+	}
+	// Browsers send at most one of each, so a request with more is refused
+	// rather than judged by its first value.
+	if len(r.Header.Values("Origin")) > 1 || len(r.Header.Values("Sec-Fetch-Site")) > 1 {
+		return false
+	}
+	// A form that a page with Referrer-Policy no-referrer submits to its own
+	// origin carries "Origin: null". Browsers that send Sec-Fetch-Site still
+	// mark it as same-origin, but only over HTTPS and to localhost.
+	if strings.EqualFold(r.Header.Get("Sec-Fetch-Site"), "same-origin") {
+		return true
+	}
+	// Browsers always send Origin with these requests, and CLI or IDE
+	// clients send none.
+	rawOrigin := r.Header.Get("Origin")
+	if rawOrigin == "" {
+		return true
+	}
+	origin, ok := appurl.ParseOrigin(rawOrigin)
+	if !ok {
+		return false
+	}
+	if strings.EqualFold(origin.Host, httpmw.EffectiveHost(s.RealIPConfig, r)) {
+		return true
+	}
+	// A path app shares its host with the control plane or the workspace
+	// proxy, so no other app's origin belongs to it. The access URL's host
+	// also counts, for reverse proxies that rewrite Host.
+	if appToken.AccessMethod != AccessMethodSubdomain {
+		return strings.EqualFold(origin.Host, s.AccessURL.Host)
+	}
+	return appurl.OriginOwnedBy(s.HostnameRegex, rawOrigin, app.Username, appToken.UserID)
+}
+
 func (s *Server) proxyWorkspaceApp(rw http.ResponseWriter, r *http.Request, appToken SignedToken, path string, app appurl.ApplicationURL) {
 	ctx := r.Context()
+
+	if !s.allowAppRequestOrigin(r, appToken, app) {
+		s.Logger.Debug(ctx, "refused cross-origin request to workspace app",
+			slog.F("method", r.Method),
+			slog.F("origin", r.Header.Get("Origin")),
+			slog.F("app", appToken.AppSlugOrPort),
+		)
+		site.RenderStaticErrorPage(rw, r, site.ErrorPageData{
+			Status:      http.StatusForbidden,
+			Title:       http.StatusText(http.StatusForbidden),
+			Description: "This app accepts this request only from its own pages or, for apps on the wildcard access URL, from other apps of the same user. If you need it, contact your Coder administrator.",
+			Actions:     []site.Action{{URL: s.DashboardURL.String(), Text: "Back to site"}},
+		})
+		return
+	}
 
 	// Filter IP headers from untrusted origins.
 	httpmw.FilterUntrustedOriginHeaders(s.RealIPConfig, r)
