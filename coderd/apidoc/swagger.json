@@ -19790,16 +19790,12 @@
 						"$ref": "#/definitions/codersdk.ChatModel"
 					}
 				},
-				"coder_agents_display_name": {
-					"description": "CoderAgentsDisplayName is the display name shared by every named\nconfiguration in CoderAgentsConfigurations. That list holds only the\nconfigurations the caller can read, so two callers can get different\nnames for the same model. It is empty when those names differ or no\nconfiguration has one.",
-					"type": "string"
-				},
 				"created_at": {
 					"type": "string",
 					"format": "date-time"
 				},
 				"display_name": {
-					"description": "DisplayName is the model's own display name. It is empty when the model\nhas none.",
+					"description": "DisplayName is empty when the model has none.",
 					"type": "string"
 				},
 				"id": {

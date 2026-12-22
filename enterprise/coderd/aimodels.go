@@ -530,23 +530,5 @@ func convertAIModel(row database.GetAIModelsRow, configs []database.ChatModelCon
 		model.CoderAgentsConfigurations = append(model.CoderAgentsConfigurations,
 			agplcoderd.ChatModelConfigToSDK(config, row.ProviderType))
 	}
-	model.CoderAgentsDisplayName = sharedChatModelConfigDisplayName(configs)
 	return model
-}
-
-// sharedChatModelConfigDisplayName returns the name shared by every named
-// configuration, or "". configs must hold only configurations the
-// requesting user can read, because that user sees the result.
-func sharedChatModelConfigDisplayName(configs []database.ChatModelConfig) string {
-	shared := ""
-	for _, config := range configs {
-		switch {
-		case config.DisplayName == "":
-		case shared == "":
-			shared = config.DisplayName
-		case shared != config.DisplayName:
-			return ""
-		}
-	}
-	return shared
 }

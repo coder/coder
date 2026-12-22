@@ -74,55 +74,80 @@ describe("filterModels", () => {
 });
 
 describe("aiModelDisplayName", () => {
-	const unnamed: AIModel = {
-		...mockAIModelGPT5,
-		display_name: "",
-		coder_agents_display_name: "",
-	};
+	const configuration = (displayName: string) => ({
+		...mockGPT5,
+		display_name: displayName,
+	});
+	const unnamed: AIModel = { ...mockAIModelGPT5, display_name: "" };
 
 	it.each([
 		{
 			name: "the model's own display name",
-			model: { ...mockAIModelGPT5, coder_agents_display_name: "Other" },
+			model: {
+				...mockAIModelGPT5,
+				coder_agents_configurations: [configuration("Other")],
+			},
 			expected: "GPT-5",
 		},
 		{
-			name: "the name its configurations share",
-			model: { ...unnamed, coder_agents_display_name: "Fast GPT" },
+			name: "the name every configuration shares",
+			model: {
+				...unnamed,
+				coder_agents_configurations: [
+					configuration("Fast GPT"),
+					configuration("Fast GPT"),
+					configuration(""),
+				],
+			},
 			expected: "Fast GPT",
 		},
 		{
-			name: "the model ID when the catalog does not know it",
-			model: { ...unnamed, model: "not-a-known-model" },
-			expected: "not-a-known-model",
+			name: "the model ID when configurations disagree",
+			model: {
+				...unnamed,
+				model: "unlisted-model",
+				coder_agents_configurations: [configuration("A"), configuration("B")],
+			},
+			expected: "unlisted-model",
+		},
+		{
+			name: "the model ID without configurations",
+			model: {
+				...unnamed,
+				model: "unlisted-model",
+				coder_agents_configurations: [],
+			},
+			expected: "unlisted-model",
 		},
 	])("shows $name", ({ model, expected }) => {
 		expect(aiModelDisplayName(model)).toBe(expected);
 	});
 
-	it("shows the catalog name for a known model ID or alias", () => {
+	it("shows the catalog name for a known model ID, but not for an alias", () => {
 		const known = getKnownModelsForProvider("anthropic").find(
 			(knownModel) => knownModel.aliases.length > 0,
 		);
 		if (!known) {
 			throw new Error("the catalog has no Anthropic model with an alias");
 		}
-		const anthropic = {
+		const anthropic: AIModel = {
 			...unnamed,
-			provider: { ...unnamed.provider, type: "anthropic" as const },
+			provider: { ...unnamed.provider, type: "anthropic" },
+			coder_agents_configurations: [],
 		};
 		expect(
 			aiModelDisplayName({ ...anthropic, model: known.modelIdentifier }),
 		).toBe(known.displayName);
+		// An alias can be a different model, so it keeps its own ID.
 		expect(aiModelDisplayName({ ...anthropic, model: known.aliases[0] })).toBe(
-			known.displayName,
+			known.aliases[0],
 		);
 		// The configurations' shared name wins over the catalog name.
 		expect(
 			aiModelDisplayName({
 				...anthropic,
 				model: known.modelIdentifier,
-				coder_agents_display_name: "Ours",
+				coder_agents_configurations: [configuration("Ours")],
 			}),
 		).toBe("Ours");
 	});

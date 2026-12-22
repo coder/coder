@@ -252,7 +252,6 @@ export const mockAIModelGPT5: AIModel = {
 	provider: MockOpenAIAIModelProvider,
 	model: "gpt-5",
 	display_name: "GPT-5",
-	coder_agents_display_name: mockGPT5.display_name,
 	state: "active",
 	org_price_id: "org-price-gpt5",
 	org_price: {
@@ -325,13 +324,15 @@ export const mockAIModelPriceRemoved: AIModel = {
 	org_price_id: "org-price-removed",
 };
 
-/** Has no display name and no configurations, so the list shows its model ID. */
+/**
+ * Has no display name, no configurations and a model ID the known-models
+ * catalog does not list, so the list shows its model ID.
+ */
 export const mockAIModelNoDisplayName: AIModel = {
 	...mockAIModelGPT5,
 	id: "ai-model-no-display-name",
-	model: "o4-mini",
+	model: "unlisted-model",
 	display_name: "",
-	coder_agents_display_name: "",
 	coder_agents_configurations: [],
 };
 
@@ -341,7 +342,6 @@ export const mockAIModelConfigurationName: AIModel = {
 	id: "ai-model-configuration-name",
 	model: "gpt-5-nano",
 	display_name: "",
-	coder_agents_display_name: "Nano (configuration name)",
 	coder_agents_configurations: [
 		{
 			...mockGPT5,
@@ -358,7 +358,6 @@ export const mockAIModelConfigsDisabled: AIModel = {
 	id: "ai-model-configs-disabled",
 	model: "gpt-4o-mini",
 	display_name: "GPT-4o mini",
-	coder_agents_display_name: mockDisabledModel.display_name,
 	coder_agents_configurations: [mockDisabledModel],
 };
 
@@ -390,7 +389,6 @@ export const mockAIModelClaude: AIModel = {
 		display_name: "Anthropic",
 		type: "anthropic",
 	},
-	coder_agents_display_name: "",
 	coder_agents_configurations: [],
 };
 
@@ -413,8 +411,6 @@ export const mockAIModel: AIModel = {
 	...mockAIModelGPT5,
 	org_price: mockAIModelOrgPrice,
 	site_wide_price: mockAIModelSiteWidePrice,
-	// Its two configurations have different names.
-	coder_agents_display_name: "",
 	coder_agents_configurations: [
 		mockGPT5,
 		{

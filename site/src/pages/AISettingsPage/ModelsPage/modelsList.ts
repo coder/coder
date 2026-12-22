@@ -1,8 +1,5 @@
 import type { AIModel, ChatModel, Organization } from "#/api/typesGenerated";
-import {
-	findKnownModelByCanonicalId,
-	findKnownModelByExactAlias,
-} from "#/modules/aiModels/knownModels/catalog";
+import { findKnownModelByCanonicalId } from "#/modules/aiModels/knownModels/catalog";
 import { parseModelFilterQuery } from "#/modules/aiModels/ModelsFilter";
 import type { ProviderState } from "#/modules/aiModels/providerStates";
 
@@ -18,18 +15,30 @@ type ListFilter = Pick<
 >;
 
 /**
- * The name an AI Governance model shows: its own display name, else the name
- * its Coder Agents configurations share, else the known-models catalog name
- * for its model ID or alias, else its model ID.
+ * The name an AI Governance model shows: its display name, else the display
+ * name its Coder Agents configurations share, else the name of the
+ * known-models catalog entry whose ID equals its model ID, else its model ID.
+ * Catalog aliases are not matched, because an alias can be a different model
+ * on the same provider, such as a Bedrock inference profile.
  */
-export const aiModelDisplayName = (model: AIModel): string =>
-	model.display_name ||
-	model.coder_agents_display_name ||
-	(
-		findKnownModelByCanonicalId(model.provider.type, model.model) ??
-		findKnownModelByExactAlias(model.provider.type, model.model)
-	)?.displayName ||
-	model.model;
+export const aiModelDisplayName = (model: AIModel): string => {
+	if (model.display_name) {
+		return model.display_name;
+	}
+	const configurationNames = new Set(
+		model.coder_agents_configurations
+			.map((configuration) => configuration.display_name)
+			.filter(Boolean),
+	);
+	const [sharedName] = configurationNames;
+	if (configurationNames.size === 1) {
+		return sharedName;
+	}
+	return (
+		findKnownModelByCanonicalId(model.provider.type, model.model)
+			?.displayName || model.model
+	);
+};
 
 /**
  * Keeps the models whose provider name, if the filter sets one, is the

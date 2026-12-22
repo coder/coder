@@ -130,32 +130,6 @@ func TestListOrganizationAIModels(t *testing.T) {
 		Model:          "claude-agents",
 	})
 	s.insertSiteWidePrice(t, "claude-agents", database.AIModelPriceSourceDefault, 1_000_000)
-	// An unnamed configuration does not stop the others from naming the model.
-	unnamed := dbgen.ChatModelConfig(t, s.db, database.ChatModelConfig{
-		OrganizationID: s.orgID,
-		AIProviderID:   uuid.NullUUID{UUID: s.provider.ID, Valid: true},
-		Model:          "claude-agents",
-	})
-	// dbgen gives every configuration a name, so clear it directly.
-	_, err := s.sqlDB.ExecContext(ctx, "UPDATE chat_model_configs SET display_name = '' WHERE id = $1", unnamed.ID)
-	require.NoError(t, err)
-	// Configurations that agree name the model.
-	for range 2 {
-		dbgen.ChatModelConfig(t, s.db, database.ChatModelConfig{
-			OrganizationID: s.orgID,
-			AIProviderID:   uuid.NullUUID{UUID: s.provider.ID, Valid: true},
-			Model:          "claude-twins",
-			DisplayName:    "Twins",
-		})
-	}
-	// A model's own name is returned alongside a different configuration name.
-	s.insertModel(t, s.orgID, s.provider.ID, "claude-own")
-	dbgen.ChatModelConfig(t, s.db, database.ChatModelConfig{
-		OrganizationID: s.orgID,
-		AIProviderID:   uuid.NullUUID{UUID: s.provider.ID, Valid: true},
-		Model:          "claude-own",
-		DisplayName:    "Other",
-	})
 	// A model of a deleted provider stays listed while a Coder Agents
 	// configuration serves it, with its recorded price but no price in
 	// effect. Without one, it is not listed.
@@ -170,7 +144,7 @@ func TestListOrganizationAIModels(t *testing.T) {
 	require.NoError(t, s.db.DeleteAIProviderByID(ctx, deletedProvider.ID))
 	// Models of disabled providers stay listed, marked by their provider.
 	disabledProvider := dbgen.AIProvider(t, s.db, database.AIProvider{Name: "anthropic-off", Type: database.AIProviderTypeAnthropic})
-	_, err = s.db.UpdateAIProvider(ctx, database.UpdateAIProviderParams{
+	_, err := s.db.UpdateAIProvider(ctx, database.UpdateAIProviderParams{
 		ID:      disabledProvider.ID,
 		Type:    disabledProvider.Type,
 		Icon:    disabledProvider.Icon,
@@ -221,7 +195,7 @@ func TestListOrganizationAIModels(t *testing.T) {
 	for _, model := range models {
 		byModel[model.Model] = model
 	}
-	require.Len(t, byModel, 12)
+	require.Len(t, byModel, 10)
 
 	got := byModel["claude-org"]
 	require.Equal(t, orgPriced.ID, got.ID)
@@ -243,15 +217,8 @@ func TestListOrganizationAIModels(t *testing.T) {
 	require.Equal(t, agents.AIModelID.UUID, got.ID)
 	require.Equal(t, codersdk.AIModelEffectivePriceSourceDefault, got.PriceSource)
 	require.Nil(t, got.OrgPriceID)
-	require.Len(t, got.CoderAgentsConfigurations, 2)
-	require.ElementsMatch(t, []uuid.UUID{agents.ID, unnamed.ID}, []uuid.UUID{got.CoderAgentsConfigurations[0].ID, got.CoderAgentsConfigurations[1].ID})
-	// claude-agents has no display name of its own; agents has dbgen's default.
-	require.Empty(t, got.DisplayName)
-	require.Equal(t, agents.DisplayName, got.CoderAgentsDisplayName)
-
-	require.Equal(t, "Twins", byModel["claude-twins"].CoderAgentsDisplayName)
-	require.Equal(t, "Claude", byModel["claude-own"].DisplayName)
-	require.Equal(t, "Other", byModel["claude-own"].CoderAgentsDisplayName)
+	require.Len(t, got.CoderAgentsConfigurations, 1)
+	require.Equal(t, agents.ID, got.CoderAgentsConfigurations[0].ID)
 
 	got = byModel["claude-none"]
 	require.Equal(t, codersdk.AIModelEffectivePriceSourceNone, got.PriceSource)
@@ -389,8 +356,7 @@ func TestListOrganizationAIModelsRoleAccess(t *testing.T) {
 }
 
 // TestListOrganizationAIModelsCoderAgentsAccess checks that the list and get
-// by ID both return only the Coder Agents configurations the caller can read,
-// and take the model's display name only from those.
+// by ID both return only the Coder Agents configurations the caller can read.
 func TestListOrganizationAIModelsCoderAgentsAccess(t *testing.T) {
 	t.Parallel()
 	s := setupAIModelsTest(t)
@@ -415,14 +381,11 @@ func TestListOrganizationAIModelsCoderAgentsAccess(t *testing.T) {
 		Model:          "claude-shared",
 		GroupACL:       database.ChatACL{},
 	}
-	hiddenKey := key
-	hiddenKey.DisplayName = "Claude (hidden)"
-	hidden := dbgen.ChatModelConfig(t, s.db, hiddenKey)
-	sharedKey := key
-	sharedKey.DisplayName = "Claude"
-	sharedKey.UserACL = database.ChatACL{reader.ID.String(): {Permissions: []policy.Action{policy.ActionRead}}}
-	shared := dbgen.ChatModelConfig(t, s.db, sharedKey)
-	require.Equal(t, hidden.AIModelID, shared.AIModelID)
+	hidden := dbgen.ChatModelConfig(t, s.db, key)
+	shared := key
+	shared.UserACL = database.ChatACL{reader.ID.String(): {Permissions: []policy.Action{policy.ActionRead}}}
+	sharedConfig := dbgen.ChatModelConfig(t, s.db, shared)
+	require.Equal(t, hidden.AIModelID, sharedConfig.AIModelID)
 
 	ids := func(configs []codersdk.ChatModel) []uuid.UUID {
 		ids := make([]uuid.UUID, 0, len(configs))
@@ -431,29 +394,23 @@ func TestListOrganizationAIModelsCoderAgentsAccess(t *testing.T) {
 		}
 		return ids
 	}
-	// Get by ID and the list read configurations through different queries.
-	modelByIDAndList := func(client *codersdk.ExperimentalClient) (byID, listed codersdk.AIModel) {
+	// configIDs returns the configurations from get by ID and from the list,
+	// which read them through different queries.
+	configIDs := func(client *codersdk.ExperimentalClient) (byID, listed []uuid.UUID) {
 		t.Helper()
 		found, err := client.AIModel(ctx, s.orgID, hidden.AIModelID.UUID)
 		require.NoError(t, err)
 		models, err := client.AIModels(ctx, s.orgID, codersdk.AIModelsFilter{ProviderID: s.provider.ID, Model: "claude-shared"})
 		require.NoError(t, err)
 		require.Len(t, models, 1)
-		return found, models[0]
+		return ids(found.CoderAgentsConfigurations), ids(models[0].CoderAgentsConfigurations)
 	}
-	// The owner reads both configurations, whose names disagree, so the
-	// model has no display name.
-	byID, listed := modelByIDAndList(s.owner)
-	require.ElementsMatch(t, []uuid.UUID{hidden.ID, shared.ID}, ids(byID.CoderAgentsConfigurations))
-	require.ElementsMatch(t, []uuid.UUID{hidden.ID, shared.ID}, ids(listed.CoderAgentsConfigurations))
-	require.Empty(t, byID.CoderAgentsDisplayName)
-	require.Empty(t, listed.CoderAgentsDisplayName)
-	// The reader sees only the shared configuration and its name.
-	byID, listed = modelByIDAndList(codersdk.NewExperimentalClient(readerClient))
-	require.Equal(t, []uuid.UUID{shared.ID}, ids(byID.CoderAgentsConfigurations))
-	require.Equal(t, []uuid.UUID{shared.ID}, ids(listed.CoderAgentsConfigurations))
-	require.Equal(t, "Claude", byID.CoderAgentsDisplayName)
-	require.Equal(t, "Claude", listed.CoderAgentsDisplayName)
+	byID, listed := configIDs(s.owner)
+	require.ElementsMatch(t, []uuid.UUID{hidden.ID, sharedConfig.ID}, byID)
+	require.ElementsMatch(t, []uuid.UUID{hidden.ID, sharedConfig.ID}, listed)
+	byID, listed = configIDs(codersdk.NewExperimentalClient(readerClient))
+	require.Equal(t, []uuid.UUID{sharedConfig.ID}, byID)
+	require.Equal(t, []uuid.UUID{sharedConfig.ID}, listed)
 }
 
 func TestListOrganizationAIModelsRequiresLicense(t *testing.T) {
