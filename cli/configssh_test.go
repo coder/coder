@@ -1,6 +1,7 @@
 package cli_test
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"io"
@@ -145,6 +146,7 @@ func TestConfigSSH(t *testing.T) {
 	matches := []struct {
 		match, write string
 	}{
+		{match: `"test-coder.*"`, write: "yes"},
 		{match: "Continue?", write: "yes"},
 	}
 	for _, m := range matches {
@@ -289,6 +291,78 @@ func TestConfigSSH_DeploymentOptions(t *testing.T) {
 				// path, so the section still changes.
 				run("Continue?", "yes")
 				require.Contains(t, sshConfigFileRead(t, sshConfigPath), "ForwardAgent yes")
+			}
+		})
+	}
+}
+
+func TestConfigSSH_DeploymentHostname(t *testing.T) {
+	t.Parallel()
+
+	if runtime.GOOS == "windows" {
+		t.Skip("See coder/internal#117")
+	}
+
+	client, db := coderdtest.NewWithDatabase(t, &coderdtest.Options{
+		ConfigSSH: codersdk.SSHConfigResponse{HostnameSuffix: "com"},
+	})
+	user := coderdtest.CreateFirstUser(t, client)
+	_ = dbfake.WorkspaceBuild(t, db, database.WorkspaceTable{
+		OrganizationID: user.OrganizationID,
+		OwnerID:        user.UserID,
+		Name:           "dev",
+	}).WithAgent().Do()
+
+	const (
+		asks       = `The deployment asks to apply its SSH settings to hosts matching "*.com"`
+		warns      = `Applying the deployment's SSH settings to hosts matching "*.com"`
+		saved      = "# :no-wildcard=true\n"
+		individual = "Host dev.com\n\tProxyCommand coder ssh --hostname-suffix com %h\n"
+	)
+	for _, tc := range []struct {
+		name     string
+		previous string // Coder section from an earlier run.
+		args     []string
+		answers  string
+		output   string // Empty if the command must not mention the hosts.
+		host     string // Empty if no host with the suffix is written.
+	}{
+		{name: "Decline", answers: "no\nyes\n", output: asks},
+		{name: "Allow", answers: "yes\nyes\n", output: asks, host: "Host *.com\n"},
+		// The first answer accepts the new options.
+		{name: "Flag", args: []string{"--hostname-suffix=com"}, answers: "yes\nyes\n", host: "Host *.com\n"},
+		{name: "Yes", args: []string{"--yes"}, output: warns, host: "Host *.com\n"},
+		{name: "ApprovedWildcard", previous: "Host *.com\n", answers: "yes\n", host: "Host *.com\n"},
+		{name: "ApprovedIndividual", previous: saved + individual, args: []string{"--no-wildcard"}, answers: "yes\n", host: "Host dev.com\n"},
+		{name: "IndividualIsNotWildcard", previous: individual, answers: "no\nyes\n", output: asks},
+		// Workspace "com" with prefix "dev." has the same Host line.
+		{name: "PrefixIsNotSuffix", previous: saved + "Host dev.com\n\tProxyCommand coder ssh --ssh-host-prefix dev. %h\n", args: []string{"--no-wildcard"}, answers: "no\nyes\n", output: asks},
+		{name: "OtherOptionIsNotApproval", previous: saved + "\tLogLevel ERROR --hostname-suffix com %h\n", args: []string{"--no-wildcard"}, answers: "no\nyes\n", output: asks},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			path := sshConfigFileName(t)
+			sshConfigFileCreate(t, path, strings.NewReader("# ------------START-CODER-----------\n"+tc.previous+"# ------------END-CODER------------\n"))
+			inv, root := clitest.New(t, append([]string{"config-ssh", "--ssh-config-file", path}, tc.args...)...)
+			clitest.SetupConfig(t, client, root)
+			stdin := strings.NewReader(tc.answers)
+			var output bytes.Buffer
+			inv.Stdin, inv.Stdout, inv.Stderr = stdin, &output, &output
+			require.NoError(t, inv.Run())
+			require.Zero(t, stdin.Len(), "unused answers: %s", output.String())
+
+			if tc.output == "" {
+				require.NotContains(t, output.String(), "hosts matching")
+			} else {
+				require.Contains(t, output.String(), tc.output)
+			}
+			config := sshConfigFileRead(t, path)
+			require.Contains(t, config, "Host coder.")
+			if tc.host == "" {
+				require.NotContains(t, config, ".com\n")
+			} else {
+				require.Contains(t, config, tc.host)
 			}
 		})
 	}
