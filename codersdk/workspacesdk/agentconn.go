@@ -401,11 +401,11 @@ func (c *agentConn) ListeningPorts(ctx context.Context) (codersdk.WorkspaceAgent
 	}
 	defer res.Body.Close()
 	if res.StatusCode != http.StatusOK {
-		return codersdk.WorkspaceAgentListeningPortsResponse{}, codersdk.ReadBodyAsError(res)
+		return codersdk.WorkspaceAgentListeningPortsResponse{}, readAgentError(res)
 	}
 
 	var resp codersdk.WorkspaceAgentListeningPortsResponse
-	return resp, json.NewDecoder(res.Body).Decode(&resp)
+	return resp, decodeAgentJSON(res, &resp)
 }
 
 // Netcheck returns a network check report from the workspace agent.
@@ -418,11 +418,11 @@ func (c *agentConn) Netcheck(ctx context.Context) (healthsdk.AgentNetcheckReport
 	}
 	defer res.Body.Close()
 	if res.StatusCode != http.StatusOK {
-		return healthsdk.AgentNetcheckReport{}, codersdk.ReadBodyAsError(res)
+		return healthsdk.AgentNetcheckReport{}, readAgentError(res)
 	}
 
 	var resp healthsdk.AgentNetcheckReport
-	return resp, json.NewDecoder(res.Body).Decode(&resp)
+	return resp, decodeAgentJSON(res, &resp)
 }
 
 // DebugMagicsock makes a request to the workspace agent's magicsock debug endpoint.
@@ -434,7 +434,7 @@ func (c *agentConn) DebugMagicsock(ctx context.Context) ([]byte, error) {
 		return nil, xerrors.Errorf("do request: %w", err)
 	}
 	if res.StatusCode != http.StatusOK {
-		return nil, codersdk.ReadBodyAsError(res)
+		return nil, readAgentError(res)
 	}
 	defer res.Body.Close()
 	bs, err := io.ReadAll(res.Body)
@@ -455,7 +455,7 @@ func (c *agentConn) DebugManifest(ctx context.Context) ([]byte, error) {
 	}
 	defer res.Body.Close()
 	if res.StatusCode != http.StatusOK {
-		return nil, codersdk.ReadBodyAsError(res)
+		return nil, readAgentError(res)
 	}
 	bs, err := io.ReadAll(res.Body)
 	if err != nil {
@@ -474,7 +474,7 @@ func (c *agentConn) DebugLogs(ctx context.Context) ([]byte, error) {
 	}
 	defer res.Body.Close()
 	if res.StatusCode != http.StatusOK {
-		return nil, codersdk.ReadBodyAsError(res)
+		return nil, readAgentError(res)
 	}
 	bs, err := io.ReadAll(res.Body)
 	if err != nil {
@@ -493,7 +493,7 @@ func (c *agentConn) PrometheusMetrics(ctx context.Context) ([]byte, error) {
 	}
 	defer res.Body.Close()
 	if res.StatusCode != http.StatusOK {
-		return nil, codersdk.ReadBodyAsError(res)
+		return nil, readAgentError(res)
 	}
 	bs, err := io.ReadAll(res.Body)
 	if err != nil {
@@ -512,10 +512,10 @@ func (c *agentConn) ListContainers(ctx context.Context) (codersdk.WorkspaceAgent
 	}
 	defer res.Body.Close()
 	if res.StatusCode != http.StatusOK {
-		return codersdk.WorkspaceAgentListContainersResponse{}, codersdk.ReadBodyAsError(res)
+		return codersdk.WorkspaceAgentListContainersResponse{}, readAgentError(res)
 	}
 	var resp codersdk.WorkspaceAgentListContainersResponse
-	return resp, json.NewDecoder(res.Body).Decode(&resp)
+	return resp, decodeAgentJSON(res, &resp)
 }
 
 func (c *agentConn) WatchContainers(ctx context.Context, logger slog.Logger) (<-chan codersdk.WorkspaceAgentListContainersResponse, io.Closer, error) {
@@ -536,7 +536,7 @@ func (c *agentConn) WatchContainers(ctx context.Context, logger slog.Logger) (<-
 		if res == nil {
 			return nil, nil, err
 		}
-		return nil, nil, codersdk.ReadBodyAsError(res)
+		return nil, nil, readAgentError(res)
 	}
 	if res != nil && res.Body != nil {
 		defer res.Body.Close()
@@ -581,7 +581,7 @@ func (c *agentConn) WatchGit(ctx context.Context, logger slog.Logger, chatID uui
 		if res == nil {
 			return nil, err
 		}
-		return nil, codersdk.ReadBodyAsError(res)
+		return nil, readAgentError(res)
 	}
 	if res != nil && res.Body != nil {
 		defer res.Body.Close()
@@ -619,7 +619,7 @@ func (c *agentConn) ConnectDesktopVNC(ctx context.Context) (net.Conn, error) {
 		if res == nil {
 			return nil, err
 		}
-		return nil, codersdk.ReadBodyAsError(res)
+		return nil, readAgentError(res)
 	}
 	if res != nil && res.Body != nil {
 		defer res.Body.Close()
@@ -693,42 +693,20 @@ func (c *agentConn) ExecuteDesktopAction(ctx context.Context, action DesktopActi
 	ctx, span := tracing.StartSpan(ctx)
 	defer span.End()
 
-	host := net.JoinHostPort(
-		c.agentAddress().String(),
-		strconv.Itoa(AgentHTTPAPIServerPort),
-	)
-
-	body, err := json.Marshal(action)
-	if err != nil {
-		return DesktopActionResponse{}, xerrors.Errorf("marshal action: %w", err)
-	}
-
-	url := fmt.Sprintf("http://%s/api/v0/desktop/action", host)
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(body))
-	if err != nil {
-		return DesktopActionResponse{}, xerrors.Errorf("create request: %w", err)
-	}
-	req.Header.Set("Content-Type", "application/json")
-	c.headersMu.RLock()
-	if len(c.extraHeaders) > 0 {
-		for k, v := range c.extraHeaders {
-			req.Header[k] = v
-		}
-	}
-	c.headersMu.RUnlock()
-
-	resp, err := c.apiClient().Do(req)
+	resp, err := c.apiRequestWithOptions(ctx, http.MethodPost, "/api/v0/desktop/action", action, agentRequestOptions{
+		header: http.Header{"Content-Type": {"application/json"}},
+	})
 	if err != nil {
 		return DesktopActionResponse{}, xerrors.Errorf("action request: %w", err)
 	}
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		return DesktopActionResponse{}, codersdk.ReadBodyAsError(resp)
+		return DesktopActionResponse{}, readAgentError(resp)
 	}
 
 	var result DesktopActionResponse
-	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
+	if err := decodeAgentJSON(resp, &result); err != nil {
 		return DesktopActionResponse{}, xerrors.Errorf("decode action response: %w", err)
 	}
 	return result, nil
@@ -747,7 +725,7 @@ func (c *agentConn) StartDesktopRecording(ctx context.Context, req StartDesktopR
 	}
 	defer res.Body.Close()
 	if res.StatusCode != http.StatusOK {
-		return codersdk.ReadBodyAsError(res)
+		return readAgentError(res)
 	}
 	return nil
 }
@@ -761,13 +739,16 @@ func (c *agentConn) StartDesktopRecording(ctx context.Context, req StartDesktopR
 func (c *agentConn) StopDesktopRecording(ctx context.Context, req StopDesktopRecordingRequest) (StopDesktopRecordingResponse, error) {
 	ctx, span := tracing.StartSpan(ctx)
 	defer span.End()
-	res, err := c.apiRequest(ctx, http.MethodPost, "/api/v0/desktop/recording/stop", req)
+	res, err := c.apiRequestWithOptions(ctx, http.MethodPost, "/api/v0/desktop/recording/stop", req, agentRequestOptions{
+		// The multipart framing adds a little to the video and thumbnail.
+		maxResponseBytes: MaxRecordingSize + MaxThumbnailSize + 1<<20,
+	})
 	if err != nil {
 		return StopDesktopRecordingResponse{}, xerrors.Errorf("stop recording request: %w", err)
 	}
 	if res.StatusCode != http.StatusOK {
 		defer res.Body.Close()
-		return StopDesktopRecordingResponse{}, codersdk.ReadBodyAsError(res)
+		return StopDesktopRecordingResponse{}, readAgentError(res)
 	}
 	// Caller is responsible for closing res.Body.
 	return StopDesktopRecordingResponse{
@@ -787,7 +768,7 @@ func (c *agentConn) DeleteDevcontainer(ctx context.Context, devcontainerID strin
 	}
 	defer res.Body.Close()
 	if res.StatusCode != http.StatusNoContent {
-		return codersdk.ReadBodyAsError(res)
+		return readAgentError(res)
 	}
 	return nil
 }
@@ -803,10 +784,10 @@ func (c *agentConn) RecreateDevcontainer(ctx context.Context, devcontainerID str
 	}
 	defer res.Body.Close()
 	if res.StatusCode != http.StatusAccepted {
-		return codersdk.Response{}, codersdk.ReadBodyAsError(res)
+		return codersdk.Response{}, readAgentError(res)
 	}
 	var m codersdk.Response
-	if err := json.NewDecoder(res.Body).Decode(&m); err != nil {
+	if err := decodeAgentJSON(res, &m); err != nil {
 		return codersdk.Response{}, xerrors.Errorf("decode response body: %w", err)
 	}
 	return m, nil
@@ -921,11 +902,11 @@ func (c *agentConn) LS(ctx context.Context, path string, req LSRequest) (LSRespo
 	}
 	defer res.Body.Close()
 	if res.StatusCode != http.StatusOK {
-		return LSResponse{}, codersdk.ReadBodyAsError(res)
+		return LSResponse{}, readAgentError(res)
 	}
 
 	var m LSResponse
-	if err := json.NewDecoder(res.Body).Decode(&m); err != nil {
+	if err := decodeAgentJSON(res, &m); err != nil {
 		return LSResponse{}, xerrors.Errorf("decode response body: %w", err)
 	}
 	return m, nil
@@ -950,11 +931,11 @@ func (c *agentConn) ResolvePath(ctx context.Context, path string) (string, error
 	}
 	defer res.Body.Close()
 	if res.StatusCode != http.StatusOK {
-		return "", codersdk.ReadBodyAsError(res)
+		return "", readAgentError(res)
 	}
 
 	var m ResolvePathResponse
-	if err := json.NewDecoder(res.Body).Decode(&m); err != nil {
+	if err := decodeAgentJSON(res, &m); err != nil {
 		return "", xerrors.Errorf("decode response body: %w", err)
 	}
 	return m.ResolvedPath, nil
@@ -980,18 +961,18 @@ func (c *agentConn) ReadFileLines(ctx context.Context, path string, offset, limi
 	}
 	defer res.Body.Close()
 	if res.StatusCode != http.StatusOK {
-		return ReadFileLinesResponse{}, codersdk.ReadBodyAsError(res)
+		return ReadFileLinesResponse{}, readAgentError(res)
 	}
 
 	var resp ReadFileLinesResponse
-	if err := json.NewDecoder(res.Body).Decode(&resp); err != nil {
+	if err := decodeAgentJSON(res, &resp); err != nil {
 		return ReadFileLinesResponse{}, xerrors.Errorf("decode response: %w", err)
 	}
 	return resp, nil
 }
 
 // ReadFile reads from a file from the workspace, returning a file reader and
-// the mime type.
+// the mime type. A limit of 0 reads at most 32 MiB.
 func (c *agentConn) ReadFile(ctx context.Context, path string, offset, limit int64) (io.ReadCloser, string, error) {
 	ctx, span := tracing.StartSpan(ctx)
 	defer span.End()
@@ -1003,7 +984,7 @@ func (c *agentConn) ReadFile(ctx context.Context, path string, offset, limit int
 // directory root, returning a file reader and the mime type. The agent
 // refuses a root that is a symlink, and a path that leaves root,
 // through symlinks included. Agents that predate root support reject
-// the request.
+// the request. A limit of 0 reads at most 32 MiB.
 func (c *agentConn) ReadFileInRoot(ctx context.Context, root, path string, offset, limit int64) (io.ReadCloser, string, error) {
 	ctx, span := tracing.StartSpan(ctx)
 	defer span.End()
@@ -1021,14 +1002,19 @@ func (c *agentConn) readFileRequest(ctx context.Context, root, path string, offs
 		query.Set("root", root)
 	}
 
+	// The agent sends at most limit bytes.
+	opts := agentRequestOptions{}
+	if limit > 0 {
+		opts.maxResponseBytes = limit
+	}
 	//nolint:bodyclose // we want to return the body so the caller can stream.
-	res, err := c.apiRequest(ctx, http.MethodGet, agentAPIPath("/api/v0/read-file", query), nil)
+	res, err := c.apiRequestWithOptions(ctx, http.MethodGet, agentAPIPath("/api/v0/read-file", query), nil, opts)
 	if err != nil {
 		return nil, "", xerrors.Errorf("do request: %w", err)
 	}
 	if res.StatusCode != http.StatusOK {
-		// codersdk.ReadBodyAsError will close the body.
-		return nil, "", codersdk.ReadBodyAsError(res)
+		// readAgentError will close the body.
+		return nil, "", readAgentError(res)
 	}
 
 	mimeType := res.Header.Get("Content-Type")
@@ -1052,11 +1038,11 @@ func (c *agentConn) WriteFile(ctx context.Context, path string, reader io.Reader
 	}
 	defer res.Body.Close()
 	if res.StatusCode != http.StatusOK {
-		return codersdk.ReadBodyAsError(res)
+		return readAgentError(res)
 	}
 
 	var m codersdk.Response
-	if err := json.NewDecoder(res.Body).Decode(&m); err != nil {
+	if err := decodeAgentJSON(res, &m); err != nil {
 		return xerrors.Errorf("decode response body: %w", err)
 	}
 	return nil
@@ -1209,10 +1195,10 @@ func (c *agentConn) StartProcess(ctx context.Context, req StartProcessRequest) (
 	}
 	defer res.Body.Close()
 	if res.StatusCode != http.StatusOK {
-		return StartProcessResponse{}, codersdk.ReadBodyAsError(res)
+		return StartProcessResponse{}, readAgentError(res)
 	}
 	var resp StartProcessResponse
-	return resp, json.NewDecoder(res.Body).Decode(&resp)
+	return resp, decodeAgentJSON(res, &resp)
 }
 
 // ListProcesses returns information about tracked processes on the agent.
@@ -1225,10 +1211,10 @@ func (c *agentConn) ListProcesses(ctx context.Context) (ListProcessesResponse, e
 	}
 	defer res.Body.Close()
 	if res.StatusCode != http.StatusOK {
-		return ListProcessesResponse{}, codersdk.ReadBodyAsError(res)
+		return ListProcessesResponse{}, readAgentError(res)
 	}
 	var resp ListProcessesResponse
-	return resp, json.NewDecoder(res.Body).Decode(&resp)
+	return resp, decodeAgentJSON(res, &resp)
 }
 
 // ListMCPTools returns tools discovered from MCP servers configured
@@ -1242,10 +1228,10 @@ func (c *agentConn) ListMCPTools(ctx context.Context) (ListMCPToolsResponse, err
 	}
 	defer res.Body.Close()
 	if res.StatusCode != http.StatusOK {
-		return ListMCPToolsResponse{}, codersdk.ReadBodyAsError(res)
+		return ListMCPToolsResponse{}, readAgentError(res)
 	}
 	var resp ListMCPToolsResponse
-	return resp, json.NewDecoder(res.Body).Decode(&resp)
+	return resp, decodeAgentJSON(res, &resp)
 }
 
 // ContextConfig returns the resolved context configuration from
@@ -1259,10 +1245,10 @@ func (c *agentConn) ContextConfig(ctx context.Context) (ContextConfigResponse, e
 	}
 	defer res.Body.Close()
 	if res.StatusCode != http.StatusOK {
-		return ContextConfigResponse{}, codersdk.ReadBodyAsError(res)
+		return ContextConfigResponse{}, readAgentError(res)
 	}
 	var resp ContextConfigResponse
-	return resp, json.NewDecoder(res.Body).Decode(&resp)
+	return resp, decodeAgentJSON(res, &resp)
 }
 
 // CallMCPTool proxies a tool call to an MCP server running in
@@ -1276,10 +1262,10 @@ func (c *agentConn) CallMCPTool(ctx context.Context, req CallMCPToolRequest) (Ca
 	}
 	defer res.Body.Close()
 	if res.StatusCode != http.StatusOK {
-		return CallMCPToolResponse{}, codersdk.ReadBodyAsError(res)
+		return CallMCPToolResponse{}, readAgentError(res)
 	}
 	var resp CallMCPToolResponse
-	return resp, json.NewDecoder(res.Body).Decode(&resp)
+	return resp, decodeAgentJSON(res, &resp)
 }
 
 // ProcessOutput returns the output of a tracked process on the agent.
@@ -1296,10 +1282,10 @@ func (c *agentConn) ProcessOutput(ctx context.Context, id string, opts *ProcessO
 	}
 	defer res.Body.Close()
 	if res.StatusCode != http.StatusOK {
-		return ProcessOutputResponse{}, codersdk.ReadBodyAsError(res)
+		return ProcessOutputResponse{}, readAgentError(res)
 	}
 	var resp ProcessOutputResponse
-	return resp, json.NewDecoder(res.Body).Decode(&resp)
+	return resp, decodeAgentJSON(res, &resp)
 }
 
 // SignalProcess sends a signal to a tracked process on the agent.
@@ -1312,10 +1298,10 @@ func (c *agentConn) SignalProcess(ctx context.Context, id string, signal string)
 	}
 	defer res.Body.Close()
 	if res.StatusCode != http.StatusOK {
-		return codersdk.ReadBodyAsError(res)
+		return readAgentError(res)
 	}
 	var m codersdk.Response
-	if err := json.NewDecoder(res.Body).Decode(&m); err != nil {
+	if err := decodeAgentJSON(res, &m); err != nil {
 		return xerrors.Errorf("decode response body: %w", err)
 	}
 	return nil
@@ -1334,11 +1320,11 @@ func (c *agentConn) EditFiles(ctx context.Context, edits FileEditRequest) (FileE
 	}
 	defer res.Body.Close()
 	if res.StatusCode != http.StatusOK {
-		return FileEditResponse{}, codersdk.ReadBodyAsError(res)
+		return FileEditResponse{}, readAgentError(res)
 	}
 
 	var resp FileEditResponse
-	if err := json.NewDecoder(res.Body).Decode(&resp); err != nil {
+	if err := decodeAgentJSON(res, &resp); err != nil {
 		return FileEditResponse{}, xerrors.Errorf("decode response body: %w", err)
 	}
 	return resp, nil
@@ -1354,6 +1340,23 @@ func agentAPIPath(path string, query neturl.Values) string {
 
 // apiRequest makes a request to the workspace agent's HTTP API server.
 func (c *agentConn) apiRequest(ctx context.Context, method, path string, body interface{}) (*http.Response, error) {
+	return c.apiRequestWithOptions(ctx, method, path, body, agentRequestOptions{})
+}
+
+// agentRequestOptions configures apiRequestWithOptions.
+type agentRequestOptions struct {
+	// header is set on the request after the connection's extra headers.
+	header http.Header
+	// maxResponseBytes bounds the response body. Zero means
+	// agentResponseMaxBytes.
+	maxResponseBytes int64
+}
+
+// apiRequestWithOptions makes a request to the workspace agent's HTTP API
+// server. Workspace code can impersonate the agent API, so reads of the
+// returned body fail past opts.maxResponseBytes. readAgentError reads
+// error bodies with the smaller agentErrorResponseMaxBytes limit.
+func (c *agentConn) apiRequestWithOptions(ctx context.Context, method, path string, body interface{}, opts agentRequestOptions) (*http.Response, error) {
 	ctx, span := tracing.StartSpan(ctx)
 	defer span.End()
 
@@ -1393,8 +1396,94 @@ func (c *agentConn) apiRequest(ctx context.Context, method, path string, body in
 			req.Header.Add(key, value)
 		}
 	}
+	for key, values := range opts.header {
+		req.Header[key] = values
+	}
 
-	return c.apiClient().Do(req)
+	res, err := c.apiClient().Do(req)
+	if err != nil {
+		return nil, err
+	}
+	limit := opts.maxResponseBytes
+	if limit <= 0 {
+		limit = agentResponseMaxBytes
+	}
+	res.Body = newLimitedResponseBody(res.Body, limit)
+	return res, nil
+}
+
+const (
+	// agentResponseMaxBytes bounds coderd memory against workspace code
+	// impersonating the agent API. Legitimate JSON responses are far
+	// smaller: MCP results and screenshots carry media sized for model
+	// providers, whose whole request limits are about this size.
+	agentResponseMaxBytes int64 = 32 << 20
+	// agentErrorResponseMaxBytes bounds agent error bodies, which only
+	// carry a short codersdk.Response.
+	agentErrorResponseMaxBytes int64 = 64 << 10
+)
+
+// readAgentError is codersdk.ReadBodyAsError with a bounded body read.
+// It reads at most agentErrorResponseMaxBytes of the body, whatever the
+// status, so an unexpected 2xx or a websocket handshake response cannot
+// use a larger limit. A body that cannot be read or decoded still yields
+// a *codersdk.Error carrying the agent's status code.
+func readAgentError(res *http.Response) error {
+	res.Body = newLimitedResponseBody(res.Body, agentErrorResponseMaxBytes)
+	err := codersdk.ReadBodyAsError(res)
+	var sdkErr *codersdk.Error
+	if errors.As(err, &sdkErr) {
+		return err
+	}
+	return codersdk.NewError(res.StatusCode, codersdk.Response{
+		Message: fmt.Sprintf("unexpected status code %d, response body could not be read", res.StatusCode),
+		Detail:  err.Error(),
+	})
+}
+
+// limitedResponseBody fails reads once more than limit bytes arrive. It
+// follows net/http's maxBytesReader, whose error text describes request
+// bodies.
+type limitedResponseBody struct {
+	io.ReadCloser
+	remaining int64
+	limit     int64
+}
+
+func newLimitedResponseBody(body io.ReadCloser, limit int64) *limitedResponseBody {
+	return &limitedResponseBody{ReadCloser: body, remaining: limit, limit: limit}
+}
+
+func (b *limitedResponseBody) Read(p []byte) (int, error) {
+	if b.remaining < 0 {
+		return 0, b.exceeded()
+	}
+	if int64(len(p)) > b.remaining {
+		p = p[:b.remaining+1]
+	}
+	n, err := b.ReadCloser.Read(p)
+	if int64(n) > b.remaining {
+		n = int(b.remaining)
+		b.remaining = -1
+		return n, b.exceeded()
+	}
+	b.remaining -= int64(n)
+	return n, err
+}
+
+func (b *limitedResponseBody) exceeded() error {
+	return xerrors.Errorf("workspace agent response exceeds %d bytes", b.limit)
+}
+
+// decodeAgentJSON decodes an agent-direct HTTP response body. Agent
+// endpoints are served by the workspace agent over tailnet, not the
+// Coder control plane, so no reverse proxy or SSO portal can intercept
+// the response and codersdk.ReadBodyAsJSON's proxy/SSO-oriented error
+// guidance would be misleading here.
+//
+//nolint:gocritic // See doc comment.
+func decodeAgentJSON(res *http.Response, v any) error {
+	return json.NewDecoder(res.Body).Decode(v)
 }
 
 // apiClient returns an HTTP client that can be used to make
