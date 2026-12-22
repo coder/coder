@@ -2,6 +2,7 @@ import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http, type PathParams } from "msw";
 import type { RouteObject } from "react-router";
+import { onTestFinished } from "vitest";
 import type { AuthorizationRequest, Entitlements } from "#/api/typesGenerated";
 import {
 	MockDefaultOrganization,
@@ -14,6 +15,7 @@ import {
 	waitForLoaderToBeRemoved,
 } from "#/testHelpers/renderHelpers";
 import { server } from "#/testHelpers/server";
+import { belowMdViewportMediaQuery } from "#/utils/mobile";
 import { DashboardLayout } from "./DashboardLayout";
 
 const renderDashboardLayout = async ({
@@ -187,6 +189,39 @@ test("renders a skip link before navigation content", async () => {
 		skipToContentLink.compareDocumentPosition(navigation) &
 			Node.DOCUMENT_POSITION_FOLLOWING,
 	).toBeTruthy();
+});
+
+test("mobile scrolling content is keyboard reachable", async () => {
+	vi.stubGlobal(
+		"matchMedia",
+		(query: string) =>
+			({
+				matches: query === belowMdViewportMediaQuery,
+				media: query,
+				onchange: null,
+				addListener: () => {},
+				removeListener: () => {},
+				addEventListener: () => {},
+				removeEventListener: () => {},
+				dispatchEvent: () => true,
+			}) satisfies MediaQueryList,
+	);
+	onTestFinished(() => {
+		vi.unstubAllGlobals();
+	});
+	await renderDashboardLayout({});
+
+	const user = userEvent.setup();
+	const scrollRegion = screen.getByRole("group", { name: "Main content" });
+	for (
+		let count = 0;
+		count < 20 && document.activeElement !== scrollRegion;
+		count += 1
+	) {
+		await user.tab();
+	}
+
+	expect(scrollRegion).toHaveFocus();
 });
 
 test("moves focus to main content when skip link is clicked", async () => {

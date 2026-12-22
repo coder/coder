@@ -9,7 +9,7 @@ import { HEALTH_QUERY_KEY } from "#/api/queries/debug";
 import { deploymentStatsQueryKey } from "#/api/queries/deployment";
 import { organizationsPermissions } from "#/api/queries/organizations";
 import { updateCheckQueryKey } from "#/api/queries/updateCheck";
-import type { UpdateCheckResponse } from "#/api/typesGenerated";
+import type { BannerConfig, UpdateCheckResponse } from "#/api/typesGenerated";
 import {
 	MockBuildInfo,
 	MockDefaultOrganization,
@@ -22,7 +22,7 @@ import {
 	MockUserMember,
 	MockUserOwner,
 } from "#/testHelpers/entities";
-import { pixelWithTablet } from "#/testHelpers/pixel";
+import { pixelWithPhone, pixelWithTablet } from "#/testHelpers/pixel";
 import {
 	mockEmptyInbox,
 	withAuthProvider,
@@ -42,6 +42,39 @@ const pageContent = (
 	<DashboardFullPage className="p-6">
 		<h1>Workspaces</h1>
 		<p>Page content rendered in the dashboard outlet.</p>
+	</DashboardFullPage>
+);
+
+const mockMobileAnnouncementBanner: BannerConfig = {
+	enabled: true,
+	message: "Scheduled maintenance is in progress.",
+	background_color: "#1d4868",
+};
+
+const mockMobilePrereleaseBuildInfo = {
+	...MockBuildInfo,
+	version: "v2.33.0-rc.1+727ec00f7",
+	external_url: "https://example.com/commits/727ec00f7",
+};
+
+const mobileSettingsPageContent = (
+	<DashboardFullPage>
+		<div className="flex min-h-full flex-col gap-3 p-4">
+			<nav
+				aria-label="Settings breadcrumb"
+				className="flex h-12 shrink-0 items-center gap-2 border-b"
+			>
+				<span>Settings</span>
+				<span aria-hidden="true">/</span>
+				<span>Appearance</span>
+			</nav>
+			<h1 className="m-0 text-lg font-semibold">Appearance</h1>
+			{Array.from({ length: 12 }, (_, index) => (
+				<p key={index} className="m-0 border-b py-2">
+					Appearance setting {index + 1}
+				</p>
+			))}
+		</div>
 	</DashboardFullPage>
 );
 
@@ -102,6 +135,81 @@ export const UpdateAvailable: Story = {
 		await expect(
 			screen.getByText(/Coder v0\.12\.9 is now available/),
 		).toBeVisible();
+	},
+};
+
+export const MobileSettingsBreadcrumbScroll: Story = {
+	parameters: {
+		features: ["appearance"],
+		appearance: {
+			announcement_banners: [mockMobileAnnouncementBanner],
+		},
+		viewport: { defaultViewport: "shortMobile256" },
+		pixel: { matrix: pixelWithPhone },
+		queries: [
+			{ key: buildInfoKey, data: mockMobilePrereleaseBuildInfo },
+			{ key: updateCheckQueryKey, data: MockUpdateCheck },
+			{ key: HEALTH_QUERY_KEY, data: MockHealth },
+			{
+				key: organizationsPermissions([MockDefaultOrganization.id]).queryKey,
+				data: { [MockDefaultOrganization.id]: MockNoOrganizationPermissions },
+			},
+			{ key: deploymentStatsQueryKey, data: MockDeploymentStats },
+		],
+		reactRouter: reactRouterParameters({
+			location: { path: "/settings" },
+			routing: reactRouterOutlet(
+				{ path: "/settings" },
+				mobileSettingsPageContent,
+			),
+		}),
+	},
+};
+
+export const MobileMainKeyboardFocus: Story = {
+	...MobileSettingsBreadcrumbScroll,
+	play: async ({ canvasElement }) => {
+		const scrollRegion = within(canvasElement).getByRole("group", {
+			name: "Main content",
+		});
+		for (
+			let count = 0;
+			count < 20 && canvasElement.ownerDocument.activeElement !== scrollRegion;
+			count += 1
+		) {
+			await userEvent.tab();
+		}
+	},
+};
+
+export const MobileLicenseBannerScroll: Story = {
+	...MobileSettingsBreadcrumbScroll,
+	parameters: {
+		...MobileSettingsBreadcrumbScroll.parameters,
+		appearance: {
+			announcement_banners: [],
+		},
+		entitlementWarnings: ["Your license expires soon."],
+	},
+};
+
+export const MobileScrolledWithUserMenu: Story = {
+	...MobileSettingsBreadcrumbScroll,
+	play: async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		const scrollRegion = canvas.getByRole("group", { name: "Main content" });
+		scrollRegion.scrollTop = scrollRegion.scrollHeight;
+		await userEvent.click(canvas.getByRole("button", { name: /User menu/ }));
+	},
+};
+
+export const MobileScrolledWithSectionMenu: Story = {
+	...MobileSettingsBreadcrumbScroll,
+	play: async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		const scrollRegion = canvas.getByRole("group", { name: "Main content" });
+		scrollRegion.scrollTop = scrollRegion.scrollHeight;
+		await userEvent.click(canvas.getByRole("button", { name: "Workspaces" }));
 	},
 };
 

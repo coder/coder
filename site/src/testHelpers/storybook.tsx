@@ -37,10 +37,13 @@ export const withDashboardProvider = (
 		organizations = [MockDefaultOrganization],
 		canViewOrganizationSettings = false,
 		buildInfo = {},
+		appearance: appearanceOverrides,
+		entitlementWarnings = MockEntitlements.warnings,
 	} = parameters;
 
 	const entitlements: Entitlements = {
 		...MockEntitlements,
+		warnings: entitlementWarnings,
 		has_license: features.length > 0,
 		features: withDefaultFeatures(
 			Object.fromEntries(
@@ -60,7 +63,9 @@ export const withDashboardProvider = (
 			value={{
 				entitlements,
 				experiments,
-				appearance: MockAppearanceConfig,
+				appearance: appearanceOverrides
+					? { ...MockAppearanceConfig, ...appearanceOverrides }
+					: MockAppearanceConfig,
 				buildInfo: {
 					...MockBuildInfo,
 					version: "v0.0.0-test",
