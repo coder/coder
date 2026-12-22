@@ -416,15 +416,14 @@ func TestPubsub_ClusterTLS_CacheSwap(t *testing.T) {
 func TestClusterTLS_verify(t *testing.T) {
 	t.Parallel()
 
-	ctx := testutil.Context(t, testutil.WaitShort)
 	ca := generateTestCA(t, 1)
 	cache := &fakeCACache{active: ca, byID: map[string]*cryptokeys.NATSCA{"1": ca}}
 
 	leafIP := net.IPv4(10, 0, 0, 5)
-	newCT := func(peers PeerFetcher) *clusterTLS {
+	newCT := func(t *testing.T, peers PeerFetcher) *clusterTLS {
+		ctx := testutil.Context(t, testutil.WaitShort)
 		return newClusterTLS(ctx, slogtest.Make(t, nil), nil, cache, peers, net.IPv4(10, 0, 0, 1))
 	}
-	ct := newCT(&testPeerFetcher{peerIPs: []net.IP{leafIP}})
 
 	// A leaf bound to leafIP, signed by the trusted CA.
 	leafCert, err := mintLeaf(ca, leafIP, time.Now())
@@ -435,23 +434,24 @@ func TestClusterTLS_verify(t *testing.T) {
 
 	t.Run("LiveReplica", func(t *testing.T) {
 		t.Parallel()
+		ct := newCT(t, &testPeerFetcher{peerIPs: []net.IP{leafIP}})
 		require.NoError(t, ct.verify(cs))
 	})
 
 	t.Run("UnknownReplica", func(t *testing.T) {
 		t.Parallel()
-		ct := newCT(&testPeerFetcher{peerIPs: []net.IP{net.IPv4(10, 0, 0, 6)}})
+		ct := newCT(t, &testPeerFetcher{peerIPs: []net.IP{net.IPv4(10, 0, 0, 6)}})
 		require.ErrorContains(t, ct.verify(cs), "do not belong to a live replica")
 	})
 
 	t.Run("NoPeersFailsClosed", func(t *testing.T) {
 		t.Parallel()
-		require.ErrorContains(t, newCT(NopPeerFetcher{}).verify(cs), "do not belong to a live replica")
+		require.ErrorContains(t, newCT(t, NopPeerFetcher{}).verify(cs), "do not belong to a live replica")
 	})
 
 	t.Run("SetPeerFetcher", func(t *testing.T) {
 		t.Parallel()
-		ct := newCT(NopPeerFetcher{})
+		ct := newCT(t, NopPeerFetcher{})
 		ct.setPeerFetcher(&testPeerFetcher{peerIPs: []net.IP{leafIP}})
 		require.NoError(t, ct.verify(cs))
 	})
@@ -463,6 +463,7 @@ func TestClusterTLS_verify(t *testing.T) {
 		require.NoError(t, err)
 		stranger, err := x509.ParseCertificate(strangerCert.Certificate[0])
 		require.NoError(t, err)
+		ct := newCT(t, &testPeerFetcher{peerIPs: []net.IP{leafIP}})
 		// The stamped sequence (9) is not in the cache, so the CA lookup fails.
 		err = ct.verify(tls.ConnectionState{PeerCertificates: []*x509.Certificate{stranger}})
 		require.Error(t, err)
