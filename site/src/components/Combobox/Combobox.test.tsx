@@ -82,6 +82,46 @@ it("marks the chosen option as selected", async () => {
 	);
 });
 
+it.each([
+	["without a search input", undefined],
+	["with a search input", <ComboboxInput key="search" />],
+])(
+	"starts keyboard navigation from the chosen option %s",
+	async (_, search) => {
+		const user = userEvent.setup();
+		const onValueChange = vi.fn();
+		renderCombobox({
+			options: [...statusOptions, { label: "Suspended", value: "suspended" }],
+			selectedOption: statusOptions[1],
+			onValueChange,
+			search,
+		});
+
+		await user.tab();
+		await user.keyboard("{Enter}");
+		await screen.findByRole("option", { name: "Dormant" });
+		await user.keyboard("{ArrowDown}{Enter}");
+		expect(onValueChange).toHaveBeenCalledExactlyOnceWith("suspended");
+	},
+);
+
+it("keeps a chosen value that is not listed when Enter is pressed on open", async () => {
+	const user = userEvent.setup();
+	const onValueChange = vi.fn();
+	renderCombobox({
+		selectedOption: { label: "Archived", value: "archived" },
+		onValueChange,
+	});
+
+	await user.tab();
+	await user.keyboard("{Enter}");
+	await screen.findByRole("option", { name: "Active" });
+	await user.keyboard("{Enter}");
+	expect(onValueChange).not.toHaveBeenCalled();
+	await user.keyboard("{ArrowDown}{Enter}");
+	expect(onValueChange).toHaveBeenCalledExactlyOnceWith("active");
+});
+
 it("focuses the labelled search input when opened", async () => {
 	const user = userEvent.setup();
 	const onSearchChange = vi.fn();

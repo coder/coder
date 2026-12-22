@@ -1,8 +1,16 @@
+import { useCommandState } from "cmdk";
 import { cn } from "cn";
 import { CheckIcon } from "lucide-react";
 import { Slot } from "radix-ui";
 import type React from "react";
-import { createContext, useContext, useId, useRef, useState } from "react";
+import {
+	createContext,
+	useContext,
+	useEffect,
+	useId,
+	useRef,
+	useState,
+} from "react";
 import { ChevronDownIcon } from "#/components/AnimatedIcons/ChevronDown";
 import { Button } from "#/components/Button/Button";
 import {
@@ -28,6 +36,7 @@ type ComboboxContextProps = {
 	setOpen: (open: boolean) => void;
 	value: string | undefined;
 	onValueChange: ((value: string | undefined) => void) | undefined;
+	selectedItemRef: React.RefObject<HTMLDivElement | null>;
 	trigger: HTMLButtonElement | null;
 	setTrigger: (trigger: HTMLButtonElement | null) => void;
 };
@@ -56,6 +65,7 @@ export const Combobox = ({
 	...props
 }: ComboboxProps) => {
 	const [internalOpen, setInternalOpen] = useState(false);
+	const selectedItemRef = useRef<HTMLDivElement>(null);
 	const [trigger, setTrigger] = useState<HTMLButtonElement | null>(null);
 
 	// Use controlled state if provided, otherwise use internal state
@@ -64,7 +74,15 @@ export const Combobox = ({
 
 	return (
 		<ComboboxContext.Provider
-			value={{ open, setOpen, value, onValueChange, trigger, setTrigger }}
+			value={{
+				open,
+				setOpen,
+				value,
+				onValueChange,
+				selectedItemRef,
+				trigger,
+				setTrigger,
+			}}
 		>
 			<Popover open={open} onOpenChange={setOpen} {...props}>
 				{children}
@@ -176,9 +194,9 @@ export const ComboboxContent = ({
 	onOpenAutoFocus,
 	...props
 }: ComboboxContentProps) => {
+	const { value, selectedItemRef, trigger } = useCombobox();
 	const inputRef = useRef<HTMLInputElement>(null);
 	const listRef = useRef<HTMLDivElement>(null);
-	const { trigger } = useCombobox();
 
 	return (
 		<PopoverContent
@@ -190,6 +208,11 @@ export const ComboboxContent = ({
 			)}
 			onOpenAutoFocus={(event) => {
 				onOpenAutoFocus?.(event);
+				// The list cannot scroll until the popover is placed and its height
+				// is limited, which happens before the next frame.
+				requestAnimationFrame(() => {
+					selectedItemRef.current?.scrollIntoView({ block: "nearest" });
+				});
 				// Without a search input, focus would land on the popover itself,
 				// where the arrow keys never reach the command list.
 				if (!event.defaultPrevented && !inputRef.current) {
@@ -200,6 +223,7 @@ export const ComboboxContent = ({
 			{...props}
 		>
 			<Command
+				defaultValue={value}
 				shouldFilter={shouldFilter}
 				label={label}
 				className="min-h-0 flex-1"
@@ -227,6 +251,18 @@ export const ComboboxList: React.FC<
 	React.ComponentProps<typeof CommandList>
 > = ({ className, ...props }) => {
 	const { listRef } = useContext(ComboboxFocusContext);
+	const search = useCommandState((state) => state.search);
+	const previousSearchRef = useRef(search);
+
+	// A new search highlights the first match, but cmdk scrolls to the previous
+	// highlight. Skip the first render to keep the chosen option in view on open.
+	useEffect(() => {
+		if (search !== previousSearchRef.current && listRef?.current) {
+			listRef.current.scrollTop = 0;
+		}
+		previousSearchRef.current = search;
+	}, [search, listRef]);
+
 	return (
 		<Slot.Root ref={listRef}>
 			<CommandList
@@ -247,11 +283,17 @@ export const ComboboxItem = ({
 	value,
 	...props
 }: React.ComponentProps<typeof CommandItem>) => {
-	const { setOpen, value: selectedValue, onValueChange } = useCombobox();
+	const {
+		setOpen,
+		value: selectedValue,
+		onValueChange,
+		selectedItemRef,
+	} = useCombobox();
 	const isSelected = value === selectedValue;
 
 	return (
 		<CommandItem
+			ref={isSelected ? selectedItemRef : undefined}
 			value={value}
 			aria-selected={isSelected}
 			className={className}
