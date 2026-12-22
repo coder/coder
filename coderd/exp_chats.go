@@ -8501,7 +8501,7 @@ func (api *API) upsertUserAIProviderKey(rw http.ResponseWriter, r *http.Request)
 		return
 	}
 	if !provider.Enabled {
-		writeChatProviderPreconditionError(ctx, rw, errChatProviderDisabled)
+		writeChatModelConfigWriteError(ctx, rw, errChatProviderDisabled, "AI provider is disabled.")
 		return
 	}
 	var req codersdk.CreateUserAIProviderKeyRequest
@@ -8774,12 +8774,17 @@ func (api *API) inChatModelConfigWriteTx(
 	return api.Database.InTx(func(tx database.Store) error {
 		// organization_id is immutable. UpdateChatModelConfig cannot change it,
 		// so a lock key from a pre-lock read stays correct.
-		lockID := database.GenLockID("chat_model_config_writes:" + organizationID.String())
-		if err := tx.AcquireLock(ctx, lockID); err != nil {
+		if err := tx.AcquireLock(ctx, chatModelConfigWriteLockID(organizationID)); err != nil {
 			return xerrors.Errorf("acquire chat model config write lock: %w", err)
 		}
 		return fn(tx)
 	}, &database.TxOptions{Isolation: sql.LevelReadCommitted})
+}
+
+// chatModelConfigWriteLockID is the advisory lock that serializes chat model
+// config writes in one organization.
+func chatModelConfigWriteLockID(organizationID uuid.UUID) int64 {
+	return database.GenLockID("chat_model_config_writes:" + organizationID.String())
 }
 
 type chatModelConfigAuditTransition struct {
@@ -8859,7 +8864,7 @@ func (api *API) createChatModelConfig(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	insertParams, invalid := PrepareChatModelConfigInsert(organization.ID, apiKey.UserID, req.CreateChatModelRequest)
+	insert, invalid := PrepareChatModelConfigInsert(organization.ID, apiKey.UserID, req.CreateChatModelRequest)
 	if invalid != nil {
 		httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{
 			Message: invalid.Message,
@@ -8876,9 +8881,9 @@ func (api *API) createChatModelConfig(rw http.ResponseWriter, r *http.Request) {
 	}
 
 	var created CreatedChatModelConfig
-	err := api.inChatModelConfigWriteTx(ctx, insertParams.OrganizationID, func(tx database.Store) error {
+	err := api.inChatModelConfigWriteTx(ctx, organization.ID, func(tx database.Store) error {
 		var err error
-		created, err = CreateChatModelConfigInTx(ctx, tx, insertParams, req.ModelConfig)
+		created, err = CreateChatModelConfigInTx(ctx, tx, insert)
 		return err
 	})
 	if err != nil {
@@ -8887,29 +8892,37 @@ func (api *API) createChatModelConfig(rw http.ResponseWriter, r *http.Request) {
 	}
 
 	aReq.New = created.Config
-	api.auditChatModelConfigTransitions(ctx, r, apiKey.UserID, http.StatusCreated, created.defaultTransitions)
-	publishChatConfigEvent(api.Logger, api.Pubsub, pubsub.ChatConfigEventModelConfig, created.Config.ID)
+	api.auditTransitionsAndPublishChatModelConfigCreate(ctx, r, apiKey.UserID, created)
 
 	httpapi.Write(ctx, rw, http.StatusCreated, convertChatModelConfig(created.Config, created.ProviderType))
 }
 
-// ChatModelConfigFieldError is a problem with one field of a chat model config
-// create request. Field is the JSON name of the field.
+// ChatModelConfigFieldError is an error with one field of a chat model config
+// create request. Field is the JSON name of the field that has the error.
 type ChatModelConfigFieldError struct {
 	Field   string
 	Message string
 	Detail  string
 }
 
+// ChatModelConfigInsert is a chat model config create request that
+// PrepareChatModelConfigInsert has validated. Its fields are unexported so the
+// stored values can't change after validation, and so the call config that
+// CreateChatModelConfigInTx checks against the provider is the one it stores.
+type ChatModelConfigInsert struct {
+	params      database.InsertChatModelConfigParams
+	modelConfig *codersdk.ChatModelCallConfig
+}
+
 // PrepareChatModelConfigInsert validates a chat model config create request
-// and builds the insert parameters. It checks only what can be checked without
-// the database. CreateChatModelConfigInTx checks the provider.
+// and builds the insert. It checks only what can be checked without the
+// database. CreateChatModelConfigInTx checks the provider.
 func PrepareChatModelConfigInsert(
 	organizationID uuid.UUID,
 	userID uuid.UUID,
 	req codersdk.CreateChatModelRequest,
-) (database.InsertChatModelConfigParams, *ChatModelConfigFieldError) {
-	var invalid database.InsertChatModelConfigParams
+) (ChatModelConfigInsert, *ChatModelConfigFieldError) {
+	var invalid ChatModelConfigInsert
 	if req.AIProviderID == nil {
 		return invalid, &ChatModelConfigFieldError{
 			Field:   "ai_provider_id",
@@ -8971,7 +8984,7 @@ func PrepareChatModelConfigInsert(
 		organizationID.String(): {Permissions: []policy.Action{policy.ActionRead}},
 	}
 
-	return database.InsertChatModelConfigParams{
+	params := database.InsertChatModelConfigParams{
 		Model:                model,
 		DisplayName:          strings.TrimSpace(req.DisplayName),
 		Enabled:              enabled,
@@ -8980,19 +8993,23 @@ func PrepareChatModelConfigInsert(
 		CompressionThreshold: compressionThreshold,
 		Options:              modelConfigRaw,
 		AIProviderID:         uuid.NullUUID{UUID: *req.AIProviderID, Valid: true},
-		AIModelID:            uuid.NullUUID{}, // Set in the write transaction.
+		AIModelID:            uuid.NullUUID{}, // Set by CreateChatModelConfigInTx.
 		CreatedBy:            uuid.NullUUID{UUID: userID, Valid: userID != uuid.Nil},
 		UpdatedBy:            uuid.NullUUID{UUID: userID, Valid: userID != uuid.Nil},
 		OrganizationID:       organizationID,
 		GroupACL:             everyoneReadACL,
 		UserACL:              database.ChatACL{},
-	}, nil
+	}
+	return ChatModelConfigInsert{params: params, modelConfig: req.ModelConfig}, nil
 }
 
 // CreatedChatModelConfig is a chat model config written by
 // CreateChatModelConfigInTx. Pass it to AfterChatModelConfigCreated once the
 // transaction commits.
 type CreatedChatModelConfig struct {
+	// Config is the row as it was when CreateChatModelConfigInTx returned. A
+	// later create in the same transaction that becomes the default unsets
+	// its IsDefault, so read the row again for its final state.
 	Config       database.ChatModelConfig
 	ProviderType database.AIProviderType
 
@@ -9001,19 +9018,26 @@ type CreatedChatModelConfig struct {
 }
 
 // CreateChatModelConfigInTx inserts a chat model config and keeps the
-// organization's single default. tx must come from WithChatModelConfigWriteLock.
-// modelConfig is the request's call config, used to validate it against the
-// provider type.
+// organization's single default. tx must be a transaction. It takes the
+// organization's chat model config write lock itself, so a caller that already
+// holds it through WithChatModelConfigWriteLock is not blocked.
 //
 // It ensures the config's AI Governance model with system privileges, so the
 // caller must authorize creating the chat model config before calling it.
 func CreateChatModelConfigInTx(
 	ctx context.Context,
 	tx database.Store,
-	insertParams database.InsertChatModelConfigParams,
-	modelConfig *codersdk.ChatModelCallConfig,
+	insert ChatModelConfigInsert,
 ) (CreatedChatModelConfig, error) {
 	var created CreatedChatModelConfig
+	insertParams := insert.params
+
+	// AcquireLock is a transaction-scoped advisory lock that the same
+	// transaction can take again, so this only blocks callers that don't
+	// hold the lock yet.
+	if err := tx.AcquireLock(ctx, chatModelConfigWriteLockID(insertParams.OrganizationID)); err != nil {
+		return created, xerrors.Errorf("acquire chat model config write lock: %w", err)
+	}
 
 	insertAsDefault, demotion, err := demoteDefaultChatModelConfigForInsert(ctx, tx, insertParams)
 	if err != nil {
@@ -9037,7 +9061,7 @@ func CreateChatModelConfigInTx(
 		return created, err
 	}
 
-	created.ProviderType, err = lockChatModelConfigProvider(ctx, tx, insertParams.AIProviderID.UUID, modelConfig)
+	created.ProviderType, err = lockChatModelConfigProvider(ctx, tx, insertParams.AIProviderID.UUID, insert.modelConfig)
 	if err != nil {
 		return created, err
 	}
@@ -9059,8 +9083,8 @@ func CreateChatModelConfigInTx(
 
 // demoteDefaultChatModelConfigForInsert decides whether the config in
 // insertParams becomes the organization's default. It does when insertParams
-// asks for it or when the organization has no default yet. A current default that loses the flag
-// is unset and returned as an audit transition.
+// asks for it or when the organization has no default yet. A current default
+// that loses the flag is unset and returned as an audit transition.
 func demoteDefaultChatModelConfigForInsert(
 	ctx context.Context,
 	tx database.Store,
@@ -9091,7 +9115,7 @@ func demoteDefaultChatModelConfigForInsert(
 
 // lockChatModelConfigProvider locks the provider a new config references,
 // so it can't be deleted or disabled before the write commits, and checks
-// that the model and call config suit it. It returns the provider type.
+// that the call config suits it. It returns the provider type.
 func lockChatModelConfigProvider(
 	ctx context.Context,
 	tx database.Store,
@@ -9139,6 +9163,14 @@ func (api *API) AfterChatModelConfigCreated(ctx context.Context, r *http.Request
 		OrganizationID: created.Config.OrganizationID,
 		New:            created.Config,
 	})
+	api.auditTransitionsAndPublishChatModelConfigCreate(ctx, r, userID, created)
+}
+
+// auditTransitionsAndPublishChatModelConfigCreate records audit entries for
+// configs whose default flag changed with a create, then tells subscribers
+// about the new config. Every create caller runs it after the commit; they
+// differ only in how they audit the create itself.
+func (api *API) auditTransitionsAndPublishChatModelConfigCreate(ctx context.Context, r *http.Request, userID uuid.UUID, created CreatedChatModelConfig) {
 	api.auditChatModelConfigTransitions(ctx, r, userID, http.StatusCreated, created.defaultTransitions)
 	publishChatConfigEvent(api.Logger, api.Pubsub, pubsub.ChatConfigEventModelConfig, created.Config.ID)
 }
@@ -9802,20 +9834,6 @@ func ChatModelConfigWriteErrorResponse(err error, failMessage string) (int, code
 			Detail:  err.Error(),
 		}
 	}
-}
-
-func writeChatProviderPreconditionError(ctx context.Context, rw http.ResponseWriter, err error) bool {
-	var message string
-	switch {
-	case xerrors.Is(err, errChatProviderMissing):
-		message = "AI provider is not configured."
-	case xerrors.Is(err, errChatProviderDisabled):
-		message = "AI provider is disabled."
-	default:
-		return false
-	}
-	httpapi.Write(ctx, rw, http.StatusPreconditionFailed, codersdk.Response{Message: message})
-	return true
 }
 
 var (
