@@ -760,6 +760,21 @@ func TestCreateOrganizationAIModel(t *testing.T) {
 	for _, config := range got.CoderAgentsConfigurations {
 		require.Equal(t, database.ResourceTypeChatModelConfig, created[config.ID])
 	}
+
+	// The price is audited as a price write, as when it is set on the model
+	// page, so the model's audit entry doesn't need to carry it.
+	var priceWrites []database.AuditLog
+	for _, log := range s.priceAuditLogs(t, got.ID) {
+		if log.Action == database.AuditActionWrite {
+			priceWrites = append(priceWrites, log)
+		}
+	}
+	require.Len(t, priceWrites, 1)
+	require.Equal(t, s.orgID, priceWrites[0].OrganizationID)
+	require.Equal(t, s.provider.Name+"/claude-full", priceWrites[0].ResourceTarget)
+	var diff audit.Map
+	require.NoError(t, json.Unmarshal(priceWrites[0].Diff, &diff))
+	require.Equal(t, audit.Map{"input_price": {Old: "", New: "$3.00"}}, diff)
 }
 
 // A model saved without a price has no organization price row, so the
@@ -779,6 +794,9 @@ func TestCreateOrganizationAIModelWithoutPrice(t *testing.T) {
 	require.Nil(t, got.OrgPriceID)
 	require.Equal(t, codersdk.AIModelEffectivePriceSourceDefault, got.PriceSource)
 	require.Empty(t, got.CoderAgentsConfigurations)
+	for _, log := range s.priceAuditLogs(t, got.ID) {
+		require.NotEqual(t, database.AuditActionWrite, log.Action, "no price was set, so none is audited")
+	}
 }
 
 // A configuration that fails inside the transaction undoes the AI Governance
@@ -909,5 +927,60 @@ func TestCreateOrganizationAIModelRoleAccess(t *testing.T) {
 			})
 			requireAIModelStatus(t, err, tc.wantStatus)
 		})
+	}
+}
+
+// A custom role needs read on AI models to get the created model back, and
+// update to set its price. Missing either is refused before anything is
+// saved, rather than failing after the model exists.
+func TestCreateOrganizationAIModelCustomRoleAccess(t *testing.T) {
+	t.Parallel()
+	s := setupAIModelsTest(t)
+	ctx := testutil.Context(t, testutil.WaitLong)
+
+	clientWith := func(name string, actions ...codersdk.RBACAction) *codersdk.ExperimentalClient {
+		t.Helper()
+		role, err := s.ownerClient.CreateOrganizationRole(ctx, codersdk.Role{
+			Name:           name,
+			OrganizationID: s.orgID.String(),
+			OrganizationPermissions: codersdk.CreatePermissions(map[codersdk.RBACResource][]codersdk.RBACAction{
+				codersdk.ResourceAIModelConfig: actions,
+			}),
+		})
+		require.NoError(t, err)
+		client, _ := coderdtest.CreateAnotherUser(t, s.ownerClient, s.orgID, rbac.RoleIdentifier{Name: role.Name, OrganizationID: s.orgID})
+		return codersdk.NewExperimentalClient(client)
+	}
+	createOnly := clientWith("ai-model-create", codersdk.ActionCreate)
+	createRead := clientWith("ai-model-create-read", codersdk.ActionCreate, codersdk.ActionRead)
+	createReadUpdate := clientWith("ai-model-create-read-update", codersdk.ActionCreate, codersdk.ActionRead, codersdk.ActionUpdate)
+	price := &codersdk.AIModelTokenPrices{InputPrice: ptr.Ref[int64](3_000_000)}
+
+	for _, tc := range []struct {
+		name       string
+		client     *codersdk.ExperimentalClient
+		price      *codersdk.AIModelTokenPrices
+		wantStatus int // zero means the request succeeds
+	}{
+		{name: "CreateOnly", client: createOnly, wantStatus: http.StatusForbidden},
+		{name: "CreateReadNoPrice", client: createRead},
+		{name: "CreateReadWithPrice", client: createRead, price: price, wantStatus: http.StatusForbidden},
+		{name: "CreateReadUpdateWithPrice", client: createReadUpdate, price: price},
+	} {
+		model := "claude-custom-role-" + tc.name
+		_, err := tc.client.CreateAIModel(ctx, s.orgID, codersdk.CreateAIModelRequest{
+			ProviderID: s.provider.ID,
+			Model:      model,
+			Price:      tc.price,
+		})
+		requireAIModelStatus(t, err, tc.wantStatus)
+
+		models, err := s.owner.AIModels(ctx, s.orgID, codersdk.AIModelsFilter{ProviderID: s.provider.ID, Model: model})
+		require.NoError(t, err, tc.name)
+		if tc.wantStatus == 0 {
+			require.Len(t, models, 1, tc.name)
+		} else {
+			require.Empty(t, models, "%s: a refused save writes nothing", tc.name)
+		}
 	}
 }

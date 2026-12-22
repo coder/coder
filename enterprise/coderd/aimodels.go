@@ -120,6 +120,10 @@ func (api *API) createOrganizationAIModel(rw http.ResponseWriter, r *http.Reques
 		return
 	}
 
+	if !api.authorizeCreateAIModel(rw, r, org.ID, req.Price) {
+		return
+	}
+
 	// Coder Agents configurations keep their own permission. Without it, the
 	// save is refused as a whole rather than creating only the AI Governance
 	// model.
@@ -146,6 +150,7 @@ func (api *API) createOrganizationAIModel(rw http.ResponseWriter, r *http.Reques
 	}
 
 	aReq.New = result.model
+	api.auditCreatedAIModelOrgPrice(ctx, r, apiKey.UserID, result)
 	for _, config := range result.configs {
 		api.AGPL.AfterChatModelConfigCreated(ctx, r, apiKey.UserID, config)
 	}
@@ -173,9 +178,57 @@ func (api *API) createOrganizationAIModel(rw http.ResponseWriter, r *http.Reques
 	httpapi.Write(ctx, rw, http.StatusCreated, models[0])
 }
 
+// authorizeCreateAIModel checks, before anything is written, the permissions
+// that the save and the read-back need beyond ai_model_config:create. Without
+// this, a custom role with only create would fail partway through, or after
+// the model is saved. It writes a 403 and returns false when one is missing.
+func (api *API) authorizeCreateAIModel(rw http.ResponseWriter, r *http.Request, organizationID uuid.UUID, price *codersdk.AIModelTokenPrices) bool {
+	object := rbac.ResourceAIModelConfig.InOrg(organizationID)
+	if !api.Authorize(r, policy.ActionRead, object) {
+		httpapi.Write(r.Context(), rw, http.StatusForbidden, codersdk.Response{
+			Message: "You can't read AI models in this organization.",
+			Detail:  "Creating a model also needs permission to read AI models. Ask an administrator for access.",
+		})
+		return false
+	}
+	if aiModelPriceSet(price) && !api.Authorize(r, policy.ActionUpdate, object) {
+		httpapi.Write(r.Context(), rw, http.StatusForbidden, codersdk.Response{
+			Message: "You can't set AI model prices in this organization.",
+			Detail:  "Remove the price and try again, or ask an administrator for access.",
+		})
+		return false
+	}
+	return true
+}
+
+// auditCreatedAIModelOrgPrice records the price set at creation, as setting
+// it on the model page does, so every org price change is in the audit log
+// the same way. It must run after the save commits.
+func (api *API) auditCreatedAIModelOrgPrice(ctx context.Context, r *http.Request, userID uuid.UUID, result aiModelCreateResult) {
+	if result.price == nil {
+		return
+	}
+	audit.BackgroundAudit(context.WithoutCancel(ctx), &audit.BackgroundAuditParams[database.AuditableAIModelOrgPrice]{
+		Audit:          *api.AGPL.Auditor.Load(),
+		Log:            api.Logger,
+		UserID:         userID,
+		RequestID:      httpmw.RequestID(r),
+		Status:         http.StatusCreated,
+		IP:             r.RemoteAddr,
+		UserAgent:      r.UserAgent(),
+		Action:         database.AuditActionWrite,
+		OrganizationID: result.model.OrganizationID,
+		New:            result.model.AuditableOrgPrice(result.providerName, *result.price),
+	})
+}
+
 // aiModelCreateResult is what createAIModelInTx wrote.
 type aiModelCreateResult struct {
-	model   database.AIModel
+	model        database.AIModel
+	providerName string
+	// price is the organization price stored with the model, or nil when
+	// none was set.
+	price   *database.AIModelOrgPrice
 	configs []agplcoderd.CreatedChatModelConfig
 }
 
@@ -211,8 +264,15 @@ func createAIModelInTx(
 	if err != nil {
 		return result, err
 	}
-	if err := insertAIModelOrgPrice(ctx, tx, result.model.ID, userID, req.Price); err != nil {
-		return result, err
+	result.providerName = provider.Name
+	// Without a price the model has no price row, so the site-wide price
+	// applies.
+	if aiModelPriceSet(req.Price) {
+		price, err := insertAIModelOrgPrice(ctx, tx, result.model.ID, userID, *req.Price)
+		if err != nil {
+			return result, err
+		}
+		result.price = &price
 	}
 
 	// Each configuration finds the model inserted above through
@@ -264,14 +324,15 @@ func insertAIModel(ctx context.Context, tx database.Store, arg database.InsertAI
 	return row, nil
 }
 
-// insertAIModelOrgPrice stores the model's first organization price. It
-// writes nothing when no price is set, so the model has no price row and the
-// site-wide price applies. A missing price is stored as NULL, never as 0.
-func insertAIModelOrgPrice(ctx context.Context, tx database.Store, modelID, userID uuid.UUID, price *codersdk.AIModelTokenPrices) error {
-	if price == nil || (price.InputPrice == nil && price.OutputPrice == nil && price.CacheReadPrice == nil && price.CacheWritePrice == nil) {
-		return nil
-	}
-	_, err := tx.InsertAIModelOrgPrice(ctx, database.InsertAIModelOrgPriceParams{
+// aiModelPriceSet reports whether price sets at least one token price.
+func aiModelPriceSet(price *codersdk.AIModelTokenPrices) bool {
+	return price != nil && (price.InputPrice != nil || price.OutputPrice != nil || price.CacheReadPrice != nil || price.CacheWritePrice != nil)
+}
+
+// insertAIModelOrgPrice stores the model's first organization price and
+// returns it. A missing token price is stored as NULL, never as 0.
+func insertAIModelOrgPrice(ctx context.Context, tx database.Store, modelID, userID uuid.UUID, price codersdk.AIModelTokenPrices) (database.AIModelOrgPrice, error) {
+	inserted, err := tx.InsertAIModelOrgPrice(ctx, database.InsertAIModelOrgPriceParams{
 		AIModelID:       modelID,
 		InputPrice:      aiModelNullPrice(price.InputPrice),
 		OutputPrice:     aiModelNullPrice(price.OutputPrice),
@@ -280,9 +341,9 @@ func insertAIModelOrgPrice(ctx context.Context, tx database.Store, modelID, user
 		CreatedBy:       uuid.NullUUID{UUID: userID, Valid: userID != uuid.Nil},
 	})
 	if err != nil {
-		return xerrors.Errorf("insert AI model org price: %w", err)
+		return database.AIModelOrgPrice{}, xerrors.Errorf("insert AI model org price: %w", err)
 	}
-	return nil
+	return inserted, nil
 }
 
 func aiModelNullPrice(v *int64) sql.NullInt64 {
