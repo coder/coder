@@ -113,13 +113,30 @@ function generate(datasourceDir) {
 		throw new Error(`Unexpected spritesheet size: ${columns}x${rows} cells`);
 	}
 
+	const imagesDir = join(datasourceDir, "img/google/64");
+	const imageFiles = readdirSync(imagesDir);
+	// Saved icon URLs point at these file names, so an update must not drop
+	// one. Sheets are excluded because their names change with every update.
+	const newFiles = new Set([
+		...imageFiles,
+		...aliases.map(({ alias }) => alias),
+	]);
+	const dropped = readdirSync(emojisDir).filter(
+		(file) =>
+			file.endsWith(".png") && !file.startsWith("sheet-") && !newFiles.has(file),
+	);
+	if (dropped.length > 0) {
+		throw new Error(
+			`${PACKAGE}@${VERSION} would remove shipped emoji: ${dropped.join(", ")}`,
+		);
+	}
+
 	for (const file of readdirSync(emojisDir)) {
 		if (file.endsWith(".png")) {
 			rmSync(join(emojisDir, file));
 		}
 	}
-	const imagesDir = join(datasourceDir, "img/google/64");
-	for (const file of readdirSync(imagesDir)) {
+	for (const file of imageFiles) {
 		copyFileSync(join(imagesDir, file), join(emojisDir, file));
 	}
 	for (const { alias, file } of aliases) {
