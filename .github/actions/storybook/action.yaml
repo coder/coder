@@ -59,7 +59,7 @@ runs:
       with:
         path: ${{ runner.temp }}/pixel-storybook
         key: ${{ inputs.cache-prefix }}${{ github.event.pull_request.base.sha || github.event.before }}
-        # A cancelled main run can leave the previous commit without a cache.
+        # Cancelled runs and inherited baselines can leave a main commit without an exact cache key.
         restore-keys: ${{ inputs.cache-prefix }}
 
     - name: Snapshot
