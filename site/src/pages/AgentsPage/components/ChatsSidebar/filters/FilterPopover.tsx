@@ -26,12 +26,15 @@ import {
 	AGENT_CHAT_STATUS_ORDER,
 	AGENT_PR_STATUS_ORDER,
 	AGENT_SOURCE_ORDER,
+	AGENT_WORKSPACE_FILTER_ORDER,
 	type AgentChatStatusFilter,
 	type AgentPRStatusFilter,
 	type AgentSidebarFilters,
 	type AgentSidebarGroupBy,
 	type AgentSourceFilter,
+	type AgentWorkspaceFilter,
 	DEFAULT_AGENT_SIDEBAR_FILTERS,
+	getSidebarChatListInput,
 } from "../../../utils/agentSidebarFilters";
 import { getChatStatusDisplay } from "../tree/statusConfig";
 
@@ -66,6 +69,11 @@ const SOURCE_OPTIONS = AGENT_SOURCE_ORDER.map((source) => ({
 	value: source,
 	label: SOURCE_LABELS[source],
 }));
+
+const WORKSPACE_LABELS: Record<AgentWorkspaceFilter, string> = {
+	attached: "Attached",
+	none: "No workspace",
+};
 
 type FilterPopoverProps = {
 	readonly filters: AgentSidebarFilters;
@@ -178,6 +186,21 @@ export const FilterPopover: React.FC<FilterPopoverProps> = ({
 		});
 	};
 
+	const setWorkspace = (workspace: AgentWorkspaceFilter, checked: boolean) => {
+		const selected = new Set(filters.workspaces);
+		if (checked) {
+			selected.add(workspace);
+		} else {
+			selected.delete(workspace);
+		}
+		onFiltersChange({
+			...filters,
+			workspaces: AGENT_WORKSPACE_FILTER_ORDER.filter((value) =>
+				selected.has(value),
+			),
+		});
+	};
+
 	const prSummary = !haveSameSelections(
 		filters.prStatuses,
 		DEFAULT_AGENT_SIDEBAR_FILTERS.prStatuses,
@@ -190,10 +213,13 @@ export const FilterPopover: React.FC<FilterPopoverProps> = ({
 		filters.sources,
 		DEFAULT_AGENT_SIDEBAR_FILTERS.sources,
 	);
+	const workspaceSummary =
+		getSidebarChatListInput(filters).workspace !== undefined;
 	const modifiedFilterCount = [
 		prSummary,
 		chatSummary,
 		sourceSummary,
+		workspaceSummary,
 		filters.unread,
 		filters.archiveStatus !== DEFAULT_AGENT_SIDEBAR_FILTERS.archiveStatus,
 	].filter(Boolean).length;
@@ -297,6 +323,21 @@ export const FilterPopover: React.FC<FilterPopoverProps> = ({
 							onSelect={keepMenuOpen}
 						>
 							{option.label}
+						</FilterSubmenuCheckboxItem>
+					))}
+				</FilterSubmenu>
+
+				<FilterSubmenu label="Workspace" summary={workspaceSummary}>
+					{AGENT_WORKSPACE_FILTER_ORDER.map((value) => (
+						<FilterSubmenuCheckboxItem
+							key={value}
+							checked={filters.workspaces.includes(value)}
+							onCheckedChange={(checked) =>
+								setWorkspace(value, checked === true)
+							}
+							onSelect={keepMenuOpen}
+						>
+							{WORKSPACE_LABELS[value]}
 						</FilterSubmenuCheckboxItem>
 					))}
 				</FilterSubmenu>

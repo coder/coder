@@ -58,6 +58,9 @@ export type ChatListPRStatusFilter =
 	| "closed"
 	| "none";
 type ChatListStatusFilter = "read" | "unread";
+export const CHAT_LIST_WORKSPACE_FILTER_ORDER = ["attached", "none"] as const;
+export type ChatListWorkspaceFilter =
+	(typeof CHAT_LIST_WORKSPACE_FILTER_ORDER)[number];
 // Interrupting is a brief stop-in-progress state, so it is not its own
 // filter. Selecting Working includes it.
 export const CHAT_STATUS_FILTER_ORDER = [
@@ -96,6 +99,7 @@ type ChatListParams = Readonly<{
 	status: ChatListStatusFilter | "all";
 	statuses: readonly TypesGen.ChatStatus[];
 	sources: readonly TypesGen.ChatListSource[];
+	workspace: ChatListWorkspaceFilter | "all";
 	excludeOwnProjectChats: boolean;
 }>;
 
@@ -105,6 +109,8 @@ export type ChatListInput = Readonly<{
 	chatStatus?: ChatListStatusFilter;
 	statuses?: readonly TypesGen.ChatStatus[];
 	sources?: readonly TypesGen.ChatListSource[];
+	/** Keeps chats with (`attached`) or without (`none`) a workspace. */
+	workspace?: ChatListWorkspaceFilter;
 	/** Leaves out the user's own unpinned chats in projects the user can use. */
 	excludeOwnProjectChats?: boolean;
 }>;
@@ -207,7 +213,7 @@ export const updateInfiniteChatsCache = (
  * in the cache, but only if the chat doesn't already exist in any
  * page. This avoids the per-page duplication that would occur if
  * a prepend updater were passed to updateInfiniteChatsCache, which
- * runs independently on each page. Lists whose archive or status
+ * runs independently on each page. Lists whose archive, status, or workspace
  * filters exclude the chat are skipped, and so are lists that exclude own
  * project chats when the caller knows the chat is one.
  */
@@ -239,6 +245,21 @@ export const prependToInfiniteChatsCache = (
 			!statuses.includes(
 				chat.status === "interrupting" ? "running" : chat.status,
 			)
+		) {
+			continue;
+		}
+		// A deleted workspace keeps the chat's workspace_id, so attached and
+		// none lists can disagree with the server until they refetch.
+		const workspaceFilter =
+			queryKey.length === chatListFamilyKey.length + 1 &&
+			params !== null &&
+			typeof params === "object" &&
+			"workspace" in params
+				? params.workspace
+				: "all";
+		if (
+			(workspaceFilter === "attached" && !chat.workspace_id) ||
+			(workspaceFilter === "none" && chat.workspace_id)
 		) {
 			continue;
 		}
@@ -1304,6 +1325,7 @@ export const toChatListParams = (input?: ChatListInput): ChatListParams => ({
 	status: input?.chatStatus ?? "all",
 	statuses: canonicalizeChatListStatuses(input?.statuses ?? []),
 	sources: canonicalizeChatSources(input?.sources ?? []),
+	workspace: input?.workspace ?? "all",
 	excludeOwnProjectChats: input?.excludeOwnProjectChats ?? false,
 });
 
@@ -1319,6 +1341,9 @@ export const getChatListQueryString = (
 	}
 	if (params.status !== "all") {
 		qParts.push(`has_unread:${params.status === "unread"}`);
+	}
+	if (params.workspace !== "all") {
+		qParts.push(`has_workspace:${params.workspace === "attached"}`);
 	}
 	if (
 		params.statuses.length > 0 &&

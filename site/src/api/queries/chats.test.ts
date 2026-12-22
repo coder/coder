@@ -819,6 +819,31 @@ describe("invalidateChatListQueries", () => {
 			}
 		},
 	);
+
+	it("prepends chats only to lists whose workspace filter matches", () => {
+		const queryClient = createTestQueryClient();
+		const withWorkspace = makeChat("with-workspace", {
+			workspace_id: "workspace-1",
+		});
+		const withoutWorkspace = makeChat("without-workspace");
+		for (const workspace of [undefined, "attached", "none"] as const) {
+			seedInfiniteChats(queryClient, [], { workspace });
+		}
+
+		prependToInfiniteChatsCache(queryClient, withWorkspace);
+		prependToInfiniteChatsCache(queryClient, withoutWorkspace);
+
+		expect(readInfiniteChats(queryClient)).toEqual([
+			withoutWorkspace,
+			withWorkspace,
+		]);
+		expect(readInfiniteChats(queryClient, { workspace: "attached" })).toEqual([
+			withWorkspace,
+		]);
+		expect(readInfiniteChats(queryClient, { workspace: "none" })).toEqual([
+			withoutWorkspace,
+		]);
+	});
 });
 
 describe("planModeFieldsForCreateMessage", () => {
@@ -2405,6 +2430,7 @@ describe("chatListKey shape", () => {
 			status: "all",
 			statuses: [],
 			sources: [],
+			workspace: "all",
 		});
 	});
 });
@@ -2430,6 +2456,14 @@ describe("getChatListQueryString", () => {
 		expect(
 			getChatListQueryString(toChatListParams({ prStatuses: ["none"] })),
 		).toBe("archived:false pr_status:none");
+		expect(
+			getChatListQueryString(toChatListParams({ workspace: "attached" })),
+		).toBe("archived:false has_workspace:true");
+		expect(
+			getChatListQueryString(
+				toChatListParams({ chatStatus: "unread", workspace: "none" }),
+			),
+		).toBe("archived:false has_unread:true has_workspace:false");
 		expect(
 			getChatListQueryString(
 				toChatListParams({

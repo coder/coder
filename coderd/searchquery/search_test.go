@@ -1240,6 +1240,7 @@ func TestSearchChatsFrontendEmitted(t *testing.T) {
 		{name: "SearchOperatorWord", query: `search:"or"`},
 		{name: "HasUnread", query: "has_unread:true"},
 		{name: "Archived", query: "archived:true"},
+		{name: "HasWorkspace", query: "has_workspace:true"},
 		{name: "PRStatuses", query: "pr_status:open,merged"},
 		{name: "ChatStatuses", query: "status:error,running"},
 		{name: "ChatStatusesPaused", query: "status:waiting,paused"},
@@ -1255,6 +1256,8 @@ func TestSearchChatsFrontendEmitted(t *testing.T) {
 			query: "archived:false pr_status:draft,closed source:created_by_me,shared_with_me",
 		},
 		{name: "SidebarNoPR", query: "archived:false pr_status:none"},
+		{name: "SidebarHasWorkspace", query: "archived:false has_workspace:true"},
+		{name: "SidebarUnreadNoWorkspace", query: "archived:false has_unread:true has_workspace:false"},
 	}
 
 	for _, testCase := range testCases {
@@ -1344,6 +1347,15 @@ func TestSearchChats(t *testing.T) {
 			Name:                  "HasUnreadInvalid",
 			Query:                 "has_unread:bogus",
 			ExpectedErrorContains: "has_unread",
+		},
+		{
+			Name:  "HasWorkspaceFalse",
+			Query: "has_workspace:false",
+			Expected: database.GetChatsParams{
+				Archived:     sql.NullBool{Bool: false, Valid: true},
+				OwnedOnly:    true,
+				HasWorkspace: sql.NullBool{Bool: false, Valid: true},
+			},
 		},
 		{
 			Name:  "ChatStatusRunning",

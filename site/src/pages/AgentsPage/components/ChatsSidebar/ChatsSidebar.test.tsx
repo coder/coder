@@ -154,6 +154,7 @@ const defaultSidebarFilters: AgentSidebarFilters = {
 	chatStatuses: AGENT_CHAT_STATUS_ORDER,
 	unread: false,
 	sources: ["created_by_me"],
+	workspaces: [],
 };
 
 const {
@@ -2429,6 +2430,7 @@ describe("ChatsSidebar filters", () => {
 			prStatuses: ["draft"],
 			chatStatuses: ["running"],
 			sources: ["shared_with_me"],
+			workspaces: ["attached"],
 		};
 
 		render(
@@ -2456,7 +2458,28 @@ describe("ChatsSidebar filters", () => {
 			prStatuses: [],
 			chatStatuses: defaultSidebarFilters.chatStatuses,
 			sources: ["created_by_me"],
+			workspaces: [],
 		});
+	});
+
+	it("offers Clear filters when only a workspace filter hides every chat", async () => {
+		const user = userEvent.setup();
+		const onSidebarFiltersChange = vi.fn();
+
+		render(
+			<Wrapper>
+				<ChatsSidebar
+					{...defaultProps}
+					chats={[]}
+					sidebarFilters={{ ...defaultSidebarFilters, workspaces: ["none"] }}
+					onSidebarFiltersChange={onSidebarFiltersChange}
+				/>
+			</Wrapper>,
+		);
+
+		await user.click(screen.getByRole("button", { name: "Clear filters" }));
+
+		expect(onSidebarFiltersChange).toHaveBeenCalledWith(defaultSidebarFilters);
 	});
 
 	it("applies source filters", async () => {
@@ -2499,6 +2522,44 @@ describe("ChatsSidebar filters", () => {
 			...defaultSidebarFilters,
 			sources: ["shared_with_me"],
 		});
+	});
+
+	it("applies workspace filters", async () => {
+		const user = userEvent.setup();
+		const onSidebarFiltersChange = vi.fn();
+
+		const { rerender } = render(
+			<Wrapper>
+				<ChatsSidebar
+					{...defaultProps}
+					sidebarFilters={defaultSidebarFilters}
+					onSidebarFiltersChange={onSidebarFiltersChange}
+				/>
+			</Wrapper>,
+		);
+
+		await toggleSubmenuOption(user, "Workspace", "No workspace");
+
+		expect(onSidebarFiltersChange).toHaveBeenLastCalledWith({
+			...defaultSidebarFilters,
+			workspaces: ["none"],
+		});
+
+		rerender(
+			<Wrapper>
+				<ChatsSidebar
+					{...defaultProps}
+					sidebarFilters={{ ...defaultSidebarFilters, workspaces: ["none"] }}
+					onSidebarFiltersChange={onSidebarFiltersChange}
+				/>
+			</Wrapper>,
+		);
+
+		await toggleSubmenuOption(user, "Workspace", "No workspace");
+
+		expect(onSidebarFiltersChange).toHaveBeenLastCalledWith(
+			defaultSidebarFilters,
+		);
 	});
 
 	it("resets a filter subset when its last option is cleared", async () => {

@@ -753,6 +753,19 @@ WHERE
         ) = sqlc.narg('has_unread')::boolean
         ELSE true
     END
+    -- Filter by whether the chat is bound to a workspace that still
+    -- exists. Deleting a workspace only marks it deleted, which leaves the
+    -- chat's workspace_id set, so check the workspace row.
+    AND CASE
+        WHEN sqlc.narg('has_workspace')::boolean IS NOT NULL THEN (
+            EXISTS (
+                SELECT 1 FROM workspaces w
+                WHERE w.id = chats_expanded.workspace_id
+                    AND NOT w.deleted
+            )
+        ) = sqlc.narg('has_workspace')::boolean
+        ELSE true
+    END
     -- Filter by the stored chat_status enum, the same value the sidebar
     -- row icon uses.
     AND CASE

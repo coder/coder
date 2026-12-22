@@ -1,10 +1,12 @@
 import { act, waitFor } from "@testing-library/react";
 import { useLocation, useNavigate, useSearchParams } from "react-router";
+import type { ChatListInput } from "#/api/queries/chats";
 import { renderHookWithAuth } from "#/testHelpers/hooks";
 import {
 	AGENT_CHAT_STATUS_ORDER,
 	type AgentSidebarFilters,
 	getAgentSidebarFilters,
+	getSidebarChatListInput,
 } from "./agentSidebarFilters";
 
 const defaultFilters: AgentSidebarFilters = {
@@ -14,6 +16,7 @@ const defaultFilters: AgentSidebarFilters = {
 	chatStatuses: AGENT_CHAT_STATUS_ORDER,
 	unread: false,
 	sources: ["created_by_me"],
+	workspaces: [],
 };
 
 const archivedFilters: AgentSidebarFilters = {
@@ -23,6 +26,7 @@ const archivedFilters: AgentSidebarFilters = {
 	chatStatuses: ["running"],
 	unread: false,
 	sources: ["created_by_me", "shared_with_me"],
+	workspaces: ["attached"],
 };
 
 const renderFilters = (route = "/agents") => {
@@ -56,9 +60,9 @@ describe("getAgentSidebarFilters", () => {
 			expected: defaultFilters,
 		},
 		{
-			name: "parses archived, group_by, pr_status, chat_status, and source",
+			name: "parses archived, group_by, pr_status, chat_status, source, and workspace",
 			route:
-				"/agents?archived=archived&group_by=chat_status&pr_status=open,draft,closed&chat_status=running&source=shared_with_me",
+				"/agents?archived=archived&group_by=chat_status&pr_status=open,draft,closed&chat_status=running&source=shared_with_me&workspace=none,bogus,attached",
 			expected: {
 				archiveStatus: "archived",
 				groupBy: "chat_status",
@@ -66,6 +70,7 @@ describe("getAgentSidebarFilters", () => {
 				chatStatuses: ["running"],
 				unread: false,
 				sources: ["shared_with_me"],
+				workspaces: ["attached", "none"],
 			},
 		},
 		{
@@ -91,7 +96,7 @@ describe("getAgentSidebarFilters", () => {
 
 	it("omits default values when writing filters", async () => {
 		const { result, getLocationSnapshot } = await renderFilters(
-			"/agents?archived=archived&group_by=chat_status&pr_status=draft&chat_status=running",
+			"/agents?archived=archived&group_by=chat_status&pr_status=draft&chat_status=running&workspace=attached",
 		);
 
 		act(() => {
@@ -105,6 +110,7 @@ describe("getAgentSidebarFilters", () => {
 		expect(search.get("pr_status")).toEqual(null);
 		expect(search.get("chat_status")).toEqual(null);
 		expect(search.get("source")).toEqual(null);
+		expect(search.get("workspace")).toEqual(null);
 	});
 
 	it("writes archived status filter", async () => {
@@ -142,6 +148,7 @@ describe("getAgentSidebarFilters", () => {
 		expect(search.get("pr_status")).toBe("draft,merged");
 		expect(search.get("chat_status")).toBe("running");
 		expect(search.get("source")).toBe("created_by_me,shared_with_me");
+		expect(search.get("workspace")).toBe("attached");
 	});
 
 	it("writes a partial status selection in canonical order", async () => {
@@ -202,4 +209,23 @@ describe("getAgentSidebarFilters", () => {
 
 		expect(getLocationSnapshot().state).toEqual({ prompt: "hi" });
 	});
+});
+
+describe("getSidebarChatListInput", () => {
+	it.each<{
+		workspaces: AgentSidebarFilters["workspaces"];
+		expected: ChatListInput["workspace"];
+	}>([
+		{ workspaces: [], expected: undefined },
+		{ workspaces: ["attached"], expected: "attached" },
+		{ workspaces: ["none"], expected: "none" },
+		{ workspaces: ["attached", "none"], expected: undefined },
+	])(
+		"sends workspace $expected for $workspaces",
+		({ workspaces, expected }) => {
+			expect(
+				getSidebarChatListInput({ ...defaultFilters, workspaces }).workspace,
+			).toBe(expected);
+		},
+	);
 });

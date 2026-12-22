@@ -236,7 +236,8 @@ export const ChatsPanel: React.FC<ChatsPanelProps> = ({
 			DEFAULT_AGENT_SIDEBAR_FILTERS.sources.length ||
 		sidebarFilters.sources.some(
 			(source) => !DEFAULT_AGENT_SIDEBAR_FILTERS.sources.includes(source),
-		);
+		) ||
+		getSidebarChatListInput(sidebarFilters).workspace !== undefined;
 	const disablePinnedReordering = hasAppliedResultFilters;
 
 	// Local override for pinned order during drag. Applied
@@ -507,6 +508,7 @@ export const ChatsPanel: React.FC<ChatsPanelProps> = ({
 			chatStatuses: AGENT_CHAT_STATUS_ORDER,
 			unread: false,
 			sources: DEFAULT_AGENT_SIDEBAR_FILTERS.sources,
+			workspaces: [],
 		});
 	};
 

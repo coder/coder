@@ -54,6 +54,7 @@ const activeFilters = {
 	chatStatuses: ["running"],
 	unread: true,
 	sources: ["shared_with_me"],
+	workspaces: [],
 } satisfies AgentSidebarFilters;
 
 export const ActiveFilters: Story = {
@@ -105,6 +106,20 @@ export const SourceSubmenu: Story = {
 		await user.click(
 			await screen.findByRole("menuitem", {
 				name: "Source",
+			}),
+		);
+	},
+};
+
+export const WorkspaceSubmenu: Story = {
+	args: {
+		filters: { ...DEFAULT_AGENT_SIDEBAR_FILTERS, workspaces: ["attached"] },
+	},
+	play: async ({ canvasElement }) => {
+		const user = await openFilterMenu(canvasElement);
+		await user.click(
+			await screen.findByRole("menuitem", {
+				name: "Workspace",
 			}),
 		);
 	},
