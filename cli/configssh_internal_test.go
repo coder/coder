@@ -354,6 +354,20 @@ func Test_mergeSSHOptions_RejectsUnsafeServerConfig(t *testing.T) {
 			},
 			wantErr: `glob`,
 		},
+		{
+			name: "HostnameSuffixCharacters",
+			coderd: codersdk.SSHConfigResponse{
+				HostnameSuffix: "coder,example.com",
+			},
+			wantErr: "must contain only ASCII letters",
+		},
+		{
+			name: "HostnamePrefixCharacters",
+			coderd: codersdk.SSHConfigResponse{
+				HostnamePrefix: "dev+",
+			},
+			wantErr: "must contain only ASCII letters",
+		},
 	}
 
 	for _, tt := range testCases {
@@ -374,8 +388,8 @@ func Test_mergeSSHOptions_UserOptionsOverrideServerConfig(t *testing.T) {
 		hostnameSuffix: "local",
 	}
 	got, err := mergeSSHOptions(user, codersdk.SSHConfigResponse{
-		HostnamePrefix: "coder.",
-		HostnameSuffix: "coder",
+		HostnamePrefix: "old+",
+		HostnameSuffix: "old,internal",
 	}, t.TempDir(), "/tmp/coder")
 	require.NoError(t, err)
 	require.Equal(t, "dev.", got.userHostPrefix)

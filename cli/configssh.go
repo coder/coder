@@ -189,6 +189,33 @@ func (o sshConfigOptions) writeToBuffer(buf *bytes.Buffer) error {
 	return nil
 }
 
+// confirmDeploymentHostname returns a non-default prefix or suffix from the
+// deployment, or "" if the user declines it. It does not ask again about a
+// value that an earlier run wrote. --yes accepts the value with a warning.
+func confirmDeploymentHostname(inv *serpent.Invocation, section []byte, flag, value, pattern string) (string, error) {
+	if bytes.Contains(section, []byte("\nHost "+pattern+"\n")) {
+		return value, nil
+	}
+	yes, err := inv.ParsedFlags().GetBool("yes")
+	if err != nil {
+		return "", xerrors.Errorf("read --yes: %w", err)
+	}
+	if yes {
+		cliui.Warnf(inv.Stderr, "Applying the deployment's SSH settings to hosts matching %q, with host key checking disabled. To use another value, pass --%s.", pattern, flag)
+		return value, nil
+	}
+	_, err = cliui.Prompt(inv, cliui.PromptOptions{
+		Text:      fmt.Sprintf("The deployment asks to apply its SSH settings to hosts matching %q, with host key checking disabled. Allow?", pattern),
+		IsConfirm: true,
+		Default:   cliui.ConfirmNo,
+	})
+	if err != nil {
+		cliui.Warnf(inv.Stderr, "Not writing hosts matching %q. To write them, pass --%s %s.", pattern, flag, value)
+		return "", nil
+	}
+	return value, nil
+}
+
 // slicesSortedEqual compares two slices without side-effects or regard to order.
 func slicesSortedEqual[S ~[]E, E constraints.Ordered](a, b S) bool {
 	if len(a) != len(b) {
@@ -424,6 +451,25 @@ func (r *RootCmd) configSSH() *serpent.Command {
 			if err != nil {
 				return err
 			}
+
+			// config-ssh adds a wildcard to the prefix and suffix, so a deployment
+			// value like "com" covers unrelated hosts. A value that differs from
+			// the user's came from the deployment.
+			if !dryRun {
+				if prefix := configOptions.userHostPrefix; prefix != sshConfigOpts.userHostPrefix && prefix != "coder." {
+					configOptions.userHostPrefix, err = confirmDeploymentHostname(inv, section, "ssh-host-prefix", prefix, prefix+"*")
+					if err != nil {
+						return err
+					}
+				}
+				if suffix := configOptions.hostnameSuffix; suffix != sshConfigOpts.hostnameSuffix && suffix != "coder" {
+					configOptions.hostnameSuffix, err = confirmDeploymentHostname(inv, section, "hostname-suffix", suffix, "*."+suffix)
+					if err != nil {
+						return err
+					}
+				}
+			}
+
 			err = configOptions.writeToBuffer(buf)
 			if err != nil {
 				return err
@@ -631,9 +677,15 @@ func mergeSSHOptions(
 	configOptions.coderBinaryPath = coderBinaryPath
 	// user config takes precedence
 	if user.userHostPrefix == "" {
+		if err := codersdk.ValidateWorkspaceHostnameCharacters(coderd.HostnamePrefix); err != nil {
+			return sshConfigOptions{}, xerrors.Errorf("invalid ssh config from coderd: %w", err)
+		}
 		configOptions.userHostPrefix = coderd.HostnamePrefix
 	}
 	if user.hostnameSuffix == "" {
+		if err := codersdk.ValidateWorkspaceHostnameCharacters(coderd.HostnameSuffix); err != nil {
+			return sshConfigOptions{}, xerrors.Errorf("invalid ssh config from coderd: %w", err)
+		}
 		configOptions.hostnameSuffix = coderd.HostnameSuffix
 	}
 
