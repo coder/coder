@@ -64,7 +64,7 @@ func New(ctx context.Context, logger slog.Logger, sub pubsub.Subscriber, db data
 // @Success 101 {object} workspacesdk.ConnectionWatchEvent
 // @Router /api/v2/workspaces/{workspace}/agent-connection-watch [get]
 func (w *Watcher) WorkspaceAgentConnectionWatch(rw http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
+	ctx, cancel := context.WithCancel(r.Context())
 	workspace := httpmw.WorkspaceParam(r)
 	agentName := r.URL.Query().Get("agent_name")
 
@@ -72,7 +72,7 @@ func (w *Watcher) WorkspaceAgentConnectionWatch(rw http.ResponseWriter, r *http.
 	filteredEvents <- event{sync: true} // init sync
 	cancelWorkspaceSubscribe, err := w.sub.SubscribeWithErr(wspubsub.WorkspaceEventChannel(workspace.OwnerID),
 		wspubsub.HandleWorkspaceEvent(
-			func(ctx context.Context, payload wspubsub.WorkspaceEvent, err error) {
+			func(_ context.Context, payload wspubsub.WorkspaceEvent, err error) {
 				if err != nil {
 					// subscription error, resync
 					select {
@@ -90,6 +90,7 @@ func (w *Watcher) WorkspaceAgentConnectionWatch(rw http.ResponseWriter, r *http.
 				}
 			}))
 	if err != nil {
+		defer cancel()
 		w.logger.Error(ctx, "failed to subscribe to workspace events",
 			slog.Error(err), slog.F("owner_id", workspace.OwnerID))
 		httpapi.Write(ctx, rw, http.StatusInternalServerError, codersdk.Response{
@@ -99,6 +100,9 @@ func (w *Watcher) WorkspaceAgentConnectionWatch(rw http.ResponseWriter, r *http.
 		return
 	}
 	defer cancelWorkspaceSubscribe()
+	// Unblock pending sends before unsubscribe waits for callbacks. The
+	// pubsub callback context does not follow the watch's lifetime.
+	defer cancel()
 
 	closed := false
 	w.mu.Lock()
@@ -129,9 +133,7 @@ func (w *Watcher) WorkspaceAgentConnectionWatch(rw http.ResponseWriter, r *http.
 	// including Pong messages sent in response to our Ping heartbeats.
 	_ = conn.CloseRead(ctx)
 
-	ctx, cancel := context.WithCancel(ctx)
 	go httpapi.HeartbeatClose(ctx, w.logger, cancel, conn)
-	defer cancel()
 
 	u := &updater{
 		db:          w.db,
