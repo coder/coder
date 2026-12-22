@@ -57,6 +57,7 @@ type DeploymentOptions struct {
 	DisableSubdomainApps                 bool
 	DangerousAllowPathAppSharing         bool
 	DangerousAllowPathAppSiteOwnerAccess bool
+	DangerousAllowCrossOriginAppRequests bool
 	ServeHTTPS                           bool
 
 	StatsCollectorOptions workspaceapps.StatsCollectorOptions

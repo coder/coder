@@ -39,7 +39,6 @@ import { Checkbox } from "#/components/Checkbox/Checkbox";
 import { ConfirmDialog } from "#/components/Dialog/ConfirmDialog/ConfirmDialog";
 import { ExternalImage } from "#/components/ExternalImage/ExternalImage";
 import { InfoTooltip } from "#/components/InfoTooltip/InfoTooltip";
-import { Link } from "#/components/Link/Link";
 import { Skeleton } from "#/components/Skeleton/Skeleton";
 import { Spinner } from "#/components/Spinner/Spinner";
 import {
@@ -54,6 +53,7 @@ import {
 	TableHead,
 	TableHeader,
 	TableRow,
+	TableRowLink,
 } from "#/components/Table/Table";
 import {
 	TableLoaderSkeleton,
@@ -365,19 +365,12 @@ const WorkspaceName: React.FC<WorkspaceNameProps> = ({
 	}
 
 	return (
-		<Link
-			asChild
-			showExternalIcon={false}
-			className="my-0 py-0 pl-0 font-semibold text-inherit visited:text-inherit whitespace-nowrap select-none"
+		<TableRowLink
+			to={workspacePageLink}
+			className="font-semibold whitespace-nowrap select-none"
 		>
-			<RouterLink
-				to={workspacePageLink}
-				onClick={(e) => e.stopPropagation()}
-				onAuxClick={(e) => e.stopPropagation()}
-			>
-				{workspace.name}
-			</RouterLink>
-		</Link>
+			{workspace.name}
+		</TableRowLink>
 	);
 };
 

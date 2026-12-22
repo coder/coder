@@ -1373,6 +1373,7 @@ const (
 	AuditActionDisconnect           AuditAction = "disconnect"
 	AuditActionOpen                 AuditAction = "open"
 	AuditActionClose                AuditAction = "close"
+	AuditActionCancel               AuditAction = "cancel"
 )
 
 func (e *AuditAction) Scan(src interface{}) error {
@@ -1424,7 +1425,8 @@ func (e AuditAction) Valid() bool {
 		AuditActionConnect,
 		AuditActionDisconnect,
 		AuditActionOpen,
-		AuditActionClose:
+		AuditActionClose,
+		AuditActionCancel:
 		return true
 	}
 	return false
@@ -1445,6 +1447,7 @@ func AllAuditActionValues() []AuditAction {
 		AuditActionDisconnect,
 		AuditActionOpen,
 		AuditActionClose,
+		AuditActionCancel,
 	}
 }
 
@@ -4321,6 +4324,7 @@ const (
 	ResourceTypeChatOrganizationModelOverride ResourceType = "chat_organization_model_override"
 	ResourceTypeChatUserModelOverride         ResourceType = "chat_user_model_override"
 	ResourceTypeAIModel                       ResourceType = "ai_model"
+	ResourceTypeWorkspaceAgentPortShare       ResourceType = "workspace_agent_port_share"
 )
 
 func (e *ResourceType) Scan(src interface{}) error {
@@ -4410,7 +4414,8 @@ func (e ResourceType) Valid() bool {
 		ResourceTypeChatProjectSkill,
 		ResourceTypeChatOrganizationModelOverride,
 		ResourceTypeChatUserModelOverride,
-		ResourceTypeAIModel:
+		ResourceTypeAIModel,
+		ResourceTypeWorkspaceAgentPortShare:
 		return true
 	}
 	return false
@@ -4469,6 +4474,7 @@ func AllResourceTypeValues() []ResourceType {
 		ResourceTypeChatOrganizationModelOverride,
 		ResourceTypeChatUserModelOverride,
 		ResourceTypeAIModel,
+		ResourceTypeWorkspaceAgentPortShare,
 	}
 }
 
@@ -6669,6 +6675,18 @@ type MCPServerConfig struct {
 	SigningSecretKeyID       sql.NullString `db:"signing_secret_key_id" json:"signing_secret_key_id"`
 	OAuth2Resource           string         `db:"oauth2_resource" json:"oauth2_resource"`
 	OAuth2ClientRegistration string         `db:"oauth2_client_registration" json:"oauth2_client_registration"`
+}
+
+// Outbox of MCP Events that the Coder MCP server produces.
+type MCPServerProducerEvent struct {
+	ID             int64           `db:"id" json:"id"`
+	Xid            int64           `db:"xid" json:"xid"`
+	EventType      string          `db:"event_type" json:"event_type"`
+	OrganizationID uuid.UUID       `db:"organization_id" json:"organization_id"`
+	OwnerID        uuid.UUID       `db:"owner_id" json:"owner_id"`
+	ResourceID     uuid.UUID       `db:"resource_id" json:"resource_id"`
+	Data           json.RawMessage `db:"data" json:"data"`
+	CreatedAt      time.Time       `db:"created_at" json:"created_at"`
 }
 
 type MCPServerUserToken struct {

@@ -2,6 +2,7 @@ package workspaceapps_test
 
 import (
 	"crypto/rand"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -336,6 +337,96 @@ func Test_FromRequest(t *testing.T) {
 		require.True(t, ok, "expected a token to be found")
 		// Confirm it is the correct token.
 		require.Equal(t, signed.UserID, token.UserID)
+	})
+}
+
+// Workspace proxies decode the token's JSON, so each level needs its own JSON
+// name. encoding/json silently drops fields that share one.
+func Test_SignedTokenJSON(t *testing.T) {
+	t.Parallel()
+
+	token := workspaceapps.SignedToken{
+		Request: workspaceapps.Request{
+			AccessMethod:      workspaceapps.AccessMethodSubdomain,
+			BasePath:          "/",
+			UsernameOrID:      "user",
+			WorkspaceNameOrID: "workspace",
+			AppSlugOrPort:     "app",
+		},
+		UserID:      uuid.New(),
+		WorkspaceID: uuid.New(),
+		AgentID:     uuid.New(),
+		AppURL:      "http://127.0.0.1:8080",
+		// The owner opening their own public app.
+		AdmittedLevel:            codersdk.WorkspaceAppSharingLevelOwner,
+		AppSharingLevel:          codersdk.WorkspaceAppSharingLevelPublic,
+		AllowCrossOriginRequests: true,
+	}
+	raw, err := json.Marshal(token)
+	require.NoError(t, err)
+
+	var fields map[string]any
+	require.NoError(t, json.Unmarshal(raw, &fields))
+	require.Equal(t, "owner", fields["sharing_level"])
+	require.Equal(t, "public", fields["app_sharing_level"])
+
+	var got workspaceapps.SignedToken
+	require.NoError(t, json.Unmarshal(raw, &got))
+	require.Equal(t, token, got)
+
+	// A coderd that sets only the admitted level leaves the app's level
+	// empty, which callers treat as non-public.
+	var admittedOnly workspaceapps.SignedToken
+	require.NoError(t, json.Unmarshal([]byte(`{"sharing_level":"public"}`), &admittedOnly))
+	require.Equal(t, codersdk.WorkspaceAppSharingLevelPublic, admittedOnly.AdmittedLevel)
+	require.Empty(t, admittedOnly.AppSharingLevel)
+}
+
+func Test_AppSignInPayload(t *testing.T) {
+	t.Parallel()
+
+	t.Run("Lifetime", func(t *testing.T) {
+		t.Parallel()
+
+		now := time.Now()
+		var payload workspaceapps.AppSignInPayload
+		payload.Fill(now)
+		require.NotEmpty(t, payload.ID)
+		require.Equal(t, payload.Expiry.Time().Add(30*time.Second), payload.ReplayExpiry())
+
+		require.NoError(t, payload.Validate(jwt.Expected{Time: now}))
+		// Valid until 30s past expiry to allow for clock skew, and no longer.
+		require.NoError(t, payload.Validate(jwt.Expected{Time: now.Add(59 * time.Second)}))
+		require.Error(t, payload.Validate(jwt.Expected{Time: now.Add(61 * time.Second)}))
+		// Valid from 90s before minting, for a server whose clock is behind.
+		require.NoError(t, payload.Validate(jwt.Expected{Time: now.Add(-89 * time.Second)}))
+		require.Error(t, payload.Validate(jwt.Expected{Time: now.Add(-91 * time.Second)}))
+
+		payload.ID = ""
+		require.Error(t, payload.Validate(jwt.Expected{Time: now}))
+	})
+
+	// Old servers only know EncryptedAPIKeyPayload, so they must refuse the
+	// new payload, and the sign-in host must refuse the old one.
+	t.Run("AudiencesDiffer", func(t *testing.T) {
+		t.Parallel()
+
+		ctx := testutil.Context(t, testutil.WaitShort)
+		key := jwtutils.StaticKey{ID: "test", Key: generateSecret(t, 32)}
+
+		var signIn workspaceapps.AppSignInPayload
+		signIn.Fill(time.Now())
+		signInStr, err := jwtutils.Encrypt(ctx, key, signIn)
+		require.NoError(t, err)
+		var asPath workspaceapps.EncryptedAPIKeyPayload
+		require.Error(t, jwtutils.Decrypt(ctx, key, signInStr, &asPath))
+
+		var path workspaceapps.EncryptedAPIKeyPayload
+		path.Fill(time.Now())
+		pathStr, err := jwtutils.Encrypt(ctx, key, path)
+		require.NoError(t, err)
+		var asSignIn workspaceapps.AppSignInPayload
+		require.Error(t, jwtutils.Decrypt(ctx, key, pathStr, &asSignIn))
 	})
 }
 
