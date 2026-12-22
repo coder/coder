@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"sync/atomic"
 	"testing"
 
 	"github.com/spf13/afero"
@@ -24,6 +25,35 @@ func newTestFs(base afero.Fs) *testFs {
 
 func (*testFs) Open(name string) (afero.File, error) {
 	return nil, os.ErrPermission
+}
+
+// readdirCountingFs counts Readdir calls on files it opens.
+type readdirCountingFs struct {
+	afero.Fs
+	readdirCalls *atomic.Int64
+}
+
+func (fs readdirCountingFs) Open(name string) (afero.File, error) {
+	f, err := fs.Fs.Open(name)
+	if err != nil {
+		return nil, err
+	}
+	return readdirCountingFile{File: f, readdirCalls: fs.readdirCalls}, nil
+}
+
+type readdirCountingFile struct {
+	afero.File
+	readdirCalls *atomic.Int64
+}
+
+func (f readdirCountingFile) Readdir(count int) ([]os.FileInfo, error) {
+	f.readdirCalls.Add(1)
+	return f.File.Readdir(count)
+}
+
+func (f readdirCountingFile) Readdirnames(n int) ([]string, error) {
+	f.readdirCalls.Add(1)
+	return f.File.Readdirnames(n)
 }
 
 func TestListFilesWithQueryParam(t *testing.T) {
@@ -243,4 +273,71 @@ func TestListFilesListDrives(t *testing.T) {
 	}
 	resp, err = listFiles(fs, "", query)
 	require.ErrorContains(t, err, "drive")
+}
+
+func TestListFilesPathOnly(t *testing.T) {
+	t.Parallel()
+
+	fs := afero.NewMemMapFs()
+	home, err := os.UserHomeDir()
+	require.NoError(t, err)
+	for _, name := range []string{"a.txt", "b.txt", "c.txt"} {
+		require.NoError(t, afero.WriteFile(fs, filepath.Join(home, name), []byte("x"), 0o600))
+	}
+	require.NoError(t, fs.MkdirAll(filepath.Join(home, "repos"), 0o755))
+
+	t.Run("SkipsReaddir", func(t *testing.T) {
+		t.Parallel()
+
+		var readdirCalls atomic.Int64
+		countingFs := readdirCountingFs{Fs: fs, readdirCalls: &readdirCalls}
+		resp, err := listFiles(countingFs, "", workspacesdk.LSRequest{
+			Path:       []string{},
+			Relativity: workspacesdk.LSRelativityHome,
+			PathOnly:   true,
+		})
+		require.NoError(t, err)
+		require.Equal(t, home, resp.AbsolutePathString)
+		require.Equal(t, pathToArray(home), resp.AbsolutePath)
+		require.NotNil(t, resp.Contents)
+		require.Empty(t, resp.Contents)
+		require.Zero(t, readdirCalls.Load())
+	})
+
+	t.Run("WithoutPathOnlyListsContents", func(t *testing.T) {
+		t.Parallel()
+
+		var readdirCalls atomic.Int64
+		countingFs := readdirCountingFs{Fs: fs, readdirCalls: &readdirCalls}
+		resp, err := listFiles(countingFs, "", workspacesdk.LSRequest{
+			Path:       []string{},
+			Relativity: workspacesdk.LSRelativityHome,
+		})
+		require.NoError(t, err)
+		require.Equal(t, home, resp.AbsolutePathString)
+		require.Len(t, resp.Contents, 4)
+		require.Positive(t, readdirCalls.Load())
+	})
+
+	t.Run("NotADirectory", func(t *testing.T) {
+		t.Parallel()
+
+		_, err := listFiles(fs, "", workspacesdk.LSRequest{
+			Path:       []string{"a.txt"},
+			Relativity: workspacesdk.LSRelativityHome,
+			PathOnly:   true,
+		})
+		require.ErrorContains(t, err, "is not a directory")
+	})
+
+	t.Run("NonExistentDirectory", func(t *testing.T) {
+		t.Parallel()
+
+		_, err := listFiles(fs, "", workspacesdk.LSRequest{
+			Path:       []string{"missing"},
+			Relativity: workspacesdk.LSRelativityHome,
+			PathOnly:   true,
+		})
+		require.ErrorIs(t, err, os.ErrNotExist)
+	})
 }
