@@ -1,7 +1,9 @@
 import type * as TypesGen from "#/api/typesGenerated";
-import { MockChatMessage } from "#/testHelpers/chatEntities";
+import type { ModelSelectorOption } from "#/modules/aiModels/ModelSelector";
+import { MockChat, MockChatMessage } from "#/testHelpers/chatEntities";
 import { MockUserPreferenceSettings } from "#/testHelpers/entities";
 import { MockPngBase64 } from "#/testHelpers/files";
+import type { AgentChatPageView } from "../../AgentChatPage/AgentChatPageView";
 import { type ChatStore, createChatStore } from "./chatStore";
 import {
 	type DeriveLiveStatusParams,
@@ -46,10 +48,9 @@ export type StoryStreamRenderState = {
 	liveStatus: LiveStatusModel;
 };
 
-export const MockCollapsedStepsPreferences: TypesGen.UserPreferenceSettings = {
+export const MockCollapsedShellPreferences: TypesGen.UserPreferenceSettings = {
 	...MockUserPreferenceSettings,
 	shell_tool_display_mode: "always_collapsed",
-	collapse_assistant_steps: true,
 };
 
 /**
@@ -83,6 +84,133 @@ export const buildLongConversation = (
 		});
 	}
 	return messages;
+};
+
+/** Chat ID used by the agent chat view fixture and its route. */
+export const agentChatViewFixtureID = "agent-detail-view-1";
+
+/** Selected model for the agent chat view fixture. */
+export const defaultModelID = "model-config-1";
+
+/** Model options for the agent chat view fixture. */
+export const MockDefaultModelOptions: ModelSelectorOption[] = [
+	{
+		id: defaultModelID,
+		provider: "openai",
+		model: "gpt-4o",
+		displayName: "GPT-4o",
+	},
+];
+
+/** Build a chat entity for the agent chat view fixture. */
+export const buildAgentChatViewChat = (
+	overrides: Partial<TypesGen.Chat> = {},
+): TypesGen.Chat => ({
+	...MockChat,
+	id: agentChatViewFixtureID,
+	title: "Help me refactor",
+	last_model_config_id: defaultModelID,
+	...overrides,
+});
+
+type ViewProps = React.ComponentProps<typeof AgentChatPageView>;
+
+type MockFunction = <Args extends unknown[], Result>(
+	implementation?: (...args: Args) => Result,
+) => (...args: Args) => Result;
+
+/** Build the default git watcher for an agent chat view fixture. */
+export const buildGitWatcher = (
+	mock: MockFunction,
+): ViewProps["gitWatcher"] => ({
+	repositories: new Map(),
+	everDirty: new Set(),
+	hasReceivedChanges: true,
+	refresh: mock(() => true),
+});
+
+/** Build fresh view props with callbacks mocked by the caller's test runner. */
+export const buildAgentChatViewProps = (
+	mock: MockFunction,
+	overrides: Omit<Partial<ViewProps>, "editing"> & {
+		store: ViewProps["store"];
+		editing?: Partial<ViewProps["editing"]>;
+	},
+): ViewProps => {
+	const { editing, ...props } = overrides;
+	return {
+		chat: buildAgentChatViewChat(),
+		persistedError: undefined,
+		effectiveSelectedModel: defaultModelID,
+		setSelectedModel: mock(),
+		modelOptions: MockDefaultModelOptions,
+		modelCatalog: undefined,
+		modelSelectorPlaceholder: "Select a model",
+		hasModelOptions: true,
+		isInputDisabled: false,
+		isSubmissionPending: false,
+		isInterruptPending: false,
+		showSidebarPanel: false,
+		onSetShowSidebarPanel: mock(),
+		openPreviewEnabled: false,
+		gitWatcher: buildGitWatcher(mock),
+		turnActions: {
+			onInterrupt: mock(),
+			compaction: { onCompact: mock(), isButtonPending: false },
+		},
+		handleDeleteQueuedMessage: mock(),
+		handlePromoteQueuedMessage: mock(),
+		handleEditQueuedMessage: mock(),
+		handleEndQueuedMessageEdit: mock(),
+		queuedMessageUnderEditID: null,
+		hasMoreMessages: false,
+		isFetchingMoreMessages: false,
+		hasFetchMoreError: false,
+		onFetchMoreMessages: mock(async () => {}),
+		mcpServers: [],
+		selectedMCPServerIds: [],
+		onMCPSelectionChange: mock(),
+		canConfigureAgentSetup: true,
+		providerCount: 1,
+		modelCount: 1,
+		unsupportedProviderNames: [],
+		onReasoningEffortChange: mock(),
+		isModelCatalogLoading: false,
+		onPlanModeToggle: mock(),
+		isWorkspaceLoading: false,
+		onImplementPlan: mock(),
+		onSendAskUserQuestionResponse: mock(),
+		urlTransform: (url) => url,
+		...props,
+		editing: {
+			chatInputRef: { current: null },
+			editorInitialValue: "",
+			initialEditorState: undefined,
+			remountKey: 0,
+			editingTarget: null,
+			editingFileBlocks: [],
+			handleBeginHistoryEdit: mock(),
+			handleCancelEdit: mock(),
+			handleSendFromInput: mock(),
+			handleContentChange: mock(),
+			...editing,
+		},
+	};
+};
+
+/** Build a chat store seeded with durable messages and an optional queue. */
+export const buildStoreWithMessages = (
+	msgs: TypesGen.ChatMessage[],
+	status: TypesGen.ChatStatus = "waiting",
+	queuedMessages?: TypesGen.ChatQueuedMessage[],
+) => {
+	const store = createChatStore();
+	store.upsertDurableMessages(msgs);
+	store.applyServerChatStatus(status);
+	if (queuedMessages) {
+		store.setQueuedMessages(queuedMessages);
+	}
+	return store;
 };
 
 const DEFAULT_LIVE_STATUS_PARAMS: DeriveLiveStatusParams = {
@@ -152,7 +280,7 @@ export const MockWorkingBlock: WorkingBlock = {
 	startedAt: FIXTURE_NOW - 12_000,
 	endedAt: FIXTURE_NOW,
 	stepCount: 2,
-	isLive: false,
+	state: "complete",
 	isPartial: false,
 };
 
@@ -162,54 +290,56 @@ type ToolStep = {
 	result: TypesGen.ChatToolResultPart["result"];
 };
 
-const workingStepMessages = (
-	id: number,
-	toolCallId: string,
-	callAt: number,
-	resultAt: number,
-	{
-		toolName = "execute",
-		args = { command: `echo ${toolCallId}` },
-		result = { output: `${toolCallId} output`, exit_code: "0" },
-	}: Partial<ToolStep> = {},
-): TypesGen.ChatMessage[] => [
-	{
-		...MockChatMessage,
-		id,
-		role: "assistant",
-		created_at: workingFixtureTime(callAt),
-		content: [
-			{
-				type: "tool-call",
-				tool_call_id: toolCallId,
-				tool_name: toolName,
-				args,
-				created_at: workingFixtureTime(callAt),
-			},
-		],
-	},
-	{
-		...MockChatMessage,
-		id: id + 1,
-		role: "tool",
-		created_at: workingFixtureTime(resultAt),
-		content: [
-			{
-				type: "tool-result",
-				tool_call_id: toolCallId,
-				tool_name: toolName,
-				result,
-				created_at: workingFixtureTime(resultAt),
-			},
-		],
-	},
-];
-
-/** A tool step that attaches `file`, in the message shape the server stores. */
-export const attachmentStepMessages = ({
+/** A persisted tool call and its result, timed from the fixture clock. */
+export const workingStepMessages = ({
 	id,
 	toolCallId,
 	callAt,
+	resultAt,
+	toolName = "execute",
+	args = { command: `echo ${toolCallId}` },
+	result = { output: `${toolCallId} output`, exit_code: "0" },
+}: Partial<ToolStep> & {
+	id: number;
+	toolCallId: string;
+	callAt: number;
+	resultAt: number;
+}) =>
+	[
+		{
+			...MockChatMessage,
+			id,
+			role: "assistant",
+			created_at: workingFixtureTime(callAt),
+			content: [
+				{
+					type: "tool-call",
+					tool_call_id: toolCallId,
+					tool_name: toolName,
+					args,
+					created_at: workingFixtureTime(callAt),
+				},
+			],
+		},
+		{
+			...MockChatMessage,
+			id: id + 1,
+			role: "tool",
+			created_at: workingFixtureTime(resultAt),
+			content: [
+				{
+					type: "tool-result",
+					tool_call_id: toolCallId,
+					tool_name: toolName,
+					result,
+					created_at: workingFixtureTime(resultAt),
+				},
+			],
+		},
+	] satisfies [TypesGen.ChatMessage, TypesGen.ChatMessage];
+
+/** A tool step that attaches `file`, in the message shape the server stores. */
+export const attachmentStepMessages = ({
 	file,
 	...step
 }: ToolStep & {
@@ -218,13 +348,11 @@ export const attachmentStepMessages = ({
 	callAt: number;
 	file: TypesGen.ChatFilePart;
 }): TypesGen.ChatMessage[] => {
-	const [callMessage, resultMessage] = workingStepMessages(
-		id,
-		toolCallId,
-		callAt,
-		callAt + 1,
-		step,
-	);
+	const { id, callAt } = step;
+	const [callMessage, resultMessage] = workingStepMessages({
+		...step,
+		resultAt: callAt + 1,
+	});
 	return [
 		callMessage,
 		{
@@ -249,8 +377,18 @@ export const MockWorkingMessages: TypesGen.ChatMessage[] = [
 		created_at: workingFixtureTime(0),
 		content: [{ type: "text", text: "Inspect the workspace" }],
 	},
-	...workingStepMessages(2, "first", 1, 4),
-	...workingStepMessages(4, "second", 5, 13),
+	...workingStepMessages({
+		id: 2,
+		toolCallId: "first",
+		callAt: 1,
+		resultAt: 4,
+	}),
+	...workingStepMessages({
+		id: 4,
+		toolCallId: "second",
+		callAt: 5,
+		resultAt: 13,
+	}),
 	{
 		...MockChatMessage,
 		id: 6,
@@ -386,7 +524,12 @@ export const MockAttachedFileMessages: TypesGen.ChatMessage[] = [
  */
 export const MockPageFromAttachedFileMessages: TypesGen.ChatMessage[] = [
 	...MockAttachedFileMessages.slice(2),
-	...workingStepMessages(5, "verify", 5, 13),
+	...workingStepMessages({
+		id: 5,
+		toolCallId: "verify",
+		callAt: 5,
+		resultAt: 13,
+	}),
 	{
 		...MockChatMessage,
 		id: 7,
@@ -452,7 +595,12 @@ export const MockAttachmentWorkingMessages: TypesGen.ChatMessage[] = [
 		},
 		result: { name: "report.pdf" },
 	}),
-	...workingStepMessages(7, "second", 7, 13),
+	...workingStepMessages({
+		id: 7,
+		toolCallId: "second",
+		callAt: 7,
+		resultAt: 13,
+	}),
 	{
 		...MockChatMessage,
 		id: 9,
@@ -526,7 +674,11 @@ export const MockUnansweredAttachmentMessages: TypesGen.ChatMessage[] =
 
 export const MockClearedAttachmentMessages: TypesGen.ChatMessage[] = [
 	...MockMixedAttachmentMessages,
-	...workingStepMessages(24, "clear", 31, 31, {
+	...workingStepMessages({
+		id: 24,
+		toolCallId: "clear",
+		callAt: 31,
+		resultAt: 31,
 		toolName: "chat_cleared",
 		args: { source: "manual" },
 		result: { source: "manual" },
@@ -626,7 +778,12 @@ export const buildReconnectState = (
 });
 
 const MockLongTurn = Array.from({ length: 60 }, (_, index) =>
-	workingStepMessages(100 + index * 2, `step-${index}`, index, index),
+	workingStepMessages({
+		id: 100 + index * 2,
+		toolCallId: `step-${index}`,
+		callAt: index,
+		resultAt: index,
+	}),
 ).flat();
 
 /**

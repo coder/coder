@@ -176,21 +176,6 @@
           vendorHash = "sha256-4Cb15MhKyhRvYVKfMqBwuC3WBBIJE6AinJt02+TSMVY=";
         };
 
-        paralleltestctx = unstablePkgs.buildGo126Module {
-          pname = "paralleltestctx";
-          version = "0.0.2-unstable-2026-10-20";
-
-          src = pkgs.fetchFromGitHub {
-            owner = "coder";
-            repo = "paralleltestctx";
-            rev = "95009df793fb85bcbe71628e6dded30e5cfdb3c3";
-            sha256 = "sha256-8uvRRSDPgXGtSL5YFdd5gxPAt0d9jXZ+kPivrkkgI7c=";
-          };
-
-          subPackages = [ "cmd/paralleltestctx" ];
-          vendorHash = "sha256-gWFc1Cm+UMNcvBxUgyVrreFXbwR8rwac4L2QBUDKo6M=";
-        };
-
         # Keep this pin aligned with mise.toml when updating Terraform.
         terraform_1_15_5 =
           let
@@ -331,7 +316,6 @@
             nodejs
             openssh
             openssl
-            paralleltestctx
             pango
             pixman
             pkg-config

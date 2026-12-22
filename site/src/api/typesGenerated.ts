@@ -97,6 +97,12 @@ export interface AIBridgeConfig {
 	 * unaffected.
 	 */
 	readonly disable_content_recording: boolean;
+	/**
+	 * Lets API keys without the coder:all, user:* or user:read_personal scope
+	 * use AI Gateway. Keys with the coder:application_connect scope are still
+	 * rejected.
+	 */
+	readonly allow_any_scope: boolean;
 }
 
 // From codersdk/aibridge.go
@@ -445,6 +451,70 @@ export interface AIGatewayRetention {
 	readonly retention_ms: number;
 }
 
+// From codersdk/aimodels.go
+/**
+ * AIModel is an AI Governance model: one model on one configured AI provider
+ * in one organization. Models are retired, never deleted, so anything that
+ * references a model keeps its meaning.
+ */
+export interface AIModel {
+	readonly id: string;
+	readonly organization_id: string;
+	readonly provider: AIModelProvider;
+	readonly model: string;
+	/**
+	 * DisplayName is empty when the model has none.
+	 */
+	readonly display_name: string;
+	readonly state: AIModelState;
+	/**
+	 * OrgPriceID identifies the organization's latest price row. It is nil
+	 * when the organization never set a price for the model, and it stays set
+	 * after the price is cleared, so read PriceSource to tell whether the
+	 * organization price applies.
+	 */
+	readonly org_price_id: string | null;
+	/**
+	 * OrgPrice is the organization's latest recorded price. Read PriceSource
+	 * to tell whether it applies.
+	 */
+	readonly org_price: AIModelTokenPrices;
+	/**
+	 * PriceSource is where the price in effect for the model comes from. It
+	 * is none when the provider is deleted, whatever prices are recorded. A
+	 * retired model's organization price does not apply, so its source is the
+	 * site-wide price, or none.
+	 */
+	readonly price_source: AIModelEffectivePriceSource;
+	/**
+	 * SiteWidePrice is the site-wide price for the provider's type, preferring
+	 * a custom price over the price book. It is nil when there is none. Read
+	 * PriceSource to tell whether it applies.
+	 */
+	readonly site_wide_price: AIModelTokenPrices | null;
+	/**
+	 * CoderAgentsConfigurations lists the Coder Agents configurations that
+	 * serve the model, limited to those the caller can read.
+	 */
+	readonly coder_agents_configurations: readonly ChatModel[];
+	readonly created_at: string;
+	readonly updated_at: string;
+}
+
+// From codersdk/aimodels.go
+export type AIModelEffectivePriceSource =
+	| "custom"
+	| "default"
+	| "none"
+	| "organization";
+
+export const AIModelEffectivePriceSources: AIModelEffectivePriceSource[] = [
+	"custom",
+	"default",
+	"none",
+	"organization",
+];
+
 // From codersdk/aimodelprices.go
 /**
  * AIModelPrice is a per-model token price used by AI Gateway to compute the
@@ -480,6 +550,53 @@ export const AIModelPriceSources: AIModelPriceSource[] = ["custom", "default"];
 export interface AIModelPriceUpsert {
 	readonly provider: string;
 	readonly model: string;
+	readonly input_price: number | null;
+	readonly output_price: number | null;
+	readonly cache_read_price: number | null;
+	readonly cache_write_price: number | null;
+}
+
+// From codersdk/aimodels.go
+/**
+ * AIModelProvider summarizes the configured AI provider that serves an AI
+ * Governance model.
+ */
+export interface AIModelProvider {
+	readonly id: string;
+	/**
+	 * Name is unique among providers that are not deleted.
+	 */
+	readonly name: string;
+	/**
+	 * DisplayName is the provider's display name, or its name when it has
+	 * none.
+	 */
+	readonly display_name: string;
+	readonly type: AIProviderType;
+	/**
+	 * Deleted is true when the provider is deleted. Its models stay listed
+	 * only while a Coder Agents configuration serves them.
+	 */
+	readonly deleted: boolean;
+	/**
+	 * Enabled is false when the provider is disabled. Its models stay listed.
+	 */
+	readonly enabled: boolean;
+}
+
+// From codersdk/aimodels.go
+export type AIModelState = "active" | "retired";
+
+export const AIModelStates: AIModelState[] = ["active", "retired"];
+
+// From codersdk/aimodels.go
+/**
+ * AIModelTokenPrices are a model's token prices, in integer micro-units per
+ * million tokens. A nil price is not set. A price is used as a whole: its nil
+ * prices are not filled in from a less specific price. 0 declares the token
+ * type free of charge.
+ */
+export interface AIModelTokenPrices {
 	readonly input_price: number | null;
 	readonly output_price: number | null;
 	readonly cache_read_price: number | null;
@@ -2018,6 +2135,7 @@ export interface AssignableRoles extends Role {
 
 // From codersdk/audit.go
 export type AuditAction =
+	| "cancel"
 	| "close"
 	| "connect"
 	| "create"
@@ -2033,6 +2151,7 @@ export type AuditAction =
 	| "write";
 
 export const AuditActions: AuditAction[] = [
+	"cancel",
 	"close",
 	"connect",
 	"create",
@@ -2495,6 +2614,11 @@ export interface ChatAttachment {
 	 */
 	readonly part_index: number;
 	readonly role: ChatAttachmentRole;
+	/**
+	 * The user who posted the message. Absent when the message has no
+	 * author, such as one the agent wrote.
+	 */
+	readonly created_by?: string;
 	readonly file: ChatAttachmentFile;
 }
 
@@ -2710,6 +2834,16 @@ export const ChatAutomationTargetModes: ChatAutomationTargetMode[] = [
 	"existing_chat",
 	"new_chat",
 ];
+
+// From codersdk/chatautomations.go
+/**
+ * ChatAutomationsFilter narrows the automations within an organization.
+ */
+export interface ChatAutomationsFilter {
+	readonly owner?: string;
+	readonly enabled?: boolean;
+	readonly q?: string;
+}
 
 // From codersdk/chats.go
 export type ChatBusyBehavior = "queue" | "steer";
@@ -3097,7 +3231,41 @@ export interface ChatDiffContents {
 	readonly branch?: string;
 	readonly pull_request_url?: string;
 	readonly diff?: string;
+	/**
+	 * ExternalAuthRequired is set when the diff cannot be fetched because
+	 * the chat owner has no usable token for the git provider, either
+	 * because the account was never linked or because the provider
+	 * rejected the stored token. The owner must authenticate.
+	 */
+	readonly external_auth_required?: ChatDiffExternalAuth;
 }
+
+// From codersdk/chats.go
+/**
+ * ChatDiffExternalAuth identifies the external auth provider that the chat
+ * owner must authenticate with to view a chat diff.
+ */
+export interface ChatDiffExternalAuth {
+	readonly provider_id: string;
+	readonly display_name: string;
+	readonly display_icon: string;
+	readonly authenticate_url: string;
+}
+
+// From codersdk/chats.go
+/**
+ * ChatDiffFileContents contains the text used to expand a chat diff.
+ */
+export interface ChatDiffFileContents {
+	readonly contents: string;
+}
+
+// From codersdk/chats.go
+/**
+ * ChatDiffFileMaxSize is the largest file size, in bytes, returned by
+ * GetChatDiffLocalFile. Larger files return HTTP 413.
+ */
+export const ChatDiffFileMaxSize = 1048576;
 
 // From codersdk/chats.go
 /**
@@ -3651,6 +3819,11 @@ export interface ChatModelCallConfig {
  */
 export interface ChatModelCapabilities {
 	readonly reasoning?: boolean;
+	/**
+	 * Lists the reasoning effort levels the model accepts. When the list is
+	 * empty, Coder detects them from the model identifier.
+	 */
+	readonly reasoning_efforts?: readonly string[];
 }
 
 // From codersdk/chats.go
@@ -5903,6 +6076,8 @@ export interface DangerousConfig {
 	readonly allow_path_app_sharing: boolean;
 	readonly allow_path_app_site_owner_access: boolean;
 	readonly allow_all_cors: boolean;
+	readonly allow_template_admin_state_pull: boolean;
+	readonly allow_cross_origin_app_requests: boolean;
 }
 
 // From codersdk/database.go
@@ -6425,6 +6600,7 @@ export type Experiment =
 	| "enable-ai-workspace-debug"
 	| "example"
 	| "mcp-server-http"
+	| "mcp-server-producer-events"
 	| "no_nats_pubsub"
 	| "notifications"
 	| "open-preview"
@@ -6506,6 +6682,7 @@ export const Experiments: Experiment[] = [
 	"enable-ai-workspace-debug",
 	"example",
 	"mcp-server-http",
+	"mcp-server-producer-events",
 	"no_nats_pubsub",
 	"notifications",
 	"open-preview",
@@ -6688,6 +6865,20 @@ export interface ExternalAuthUser {
 	readonly profile_url: string;
 	readonly name: string;
 }
+
+// From codersdk/users.go
+/**
+ * FavoriteModelIDMaxLength is the longest allowed model ID, in bytes, in
+ * FavoriteModelIDs.
+ */
+export const FavoriteModelIDMaxLength = 64;
+
+// From codersdk/users.go
+/**
+ * FavoriteModelIDsMaxEntries is the most model IDs FavoriteModelIDs can
+ * hold.
+ */
+export const FavoriteModelIDsMaxEntries = 100;
 
 // From codersdk/deployment.go
 export interface Feature {
@@ -10284,6 +10475,7 @@ export interface ResolveAutostartResponse {
 // From codersdk/audit.go
 export type ResourceType =
 	| "ai_gateway_key"
+	| "ai_model"
 	| "ai_provider"
 	| "ai_provider_key"
 	| "ai_seat"
@@ -10330,12 +10522,14 @@ export type ResourceType =
 	| "user_skill"
 	| "workspace"
 	| "workspace_agent"
+	| "workspace_agent_port_share"
 	| "workspace_app"
 	| "workspace_build"
 	| "workspace_proxy";
 
 export const ResourceTypes: ResourceType[] = [
 	"ai_gateway_key",
+	"ai_model",
 	"ai_provider",
 	"ai_provider_key",
 	"ai_seat",
@@ -10382,6 +10576,7 @@ export const ResourceTypes: ResourceType[] = [
 	"user_skill",
 	"workspace",
 	"workspace_agent",
+	"workspace_agent_port_share",
 	"workspace_app",
 	"workspace_build",
 	"workspace_proxy",
@@ -11960,11 +12155,20 @@ export interface UpdateChatAutoArchiveDaysRequest {
 
 // From codersdk/chatautomations.go
 /**
- * UpdateChatAutomationRequest turns an automation on or off. Turning it on
- * resumes with the next occurrence; missed occurrences do not run.
+ * UpdateChatAutomationRequest changes only the supplied fields. Only the
+ * owner may edit settings other than Enabled. Supplying TargetMode replaces
+ * the entire target, including clearing an omitted project.
  */
 export interface UpdateChatAutomationRequest {
-	readonly enabled: boolean;
+	readonly enabled?: boolean;
+	readonly name?: string;
+	readonly prompt?: string;
+	readonly schedule_cron?: string;
+	readonly schedule_time_zone?: string;
+	readonly target_mode?: ChatAutomationTargetMode;
+	readonly target_chat_id?: string;
+	readonly new_chat_model_config_id?: string;
+	readonly project_id?: string;
 }
 
 // From codersdk/chats.go
@@ -12555,12 +12759,10 @@ export interface UpdateUserChatPersonalModelOverrideRequest {
 // From codersdk/userworkspaceschedule.go
 /**
  * UpdateUserDefaultWorkspaceScheduleRequest saves a user's default workspace
- * schedule. Both fields follow UserDefaultWorkspaceSchedule.
+ * schedule.
  */
-export interface UpdateUserDefaultWorkspaceScheduleRequest {
-	readonly autostart_schedule: string;
-	readonly ttl_ms?: number;
-}
+export interface UpdateUserDefaultWorkspaceScheduleRequest
+	extends UserDefaultWorkspaceSchedule {}
 
 // From codersdk/users.go
 /**
@@ -12588,7 +12790,6 @@ export interface UpdateUserPreferenceSettingsRequest {
 	readonly thinking_display_mode?: ThinkingDisplayMode;
 	readonly shell_tool_display_mode?: AgentDisplayMode;
 	readonly code_diff_display_mode?: AgentDisplayMode;
-	readonly collapse_assistant_steps?: boolean;
 	readonly agent_chat_send_shortcut?: AgentChatSendShortcut;
 	readonly agent_chat_overview_open?: boolean;
 	/**
@@ -12597,6 +12798,11 @@ export interface UpdateUserPreferenceSettingsRequest {
 	 * order.
 	 */
 	readonly chat_overview_section_order?: readonly string[];
+	/**
+	 * Replaces the stored favorite model IDs when set. Omitting it leaves
+	 * the favorites unchanged, and an empty list clears them.
+	 */
+	readonly favorite_model_ids?: readonly string[];
 }
 
 // From codersdk/users.go
@@ -13077,6 +13283,14 @@ export interface UserDefaultWorkspaceSchedule {
 	 * means the workspace uses the template's default TTL.
 	 */
 	readonly ttl_ms?: number;
+	/**
+	 * ApplyToExistingWorkspaces, while true, makes each save of the default
+	 * also copy it onto the user's existing workspaces, except those in
+	 * ExcludedWorkspaceIDs. A workspace's own schedule can still change between
+	 * saves.
+	 */
+	readonly apply_to_existing_workspaces?: boolean;
+	readonly excluded_workspace_ids?: readonly string[];
 }
 
 // From codersdk/insights.go
@@ -13157,7 +13371,6 @@ export interface UserPreferenceSettings {
 	readonly thinking_display_mode: ThinkingDisplayMode;
 	readonly shell_tool_display_mode: AgentDisplayMode;
 	readonly code_diff_display_mode: AgentDisplayMode;
-	readonly collapse_assistant_steps: boolean;
 	readonly agent_chat_send_shortcut: AgentChatSendShortcut;
 	/**
 	 * AgentChatOverviewOpen is whether the chat overview card shows when the
@@ -13169,6 +13382,11 @@ export interface UserPreferenceSettings {
 	 * null, when the user keeps the default order.
 	 */
 	readonly chat_overview_section_order: readonly string[];
+	/**
+	 * The IDs of the chat models the user marked as favorites, in the order
+	 * they were saved. Empty, never null, when the user has no favorites.
+	 */
+	readonly favorite_model_ids: readonly string[];
 }
 
 // From codersdk/deployment.go
@@ -13440,6 +13658,15 @@ export interface Workspace {
 	 */
 	readonly is_prebuild: boolean;
 	readonly shared_with?: readonly SharedWorkspaceActor[];
+	/**
+	 * Whether the fields that need the workspace's template are populated.
+	 * It is false when the requester can't read the template, the template
+	 * is deleted, or `include_related` leaves out `template`. Most of those
+	 * fields then hold zero values, `ttl_ms` is omitted, and `outdated` is
+	 * false because it can't be determined. `template_name`,
+	 * `template_display_name`, and `template_icon` are always populated.
+	 */
+	readonly template_loaded: boolean;
 }
 
 // From codersdk/workspaces.go
@@ -14068,7 +14295,95 @@ export interface WorkspaceBuild {
 	readonly matched_provisioners?: MatchedProvisioners;
 	readonly template_version_preset_id: string | null;
 	readonly has_external_agent?: boolean;
+	/**
+	 * DeadlineChange explains why the deadline changed. Older servers omit it.
+	 */
+	readonly deadline_change?: WorkspaceBuildDeadlineChange;
 }
+
+// From codersdk/workspacebuilds.go
+/**
+ * WorkspaceBuildDeadlineChange explains the last change to a build's deadline.
+ */
+export interface WorkspaceBuildDeadlineChange {
+	/**
+	 * Reason is null if the cause is unknown. Treat unrecognized values as null.
+	 */
+	readonly reason: WorkspaceBuildDeadlineReason | null;
+	/**
+	 * ChangedAt is when the deadline last changed, or null if unknown.
+	 */
+	readonly changed_at: string | null;
+	/**
+	 * ChangedBy identifies the user who made the change, if known.
+	 */
+	readonly changed_by: MinimalUser | null;
+	/**
+	 * Sources lists the activity that extended the deadline, busiest first.
+	 * It's empty unless Reason is "activity". Ignore unknown source types.
+	 */
+	readonly sources: readonly WorkspaceBuildDeadlineSource[];
+}
+
+// From codersdk/dbenums_gen.go
+export type WorkspaceBuildDeadlineReason =
+	| "activity"
+	| "autostop_disabled"
+	| "build"
+	| "template_schedule"
+	| "user_changed";
+
+export const WorkspaceBuildDeadlineReasons: WorkspaceBuildDeadlineReason[] = [
+	"activity",
+	"autostop_disabled",
+	"build",
+	"template_schedule",
+	"user_changed",
+];
+
+// From codersdk/workspacebuilds.go
+/**
+ * WorkspaceBuildDeadlineSource identifies activity that extended a deadline.
+ */
+export interface WorkspaceBuildDeadlineSource {
+	/**
+	 * Type is the kind of activity.
+	 */
+	readonly type: WorkspaceBuildDeadlineSourceType;
+	/**
+	 * Method describes how the app connects to the workspace.
+	 */
+	readonly method?: ConnectionLogMethod;
+	/**
+	 * AppName is the normalized session name, such as "ssh".
+	 * Workspace apps use AppID instead.
+	 */
+	readonly app_name?: string;
+	/**
+	 * AppID identifies the workspace app when Method is "workspace_app".
+	 */
+	readonly app_id?: string;
+	/**
+	 * AgentID is the agent that reported the activity. It is set for app and
+	 * connection sources.
+	 */
+	readonly agent_id?: string;
+	/**
+	 * DisplayName is a human-readable label, such as "VS Code". It is not a
+	 * stable identifier.
+	 */
+	readonly display_name: string;
+}
+
+// From codersdk/workspacebuilds.go
+export type WorkspaceBuildDeadlineSourceType =
+	| "app"
+	| "chat_heartbeat"
+	| "chat_workspace_upload"
+	| "connection";
+
+export const WorkspaceBuildDeadlineSourceTypes: WorkspaceBuildDeadlineSourceType[] =
+	["app", "chat_heartbeat", "chat_workspace_upload", "connection"];
 
 // From codersdk/workspacebuilds.go
 /**

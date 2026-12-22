@@ -9,7 +9,7 @@ description: Migrate your integrations from the removed Coder Tasks API to the C
 
 The Tasks API (`/api/v2/tasks`) and the [Chats API](../reference/api/chats.md) (`/api/v2/chats`) serve similar goals (programmatic access to AI-powered coding agents) but they differ significantly in architecture, capabilities, and usage patterns.
 
-This guide walks you through updating your integrations from the Tasks API to the Chats API.
+This guide explains how to update your integrations from the Tasks API to the Chats API.
 
 ## When to migrate
 
@@ -514,7 +514,7 @@ The same approach works from the [`coder/create-agent-chat-action`](https://gith
 
 ## How to test your migration
 
-After completing the migration steps above, walk through these checks to confirm the Chats API integration is working end-to-end.
+After completing the migration steps above, run these checks to confirm the Chats API integration is working end-to-end.
 
 ### 1. Confirm LLM provider connectivity
 

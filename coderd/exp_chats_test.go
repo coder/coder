@@ -584,6 +584,17 @@ func (s *chatModelConfigHookStore) GetChatModelConfigByID(
 				return row, err
 			}
 			row.Model = mutation.model
+			// A concurrent writer that changes the model also links the
+			// configuration to that model's AI Governance model.
+			aiModel, err := s.EnsureActiveAIModel(ctx, database.EnsureActiveAIModelParams{
+				OrganizationID: row.OrganizationID,
+				ProviderID:     row.AIProviderID.UUID,
+				Model:          row.Model,
+			})
+			if err != nil {
+				return row, err
+			}
+			row.AIModelID = uuid.NullUUID{UUID: aiModel.ID, Valid: true}
 			return row, nil
 		}
 	}
@@ -4498,6 +4509,41 @@ func TestCreateChatModelConfig(t *testing.T) {
 		require.Len(t, configs.Models, 1)
 	})
 
+	// Every configuration serves an AI Governance model, and configurations
+	// with one provider and model share it.
+	t.Run("LinksAIGovernanceModel", func(t *testing.T) {
+		t.Parallel()
+
+		ctx := testutil.Context(t, testutil.WaitLong)
+		client, db := newChatClientWithDatabase(t)
+		firstUser := coderdtest.CreateFirstUser(t, client.Client)
+		aiProvider := createAIProviderForTest(t, client, "openai", "test-api-key")
+
+		contextLimit := int64(4096)
+		create := func() database.ChatModelConfig {
+			t.Helper()
+			created, err := client.CreateChatModel(ctx, firstUser.OrganizationID, codersdk.CreateChatModelRequest{
+				AIProviderID: &aiProvider.ID,
+				Model:        "gpt-4o-mini",
+				ContextLimit: &contextLimit,
+			})
+			require.NoError(t, err)
+			stored, err := db.GetChatModelConfigByID(dbauthz.AsSystemRestricted(ctx), created.ID)
+			require.NoError(t, err)
+			return stored
+		}
+		first, second := create(), create()
+		require.True(t, first.AIModelID.Valid)
+		require.Equal(t, first.AIModelID, second.AIModelID)
+
+		aiModel, err := db.GetAIModelByID(dbauthz.AsSystemRestricted(ctx), first.AIModelID.UUID)
+		require.NoError(t, err)
+		require.Equal(t, firstUser.OrganizationID, aiModel.OrganizationID)
+		require.Equal(t, aiProvider.ID, aiModel.ProviderID)
+		require.Equal(t, "gpt-4o-mini", aiModel.Model)
+		require.Equal(t, "active", aiModel.State)
+	})
+
 	t.Run("ProviderReferenceLockFailureUsesCreateErrorText", func(t *testing.T) {
 		t.Parallel()
 
@@ -4892,19 +4938,47 @@ func TestCreateChatModelConfig(t *testing.T) {
 
 		aiProvider := createAIProviderForTest(t, client, "openai", "test-api-key")
 
-		// This model rejects none and minimal on the OpenAI client.
 		contextLimit := int64(4096)
-		model, err := client.CreateChatModel(ctx, firstUser.OrganizationID, codersdk.CreateChatModelRequest{
-			AIProviderID: &aiProvider.ID,
-			Model:        "gpt-6-astra",
-			ContextLimit: &contextLimit,
-			ModelConfig: &codersdk.ChatModelCallConfig{
-				ReasoningEffort: &codersdk.ChatModelReasoningEffortConfig{Default: ptr.Ref("none"), Max: ptr.Ref("high")},
-			},
-		})
+		create := func(bounds *codersdk.ChatModelReasoningEffortConfig, accepted ...string) (codersdk.ChatModel, error) {
+			return client.CreateChatModel(ctx, firstUser.OrganizationID, codersdk.CreateChatModelRequest{
+				AIProviderID: &aiProvider.ID,
+				Model:        "gpt-6-astra",
+				ContextLimit: &contextLimit,
+				ModelConfig: &codersdk.ChatModelCallConfig{
+					ReasoningEffort: bounds,
+					Capabilities:    codersdk.ChatModelCapabilities{ReasoningEfforts: accepted},
+				},
+			})
+		}
+		bounds := &codersdk.ChatModelReasoningEffortConfig{Default: ptr.Ref("none"), Max: ptr.Ref("high")}
+
+		// This model rejects none and minimal on the OpenAI client.
+		detected, err := create(bounds)
 		require.NoError(t, err)
-		require.Equal(t, []string{"low", "medium", "high"}, model.ReasoningEfforts)
-		require.Equal(t, "low", model.DefaultReasoningEffort)
+		require.Equal(t, []string{"low", "medium", "high"}, detected.ReasoningEfforts)
+		require.Equal(t, "low", detected.DefaultReasoningEffort)
+
+		_, err = create(bounds, "low", "ultra")
+		sdkErr := requireSDKError(t, err, http.StatusBadRequest)
+		require.Equal(t, "Invalid model config.", sdkErr.Message)
+		require.Equal(
+			t,
+			`capabilities.reasoning_efforts value "ultra" must be one of none, minimal, low, medium, high, xhigh, max`,
+			sdkErr.Detail,
+		)
+
+		// The list replaces the levels Coder detects for this model.
+		listed, err := create(bounds, "high", "none")
+		require.NoError(t, err)
+		require.Equal(t, []string{"none", "high"}, listed.ReasoningEfforts)
+		require.Equal(t, "none", listed.DefaultReasoningEffort)
+
+		// The list is stored while the model has no effort setting.
+		unused, err := create(nil, "none", "high")
+		require.NoError(t, err)
+		require.NotNil(t, unused.ModelConfig)
+		require.Equal(t, []string{"none", "high"}, unused.ModelConfig.Capabilities.ReasoningEfforts)
+		require.Empty(t, unused.ReasoningEfforts)
 	})
 
 	t.Run("MissingContextLimit", func(t *testing.T) {
@@ -6384,11 +6458,13 @@ func TestGetChatUserPrompts(t *testing.T) {
 func TestGetChatAttachments(t *testing.T) {
 	t.Parallel()
 
-	insertMessage := func(
+	// uuid.Nil as createdBy stores a message without an author.
+	insertMessageBy := func(
 		t *testing.T,
 		ctx context.Context,
 		db database.Store,
 		chat database.Chat,
+		createdBy uuid.UUID,
 		role database.ChatMessageRole,
 		parts []codersdk.ChatMessagePart,
 		visibility database.ChatMessageVisibility,
@@ -6399,7 +6475,7 @@ func TestGetChatAttachments(t *testing.T) {
 		require.NoError(t, err)
 		msgs, err := db.InsertChatMessages(dbauthz.AsSystemRestricted(ctx), database.InsertChatMessagesParams{
 			ChatID:              chat.ID,
-			CreatedBy:           []uuid.UUID{chat.OwnerID},
+			CreatedBy:           []uuid.UUID{createdBy},
 			ModelConfigID:       []uuid.UUID{chat.LastModelConfigID},
 			Role:                []database.ChatMessageRole{role},
 			ContentVersion:      []int16{chatprompt.CurrentContentVersion},
@@ -6424,6 +6500,20 @@ func TestGetChatAttachments(t *testing.T) {
 			}))
 		}
 		return database.ChatMessage(msgs[0])
+	}
+
+	insertMessage := func(
+		t *testing.T,
+		ctx context.Context,
+		db database.Store,
+		chat database.Chat,
+		role database.ChatMessageRole,
+		parts []codersdk.ChatMessagePart,
+		visibility database.ChatMessageVisibility,
+		deleted bool,
+	) database.ChatMessage {
+		t.Helper()
+		return insertMessageBy(t, ctx, db, chat, chat.OwnerID, role, parts, visibility, deleted)
 	}
 
 	insertChat := func(t *testing.T, ctx context.Context, db database.Store, user codersdk.CreateFirstUserResponse, modelConfigID uuid.UUID) database.Chat {
@@ -6540,6 +6630,32 @@ func TestGetChatAttachments(t *testing.T) {
 		require.NoError(t, err)
 		require.NotNil(t, none.Attachments, "attachments must be [] not nil")
 		require.Empty(t, none.Attachments)
+	})
+
+	t.Run("MessageAuthor", func(t *testing.T) {
+		t.Parallel()
+
+		ctx := testutil.Context(t, testutil.WaitLong)
+		client, db := newChatClientWithDatabase(t)
+		user := coderdtest.CreateFirstUser(t, client.Client)
+		modelConfig := createChatModel(t, client)
+		chat := insertChat(t, ctx, db, user, modelConfig.ID)
+		// The author is not the chat's owner, so the response cannot pass
+		// by reporting the owner.
+		_, author := coderdtest.CreateAnotherUser(t, client.Client, user.OrganizationID)
+
+		insertMessageBy(t, ctx, db, chat, author.ID, database.ChatMessageRoleUser,
+			[]codersdk.ChatMessagePart{codersdk.ChatMessageFile(uuid.New(), "text/plain", "upload.txt")},
+			database.ChatMessageVisibilityBoth, false)
+		insertMessageBy(t, ctx, db, chat, uuid.Nil, database.ChatMessageRoleAssistant,
+			[]codersdk.ChatMessagePart{codersdk.ChatMessageFile(uuid.New(), "text/plain", "report.txt")},
+			database.ChatMessageVisibilityBoth, false)
+
+		resp, err := client.GetChatAttachments(ctx, chat.ID, nil)
+		require.NoError(t, err)
+		require.Len(t, resp.Attachments, 2)
+		require.Nil(t, resp.Attachments[0].CreatedBy, "a message without an author must omit created_by")
+		require.Equal(t, &author.ID, resp.Attachments[1].CreatedBy)
 	})
 
 	t.Run("InlineFileWireFormat", func(t *testing.T) {
@@ -12677,6 +12793,9 @@ func TestGetChatDiffContents(t *testing.T) {
 		require.Equal(t, "feature/cached-diff", *diffContents.Branch)
 		require.Nil(t, diffContents.PullRequestURL)
 		require.Empty(t, diffContents.Diff)
+		// The owner never linked the provider, so the response asks them to.
+		require.NotNil(t, diffContents.ExternalAuthRequired)
+		require.Equal(t, "gitlab-test", diffContents.ExternalAuthRequired.ProviderID)
 	})
 
 	t.Run("SuccessWithoutCachedReference", func(t *testing.T) {
@@ -12855,6 +12974,83 @@ func TestGetChatDiffContents(t *testing.T) {
 		require.Equal(t, origin, statuses[0].GitRemoteOrigin)
 		require.True(t, statuses[0].Url.Valid)
 		require.Equal(t, prURL, statuses[0].Url.String)
+	})
+
+	t.Run("RevokedTokenRequiresExternalAuth", func(t *testing.T) {
+		t.Parallel()
+
+		ctx := testutil.Context(t, testutil.WaitLong)
+
+		// GitHub answers every request with 401 Bad credentials, as it
+		// does after the user revokes the OAuth authorization.
+		githubServer := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusUnauthorized)
+			_, _ = w.Write([]byte(`{"message": "Bad credentials", "status": "401"}`))
+		}))
+		t.Cleanup(githubServer.Close)
+		host := strings.TrimPrefix(githubServer.URL, "https://")
+		origin := "https://" + host + "/acme/project.git"
+
+		rawClient, _, api := coderdtest.NewWithAPI(t, &coderdtest.Options{
+			DeploymentValues: coderdtest.DeploymentValues(t),
+			ExternalAuthConfigs: []*externalauth.Config{
+				{
+					ID:           "github-test",
+					Type:         "github",
+					DisplayName:  "GitHub",
+					Regex:        regexp.MustCompile(`^https?://` + regexp.QuoteMeta(host) + `(/.*)?$`),
+					APIBaseURL:   githubServer.URL + "/api/v3",
+					HTTPClient:   githubServer.Client(),
+					RefreshGroup: new(singleflight.Group),
+				},
+			},
+		})
+		aibridgedtest.StartTestAIBridgeDaemon(t.Context(), t, api, nil)
+		client := codersdk.NewExperimentalClient(rawClient)
+		db := api.Database
+		user := coderdtest.CreateFirstUser(t, client.Client)
+		modelConfig := createChatModel(t, client)
+
+		_, err := db.InsertExternalAuthLink(dbauthz.AsSystemRestricted(ctx), database.InsertExternalAuthLinkParams{
+			ProviderID:       "github-test",
+			UserID:           user.UserID,
+			OAuthAccessToken: "revoked-token",
+			OAuthExpiry:      dbtime.Now().Add(24 * time.Hour),
+			CreatedAt:        dbtime.Now(),
+			UpdatedAt:        dbtime.Now(),
+		})
+		require.NoError(t, err)
+
+		chat := dbgen.Chat(t, db, database.Chat{
+			OrganizationID:    user.OrganizationID,
+			OwnerID:           user.UserID,
+			LastModelConfigID: modelConfig.ID,
+			Title:             "revoked token requires external auth",
+		})
+		_, err = db.UpsertChatDiffStatusReference(
+			dbauthz.AsSystemRestricted(ctx),
+			database.UpsertChatDiffStatusReferenceParams{
+				ChatID:          chat.ID,
+				Url:             sql.NullString{},
+				GitBranch:       "feature/revoked",
+				GitRemoteOrigin: origin,
+				StaleAt:         time.Now().UTC().Add(time.Hour),
+			},
+		)
+		require.NoError(t, err)
+
+		diffContents, err := client.GetChatDiffContents(ctx, chat.ID)
+		require.NoError(t, err)
+		require.Empty(t, diffContents.Diff)
+		require.NotNil(t, diffContents.Branch)
+		require.Equal(t, "feature/revoked", *diffContents.Branch)
+		require.NotNil(t, diffContents.ExternalAuthRequired)
+		require.Equal(t, codersdk.ChatDiffExternalAuth{
+			ProviderID:      "github-test",
+			DisplayName:     "GitHub",
+			AuthenticateURL: client.URL.String() + "/external-auth/github-test",
+		}, *diffContents.ExternalAuthRequired)
 	})
 
 	t.Run("DiscoveryWriteDoesNotReorderPrimary", func(t *testing.T) {

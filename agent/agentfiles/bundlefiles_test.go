@@ -17,7 +17,7 @@ import (
 	"cdr.dev/slog/v3"
 	"cdr.dev/slog/v3/sloggers/slogtest"
 	"github.com/coder/coder/v2/agent/agentfiles"
-	"github.com/coder/coder/v2/agent/usershell"
+	"github.com/coder/coder/v2/agent/usershell/usershelltest"
 	"github.com/coder/coder/v2/codersdk"
 	"github.com/coder/coder/v2/codersdk/workspacesdk"
 	"github.com/coder/coder/v2/testutil"
@@ -41,7 +41,7 @@ func TestBundleFilesCollectsExpandedPathsAndGlobs(t *testing.T) {
 		"~/.vscode-server/data/logs/**/*.log",
 		"~/.local/share/code-server/coder-logs/app.log",
 		"~/.cache/JetBrains/RemoteDev/dist/*/log/idea.log",
-		"~/brace/*.{log,txt}",
+		"$BUNDLE_TEST_DIR/*.{log,txt}",
 	}))
 
 	requireBundleEntry(t, entries, home, ".vscode-server/data/logs/20260706T101112/remoteagent.log", "remote agent")
@@ -187,22 +187,14 @@ func TestBundleFilesRequestBodyLimit(t *testing.T) {
 	require.Contains(t, resp.Detail, "65536")
 }
 
-// fakeBundleEnvInfo overrides the home directory so tests can point path
-// expansion at a temp dir.
-type fakeBundleEnvInfo struct {
-	usershell.SystemEnvInfo
-	home string
-}
-
-func (e fakeBundleEnvInfo) HomeDir() (string, error) {
-	return e.home, nil
-}
-
 func newBundleFilesHandler(t *testing.T, home string, opts ...agentfiles.Option) http.Handler {
 	t.Helper()
 
 	logger := slogtest.Make(t, &slogtest.Options{IgnoreErrors: true}).Leveled(slog.LevelDebug)
-	opts = append([]agentfiles.Option{agentfiles.WithEnvInfo(fakeBundleEnvInfo{home: home})}, opts...)
+	opts = append([]agentfiles.Option{agentfiles.WithEnvInfo(&usershelltest.EnvInfo{
+		Home:     home,
+		ExtraEnv: []string{"BUNDLE_TEST_DIR=" + filepath.Join(home, "brace")},
+	})}, opts...)
 	return agentfiles.NewAPI(logger, afero.NewOsFs(), nil, opts...).Routes()
 }
 

@@ -15,13 +15,17 @@ type NetworkCallBadgesProps = {
 	// summary is undefined when network request monitoring was not active for
 	// the session, which renders as "Disabled".
 	summary: AIBridgeSessionNetworkCallSummary | undefined;
+	accessibleNameSuffix?: string;
 };
 
 export const NetworkCallBadges: React.FC<NetworkCallBadgesProps> = ({
 	summary,
+	accessibleNameSuffix,
 }) => {
 	if (!summary) {
-		return <NetworkMonitoringDisabled />;
+		return (
+			<NetworkMonitoringDisabled accessibleNameSuffix={accessibleNameSuffix} />
+		);
 	}
 
 	if (summary.total === 0) {

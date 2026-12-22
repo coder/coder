@@ -162,13 +162,19 @@ type Options struct {
 	// OneTimePasscodeValidityPeriod specifies how long a one time passcode should be valid for.
 	OneTimePasscodeValidityPeriod time.Duration
 
+	// SeedAIModelPrices loads the embedded price book at startup, as in production.
+	// Most tests don't need to parse and upsert the entire book.
+	SeedAIModelPrices bool
 	// IncludeProvisionerDaemon when true means to start an in-memory provisionerD
 	IncludeProvisionerDaemon bool
 	// ChatWorkerDisabled skips starting the chat daemon's background
 	// worker. Used in tests.
-	ChatWorkerDisabled          bool
-	ProvisionerDaemonVersion    string
-	ProvisionerDaemonTags       map[string]string
+	ChatWorkerDisabled       bool
+	ProvisionerDaemonVersion string
+	ProvisionerDaemonTags    map[string]string
+	// BackgroundStats starts the metrics cache and usage rolluper as in
+	// production. Setting either refresh interval also enables them.
+	BackgroundStats             bool
 	MetricsCacheRefreshInterval time.Duration
 	AgentStatsRefreshInterval   time.Duration
 	DeploymentValues            *codersdk.DeploymentValues
@@ -456,7 +462,8 @@ func NewOptions(t testing.TB, options *Options) (func(http.Handler), context.Can
 
 	jobReaperTicker := time.NewTicker(options.DeploymentValues.JobReaperDetectorInterval.Value())
 	defer jobReaperTicker.Stop()
-	jobReaper := jobreaper.New(ctx, options.Database, options.Pubsub, options.Logger.Named("reaper.detector"), jobReaperTicker.C)
+	jobReaper := jobreaper.New(ctx, options.Database, options.Pubsub, options.Logger.Named("reaper.detector"), jobReaperTicker.C).
+		WithExperiments(experiments)
 	jobReaper.Start()
 	testutil.Cleanup(t, jobReaper.Close)
 
@@ -642,6 +649,7 @@ func NewOptions(t testing.TB, options *Options) (func(http.Handler), context.Can
 			AgentInactiveDisconnectTimeout: testutil.WaitShort,
 			MCPAllowedPrivateCIDRs:         options.MCPAllowedPrivateCIDRs,
 			ChatWorkerDisabled:             options.ChatWorkerDisabled,
+			SkipAIModelPriceSeed:           !options.SeedAIModelPrices,
 			AccessURL:                      accessURL,
 			SetupToken:                     options.SetupToken,
 			AppHostname:                    options.AppHostname,
@@ -680,6 +688,7 @@ func NewOptions(t testing.TB, options *Options) (func(http.Handler), context.Can
 			BaseDERPMap:                        derpMap,
 			DERPMapUpdateFrequency:             150 * time.Millisecond,
 			CoordinatorResumeTokenProvider:     options.CoordinatorResumeTokenProvider,
+			SkipBackgroundStats:                !options.BackgroundStats && options.MetricsCacheRefreshInterval == 0 && options.AgentStatsRefreshInterval == 0,
 			MetricsCacheRefreshInterval:        options.MetricsCacheRefreshInterval,
 			AgentStatsRefreshInterval:          options.AgentStatsRefreshInterval,
 			DeploymentValues:                   options.DeploymentValues,

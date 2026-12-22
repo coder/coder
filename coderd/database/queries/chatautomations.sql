@@ -60,6 +60,7 @@ WHERE
         WHEN @owner_id::uuid != '00000000-0000-0000-0000-000000000000'::uuid THEN owner_id = @owner_id::uuid
         ELSE true
     END
+    AND (sqlc.narg('enabled')::boolean IS NULL OR enabled = sqlc.narg('enabled')::boolean)
     -- Authorize Filter clause will be injected below in GetAuthorizedChatAutomationsByOrganizationID
     -- @authorize_filter
 ORDER BY
@@ -139,5 +140,27 @@ SET
     updated_at = CASE WHEN enabled = @enabled::boolean
         THEN updated_at
         ELSE @updated_at::timestamptz END
+WHERE id = @id::uuid
+RETURNING *;
+
+-- name: UpdateChatAutomationSettings :one
+-- Replace the target as a unit. Editing unrelated fields must not restore a
+-- deleted target or overwrite a next run advanced by the scheduler.
+UPDATE chat_automations
+SET
+    name = @name::text,
+    prompt = @prompt::text,
+    target_mode = CASE WHEN @replace_target::boolean THEN @target_mode::chat_automation_target_mode ELSE target_mode END,
+    target_chat_id = CASE WHEN @replace_target::boolean THEN sqlc.narg('target_chat_id')::uuid ELSE target_chat_id END,
+    new_chat_model_config_id = CASE WHEN @replace_target::boolean THEN sqlc.narg('new_chat_model_config_id')::uuid ELSE new_chat_model_config_id END,
+    project_id = CASE WHEN @replace_target::boolean THEN sqlc.narg('project_id')::uuid ELSE project_id END,
+    schedule_cron = sqlc.narg('schedule_cron')::text,
+    schedule_time_zone = sqlc.narg('schedule_time_zone')::text,
+    schedule_next_run_at = CASE
+        WHEN schedule_cron IS DISTINCT FROM sqlc.narg('schedule_cron')::text
+            OR schedule_time_zone IS DISTINCT FROM sqlc.narg('schedule_time_zone')::text
+        THEN sqlc.narg('schedule_next_run_at')::timestamptz
+        ELSE schedule_next_run_at END,
+    updated_at = @updated_at::timestamptz
 WHERE id = @id::uuid
 RETURNING *;

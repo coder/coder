@@ -37,11 +37,13 @@ type autoArchivedChat struct {
 	LastActivityAt time.Time
 }
 
-func (w *chatWorker) archiveLoop(ctx context.Context) {
+func (w *chatWorker) archiveLoop(ctx context.Context, startup database.GetChatWorkerStartupStateRow) {
 	run := func(start time.Time) {
 		w.archiveOnce(ctx, dbtime.Time(start).UTC())
 	}
-	run(w.opts.Clock.Now("chatworker", "auto-archive"))
+	if startup.HasChats {
+		run(w.opts.Clock.Now("chatworker", "auto-archive"))
+	}
 
 	ticker := w.opts.Clock.NewTicker(w.opts.ArchiveInterval, "chatworker", "auto-archive")
 	defer ticker.Stop("chatworker", "auto-archive")

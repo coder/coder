@@ -339,6 +339,157 @@ func TestGetRoleSyncSettings(t *testing.T) {
 	})
 }
 
+func newRoleSyncAdmins(t *testing.T) (owner, admin, orgUsers *codersdk.Client, orgID uuid.UUID) {
+	t.Helper()
+
+	owner, user := coderdenttest.New(t, &coderdenttest.Options{
+		LicenseOptions: &coderdenttest.LicenseOptions{Features: license.Features{
+			codersdk.FeatureCustomRoles:           1,
+			codersdk.FeatureMultipleOrganizations: 1,
+		}},
+	})
+	orgID = user.OrganizationID
+	admin, _ = coderdtest.CreateAnotherUser(t, owner, orgID, rbac.ScopedRoleOrgAdmin(orgID))
+	orgUsers, _ = coderdtest.CreateAnotherUser(t, owner, orgID, rbac.ScopedRoleOrgUserAdmin(orgID))
+	return owner, admin, orgUsers, orgID
+}
+
+func seedRoleSyncSettings(t *testing.T, admin *codersdk.Client, org string) codersdk.RoleSyncSettings {
+	t.Helper()
+	ctx := testutil.Context(t, testutil.WaitLong)
+	initial, err := admin.PatchRoleIDPSyncSettings(ctx, org, codersdk.RoleSyncSettings{
+		Field:   "groups",
+		Mapping: map[string][]string{"leads": {rbac.RoleOrgAdmin()}},
+	})
+	require.NoError(t, err)
+	return initial
+}
+
+func TestRoleSyncAssignmentPermissions(t *testing.T) {
+	t.Parallel()
+
+	for _, mode := range []string{"Incremental", "FullReplacement"} {
+		t.Run(mode, func(t *testing.T) {
+			t.Parallel()
+
+			owner, admin, orgUsers, orgID := newRoleSyncAdmins(t)
+			org := orgID.String()
+			siteUsers, _ := coderdtest.CreateAnotherUser(t, owner, orgID, rbac.RoleUserAdmin())
+			ctx := testutil.Context(t, testutil.WaitLong)
+			custom, err := admin.CreateOrganizationRole(ctx, codersdk.Role{
+				Name: "sync-auditor", OrganizationID: org,
+				OrganizationPermissions: codersdk.CreatePermissions(map[codersdk.RBACResource][]codersdk.RBACAction{
+					codersdk.ResourceAuditLog: {codersdk.ActionRead},
+				}),
+			})
+			require.NoError(t, err)
+			current := seedRoleSyncSettings(t, admin, org)
+			adminRole, member := rbac.RoleOrgAdmin(), rbac.RoleOrgMember()
+			type mapping = codersdk.IDPSyncMapping[string]
+
+			// The incremental run builds on prior writes. Each full replacement
+			// submits the cumulative changes against the original settings.
+			steps := []struct {
+				name        string
+				client      *codersdk.Client
+				add, remove []mapping
+				field       string
+				mapping     map[string][]string
+				wantError   string
+			}{
+				{
+					name: "AssignAdmin", client: siteUsers,
+					add:       []mapping{{Given: "other", Gets: adminRole}},
+					mapping:   map[string][]string{"leads": {adminRole}, "other": {adminRole}},
+					wantError: `You do not have permission to assign the role "organization-admin".`,
+				},
+				{
+					name: "UnassignAdmin", client: orgUsers,
+					remove:    []mapping{{Given: "leads", Gets: adminRole}},
+					mapping:   map[string][]string{"leads": {}},
+					wantError: `You do not have permission to unassign the role "organization-admin".`,
+				},
+				{
+					name: "ChangeField", client: orgUsers, field: "email",
+					wantError: "Changing the role sync field requires permission to assign organization-admin.",
+				},
+				{
+					name: "MoveAdminAndAddMember", client: orgUsers,
+					add:       []mapping{{Given: "managers", Gets: adminRole}, {Given: "everyone", Gets: member}},
+					remove:    []mapping{{Given: "leads", Gets: adminRole}},
+					mapping:   map[string][]string{"leads": {}, "managers": {adminRole}, "everyone": {member}},
+					wantError: `You do not have permission to assign the role "organization-admin".`,
+				},
+				{
+					name: "PreserveAdminAndAddMember", client: orgUsers,
+					add:     []mapping{{Given: "everyone", Gets: member}},
+					mapping: map[string][]string{"leads": {adminRole}, "everyone": {member}},
+				},
+				{
+					name: "AddMemberToLeads", client: orgUsers,
+					add:     []mapping{{Given: "leads", Gets: member}},
+					mapping: map[string][]string{"leads": {adminRole, member}, "everyone": {member}},
+				},
+				{
+					name: "SuppressImplicitRole", client: orgUsers,
+					add:       []mapping{{Given: custom.Name, Gets: member}},
+					mapping:   map[string][]string{"leads": {adminRole, member}, "everyone": {member}, custom.Name: {member}},
+					wantError: `You do not have permission to unassign the role "sync-auditor".`,
+				},
+			}
+
+			for _, step := range steps {
+				t.Log(step.name)
+				next := current
+				if step.field != "" {
+					next.Field = step.field
+				} else {
+					next.Mapping = step.mapping
+				}
+				var got codersdk.RoleSyncSettings
+				switch {
+				case mode == "FullReplacement":
+					got, err = step.client.PatchRoleIDPSyncSettings(ctx, org, next)
+				case step.field != "":
+					got, err = step.client.PatchRoleIDPSyncConfig(ctx, org, codersdk.PatchRoleIDPSyncConfigRequest{Field: step.field})
+				default:
+					got, err = step.client.PatchRoleIDPSyncMapping(ctx, org, codersdk.PatchRoleIDPSyncMappingRequest{Add: step.add, Remove: step.remove})
+				}
+				if step.wantError != "" {
+					var apiErr *codersdk.Error
+					require.ErrorAs(t, err, &apiErr)
+					require.Equal(t, http.StatusForbidden, apiErr.StatusCode())
+					require.Equal(t, step.wantError, apiErr.Message)
+				} else {
+					require.NoError(t, err)
+					require.Equal(t, next, got)
+					current = next
+				}
+				stored, err := admin.RoleIDPSyncSettings(ctx, org)
+				require.NoError(t, err)
+				require.Equal(t, current, stored)
+				if mode == "FullReplacement" && step.wantError == "" {
+					current = seedRoleSyncSettings(t, admin, org)
+				}
+			}
+			if mode == "FullReplacement" {
+				// Only a full replacement can drop a key and restore an implicit role.
+				blocked, err := admin.PatchRoleIDPSyncSettings(ctx, org, codersdk.RoleSyncSettings{
+					Field: current.Field, Mapping: map[string][]string{custom.Name: {}},
+				})
+				require.NoError(t, err)
+				_, err = orgUsers.PatchRoleIDPSyncSettings(ctx, org, codersdk.RoleSyncSettings{Field: current.Field})
+				var apiErr *codersdk.Error
+				require.ErrorAs(t, err, &apiErr)
+				require.Equal(t, http.StatusForbidden, apiErr.StatusCode())
+				stored, err := admin.RoleIDPSyncSettings(ctx, org)
+				require.NoError(t, err)
+				require.Equal(t, blocked, stored)
+			}
+		})
+	}
+}
+
 func TestPatchRoleSyncSettings(t *testing.T) {
 	t.Parallel()
 

@@ -85,6 +85,54 @@ export type NewPreviewTab = Omit<
 	"id"
 >;
 
+/** Keeps tab identity, selection and frame reloads consistent across batched opens. */
+export type RightPanelTabState = {
+	userRightPanelTabs: UserRightPanelTab[];
+	sidebarTabId: string | null;
+	/** Not persisted: each frame mounts fresh on page load. */
+	previewReloadCounts: Record<string, number>;
+};
+
+/** Whether to select the opened tab or leave it in the background. */
+export type OpenTabOptions = { activate: boolean };
+
+/**
+ * Replaces and reloads a matching tab to show the latest preview. A background
+ * open leaves the selected tab unchanged so it doesn't interrupt the user.
+ */
+export function openPreviewTab(
+	state: RightPanelTabState,
+	preview: Extract<UserRightPanelTab, { kind: "preview" }>,
+	{ activate }: OpenTabOptions,
+): RightPanelTabState {
+	const existing = state.userRightPanelTabs.find(
+		(tab) =>
+			tab.kind === "preview" &&
+			tab.workspaceId === preview.workspaceId &&
+			tab.agentName === preview.agentName &&
+			tab.slug === preview.slug &&
+			tab.urlPath === preview.urlPath,
+	);
+	if (!activate && existing?.id === state.sidebarTabId) {
+		return state;
+	}
+	const id = existing?.id ?? preview.id;
+	return {
+		sidebarTabId: activate ? id : state.sidebarTabId,
+		userRightPanelTabs: existing
+			? state.userRightPanelTabs.map((tab) =>
+					tab.id === id ? { ...preview, id } : tab,
+				)
+			: [...state.userRightPanelTabs, preview],
+		previewReloadCounts: existing
+			? {
+					...state.previewReloadCounts,
+					[id]: (state.previewReloadCounts[id] ?? 0) + 1,
+				}
+			: state.previewReloadCounts,
+	};
+}
+
 type ValidateUserRightPanelTabsOptions = {
 	workspace: Workspace | undefined;
 	workspaceAgent: WorkspaceAgent | undefined;

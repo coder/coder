@@ -60,8 +60,6 @@ const (
 
 	// chatCompletionsStreamPathError is the error object of a stream event.
 	chatCompletionsStreamPathError = "error"
-	// chatCompletionsStreamDone is the data of the event that ends a stream.
-	chatCompletionsStreamDone = "[DONE]"
 )
 
 // Tool call types.
@@ -72,10 +70,7 @@ var (
 
 // chatCompletionsExtraTokenTypes maps the token usage extra types to the
 // usage paths they are read from.
-var chatCompletionsExtraTokenTypes = []struct {
-	key  string
-	path string
-}{
+var chatCompletionsExtraTokenTypes = []extraTokenType{
 	{key: "prompt_audio", path: chatCompletionsUsagePathPromptAudioTokens},
 	{key: "completion_accepted_prediction", path: chatCompletionsUsagePathAcceptedPredictedTokens},
 	{key: "completion_rejected_prediction", path: chatCompletionsUsagePathRejectedPredictedTokens},
@@ -92,6 +87,33 @@ type chatCompletionsExtractor struct {
 	// streaming reports whether the request asked for a streamed response.
 	// Used as fallback, response metadata has priority.
 	streaming bool
+}
+
+// chatCompletionsStreamTool holds the facts of one streamed tool call.
+type chatCompletionsStreamTool struct {
+	index    int64
+	id       string
+	toolType string
+	name     strings.Builder
+	input    strings.Builder
+	// invalid reports a fragment with an invalid type, which selects the name
+	// and input fields. Like a blocking tool call with such a type, the call is
+	// not recorded.
+	invalid bool
+}
+
+// chatCompletionsStream accumulates the facts of a Chat Completions SSE
+// stream. Like the SDK accumulator, it follows only the first choice.
+type chatCompletionsStream struct {
+	msgID       string
+	model       string
+	serviceTier string
+	// usage holds the last valid value of each reported token count.
+	// Cached tokens are removed from Input when constructing the result.
+	usage         *recorder.TokenUsageRecord
+	responseError error
+	tools         []*chatCompletionsStreamTool // tools preserves order.
+	toolsByIndex  map[int64]*chatCompletionsStreamTool
 }
 
 // NewChatCompletions returns an [Extractor] for one OpenAI Chat Completions
@@ -147,7 +169,7 @@ func (e *chatCompletionsExtractor) ExtractResponse(_ context.Context, statusCode
 	}
 	// Error responses carry an error envelope whatever the request asked for.
 	if statusCode >= http.StatusBadRequest {
-		return ResponseResult{ResponseError: decodeChatCompletionsError(statusCode, body)}, nil
+		return ResponseResult{ResponseError: decodeOpenAIHTTPError(statusCode, body)}, nil
 	}
 	// The response content type takes precedence over the request's stream
 	// flag. A missing or unsupported content type falls back to the flag.
@@ -179,14 +201,17 @@ func (e *chatCompletionsExtractor) extractBlocking(body []byte) (ResponseResult,
 	if e.prompt != nil && msgID != "" {
 		result.Prompt = &recorder.PromptUsageRecord{MsgID: msgID, Prompt: *e.prompt}
 	}
-	usage := recorder.TokenUsageRecord{MsgID: msgID, ProviderModel: providerModel}
-	if serviceTier != "" {
-		usage.Metadata = recorder.Metadata{recorder.MetadataKeyServiceTier: serviceTier}
+	if usage := completion.Get(chatCompletionsRespPathUsage); usage.IsObject() {
+		record := recorder.TokenUsageRecord{MsgID: msgID, ProviderModel: providerModel}
+		if serviceTier != "" {
+			record.Metadata = recorder.Metadata{recorder.MetadataKeyServiceTier: serviceTier}
+		}
+		extractErr = errors.Join(extractErr, updateChatCompletionsTokenUsage(&record, usage))
+		excludeOpenAICacheTokens(&record)
+		result.Tokens = []recorder.TokenUsageRecord{record}
+	} else if usage.Type != gjson.Null {
+		extractErr = errors.Join(extractErr, xerrors.Errorf("unexpected %s type: %s", chatCompletionsRespPathUsage, usage.Type))
 	}
-	usageErr := updateChatCompletionsTokenUsage(&usage, completion.Get(chatCompletionsRespPathUsage))
-	excludeChatCompletionsCacheTokens(&usage)
-	result.Tokens = []recorder.TokenUsageRecord{usage}
-	extractErr = errors.Join(extractErr, usageErr)
 
 	tools, toolsErr := chatCompletionsToolCalls(msgID, completion.Get(chatCompletionsRespPathChoices))
 	result.Tools = tools
@@ -247,7 +272,7 @@ func chatCompletionsToolCalls(msgID string, choices gjson.Result) ([]recorder.To
 		case chatCompletionsToolCallTypeFunction, "":
 			toolName, nameErr = stringField(toolCall, chatCompletionsToolCallPathFuncName)
 			input, inputErr = stringField(toolCall, chatCompletionsToolCallPathFuncArgs)
-			args = chatCompletionsFunctionArgs(input)
+			args = openAIFunctionArgs(input)
 		case chatCompletionsToolCallTypeCustom:
 			toolName, nameErr = stringField(toolCall, chatCompletionsToolCallPathCustomName)
 			input, inputErr = stringField(toolCall, chatCompletionsToolCallPathCustomInput)
@@ -280,48 +305,6 @@ func chatCompletionsToolCallError(index int, err error) error {
 	return xerrors.Errorf("tool call at index %d: %w", index, err)
 }
 
-// chatCompletionsFunctionArgs returns valid JSON as json.RawMessage so the
-// recorder does not double-encode.
-// Invalid JSON falls back to a string and empty arguments to nil.
-func chatCompletionsFunctionArgs(input string) recorder.ToolArgs {
-	if strings.TrimSpace(input) == "" {
-		return nil
-	}
-	if json.Valid([]byte(input)) {
-		// Unlike decoding into any, which the interceptor does, the RawMessage
-		// keeps the key order and number precision from the response.
-		return json.RawMessage(input)
-	}
-	return input
-}
-
-// chatCompletionsStreamTool holds the facts of one streamed tool call.
-type chatCompletionsStreamTool struct {
-	index    int64
-	id       string
-	toolType string
-	name     strings.Builder
-	input    strings.Builder
-	// invalid reports a fragment with an invalid type, which selects the name
-	// and input fields. Like a blocking tool call with such a type, the call is
-	// not recorded.
-	invalid bool
-}
-
-// chatCompletionsStream accumulates the facts of a Chat Completions SSE
-// stream. Like the SDK accumulator, it follows only the first choice.
-type chatCompletionsStream struct {
-	msgID       string
-	model       string
-	serviceTier string
-	// usage holds the last valid value of each reported token count.
-	// Cached tokens are removed from Input when constructing the result.
-	usage         *recorder.TokenUsageRecord
-	responseError error
-	tools         []*chatCompletionsStreamTool // tools preserves order.
-	toolsByIndex  map[int64]*chatCompletionsStreamTool
-}
-
 // extractStreaming extracts facts from a Chat Completions SSE stream. Like the
 // OpenAI SDK processing stops at [DONE] or the first upstream error. Unlike the SDK,
 // unknown or malformed events before the terminal event are skipped and reported
@@ -347,8 +330,8 @@ func (e *chatCompletionsExtractor) extractStreaming(body []byte) (ResponseResult
 			trailing++
 			continue
 		}
-		if strings.HasPrefix(event.Data, chatCompletionsStreamDone) {
-			terminal = chatCompletionsStreamDone
+		if strings.HasPrefix(event.Data, openAIStreamDone) {
+			terminal = openAIStreamDone
 			continue
 		}
 		data := gjson.Parse(event.Data)
@@ -545,7 +528,7 @@ func (s *chatCompletionsStream) result(prompt *string) (ResponseResult, error) {
 		usage := *s.usage
 		usage.MsgID = s.msgID
 		usage.ProviderModel = s.model
-		excludeChatCompletionsCacheTokens(&usage)
+		excludeOpenAICacheTokens(&usage)
 		if s.serviceTier != "" {
 			usage.Metadata = recorder.Metadata{recorder.MetadataKeyServiceTier: s.serviceTier}
 		}
@@ -559,7 +542,7 @@ func (s *chatCompletionsStream) result(prompt *string) (ResponseResult, error) {
 		var args recorder.ToolArgs
 		switch tool.toolType {
 		case chatCompletionsToolCallTypeFunction, "":
-			args = chatCompletionsFunctionArgs(tool.input.String())
+			args = openAIFunctionArgs(tool.input.String())
 		case chatCompletionsToolCallTypeCustom:
 			// Custom tool input is free-form text, so it is recorded verbatim.
 			args = tool.input.String()
@@ -583,11 +566,8 @@ func (s *chatCompletionsStream) result(prompt *string) (ResponseResult, error) {
 // updateChatCompletionsTokenUsage sets the record's token counts from usage.
 // Values are replaced since chat completions usage contains totals, not
 // increments. Omitted or invalid counts keep their previous values. Input is
-// set to the prompt count, see excludeChatCompletionsCacheTokens.
+// set to the prompt count, see excludeOpenAICacheTokens.
 func updateChatCompletionsTokenUsage(record *recorder.TokenUsageRecord, usage gjson.Result) error {
-	if usage.Type != gjson.Null && !usage.IsObject() {
-		return xerrors.Errorf("unexpected usage type: %s", usage.Type)
-	}
 	var usageErr error
 	for _, path := range []string{chatCompletionsUsagePathPromptDetails, chatCompletionsUsagePathCompletionDetails} {
 		field := usage.Get(path)
@@ -604,40 +584,7 @@ func updateChatCompletionsTokenUsage(record *recorder.TokenUsageRecord, usage gj
 	record.Output = readInt(chatCompletionsUsagePathCompletionTokens, record.Output)
 	record.CacheReadInputTokens = readInt(chatCompletionsUsagePathCachedTokens, record.CacheReadInputTokens)
 	record.CacheWriteInputTokens = readInt(chatCompletionsUsagePathCacheWriteTokens, record.CacheWriteInputTokens)
-	for _, extra := range chatCompletionsExtraTokenTypes {
-		if usage.Get(extra.path).Type == gjson.Null {
-			continue
-		}
-		count, err := intField(usage, extra.path, 0)
-		if err != nil {
-			usageErr = errors.Join(usageErr, err)
-			continue
-		}
-		if record.ExtraTokenTypes == nil {
-			record.ExtraTokenTypes = make(map[string]int64)
-		}
-		record.ExtraTokenTypes[extra.key] = count
-	}
-	return usageErr
-}
-
-// excludeChatCompletionsCacheTokens turns the prompt count in Input into input
-// tokens. The prompt count includes cache read and write tokens, which are
-// priced differently, so they are excluded from input.
-func excludeChatCompletionsCacheTokens(record *recorder.TokenUsageRecord) {
-	record.Input = max(0, record.Input-record.CacheReadInputTokens-record.CacheWriteInputTokens)
-}
-
-// decodeChatCompletionsError decodes the OpenAI error envelope of an HTTP
-// error response. It returns nil when body has no error message, which leaves
-// classification to the response status and raw body.
-func decodeChatCompletionsError(statusCode int, body []byte) error {
-	var envelope intercept.ResponseError
-	if err := json.Unmarshal(body, &envelope); err != nil || envelope.ErrorObject == nil || envelope.ErrorObject.Message == "" {
-		return nil
-	}
-	envelope.StatusCode = statusCode
-	return &envelope
+	return errors.Join(usageErr, updateExtraTokenTypes(record, usage, chatCompletionsExtraTokenTypes))
 }
 
 // decodeChatCompletionsStreamError decodes the error event of a stream. The

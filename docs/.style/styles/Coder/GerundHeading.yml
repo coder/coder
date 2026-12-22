@@ -14,22 +14,27 @@
 # -ing words that are not verb forms.
 #
 # The exceptions fall into two groups:
-#   1. Words that end in -ing but are not gerunds at all (Bring, String).
+#   1. Words that end in -ing but are not gerunds at all (Bring, String,
+#      Something).
 #   2. -ing words that name a feature, category, or attribute and read
 #      correctly as a heading lead (Logging, Monitoring, Networking,
 #      Troubleshooting). These match the style guide's Exceptions section.
 extends: existence
-message: "Heading starts with an -ing word ('%s'); prefer the imperative ('Install') or the noun ('Installation'). See capitalization-and-punctuation.md#no-gerund-leading-headings."
+message: "Heading starts with '%s'. If it's a verb form, rewrite it as an imperative or a noun (for example, 'Installing Coder' becomes 'Install Coder' or 'Installation'). Refer to capitalization-and-punctuation.md#no-gerund-leading-headings."
 link: https://github.com/coder/coder/blob/main/docs/.style/style-guide/capitalization-and-punctuation.md#no-gerund-leading-headings
 level: warning
 scope: heading
 nonword: false
 exceptions:
-  # Not gerunds (verb-base or non-verb nouns).
+  # Not gerunds (verb-base or non-verb nouns, and -thing pronouns).
+  - Anything
   - Bring
+  - Everything
   - King
+  - Nothing
   - Ring
   - Sing
+  - Something
   - Spring
   - Sting
   - String

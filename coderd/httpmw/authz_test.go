@@ -8,15 +8,15 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/stretchr/testify/assert"
 
-	"github.com/coder/coder/v2/coderd/coderdtest"
 	"github.com/coder/coder/v2/coderd/database/dbauthz"
 	"github.com/coder/coder/v2/coderd/httpmw"
 	"github.com/coder/coder/v2/coderd/rbac"
+	"github.com/coder/coder/v2/coderd/rbac/rbactest"
 )
 
 func TestAsAuthzSystem(t *testing.T) {
 	t.Parallel()
-	userActor := coderdtest.RandomRBACSubject()
+	userActor := rbactest.RandomRBACSubject()
 
 	base := http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
 		actor, ok := dbauthz.ActorFromContext(r.Context())

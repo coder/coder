@@ -19,8 +19,6 @@ const activityBumpWorkspace = `-- name: ActivityBumpWorkspace :exec
 WITH latest AS (
 	SELECT
 		workspace_builds.id::uuid AS build_id,
-		workspace_builds.deadline::timestamp with time zone AS build_deadline,
-		workspace_builds.max_deadline::timestamp with time zone AS build_max_deadline,
 		workspace_builds.transition AS build_transition,
 		provisioner_jobs.completed_at::timestamp with time zone AS job_completed_at,
 		templates.activity_bump AS activity_bump,
@@ -35,16 +33,16 @@ WITH latest AS (
 				-- Sadly we can't define 'activity_bump_interval' above since
 				-- it won't be available for this CASE statement, so we have to
 				-- copy the cast twice.
-				WHEN NOW() + (templates.activity_bump / 1000 / 1000 / 1000 || ' seconds')::interval > $1 :: timestamptz
+				WHEN NOW() + (templates.activity_bump / 1000 / 1000 / 1000 || ' seconds')::interval > $3 :: timestamptz
 				    -- If the autostart is behind now(), then the
 					-- autostart schedule is either the 0 time and not provided,
 					-- or it was the autostart in the past, which is no longer
 					-- relevant. If autostart is > 0 and in the past, then
 					-- that is a mistake by the caller.
-					AND $1 > NOW()
+					AND $3 > NOW()
 					THEN
 					-- Extend to the autostart, then add the activity bump
-					(($1 :: timestamptz) - NOW()) + CASE
+					(($3 :: timestamptz) - NOW()) + CASE
 						WHEN templates.allow_user_autostop
 					    	THEN (workspaces.ttl / 1000 / 1000 / 1000 || ' seconds')::interval
 							ELSE (templates.default_ttl / 1000 / 1000 / 1000 || ' seconds')::interval
@@ -63,7 +61,7 @@ WITH latest AS (
 	JOIN templates
 		ON templates.id = workspaces.template_id
 	WHERE
-		workspace_builds.workspace_id = $2::uuid
+		workspace_builds.workspace_id = $4::uuid
 		-- Prebuilt workspaces (identified by having the prebuilds system user as owner_id)
 		-- are managed by the reconciliation loop and not subject to activity bumping
 	  	AND workspaces.owner_id != 'c42fdf75-3097-471c-8c33-fb52454d81c0'::UUID
@@ -74,25 +72,30 @@ UPDATE
 	workspace_builds wb
 SET
 	updated_at = NOW(),
-	deadline = CASE
-		WHEN l.build_max_deadline = '0001-01-01 00:00:00+00'
-		-- Never reduce the deadline from activity.
-		THEN GREATEST(wb.deadline, NOW() + l.ttl_interval)
-		ELSE LEAST(GREATEST(wb.deadline, NOW() + l.ttl_interval), l.build_max_deadline)
-	END
+	-- Cap at wb.max_deadline (zero means no cap); LEAST ignores NULL from NULLIF.
+	-- Evaluated against the locked wb row so concurrent deadline/max_deadline
+	-- writes cannot race with a stale CTE snapshot.
+	deadline = LEAST(NOW() + l.ttl_interval, NULLIF(wb.max_deadline, '0001-01-01 00:00:00+00')),
+	deadline_reason = $1::workspace_build_deadline_reason,
+	deadline_changed_at = NOW(),
+	deadline_changed_by = NULL,
+	deadline_sources = $2
 FROM latest l
 WHERE wb.id = l.build_id
+AND LEAST(NOW() + l.ttl_interval, NULLIF(wb.max_deadline, '0001-01-01 00:00:00+00')) > wb.deadline
 AND l.job_completed_at IS NOT NULL
 AND l.activity_bump > 0
 AND l.build_transition = 'start'
 AND l.ttl_interval > '0 seconds'::interval
-AND l.build_deadline != '0001-01-01 00:00:00+00'
-AND l.build_deadline - (l.ttl_interval * 0.95) < NOW()
+AND wb.deadline != '0001-01-01 00:00:00+00'
+AND wb.deadline - (l.ttl_interval * 0.95) < NOW()
 `
 
 type ActivityBumpWorkspaceParams struct {
-	NextAutostart time.Time `db:"next_autostart" json:"next_autostart"`
-	WorkspaceID   uuid.UUID `db:"workspace_id" json:"workspace_id"`
+	DeadlineReason  WorkspaceBuildDeadlineReason  `db:"deadline_reason" json:"deadline_reason"`
+	DeadlineSources WorkspaceBuildDeadlineSources `db:"deadline_sources" json:"deadline_sources"`
+	NextAutostart   time.Time                     `db:"next_autostart" json:"next_autostart"`
+	WorkspaceID     uuid.UUID                     `db:"workspace_id" json:"workspace_id"`
 }
 
 // Bumps the workspace deadline by the template's configured "activity_bump"
@@ -101,13 +104,20 @@ type ActivityBumpWorkspaceParams struct {
 // the workspace was to autostart from a stopped state.
 //
 // Max deadline is respected, and the deadline will never be bumped past it.
-// The deadline will never decrease.
+// The deadline will never decrease. A bump that moves it records the reason and
+// sources; other bumps are skipped.
+// We only bump if the deadline moves forward.
 // We only bump if the template has an activity bump duration set.
 // We only bump if the raw interval is positive and non-zero.
 // We only bump if workspace shutdown is manual.
 // We only bump when 5% of the deadline has elapsed.
 func (q *sqlQuerier) ActivityBumpWorkspace(ctx context.Context, arg ActivityBumpWorkspaceParams) error {
-	_, err := q.db.ExecContext(ctx, activityBumpWorkspace, arg.NextAutostart, arg.WorkspaceID)
+	_, err := q.db.ExecContext(ctx, activityBumpWorkspace,
+		arg.DeadlineReason,
+		arg.DeadlineSources,
+		arg.NextAutostart,
+		arg.WorkspaceID,
+	)
 	return err
 }
 
@@ -1337,6 +1347,46 @@ func (q *sqlQuerier) GetAIBridgeInterceptionLineageByToolCallID(ctx context.Cont
 	return i, err
 }
 
+const getAIBridgeInterceptionOwnersByIDs = `-- name: GetAIBridgeInterceptionOwnersByIDs :many
+SELECT
+	id, initiator_id, organization_id
+FROM
+	aibridge_interceptions
+WHERE
+	id = ANY($1::uuid[])
+`
+
+type GetAIBridgeInterceptionOwnersByIDsRow struct {
+	ID             uuid.UUID     `db:"id" json:"id"`
+	InitiatorID    uuid.UUID     `db:"initiator_id" json:"initiator_id"`
+	OrganizationID uuid.NullUUID `db:"organization_id" json:"organization_id"`
+}
+
+// Returns only the columns that authorize an interception, so authorizing
+// its sub-resources does not read the whole row.
+func (q *sqlQuerier) GetAIBridgeInterceptionOwnersByIDs(ctx context.Context, ids []uuid.UUID) ([]GetAIBridgeInterceptionOwnersByIDsRow, error) {
+	rows, err := q.db.QueryContext(ctx, getAIBridgeInterceptionOwnersByIDs, pq.Array(ids))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []GetAIBridgeInterceptionOwnersByIDsRow
+	for rows.Next() {
+		var i GetAIBridgeInterceptionOwnersByIDsRow
+		if err := rows.Scan(&i.ID, &i.InitiatorID, &i.OrganizationID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const getAIBridgeInterceptions = `-- name: GetAIBridgeInterceptions :many
 SELECT
 	id, initiator_id, provider, model, started_at, metadata, ended_at, api_key_id, client, thread_parent_id, thread_root_id, client_session_id, session_id, provider_name, credential_kind, credential_hint, agent_firewall_session_id, agent_firewall_sequence_number, error_type, error_message, workspace_id, organization_id, organization_source
@@ -1410,6 +1460,13 @@ WITH session_boundary_logs AS (
 		AND afi.agent_firewall_session_id IS NOT NULL
 		AND afi.agent_firewall_sequence_number IS NOT NULL
 		AND bl.proto = 'http'
+		-- Unqualified columns in the injected filter resolve to the inner
+		-- table, not to boundary_logs.
+		AND EXISTS (
+			SELECT 1 FROM aibridge_interceptions
+			WHERE aibridge_interceptions.id = afi.id
+			-- @authorize_filter
+		)
 ),
 extracted AS (
 	-- Strip an optional scheme, then keep the host up to the first port, path,
@@ -1463,6 +1520,9 @@ type GetAIBridgeSessionTopDomainsRow struct {
 // sessions that share one firewall session, and falls back to the maximum
 // sequence_number for the last interception so the window stays an
 // index-satisfiable range.
+//
+// The authorize filter limits the logs to interceptions the viewer may read.
+// next_seq still considers every interception, so the windows do not change.
 func (q *sqlQuerier) GetAIBridgeSessionTopDomains(ctx context.Context, arg GetAIBridgeSessionTopDomainsParams) ([]GetAIBridgeSessionTopDomainsRow, error) {
 	rows, err := q.db.QueryContext(ctx, getAIBridgeSessionTopDomains, arg.Limit, arg.SessionID)
 	if err != nil {
@@ -2128,6 +2188,11 @@ WHERE afi.session_id = $1::text
 	AND afi.ended_at IS NOT NULL
 	AND afi.agent_firewall_session_id IS NOT NULL
 	AND afi.agent_firewall_sequence_number IS NOT NULL
+	AND EXISTS (
+		SELECT 1 FROM aibridge_interceptions
+		WHERE aibridge_interceptions.id = afi.id
+		-- @authorize_filter
+	)
 ORDER BY bl.created_at ASC, bl.sequence_number ASC, bl.id ASC
 LIMIT COALESCE(NULLIF($2::integer, 0), 1000)
 `
@@ -2153,6 +2218,9 @@ type ListAIBridgeSessionNetworkCallsParams struct {
 // sessions that share one firewall session, and falls back to the maximum
 // sequence_number for the last interception so the window stays an
 // index-satisfiable range.
+//
+// The authorize filter limits the logs to interceptions the viewer may read,
+// as in GetAIBridgeSessionTopDomains.
 // created_at leads because a session can span several firewall sessions, whose
 // sequence numbers are independent streams. id breaks remaining ties so the row
 // that lands on the limit boundary is stable across identical requests.
@@ -2195,31 +2263,42 @@ WITH paginated_threads AS (
 	SELECT
 		-- Find thread root interceptions (thread_root_id IS NULL), apply cursor
 		-- pagination, and return the page.
-		aibridge_interceptions.id AS thread_id,
-		aibridge_interceptions.started_at
+		root.id AS thread_id,
+		root.started_at
 	FROM
-		aibridge_interceptions
+		aibridge_interceptions root
 	WHERE
-		aibridge_interceptions.session_id = $1::text
-		AND aibridge_interceptions.ended_at IS NOT NULL
-		AND aibridge_interceptions.thread_root_id IS NULL
+		root.session_id = $1::text
+		AND root.ended_at IS NOT NULL
+		AND root.thread_root_id IS NULL
 		-- Pagination cursor.
 		AND ($2::uuid = '00000000-0000-0000-0000-000000000000'::uuid OR
-			(aibridge_interceptions.started_at, aibridge_interceptions.id) > (
+			(root.started_at, root.id) > (
 				(SELECT started_at FROM aibridge_interceptions ai2 WHERE ai2.id = $2),
 				$2::uuid
 			)
 		)
 		AND ($3::uuid = '00000000-0000-0000-0000-000000000000'::uuid OR
-			(aibridge_interceptions.started_at, aibridge_interceptions.id) < (
+			(root.started_at, root.id) < (
 				(SELECT started_at FROM aibridge_interceptions ai2 WHERE ai2.id = $3),
 				$3::uuid
 			)
 		)
-		-- @authorize_filter
+		-- Keep a thread when the viewer can read any of its interceptions, even
+		-- if they cannot read the root. The outer query returns only the
+		-- interceptions they can read. Unqualified columns in the injected
+		-- filter resolve to the inner table.
+		AND EXISTS (
+			SELECT 1
+			FROM aibridge_interceptions
+			WHERE aibridge_interceptions.session_id = root.session_id
+				AND aibridge_interceptions.ended_at IS NOT NULL
+				AND (aibridge_interceptions.id = root.id OR aibridge_interceptions.thread_root_id = root.id)
+				-- @authorize_filter
+		)
 	ORDER BY
-		aibridge_interceptions.started_at ASC,
-		aibridge_interceptions.id ASC
+		root.started_at ASC,
+		root.id ASC
 	LIMIT NULLIF($4::integer, 0)
 )
 SELECT
@@ -2336,6 +2415,12 @@ WITH cursor_pos AS (
 	FROM aibridge_interceptions ai
 	LEFT JOIN aibridge_user_prompts up ON up.interception_id = ai.id
 	WHERE ai.session_id = $1 AND ai.ended_at IS NOT NULL
+		-- Match session_page, which only sees authorized interceptions. The
+		-- subquery keeps the filter's unqualified columns unambiguous.
+		AND ai.id IN (
+			SELECT aibridge_interceptions.id FROM aibridge_interceptions WHERE TRUE
+			-- @authorize_filter
+		)
 ),
 session_page AS (
 	-- Paginate at the session level first; only cheap aggregates here.
@@ -2352,7 +2437,6 @@ session_page AS (
 		ai.initiator_id,
 		MIN(ai.started_at) AS started_at,
 		MAX(ai.ended_at) AS ended_at,
-		COUNT(*) FILTER (WHERE ai.thread_root_id IS NULL) AS threads,
 		COALESCE(MAX(latest_prompt.latest_prompt_at), MIN(ai.started_at))::timestamptz AS last_active_at
 	FROM
 		aibridge_interceptions ai
@@ -2446,7 +2530,7 @@ SELECT
 	COALESCE(sr.metadata, '{}'::jsonb)::jsonb AS metadata,
 	sp.started_at::timestamptz AS started_at,
 	sp.ended_at::timestamptz AS ended_at,
-	sp.threads,
+	COALESCE(sr.threads, 0)::bigint AS threads,
 	COALESCE(st.input_tokens, 0)::bigint AS input_tokens,
 	COALESCE(st.output_tokens, 0)::bigint AS output_tokens,
 	COALESCE(st.cache_read_input_tokens, 0)::bigint AS cache_read_input_tokens,
@@ -2470,11 +2554,28 @@ LEFT JOIN LATERAL (
 		ARRAY_AGG(DISTINCT ai.provider ORDER BY ai.provider) AS providers,
 		ARRAY_AGG(DISTINCT ai.model ORDER BY ai.model) AS models,
 		ARRAY_AGG(ai.id) AS interception_ids,
-		BOOL_OR(ai.agent_firewall_session_id IS NOT NULL) AS firewall_active
+		BOOL_OR(ai.agent_firewall_session_id IS NOT NULL) AS firewall_active,
+		-- Count threads as ListAIBridgeSessionThreads lists them: one per
+		-- ended root in this session that has a readable interception, even
+		-- when the root itself is not readable. Computed here rather than in
+		-- session_page so the root lookup runs only for the page.
+		COUNT(DISTINCT CASE
+			WHEN ai.thread_root_id IS NULL THEN ai.id
+			WHEN EXISTS (
+				SELECT 1 FROM aibridge_interceptions root
+				WHERE root.id = ai.thread_root_id
+					AND root.session_id = ai.session_id
+					AND root.ended_at IS NOT NULL
+					AND root.thread_root_id IS NULL
+			) THEN ai.thread_root_id
+		END) AS threads
 	FROM aibridge_interceptions ai
 	WHERE ai.session_id = sp.session_id
 		AND ai.initiator_id = sp.initiator_id
 		AND ai.ended_at IS NOT NULL
+		-- Every aggregate below derives from interception_ids, so a viewer
+		-- scoped to one organization only sees that organization's requests.
+		-- @authorize_filter
 ) sr ON true
 LEFT JOIN LATERAL (
 	-- Organizations this session's interceptions were attributed to, with
@@ -2891,32 +2992,6 @@ func (q *sqlQuerier) DeleteGroupAIBudget(ctx context.Context, groupID uuid.UUID)
 	return i, err
 }
 
-const deleteOrganizationAIProviderModelConfig = `-- name: DeleteOrganizationAIProviderModelConfig :execrows
-UPDATE ai_model_configs
-SET deleted = TRUE,
-	updated_at = NOW()
-WHERE organization_id = $1
-	AND provider_id = $2
-	AND model = $3
-	AND deleted = FALSE
-`
-
-type DeleteOrganizationAIProviderModelConfigParams struct {
-	OrganizationID uuid.UUID `db:"organization_id" json:"organization_id"`
-	ProviderID     uuid.UUID `db:"provider_id" json:"provider_id"`
-	Model          string    `db:"model" json:"model"`
-}
-
-// Soft deletes the organization's live config for one model on one configured
-// provider. Returns zero rows when there is no live config.
-func (q *sqlQuerier) DeleteOrganizationAIProviderModelConfig(ctx context.Context, arg DeleteOrganizationAIProviderModelConfigParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, deleteOrganizationAIProviderModelConfig, arg.OrganizationID, arg.ProviderID, arg.Model)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
-}
-
 const deleteUserAIBudgetOverride = `-- name: DeleteUserAIBudgetOverride :one
 DELETE FROM user_ai_budget_overrides WHERE user_id = $1 RETURNING user_id, group_id, spend_limit_micros, created_at, updated_at
 `
@@ -2930,6 +3005,43 @@ func (q *sqlQuerier) DeleteUserAIBudgetOverride(ctx context.Context, userID uuid
 		&i.SpendLimitMicros,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const ensureActiveAIModel = `-- name: EnsureActiveAIModel :one
+INSERT INTO ai_models (
+	organization_id, provider_id, model
+) VALUES (
+	$1::uuid, $2::uuid, $3::text
+)
+ON CONFLICT (organization_id, provider_id, model) WHERE state = 'active'
+DO UPDATE SET updated_at = ai_models.updated_at
+RETURNING id, organization_id, provider_id, model, created_at, updated_at, display_name, state
+`
+
+type EnsureActiveAIModelParams struct {
+	OrganizationID uuid.UUID `db:"organization_id" json:"organization_id"`
+	ProviderID     uuid.UUID `db:"provider_id" json:"provider_id"`
+	Model          string    `db:"model" json:"model"`
+}
+
+// Returns the active model for the key, creating it when there is none.
+// Coder Agents configuration writes use it to find or create their model.
+// The no-op update makes RETURNING yield the existing row on conflict, and
+// the unique index makes concurrent callers agree on one row.
+func (q *sqlQuerier) EnsureActiveAIModel(ctx context.Context, arg EnsureActiveAIModelParams) (AIModel, error) {
+	row := q.db.QueryRowContext(ctx, ensureActiveAIModel, arg.OrganizationID, arg.ProviderID, arg.Model)
+	var i AIModel
+	err := row.Scan(
+		&i.ID,
+		&i.OrganizationID,
+		&i.ProviderID,
+		&i.Model,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.DisplayName,
+		&i.State,
 	)
 	return i, err
 }
@@ -3069,6 +3181,29 @@ func (q *sqlQuerier) ExportOrganizationAISpend(ctx context.Context, arg ExportOr
 	return items, nil
 }
 
+const getAIModelByID = `-- name: GetAIModelByID :one
+SELECT id, organization_id, provider_id, model, created_at, updated_at, display_name, state
+FROM ai_models
+WHERE id = $1::uuid
+`
+
+// Returns one AI Governance model in any state.
+func (q *sqlQuerier) GetAIModelByID(ctx context.Context, id uuid.UUID) (AIModel, error) {
+	row := q.db.QueryRowContext(ctx, getAIModelByID, id)
+	var i AIModel
+	err := row.Scan(
+		&i.ID,
+		&i.OrganizationID,
+		&i.ProviderID,
+		&i.Model,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.DisplayName,
+		&i.State,
+	)
+	return i, err
+}
+
 const getAIModelPriceForProvider = `-- name: GetAIModelPriceForProvider :one
 WITH prices AS (
 	SELECT
@@ -3084,21 +3219,23 @@ WITH prices AS (
 	UNION ALL
 	SELECT
 		1,
-		model,
-		input_price,
-		output_price,
-		cache_read_price,
-		cache_write_price
-	FROM ai_model_configs
-	WHERE ai_model_configs.organization_id = $4::uuid
-		AND ai_model_configs.provider_id = $5::uuid
-		AND ai_model_configs.model IN ($1::text, $3::text)
-		AND ai_model_configs.deleted = FALSE
+		ai_models.model,
+		org_price.input_price,
+		org_price.output_price,
+		org_price.cache_read_price,
+		org_price.cache_write_price
+	FROM ai_models
+	JOIN ai_model_latest_org_prices AS org_price
+		ON org_price.ai_model_id = ai_models.id
+	WHERE ai_models.organization_id = $4::uuid
+		AND ai_models.provider_id = $5::uuid
+		AND ai_models.model IN ($1::text, $3::text)
+		AND ai_models.state = 'active'
 		AND COALESCE(
-			ai_model_configs.input_price,
-			ai_model_configs.output_price,
-			ai_model_configs.cache_read_price,
-			ai_model_configs.cache_write_price
+			org_price.input_price,
+			org_price.output_price,
+			org_price.cache_read_price,
+			org_price.cache_write_price
 		) IS NOT NULL
 )
 SELECT
@@ -3138,10 +3275,10 @@ type GetAIModelPriceForProviderRow struct {
 //  3. The price book price.
 //
 // A NULL organization_id matches no organization price, so only site-wide
-// prices apply. Soft-deleted organization configs, and those that set no
+// prices apply. The organization price is the latest ai_model_org_prices row
+// of the active model. Retired models, and models whose latest row sets no
 // price, are ignored. A matched price is used as a whole: its NULL prices are
-// not filled in from a less specific price. Each branch is a unique index
-// lookup.
+// not filled in from a less specific price. Each branch is an index lookup.
 func (q *sqlQuerier) GetAIModelPriceForProvider(ctx context.Context, arg GetAIModelPriceForProviderParams) (GetAIModelPriceForProviderRow, error) {
 	row := q.db.QueryRowContext(ctx, getAIModelPriceForProvider,
 		arg.Model,
@@ -3236,6 +3373,186 @@ func (q *sqlQuerier) GetAIModelPrices(ctx context.Context, arg GetAIModelPricesP
 		return nil, err
 	}
 	return items, nil
+}
+
+const getAIModels = `-- name: GetAIModels :many
+SELECT
+	ai_models.id, ai_models.organization_id, ai_models.provider_id, ai_models.model, ai_models.created_at, ai_models.updated_at, ai_models.display_name, ai_models.state,
+	org_price.id AS org_price_id,
+	org_price.input_price,
+	org_price.output_price,
+	org_price.cache_read_price,
+	org_price.cache_write_price,
+	providers.name AS provider_name,
+	providers.display_name AS provider_display_name,
+	providers.type AS provider_type,
+	providers.deleted AS provider_deleted,
+	providers.enabled AS provider_enabled,
+	COALESCE(site_wide.source::text, '')::text AS site_wide_source,
+	site_wide.input_price AS site_wide_input_price,
+	site_wide.output_price AS site_wide_output_price,
+	site_wide.cache_read_price AS site_wide_cache_read_price,
+	site_wide.cache_write_price AS site_wide_cache_write_price
+FROM ai_models
+JOIN ai_providers AS providers
+	ON providers.id = ai_models.provider_id
+LEFT JOIN ai_model_latest_org_prices AS org_price
+	ON org_price.ai_model_id = ai_models.id
+LEFT JOIN LATERAL (
+	SELECT
+		prices.source,
+		prices.input_price,
+		prices.output_price,
+		prices.cache_read_price,
+		prices.cache_write_price
+	FROM ai_model_prices AS prices
+	WHERE prices.provider = providers.type::text
+		AND prices.model = ai_models.model
+	ORDER BY CASE WHEN prices.source = 'custom' THEN 0 ELSE 1 END ASC
+	LIMIT 1
+) AS site_wide ON TRUE
+WHERE ai_models.organization_id = $1::uuid
+	AND ai_models.state = ANY($2::text[])
+	AND (
+		providers.deleted = FALSE
+		OR EXISTS (
+			SELECT 1
+			FROM chat_model_configs AS configs
+			WHERE configs.ai_model_id = ai_models.id
+				AND configs.deleted = FALSE
+		)
+	)
+	AND ($3::uuid IS NULL OR ai_models.id = $3::uuid)
+	AND ($4::uuid IS NULL OR ai_models.provider_id = $4::uuid)
+	AND ($5::text IS NULL OR ai_models.model = $5::text)
+ORDER BY
+	ai_models.model ASC,
+	ai_models.provider_id ASC,
+	ai_models.created_at DESC,
+	ai_models.id ASC
+`
+
+type GetAIModelsParams struct {
+	OrganizationID uuid.UUID      `db:"organization_id" json:"organization_id"`
+	States         []string       `db:"states" json:"states"`
+	ID             uuid.NullUUID  `db:"id" json:"id"`
+	ProviderID     uuid.NullUUID  `db:"provider_id" json:"provider_id"`
+	Model          sql.NullString `db:"model" json:"model"`
+}
+
+type GetAIModelsRow struct {
+	AIModel                 AIModel        `db:"aimodel" json:"aimodel"`
+	OrgPriceID              uuid.NullUUID  `db:"org_price_id" json:"org_price_id"`
+	InputPrice              sql.NullInt64  `db:"input_price" json:"input_price"`
+	OutputPrice             sql.NullInt64  `db:"output_price" json:"output_price"`
+	CacheReadPrice          sql.NullInt64  `db:"cache_read_price" json:"cache_read_price"`
+	CacheWritePrice         sql.NullInt64  `db:"cache_write_price" json:"cache_write_price"`
+	ProviderName            string         `db:"provider_name" json:"provider_name"`
+	ProviderDisplayName     sql.NullString `db:"provider_display_name" json:"provider_display_name"`
+	ProviderType            AIProviderType `db:"provider_type" json:"provider_type"`
+	ProviderDeleted         bool           `db:"provider_deleted" json:"provider_deleted"`
+	ProviderEnabled         bool           `db:"provider_enabled" json:"provider_enabled"`
+	SiteWideSource          string         `db:"site_wide_source" json:"site_wide_source"`
+	SiteWideInputPrice      sql.NullInt64  `db:"site_wide_input_price" json:"site_wide_input_price"`
+	SiteWideOutputPrice     sql.NullInt64  `db:"site_wide_output_price" json:"site_wide_output_price"`
+	SiteWideCacheReadPrice  sql.NullInt64  `db:"site_wide_cache_read_price" json:"site_wide_cache_read_price"`
+	SiteWideCacheWritePrice sql.NullInt64  `db:"site_wide_cache_write_price" json:"site_wide_cache_write_price"`
+}
+
+// Lists the organization's models in the given states, each with its latest
+// organization price. The price columns are NULL when the model has no price
+// row, and org_price_id tells that apart from a row that clears the price.
+// Each row also carries its provider, whether deleted, disabled or neither,
+// and the site-wide price for the provider's type, preferring a custom price
+// over the price book. site_wide_source is empty when there is no site-wide
+// price. Models of deleted providers are skipped unless a live Coder Agents
+// configuration still serves them.
+// sqlc.narg('id') selects one model, and sqlc.narg('provider_id') with
+// sqlc.narg('model') selects one provider and model. NULL skips a filter.
+func (q *sqlQuerier) GetAIModels(ctx context.Context, arg GetAIModelsParams) ([]GetAIModelsRow, error) {
+	rows, err := q.db.QueryContext(ctx, getAIModels,
+		arg.OrganizationID,
+		pq.Array(arg.States),
+		arg.ID,
+		arg.ProviderID,
+		arg.Model,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []GetAIModelsRow
+	for rows.Next() {
+		var i GetAIModelsRow
+		if err := rows.Scan(
+			&i.AIModel.ID,
+			&i.AIModel.OrganizationID,
+			&i.AIModel.ProviderID,
+			&i.AIModel.Model,
+			&i.AIModel.CreatedAt,
+			&i.AIModel.UpdatedAt,
+			&i.AIModel.DisplayName,
+			&i.AIModel.State,
+			&i.OrgPriceID,
+			&i.InputPrice,
+			&i.OutputPrice,
+			&i.CacheReadPrice,
+			&i.CacheWritePrice,
+			&i.ProviderName,
+			&i.ProviderDisplayName,
+			&i.ProviderType,
+			&i.ProviderDeleted,
+			&i.ProviderEnabled,
+			&i.SiteWideSource,
+			&i.SiteWideInputPrice,
+			&i.SiteWideOutputPrice,
+			&i.SiteWideCacheReadPrice,
+			&i.SiteWideCacheWritePrice,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const getActiveAIModelByKey = `-- name: GetActiveAIModelByKey :one
+SELECT id, organization_id, provider_id, model, created_at, updated_at, display_name, state
+FROM ai_models
+WHERE organization_id = $1::uuid
+	AND provider_id = $2::uuid
+	AND model = $3::text
+	AND state = 'active'
+`
+
+type GetActiveAIModelByKeyParams struct {
+	OrganizationID uuid.UUID `db:"organization_id" json:"organization_id"`
+	ProviderID     uuid.UUID `db:"provider_id" json:"provider_id"`
+	Model          string    `db:"model" json:"model"`
+}
+
+// Returns the organization's active model for one model on one configured
+// provider.
+func (q *sqlQuerier) GetActiveAIModelByKey(ctx context.Context, arg GetActiveAIModelByKeyParams) (AIModel, error) {
+	row := q.db.QueryRowContext(ctx, getActiveAIModelByKey, arg.OrganizationID, arg.ProviderID, arg.Model)
+	var i AIModel
+	err := row.Scan(
+		&i.ID,
+		&i.OrganizationID,
+		&i.ProviderID,
+		&i.Model,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.DisplayName,
+		&i.State,
+	)
+	return i, err
 }
 
 const getGroupAIBudget = `-- name: GetGroupAIBudget :one
@@ -3452,42 +3769,6 @@ func (q *sqlQuerier) GetHighestGroupAIBudgetByUser(ctx context.Context, arg GetH
 	row := q.db.QueryRowContext(ctx, getHighestGroupAIBudgetByUser, arg.UserID, arg.OrganizationID)
 	var i GetHighestGroupAIBudgetByUserRow
 	err := row.Scan(&i.GroupID, &i.SpendLimitMicros, &i.OrganizationID)
-	return i, err
-}
-
-const getOrganizationAIProviderModelConfig = `-- name: GetOrganizationAIProviderModelConfig :one
-SELECT id, organization_id, provider_id, model, input_price, output_price, cache_read_price, cache_write_price, created_at, updated_at, deleted
-FROM ai_model_configs
-WHERE organization_id = $1
-	AND provider_id = $2
-	AND model = $3
-	AND deleted = FALSE
-`
-
-type GetOrganizationAIProviderModelConfigParams struct {
-	OrganizationID uuid.UUID `db:"organization_id" json:"organization_id"`
-	ProviderID     uuid.UUID `db:"provider_id" json:"provider_id"`
-	Model          string    `db:"model" json:"model"`
-}
-
-// Returns the organization's live config for one model on one configured
-// provider. Soft-deleted rows are ignored.
-func (q *sqlQuerier) GetOrganizationAIProviderModelConfig(ctx context.Context, arg GetOrganizationAIProviderModelConfigParams) (AIModelConfig, error) {
-	row := q.db.QueryRowContext(ctx, getOrganizationAIProviderModelConfig, arg.OrganizationID, arg.ProviderID, arg.Model)
-	var i AIModelConfig
-	err := row.Scan(
-		&i.ID,
-		&i.OrganizationID,
-		&i.ProviderID,
-		&i.Model,
-		&i.InputPrice,
-		&i.OutputPrice,
-		&i.CacheReadPrice,
-		&i.CacheWritePrice,
-		&i.CreatedAt,
-		&i.UpdatedAt,
-		&i.Deleted,
-	)
 	return i, err
 }
 
@@ -3881,16 +4162,18 @@ WHERE providers.type::text = ANY($1::text[])
 	)
 	AND NOT EXISTS (
 		SELECT 1
-		FROM ai_model_configs AS configs
-		WHERE configs.organization_id = unpriced_usage.organization_id
-			AND configs.provider_id = providers.id
-			AND configs.model = unpriced_usage.model
-			AND configs.deleted = false
+		FROM ai_models AS models
+		JOIN ai_model_latest_org_prices AS org_price
+			ON org_price.ai_model_id = models.id
+		WHERE models.organization_id = unpriced_usage.organization_id
+			AND models.provider_id = providers.id
+			AND models.model = unpriced_usage.model
+			AND models.state = 'active'
 			AND COALESCE(
-				configs.input_price,
-				configs.output_price,
-				configs.cache_read_price,
-				configs.cache_write_price
+				org_price.input_price,
+				org_price.output_price,
+				org_price.cache_read_price,
+				org_price.cache_write_price
 			) IS NOT NULL
 	)
 GROUP BY providers.name, providers.display_name, providers.icon, providers.type, unpriced_usage.model
@@ -4177,6 +4460,159 @@ func (q *sqlQuerier) IncrementUserAIDailySpend(ctx context.Context, arg Incremen
 		&i.EffectiveGroupID,
 		&i.Day,
 		&i.SpendMicros,
+	)
+	return i, err
+}
+
+const insertAIModel = `-- name: InsertAIModel :one
+INSERT INTO ai_models (
+	organization_id, provider_id, model, display_name
+) VALUES (
+	$1::uuid, $2::uuid, $3::text, $4::text
+)
+RETURNING id, organization_id, provider_id, model, created_at, updated_at, display_name, state
+`
+
+type InsertAIModelParams struct {
+	OrganizationID uuid.UUID `db:"organization_id" json:"organization_id"`
+	ProviderID     uuid.UUID `db:"provider_id" json:"provider_id"`
+	Model          string    `db:"model" json:"model"`
+	DisplayName    string    `db:"display_name" json:"display_name"`
+}
+
+// Creates an active model. Fails on ai_models_active_key when the
+// organization already has an active model for the provider and model.
+// Retired models do not block it.
+func (q *sqlQuerier) InsertAIModel(ctx context.Context, arg InsertAIModelParams) (AIModel, error) {
+	row := q.db.QueryRowContext(ctx, insertAIModel,
+		arg.OrganizationID,
+		arg.ProviderID,
+		arg.Model,
+		arg.DisplayName,
+	)
+	var i AIModel
+	err := row.Scan(
+		&i.ID,
+		&i.OrganizationID,
+		&i.ProviderID,
+		&i.Model,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.DisplayName,
+		&i.State,
+	)
+	return i, err
+}
+
+const insertAIModelOrgPrice = `-- name: InsertAIModelOrgPrice :one
+INSERT INTO ai_model_org_prices (
+	ai_model_id, input_price, output_price, cache_read_price, cache_write_price, created_by
+) VALUES (
+	$1::uuid,
+	$2::bigint,
+	$3::bigint,
+	$4::bigint,
+	$5::bigint,
+	$6::uuid
+)
+RETURNING id, ai_model_id, input_price, output_price, cache_read_price, cache_write_price, created_by, created_at
+`
+
+type InsertAIModelOrgPriceParams struct {
+	AIModelID       uuid.UUID     `db:"ai_model_id" json:"ai_model_id"`
+	InputPrice      sql.NullInt64 `db:"input_price" json:"input_price"`
+	OutputPrice     sql.NullInt64 `db:"output_price" json:"output_price"`
+	CacheReadPrice  sql.NullInt64 `db:"cache_read_price" json:"cache_read_price"`
+	CacheWritePrice sql.NullInt64 `db:"cache_write_price" json:"cache_write_price"`
+	CreatedBy       uuid.NullUUID `db:"created_by" json:"created_by"`
+}
+
+// Sets a model's organization price by inserting a new row, which becomes the
+// latest. A NULL price is unknown, and a row with every price NULL clears the
+// organization price.
+// It doesn't check the model or its provider, so request paths must use
+// InsertActiveAIModelOrgPrice.
+func (q *sqlQuerier) InsertAIModelOrgPrice(ctx context.Context, arg InsertAIModelOrgPriceParams) (AIModelOrgPrice, error) {
+	row := q.db.QueryRowContext(ctx, insertAIModelOrgPrice,
+		arg.AIModelID,
+		arg.InputPrice,
+		arg.OutputPrice,
+		arg.CacheReadPrice,
+		arg.CacheWritePrice,
+		arg.CreatedBy,
+	)
+	var i AIModelOrgPrice
+	err := row.Scan(
+		&i.ID,
+		&i.AIModelID,
+		&i.InputPrice,
+		&i.OutputPrice,
+		&i.CacheReadPrice,
+		&i.CacheWritePrice,
+		&i.CreatedBy,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const insertActiveAIModelOrgPrice = `-- name: InsertActiveAIModelOrgPrice :one
+INSERT INTO ai_model_org_prices (
+	ai_model_id, input_price, output_price, cache_read_price, cache_write_price, created_by
+)
+SELECT
+	ai_models.id,
+	$1::bigint,
+	$2::bigint,
+	$3::bigint,
+	$4::bigint,
+	$5::uuid
+FROM ai_models
+JOIN ai_providers ON ai_providers.id = ai_models.provider_id
+WHERE ai_models.id = $6::uuid
+	AND ai_models.organization_id = $7::uuid
+	AND ai_models.state = 'active'
+	AND NOT ai_providers.deleted
+FOR SHARE OF ai_models, ai_providers
+RETURNING id, ai_model_id, input_price, output_price, cache_read_price, cache_write_price, created_by, created_at
+`
+
+type InsertActiveAIModelOrgPriceParams struct {
+	InputPrice      sql.NullInt64 `db:"input_price" json:"input_price"`
+	OutputPrice     sql.NullInt64 `db:"output_price" json:"output_price"`
+	CacheReadPrice  sql.NullInt64 `db:"cache_read_price" json:"cache_read_price"`
+	CacheWritePrice sql.NullInt64 `db:"cache_write_price" json:"cache_write_price"`
+	CreatedBy       uuid.NullUUID `db:"created_by" json:"created_by"`
+	AIModelID       uuid.UUID     `db:"ai_model_id" json:"ai_model_id"`
+	OrganizationID  uuid.UUID     `db:"organization_id" json:"organization_id"`
+}
+
+// Sets the organization price of an active model in the organization whose
+// provider is not deleted, as InsertAIModelOrgPrice does. Returns no rows
+// otherwise. The model and provider rows are locked so that a concurrent
+// retirement or provider deletion either waits for this insert or is seen by
+// it. The two rows are locked in no fixed order, so a transaction that writes
+// both must lock ai_models before ai_providers, or it can deadlock with this
+// insert.
+func (q *sqlQuerier) InsertActiveAIModelOrgPrice(ctx context.Context, arg InsertActiveAIModelOrgPriceParams) (AIModelOrgPrice, error) {
+	row := q.db.QueryRowContext(ctx, insertActiveAIModelOrgPrice,
+		arg.InputPrice,
+		arg.OutputPrice,
+		arg.CacheReadPrice,
+		arg.CacheWritePrice,
+		arg.CreatedBy,
+		arg.AIModelID,
+		arg.OrganizationID,
+	)
+	var i AIModelOrgPrice
+	err := row.Scan(
+		&i.ID,
+		&i.AIModelID,
+		&i.InputPrice,
+		&i.OutputPrice,
+		&i.CacheReadPrice,
+		&i.CacheWritePrice,
+		&i.CreatedBy,
+		&i.CreatedAt,
 	)
 	return i, err
 }
@@ -4500,6 +4936,32 @@ func (q *sqlQuerier) ListOrganizationAISpendUsers(ctx context.Context, arg ListO
 	return items, nil
 }
 
+const retireAIModel = `-- name: RetireAIModel :one
+UPDATE ai_models
+SET state = 'retired',
+	updated_at = NOW()
+WHERE id = $1::uuid
+	AND state = 'active'
+RETURNING id, organization_id, provider_id, model, created_at, updated_at, display_name, state
+`
+
+// Retires an active model. Returns no rows when the model is not active.
+func (q *sqlQuerier) RetireAIModel(ctx context.Context, id uuid.UUID) (AIModel, error) {
+	row := q.db.QueryRowContext(ctx, retireAIModel, id)
+	var i AIModel
+	err := row.Scan(
+		&i.ID,
+		&i.OrganizationID,
+		&i.ProviderID,
+		&i.Model,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.DisplayName,
+		&i.State,
+	)
+	return i, err
+}
+
 const upsertAIModelPrices = `-- name: UpsertAIModelPrices :exec
 INSERT INTO ai_model_prices (
 	provider, model, input_price, output_price, cache_read_price, cache_write_price, source
@@ -4573,58 +5035,6 @@ func (q *sqlQuerier) UpsertGroupAIBudget(ctx context.Context, arg UpsertGroupAIB
 		&i.UpdatedAt,
 	)
 	return i, err
-}
-
-const upsertOrganizationAIProviderModelConfig = `-- name: UpsertOrganizationAIProviderModelConfig :exec
-INSERT INTO ai_model_configs (
-	organization_id, provider_id, model, input_price, output_price, cache_read_price, cache_write_price
-) VALUES (
-	$1, $2, $3, $4, $5, $6, $7
-)
-ON CONFLICT (organization_id, provider_id, model) WHERE deleted = FALSE DO UPDATE SET
-	input_price       = EXCLUDED.input_price,
-	output_price      = EXCLUDED.output_price,
-	cache_read_price  = EXCLUDED.cache_read_price,
-	cache_write_price = EXCLUDED.cache_write_price,
-	updated_at        = NOW()
-WHERE (
-	ai_model_configs.input_price,
-	ai_model_configs.output_price,
-	ai_model_configs.cache_read_price,
-	ai_model_configs.cache_write_price
-) IS DISTINCT FROM (
-	EXCLUDED.input_price,
-	EXCLUDED.output_price,
-	EXCLUDED.cache_read_price,
-	EXCLUDED.cache_write_price
-)
-`
-
-type UpsertOrganizationAIProviderModelConfigParams struct {
-	OrganizationID  uuid.UUID     `db:"organization_id" json:"organization_id"`
-	ProviderID      uuid.UUID     `db:"provider_id" json:"provider_id"`
-	Model           string        `db:"model" json:"model"`
-	InputPrice      sql.NullInt64 `db:"input_price" json:"input_price"`
-	OutputPrice     sql.NullInt64 `db:"output_price" json:"output_price"`
-	CacheReadPrice  sql.NullInt64 `db:"cache_read_price" json:"cache_read_price"`
-	CacheWritePrice sql.NullInt64 `db:"cache_write_price" json:"cache_write_price"`
-}
-
-// Sets the organization's config for one model on one configured provider. A
-// NULL price is unknown. An existing live row is only rewritten when a price
-// differs, so updated_at records when a price last changed. Soft-deleted rows
-// are left untouched, and a new live row is inserted beside them.
-func (q *sqlQuerier) UpsertOrganizationAIProviderModelConfig(ctx context.Context, arg UpsertOrganizationAIProviderModelConfigParams) error {
-	_, err := q.db.ExecContext(ctx, upsertOrganizationAIProviderModelConfig,
-		arg.OrganizationID,
-		arg.ProviderID,
-		arg.Model,
-		arg.InputPrice,
-		arg.OutputPrice,
-		arg.CacheReadPrice,
-		arg.CacheWritePrice,
-	)
-	return err
 }
 
 const upsertUserAIBudgetOverride = `-- name: UpsertUserAIBudgetOverride :one
@@ -6497,6 +6907,17 @@ func (q *sqlQuerier) GetPendingChatAutomationInboxRows(ctx context.Context, arg 
 	return items, nil
 }
 
+const hasChatAutomationMCPSubscriptions = `-- name: HasChatAutomationMCPSubscriptions :one
+SELECT EXISTS (SELECT 1 FROM chat_automation_mcp_subscriptions)
+`
+
+func (q *sqlQuerier) HasChatAutomationMCPSubscriptions(ctx context.Context) (bool, error) {
+	row := q.db.QueryRowContext(ctx, hasChatAutomationMCPSubscriptions)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const insertChatAutomationInboxEvents = `-- name: InsertChatAutomationInboxEvents :execrows
 INSERT INTO chat_automation_event_inbox (automation_id, generation, kind, event_id, event_name, occurred_at, data)
 SELECT
@@ -6877,6 +7298,7 @@ WHERE
         WHEN $2::uuid != '00000000-0000-0000-0000-000000000000'::uuid THEN owner_id = $2::uuid
         ELSE true
     END
+    AND ($3::boolean IS NULL OR enabled = $3::boolean)
     -- Authorize Filter clause will be injected below in GetAuthorizedChatAutomationsByOrganizationID
     -- @authorize_filter
 ORDER BY
@@ -6885,13 +7307,14 @@ ORDER BY
 `
 
 type GetChatAutomationsByOrganizationIDParams struct {
-	OrganizationID uuid.UUID `db:"organization_id" json:"organization_id"`
-	OwnerID        uuid.UUID `db:"owner_id" json:"owner_id"`
+	OrganizationID uuid.UUID    `db:"organization_id" json:"organization_id"`
+	OwnerID        uuid.UUID    `db:"owner_id" json:"owner_id"`
+	Enabled        sql.NullBool `db:"enabled" json:"enabled"`
 }
 
 // The all-zero owner_id means every owner.
 func (q *sqlQuerier) GetChatAutomationsByOrganizationID(ctx context.Context, arg GetChatAutomationsByOrganizationIDParams) ([]ChatAutomation, error) {
-	rows, err := q.db.QueryContext(ctx, getChatAutomationsByOrganizationID, arg.OrganizationID, arg.OwnerID)
+	rows, err := q.db.QueryContext(ctx, getChatAutomationsByOrganizationID, arg.OrganizationID, arg.OwnerID, arg.Enabled)
 	if err != nil {
 		return nil, err
 	}
@@ -7161,6 +7584,87 @@ func (q *sqlQuerier) UpdateChatAutomationLastRun(ctx context.Context, arg Update
 		return 0, err
 	}
 	return result.RowsAffected()
+}
+
+const updateChatAutomationSettings = `-- name: UpdateChatAutomationSettings :one
+UPDATE chat_automations
+SET
+    name = $1::text,
+    prompt = $2::text,
+    target_mode = CASE WHEN $3::boolean THEN $4::chat_automation_target_mode ELSE target_mode END,
+    target_chat_id = CASE WHEN $3::boolean THEN $5::uuid ELSE target_chat_id END,
+    new_chat_model_config_id = CASE WHEN $3::boolean THEN $6::uuid ELSE new_chat_model_config_id END,
+    project_id = CASE WHEN $3::boolean THEN $7::uuid ELSE project_id END,
+    schedule_cron = $8::text,
+    schedule_time_zone = $9::text,
+    schedule_next_run_at = CASE
+        WHEN schedule_cron IS DISTINCT FROM $8::text
+            OR schedule_time_zone IS DISTINCT FROM $9::text
+        THEN $10::timestamptz
+        ELSE schedule_next_run_at END,
+    updated_at = $11::timestamptz
+WHERE id = $12::uuid
+RETURNING id, organization_id, owner_id, name, created_by_chat_id, kind, enabled, prompt, target_mode, target_chat_id, new_chat_model_config_id, project_id, schedule_cron, schedule_time_zone, schedule_next_run_at, last_run_at, last_run_outcome, last_run_reason, last_run_chat_id, created_at, updated_at, last_run_unaccepted_count
+`
+
+type UpdateChatAutomationSettingsParams struct {
+	Name                 string                   `db:"name" json:"name"`
+	Prompt               string                   `db:"prompt" json:"prompt"`
+	ReplaceTarget        bool                     `db:"replace_target" json:"replace_target"`
+	TargetMode           ChatAutomationTargetMode `db:"target_mode" json:"target_mode"`
+	TargetChatID         uuid.NullUUID            `db:"target_chat_id" json:"target_chat_id"`
+	NewChatModelConfigID uuid.NullUUID            `db:"new_chat_model_config_id" json:"new_chat_model_config_id"`
+	ProjectID            uuid.NullUUID            `db:"project_id" json:"project_id"`
+	ScheduleCron         sql.NullString           `db:"schedule_cron" json:"schedule_cron"`
+	ScheduleTimeZone     sql.NullString           `db:"schedule_time_zone" json:"schedule_time_zone"`
+	ScheduleNextRunAt    sql.NullTime             `db:"schedule_next_run_at" json:"schedule_next_run_at"`
+	UpdatedAt            time.Time                `db:"updated_at" json:"updated_at"`
+	ID                   uuid.UUID                `db:"id" json:"id"`
+}
+
+// Replace the target as a unit. Editing unrelated fields must not restore a
+// deleted target or overwrite a next run advanced by the scheduler.
+func (q *sqlQuerier) UpdateChatAutomationSettings(ctx context.Context, arg UpdateChatAutomationSettingsParams) (ChatAutomation, error) {
+	row := q.db.QueryRowContext(ctx, updateChatAutomationSettings,
+		arg.Name,
+		arg.Prompt,
+		arg.ReplaceTarget,
+		arg.TargetMode,
+		arg.TargetChatID,
+		arg.NewChatModelConfigID,
+		arg.ProjectID,
+		arg.ScheduleCron,
+		arg.ScheduleTimeZone,
+		arg.ScheduleNextRunAt,
+		arg.UpdatedAt,
+		arg.ID,
+	)
+	var i ChatAutomation
+	err := row.Scan(
+		&i.ID,
+		&i.OrganizationID,
+		&i.OwnerID,
+		&i.Name,
+		&i.CreatedByChatID,
+		&i.Kind,
+		&i.Enabled,
+		&i.Prompt,
+		&i.TargetMode,
+		&i.TargetChatID,
+		&i.NewChatModelConfigID,
+		&i.ProjectID,
+		&i.ScheduleCron,
+		&i.ScheduleTimeZone,
+		&i.ScheduleNextRunAt,
+		&i.LastRunAt,
+		&i.LastRunOutcome,
+		&i.LastRunReason,
+		&i.LastRunChatID,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.LastRunUnacceptedCount,
+	)
+	return i, err
 }
 
 const claimDueChatAutomationWebhookRenewals = `-- name: ClaimDueChatAutomationWebhookRenewals :many
@@ -8617,7 +9121,7 @@ func (q *sqlQuerier) DeleteChatModelConfigByID(ctx context.Context, id uuid.UUID
 
 const getChatModelConfigByID = `-- name: GetChatModelConfigByID :one
 SELECT
-    id, model, display_name, created_by, updated_by, enabled, is_default, deleted, deleted_at, created_at, updated_at, context_limit, compression_threshold, options, ai_provider_id, organization_id, group_acl, user_acl
+    id, model, display_name, created_by, updated_by, enabled, is_default, deleted, deleted_at, created_at, updated_at, context_limit, compression_threshold, options, ai_provider_id, organization_id, group_acl, user_acl, ai_model_id
 FROM
     chat_model_configs
 WHERE
@@ -8647,13 +9151,14 @@ func (q *sqlQuerier) GetChatModelConfigByID(ctx context.Context, id uuid.UUID) (
 		&i.OrganizationID,
 		&i.GroupACL,
 		&i.UserACL,
+		&i.AIModelID,
 	)
 	return i, err
 }
 
 const getChatModelConfigs = `-- name: GetChatModelConfigs :many
 SELECT
-    cmc.id, cmc.model, cmc.display_name, cmc.created_by, cmc.updated_by, cmc.enabled, cmc.is_default, cmc.deleted, cmc.deleted_at, cmc.created_at, cmc.updated_at, cmc.context_limit, cmc.compression_threshold, cmc.options, cmc.ai_provider_id, cmc.organization_id, cmc.group_acl, cmc.user_acl
+    cmc.id, cmc.model, cmc.display_name, cmc.created_by, cmc.updated_by, cmc.enabled, cmc.is_default, cmc.deleted, cmc.deleted_at, cmc.created_at, cmc.updated_at, cmc.context_limit, cmc.compression_threshold, cmc.options, cmc.ai_provider_id, cmc.organization_id, cmc.group_acl, cmc.user_acl, cmc.ai_model_id
 FROM
     chat_model_configs cmc
 LEFT JOIN
@@ -8698,6 +9203,67 @@ func (q *sqlQuerier) GetChatModelConfigs(ctx context.Context, organizationID uui
 			&i.OrganizationID,
 			&i.GroupACL,
 			&i.UserACL,
+			&i.AIModelID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const getChatModelConfigsByAIModelID = `-- name: GetChatModelConfigsByAIModelID :many
+SELECT
+    cmc.id, cmc.model, cmc.display_name, cmc.created_by, cmc.updated_by, cmc.enabled, cmc.is_default, cmc.deleted, cmc.deleted_at, cmc.created_at, cmc.updated_at, cmc.context_limit, cmc.compression_threshold, cmc.options, cmc.ai_provider_id, cmc.organization_id, cmc.group_acl, cmc.user_acl, cmc.ai_model_id
+FROM
+    chat_model_configs cmc
+WHERE
+    cmc.deleted = FALSE
+    AND cmc.ai_model_id = $1::uuid
+    -- Authorize Filter clause will be injected below in GetAuthorizedChatModelConfigsByAIModelID
+    -- @authorize_filter
+ORDER BY
+    cmc.updated_at DESC,
+    cmc.id DESC
+`
+
+// Live configs that serve one AI Governance model: its Coder Agents
+// configurations.
+func (q *sqlQuerier) GetChatModelConfigsByAIModelID(ctx context.Context, aiModelID uuid.UUID) ([]ChatModelConfig, error) {
+	rows, err := q.db.QueryContext(ctx, getChatModelConfigsByAIModelID, aiModelID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ChatModelConfig
+	for rows.Next() {
+		var i ChatModelConfig
+		if err := rows.Scan(
+			&i.ID,
+			&i.Model,
+			&i.DisplayName,
+			&i.CreatedBy,
+			&i.UpdatedBy,
+			&i.Enabled,
+			&i.IsDefault,
+			&i.Deleted,
+			&i.DeletedAt,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.ContextLimit,
+			&i.CompressionThreshold,
+			&i.Options,
+			&i.AIProviderID,
+			&i.OrganizationID,
+			&i.GroupACL,
+			&i.UserACL,
+			&i.AIModelID,
 		); err != nil {
 			return nil, err
 		}
@@ -8714,7 +9280,7 @@ func (q *sqlQuerier) GetChatModelConfigs(ctx context.Context, organizationID uui
 
 const getChatModelConfigsByOrganization = `-- name: GetChatModelConfigsByOrganization :many
 SELECT
-    id, model, display_name, created_by, updated_by, enabled, is_default, deleted, deleted_at, created_at, updated_at, context_limit, compression_threshold, options, ai_provider_id, organization_id, group_acl, user_acl
+    id, model, display_name, created_by, updated_by, enabled, is_default, deleted, deleted_at, created_at, updated_at, context_limit, compression_threshold, options, ai_provider_id, organization_id, group_acl, user_acl, ai_model_id
 FROM
     chat_model_configs
 WHERE
@@ -8758,6 +9324,7 @@ func (q *sqlQuerier) GetChatModelConfigsByOrganization(ctx context.Context, orga
 			&i.OrganizationID,
 			&i.GroupACL,
 			&i.UserACL,
+			&i.AIModelID,
 		); err != nil {
 			return nil, err
 		}
@@ -8774,7 +9341,7 @@ func (q *sqlQuerier) GetChatModelConfigsByOrganization(ctx context.Context, orga
 
 const getDefaultChatModelConfig = `-- name: GetDefaultChatModelConfig :one
 SELECT
-    id, model, display_name, created_by, updated_by, enabled, is_default, deleted, deleted_at, created_at, updated_at, context_limit, compression_threshold, options, ai_provider_id, organization_id, group_acl, user_acl
+    id, model, display_name, created_by, updated_by, enabled, is_default, deleted, deleted_at, created_at, updated_at, context_limit, compression_threshold, options, ai_provider_id, organization_id, group_acl, user_acl, ai_model_id
 FROM
     chat_model_configs
 WHERE
@@ -8805,13 +9372,14 @@ func (q *sqlQuerier) GetDefaultChatModelConfig(ctx context.Context, organization
 		&i.OrganizationID,
 		&i.GroupACL,
 		&i.UserACL,
+		&i.AIModelID,
 	)
 	return i, err
 }
 
 const getEnabledChatModelConfigByID = `-- name: GetEnabledChatModelConfigByID :one
 SELECT
-    cmc.id, cmc.model, cmc.display_name, cmc.created_by, cmc.updated_by, cmc.enabled, cmc.is_default, cmc.deleted, cmc.deleted_at, cmc.created_at, cmc.updated_at, cmc.context_limit, cmc.compression_threshold, cmc.options, cmc.ai_provider_id, cmc.organization_id, cmc.group_acl, cmc.user_acl
+    cmc.id, cmc.model, cmc.display_name, cmc.created_by, cmc.updated_by, cmc.enabled, cmc.is_default, cmc.deleted, cmc.deleted_at, cmc.created_at, cmc.updated_at, cmc.context_limit, cmc.compression_threshold, cmc.options, cmc.ai_provider_id, cmc.organization_id, cmc.group_acl, cmc.user_acl, cmc.ai_model_id
 FROM
     chat_model_configs cmc
 JOIN
@@ -8848,13 +9416,14 @@ func (q *sqlQuerier) GetEnabledChatModelConfigByID(ctx context.Context, id uuid.
 		&i.OrganizationID,
 		&i.GroupACL,
 		&i.UserACL,
+		&i.AIModelID,
 	)
 	return i, err
 }
 
 const getEnabledChatModelConfigsByOrganization = `-- name: GetEnabledChatModelConfigsByOrganization :many
 SELECT
-    cmc.id, cmc.model, cmc.display_name, cmc.created_by, cmc.updated_by, cmc.enabled, cmc.is_default, cmc.deleted, cmc.deleted_at, cmc.created_at, cmc.updated_at, cmc.context_limit, cmc.compression_threshold, cmc.options, cmc.ai_provider_id, cmc.organization_id, cmc.group_acl, cmc.user_acl,
+    cmc.id, cmc.model, cmc.display_name, cmc.created_by, cmc.updated_by, cmc.enabled, cmc.is_default, cmc.deleted, cmc.deleted_at, cmc.created_at, cmc.updated_at, cmc.context_limit, cmc.compression_threshold, cmc.options, cmc.ai_provider_id, cmc.organization_id, cmc.group_acl, cmc.user_acl, cmc.ai_model_id,
     ap.type::text AS provider
 FROM
     chat_model_configs cmc
@@ -8906,6 +9475,7 @@ func (q *sqlQuerier) GetEnabledChatModelConfigsByOrganization(ctx context.Contex
 			&i.ChatModelConfig.OrganizationID,
 			&i.ChatModelConfig.GroupACL,
 			&i.ChatModelConfig.UserACL,
+			&i.ChatModelConfig.AIModelID,
 			&i.Provider,
 		); err != nil {
 			return nil, err
@@ -8933,6 +9503,7 @@ INSERT INTO chat_model_configs (
     compression_threshold,
     options,
     ai_provider_id,
+    ai_model_id,
     organization_id,
     group_acl,
     user_acl
@@ -8948,11 +9519,12 @@ INSERT INTO chat_model_configs (
     $9::jsonb,
     $10::uuid,
     $11::uuid,
-    $12,
-    $13
+    $12::uuid,
+    $13,
+    $14
 )
 RETURNING
-    id, model, display_name, created_by, updated_by, enabled, is_default, deleted, deleted_at, created_at, updated_at, context_limit, compression_threshold, options, ai_provider_id, organization_id, group_acl, user_acl
+    id, model, display_name, created_by, updated_by, enabled, is_default, deleted, deleted_at, created_at, updated_at, context_limit, compression_threshold, options, ai_provider_id, organization_id, group_acl, user_acl, ai_model_id
 `
 
 type InsertChatModelConfigParams struct {
@@ -8966,11 +9538,15 @@ type InsertChatModelConfigParams struct {
 	CompressionThreshold int32           `db:"compression_threshold" json:"compression_threshold"`
 	Options              json.RawMessage `db:"options" json:"options"`
 	AIProviderID         uuid.NullUUID   `db:"ai_provider_id" json:"ai_provider_id"`
+	AIModelID            uuid.NullUUID   `db:"ai_model_id" json:"ai_model_id"`
 	OrganizationID       uuid.UUID       `db:"organization_id" json:"organization_id"`
 	GroupACL             ChatACL         `db:"group_acl" json:"group_acl"`
 	UserACL              ChatACL         `db:"user_acl" json:"user_acl"`
 }
 
+// ai_model_id must name a model with the config's organization, provider and
+// model, which chat_model_configs_ai_model_fkey enforces. See
+// EnsureActiveAIModel.
 func (q *sqlQuerier) InsertChatModelConfig(ctx context.Context, arg InsertChatModelConfigParams) (ChatModelConfig, error) {
 	row := q.db.QueryRowContext(ctx, insertChatModelConfig,
 		arg.Model,
@@ -8983,6 +9559,7 @@ func (q *sqlQuerier) InsertChatModelConfig(ctx context.Context, arg InsertChatMo
 		arg.CompressionThreshold,
 		arg.Options,
 		arg.AIProviderID,
+		arg.AIModelID,
 		arg.OrganizationID,
 		arg.GroupACL,
 		arg.UserACL,
@@ -9007,6 +9584,7 @@ func (q *sqlQuerier) InsertChatModelConfig(ctx context.Context, arg InsertChatMo
 		&i.OrganizationID,
 		&i.GroupACL,
 		&i.UserACL,
+		&i.AIModelID,
 	)
 	return i, err
 }
@@ -9041,12 +9619,13 @@ SET
     compression_threshold = $7::integer,
     options = $8::jsonb,
     ai_provider_id = $9::uuid,
+    ai_model_id = $10::uuid,
     updated_at = NOW()
 WHERE
-    id = $10::uuid
+    id = $11::uuid
     AND deleted = FALSE
 RETURNING
-    id, model, display_name, created_by, updated_by, enabled, is_default, deleted, deleted_at, created_at, updated_at, context_limit, compression_threshold, options, ai_provider_id, organization_id, group_acl, user_acl
+    id, model, display_name, created_by, updated_by, enabled, is_default, deleted, deleted_at, created_at, updated_at, context_limit, compression_threshold, options, ai_provider_id, organization_id, group_acl, user_acl, ai_model_id
 `
 
 type UpdateChatModelConfigParams struct {
@@ -9059,9 +9638,12 @@ type UpdateChatModelConfigParams struct {
 	CompressionThreshold int32           `db:"compression_threshold" json:"compression_threshold"`
 	Options              json.RawMessage `db:"options" json:"options"`
 	AIProviderID         uuid.NullUUID   `db:"ai_provider_id" json:"ai_provider_id"`
+	AIModelID            uuid.NullUUID   `db:"ai_model_id" json:"ai_model_id"`
 	ID                   uuid.UUID       `db:"id" json:"id"`
 }
 
+// Changing the provider or model needs the matching ai_model_id, see
+// InsertChatModelConfig.
 func (q *sqlQuerier) UpdateChatModelConfig(ctx context.Context, arg UpdateChatModelConfigParams) (ChatModelConfig, error) {
 	row := q.db.QueryRowContext(ctx, updateChatModelConfig,
 		arg.Model,
@@ -9073,6 +9655,7 @@ func (q *sqlQuerier) UpdateChatModelConfig(ctx context.Context, arg UpdateChatMo
 		arg.CompressionThreshold,
 		arg.Options,
 		arg.AIProviderID,
+		arg.AIModelID,
 		arg.ID,
 	)
 	var i ChatModelConfig
@@ -9095,6 +9678,7 @@ func (q *sqlQuerier) UpdateChatModelConfig(ctx context.Context, arg UpdateChatMo
 		&i.OrganizationID,
 		&i.GroupACL,
 		&i.UserACL,
+		&i.AIModelID,
 	)
 	return i, err
 }
@@ -9111,7 +9695,7 @@ WHERE
     id = $4::uuid
     AND deleted = FALSE
 RETURNING
-    id, model, display_name, created_by, updated_by, enabled, is_default, deleted, deleted_at, created_at, updated_at, context_limit, compression_threshold, options, ai_provider_id, organization_id, group_acl, user_acl
+    id, model, display_name, created_by, updated_by, enabled, is_default, deleted, deleted_at, created_at, updated_at, context_limit, compression_threshold, options, ai_provider_id, organization_id, group_acl, user_acl, ai_model_id
 `
 
 type UpdateChatModelConfigACLByIDParams struct {
@@ -9148,6 +9732,7 @@ func (q *sqlQuerier) UpdateChatModelConfigACLByID(ctx context.Context, arg Updat
 		&i.OrganizationID,
 		&i.GroupACL,
 		&i.UserACL,
+		&i.AIModelID,
 	)
 	return i, err
 }
@@ -13238,30 +13823,25 @@ func (q *sqlQuerier) GetChatUserPromptsByChatID(ctx context.Context, arg GetChat
 }
 
 const getChatWorkerAcquisitionCandidates = `-- name: GetChatWorkerAcquisitionCandidates :many
-WITH candidate_partitions AS (
-    SELECT true AS is_root, 'interrupting'::chat_status AS status, 0 AS status_priority, 0 AS pool_priority
-    UNION ALL
-    SELECT false, 'interrupting'::chat_status, 0, 1
-    UNION ALL
-    SELECT true, 'requires_action'::chat_status, 1, 0
-    UNION ALL
-    SELECT false, 'requires_action'::chat_status, 1, 1
-    UNION ALL
-    SELECT true, 'running'::chat_status, 2, 0
-    UNION ALL
-    SELECT false, 'running'::chat_status, 2, 1
-),
-candidates AS (
+WITH candidates AS (
     SELECT
         candidate.id,
-        candidate_partitions.pool_priority,
+        candidate.status,
+        candidate.parent_chat_id,
         ROW_NUMBER() OVER (
             PARTITION BY candidate_partitions.is_root
             ORDER BY candidate_partitions.status_priority ASC, candidate.updated_at ASC, candidate.id ASC
         ) AS pool_position
-    FROM candidate_partitions
+    FROM (VALUES
+        (true,  'interrupting'::chat_status, 0),
+        (false, 'interrupting'::chat_status, 0),
+        (true,  'requires_action'::chat_status, 1),
+        (false, 'requires_action'::chat_status, 1),
+        (true,  'running'::chat_status, 2),
+        (false, 'running'::chat_status, 2)
+    ) AS candidate_partitions(is_root, status, status_priority)
     CROSS JOIN LATERAL (
-        SELECT chats.id, chats.updated_at
+        SELECT chats.id, chats.updated_at, chats.status, chats.parent_chat_id
         FROM chats
         WHERE (chats.parent_chat_id IS NULL) = candidate_partitions.is_root
           AND chats.status = candidate_partitions.status
@@ -13282,15 +13862,14 @@ candidates AS (
     ) candidate
 )
 SELECT
-    chats.id,
-    chats.status,
-    chats.parent_chat_id
+    candidates.id,
+    candidates.status,
+    candidates.parent_chat_id
 FROM candidates
-JOIN chats ON chats.id = candidates.id
 ORDER BY
     candidates.pool_position ASC,
-    candidates.pool_priority ASC,
-    chats.id ASC
+    (candidates.parent_chat_id IS NULL) DESC,
+    candidates.id ASC
 LIMIT $1::int
 `
 
@@ -13332,6 +13911,24 @@ func (q *sqlQuerier) GetChatWorkerAcquisitionCandidates(ctx context.Context, arg
 		return nil, err
 	}
 	return items, nil
+}
+
+const getChatWorkerStartupState = `-- name: GetChatWorkerStartupState :one
+SELECT
+    EXISTS (SELECT 1 FROM chats) AS has_chats,
+    EXISTS (SELECT 1 FROM chat_automations) AS has_automations
+`
+
+type GetChatWorkerStartupStateRow struct {
+	HasChats       bool `db:"has_chats" json:"has_chats"`
+	HasAutomations bool `db:"has_automations" json:"has_automations"`
+}
+
+func (q *sqlQuerier) GetChatWorkerStartupState(ctx context.Context) (GetChatWorkerStartupStateRow, error) {
+	row := q.db.QueryRowContext(ctx, getChatWorkerStartupState)
+	var i GetChatWorkerStartupStateRow
+	err := row.Scan(&i.HasChats, &i.HasAutomations)
+	return i, err
 }
 
 const getChats = `-- name: GetChats :many
@@ -13814,92 +14411,11 @@ const getChatsByIDs = `-- name: GetChatsByIDs :many
 SELECT id, owner_id, workspace_id, title, status, worker_id, started_at, heartbeat_at, created_at, updated_at, parent_chat_id, root_chat_id, last_model_config_id, last_reasoning_effort, archived, last_error, mode, mcp_server_ids, labels, build_id, agent_id, pin_order, last_read_message_id, dynamic_tools, organization_id, project_id, plan_mode, client_type, last_turn_summary, summary, summary_generated_at, snapshot_version, history_version, queue_version, generation_attempt, retry_state, retry_state_version, runner_id, requires_action_deadline_at, user_acl, group_acl, owner_username, owner_name, context_aggregate_hash, context_dirty_since, context_dirty_resources, context_error, compaction_requested_at, title_source, title_updated_at, automation_id
 FROM chats_expanded
 WHERE id = ANY($1::uuid[])
+ORDER BY id ASC
 `
 
 func (q *sqlQuerier) GetChatsByIDs(ctx context.Context, ids []uuid.UUID) ([]Chat, error) {
 	rows, err := q.db.QueryContext(ctx, getChatsByIDs, pq.Array(ids))
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []Chat
-	for rows.Next() {
-		var i Chat
-		if err := rows.Scan(
-			&i.ID,
-			&i.OwnerID,
-			&i.WorkspaceID,
-			&i.Title,
-			&i.Status,
-			&i.WorkerID,
-			&i.StartedAt,
-			&i.HeartbeatAt,
-			&i.CreatedAt,
-			&i.UpdatedAt,
-			&i.ParentChatID,
-			&i.RootChatID,
-			&i.LastModelConfigID,
-			&i.LastReasoningEffort,
-			&i.Archived,
-			&i.LastError,
-			&i.Mode,
-			pq.Array(&i.MCPServerIDs),
-			&i.Labels,
-			&i.BuildID,
-			&i.AgentID,
-			&i.PinOrder,
-			&i.LastReadMessageID,
-			&i.DynamicTools,
-			&i.OrganizationID,
-			&i.ProjectID,
-			&i.PlanMode,
-			&i.ClientType,
-			&i.LastTurnSummary,
-			&i.Summary,
-			&i.SummaryGeneratedAt,
-			&i.SnapshotVersion,
-			&i.HistoryVersion,
-			&i.QueueVersion,
-			&i.GenerationAttempt,
-			&i.RetryState,
-			&i.RetryStateVersion,
-			&i.RunnerID,
-			&i.RequiresActionDeadlineAt,
-			&i.UserACL,
-			&i.GroupACL,
-			&i.OwnerUsername,
-			&i.OwnerName,
-			&i.ContextAggregateHash,
-			&i.ContextDirtySince,
-			&i.ContextDirtyResources,
-			&i.ContextError,
-			&i.CompactionRequestedAt,
-			&i.TitleSource,
-			&i.TitleUpdatedAt,
-			&i.AutomationID,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const getChatsByIDsForRunnerSync = `-- name: GetChatsByIDsForRunnerSync :many
-SELECT id, owner_id, workspace_id, title, status, worker_id, started_at, heartbeat_at, created_at, updated_at, parent_chat_id, root_chat_id, last_model_config_id, last_reasoning_effort, archived, last_error, mode, mcp_server_ids, labels, build_id, agent_id, pin_order, last_read_message_id, dynamic_tools, organization_id, project_id, plan_mode, client_type, last_turn_summary, summary, summary_generated_at, snapshot_version, history_version, queue_version, generation_attempt, retry_state, retry_state_version, runner_id, requires_action_deadline_at, user_acl, group_acl, owner_username, owner_name, context_aggregate_hash, context_dirty_since, context_dirty_resources, context_error, compaction_requested_at, title_source, title_updated_at, automation_id
-FROM chats_expanded
-WHERE id = ANY($1::uuid[])
-ORDER BY id ASC
-`
-
-func (q *sqlQuerier) GetChatsByIDsForRunnerSync(ctx context.Context, ids []uuid.UUID) ([]Chat, error) {
-	rows, err := q.db.QueryContext(ctx, getChatsByIDsForRunnerSync, pq.Array(ids))
 	if err != nil {
 		return nil, err
 	}
@@ -23761,6 +24277,384 @@ func (q *sqlQuerier) UpsertMCPServerUserToken(ctx context.Context, arg UpsertMCP
 		&i.OauthRefreshFailureReason,
 	)
 	return i, err
+}
+
+const deleteOldMCPServerProducerEvents = `-- name: DeleteOldMCPServerProducerEvents :execrows
+DELETE FROM mcp_server_producer_events
+WHERE id IN (
+    SELECT id
+    FROM mcp_server_producer_events
+    WHERE created_at < $1::timestamptz
+    ORDER BY id
+    LIMIT $2::int
+)
+`
+
+type DeleteOldMCPServerProducerEventsParams struct {
+	BeforeTime time.Time `db:"before_time" json:"before_time"`
+	LimitCount int32     `db:"limit_count" json:"limit_count"`
+}
+
+// Deletes up to limit_count events created before before_time. Readers never
+// deliver an event older than one day, so older rows only serve the
+// truncated check and the repeat check of the insert.
+func (q *sqlQuerier) DeleteOldMCPServerProducerEvents(ctx context.Context, arg DeleteOldMCPServerProducerEventsParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteOldMCPServerProducerEvents, arg.BeforeTime, arg.LimitCount)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const getMCPServerProducerChatEventsAfter = `-- name: GetMCPServerProducerChatEventsAfter :many
+SELECT
+    e.id,
+    e.xid,
+    e.event_type,
+    e.resource_id,
+    e.data,
+    e.created_at
+FROM (
+    SELECT id, xid, event_type, resource_id, data, created_at
+    FROM mcp_server_producer_events
+    WHERE
+        event_type = $1
+        AND (xid, id) > ($2::bigint, $3::bigint)
+        AND xid < pg_snapshot_xmin(pg_current_snapshot())::text::bigint
+        AND created_at >= $4::timestamptz
+        AND ($5::uuid = '00000000-0000-0000-0000-000000000000'::uuid OR resource_id = $5::uuid)
+        AND data @> $6::jsonb
+) AS e
+JOIN chats_expanded ON chats_expanded.id = e.resource_id
+WHERE
+    true
+    -- Authorize Filter clause will be injected below in
+    -- GetAuthorizedMCPServerProducerChatEventsAfter.
+    -- @authorize_filter
+ORDER BY
+    e.xid, e.id
+LIMIT
+    $7::int
+`
+
+type GetMCPServerProducerChatEventsAfterParams struct {
+	EventType    string          `db:"event_type" json:"event_type"`
+	AfterXid     int64           `db:"after_xid" json:"after_xid"`
+	AfterID      int64           `db:"after_id" json:"after_id"`
+	CreatedAfter time.Time       `db:"created_after" json:"created_after"`
+	ResourceID   uuid.UUID       `db:"resource_id" json:"resource_id"`
+	DataMatch    json.RawMessage `db:"data_match" json:"data_match"`
+	LimitCount   int32           `db:"limit_count" json:"limit_count"`
+}
+
+type GetMCPServerProducerChatEventsAfterRow struct {
+	ID         int64           `db:"id" json:"id"`
+	Xid        int64           `db:"xid" json:"xid"`
+	EventType  string          `db:"event_type" json:"event_type"`
+	ResourceID uuid.UUID       `db:"resource_id" json:"resource_id"`
+	Data       json.RawMessage `db:"data" json:"data"`
+	CreatedAt  time.Time       `db:"created_at" json:"created_at"`
+}
+
+// GetMCPServerProducerWorkspaceEventsAfter for events about chats. dbauthz
+// injects the chat read filter, and a removed chat hides its events.
+func (q *sqlQuerier) GetMCPServerProducerChatEventsAfter(ctx context.Context, arg GetMCPServerProducerChatEventsAfterParams) ([]GetMCPServerProducerChatEventsAfterRow, error) {
+	rows, err := q.db.QueryContext(ctx, getMCPServerProducerChatEventsAfter,
+		arg.EventType,
+		arg.AfterXid,
+		arg.AfterID,
+		arg.CreatedAfter,
+		arg.ResourceID,
+		arg.DataMatch,
+		arg.LimitCount,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []GetMCPServerProducerChatEventsAfterRow
+	for rows.Next() {
+		var i GetMCPServerProducerChatEventsAfterRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Xid,
+			&i.EventType,
+			&i.ResourceID,
+			&i.Data,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const getMCPServerProducerEventsAfter = `-- name: GetMCPServerProducerEventsAfter :many
+SELECT
+    id, xid, event_type, organization_id, owner_id, resource_id, data, created_at
+FROM
+    mcp_server_producer_events
+WHERE
+    event_type = $1
+    AND (xid, id) > ($2::bigint, $3::bigint)
+    AND xid < pg_snapshot_xmin(pg_current_snapshot())::text::bigint
+    AND created_at >= $4::timestamptz
+ORDER BY
+    xid, id
+LIMIT
+    $5::int
+`
+
+type GetMCPServerProducerEventsAfterParams struct {
+	EventType    string    `db:"event_type" json:"event_type"`
+	AfterXid     int64     `db:"after_xid" json:"after_xid"`
+	AfterID      int64     `db:"after_id" json:"after_id"`
+	CreatedAfter time.Time `db:"created_after" json:"created_after"`
+	LimitCount   int32     `db:"limit_count" json:"limit_count"`
+}
+
+// Rows after the cursor whose writing transaction is older than every
+// transaction still in progress. A row of a transaction that is still open
+// waits for the next read instead of being skipped.
+func (q *sqlQuerier) GetMCPServerProducerEventsAfter(ctx context.Context, arg GetMCPServerProducerEventsAfterParams) ([]MCPServerProducerEvent, error) {
+	rows, err := q.db.QueryContext(ctx, getMCPServerProducerEventsAfter,
+		arg.EventType,
+		arg.AfterXid,
+		arg.AfterID,
+		arg.CreatedAfter,
+		arg.LimitCount,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []MCPServerProducerEvent
+	for rows.Next() {
+		var i MCPServerProducerEvent
+		if err := rows.Scan(
+			&i.ID,
+			&i.Xid,
+			&i.EventType,
+			&i.OrganizationID,
+			&i.OwnerID,
+			&i.ResourceID,
+			&i.Data,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const getMCPServerProducerEventsHead = `-- name: GetMCPServerProducerEventsHead :one
+SELECT
+    pg_snapshot_xmin(snapshot)::text::bigint AS xmin,
+    pg_snapshot_xmax(snapshot)::text::bigint AS xmax
+FROM
+    pg_current_snapshot() AS snapshot
+`
+
+type GetMCPServerProducerEventsHeadRow struct {
+	Xmin int64 `db:"xmin" json:"xmin"`
+	Xmax int64 `db:"xmax" json:"xmax"`
+}
+
+// xmin is the oldest transaction that may still commit. Every row with a
+// smaller xid is visible or will never exist, so (xmin, 0) is a cursor for
+// "now". xmax is the next xid to be assigned. A cursor past xmax comes from
+// another cluster, for example before a restore from a dump.
+func (q *sqlQuerier) GetMCPServerProducerEventsHead(ctx context.Context) (GetMCPServerProducerEventsHeadRow, error) {
+	row := q.db.QueryRowContext(ctx, getMCPServerProducerEventsHead)
+	var i GetMCPServerProducerEventsHeadRow
+	err := row.Scan(&i.Xmin, &i.Xmax)
+	return i, err
+}
+
+const getMCPServerProducerEventsPendingAge = `-- name: GetMCPServerProducerEventsPendingAge :one
+SELECT
+    COALESCE(EXTRACT(EPOCH FROM (now() - MIN(created_at))), 0)::float8 AS pending_age_seconds
+FROM
+    mcp_server_producer_events
+WHERE
+    event_type = $1
+    AND xid >= pg_snapshot_xmin(pg_current_snapshot())::text::bigint
+`
+
+// The age in seconds of the oldest committed event of a type that readers
+// cannot see yet, because a transaction older than its own is still open.
+// 0 when no event waits. A value that grows means a long transaction
+// holds back delivery.
+func (q *sqlQuerier) GetMCPServerProducerEventsPendingAge(ctx context.Context, eventType string) (float64, error) {
+	row := q.db.QueryRowContext(ctx, getMCPServerProducerEventsPendingAge, eventType)
+	var pending_age_seconds float64
+	err := row.Scan(&pending_age_seconds)
+	return pending_age_seconds, err
+}
+
+const getMCPServerProducerWorkspaceEventsAfter = `-- name: GetMCPServerProducerWorkspaceEventsAfter :many
+SELECT
+    e.id,
+    e.xid,
+    e.event_type,
+    e.resource_id,
+    e.data,
+    e.created_at
+FROM (
+    SELECT id, xid, event_type, resource_id, data, created_at
+    FROM mcp_server_producer_events
+    WHERE
+        event_type = $1
+        AND (xid, id) > ($2::bigint, $3::bigint)
+        AND xid < pg_snapshot_xmin(pg_current_snapshot())::text::bigint
+        AND created_at >= $4::timestamptz
+        AND ($5::uuid = '00000000-0000-0000-0000-000000000000'::uuid OR resource_id = $5::uuid)
+        AND data @> $6::jsonb
+) AS e
+JOIN workspaces_expanded AS workspaces ON workspaces.id = e.resource_id
+WHERE
+    true
+    -- Authorize Filter clause will be injected below in
+    -- GetAuthorizedMCPServerProducerWorkspaceEventsAfter.
+    -- @authorize_filter
+ORDER BY
+    e.xid, e.id
+LIMIT
+    $7::int
+`
+
+type GetMCPServerProducerWorkspaceEventsAfterParams struct {
+	EventType    string          `db:"event_type" json:"event_type"`
+	AfterXid     int64           `db:"after_xid" json:"after_xid"`
+	AfterID      int64           `db:"after_id" json:"after_id"`
+	CreatedAfter time.Time       `db:"created_after" json:"created_after"`
+	ResourceID   uuid.UUID       `db:"resource_id" json:"resource_id"`
+	DataMatch    json.RawMessage `db:"data_match" json:"data_match"`
+	LimitCount   int32           `db:"limit_count" json:"limit_count"`
+}
+
+type GetMCPServerProducerWorkspaceEventsAfterRow struct {
+	ID         int64           `db:"id" json:"id"`
+	Xid        int64           `db:"xid" json:"xid"`
+	EventType  string          `db:"event_type" json:"event_type"`
+	ResourceID uuid.UUID       `db:"resource_id" json:"resource_id"`
+	Data       json.RawMessage `db:"data" json:"data"`
+	CreatedAt  time.Time       `db:"created_at" json:"created_at"`
+}
+
+// The rows of GetMCPServerProducerEventsAfter whose workspace the caller can
+// read, after the optional filters: resource_id (the nil UUID matches every
+// workspace) and data_match, a JSON object that the payload must contain.
+// dbauthz injects the workspace read filter. A deleted workspace is still
+// readable, so the build that deleted it is still delivered. The subquery
+// leaves out the outbox owner_id and organization_id columns, because the
+// injected filter names owner_id without a table.
+func (q *sqlQuerier) GetMCPServerProducerWorkspaceEventsAfter(ctx context.Context, arg GetMCPServerProducerWorkspaceEventsAfterParams) ([]GetMCPServerProducerWorkspaceEventsAfterRow, error) {
+	rows, err := q.db.QueryContext(ctx, getMCPServerProducerWorkspaceEventsAfter,
+		arg.EventType,
+		arg.AfterXid,
+		arg.AfterID,
+		arg.CreatedAfter,
+		arg.ResourceID,
+		arg.DataMatch,
+		arg.LimitCount,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []GetMCPServerProducerWorkspaceEventsAfterRow
+	for rows.Next() {
+		var i GetMCPServerProducerWorkspaceEventsAfterRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Xid,
+			&i.EventType,
+			&i.ResourceID,
+			&i.Data,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const insertMCPServerProducerEvent = `-- name: InsertMCPServerProducerEvent :exec
+INSERT INTO mcp_server_producer_events (
+    event_type,
+    organization_id,
+    owner_id,
+    resource_id,
+    data
+)
+SELECT
+    $1,
+    $2,
+    $3,
+    $4,
+    $5
+WHERE NOT (
+    $6::boolean
+    AND EXISTS (
+        SELECT 1 FROM (
+            SELECT latest.data
+            FROM mcp_server_producer_events AS latest
+            WHERE latest.event_type = $1
+                AND latest.resource_id = $4
+            ORDER BY latest.xid DESC, latest.id DESC
+            LIMIT 1
+        ) AS latest
+        WHERE latest.data = $5::jsonb
+    )
+)
+`
+
+type InsertMCPServerProducerEventParams struct {
+	EventType      string          `db:"event_type" json:"event_type"`
+	OrganizationID uuid.UUID       `db:"organization_id" json:"organization_id"`
+	OwnerID        uuid.UUID       `db:"owner_id" json:"owner_id"`
+	ResourceID     uuid.UUID       `db:"resource_id" json:"resource_id"`
+	Data           json.RawMessage `db:"data" json:"data"`
+	SkipRepeat     bool            `db:"skip_repeat" json:"skip_repeat"`
+}
+
+// Writes one event. With skip_repeat, the row is not written when the latest
+// event of the same type for the same resource has the same data, so a status
+// that is set again does not produce a second event. Latest is in the order
+// that readers deliver, (xid, id), so the check compares with the event that
+// a reader saw last.
+func (q *sqlQuerier) InsertMCPServerProducerEvent(ctx context.Context, arg InsertMCPServerProducerEventParams) error {
+	_, err := q.db.ExecContext(ctx, insertMCPServerProducerEvent,
+		arg.EventType,
+		arg.OrganizationID,
+		arg.OwnerID,
+		arg.ResourceID,
+		arg.Data,
+		arg.SkipRepeat,
+	)
+	return err
 }
 
 const acquireNotificationMessages = `-- name: AcquireNotificationMessages :many
@@ -37293,23 +38187,6 @@ func (q *sqlQuerier) GetUserCodeDiffDisplayMode(ctx context.Context, userID uuid
 	return code_diff_display_mode, err
 }
 
-const getUserCollapseAssistantSteps = `-- name: GetUserCollapseAssistantSteps :one
-SELECT
-	value::boolean as collapse_assistant_steps
-FROM
-	user_configs
-WHERE
-	user_id = $1
-	AND key = 'preference_collapse_assistant_steps'
-`
-
-func (q *sqlQuerier) GetUserCollapseAssistantSteps(ctx context.Context, userID uuid.UUID) (bool, error) {
-	row := q.db.QueryRowContext(ctx, getUserCollapseAssistantSteps, userID)
-	var collapse_assistant_steps bool
-	err := row.Scan(&collapse_assistant_steps)
-	return collapse_assistant_steps, err
-}
-
 const getUserCount = `-- name: GetUserCount :one
 SELECT
 	COUNT(*)
@@ -37342,6 +38219,23 @@ func (q *sqlQuerier) GetUserDefaultWorkspaceSchedule(ctx context.Context, userID
 	var default_workspace_schedule string
 	err := row.Scan(&default_workspace_schedule)
 	return default_workspace_schedule, err
+}
+
+const getUserFavoriteModelIDs = `-- name: GetUserFavoriteModelIDs :one
+SELECT
+	value AS favorite_model_ids
+FROM
+	user_configs
+WHERE
+	user_id = $1
+	AND key = 'preference_favorite_model_ids'
+`
+
+func (q *sqlQuerier) GetUserFavoriteModelIDs(ctx context.Context, userID uuid.UUID) (string, error) {
+	row := q.db.QueryRowContext(ctx, getUserFavoriteModelIDs, userID)
+	var favorite_model_ids string
+	err := row.Scan(&favorite_model_ids)
+	return favorite_model_ids, err
 }
 
 const getUserForChatSyntheticAPIKeyByID = `-- name: GetUserForChatSyntheticAPIKeyByID :one
@@ -38020,33 +38914,6 @@ func (q *sqlQuerier) UpdateUserCodeDiffDisplayMode(ctx context.Context, arg Upda
 	return code_diff_display_mode, err
 }
 
-const updateUserCollapseAssistantSteps = `-- name: UpdateUserCollapseAssistantSteps :one
-INSERT INTO
-	user_configs (user_id, key, value)
-VALUES
-	($1, 'preference_collapse_assistant_steps', ($2::boolean)::text)
-ON CONFLICT
-	ON CONSTRAINT user_configs_pkey
-DO UPDATE
-SET
-	value = $2
-WHERE user_configs.user_id = $1
-	AND user_configs.key = 'preference_collapse_assistant_steps'
-RETURNING value::boolean AS collapse_assistant_steps
-`
-
-type UpdateUserCollapseAssistantStepsParams struct {
-	UserID                 uuid.UUID `db:"user_id" json:"user_id"`
-	CollapseAssistantSteps bool      `db:"collapse_assistant_steps" json:"collapse_assistant_steps"`
-}
-
-func (q *sqlQuerier) UpdateUserCollapseAssistantSteps(ctx context.Context, arg UpdateUserCollapseAssistantStepsParams) (bool, error) {
-	row := q.db.QueryRowContext(ctx, updateUserCollapseAssistantSteps, arg.UserID, arg.CollapseAssistantSteps)
-	var collapse_assistant_steps bool
-	err := row.Scan(&collapse_assistant_steps)
-	return collapse_assistant_steps, err
-}
-
 const updateUserDefaultWorkspaceSchedule = `-- name: UpdateUserDefaultWorkspaceSchedule :one
 INSERT INTO
 	user_configs (user_id, key, value)
@@ -38134,6 +39001,33 @@ func (q *sqlQuerier) UpdateUserEmail(ctx context.Context, arg UpdateUserEmailPar
 		&i.ChatSpendLimitMicros,
 	)
 	return i, err
+}
+
+const updateUserFavoriteModelIDs = `-- name: UpdateUserFavoriteModelIDs :one
+INSERT INTO
+	user_configs (user_id, key, value)
+VALUES
+	($1, 'preference_favorite_model_ids', $2::text)
+ON CONFLICT
+	ON CONSTRAINT user_configs_pkey
+DO UPDATE
+SET
+	value = $2
+WHERE user_configs.user_id = $1
+	AND user_configs.key = 'preference_favorite_model_ids'
+RETURNING value AS favorite_model_ids
+`
+
+type UpdateUserFavoriteModelIDsParams struct {
+	UserID           uuid.UUID `db:"user_id" json:"user_id"`
+	FavoriteModelIDs string    `db:"favorite_model_ids" json:"favorite_model_ids"`
+}
+
+func (q *sqlQuerier) UpdateUserFavoriteModelIDs(ctx context.Context, arg UpdateUserFavoriteModelIDsParams) (string, error) {
+	row := q.db.QueryRowContext(ctx, updateUserFavoriteModelIDs, arg.UserID, arg.FavoriteModelIDs)
+	var favorite_model_ids string
+	err := row.Scan(&favorite_model_ids)
+	return favorite_model_ids, err
 }
 
 const updateUserGithubComUserID = `-- name: UpdateUserGithubComUserID :exec
@@ -39456,13 +40350,14 @@ func (q *sqlQuerier) InsertWorkspaceAgentDevcontainers(ctx context.Context, arg 
 	return items, nil
 }
 
-const deleteWorkspaceAgentPortShare = `-- name: DeleteWorkspaceAgentPortShare :exec
+const deleteWorkspaceAgentPortShare = `-- name: DeleteWorkspaceAgentPortShare :one
 DELETE FROM
 	workspace_agent_port_share
 WHERE
 	workspace_id = $1
 	AND agent_name = $2
 	AND port = $3
+RETURNING workspace_id, agent_name, port, share_level, protocol
 `
 
 type DeleteWorkspaceAgentPortShareParams struct {
@@ -39471,9 +40366,18 @@ type DeleteWorkspaceAgentPortShareParams struct {
 	Port        int32     `db:"port" json:"port"`
 }
 
-func (q *sqlQuerier) DeleteWorkspaceAgentPortShare(ctx context.Context, arg DeleteWorkspaceAgentPortShareParams) error {
-	_, err := q.db.ExecContext(ctx, deleteWorkspaceAgentPortShare, arg.WorkspaceID, arg.AgentName, arg.Port)
-	return err
+// Returns sql.ErrNoRows when no share matches.
+func (q *sqlQuerier) DeleteWorkspaceAgentPortShare(ctx context.Context, arg DeleteWorkspaceAgentPortShareParams) (WorkspaceAgentPortShare, error) {
+	row := q.db.QueryRowContext(ctx, deleteWorkspaceAgentPortShare, arg.WorkspaceID, arg.AgentName, arg.Port)
+	var i WorkspaceAgentPortShare
+	err := row.Scan(
+		&i.WorkspaceID,
+		&i.AgentName,
+		&i.Port,
+		&i.ShareLevel,
+		&i.Protocol,
+	)
+	return i, err
 }
 
 const deleteWorkspaceAgentPortSharesByTemplate = `-- name: DeleteWorkspaceAgentPortSharesByTemplate :exec
@@ -40070,7 +40974,7 @@ const getAuthenticatedWorkspaceAgentAndBuildByAuthToken = `-- name: GetAuthentic
 SELECT
 	workspaces.id, workspaces.created_at, workspaces.updated_at, workspaces.owner_id, workspaces.organization_id, workspaces.template_id, workspaces.deleted, workspaces.name, workspaces.autostart_schedule, workspaces.ttl, workspaces.last_used_at, workspaces.dormant_at, workspaces.deleting_at, workspaces.automatic_updates, workspaces.favorite, workspaces.next_start_at, workspaces.group_acl, workspaces.user_acl,
 	workspace_agents.id, workspace_agents.created_at, workspace_agents.updated_at, workspace_agents.name, workspace_agents.first_connected_at, workspace_agents.last_connected_at, workspace_agents.disconnected_at, workspace_agents.resource_id, workspace_agents.auth_token, workspace_agents.auth_instance_id, workspace_agents.architecture, workspace_agents.environment_variables, workspace_agents.operating_system, workspace_agents.instance_metadata, workspace_agents.resource_metadata, workspace_agents.directory, workspace_agents.version, workspace_agents.last_connected_replica_id, workspace_agents.connection_timeout_seconds, workspace_agents.troubleshooting_url, workspace_agents.motd_file, workspace_agents.lifecycle_state, workspace_agents.expanded_directory, workspace_agents.logs_length, workspace_agents.logs_overflowed, workspace_agents.started_at, workspace_agents.ready_at, workspace_agents.subsystems, workspace_agents.display_apps, workspace_agents.api_version, workspace_agents.display_order, workspace_agents.parent_id, workspace_agents.api_key_scope, workspace_agents.deleted,
-	workspace_build_with_user.id, workspace_build_with_user.created_at, workspace_build_with_user.updated_at, workspace_build_with_user.workspace_id, workspace_build_with_user.template_version_id, workspace_build_with_user.build_number, workspace_build_with_user.transition, workspace_build_with_user.initiator_id, workspace_build_with_user.job_id, workspace_build_with_user.deadline, workspace_build_with_user.reason, workspace_build_with_user.daily_cost, workspace_build_with_user.max_deadline, workspace_build_with_user.template_version_preset_id, workspace_build_with_user.has_external_agent, workspace_build_with_user.notified_autostop_deadline, workspace_build_with_user.initiator_by_avatar_url, workspace_build_with_user.initiator_by_username, workspace_build_with_user.initiator_by_name
+	workspace_build_with_user.id, workspace_build_with_user.created_at, workspace_build_with_user.updated_at, workspace_build_with_user.workspace_id, workspace_build_with_user.template_version_id, workspace_build_with_user.build_number, workspace_build_with_user.transition, workspace_build_with_user.initiator_id, workspace_build_with_user.job_id, workspace_build_with_user.deadline, workspace_build_with_user.reason, workspace_build_with_user.daily_cost, workspace_build_with_user.max_deadline, workspace_build_with_user.template_version_preset_id, workspace_build_with_user.has_external_agent, workspace_build_with_user.notified_autostop_deadline, workspace_build_with_user.deadline_reason, workspace_build_with_user.deadline_changed_at, workspace_build_with_user.deadline_changed_by, workspace_build_with_user.deadline_sources, workspace_build_with_user.initiator_by_avatar_url, workspace_build_with_user.initiator_by_username, workspace_build_with_user.initiator_by_name, workspace_build_with_user.deadline_changed_by_avatar_url, workspace_build_with_user.deadline_changed_by_username, workspace_build_with_user.deadline_changed_by_name
 FROM
 	workspace_agents
 JOIN
@@ -40212,9 +41116,16 @@ func (q *sqlQuerier) GetAuthenticatedWorkspaceAgentAndBuildByAuthToken(ctx conte
 		&i.WorkspaceBuild.TemplateVersionPresetID,
 		&i.WorkspaceBuild.HasExternalAgent,
 		&i.WorkspaceBuild.NotifiedAutostopDeadline,
+		&i.WorkspaceBuild.DeadlineReason,
+		&i.WorkspaceBuild.DeadlineChangedAt,
+		&i.WorkspaceBuild.DeadlineChangedBy,
+		&i.WorkspaceBuild.DeadlineSources,
 		&i.WorkspaceBuild.InitiatorByAvatarUrl,
 		&i.WorkspaceBuild.InitiatorByUsername,
 		&i.WorkspaceBuild.InitiatorByName,
+		&i.WorkspaceBuild.DeadlineChangedByAvatarUrl,
+		&i.WorkspaceBuild.DeadlineChangedByUsername,
+		&i.WorkspaceBuild.DeadlineChangedByName,
 	)
 	return i, err
 }
@@ -43734,7 +44645,7 @@ func (q *sqlQuerier) InsertWorkspaceBuildParameters(ctx context.Context, arg Ins
 }
 
 const getActiveWorkspaceBuildsByTemplateID = `-- name: GetActiveWorkspaceBuildsByTemplateID :many
-SELECT wb.id, wb.created_at, wb.updated_at, wb.workspace_id, wb.template_version_id, wb.build_number, wb.transition, wb.initiator_id, wb.job_id, wb.deadline, wb.reason, wb.daily_cost, wb.max_deadline, wb.template_version_preset_id, wb.has_external_agent, wb.notified_autostop_deadline, wb.initiator_by_avatar_url, wb.initiator_by_username, wb.initiator_by_name
+SELECT wb.id, wb.created_at, wb.updated_at, wb.workspace_id, wb.template_version_id, wb.build_number, wb.transition, wb.initiator_id, wb.job_id, wb.deadline, wb.reason, wb.daily_cost, wb.max_deadline, wb.template_version_preset_id, wb.has_external_agent, wb.notified_autostop_deadline, wb.deadline_reason, wb.deadline_changed_at, wb.deadline_changed_by, wb.deadline_sources, wb.initiator_by_avatar_url, wb.initiator_by_username, wb.initiator_by_name, wb.deadline_changed_by_avatar_url, wb.deadline_changed_by_username, wb.deadline_changed_by_name
 FROM (
     SELECT
         workspace_id, MAX(build_number) as max_build_number
@@ -43790,9 +44701,16 @@ func (q *sqlQuerier) GetActiveWorkspaceBuildsByTemplateID(ctx context.Context, t
 			&i.TemplateVersionPresetID,
 			&i.HasExternalAgent,
 			&i.NotifiedAutostopDeadline,
+			&i.DeadlineReason,
+			&i.DeadlineChangedAt,
+			&i.DeadlineChangedBy,
+			&i.DeadlineSources,
 			&i.InitiatorByAvatarUrl,
 			&i.InitiatorByUsername,
 			&i.InitiatorByName,
+			&i.DeadlineChangedByAvatarUrl,
+			&i.DeadlineChangedByUsername,
+			&i.DeadlineChangedByName,
 		); err != nil {
 			return nil, err
 		}
@@ -43889,7 +44807,7 @@ func (q *sqlQuerier) GetFailedWorkspaceBuildsByTemplateID(ctx context.Context, a
 
 const getLatestWorkspaceBuildByWorkspaceID = `-- name: GetLatestWorkspaceBuildByWorkspaceID :one
 SELECT
-	id, created_at, updated_at, workspace_id, template_version_id, build_number, transition, initiator_id, job_id, deadline, reason, daily_cost, max_deadline, template_version_preset_id, has_external_agent, notified_autostop_deadline, initiator_by_avatar_url, initiator_by_username, initiator_by_name
+	id, created_at, updated_at, workspace_id, template_version_id, build_number, transition, initiator_id, job_id, deadline, reason, daily_cost, max_deadline, template_version_preset_id, has_external_agent, notified_autostop_deadline, deadline_reason, deadline_changed_at, deadline_changed_by, deadline_sources, initiator_by_avatar_url, initiator_by_username, initiator_by_name, deadline_changed_by_avatar_url, deadline_changed_by_username, deadline_changed_by_name
 FROM
 	workspace_build_with_user AS workspace_builds
 WHERE
@@ -43920,9 +44838,16 @@ func (q *sqlQuerier) GetLatestWorkspaceBuildByWorkspaceID(ctx context.Context, w
 		&i.TemplateVersionPresetID,
 		&i.HasExternalAgent,
 		&i.NotifiedAutostopDeadline,
+		&i.DeadlineReason,
+		&i.DeadlineChangedAt,
+		&i.DeadlineChangedBy,
+		&i.DeadlineSources,
 		&i.InitiatorByAvatarUrl,
 		&i.InitiatorByUsername,
 		&i.InitiatorByName,
+		&i.DeadlineChangedByAvatarUrl,
+		&i.DeadlineChangedByUsername,
+		&i.DeadlineChangedByName,
 	)
 	return i, err
 }
@@ -43985,7 +44910,7 @@ func (q *sqlQuerier) GetLatestWorkspaceBuildWithStatusByWorkspaceID(ctx context.
 const getLatestWorkspaceBuildsByWorkspaceIDs = `-- name: GetLatestWorkspaceBuildsByWorkspaceIDs :many
 SELECT
 	DISTINCT ON (workspace_id)
-	id, created_at, updated_at, workspace_id, template_version_id, build_number, transition, initiator_id, job_id, deadline, reason, daily_cost, max_deadline, template_version_preset_id, has_external_agent, notified_autostop_deadline, initiator_by_avatar_url, initiator_by_username, initiator_by_name
+	id, created_at, updated_at, workspace_id, template_version_id, build_number, transition, initiator_id, job_id, deadline, reason, daily_cost, max_deadline, template_version_preset_id, has_external_agent, notified_autostop_deadline, deadline_reason, deadline_changed_at, deadline_changed_by, deadline_sources, initiator_by_avatar_url, initiator_by_username, initiator_by_name, deadline_changed_by_avatar_url, deadline_changed_by_username, deadline_changed_by_name
 FROM
 	workspace_build_with_user AS workspace_builds
 WHERE
@@ -44020,9 +44945,16 @@ func (q *sqlQuerier) GetLatestWorkspaceBuildsByWorkspaceIDs(ctx context.Context,
 			&i.TemplateVersionPresetID,
 			&i.HasExternalAgent,
 			&i.NotifiedAutostopDeadline,
+			&i.DeadlineReason,
+			&i.DeadlineChangedAt,
+			&i.DeadlineChangedBy,
+			&i.DeadlineSources,
 			&i.InitiatorByAvatarUrl,
 			&i.InitiatorByUsername,
 			&i.InitiatorByName,
+			&i.DeadlineChangedByAvatarUrl,
+			&i.DeadlineChangedByUsername,
+			&i.DeadlineChangedByName,
 		); err != nil {
 			return nil, err
 		}
@@ -44039,7 +44971,7 @@ func (q *sqlQuerier) GetLatestWorkspaceBuildsByWorkspaceIDs(ctx context.Context,
 
 const getWorkspaceBuildByID = `-- name: GetWorkspaceBuildByID :one
 SELECT
-	id, created_at, updated_at, workspace_id, template_version_id, build_number, transition, initiator_id, job_id, deadline, reason, daily_cost, max_deadline, template_version_preset_id, has_external_agent, notified_autostop_deadline, initiator_by_avatar_url, initiator_by_username, initiator_by_name
+	id, created_at, updated_at, workspace_id, template_version_id, build_number, transition, initiator_id, job_id, deadline, reason, daily_cost, max_deadline, template_version_preset_id, has_external_agent, notified_autostop_deadline, deadline_reason, deadline_changed_at, deadline_changed_by, deadline_sources, initiator_by_avatar_url, initiator_by_username, initiator_by_name, deadline_changed_by_avatar_url, deadline_changed_by_username, deadline_changed_by_name
 FROM
 	workspace_build_with_user AS workspace_builds
 WHERE
@@ -44068,16 +45000,23 @@ func (q *sqlQuerier) GetWorkspaceBuildByID(ctx context.Context, id uuid.UUID) (W
 		&i.TemplateVersionPresetID,
 		&i.HasExternalAgent,
 		&i.NotifiedAutostopDeadline,
+		&i.DeadlineReason,
+		&i.DeadlineChangedAt,
+		&i.DeadlineChangedBy,
+		&i.DeadlineSources,
 		&i.InitiatorByAvatarUrl,
 		&i.InitiatorByUsername,
 		&i.InitiatorByName,
+		&i.DeadlineChangedByAvatarUrl,
+		&i.DeadlineChangedByUsername,
+		&i.DeadlineChangedByName,
 	)
 	return i, err
 }
 
 const getWorkspaceBuildByJobID = `-- name: GetWorkspaceBuildByJobID :one
 SELECT
-	id, created_at, updated_at, workspace_id, template_version_id, build_number, transition, initiator_id, job_id, deadline, reason, daily_cost, max_deadline, template_version_preset_id, has_external_agent, notified_autostop_deadline, initiator_by_avatar_url, initiator_by_username, initiator_by_name
+	id, created_at, updated_at, workspace_id, template_version_id, build_number, transition, initiator_id, job_id, deadline, reason, daily_cost, max_deadline, template_version_preset_id, has_external_agent, notified_autostop_deadline, deadline_reason, deadline_changed_at, deadline_changed_by, deadline_sources, initiator_by_avatar_url, initiator_by_username, initiator_by_name, deadline_changed_by_avatar_url, deadline_changed_by_username, deadline_changed_by_name
 FROM
 	workspace_build_with_user AS workspace_builds
 WHERE
@@ -44106,16 +45045,23 @@ func (q *sqlQuerier) GetWorkspaceBuildByJobID(ctx context.Context, jobID uuid.UU
 		&i.TemplateVersionPresetID,
 		&i.HasExternalAgent,
 		&i.NotifiedAutostopDeadline,
+		&i.DeadlineReason,
+		&i.DeadlineChangedAt,
+		&i.DeadlineChangedBy,
+		&i.DeadlineSources,
 		&i.InitiatorByAvatarUrl,
 		&i.InitiatorByUsername,
 		&i.InitiatorByName,
+		&i.DeadlineChangedByAvatarUrl,
+		&i.DeadlineChangedByUsername,
+		&i.DeadlineChangedByName,
 	)
 	return i, err
 }
 
 const getWorkspaceBuildByWorkspaceIDAndBuildNumber = `-- name: GetWorkspaceBuildByWorkspaceIDAndBuildNumber :one
 SELECT
-	id, created_at, updated_at, workspace_id, template_version_id, build_number, transition, initiator_id, job_id, deadline, reason, daily_cost, max_deadline, template_version_preset_id, has_external_agent, notified_autostop_deadline, initiator_by_avatar_url, initiator_by_username, initiator_by_name
+	id, created_at, updated_at, workspace_id, template_version_id, build_number, transition, initiator_id, job_id, deadline, reason, daily_cost, max_deadline, template_version_preset_id, has_external_agent, notified_autostop_deadline, deadline_reason, deadline_changed_at, deadline_changed_by, deadline_sources, initiator_by_avatar_url, initiator_by_username, initiator_by_name, deadline_changed_by_avatar_url, deadline_changed_by_username, deadline_changed_by_name
 FROM
 	workspace_build_with_user AS workspace_builds
 WHERE
@@ -44148,9 +45094,16 @@ func (q *sqlQuerier) GetWorkspaceBuildByWorkspaceIDAndBuildNumber(ctx context.Co
 		&i.TemplateVersionPresetID,
 		&i.HasExternalAgent,
 		&i.NotifiedAutostopDeadline,
+		&i.DeadlineReason,
+		&i.DeadlineChangedAt,
+		&i.DeadlineChangedBy,
+		&i.DeadlineSources,
 		&i.InitiatorByAvatarUrl,
 		&i.InitiatorByUsername,
 		&i.InitiatorByName,
+		&i.DeadlineChangedByAvatarUrl,
+		&i.DeadlineChangedByUsername,
+		&i.DeadlineChangedByName,
 	)
 	return i, err
 }
@@ -44322,7 +45275,7 @@ func (q *sqlQuerier) GetWorkspaceBuildStatsByTemplates(ctx context.Context, sinc
 
 const getWorkspaceBuildsByWorkspaceID = `-- name: GetWorkspaceBuildsByWorkspaceID :many
 SELECT
-	id, created_at, updated_at, workspace_id, template_version_id, build_number, transition, initiator_id, job_id, deadline, reason, daily_cost, max_deadline, template_version_preset_id, has_external_agent, notified_autostop_deadline, initiator_by_avatar_url, initiator_by_username, initiator_by_name
+	id, created_at, updated_at, workspace_id, template_version_id, build_number, transition, initiator_id, job_id, deadline, reason, daily_cost, max_deadline, template_version_preset_id, has_external_agent, notified_autostop_deadline, deadline_reason, deadline_changed_at, deadline_changed_by, deadline_sources, initiator_by_avatar_url, initiator_by_username, initiator_by_name, deadline_changed_by_avatar_url, deadline_changed_by_username, deadline_changed_by_name
 FROM
 	workspace_build_with_user AS workspace_builds
 WHERE
@@ -44394,9 +45347,16 @@ func (q *sqlQuerier) GetWorkspaceBuildsByWorkspaceID(ctx context.Context, arg Ge
 			&i.TemplateVersionPresetID,
 			&i.HasExternalAgent,
 			&i.NotifiedAutostopDeadline,
+			&i.DeadlineReason,
+			&i.DeadlineChangedAt,
+			&i.DeadlineChangedBy,
+			&i.DeadlineSources,
 			&i.InitiatorByAvatarUrl,
 			&i.InitiatorByUsername,
 			&i.InitiatorByName,
+			&i.DeadlineChangedByAvatarUrl,
+			&i.DeadlineChangedByUsername,
+			&i.DeadlineChangedByName,
 		); err != nil {
 			return nil, err
 		}
@@ -44412,7 +45372,7 @@ func (q *sqlQuerier) GetWorkspaceBuildsByWorkspaceID(ctx context.Context, arg Ge
 }
 
 const getWorkspaceBuildsCreatedAfter = `-- name: GetWorkspaceBuildsCreatedAfter :many
-SELECT id, created_at, updated_at, workspace_id, template_version_id, build_number, transition, initiator_id, job_id, deadline, reason, daily_cost, max_deadline, template_version_preset_id, has_external_agent, notified_autostop_deadline, initiator_by_avatar_url, initiator_by_username, initiator_by_name FROM workspace_build_with_user WHERE created_at > $1
+SELECT id, created_at, updated_at, workspace_id, template_version_id, build_number, transition, initiator_id, job_id, deadline, reason, daily_cost, max_deadline, template_version_preset_id, has_external_agent, notified_autostop_deadline, deadline_reason, deadline_changed_at, deadline_changed_by, deadline_sources, initiator_by_avatar_url, initiator_by_username, initiator_by_name, deadline_changed_by_avatar_url, deadline_changed_by_username, deadline_changed_by_name FROM workspace_build_with_user WHERE created_at > $1
 `
 
 func (q *sqlQuerier) GetWorkspaceBuildsCreatedAfter(ctx context.Context, createdAt time.Time) ([]WorkspaceBuild, error) {
@@ -44441,9 +45401,16 @@ func (q *sqlQuerier) GetWorkspaceBuildsCreatedAfter(ctx context.Context, created
 			&i.TemplateVersionPresetID,
 			&i.HasExternalAgent,
 			&i.NotifiedAutostopDeadline,
+			&i.DeadlineReason,
+			&i.DeadlineChangedAt,
+			&i.DeadlineChangedBy,
+			&i.DeadlineSources,
 			&i.InitiatorByAvatarUrl,
 			&i.InitiatorByUsername,
 			&i.InitiatorByName,
+			&i.DeadlineChangedByAvatarUrl,
+			&i.DeadlineChangedByUsername,
+			&i.DeadlineChangedByName,
 		); err != nil {
 			return nil, err
 		}
@@ -44474,29 +45441,53 @@ INSERT INTO
 		deadline,
 		max_deadline,
 		reason,
-		template_version_preset_id
+		template_version_preset_id,
+		deadline_reason,
+		deadline_changed_at,
+		deadline_changed_by
 	)
 VALUES
-	($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+	(
+		$1,
+		$2,
+		$3,
+		$4,
+		$5,
+		$6,
+		$7,
+		$8,
+		$9,
+		$10,
+		$11,
+		$12,
+		$13,
+		$14,
+		$15::workspace_build_deadline_reason,
+		$2,
+		workspace_build_deadline_build_actor($8, $13)
+	)
 `
 
 type InsertWorkspaceBuildParams struct {
-	ID                      uuid.UUID           `db:"id" json:"id"`
-	CreatedAt               time.Time           `db:"created_at" json:"created_at"`
-	UpdatedAt               time.Time           `db:"updated_at" json:"updated_at"`
-	WorkspaceID             uuid.UUID           `db:"workspace_id" json:"workspace_id"`
-	TemplateVersionID       uuid.UUID           `db:"template_version_id" json:"template_version_id"`
-	BuildNumber             int32               `db:"build_number" json:"build_number"`
-	Transition              WorkspaceTransition `db:"transition" json:"transition"`
-	InitiatorID             uuid.UUID           `db:"initiator_id" json:"initiator_id"`
-	JobID                   uuid.UUID           `db:"job_id" json:"job_id"`
-	ProvisionerState        []byte              `db:"provisioner_state" json:"provisioner_state"`
-	Deadline                time.Time           `db:"deadline" json:"deadline"`
-	MaxDeadline             time.Time           `db:"max_deadline" json:"max_deadline"`
-	Reason                  BuildReason         `db:"reason" json:"reason"`
-	TemplateVersionPresetID uuid.NullUUID       `db:"template_version_preset_id" json:"template_version_preset_id"`
+	ID                      uuid.UUID                    `db:"id" json:"id"`
+	CreatedAt               time.Time                    `db:"created_at" json:"created_at"`
+	UpdatedAt               time.Time                    `db:"updated_at" json:"updated_at"`
+	WorkspaceID             uuid.UUID                    `db:"workspace_id" json:"workspace_id"`
+	TemplateVersionID       uuid.UUID                    `db:"template_version_id" json:"template_version_id"`
+	BuildNumber             int32                        `db:"build_number" json:"build_number"`
+	Transition              WorkspaceTransition          `db:"transition" json:"transition"`
+	InitiatorID             uuid.UUID                    `db:"initiator_id" json:"initiator_id"`
+	JobID                   uuid.UUID                    `db:"job_id" json:"job_id"`
+	ProvisionerState        []byte                       `db:"provisioner_state" json:"provisioner_state"`
+	Deadline                time.Time                    `db:"deadline" json:"deadline"`
+	MaxDeadline             time.Time                    `db:"max_deadline" json:"max_deadline"`
+	Reason                  BuildReason                  `db:"reason" json:"reason"`
+	TemplateVersionPresetID uuid.NullUUID                `db:"template_version_preset_id" json:"template_version_preset_id"`
+	DeadlineReason          WorkspaceBuildDeadlineReason `db:"deadline_reason" json:"deadline_reason"`
 }
 
+// Records the initial deadline as a build change. The actor is derived from the
+// initiator and build reason, so callers cannot attribute it to another user.
 func (q *sqlQuerier) InsertWorkspaceBuild(ctx context.Context, arg InsertWorkspaceBuildParams) error {
 	_, err := q.db.ExecContext(ctx, insertWorkspaceBuild,
 		arg.ID,
@@ -44513,6 +45504,7 @@ func (q *sqlQuerier) InsertWorkspaceBuild(ctx context.Context, arg InsertWorkspa
 		arg.MaxDeadline,
 		arg.Reason,
 		arg.TemplateVersionPresetID,
+		arg.DeadlineReason,
 	)
 	return err
 }
@@ -44542,11 +45534,19 @@ UPDATE
 SET
 	deadline = $1::timestamptz,
 	max_deadline = $2::timestamptz,
-	updated_at = $3::timestamptz
+	updated_at = $3::timestamptz,
+	deadline_reason = CASE WHEN workspace_builds.deadline IS DISTINCT FROM $1::timestamptz THEN $4::workspace_build_deadline_reason ELSE workspace_builds.deadline_reason END,
+	deadline_changed_at = CASE WHEN workspace_builds.deadline IS DISTINCT FROM $1::timestamptz THEN $3::timestamptz ELSE workspace_builds.deadline_changed_at END,
+	deadline_changed_by = CASE
+		WHEN workspace_builds.deadline IS NOT DISTINCT FROM $1::timestamptz THEN workspace_builds.deadline_changed_by
+		WHEN $4::workspace_build_deadline_reason = 'build' THEN workspace_build_deadline_build_actor(workspace_builds.initiator_id, workspace_builds.reason)
+		ELSE $5::uuid
+	END,
+	deadline_sources = CASE WHEN workspace_builds.deadline IS DISTINCT FROM $1::timestamptz THEN '[]'::jsonb ELSE workspace_builds.deadline_sources END
 FROM
 	workspaces
 WHERE
-	workspace_builds.id = $4::uuid
+	workspace_builds.id = $6::uuid
 	AND workspace_builds.workspace_id = workspaces.id
 	-- Prebuilt workspaces (identified by having the prebuilds system user as owner_id)
 	-- are managed by the reconciliation loop, not the lifecycle executor which handles
@@ -44555,17 +45555,24 @@ WHERE
 `
 
 type UpdateWorkspaceBuildDeadlineByIDParams struct {
-	Deadline    time.Time `db:"deadline" json:"deadline"`
-	MaxDeadline time.Time `db:"max_deadline" json:"max_deadline"`
-	UpdatedAt   time.Time `db:"updated_at" json:"updated_at"`
-	ID          uuid.UUID `db:"id" json:"id"`
+	Deadline          time.Time                    `db:"deadline" json:"deadline"`
+	MaxDeadline       time.Time                    `db:"max_deadline" json:"max_deadline"`
+	UpdatedAt         time.Time                    `db:"updated_at" json:"updated_at"`
+	DeadlineReason    WorkspaceBuildDeadlineReason `db:"deadline_reason" json:"deadline_reason"`
+	DeadlineChangedBy uuid.NullUUID                `db:"deadline_changed_by" json:"deadline_changed_by"`
+	ID                uuid.UUID                    `db:"id" json:"id"`
 }
 
+// Records why the deadline changed only when it changes, so rewriting the same
+// deadline keeps the previous explanation. A build change derives its actor
+// from the build itself; other reasons use deadline_changed_by.
 func (q *sqlQuerier) UpdateWorkspaceBuildDeadlineByID(ctx context.Context, arg UpdateWorkspaceBuildDeadlineByIDParams) error {
 	_, err := q.db.ExecContext(ctx, updateWorkspaceBuildDeadlineByID,
 		arg.Deadline,
 		arg.MaxDeadline,
 		arg.UpdatedAt,
+		arg.DeadlineReason,
+		arg.DeadlineChangedBy,
 		arg.ID,
 	)
 	return err

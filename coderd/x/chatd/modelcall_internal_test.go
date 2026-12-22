@@ -102,6 +102,7 @@ func TestResolveModelCallStageModel(t *testing.T) {
 		providerType    database.AIProviderType
 		model           string
 		reasoning       *bool
+		accepted        []string
 		reasoningEffort *codersdk.ChatModelReasoningEffortConfig
 		requestedEffort *string
 		wantEffort      string
@@ -135,6 +136,14 @@ func TestResolveModelCallStageModel(t *testing.T) {
 			wantEffort:      "low",
 		},
 		{
+			name:            "MovesToListedLevel",
+			providerType:    database.AIProviderTypeOpenai,
+			accepted:        []string{"low", "high"},
+			reasoningEffort: &codersdk.ChatModelReasoningEffortConfig{Default: ptr.Ref("low"), Max: ptr.Ref("max")},
+			requestedEffort: ptr.Ref("medium"),
+			wantEffort:      "high",
+		},
+		{
 			// gpt-5 infers openai, so the provider type must come from the
 			// configured provider.
 			name:            "CopilotProviderType",
@@ -160,7 +169,7 @@ func TestResolveModelCallStageModel(t *testing.T) {
 			config := titleOverrideModelConfig(modelName, true)
 			config.AIProviderID = uuid.NullUUID{UUID: providerID, Valid: true}
 			options, err := json.Marshal(codersdk.ChatModelCallConfig{
-				Capabilities:    codersdk.ChatModelCapabilities{Reasoning: tt.reasoning},
+				Capabilities:    codersdk.ChatModelCapabilities{Reasoning: tt.reasoning, ReasoningEfforts: tt.accepted},
 				ReasoningEffort: tt.reasoningEffort,
 			})
 			require.NoError(t, err)

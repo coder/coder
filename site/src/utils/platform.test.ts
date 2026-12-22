@@ -1,5 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { isMac, isWindows, supportsCoderDesktop } from "./platform";
+import {
+	isMac,
+	isPrimaryModifierPressed,
+	isWindows,
+	supportsCoderDesktop,
+} from "./platform";
 
 const stubPlatform = (platform: string, maxTouchPoints = 0) => {
 	vi.stubGlobal("navigator", {
@@ -40,5 +45,25 @@ describe("platform", () => {
 		stubPlatform("MacIntel", 5);
 		expect(isMac()).toBe(true);
 		expect(supportsCoderDesktop()).toBe(false);
+	});
+
+	it("uses Command as the primary modifier on macOS", () => {
+		stubPlatform("MacIntel");
+		expect(isPrimaryModifierPressed({ metaKey: true, ctrlKey: false })).toBe(
+			true,
+		);
+		expect(isPrimaryModifierPressed({ metaKey: false, ctrlKey: true })).toBe(
+			false,
+		);
+	});
+
+	it("uses Control as the primary modifier off macOS", () => {
+		stubPlatform("Win32");
+		expect(isPrimaryModifierPressed({ metaKey: false, ctrlKey: true })).toBe(
+			true,
+		);
+		expect(isPrimaryModifierPressed({ metaKey: true, ctrlKey: false })).toBe(
+			false,
+		);
 	});
 });

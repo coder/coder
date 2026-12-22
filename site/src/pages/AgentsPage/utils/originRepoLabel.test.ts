@@ -1,5 +1,16 @@
 import { describe, expect, it } from "vitest";
-import { originRepoLabel } from "./originRepoLabel";
+import { originRepoLabel, parseRepoOrigin } from "./originRepoLabel";
+
+describe("parseRepoOrigin", () => {
+	it.each([
+		["git@Git.Example.com:team/app.git", "git.example.com"],
+		["git.example.com:team/app.git", "git.example.com"],
+		["ssh://git@git.example.com:2222/team/app.git", "git.example.com:2222"],
+		["https://git.example.com/team/app", "git.example.com"],
+	])("identifies the repository in %s", (origin, host) => {
+		expect(parseRepoOrigin(origin)).toEqual({ host, path: "team/app" });
+	});
+});
 
 describe("originRepoLabel", () => {
 	it.each([

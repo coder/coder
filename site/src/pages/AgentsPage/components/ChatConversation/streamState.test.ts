@@ -1096,6 +1096,23 @@ describe("buildStreamTools", () => {
 		expect(tools).toHaveLength(1);
 		expect(tools[0].status).toBe("completed");
 	});
+
+	it("renders Coder MCP workspace tools as their built-in equivalents", () => {
+		const tools = buildStreamTools(
+			{
+				"tc-1": { id: "tc-1", name: "coder__coder_workspace_process_output" },
+			},
+			{
+				"tc-1": {
+					id: "tc-1",
+					name: "coder__coder_workspace_process_output",
+					isError: false,
+					mcpServerConfigId: "mcp-1",
+				},
+			},
+		);
+		expect(tools[0].name).toBe("process_output");
+	});
 });
 
 describe("excludeDurableCallResults", () => {

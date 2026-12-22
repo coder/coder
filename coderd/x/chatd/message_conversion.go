@@ -1103,6 +1103,13 @@ func (s *partialMessageConversionState) consumeToolPart(buffered messagepartbuff
 	part.ResultDelta = ""
 	part.ReasoningDelta = ""
 	part.ResultReset = false
+	if part.ProviderExecuted {
+		// Provider-executed tool results stay inside the assistant message in
+		// stream order, matching buildCommitStepMessages.
+		s.appendAssistantPart(part)
+		s.answered[part.ToolCallID] = true
+		return nil
+	}
 	if err := s.flushAssistant(); err != nil {
 		return err
 	}

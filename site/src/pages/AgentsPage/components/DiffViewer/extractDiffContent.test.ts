@@ -1,3 +1,4 @@
+import { hydratePartialDiff } from "@pierre/diffs";
 import { describe, expect, it } from "vitest";
 import { extractDiffContent } from "../DiffViewer/CommentableDiffViewer";
 import { parseDiffString as parse } from "../DiffViewer/parseDiff";
@@ -91,11 +92,7 @@ describe("extractDiffContent", () => {
 		const files = parse(simpleDiff);
 		// Lines 1-3 on the addition side: context, addition, context.
 		const result = extractDiffContent(files, "app.ts", 1, 3, "additions");
-		const lines = contentLines(result);
-		expect(lines).toHaveLength(3);
-		expect(lines[0]).toContain("const x = 1;");
-		expect(lines[1]).toContain("const y = 42;");
-		expect(lines[2]).toContain("const z = 3;");
+		expect(result).toBe("const x = 1;\nconst y = 42;\nconst z = 3;");
 	});
 
 	it("returns empty string when range does not match any lines", () => {
@@ -164,5 +161,40 @@ describe("extractDiffContent", () => {
 		expect(lines[0]).toContain("xxx;");
 		expect(lines[1]).toContain("YYY;");
 		expect(lines[2]).toContain("zzz;");
+	});
+
+	it("reads lines outside the hunks once expanding context loaded the file", () => {
+		const [file] = parse(multiHunkDiff);
+		const newContents = [
+			"aaa;",
+			"BBB;",
+			"ccc;",
+			"line 4;",
+			"line 5;",
+			"line 6;",
+			"line 7;",
+			"line 8;",
+			"line 9;",
+			"xxx;",
+			"YYY;",
+			"zzz;",
+		].join("\n");
+		const hydrated = hydratePartialDiff("clone", file, {
+			oldFile: {
+				name: "multi.ts",
+				contents: newContents.replace("BBB", "bbb").replace("YYY", "yyy"),
+			},
+			newFile: { name: "multi.ts", contents: newContents },
+		});
+
+		const result = extractDiffContent(
+			[hydrated],
+			"multi.ts",
+			5,
+			6,
+			"additions",
+		);
+
+		expect(result).toBe("line 5;\nline 6;\n");
 	});
 });

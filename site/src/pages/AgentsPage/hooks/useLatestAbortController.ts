@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 
 type LatestAbortController = {
-	start: () => AbortController;
+	start: (parent?: AbortSignal) => AbortController;
 	clear: (controller: AbortController) => boolean;
 	abort: () => void;
 };
@@ -31,9 +31,16 @@ export const useLatestAbortController = (
 	}, [shouldAbortCurrentRequest]);
 
 	return {
-		start: () => {
+		start: (parent) => {
 			abort();
 			const controller = new AbortController();
+			if (parent?.aborted) {
+				controller.abort();
+			} else {
+				parent?.addEventListener("abort", () => controller.abort(), {
+					once: true,
+				});
+			}
 			controllerRef.current = controller;
 			return controller;
 		},

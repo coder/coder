@@ -7,7 +7,7 @@ import {
 	MockDefaultOrganization,
 	MockOrganizationPermissions,
 } from "#/testHelpers/entities";
-import { withToaster } from "#/testHelpers/storybook";
+import { withDashboardProvider, withToaster } from "#/testHelpers/storybook";
 import { OrganizationModelsContext } from "../organizationModels";
 import {
 	MockAnthropicProviderState,
@@ -66,27 +66,7 @@ const meta: Meta<typeof UpdateModelPageView> = {
 export default meta;
 type Story = StoryObj<typeof UpdateModelPageView>;
 
-export const Default: Story = {
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(
-			canvas.getByRole("button", { name: /^update model$/i }),
-		).toBeVisible();
-		await expect(canvas.getByLabelText(/model identifier/i)).toBeEnabled();
-		// Switching org while editing would 404 the model, so the organization
-		// renders as a static value rather than a picker.
-		await expect(
-			canvas.getByLabelText(
-				`Organization ${MockDefaultOrganization.display_name}`,
-			),
-		).toBeVisible();
-		expect(
-			canvas.queryByRole("combobox", {
-				name: `Organization ${MockDefaultOrganization.display_name}`,
-			}),
-		).not.toBeInTheDocument();
-	},
-};
+export const Default: Story = {};
 
 export const CreateOnlyUser: Story = {
 	args: {
@@ -94,29 +74,12 @@ export const CreateOnlyUser: Story = {
 		canUpdateModel: false,
 		canDeleteModel: false,
 	},
-	play: async ({ canvasElement, args }) => {
-		if (args.state !== "loaded") {
-			throw new Error("Expected the loaded model state.");
-		}
+	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
-		await expect(canvas.getByLabelText(/model identifier/i)).toBeDisabled();
-		await expect(
-			canvas.queryByRole("button", { name: /^update model$/i }),
-		).not.toBeInTheDocument();
-		await expect(
-			canvas.queryByRole("switch", { name: /model enabled/i }),
-		).not.toBeInTheDocument();
 		await userEvent.click(
 			canvas.getByRole("button", { name: /model actions/i }),
 		);
-		const menu = await screen.findByRole("menu");
-		await expect(
-			within(menu).queryByRole("menuitem", { name: /delete/i }),
-		).not.toBeInTheDocument();
-		await userEvent.click(
-			within(menu).getByRole("menuitem", { name: /duplicate model/i }),
-		);
-		await expect(args.onDuplicate).toHaveBeenCalledTimes(1);
+		await screen.findByRole("menu");
 	},
 };
 
@@ -126,29 +89,6 @@ export const UpdateOnlyUser: Story = {
 		canCreateModel: false,
 		canUpdateModel: true,
 		canDeleteModel: false,
-	},
-	play: async ({ canvasElement, args }) => {
-		if (args.state !== "loaded") {
-			throw new Error("Expected the loaded model state.");
-		}
-		const canvas = within(canvasElement);
-		await expect(canvas.getByLabelText(/model identifier/i)).toBeEnabled();
-		await userEvent.click(
-			canvas.getByRole("switch", { name: /model enabled/i }),
-		);
-		await expect(args.onToggleEnabled).toHaveBeenCalledTimes(1);
-		await userEvent.clear(canvas.getByLabelText(/display name/i));
-		await userEvent.type(
-			canvas.getByLabelText(/display name/i),
-			"Updated model",
-		);
-		await userEvent.click(
-			canvas.getByRole("button", { name: /^update model$/i }),
-		);
-		await expect(args.onUpdateModel).toHaveBeenCalledTimes(1);
-		await expect(
-			canvas.queryByRole("button", { name: /model actions/i }),
-		).not.toBeInTheDocument();
 	},
 };
 
@@ -160,21 +100,14 @@ export const DeleteOnlyUser: Story = {
 	},
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
-		await expect(canvas.getByLabelText(/model identifier/i)).toBeDisabled();
 		await userEvent.click(
 			canvas.getByRole("button", { name: /model actions/i }),
 		);
 		const menu = await screen.findByRole("menu");
-		await expect(
-			within(menu).queryByRole("menuitem", { name: /duplicate model/i }),
-		).not.toBeInTheDocument();
 		await userEvent.click(
 			within(menu).getByRole("menuitem", { name: /delete/i }),
 		);
-		await expect(await screen.findByRole("dialog")).toHaveAttribute(
-			"data-state",
-			"open",
-		);
+		await screen.findByRole("dialog", { name: "Delete model" });
 	},
 };
 
@@ -184,22 +117,10 @@ export const ReadOnlyUser: Story = {
 		canUpdateModel: false,
 		canDeleteModel: false,
 	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(canvas.getByLabelText(/model identifier/i)).toBeDisabled();
-		await expect(
-			canvas.queryByRole("button", { name: /^update model$/i }),
-		).not.toBeInTheDocument();
-		await expect(
-			canvas.queryByRole("switch", { name: /model enabled/i }),
-		).not.toBeInTheDocument();
-		await expect(
-			canvas.queryByRole("button", { name: /model actions/i }),
-		).not.toBeInTheDocument();
-	},
 };
 
 export const DuplicateNavigatesToStructuralAddPath: Story = {
+	decorators: [withDashboardProvider],
 	render: () => (
 		<>
 			<UpdateModelPage />

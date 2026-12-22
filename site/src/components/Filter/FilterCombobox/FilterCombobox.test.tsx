@@ -1,3 +1,4 @@
+import { composeStories } from "@storybook/react-vite";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
@@ -8,6 +9,7 @@ import {
 	FilterCombobox,
 	SEARCHABLE_OPTION_COUNT,
 } from "./FilterCombobox";
+import * as stories from "./FilterCombobox.stories";
 import { SEARCH_DEBOUNCE_MS } from "./queries";
 import type { FilterCategory, FilterOption } from "./types";
 import {
@@ -1459,6 +1461,7 @@ describe("FilterCombobox", () => {
 		await user.click(screen.getByRole("option", { name: "alice" }));
 
 		expect(onChange).toHaveBeenLastCalledWith("owner:alice");
+		expect(input).toHaveValue("");
 	});
 
 	it("does not keep locally matched rows for a category whose search failed", async () => {
@@ -1513,6 +1516,20 @@ describe("FilterCombobox", () => {
 		expect(onChange).toHaveBeenLastCalledWith("ali");
 		expect(input).toHaveValue("ali");
 		expect(filtersButton).toHaveAttribute("aria-expanded", "false");
+	});
+
+	it("leaves the input without an active descendant when typed text highlights no suggestion", async () => {
+		const { user, input } = setup([ownerCategory]);
+
+		await user.click(input);
+		await screen.findByRole("option", { name: "Owner" });
+		await user.paste("ali");
+		const option = await screen.findByRole("option", { name: "alice" });
+		await waitFor(() =>
+			expect(option).toHaveAttribute("data-selected", "false"),
+		);
+
+		expect(input).not.toHaveAttribute("aria-activedescendant");
 	});
 
 	it("completes the first match for free-typed text with Tab", async () => {
@@ -3346,6 +3363,35 @@ describe("FilterCombobox", () => {
 			expect(input).toHaveFocus();
 		},
 	);
+
+	it("returns to the category list then closes when Filters is clicked inside a category", async () => {
+		const { TypeFacetPrefix } = composeStories(stories);
+		const user = userEvent.setup();
+		render(<TypeFacetPrefix />);
+		const input = screen.getByRole("combobox", { name: "Search and filter…" });
+		const filtersButton = screen.getByRole("button", { name: "Filters" });
+
+		await user.type(input, "status:");
+		await user.click(filtersButton);
+		expect(input).toHaveFocus();
+		expect(filtersButton).toHaveAttribute("aria-expanded", "true");
+		await waitFor(() => expectHighlighted("Status"));
+
+		await user.click(filtersButton);
+		expect(filtersButton).toHaveAttribute("aria-expanded", "false");
+	});
+
+	it("opens the highlighted category on Enter instead of the first category", async () => {
+		const { user, input, onChange } = setup([
+			{ ...statusCategory, inlineOptions: false },
+			ownerCategory,
+		]);
+
+		await user.click(input);
+		await user.keyboard("{ArrowDown}{Enter}");
+		await user.click(await screen.findByRole("option", { name: "alice" }));
+		expect(onChange).toHaveBeenLastCalledWith("owner:alice");
+	});
 
 	describe("on a mobile viewport", () => {
 		const originalMatchMedia = window.matchMedia;

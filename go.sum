@@ -317,8 +317,8 @@ github.com/coder/boundary v0.11.0 h1:mEtteSCUPTGipzR7pXSOGPHYULS/PVt7nDGS2F5QX0c
 github.com/coder/boundary v0.11.0/go.mod h1:dDILpof96k+ixVbVDRA2ez+zmj+n0ZhJPSiidB6rtrw=
 github.com/coder/bubbletea v1.2.2-0.20241212190825-007a1cdb2c41 h1:SBN/DA63+ZHwuWwPHPYoCZ/KLAjHv5g4h2MS4f2/MTI=
 github.com/coder/bubbletea v1.2.2-0.20241212190825-007a1cdb2c41/go.mod h1:I9ULxr64UaOSUv7hcb3nX4kowodJCVS7vt7VVJk/kW4=
-github.com/coder/clistat v1.2.1 h1:P9/10njXMyj5cWzIU5wkRsSy5LVQH49+tcGMsAgWX0w=
-github.com/coder/clistat v1.2.1/go.mod h1:m7SC0uj88eEERgvF8Kn6+w6XF21BeSr+15f7GoLAw0A=
+github.com/coder/clistat v1.3.0 h1:394J0GPGH6d6Ii46lNoSVullhlll772yVLcG/sLkJ7w=
+github.com/coder/clistat v1.3.0/go.mod h1:m7SC0uj88eEERgvF8Kn6+w6XF21BeSr+15f7GoLAw0A=
 github.com/coder/fantasy v0.0.0-20261204142610-c1365b03e92e h1:82kP/MuPUaXOiA2or9c2B7U4LRbLmBbyjDPCKpjAsUU=
 github.com/coder/fantasy v0.0.0-20261204142610-c1365b03e92e/go.mod h1:4uI2WeoPi5Nb1RXoyqqXDa3Cixg6LVHLGWtOE54MbuY=
 github.com/coder/flog v1.1.0 h1:kbAes1ai8fIS5OeV+QAnKBQE22ty1jRF/mcAwHpLBa4=
@@ -335,6 +335,8 @@ github.com/coder/gvisor v0.0.0-20261204210234-8896feedc995 h1:Z6LBCnO0Rt3jPehybB
 github.com/coder/gvisor v0.0.0-20261204210234-8896feedc995/go.mod h1:sxc3Uvk/vHcd3tj7/DHVBoR5wvWT/MmRq2pj7HRJnwU=
 github.com/coder/openai-go/v3 v3.0.0-20260810175933-92b5addb22d2 h1:84CQp2XsKlhthzgSmAJXJCYqOu3eHS/CWPSDTNFdY24=
 github.com/coder/openai-go/v3 v3.0.0-20260810175933-92b5addb22d2/go.mod h1:Ogjo0gDct+Jm7yCqaCjLGQGygeV8xNfNHV1/yKvCji0=
+github.com/coder/paralleltestctx v0.0.3-0.20261216060821-a785f52e55da h1:MKHaj7E8XMRsvNJdAwSzWgyUzaWe9VOiZ0Xs45LYS3w=
+github.com/coder/paralleltestctx v0.0.3-0.20261216060821-a785f52e55da/go.mod h1:jnaBgWybmvMcFwtCPmixgGBg6WMq34fznQXjNEmU1qo=
 github.com/coder/pq v1.10.5-0.20250807075151-6ad9b0a25151 h1:YAxwg3lraGNRwoQ18H7R7n+wsCqNve7Brdvj0F1rDnU=
 github.com/coder/pq v1.10.5-0.20250807075151-6ad9b0a25151/go.mod h1:AlVN5x4E4T544tWzH6hKfbfQvm3HdbOxrmggDNAPY9o=
 github.com/coder/pretty v0.0.0-20230908205945-e89ba86370e0 h1:3A0ES21Ke+FxEM8CXx9n47SZOKOpgSE1bbJzlE4qPVs=
@@ -357,8 +359,8 @@ github.com/coder/terraform-provider-coder/v2 v2.20.0 h1:fGZydUV8TKQ8sOd9RlMOpVMw
 github.com/coder/terraform-provider-coder/v2 v2.20.0/go.mod h1:TLHOsPHY5iOdTVK2twRtdGJ7pd9lQDyW7y9OJhnlOVU=
 github.com/coder/trivy v0.0.0-20261026151418-65abc04915bd h1:jk0mHRZDV/1Ip+ahmPxuHL1CcXW9gg+2KapjZts7b1o=
 github.com/coder/trivy v0.0.0-20261026151418-65abc04915bd/go.mod h1:+zF17ZBOdhFWwD3+GkLxZ/vkmKLudoOtt+hgnc1TQpA=
-github.com/coder/websocket v1.8.16 h1:3u7G2/C4IF5ncN2CgWFzJDxi6r2YcAkrH4iuhW9Ufwo=
-github.com/coder/websocket v1.8.16/go.mod h1:slZlZ2RCpBuY7SoXP2ua+STdhFHqyi8S9HbNrP06H18=
+github.com/coder/websocket v1.8.18-0.20261222024102-5bd62f711394 h1:Ak5raEe4n04T+fBAyOSjsu4wMok7lGpxvMH/7qav7tc=
+github.com/coder/websocket v1.8.18-0.20261222024102-5bd62f711394/go.mod h1:slZlZ2RCpBuY7SoXP2ua+STdhFHqyi8S9HbNrP06H18=
 github.com/coder/wgtunnel v0.2.1 h1:R1Uq2YDAS2mtC6Kiuvdt9MLO5ShifBO0A+nS4aGcj38=
 github.com/coder/wgtunnel v0.2.1/go.mod h1:gQ2h9h8sfHYzAoazwANUq/ea+CPvK2qqz6fbJw2D3pM=
 github.com/coder/wireguard-go v0.0.0-20260113101225-9b7a56210e49 h1:go72mN+u8M26ji5XE3N2qV+h136Ie0ZBjq+Ccf4wig0=

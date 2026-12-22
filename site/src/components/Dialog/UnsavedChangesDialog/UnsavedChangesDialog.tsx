@@ -6,6 +6,8 @@ type UnsavedChangesDialogProps = {
 	open: boolean;
 	onClose: () => void;
 	onConfirm: () => void;
+	/** Block leaving while a save is in flight. */
+	pending?: { title: string; description: string };
 };
 
 /**
@@ -15,6 +17,7 @@ export const UnsavedChangesDialog: React.FC<UnsavedChangesDialogProps> = ({
 	open,
 	onClose,
 	onConfirm,
+	pending,
 }) => {
 	const previousFocusRef = useRef<HTMLElement | null>(null);
 
@@ -40,17 +43,22 @@ export const UnsavedChangesDialog: React.FC<UnsavedChangesDialogProps> = ({
 					previousFocusRef.current.focus({ preventScroll: true });
 				}
 			}}
-			title="Unsaved changes"
+			title={pending?.title ?? "Unsaved changes"}
+			disabled={Boolean(pending)}
 			cancelText="Stay"
 			confirmText="Leave"
 			description={
-				<div className="flex items-start gap-3">
-					<TriangleAlertIcon
-						aria-hidden="true"
-						className="size-icon-sm mt-1 shrink-0"
-					/>
-					<p className="m-0">Your updates haven't been saved. Leave anyway?</p>
-				</div>
+				pending?.description ?? (
+					<div className="flex items-start gap-3">
+						<TriangleAlertIcon
+							aria-hidden="true"
+							className="size-icon-sm mt-1 shrink-0"
+						/>
+						<p className="m-0">
+							Your updates haven't been saved. Leave anyway?
+						</p>
+					</div>
+				)
 			}
 		/>
 	);

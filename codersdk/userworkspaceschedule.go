@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+
+	"github.com/google/uuid"
 )
 
 // UserDefaultWorkspaceSchedule is the autostart and autostop schedule that
@@ -16,13 +18,18 @@ type UserDefaultWorkspaceSchedule struct {
 	// TTLMillis is how long a workspace runs after it starts. Zero or nil
 	// means the workspace uses the template's default TTL.
 	TTLMillis *int64 `json:"ttl_ms,omitempty"`
+	// ApplyToExistingWorkspaces, while true, makes each save of the default
+	// also copy it onto the user's existing workspaces, except those in
+	// ExcludedWorkspaceIDs. A workspace's own schedule can still change between
+	// saves.
+	ApplyToExistingWorkspaces bool        `json:"apply_to_existing_workspaces,omitempty"`
+	ExcludedWorkspaceIDs      []uuid.UUID `json:"excluded_workspace_ids,omitempty" format:"uuid"`
 }
 
 // UpdateUserDefaultWorkspaceScheduleRequest saves a user's default workspace
-// schedule. Both fields follow UserDefaultWorkspaceSchedule.
+// schedule.
 type UpdateUserDefaultWorkspaceScheduleRequest struct {
-	AutostartSchedule string `json:"autostart_schedule"`
-	TTLMillis         *int64 `json:"ttl_ms,omitempty"`
+	UserDefaultWorkspaceSchedule
 }
 
 // UserDefaultWorkspaceSchedule fetches the default workspace schedule of a

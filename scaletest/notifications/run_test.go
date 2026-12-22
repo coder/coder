@@ -170,10 +170,22 @@ func TestRunWithSMTP(t *testing.T) {
 
 	const numDeletions = 2
 
+	// The mock filters by recipient like the real SMTP mock, so a runner only
+	// completes if its email survives the query string intact.
+	var receivingEmailsMu sync.Mutex
+	receivingEmails := make(map[string]bool)
+
 	smtpAPIMux := http.NewServeMux()
 	smtpAPIMux.HandleFunc("/messages", func(w http.ResponseWriter, r *http.Request) {
-		summaries := make([]smtpmock.EmailSummary, 0, numDeletions)
-		for i := range numDeletions {
+		receivingEmailsMu.Lock()
+		deliveries := 0
+		if receivingEmails[r.URL.Query().Get("email")] {
+			deliveries = numDeletions
+		}
+		receivingEmailsMu.Unlock()
+
+		summaries := make([]smtpmock.EmailSummary, 0, deliveries)
+		for i := range deliveries {
 			summaries = append(summaries, smtpmock.EmailSummary{
 				Subject:                "TemplateTemplateDeleted",
 				Date:                   time.Now(),
@@ -209,7 +221,13 @@ func TestRunWithSMTP(t *testing.T) {
 	receivingRunners := make([]*notifications.Runner, 0, numReceivingUsers)
 	receivingUsernames := make([]string, 0, numReceivingUsers)
 	for i := range numReceivingUsers {
-		userClient, user := coderdtest.CreateAnotherUser(t, client, firstUser.OrganizationID, rbac.RoleOwner())
+		// A "+" decodes to a space if the runner does not escape the query.
+		userClient, user := coderdtest.CreateAnotherUserMutators(t, client, firstUser.OrganizationID, []rbac.RoleIdentifier{rbac.RoleOwner()}, func(r *codersdk.CreateUserRequestWithOrgs) {
+			r.Email = "receiver+" + strconv.Itoa(i) + "@coder.com"
+		})
+		receivingEmailsMu.Lock()
+		receivingEmails[user.Email] = true
+		receivingEmailsMu.Unlock()
 		receivingUsernames = append(receivingUsernames, user.Username)
 		runnerCfg := notifications.Config{
 			SessionToken:          userClient.SessionToken(),

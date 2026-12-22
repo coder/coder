@@ -38,6 +38,9 @@ const mockLongWaitResult = {
 const mockLongCommand =
 	"git log --since=2024-01-01 --format='%H %an %s' -- site/src/pages/AgentsPage/components/ChatElements/tools/ACPTool.tsx | grep --extended-regexp 'scroll|overflow|truncate'";
 
+const mockLongParagraph =
+	"Checking the history of the activity card before changing its layout, so long commands, wide tool input, and this paragraph all stay inside the card instead of running past its right edge.";
+
 const mockLongContentWaitResult = {
 	...MockACPWaitingResult,
 	messages: [
@@ -46,7 +49,7 @@ const mockLongContentWaitResult = {
 			content: [
 				{
 					type: "text",
-					text: "Checking the history of the activity card before changing its layout, so long commands, wide tool input, and this paragraph all stay inside the card instead of running past its right edge.",
+					text: mockLongParagraph,
 				},
 				{
 					type: "tool-call",
@@ -240,6 +243,7 @@ export const WaitingWithLongContent: Story = {
 		await userEvent.click(
 			canvas.getByRole("button", { name: /--extended-regexp/ }),
 		);
+		await canvas.findByText(mockLongParagraph, {}, { timeout: 5_000 });
 	},
 };
 export const Completed: Story = {

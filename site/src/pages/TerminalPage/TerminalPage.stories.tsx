@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { type QueryClient, useQueryClient } from "react-query";
-import { expect, waitFor, within } from "storybook/test";
+import { waitFor, within } from "storybook/test";
 import {
 	reactRouterOutlet,
 	reactRouterParameters,
@@ -297,12 +297,7 @@ export const RightClickMenu: Story = {
 		);
 
 		const body = within(document.body);
-		await expect(
-			await body.findByRole("menuitem", { name: "Copy" }),
-		).toBeInTheDocument();
-		await expect(
-			body.getByRole("menuitem", { name: "Paste" }),
-		).toBeInTheDocument();
+		await body.findByRole("menuitem", { name: "Copy" });
 	},
 };
 

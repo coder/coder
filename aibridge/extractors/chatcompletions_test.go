@@ -272,7 +272,7 @@ func TestChatCompletionsExtractResponse(t *testing.T) {
 			`data: {"id":"chatcmpl_1","choices":[{"index":0,"delta":{"tool_calls":[` +
 			`{"index":3,"function":{"arguments":"{}"}}]}}]}` + "\n\n" +
 			functionCallChunk + usageChunk +
-			`data: {"usage":{"prompt_tokens":"bad","completion_tokens":11}}` + "\n\n" +
+			`data: {"usage":{"prompt_tokens":"bad","completion_tokens":11,"completion_tokens_details":{"reasoning_tokens":"bad"}}}` + "\n\n" +
 			// An invalid usage does not replace the valid one before it.
 			`data: {"id":"chatcmpl_1","choices":[],"usage":"unknown"}` + "\n\n" +
 			done
@@ -288,6 +288,7 @@ func TestChatCompletionsExtractResponse(t *testing.T) {
 			"unexpected choices type",
 			"unexpected usage type",
 			"unexpected prompt_tokens type",
+			"unexpected completion_tokens_details.reasoning_tokens type",
 			"unexpected choice: expected object",
 			"unexpected delta.tool_calls type",
 			"unexpected tool call delta: expected object",
@@ -340,6 +341,21 @@ func TestChatCompletionsExtractResponse(t *testing.T) {
 			status:      http.StatusOK,
 			contentType: "application/json; charset=utf-8",
 			want:        extracted,
+		},
+		{
+			name:         "WithoutUsage",
+			status:       http.StatusOK,
+			contentType:  "application/json",
+			deleteFields: []string{"usage"},
+			want:         extractors.ResponseResult{Prompt: extracted.Prompt, Tools: extracted.Tools},
+		},
+		{
+			name:        "InvalidUsageType",
+			status:      http.StatusOK,
+			contentType: "application/json",
+			setFields:   map[string]any{"usage": "x"},
+			want:        extractors.ResponseResult{Prompt: extracted.Prompt, Tools: extracted.Tools},
+			wantErrs:    []string{"unexpected usage type: String"},
 		},
 		{
 			name:         "OmittedUsageDetails",

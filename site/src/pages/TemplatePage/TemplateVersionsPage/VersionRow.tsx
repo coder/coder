@@ -4,7 +4,7 @@ import { Avatar } from "#/components/Avatar/Avatar";
 import { Badge } from "#/components/Badge/Badge";
 import { Button } from "#/components/Button/Button";
 import { InfoTooltip } from "#/components/InfoTooltip/InfoTooltip";
-import { TableCell } from "#/components/Table/Table";
+import { TableCell, TableRowLink } from "#/components/Table/Table";
 import { TimelineEntry } from "#/components/Timeline/TimelineEntry";
 import { TooltipMessage, TooltipTitle } from "#/components/Tooltip/Tooltip";
 import { useAuthenticated } from "#/hooks/useAuthenticated";
@@ -31,6 +31,7 @@ export const VersionRow: React.FC<VersionRowProps> = ({
 	const clickableProps = useClickableTableRow({
 		onClick: () => navigate(version.name),
 	});
+	const canOpen = permissions.updateTemplates;
 
 	const jobStatus = version.job.status;
 
@@ -38,7 +39,7 @@ export const VersionRow: React.FC<VersionRowProps> = ({
 		<TimelineEntry
 			data-testid={`version-${version.id}`}
 			aria-label={version.name}
-			{...(permissions.updateTemplates ? clickableProps : { clickable: false })}
+			{...(canOpen ? clickableProps : { clickable: false })}
 		>
 			<TableCell className="relative border-b-0 p-0!">
 				<div className="flex items-center justify-between gap-4 px-8 py-4">
@@ -50,7 +51,10 @@ export const VersionRow: React.FC<VersionRowProps> = ({
 						<div className="flex items-center gap-2 font-inherit text-base leading-normal">
 							<span>
 								<strong>{version.created_by.username}</strong> created the
-								version <strong>{version.name}</strong>
+								version{" "}
+								<strong>
+									<VersionName name={version.name} canOpen={canOpen} />
+								</strong>
 							</span>
 							{version.message && (
 								<InfoTooltip size="small">
@@ -120,3 +124,8 @@ export const VersionRow: React.FC<VersionRowProps> = ({
 		</TimelineEntry>
 	);
 };
+
+const VersionName: React.FC<{ name: string; canOpen: boolean }> = ({
+	name,
+	canOpen,
+}) => (canOpen ? <TableRowLink to={name}>{name}</TableRowLink> : name);

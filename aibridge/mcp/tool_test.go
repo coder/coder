@@ -1,12 +1,22 @@
 package mcp_test
 
 import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"maps"
+	"slices"
 	"strings"
 	"testing"
 
+	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/otel/trace/noop"
+	"golang.org/x/xerrors"
 
+	"cdr.dev/slog/v3"
+	"cdr.dev/slog/v3/sloggers/slogjson"
 	"github.com/coder/coder/v2/aibridge/mcp"
 )
 
@@ -125,4 +135,66 @@ func TestEncodeToolID_TruncatesLongNames(t *testing.T) {
 	require.LessOrEqual(t, len(id), mcp.MaxToolNameLen,
 		"encoded ID must not exceed MaxToolNameLen")
 	assert.True(t, strings.HasPrefix(id, "bmcp_"))
+}
+
+// toolCallerFunc adapts a function to [mcp.ToolCaller].
+type toolCallerFunc func(context.Context, *mcpsdk.CallToolParams) (*mcpsdk.CallToolResult, error)
+
+func (f toolCallerFunc) CallTool(ctx context.Context, params *mcpsdk.CallToolParams) (*mcpsdk.CallToolResult, error) {
+	return f(ctx, params)
+}
+
+// TestToolCallOmitsInput asserts that injected tool arguments never reach the
+// log line written for each call, on success at debug level or on failure.
+func TestToolCallOmitsInput(t *testing.T) {
+	t.Parallel()
+
+	toolInput := map[string]any{"command": "ls"}
+	marshaledInput, err := json.Marshal(toolInput)
+	require.NoError(t, err)
+
+	for _, tc := range []struct {
+		name    string
+		callErr error
+	}{
+		{name: "Success"},
+		{name: "Failure", callErr: xerrors.New("call failed")},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			var buf bytes.Buffer
+			tool := &mcp.Tool{
+				Name:       "bash",
+				ServerName: "coder",
+				Logger:     slog.Make(slogjson.Sink(&buf)).Leveled(slog.LevelDebug),
+				Client: toolCallerFunc(func(context.Context, *mcpsdk.CallToolParams) (*mcpsdk.CallToolResult, error) {
+					return &mcpsdk.CallToolResult{}, tc.callErr
+				}),
+			}
+
+			_, err := tool.Call(t.Context(), toolInput, noop.NewTracerProvider().Tracer("test"))
+			if tc.callErr != nil {
+				require.ErrorIs(t, err, tc.callErr)
+			} else {
+				require.NoError(t, err)
+			}
+
+			// slogjson renders a []byte field as an array of numbers, which no
+			// substring check can match, so assert the exact field set and the
+			// size value: an added field under any key, or the input in place of
+			// its size, fails the test.
+			var line struct {
+				Message string         `json:"msg"`
+				Fields  map[string]any `json:"fields"`
+			}
+			require.NoError(t, json.Unmarshal(buf.Bytes(), &line))
+			require.Equal(t, "injected tool invoked", line.Message)
+			require.ElementsMatch(t,
+				[]string{"name", "server", "input_bytes", "duration_sec", "error"},
+				slices.Collect(maps.Keys(line.Fields)),
+				"tool call line fields changed: this line is written whatever the structured logging setting, so a new field must not carry tool input or results")
+			require.Equal(t, float64(len(marshaledInput)), line.Fields["input_bytes"])
+		})
+	}
 }

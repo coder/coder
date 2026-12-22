@@ -134,6 +134,8 @@ func TestMessagesExtractResponse(t *testing.T) {
 	}
 	require.NoError(t, json.Unmarshal([]byte(message), &response))
 
+	const startWithoutUsage = "event: message_start\n" +
+		`data: {"type":"message_start","message":{"id":"msg_1","model":"claude-test-1"}}` + "\n\n"
 	const messageStop = "event: message_stop\n" + `data: {"type":"message_stop"}` + "\n\n"
 	const messageEnd = "event: message_delta\n" +
 		`data: {"type":"message_delta","delta":{"stop_reason":"tool_use"},"usage":{"output_tokens":2}}` + "\n\n" + messageStop
@@ -187,12 +189,16 @@ func TestMessagesExtractResponse(t *testing.T) {
 	deltaUsageStreamed := extractors.ResponseResult{
 		Prompt: extracted.Prompt,
 		Tokens: []recorder.TokenUsageRecord{{
-			MsgID:           "msg_1",
-			ProviderModel:   "claude-test-1",
-			Input:           10,
-			Output:          2,
-			ExtraTokenTypes: map[string]int64{"web_search_requests": 1},
-			Metadata:        recorder.Metadata{recorder.MetadataKeyServiceTier: "priority"},
+			MsgID:         "msg_1",
+			ProviderModel: "claude-test-1",
+			Input:         10,
+			Output:        2,
+			ExtraTokenTypes: map[string]int64{
+				"cache_ephemeral_1h_input": 0,
+				"cache_ephemeral_5m_input": 0,
+				"web_search_requests":      1,
+			},
+			Metadata: recorder.Metadata{recorder.MetadataKeyServiceTier: "priority"},
 		}},
 	}
 
@@ -241,6 +247,21 @@ func TestMessagesExtractResponse(t *testing.T) {
 			status:      http.StatusOK,
 			contentType: "application/json",
 			want:        extracted,
+		},
+		{
+			name:        "NullUsage",
+			status:      http.StatusOK,
+			contentType: "application/json",
+			setFields:   map[string]any{"usage": nil},
+			want:        extractors.ResponseResult{Prompt: extracted.Prompt, Tools: extracted.Tools, Thoughts: extracted.Thoughts},
+		},
+		{
+			name:        "InvalidUsageType",
+			status:      http.StatusOK,
+			contentType: "application/json",
+			setFields:   map[string]any{"usage": "x"},
+			want:        extractors.ResponseResult{Prompt: extracted.Prompt, Tools: extracted.Tools, Thoughts: extracted.Thoughts},
+			wantErrs:    []string{"unexpected usage type: String"},
 		},
 		{
 			name:        "MixedToolCallTypes",
@@ -463,9 +484,9 @@ func TestMessagesExtractResponse(t *testing.T) {
 			name:        "StreamDeltaUsage",
 			status:      http.StatusOK,
 			contentType: "text/event-stream",
-			// Zero extras in message_start are not recorded. The web search
-			// count first appears in a message_delta and is kept when a later
-			// delta omits it.
+			// Reported zero extras in message_start are recorded and kept
+			// when later deltas omit them; updated totals replace earlier
+			// values.
 			body: []byte("event: message_start\n" +
 				`data: {"type":"message_start","message":{"id":"msg_1","model":"claude-test-1","content":[],` +
 				`"usage":{"input_tokens":1,"output_tokens":1,"cache_read_input_tokens":3,"cache_creation_input_tokens":0,` +
@@ -548,6 +569,33 @@ func TestMessagesExtractResponse(t *testing.T) {
 			body:        []byte(strings.Replace(stream, `"id":"toolu_1","name":"Read"`, `"name":""`, 1)),
 			want:        withoutToolIdentity,
 			wantErrs:    []string{"content block at index 3: missing tool call id", "missing tool call name"},
+		},
+		{
+			name:        "StreamWithoutUsage",
+			status:      http.StatusOK,
+			contentType: "text/event-stream",
+			body:        []byte(startWithoutUsage + messageStop),
+			want:        extractors.ResponseResult{Prompt: extracted.Prompt},
+		},
+		{
+			name:        "StreamInvalidUsageType",
+			status:      http.StatusOK,
+			contentType: "text/event-stream",
+			body: []byte(startWithoutUsage + "event: message_delta\n" +
+				`data: {"type":"message_delta","usage":"x"}` + "\n\n" + messageStop),
+			want:     extractors.ResponseResult{Prompt: extracted.Prompt},
+			wantErrs: []string{"unexpected usage type: String"},
+		},
+		{
+			name:        "ZeroUsageInDeltaOnly",
+			status:      http.StatusOK,
+			contentType: "text/event-stream",
+			body: []byte(startWithoutUsage + "event: message_delta\n" +
+				`data: {"type":"message_delta","usage":{"output_tokens":0}}` + "\n\n" + messageStop),
+			want: extractors.ResponseResult{
+				Prompt: extracted.Prompt,
+				Tokens: []recorder.TokenUsageRecord{{MsgID: "msg_1", ProviderModel: "claude-test-1"}},
+			},
 		},
 		{
 			name:        "MalformedMessageStartKeepsUsage",

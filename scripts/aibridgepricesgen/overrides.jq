@@ -115,3 +115,27 @@ end
 else
   .copilot = ."github-copilot" | del(."github-copilot")
 end
+
+# Bedrock global profiles use Claude API rates. Base and US IDs carry
+# the 10% regional premium. Fill the gap until models.dev lists them.
+# Ref: https://platform.claude.com/docs/en/about-claude/pricing#cloud-platform-pricing
+# Ref: https://platform.claude.com/docs/en/build-with-claude/claude-on-amazon-bedrock-legacy#api-model-ids
+| reduce ("claude-opus-5-6", "claude-sonnet-5-6") as $model (.;
+    (.anthropic.models[$model] // error("overrides.jq: anthropic/\($model) missing upstream")) as $source
+    | reduce [
+        {prefix: "global.", suffix: " (Global)"},
+        {prefix: "us.", suffix: " (US)"},
+        {prefix: "", suffix: ""}
+      ][] as $profile (.;
+        ($profile.prefix + "anthropic." + $model) as $id
+        | if (.bedrock.models | has($id)) then
+            error("overrides.jq: bedrock/\($id) now present upstream; drop the injection")
+          else
+            .bedrock.models[$id] = ($source
+              | .id = $id
+              | .name += $profile.suffix
+              | if $profile.prefix == "global." then . else .cost |= map_values(. * 1.1) end
+            )
+          end
+      )
+  )

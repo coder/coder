@@ -4,11 +4,13 @@ import {
 	fireEvent,
 	fn,
 	screen,
+	spyOn,
 	userEvent,
 	waitFor,
 	within,
 } from "storybook/test";
 import { defaultUrlTransform } from "streamdown";
+import { API } from "#/api/api";
 import { chatFileTextKey } from "#/api/queries/chats";
 import { preferenceSettingsKey } from "#/api/queries/users";
 import type * as TypesGen from "#/api/typesGenerated";
@@ -17,7 +19,7 @@ import {
 	MockChatFileMetadata,
 	MockChatMessage,
 } from "#/testHelpers/chatEntities";
-import { MockUserPreferenceSettings } from "#/testHelpers/entities";
+import { mockApiError } from "#/testHelpers/entities";
 import { MessageScroller } from "#/vendor/message-scroller";
 import { ConversationTimeline } from "./ConversationTimeline";
 import { parseMessagesWithMergedTools } from "./messageParsing";
@@ -27,7 +29,7 @@ import {
 	MockAttachmentWorkingMessages,
 	MockBrokenImageAttachmentMessages,
 	MockClearedAttachmentMessages,
-	MockCollapsedStepsPreferences,
+	MockCollapsedShellPreferences,
 	MockLeadInSearchMessages,
 	MockLongTurnPageLoads,
 	MockMixedAttachmentMessages,
@@ -51,7 +53,7 @@ const meta: Meta<typeof ConversationTimeline> = {
 	beforeEach: pinFixtureClock,
 	parameters: {
 		queries: [
-			{ key: preferenceSettingsKey, data: MockCollapsedStepsPreferences },
+			{ key: preferenceSettingsKey, data: MockCollapsedShellPreferences },
 		],
 	},
 	args: {
@@ -169,7 +171,9 @@ export const LabeledNarrationFolds: Story = {
 	},
 	play: async ({ canvasElement }) => {
 		await userEvent.click(
-			within(canvasElement).getByRole("button", { name: "Worked for 1s" }),
+			within(canvasElement).getByRole("button", {
+				name: "Worked for 1s (1 step)",
+			}),
 		);
 	},
 };
@@ -336,11 +340,18 @@ export const TurnAttachmentsPillOpenMobile: Story = {
 	play: openAttachmentsPill,
 };
 
+const viewFindingsFile: Story["play"] = async (context) => {
+	await openAttachmentsPill(context);
+	await userEvent.click(
+		await screen.findByRole("button", { name: "findings.md View file" }),
+	);
+};
+
 // The preview opens over the popover, which stays open beneath it.
 export const TurnAttachmentsPillViewText: Story = {
 	parameters: {
 		queries: [
-			{ key: preferenceSettingsKey, data: MockCollapsedStepsPreferences },
+			{ key: preferenceSettingsKey, data: MockCollapsedShellPreferences },
 			{
 				key: chatFileTextKey("findings-file"),
 				data: "# Findings\n\nThe dashboard matches the spec.",
@@ -350,11 +361,39 @@ export const TurnAttachmentsPillViewText: Story = {
 	args: {
 		parsedMessages: parseMessagesWithMergedTools(MockMixedAttachmentMessages),
 	},
-	play: async (context) => {
-		await openAttachmentsPill(context);
-		await userEvent.click(
-			await screen.findByRole("button", { name: "findings.md View file" }),
+	play: viewFindingsFile,
+};
+
+// Closing the preview leaves the card loading.
+export const TurnAttachmentsPillTextLoadingPreviewClosed: Story = {
+	beforeEach: () => {
+		spyOn(API.experimental, "getChatFileText").mockReturnValue(
+			new Promise(() => {}),
 		);
+	},
+	args: {
+		parsedMessages: parseMessagesWithMergedTools(MockMixedAttachmentMessages),
+	},
+	play: async (context) => {
+		await viewFindingsFile(context);
+		await userEvent.keyboard("{Escape}");
+	},
+};
+
+export const TurnAttachmentsPillTextFailed: Story = {
+	beforeEach: () => {
+		spyOn(API.experimental, "getChatFileText").mockRejectedValue(
+			mockApiError({ message: "Internal error reading the file." }),
+		);
+	},
+	args: {
+		parsedMessages: parseMessagesWithMergedTools(MockMixedAttachmentMessages),
+	},
+	play: async (context) => {
+		await viewFindingsFile(context);
+		await screen.findByRole("button", {
+			name: /findings.md Couldn't load preview/,
+		});
 	},
 };
 
@@ -458,18 +497,6 @@ export const TurnAttachmentsPillWithoutAnswerExpanded: Story = {
 	},
 };
 
-// With steps shown, a turn that ends on an attachment hosts the pill there.
-export const TurnAttachmentsPillStepsShown: Story = {
-	parameters: {
-		queries: [{ key: preferenceSettingsKey, data: MockUserPreferenceSettings }],
-	},
-	args: {
-		parsedMessages: parseMessagesWithMergedTools(
-			MockUnansweredAttachmentMessages,
-		),
-	},
-};
-
 // Expanded, the block shows the answer's steps; the pill stays under the
 // answer text below it.
 export const TurnAttachmentsPillBlockExpanded: Story = {
@@ -487,12 +514,7 @@ export const TurnAttachmentsPillBlockExpanded: Story = {
 	},
 };
 
-// Until the streamed answer persists, a pill here would sit under the last
-// attachment.
 export const TurnAttachmentsPillLiveAnswer: Story = {
-	parameters: {
-		queries: [{ key: preferenceSettingsKey, data: MockUserPreferenceSettings }],
-	},
 	args: {
 		parsedMessages: parseMessagesWithMergedTools(
 			MockUnansweredAttachmentMessages,
@@ -507,7 +529,7 @@ export const TurnAttachmentsPillLiveAnswer: Story = {
 export const PlanAttachmentHidden: Story = {
 	parameters: {
 		queries: [
-			{ key: preferenceSettingsKey, data: MockCollapsedStepsPreferences },
+			{ key: preferenceSettingsKey, data: MockCollapsedShellPreferences },
 			{
 				key: chatFileTextKey("plan-file"),
 				data: "# Plan\n\nShip the attachments panel.",
@@ -681,21 +703,6 @@ export const CitationsBeforeAnswerOpen: Story = {
 		await userEvent.click(
 			within(canvasElement).getByRole("button", { name: "Sources (2)" }),
 		);
-	},
-};
-
-export const CitationsBeforeAnswerWithoutFolding: Story = {
-	...CitationsBeforeAnswer,
-	parameters: {
-		queries: [
-			{
-				key: preferenceSettingsKey,
-				data: {
-					...MockCollapsedStepsPreferences,
-					collapse_assistant_steps: false,
-				},
-			},
-		],
 	},
 };
 

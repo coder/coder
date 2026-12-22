@@ -30,6 +30,13 @@ import (
 	"github.com/coder/quartz"
 )
 
+// WaitForHealthy waits for the querier to apply the asynchronous heartbeat update.
+func WaitForHealthy(t *testing.T, coord agpl.Coordinator) {
+	t.Helper()
+	c := coord.(*pgCoord)
+	require.Eventually(t, c.querier.isHealthy, testutil.WaitShort, testutil.IntervalFast)
+}
+
 // UpdateGoldenFiles indicates golden files should be updated.
 // To update the golden files:
 // make gen/golden-files

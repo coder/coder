@@ -2,6 +2,7 @@ import type * as TypesGen from "#/api/typesGenerated";
 import { getAttachmentHref } from "../../utils/chatAttachments";
 import { asRecord } from "../ChatElements/runtimeTypeUtils";
 import { shouldRenderTool } from "../ChatElements/tools/toolVisibility";
+import { isPendingRowID } from "./chatStore";
 import type {
 	MergedTool,
 	ParsedMessageContent,
@@ -248,6 +249,7 @@ const mergeReadFileMessageGroup = (
 		// Singletons carry mergedFrom too: a prepend can extend the run, and
 		// the row key must not change when it does.
 		mergedFrom: group.map((entry) => entry.message.id),
+		latestCreatedAt: group[group.length - 1].message.created_at,
 		parsed: {
 			markdown: "",
 			reasoning: "",
@@ -263,16 +265,28 @@ const mergeReadFileMessageGroup = (
 	};
 };
 
-// A merged group's row key cannot come from its first member: prepending
-// history into the group changes it. Key off the newest member instead, which
-// pagination never changes for an existing group. The tradeoff: a live turn
-// that keeps appending reads to the tail group changes the key and remounts
-// the row, collapsing its expansion state. No client-side key is stable in
-// both directions; prepend stability wins because scroll preservation
-// depends on it.
-export const getDisplayMessageKey = (entry: ParsedMessageEntry): string => {
+/** Stable identity shared by a queued prompt and its delivered user row. */
+export const queuedPromptKey = (id: number) => `queued-message:${id}`;
+
+/**
+ * Returns the row identity used for rendering and scrolling. Merged groups
+ * use their newest member so prepending history preserves the scroll target,
+ * at the cost of remounting the group when live reads extend it.
+ */
+export const getDisplayMessageKey = (
+	entry: Pick<ParsedMessageEntry, "message" | "mergedFrom">,
+): string => {
 	if (entry.mergedFrom === undefined) {
-		return `message:${entry.message.id}`;
+		const { id, role, queued_message_id } = entry.message;
+		// A pending edit can still carry the original prompt's queue ID.
+		if (
+			role === "user" &&
+			queued_message_id !== undefined &&
+			!isPendingRowID(id)
+		) {
+			return queuedPromptKey(queued_message_id);
+		}
+		return `message:${id}`;
 	}
 	return `read-file-group:through:${entry.mergedFrom[entry.mergedFrom.length - 1]}`;
 };
@@ -371,31 +385,43 @@ export const deriveEvictedFileIds = (
 export type MessageAttachment = {
 	key: string;
 	role: TypesGen.ChatMessageRole;
+	/** The user who posted the message. Absent when it has no author. */
+	createdBy?: string;
 	file: TypesGen.ChatFilePart;
 	href: string;
 };
 
+/** Whether eviction removed the attachment's stored file. An inline file has none. */
+export const isEvictedAttachment = (
+	{ file }: MessageAttachment,
+	evictedFileIds: ReadonlySet<string>,
+): boolean => file.file_id !== undefined && evictedFileIds.has(file.file_id);
+
 const toMessageAttachments = (
-	messageId: number,
+	{
+		id,
+		role,
+		created_by: createdBy,
+	}: Pick<TypesGen.ChatMessage, "id" | "role" | "created_by">,
 	partIndex: number,
-	role: TypesGen.ChatMessageRole,
 	file: TypesGen.ChatFilePart,
 ): MessageAttachment[] => {
 	const href = getAttachmentHref(file);
-	return href ? [{ key: `${messageId}:${partIndex}`, role, file, href }] : [];
+	return href
+		? [{ key: `${id}:${partIndex}`, role, createdBy, file, href }]
+		: [];
 };
 
 /** The message's downloadable files, in part order. */
-export const getMessageFileAttachments = ({
-	id,
-	role,
+const getMessageFileAttachments = ({
 	content = [],
+	...message
 }: TypesGen.ChatMessage): MessageAttachment[] =>
 	content.flatMap((part, partIndex) => {
 		if (part.type !== "file") {
 			return [];
 		}
-		return toMessageAttachments(id, partIndex, role, part);
+		return toMessageAttachments(message, partIndex, part);
 	});
 
 /**
@@ -418,11 +444,6 @@ export const getMessageAttachments = (
 export const getEarlierMessageAttachments = (
 	attachments: readonly TypesGen.ChatAttachment[],
 ): MessageAttachment[] =>
-	attachments.flatMap((attachment) =>
-		toMessageAttachments(
-			attachment.message_id,
-			attachment.part_index,
-			attachment.role,
-			attachment.file,
-		),
+	attachments.flatMap(({ message_id, part_index, file, ...message }) =>
+		toMessageAttachments({ ...message, id: message_id }, part_index, file),
 	);

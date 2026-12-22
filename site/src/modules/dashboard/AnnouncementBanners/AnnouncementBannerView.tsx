@@ -17,7 +17,7 @@ export const AnnouncementBannerView: React.FC<AnnouncementBannerViewProps> = ({
 			data-test-id="service-banner"
 		>
 			<div
-				className="mx-auto font-normal [&_a]:text-inherit [&_a]:underline"
+				className="mx-auto font-normal [&_a]:text-inherit [&_a:visited]:text-inherit [&_a]:underline"
 				style={{ color: readableForegroundColor(backgroundColor) }}
 			>
 				<InlineMarkdown>{message}</InlineMarkdown>
