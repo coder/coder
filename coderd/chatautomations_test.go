@@ -2,6 +2,7 @@ package coderd_test
 
 import (
 	"database/sql"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"testing"
@@ -54,7 +55,7 @@ func TestChatAutomations(t *testing.T) {
 	target := dbgen.Chat(t, db, database.Chat{OrganizationID: org, OwnerID: member.ID, LastModelConfigID: model.ID, Title: "Target"})
 	// A daily schedule in a zone with daylight saving time.
 	mine := dbgen.ChatAutomation(t, db, database.ChatAutomation{
-		OrganizationID: org, OwnerID: member.ID, Enabled: true,
+		OrganizationID: org, OwnerID: member.ID, Enabled: true, Prompt: "Review 100% of changes",
 		TargetChatID:     uuid.NullUUID{UUID: target.ID, Valid: true},
 		ScheduleCron:     sql.NullString{String: "30 9 * * *", Valid: true},
 		ScheduleTimeZone: sql.NullString{String: "America/New_York", Valid: true},
@@ -100,6 +101,52 @@ func TestChatAutomations(t *testing.T) {
 		} {
 			require.Equal(t, want, listIDs(t, asAdmin, owner), "owner %q", owner)
 		}
+	})
+
+	t.Run("ListFiltered", func(t *testing.T) {
+		for _, tc := range []struct {
+			filter codersdk.ChatAutomationsFilter
+			want   uuid.UUID
+		}{
+			{codersdk.ChatAutomationsFilter{Enabled: new(false)}, theirs.ID},
+			{codersdk.ChatAutomationsFilter{Owner: other.Username, Enabled: new(true)}, uuid.Nil},
+			{codersdk.ChatAutomationsFilter{Search: "100% OF", Enabled: new(true)}, mine.ID},
+			{codersdk.ChatAutomationsFilter{Search: mine.Name}, mine.ID},
+			{codersdk.ChatAutomationsFilter{Search: mine.ScheduleCron.String}, uuid.Nil},
+			{codersdk.ChatAutomationsFilter{Search: "09:30 AM America/New_York"}, uuid.Nil},
+			{codersdk.ChatAutomationsFilter{Search: other.Username}, theirs.ID},
+		} {
+			got, err := asAdmin.ChatAutomationsWithFilter(ctx, org, tc.filter)
+			require.NoError(t, err)
+			if tc.want == uuid.Nil {
+				require.Empty(t, got)
+				continue
+			}
+			require.Len(t, got, 1, "filter %+v", tc.filter)
+			require.Equal(t, tc.want, got[0].ID)
+		}
+		got, err := asMember.ChatAutomationsWithFilter(ctx, org, codersdk.ChatAutomationsFilter{Search: theirs.Name})
+		require.NoError(t, err)
+		require.Empty(t, got)
+	})
+
+	t.Run("SearchEventName", func(t *testing.T) {
+		config := dbgen.MCPServerConfig(t, db, database.MCPServerConfig{OrganizationID: otherOrg.ID})
+		event, err := db.InsertChatAutomation(ctx, database.InsertChatAutomationParams{
+			OrganizationID: otherOrg.ID, OwnerID: member.ID, Name: "Review changes", Prompt: "Check the build.",
+			Kind: database.ChatAutomationKindMcpEvent, TargetMode: database.ChatAutomationTargetModeExistingChat,
+		})
+		require.NoError(t, err)
+		_, err = db.InsertChatAutomationMCPSubscription(ctx, database.InsertChatAutomationMCPSubscriptionParams{
+			AutomationID: event.ID, MCPServerConfigID: config.ID, EventName: "pull_request.opened", Arguments: json.RawMessage(`{}`),
+			Delivery: database.ChatAutomationEventDeliveryPoll, State: database.ChatAutomationSubscriptionStateActive,
+			NextPollAt: sql.NullTime{Time: time.Now().Add(time.Hour), Valid: true},
+		})
+		require.NoError(t, err)
+		got, err := asMember.ChatAutomationsWithFilter(ctx, otherOrg.ID, codersdk.ChatAutomationsFilter{Search: "pull_request.opened"})
+		require.NoError(t, err)
+		require.Len(t, got, 1)
+		require.Equal(t, event.ID, got[0].ID)
 	})
 
 	t.Run("Get", func(t *testing.T) {

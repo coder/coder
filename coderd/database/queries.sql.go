@@ -7298,6 +7298,7 @@ WHERE
         WHEN $2::uuid != '00000000-0000-0000-0000-000000000000'::uuid THEN owner_id = $2::uuid
         ELSE true
     END
+    AND ($3::boolean IS NULL OR enabled = $3::boolean)
     -- Authorize Filter clause will be injected below in GetAuthorizedChatAutomationsByOrganizationID
     -- @authorize_filter
 ORDER BY
@@ -7306,13 +7307,14 @@ ORDER BY
 `
 
 type GetChatAutomationsByOrganizationIDParams struct {
-	OrganizationID uuid.UUID `db:"organization_id" json:"organization_id"`
-	OwnerID        uuid.UUID `db:"owner_id" json:"owner_id"`
+	OrganizationID uuid.UUID    `db:"organization_id" json:"organization_id"`
+	OwnerID        uuid.UUID    `db:"owner_id" json:"owner_id"`
+	Enabled        sql.NullBool `db:"enabled" json:"enabled"`
 }
 
 // The all-zero owner_id means every owner.
 func (q *sqlQuerier) GetChatAutomationsByOrganizationID(ctx context.Context, arg GetChatAutomationsByOrganizationIDParams) ([]ChatAutomation, error) {
-	rows, err := q.db.QueryContext(ctx, getChatAutomationsByOrganizationID, arg.OrganizationID, arg.OwnerID)
+	rows, err := q.db.QueryContext(ctx, getChatAutomationsByOrganizationID, arg.OrganizationID, arg.OwnerID, arg.Enabled)
 	if err != nil {
 		return nil, err
 	}

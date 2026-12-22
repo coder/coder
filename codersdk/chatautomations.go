@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"strconv"
 	"time"
 
 	"github.com/google/uuid"
@@ -155,7 +156,23 @@ func (c *ExperimentalClient) CreateChatAutomation(ctx context.Context, organizat
 // organization. owner is "me", a user ID or a username, or empty for every
 // owner.
 func (c *ExperimentalClient) ChatAutomations(ctx context.Context, organizationID uuid.UUID, owner string) ([]ChatAutomation, error) {
-	return requestJSON[[]ChatAutomation](ctx, c.Client, http.MethodGet, chatAutomationsPath(organizationID), http.StatusOK, nil, WithQueryParam("owner", owner))
+	return c.ChatAutomationsWithFilter(ctx, organizationID, ChatAutomationsFilter{Owner: owner})
+}
+
+// ChatAutomationsFilter narrows the automations within an organization.
+type ChatAutomationsFilter struct {
+	Owner   string `json:"owner,omitempty"`
+	Enabled *bool  `json:"enabled,omitempty"`
+	Search  string `json:"q,omitempty"`
+}
+
+// ChatAutomationsWithFilter lists matching automations the caller can read.
+func (c *ExperimentalClient) ChatAutomationsWithFilter(ctx context.Context, organizationID uuid.UUID, filter ChatAutomationsFilter) ([]ChatAutomation, error) {
+	opts := []RequestOption{WithQueryParam("owner", filter.Owner), WithQueryParam("q", filter.Search)}
+	if filter.Enabled != nil {
+		opts = append(opts, WithQueryParam("enabled", strconv.FormatBool(*filter.Enabled)))
+	}
+	return requestJSON[[]ChatAutomation](ctx, c.Client, http.MethodGet, chatAutomationsPath(organizationID), http.StatusOK, nil, opts...)
 }
 
 // ChatAutomation gets a chat automation.

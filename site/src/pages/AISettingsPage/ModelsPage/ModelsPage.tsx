@@ -6,17 +6,13 @@ import {
 } from "#/api/queries/aiProviders";
 import { chatModels } from "#/api/queries/chats";
 import { useFilter } from "#/components/Filter/Filter";
+import { listedOrganizations } from "#/components/Filter/organizationOptions";
 import { modelsFilterOptions } from "#/modules/aiModels/ModelsFilter";
 import { deriveProviderStates } from "#/modules/aiModels/providerStates";
 import { useDashboard } from "#/modules/dashboard/useDashboard";
 import { pageTitle } from "#/utils/page";
 import ModelsPageView from "./ModelsPageView";
-import {
-	listedOrganizations,
-	parseModelsFilter,
-	sortAIModels,
-	sortModels,
-} from "./modelsList";
+import { parseModelsFilter, sortAIModels, sortModels } from "./modelsList";
 import {
 	addModelOrganizationFor,
 	canUseAdminView,
