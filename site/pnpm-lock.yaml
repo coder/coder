@@ -176,7 +176,7 @@ overrides:
 packageExtensionsChecksum: sha256-KJ5S0mcdz92ou1yEBoRPMk7tFYXOsL0VDXlqdmR0uXs=
 
 patchedDependencies:
-  cmdk@1.1.1: e5d5615da0283451dd891b5f51bef24a1a6ba19774d9ea6157a139ed378744f0
+  cmdk@1.1.1: 39c754314b67bafacdb9de132910ae9db54a53831986047518e1cd6a11fbf6da
 
 importers:
 
@@ -262,7 +262,7 @@ importers:
         version: 0.7.1
       cmdk:
         specifier: 1.1.1
-        version: 1.1.1(patch_hash=e5d5615da0283451dd891b5f51bef24a1a6ba19774d9ea6157a139ed378744f0)(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+        version: 1.1.1(patch_hash=39c754314b67bafacdb9de132910ae9db54a53831986047518e1cd6a11fbf6da)(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       cn:
         specifier: 0.5.2
         version: 0.5.2
@@ -10551,7 +10551,7 @@ snapshots:
 
   clsx@2.1.1: {}
 
-  cmdk@1.1.1(patch_hash=e5d5615da0283451dd891b5f51bef24a1a6ba19774d9ea6157a139ed378744f0)(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1):
+  cmdk@1.1.1(patch_hash=39c754314b67bafacdb9de132910ae9db54a53831986047518e1cd6a11fbf6da)(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1):
     dependencies:
       '@radix-ui/react-compose-refs': 1.1.2(@types/react@19.3.0)(react@19.3.1)
       '@radix-ui/react-dialog': 1.1.15(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)

@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { userEvent, within } from "storybook/test";
+import { expect, userEvent, waitFor, within } from "storybook/test";
 import { MockOrganization, MockOrganization2 } from "#/testHelpers/entities";
 import { MultiSelectCombobox } from "./MultiSelectCombobox";
 
@@ -34,6 +34,50 @@ export const OpenCombobox: Story = {
 		await userEvent.click(canvas.getByPlaceholderText("Select organization"));
 		await canvas.findByRole("option", { name: "My Organization" });
 		await canvas.findByRole("option", { name: "My Organization 2" });
+	},
+};
+
+export const OpensNearBottomOfViewport: Story = {
+	args: {
+		options: Array.from({ length: 8 }, (_, index) => ({
+			label: `Option ${index}`,
+			value: `option-${index}`,
+		})),
+	},
+	decorators: [
+		(Story) => (
+			<div className="py-[100vh]">
+				<Story />
+			</div>
+		),
+	],
+	play: async ({ canvas }) => {
+		const input = canvas.getByPlaceholderText("Select organization");
+		input.scrollIntoView({ block: "end" });
+		await userEvent.click(input);
+		const list = await canvas.findByRole("listbox");
+		await waitFor(() =>
+			expect(list.getBoundingClientRect().bottom).toBeLessThanOrEqual(
+				window.innerHeight,
+			),
+		);
+	},
+};
+
+export const KeepsScrollPositionAfterPicking: Story = {
+	args: {
+		options: Array.from({ length: 30 }, (_, index) => ({
+			label: `Option ${index}`,
+			value: `option-${index}`,
+		})),
+	},
+	play: async ({ canvas }) => {
+		await userEvent.click(canvas.getByPlaceholderText("Select organization"));
+		const list = await canvas.findByRole("listbox");
+		list.scrollTop = 300;
+		await userEvent.click(canvas.getByRole("option", { name: "Option 15" }));
+		await canvas.findByRole("button", { name: "Remove Option 15" });
+		expect(list.scrollTop).toBe(300);
 	},
 };
 
