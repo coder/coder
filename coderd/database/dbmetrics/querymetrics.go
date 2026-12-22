@@ -4648,14 +4648,6 @@ func (m queryMetricsStore) HasTemplateVersionsUsingCachedModuleFileInOrg(ctx con
 	return r0, r1
 }
 
-func (m queryMetricsStore) HasUnnumberedMCPServerProducerEvents(ctx context.Context, maxID int64) (bool, error) {
-	start := time.Now()
-	r0, r1 := m.s.HasUnnumberedMCPServerProducerEvents(ctx, maxID)
-	m.queryLatencies.WithLabelValues("HasUnnumberedMCPServerProducerEvents").Observe(time.Since(start).Seconds())
-	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "HasUnnumberedMCPServerProducerEvents").Inc()
-	return r0, r1
-}
-
 func (m queryMetricsStore) HydrateAgentChatsContext(ctx context.Context, arg database.HydrateAgentChatsContextParams) ([]uuid.UUID, error) {
 	start := time.Now()
 	r0, r1 := m.s.HydrateAgentChatsContext(ctx, arg)
@@ -5728,14 +5720,6 @@ func (m queryMetricsStore) LockChatByID(ctx context.Context, id uuid.UUID) (uuid
 	return r0, r1
 }
 
-func (m queryMetricsStore) LockMCPServerProducerEventCounter(ctx context.Context) (int64, error) {
-	start := time.Now()
-	r0, r1 := m.s.LockMCPServerProducerEventCounter(ctx)
-	m.queryLatencies.WithLabelValues("LockMCPServerProducerEventCounter").Observe(time.Since(start).Seconds())
-	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "LockMCPServerProducerEventCounter").Inc()
-	return r0, r1
-}
-
 func (m queryMetricsStore) LockOrganizationMembersByUserIDsForShare(ctx context.Context, arg database.LockOrganizationMembersByUserIDsForShareParams) ([]uuid.UUID, error) {
 	start := time.Now()
 	r0, r1 := m.s.LockOrganizationMembersByUserIDsForShare(ctx, arg)
@@ -6045,6 +6029,14 @@ func (m queryMetricsStore) TryAcquireLock(ctx context.Context, pgTryAdvisoryXact
 	r0, r1 := m.s.TryAcquireLock(ctx, pgTryAdvisoryXactLock)
 	m.queryLatencies.WithLabelValues("TryAcquireLock").Observe(time.Since(start).Seconds())
 	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "TryAcquireLock").Inc()
+	return r0, r1
+}
+
+func (m queryMetricsStore) TryLockMCPServerProducerEventCounter(ctx context.Context) (bool, error) {
+	start := time.Now()
+	r0, r1 := m.s.TryLockMCPServerProducerEventCounter(ctx)
+	m.queryLatencies.WithLabelValues("TryLockMCPServerProducerEventCounter").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "TryLockMCPServerProducerEventCounter").Inc()
 	return r0, r1
 }
 

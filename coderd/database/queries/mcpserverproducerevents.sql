@@ -32,42 +32,32 @@ WHERE NOT (
 );
 
 -- name: GetMCPServerProducerEventsHead :one
--- last_seq is the last number given to an event. max_unnumbered_id is the
--- highest id of a committed event that has no number yet, or 0 when none has.
--- When it is 0, every committed event is at or before last_seq, so last_seq is
--- a cursor for "now".
+-- last_seq is the last number given to an event. pending reports whether a
+-- committed event has no number yet. When none has, every committed event is
+-- at or before last_seq, so last_seq is a cursor for "now".
 SELECT
     counter.last_seq,
-    COALESCE((
-        SELECT MAX(id) FROM mcp_server_producer_events WHERE seq IS NULL
-    ), 0)::bigint AS max_unnumbered_id
+    EXISTS (
+        SELECT 1 FROM mcp_server_producer_events WHERE seq IS NULL
+    )::boolean AS pending
 FROM
     mcp_server_producer_event_counter AS counter;
 
--- name: HasUnnumberedMCPServerProducerEvents :one
--- Reports whether a committed event with an id at or below max_id has no
--- number yet. Run after LockMCPServerProducerEventCounter in a READ COMMITTED
--- transaction, it sees what the previous holders of the lock numbered.
+-- name: TryLockMCPServerProducerEventCounter :one
+-- Makes numbering transactions run one at a time. Returns false without
+-- waiting when another transaction holds the lock, so readers never queue for
+-- it. It must be a statement of its own, before NumberMCPServerProducerEvents
+-- in a READ COMMITTED transaction: the next statement then takes its snapshot
+-- after the lock and sees what the previous holder numbered.
 SELECT EXISTS (
     SELECT 1
-    FROM mcp_server_producer_events
-    WHERE seq IS NULL AND id <= @max_id::bigint
-)::boolean AS unnumbered;
-
--- name: LockMCPServerProducerEventCounter :one
--- Makes numbering transactions run one at a time. It must be a statement of
--- its own, before NumberMCPServerProducerEvents in a READ COMMITTED
--- transaction: the next statement then takes its snapshot after the wait for
--- the lock and sees what the previous holder numbered.
-SELECT
-    last_seq
-FROM
-    mcp_server_producer_event_counter
-FOR UPDATE;
+    FROM mcp_server_producer_event_counter
+    FOR UPDATE SKIP LOCKED
+)::boolean AS locked;
 
 -- name: NumberMCPServerProducerEvents :one
 -- Numbers up to limit_count committed events that have no number yet, in id
--- order. The caller holds LockMCPServerProducerEventCounter. An event of a
+-- order. The caller holds TryLockMCPServerProducerEventCounter. An event of a
 -- transaction that is still open is not visible here: it gets a later number
 -- once it commits. SKIP LOCKED leaves out rows that the retention purge is
 -- deleting, so the two never wait for each other in a cycle.

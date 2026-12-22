@@ -864,10 +864,9 @@ type sqlcQuerier interface {
 	GetMCPServerProducerChatEventsAfter(ctx context.Context, arg GetMCPServerProducerChatEventsAfterParams) ([]GetMCPServerProducerChatEventsAfterRow, error)
 	// Numbered events after the cursor, in delivery order.
 	GetMCPServerProducerEventsAfter(ctx context.Context, arg GetMCPServerProducerEventsAfterParams) ([]MCPServerProducerEvent, error)
-	// last_seq is the last number given to an event. max_unnumbered_id is the
-	// highest id of a committed event that has no number yet, or 0 when none has.
-	// When it is 0, every committed event is at or before last_seq, so last_seq is
-	// a cursor for "now".
+	// last_seq is the last number given to an event. pending reports whether a
+	// committed event has no number yet. When none has, every committed event is
+	// at or before last_seq, so last_seq is a cursor for "now".
 	GetMCPServerProducerEventsHead(ctx context.Context) (GetMCPServerProducerEventsHeadRow, error)
 	// The rows of GetMCPServerProducerEventsAfter whose workspace the caller can
 	// read, after the optional filters: resource_id (the nil UUID matches every
@@ -1361,10 +1360,6 @@ type sqlcQuerier interface {
 	// module-file downloads so a daemon cannot read another organization's cached
 	// Terraform module source.
 	HasTemplateVersionsUsingCachedModuleFileInOrg(ctx context.Context, arg HasTemplateVersionsUsingCachedModuleFileInOrgParams) (bool, error)
-	// Reports whether a committed event with an id at or below max_id has no
-	// number yet. Run after LockMCPServerProducerEventCounter in a READ COMMITTED
-	// transaction, it sees what the previous holders of the lock numbered.
-	HasUnnumberedMCPServerProducerEvents(ctx context.Context, maxID int64) (bool, error)
 	// Stamps the pinned hash and error on every not-yet-hydrated chat for
 	// an agent (context_aggregate_hash IS NULL) and copies the agent's
 	// current context resources onto those chats in the same statement, so
@@ -1677,11 +1672,6 @@ type sqlcQuerier interface {
 	// allocate a new snapshot version in one round trip.
 	LockChatAndBumpSnapshotVersion(ctx context.Context, id uuid.UUID) (Chat, error)
 	LockChatByID(ctx context.Context, id uuid.UUID) (uuid.UUID, error)
-	// Makes numbering transactions run one at a time. It must be a statement of
-	// its own, before NumberMCPServerProducerEvents in a READ COMMITTED
-	// transaction: the next statement then takes its snapshot after the wait for
-	// the lock and sees what the previous holder numbered.
-	LockMCPServerProducerEventCounter(ctx context.Context) (int64, error)
 	// Locks the listed users' membership rows with FOR KEY SHARE for the rest of
 	// the current transaction. FOR KEY SHARE conflicts with DELETE, so a member
 	// cannot be removed until the transaction ends, and a removal committed
@@ -1711,7 +1701,7 @@ type sqlcQuerier interface {
 	// update matches zero rows and returns sql.ErrNoRows.
 	MarkMCPServerUserTokenRefreshFailure(ctx context.Context, arg MarkMCPServerUserTokenRefreshFailureParams) (MCPServerUserToken, error)
 	// Numbers up to limit_count committed events that have no number yet, in id
-	// order. The caller holds LockMCPServerProducerEventCounter. An event of a
+	// order. The caller holds TryLockMCPServerProducerEventCounter. An event of a
 	// transaction that is still open is not visible here: it gets a later number
 	// once it commits. SKIP LOCKED leaves out rows that the retention purge is
 	// deleting, so the two never wait for each other in a cycle.
@@ -1835,6 +1825,12 @@ type sqlcQuerier interface {
 	// This must be called from within a transaction. The lock will be automatically
 	// released when the transaction ends.
 	TryAcquireLock(ctx context.Context, pgTryAdvisoryXactLock int64) (bool, error)
+	// Makes numbering transactions run one at a time. Returns false without
+	// waiting when another transaction holds the lock, so readers never queue for
+	// it. It must be a statement of its own, before NumberMCPServerProducerEvents
+	// in a READ COMMITTED transaction: the next statement then takes its snapshot
+	// after the lock and sees what the previous holder numbered.
+	TryLockMCPServerProducerEventCounter(ctx context.Context) (bool, error)
 	UnarchiveChatByID(ctx context.Context, id uuid.UUID) ([]Chat, error)
 	// This will always work regardless of the current state of the template version.
 	UnarchiveTemplateVersion(ctx context.Context, arg UnarchiveTemplateVersionParams) error

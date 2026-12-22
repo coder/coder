@@ -227,9 +227,11 @@ type EventPage struct {
 // EventSource reads produced events visible to the caller of the request
 // whose context it receives.
 type EventSource interface {
-	// Head returns the cursor for now: every event that committed before
-	// the call is at or before it, and so is every cursor that the source
-	// returned before.
+	// Head returns the cursor for now. Every event at or before it is visible
+	// to a later Read, and every other event will be after it, so moving a
+	// cursor to the head skips no event. An event that committed just before
+	// the call can be after it. Every cursor that the source returned before
+	// is at or before it.
 	Head(ctx context.Context) (EventCursor, error)
 	// Read returns events after p.After that the caller may read.
 	Read(ctx context.Context, p EventReadParams) (EventPage, error)

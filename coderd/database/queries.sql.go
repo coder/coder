@@ -24390,26 +24390,25 @@ func (q *sqlQuerier) GetMCPServerProducerEventsAfter(ctx context.Context, arg Ge
 const getMCPServerProducerEventsHead = `-- name: GetMCPServerProducerEventsHead :one
 SELECT
     counter.last_seq,
-    COALESCE((
-        SELECT MAX(id) FROM mcp_server_producer_events WHERE seq IS NULL
-    ), 0)::bigint AS max_unnumbered_id
+    EXISTS (
+        SELECT 1 FROM mcp_server_producer_events WHERE seq IS NULL
+    )::boolean AS pending
 FROM
     mcp_server_producer_event_counter AS counter
 `
 
 type GetMCPServerProducerEventsHeadRow struct {
-	LastSeq         int64 `db:"last_seq" json:"last_seq"`
-	MaxUnnumberedID int64 `db:"max_unnumbered_id" json:"max_unnumbered_id"`
+	LastSeq int64 `db:"last_seq" json:"last_seq"`
+	Pending bool  `db:"pending" json:"pending"`
 }
 
-// last_seq is the last number given to an event. max_unnumbered_id is the
-// highest id of a committed event that has no number yet, or 0 when none has.
-// When it is 0, every committed event is at or before last_seq, so last_seq is
-// a cursor for "now".
+// last_seq is the last number given to an event. pending reports whether a
+// committed event has no number yet. When none has, every committed event is
+// at or before last_seq, so last_seq is a cursor for "now".
 func (q *sqlQuerier) GetMCPServerProducerEventsHead(ctx context.Context) (GetMCPServerProducerEventsHeadRow, error) {
 	row := q.db.QueryRowContext(ctx, getMCPServerProducerEventsHead)
 	var i GetMCPServerProducerEventsHeadRow
-	err := row.Scan(&i.LastSeq, &i.MaxUnnumberedID)
+	err := row.Scan(&i.LastSeq, &i.Pending)
 	return i, err
 }
 
@@ -24505,24 +24504,6 @@ func (q *sqlQuerier) GetMCPServerProducerWorkspaceEventsAfter(ctx context.Contex
 	return items, nil
 }
 
-const hasUnnumberedMCPServerProducerEvents = `-- name: HasUnnumberedMCPServerProducerEvents :one
-SELECT EXISTS (
-    SELECT 1
-    FROM mcp_server_producer_events
-    WHERE seq IS NULL AND id <= $1::bigint
-)::boolean AS unnumbered
-`
-
-// Reports whether a committed event with an id at or below max_id has no
-// number yet. Run after LockMCPServerProducerEventCounter in a READ COMMITTED
-// transaction, it sees what the previous holders of the lock numbered.
-func (q *sqlQuerier) HasUnnumberedMCPServerProducerEvents(ctx context.Context, maxID int64) (bool, error) {
-	row := q.db.QueryRowContext(ctx, hasUnnumberedMCPServerProducerEvents, maxID)
-	var unnumbered bool
-	err := row.Scan(&unnumbered)
-	return unnumbered, err
-}
-
 const insertMCPServerProducerEvent = `-- name: InsertMCPServerProducerEvent :exec
 INSERT INTO mcp_server_producer_events (
     event_type,
@@ -24578,25 +24559,6 @@ func (q *sqlQuerier) InsertMCPServerProducerEvent(ctx context.Context, arg Inser
 	return err
 }
 
-const lockMCPServerProducerEventCounter = `-- name: LockMCPServerProducerEventCounter :one
-SELECT
-    last_seq
-FROM
-    mcp_server_producer_event_counter
-FOR UPDATE
-`
-
-// Makes numbering transactions run one at a time. It must be a statement of
-// its own, before NumberMCPServerProducerEvents in a READ COMMITTED
-// transaction: the next statement then takes its snapshot after the wait for
-// the lock and sees what the previous holder numbered.
-func (q *sqlQuerier) LockMCPServerProducerEventCounter(ctx context.Context) (int64, error) {
-	row := q.db.QueryRowContext(ctx, lockMCPServerProducerEventCounter)
-	var last_seq int64
-	err := row.Scan(&last_seq)
-	return last_seq, err
-}
-
 const numberMCPServerProducerEvents = `-- name: NumberMCPServerProducerEvents :one
 WITH pending AS (
     SELECT
@@ -24628,7 +24590,7 @@ type NumberMCPServerProducerEventsRow struct {
 }
 
 // Numbers up to limit_count committed events that have no number yet, in id
-// order. The caller holds LockMCPServerProducerEventCounter. An event of a
+// order. The caller holds TryLockMCPServerProducerEventCounter. An event of a
 // transaction that is still open is not visible here: it gets a later number
 // once it commits. SKIP LOCKED leaves out rows that the retention purge is
 // deleting, so the two never wait for each other in a cycle.
@@ -24637,6 +24599,26 @@ func (q *sqlQuerier) NumberMCPServerProducerEvents(ctx context.Context, limitCou
 	var i NumberMCPServerProducerEventsRow
 	err := row.Scan(&i.LastSeq, &i.Numbered)
 	return i, err
+}
+
+const tryLockMCPServerProducerEventCounter = `-- name: TryLockMCPServerProducerEventCounter :one
+SELECT EXISTS (
+    SELECT 1
+    FROM mcp_server_producer_event_counter
+    FOR UPDATE SKIP LOCKED
+)::boolean AS locked
+`
+
+// Makes numbering transactions run one at a time. Returns false without
+// waiting when another transaction holds the lock, so readers never queue for
+// it. It must be a statement of its own, before NumberMCPServerProducerEvents
+// in a READ COMMITTED transaction: the next statement then takes its snapshot
+// after the lock and sees what the previous holder numbered.
+func (q *sqlQuerier) TryLockMCPServerProducerEventCounter(ctx context.Context) (bool, error) {
+	row := q.db.QueryRowContext(ctx, tryLockMCPServerProducerEventCounter)
+	var locked bool
+	err := row.Scan(&locked)
+	return locked, err
 }
 
 const acquireNotificationMessages = `-- name: AcquireNotificationMessages :many

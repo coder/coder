@@ -8830,21 +8830,6 @@ func (mr *MockStoreMockRecorder) HasTemplateVersionsUsingCachedModuleFileInOrg(c
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "HasTemplateVersionsUsingCachedModuleFileInOrg", reflect.TypeOf((*MockStore)(nil).HasTemplateVersionsUsingCachedModuleFileInOrg), ctx, arg)
 }
 
-// HasUnnumberedMCPServerProducerEvents mocks base method.
-func (m *MockStore) HasUnnumberedMCPServerProducerEvents(ctx context.Context, maxID int64) (bool, error) {
-	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "HasUnnumberedMCPServerProducerEvents", ctx, maxID)
-	ret0, _ := ret[0].(bool)
-	ret1, _ := ret[1].(error)
-	return ret0, ret1
-}
-
-// HasUnnumberedMCPServerProducerEvents indicates an expected call of HasUnnumberedMCPServerProducerEvents.
-func (mr *MockStoreMockRecorder) HasUnnumberedMCPServerProducerEvents(ctx, maxID any) *gomock.Call {
-	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "HasUnnumberedMCPServerProducerEvents", reflect.TypeOf((*MockStore)(nil).HasUnnumberedMCPServerProducerEvents), ctx, maxID)
-}
-
 // HydrateAgentChatsContext mocks base method.
 func (m *MockStore) HydrateAgentChatsContext(ctx context.Context, arg database.HydrateAgentChatsContextParams) ([]uuid.UUID, error) {
 	m.ctrl.T.Helper()
@@ -10939,21 +10924,6 @@ func (mr *MockStoreMockRecorder) LockChatByID(ctx, id any) *gomock.Call {
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "LockChatByID", reflect.TypeOf((*MockStore)(nil).LockChatByID), ctx, id)
 }
 
-// LockMCPServerProducerEventCounter mocks base method.
-func (m *MockStore) LockMCPServerProducerEventCounter(ctx context.Context) (int64, error) {
-	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "LockMCPServerProducerEventCounter", ctx)
-	ret0, _ := ret[0].(int64)
-	ret1, _ := ret[1].(error)
-	return ret0, ret1
-}
-
-// LockMCPServerProducerEventCounter indicates an expected call of LockMCPServerProducerEventCounter.
-func (mr *MockStoreMockRecorder) LockMCPServerProducerEventCounter(ctx any) *gomock.Call {
-	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "LockMCPServerProducerEventCounter", reflect.TypeOf((*MockStore)(nil).LockMCPServerProducerEventCounter), ctx)
-}
-
 // LockOrganizationMembersByUserIDsForShare mocks base method.
 func (m *MockStore) LockOrganizationMembersByUserIDsForShare(ctx context.Context, arg database.LockOrganizationMembersByUserIDsForShareParams) ([]uuid.UUID, error) {
 	m.ctrl.T.Helper()
@@ -11549,6 +11519,21 @@ func (m *MockStore) TryAcquireLock(ctx context.Context, pgTryAdvisoryXactLock in
 func (mr *MockStoreMockRecorder) TryAcquireLock(ctx, pgTryAdvisoryXactLock any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "TryAcquireLock", reflect.TypeOf((*MockStore)(nil).TryAcquireLock), ctx, pgTryAdvisoryXactLock)
+}
+
+// TryLockMCPServerProducerEventCounter mocks base method.
+func (m *MockStore) TryLockMCPServerProducerEventCounter(ctx context.Context) (bool, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "TryLockMCPServerProducerEventCounter", ctx)
+	ret0, _ := ret[0].(bool)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// TryLockMCPServerProducerEventCounter indicates an expected call of TryLockMCPServerProducerEventCounter.
+func (mr *MockStoreMockRecorder) TryLockMCPServerProducerEventCounter(ctx any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "TryLockMCPServerProducerEventCounter", reflect.TypeOf((*MockStore)(nil).TryLockMCPServerProducerEventCounter), ctx)
 }
 
 // UnarchiveChatByID mocks base method.
