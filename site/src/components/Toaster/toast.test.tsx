@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Dialog, DialogContent, DialogTitle } from "#/components/Dialog/Dialog";
@@ -135,6 +135,41 @@ describe("toast", () => {
 		await waitFor(() => expect(onDismiss).toHaveBeenCalledOnce());
 		expect(onOpenChange).not.toHaveBeenCalled();
 	});
+
+	it.each([
+		{ content: "cannot scroll", scrollTop: 0, reachesDocument: true },
+		{
+			content: "is scrolled to the end",
+			scrollTop: 100,
+			reachesDocument: true,
+		},
+		{ content: "can still scroll", scrollTop: 50, reachesDocument: false },
+	])(
+		"passes a wheel on to the page when the toast content $content: $reachesDocument",
+		async ({ scrollTop, reachesDocument }) => {
+			toast.error("Cannot add the same user to a group twice!");
+			const title = await screen.findByText(
+				"Cannot add the same user to a group twice!",
+			);
+			const content = title.closest("[data-content]");
+			if (!(content instanceof HTMLElement)) {
+				throw new Error("toast content not found");
+			}
+			// jsdom has no layout, so give the content a scrollable box.
+			Object.defineProperties(content, {
+				clientHeight: { value: scrollTop === 0 ? 200 : 100 },
+				scrollHeight: { value: 200 },
+			});
+			content.scrollTop = scrollTop;
+			const documentWheel = vi.fn();
+			document.addEventListener("wheel", documentWheel);
+
+			fireEvent.wheel(title, { deltaY: 40 });
+			document.removeEventListener("wheel", documentWheel);
+
+			expect(documentWheel).toHaveBeenCalledTimes(reachesDocument ? 1 : 0);
+		},
+	);
 
 	it("still auto-dismisses success toasts", async () => {
 		toast.success("Member added.");

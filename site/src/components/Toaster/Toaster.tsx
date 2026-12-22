@@ -7,6 +7,7 @@ import {
 	XIcon,
 } from "lucide-react";
 import type { Dialog as DialogPrimitive } from "radix-ui";
+import { useRef } from "react";
 import {
 	Toaster as Sonner,
 	type ToasterProps as SonnerProps,
@@ -43,15 +44,51 @@ export const ignoreToastPointerDown =
 		}
 	};
 
+/**
+ * Whether the toast content under `target` can still scroll by `deltaY`.
+ * Positive values scroll down.
+ */
+const canScrollToastContent = (target: EventTarget, deltaY: number) => {
+	if (!(target instanceof Element)) {
+		return false;
+	}
+	const content = target.closest("[data-content]");
+	if (!content || deltaY === 0) {
+		return false;
+	}
+	return deltaY < 0
+		? content.scrollTop > 0
+		: content.scrollTop + content.clientHeight < content.scrollHeight;
+};
+
 export const Toaster = ({ ...props }: SonnerProps) => {
 	const { toasts } = useSonner();
+	const touchY = useRef<number | null>(null);
 	return (
-		// Modal dialogs block wheel and touch scrolling at the document, so stop
-		// those events here to keep a toast taller than the viewport scrollable.
+		// Modal dialogs cancel wheel and touch scrolling at the document. Stop
+		// those events here only while a tall toast's content can still scroll,
+		// so the page behind the modal stays locked.
 		<div
 			className="contents"
-			onWheel={(event) => event.stopPropagation()}
-			onTouchMove={(event) => event.stopPropagation()}
+			onWheel={(event) => {
+				if (canScrollToastContent(event.target, event.deltaY)) {
+					event.stopPropagation();
+				}
+			}}
+			onTouchStart={(event) => {
+				touchY.current = event.touches[0]?.clientY ?? null;
+			}}
+			onTouchMove={(event) => {
+				const y = event.touches[0]?.clientY;
+				if (touchY.current === null || y === undefined) {
+					return;
+				}
+				const deltaY = touchY.current - y;
+				touchY.current = y;
+				if (canScrollToastContent(event.target, deltaY)) {
+					event.stopPropagation();
+				}
+			}}
 		>
 			<Sonner
 				// Without toasts, an unnamed section stays a live region and exposes
@@ -92,14 +129,19 @@ export const Toaster = ({ ...props }: SonnerProps) => {
 						toast: cn(
 							"bg-surface-secondary text-content-secondary border text-sm p-3 pr-12",
 							"shadow-sm rounded-md grid grid-cols-[auto_1fr] w-96 gap-2",
-							// A toast taller than a zoomed-in viewport scrolls instead of being
-							// clipped, and stays usable while a modal blocks pointer events.
-							// Sonner offsets toasts 24px from the edges, or 16px below 600px.
+							// A toast taller than a zoomed-in viewport stays on screen, and
+							// stays usable while a modal blocks pointer events. Sonner offsets
+							// toasts 24px from the edges, or 16px below 600px. Only the content
+							// scrolls: clipping the toast itself would hide Sonner's hover
+							// bridge between expanded toasts.
 							"max-h-[calc(100dvh-3rem)] max-[600px]:max-h-[calc(100dvh-2rem)]",
-							"overflow-y-auto pointer-events-auto",
+							"grid-rows-[minmax(0,1fr)] pointer-events-auto",
 							"data-[expanded=false]:data-[front=false]:overflow-hidden",
 							"[&[data-expanded=false][data-front=false]>*]:opacity-0",
 						),
+						// As its own scroll container, the content also pans on touch
+						// despite Sonner's touch-action: none on the toast.
+						content: "min-h-0 overflow-y-auto overscroll-y-contain",
 						title: "text-content-primary",
 						description: "mt-1",
 						icon: "pt-1 [&_svg]:size-icon-sm flex flex-col",
