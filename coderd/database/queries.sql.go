@@ -7586,6 +7586,87 @@ func (q *sqlQuerier) UpdateChatAutomationLastRun(ctx context.Context, arg Update
 	return result.RowsAffected()
 }
 
+const updateChatAutomationSettings = `-- name: UpdateChatAutomationSettings :one
+UPDATE chat_automations
+SET
+    name = $1::text,
+    prompt = $2::text,
+    target_mode = CASE WHEN $3::boolean THEN $4::chat_automation_target_mode ELSE target_mode END,
+    target_chat_id = CASE WHEN $3::boolean THEN $5::uuid ELSE target_chat_id END,
+    new_chat_model_config_id = CASE WHEN $3::boolean THEN $6::uuid ELSE new_chat_model_config_id END,
+    project_id = CASE WHEN $3::boolean THEN $7::uuid ELSE project_id END,
+    schedule_cron = $8::text,
+    schedule_time_zone = $9::text,
+    schedule_next_run_at = CASE
+        WHEN schedule_cron IS DISTINCT FROM $8::text
+            OR schedule_time_zone IS DISTINCT FROM $9::text
+        THEN $10::timestamptz
+        ELSE schedule_next_run_at END,
+    updated_at = $11::timestamptz
+WHERE id = $12::uuid
+RETURNING id, organization_id, owner_id, name, created_by_chat_id, kind, enabled, prompt, target_mode, target_chat_id, new_chat_model_config_id, project_id, schedule_cron, schedule_time_zone, schedule_next_run_at, last_run_at, last_run_outcome, last_run_reason, last_run_chat_id, created_at, updated_at, last_run_unaccepted_count
+`
+
+type UpdateChatAutomationSettingsParams struct {
+	Name                 string                   `db:"name" json:"name"`
+	Prompt               string                   `db:"prompt" json:"prompt"`
+	ReplaceTarget        bool                     `db:"replace_target" json:"replace_target"`
+	TargetMode           ChatAutomationTargetMode `db:"target_mode" json:"target_mode"`
+	TargetChatID         uuid.NullUUID            `db:"target_chat_id" json:"target_chat_id"`
+	NewChatModelConfigID uuid.NullUUID            `db:"new_chat_model_config_id" json:"new_chat_model_config_id"`
+	ProjectID            uuid.NullUUID            `db:"project_id" json:"project_id"`
+	ScheduleCron         sql.NullString           `db:"schedule_cron" json:"schedule_cron"`
+	ScheduleTimeZone     sql.NullString           `db:"schedule_time_zone" json:"schedule_time_zone"`
+	ScheduleNextRunAt    sql.NullTime             `db:"schedule_next_run_at" json:"schedule_next_run_at"`
+	UpdatedAt            time.Time                `db:"updated_at" json:"updated_at"`
+	ID                   uuid.UUID                `db:"id" json:"id"`
+}
+
+// Replace the target as a unit. Editing unrelated fields must not restore a
+// deleted target or overwrite a next run advanced by the scheduler.
+func (q *sqlQuerier) UpdateChatAutomationSettings(ctx context.Context, arg UpdateChatAutomationSettingsParams) (ChatAutomation, error) {
+	row := q.db.QueryRowContext(ctx, updateChatAutomationSettings,
+		arg.Name,
+		arg.Prompt,
+		arg.ReplaceTarget,
+		arg.TargetMode,
+		arg.TargetChatID,
+		arg.NewChatModelConfigID,
+		arg.ProjectID,
+		arg.ScheduleCron,
+		arg.ScheduleTimeZone,
+		arg.ScheduleNextRunAt,
+		arg.UpdatedAt,
+		arg.ID,
+	)
+	var i ChatAutomation
+	err := row.Scan(
+		&i.ID,
+		&i.OrganizationID,
+		&i.OwnerID,
+		&i.Name,
+		&i.CreatedByChatID,
+		&i.Kind,
+		&i.Enabled,
+		&i.Prompt,
+		&i.TargetMode,
+		&i.TargetChatID,
+		&i.NewChatModelConfigID,
+		&i.ProjectID,
+		&i.ScheduleCron,
+		&i.ScheduleTimeZone,
+		&i.ScheduleNextRunAt,
+		&i.LastRunAt,
+		&i.LastRunOutcome,
+		&i.LastRunReason,
+		&i.LastRunChatID,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.LastRunUnacceptedCount,
+	)
+	return i, err
+}
+
 const claimDueChatAutomationWebhookRenewals = `-- name: ClaimDueChatAutomationWebhookRenewals :many
 WITH due AS (
     SELECT s.automation_id

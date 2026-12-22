@@ -1867,6 +1867,9 @@ type sqlcQuerier interface {
 	// delivery passes its lease, and updates nothing once the subscription no
 	// longer holds it.
 	UpdateChatAutomationMCPCursor(ctx context.Context, arg UpdateChatAutomationMCPCursorParams) (int64, error)
+	// Replace the target as a unit. Editing unrelated fields must not restore a
+	// deleted target or overwrite a next run advanced by the scheduler.
+	UpdateChatAutomationSettings(ctx context.Context, arg UpdateChatAutomationSettingsParams) (ChatAutomation, error)
 	// Stores what an events/subscribe call returned and activates the
 	// subscription, unless renew_at moved off @lease during the call, as a reset
 	// or a re-enable does. A NULL cursor keeps the stored one.

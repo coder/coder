@@ -6152,6 +6152,14 @@ func (m queryMetricsStore) UpdateChatAutomationMCPCursor(ctx context.Context, ar
 	return r0, r1
 }
 
+func (m queryMetricsStore) UpdateChatAutomationSettings(ctx context.Context, arg database.UpdateChatAutomationSettingsParams) (database.ChatAutomation, error) {
+	start := time.Now()
+	r0, r1 := m.s.UpdateChatAutomationSettings(ctx, arg)
+	m.queryLatencies.WithLabelValues("UpdateChatAutomationSettings").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "UpdateChatAutomationSettings").Inc()
+	return r0, r1
+}
+
 func (m queryMetricsStore) UpdateChatAutomationWebhookGrant(ctx context.Context, arg database.UpdateChatAutomationWebhookGrantParams) (int64, error) {
 	start := time.Now()
 	r0, r1 := m.s.UpdateChatAutomationWebhookGrant(ctx, arg)

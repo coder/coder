@@ -12145,11 +12145,20 @@ export interface UpdateChatAutoArchiveDaysRequest {
 
 // From codersdk/chatautomations.go
 /**
- * UpdateChatAutomationRequest turns an automation on or off. Turning it on
- * resumes with the next occurrence; missed occurrences do not run.
+ * UpdateChatAutomationRequest changes only the supplied fields. Only the
+ * owner may edit settings other than Enabled. Supplying TargetMode replaces
+ * the entire target, including clearing an omitted project.
  */
 export interface UpdateChatAutomationRequest {
-	readonly enabled: boolean;
+	readonly enabled?: boolean;
+	readonly name?: string;
+	readonly prompt?: string;
+	readonly schedule_cron?: string;
+	readonly schedule_time_zone?: string;
+	readonly target_mode?: ChatAutomationTargetMode;
+	readonly target_chat_id?: string;
+	readonly new_chat_model_config_id?: string;
+	readonly project_id?: string;
 }
 
 // From codersdk/chats.go

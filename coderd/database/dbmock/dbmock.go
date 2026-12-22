@@ -11739,6 +11739,21 @@ func (mr *MockStoreMockRecorder) UpdateChatAutomationMCPCursor(ctx, arg any) *go
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpdateChatAutomationMCPCursor", reflect.TypeOf((*MockStore)(nil).UpdateChatAutomationMCPCursor), ctx, arg)
 }
 
+// UpdateChatAutomationSettings mocks base method.
+func (m *MockStore) UpdateChatAutomationSettings(ctx context.Context, arg database.UpdateChatAutomationSettingsParams) (database.ChatAutomation, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "UpdateChatAutomationSettings", ctx, arg)
+	ret0, _ := ret[0].(database.ChatAutomation)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// UpdateChatAutomationSettings indicates an expected call of UpdateChatAutomationSettings.
+func (mr *MockStoreMockRecorder) UpdateChatAutomationSettings(ctx, arg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpdateChatAutomationSettings", reflect.TypeOf((*MockStore)(nil).UpdateChatAutomationSettings), ctx, arg)
+}
+
 // UpdateChatAutomationWebhookGrant mocks base method.
 func (m *MockStore) UpdateChatAutomationWebhookGrant(ctx context.Context, arg database.UpdateChatAutomationWebhookGrantParams) (int64, error) {
 	m.ctrl.T.Helper()

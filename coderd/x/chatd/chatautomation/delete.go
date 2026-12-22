@@ -33,6 +33,10 @@ func LockID(id uuid.UUID) int64 {
 // cycle with a run, which locks the chat first. After the commit it passes a
 // webhook subscription to unsubscribe, when that is set.
 func Delete(ctx context.Context, db database.Store, organizationID, id uuid.UUID, unsubscribe Unsubscriber) (database.ChatAutomation, error) {
+	return deleteAutomation(ctx, db, organizationID, id, unsubscribe, uuid.Nil)
+}
+
+func deleteAutomation(ctx context.Context, db database.Store, organizationID, id uuid.UUID, unsubscribe Unsubscriber, fromChat uuid.UUID) (database.ChatAutomation, error) {
 	var (
 		deleted database.ChatAutomation
 		webhook database.ChatAutomationMCPSubscription
@@ -46,7 +50,7 @@ func Delete(ctx context.Context, db database.Store, organizationID, id uuid.UUID
 		if err != nil {
 			return err
 		}
-		if automation.OrganizationID != organizationID {
+		if automation.OrganizationID != organizationID || (fromChat != uuid.Nil && automation.TargetChatID.UUID != fromChat) {
 			return sql.ErrNoRows
 		}
 		webhook, found, err = webhookSubscription(ctx, tx, automation)

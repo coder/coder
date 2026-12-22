@@ -276,7 +276,7 @@ const AutomationSwitchCell: React.FC<AutomationSwitchCellProps> = ({
 		},
 	});
 	const checked = updateMutation.isPending
-		? updateMutation.variables
+		? (updateMutation.variables.enabled ?? automation.enabled)
 		: automation.enabled;
 	const updateDisabledReason =
 		unavailableReason ||
@@ -300,7 +300,7 @@ const AutomationSwitchCell: React.FC<AutomationSwitchCellProps> = ({
 								!updateDisabledReason &&
 								!queryClient.isMutating(mutationFilter)
 							) {
-								updateMutation.mutate(enabled);
+								updateMutation.mutate({ enabled });
 							}
 						}}
 					/>

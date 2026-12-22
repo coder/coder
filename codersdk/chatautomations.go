@@ -128,10 +128,19 @@ type CreateChatAutomationRequest struct {
 	Prompt           string `json:"prompt" validate:"required"`
 }
 
-// UpdateChatAutomationRequest turns an automation on or off. Turning it on
-// resumes with the next occurrence; missed occurrences do not run.
+// UpdateChatAutomationRequest changes only the supplied fields. Only the
+// owner may edit settings other than Enabled. Supplying TargetMode replaces
+// the entire target, including clearing an omitted project.
 type UpdateChatAutomationRequest struct {
-	Enabled bool `json:"enabled"`
+	Enabled              *bool                     `json:"enabled,omitempty"`
+	Name                 *string                   `json:"name,omitempty"`
+	Prompt               *string                   `json:"prompt,omitempty"`
+	ScheduleCron         *string                   `json:"schedule_cron,omitempty"`
+	ScheduleTimeZone     *string                   `json:"schedule_time_zone,omitempty"`
+	TargetMode           *ChatAutomationTargetMode `json:"target_mode,omitempty" enums:"existing_chat,new_chat"`
+	TargetChatID         *uuid.UUID                `json:"target_chat_id,omitempty" format:"uuid"`
+	NewChatModelConfigID *uuid.UUID                `json:"new_chat_model_config_id,omitempty" format:"uuid"`
+	ProjectID            *uuid.UUID                `json:"project_id,omitempty" format:"uuid"`
 }
 
 // ChatAutomationRunResult is the outcome of a Run now request.
@@ -185,7 +194,7 @@ func (c *ExperimentalClient) DeleteChatAutomation(ctx context.Context, organizat
 	return requestNoContent(ctx, c.Client, http.MethodDelete, fmt.Sprintf("%s/%s", chatAutomationsPath(organizationID), automationID), nil)
 }
 
-// UpdateChatAutomation turns a chat automation on or off.
+// UpdateChatAutomation edits a chat automation.
 func (c *ExperimentalClient) UpdateChatAutomation(ctx context.Context, organizationID, automationID uuid.UUID, req UpdateChatAutomationRequest) (ChatAutomation, error) {
 	return requestJSON[ChatAutomation](ctx, c.Client, http.MethodPatch, fmt.Sprintf("%s/%s", chatAutomationsPath(organizationID), automationID), http.StatusOK, req)
 }
