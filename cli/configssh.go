@@ -300,6 +300,10 @@ func (o sshConfigOptions) confirmDeploymentHostname(inv *serpent.Invocation, sec
 	return value, nil
 }
 
+// forwardAgentPattern matches agent forwarding that an earlier run wrote, from
+// the deployment ("ForwardAgent yes") or --ssh-option ("ForwardAgent=yes").
+var forwardAgentPattern = regexp.MustCompile(`(?im)^\tForwardAgent[ =]yes$`)
+
 // slicesSortedEqual compares two slices without side-effects or regard to order.
 func slicesSortedEqual[S ~[]E, E constraints.Ordered](a, b S) bool {
 	if len(a) != len(b) {
@@ -529,7 +533,7 @@ func (r *RootCmd) configSSH() *serpent.Command {
 			// approve it.
 			for key, value := range coderdConfig.SSHConfigOptions {
 				if previewOnly || !strings.EqualFold(key, string(codersdk.CheckedSSHConfigOptionForwardAgent)) || !strings.EqualFold(value, "yes") ||
-					bytes.Contains(section, []byte("\n\t"+key+" "+value+"\n")) ||
+					forwardAgentPattern.Match(section) ||
 					slices.ContainsFunc(sshConfigOpts.sshOptions, func(opt string) bool {
 						k, _, err := codersdk.ParseSSHConfigOption(opt)
 						return err == nil && strings.EqualFold(k, key)
@@ -547,7 +551,12 @@ func (r *RootCmd) configSSH() *serpent.Command {
 				}
 				if !allow {
 					delete(coderdConfig.SSHConfigOptions, key)
-					cliui.Warnf(inv.Stderr, "Not writing ForwardAgent from the deployment. To enable it, pass --ssh-option ForwardAgent=yes.")
+					flags := "--ssh-option ForwardAgent=yes"
+					if usePreviousOpts {
+						// Saved options would replace --ssh-option.
+						flags += " --use-previous-options=false"
+					}
+					cliui.Warnf(inv.Stderr, "Not writing ForwardAgent from the deployment. To enable it, pass %s.", flags)
 				}
 			}
 
