@@ -34,7 +34,10 @@ export const menuItemClass = cn(
 	"px-2 py-1.5 text-sm text-content-secondary font-medium outline-hidden",
 	"no-underline",
 	"focus:bg-surface-secondary focus:text-content-primary",
-	"focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-content-link",
+	// Radix focuses the item under the pointer, which Chrome reports as
+	// :focus-visible, so the ring is kept off the hovered item. Keyboard focus
+	// still shows it, and the focus fill marks the hovered item.
+	"[&:focus-visible:not(:hover)]:ring-2 [&:focus-visible:not(:hover)]:ring-inset [&:focus-visible:not(:hover)]:ring-content-link",
 	"data-disabled:pointer-events-none data-disabled:opacity-50",
 	"aria-disabled:opacity-50",
 	"data-[state=open]:bg-surface-secondary",
