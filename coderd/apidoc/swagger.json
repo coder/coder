@@ -19160,8 +19160,12 @@
 				"actor_header_username": {
 					"type": "string"
 				},
+				"allow_any_oauth2_audience": {
+					"description": "Lets OAuth2 provider app tokens whose audience is not the deployment's\naccess URL use AI Gateway.",
+					"type": "boolean"
+				},
 				"allow_any_scope": {
-					"description": "Lets API keys without the coder:all, user:* or user:read_personal scope\nuse AI Gateway. Keys with the coder:application_connect scope are still\nrejected.",
+					"description": "Lets API keys without the coder:all, user:* or user:read_personal scope\nuse AI Gateway, including keys with the coder:application_connect scope.",
 					"type": "boolean"
 				},
 				"allow_byok": {

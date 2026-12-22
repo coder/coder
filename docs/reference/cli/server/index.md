@@ -2013,7 +2013,18 @@ Stop recording the content of intercepted conversations. No user prompt, tool ca
 | YAML        | <code>ai_gateway.allow_any_scope</code>        |
 | Default     | <code>false</code>                             |
 
-Let API keys without the coder:all, user:* or user:read_personal scope use AI Gateway. Keys with the coder:application_connect scope are still rejected. Use this only while replacing keys that are rejected.
+Let API keys without the coder:all, user:* or user:read_personal scope use AI Gateway, including keys with the coder:application_connect scope. Use this only while replacing keys that are rejected. This option will be removed in a future release.
+
+### --ai-gateway-allow-any-oauth2-audience
+
+| Property    | Value                                                    |
+|-------------|----------------------------------------------------------|
+| Type        | <code>bool</code>                                        |
+| Environment | <code>$CODER_AI_GATEWAY_ALLOW_ANY_OAUTH2_AUDIENCE</code> |
+| YAML        | <code>ai_gateway.allow_any_oauth2_audience</code>        |
+| Default     | <code>false</code>                                       |
+
+Let OAuth2 provider app tokens issued for a resource other than this deployment's access URL use AI Gateway. Use this only while replacing tokens that are rejected. This option will be removed in a future release.
 
 ### --ai-gateway-send-actor-headers
 

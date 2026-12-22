@@ -100,6 +100,8 @@ func TestAuthorization(t *testing.T) {
 		expectedErr error
 		// allowAnyScope sets --ai-gateway-allow-any-scope.
 		allowAnyScope bool
+		// allowAnyOAuth2Audience sets --ai-gateway-allow-any-oauth2-audience.
+		allowAnyOAuth2Audience bool
 	}{
 		{
 			name:        "invalid key format",
@@ -247,13 +249,13 @@ func TestAuthorization(t *testing.T) {
 			},
 		},
 		{
-			// Allowing any scope doesn't affect the application connect check.
 			name:          "application connect key with any scope allowed",
 			allowAnyScope: true,
-			expectedErr:   aibridgedserver.ErrKeyScopeNotAllowed,
-			mocksFn: func(db *dbmock.MockStore, apiKey database.APIKey, _ database.User) {
+			mocksFn: func(db *dbmock.MockStore, apiKey database.APIKey, user database.User) {
 				apiKey.Scopes = []database.APIKeyScope{database.ApiKeyScopeCoderApplicationConnect}
 				db.EXPECT().GetAPIKeyByID(gomock.Any(), apiKey.ID).Times(1).Return(apiKey, nil)
+				db.EXPECT().GetUserByID(gomock.Any(), user.ID).Times(1).Return(user, nil)
+				expectSiteWideEveryoneBudgetFallback(db, user.ID, everyoneOrgID)
 			},
 		},
 		{
@@ -309,6 +311,17 @@ func TestAuthorization(t *testing.T) {
 				db.EXPECT().GetAPIKeyByID(gomock.Any(), apiKey.ID).Times(1).Return(apiKey, nil)
 				db.EXPECT().GetOAuth2ProviderAppTokenByAPIKeyID(gomock.Any(), apiKey.ID).Times(1).
 					Return(oauth2Token(apiKey, testAccessURL+"/api/experimental/mcp/http"), nil)
+			},
+		},
+		{
+			name:                   "OAuth2 token for another resource with any audience allowed",
+			allowAnyOAuth2Audience: true,
+			mocksFn: func(db *dbmock.MockStore, apiKey database.APIKey, user database.User) {
+				apiKey.LoginType = database.LoginTypeOAuth2ProviderApp
+				db.EXPECT().GetAPIKeyByID(gomock.Any(), apiKey.ID).Times(1).Return(apiKey, nil)
+				db.EXPECT().GetOAuth2ProviderAppTokenByAPIKeyID(gomock.Any(), gomock.Any()).Times(0)
+				db.EXPECT().GetUserByID(gomock.Any(), user.ID).Times(1).Return(user, nil)
+				expectSiteWideEveryoneBudgetFallback(db, user.ID, everyoneOrgID)
 			},
 		},
 		{
@@ -382,10 +395,13 @@ func TestAuthorization(t *testing.T) {
 				Store:         db,
 				AISeatTracker: agplaiseats.Noop{},
 				AccessURL:     testAccessURL,
-				GatewayCfg:    codersdk.AIBridgeConfig{AllowAnyScope: serpent.Bool(tc.allowAnyScope)},
-				Experiments:   requiredExperiments,
-				Logger:        logger,
-				Clock:         quartz.NewReal(),
+				GatewayCfg: codersdk.AIBridgeConfig{
+					AllowAnyScope:          serpent.Bool(tc.allowAnyScope),
+					AllowAnyOAuth2Audience: serpent.Bool(tc.allowAnyOAuth2Audience),
+				},
+				Experiments: requiredExperiments,
+				Logger:      logger,
+				Clock:       quartz.NewReal(),
 			})
 			require.NoError(t, err)
 			require.NotNil(t, srv)

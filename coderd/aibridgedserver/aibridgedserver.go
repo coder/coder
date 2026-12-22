@@ -64,8 +64,8 @@ var (
 	ErrUnknownWorkspace             = rejectionError("unknown workspace")
 	ErrUnknownOrganizationMember    = rejectionError("user is not a member of the request organization")
 	ErrNoOrganization               = rejectionError("no organization could be resolved for the user")
-	ErrKeyScopeNotAllowed           = rejectionError("key scope not allowed")
-	ErrInvalidTokenAudience         = rejectionError("invalid token audience")
+	ErrKeyScopeNotAllowed           = rejectionError("key scope not allowed; set --ai-gateway-allow-any-scope on the Coder server to accept it")
+	ErrInvalidTokenAudience         = rejectionError("invalid token audience; set --ai-gateway-allow-any-oauth2-audience on the Coder server to accept it")
 
 	ErrNoExternalAuthLinkFound = xerrors.New("no external auth link found")
 )
@@ -130,8 +130,10 @@ type Server struct {
 	externalAuthConfigs map[string]*externalauth.Config
 	// accessURL is the OAuth2 audience expected on provider app tokens.
 	accessURL string
-	// allowAnyScope turns off the API key scope check.
+	// allowAnyScope turns off the API key scope checks.
 	allowAnyScope bool
+	// allowAnyOAuth2Audience turns off the OAuth2 token audience check.
+	allowAnyOAuth2Audience bool
 
 	coderMCPConfig    *proto.MCPServerConfig // may be nil if not available
 	structuredLogging bool
@@ -188,21 +190,22 @@ func NewServer(lifecycleCtx context.Context, opts Options) (*Server, error) {
 	}
 
 	srv := &Server{
-		lifecycleCtx:        lifecycleCtx,
-		store:               opts.Store,
-		pubsub:              opts.Pubsub,
-		logger:              opts.Logger,
-		externalAuthConfigs: eac,
-		accessURL:           opts.AccessURL,
-		allowAnyScope:       opts.GatewayCfg.AllowAnyScope.Value(),
-		structuredLogging:   opts.GatewayCfg.EmitsStructuredLogs(codersdk.AIStructuredLoggingSourceCoderd),
-		aiSeatTracker:       opts.AISeatTracker,
-		experiments:         opts.Experiments,
-		budgetPolicy:        codersdk.NewAIBudgetPolicyFromString(opts.GatewayCfg.BudgetPolicy),
-		budgetPeriod:        codersdk.NewAIBudgetPeriodFromString(opts.GatewayCfg.BudgetPeriod),
-		clock:               opts.Clock,
-		notifEnqueuer:       enqueuer,
-		metrics:             opts.Metrics,
+		lifecycleCtx:           lifecycleCtx,
+		store:                  opts.Store,
+		pubsub:                 opts.Pubsub,
+		logger:                 opts.Logger,
+		externalAuthConfigs:    eac,
+		accessURL:              opts.AccessURL,
+		allowAnyScope:          opts.GatewayCfg.AllowAnyScope.Value(),
+		allowAnyOAuth2Audience: opts.GatewayCfg.AllowAnyOAuth2Audience.Value(),
+		structuredLogging:      opts.GatewayCfg.EmitsStructuredLogs(codersdk.AIStructuredLoggingSourceCoderd),
+		aiSeatTracker:          opts.AISeatTracker,
+		experiments:            opts.Experiments,
+		budgetPolicy:           codersdk.NewAIBudgetPolicyFromString(opts.GatewayCfg.BudgetPolicy),
+		budgetPeriod:           codersdk.NewAIBudgetPeriodFromString(opts.GatewayCfg.BudgetPeriod),
+		clock:                  opts.Clock,
+		notifEnqueuer:          enqueuer,
+		metrics:                opts.Metrics,
 	}
 
 	if opts.GatewayCfg.InjectCoderMCPTools {
@@ -896,7 +899,9 @@ func (s *Server) authorize(ctx context.Context, in *proto.IsAuthorizedRequest) (
 	}
 
 	// Key is allowed at AI Gateway. Run after the secret check.
-	if key.Scopes.Has(database.ApiKeyScopeCoderApplicationConnect) {
+	if !s.allowAnyScope && key.Scopes.Has(database.ApiKeyScopeCoderApplicationConnect) {
+		s.logger.Warn(ctx, "rejected API key at AI Gateway: it has the coder:application_connect scope; use a key with the coder:all, user:* or user:read_personal scope, or set --ai-gateway-allow-any-scope to accept it",
+			slog.F("key_id", keyID), slog.F("user_id", key.UserID))
 		return nil, ErrKeyScopeNotAllowed
 	}
 	if !delegated && !s.allowAnyScope && !slices.ContainsFunc(key.Scopes, isAIGatewayScope) {
@@ -904,10 +909,12 @@ func (s *Server) authorize(ctx context.Context, in *proto.IsAuthorizedRequest) (
 			slog.F("key_id", keyID), slog.F("user_id", key.UserID))
 		return nil, ErrKeyScopeNotAllowed
 	}
-	if key.LoginType == database.LoginTypeOAuth2ProviderApp {
+	if !s.allowAnyOAuth2Audience && key.LoginType == database.LoginTypeOAuth2ProviderApp {
 		err := httpmw.ValidateOAuth2ProviderAppTokenAudience(ctx, s.store, key, s.accessURL)
 		switch {
 		case errors.Is(err, httpmw.ErrOAuth2TokenAudienceMismatch), errors.Is(err, sql.ErrNoRows):
+			s.logger.Warn(ctx, "rejected OAuth2 token at AI Gateway: its audience is not this deployment's access URL; use a token issued for the access URL, or set --ai-gateway-allow-any-oauth2-audience to accept it",
+				slog.F("key_id", keyID), slog.F("user_id", key.UserID))
 			return nil, ErrInvalidTokenAudience
 		case err != nil:
 			s.logger.Warn(ctx, "failed to validate OAuth2 token audience", slog.F("key_id", keyID), slog.Error(err))
