@@ -1484,6 +1484,7 @@ type DangerousConfig struct {
 	AllowPathAppSiteOwnerAccess serpent.Bool `json:"allow_path_app_site_owner_access" typescript:",notnull"`
 	AllowAllCors                serpent.Bool `json:"allow_all_cors" typescript:",notnull"`
 	AllowTemplateAdminStatePull serpent.Bool `json:"allow_template_admin_state_pull" typescript:",notnull"`
+	AllowCrossOriginAppRequests serpent.Bool `json:"allow_cross_origin_app_requests" typescript:",notnull"`
 }
 
 type UserQuietHoursScheduleConfig struct {
@@ -3698,6 +3699,15 @@ communicating directly.`,
 			Env:  "CODER_DANGEROUS_ALLOW_TEMPLATE_ADMIN_STATE_PULL",
 
 			Value: &c.Dangerous.AllowTemplateAdminStatePull,
+			Group: &deploymentGroupDangerous,
+		},
+		{
+			Name:        "DANGEROUS: Allow Cross-origin App Requests",
+			Description: "Allow requests that change state or open a WebSocket to reach non-public workspace apps from any origin. By default, Coder refuses them unless they come from the app's own origin or, for apps on the wildcard access URL, another app of the same user. Only enable this if your apps must accept such requests and protect themselves against cross-site request forgery.",
+			Flag:        "dangerous-allow-cross-origin-app-requests",
+			Env:         "CODER_DANGEROUS_ALLOW_CROSS_ORIGIN_APP_REQUESTS",
+
+			Value: &c.Dangerous.AllowCrossOriginAppRequests,
 			Group: &deploymentGroupDangerous,
 		},
 		// Misc. settings
