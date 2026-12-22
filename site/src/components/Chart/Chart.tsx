@@ -73,10 +73,7 @@ export const ChartContainer: React.FC<ChartContainerProps> = ({
 	const chartId = `chart-${id || uniqueId.replace(/:/g, "")}`;
 	const activePoint = useRef<SVGGElement>(null);
 	const chartFocusedFromInside = useRef(false);
-	const contextValue = useMemo(
-		() => ({ config, activePoint, chartFocusedFromInside }),
-		[config],
-	);
+	const contextValue = { config, activePoint, chartFocusedFromInside };
 
 	return (
 		<ChartContext.Provider value={contextValue}>
@@ -373,10 +370,8 @@ export const ChartTooltipContent: React.FC<ChartTooltipContentProps> = ({
 	labelClassName,
 }) => {
 	const { config } = useChart();
-	const isActive = Boolean(active && payload?.length);
 
-	// The label's inner content, or null when no label row is rendered.
-	const labelContent = useMemo((): { node: React.ReactNode } | null => {
+	const tooltipLabel = useMemo(() => {
 		if (hideLabel || !payload?.length) {
 			return null;
 		}
@@ -390,33 +385,31 @@ export const ChartTooltipContent: React.FC<ChartTooltipContentProps> = ({
 				: itemConfig?.label;
 
 		if (labelFormatter) {
-			return { node: labelFormatter(value, payload) };
+			return (
+				<div className={cn("font-medium", labelClassName)}>
+					{labelFormatter(value, payload)}
+				</div>
+			);
 		}
 
-		return value ? { node: value } : null;
-	}, [label, labelFormatter, payload, hideLabel, config, labelKey]);
+		if (!value) {
+			return null;
+		}
 
-	const items = (payload ?? []).map((item, index) => {
-		const key = `${nameKey || item.name || item.dataKey || "value"}`;
-		return {
-			item,
-			itemConfig: getPayloadConfigFromPayload(config, item, key),
-			formatted:
-				formatter && item?.value !== undefined && item.name
-					? {
-							node: formatter(item.value, item.name, item, index, item.payload),
-						}
-					: null,
-		};
-	});
+		return <div className={cn("font-medium", labelClassName)}>{value}</div>;
+	}, [
+		label,
+		labelFormatter,
+		payload,
+		hideLabel,
+		labelClassName,
+		config,
+		labelKey,
+	]);
 
-	if (!isActive || !payload) {
+	if (!active || !payload?.length) {
 		return null;
 	}
-
-	const tooltipLabel = labelContent ? (
-		<div className={cn("font-medium", labelClassName)}>{labelContent.node}</div>
-	) : null;
 
 	const nestLabel = payload.length === 1 && indicator !== "dot";
 
@@ -429,7 +422,9 @@ export const ChartTooltipContent: React.FC<ChartTooltipContentProps> = ({
 		>
 			{!nestLabel ? tooltipLabel : null}
 			<div className="grid gap-1.5">
-				{items.map(({ item, itemConfig, formatted }) => {
+				{payload.map((item, index) => {
+					const key = `${nameKey || item.name || item.dataKey || "value"}`;
+					const itemConfig = getPayloadConfigFromPayload(config, item, key);
 					const indicatorColor = color || item.payload.fill || item.color;
 
 					return (
@@ -440,8 +435,8 @@ export const ChartTooltipContent: React.FC<ChartTooltipContentProps> = ({
 								indicator === "dot" && "items-center",
 							)}
 						>
-							{formatted ? (
-								formatted.node
+							{formatter && item?.value !== undefined && item.name ? (
+								formatter(item.value, item.name, item, index, item.payload)
 							) : (
 								<>
 									{itemConfig?.icon ? (
