@@ -48,7 +48,7 @@ export const AnnouncementBannerView: React.FC<AnnouncementBannerViewProps> = ({
 				</Button>
 			)}
 			<div
-				className="mx-auto min-w-0 text-center font-normal text-sm text-[color-mix(in_srgb,var(--banner-fg)_80%,transparent)] [&_a]:text-(--banner-fg) [&_a:visited]:text-(--banner-fg) [&_a]:ml-2 [&_a]:underline-offset-4 [&_a:hover]:underline [&_a:hover]:after:hidden"
+				className="mx-auto min-w-0 text-center font-normal text-sm text-[color-mix(in_srgb,var(--banner-fg)_80%,transparent)] [&_a]:text-(--banner-fg) [&_a:visited]:text-(--banner-fg) [&_a]:ml-1 [&_a]:rounded-sm [&_a]:px-1 [&_a]:py-0 [&_a]:my-0 [&_a]:leading-5 [&_a]:underline [&_a]:decoration-[color-mix(in_srgb,var(--banner-fg)_40%,transparent)] [&_a]:underline-offset-2 [&_a:hover]:bg-[color-mix(in_srgb,var(--banner-fg)_12%,transparent)] [&_a:hover]:after:hidden"
 				aria-live={pagination ? "polite" : undefined}
 			>
 				{pagination && (
