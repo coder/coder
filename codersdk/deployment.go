@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -848,6 +849,19 @@ func isSingleHostPatternToken(s string) bool {
 	return !strings.ContainsFunc(s, func(r rune) bool {
 		return unicode.IsSpace(r) || unicode.IsControl(r)
 	})
+}
+
+var hostnameCharacters = regexp.MustCompile(`^[A-Za-z0-9_.][A-Za-z0-9_.-]*$`)
+
+// ValidateWorkspaceHostnameCharacters checks that a non-empty hostname prefix
+// or suffix is literal both in SSH config patterns and in the shell that runs
+// ProxyCommand. Servers only warn about a violation so that existing
+// deployments still start. Clients must reject the value.
+func ValidateWorkspaceHostnameCharacters(value string) error {
+	if value != "" && !hostnameCharacters.MatchString(value) {
+		return xerrors.Errorf("workspace hostname prefix or suffix %q must contain only ASCII letters, digits, '.', '-' and '_', and must not start with '-'", value)
+	}
+	return nil
 }
 
 // ValidateWorkspaceHostnameSuffix validates a deployment-provided SSH hostname
