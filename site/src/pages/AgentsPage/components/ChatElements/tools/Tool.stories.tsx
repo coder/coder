@@ -3111,10 +3111,31 @@ export const OpenPreviewError: Story = {
 // ---------------------------------------------------------------------------
 
 export const CreateWorkspaceRunning: Story = {
-	...StartWorkspaceRunning,
 	args: {
 		name: "create_workspace",
 		status: "running",
+	},
+	decorators: [
+		withWebSocket,
+		(Story) => (
+			<ChatWorkspaceContext value={{ workspaceId: MockStartingWorkspace.id }}>
+				<Story />
+			</ChatWorkspaceContext>
+		),
+	],
+	parameters: {
+		queries: [
+			{
+				key: workspaceByIdKey(MockStartingWorkspace.id),
+				data: MockStartingWorkspace,
+			},
+		],
+		webSocket: {
+			"/workspacebuilds/": MockWorkspaceBuildLogs.map((log) => ({
+				event: "message",
+				data: JSON.stringify(log),
+			})),
+		},
 	},
 };
 
