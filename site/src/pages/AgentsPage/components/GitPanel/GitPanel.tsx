@@ -380,12 +380,9 @@ export const GitPanel: React.FC<GitPanelProps> = ({
 		remoteDiffStats?.map((status) => status.remote_origin).filter(Boolean),
 	);
 	const hasMultipleOrigins = remoteOrigins.size > 1;
-	const remoteItems: ViewItem[] =
-		showRemoteTab && remoteDiffStats
-			? remoteDiffStats
-					.filter((status) => isSelectableRef(status, primaryRefId))
-					.map((status) => buildRemoteItem(status, hasMultipleOrigins))
-			: [];
+	const remoteItems: ViewItem[] = (remoteDiffStats ?? [])
+		.filter((status) => isSelectableRef(status, primaryRefId))
+		.map((status) => buildRemoteItem(status, hasMultipleOrigins));
 
 	const localItems: ViewItem[] = localRepos.map((repoRoot) => ({
 		kind: "local",
@@ -535,6 +532,7 @@ export const GitPanel: React.FC<GitPanelProps> = ({
 					/>
 				) : (
 					<LocalRepoContent
+						key={effectiveView.repoRoot}
 						chatId={chatId}
 						workspaceId={workspaceId}
 						repoRoot={effectiveView.repoRoot}

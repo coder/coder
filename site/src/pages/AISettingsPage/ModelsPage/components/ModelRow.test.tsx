@@ -1,18 +1,18 @@
 import { composeStories } from "@storybook/react-vite";
 import { screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
-import { renderComponent } from "#/testHelpers/renderHelpers";
+import { describe, expect, it } from "vitest";
+import { render } from "#/testHelpers/renderHelpers";
 import * as stories from "./ModelRow.stories";
 
 const { WithoutProviderForcesDisabled } = composeStories(stories);
 
 describe("ModelRow", () => {
-	it("activates the row on Enter but not when the Unavailable badge has focus", async () => {
+	it("opens the model from its name link but not from the Unavailable badge", async () => {
 		const user = userEvent.setup();
-		const onClick = vi.fn();
-
-		renderComponent(<WithoutProviderForcesDisabled onClick={onClick} />);
+		const { router } = render(
+			<WithoutProviderForcesDisabled link="/models/claude" />,
+		);
 
 		const notice = screen.getByRole("button", { name: "Unavailable" });
 		await user.tab();
@@ -21,10 +21,10 @@ describe("ModelRow", () => {
 		expect(notice).toHaveAccessibleDescription(/provider .* has been deleted/i);
 
 		await user.keyboard("{Enter}");
-		expect(onClick).not.toHaveBeenCalled();
+		expect(router.state.location.pathname).toBe("/");
 
 		await user.tab({ shift: true });
 		await user.keyboard("{Enter}");
-		expect(onClick).toHaveBeenCalledOnce();
+		expect(router.state.location.pathname).toBe("/models/claude");
 	});
 });

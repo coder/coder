@@ -1,10 +1,15 @@
-import { useQuery } from "react-query";
+import type { FileDiffLoadedFiles, FileDiffMetadata } from "@pierre/diffs";
+import { type QueryClient, useQuery, useQueryClient } from "react-query";
+import { getErrorDetail, getErrorMessage } from "#/api/errors";
 import { checkAuthorization } from "#/api/queries/authCheck";
 import { chatDiffLocalFile } from "#/api/queries/chats";
 import type { WorkspaceAgentRepoChanges } from "#/api/typesGenerated";
+import { toast } from "#/components/Toaster/toast";
 import type { ChatMessageInputRef } from "../AgentChatInput";
-import type { DiffStyle } from "./DiffViewer";
-import { PatchDiffViewer } from "./PatchDiffViewer";
+import { CommentableDiffViewer } from "../DiffViewer/CommentableDiffViewer";
+import type { DiffStyle } from "../DiffViewer/DiffViewer";
+import { parseDiffString } from "../DiffViewer/parseDiff";
+import { reconstructDiffSidesOrThrow } from "./reconstructDiffSides";
 
 type LocalDiffPanelProps = {
 	chatId: string;
@@ -15,7 +20,6 @@ type LocalDiffPanelProps = {
 	chatInputRef: React.RefObject<ChatMessageInputRef | null>;
 };
 
-/** Shows workspace changes, with expansion gated by workspace SSH access. */
 export const LocalDiffPanel: React.FC<LocalDiffPanelProps> = ({
 	chatId,
 	workspaceId,
@@ -24,10 +28,11 @@ export const LocalDiffPanel: React.FC<LocalDiffPanelProps> = ({
 	diffStyle,
 	chatInputRef,
 }) => {
-	const permission = useQuery({
+	const queryClient = useQueryClient();
+	const { data: permissions } = useQuery({
 		...checkAuthorization({
 			checks: {
-				canReadFile: {
+				canReadFiles: {
 					object: { resource_type: "workspace", resource_id: workspaceId },
 					action: "ssh",
 				},
@@ -35,29 +40,43 @@ export const LocalDiffPanel: React.FC<LocalDiffPanelProps> = ({
 		}),
 		enabled: Boolean(workspaceId),
 	});
-	const {
-		repo_root: repoRoot,
-		branch,
-		remote_origin: origin,
-		unified_diff: patch,
-	} = repo;
+	const canExpand = Boolean(permissions?.canReadFiles);
+	const parsedFiles = parseDiffString(repo.unified_diff, {
+		cacheHighlighting: !canExpand,
+	});
 
 	return (
-		<PatchDiffViewer
-			identity={[chatId, workspaceId, repoRoot, branch, origin]}
-			patch={patch}
+		<CommentableDiffViewer
+			parsedFiles={parsedFiles}
 			isExpanded={isExpanded}
 			emptyMessage="No file changes."
 			diffStyle={diffStyle}
 			chatInputRef={chatInputRef}
-			getFileQuery={
-				workspaceId && permission.isSuccess && permission.data.canReadFile
-					? (path) => ({
-							...chatDiffLocalFile(chatId, { repoRoot, path }),
-							normalizeLineEndings: true,
-						})
+			loadDiffFiles={
+				canExpand
+					? (file) =>
+							loadWorkspaceDiffSides(queryClient, chatId, repo.repo_root, file)
 					: undefined
 			}
 		/>
 	);
+};
+
+const loadWorkspaceDiffSides = async (
+	queryClient: QueryClient,
+	chatId: string,
+	repoRoot: string,
+	file: FileDiffMetadata,
+): Promise<FileDiffLoadedFiles> => {
+	try {
+		const { contents } = await queryClient.fetchQuery(
+			chatDiffLocalFile(chatId, { repoRoot, path: file.name }),
+		);
+		return reconstructDiffSidesOrThrow(file, contents);
+	} catch (error) {
+		toast.error(getErrorMessage(error, "Failed to load the file."), {
+			description: getErrorDetail(error),
+		});
+		throw error;
+	}
 };

@@ -151,7 +151,7 @@ export const AutomationSetupSection: React.FC<AutomationSetupSectionProps> = ({
 						<h1
 							ref={headingRef}
 							tabIndex={-1}
-							className="m-0 min-w-0 wrap-anywhere text-2xl font-semibold text-content-primary outline-hidden"
+							className="m-0 min-w-0 truncate text-2xl font-semibold text-content-primary outline-hidden"
 						>
 							{automation.name}
 						</h1>

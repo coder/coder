@@ -87,6 +87,8 @@ func ResourceTarget[T Auditable](tgt T) string {
 		return typed.Username
 	case database.WorkspaceTable:
 		return typed.Name
+	case database.WorkspaceAgentPortShare:
+		return fmt.Sprintf("%s:%d", typed.AgentName, typed.Port)
 	case database.WorkspaceBuild:
 		// this isn't used
 		return ""
@@ -231,6 +233,9 @@ func ResourceID[T Auditable](tgt T) uuid.UUID {
 		return typed.ID
 	case database.WorkspaceTable:
 		return typed.ID
+	case database.WorkspaceAgentPortShare:
+		// Shares are keyed by workspace, agent name, and port, without a separate UUID.
+		return typed.WorkspaceID
 	case database.WorkspaceBuild:
 		return typed.ID
 	case database.GitSSHKey:
@@ -346,6 +351,8 @@ func ResourceType[T Auditable](tgt T) database.ResourceType {
 		return database.ResourceTypeUser
 	case database.WorkspaceTable:
 		return database.ResourceTypeWorkspace
+	case database.WorkspaceAgentPortShare:
+		return database.ResourceTypeWorkspaceAgentPortShare
 	case database.WorkspaceBuild:
 		return database.ResourceTypeWorkspaceBuild
 	case database.GitSSHKey:
@@ -453,7 +460,7 @@ func ResourceRequiresOrgID[T Auditable]() bool {
 	switch any(tgt).(type) {
 	case database.Template, database.TemplateVersion:
 		return true
-	case database.WorkspaceTable, database.WorkspaceBuild:
+	case database.WorkspaceTable, database.WorkspaceBuild, database.WorkspaceAgentPortShare:
 		return true
 	case database.AuditableGroup:
 		return true

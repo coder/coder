@@ -482,6 +482,56 @@ func TestUpdateChatModelConfigACLByIDAuthorization(t *testing.T) {
 	}
 }
 
+func TestUpdateRoles(t *testing.T) {
+	t.Parallel()
+
+	db, _ := dbtestutil.NewDB(t)
+	q := dbauthz.New(db, rbac.NewAuthorizer(prometheus.NewRegistry()), slog.Make(), rbactest.AccessControlStorePointer())
+	org := dbgen.Organization(t, db, database.Organization{})
+	ownerID := uuid.New()
+	owner := rbac.Subject{
+		ID:    ownerID.String(),
+		Roles: rbac.RoleIdentifiers{rbac.RoleOwner()},
+		Scope: rbac.ScopeAll,
+	}
+	ctx := dbauthz.As(t.Context(), owner)
+	for _, tc := range []struct {
+		name   string
+		ctx    context.Context
+		userID uuid.UUID
+		deny   bool
+	}{
+		{"OwnerSelf", ctx, ownerID, true},
+		{"OwnerOther", ctx, uuid.New(), false},
+		{"System", dbauthz.AsSystemRestricted(ctx), uuid.New(), false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			user := dbgen.User(t, db, database.User{ID: tc.userID})
+			dbgen.OrganizationMember(t, db, database.OrganizationMember{OrganizationID: org.ID, UserID: user.ID})
+			updated, siteErr := q.UpdateUserRoles(tc.ctx, database.UpdateUserRolesParams{
+				ID:           user.ID,
+				GrantedRoles: []string{codersdk.RoleUserAdmin},
+			})
+			member, orgErr := q.UpdateMemberRoles(tc.ctx, database.UpdateMemberRolesParams{
+				OrgID:        org.ID,
+				UserID:       user.ID,
+				GrantedRoles: []string{codersdk.RoleOrganizationAdmin},
+			})
+			if tc.deny {
+				require.ErrorAs(t, siteErr, &dbauthz.NotAuthorizedError{})
+				require.ErrorAs(t, orgErr, &dbauthz.NotAuthorizedError{})
+				return
+			}
+			require.NoError(t, siteErr)
+			require.Contains(t, updated.RBACRoles, codersdk.RoleUserAdmin)
+			require.NoError(t, orgErr)
+			require.Contains(t, member.Roles, codersdk.RoleOrganizationAdmin)
+		})
+	}
+}
+
 // TestDBAuthzRecursive is a simple test to search for infinite recursion
 // bugs. It isn't perfect, and only catches a subset of the possible bugs
 // as only the first db call will be made. But it is better than nothing.
@@ -1458,6 +1508,18 @@ func (s *MethodTestSuite) TestChats() {
 		arg := database.UpdateChatAutomationLastRunParams{ID: uuid.New(), LastRunOutcome: database.ChatAutomationRunOutcomeAccepted}
 		dbm.EXPECT().UpdateChatAutomationLastRun(gomock.Any(), arg).Return(int64(1), nil).AnyTimes()
 		check.Args(arg).Asserts(rbac.ResourceChatAutomation, policy.ActionUpdate).Returns(int64(1))
+	}))
+	s.Run("UpdateChatAutomationSettings", s.Mocked(func(dbm *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
+		automation := testutil.Fake(s.T(), faker, database.ChatAutomation{OwnerID: testActorID})
+		target := testutil.Fake(s.T(), faker, database.Chat{OwnerID: testActorID, OrganizationID: automation.OrganizationID})
+		arg := database.UpdateChatAutomationSettingsParams{
+			ID: automation.ID, ReplaceTarget: true, TargetMode: database.ChatAutomationTargetModeExistingChat,
+			TargetChatID: uuid.NullUUID{UUID: target.ID, Valid: true},
+		}
+		dbm.EXPECT().GetChatAutomationByID(gomock.Any(), automation.ID).Return(automation, nil).AnyTimes()
+		dbm.EXPECT().GetChatByID(gomock.Any(), target.ID).Return(target, nil).AnyTimes()
+		dbm.EXPECT().UpdateChatAutomationSettings(gomock.Any(), arg).Return(automation, nil).AnyTimes()
+		check.Args(arg).Asserts(automation, policy.ActionUpdate, target, policy.ActionUpdate).Returns(automation)
 	}))
 	s.Run("UpdateChatAutomationEnabled", s.Mocked(func(dbm *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
 		automation := testutil.Fake(s.T(), faker, database.ChatAutomation{})
@@ -2445,6 +2507,54 @@ func (s *MethodTestSuite) TestChats() {
 		config := testutil.Fake(s.T(), faker, database.MCPServerConfig{OrganizationID: arg.OrganizationID, Slug: arg.Slug})
 		dbm.EXPECT().GetMCPServerConfigByOrganizationAndSlug(gomock.Any(), arg).Return(config, nil).AnyTimes()
 		check.Args(arg).Asserts(config, policy.ActionRead).Returns(config)
+	}))
+	s.Run("GetMCPServerProducerEventsHead", s.Mocked(func(dbm *dbmock.MockStore, _ *gofakeit.Faker, check *expects) {
+		row := database.GetMCPServerProducerEventsHeadRow{Xmin: 42, Xmax: 43}
+		dbm.EXPECT().GetMCPServerProducerEventsHead(gomock.Any()).Return(row, nil).AnyTimes()
+		check.Args().Asserts(rbac.ResourceSystem, policy.ActionRead).Returns(row)
+	}))
+	s.Run("GetMCPServerProducerEventsPendingAge", s.Mocked(func(dbm *dbmock.MockStore, _ *gofakeit.Faker, check *expects) {
+		dbm.EXPECT().GetMCPServerProducerEventsPendingAge(gomock.Any(), "workspace.build.completed").Return(float64(3), nil).AnyTimes()
+		check.Args("workspace.build.completed").Asserts(rbac.ResourceSystem, policy.ActionRead).Returns(float64(3))
+	}))
+	s.Run("GetMCPServerProducerEventsAfter", s.Mocked(func(dbm *dbmock.MockStore, _ *gofakeit.Faker, check *expects) {
+		arg := database.GetMCPServerProducerEventsAfterParams{EventType: "workspace.build.completed", LimitCount: 10}
+		dbm.EXPECT().GetMCPServerProducerEventsAfter(gomock.Any(), arg).Return([]database.MCPServerProducerEvent{}, nil).AnyTimes()
+		check.Args(arg).Asserts(rbac.ResourceSystem, policy.ActionRead).Returns([]database.MCPServerProducerEvent{})
+	}))
+	s.Run("GetMCPServerProducerChatEventsAfter", s.Mocked(func(dbm *dbmock.MockStore, _ *gofakeit.Faker, check *expects) {
+		arg := database.GetMCPServerProducerChatEventsAfterParams{EventType: "chat.status_changed", LimitCount: 10}
+		dbm.EXPECT().GetAuthorizedMCPServerProducerChatEventsAfter(gomock.Any(), arg, gomock.Any()).Return([]database.GetMCPServerProducerChatEventsAfterRow{}, nil).AnyTimes()
+		// No asserts here because SQLFilter.
+		check.Args(arg).Asserts()
+	}))
+	s.Run("GetAuthorizedMCPServerProducerChatEventsAfter", s.Mocked(func(dbm *dbmock.MockStore, _ *gofakeit.Faker, check *expects) {
+		arg := database.GetMCPServerProducerChatEventsAfterParams{EventType: "chat.status_changed", LimitCount: 10}
+		dbm.EXPECT().GetAuthorizedMCPServerProducerChatEventsAfter(gomock.Any(), arg, gomock.Any()).Return([]database.GetMCPServerProducerChatEventsAfterRow{}, nil).AnyTimes()
+		// No asserts here because it re-routes through the SQLFilter method.
+		check.Args(arg, emptyPreparedAuthorized{}).Asserts()
+	}))
+	s.Run("GetMCPServerProducerWorkspaceEventsAfter", s.Mocked(func(dbm *dbmock.MockStore, _ *gofakeit.Faker, check *expects) {
+		arg := database.GetMCPServerProducerWorkspaceEventsAfterParams{EventType: "workspace.build.completed", LimitCount: 10}
+		dbm.EXPECT().GetAuthorizedMCPServerProducerWorkspaceEventsAfter(gomock.Any(), arg, gomock.Any()).Return([]database.GetMCPServerProducerWorkspaceEventsAfterRow{}, nil).AnyTimes()
+		// No asserts here because SQLFilter.
+		check.Args(arg).Asserts()
+	}))
+	s.Run("GetAuthorizedMCPServerProducerWorkspaceEventsAfter", s.Mocked(func(dbm *dbmock.MockStore, _ *gofakeit.Faker, check *expects) {
+		arg := database.GetMCPServerProducerWorkspaceEventsAfterParams{EventType: "workspace.build.completed", LimitCount: 10}
+		dbm.EXPECT().GetAuthorizedMCPServerProducerWorkspaceEventsAfter(gomock.Any(), arg, gomock.Any()).Return([]database.GetMCPServerProducerWorkspaceEventsAfterRow{}, nil).AnyTimes()
+		// No asserts here because it re-routes through the SQLFilter method.
+		check.Args(arg, emptyPreparedAuthorized{}).Asserts()
+	}))
+	s.Run("DeleteOldMCPServerProducerEvents", s.Mocked(func(dbm *dbmock.MockStore, _ *gofakeit.Faker, check *expects) {
+		arg := database.DeleteOldMCPServerProducerEventsParams{BeforeTime: dbtime.Now(), LimitCount: 10}
+		dbm.EXPECT().DeleteOldMCPServerProducerEvents(gomock.Any(), arg).Return(int64(1), nil).AnyTimes()
+		check.Args(arg).Asserts(rbac.ResourceSystem, policy.ActionDelete).Returns(int64(1))
+	}))
+	s.Run("InsertMCPServerProducerEvent", s.Mocked(func(dbm *dbmock.MockStore, _ *gofakeit.Faker, check *expects) {
+		arg := database.InsertMCPServerProducerEventParams{EventType: "workspace.build.completed", Data: []byte("{}")}
+		dbm.EXPECT().InsertMCPServerProducerEvent(gomock.Any(), arg).Return(nil).AnyTimes()
+		check.Args(arg).Asserts(rbac.ResourceSystem, policy.ActionCreate).Returns()
 	}))
 	s.Run("GetMCPServerConfigsByOrganization", s.Mocked(func(dbm *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
 		orgID := uuid.New()
@@ -5258,8 +5368,8 @@ func (s *MethodTestSuite) TestWorkspacePortSharing() {
 			Port:        ps.Port,
 		}
 		dbm.EXPECT().GetWorkspaceByID(gomock.Any(), ws.ID).Return(ws, nil).AnyTimes()
-		dbm.EXPECT().DeleteWorkspaceAgentPortShare(gomock.Any(), arg).Return(nil).AnyTimes()
-		check.Args(arg).Asserts(ws, policy.ActionUpdate).Returns()
+		dbm.EXPECT().DeleteWorkspaceAgentPortShare(gomock.Any(), arg).Return(ps, nil).AnyTimes()
+		check.Args(arg).Asserts(ws, policy.ActionUpdate).Returns(ps)
 	}))
 	s.Run("DeleteWorkspaceAgentPortSharesByTemplate", s.Mocked(func(dbm *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
 		tpl := testutil.Fake(s.T(), faker, database.Template{})

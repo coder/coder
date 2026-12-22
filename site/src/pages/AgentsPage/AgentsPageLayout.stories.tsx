@@ -55,6 +55,7 @@ import {
 	MockNoPermissions,
 	MockOrganization2,
 	MockPermissions,
+	MockUserMember,
 	MockUserOwner,
 	MockUserPreferenceSettings,
 	MockWorkspaceQuota,
@@ -558,6 +559,40 @@ const editAutomationParameters = {
 
 export const EditAutomation: Story = {
 	parameters: {
+		user: MockUserMember,
+		...editAutomationParameters,
+		queries: [
+			{
+				key: chatAutomationKey(
+					MockNewChatAutomation.organization_id,
+					MockNewChatAutomation.id,
+				),
+				data: MockNewChatAutomation,
+			},
+			{
+				key: chatAutomationPermissionsKey([MockNewChatAutomation]),
+				data: {
+					[chatAutomationPermissionKey(MockNewChatAutomation, "run")]: true,
+					[chatAutomationPermissionKey(MockNewChatAutomation, "delete")]: true,
+					[chatAutomationPermissionKey(MockNewChatAutomation, "update")]: true,
+				},
+			},
+			{
+				key: organizationChatModelsKey(MockNewChatAutomation.organization_id),
+				data: {
+					models: [MockDefaultChatModel],
+					providers: [MockChatModelProviderDescriptor],
+					unsupported_providers: [],
+				},
+			},
+			{ key: chatProjectsKey, data: [MockChatProject] },
+		],
+	},
+};
+
+export const EditAutomationAsAdmin: Story = {
+	parameters: {
+		user: MockUserOwner,
 		...editAutomationParameters,
 		queries: [
 			{
@@ -585,6 +620,17 @@ export const EditAutomation: Story = {
 			},
 			{ key: chatProjectsKey, data: [MockChatProject] },
 		],
+	},
+};
+
+export const EditAutomationModified: Story = {
+	...EditAutomation,
+	play: async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		const prompt = await canvas.findByRole("textbox", { name: /^Prompt/ });
+		await userEvent.clear(prompt);
+		await userEvent.type(prompt, "Draft a weekly release summary.");
+		await userEvent.tab();
 	},
 };
 

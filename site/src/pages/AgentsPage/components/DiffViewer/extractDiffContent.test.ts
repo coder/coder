@@ -1,8 +1,7 @@
 import { hydratePartialDiff } from "@pierre/diffs";
-import { assert, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { extractDiffContent } from "../DiffViewer/CommentableDiffViewer";
 import { parseDiffString as parse } from "../DiffViewer/parseDiff";
-import { restoreDiffFiles } from "../DiffViewer/restoreDiffFiles";
 
 /** Filter blank strings that arise from trailing newlines in parsed lines. */
 function contentLines(text: string): string[] {
@@ -93,11 +92,7 @@ describe("extractDiffContent", () => {
 		const files = parse(simpleDiff);
 		// Lines 1-3 on the addition side: context, addition, context.
 		const result = extractDiffContent(files, "app.ts", 1, 3, "additions");
-		const lines = contentLines(result);
-		expect(lines).toHaveLength(3);
-		expect(lines[0]).toContain("const x = 1;");
-		expect(lines[1]).toContain("const y = 42;");
-		expect(lines[2]).toContain("const z = 3;");
+		expect(result).toBe("const x = 1;\nconst y = 42;\nconst z = 3;");
 	});
 
 	it("returns empty string when range does not match any lines", () => {
@@ -184,9 +179,13 @@ describe("extractDiffContent", () => {
 			"YYY;",
 			"zzz;",
 		].join("\n");
-		const loaded = restoreDiffFiles(file, newContents);
-		assert(loaded);
-		const hydrated = hydratePartialDiff("clone", file, loaded);
+		const hydrated = hydratePartialDiff("clone", file, {
+			oldFile: {
+				name: "multi.ts",
+				contents: newContents.replace("BBB", "bbb").replace("YYY", "yyy"),
+			},
+			newFile: { name: "multi.ts", contents: newContents },
+		});
 
 		const result = extractDiffContent(
 			[hydrated],

@@ -21,6 +21,7 @@ import {
 	agentPProfPort,
 	coderBinary,
 	coderPort,
+	defaultOrganizationDisplayName,
 	defaultOrganizationName,
 	defaultPassword,
 	license,
@@ -356,7 +357,10 @@ export const createTemplate = async (
 		const pickerIsDisabled = await orgPicker.isDisabled();
 		if (!pickerIsDisabled) {
 			await orgPicker.click();
-			await page.getByText(orgName, { exact: true }).click();
+			await page
+				.getByRole("option")
+				.getByText(defaultOrganizationDisplayName, { exact: true })
+				.click();
 		}
 	}
 
@@ -1363,7 +1367,6 @@ type UserValues = {
 export async function createUser(
 	page: Page,
 	userValues: Partial<UserValues> = {},
-	orgName = defaultOrganizationName,
 ): Promise<UserValues> {
 	const returnTo = page.url();
 
@@ -1394,7 +1397,10 @@ export async function createUser(
 		const pickerIsDisabled = await orgPicker.isDisabled();
 		if (!pickerIsDisabled) {
 			await orgPicker.click();
-			await page.getByText(orgName, { exact: true }).click();
+			await page
+				.getByRole("option")
+				.getByText(defaultOrganizationDisplayName, { exact: true })
+				.click();
 		}
 	}
 

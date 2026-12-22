@@ -189,9 +189,8 @@ describe("ModelsPage", () => {
 				MockDefaultOrganization.id,
 			),
 		);
-		// Clickable rows take the button role.
 		const cellTexts = async (name: RegExp) =>
-			within(await screen.findByRole("button", { name }))
+			within(await screen.findByRole("row", { name }))
 				.getAllByRole("cell")
 				.map((cell) => cell.textContent);
 		expect(
@@ -220,9 +219,9 @@ describe("ModelsPage", () => {
 			"Nano (configuration name)",
 		);
 		await user.click(
-			await screen.findByText(
-				mockAIModelGPT5.display_name || mockAIModelGPT5.model,
-			),
+			await screen.findByRole("link", {
+				name: mockAIModelGPT5.display_name || mockAIModelGPT5.model,
+			}),
 		);
 		expect(router.state.location.pathname).toBe(
 			`/ai/settings/models/governance/${mockAIModelGPT5.id}`,
@@ -271,9 +270,9 @@ describe("ModelsPage", () => {
 			]),
 		);
 		expect(API.experimental.getAIModels).not.toHaveBeenCalled();
-		// Member rows open the model, so they render as buttons.
+		// Member rows open the model from a link on its name.
 		expect(
-			await screen.findByRole("button", { name: /Claude Opus 4\.1/ }),
+			await screen.findByRole("link", { name: /Claude Opus 4\.1/ }),
 		).toBeInTheDocument();
 		expect(
 			screen.getAllByRole("columnheader").map((header) => header.textContent),
@@ -306,7 +305,7 @@ describe("ModelsPage", () => {
 			await screen.findByText("AI models request failed"),
 		).toBeInTheDocument();
 		expect(
-			await screen.findByRole("button", { name: /GPT-5/ }),
+			await screen.findByRole("row", { name: /GPT-5/ }),
 		).toBeInTheDocument();
 	});
 

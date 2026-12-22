@@ -168,7 +168,7 @@ Any other file the provider rejects reaches the model as a short note that names
 For example, the Azure OpenAI and Google providers reject PDFs, and the Google provider rejects GIF images.
 
 The agent can also attach files to its messages (for example, with the `attach_file` tool).
-After a turn ends, an **Attachments** button at the end of the turn opens a list of the files the agent attached during it.
+Select **Attachments** at the end of a completed turn to list the files the agent attached, newest first.
 In that list, you can download the files, and open PNG, JPEG, GIF, and WebP images and plain text, Markdown, CSV, and JSON files in the chat.
 The chat's [overview card](#chat-overview) lists the files attached across the chat.
 
@@ -204,8 +204,14 @@ The branch section starts collapsed and summarizes pull request status.
 The heading counts all tracked branches, including those without a pull request.
 If the branches span multiple repositories, the heading also counts the repositories, as in **5 branches in 2 repos**.
 Select the heading to show up to three branches.
+If the last branch the chat reported has an open pull request, it comes first, even if it's a draft.
+Otherwise, the first open pull request is the one the chat started tracking most recently.
+The remaining open pull requests appear in this order: approved, changes requested, in review, then drafts.
+A green check mark in a circle means the pull request is approved.
+Branches without a pull request come next, followed by pull requests with unknown status, merged pull requests, then closed ones.
+Within each group, the most recently tracked branches come first.
 Each pull request row shows its review status and the number of lines the pull request adds or deletes.
-The card groups rows by repository only when more than one repository has a pull request.
+When multiple repositories have pull requests, the card groups consecutive rows from the same repository.
 If two repositories have the same path on different Git hosts, their labels include the host names.
 To show the remaining branches, select the button that counts them, such as **Show 2 more**.
 
@@ -233,6 +239,7 @@ To show the rest, select the button that counts them, such as **Show 4 more**.
 
 When the files come from more than one source (you, other users, or the agent), a filter appears in the section's heading.
 Each file row then says who added its file, such as **Added by you** or **Created by agent**.
+Each thumbnail shows **You**, **Team**, or **Agent**.
 Select the filter, and then select **You** for your files, **Team** for the files of other users, **Agent** for the agent's files, or **All** for every file.
 
 Select a section's heading to collapse or expand that section.
@@ -246,11 +253,18 @@ Coder saves the order to your account and uses it for every chat.
 
 ### Git panel
 
-In the Git panel, open a file in the **Working** diff and select an expand control between changes to show unchanged lines.
-Coder reads the current workspace file when you expand the diff.
-If the file no longer matches the visible changes, refresh the diff and try again.
-You need SSH access to the workspace, and the file must be UTF-8 and no larger than 1&nbsp;MiB.
-The diff renderer's expand controls currently require a pointer.
+You can show more of a file than its changed lines in the **Working** diff and in GitHub pull request and branch diffs.
+The file must be UTF-8 text no larger than 1&nbsp;MiB.
+
+In the **Git** tab, open a diff, then select an expand control next to the hidden lines.
+When you first expand a file, Coder reads its contents:
+
+- **Working** diffs use the current file in the workspace. You need SSH access to the workspace.
+- GitHub diffs use the latest commit of the pull request or branch. Coder reads the file with your own GitHub account, even in a chat that someone shared with you. If your account is not linked, select **Open settings** in the error message to link it.
+
+If the file no longer matches the visible changes, close any open comment, refresh the diff, and try again.
+Recent edits to hidden lines can appear as unchanged until the diff refreshes.
+The expand controls currently require a pointer.
 
 ## Security benefits of the control plane architecture
 

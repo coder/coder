@@ -34,3 +34,13 @@ URL of the PostgreSQL database of the Coder deployment.
 | Default     | <code>password</code>            |
 
 Type of auth to use when connecting to postgres.
+
+### --telemetry
+
+| Property    | Value                                |
+|-------------|--------------------------------------|
+| Type        | <code>bool</code>                    |
+| Environment | <code>$CODER_TELEMETRY_ENABLE</code> |
+| Default     | <code>true</code>                    |
+
+Send a short summary of the check to Coder when the deployment has telemetry turned on.

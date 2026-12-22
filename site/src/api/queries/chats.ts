@@ -14,7 +14,6 @@ import {
 import { getErrorStatus, isWorkspaceNotFound } from "#/api/errors";
 import type * as TypesGen from "#/api/typesGenerated";
 import { ChatListSources } from "#/api/typesGenerated";
-import { generateUUID } from "#/utils/random";
 import { authorizationKey } from "./authCheck";
 import { organizationsPermissions } from "./organizations";
 import { workspaceQuotaKey } from "./workspaceQuota";
@@ -2614,13 +2613,15 @@ export const editChatQueuedMessage = (
 	},
 });
 
-const diffRefKeyParts = (ref?: TypesGen.DiffStatusRef) =>
-	[ref?.remote_origin ?? "", ref?.git_branch ?? ""] as const;
-
 export const chatDiffContentsKey = (
 	chatId: string,
 	ref?: TypesGen.DiffStatusRef,
-) => [...chatDiffContentsFamilyKey(chatId), ...diffRefKeyParts(ref)] as const;
+) =>
+	[
+		...chatDiffContentsFamilyKey(chatId),
+		ref?.remote_origin ?? "",
+		ref?.git_branch ?? "",
+	] as const;
 
 export const chatDiffContents = (
 	chatId: string,
@@ -2632,39 +2633,35 @@ export const chatDiffContents = (
 			API.experimental.getChatDiffContents(chatId, ref, signal),
 	});
 
-/** Reads the new side at the revision used to generate the remote diff. */
+/** Reads a file at the latest commit of a ref the chat tracks. */
 export const chatDiffFile = (
 	chatId: string,
-	file: { ref?: TypesGen.DiffStatusRef; sha: string; path: string },
+	path: string,
+	ref?: TypesGen.DiffStatusRef,
 ) =>
-	queryOptions<TypesGen.ChatDiffFileContents>({
+	queryOptions({
 		queryKey: [
 			...chatEntityKey(chatId),
 			"diff-file",
-			...diffRefKeyParts(file.ref),
-			file.sha,
-			file.path,
+			ref?.remote_origin ?? "",
+			ref?.git_branch ?? "",
+			path,
 		],
 		queryFn: ({ signal }) =>
-			API.experimental.getChatDiffFile(chatId, file, signal),
+			API.experimental.getChatDiffFile(chatId, path, ref, signal),
+		gcTime: 0,
 	});
 
-/** Reads the current workspace file on demand for a single expansion. */
+/** Reads a file from the chat's workspace as it is now. */
 export const chatDiffLocalFile = (
 	chatId: string,
 	{ repoRoot, path }: { repoRoot: string; path: string },
 ) =>
-	queryOptions<TypesGen.ChatDiffFileContents>({
-		// A refreshed patch must not join an in-flight read of the same path.
-		queryKey: [
-			...chatEntityKey(chatId),
-			"diff-local-file",
-			repoRoot,
-			path,
-			generateUUID(),
-		],
+	queryOptions({
+		queryKey: [...chatEntityKey(chatId), "diff-local-file", repoRoot, path],
 		queryFn: ({ signal }) =>
 			API.experimental.getChatDiffLocalFile(chatId, { repoRoot, path }, signal),
+		gcTime: 0,
 	});
 
 const chatSystemPromptKey = [...chatConfigKey, "system-prompt"] as const;

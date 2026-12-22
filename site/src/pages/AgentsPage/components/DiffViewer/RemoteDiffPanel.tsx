@@ -1,6 +1,13 @@
+import type { FileDiffLoadedFiles, FileDiffMetadata } from "@pierre/diffs";
 import { ArrowLeftIcon, CopyIcon, GitBranchIcon } from "lucide-react";
 import { useEffect, useEffectEvent, useState } from "react";
-import { type UseQueryResult, useQuery, useQueryClient } from "react-query";
+import {
+	type QueryClient,
+	type UseQueryResult,
+	useQuery,
+	useQueryClient,
+} from "react-query";
+import { getErrorDetail, getErrorMessage, getErrorStatus } from "#/api/errors";
 import {
 	cachedChat,
 	chatDiffContents,
@@ -13,6 +20,7 @@ import { ErrorAlert } from "#/components/Alert/ErrorAlert";
 import { CheckIcon } from "#/components/AnimatedIcons/Check";
 import { Button } from "#/components/Button/Button";
 import { CopiedStatus } from "#/components/CopyButton/CopyButton";
+import { toast } from "#/components/Toaster/toast";
 import {
 	Tooltip,
 	TooltipContent,
@@ -22,9 +30,11 @@ import { useAuthenticated } from "#/hooks/useAuthenticated";
 import { useClipboard } from "#/hooks/useClipboard";
 import { parsePullRequestUrl } from "../../utils/pullRequest";
 import type { ChatMessageInputRef } from "../AgentChatInput";
+import { CommentableDiffViewer } from "../DiffViewer/CommentableDiffViewer";
 import { DiffStatBadge } from "../DiffViewer/DiffStats";
 import type { DiffStyle } from "../DiffViewer/DiffViewer";
-import { PatchDiffViewer } from "./PatchDiffViewer";
+import { parseDiffString } from "../DiffViewer/parseDiff";
+import { reconstructDiffSidesOrThrow } from "./reconstructDiffSides";
 
 export { InlinePromptInput } from "../DiffViewer/CommentableDiffViewer";
 
@@ -171,6 +181,7 @@ export const RemoteDiffPanel: React.FC<RemoteDiffPanelProps> = ({
 	// ---------------------------------------------------------------
 	// Data fetching
 	// ---------------------------------------------------------------
+	const queryClient = useQueryClient();
 	// A ref without a PR URL still has a fetchable branch diff.
 	const hasPrUrl = Boolean(diffStatus?.url);
 	const hasRefSelector = remoteRef !== undefined;
@@ -179,7 +190,12 @@ export const RemoteDiffPanel: React.FC<RemoteDiffPanelProps> = ({
 		enabled: hasPrUrl || hasRefSelector,
 	});
 
-	const headSha = diffContentsQuery.data?.head_sha;
+	const diffContent = diffContentsQuery.data?.diff;
+
+	const canExpand = diffContentsQuery.data?.provider === "github";
+	const parsedFiles = parseDiffString(diffContent, {
+		cacheHighlighting: !canExpand,
+	});
 
 	// ---------------------------------------------------------------
 	// Scroll-to-file from chat input chip clicks
@@ -251,38 +267,52 @@ export const RemoteDiffPanel: React.FC<RemoteDiffPanelProps> = ({
 				</div>
 			)}
 			<ExternalAuthGate chatId={chatId} query={diffContentsQuery}>
-				{diffContentsQuery.isRefetchError && (
-					<ErrorAlert error={diffContentsQuery.error} />
-				)}
-				<PatchDiffViewer
-					identity={[
-						chatId,
-						remoteRef?.remote_origin,
-						remoteRef?.git_branch,
-						pullRequestUrl,
-						headSha,
-					]}
-					patch={diffContentsQuery.data?.diff}
+				<CommentableDiffViewer
+					parsedFiles={parsedFiles}
 					isExpanded={isExpanded}
 					diffStyle={diffStyle}
 					isLoading={diffContentsQuery.isLoading}
-					error={
-						diffContentsQuery.isLoadingError
-							? diffContentsQuery.error
-							: undefined
-					}
+					error={diffContentsQuery.error}
 					chatInputRef={chatInputRef}
 					scrollToFile={scrollTarget}
 					onScrollToFileComplete={handleScrollComplete}
-					getFileQuery={
-						// Providers without file reads omit head_sha, disabling expansion.
-						headSha
-							? (path) =>
-									chatDiffFile(chatId, { ref: remoteRef, sha: headSha, path })
+					loadDiffFiles={
+						canExpand
+							? (file) =>
+									loadRemoteDiffSides(queryClient, chatId, remoteRef, file)
 							: undefined
 					}
 				/>
 			</ExternalAuthGate>
 		</div>
 	);
+};
+
+const loadRemoteDiffSides = async (
+	queryClient: QueryClient,
+	chatId: string,
+	ref: TypesGen.DiffStatusRef | undefined,
+	file: FileDiffMetadata,
+): Promise<FileDiffLoadedFiles> => {
+	try {
+		const { contents } = await queryClient.fetchQuery(
+			chatDiffFile(chatId, file.name, ref),
+		);
+		return reconstructDiffSidesOrThrow(file, contents);
+	} catch (error) {
+		toast.error(getErrorMessage(error, "Failed to load the file."), {
+			description: getErrorDetail(error),
+			// The viewer must link their own account, even if the owner has one.
+			action: getErrorStatus(error) === 403 && {
+				label: "Open settings",
+				onClick: () =>
+					window.open(
+						"/settings/external-auth",
+						"_blank",
+						"noopener,noreferrer",
+					),
+			},
+		});
+		throw error;
+	}
 };

@@ -5,7 +5,6 @@ import {
 	ArrowUpIcon,
 	ChevronDownIcon,
 	ChevronRightIcon,
-	FolderGit2Icon,
 	GripVerticalIcon,
 } from "lucide-react";
 import { useId, useRef, useState } from "react";
@@ -21,7 +20,6 @@ import {
 	DropdownMenuItem,
 	DropdownMenuTrigger,
 } from "#/components/DropdownMenu/DropdownMenu";
-import type { OverviewBranchRepo } from "../utils/overviewBranches";
 import type { OverviewSectionDragData } from "../utils/overviewSectionDrag";
 import {
 	type OverviewSectionId,
@@ -254,8 +252,7 @@ type OverviewListSectionProps<T> = Omit<
 	"children"
 > & {
 	items: readonly T[];
-	render: (item: T) => React.ReactNode;
-	groupByRepo?: (item: T) => OverviewBranchRepo;
+	render: (item: T, index: number) => React.ReactNode;
 };
 
 /**
@@ -265,44 +262,14 @@ type OverviewListSectionProps<T> = Omit<
 export const OverviewListSection = <T,>({
 	items,
 	render,
-	groupByRepo,
 	...sectionProps
 }: OverviewListSectionProps<T>) => {
 	const [showAll, setShowAll] = useState(false);
 	const hiddenCount = items.length - OVERVIEW_MAX_LIST_ROWS;
 	const visible = showAll ? items : items.slice(0, OVERVIEW_MAX_LIST_ROWS);
-	const groups = new Map<string, { label: string; rows: T[] }>();
-	if (groupByRepo) {
-		for (const item of visible) {
-			const { id, label } = groupByRepo(item);
-			const group = groups.get(id) ?? { label, rows: [] };
-			group.rows.push(item);
-			groups.set(id, group);
-		}
-	}
 	return (
 		<ChatOverviewCardSection {...sectionProps}>
-			{groupByRepo
-				? Array.from(groups, ([id, { label, rows }]) => (
-						<div
-							key={id}
-							role="group"
-							aria-label={label}
-							className="flex flex-col"
-						>
-							<span
-								className={cn(
-									"mx-1.5 my-1 flex items-center gap-1 self-start rounded-md px-2 py-1",
-									"bg-surface-tertiary text-xs text-content-secondary",
-								)}
-							>
-								<FolderGit2Icon aria-hidden className="size-3 shrink-0" />
-								<span className="wrap-anywhere">{label}</span>
-							</span>
-							{rows.map(render)}
-						</div>
-					))
-				: visible.map(render)}
+			{visible.map(render)}
 			{hiddenCount > 0 && (
 				<ChatOverviewCardRowsToggle
 					section={sectionProps.section}

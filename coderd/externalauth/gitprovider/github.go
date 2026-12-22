@@ -1,26 +1,20 @@
 package gitprovider
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
 	"io"
-	"io/fs"
-	"mime"
 	"net/http"
 	"net/url"
 	"regexp"
 	"strconv"
 	"strings"
-	"time"
 
 	"golang.org/x/oauth2"
 	"golang.org/x/xerrors"
 
 	"github.com/coder/coder/v2/coderd/promoauth"
-	"github.com/coder/coder/v2/coderd/util/xhttp"
-	"github.com/coder/coder/v2/codersdk"
 	"github.com/coder/quartz"
 )
 
@@ -352,157 +346,53 @@ func (g *githubProvider) FetchPullRequestDiff(
 	token string,
 	ref PRRef,
 ) (string, error) {
-	return g.fetchDiff(ctx, g.pullRequestAPIURL(ref), token, promoauth.SourceGitProviderPullRequestDiff)
+	requestURL := fmt.Sprintf(
+		"%s/repos/%s/%s/pulls/%d",
+		g.apiBaseURL,
+		url.PathEscape(ref.Owner),
+		url.PathEscape(ref.Repo),
+		ref.Number,
+	)
+	return g.fetchDiff(ctx, requestURL, token, promoauth.SourceGitProviderPullRequestDiff)
 }
 
-func (g *githubProvider) pullRequestAPIURL(ref PRRef) string {
-	return fmt.Sprintf("%s/repos/%s/%s/pulls/%d", g.apiBaseURL, url.PathEscape(ref.Owner), url.PathEscape(ref.Repo), ref.Number)
-}
-
-func (g *githubProvider) FetchPullRequestDiffWithHead(ctx context.Context, token string, ref PRRef) (diff, headSHA string, err error) {
-	requestURL := g.pullRequestAPIURL(ref)
-	type revision struct {
-		SHA string `json:"sha"`
-	}
-	type snapshot struct {
-		Base revision `json:"base"`
-		Head revision `json:"head"`
-	}
-	readSnapshot := func() (snapshot, bool) {
-		var rev snapshot
-		body, _, err := g.fetchExpansionBody(ctx, requestURL, token, "application/vnd.github+json", MaxDiffSize)
-		ok := err == nil && json.Unmarshal(body, &rev) == nil && IsCommitSHA(rev.Base.SHA) && IsCommitSHA(rev.Head.SHA)
-		return rev, ok
-	}
-
-	before, known := readSnapshot()
-	diff, err = g.fetchDiff(ctx, requestURL, token, promoauth.SourceGitProviderPullRequestDiff)
-	if err != nil || !known {
-		return diff, "", err
-	}
-	// The PR diff is live. Only advertise its head if both revisions
-	// still match after fetching the patch.
-	if after, ok := readSnapshot(); ok && after == before {
-		return diff, before.Head.SHA, nil
-	}
-	return diff, "", nil
-}
-
-func (g *githubProvider) FetchBranchDiff(ctx context.Context, token string, ref BranchRef) (string, error) {
-	diff, _, err := g.fetchBranchDiff(ctx, token, ref, false)
-	return diff, err
-}
-
-func (g *githubProvider) FetchBranchDiffWithHead(ctx context.Context, token string, ref BranchRef) (diff, headSHA string, err error) {
-	return g.fetchBranchDiff(ctx, token, ref, true)
-}
-
-//nolint:revive // withHead enables the optional head lookup for expansion.
-func (g *githubProvider) fetchBranchDiff(ctx context.Context, token string, ref BranchRef, withHead bool) (string, string, error) {
+func (g *githubProvider) FetchBranchDiff(
+	ctx context.Context,
+	token string,
+	ref BranchRef,
+) (string, error) {
 	if ref.Owner == "" || ref.Repo == "" || ref.Branch == "" {
-		return "", "", nil
+		return "", nil
 	}
 
 	var repository struct {
 		DefaultBranch string `json:"default_branch"`
 	}
-	repositoryURL := fmt.Sprintf("%s/repos/%s/%s", g.apiBaseURL, url.PathEscape(ref.Owner), url.PathEscape(ref.Repo))
+
+	repositoryURL := fmt.Sprintf(
+		"%s/repos/%s/%s",
+		g.apiBaseURL,
+		url.PathEscape(ref.Owner),
+		url.PathEscape(ref.Repo),
+	)
 	if err := g.decodeJSON(ctx, repositoryURL, token, &repository, promoauth.SourceGitProviderRepository); err != nil {
-		return "", "", err
+		return "", err
 	}
 	defaultBranch := strings.TrimSpace(repository.DefaultBranch)
 	if defaultBranch == "" {
-		return "", "", xerrors.New("github repository default branch is empty")
+		return "", xerrors.New("github repository default branch is empty")
 	}
 
-	compareURL := repositoryURL + "/compare/" + url.PathEscape(defaultBranch) + "..."
-	if withHead && ref.Branch != defaultBranch {
-		body, _, err := g.fetchExpansionBody(ctx, repositoryURL+"/commits/"+url.PathEscape(ref.Branch), token, "application/vnd.github.sha", 128)
-		if sha := strings.TrimSpace(string(body)); err == nil && IsCommitSHA(sha) {
-			if diff, err := g.fetchDiff(ctx, compareURL+sha, token, promoauth.SourceGitProviderBranchDiff); err == nil {
-				return diff, sha, nil
-			}
-		}
-	}
-	// A failure to resolve an expandable snapshot must not hide the patch.
-	diff, err := g.fetchDiff(ctx, compareURL+url.PathEscape(ref.Branch), token, promoauth.SourceGitProviderBranchDiff)
-	return diff, "", err
-}
+	requestURL := fmt.Sprintf(
+		"%s/repos/%s/%s/compare/%s...%s",
+		g.apiBaseURL,
+		url.PathEscape(ref.Owner),
+		url.PathEscape(ref.Repo),
+		url.PathEscape(defaultBranch),
+		url.PathEscape(ref.Branch),
+	)
 
-func (g *githubProvider) FetchFileContents(ctx context.Context, token string, ref FileRef) ([]byte, error) {
-	if token == "" {
-		return nil, ErrUnauthorized
-	}
-	if !fs.ValidPath(ref.Path) || ref.Path == "." || !IsCommitSHA(ref.SHA) {
-		return nil, xerrors.New("invalid repository file path or commit SHA")
-	}
-	for _, part := range []string{ref.Owner, ref.Repo} {
-		if part == "" || part == "." || part == ".." {
-			return nil, xerrors.New("invalid repository owner or name")
-		}
-	}
-	requestURL := fmt.Sprintf("%s/repos/%s/%s/contents/%s?ref=%s", g.apiBaseURL,
-		url.PathEscape(ref.Owner), url.PathEscape(ref.Repo), escapePathPreserveSlashes(ref.Path), url.QueryEscape(ref.SHA))
-	contents, contentType, err := g.fetchExpansionBody(ctx, requestURL, token, "application/vnd.github.raw", codersdk.ChatDiffFileMaxSize)
-	if err != nil {
-		return nil, err
-	}
-	// GitHub may return metadata instead of raw bytes for non-file entries.
-	if mediaType, _, err := mime.ParseMediaType(contentType); err == nil && mediaType == "application/json" {
-		return nil, ErrNotRegularFile
-	}
-	if bytes.HasPrefix(contents, []byte("version https://git-lfs.github.com/spec/v1")) {
-		return nil, ErrFileStoredInLFS
-	}
-	return contents, nil
-}
-
-// fetchExpansionBody reads a bounded response without using the provider's
-// JSON cache. Refuse redirects so file expansion makes only one request.
-func (g *githubProvider) fetchExpansionBody(ctx context.Context, requestURL, token, accept string, limit int64) ([]byte, string, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, requestURL, nil)
-	if err != nil {
-		return nil, "", xerrors.Errorf("create GitHub expansion request: %w", err)
-	}
-	req.Header.Set("Accept", accept)
-	req.Header.Set("Authorization", "Bearer "+token)
-	req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
-	req.Header.Set("User-Agent", "coder-chat-diff")
-	req.Header.Set("Cache-Control", "no-cache, no-store")
-	client := *g.httpClient
-	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-	if client.Timeout == 0 || client.Timeout > 30*time.Second {
-		client.Timeout = 30 * time.Second
-	}
-	resp, err := client.Do(req)
-	if err != nil {
-		return nil, "", xerrors.Errorf("execute GitHub expansion request: %w", err)
-	}
-	defer resp.Body.Close()
-
-	if xhttp.IsRateLimited(resp) {
-		if rlErr := checkRateLimitError(resp, g.clock, "X-Ratelimit-Reset", "X-Ratelimit-Remaining"); rlErr != nil {
-			return nil, "", rlErr
-		}
-		return nil, "", &RateLimitError{RetryAfter: g.clock.Now().Add(time.Minute + RateLimitPadding)}
-	}
-	switch resp.StatusCode {
-	case http.StatusOK:
-	case http.StatusNotFound:
-		return nil, "", ErrFileNotFound
-	case http.StatusUnauthorized, http.StatusForbidden:
-		return nil, "", ErrUnauthorized
-	default:
-		return nil, "", xerrors.Errorf("GitHub expansion request failed with status %d", resp.StatusCode)
-	}
-	body, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
-	if err != nil {
-		return nil, "", xerrors.Errorf("read GitHub expansion response: %w", err)
-	}
-	if int64(len(body)) > limit {
-		return nil, "", ErrFileTooLarge
-	}
-	return body, resp.Header.Get("Content-Type"), nil
+	return g.fetchDiff(ctx, requestURL, token, promoauth.SourceGitProviderBranchDiff)
 }
 
 func (g *githubProvider) decodeJSON(
@@ -596,17 +486,66 @@ func (g *githubProvider) do(ctx context.Context, req *http.Request, source promo
 	return g.requestMetrics.Do(ctx, source, req)
 }
 
+func (g *githubProvider) FetchPullRequestFile(ctx context.Context, token string, ref PRRef, path string) (io.ReadCloser, error) {
+	// The base repository also serves the head commits of fork pull requests.
+	return g.fetchFile(ctx, token, ref.Owner, ref.Repo, fmt.Sprintf("refs/pull/%d/head", ref.Number), path)
+}
+
+func (g *githubProvider) FetchBranchFile(ctx context.Context, token string, ref BranchRef, path string) (io.ReadCloser, error) {
+	return g.fetchFile(ctx, token, ref.Owner, ref.Repo, "refs/heads/"+ref.Branch, path)
+}
+
+func (g *githubProvider) fetchFile(ctx context.Context, token, owner, repo, gitRef, path string) (io.ReadCloser, error) {
+	requestURL := fmt.Sprintf(
+		"%s/repos/%s/%s/contents/%s?ref=%s",
+		g.apiBaseURL,
+		url.PathEscape(owner),
+		url.PathEscape(repo),
+		escapePathPreserveSlashes(path),
+		url.QueryEscape(gitRef),
+	)
+	return g.fetchMedia(ctx, requestURL, token, "application/vnd.github.raw", promoauth.SourceGitProviderFile)
+}
+
 func (g *githubProvider) fetchDiff(
 	ctx context.Context,
 	requestURL string,
 	token string,
 	source promoauth.Oauth2Source,
 ) (string, error) {
+	body, err := g.fetchMedia(ctx, requestURL, token, "application/vnd.github.diff", source)
+	if err != nil {
+		return "", err
+	}
+	defer body.Close()
+
+	// Read one extra byte beyond MaxDiffSize so we can detect
+	// whether the diff exceeds the limit. LimitReader stops us
+	// allocating an arbitrarily large buffer by accident.
+	buf, err := io.ReadAll(io.LimitReader(body, MaxDiffSize+1))
+	if err != nil {
+		return "", xerrors.Errorf("read github diff response: %w", err)
+	}
+	if len(buf) > MaxDiffSize {
+		return "", ErrDiffTooLarge
+	}
+	return string(buf), nil
+}
+
+// fetchMedia requests requestURL in the given media type and returns the
+// response body, which the caller must close.
+func (g *githubProvider) fetchMedia(
+	ctx context.Context,
+	requestURL string,
+	token string,
+	mediaType string,
+	source promoauth.Oauth2Source,
+) (io.ReadCloser, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, requestURL, nil)
 	if err != nil {
-		return "", xerrors.Errorf("create github diff request: %w", err)
+		return nil, xerrors.Errorf("create github diff request: %w", err)
 	}
-	req.Header.Set("Accept", "application/vnd.github.diff")
+	req.Header.Set("Accept", mediaType)
 	req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
 	req.Header.Set("User-Agent", "coder-chat-diff")
 	if token != "" {
@@ -615,38 +554,27 @@ func (g *githubProvider) fetchDiff(
 
 	resp, err := g.do(ctx, req, source)
 	if err != nil {
-		return "", xerrors.Errorf("execute github diff request: %w", err)
+		return nil, xerrors.Errorf("execute github diff request: %w", err)
+	}
+	if resp.StatusCode == http.StatusOK {
+		return resp.Body, nil
 	}
 	defer resp.Body.Close()
 
-	if resp.StatusCode != http.StatusOK {
-		if rlErr := checkRateLimitError(resp, g.clock, "X-Ratelimit-Reset", "X-Ratelimit-Remaining"); rlErr != nil {
-			return "", rlErr
-		}
-		body, readErr := io.ReadAll(io.LimitReader(resp.Body, 8192))
-		if readErr != nil {
-			err := xerrors.Errorf("github diff request failed with status %d", resp.StatusCode)
-			return "", rejectedOrOriginal(resp, err)
-		}
-		err := xerrors.Errorf(
-			"github diff request failed with status %d: %s",
-			resp.StatusCode,
-			strings.TrimSpace(string(body)),
-		)
-		return "", rejectedOrOriginal(resp, err)
+	if rlErr := checkRateLimitError(resp, g.clock, "X-Ratelimit-Reset", "X-Ratelimit-Remaining"); rlErr != nil {
+		return nil, rlErr
 	}
-
-	// Read one extra byte beyond MaxDiffSize so we can detect
-	// whether the diff exceeds the limit. LimitReader stops us
-	// allocating an arbitrarily large buffer by accident.
-	buf, err := io.ReadAll(io.LimitReader(resp.Body, MaxDiffSize+1))
-	if err != nil {
-		return "", xerrors.Errorf("read github diff response: %w", err)
+	body, readErr := io.ReadAll(io.LimitReader(resp.Body, 8192))
+	if readErr != nil {
+		err := xerrors.Errorf("github diff request failed with status %d", resp.StatusCode)
+		return nil, rejectedOrOriginal(resp, err)
 	}
-	if len(buf) > MaxDiffSize {
-		return "", ErrDiffTooLarge
-	}
-	return string(buf), nil
+	err = xerrors.Errorf(
+		"github diff request failed with status %d: %s",
+		resp.StatusCode,
+		strings.TrimSpace(string(body)),
+	)
+	return nil, rejectedOrOriginal(resp, err)
 }
 
 // reviewStats holds aggregated review statistics for a PR.

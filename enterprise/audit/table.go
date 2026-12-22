@@ -23,7 +23,8 @@ var AuditActionMap = map[string][]codersdk.AuditAction{
 	"TemplateVersion":                  {codersdk.AuditActionCreate, codersdk.AuditActionWrite},
 	"User":                             {codersdk.AuditActionCreate, codersdk.AuditActionWrite, codersdk.AuditActionDelete},
 	"Workspace":                        {codersdk.AuditActionCreate, codersdk.AuditActionWrite, codersdk.AuditActionDelete},
-	"WorkspaceBuild":                   {codersdk.AuditActionStart, codersdk.AuditActionStop},
+	"WorkspaceBuild":                   {codersdk.AuditActionStart, codersdk.AuditActionStop, codersdk.AuditActionCancel},
+	"WorkspaceAgentPortShare":          {codersdk.AuditActionCreate, codersdk.AuditActionWrite, codersdk.AuditActionDelete},
 	"Group":                            {codersdk.AuditActionCreate, codersdk.AuditActionWrite, codersdk.AuditActionDelete},
 	"APIKey":                           {codersdk.AuditActionLogin, codersdk.AuditActionLogout, codersdk.AuditActionRegister, codersdk.AuditActionCreate, codersdk.AuditActionWrite, codersdk.AuditActionDelete},
 	"License":                          {codersdk.AuditActionCreate, codersdk.AuditActionDelete},
@@ -213,6 +214,13 @@ var auditableResourcesTypes = map[any]map[string]Action{
 		"next_start_at":      ActionTrack,
 		"group_acl":          ActionTrack,
 		"user_acl":           ActionTrack,
+	},
+	&database.WorkspaceAgentPortShare{}: {
+		"workspace_id": ActionIgnore,
+		"agent_name":   ActionTrack,
+		"port":         ActionTrack,
+		"share_level":  ActionTrack,
+		"protocol":     ActionTrack,
 	},
 	&database.WorkspaceBuild{}: {
 		"id":                             ActionIgnore,
