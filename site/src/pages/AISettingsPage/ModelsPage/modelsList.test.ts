@@ -150,12 +150,24 @@ describe("aiModelDisplayName", () => {
 				coder_agents_configurations: [configuration("A"), configuration("B")],
 			}),
 		).toBe(known.displayName);
-		// The configurations' shared name wins over the catalog name.
+		// The configurations' shared name wins over the catalog name, whether
+		// one configuration has it or several agree on it.
 		expect(
 			aiModelDisplayName({
 				...anthropicModel,
 				model: known.modelIdentifier,
 				coder_agents_configurations: [configuration("Ours")],
+			}),
+		).toBe("Ours");
+		expect(
+			aiModelDisplayName({
+				...anthropicModel,
+				model: known.modelIdentifier,
+				coder_agents_configurations: [
+					configuration("Ours"),
+					configuration(""),
+					configuration("Ours"),
+				],
 			}),
 		).toBe("Ours");
 	});
