@@ -75,6 +75,33 @@ const mockOverviewWorkspace = {
 } satisfies OverviewWorkspace;
 
 const mockChatOverview: ChatOverview = {
+	automations: [
+		{
+			kind: "schedule",
+			organization_id: "org",
+			id: "daily",
+			name: "Daily build report",
+			enabled: true,
+			createdChat: false,
+		},
+		{
+			kind: "schedule",
+			organization_id: "org",
+			id: "weekly",
+			name: "Weekly dependency review and security updates",
+			enabled: false,
+			createdChat: false,
+		},
+		{
+			kind: "schedule",
+			organization_id: "org",
+
+			id: "start",
+			name: "Issue triage",
+			enabled: true,
+			createdChat: true,
+		},
+	],
 	cost: { total_cost_micros: 23_960_000, unpriced_request_count: 0 },
 	isSubagent: false,
 	workspace: mockOverviewWorkspace,

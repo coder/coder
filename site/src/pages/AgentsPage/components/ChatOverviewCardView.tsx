@@ -3,17 +3,32 @@ import { Accessibility } from "@dnd-kit/dom";
 import { DragDropProvider } from "@dnd-kit/react";
 import { isSortable } from "@dnd-kit/react/sortable";
 import { cn } from "cn";
-import { FolderGit2Icon, GitBranchIcon, type LucideIcon } from "lucide-react";
+import {
+	ChevronRightIcon,
+	ClockIcon,
+	FolderGit2Icon,
+	GitBranchIcon,
+	type LucideIcon,
+	ZapIcon,
+} from "lucide-react";
 import { Fragment, useId, useRef } from "react";
 import { Link } from "react-router";
-import type { Chat, ChatDiffStatus, ChatStatus } from "#/api/typesGenerated";
+import type {
+	Chat,
+	ChatAutomation,
+	ChatDiffStatus,
+	ChatStatus,
+} from "#/api/typesGenerated";
 import {
 	Tooltip,
 	TooltipContent,
 	TooltipTrigger,
 } from "#/components/Tooltip/Tooltip";
 import { useIsTruncated } from "../hooks/useIsTruncated";
-import { buildAgentChatPath } from "../utils/navigation";
+import {
+	buildAgentAutomationEditPath,
+	buildAgentChatPath,
+} from "../utils/navigation";
 import type { OverviewAttachment } from "../utils/overviewAttachments";
 import {
 	getOverviewBranches,
@@ -78,6 +93,14 @@ type OverviewRepo = DiffStats & {
  * workspace hides its cell.
  */
 export type ChatOverview = {
+	automations?:
+		| (Pick<
+				ChatAutomation,
+				"kind" | "organization_id" | "id" | "name" | "enabled"
+		  > & {
+				createdChat: boolean;
+		  })[]
+		| "unavailable";
 	/** Absent without AI Gateway or before the first request. */
 	cost?: OverviewCost;
 	/** The cost covers the parent chat and its other subagents too. */
@@ -162,6 +185,7 @@ export const ChatOverviewCardView: React.FC<ChatOverviewCardViewProps> = ({
 		onToggle: () => onToggleSection(section),
 	});
 	const isEmpty =
+		!overview.automations?.length &&
 		overview.cost === undefined &&
 		overview.workspace === undefined &&
 		shownSections.length === 0;
@@ -247,6 +271,42 @@ export const ChatOverviewCardView: React.FC<ChatOverviewCardViewProps> = ({
 				workspace={overview.workspace}
 			/>
 
+			{Boolean(overview.automations?.length) && (
+				<section aria-label="Automations" className="px-1.5 py-2">
+					<h3 className="m-0 mb-1 px-1.5 text-xs font-normal text-content-secondary">
+						Automations
+					</h3>
+					{overview.automations === "unavailable" ? (
+						<div className="px-1.5 text-sm text-content-secondary">
+							Unavailable
+						</div>
+					) : (
+						overview.automations?.map((item) => (
+							<OverviewRow
+								key={item.id}
+								icon={item.kind === "schedule" ? ClockIcon : ZapIcon}
+								iconLabel={item.kind === "schedule" ? "Scheduled" : "MCP event"}
+								label={item.name}
+								subtitle={item.createdChat ? "Created this chat" : undefined}
+								to={buildAgentAutomationEditPath(item)}
+								detail={
+									<>
+										{!item.enabled && (
+											<span className="rounded bg-surface-tertiary px-1.5 py-0.5 text-xs text-content-secondary">
+												Paused
+											</span>
+										)}
+										<ChevronRightIcon
+											aria-hidden
+											className="size-3.5 shrink-0 text-content-secondary"
+										/>
+									</>
+								}
+							/>
+						))
+					)}
+				</section>
+			)}
 			<DragDropProvider
 				sensors={clickableHandleDragSensors}
 				plugins={(defaults) => [

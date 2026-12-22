@@ -7,6 +7,7 @@ import {
 } from "react-query";
 import { useOutletContext } from "react-router";
 import { getErrorMessage } from "#/api/errors";
+import { chatAutomations } from "#/api/queries/chatAutomations";
 import { chatCost } from "#/api/queries/chats";
 import {
 	preferenceSettings,
@@ -22,6 +23,7 @@ import type {
 import { toast } from "#/components/Toaster/toast";
 import { useAuthenticated } from "#/hooks/useAuthenticated";
 import { useTime } from "#/hooks/useTime";
+import { useDashboard } from "#/modules/dashboard/useDashboard";
 import { useFeatureVisibility } from "#/modules/dashboard/useFeatureVisibility";
 import type { AgentsPageOutletContext } from "../AgentsPageLayout";
 import { useChatAttachments } from "../hooks/useChatAttachments";
@@ -79,6 +81,26 @@ export const ChatOverviewCard: React.FC<ChatOverviewCardProps> = ({
 	hasMoreMessages,
 	onOpenTarget,
 }) => {
+	const showAutomations =
+		useDashboard().experiments.includes("chat-automations");
+	const automations = useQuery({
+		...chatAutomations(chat.organization_id, {}),
+		enabled: showAutomations,
+		select: (items) =>
+			items
+				.filter(
+					(item) =>
+						item.target_chat_id === chat.id || item.id === chat.automation_id,
+				)
+				.map(({ id, organization_id, name, enabled, kind }) => ({
+					id,
+					name,
+					enabled,
+					organization_id,
+					kind,
+					createdChat: id === chat.automation_id,
+				})),
+	});
 	const showCost = Boolean(useFeatureVisibility().aibridge);
 	const costQuery = useQuery({
 		...chatCost(getChatCostTreeID(chat) ?? chat.id),
@@ -132,6 +154,9 @@ export const ChatOverviewCard: React.FC<ChatOverviewCardProps> = ({
 		Boolean(chat.workspace_id) && !workspace && !isWorkspaceUnavailable;
 
 	const overview: ChatOverview = {
+		automations: showAutomations
+			? (automations.data ?? (automations.isError ? "unavailable" : undefined))
+			: undefined,
 		cost: getOverviewCost(showCost, costQuery),
 		isSubagent: Boolean(chat.parent_chat_id),
 		workspace: getOverviewWorkspace(
