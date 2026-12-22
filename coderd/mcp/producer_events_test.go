@@ -110,6 +110,8 @@ func TestMCPHTTP_ProducerEvents_Poll(t *testing.T) {
 	defer closer.Close()
 	owner := coderdtest.CreateFirstUser(t, client)
 	memberClient, member := coderdtest.CreateAnotherUser(t, client, owner.OrganizationID)
+	// Events wait for every older transaction of the shared Postgres
+	// cluster, so each step gets its own timeout instead of sharing one.
 	ctx := testutil.Context(t, testutil.WaitSuperLong)
 
 	ownerWS := dbfake.WorkspaceBuild(t, db, database.WorkspaceTable{OrganizationID: owner.OrganizationID, OwnerID: owner.UserID}).Do()
@@ -125,12 +127,14 @@ func TestMCPHTTP_ProducerEvents_Poll(t *testing.T) {
 	cursor := start.Cursor
 
 	t.Log("Step: only events of readable workspaces arrive")
+	ctx = testutil.Context(t, testutil.WaitSuperLong)
 	insertBuildCompleted(ctx, t, db, ownerWS, mcpserver.WorkspaceBuildStatusFailed)
 	insertBuildCompleted(ctx, t, db, memberWS, mcpserver.WorkspaceBuildStatusFailed)
 	events, cursor := pollUntil(ctx, t, session, cursor, nil, 1)
 	require.Equal(t, memberWS.Workspace.ID, buildCompletedData(t, events[0]).WorkspaceID)
 
 	t.Log("Step: arguments filter events")
+	ctx = testutil.Context(t, testutil.WaitSuperLong)
 	otherWS := dbfake.WorkspaceBuild(t, db, database.WorkspaceTable{OrganizationID: owner.OrganizationID, OwnerID: member.ID}).Do()
 	insertBuildCompleted(ctx, t, db, otherWS, mcpserver.WorkspaceBuildStatusFailed)
 	insertBuildCompleted(ctx, t, db, memberWS, mcpserver.WorkspaceBuildStatusSucceeded)
@@ -144,6 +148,7 @@ func TestMCPHTTP_ProducerEvents_Poll(t *testing.T) {
 	require.Equal(t, mcpserver.WorkspaceBuildStatusFailed, data.Status)
 
 	t.Log("Step: a page holds at most maxEvents")
+	ctx = testutil.Context(t, testutil.WaitSuperLong)
 	insertBuildCompleted(ctx, t, db, memberWS, mcpserver.WorkspaceBuildStatusSucceeded)
 	insertBuildCompleted(ctx, t, db, memberWS, mcpserver.WorkspaceBuildStatusSucceeded)
 	var page mcpclient.PollResult
@@ -156,6 +161,7 @@ func TestMCPHTTP_ProducerEvents_Poll(t *testing.T) {
 	_, cursor = pollUntil(ctx, t, session, page.Cursor, nil, 1)
 
 	t.Log("Step: a row of a transaction that commits late is not skipped")
+	ctx = testutil.Context(t, testutil.WaitSuperLong)
 	// T1 takes its transaction ID first, T2 then writes and commits, and
 	// T1 writes last. T1's row has the lower xid but the higher id, so a
 	// reader in id order would deliver T2's row and then skip T1's.
@@ -181,6 +187,7 @@ func TestMCPHTTP_ProducerEvents_Poll(t *testing.T) {
 	require.Equal(t, mcpserver.WorkspaceBuildStatusSucceeded, buildCompletedData(t, events[1]).Status)
 
 	t.Log("Step: an old row that the caller cannot read does not report truncated")
+	ctx = testutil.Context(t, testutil.WaitSuperLong)
 	_, err = sqlDB.ExecContext(ctx,
 		`INSERT INTO mcp_server_producer_events (event_type, organization_id, owner_id, resource_id, data, created_at) VALUES ($1, $2, $3, $4, $5, $6)`,
 		mcpserver.EventWorkspaceBuildCompleted, ownerWS.Workspace.OrganizationID, ownerWS.Workspace.OwnerID, ownerWS.Workspace.ID,
@@ -205,6 +212,7 @@ func TestMCPHTTP_ProducerEvents_Poll(t *testing.T) {
 	}, testutil.IntervalFast)
 
 	t.Log("Step: a row older than maxAgeMs is skipped and reported as truncated")
+	ctx = testutil.Context(t, testutil.WaitSuperLong)
 	_, err = sqlDB.ExecContext(ctx,
 		`INSERT INTO mcp_server_producer_events (event_type, organization_id, owner_id, resource_id, data, created_at) VALUES ($1, $2, $3, $4, $5, $6)`,
 		mcpserver.EventWorkspaceBuildCompleted, memberWS.Workspace.OrganizationID, memberWS.Workspace.OwnerID, memberWS.Workspace.ID,
@@ -222,6 +230,7 @@ func TestMCPHTTP_ProducerEvents_Poll(t *testing.T) {
 	}, testutil.IntervalFast)
 
 	t.Log("Step: bad arguments are refused")
+	ctx = testutil.Context(t, testutil.WaitSuperLong)
 	_, err = session.Poll(ctx, mcpclient.PollParams{
 		Name:      mcpserver.EventWorkspaceBuildCompleted,
 		Arguments: map[string]any{"status": "running"},
@@ -232,6 +241,7 @@ func TestMCPHTTP_ProducerEvents_Poll(t *testing.T) {
 	require.EqualValues(t, -32602, eventsErr.Code)
 
 	t.Log("Step: a cursor older than the retention reports truncated")
+	ctx = testutil.Context(t, testutil.WaitSuperLong)
 	current, err := mcpserver.DecodeEventCursor(*cursor)
 	require.NoError(t, err)
 	// Its rows can have been purged, so the first row after it proves
@@ -246,6 +256,7 @@ func TestMCPHTTP_ProducerEvents_Poll(t *testing.T) {
 	require.False(t, res.Truncated, "the cursor returned with truncated is current")
 
 	t.Log("Step: polls and deliveries are measured")
+	ctx = testutil.Context(t, testutil.WaitSuperLong)
 	latency := promhelp.HistogramValue(t, api.PrometheusRegistry, "coderd_mcp_producer_events_created_to_delivered_seconds",
 		prometheus.Labels{"event_type": mcpserver.EventWorkspaceBuildCompleted})
 	require.NotNil(t, latency)
@@ -462,6 +473,8 @@ func TestMCPHTTP_ProducerEvents_BuildCompleted(t *testing.T) {
 	})
 	t.Cleanup(func() { _ = closeDaemon.Close() })
 	owner := coderdtest.CreateFirstUser(t, client)
+	// Events wait for every older transaction of the shared Postgres
+	// cluster, so each step gets its own timeout instead of sharing one.
 	ctx := testutil.Context(t, testutil.WaitSuperLong)
 	session := connectEvents(ctx, t, client.URL.String()+mcpserver.MCPEndpoint, client.SessionToken())
 	start, err := session.Poll(ctx, mcpclient.PollParams{Name: mcpserver.EventWorkspaceBuildCompleted})
@@ -478,6 +491,7 @@ func TestMCPHTTP_ProducerEvents_BuildCompleted(t *testing.T) {
 	}
 
 	t.Log("Step: a successful build records succeeded")
+	ctx = testutil.Context(t, testutil.WaitSuperLong)
 	version := coderdtest.CreateTemplateVersion(t, client, owner.OrganizationID, nil)
 	coderdtest.AwaitTemplateVersionJobCompleted(t, client, version.ID)
 	template := coderdtest.CreateTemplate(t, client, owner.OrganizationID, version.ID)
@@ -486,6 +500,7 @@ func TestMCPHTTP_ProducerEvents_BuildCompleted(t *testing.T) {
 	require.Equal(t, mcpserver.WorkspaceBuildStatusSucceeded, awaitBuildEvent(okWS, okBuild).Status)
 
 	t.Log("Step: a failed build records failed")
+	ctx = testutil.Context(t, testutil.WaitSuperLong)
 	failVersion := coderdtest.CreateTemplateVersion(t, client, owner.OrganizationID, &echo.Responses{
 		Parse:          echo.ParseComplete,
 		ProvisionInit:  echo.InitComplete,
@@ -501,6 +516,7 @@ func TestMCPHTTP_ProducerEvents_BuildCompleted(t *testing.T) {
 	require.Equal(t, mcpserver.WorkspaceBuildStatusFailed, awaitBuildEvent(failWS, failBuild).Status)
 
 	t.Log("Step: canceling a build that no provisioner picked up records canceled")
+	ctx = testutil.Context(t, testutil.WaitSuperLong)
 	require.NoError(t, closeDaemon.Close())
 	_, err = sqlDB.ExecContext(ctx, `DELETE FROM provisioner_daemons`)
 	require.NoError(t, err)
