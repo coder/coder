@@ -8830,6 +8830,21 @@ func (mr *MockStoreMockRecorder) HasTemplateVersionsUsingCachedModuleFileInOrg(c
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "HasTemplateVersionsUsingCachedModuleFileInOrg", reflect.TypeOf((*MockStore)(nil).HasTemplateVersionsUsingCachedModuleFileInOrg), ctx, arg)
 }
 
+// HasUnnumberedMCPServerProducerEvents mocks base method.
+func (m *MockStore) HasUnnumberedMCPServerProducerEvents(ctx context.Context, maxID int64) (bool, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "HasUnnumberedMCPServerProducerEvents", ctx, maxID)
+	ret0, _ := ret[0].(bool)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// HasUnnumberedMCPServerProducerEvents indicates an expected call of HasUnnumberedMCPServerProducerEvents.
+func (mr *MockStoreMockRecorder) HasUnnumberedMCPServerProducerEvents(ctx, maxID any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "HasUnnumberedMCPServerProducerEvents", reflect.TypeOf((*MockStore)(nil).HasUnnumberedMCPServerProducerEvents), ctx, maxID)
+}
+
 // HydrateAgentChatsContext mocks base method.
 func (m *MockStore) HydrateAgentChatsContext(ctx context.Context, arg database.HydrateAgentChatsContextParams) ([]uuid.UUID, error) {
 	m.ctrl.T.Helper()

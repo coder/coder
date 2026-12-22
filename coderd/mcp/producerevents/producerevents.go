@@ -8,6 +8,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 
 	"github.com/google/uuid"
 	"golang.org/x/xerrors"
@@ -70,6 +71,11 @@ func RecordChatStatusChanged(ctx context.Context, db database.Store, chat databa
 // numberBatchSize bounds the events that one transaction of Number numbers.
 const numberBatchSize = 1000
 
+// errAlreadyNumbered makes InTx roll back a numbering transaction that found
+// nothing to do. The lock gave the transaction an ID, so a commit would cost a
+// WAL flush. The InTx metrics count such a transaction as not successful.
+var errAlreadyNumbered = xerrors.New("events already numbered")
+
 // Number gives every committed event that has none its number, which is its
 // position in the delivery order, and returns the last number given. Every
 // event that committed before the call has a number at or below it.
@@ -78,6 +84,13 @@ const numberBatchSize = 1000
 // number. An event of a transaction that is still open gets a later number
 // once it commits, so readers neither wait for the transaction nor skip its
 // event.
+//
+// Under constant writes, polls queue on the counter lock. A poll that gets the
+// lock after another poll numbered its events returns without numbering: it
+// only checks the events up to the highest unnumbered id it saw before the
+// lock, because a newer event has nearly always arrived. An older transaction
+// that commits an event with a lower id later only causes an unneeded
+// numbering, never a missed event.
 func Number(ctx context.Context, db database.Store) (int64, error) {
 	//nolint:gocritic // The outbox is a system table, and the numbers reveal
 	// no event.
@@ -86,25 +99,38 @@ func Number(ctx context.Context, db database.Store) (int64, error) {
 	if err != nil {
 		return 0, xerrors.Errorf("get events head: %w", err)
 	}
-	if !head.Pending {
+	if head.MaxUnnumberedID == 0 {
 		return head.LastSeq, nil
 	}
-	// The statement after the lock must see what the previous holder of the
+	// The statements after the lock must see what the previous holder of the
 	// lock committed, which needs READ COMMITTED.
 	opts := &database.TxOptions{Isolation: sql.LevelReadCommitted, TxIdentifier: "mcp_number_producer_events"}
 	for {
 		var batch database.NumberMCPServerProducerEventsRow
 		err := db.InTx(func(tx database.Store) error {
-			if _, err := tx.LockMCPServerProducerEventCounter(ctx); err != nil {
+			lockedSeq, err := tx.LockMCPServerProducerEventCounter(ctx)
+			if err != nil {
 				return xerrors.Errorf("lock event counter: %w", err)
 			}
-			var err error
+			unnumbered, err := tx.HasUnnumberedMCPServerProducerEvents(ctx, head.MaxUnnumberedID)
+			if err != nil {
+				return xerrors.Errorf("check unnumbered events: %w", err)
+			}
+			if !unnumbered {
+				// Every event that committed before the call has a number,
+				// given by a previous holder of the lock.
+				batch.LastSeq = lockedSeq
+				return errAlreadyNumbered
+			}
 			batch, err = tx.NumberMCPServerProducerEvents(ctx, numberBatchSize)
 			if err != nil {
 				return xerrors.Errorf("number events: %w", err)
 			}
 			return nil
 		}, opts)
+		if errors.Is(err, errAlreadyNumbered) {
+			return batch.LastSeq, nil
+		}
 		if err != nil {
 			return 0, err
 		}

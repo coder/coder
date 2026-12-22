@@ -32,16 +32,27 @@ WHERE NOT (
 );
 
 -- name: GetMCPServerProducerEventsHead :one
--- last_seq is the last number given to an event. pending reports whether a
--- committed event has no number yet. When none has, every committed event is
--- at or before last_seq, so last_seq is a cursor for "now".
+-- last_seq is the last number given to an event. max_unnumbered_id is the
+-- highest id of a committed event that has no number yet, or 0 when none has.
+-- When it is 0, every committed event is at or before last_seq, so last_seq is
+-- a cursor for "now".
 SELECT
     counter.last_seq,
-    EXISTS (
-        SELECT 1 FROM mcp_server_producer_events WHERE seq IS NULL
-    )::boolean AS pending
+    COALESCE((
+        SELECT MAX(id) FROM mcp_server_producer_events WHERE seq IS NULL
+    ), 0)::bigint AS max_unnumbered_id
 FROM
     mcp_server_producer_event_counter AS counter;
+
+-- name: HasUnnumberedMCPServerProducerEvents :one
+-- Reports whether a committed event with an id at or below max_id has no
+-- number yet. Run after LockMCPServerProducerEventCounter in a READ COMMITTED
+-- transaction, it sees what the previous holders of the lock numbered.
+SELECT EXISTS (
+    SELECT 1
+    FROM mcp_server_producer_events
+    WHERE seq IS NULL AND id <= @max_id::bigint
+)::boolean AS unnumbered;
 
 -- name: LockMCPServerProducerEventCounter :one
 -- Makes numbering transactions run one at a time. It must be a statement of

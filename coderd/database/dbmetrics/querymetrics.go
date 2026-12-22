@@ -4648,6 +4648,14 @@ func (m queryMetricsStore) HasTemplateVersionsUsingCachedModuleFileInOrg(ctx con
 	return r0, r1
 }
 
+func (m queryMetricsStore) HasUnnumberedMCPServerProducerEvents(ctx context.Context, maxID int64) (bool, error) {
+	start := time.Now()
+	r0, r1 := m.s.HasUnnumberedMCPServerProducerEvents(ctx, maxID)
+	m.queryLatencies.WithLabelValues("HasUnnumberedMCPServerProducerEvents").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "HasUnnumberedMCPServerProducerEvents").Inc()
+	return r0, r1
+}
+
 func (m queryMetricsStore) HydrateAgentChatsContext(ctx context.Context, arg database.HydrateAgentChatsContextParams) ([]uuid.UUID, error) {
 	start := time.Now()
 	r0, r1 := m.s.HydrateAgentChatsContext(ctx, arg)

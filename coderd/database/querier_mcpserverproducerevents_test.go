@@ -2,6 +2,7 @@ package database_test
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"testing"
 	"time"
@@ -163,6 +164,75 @@ func TestMCPServerProducerEvents(t *testing.T) {
 
 		head, err := db.GetMCPServerProducerEventsHead(ctx)
 		require.NoError(t, err)
-		require.Equal(t, database.GetMCPServerProducerEventsHeadRow{LastSeq: 1, Pending: false}, head)
+		require.Equal(t, database.GetMCPServerProducerEventsHeadRow{LastSeq: 1, MaxUnnumberedID: 0}, head)
+	})
+
+	// A poll that waited for the counter lock while another numbered its
+	// events returns without numbering, even though a newer event waits.
+	t.Run("SkipNumberedWhileWaiting", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+		db, _, sqlDB := dbtestutil.NewDBWithSQLDB(t)
+		const eventType = "test.skip_numbered"
+		first, later := uuid.New(), uuid.New()
+		require.NoError(t, insertProducerEvent(ctx, db, eventType, first))
+		var firstID int64
+		require.NoError(t, sqlDB.QueryRowContext(ctx, `SELECT id FROM mcp_server_producer_events WHERE resource_id = $1`, first).Scan(&firstID))
+
+		holder, err := sqlDB.BeginTx(ctx, nil)
+		require.NoError(t, err)
+		defer func() { _ = holder.Rollback() }()
+		var holderSeq int64
+		require.NoError(t, holder.QueryRowContext(ctx, `SELECT last_seq FROM mcp_server_producer_event_counter FOR UPDATE`).Scan(&holderSeq))
+
+		type result struct {
+			seq int64
+			err error
+		}
+		done := make(chan result, 1)
+		go func() {
+			seq, err := producerevents.Number(ctx, db)
+			done <- result{seq: seq, err: err}
+		}()
+		require.True(t, testutil.Eventually(ctx, t, func(ctx context.Context) bool {
+			var waiting bool
+			err := sqlDB.QueryRowContext(ctx, `SELECT EXISTS (
+				SELECT 1 FROM pg_stat_activity
+				WHERE datname = current_database()
+					AND pid <> pg_backend_pid()
+					AND wait_event_type = 'Lock'
+					AND query LIKE '%mcp_server_producer_event_counter%FOR UPDATE%'
+			)`).Scan(&waiting)
+			return err == nil && waiting
+		}, testutil.IntervalFast, "Number does not wait for the counter lock"))
+
+		holderSeq++
+		_, err = holder.ExecContext(ctx, `UPDATE mcp_server_producer_events SET seq = $1 WHERE id = $2`, holderSeq, firstID)
+		require.NoError(t, err)
+		_, err = holder.ExecContext(ctx, `UPDATE mcp_server_producer_event_counter SET last_seq = $1`, holderSeq)
+		require.NoError(t, err)
+		require.NoError(t, insertProducerEvent(ctx, db, eventType, later))
+		require.NoError(t, holder.Commit())
+
+		var got result
+		select {
+		case got = <-done:
+		case <-ctx.Done():
+			t.Fatal("timed out waiting for Number")
+		}
+		require.NoError(t, got.err)
+		require.Equal(t, holderSeq, got.seq)
+		var laterSeq sql.NullInt64
+		require.NoError(t, sqlDB.QueryRowContext(ctx, `SELECT seq FROM mcp_server_producer_events WHERE resource_id = $1`, later).Scan(&laterSeq))
+		require.False(t, laterSeq.Valid, "the later event was numbered")
+
+		seq, err := producerevents.Number(ctx, db)
+		require.NoError(t, err)
+		require.Equal(t, holderSeq+1, seq)
+		rows, err := readProducerEvents(ctx, db, eventType, holderSeq)
+		require.NoError(t, err)
+		require.Len(t, rows, 1)
+		require.Equal(t, later, rows[0].ResourceID)
+		require.Equal(t, holderSeq+1, rows[0].Seq.Int64)
 	})
 }

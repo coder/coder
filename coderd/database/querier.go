@@ -864,9 +864,10 @@ type sqlcQuerier interface {
 	GetMCPServerProducerChatEventsAfter(ctx context.Context, arg GetMCPServerProducerChatEventsAfterParams) ([]GetMCPServerProducerChatEventsAfterRow, error)
 	// Numbered events after the cursor, in delivery order.
 	GetMCPServerProducerEventsAfter(ctx context.Context, arg GetMCPServerProducerEventsAfterParams) ([]MCPServerProducerEvent, error)
-	// last_seq is the last number given to an event. pending reports whether a
-	// committed event has no number yet. When none has, every committed event is
-	// at or before last_seq, so last_seq is a cursor for "now".
+	// last_seq is the last number given to an event. max_unnumbered_id is the
+	// highest id of a committed event that has no number yet, or 0 when none has.
+	// When it is 0, every committed event is at or before last_seq, so last_seq is
+	// a cursor for "now".
 	GetMCPServerProducerEventsHead(ctx context.Context) (GetMCPServerProducerEventsHeadRow, error)
 	// The rows of GetMCPServerProducerEventsAfter whose workspace the caller can
 	// read, after the optional filters: resource_id (the nil UUID matches every
@@ -1360,6 +1361,10 @@ type sqlcQuerier interface {
 	// module-file downloads so a daemon cannot read another organization's cached
 	// Terraform module source.
 	HasTemplateVersionsUsingCachedModuleFileInOrg(ctx context.Context, arg HasTemplateVersionsUsingCachedModuleFileInOrgParams) (bool, error)
+	// Reports whether a committed event with an id at or below max_id has no
+	// number yet. Run after LockMCPServerProducerEventCounter in a READ COMMITTED
+	// transaction, it sees what the previous holders of the lock numbered.
+	HasUnnumberedMCPServerProducerEvents(ctx context.Context, maxID int64) (bool, error)
 	// Stamps the pinned hash and error on every not-yet-hydrated chat for
 	// an agent (context_aggregate_hash IS NULL) and copies the agent's
 	// current context resources onto those chats in the same statement, so

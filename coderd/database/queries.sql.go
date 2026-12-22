@@ -24390,25 +24390,26 @@ func (q *sqlQuerier) GetMCPServerProducerEventsAfter(ctx context.Context, arg Ge
 const getMCPServerProducerEventsHead = `-- name: GetMCPServerProducerEventsHead :one
 SELECT
     counter.last_seq,
-    EXISTS (
-        SELECT 1 FROM mcp_server_producer_events WHERE seq IS NULL
-    )::boolean AS pending
+    COALESCE((
+        SELECT MAX(id) FROM mcp_server_producer_events WHERE seq IS NULL
+    ), 0)::bigint AS max_unnumbered_id
 FROM
     mcp_server_producer_event_counter AS counter
 `
 
 type GetMCPServerProducerEventsHeadRow struct {
-	LastSeq int64 `db:"last_seq" json:"last_seq"`
-	Pending bool  `db:"pending" json:"pending"`
+	LastSeq         int64 `db:"last_seq" json:"last_seq"`
+	MaxUnnumberedID int64 `db:"max_unnumbered_id" json:"max_unnumbered_id"`
 }
 
-// last_seq is the last number given to an event. pending reports whether a
-// committed event has no number yet. When none has, every committed event is
-// at or before last_seq, so last_seq is a cursor for "now".
+// last_seq is the last number given to an event. max_unnumbered_id is the
+// highest id of a committed event that has no number yet, or 0 when none has.
+// When it is 0, every committed event is at or before last_seq, so last_seq is
+// a cursor for "now".
 func (q *sqlQuerier) GetMCPServerProducerEventsHead(ctx context.Context) (GetMCPServerProducerEventsHeadRow, error) {
 	row := q.db.QueryRowContext(ctx, getMCPServerProducerEventsHead)
 	var i GetMCPServerProducerEventsHeadRow
-	err := row.Scan(&i.LastSeq, &i.Pending)
+	err := row.Scan(&i.LastSeq, &i.MaxUnnumberedID)
 	return i, err
 }
 
@@ -24502,6 +24503,24 @@ func (q *sqlQuerier) GetMCPServerProducerWorkspaceEventsAfter(ctx context.Contex
 		return nil, err
 	}
 	return items, nil
+}
+
+const hasUnnumberedMCPServerProducerEvents = `-- name: HasUnnumberedMCPServerProducerEvents :one
+SELECT EXISTS (
+    SELECT 1
+    FROM mcp_server_producer_events
+    WHERE seq IS NULL AND id <= $1::bigint
+)::boolean AS unnumbered
+`
+
+// Reports whether a committed event with an id at or below max_id has no
+// number yet. Run after LockMCPServerProducerEventCounter in a READ COMMITTED
+// transaction, it sees what the previous holders of the lock numbered.
+func (q *sqlQuerier) HasUnnumberedMCPServerProducerEvents(ctx context.Context, maxID int64) (bool, error) {
+	row := q.db.QueryRowContext(ctx, hasUnnumberedMCPServerProducerEvents, maxID)
+	var unnumbered bool
+	err := row.Scan(&unnumbered)
+	return unnumbered, err
 }
 
 const insertMCPServerProducerEvent = `-- name: InsertMCPServerProducerEvent :exec
