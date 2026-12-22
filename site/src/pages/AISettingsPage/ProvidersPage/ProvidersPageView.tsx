@@ -59,8 +59,6 @@ const ProvidersPageView: React.FC<ProvidersPageViewProps> = ({
 	error,
 	providers,
 }) => {
-	const navigate = useNavigate();
-
 	return (
 		<div>
 			<SettingsHeader actions={<AddProviderDropdown />}>
@@ -110,9 +108,7 @@ const ProvidersPageView: React.FC<ProvidersPageViewProps> = ({
 							<ProviderRow
 								key={provider.name}
 								provider={provider}
-								onClick={() =>
-									navigate(`/ai/settings/providers/${provider.name}`)
-								}
+								link={`/ai/settings/providers/${provider.name}`}
 							/>
 						))
 					)}

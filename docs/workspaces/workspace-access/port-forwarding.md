@@ -110,12 +110,23 @@ Coder will also detect if apps inside the workspace are listening on ports, and 
 You can share ports as URLs, either with other authenticated coder users or publicly.
 Using the open ports interface, you can assign a sharing level to a port.
 
-- `owner` (Default): The implicit sharing level for all listening ports, only visible to the workspace owner
+- `owner` (Default): The implicit sharing level for all listening ports, accessible by the workspace owner, users the workspace is shared with, and users with the Owner role unless the deployment sets `CODER_DISABLE_OWNER_WORKSPACE_ACCESS`.
 - `organization`: Accessible by authenticated users in the same organization as the workspace.
 - `authenticated`: Accessible by other authenticated Coder users on the same deployment.
 - `public`: Accessible by any user with the associated URL.
 
 Once a port is shared at either `authenticated` or `public` levels, it will stay pinned in the open ports UI for better visibility regardless of whether or not it is still accessible.
+
+Apps and ports shared at the `organization`, `authenticated`, or `public` level can't register a service worker for visitors who reach them only through that sharing level.
+A service worker stays installed in each visitor's browser and keeps handling that visitor's requests to the app's URL, even after the app or port is no longer shared.
+Coder answers those visitors' requests for the service worker script with `403 Forbidden`.
+You, users and groups you share the workspace with, and users with the Owner role (unless your deployment disables owner workspace access) can still register service workers at any sharing level.
+On a `public` subdomain app or port, Coder knows who you are only after your browser signs in to workspace apps on that domain, for example when you open an `owner`-level app.
+Until then, Coder treats you as an anonymous visitor, so you can't register a service worker there.
+Someone you share your workspace with can change what its apps serve, including a service worker in your browser that stays after you remove them.
+After you remove someone from your workspace, clear the site data for the workspace's app URLs in your browser.
+Your browser keeps service workers that apps registered before your Coder deployment was upgraded.
+To remove one, clear the site data for the app's URL in your browser.
 
 ![Annotated port controls in the UI](../../images/networking/annotatedports.png)
 

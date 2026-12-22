@@ -2135,6 +2135,7 @@ export interface AssignableRoles extends Role {
 
 // From codersdk/audit.go
 export type AuditAction =
+	| "cancel"
 	| "close"
 	| "connect"
 	| "create"
@@ -2150,6 +2151,7 @@ export type AuditAction =
 	| "write";
 
 export const AuditActions: AuditAction[] = [
+	"cancel",
 	"close",
 	"connect",
 	"create",
@@ -6054,6 +6056,8 @@ export interface DangerousConfig {
 	readonly allow_path_app_sharing: boolean;
 	readonly allow_path_app_site_owner_access: boolean;
 	readonly allow_all_cors: boolean;
+	readonly allow_template_admin_state_pull: boolean;
+	readonly allow_cross_origin_app_requests: boolean;
 }
 
 // From codersdk/database.go
@@ -6576,6 +6580,7 @@ export type Experiment =
 	| "enable-ai-workspace-debug"
 	| "example"
 	| "mcp-server-http"
+	| "mcp-server-producer-events"
 	| "no_nats_pubsub"
 	| "notifications"
 	| "open-preview"
@@ -6657,6 +6662,7 @@ export const Experiments: Experiment[] = [
 	"enable-ai-workspace-debug",
 	"example",
 	"mcp-server-http",
+	"mcp-server-producer-events",
 	"no_nats_pubsub",
 	"notifications",
 	"open-preview",
@@ -10496,6 +10502,7 @@ export type ResourceType =
 	| "user_skill"
 	| "workspace"
 	| "workspace_agent"
+	| "workspace_agent_port_share"
 	| "workspace_app"
 	| "workspace_build"
 	| "workspace_proxy";
@@ -10549,6 +10556,7 @@ export const ResourceTypes: ResourceType[] = [
 	"user_skill",
 	"workspace",
 	"workspace_agent",
+	"workspace_agent_port_share",
 	"workspace_app",
 	"workspace_build",
 	"workspace_proxy",

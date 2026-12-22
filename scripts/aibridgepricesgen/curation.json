@@ -25,6 +25,10 @@
 			"reasoningEffort": "high"
 		},
 		{
+			"modelIdentifier": "claude-opus-5-6",
+			"reasoningEffort": "high"
+		},
+		{
 			"modelIdentifier": "claude-opus-5-5",
 			"reasoningEffort": "high"
 		},
@@ -42,6 +46,10 @@
 		},
 		{
 			"modelIdentifier": "claude-opus-4-6",
+			"reasoningEffort": "high"
+		},
+		{
+			"modelIdentifier": "claude-sonnet-5-6",
 			"reasoningEffort": "high"
 		},
 		{
@@ -74,10 +82,16 @@
 			"modelIdentifier": "claude-fable-5"
 		},
 		{
+			"modelIdentifier": "claude-opus-5-6"
+		},
+		{
 			"modelIdentifier": "claude-opus-5-5"
 		},
 		{
 			"modelIdentifier": "claude-opus-5"
+		},
+		{
+			"modelIdentifier": "claude-sonnet-5-6"
 		},
 		{
 			"modelIdentifier": "claude-sonnet-5-5"
@@ -146,11 +160,17 @@
 			"aliases": ["global.anthropic.claude-haiku-4-5-20251001-v1:0"]
 		},
 		{
+			"modelIdentifier": "global.anthropic.claude-sonnet-5-6"
+		},
+		{
 			"modelIdentifier": "global.anthropic.claude-sonnet-5-5"
 		},
 		{
 			"modelIdentifier": "anthropic.claude-sonnet-5",
 			"aliases": ["global.anthropic.claude-sonnet-5"]
+		},
+		{
+			"modelIdentifier": "global.anthropic.claude-opus-5-6"
 		},
 		{
 			"modelIdentifier": "anthropic.claude-opus-5-5",
@@ -353,10 +373,16 @@
 			"modelIdentifier": "anthropic/claude-fable-5"
 		},
 		{
+			"modelIdentifier": "anthropic/claude-opus-5.6"
+		},
+		{
 			"modelIdentifier": "anthropic/claude-opus-5.5"
 		},
 		{
 			"modelIdentifier": "anthropic/claude-opus-5"
+		},
+		{
+			"modelIdentifier": "anthropic/claude-sonnet-5.6"
 		},
 		{
 			"modelIdentifier": "anthropic/claude-sonnet-5.5"
@@ -500,10 +526,16 @@
 			"modelIdentifier": "anthropic/claude-fable-5"
 		},
 		{
+			"modelIdentifier": "anthropic/claude-opus-5.6"
+		},
+		{
 			"modelIdentifier": "anthropic/claude-opus-5.5"
 		},
 		{
 			"modelIdentifier": "anthropic/claude-opus-5"
+		},
+		{
+			"modelIdentifier": "anthropic/claude-sonnet-5.6"
 		},
 		{
 			"modelIdentifier": "anthropic/claude-sonnet-5.5"
