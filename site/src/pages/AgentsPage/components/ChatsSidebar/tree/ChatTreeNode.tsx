@@ -468,7 +468,8 @@ const ChatRowIndicators: React.FC<ChatRowIndicatorsProps> = ({
 }) => {
 	const draftIcon = (
 		<PencilLineIcon
-			className="size-3.5 text-content-secondary"
+			className="size-3 text-content-secondary/70"
+			strokeWidth={1.5}
 			aria-hidden="true"
 		/>
 	);
