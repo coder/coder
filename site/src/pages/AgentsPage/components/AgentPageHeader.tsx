@@ -44,6 +44,8 @@ type AgentPageHeaderProps = {
 	children?: React.ReactNode;
 	/** Shows a mobile back link instead of the logo and section switcher. */
 	mobileBack?: { to: To; label: string; alignWithChatTopBar?: boolean };
+	/** Adds a centered mobile title and hides the mobile action row. */
+	mobileTitle?: string;
 	/** Overlays the page instead of taking its own row. */
 	floating?: boolean;
 	chimeEnabled?: boolean;
@@ -55,6 +57,7 @@ type AgentPageHeaderProps = {
 export const AgentPageHeader: React.FC<AgentPageHeaderProps> = ({
 	children,
 	mobileBack,
+	mobileTitle,
 	floating = false,
 	chimeEnabled: controlledChimeEnabled,
 	onToggleChime,
@@ -108,6 +111,7 @@ export const AgentPageHeader: React.FC<AgentPageHeaderProps> = ({
 			className={cn(
 				"order-first flex h-12 w-full shrink-0 items-center gap-2 border-b px-4 sm:order-0 sm:h-auto sm:w-auto sm:border-b-0 sm:px-4 sm:py-1",
 				mobileBack?.alignWithChatTopBar && "py-1.5",
+				mobileTitle && "relative",
 				// The row spans the page width, so only its buttons take clicks.
 				floating && "pointer-events-none absolute inset-x-0 top-0 z-10",
 			)}
@@ -142,6 +146,11 @@ export const AgentPageHeader: React.FC<AgentPageHeaderProps> = ({
 					)}
 				</div>
 			)}
+			{mobileTitle && (
+				<h1 className="pointer-events-none absolute inset-y-0 left-1/2 z-10 m-0 flex -translate-x-1/2 items-center whitespace-nowrap text-sm font-medium text-content-primary sm:hidden">
+					{mobileTitle}
+				</h1>
+			)}
 			{isSidebarCollapsed && (
 				<LeftSidebarToggle
 					isOpen={false}
@@ -155,7 +164,7 @@ export const AgentPageHeader: React.FC<AgentPageHeaderProps> = ({
 					{children}
 				</div>
 			)}
-			{!isDesktop && (
+			{!isDesktop && !mobileTitle && (
 				<div className="pointer-events-auto ml-auto flex items-center gap-1 sm:hidden">
 					{location.pathname !== "/agents" && (
 						<Button

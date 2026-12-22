@@ -53,8 +53,9 @@ describe("ChatSharingPopover", () => {
 		renderWithAuth(<ChatShareButton chatId={chatId} organizationId="org-1" />);
 
 		await user.click(await screen.findByRole("button", { name: "Share" }));
+		const dialog = await screen.findByRole("dialog", { name: "Chat sharing" });
 		await user.click(
-			await screen.findByRole("button", {
+			await within(dialog).findByRole("button", {
 				name: "User or group Search for user or group",
 			}),
 		);

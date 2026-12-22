@@ -196,6 +196,7 @@ const ProjectsPage: React.FC = () => {
 					label: "Back",
 					alignWithChatTopBar: true,
 				}}
+				mobileTitle="Projects"
 				floating
 			/>
 			<ProjectsPageView

@@ -1217,6 +1217,15 @@ export const ProjectsList: Story = {
 	},
 };
 
+export const ShortMobileProjectsList: Story = {
+	...ProjectsList,
+	decorators: ShortMobileViewport.decorators,
+	parameters: {
+		...ProjectsList.parameters,
+		...ShortMobileViewport.parameters,
+	},
+};
+
 export const PromptLink: Story = {
 	parameters: {
 		reactRouter: reactRouterParameters({
