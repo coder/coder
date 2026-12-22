@@ -176,12 +176,12 @@ export const CommentableDiffViewer: React.FC<CommentableDiffViewerProps> = ({
 		range: SelectedLineRange;
 	} | null>(null);
 
-	// CodeView ignores same-version updates to existing items. Callers supply
-	// a new parsedFiles array when diff content changes.
+	// Keep the current files while a comment is open, because new files can remove
+	// its line. CodeView ignores new files unless the version changes.
 	const [version, setVersion] = useState(0);
-	const [prevParsedFiles, setPrevParsedFiles] = useState(parsedFiles);
-	if (prevParsedFiles !== parsedFiles) {
-		setPrevParsedFiles(parsedFiles);
+	const [shownFiles, setShownFiles] = useState(parsedFiles);
+	if (shownFiles !== parsedFiles && !activeCommentBox) {
+		setShownFiles(parsedFiles);
 		setVersion((v) => v + 1);
 	}
 
@@ -262,7 +262,7 @@ export const CommentableDiffViewer: React.FC<CommentableDiffViewerProps> = ({
 		if (!activeCommentBox) return;
 		const { startLine, endLine, side } = contentRangeForBox(activeCommentBox);
 		const content = extractDiffContent(
-			parsedFiles,
+			shownFiles,
 			activeCommentBox.fileName,
 			startLine,
 			endLine,
@@ -301,7 +301,7 @@ export const CommentableDiffViewer: React.FC<CommentableDiffViewerProps> = ({
 	return (
 		<DiffViewer
 			{...diffViewerProps}
-			parsedFiles={parsedFiles}
+			parsedFiles={shownFiles}
 			version={version}
 			onLineNumberClick={handleLineNumberClick}
 			onLineSelected={handleLineSelected}
