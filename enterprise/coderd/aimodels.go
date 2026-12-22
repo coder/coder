@@ -128,9 +128,11 @@ func (api *API) createOrganizationAIModel(rw http.ResponseWriter, r *http.Reques
 	// save is refused as a whole rather than creating only the AI Governance
 	// model.
 	if len(configParams) > 0 && !api.Authorize(r, policy.ActionCreate, rbac.ResourceChatModelConfig.InOrg(org.ID)) {
+		const detail = "Remove the Coder Agents configurations and try again, or ask an administrator for access."
 		httpapi.Write(ctx, rw, http.StatusForbidden, codersdk.Response{
-			Message: "You can't create Coder Agents configurations in this organization.",
-			Detail:  "Remove the Coder Agents configurations and try again, or ask an administrator for access.",
+			Message:     "You can't create Coder Agents configurations in this organization.",
+			Detail:      detail,
+			Validations: []codersdk.ValidationError{{Field: "coder_agents_configurations", Detail: detail}},
 		})
 		return
 	}

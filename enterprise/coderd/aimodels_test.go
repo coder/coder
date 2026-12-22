@@ -981,13 +981,15 @@ func TestCreateOrganizationAIModelCustomRoleAccess(t *testing.T) {
 		price          *codersdk.AIModelTokenPrices
 		configurations []codersdk.CreateAIModelCoderAgentsConfiguration
 		wantStatus     int // zero means the request succeeds
+		wantFields     []string
 	}{
 		{name: "CreateOnly", client: createOnly, wantStatus: http.StatusForbidden},
 		{name: "CreateReadNoPrice", client: createRead},
 		{name: "CreateReadWithPrice", client: createRead, price: price, wantStatus: http.StatusForbidden},
 		{name: "CreateReadUpdateWithPrice", client: createReadUpdate, price: price},
-		// None of these roles may create Coder Agents configurations.
-		{name: "CreateReadWithConfigurations", client: createRead, configurations: configurations, wantStatus: http.StatusForbidden},
+		// None of these roles may create Coder Agents configurations. The
+		// field shows the endpoint refused before saving, not dbauthz mid-save.
+		{name: "CreateReadWithConfigurations", client: createRead, configurations: configurations, wantStatus: http.StatusForbidden, wantFields: []string{"coder_agents_configurations"}},
 	} {
 		model := "claude-custom-role-" + tc.name
 		_, err := tc.client.CreateAIModel(ctx, s.orgID, codersdk.CreateAIModelRequest{
@@ -996,7 +998,11 @@ func TestCreateOrganizationAIModelCustomRoleAccess(t *testing.T) {
 			Price:                     tc.price,
 			CoderAgentsConfigurations: tc.configurations,
 		})
-		requireAIModelStatus(t, err, tc.wantStatus)
+		if tc.wantStatus == 0 {
+			require.NoError(t, err, tc.name)
+		} else {
+			requireAIModelError(t, err, tc.wantStatus, tc.wantFields...)
+		}
 
 		models, err := s.owner.AIModels(ctx, s.orgID, codersdk.AIModelsFilter{ProviderID: s.provider.ID, Model: model})
 		require.NoError(t, err, tc.name)
