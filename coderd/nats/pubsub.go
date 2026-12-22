@@ -131,8 +131,9 @@ type Options struct {
 	// CA fetched from this cache on each handshake. Nil keeps routes
 	// plaintext (token auth only). cryptokeys.SigningKeycache satisfies this.
 	//
-	// The leaf's IP SAN (and the accept-side source binding) is this replica's
-	// ClusterHost, so ClusterHost must be an IP for mTLS to activate.
+	// The leaf's IP SAN is this replica's ClusterHost, so ClusterHost must be an
+	// IP for mTLS to activate. Peers only accept a leaf whose IP SAN is the
+	// ClusterHost of a replica that their PeerFetcher knows.
 	ClusterCA cryptokeys.SigningKeycache
 
 	// clock overrides the cluster TLS clock, for tests.
@@ -329,6 +330,10 @@ func New(ctx context.Context, logger slog.Logger, opts Options) (pubSub *Pubsub,
 		return nil, err
 	}
 
+	if opts.PeerFetcher == nil {
+		opts.PeerFetcher = NopPeerFetcher{}
+	}
+
 	// When ClusterCA is set, install the cluster TLS callbacks at boot so the
 	// route listener can negotiate mTLS. The callbacks read the CA cache on
 	// each handshake, so the default noop cache keeps routes inert (no leaf can
@@ -339,7 +344,7 @@ func New(ctx context.Context, logger slog.Logger, opts Options) (pubSub *Pubsub,
 	var ct *clusterTLS
 	if !opts.disableCluster && opts.ClusterCA != nil {
 		selfIP := net.ParseIP(opts.ClusterHost)
-		ct = newClusterTLS(ctx, logger, opts.clock, opts.ClusterCA, selfIP)
+		ct = newClusterTLS(ctx, logger, opts.clock, opts.ClusterCA, opts.PeerFetcher, selfIP)
 		sopts.Cluster.TLSConfig = ct.tlsConfig()
 		// Leave TLSTimeout unset (NATS defaults to 2s) unless a test overrides
 		// it; the default has not shown a need to change in production.
@@ -362,10 +367,6 @@ func New(ctx context.Context, logger slog.Logger, opts Options) (pubSub *Pubsub,
 	logger.Debug(context.Background(), "embedded nats server started",
 		slog.F("client_url", ns.ClientURL()),
 	)
-
-	if opts.PeerFetcher == nil {
-		opts.PeerFetcher = NopPeerFetcher{}
-	}
 
 	p := newPubsub(ctx, logger, opts)
 	defer func() {

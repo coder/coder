@@ -269,38 +269,58 @@ func TestPubsub_ClusterTLS(t *testing.T) {
 		}, testutil.WaitLong, testutil.IntervalFast)
 	})
 
-	t.Run("SANMismatch", func(t *testing.T) {
+	t.Run("SANDiffersFromSourceIP", func(t *testing.T) {
 		t.Parallel()
 
 		ca := generateTestCA(t, 1)
 		cache := func() *fakeCACache {
 			return &fakeCACache{active: ca, byID: map[string]*cryptokeys.NATSCA{"1": ca}}
 		}
-		// Both nodes bind and connect on loopback and know each other as peers,
-		// so the CA and source-membership checks pass. But both mint their leaf
-		// with a SAN that does not match the loopback address they connect from,
-		// so every handshake is rejected on the SAN binding alone and no route
-		// forms. This isolates the SAN check: a valid CA-signed leaf presented
-		// from a known replica is still rejected when the cert is not bound to
-		// the address it connects from (e.g. a stolen or mis-minted leaf).
+		// NAT between replicas rewrites the source IP, so it does not match the
+		// leaf's IP SAN. Both nodes connect from loopback with a leaf for their
+		// own registered cluster host, and the routes must still form.
+		ipA, ipB := net.IPv4(100, 64, 1, 10), net.IPv4(100, 64, 2, 10)
+		a := newTLSPubsub(t, cache(), net.IPv4(127, 0, 0, 1))
+		b := newTLSPubsub(t, cache(), net.IPv4(127, 0, 0, 1))
+		setLeafSAN(a, ipA)
+		setLeafSAN(b, ipB)
+
+		a.SetPeerFetcher(&testPeerFetcher{addresses: []string{clusterRouteAddress(t, b)}, peerIPs: []net.IP{ipB}})
+		b.SetPeerFetcher(&testPeerFetcher{addresses: []string{clusterRouteAddress(t, a)}, peerIPs: []net.IP{ipA}})
+
+		require.Eventually(t, func() bool {
+			return numRoutes(t, a) > 0 && numRoutes(t, b) > 0
+		}, testutil.WaitLong, testutil.IntervalFast)
+	})
+
+	t.Run("UnknownReplicaRejected", func(t *testing.T) {
+		t.Parallel()
+
+		ca := generateTestCA(t, 1)
+		cache := func() *fakeCACache {
+			return &fakeCACache{active: ca, byID: map[string]*cryptokeys.NATSCA{"1": ca}}
+		}
+		// b's leaf chains to the CA, but its IP SAN is not a live replica's. b
+		// trusts a, so only a's check can reject the routes, both when a dials b
+		// and when b dials a.
 		sinkA := testutil.NewFakeSink(t)
-		sinkB := testutil.NewFakeSink(t)
 		a := newTLSPubsub(t, cache(), net.IPv4(127, 0, 0, 1), sinkA)
-		b := newTLSPubsub(t, cache(), net.IPv4(127, 0, 0, 1), sinkB)
-		setLeafSAN(a, net.IPv4(10, 99, 99, 99))
+		b := newTLSPubsub(t, cache(), net.IPv4(127, 0, 0, 1))
 		setLeafSAN(b, net.IPv4(10, 99, 99, 99))
 
 		a.SetPeerFetcher(&testPeerFetcher{addresses: []string{clusterRouteAddress(t, b)}})
 		b.SetPeerFetcher(&testPeerFetcher{addresses: []string{clusterRouteAddress(t, a)}})
 
-		// The dial side checks only the chain, so each node rejects the other's
-		// dial on the accept side.
-		sanMismatch := clusterTLSRejection("verify nats cluster peer for VerifyConnection", func(err error) bool {
-			return strings.Contains(err.Error(), "do not match source IP")
-		})
 		requireRejectedWithoutRoutes(t, []*Pubsub{a, b},
-			logRejection{desc: "a rejects b's leaf SAN", sink: sinkA, match: sanMismatch},
-			logRejection{desc: "b rejects a's leaf SAN", sink: sinkB, match: sanMismatch},
+			logRejection{
+				desc: "a rejects b's leaf SAN",
+				sink: sinkA,
+				match: clusterTLSRejection("verify nats cluster peer for VerifyConnection", func(err error) bool {
+					return strings.Contains(err.Error(), "do not belong to a live replica")
+				}),
+			},
+			logRejection{desc: "a dialing b", sink: sinkA, match: routeTLSHandshakeError(b, true)},
+			logRejection{desc: "a accepting b", sink: sinkA, match: routeTLSHandshakeError(b, false)},
 		)
 	})
 
@@ -390,25 +410,8 @@ func TestPubsub_ClusterTLS_CacheSwap(t *testing.T) {
 	})
 }
 
-// TestClusterTLS_configForClient_RequiresSourceIP asserts the accept side fails
-// closed when it cannot determine the peer's source IP, rather than skipping the
-// source-binding check.
-func TestClusterTLS_configForClient_RequiresSourceIP(t *testing.T) {
-	t.Parallel()
-
-	ctx := testutil.Context(t, testutil.WaitShort)
-	ca := generateTestCA(t, 1)
-	cache := &fakeCACache{active: ca, byID: map[string]*cryptokeys.NATSCA{"1": ca}}
-	ct := newClusterTLS(ctx, slogtest.Make(t, nil), nil, cache, net.IPv4(127, 0, 0, 1))
-
-	// No underlying connection: the source IP cannot be determined, so the
-	// accept-side config is refused and the handshake aborts.
-	_, err := ct.configForClient(&tls.ClientHelloInfo{})
-	require.Error(t, err)
-}
-
 // TestClusterTLS_verify unit-tests the verifier directly, isolating chain
-// verification and source-IP binding that the mesh tests exercise only
+// verification and the live replica check that the mesh tests exercise only
 // indirectly.
 func TestClusterTLS_verify(t *testing.T) {
 	t.Parallel()
@@ -418,7 +421,10 @@ func TestClusterTLS_verify(t *testing.T) {
 	cache := &fakeCACache{active: ca, byID: map[string]*cryptokeys.NATSCA{"1": ca}}
 
 	leafIP := net.IPv4(10, 0, 0, 5)
-	ct := newClusterTLS(ctx, slogtest.Make(t, nil), nil, cache, net.IPv4(10, 0, 0, 1))
+	newCT := func(peers PeerFetcher) *clusterTLS {
+		return newClusterTLS(ctx, slogtest.Make(t, nil), nil, cache, peers, net.IPv4(10, 0, 0, 1))
+	}
+	ct := newCT(&testPeerFetcher{peerIPs: []net.IP{leafIP}})
 
 	// A leaf bound to leafIP, signed by the trusted CA.
 	leafCert, err := mintLeaf(ca, leafIP, time.Now())
@@ -427,24 +433,27 @@ func TestClusterTLS_verify(t *testing.T) {
 	require.NoError(t, err)
 	cs := tls.ConnectionState{PeerCertificates: []*x509.Certificate{leaf}}
 
-	t.Run("DialSideChainOnly", func(t *testing.T) {
+	t.Run("LiveReplica", func(t *testing.T) {
 		t.Parallel()
-		// No source IP (dial side): only the chain is verified.
-		require.NoError(t, ct.verify(cs, nil))
+		require.NoError(t, ct.verify(cs))
 	})
 
-	t.Run("AcceptSideSourceMatches", func(t *testing.T) {
+	t.Run("UnknownReplica", func(t *testing.T) {
 		t.Parallel()
-		// Source IP equals the leaf SAN: accepted.
-		require.NoError(t, ct.verify(cs, leafIP))
+		ct := newCT(&testPeerFetcher{peerIPs: []net.IP{net.IPv4(10, 0, 0, 6)}})
+		require.ErrorContains(t, ct.verify(cs), "do not belong to a live replica")
 	})
 
-	t.Run("AcceptSideSourceMismatch", func(t *testing.T) {
+	t.Run("NoPeersFailsClosed", func(t *testing.T) {
 		t.Parallel()
-		// The leaf is bound to leafIP, so a connection from a different source
-		// is rejected even though the chain is valid.
-		err := ct.verify(cs, net.IPv4(10, 0, 0, 1))
-		require.ErrorContains(t, err, "do not match source IP")
+		require.ErrorContains(t, newCT(NopPeerFetcher{}).verify(cs), "do not belong to a live replica")
+	})
+
+	t.Run("SetPeerFetcher", func(t *testing.T) {
+		t.Parallel()
+		ct := newCT(NopPeerFetcher{})
+		ct.setPeerFetcher(&testPeerFetcher{peerIPs: []net.IP{leafIP}})
+		require.NoError(t, ct.verify(cs))
 	})
 
 	t.Run("UntrustedCARejected", func(t *testing.T) {
@@ -455,7 +464,7 @@ func TestClusterTLS_verify(t *testing.T) {
 		stranger, err := x509.ParseCertificate(strangerCert.Certificate[0])
 		require.NoError(t, err)
 		// The stamped sequence (9) is not in the cache, so the CA lookup fails.
-		err = ct.verify(tls.ConnectionState{PeerCertificates: []*x509.Certificate{stranger}}, nil)
+		err = ct.verify(tls.ConnectionState{PeerCertificates: []*x509.Certificate{stranger}})
 		require.Error(t, err)
 	})
 }
@@ -473,7 +482,7 @@ func TestClusterTLS_verifyPool(t *testing.T) {
 	ca1 := generateTestCA(t, 1)
 	ca2 := generateTestCA(t, 2)
 	cache := &fakeCACache{byID: map[string]*cryptokeys.NATSCA{"1": ca1, "2": ca2}}
-	ct := newClusterTLS(ctx, slogtest.Make(t, nil), clock, cache, net.IPv4(10, 0, 0, 1))
+	ct := newClusterTLS(ctx, slogtest.Make(t, nil), clock, cache, NopPeerFetcher{}, net.IPv4(10, 0, 0, 1))
 
 	// First build for seq 1 caches the pool; a second call returns the same one.
 	p1 := ct.verifyPool("1", ca1.Cert)

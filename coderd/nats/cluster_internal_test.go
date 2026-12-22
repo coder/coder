@@ -2,7 +2,9 @@ package nats
 
 import (
 	"errors"
+	"net"
 	"net/url"
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -167,7 +169,9 @@ func currentRouteURLs(ps *Pubsub) []*url.URL {
 
 type testPeerFetcher struct {
 	addresses []string
-	port      int32
+	// peerIPs are the IPs accepted by IsPeerIP. Nil means the hosts in addresses.
+	peerIPs []net.IP
+	port    int32
 }
 
 func (f *testPeerFetcher) SetSelfNATSPort(port int32) {
@@ -176,6 +180,16 @@ func (f *testPeerFetcher) SetSelfNATSPort(port int32) {
 
 func (f *testPeerFetcher) FetchNATSPeers() []string {
 	return f.addresses
+}
+
+func (f *testPeerFetcher) IsPeerIP(ip net.IP) bool {
+	if f.peerIPs != nil {
+		return slices.ContainsFunc(f.peerIPs, ip.Equal)
+	}
+	return slices.ContainsFunc(f.addresses, func(address string) bool {
+		host, _, err := normalizeHostPort(address)
+		return err == nil && ip.Equal(net.ParseIP(host))
+	})
 }
 
 func TestPubsub_setPeerAddresses(t *testing.T) {

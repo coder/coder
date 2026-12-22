@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"net"
 	"slices"
 	"sync"
 	"time"
@@ -35,6 +36,9 @@ type staticPeerFetcher struct {
 }
 
 func (*staticPeerFetcher) SetSelfNATSPort(int32) {}
+
+// IsPeerIP is only used by cluster mTLS, which benchmarks do not enable.
+func (*staticPeerFetcher) IsPeerIP(net.IP) bool { return false }
 
 var _ nats.PeerFetcher = (*staticPeerFetcher)(nil)
 

@@ -7,6 +7,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"net/url"
 	"strings"
@@ -430,6 +431,25 @@ func (m *Manager) FetchNATSPeers() []string {
 		addresses = append(addresses, natsAddr)
 	}
 	return addresses
+}
+
+// IsPeerIP reports whether ip is the cluster host of another live primary
+// replica. Unlike FetchNATSPeers it includes replicas without a NATS port,
+// because a new replica dials its peers before it has written its port.
+func (m *Manager) IsPeerIP(ip net.IP) bool {
+	m.mutex.Lock()
+	defer m.mutex.Unlock()
+	for _, peer := range m.peers {
+		if !peer.Primary {
+			continue
+		}
+		// ClusterHost can be a hostname, which never matches.
+		peerIP := net.ParseIP(peer.ClusterHost)
+		if peerIP != nil && peerIP.Equal(ip) {
+			return true
+		}
+	}
+	return false
 }
 
 func (m *Manager) SetSelfNATSPort(port int32) {

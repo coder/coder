@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/tls"
 	"crypto/x509"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"sync"
@@ -12,12 +13,19 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	natsserver "github.com/nats-io/nats-server/v2/server"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/goleak"
 
+	"cdr.dev/slog/v3"
+	"cdr.dev/slog/v3/sloggers/slogtest"
+	"github.com/coder/coder/v2/coderd/cryptokeys"
 	"github.com/coder/coder/v2/coderd/database"
+	"github.com/coder/coder/v2/coderd/database/dbgen"
 	"github.com/coder/coder/v2/coderd/database/dbtestutil"
 	"github.com/coder/coder/v2/coderd/database/dbtime"
+	"github.com/coder/coder/v2/coderd/nats"
+	"github.com/coder/coder/v2/codersdk"
 	"github.com/coder/coder/v2/enterprise/replicasync"
 	"github.com/coder/coder/v2/testutil"
 )
@@ -331,6 +339,49 @@ func TestReplica(t *testing.T) {
 			"nats://self.example:6223",
 		}, server.FetchNATSPeers())
 	})
+	t.Run("IsPeerIP", func(t *testing.T) {
+		t.Parallel()
+		db, pubsub := dbtestutil.NewDB(t)
+		ctx := testutil.Context(t, testutil.WaitShort)
+		now := dbtime.Now()
+		for _, r := range []struct {
+			host      string
+			primary   bool
+			updatedAt time.Time
+		}{
+			// NATSPort is unset on all of these, as it is for a new replica.
+			{host: "100.64.2.10", primary: true, updatedAt: now},
+			{host: "2001:db8:0::7", primary: true, updatedAt: now},
+			{host: "primary.example", primary: true, updatedAt: now},
+			{host: "", primary: true, updatedAt: now},
+			{host: "100.64.2.11", primary: false, updatedAt: now},
+			{host: "100.64.2.12", primary: true, updatedAt: now.Add(-24 * time.Hour)},
+		} {
+			_, err := db.InsertReplica(ctx, database.InsertReplicaParams{
+				ID:          uuid.New(),
+				CreatedAt:   r.updatedAt,
+				StartedAt:   r.updatedAt,
+				UpdatedAt:   r.updatedAt,
+				Primary:     r.primary,
+				ClusterHost: r.host,
+			})
+			require.NoError(t, err)
+		}
+		server, err := replicasync.New(ctx, testutil.Logger(t), db, pubsub, &replicasync.Options{
+			ClusterHost:    "100.64.1.10",
+			UpdateInterval: time.Hour, // peers are loaded by New
+		})
+		require.NoError(t, err)
+		defer server.Close()
+
+		require.True(t, server.IsPeerIP(net.ParseIP("100.64.2.10")))
+		require.True(t, server.IsPeerIP(net.ParseIP("2001:db8::7")))
+		require.False(t, server.IsPeerIP(net.ParseIP("100.64.2.11")), "workspace proxy")
+		require.False(t, server.IsPeerIP(net.ParseIP("100.64.2.12")), "stale replica")
+		require.False(t, server.IsPeerIP(net.ParseIP("100.64.1.10")), "self")
+		require.False(t, server.IsPeerIP(net.ParseIP("100.64.9.9")), "unknown")
+		require.False(t, server.IsPeerIP(nil))
+	})
 	t.Run("TwentyConcurrent", func(t *testing.T) {
 		// Ensures that twenty concurrent replicas can spawn and all
 		// discover each other in parallel!
@@ -417,4 +468,71 @@ func (d *derpyHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 func (d *derpyHandler) requireOnlyDERPPaths(t *testing.T) {
 	require.Equal(t, uint32(0), d.Load())
+}
+
+// TestManager_NATSClusterTLS asserts that replicas form mTLS routes when the
+// live replica check is backed by replicasync and the CA comes from the
+// database, as in production.
+func TestManager_NATSClusterTLS(t *testing.T) {
+	t.Parallel()
+
+	db, ps := dbtestutil.NewDB(t)
+	ctx := testutil.Context(t, testutil.WaitLong)
+	logger := slogtest.Make(t, &slogtest.Options{IgnoreErrors: true}).Leveled(slog.LevelDebug)
+	dbgen.CryptoKey(t, db, database.CryptoKey{
+		Feature:  database.CryptoKeyFeatureNATSCA,
+		Sequence: 1,
+		StartsAt: dbtime.Now().Add(-time.Hour),
+	})
+
+	newReplica := func(name string) *nats.Pubsub {
+		logger := logger.Named(name)
+		ca, err := cryptokeys.NewSigningCache(ctx, logger, &cryptokeys.DBFetcher{DB: db}, codersdk.CryptoKeyFeatureNATSCA)
+		require.NoError(t, err)
+		t.Cleanup(func() { _ = ca.Close() })
+		natsPubsub, err := nats.New(ctx, logger, nats.Options{
+			ClusterHost:      "127.0.0.1",
+			ClusterPort:      natsserver.RANDOM_PORT,
+			ClusterAuthToken: "shared-token",
+			ClusterCA:        cryptokeys.NoopSigningKeycache{},
+		})
+		require.NoError(t, err)
+		t.Cleanup(func() { _ = natsPubsub.Close() })
+		mgr, err := replicasync.New(ctx, logger, db, ps, &replicasync.Options{
+			ClusterHost:    "127.0.0.1",
+			UpdateInterval: testutil.IntervalFast,
+		})
+		require.NoError(t, err)
+		t.Cleanup(func() { _ = mgr.Close() })
+
+		natsPubsub.SetCACache(ca)
+		natsPubsub.SetPeerFetcher(mgr)
+		mgr.SetCallback("nats", natsPubsub.RefreshPeers)
+		return natsPubsub
+	}
+	a := newReplica("a")
+	b := newReplica("b")
+
+	messages := make(chan []byte, 1)
+	cancel, err := b.Subscribe("event", func(_ context.Context, msg []byte) {
+		select {
+		case messages <- msg:
+		default:
+		}
+	})
+	require.NoError(t, err)
+	defer cancel()
+
+	// Routes form asynchronously, so publish until one message crosses.
+	require.Eventually(t, func() bool {
+		if err := a.Publish("event", []byte("hello")); err != nil {
+			return false
+		}
+		select {
+		case msg := <-messages:
+			return string(msg) == "hello"
+		default:
+			return false
+		}
+	}, testutil.WaitLong, testutil.IntervalFast)
 }

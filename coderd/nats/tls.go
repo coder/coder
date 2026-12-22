@@ -45,6 +45,9 @@ type clusterTLS struct {
 	// embedded as the leaf IP SAN.
 	ca cryptokeys.SigningKeycache
 	ip net.IP
+	// peers decides which leaf IP SANs belong to live replicas. It is swapped by
+	// setPeerFetcher.
+	peers PeerFetcher
 	// leaf is the cached leaf certificate, reused until it expires (its NotAfter
 	// equals the signing CA's) or setCACache clears it on a cache swap.
 	leaf *tls.Certificate
@@ -62,7 +65,7 @@ type cachedVerifyPool struct {
 	notAfter time.Time
 }
 
-func newClusterTLS(ctx context.Context, logger slog.Logger, clock quartz.Clock, ca cryptokeys.SigningKeycache, ip net.IP) *clusterTLS {
+func newClusterTLS(ctx context.Context, logger slog.Logger, clock quartz.Clock, ca cryptokeys.SigningKeycache, peers PeerFetcher, ip net.IP) *clusterTLS {
 	if clock == nil {
 		clock = quartz.NewReal()
 	}
@@ -71,6 +74,7 @@ func newClusterTLS(ctx context.Context, logger slog.Logger, clock quartz.Clock, 
 		logger: logger.Named("cluster_tls"),
 		clock:  clock,
 		ca:     ca,
+		peers:  peers,
 		ip:     ip,
 	}
 }
@@ -105,6 +109,22 @@ func (t *clusterTLS) setCACache(ca cryptokeys.SigningKeycache) {
 	}
 }
 
+// setPeerFetcher swaps the source of live peer IPs. It takes effect on the next
+// handshake; established routes are not re-verified.
+func (t *clusterTLS) setPeerFetcher(peers PeerFetcher) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.peers = peers
+}
+
+// peerFetcher returns the current fetcher under lock so callers do not hold the
+// lock while calling it.
+func (t *clusterTLS) peerFetcher() PeerFetcher {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.peers
+}
+
 // isNoopSigningCache reports whether ca is the no-op cache used to disable
 // cluster mTLS.
 func isNoopSigningCache(ca cryptokeys.SigningKeycache) bool {
@@ -132,13 +152,9 @@ func (t *clusterTLS) caCache() cryptokeys.SigningKeycache {
 // the connection unauthenticated. Every connection is still mutually verified
 // (ClientAuth requires a peer certificate) against live CA material.
 //
-// GetConfigForClient runs only when accepting a route (TLS server side), where
-// the dialing peer's source IP is available on the underlying connection. It
-// returns a per-connection config whose VerifyConnection additionally requires
-// the peer leaf's IP SAN to match that source IP, binding the certificate to
-// the network origin. The dialing side has no equivalent hook (Go does not
-// expose the connection in client-certificate callbacks), so it relies on the
-// base VerifyConnection: chain + membership against the known peer set.
+// VerifyConnection runs on both the accepting and dialing side, so both require
+// the peer's leaf to belong to a live replica. The connection's source IP is
+// deliberately not checked: NAT between replicas can rewrite it.
 func (t *clusterTLS) tlsConfig() *tls.Config {
 	return &tls.Config{
 		MinVersion: tls.VersionTLS13,
@@ -162,74 +178,13 @@ func (t *clusterTLS) tlsConfig() *tls.Config {
 		// CA, so default verification is replaced, not removed.
 		InsecureSkipVerify: true,
 		VerifyConnection: func(cs tls.ConnectionState) error {
-			err := t.verify(cs, nil)
-			if err != nil {
-				t.logger.Warn(t.ctx, "verify nats cluster peer for VerifyConnection", slog.Error(err))
-			}
-			return err
-		},
-		GetConfigForClient: t.configForClient,
-	}
-}
-
-// configForClient builds the per-connection config used when accepting a route.
-// It captures the dialing peer's source IP from the underlying connection so
-// VerifyConnection can require the peer leaf's IP SAN to match it. NATS calls
-// this on each inbound handshake, so a fresh config is allocated per accepted
-// connection; that is fine at cluster-route cardinality (a handful of peers).
-func (t *clusterTLS) configForClient(chi *tls.ClientHelloInfo) (*tls.Config, error) {
-	// The accept side must bind the peer leaf to the address it connected from,
-	// so a source IP is required. Fail closed if it cannot be determined rather
-	// than silently skipping the binding in verify.
-	sourceIP, err := clientSourceIP(chi)
-	if err != nil {
-		t.logger.Warn(t.ctx, "reject nats cluster route: no source IP", slog.Error(err))
-		return nil, err
-	}
-
-	cfg := &tls.Config{
-		MinVersion: tls.VersionTLS13,
-		GetCertificate: func(*tls.ClientHelloInfo) (*tls.Certificate, error) {
-			leaf, err := t.currentLeaf()
-			if err != nil {
-				t.logger.Warn(t.ctx, "get nats cluster leaf for GetCertificate", slog.Error(err))
-			}
-			return leaf, err
-		},
-		ClientAuth: tls.RequireAnyClientCert,
-		//nolint:gosec // See tlsConfig: verification is performed in VerifyConnection.
-		InsecureSkipVerify: true,
-		VerifyConnection: func(cs tls.ConnectionState) error {
-			err := t.verify(cs, sourceIP)
+			err := t.verify(cs)
 			if err != nil {
 				t.logger.Warn(t.ctx, "verify nats cluster peer for VerifyConnection", slog.Error(err))
 			}
 			return err
 		},
 	}
-	return cfg, nil
-}
-
-// clientSourceIP extracts the dialing peer's source IP from the accepted
-// connection. The accept side requires it, so every failure is an error rather
-// than a nil that would bypass source binding in verify.
-func clientSourceIP(chi *tls.ClientHelloInfo) (net.IP, error) {
-	if chi.Conn == nil {
-		return nil, xerrors.New("no underlying connection")
-	}
-	remote := chi.Conn.RemoteAddr()
-	if remote == nil {
-		return nil, xerrors.New("no remote address")
-	}
-	host, _, err := net.SplitHostPort(remote.String())
-	if err != nil {
-		return nil, xerrors.Errorf("split remote address %q: %w", remote.String(), err)
-	}
-	ip := net.ParseIP(host)
-	if ip == nil {
-		return nil, xerrors.Errorf("remote host %q is not an IP", host)
-	}
-	return ip, nil
 }
 
 // currentLeaf returns the cached leaf, re-minting it when it is missing or
@@ -346,14 +301,12 @@ func mintLeaf(ca *cryptokeys.NATSCA, ip net.IP, now time.Time) (*tls.Certificate
 // that has been retired is no longer returned by the cache, so leaves from a
 // deleted CA are rejected.
 //
-// It then enforces source binding: when sourceIP is set (the accept side, where
-// the dialing peer's connection address is available), the leaf must carry that
-// source IP as an IP SAN, binding the certificate to the network origin. Go's
-// default hostname verification, which InsecureSkipVerify disables, cannot do
-// this because Go does not populate cs.ServerName for IP-based routes. On the
-// dial side sourceIP is nil (Go does not expose the connection in the
-// client-certificate callbacks), so only the chain is verified there.
-func (t *clusterTLS) verify(cs tls.ConnectionState, sourceIP net.IP) error {
+// It then requires the leaf's IP SAN to be the cluster host of a live replica.
+// This is a membership check, not proof of which replica is connecting: any
+// holder of a live replica's leaf key passes it from any address. Go's default
+// hostname verification, which InsecureSkipVerify disables, cannot do this
+// because Go does not populate cs.ServerName for IP-based routes.
+func (t *clusterTLS) verify(cs tls.ConnectionState) error {
 	if len(cs.PeerCertificates) == 0 {
 		return xerrors.New("no peer certificate presented")
 	}
@@ -384,10 +337,8 @@ func (t *clusterTLS) verify(cs tls.ConnectionState, sourceIP net.IP) error {
 		return xerrors.Errorf("verify peer leaf against CA sequence %q: %w", seq, err)
 	}
 
-	// On the accept side, confirm the leaf's IP SAN matches the address the
-	// peer actually connected from.
-	if len(sourceIP) != 0 && !slices.ContainsFunc(leaf.IPAddresses, sourceIP.Equal) {
-		return xerrors.Errorf("peer leaf IP SANs %v do not match source IP %s", leaf.IPAddresses, sourceIP)
+	if !slices.ContainsFunc(leaf.IPAddresses, t.peerFetcher().IsPeerIP) {
+		return xerrors.Errorf("peer leaf IP SANs %v do not belong to a live replica", leaf.IPAddresses)
 	}
 	return nil
 }

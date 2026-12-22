@@ -19,6 +19,10 @@ const defaultClusterTokenUsername = "coder"
 // PeerFetcher fetches NATS peer route addresses.
 type PeerFetcher interface {
 	FetchNATSPeers() []string
+	// IsPeerIP reports whether ip is the cluster host of a live peer replica.
+	// Cluster mTLS calls it on every route handshake, so it must be fast and
+	// safe for concurrent use.
+	IsPeerIP(ip net.IP) bool
 	SetSelfNATSPort(port int32)
 }
 
@@ -30,6 +34,10 @@ func (NopPeerFetcher) FetchNATSPeers() []string {
 	return nil
 }
 
+func (NopPeerFetcher) IsPeerIP(net.IP) bool {
+	return false
+}
+
 // SetPeerFetcher replaces the peer fetcher used by RefreshPeers and triggers
 // an immediate peer refresh. Passing nil disables peering.
 func (p *Pubsub) SetPeerFetcher(fetcher PeerFetcher) {
@@ -39,6 +47,9 @@ func (p *Pubsub) SetPeerFetcher(fetcher PeerFetcher) {
 	}
 	p.peerFetcher = fetcher
 	p.mu.Unlock()
+	if p.clusterTLS != nil {
+		p.clusterTLS.setPeerFetcher(fetcher)
+	}
 	if ca := p.Server.ClusterAddr(); ca != nil {
 		if ca.Port >= 1 && ca.Port <= 65535 {
 			//nolint:gosec // range checked above so conversion is safe.
