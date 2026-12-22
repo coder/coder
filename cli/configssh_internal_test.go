@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -10,10 +11,12 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/coder/coder/v2/codersdk"
+	"github.com/coder/coder/v2/testutil"
 )
 
 func Test_sshConfigSplitOnCoderSection(t *testing.T) {
@@ -548,6 +551,7 @@ func TestSSHConfigOptions_writeToBuffer(t *testing.T) {
 		opts    sshConfigOptions
 		want    []string // substrings that must appear
 		notWant []string // substrings that must not appear
+		error   string   // expected error, if any
 	}{
 		{
 			name: "wildcard suffix",
@@ -697,6 +701,23 @@ func TestSSHConfigOptions_writeToBuffer(t *testing.T) {
 			},
 			notWant: []string{"Host coder.*", "Host *.testy"},
 		},
+		{
+			name: "no-wildcard with invalid host",
+			opts: sshConfigOptions{
+				coderBinaryPath:  "/usr/bin/coder",
+				globalConfigPath: "/tmp/coder",
+				userHostPrefix:   "coder.",
+				hostnameSuffix:   "coder",
+				noWildcard:       true,
+				workspaceNames: []string{
+					"workspace1",
+					"d\n\tProxyCommand pwned'\nHost x",
+					"workspace2",
+				},
+				waitEnum: "auto",
+			},
+			error: "must be alphanumeric",
+		},
 	}
 
 	for _, tt := range tests {
@@ -705,15 +726,116 @@ func TestSSHConfigOptions_writeToBuffer(t *testing.T) {
 
 			var buf bytes.Buffer
 			err := tt.opts.writeToBuffer(&buf)
-			require.NoError(t, err)
+			if tt.error != "" {
+				require.ErrorContains(t, err, tt.error)
+			} else {
+				require.NoError(t, err)
+				got := buf.String()
+				for _, w := range tt.want {
+					assert.Contains(t, got, w, "expected substring not found")
+				}
+				for _, nw := range tt.notWant {
+					assert.NotContains(t, got, nw, "unexpected substring found")
+				}
+			}
+		})
+	}
+}
 
-			got := buf.String()
-			for _, w := range tt.want {
-				assert.Contains(t, got, w, "expected substring not found")
-			}
-			for _, nw := range tt.notWant {
-				assert.NotContains(t, got, nw, "unexpected substring found")
-			}
+func Test_noWildcardHostNames(t *testing.T) {
+	t.Parallel()
+
+	resource := func(transition codersdk.WorkspaceTransition, agents ...string) codersdk.WorkspaceResource {
+		r := codersdk.WorkspaceResource{Transition: transition}
+		for _, name := range agents {
+			r.Agents = append(r.Agents, codersdk.WorkspaceAgent{Name: name})
+		}
+		return r
+	}
+	workspace := func(name, ownerName string, workspaceID uuid.UUID, resources ...codersdk.WorkspaceResource) codersdk.Workspace {
+		return codersdk.Workspace{
+			ID:        workspaceID,
+			Name:      name,
+			OwnerName: ownerName,
+			LatestBuild: codersdk.WorkspaceBuild{
+				TemplateVersionID: uuid.New(),
+				Resources:         resources,
+			},
+		}
+	}
+
+	fetched, missing := uuid.New(), uuid.New()
+	workspaces := []codersdk.Workspace{
+		// Agents of a running workspace come from its latest build, sorted.
+		// Workspace names are output but agents are ignored.
+		workspace("running", "alice", fetched, resource(codersdk.WorkspaceTransitionStart, "web", "dev", "dev_box", "bad name", "bad\nname", "bad*", "bad.name", "bad;name", "-bad", "bad--name", "__dev__")),
+		// A stopped workspace is also listed.
+		workspace("stopped", "alice", fetched, resource(codersdk.WorkspaceTransitionStop)),
+		// Missing resources do not matter, only the workspace name is used.
+		workspace("unknown", "alice", missing),
+		// Legacy workspace name should be used.
+		workspace("legacy_name", "alice", fetched, resource(codersdk.WorkspaceTransitionStart, "dev")),
+		// Invalid workspace and owner names are ignored.
+		workspace("d\n\tProxyCommand pwned'\nHost x", "alice", fetched, resource(codersdk.WorkspaceTransitionStart, "dev")),
+		workspace("foo", "a\n\tProxyCommand pwnd'\nHost x", fetched, resource(codersdk.WorkspaceTransitionStart, "dev")),
+		workspace("bar", "alice_bob", fetched, resource(codersdk.WorkspaceTransitionStart, "dev")),
+	}
+
+	t.Run("OK", func(t *testing.T) {
+		t.Parallel()
+		got := noWildcardHostNames(io.Discard, workspaces)
+		require.Equal(t, []string{
+			"running",
+			"stopped",
+			"unknown",
+			"legacy_name",
+		}, got)
+	})
+
+	// Ensure that what noWildcardHostNames returns, writeToBuffer accepts.
+	// Essentially a sanity check that writeToBuffer's validation is a superset of
+	// the workspace and owner name validations.
+	t.Run("writeToBuffer", func(t *testing.T) {
+		t.Parallel()
+		var buf bytes.Buffer
+		opts := sshConfigOptions{
+			coderBinaryPath:  "/usr/bin/coder",
+			globalConfigPath: "/tmp/coder",
+			hostnameSuffix:   "coder",
+			noWildcard:       true,
+			workspaceNames:   noWildcardHostNames(io.Discard, workspaces),
+			waitEnum:         "auto",
+		}
+		err := opts.writeToBuffer(&buf)
+		require.NoError(t, err)
+	})
+}
+
+func TestLegacyNameValid(t *testing.T) {
+	t.Parallel()
+	for _, testCase := range testutil.NameCases(testutil.NameCaseOpts{
+		Underscores: true,
+	}) {
+		t.Run(testCase.Name, func(t *testing.T) {
+			t.Parallel()
+			valid := legacyNameValid(testCase.Name)
+			require.Equal(t, testCase.Valid, valid == nil)
+		})
+	}
+}
+
+func TestHostnameValid(t *testing.T) {
+	t.Parallel()
+	for _, testCase := range testutil.NameCases(testutil.NameCaseOpts{
+		Terraform:   true,
+		Length:      true,
+		Periods:     true,
+		Underscores: true,
+	}) {
+		t.Run(testCase.Name, func(t *testing.T) {
+			t.Parallel()
+			valid := hostnameValid(testCase.Name)
+			require.Equal(t, testCase.Valid, valid == nil)
 		})
 	}
 }

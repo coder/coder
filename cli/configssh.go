@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"slices"
 	"strconv"
@@ -136,6 +137,16 @@ func (o sshConfigOptions) writeToBuffer(buf *bytes.Buffer) error {
 	escapedGlobalConfig, err := sshConfigProxyCommandEscape(o.globalConfigPath, o.forceUnixSeparators)
 	if err != nil {
 		return xerrors.Errorf("escape global config for ProxyCommand failed: %w", err)
+	}
+
+	// Hosts should have already been validated; if not this is developer error.
+	// Check here as a safeguard.
+	if o.noWildcard {
+		for _, host := range o.workspaceNames {
+			if err := hostnameValid(host); err != nil {
+				return err
+			}
+		}
 	}
 
 	rootFlags := fmt.Sprintf("--global-config %s", escapedGlobalConfig)
@@ -506,9 +517,7 @@ func (r *RootCmd) configSSH() *serpent.Command {
 					if err != nil {
 						return xerrors.Errorf("fetch workspaces: %w", err)
 					}
-					for _, ws := range res.Workspaces {
-						wsNames = append(wsNames, ws.Name)
-					}
+					wsNames = append(wsNames, noWildcardHostNames(inv.Stderr, res.Workspaces)...)
 					if len(res.Workspaces) < pageSize {
 						break
 					}
@@ -1040,4 +1049,63 @@ func diffBytes(name string, b1, b2 []byte, color bool) ([]byte, error) {
 		b = nil
 	}
 	return b, nil
+}
+
+// noWildcardHostNames returns host names for each workspace.  Workspaces with
+// invalid names or owner names are filtered out.
+func noWildcardHostNames(stderr io.Writer, workspaces []codersdk.Workspace) []string {
+	var names []string
+	for _, ws := range workspaces {
+		// Ignore invalid workspace or owner names.  For backwards compatibility,
+		// still list the workspace if it uses the legacy format (with underscores).
+		if err := legacyNameValid(ws.Name); err != nil {
+			cliui.Warnf(stderr, "Skipping workspace %q: invalid name: %v", ws.Name, err)
+			continue
+		}
+		if err := codersdk.NameValid(ws.OwnerName); err != nil {
+			cliui.Warnf(stderr, "Skipping workspace %q: invalid owner name %q: %v", ws.Name, ws.OwnerName, err)
+			continue
+		}
+		names = append(names, ws.Name)
+	}
+	return names
+}
+
+var (
+	underscoreNameValidRegex = regexp.MustCompile("^[a-zA-Z0-9]+(?:[_-][a-zA-Z0-9]+)*$")
+	hostnameValidRegex       = regexp.MustCompile("^[a-zA-Z0-9_](?:[.]?[a-zA-Z0-9_-])*$")
+)
+
+// legacyNameValid is a superset of codersdk.NameValid that also allows
+// underscores.
+func legacyNameValid(str string) error {
+	if len(str) > 32 {
+		return xerrors.New("must be <= 32 characters")
+	}
+	if len(str) < 1 {
+		return xerrors.New("must be >= 1 character")
+	}
+	// Avoid conflicts with routes like /templates/new and /groups/create.
+	if str == "new" || str == "create" {
+		return xerrors.Errorf("cannot use %q as a name", str)
+	}
+	if !underscoreNameValidRegex.MatchString(str) {
+		return xerrors.New("must be alphanumeric with hyphens and underscores")
+	}
+	return nil
+}
+
+// hostnameValid is a superset of legacyNameValid and valid agent names that
+// also allows dots.
+func hostnameValid(str string) error {
+	if len(str) < 1 {
+		return xerrors.New("must be >= 1 character")
+	}
+	if !hostnameValidRegex.MatchString(str) {
+		return xerrors.New("must be alphanumeric with hyphens, underscores, and dots")
+	}
+	if strings.Contains(str, "--") {
+		return xerrors.New("must not contain repeating dashes")
+	}
+	return nil
 }
