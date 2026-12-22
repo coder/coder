@@ -98,6 +98,9 @@ func TestAuthorization(t *testing.T) {
 		// invalid values, it should just mutate them directly.
 		mocksFn     func(db *dbmock.MockStore, apiKey database.APIKey, user database.User)
 		expectedErr error
+		// expectedErrContains is text the rejection must include, such as the
+		// option that accepts the key. The gateway logs this text.
+		expectedErrContains string
 		// allowAnyScope sets --ai-gateway-allow-any-scope.
 		allowAnyScope bool
 		// allowAnyOAuth2Audience sets --ai-gateway-allow-any-oauth2-audience.
@@ -215,16 +218,18 @@ func TestAuthorization(t *testing.T) {
 			},
 		},
 		{
-			name:        "application connect key",
-			expectedErr: aibridgedserver.ErrKeyScopeNotAllowed,
+			name:                "application connect key",
+			expectedErr:         aibridgedserver.ErrKeyScopeNotAllowed,
+			expectedErrContains: "--ai-gateway-allow-any-scope",
 			mocksFn: func(db *dbmock.MockStore, apiKey database.APIKey, _ database.User) {
 				apiKey.Scopes = []database.APIKeyScope{database.ApiKeyScopeCoderApplicationConnect}
 				db.EXPECT().GetAPIKeyByID(gomock.Any(), apiKey.ID).Times(1).Return(apiKey, nil)
 			},
 		},
 		{
-			name:        "user:read key",
-			expectedErr: aibridgedserver.ErrKeyScopeNotAllowed,
+			name:                "user:read key",
+			expectedErr:         aibridgedserver.ErrKeyScopeNotAllowed,
+			expectedErrContains: "--ai-gateway-allow-any-scope",
 			mocksFn: func(db *dbmock.MockStore, apiKey database.APIKey, _ database.User) {
 				apiKey.Scopes = []database.APIKeyScope{database.ApiKeyScopeUserRead}
 				db.EXPECT().GetAPIKeyByID(gomock.Any(), apiKey.ID).Times(1).Return(apiKey, nil)
@@ -304,8 +309,9 @@ func TestAuthorization(t *testing.T) {
 			},
 		},
 		{
-			name:        "OAuth2 token for another resource",
-			expectedErr: aibridgedserver.ErrInvalidTokenAudience,
+			name:                "OAuth2 token for another resource",
+			expectedErr:         aibridgedserver.ErrInvalidTokenAudience,
+			expectedErrContains: "--ai-gateway-allow-any-oauth2-audience",
 			mocksFn: func(db *dbmock.MockStore, apiKey database.APIKey, _ database.User) {
 				apiKey.LoginType = database.LoginTypeOAuth2ProviderApp
 				db.EXPECT().GetAPIKeyByID(gomock.Any(), apiKey.ID).Times(1).Return(apiKey, nil)
@@ -410,6 +416,9 @@ func TestAuthorization(t *testing.T) {
 			if tc.expectedErr != nil {
 				require.Error(t, err)
 				require.ErrorIs(t, err, tc.expectedErr)
+				if tc.expectedErrContains != "" {
+					require.ErrorContains(t, err, tc.expectedErrContains)
+				}
 				require.Zero(t, drpcerr.Code(err), "a rejection must not be marked internal")
 			} else {
 				expected := proto.IsAuthorizedResponse{
@@ -443,6 +452,8 @@ func TestAuthorization_Delegated(t *testing.T) {
 		mocksFn     func(db *dbmock.MockStore, apiKey database.APIKey, user database.User)
 		bothFields  bool
 		expectedErr error
+		// allowAnyScope sets --ai-gateway-allow-any-scope.
+		allowAnyScope bool
 	}{
 		{
 			name: "valid",
@@ -552,6 +563,16 @@ func TestAuthorization_Delegated(t *testing.T) {
 			},
 		},
 		{
+			name:          "application connect key with any scope allowed",
+			allowAnyScope: true,
+			mocksFn: func(db *dbmock.MockStore, apiKey database.APIKey, user database.User) {
+				apiKey.Scopes = []database.APIKeyScope{database.ApiKeyScopeCoderApplicationConnect}
+				db.EXPECT().GetAPIKeyByID(gomock.Any(), apiKey.ID).Times(1).Return(apiKey, nil)
+				db.EXPECT().GetUserByID(gomock.Any(), user.ID).Times(1).Return(user, nil)
+				expectSiteWideEveryoneBudgetFallback(db, user.ID, everyoneOrgID)
+			},
+		},
+		{
 			name:        "OAuth2 token for another resource",
 			expectedErr: aibridgedserver.ErrInvalidTokenAudience,
 			mocksFn: func(db *dbmock.MockStore, apiKey database.APIKey, _ database.User) {
@@ -607,7 +628,7 @@ func TestAuthorization_Delegated(t *testing.T) {
 				Store:         db,
 				AISeatTracker: agplaiseats.Noop{},
 				AccessURL:     testAccessURL,
-				GatewayCfg:    codersdk.AIBridgeConfig{},
+				GatewayCfg:    codersdk.AIBridgeConfig{AllowAnyScope: serpent.Bool(tc.allowAnyScope)},
 				Experiments:   requiredExperiments,
 				Logger:        logger,
 				Clock:         quartz.NewReal(),
