@@ -3891,7 +3891,6 @@ AuthorizationObject can represent a "set" of objects, such as: all workspaces in
     "display_name": "string",
     "provider_id": "string"
   },
-  "head_sha": "string",
   "provider": "string",
   "pull_request_url": "string",
   "remote_origin": "string"
@@ -3906,7 +3905,6 @@ AuthorizationObject can represent a "set" of objects, such as: all workspaces in
 | `chat_id`                | string                                                         | false    |              |                                                                                                                                                                                                                                                            |
 | `diff`                   | string                                                         | false    |              |                                                                                                                                                                                                                                                            |
 | `external_auth_required` | [codersdk.ChatDiffExternalAuth](#codersdkchatdiffexternalauth) | false    |              | External auth required is set when the diff cannot be fetched because the chat owner has no usable token for the git provider, either because the account was never linked or because the provider rejected the stored token. The owner must authenticate. |
-| `head_sha`               | string                                                         | false    |              | Head sha is the head commit of the diff. The response omits it if the provider cannot verify which revision the patch represents.                                                                                                                          |
 | `provider`               | string                                                         | false    |              |                                                                                                                                                                                                                                                            |
 | `pull_request_url`       | string                                                         | false    |              |                                                                                                                                                                                                                                                            |
 | `remote_origin`          | string                                                         | false    |              |                                                                                                                                                                                                                                                            |

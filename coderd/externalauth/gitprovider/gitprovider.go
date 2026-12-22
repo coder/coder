@@ -3,9 +3,9 @@ package gitprovider
 import (
 	"context"
 	"fmt"
+	"io"
 	"math"
 	"net/http"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -80,46 +80,6 @@ type BranchRef struct {
 	Repo   string
 	Branch string
 }
-
-// FileRef identifies a file at a commit in a repository.
-type FileRef struct {
-	Owner string
-	Repo  string
-	SHA   string
-	Path  string
-}
-
-// FileReader is implemented by providers that support reading a file by commit.
-type FileReader interface {
-	FetchFileContents(ctx context.Context, token string, ref FileRef) ([]byte, error)
-}
-
-// DiffWithHead is implemented by providers that can identify the head of
-// a rendered patch. A successful fetch can still omit an unknown head SHA.
-type DiffWithHead interface {
-	FetchPullRequestDiffWithHead(ctx context.Context, token string, ref PRRef) (diff, headSHA string, err error)
-	FetchBranchDiffWithHead(ctx context.Context, token string, ref BranchRef) (diff, headSHA string, err error)
-}
-
-var commitSHAPattern = regexp.MustCompile(`^(?:[0-9a-f]{40}|[0-9a-f]{64})$`)
-
-// IsCommitSHA reports whether s is a full lowercase hex Git commit SHA.
-func IsCommitSHA(s string) bool {
-	return commitSHAPattern.MatchString(s)
-}
-
-var (
-	// ErrFileTooLarge indicates a file exceeded the expansion size limit.
-	ErrFileTooLarge = xerrors.New("file exceeds expansion size limit")
-	// ErrFileNotFound indicates an absent file or a hidden repository.
-	ErrFileNotFound = xerrors.New("file not found")
-	// ErrUnauthorized indicates the provider denied access to a file.
-	ErrUnauthorized = xerrors.New("provider denied access")
-	// ErrNotRegularFile indicates a directory or submodule.
-	ErrNotRegularFile = xerrors.New("not a regular file")
-	// ErrFileStoredInLFS indicates the file contains a Git LFS pointer.
-	ErrFileStoredInLFS = xerrors.New("file is stored in Git LFS")
-)
 
 // DiffStats summarizes the size of a PR's changes.
 type DiffStats struct {
@@ -241,6 +201,16 @@ type Provider interface {
 	BuildPullRequestURL(ref PRRef) string
 }
 
+// FileFetcher is implemented by providers that can fetch a repository file.
+// The path must satisfy fs.ValidPath. Callers must close the returned reader.
+type FileFetcher interface {
+	// FetchPullRequestFile fetches a file at a pull request's latest commit.
+	FetchPullRequestFile(ctx context.Context, token string, ref PRRef, path string) (io.ReadCloser, error)
+
+	// FetchBranchFile fetches a file at a branch's latest commit.
+	FetchBranchFile(ctx context.Context, token string, ref BranchRef, path string) (io.ReadCloser, error)
+}
+
 // New creates a Provider for the given provider type and API base
 // URL. Returns (nil, nil) for unsupported provider types and a
 // non-nil error if construction fails.
@@ -359,12 +329,23 @@ func (e UnauthorizedError) Error() string {
 	return string(e)
 }
 
+// NotFoundError indicates an HTTP 404. Providers also return it for
+// repositories the token cannot access.
+type NotFoundError string
+
+func (e NotFoundError) Error() string {
+	return string(e)
+}
+
 // rejectedOrOriginal returns err's text as an UnauthorizedError for a 401,
-// as a RejectedError for a rate-limit status, or err otherwise. Call it after
-// checkRateLimitError returns nil.
+// as a NotFoundError for a 404, as a RejectedError for a rate-limit status, or
+// err otherwise. Call it after checkRateLimitError returns nil.
 func rejectedOrOriginal(resp *http.Response, err error) error {
 	if resp != nil && resp.StatusCode == http.StatusUnauthorized {
 		return UnauthorizedError(err.Error())
+	}
+	if resp != nil && resp.StatusCode == http.StatusNotFound {
+		return NotFoundError(err.Error())
 	}
 	if resp != nil && isRateLimitStatus(resp.StatusCode) {
 		return RejectedError(err.Error())

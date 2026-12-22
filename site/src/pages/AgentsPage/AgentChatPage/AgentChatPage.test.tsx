@@ -1293,7 +1293,9 @@ describe("AgentChatPage", () => {
 		await waitFor(() => expect(filter).toHaveFocus());
 		expect(filter).toHaveAccessibleName("Filter attachments: Agent");
 
-		const thumbnail = screen.getByRole("button", { name: "View chart.png" });
+		const thumbnail = screen.getByRole("button", {
+			name: "View chart.png, Agent",
+		});
 		await user.click(thumbnail);
 		await user.click(
 			await screen.findByRole("img", { name: "Attachment preview" }),

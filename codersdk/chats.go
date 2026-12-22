@@ -2146,9 +2146,6 @@ type ChatDiffContents struct {
 	Branch         *string   `json:"branch,omitempty"`
 	PullRequestURL *string   `json:"pull_request_url,omitempty"`
 	Diff           string    `json:"diff,omitempty"`
-	// HeadSHA is the head commit of the diff. The response omits it if
-	// the provider cannot verify which revision the patch represents.
-	HeadSHA string `json:"head_sha,omitempty"`
 	// ExternalAuthRequired is set when the diff cannot be fetched because
 	// the chat owner has no usable token for the git provider, either
 	// because the account was never linked or because the provider
@@ -2166,7 +2163,7 @@ type ChatDiffExternalAuth struct {
 }
 
 // ChatDiffFileMaxSize is the largest file size, in bytes, returned by
-// GetChatDiffFile or GetChatDiffLocalFile. Larger files return HTTP 413.
+// GetChatDiffFile and GetChatDiffLocalFile. Larger files return HTTP 413.
 const ChatDiffFileMaxSize int64 = 1 << 20
 
 // ChatDiffFileContents contains the text used to expand a chat diff.
@@ -3553,21 +3550,12 @@ func (c *Client) GetChatDiffContents(
 	return requestJSON[ChatDiffContents](ctx, c, http.MethodGet, fmt.Sprintf("/api/v2/chats/%s/diff", chatID), http.StatusOK, nil, opts...)
 }
 
-// GetChatDiffFile returns path relative to the chat's repository root at sha,
-// a full lowercase hex commit SHA. To expand a diff, pass ChatDiffContents.HeadSHA;
-// if it is empty, do not request hidden lines. Files exceeding ChatDiffFileMaxSize
-// return HTTP 413. Use WithChatDiffStatusRef to select a non-primary ref.
-func (c *Client) GetChatDiffFile(
-	ctx context.Context,
-	chatID uuid.UUID,
-	sha string,
-	path string,
-	opts ...RequestOption,
-) (ChatDiffFileContents, error) {
-	opts = append([]RequestOption{
-		WithQueryParam("sha", sha),
-		WithQueryParam("path", path),
-	}, opts...)
+// GetChatDiffFile returns a file at the latest commit of the pull request or
+// branch that the chat tracks. It uses the caller's git provider account. path
+// is relative to the repository root. Without options, it reads from the
+// primary ref. Pass WithChatDiffStatusRef to select another ref.
+func (c *Client) GetChatDiffFile(ctx context.Context, chatID uuid.UUID, path string, opts ...RequestOption) (ChatDiffFileContents, error) {
+	opts = append(opts, WithQueryParam("path", path))
 	return requestJSON[ChatDiffFileContents](ctx, c, http.MethodGet, fmt.Sprintf("/api/v2/chats/%s/diff/file", chatID), http.StatusOK, nil, opts...)
 }
 
