@@ -71,7 +71,9 @@ const markdownRootClassName = cn(
 	// space-y-4 while bypassing our v3-compat @utility space-y-* rule (which
 	// only matches numeric steps and overrides heading and block margins).
 	"space-y-[0px] [&>*]:my-0 [&>*+*]:mt-4",
-	"[&>:is(h1,h2,h3,h4,h5,h6)+*]:mt-2.5 [&>:is(h1,h2,h3,h4,h5,h6)+:is(p,h1,h2,h3,h4,h5,h6)]:mt-3",
+	"[&>:is(h1,h2,h3,h5,h6)+*]:mt-2.5 [&>:is(h1,h2,h3,h5,h6)+:is(p,h1,h2,h3,h4,h5,h6)]:mt-3",
+	// List items carry 2px of padding.
+	"[&>h4+*]:mt-2.5 [&>h4+:is(p,blockquote)]:mt-0 [&>h4+:is(ul,ol)]:-mt-0.5 [&>h4+:is(h1,h2,h3,h4,h5,h6)]:mt-3",
 	"[&>*+:is(h1,h2)]:mt-8 [&>*+h3]:mt-7 [&>*+:is(h4,h5,h6)]:mt-5",
 	"[&>*+hr]:mt-6 [&>hr+*]:mt-6 [&>hr+:is(h1,h2,h3,h4,h5,h6)]:mt-6.5",
 	"[&>p+:is(ul,ol)]:mt-2",
@@ -205,7 +207,7 @@ const createComponents = (
 			<h3 className="text-sm font-semibold leading-snug">{children}</h3>
 		),
 		h4: ({ children }: MarkdownComponentProps) => (
-			<h4 className="text-[13px] font-semibold leading-snug">{children}</h4>
+			<h4 className="text-[13px] font-semibold leading-6">{children}</h4>
 		),
 		h5: ({ children }: MarkdownComponentProps) => (
 			<h5 className="text-[13px] font-semibold leading-snug">{children}</h5>
