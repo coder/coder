@@ -5656,10 +5656,11 @@ func TestStructuredLogging(t *testing.T) {
 }
 
 // TestInterceptionAttributionWarningOmitsRequest asserts that the warning for a
-// malformed workspace ID does not log the whole record request. It is written
-// whatever the structured logging setting, and the request types share this
-// pattern with ones that carry prompt, tool input and model thought content.
-// The metadata value is only a marker for the request having been logged.
+// malformed workspace ID does not log the RecordInterceptionRequest. The
+// warning is written whatever the structured logging setting. This request
+// carries no content, but the other Record* handlers logged their requests the
+// same way, and those requests carry prompts, tool input and model thoughts.
+// The metadata value is only a marker that the request was logged.
 func TestInterceptionAttributionWarningOmitsRequest(t *testing.T) {
 	t.Parallel()
 

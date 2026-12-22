@@ -149,7 +149,9 @@ func (f toolCallerFunc) CallTool(ctx context.Context, params *mcpsdk.CallToolPar
 func TestToolCallOmitsInput(t *testing.T) {
 	t.Parallel()
 
-	const inputCanary = "canary-input-6d0e9b42"
+	toolInput := map[string]any{"command": "ls"}
+	marshaledInput, err := json.Marshal(toolInput)
+	require.NoError(t, err)
 
 	for _, tc := range []struct {
 		name    string
@@ -171,7 +173,7 @@ func TestToolCallOmitsInput(t *testing.T) {
 				}),
 			}
 
-			_, err := tool.Call(t.Context(), map[string]any{"command": inputCanary}, noop.NewTracerProvider().Tracer("test"))
+			_, err := tool.Call(t.Context(), toolInput, noop.NewTracerProvider().Tracer("test"))
 			if tc.callErr != nil {
 				require.ErrorIs(t, err, tc.callErr)
 			} else {
@@ -179,8 +181,9 @@ func TestToolCallOmitsInput(t *testing.T) {
 			}
 
 			// slogjson renders a []byte field as an array of numbers, which no
-			// substring check can match, so assert the exact field set: any
-			// added field, under any key, fails the test.
+			// substring check can match, so assert the exact field set and the
+			// size value: an added field under any key, or the input in place of
+			// its size, fails the test.
 			var line struct {
 				Message string         `json:"msg"`
 				Fields  map[string]any `json:"fields"`
@@ -190,7 +193,8 @@ func TestToolCallOmitsInput(t *testing.T) {
 			require.ElementsMatch(t,
 				[]string{"name", "server", "input_bytes", "duration_sec", "error"},
 				slices.Collect(maps.Keys(line.Fields)),
-				"unexpected fields on the tool call line")
+				"tool call line fields changed: this line is written whatever the structured logging setting, so a new field must not carry tool input or results")
+			require.Equal(t, float64(len(marshaledInput)), line.Fields["input_bytes"])
 		})
 	}
 }
