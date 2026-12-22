@@ -1,7 +1,9 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { userEvent, within } from "storybook/test";
+import { screen, userEvent, within } from "storybook/test";
+import type { LinkConfig } from "#/api/typesGenerated";
 import {
 	MockBuildInfo,
+	MockSupportLinks,
 	MockUserMember,
 	MockUserOwner,
 } from "#/testHelpers/entities";
@@ -41,6 +43,13 @@ const meta: Meta<typeof NavbarView> = {
 
 export default meta;
 type Story = StoryObj<typeof NavbarView>;
+
+const mockNavbarSupportLink: LinkConfig = {
+	...MockSupportLinks[1],
+	name: "Documentation",
+	target: "https://example.com/docs",
+	location: "navbar",
+};
 
 export const ForAdmin: Story = {
 	parameters: { pixel: { matrix: pixelWithDesktop } },
@@ -151,6 +160,11 @@ export const SupportLinks: Story = {
 			},
 		],
 	},
+	play: async ({ canvasElement }) => {
+		await userEvent.click(
+			within(canvasElement).getByRole("button", { name: /User menu/ }),
+		);
+	},
 };
 
 export const DefaultSupportLinks: Story = {
@@ -209,5 +223,24 @@ export const MobileNavbar: Story = {
 			location: { path: "/workspaces" },
 			routing: [{ path: "/workspaces", useStoryElement: true }],
 		},
+	},
+};
+
+export const MobileNavbarUserMenu: Story = {
+	args: {
+		supportLinks: [mockNavbarSupportLink],
+	},
+	parameters: {
+		viewport: { defaultViewport: "shortMobile256" },
+		pixel: { matrix: pixelWithPhone },
+		reactRouter: {
+			location: { path: "/workspaces" },
+			routing: [{ path: "/workspaces", useStoryElement: true }],
+		},
+	},
+	play: async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		await userEvent.click(canvas.getByRole("button", { name: /User menu/ }));
+		screen.getByRole("menuitem", { name: "Documentation" }).focus();
 	},
 };

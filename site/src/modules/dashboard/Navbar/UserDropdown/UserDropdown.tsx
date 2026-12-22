@@ -11,6 +11,7 @@ import {
 	DropdownMenuSeparator,
 	DropdownMenuTrigger,
 } from "#/components/DropdownMenu/DropdownMenu";
+import { useMediaQuery } from "#/hooks/useMediaQuery";
 import { useFeatureVisibility } from "#/modules/dashboard/useFeatureVisibility";
 import { SeverityBadge, severityIndicators } from "./severityIndicators";
 import { UserDropdownAISpend } from "./UserDropdownAISpend";
@@ -26,7 +27,7 @@ type UserDropdownProps = {
 	codernautsEnabled?: boolean;
 	onSignOut: () => void;
 	canViewLicenses: boolean;
-	avatarSize?: "sm" | "lg";
+	avatarSize?: "sm" | "lg" | "responsive";
 };
 
 export const UserDropdown: React.FC<UserDropdownProps> = ({
@@ -39,6 +40,10 @@ export const UserDropdown: React.FC<UserDropdownProps> = ({
 	avatarSize = "lg",
 }) => {
 	const aibridgeVisible = Boolean(useFeatureVisibility().aibridge);
+	const isDesktop = useMediaQuery("(min-width: 768px)");
+	const menuSupportLinks = supportLinks.filter(
+		(link) => !isDesktop || link.location !== "navbar",
+	);
 	const siteWideQuery = useQuery({
 		...meAISpend(),
 		enabled: aibridgeVisible,
@@ -63,6 +68,8 @@ export const UserDropdown: React.FC<UserDropdownProps> = ({
 		? byOrganizationQuery.error
 		: siteWideQuery.error;
 	const indicator = severityIndicators[getSpendSeverity(spend)];
+	const isSmallAvatar =
+		avatarSize === "sm" || (avatarSize === "responsive" && !isDesktop);
 
 	return (
 		<DropdownMenu>
@@ -71,15 +78,15 @@ export const UserDropdown: React.FC<UserDropdownProps> = ({
 					type="button"
 					className={cn(
 						"relative bg-transparent cursor-pointer p-0",
-						avatarSize === "sm" &&
+						isSmallAvatar &&
 							"size-6 rounded-sm focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-content-link",
 					)}
 				>
 					<Avatar
 						fallback={user.username}
 						src={user.avatar_url}
-						size={avatarSize}
-						className={avatarSize === "sm" ? "rounded-sm" : undefined}
+						size={isSmallAvatar ? "sm" : "lg"}
+						className={isSmallAvatar ? "rounded-sm" : undefined}
 					/>
 					<span className="sr-only">
 						{indicator ? `User menu. ${indicator.label}` : "User menu"}
@@ -93,7 +100,11 @@ export const UserDropdown: React.FC<UserDropdownProps> = ({
 				</button>
 			</DropdownMenuTrigger>
 
-			<DropdownMenuContent align="end" className="w-65">
+			<DropdownMenuContent
+				tabIndex={0}
+				align="end"
+				className="w-65 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-content-link"
+			>
 				<UserDropdownContent
 					user={user}
 					buildInfo={buildInfo}
@@ -130,7 +141,7 @@ export const UserDropdown: React.FC<UserDropdownProps> = ({
 							</>
 						)
 					}
-					supportLinks={supportLinks}
+					supportLinks={menuSupportLinks}
 					codernautsEnabled={codernautsEnabled}
 					onSignOut={onSignOut}
 					trialCta={

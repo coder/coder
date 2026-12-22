@@ -52,7 +52,7 @@ export const NavbarView: React.FC<NavbarViewProps> = ({
 	return (
 		<div
 			className={cn(
-				"sticky top-0 bg-surface-primary z-40 border-b h-18 min-h-18 flex items-center leading-none px-6",
+				"sticky top-0 bg-surface-primary z-40 border-b h-12 min-h-12 flex items-center leading-none px-4 md:h-18 md:min-h-18 md:px-6",
 				prerelease &&
 					cn(
 						"[&:before]:content-[''] [&:before]:absolute [&:before]:left-0",
@@ -87,7 +87,7 @@ export const NavbarView: React.FC<NavbarViewProps> = ({
 					href={buildInfo.external_url}
 					target="_blank"
 					rel="noreferrer"
-					className="absolute top-0 left-1/2 -translate-x-1/2 -translate-0.5 no-underline z-10"
+					className="hidden md:block absolute top-0 left-1/2 -translate-x-1/2 -translate-0.5 no-underline z-10"
 				>
 					<Badge
 						variant={prerelease === "rc" ? "info" : "warning"}
@@ -99,7 +99,7 @@ export const NavbarView: React.FC<NavbarViewProps> = ({
 				</a>
 			)}
 
-			<div className="flex items-center gap-3 ml-auto">
+			<div className="flex items-center gap-1 md:gap-3 ml-auto">
 				{supportLinks.filter(isNavbarLink).map((link) => (
 					<div key={link.name} className="hidden md:block">
 						<SupportButton
@@ -123,6 +123,7 @@ export const NavbarView: React.FC<NavbarViewProps> = ({
 				)}
 
 				<NotificationsInbox
+					triggerVariant="mobile"
 					fetchNotifications={API.getInboxNotifications}
 					markAllAsRead={API.markAllInboxNotificationsAsRead}
 					markNotificationAsRead={(notificationId) =>
@@ -135,10 +136,11 @@ export const NavbarView: React.FC<NavbarViewProps> = ({
 				<UserDropdown
 					user={user}
 					buildInfo={buildInfo}
-					supportLinks={supportLinks?.filter((link) => !isNavbarLink(link))}
+					supportLinks={supportLinks}
 					codernautsEnabled={codernautsEnabled}
 					onSignOut={onSignOut}
 					canViewLicenses={canViewLicenses}
+					avatarSize="responsive"
 				/>
 			</div>
 		</div>
