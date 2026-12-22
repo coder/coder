@@ -55,6 +55,21 @@ func ResolveRequest(rw http.ResponseWriter, r *http.Request, opts ResolveRequest
 		return token, true
 	}
 
+	// A wildcard with a port used to get a host-only app cookie on each app
+	// host. The browser sends it before the wildcard's cookie of the same
+	// name, so expire it, or a stale key there would loop through sign-in.
+	if appReq.AccessMethod == AccessMethodSubdomain {
+		name := opts.Cookies.CookieNameForAccessMethod(appReq.AccessMethod)
+		if len(r.CookiesNamed(name)) > 1 {
+			http.SetCookie(rw, opts.CookieCfg.Apply(&http.Cookie{
+				Name:     name,
+				Path:     "/",
+				MaxAge:   -1,
+				HttpOnly: true,
+			}))
+		}
+	}
+
 	issueReq := IssueTokenRequest{
 		AppRequest:     appReq,
 		PathAppBaseURL: opts.PathAppBaseURL.String(),

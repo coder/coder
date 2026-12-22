@@ -640,3 +640,36 @@ func TestURLGenerationVsParsing(t *testing.T) {
 		})
 	}
 }
+
+func TestSignInHost(t *testing.T) {
+	t.Parallel()
+
+	testCases := []struct {
+		Pattern  string
+		Expected string
+	}{
+		{Pattern: "*.apps.example.com", Expected: "coder-signin.apps.example.com"},
+		{Pattern: "*--apps.example.com", Expected: "coder-signin--apps.example.com"},
+		{Pattern: "*-suffix.example.com", Expected: "coder-signin-suffix.example.com"},
+		{Pattern: "*.apps.example.com:8443", Expected: "coder-signin.apps.example.com:8443"},
+		{Pattern: "*--Apps.Example.com:3000", Expected: "coder-signin--apps.example.com:3000"},
+	}
+
+	for _, c := range testCases {
+		t.Run(c.Pattern, func(t *testing.T) {
+			t.Parallel()
+
+			host := appurl.SignInHost(c.Pattern)
+			require.Equal(t, c.Expected, host)
+
+			// The sign-in host is under the same wildcard, but never an app.
+			pattern, err := appurl.CompileHostnamePattern(c.Pattern)
+			require.NoError(t, err)
+			label, ok := appurl.ExecuteHostnamePattern(pattern, host)
+			require.True(t, ok)
+			require.True(t, appurl.IsReservedHostnameLabel(label))
+			_, err = appurl.ParseSubdomainAppURL(label)
+			require.Error(t, err)
+		})
+	}
+}
