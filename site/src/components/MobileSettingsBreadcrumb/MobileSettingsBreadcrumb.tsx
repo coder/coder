@@ -88,7 +88,7 @@ export const MobileSettingsBreadcrumb: React.FC<
 				<BreadcrumbList className="m-0 h-full w-full flex-nowrap gap-1.5 overflow-hidden px-4">
 					{items.map((item, index) => (
 						<Fragment key={`${item.label}-${index}`}>
-							<BreadcrumbItem className="min-w-0 flex-1 overflow-hidden">
+							<BreadcrumbItem className="min-w-0 shrink overflow-hidden">
 								{item.menu ? (
 									<DropdownMenu>
 										<DropdownMenuTrigger asChild>
@@ -168,7 +168,7 @@ export const MobileSettingsBreadcrumb: React.FC<
 								)}
 							</BreadcrumbItem>
 							{index < items.length - 1 && (
-								<BreadcrumbSeparator className="shrink-0" />
+								<BreadcrumbSeparator className="shrink-0 text-content-disabled" />
 							)}
 						</Fragment>
 					))}
