@@ -1739,16 +1739,6 @@ export const WithUnsentDrafts: Story = {
 	},
 };
 
-export const WithUnsentDraftsTooltip: Story = {
-	...WithUnsentDrafts,
-	play: async ({ canvasElement }) => {
-		await userEvent.hover(
-			await within(canvasElement).findByTestId("new-chat-unsent-draft"),
-		);
-		await screen.findByRole("tooltip");
-	},
-};
-
 export const ArchivedAgentUnarchiveOption: Story = {
 	args: {
 		chats: [

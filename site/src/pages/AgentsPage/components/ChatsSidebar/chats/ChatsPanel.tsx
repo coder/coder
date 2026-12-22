@@ -859,18 +859,11 @@ const NewChatNavItem: React.FC<NewChatNavItemProps> = ({
 			disabled={disabled}
 			trailing={
 				showsUnsentDraft && (
-					<Tooltip>
-						<TooltipTrigger asChild>
-							<span className="inline-flex" data-testid="new-chat-unsent-draft">
-								<PencilLineIcon
-									className="size-3 shrink-0 text-content-secondary/70"
-									strokeWidth={1.5}
-									aria-hidden="true"
-								/>
-							</span>
-						</TooltipTrigger>
-						<TooltipContent side="right">Unsent draft</TooltipContent>
-					</Tooltip>
+					<PencilLineIcon
+						className="size-3 shrink-0 text-content-secondary/70"
+						strokeWidth={1.5}
+						aria-hidden="true"
+					/>
 				)
 			}
 		/>
