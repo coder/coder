@@ -1140,19 +1140,26 @@ func TestConfigSSH_FileWriteAndOptionsFlow(t *testing.T) {
 			},
 		},
 	}
+	// The command only reads deployment state. Keep separate deployments
+	// so cases without an agent always see an empty workspace list.
+	empty := coderdtest.New(t, nil)
+	_ = coderdtest.CreateFirstUser(t, empty)
+	withAgent, db := coderdtest.NewWithDatabase(t, nil)
+	user := coderdtest.CreateFirstUser(t, withAgent)
+	_ = dbfake.WorkspaceBuild(t, db, database.WorkspaceTable{
+		OrganizationID: user.OrganizationID,
+		OwnerID:        user.UserID,
+	}).WithAgent().Do()
+
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			logger := testutil.Logger(t)
 			ctx := testutil.Context(t, testutil.WaitMedium)
 
-			client, db := coderdtest.NewWithDatabase(t, nil)
-			user := coderdtest.CreateFirstUser(t, client)
+			client := empty
 			if tt.hasAgent {
-				_ = dbfake.WorkspaceBuild(t, db, database.WorkspaceTable{
-					OrganizationID: user.OrganizationID,
-					OwnerID:        user.UserID,
-				}).WithAgent().Do()
+				client = withAgent
 			}
 
 			// Prepare ssh config files.
