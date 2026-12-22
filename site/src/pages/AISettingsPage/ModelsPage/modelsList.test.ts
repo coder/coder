@@ -130,22 +130,30 @@ describe("aiModelDisplayName", () => {
 		if (!known) {
 			throw new Error("the catalog has no Anthropic model with an alias");
 		}
-		const anthropic: AIModel = {
+		const anthropicModel: AIModel = {
 			...unnamed,
 			provider: { ...unnamed.provider, type: "anthropic" },
 			coder_agents_configurations: [],
 		};
 		expect(
-			aiModelDisplayName({ ...anthropic, model: known.modelIdentifier }),
+			aiModelDisplayName({ ...anthropicModel, model: known.modelIdentifier }),
 		).toBe(known.displayName);
 		// An alias can be a different model, so it keeps its own ID.
-		expect(aiModelDisplayName({ ...anthropic, model: known.aliases[0] })).toBe(
-			known.aliases[0],
-		);
+		expect(
+			aiModelDisplayName({ ...anthropicModel, model: known.aliases[0] }),
+		).toBe(known.aliases[0]);
+		// Configurations that disagree fall through to the catalog name.
+		expect(
+			aiModelDisplayName({
+				...anthropicModel,
+				model: known.modelIdentifier,
+				coder_agents_configurations: [configuration("A"), configuration("B")],
+			}),
+		).toBe(known.displayName);
 		// The configurations' shared name wins over the catalog name.
 		expect(
 			aiModelDisplayName({
-				...anthropic,
+				...anthropicModel,
 				model: known.modelIdentifier,
 				coder_agents_configurations: [configuration("Ours")],
 			}),

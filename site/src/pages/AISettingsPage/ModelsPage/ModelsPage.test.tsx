@@ -212,9 +212,9 @@ describe("ModelsPage", () => {
 		expect((await cellTexts(/GPT-4o mini/))[0]).toContain("Disabled");
 		// A deleted provider's recorded price no longer applies.
 		expect((await cellTexts(/GPT-4\.1/)).at(-3)).toBe("Not configured");
-		// A model with no name and no catalog entry is listed by its model ID.
+		// A model with no display name and no catalog entry is listed by its model ID.
 		expect((await cellTexts(/unlisted-model/))[0]).toContain("unlisted-model");
-		// Without one, a model shows its Coder Agents configuration's name.
+		// A model with no display name shows its Coder Agents configuration's name.
 		expect((await cellTexts(/Nano \(configuration name\)/))[0]).toContain(
 			"Nano (configuration name)",
 		);

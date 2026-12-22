@@ -16,10 +16,10 @@ type ListFilter = Pick<
 
 /**
  * The name an AI Governance model shows: its display name, else the display
- * name its Coder Agents configurations share, else the name of the
- * known-models catalog entry whose ID equals its model ID, else its model ID.
- * Catalog aliases are not matched, because an alias can be a different model
- * on the same provider, such as a Bedrock inference profile.
+ * name its Coder Agents configurations share, else the known-models catalog
+ * name for its exact model ID, else its model ID. Aliases are not matched: an
+ * alias can be a different model on the same provider, such as a Bedrock
+ * inference profile.
  */
 export const aiModelDisplayName = (model: AIModel): string => {
 	if (model.display_name) {
