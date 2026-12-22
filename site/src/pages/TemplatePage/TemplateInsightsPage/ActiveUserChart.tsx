@@ -1,18 +1,10 @@
+import { Area, AreaChart, CartesianGrid, XAxis, YAxis } from "recharts";
 import {
-	Area,
-	AreaChart,
-	CartesianGrid,
-	Dot,
-	type DotProps,
-	XAxis,
-	YAxis,
-} from "recharts";
-import {
-	ChartActivePoint,
 	type ChartConfig,
 	ChartContainer,
 	ChartTooltip,
 	ChartTooltipContent,
+	chartActiveDot,
 	getDailyChartDescription,
 } from "#/components/Chart/Chart";
 import { formatDate } from "#/utils/time";
@@ -119,15 +111,9 @@ export const ActiveUserChart: React.FC<ActiveUserChartProps> = ({ data }) => {
 					fillOpacity={0.4}
 					stroke="var(--color-amount)"
 					stackId="a"
-					activeDot={({
-						payload,
-						...props
-					}: DotProps & { payload: ActiveUserDay }) => (
-						<ChartActivePoint
-							label={`${payload.amount} active users, ${formatDay(payload.date)}`}
-						>
-							<Dot {...props} />
-						</ChartActivePoint>
+					activeDot={chartActiveDot(
+						(day: ActiveUserDay) =>
+							`${day.amount} active users, ${formatDay(day.date)}`,
 					)}
 				/>
 			</AreaChart>

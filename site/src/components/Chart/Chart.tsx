@@ -206,6 +206,18 @@ const focusFromChart = (point: SVGGElement | null) => {
 	}
 };
 
+/**
+ * Builds an `activeDot` that renders recharts' dot as a `ChartActivePoint`
+ * named by `getLabel`.
+ */
+export const chartActiveDot =
+	<T,>(getLabel: (point: T) => string) =>
+	({ payload, ...props }: RechartsPrimitive.DotProps & { payload: T }) => (
+		<ChartActivePoint label={getLabel(payload)}>
+			<RechartsPrimitive.Dot {...props} />
+		</ChartActivePoint>
+	);
+
 const FocusablePoint: React.FC<ChartActivePointProps> = ({
 	label,
 	children,

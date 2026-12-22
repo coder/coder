@@ -2,22 +2,14 @@ import { cn } from "cn";
 import { ChevronRightIcon } from "lucide-react";
 import { useId } from "react";
 import { Link as RouterLink } from "react-router";
-import {
-	Area,
-	AreaChart,
-	CartesianGrid,
-	Dot,
-	type DotProps,
-	XAxis,
-	YAxis,
-} from "recharts";
+import { Area, AreaChart, CartesianGrid, XAxis, YAxis } from "recharts";
 import { Button } from "#/components/Button/Button";
 import {
-	ChartActivePoint,
 	type ChartConfig,
 	ChartContainer,
 	ChartTooltip,
 	ChartTooltipContent,
+	chartActiveDot,
 	getDailyChartDescription,
 } from "#/components/Chart/Chart";
 import {
@@ -196,15 +188,9 @@ export const UserEngagementChart: React.FC<UserEngagementChartProps> = ({
 										fillOpacity={0.4}
 										stroke="var(--color-users)"
 										stackId="a"
-										activeDot={({
-											payload,
-											...props
-										}: DotProps & { payload: UserEngagementDay }) => (
-											<ChartActivePoint
-												label={`${payload.users} users, ${formatDay(payload.date)}`}
-											>
-												<Dot {...props} />
-											</ChartActivePoint>
+										activeDot={chartActiveDot(
+											(day: UserEngagementDay) =>
+												`${day.users} users, ${formatDay(day.date)}`,
 										)}
 									/>
 								</AreaChart>

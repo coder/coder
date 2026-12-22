@@ -1,20 +1,12 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import {
-	Area,
-	AreaChart,
-	CartesianGrid,
-	Dot,
-	type DotProps,
-	XAxis,
-	YAxis,
-} from "recharts";
+import { Area, AreaChart, CartesianGrid, XAxis, YAxis } from "recharts";
 import { userEvent, within } from "storybook/test";
 import {
-	ChartActivePoint,
 	type ChartConfig,
 	ChartContainer,
 	ChartTooltip,
 	ChartTooltipContent,
+	chartActiveDot,
 } from "./Chart";
 
 const chartData = [
@@ -82,15 +74,9 @@ const meta: Meta<ChartStoryArgs> = {
 						fillOpacity={0.4}
 						stroke="var(--color-users)"
 						stackId="a"
-						activeDot={({
-							payload,
-							...props
-						}: DotProps & { payload: (typeof chartData)[number] }) => (
-							<ChartActivePoint
-								label={`${payload.users} users, ${payload.month}`}
-							>
-								<Dot {...props} />
-							</ChartActivePoint>
+						activeDot={chartActiveDot(
+							(point: (typeof chartData)[number]) =>
+								`${point.users} users, ${point.month}`,
 						)}
 					/>
 				</AreaChart>

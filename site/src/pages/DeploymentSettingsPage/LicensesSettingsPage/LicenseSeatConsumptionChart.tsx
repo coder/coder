@@ -5,19 +5,17 @@ import {
 	Area,
 	AreaChart,
 	CartesianGrid,
-	Dot,
-	type DotProps,
 	ReferenceLine,
 	XAxis,
 	YAxis,
 } from "recharts";
 import { Button } from "#/components/Button/Button";
 import {
-	ChartActivePoint,
 	type ChartConfig,
 	ChartContainer,
 	ChartTooltip,
 	ChartTooltipContent,
+	chartActiveDot,
 	getDailyChartDescription,
 } from "#/components/Chart/Chart";
 import {
@@ -231,15 +229,9 @@ export const LicenseSeatConsumptionChart: React.FC<
 										fillOpacity={0.4}
 										stroke="var(--color-users)"
 										stackId="a"
-										activeDot={({
-											payload,
-											...props
-										}: DotProps & { payload: SeatDay }) => (
-											<ChartActivePoint
-												label={`${payload.users} seats, ${formatDay(payload.date)}`}
-											>
-												<Dot {...props} />
-											</ChartActivePoint>
+										activeDot={chartActiveDot(
+											(day: SeatDay) =>
+												`${day.users} seats, ${formatDay(day.date)}`,
 										)}
 									/>
 									{limit && (
