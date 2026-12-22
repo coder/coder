@@ -5455,21 +5455,6 @@ func (mr *MockStoreMockRecorder) GetMCPServerProducerEventsHead(ctx any) *gomock
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetMCPServerProducerEventsHead", reflect.TypeOf((*MockStore)(nil).GetMCPServerProducerEventsHead), ctx)
 }
 
-// GetMCPServerProducerEventsPendingAge mocks base method.
-func (m *MockStore) GetMCPServerProducerEventsPendingAge(ctx context.Context, eventType string) (float64, error) {
-	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "GetMCPServerProducerEventsPendingAge", ctx, eventType)
-	ret0, _ := ret[0].(float64)
-	ret1, _ := ret[1].(error)
-	return ret0, ret1
-}
-
-// GetMCPServerProducerEventsPendingAge indicates an expected call of GetMCPServerProducerEventsPendingAge.
-func (mr *MockStoreMockRecorder) GetMCPServerProducerEventsPendingAge(ctx, eventType any) *gomock.Call {
-	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetMCPServerProducerEventsPendingAge", reflect.TypeOf((*MockStore)(nil).GetMCPServerProducerEventsPendingAge), ctx, eventType)
-}
-
 // GetMCPServerProducerWorkspaceEventsAfter mocks base method.
 func (m *MockStore) GetMCPServerProducerWorkspaceEventsAfter(ctx context.Context, arg database.GetMCPServerProducerWorkspaceEventsAfterParams) ([]database.GetMCPServerProducerWorkspaceEventsAfterRow, error) {
 	m.ctrl.T.Helper()
@@ -10939,6 +10924,21 @@ func (mr *MockStoreMockRecorder) LockChatByID(ctx, id any) *gomock.Call {
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "LockChatByID", reflect.TypeOf((*MockStore)(nil).LockChatByID), ctx, id)
 }
 
+// LockMCPServerProducerEventCounter mocks base method.
+func (m *MockStore) LockMCPServerProducerEventCounter(ctx context.Context) (int64, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "LockMCPServerProducerEventCounter", ctx)
+	ret0, _ := ret[0].(int64)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// LockMCPServerProducerEventCounter indicates an expected call of LockMCPServerProducerEventCounter.
+func (mr *MockStoreMockRecorder) LockMCPServerProducerEventCounter(ctx any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "LockMCPServerProducerEventCounter", reflect.TypeOf((*MockStore)(nil).LockMCPServerProducerEventCounter), ctx)
+}
+
 // LockOrganizationMembersByUserIDsForShare mocks base method.
 func (m *MockStore) LockOrganizationMembersByUserIDsForShare(ctx context.Context, arg database.LockOrganizationMembersByUserIDsForShareParams) ([]uuid.UUID, error) {
 	m.ctrl.T.Helper()
@@ -11040,6 +11040,21 @@ func (m *MockStore) MarkMCPServerUserTokenRefreshFailure(ctx context.Context, ar
 func (mr *MockStoreMockRecorder) MarkMCPServerUserTokenRefreshFailure(ctx, arg any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "MarkMCPServerUserTokenRefreshFailure", reflect.TypeOf((*MockStore)(nil).MarkMCPServerUserTokenRefreshFailure), ctx, arg)
+}
+
+// NumberMCPServerProducerEvents mocks base method.
+func (m *MockStore) NumberMCPServerProducerEvents(ctx context.Context, limitCount int32) (database.NumberMCPServerProducerEventsRow, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "NumberMCPServerProducerEvents", ctx, limitCount)
+	ret0, _ := ret[0].(database.NumberMCPServerProducerEventsRow)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// NumberMCPServerProducerEvents indicates an expected call of NumberMCPServerProducerEvents.
+func (mr *MockStoreMockRecorder) NumberMCPServerProducerEvents(ctx, limitCount any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "NumberMCPServerProducerEvents", reflect.TypeOf((*MockStore)(nil).NumberMCPServerProducerEvents), ctx, limitCount)
 }
 
 // OIDCClaimFieldValues mocks base method.

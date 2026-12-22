@@ -3342,18 +3342,28 @@ CREATE TABLE mcp_server_configs (
     CONSTRAINT mcp_server_configs_user_acl_is_object CHECK ((jsonb_typeof(user_acl) = 'object'::text))
 );
 
+CREATE TABLE mcp_server_producer_event_counter (
+    id boolean DEFAULT true NOT NULL,
+    last_seq bigint DEFAULT 0 NOT NULL,
+    CONSTRAINT mcp_server_producer_event_counter_id_check CHECK (id)
+);
+
+COMMENT ON TABLE mcp_server_producer_event_counter IS 'Holds one row: the last seq given to a row of mcp_server_producer_events.';
+
 CREATE TABLE mcp_server_producer_events (
     id bigint NOT NULL,
-    xid bigint DEFAULT ((pg_current_xact_id())::text)::bigint NOT NULL,
     event_type text NOT NULL,
     organization_id uuid NOT NULL,
     owner_id uuid NOT NULL,
     resource_id uuid NOT NULL,
     data jsonb DEFAULT '{}'::jsonb NOT NULL,
-    created_at timestamp with time zone DEFAULT now() NOT NULL
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    seq bigint
 );
 
 COMMENT ON TABLE mcp_server_producer_events IS 'Outbox of MCP Events that the Coder MCP server produces.';
+
+COMMENT ON COLUMN mcp_server_producer_events.seq IS 'Position in the delivery order. NULL until a reader numbers the event after it commits.';
 
 CREATE SEQUENCE mcp_server_producer_events_id_seq
     START WITH 1
@@ -5313,6 +5323,9 @@ ALTER TABLE ONLY mcp_server_configs
 ALTER TABLE ONLY mcp_server_configs
     ADD CONSTRAINT mcp_server_configs_pkey PRIMARY KEY (id);
 
+ALTER TABLE ONLY mcp_server_producer_event_counter
+    ADD CONSTRAINT mcp_server_producer_event_counter_pkey PRIMARY KEY (id);
+
 ALTER TABLE ONLY mcp_server_producer_events
     ADD CONSTRAINT mcp_server_producer_events_pkey PRIMARY KEY (id);
 
@@ -5893,9 +5906,11 @@ CREATE INDEX idx_workspace_builds_initiator_id ON workspace_builds USING btree (
 
 CREATE INDEX mcp_server_producer_events_created_at_idx ON mcp_server_producer_events USING btree (created_at);
 
-CREATE INDEX mcp_server_producer_events_type_resource_id_idx ON mcp_server_producer_events USING btree (event_type, resource_id, xid DESC, id DESC);
+CREATE INDEX mcp_server_producer_events_type_resource_id_idx ON mcp_server_producer_events USING btree (event_type, resource_id, id DESC);
 
-CREATE INDEX mcp_server_producer_events_type_xid_id_idx ON mcp_server_producer_events USING btree (event_type, xid, id);
+CREATE UNIQUE INDEX mcp_server_producer_events_type_seq_idx ON mcp_server_producer_events USING btree (event_type, seq);
+
+CREATE INDEX mcp_server_producer_events_unnumbered_idx ON mcp_server_producer_events USING btree (id) WHERE (seq IS NULL);
 
 CREATE UNIQUE INDEX notification_messages_dedupe_hash_idx ON notification_messages USING btree (dedupe_hash);
 

@@ -3160,5 +3160,19 @@
     {"kind":"CREATE INDEX","table":"mcp_server_producer_events"},
     {"kind":"CREATE INDEX","table":"mcp_server_producer_events"},
     {"kind":"CREATE INDEX","table":"mcp_server_producer_events"}
+  ],
+  "000665": [
+    {"kind":"ALTER TABLE","table":"mcp_server_producer_events"},
+    {"kind":"DROP COLUMN","table":"mcp_server_producer_events","column":"xid"},
+    {"kind":"ALTER TABLE","table":"mcp_server_producer_events"},
+    {"kind":"CREATE INDEX","table":"mcp_server_producer_events"},
+    {"kind":"SCAN","table":"mcp_server_producer_events"},
+    {"kind":"CREATE INDEX","table":"mcp_server_producer_events"},
+    {"kind":"SCAN","table":"mcp_server_producer_events"},
+    {"kind":"CREATE INDEX","table":"mcp_server_producer_events"},
+    {"kind":"SCAN","table":"mcp_server_producer_events"},
+    {"kind":"CREATE TABLE","table":"mcp_server_producer_event_counter"},
+    {"kind":"CREATE INDEX","table":"mcp_server_producer_event_counter"},
+    {"kind":"INSERT","table":"mcp_server_producer_event_counter"}
   ]
 }

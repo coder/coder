@@ -2864,14 +2864,6 @@ func (m queryMetricsStore) GetMCPServerProducerEventsHead(ctx context.Context) (
 	return r0, r1
 }
 
-func (m queryMetricsStore) GetMCPServerProducerEventsPendingAge(ctx context.Context, eventType string) (float64, error) {
-	start := time.Now()
-	r0, r1 := m.s.GetMCPServerProducerEventsPendingAge(ctx, eventType)
-	m.queryLatencies.WithLabelValues("GetMCPServerProducerEventsPendingAge").Observe(time.Since(start).Seconds())
-	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "GetMCPServerProducerEventsPendingAge").Inc()
-	return r0, r1
-}
-
 func (m queryMetricsStore) GetMCPServerProducerWorkspaceEventsAfter(ctx context.Context, arg database.GetMCPServerProducerWorkspaceEventsAfterParams) ([]database.GetMCPServerProducerWorkspaceEventsAfterRow, error) {
 	start := time.Now()
 	r0, r1 := m.s.GetMCPServerProducerWorkspaceEventsAfter(ctx, arg)
@@ -5728,6 +5720,14 @@ func (m queryMetricsStore) LockChatByID(ctx context.Context, id uuid.UUID) (uuid
 	return r0, r1
 }
 
+func (m queryMetricsStore) LockMCPServerProducerEventCounter(ctx context.Context) (int64, error) {
+	start := time.Now()
+	r0, r1 := m.s.LockMCPServerProducerEventCounter(ctx)
+	m.queryLatencies.WithLabelValues("LockMCPServerProducerEventCounter").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "LockMCPServerProducerEventCounter").Inc()
+	return r0, r1
+}
+
 func (m queryMetricsStore) LockOrganizationMembersByUserIDsForShare(ctx context.Context, arg database.LockOrganizationMembersByUserIDsForShareParams) ([]uuid.UUID, error) {
 	start := time.Now()
 	r0, r1 := m.s.LockOrganizationMembersByUserIDsForShare(ctx, arg)
@@ -5781,6 +5781,14 @@ func (m queryMetricsStore) MarkMCPServerUserTokenRefreshFailure(ctx context.Cont
 	r0, r1 := m.s.MarkMCPServerUserTokenRefreshFailure(ctx, arg)
 	m.queryLatencies.WithLabelValues("MarkMCPServerUserTokenRefreshFailure").Observe(time.Since(start).Seconds())
 	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "MarkMCPServerUserTokenRefreshFailure").Inc()
+	return r0, r1
+}
+
+func (m queryMetricsStore) NumberMCPServerProducerEvents(ctx context.Context, limitCount int32) (database.NumberMCPServerProducerEventsRow, error) {
+	start := time.Now()
+	r0, r1 := m.s.NumberMCPServerProducerEvents(ctx, limitCount)
+	m.queryLatencies.WithLabelValues("NumberMCPServerProducerEvents").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "NumberMCPServerProducerEvents").Inc()
 	return r0, r1
 }
 

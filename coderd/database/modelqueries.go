@@ -1601,8 +1601,7 @@ func (q *sqlQuerier) GetAuthorizedMCPServerProducerWorkspaceEventsAfter(ctx cont
 	query := fmt.Sprintf("-- name: GetAuthorizedMCPServerProducerWorkspaceEventsAfter :many\n%s", filtered)
 	rows, err := q.db.QueryContext(ctx, query,
 		arg.EventType,
-		arg.AfterXid,
-		arg.AfterID,
+		arg.AfterSeq,
 		arg.CreatedAfter,
 		arg.ResourceID,
 		arg.DataMatch,
@@ -1617,7 +1616,7 @@ func (q *sqlQuerier) GetAuthorizedMCPServerProducerWorkspaceEventsAfter(ctx cont
 		var i GetMCPServerProducerWorkspaceEventsAfterRow
 		if err := rows.Scan(
 			&i.ID,
-			&i.Xid,
+			&i.Seq,
 			&i.EventType,
 			&i.ResourceID,
 			&i.Data,
@@ -1651,8 +1650,7 @@ func (q *sqlQuerier) GetAuthorizedMCPServerProducerChatEventsAfter(ctx context.C
 	query := fmt.Sprintf("-- name: GetAuthorizedMCPServerProducerChatEventsAfter :many\n%s", filtered)
 	rows, err := q.db.QueryContext(ctx, query,
 		arg.EventType,
-		arg.AfterXid,
-		arg.AfterID,
+		arg.AfterSeq,
 		arg.CreatedAfter,
 		arg.ResourceID,
 		arg.DataMatch,
@@ -1667,7 +1665,7 @@ func (q *sqlQuerier) GetAuthorizedMCPServerProducerChatEventsAfter(ctx context.C
 		var i GetMCPServerProducerChatEventsAfterRow
 		if err := rows.Scan(
 			&i.ID,
-			&i.Xid,
+			&i.Seq,
 			&i.EventType,
 			&i.ResourceID,
 			&i.Data,

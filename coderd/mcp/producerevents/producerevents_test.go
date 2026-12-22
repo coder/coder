@@ -1,7 +1,6 @@
 package producerevents_test
 
 import (
-	"context"
 	"encoding/json"
 	"testing"
 	"time"
@@ -65,23 +64,20 @@ func TestRecordChatStatusChanges(t *testing.T) {
 	_, err := store.UpdateChatStatus(ctx, database.UpdateChatStatusParams{ID: chat.ID, Status: database.ChatStatusWaiting})
 	require.NoError(t, err)
 
-	want := []string{"waiting", "running", "requires_action", "waiting"}
+	_, err = producerevents.Number(ctx, db)
+	require.NoError(t, err)
+	rows, err := db.GetMCPServerProducerEventsAfter(ctx, database.GetMCPServerProducerEventsAfterParams{
+		EventType:    mcp.EventChatStatusChanged,
+		CreatedAfter: time.Now().Add(-time.Hour),
+		LimitCount:   10,
+	})
+	require.NoError(t, err)
 	var got []string
-	testutil.Eventually(ctx, t, func(context.Context) bool {
-		rows, err := db.GetMCPServerProducerEventsAfter(ctx, database.GetMCPServerProducerEventsAfterParams{
-			EventType:    mcp.EventChatStatusChanged,
-			CreatedAfter: time.Now().Add(-time.Hour),
-			LimitCount:   10,
-		})
-		require.NoError(t, err)
-		got = got[:0]
-		for _, row := range rows {
-			require.Equal(t, chat.ID, row.ResourceID)
-			var data mcp.ChatStatusChangedData
-			require.NoError(t, json.Unmarshal(row.Data, &data))
-			got = append(got, data.Status)
-		}
-		return len(got) >= len(want)
-	}, testutil.IntervalFast)
-	require.Equal(t, want, got)
+	for _, row := range rows {
+		require.Equal(t, chat.ID, row.ResourceID)
+		var data mcp.ChatStatusChangedData
+		require.NoError(t, json.Unmarshal(row.Data, &data))
+		got = append(got, data.Status)
+	}
+	require.Equal(t, []string{"waiting", "running", "requires_action", "waiting"}, got)
 }

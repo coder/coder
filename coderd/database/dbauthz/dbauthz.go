@@ -5015,13 +5015,6 @@ func (q *querier) GetMCPServerProducerEventsHead(ctx context.Context) (database.
 	return q.db.GetMCPServerProducerEventsHead(ctx)
 }
 
-func (q *querier) GetMCPServerProducerEventsPendingAge(ctx context.Context, eventType string) (float64, error) {
-	if err := q.authorizeContext(ctx, policy.ActionRead, rbac.ResourceSystem); err != nil {
-		return 0, err
-	}
-	return q.db.GetMCPServerProducerEventsPendingAge(ctx, eventType)
-}
-
 // GetMCPServerProducerWorkspaceEventsAfter returns only the events whose
 // workspace the caller can read, with the workspace read filter in SQL.
 func (q *querier) GetMCPServerProducerWorkspaceEventsAfter(ctx context.Context, arg database.GetMCPServerProducerWorkspaceEventsAfterParams) ([]database.GetMCPServerProducerWorkspaceEventsAfterRow, error) {
@@ -8196,6 +8189,13 @@ func (q *querier) LockChatByID(ctx context.Context, id uuid.UUID) (uuid.UUID, er
 	return q.db.LockChatByID(ctx, id)
 }
 
+func (q *querier) LockMCPServerProducerEventCounter(ctx context.Context) (int64, error) {
+	if err := q.authorizeContext(ctx, policy.ActionUpdate, rbac.ResourceSystem); err != nil {
+		return 0, err
+	}
+	return q.db.LockMCPServerProducerEventCounter(ctx)
+}
+
 func (q *querier) LockOrganizationMembersByUserIDsForShare(ctx context.Context, arg database.LockOrganizationMembersByUserIDsForShareParams) ([]uuid.UUID, error) {
 	if err := q.authorizeContext(ctx, policy.ActionRead, rbac.ResourceOrganizationMember.InOrg(arg.OrganizationID)); err != nil {
 		return nil, err
@@ -8254,6 +8254,13 @@ func (q *querier) MarkMCPServerUserTokenRefreshFailure(ctx context.Context, arg 
 		return q.db.GetMCPServerUserTokenByID(ctx, arg.ID)
 	}
 	return fetchAndQuery(q.log, q.auth, policy.ActionUpdatePersonal, fetch, q.db.MarkMCPServerUserTokenRefreshFailure)(ctx, arg)
+}
+
+func (q *querier) NumberMCPServerProducerEvents(ctx context.Context, limitCount int32) (database.NumberMCPServerProducerEventsRow, error) {
+	if err := q.authorizeContext(ctx, policy.ActionUpdate, rbac.ResourceSystem); err != nil {
+		return database.NumberMCPServerProducerEventsRow{}, err
+	}
+	return q.db.NumberMCPServerProducerEvents(ctx, limitCount)
 }
 
 func (q *querier) OIDCClaimFieldValues(ctx context.Context, args database.OIDCClaimFieldValuesParams) ([]string, error) {

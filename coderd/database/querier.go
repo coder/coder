@@ -862,20 +862,12 @@ type sqlcQuerier interface {
 	// GetMCPServerProducerWorkspaceEventsAfter for events about chats. dbauthz
 	// injects the chat read filter, and a removed chat hides its events.
 	GetMCPServerProducerChatEventsAfter(ctx context.Context, arg GetMCPServerProducerChatEventsAfterParams) ([]GetMCPServerProducerChatEventsAfterRow, error)
-	// Rows after the cursor whose writing transaction is older than every
-	// transaction still in progress. A row of a transaction that is still open
-	// waits for the next read instead of being skipped.
+	// Numbered events after the cursor, in delivery order.
 	GetMCPServerProducerEventsAfter(ctx context.Context, arg GetMCPServerProducerEventsAfterParams) ([]MCPServerProducerEvent, error)
-	// xmin is the oldest transaction that may still commit. Every row with a
-	// smaller xid is visible or will never exist, so (xmin, 0) is a cursor for
-	// "now". xmax is the next xid to be assigned. A cursor past xmax comes from
-	// another cluster, for example before a restore from a dump.
+	// last_seq is the last number given to an event. pending reports whether a
+	// committed event has no number yet. When none has, every committed event is
+	// at or before last_seq, so last_seq is a cursor for "now".
 	GetMCPServerProducerEventsHead(ctx context.Context) (GetMCPServerProducerEventsHeadRow, error)
-	// The age in seconds of the oldest committed event of a type that readers
-	// cannot see yet, because a transaction older than its own is still open.
-	// 0 when no event waits. A value that grows means a long transaction
-	// holds back delivery.
-	GetMCPServerProducerEventsPendingAge(ctx context.Context, eventType string) (float64, error)
 	// The rows of GetMCPServerProducerEventsAfter whose workspace the caller can
 	// read, after the optional filters: resource_id (the nil UUID matches every
 	// workspace) and data_match, a JSON object that the payload must contain.
@@ -1488,9 +1480,8 @@ type sqlcQuerier interface {
 	InsertMCPServerConfig(ctx context.Context, arg InsertMCPServerConfigParams) (MCPServerConfig, error)
 	// Writes one event. With skip_repeat, the row is not written when the latest
 	// event of the same type for the same resource has the same data, so a status
-	// that is set again does not produce a second event. Latest is in the order
-	// that readers deliver, (xid, id), so the check compares with the event that
-	// a reader saw last.
+	// that is set again does not produce a second event. Callers that use it hold
+	// a lock on the resource, so the latest event is the one with the highest id.
 	InsertMCPServerProducerEvent(ctx context.Context, arg InsertMCPServerProducerEventParams) error
 	InsertMemoryResourceMonitor(ctx context.Context, arg InsertMemoryResourceMonitorParams) (WorkspaceAgentMemoryResourceMonitor, error)
 	// Inserts any group by name that does not exist. All new groups are given
@@ -1681,6 +1672,11 @@ type sqlcQuerier interface {
 	// allocate a new snapshot version in one round trip.
 	LockChatAndBumpSnapshotVersion(ctx context.Context, id uuid.UUID) (Chat, error)
 	LockChatByID(ctx context.Context, id uuid.UUID) (uuid.UUID, error)
+	// Makes numbering transactions run one at a time. It must be a statement of
+	// its own, before NumberMCPServerProducerEvents in a READ COMMITTED
+	// transaction: the next statement then takes its snapshot after the wait for
+	// the lock and sees what the previous holder numbered.
+	LockMCPServerProducerEventCounter(ctx context.Context) (int64, error)
 	// Locks the listed users' membership rows with FOR KEY SHARE for the rest of
 	// the current transaction. FOR KEY SHARE conflicts with DELETE, so a member
 	// cannot be removed until the transaction ends, and a removal committed
@@ -1709,6 +1705,12 @@ type sqlcQuerier interface {
 	// request refreshed or replaced the token since it was read, this
 	// update matches zero rows and returns sql.ErrNoRows.
 	MarkMCPServerUserTokenRefreshFailure(ctx context.Context, arg MarkMCPServerUserTokenRefreshFailureParams) (MCPServerUserToken, error)
+	// Numbers up to limit_count committed events that have no number yet, in id
+	// order. The caller holds LockMCPServerProducerEventCounter. An event of a
+	// transaction that is still open is not visible here: it gets a later number
+	// once it commits. SKIP LOCKED leaves out rows that the retention purge is
+	// deleting, so the two never wait for each other in a cycle.
+	NumberMCPServerProducerEvents(ctx context.Context, limitCount int32) (NumberMCPServerProducerEventsRow, error)
 	OIDCClaimFieldValues(ctx context.Context, arg OIDCClaimFieldValuesParams) ([]string, error)
 	// OIDCClaimFields returns a list of distinct keys in the the merged_claims fields.
 	// This query is used to generate the list of available sync fields for idp sync settings.

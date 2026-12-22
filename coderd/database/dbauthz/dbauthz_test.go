@@ -2509,13 +2509,18 @@ func (s *MethodTestSuite) TestChats() {
 		check.Args(arg).Asserts(config, policy.ActionRead).Returns(config)
 	}))
 	s.Run("GetMCPServerProducerEventsHead", s.Mocked(func(dbm *dbmock.MockStore, _ *gofakeit.Faker, check *expects) {
-		row := database.GetMCPServerProducerEventsHeadRow{Xmin: 42, Xmax: 43}
+		row := database.GetMCPServerProducerEventsHeadRow{LastSeq: 42, Pending: true}
 		dbm.EXPECT().GetMCPServerProducerEventsHead(gomock.Any()).Return(row, nil).AnyTimes()
 		check.Args().Asserts(rbac.ResourceSystem, policy.ActionRead).Returns(row)
 	}))
-	s.Run("GetMCPServerProducerEventsPendingAge", s.Mocked(func(dbm *dbmock.MockStore, _ *gofakeit.Faker, check *expects) {
-		dbm.EXPECT().GetMCPServerProducerEventsPendingAge(gomock.Any(), "workspace.build.completed").Return(float64(3), nil).AnyTimes()
-		check.Args("workspace.build.completed").Asserts(rbac.ResourceSystem, policy.ActionRead).Returns(float64(3))
+	s.Run("LockMCPServerProducerEventCounter", s.Mocked(func(dbm *dbmock.MockStore, _ *gofakeit.Faker, check *expects) {
+		dbm.EXPECT().LockMCPServerProducerEventCounter(gomock.Any()).Return(int64(42), nil).AnyTimes()
+		check.Args().Asserts(rbac.ResourceSystem, policy.ActionUpdate).Returns(int64(42))
+	}))
+	s.Run("NumberMCPServerProducerEvents", s.Mocked(func(dbm *dbmock.MockStore, _ *gofakeit.Faker, check *expects) {
+		row := database.NumberMCPServerProducerEventsRow{LastSeq: 43, Numbered: 1}
+		dbm.EXPECT().NumberMCPServerProducerEvents(gomock.Any(), int32(10)).Return(row, nil).AnyTimes()
+		check.Args(int32(10)).Asserts(rbac.ResourceSystem, policy.ActionUpdate).Returns(row)
 	}))
 	s.Run("GetMCPServerProducerEventsAfter", s.Mocked(func(dbm *dbmock.MockStore, _ *gofakeit.Faker, check *expects) {
 		arg := database.GetMCPServerProducerEventsAfterParams{EventType: "workspace.build.completed", LimitCount: 10}

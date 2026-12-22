@@ -6,6 +6,7 @@ package producerevents
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 
 	"github.com/google/uuid"
@@ -66,15 +67,60 @@ func RecordChatStatusChanged(ctx context.Context, db database.Store, chat databa
 	}, true)
 }
 
+// numberBatchSize bounds the events that one transaction of Number numbers.
+const numberBatchSize = 1000
+
+// Number gives every committed event that has none its number, which is its
+// position in the delivery order, and returns the last number given. Every
+// event that committed before the call has a number at or below it.
+//
+// Readers call it before they read. It writes only when an event waits for a
+// number. An event of a transaction that is still open gets a later number
+// once it commits, so readers neither wait for the transaction nor skip its
+// event.
+func Number(ctx context.Context, db database.Store) (int64, error) {
+	//nolint:gocritic // The outbox is a system table, and the numbers reveal
+	// no event.
+	ctx = dbauthz.AsSystemRestricted(ctx)
+	head, err := db.GetMCPServerProducerEventsHead(ctx)
+	if err != nil {
+		return 0, xerrors.Errorf("get events head: %w", err)
+	}
+	if !head.Pending {
+		return head.LastSeq, nil
+	}
+	// The statement after the lock must see what the previous holder of the
+	// lock committed, which needs READ COMMITTED.
+	opts := &database.TxOptions{Isolation: sql.LevelReadCommitted, TxIdentifier: "mcp_number_producer_events"}
+	for {
+		var batch database.NumberMCPServerProducerEventsRow
+		err := db.InTx(func(tx database.Store) error {
+			if _, err := tx.LockMCPServerProducerEventCounter(ctx); err != nil {
+				return xerrors.Errorf("lock event counter: %w", err)
+			}
+			var err error
+			batch, err = tx.NumberMCPServerProducerEvents(ctx, numberBatchSize)
+			if err != nil {
+				return xerrors.Errorf("number events: %w", err)
+			}
+			return nil
+		}, opts)
+		if err != nil {
+			return 0, err
+		}
+		if batch.Numbered < numberBatchSize {
+			return batch.LastSeq, nil
+		}
+	}
+}
+
 // chatStatusStore records chat.status_changed for every query that
 // writes chats.status, in the transaction of the write.
 //
-// Readers order events by the ID of the writing transaction, which
-// Postgres assigns at the transaction's first write. The events of one
-// chat are in status order because chatstate locks and bumps the chat
-// row before it writes the status. A transaction that writes elsewhere
-// first and then changes a chat's status could put that chat's events
-// out of order.
+// Readers get events in the order that Number gives them. The events of one
+// chat are in status order: the write locks the chat row until its
+// transaction ends, so the event of the next status has a higher ID and
+// commits later.
 type chatStatusStore struct {
 	database.Store
 	inTx bool
