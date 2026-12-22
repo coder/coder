@@ -51,4 +51,4 @@ jobs:
           export HOG_GB=$(( mem_gb - 12 ))
           echo "memory ${mem_gb}GB, hog ${HOG_GB}GB"
           ( while sleep 30; do echo "vm: $(vm_stat | grep -E 'free|compressor' | tr -s ' ' | tr '\n' ' ')"; df -h /tmp/tmpfs | tail -1; done ) &
-          bash scripts/core995/run.sh coderd/database/dump.sql /tmp/tmpfs/pg
+          bash scripts/core995/run.sh "$PWD/coderd/database/dump.sql" /tmp/tmpfs/pg
