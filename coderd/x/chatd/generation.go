@@ -77,7 +77,9 @@ type generationCompaction struct {
 }
 
 type generationDebug struct {
-	Enabled             bool
+	// FullRecording records every model call of the turn. When false,
+	// only unexpected model errors are recorded.
+	FullRecording       bool
 	Service             *chatdebug.Service
 	Provider            string
 	Model               string

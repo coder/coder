@@ -1261,4 +1261,112 @@ func recordedStream(t *testing.T, handle *stepHandle, store *stepWriteStore) str
 
 func int64Ptr(v int64) *int64 { return &v }
 
+// errorStepStore records the error-only steps that reach the database.
+// Any other query panics through the nil embedded Store.
+type errorStepStore struct {
+	database.Store
+	mu      sync.Mutex
+	inserts []database.InsertChatDebugStepParams
+	updates []database.UpdateChatDebugStepParams
+}
+
+func (s *errorStepStore) InTx(f func(database.Store) error, _ *database.TxOptions) error {
+	return f(s)
+}
+
+func (*errorStepStore) AcquireLock(context.Context, int64) error { return nil }
+
+func (s *errorStepStore) InsertChatDebugStep(_ context.Context, params database.InsertChatDebugStepParams) (database.ChatDebugStep, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.inserts = append(s.inserts, params)
+	return database.ChatDebugStep{ID: uuid.New(), RunID: params.RunID, ChatID: params.ChatID}, nil
+}
+
+func (s *errorStepStore) UpdateChatDebugStep(_ context.Context, params database.UpdateChatDebugStepParams) (database.ChatDebugStep, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.updates = append(s.updates, params)
+	return database.ChatDebugStep{ID: params.ID, ChatID: params.ChatID}, nil
+}
+
+func TestDebugModel_ErrorsOnly(t *testing.T) {
+	t.Parallel()
+
+	genericErr := xerrors.New("unexpected failure")
+	authErr := &fantasy.ProviderError{Title: "unauthorized", Message: "invalid api key", StatusCode: http.StatusUnauthorized}
+	errorStream := func(errs ...error) fantasy.StreamResponse {
+		parts := make([]fantasy.StreamPart, 0, len(errs))
+		for _, err := range errs {
+			parts = append(parts, fantasy.StreamPart{Type: fantasy.StreamPartTypeError, Error: err})
+		}
+		return partsToSeq(parts)
+	}
+
+	cases := []struct {
+		name        string
+		generateErr error
+		stream      fantasy.StreamResponse
+		noEnsurer   bool
+		wantOp      Operation
+		wantSteps   int
+	}{
+		{name: "GenerateGenericError", generateErr: genericErr, wantOp: OperationGenerate, wantSteps: 1},
+		{name: "StreamRecordsFirstErrorPart", stream: errorStream(genericErr, genericErr), wantOp: OperationStream, wantSteps: 1},
+		{name: "StreamSuccess", stream: partsToSeq([]fantasy.StreamPart{{Type: fantasy.StreamPartTypeFinish}})},
+		{name: "SkipsClassifiedError", generateErr: authErr},
+		{name: "SkipsCancellation", generateErr: context.Canceled},
+		{name: "SkipsWithoutEnsurer", generateErr: genericErr, noEnsurer: true},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			store := &errorStepStore{}
+			chatID := uuid.New()
+			runID := uuid.New()
+			ensureCalls := 0
+			ctx := context.Background()
+			if !tc.noEnsurer {
+				ctx = WithErrorRunEnsurer(ctx, func(context.Context) (*RunContext, bool) {
+					ensureCalls++
+					return &RunContext{RunID: runID, ChatID: chatID}, true
+				})
+			}
+			model := WrapModel(&chattest.FakeModel{
+				GenerateFn: func(context.Context, fantasy.Call) (*fantasy.Response, error) {
+					return nil, tc.generateErr
+				},
+				StreamFn: func(context.Context, fantasy.Call) (fantasy.StreamResponse, error) {
+					return tc.stream, nil
+				},
+			}, NewService(store, testutil.Logger(t), nil), RecorderOptions{ChatID: chatID, ErrorsOnly: true})
+
+			if tc.stream != nil {
+				seq, err := model.Stream(ctx, fantasy.Call{})
+				require.NoError(t, err)
+				_ = slices.Collect(seq)
+			} else {
+				_, err := model.Generate(ctx, fantasy.Call{})
+				require.ErrorIs(t, err, tc.generateErr)
+			}
+
+			require.Len(t, store.inserts, tc.wantSteps)
+			require.Len(t, store.updates, tc.wantSteps)
+			require.Equal(t, tc.wantSteps, ensureCalls)
+			if tc.wantSteps == 0 {
+				return
+			}
+			require.Equal(t, runID, store.inserts[0].RunID)
+			require.Equal(t, string(tc.wantOp), store.inserts[0].Operation)
+			require.Equal(t, string(StatusError), store.updates[0].Status.String)
+			require.True(t, store.updates[0].FinishedAt.Valid)
+			var errPayload normalizedErrorPayload
+			require.NoError(t, json.Unmarshal(store.updates[0].Error.RawMessage, &errPayload))
+			require.Equal(t, genericErr.Error(), errPayload.Message)
+		})
+	}
+}
+
 func float64Ptr(v float64) *float64 { return &v }

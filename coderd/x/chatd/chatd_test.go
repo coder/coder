@@ -8142,6 +8142,108 @@ func TestActiveServer_ChatTurnDebugRunRecordsStreamStep(t *testing.T) {
 	require.EqualValues(t, 150, summary["total_cache_read_tokens"])
 }
 
+// With debug logging off, chat turns still record unexpected model errors,
+// and only those, into a chat_turn run created on the first error.
+func TestActiveServer_ChatTurnDebugRunRecordsErrorsWithLoggingOff(t *testing.T) {
+	t.Parallel()
+
+	chatTurnRuns := func(ctx context.Context, t *testing.T, db database.Store, chatID uuid.UUID) []database.ChatDebugRun {
+		t.Helper()
+		runs, err := db.GetChatDebugRunsByChatID(ctx, database.GetChatDebugRunsByChatIDParams{
+			ChatID:   chatID,
+			LimitVal: 100,
+		})
+		require.NoError(t, err)
+		var out []database.ChatDebugRun
+		for _, run := range runs {
+			if run.Kind == string(codersdk.ChatDebugRunKindChatTurn) {
+				out = append(out, run)
+			}
+		}
+		return out
+	}
+
+	cases := []struct {
+		name string
+		// streamResponse answers the nth streamed model call, starting at 1.
+		streamResponse func(n int32) chattest.OpenAIResponse
+		wantStatus     database.ChatStatus
+		// wantRunStatus is empty when no run should be recorded.
+		wantRunStatus codersdk.ChatDebugStatus
+	}{
+		{
+			name: "FailedTurn",
+			streamResponse: func(int32) chattest.OpenAIResponse {
+				// A 400 is non-retryable, so the turn fails immediately.
+				return chattest.OpenAIErrorResponse(http.StatusBadRequest, "invalid_request_error", "synthetic failure")
+			},
+			wantStatus:    database.ChatStatusError,
+			wantRunStatus: codersdk.ChatDebugStatusError,
+		},
+		{
+			name: "RecoveredTurn",
+			streamResponse: func(n int32) chattest.OpenAIResponse {
+				if n == 1 {
+					return chattest.OpenAIErrorResponse(http.StatusInternalServerError, "server_error", "internal server error")
+				}
+				return chattest.OpenAIStreamingResponse(chattest.OpenAITextChunks("recovered")...)
+			},
+			wantStatus:    database.ChatStatusWaiting,
+			wantRunStatus: codersdk.ChatDebugStatusCompleted,
+		},
+		{
+			name: "SucceededTurn",
+			streamResponse: func(int32) chattest.OpenAIResponse {
+				return chattest.OpenAIStreamingResponse(chattest.OpenAITextChunks("hello")...)
+			},
+			wantStatus: database.ChatStatusWaiting,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			ctx := testutil.Context(t, testutil.WaitLong)
+			db, ps := dbtestutil.NewDB(t)
+			var streamCalls atomic.Int32
+			openAIURL := chattest.NewOpenAI(t, func(req *chattest.OpenAIRequest) chattest.OpenAIResponse {
+				if !req.Stream {
+					return chattest.OpenAINonStreamingResponse("title")
+				}
+				return tc.streamResponse(streamCalls.Add(1))
+			})
+			user, org, model := seedChatDependenciesWithProvider(t, db, "openai", openAIURL)
+			server := newActiveTestServer(t, db, ps, func(cfg *chatd.Config) {
+				cfg.AIBridgeTransportFactory = chatAIGatewayTransportFactoryPointer(chattest.NewMockAIBridgeTransport(t, openAIURL))
+			})
+
+			chat := createChatThroughServer(ctx, t, db, server, org.ID, user.ID, model.ID, "hello")
+			waitForChatStatus(ctx, t, db, chat.ID, tc.wantStatus)
+			// Closing the server finalizes the turn's run.
+			require.NoError(t, server.Close())
+
+			if tc.wantRunStatus == "" {
+				require.Empty(t, chatTurnRuns(ctx, t, db, chat.ID))
+				return
+			}
+			var runs []database.ChatDebugRun
+			testutil.Eventually(ctx, t, func(ctx context.Context) bool {
+				runs = chatTurnRuns(ctx, t, db, chat.ID)
+				return len(runs) == 1 && runs[0].FinishedAt.Valid
+			}, testutil.IntervalFast)
+			require.Equal(t, string(tc.wantRunStatus), runs[0].Status)
+
+			steps, err := db.GetChatDebugStepsByRunID(ctx, runs[0].ID)
+			require.NoError(t, err)
+			require.Len(t, steps, 1, "only the failed model call is recorded")
+			require.Equal(t, string(codersdk.ChatDebugStatusError), steps[0].Status)
+			require.True(t, steps[0].Error.Valid)
+			require.True(t, steps[0].FinishedAt.Valid)
+		})
+	}
+}
+
 func TestActiveServer_ChatTurnDebugRunRecordsMultipleStreamSteps(t *testing.T) {
 	t.Parallel()
 

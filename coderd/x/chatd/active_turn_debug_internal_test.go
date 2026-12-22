@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"testing"
 
+	"charm.land/fantasy"
 	"github.com/google/uuid"
 	"github.com/sqlc-dev/pqtype"
 	"github.com/stretchr/testify/require"
@@ -16,6 +17,7 @@ import (
 	"github.com/coder/coder/v2/coderd/database"
 	"github.com/coder/coder/v2/coderd/database/dbmock"
 	"github.com/coder/coder/v2/coderd/x/chatd/chatdebug"
+	"github.com/coder/coder/v2/coderd/x/chatd/chattest"
 	"github.com/coder/coder/v2/coderd/x/chatd/mcpclient"
 	"github.com/coder/coder/v2/testutil"
 )
@@ -69,7 +71,7 @@ func TestRunnerDebugTurnEnsureCreatesOnce(t *testing.T) {
 		}).Times(1)
 
 	debug := &generationDebug{
-		Enabled:             true,
+		FullRecording:       true,
 		Service:             svc,
 		Provider:            "anthropic",
 		Model:               "claude",
@@ -118,7 +120,7 @@ func TestRunnerDebugTurnEnsureCreateFailureDisablesTurn(t *testing.T) {
 	turn := newRunnerDebugTurn(testutil.Logger(t))
 	chat := database.Chat{ID: uuid.New()}
 	debug := &generationDebug{
-		Enabled:          true,
+		FullRecording:    true,
 		Service:          svc,
 		TriggerMessageID: 1,
 		ModelConfig:      database.ChatModelConfig{ID: uuid.New()},
@@ -150,7 +152,7 @@ func TestRunnerDebugTurnEnsureDisabledFirstAttemptStaysDisabled(t *testing.T) {
 	require.False(t, ok)
 
 	secondCtx := turn.Ensure(ctx, chat, &generationDebug{
-		Enabled:          true,
+		FullRecording:    true,
 		Service:          svc,
 		TriggerMessageID: 1,
 		ModelConfig:      database.ChatModelConfig{ID: uuid.New()},
@@ -206,7 +208,7 @@ func TestRunnerDebugTurnFinalizeOnce(t *testing.T) {
 		}).Times(1)
 
 	turn.Ensure(ctx, database.Chat{ID: chatID}, &generationDebug{
-		Enabled:          true,
+		FullRecording:    true,
 		Service:          svc,
 		TriggerMessageID: 1,
 		ModelConfig:      database.ChatModelConfig{ID: uuid.New()},
@@ -214,6 +216,60 @@ func TestRunnerDebugTurnFinalizeOnce(t *testing.T) {
 	turn.RecordOutcome(chatdebug.StatusError)
 	turn.Finalize(ctx)
 	turn.Finalize(ctx)
+}
+
+func TestRunnerDebugTurnErrorsOnlyCreatesRunOnFirstError(t *testing.T) {
+	t.Parallel()
+
+	ctx := testutil.Context(t, testutil.WaitLong)
+	ctrl := gomock.NewController(t)
+	db := dbmock.NewMockStore(ctrl)
+	chatID := uuid.New()
+	runID := uuid.New()
+	svc := chatdebug.NewService(db, testutil.Logger(t), nil)
+	turn := newRunnerDebugTurn(testutil.Logger(t))
+
+	runCtx := turn.Ensure(ctx, database.Chat{ID: chatID}, &generationDebug{
+		Service:          svc,
+		TriggerMessageID: 1,
+		ModelConfig:      database.ChatModelConfig{ID: uuid.New()},
+	})
+	_, ok := chatdebug.RunFromContext(runCtx)
+	require.False(t, ok, "error-only turns defer the run until a model call fails")
+
+	// Two failed calls share one run.
+	db.EXPECT().InsertChatDebugRun(gomock.Any(), gomock.Any()).
+		Return(database.ChatDebugRun{ID: runID, ChatID: chatID}, nil).
+		Times(1)
+	db.EXPECT().InTx(gomock.Any(), gomock.Any()).DoAndReturn(
+		func(f func(database.Store) error, _ *database.TxOptions) error { return f(db) }).Times(2)
+	db.EXPECT().AcquireLock(gomock.Any(), database.LockIDChatDebugRunSteps(runID)).Return(nil).Times(2)
+	db.EXPECT().InsertChatDebugStep(gomock.Any(), gomock.Any()).
+		DoAndReturn(func(_ context.Context, params database.InsertChatDebugStepParams) (database.ChatDebugStep, error) {
+			require.Equal(t, runID, params.RunID)
+			return database.ChatDebugStep{ID: uuid.New(), RunID: runID, ChatID: chatID}, nil
+		}).Times(2)
+	db.EXPECT().UpdateChatDebugStep(gomock.Any(), gomock.Any()).
+		Return(database.ChatDebugStep{}, nil).Times(2)
+
+	model := chatdebug.WrapModel(&chattest.FakeModel{
+		GenerateFn: func(context.Context, fantasy.Call) (*fantasy.Response, error) {
+			return nil, xerrors.New("unexpected failure")
+		},
+	}, svc, chatdebug.RecorderOptions{ChatID: chatID, ErrorsOnly: true})
+	for range 2 {
+		_, err := model.Generate(runCtx, fantasy.Call{})
+		require.Error(t, err)
+	}
+
+	// Later error-only contexts reuse the run without exposing it, so
+	// compaction does not start a full child run.
+	laterCtx := turn.Ensure(ctx, database.Chat{ID: chatID}, &generationDebug{
+		Service:          svc,
+		TriggerMessageID: 1,
+	})
+	_, ok = chatdebug.RunFromContext(laterCtx)
+	require.False(t, ok)
 }
 
 func TestRunnerDebugTurnRecordMCPConnectSummaries(t *testing.T) {
@@ -251,7 +307,7 @@ func TestRunnerDebugTurnRecordMCPConnectSummaries(t *testing.T) {
 		}).Times(1)
 
 	debug := generationDebug{
-		Enabled:          true,
+		FullRecording:    true,
 		Service:          svc,
 		TriggerMessageID: 1,
 		ModelConfig:      database.ChatModelConfig{ID: uuid.New()},
@@ -335,7 +391,7 @@ func TestRunnerDebugTurnBoundsMCPConnectSummaries(t *testing.T) {
 		}).Times(1)
 
 	debug := generationDebug{
-		Enabled:          true,
+		FullRecording:    true,
 		Service:          svc,
 		TriggerMessageID: 1,
 		ModelConfig:      database.ChatModelConfig{ID: uuid.New()},

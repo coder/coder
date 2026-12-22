@@ -16,6 +16,10 @@ import (
 type RecorderOptions struct {
 	ChatID  uuid.UUID
 	OwnerID uuid.UUID
+	// ErrorsOnly records only unexpected failures, and only under a
+	// context marked by WithErrorRunEnsurer. When false, every call is
+	// recorded into the run carried by the context.
+	ErrorsOnly bool
 }
 
 // WrapModel returns model unchanged when debug recording is disabled, or a
