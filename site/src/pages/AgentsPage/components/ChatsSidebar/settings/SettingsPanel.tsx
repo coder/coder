@@ -25,6 +25,93 @@ type SettingsPanelProps = {
 	readonly onCollapse?: () => void;
 };
 
+type AgentSettingsNavigationItem = Readonly<{
+	icon: React.FC<{ className?: string }>;
+	label: string;
+	active: boolean;
+	to: string;
+	state?: unknown;
+	trailingIcon?: React.FC<{ className?: string }>;
+}>;
+
+/** Returns the agent settings links available in the sidebar. */
+export const getAgentSettingsNavigationItems = ({
+	settingsSection,
+	showApiKeysItem,
+	isPersonalModelOverridesEnabled,
+	canManageAgentSettings,
+	state,
+}: {
+	settingsSection: string | undefined;
+	showApiKeysItem: boolean;
+	isPersonalModelOverridesEnabled: boolean;
+	canManageAgentSettings: boolean;
+	state: unknown;
+}): AgentSettingsNavigationItem[] => [
+	{
+		icon: UserIcon,
+		label: "General",
+		active: !settingsSection || settingsSection === "general",
+		to: "/agents/settings/general",
+		state,
+	},
+	...(isPersonalModelOverridesEnabled
+		? [
+				{
+					icon: BotIcon,
+					label: "Agents",
+					active: settingsSection === "user-agents",
+					to: "/agents/settings/user-agents",
+					state,
+				},
+			]
+		: []),
+	{
+		icon: ReceiptTextIcon,
+		label: "Skills",
+		active: settingsSection === "skills",
+		to: "/agents/settings/skills",
+		state,
+	},
+	{
+		icon: PlugIcon,
+		label: "MCP connections",
+		active: settingsSection === "mcp-connections",
+		to: "/agents/settings/mcp-connections",
+		state,
+	},
+	{
+		icon: ShrinkIcon,
+		label: "Compaction",
+		active: settingsSection === "compaction",
+		to: "/agents/settings/compaction",
+		state,
+	},
+	...(showApiKeysItem
+		? [
+				{
+					icon: KeyIcon,
+					label: "Secrets (API keys)",
+					active: settingsSection === "api-keys",
+					to: "/agents/settings/api-keys",
+					state,
+				},
+			]
+		: []),
+	...(canManageAgentSettings
+		? [
+				{
+					icon: Settings2Icon,
+					label: "Manage agents",
+					active: false,
+					to: "/ai/settings/coder-agents",
+					trailingIcon: ArrowUpRightIcon,
+				},
+			]
+		: []),
+];
+
+/** Provides navigation and return controls for the Agents settings panel. */
 export const SettingsPanel: React.FC<SettingsPanelProps> = ({
 	isSettingsPanel,
 	settingsSection,
@@ -70,61 +157,23 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
 				</div>
 			</div>
 			<nav className="flex flex-col gap-0.5 px-2 py-2">
-				<SettingsNavItem
-					icon={UserIcon}
-					label="General"
-					active={!settingsSection || settingsSection === "general"}
-					to="/agents/settings/general"
-					state={location.state}
-				/>
-				{isPersonalModelOverridesEnabled && (
+				{getAgentSettingsNavigationItems({
+					settingsSection,
+					showApiKeysItem,
+					isPersonalModelOverridesEnabled,
+					canManageAgentSettings,
+					state: location.state,
+				}).map((item) => (
 					<SettingsNavItem
-						icon={BotIcon}
-						label="Agents"
-						active={settingsSection === "user-agents"}
-						to="/agents/settings/user-agents"
-						state={location.state}
+						active={item.active}
+						icon={item.icon}
+						key={item.label}
+						label={item.label}
+						state={item.state}
+						to={item.to}
+						trailingIcon={item.trailingIcon}
 					/>
-				)}
-				<SettingsNavItem
-					icon={ReceiptTextIcon}
-					label="Skills"
-					active={settingsSection === "skills"}
-					to="/agents/settings/skills"
-					state={location.state}
-				/>
-				<SettingsNavItem
-					icon={PlugIcon}
-					label="MCP connections"
-					active={settingsSection === "mcp-connections"}
-					to="/agents/settings/mcp-connections"
-					state={location.state}
-				/>
-				<SettingsNavItem
-					icon={ShrinkIcon}
-					label="Compaction"
-					active={settingsSection === "compaction"}
-					to="/agents/settings/compaction"
-					state={location.state}
-				/>
-				{showApiKeysItem && (
-					<SettingsNavItem
-						icon={KeyIcon}
-						label="Secrets (API keys)"
-						active={settingsSection === "api-keys"}
-						to="/agents/settings/api-keys"
-						state={location.state}
-					/>
-				)}
-				{canManageAgentSettings && (
-					<SettingsNavItem
-						icon={Settings2Icon}
-						label="Manage agents"
-						active={false}
-						to="/ai/settings/coder-agents"
-						trailingIcon={ArrowUpRightIcon}
-					/>
-				)}
+				))}
 			</nav>
 		</div>
 	);
