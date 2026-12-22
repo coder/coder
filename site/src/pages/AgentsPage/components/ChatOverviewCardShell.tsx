@@ -22,9 +22,13 @@ export const CHAT_OVERVIEW_DOCKED_MIN_WIDTH_REM = 72;
  */
 export const CHAT_OVERVIEW_CLEAR_MIN_WIDTH_REM = 89.5;
 
-/** Places the card below the chat top bar, at the chat's right edge. */
+/**
+ * Places the card at the top right of its positioned parent and limits its
+ * height to that parent. The parent is the part of the chat column below the
+ * header, so banners in the header shorten the card.
+ */
 export const chatOverviewCardPositionClassName =
-	"absolute top-full right-4 z-20 mt-2";
+	"absolute top-2 right-4 z-20 max-h-[calc(100%-3.5rem)]";
 
 /**
  * Sets `--chat-overview-reserve`, the right padding the transcript and
@@ -62,7 +66,7 @@ export const ChatOverviewCardShell: React.FC<ChatOverviewCardShellProps> = ({
 			aria-labelledby={headingId}
 			aria-busy={isLoading}
 			className={cn(
-				"flex max-h-[calc(100dvh-6rem)] w-75 flex-col overflow-hidden rounded-lg border border-solid border-border bg-surface-secondary text-sm shadow-md",
+				"flex w-75 flex-col overflow-hidden rounded-lg border border-solid border-border bg-surface-secondary text-sm shadow-md",
 				className,
 			)}
 		>

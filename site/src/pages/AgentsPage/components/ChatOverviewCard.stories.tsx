@@ -84,9 +84,9 @@ const meta: Meta<typeof ChatOverviewCard> = {
 	decorators: [
 		withAuthProvider,
 		withDashboardProvider,
-		// The card hangs below the top bar's bottom edge, at its right side.
+		// The card's height limit is a share of its positioned parent's height.
 		(Story) => (
-			<div className="relative h-0 w-80">
+			<div className="relative h-screen w-80">
 				<Story />
 			</div>
 		),

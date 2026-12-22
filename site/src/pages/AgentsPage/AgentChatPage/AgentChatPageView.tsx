@@ -735,6 +735,8 @@ export const AgentChatPageView: React.FC<AgentChatPageViewProps> = ({
 										"linear-gradient(to bottom, black 0%, rgba(0,0,0,0.6) 40%, rgba(0,0,0,0.2) 70%, transparent 100%)",
 								}}
 							/>
+						</div>
+						<div className="relative flex min-h-0 flex-1 flex-col">
 							{isOverviewCardShown && (
 								<ChatOverviewCard
 									ref={overviewCardRef}
@@ -749,105 +751,109 @@ export const AgentChatPageView: React.FC<AgentChatPageViewProps> = ({
 									onOpenTarget={openOverviewTarget}
 								/>
 							)}
-						</div>
-						<ChatWorkspaceContext
-							value={{
-								workspaceId: workspace?.id,
-								buildId: chat.build_id,
-								agentId: chat.agent_id,
-								agentName: workspaceAgent?.name,
-								previewAccess,
-							}}
-						>
-							<ChatPageTimeline
-								organizationId={organizationId}
-								store={store}
-								recordStatus={chat.status}
-								chatFiles={chat.files}
-								persistedError={persistedError}
-								hasMoreMessages={hasMoreMessages}
-								isFetchingMoreMessages={isFetchingMoreMessages}
-								hasFetchMoreError={hasFetchMoreError}
-								onFetchMoreMessages={onFetchMoreMessages}
-								onEditUserMessage={
-									canBeginEdit ? editing.handleBeginHistoryEdit : undefined
-								}
-								editingMessageId={
-									editing.editingTarget?.kind === "history"
-										? editing.editingTarget.id
-										: null
-								}
-								urlTransform={urlTransform}
-								mcpServers={mcpServers}
-								onImplementPlan={
-									canSubmitChatTurn ? onImplementPlan : undefined
-								}
-								onSendAskUserQuestionResponse={
-									canSubmitChatTurn ? onSendAskUserQuestionResponse : undefined
-								}
-								footer={
-									chat.queued_for_capacity ? (
-										<QueuedForCapacityCallout />
-									) : undefined
-								}
-							/>
-						</ChatWorkspaceContext>
-						{!isArchived && (
-							<div className="-mt-0.5 shrink-0 overflow-y-auto pt-0.5 pb-3 pl-4 pr-[calc(1rem+var(--chat-overview-reserve,0px))] md:pb-0 scrollbar-gutter-stable scrollbar-thin">
-								<ChatPageInput
-									chat={chat}
+							<ChatWorkspaceContext
+								value={{
+									workspaceId: workspace?.id,
+									buildId: chat.build_id,
+									agentId: chat.agent_id,
+									agentName: workspaceAgent?.name,
+									previewAccess,
+								}}
+							>
+								<ChatPageTimeline
+									organizationId={organizationId}
 									store={store}
-									modelCatalog={modelCatalog}
-									onSend={editing.handleSendFromInput}
-									onDeleteQueuedMessage={handleDeleteQueuedMessage}
-									onPromoteQueuedMessage={handlePromoteQueuedMessage}
-									onEditQueuedMessage={
-										canBeginEdit ? handleEditQueuedMessage : undefined
+									recordStatus={chat.status}
+									chatFiles={chat.files}
+									persistedError={persistedError}
+									hasMoreMessages={hasMoreMessages}
+									isFetchingMoreMessages={isFetchingMoreMessages}
+									hasFetchMoreError={hasFetchMoreError}
+									onFetchMoreMessages={onFetchMoreMessages}
+									onEditUserMessage={
+										canBeginEdit ? editing.handleBeginHistoryEdit : undefined
 									}
-									onEndQueuedMessageEdit={
-										isOtherUserReadOnly ? undefined : handleEndQueuedMessageEdit
+									editingMessageId={
+										editing.editingTarget?.kind === "history"
+											? editing.editingTarget.id
+											: null
 									}
-									{...turnActions}
-									isInputDisabled={isInputDisabled}
-									isReadOnly={isOtherUserReadOnly}
-									isSubmissionPending={isSubmissionPending}
-									isInterruptPending={isInterruptPending}
-									hasModelOptions={hasModelOptions}
-									canConfigureAgentSetup={canConfigureAgentSetup}
-									providerCount={providerCount}
-									modelCount={modelCount}
-									unsupportedProviderNames={unsupportedProviderNames}
-									aiGatewayDisabled={aiGatewayDisabled}
-									selectedModel={effectiveSelectedModel}
-									onModelChange={setSelectedModel}
-									modelOptions={modelOptions}
-									modelSelectorPlaceholder={modelSelectorPlaceholder}
-									modelSelectorHelp={modelSelectorHelp}
-									reasoningEffort={reasoningEffort}
-									onReasoningEffortChange={onReasoningEffortChange}
-									onPlanModeToggle={onPlanModeToggle}
-									isModelCatalogLoading={isModelCatalogLoading}
-									onWorkspaceChange={onWorkspaceChange}
-									isWorkspaceLoading={isWorkspaceLoading}
-									inputRef={editing.chatInputRef}
-									initialValue={editing.editorInitialValue}
-									initialEditorState={editing.initialEditorState}
-									remountKey={editing.remountKey}
-									onContentChange={editing.handleContentChange}
-									editingTarget={editing.editingTarget}
-									queuedMessageUnderEditID={queuedMessageUnderEditID}
-									onCancelEdit={editing.handleCancelEdit}
-									editingFileBlocks={editing.editingFileBlocks}
+									urlTransform={urlTransform}
 									mcpServers={mcpServers}
-									selectedMCPServerIds={selectedMCPServerIds}
-									onMCPSelectionChange={onMCPSelectionChange}
-									workspace={workspace}
-									workspaceAgent={workspaceAgent}
-									attachedWorkspace={attachedWorkspace}
-									folder={preferredFolder}
+									onImplementPlan={
+										canSubmitChatTurn ? onImplementPlan : undefined
+									}
+									onSendAskUserQuestionResponse={
+										canSubmitChatTurn
+											? onSendAskUserQuestionResponse
+											: undefined
+									}
+									footer={
+										chat.queued_for_capacity ? (
+											<QueuedForCapacityCallout />
+										) : undefined
+									}
 								/>
-							</div>
-						)}
+							</ChatWorkspaceContext>
+							{!isArchived && (
+								<div className="-mt-0.5 shrink-0 overflow-y-auto pt-0.5 pb-3 pl-4 pr-[calc(1rem+var(--chat-overview-reserve,0px))] md:pb-0 scrollbar-gutter-stable scrollbar-thin">
+									<ChatPageInput
+										chat={chat}
+										store={store}
+										modelCatalog={modelCatalog}
+										onSend={editing.handleSendFromInput}
+										onDeleteQueuedMessage={handleDeleteQueuedMessage}
+										onPromoteQueuedMessage={handlePromoteQueuedMessage}
+										onEditQueuedMessage={
+											canBeginEdit ? handleEditQueuedMessage : undefined
+										}
+										onEndQueuedMessageEdit={
+											isOtherUserReadOnly
+												? undefined
+												: handleEndQueuedMessageEdit
+										}
+										{...turnActions}
+										isInputDisabled={isInputDisabled}
+										isReadOnly={isOtherUserReadOnly}
+										isSubmissionPending={isSubmissionPending}
+										isInterruptPending={isInterruptPending}
+										hasModelOptions={hasModelOptions}
+										canConfigureAgentSetup={canConfigureAgentSetup}
+										providerCount={providerCount}
+										modelCount={modelCount}
+										unsupportedProviderNames={unsupportedProviderNames}
+										aiGatewayDisabled={aiGatewayDisabled}
+										selectedModel={effectiveSelectedModel}
+										onModelChange={setSelectedModel}
+										modelOptions={modelOptions}
+										modelSelectorPlaceholder={modelSelectorPlaceholder}
+										modelSelectorHelp={modelSelectorHelp}
+										reasoningEffort={reasoningEffort}
+										onReasoningEffortChange={onReasoningEffortChange}
+										onPlanModeToggle={onPlanModeToggle}
+										isModelCatalogLoading={isModelCatalogLoading}
+										onWorkspaceChange={onWorkspaceChange}
+										isWorkspaceLoading={isWorkspaceLoading}
+										inputRef={editing.chatInputRef}
+										initialValue={editing.editorInitialValue}
+										initialEditorState={editing.initialEditorState}
+										remountKey={editing.remountKey}
+										onContentChange={editing.handleContentChange}
+										editingTarget={editing.editingTarget}
+										queuedMessageUnderEditID={queuedMessageUnderEditID}
+										onCancelEdit={editing.handleCancelEdit}
+										editingFileBlocks={editing.editingFileBlocks}
+										mcpServers={mcpServers}
+										selectedMCPServerIds={selectedMCPServerIds}
+										onMCPSelectionChange={onMCPSelectionChange}
+										workspace={workspace}
+										workspaceAgent={workspaceAgent}
+										attachedWorkspace={attachedWorkspace}
+										folder={preferredFolder}
+									/>
+								</div>
+							)}
+						</div>
 					</div>
 					<RightPanel
 						contentRef={panelContentRef}
@@ -1103,53 +1109,53 @@ export const AgentChatPageLoadingView: React.FC<
 					isOverviewReserveNeeded && chatOverviewReserveClassName,
 				)}
 			>
-				<div className="relative z-10 shrink-0">
-					<ChatTopBar
-						panel={{
-							showSidebarPanel: showRightPanel,
-							onToggleSidebar: () => {},
-						}}
-						overviewToggle={overviewToggle}
-					/>
+				<ChatTopBar
+					panel={{
+						showSidebarPanel: showRightPanel,
+						onToggleSidebar: () => {},
+					}}
+					overviewToggle={overviewToggle}
+				/>
+				<div className="relative flex min-h-0 flex-1 flex-col">
 					{isOverviewCardShown && (
 						<ChatOverviewCardSkeleton
 							ref={overviewCardRef}
 							id={overviewCardId}
 						/>
 					)}
-				</div>
-				<div className="min-h-0 flex-1 overflow-y-auto pr-[var(--chat-overview-reserve,0px)] scrollbar-gutter-stable scrollbar-thin">
-					<div className="px-4">
-						<div
-							className={cn(
-								"mx-auto w-full py-6",
-								chatWidthClass(chatFullWidth),
-							)}
-						>
-							<ChatConversationSkeleton />
+					<div className="min-h-0 flex-1 overflow-y-auto pr-[var(--chat-overview-reserve,0px)] scrollbar-gutter-stable scrollbar-thin">
+						<div className="px-4">
+							<div
+								className={cn(
+									"mx-auto w-full py-6",
+									chatWidthClass(chatFullWidth),
+								)}
+							>
+								<ChatConversationSkeleton />
+							</div>
 						</div>
 					</div>
-				</div>
-				<div className="-mt-0.5 shrink-0 overflow-y-auto pt-0.5 pb-3 pl-4 pr-[calc(1rem+var(--chat-overview-reserve,0px))] md:pb-0 scrollbar-gutter-stable scrollbar-thin">
-					<AgentChatInput
-						onSend={() => {}}
-						inputRef={inputRef}
-						initialValue={initialValue}
-						initialEditorState={initialEditorState}
-						remountKey={remountKey}
-						onContentChange={onContentChange}
-						isDisabled={isInputDisabled}
-						isLoading={false}
-						selectedModel={effectiveSelectedModel}
-						onModelChange={setSelectedModel}
-						modelOptions={modelOptions}
-						modelSelectorPlaceholder={modelSelectorPlaceholder}
-						planModeEnabled={planModeEnabled}
-						onPlanModeToggle={onPlanModeToggle}
-						isModelCatalogLoading={isModelCatalogLoading}
-						hasModelOptions={hasModelOptions}
-						canConfigureAgentSetup={false}
-					/>
+					<div className="-mt-0.5 shrink-0 overflow-y-auto pt-0.5 pb-3 pl-4 pr-[calc(1rem+var(--chat-overview-reserve,0px))] md:pb-0 scrollbar-gutter-stable scrollbar-thin">
+						<AgentChatInput
+							onSend={() => {}}
+							inputRef={inputRef}
+							initialValue={initialValue}
+							initialEditorState={initialEditorState}
+							remountKey={remountKey}
+							onContentChange={onContentChange}
+							isDisabled={isInputDisabled}
+							isLoading={false}
+							selectedModel={effectiveSelectedModel}
+							onModelChange={setSelectedModel}
+							modelOptions={modelOptions}
+							modelSelectorPlaceholder={modelSelectorPlaceholder}
+							planModeEnabled={planModeEnabled}
+							onPlanModeToggle={onPlanModeToggle}
+							isModelCatalogLoading={isModelCatalogLoading}
+							hasModelOptions={hasModelOptions}
+							canConfigureAgentSetup={false}
+						/>
+					</div>
 				</div>
 			</div>
 			{showRightPanel && (

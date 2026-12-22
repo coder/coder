@@ -870,9 +870,9 @@ const mockOverviewCardGitWatcher: React.ComponentProps<
 };
 
 const overviewCardFrame =
-	(chatWidth: number): Decorator =>
+	(chatWidth: number, chatHeight = 640): Decorator =>
 	(Story) => (
-		<div style={{ display: "flex", height: 640, width: chatWidth }}>
+		<div style={{ display: "flex", height: chatHeight, width: chatWidth }}>
 			<Story />
 		</div>
 	);
@@ -940,6 +940,45 @@ export const OverviewCardOverNarrowTranscript: Story = {
 	beforeEach: resetChatFullWidthStorage,
 	render: renderOverviewCardStory,
 	play: openOverview,
+};
+
+/**
+ * A banner under the top bar moves the card down. The card gets shorter and
+ * scrolls, so its bottom edge stays inside the chat.
+ */
+export const OverviewCardBelowBanner: Story = {
+	decorators: [overviewCardFrame(1920 - LEFT_SIDEBAR_DEFAULT_WIDTH, 520)],
+	beforeEach: resetChatFullWidthStorage,
+	render: () => (
+		<StoryAgentChatPageView
+			store={overviewCardStore}
+			chat={{
+				...mockOverviewCardChat,
+				children: Array.from({ length: 5 }, (_, index) =>
+					buildChat({
+						id: `overview-sub-${index}`,
+						title: `Fix flaky test ${index + 1}`,
+						status: "running",
+						parent_chat_id: AGENT_ID,
+					}),
+				),
+			}}
+			gitWatcher={{
+				...mockOverviewCardGitWatcher,
+				repositories: new Map(
+					["api", "cli", "coder", "docs", "site"].map((name) => [
+						`/home/coder/${name}`,
+						{
+							repo_root: `/home/coder/${name}`,
+							branch: "main",
+							unified_diff: "",
+						},
+					]),
+				),
+			}}
+			modelCatalogError={new Error("Failed to refresh available models.")}
+		/>
+	),
 };
 
 const renderOverviewCardStoryWithRightPanel = () => (

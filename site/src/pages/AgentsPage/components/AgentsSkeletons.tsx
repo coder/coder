@@ -202,27 +202,29 @@ export const AgentChatPageSkeleton: React.FC = () => {
 					isOverviewReserveNeeded && chatOverviewReserveClassName,
 				)}
 			>
-				<div className="relative z-10 flex shrink-0 items-center gap-2 px-4 py-1">
+				<div className="flex shrink-0 items-center gap-2 px-4 py-1">
 					<Skeleton className="size-7 rounded" />
 					<Skeleton className="h-4 w-32" />
 					<div className="flex-1" />
 					<Skeleton className="size-8 rounded-md" />
 					{!rightPanel.open && panelToggleSkeleton}
-					{isOverviewCardDocked && <ChatOverviewCardSkeleton />}
 				</div>
-				<div className="flex min-h-0 flex-1 flex-col overflow-hidden pr-[var(--chat-overview-reserve,0px)] scrollbar-gutter-stable scrollbar-thin">
-					<div className="px-4">
-						<div
-							className={cn(
-								"mx-auto w-full py-6",
-								chatWidthClass(chatFullWidth),
-							)}
-						>
-							<ChatConversationSkeleton />
+				<div className="relative flex min-h-0 flex-1 flex-col">
+					{isOverviewCardDocked && <ChatOverviewCardSkeleton />}
+					<div className="flex min-h-0 flex-1 flex-col overflow-hidden pr-[var(--chat-overview-reserve,0px)] scrollbar-gutter-stable scrollbar-thin">
+						<div className="px-4">
+							<div
+								className={cn(
+									"mx-auto w-full py-6",
+									chatWidthClass(chatFullWidth),
+								)}
+							>
+								<ChatConversationSkeleton />
+							</div>
 						</div>
 					</div>
+					<ChatInputSkeleton fullWidth={chatFullWidth} />
 				</div>
-				<ChatInputSkeleton fullWidth={chatFullWidth} />
 			</div>
 			{rightPanel.open && (
 				<div
