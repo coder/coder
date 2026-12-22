@@ -4748,11 +4748,6 @@ func (api *API) writeChatDiffFileError(ctx context.Context, rw http.ResponseWrit
 		return
 	}
 
-	_, isRateLimited := errors.AsType[*gitprovider.RateLimitError](err)
-	_, isNotFound := errors.AsType[gitprovider.NotFoundError](err)
-	_, isUnauthorized := errors.AsType[gitprovider.UnauthorizedError](err)
-	_, isRejected := errors.AsType[gitprovider.RejectedError](err)
-
 	switch {
 	case dbauthz.IsNotAuthorizedError(err):
 		httpapi.Forbidden(rw)
@@ -4765,15 +4760,15 @@ func (api *API) writeChatDiffFileError(ctx context.Context, rw http.ResponseWrit
 			Message: "Your git provider account is not linked, or its link has expired.",
 			Detail:  "Link it in your external authentication settings to expand the diff.",
 		})
-	case isRateLimited:
+	case errors.As(err, new(*gitprovider.RateLimitError)):
 		httpapi.Write(ctx, rw, http.StatusTooManyRequests, codersdk.Response{
 			Message: "The git provider rate limited your account. Try again later.",
 		})
-	case isNotFound:
+	case errors.As(err, new(gitprovider.NotFoundError)):
 		httpapi.Write(ctx, rw, http.StatusNotFound, codersdk.Response{
 			Message: "The file does not exist, or your git provider account cannot access it.",
 		})
-	case isUnauthorized, isRejected:
+	case errors.As(err, new(gitprovider.UnauthorizedError)), errors.As(err, new(gitprovider.RejectedError)):
 		httpapi.Write(ctx, rw, http.StatusForbidden, codersdk.Response{
 			Message: "The git provider denied access to the file.",
 			Detail:  "Check that your account can access the repository, or link it again in your external authentication settings.",
