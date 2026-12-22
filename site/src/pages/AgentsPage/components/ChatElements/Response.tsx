@@ -71,32 +71,23 @@ const markdownRootClassName = cn(
 	// space-y-4 while bypassing our v3-compat @utility space-y-* rule (which
 	// only matches numeric steps and overrides heading and block margins).
 	"space-y-[0px] [&>*]:my-0 [&>*+*]:mt-4",
-	// Lists carry item padding, so they sit 2px closer than paragraphs.
 	"[&>:is(h1,h2,h3,h4,h5,h6)+*]:mt-2.5 [&>:is(h1,h2,h3,h4,h5,h6)+:is(p,h1,h2,h3,h4,h5,h6)]:mt-3",
 	"[&>*+:is(h1,h2)]:mt-8 [&>*+h3]:mt-7 [&>*+:is(h4,h5,h6)]:mt-5",
-	// A heading's tighter leading needs a smaller margin than the paragraph
-	// above the divider to look evenly spaced.
 	"[&>*+hr]:mt-6 [&>hr+*]:mt-6 [&>hr+:is(h1,h2,h3,h4,h5,h6)]:mt-6.5",
 	"[&>p+:is(ul,ol)]:mt-2",
-	// Markers are drawn in the gutter so numbers stay left-aligned and
-	// bullets center on the first line at any text size.
 	"[&_ul]:pl-4 [&_ol]:pl-6 [&_li]:relative [&_li]:list-none",
-	// Overrides Streamdown's nested-list indent so nested markers line up
-	// with the parent item's text.
+	// Beats Streamdown's own nested-list indent.
 	"[&_li>ul]:pl-4 [&_li>ol]:pl-6 [&_.task-list-item>ul]:pl-10",
 	"[&_ul>li:not(.task-list-item)]:before:absolute [&_ul>li:not(.task-list-item)]:before:-left-4 [&_ul>li:not(.task-list-item)]:before:top-[calc(0.125rem_+_0.5lh)] [&_ul>li:not(.task-list-item)]:before:-translate-y-1/2",
 	"[&_ul>li:not(.task-list-item)]:before:size-[5px] [&_ul>li:not(.task-list-item)]:before:rounded-full [&_ul>li:not(.task-list-item)]:before:bg-current",
 	"[&_ul_ul>li:not(.task-list-item)]:before:size-1.5 [&_ul_ul>li:not(.task-list-item)]:before:border [&_ul_ul>li:not(.task-list-item)]:before:border-current [&_ul_ul>li:not(.task-list-item)]:before:bg-transparent",
 	"[&_ol>li:not(.task-list-item)]:before:absolute [&_ol>li:not(.task-list-item)]:before:-left-6 [&_ol>li:not(.task-list-item)]:before:top-0.5 [&_ol>li:not(.task-list-item)]:before:tabular-nums [&_ol>li:not(.task-list-item)]:before:content-[counter(list-item)_'.']",
 	"[&>:is(ul,ol)>li+li]:mt-1.5 [&_li>:is(ul,ol)]:mt-0.5 [&_li>:is(ul,ol)>li+li]:mt-0.5",
-	// Task items move into the marker gutter so checkboxes line up with
-	// bullets and numbers.
 	"[&_ul>li.task-list-item]:-ml-4 [&_ol>li.task-list-item]:-ml-6",
 	// Streamdown renders every paragraph in a list item inline, which joins
 	// the paragraphs of a multi-paragraph item into one line.
 	"[&_li]:py-0.5 [&_li>p]:my-0 [&_li>p]:block [&_li>p+p]:mt-2",
 	"[&_blockquote>p]:my-0 [&_blockquote>p+p]:mt-2",
-	// Optically aligns the 2px bar with the text and markers above.
 	"[&>blockquote]:ml-0.5",
 );
 

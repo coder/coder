@@ -1141,6 +1141,11 @@ export const toolRenderers: Record<string, React.FC<ToolRendererProps>> = {
 // registered renderer instead of a hand-picked subset.
 export const toolRendererNames: readonly string[] = Object.keys(toolRenderers);
 
+const toolRowClassNames: Partial<Record<string, string>> = {
+	propose_plan: "w-full not-first:mt-6 in-[[data-working-block]+*]:first:mt-5",
+	advisor: "w-full",
+};
+
 // ---------------------------------------------------------------------------
 // Public Tool component with a single wrapper div and map dispatch.
 // ---------------------------------------------------------------------------
@@ -1192,13 +1197,8 @@ export const Tool = memo(
 				ref={ref}
 				data-transcript-row=""
 				className={cn(
-					isShellTool || name === "propose_plan" || name === "advisor"
-						? "w-full"
-						: undefined,
-					// Plans get the same 32px section space as an h1 or h2, on top of
-					// the 8px block gap or, after a working block, the 12px item gap.
-					name === "propose_plan" &&
-						"not-first:mt-6 in-[[data-working-block]+*]:first:mt-5",
+					isShellTool && "w-full",
+					toolRowClassNames[name],
 					className,
 				)}
 				{...props}
