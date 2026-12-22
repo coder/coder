@@ -728,6 +728,50 @@ func TestCutToolResults(t *testing.T) {
 	require.Equal(t, large, originalOutput.Error.Error(), "the caller's messages must not change")
 }
 
+func TestCutComputerScreenshotResponses(t *testing.T) {
+	t.Parallel()
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Input []struct {
+				Type   string `json:"type"`
+				CallID string `json:"call_id"`
+				Output struct {
+					ImageURL string `json:"image_url"`
+				} `json:"output"`
+			} `json:"input"`
+		}
+		assert.NoError(t, json.NewDecoder(r.Body).Decode(&body))
+		if assert.Len(t, body.Input, 2) {
+			assert.Equal(t, "computer_call", body.Input[0].Type)
+			assert.Equal(t, "computer_call_output", body.Input[1].Type)
+			assert.Equal(t, "screen", body.Input[1].CallID)
+			assert.True(t, strings.HasPrefix(body.Input[1].Output.ImageURL, "data:image/png;base64,"))
+			assert.Less(t, len(body.Input[1].Output.ImageURL), 4096)
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = fmt.Fprint(w, "data: [DONE]\n\n")
+	}))
+	t.Cleanup(server.Close)
+	client, err := fantasyopenai.New(fantasyopenai.WithAPIKey("test-key"), fantasyopenai.WithBaseURL(server.URL), fantasyopenai.WithUseResponsesAPI())
+	require.NoError(t, err)
+	model, err := client.LanguageModel(t.Context(), "gpt-4.1")
+	require.NoError(t, err)
+	call := fantasy.ToolCallPart{ToolCallID: "screen", ToolName: "computer", ProviderOptions: fantasy.ProviderOptions{
+		fantasyopenai.Name: &fantasyopenai.ComputerUseMetadata{RawJSON: `{"type":"computer_call","id":"cu_1","call_id":"screen","action":{"type":"screenshot"},"status":"completed"}`},
+	}}
+	result := fantasy.ToolResultPart{ToolCallID: "screen", Output: fantasy.ToolResultOutputContentMedia{MediaType: "image/png", Data: strings.Repeat("a", 10000)}}
+	cut, _ := cutToolResults([]fantasy.Message{
+		{Role: fantasy.MessageRoleAssistant, Content: []fantasy.MessagePart{call}},
+		{Role: fantasy.MessageRoleTool, Content: []fantasy.MessagePart{result}},
+	}, 4096)
+	stream, err := model.Stream(t.Context(), fantasy.Call{Prompt: cut})
+	require.NoError(t, err)
+	for range stream {
+		// Drain the response so the provider closes the HTTP body.
+	}
+}
+
 // TestGenerateCompactionSummaryRetriesInStreamOverflow drives the OpenAI
 // Responses client through each shape a context-window rejection takes
 // inside an HTTP 200 stream. Bedrock Mantle sends the error envelope.

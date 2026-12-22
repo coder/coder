@@ -69,6 +69,8 @@ type chatWorkerTaskStartInput struct {
 	TurnToken                turnToken
 	SessionStart             *sessionStartTracker
 	StopNudges               *stopNudgeTracker
+	// Only applies to retries within the current generation task.
+	oversizedHistoryVersion int64
 }
 
 func (i chatWorkerTaskStartInput) hookTurnID() *uuid.UUID {

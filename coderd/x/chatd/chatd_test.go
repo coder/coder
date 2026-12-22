@@ -5375,11 +5375,16 @@ func TestActiveServer_Compaction(t *testing.T) {
 	})
 
 	for _, tc := range []struct {
-		name string
-		want database.ChatStatus
+		name          string
+		threshold     int32
+		want          database.ChatStatus
+		wantSummaries int32
+		wantStreams   int32
 	}{
-		{"recovers from HTTP 413 below the token threshold", database.ChatStatusWaiting},
-		{"stops if the compacted request still returns HTTP 413", database.ChatStatusError},
+		{"recovers from HTTP 413 below the token threshold", thresholdPercent, database.ChatStatusWaiting, 1, 3},
+		{"stops if the compacted request still returns HTTP 413", thresholdPercent, database.ChatStatusError, 1, 3},
+		{"respects disabled compaction on HTTP 413", 100, database.ChatStatusError, 0, 2},
+		{"retries the summary after HTTP 413", thresholdPercent, database.ChatStatusWaiting, 2, 3},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -5390,7 +5395,11 @@ func TestActiveServer_Compaction(t *testing.T) {
 			anthropicURL := chattest.NewAnthropic(t, func(req *chattest.AnthropicRequest) chattest.AnthropicResponse {
 				body := anthropicRequestBody(t, *req)
 				if strings.Contains(body, "You are performing a context compaction") {
-					summaries.Add(1)
+					if summaries.Add(1) == 1 && tc.wantSummaries == 2 {
+						return chattest.AnthropicResponse{Error: &chattest.ErrorResponse{
+							StatusCode: http.StatusTooManyRequests, Type: "rate_limit_error", Message: "rate limited",
+						}}
+					}
 					assert.Contains(t, body, "earlier answer")
 					assert.NotContains(t, body, "pending follow-up")
 					return anthropicCompactionResponse(t, req, compactionSummary)
@@ -5415,7 +5424,7 @@ func TestActiveServer_Compaction(t *testing.T) {
 				}}
 			})
 			user, org, model := seedAnthropicChatDependencies(t, db, anthropicURL)
-			model = updateChatModelCompressionThreshold(t, db, model, 200000, thresholdPercent)
+			model = updateChatModelCompressionThreshold(t, db, model, 200000, tc.threshold)
 			server := newActiveTestServer(t, db, ps, func(cfg *chatd.Config) {
 				cfg.AIBridgeTransportFactory = chatAIGatewayTransportFactoryPointer(chattest.NewMockAIBridgeTransport(t, anthropicURL, chattest.WithPreservePath()))
 			})
@@ -5427,8 +5436,8 @@ func TestActiveServer_Compaction(t *testing.T) {
 			})
 			require.NoError(t, err)
 			waitForChatStatus(ctx, t, db, chat.ID, tc.want)
-			require.EqualValues(t, 1, summaries.Load())
-			require.EqualValues(t, 3, streams.Load())
+			require.Equal(t, tc.wantSummaries, summaries.Load())
+			require.Equal(t, tc.wantStreams, streams.Load())
 		})
 	}
 

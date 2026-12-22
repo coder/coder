@@ -298,9 +298,8 @@ func decideGenerationAction(input generationDecisionInput) (generationDecision, 
 // A provider's byte limit can bind before the token threshold. Require
 // fresh assistant history so a rejected continuation cannot compact the
 // same summary and pending user messages forever.
-func shouldCompactOversizedRequest(err error, prepared turnEnvironment) bool {
-	providerErr, ok := errors.AsType[*fantasy.ProviderError](err)
-	if !ok || providerErr.StatusCode != http.StatusRequestEntityTooLarge || prepared.Compaction == nil {
+func canCompactOversizedRequest(prepared turnEnvironment) bool {
+	if prepared.Compaction == nil {
 		return false
 	}
 	trigger := compactionTrigger{
@@ -310,7 +309,7 @@ func shouldCompactOversizedRequest(err error, prepared turnEnvironment) bool {
 	if !trigger.enabled() {
 		return false
 	}
-	_, ok = firstUncompressedAssistantAfter(prepared.Messages, latestContextBoundaryIndex(prepared.Messages))
+	_, ok := firstUncompressedAssistantAfter(prepared.Messages, latestContextBoundaryIndex(prepared.Messages))
 	return ok
 }
 
@@ -717,6 +716,13 @@ func (s *taskStarter) runGenerationStep(
 		return input, false, s.finishGenerationError(ctx, machine, input, err, generationAttemptNotRequired)
 	}
 
+	// Retry a transient summary failure without resending the rejected
+	// assistant request. Recheck eligibility after reloading the turn.
+	if decision.kind == generationActionGenerateAssistant && input.oversizedHistoryVersion != 0 &&
+		input.oversizedHistoryVersion == input.HistoryVersion && canCompactOversizedRequest(prepared) {
+		decision.kind = generationActionCompact
+		prepared.Compaction.Options.Force = true
+	}
 	stepSpan.SetAttributes(attribute.String(chatloop.AttrGenerationAction, string(decision.kind)))
 	var actionErr error
 	switch decision.kind {
@@ -728,12 +734,20 @@ func (s *taskStarter) runGenerationStep(
 		return input, false, s.finishGenerationTurn(ctx, machine, input, generationAttemptNotRequired)
 	case generationActionGenerateAssistant:
 		actionErr = s.generateAssistant(ctx, machine, input, prepared)
-		if shouldCompactOversizedRequest(actionErr, prepared) {
-			decision.kind = generationActionCompact
-			stepSpan.SetAttributes(attribute.String(chatloop.AttrGenerationAction, string(decision.kind)))
-			prepared.Compaction.Options.Force = true
-			actionErr = s.generateCompaction(ctx, machine, input, prepared, chatloop.CompactionSourceAutomatic)
+		providerErr, ok := errors.AsType[*fantasy.ProviderError](actionErr)
+		if !ok || providerErr.StatusCode != http.StatusRequestEntityTooLarge || !canCompactOversizedRequest(prepared) {
+			break
 		}
+		input.oversizedHistoryVersion = input.HistoryVersion
+		s.opts.Logger.Warn(ctx, "compacting chat after provider rejected oversized request",
+			slog.F("chat_id", input.ChatID),
+			slog.F("provider", prepared.ResolvedProvider),
+			slog.F("status_code", providerErr.StatusCode),
+		)
+		decision.kind = generationActionCompact
+		stepSpan.SetAttributes(attribute.String(chatloop.AttrGenerationAction, string(decision.kind)))
+		prepared.Compaction.Options.Force = true
+		actionErr = s.generateCompaction(ctx, machine, input, prepared, chatloop.CompactionSourceAutomatic)
 	case generationActionExecuteLocalTools:
 		actionErr = s.executeLocalTools(ctx, machine, input, prepared, decision)
 	case generationActionCompact:

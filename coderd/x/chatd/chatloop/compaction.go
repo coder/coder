@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"charm.land/fantasy"
+	fantasyopenai "charm.land/fantasy/providers/openai"
 	"github.com/google/uuid"
 	"golang.org/x/xerrors"
 
@@ -642,11 +643,18 @@ func (r summaryRequest) thinner(messages []fantasy.Message) (summaryRequest, boo
 // and reports the bytes removed. It copies only the parts it changes.
 func cutToolResults(messages []fantasy.Message, maxBytes int) ([]fantasy.Message, int) {
 	var cut []fantasy.Message
+	computerCalls := make(map[string]bool)
 	removed := 0
 	for i, msg := range messages {
 		var content []fantasy.MessagePart
 		for j, part := range msg.Content {
-			cutPart, partRemoved := cutToolResult(part, maxBytes)
+			if call, ok := fantasy.AsMessagePart[fantasy.ToolCallPart](part); ok {
+				if meta := fantasyopenai.GetComputerUseMetadata(call.ProviderOptions); meta != nil && meta.RawJSON != "" {
+					computerCalls[call.ToolCallID] = true
+				}
+				continue
+			}
+			cutPart, partRemoved := cutToolResult(part, maxBytes, computerCalls)
 			if partRemoved == 0 {
 				continue
 			}
@@ -672,7 +680,7 @@ func cutToolResults(messages []fantasy.Message, maxBytes int) ([]fantasy.Message
 
 // cutToolResult keeps the head and tail of long text and error results.
 // Oversized media cannot be sliced, so retain its caption and a placeholder.
-func cutToolResult(part fantasy.MessagePart, maxBytes int) (fantasy.MessagePart, int) {
+func cutToolResult(part fantasy.MessagePart, maxBytes int, computerCalls map[string]bool) (fantasy.MessagePart, int) {
 	result, ok := fantasy.AsMessagePart[fantasy.ToolResultPart](part)
 	if !ok || result.ProviderExecuted {
 		return part, 0
@@ -681,6 +689,13 @@ func cutToolResult(part fantasy.MessagePart, maxBytes int) (fantasy.MessagePart,
 		size := len(output.Data) + len(output.Text)
 		if size <= maxBytes {
 			return part, 0
+		}
+		// Responses drops non-image computer_call_output items, leaving
+		// the call unpaired. Use a 1x1 PNG only in the summary prompt.
+		if computerCalls[result.ToolCallID] || fantasyopenai.GetComputerCallOutputOptions(result.ProviderOptions) != nil {
+			const pixel = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4n539HwAHFwLVF8kc1wAAAABJRU5ErkJggg=="
+			result.Output = fantasy.ToolResultOutputContentMedia{MediaType: "image/png", Data: pixel}
+			return result, size - len(pixel)
 		}
 		text, _ := TruncateToolResultText(strings.TrimSpace(output.Text+" [media "+output.MediaType+" omitted]"), maxBytes)
 		result.Output = fantasy.ToolResultOutputContentText{Text: text}
