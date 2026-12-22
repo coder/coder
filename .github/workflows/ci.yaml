@@ -45,8 +45,8 @@ jobs:
       # Only the main route grants OIDC permission for Pixel publication.
       storybook: >-
         ${{ (github.repository == 'coder/coder' && github.event_name == 'push' && github.ref == 'refs/heads/main') && 'main' ||
-            (github.event_name != 'pull_request' || steps.filter.outputs.site == 'true' || steps.filter.outputs.ci == 'true') && 'standard' ||
-            'skip' }}
+            (github.event_name == 'pull_request' && steps.filter.outputs.pixel-inputs == 'false') && 'skip' ||
+            'standard' }}
       k8s: ${{ steps.filter.outputs.k8s }}
       ci: ${{ steps.filter.outputs.ci }}
       db: ${{ steps.filter.outputs.db }}
@@ -130,10 +130,12 @@ jobs:
               - "go.sum"
             site:
               - "site/**"
-            # On main, paths-filter compares the entire push against event.before.
+            # Compare the full PR diff or, on main, the push since event.before.
+            # Only this workflow and its local Storybook action drive captures.
             pixel-inputs:
               - "site/**"
-              - ".github/**"
+              - ".github/workflows/ci.yaml"
+              - ".github/actions/storybook/**"
               - "package.json"
               - "pnpm-*"
               - ".npmrc"
