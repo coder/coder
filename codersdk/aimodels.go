@@ -18,11 +18,16 @@ type AIModel struct {
 	OrganizationID uuid.UUID       `json:"organization_id" format:"uuid"`
 	Provider       AIModelProvider `json:"provider"`
 	Model          string          `json:"model"`
-	// DisplayName is the model's display name. When the model has none, it is
-	// the display name that its CoderAgentsConfigurations in this response
-	// share. It is empty when they disagree or have none.
-	DisplayName string       `json:"display_name"`
-	State       AIModelState `json:"state"`
+	// DisplayName is the model's own display name. It is empty when the model
+	// has none.
+	DisplayName string `json:"display_name"`
+	// CoderAgentsDisplayName is the display name shared by every named
+	// configuration in CoderAgentsConfigurations. That list holds only the
+	// configurations the caller can read, so two callers can get different
+	// names for the same model. It is empty when those names differ or no
+	// configuration has one.
+	CoderAgentsDisplayName string       `json:"coder_agents_display_name"`
+	State                  AIModelState `json:"state"`
 	// OrgPriceID identifies the organization's latest price row. It is nil
 	// when the organization never set a price for the model, and it stays set
 	// after the price is cleared, so read PriceSource to tell whether the

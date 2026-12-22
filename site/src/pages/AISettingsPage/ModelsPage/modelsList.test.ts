@@ -73,44 +73,26 @@ describe("filterModels", () => {
 });
 
 describe("aiModelDisplayName", () => {
-	const configuration = (displayName: string) => ({
-		...mockGPT5,
-		display_name: displayName,
-	});
-	const unnamed: AIModel = { ...mockAIModelGPT5, display_name: "" };
+	const unnamed: AIModel = {
+		...mockAIModelGPT5,
+		display_name: "",
+		coder_agents_display_name: "",
+	};
 
 	it.each([
 		{
 			name: "the model's own display name",
-			model: {
-				...mockAIModelGPT5,
-				coder_agents_configurations: [configuration("Other")],
-			},
+			model: { ...mockAIModelGPT5, coder_agents_display_name: "Other" },
 			expected: "GPT-5",
 		},
 		{
-			name: "the name every configuration shares",
-			model: {
-				...unnamed,
-				coder_agents_configurations: [
-					configuration("Fast GPT"),
-					configuration("Fast GPT"),
-					configuration(""),
-				],
-			},
+			name: "the name its configurations share",
+			model: { ...unnamed, coder_agents_display_name: "Fast GPT" },
 			expected: "Fast GPT",
 		},
 		{
-			name: "the model ID when configurations disagree",
-			model: {
-				...unnamed,
-				coder_agents_configurations: [configuration("A"), configuration("B")],
-			},
-			expected: "gpt-5",
-		},
-		{
-			name: "the model ID without configurations",
-			model: { ...unnamed, coder_agents_configurations: [] },
+			name: "the model ID without either name",
+			model: unnamed,
 			expected: "gpt-5",
 		},
 	])("shows $name", ({ model, expected }) => {

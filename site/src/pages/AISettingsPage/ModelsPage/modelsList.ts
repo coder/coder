@@ -14,24 +14,11 @@ type ListFilter = Pick<
 >;
 
 /**
- * The name an AI Governance model shows: its display name, else the display
- * name its Coder Agents configurations share, else its model ID. The API
- * already applies the shared-name rule to display_name, so this falls back to
- * the model ID when the configurations disagree, have no names, or there are
- * none.
+ * The name an AI Governance model shows: its own display name, else the name
+ * its Coder Agents configurations share, else its model ID.
  */
-export const aiModelDisplayName = (model: AIModel): string => {
-	if (model.display_name) {
-		return model.display_name;
-	}
-	const configurationNames = new Set(
-		model.coder_agents_configurations
-			.map((configuration) => configuration.display_name)
-			.filter(Boolean),
-	);
-	const [sharedName] = configurationNames;
-	return configurationNames.size === 1 ? sharedName : model.model;
-};
+export const aiModelDisplayName = (model: AIModel): string =>
+	model.display_name || model.coder_agents_display_name || model.model;
 
 /**
  * Keeps the models whose provider name, if the filter sets one, is the

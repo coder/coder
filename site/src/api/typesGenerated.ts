@@ -463,11 +463,18 @@ export interface AIModel {
 	readonly provider: AIModelProvider;
 	readonly model: string;
 	/**
-	 * DisplayName is the model's display name. When the model has none, it is
-	 * the display name that its CoderAgentsConfigurations in this response
-	 * share. It is empty when they disagree or have none.
+	 * DisplayName is the model's own display name. It is empty when the model
+	 * has none.
 	 */
 	readonly display_name: string;
+	/**
+	 * CoderAgentsDisplayName is the display name shared by every named
+	 * configuration in CoderAgentsConfigurations. That list holds only the
+	 * configurations the caller can read, so two callers can get different
+	 * names for the same model. It is empty when those names differ or no
+	 * configuration has one.
+	 */
+	readonly coder_agents_display_name: string;
 	readonly state: AIModelState;
 	/**
 	 * OrgPriceID identifies the organization's latest price row. It is nil
