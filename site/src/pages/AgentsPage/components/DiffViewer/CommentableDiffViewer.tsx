@@ -215,7 +215,19 @@ export const CommentableDiffViewer: React.FC<CommentableDiffViewerProps> = ({
 		range: SelectedLineRange | null,
 	) => {
 		setPreviewSelection(null);
-		updateCommentBox(commentBoxFromRange(fileName, range));
+
+		const box = commentBoxFromRange(fileName, range);
+		if (!box) {
+			updateCommentBox(null);
+			return;
+		}
+
+		// A refresh during the selection can remove the line the box attaches to.
+		const line = annotationLineForBox(box);
+		const side = annotationSideForBox(box);
+		const isLineShown =
+			extractDiffContent(shownFiles, fileName, line, line, side) !== "";
+		updateCommentBox(isLineShown ? box : null);
 	};
 
 	const handleLineSelectionChange = (

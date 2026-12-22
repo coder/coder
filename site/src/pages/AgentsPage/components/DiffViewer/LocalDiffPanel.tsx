@@ -81,7 +81,7 @@ const loadWorkspaceDiffSides = async (
 		if (!files) {
 			throw new DetailedError(
 				"The file does not match this diff.",
-				"Refresh to load the latest changes, then try again.",
+				"Close any open comment, refresh the diff, then try again.",
 			);
 		}
 
