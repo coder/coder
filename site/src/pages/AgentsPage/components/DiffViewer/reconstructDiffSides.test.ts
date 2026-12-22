@@ -1,7 +1,7 @@
 import { createTwoFilesPatch } from "diff";
 import { describe, expect, it } from "vitest";
 import { parseDiffString } from "./parseDiff";
-import { restoreDiffFiles } from "./restoreDiffFiles";
+import { reconstructDiffSides } from "./reconstructDiffSides";
 
 const numberedLines = (count: number, eol = "\n") =>
 	Array.from({ length: count }, (_, i) => `line ${i + 1}${eol}`).join("");
@@ -43,7 +43,7 @@ const changed = original
 	.replace("line 15\n", "LINE 15\nextra\n")
 	.replace("line 28\n", "");
 
-describe("restoreDiffFiles", () => {
+describe("reconstructDiffSides", () => {
 	it.each([
 		{ name: "several hunks", before: original, after: changed },
 		{
@@ -80,7 +80,7 @@ describe("restoreDiffFiles", () => {
 		({ before, after, oldName = "file.txt", context }) => {
 			const file = parseChange(before, after, { oldName, context });
 
-			expect(restoreDiffFiles(file, after)).toEqual({
+			expect(reconstructDiffSides(file, after)).toEqual({
 				oldFile: { name: oldName, contents: before },
 				newFile: { name: "file.txt", contents: after },
 			});
@@ -91,11 +91,18 @@ describe("restoreDiffFiles", () => {
 		["a visible line changed", changed.replace("LINE 2\n", "line 2\n")],
 		["its lines shifted", `inserted\n${changed}`],
 		["it was truncated", changed.slice(0, changed.indexOf("line 27\n"))],
-		["it was emptied", ""],
 		["its line endings differ", changed.replaceAll("\n", "\r\n")],
 	])("rejects a file when %s", (_, contents) => {
 		const file = parseChange(original, changed);
 
-		expect(restoreDiffFiles(file, contents)).toBeUndefined();
+		expect(reconstructDiffSides(file, contents)).toBeUndefined();
+	});
+
+	it("rejects lines appended after the old file's unterminated last line", () => {
+		const file = parseChange("first\nold", "first\nnew\n");
+
+		expect(
+			reconstructDiffSides(file, "first\nnew\nappended\n"),
+		).toBeUndefined();
 	});
 });

@@ -8,7 +8,7 @@ import {
  * Rebuilds both sides of a partial diff from the new file's contents. Returns
  * undefined when the contents do not match the lines shown in the diff.
  */
-export const restoreDiffFiles = (
+export const reconstructDiffSides = (
 	fileDiff: FileDiffMetadata,
 	newContents: string,
 ): FileDiffLoadedFiles | undefined => {
@@ -39,6 +39,12 @@ export const restoreDiffFiles = (
 			)
 			.join("");
 		cursor = end;
+	}
+
+	// Only the last line of a file can lack a newline, so no line can follow it.
+	const endsMidLine = oldContents !== "" && !oldContents.endsWith("\n");
+	if (endsMidLine && cursor < newLines.length) {
+		return undefined;
 	}
 	oldContents += newLines.slice(cursor).join("");
 

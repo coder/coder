@@ -31,9 +31,13 @@ export function dedupeFilesByName(
  * Parses a unified or git diff string into per-file metadata; empty input
  * yields []. Each file is keyed by a hash of its own render inputs so
  * unchanged files keep their highlight cache hits.
+ *
+ * Disable `cacheHighlighting` for expandable diffs: the key cannot cover the
+ * lines loaded on expansion, so cached highlights could show outdated text.
  */
 export function parseDiffString(
 	diffString: string | undefined | null,
+	{ cacheHighlighting = true } = {},
 ): FileDiffMetadata[] {
 	if (!diffString) return [];
 	const files = parsePatchFiles(diffString).flatMap((p) => p.files);
@@ -42,7 +46,9 @@ export function parseDiffString(
 		if (file.mode === "120000" || file.mode === "160000") {
 			file.isPartial = false;
 		}
-		stampCacheKey(file);
+		if (cacheHighlighting) {
+			stampCacheKey(file);
+		}
 	}
 	return dedupeFilesByName(files);
 }
@@ -56,14 +62,11 @@ export function stampCacheKey(file: FileDiffMetadata): void {
 }
 
 // Everything the renderer walks when building the highlighted AST: equal
-// serializations are equal render inputs. The blob IDs cover lines outside the
-// patch, which are rendered once context is expanded.
+// serializations are equal render inputs.
 const serializeRenderInputs = (file: FileDiffMetadata): string =>
 	JSON.stringify([
 		file.name,
 		file.prevName,
-		file.prevObjectId,
-		file.newObjectId,
 		file.lang,
 		file.hunks,
 		file.additionLines,

@@ -246,11 +246,14 @@ Coder saves the order to your account and uses it for every chat.
 
 ### Git panel
 
-In the Git panel, open a file in the **Working** diff and select an expand control between changes to show unchanged lines.
-Coder reads the current workspace file when you expand the diff.
+You can show more of a file than its changed lines in the **Working** diff.
+You need SSH access to the workspace, and the file must be UTF-8 text no larger than 1&nbsp;MiB.
+
+In the **Git** tab, select **Working**, then select an expand control next to the hidden lines.
+When you first expand a file, Coder reads its current contents from the workspace.
 If the file no longer matches the visible changes, refresh the diff and try again.
-You need SSH access to the workspace, and the file must be UTF-8 and no larger than 1&nbsp;MiB.
-The diff renderer's expand controls currently require a pointer.
+Recent edits to hidden lines can appear as unchanged until the diff refreshes.
+The expand controls currently require a pointer.
 
 ## Security benefits of the control plane architecture
 

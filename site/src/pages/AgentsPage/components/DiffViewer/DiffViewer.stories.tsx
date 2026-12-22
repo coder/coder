@@ -167,7 +167,8 @@ export const ExpandContextSplitLongGap: Story = {
 	beforeEach: () => {
 		spyOn(API, "checkAuthorization").mockResolvedValue({ canReadFiles: true });
 		spyOn(API.experimental, "getChatDiffLocalFile").mockResolvedValue({
-			contents: `${longGapNew.join("\n")}\n`,
+			// Git can check out CRLF files whose patches use LF.
+			contents: `${longGapNew.join("\r\n")}\r\n`,
 		});
 	},
 	play: async ({ canvasElement }) => {

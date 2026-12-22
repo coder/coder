@@ -128,16 +128,6 @@ describe("parseDiffString", () => {
 		},
 	);
 
-	it("keys files whose hidden lines differ distinctly", () => {
-		const [before] = parseDiffString(uniqueFilesDiff);
-		const [after] = parseDiffString(
-			uniqueFilesDiff.replaceAll("2222222", "5555555"),
-		);
-
-		expect(before.additionLines).toEqual(after.additionLines);
-		expect(before.cacheKey).not.toBe(after.cacheKey);
-	});
-
 	it("keys identical bodies under different names distinctly", () => {
 		// Both sides name the same file, so prevName is unset and the file
 		// name is the only differing render input between the two.

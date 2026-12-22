@@ -53,7 +53,7 @@ type DiffViewerProps = {
 	) => React.ReactNode;
 	scrollToFile?: string | null;
 	onScrollToFileComplete?: () => void;
-	/** Enables expanding the unchanged lines between hunks. */
+	/** Loads both sides of a file. Enables expanding unchanged lines. */
 	loadDiffFiles?: FileDiffContentsLoader;
 };
 

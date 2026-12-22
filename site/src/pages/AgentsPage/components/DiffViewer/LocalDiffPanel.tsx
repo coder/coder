@@ -9,7 +9,7 @@ import type { ChatMessageInputRef } from "../AgentChatInput";
 import { CommentableDiffViewer } from "../DiffViewer/CommentableDiffViewer";
 import type { DiffStyle } from "../DiffViewer/DiffViewer";
 import { parseDiffString } from "../DiffViewer/parseDiff";
-import { restoreDiffFiles } from "./restoreDiffFiles";
+import { reconstructDiffSides } from "./reconstructDiffSides";
 
 type LocalDiffPanelProps = {
 	chatId: string;
@@ -41,8 +41,9 @@ export const LocalDiffPanel: React.FC<LocalDiffPanelProps> = ({
 		enabled: Boolean(workspaceId),
 	});
 	const canExpand = Boolean(permissions?.canReadFiles);
-	const repoRoot = repo.repo_root;
-	const parsedFiles = parseDiffString(repo.unified_diff);
+	const parsedFiles = parseDiffString(repo.unified_diff, {
+		cacheHighlighting: !canExpand,
+	});
 
 	return (
 		<CommentableDiffViewer
@@ -53,15 +54,15 @@ export const LocalDiffPanel: React.FC<LocalDiffPanelProps> = ({
 			chatInputRef={chatInputRef}
 			loadDiffFiles={
 				canExpand
-					? (file) => loadWorkspaceFile(queryClient, chatId, repoRoot, file)
+					? (file) =>
+							loadWorkspaceDiffSides(queryClient, chatId, repo.repo_root, file)
 					: undefined
 			}
 		/>
 	);
 };
 
-/** Rebuilds both sides of a diff from the workspace file, or reports why not. */
-const loadWorkspaceFile = async (
+const loadWorkspaceDiffSides = async (
 	queryClient: QueryClient,
 	chatId: string,
 	repoRoot: string,
@@ -75,8 +76,8 @@ const loadWorkspaceFile = async (
 		// Git can check out a file with different line endings than its patch.
 		const eol = file.additionLines[0]?.endsWith("\r\n") ? "\r\n" : "\n";
 		const files =
-			restoreDiffFiles(file, contents) ??
-			restoreDiffFiles(file, contents.replace(/\r?\n/g, eol));
+			reconstructDiffSides(file, contents) ??
+			reconstructDiffSides(file, contents.replace(/\r?\n/g, eol));
 		if (!files) {
 			throw new DetailedError(
 				"The file does not match this diff.",
