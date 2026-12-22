@@ -26,3 +26,37 @@ it("selects by organization label and restores other choices after clearing the 
 	);
 	expect(onChange).toHaveBeenLastCalledWith([second, first]);
 });
+
+it("scrolls only the whole list into view on open", async () => {
+	const user = userEvent.setup();
+	const scrollIntoView = vi.mocked(HTMLElement.prototype.scrollIntoView);
+	render(<OpenCombobox />);
+
+	await user.click(screen.getByRole("combobox"));
+	const list = await screen.findByRole("listbox");
+
+	// An option's instant scroll would cancel the list's smooth scroll.
+	expect(scrollIntoView.mock.contexts).toEqual([list]);
+});
+
+it("does not scroll to the first option after picking a search result", async () => {
+	const user = userEvent.setup();
+	const onChange = vi.fn();
+	const scrollIntoView = vi.mocked(HTMLElement.prototype.scrollIntoView);
+	render(<OpenCombobox onChange={onChange} />);
+
+	await user.type(screen.getByRole("combobox"), "Organization");
+	const option = await screen.findByRole("option", {
+		name: MockOrganization2.display_name,
+	});
+	// jsdom has no layout, so place the first option above the scrolled list.
+	vi.spyOn(
+		screen.getByRole("option", { name: MockOrganization.display_name }),
+		"getBoundingClientRect",
+	).mockReturnValue(new DOMRect(0, -100, 0, 20));
+	scrollIntoView.mockClear();
+	await user.click(option);
+
+	expect(onChange).toHaveBeenCalledOnce();
+	expect(scrollIntoView).not.toHaveBeenCalled();
+});
