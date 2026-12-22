@@ -576,6 +576,18 @@ func TestResponsesExtractResponse(t *testing.T) {
 			},
 		},
 		{
+			// Keepalives are ignored even after the terminal event.
+			name:        "Keepalives",
+			streaming:   true,
+			status:      http.StatusOK,
+			contentType: "text/event-stream",
+			body: []byte(responsesSSE(
+				created, `{"type":"keepalive","sequence_number":1}`,
+				completed, `{"type":"keepalive","sequence_number":3}`,
+			)),
+			want: extracted,
+		},
+		{
 			// A [DONE] that closes the stream after its final event is not a
 			// trailing event.
 			name:        "DoneAndPingAfterFinalEvent",

@@ -70,9 +70,9 @@ const (
 	responsesEventPathItem        = "item"
 	responsesEventPathOutputIndex = "output_index"
 
-	// responsesEventPrefix starts the type of every Responses API stream
-	// event except error.
-	responsesEventPrefix = "response."
+	// Response events use this prefix, unlike error and keepalive events.
+	responsesEventPrefix    = "response."
+	responsesEventKeepalive = "keepalive"
 	// responsesPhaseCommentary marks an assistant message that the model
 	// sends instead of a reasoning summary.
 	responsesPhaseCommentary = "commentary"
@@ -477,15 +477,15 @@ func (e *responsesExtractor) extractStreaming(ctx context.Context, body []byte) 
 	var terminal string
 	var trailing int
 	for _, event := range parser.Events() {
-		done := strings.HasPrefix(event.Data, chatCompletionsStreamDone)
+		done := strings.HasPrefix(event.Data, openAIStreamDone)
 		switch {
-		// Keepalives are ignored, and so is the [DONE] that OpenAI-compatible
-		// providers send after the final event.
-		case event.Type == sse.EventTypePing, done && terminal != "":
+		case event.Type == sse.EventTypePing, event.Type == responsesEventKeepalive:
+		// OpenAI-compatible providers may send [DONE] after the final event, ignore them.
+		case done && terminal != "":
 		case terminal != "":
 			trailing++
 		case done:
-			terminal = chatCompletionsStreamDone
+			terminal = openAIStreamDone
 		default:
 			var err error
 			terminal, err = e.applyEvent(ctx, &state, event)

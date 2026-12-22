@@ -60,8 +60,6 @@ const (
 
 	// chatCompletionsStreamPathError is the error object of a stream event.
 	chatCompletionsStreamPathError = "error"
-	// chatCompletionsStreamDone is the data of the event that ends a stream.
-	chatCompletionsStreamDone = "[DONE]"
 )
 
 // Tool call types.
@@ -332,8 +330,8 @@ func (e *chatCompletionsExtractor) extractStreaming(body []byte) (ResponseResult
 			trailing++
 			continue
 		}
-		if strings.HasPrefix(event.Data, chatCompletionsStreamDone) {
-			terminal = chatCompletionsStreamDone
+		if strings.HasPrefix(event.Data, openAIStreamDone) {
+			terminal = openAIStreamDone
 			continue
 		}
 		data := gjson.Parse(event.Data)
