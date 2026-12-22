@@ -243,7 +243,7 @@ newStream:
 			iterationStarted = true
 			event := stream.Current()
 			if err := message.Accumulate(event); err != nil && accumulateErr == nil {
-				logger.Warn(ctx, "failed to accumulate streaming events", slog.Error(err), slog.F("event_type", event.Type), slog.F("msg_id", message.ID))
+				logger.Warn(ctx, "failed to accumulate streaming events", slog.Error(err), slog.F("msg_id", message.ID), slog.F("event_type", event.Type), slog.F("event_bytes", len(event.RawJSON())))
 				accumulateErr = err
 			}
 			if event.Type == string(constant.ValueOf[constant.MessageStop]()) {
@@ -540,7 +540,7 @@ newStream:
 			// Overwrite response identifier since proxy obscures injected tool call invocations.
 			payload, err := i.marshalEvent(event)
 			if err != nil {
-				logger.Warn(ctx, "failed to marshal event", slog.Error(err), slog.F("event_type", event.Type), slog.F("event_bytes", len(event.RawJSON())))
+				logger.Warn(ctx, "failed to marshal event", slog.Error(err), slog.F("msg_id", message.ID), slog.F("event_type", event.Type), slog.F("event_bytes", len(event.RawJSON())))
 				lastErr = xerrors.Errorf("marshal event: %w", err)
 				break
 			}

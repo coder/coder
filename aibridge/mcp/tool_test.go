@@ -3,6 +3,7 @@ package mcp_test
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"strings"
 	"testing"
 
@@ -175,10 +176,18 @@ func TestToolCallOmitsInput(t *testing.T) {
 				require.NoError(t, err)
 			}
 
-			out := buf.String()
-			require.Contains(t, out, "injected tool invoked")
-			require.Contains(t, out, "input_bytes")
-			require.NotContains(t, out, inputCanary, "tool input reached the log output")
+			// slogjson renders a []byte field as an array of numbers, so a
+			// substring check on the input would pass even if it were logged.
+			// Check the line's field keys instead.
+			var line struct {
+				Message string         `json:"msg"`
+				Fields  map[string]any `json:"fields"`
+			}
+			require.NoError(t, json.Unmarshal(buf.Bytes(), &line))
+			require.Equal(t, "injected tool invoked", line.Message)
+			require.Contains(t, line.Fields, "input_bytes")
+			require.NotContains(t, line.Fields, "input", "tool input reached the log output")
+			require.NotContains(t, buf.String(), inputCanary, "tool input reached the log output")
 		})
 	}
 }

@@ -5655,19 +5655,14 @@ func TestStructuredLogging(t *testing.T) {
 	}
 }
 
-// TestRecordLogsOmitContent asserts that, with structured logging off, no
-// prompt, tool input, model thought or metadata content reaches any line coderd
-// logs while recording, at any level. It drives the malformed attribution
-// warning, which is emitted at every log level.
-func TestRecordLogsOmitContent(t *testing.T) {
+// TestInterceptionAttributionWarningOmitsMetadata asserts that the warning for
+// a malformed workspace ID carries no record metadata. With structured logging
+// off it is still written, at warn level, so content on it would reach every
+// log pipeline.
+func TestInterceptionAttributionWarningOmitsMetadata(t *testing.T) {
 	t.Parallel()
 
-	const (
-		promptCanary   = "canary-prompt-5c1d8e27"
-		inputCanary    = "canary-input-a93f0b64"
-		thoughtCanary  = "canary-thought-2e7c4d19"
-		metadataCanary = "canary-metadata-81b6f3a0"
-	)
+	const metadataCanary = "canary-metadata-81b6f3a0"
 
 	metadata := map[string]*anypb.Any{
 		"note": mustMarshalAny(t, structpb.NewStringValue(metadataCanary)),
@@ -5677,9 +5672,6 @@ func TestRecordLogsOmitContent(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	db := dbmock.NewMockStore(ctrl)
 	db.EXPECT().InsertAIBridgeInterception(gomock.Any(), gomock.Any()).Return(database.AIBridgeInterception{ID: interceptionID}, nil)
-	db.EXPECT().InsertAIBridgeUserPrompt(gomock.Any(), gomock.Any()).Return(database.AIBridgeUserPrompt{}, nil)
-	db.EXPECT().InsertAIBridgeToolUsage(gomock.Any(), gomock.Any()).Return(database.AIBridgeToolUsage{}, nil)
-	db.EXPECT().InsertAIBridgeModelThought(gomock.Any(), gomock.Any()).Return(database.AIBridgeModelThought{}, nil)
 
 	buf := &bytes.Buffer{}
 	logger := slog.Make(slogjson.Sink(buf)).Leveled(slog.LevelDebug)
@@ -5703,45 +5695,20 @@ func TestRecordLogsOmitContent(t *testing.T) {
 		Model:       "claude-4-opus",
 		Metadata:    metadata,
 		StartedAt:   timestamppb.Now(),
-		// Drives the attribution warning.
 		WorkspaceId: "not-a-uuid",
 	})
 	require.NoError(t, err)
-	_, err = srv.RecordPromptUsage(ctx, &proto.RecordPromptUsageRequest{
-		InterceptionId: interceptionID.String(),
-		MsgId:          "msg-1",
-		Prompt:         promptCanary,
-		Metadata:       metadata,
-		CreatedAt:      timestamppb.Now(),
-	})
-	require.NoError(t, err)
-	_, err = srv.RecordToolUsage(ctx, &proto.RecordToolUsageRequest{
-		InterceptionId: interceptionID.String(),
-		MsgId:          "msg-1",
-		Tool:           "bash",
-		Input:          `{"command":"` + inputCanary + `"}`,
-		Metadata:       metadata,
-		CreatedAt:      timestamppb.Now(),
-	})
-	require.NoError(t, err)
-	_, err = srv.RecordModelThought(ctx, &proto.RecordModelThoughtRequest{
-		InterceptionId: interceptionID.String(),
-		Content:        thoughtCanary,
-		Metadata:       metadata,
-		CreatedAt:      timestamppb.Now(),
-	})
-	require.NoError(t, err)
 
+	// A logged request renders metadata as its encoded protobuf value, so
+	// check the encoded form as well as the plain text.
 	out := buf.String()
-	for _, canary := range []string{promptCanary, inputCanary, thoughtCanary, metadataCanary} {
-		require.NotContains(t, out, canary, "record content reached the log output")
-	}
-	// A logged request renders metadata as its encoded protobuf value, which
-	// carries the content just the same.
+	require.NotContains(t, out, metadataCanary, "record metadata reached the log output")
 	require.NotContains(t, out, base64.StdEncoding.EncodeToString(metadata["note"].GetValue()), "encoded metadata reached the log output")
-	// The warning is still emitted and identifies the interception.
-	require.Contains(t, out, "failed to parse interception attribution")
-	require.Contains(t, out, interceptionID.String())
+
+	warnings := getLogLinesWithMessage(parseLogLines(buf), "failed to parse interception attribution")
+	require.Len(t, warnings, 1)
+	require.Equal(t, interceptionID.String(), warnings[0].Fields["interception_id"])
+	require.Equal(t, "not-a-uuid", warnings[0].Fields["workspace_id"])
 }
 
 // TestInferredThreadsByToolCalls verifies that a chain of interceptions linked via

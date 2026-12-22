@@ -102,7 +102,8 @@ func (t *Tool) Call(ctx context.Context, input any, tracer trace.Tracer) (_ *mcp
 	}
 
 	// Neither the input nor the result is logged: both can carry prompt-derived
-	// content or credentials, and this line is emitted at every log level.
+	// content or credentials, and this line is written whatever the structured
+	// logging setting (debug on success, warn on failure).
 	logFn(ctx, "injected tool invoked",
 		slog.F("name", t.Name),
 		slog.F("server", t.ServerName),

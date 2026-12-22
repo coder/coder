@@ -3918,6 +3918,9 @@ func TestStreamingAccumulateFailureOmitsContent(t *testing.T) {
 		// outputCanary fails accumulation.
 		stream      string
 		wantMessage string
+		// wantFields are the identifying fields logged in place of the
+		// content.
+		wantFields map[string]any
 	}{
 		{
 			name:    "Messages",
@@ -3938,6 +3941,7 @@ data: {"type":"message_stop"}
 
 `,
 			wantMessage: "failed to accumulate streaming events",
+			wantFields:  map[string]any{"msg_id": "msg_1", "event_type": "content_block_delta"},
 		},
 		{
 			name:    "ChatCompletions",
@@ -3955,6 +3959,7 @@ data: [DONE]
 
 `,
 			wantMessage: "failed to accumulate chunk",
+			wantFields:  map[string]any{"chunk_id": "chatcmpl-2"},
 		},
 	}
 
@@ -3979,8 +3984,24 @@ data: [DONE]
 			bridgeServer.awaitRecordings(t)
 
 			out := logs.String()
-			require.Contains(t, out, tc.wantMessage)
 			require.NotContains(t, out, outputCanary, "model output reached the log output")
+
+			var found bool
+			for _, raw := range strings.Split(strings.TrimSpace(out), "\n") {
+				var line struct {
+					Message string         `json:"msg"`
+					Fields  map[string]any `json:"fields"`
+				}
+				require.NoError(t, json.Unmarshal([]byte(raw), &line))
+				if line.Message != tc.wantMessage {
+					continue
+				}
+				found = true
+				for key, want := range tc.wantFields {
+					require.Equal(t, want, line.Fields[key], "field %q", key)
+				}
+			}
+			require.True(t, found, "no %q line logged", tc.wantMessage)
 		})
 	}
 }
