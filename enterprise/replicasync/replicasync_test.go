@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/tls"
 	"crypto/x509"
+	"database/sql"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -14,6 +15,7 @@ import (
 
 	"github.com/google/uuid"
 	natsserver "github.com/nats-io/nats-server/v2/server"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/goleak"
 
@@ -348,16 +350,20 @@ func TestReplica(t *testing.T) {
 			host      string
 			primary   bool
 			updatedAt time.Time
+			stopped   bool
 		}{
-			// NATSPort is unset on all of these, as it is for a new replica.
+			// RelayAddress is unset on all of these so they aren't pinged. NATSPort
+			// is unset too, as it is for a new replica.
 			{host: "100.64.2.10", primary: true, updatedAt: now},
 			{host: "2001:db8:0::7", primary: true, updatedAt: now},
 			{host: "primary.example", primary: true, updatedAt: now},
 			{host: "", primary: true, updatedAt: now},
 			{host: "100.64.2.11", primary: false, updatedAt: now},
 			{host: "100.64.2.12", primary: true, updatedAt: now.Add(-24 * time.Hour)},
+			{host: "100.64.2.13", primary: true, updatedAt: now.Add(-time.Minute)},
+			{host: "100.64.2.14", primary: true, updatedAt: now, stopped: true},
 		} {
-			_, err := db.InsertReplica(ctx, database.InsertReplicaParams{
+			replica, err := db.InsertReplica(ctx, database.InsertReplicaParams{
 				ID:          uuid.New(),
 				CreatedAt:   r.updatedAt,
 				StartedAt:   r.updatedAt,
@@ -366,10 +372,21 @@ func TestReplica(t *testing.T) {
 				ClusterHost: r.host,
 			})
 			require.NoError(t, err)
+			if r.stopped {
+				_, err = db.UpdateReplica(ctx, database.UpdateReplicaParams{
+					ID:          replica.ID,
+					StartedAt:   replica.StartedAt,
+					UpdatedAt:   replica.UpdatedAt,
+					StoppedAt:   sql.NullTime{Time: replica.UpdatedAt, Valid: true},
+					Primary:     replica.Primary,
+					ClusterHost: replica.ClusterHost,
+				})
+				require.NoError(t, err)
+			}
 		}
 		server, err := replicasync.New(ctx, testutil.Logger(t), db, pubsub, &replicasync.Options{
 			ClusterHost:    "100.64.1.10",
-			UpdateInterval: time.Hour, // peers are loaded by New
+			UpdateInterval: 5 * time.Second,
 		})
 		require.NoError(t, err)
 		defer server.Close()
@@ -380,7 +397,55 @@ func TestReplica(t *testing.T) {
 		require.False(t, server.IsPeerIP(net.ParseIP("100.64.2.12")), "stale replica")
 		require.False(t, server.IsPeerIP(net.ParseIP("100.64.1.10")), "self")
 		require.False(t, server.IsPeerIP(net.ParseIP("100.64.9.9")), "unknown")
+		require.False(t, server.IsPeerIP(net.ParseIP("100.64.2.14")), "stopped replica")
 		require.False(t, server.IsPeerIP(nil))
+
+		// A replica whose clock lags by a minute looks stale, so it isn't a peer
+		// for anything else, but it can still join the NATS cluster.
+		require.True(t, server.IsPeerIP(net.ParseIP("100.64.2.13")), "lagging clock")
+		for _, replica := range server.AllPrimary() {
+			require.NotEqual(t, "100.64.2.13", replica.ClusterHost)
+		}
+	})
+	t.Run("IsPeerIPDuringDatabaseWrite", func(t *testing.T) {
+		t.Parallel()
+		db, pubsub := dbtestutil.NewDB(t)
+		ctx := testutil.Context(t, testutil.WaitShort)
+		_, err := db.InsertReplica(ctx, database.InsertReplicaParams{
+			ID:          uuid.New(),
+			CreatedAt:   dbtime.Now(),
+			StartedAt:   dbtime.Now(),
+			UpdatedAt:   dbtime.Now(),
+			Primary:     true,
+			ClusterHost: "100.64.2.10",
+		})
+		require.NoError(t, err)
+		slowDB := &slowUpdateStore{Store: db, updates: make(chan chan struct{})}
+		server, err := replicasync.New(ctx, testutil.Logger(t), slowDB, pubsub, &replicasync.Options{
+			ClusterHost:    "100.64.1.10",
+			UpdateInterval: time.Hour, // we'll explicitly trigger this
+		})
+		require.NoError(t, err)
+		defer server.Close()
+
+		slowDB.block.Store(true)
+		updated := make(chan error, 1)
+		go func() { updated <- server.UpdateNow(ctx) }()
+		release := testutil.RequireReceive(ctx, t, slowDB.updates)
+		slowDB.block.Store(false)
+
+		// The manager is now stuck in UpdateReplica.
+		isPeer := make(chan bool, 1)
+		go func() { isPeer <- server.IsPeerIP(net.ParseIP("100.64.2.10")) }()
+		select {
+		case got := <-isPeer:
+			assert.True(t, got)
+		case <-time.After(testutil.IntervalSlow):
+			assert.Fail(t, "IsPeerIP blocked on a database write")
+		}
+
+		close(release)
+		require.NoError(t, testutil.RequireReceive(ctx, t, updated))
 	})
 	t.Run("TwentyConcurrent", func(t *testing.T) {
 		// Ensures that twenty concurrent replicas can spawn and all
@@ -468,6 +533,31 @@ func (d *derpyHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 func (d *derpyHandler) requireOnlyDERPPaths(t *testing.T) {
 	require.Equal(t, uint32(0), d.Load())
+}
+
+// slowUpdateStore blocks UpdateReplica while block is set, until the channel it
+// sends on updates is closed.
+type slowUpdateStore struct {
+	database.Store
+	block   atomic.Bool
+	updates chan chan struct{}
+}
+
+func (s *slowUpdateStore) UpdateReplica(ctx context.Context, arg database.UpdateReplicaParams) (database.Replica, error) {
+	if s.block.Load() {
+		release := make(chan struct{})
+		select {
+		case s.updates <- release:
+		case <-ctx.Done():
+			return database.Replica{}, ctx.Err()
+		}
+		select {
+		case <-release:
+		case <-ctx.Done():
+			return database.Replica{}, ctx.Err()
+		}
+	}
+	return s.Store.UpdateReplica(ctx, arg)
 }
 
 // TestManager_NATSClusterTLS asserts that replicas form mTLS routes when the

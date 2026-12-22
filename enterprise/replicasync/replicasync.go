@@ -10,8 +10,10 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
@@ -28,6 +30,12 @@ import (
 )
 
 var PubsubEvent = "replica"
+
+// peerIPStaleness is how old a replica's updated_at can be before IsPeerIP
+// stops accepting it. It's longer than the cutoff for peers because updated_at
+// comes from the peer's clock, and a peer whose clock lags ours is still alive.
+// The tradeoff is that a crashed replica stays accepted for this long.
+const peerIPStaleness = 5 * time.Minute
 
 type Options struct {
 	ID              uuid.UUID
@@ -130,6 +138,10 @@ type Manager struct {
 	mutex     sync.Mutex
 	peers     []database.Replica
 	callbacks map[string]func()
+
+	// peerIPs is separate from peers so that IsPeerIP doesn't wait on mutex,
+	// which is held during database writes.
+	peerIPs atomic.Pointer[[]net.IP]
 }
 
 func (m *Manager) ID() uuid.UUID {
@@ -249,11 +261,32 @@ func (m *Manager) syncReplicas(ctx context.Context) error {
 	defer m.closeWait.Done()
 	// Expect replicas to update once every three times the interval...
 	// If they don't, assume death!
+	peerCutoff := m.updateInterval()
+	peerIPCutoff := dbtime.Now().Add(-peerIPStaleness)
+	if peerCutoff.Before(peerIPCutoff) {
+		peerIPCutoff = peerCutoff
+	}
 	// nolint:gocritic // Reading replicas is a system function
-	replicas, err := m.db.GetReplicasUpdatedAfter(dbauthz.AsSystemRestricted(ctx), m.updateInterval())
+	replicas, err := m.db.GetReplicasUpdatedAfter(dbauthz.AsSystemRestricted(ctx), peerIPCutoff)
 	if err != nil {
 		return xerrors.Errorf("get replicas: %w", err)
 	}
+
+	peerIPs := make([]net.IP, 0, len(replicas))
+	for _, replica := range replicas {
+		if replica.ID == m.id || !replica.Primary {
+			continue
+		}
+		// ClusterHost can be a hostname, which can't be in a leaf's IP SANs.
+		if ip := net.ParseIP(replica.ClusterHost); ip != nil {
+			peerIPs = append(peerIPs, ip)
+		}
+	}
+	m.peerIPs.Store(&peerIPs)
+
+	replicas = slices.DeleteFunc(replicas, func(replica database.Replica) bool {
+		return !replica.UpdatedAt.After(peerCutoff)
+	})
 
 	m.mutex.Lock()
 	m.peers = make([]database.Replica, 0, len(replicas))
@@ -433,23 +466,13 @@ func (m *Manager) FetchNATSPeers() []string {
 	return addresses
 }
 
-// IsPeerIP reports whether ip is the cluster host of another live primary
-// replica. Unlike FetchNATSPeers it includes replicas without a NATS port,
-// because a new replica dials its peers before it has written its port.
+// IsPeerIP reports whether ip is the cluster host of another primary replica
+// that hasn't stopped and was updated within peerIPStaleness. Unlike
+// FetchNATSPeers it includes replicas without a NATS port, because a new
+// replica dials its peers before it has written its port.
 func (m *Manager) IsPeerIP(ip net.IP) bool {
-	m.mutex.Lock()
-	defer m.mutex.Unlock()
-	for _, peer := range m.peers {
-		if !peer.Primary {
-			continue
-		}
-		// ClusterHost can be a hostname, which never matches.
-		peerIP := net.ParseIP(peer.ClusterHost)
-		if peerIP != nil && peerIP.Equal(ip) {
-			return true
-		}
-	}
-	return false
+	peerIPs := m.peerIPs.Load()
+	return peerIPs != nil && slices.ContainsFunc(*peerIPs, ip.Equal)
 }
 
 func (m *Manager) SetSelfNATSPort(port int32) {
