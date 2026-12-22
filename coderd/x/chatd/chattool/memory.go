@@ -157,10 +157,11 @@ type MemoryInput struct {
 	Body        string
 }
 
-// MemoryIndexEntry is a compact memory entry for prompt injection.
+// MemoryIndexEntry is a compact memory entry for prompt injection and
+// user-visible tool results.
 type MemoryIndexEntry struct {
-	Name        string
-	Description string
+	Name        string `json:"name"`
+	Description string `json:"description"`
 }
 
 // MemoryStore stores durable memories in one scope. Memories are immutable:
@@ -171,10 +172,12 @@ type MemoryStore interface {
 	List(ctx context.Context) ([]MemoryIndexEntry, error)
 	// Insert saves a new memory and returns the memory count afterward.
 	Insert(ctx context.Context, input MemoryInput) (int64, error)
-	Delete(ctx context.Context, name string) error
-	// Consolidate deletes and saves memories in one transaction and returns
-	// the memory count afterward.
-	Consolidate(ctx context.Context, deleteNames []string, saves []MemoryInput) (int64, error)
+	// Delete deletes a memory and returns its index entry.
+	Delete(ctx context.Context, name string) (MemoryIndexEntry, error)
+	// Consolidate deletes and saves memories in one transaction. It returns
+	// the index entries of the deleted memories, in deleteNames order, and the
+	// memory count afterward.
+	Consolidate(ctx context.Context, deleteNames []string, saves []MemoryInput) ([]MemoryIndexEntry, int64, error)
 }
 
 // MemoryAuditFunc records a committed memory change. oldMemory is zero for a
@@ -241,31 +244,33 @@ func (s projectMemoryStore) Insert(ctx context.Context, input MemoryInput) (int6
 	return count, nil
 }
 
-func (s projectMemoryStore) Delete(ctx context.Context, name string) error {
+func (s projectMemoryStore) Delete(ctx context.Context, name string) (MemoryIndexEntry, error) {
 	memory, err := deleteProjectMemory(ctx, s.db, s.projectID, name)
 	if err != nil {
-		return err
+		return MemoryIndexEntry{}, err
 	}
 	s.auditChange(ctx, database.AuditActionDelete, memory, database.ChatProjectMemory{})
-	return nil
+	return MemoryIndexEntry{Name: memory.Name, Description: memory.Description}, nil
 }
 
-func (s projectMemoryStore) Consolidate(ctx context.Context, deleteNames []string, saves []MemoryInput) (int64, error) {
+func (s projectMemoryStore) Consolidate(ctx context.Context, deleteNames []string, saves []MemoryInput) ([]MemoryIndexEntry, int64, error) {
 	inserts := make([]database.InsertChatProjectMemoryParams, len(saves))
 	for i, input := range saves {
 		inserts[i] = s.insertParams(input)
 	}
 	deleted, inserted, count, err := ConsolidateProjectMemories(ctx, s.db, s.projectID, deleteNames, inserts)
 	if err != nil {
-		return 0, err
+		return nil, 0, err
 	}
-	for _, memory := range deleted {
+	deletedEntries := make([]MemoryIndexEntry, len(deleted))
+	for i, memory := range deleted {
 		s.auditChange(ctx, database.AuditActionDelete, memory, database.ChatProjectMemory{})
+		deletedEntries[i] = MemoryIndexEntry{Name: memory.Name, Description: memory.Description}
 	}
 	for _, memory := range inserted {
 		s.auditChange(ctx, database.AuditActionCreate, database.ChatProjectMemory{}, memory)
 	}
-	return count, nil
+	return deletedEntries, count, nil
 }
 
 // NormalizeMemoryName lowercases and validates a stable memory identifier.
@@ -534,14 +539,14 @@ func DeleteMemory(store MemoryStore, projectName string) fantasy.AgentTool {
 		if err != nil {
 			return fantasy.NewTextErrorResponse(err.Error()), nil
 		}
-		err = store.Delete(ctx, name)
+		deleted, err := store.Delete(ctx, name)
 		switch {
 		case errors.Is(err, ErrMemoryNotFound):
 			return fantasy.NewTextErrorResponse("memory was not found"), nil
 		case err != nil:
 			return fantasy.NewTextErrorResponse("failed to delete memory"), nil
 		}
-		return toolResponse(map[string]any{"deleted": name}), nil
+		return WithUserResult(toolResponse(map[string]any{"deleted": name}), map[string]any{"deleted": deleted}), nil
 	})
 }
 
@@ -580,7 +585,7 @@ func ConsolidateMemory(store MemoryStore, projectName string) fantasy.AgentTool 
 			saves[i] = input
 			savedNames[i] = input.Name
 		}
-		count, err := store.Consolidate(ctx, deleteNames, saves)
+		deleted, count, err := store.Consolidate(ctx, deleteNames, saves)
 		switch {
 		case errors.Is(err, ErrMemoryNotFound), errors.Is(err, ErrMemoryExists):
 			return fantasy.NewTextErrorResponse(err.Error() + "; no changes were applied"), nil
@@ -589,6 +594,7 @@ func ConsolidateMemory(store MemoryStore, projectName string) fantasy.AgentTool 
 		case err != nil:
 			return fantasy.NewTextErrorResponse("failed to consolidate memory; no changes were applied"), nil
 		}
-		return memoryWriteResult(map[string]any{"deleted": deleteNames, "saved": savedNames}, count), nil
+		response := memoryWriteResult(map[string]any{"deleted": deleteNames, "saved": savedNames}, count)
+		return WithUserResult(response, map[string]any{"deleted": deleted, "saved": savedNames}), nil
 	})
 }

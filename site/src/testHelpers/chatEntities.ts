@@ -333,6 +333,20 @@ export const MockOpenPreviewResult = {
 	preview_slug: "preview--3000",
 };
 
+/** A memory as the save_memory tool takes it, with a Markdown body. */
+export const MockMemory = {
+	name: "ci-validation-preference",
+	description: "The team wants CI, not local test reruns, for push validation.",
+	body: "Push once the change is ready and let **CI** validate it.\n\n- Do not rerun the full test suite locally first.\n- Targeted tests while iterating are fine.",
+};
+
+/** The read_memory tool result for MockMemory. */
+export const MockReadMemoryResult = {
+	...MockMemory,
+	created_by: MockUserOwner.username,
+	created_at: "2026-11-13T12:00:00Z",
+};
+
 /** The address of MockOpenPreviewResult's preview. */
 export const MockPreviewAddressResponse: AppPreviewSignInResponse = {
 	url: "https://preview--3000--a-workspace-agent--test-workspace--admin.apps.example.com/",

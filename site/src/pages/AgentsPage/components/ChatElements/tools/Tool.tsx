@@ -21,6 +21,7 @@ import { type FindToolsMatch, FindToolsTool } from "./FindToolsTool";
 import { ListAgentsTool } from "./ListAgentsTool";
 import { ListSubagentModelsTool } from "./ListSubagentModelsTool";
 import { ListTemplatesTool } from "./ListTemplatesTool";
+import { ConsolidateMemoryTool, MemoryTool } from "./MemoryTool";
 import { OpenPreviewTool } from "./OpenPreviewTool";
 import { ProcessOutputTool } from "./ProcessOutputTool";
 import { ProposePlanTool } from "./ProposePlanTool";
@@ -49,6 +50,7 @@ import {
 	formatResultOutput,
 	formatToolInput,
 	getFileViewerOptionsNoHeader,
+	getResultErrorMessage,
 	getWriteFileDiff,
 	humanizeMCPToolName,
 	mapSubagentStatusToToolStatus,
@@ -121,19 +123,6 @@ type ToolProps = Omit<React.ComponentProps<"div">, "children"> &
 		result?: unknown;
 		hookRewritten?: boolean;
 	};
-
-const getResultErrorMessage = (
-	result: unknown,
-	fallbackToString = false,
-): string | undefined => {
-	const rec = asRecord(result);
-	if (rec) {
-		return asString(rec.error || rec.message) || undefined;
-	}
-	return fallbackToString && typeof result === "string"
-		? result || undefined
-		: undefined;
-};
 
 // ---------------------------------------------------------------------------
 // Tool-specific renderer functions
@@ -1127,6 +1116,10 @@ export const toolRenderers: Record<string, React.FC<ToolRendererProps>> = {
 	read_template: ReadTemplateRenderer,
 	read_skill: ReadSkillRenderer,
 	read_skill_file: ReadSkillFileRenderer,
+	read_memory: MemoryTool,
+	save_memory: MemoryTool,
+	delete_memory: MemoryTool,
+	consolidate_memory: ConsolidateMemoryTool,
 	chat_cleared: ChatClearedRenderer,
 	chat_summarized: ChatSummarizedRenderer,
 	ask_user_question: AskUserQuestionRenderer,
