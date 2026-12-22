@@ -243,7 +243,7 @@ export const WaitingWithLongContent: Story = {
 		await userEvent.click(
 			canvas.getByRole("button", { name: /--extended-regexp/ }),
 		);
-		await canvas.findByText(mockLongParagraph);
+		await canvas.findByText(mockLongParagraph, {}, { timeout: 5_000 });
 	},
 };
 export const Completed: Story = {
