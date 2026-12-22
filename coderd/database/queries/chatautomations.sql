@@ -61,6 +61,11 @@ WHERE
         ELSE true
     END
     AND (sqlc.narg('enabled')::boolean IS NULL OR enabled = sqlc.narg('enabled')::boolean)
+    AND (
+        sqlc.narg('chat_id')::uuid IS NULL
+        OR target_chat_id = sqlc.narg('chat_id')::uuid
+        OR id = sqlc.narg('creator_automation_id')::uuid
+    )
     -- Authorize Filter clause will be injected below in GetAuthorizedChatAutomationsByOrganizationID
     -- @authorize_filter
 ORDER BY

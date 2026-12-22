@@ -3185,6 +3185,17 @@ class ExperimentalApiMethods {
 		);
 		return response.data;
 	};
+	getChatAutomationsForChat = async (
+		chatId: string,
+		signal?: AbortSignal,
+	): Promise<TypesGen.ChatAutomation[]> => {
+		const response = await this.axios.get<TypesGen.ChatAutomation[]>(
+			`/api/experimental/chats/${encodePathSegment(chatId)}/automations`,
+			{ signal },
+		);
+		return response.data;
+	};
+
 	getChatAutomations = async (
 		organizationId: string,
 		filter: TypesGen.ChatAutomationsFilter,

@@ -89,6 +89,29 @@ export const chatAutomations = (
 		refetchInterval: 30_000,
 	});
 
+/** Keeps per-chat results in the organization list family for mutation invalidation. */
+export const chatAutomationsForChatKey = (
+	organizationId: string,
+	chatId: string,
+) =>
+	[
+		...chatAutomationScope(organizationId),
+		"list",
+		{ chat_id: chatId },
+	] as const;
+
+/** The server includes authorized automations targeting or creating this chat. */
+export const chatAutomationsForChat = (
+	organizationId: string,
+	chatId: string,
+) =>
+	queryOptions({
+		queryKey: chatAutomationsForChatKey(organizationId, chatId),
+		queryFn: ({ signal }) =>
+			API.experimental.getChatAutomationsForChat(chatId, signal),
+		refetchInterval: 30_000,
+	});
+
 /** Updates automation settings and reconciles the list even after an ambiguous error. */
 export const updateChatAutomation = (
 	queryClient: QueryClient,

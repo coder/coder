@@ -3,7 +3,7 @@ import { useEffect } from "react";
 import { useQueryClient } from "react-query";
 import { fn, spyOn } from "storybook/test";
 import { API } from "#/api/api";
-import { chatAutomationsKey } from "#/api/queries/chatAutomations";
+import { chatAutomationsForChatKey } from "#/api/queries/chatAutomations";
 import { chatCostTreeKey } from "#/api/queries/chats";
 import { preferenceSettingsKey } from "#/api/queries/users";
 import type * as TypesGen from "#/api/typesGenerated";
@@ -152,7 +152,7 @@ export const AutomationsLoading: Story = {
 		queries: [{ key: preferenceSettingsKey, data: MockUserPreferenceSettings }],
 	},
 	beforeEach: () => {
-		spyOn(API.experimental, "getChatAutomations").mockReturnValue(
+		spyOn(API.experimental, "getChatAutomationsForChat").mockReturnValue(
 			new Promise(() => undefined),
 		);
 	},
@@ -175,7 +175,7 @@ export const AutomationsRefetching: Story = {
 		queries: [
 			{ key: preferenceSettingsKey, data: MockUserPreferenceSettings },
 			{
-				key: chatAutomationsKey(MockChat.organization_id),
+				key: chatAutomationsForChatKey(MockChat.organization_id, MockChat.id),
 				data: [
 					{ ...MockChatAutomation, organization_id: MockChat.organization_id },
 				],
@@ -187,7 +187,10 @@ export const AutomationsRefetching: Story = {
 			const queryClient = useQueryClient();
 			useEffect(() => {
 				void queryClient.invalidateQueries({
-					queryKey: chatAutomationsKey(MockChat.organization_id),
+					queryKey: chatAutomationsForChatKey(
+						MockChat.organization_id,
+						MockChat.id,
+					),
 					exact: true,
 				});
 			}, [queryClient]);

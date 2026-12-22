@@ -7299,6 +7299,11 @@ WHERE
         ELSE true
     END
     AND ($3::boolean IS NULL OR enabled = $3::boolean)
+    AND (
+        $4::uuid IS NULL
+        OR target_chat_id = $4::uuid
+        OR id = $5::uuid
+    )
     -- Authorize Filter clause will be injected below in GetAuthorizedChatAutomationsByOrganizationID
     -- @authorize_filter
 ORDER BY
@@ -7307,14 +7312,22 @@ ORDER BY
 `
 
 type GetChatAutomationsByOrganizationIDParams struct {
-	OrganizationID uuid.UUID    `db:"organization_id" json:"organization_id"`
-	OwnerID        uuid.UUID    `db:"owner_id" json:"owner_id"`
-	Enabled        sql.NullBool `db:"enabled" json:"enabled"`
+	OrganizationID      uuid.UUID     `db:"organization_id" json:"organization_id"`
+	OwnerID             uuid.UUID     `db:"owner_id" json:"owner_id"`
+	Enabled             sql.NullBool  `db:"enabled" json:"enabled"`
+	ChatID              uuid.NullUUID `db:"chat_id" json:"chat_id"`
+	CreatorAutomationID uuid.NullUUID `db:"creator_automation_id" json:"creator_automation_id"`
 }
 
 // The all-zero owner_id means every owner.
 func (q *sqlQuerier) GetChatAutomationsByOrganizationID(ctx context.Context, arg GetChatAutomationsByOrganizationIDParams) ([]ChatAutomation, error) {
-	rows, err := q.db.QueryContext(ctx, getChatAutomationsByOrganizationID, arg.OrganizationID, arg.OwnerID, arg.Enabled)
+	rows, err := q.db.QueryContext(ctx, getChatAutomationsByOrganizationID,
+		arg.OrganizationID,
+		arg.OwnerID,
+		arg.Enabled,
+		arg.ChatID,
+		arg.CreatorAutomationID,
+	)
 	if err != nil {
 		return nil, err
 	}
