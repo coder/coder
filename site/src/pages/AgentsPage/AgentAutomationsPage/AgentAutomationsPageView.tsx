@@ -2,6 +2,7 @@ import dayjs, { type Dayjs } from "dayjs";
 import timezone from "dayjs/plugin/timezone";
 import utc from "dayjs/plugin/utc";
 import {
+	Building2Icon,
 	CircleCheckIcon,
 	CircleDotIcon,
 	CircleMinusIcon,
@@ -9,7 +10,7 @@ import {
 	PlusIcon,
 	UserIcon,
 } from "lucide-react";
-import { useState } from "react";
+import { useQueryClient } from "react-query";
 import type {
 	AuthorizationResponse,
 	ChatAutomation,
@@ -20,16 +21,18 @@ import { Avatar } from "#/components/Avatar/Avatar";
 import { AvatarData } from "#/components/Avatar/AvatarData";
 import { Badge } from "#/components/Badge/Badge";
 import { Button } from "#/components/Button/Button";
+import type { UseFilterResult } from "#/components/Filter/Filter";
 import { FilterCombobox } from "#/components/Filter/FilterCombobox/FilterCombobox";
-import {
-	extractFreeText,
-	filterOptionsByText,
-} from "#/components/Filter/FilterCombobox/filterQuery";
+import { filterOptionsByText } from "#/components/Filter/FilterCombobox/filterQuery";
 import type {
 	FilterCategory,
 	FilterOption,
 } from "#/components/Filter/FilterCombobox/types";
-import { parseFilterQuery } from "#/components/Filter/filterQuery";
+import { toOrganizationFilterOptions } from "#/components/Filter/organizationOptions";
+import {
+	getMeUserFilterOptions,
+	getUserFilterOptions,
+} from "#/components/Filter/userOptions";
 import { RetryButton } from "#/components/RetryButton/RetryButton";
 import { StatusIndicatorDot } from "#/components/StatusIndicator/StatusIndicator";
 import {
@@ -47,6 +50,7 @@ import {
 	TooltipContent,
 	TooltipTrigger,
 } from "#/components/Tooltip/Tooltip";
+import { useAuthenticated } from "#/hooks/useAuthenticated";
 import { autostartDisplay } from "#/utils/schedule";
 import { LinkWithSearch } from "../components/LinkWithSearch";
 import { SectionHeader } from "../components/SectionHeader";
@@ -112,6 +116,7 @@ const statusOptions: readonly FilterOption[] = [
 ];
 
 type AgentAutomationsPageViewProps = {
+	filter: Pick<UseFilterResult, "query" | "update">;
 	now: number;
 	automations: readonly ChatAutomation[];
 	organizations: readonly Organization[];
@@ -131,10 +136,66 @@ type AgentAutomationsPageViewProps = {
 	onDeleteAutomation: (automation: ChatAutomation) => void;
 };
 
+type AutomationsFilterProps = Pick<
+	AgentAutomationsPageViewProps,
+	"filter" | "organizations"
+>;
+
+const AutomationsFilter: React.FC<AutomationsFilterProps> = ({
+	filter,
+	organizations,
+}) => {
+	const { user: me, permissions } = useAuthenticated();
+	const queryClient = useQueryClient();
+	const organizationOptions = toOrganizationFilterOptions(organizations);
+	const filterCategories: readonly FilterCategory[] = [
+		{
+			key: "owner",
+			optionsKey: `automations.owner.${me.id}.${permissions.viewAllUsers}`,
+			label: "Owner",
+			singleSelect: true,
+			icon: <UserIcon />,
+			getOptions: permissions.viewAllUsers
+				? (query) => getUserFilterOptions(query, me, queryClient)
+				: (query) => getMeUserFilterOptions(query, me),
+		},
+		{
+			key: "organization",
+			optionsKey: `automations.organization.${organizationOptions.map(({ value }) => value).join(",")}`,
+			label: "Organization",
+			icon: <Building2Icon />,
+			multiSelect: true,
+			hideWhenSingleOption: true,
+			getOptions: async (query) =>
+				filterOptionsByText(organizationOptions, query),
+		},
+		{
+			key: "status",
+			optionsKey: "automations.status",
+			label: "Status",
+			singleSelect: true,
+			icon: <CircleDotIcon />,
+			inlineOptions: true,
+			inlineOptionsIcons: true,
+			getOptions: async (query) => filterOptionsByText(statusOptions, query),
+		},
+	];
+	return (
+		<FilterCombobox
+			value={filter.query}
+			onChange={filter.update}
+			categories={filterCategories}
+			placeholder="Search and filter automations…"
+			className="w-full min-w-0 self-start sm:w-auto sm:min-w-lg sm:max-w-full"
+		/>
+	);
+};
+
 /** Renders a filterable automation list alongside per-organization load errors. */
 export const AgentAutomationsPageView: React.FC<
 	AgentAutomationsPageViewProps
 > = ({
+	filter,
 	now,
 	automations,
 	organizations,
@@ -149,76 +210,7 @@ export const AgentAutomationsPageView: React.FC<
 	onMenuTrigger,
 	onDeleteAutomation,
 }) => {
-	const [filterQuery, setFilterQuery] = useState("");
-	const ownersByUsername = new Map(
-		automations.map(({ owner }) => [owner.username, owner]),
-	);
-	const ownerOptions: readonly FilterOption[] = Array.from(
-		ownersByUsername.values(),
-		(owner) => {
-			const ownerName = automationOwnerName(owner);
-			return {
-				label: ownerName,
-				value: owner.username,
-				startIcon: (
-					<Avatar
-						size="sm"
-						fallback={ownerInitials(ownerName)}
-						src={owner.avatar_url}
-					/>
-				),
-			};
-		},
-	);
-	const filterCategories: readonly FilterCategory[] = [
-		{
-			key: "owner",
-			optionsKey: `automations.owner.${JSON.stringify([...ownersByUsername.values()])}`,
-			label: "Owner",
-			singleSelect: true,
-			icon: <UserIcon />,
-			getOptions: async (query) => filterOptionsByText(ownerOptions, query),
-		},
-		{
-			key: "status",
-			optionsKey: "automations.status",
-			label: "Status",
-			singleSelect: true,
-			icon: <CircleDotIcon />,
-			inlineOptions: true,
-			inlineOptionsIcons: true,
-			getOptions: async (query) => filterOptionsByText(statusOptions, query),
-		},
-	];
-	const filterValues = parseFilterQuery(filterQuery);
-	const normalizedQuery = extractFreeText(filterQuery, [
-		"owner",
-		"status",
-	]).toLocaleLowerCase("en-US");
-	const rows = automations.map((automation) => ({
-		automation,
-		schedule: scheduleLabel(automation),
-	}));
-	const filteredRows = rows.filter(({ automation, schedule }) => {
-		const matchesSearch = [
-			automation.name,
-			automation.prompt,
-			automationOwnerName(automation.owner),
-			schedule,
-			automation.event?.event_name ?? "",
-		].some((value) =>
-			value.toLocaleLowerCase("en-US").includes(normalizedQuery),
-		);
-		const matchesStatus =
-			filterValues.status === undefined ||
-			(automation.enabled ? "enabled" : "disabled") === filterValues.status;
-		const matchesOwner =
-			filterValues.owner === undefined ||
-			automation.owner.username === filterValues.owner;
-
-		return matchesSearch && matchesStatus && matchesOwner;
-	});
-
+	const organizationsById = new Map(organizations.map((org) => [org.id, org]));
 	return (
 		<div className="flex flex-col gap-8">
 			<SectionHeader
@@ -228,7 +220,7 @@ export const AgentAutomationsPageView: React.FC<
 				description="Manage automations for your agents."
 				badge={<Badge variant="purple">Experimental</Badge>}
 				action={
-					<Button asChild>
+					<Button variant="outline" asChild>
 						<LinkWithSearch pathname="/agents/automations/new">
 							<PlusIcon />
 							Create automation
@@ -244,13 +236,7 @@ export const AgentAutomationsPageView: React.FC<
 					isCheckingPermissions={isCheckingPermissions}
 					onRetryPermissions={onRetryPermissions}
 				/>
-				<FilterCombobox
-					value={filterQuery}
-					onChange={setFilterQuery}
-					categories={filterCategories}
-					placeholder="Search and filter automations…"
-					className="w-full min-w-0 self-start sm:w-auto sm:min-w-lg sm:max-w-full"
-				/>
+				<AutomationsFilter filter={filter} organizations={organizations} />
 				{(automations.length > 0 || isLoading || loadErrors.length === 0) && (
 					<Table
 						aria-label="Automations"
@@ -273,9 +259,9 @@ export const AgentAutomationsPageView: React.FC<
 							</TableRow>
 						</TableHeader>
 						<TableBody size="lg">
-							{filteredRows.length === 0 && !isLoading && (
+							{automations.length === 0 && !isLoading && (
 								<TableEmpty
-									{...(filterQuery.trim() !== ""
+									{...(filter.query.trim() !== ""
 										? {
 												message: "No matching automations",
 												description: "Try adjusting your search or filters.",
@@ -286,13 +272,13 @@ export const AgentAutomationsPageView: React.FC<
 											})}
 								/>
 							)}
-							{filteredRows.map(({ automation, schedule }) => (
+							{automations.map((automation) => (
 								<AutomationRow
 									key={automation.id}
 									automation={automation}
-									schedule={schedule}
-									organization={organizations.find(
-										(org) => org.id === automation.organization_id,
+									schedule={scheduleLabel(automation)}
+									organization={organizationsById.get(
+										automation.organization_id,
 									)}
 									now={now}
 									permissions={permissions}
@@ -408,7 +394,10 @@ const AutomationRow: React.FC<AutomationRowProps> = ({
 	return (
 		<TableRow ref={onRemovalWhileFocused(onFocusLost)}>
 			<TableCell className="w-full min-w-48 max-w-0">
-				<div className="wrap-anywhere text-sm font-semibold text-content-primary">
+				<div
+					title={automation.name}
+					className="truncate text-sm font-semibold text-content-primary"
+				>
 					{automation.name}
 				</div>
 				<Tooltip interactive>

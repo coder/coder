@@ -4,7 +4,7 @@ import type { Organization } from "#/api/typesGenerated";
 import { Avatar } from "#/components/Avatar/Avatar";
 import { AvatarData } from "#/components/Avatar/AvatarData";
 import { Badge } from "#/components/Badge/Badge";
-import { TableCell } from "#/components/Table/Table";
+import { TableCell, TableRowLink } from "#/components/Table/Table";
 import {
 	Tooltip,
 	TooltipContent,
@@ -24,6 +24,8 @@ type ModelNameCellProps = {
 	disabled: boolean;
 	/** Why the model can't be used. Shown in an Unavailable badge's tooltip when set. */
 	unavailableReason: string | null;
+	/** Path the name links to, for rows that open a page. */
+	link?: string;
 };
 
 /**
@@ -51,6 +53,7 @@ export const ModelNameCell: React.FC<ModelNameCellProps> = ({
 	isDefault,
 	disabled,
 	unavailableReason,
+	link,
 }) => (
 	<TableCell className="px-4 py-3">
 		<div className="flex min-w-0 items-center gap-4">
@@ -83,12 +86,19 @@ export const ModelNameCell: React.FC<ModelNameCellProps> = ({
 			<div className="flex min-w-0 items-center gap-2">
 				<span
 					className={cn(
-						"truncate text-sm font-medium leading-6",
+						"text-sm font-medium leading-6",
+						link ? "min-w-0" : "truncate",
 						disabled ? "text-content-secondary" : "text-content-primary",
 					)}
 					title={displayName}
 				>
-					{displayName}
+					{link ? (
+						<TableRowLink to={link} className="block max-w-full truncate">
+							{displayName}
+						</TableRowLink>
+					) : (
+						displayName
+					)}
 				</span>
 				{isDefault && (
 					<Badge variant="default" className="shrink-0">

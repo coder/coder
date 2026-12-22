@@ -24,6 +24,7 @@ import { DashboardContext } from "#/modules/dashboard/DashboardProvider";
 import {
 	MockChat,
 	MockChatAutomation,
+	MockEventChatAutomation,
 	MockNewChatAutomation,
 } from "#/testHelpers/chatEntities";
 import {
@@ -211,6 +212,9 @@ it("creates a fully configured schedule and invalidates only its organization's 
 		MockDefaultOrganization.id,
 		MockChatAutomation.id,
 	);
+	queryClient.setQueryDefaults(otherDetail, {
+		gcTime: Number.POSITIVE_INFINITY,
+	});
 	queryClient.setQueryData(otherDetail, MockChatAutomation);
 	const name = "🛠".repeat(128);
 	await user.click(await screen.findByRole("textbox", { name: /^Name\b/ }));
@@ -754,9 +758,7 @@ it("opens the created automation and disables it", async () => {
 	expect(screen.getByRole("textbox", { name: /^Prompt/ })).toHaveValue(
 		automation.prompt,
 	);
-	const cron = screen.getByRole("textbox", { name: /^Cron schedule/ });
-	await user.type(cron, "0");
-	expect(cron).toHaveValue(automation.schedule_cron);
+
 	const save = screen.getByRole("button", { name: "Save changes" });
 	expect(save).toBeDisabled();
 	await waitFor(() => expect(toggle).toBeEnabled());
@@ -805,6 +807,131 @@ it("opens the created automation and disables it", async () => {
 		patch.resolve(undefined);
 		staleRead.resolve(undefined);
 	}
+});
+
+it("edits a schedule and replaces its target without resending the enabled state", async () => {
+	const user = userEvent.setup();
+	const requests: UpdateChatAutomationRequest[] = [];
+	server.use(
+		http.get(`${endpoint}/:automationId`, () =>
+			HttpResponse.json(MockChatAutomation),
+		),
+		http.patch<never, UpdateChatAutomationRequest>(
+			`${endpoint}/:automationId`,
+			async ({ request }) => {
+				requests.push(await request.json());
+				return HttpResponse.json({
+					...MockNewChatAutomation,
+					id: MockChatAutomation.id,
+					owner_id: MockChatAutomation.owner_id,
+					owner: MockChatAutomation.owner,
+					name: "Weekly report",
+					prompt: "Share a summary.",
+					schedule_cron: "30 8 * * 1",
+					schedule_time_zone: "America/New_York",
+					new_chat_model_config_id: MockReasoningModel.id,
+					project_id: MockChatProject.id,
+					enabled: true,
+				});
+			},
+		),
+	);
+	const { router, queryClient } = renderPage();
+	await act(() =>
+		router.navigate(buildAgentAutomationEditPath(MockChatAutomation)),
+	);
+	const name = await screen.findByRole("textbox", { name: /^Name/ });
+	await waitFor(() =>
+		expect(screen.getByRole("switch", { name: "Enable" })).toBeEnabled(),
+	);
+	const save = screen.getByRole("button", { name: "Save changes" });
+	await user.clear(name);
+	await user.paste("  Weekly ");
+	act(() => {
+		queryClient.setQueryData(
+			chatAutomationKey(
+				MockChatAutomation.organization_id,
+				MockChatAutomation.id,
+			),
+			{ ...MockChatAutomation, prompt: "Updated elsewhere" },
+		);
+	});
+	const prompt = screen.getByRole("textbox", { name: /^Prompt/ });
+	await waitFor(() => expect(prompt).toHaveValue("Updated elsewhere"));
+	await user.paste("report  ");
+	await user.clear(prompt);
+	await user.paste("Share a summary.");
+	await user.click(screen.getByText("Trigger"));
+	const cron = screen.getByRole("textbox", { name: /^Cron schedule/ });
+	await user.clear(cron);
+	await user.paste("bad schedule");
+	await waitFor(() => expect(save).toBeDisabled());
+	await user.clear(cron);
+	await user.paste("30 8 * * 1");
+	await select(user, "Time zone", "America/New_York");
+	await user.click(screen.getByText("Target"));
+	await select(user, "Target mode", "Start a new chat");
+	expect(save).toBeDisabled();
+	await chooseModel(user);
+	await select(user, "Project", MockChatProject.name);
+	await user.click(save);
+	await waitFor(() =>
+		expect(requests).toEqual([
+			{
+				name: "Weekly report",
+				prompt: "Share a summary.",
+				schedule_cron: "30 8 * * 1",
+				schedule_time_zone: "America/New_York",
+				target_mode: "new_chat",
+				new_chat_model_config_id: MockReasoningModel.id,
+				project_id: MockChatProject.id,
+			},
+		]),
+	);
+	await waitFor(() => expect(name).toHaveValue("Weekly report"));
+	expect(save).toBeDisabled();
+	expect(document.title).toBe("Weekly report - Agents - Coder");
+});
+
+it("keeps an event prompt draft on refresh and saves only the changed prompt", async () => {
+	const user = userEvent.setup();
+	let automation = MockEventChatAutomation;
+	const requests: UpdateChatAutomationRequest[] = [];
+	server.use(
+		http.get(`${endpoint}/:automationId`, () => HttpResponse.json(automation)),
+		http.patch<never, UpdateChatAutomationRequest>(
+			`${endpoint}/:automationId`,
+			async ({ request }) => {
+				requests.push(await request.json());
+				return HttpResponse.json({ ...automation, prompt: "Check the build." });
+			},
+		),
+	);
+	const { router, queryClient } = renderPage();
+	await act(() => router.navigate(buildAgentAutomationEditPath(automation)));
+	const prompt = await screen.findByRole("textbox", { name: /^Prompt/ });
+	await waitFor(() =>
+		expect(screen.getByRole("switch", { name: "Enable" })).toBeEnabled(),
+	);
+	await user.clear(prompt);
+	await user.paste("Check the build.");
+	automation = { ...automation, name: "Changed elsewhere" };
+	await act(() =>
+		queryClient.invalidateQueries({
+			queryKey: chatAutomationKey(automation.organization_id, automation.id),
+		}),
+	);
+	await waitFor(() =>
+		expect(screen.getByRole("textbox", { name: /^Name/ })).toHaveValue(
+			automation.name,
+		),
+	);
+	await user.click(screen.getByText("Target"));
+	expect(screen.getByLabelText(/^Target mode/)).toBeDisabled();
+	await user.click(screen.getByRole("button", { name: "Save changes" }));
+	await waitFor(() =>
+		expect(requests).toEqual([{ prompt: "Check the build." }]),
+	);
 });
 
 it("retries permission checks and defaults to the organization that permits creation", async () => {

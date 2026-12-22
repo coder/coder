@@ -274,6 +274,10 @@ type sqlcQuerier interface {
 	// Parent/root references on child chats are SET NULL.
 	DeleteOldChats(ctx context.Context, arg DeleteOldChatsParams) (int64, error)
 	DeleteOldConnectionLogs(ctx context.Context, arg DeleteOldConnectionLogsParams) (int64, error)
+	// Deletes up to limit_count events created before before_time. Readers never
+	// deliver an event older than one day, so older rows only serve the
+	// truncated check and the repeat check of the insert.
+	DeleteOldMCPServerProducerEvents(ctx context.Context, arg DeleteOldMCPServerProducerEventsParams) (int64, error)
 	// Delete all notification messages which have not been updated for over a week.
 	DeleteOldNotificationMessages(ctx context.Context) error
 	// Delete provisioner daemons that have been created at least a week ago
@@ -314,7 +318,8 @@ type sqlcQuerier interface {
 	DeleteWebpushSubscriptions(ctx context.Context, ids []uuid.UUID) error
 	DeleteWorkspaceACLByID(ctx context.Context, id uuid.UUID) error
 	DeleteWorkspaceACLsByOrganization(ctx context.Context, arg DeleteWorkspaceACLsByOrganizationParams) error
-	DeleteWorkspaceAgentPortShare(ctx context.Context, arg DeleteWorkspaceAgentPortShareParams) error
+	// Returns sql.ErrNoRows when no share matches.
+	DeleteWorkspaceAgentPortShare(ctx context.Context, arg DeleteWorkspaceAgentPortShareParams) (WorkspaceAgentPortShare, error)
 	DeleteWorkspaceAgentPortSharesByTemplate(ctx context.Context, templateID uuid.UUID) error
 	// Soft-deletes a single sub-agent (a child agent such as a devcontainer
 	// agent). Called from the DeleteSubAgent RPC when a sub-agent is torn
@@ -372,6 +377,9 @@ type sqlcQuerier interface {
 	// COALESCE ensures that if the parent has no thread_root_id (i.e. it IS
 	// the root), we return its own ID as the root.
 	GetAIBridgeInterceptionLineageByToolCallID(ctx context.Context, toolCallID string) (GetAIBridgeInterceptionLineageByToolCallIDRow, error)
+	// Returns only the columns that authorize an interception, so authorizing
+	// its sub-resources does not read the whole row.
+	GetAIBridgeInterceptionOwnersByIDs(ctx context.Context, ids []uuid.UUID) ([]GetAIBridgeInterceptionOwnersByIDsRow, error)
 	GetAIBridgeInterceptions(ctx context.Context) ([]AIBridgeInterception, error)
 	// Returns the most contacted destination hosts for an AI session, ordered by
 	// call count descending and limited to the top @limit_ rows. total_domains is
@@ -387,6 +395,9 @@ type sqlcQuerier interface {
 	// sessions that share one firewall session, and falls back to the maximum
 	// sequence_number for the last interception so the window stays an
 	// index-satisfiable range.
+	//
+	// The authorize filter limits the logs to interceptions the viewer may read.
+	// next_seq still considers every interception, so the windows do not change.
 	GetAIBridgeSessionTopDomains(ctx context.Context, arg GetAIBridgeSessionTopDomainsParams) ([]GetAIBridgeSessionTopDomainsRow, error)
 	GetAIBridgeTokenUsagesByInterceptionID(ctx context.Context, interceptionID uuid.UUID) ([]AIBridgeTokenUsage, error)
 	GetAIBridgeToolUsagesByInterceptionID(ctx context.Context, interceptionID uuid.UUID) ([]AIBridgeToolUsage, error)
@@ -848,6 +859,31 @@ type sqlcQuerier interface {
 	GetMCPServerConfigByIDForUpdate(ctx context.Context, id uuid.UUID) (MCPServerConfig, error)
 	GetMCPServerConfigByOrganizationAndSlug(ctx context.Context, arg GetMCPServerConfigByOrganizationAndSlugParams) (MCPServerConfig, error)
 	GetMCPServerConfigsByOrganization(ctx context.Context, organizationID uuid.UUID) ([]MCPServerConfig, error)
+	// GetMCPServerProducerWorkspaceEventsAfter for events about chats. dbauthz
+	// injects the chat read filter, and a removed chat hides its events.
+	GetMCPServerProducerChatEventsAfter(ctx context.Context, arg GetMCPServerProducerChatEventsAfterParams) ([]GetMCPServerProducerChatEventsAfterRow, error)
+	// Rows after the cursor whose writing transaction is older than every
+	// transaction still in progress. A row of a transaction that is still open
+	// waits for the next read instead of being skipped.
+	GetMCPServerProducerEventsAfter(ctx context.Context, arg GetMCPServerProducerEventsAfterParams) ([]MCPServerProducerEvent, error)
+	// xmin is the oldest transaction that may still commit. Every row with a
+	// smaller xid is visible or will never exist, so (xmin, 0) is a cursor for
+	// "now". xmax is the next xid to be assigned. A cursor past xmax comes from
+	// another cluster, for example before a restore from a dump.
+	GetMCPServerProducerEventsHead(ctx context.Context) (GetMCPServerProducerEventsHeadRow, error)
+	// The age in seconds of the oldest committed event of a type that readers
+	// cannot see yet, because a transaction older than its own is still open.
+	// 0 when no event waits. A value that grows means a long transaction
+	// holds back delivery.
+	GetMCPServerProducerEventsPendingAge(ctx context.Context, eventType string) (float64, error)
+	// The rows of GetMCPServerProducerEventsAfter whose workspace the caller can
+	// read, after the optional filters: resource_id (the nil UUID matches every
+	// workspace) and data_match, a JSON object that the payload must contain.
+	// dbauthz injects the workspace read filter. A deleted workspace is still
+	// readable, so the build that deleted it is still delivered. The subquery
+	// leaves out the outbox owner_id and organization_id columns, because the
+	// injected filter names owner_id without a table.
+	GetMCPServerProducerWorkspaceEventsAfter(ctx context.Context, arg GetMCPServerProducerWorkspaceEventsAfterParams) ([]GetMCPServerProducerWorkspaceEventsAfterRow, error)
 	GetMCPServerUserToken(ctx context.Context, arg GetMCPServerUserTokenParams) (MCPServerUserToken, error)
 	GetMCPServerUserTokenByID(ctx context.Context, id uuid.UUID) (MCPServerUserToken, error)
 	GetMCPServerUserTokensByUserID(ctx context.Context, userID uuid.UUID) ([]MCPServerUserToken, error)
@@ -1450,6 +1486,12 @@ type sqlcQuerier interface {
 	InsertInboxNotification(ctx context.Context, arg InsertInboxNotificationParams) (InboxNotification, error)
 	InsertLicense(ctx context.Context, arg InsertLicenseParams) (License, error)
 	InsertMCPServerConfig(ctx context.Context, arg InsertMCPServerConfigParams) (MCPServerConfig, error)
+	// Writes one event. With skip_repeat, the row is not written when the latest
+	// event of the same type for the same resource has the same data, so a status
+	// that is set again does not produce a second event. Latest is in the order
+	// that readers deliver, (xid, id), so the check compares with the event that
+	// a reader saw last.
+	InsertMCPServerProducerEvent(ctx context.Context, arg InsertMCPServerProducerEventParams) error
 	InsertMemoryResourceMonitor(ctx context.Context, arg InsertMemoryResourceMonitorParams) (WorkspaceAgentMemoryResourceMonitor, error)
 	// Inserts any group by name that does not exist. All new groups are given
 	// a random uuid, are inserted into the same organization. They have the default
@@ -1557,6 +1599,9 @@ type sqlcQuerier interface {
 	// sessions that share one firewall session, and falls back to the maximum
 	// sequence_number for the last interception so the window stays an
 	// index-satisfiable range.
+	//
+	// The authorize filter limits the logs to interceptions the viewer may read,
+	// as in GetAIBridgeSessionTopDomains.
 	// created_at leads because a session can span several firewall sessions, whose
 	// sequence numbers are independent streams. id breaks remaining ties so the row
 	// that lands on the limit boundary is stable across identical requests.
@@ -1822,6 +1867,9 @@ type sqlcQuerier interface {
 	// delivery passes its lease, and updates nothing once the subscription no
 	// longer holds it.
 	UpdateChatAutomationMCPCursor(ctx context.Context, arg UpdateChatAutomationMCPCursorParams) (int64, error)
+	// Replace the target as a unit. Editing unrelated fields must not restore a
+	// deleted target or overwrite a next run advanced by the scheduler.
+	UpdateChatAutomationSettings(ctx context.Context, arg UpdateChatAutomationSettingsParams) (ChatAutomation, error)
 	// Stores what an events/subscribe call returned and activates the
 	// subscription, unless renew_at moved off @lease during the call, as a reset
 	// or a re-enable does. A NULL cursor keeps the stored one.

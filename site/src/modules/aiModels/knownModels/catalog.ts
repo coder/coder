@@ -89,11 +89,13 @@ export const knownComputerUseModels: readonly {
 }[] = [
 	{ provider: "anthropic", modelIdentifier: "claude-fable-5-1" },
 	{ provider: "anthropic", modelIdentifier: "claude-fable-5" },
+	{ provider: "anthropic", modelIdentifier: "claude-opus-5-6" },
 	{ provider: "anthropic", modelIdentifier: "claude-opus-5-5" },
 	{ provider: "anthropic", modelIdentifier: "claude-opus-5" },
 	{ provider: "anthropic", modelIdentifier: "claude-opus-4-8" },
 	{ provider: "anthropic", modelIdentifier: "claude-opus-4-7" },
 	{ provider: "anthropic", modelIdentifier: "claude-opus-4-6" },
+	{ provider: "anthropic", modelIdentifier: "claude-sonnet-5-6" },
 	{ provider: "anthropic", modelIdentifier: "claude-sonnet-5-5" },
 	{ provider: "anthropic", modelIdentifier: "claude-sonnet-5" },
 	{ provider: "anthropic", modelIdentifier: "claude-sonnet-4-6" },

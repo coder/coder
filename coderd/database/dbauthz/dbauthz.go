@@ -357,6 +357,63 @@ func (q *querier) authorizeAIBridgeInterceptionAction(ctx context.Context, actio
 	return nil
 }
 
+// authorizeAIBridgeInterceptionsRead authorizes reading every interception in
+// interceptionIDs. Sub-resources such as prompts and token usages inherit the
+// authorization of the interception they belong to, which is scoped to its
+// organization. The sub-resource tables have no foreign key to
+// aibridge_interceptions, so an ID without an interception is refused rather
+// than skipped.
+func (q *querier) authorizeAIBridgeInterceptionsRead(ctx context.Context, interceptionIDs []uuid.UUID) error {
+	act, ok := ActorFromContext(ctx)
+	if !ok {
+		return ErrNoActor
+	}
+
+	// An object with no organization and no owner matches only site-wide
+	// permissions. Those viewers can read every interception, so skip the
+	// lookup.
+	if err := q.auth.Authorize(ctx, act, policy.ActionRead, rbac.ResourceAibridgeInterception); err == nil {
+		return nil
+	}
+	// A canceled request fails the check above too; report the cancellation
+	// rather than a missing interception.
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+
+	interceptions, err := q.db.GetAIBridgeInterceptionOwnersByIDs(ctx, interceptionIDs)
+	if err != nil {
+		return xerrors.Errorf("fetch aibridge interceptions: %w", err)
+	}
+	found := make(map[uuid.UUID]struct{}, len(interceptions))
+	for _, interception := range interceptions {
+		found[interception.ID] = struct{}{}
+	}
+	for _, id := range interceptionIDs {
+		if _, ok := found[id]; !ok {
+			return NotAuthorizedError{
+				Err: xerrors.Errorf("aibridge interception %q not found", id),
+			}
+		}
+	}
+	if len(interceptions) == 0 {
+		return nil
+	}
+
+	// A session can hold thousands of interceptions, so prepare the policy
+	// once instead of evaluating it in full for each one.
+	prepared, err := q.auth.Prepare(ctx, act, policy.ActionRead, rbac.ResourceAibridgeInterception.Type)
+	if err != nil {
+		return xerrors.Errorf("prepare aibridge interception authorization: %w", err)
+	}
+	for _, interception := range interceptions {
+		if err := prepared.Authorize(ctx, interception.RBACObject()); err != nil {
+			return logNotAuthorizedError(ctx, q.log, err)
+		}
+	}
+	return nil
+}
+
 type authContextKey struct{}
 
 // ActorFromContext returns the authorization subject from the context.
@@ -1613,6 +1670,17 @@ func (*querier) convertToDeploymentRoles(names []string) []rbac.RoleIdentifier {
 	return uniques
 }
 
+func checkRoleUpdateTarget(ctx context.Context, userID uuid.UUID) error {
+	actor, ok := ActorFromContext(ctx)
+	if !ok {
+		return ErrNoActor
+	}
+	if actor.ID == userID.String() {
+		return NotAuthorizedError{Err: xerrors.New("cannot change your own roles")}
+	}
+	return nil
+}
+
 // canAssignRoles handles assigning built in and custom roles.
 func (q *querier) canAssignRoles(ctx context.Context, orgID uuid.UUID, added, removed []rbac.RoleIdentifier) error {
 	actor, ok := ActorFromContext(ctx)
@@ -2046,6 +2114,33 @@ func (q *querier) authorizeAutomationUpdate(ctx context.Context, automationID uu
 		return err
 	}
 	return write()
+}
+
+func (q *querier) authorizeAutomationReferences(ctx context.Context, target, creator, model, project uuid.NullUUID) error {
+	// Every run sends a message to the target chat, so the owner must be
+	// allowed to write to it.
+	if target.Valid {
+		if err := q.authorizeChatByID(ctx, target.UUID, policy.ActionUpdate); err != nil {
+			return err
+		}
+	}
+	// The automation shows the title of its creating chat.
+	if creator.Valid {
+		if err := q.authorizeChatByID(ctx, creator.UUID, policy.ActionRead); err != nil {
+			return err
+		}
+	}
+	if model.Valid {
+		if _, err := q.GetChatModelConfigByID(ctx, model.UUID); err != nil {
+			return err
+		}
+	}
+	if project.Valid {
+		if _, err := q.GetChatProjectByID(ctx, project.UUID); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (q *querier) AcquireExternalAuthLinkRefreshLease(ctx context.Context, arg database.AcquireExternalAuthLinkRefreshLeaseParams) (database.ExternalAuthLink, error) {
@@ -2886,6 +2981,13 @@ func (q *querier) DeleteOldConnectionLogs(ctx context.Context, arg database.Dele
 	return q.db.DeleteOldConnectionLogs(ctx, arg)
 }
 
+func (q *querier) DeleteOldMCPServerProducerEvents(ctx context.Context, arg database.DeleteOldMCPServerProducerEventsParams) (int64, error) {
+	if err := q.authorizeContext(ctx, policy.ActionDelete, rbac.ResourceSystem); err != nil {
+		return 0, err
+	}
+	return q.db.DeleteOldMCPServerProducerEvents(ctx, arg)
+}
+
 func (q *querier) DeleteOldNotificationMessages(ctx context.Context) error {
 	if err := q.authorizeContext(ctx, policy.ActionDelete, rbac.ResourceNotificationMessage); err != nil {
 		return err
@@ -3125,15 +3227,15 @@ func (q *querier) DeleteWorkspaceACLsByOrganization(ctx context.Context, params 
 	return q.db.DeleteWorkspaceACLsByOrganization(ctx, params)
 }
 
-func (q *querier) DeleteWorkspaceAgentPortShare(ctx context.Context, arg database.DeleteWorkspaceAgentPortShareParams) error {
+func (q *querier) DeleteWorkspaceAgentPortShare(ctx context.Context, arg database.DeleteWorkspaceAgentPortShareParams) (database.WorkspaceAgentPortShare, error) {
 	w, err := q.db.GetWorkspaceByID(ctx, arg.WorkspaceID)
 	if err != nil {
-		return err
+		return database.WorkspaceAgentPortShare{}, err
 	}
 
 	// deleting a workspace port share is more akin to just updating the workspace.
 	if err = q.authorizeContext(ctx, policy.ActionUpdate, w.RBACObject()); err != nil {
-		return xerrors.Errorf("authorize context: %w", err)
+		return database.WorkspaceAgentPortShare{}, xerrors.Errorf("authorize context: %w", err)
 	}
 
 	return q.db.DeleteWorkspaceAgentPortShare(ctx, arg)
@@ -3293,6 +3395,10 @@ func (q *querier) GetAIBridgeInterceptionLineageByToolCallID(ctx context.Context
 	return q.db.GetAIBridgeInterceptionLineageByToolCallID(ctx, toolCallID)
 }
 
+func (q *querier) GetAIBridgeInterceptionOwnersByIDs(ctx context.Context, ids []uuid.UUID) ([]database.GetAIBridgeInterceptionOwnersByIDsRow, error) {
+	return fetchWithPostFilter(q.auth, policy.ActionRead, q.db.GetAIBridgeInterceptionOwnersByIDs)(ctx, ids)
+}
+
 func (q *querier) GetAIBridgeInterceptions(ctx context.Context) ([]database.AIBridgeInterception, error) {
 	fetch := func(ctx context.Context, _ any) ([]database.AIBridgeInterception, error) {
 		return q.db.GetAIBridgeInterceptions(ctx)
@@ -3301,10 +3407,11 @@ func (q *querier) GetAIBridgeInterceptions(ctx context.Context) ([]database.AIBr
 }
 
 func (q *querier) GetAIBridgeSessionTopDomains(ctx context.Context, arg database.GetAIBridgeSessionTopDomainsParams) ([]database.GetAIBridgeSessionTopDomainsRow, error) {
-	if err := q.authorizeContext(ctx, policy.ActionRead, rbac.ResourceAibridgeInterception); err != nil {
-		return nil, err
+	prep, err := prepareSQLFilter(ctx, q.auth, policy.ActionRead, rbac.ResourceAibridgeInterception.Type)
+	if err != nil {
+		return nil, xerrors.Errorf("(dev error) prepare sql filter: %w", err)
 	}
-	return q.db.GetAIBridgeSessionTopDomains(ctx, arg)
+	return q.db.GetAuthorizedAIBridgeSessionTopDomains(ctx, arg, prep)
 }
 
 func (q *querier) GetAIBridgeTokenUsagesByInterceptionID(ctx context.Context, interceptionID uuid.UUID) ([]database.AIBridgeTokenUsage, error) {
@@ -4880,6 +4987,49 @@ func (q *querier) GetMCPServerConfigsByOrganization(ctx context.Context, organiz
 		return nil, xerrors.Errorf("prepare sql filter: %w", err)
 	}
 	return q.db.GetAuthorizedMCPServerConfigs(ctx, organizationID, prepared)
+}
+
+// GetMCPServerProducerChatEventsAfter returns only the events whose chat the
+// caller can read, with the chat read filter in SQL.
+func (q *querier) GetMCPServerProducerChatEventsAfter(ctx context.Context, arg database.GetMCPServerProducerChatEventsAfterParams) ([]database.GetMCPServerProducerChatEventsAfterRow, error) {
+	prep, err := prepareSQLFilter(ctx, q.auth, policy.ActionRead, rbac.ResourceChat.Type)
+	if err != nil {
+		return nil, xerrors.Errorf("(dev error) prepare sql filter: %w", err)
+	}
+	return q.db.GetAuthorizedMCPServerProducerChatEventsAfter(ctx, arg, prep)
+}
+
+// The outbox is read as the system. Callers authorize each event against the
+// resource it names.
+func (q *querier) GetMCPServerProducerEventsAfter(ctx context.Context, arg database.GetMCPServerProducerEventsAfterParams) ([]database.MCPServerProducerEvent, error) {
+	if err := q.authorizeContext(ctx, policy.ActionRead, rbac.ResourceSystem); err != nil {
+		return nil, err
+	}
+	return q.db.GetMCPServerProducerEventsAfter(ctx, arg)
+}
+
+func (q *querier) GetMCPServerProducerEventsHead(ctx context.Context) (database.GetMCPServerProducerEventsHeadRow, error) {
+	if err := q.authorizeContext(ctx, policy.ActionRead, rbac.ResourceSystem); err != nil {
+		return database.GetMCPServerProducerEventsHeadRow{}, err
+	}
+	return q.db.GetMCPServerProducerEventsHead(ctx)
+}
+
+func (q *querier) GetMCPServerProducerEventsPendingAge(ctx context.Context, eventType string) (float64, error) {
+	if err := q.authorizeContext(ctx, policy.ActionRead, rbac.ResourceSystem); err != nil {
+		return 0, err
+	}
+	return q.db.GetMCPServerProducerEventsPendingAge(ctx, eventType)
+}
+
+// GetMCPServerProducerWorkspaceEventsAfter returns only the events whose
+// workspace the caller can read, with the workspace read filter in SQL.
+func (q *querier) GetMCPServerProducerWorkspaceEventsAfter(ctx context.Context, arg database.GetMCPServerProducerWorkspaceEventsAfterParams) ([]database.GetMCPServerProducerWorkspaceEventsAfterRow, error) {
+	prep, err := prepareSQLFilter(ctx, q.auth, policy.ActionRead, rbac.ResourceWorkspace.Type)
+	if err != nil {
+		return nil, xerrors.Errorf("(dev error) prepare sql filter: %w", err)
+	}
+	return q.db.GetAuthorizedMCPServerProducerWorkspaceEventsAfter(ctx, arg, prep)
 }
 
 func (q *querier) GetMCPServerUserToken(ctx context.Context, arg database.GetMCPServerUserTokenParams) (database.MCPServerUserToken, error) {
@@ -6852,7 +7002,7 @@ func (q *querier) IncrementUserAIDailySpend(ctx context.Context, arg database.In
 }
 
 func (q *querier) InsertAIBridgeInterception(ctx context.Context, arg database.InsertAIBridgeInterceptionParams) (database.AIBridgeInterception, error) {
-	return insert(q.log, q.auth, rbac.ResourceAibridgeInterception.WithOwner(arg.InitiatorID.String()), q.db.InsertAIBridgeInterception)(ctx, arg)
+	return insert(q.log, q.auth, arg.RBACObject(), q.db.InsertAIBridgeInterception)(ctx, arg)
 }
 
 func (q *querier) InsertAIBridgeModelThought(ctx context.Context, arg database.InsertAIBridgeModelThoughtParams) (database.AIBridgeModelThought, error) {
@@ -7014,28 +7164,8 @@ func (q *querier) InsertChatAutomation(ctx context.Context, arg database.InsertC
 	if err := q.authorizeContext(ctx, policy.ActionCreate, object); err != nil {
 		return database.ChatAutomation{}, err
 	}
-	// Every run sends a message to the target chat, so the owner must be
-	// allowed to write to it.
-	if arg.TargetChatID.Valid {
-		if err := q.authorizeChatByID(ctx, arg.TargetChatID.UUID, policy.ActionUpdate); err != nil {
-			return database.ChatAutomation{}, err
-		}
-	}
-	// The automation shows the title of its creating chat.
-	if arg.CreatedByChatID.Valid {
-		if err := q.authorizeChatByID(ctx, arg.CreatedByChatID.UUID, policy.ActionRead); err != nil {
-			return database.ChatAutomation{}, err
-		}
-	}
-	if arg.NewChatModelConfigID.Valid {
-		if _, err := q.GetChatModelConfigByID(ctx, arg.NewChatModelConfigID.UUID); err != nil {
-			return database.ChatAutomation{}, err
-		}
-	}
-	if arg.ProjectID.Valid {
-		if _, err := q.GetChatProjectByID(ctx, arg.ProjectID.UUID); err != nil {
-			return database.ChatAutomation{}, err
-		}
+	if err := q.authorizeAutomationReferences(ctx, arg.TargetChatID, arg.CreatedByChatID, arg.NewChatModelConfigID, arg.ProjectID); err != nil {
+		return database.ChatAutomation{}, err
 	}
 	return q.db.InsertChatAutomation(ctx, arg)
 }
@@ -7246,6 +7376,13 @@ func (q *querier) InsertMCPServerConfig(ctx context.Context, arg database.Insert
 		return database.MCPServerConfig{}, err
 	}
 	return q.db.InsertMCPServerConfig(ctx, arg)
+}
+
+func (q *querier) InsertMCPServerProducerEvent(ctx context.Context, arg database.InsertMCPServerProducerEventParams) error {
+	if err := q.authorizeContext(ctx, policy.ActionCreate, rbac.ResourceSystem); err != nil {
+		return err
+	}
+	return q.db.InsertMCPServerProducerEvent(ctx, arg)
 }
 
 func (q *querier) InsertMemoryResourceMonitor(ctx context.Context, arg database.InsertMemoryResourceMonitorParams) (database.WorkspaceAgentMemoryResourceMonitor, error) {
@@ -7844,7 +7981,7 @@ func (q *querier) ListAIBridgeInterceptionsTelemetrySummaries(ctx context.Contex
 }
 
 func (q *querier) ListAIBridgeModelThoughtsByInterceptionIDs(ctx context.Context, interceptionIDs []uuid.UUID) ([]database.AIBridgeModelThought, error) {
-	if err := q.authorizeContext(ctx, policy.ActionRead, rbac.ResourceAibridgeInterception); err != nil {
+	if err := q.authorizeAIBridgeInterceptionsRead(ctx, interceptionIDs); err != nil {
 		return nil, err
 	}
 	return q.db.ListAIBridgeModelThoughtsByInterceptionIDs(ctx, interceptionIDs)
@@ -7859,10 +7996,13 @@ func (q *querier) ListAIBridgeModels(ctx context.Context, arg database.ListAIBri
 }
 
 func (q *querier) ListAIBridgeSessionNetworkCalls(ctx context.Context, arg database.ListAIBridgeSessionNetworkCallsParams) ([]database.BoundaryLog, error) {
-	if err := q.authorizeContext(ctx, policy.ActionRead, rbac.ResourceAibridgeInterception); err != nil {
-		return nil, err
+	// The boundary logs belong to the session's interceptions, so reading
+	// them is authorized through those interceptions.
+	prep, err := prepareSQLFilter(ctx, q.auth, policy.ActionRead, rbac.ResourceAibridgeInterception.Type)
+	if err != nil {
+		return nil, xerrors.Errorf("(dev error) prepare sql filter: %w", err)
 	}
-	return q.db.ListAIBridgeSessionNetworkCalls(ctx, arg)
+	return q.db.ListAuthorizedAIBridgeSessionNetworkCalls(ctx, arg, prep)
 }
 
 func (q *querier) ListAIBridgeSessionThreads(ctx context.Context, arg database.ListAIBridgeSessionThreadsParams) ([]database.ListAIBridgeSessionThreadsRow, error) {
@@ -7882,7 +8022,7 @@ func (q *querier) ListAIBridgeSessions(ctx context.Context, arg database.ListAIB
 }
 
 func (q *querier) ListAIBridgeTokenUsagesByInterceptionIDs(ctx context.Context, interceptionIDs []uuid.UUID) ([]database.AIBridgeTokenUsage, error) {
-	if err := q.authorizeContext(ctx, policy.ActionRead, rbac.ResourceAibridgeInterception); err != nil {
+	if err := q.authorizeAIBridgeInterceptionsRead(ctx, interceptionIDs); err != nil {
 		return nil, err
 	}
 
@@ -7890,7 +8030,7 @@ func (q *querier) ListAIBridgeTokenUsagesByInterceptionIDs(ctx context.Context, 
 }
 
 func (q *querier) ListAIBridgeToolUsagesByInterceptionIDs(ctx context.Context, interceptionIDs []uuid.UUID) ([]database.AIBridgeToolUsage, error) {
-	if err := q.authorizeContext(ctx, policy.ActionRead, rbac.ResourceAibridgeInterception); err != nil {
+	if err := q.authorizeAIBridgeInterceptionsRead(ctx, interceptionIDs); err != nil {
 		return nil, err
 	}
 
@@ -7898,7 +8038,7 @@ func (q *querier) ListAIBridgeToolUsagesByInterceptionIDs(ctx context.Context, i
 }
 
 func (q *querier) ListAIBridgeUserPromptsByInterceptionIDs(ctx context.Context, interceptionIDs []uuid.UUID) ([]database.AIBridgeUserPrompt, error) {
-	if err := q.authorizeContext(ctx, policy.ActionRead, rbac.ResourceAibridgeInterception); err != nil {
+	if err := q.authorizeAIBridgeInterceptionsRead(ctx, interceptionIDs); err != nil {
 		return nil, err
 	}
 
@@ -8482,6 +8622,33 @@ func (q *querier) UpdateChatAutomationMCPCursor(ctx context.Context, arg databas
 	return q.db.UpdateChatAutomationMCPCursor(ctx, arg)
 }
 
+func (q *querier) UpdateChatAutomationSettings(ctx context.Context, arg database.UpdateChatAutomationSettingsParams) (database.ChatAutomation, error) {
+	automation, err := q.db.GetChatAutomationByID(ctx, arg.ID)
+	if err != nil {
+		return database.ChatAutomation{}, err
+	}
+	// An administrator may pause someone else's automation, but must never
+	// change the prompt or destination of a run using that person's credentials.
+	actor, ok := ActorFromContext(ctx)
+	if !ok {
+		return database.ChatAutomation{}, ErrNoActor
+	}
+	if actor.ID != automation.OwnerID.String() {
+		return database.ChatAutomation{}, logNotAuthorizedError(ctx, q.log, NotAuthorizedError{
+			Err: xerrors.New("only the owner may edit chat automation settings"),
+		})
+	}
+	if err := q.authorizeContext(ctx, policy.ActionUpdate, automation); err != nil {
+		return database.ChatAutomation{}, err
+	}
+	if arg.ReplaceTarget {
+		if err := q.authorizeAutomationReferences(ctx, arg.TargetChatID, uuid.NullUUID{}, arg.NewChatModelConfigID, arg.ProjectID); err != nil {
+			return database.ChatAutomation{}, err
+		}
+	}
+	return q.db.UpdateChatAutomationSettings(ctx, arg)
+}
+
 func (q *querier) UpdateChatAutomationWebhookGrant(ctx context.Context, arg database.UpdateChatAutomationWebhookGrantParams) (int64, error) {
 	var updated int64
 	err := q.authorizeAutomationUpdate(ctx, arg.AutomationID, func() (err error) {
@@ -8881,6 +9048,10 @@ func (q *querier) UpdateMCPServerUserTokenFromRefresh(ctx context.Context, arg d
 }
 
 func (q *querier) UpdateMemberRoles(ctx context.Context, arg database.UpdateMemberRolesParams) (database.OrganizationMember, error) {
+	if err := checkRoleUpdateTarget(ctx, arg.UserID); err != nil {
+		return database.OrganizationMember{}, err
+	}
+
 	// Authorized fetch will check that the actor has read access to the org member since the org member is returned.
 	member, err := database.ExpectOne(q.OrganizationMembers(ctx, database.OrganizationMembersParams{
 		OrganizationID: arg.OrgID,
@@ -9594,6 +9765,10 @@ func (q *querier) UpdateUserQuietHoursSchedule(ctx context.Context, arg database
 // UpdateUserRoles updates the site roles of a user. The validation for this function include more than
 // just a basic RBAC check.
 func (q *querier) UpdateUserRoles(ctx context.Context, arg database.UpdateUserRolesParams) (database.User, error) {
+	if err := checkRoleUpdateTarget(ctx, arg.ID); err != nil {
+		return database.User{}, err
+	}
+
 	// We need to fetch the user being updated to identify the change in roles.
 	// This requires read access on the user in question, since the user is
 	// returned from this function.
@@ -10626,6 +10801,14 @@ func (q *querier) ListAuthorizedAIBridgeSessionThreads(ctx context.Context, arg 
 	return q.db.ListAuthorizedAIBridgeSessionThreads(ctx, arg, prepared)
 }
 
+func (q *querier) GetAuthorizedAIBridgeSessionTopDomains(ctx context.Context, arg database.GetAIBridgeSessionTopDomainsParams, prepared rbac.PreparedAuthorized) ([]database.GetAIBridgeSessionTopDomainsRow, error) {
+	return q.db.GetAuthorizedAIBridgeSessionTopDomains(ctx, arg, prepared)
+}
+
+func (q *querier) ListAuthorizedAIBridgeSessionNetworkCalls(ctx context.Context, arg database.ListAIBridgeSessionNetworkCallsParams, prepared rbac.PreparedAuthorized) ([]database.BoundaryLog, error) {
+	return q.db.ListAuthorizedAIBridgeSessionNetworkCalls(ctx, arg, prepared)
+}
+
 func (q *querier) DeleteOldChatFiles(ctx context.Context, arg database.DeleteOldChatFilesParams) (int64, error) {
 	if err := q.authorizeContext(ctx, policy.ActionDelete, rbac.ResourceSystem); err != nil {
 		return 0, err
@@ -10666,4 +10849,12 @@ func (q *querier) GetAuthorizedMCPServerConfigs(ctx context.Context, organizatio
 
 func (q *querier) GetAuthorizedOrganizationSkillMetadata(ctx context.Context, organizationID uuid.UUID, prepared rbac.PreparedAuthorized) ([]database.ListOrganizationSkillMetadataByOrganizationIDRow, error) {
 	return q.db.GetAuthorizedOrganizationSkillMetadata(ctx, organizationID, prepared)
+}
+
+func (q *querier) GetAuthorizedMCPServerProducerChatEventsAfter(ctx context.Context, arg database.GetMCPServerProducerChatEventsAfterParams, _ rbac.PreparedAuthorized) ([]database.GetMCPServerProducerChatEventsAfterRow, error) {
+	return q.GetMCPServerProducerChatEventsAfter(ctx, arg)
+}
+
+func (q *querier) GetAuthorizedMCPServerProducerWorkspaceEventsAfter(ctx context.Context, arg database.GetMCPServerProducerWorkspaceEventsAfterParams, _ rbac.PreparedAuthorized) ([]database.GetMCPServerProducerWorkspaceEventsAfterRow, error) {
+	return q.GetMCPServerProducerWorkspaceEventsAfter(ctx, arg)
 }
