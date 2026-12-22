@@ -126,6 +126,19 @@ export const getSidebarChatListInput = (
 	excludeOwnProjectChats: true,
 });
 
+/** Reports whether any filter that narrows the chat results is applied. */
+export const hasSidebarResultFilters = (
+	filters: AgentSidebarFilters,
+): boolean =>
+	filters.prStatuses.length > 0 ||
+	filters.chatStatuses.length !== AGENT_CHAT_STATUS_ORDER.length ||
+	filters.unread ||
+	filters.sources.length !== DEFAULT_AGENT_SIDEBAR_FILTERS.sources.length ||
+	filters.sources.some(
+		(source) => !DEFAULT_AGENT_SIDEBAR_FILTERS.sources.includes(source),
+	) ||
+	getSidebarChatListInput(filters).workspace !== undefined;
+
 export const getAgentSidebarFilters = (
 	searchParams: URLSearchParams,
 	setSearchParams: SetURLSearchParams,

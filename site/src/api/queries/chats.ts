@@ -230,39 +230,14 @@ export const prependToInfiniteChatsCache = (
 		if (archivedFilter !== undefined && archivedFilter !== chat.archived) {
 			continue;
 		}
+		const listParams = chatListParamsForKey(queryKey);
+		if (
+			statusFilterExcludesChat(listParams, chat) ||
+			workspaceFilterExcludesChat(listParams, chat)
+		) {
+			continue;
+		}
 		const params = queryKey[chatListFamilyKey.length];
-		const statuses =
-			queryKey.length === chatListFamilyKey.length + 1 &&
-			params !== null &&
-			typeof params === "object" &&
-			"statuses" in params &&
-			Array.isArray(params.statuses)
-				? canonicalizeChatListStatuses(params.statuses)
-				: [];
-		if (
-			statuses.length > 0 &&
-			statuses.length < CHAT_STATUS_FILTER_ORDER.length &&
-			!statuses.includes(
-				chat.status === "interrupting" ? "running" : chat.status,
-			)
-		) {
-			continue;
-		}
-		// A deleted workspace keeps the chat's workspace_id, so attached and
-		// none lists can disagree with the server until they refetch.
-		const workspaceFilter =
-			queryKey.length === chatListFamilyKey.length + 1 &&
-			params !== null &&
-			typeof params === "object" &&
-			"workspace" in params
-				? params.workspace
-				: "all";
-		if (
-			(workspaceFilter === "attached" && !chat.workspace_id) ||
-			(workspaceFilter === "none" && chat.workspace_id)
-		) {
-			continue;
-		}
 		if (
 			isOwnProjectChat &&
 			params !== null &&
@@ -476,6 +451,42 @@ const archivedFilterForChatListKey = (
 		return undefined;
 	}
 	return readArchivedParam(queryKey[chatListFamilyKey.length]);
+};
+
+const chatListParamsForKey = (
+	queryKey: readonly unknown[],
+): object | undefined => {
+	const params = queryKey[chatListFamilyKey.length];
+	return queryKey.length === chatListFamilyKey.length + 1 &&
+		params !== null &&
+		typeof params === "object"
+		? params
+		: undefined;
+};
+
+const statusFilterExcludesChat = (
+	params: object | undefined,
+	chat: TypesGen.Chat,
+): boolean => {
+	const statuses =
+		params && "statuses" in params && Array.isArray(params.statuses)
+			? canonicalizeChatListStatuses(params.statuses)
+			: [];
+	return (
+		statuses.length > 0 &&
+		statuses.length < CHAT_STATUS_FILTER_ORDER.length &&
+		!statuses.includes(chat.status === "interrupting" ? "running" : chat.status)
+	);
+};
+
+// A deleted workspace keeps the chat's workspace_id, so attached and none
+// lists can disagree with the server until they refetch.
+const workspaceFilterExcludesChat = (
+	params: object | undefined,
+	chat: TypesGen.Chat,
+): boolean => {
+	const workspace = params && "workspace" in params ? params.workspace : "all";
+	return workspace === (chat.workspace_id ? "none" : "attached");
 };
 
 // Inverse of projectFolderChatsKey, which builds keys as
