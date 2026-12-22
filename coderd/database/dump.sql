@@ -350,7 +350,8 @@ CREATE TYPE audit_action AS ENUM (
     'connect',
     'disconnect',
     'open',
-    'close'
+    'close',
+    'cancel'
 );
 
 COMMENT ON TYPE audit_action IS 'NOTE: `connect`, `disconnect`, `open`, and `close` are deprecated and no longer used - these events are now tracked in the connection_logs table.';
@@ -713,7 +714,9 @@ CREATE TYPE resource_type AS ENUM (
     'organization_skill',
     'chat_project_skill',
     'chat_organization_model_override',
-    'chat_user_model_override'
+    'chat_user_model_override',
+    'ai_model',
+    'workspace_agent_port_share'
 );
 
 CREATE TYPE shareable_workspace_owners AS ENUM (
@@ -825,6 +828,14 @@ CREATE TYPE workspace_app_status_state AS ENUM (
     'complete',
     'failure',
     'idle'
+);
+
+CREATE TYPE workspace_build_deadline_reason AS ENUM (
+    'build',
+    'activity',
+    'user_changed',
+    'autostop_disabled',
+    'template_schedule'
 );
 
 CREATE TYPE workspace_secret_source AS ENUM (
@@ -961,6 +972,36 @@ BEGIN
         RETURN OLD;
     END IF;
     RETURN NEW;
+END;
+$$;
+
+CREATE FUNCTION bump_workspace_quota_fence_on_build_cost() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+	INSERT INTO workspace_quota_fences (owner_id, organization_id)
+	SELECT
+		workspaces.owner_id,
+		workspaces.organization_id
+	FROM
+		workspaces
+	WHERE
+		workspaces.id = NEW.workspace_id
+	ON CONFLICT (owner_id, organization_id)
+	DO UPDATE SET version = workspace_quota_fences.version + 1;
+	RETURN NULL;
+END;
+$$;
+
+CREATE FUNCTION bump_workspace_quota_fence_on_owner_change() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+	INSERT INTO workspace_quota_fences (owner_id, organization_id)
+	VALUES (NEW.owner_id, NEW.organization_id)
+	ON CONFLICT (owner_id, organization_id)
+	DO UPDATE SET version = workspace_quota_fences.version + 1;
+	RETURN NULL;
 END;
 $$;
 
@@ -1814,6 +1855,16 @@ $$;
 
 COMMENT ON FUNCTION update_chat_history_after_message_update() IS 'Component of chatd. Updates history_version and generation_attempt on chats when chat_messages is updated. Excludes changes to search_tsv and search_tsv_config.';
 
+CREATE FUNCTION workspace_build_deadline_build_actor(initiator_id uuid, build_reason build_reason) RETURNS uuid
+    LANGUAGE sql STABLE
+    AS $$
+	SELECT users.id
+	FROM users
+	WHERE users.id = initiator_id
+		AND initiator_id != 'c42fdf75-3097-471c-8c33-fb52454d81c0'::uuid
+		AND build_reason IN ('initiator', 'dashboard', 'cli', 'ssh_connection', 'vscode_connection', 'jetbrains_connection');
+$$;
+
 CREATE TABLE ai_gateway_keys (
     id uuid NOT NULL,
     created_at timestamp with time zone NOT NULL,
@@ -1830,28 +1881,66 @@ COMMENT ON TABLE ai_gateway_keys IS 'Hashed bearer secrets used by AI Gateway st
 
 COMMENT ON COLUMN ai_gateway_keys.secret_prefix IS 'Public token prefix for display and audit correlation. Auth uses hashed_secret.';
 
-CREATE TABLE ai_model_configs (
+CREATE TABLE ai_model_org_prices (
     id uuid DEFAULT gen_random_uuid() NOT NULL,
-    organization_id uuid NOT NULL,
-    provider_id uuid NOT NULL,
-    model text NOT NULL,
+    ai_model_id uuid NOT NULL,
     input_price bigint,
     output_price bigint,
     cache_read_price bigint,
     cache_write_price bigint,
-    created_at timestamp with time zone DEFAULT now() NOT NULL,
-    updated_at timestamp with time zone DEFAULT now() NOT NULL,
-    deleted boolean DEFAULT false NOT NULL,
-    CONSTRAINT ai_model_configs_cache_read_price_check CHECK ((cache_read_price >= 0)),
-    CONSTRAINT ai_model_configs_cache_write_price_check CHECK ((cache_write_price >= 0)),
-    CONSTRAINT ai_model_configs_input_price_check CHECK ((input_price >= 0)),
-    CONSTRAINT ai_model_configs_model_check CHECK ((model <> ''::text)),
-    CONSTRAINT ai_model_configs_output_price_check CHECK ((output_price >= 0))
+    created_by uuid,
+    created_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
+    CONSTRAINT ai_model_org_prices_cache_read_price_check CHECK ((cache_read_price >= 0)),
+    CONSTRAINT ai_model_org_prices_cache_write_price_check CHECK ((cache_write_price >= 0)),
+    CONSTRAINT ai_model_org_prices_input_price_check CHECK ((input_price >= 0)),
+    CONSTRAINT ai_model_org_prices_output_price_check CHECK ((output_price >= 0))
 );
 
-COMMENT ON TABLE ai_model_configs IS 'AI Governance configuration for one model on one configured AI provider within one organization. The token prices override site-wide prices in ai_model_prices.';
+COMMENT ON TABLE ai_model_org_prices IS 'Organization token prices of an AI Governance model. Insert-only: the latest row per model is its price, and a row with every price NULL means the model has no organization price.';
 
-COMMENT ON COLUMN ai_model_configs.deleted IS 'Soft delete flag. Soft-deleted rows are kept for history and do not block a new live row for the same model.';
+CREATE TABLE ai_models (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    organization_id uuid NOT NULL,
+    provider_id uuid NOT NULL,
+    model text NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    display_name text DEFAULT ''::text NOT NULL,
+    state text DEFAULT 'active'::text NOT NULL,
+    CONSTRAINT ai_models_model_check CHECK ((model <> ''::text)),
+    CONSTRAINT ai_models_state_check CHECK ((state <> ''::text))
+);
+
+COMMENT ON TABLE ai_models IS 'AI Governance model: one model on one configured AI provider within one organization. Models are retired, never deleted, so anything that references one keeps its meaning.';
+
+COMMENT ON COLUMN ai_models.display_name IS 'Display name of the AI Governance model. Empty when the model has none.';
+
+COMMENT ON COLUMN ai_models.state IS 'Lifecycle state of the model: active or retired. A retired model is kept for history and does not block a new active model for the same key.';
+
+CREATE VIEW ai_model_latest_org_prices AS
+ SELECT latest.id,
+    ai_models.id AS ai_model_id,
+    latest.input_price,
+    latest.output_price,
+    latest.cache_read_price,
+    latest.cache_write_price,
+    latest.created_by,
+    latest.created_at
+   FROM (ai_models
+     CROSS JOIN LATERAL ( SELECT ai_model_org_prices.id,
+            ai_model_org_prices.ai_model_id,
+            ai_model_org_prices.input_price,
+            ai_model_org_prices.output_price,
+            ai_model_org_prices.cache_read_price,
+            ai_model_org_prices.cache_write_price,
+            ai_model_org_prices.created_by,
+            ai_model_org_prices.created_at
+           FROM ai_model_org_prices
+          WHERE (ai_model_org_prices.ai_model_id = ai_models.id)
+          ORDER BY ai_model_org_prices.created_at DESC, ai_model_org_prices.id DESC
+         LIMIT 1) latest);
+
+COMMENT ON VIEW ai_model_latest_org_prices IS 'The latest ai_model_org_prices row of each AI Governance model, which is its organization price. A row with every price NULL means the model has no organization price.';
 
 CREATE TABLE ai_model_prices (
     provider text NOT NULL,
@@ -2557,12 +2646,15 @@ CREATE TABLE chat_model_configs (
     organization_id uuid NOT NULL,
     group_acl jsonb DEFAULT '{}'::jsonb NOT NULL,
     user_acl jsonb DEFAULT '{}'::jsonb NOT NULL,
+    ai_model_id uuid,
     CONSTRAINT chat_model_configs_ai_provider_required_when_active CHECK (((deleted = true) OR (ai_provider_id IS NOT NULL))),
     CONSTRAINT chat_model_configs_compression_threshold_check CHECK (((compression_threshold >= 0) AND (compression_threshold <= 100))),
     CONSTRAINT chat_model_configs_context_limit_check CHECK ((context_limit > 0)),
     CONSTRAINT chat_model_configs_group_acl_is_object CHECK ((jsonb_typeof(group_acl) = 'object'::text)),
     CONSTRAINT chat_model_configs_user_acl_is_object CHECK ((jsonb_typeof(user_acl) = 'object'::text))
 );
+
+COMMENT ON COLUMN chat_model_configs.ai_model_id IS 'AI Governance model this configuration serves. Matches the configuration''s organization, provider and model.';
 
 CREATE TABLE chat_organization_model_overrides (
     id uuid DEFAULT gen_random_uuid() NOT NULL,
@@ -3249,6 +3341,28 @@ CREATE TABLE mcp_server_configs (
     CONSTRAINT mcp_server_configs_transport_check CHECK ((transport = ANY (ARRAY['streamable_http'::text, 'sse'::text]))),
     CONSTRAINT mcp_server_configs_user_acl_is_object CHECK ((jsonb_typeof(user_acl) = 'object'::text))
 );
+
+CREATE TABLE mcp_server_producer_events (
+    id bigint NOT NULL,
+    xid bigint DEFAULT ((pg_current_xact_id())::text)::bigint NOT NULL,
+    event_type text NOT NULL,
+    organization_id uuid NOT NULL,
+    owner_id uuid NOT NULL,
+    resource_id uuid NOT NULL,
+    data jsonb DEFAULT '{}'::jsonb NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+COMMENT ON TABLE mcp_server_producer_events IS 'Outbox of MCP Events that the Coder MCP server produces.';
+
+CREATE SEQUENCE mcp_server_producer_events_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+ALTER SEQUENCE mcp_server_producer_events_id_seq OWNED BY mcp_server_producer_events.id;
 
 CREATE TABLE mcp_server_user_tokens (
     id uuid DEFAULT gen_random_uuid() NOT NULL,
@@ -4657,10 +4771,24 @@ CREATE TABLE workspace_builds (
     template_version_preset_id uuid,
     has_external_agent boolean,
     notified_autostop_deadline timestamp with time zone DEFAULT '0001-01-01 00:00:00+00'::timestamp with time zone NOT NULL,
-    CONSTRAINT workspace_builds_deadline_below_max_deadline CHECK ((((deadline <> '0001-01-01 00:00:00+00'::timestamp with time zone) AND (deadline <= max_deadline)) OR (max_deadline = '0001-01-01 00:00:00+00'::timestamp with time zone)))
+    deadline_reason workspace_build_deadline_reason,
+    deadline_changed_at timestamp with time zone,
+    deadline_changed_by uuid,
+    deadline_sources jsonb DEFAULT '[]'::jsonb NOT NULL,
+    CONSTRAINT workspace_builds_deadline_below_max_deadline CHECK ((((deadline <> '0001-01-01 00:00:00+00'::timestamp with time zone) AND (deadline <= max_deadline)) OR (max_deadline = '0001-01-01 00:00:00+00'::timestamp with time zone))),
+    CONSTRAINT workspace_builds_deadline_change_check CHECK ((((deadline_changed_at IS NOT NULL) OR (deadline_reason IS NULL)) AND ((deadline_reason IS NOT NULL) OR (deadline_changed_by IS NULL)) AND ((NOT (deadline_reason IS DISTINCT FROM 'activity'::workspace_build_deadline_reason)) OR (deadline_sources = '[]'::jsonb)))),
+    CONSTRAINT workspace_builds_deadline_sources_check CHECK ((jsonb_typeof(deadline_sources) = 'array'::text))
 );
 
 COMMENT ON COLUMN workspace_builds.notified_autostop_deadline IS 'The autostop deadline value that an autostop reminder notification was last sent for. Used for idempotence: when it equals the build deadline the reminder has already been sent, and it re-arms automatically when the deadline changes.';
+
+COMMENT ON COLUMN workspace_builds.deadline_reason IS 'Why deadline last changed. NULL if the cause is unknown.';
+
+COMMENT ON COLUMN workspace_builds.deadline_changed_at IS 'When deadline last changed. NULL only for unknown changes without a known time.';
+
+COMMENT ON COLUMN workspace_builds.deadline_changed_by IS 'User who caused the last deadline change, when known.';
+
+COMMENT ON COLUMN workspace_builds.deadline_sources IS 'Typed activity sources of the last deadline change. Empty unless deadline_reason is activity.';
 
 CREATE VIEW workspace_build_with_user AS
  SELECT workspace_builds.id,
@@ -4679,13 +4807,21 @@ CREATE VIEW workspace_build_with_user AS
     workspace_builds.template_version_preset_id,
     workspace_builds.has_external_agent,
     workspace_builds.notified_autostop_deadline,
+    workspace_builds.deadline_reason,
+    workspace_builds.deadline_changed_at,
+    workspace_builds.deadline_changed_by,
+    workspace_builds.deadline_sources,
     COALESCE(visible_users.avatar_url, ''::text) AS initiator_by_avatar_url,
     COALESCE(visible_users.username, ''::text) AS initiator_by_username,
-    COALESCE(visible_users.name, ''::text) AS initiator_by_name
-   FROM (workspace_builds
-     LEFT JOIN visible_users ON ((workspace_builds.initiator_id = visible_users.id)));
+    COALESCE(visible_users.name, ''::text) AS initiator_by_name,
+    COALESCE(deadline_actor.avatar_url, ''::text) AS deadline_changed_by_avatar_url,
+    COALESCE(deadline_actor.username, ''::text) AS deadline_changed_by_username,
+    COALESCE(deadline_actor.name, ''::text) AS deadline_changed_by_name
+   FROM ((workspace_builds
+     LEFT JOIN visible_users ON ((workspace_builds.initiator_id = visible_users.id)))
+     LEFT JOIN visible_users deadline_actor ON ((workspace_builds.deadline_changed_by = deadline_actor.id)));
 
-COMMENT ON VIEW workspace_build_with_user IS 'Joins in the username + avatar url of the initiated by user.';
+COMMENT ON VIEW workspace_build_with_user IS 'Joins build initiator and deadline actor presentation.';
 
 CREATE TABLE workspaces (
     id uuid NOT NULL,
@@ -4852,6 +4988,16 @@ CREATE SEQUENCE workspace_proxies_region_id_seq
 
 ALTER SEQUENCE workspace_proxies_region_id_seq OWNED BY workspace_proxies.region_id;
 
+CREATE TABLE workspace_quota_fences (
+    owner_id uuid NOT NULL,
+    organization_id uuid NOT NULL,
+    version bigint DEFAULT 0 NOT NULL
+);
+
+COMMENT ON TABLE workspace_quota_fences IS 'One row per owner and organization that orders concurrent workspace quota commits. Quota commits lock the row, and triggers on workspace_builds and workspaces bump it whenever a build cost or a workspace owner changes.';
+
+COMMENT ON COLUMN workspace_quota_fences.version IS 'Incremented on every update. Only the update itself matters; the value is informational.';
+
 CREATE TABLE workspace_resource_metadata (
     workspace_resource_id uuid NOT NULL,
     key character varying(1024) NOT NULL,
@@ -4939,6 +5085,8 @@ ALTER TABLE ONLY chat_usage_limit_config ALTER COLUMN id SET DEFAULT nextval('ch
 
 ALTER TABLE ONLY licenses ALTER COLUMN id SET DEFAULT nextval('licenses_id_seq'::regclass);
 
+ALTER TABLE ONLY mcp_server_producer_events ALTER COLUMN id SET DEFAULT nextval('mcp_server_producer_events_id_seq'::regclass);
+
 ALTER TABLE ONLY provisioner_job_logs ALTER COLUMN id SET DEFAULT nextval('provisioner_job_logs_id_seq'::regclass);
 
 ALTER TABLE ONLY workspace_agent_logs ALTER COLUMN id SET DEFAULT nextval('workspace_agent_startup_logs_id_seq'::regclass);
@@ -4955,11 +5103,17 @@ ALTER TABLE ONLY workspace_agent_stats
 ALTER TABLE ONLY ai_gateway_keys
     ADD CONSTRAINT ai_gateway_keys_pkey PRIMARY KEY (id);
 
-ALTER TABLE ONLY ai_model_configs
-    ADD CONSTRAINT ai_model_configs_pkey PRIMARY KEY (id);
+ALTER TABLE ONLY ai_model_org_prices
+    ADD CONSTRAINT ai_model_org_prices_pkey PRIMARY KEY (id);
 
 ALTER TABLE ONLY ai_model_prices
     ADD CONSTRAINT ai_model_prices_pkey PRIMARY KEY (provider, model, source);
+
+ALTER TABLE ONLY ai_models
+    ADD CONSTRAINT ai_models_id_key_unique UNIQUE (id, organization_id, provider_id, model);
+
+ALTER TABLE ONLY ai_models
+    ADD CONSTRAINT ai_models_pkey PRIMARY KEY (id);
 
 ALTER TABLE ONLY ai_provider_keys
     ADD CONSTRAINT ai_provider_keys_pkey PRIMARY KEY (id);
@@ -5158,6 +5312,9 @@ ALTER TABLE ONLY mcp_server_configs
 
 ALTER TABLE ONLY mcp_server_configs
     ADD CONSTRAINT mcp_server_configs_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY mcp_server_producer_events
+    ADD CONSTRAINT mcp_server_producer_events_pkey PRIMARY KEY (id);
 
 ALTER TABLE ONLY mcp_server_user_tokens
     ADD CONSTRAINT mcp_server_user_tokens_mcp_server_config_id_user_id_key UNIQUE (mcp_server_config_id, user_id);
@@ -5420,6 +5577,9 @@ ALTER TABLE ONLY workspace_proxies
 ALTER TABLE ONLY workspace_proxies
     ADD CONSTRAINT workspace_proxies_region_id_unique UNIQUE (region_id);
 
+ALTER TABLE ONLY workspace_quota_fences
+    ADD CONSTRAINT workspace_quota_fences_pkey PRIMARY KEY (owner_id, organization_id);
+
 ALTER TABLE ONLY workspace_resource_metadata
     ADD CONSTRAINT workspace_resource_metadata_name UNIQUE (workspace_resource_id, key);
 
@@ -5441,7 +5601,7 @@ CREATE UNIQUE INDEX ai_gateway_keys_name_idx ON ai_gateway_keys USING btree (low
 
 CREATE UNIQUE INDEX ai_gateway_keys_secret_prefix_idx ON ai_gateway_keys USING btree (secret_prefix);
 
-CREATE UNIQUE INDEX ai_model_configs_organization_provider_model_unique ON ai_model_configs USING btree (organization_id, provider_id, model) WHERE (deleted = false);
+CREATE UNIQUE INDEX ai_models_active_key ON ai_models USING btree (organization_id, provider_id, model) WHERE (state = 'active'::text);
 
 CREATE UNIQUE INDEX ai_providers_name_unique ON ai_providers USING btree (name) WHERE (deleted = false);
 
@@ -5485,7 +5645,9 @@ CREATE INDEX idx_agent_stats_created_at ON workspace_agent_stats USING btree (cr
 
 CREATE INDEX idx_agent_stats_user_id ON workspace_agent_stats USING btree (user_id);
 
-CREATE INDEX idx_ai_model_configs_provider_id ON ai_model_configs USING btree (provider_id);
+CREATE INDEX idx_ai_model_org_prices_model_created ON ai_model_org_prices USING btree (ai_model_id, created_at DESC, id DESC);
+
+CREATE INDEX idx_ai_models_provider_id ON ai_models USING btree (provider_id);
 
 CREATE INDEX idx_ai_provider_keys_provider_id ON ai_provider_keys USING btree (provider_id);
 
@@ -5600,6 +5762,8 @@ COMMENT ON INDEX idx_chat_messages_search_tsv IS 'Partial index over chat_messag
 CREATE INDEX idx_chat_messages_search_tsv_pending ON chat_messages USING btree (id DESC) WHERE ((search_tsv IS NULL) AND (deleted = false) AND (visibility = ANY (ARRAY['user'::chat_message_visibility, 'both'::chat_message_visibility])) AND (role = ANY (ARRAY['user'::chat_message_role, 'assistant'::chat_message_role])));
 
 CREATE INDEX idx_chat_messages_user_prompts ON chat_messages USING btree (chat_id, id DESC) WHERE ((deleted = false) AND (role = 'user'::chat_message_role) AND (visibility = ANY (ARRAY['user'::chat_message_visibility, 'both'::chat_message_visibility])));
+
+CREATE INDEX idx_chat_model_configs_ai_model_id ON chat_model_configs USING btree (ai_model_id) WHERE (deleted = false);
 
 CREATE INDEX idx_chat_model_configs_ai_provider_id ON chat_model_configs USING btree (ai_provider_id);
 
@@ -5726,6 +5890,12 @@ CREATE INDEX idx_workspace_app_statuses_workspace_id_created_at ON workspace_app
 CREATE INDEX idx_workspace_build_orchestrations_pending ON workspace_build_orchestrations USING btree (created_at) WHERE (status = 'pending'::text);
 
 CREATE INDEX idx_workspace_builds_initiator_id ON workspace_builds USING btree (initiator_id);
+
+CREATE INDEX mcp_server_producer_events_created_at_idx ON mcp_server_producer_events USING btree (created_at);
+
+CREATE INDEX mcp_server_producer_events_type_resource_id_idx ON mcp_server_producer_events USING btree (event_type, resource_id, xid DESC, id DESC);
+
+CREATE INDEX mcp_server_producer_events_type_xid_id_idx ON mcp_server_producer_events USING btree (event_type, xid, id);
 
 CREATE UNIQUE INDEX notification_messages_dedupe_hash_idx ON notification_messages USING btree (dedupe_hash);
 
@@ -5895,6 +6065,10 @@ CREATE TRIGGER trigger_bump_chat_queue_version_on_queued_message_insert AFTER IN
 
 CREATE TRIGGER trigger_bump_chat_queue_version_on_queued_message_update AFTER UPDATE OF content, model_config_id, "position", created_by, editing_since ON chat_queued_messages FOR EACH ROW EXECUTE FUNCTION bump_chat_queue_version_on_queued_message_change();
 
+CREATE TRIGGER trigger_bump_workspace_quota_fence_on_build_cost AFTER UPDATE OF daily_cost ON workspace_builds FOR EACH ROW WHEN ((old.daily_cost IS DISTINCT FROM new.daily_cost)) EXECUTE FUNCTION bump_workspace_quota_fence_on_build_cost();
+
+CREATE CONSTRAINT TRIGGER trigger_bump_workspace_quota_fence_on_owner_change AFTER UPDATE OF owner_id ON workspaces DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN ((old.owner_id IS DISTINCT FROM new.owner_id)) EXECUTE FUNCTION bump_workspace_quota_fence_on_owner_change();
+
 CREATE TRIGGER trigger_delete_chat_project_user_acl_on_org_member_delete BEFORE DELETE ON organization_members FOR EACH ROW EXECUTE FUNCTION delete_chat_project_user_acl_on_org_member_delete();
 
 CREATE TRIGGER trigger_delete_group_members_on_org_member_delete BEFORE DELETE ON organization_members FOR EACH ROW EXECUTE FUNCTION delete_group_members_on_org_member_delete();
@@ -5951,11 +6125,17 @@ COMMENT ON TRIGGER workspace_agent_name_unique_trigger ON workspace_agents IS 'U
 the uniqueness requirement. A trigger allows us to enforce uniqueness going
 forward without requiring a migration to clean up historical data.';
 
-ALTER TABLE ONLY ai_model_configs
-    ADD CONSTRAINT ai_model_configs_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE CASCADE;
+ALTER TABLE ONLY ai_model_org_prices
+    ADD CONSTRAINT ai_model_org_prices_ai_model_id_fkey FOREIGN KEY (ai_model_id) REFERENCES ai_models(id) ON DELETE CASCADE;
 
-ALTER TABLE ONLY ai_model_configs
-    ADD CONSTRAINT ai_model_configs_provider_id_fkey FOREIGN KEY (provider_id) REFERENCES ai_providers(id) ON DELETE CASCADE;
+ALTER TABLE ONLY ai_model_org_prices
+    ADD CONSTRAINT ai_model_org_prices_created_by_fkey FOREIGN KEY (created_by) REFERENCES users(id);
+
+ALTER TABLE ONLY ai_models
+    ADD CONSTRAINT ai_models_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY ai_models
+    ADD CONSTRAINT ai_models_provider_id_fkey FOREIGN KEY (provider_id) REFERENCES ai_providers(id) ON DELETE RESTRICT;
 
 ALTER TABLE ONLY ai_provider_keys
     ADD CONSTRAINT ai_provider_keys_api_key_key_id_fkey FOREIGN KEY (api_key_key_id) REFERENCES dbcrypt_keys(active_key_digest);
@@ -6058,6 +6238,9 @@ ALTER TABLE ONLY chat_messages
 
 ALTER TABLE ONLY chat_messages
     ADD CONSTRAINT chat_messages_model_config_id_fkey FOREIGN KEY (model_config_id) REFERENCES chat_model_configs(id);
+
+ALTER TABLE ONLY chat_model_configs
+    ADD CONSTRAINT chat_model_configs_ai_model_fkey FOREIGN KEY (ai_model_id, organization_id, ai_provider_id, model) REFERENCES ai_models(id, organization_id, provider_id, model);
 
 ALTER TABLE ONLY chat_model_configs
     ADD CONSTRAINT chat_model_configs_ai_provider_id_fkey FOREIGN KEY (ai_provider_id) REFERENCES ai_providers(id);
@@ -6507,6 +6690,9 @@ ALTER TABLE ONLY workspace_build_parameters
     ADD CONSTRAINT workspace_build_parameters_workspace_build_id_fkey FOREIGN KEY (workspace_build_id) REFERENCES workspace_builds(id) ON DELETE CASCADE;
 
 ALTER TABLE ONLY workspace_builds
+    ADD CONSTRAINT workspace_builds_deadline_changed_by_fkey FOREIGN KEY (deadline_changed_by) REFERENCES users(id) ON DELETE SET NULL;
+
+ALTER TABLE ONLY workspace_builds
     ADD CONSTRAINT workspace_builds_job_id_fkey FOREIGN KEY (job_id) REFERENCES provisioner_jobs(id) ON DELETE CASCADE;
 
 ALTER TABLE ONLY workspace_builds
@@ -6520,6 +6706,12 @@ ALTER TABLE ONLY workspace_builds
 
 ALTER TABLE ONLY workspace_modules
     ADD CONSTRAINT workspace_modules_job_id_fkey FOREIGN KEY (job_id) REFERENCES provisioner_jobs(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY workspace_quota_fences
+    ADD CONSTRAINT workspace_quota_fences_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY workspace_quota_fences
+    ADD CONSTRAINT workspace_quota_fences_owner_id_fkey FOREIGN KEY (owner_id) REFERENCES users(id) ON DELETE CASCADE;
 
 ALTER TABLE ONLY workspace_resource_metadata
     ADD CONSTRAINT workspace_resource_metadata_workspace_resource_id_fkey FOREIGN KEY (workspace_resource_id) REFERENCES workspace_resources(id) ON DELETE CASCADE;

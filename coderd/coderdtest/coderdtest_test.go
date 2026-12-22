@@ -9,6 +9,8 @@ import (
 	"go.uber.org/goleak"
 
 	"github.com/coder/coder/v2/coderd/coderdtest"
+	"github.com/coder/coder/v2/coderd/database"
+	"github.com/coder/coder/v2/coderd/database/dbauthz"
 	"github.com/coder/coder/v2/testutil"
 )
 
@@ -30,6 +32,18 @@ func TestNew(t *testing.T) {
 	coderdtest.AwaitWorkspaceAgents(t, client, workspace.ID)
 	_, _ = coderdtest.NewGoogleInstanceIdentity(t, "example", false, "coder")
 	_, _ = coderdtest.NewAWSInstanceIdentity(t, "an-instance")
+}
+
+func TestNewSkipsAIModelPricesByDefault(t *testing.T) {
+	t.Parallel()
+
+	_, db := coderdtest.NewWithDatabase(t, nil)
+	//nolint:gocritic // Inspect the price book as the AI Gateway.
+	prices, err := db.GetAIModelPrices(dbauthz.AsAIBridged(t.Context()), database.GetAIModelPricesParams{
+		Source: string(database.AIModelPriceSourceDefault),
+	})
+	require.NoError(t, err)
+	require.Zero(t, len(prices))
 }
 
 func TestRandomName(t *testing.T) {

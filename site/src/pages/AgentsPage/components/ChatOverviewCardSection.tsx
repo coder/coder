@@ -6,15 +6,20 @@ import {
 	ChevronDownIcon,
 	ChevronRightIcon,
 	GripVerticalIcon,
-	type LucideIcon,
 } from "lucide-react";
-import { useId, useState } from "react";
-import { Button, type ButtonProps } from "#/components/Button/Button";
+import { useId, useRef, useState } from "react";
+import { Button } from "#/components/Button/Button";
 import {
 	Collapsible,
 	CollapsibleContent,
 	CollapsibleTrigger,
 } from "#/components/Collapsible/Collapsible";
+import {
+	DropdownMenu,
+	DropdownMenuContent,
+	DropdownMenuItem,
+	DropdownMenuTrigger,
+} from "#/components/DropdownMenu/DropdownMenu";
 import type { OverviewSectionDragData } from "../utils/overviewSectionDrag";
 import {
 	type OverviewSectionId,
@@ -22,6 +27,9 @@ import {
 } from "../utils/overviewSections";
 
 type MoveSection = (from: number, to: number) => void;
+
+/** Rows a list section shows until its toggle shows all of them. */
+export const OVERVIEW_MAX_LIST_ROWS = 3;
 
 /** What every section of the card takes, whatever its rows are. */
 export type ChatOverviewCardSectionProps = React.PropsWithChildren<{
@@ -35,16 +43,20 @@ export type ChatOverviewCardSectionProps = React.PropsWithChildren<{
 	 * cannot change, which leaves the section without reorder controls.
 	 */
 	onMove: MoveSection | undefined;
+	/** The heading's text, in place of the section's name. */
+	title?: string;
 	/** Follows the section's name in its heading. */
 	detail?: string;
+	/** Controls for the section's rows, at the right of the heading. */
+	actions?: React.ReactNode;
 	collapsed: boolean;
 	onToggle: () => void;
 }>;
 
 /**
- * A named section whose heading shows and hides its rows. While the order can
- * change, controls beside the heading move the section to another place in
- * the card: the arrows by one place, and the handle by dragging.
+ * A named section whose heading shows and hides its rows. With `onMove`, a
+ * handle beside the heading reorders the section: dragging it moves the
+ * section anywhere, and its menu moves the section one place.
  */
 export const ChatOverviewCardSection: React.FC<
 	ChatOverviewCardSectionProps
@@ -73,12 +85,20 @@ const SortableSection: React.FC<SortableSectionProps> = ({
 		index,
 		data: { name } satisfies OverviewSectionDragData,
 	});
-	// Moving the section's element drops the focus, and React can only return
-	// it to an arrow that is still shown. So after a keyboard press the
-	// controls stay shown until the focus leaves them.
-	const [keepsControlsShown, setKeepsControlsShown] = useState(false);
-	const moveByArrow = (to: number, isKeyboardPress: boolean) => {
-		setKeepsControlsShown(isKeyboardPress);
+	const [isMenuOpen, setIsMenuOpen] = useState(false);
+	const [keepsHandleShownWhileMenuOpen, setKeepsHandleShownWhileMenuOpen] =
+		useState(false);
+	const changeMenuOpen = (open: boolean) => {
+		setIsMenuOpen(open);
+		if (open) {
+			setKeepsHandleShownWhileMenuOpen(true);
+		}
+	};
+	const wasMenuOpenAtPress = useRef(false);
+	const [keepsHandleShownAfterMove, setKeepsHandleShownAfterMove] =
+		useState(false);
+	const moveByMenu = (to: number) => {
+		setKeepsHandleShownAfterMove(true);
 		onMove(index, to);
 	};
 	return (
@@ -87,54 +107,77 @@ const SortableSection: React.FC<SortableSectionProps> = ({
 			sectionRef={ref}
 			isDragging={isDragging}
 			controls={
-				// Hidden controls leave the tab order. Hiding waits 150ms, so Tab
-				// can still reach them from the heading that showed them.
 				<div
 					className={cn(
 						"invisible flex shrink-0 items-center transition-[visibility] duration-150",
 						"group-hover/section:visible group-hover/section:transition-none",
 						"group-has-focus-visible/section:visible group-has-focus-visible/section:transition-none",
 						"[@media(hover:none)]:visible",
-						(isDragging || isDropping || keepsControlsShown) &&
+						(isDragging ||
+							isDropping ||
+							keepsHandleShownWhileMenuOpen ||
+							keepsHandleShownAfterMove) &&
 							"visible transition-none",
 					)}
 					onBlur={(event) => {
+						if (!event.currentTarget.contains(event.target)) {
+							return;
+						}
 						// Setting the state when it is already false still renders,
 						// which hides the handle before a drop returns the focus.
 						if (
-							keepsControlsShown &&
+							keepsHandleShownAfterMove &&
 							!event.currentTarget.contains(event.relatedTarget)
 						) {
-							setKeepsControlsShown(false);
+							setKeepsHandleShownAfterMove(false);
 						}
 					}}
 				>
-					{/* Hidden in a drag, when `index` is still the place it began. */}
-					<div className={cn("flex", isDragging && "invisible")}>
-						<MoveSectionButton
-							label={`Move ${name} up`}
-							icon={ArrowUpIcon}
-							isDisabled={index === 0}
-							onMove={(isKeyboardPress) =>
-								moveByArrow(index - 1, isKeyboardPress)
-							}
-						/>
-						<MoveSectionButton
-							label={`Move ${name} down`}
-							icon={ArrowDownIcon}
-							isDisabled={index === count - 1}
-							onMove={(isKeyboardPress) =>
-								moveByArrow(index + 1, isKeyboardPress)
-							}
-						/>
-					</div>
-					<SectionControl
-						ref={handleRef}
-						aria-label={`Reorder ${name}`}
-						className="cursor-grab"
-					>
-						<GripVerticalIcon aria-hidden />
-					</SectionControl>
+					<DropdownMenu open={isMenuOpen} onOpenChange={changeMenuOpen}>
+						<DropdownMenuTrigger asChild>
+							<Button
+								ref={handleRef}
+								variant="subtle"
+								size="icon"
+								aria-label={`Reorder ${name}`}
+								aria-roledescription="draggable menu button"
+								className="size-6 cursor-grab px-0"
+								onPointerDown={(event) => {
+									wasMenuOpenAtPress.current = isMenuOpen;
+									event.preventDefault();
+								}}
+								// A click count of 0 has no press before it, as from a screen
+								// reader. Space never clicks: dnd-kit cancels its keydown to
+								// pick up or drop a keyboard drag, so browsers skip the click.
+								onClick={(event) => {
+									if (event.detail === 0 || !wasMenuOpenAtPress.current) {
+										changeMenuOpen(true);
+									}
+								}}
+							>
+								<GripVerticalIcon aria-hidden />
+							</Button>
+						</DropdownMenuTrigger>
+						<DropdownMenuContent
+							align="end"
+							onCloseAutoFocus={() => setKeepsHandleShownWhileMenuOpen(false)}
+						>
+							<DropdownMenuItem
+								disabled={index === 0}
+								onSelect={() => moveByMenu(index - 1)}
+							>
+								<ArrowUpIcon aria-hidden />
+								Move up
+							</DropdownMenuItem>
+							<DropdownMenuItem
+								disabled={index === count - 1}
+								onSelect={() => moveByMenu(index + 1)}
+							>
+								<ArrowDownIcon aria-hidden />
+								Move down
+							</DropdownMenuItem>
+						</DropdownMenuContent>
+					</DropdownMenu>
 				</div>
 			}
 		/>
@@ -143,17 +186,25 @@ const SortableSection: React.FC<SortableSectionProps> = ({
 
 type SectionFrameProps = Pick<
 	ChatOverviewCardSectionProps,
-	"section" | "detail" | "collapsed" | "onToggle" | "children"
+	| "section"
+	| "title"
+	| "detail"
+	| "actions"
+	| "collapsed"
+	| "onToggle"
+	| "children"
 > & {
 	sectionRef?: React.RefCallback<HTMLElement>;
 	isDragging?: boolean;
-	/** Sits at the right of the heading. */
+	/** Sits at the right of the heading, after `actions`. */
 	controls?: React.ReactNode;
 };
 
 const SectionFrame: React.FC<SectionFrameProps> = ({
 	section,
+	title,
 	detail,
+	actions,
 	collapsed,
 	onToggle,
 	sectionRef,
@@ -179,12 +230,13 @@ const SectionFrame: React.FC<SectionFrameProps> = ({
 					<h3 id={headingId} className="m-0 flex min-w-0 flex-1">
 						<CollapsibleTrigger className="flex min-w-0 cursor-pointer items-center gap-1 rounded-md px-1.5 text-left text-xs font-medium leading-6 text-content-secondary hover:text-content-primary focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-content-link">
 							<span className="truncate">
-								{overviewSectionNames[section]}
+								{title ?? overviewSectionNames[section]}
 								{detail && ` · ${detail}`}
 							</span>
 							<ChevronIcon aria-hidden className="size-3.5 shrink-0" />
 						</CollapsibleTrigger>
 					</h3>
+					{actions}
 					{controls}
 				</div>
 				<CollapsibleContent className="flex flex-col">
@@ -195,40 +247,74 @@ const SectionFrame: React.FC<SectionFrameProps> = ({
 	);
 };
 
-type MoveSectionButtonProps = {
-	label: string;
-	icon: LucideIcon;
-	/** The section is already first, or last, so it cannot move this way. */
-	isDisabled: boolean;
-	onMove: (isKeyboardPress: boolean) => void;
+type OverviewListSectionProps<T> = Omit<
+	ChatOverviewCardSectionProps,
+	"children"
+> & {
+	items: readonly T[];
+	render: (item: T, index: number) => React.ReactNode;
 };
 
 /**
- * Moves the section one place without a drag. At the first or last place the
- * button is `aria-disabled` instead of `disabled`, so it keeps the focus after
- * it moves its section there.
+ * One cap applies across repositories so a busy repo cannot hide a higher
+ * priority row. The toggle stays rendered after expansion so it keeps focus.
  */
-const MoveSectionButton: React.FC<MoveSectionButtonProps> = ({
-	label,
-	icon: Icon,
-	isDisabled,
-	onMove,
-}) => (
-	<SectionControl
-		aria-label={label}
-		aria-disabled={isDisabled}
-		// A click that a key press sends has no click count.
-		onClick={isDisabled ? undefined : (event) => onMove(event.detail === 0)}
-	>
-		<Icon aria-hidden />
-	</SectionControl>
-);
+export const OverviewListSection = <T,>({
+	items,
+	render,
+	...sectionProps
+}: OverviewListSectionProps<T>) => {
+	const [showAll, setShowAll] = useState(false);
+	const hiddenCount = items.length - OVERVIEW_MAX_LIST_ROWS;
+	const visible = showAll ? items : items.slice(0, OVERVIEW_MAX_LIST_ROWS);
+	return (
+		<ChatOverviewCardSection {...sectionProps}>
+			{visible.map(render)}
+			{hiddenCount > 0 && (
+				<ChatOverviewCardRowsToggle
+					section={sectionProps.section}
+					hiddenCount={hiddenCount}
+					showAll={showAll}
+					onToggle={() => setShowAll(!showAll)}
+				/>
+			)}
+		</ChatOverviewCardSection>
+	);
+};
 
-const SectionControl: React.FC<ButtonProps> = ({ className, ...props }) => (
+const rowNames: Record<OverviewSectionId, string> = {
+	repositories: "repository",
+	pull_requests: "branch",
+	subagents: "subagent",
+	attachments: "attachment",
+};
+
+type ChatOverviewCardRowsToggleProps = {
+	section: OverviewSectionId;
+	hiddenCount: number;
+	showAll: boolean;
+	onToggle: () => void;
+};
+
+/**
+ * Shows and hides the rows past a section's cap. Hidden text adds the section
+ * to its name.
+ */
+export const ChatOverviewCardRowsToggle: React.FC<
+	ChatOverviewCardRowsToggleProps
+> = ({ section, hiddenCount, showAll, onToggle }) => (
 	<Button
-		variant="subtle"
-		size="icon"
-		className={cn("size-6 px-0", className)}
-		{...props}
-	/>
+		variant="outline"
+		size="sm"
+		aria-expanded={showAll}
+		onClick={onToggle}
+		className="mx-1.5 mt-1"
+	>
+		{showAll ? "Show fewer" : `Show ${hiddenCount} more`}{" "}
+		<span className="sr-only">
+			{hiddenCount === 1 && !showAll
+				? rowNames[section]
+				: overviewSectionNames[section].toLowerCase()}
+		</span>
+	</Button>
 );

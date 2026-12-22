@@ -20,6 +20,7 @@ import {
 	TableHead,
 	TableHeader,
 	TableRow,
+	TableRowLink,
 } from "#/components/Table/Table";
 import { TableEmpty } from "#/components/TableEmpty/TableEmpty";
 import { TableLoader } from "#/components/TableLoader/TableLoader";
@@ -223,8 +224,9 @@ type OAuth2AppRowProps = {
 
 const OAuth2AppRow: React.FC<OAuth2AppRowProps> = ({ app }) => {
 	const navigate = useNavigate();
+	const appPath = `/deployment/oauth2-provider/apps/${app.id}`;
 	const clickableProps = useClickableTableRow({
-		onClick: () => navigate(`/deployment/oauth2-provider/apps/${app.id}`),
+		onClick: () => navigate(appPath),
 	});
 
 	return (
@@ -239,7 +241,7 @@ const OAuth2AppRow: React.FC<OAuth2AppRowProps> = ({ app }) => {
 							fallback={app.name}
 						/>
 					}
-					title={app.name}
+					title={<TableRowLink to={appPath}>{app.name}</TableRowLink>}
 				/>
 			</TableCell>
 			<TableCell className="min-w-0">

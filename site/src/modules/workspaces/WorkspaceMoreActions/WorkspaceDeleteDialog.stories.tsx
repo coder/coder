@@ -1,6 +1,12 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, fn, userEvent, within } from "storybook/test";
-import { MockFailedWorkspace, MockWorkspace } from "#/testHelpers/entities";
+import {
+	MockFailedWorkspace,
+	MockUserMember,
+	MockUserOwner,
+	MockWorkspace,
+} from "#/testHelpers/entities";
+import { withAuthProvider } from "#/testHelpers/storybook";
 import { daysAgo } from "#/utils/time";
 import { WorkspaceDeleteDialog } from "./WorkspaceDeleteDialog";
 
@@ -20,6 +26,10 @@ const meta: Meta<typeof WorkspaceDeleteDialog> = {
 		onCancel: fn(),
 		onConfirm: fn(),
 	},
+	parameters: {
+		user: MockUserOwner,
+	},
+	decorators: [withAuthProvider],
 };
 
 export default meta;
@@ -68,6 +78,12 @@ export const UnhealthyAdminView: Story = {
 		await userEvent.type(confirm, MockFailedWorkspace.name);
 		await userEvent.click(body.getByRole("button", { name: "Delete" }));
 		await expect(args.onConfirm).toHaveBeenCalledWith(true);
+	},
+};
+
+export const OtherUsersWorkspace: Story = {
+	parameters: {
+		user: MockUserMember,
 	},
 };
 

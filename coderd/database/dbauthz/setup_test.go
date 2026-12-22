@@ -22,13 +22,13 @@ import (
 	"golang.org/x/xerrors"
 
 	"cdr.dev/slog/v3"
-	"github.com/coder/coder/v2/coderd/coderdtest"
 	"github.com/coder/coder/v2/coderd/database"
 	"github.com/coder/coder/v2/coderd/database/dbauthz"
 	"github.com/coder/coder/v2/coderd/database/dbmock"
 	"github.com/coder/coder/v2/coderd/database/dbtestutil"
 	"github.com/coder/coder/v2/coderd/rbac"
 	"github.com/coder/coder/v2/coderd/rbac/policy"
+	"github.com/coder/coder/v2/coderd/rbac/rbactest"
 	"github.com/coder/coder/v2/coderd/rbac/regosql"
 	"github.com/coder/coder/v2/coderd/rbac/rolestore"
 	"github.com/coder/coder/v2/coderd/util/slice"
@@ -44,6 +44,8 @@ var skipMethods = map[string]string{
 	"AcquireLock":               "Not relevant",
 	"TryAcquireLock":            "Not relevant",
 	"SetTransactionLockTimeout": "Not relevant",
+	"SetTransactionIdleTimeout": "Not relevant",
+	"SetQuotaCommitTimeouts":    "Not relevant",
 }
 
 // TestMethodTestSuite runs MethodTestSuite.
@@ -73,7 +75,7 @@ func (s *MethodTestSuite) SetupSuite() {
 	mockStore := dbmock.NewMockStore(ctrl)
 	// We intentionally set no expectations apart from this.
 	mockStore.EXPECT().Wrappers().Return([]string{}).AnyTimes()
-	az := dbauthz.New(mockStore, nil, slog.Make(), coderdtest.AccessControlStorePointer())
+	az := dbauthz.New(mockStore, nil, slog.Make(), rbactest.AccessControlStorePointer())
 	// Take the underlying type of the interface.
 	azt := reflect.TypeOf(az)
 	require.Greater(s.T(), azt.NumMethod(), 0, "no methods found on querier")
@@ -199,11 +201,11 @@ func (s *MethodTestSuite) SubtestWithDB(db database.Store, testCaseF func(db dat
 		}
 		s.methodAccounting[methodName]++
 
-		fakeAuthorizer := &coderdtest.FakeAuthorizer{}
-		rec := &coderdtest.RecordingAuthorizer{
+		fakeAuthorizer := &rbactest.FakeAuthorizer{}
+		rec := &rbactest.RecordingAuthorizer{
 			Wrapped: fakeAuthorizer,
 		}
-		az := dbauthz.New(db, rec, slog.Make(), coderdtest.AccessControlStorePointer())
+		az := dbauthz.New(db, rec, slog.Make(), rbactest.AccessControlStorePointer())
 		actor := rbac.Subject{
 			ID:     testActorID.String(),
 			Roles:  rbac.RoleIdentifiers{rbac.RoleOwner()},
@@ -314,10 +316,10 @@ func (s *MethodTestSuite) SubtestWithDB(db database.Store, testCaseF func(db dat
 				}
 			}
 
-			var pairs []coderdtest.ActionObjectPair
+			var pairs []rbactest.ActionObjectPair
 			for _, assrt := range testCase.assertions {
 				for _, action := range assrt.Actions {
-					pairs = append(pairs, coderdtest.ActionObjectPair{
+					pairs = append(pairs, rbactest.ActionObjectPair{
 						Action: action,
 						Object: assrt.Object,
 					})
@@ -344,7 +346,7 @@ func (s *MethodTestSuite) NoActorErrorTest(callMethod func(ctx context.Context) 
 
 // NotAuthorizedErrorTest runs the given method with an authorizer that will fail authz.
 // Asserts that the error returned is a NotAuthorizedError.
-func (s *MethodTestSuite) NotAuthorizedErrorTest(ctx context.Context, az *coderdtest.FakeAuthorizer, testCase expects, callMethod func(ctx context.Context) ([]reflect.Value, error)) {
+func (s *MethodTestSuite) NotAuthorizedErrorTest(ctx context.Context, az *rbactest.FakeAuthorizer, testCase expects, callMethod func(ctx context.Context) ([]reflect.Value, error)) {
 	s.Run("NotAuthorized", func() {
 		az.AlwaysReturn(rbac.ForbiddenWithInternal(xerrors.New("Always fail authz"), rbac.Subject{}, "", rbac.Object{}, nil))
 		// Override the SQL filter to always fail.

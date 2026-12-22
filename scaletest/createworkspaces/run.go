@@ -49,8 +49,8 @@ func (r *Runner) Run(ctx context.Context, id string, logs io.Writer) error {
 
 	logs = loadtestutil.NewSyncWriter(logs)
 	logger := slog.Make(sloghuman.Sink(logs)).Leveled(slog.LevelDebug)
+	r.client.SetLogBodies(false)
 	r.client.SetLogger(logger)
-	r.client.SetLogBodies(true)
 
 	var (
 		client = r.client
@@ -61,7 +61,7 @@ func (r *Runner) Run(ctx context.Context, id string, logs io.Writer) error {
 		_, _ = fmt.Fprintln(logs, "Using existing user session token:")
 		user, err = client.User(ctx, "me")
 		if err != nil {
-			return xerrors.Errorf("generate random password for user: %w", err)
+			return xerrors.Errorf("get existing user: %w", err)
 		}
 	} else {
 		createUserConfig := createusers.Config{

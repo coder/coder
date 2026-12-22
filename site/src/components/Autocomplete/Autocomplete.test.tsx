@@ -1,8 +1,12 @@
+import { composeStories } from "@storybook/react-vite";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createRef, useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { Autocomplete } from "./Autocomplete";
+import * as stories from "./Autocomplete.stories";
+
+const { SearchAndFilter } = composeStories(stories);
 
 const options = [
 	{ id: "apple", name: "Apple" },
@@ -105,6 +109,90 @@ describe("Autocomplete", () => {
 			screen.getByRole("button", { name: /^Search for user or group/ }),
 		);
 		expect(status).toHaveTextContent("Loading");
+	});
+
+	it("selects a different option and closes the popup", async () => {
+		const user = userEvent.setup();
+		const onChange = vi.fn();
+		render(
+			<Autocomplete
+				value={options[0]}
+				onChange={onChange}
+				options={options}
+				getOptionValue={(option) => option.id}
+				getOptionLabel={(option) => option.name}
+				placeholder="Select a fruit"
+			/>,
+		);
+
+		const trigger = screen.getByRole("button", { name: "Apple" });
+		await user.click(trigger);
+		await user.click(await screen.findByRole("option", { name: "Mango" }));
+
+		expect(onChange).toHaveBeenCalledWith(options[1]);
+		expect(trigger).toHaveAttribute("aria-expanded", "false");
+	});
+
+	it("selects a popup match by label with Enter and returns focus to the trigger", async () => {
+		const user = userEvent.setup();
+		render(<SearchAndFilter />);
+
+		await user.click(screen.getByRole("button", { name: "Select a fruit" }));
+		const searchInput = await screen.findByRole("combobox", {
+			name: "Select a fruit",
+		});
+		await user.type(searchInput, "ban{Enter}");
+
+		expect(await screen.findByRole("button", { name: "Banana" })).toHaveFocus();
+	});
+
+	it("keeps focus after inline keyboard selection, closes on Escape and handles Enter without matches", async () => {
+		const user = userEvent.setup();
+		const onEnterEmpty = vi.fn();
+		const onChange = vi.fn();
+		const banana = { id: "banana", name: "Banana" };
+		const InlineAutocomplete = () => {
+			const [inputValue, setInputValue] = useState("");
+			const filtered = [...options, banana].filter((fruit) =>
+				fruit.name.toLowerCase().includes(inputValue.toLowerCase()),
+			);
+			return (
+				<Autocomplete
+					value={null}
+					onChange={onChange}
+					options={filtered}
+					getOptionValue={(option) => option.id}
+					getOptionLabel={(option) => option.name}
+					placeholder="Search fruits"
+					inputValue={inputValue}
+					onInputChange={setInputValue}
+					onEnterEmpty={onEnterEmpty}
+					inlineSearch
+					clearable={false}
+				/>
+			);
+		};
+		render(<InlineAutocomplete />);
+
+		const input = screen.getByRole("combobox");
+		await user.type(input, "an");
+		expect(input).toHaveAttribute("aria-expanded", "true");
+		await user.keyboard("{ArrowDown}{ArrowUp}{ArrowDown}{Enter}");
+		expect(onChange).toHaveBeenCalledWith(banana);
+		expect(input).toHaveFocus();
+
+		await user.click(input);
+		expect(input).toHaveAttribute("aria-expanded", "true");
+		await user.keyboard("{Escape}");
+		expect(input).toHaveAttribute("aria-expanded", "false");
+
+		await user.click(input);
+		await user.clear(input);
+		await user.keyboard("dragonfruit");
+		expect(input).toHaveAttribute("aria-expanded", "false");
+
+		await user.keyboard("{Enter}");
+		expect(onEnterEmpty).toHaveBeenCalledTimes(1);
 	});
 });
 

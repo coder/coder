@@ -218,6 +218,41 @@ func (api *API) workspaces(rw http.ResponseWriter, r *http.Request) {
 	// We need the technical row to present the correct count on every page.
 	filter.WithSummary = true
 
+	// The outdated: filter makes the query compare each workspace's
+	// latest build with its template's active version without
+	// checking template:read. Build a template filter to restrict the
+	// search, so the query only matches on templates the requester is
+	// authorized to read. Converting the workspaces below also uses
+	// the templates fetched here instead of fetching them again.
+	var readableTemplates []database.Template
+	if filter.UsingActive.Valid {
+		var err error
+		readableTemplates, err = api.Database.GetTemplatesWithFilter(ctx, database.GetTemplatesWithFilterParams{
+			OrganizationID: filter.OrganizationID,
+			IDs:            filter.TemplateIDs,
+		})
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			httpapi.Write(ctx, rw, http.StatusInternalServerError, codersdk.Response{
+				Message: "Internal error fetching templates.",
+				Detail:  err.Error(),
+			})
+			return
+		}
+		// An empty filter.TemplateIDs means no template filter, so the query
+		// would match on templates the requester is not authorized to read.
+		if len(readableTemplates) == 0 {
+			httpapi.Write(ctx, rw, http.StatusOK, codersdk.WorkspacesResponse{
+				Workspaces: []codersdk.Workspace{},
+				Count:      0,
+			})
+			return
+		}
+		filter.TemplateIDs = make([]uuid.UUID, 0, len(readableTemplates))
+		for _, template := range readableTemplates {
+			filter.TemplateIDs = append(filter.TemplateIDs, template.ID)
+		}
+	}
+
 	// GetWorkspaces authorizes the query itself, so we don't prepare a SQL
 	// filter here.
 	workspaceRows, err := api.Database.GetWorkspaces(ctx, filter)
@@ -263,13 +298,20 @@ func (api *API) workspaces(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	data, err := api.workspaceData(ctx, workspaces, wsrelated.All())
+	relatedCfg := wsrelated.All()
+	if filter.UsingActive.Valid {
+		relatedCfg.Template = false
+	}
+	data, err := api.workspaceData(ctx, workspaces, relatedCfg)
 	if err != nil {
 		httpapi.Write(ctx, rw, http.StatusInternalServerError, codersdk.Response{
 			Message: "Internal error fetching workspace resources.",
 			Detail:  err.Error(),
 		})
 		return
+	}
+	if filter.UsingActive.Valid {
+		data.templates = readableTemplates
 	}
 
 	wss, err := convertWorkspaces(
@@ -676,6 +718,28 @@ func createWorkspace(
 		})
 	}
 
+	// A workspace created without a schedule gets the owner's default.
+	if req.AutostartSchedule == nil && req.TTLMillis == nil {
+		// The default belongs to the owner, and an org admin creating the
+		// workspace for them cannot read it.
+		//nolint:gocritic // Reads only the owner's schedule setting.
+		sched, err := getDefaultWorkspaceSchedule(dbauthz.AsSystemRestricted(ctx), api.Database, owner.ID)
+		if err != nil {
+			return codersdk.Workspace{}, httperror.NewResponseError(http.StatusInternalServerError, codersdk.Response{
+				Message: "Internal error fetching default workspace schedule.",
+				Detail:  err.Error(),
+			})
+		}
+		ws := database.WorkspaceTable{AutostartSchedule: dbAutostartSchedule, NextStartAt: nextStartAt, TTL: dbTTL}
+		if err := withDefaultSchedule(dbtime.Now(), sched, templateSchedule, &ws); err != nil {
+			return codersdk.Workspace{}, httperror.NewResponseError(http.StatusInternalServerError, codersdk.Response{
+				Message: "Internal error applying default workspace schedule.",
+				Detail:  err.Error(),
+			})
+		}
+		dbAutostartSchedule, nextStartAt, dbTTL = ws.AutostartSchedule, ws.NextStartAt, ws.TTL
+	}
+
 	// back-compatibility: default to "never" if not included.
 	dbAU := database.AutomaticUpdatesNever
 	if req.AutomaticUpdates != "" {
@@ -717,6 +781,10 @@ func createWorkspace(
 		provisionerDaemons []database.GetEligibleProvisionerDaemonsByProvisionerJobIDsRow
 	)
 
+	// Claiming a prebuild and inserting the claim's build must stay in this one
+	// transaction. Workspace quota counts the latest build of each workspace,
+	// so an owner change committed on its own would move the prebuild's cost
+	// to the new owner without a quota commit. TestClaimPrebuild checks this.
 	err = api.Database.InTx(func(db database.Store) error {
 		var (
 			prebuildsClaimer = *api.PrebuildsClaimer.Load()
@@ -1400,17 +1468,13 @@ func (api *API) putWorkspaceAutostart(rw http.ResponseWriter, r *http.Request) {
 	// Use injected Clock to allow time mocking in tests
 	now := api.Clock.Now()
 
-	nextStartAt := sql.NullTime{}
-	if dbSched.Valid {
-		next, err := schedule.NextAllowedAutostart(now, dbSched.String, templateSchedule)
-		if err != nil {
-			httpapi.Write(ctx, rw, http.StatusInternalServerError, codersdk.Response{
-				Message: "Internal error calculating workspace autostart schedule.",
-				Detail:  err.Error(),
-			})
-			return
-		}
-		nextStartAt = sql.NullTime{Valid: true, Time: dbtime.Time(next.UTC())}
+	nextStartAt, err := nextWorkspaceStartAt(now, dbSched, templateSchedule)
+	if err != nil {
+		httpapi.Write(ctx, rw, http.StatusInternalServerError, codersdk.Response{
+			Message: "Internal error calculating workspace autostart schedule.",
+			Detail:  err.Error(),
+		})
+		return
 	}
 
 	err = api.Database.UpdateWorkspaceAutostart(ctx, database.UpdateWorkspaceAutostartParams{
@@ -1451,6 +1515,7 @@ func (api *API) putWorkspaceTTL(rw http.ResponseWriter, r *http.Request) {
 	var (
 		ctx               = r.Context()
 		workspace         = httpmw.WorkspaceParam(r)
+		apiKey            = httpmw.APIKey(r)
 		auditor           = api.Auditor.Load()
 		aReq, commitAudit = audit.InitRequest[database.WorkspaceTable](rw, &audit.RequestParams{
 			Audit:          *auditor,
@@ -1532,9 +1597,11 @@ func (api *API) putWorkspaceTTL(rw http.ResponseWriter, r *http.Request) {
 					//
 					// Refer to the comments on schedule.CalculateAutostop for
 					// more information.
-					Deadline:    build.MaxDeadline,
-					MaxDeadline: build.MaxDeadline,
-					UpdatedAt:   dbtime.Time(now),
+					Deadline:          build.MaxDeadline,
+					MaxDeadline:       build.MaxDeadline,
+					UpdatedAt:         dbtime.Time(now),
+					DeadlineReason:    database.WorkspaceBuildDeadlineReasonAutostopDisabled,
+					DeadlineChangedBy: uuid.NullUUID{UUID: apiKey.UserID, Valid: true},
 				}); err != nil {
 					return xerrors.Errorf("update workspace build deadline: %w", err)
 				}
@@ -1752,6 +1819,7 @@ func (api *API) putWorkspaceDormant(rw http.ResponseWriter, r *http.Request) {
 func (api *API) putExtendWorkspace(rw http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	workspace := httpmw.WorkspaceParam(r)
+	apiKey := httpmw.APIKey(r)
 
 	var req codersdk.PutExtendWorkspaceRequest
 	if !httpapi.Read(ctx, rw, r, &req) {
@@ -1824,10 +1892,12 @@ func (api *API) putExtendWorkspace(rw http.ResponseWriter, r *http.Request) {
 		}
 
 		if err := s.UpdateWorkspaceBuildDeadlineByID(ctx, database.UpdateWorkspaceBuildDeadlineByIDParams{
-			ID:          build.ID,
-			UpdatedAt:   dbtime.Time(now),
-			Deadline:    newDeadline,
-			MaxDeadline: build.MaxDeadline,
+			ID:                build.ID,
+			UpdatedAt:         dbtime.Time(now),
+			Deadline:          newDeadline,
+			MaxDeadline:       build.MaxDeadline,
+			DeadlineReason:    database.WorkspaceBuildDeadlineReasonUserChanged,
+			DeadlineChangedBy: uuid.NullUUID{UUID: apiKey.UserID, Valid: true},
 		}); err != nil {
 			code = http.StatusInternalServerError
 			resp.Message = "Failed to extend workspace deadline."
@@ -2661,6 +2731,16 @@ func (api *API) patchWorkspaceACL(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	var validErrs []codersdk.ValidationError
+	req.UserRoles, req.GroupRoles, validErrs = acl.ValidateUpdate(ctx, api.Database, WorkspaceACLUpdateValidator(req))
+	if len(validErrs) > 0 {
+		httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{
+			Message:     "Invalid request to update workspace ACL",
+			Validations: validErrs,
+		})
+		return
+	}
+
 	apiKey := httpmw.APIKey(r)
 	if _, ok := req.UserRoles[apiKey.UserID.String()]; ok {
 		// Block changing your own sharing role unless you can share any
@@ -2675,15 +2755,6 @@ func (api *API) patchWorkspaceACL(rw http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	validErrs := acl.Validate(ctx, api.Database, WorkspaceACLUpdateValidator(req))
-	if len(validErrs) > 0 {
-		httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{
-			Message:     "Invalid request to update workspace ACL",
-			Validations: validErrs,
-		})
-		return
-	}
-
 	err := api.Database.InTx(func(tx database.Store) error {
 		var err error
 		workspace, err = tx.GetWorkspaceByID(ctx, workspace.ID)
@@ -2691,24 +2762,14 @@ func (api *API) patchWorkspaceACL(rw http.ResponseWriter, r *http.Request) {
 			return xerrors.Errorf("get template by ID: %w", err)
 		}
 
-		for id, role := range req.UserRoles {
-			if role == codersdk.WorkspaceRoleDeleted {
-				delete(workspace.UserACL, id)
-				continue
-			}
-			workspace.UserACL[id] = database.WorkspaceACLEntry{
-				Permissions: db2sdk.WorkspaceRoleActions(role),
-			}
+		entry := func(role codersdk.WorkspaceRole) database.WorkspaceACLEntry {
+			return database.WorkspaceACLEntry{Permissions: db2sdk.WorkspaceRoleActions(role)}
 		}
-
-		for id, role := range req.GroupRoles {
-			if role == codersdk.WorkspaceRoleDeleted {
-				delete(workspace.GroupACL, id)
-				continue
-			}
-			workspace.GroupACL[id] = database.WorkspaceACLEntry{
-				Permissions: db2sdk.WorkspaceRoleActions(role),
-			}
+		if err := acl.ApplyRoles(workspace.UserACL, req.UserRoles, entry); err != nil {
+			return xerrors.Errorf("apply user roles: %w", err)
+		}
+		if err := acl.ApplyRoles(workspace.GroupACL, req.GroupRoles, entry); err != nil {
+			return xerrors.Errorf("apply group roles: %w", err)
 		}
 
 		err = tx.UpdateWorkspaceACLByID(ctx, database.UpdateWorkspaceACLByIDParams{
@@ -2928,10 +2989,11 @@ var errWorkspaceBuildNotFound = xerrors.New("workspace build not found")
 
 // singleWorkspaceData loads related data for one workspace. Unlike the batch
 // workspaceData, which omits templates the actor cannot read so list endpoints
-// can skip them, it returns errWorkspaceTemplateUnauthorized when the template
-// was requested but is absent, and errWorkspaceBuildNotFound when the latest
-// build was requested but is absent. Callers map those errors to the response
-// their endpoint requires (403, 404, or an SSE error).
+// can return those workspaces without template data, it returns
+// errWorkspaceTemplateUnauthorized when the template was requested but is
+// absent, and errWorkspaceBuildNotFound when the latest build was requested but
+// is absent. Callers map those errors to the response their endpoint requires
+// (403, 404, or an SSE error).
 func (api *API) singleWorkspaceData(ctx context.Context, workspace database.Workspace, cfg wsrelated.Config) (workspaceData, error) {
 	data, err := api.workspaceData(ctx, []database.Workspace{workspace}, cfg)
 	if err != nil {
@@ -3008,19 +3070,19 @@ func convertWorkspaces(
 
 	apiWorkspaces := make([]codersdk.Workspace, 0, len(workspaces))
 	for _, workspace := range workspaces {
-		// If any data is missing from the workspace, just skip returning
-		// this workspace. This is not ideal, but the user cannot read
-		// all the workspace's data, so do not show them.
-		// Ideally we could just return some sort of "unknown" for the missing
-		// fields?
+		// Every workspace has a build, and builds are loaded as the system,
+		// so a missing build means inconsistent data, not a permission
+		// problem. Since the latest build is a core part of the workspace,
+		// degrade by skipping the workspace.
 		build, exists := buildByWorkspaceID[workspace.ID]
 		if !exists {
 			continue
 		}
-		template, exists := templateByID[workspace.TemplateID]
-		if !exists {
-			continue
-		}
+		// The template is absent when the requester can't read it or
+		// it is deleted. Return the workspace anyway so the response
+		// matches the count from GetWorkspaces; convertWorkspace
+		// reports the missing template through TemplateLoaded.
+		template := templateByID[workspace.TemplateID]
 		appStatus := appStatusesByWorkspaceID[workspace.ID]
 
 		w, err := convertWorkspace(
@@ -3091,11 +3153,20 @@ func convertWorkspace(
 		}
 	}
 
-	ttlMillis := convertWorkspaceTTLMillis(workspace.TTL)
-	// If the template doesn't allow a workspace-configured value, then report the
-	// template value instead.
-	if !template.AllowUserAutostop {
-		ttlMillis = convertWorkspaceTTLMillis(sql.NullInt64{Valid: true, Int64: template.DefaultTTL})
+	// Not loaded means not requested, the requester can't read it, or it is
+	// deleted. Template-derived values must not be computed from it.
+	templateLoaded := template.ID != uuid.Nil
+
+	// Without the template the effective TTL is unknown, and the stored TTL
+	// may be a copy of the template's default, so leave it unset.
+	var ttlMillis *int64
+	if templateLoaded {
+		ttlMillis = convertWorkspaceTTLMillis(workspace.TTL)
+		// If the template doesn't allow a workspace-configured value, then report the
+		// template value instead.
+		if !template.AllowUserAutostop {
+			ttlMillis = convertWorkspaceTTLMillis(sql.NullInt64{Valid: true, Int64: template.DefaultTTL})
+		}
 	}
 
 	// Only show favorite status if you own the workspace.
@@ -3125,7 +3196,8 @@ func convertWorkspace(
 		TemplateActiveVersionID:              template.ActiveVersionID,
 		TemplateRequireActiveVersion:         template.RequireActiveVersion,
 		TemplateUseClassicParameterFlow:      template.UseClassicParameterFlow,
-		Outdated:                             workspaceBuild.TemplateVersionID.String() != template.ActiveVersionID.String(),
+		TemplateLoaded:                       templateLoaded,
+		Outdated:                             templateLoaded && workspaceBuild.TemplateVersionID.String() != template.ActiveVersionID.String(),
 		Name:                                 workspace.Name,
 		AutostartSchedule:                    autostartSchedule,
 		TTLMillis:                            ttlMillis,

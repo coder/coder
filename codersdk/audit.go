@@ -39,6 +39,7 @@ const (
 	ResourceTypeIdpSyncSettingsOrganization ResourceType = "idp_sync_settings_organization"
 	ResourceTypeIdpSyncSettingsGroup        ResourceType = "idp_sync_settings_group"
 	ResourceTypeIdpSyncSettingsRole         ResourceType = "idp_sync_settings_role"
+	ResourceTypeWorkspaceAgentPortShare     ResourceType = "workspace_agent_port_share"
 	// Deprecated: Workspace Agent connections are now included in the
 	// connection log.
 	ResourceTypeWorkspaceAgent ResourceType = "workspace_agent"
@@ -73,6 +74,7 @@ const (
 	ResourceTypeExperimentRule                ResourceType = "experiment_rule"
 	ResourceTypeChatOrganizationModelOverride ResourceType = "chat_organization_model_override"
 	ResourceTypeChatUserModelOverride         ResourceType = "chat_user_model_override"
+	ResourceTypeAIModel                       ResourceType = "ai_model"
 )
 
 func (r ResourceType) FriendlyString() string {
@@ -89,6 +91,8 @@ func (r ResourceType) FriendlyString() string {
 		// workspace builds have a unique friendly string
 		// see coderd/audit.go:298 for explanation
 		return "workspace"
+	case ResourceTypeWorkspaceAgentPortShare:
+		return "workspace port share"
 	case ResourceTypeGitSSHKey:
 		return "git ssh key"
 	case ResourceTypeAPIKey:
@@ -179,6 +183,8 @@ func (r ResourceType) FriendlyString() string {
 		return "chat project skill"
 	case ResourceTypeExperimentRule:
 		return "experiment rule"
+	case ResourceTypeAIModel:
+		return "AI model"
 	default:
 		return "unknown"
 	}
@@ -192,6 +198,7 @@ const (
 	AuditActionDelete               AuditAction = "delete"
 	AuditActionStart                AuditAction = "start"
 	AuditActionStop                 AuditAction = "stop"
+	AuditActionCancel               AuditAction = "cancel"
 	AuditActionLogin                AuditAction = "login"
 	AuditActionLogout               AuditAction = "logout"
 	AuditActionRegister             AuditAction = "register"
@@ -221,6 +228,8 @@ func (a AuditAction) Friendly() string {
 		return "started"
 	case AuditActionStop:
 		return "stopped"
+	case AuditActionCancel:
+		return "canceled"
 	case AuditActionLogin:
 		return "logged in"
 	case AuditActionLogout:

@@ -41,7 +41,9 @@ concurrency:
 jobs:
   build:
     if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/release/')
-    runs-on: ${{ github.repository_owner == 'coder' && 'depot-ubuntu-22.04-8' || 'ubuntu-22.04' }}
+    # Compile rcodesign and cross-compile the embedded CLIs from scratch;
+    # signing jobs cannot reuse caches writable by pull requests.
+    runs-on: ${{ github.repository_owner == 'coder' && 'depot-ubuntu-22.04-32' || 'ubuntu-22.04' }}
     # Gates access to the signing secrets and identities. Both GCP signing
     # service accounts only trust this environment and `release`.
     environment: ci-signing
@@ -66,7 +68,9 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          # version.sh needs tags and history, but not historical file contents.
           fetch-depth: 0
+          filter: blob:none
           persist-credentials: false
 
       - name: GHCR Login
@@ -110,14 +114,13 @@ jobs:
           ev-signing-cert: ${{ secrets.EV_SIGNING_CERT }}
           release-signer-workload-identity-provider: ${{ secrets.GPG_KMS_WORKLOAD_ID_PROVIDER }}
           release-signer-service-account: ${{ secrets.GPG_KMS_SERVICE_ACCOUNT }}
-          gpg-release-key: ${{ secrets.GPG_RELEASE_KEY_BASE64 }}
           gpg-kms-key: ${{ secrets.GPG_KMS_KEY }}
           ac-certificate-pem: ${{ secrets.AC_CERTIFICATE_PEM }}
           ac-kms-key-ring: ${{ secrets.AC_KMS_KEY_RING }}
           ac-kms-key: ${{ secrets.AC_KMS_KEY }}
 
       # The KMS key's OpenPGP form can only be made by CI. Publish it from main
-      # builds so its fingerprint can be checked and added to release.key.
+      # builds so it can be compared with the KMS key in release.key.
       - name: Print GPG KMS public key
         if: github.ref == 'refs/heads/main'
         run: |
@@ -180,16 +183,34 @@ jobs:
           tag="${version//+/-}"
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
 
-          # build images for each architecture
-          # note: omitting the -j argument to avoid race conditions when pushing
+          # Build serially: each platform pulls into the same local base tag.
           make build/coder_"$version"_linux_{amd64,arm64,armv7}.tag
 
-          refs=()
-          for arch in amd64 arm64 armv7; do
+          # Each push has its own tag and response. Wait for all of them before
+          # assembling the index in a deterministic order, not completion order.
+          arches=(amd64 arm64 armv7)
+          results="$(mktemp -d)"
+          declare -A pids
+          for arch in "${arches[@]}"; do
             image_tag="$(cat "build/coder_${version}_linux_${arch}.tag")"
-            push_output="$(docker push "$image_tag")"
-            echo "$push_output"
-            digest="$(sed -nE 's/^.*: digest: (sha256:[0-9a-f]{64}) size: [0-9]+$/\1/p' <<<"$push_output" | tail -n1)"
+            docker push "$image_tag" > "$results/$arch" &
+            pids[$arch]=$!
+          done
+          failed=0
+          for arch in "${arches[@]}"; do
+            if ! wait "${pids[$arch]}"; then
+              echo "::error::docker push failed for ${arch}"
+              failed=1
+            fi
+            cat "$results/$arch"
+          done
+          if (( failed )); then
+            exit 1
+          fi
+
+          refs=()
+          for arch in "${arches[@]}"; do
+            digest="$(sed -nE 's/^.*: digest: (sha256:[0-9a-f]{64}) size: [0-9]+$/\1/p' "$results/$arch" | tail -n1)"
             if [[ -z "$digest" ]]; then
               echo "::error::docker push printed no digest for ${image_tag}"
               exit 1
@@ -348,12 +369,14 @@ jobs:
         if: github.ref == 'refs/heads/main' && steps.attest_binaries.outcome == 'failure'
         run: echo "::warning::GitHub attestation for binaries failed"
 
+      # These archives and Debian packages are already compressed.
       - name: Upload build artifact (coder-linux-amd64.tar.gz)
         if: github.ref == 'refs/heads/main'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: coder-linux-amd64.tar.gz
           path: ./build/*_linux_amd64.tar.gz
+          compression-level: 0
           retention-days: 7
 
       - name: Upload build artifact (coder-linux-amd64.deb)
@@ -362,6 +385,7 @@ jobs:
         with:
           name: coder-linux-amd64.deb
           path: ./build/*_linux_amd64.deb
+          compression-level: 0
           retention-days: 7
 
       - name: Upload build artifact (coder-linux-arm64.tar.gz)
@@ -370,6 +394,7 @@ jobs:
         with:
           name: coder-linux-arm64.tar.gz
           path: ./build/*_linux_arm64.tar.gz
+          compression-level: 0
           retention-days: 7
 
       - name: Upload build artifact (coder-linux-arm64.deb)
@@ -378,6 +403,7 @@ jobs:
         with:
           name: coder-linux-arm64.deb
           path: ./build/*_linux_arm64.deb
+          compression-level: 0
           retention-days: 7
 
       - name: Upload build artifact (coder-linux-armv7.tar.gz)
@@ -386,6 +412,7 @@ jobs:
         with:
           name: coder-linux-armv7.tar.gz
           path: ./build/*_linux_armv7.tar.gz
+          compression-level: 0
           retention-days: 7
 
       - name: Upload build artifact (coder-linux-armv7.deb)
@@ -394,6 +421,7 @@ jobs:
         with:
           name: coder-linux-armv7.deb
           path: ./build/*_linux_armv7.deb
+          compression-level: 0
           retention-days: 7
 
       - name: Upload build artifact (coder-windows-amd64.zip)
@@ -402,6 +430,7 @@ jobs:
         with:
           name: coder-windows-amd64.zip
           path: ./build/*_windows_amd64.zip
+          compression-level: 0
           retention-days: 7
 
 

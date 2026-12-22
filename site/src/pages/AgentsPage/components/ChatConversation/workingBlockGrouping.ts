@@ -1,6 +1,7 @@
 import type * as TypesGen from "#/api/typesGenerated";
+import { CONTEXT_BOUNDARY_TOOLS } from "./chatHelpers";
 import {
-	getMessageFileAttachments,
+	getMessageAttachments,
 	getVisibleContent,
 	type MessageAttachment,
 } from "./messageHelpers";
@@ -26,6 +27,13 @@ export type RowSlice = {
 	 */
 	key: string;
 };
+
+/**
+ * What a block is doing. Only the newest block of a running turn is live: it
+ * is working on steps until a reply follows it, and then it is replying.
+ * Every other block is complete.
+ */
+type WorkingBlockState = "working" | "replying" | "complete";
 
 export type WorkingBlock = {
 	/** Follows the newest row, so prepending older history never changes it. */
@@ -55,9 +63,12 @@ export type WorkingBlock = {
 	pieceKeys: string[];
 	/** The work ordinal of the block's slice of the live row. */
 	liveWorkOrdinal?: number;
-	/** Distinct visible tools plus hidden provider calls, not rows. */
+	/**
+	 * Assistant messages with model output in the block (normally one per
+	 * model call), plus the live stream once its output joins the block.
+	 */
 	stepCount: number;
-	isLive: boolean;
+	state: WorkingBlockState;
 	/** Unloaded older history may hold earlier rows of this block. */
 	isPartial: boolean;
 	/** Epoch ms. */
@@ -70,15 +81,9 @@ export const getExpansionKeys = (block: WorkingBlock, itemKey: string) =>
 	block.turnKey ? [block.turnKey] : [itemKey, ...block.pieceKeys];
 
 /** The timeline in render order: rows, parts of rows, and working blocks. */
-type TimelineItem =
+export type TimelineItem =
 	| { type: "slice"; slice: RowSlice }
 	| { type: "block"; block: WorkingBlock };
-
-/** A row outside every working block, which renders whole. */
-export const wholeRowItem = (
-	row: TimelineRow,
-	rowIndex: number,
-): TimelineItem => ({ type: "slice", slice: { rowIndex, key: row.key } });
 
 export type WorkingBlockLayout = {
 	blocks: WorkingBlock[];
@@ -98,14 +103,12 @@ export type GroupWorkingBlocksOptions = {
 	liveBlocks: readonly RenderBlock[];
 	liveTools: readonly MergedTool[];
 	streamState?: StreamState | null;
-	/** Live keys of blocks the reader focused or toggled, kept even without steps. */
+	/**
+	 * Live keys of blocks the reader focused or toggled, kept even without a
+	 * tool call or search.
+	 */
 	keptBlockKeys?: ReadonlySet<string>;
 };
-
-const CONTEXT_BOUNDARY_TOOLS: ReadonlySet<string> = new Set([
-	"chat_summarized",
-	"chat_cleared",
-]);
 
 /** Tools that need the user's attention or record a transcript boundary. */
 const UNCOLLAPSIBLE_TOOLS: ReadonlySet<string> = new Set([
@@ -155,13 +158,14 @@ const isNarration = (block: RenderBlock | undefined) =>
 
 /**
  * Work and output pieces alternate, except that labeled narration is an
- * output piece of its own.
+ * output piece of its own. Pass the original blocks alongside their visible
+ * subset so hidden blocks still separate text and retain their indices.
  */
 export const splitRowPieces = (
 	blocks: readonly RenderBlock[],
-	tools: readonly MergedTool[],
+	{ visibleBlocks }: { visibleBlocks: readonly RenderBlock[] },
 ): RowPieces => {
-	const visible = new Set(getVisibleContent(blocks, tools).visibleBlocks);
+	const visible = new Set(visibleBlocks);
 	const pieces: PieceDraft[] = [];
 	const push = (kind: RowPiece["kind"], item: PieceItem) => {
 		const last = pieces.at(-1);
@@ -176,8 +180,7 @@ export const splitRowPieces = (
 		}
 	};
 
-	// Hidden blocks still separate text, so adjacency uses every block but
-	// citations.
+	// Citations don't break text adjacency.
 	let previousIndex = -1;
 	for (const [index, block] of blocks.entries()) {
 		const priorText = textBefore(pieces.at(-1), previousIndex);
@@ -246,8 +249,7 @@ type GetSliceContentOptions = {
 
 /**
  * The blocks and tools a slice renders: its pieces, or the whole row. Files
- * that hideAttachments drops from agent rows are listed under Attachments once
- * their step persists.
+ * hidden from completed agent rows are listed under Attachments.
  */
 export const getSliceContent = (
 	blocks: readonly RenderBlock[],
@@ -267,7 +269,7 @@ export const getSliceContent = (
 		};
 	}
 
-	const { pieces } = splitRowPieces(blocks, tools);
+	const { pieces } = splitRowPieces(blocks, getVisibleContent(blocks, tools));
 	const sliceBlocks = pieces
 		.slice(pieceRange.start, pieceRange.end)
 		.flatMap((piece) => shownBlocks(piece.blocks));
@@ -320,11 +322,6 @@ const hasAnswer = (row: TimelineMessageRow): boolean => {
 
 /** Controls pill placement without exposing an unfinished turn's files or citations. */
 export type TurnPillOptions = {
-	/**
-	 * Collapsed steps hide attachment-only rows, so those rows never host the
-	 * turn's action pills.
-	 */
-	hidesAttachmentRows: boolean;
 	/** The chat may still add to its newest turn. */
 	isChatActive: boolean;
 	/** A streaming compaction adds no answer or file to a turn. */
@@ -350,19 +347,6 @@ const splitIntoTurns = (
 	return turns;
 };
 
-const canHostPill = (
-	row: TimelineMessageRow,
-	hidesAttachmentRows: boolean,
-): boolean => {
-	if (isContextBoundaryRow(row)) {
-		return false;
-	}
-	if (hidesAttachmentRows && isAgentAttachmentOnlyRow(row)) {
-		return false;
-	}
-	return true;
-};
-
 /**
  * A running chat can still add files or text to its newest turn, even after
  * an answer, so the pill waits for the chat to stop unless a compaction or
@@ -385,55 +369,91 @@ const hasNewestTurnEnded = (
 };
 
 /**
- * Files and deduplicated citations, keyed by each completed turn's last
- * eligible assistant row.
+ * Files, deduplicated citations, and the finish time, keyed by each completed
+ * turn's last eligible assistant row. latestCompletedRowKey names the newest
+ * completed turn's row.
  */
 export const getTurnPillsByRow = (
 	rows: readonly TimelineRow[],
 	options: TurnPillOptions,
 ): {
 	attachmentsByRow: ReadonlyMap<string, readonly MessageAttachment[]>;
+	inlineAttachmentRowKeys: ReadonlySet<string>;
 	sourcesByRow: ReadonlyMap<string, SourceLink[]>;
+	completedAtByRow: ReadonlyMap<string, string>;
+	latestCompletedRowKey: string | undefined;
 } => {
 	const turns = splitIntoTurns(rows);
 	const attachmentsByRow = new Map<string, readonly MessageAttachment[]>();
+	let inlineAttachmentRowKeys: string[] = [];
 	const sourcesByRow = new Map<string, SourceLink[]>();
+	const completedAtByRow = new Map<string, string>();
+	let latestCompletedRowKey: string | undefined;
 	for (const [turnIndex, turnRows] of turns.entries()) {
-		const pillRowIndex = turnRows.findLastIndex((row) =>
-			canHostPill(row, options.hidesAttachmentRows),
+		let pillRowIndex = turnRows.findLastIndex(
+			(row) => !isContextBoundaryRow(row) && !isAgentAttachmentOnlyRow(row),
 		);
+		// The loaded history may start with files whose tool call is on an older page.
+		if (pillRowIndex === -1) {
+			pillRowIndex = turnRows.findLastIndex(isAgentAttachmentOnlyRow);
+		}
+		if (pillRowIndex === -1) {
+			continue;
+		}
 		if (
-			pillRowIndex === -1 ||
-			(turnIndex === turns.length - 1 &&
-				!hasNewestTurnEnded(turnRows, pillRowIndex, options))
+			turnIndex === turns.length - 1 &&
+			!hasNewestTurnEnded(turnRows, pillRowIndex, options)
 		) {
+			inlineAttachmentRowKeys = turnRows
+				.filter(isAgentAttachmentOnlyRow)
+				.map((row) => row.key);
 			continue;
 		}
 
-		const attachments: MessageAttachment[] = [];
-		const sources = new Map<string, SourceLink>();
-		for (const row of turnRows) {
-			attachments.push(...getMessageFileAttachments(row.entry.message));
-			for (const source of row.entry.parsed.sources) {
-				const previous = sources.get(source.url);
-				if (
-					!previous ||
-					((!previous.title || previous.title === previous.url) && source.title)
-				) {
-					sources.set(source.url, source);
-				}
-			}
-		}
+		const attachments = getMessageAttachments(
+			turnRows.map((row) => row.entry.message),
+		);
+		const sources = dedupeTurnSources(turnRows);
 
-		const rowKey = turnRows[pillRowIndex].key;
+		const pillRow = turnRows[pillRowIndex];
+		completedAtByRow.set(
+			pillRow.key,
+			pillRow.entry.latestCreatedAt ?? pillRow.entry.message.created_at,
+		);
+		latestCompletedRowKey = pillRow.key;
 		if (attachments.length > 0) {
-			attachmentsByRow.set(rowKey, attachments);
+			attachmentsByRow.set(pillRow.key, attachments);
 		}
-		if (sources.size > 0) {
-			sourcesByRow.set(rowKey, [...sources.values()]);
+		if (sources.length > 0) {
+			sourcesByRow.set(pillRow.key, sources);
 		}
 	}
-	return { attachmentsByRow, sourcesByRow };
+	return {
+		attachmentsByRow,
+		inlineAttachmentRowKeys: new Set(inlineAttachmentRowKeys),
+		sourcesByRow,
+		completedAtByRow,
+		latestCompletedRowKey,
+	};
+};
+
+/** One source per URL, preferring a real title over a bare URL. */
+const dedupeTurnSources = (
+	turnRows: readonly TimelineMessageRow[],
+): SourceLink[] => {
+	const sources = new Map<string, SourceLink>();
+	for (const row of turnRows) {
+		for (const source of row.entry.parsed.sources) {
+			const previous = sources.get(source.url);
+			if (
+				!previous ||
+				((!previous.title || previous.title === previous.url) && source.title)
+			) {
+				sources.set(source.url, source);
+			}
+		}
+	}
+	return [...sources.values()];
 };
 
 const sliceEndsRow = (
@@ -444,7 +464,8 @@ const sliceEndsRow = (
 		return false;
 	}
 	const { blocks, tools } = row.entry.parsed;
-	return pieceRange.end === splitRowPieces(blocks, tools).pieces.length;
+	const { pieces } = splitRowPieces(blocks, getVisibleContent(blocks, tools));
+	return pieceRange.end === pieces.length;
 };
 
 /**
@@ -456,11 +477,20 @@ export const getBlockTurnAttachments = (
 	rows: readonly TimelineRow[],
 	turnAttachmentsByRow: ReadonlyMap<string, readonly MessageAttachment[]>,
 ): readonly MessageAttachment[] | undefined => {
+	const rowKey = getBlockTurnRowKey(block, rows, turnAttachmentsByRow);
+	return rowKey === undefined ? undefined : turnAttachmentsByRow.get(rowKey);
+};
+
+/** The key of a row in byRow that ends inside the block. */
+export const getBlockTurnRowKey = (
+	block: WorkingBlock,
+	rows: readonly TimelineRow[],
+	byRow: ReadonlyMap<string, unknown>,
+): string | undefined => {
 	for (const slice of block.slices) {
 		const row = rows[slice.rowIndex];
-		const attachments = turnAttachmentsByRow.get(row.key);
-		if (attachments && sliceEndsRow(row, slice)) {
-			return attachments;
+		if (byRow.has(row.key) && sliceEndsRow(row, slice)) {
+			return row.key;
 		}
 	}
 	return undefined;
@@ -478,51 +508,53 @@ export const getBlockSources = (
 		return sources && sliceEndsRow(row, slice) ? sources : [];
 	});
 
+// A question or a client tool still running while the turn is parked
+// (requires_action) needs the user, so its row stays visible.
+const keepsRowVisible = (
+	visibleTools: readonly MergedTool[],
+	{ isTurnActive }: GroupWorkingBlocksOptions,
+) =>
+	visibleTools.some((tool) => UNCOLLAPSIBLE_TOOLS.has(tool.name)) ||
+	(!isTurnActive && visibleTools.some((tool) => tool.status === "running"));
+
 /**
- * Pieces of a row that can fold, or undefined for a row that never folds and
- * closes any open block. A live row that shows nothing yet has no pieces: it
- * is the turn working on its next step.
+ * Pieces of a persisted row that can fold, or undefined for a row that never
+ * folds and closes any open block.
  */
-const getRowPieces = (
-	row: TimelineRow,
+const getMessagePieces = (
+	{ entry: { message, parsed } }: TimelineMessageRow,
 	options: GroupWorkingBlocksOptions,
 ): RowPieces | undefined => {
-	let blocks: readonly RenderBlock[];
-	let tools: readonly MergedTool[];
-	if (row.type === "live") {
-		if (!options.isLiveRowCollapsible) {
-			return undefined;
-		}
-		blocks = options.liveBlocks;
-		tools = options.liveTools;
-	} else {
-		const { message, parsed } = row.entry;
-		if (message.role !== "assistant" || parsed.hookNotices.length > 0) {
-			return undefined;
-		}
-		blocks = parsed.blocks;
-		tools = parsed.tools;
-	}
-
-	const { visibleBlocks, visibleTools } = getVisibleContent(blocks, tools);
-	if (visibleBlocks.length === 0) {
-		return row.type === "live" ? splitRowPieces(blocks, tools) : undefined;
-	}
-
-	if (visibleTools.some((tool) => UNCOLLAPSIBLE_TOOLS.has(tool.name))) {
+	if (message.role !== "assistant" || parsed.hookNotices.length > 0) {
 		return undefined;
 	}
+	const visible = getVisibleContent(parsed.blocks, parsed.tools);
+	return visible.visibleBlocks.length === 0 ||
+		keepsRowVisible(visible.visibleTools, options)
+		? undefined
+		: splitRowPieces(parsed.blocks, visible);
+};
 
-	// A tool still running while the turn is parked (requires_action) is
-	// waiting on a client, so it stays visible like a question.
-	if (
-		!options.isTurnActive &&
-		visibleTools.some((tool) => tool.status === "running")
-	) {
-		return undefined;
+/**
+ * The live row's pieces when they can fold, and the state of a block it
+ * closes: output or a row the user must see is a reply, while a status row or
+ * work it shows unfolded is not. A live row that shows nothing yet has no
+ * pieces: it is the turn working on its next step.
+ */
+const getLiveRow = (
+	options: GroupWorkingBlocksOptions,
+): { pieces?: RowPieces; closedState: WorkingBlockState } => {
+	const visible = getVisibleContent(options.liveBlocks, options.liveTools);
+	if (keepsRowVisible(visible.visibleTools, options)) {
+		return { closedState: "replying" };
 	}
-
-	return splitRowPieces(blocks, tools);
+	const split = splitRowPieces(options.liveBlocks, visible);
+	return {
+		pieces: options.isLiveRowCollapsible ? split : undefined,
+		closedState: split.pieces.some((piece) => piece.kind === "output")
+			? "replying"
+			: "working",
+	};
 };
 
 /**
@@ -544,7 +576,8 @@ const getPartTimestamps = (part: TypesGen.ChatMessagePart): number[] => {
 
 /**
  * A provider-executed call that renders no row, so only its result shows
- * that the step ran. Web searches render rows and count as tools.
+ * that it ran: an interrupt can leave the call unanswered, and the next step
+ * issues it again. Web searches render rows as tools.
  */
 const isHiddenProviderResult = (part: TypesGen.ChatMessagePart): boolean =>
 	part.type === "tool-result" && isHiddenProviderExecutedPart(part);
@@ -566,17 +599,15 @@ type DraftSlice = {
 
 type Draft = {
 	slices: DraftSlice[];
-	toolIds: Set<string>;
-	sourceBlocks: number;
-	searches: number;
-	hasProviderTool: boolean;
+	steps: Set<number | "live">;
+	hasToolCallOrSearch: boolean;
 	times: number[];
 	anchorKey?: string;
 	ordinal: number;
 	containsLiveRow: boolean;
 	containsNarration: boolean;
-	/** Type of the row whose text, or non-folding content, closed the block. */
-	closedByRowType?: TimelineRow["type"];
+	/** The block's state while it is the newest of a running turn. */
+	state: WorkingBlockState;
 	isPartial: boolean;
 };
 
@@ -590,7 +621,10 @@ export const groupWorkingBlocks = (
 	entries: readonly ParsedMessageEntry[],
 	options: GroupWorkingBlocksOptions,
 ): WorkingBlockLayout => {
-	const rowPieces = rows.map((row) => getRowPieces(row, options));
+	const liveRow = getLiveRow(options);
+	const rowPieces = rows.map((row) =>
+		row.type === "live" ? liveRow.pieces : getMessagePieces(row, options),
+	);
 	const drafts: Draft[] = [];
 	const pieceDrafts: (Draft | undefined)[][] = rows.map(() => []);
 	const openAtStart: (Draft | undefined)[] = [];
@@ -618,7 +652,7 @@ export const groupWorkingBlocks = (
 	let ordinal = 0;
 	const closeAnyBlock = (row: TimelineRow) => {
 		if (open) {
-			open.closedByRowType = row.type;
+			open.state = row.type === "message" ? "complete" : liveRow.closedState;
 			open = undefined;
 		}
 		pendingText = [];
@@ -633,15 +667,14 @@ export const groupWorkingBlocks = (
 		if (!open) {
 			open = {
 				slices: [],
-				toolIds: new Set(),
-				sourceBlocks: 0,
-				searches: 0,
-				hasProviderTool: false,
+				steps: new Set(),
+				hasToolCallOrSearch: false,
 				times: [],
 				anchorKey,
 				ordinal,
 				containsLiveRow: false,
 				containsNarration: false,
+				state: "working",
 				isPartial: mayContinueOlderBlock,
 			};
 			ordinal += 1;
@@ -663,7 +696,21 @@ export const groupWorkingBlocks = (
 				workOrdinals,
 			});
 		}
-		open.containsLiveRow ||= rows[rowIndex].type === "live";
+		const row = rows[rowIndex];
+		open.containsLiveRow ||= row.type === "live";
+		// chatd persists a tool batch's attachments as an assistant message of
+		// their own, so a file is not model output.
+		if (
+			rowPieces[rowIndex]?.pieces[pieceIndex].blocks.some(
+				(block) => block.type !== "file",
+			)
+		) {
+			const steps =
+				row.type === "live" ? (["live"] as const) : rowMessageIds(row);
+			for (const step of steps) {
+				open.steps.add(step);
+			}
+		}
 		pieceDrafts[rowIndex][pieceIndex] = open;
 		return open;
 	};
@@ -682,7 +729,8 @@ export const groupWorkingBlocks = (
 
 		const isEnded = isRowEnded(rowIndex);
 		// The empty stream before each step extends a block but never starts
-		// one, so a turn's first moments keep the thinking indicator.
+		// one, so a turn's first moments keep the thinking indicator. It is not
+		// a step yet: if it turns out to be the answer, it leaves the block.
 		if (split.pieces.length === 0 && open) {
 			open.slices.push({
 				rowIndex,
@@ -725,19 +773,15 @@ export const groupWorkingBlocks = (
 				isEnded,
 			});
 			workOrdinal += 1;
-			const tools =
-				row.type === "live" ? options.liveTools : row.entry.parsed.tools;
 			for (const block of piece.blocks) {
 				if (block.type === "tool") {
-					draft.toolIds.add(block.id);
 					draftOfTool.set(block.id, draft);
-					draft.hasProviderTool ||= tools.some(
-						(tool) => tool.id === block.id && tool.providerExecuted === true,
-					);
-				} else if (block.type === "sources") {
-					draft.sourceBlocks += 1;
 				}
 			}
+			// Citations count as a search: some providers cite without one.
+			draft.hasToolCallOrSearch ||= piece.blocks.some(
+				(block) => block.type === "tool" || block.type === "sources",
+			);
 		}
 		openAfter[rowIndex] = open;
 	}
@@ -793,9 +837,9 @@ export const groupWorkingBlocks = (
 				: (partIndex) =>
 						getDraftAtBlock(rowIndex, entry.parsed.partBlockIndices[partIndex]);
 		} else {
-			// A hidden entry, like a tool result, counts toward the block open
-			// after the previous row. A hidden provider call counts toward the
-			// block the next row starts or continues, when there is one.
+			// A hidden entry, like a tool result, joins the block open after the
+			// previous row. A hidden provider call joins the block the next row
+			// starts or continues, when there is one.
 			let draft =
 				previousRowIndex === undefined
 					? undefined
@@ -810,14 +854,6 @@ export const groupWorkingBlocks = (
 		}
 
 		for (const [partIndex, part] of parts.entries()) {
-			const timestamps = getPartTimestamps(part);
-			// Results, not calls: a step can end with a provider call
-			// unanswered, and the next step issues that call again.
-			const isSearch = isHiddenProviderResult(part);
-			if (timestamps.length === 0 && !isSearch) {
-				continue;
-			}
-
 			// A tool's parts join its call's block, even from a later message.
 			const toolId =
 				part.type === "tool-call" || part.type === "tool-result"
@@ -829,9 +865,17 @@ export const groupWorkingBlocks = (
 			if (!draft) {
 				continue;
 			}
-			draft.times.push(...timestamps);
-			if (isSearch) {
-				draft.searches += 1;
+			// Provider-executed parts can render no piece, so their message counts here.
+			if (
+				entry.message.role === "assistant" &&
+				(part.type === "tool-call" || part.type === "tool-result") &&
+				part.provider_executed
+			) {
+				draft.steps.add(entry.message.id);
+			}
+			draft.times.push(...getPartTimestamps(part));
+			if (isHiddenProviderResult(part)) {
+				draft.hasToolCallOrSearch = true;
 			}
 		}
 	}
@@ -880,33 +924,27 @@ export const groupWorkingBlocks = (
 					? getDraftAtBlock(liveRowIndex, searchLeadInIndex)
 					: liveDrafts[citedPieceIndex];
 			if (searchDraft) {
-				searchDraft.searches += 1;
+				searchDraft.hasToolCallOrSearch = true;
+				searchDraft.steps.add("live");
 			}
 		}
 	}
-
-	// Source blocks count as searches only when no provider search does,
-	// hidden or shown as a tool: some providers cite without a search, and an
-	// interrupt commits a search's result apart from the answer citing it.
-	const getStepCount = (draft: Draft) =>
-		draft.toolIds.size +
-		draft.searches +
-		(draft.searches > 0 || draft.hasProviderTool ? 0 : draft.sourceBlocks);
 
 	const getLiveKey = (draft: Draft) =>
 		`working:live:${draft.anchorKey ?? "head"}:${draft.ordinal}`;
 
 	// Completed reasoning alone stays visible. The live turn folds from its
 	// first reasoning, so thinking never shows and then vanishes once a tool
-	// call arrives, and unfolds only when text follows it without steps.
+	// call arrives, and unfolds only when text follows it without a tool call
+	// or search.
 	const blockDrafts = drafts.filter(
 		(draft) =>
-			getStepCount(draft) > 0 ||
+			draft.hasToolCallOrSearch ||
 			// Otherwise a tool-less ended turn's narration reads as its answer.
 			draft.containsNarration ||
 			(draft.containsLiveRow &&
 				options.isTurnActive &&
-				draft.closedByRowType === undefined) ||
+				draft.state === "working") ||
 			options.keptBlockKeys?.has(getLiveKey(draft)),
 	);
 
@@ -929,16 +967,18 @@ export const groupWorkingBlocks = (
 		const throughKey = lastWork
 			? sliceKey(lastWork.rowIndex, lastWork.workOrdinal)
 			: rows[last.rowIndex].key;
-		// A persisted row closing a block completes it even while the chat
-		// still runs; text still streaming does not.
-		const isLive =
-			options.isWorking &&
-			draftIndex === blockDrafts.length - 1 &&
-			draft.closedByRowType !== "message";
+		const state =
+			options.isWorking && draftIndex === blockDrafts.length - 1
+				? draft.state
+				: "complete";
 		const liveKey = getLiveKey(draft);
+		const [startedAt, lastAt] =
+			draft.times.length > 0
+				? [Math.min(...draft.times), Math.max(...draft.times)]
+				: [];
 
 		const block: WorkingBlock = {
-			key: isLive ? liveKey : `working:through:${throughKey}`,
+			key: state === "complete" ? `working:through:${throughKey}` : liveKey,
 			liveKey,
 			turnKey: isRowEnded(last.rowIndex)
 				? `working:turn:${throughKey}`
@@ -957,14 +997,11 @@ export const groupWorkingBlocks = (
 			liveWorkOrdinal: draft.slices.find(
 				({ rowIndex }) => rowIndex === liveRowIndex,
 			)?.workOrdinals[0],
-			stepCount: getStepCount(draft),
-			isLive,
+			stepCount: draft.steps.size,
+			state,
 			isPartial: draft.isPartial,
-			startedAt: draft.times.length > 0 ? Math.min(...draft.times) : undefined,
-			endedAt:
-				isLive || draft.times.length === 0
-					? undefined
-					: Math.max(...draft.times),
+			startedAt,
+			endedAt: state === "complete" ? lastAt : undefined,
 		};
 
 		for (const { rowIndex, start, end } of draft.slices) {
@@ -982,7 +1019,7 @@ export const groupWorkingBlocks = (
 	for (const [rowIndex, row] of rows.entries()) {
 		const split = rowPieces[rowIndex];
 		if (!rowInBlock[rowIndex] || !split) {
-			items.push(wholeRowItem(row, rowIndex));
+			items.push({ type: "slice", slice: { rowIndex, key: row.key } });
 			continue;
 		}
 

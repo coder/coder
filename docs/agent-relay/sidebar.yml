@@ -5,7 +5,7 @@ children:
     path: ./setup.md
   - title: Claude Code
     path: ./claude-code.md
-  - title: Cursor
+  - title: Grok Build
     path: ./cursor.md
   - title: Slack
     path: ./slack.md

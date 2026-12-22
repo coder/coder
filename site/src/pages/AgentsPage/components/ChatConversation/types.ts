@@ -99,6 +99,8 @@ export type ParsedMessageEntry = {
 	// IDs of the messages folded into this entry when consecutive read_file
 	// runs are merged into one row. Absent for ordinary messages.
 	mergedFrom?: readonly number[];
+	// created_at of the newest merged message, since message is the oldest.
+	latestCreatedAt?: string;
 };
 
 export type ReconnectState = ReconnectSchedule;

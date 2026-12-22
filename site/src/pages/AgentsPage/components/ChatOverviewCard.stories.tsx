@@ -7,15 +7,20 @@ import type * as TypesGen from "#/api/typesGenerated";
 import {
 	MockChat,
 	MockChatDiffStatus,
+	MockChatFileMetadata,
 	MockChatMessage,
 } from "#/testHelpers/chatEntities";
 import {
+	MockUserOwner,
 	MockUserPreferenceSettings,
 	MockWorkspace,
 	MockWorkspaceAgent,
 	mockApiError,
 } from "#/testHelpers/entities";
-import { withDashboardProvider } from "#/testHelpers/storybook";
+import {
+	withAuthProvider,
+	withDashboardProvider,
+} from "#/testHelpers/storybook";
 import { createChatStore } from "./ChatConversation/chatStore";
 import { ChatOverviewCard } from "./ChatOverviewCard";
 
@@ -26,25 +31,68 @@ const mockCost: TypesGen.ChatCost = {
 	unpriced_request_count: 0,
 };
 
-const createStore = () => {
+const createStore = (messages: TypesGen.ChatMessage[] = [MockChatMessage]) => {
 	const store = createChatStore();
-	store.upsertDurableMessages([MockChatMessage]);
+	store.upsertDurableMessages(messages);
 	return store;
+};
+
+const mockEvictedUploadMessage: TypesGen.ChatMessage = {
+	...MockChatMessage,
+	id: 1,
+	content: [
+		{
+			type: "file",
+			media_type: "application/pdf",
+			name: "evicted-upload.pdf",
+			file_id: "evicted-upload-file",
+		},
+	],
+};
+
+const mockUploadMessage: TypesGen.ChatMessage = {
+	...MockChatMessage,
+	id: 2,
+	created_by: MockUserOwner.id,
+	content: [
+		{
+			type: "file",
+			media_type: "application/pdf",
+			name: "upload.pdf",
+			file_id: "upload-file",
+		},
+	],
+};
+
+const mockAgentReportMessage: TypesGen.ChatMessage = {
+	...MockChatMessage,
+	id: 3,
+	role: "assistant",
+	content: [
+		{
+			type: "file",
+			media_type: "application/pdf",
+			name: "report.pdf",
+			file_id: "report-file",
+		},
+	],
 };
 
 const meta: Meta<typeof ChatOverviewCard> = {
 	title: "pages/AgentsPage/ChatOverviewCard",
 	component: ChatOverviewCard,
 	decorators: [
+		withAuthProvider,
 		withDashboardProvider,
-		// The card hangs below the top bar's bottom edge, at its right side.
+		// The positioned parent's height limits the card's.
 		(Story) => (
-			<div className="relative h-0 w-80">
+			<div className="relative h-screen w-80">
 				<Story />
 			</div>
 		),
 	],
 	parameters: {
+		user: MockUserOwner,
 		features: ["aibridge"] satisfies TypesGen.FeatureName[],
 		queries: [
 			{ key: chatCostTreeKey(MockChat.id), data: mockCost },
@@ -81,7 +129,7 @@ type Story = StoryObj<typeof ChatOverviewCard>;
 
 export const Default: Story = {};
 
-/** The user's saved order puts Pull requests above Repositories. */
+/** The user's saved order puts Branches above Repositories. */
 export const SavedSectionOrder: Story = {
 	parameters: {
 		queries: [
@@ -105,4 +153,31 @@ export const EarlierAttachmentsError: Story = {
 			mockApiError({ message: "Failed to get chat attachments." }),
 		);
 	},
+};
+
+/**
+ * The chat's record lists the files it still stores. Attachments shows those,
+ * by who added them, and says that the chat's limit removed an older one.
+ */
+export const StoredAttachments: Story = {
+	args: {
+		chat: {
+			...MockChat,
+			diff_statuses: [MockChatDiffStatus],
+			files: [
+				{ ...MockChatFileMetadata, id: "upload-file" },
+				{ ...MockChatFileMetadata, id: "report-file" },
+			],
+		},
+	},
+	render: (args) => (
+		<ChatOverviewCard
+			{...args}
+			store={createStore([
+				mockEvictedUploadMessage,
+				mockUploadMessage,
+				mockAgentReportMessage,
+			])}
+		/>
+	),
 };

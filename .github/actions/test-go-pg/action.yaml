@@ -2,6 +2,12 @@ name: "Test Go with PostgreSQL"
 description: "Run Go tests with PostgreSQL database"
 
 inputs:
+  # The patched server avoids copying the entire template for each test.
+  # Benchmarks, tradeoffs, and when to switch back to stock PostgreSQL:
+  # https://github.com/coder/coder/pull/33554
+  fastclone:
+    description: "Use the pinned disposable PostgreSQL build for integration tests"
+    default: "false"
   postgres-version:
     description: "PostgreSQL version to use"
     required: false
@@ -83,12 +89,20 @@ runs:
       shell: bash
       run: ./.github/scripts/retry.sh --timeout 120 -- go mod download
 
+    - name: Install pg-fastclone
+      if: inputs.fastclone == 'true'
+      shell: bash
+      env:
+        POSTGRES_VERSION: ${{ inputs.postgres-version }}
+      run: bash .github/scripts/install-fastclone.sh "$POSTGRES_VERSION"
+
     - name: Start native PostgreSQL (Linux)
       if: runner.os == 'Linux'
       shell: bash
       env:
         POSTGRES_VERSION: ${{ inputs.postgres-version }}
-      run: ./.github/scripts/start-postgres.sh "$POSTGRES_VERSION"
+        PG_DISTRIBUTION: ${{ inputs.fastclone == 'true' && 'fastclone' || 'stock' }}
+      run: ./.github/scripts/start-postgres.sh "$POSTGRES_VERSION" "$PG_DISTRIBUTION"
 
     - name: Start I/O sampler (Linux)
       if: runner.os == 'Linux'
@@ -142,8 +156,15 @@ runs:
         }
         "path=$databasePath" >> $env:GITHUB_OUTPUT
 
+    - name: Start pg-fastclone (Windows/macOS)
+      if: runner.os != 'Linux' && inputs.fastclone == 'true'
+      shell: bash
+      env:
+        EMBEDDED_PG_PATH: ${{ steps.postgres-path.outputs.path || inputs.embedded-pg-path }}
+      run: bash .github/scripts/start-fastclone-native.sh "$RUNNER_TEMP/fastclone" "$EMBEDDED_PG_PATH"
+
     - name: Setup Embedded Postgres (Windows/macOS)
-      if: runner.os != 'Linux'
+      if: runner.os != 'Linux' && inputs.fastclone != 'true'
       shell: bash
       env:
         POSTGRES_VERSION: ${{ inputs.postgres-version }}

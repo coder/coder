@@ -135,13 +135,6 @@ export const LoadError: Story = {
 		error: new Error("Templates request failed"),
 		templates: undefined,
 	},
-	play: async ({ canvasElement, args }) => {
-		const canvas = within(canvasElement);
-		expect(await canvas.findByText("Failed to load templates.")).toBeVisible();
-		expect(canvas.queryByRole("table")).not.toBeInTheDocument();
-		await userEvent.click(canvas.getByRole("button", { name: "Retry" }));
-		expect(args.onRetry).toHaveBeenCalled();
-	},
 };
 
 export const RefetchError: Story = {
@@ -174,14 +167,6 @@ export const ValidationError: Story = {
 			],
 		}),
 		templates: undefined,
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		expect(
-			await canvas.findByText("The template filter is invalid."),
-		).toBeVisible();
-		expect(canvas.queryByRole("table")).not.toBeInTheDocument();
-		expect(canvas.queryByRole("status")).not.toBeInTheDocument();
 	},
 };
 

@@ -1,5 +1,5 @@
 import { cn } from "cn";
-import { Suspense } from "react";
+import { Suspense, useRef } from "react";
 import { Outlet } from "react-router";
 import { Loader } from "#/components/Loader/Loader";
 import { useAuthenticated } from "#/hooks/useAuthenticated";
@@ -11,6 +11,7 @@ import { UpdateCheckNotice } from "./UpdateCheckNotice/UpdateCheckNotice";
 import { useUpdateCheck } from "./useUpdateCheck";
 
 export const DashboardLayout: React.FC = () => {
+	const mainRef = useRef<HTMLElement>(null);
 	const { permissions } = useAuthenticated();
 	const updateCheck = useUpdateCheck(permissions.viewDeploymentConfig);
 	const canViewDeployment = Boolean(permissions.viewDeploymentConfig);
@@ -25,8 +26,7 @@ export const DashboardLayout: React.FC = () => {
 					href="#main-content"
 					onClick={(e) => {
 						e.preventDefault();
-						const main = document.getElementById("main-content");
-						main?.focus();
+						mainRef.current?.focus();
 					}}
 					className="sr-only focus-visible:not-sr-only focus-visible:absolute focus-visible:z-50 focus-visible:p-4 focus-visible:bg-surface-primary focus-visible:text-content-primary"
 				>
@@ -35,6 +35,7 @@ export const DashboardLayout: React.FC = () => {
 				<Navbar />
 
 				<main
+					ref={mainRef}
 					id="main-content"
 					tabIndex={-1}
 					className={cn(

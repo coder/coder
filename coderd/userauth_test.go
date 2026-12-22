@@ -40,6 +40,7 @@ import (
 	"github.com/coder/coder/v2/coderd/database/dbgen"
 	"github.com/coder/coder/v2/coderd/database/dbtestutil"
 	"github.com/coder/coder/v2/coderd/httpapi"
+	"github.com/coder/coder/v2/coderd/httpmw"
 	"github.com/coder/coder/v2/coderd/jwtutils"
 	"github.com/coder/coder/v2/coderd/notifications"
 	"github.com/coder/coder/v2/coderd/notifications/notificationstest"
@@ -239,6 +240,85 @@ func TestUserOAuth2Github(t *testing.T) {
 
 	stateActive := "active"
 	statePending := "pending"
+
+	for _, tc := range []struct {
+		name      string
+		cookieCfg codersdk.HTTPCookieConfig
+	}{
+		{name: "ConvertFromPassword"},
+		{name: "ConvertFromPasswordHostPrefix", cookieCfg: codersdk.HTTPCookieConfig{EnableHostPrefix: true, Secure: true}},
+	} {
+		cookieCfg := tc.cookieCfg
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			var userEmail string
+			dv := coderdtest.DeploymentValues(t)
+			dv.HTTPCookies = cookieCfg
+			client := coderdtest.New(t, &coderdtest.Options{
+				DeploymentValues: dv,
+				GithubOAuth2Config: &coderd.GithubOAuth2Config{
+					OAuth2Config:  &testutil.OAuth2Config{},
+					AllowEveryone: true,
+					ListOrganizationMemberships: func(_ context.Context, _ *http.Client) ([]*github.Membership, error) {
+						return []*github.Membership{}, nil
+					},
+					TeamMembership: func(_ context.Context, _ *http.Client, _, _, _ string) (*github.Membership, error) {
+						return nil, xerrors.New("no teams")
+					},
+					AuthenticatedUser: func(_ context.Context, _ *http.Client) (*github.User, error) {
+						return &github.User{
+							ID:    github.Int64(4343),
+							Login: github.String("converted"),
+						}, nil
+					},
+					ListEmails: func(_ context.Context, _ *http.Client) ([]*github.UserEmail, error) {
+						return []*github.UserEmail{{
+							Email:    github.String(userEmail),
+							Verified: github.Bool(true),
+							Primary:  github.Bool(true),
+						}}, nil
+					},
+				},
+			})
+			owner := coderdtest.CreateFirstUser(t, client)
+			user, userData := coderdtest.CreateAnotherUser(t, client, owner.OrganizationID)
+			userEmail = userData.Email
+
+			// The convert-login response sets the signed conversion cookie, which
+			// the browser carries through the OAuth2 flow.
+			user.HTTPClient = newOAuth2Browser(t)
+			ctx := testutil.Context(t, testutil.WaitShort)
+			convertResponse, err := user.ConvertLoginType(ctx, codersdk.ConvertLoginRequest{
+				ToType:   codersdk.LoginTypeGithub,
+				Password: "SomeSecurePassword!",
+			})
+			require.NoError(t, err)
+			convertCookie := func() string {
+				for _, c := range user.HTTPClient.Jar.Cookies(client.URL) {
+					if strings.HasSuffix(c.Name, codersdk.OAuthConvertCookie) {
+						return c.Name
+					}
+				}
+				return ""
+			}
+			wantName := codersdk.OAuthConvertCookie
+			if cookieCfg.EnableHostPrefix {
+				wantName = "__Host-" + wantName
+			}
+			require.Equal(t, wantName, convertCookie())
+
+			const callbackPath = "/api/v2/users/oauth2/github/callback"
+			res := oauth2BrowserGet(t, user.HTTPClient, client, callbackPath, url.Values{"oidc_merge_state": {convertResponse.StateString}}, "")
+			require.Equal(t, http.StatusTemporaryRedirect, res.StatusCode)
+			res = oauth2BrowserGet(t, user.HTTPClient, client, callbackPath, url.Values{"code": {"code"}, "state": {convertResponse.StateString}}, "")
+			require.Equal(t, http.StatusTemporaryRedirect, res.StatusCode)
+
+			info, err := client.User(ctx, userData.ID.String())
+			require.NoError(t, err)
+			require.Equal(t, codersdk.LoginTypeGithub, info.LoginType)
+			require.Empty(t, convertCookie(), "conversion cookie should be expired")
+		})
+	}
 
 	t.Run("NotInAllowedOrganization", func(t *testing.T) {
 		t.Parallel()
@@ -1127,7 +1207,10 @@ func TestUserOAuth2Github(t *testing.T) {
 					}}, nil
 				},
 				DeviceFlowEnabled: true,
-				ExchangeDeviceCode: func(_ context.Context, _ string) (*oauth2.Token, error) {
+				ExchangeDeviceCode: func(_ context.Context, deviceCode string) (*oauth2.Token, error) {
+					if deviceCode == "expired" {
+						return nil, xerrors.New("expired_token")
+					}
 					return &oauth2.Token{
 						AccessToken:  "access_token",
 						RefreshToken: "refresh_token",
@@ -1164,13 +1247,33 @@ func TestUserOAuth2Github(t *testing.T) {
 		query := location.Query()
 		require.NotEmpty(t, query.Get("state"))
 
+		oauthURL, err = client.URL.Parse("/api/v2/users/oauth2/github/callback?code=expired&state=somestate")
+		require.NoError(t, err)
+		req, err = http.NewRequestWithContext(context.Background(), "GET", oauthURL.String(), nil)
+		require.NoError(t, err)
+		req.AddCookie(&http.Cookie{
+			Name:  codersdk.OAuth2StateCookie,
+			Value: "somestate",
+		})
+		req.AddCookie(&http.Cookie{
+			Name:  codersdk.OAuth2PKCEVerifier,
+			Value: oauth2.GenerateVerifier(),
+		})
+		res, err = client.HTTPClient.Do(req)
+		require.NoError(t, err)
+		defer res.Body.Close()
+		require.Equal(t, http.StatusInternalServerError, res.StatusCode)
+		for _, cookie := range res.Cookies() {
+			require.NotEqual(t, codersdk.OAuth2StateCookie, cookie.Name, "failed device code exchange must not change the state cookie")
+		}
+
 		// Ensure that we return a JSON response when the code is successfully exchanged.
 		oauthURL, err = client.URL.Parse("/api/v2/users/oauth2/github/callback?code=hey&state=somestate")
 		require.NoError(t, err)
 
 		req, err = http.NewRequestWithContext(context.Background(), "GET", oauthURL.String(), nil)
 		req.AddCookie(&http.Cookie{
-			Name:  "oauth_state",
+			Name:  codersdk.OAuth2StateCookie,
 			Value: "somestate",
 		})
 		req.AddCookie(&http.Cookie{
@@ -2479,6 +2582,14 @@ func TestUserOIDC(t *testing.T) {
 		err = json.NewDecoder(resp.Body).Decode(&respErr)
 		require.NoError(t, err)
 		require.Contains(t, respErr.Message, "Using an invalid jwt to authorize this action.")
+
+		var cleared bool
+		for _, c := range resp.Cookies() {
+			if c.Name == coderd.OAuthConvertCookieValue && c.MaxAge < 0 {
+				cleared = true
+			}
+		}
+		require.True(t, cleared, "conversion cookie should be expired")
 	})
 
 	t.Run("AlternateUsername", func(t *testing.T) {
@@ -2894,17 +3005,81 @@ func TestOIDCSkipIssuer(t *testing.T) {
 	require.Equal(t, found.LoginType, codersdk.LoginTypeOIDC)
 }
 
+type blockingPasscodeEnqueuer struct {
+	notificationstest.FakeEnqueuer
+	release chan struct{}
+}
+
+func (e *blockingPasscodeEnqueuer) Enqueue(ctx context.Context, userID, templateID uuid.UUID, labels map[string]string, createdBy string, targets ...uuid.UUID) ([]uuid.UUID, error) {
+	if templateID == notifications.TemplateUserRequestedOneTimePasscode {
+		select {
+		case <-e.release:
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
+	return e.FakeEnqueuer.Enqueue(ctx, userID, templateID, labels, createdBy, targets...)
+}
+
+// blockingPasscodeStore holds UpdateUserHashedOneTimePasscode until release
+// is closed or the context is canceled, and signals started when a call
+// begins.
+type blockingPasscodeStore struct {
+	database.Store
+	started chan struct{}
+	release chan struct{}
+}
+
+func newBlockingPasscodeStore(db database.Store) *blockingPasscodeStore {
+	return &blockingPasscodeStore{
+		Store:   db,
+		started: make(chan struct{}, 1),
+		release: make(chan struct{}),
+	}
+}
+
+func (s *blockingPasscodeStore) UpdateUserHashedOneTimePasscode(ctx context.Context, arg database.UpdateUserHashedOneTimePasscodeParams) error {
+	select {
+	case s.started <- struct{}{}:
+	default:
+	}
+	select {
+	case <-s.release:
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	return s.Store.UpdateUserHashedOneTimePasscode(ctx, arg)
+}
+
+func passwordResetAuditLogs(auditor *audit.MockAuditor) []database.AuditLog {
+	var logs []database.AuditLog
+	for _, l := range auditor.AuditLogs() {
+		if l.Action == database.AuditActionRequestPasswordReset {
+			logs = append(logs, l)
+		}
+	}
+	return logs
+}
+
 func TestUserForgotPassword(t *testing.T) {
 	t.Parallel()
 
 	const oldPassword = "SomeSecurePassword!"
 	const newPassword = "SomeNewSecurePassword!"
 
-	requireOneTimePasscodeNotification := func(t *testing.T, notif *notificationstest.FakeNotification, userID uuid.UUID) {
+	requireOneTimePasscodeNotification := func(t *testing.T, ctx context.Context, notifyEnq *notificationstest.FakeEnqueuer, userID uuid.UUID) string {
+		t.Helper()
+		testutil.Eventually(ctx, t, func(context.Context) bool {
+			return len(notifyEnq.Sent()) > 0
+		}, testutil.IntervalFast)
+		sent := notifyEnq.Sent()
+		require.Len(t, sent, 1)
+		notif := sent[0]
 		require.Equal(t, notifications.TemplateUserRequestedOneTimePasscode, notif.TemplateID)
 		require.Equal(t, userID, notif.UserID)
 		require.Equal(t, 1, len(notif.Targets))
 		require.Equal(t, userID, notif.Targets[0])
+		return notif.Labels["one_time_passcode"]
 	}
 
 	requireCanLogin := func(t *testing.T, ctx context.Context, client *codersdk.Client, email string, password string) {
@@ -2930,11 +3105,7 @@ func TestUserForgotPassword(t *testing.T) {
 		notifyEnq.Clear()
 		err := client.RequestOneTimePasscode(ctx, codersdk.RequestOneTimePasscodeRequest{Email: email})
 		require.NoError(t, err)
-		sent := notifyEnq.Sent()
-		require.Len(t, sent, 1)
-
-		requireOneTimePasscodeNotification(t, sent[0], userID)
-		return sent[0].Labels["one_time_passcode"]
+		return requireOneTimePasscodeNotification(t, ctx, notifyEnq, userID)
 	}
 
 	requireChangePasswordWithOneTimePasscode := func(t *testing.T, ctx context.Context, client *codersdk.Client, email string, passcode string, password string) {
@@ -2945,6 +3116,134 @@ func TestUserForgotPassword(t *testing.T) {
 		})
 		require.NoError(t, err)
 	}
+
+	t.Run("ResponseDoesNotWaitForNotification", func(t *testing.T) {
+		t.Parallel()
+
+		enq := &blockingPasscodeEnqueuer{release: make(chan struct{})}
+		defer close(enq.release)
+		client := coderdtest.New(t, &coderdtest.Options{NotificationsEnqueuer: enq})
+		user := coderdtest.CreateFirstUser(t, client)
+		enq.Clear()
+
+		ctx := testutil.Context(t, testutil.WaitLong)
+		err := client.RequestOneTimePasscode(ctx, codersdk.RequestOneTimePasscodeRequest{Email: coderdtest.FirstUserParams.Email})
+		require.NoError(t, err)
+		testutil.RequireSend(ctx, t, enq.release, struct{}{})
+		require.NotEmpty(t, requireOneTimePasscodeNotification(t, ctx, &enq.FakeEnqueuer, user.UserID))
+	})
+
+	t.Run("StoresPasscodeAndAuditsAfterResponding", func(t *testing.T) {
+		t.Parallel()
+
+		db, ps := dbtestutil.NewDB(t)
+		store := newBlockingPasscodeStore(db)
+		auditor := audit.NewMock()
+		notifyEnq := &notificationstest.FakeEnqueuer{}
+		client := coderdtest.New(t, &coderdtest.Options{
+			Database:              store,
+			Pubsub:                ps,
+			Auditor:               auditor,
+			NotificationsEnqueuer: notifyEnq,
+		})
+		user := coderdtest.CreateFirstUser(t, client)
+		notifyEnq.Clear()
+		auditor.ResetLogs()
+
+		ctx := testutil.Context(t, testutil.WaitLong)
+		err := client.RequestOneTimePasscode(ctx, codersdk.RequestOneTimePasscodeRequest{Email: coderdtest.FirstUserParams.Email})
+		require.NoError(t, err)
+
+		// The response arrived while the passcode write is still held, so
+		// neither the audit entry nor the notification exists yet.
+		testutil.TryReceive(ctx, t, store.started)
+		require.Empty(t, passwordResetAuditLogs(auditor))
+		require.Empty(t, notifyEnq.Sent())
+
+		close(store.release)
+
+		// The notification is enqueued last, after the passcode row and the
+		// audit entry.
+		passcode := requireOneTimePasscodeNotification(t, ctx, notifyEnq, user.UserID)
+		require.NotEmpty(t, passcode)
+
+		//nolint:gocritic // Reading the stored passcode requires the system context.
+		dbUser, err := db.GetUserByID(dbauthz.AsSystemRestricted(ctx), user.UserID)
+		require.NoError(t, err)
+		require.NotEmpty(t, dbUser.HashedOneTimePasscode)
+		require.True(t, dbUser.OneTimePasscodeExpiresAt.Valid)
+
+		logs := passwordResetAuditLogs(auditor)
+		require.Len(t, logs, 1)
+		require.Equal(t, user.UserID, logs[0].UserID)
+		require.Equal(t, user.UserID, logs[0].ResourceID)
+		require.Equal(t, database.ResourceTypeUser, logs[0].ResourceType)
+		require.EqualValues(t, http.StatusNoContent, logs[0].StatusCode)
+
+		// The emailed passcode is the stored one.
+		requireChangePasswordWithOneTimePasscode(t, ctx, client, coderdtest.FirstUserParams.Email, passcode, newPassword)
+		requireCanLogin(t, ctx, client, coderdtest.FirstUserParams.Email, newPassword)
+	})
+
+	t.Run("CloseWaitsForPendingPasscodeWork", func(t *testing.T) {
+		t.Parallel()
+
+		db, ps := dbtestutil.NewDB(t)
+		store := newBlockingPasscodeStore(db)
+		notifyEnq := &notificationstest.FakeEnqueuer{}
+		client, _, api := coderdtest.NewWithAPI(t, &coderdtest.Options{
+			Database:              store,
+			Pubsub:                ps,
+			NotificationsEnqueuer: notifyEnq,
+		})
+		_ = coderdtest.CreateFirstUser(t, client)
+		notifyEnq.Clear()
+
+		ctx := testutil.Context(t, testutil.WaitLong)
+		err := client.RequestOneTimePasscode(ctx, codersdk.RequestOneTimePasscodeRequest{Email: coderdtest.FirstUserParams.Email})
+		require.NoError(t, err)
+		testutil.TryReceive(ctx, t, store.started)
+
+		// Close cancels the held write and waits for the background work
+		// to return before it does.
+		closed := make(chan error, 1)
+		go func() { closed <- api.Close() }()
+		require.NoError(t, testutil.TryReceive(ctx, t, closed))
+		require.Empty(t, notifyEnq.Sent())
+	})
+
+	t.Run("UnknownEmailDoesTheSameBackgroundWork", func(t *testing.T) {
+		t.Parallel()
+
+		db, ps := dbtestutil.NewDB(t)
+		store := newBlockingPasscodeStore(db)
+		auditor := audit.NewMock()
+		notifyEnq := &notificationstest.FakeEnqueuer{}
+		client, _, api := coderdtest.NewWithAPI(t, &coderdtest.Options{
+			Database:              store,
+			Pubsub:                ps,
+			Auditor:               auditor,
+			NotificationsEnqueuer: notifyEnq,
+		})
+		_ = coderdtest.CreateFirstUser(t, client)
+		notifyEnq.Clear()
+		auditor.ResetLogs()
+
+		ctx := testutil.Context(t, testutil.WaitLong)
+		err := client.RequestOneTimePasscode(ctx, codersdk.RequestOneTimePasscodeRequest{Email: "nobody@coder.com"})
+		require.NoError(t, err)
+
+		// The passcode write is only reached after the hash, so an unknown
+		// address pays for the hash like a registered one.
+		testutil.TryReceive(ctx, t, store.started)
+		close(store.release)
+
+		closed := make(chan error, 1)
+		go func() { closed <- api.Close() }()
+		require.NoError(t, testutil.TryReceive(ctx, t, closed))
+		require.Empty(t, passwordResetAuditLogs(auditor))
+		require.Empty(t, notifyEnq.Sent())
+	})
 
 	t.Run("CanChangePassword", func(t *testing.T) {
 		t.Parallel()
@@ -3254,6 +3553,227 @@ func oauth2Callback(t *testing.T, client *codersdk.Client, opts ...func(*http.Re
 		_ = res.Body.Close()
 	})
 	return res
+}
+
+func newOAuth2Browser(t *testing.T) *http.Client {
+	t.Helper()
+	jar, err := cookiejar.New(nil)
+	require.NoError(t, err)
+	return &http.Client{
+		Jar: jar,
+		CheckRedirect: func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}
+}
+
+// oauth2BrowserGet closes the response body in t.Cleanup.
+func oauth2BrowserGet(t *testing.T, browser *http.Client, client *codersdk.Client, path string, query url.Values, sessionToken string) *http.Response {
+	t.Helper()
+	u, err := client.URL.Parse(path)
+	require.NoError(t, err)
+	u.RawQuery = query.Encode()
+	req, err := http.NewRequestWithContext(testutil.Context(t, testutil.WaitShort), http.MethodGet, u.String(), nil)
+	require.NoError(t, err)
+	if sessionToken != "" {
+		req.Header.Set(codersdk.SessionTokenHeader, sessionToken)
+	}
+	res, err := browser.Do(req)
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		_ = res.Body.Close()
+	})
+	return res
+}
+
+// TestUserOIDCMergeStateParam covers how the OIDC login callback handles an
+// oidc_merge_state value when the browser has no conversion cookie. PKCE is
+// off, so the callback relies on the state check alone.
+//
+//nolint:bodyclose // oauth2BrowserGet closes response bodies in t.Cleanup.
+func TestUserOIDCMergeStateParam(t *testing.T) {
+	t.Parallel()
+
+	const callbackPath = "/api/v2/users/oidc/callback"
+
+	setup := func(t *testing.T, email string) (*codersdk.Client, *coderd.OIDCConfig, codersdk.CreateFirstUserResponse) {
+		t.Helper()
+		fake := oidctest.NewFakeIDP(t,
+			oidctest.WithServing(),
+			oidctest.WithDefaultIDClaims(map[string]any{
+				"email":          email,
+				"email_verified": true,
+				"sub":            uuid.NewString(),
+			}),
+		)
+		cfg := fake.OIDCConfig(t, nil, func(cfg *coderd.OIDCConfig) {
+			cfg.AllowSignups = true
+		})
+		client := coderdtest.New(t, &coderdtest.Options{OIDCConfig: cfg})
+		owner := coderdtest.CreateFirstUser(t, client)
+		callbackURL, err := client.URL.Parse(callbackPath)
+		require.NoError(t, err)
+		fake.SetRedirect(t, callbackURL.String())
+		return client, cfg, owner
+	}
+
+	// The code comes from a separate browser, so only the first request sets
+	// the state cookie.
+	loginWithMergeState := func(t *testing.T, client *codersdk.Client, cfg *coderd.OIDCConfig, state string) (*http.Response, string) {
+		t.Helper()
+		browser := newOAuth2Browser(t)
+		res := oauth2BrowserGet(t, browser, client, callbackPath, url.Values{"oidc_merge_state": {state}}, "")
+		require.Equal(t, http.StatusTemporaryRedirect, res.StatusCode)
+
+		code, err := oidctest.OAuth2GetCode(cfg.AuthCodeURL(state), newOAuth2Browser(t).Do)
+		require.NoError(t, err)
+
+		res = oauth2BrowserGet(t, browser, client, callbackPath, url.Values{"code": {code}, "state": {state}}, "")
+		body, err := io.ReadAll(res.Body)
+		require.NoError(t, err)
+		require.Empty(t, authCookieValue(res.Cookies()), "no session cookie")
+		for _, cookie := range browser.Jar.Cookies(client.URL) {
+			require.NotEqual(t, codersdk.OAuth2StateCookie, cookie.Name, "state cookie must not outlive the callback")
+		}
+		return res, string(body)
+	}
+
+	// The login route ignores a state without the merge prefix and
+	// generates its own, so the callback state no longer matches the cookie.
+	t.Run("UnprefixedIgnored", func(t *testing.T) {
+		t.Parallel()
+		email := "unprefixed@coder.com"
+		client, cfg, _ := setup(t, email)
+
+		res, body := loginWithMergeState(t, client, cfg, "state-"+uuid.NewString())
+		require.Equal(t, http.StatusUnauthorized, res.StatusCode)
+		require.Contains(t, body, "State mismatched.")
+
+		ctx := testutil.Context(t, testutil.WaitShort)
+		users, err := client.Users(ctx, codersdk.UsersRequest{Search: email})
+		require.NoError(t, err)
+		require.Empty(t, users.Users, "account must not be created")
+	})
+
+	// The login route accepts a prefixed state, and the handler then
+	// requires the signed conversion cookie. The IdP identity maps to an
+	// existing password account so the request reaches the conversion
+	// check instead of failing earlier on the email check.
+	t.Run("PrefixedRequiresConvertCookie", func(t *testing.T) {
+		t.Parallel()
+		email := "prefixed@coder.com"
+		client, cfg, owner := setup(t, email)
+		_, user := coderdtest.CreateAnotherUserMutators(t, client, owner.OrganizationID, nil, func(r *codersdk.CreateUserRequestWithOrgs) {
+			r.Email = email
+		})
+
+		res, body := loginWithMergeState(t, client, cfg, httpmw.OAuth2MergeStatePrefix+uuid.NewString())
+		require.Equal(t, http.StatusBadRequest, res.StatusCode)
+		require.Contains(t, body, "Convert to oauth cookie not found")
+
+		ctx := testutil.Context(t, testutil.WaitShort)
+		info, err := client.User(ctx, user.ID.String())
+		require.NoError(t, err)
+		require.Equal(t, codersdk.LoginTypePassword, info.LoginType, "login type must not change")
+	})
+}
+
+// TestUserOAuth2GithubMergeStateParam covers how the GitHub login callback
+// handles an oidc_merge_state value when the browser has no conversion
+// cookie. The test OAuth2 config accepts any code and doesn't verify PKCE,
+// so the callback relies on the state check alone.
+//
+//nolint:bodyclose // oauth2BrowserGet closes response bodies in t.Cleanup.
+func TestUserOAuth2GithubMergeStateParam(t *testing.T) {
+	t.Parallel()
+
+	const callbackPath = "/api/v2/users/oauth2/github/callback"
+
+	setup := func(t *testing.T, email string) (*codersdk.Client, codersdk.CreateFirstUserResponse) {
+		t.Helper()
+		client := coderdtest.New(t, &coderdtest.Options{
+			GithubOAuth2Config: &coderd.GithubOAuth2Config{
+				OAuth2Config:  &testutil.OAuth2Config{},
+				AllowSignups:  true,
+				AllowEveryone: true,
+				ListOrganizationMemberships: func(context.Context, *http.Client) ([]*github.Membership, error) {
+					return []*github.Membership{}, nil
+				},
+				TeamMembership: func(context.Context, *http.Client, string, string, string) (*github.Membership, error) {
+					return nil, xerrors.New("no teams")
+				},
+				AuthenticatedUser: func(context.Context, *http.Client) (*github.User, error) {
+					return &github.User{
+						ID:    github.Int64(5454),
+						Login: github.String("merge-state"),
+					}, nil
+				},
+				ListEmails: func(context.Context, *http.Client) ([]*github.UserEmail, error) {
+					return []*github.UserEmail{{
+						Email:    github.String(email),
+						Verified: github.Bool(true),
+						Primary:  github.Bool(true),
+					}}, nil
+				},
+			},
+		})
+		return client, coderdtest.CreateFirstUser(t, client)
+	}
+
+	loginWithMergeState := func(t *testing.T, client *codersdk.Client, state string) (*http.Response, string) {
+		t.Helper()
+		browser := newOAuth2Browser(t)
+		res := oauth2BrowserGet(t, browser, client, callbackPath, url.Values{"oidc_merge_state": {state}}, "")
+		require.Equal(t, http.StatusTemporaryRedirect, res.StatusCode)
+
+		res = oauth2BrowserGet(t, browser, client, callbackPath, url.Values{"code": {"code"}, "state": {state}}, "")
+		body, err := io.ReadAll(res.Body)
+		require.NoError(t, err)
+		require.Empty(t, authCookieValue(res.Cookies()), "no session cookie")
+		for _, cookie := range browser.Jar.Cookies(client.URL) {
+			require.NotEqual(t, codersdk.OAuth2StateCookie, cookie.Name, "state cookie must not outlive the callback")
+		}
+		return res, string(body)
+	}
+
+	// The login route ignores a state without the merge prefix and
+	// generates its own, so the callback state no longer matches the cookie.
+	t.Run("UnprefixedIgnored", func(t *testing.T) {
+		t.Parallel()
+		email := "github-unprefixed@coder.com"
+		client, _ := setup(t, email)
+
+		res, body := loginWithMergeState(t, client, "state-"+uuid.NewString())
+		require.Equal(t, http.StatusUnauthorized, res.StatusCode)
+		require.Contains(t, body, "State mismatched.")
+
+		ctx := testutil.Context(t, testutil.WaitShort)
+		users, err := client.Users(ctx, codersdk.UsersRequest{Search: email})
+		require.NoError(t, err)
+		require.Empty(t, users.Users, "account must not be created")
+	})
+
+	// The login route accepts a prefixed state, and the handler then
+	// requires the signed conversion cookie. The GitHub identity maps to an
+	// existing password account so the request reaches the conversion
+	// check.
+	t.Run("PrefixedRequiresConvertCookie", func(t *testing.T) {
+		t.Parallel()
+		email := "github-prefixed@coder.com"
+		client, owner := setup(t, email)
+		_, user := coderdtest.CreateAnotherUserMutators(t, client, owner.OrganizationID, nil, func(r *codersdk.CreateUserRequestWithOrgs) {
+			r.Email = email
+		})
+
+		res, body := loginWithMergeState(t, client, httpmw.OAuth2MergeStatePrefix+uuid.NewString())
+		require.Equal(t, http.StatusBadRequest, res.StatusCode)
+		require.Contains(t, body, "Convert to oauth cookie not found")
+
+		ctx := testutil.Context(t, testutil.WaitShort)
+		info, err := client.User(ctx, user.ID.String())
+		require.NoError(t, err)
+		require.Equal(t, codersdk.LoginTypePassword, info.LoginType, "login type must not change")
+	})
 }
 
 func authCookieValue(cookies []*http.Cookie) string {

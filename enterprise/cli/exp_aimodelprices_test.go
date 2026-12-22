@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/coder/coder/v2/cli/clitest"
+	"github.com/coder/coder/v2/coderd/coderdtest"
 	"github.com/coder/coder/v2/codersdk"
 	"github.com/coder/coder/v2/enterprise/coderd/coderdenttest"
 	"github.com/coder/coder/v2/enterprise/coderd/license"
@@ -32,6 +33,7 @@ func setupAIModelPricesCLI(t *testing.T) *codersdk.Client {
 	t.Helper()
 
 	client, _ := coderdenttest.New(t, &coderdenttest.Options{
+		Options: &coderdtest.Options{SeedAIModelPrices: true},
 		LicenseOptions: &coderdenttest.LicenseOptions{
 			Features: license.Features{
 				codersdk.FeatureTemplateRBAC: 1,

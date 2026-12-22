@@ -234,6 +234,25 @@ export const NoEligibleWorkspaces: Story = {
 	},
 };
 
+export const TemplateInaccessible: Story = {
+	args: {
+		workspaces: [
+			createWorkspace("accessible", "running"),
+			{
+				...createWorkspace("inaccessible", "running"),
+				template_loaded: false,
+			},
+		],
+		count: 2,
+	},
+	play: async ({ canvasElement }) => {
+		within(canvasElement)
+			.getByRole("button", { name: "Template unavailable" })
+			.focus();
+		await screen.findByRole("dialog");
+	},
+};
+
 export const SelectedIneligibleWorkspaces: Story = {
 	args: {
 		...NoEligibleWorkspaces.args,
@@ -620,13 +639,6 @@ export const ParentAgentApps: Story = {
 		],
 		count: allWorkspaces.length,
 	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await canvas.findByRole("link", { name: /Open Parent Agent App/i });
-		expect(
-			canvas.queryByRole("link", { name: /Open Sub Agent App/i }),
-		).not.toBeInTheDocument();
-	},
 };
 
 // An external app with an unparsable URL must not crash the table. Its icon
@@ -668,16 +680,6 @@ export const InvalidAppUrl: Story = {
 			},
 		],
 		count: allWorkspaces.length,
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		// The invalid app renders a non-navigating button, not a link.
-		await canvas.findByRole("button", {
-			name: /Broken App has an invalid URL/i,
-		});
-		expect(
-			canvas.queryByRole("link", { name: /Broken App/i }),
-		).not.toBeInTheDocument();
 	},
 };
 

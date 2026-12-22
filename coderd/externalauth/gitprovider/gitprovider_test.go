@@ -80,12 +80,13 @@ func TestRejectedResponses(t *testing.T) {
 			resetHeader := headerPrefix + "Ratelimit-Reset"
 
 			for _, response := range []struct {
-				name         string
-				status       int
-				headers      http.Header
-				readError    bool
-				wantRejected bool
-				retryDelay   time.Duration
+				name             string
+				status           int
+				headers          http.Header
+				readError        bool
+				wantRejected     bool
+				wantUnauthorized bool
+				retryDelay       time.Duration
 			}{
 				{
 					name:   "ResetHeader",
@@ -123,6 +124,11 @@ func TestRejectedResponses(t *testing.T) {
 					status:       http.StatusTooManyRequests,
 					readError:    true,
 					wantRejected: true,
+				},
+				{
+					name:             "Unauthorized",
+					status:           http.StatusUnauthorized,
+					wantUnauthorized: true,
 				},
 				{
 					name:   "OtherError",
@@ -188,6 +194,12 @@ func TestRejectedResponses(t *testing.T) {
 					}
 
 					require.False(t, rateLimited)
+					unauthorized, isUnauthorized := errors.AsType[gitprovider.UnauthorizedError](err)
+					require.Equal(t, response.wantUnauthorized, isUnauthorized)
+					if isUnauthorized {
+						require.Equal(t, wantMessage, unauthorized.Error())
+						return
+					}
 					rejected, isRejected := errors.AsType[gitprovider.RejectedError](err)
 					require.Equal(t, response.wantRejected, isRejected)
 					if isRejected {

@@ -99,6 +99,21 @@ func (b *Broker) Create(t TBSubset, opts ...OpenOption) (ConnectionParams, error
 
 func (b *Broker) clean(t TBSubset, dbName string) func() {
 	return func() {
+		// Close can return before PostgreSQL finishes disconnecting. If DROP
+		// sees a backend still exiting, CountOtherDBBackends waits 100ms
+		// before checking again. Give it a few round trips to exit, but
+		// always let DROP report any remaining connections.
+		for range 5 {
+			var backends int
+			err := b.coderTestingDB.QueryRow("SELECT pg_stat_get_db_numbackends(oid) FROM pg_database WHERE datname = $1", dbName).Scan(&backends)
+			if err != nil {
+				t.Logf("failed to check connections to database %q: %v", dbName, err)
+				break
+			}
+			if backends == 0 {
+				break
+			}
+		}
 		_, err := b.coderTestingDB.Exec("DROP DATABASE " + dbName + ";")
 		if err != nil {
 			t.Logf("failed to clean up database %q: %s\n", dbName, err.Error())

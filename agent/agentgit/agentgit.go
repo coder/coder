@@ -127,18 +127,28 @@ func (h *Handler) Subscribe(paths []string) bool {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 
+	// Resolve each directory once per batch. A refresh must rediscover
+	// repositories created or replaced since the previous subscription.
+	resolved := make(map[string]struct{})
 	added := false
 	for _, p := range paths {
 		if !filepath.IsAbs(p) {
 			continue
 		}
-		p = filepath.Clean(p)
+		dir := filepath.Clean(p)
+		if info, err := os.Stat(dir); err != nil || !info.IsDir() {
+			dir = filepath.Dir(dir)
+		}
+		if _, ok := resolved[dir]; ok {
+			continue
+		}
 
-		root, err := findRepoRoot(h.execer, gitPath, p)
+		root, err := findRepoRoot(h.execer, gitPath, dir)
 		if err != nil {
 			// Not a git path — silently ignore.
 			continue
 		}
+		resolved[dir] = struct{}{}
 		if _, ok := h.repoRoots[root]; ok {
 			continue
 		}
@@ -343,18 +353,13 @@ func isRepoDeleted(execer agentexec.Execer, gitBin string, repoRoot string) bool
 }
 
 // findRepoRoot uses `git rev-parse --show-toplevel` to find the
-// repository root for the given path.
-func findRepoRoot(execer agentexec.Execer, gitBin string, p string) (string, error) {
-	// If p is a file, start from its parent directory.
-	dir := p
-	if info, err := os.Stat(dir); err != nil || !info.IsDir() {
-		dir = filepath.Dir(dir)
-	}
+// repository root for the given directory.
+func findRepoRoot(execer agentexec.Execer, gitBin string, dir string) (string, error) {
 	cmd := execer.CommandContext(context.Background(), gitBin, "rev-parse", "--show-toplevel")
 	cmd.Dir = dir
 	out, err := cmd.Output()
 	if err != nil {
-		return "", xerrors.Errorf("no git repo found for %s", p)
+		return "", xerrors.Errorf("no git repo found for %s", dir)
 	}
 	root := filepath.FromSlash(strings.TrimSpace(string(out)))
 	// Resolve symlinks and short (8.3) names on Windows so the
@@ -423,10 +428,16 @@ func computeGitDiff(ctx context.Context, logger slog.Logger, execer agentexec.Ex
 		hasCommits = false
 	}
 
+	// Keep patches machine-readable and include full blob IDs so
+	// clients can verify file contents against the diff.
+	diffArgs := []string{
+		"-C", repoRoot, "diff", "--no-ext-diff", "--no-textconv",
+		"--full-index", "--no-color", "--src-prefix=a/", "--dst-prefix=b/",
+	}
 	if hasCommits {
 		// `git diff HEAD` captures both staged and unstaged changes
 		// relative to HEAD in a single unified diff.
-		cmd := execer.CommandContext(ctx, gitBin, "-C", repoRoot, "diff", "HEAD")
+		cmd := execer.CommandContext(ctx, gitBin, append(diffArgs, "HEAD")...)
 		out, err := cmd.Output()
 		if err != nil {
 			return "", xerrors.Errorf("git diff HEAD: %w", err)
@@ -455,7 +466,7 @@ func computeGitDiff(ctx context.Context, logger slog.Logger, execer agentexec.Ex
 		// Use `git diff --no-index /dev/null <file>` to generate
 		// a unified diff for untracked files.
 		var stdout bytes.Buffer
-		untrackedCmd := execer.CommandContext(ctx, gitBin, "-C", repoRoot, "diff", "--no-index", "--", "/dev/null", f)
+		untrackedCmd := execer.CommandContext(ctx, gitBin, append(diffArgs, "--no-index", "--", "/dev/null", f)...)
 		untrackedCmd.Stdout = &stdout
 		// git diff --no-index exits with 1 when files differ,
 		// which is expected. We ignore the error and check for

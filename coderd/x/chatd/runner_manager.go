@@ -101,6 +101,7 @@ type runnerManager struct {
 	runners       map[runnerKey]*runnerRecord
 	runnersByChat map[uuid.UUID]map[uuid.UUID]*runnerRecord
 	cleaning      map[runnerKey]*runnerRecord
+	idleCh        chan struct{} // Allocated only while tests wait for idle.
 
 	wg sync.WaitGroup
 }
@@ -130,10 +131,22 @@ func (m *runnerManager) wait() {
 	m.wg.Wait()
 }
 
-func (m *runnerManager) idle() bool {
+func (m *runnerManager) idleLocked() bool {
+	return len(m.runners) == 0 && len(m.cleaning) == 0
+}
+
+// idleWait returns nil if already idle. Register under the same lock as
+// cleanup so the last runner cannot finish between the check and the wait.
+func (m *runnerManager) idleWait() <-chan struct{} {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return len(m.runners) == 0 && len(m.cleaning) == 0
+	if m.idleLocked() {
+		return nil
+	}
+	if m.idleCh == nil {
+		m.idleCh = make(chan struct{})
+	}
+	return m.idleCh
 }
 
 func (m *runnerManager) Spawn(ctx context.Context, req spawnRunnerRequest) error {
@@ -294,17 +307,13 @@ func (m *runnerManager) registerCleanupWaiter(key runnerKey, rec *runnerRecord) 
 	m.wg.Go(func() {
 		<-rec.done
 		if m.ctx.Err() != nil {
-			m.mu.Lock()
-			delete(m.cleaning, key)
-			m.mu.Unlock()
+			m.handleCleanupDone(key)
 			return
 		}
 		select {
 		case m.cleanupDoneCh <- key:
 		case <-m.ctx.Done():
-			m.mu.Lock()
-			delete(m.cleaning, key)
-			m.mu.Unlock()
+			m.handleCleanupDone(key)
 		}
 	})
 }
@@ -312,6 +321,10 @@ func (m *runnerManager) registerCleanupWaiter(key runnerKey, rec *runnerRecord) 
 func (m *runnerManager) handleCleanupDone(key runnerKey) {
 	m.mu.Lock()
 	delete(m.cleaning, key)
+	if m.idleCh != nil && m.idleLocked() {
+		close(m.idleCh)
+		m.idleCh = nil
+	}
 	m.mu.Unlock()
 }
 
@@ -374,7 +387,7 @@ func (m *runnerManager) releaseOwnershipHints(keys []runnerKey) {
 	for id := range uniqueChatIDs {
 		syncIDs = append(syncIDs, id)
 	}
-	chats, err := m.opts.Store.GetChatsByIDsForRunnerSync(ctx, syncIDs)
+	chats, err := m.opts.Store.GetChatsByIDs(ctx, syncIDs)
 	if err != nil {
 		m.opts.Logger.Warn(ctx, "chatworker shutdown ownership lookup failed", slogError(err))
 	}
@@ -435,7 +448,7 @@ func (m *runnerManager) syncOnce(ctx context.Context) error {
 	for id := range idsByChat {
 		chatIDs = append(chatIDs, id)
 	}
-	chats, err := m.opts.Store.GetChatsByIDsForRunnerSync(ctx, chatIDs)
+	chats, err := m.opts.Store.GetChatsByIDs(ctx, chatIDs)
 	if err != nil {
 		return xerrors.Errorf("get chats for runner sync: %w", err)
 	}

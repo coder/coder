@@ -141,14 +141,14 @@ checksum_file="coder_${version}_checksums.txt"
 sha256sum ./* | sed -e 's/\.\///' - >"$checksum_file"
 popd
 
-# Sign the checksums file if we have a GPG key. We skip this step in dry-run
+# Sign the checksums file with the release key. We skip this step in dry-run
 # because we don't want to sign a fake release with our real key.
-if [[ "$dry_run" == 0 ]] && [[ "${CODER_GPG_RELEASE_KEY_BASE64:-}" != "" ]]; then
+if [[ "$dry_run" == 0 ]]; then
 	log "--- Signing checksums file"
 	log
 
 	execrelative ../sign_with_gpg.sh "${temp_dir}/${checksum_file}"
-	signed_checksum_path="${temp_dir}/${checksum_file}.asc"
+	signed_checksum_path="${temp_dir}/${checksum_file}.v2.asc"
 
 	if [[ ! -e "$signed_checksum_path" ]]; then
 		log "Signed checksum file not found: ${signed_checksum_path}"

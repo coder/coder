@@ -499,56 +499,52 @@ url = "https://github.com/digitalocean/doctl/releases/download/v1.186.0/doctl-1.
 url_api = "https://api.github.com/repos/digitalocean/doctl/releases/assets/639941866"
 
 [[tools.go]]
-version = "1.26.11"
+version = "1.26.12"
 backend = "core:go"
 
 [tools.go."platforms.linux-arm64"]
-checksum = "sha256:6c2f29b458b5add0835f18b776f69c8881a6d88428f1484a6da55755e620757e"
-url = "https://dl.google.com/go/go1.26.11.linux-arm64.tar.gz"
+checksum = "sha256:f9d17b1a3568a74cf5ff519f43de64dd6b90460fb0fc875324b3df8aba991428"
+url = "https://dl.google.com/go/go1.26.12.linux-arm64.tar.gz"
 
 [tools.go."platforms.linux-arm64-musl"]
-checksum = "sha256:6c2f29b458b5add0835f18b776f69c8881a6d88428f1484a6da55755e620757e"
-url = "https://dl.google.com/go/go1.26.11.linux-arm64.tar.gz"
+checksum = "sha256:f9d17b1a3568a74cf5ff519f43de64dd6b90460fb0fc875324b3df8aba991428"
+url = "https://dl.google.com/go/go1.26.12.linux-arm64.tar.gz"
 
 [tools.go."platforms.linux-x64"]
-checksum = "sha256:9849f4e04ee35303714e34fbc3ac8ab44ea3e448a95aa182f91e3b9b79c710ec"
-url = "https://dl.google.com/go/go1.26.11.linux-amd64.tar.gz"
+checksum = "sha256:625e6b3f7170876645a980a9c5813c1bba8b3182ba2d06f002b8dcbb599b9f1f"
+url = "https://dl.google.com/go/go1.26.12.linux-amd64.tar.gz"
 
 [tools.go."platforms.linux-x64-baseline"]
-checksum = "sha256:9849f4e04ee35303714e34fbc3ac8ab44ea3e448a95aa182f91e3b9b79c710ec"
-url = "https://dl.google.com/go/go1.26.11.linux-amd64.tar.gz"
+checksum = "sha256:625e6b3f7170876645a980a9c5813c1bba8b3182ba2d06f002b8dcbb599b9f1f"
+url = "https://dl.google.com/go/go1.26.12.linux-amd64.tar.gz"
 
 [tools.go."platforms.linux-x64-musl"]
-checksum = "sha256:9849f4e04ee35303714e34fbc3ac8ab44ea3e448a95aa182f91e3b9b79c710ec"
-url = "https://dl.google.com/go/go1.26.11.linux-amd64.tar.gz"
+checksum = "sha256:625e6b3f7170876645a980a9c5813c1bba8b3182ba2d06f002b8dcbb599b9f1f"
+url = "https://dl.google.com/go/go1.26.12.linux-amd64.tar.gz"
 
 [tools.go."platforms.linux-x64-musl-baseline"]
-checksum = "sha256:9849f4e04ee35303714e34fbc3ac8ab44ea3e448a95aa182f91e3b9b79c710ec"
-url = "https://dl.google.com/go/go1.26.11.linux-amd64.tar.gz"
+checksum = "sha256:625e6b3f7170876645a980a9c5813c1bba8b3182ba2d06f002b8dcbb599b9f1f"
+url = "https://dl.google.com/go/go1.26.12.linux-amd64.tar.gz"
 
 [tools.go."platforms.macos-arm64"]
-checksum = "sha256:e3a42e67a7a8acf450ebada2b074c7ca863000ca514907b7185b45e8f5cdff57"
-url = "https://dl.google.com/go/go1.26.11.darwin-arm64.tar.gz"
+checksum = "sha256:8b4ad658d0e26c675a8ea1577dd19720e0abaa71d1b74745fb780e271889674d"
+url = "https://dl.google.com/go/go1.26.12.darwin-arm64.tar.gz"
 
 [tools.go."platforms.macos-x64"]
-checksum = "sha256:394baae971332f2bc783d6e2004ae57101479bd3b06ed8209a3fe3570d4ce498"
-url = "https://dl.google.com/go/go1.26.11.darwin-amd64.tar.gz"
+checksum = "sha256:2fe7122cfcb50fd1e41e804402900c9ff142bd00aa9e4ffaa0de4f0340b0b5e6"
+url = "https://dl.google.com/go/go1.26.12.darwin-amd64.tar.gz"
 
 [tools.go."platforms.macos-x64-baseline"]
-checksum = "sha256:394baae971332f2bc783d6e2004ae57101479bd3b06ed8209a3fe3570d4ce498"
-url = "https://dl.google.com/go/go1.26.11.darwin-amd64.tar.gz"
+checksum = "sha256:2fe7122cfcb50fd1e41e804402900c9ff142bd00aa9e4ffaa0de4f0340b0b5e6"
+url = "https://dl.google.com/go/go1.26.12.darwin-amd64.tar.gz"
 
 [tools.go."platforms.windows-x64"]
-checksum = "sha256:71ae086f0137e665f855a811cc119152b6a783e0bbc1b906e709f46d80141eb0"
-url = "https://dl.google.com/go/go1.26.11.windows-amd64.zip"
+checksum = "sha256:9c7ccefaccc9865cc5493fb02f6eddc053d45acbc6e86f30ab6c400613d7fcf4"
+url = "https://dl.google.com/go/go1.26.12.windows-amd64.zip"
 
 [tools.go."platforms.windows-x64-baseline"]
-checksum = "sha256:71ae086f0137e665f855a811cc119152b6a783e0bbc1b906e709f46d80141eb0"
-url = "https://dl.google.com/go/go1.26.11.windows-amd64.zip"
-
-[[tools."go:github.com/coder/paralleltestctx/cmd/paralleltestctx"]]
-version = "95009df793fb85bcbe71628e6dded30e5cfdb3c3"
-backend = "go:github.com/coder/paralleltestctx/cmd/paralleltestctx"
+checksum = "sha256:9c7ccefaccc9865cc5493fb02f6eddc053d45acbc6e86f30ab6c400613d7fcf4"
+url = "https://dl.google.com/go/go1.26.12.windows-amd64.zip"
 
 [[tools."go:github.com/coder/sqlc/cmd/sqlc"]]
 version = "fb627c9c93f089ff1888f6799ca348986b2818e0"

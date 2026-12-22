@@ -101,6 +101,7 @@ These endpoints never populate a field marked Not returned.
 | `template_display_name`                                        | Always returned                               |
 | `template_icon`                                                | Always returned                               |
 | `template_id`                                                  | Always returned                               |
+| `template_loaded`                                              | `template`                                    |
 | `template_name`                                                | Always returned                               |
 | `template_require_active_version`                              | `template`                                    |
 | `template_use_classic_parameter_flow`                          | `template`                                    |
@@ -110,6 +111,7 @@ These endpoints never populate a field marked Not returned.
 | `latest_build.created_at`                                      | `latest_build`                                |
 | `latest_build.daily_cost`                                      | `latest_build`                                |
 | `latest_build.deadline`                                        | `latest_build`                                |
+| `latest_build.deadline_change`                                 | `latest_build`                                |
 | `latest_build.has_external_agent`                              | `latest_build`                                |
 | `latest_build.id`                                              | `latest_build`                                |
 | `latest_build.initiator_id`                                    | `latest_build`                                |

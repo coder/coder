@@ -51,9 +51,6 @@ func recoverDB(ctx context.Context, logger slog.Logger, cfg *devConfig) error {
 
 	if isBuiltinPG {
 		pgDir := filepath.Join(cfg.configDir, "postgres")
-		if _, err := os.Stat(filepath.Join(pgDir, "data")); err != nil {
-			return nil // Fresh install.
-		}
 		if cfg.dbReset {
 			logger.Warn(ctx, "wiping built-in database (--db-reset)")
 			if err := os.RemoveAll(pgDir); err != nil {
@@ -61,8 +58,12 @@ func recoverDB(ctx context.Context, logger slog.Logger, cfg *devConfig) error {
 			}
 			return nil
 		}
-		if err := config.ValidateBuiltinPostgresVersion(pgDir); err != nil {
+		selection, err := config.BuiltinPostgresConfig(pgDir)
+		if err != nil {
 			return err
+		}
+		if selection.FreshData {
+			return nil // Fresh install.
 		}
 		stopPG, err := startTempPostgresSetURL(ctx, logger, cfg, &pgURL)
 		if err != nil {
@@ -546,7 +547,11 @@ func connectDB(ctx context.Context, pgURL string) (*sql.DB, error) {
 
 func startTempPostgresSetURL(ctx context.Context, logger slog.Logger, cfg *devConfig, pgURL *string) (func(), error) {
 	pgDir := filepath.Join(cfg.configDir, "postgres")
-	cleanStalePIDFile(filepath.Join(pgDir, "data"))
+	selection, err := config.BuiltinPostgresConfig(pgDir)
+	if err != nil {
+		return nil, err
+	}
+	cleanStalePIDFile(selection.DataPath)
 
 	passwordBytes, err := os.ReadFile(filepath.Join(pgDir, "password"))
 	if err != nil {
@@ -567,10 +572,10 @@ func startTempPostgresSetURL(ctx context.Context, logger slog.Logger, cfg *devCo
 
 	ep := embeddedpostgres.NewDatabase(
 		embeddedpostgres.DefaultConfig().
-			Version(embeddedpostgres.V13).
-			BinariesPath(filepath.Join(pgDir, "bin")).
+			Version(selection.Version).
+			BinariesPath(selection.BinariesPath).
 			CachePath(filepath.Join(pgDir, "cache")).
-			DataPath(filepath.Join(pgDir, "data")).
+			DataPath(selection.DataPath).
 			RuntimePath(filepath.Join(pgDir, "runtime")).
 			Port(uint32(port)). //nolint:gosec // port from listener, fits uint32.
 			Username("coder").

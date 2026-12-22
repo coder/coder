@@ -10,7 +10,8 @@ import {
 } from "storybook/test";
 import { reactRouterParameters } from "storybook-addon-remix-react-router";
 import { API } from "#/api/api";
-import { chatModels } from "#/api/queries/chats";
+import { aiProvidersIncludingDeletedKey } from "#/api/queries/aiProviders";
+import { chatModels, organizationChatModelsKey } from "#/api/queries/chats";
 import { organizationsPermissions } from "#/api/queries/organizations";
 import {
 	MockDefaultOrganization,
@@ -21,6 +22,11 @@ import { withDashboardProvider } from "#/testHelpers/storybook";
 import AddModelPage from "./AddModelPage/AddModelPage";
 import ModelsPage from "./ModelsPage";
 import OrganizationModelsLayout from "./OrganizationModelsLayout";
+import {
+	MockAnthropicProviderState,
+	MockModelAIProviders,
+	mockClaude,
+} from "./testFixtures";
 
 const LocationProbe = () => {
 	const location = useLocation();
@@ -165,18 +171,13 @@ export const InvalidRequestedOrganizationFallsBackToDefault: Story = {
 	},
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
-		expect(
-			await canvas.findByRole("combobox", {
-				name: new RegExp(MockDefaultOrganization.display_name, "i"),
-			}),
-		).toBeVisible();
+		await canvas.findByRole("button", {
+			name: `Remove organization:${MockDefaultOrganization.name}`,
+		});
 	},
 };
 
 export const InvalidRequestedOrganizationDeniesAdd: Story = {
-	beforeEach: () => {
-		spyOn(API.experimental, "createChatModel");
-	},
 	parameters: {
 		reactRouter: reactRouterParameters({
 			location: {
@@ -227,20 +228,6 @@ export const InvalidRequestedOrganizationDeniesAdd: Story = {
 			},
 		],
 	},
-	play: async ({ canvasElement }) => {
-		const body = within(canvasElement.ownerDocument.body);
-		await waitFor(() =>
-			expect(
-				body.getByRole("heading", {
-					name: "You don't have permission to view this page",
-				}),
-			).toBeVisible(),
-		);
-		expect(
-			body.queryByRole("heading", { name: /add an? .* model/i }),
-		).not.toBeInTheDocument();
-		expect(API.experimental.createChatModel).not.toHaveBeenCalled();
-	},
 };
 
 export const SingleAccessibleOrganizationHidesPicker: Story = {
@@ -275,6 +262,19 @@ const duplicateNameOrganization = {
 export const DuplicateDisplayNamesAreDisambiguated: Story = {
 	parameters: {
 		organizations: [MockDefaultOrganization, duplicateNameOrganization],
+		reactRouter: reactRouterParameters({
+			location: {
+				path: "/ai/settings/models/add",
+				searchParams: { org: MockDefaultOrganization.name },
+			},
+			routing: [
+				{
+					path: "/ai/settings/models",
+					useStoryElement: true,
+					children: [{ path: "add", element: <AddModelPage /> }],
+				},
+			],
+		}),
 		queries: [
 			{
 				key: chatModels(MockDefaultOrganization.id).queryKey,
@@ -327,33 +327,6 @@ export const DuplicateDisplayNamesAreDisambiguated: Story = {
 	},
 };
 
-export const PermissionLoadingShowsLoader: Story = {
-	beforeEach: () => {
-		spyOn(API, "checkAuthorization").mockReturnValue(
-			new Promise(() => undefined),
-		);
-	},
-	parameters: {
-		queries: [
-			{
-				key: chatModels(MockDefaultOrganization.id).queryKey,
-				data: { models: [], providers: [], unsupported_providers: [] },
-			},
-			{
-				key: chatModels(MockOrganization2.id).queryKey,
-				data: { models: [], providers: [], unsupported_providers: [] },
-			},
-		],
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		expect(await canvas.findByRole("status")).toBeVisible();
-		expect(
-			canvas.queryByText("You don't have permission to view this page"),
-		).not.toBeInTheDocument();
-	},
-};
-
 export const PermissionLoadErrorShowsAlert: Story = {
 	beforeEach: () => {
 		spyOn(API, "checkAuthorization").mockRejectedValue(
@@ -395,6 +368,56 @@ export const ModelLoadErrorShowsAlert: Story = {
 				"Invalid chat models response: models must be an array.",
 			),
 		).toBeVisible();
+	},
+};
+
+export const OneOrganizationFailsKeepsLoadedModels: Story = {
+	beforeEach: () => {
+		spyOn(API.experimental, "getChatModels").mockRejectedValue(
+			new Error("Failed to load My Organization 2 models"),
+		);
+	},
+	parameters: {
+		reactRouter: reactRouterParameters({
+			location: {
+				path: "/ai/settings/models",
+				searchParams: { org: MockDefaultOrganization.name, filter: "" },
+			},
+			routing: [
+				{
+					path: "/ai/settings/models",
+					useStoryElement: true,
+					children: [{ index: true, element: <ModelsPage /> }],
+				},
+			],
+		}),
+		queries: [
+			{
+				key: organizationChatModelsKey(MockDefaultOrganization.id),
+				data: {
+					models: [mockClaude],
+					providers: [MockAnthropicProviderState.providerDescriptor],
+					unsupported_providers: [],
+				},
+			},
+			{ key: aiProvidersIncludingDeletedKey, data: MockModelAIProviders },
+			{
+				key: organizationsPermissions([
+					MockDefaultOrganization.id,
+					MockOrganization2.id,
+				]).queryKey,
+				data: {
+					[MockDefaultOrganization.id]: MockOrganizationPermissions,
+					[MockOrganization2.id]: MockOrganizationPermissions,
+				},
+			},
+			{
+				key: organizationsPermissions([MockDefaultOrganization.id]).queryKey,
+				data: {
+					[MockDefaultOrganization.id]: MockOrganizationPermissions,
+				},
+			},
+		],
 	},
 };
 

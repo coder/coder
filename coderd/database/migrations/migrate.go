@@ -163,7 +163,7 @@ func Up(db *sql.DB, opts ...Option) (retErr error) {
 	_, m, err := setup(db, o.fs, r)
 	if err != nil {
 		r.cancel()
-		return xerrors.Errorf("migrate setup: %w", err)
+		return r.finish(xerrors.Errorf("migrate setup: %w", err))
 	}
 	defer func() {
 		srcErr, dbErr := m.Close()

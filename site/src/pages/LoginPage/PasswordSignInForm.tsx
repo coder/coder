@@ -101,7 +101,12 @@ export const PasswordSignInForm: React.FC<PasswordSignInFormProps> = ({
 				</span>
 			</div>
 
-			<Button size="lg" disabled={isSigningIn} className="w-full" type="submit">
+			<Button
+				size="lg"
+				disabled={isSigningIn || form.isSubmitting}
+				className="w-full"
+				type="submit"
+			>
 				<Spinner loading={isSigningIn} />
 				Sign in
 			</Button>

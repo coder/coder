@@ -45,8 +45,11 @@ func (r *Runner) RunReturningWorkspace(ctx context.Context, id string, logs io.W
 
 	logs = loadtestutil.NewSyncWriter(logs)
 	logger := slog.Make(sloghuman.Sink(logs)).Leveled(slog.LevelDebug)
+	// Request bodies are not logged because they can carry sensitive build
+	// parameter values, and polled build and workspace responses would fill
+	// the bounded run log. Each request still logs its method, URL and status.
+	r.client.SetLogBodies(false)
 	r.client.SetLogger(logger)
-	r.client.SetLogBodies(true)
 
 	req := r.cfg.Request
 	if req.Name == "" {
@@ -62,6 +65,7 @@ func (r *Runner) RunReturningWorkspace(ctx context.Context, id string, logs io.W
 		return SlimWorkspace{}, xerrors.Errorf("create workspace: %w", err)
 	}
 	r.workspaceID = workspace.ID
+	_, _ = fmt.Fprintf(logs, "Created workspace %q (%s), build %s\n", workspace.Name, workspace.ID, workspace.LatestBuild.ID)
 
 	if r.cfg.NoWaitForBuild {
 		_, _ = fmt.Fprintln(logs, "Skipping waiting for build")
@@ -130,8 +134,8 @@ func (r *CleanupRunner) Run(ctx context.Context, _ string, logs io.Writer) error
 		return nil
 	}
 	logger.Info(ctx, "deleting workspace", slog.F("workspace_id", r.workspaceID))
+	r.client.SetLogBodies(false)
 	r.client.SetLogger(logger)
-	r.client.SetLogBodies(true)
 
 	ws, err := r.client.Workspace(ctx, r.workspaceID, codersdk.WorkspaceOptions{
 		// Only the latest build's job status is read below.

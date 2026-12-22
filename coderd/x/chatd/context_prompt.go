@@ -18,9 +18,9 @@ import (
 	"github.com/coder/coder/v2/codersdk/workspacesdk"
 )
 
-// contextBodyUnmarshalOptions reads the protojson resource bodies written by
-// the agent context push (coderd/agentapi/context.go). DiscardUnknown keeps
-// the reader forward compatible as new body fields are added to the proto.
+// contextBodyUnmarshalOptions reads the ProtoJSON bodies encoded by
+// agentsdk.ValidateContextResource and stored by PushContextState.
+// DiscardUnknown keeps the reader forward compatible as fields are added.
 var contextBodyUnmarshalOptions = protojson.UnmarshalOptions{DiscardUnknown: true}
 
 // decodeInstructionFileBody decodes a protojson instruction-file resource

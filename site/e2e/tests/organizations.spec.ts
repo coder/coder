@@ -52,6 +52,5 @@ test("create and delete organization", async ({ page }) => {
 	const dialog = page.getByTestId("dialog");
 	await dialog.getByLabel("Name").fill(newName);
 	await dialog.getByRole("button", { name: "Delete" }).click();
-	await page.waitForTimeout(1000);
 	await expect(page.getByText(/deleted successfully/)).toBeVisible();
 });

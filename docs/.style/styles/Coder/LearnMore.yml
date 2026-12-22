@@ -1,0 +1,13 @@
+# Coder.LearnMore - end-of-page navigation is "Learn more", not "Next steps".
+# Refer to word-choice.md#learn-more-not-next-steps for the rule.
+#
+# The rule checks headings only, so "What's next?" in a sequenced tutorial and
+# prose that mentions next steps stay clean.
+extends: existence
+message: "Use 'Learn more' instead of '%s' for the end-of-page heading. Refer to word-choice.md#learn-more-not-next-steps."
+link: https://github.com/coder/coder/blob/main/docs/.style/style-guide/word-choice.md#learn-more-not-next-steps
+level: suggestion
+scope: heading
+ignorecase: true
+tokens:
+  - '\bnext steps\b'

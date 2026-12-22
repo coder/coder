@@ -323,10 +323,12 @@ func TestProxy_StaleTunnelStopsRoutingAfterProviderChange(t *testing.T) {
 
 			// newTestProxy seeds the router from the store via the
 			// initial Reload, so the first CONNECT is MITM'd as alpha.
+			metrics := aibridgeproxyd.NewMetrics(prometheus.NewRegistry())
 			srv := newTestProxy(t,
 				withGatewayURL(bridged.URL),
 				withAllowedPorts("443"),
 				withRefreshProviders(store.refresh),
+				withMetrics(metrics),
 			)
 
 			certPool := getProxyCertPool(t)
@@ -362,6 +364,10 @@ func TestProxy_StaleTunnelStopsRoutingAfterProviderChange(t *testing.T) {
 			require.Equal(t, http.StatusOK, status)
 			require.Equal(t, "/alpha/v1/messages", recorder.load(),
 				"first request must be routed to aibridged while alpha is enabled")
+			require.Equal(t, 1.0, promtest.ToFloat64(metrics.MITMResponsesTotal.WithLabelValues("200", "alpha")),
+				"the first request must count as an AI Gateway response")
+			require.Equal(t, 0.0, promtest.ToFloat64(metrics.InflightMITMRequests.WithLabelValues("alpha")),
+				"the first request must no longer be in flight")
 
 			// Apply the provider change and reload. The atomic router swap
 			// takes effect immediately, but the client's connection (and
@@ -372,12 +378,18 @@ func TestProxy_StaleTunnelStopsRoutingAfterProviderChange(t *testing.T) {
 			// Second request on the same tunnel: aibridged must NOT see it.
 			// The connection is hijacked so the request reaches the proxy's
 			// handleRequest with the stale CONNECT-time provider; the fix
-			// re-validates against the live router and passes through to
-			// the original upstream (alpha.invalid, which fails DNS).
+			// re-validates against the live router and rejects the request.
 			recorder.reset()
-			_, _ = sendThroughTunnel("/v1/should-not-route")
+			status, err = sendThroughTunnel("/v1/should-not-route")
+			require.NoError(t, err)
+			require.Equal(t, http.StatusForbidden, status,
+				"%s, the proxy must reject the request on the stale tunnel", tc.changeDescription)
 			require.Empty(t, recorder.load(),
 				"%s, aibridged must not receive the request even on a reused tunnel", tc.changeDescription)
+			require.Equal(t, 0.0, promtest.ToFloat64(metrics.MITMResponsesTotal.WithLabelValues("403", "alpha")),
+				"%s, the rejection must not be counted as an AI Gateway response", tc.changeDescription)
+			require.Equal(t, 0.0, promtest.ToFloat64(metrics.InflightMITMRequests.WithLabelValues("alpha")),
+				"%s, the rejection must not decrement the inflight gauge", tc.changeDescription)
 		})
 	}
 }

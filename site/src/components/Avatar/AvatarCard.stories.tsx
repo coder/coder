@@ -12,7 +12,7 @@ type Story = StoryObj<typeof AvatarCard>;
 export const WithImage: Story = {
 	args: {
 		header: "Coder",
-		imgUrl: "https://avatars.githubusercontent.com/u/95932066?s=200&v=4",
+		imgUrl: "/pwa-icon-192.png",
 		subtitle: "56 members",
 	},
 };

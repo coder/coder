@@ -2,11 +2,19 @@ package coderd
 
 import (
 	"context"
+	"database/sql"
+	"slices"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/lib/pq"
+	"github.com/prometheus/client_golang/prometheus"
+	promtest "github.com/prometheus/client_golang/prometheus/testutil"
+	dto "github.com/prometheus/client_model/go"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"golang.org/x/xerrors"
 
@@ -33,19 +41,20 @@ func TestCommitQuotaRetry(t *testing.T) {
 	setup := func(t *testing.T, faults *quotaFaults) (*committer, *quartz.Mock, *proto.CommitQuotaRequest) {
 		t.Helper()
 		db, _ := dbtestutil.NewDB(t)
-		org := dbgen.Organization(t, db, database.Organization{})
 		user := dbgen.User(t, db, database.User{})
-		dbgen.OrganizationMember(t, db, database.OrganizationMember{UserID: user.ID, OrganizationID: org.ID})
+		org := dbfake.Organization(t, db).Members(user).Do().Org
 		ws := dbfake.WorkspaceBuild(t, db, database.WorkspaceTable{
 			OrganizationID: org.ID,
 			OwnerID:        user.ID,
 		}).Do()
 		clock := quartz.NewMock(t)
+		// Serialization retries happen only at SERIALIZABLE isolation.
 		c := &committer{
-			Log:      testutil.Logger(t),
-			Database: &quotaFaultStore{Store: db, faults: faults},
-			Clock:    clock,
-			jitter:   identityJitter,
+			Log:          testutil.Logger(t),
+			Database:     &quotaFaultStore{Store: db, faults: faults},
+			Clock:        clock,
+			Serializable: true,
+			jitter:       identityJitter,
 		}
 		return c, clock, &proto.CommitQuotaRequest{JobId: ws.Build.JobID.String(), DailyCost: 10}
 	}
@@ -207,9 +216,10 @@ func TestCommitQuotaRetry(t *testing.T) {
 // receives the 1-indexed transaction attempt.
 type quotaFaults struct {
 	attempts atomic.Int64
-	// consumedErr, if it returns non-nil, fails GetQuotaConsumedForUser.
+	// consumedErr, if it returns non-nil, fails ChargeWorkspaceBuildQuota.
 	consumedErr func(attempt int) error
-	// allowance replaces GetQuotaAllowanceForUser.
+	// allowance sets the Everyone group's allowance in the attempt's
+	// transaction before ChargeWorkspaceBuildQuota.
 	allowance func(attempt int) int64
 	// afterBodyErr, if it returns non-nil, fails the transaction after the
 	// body succeeds, simulating a failure at commit.
@@ -235,18 +245,630 @@ func (s *quotaFaultStore) InTx(fn func(database.Store) error, opts *database.TxO
 	}, opts)
 }
 
-func (s *quotaFaultStore) GetQuotaConsumedForUser(ctx context.Context, arg database.GetQuotaConsumedForUserParams) (int64, error) {
+func (s *quotaFaultStore) ChargeWorkspaceBuildQuota(ctx context.Context, arg database.ChargeWorkspaceBuildQuotaParams) (database.ChargeWorkspaceBuildQuotaRow, error) {
 	if s.faults.consumedErr != nil {
 		if err := s.faults.consumedErr(s.attempt); err != nil {
-			return 0, err
+			return database.ChargeWorkspaceBuildQuotaRow{}, err
 		}
 	}
-	return s.Store.GetQuotaConsumedForUser(ctx, arg)
+	if s.faults.allowance != nil {
+		// The Everyone group's ID is the organization's.
+		group, err := s.GetGroupByID(ctx, arg.OrganizationID)
+		if err != nil {
+			return database.ChargeWorkspaceBuildQuotaRow{}, err
+		}
+		_, err = s.UpdateGroupByID(ctx, database.UpdateGroupByIDParams{
+			ID:             group.ID,
+			Name:           group.Name,
+			DisplayName:    group.DisplayName,
+			AvatarURL:      group.AvatarURL,
+			QuotaAllowance: int32(s.faults.allowance(s.attempt)), //nolint:gosec // Test values are small.
+		})
+		if err != nil {
+			return database.ChargeWorkspaceBuildQuotaRow{}, err
+		}
+	}
+	return s.Store.ChargeWorkspaceBuildQuota(ctx, arg)
 }
 
-func (s *quotaFaultStore) GetQuotaAllowanceForUser(ctx context.Context, arg database.GetQuotaAllowanceForUserParams) (int64, error) {
-	if s.faults.allowance != nil {
-		return s.faults.allowance(s.attempt), nil
+// TestCommitQuotaLock covers quota commit serialization per owner and
+// organization. Committers with separate quotaLocks stand in for replicas.
+func TestCommitQuotaLock(t *testing.T) {
+	t.Parallel()
+
+	t.Run("CrossReplica", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+		env := newQuotaLockEnv(t, 100)
+		clock := quartz.NewMock(t)
+		lockWait := clock.Trap().NewTimer("CommitQuota", "lock_wait")
+		defer lockWait.Close()
+
+		hooksB := &quotaHooks{}
+		replicaB := env.committer(t, clock, newQuotaLocks(), hooksB)
+		reqA, reqB := env.build(t, 10), env.build(t, 10)
+		finishA := env.holdLock(ctx, t, clock, newQuotaLocks(), reqA)
+
+		// B misses the lock, rolls back and waits to poll again.
+		resB := commitQuotaAsync(ctx, replicaB, reqB)
+		call := lockWait.MustWait(ctx)
+		require.Equal(t, commitQuotaLockPollBase, call.Duration)
+		require.EqualValues(t, 1, hooksB.misses.Load())
+
+		require.EqualValues(t, 10, finishA().resp.CreditsConsumed)
+		call.MustRelease(ctx)
+		clock.Advance(call.Duration).MustWait(ctx)
+		b := testutil.RequireReceive(ctx, t, resB)
+		require.NoError(t, b.err)
+		require.True(t, b.resp.Ok)
+		// B read after A committed.
+		require.EqualValues(t, 20, b.resp.CreditsConsumed)
+
+		require.EqualValues(t, 2, hooksB.executions.Load())
+		require.Equal(t, []string{commitQuotaLockMissTxID, commitQuotaTxID}, hookLog(hooksB, &hooksB.ids))
+		// The idle timeout is set only once the lock is held, before any read.
+		require.Equal(t, []string{
+			quotaStmtLockMiss,
+			quotaStmtLock, quotaStmtIdleTimeout, quotaStmtConsumed,
+		}, hookLog(hooksB, &hooksB.stmts))
+
+		// B waited one poll interval for the lock.
+		count, sum := lockWaitSamples(t, replicaB.Metrics)
+		require.EqualValues(t, 1, count)
+		require.Equal(t, commitQuotaLockPollBase.Seconds(), sum)
+		require.Zero(t, promtest.ToFloat64(replicaB.Metrics.lockTimeouts))
+	})
+
+	t.Run("SameReplica", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+		env := newQuotaLockEnv(t, 100)
+		clock := quartz.NewMock(t)
+		locks := newQuotaLocks()
+		waiting := make(chan quotaLockKey, 1)
+		locks.onWait = func(key quotaLockKey) { waiting <- key }
+
+		// Committers sharing one quotaLocks, as after the API rebuilds its
+		// committer.
+		hooksB := &quotaHooks{}
+		committerB := env.committer(t, clock, locks, hooksB)
+		reqA, reqB := env.build(t, 10), env.build(t, 10)
+		finishA := env.holdLock(ctx, t, clock, locks, reqA)
+
+		resB := commitQuotaAsync(ctx, committerB, reqB)
+		key := testutil.RequireReceive(ctx, t, waiting)
+		require.Equal(t, quotaLockKey{ownerID: env.ownerID, organizationID: env.orgID}, key)
+		// B waits in process without starting a transaction.
+		require.EqualValues(t, 0, hooksB.executions.Load())
+
+		finishA()
+		b := testutil.RequireReceive(ctx, t, resB)
+		require.NoError(t, b.err)
+		require.True(t, b.resp.Ok)
+		require.EqualValues(t, 20, b.resp.CreditsConsumed)
+		require.EqualValues(t, 1, hooksB.executions.Load())
+		require.EqualValues(t, 0, hooksB.misses.Load())
+		require.Zero(t, locks.len())
+	})
+
+	// A lock wait that is canceled or times out fails closed, on either path.
+	for _, tc := range []struct {
+		name        string
+		sameReplica bool
+		timeout     bool
+	}{
+		{name: "ContextCanceledWaitingInProcess", sameReplica: true},
+		{name: "ContextCanceledPolling"},
+		{name: "WaitTimeout", sameReplica: true, timeout: true},
+		{name: "WaitTimeoutPolling", timeout: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := testutil.Context(t, testutil.WaitLong)
+			env := newQuotaLockEnv(t, 100)
+			clock := quartz.NewMock(t)
+			lockWait := clock.Trap().NewTimer("CommitQuota", "lock_wait")
+			defer lockWait.Close()
+
+			locksA, locksB := newQuotaLocks(), newQuotaLocks()
+			if tc.sameReplica {
+				locksB = locksA
+			}
+			waiting := make(chan quotaLockKey, 1)
+			locksB.onWait = func(key quotaLockKey) { waiting <- key }
+			hooksB := &quotaHooks{}
+			committerB := env.committer(t, clock, locksB, hooksB)
+			reqA, reqB := env.build(t, 10), env.build(t, 10)
+			finishA := env.holdLock(ctx, t, clock, locksA, reqA)
+
+			ctxB, cancelB := context.WithCancel(ctx)
+			defer cancelB()
+			resB := commitQuotaAsync(ctxB, committerB, reqB)
+			var call *quartz.Call
+			if tc.sameReplica {
+				testutil.RequireReceive(ctx, t, waiting)
+			} else {
+				call = lockWait.MustWait(ctx)
+			}
+			if tc.timeout {
+				// A's timeout fires too, but A holds the lock and must commit.
+				clock.Advance(commitQuotaLockWaitTimeout).MustWait(ctx)
+			} else {
+				cancelB()
+			}
+			if call != nil {
+				call.MustRelease(ctx)
+			}
+
+			b := testutil.RequireReceive(ctx, t, resB)
+			require.Nil(t, b.resp)
+			wantTimeouts := 0
+			if tc.timeout {
+				require.ErrorIs(t, b.err, errCommitQuotaLockTimeout)
+				wantTimeouts = 1
+			} else {
+				require.ErrorIs(t, b.err, context.Canceled)
+				require.ErrorContains(t, b.err, "wait for workspace quota lock")
+			}
+			require.EqualValues(t, wantTimeouts, promtest.ToFloat64(committerB.Metrics.lockTimeouts))
+			count, _ := lockWaitSamples(t, committerB.Metrics)
+			require.Zero(t, count)
+			if tc.sameReplica {
+				require.EqualValues(t, 0, hooksB.executions.Load())
+				// B dropped its reference; A still holds its key.
+				require.Equal(t, 1, locksB.len())
+			} else {
+				require.EqualValues(t, 1, hooksB.executions.Load())
+			}
+
+			require.EqualValues(t, 10, finishA().resp.CreditsConsumed)
+			require.Zero(t, locksB.len())
+			require.EqualValues(t, 10, env.consumed(ctx, t))
+		})
 	}
-	return s.Store.GetQuotaAllowanceForUser(ctx, arg)
+
+	// RetryThenLockMiss: a serialization retry that misses the lock gets its
+	// own tx identifier, so commit_quota_lock_miss never carries retries.
+	t.Run("RetryThenLockMiss", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+		env := newQuotaLockEnv(t, 100)
+		clock := quartz.NewMock(t)
+		backoff := clock.Trap().NewTimer("CommitQuota", "backoff")
+		defer backoff.Close()
+		lockWait := clock.Trap().NewTimer("CommitQuota", "lock_wait")
+		defer lockWait.Close()
+
+		hooksB := &quotaHooks{consumedErr: func(execution int) error {
+			if execution == 1 {
+				return &pq.Error{Code: pq.ErrorCode("40001")}
+			}
+			return nil
+		}}
+		replicaB := env.committer(t, clock, newQuotaLocks(), hooksB)
+		reqA, reqB := env.build(t, 10), env.build(t, 10)
+
+		// B fails to serialize and backs off, releasing the lock, which A takes.
+		resB := commitQuotaAsync(ctx, replicaB, reqB)
+		retry := backoff.MustWait(ctx)
+		finishA := env.holdLock(ctx, t, clock, newQuotaLocks(), reqA)
+		retry.MustRelease(ctx)
+		clock.Advance(retry.Duration).MustWait(ctx)
+
+		// B's retry misses the lock, ending the transaction.
+		poll := lockWait.MustWait(ctx)
+		finishA()
+		poll.MustRelease(ctx)
+		clock.Advance(poll.Duration).MustWait(ctx)
+
+		b := testutil.RequireReceive(ctx, t, resB)
+		require.NoError(t, b.err)
+		require.True(t, b.resp.Ok)
+		require.EqualValues(t, 20, b.resp.CreditsConsumed)
+		require.EqualValues(t, 3, hooksB.executions.Load())
+		require.EqualValues(t, 1, hooksB.misses.Load())
+		require.Equal(t, []string{commitQuotaRetryLockMissTxID, commitQuotaTxID}, hookLog(hooksB, &hooksB.ids))
+
+		// The wait is observed once, when B first held the lock without waiting.
+		count, sum := lockWaitSamples(t, replicaB.Metrics)
+		require.EqualValues(t, 1, count)
+		require.Zero(t, sum)
+	})
+
+	// StaleSnapshot: a holder commits after B's snapshot but before B's lock
+	// check. Serializable isolation must abort B, and its retry must see A.
+	t.Run("StaleSnapshot", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+		env := newQuotaLockEnv(t, 100)
+		clock := quartz.NewMock(t)
+		backoff := clock.Trap().NewTimer("CommitQuota", "backoff")
+		defer backoff.Close()
+
+		snapshotB, resumeB := make(chan struct{}), make(chan struct{})
+		hooksB := &quotaHooks{beforeTryLock: func(execution int, tx database.Store) {
+			if execution != 1 {
+				return
+			}
+			// Any read takes the transaction's snapshot.
+			_, err := tx.GetUserByID(ctx, env.ownerID)
+			assert.NoError(t, err)
+			snapshotB <- struct{}{}
+			<-resumeB
+		}}
+		replicaB := env.committer(t, clock, newQuotaLocks(), hooksB)
+		reqA, reqB := env.build(t, 10), env.build(t, 10)
+
+		finishA := env.holdLock(ctx, t, clock, newQuotaLocks(), reqA)
+		resB := commitQuotaAsync(ctx, replicaB, reqB)
+		testutil.RequireReceive(ctx, t, snapshotB)
+		finishA()
+
+		// The lock is free now, but B's snapshot predates A's commit.
+		close(resumeB)
+		call := backoff.MustWait(ctx)
+		call.MustRelease(ctx)
+		clock.Advance(call.Duration).MustWait(ctx)
+
+		b := testutil.RequireReceive(ctx, t, resB)
+		require.NoError(t, b.err)
+		require.True(t, b.resp.Ok)
+		require.EqualValues(t, 20, b.resp.CreditsConsumed)
+		// The first attempt fails to serialize inside the charge statement,
+		// so only the retry reports what it read.
+		require.EqualValues(t, []int64{10}, hookLog(hooksB, &hooksB.consumed))
+		require.EqualValues(t, 0, hooksB.misses.Load())
+		require.EqualValues(t, 2, hooksB.executions.Load())
+	})
+}
+
+func TestQuotaLockID(t *testing.T) {
+	t.Parallel()
+
+	// Replicas on different versions must agree on this value. Do not change it.
+	ownerID := uuid.MustParse("3b9f2c1e-7d4a-4c8e-9b6f-2a1d5e8c7f30")
+	orgID := uuid.MustParse("8e4d6a2b-1c3f-4a5e-b7d9-0f2e4c6a8b1d")
+	require.Equal(t, int64(-2121122461658102880), quotaLockID(ownerID, orgID))
+	require.NotEqual(t, quotaLockID(ownerID, orgID), quotaLockID(orgID, ownerID))
+}
+
+// TestQuotaLocks covers what TestCommitQuotaLock does not: independent keys
+// and a repeated unlock.
+func TestQuotaLocks(t *testing.T) {
+	t.Parallel()
+
+	ctx := testutil.Context(t, testutil.WaitShort)
+	locks := newQuotaLocks()
+	waiting := make(chan quotaLockKey, 1)
+	locks.onWait = func(key quotaLockKey) { waiting <- key }
+	keyA := quotaLockKey{ownerID: uuid.New(), organizationID: uuid.New()}
+	keyB := quotaLockKey{ownerID: uuid.New(), organizationID: keyA.organizationID}
+
+	unlockA, err := locks.lock(ctx, keyA)
+	require.NoError(t, err)
+	unlockB, err := locks.lock(ctx, keyB)
+	require.NoError(t, err)
+	require.Equal(t, 2, locks.len())
+	unlockB()
+
+	// A second unlock must not release the next holder's key.
+	locked := make(chan func())
+	go func() {
+		unlock, err := locks.lock(ctx, keyA)
+		assert.NoError(t, err)
+		locked <- unlock
+	}()
+	testutil.RequireReceive(ctx, t, waiting)
+	unlockA()
+	unlockA()
+	unlock := testutil.RequireReceive(ctx, t, locked)
+	require.Equal(t, 1, locks.len())
+	unlock()
+	require.Zero(t, locks.len())
+}
+
+func TestQuotaLockIdleTimeout(t *testing.T) {
+	t.Parallel()
+
+	t.Run("OnlyTightens", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+		_, _, sqlDB := dbtestutil.NewDBWithSQLDB(t)
+		// One connection, so the store's queries run in the test's transaction.
+		sqlDB.SetMaxOpenConns(1)
+		store := database.New(sqlDB)
+
+		const requested = int64(15000)
+		idleTimeoutMs := func() int64 {
+			t.Helper()
+			var ms int64
+			err := sqlDB.QueryRowContext(ctx,
+				"SELECT setting::bigint FROM pg_settings WHERE name = 'idle_in_transaction_session_timeout'").Scan(&ms)
+			require.NoError(t, err)
+			return ms
+		}
+		baseline := idleTimeoutMs()
+
+		for _, tc := range []struct {
+			current string
+			want    int64
+		}{
+			{current: "0", want: requested},
+			{current: "5s", want: 5000},
+			{current: "1min", want: requested},
+		} {
+			_, err := sqlDB.ExecContext(ctx, "BEGIN")
+			require.NoError(t, err)
+			_, err = sqlDB.ExecContext(ctx, "SET LOCAL idle_in_transaction_session_timeout = '"+tc.current+"'")
+			require.NoError(t, err)
+			require.NoError(t, store.SetTransactionIdleTimeout(ctx, requested))
+			assert.Equal(t, tc.want, idleTimeoutMs(), "current setting %s", tc.current)
+			_, err = sqlDB.ExecContext(ctx, "COMMIT")
+			require.NoError(t, err)
+			require.Equal(t, baseline, idleTimeoutMs(), "setting must revert after the transaction")
+		}
+	})
+
+	// FrozenHolderReleasesLock: the database must end a stalled holder's
+	// session so another commit can take the lock.
+	t.Run("FrozenHolderReleasesLock", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+		db, _ := dbtestutil.NewDB(t)
+		lockID := quotaLockID(uuid.New(), uuid.New())
+
+		held, checked, resume := make(chan struct{}), make(chan struct{}), make(chan struct{})
+		release := sync.OnceFunc(func() { close(resume) })
+		defer release()
+		holderErr := make(chan error, 1)
+		go func() {
+			holderErr <- db.InTx(func(tx database.Store) error {
+				locked, err := tx.TryAcquireLock(ctx, lockID)
+				if err != nil {
+					return err
+				}
+				if !locked {
+					return xerrors.New("holder did not get the lock")
+				}
+				// Start the idle timer only after the test has seen the
+				// lock held, so a slow runner cannot end the session first.
+				held <- struct{}{}
+				select {
+				case <-checked:
+				case <-resume:
+					return nil
+				}
+				if err := tx.SetTransactionIdleTimeout(ctx, 500); err != nil {
+					return err
+				}
+				held <- struct{}{}
+				<-resume // Stall with the transaction open and idle.
+				return nil
+			}, &database.TxOptions{Isolation: sql.LevelSerializable})
+		}()
+		testutil.RequireReceive(ctx, t, held)
+
+		tryLock := func(ctx context.Context) bool {
+			var locked bool
+			err := db.InTx(func(tx database.Store) error {
+				var err error
+				locked, err = tx.TryAcquireLock(ctx, lockID)
+				return err
+			}, nil)
+			return assert.NoError(t, err) && locked
+		}
+		require.False(t, tryLock(ctx), "holder must hold the lock")
+		close(checked)
+		// The holder has lowered its timeout and is idling.
+		testutil.RequireReceive(ctx, t, held)
+		testutil.Eventually(ctx, t, tryLock, testutil.IntervalMedium)
+
+		// The holder's session was ended, so its commit fails.
+		release()
+		require.Error(t, testutil.RequireReceive(ctx, t, holderErr))
+	})
+}
+
+type quotaCommitResult struct {
+	resp *proto.CommitQuotaResponse
+	err  error
+}
+
+func commitQuotaAsync(ctx context.Context, c *committer, req *proto.CommitQuotaRequest) <-chan quotaCommitResult {
+	ch := make(chan quotaCommitResult, 1)
+	go func() {
+		resp, err := c.CommitQuota(ctx, req)
+		ch <- quotaCommitResult{resp: resp, err: err}
+	}()
+	return ch
+}
+
+// quotaLockEnv is one owner in one organization with a quota allowance.
+type quotaLockEnv struct {
+	db      database.Store
+	ownerID uuid.UUID
+	orgID   uuid.UUID
+}
+
+func newQuotaLockEnv(t *testing.T, allowance int) quotaLockEnv {
+	t.Helper()
+	db, _ := dbtestutil.NewDB(t)
+	user := dbgen.User(t, db, database.User{})
+	org := dbfake.Organization(t, db).EveryoneAllowance(allowance).Members(user).Do()
+	return quotaLockEnv{db: db, ownerID: user.ID, orgID: org.Org.ID}
+}
+
+func (e quotaLockEnv) consumed(ctx context.Context, t *testing.T) int64 {
+	t.Helper()
+	consumed, err := e.db.GetQuotaConsumedForUser(ctx, database.GetQuotaConsumedForUserParams{
+		OwnerID:        e.ownerID,
+		OrganizationID: e.orgID,
+	})
+	require.NoError(t, err)
+	return consumed
+}
+
+// build creates a workspace build and returns the request that commits it.
+func (e quotaLockEnv) build(t *testing.T, cost int32) *proto.CommitQuotaRequest {
+	t.Helper()
+	ws := dbfake.WorkspaceBuild(t, e.db, database.WorkspaceTable{
+		OrganizationID: e.orgID,
+		OwnerID:        e.ownerID,
+	}).Do()
+	return &proto.CommitQuotaRequest{JobId: ws.Build.JobID.String(), DailyCost: cost}
+}
+
+// committer returns a SERIALIZABLE committer with its own metrics and
+// identity jitter.
+func (e quotaLockEnv) committer(t *testing.T, clock quartz.Clock, locks *quotaLocks, hooks *quotaHooks) *committer {
+	return &committer{
+		Log:          testutil.Logger(t),
+		Database:     &quotaHookStore{Store: e.db, hooks: hooks},
+		Clock:        clock,
+		Locks:        locks,
+		Metrics:      newTestQuotaMetrics(t),
+		Serializable: true,
+		jitter:       func(d time.Duration) time.Duration { return d },
+	}
+}
+
+// holdLock starts committing req and returns once the commit holds the quota
+// lock, paused after reading consumed. finish resumes it and requires that it
+// succeeded in one execution.
+func (e quotaLockEnv) holdLock(ctx context.Context, t *testing.T, clock quartz.Clock, locks *quotaLocks, req *proto.CommitQuotaRequest) (finish func() quotaCommitResult) {
+	t.Helper()
+	paused, resume := make(chan struct{}), make(chan struct{})
+	hooks := &quotaHooks{afterConsumed: func(int, int64) {
+		paused <- struct{}{}
+		<-resume
+	}}
+	c := e.committer(t, clock, locks, hooks)
+	res := commitQuotaAsync(ctx, c, req)
+	testutil.RequireReceive(ctx, t, paused)
+	return func() quotaCommitResult {
+		t.Helper()
+		close(resume)
+		r := testutil.RequireReceive(ctx, t, res)
+		require.NoError(t, r.err)
+		require.True(t, r.resp.Ok)
+		// The holder never hits a serialization failure.
+		require.EqualValues(t, 1, hooks.executions.Load())
+		require.Equal(t, []string{commitQuotaTxID}, hookLog(hooks, &hooks.ids))
+		return r
+	}
+}
+
+func newTestQuotaMetrics(t *testing.T) *quotaCommitMetrics {
+	t.Helper()
+	m, err := newQuotaCommitMetrics(prometheus.NewRegistry())
+	require.NoError(t, err)
+	return m
+}
+
+// lockWaitSamples returns the count and sum of the lock wait observations.
+func lockWaitSamples(t *testing.T, m *quotaCommitMetrics) (uint64, float64) {
+	t.Helper()
+	var metric dto.Metric
+	observer, err := m.lockWait.GetMetricWithLabelValues(quotaIsolationSerializable)
+	require.NoError(t, err)
+	require.NoError(t, observer.(prometheus.Metric).Write(&metric))
+	return metric.GetHistogram().GetSampleCount(), metric.GetHistogram().GetSampleSum()
+}
+
+// quotaHooks observes and pauses a committer's transactions. Callbacks
+// receive the 1-indexed execution of the transaction body.
+type quotaHooks struct {
+	executions atomic.Int64
+	misses     atomic.Int64
+
+	beforeExecution func(execution int)
+	beforeTryLock   func(execution int, tx database.Store)
+	afterFence      func(execution int, tx database.Store)
+	// afterConsumed runs after ChargeWorkspaceBuildQuota with the
+	// consumption it read.
+	afterConsumed func(execution int, consumed int64)
+	// consumedErr, if it returns non-nil, fails ChargeWorkspaceBuildQuota.
+	consumedErr func(execution int) error
+
+	mu       sync.Mutex
+	ids      []string
+	consumed []int64
+	stmts    []string
+}
+
+// Statements recorded by quotaHooks, in the order a committer issues them.
+const (
+	quotaStmtLock        = "lock"
+	quotaStmtLockMiss    = "lock_miss"
+	quotaStmtIdleTimeout = "idle_timeout"
+	quotaStmtConsumed    = "consumed"
+)
+
+func hookAppend[T any](h *quotaHooks, log *[]T, v T) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	*log = append(*log, v)
+}
+
+func hookLog[T any](h *quotaHooks, log *[]T) []T {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return slices.Clone(*log)
+}
+
+type quotaHookStore struct {
+	database.Store
+	hooks     *quotaHooks
+	execution int
+}
+
+func (s *quotaHookStore) InTx(fn func(database.Store) error, opts *database.TxOptions) error {
+	err := s.Store.InTx(func(tx database.Store) error {
+		execution := int(s.hooks.executions.Add(1))
+		if s.hooks.beforeExecution != nil {
+			s.hooks.beforeExecution(execution)
+		}
+		return fn(&quotaHookStore{Store: tx, hooks: s.hooks, execution: execution})
+	}, opts)
+	hookAppend(s.hooks, &s.hooks.ids, opts.TxIdentifier)
+	return err
+}
+
+func (s *quotaHookStore) TryAcquireLock(ctx context.Context, id int64) (bool, error) {
+	if s.hooks.beforeTryLock != nil {
+		s.hooks.beforeTryLock(s.execution, s.Store)
+	}
+	locked, err := s.Store.TryAcquireLock(ctx, id)
+	if err == nil {
+		if locked {
+			hookAppend(s.hooks, &s.hooks.stmts, quotaStmtLock)
+		} else {
+			s.hooks.misses.Add(1)
+			hookAppend(s.hooks, &s.hooks.stmts, quotaStmtLockMiss)
+		}
+	}
+	return locked, err
+}
+
+func (s *quotaHookStore) SetTransactionIdleTimeout(ctx context.Context, idleTimeoutMs int64) error {
+	hookAppend(s.hooks, &s.hooks.stmts, quotaStmtIdleTimeout)
+	return s.Store.SetTransactionIdleTimeout(ctx, idleTimeoutMs)
+}
+
+func (s *quotaHookStore) ChargeWorkspaceBuildQuota(ctx context.Context, arg database.ChargeWorkspaceBuildQuotaParams) (database.ChargeWorkspaceBuildQuotaRow, error) {
+	hookAppend(s.hooks, &s.hooks.stmts, quotaStmtConsumed)
+	if s.hooks.consumedErr != nil {
+		if err := s.hooks.consumedErr(s.execution); err != nil {
+			return database.ChargeWorkspaceBuildQuotaRow{}, err
+		}
+	}
+	row, err := s.Store.ChargeWorkspaceBuildQuota(ctx, arg)
+	if err != nil {
+		return row, err
+	}
+	hookAppend(s.hooks, &s.hooks.consumed, row.Consumed)
+	if s.hooks.afterConsumed != nil {
+		s.hooks.afterConsumed(s.execution, row.Consumed)
+	}
+	return row, nil
 }

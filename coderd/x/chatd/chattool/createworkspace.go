@@ -216,7 +216,10 @@ func CreateWorkspace(db database.Store, organizationID, chatID uuid.UUID, option
 
 			createReq := codersdk.CreateWorkspaceRequest{
 				TemplateID: templateID,
-				TTLMillis:  ttlMs,
+				// An empty schedule turns autostart off, so chat workspaces
+				// do not get the owner's default workspace schedule.
+				AutostartSchedule: new(""),
+				TTLMillis:         ttlMs,
 			}
 
 			// Apply preset if provided.

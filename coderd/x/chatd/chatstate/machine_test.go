@@ -9,13 +9,17 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
+	"github.com/prometheus/client_golang/prometheus"
 	"github.com/stretchr/testify/require"
 	"golang.org/x/xerrors"
 
+	"cdr.dev/slog/v3/sloggers/slogtest"
 	"github.com/coder/coder/v2/coderd/database"
+	"github.com/coder/coder/v2/coderd/database/dbauthz"
 	"github.com/coder/coder/v2/coderd/database/dbgen"
 	"github.com/coder/coder/v2/coderd/database/dbtestutil"
 	coderdpubsub "github.com/coder/coder/v2/coderd/pubsub"
+	"github.com/coder/coder/v2/coderd/rbac"
 	"github.com/coder/coder/v2/coderd/x/chatd/chatprompt"
 	"github.com/coder/coder/v2/coderd/x/chatd/chatstate"
 	"github.com/coder/coder/v2/codersdk"
@@ -491,4 +495,113 @@ func countChannel(channels []string, channel string) int {
 		}
 	}
 	return c
+}
+
+// TestChatMachine_Update_AuthorizesFromLockedChat covers that dbauthz
+// authorizes a transition's chat reads and writes from the locked row, so
+// only the lock's authorization and Update's publication read the chat.
+func TestChatMachine_Update_AuthorizesFromLockedChat(t *testing.T) {
+	t.Parallel()
+
+	finishTurn := func(tx *chatstate.Tx, snapshot *chatstate.ChatSnapshot, _ *testFixture) error {
+		_, err := tx.FinishTurn(chatstate.FinishTurnInput{Snapshot: snapshot})
+		return err
+	}
+	for _, tc := range []struct {
+		name string
+		// setup runs on the raw store before the measured Update.
+		setup      func(t *testing.T, f *testFixture, m *chatstate.ChatMachine)
+		transition func(tx *chatstate.Tx, snapshot *chatstate.ChatSnapshot, f *testFixture) error
+		wantStatus database.ChatStatus
+	}{
+		{name: "FinishTurn", transition: finishTurn, wantStatus: database.ChatStatusWaiting},
+		{
+			// Acquire upserts the heartbeat and the publication checks the
+			// fresh lease.
+			name: "Acquire",
+			transition: func(tx *chatstate.Tx, snapshot *chatstate.ChatSnapshot, _ *testFixture) error {
+				_, err := tx.Acquire(chatstate.AcquireInput{Snapshot: snapshot, WorkerID: uuid.New(), RunnerID: uuid.New()})
+				return err
+			},
+			wantStatus: database.ChatStatusRunning,
+		},
+		{
+			// Sending from waiting cancels the pending tool call, which
+			// reads the chat's messages under the lock.
+			name: "SendMessageCancelsToolCall",
+			setup: func(t *testing.T, f *testFixture, m *chatstate.ChatMachine) {
+				commitAssistantToolCall(t, f, m, nonDynamicAssistantToolCallMessage(t, f.Model.ID, "call_"+uuid.NewString()))
+				landInW(t, f, m)
+			},
+			transition: func(tx *chatstate.Tx, snapshot *chatstate.ChatSnapshot, f *testFixture) error {
+				res, err := tx.SendMessage(chatstate.SendMessageInput{
+					Snapshot:     snapshot,
+					Message:      userTextMessage("after-cancel", f.User.ID, f.Model.ID),
+					BusyBehavior: chatstate.BusyBehaviorQueue,
+					MaxQueueSize: codersdk.DefaultChatMaxQueuedMessagesPerChat,
+				})
+				if err == nil && len(res.InsertedMessages) != 2 {
+					return xerrors.Errorf("want synthetic cancel and user message, got %d", len(res.InsertedMessages))
+				}
+				return err
+			},
+			wantStatus: database.ChatStatusRunning,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f := newTestFixture(t)
+			created := createTestChat(t, f)
+			if tc.setup != nil {
+				tc.setup(t, f, chatstate.NewChatMachine(f.DB, f.Pub, created.Chat.ID))
+			}
+			counts := &chatReadCounts{}
+			authzDB := dbauthz.New(
+				&chatReadCountingStore{Store: f.DB, counts: counts},
+				rbac.NewStrictCachingAuthorizer(prometheus.NewRegistry()),
+				slogtest.Make(t, nil),
+				nil,
+			)
+			//nolint:gocritic // Transitions run as chatd.
+			ctx := dbauthz.AsChatd(testutil.Context(t, testutil.WaitShort))
+
+			m := chatstate.NewChatMachine(authzDB, f.Pub, created.Chat.ID)
+			_, err := m.Update(ctx, func(tx *chatstate.Tx, _ database.Store, snapshot *chatstate.ChatSnapshot) error {
+				return tc.transition(tx, snapshot, f)
+			})
+			require.NoError(t, err)
+			require.Equal(t, 2, counts.getChatByID)
+			require.Equal(t, tc.wantStatus, f.readChat(ctx, t, created.Chat.ID).Status)
+		})
+	}
+}
+
+// CreateChat authorizes its chat-scoped writes from the inserted row, so
+// only the post-insert reload reads the chat.
+func TestCreateChat_AuthorizesFromInsertedChat(t *testing.T) {
+	t.Parallel()
+	f := newTestFixture(t)
+	counts := &chatReadCounts{}
+	authzDB := dbauthz.New(
+		&chatReadCountingStore{Store: f.DB, counts: counts},
+		rbac.NewStrictCachingAuthorizer(prometheus.NewRegistry()),
+		slogtest.Make(t, nil),
+		nil,
+	)
+	//nolint:gocritic // Chat creation runs as chatd here.
+	ctx := dbauthz.AsChatd(testutil.Context(t, testutil.WaitShort))
+	res, err := chatstate.CreateChat(ctx, authzDB, f.Pub, chatstate.CreateChatInput{
+		OrganizationID:    f.Org.ID,
+		OwnerID:           f.User.ID,
+		LastModelConfigID: f.Model.ID,
+		Title:             "test",
+		ClientType:        database.ChatClientTypeApi,
+		InitialStatus:     database.ChatStatusRunning,
+		InitialMessages: []chatstate.Message{
+			userTextMessage("hello", f.User.ID, f.Model.ID),
+		},
+	})
+	require.NoError(t, err)
+	require.Len(t, res.InitialMessages, 1)
+	require.Equal(t, 1, counts.getChatByID)
 }

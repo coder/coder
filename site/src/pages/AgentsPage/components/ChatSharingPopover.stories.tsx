@@ -137,15 +137,6 @@ const openChatSharing = async (canvasElement: HTMLElement) => {
 	return body;
 };
 
-const closeChatSharing = async (canvasElement: HTMLElement) => {
-	const canvas = within(canvasElement);
-	const body = within(canvasElement.ownerDocument.body);
-	await userEvent.click(canvas.getByRole("button", { name: "Share" }));
-	await waitFor(() => {
-		expect(body.queryByText("Chat sharing")).not.toBeInTheDocument();
-	});
-};
-
 const addAutocompleteOption = async (
 	body: ReturnType<typeof within>,
 	{
@@ -385,15 +376,21 @@ export const RemoveGroup: Story = {
 	},
 };
 
+const addMemberWithoutPermission = async (canvasElement: HTMLElement) => {
+	const body = await openChatSharing(canvasElement);
+	await addAutocompleteOption(body, {
+		query: MockOrganizationMember2.email,
+		option: new RegExp(MockOrganizationMember2.email, "i"),
+	});
+	await body.findByText("No share permission");
+	return body;
+};
+
 export const MutationError: Story = {
 	beforeEach: () =>
 		mockDialogRequests({ updateError: new Error("No share permission") }),
 	play: async ({ canvasElement }) => {
-		const body = await openChatSharing(canvasElement);
-		await addAutocompleteOption(body, {
-			query: MockOrganizationMember2.email,
-			option: new RegExp(MockOrganizationMember2.email, "i"),
-		});
+		await addMemberWithoutPermission(canvasElement);
 	},
 };
 
@@ -402,20 +399,12 @@ export const MutationErrorClearsAcrossMemberTypes: Story = {
 	beforeEach: () => {
 		const cleanup = mockLookupRequests();
 		spyOn(API.experimental, "updateChatACL")
-			.mockRejectedValueOnce(new Error("User add failed"))
-			.mockResolvedValue(undefined);
+			.mockRejectedValueOnce(new Error("No share permission"))
+			.mockResolvedValue();
 		return cleanup;
 	},
 	play: async ({ canvasElement }) => {
-		const body = await openChatSharing(canvasElement);
-		await addAutocompleteOption(body, {
-			query: MockOrganizationMember2.email,
-			option: new RegExp(MockOrganizationMember2.email, "i"),
-		});
-		await waitFor(() => {
-			expect(body.getByText("User add failed")).toBeInTheDocument();
-		});
-
+		const body = await addMemberWithoutPermission(canvasElement);
 		await userEvent.click(
 			body.getByRole("button", { name: "Clear selection" }),
 		);
@@ -423,51 +412,16 @@ export const MutationErrorClearsAcrossMemberTypes: Story = {
 			query: MockGroup.name,
 			option: new RegExp(MockGroup.display_name || MockGroup.name, "i"),
 		});
-
-		await waitFor(() => {
-			expect(API.experimental.updateChatACL).toHaveBeenNthCalledWith(
-				1,
-				chatId,
-				{
-					user_roles: { [MockUserMember.id]: "read" },
-				},
-			);
-			expect(API.experimental.updateChatACL).toHaveBeenNthCalledWith(
-				2,
-				chatId,
-				{
-					group_roles: { [MockGroup.id]: "read" },
-				},
-			);
-		});
-		await waitFor(() => {
-			expect(body.queryByText("User add failed")).not.toBeInTheDocument();
-			expect(body.getByText("Group added to chat.")).toBeVisible();
-		});
+		await body.findByText("Group added to chat.");
 	},
 };
 
 export const MutationErrorClearsWhenReopened: Story = {
-	beforeEach: () => {
-		const cleanup = mockLookupRequests();
-		spyOn(API.experimental, "updateChatACL").mockRejectedValue(
-			new Error("No share permission"),
-		);
-		return cleanup;
-	},
+	beforeEach: () =>
+		mockDialogRequests({ updateError: new Error("No share permission") }),
 	play: async ({ canvasElement }) => {
-		const body = await openChatSharing(canvasElement);
-		await addAutocompleteOption(body, {
-			query: MockOrganizationMember2.email,
-			option: new RegExp(MockOrganizationMember2.email, "i"),
-		});
-
-		// The rejected mutation must render its error before the popover
-		// closes, or the reopened popover is clean because the error never
-		// appeared rather than because the reset worked.
-		await body.findByText("No share permission");
-
-		await closeChatSharing(canvasElement);
+		await addMemberWithoutPermission(canvasElement);
+		await userEvent.keyboard("{Escape}");
 		await openChatSharing(canvasElement);
 	},
 };

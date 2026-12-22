@@ -62,7 +62,7 @@ func reasoningEfforts(provider, modelID string, config codersdk.ChatModelCallCon
 		!IsValidReasoningEffort(*bounds.Default) || !IsValidReasoningEffort(*bounds.Max) {
 		return ReasoningEfforts{}
 	}
-	accepted := detectedReasoningEfforts(provider, modelID, config.Capabilities.Reasoning)
+	accepted := acceptedReasoningEfforts(provider, modelID, config.Capabilities)
 	selectable := slices.DeleteFunc(slices.Clone(accepted), func(effort string) bool {
 		return !ReasoningEffortLessOrEqual(effort, *bounds.Max)
 	})
@@ -103,6 +103,22 @@ func nearestReasoningEffort(effort string, levels []string) string {
 	return levels[len(levels)-1]
 }
 
+// acceptedReasoningEfforts returns the levels a model accepts, lowest first:
+// the levels capabilities.reasoning_efforts lists, else the levels detected
+// from the model ID. It is never empty.
+func acceptedReasoningEfforts(
+	provider, modelID string,
+	capabilities codersdk.ChatModelCapabilities,
+) []string {
+	listed := slices.DeleteFunc(codersdk.ChatModelReasoningEffortValues(), func(effort string) bool {
+		return !slices.Contains(capabilities.ReasoningEfforts, effort)
+	})
+	if len(listed) > 0 {
+		return listed
+	}
+	return detectedReasoningEfforts(provider, modelID, capabilities.Reasoning)
+}
+
 // openAILowFloorPrefixes lists the OpenAI models that reject none and minimal
 // with HTTP 400, so they start at low. Each entry is a lowercase model ID
 // prefix, which also matches the model's dated snapshots.
@@ -129,11 +145,10 @@ func detectedReasoningEfforts(provider, modelID string, reasoning *bool) []strin
 			return fromLow
 		}
 	case fantasyanthropic.Name:
-		// Claude Opus 5.5 and Sonnet 5.5 always run adaptive thinking and
-		// reject the thinking: {type: "disabled"} that fantasy sends for
-		// none with HTTP 400. Anthropic has no minimal: fantasy sends it
-		// as low.
-		if strings.Contains(id, "claude-opus-5-5") || strings.Contains(id, "claude-sonnet-5-5") {
+		// These models reject the disabled thinking that fantasy sends for
+		// none. Anthropic has no minimal: fantasy sends it as low.
+		if strings.Contains(id, "claude-opus-5-5") || strings.Contains(id, "claude-sonnet-5-5") ||
+			strings.Contains(id, "claude-opus-5-6") || strings.Contains(id, "claude-sonnet-5-6") {
 			return fromLow
 		}
 	case fantasyopenaicompat.Name:

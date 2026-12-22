@@ -465,6 +465,85 @@
 			"rules": { "no-restricted-properties": "off" }
 		},
 		{
+			// Pixel covers rendered state. Repeat the browser restrictions because
+			// overrides replace the base rule's options.
+			"files": [
+				"**/*.stories.ts",
+				"**/*.stories.tsx",
+				"**/storyHelpers.ts",
+				"**/storyHelpers.tsx"
+			],
+			"rules": {
+				"no-restricted-properties": [
+					"error",
+					{
+						"object": "URL",
+						"property": "parse",
+						"message": "URL.parse needs Chrome 126 and Safari 18. Use parseURL from #/utils/uri instead."
+					},
+					{
+						"object": "URL",
+						"property": "canParse",
+						"message": "URL.canParse needs Chrome 120 and Safari 17. Use parseURL from #/utils/uri instead."
+					},
+					{
+						"object": "Object",
+						"property": "groupBy",
+						"message": "Object.groupBy needs Chrome 117 and Safari 17.4. Use Array.filter or a loop instead."
+					},
+					{
+						"object": "Map",
+						"property": "groupBy",
+						"message": "Map.groupBy needs Chrome 117 and Safari 17.4. Fill a new Map in a loop instead."
+					},
+					{
+						"object": "Promise",
+						"property": "withResolvers",
+						"message": "Promise.withResolvers needs Chrome 119 and Safari 17.4. Use new Promise() instead."
+					},
+					{
+						"object": "Promise",
+						"property": "try",
+						"message": "Promise.try needs Chrome 128, Firefox 134 and Safari 18.2. Use new Promise((resolve) => resolve(fn())) instead."
+					},
+					{
+						"object": "AbortSignal",
+						"property": "any",
+						"message": "AbortSignal.any needs Chrome 116 and Safari 17.4. Use one AbortController and abort it from the abort event of each signal instead."
+					},
+					{
+						"object": "Array",
+						"property": "fromAsync",
+						"message": "Array.fromAsync needs Chrome 121. Collect the values in a for await loop instead."
+					},
+					{
+						"object": "Iterator",
+						"property": "from",
+						"message": "Iterator.from needs Chrome 122, Firefox 131 and Safari 18.4. Use Array.from or a generator function instead."
+					},
+					{
+						"object": "RegExp",
+						"property": "escape",
+						"message": "RegExp.escape needs Chrome 136, Firefox 134 and Safari 18.2. Use lodash/escapeRegExp instead."
+					},
+					{
+						"object": "Error",
+						"property": "isError",
+						"message": "Error.isError needs Chrome 134, Firefox 138 and Safari 18.4. Use instanceof Error instead."
+					},
+					{
+						"object": "Uint8Array",
+						"property": "fromBase64",
+						"message": "Uint8Array.fromBase64 needs Chrome 140, Firefox 133 and Safari 18.2. Use Uint8Array.from(atob(value), (c) => c.charCodeAt(0)) instead."
+					},
+					{
+						"property": "toBeInTheDocument",
+						"message": "Do not assert toBeInTheDocument() in stories; Pixel screenshots verify rendered state. Use findBy* to wait for async UI, or move behavioral assertions to a Vitest test."
+					}
+				]
+			}
+		},
+		{
 			"files": ["src/components/**/*.ts", "src/components/**/*.tsx"],
 			"rules": {
 				"no-restricted-imports": [

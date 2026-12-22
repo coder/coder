@@ -9,10 +9,12 @@ import {
   getElementViewportTop,
   getMaxScrollTop,
   getTailSpacerHeight,
+  isAtScrollEnd, // LOCAL CHANGE
 } from "./geometry"
 import { AUTOSCROLLING_CLEAR_DELAY, SCROLL_POSITION_EPSILON } from "./types"
 import type { MessageScrollerScrollOptions } from "./types"
-import type { MessageScrollerRefs } from "./use-message-scroller-refs"
+// LOCAL CHANGE
+import type { MessageScrollerRefs, SpacerTarget } from "./use-message-scroller-refs"
 
 // Imperative scroll primitives, split from the controller so the move mechanics
 // live apart from the policy that decides when to run them. Each command resolves
@@ -29,13 +31,14 @@ function useMessageScrollerCommands({
   scheduleVisibilitySync: () => void
 }) {
   const {
-    streamingTurnRef,
+    spacerTargetsRef, // LOCAL CHANGE
     autoScrollRef,
     autoscrollingRef,
     autoscrollingTimeoutRef,
     contentRef,
     defaultScrollPositionAppliedRef,
     itemCountRef,
+    lastScrollTopRef, // LOCAL CHANGE
     messageElementsRef,
     modeRef,
     pendingScrollToMessageRef,
@@ -47,7 +50,8 @@ function useMessageScrollerCommands({
     spacerRef,
     viewportRef,
     // LOCAL CHANGE
-    followSuppressedRef,
+    diagonalGestureRef,
+    followIntentRef,
     revealedItemRef,
   } = refs
 
@@ -110,6 +114,8 @@ function useMessageScrollerCommands({
         return
       }
 
+      // LOCAL CHANGE: a jump must not be mistaken for a pending pan.
+      diagonalGestureRef.current = null
       const nextScrollTop = Math.max(0, scrollTop)
 
       if (
@@ -133,22 +139,85 @@ function useMessageScrollerCommands({
     [commitScrollState, scheduleStateCommit, setAutoScrolling]
   )
 
+  // LOCAL CHANGE
+  const clearTailSpacer = React.useCallback(() => {
+    spacerTargetsRef.current = {}
+    setTailSpacerHeight(0)
+  }, [setTailSpacerHeight])
+
   const scrollToStart = React.useCallback(
     ({ behavior = "auto" }: MessageScrollerScrollOptions = {}) => {
       if (!viewportRef.current) {
         return false
       }
 
-      followSuppressedRef.current = false // LOCAL CHANGE
-      setTailSpacerHeight(0)
-      streamingTurnRef.current = null
+      followIntentRef.current = "reading" // LOCAL CHANGE
+      clearTailSpacer() // LOCAL CHANGE
       modeRef.current = "free-scrolling"
       scrollToPosition(0, { behavior })
       scheduleVisibilitySync()
 
       return true
     },
-    [scheduleVisibilitySync, scrollToPosition, setTailSpacerHeight]
+    [clearTailSpacer, scheduleVisibilitySync, scrollToPosition]
+  )
+
+  // LOCAL CHANGE: reserve and return the largest offset for the pin, jump or
+  // explicit destination. Return null without resizing if none exist or a row
+  // detached. Restore a clamped scrollTop only when no destination is given.
+  const resizeTailSpacer = React.useCallback(
+    (destination?: { target: SpacerTarget; scrollTop: number }) => {
+      const viewport = viewportRef.current
+      const content = contentRef.current
+      if (!viewport || !content) {
+        return null
+      }
+
+      const spacer = spacerRef.current
+      let requiredScrollTop = destination?.scrollTop ?? null
+      const { pin, jump } = spacerTargetsRef.current
+      for (const target of [pin, jump]) {
+        if (!target || target === destination?.target) {
+          continue
+        }
+        // Sizing for the jump alone could shrink the spacer and clamp scrollTop
+        // before handleContentChange transfers the pin to the confirmed row.
+        if (!content.contains(target.element)) {
+          return null
+        }
+        const targetTop = getElementScrollTop({
+          align: "start",
+          ...target,
+          spacer,
+          viewport,
+        })
+        if (requiredScrollTop === null || targetTop > requiredScrollTop) {
+          requiredScrollTop = targetTop
+        }
+      }
+      if (requiredScrollTop === null) {
+        return null
+      }
+
+      const height = getTailSpacerHeight({
+        content,
+        scrollTop: requiredScrollTop,
+        spacer,
+        viewport,
+      })
+      // A collapse can clamp the viewport before the spacer grows.
+      const clamped =
+        !destination &&
+        height > spacerHeightRef.current &&
+        lastScrollTopRef.current > viewport.scrollTop &&
+        isAtScrollEnd(viewport)
+      setTailSpacerHeight(height)
+      if (clamped) {
+        viewport.scrollTop = Math.min(requiredScrollTop, lastScrollTopRef.current)
+      }
+      return requiredScrollTop
+    },
+    [setTailSpacerHeight]
   )
 
   const scrollToEnd = React.useCallback(
@@ -159,9 +228,15 @@ function useMessageScrollerCommands({
         return false
       }
 
-      followSuppressedRef.current = false // LOCAL CHANGE
-      setTailSpacerHeight(0)
-      streamingTurnRef.current = null
+      followIntentRef.current = "live" // LOCAL CHANGE
+      // LOCAL CHANGE: a collapse can restore space below a short reply
+      // even after the reply has filled the viewport.
+      const { pin, jump } = spacerTargetsRef.current
+      if (pin || jump) {
+        resizeTailSpacer()
+      } else {
+        setTailSpacerHeight(0)
+      }
       modeRef.current = autoScrollRef.current
         ? "following-bottom"
         : "free-scrolling"
@@ -173,7 +248,7 @@ function useMessageScrollerCommands({
 
       return true
     },
-    [scheduleVisibilitySync, scrollToPosition, setTailSpacerHeight]
+    [resizeTailSpacer, scheduleVisibilitySync, scrollToPosition, setTailSpacerHeight]
   )
 
   const scrollToElement = React.useCallback(
@@ -186,8 +261,10 @@ function useMessageScrollerCommands({
       }: MessageScrollerScrollOptions = {},
       {
         keepPreviousPeek = false,
+        keepSpacerTarget = false, // LOCAL CHANGE
       }: {
         keepPreviousPeek?: boolean
+        keepSpacerTarget?: boolean // LOCAL CHANGE
       } = {}
     ) => {
       const content = contentRef.current
@@ -199,24 +276,45 @@ function useMessageScrollerCommands({
 
       revealedItemRef.current = null // LOCAL CHANGE
 
-      const scrollTop = getElementScrollTop({
-        align,
+      // LOCAL CHANGE
+      const target = {
         element,
         scrollMargin: keepPreviousPeek
           ? scrollMargin + scrollPreviousItemPeekRef.current
           : scrollMargin,
+      }
+      const scrollTop = getElementScrollTop({
+        align,
+        ...target,
         spacer: spacerRef.current,
         viewport,
       })
 
-      const nextSpacerHeight = getTailSpacerHeight({
-        content,
-        scrollTop,
-        spacer: spacerRef.current,
-        viewport,
-      })
+      // LOCAL CHANGE: returning to a pending prompt resumes the hold so
+      // confirmation stays in place and a failed edit follows restored history.
+      const hold =
+        keepPreviousPeek ||
+        (align === "start" && element.dataset.anchorKind === "pending")
+      if (!keepSpacerTarget) {
+        followIntentRef.current = hold ? "live" : "reading" // LOCAL CHANGE
+        const { pin } = spacerTargetsRef.current
+        if (align !== "start") {
+          spacerTargetsRef.current = {}
+        } else if (hold || pin?.element === element) {
+          spacerTargetsRef.current = { pin: target }
+        } else if (
+          pin &&
+          content.contains(pin.element) &&
+          element.compareDocumentPosition(pin.element) &
+            Node.DOCUMENT_POSITION_FOLLOWING
+        ) {
+          spacerTargetsRef.current = { pin, jump: target }
+        } else {
+          spacerTargetsRef.current = { jump: target }
+        }
+      }
+      resizeTailSpacer({ target, scrollTop })
 
-      setTailSpacerHeight(nextSpacerHeight)
       // Seed the prepend anchor with the jump target so a prepend that lands
       // before this scroll settles still preserves the jumped-to row; once it
       // settles, syncAfterScroll's capturePrependAnchor re-captures it from the
@@ -226,38 +324,31 @@ function useMessageScrollerCommands({
         viewportTop: getElementViewportTop(element, viewport),
       }
 
-      modeRef.current = keepPreviousPeek
-        ? "anchored-to-message"
-        : "settling-jump"
-      streamingTurnRef.current = keepPreviousPeek ? element : null
+      // LOCAL CHANGE
+      modeRef.current = hold ? "anchored-to-message" : "settling-jump"
 
       scrollToPosition(scrollTop, { behavior })
       scheduleVisibilitySync()
 
       return true
     },
-    [scheduleVisibilitySync, scrollToPosition, setTailSpacerHeight]
+    [resizeTailSpacer, scheduleVisibilitySync, scrollToPosition] // LOCAL CHANGE
   )
 
+  // LOCAL CHANGE: explicit jumps keep their own margin, without the peek
+  // reserved for a new turn.
   const reanchorToAnchoredMessage = React.useCallback(() => {
-    const element = streamingTurnRef.current
-
-    if (
-      !element ||
-      !element.isConnected ||
-      modeRef.current !== "anchored-to-message"
-    ) {
+    if (modeRef.current !== "anchored-to-message") {
       return false
     }
-
-    // Re-run the placement so the tail spacer is recomputed for the new content
-    // height and the turn is held at the reading line.
-    return scrollToElement(
-      element,
-      { align: "start" },
-      { keepPreviousPeek: true }
-    )
-  }, [scrollToElement])
+    const scrollTop = resizeTailSpacer()
+    if (scrollTop === null) {
+      return false
+    }
+    scrollToPosition(scrollTop)
+    scheduleVisibilitySync()
+    return true
+  }, [resizeTailSpacer, scheduleVisibilitySync, scrollToPosition])
 
   // The target row may not be mounted yet (e.g. an async-loaded transcript).
   // When it is missing the request is queued in pendingScrollToMessageRef and
@@ -266,8 +357,7 @@ function useMessageScrollerCommands({
   // defaultScrollPosition does not override it.
   const scrollToMessage = React.useCallback(
     (messageId: string, options?: MessageScrollerScrollOptions) => {
-      followSuppressedRef.current = false // LOCAL CHANGE
-      const element = messageElementsRef.current.get(messageId)
+      const element = messageElementsRef.current.get(messageId)?.element // LOCAL CHANGE
 
       if (!element) {
         if (itemCountRef.current === 0) {
@@ -307,7 +397,7 @@ function useMessageScrollerCommands({
       return false
     }
 
-    const element = messageElementsRef.current.get(pending.messageId)
+    const element = messageElementsRef.current.get(pending.messageId)?.element // LOCAL CHANGE
 
     if (!element) {
       return false
@@ -326,8 +416,10 @@ function useMessageScrollerCommands({
   }, [scrollToElement])
 
   return {
+    clearTailSpacer, // LOCAL CHANGE
     flushPendingScrollToMessage,
     reanchorToAnchoredMessage,
+    resizeTailSpacer, // LOCAL CHANGE
     scrollToElement,
     scrollToEnd,
     scrollToMessage,

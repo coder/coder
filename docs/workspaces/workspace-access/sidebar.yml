@@ -20,7 +20,7 @@ children:
     path: ./code-server.md
   - title: Zed
     path: ./zed.md
-  - title: Cursor
+  - title: Grok Build
     path: ./cursor.md
   - title: Devin Desktop
     path: ./devin-desktop.md

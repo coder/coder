@@ -23,6 +23,7 @@ import {
 	MockStoppedWorkspace,
 	MockTemplate,
 	MockTemplateVersion2,
+	MockUserMember,
 	MockWorkspace,
 	MockWorkspaceBuild,
 	MockWorkspaceBuildDelete,
@@ -113,6 +114,36 @@ describe("WorkspacePage", () => {
 		});
 		await user.click(confirmButton);
 		expect(deleteWorkspaceMock).toBeCalled();
+	});
+
+	it("requires the owner-prefixed name to delete another user's workspace", async () => {
+		const user = userEvent.setup({ delay: 0 });
+		const deleteWorkspaceMock = vi
+			.spyOn(API, "deleteWorkspace")
+			.mockResolvedValueOnce(MockWorkspaceBuild);
+		const mockOtherUsersWorkspace: Workspace = {
+			...MockWorkspace,
+			owner_id: MockUserMember.id,
+			owner_name: MockUserMember.username,
+		};
+		await renderWorkspacePage(mockOtherUsersWorkspace);
+
+		await user.click(screen.getByRole("button", { name: "Workspace actions" }));
+		await user.click(await screen.findByRole("menuitem", { name: /^Delete/ }));
+
+		const dialog = await screen.findByRole("dialog", {
+			name: "Delete workspace",
+		});
+		const textField = within(dialog).getByLabelText("Workspace name");
+		await user.type(textField, `${mockOtherUsersWorkspace.name}{Enter}`);
+		expect(deleteWorkspaceMock).not.toHaveBeenCalled();
+
+		await user.clear(textField);
+		await user.type(
+			textField,
+			`${MockUserMember.username}/${mockOtherUsersWorkspace.name}{Enter}`,
+		);
+		await waitFor(() => expect(deleteWorkspaceMock).toHaveBeenCalled());
 	});
 
 	it("orphans the workspace on delete if option is selected", async () => {
@@ -469,6 +500,36 @@ describe("WorkspacePage", () => {
 				pageRender,
 			);
 			screen.getByRole("button", { name: "Resources", pressed: false });
+		});
+
+		it("lets keyboard users reach and operate the sidebar rail", async () => {
+			const user = userEvent.setup();
+			await renderWorkspacePage(MockWorkspace);
+
+			const resourcesButton = screen.getByRole("button", { name: "Resources" });
+			const historyButton = screen.getByRole("button", { name: "History" });
+			const skipLink = screen.getByRole("link", {
+				name: "Skip to workspace sidebar",
+			});
+			skipLink.focus();
+			await user.keyboard("{Enter}");
+			expect(resourcesButton).toHaveFocus();
+
+			// The rail is a single tab stop, so Tab skips the other button.
+			await user.tab();
+			expect(resourcesButton).not.toHaveFocus();
+			expect(historyButton).not.toHaveFocus();
+
+			skipLink.focus();
+			await user.keyboard("{Enter}");
+			await user.keyboard("{ArrowDown}");
+			expect(historyButton).toHaveFocus();
+			await user.keyboard("{Enter}");
+			await screen.findByRole(
+				"button",
+				{ name: "History", pressed: true },
+				pageRender,
+			);
 		});
 
 		it("marks only the selected resource as current", async () => {

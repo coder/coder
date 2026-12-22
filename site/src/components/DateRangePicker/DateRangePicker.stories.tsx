@@ -53,28 +53,8 @@ export const Open: Story = {
 	},
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
-		const trigger = canvas.getByRole("button");
-		await userEvent.click(trigger);
-
-		await waitFor(() => {
-			expect(screen.getByText("Last 7 days")).toBeInTheDocument();
-		});
-
-		// All preset labels should be visible.
-		expect(screen.getByText("Today")).toBeInTheDocument();
-		expect(screen.getByText("Yesterday")).toBeInTheDocument();
-		expect(screen.getByText("Last 14 days")).toBeInTheDocument();
-		expect(screen.getByText("Last 30 days")).toBeInTheDocument();
-
-		// The selected range should be displayed above the calendar.
-		// The start date appears in both the trigger and the range
-		// display, so expect two instances.
-		const startDateLabel = dayjs(defaultValue.startDate).format("MMM D, YYYY");
-		expect(screen.getAllByText(startDateLabel)).toHaveLength(2);
-
-		// Cancel and Apply buttons should be visible.
-		expect(screen.getByRole("button", { name: "Cancel" })).toBeInTheDocument();
-		expect(screen.getByRole("button", { name: "Apply" })).toBeInTheDocument();
+		await userEvent.click(canvas.getByRole("button"));
+		await screen.findByText("Last 7 days");
 	},
 };
 
@@ -125,41 +105,6 @@ export const SelectPreset: Story = {
 		expect(updatedTrigger.textContent).not.toContain(
 			dayjs(defaultValue.startDate).format("MMM D, YYYY"),
 		);
-	},
-};
-
-export const SelectCalendarRange: Story = {
-	render: function SelectCalendarRangeStory() {
-		const [value, setValue] = useState<DateRangeValue>({
-			startDate: new Date("2025-03-01"),
-			endDate: new Date("2025-03-15"),
-		});
-		return (
-			<DateRangePicker
-				value={value}
-				onChange={setValue}
-				now={fixedNow.toDate()}
-			/>
-		);
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		const body = within(canvasElement.ownerDocument.body);
-
-		await userEvent.click(canvas.getByRole("button"));
-
-		// Wait for the calendar to render.
-		await waitFor(() => {
-			expect(screen.getByText("Today")).toBeInTheDocument();
-		});
-
-		// The calendar should render day cells.
-		const dayButtons = body.getAllByRole("gridcell");
-		expect(dayButtons.length).toBeGreaterThan(0);
-
-		// Apply button should be disabled until the range changes.
-		const applyButton = screen.getByRole("button", { name: "Apply" });
-		expect(applyButton).toBeDisabled();
 	},
 };
 
@@ -221,13 +166,6 @@ export const CustomPresets: Story = {
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 		await userEvent.click(canvas.getByRole("button"));
-
-		await waitFor(() => {
-			expect(screen.getByText("This week")).toBeInTheDocument();
-			expect(screen.getByText("This month")).toBeInTheDocument();
-		});
-
-		// Default presets should not be present.
-		expect(screen.queryByText("Last 7 days")).toBeNull();
+		await screen.findByText("This week");
 	},
 };

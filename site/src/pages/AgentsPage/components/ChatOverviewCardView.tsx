@@ -4,35 +4,43 @@ import { DragDropProvider } from "@dnd-kit/react";
 import { isSortable } from "@dnd-kit/react/sortable";
 import { cn } from "cn";
 import {
-	FileIcon,
+	CircleCheckIcon,
 	FolderGit2Icon,
 	GitBranchIcon,
 	type LucideIcon,
 } from "lucide-react";
-import { Fragment, useId, useRef, useState } from "react";
+import { Fragment, useId, useRef } from "react";
 import { Link } from "react-router";
 import type { Chat, ChatDiffStatus, ChatStatus } from "#/api/typesGenerated";
-import { Button } from "#/components/Button/Button";
 import {
 	Tooltip,
 	TooltipContent,
 	TooltipTrigger,
 } from "#/components/Tooltip/Tooltip";
-import type { EarlierAttachmentsRequest } from "../hooks/useChatAttachments";
+import { useIsTruncated } from "../hooks/useIsTruncated";
 import { buildAgentChatPath } from "../utils/navigation";
+import type { OverviewAttachment } from "../utils/overviewAttachments";
+import {
+	getOverviewBranches,
+	type OverviewBranch,
+} from "../utils/overviewBranches";
 import { overviewSectionDragAccessibility } from "../utils/overviewSectionDrag";
 import {
 	moveOverviewSection,
 	type OverviewSectionId,
-	overviewSectionNames,
 } from "../utils/overviewSections";
-import { refocusKeyboardSortableDrag } from "../utils/sortableDrag";
-import { AttachmentsErrorAlert } from "./AttachmentsErrorAlert";
-import { getAttachmentDisplayName } from "./ChatConversation/AttachmentBlocks";
-import type { MessageAttachment } from "./ChatConversation/messageHelpers";
+import {
+	clickableHandleDragSensors,
+	refocusKeyboardSortableDrag,
+} from "../utils/sortableDrag";
+import {
+	ChatOverviewCardAttachments,
+	type OverviewEarlierAttachmentsRequest,
+} from "./ChatOverviewCardAttachments";
 import {
 	ChatOverviewCardSection,
 	type ChatOverviewCardSectionProps,
+	OverviewListSection,
 } from "./ChatOverviewCardSection";
 import {
 	ChatOverviewCardLoadingRows,
@@ -47,29 +55,20 @@ import {
 	getChatStatusDisplay,
 	getPRIconConfig,
 } from "./ChatsSidebar/tree/statusConfig";
-import { DiffStatBadge } from "./DiffViewer/DiffStats";
-import { type DiffStats, type GitView, viewIdFor } from "./GitPanel/gitViews";
+import { DiffStatBadge, DiffStatsText } from "./DiffViewer/DiffStats";
+import type { DiffStats, GitView } from "./GitPanel/gitViews";
+import { OverviewPullRequestMenu } from "./OverviewPullRequestMenu";
 
-const OVERVIEW_MAX_LIST_ROWS = 3;
 /**
  * Subagent rows the card shows, with no toggle: a chat can have 100+
  * subagents, and the chat tree in the sidebar already lists all of them.
  */
 const OVERVIEW_MAX_SUBAGENT_ROWS = 5;
 
-/** Where a card row leads: a right panel tab, and for Git its view. */
-export type OverviewTarget =
-	| { tabId: "summary" }
-	| { tabId: "git"; view: GitView };
+/** Where a card row leads: the Git tab in the right panel, and its view. */
+export type OverviewTarget = { tabId: "git"; view: GitView };
 
 type OverviewSubagent = Pick<Chat, "id" | "title" | "status">;
-
-type OverviewPullRequest = {
-	number: string;
-	status: ChatDiffStatus;
-	/** Whether the Git panel can open this pull request's diff. */
-	isSelectable: boolean;
-};
 
 type OverviewRepo = DiffStats & {
 	root: string;
@@ -91,11 +90,15 @@ export type ChatOverview = {
 	/** Absent while the chat has no workspace, or it is still loading. */
 	workspace?: OverviewWorkspace;
 	repos: OverviewRepo[];
-	pullRequests: OverviewPullRequest[];
+	branches: readonly ChatDiffStatus[];
+	/** The ref with the most recent Git report. */
+	primaryBranch?: ChatDiffStatus;
 	/** Child chats, with their live status. */
 	subagents: OverviewSubagent[];
-	/** Files in the chat's messages, newest first. */
-	attachments: MessageAttachment[];
+	/** The files still stored for the chat's messages, newest first. */
+	attachments: OverviewAttachment[];
+	/** The chat's attachment limit has removed some of its earlier files. */
+	hasEvictedAttachments: boolean;
 };
 
 type ChatOverviewCardViewProps = {
@@ -110,10 +113,7 @@ type ChatOverviewCardViewProps = {
 	collapsedSections: readonly OverviewSectionId[];
 	onToggleSection: (section: OverviewSectionId) => void;
 	/** A failed request shows its error and a retry in Attachments. */
-	earlierAttachmentsRequest?: Pick<
-		EarlierAttachmentsRequest,
-		"error" | "isRetrying" | "retry"
-	>;
+	earlierAttachmentsRequest?: OverviewEarlierAttachmentsRequest;
 	onOpenTarget: (target: OverviewTarget) => void;
 	className?: string;
 };
@@ -135,9 +135,13 @@ export const ChatOverviewCardView: React.FC<ChatOverviewCardViewProps> = ({
 	onOpenTarget,
 	className,
 }) => {
+	const branchSection = getOverviewBranches(
+		overview.branches,
+		overview.primaryBranch,
+	);
 	const hasContent: Record<OverviewSectionId, boolean> = {
 		repositories: overview.repos.length > 0,
-		pull_requests: overview.pullRequests.length > 0,
+		pull_requests: branchSection.rows.length > 0,
 		subagents: overview.subagents.length > 0,
 		attachments:
 			overview.attachments.length > 0 ||
@@ -178,7 +182,11 @@ export const ChatOverviewCardView: React.FC<ChatOverviewCardViewProps> = ({
 						icon={FolderGit2Icon}
 						label={repo.name}
 						subtitle={repo.branch || "No branch"}
-						detail={<RepoDiffStat {...repo} />}
+						detail={
+							<span className="shrink-0 tabular-nums">
+								<RepoDiffStat {...repo} />
+							</span>
+						}
 						onClick={
 							hasChanges(repo)
 								? () =>
@@ -195,34 +203,22 @@ export const ChatOverviewCardView: React.FC<ChatOverviewCardViewProps> = ({
 		pull_requests: (
 			<OverviewListSection
 				{...getSectionProps("pull_requests")}
-				items={overview.pullRequests}
-				render={({ number, status, isSelectable }) => {
-					const iconConfig = getPRIconConfig(status);
-					return (
-						<OverviewRow
-							key={status.url ?? number}
-							icon={iconConfig?.icon ?? GitBranchIcon}
-							iconClassName={iconConfig?.className}
-							iconLabel={iconConfig?.label}
-							label={`#${number} ${status.pull_request_title || "Pull request"}`}
-							detail={
-								<DiffStatBadge
-									additions={status.additions}
-									deletions={status.deletions}
-								/>
-							}
-							onClick={
-								isSelectable
-									? () =>
-											onOpenTarget({
-												tabId: "git",
-												view: { type: "remote", refId: viewIdFor(status) },
-											})
-									: undefined
-							}
-						/>
-					);
-				}}
+				title={branchSection.title}
+				actions={
+					<span className="shrink-0 text-xs text-content-secondary">
+						{branchSection.summary}
+					</span>
+				}
+				items={branchSection.rows}
+				render={(row, index) => (
+					<BranchRow
+						key={row.id}
+						row={row}
+						showRepoNames={branchSection.showRepoNames}
+						previous={branchSection.rows[index - 1]}
+						onOpenTarget={onOpenTarget}
+					/>
+				)}
 			/>
 		),
 		subagents: (
@@ -232,26 +228,12 @@ export const ChatOverviewCardView: React.FC<ChatOverviewCardViewProps> = ({
 			/>
 		),
 		attachments: (
-			<OverviewListSection
+			<ChatOverviewCardAttachments
 				{...getSectionProps("attachments")}
-				items={overview.attachments}
-				render={(attachment) => (
-					<OverviewRow
-						key={attachment.key}
-						icon={FileIcon}
-						label={getAttachmentDisplayName(attachment.file)}
-						onClick={() => onOpenTarget({ tabId: "summary" })}
-					/>
-				)}
-			>
-				{earlierAttachmentsRequest?.error ? (
-					<AttachmentsErrorAlert
-						className="mt-1"
-						isRetrying={earlierAttachmentsRequest.isRetrying}
-						onRetry={earlierAttachmentsRequest.retry}
-					/>
-				) : null}
-			</OverviewListSection>
+				attachments={overview.attachments}
+				hasEvictedAttachments={overview.hasEvictedAttachments}
+				earlierAttachmentsRequest={earlierAttachmentsRequest}
+			/>
 		),
 	};
 
@@ -272,6 +254,7 @@ export const ChatOverviewCardView: React.FC<ChatOverviewCardViewProps> = ({
 			/>
 
 			<DragDropProvider
+				sensors={clickableHandleDragSensors}
 				plugins={(defaults) => [
 					...defaults.filter((plugin) => plugin !== Accessibility),
 					overviewSectionDragAccessibility,
@@ -302,6 +285,110 @@ export const ChatOverviewCardView: React.FC<ChatOverviewCardViewProps> = ({
 	);
 };
 
+type BranchRowProps = {
+	row: OverviewBranch;
+	previous: OverviewBranch | undefined;
+	showRepoNames: boolean;
+	onOpenTarget: ChatOverviewCardViewProps["onOpenTarget"];
+};
+
+// Keep the repository label beside its first row rather than wrapping a
+// group. A live reorder can split or join groups without remounting rows.
+const BranchRow: React.FC<BranchRowProps> = ({
+	row,
+	previous,
+	showRepoNames,
+	onOpenTarget,
+}) => {
+	const repoLabel = showRepoNames
+		? (row.repo?.label ?? "Unknown repository")
+		: undefined;
+	const startsGroup = !previous || previous.repo?.id !== row.repo?.id;
+	return (
+		<>
+			{repoLabel && startsGroup && (
+				<span
+					aria-hidden
+					className={cn(
+						"mx-1.5 my-1 flex items-center gap-1 self-start rounded-md px-2 py-1",
+						"bg-surface-tertiary text-xs text-content-secondary",
+					)}
+				>
+					<FolderGit2Icon className="size-3 shrink-0" />
+					<span className="wrap-anywhere">{repoLabel}</span>
+				</span>
+			)}
+			<BranchAction
+				row={row}
+				repoLabel={repoLabel}
+				onOpenTarget={onOpenTarget}
+			/>
+		</>
+	);
+};
+
+type BranchActionProps = Pick<BranchRowProps, "row" | "onOpenTarget"> & {
+	repoLabel: string | undefined;
+};
+
+const BranchAction: React.FC<BranchActionProps> = ({
+	row,
+	repoLabel,
+	onOpenTarget,
+}) => {
+	const { state, status } = row;
+	const baseIconConfig = getPRIconConfig(status) ?? {
+		icon: GitBranchIcon,
+		className: undefined,
+		label: undefined,
+	};
+	const iconConfig =
+		state === "approved"
+			? {
+					...baseIconConfig,
+					icon: CircleCheckIcon,
+					label: "Pull request approved",
+				}
+			: baseIconConfig;
+	const isPullRequest = !["branch", "detached"].includes(state);
+	const showStats = isPullRequest && hasChanges(status);
+	return (
+		<OverviewPullRequestMenu
+			url={isPullRequest && row.isSelectable ? status.url : undefined}
+		>
+			<OverviewRow
+				icon={iconConfig.icon}
+				iconClassName={iconConfig.className}
+				iconLabel={iconConfig.label}
+				label={row.label}
+				subtitle={row.subtitle}
+				detail={
+					<>
+						{repoLabel && <span className="sr-only">{repoLabel}</span>}
+						{showStats && (
+							<span className="flex h-lh shrink-0 items-center self-start tabular-nums">
+								<DiffStatsText
+									additions={status.additions}
+									deletions={status.deletions}
+								/>
+							</span>
+						)}
+					</>
+				}
+				onClick={
+					row.isSelectable
+						? () =>
+								onOpenTarget({
+									tabId: "git",
+									view: { type: "remote", refId: row.id },
+								})
+						: undefined
+				}
+			/>
+		</OverviewPullRequestMenu>
+	);
+};
+
 type SubagentsSectionProps = Omit<
 	ChatOverviewCardSectionProps,
 	"detail" | "children"
@@ -316,14 +403,14 @@ const SubagentsSection: React.FC<SubagentsSectionProps> = ({
 	subagents,
 	...sectionProps
 }) => {
-	const nonIdleCount = subagents.filter(({ status }) => !isIdle(status)).length;
+	const activeCount = subagents.filter(({ status }) => !isIdle(status)).length;
 	const mostUrgentFirst = subagents.toSorted(
 		(a, b) => getSubagentRank(a.status) - getSubagentRank(b.status),
 	);
 	return (
 		<ChatOverviewCardSection
 			{...sectionProps}
-			detail={`${nonIdleCount} of ${subagents.length} not idle`}
+			detail={getSubagentsDetail(activeCount, subagents.length)}
 		>
 			{mostUrgentFirst.slice(0, OVERVIEW_MAX_SUBAGENT_ROWS).map((subagent) => {
 				const display = getChatStatusDisplay(subagent.status);
@@ -340,6 +427,17 @@ const SubagentsSection: React.FC<SubagentsSectionProps> = ({
 			})}
 		</ChatOverviewCardSection>
 	);
+};
+
+/**
+ * Counts the active (not idle) subagents, or says that all of them are idle,
+ * so the heading never reads as a double negative like "0 of 4 not idle".
+ */
+const getSubagentsDetail = (activeCount: number, total: number): string => {
+	if (activeCount > 0) {
+		return `${activeCount} of ${total} active`;
+	}
+	return total === 1 ? "Idle" : `All ${total} idle`;
 };
 
 const isIdle = (status: ChatStatus): boolean => status === "waiting";
@@ -385,47 +483,6 @@ const RepoDiffStat: React.FC<DiffStats> = (changes) =>
 		</span>
 	);
 
-type OverviewListSectionProps<T> = ChatOverviewCardSectionProps & {
-	items: readonly T[];
-	render: (item: T) => React.ReactNode;
-};
-
-/**
- * A titled list: the first rows, a toggle for the rest, then `children`.
- * The toggle stays rendered so it keeps focus, and hidden text adds the
- * section to its name.
- */
-const OverviewListSection = <T,>({
-	items,
-	render,
-	children,
-	...sectionProps
-}: OverviewListSectionProps<T>) => {
-	const [showAll, setShowAll] = useState(false);
-	const hiddenCount = items.length - OVERVIEW_MAX_LIST_ROWS;
-	return (
-		<ChatOverviewCardSection {...sectionProps}>
-			{(showAll ? items : items.slice(0, OVERVIEW_MAX_LIST_ROWS)).map(render)}
-			{hiddenCount > 0 && (
-				<Button
-					variant="outline"
-					size="sm"
-					aria-expanded={showAll}
-					onClick={() => setShowAll(!showAll)}
-					className="mx-1.5 mt-1"
-				>
-					{showAll ? "Show fewer" : `Show ${hiddenCount} more`}
-					<span className="sr-only">
-						{" "}
-						{overviewSectionNames[sectionProps.section].toLowerCase()}
-					</span>
-				</Button>
-			)}
-			{children}
-		</ChatOverviewCardSection>
-	);
-};
-
 type OverviewRowProps = {
 	icon: LucideIcon;
 	iconClassName?: string;
@@ -452,24 +509,7 @@ const OverviewRow: React.FC<OverviewRowProps> = ({
 	onClick,
 	to,
 }) => {
-	const [isTruncated, setIsTruncated] = useState(false);
-	// ResizeObserver fires once on observe, which doubles as the first check.
-	// The key below remounts the text, and so observes it again, when it
-	// changes.
-	const observeText = (element: HTMLSpanElement | null) => {
-		if (!element) {
-			return;
-		}
-		const observer = new ResizeObserver(() => {
-			setIsTruncated(
-				[...element.children].some(
-					(child) => child.scrollWidth > child.clientWidth,
-				),
-			);
-		});
-		observer.observe(element);
-		return () => observer.disconnect();
-	};
+	const { isTruncated, observe: observeText } = useIsTruncated();
 	const isInteractive = onClick !== undefined || to !== undefined;
 	const textClassName = isInteractive ? "truncate" : "break-words";
 	const content = (
@@ -492,7 +532,7 @@ const OverviewRow: React.FC<OverviewRowProps> = ({
 					</span>
 				)}
 			</span>
-			{detail && <span className="shrink-0 tabular-nums">{detail}</span>}
+			{detail}
 		</>
 	);
 	const className =

@@ -23,7 +23,7 @@ const nameOf = (
 export const overviewSectionDragAccessibility = Accessibility.configure({
 	screenReaderInstructions: {
 		draggable:
-			"To pick up a section, press Space. Use the arrow keys to move it, Space to drop it, or Escape to cancel.",
+			"To open a menu that moves the section up or down, press Enter. To pick it up, press Space, then use the arrow keys to move it, Space to drop it, or Escape to cancel.",
 	},
 	announcements: {
 		dragstart: ({ operation: { source } }: DragStartEvent) => {

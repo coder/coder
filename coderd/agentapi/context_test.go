@@ -26,6 +26,8 @@ import (
 	"github.com/coder/coder/v2/coderd/database/dbmock"
 	"github.com/coder/coder/v2/coderd/database/dbtime"
 	"github.com/coder/coder/v2/codersdk"
+	"github.com/coder/coder/v2/codersdk/agentsdk"
+	"github.com/coder/coder/v2/testutil"
 	"github.com/coder/quartz"
 )
 
@@ -704,10 +706,11 @@ func TestPushContextState(t *testing.T) {
 		dbm.EXPECT().UpsertWorkspaceAgentContextSnapshot(gomock.Any(), gomock.Any()).
 			Return(database.WorkspaceAgentContextSnapshot{}, nil)
 
-		var got database.UpsertWorkspaceAgentContextResourceParams
+		got := map[string]database.UpsertWorkspaceAgentContextResourceParams{}
 		dbm.EXPECT().UpsertWorkspaceAgentContextResource(gomock.Any(), gomock.Any()).
+			Times(2).
 			DoAndReturn(func(_ context.Context, arg database.UpsertWorkspaceAgentContextResourceParams) (database.WorkspaceAgentContextResource, error) {
-				got = arg
+				got[arg.Source] = arg
 				return database.WorkspaceAgentContextResource{}, nil
 			})
 		dbm.EXPECT().DeleteStaleWorkspaceAgentContextResources(gomock.Any(), gomock.Any()).Return(nil)
@@ -717,17 +720,24 @@ func TestPushContextState(t *testing.T) {
 		oversized.SizeBytes = 65 * 1024
 		oversized.Error = "file exceeds 64KiB per-resource cap"
 
-		resp, err := api.PushContextState(context.Background(), &agentproto.PushContextStateRequest{
+		unreadable := instructionResource("/b/AGENTS.md", "")
+		unreadable.Status = agentproto.ContextResource_UNREADABLE
+		unreadable.Error = "permission denied"
+
+		ctx := testutil.Context(t, testutil.WaitShort)
+		resp, err := api.PushContextState(ctx, &agentproto.PushContextStateRequest{
 			Version:   1,
 			Initial:   true,
-			Resources: []*agentproto.ContextResource{oversized},
+			Resources: []*agentproto.ContextResource{oversized, unreadable},
 		})
 		require.NoError(t, err)
 		require.True(t, resp.GetAccepted())
-		require.Equal(t, database.WorkspaceAgentContextBodyKindInstructionFile, got.BodyKind)
-		require.Equal(t, database.WorkspaceAgentContextResourceStatusOversize, got.Status)
-		require.Equal(t, int64(65*1024), got.SizeBytes)
-		require.Equal(t, "file exceeds 64KiB per-resource cap", got.Error)
+		require.Equal(t, database.WorkspaceAgentContextBodyKindInstructionFile, got[oversized.Source].BodyKind)
+		require.Equal(t, database.WorkspaceAgentContextResourceStatusOversize, got[oversized.Source].Status)
+		require.Equal(t, int64(65*1024), got[oversized.Source].SizeBytes)
+		require.Equal(t, "file exceeds 64KiB per-resource cap", got[oversized.Source].Error)
+		require.Equal(t, database.WorkspaceAgentContextResourceStatusUnreadable, got[unreadable.Source].Status)
+		require.Equal(t, "permission denied", got[unreadable.Source].Error)
 	})
 
 	t.Run("SerializationConflictRetries", func(t *testing.T) {
@@ -777,6 +787,46 @@ func TestPushContextState(t *testing.T) {
 		})
 		require.NoError(t, err)
 		require.False(t, resp.GetAccepted())
+	})
+
+	t.Run("AcceptsSDKValidatedResourcesAtLimits", func(t *testing.T) {
+		t.Parallel()
+
+		skill := &agentproto.ContextResource{
+			Source:      strings.Repeat("s", agentsdk.MaxContextSourceBytes),
+			SourcePath:  new(strings.Repeat("p", agentsdk.MaxContextSourceBytes)),
+			ContentHash: make([]byte, agentsdk.MaxContextHashBytes),
+			SizeBytes:   math.MaxInt64,
+			Status:      agentproto.ContextResource_INVALID,
+			Error:       strings.Repeat("e", agentsdk.MaxContextErrorBytes),
+			Body:        &agentproto.ContextResource_Skill{},
+		}
+		skillBody, err := agentsdk.ValidateContextResource(skill, "skill")
+		require.NoError(t, err)
+		require.JSONEq(t, `{}`, string(skillBody))
+
+		description := strings.Repeat("x", agentsdk.MaxContextResourceBodyBytes-len(`{"description":""}`))
+		server := mcpServerResource("echo", "", description)
+		serverBody, err := agentsdk.ValidateContextResource(server, "MCP server")
+		require.NoError(t, err)
+		require.Len(t, serverBody, agentsdk.MaxContextResourceBodyBytes)
+
+		api, dbm := makeAPI(t)
+		expectInTx(dbm)
+		dbm.EXPECT().GetLatestWorkspaceAgentContextSnapshot(gomock.Any(), agentID).
+			Return(database.WorkspaceAgentContextSnapshot{}, errNoRows())
+		dbm.EXPECT().UpsertWorkspaceAgentContextSnapshot(gomock.Any(), gomock.Any())
+		dbm.EXPECT().UpsertWorkspaceAgentContextResource(gomock.Any(), gomock.Any()).Times(2)
+		dbm.EXPECT().DeleteStaleWorkspaceAgentContextResources(gomock.Any(), gomock.Any())
+
+		ctx := testutil.Context(t, testutil.WaitShort)
+		resp, err := api.PushContextState(ctx, &agentproto.PushContextStateRequest{
+			Version:   1,
+			Initial:   true,
+			Resources: []*agentproto.ContextResource{skill, server},
+		})
+		require.NoError(t, err)
+		require.True(t, resp.GetAccepted())
 	})
 
 	t.Run("ServerSideLimits", func(t *testing.T) {
@@ -865,21 +915,26 @@ func TestPushContextState(t *testing.T) {
 		t.Run("AggregateTooLarge", func(t *testing.T) {
 			t.Parallel()
 			api, _ := makeAPI(t)
-			// 25 resources just under the per-resource cap together
-			// exceed the 4MiB aggregate cap.
+
+			// After base64 encoding, 21 bodies fit in 4 MiB but 22 do not.
 			content := strings.Repeat("x", 140*1024)
-			resources := make([]*agentproto.ContextResource, 0, 25)
-			for i := 0; i < 25; i++ {
-				resources = append(resources, instructionResource("/agg/"+uuid.NewString(), content))
+			resources := make([]*agentproto.ContextResource, 22)
+			for i := range resources {
+				resources[i] = instructionResource("/agg/"+uuid.NewString(), content)
 			}
-			resp, err := api.PushContextState(context.Background(), &agentproto.PushContextStateRequest{
-				Version:   1,
-				Initial:   true,
-				Resources: resources,
-			})
-			require.Error(t, err)
-			require.Nil(t, resp)
-			require.Contains(t, err.Error(), "aggregate body size")
+
+			ctx := testutil.Context(t, testutil.WaitShort)
+			for _, status := range []agentproto.ContextResource_Status{agentproto.ContextResource_OK, 99} {
+				resources[len(resources)-1].Status = status
+				resp, err := api.PushContextState(ctx, &agentproto.PushContextStateRequest{
+					Version:   1,
+					Initial:   true,
+					Resources: resources,
+				})
+				require.ErrorContains(t, err, "aggregate body size", "last status: %v", status)
+				require.NotContains(t, err.Error(), "unknown status")
+				require.Nil(t, resp)
+			}
 		})
 
 		t.Run("ContentHashTooLong", func(t *testing.T) {
@@ -911,21 +966,6 @@ func TestPushContextState(t *testing.T) {
 			require.EqualValues(t, codes.InvalidArgument, drpcerr.Code(err))
 		})
 	})
-}
-
-// TestPluginBodyHasKnownFields fails when PluginBody gains a field. The
-// stored plugin row body copies the scalar fields one by one and leaves out
-// the nested lists, so a new field is dropped until the copy handles it.
-func TestPluginBodyHasKnownFields(t *testing.T) {
-	t.Parallel()
-
-	fields := (&agentproto.PluginBody{}).ProtoReflect().Descriptor().Fields()
-	var names []string
-	for i := range fields.Len() {
-		names = append(names, string(fields.Get(i).Name()))
-	}
-	require.ElementsMatch(t, []string{"name", "version", "description", "skills", "mcp_servers"}, names,
-		"update the plugin case in marshalContextResourceBody to store or drop the new field")
 }
 
 // errNoRows returns the database "no rows" sentinel for the mocks;

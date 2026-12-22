@@ -26,7 +26,10 @@ const (
 
 	maxHostnameLabelLength = 63
 	maxURLPathLength       = 2048
-	strictSandbox          = "allow-scripts allow-same-origin allow-forms allow-modals allow-downloads"
+
+	// Agent-written pages can load without a click. Omit allow-modals and
+	// allow-downloads even on manual opens so a click grants no extra access.
+	strictSandbox = "allow-scripts allow-same-origin allow-forms"
 )
 
 var (

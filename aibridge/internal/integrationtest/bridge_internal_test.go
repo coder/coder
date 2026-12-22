@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -47,6 +48,7 @@ import (
 	"github.com/coder/coder/v2/aibridge/provider"
 	"github.com/coder/coder/v2/aibridge/recorder"
 	"github.com/coder/coder/v2/aibridge/sse"
+	codertestutil "github.com/coder/coder/v2/testutil"
 )
 
 func TestMain(m *testing.M) {
@@ -3899,4 +3901,129 @@ func writeBedrockEventStream(w http.ResponseWriter, events ...string) error {
 		flusher.Flush()
 	}
 	return nil
+}
+
+// TestStreamingAccumulateFailureOmitsContent asserts that the lines the
+// streaming interceptors log when an upstream event cannot be accumulated carry
+// no model output. They are logged whatever the structured logging setting.
+func TestStreamingAccumulateFailureOmitsContent(t *testing.T) {
+	t.Parallel()
+
+	const outputCanary = "canary-output-3a7f1c58"
+
+	// Each failing event carries outputCanary and cannot be accumulated: a
+	// delta with no content block before it, and a chunk whose ID differs
+	// from the first chunk's.
+	const (
+		messagesFailingEvent = `{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"` + outputCanary + `"}}`
+		chatFailingChunk     = `{"id":"chatcmpl-2","object":"chat.completion.chunk","created":1,"model":"gpt-4.1","choices":[{"index":0,"delta":{"content":"` + outputCanary + `"},"finish_reason":null}]}`
+	)
+
+	cases := []struct {
+		name        string
+		path        string
+		fixture     []byte
+		stream      string
+		wantMessage string
+		// wantFields is the complete field set of the failure line. Any
+		// other field fails the test, since the line is written whatever
+		// the structured logging setting. A nil value only asserts the key.
+		wantFields map[string]any
+	}{
+		{
+			name:    "Messages",
+			path:    pathAnthropicMessages,
+			fixture: fixtures.AntSimple,
+			stream: `event: message_start
+data: {"type":"message_start","message":{"id":"msg_1","type":"message","role":"assistant","model":"claude-sonnet-4-0","content":[],"stop_reason":null,"stop_sequence":null,"usage":{"input_tokens":1,"output_tokens":1}}}
+
+event: content_block_delta
+data: ` + messagesFailingEvent + `
+
+event: message_delta
+data: {"type":"message_delta","delta":{"stop_reason":"end_turn","stop_sequence":null},"usage":{"output_tokens":1}}
+
+event: message_stop
+data: {"type":"message_stop"}
+
+`,
+			wantMessage: "failed to accumulate streaming events",
+			wantFields: map[string]any{
+				"msg_id":          "msg_1",
+				"event_type":      "content_block_delta",
+				"event_bytes":     float64(len(messagesFailingEvent)),
+				"model":           "claude-sonnet-4-0",
+				"error":           nil,
+				"interception_id": nil,
+				"credential_kind": nil,
+			},
+		},
+		{
+			name:    "ChatCompletions",
+			path:    pathOpenAIChatCompletions,
+			fixture: fixtures.OaiChatSimple,
+			stream: `data: {"id":"chatcmpl-1","object":"chat.completion.chunk","created":1,"model":"gpt-4.1","choices":[{"index":0,"delta":{"role":"assistant","content":"hello"},"finish_reason":null}]}
+
+data: ` + chatFailingChunk + `
+
+data: {"id":"chatcmpl-1","object":"chat.completion.chunk","created":1,"model":"gpt-4.1","choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}
+
+data: [DONE]
+
+`,
+			wantMessage: "failed to accumulate chunk",
+			wantFields: map[string]any{
+				"chunk_id":        "chatcmpl-2",
+				"chunk_bytes":     float64(len(chatFailingChunk)),
+				"interception_id": nil,
+				"credential_kind": nil,
+			},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			ctx, cancel := context.WithTimeout(t.Context(), testutil.WaitLong)
+			t.Cleanup(cancel)
+
+			upstream := testutil.NewMockUpstream(ctx, t, testutil.UpstreamResponse{Streaming: []byte(tc.stream)})
+			logs := codertestutil.NewWaitBuffer()
+			bridgeServer := newBridgeTestServer(ctx, t, upstream.URL, withLogSink(logs))
+
+			reqBody, err := sjson.SetBytes(fixtures.Parse(t, tc.fixture).Request(), "stream", true)
+			require.NoError(t, err)
+			resp, err := bridgeServer.makeRequest(t, http.MethodPost, tc.path, reqBody)
+			require.NoError(t, err)
+			_, err = io.ReadAll(resp.Body)
+			require.NoError(t, err)
+			require.NoError(t, resp.Body.Close())
+			bridgeServer.awaitRecordings(t)
+
+			out := logs.String()
+			require.NotContains(t, out, outputCanary, "model output reached the log output")
+
+			var found bool
+			for _, raw := range strings.Split(strings.TrimSpace(out), "\n") {
+				var line struct {
+					Message string         `json:"msg"`
+					Fields  map[string]any `json:"fields"`
+				}
+				require.NoError(t, json.Unmarshal([]byte(raw), &line))
+				if line.Message != tc.wantMessage {
+					continue
+				}
+				found = true
+				require.ElementsMatch(t, slices.Collect(maps.Keys(tc.wantFields)), slices.Collect(maps.Keys(line.Fields)),
+					"failure line fields changed: this line is written whatever the structured logging setting, so a new field must not carry model output")
+				for key, want := range tc.wantFields {
+					if want != nil {
+						require.Equal(t, want, line.Fields[key], "field %q", key)
+					}
+				}
+			}
+			require.True(t, found, "no %q line logged", tc.wantMessage)
+		})
+	}
 }

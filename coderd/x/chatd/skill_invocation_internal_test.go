@@ -100,7 +100,7 @@ func TestResolveSkillInvocations(t *testing.T) {
 			codersdk.ChatMessageSkillInvocation(codersdk.ChatSkillSourceOrganization, "team-review"),
 			codersdk.ChatMessageSkillInvocation(codersdk.ChatSkillSourceProject, "triage"),
 		}
-		resolved, err := server.resolveSkillInvocations(ctx, projectChat, parts)
+		resolved, err := server.resolveSkillInvocations(ctx, projectChat, parts, RejectUnavailableSkills)
 		require.NoError(t, err)
 		require.Equal(t, parts[0], resolved[0])
 		for i, want := range []string{"notes", "team-review", "triage"} {
@@ -112,11 +112,11 @@ func TestResolveSkillInvocations(t *testing.T) {
 		// a chat outside a project has no project skills.
 		_, err = server.resolveSkillInvocations(ctx, projectChat, []codersdk.ChatMessagePart{
 			codersdk.ChatMessageSkillInvocation(codersdk.ChatSkillSourcePersonal, "secret"),
-		})
+		}, RejectUnavailableSkills)
 		requireUnavailable(t, err, "Skill personal/secret is not available.")
 		plainChat := projectChat
 		plainChat.ProjectID = uuid.NullUUID{}
-		_, err = server.resolveSkillInvocations(ctx, plainChat, parts[3:])
+		_, err = server.resolveSkillInvocations(ctx, plainChat, parts[3:], RejectUnavailableSkills)
 		requireUnavailable(t, err, "Skill project/triage is not available.")
 
 		// An organization skill the owner turned off is not available.
@@ -131,7 +131,7 @@ func TestResolveSkillInvocations(t *testing.T) {
 			UpdatedAt:               dbtime.Now(),
 		})
 		require.NoError(t, err)
-		_, err = server.resolveSkillInvocations(ctx, projectChat, parts[2:3])
+		_, err = server.resolveSkillInvocations(ctx, projectChat, parts[2:3], RejectUnavailableSkills)
 		requireUnavailable(t, err, "Skill org/team-review is not available.")
 	})
 
@@ -155,17 +155,18 @@ func TestResolveSkillInvocations(t *testing.T) {
 			}}, nil).Times(2)
 		server := newPinServer(t, db)
 
-		resolved, err := server.resolveSkillInvocations(context.Background(), chat, []codersdk.ChatMessagePart{
+		ctx := testutil.Context(t, testutil.WaitShort)
+		resolved, err := server.resolveSkillInvocations(ctx, chat, []codersdk.ChatMessagePart{
 			codersdk.ChatMessageSkillInvocation(codersdk.ChatSkillSourceWorkspace, "deploy"),
-		})
+		}, RejectUnavailableSkills)
 		require.NoError(t, err)
 		require.Equal(t, "Deploy steps.", resolved[0].SkillBody)
 		require.Equal(t, "/home/coder/.agents/skills/deploy", resolved[0].SkillDir)
 		require.Equal(t, chat.WorkspaceID.UUID, resolved[0].SkillWorkspaceID)
 
-		_, err = server.resolveSkillInvocations(context.Background(), chat, []codersdk.ChatMessagePart{
+		_, err = server.resolveSkillInvocations(ctx, chat, []codersdk.ChatMessagePart{
 			codersdk.ChatMessageSkillInvocation(codersdk.ChatSkillSourceWorkspace, "missing"),
-		})
+		}, RejectUnavailableSkills)
 		requireUnavailable(t, err, "Skill workspace/missing is not available.")
 	})
 
@@ -181,16 +182,17 @@ func TestResolveSkillInvocations(t *testing.T) {
 		server := newPinServer(t, db)
 		invocation := codersdk.ChatMessageSkillInvocation(codersdk.ChatSkillSourcePersonal, "notes")
 
-		resolved, err := server.resolveSkillInvocations(context.Background(), chat,
-			slices.Repeat([]codersdk.ChatMessagePart{invocation}, MaxSkillInvocationsPerMessage))
+		ctx := testutil.Context(t, testutil.WaitShort)
+		resolved, err := server.resolveSkillInvocations(ctx, chat,
+			slices.Repeat([]codersdk.ChatMessagePart{invocation}, MaxSkillInvocationsPerMessage), RejectUnavailableSkills)
 		require.NoError(t, err)
 		for _, part := range resolved {
 			require.Equal(t, "Take notes.", part.SkillBody)
 		}
 
 		// One invocation over the cap is rejected before any skill loads.
-		_, err = server.resolveSkillInvocations(context.Background(), chat,
-			slices.Repeat([]codersdk.ChatMessagePart{invocation}, MaxSkillInvocationsPerMessage+1))
+		_, err = server.resolveSkillInvocations(ctx, chat,
+			slices.Repeat([]codersdk.ChatMessagePart{invocation}, MaxSkillInvocationsPerMessage+1), RejectUnavailableSkills)
 		require.ErrorIs(t, err, ErrTooManySkillInvocations)
 	})
 }

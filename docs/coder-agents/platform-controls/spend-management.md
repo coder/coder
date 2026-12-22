@@ -80,11 +80,9 @@ Spend is shown where it is actionable:
   the signed-in user's spend against their budget, as described previously.
 - **Group settings**:
   each member's spend against the group's budget, for admins who can manage the group.
-- **Chat summary panel**:
-  the cost of one chat tree, on a chat's Summary tab.
-  A subagent reports the total for its whole tree, including the chat that started it.
 - **Chat overview card**:
-  the same chat tree cost, in the chat's [overview card](../index.md#chat-overview).
+  the cost of one chat tree, in the chat's [overview card](../index.md#chat-overview).
+  A sub-agent reports the total for its whole tree, including the chat that started it.
 
 For organization spend exports, refer to [AI Gateway spend export](../../ai-governance/control/cost-controls.md#spend-export).
 

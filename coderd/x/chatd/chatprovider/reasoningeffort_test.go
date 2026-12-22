@@ -80,6 +80,37 @@ func TestReasoningEffortsForModel(t *testing.T) {
 				Default:    "low",
 			},
 		},
+		{
+			name:         "ListReplacesDetection",
+			providerType: database.AIProviderTypeGoogle,
+			model:        "gemini-3-pro-preview",
+			bounds:       effortConfig("medium", "max"),
+			capabilities: codersdk.ChatModelCapabilities{ReasoningEfforts: []string{"low", "medium", "high"}},
+			want: chatprovider.ReasoningEfforts{
+				Selectable: []string{"low", "medium", "high"},
+				Default:    "medium",
+			},
+		},
+		{
+			name:         "ListWithNoKnownLevelKeepsDetection",
+			providerType: database.AIProviderTypeGoogle,
+			model:        "gemini-3-pro-preview",
+			bounds:       effortConfig("medium", "max"),
+			capabilities: codersdk.ChatModelCapabilities{ReasoningEfforts: []string{"ultra"}},
+			want: chatprovider.ReasoningEfforts{
+				Selectable: []string{"low", "high"},
+				Default:    "high",
+			},
+		},
+		{
+			name:         "ListInScaleOrder",
+			bounds:       effortConfig("none", "max"),
+			capabilities: codersdk.ChatModelCapabilities{ReasoningEfforts: []string{"high", "low", "high"}},
+			want: chatprovider.ReasoningEfforts{
+				Selectable: []string{"low", "high"},
+				Default:    "low",
+			},
+		},
 	}
 
 	for _, tt := range tests {
@@ -100,7 +131,7 @@ func TestReasoningEffortsForModel(t *testing.T) {
 }
 
 // TestReasoningEffortsForModel_Detected covers the levels Coder detects from
-// the model ID.
+// the model ID when capabilities.reasoning_efforts is empty.
 func TestReasoningEffortsForModel_Detected(t *testing.T) {
 	t.Parallel()
 
@@ -123,11 +154,13 @@ func TestReasoningEffortsForModel_Detected(t *testing.T) {
 		{providerType: database.AIProviderTypeOpenai, model: "gpt-5.6-sol", want: scale},
 		{providerType: database.AIProviderTypeOpenai, model: "gpt-6-sol", want: scale},
 		{providerType: database.AIProviderTypeOpenai, model: "gpt-6.1-terra", want: scale},
-		// Claude Opus 5.5 and Sonnet 5.5 cannot turn thinking off.
+		// These Claude models cannot turn thinking off.
 		{providerType: database.AIProviderTypeAnthropic, model: "claude-opus-5-5", want: fromLow},
+		{providerType: database.AIProviderTypeAnthropic, model: "claude-opus-5-6", want: fromLow},
 		{providerType: database.AIProviderTypeAnthropic, model: "claude-sonnet-5-5", want: fromLow},
 		{providerType: database.AIProviderTypeBedrock, model: "global.anthropic.claude-opus-5-5", want: fromLow},
 		{providerType: database.AIProviderTypeBedrock, model: "global.anthropic.claude-sonnet-5-5", want: fromLow},
+		{providerType: database.AIProviderTypeBedrock, model: "global.anthropic.claude-sonnet-5-6", want: fromLow},
 		{providerType: database.AIProviderTypeAnthropic, model: "claude-opus-5", want: scale},
 		// A Gemini 3+ model accepts its thinking levels.
 		{providerType: database.AIProviderTypeGoogle, model: "gemini-3-pro-preview", want: []string{"low", "high"}},

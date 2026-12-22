@@ -77,7 +77,7 @@ func (api *API) postChatProjectSkill(rw http.ResponseWriter, r *http.Request) {
 	}
 	defer commitAudit()
 
-	skill, ok := createSkill(ctx, rw, r, chatProjectSkillCreateErrors, skillOwnerProject, func(parsed skills.ParsedSkill, create skillCreate) (database.Skill, error) {
+	skill, ok := createSkill(ctx, rw, r, chatProjectSkillCreateErrors, skillOwnerProject, func(parsed codersdk.ParsedSkillContent, create skillCreate) (database.Skill, error) {
 		return api.Database.InsertProjectSkill(ctx, database.InsertProjectSkillParams{
 			ID:             uuid.New(),
 			ProjectID:      project.ID,

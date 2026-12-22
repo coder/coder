@@ -57,8 +57,8 @@ var (
 
 const (
 	userAuthLoggerName      = "userauth"
-	OAuthConvertCookieValue = "coder_oauth_convert_jwt"
-	mergeStateStringPrefix  = "convert-"
+	OAuthConvertCookieValue = codersdk.OAuthConvertCookie
+	mergeStateStringPrefix  = httpmw.OAuth2MergeStatePrefix
 )
 
 type OAuthConvertStateClaims struct {
@@ -201,17 +201,17 @@ func (api *API) postConvertLoginType(rw http.ResponseWriter, r *http.Request) {
 		UserID:        claims.UserID,
 	}
 
-	http.SetCookie(rw, &http.Cookie{
+	convertCookie := api.DeploymentValues.HTTPCookies.Apply(&http.Cookie{
 		Name:     OAuthConvertCookieValue,
 		Path:     "/",
 		Value:    token,
 		Expires:  claims.Expiry.Time(),
-		Secure:   api.DeploymentValues.HTTPCookies.Secure.Value(),
 		HttpOnly: true,
-		// Must be SameSite to work on the redirected auth flow from the
-		// oauth provider.
-		SameSite: http.SameSiteLaxMode,
 	})
+	// Must be SameSite=Lax, whatever the deployment's SameSite setting, to
+	// work on the redirected auth flow from the oauth provider.
+	convertCookie.SameSite = http.SameSiteLaxMode
+	http.SetCookie(rw, convertCookie)
 	httpapi.Write(ctx, rw, http.StatusCreated, codersdk.OAuthConversionResponse{
 		StateString: stateString,
 		ExpiresAt:   claims.Expiry.Time(),
@@ -234,17 +234,10 @@ func (api *API) postConvertLoginType(rw http.ResponseWriter, r *http.Request) {
 // @Router /api/v2/users/otp/request [post]
 func (api *API) postRequestOneTimePasscode(rw http.ResponseWriter, r *http.Request) {
 	var (
-		ctx               = r.Context()
-		auditor           = api.Auditor.Load()
-		logger            = api.Logger.Named(userAuthLoggerName)
-		aReq, commitAudit = audit.InitRequest[database.User](rw, &audit.RequestParams{
-			Audit:   *auditor,
-			Log:     api.Logger,
-			Request: r,
-			Action:  database.AuditActionRequestPasswordReset,
-		})
+		ctx     = r.Context()
+		auditor = api.Auditor.Load()
+		logger  = api.Logger.Named(userAuthLoggerName)
 	)
-	defer commitAudit()
 
 	if api.DeploymentValues.DisablePasswordAuth {
 		httpapi.Write(ctx, rw, http.StatusForbidden, codersdk.Response{
@@ -272,43 +265,95 @@ func (api *API) postRequestOneTimePasscode(rw http.ResponseWriter, r *http.Reque
 		logger.Error(ctx, "unable to get user by email", slog.Error(err))
 		return
 	}
-	// We continue if err == sql.ErrNoRows to help prevent a timing-based attack.
-	aReq.Old = user
-	aReq.UserID = user.ID
+	if user.ID == uuid.Nil {
+		logger.Warn(ctx, "password reset requested for account that does not exist", slog.F("email", req.Email))
+	}
 
+	// Capture the request details now: the audit entry is written after
+	// the handler returns.
+	auditParams := &audit.BackgroundAuditParams[database.User]{
+		Audit:     *auditor,
+		Log:       api.Logger,
+		UserID:    user.ID,
+		RequestID: httpmw.RequestID(r),
+		Status:    http.StatusNoContent,
+		Action:    database.AuditActionRequestPasswordReset,
+		IP:        r.RemoteAddr,
+		UserAgent: r.UserAgent(),
+		Old:       user,
+	}
+
+	api.passcodeMu.Lock()
+	defer api.passcodeMu.Unlock()
+	if api.ctx.Err() != nil {
+		return
+	}
+	api.passcodeWG.Go(func() {
+		// Store the passcode, write the audit entry, and enqueue the
+		// notification off the request path. The work may outlive the
+		// request, but not the API. An unknown address starts the same
+		// work, so the hash does not slow later requests only for
+		// addresses that exist.
+		bgCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
+		defer cancel()
+		stop := context.AfterFunc(api.ctx, cancel)
+		defer stop()
+
+		api.issueOneTimePasscode(bgCtx, logger, user, auditParams)
+	})
+}
+
+// issueOneTimePasscode stores a new one-time passcode for the user, writes
+// the audit entry for the request, and then enqueues the notification that
+// delivers the passcode. It runs after the request has been answered. For
+// an unknown address user is empty: the passcode is hashed and the update
+// matches no row, and nothing is audited or sent.
+func (api *API) issueOneTimePasscode(ctx context.Context, logger slog.Logger, user database.User, auditParams *audit.BackgroundAuditParams[database.User]) {
 	passcode := uuid.New()
 	passcodeExpiresAt := dbtime.Now().Add(api.OneTimePasscodeValidityPeriod)
 
-	hashedPasscode, err := userpassword.Hash(passcode.String())
-	if err != nil {
-		logger.Error(ctx, "unable to hash passcode", slog.Error(err))
-		return
+	storePasscode := func() ([]byte, error) {
+		hashedPasscode, err := userpassword.Hash(passcode.String())
+		if err != nil {
+			return nil, xerrors.Errorf("hash passcode: %w", err)
+		}
+		//nolint:gocritic // We need the system auth context to be able to save the one-time passcode.
+		err = api.Database.UpdateUserHashedOneTimePasscode(dbauthz.AsSystemRestricted(ctx), database.UpdateUserHashedOneTimePasscodeParams{
+			ID:                       user.ID,
+			HashedOneTimePasscode:    []byte(hashedPasscode),
+			OneTimePasscodeExpiresAt: sql.NullTime{Time: passcodeExpiresAt, Valid: true},
+		})
+		if err != nil {
+			return nil, xerrors.Errorf("update user hashed one-time passcode: %w", err)
+		}
+		return []byte(hashedPasscode), nil
 	}
 
-	//nolint:gocritic // We need the system auth context to be able to save the one-time passcode.
-	err = api.Database.UpdateUserHashedOneTimePasscode(dbauthz.AsSystemRestricted(ctx), database.UpdateUserHashedOneTimePasscodeParams{
-		ID:                       user.ID,
-		HashedOneTimePasscode:    []byte(hashedPasscode),
-		OneTimePasscodeExpiresAt: sql.NullTime{Time: passcodeExpiresAt, Valid: true},
-	})
+	hashedPasscode, err := storePasscode()
+	if user.ID == uuid.Nil {
+		if err != nil {
+			logger.Error(ctx, "unable to set user hashed one-time passcode", slog.Error(err))
+		}
+		return
+	}
 	if err != nil {
 		logger.Error(ctx, "unable to set user hashed one-time passcode", slog.Error(err))
+		// Still record the request, as a failed one.
+		auditParams.New = user
+		auditParams.Status = http.StatusInternalServerError
+		audit.BackgroundAudit(ctx, auditParams)
 		return
 	}
 
 	auditUser := user
-	auditUser.HashedOneTimePasscode = []byte(hashedPasscode)
+	auditUser.HashedOneTimePasscode = hashedPasscode
 	auditUser.OneTimePasscodeExpiresAt = sql.NullTime{Time: passcodeExpiresAt, Valid: true}
-	aReq.New = auditUser
+	auditParams.New = auditUser
+	audit.BackgroundAudit(ctx, auditParams)
 
-	if user.ID != uuid.Nil {
-		// Send the one-time passcode to the user.
-		err = api.notifyUserRequestedOneTimePasscode(ctx, user, passcode.String())
-		if err != nil {
-			logger.Error(ctx, "unable to notify user about one-time passcode request", slog.Error(err))
-		}
-	} else {
-		logger.Warn(ctx, "password reset requested for account that does not exist", slog.F("email", req.Email))
+	err = api.notifyUserRequestedOneTimePasscode(ctx, user, passcode.String())
+	if err != nil {
+		logger.Error(ctx, "unable to notify user about one-time passcode request", slog.Error(err))
 	}
 }
 
@@ -1116,6 +1161,9 @@ func (api *API) userOAuth2Github(rw http.ResponseWriter, r *http.Request) {
 	cookies, user, key, err := api.oauthLogin(r, params)
 	defer params.CommitAuditLogs()
 	if err != nil {
+		for _, cookie := range cookies {
+			http.SetCookie(rw, cookie)
+		}
 		if httpErr := idpsync.IsHTTPError(err); httpErr != nil {
 			// In the device flow, the error page is rendered client-side.
 			if api.GithubOAuth2Config.DeviceFlowEnabled && httpErr.RenderStaticPage {
@@ -1576,6 +1624,9 @@ func (api *API) userOIDC(rw http.ResponseWriter, r *http.Request) {
 	cookies, user, key, err := api.oauthLogin(r, params)
 	defer params.CommitAuditLogs()
 	if err != nil {
+		for i := range cookies {
+			http.SetCookie(rw, cookies[i])
+		}
 		if hErr := idpsync.IsHTTPError(err); hErr != nil {
 			hErr.Write(rw, r)
 			return
@@ -1788,7 +1839,7 @@ func (api *API) oauthLogin(r *http.Request, params *oauthLoginParams) ([]*http.C
 		if isMergeStateString(params.State.StateString) {
 			// Always clear this cookie. If it succeeds, we no longer need it.
 			// If it fails, we no longer care about it.
-			cookies = append(cookies, clearOAuthConvertCookie())
+			cookies = append(cookies, clearOAuthConvertCookie(api.DeploymentValues.HTTPCookies))
 			user, err = api.convertUserToOauth(ctx, r, tx, params)
 			if err != nil {
 				return err
@@ -2089,7 +2140,8 @@ func (api *API) oauthLogin(r *http.Request, params *oauthLoginParams) ([]*http.C
 		return nil
 	}, firstUserSetupTxOptions())
 	if err != nil {
-		return nil, database.User{}, database.APIKey{}, xerrors.Errorf("in tx: %w", err)
+		// The caller sets cookies on failure too, which expires the conversion cookie.
+		return cookies, database.User{}, database.APIKey{}, xerrors.Errorf("in tx: %w", err)
 	}
 
 	var key database.APIKey
@@ -2330,12 +2382,12 @@ func isMergeStateString(state string) bool {
 	return strings.HasPrefix(state, mergeStateStringPrefix)
 }
 
-func clearOAuthConvertCookie() *http.Cookie {
-	return &http.Cookie{
+func clearOAuthConvertCookie(cookieCfg codersdk.HTTPCookieConfig) *http.Cookie {
+	return cookieCfg.Apply(&http.Cookie{
 		Name:   OAuthConvertCookieValue,
 		Path:   "/",
 		MaxAge: -1,
-	}
+	})
 }
 
 func wrongLoginTypeHTTPError(user database.LoginType, params database.LoginType) idpsync.HTTPError {

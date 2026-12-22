@@ -1,8 +1,15 @@
 import dayjs from "dayjs";
 import duration from "dayjs/plugin/duration";
-import type { Workspace } from "#/api/typesGenerated";
+import type {
+	Template,
+	Workspace,
+	WorkspaceBuildDeadlineChange,
+	WorkspaceBuildDeadlineSource,
+	WorkspaceBuildDeadlineSourceType,
+} from "#/api/typesGenerated";
 import * as Mocks from "#/testHelpers/entities";
 import {
+	deadlineChangeMessage,
 	deadlineExtensionMax,
 	deadlineExtensionMin,
 	extractTimezone,
@@ -74,6 +81,152 @@ describe("util/schedule", () => {
 			const minDeadline = dayjs();
 			// you can only subtract 2 hours even though the min is 2:40 less
 			expect(getMaxDeadlineChange(deadline, minDeadline)).toEqual(2);
+		});
+	});
+
+	describe("deadlineChangeMessage", () => {
+		beforeEach(() => {
+			vi.useFakeTimers({ now: new Date("2025-07-15T14:30:00.000Z") });
+		});
+
+		afterEach(() => {
+			vi.useRealTimers();
+		});
+
+		const mockUnattributedChange = {
+			changed_at: "2025-07-15T14:28:00.000Z",
+			changed_by: null,
+			sources: [],
+		};
+		const mockAttributedChange = {
+			...mockUnattributedChange,
+			changed_by: Mocks.MockUserOwner,
+		};
+		const mockSources: WorkspaceBuildDeadlineSource[] = [
+			{
+				type: "app",
+				method: "ssh",
+				app_name: "vscodium",
+				display_name: "VSCodium",
+			},
+			{
+				type: "app",
+				method: "ssh",
+				app_name: "codium",
+				display_name: "VSCodium",
+			},
+			{
+				type: "app",
+				method: "ssh",
+				app_name: "cursor",
+				display_name: "Cursor",
+			},
+			{ type: "app", method: "ssh", app_name: "ssh", display_name: "SSH" },
+			{ type: "connection", display_name: "Open connection" },
+		];
+
+		it.each<[WorkspaceBuildDeadlineChange, string | undefined, Template?]>([
+			[
+				{
+					...mockUnattributedChange,
+					reason: "activity",
+					sources: mockSources.slice(0, 3),
+				},
+				"VSCodium and Cursor extended this deadline 2 minutes ago.",
+			],
+			[
+				{ ...mockUnattributedChange, reason: "activity", sources: mockSources },
+				"VSCodium, Cursor, SSH, and 1 more extended this deadline 2 minutes ago.",
+			],
+			[
+				{ ...mockAttributedChange, reason: "user_changed" },
+				"TestUser changed this deadline 2 minutes ago.",
+			],
+			[
+				{ ...mockUnattributedChange, reason: "user_changed" },
+				"A user changed this deadline 2 minutes ago.",
+			],
+			[
+				{ ...mockAttributedChange, reason: "autostop_disabled" },
+				"TestUser turned off autostop 2 minutes ago.",
+			],
+			[
+				{ ...mockUnattributedChange, reason: "autostop_disabled" },
+				"A user turned off autostop 2 minutes ago.",
+			],
+			[
+				{ ...mockAttributedChange, reason: "template_schedule" },
+				"TestUser changed the schedule for Test Template 2 minutes ago.",
+			],
+			[
+				{ ...mockUnattributedChange, reason: "template_schedule" },
+				"The schedule for test-template changed 2 minutes ago.",
+				{ ...Mocks.MockTemplate, display_name: "" },
+			],
+			[
+				{
+					...mockUnattributedChange,
+					reason: "activity",
+					sources: [
+						{
+							type: "future" as WorkspaceBuildDeadlineSourceType,
+							display_name: "Future",
+						},
+						{
+							type: "app",
+							method: "future" as WorkspaceBuildDeadlineSource["method"],
+							display_name: "Future App",
+						},
+						...mockSources.slice(0, 1),
+					],
+				},
+				"Future App and VSCodium extended this deadline 2 minutes ago.",
+			],
+			[
+				{ ...mockAttributedChange, reason: "build" },
+				"TestUser started this build 2 minutes ago.",
+			],
+			[{ ...mockUnattributedChange, reason: "build" }, undefined],
+			[
+				{ ...mockUnattributedChange, reason: null },
+				"This deadline last changed 2 minutes ago.",
+			],
+			[
+				{ ...mockUnattributedChange, reason: null, changed_at: null },
+				undefined,
+			],
+			[
+				{
+					...mockUnattributedChange,
+					reason: "future" as WorkspaceBuildDeadlineChange["reason"],
+				},
+				"This deadline last changed 2 minutes ago.",
+			],
+			[
+				{ ...mockUnattributedChange, reason: "activity" },
+				"Activity extended this deadline 2 minutes ago.",
+			],
+		])("explains %j", (change, expected, template = Mocks.MockTemplate) => {
+			expect(deadlineChangeMessage(change, template)).toBe(expected);
+		});
+
+		it.each<[WorkspaceBuildDeadlineChange, string]>([
+			[
+				{ ...mockUnattributedChange, reason: "activity", sources: mockSources },
+				"VSCodium, Cursor, SSH, and 1 more extended the autostop deadline 2 minutes ago.",
+			],
+			[
+				{ ...mockUnattributedChange, reason: null },
+				"The autostop deadline last changed 2 minutes ago.",
+			],
+		])("names the deadline in %j", (change, expected) => {
+			expect(
+				deadlineChangeMessage(
+					change,
+					Mocks.MockTemplate,
+					"the autostop deadline",
+				),
+			).toBe(expected);
 		});
 	});
 
