@@ -35,7 +35,7 @@ type ChartContextProps = {
 	config: ChartConfig;
 	// The mounted active point. It takes focus if a focused one is removed.
 	activePoint: React.RefObject<SVGGElement | null>;
-	// Whether focus reached the chart's svg from inside the chart.
+	// Set when Shift+Tab returns focus to the svg; cleared on the next key press.
 	chartFocusedFromInside: React.RefObject<boolean>;
 };
 
@@ -203,7 +203,6 @@ export const ChartActivePoint: React.FC<ChartActivePointProps> = ({
 	</FocusablePoint>
 );
 
-// Moves focus onto the active point when its chart's svg has it.
 const focusFromChart = (point: SVGGElement | null) => {
 	if (point && document.activeElement === point.ownerSVGElement) {
 		point.focus({ preventScroll: true });
@@ -231,10 +230,8 @@ const FocusablePoint: React.FC<ChartActivePointProps> = ({
 				return;
 			}
 			const fromKeyboard = point.matches(":focus-visible");
-			// Removing the node drops focus on the page. Once the commit is
-			// done, hand it to the point that replaced this one. Only keyboard
-			// focus goes back to the chart the pointer left: focusing the svg
-			// shows recharts' tooltip again.
+			// After the commit, hand dropped focus to the replacement point. Only
+			// keyboard focus returns to the svg, since that re-shows the tooltip.
 			queueMicrotask(() => {
 				const target = activePoint.current ?? (fromKeyboard ? chart : null);
 				if (document.activeElement === document.body && target?.isConnected) {

@@ -112,7 +112,7 @@ export const Default: Story = {
 };
 
 // recharts reads page coordinates, which user-event does not derive.
-const hoverAt = (chart: Element) => {
+const hoverLastPoint = (chart: Element) => {
 	// (chartFractionX, chartFractionY) represents a point on the chart that
 	// would display a tooltip for the rightmost data point on mouseover
 	const chartFractionX = 0.95;
@@ -130,7 +130,7 @@ export const HoveredAfterKeyboard: Story = {
 		const chart = await canvas.findByRole("group", { name: "Users" });
 		chart.focus();
 		await userEvent.keyboard("{ArrowRight}");
-		await hoverAt(chart);
+		await hoverLastPoint(chart);
 		await canvas.findByRole("img", { name: "214 users, June" });
 	},
 };
@@ -143,7 +143,7 @@ export const KeyboardFocusAfterPointerLeaves: Story = {
 		const chart = await canvas.findByRole("group", { name: "Users" });
 		chart.focus();
 		await userEvent.keyboard("{ArrowRight}");
-		await hoverAt(chart);
+		await hoverLastPoint(chart);
 		await userEvent.unhover(chart);
 		await canvas.findByRole("img", { name: "305 users, February" });
 	},
