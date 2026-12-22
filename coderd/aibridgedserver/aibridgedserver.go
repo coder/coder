@@ -264,7 +264,7 @@ func (s *Server) RecordInterception(ctx context.Context, in *proto.RecordInterce
 
 	out, err := json.Marshal(metadata)
 	if err != nil {
-		s.logger.Warn(ctx, "failed to marshal ai gateway metadata from proto to JSON", slog.F("metadata", in), slog.Error(err))
+		s.logger.Warn(ctx, "failed to marshal ai gateway metadata from proto to JSON", slog.F("interception_id", intcID), slog.Error(err))
 	}
 
 	providerName := strings.TrimSpace(in.ProviderName)
@@ -280,7 +280,8 @@ func (s *Server) RecordInterception(ctx context.Context, in *proto.RecordInterce
 
 	workspaceID, err := interceptionAttribution(in)
 	if err != nil {
-		s.logger.Warn(ctx, "failed to parse interception attribution", slog.F("metadata", in), slog.Error(err))
+		s.logger.Warn(ctx, "failed to parse interception attribution",
+			slog.F("interception_id", intcID), slog.F("workspace_id", in.GetWorkspaceId()), slog.Error(err))
 	}
 
 	organizationID, organizationSource, err := interceptionOrganization(in)
@@ -429,7 +430,7 @@ func (s *Server) RecordTokenUsage(ctx context.Context, in *proto.RecordTokenUsag
 
 	out, err := json.Marshal(metadata)
 	if err != nil {
-		s.logger.Warn(ctx, "failed to marshal aibridge metadata from proto to JSON", slog.F("metadata", in), slog.Error(err))
+		s.logger.Warn(ctx, "failed to marshal aibridge metadata from proto to JSON", slog.F("interception_id", intcID), slog.Error(err))
 	}
 
 	// The interception is always recorded before any of its token usages,
@@ -557,7 +558,7 @@ func (s *Server) RecordPromptUsage(ctx context.Context, in *proto.RecordPromptUs
 
 	out, err := json.Marshal(metadata)
 	if err != nil {
-		s.logger.Warn(ctx, "failed to marshal aibridge metadata from proto to JSON", slog.F("metadata", in), slog.Error(err))
+		s.logger.Warn(ctx, "failed to marshal aibridge metadata from proto to JSON", slog.F("interception_id", intcID), slog.Error(err))
 	}
 
 	_, err = s.store.InsertAIBridgeUserPrompt(ctx, database.InsertAIBridgeUserPromptParams{
@@ -605,7 +606,7 @@ func (s *Server) RecordToolUsage(ctx context.Context, in *proto.RecordToolUsageR
 
 	out, err := json.Marshal(metadata)
 	if err != nil {
-		s.logger.Warn(ctx, "failed to marshal aibridge metadata from proto to JSON", slog.F("metadata", in), slog.Error(err))
+		s.logger.Warn(ctx, "failed to marshal aibridge metadata from proto to JSON", slog.F("interception_id", intcID), slog.Error(err))
 	}
 
 	_, err = s.store.InsertAIBridgeToolUsage(ctx, database.InsertAIBridgeToolUsageParams{
@@ -652,7 +653,7 @@ func (s *Server) RecordModelThought(ctx context.Context, in *proto.RecordModelTh
 
 	out, err := json.Marshal(metadata)
 	if err != nil {
-		s.logger.Warn(ctx, "failed to marshal aibridge metadata from proto to JSON", slog.F("metadata", in), slog.Error(err))
+		s.logger.Warn(ctx, "failed to marshal aibridge metadata from proto to JSON", slog.F("interception_id", intcID), slog.Error(err))
 	}
 
 	_, err = s.store.InsertAIBridgeModelThought(ctx, database.InsertAIBridgeModelThoughtParams{
