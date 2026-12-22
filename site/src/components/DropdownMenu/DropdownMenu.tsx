@@ -12,8 +12,10 @@ import { DropdownMenu as DropdownMenuPrimitive } from "radix-ui";
 import {
 	menuContentClass,
 	menuItemClass,
+	menuItemFocusRingClass,
 	menuSeparatorClass,
 	menuSubContentOffsets,
+	withMenuInputTracking,
 } from "./menuClasses";
 
 /**
@@ -70,6 +72,8 @@ export const DropdownMenuContent: React.FC<
 	sideOffset = 4,
 	onFocusOutside,
 	onPointerDownOutside,
+	onPointerMove,
+	onKeyDown,
 	...props
 }) => {
 	return (
@@ -106,6 +110,7 @@ export const DropdownMenuContent: React.FC<
 						event.preventDefault();
 					}
 				}}
+				{...withMenuInputTracking({ onPointerMove, onKeyDown })}
 				{...props}
 			/>
 		</DropdownMenuPrimitive.Portal>
@@ -157,10 +162,7 @@ export const DropdownMenuRadioItem: React.FC<
 			className={cn(
 				"relative flex cursor-default select-none items-center rounded-sm py-1.5 pr-8 pl-2 text-sm outline-hidden transition-colors",
 				"focus:bg-surface-secondary focus:text-content-primary data-disabled:pointer-events-none data-disabled:opacity-50",
-				// Radix focuses the item under the pointer, which Chrome reports as
-				// :focus-visible, so the ring is kept off the hovered item. Keyboard focus
-				// still shows it, and the focus fill marks the hovered item.
-				"[&:focus-visible:not(:hover)]:ring-2 [&:focus-visible:not(:hover)]:ring-inset [&:focus-visible:not(:hover)]:ring-content-link",
+				menuItemFocusRingClass,
 				"data-[state=checked]:bg-surface-secondary data-[state=checked]:text-content-primary",
 				"font-medium",
 				className,
@@ -197,12 +199,13 @@ export const DropdownMenuSubTrigger: React.FC<
 
 export const DropdownMenuSubContent: React.FC<
 	React.ComponentProps<typeof DropdownMenuPrimitive.SubContent>
-> = ({ className, ...props }) => {
+> = ({ className, onPointerMove, onKeyDown, ...props }) => {
 	return (
 		<DropdownMenuPrimitive.Portal>
 			<DropdownMenuPrimitive.SubContent
 				className={cn(menuContentClass, className)}
 				{...menuSubContentOffsets}
+				{...withMenuInputTracking({ onPointerMove, onKeyDown })}
 				{...props}
 			/>
 		</DropdownMenuPrimitive.Portal>

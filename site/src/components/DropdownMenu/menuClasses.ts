@@ -29,15 +29,50 @@ export const menuSubContentOffsets = {
 	alignOffset: -9,
 };
 
+/**
+ * Marks menu content while a mouse or pen drives focus. Radix focuses the item
+ * under the pointer, which Chrome reports as `:focus-visible`, so items hide
+ * the focus ring while this attribute is set. Any key press clears it, so
+ * keyboard focus always shows the ring, even on an item under a resting
+ * pointer.
+ */
+const pointerInputAttribute = "data-pointer-input";
+
+type MenuInputHandlers = {
+	onPointerMove?: React.PointerEventHandler<HTMLDivElement>;
+	onKeyDown?: React.KeyboardEventHandler<HTMLDivElement>;
+};
+
+/**
+ * Composes the given handlers with the input tracking that
+ * `menuItemClass` reads to decide whether to show the focus ring.
+ */
+export const withMenuInputTracking = ({
+	onPointerMove,
+	onKeyDown,
+}: MenuInputHandlers): Required<MenuInputHandlers> => ({
+	onPointerMove: (event) => {
+		onPointerMove?.(event);
+		if (event.pointerType !== "touch") {
+			event.currentTarget.setAttribute(pointerInputAttribute, "");
+		}
+	},
+	onKeyDown: (event) => {
+		onKeyDown?.(event);
+		event.currentTarget.removeAttribute(pointerInputAttribute);
+	},
+});
+
+/** Shows the focus ring unless the pointer is driving focus in the menu. */
+export const menuItemFocusRingClass =
+	"[&:focus-visible:not([data-pointer-input]_*)]:ring-2 [&:focus-visible:not([data-pointer-input]_*)]:ring-inset [&:focus-visible:not([data-pointer-input]_*)]:ring-content-link";
+
 export const menuItemClass = cn(
 	"relative flex cursor-default select-none items-center gap-2 rounded-sm",
 	"px-2 py-1.5 text-sm text-content-secondary font-medium outline-hidden",
 	"no-underline",
 	"focus:bg-surface-secondary focus:text-content-primary",
-	// Radix focuses the item under the pointer, which Chrome reports as
-	// :focus-visible, so the ring is kept off the hovered item. Keyboard focus
-	// still shows it, and the focus fill marks the hovered item.
-	"[&:focus-visible:not(:hover)]:ring-2 [&:focus-visible:not(:hover)]:ring-inset [&:focus-visible:not(:hover)]:ring-content-link",
+	menuItemFocusRingClass,
 	"data-disabled:pointer-events-none data-disabled:opacity-50",
 	"aria-disabled:opacity-50",
 	"data-[state=open]:bg-surface-secondary",
