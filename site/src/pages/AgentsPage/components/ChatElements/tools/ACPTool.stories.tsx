@@ -2,7 +2,9 @@ import { preloadHighlighter } from "@pierre/diffs";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { userEvent, within } from "storybook/test";
 import {
+	MockACPCompletionText,
 	MockACPExpiredLoginResult,
+	MockACPProgressText,
 	MockACPSession,
 	MockACPSessionArgs,
 	MockACPSpawnArgs,
@@ -222,6 +224,9 @@ export const WaitingWithTools: Story = {
 			MockACPTranscriptDeltas.slice(0, 3).join(""),
 		).value,
 	},
+	play: async ({ canvas }) => {
+		await canvas.findByText(MockACPProgressText, {}, { timeout: 5_000 });
+	},
 };
 export const WaitingWithCompletedTools: Story = {
 	args: {
@@ -231,6 +236,10 @@ export const WaitingWithCompletedTools: Story = {
 			undefined,
 			MockACPTranscriptDeltas.join(""),
 		).value,
+	},
+	play: async ({ canvas }) => {
+		await canvas.findByText(MockACPProgressText, {}, { timeout: 5_000 });
+		await canvas.findByText(MockACPCompletionText, {}, { timeout: 5_000 });
 	},
 };
 export const WaitingWithLongContent: Story = {
