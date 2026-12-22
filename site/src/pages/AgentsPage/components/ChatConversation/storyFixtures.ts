@@ -48,10 +48,9 @@ export type StoryStreamRenderState = {
 	liveStatus: LiveStatusModel;
 };
 
-export const MockCollapsedStepsPreferences: TypesGen.UserPreferenceSettings = {
+export const MockCollapsedShellPreferences: TypesGen.UserPreferenceSettings = {
 	...MockUserPreferenceSettings,
 	shell_tool_display_mode: "always_collapsed",
-	collapse_assistant_steps: true,
 };
 
 /**

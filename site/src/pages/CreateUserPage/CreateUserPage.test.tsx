@@ -40,7 +40,7 @@ describe("CreateUserPage", () => {
 		);
 
 		await user.type(await screen.findByLabelText(/username/i), "someuser");
-		const loginType = screen.getByRole("combobox", { name: "Login type" });
+		const loginType = screen.getByRole("combobox", { name: "Login type *" });
 		await user.click(loginType);
 		await user.click(
 			await screen.findByRole("option", { name: /service account/i }),

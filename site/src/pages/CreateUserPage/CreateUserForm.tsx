@@ -325,6 +325,7 @@ const CreateUserFormFields: React.FC<CreateUserFormFieldsProps> = ({
 								id="login_type"
 								field={loginTypeField}
 								label="Login type"
+								required
 								placeholder="Select a login type…"
 								onValueChange={async (value) => {
 									const isServiceAccount = value === "none";

@@ -39,7 +39,7 @@ describe("CreateUserForm", () => {
 			renderForm();
 
 			await user.click(
-				await screen.findByRole("combobox", { name: "Login type" }),
+				await screen.findByRole("combobox", { name: "Login type *" }),
 			);
 			const option = await screen.findByRole("option", {
 				name: "Service account Requires a Premium license. Cannot log in interactively. Intended for automated pipelines, bots, and other non-human access.",
@@ -53,7 +53,7 @@ describe("CreateUserForm", () => {
 			const { onSubmit } = renderForm();
 
 			await user.click(
-				await screen.findByRole("combobox", { name: "Login type" }),
+				await screen.findByRole("combobox", { name: "Login type *" }),
 			);
 			await user.click(
 				await screen.findByRole("option", { name: /service account/i }),
@@ -91,7 +91,7 @@ describe("CreateUserForm", () => {
 
 		await waitFor(() =>
 			expect(
-				screen.getByRole("combobox", { name: "Login type" }),
+				screen.getByRole("combobox", { name: "Login type *" }),
 			).toHaveAccessibleDescription("Login type is invalid"),
 		);
 	});

@@ -341,6 +341,10 @@ const aiSpendBatchSize = 100;
 
 const aiProviderConfigsPath = "/api/v2/ai/providers";
 const aiGatewayPath = "/api/v2/ai-gateway";
+const chatAutomationsPath = (organizationId: string) =>
+	`/api/experimental/organizations/${encodePathSegment(organizationId)}/chats/automations`;
+const chatAutomationPath = (organizationId: string, automationId: string) =>
+	`${chatAutomationsPath(organizationId)}/${encodePathSegment(automationId)}`;
 const chatModelsPath = (organizationId: string) =>
 	`/api/v2/organizations/${encodePathSegment(organizationId)}/chats/models`;
 const chatModelPath = (organizationId: string, modelId: string) =>
@@ -3411,6 +3415,70 @@ class ExperimentalApiMethods {
 		);
 		return response.data;
 	};
+	getChatAutomations = async (
+		organizationId: string,
+		filter: TypesGen.ChatAutomationsFilter,
+		signal?: AbortSignal,
+	): Promise<TypesGen.ChatAutomation[]> => {
+		const response = await this.axios.get<TypesGen.ChatAutomation[]>(
+			chatAutomationsPath(organizationId),
+			{ params: filter, signal },
+		);
+		return response.data;
+	};
+
+	createChatAutomation = async (
+		organizationId: string,
+		req: TypesGen.CreateChatAutomationRequest,
+	): Promise<TypesGen.ChatAutomation> => {
+		const response = await this.axios.post<TypesGen.ChatAutomation>(
+			chatAutomationsPath(organizationId),
+			req,
+		);
+		return response.data;
+	};
+
+	getChatAutomation = async (
+		organizationId: string,
+		automationId: string,
+		signal?: AbortSignal,
+	): Promise<TypesGen.ChatAutomation> => {
+		const response = await this.axios.get<TypesGen.ChatAutomation>(
+			chatAutomationPath(organizationId, automationId),
+			{ signal },
+		);
+		return response.data;
+	};
+
+	updateChatAutomation = async (
+		organizationId: string,
+		automationId: string,
+		req: TypesGen.UpdateChatAutomationRequest,
+	): Promise<TypesGen.ChatAutomation> => {
+		const response = await this.axios.patch<TypesGen.ChatAutomation>(
+			chatAutomationPath(organizationId, automationId),
+			req,
+		);
+		return response.data;
+	};
+
+	runChatAutomation = async (
+		organizationId: string,
+		automationId: string,
+	): Promise<TypesGen.ChatAutomationRunResult> => {
+		const response = await this.axios.post<TypesGen.ChatAutomationRunResult>(
+			`${chatAutomationPath(organizationId, automationId)}/runs`,
+		);
+		return response.data;
+	};
+
+	deleteChatAutomation = async (
+		organizationId: string,
+		automationId: string,
+	): Promise<void> => {
+		await this.axios.delete(chatAutomationPath(organizationId, automationId));
+	};
+
 	getChatProjects = async (): Promise<TypesGen.ChatProject[]> => {
 		const response = await this.axios.get<TypesGen.ChatProject[]>(
 			"/api/experimental/chats/projects",
@@ -3838,6 +3906,52 @@ class ExperimentalApiMethods {
 		const response = await this.axios.get<TypesGen.UnpricedAIModels>(
 			`/api/experimental/organizations/${encodePathSegment(organizationId)}/ai/model-prices/unpriced`,
 			{ params: { ...period, limit } },
+		);
+		return response.data;
+	};
+
+	/** Lists an organization's active AI Governance models. */
+	getAIModels = async (organizationId: string): Promise<TypesGen.AIModel[]> => {
+		const response = await this.axios.get<TypesGen.AIModel[]>(
+			`/api/experimental/organizations/${encodePathSegment(organizationId)}/ai/models`,
+		);
+		return response.data;
+	};
+
+	/** Gets one AI Governance model, with the organization's price. */
+	getAIModel = async (
+		organizationId: string,
+		modelId: string,
+	): Promise<TypesGen.AIModel> => {
+		const response = await this.axios.get<TypesGen.AIModel>(
+			`/api/experimental/organizations/${encodePathSegment(organizationId)}/ai/models/${encodePathSegment(modelId)}`,
+		);
+		return response.data;
+	};
+
+	/**
+	 * Sets the organization's price for an AI Governance model, which replaces
+	 * the site-wide price there.
+	 */
+	setAIModelOrgPrice = async (
+		organizationId: string,
+		modelId: string,
+		price: TypesGen.AIModelTokenPrices,
+	): Promise<TypesGen.AIModel> => {
+		const response = await this.axios.put<TypesGen.AIModel>(
+			`/api/experimental/organizations/${encodePathSegment(organizationId)}/ai/models/${encodePathSegment(modelId)}/price`,
+			price,
+		);
+		return response.data;
+	};
+
+	/** Removes the organization's price, so the site-wide price applies. */
+	deleteAIModelOrgPrice = async (
+		organizationId: string,
+		modelId: string,
+	): Promise<TypesGen.AIModel> => {
+		const response = await this.axios.delete<TypesGen.AIModel>(
+			`/api/experimental/organizations/${encodePathSegment(organizationId)}/ai/models/${encodePathSegment(modelId)}/price`,
 		);
 		return response.data;
 	};

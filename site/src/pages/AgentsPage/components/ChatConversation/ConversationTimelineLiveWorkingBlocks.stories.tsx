@@ -13,7 +13,7 @@ import {
 	buildLiveStatus,
 	buildStreamRenderState,
 	MockAttachedFileMessages,
-	MockCollapsedStepsPreferences,
+	MockCollapsedShellPreferences,
 	MockPendingToolMessage,
 	MockQuestionCallMessage,
 	MockTextBeforeSecondStepMessage,
@@ -22,6 +22,7 @@ import {
 	workingFixtureTime,
 	workingStepMessages,
 } from "./storyFixtures";
+import { expandBlock } from "./storyPlay";
 
 const meta: Meta<typeof ConversationTimeline> = {
 	title:
@@ -30,7 +31,7 @@ const meta: Meta<typeof ConversationTimeline> = {
 	beforeEach: pinFixtureClock,
 	parameters: {
 		queries: [
-			{ key: preferenceSettingsKey, data: MockCollapsedStepsPreferences },
+			{ key: preferenceSettingsKey, data: MockCollapsedShellPreferences },
 		],
 	},
 	args: {
@@ -56,12 +57,6 @@ const meta: Meta<typeof ConversationTimeline> = {
 };
 export default meta;
 type Story = StoryObj<typeof ConversationTimeline>;
-
-const expandBlock =
-	(name: string | RegExp): Story["play"] =>
-	async ({ canvasElement }) => {
-		await userEvent.click(within(canvasElement).getByRole("button", { name }));
-	};
 
 export const StreamingFirstStep: Story = {
 	args: {
@@ -133,14 +128,11 @@ export const ReasoningBeforeFirstToolFolds: Story = {
 			},
 		]),
 	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await userEvent.click(
-			canvas.getByRole("button", { name: /^Working for 12s/ }),
-		);
+	play: async (context) => {
+		await expandBlock(/^Working for 12s/)(context);
 
 		// The reasoning text streams in through the smoothing buffer.
-		await canvas.findByText(/planning the inspection/i);
+		await within(context.canvasElement).findByText(/planning the inspection/i);
 	},
 };
 

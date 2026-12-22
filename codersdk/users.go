@@ -286,11 +286,10 @@ type UpdateUserAppearanceSettingsRequest struct {
 }
 
 type UserPreferenceSettings struct {
-	ThinkingDisplayMode    ThinkingDisplayMode   `json:"thinking_display_mode"`
-	ShellToolDisplayMode   AgentDisplayMode      `json:"shell_tool_display_mode"`
-	CodeDiffDisplayMode    AgentDisplayMode      `json:"code_diff_display_mode"`
-	CollapseAssistantSteps bool                  `json:"collapse_assistant_steps"`
-	AgentChatSendShortcut  AgentChatSendShortcut `json:"agent_chat_send_shortcut"`
+	ThinkingDisplayMode   ThinkingDisplayMode   `json:"thinking_display_mode"`
+	ShellToolDisplayMode  AgentDisplayMode      `json:"shell_tool_display_mode"`
+	CodeDiffDisplayMode   AgentDisplayMode      `json:"code_diff_display_mode"`
+	AgentChatSendShortcut AgentChatSendShortcut `json:"agent_chat_send_shortcut"`
 	// AgentChatOverviewOpen is whether the chat overview card shows when the
 	// chat has room for it. It is true until the user closes the card.
 	AgentChatOverviewOpen bool `json:"agent_chat_overview_open"`
@@ -303,12 +302,11 @@ type UserPreferenceSettings struct {
 }
 
 type UpdateUserPreferenceSettingsRequest struct {
-	ThinkingDisplayMode    ThinkingDisplayMode   `json:"thinking_display_mode,omitempty"`
-	ShellToolDisplayMode   AgentDisplayMode      `json:"shell_tool_display_mode,omitempty"`
-	CodeDiffDisplayMode    AgentDisplayMode      `json:"code_diff_display_mode,omitempty"`
-	CollapseAssistantSteps *bool                 `json:"collapse_assistant_steps,omitempty"`
-	AgentChatSendShortcut  AgentChatSendShortcut `json:"agent_chat_send_shortcut,omitempty"`
-	AgentChatOverviewOpen  *bool                 `json:"agent_chat_overview_open,omitempty"`
+	ThinkingDisplayMode   ThinkingDisplayMode   `json:"thinking_display_mode,omitempty"`
+	ShellToolDisplayMode  AgentDisplayMode      `json:"shell_tool_display_mode,omitempty"`
+	CodeDiffDisplayMode   AgentDisplayMode      `json:"code_diff_display_mode,omitempty"`
+	AgentChatSendShortcut AgentChatSendShortcut `json:"agent_chat_send_shortcut,omitempty"`
+	AgentChatOverviewOpen *bool                 `json:"agent_chat_overview_open,omitempty"`
 	// Replaces the stored chat overview section order when set. Omitting it
 	// leaves the order unchanged, and an empty list resets it to the default
 	// order.

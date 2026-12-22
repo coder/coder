@@ -12,7 +12,8 @@ import {
 
 export const modelOrganizationSearchParam = "org";
 
-const isInaccessibleOrganizationError = (error: unknown): boolean =>
+/** The request was refused or found nothing, so the user can't see it. */
+export const isForbiddenOrNotFoundError = (error: unknown): boolean =>
 	isAxiosError(error) &&
 	(error.response?.status === 403 || error.response?.status === 404);
 
@@ -36,7 +37,7 @@ export const useAccessibleModelOrganizations = (
 	);
 	const requestError =
 		queries.find(
-			(query) => query.error && !isInaccessibleOrganizationError(query.error),
+			(query) => query.error && !isForbiddenOrNotFoundError(query.error),
 		)?.error ?? permissionsQuery.error;
 	const hasData = accessibleOrganizations.length > 0;
 
@@ -193,8 +194,48 @@ export const organizationModelPath = (
 		searchParams,
 	);
 
+/**
+ * The search param that names the Coder Agents configuration whose panel opens
+ * on an AI Governance model's page.
+ */
+export const CONFIGURATION_SEARCH_PARAM = "configuration";
+
+/**
+ * Path to an AI Governance model's page. The fixed segment keeps it apart from
+ * organizationModelPath, whose ID is a Coder Agents configuration.
+ */
+export const organizationAIModelPath = (
+	organization: Organization,
+	aiModelId: string,
+	searchParams?: URLSearchParams,
+): string =>
+	organizationModelSettingsPath(
+		organization,
+		`/governance/${encodeURIComponent(aiModelId)}`,
+		searchParams,
+	);
+
 export const useOrganizationModelsPath = (): string => {
 	const { organization } = useOrganizationModels();
 	const [searchParams] = useSearchParams();
 	return organizationModelsPath(organization, searchParams);
 };
+
+/**
+ * Whether the page lists AI Governance models instead of Coder Agents models.
+ * It needs the AI Governance license, whose endpoints refuse requests without
+ * it, and AI Governance read access in every listed organization, so one
+ * table never mixes the two kinds of rows.
+ */
+export const canUseAdminView = (
+	aiGovernanceLicensed: boolean,
+	listedOrganizations: readonly Organization[],
+	permissionsByOrganization?: Readonly<
+		Record<string, OrganizationPermissions | undefined>
+	>,
+): boolean =>
+	aiGovernanceLicensed &&
+	listedOrganizations.length > 0 &&
+	listedOrganizations.every(
+		(org) => permissionsByOrganization?.[org.id]?.viewAIModelConfigs === true,
+	);
