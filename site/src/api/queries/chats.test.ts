@@ -1,6 +1,7 @@
 import {
 	InfiniteQueryObserver,
 	MutationObserver,
+	onlineManager,
 	QueryClient,
 	QueryObserver,
 } from "react-query";
@@ -117,6 +118,7 @@ import {
 	projectFolderChatsKey,
 	promoteChatQueuedMessage,
 	proposeChatTitle,
+	refreshUserCompactionThresholds,
 	removeChatEntity,
 	removeChatFromChatsByWorkspace,
 	removeChildFromParentInCache,
@@ -252,7 +254,27 @@ const createTestQueryClient = (): QueryClient =>
 		},
 	});
 
-it("keeps confirmed compaction saves and resets when refreshes fail", async ({
+it("rejects offline compaction edits so the user can retry or discard", async ({
+	onTestFinished,
+}) => {
+	const online = onlineManager.isOnline();
+	onTestFinished(() => onlineManager.setOnline(online));
+	onlineManager.setOnline(false);
+	const client = createTestQueryClient();
+	const mutation = new MutationObserver(
+		client,
+		updateUserCompactionThreshold(client),
+	);
+	const error = new Error("Offline");
+	vi.mocked(
+		API.experimental.updateUserChatCompactionThreshold,
+	).mockRejectedValueOnce(error);
+	const saving = mutation.mutate({ modelId: MockChatModel.id, percent: 45 });
+	expect(mutation.getCurrentResult().isPaused).toBe(false);
+	await expect(saving).rejects.toBe(error);
+});
+
+it("refreshes once after parallel compaction changes and keeps them if the refresh fails", async ({
 	onTestFinished,
 }) => {
 	const client = createTestQueryClient();
@@ -276,23 +298,33 @@ it("keeps confirmed compaction saves and resets when refreshes fail", async ({
 		client,
 		updateUserCompactionThreshold(client),
 	);
+	const reset = createDeferred<undefined>();
 	const {
 		deleteUserChatCompactionThreshold: remove,
 		updateUserChatCompactionThreshold: update,
 	} = vi.mocked(API.experimental, true);
-	remove.mockResolvedValueOnce(undefined);
+	remove.mockReturnValueOnce(reset.promise);
 	update.mockResolvedValueOnce(mockSaved);
 
+	const deleting = mutation.mutate({
+		modelId: mockOther.model_config_id,
+		percent: null,
+	});
 	await mutation.mutate({ modelId, percent: 45 });
-	expect(observer.getCurrentResult().isRefetchError).toBe(true);
 	expect(observer.getCurrentResult().data?.thresholds).toEqual([
 		mockOther,
 		mockSaved,
 	]);
+	refreshUserCompactionThresholds(client);
+	expect(refresh).not.toHaveBeenCalled();
 
-	await mutation.mutate({ modelId: mockOther.model_config_id, percent: null });
-	expect(observer.getCurrentResult().isRefetchError).toBe(true);
-	expect(refresh).toHaveBeenCalledTimes(2);
+	reset.resolve(undefined);
+	await deleting;
+	refreshUserCompactionThresholds(client);
+	await vi.waitFor(() =>
+		expect(observer.getCurrentResult().isRefetchError).toBe(true),
+	);
+	expect(refresh).toHaveBeenCalledOnce();
 	expect(observer.getCurrentResult().data?.thresholds).toEqual([mockSaved]);
 	expect(update).toHaveBeenCalledWith(modelId, { threshold_percent: 45 });
 	expect(remove).toHaveBeenCalledWith(mockOther.model_config_id);

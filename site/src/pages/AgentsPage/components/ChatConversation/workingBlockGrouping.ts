@@ -85,12 +85,6 @@ export type TimelineItem =
 	| { type: "slice"; slice: RowSlice }
 	| { type: "block"; block: WorkingBlock };
 
-/** A row outside every working block, which renders whole. */
-export const wholeRowItem = (
-	row: TimelineRow,
-	rowIndex: number,
-): TimelineItem => ({ type: "slice", slice: { rowIndex, key: row.key } });
-
 export type WorkingBlockLayout = {
 	blocks: WorkingBlock[];
 	items: TimelineItem[];
@@ -255,8 +249,7 @@ type GetSliceContentOptions = {
 
 /**
  * The blocks and tools a slice renders: its pieces, or the whole row. Files
- * that hideAttachments drops from agent rows are listed under Attachments once
- * their step persists.
+ * hidden from completed agent rows are listed under Attachments.
  */
 export const getSliceContent = (
 	blocks: readonly RenderBlock[],
@@ -329,11 +322,6 @@ const hasAnswer = (row: TimelineMessageRow): boolean => {
 
 /** Controls pill placement without exposing an unfinished turn's files or citations. */
 export type TurnPillOptions = {
-	/**
-	 * Collapsed steps hide attachment-only rows, so those rows never host the
-	 * turn's action pills.
-	 */
-	hidesAttachmentRows: boolean;
 	/** The chat may still add to its newest turn. */
 	isChatActive: boolean;
 	/** A streaming compaction adds no answer or file to a turn. */
@@ -357,19 +345,6 @@ const splitIntoTurns = (
 		}
 	}
 	return turns;
-};
-
-const canHostPill = (
-	row: TimelineMessageRow,
-	hidesAttachmentRows: boolean,
-): boolean => {
-	if (isContextBoundaryRow(row)) {
-		return false;
-	}
-	if (hidesAttachmentRows && isAgentAttachmentOnlyRow(row)) {
-		return false;
-	}
-	return true;
 };
 
 /**
@@ -403,24 +378,35 @@ export const getTurnPillsByRow = (
 	options: TurnPillOptions,
 ): {
 	attachmentsByRow: ReadonlyMap<string, readonly MessageAttachment[]>;
+	inlineAttachmentRowKeys: ReadonlySet<string>;
 	sourcesByRow: ReadonlyMap<string, SourceLink[]>;
 	completedAtByRow: ReadonlyMap<string, string>;
 	latestCompletedRowKey: string | undefined;
 } => {
 	const turns = splitIntoTurns(rows);
 	const attachmentsByRow = new Map<string, readonly MessageAttachment[]>();
+	let inlineAttachmentRowKeys: string[] = [];
 	const sourcesByRow = new Map<string, SourceLink[]>();
 	const completedAtByRow = new Map<string, string>();
 	let latestCompletedRowKey: string | undefined;
 	for (const [turnIndex, turnRows] of turns.entries()) {
-		const pillRowIndex = turnRows.findLastIndex((row) =>
-			canHostPill(row, options.hidesAttachmentRows),
+		let pillRowIndex = turnRows.findLastIndex(
+			(row) => !isContextBoundaryRow(row) && !isAgentAttachmentOnlyRow(row),
 		);
+		// The loaded history may start with files whose tool call is on an older page.
+		if (pillRowIndex === -1) {
+			pillRowIndex = turnRows.findLastIndex(isAgentAttachmentOnlyRow);
+		}
+		if (pillRowIndex === -1) {
+			continue;
+		}
 		if (
-			pillRowIndex === -1 ||
-			(turnIndex === turns.length - 1 &&
-				!hasNewestTurnEnded(turnRows, pillRowIndex, options))
+			turnIndex === turns.length - 1 &&
+			!hasNewestTurnEnded(turnRows, pillRowIndex, options)
 		) {
+			inlineAttachmentRowKeys = turnRows
+				.filter(isAgentAttachmentOnlyRow)
+				.map((row) => row.key);
 			continue;
 		}
 
@@ -444,6 +430,7 @@ export const getTurnPillsByRow = (
 	}
 	return {
 		attachmentsByRow,
+		inlineAttachmentRowKeys: new Set(inlineAttachmentRowKeys),
 		sourcesByRow,
 		completedAtByRow,
 		latestCompletedRowKey,
@@ -1032,7 +1019,7 @@ export const groupWorkingBlocks = (
 	for (const [rowIndex, row] of rows.entries()) {
 		const split = rowPieces[rowIndex];
 		if (!rowInBlock[rowIndex] || !split) {
-			items.push(wholeRowItem(row, rowIndex));
+			items.push({ type: "slice", slice: { rowIndex, key: row.key } });
 			continue;
 		}
 

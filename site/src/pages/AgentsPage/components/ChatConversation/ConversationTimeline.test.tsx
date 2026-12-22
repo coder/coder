@@ -53,7 +53,7 @@ import {
 	buildLiveStatus,
 	buildStreamRenderState,
 	MockClearedAttachmentMessages,
-	MockCollapsedStepsPreferences,
+	MockCollapsedShellPreferences,
 	MockLongTurnPageLoads,
 	MockMixedAttachmentMessages,
 	MockTextBeforeSecondStepMessage,
@@ -92,7 +92,7 @@ function renderTimeline(
 	});
 	queryClient.setQueryData(
 		preferenceSettingsKey,
-		MockCollapsedStepsPreferences,
+		MockCollapsedShellPreferences,
 	);
 
 	const renderStage = ({
@@ -1916,6 +1916,7 @@ describe("ConversationTimeline attachment previews", () => {
 describe("ConversationTimeline attachment targets", () => {
 	const {
 		AssistantMessageWithImage,
+		AssistantMessageWithMismatchedExtensionFile,
 		AssistantMessageWithUnnamedDownloadableFile,
 		UserMessageWithDownloadableFile,
 	} = composeStories(stories);
@@ -1924,34 +1925,46 @@ describe("ConversationTimeline attachment targets", () => {
 		{
 			contract: "downloads the user attachment from its file endpoint",
 			Story: UserMessageWithDownloadableFile,
-			role: "link",
 			name: "Download deployment-report.pdf",
 			attribute: "href",
 			value: "/api/v2/chats/files/storybook-user-deployment-report",
 		},
 		{
-			contract: "uses the inline image data as the assistant image source",
+			contract: "downloads the assistant image from its inline data",
 			Story: AssistantMessageWithImage,
-			role: "img",
-			name: "generated-image.png",
-			attribute: "src",
+			name: "Download generated-image.png",
+			attribute: "href",
 			value: `data:image/png;base64,${MockPngBase64}`,
 		},
 		{
 			contract: "downloads an unnamed assistant PDF as attachment.pdf",
 			Story: AssistantMessageWithUnnamedDownloadableFile,
-			role: "link",
 			name: "Download Attached file",
 			attribute: "download",
 			value: "attachment.pdf",
 		},
-	])("$contract", ({ Story, role, name, attribute, value }) => {
+		{
+			contract:
+				"keeps the supplied filename when its extension differs from the media type",
+			Story: AssistantMessageWithMismatchedExtensionFile,
+			name: "Download release-notes.txt",
+			attribute: "download",
+			value: "release-notes.txt",
+		},
+	])("$contract", async ({ Story, name, attribute, value }) => {
+		const user = userEvent.setup();
 		renderComponent(
 			<QueryClientProvider client={createTestQueryClient()}>
 				<Story />
 			</QueryClientProvider>,
 		);
-		expect(screen.getByRole(role, { name })).toHaveAttribute(attribute, value);
+		if (Story !== UserMessageWithDownloadableFile) {
+			await user.click(screen.getByRole("button", { name: "Attachments (1)" }));
+		}
+		expect(screen.getByRole("link", { name })).toHaveAttribute(
+			attribute,
+			value,
+		);
 	});
 });
 

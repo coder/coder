@@ -430,7 +430,7 @@ func (api *API) auditLogIsResourceDeleted(ctx context.Context, alog database.Get
 			api.Logger.Error(ctx, "unable to fetch user", slog.Error(err))
 		}
 		return user.Deleted
-	case database.ResourceTypeWorkspace:
+	case database.ResourceTypeWorkspace, database.ResourceTypeWorkspaceAgentPortShare:
 		workspace, err := api.Database.GetWorkspaceByID(ctx, alog.AuditLog.ResourceID)
 		if err != nil {
 			if xerrors.Is(err, sql.ErrNoRows) {
@@ -571,6 +571,9 @@ func (api *API) auditLogResourceLink(ctx context.Context, alog database.GetAudit
 		}
 		return fmt.Sprintf("/@%s/%s/builds/%s",
 			workspaceOwner.Username, additionalFields.WorkspaceName, additionalFields.BuildNumber)
+
+	case database.ResourceTypeWorkspaceAgentPortShare:
+		return fmt.Sprintf("/@%s/%s", additionalFields.WorkspaceOwner, additionalFields.WorkspaceName)
 
 	case database.ResourceTypeWorkspaceAgent:
 		if additionalFields.WorkspaceOwner != "" && additionalFields.WorkspaceName != "" {

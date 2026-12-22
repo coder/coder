@@ -207,12 +207,28 @@ const manyPersonalSkillItems = resolveSkillTriggers([
 const SelectionScrollHarness = (
 	args: React.ComponentProps<typeof SkillsTriggerMenu>,
 ) => {
-	const [selectedIndex, setSelectedIndex] = useState(0);
+	const [selectedIndex, setSelectedIndex] = useState(args.selectedIndex);
+	const firstPersonalSkillIndex = args.commands.length;
+	const lastPersonalSkillIndex =
+		firstPersonalSkillIndex + args.personalSkills.length - 1;
+	const startsAtLastPersonalSkill =
+		args.selectedIndex === lastPersonalSkillIndex;
 	const [anchor, setAnchor] = useState<HTMLDivElement | null>(null);
 	return (
 		<>
-			<button type="button" onClick={() => setSelectedIndex(29)}>
-				Highlight last skill
+			<button
+				type="button"
+				onClick={() =>
+					setSelectedIndex(
+						startsAtLastPersonalSkill
+							? firstPersonalSkillIndex
+							: lastPersonalSkillIndex,
+					)
+				}
+			>
+				{startsAtLastPersonalSkill
+					? "Highlight first skill"
+					: "Highlight last skill"}
 			</button>
 			<div ref={setAnchor} className="mt-96 h-16 w-96" />
 			<SkillsTriggerMenu
@@ -230,8 +246,24 @@ export const ScrollsSelectionIntoView: Story = {
 		personalSkills: manyPersonalSkillItems,
 	},
 	render: (args) => <SelectionScrollHarness {...args} />,
-	play: async () => {
-		await userEvent.click(await findVisibleText("Highlight last skill"));
+	play: async ({ canvas }) => {
+		await userEvent.click(
+			canvas.getByRole("button", { name: "Highlight last skill" }),
+		);
+	},
+};
+
+export const ScrollsGroupHeadingIntoView: Story = {
+	...ScrollsSelectionIntoView,
+	args: {
+		commands: [compactCommandItem],
+		personalSkills: manyPersonalSkillItems,
+		selectedIndex: manyPersonalSkillItems.length,
+	},
+	play: async ({ canvas }) => {
+		await userEvent.click(
+			canvas.getByRole("button", { name: "Highlight first skill" }),
+		);
 	},
 };
 

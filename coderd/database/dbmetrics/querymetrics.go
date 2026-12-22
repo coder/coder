@@ -920,6 +920,14 @@ func (m queryMetricsStore) DeleteOldConnectionLogs(ctx context.Context, arg data
 	return r0, r1
 }
 
+func (m queryMetricsStore) DeleteOldMCPServerProducerEvents(ctx context.Context, arg database.DeleteOldMCPServerProducerEventsParams) (int64, error) {
+	start := time.Now()
+	r0, r1 := m.s.DeleteOldMCPServerProducerEvents(ctx, arg)
+	m.queryLatencies.WithLabelValues("DeleteOldMCPServerProducerEvents").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "DeleteOldMCPServerProducerEvents").Inc()
+	return r0, r1
+}
+
 func (m queryMetricsStore) DeleteOldNotificationMessages(ctx context.Context) error {
 	start := time.Now()
 	r0 := m.s.DeleteOldNotificationMessages(ctx)
@@ -1144,12 +1152,12 @@ func (m queryMetricsStore) DeleteWorkspaceACLsByOrganization(ctx context.Context
 	return r0
 }
 
-func (m queryMetricsStore) DeleteWorkspaceAgentPortShare(ctx context.Context, arg database.DeleteWorkspaceAgentPortShareParams) error {
+func (m queryMetricsStore) DeleteWorkspaceAgentPortShare(ctx context.Context, arg database.DeleteWorkspaceAgentPortShareParams) (database.WorkspaceAgentPortShare, error) {
 	start := time.Now()
-	r0 := m.s.DeleteWorkspaceAgentPortShare(ctx, arg)
+	r0, r1 := m.s.DeleteWorkspaceAgentPortShare(ctx, arg)
 	m.queryLatencies.WithLabelValues("DeleteWorkspaceAgentPortShare").Observe(time.Since(start).Seconds())
 	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "DeleteWorkspaceAgentPortShare").Inc()
-	return r0
+	return r0, r1
 }
 
 func (m queryMetricsStore) DeleteWorkspaceAgentPortSharesByTemplate(ctx context.Context, templateID uuid.UUID) error {
@@ -1285,6 +1293,14 @@ func (m queryMetricsStore) GetAIBridgeInterceptionLineageByToolCallID(ctx contex
 	r0, r1 := m.s.GetAIBridgeInterceptionLineageByToolCallID(ctx, toolCallID)
 	m.queryLatencies.WithLabelValues("GetAIBridgeInterceptionLineageByToolCallID").Observe(time.Since(start).Seconds())
 	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "GetAIBridgeInterceptionLineageByToolCallID").Inc()
+	return r0, r1
+}
+
+func (m queryMetricsStore) GetAIBridgeInterceptionOwnersByIDs(ctx context.Context, ids []uuid.UUID) ([]database.GetAIBridgeInterceptionOwnersByIDsRow, error) {
+	start := time.Now()
+	r0, r1 := m.s.GetAIBridgeInterceptionOwnersByIDs(ctx, ids)
+	m.queryLatencies.WithLabelValues("GetAIBridgeInterceptionOwnersByIDs").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "GetAIBridgeInterceptionOwnersByIDs").Inc()
 	return r0, r1
 }
 
@@ -2824,6 +2840,46 @@ func (m queryMetricsStore) GetMCPServerConfigsByOrganization(ctx context.Context
 	return r0, r1
 }
 
+func (m queryMetricsStore) GetMCPServerProducerChatEventsAfter(ctx context.Context, arg database.GetMCPServerProducerChatEventsAfterParams) ([]database.GetMCPServerProducerChatEventsAfterRow, error) {
+	start := time.Now()
+	r0, r1 := m.s.GetMCPServerProducerChatEventsAfter(ctx, arg)
+	m.queryLatencies.WithLabelValues("GetMCPServerProducerChatEventsAfter").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "GetMCPServerProducerChatEventsAfter").Inc()
+	return r0, r1
+}
+
+func (m queryMetricsStore) GetMCPServerProducerEventsAfter(ctx context.Context, arg database.GetMCPServerProducerEventsAfterParams) ([]database.MCPServerProducerEvent, error) {
+	start := time.Now()
+	r0, r1 := m.s.GetMCPServerProducerEventsAfter(ctx, arg)
+	m.queryLatencies.WithLabelValues("GetMCPServerProducerEventsAfter").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "GetMCPServerProducerEventsAfter").Inc()
+	return r0, r1
+}
+
+func (m queryMetricsStore) GetMCPServerProducerEventsHead(ctx context.Context) (database.GetMCPServerProducerEventsHeadRow, error) {
+	start := time.Now()
+	r0, r1 := m.s.GetMCPServerProducerEventsHead(ctx)
+	m.queryLatencies.WithLabelValues("GetMCPServerProducerEventsHead").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "GetMCPServerProducerEventsHead").Inc()
+	return r0, r1
+}
+
+func (m queryMetricsStore) GetMCPServerProducerEventsPendingAge(ctx context.Context, eventType string) (float64, error) {
+	start := time.Now()
+	r0, r1 := m.s.GetMCPServerProducerEventsPendingAge(ctx, eventType)
+	m.queryLatencies.WithLabelValues("GetMCPServerProducerEventsPendingAge").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "GetMCPServerProducerEventsPendingAge").Inc()
+	return r0, r1
+}
+
+func (m queryMetricsStore) GetMCPServerProducerWorkspaceEventsAfter(ctx context.Context, arg database.GetMCPServerProducerWorkspaceEventsAfterParams) ([]database.GetMCPServerProducerWorkspaceEventsAfterRow, error) {
+	start := time.Now()
+	r0, r1 := m.s.GetMCPServerProducerWorkspaceEventsAfter(ctx, arg)
+	m.queryLatencies.WithLabelValues("GetMCPServerProducerWorkspaceEventsAfter").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "GetMCPServerProducerWorkspaceEventsAfter").Inc()
+	return r0, r1
+}
+
 func (m queryMetricsStore) GetMCPServerUserToken(ctx context.Context, arg database.GetMCPServerUserTokenParams) (database.MCPServerUserToken, error) {
 	start := time.Now()
 	r0, r1 := m.s.GetMCPServerUserToken(ctx, arg)
@@ -3880,14 +3936,6 @@ func (m queryMetricsStore) GetUserCodeDiffDisplayMode(ctx context.Context, userI
 	return r0, r1
 }
 
-func (m queryMetricsStore) GetUserCollapseAssistantSteps(ctx context.Context, userID uuid.UUID) (bool, error) {
-	start := time.Now()
-	r0, r1 := m.s.GetUserCollapseAssistantSteps(ctx, userID)
-	m.queryLatencies.WithLabelValues("GetUserCollapseAssistantSteps").Observe(time.Since(start).Seconds())
-	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "GetUserCollapseAssistantSteps").Inc()
-	return r0, r1
-}
-
 func (m queryMetricsStore) GetUserCount(ctx context.Context, includeSystem bool) (int64, error) {
 	start := time.Now()
 	r0, r1 := m.s.GetUserCount(ctx, includeSystem)
@@ -4720,6 +4768,14 @@ func (m queryMetricsStore) InsertAPIKey(ctx context.Context, arg database.Insert
 	return r0, r1
 }
 
+func (m queryMetricsStore) InsertActiveAIModelOrgPrice(ctx context.Context, arg database.InsertActiveAIModelOrgPriceParams) (database.AIModelOrgPrice, error) {
+	start := time.Now()
+	r0, r1 := m.s.InsertActiveAIModelOrgPrice(ctx, arg)
+	m.queryLatencies.WithLabelValues("InsertActiveAIModelOrgPrice").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "InsertActiveAIModelOrgPrice").Inc()
+	return r0, r1
+}
+
 func (m queryMetricsStore) InsertAgentContextResourcesIntoChat(ctx context.Context, arg database.InsertAgentContextResourcesIntoChatParams) error {
 	start := time.Now()
 	r0 := m.s.InsertAgentContextResourcesIntoChat(ctx, arg)
@@ -4982,6 +5038,14 @@ func (m queryMetricsStore) InsertMCPServerConfig(ctx context.Context, arg databa
 	m.queryLatencies.WithLabelValues("InsertMCPServerConfig").Observe(time.Since(start).Seconds())
 	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "InsertMCPServerConfig").Inc()
 	return r0, r1
+}
+
+func (m queryMetricsStore) InsertMCPServerProducerEvent(ctx context.Context, arg database.InsertMCPServerProducerEventParams) error {
+	start := time.Now()
+	r0 := m.s.InsertMCPServerProducerEvent(ctx, arg)
+	m.queryLatencies.WithLabelValues("InsertMCPServerProducerEvent").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "InsertMCPServerProducerEvent").Inc()
+	return r0
 }
 
 func (m queryMetricsStore) InsertMemoryResourceMonitor(ctx context.Context, arg database.InsertMemoryResourceMonitorParams) (database.WorkspaceAgentMemoryResourceMonitor, error) {
@@ -6088,6 +6152,14 @@ func (m queryMetricsStore) UpdateChatAutomationMCPCursor(ctx context.Context, ar
 	return r0, r1
 }
 
+func (m queryMetricsStore) UpdateChatAutomationSettings(ctx context.Context, arg database.UpdateChatAutomationSettingsParams) (database.ChatAutomation, error) {
+	start := time.Now()
+	r0, r1 := m.s.UpdateChatAutomationSettings(ctx, arg)
+	m.queryLatencies.WithLabelValues("UpdateChatAutomationSettings").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "UpdateChatAutomationSettings").Inc()
+	return r0, r1
+}
+
 func (m queryMetricsStore) UpdateChatAutomationWebhookGrant(ctx context.Context, arg database.UpdateChatAutomationWebhookGrantParams) (int64, error) {
 	start := time.Now()
 	r0, r1 := m.s.UpdateChatAutomationWebhookGrant(ctx, arg)
@@ -6782,14 +6854,6 @@ func (m queryMetricsStore) UpdateUserCodeDiffDisplayMode(ctx context.Context, ar
 	r0, r1 := m.s.UpdateUserCodeDiffDisplayMode(ctx, arg)
 	m.queryLatencies.WithLabelValues("UpdateUserCodeDiffDisplayMode").Observe(time.Since(start).Seconds())
 	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "UpdateUserCodeDiffDisplayMode").Inc()
-	return r0, r1
-}
-
-func (m queryMetricsStore) UpdateUserCollapseAssistantSteps(ctx context.Context, arg database.UpdateUserCollapseAssistantStepsParams) (bool, error) {
-	start := time.Now()
-	r0, r1 := m.s.UpdateUserCollapseAssistantSteps(ctx, arg)
-	m.queryLatencies.WithLabelValues("UpdateUserCollapseAssistantSteps").Observe(time.Since(start).Seconds())
-	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "UpdateUserCollapseAssistantSteps").Inc()
 	return r0, r1
 }
 
@@ -7833,6 +7897,22 @@ func (m queryMetricsStore) ListAuthorizedAIBridgeSessionThreads(ctx context.Cont
 	return r0, r1
 }
 
+func (m queryMetricsStore) GetAuthorizedAIBridgeSessionTopDomains(ctx context.Context, arg database.GetAIBridgeSessionTopDomainsParams, prepared rbac.PreparedAuthorized) ([]database.GetAIBridgeSessionTopDomainsRow, error) {
+	start := time.Now()
+	r0, r1 := m.s.GetAuthorizedAIBridgeSessionTopDomains(ctx, arg, prepared)
+	m.queryLatencies.WithLabelValues("GetAuthorizedAIBridgeSessionTopDomains").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "GetAuthorizedAIBridgeSessionTopDomains").Inc()
+	return r0, r1
+}
+
+func (m queryMetricsStore) ListAuthorizedAIBridgeSessionNetworkCalls(ctx context.Context, arg database.ListAIBridgeSessionNetworkCallsParams, prepared rbac.PreparedAuthorized) ([]database.BoundaryLog, error) {
+	start := time.Now()
+	r0, r1 := m.s.ListAuthorizedAIBridgeSessionNetworkCalls(ctx, arg, prepared)
+	m.queryLatencies.WithLabelValues("ListAuthorizedAIBridgeSessionNetworkCalls").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "ListAuthorizedAIBridgeSessionNetworkCalls").Inc()
+	return r0, r1
+}
+
 func (m queryMetricsStore) DeleteOldChatFiles(ctx context.Context, arg database.DeleteOldChatFilesParams) (int64, error) {
 	start := time.Now()
 	r0, r1 := m.s.DeleteOldChatFiles(ctx, arg)
@@ -7902,5 +7982,21 @@ func (m queryMetricsStore) GetAuthorizedOrganizationSkillMetadata(ctx context.Co
 	r0, r1 := m.s.GetAuthorizedOrganizationSkillMetadata(ctx, organizationID, prepared)
 	m.queryLatencies.WithLabelValues("GetAuthorizedOrganizationSkillMetadata").Observe(time.Since(start).Seconds())
 	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "GetAuthorizedOrganizationSkillMetadata").Inc()
+	return r0, r1
+}
+
+func (m queryMetricsStore) GetAuthorizedMCPServerProducerChatEventsAfter(ctx context.Context, arg database.GetMCPServerProducerChatEventsAfterParams, prepared rbac.PreparedAuthorized) ([]database.GetMCPServerProducerChatEventsAfterRow, error) {
+	start := time.Now()
+	r0, r1 := m.s.GetAuthorizedMCPServerProducerChatEventsAfter(ctx, arg, prepared)
+	m.queryLatencies.WithLabelValues("GetAuthorizedMCPServerProducerChatEventsAfter").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "GetAuthorizedMCPServerProducerChatEventsAfter").Inc()
+	return r0, r1
+}
+
+func (m queryMetricsStore) GetAuthorizedMCPServerProducerWorkspaceEventsAfter(ctx context.Context, arg database.GetMCPServerProducerWorkspaceEventsAfterParams, prepared rbac.PreparedAuthorized) ([]database.GetMCPServerProducerWorkspaceEventsAfterRow, error) {
+	start := time.Now()
+	r0, r1 := m.s.GetAuthorizedMCPServerProducerWorkspaceEventsAfter(ctx, arg, prepared)
+	m.queryLatencies.WithLabelValues("GetAuthorizedMCPServerProducerWorkspaceEventsAfter").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "GetAuthorizedMCPServerProducerWorkspaceEventsAfter").Inc()
 	return r0, r1
 }

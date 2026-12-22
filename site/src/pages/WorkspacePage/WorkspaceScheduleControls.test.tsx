@@ -1,10 +1,15 @@
-import { screen } from "@testing-library/react";
+import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import dayjs from "dayjs";
 import { HttpResponse, http } from "msw";
 import { useQuery } from "react-query";
 import { API } from "#/api/api";
-import { workspaceByOwnerAndName } from "#/api/queries/workspaces";
+import {
+	workspaceByOwnerAndName,
+	workspaceByOwnerAndNameKey,
+} from "#/api/queries/workspaces";
+import type { Workspace } from "#/api/typesGenerated";
+import { createDeferred } from "#/testHelpers/deferred";
 import { MockTemplate, MockWorkspace } from "#/testHelpers/entities";
 import { render } from "#/testHelpers/renderHelpers";
 import { server } from "#/testHelpers/server";
@@ -30,116 +35,86 @@ const Wrapper: React.FC = () => {
 
 const BASE_DEADLINE = dayjs().add(3, "hour");
 
-const renderScheduleControls = async () => {
+const renderScheduleControls = async (savedDeadline?: string) => {
+	let initial = true;
 	server.use(
 		http.get("/api/v2/users/:username/workspace/:workspaceName", () => {
+			const saved = !initial && savedDeadline;
+			initial = false;
 			return HttpResponse.json({
 				...MockWorkspace,
 				latest_build: {
 					...MockWorkspace.latest_build,
-					deadline: BASE_DEADLINE.toISOString(),
+					deadline: saved || BASE_DEADLINE.toISOString(),
+					deadline_change: {
+						reason: saved ? "user_changed" : "activity",
+						changed_at: dayjs().toISOString(),
+						changed_by: null,
+						sources: [],
+					},
 				},
 			});
 		}),
 	);
-	render(<Wrapper />);
-	await screen.findByTestId("schedule-controls");
-	expect(screen.getByText("Stop in 3 hours")).toBeInTheDocument();
+	const { queryClient } = render(<Wrapper />);
+	await screen.findByRole("link", { name: "Stop in 3 hours" });
+	const queryKey = workspaceByOwnerAndNameKey(
+		MockWorkspace.owner_name,
+		MockWorkspace.name,
+	);
+	return () => queryClient.getQueryData<Workspace>(queryKey)?.latest_build;
 };
 
-test("add 3 hours to deadline", async () => {
+test.each([
+	{ hours: 3, name: /add 1 hour to deadline/i },
+	{ hours: -2, name: /subtract 1 hour from deadline/i },
+])("batches a $hours hour change into one request", async ({ hours, name }) => {
 	const user = userEvent.setup();
 	const updateDeadlineSpy = vi
 		.spyOn(API, "putWorkspaceExtension")
 		.mockResolvedValue();
 
-	await renderScheduleControls();
-
-	const addButton = screen.getByRole("button", {
-		name: /add 1 hour to deadline/i,
-	});
-	await user.click(addButton);
-	await user.click(addButton);
-	await user.click(addButton);
-	await screen.findByText(
-		`Shutdown time for "test-workspace" updated successfully.`,
-	);
-	expect(await screen.findByText("Stop in 6 hours")).toBeInTheDocument();
-
-	// Mocks are used here because the 'usedDeadline' is a dayjs object, which
-	// can't be directly compared.
-	const usedWorkspaceId = updateDeadlineSpy.mock.calls[0][0];
-	const usedDeadline = updateDeadlineSpy.mock.calls[0][1];
-	expect(usedWorkspaceId).toEqual(MockWorkspace.id);
-	expect(usedDeadline.toISOString()).toEqual(
-		BASE_DEADLINE.add(3, "hour").toISOString(),
-	);
-});
-
-test("remove 2 hours to deadline", async () => {
-	const user = userEvent.setup();
-	const updateDeadlineSpy = vi
-		.spyOn(API, "putWorkspaceExtension")
-		.mockResolvedValue();
-
-	await renderScheduleControls();
-
-	const subButton = screen.getByRole("button", {
-		name: /subtract 1 hour from deadline/i,
-	});
-	await user.click(subButton);
-	await user.click(subButton);
-	await screen.findByText(
-		`Shutdown time for "test-workspace" updated successfully.`,
-	);
-	expect(await screen.findByText("Stop in an hour")).toBeInTheDocument();
-
-	// Mocks are used here because the 'usedDeadline' is a dayjs object, which
-	// can't be directly compared.
-	const usedWorkspaceId = updateDeadlineSpy.mock.calls[0][0];
-	const usedDeadline = updateDeadlineSpy.mock.calls[0][1];
-	expect(usedWorkspaceId).toEqual(MockWorkspace.id);
-	expect(usedDeadline.toISOString()).toEqual(
-		BASE_DEADLINE.subtract(2, "hour").toISOString(),
-	);
-});
-
-test("rollback to previous deadline on error", async () => {
-	const user = userEvent.setup();
-	const initialScheduleMessage = "Stop in 3 hours";
-	vi.spyOn(API, "putWorkspaceExtension").mockRejectedValue({});
-
-	await renderScheduleControls();
-
-	const addButton = screen.getByRole("button", {
-		name: /add 1 hour to deadline/i,
-	});
-	await user.click(addButton);
-	await user.click(addButton);
-	await user.click(addButton);
-	await screen.findByText(
-		`Failed to update shutdown time for "test-workspace". Please try again.`,
-	);
-	// In case of an error, the schedule message should remain unchanged
-	expect(screen.getByText(initialScheduleMessage)).toBeInTheDocument();
-});
-
-test("request is only sent once when clicking multiple times", async () => {
-	const user = userEvent.setup();
-	const updateDeadlineSpy = vi
-		.spyOn(API, "putWorkspaceExtension")
-		.mockResolvedValue();
-
-	await renderScheduleControls();
-
-	const addButton = screen.getByRole("button", {
-		name: /add 1 hour to deadline/i,
-	});
-	await user.click(addButton);
-	await user.click(addButton);
-	await user.click(addButton);
-	await screen.findByText(
-		`Shutdown time for "test-workspace" updated successfully.`,
+	const expected = BASE_DEADLINE.add(hours, "hour").toISOString();
+	const latestBuild = await renderScheduleControls(expected);
+	const button = screen.getByRole("button", { name });
+	for (let i = 0; i < Math.abs(hours); i++) {
+		await user.click(button);
+	}
+	await waitFor(() =>
+		expect(latestBuild()).toMatchObject({
+			deadline: expected,
+			deadline_change: { reason: "user_changed" },
+		}),
 	);
 	expect(updateDeadlineSpy).toHaveBeenCalledTimes(1);
+	const [id, deadline] = updateDeadlineSpy.mock.calls[0];
+	expect(id).toBe(MockWorkspace.id);
+	expect(deadline.toISOString()).toBe(expected);
+});
+
+test("keeps the saved deadline and attribution while an edit is pending", async () => {
+	const user = userEvent.setup();
+	const save = createDeferred<undefined>();
+	const request = vi
+		.spyOn(API, "putWorkspaceExtension")
+		.mockReturnValue(save.promise);
+
+	const latestBuild = await renderScheduleControls();
+	const previous = latestBuild();
+
+	const addButton = screen.getByRole("button", {
+		name: /add 1 hour to deadline/i,
+	});
+	await user.click(addButton);
+	expect(latestBuild()).toEqual(previous);
+	await waitFor(() => expect(request).toHaveBeenCalledOnce());
+	await user.click(addButton);
+	expect(addButton).toHaveAttribute("aria-disabled", "true");
+	save.reject(new Error("Cannot extend deadline"));
+	await screen.findByRole("link", { name: "Stop in 3 hours" });
+	expect(request).toHaveBeenCalledOnce();
+	expect(request.mock.calls[0][1].toISOString()).toBe(
+		BASE_DEADLINE.add(1, "hour").toISOString(),
+	);
+	expect(latestBuild()).toEqual(previous);
 });

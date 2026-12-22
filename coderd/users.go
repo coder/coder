@@ -733,6 +733,22 @@ func (api *API) deleteUser(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	apiKey := httpmw.APIKey(r)
+	accountDeleter, err := api.Database.GetUserByID(ctx, apiKey.UserID)
+	if err != nil {
+		httpapi.Write(ctx, rw, http.StatusInternalServerError, codersdk.Response{
+			Message: "Unable to determine the details of the actor deleting the account.",
+		})
+		return
+	}
+	if slices.Contains(user.RBACRoles, rbac.RoleOwner().String()) &&
+		!slices.Contains(accountDeleter.RBACRoles, rbac.RoleOwner().String()) {
+		httpapi.Write(ctx, rw, http.StatusForbidden, codersdk.Response{
+			Message: "Only owners can delete an owner.",
+		})
+		return
+	}
+
 	// This query is ONLY done to get the workspace count, so we use a system
 	// context to return ALL workspaces. Not just workspaces the user can view.
 	// nolint:gocritic
@@ -773,16 +789,6 @@ func (api *API) deleteUser(rw http.ResponseWriter, r *http.Request) {
 		httpapi.Write(ctx, rw, http.StatusInternalServerError, codersdk.Response{
 			Message: "Internal error fetching user admins.",
 			Detail:  err.Error(),
-		})
-		return
-	}
-
-	apiKey := httpmw.APIKey(r)
-
-	accountDeleter, err := api.Database.GetUserByID(ctx, apiKey.UserID)
-	if err != nil {
-		httpapi.Write(ctx, rw, http.StatusInternalServerError, codersdk.Response{
-			Message: "Unable to determine the details of the actor deleting the account.",
 		})
 		return
 	}
@@ -1472,7 +1478,7 @@ func (api *API) putUserAppearanceSettings(rw http.ResponseWriter, r *http.Reques
 }
 
 // @Summary Get user preference settings
-// @Description Returns the user's Coder Agents chat preferences: the display modes for thinking, shell tool output, and code diffs, whether to collapse assistant steps, the send shortcut, the order of the chat overview sections, and the favorite model IDs.
+// @Description Returns the user's Coder Agents chat preferences: the display modes for thinking, shell tool output, and code diffs, the send shortcut, the order of the chat overview sections, and the favorite model IDs.
 // @Description You can read your own settings, and reading another user's settings requires permission to read personal user data.
 // @ID get-user-preference-settings
 // @Security CoderSessionToken
@@ -1506,15 +1512,6 @@ func (api *API) userPreferenceSettings(rw http.ResponseWriter, r *http.Request) 
 	}
 
 	codeDiffMode, err := api.Database.GetUserCodeDiffDisplayMode(ctx, user.ID)
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		httpapi.Write(ctx, rw, http.StatusInternalServerError, codersdk.Response{
-			Message: "Error reading user preference settings.",
-			Detail:  err.Error(),
-		})
-		return
-	}
-
-	collapseAssistantSteps, err := api.Database.GetUserCollapseAssistantSteps(ctx, user.ID)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		httpapi.Write(ctx, rw, http.StatusInternalServerError, codersdk.Response{
 			Message: "Error reading user preference settings.",
@@ -1563,7 +1560,6 @@ func (api *API) userPreferenceSettings(rw http.ResponseWriter, r *http.Request) 
 		ThinkingDisplayMode:      sanitizeThinkingDisplayMode(thinkingMode),
 		ShellToolDisplayMode:     sanitizeShellToolDisplayMode(shellToolMode),
 		CodeDiffDisplayMode:      sanitizeAgentDisplayMode(codeDiffMode),
-		CollapseAssistantSteps:   collapseAssistantSteps,
 		AgentChatSendShortcut:    sanitizeAgentChatSendShortcut(agentChatSendShortcut),
 		AgentChatOverviewOpen:    agentChatOverviewOpen,
 		ChatOverviewSectionOrder: sanitizeChatOverviewSectionOrder(chatOverviewSectionOrder),
@@ -1704,23 +1700,6 @@ func (api *API) putUserPreferenceSettings(rw http.ResponseWriter, r *http.Reques
 				return newUserPreferenceSettingsAPIError("Error reading code diff display mode.", err)
 			}
 			settings.CodeDiffDisplayMode = sanitizeAgentDisplayMode(stored)
-		}
-
-		if params.CollapseAssistantSteps != nil {
-			updated, err := tx.UpdateUserCollapseAssistantSteps(ctx, database.UpdateUserCollapseAssistantStepsParams{
-				UserID:                 user.ID,
-				CollapseAssistantSteps: *params.CollapseAssistantSteps,
-			})
-			if err != nil {
-				return newUserPreferenceSettingsAPIError("Internal error updating user collapse assistant steps.", err)
-			}
-			settings.CollapseAssistantSteps = updated
-		} else {
-			stored, err := tx.GetUserCollapseAssistantSteps(ctx, user.ID)
-			if err != nil && !errors.Is(err, sql.ErrNoRows) {
-				return newUserPreferenceSettingsAPIError("Error reading collapse assistant steps.", err)
-			}
-			settings.CollapseAssistantSteps = stored
 		}
 
 		if params.AgentChatSendShortcut != "" {

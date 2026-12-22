@@ -17,7 +17,6 @@ import {
 	type OrganizationCompactionTrigger,
 	type ResolvedCompactionThreshold,
 	resolveChatCompactionThreshold,
-	resolveCompactionTriggersByOrganization,
 	resolveOrganizationCompactionTrigger,
 } from "./compactionTriggers";
 import { providerInfoByIDFromDescriptors } from "./modelOptions";
@@ -196,58 +195,6 @@ describe("compaction triggers", () => {
 				).toEqual(organizationTrigger);
 			},
 		);
-	});
-
-	describe("resolveCompactionTriggersByOrganization", () => {
-		const organizationID = MockCompactionChatModel.organization_id;
-
-		it("reports an organization whose first overrides load failed", () => {
-			expect(
-				resolveCompactionTriggersByOrganization(
-					[{ organizationID, data: undefined, error }],
-					[MockCompactionChatModel],
-					providers,
-				),
-			).toEqual({
-				triggersByOrganizationID: new Map(),
-				loadErrors: [{ organizationID, error }],
-			});
-		});
-
-		it("keeps cached overrides without reporting a failed refetch", () => {
-			expect(
-				resolveCompactionTriggersByOrganization(
-					[{ organizationID, data: MockCompactionOverrides, error }],
-					[MockCompactionChatModel],
-					providers,
-				),
-			).toEqual({
-				triggersByOrganizationID: new Map([
-					[organizationID, mockCompactionTrigger],
-				]),
-				loadErrors: [],
-			});
-		});
-
-		it("reports nothing when the overrides load succeeds", () => {
-			expect(
-				resolveCompactionTriggersByOrganization(
-					[{ organizationID, data: MockCompactionOverrides, error: null }],
-					[MockCompactionChatModel],
-					providers,
-				).loadErrors,
-			).toEqual([]);
-		});
-
-		it("ignores a failed load for an organization without enabled models", () => {
-			expect(
-				resolveCompactionTriggersByOrganization(
-					[{ organizationID, data: undefined, error }],
-					[{ ...MockCompactionChatModel, enabled: false }],
-					providers,
-				).loadErrors,
-			).toEqual([]);
-		});
 	});
 
 	describe("resolveChatCompactionThreshold", () => {

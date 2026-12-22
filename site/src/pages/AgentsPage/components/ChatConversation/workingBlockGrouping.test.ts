@@ -1779,7 +1779,6 @@ describe("getTurnPillsByRow attachments", () => {
 		file_id: fileId,
 	});
 	const mockIdleChat: TurnPillOptions = {
-		hidesAttachmentRows: false,
 		isChatActive: false,
 		isCompacting: false,
 	};
@@ -1825,18 +1824,13 @@ describe("getTurnPillsByRow attachments", () => {
 		]);
 
 		for (const isChatActive of [true, false]) {
-			expect(pills(rows, { hidesAttachmentRows: true, isChatActive })).toEqual([
-				["message:2", ["a"]],
-			]);
+			expect(pills(rows, { isChatActive })).toEqual([["message:2", ["a"]]]);
 		}
 	});
 
 	it("gives a block the pill only when its turn ends without an answer", () => {
 		const blockPills = ({ rows, blocks }: ReturnType<typeof group>) => {
-			const { attachmentsByRow } = getTurnPillsByRow(rows, {
-				...mockIdleChat,
-				hidesAttachmentRows: true,
-			});
+			const { attachmentsByRow } = getTurnPillsByRow(rows, mockIdleChat);
 			return blocks.map((block) =>
 				getBlockTurnAttachments(block, rows, attachmentsByRow)?.map(
 					({ file }) => file.file_id,
@@ -1880,17 +1874,15 @@ describe("getTurnPillsByRow attachments", () => {
 		).toEqual([["c"]]);
 	});
 
-	it("skips hidden attachment-only rows when picking the pill's row", () => {
+	it("uses an attachment-only row only when no other pill host is loaded", () => {
 		const { rows } = group([
 			user("Build the report"),
 			message("assistant", [text("Report attached.")]),
 			message("assistant", [file("a")]),
 		]);
 
-		expect(pills(rows, { hidesAttachmentRows: true })).toEqual([
-			["message:2", ["a"]],
-		]);
-		expect(pills(rows)).toEqual([["message:3", ["a"]]]);
+		expect(pills(rows)).toEqual([["message:2", ["a"]]]);
+		expect(pills(rows.slice(-1))).toEqual([["message:3", ["a"]]]);
 	});
 
 	it.each(["chat_cleared", "chat_summarized"])(
@@ -1932,9 +1924,7 @@ describe("getTurnPillsByRow attachments", () => {
 			{ isTurnActive: true },
 		);
 
-		expect(
-			pills(rows, { hidesAttachmentRows: true, isChatActive: true }),
-		).toEqual([["message:2", ["a"]]]);
+		expect(pills(rows, { isChatActive: true })).toEqual([["message:2", ["a"]]]);
 	});
 
 	it("leaves an answered turn out while the chat keeps running it, unless it compacts", () => {
@@ -2001,7 +1991,6 @@ describe("getBlockSources", () => {
 					block,
 					sourcesOnly.rows,
 					getTurnPillsByRow(sourcesOnly.rows, {
-						hidesAttachmentRows: true,
 						isChatActive: false,
 						isCompacting: false,
 					}).sourcesByRow,
@@ -2019,7 +2008,6 @@ describe("getBlockSources", () => {
 					block,
 					withAnswer.rows,
 					getTurnPillsByRow(withAnswer.rows, {
-						hidesAttachmentRows: true,
 						isChatActive: false,
 						isCompacting: false,
 					}).sourcesByRow,
@@ -2031,7 +2019,6 @@ describe("getBlockSources", () => {
 
 describe("getTurnPillsByRow sources", () => {
 	const options = {
-		hidesAttachmentRows: true,
 		isChatActive: false,
 		isCompacting: false,
 	};
@@ -2118,7 +2105,6 @@ describe("getTurnPillsByRow sources", () => {
 
 describe("getTurnPillsByRow timestamps", () => {
 	const options: TurnPillOptions = {
-		hidesAttachmentRows: false,
 		isChatActive: false,
 		isCompacting: false,
 	};
