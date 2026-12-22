@@ -1,6 +1,6 @@
 import type { FileDiffLoadedFiles, FileDiffMetadata } from "@pierre/diffs";
 import { type QueryClient, useQuery, useQueryClient } from "react-query";
-import { getErrorDetail, getErrorMessage } from "#/api/errors";
+import { DetailedError, getErrorDetail, getErrorMessage } from "#/api/errors";
 import { checkAuthorization } from "#/api/queries/authCheck";
 import { chatDiffLocalFile } from "#/api/queries/chats";
 import type { WorkspaceAgentRepoChanges } from "#/api/typesGenerated";
@@ -9,7 +9,7 @@ import type { ChatMessageInputRef } from "../AgentChatInput";
 import { CommentableDiffViewer } from "../DiffViewer/CommentableDiffViewer";
 import type { DiffStyle } from "../DiffViewer/DiffViewer";
 import { parseDiffString } from "../DiffViewer/parseDiff";
-import { reconstructDiffSidesOrThrow } from "./reconstructDiffSides";
+import { reconstructDiffSides } from "./reconstructDiffSides";
 
 type LocalDiffPanelProps = {
 	chatId: string;
@@ -72,7 +72,20 @@ const loadWorkspaceDiffSides = async (
 		const { contents } = await queryClient.fetchQuery(
 			chatDiffLocalFile(chatId, { repoRoot, path: file.name }),
 		);
-		return reconstructDiffSidesOrThrow(file, contents);
+
+		// Git can check out a file with different line endings than its patch.
+		const eol = file.additionLines[0]?.endsWith("\r\n") ? "\r\n" : "\n";
+		const files =
+			reconstructDiffSides(file, contents) ??
+			reconstructDiffSides(file, contents.replace(/\r?\n/g, eol));
+		if (!files) {
+			throw new DetailedError(
+				"The file does not match this diff.",
+				"Close any open comment, refresh the diff, then try again.",
+			);
+		}
+
+		return files;
 	} catch (error) {
 		toast.error(getErrorMessage(error, "Failed to load the file."), {
 			description: getErrorDetail(error),

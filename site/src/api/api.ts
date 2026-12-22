@@ -3865,19 +3865,23 @@ class ExperimentalApiMethods {
 	};
 
 	/**
-	 * Reads the latest commit with the caller's git provider account, not the
-	 * chat owner's.
+	 * Reads the file version that a diff identifies by git blob ID. Uses the
+	 * caller's git provider account, not the chat owner's.
 	 */
 	getChatDiffFile = async (
 		chatId: string,
-		path: string,
+		blobId: string,
 		ref?: TypesGen.DiffStatusRef,
 		signal?: AbortSignal,
 	): Promise<TypesGen.ChatDiffFileContents> => {
 		const response = await this.axios.get<TypesGen.ChatDiffFileContents>(
 			`/api/v2/chats/${encodePathSegment(chatId)}/diff/file`,
 			{
-				params: { path, origin: ref?.remote_origin, branch: ref?.git_branch },
+				params: {
+					blob_id: blobId,
+					origin: ref?.remote_origin,
+					branch: ref?.git_branch,
+				},
 				signal,
 			},
 		);

@@ -34,7 +34,7 @@ import { CommentableDiffViewer } from "../DiffViewer/CommentableDiffViewer";
 import { DiffStatBadge } from "../DiffViewer/DiffStats";
 import type { DiffStyle } from "../DiffViewer/DiffViewer";
 import { parseDiffString } from "../DiffViewer/parseDiff";
-import { reconstructDiffSidesOrThrow } from "./reconstructDiffSides";
+import { reconstructDiffSides } from "./reconstructDiffSides";
 
 export { InlinePromptInput } from "../DiffViewer/CommentableDiffViewer";
 
@@ -300,10 +300,16 @@ const loadRemoteDiffSides = async (
 	file: FileDiffMetadata,
 ): Promise<FileDiffLoadedFiles> => {
 	try {
+		// Expandable files always have an object ID in their diff.
 		const { contents } = await queryClient.fetchQuery(
-			chatDiffFile(chatId, file.name, ref),
+			chatDiffFile(chatId, file.newObjectId ?? "", ref),
 		);
-		return reconstructDiffSidesOrThrow(file, contents);
+		const files = reconstructDiffSides(file, contents);
+		if (!files) {
+			throw new Error("The file does not match this diff.");
+		}
+
+		return files;
 	} catch (error) {
 		toast.error(getErrorMessage(error, "Failed to load the file."), {
 			description: getErrorDetail(error),

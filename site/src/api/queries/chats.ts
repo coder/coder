@@ -2633,10 +2633,10 @@ export const chatDiffContents = (
 			API.experimental.getChatDiffContents(chatId, ref, signal),
 	});
 
-/** Reads a file at the latest commit of a ref the chat tracks. */
+/** Reads the file version that a diff identifies by git blob ID. */
 export const chatDiffFile = (
 	chatId: string,
-	path: string,
+	blobId: string,
 	ref?: TypesGen.DiffStatusRef,
 ) =>
 	queryOptions({
@@ -2645,10 +2645,10 @@ export const chatDiffFile = (
 			"diff-file",
 			ref?.remote_origin ?? "",
 			ref?.git_branch ?? "",
-			path,
+			blobId,
 		],
 		queryFn: ({ signal }) =>
-			API.experimental.getChatDiffFile(chatId, path, ref, signal),
+			API.experimental.getChatDiffFile(chatId, blobId, ref, signal),
 		gcTime: 0,
 	});
 

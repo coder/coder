@@ -3,7 +3,6 @@ import {
 	type FileDiffMetadata,
 	splitWithNewlines,
 } from "@pierre/diffs";
-import { DetailedError } from "#/api/errors";
 
 /**
  * Rebuilds both sides of a partial diff from the new file's contents. Returns
@@ -61,27 +60,4 @@ export const reconstructDiffSides = (
 		},
 		newFile: { name: fileDiff.name, contents: newContents },
 	};
-};
-
-/**
- * Rebuilds both sides of a partial diff, ignoring differences in line endings.
- * Throws a user-facing error when the contents do not fit the diff.
- */
-export const reconstructDiffSidesOrThrow = (
-	file: FileDiffMetadata,
-	contents: string,
-): FileDiffLoadedFiles => {
-	// Git can check out a file with different line endings than its patch.
-	const eol = file.additionLines[0]?.endsWith("\r\n") ? "\r\n" : "\n";
-	const files =
-		reconstructDiffSides(file, contents) ??
-		reconstructDiffSides(file, contents.replace(/\r?\n/g, eol));
-	if (!files) {
-		throw new DetailedError(
-			"The file does not match this diff.",
-			"Close any open comment, refresh the diff, then try again.",
-		);
-	}
-
-	return files;
 };
