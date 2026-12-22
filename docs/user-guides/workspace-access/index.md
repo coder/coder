@@ -80,6 +80,9 @@ successful, you'll see the following message:
 Your workspace is now accessible via `ssh coder.<workspace_name>`
 (for example, `ssh coder.myEnv` if your workspace is named `myEnv`).
 
+`coder config-ssh` asks before it writes a non-default hostname prefix or suffix from your deployment for the first time.
+To skip the question, pass `--ssh-host-prefix <prefix>`, `--hostname-suffix <suffix>`, or `--yes`.
+
 ## Visual Studio Code
 
 You can develop in your Coder workspace remotely with
