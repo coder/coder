@@ -168,6 +168,10 @@ the command executes. The user must select **Run command** to proceed or
 **Cancel** to close the terminal window. This prevents external links from
 silently executing arbitrary commands in a workspace.
 
+A terminal shown inside a frame, such as an `<iframe>` on another page, ignores
+the `?command=` parameter. No dialog is shown and a plain shell opens instead.
+To run a command from a link, open the link in its own browser tab or window.
+
 Template-configured apps that use the `command` attribute in
 [`coder_app`](https://registry.terraform.io/providers/coder/coder/latest/docs/resources/app)
 are trusted and bypass the confirmation dialog. These apps use the `?app=`
