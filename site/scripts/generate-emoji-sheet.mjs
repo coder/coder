@@ -58,18 +58,21 @@ const outputFile = join(siteDir, "src/components/IconField/emojiSheet.ts");
 
 const workDir = mkdtempSync(join(tmpdir(), "emoji-datasource-"));
 try {
-	execFileSync(
-		"npm",
-		[
-			"pack",
-			`${PACKAGE}@${VERSION}`,
-			"--pack-destination",
-			workDir,
-			"--loglevel=error",
-		],
-		{ stdio: ["ignore", "ignore", "inherit"] },
+	const [{ filename }] = JSON.parse(
+		execFileSync(
+			"npm",
+			[
+				"pack",
+				`${PACKAGE}@${VERSION}`,
+				"--json",
+				"--pack-destination",
+				workDir,
+				"--loglevel=error",
+			],
+			{ encoding: "utf8", stdio: ["ignore", "pipe", "inherit"] },
+		),
 	);
-	const tarball = join(workDir, `${PACKAGE}-${VERSION}.tgz`);
+	const tarball = join(workDir, filename);
 	const integrity = `sha512-${createHash("sha512").update(readFileSync(tarball)).digest("base64")}`;
 	if (integrity !== INTEGRITY) {
 		throw new Error(`${PACKAGE}@${VERSION} has integrity ${integrity}`);
