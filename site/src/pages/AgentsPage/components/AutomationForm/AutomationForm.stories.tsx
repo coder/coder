@@ -13,7 +13,8 @@ import {
 	MockOrganization2,
 } from "#/testHelpers/entities";
 import { pixelWithPhone } from "#/testHelpers/pixel";
-import { AutomationForm, type AutomationFormValues } from "./AutomationForm";
+import { AutomationForm } from "./AutomationForm";
+import type { AutomationFormValues } from "./automationValues";
 
 type AutomationFormStoryProps = Omit<
 	React.ComponentProps<typeof AutomationForm>,
@@ -46,6 +47,7 @@ const AutomationFormStory: React.FC<AutomationFormStoryProps> = ({
 	const form = useFormik<AutomationFormValues>({
 		initialValues: {
 			organization_id: MockDefaultOrganization.id,
+			enabled: true,
 			name: "Daily review",
 			prompt:
 				"Summarize the open pull requests and highlight anything blocked.",
@@ -143,6 +145,13 @@ export const LoadingModels: Story = {
 		canSubmit: false,
 		loadingModels: true,
 		initialValues: { new_chat_model_config_id: "" },
+	},
+};
+
+export const SelectedModelUnavailable: Story = {
+	args: {
+		modelOptions: [],
+		canSubmit: false,
 	},
 };
 

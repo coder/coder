@@ -633,13 +633,34 @@ func TestMultiReplica_EmptyRelayAddress_DisabledDERP(t *testing.T) {
 func TestMultiReplica_NATSPubsubPeers(t *testing.T) {
 	t.Parallel()
 
+	t.Run("IPv4", func(t *testing.T) {
+		t.Parallel()
+		testNATSPubsubPeers(t, "127.0.0.1")
+	})
+
+	t.Run("IPv6", func(t *testing.T) {
+		t.Parallel()
+		l, err := net.Listen("tcp", "[::1]:0")
+		if err != nil {
+			t.Skipf("unable to listen on IPv6 loopback address: %s", err)
+		}
+		_ = l.Close()
+		testNATSPubsubPeers(t, "::1")
+	})
+}
+
+// testNATSPubsubPeers asserts that a message published on one replica reaches a
+// subscriber on another when the peer addresses come from replicasync.
+func testNATSPubsubPeers(t *testing.T, clusterHost string) {
+	t.Helper()
+
 	ctx := testutil.Context(t, testutil.WaitLong)
 	logger := slogtest.Make(t, &slogtest.Options{IgnoreErrors: true}).Leveled(slog.LevelDebug)
 	db, pgPubsub := dbtestutil.NewDB(t)
 	clusterToken := "shared-token"
 
 	natsA, err := natspubsub.New(ctx, logger.Named("nats-a"), natspubsub.Options{
-		ClusterHost:      "127.0.0.1",
+		ClusterHost:      clusterHost,
 		ClusterPort:      natsserver.RANDOM_PORT,
 		ClusterAuthToken: clusterToken,
 	})
@@ -665,7 +686,7 @@ func TestMultiReplica_NATSPubsubPeers(t *testing.T) {
 	})
 
 	natsB, err := natspubsub.New(ctx, logger.Named("nats-b"), natspubsub.Options{
-		ClusterHost:      "127.0.0.1",
+		ClusterHost:      clusterHost,
 		ClusterPort:      natsserver.RANDOM_PORT,
 		ClusterAuthToken: clusterToken,
 	})
@@ -674,7 +695,7 @@ func TestMultiReplica_NATSPubsubPeers(t *testing.T) {
 
 	mgr, err := replicasync.New(ctx, logger.Named("replica-b"), db, pgPubsub, &replicasync.Options{
 		ID:             uuid.New(),
-		ClusterHost:    "127.0.0.1",
+		ClusterHost:    clusterHost,
 		RegionID:       12345,
 		UpdateInterval: testutil.IntervalFast,
 	})

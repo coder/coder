@@ -16,6 +16,7 @@ type Auditable interface {
 		database.WorkspaceTable |
 		database.GitSSHKey |
 		database.WorkspaceBuild |
+		database.WorkspaceAgentPortShare |
 		database.AuditableGroup |
 		database.License |
 		database.WorkspaceProxy |

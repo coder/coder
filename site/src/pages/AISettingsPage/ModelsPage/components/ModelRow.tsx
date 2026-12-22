@@ -1,3 +1,4 @@
+import { useNavigate } from "react-router";
 import type { ChatModel, Organization } from "#/api/typesGenerated";
 import { TableCell, TableRow } from "#/components/Table/Table";
 import { useClickableTableRow } from "#/hooks/useClickableTableRow";
@@ -20,7 +21,7 @@ type ModelRowProps = {
 	providerIcon?: string;
 	hasProvider: boolean;
 	providerEnabled: boolean;
-	onClick: () => void;
+	link: string;
 };
 
 export const ModelRow: React.FC<ModelRowProps> = ({
@@ -31,9 +32,12 @@ export const ModelRow: React.FC<ModelRowProps> = ({
 	providerIcon,
 	hasProvider,
 	providerEnabled,
-	onClick,
+	link,
 }) => {
-	const clickableProps = useClickableTableRow({ onClick });
+	const navigate = useNavigate();
+	const clickableProps = useClickableTableRow({
+		onClick: () => navigate(link),
+	});
 	// Models whose provider is missing or disabled cannot be used, so the
 	// status cell surfaces that regardless of the persisted enabled flag.
 	const providerNotice = providerUnavailableReason(
@@ -50,6 +54,7 @@ export const ModelRow: React.FC<ModelRowProps> = ({
 				isDefault={model.is_default}
 				disabled={!model.enabled}
 				unavailableReason={providerNotice}
+				link={link}
 			/>
 			<OrganizationCell organization={organization} />
 			<TableCell>

@@ -31,6 +31,7 @@ import {
 	TableHead,
 	TableHeader,
 	TableRow,
+	TableRowLink,
 } from "#/components/Table/Table";
 import { TableEmpty } from "#/components/TableEmpty/TableEmpty";
 import {
@@ -293,7 +294,11 @@ const GroupRow: React.FC<GroupRowProps> = ({ group, showAIBudget }) => {
 							src={group.avatar_url}
 						/>
 					}
-					title={group.display_name || group.name}
+					title={
+						<TableRowLink to={group.name}>
+							{group.display_name || group.name}
+						</TableRowLink>
+					}
 					subtitle={`${group.total_member_count.toLocaleString("en-US")} ${group.total_member_count === 1 ? "member" : "members"}`}
 				/>
 			</TableHead>

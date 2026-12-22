@@ -7,9 +7,7 @@ import type {
 	Chat,
 	ChatAutomation,
 	ChatProject,
-	CreateChatAutomationRequest,
 	Organization,
-	UpdateChatAutomationRequest,
 } from "#/api/typesGenerated";
 import { ErrorAlert } from "#/components/Alert/ErrorAlert";
 import { Button } from "#/components/Button/Button";
@@ -36,21 +34,14 @@ import {
 } from "#/utils/formUtils";
 import { timeZones } from "#/utils/timeZones";
 import { AutomationSearchField } from "./AutomationSearchField";
+import type { AutomationFormValues } from "./automationValues";
 
-/** Unselected optional string fields use empty strings for controlled inputs. */
-export type AutomationFormValues = Required<
-	Omit<CreateChatAutomationRequest, "enabled">
-> & {
-	organization_id: string;
+/** Saved automations stay in their organization. Only the owner can edit settings. */
+export type AutomationFormState = {
+	automation?: ChatAutomation;
+	form: FormikProps<AutomationFormValues>;
+	readOnly?: boolean;
 };
-
-/** Only enabled is editable after creation. Read other settings from the latest response. */
-export type AutomationFormState =
-	| { automation?: undefined; form: FormikProps<AutomationFormValues> }
-	| {
-			automation: ChatAutomation;
-			form: FormikProps<UpdateChatAutomationRequest>;
-	  };
 
 type AutomationFormProps = AutomationFormState & {
 	organizations: readonly Organization[];
@@ -72,6 +63,7 @@ type AutomationFormProps = AutomationFormState & {
 /** Renders a Formik-controlled automation from organization-scoped resource options. */
 export const AutomationForm: React.FC<AutomationFormProps> = ({
 	automation,
+	readOnly = false,
 	form,
 	organizations,
 	isPending,
@@ -80,7 +72,7 @@ export const AutomationForm: React.FC<AutomationFormProps> = ({
 	onCancel,
 	...targetResources
 }) => {
-	const fieldsDisabled = isPending || Boolean(automation);
+	const targetReadOnly = readOnly || automation?.kind === "mcp_event";
 	const submitDisabled = isPending || !form.isValid || !canSubmit;
 	const formRef = useRef<HTMLFormElement>(null);
 	const errorRef = useRef<HTMLDivElement>(null);
@@ -97,17 +89,8 @@ export const AutomationForm: React.FC<AutomationFormProps> = ({
 		focusSubmitError(formRef.current, errorRef.current);
 	}, [form.isSubmitting, form.isValidating, form.submitCount]);
 
-	const { values, getField, createForm } = automation
-		? {
-				values: automation,
-				getField: getFormHelpers(form),
-				createForm: undefined,
-			}
-		: {
-				values: form.values,
-				getField: getFormHelpers(form, submitError),
-				createForm: form,
-			};
+	const { values } = form;
+	const getField = getFormHelpers(form, submitError);
 
 	return (
 		<Form
@@ -131,7 +114,7 @@ export const AutomationForm: React.FC<AutomationFormProps> = ({
 				value={values.name}
 				required
 				placeholder="Weekly update"
-				readOnly={Boolean(automation)}
+				readOnly={readOnly}
 				disabled={isPending}
 			/>
 			<FormField
@@ -146,7 +129,7 @@ export const AutomationForm: React.FC<AutomationFormProps> = ({
 						rows={5}
 						required
 						placeholder="What should the agent do?"
-						readOnly={Boolean(automation)}
+						readOnly={readOnly}
 						disabled={isPending}
 					/>
 				)}
@@ -155,9 +138,9 @@ export const AutomationForm: React.FC<AutomationFormProps> = ({
 			<AutomationOrganizationField
 				organizations={organizations}
 				organizationId={values.organization_id}
-				form={createForm}
+				form={form}
 				field={getField("organization_id")}
-				disabled={fieldsDisabled}
+				disabled={isPending || readOnly || Boolean(automation)}
 			/>
 			<div className="divide-y divide-border rounded-lg border border-border">
 				<TriggerSection
@@ -165,7 +148,8 @@ export const AutomationForm: React.FC<AutomationFormProps> = ({
 					values={values}
 					setFieldValue={form.setFieldValue}
 					getField={getField}
-					disabled={fieldsDisabled}
+					disabled={isPending}
+					readOnly={readOnly}
 				/>
 				<TargetSection
 					automation={automation}
@@ -173,7 +157,8 @@ export const AutomationForm: React.FC<AutomationFormProps> = ({
 					setFieldValue={form.setFieldValue}
 					getField={getField}
 					{...targetResources}
-					disabled={fieldsDisabled}
+					readOnly={targetReadOnly}
+					disabled={isPending || targetReadOnly}
 				/>
 			</div>
 			<FormFooter>
@@ -197,7 +182,7 @@ export const AutomationForm: React.FC<AutomationFormProps> = ({
 type AutomationOrganizationFieldProps = {
 	organizations: readonly Organization[];
 	organizationId: string;
-	form: FormikProps<AutomationFormValues> | undefined;
+	form: FormikProps<AutomationFormValues>;
 	field: FormHelpers;
 	disabled: boolean;
 };
@@ -218,7 +203,7 @@ const AutomationOrganizationField: React.FC<
 					value={organizations.find((org) => org.id === organizationId) ?? null}
 					options={organizations}
 					onChange={(org) => {
-						if (!form || !org || org.id === organizationId) {
+						if (!org || org.id === organizationId) {
 							return;
 						}
 						void form.setValues({
@@ -237,7 +222,7 @@ const AutomationOrganizationField: React.FC<
 );
 
 type SectionProps = {
-	values: AutomationFormValues | ChatAutomation;
+	values: AutomationFormValues;
 	setFieldValue: (field: keyof AutomationFormValues, value: string) => void;
 	disabled: boolean;
 	getField: ReturnType<typeof getFormHelpers<AutomationFormValues>>;
@@ -251,9 +236,13 @@ const describeSchedule = (cron: string) => {
 	}
 };
 
-type TriggerSectionProps = SectionProps & { automation?: ChatAutomation };
+type TriggerSectionProps = SectionProps & {
+	automation?: ChatAutomation;
+	readOnly: boolean;
+};
 const TriggerSection: React.FC<TriggerSectionProps> = ({
 	automation,
+	readOnly,
 	values,
 	setFieldValue,
 	getField,
@@ -268,11 +257,11 @@ const TriggerSection: React.FC<TriggerSectionProps> = ({
 			</AutomationFormSection>
 		);
 	}
-	const readOnly = Boolean(automation);
-	const cron = values.schedule_cron ?? "";
+	const cron = values.schedule_cron;
 	return (
 		<AutomationFormSection
 			title="Trigger"
+			defaultOpen={!automation}
 			description={
 				readOnly
 					? "When this automation runs."
@@ -289,20 +278,20 @@ const TriggerSection: React.FC<TriggerSectionProps> = ({
 					required
 					placeholder="0 9 * * 1-5"
 					readOnly={readOnly}
-					disabled={disabled && !readOnly}
+					disabled={disabled}
 				/>
 				<AutomationSearchField
 					field={getField("schedule_time_zone")}
 					label="Time zone"
 					required
-					value={values.schedule_time_zone ?? ""}
+					value={values.schedule_time_zone}
 					onChange={(value) => {
 						setFieldValue("schedule_time_zone", value);
 					}}
 					options={timeZones.map((zone) => ({ value: zone, label: zone }))}
 					placeholder="Select time zone"
 					emptyMessage="No time zones found."
-					disabled={disabled}
+					disabled={disabled || readOnly}
 				/>
 			</div>
 		</AutomationFormSection>
@@ -312,14 +301,9 @@ const TriggerSection: React.FC<TriggerSectionProps> = ({
 type NewChatFieldsProps = SectionProps &
 	Pick<
 		AutomationFormProps,
-		| "automation"
-		| "modelOptions"
-		| "projects"
-		| "loadingModels"
-		| "loadingProjects"
+		"modelOptions" | "projects" | "loadingModels" | "loadingProjects"
 	>;
-type ExistingChatFieldsProps = SectionProps &
-	Pick<
+type ExistingChatFieldsProps = SectionProps & { readOnly: boolean } & Pick<
 		AutomationFormProps,
 		| "automation"
 		| "chats"
@@ -331,12 +315,13 @@ type ExistingChatFieldsProps = SectionProps &
 type TargetSectionProps = NewChatFieldsProps & ExistingChatFieldsProps;
 
 const TargetSection: React.FC<TargetSectionProps> = (props) => {
-	const { automation, values, setFieldValue, getField, disabled } = props;
+	const { values, setFieldValue, getField, disabled, readOnly } = props;
 	return (
 		<AutomationFormSection
 			title="Target"
+			defaultOpen={!props.automation}
 			description={
-				automation
+				readOnly
 					? "Where each run sends the prompt."
 					: "Choose where each run sends the prompt."
 			}
@@ -379,7 +364,6 @@ const NewChatFields: React.FC<NewChatFieldsProps> = ({
 	values,
 	setFieldValue,
 	getField,
-	automation,
 	modelOptions,
 	projects,
 	loadingModels,
@@ -388,7 +372,8 @@ const NewChatFields: React.FC<NewChatFieldsProps> = ({
 }) => {
 	let placeholder = "Select model";
 	if (loadingModels) placeholder = "Loading models…";
-	else if (automation) placeholder = "Saved model unavailable";
+	else if (values.new_chat_model_config_id)
+		placeholder = "Selected model unavailable";
 	else if (modelOptions.length === 0) placeholder = "No models available.";
 	return (
 		<>
@@ -401,7 +386,7 @@ const NewChatFields: React.FC<NewChatFieldsProps> = ({
 						{...control}
 						triggerAriaLabel="Model"
 						options={modelOptions}
-						value={values.new_chat_model_config_id ?? ""}
+						value={values.new_chat_model_config_id}
 						onValueChange={(value) => {
 							setFieldValue("new_chat_model_config_id", value);
 						}}
@@ -418,7 +403,7 @@ const NewChatFields: React.FC<NewChatFieldsProps> = ({
 			<AutomationSearchField
 				field={getField("project_id")}
 				label="Project"
-				value={values.project_id ?? ""}
+				value={values.project_id}
 				onChange={(value) => {
 					setFieldValue("project_id", value);
 				}}
@@ -442,20 +427,25 @@ const ExistingChatFields: React.FC<ExistingChatFieldsProps> = ({
 	getField,
 	automation,
 	chats,
+	readOnly,
 	disabled,
 	loadingChats,
 	hasMoreChats,
 	loadingMoreChats,
 	onLoadMoreChats,
 }) => {
-	const targets = automation?.target_chat ? [automation.target_chat] : chats;
+	const saved = automation?.target_chat;
+	const targets =
+		saved && !chats.some((chat) => chat.id === saved.id)
+			? [saved, ...chats]
+			: chats;
 	return (
 		<>
 			<AutomationSearchField
 				field={getField("target_chat_id")}
 				label="Existing chat"
 				required
-				value={values.target_chat_id ?? ""}
+				value={values.target_chat_id}
 				onChange={(value) => {
 					setFieldValue("target_chat_id", value);
 				}}
@@ -471,11 +461,11 @@ const ExistingChatFields: React.FC<ExistingChatFieldsProps> = ({
 				}
 				disabled={disabled}
 				loading={loadingChats}
-				hasMore={!automation && hasMoreChats}
+				hasMore={!disabled && hasMoreChats}
 				loadingMore={loadingMoreChats}
 				onLoadMore={onLoadMoreChats}
 			/>
-			{!automation && (
+			{!readOnly && (
 				<p className="text-sm text-content-secondary">
 					Choose one of your active root chats. It keeps its model and project.
 				</p>
@@ -485,17 +475,19 @@ const ExistingChatFields: React.FC<ExistingChatFieldsProps> = ({
 };
 
 type AutomationFormSectionProps = {
+	defaultOpen?: boolean;
 	title: string;
 	description: string;
 	children: React.ReactNode;
 };
 
 const AutomationFormSection: React.FC<AutomationFormSectionProps> = ({
+	defaultOpen = false,
 	title,
 	description,
 	children,
 }) => (
-	<details open className="group">
+	<details open={defaultOpen} className="group">
 		<summary className="flex cursor-pointer list-none items-start gap-2 p-4 [&::-webkit-details-marker]:hidden">
 			<ChevronRightIcon
 				aria-hidden="true"

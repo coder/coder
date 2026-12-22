@@ -1670,6 +1670,17 @@ func (*querier) convertToDeploymentRoles(names []string) []rbac.RoleIdentifier {
 	return uniques
 }
 
+func checkRoleUpdateTarget(ctx context.Context, userID uuid.UUID) error {
+	actor, ok := ActorFromContext(ctx)
+	if !ok {
+		return ErrNoActor
+	}
+	if actor.ID == userID.String() {
+		return NotAuthorizedError{Err: xerrors.New("cannot change your own roles")}
+	}
+	return nil
+}
+
 // canAssignRoles handles assigning built in and custom roles.
 func (q *querier) canAssignRoles(ctx context.Context, orgID uuid.UUID, added, removed []rbac.RoleIdentifier) error {
 	actor, ok := ActorFromContext(ctx)
@@ -2103,6 +2114,33 @@ func (q *querier) authorizeAutomationUpdate(ctx context.Context, automationID uu
 		return err
 	}
 	return write()
+}
+
+func (q *querier) authorizeAutomationReferences(ctx context.Context, target, creator, model, project uuid.NullUUID) error {
+	// Every run sends a message to the target chat, so the owner must be
+	// allowed to write to it.
+	if target.Valid {
+		if err := q.authorizeChatByID(ctx, target.UUID, policy.ActionUpdate); err != nil {
+			return err
+		}
+	}
+	// The automation shows the title of its creating chat.
+	if creator.Valid {
+		if err := q.authorizeChatByID(ctx, creator.UUID, policy.ActionRead); err != nil {
+			return err
+		}
+	}
+	if model.Valid {
+		if _, err := q.GetChatModelConfigByID(ctx, model.UUID); err != nil {
+			return err
+		}
+	}
+	if project.Valid {
+		if _, err := q.GetChatProjectByID(ctx, project.UUID); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (q *querier) AcquireExternalAuthLinkRefreshLease(ctx context.Context, arg database.AcquireExternalAuthLinkRefreshLeaseParams) (database.ExternalAuthLink, error) {
@@ -2943,6 +2981,13 @@ func (q *querier) DeleteOldConnectionLogs(ctx context.Context, arg database.Dele
 	return q.db.DeleteOldConnectionLogs(ctx, arg)
 }
 
+func (q *querier) DeleteOldMCPServerProducerEvents(ctx context.Context, arg database.DeleteOldMCPServerProducerEventsParams) (int64, error) {
+	if err := q.authorizeContext(ctx, policy.ActionDelete, rbac.ResourceSystem); err != nil {
+		return 0, err
+	}
+	return q.db.DeleteOldMCPServerProducerEvents(ctx, arg)
+}
+
 func (q *querier) DeleteOldNotificationMessages(ctx context.Context) error {
 	if err := q.authorizeContext(ctx, policy.ActionDelete, rbac.ResourceNotificationMessage); err != nil {
 		return err
@@ -3182,15 +3227,15 @@ func (q *querier) DeleteWorkspaceACLsByOrganization(ctx context.Context, params 
 	return q.db.DeleteWorkspaceACLsByOrganization(ctx, params)
 }
 
-func (q *querier) DeleteWorkspaceAgentPortShare(ctx context.Context, arg database.DeleteWorkspaceAgentPortShareParams) error {
+func (q *querier) DeleteWorkspaceAgentPortShare(ctx context.Context, arg database.DeleteWorkspaceAgentPortShareParams) (database.WorkspaceAgentPortShare, error) {
 	w, err := q.db.GetWorkspaceByID(ctx, arg.WorkspaceID)
 	if err != nil {
-		return err
+		return database.WorkspaceAgentPortShare{}, err
 	}
 
 	// deleting a workspace port share is more akin to just updating the workspace.
 	if err = q.authorizeContext(ctx, policy.ActionUpdate, w.RBACObject()); err != nil {
-		return xerrors.Errorf("authorize context: %w", err)
+		return database.WorkspaceAgentPortShare{}, xerrors.Errorf("authorize context: %w", err)
 	}
 
 	return q.db.DeleteWorkspaceAgentPortShare(ctx, arg)
@@ -4942,6 +4987,49 @@ func (q *querier) GetMCPServerConfigsByOrganization(ctx context.Context, organiz
 		return nil, xerrors.Errorf("prepare sql filter: %w", err)
 	}
 	return q.db.GetAuthorizedMCPServerConfigs(ctx, organizationID, prepared)
+}
+
+// GetMCPServerProducerChatEventsAfter returns only the events whose chat the
+// caller can read, with the chat read filter in SQL.
+func (q *querier) GetMCPServerProducerChatEventsAfter(ctx context.Context, arg database.GetMCPServerProducerChatEventsAfterParams) ([]database.GetMCPServerProducerChatEventsAfterRow, error) {
+	prep, err := prepareSQLFilter(ctx, q.auth, policy.ActionRead, rbac.ResourceChat.Type)
+	if err != nil {
+		return nil, xerrors.Errorf("(dev error) prepare sql filter: %w", err)
+	}
+	return q.db.GetAuthorizedMCPServerProducerChatEventsAfter(ctx, arg, prep)
+}
+
+// The outbox is read as the system. Callers authorize each event against the
+// resource it names.
+func (q *querier) GetMCPServerProducerEventsAfter(ctx context.Context, arg database.GetMCPServerProducerEventsAfterParams) ([]database.MCPServerProducerEvent, error) {
+	if err := q.authorizeContext(ctx, policy.ActionRead, rbac.ResourceSystem); err != nil {
+		return nil, err
+	}
+	return q.db.GetMCPServerProducerEventsAfter(ctx, arg)
+}
+
+func (q *querier) GetMCPServerProducerEventsHead(ctx context.Context) (database.GetMCPServerProducerEventsHeadRow, error) {
+	if err := q.authorizeContext(ctx, policy.ActionRead, rbac.ResourceSystem); err != nil {
+		return database.GetMCPServerProducerEventsHeadRow{}, err
+	}
+	return q.db.GetMCPServerProducerEventsHead(ctx)
+}
+
+func (q *querier) GetMCPServerProducerEventsPendingAge(ctx context.Context, eventType string) (float64, error) {
+	if err := q.authorizeContext(ctx, policy.ActionRead, rbac.ResourceSystem); err != nil {
+		return 0, err
+	}
+	return q.db.GetMCPServerProducerEventsPendingAge(ctx, eventType)
+}
+
+// GetMCPServerProducerWorkspaceEventsAfter returns only the events whose
+// workspace the caller can read, with the workspace read filter in SQL.
+func (q *querier) GetMCPServerProducerWorkspaceEventsAfter(ctx context.Context, arg database.GetMCPServerProducerWorkspaceEventsAfterParams) ([]database.GetMCPServerProducerWorkspaceEventsAfterRow, error) {
+	prep, err := prepareSQLFilter(ctx, q.auth, policy.ActionRead, rbac.ResourceWorkspace.Type)
+	if err != nil {
+		return nil, xerrors.Errorf("(dev error) prepare sql filter: %w", err)
+	}
+	return q.db.GetAuthorizedMCPServerProducerWorkspaceEventsAfter(ctx, arg, prep)
 }
 
 func (q *querier) GetMCPServerUserToken(ctx context.Context, arg database.GetMCPServerUserTokenParams) (database.MCPServerUserToken, error) {
@@ -7076,28 +7164,8 @@ func (q *querier) InsertChatAutomation(ctx context.Context, arg database.InsertC
 	if err := q.authorizeContext(ctx, policy.ActionCreate, object); err != nil {
 		return database.ChatAutomation{}, err
 	}
-	// Every run sends a message to the target chat, so the owner must be
-	// allowed to write to it.
-	if arg.TargetChatID.Valid {
-		if err := q.authorizeChatByID(ctx, arg.TargetChatID.UUID, policy.ActionUpdate); err != nil {
-			return database.ChatAutomation{}, err
-		}
-	}
-	// The automation shows the title of its creating chat.
-	if arg.CreatedByChatID.Valid {
-		if err := q.authorizeChatByID(ctx, arg.CreatedByChatID.UUID, policy.ActionRead); err != nil {
-			return database.ChatAutomation{}, err
-		}
-	}
-	if arg.NewChatModelConfigID.Valid {
-		if _, err := q.GetChatModelConfigByID(ctx, arg.NewChatModelConfigID.UUID); err != nil {
-			return database.ChatAutomation{}, err
-		}
-	}
-	if arg.ProjectID.Valid {
-		if _, err := q.GetChatProjectByID(ctx, arg.ProjectID.UUID); err != nil {
-			return database.ChatAutomation{}, err
-		}
+	if err := q.authorizeAutomationReferences(ctx, arg.TargetChatID, arg.CreatedByChatID, arg.NewChatModelConfigID, arg.ProjectID); err != nil {
+		return database.ChatAutomation{}, err
 	}
 	return q.db.InsertChatAutomation(ctx, arg)
 }
@@ -7308,6 +7376,13 @@ func (q *querier) InsertMCPServerConfig(ctx context.Context, arg database.Insert
 		return database.MCPServerConfig{}, err
 	}
 	return q.db.InsertMCPServerConfig(ctx, arg)
+}
+
+func (q *querier) InsertMCPServerProducerEvent(ctx context.Context, arg database.InsertMCPServerProducerEventParams) error {
+	if err := q.authorizeContext(ctx, policy.ActionCreate, rbac.ResourceSystem); err != nil {
+		return err
+	}
+	return q.db.InsertMCPServerProducerEvent(ctx, arg)
 }
 
 func (q *querier) InsertMemoryResourceMonitor(ctx context.Context, arg database.InsertMemoryResourceMonitorParams) (database.WorkspaceAgentMemoryResourceMonitor, error) {
@@ -8547,6 +8622,33 @@ func (q *querier) UpdateChatAutomationMCPCursor(ctx context.Context, arg databas
 	return q.db.UpdateChatAutomationMCPCursor(ctx, arg)
 }
 
+func (q *querier) UpdateChatAutomationSettings(ctx context.Context, arg database.UpdateChatAutomationSettingsParams) (database.ChatAutomation, error) {
+	automation, err := q.db.GetChatAutomationByID(ctx, arg.ID)
+	if err != nil {
+		return database.ChatAutomation{}, err
+	}
+	// An administrator may pause someone else's automation, but must never
+	// change the prompt or destination of a run using that person's credentials.
+	actor, ok := ActorFromContext(ctx)
+	if !ok {
+		return database.ChatAutomation{}, ErrNoActor
+	}
+	if actor.ID != automation.OwnerID.String() {
+		return database.ChatAutomation{}, logNotAuthorizedError(ctx, q.log, NotAuthorizedError{
+			Err: xerrors.New("only the owner may edit chat automation settings"),
+		})
+	}
+	if err := q.authorizeContext(ctx, policy.ActionUpdate, automation); err != nil {
+		return database.ChatAutomation{}, err
+	}
+	if arg.ReplaceTarget {
+		if err := q.authorizeAutomationReferences(ctx, arg.TargetChatID, uuid.NullUUID{}, arg.NewChatModelConfigID, arg.ProjectID); err != nil {
+			return database.ChatAutomation{}, err
+		}
+	}
+	return q.db.UpdateChatAutomationSettings(ctx, arg)
+}
+
 func (q *querier) UpdateChatAutomationWebhookGrant(ctx context.Context, arg database.UpdateChatAutomationWebhookGrantParams) (int64, error) {
 	var updated int64
 	err := q.authorizeAutomationUpdate(ctx, arg.AutomationID, func() (err error) {
@@ -8946,6 +9048,10 @@ func (q *querier) UpdateMCPServerUserTokenFromRefresh(ctx context.Context, arg d
 }
 
 func (q *querier) UpdateMemberRoles(ctx context.Context, arg database.UpdateMemberRolesParams) (database.OrganizationMember, error) {
+	if err := checkRoleUpdateTarget(ctx, arg.UserID); err != nil {
+		return database.OrganizationMember{}, err
+	}
+
 	// Authorized fetch will check that the actor has read access to the org member since the org member is returned.
 	member, err := database.ExpectOne(q.OrganizationMembers(ctx, database.OrganizationMembersParams{
 		OrganizationID: arg.OrgID,
@@ -9659,6 +9765,10 @@ func (q *querier) UpdateUserQuietHoursSchedule(ctx context.Context, arg database
 // UpdateUserRoles updates the site roles of a user. The validation for this function include more than
 // just a basic RBAC check.
 func (q *querier) UpdateUserRoles(ctx context.Context, arg database.UpdateUserRolesParams) (database.User, error) {
+	if err := checkRoleUpdateTarget(ctx, arg.ID); err != nil {
+		return database.User{}, err
+	}
+
 	// We need to fetch the user being updated to identify the change in roles.
 	// This requires read access on the user in question, since the user is
 	// returned from this function.
@@ -10739,4 +10849,12 @@ func (q *querier) GetAuthorizedMCPServerConfigs(ctx context.Context, organizatio
 
 func (q *querier) GetAuthorizedOrganizationSkillMetadata(ctx context.Context, organizationID uuid.UUID, prepared rbac.PreparedAuthorized) ([]database.ListOrganizationSkillMetadataByOrganizationIDRow, error) {
 	return q.db.GetAuthorizedOrganizationSkillMetadata(ctx, organizationID, prepared)
+}
+
+func (q *querier) GetAuthorizedMCPServerProducerChatEventsAfter(ctx context.Context, arg database.GetMCPServerProducerChatEventsAfterParams, _ rbac.PreparedAuthorized) ([]database.GetMCPServerProducerChatEventsAfterRow, error) {
+	return q.GetMCPServerProducerChatEventsAfter(ctx, arg)
+}
+
+func (q *querier) GetAuthorizedMCPServerProducerWorkspaceEventsAfter(ctx context.Context, arg database.GetMCPServerProducerWorkspaceEventsAfterParams, _ rbac.PreparedAuthorized) ([]database.GetMCPServerProducerWorkspaceEventsAfterRow, error) {
+	return q.GetMCPServerProducerWorkspaceEventsAfter(ctx, arg)
 }

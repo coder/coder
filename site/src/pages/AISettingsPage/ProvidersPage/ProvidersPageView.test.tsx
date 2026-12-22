@@ -27,7 +27,7 @@ it("opens a cached provider while the list refreshes", async () => {
 		),
 	);
 
-	await user.click(screen.getByRole("button", { name: /OpenAI/ }));
+	await user.click(screen.getByRole("link", { name: /OpenAI/ }));
 	await waitFor(() =>
 		expect(router.state.location.pathname).toBe(
 			`/ai/settings/providers/${MockAIProviderOpenAI.name}`,

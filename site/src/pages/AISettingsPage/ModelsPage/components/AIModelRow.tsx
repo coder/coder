@@ -1,3 +1,4 @@
+import { useNavigate } from "react-router";
 import type { AIModel, Organization } from "#/api/typesGenerated";
 import { TableCell, TableRow } from "#/components/Table/Table";
 import { useClickableTableRow } from "#/hooks/useClickableTableRow";
@@ -15,7 +16,7 @@ type AIModelRowProps = {
 	model: AIModel;
 	/** Renders the Organization column when set. */
 	organization?: Organization;
-	onClick: () => void;
+	link: string;
 };
 
 /**
@@ -25,9 +26,12 @@ type AIModelRowProps = {
 export const AIModelRow: React.FC<AIModelRowProps> = ({
 	model,
 	organization,
-	onClick,
+	link,
 }) => {
-	const clickableProps = useClickableTableRow({ onClick });
+	const navigate = useNavigate();
+	const clickableProps = useClickableTableRow({
+		onClick: () => navigate(link),
+	});
 	const providerLabel = model.provider.display_name || model.provider.name;
 	const configurations = model.coder_agents_configurations;
 	// As in the member view: Default when one of the model's Coder Agents
@@ -53,6 +57,7 @@ export const AIModelRow: React.FC<AIModelRowProps> = ({
 					model.provider.deleted,
 					model.provider.enabled,
 				)}
+				link={link}
 			/>
 			<OrganizationCell organization={organization} />
 			<TableCell>

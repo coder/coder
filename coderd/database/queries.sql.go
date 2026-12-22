@@ -7298,6 +7298,7 @@ WHERE
         WHEN $2::uuid != '00000000-0000-0000-0000-000000000000'::uuid THEN owner_id = $2::uuid
         ELSE true
     END
+    AND ($3::boolean IS NULL OR enabled = $3::boolean)
     -- Authorize Filter clause will be injected below in GetAuthorizedChatAutomationsByOrganizationID
     -- @authorize_filter
 ORDER BY
@@ -7306,13 +7307,14 @@ ORDER BY
 `
 
 type GetChatAutomationsByOrganizationIDParams struct {
-	OrganizationID uuid.UUID `db:"organization_id" json:"organization_id"`
-	OwnerID        uuid.UUID `db:"owner_id" json:"owner_id"`
+	OrganizationID uuid.UUID    `db:"organization_id" json:"organization_id"`
+	OwnerID        uuid.UUID    `db:"owner_id" json:"owner_id"`
+	Enabled        sql.NullBool `db:"enabled" json:"enabled"`
 }
 
 // The all-zero owner_id means every owner.
 func (q *sqlQuerier) GetChatAutomationsByOrganizationID(ctx context.Context, arg GetChatAutomationsByOrganizationIDParams) ([]ChatAutomation, error) {
-	rows, err := q.db.QueryContext(ctx, getChatAutomationsByOrganizationID, arg.OrganizationID, arg.OwnerID)
+	rows, err := q.db.QueryContext(ctx, getChatAutomationsByOrganizationID, arg.OrganizationID, arg.OwnerID, arg.Enabled)
 	if err != nil {
 		return nil, err
 	}
@@ -7582,6 +7584,87 @@ func (q *sqlQuerier) UpdateChatAutomationLastRun(ctx context.Context, arg Update
 		return 0, err
 	}
 	return result.RowsAffected()
+}
+
+const updateChatAutomationSettings = `-- name: UpdateChatAutomationSettings :one
+UPDATE chat_automations
+SET
+    name = $1::text,
+    prompt = $2::text,
+    target_mode = CASE WHEN $3::boolean THEN $4::chat_automation_target_mode ELSE target_mode END,
+    target_chat_id = CASE WHEN $3::boolean THEN $5::uuid ELSE target_chat_id END,
+    new_chat_model_config_id = CASE WHEN $3::boolean THEN $6::uuid ELSE new_chat_model_config_id END,
+    project_id = CASE WHEN $3::boolean THEN $7::uuid ELSE project_id END,
+    schedule_cron = $8::text,
+    schedule_time_zone = $9::text,
+    schedule_next_run_at = CASE
+        WHEN schedule_cron IS DISTINCT FROM $8::text
+            OR schedule_time_zone IS DISTINCT FROM $9::text
+        THEN $10::timestamptz
+        ELSE schedule_next_run_at END,
+    updated_at = $11::timestamptz
+WHERE id = $12::uuid
+RETURNING id, organization_id, owner_id, name, created_by_chat_id, kind, enabled, prompt, target_mode, target_chat_id, new_chat_model_config_id, project_id, schedule_cron, schedule_time_zone, schedule_next_run_at, last_run_at, last_run_outcome, last_run_reason, last_run_chat_id, created_at, updated_at, last_run_unaccepted_count
+`
+
+type UpdateChatAutomationSettingsParams struct {
+	Name                 string                   `db:"name" json:"name"`
+	Prompt               string                   `db:"prompt" json:"prompt"`
+	ReplaceTarget        bool                     `db:"replace_target" json:"replace_target"`
+	TargetMode           ChatAutomationTargetMode `db:"target_mode" json:"target_mode"`
+	TargetChatID         uuid.NullUUID            `db:"target_chat_id" json:"target_chat_id"`
+	NewChatModelConfigID uuid.NullUUID            `db:"new_chat_model_config_id" json:"new_chat_model_config_id"`
+	ProjectID            uuid.NullUUID            `db:"project_id" json:"project_id"`
+	ScheduleCron         sql.NullString           `db:"schedule_cron" json:"schedule_cron"`
+	ScheduleTimeZone     sql.NullString           `db:"schedule_time_zone" json:"schedule_time_zone"`
+	ScheduleNextRunAt    sql.NullTime             `db:"schedule_next_run_at" json:"schedule_next_run_at"`
+	UpdatedAt            time.Time                `db:"updated_at" json:"updated_at"`
+	ID                   uuid.UUID                `db:"id" json:"id"`
+}
+
+// Replace the target as a unit. Editing unrelated fields must not restore a
+// deleted target or overwrite a next run advanced by the scheduler.
+func (q *sqlQuerier) UpdateChatAutomationSettings(ctx context.Context, arg UpdateChatAutomationSettingsParams) (ChatAutomation, error) {
+	row := q.db.QueryRowContext(ctx, updateChatAutomationSettings,
+		arg.Name,
+		arg.Prompt,
+		arg.ReplaceTarget,
+		arg.TargetMode,
+		arg.TargetChatID,
+		arg.NewChatModelConfigID,
+		arg.ProjectID,
+		arg.ScheduleCron,
+		arg.ScheduleTimeZone,
+		arg.ScheduleNextRunAt,
+		arg.UpdatedAt,
+		arg.ID,
+	)
+	var i ChatAutomation
+	err := row.Scan(
+		&i.ID,
+		&i.OrganizationID,
+		&i.OwnerID,
+		&i.Name,
+		&i.CreatedByChatID,
+		&i.Kind,
+		&i.Enabled,
+		&i.Prompt,
+		&i.TargetMode,
+		&i.TargetChatID,
+		&i.NewChatModelConfigID,
+		&i.ProjectID,
+		&i.ScheduleCron,
+		&i.ScheduleTimeZone,
+		&i.ScheduleNextRunAt,
+		&i.LastRunAt,
+		&i.LastRunOutcome,
+		&i.LastRunReason,
+		&i.LastRunChatID,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.LastRunUnacceptedCount,
+	)
+	return i, err
 }
 
 const claimDueChatAutomationWebhookRenewals = `-- name: ClaimDueChatAutomationWebhookRenewals :many
@@ -24130,6 +24213,384 @@ func (q *sqlQuerier) UpsertMCPServerUserToken(ctx context.Context, arg UpsertMCP
 	return i, err
 }
 
+const deleteOldMCPServerProducerEvents = `-- name: DeleteOldMCPServerProducerEvents :execrows
+DELETE FROM mcp_server_producer_events
+WHERE id IN (
+    SELECT id
+    FROM mcp_server_producer_events
+    WHERE created_at < $1::timestamptz
+    ORDER BY id
+    LIMIT $2::int
+)
+`
+
+type DeleteOldMCPServerProducerEventsParams struct {
+	BeforeTime time.Time `db:"before_time" json:"before_time"`
+	LimitCount int32     `db:"limit_count" json:"limit_count"`
+}
+
+// Deletes up to limit_count events created before before_time. Readers never
+// deliver an event older than one day, so older rows only serve the
+// truncated check and the repeat check of the insert.
+func (q *sqlQuerier) DeleteOldMCPServerProducerEvents(ctx context.Context, arg DeleteOldMCPServerProducerEventsParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteOldMCPServerProducerEvents, arg.BeforeTime, arg.LimitCount)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const getMCPServerProducerChatEventsAfter = `-- name: GetMCPServerProducerChatEventsAfter :many
+SELECT
+    e.id,
+    e.xid,
+    e.event_type,
+    e.resource_id,
+    e.data,
+    e.created_at
+FROM (
+    SELECT id, xid, event_type, resource_id, data, created_at
+    FROM mcp_server_producer_events
+    WHERE
+        event_type = $1
+        AND (xid, id) > ($2::bigint, $3::bigint)
+        AND xid < pg_snapshot_xmin(pg_current_snapshot())::text::bigint
+        AND created_at >= $4::timestamptz
+        AND ($5::uuid = '00000000-0000-0000-0000-000000000000'::uuid OR resource_id = $5::uuid)
+        AND data @> $6::jsonb
+) AS e
+JOIN chats_expanded ON chats_expanded.id = e.resource_id
+WHERE
+    true
+    -- Authorize Filter clause will be injected below in
+    -- GetAuthorizedMCPServerProducerChatEventsAfter.
+    -- @authorize_filter
+ORDER BY
+    e.xid, e.id
+LIMIT
+    $7::int
+`
+
+type GetMCPServerProducerChatEventsAfterParams struct {
+	EventType    string          `db:"event_type" json:"event_type"`
+	AfterXid     int64           `db:"after_xid" json:"after_xid"`
+	AfterID      int64           `db:"after_id" json:"after_id"`
+	CreatedAfter time.Time       `db:"created_after" json:"created_after"`
+	ResourceID   uuid.UUID       `db:"resource_id" json:"resource_id"`
+	DataMatch    json.RawMessage `db:"data_match" json:"data_match"`
+	LimitCount   int32           `db:"limit_count" json:"limit_count"`
+}
+
+type GetMCPServerProducerChatEventsAfterRow struct {
+	ID         int64           `db:"id" json:"id"`
+	Xid        int64           `db:"xid" json:"xid"`
+	EventType  string          `db:"event_type" json:"event_type"`
+	ResourceID uuid.UUID       `db:"resource_id" json:"resource_id"`
+	Data       json.RawMessage `db:"data" json:"data"`
+	CreatedAt  time.Time       `db:"created_at" json:"created_at"`
+}
+
+// GetMCPServerProducerWorkspaceEventsAfter for events about chats. dbauthz
+// injects the chat read filter, and a removed chat hides its events.
+func (q *sqlQuerier) GetMCPServerProducerChatEventsAfter(ctx context.Context, arg GetMCPServerProducerChatEventsAfterParams) ([]GetMCPServerProducerChatEventsAfterRow, error) {
+	rows, err := q.db.QueryContext(ctx, getMCPServerProducerChatEventsAfter,
+		arg.EventType,
+		arg.AfterXid,
+		arg.AfterID,
+		arg.CreatedAfter,
+		arg.ResourceID,
+		arg.DataMatch,
+		arg.LimitCount,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []GetMCPServerProducerChatEventsAfterRow
+	for rows.Next() {
+		var i GetMCPServerProducerChatEventsAfterRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Xid,
+			&i.EventType,
+			&i.ResourceID,
+			&i.Data,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const getMCPServerProducerEventsAfter = `-- name: GetMCPServerProducerEventsAfter :many
+SELECT
+    id, xid, event_type, organization_id, owner_id, resource_id, data, created_at
+FROM
+    mcp_server_producer_events
+WHERE
+    event_type = $1
+    AND (xid, id) > ($2::bigint, $3::bigint)
+    AND xid < pg_snapshot_xmin(pg_current_snapshot())::text::bigint
+    AND created_at >= $4::timestamptz
+ORDER BY
+    xid, id
+LIMIT
+    $5::int
+`
+
+type GetMCPServerProducerEventsAfterParams struct {
+	EventType    string    `db:"event_type" json:"event_type"`
+	AfterXid     int64     `db:"after_xid" json:"after_xid"`
+	AfterID      int64     `db:"after_id" json:"after_id"`
+	CreatedAfter time.Time `db:"created_after" json:"created_after"`
+	LimitCount   int32     `db:"limit_count" json:"limit_count"`
+}
+
+// Rows after the cursor whose writing transaction is older than every
+// transaction still in progress. A row of a transaction that is still open
+// waits for the next read instead of being skipped.
+func (q *sqlQuerier) GetMCPServerProducerEventsAfter(ctx context.Context, arg GetMCPServerProducerEventsAfterParams) ([]MCPServerProducerEvent, error) {
+	rows, err := q.db.QueryContext(ctx, getMCPServerProducerEventsAfter,
+		arg.EventType,
+		arg.AfterXid,
+		arg.AfterID,
+		arg.CreatedAfter,
+		arg.LimitCount,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []MCPServerProducerEvent
+	for rows.Next() {
+		var i MCPServerProducerEvent
+		if err := rows.Scan(
+			&i.ID,
+			&i.Xid,
+			&i.EventType,
+			&i.OrganizationID,
+			&i.OwnerID,
+			&i.ResourceID,
+			&i.Data,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const getMCPServerProducerEventsHead = `-- name: GetMCPServerProducerEventsHead :one
+SELECT
+    pg_snapshot_xmin(snapshot)::text::bigint AS xmin,
+    pg_snapshot_xmax(snapshot)::text::bigint AS xmax
+FROM
+    pg_current_snapshot() AS snapshot
+`
+
+type GetMCPServerProducerEventsHeadRow struct {
+	Xmin int64 `db:"xmin" json:"xmin"`
+	Xmax int64 `db:"xmax" json:"xmax"`
+}
+
+// xmin is the oldest transaction that may still commit. Every row with a
+// smaller xid is visible or will never exist, so (xmin, 0) is a cursor for
+// "now". xmax is the next xid to be assigned. A cursor past xmax comes from
+// another cluster, for example before a restore from a dump.
+func (q *sqlQuerier) GetMCPServerProducerEventsHead(ctx context.Context) (GetMCPServerProducerEventsHeadRow, error) {
+	row := q.db.QueryRowContext(ctx, getMCPServerProducerEventsHead)
+	var i GetMCPServerProducerEventsHeadRow
+	err := row.Scan(&i.Xmin, &i.Xmax)
+	return i, err
+}
+
+const getMCPServerProducerEventsPendingAge = `-- name: GetMCPServerProducerEventsPendingAge :one
+SELECT
+    COALESCE(EXTRACT(EPOCH FROM (now() - MIN(created_at))), 0)::float8 AS pending_age_seconds
+FROM
+    mcp_server_producer_events
+WHERE
+    event_type = $1
+    AND xid >= pg_snapshot_xmin(pg_current_snapshot())::text::bigint
+`
+
+// The age in seconds of the oldest committed event of a type that readers
+// cannot see yet, because a transaction older than its own is still open.
+// 0 when no event waits. A value that grows means a long transaction
+// holds back delivery.
+func (q *sqlQuerier) GetMCPServerProducerEventsPendingAge(ctx context.Context, eventType string) (float64, error) {
+	row := q.db.QueryRowContext(ctx, getMCPServerProducerEventsPendingAge, eventType)
+	var pending_age_seconds float64
+	err := row.Scan(&pending_age_seconds)
+	return pending_age_seconds, err
+}
+
+const getMCPServerProducerWorkspaceEventsAfter = `-- name: GetMCPServerProducerWorkspaceEventsAfter :many
+SELECT
+    e.id,
+    e.xid,
+    e.event_type,
+    e.resource_id,
+    e.data,
+    e.created_at
+FROM (
+    SELECT id, xid, event_type, resource_id, data, created_at
+    FROM mcp_server_producer_events
+    WHERE
+        event_type = $1
+        AND (xid, id) > ($2::bigint, $3::bigint)
+        AND xid < pg_snapshot_xmin(pg_current_snapshot())::text::bigint
+        AND created_at >= $4::timestamptz
+        AND ($5::uuid = '00000000-0000-0000-0000-000000000000'::uuid OR resource_id = $5::uuid)
+        AND data @> $6::jsonb
+) AS e
+JOIN workspaces_expanded AS workspaces ON workspaces.id = e.resource_id
+WHERE
+    true
+    -- Authorize Filter clause will be injected below in
+    -- GetAuthorizedMCPServerProducerWorkspaceEventsAfter.
+    -- @authorize_filter
+ORDER BY
+    e.xid, e.id
+LIMIT
+    $7::int
+`
+
+type GetMCPServerProducerWorkspaceEventsAfterParams struct {
+	EventType    string          `db:"event_type" json:"event_type"`
+	AfterXid     int64           `db:"after_xid" json:"after_xid"`
+	AfterID      int64           `db:"after_id" json:"after_id"`
+	CreatedAfter time.Time       `db:"created_after" json:"created_after"`
+	ResourceID   uuid.UUID       `db:"resource_id" json:"resource_id"`
+	DataMatch    json.RawMessage `db:"data_match" json:"data_match"`
+	LimitCount   int32           `db:"limit_count" json:"limit_count"`
+}
+
+type GetMCPServerProducerWorkspaceEventsAfterRow struct {
+	ID         int64           `db:"id" json:"id"`
+	Xid        int64           `db:"xid" json:"xid"`
+	EventType  string          `db:"event_type" json:"event_type"`
+	ResourceID uuid.UUID       `db:"resource_id" json:"resource_id"`
+	Data       json.RawMessage `db:"data" json:"data"`
+	CreatedAt  time.Time       `db:"created_at" json:"created_at"`
+}
+
+// The rows of GetMCPServerProducerEventsAfter whose workspace the caller can
+// read, after the optional filters: resource_id (the nil UUID matches every
+// workspace) and data_match, a JSON object that the payload must contain.
+// dbauthz injects the workspace read filter. A deleted workspace is still
+// readable, so the build that deleted it is still delivered. The subquery
+// leaves out the outbox owner_id and organization_id columns, because the
+// injected filter names owner_id without a table.
+func (q *sqlQuerier) GetMCPServerProducerWorkspaceEventsAfter(ctx context.Context, arg GetMCPServerProducerWorkspaceEventsAfterParams) ([]GetMCPServerProducerWorkspaceEventsAfterRow, error) {
+	rows, err := q.db.QueryContext(ctx, getMCPServerProducerWorkspaceEventsAfter,
+		arg.EventType,
+		arg.AfterXid,
+		arg.AfterID,
+		arg.CreatedAfter,
+		arg.ResourceID,
+		arg.DataMatch,
+		arg.LimitCount,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []GetMCPServerProducerWorkspaceEventsAfterRow
+	for rows.Next() {
+		var i GetMCPServerProducerWorkspaceEventsAfterRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Xid,
+			&i.EventType,
+			&i.ResourceID,
+			&i.Data,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const insertMCPServerProducerEvent = `-- name: InsertMCPServerProducerEvent :exec
+INSERT INTO mcp_server_producer_events (
+    event_type,
+    organization_id,
+    owner_id,
+    resource_id,
+    data
+)
+SELECT
+    $1,
+    $2,
+    $3,
+    $4,
+    $5
+WHERE NOT (
+    $6::boolean
+    AND EXISTS (
+        SELECT 1 FROM (
+            SELECT latest.data
+            FROM mcp_server_producer_events AS latest
+            WHERE latest.event_type = $1
+                AND latest.resource_id = $4
+            ORDER BY latest.xid DESC, latest.id DESC
+            LIMIT 1
+        ) AS latest
+        WHERE latest.data = $5::jsonb
+    )
+)
+`
+
+type InsertMCPServerProducerEventParams struct {
+	EventType      string          `db:"event_type" json:"event_type"`
+	OrganizationID uuid.UUID       `db:"organization_id" json:"organization_id"`
+	OwnerID        uuid.UUID       `db:"owner_id" json:"owner_id"`
+	ResourceID     uuid.UUID       `db:"resource_id" json:"resource_id"`
+	Data           json.RawMessage `db:"data" json:"data"`
+	SkipRepeat     bool            `db:"skip_repeat" json:"skip_repeat"`
+}
+
+// Writes one event. With skip_repeat, the row is not written when the latest
+// event of the same type for the same resource has the same data, so a status
+// that is set again does not produce a second event. Latest is in the order
+// that readers deliver, (xid, id), so the check compares with the event that
+// a reader saw last.
+func (q *sqlQuerier) InsertMCPServerProducerEvent(ctx context.Context, arg InsertMCPServerProducerEventParams) error {
+	_, err := q.db.ExecContext(ctx, insertMCPServerProducerEvent,
+		arg.EventType,
+		arg.OrganizationID,
+		arg.OwnerID,
+		arg.ResourceID,
+		arg.Data,
+		arg.SkipRepeat,
+	)
+	return err
+}
+
 const acquireNotificationMessages = `-- name: AcquireNotificationMessages :many
 WITH acquired AS (
     UPDATE
@@ -39774,13 +40235,14 @@ func (q *sqlQuerier) InsertWorkspaceAgentDevcontainers(ctx context.Context, arg 
 	return items, nil
 }
 
-const deleteWorkspaceAgentPortShare = `-- name: DeleteWorkspaceAgentPortShare :exec
+const deleteWorkspaceAgentPortShare = `-- name: DeleteWorkspaceAgentPortShare :one
 DELETE FROM
 	workspace_agent_port_share
 WHERE
 	workspace_id = $1
 	AND agent_name = $2
 	AND port = $3
+RETURNING workspace_id, agent_name, port, share_level, protocol
 `
 
 type DeleteWorkspaceAgentPortShareParams struct {
@@ -39789,9 +40251,18 @@ type DeleteWorkspaceAgentPortShareParams struct {
 	Port        int32     `db:"port" json:"port"`
 }
 
-func (q *sqlQuerier) DeleteWorkspaceAgentPortShare(ctx context.Context, arg DeleteWorkspaceAgentPortShareParams) error {
-	_, err := q.db.ExecContext(ctx, deleteWorkspaceAgentPortShare, arg.WorkspaceID, arg.AgentName, arg.Port)
-	return err
+// Returns sql.ErrNoRows when no share matches.
+func (q *sqlQuerier) DeleteWorkspaceAgentPortShare(ctx context.Context, arg DeleteWorkspaceAgentPortShareParams) (WorkspaceAgentPortShare, error) {
+	row := q.db.QueryRowContext(ctx, deleteWorkspaceAgentPortShare, arg.WorkspaceID, arg.AgentName, arg.Port)
+	var i WorkspaceAgentPortShare
+	err := row.Scan(
+		&i.WorkspaceID,
+		&i.AgentName,
+		&i.Port,
+		&i.ShareLevel,
+		&i.Protocol,
+	)
+	return i, err
 }
 
 const deleteWorkspaceAgentPortSharesByTemplate = `-- name: DeleteWorkspaceAgentPortSharesByTemplate :exec

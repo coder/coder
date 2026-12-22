@@ -973,6 +973,18 @@ const docTemplate = `{
                         "description": "Owner: me, a user ID or a username",
                         "name": "owner",
                         "in": "query"
+                    },
+                    {
+                        "type": "boolean",
+                        "description": "Filter by enabled state",
+                        "name": "enabled",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Search names, prompts, owners and events",
+                        "name": "q",
+                        "in": "query"
                     }
                 ],
                 "responses": {
@@ -3950,23 +3962,23 @@ const docTemplate = `{
         },
         "/api/v2/applications/auth-redirect": {
             "get": {
-                "description": "Redirects to ` + "`" + `redirect_uri` + "`" + ` with an encrypted API key added to the query, which lets a subdomain workspace app sign you in.\nThe key can only connect to workspace apps, and it expires when your session does or after the default session duration, whichever comes first.\nRedirects you to the login page when you aren't signed in.",
+                "description": "Signs workspace apps in to your account with a new API key, then sends you on to ` + "`" + `redirect_uri` + "`" + `.\nFor subdomain apps, it redirects to a sign-in host under the same wildcard app hostname, which sets the app session cookie and then redirects to ` + "`" + `redirect_uri` + "`" + `. For path apps on a workspace proxy, it redirects to the proxy access URL with the path and query of ` + "`" + `redirect_uri` + "`" + ` and the encrypted API key added to the query.\nThe key can only connect to workspace apps, and it expires when your session does or after the default session duration, whichever comes first.\nRedirects you to the login page when you aren't signed in.",
                 "tags": [
                     "Applications"
                 ],
-                "summary": "Redirect to URI with encrypted API key",
-                "operationId": "redirect-to-uri-with-encrypted-api-key",
+                "summary": "Sign in to workspace apps",
+                "operationId": "sign-in-to-workspace-apps",
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "URL to redirect to. The route returns ` + "`" + `400` + "`" + ` without it, and the URL must be the primary wildcard app hostname, a workspace proxy access URL, or a workspace proxy wildcard app hostname.",
+                        "description": "URL to redirect to. The route returns ` + "`" + `400` + "`" + ` without it, and the URL must be the primary wildcard app hostname, a workspace proxy access URL, or a workspace proxy wildcard app hostname, and must not be a reserved hostname such as ` + "`" + `coder-signin` + "`" + `.",
                         "name": "redirect_uri",
                         "in": "query"
                     }
                 ],
                 "responses": {
-                    "307": {
-                        "description": "Temporary Redirect"
+                    "303": {
+                        "description": "See Other"
                     }
                 },
                 "security": [
@@ -18855,7 +18867,7 @@ const docTemplate = `{
         },
         "/api/v2/workspacebuilds/{workspacebuild}/state": {
             "get": {
-                "description": "Returns the provisioner state that the build saved, as raw JSON.\nRequires permission to update the workspace's template.",
+                "description": "Returns the provisioner state that the build saved, as raw JSON.\nRequires permission to update the workspace's template and to connect to the workspace.",
                 "produces": [
                     "application/json"
                 ],
@@ -23399,6 +23411,7 @@ const docTemplate = `{
                 "delete",
                 "start",
                 "stop",
+                "cancel",
                 "login",
                 "logout",
                 "register",
@@ -23414,6 +23427,7 @@ const docTemplate = `{
                 "AuditActionDelete",
                 "AuditActionStart",
                 "AuditActionStop",
+                "AuditActionCancel",
                 "AuditActionLogin",
                 "AuditActionLogout",
                 "AuditActionRegister",
@@ -28381,10 +28395,16 @@ const docTemplate = `{
                 "allow_all_cors": {
                     "type": "boolean"
                 },
+                "allow_cross_origin_app_requests": {
+                    "type": "boolean"
+                },
                 "allow_path_app_sharing": {
                     "type": "boolean"
                 },
                 "allow_path_app_site_owner_access": {
+                    "type": "boolean"
+                },
+                "allow_template_admin_state_pull": {
                     "type": "boolean"
                 }
             }
@@ -28987,7 +29007,8 @@ const docTemplate = `{
                 "chat-acp-subagents",
                 "chat-automations",
                 "agent-plugins",
-                "open-preview"
+                "open-preview",
+                "mcp-server-producer-events"
             ],
             "x-enum-comments": {
                 "ExperimentAIGatewayReverseProxy": "Uses stateless reverse proxy routing when MCP injection is not configured.",
@@ -29003,6 +29024,7 @@ const docTemplate = `{
                 "ExperimentEnableAIWorkspaceDebug": "Enables debugging failed workspace builds with Coder Agents.",
                 "ExperimentExample": "This isn't used for anything.",
                 "ExperimentMCPServerHTTP": "Enables the MCP HTTP server functionality.",
+                "ExperimentMCPServerProducerEvents": "Enables MCP Events produced by the Coder MCP server.",
                 "ExperimentNoNATSPubsub": "Disables the embedded NATS pubsub, falling back to PostgreSQL pubsub.",
                 "ExperimentNotifications": "Sends notifications via SMTP and webhooks following certain events.",
                 "ExperimentOpenPreview": "Enables workspace previews in Coder Agents.",
@@ -29029,7 +29051,8 @@ const docTemplate = `{
                 "Enables workspace-local ACP subagent tools in root chats.",
                 "Enables webhook and scheduled automations that deliver prompts to agent chats.",
                 "Enables skills and MCP servers from Agent Plugins (agent-plugins.org) in workspaces.",
-                "Enables workspace previews in Coder Agents."
+                "Enables workspace previews in Coder Agents.",
+                "Enables MCP Events produced by the Coder MCP server."
             ],
             "x-enum-varnames": [
                 "ExperimentExample",
@@ -29050,7 +29073,8 @@ const docTemplate = `{
                 "ExperimentChatACPSubagents",
                 "ExperimentChatAutomations",
                 "ExperimentAgentPlugins",
-                "ExperimentOpenPreview"
+                "ExperimentOpenPreview",
+                "ExperimentMCPServerProducerEvents"
             ]
         },
         "codersdk.ExperimentRule": {
@@ -33735,6 +33759,7 @@ const docTemplate = `{
                 "idp_sync_settings_organization",
                 "idp_sync_settings_group",
                 "idp_sync_settings_role",
+                "workspace_agent_port_share",
                 "workspace_agent",
                 "workspace_app",
                 "task",
@@ -33788,6 +33813,7 @@ const docTemplate = `{
                 "ResourceTypeIdpSyncSettingsOrganization",
                 "ResourceTypeIdpSyncSettingsGroup",
                 "ResourceTypeIdpSyncSettingsRole",
+                "ResourceTypeWorkspaceAgentPortShare",
                 "ResourceTypeWorkspaceAgent",
                 "ResourceTypeWorkspaceApp",
                 "ResourceTypeTask",
@@ -35705,6 +35731,41 @@ const docTemplate = `{
             "properties": {
                 "enabled": {
                     "type": "boolean"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "new_chat_model_config_id": {
+                    "type": "string",
+                    "format": "uuid"
+                },
+                "project_id": {
+                    "type": "string",
+                    "format": "uuid"
+                },
+                "prompt": {
+                    "type": "string"
+                },
+                "schedule_cron": {
+                    "type": "string"
+                },
+                "schedule_time_zone": {
+                    "type": "string"
+                },
+                "target_chat_id": {
+                    "type": "string",
+                    "format": "uuid"
+                },
+                "target_mode": {
+                    "enum": [
+                        "existing_chat",
+                        "new_chat"
+                    ],
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/codersdk.ChatAutomationTargetMode"
+                        }
+                    ]
                 }
             }
         },

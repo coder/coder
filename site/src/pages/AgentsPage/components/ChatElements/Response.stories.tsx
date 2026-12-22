@@ -179,6 +179,7 @@ const longLineCodeBlockMarkdown = [
 export const LongLineFencedBlock: Story = {
 	args: {
 		children: longLineCodeBlockMarkdown,
+		className: "max-w-3xl",
 	},
 	play: async ({ canvasElement }) => {
 		// The fenced block renders asynchronously inside the FileViewer

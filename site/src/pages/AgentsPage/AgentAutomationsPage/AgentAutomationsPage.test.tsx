@@ -31,6 +31,7 @@ import {
 	MockChatAutomation,
 	MockEventChatAutomation,
 	MockNewChatAutomation,
+	MockSecondOrganizationAutomation,
 } from "#/testHelpers/chatEntities";
 import {
 	MockAppearanceConfig,
@@ -38,23 +39,24 @@ import {
 	MockDefaultOrganization,
 	MockEntitlements,
 	MockOrganization2,
+	MockUserOwner,
 } from "#/testHelpers/entities";
 import { createTestQueryClient } from "#/testHelpers/renderHelpers";
 import { server } from "#/testHelpers/server";
 import themes, { DEFAULT_THEME } from "#/theme";
 import AgentAutomationsPage from "./AgentAutomationsPage";
 
+vi.mock("#/hooks/useAuthenticated", () => ({
+	useAuthenticated: () => ({ user: MockUserOwner, permissions: {} }),
+}));
+
 vi.mock("../components/AgentPageHeader", () => ({
 	AgentPageHeader: () => null,
 }));
 
 const organizations = [MockDefaultOrganization, MockOrganization2];
-const mockSecondAutomation: ChatAutomation = {
-	...MockNewChatAutomation,
-	organization_id: MockOrganization2.id,
-};
 const mockRunnableSecondAutomation: ChatAutomation = {
-	...mockSecondAutomation,
+	...MockSecondOrganizationAutomation,
 	enabled: true,
 };
 const mockDisabledEventAutomation: ChatAutomation = {
@@ -69,9 +71,11 @@ const renderPage = (
 	permissionOverrides: AuthorizationResponse = {},
 	{
 		queryClient = createTestQueryClient(),
+		initialFilter = "",
 		authorize,
 	}: {
 		queryClient?: QueryClient;
+		initialFilter?: string;
 		authorize?: (
 			checks: AuthorizationRequest["checks"],
 		) => Response | Promise<Response>;
@@ -108,7 +112,14 @@ const renderPage = (
 			{ path: "/agents/:chatId", element: <div /> },
 			{ path: "/agents", element: <div /> },
 		],
-		{ initialEntries: ["/agents/automations"] },
+		{
+			initialEntries: [
+				{
+					pathname: "/agents/automations",
+					search: new URLSearchParams({ filter: initialFilter }).toString(),
+				},
+			],
+		},
 	);
 	render(
 		<QueryClientProvider client={queryClient}>
@@ -160,7 +171,7 @@ it("fetches both organizations, cancels safely, then deletes in the right organi
 			fetched.push(orgId);
 			if (orgId === MockOrganization2.id) {
 				return HttpResponse.json(
-					deleted.length === 0 ? [mockSecondAutomation] : [],
+					deleted.length === 0 ? [MockSecondOrganizationAutomation] : [],
 				);
 			}
 			return HttpResponse.json([MockChatAutomation]);
@@ -179,21 +190,21 @@ it("fetches both organizations, cancels safely, then deletes in the right organi
 	await waitFor(() =>
 		expect(
 			queryClient.getQueryData(chatAutomationsKey(MockOrganization2.id)),
-		).toEqual([mockSecondAutomation]),
+		).toEqual([MockSecondOrganizationAutomation]),
 	);
 	const detailKey = chatAutomationKey(
 		MockOrganization2.id,
-		mockSecondAutomation.id,
+		MockSecondOrganizationAutomation.id,
 	);
 	queryClient.setQueryDefaults(detailKey, { gcTime: Number.POSITIVE_INFINITY });
-	queryClient.setQueryData(detailKey, mockSecondAutomation);
-	await openDelete(user, mockSecondAutomation);
+	queryClient.setQueryData(detailKey, MockSecondOrganizationAutomation);
+	await openDelete(user, MockSecondOrganizationAutomation);
 	await user.click(screen.getByRole("button", { name: "Cancel" }));
 	expect(deleted).toEqual([]);
 	await waitFor(() =>
 		expect(
 			screen.getByRole("button", {
-				name: `More actions for ${mockSecondAutomation.name}`,
+				name: `More actions for ${MockSecondOrganizationAutomation.name}`,
 			}),
 		).toHaveFocus(),
 	);
@@ -203,12 +214,12 @@ it("fetches both organizations, cancels safely, then deletes in the right organi
 		await screen.findByRole("textbox", {
 			name: "Name of the automation to delete",
 		}),
-		mockSecondAutomation.name,
+		MockSecondOrganizationAutomation.name,
 	);
 	await user.click(screen.getByRole("button", { name: "Delete" }));
 	await waitFor(() =>
 		expect(deleted).toEqual([
-			`${MockOrganization2.id}/${mockSecondAutomation.id}`,
+			`${MockOrganization2.id}/${MockSecondOrganizationAutomation.id}`,
 		]),
 	);
 	await waitFor(() =>
@@ -257,6 +268,87 @@ it("keeps the failed deletion actionable and reports the server error", async ()
 	await waitFor(() => expect(deleted).toHaveLength(2));
 });
 
+it("requests only selected organizations and sends the active filters to the server", async () => {
+	const user = userEvent.setup();
+	const requests: { organizationId: string; params: Record<string, string> }[] =
+		[];
+	server.use(
+		http.get(endpoint, ({ params, request }) => {
+			requests.push({
+				organizationId: String(params.organizationId),
+				params: Object.fromEntries(new URL(request.url).searchParams),
+			});
+			return HttpResponse.json(
+				params.organizationId === MockOrganization2.id
+					? [MockSecondOrganizationAutomation]
+					: [],
+			);
+		}),
+	);
+	const owner = MockSecondOrganizationAutomation.owner.username;
+	const { queryClient } = renderPage(
+		true,
+		{},
+		{
+			initialFilter: `organization:${MockOrganization2.name} owner:${owner} status:disabled release`,
+		},
+	);
+	await screen.findByRole("button", {
+		name: `More actions for ${MockSecondOrganizationAutomation.name}`,
+	});
+	const params = { owner, enabled: "false", q: "release" };
+	expect(requests).toEqual([{ organizationId: MockOrganization2.id, params }]);
+	await user.click(screen.getByRole("button", { name: "Filters" }));
+	await user.click(await screen.findByRole("option", { name: "Organization" }));
+	const choice = await screen.findByRole("button", {
+		name: MockDefaultOrganization.display_name,
+	});
+	act(() => choice.focus());
+	await user.keyboard("{Enter}");
+	await waitFor(() =>
+		expect(requests).toContainEqual({
+			organizationId: MockDefaultOrganization.id,
+			params,
+		}),
+	);
+	await user.keyboard("{Escape}");
+	await act(() =>
+		queryClient.invalidateQueries({
+			queryKey: chatAutomationsKey(MockOrganization2.id),
+		}),
+	);
+	expect(
+		requests.filter(
+			({ organizationId }) => organizationId === MockOrganization2.id,
+		),
+	).toHaveLength(2);
+});
+
+it("sends a multi-word prompt search intact when an organization is selected", async () => {
+	const user = userEvent.setup();
+	const search = "Draft release notes";
+	const searches: Array<string | null> = [];
+	server.use(
+		http.get(endpoint, ({ request }) => {
+			searches.push(new URL(request.url).searchParams.get("q"));
+			return HttpResponse.json([MockNewChatAutomation]);
+		}),
+	);
+	renderPage(
+		true,
+		{},
+		{ initialFilter: `organization:${MockDefaultOrganization.name}` },
+	);
+	await screen.findByRole("button", {
+		name: `More actions for ${MockNewChatAutomation.name}`,
+	});
+	await user.type(
+		screen.getByRole("combobox", { name: /Search and filter automations/ }),
+		`${search}{Enter}`,
+	);
+	await waitFor(() => expect(searches).toEqual([null, search]));
+});
+
 it("retries only the failed organization while keeping the filter and usable rows", async () => {
 	const user = userEvent.setup();
 	const requests: string[] = [];
@@ -271,20 +363,14 @@ it("retries only the failed organization while keeping the filter and usable row
 				return HttpResponse.json({ message: "Unavailable" }, { status: 503 });
 			}
 			return HttpResponse.json(
-				id === MockOrganization2.id
-					? [mockSecondAutomation]
-					: [MockChatAutomation],
+				id === MockOrganization2.id ? [] : [MockChatAutomation],
 			);
 		}),
 	);
-	const { queryClient } = renderPage();
+	const { queryClient } = renderPage(true, {}, { initialFilter: "Daily PR" });
 	await screen.findByRole("button", {
 		name: `Retry loading automations for ${MockOrganization2.display_name}`,
 	});
-	await user.type(
-		screen.getByRole("combobox", { name: /Search and filter automations/ }),
-		"Daily PR",
-	);
 	await user.click(
 		screen.getByRole("button", {
 			name: `More actions for ${MockChatAutomation.name}`,
@@ -308,8 +394,10 @@ it("retries only the failed organization while keeping the filter and usable row
 	).toHaveFocus();
 	await waitFor(() =>
 		expect(
-			queryClient.getQueryData(chatAutomationsKey(MockOrganization2.id)),
-		).toEqual([mockSecondAutomation]),
+			queryClient.getQueryData(
+				chatAutomationsKey(MockOrganization2.id, { q: "Daily PR" }),
+			),
+		).toEqual([]),
 	);
 	expect(
 		requests.filter((id) => id === MockDefaultOrganization.id),
@@ -436,35 +524,40 @@ it.each([
 				checked.some(
 					(checks) =>
 						chatAutomationPermissionKey(MockChatAutomation, "run") in checks &&
-						chatAutomationPermissionKey(mockSecondAutomation, "run") in checks,
+						chatAutomationPermissionKey(
+							MockSecondOrganizationAutomation,
+							"run",
+						) in checks,
 				),
 			).toBe(true),
 		);
 		const batchedChecks = checked.find(
 			(checks) =>
 				chatAutomationPermissionKey(MockChatAutomation, "run") in checks &&
-				chatAutomationPermissionKey(mockSecondAutomation, "run") in checks,
+				chatAutomationPermissionKey(MockSecondOrganizationAutomation, "run") in
+					checks,
 		);
 		expect(batchedChecks).toEqual(
 			Object.fromEntries(
-				[MockChatAutomation, mockSecondAutomation].flatMap((automation) =>
-					(["run", "update", "delete"] as const).map((action) => [
-						chatAutomationPermissionKey(automation, action),
-						{
-							action,
-							object: {
-								resource_type: "chat_automation",
-								owner_id: automation.owner_id,
-								organization_id: automation.organization_id,
+				[MockChatAutomation, MockSecondOrganizationAutomation].flatMap(
+					(automation) =>
+						(["run", "update", "delete"] as const).map((action) => [
+							chatAutomationPermissionKey(automation, action),
+							{
+								action,
+								object: {
+									resource_type: "chat_automation",
+									owner_id: automation.owner_id,
+									organization_id: automation.organization_id,
+								},
 							},
-						},
-					]),
+						]),
 				),
 			),
 		);
 		await user.click(
 			await screen.findByRole("button", {
-				name: `More actions for ${mockSecondAutomation.name}`,
+				name: `More actions for ${MockSecondOrganizationAutomation.name}`,
 			}),
 		);
 		await user.click(screen.getByRole("menuitem", { name: "Run now" }));
@@ -472,7 +565,7 @@ it.each([
 			expect(posts).toEqual([
 				{
 					organizationId: MockOrganization2.id,
-					automationId: mockSecondAutomation.id,
+					automationId: MockSecondOrganizationAutomation.id,
 					body: "",
 				},
 			]),
@@ -631,6 +724,14 @@ it("keeps cached state until PATCH succeeds, then uses its response before the r
 	);
 	const { queryClient, checked } = renderPage();
 	const key = chatAutomationsKey(MockDefaultOrganization.id);
+	const enabledKey = chatAutomationsKey(MockDefaultOrganization.id, {
+		enabled: true,
+		q: "review",
+	});
+	queryClient.setQueryDefaults(enabledKey, {
+		gcTime: Number.POSITIVE_INFINITY,
+	});
+	queryClient.setQueryData(enabledKey, [MockChatAutomation]);
 	try {
 		await waitFor(() =>
 			expect(queryClient.getQueryData(key)).toEqual([MockChatAutomation]),
@@ -651,6 +752,7 @@ it("keeps cached state until PATCH succeeds, then uses its response before the r
 			expect(success).toHaveBeenCalledWith("Automation disabled."),
 		);
 		expect(queryClient.getQueryData(key)).toEqual([mockUpdatedAutomation]);
+		expect(queryClient.getQueryData(enabledKey)).toEqual([]);
 	} finally {
 		finishPatch();
 		finishRefresh();
@@ -678,6 +780,8 @@ it("keeps actions usable without rechecking permissions when same-scope automati
 			`${endpoint}/:automationId`,
 			async ({ params, request }) => {
 				const { enabled } = await request.json();
+				if (enabled === undefined)
+					return new HttpResponse(null, { status: 400 });
 				patches.push(params.automationId);
 				automations = automations.map((item) =>
 					item.id === params.automationId ? { ...item, enabled } : item,
@@ -755,6 +859,8 @@ it("keeps checked rows actionable while new owner and organization permissions l
 			`${endpoint}/:automationId`,
 			async ({ params, request }) => {
 				const { enabled } = await request.json();
+				if (enabled === undefined)
+					return new HttpResponse(null, { status: 400 });
 				patches.push(params.automationId);
 				automations = automations.map((item) =>
 					item.id === params.automationId ? { ...item, enabled } : item,
@@ -848,7 +954,7 @@ it("keeps filtered rows usable through pending, failed, and retried permissions"
 		http.get(endpoint, ({ params }) =>
 			HttpResponse.json(
 				params.organizationId === MockDefaultOrganization.id
-					? [MockChatAutomation, MockNewChatAutomation]
+					? [MockChatAutomation]
 					: [],
 			),
 		),
@@ -865,6 +971,7 @@ it("keeps filtered rows usable through pending, failed, and retried permissions"
 		true,
 		{},
 		{
+			initialFilter: "Daily PR",
 			authorize: async (checks) => {
 				attempts++;
 				if (attempts === 1) {
@@ -882,15 +989,11 @@ it("keeps filtered rows usable through pending, failed, and retried permissions"
 	);
 	try {
 		await waitFor(() => expect(checked).toHaveLength(1));
-		await user.type(
-			screen.getByRole("combobox", { name: /Search and filter automations/ }),
-			"Daily PR{Enter}",
-		);
 		const trigger = screen.getByRole("button", { name: /More actions for/ });
 		await user.click(trigger);
 		await user.click(screen.getByRole("menuitem", { name: "Run now" }));
 		expect(runs).toEqual([]);
-		await user.keyboard("{Escape}");
+		await user.keyboard("{Escape}{Escape}");
 		await act(async () => {
 			resolveFirstCheck();
 		});
@@ -901,7 +1004,7 @@ it("keeps filtered rows usable through pending, failed, and retried permissions"
 		await user.click(trigger);
 		await user.click(screen.getByRole("menuitem", { name: "Run now" }));
 		expect(runs).toEqual([]);
-		await user.keyboard("{Escape}");
+		await user.keyboard("{Escape}{Escape}");
 		act(() => retry.focus());
 		await user.keyboard("{Enter}");
 		expect(screen.getByRole("region", { name: "Automations" })).toHaveFocus();
@@ -967,22 +1070,63 @@ it("does not run disabled schedules or MCP events and denies unauthorized action
 			),
 		).toBe(true),
 	);
-	for (const automation of [
-		MockUnauthorizedAutomation,
-		MockNewChatAutomation,
-		MockEventChatAutomation,
+	for (const { automation, reason } of [
+		{
+			automation: MockUnauthorizedAutomation,
+			reason: "Only the owner can run this automation.",
+		},
+		{
+			automation: MockNewChatAutomation,
+			reason: "Enable this automation first.",
+		},
+		{
+			automation: MockEventChatAutomation,
+			reason: "Event automations run when an event arrives.",
+		},
 	]) {
-		await user.click(
-			screen.getByRole("button", {
-				name: `More actions for ${automation.name}`,
-			}),
+		act(() =>
+			screen
+				.getByRole("button", {
+					name: `More actions for ${automation.name}`,
+				})
+				.focus(),
 		);
-		await user.click(screen.getByRole("menuitem", { name: /^Run now/ }));
-		await user.keyboard("{Enter}");
+		await user.keyboard("{ArrowDown}");
+		await waitFor(() =>
+			expect(
+				screen.getByRole("menuitem", {
+					name: "Run now",
+					description: reason,
+				}),
+			).toHaveFocus(),
+		);
+		await user.keyboard("{Enter} ");
+		const run = screen.getByRole("menuitem", { name: "Run now" });
+		await user.click(run);
+		await user.pointer({ keys: "[TouchA]", target: run });
+		await waitFor(() =>
+			expect(
+				screen.getByRole("menuitem", {
+					name: "Run now",
+					description: reason,
+				}),
+			).toHaveFocus(),
+		);
 		if (automation === MockUnauthorizedAutomation) {
+			await user.keyboard("{End}");
+			await waitFor(() =>
+				expect(
+					screen.getByRole("menuitem", {
+						name: "Delete…",
+						description:
+							"You do not have permission to delete this automation.",
+					}),
+				).toHaveFocus(),
+			);
+			await user.keyboard("{Enter} ");
 			await user.click(screen.getByRole("menuitem", { name: "Delete…" }));
 		}
-		await user.keyboard("{Escape}");
+		await user.keyboard("{Escape}{Escape}");
 	}
 	await user.click(getEnabledSwitch(MockUnauthorizedAutomation));
 	expect(writes).toEqual([]);
@@ -1156,9 +1300,13 @@ it.each([
 		const mockUpdatedAutomation = { ...MockChatAutomation, enabled: false };
 		let current: ChatAutomation = MockChatAutomation;
 		server.use(
-			http.get(endpoint, ({ params }) =>
+			http.get(endpoint, ({ params, request }) =>
 				HttpResponse.json(
-					params.organizationId === MockDefaultOrganization.id ? [current] : [],
+					params.organizationId === MockDefaultOrganization.id &&
+						(!new URL(request.url).searchParams.has("enabled") ||
+							current.enabled)
+						? [current]
+						: [],
 				),
 			),
 			http.patch(`${endpoint}/:automationId`, () => {
@@ -1166,7 +1314,11 @@ it.each([
 				return HttpResponse.json(mockUpdatedAutomation);
 			}),
 		);
-		const { checked, queryClient } = renderPage();
+		const { checked, queryClient } = renderPage(
+			true,
+			{},
+			{ initialFilter: "status:enabled" },
+		);
 		await waitFor(() =>
 			expect(
 				checked.some(
@@ -1178,7 +1330,7 @@ it.each([
 		const filter = screen.getByRole("combobox", {
 			name: /Search and filter automations/,
 		});
-		await user.type(filter, "status:enabled{Enter}");
+
 		getEnabledSwitch(MockChatAutomation).focus();
 		const notifications: Array<() => void> = [];
 		if (deferNotifications) {
@@ -1190,9 +1342,9 @@ it.each([
 			await waitFor(() => {
 				expect(
 					queryClient.getQueryData(
-						chatAutomationsKey(MockDefaultOrganization.id),
+						chatAutomationsKey(MockDefaultOrganization.id, { enabled: true }),
 					),
-				).toEqual([mockUpdatedAutomation]);
+				).toEqual([]);
 				expect(queryClient.isMutating()).toBe(0);
 			});
 			// A request can settle a frame before React receives its cache notification.
@@ -1220,42 +1372,60 @@ it.each([
 	},
 );
 
-it("returns focus to Automations when a refetch removes the row with its menu open", async () => {
-	const user = userEvent.setup();
-	let current: ChatAutomation = MockChatAutomation;
-	server.use(
-		http.get(endpoint, ({ params }) =>
-			HttpResponse.json(
-				params.organizationId === MockDefaultOrganization.id ? [current] : [],
+it.each([true, false])(
+	"preserves focus when a refetch disables an automation with its menu open (enabled filter: %s)",
+	async (filterEnabled) => {
+		const user = userEvent.setup();
+		let current: ChatAutomation = MockChatAutomation;
+		server.use(
+			http.get(endpoint, ({ params, request }) =>
+				HttpResponse.json(
+					params.organizationId === MockDefaultOrganization.id &&
+						(!new URL(request.url).searchParams.has("enabled") ||
+							current.enabled)
+						? [current]
+						: [],
+				),
 			),
-		),
-	);
-	const { queryClient } = renderPage();
-	await screen.findByRole("button", {
-		name: `More actions for ${MockChatAutomation.name}`,
-	});
-	await user.type(
-		screen.getByRole("combobox", { name: /Search and filter automations/ }),
-		"status:enabled{Enter}",
-	);
-	await user.click(
-		screen.getByRole("button", {
-			name: `More actions for ${MockChatAutomation.name}`,
-		}),
-	);
-	await user.keyboard("{Home}");
-	expect(screen.getByRole("menuitem", { name: "Run now" })).toHaveFocus();
-	current = { ...MockChatAutomation, enabled: false };
-	await act(async () => {
-		await queryClient.invalidateQueries({
-			queryKey: chatAutomationsKey(MockDefaultOrganization.id),
-			exact: true,
+		);
+		const { queryClient } = renderPage(
+			true,
+			{},
+			{ initialFilter: filterEnabled ? "status:enabled" : "" },
+		);
+		await user.click(
+			await screen.findByRole("button", {
+				name: `More actions for ${MockChatAutomation.name}`,
+			}),
+		);
+		await user.keyboard("{Home}");
+		expect(screen.getByRole("menuitem", { name: "Run now" })).toHaveFocus();
+		current = { ...MockChatAutomation, enabled: false };
+		await act(async () => {
+			await queryClient.invalidateQueries({
+				queryKey: chatAutomationsKey(
+					MockDefaultOrganization.id,
+					filterEnabled
+						? {
+								enabled: true,
+							}
+						: {},
+				),
+				exact: true,
+			});
 		});
-	});
-	await waitFor(() =>
-		expect(screen.getByRole("region", { name: "Automations" })).toHaveFocus(),
-	);
-});
+		await waitFor(() =>
+			expect(
+				filterEnabled
+					? screen.getByRole("region", { name: "Automations" })
+					: screen.getByRole("menuitem", {
+							name: "Run now",
+							description: "Enable this automation first.",
+						}),
+			).toHaveFocus(),
+		);
+	},
+);
 
 it("redirects without requesting lists when the experiment is off", async () => {
 	const requests: string[] = [];

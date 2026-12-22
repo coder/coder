@@ -1,28 +1,32 @@
 import { cn } from "cn";
 import { ChevronRightIcon } from "lucide-react";
+import { useNavigate } from "react-router";
 import type * as TypesGen from "#/api/typesGenerated";
 import { Badge } from "#/components/Badge/Badge";
-import { TableCell, TableRow } from "#/components/Table/Table";
+import { TableCell, TableRow, TableRowLink } from "#/components/Table/Table";
 import { useClickableTableRow } from "#/hooks/useClickableTableRow";
 import { MCPServerIcon } from "#/modules/mcpServers/MCPServerIcon";
 import { AUTH_TYPE_LABELS, AVAILABILITY_LABELS } from "./mcpServerFormLogic";
 
 type MCPServerRowProps = {
 	server: TypesGen.MCPServerConfig;
-	onClick?: () => void;
+	/** Path of the server's edit page; omitted when the user cannot open it. */
+	link?: string;
 };
 
-export const MCPServerRow: React.FC<MCPServerRowProps> = ({
-	server,
-	onClick,
-}) => {
+export const MCPServerRow: React.FC<MCPServerRowProps> = ({ server, link }) => {
+	const navigate = useNavigate();
 	const clickableProps = useClickableTableRow({
-		onClick: () => onClick?.(),
+		onClick: () => {
+			if (link) {
+				navigate(link);
+			}
+		},
 	});
 	const enabled = server.enabled;
 
 	return (
-		<TableRow {...(onClick ? clickableProps : {})}>
+		<TableRow {...(link ? clickableProps : {})}>
 			<TableCell className="min-w-0 px-4 py-3">
 				<div className="flex min-w-0 items-center gap-3">
 					<MCPServerIcon
@@ -31,11 +35,18 @@ export const MCPServerRow: React.FC<MCPServerRowProps> = ({
 					/>
 					<span
 						className={cn(
-							"truncate text-sm font-medium",
+							"min-w-0 text-sm font-medium",
+							!link && "truncate",
 							enabled ? "text-content-primary" : "text-content-secondary",
 						)}
 					>
-						{server.display_name}
+						{link ? (
+							<TableRowLink to={link} className="block max-w-full truncate">
+								{server.display_name}
+							</TableRowLink>
+						) : (
+							server.display_name
+						)}
 					</span>
 					{!enabled && (
 						<Badge variant="default" className="shrink-0">
@@ -55,7 +66,7 @@ export const MCPServerRow: React.FC<MCPServerRowProps> = ({
 				{AVAILABILITY_LABELS[server.availability] ?? server.availability}
 			</TableCell>
 			<TableCell className="w-12">
-				{onClick && (
+				{link && (
 					<ChevronRightIcon className="size-icon-sm text-content-secondary" />
 				)}
 			</TableCell>
