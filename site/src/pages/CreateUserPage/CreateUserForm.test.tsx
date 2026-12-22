@@ -114,26 +114,6 @@ describe("CreateUserForm", () => {
 		expect(onSubmit).not.toHaveBeenCalled();
 	});
 
-	it("keeps the loading hint on the organization picker after a submit", async () => {
-		server.use(http.get("/api/v2/organizations", () => new Promise(() => {})));
-		const user = userEvent.setup();
-		const { onSubmit } = renderForm({ showOrganizations: true });
-
-		await user.type(screen.getByLabelText(/username/i), "someuser");
-		await user.type(screen.getByLabelText(/email/i), "someone@example.com");
-		await user.type(screen.getByTestId("password-input"), "SomePassword!");
-		await user.click(screen.getByRole("button", { name: /save/i }));
-
-		await waitFor(() =>
-			expect(
-				screen.getByRole("combobox", { name: /organization/i }),
-			).toHaveAccessibleDescription(
-				"Loading organizations… Please select an organization.",
-			),
-		);
-		expect(onSubmit).not.toHaveBeenCalled();
-	});
-
 	it("offers a retry when organizations fail to load", async () => {
 		let organizationRequests = 0;
 		server.use(

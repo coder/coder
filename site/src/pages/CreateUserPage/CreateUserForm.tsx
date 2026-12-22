@@ -188,13 +188,12 @@ const OrganizationFormField: React.FC<OrganizationFormFieldProps> = ({
 			field={field}
 			label="Organization"
 			required
-			// A description, unlike helper text, stays visible next to a validation error.
-			description={query.isPending ? "Loading organizations…" : undefined}
 			control={(controlProps) => (
 				<OrganizationAutocomplete
 					{...controlProps}
 					required
 					disabled={query.isPending}
+					placeholder={query.isPending ? "Loading organizations…" : undefined}
 					triggerClassName={
 						field.error ? "border-border-destructive" : undefined
 					}
