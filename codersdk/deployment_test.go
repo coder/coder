@@ -92,6 +92,9 @@ func TestDeploymentValues_HighlyConfigurable(t *testing.T) {
 		"DANGEROUS: Allow Template Admins to Pull Workspace State": {
 			yaml: true,
 		},
+		"DANGEROUS: Allow Cross-origin App Requests": {
+			yaml: true,
+		},
 		// Secrets
 		"Trace Honeycomb API Key": {
 			yaml: true,
