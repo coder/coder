@@ -1,6 +1,6 @@
 # MCP Server
 
-Power users can configure [claude.ai](https://claude.ai), Claude Desktop, Cursor, or other external agents to interact with Coder in order to:
+Power users can configure [claude.ai](https://claude.ai), Claude Desktop, Grok Build, or other external agents to interact with Coder in order to:
 
 - List workspaces
 - Create/start/stop workspaces
@@ -22,7 +22,7 @@ coder login <https://coder.example.com>
 
 # Configure your client with the Coder MCP
 coder exp mcp configure claude-desktop # Configure Claude Desktop to interact with Coder
-coder exp mcp configure cursor # Configure Cursor to interact with Coder
+coder exp mcp configure cursor # Configure Grok Build to interact with Coder
 ```
 
 For other agents, run the MCP server with this command:

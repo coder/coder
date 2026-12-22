@@ -290,8 +290,8 @@
 							"path": "./user-guides/workspace-access/zed.md"
 						},
 						{
-							"title": "Cursor",
-							"description": "Access your workspace with Cursor",
+							"title": "Grok Build",
+							"description": "Access your workspace with Grok Build",
 							"path": "./user-guides/workspace-access/cursor.md"
 						},
 						{

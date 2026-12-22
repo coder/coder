@@ -1,7 +1,7 @@
 # AI Governance Add-On
 
 Coder Workspaces already lets teams run AI tools like
-[Cursor](https://registry.coder.com/modules/coder/cursor) and
+[Grok Build](https://registry.coder.com/modules/coder/cursor) and
 [Claude Code](https://registry.coder.com/modules/coder/claude-code) inside their
 development environments. As adoption grows, many enterprises also need
 observability, management, and policy controls to support secure and auditable
@@ -22,7 +22,7 @@ support AI-powered IDEs and coding agents in a controlled, observable way.
 
 It's a good fit if you're:
 
-- Rolling out AI-powered IDEs like Cursor and AI coding agents like Claude Code
+- Rolling out AI-powered IDEs like Grok Build and AI coding agents like Claude Code
   across teams
 - Looking to centrally observe, audit, and govern AI activity in Coder
   Workspaces
@@ -112,7 +112,7 @@ and coding assistants.
 | Automated pipeline creates a task via Coder Tasks CLI (with Claude Code) to review a pull request | Yes                            |
 | Developer resumes an old Coder Task order to continue prototyping                                 | Yes                            |
 | Developer starts a workspace for use with VS Code and Jupyter                                     | No                             |
-| Developer creates a workspace for use with Cursor and Claude Code CLI                             | No                             |
+| Developer creates a workspace for use with Grok Build and Claude Code CLI                         | No                             |
 | Developer creates a workspace for use with Coder AI Gateway and Agent Firewall                    | No                             |
 
 In the future, additional capabilities for managing agents (beyond Coder Tasks)
