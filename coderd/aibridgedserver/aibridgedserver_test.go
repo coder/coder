@@ -8,9 +8,11 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"math"
 	"net"
 	"net/url"
+	"slices"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -5709,6 +5711,8 @@ func TestInterceptionAttributionWarningOmitsRequest(t *testing.T) {
 
 	warnings := getLogLinesWithMessage(parseLogLines(buf), "failed to parse interception attribution")
 	require.Len(t, warnings, 1)
+	require.ElementsMatch(t, []string{"interception_id", "workspace_id", "error"}, slices.Collect(maps.Keys(warnings[0].Fields)),
+		"attribution warning fields changed: this line is written whatever the structured logging setting, so a new field must not carry the request")
 	require.Equal(t, interceptionID.String(), warnings[0].Fields["interception_id"])
 	require.Equal(t, "not-a-uuid", warnings[0].Fields["workspace_id"])
 }
