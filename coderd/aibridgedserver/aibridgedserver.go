@@ -66,6 +66,7 @@ var (
 	ErrNoOrganization               = rejectionError("no organization could be resolved for the user")
 	ErrKeyScopeNotAllowed           = rejectionError("key scope not allowed; use a key with the coder:all, user:* or user:read_personal scope, or set --ai-gateway-allow-any-scope (CODER_AI_GATEWAY_ALLOW_ANY_SCOPE) on the Coder server while you replace keys")
 	ErrInvalidTokenAudience         = rejectionError("invalid token audience; use an OAuth2 token issued for the deployment's access URL, or set --ai-gateway-allow-any-oauth2-audience (CODER_AI_GATEWAY_ALLOW_ANY_OAUTH2_AUDIENCE) on the Coder server while you replace tokens")
+	ErrMissingOAuth2Token           = rejectionError("OAuth2 key has no provider app token; re-authorize the OAuth2 client")
 
 	ErrNoExternalAuthLinkFound = xerrors.New("no external auth link found")
 )
@@ -133,7 +134,8 @@ type Server struct {
 	// allowAnyScope skips the scope allowlist and the
 	// coder:application_connect rejection.
 	allowAnyScope bool
-	// allowAnyOAuth2Audience turns off the OAuth2 token audience check.
+	// allowAnyOAuth2Audience accepts OAuth2 provider app tokens whose audience
+	// is not the access URL. The token row must still exist.
 	allowAnyOAuth2Audience bool
 
 	coderMCPConfig    *proto.MCPServerConfig // may be nil if not available
@@ -901,8 +903,8 @@ func (s *Server) authorize(ctx context.Context, in *proto.IsAuthorizedRequest) (
 
 	// Key is allowed at AI Gateway. Run after the secret check.
 	if !s.allowAnyScope && key.Scopes.Has(database.ApiKeyScopeCoderApplicationConnect) {
-		s.logger.Warn(ctx, "rejected API key at AI Gateway: it has the coder:application_connect scope; use a key with the coder:all, user:* or user:read_personal scope, or set --ai-gateway-allow-any-scope to accept it",
-			slog.F("key_id", keyID), slog.F("user_id", key.UserID))
+		s.logger.Warn(ctx, "rejected API key at AI Gateway: it has the coder:application_connect scope",
+			slog.F("key_id", keyID), slog.F("user_id", key.UserID), slog.Error(ErrKeyScopeNotAllowed))
 		return nil, ErrKeyScopeNotAllowed
 	}
 	if !delegated && !s.allowAnyScope && !slices.ContainsFunc(key.Scopes, isAIGatewayScope) {
@@ -910,17 +912,19 @@ func (s *Server) authorize(ctx context.Context, in *proto.IsAuthorizedRequest) (
 			slog.F("key_id", keyID), slog.F("user_id", key.UserID))
 		return nil, ErrKeyScopeNotAllowed
 	}
-	if !s.allowAnyOAuth2Audience && key.LoginType == database.LoginTypeOAuth2ProviderApp {
+	if key.LoginType == database.LoginTypeOAuth2ProviderApp {
 		err := httpmw.ValidateOAuth2ProviderAppTokenAudience(ctx, s.store, key, s.accessURL)
 		switch {
 		case errors.Is(err, httpmw.ErrOAuth2TokenAudienceMismatch):
-			s.logger.Warn(ctx, "rejected OAuth2 token at AI Gateway: its audience is not this deployment's access URL; use a token issued for the access URL, or set --ai-gateway-allow-any-oauth2-audience to accept it",
-				slog.F("key_id", keyID), slog.F("user_id", key.UserID), slog.Error(err))
-			return nil, ErrInvalidTokenAudience
+			if !s.allowAnyOAuth2Audience {
+				s.logger.Warn(ctx, "rejected OAuth2 token at AI Gateway: its audience is not this deployment's access URL",
+					slog.F("key_id", keyID), slog.F("user_id", key.UserID), slog.F("audience_check", err.Error()), slog.Error(ErrInvalidTokenAudience))
+				return nil, ErrInvalidTokenAudience
+			}
 		case errors.Is(err, sql.ErrNoRows):
 			s.logger.Warn(ctx, "rejected OAuth2 key at AI Gateway: no OAuth2 provider app token exists for this API key",
 				slog.F("key_id", keyID), slog.F("user_id", key.UserID))
-			return nil, ErrInvalidTokenAudience
+			return nil, ErrMissingOAuth2Token
 		case err != nil:
 			s.logger.Warn(ctx, "failed to validate OAuth2 token audience", slog.F("key_id", keyID), slog.Error(err))
 			return nil, xerrors.Errorf("validate OAuth2 token audience for key %s: %w", keyID, err)

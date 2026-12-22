@@ -326,9 +326,20 @@ func TestAuthorization(t *testing.T) {
 			mocksFn: func(db *dbmock.MockStore, apiKey database.APIKey, user database.User) {
 				apiKey.LoginType = database.LoginTypeOAuth2ProviderApp
 				db.EXPECT().GetAPIKeyByID(gomock.Any(), apiKey.ID).Times(1).Return(apiKey, nil)
-				db.EXPECT().GetOAuth2ProviderAppTokenByAPIKeyID(gomock.Any(), gomock.Any()).Times(0)
+				db.EXPECT().GetOAuth2ProviderAppTokenByAPIKeyID(gomock.Any(), apiKey.ID).Times(1).
+					Return(oauth2Token(apiKey, testAccessURL+"/api/experimental/mcp/http"), nil)
 				db.EXPECT().GetUserByID(gomock.Any(), user.ID).Times(1).Return(user, nil)
 				expectSiteWideEveryoneBudgetFallback(db, user.ID, everyoneOrgID)
+			},
+		},
+		{
+			// The audience opt-out leaves the scope allowlist on.
+			name:                   "user:read key with any OAuth2 audience allowed",
+			allowAnyOAuth2Audience: true,
+			expectedErr:            aibridgedserver.ErrKeyScopeNotAllowed,
+			mocksFn: func(db *dbmock.MockStore, apiKey database.APIKey, _ database.User) {
+				apiKey.Scopes = []database.APIKeyScope{database.ApiKeyScopeUserRead}
+				db.EXPECT().GetAPIKeyByID(gomock.Any(), apiKey.ID).Times(1).Return(apiKey, nil)
 			},
 		},
 		{
@@ -345,7 +356,19 @@ func TestAuthorization(t *testing.T) {
 		},
 		{
 			name:        "OAuth2 key without token",
-			expectedErr: aibridgedserver.ErrInvalidTokenAudience,
+			expectedErr: aibridgedserver.ErrMissingOAuth2Token,
+			mocksFn: func(db *dbmock.MockStore, apiKey database.APIKey, _ database.User) {
+				apiKey.LoginType = database.LoginTypeOAuth2ProviderApp
+				db.EXPECT().GetAPIKeyByID(gomock.Any(), apiKey.ID).Times(1).Return(apiKey, nil)
+				db.EXPECT().GetOAuth2ProviderAppTokenByAPIKeyID(gomock.Any(), apiKey.ID).Times(1).
+					Return(database.OAuth2ProviderAppToken{}, sql.ErrNoRows)
+			},
+		},
+		{
+			// The audience opt-out still requires the token to exist.
+			name:                   "OAuth2 key without token with any audience allowed",
+			allowAnyOAuth2Audience: true,
+			expectedErr:            aibridgedserver.ErrMissingOAuth2Token,
 			mocksFn: func(db *dbmock.MockStore, apiKey database.APIKey, _ database.User) {
 				apiKey.LoginType = database.LoginTypeOAuth2ProviderApp
 				db.EXPECT().GetAPIKeyByID(gomock.Any(), apiKey.ID).Times(1).Return(apiKey, nil)
