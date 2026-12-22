@@ -22036,7 +22036,7 @@ const docTemplate = `{
                     "format": "date-time"
                 },
                 "display_name": {
-                    "description": "DisplayName is empty when the model has none.",
+                    "description": "DisplayName is the model's display name. When the model has none, it is\nthe display name that its CoderAgentsConfigurations in this response\nshare. It is empty when they disagree or have none.",
                     "type": "string"
                 },
                 "id": {

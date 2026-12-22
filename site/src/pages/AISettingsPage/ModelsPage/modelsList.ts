@@ -15,8 +15,10 @@ type ListFilter = Pick<
 
 /**
  * The name an AI Governance model shows: its display name, else the display
- * name its Coder Agents configurations share, else its model ID. Models
- * created by Coder Agents configurations have no display name of their own.
+ * name its Coder Agents configurations share, else its model ID. The API
+ * already applies the shared-name rule to display_name, so this falls back to
+ * the model ID when the configurations disagree, have no names, or there are
+ * none.
  */
 export const aiModelDisplayName = (model: AIModel): string => {
 	if (model.display_name) {

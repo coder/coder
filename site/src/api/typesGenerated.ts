@@ -463,7 +463,9 @@ export interface AIModel {
 	readonly provider: AIModelProvider;
 	readonly model: string;
 	/**
-	 * DisplayName is empty when the model has none.
+	 * DisplayName is the model's display name. When the model has none, it is
+	 * the display name that its CoderAgentsConfigurations in this response
+	 * share. It is empty when they disagree or have none.
 	 */
 	readonly display_name: string;
 	readonly state: AIModelState;

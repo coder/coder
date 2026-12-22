@@ -219,6 +219,8 @@ func TestListOrganizationAIModels(t *testing.T) {
 	require.Nil(t, got.OrgPriceID)
 	require.Len(t, got.CoderAgentsConfigurations, 1)
 	require.Equal(t, agents.ID, got.CoderAgentsConfigurations[0].ID)
+	// A model without a display name shows its configuration's.
+	require.Equal(t, agents.DisplayName, got.DisplayName)
 
 	got = byModel["claude-none"]
 	require.Equal(t, codersdk.AIModelEffectivePriceSourceNone, got.PriceSource)
@@ -356,7 +358,8 @@ func TestListOrganizationAIModelsRoleAccess(t *testing.T) {
 }
 
 // TestListOrganizationAIModelsCoderAgentsAccess checks that the list and get
-// by ID both return only the Coder Agents configurations the caller can read.
+// by ID both return only the Coder Agents configurations the caller can read,
+// and take the model's display name only from those.
 func TestListOrganizationAIModelsCoderAgentsAccess(t *testing.T) {
 	t.Parallel()
 	s := setupAIModelsTest(t)
@@ -381,8 +384,11 @@ func TestListOrganizationAIModelsCoderAgentsAccess(t *testing.T) {
 		Model:          "claude-shared",
 		GroupACL:       database.ChatACL{},
 	}
-	hidden := dbgen.ChatModelConfig(t, s.db, key)
+	hiddenKey := key
+	hiddenKey.DisplayName = "Claude (hidden)"
+	hidden := dbgen.ChatModelConfig(t, s.db, hiddenKey)
 	shared := key
+	shared.DisplayName = "Claude"
 	shared.UserACL = database.ChatACL{reader.ID.String(): {Permissions: []policy.Action{policy.ActionRead}}}
 	sharedConfig := dbgen.ChatModelConfig(t, s.db, shared)
 	require.Equal(t, hidden.AIModelID, sharedConfig.AIModelID)
@@ -394,23 +400,30 @@ func TestListOrganizationAIModelsCoderAgentsAccess(t *testing.T) {
 		}
 		return ids
 	}
-	// configIDs returns the configurations from get by ID and from the list,
-	// which read them through different queries.
-	configIDs := func(client *codersdk.ExperimentalClient) (byID, listed []uuid.UUID) {
+	// get returns the model from get by ID and from the list, which read its
+	// configurations through different queries.
+	get := func(client *codersdk.ExperimentalClient) (byID, listed codersdk.AIModel) {
 		t.Helper()
 		found, err := client.AIModel(ctx, s.orgID, hidden.AIModelID.UUID)
 		require.NoError(t, err)
 		models, err := client.AIModels(ctx, s.orgID, codersdk.AIModelsFilter{ProviderID: s.provider.ID, Model: "claude-shared"})
 		require.NoError(t, err)
 		require.Len(t, models, 1)
-		return ids(found.CoderAgentsConfigurations), ids(models[0].CoderAgentsConfigurations)
+		return found, models[0]
 	}
-	byID, listed := configIDs(s.owner)
-	require.ElementsMatch(t, []uuid.UUID{hidden.ID, sharedConfig.ID}, byID)
-	require.ElementsMatch(t, []uuid.UUID{hidden.ID, sharedConfig.ID}, listed)
-	byID, listed = configIDs(codersdk.NewExperimentalClient(readerClient))
-	require.Equal(t, []uuid.UUID{sharedConfig.ID}, byID)
-	require.Equal(t, []uuid.UUID{sharedConfig.ID}, listed)
+	// The owner reads both configurations, whose names disagree, so the
+	// model has no display name.
+	byID, listed := get(s.owner)
+	require.ElementsMatch(t, []uuid.UUID{hidden.ID, sharedConfig.ID}, ids(byID.CoderAgentsConfigurations))
+	require.ElementsMatch(t, []uuid.UUID{hidden.ID, sharedConfig.ID}, ids(listed.CoderAgentsConfigurations))
+	require.Empty(t, byID.DisplayName)
+	require.Empty(t, listed.DisplayName)
+	// The reader sees only the shared configuration and its name.
+	byID, listed = get(codersdk.NewExperimentalClient(readerClient))
+	require.Equal(t, []uuid.UUID{sharedConfig.ID}, ids(byID.CoderAgentsConfigurations))
+	require.Equal(t, []uuid.UUID{sharedConfig.ID}, ids(listed.CoderAgentsConfigurations))
+	require.Equal(t, "Claude", byID.DisplayName)
+	require.Equal(t, "Claude", listed.DisplayName)
 }
 
 func TestListOrganizationAIModelsRequiresLicense(t *testing.T) {
