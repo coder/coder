@@ -39,6 +39,7 @@ import { MockChat, MockChatDiffStatus } from "#/testHelpers/chatEntities";
 import {
 	MockChatModel,
 	MockChatModelProviderDescriptor,
+	MockDefaultChatModel,
 	MockUnsetUserChatPersonalModelOverrides,
 } from "#/testHelpers/chatModels";
 import { createDeferred } from "#/testHelpers/deferred";
@@ -64,6 +65,10 @@ import {
 	createMockWebSocket,
 	type MockWebSocketServer,
 } from "#/testHelpers/websockets";
+import {
+	belowMdViewportMediaQuery,
+	mobileViewportMediaQuery,
+} from "#/utils/mobile";
 import { OneWayWebSocket } from "#/utils/OneWayWebSocket";
 import AgentCreatePage from "./AgentCreatePage/AgentCreatePage";
 import AgentsPageLayout, {
@@ -87,12 +92,16 @@ const ChatPage = () => {
 	);
 };
 
-const renderLayout = (route = "/agents", projectPage: React.ReactNode = null) =>
+const renderLayout = (
+	route = "/agents",
+	projectPage: React.ReactNode = null,
+	indexPage: React.ReactNode = null,
+) =>
 	renderWithAuth(<AgentsPageLayout />, {
 		path: "/agents",
 		route,
 		children: [
-			{ index: true, element: null },
+			{ index: true, element: indexPage },
 			{ path: "projects", element: projectPage },
 			{ path: "projects/:projectId", element: projectPage },
 			{ path: ":agentId", element: <ChatPage /> },
@@ -139,6 +148,60 @@ afterEach(() => {
 });
 
 describe("AgentsPageLayout New chat", () => {
+	it("opens and focuses the composer from the mobile New action", async () => {
+		vi.stubGlobal(
+			"matchMedia",
+			(query: string) =>
+				({
+					matches:
+						query === mobileViewportMediaQuery ||
+						query === belowMdViewportMediaQuery,
+					media: query,
+					onchange: null,
+					addListener: () => {},
+					removeListener: () => {},
+					addEventListener: () => {},
+					removeEventListener: () => {},
+					dispatchEvent: () => true,
+				}) satisfies MediaQueryList,
+		);
+		onTestFinished(() => vi.unstubAllGlobals());
+		vi.spyOn(API.experimental, "getChats").mockResolvedValue([]);
+		vi.spyOn(API.experimental, "getChatProjects").mockResolvedValue([]);
+		vi.spyOn(API.experimental, "getChatProjectSummaries").mockResolvedValue([]);
+		vi.spyOn(API, "getInboxNotifications").mockResolvedValue({
+			notifications: [],
+			unread_count: 0,
+		});
+		vi.mocked(API.experimental.getChatModels).mockResolvedValue({
+			models: [MockDefaultChatModel],
+			providers: [MockChatModelProviderDescriptor],
+			unsupported_providers: [],
+		});
+		vi.spyOn(API.experimental, "getMCPServerConfigs").mockResolvedValue([]);
+		vi.spyOn(API, "getAIProviders").mockResolvedValue([]);
+		vi.spyOn(API, "getUserPreferenceSettings").mockResolvedValue(
+			MockUserPreferenceSettings,
+		);
+		const user = userEvent.setup();
+
+		const { router } = renderLayout("/agents", null, <AgentCreatePage />);
+		await user.click(await screen.findByRole("button", { name: "New" }));
+
+		await waitFor(() => expect(router.state.location.search).toBe("?new=1"));
+		await waitFor(() =>
+			expect(
+				screen.getByRole("textbox", { name: "Chat message" }),
+			).toHaveFocus(),
+		);
+
+		await act(async () => {
+			await router.navigate(-1);
+		});
+		await waitFor(() => expect(router.state.location.search).toBe(""));
+		expect(router.state.location.pathname).toBe("/agents");
+	});
+
 	it("clears the saved draft from the floating New button", async () => {
 		vi.spyOn(API.experimental, "getChats").mockResolvedValue([]);
 		localStorage.setItem(emptyInputStorageKey, "draft the user typed earlier");

@@ -1,3 +1,4 @@
+import { cn } from "cn";
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "react-query";
 import {
@@ -30,8 +31,10 @@ import { toast } from "#/components/Toaster/toast";
 import { useWebpushNotifications } from "#/contexts/useWebpushNotifications";
 import { useAuthenticated } from "#/hooks/useAuthenticated";
 import { useAIGatewayEnabled } from "#/hooks/useEmbeddedMetadata";
+import { useMediaQuery } from "#/hooks/useMediaQuery";
 import { useDashboard } from "#/modules/dashboard/useDashboard";
 import { debugWorkspaceBuildSearchParam } from "#/modules/workspaces/workspaceBuildDebugLink";
+import { mobileViewportMediaQuery } from "#/utils/mobile";
 import { isUUID } from "#/utils/uuid";
 import {
 	AgentCreateForm,
@@ -51,14 +54,17 @@ import {
 import { getChimeEnabled, setChimeEnabled } from "../utils/chime";
 import { hasHighlightComposerState } from "../utils/composerHighlight";
 import { type DeepLinkState, readDeepLinkState } from "../utils/deepLinkState";
-import { buildAgentChatPath } from "../utils/navigation";
+import {
+	buildAgentChatPath,
+	hasNewChatComposerIntent,
+	newChatSearchParam,
+	promptSearchParam,
+} from "../utils/navigation";
 import {
 	debugWorkspaceBuildLogsFileName,
 	debugWorkspaceBuildPrompt,
 	formatWorkspaceBuildLogsForDebug,
 } from "../utils/workspaceBuildDebug";
-
-const promptSearchParam = "prompt";
 
 type DebugWorkspaceBuildAlertProps = {
 	error: unknown;
@@ -113,6 +119,11 @@ const AgentCreatePageContent: React.FC<AgentCreatePageContentProps> = ({
 	const location = useLocation();
 	const navigate = useNavigate();
 	const [searchParams] = useSearchParams();
+	const isMobile = useMediaQuery(mobileViewportMediaQuery);
+	const isNewChatComposerScreen =
+		projectId === undefined &&
+		hasNewChatComposerIntent(location.search, location.state);
+	const isMobileNewChatScreen = isMobile && isNewChatComposerScreen;
 	const { permissions } = useAuthenticated();
 	const { experiments } = useDashboard();
 	const projectQuery = useQuery({
@@ -170,13 +181,13 @@ const AgentCreatePageContent: React.FC<AgentCreatePageContentProps> = ({
 	const webPush = useWebpushNotifications();
 	const [chimeEnabled, setChimeEnabledState] = useState(getChimeEnabled);
 
-	// The highlight state persists on its history entry, so only a location
-	// key that differs from the one at mount is a fresh New chat click.
-	// Mounting on that entry (a reload, or Back to it) must not replay it.
+	// Mobile new-chat navigation focuses the composer. Other highlights
+	// replay only when navigating to a different history entry.
 	const [mountLocationKey] = useState(location.key);
 	const composerHighlightKey =
-		hasHighlightComposerState(location.state) &&
-		location.key !== mountLocationKey
+		isMobileNewChatScreen ||
+		(hasHighlightComposerState(location.state) &&
+			location.key !== mountLocationKey)
 			? location.key
 			: undefined;
 
@@ -201,6 +212,9 @@ const AgentCreatePageContent: React.FC<AgentCreatePageContentProps> = ({
 	forwardedSearchParams.delete(debugWorkspaceBuildSearchParam);
 	forwardedSearchParams.delete(promptSearchParam);
 	const forwardedSearch = forwardedSearchParams.toString();
+	const forwardedChatSearchParams = new URLSearchParams(forwardedSearch);
+	forwardedChatSearchParams.delete(newChatSearchParam);
+	const forwardedChatSearch = forwardedChatSearchParams.toString();
 	// One navigation removes both parameters: separate navigations would each
 	// rebuild the URL from the same snapshot and restore the other parameter.
 	useEffect(() => {
@@ -399,7 +413,7 @@ const AgentCreatePageContent: React.FC<AgentCreatePageContentProps> = ({
 
 		navigate({
 			pathname: buildAgentChatPath({ chatId: createdChat.id }),
-			search: forwardedSearch,
+			search: forwardedChatSearch,
 		});
 	};
 
@@ -422,16 +436,18 @@ const AgentCreatePageContent: React.FC<AgentCreatePageContentProps> = ({
 		}
 	};
 
+	let formRemountKey = isNewChatComposerScreen ? "new" : "draft";
+	if (linkPrompt !== undefined) {
+		formRemountKey = `prompt:${linkPrompt}`;
+	}
+	if (debugPrefill) {
+		formRemountKey = debugBuildId ?? "debug";
+	}
+
 	const form = (
 		<AgentCreateForm
 			fillWidth={project !== undefined}
-			key={
-				debugPrefill
-					? debugBuildId
-					: linkPrompt
-						? `prompt:${linkPrompt}`
-						: "draft"
-			}
+			key={formRemountKey}
 			project={project}
 			onCreateChat={handleCreateChat}
 			isCreating={createMutation.isPending}
@@ -516,7 +532,16 @@ const AgentCreatePageContent: React.FC<AgentCreatePageContentProps> = ({
 			) : project ? (
 				<ProjectPage project={project}>{form}</ProjectPage>
 			) : (
-				<AgentCreateFormFrame>{form}</AgentCreateFormFrame>
+				<AgentCreateFormFrame
+					className={cn(
+						projectId === undefined &&
+							!isNewChatComposerScreen &&
+							"hidden sm:flex",
+						isNewChatComposerScreen && "min-h-0 flex-1 items-center",
+					)}
+				>
+					{form}
+				</AgentCreateFormFrame>
 			)}
 		</>
 	);

@@ -36,6 +36,7 @@ import { useDashboard } from "#/modules/dashboard/useDashboard";
 import { NotificationsInbox } from "#/modules/notifications/NotificationsInbox/NotificationsInbox";
 import type { AgentsPageOutletContext } from "../AgentsPageLayout";
 import { getChimeEnabled, setChimeEnabled } from "../utils/chime";
+import { buildNewChatSearch } from "../utils/navigation";
 import { LeftSidebarToggle } from "./ChatsSidebar/LeftSidebarToggle";
 import { normalizeLocationSearch } from "./ChatsSidebar/locationSearch";
 
@@ -167,7 +168,7 @@ export const AgentPageHeader: React.FC<AgentPageHeaderProps> = ({
 							<Link
 								to={{
 									pathname: "/agents",
-									search: normalizeLocationSearch(location.search),
+									search: buildNewChatSearch(location.search),
 								}}
 							>
 								<SquarePenIcon />

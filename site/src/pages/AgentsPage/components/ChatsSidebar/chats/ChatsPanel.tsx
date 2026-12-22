@@ -41,6 +41,7 @@ import {
 	getSidebarChatListInput,
 } from "../../../utils/agentSidebarFilters";
 import { focusFirstVisible } from "../../../utils/focus";
+import { buildNewChatSearch } from "../../../utils/navigation";
 import { getOwnPinnedChats, isOwnPinnedChat } from "../../../utils/pinnedChats";
 import {
 	clickableHandleDragSensors,
@@ -826,7 +827,10 @@ export const ChatsPanel: React.FC<ChatsPanelProps> = ({
 						disabled={isCreating}
 						onClick={() => {
 							onBeforeNewAgent?.();
-							void navigate({ pathname: "/agents", search: locationSearch });
+							void navigate({
+								pathname: "/agents",
+								search: buildNewChatSearch(locationSearch),
+							});
 						}}
 						className={cn(
 							"absolute right-4 bottom-4 z-20 h-8 min-w-0 gap-1.5 rounded-md px-2.5 py-0",

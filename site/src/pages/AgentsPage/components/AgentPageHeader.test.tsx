@@ -105,7 +105,7 @@ describe("AgentPageHeader mobile navigation", () => {
 			subscribe: vi.fn(async () => undefined),
 			unsubscribe: vi.fn(async () => undefined),
 		};
-		renderWithAuth(
+		const { router } = renderWithAuth(
 			<>
 				<Outlet context={outletContext} />
 				<CurrentRoute />
@@ -150,5 +150,6 @@ describe("AgentPageHeader mobile navigation", () => {
 		expect(
 			screen.getByRole("status", { name: "Current route" }),
 		).toHaveTextContent(/^\/agents$/);
+		expect(router.state.location.search).toBe("?new=1");
 	});
 });

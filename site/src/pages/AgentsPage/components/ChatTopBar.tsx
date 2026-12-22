@@ -45,6 +45,7 @@ import {
 } from "#/components/Tooltip/Tooltip";
 import { useAuthenticated } from "#/hooks/useAuthenticated";
 import type { AgentsPageOutletContext } from "../AgentsPageLayout";
+import { buildNewChatSearch } from "../utils/navigation";
 import { prNumber } from "../utils/pullRequest";
 import { clearPersistedRightPanelState } from "../utils/rightPanelTabStorage";
 import { clearPersistedSidebarTabId } from "../utils/sidebarTabStorage";
@@ -397,7 +398,10 @@ export const ChatTopBar: React.FC<ChatTopBarProps> = ({
 				{!isEmbedded && (
 					<Button asChild variant="subtle" size="icon-md" className="sm:hidden">
 						<Link
-							to={{ pathname: "/agents", search: location.search }}
+							to={{
+								pathname: "/agents",
+								search: buildNewChatSearch(location.search),
+							}}
 							aria-label="Start a new chat"
 						>
 							<SquarePenIcon />
