@@ -1,0 +1,8 @@
+Schema: - -> 2
+Pending migrations: 2
+
+VERSION  MIGRATION  TABLE  COLUMN  CHANGE        TABLE SIZE  TABLE ROWS
+1        initial    users  -       CREATE TABLE  -           -
+
+Migration lock: not held
+Connected versions: no mismatch

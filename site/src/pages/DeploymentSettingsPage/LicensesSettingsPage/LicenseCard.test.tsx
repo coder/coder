@@ -1,8 +1,12 @@
+import { composeStories } from "@storybook/react-vite";
 import { screen, within } from "@testing-library/react";
 import userEvent, { type UserEvent } from "@testing-library/user-event";
 import { MockLicenseResponse } from "#/testHelpers/entities";
 import { render } from "#/testHelpers/renderHelpers";
 import { LicenseCard } from "./LicenseCard";
+import * as stories from "./LicenseCard.stories";
+
+const { Default, Premium } = composeStories(stories);
 
 const openRemoveDialog = async (user: UserEvent) => {
 	await user.click(
@@ -12,6 +16,15 @@ const openRemoveDialog = async (user: UserEvent) => {
 };
 
 describe("LicenseCard", () => {
+	it("links to sales to upgrade a Premium license without an agent hours allocation", () => {
+		render(<Premium />);
+
+		expect(screen.getByRole("link", { name: "Upgrade" })).toHaveAttribute(
+			"href",
+			"https://coder.com/contact/sales",
+		);
+	});
+
 	it("shows expired removal message for expired licenses", async () => {
 		const user = userEvent.setup();
 		render(
@@ -83,5 +96,19 @@ describe("LicenseCard", () => {
 
 		await user.click(confirmButton);
 		expect(onRemove).toHaveBeenCalledWith(license.id);
+	});
+
+	it("collapses and re-expands the products section when toggling the header button", async () => {
+		const user = userEvent.setup();
+		render(<Default />);
+
+		const toggleButton = screen.getByRole("button", { name: /#1/ });
+		expect(toggleButton).toHaveAttribute("aria-expanded", "true");
+
+		await user.click(toggleButton);
+		expect(toggleButton).toHaveAttribute("aria-expanded", "false");
+
+		await user.click(toggleButton);
+		expect(toggleButton).toHaveAttribute("aria-expanded", "true");
 	});
 });

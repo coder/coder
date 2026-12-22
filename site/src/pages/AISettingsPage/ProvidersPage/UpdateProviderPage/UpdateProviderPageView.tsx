@@ -14,10 +14,12 @@ import { Avatar } from "#/components/Avatar/Avatar";
 import { Badge } from "#/components/Badge/Badge";
 import { Button } from "#/components/Button/Button";
 import { DeleteDialog } from "#/components/Dialog/DeleteDialog/DeleteDialog";
+import { stringifyFilter } from "#/components/Filter/filterQuery";
 import { Loader } from "#/components/Loader/Loader";
 import { SettingsHeaderTitle } from "#/components/SettingsHeader/SettingsHeader";
 import { Switch } from "#/components/Switch/Switch";
 import { toast } from "#/components/Toaster/toast";
+import { PROVIDER_FILTER_KEY } from "#/modules/aiModels/ModelsFilter";
 import { getProviderIcon } from "#/modules/aiModels/ProviderIcon";
 import { pageTitle } from "#/utils/page";
 import { ProviderForm } from "../components/ProviderForm";
@@ -160,7 +162,9 @@ const UpdateProviderPageView: React.FC = () => {
 							to={{
 								pathname: "/ai/settings/models",
 								search: new URLSearchParams({
-									provider: provider.id,
+									filter: stringifyFilter({
+										[PROVIDER_FILTER_KEY]: provider.name,
+									}),
 								}).toString(),
 							}}
 							className="text-content-link no-underline hover:underline"

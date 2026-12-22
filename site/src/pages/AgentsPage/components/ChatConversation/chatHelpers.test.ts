@@ -7,6 +7,7 @@ import {
 } from "#/testHelpers/chatEntities";
 import {
 	extractContextUsageFromMessage,
+	getCompactDisabledReason,
 	getLatestContextUsage,
 	getParentChatID,
 	getWorkspaceAgent,
@@ -122,6 +123,90 @@ describe("extractContextUsageFromMessage", () => {
 		expect(result).not.toBeNull();
 		expect(result!.usedTokens).toBeUndefined();
 		expect(result!.contextLimitTokens).toBe(4096);
+	});
+});
+
+describe("getCompactDisabledReason", () => {
+	const mockReply: TypesGen.ChatMessage = {
+		...MockChatMessage,
+		id: 2,
+		role: "assistant",
+	};
+
+	it.each<[TypesGen.ChatStatus, string]>([
+		["paused", "Finish editing the queued message first."],
+		["requires_action", "Waiting for a tool result."],
+	])("uses the %s reason even when the chat is busy", (chatStatus, reason) => {
+		expect(
+			getCompactDisabledReason({
+				chatStatus,
+				isBusy: true,
+				messages: [mockReply],
+				hasMoreMessages: false,
+			}),
+		).toBe(reason);
+	});
+
+	it("allows compaction when a reply follows the summary", () => {
+		expect(
+			getCompactDisabledReason({
+				chatStatus: "waiting",
+				isBusy: false,
+				messages: [MockChatCompactionMessage, { ...mockReply, id: 4 }],
+				hasMoreMessages: false,
+			}),
+		).toBeUndefined();
+	});
+
+	it("does not compact across a visible context clear even with older pages", () => {
+		expect(
+			getCompactDisabledReason({
+				chatStatus: "error",
+				isBusy: false,
+				messages: [
+					mockReply,
+					{
+						...mockReply,
+						id: 3,
+						content: [{ type: "tool-call", tool_name: "chat_cleared" }],
+					},
+				],
+				hasMoreMessages: true,
+			}),
+		).toBe("No new replies to summarize.");
+	});
+
+	it.each([
+		{
+			name: "waits for the stream to confirm a pending send after the request settles",
+			messages: [
+				mockReply,
+				{ ...MockChatMessage, id: Number.MAX_SAFE_INTEGER },
+			],
+			hasMoreMessages: false,
+			reason: "Wait until the chat is idle.",
+		},
+		{
+			name: "disables compaction when the full history has no reply",
+			messages: [MockChatMessage],
+			hasMoreMessages: false,
+			reason: "No new replies to summarize.",
+		},
+		{
+			name: "allows compaction when a reply may be on an older page",
+			messages: [MockChatMessage],
+			hasMoreMessages: true,
+			reason: undefined,
+		},
+	])("$name", ({ messages, hasMoreMessages, reason }) => {
+		expect(
+			getCompactDisabledReason({
+				chatStatus: "waiting",
+				isBusy: false,
+				messages,
+				hasMoreMessages,
+			}),
+		).toBe(reason);
 	});
 });
 

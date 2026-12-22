@@ -225,13 +225,13 @@ No Vale rule.*
 Some common words carry two meanings, and the reader must guess which one the sentence means.
 Use the word that has only the meaning you intend.
 
-| Don't    | Problem                                                                        | Do                                                       |
-|----------|--------------------------------------------------------------------------------|----------------------------------------------------------|
-| `ensure` | Formal, and translates poorly                                                  | `make sure`                                              |
-| `should` | Mixes an obligation ("you should back up") with an expected result             | `must` for an obligation, the present tense for a result |
-| `may`    | Mixes permission ("you may skip this") with possibility ("the build may fail") | `can` for ability or permission, `might` for possibility |
-| `since`  | Mixes time ("since version 2.20") with cause ("since the agent is offline")    | `because` for cause, `after` or `starting in` for time   |
-| `as`     | Mixes cause ("as it reduces noise") with time ("as the build runs")            | `because` for cause, `while` or `when` for time          |
+| Don't    | Problem                                                                        | Do                                                                                      |
+|----------|--------------------------------------------------------------------------------|-----------------------------------------------------------------------------------------|
+| `ensure` | Formal, and translates poorly                                                  | `make sure`                                                                             |
+| `should` | Mixes an obligation ("you should back up") with an expected result             | `must` for an obligation, the present tense for a result, `should` for a recommendation |
+| `may`    | Mixes permission ("you may skip this") with possibility ("the build may fail") | `can` for ability or permission, `might` for possibility                                |
+| `since`  | Mixes time ("since version 2.20") with cause ("since the agent is offline")    | `because` for cause, `after` or `starting in` for time                                  |
+| `as`     | Mixes cause ("as it reduces noise") with time ("as the build runs")            | `because` for cause, `while` or `when` for time                                         |
 
 The month `May` followed by a day or a year ("May 5, 2026", "May 2026") isn't the word `may`.
 
@@ -464,8 +464,9 @@ The heading choice rests on 2 rationales:
 - [Set workspace autostart](./autostart.md)
 ```
 
-*Enforced by `Coder.LearnMore` (planned).
-The planned rule flags **Next steps** only.*
+*Enforced by `Coder.LearnMore` at `suggestion` severity.
+The rule checks headings only and flags **Next steps**, so **What's next?** and prose that mentions next steps stay clean.
+The suggestion severity lets the rule land while existing pages still use the old heading.*
 
 ### The What's next? section in sequenced tutorials
 
@@ -496,15 +497,23 @@ No Vale rule.*
 `Walkthrough` is colloquial, and the metaphor assumes the reader can walk.
 Neutral alternatives like "tutorial" don't encode that assumption.
 
+The same goes for the verb.
+Instead of "walk through," write "explain," "describe," or "show how to."
+
 **Do**:
 
 > This tutorial shows you how to deploy Coder on AWS.
+>
+> This guide explains how to upgrade Coder.
 
 **Don't**:
 
 > This walkthrough shows you how to deploy Coder on AWS.
+>
+> This guide walks you through upgrading Coder.
 
-*Enforced by `Coder.Tutorial` (planned).*
+*Enforced by `Coder.Tutorial` (`warning`).
+The rule flags `walkthrough` and the verb `walk through`, including forms with one word in between, such as `walks you through`.*
 
 ## Select, not click
 
@@ -550,7 +559,8 @@ Two generated API reference pages use "click" as a noun for a recorded analytics
 
 ## Don't assume simplicity or difficulty
 
-Words that minimize the difficulty of an action ("simply," "just," "easy," "easily," "obviously," "of course," "clearly") assume the reader's experience matches the author's.
+Words that minimize the difficulty of an action ("simply," "simple," "just," "easy," "easily," "obviously," "of course," "clearly") assume the reader's experience matches the author's.
+What's easy for one reader isn't easy for another.
 If something is "obvious" to the author and not to the reader, the reader may feel the document is confusing or condescending.
 Cut the simplicity-assuming word or restructure the sentence.
 
@@ -568,7 +578,9 @@ Both patterns predict the reader's reaction instead of describing the work.
 >
 > The non-trivial process of authenticating with Coder requires running `coder login`.
 
-*Enforced by `Coder.AssumeDifficulty` (planned).*
+*Enforced by `Coder.AssumeDifficulty` at `suggestion` severity, except on the generated reference pages under `docs/reference/api/` and `docs/reference/cli/`.
+The rule skips the compound `just-in-time` and the protocol name "Simple Mail Transfer Protocol."
+The right fix depends on the sentence, and some uses are correct ("a simple string" describes data, not a task), so the rule suggests rather than warns.*
 
 ## Avoid weasel words
 

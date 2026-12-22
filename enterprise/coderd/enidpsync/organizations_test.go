@@ -18,6 +18,7 @@ import (
 	"github.com/coder/coder/v2/coderd/entitlements"
 	"github.com/coder/coder/v2/coderd/idpsync"
 	"github.com/coder/coder/v2/coderd/rbac"
+	"github.com/coder/coder/v2/coderd/rbac/rbactest"
 	"github.com/coder/coder/v2/coderd/runtimeconfig"
 	"github.com/coder/coder/v2/coderd/util/slice"
 	"github.com/coder/coder/v2/codersdk"
@@ -296,14 +297,14 @@ func TestOrganizationSync(t *testing.T) {
 			logger := slogtest.Make(t, &slogtest.Options{})
 
 			rdb, _ := dbtestutil.NewDB(t)
-			db := dbauthz.New(rdb, rbac.NewAuthorizer(prometheus.NewRegistry()), logger, coderdtest.AccessControlStorePointer())
+			db := dbauthz.New(rdb, rbac.NewAuthorizer(prometheus.NewRegistry()), logger, rbactest.AccessControlStorePointer())
 			caseData := tc.Case(t, rdb)
 			if caseData.Entitlements == nil {
 				caseData.Entitlements = entitlements.New()
 			}
 
 			// Create a new sync object
-			sync := enidpsync.NewSync(logger, runtimeconfig.NewManager(), caseData.Entitlements, caseData.Settings)
+			sync := enidpsync.NewSync(&coderdtest.FakeAuthorizer{}, logger, runtimeconfig.NewManager(), caseData.Entitlements, caseData.Settings)
 			if caseData.RuntimeSettings != nil {
 				err := sync.UpdateOrganizationSyncSettings(ctx, rdb, *caseData.RuntimeSettings)
 				require.NoError(t, err)

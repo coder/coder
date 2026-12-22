@@ -318,6 +318,9 @@ func goTypeToSchemaType(t reflect.Type) string {
 // a field based on its schema type and enum values.
 func inferInputType(typeName string, enum []string) string {
 	if len(enum) > 0 {
+		if typeName == "array" {
+			return "multiselect"
+		}
 		return "select"
 	}
 	switch typeName {

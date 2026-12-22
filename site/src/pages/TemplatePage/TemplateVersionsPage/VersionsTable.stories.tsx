@@ -46,9 +46,9 @@ export const Example: Story = {
 		],
 	},
 	play: async ({ canvasElement }) => {
-		// With permissions.updateTemplates, VersionRow is a clickable button
+		// With permissions.updateTemplates, VersionRow links to the version
 		const canvas = within(canvasElement);
-		await canvas.findByRole("button", { name: MockTemplateVersion.name });
+		await canvas.findByRole("link", { name: MockTemplateVersion.name });
 	},
 };
 

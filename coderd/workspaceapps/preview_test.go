@@ -31,7 +31,7 @@ const (
 	previewDashboard = "https://dashboard.test.coder.com"
 	previewPattern   = "*--apps.test.coder.com"
 	previewHost      = "preview--8080--agent--workspace--user--apps.test.coder.com"
-	previewCSP       = "sandbox allow-scripts allow-same-origin allow-forms allow-modals allow-downloads; " +
+	previewCSP       = "sandbox allow-scripts allow-same-origin allow-forms; " +
 		"default-src 'self' 'unsafe-inline' 'unsafe-eval' data: blob:; frame-src 'self'; " +
 		"object-src 'none'; form-action 'self'; frame-ancestors 'self' " + previewDashboard
 )

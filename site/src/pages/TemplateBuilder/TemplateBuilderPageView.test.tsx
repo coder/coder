@@ -1,3 +1,4 @@
+import { composeStories } from "@storybook/react-vite";
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
@@ -15,6 +16,9 @@ import {
 import { render } from "#/testHelpers/renderHelpers";
 import { server } from "#/testHelpers/server";
 import { TemplateBuilderPageView } from "./TemplateBuilderPageView";
+import * as stories from "./TemplateBuilderPageView.stories";
+
+const { ContinueShowsValidationError } = composeStories(stories);
 
 const mockBases: TemplateBuilderBasesResponse = {
 	bases: [
@@ -138,5 +142,28 @@ describe("TemplateBuilderPageView", () => {
 		expect(restoredId).toBeInvalid();
 		expect(restoredId).toHaveAccessibleDescription(message);
 		expect(restoredId).toHaveFocus();
+	});
+
+	it("only advances to module selection after a base is selected", async () => {
+		const user = userEvent.setup();
+		vi.spyOn(API, "getTemplateBuilderBases").mockResolvedValue(mockBases);
+		vi.spyOn(API, "getTemplateBuilderModules").mockResolvedValue({
+			modules: [],
+		});
+
+		const { router } = render(<ContinueShowsValidationError />);
+		const docker = await screen.findByRole("radio", { name: /Docker/ });
+		const continueButton = screen.getByRole("button", { name: "Continue" });
+		const initialLocation = router.state.location;
+
+		await user.click(continueButton);
+		expect(continueButton).toHaveFocus();
+		expect(router.state.location.key).toBe(initialLocation.key);
+
+		await user.click(docker);
+		await user.click(continueButton);
+		expect(new URLSearchParams(router.state.location.search).get("step")).toBe(
+			"module-select",
+		);
 	});
 });

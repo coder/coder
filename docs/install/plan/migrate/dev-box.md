@@ -4,7 +4,7 @@ description: Move Microsoft Dev Box dev centers, projects, and pools to Coder te
 ---
 
 This guide is for platform engineers who run Microsoft Dev Box and want to move their developer environments to a self-hosted Coder deployment.
-It maps each Dev Box concept to its Coder equivalent, then walks through the migration, with Windows workspaces on Azure as the main example.
+It maps each Dev Box concept to its Coder equivalent, then describes the migration, with Windows workspaces on Azure as the main example.
 
 Microsoft's [Dev Box retirement guide](https://learn.microsoft.com/azure/dev-box/dev-box-retirement-guide) states that the Dev Box closing-down period began on September 14, 2026, and that the service retires on September 18, 2028.
 The guide also states that Microsoft expects to delete remaining customer workloads after retirement.

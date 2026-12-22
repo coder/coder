@@ -120,8 +120,12 @@ describe("ProjectFolders", () => {
 				name: `Open project actions for ${MockChatProject.name}`,
 			}),
 		);
-		await user.click(screen.getByRole("menuitem", { name: "New chat" }));
-		await act(async () => {});
+		// user-event fires events outside act, so React could run the
+		// navigation transition, and the effect that focuses the composer, on
+		// its own scheduler after the assertion. act flushes both first.
+		await act(() =>
+			user.click(screen.getByRole("menuitem", { name: "New chat" })),
+		);
 		const composer = screen.getByRole("textbox", { name: "Composer" });
 		expect(composer).toHaveFocus();
 		act(() => {

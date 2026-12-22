@@ -3,6 +3,7 @@ import {
 	findKnownModelByCanonicalId,
 	findKnownModelByExactAlias,
 	formatContextBadge,
+	formatMicrosPerMillionTokens,
 	formatPricePerMillionTokens,
 	getKnownModelsForProvider,
 	isKnownComputerUseModel,
@@ -123,6 +124,15 @@ describe("findKnownModelByExactAlias", () => {
 		expect(
 			findKnownModelByExactAlias("anthropic", "claude-haiku-4-5"),
 		).toBeUndefined();
+	});
+});
+
+describe("formatMicrosPerMillionTokens", () => {
+	it("formats micros as dollars, flags tiny prices and names unset ones", () => {
+		expect(formatMicrosPerMillionTokens(1_250_000)).toBe("$1.25");
+		expect(formatMicrosPerMillionTokens(1)).toBe("<$0.0001");
+		expect(formatMicrosPerMillionTokens(0)).toBe("$0");
+		expect(formatMicrosPerMillionTokens(null)).toBe("Not set");
 	});
 });
 

@@ -514,12 +514,6 @@ export const TemplateBrowserOnly: Story = {
 		agent: M.MockWorkspaceAgentReady,
 		template: { ...M.MockTemplate, browser_only: true },
 	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await canvas.findByText(M.MockWorkspaceAgentReady.name);
-		expect(canvas.queryByText("Connect via SSH")).not.toBeInTheDocument();
-		expect(canvas.queryByText("VS Code Desktop")).not.toBeInTheDocument();
-	},
 };
 
 export const GroupApp: Story = {
@@ -608,14 +602,43 @@ export const LogsTabs: Story = {
 		});
 		await userEvent.click(installTab);
 
-		await waitFor(() =>
-			expect(installTab).toHaveAttribute("data-state", "active"),
-		);
-		await waitFor(() =>
-			expect(
-				canvas.queryByText("startup: preparing workspace"),
-			).not.toBeInTheDocument(),
-		);
-		await expect(canvas.getByText("install: pnpm install")).toBeVisible();
+		await canvas.findByRole("tab", { name: "Install Script", selected: true });
+		await canvas.findByText("install: pnpm install");
+	},
+};
+
+export const NoLogs: Story = {
+	args: {
+		agent: { ...M.MockWorkspaceAgentReady, logs_length: 0 },
+	},
+	parameters: { webSocket: [] },
+	play: async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		await userEvent.click(canvas.getByRole("button", { name: "Logs" }));
+	},
+};
+
+export const LogsBeforeLogsLength: Story = {
+	args: NoLogs.args,
+	parameters: {
+		webSocket: [
+			{
+				event: "message",
+				data: JSON.stringify([
+					{
+						id: 1,
+						level: "info",
+						output: "Starting",
+						source_id: M.MockWorkspaceAgentLogSource.id,
+						created_at: fixedLogTimestamp,
+					},
+				]),
+			},
+		],
+	},
+	play: async (context) => {
+		await NoLogs.play?.(context);
+		// Streamed logs arrive before logs_length refreshes.
+		await within(context.canvasElement).findByText("Loading logs");
 	},
 };

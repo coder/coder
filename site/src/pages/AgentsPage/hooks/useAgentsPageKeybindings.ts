@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { isMac } from "#/utils/platform";
+import { isPrimaryModifierPressed } from "#/utils/platform";
 
 /**
  * Global keyboard shortcuts for the Agents page.
@@ -19,8 +19,7 @@ export function useAgentsPageKeybindings({
 }) {
 	useEffect(() => {
 		const handler = (event: KeyboardEvent) => {
-			const isModifierPressed = isMac() ? event.metaKey : event.ctrlKey;
-			if (!isModifierPressed || event.altKey || event.shiftKey) {
+			if (!isPrimaryModifierPressed(event) || event.altKey || event.shiftKey) {
 				return;
 			}
 

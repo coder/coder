@@ -194,9 +194,13 @@ _gen/bin/configdocgen: $(wildcard scripts/configdocgen/*.go) $(wildcard codersdk
 	@mkdir -p _gen/bin
 	go build -o $@ ./scripts/configdocgen
 
-_gen/bin/dbdump: $(wildcard coderd/database/gen/dump/*.go) $(DBDUMP_INPUTS) | _gen
+_gen/bin/dbdump: $(wildcard coderd/database/gen/dump/*.go) $(wildcard coderd/database/gen/internal/scratchdb/*.go) $(DBDUMP_INPUTS) | _gen
 	@mkdir -p _gen/bin
 	go build -o $@ ./coderd/database/gen/dump
+
+_gen/bin/migrationchanges: $(wildcard coderd/database/gen/migrationchanges/*.go) coderd/database/gen/migrationchanges/changes.sql $(wildcard coderd/database/gen/internal/scratchdb/*.go) $(DBDUMP_INPUTS) | _gen
+	@mkdir -p _gen/bin
+	go build -o $@ ./coderd/database/gen/migrationchanges
 
 _gen/bin/examplegen: $(wildcard scripts/examplegen/*.go) | _gen
 	@mkdir -p _gen/bin
@@ -802,11 +806,11 @@ gen/docs-manifest: fmt/docs-manifest site/node_modules/.installed | _gen
 # GitHub Actions linters are run in a separate CI job (lint-actions) that only
 # triggers when workflow files change, so we skip them here when CI=true.
 LINT_ACTIONS_TARGETS := $(if $(CI),,lint/actions/actionlint)
-lint: lint/shellcheck lint/go lint/go/new-code lint/ts lint/ts/new-code lint/examples lint/helm lint/site-icons lint/markdown lint/docs-html lint/docs-manifest lint/docs-redirects lint/style-claims lint/check-scopes lint/check-experiment-keys lint/migrations lint/bootstrap lint/githooks lint/architecture lint/emdash lint/agents lint/mise-versions lint/docs-gen-filter $(LINT_ACTIONS_TARGETS)
+lint: lint/shellcheck lint/go lint/go/new-code lint/ts lint/ts/new-code lint/examples lint/helm lint/site-icons lint/markdown lint/docs-html lint/docs-manifest lint/docs-redirects lint/style-claims lint/check-scopes lint/check-experiment-keys lint/migrations lint/bootstrap lint/githooks lint/architecture lint/emdash lint/agents lint/mise-versions lint/dogfood-playwright lint/docs-gen-filter $(LINT_ACTIONS_TARGETS)
 .PHONY: lint
 
 # Lint subset for manual pre-commit-light runs. Some targets use mise-managed tools.
-lint-light: lint/shellcheck lint/markdown lint/helm lint/bootstrap lint/migrations lint/actions/actionlint lint/typos lint/emdash lint/docs-redirects lint/style-claims lint/mise-versions
+lint-light: lint/shellcheck lint/markdown lint/helm lint/bootstrap lint/migrations lint/actions/actionlint lint/typos lint/emdash lint/docs-redirects lint/style-claims lint/mise-versions lint/dogfood-playwright
 .PHONY: lint-light
 
 lint/site-icons:
@@ -839,8 +843,7 @@ GO_LINT_MEMLIMIT ?= 8GiB
 lint/go:
 	./scripts/check_golangci_exclusions.sh
 	GOMEMLIMIT="$${GOMEMLIMIT:-$(GO_LINT_MEMLIMIT)}" golangci-lint run --allow-serial-runners --concurrency="$(GO_LINT_CONCURRENCY)"
-	paralleltestctx -custom-funcs="testutil.Context,chatdTestContext" ./...
-	go run ./scripts/intxcheck ./...
+	go run ./scripts/goanalyzers ./...
 .PHONY: lint/go
 
 # `helm dependency update` in lint/helm briefly creates and deletes
@@ -980,6 +983,10 @@ lint/actions/zizmor:
 lint/mise-versions:
 	./scripts/check_mise_versions.sh
 .PHONY: lint/mise-versions
+
+lint/dogfood-playwright:
+	./scripts/check_dogfood_playwright_version.sh
+.PHONY: lint/dogfood-playwright
 
 # Fails when the docs-gen filter in .github/workflows/ci.yaml misses a docs
 # file make gen writes.
@@ -1136,6 +1143,7 @@ offlinedocs/check: offlinedocs/node_modules/.installed
 # as a target for jobs that need to run after the database is generated.
 DB_GEN_FILES := \
 	coderd/database/dump.sql \
+	coderd/database/migrations/changes.json \
 	coderd/database/querier.go \
 	coderd/database/unique_constraint.go \
 	coderd/database/dbmetrics/querymetrics.go \
@@ -1269,6 +1277,11 @@ gen/mark-fresh:
 # applied.
 coderd/database/dump.sql: coderd/database/gen/dump/main.go $(DBDUMP_INPUTS) | _gen/bin/dbdump
 	_gen/bin/dbdump
+	touch "$@"
+
+# Runs migrations with event triggers to record the table changes of each migration.
+coderd/database/migrations/changes.json: coderd/database/gen/migrationchanges/main.go coderd/database/gen/migrationchanges/changes.sql $(DBDUMP_INPUTS) | _gen/bin/migrationchanges
+	_gen/bin/migrationchanges
 	touch "$@"
 
 # Generates Go code for querying the database.
@@ -1641,8 +1654,8 @@ coderd/notifications/.gen-golden: $(wildcard coderd/notifications/testdata/*/*.g
 	TZ=UTC go test ./coderd/notifications -run="Test.*Golden$$" -update
 	touch "$@"
 
-coderd/database/migrations/testdata/.gen-golden: $(wildcard coderd/database/migrations/testdata/reporter/*.golden) $(GO_SRC_FILES) $(wildcard coderd/database/migrations/*_test.go)
-	TZ=UTC go test ./coderd/database/migrations -run="^(TestReporter|TestOutcome|TestFinish)$$" -update
+coderd/database/migrations/testdata/.gen-golden: $(wildcard coderd/database/migrations/testdata/reporter/*.golden) $(wildcard coderd/database/migrations/testdata/preflight/*.golden) $(GO_SRC_FILES) $(wildcard coderd/database/migrations/*_test.go)
+	TZ=UTC go test ./coderd/database/migrations -run="^(TestReporter|TestOutcome|TestFinish|TestPreflightRender)$$" -update
 	touch "$@"
 
 # Wait for fixture generation before reading its outputs under make -j.
@@ -1726,11 +1739,18 @@ endif
 TEST_PACKAGES ?= ./...
 
 test:
+ifdef TEST_PG_SHARDS
+	$(GIT_FLAGS) gotestsum --format standard-quiet --raw-command -- \
+		go run ./.github/scripts/pg-test-shards \
+		-p $(TEST_PARALLEL_PACKAGES) -parallel=$(TEST_PARALLEL_TESTS) \
+		-timeout=$(GOTEST_TIMEOUT) $(if $(TEST_COUNT),-count=$(TEST_COUNT)) $(TEST_PACKAGES)
+else
 	$(GIT_FLAGS) gotestsum --format standard-quiet \
 		$(GOTESTSUM_RETRY_FLAGS) \
 		--packages="$(TEST_PACKAGES)" \
 		-- \
 		$(GOTEST_FLAGS)
+endif
 .PHONY: test
 
 test-race: TEST_PARALLEL_PACKAGES := $(RACE_PARALLEL_PACKAGES)

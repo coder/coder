@@ -95,7 +95,7 @@ func TestDERPGetHeadersReconnect(t *testing.T) {
 
 func TestTailnet(t *testing.T) {
 	t.Parallel()
-	derpMap, _ := tailnettest.RunDERPAndSTUN(t)
+	derpMap, relay := tailnettest.RunDERPAndSTUN(t)
 	t.Run("InstantClose", func(t *testing.T) {
 		t.Parallel()
 		logger := testutil.Logger(t)
@@ -132,6 +132,7 @@ func TestTailnet(t *testing.T) {
 		})
 		stitch(t, w2, w1)
 		stitch(t, w1, w2)
+		waitForPeers(t, relay, w1, w2)
 		require.True(t, w2.AwaitReachable(context.Background(), w1IP))
 		conn := make(chan struct{}, 1)
 		listenDone := make(chan struct{})
@@ -257,6 +258,7 @@ func TestTailnet(t *testing.T) {
 		})
 		stitch(t, w2, w1)
 		stitch(t, w1, w2)
+		waitForPeers(t, relay, w1, w2)
 		require.True(t, w2.AwaitReachable(context.Background(), w1IP))
 
 		require.Eventually(t, func() bool {
@@ -299,6 +301,7 @@ func TestTailnet(t *testing.T) {
 		})
 		stitch(t, w2, w1)
 		stitch(t, w1, w2)
+		waitForPeers(t, relay, w1, w2)
 		require.True(t, w2.AwaitReachable(context.Background(), w1IP))
 
 		require.Eventually(t, func() bool {
@@ -352,7 +355,7 @@ func TestConn_UpdateDERP(t *testing.T) {
 	t.Parallel()
 	logger := testutil.Logger(t)
 
-	derpMap1, _ := tailnettest.RunDERPAndSTUN(t)
+	derpMap1, relay1 := tailnettest.RunDERPAndSTUN(t)
 	ip := tailnet.TailscaleServicePrefix.RandomAddr()
 	conn, err := tailnet.NewConn(&tailnet.Options{
 		Addresses:      []netip.Prefix{netip.PrefixFrom(ip, 128)},
@@ -404,12 +407,13 @@ func TestConn_UpdateDERP(t *testing.T) {
 	}})
 	require.NoError(t, err)
 
+	waitForPeers(t, relay1, conn, client1)
 	awaitReachableCtx1, awaitReachableCancel1 := context.WithTimeout(context.Background(), testutil.WaitShort)
 	t.Cleanup(awaitReachableCancel1)
 	require.True(t, client1.AwaitReachable(awaitReachableCtx1, ip))
 
 	// Update the DERP map and wait for the preferred DERP server to change.
-	derpMap2, _ := tailnettest.RunDERPAndSTUN(t)
+	derpMap2, relay2 := tailnettest.RunDERPAndSTUN(t)
 	// Change the region ID.
 	derpMap2.Regions[2] = derpMap2.Regions[1]
 	delete(derpMap2.Regions, 1)
@@ -476,6 +480,7 @@ parentLoop:
 		Kind: proto.CoordinateResponse_PeerUpdate_NODE,
 	}})
 
+	waitForPeers(t, relay2, conn, client2)
 	awaitReachableCtx4, awaitReachableCancel4 := context.WithTimeout(context.Background(), testutil.WaitShort)
 	t.Cleanup(awaitReachableCancel4)
 	require.True(t, client2.AwaitReachable(awaitReachableCtx4, ip))
@@ -485,7 +490,7 @@ func TestConn_BlockEndpoints(t *testing.T) {
 	t.Parallel()
 	logger := testutil.Logger(t)
 
-	derpMap, _ := tailnettest.RunDERPAndSTUN(t)
+	derpMap, relay := tailnettest.RunDERPAndSTUN(t)
 
 	// Setup conn 1.
 	ip1 := tailnet.TailscaleServicePrefix.RandomAddr()
@@ -518,6 +523,7 @@ func TestConn_BlockEndpoints(t *testing.T) {
 	// Connect them together and wait for them to be reachable.
 	stitch(t, conn2, conn1)
 	stitch(t, conn1, conn2)
+	waitForPeers(t, relay, conn1, conn2)
 	awaitReachableCtx, awaitReachableCancel := context.WithTimeout(context.Background(), testutil.WaitShort)
 	t.Cleanup(awaitReachableCancel)
 	require.True(t, conn1.AwaitReachable(awaitReachableCtx, ip2))
@@ -536,6 +542,17 @@ func TestConn_BlockEndpoints(t *testing.T) {
 	require.True(t, ok)
 	require.Empty(t, conn2Status.Addrs)
 	require.Empty(t, conn2Status.CurAddr)
+}
+
+// A first ping before the relay and both peer configurations are ready can
+// lose the WireGuard handshake and stall the test until its five-second retry.
+func waitForPeers(t *testing.T, relay *derp.Server, a, b *tailnet.Conn) {
+	t.Helper()
+	aKey, bKey := a.Node().Key, b.Node().Key
+	require.Eventually(t, func() bool {
+		return relay.IsClientConnectedForTest(aKey) && relay.IsClientConnectedForTest(bKey) &&
+			a.Status().Peer[bKey] != nil && b.Status().Peer[aKey] != nil
+	}, testutil.WaitShort, testutil.IntervalFast)
 }
 
 // stitch sends node updates from src Conn as peer updates to dst Conn.  Sort of

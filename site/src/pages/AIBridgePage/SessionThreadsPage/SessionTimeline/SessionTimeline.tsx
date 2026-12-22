@@ -22,6 +22,10 @@ import {
 import { docs } from "#/utils/docs";
 import { clampContent } from "#/utils/text";
 import { JsonPrettyPrinter } from "../../JsonPrettyPrinter";
+import {
+	ACCESSIBLE_NAME_CONTEXT_MAX_CHARS,
+	promptAccessibleNameSuffix,
+} from "../../utils";
 import { AgenticLoopTable } from "./AgenticLoopTable";
 import { HighlightText } from "./HighlightText";
 import { NetworkCallsTable } from "./NetworkCallsTable";
@@ -31,10 +35,6 @@ import {
 	matchesNetworkCallSearch,
 } from "./sessionSearch";
 import { ToolCallTable } from "./ToolCallTable";
-
-// Threads repeat the same toggles, so each toggle's name ends with the start of
-// the text it belongs to.
-const TOGGLE_CONTEXT_MAX_CHARS = 40;
 
 type ExpandableTextProps = {
 	maxHeight: number;
@@ -69,7 +69,6 @@ const ExpandableText: React.FC<ExpandableTextProps> = ({
 		if (!el) return;
 
 		const measure = () => setFullHeight(el.scrollHeight);
-		// oxlint-disable-next-line react-you-might-not-need-an-effect/no-initialize-state -- The ref is null during render, so the height can only be measured after mount.
 		measure();
 
 		const observer = new ResizeObserver(measure);
@@ -109,7 +108,7 @@ const ExpandableText: React.FC<ExpandableTextProps> = ({
 						size="sm"
 						variant="outline"
 						className="bg-surface-primary shadow-xs"
-						aria-label={`${toggleLabel}: ${clampContent(text, TOGGLE_CONTEXT_MAX_CHARS)}`}
+						aria-label={`${toggleLabel}: ${clampContent(text, ACCESSIBLE_NAME_CONTEXT_MAX_CHARS)}`}
 						aria-expanded={isExpanded}
 						onClick={() => setUserToggled((prev) => !(prev ?? expandToMatch))}
 					>
@@ -474,8 +473,7 @@ const ThreadItem: React.FC<ThreadItemProps> = ({
 								heading="h3"
 								panelId={agenticLoopPanelId}
 								accessibleNameSuffix={
-									thread.prompt &&
-									`for prompt: ${clampContent(thread.prompt, TOGGLE_CONTEXT_MAX_CHARS)}`
+									thread.prompt && promptAccessibleNameSuffix(thread.prompt)
 								}
 								onClick={toggleAgenticLoop}
 							>

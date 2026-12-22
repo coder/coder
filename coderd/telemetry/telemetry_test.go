@@ -22,6 +22,7 @@ import (
 
 	"github.com/coder/coder/v2/buildinfo"
 	"github.com/coder/coder/v2/coderd/boundaryusage"
+	"github.com/coder/coder/v2/coderd/coderdtest"
 	"github.com/coder/coder/v2/coderd/database"
 	"github.com/coder/coder/v2/coderd/database/dbgen"
 	"github.com/coder/coder/v2/coderd/database/dbmock"
@@ -520,7 +521,7 @@ func TestTelemetry(t *testing.T) {
 		// 3. Org sync settings set in runtime config
 		org, err := db.GetDefaultOrganization(ctx)
 		require.NoError(t, err)
-		sync := idpsync.NewAGPLSync(testutil.Logger(t), runtimeconfig.NewManager(), idpsync.DeploymentSyncSettings{})
+		sync := idpsync.NewAGPLSync(&coderdtest.FakeAuthorizer{}, testutil.Logger(t), runtimeconfig.NewManager(), idpsync.DeploymentSyncSettings{})
 		err = sync.UpdateOrganizationSyncSettings(ctx, db, idpsync.OrganizationSyncSettings{
 			Field: "organizations",
 			Mapping: map[string][]uuid.UUID{

@@ -1,6 +1,9 @@
 package cli
 
 import (
+	"net/http"
+	"net/http/httptest"
+	"net/url"
 	"testing"
 	"time"
 
@@ -8,12 +11,92 @@ import (
 	"github.com/stretchr/testify/require"
 	"golang.org/x/xerrors"
 
+	"github.com/coder/coder/v2/coderd/coderdtest/promhelp"
 	"github.com/coder/coder/v2/codersdk"
 	"github.com/coder/coder/v2/scaletest/harness"
 	"github.com/coder/coder/v2/scaletest/loadtestutil"
 	"github.com/coder/coder/v2/scaletest/notifications"
+	"github.com/coder/coder/v2/scaletest/workspacetraffic"
 	"github.com/coder/coder/v2/testutil"
 )
+
+func TestScaleTestWorkspaceTrafficMetrics(t *testing.T) {
+	t.Parallel()
+
+	const reads = "coderd_scaletest_bytes_read_total"
+	recordReads := func(perWorkspace bool) *prometheus.Registry {
+		reg := prometheus.NewRegistry()
+		metrics := trafficMetrics{perWorkspace: perWorkspace}
+		metrics.register(reg)
+		a := workspacetraffic.Config{WorkspaceName: "a", AgentName: "main"}
+		b := workspacetraffic.Config{WorkspaceName: "b", AgentName: "main"}
+		metrics.configure(&a, "alice")
+		metrics.configure(&b, "alice")
+		a.ReadMetrics.AddTotal(3)
+		b.ReadMetrics.AddTotal(5)
+		return reg
+	}
+
+	aggregate := recordReads(false)
+	require.Equal(t, 8, promhelp.CounterValue(t, aggregate, reads, nil))
+
+	perWorkspace := recordReads(true)
+	require.Equal(t, 3, promhelp.CounterValue(t, perWorkspace, reads, prometheus.Labels{
+		"username": "alice", "workspace_name": "a", "agent_name": "main",
+	}))
+	require.Equal(t, 5, promhelp.CounterValue(t, perWorkspace, reads, prometheus.Labels{
+		"username": "alice", "workspace_name": "b", "agent_name": "main",
+	}))
+}
+
+func TestScaleTestWorkspaceTrafficDiagnostics(t *testing.T) {
+	t.Parallel()
+
+	handler := trafficMetricsHandler(prometheus.NewRegistry(), harness.NewTestHarness(nil, nil))
+	scrape := func() string {
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/metrics", nil))
+		require.Equal(t, http.StatusOK, rec.Code)
+		return rec.Body.String()
+	}
+	// The duration of the first scrape is visible on the second.
+	scrape()
+	body := scrape()
+	require.Contains(t, body, "\ngo_goroutines ")
+	require.Contains(t, body, "\ncoderd_scaletest_log_buffer_bytes 0\n")
+	require.Contains(t, body, "\ncoderd_scaletest_log_discarded_bytes_total 0\n")
+	require.Contains(t, body, "\ncoderd_scaletest_scrape_duration_seconds_count 1\n")
+}
+
+func TestScaleTestWorkspaceTrafficProfiles(t *testing.T) {
+	t.Parallel()
+
+	handler := trafficProfiles()
+	get := func(path string) *httptest.ResponseRecorder {
+		req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/debug/pprof/"+path, nil)
+		resp := httptest.NewRecorder()
+		handler.ServeHTTP(resp, req)
+		return resp
+	}
+	heap := get("heap")
+	require.Equal(t, http.StatusOK, heap.Code)
+	require.NotEmpty(t, heap.Body.Bytes())
+	// The job passes credentials on its command line.
+	require.Equal(t, http.StatusNotFound, get("cmdline").Code)
+}
+
+func TestScaleTestWorkspaceTrafficPathApp(t *testing.T) {
+	t.Parallel()
+
+	proxy := codersdk.New(&url.URL{Scheme: "https", Host: "proxy.example.com"})
+	ws := codersdk.Workspace{OwnerName: "owner", Name: "workspace"}
+	agent := codersdk.WorkspaceAgent{Name: "main", Apps: []codersdk.WorkspaceApp{{Slug: "wsec"}}}
+
+	app, err := createWorkspaceAppConfig(proxy, "", "wsec", ws, agent)
+	require.NoError(t, err)
+	// The WebSocket handshake must target the app root without a redirect.
+	require.Equal(t, "https://proxy.example.com/@owner/workspace.main/apps/wsec/", app.URL)
+}
 
 // TestComputeNotificationLatencies verifies that every recorded receipt produces
 // its own latency sample measured against the batch trigger time, and that

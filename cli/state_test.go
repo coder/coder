@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -18,6 +19,7 @@ import (
 	"github.com/coder/coder/v2/coderd/database/dbauthz"
 	"github.com/coder/coder/v2/coderd/database/dbfake"
 	"github.com/coder/coder/v2/coderd/rbac"
+	"github.com/coder/coder/v2/codersdk"
 	"github.com/coder/coder/v2/provisioner/echo"
 )
 
@@ -85,6 +87,32 @@ func TestStatePull(t *testing.T) {
 		err := inv.Run()
 		require.NoError(t, err)
 		require.Equal(t, wantState, bytes.TrimSpace(gotState.Bytes()))
+	})
+	t.Run("OtherUserBuildRefused", func(t *testing.T) {
+		t.Parallel()
+		client, store := coderdtest.NewWithDatabase(t, nil)
+		owner := coderdtest.CreateFirstUser(t, client)
+		templateAdmin, _ := coderdtest.CreateAnotherUser(t, client, owner.OrganizationID, rbac.RoleTemplateAdmin())
+		_, member := coderdtest.CreateAnotherUser(t, client, owner.OrganizationID)
+		state := "some state"
+		r := dbfake.WorkspaceBuild(t, store, database.WorkspaceTable{
+			OrganizationID: owner.OrganizationID,
+			OwnerID:        member.ID,
+		}).
+			Seed(database.WorkspaceBuild{}).ProvisionerState([]byte(state)).
+			Do()
+		statefilePath := filepath.Join(t.TempDir(), "state")
+		inv, root := clitest.New(t, "state", "pull", member.Username+"/"+r.Workspace.Name, statefilePath)
+		var stdout bytes.Buffer
+		inv.Stdout = &stdout
+		clitest.SetupConfig(t, templateAdmin, root)
+		err := inv.Run()
+		var apiErr *codersdk.Error
+		require.ErrorAs(t, err, &apiErr)
+		require.Equal(t, http.StatusForbidden, apiErr.StatusCode())
+		require.Contains(t, apiErr.Message, "permission to connect to the workspace")
+		require.NotContains(t, stdout.String(), state)
+		require.NoFileExists(t, statefilePath)
 	})
 }
 

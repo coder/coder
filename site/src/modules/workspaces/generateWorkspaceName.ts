@@ -1,10 +1,10 @@
-import { isPixel } from "@coder/pixel-storybook/storyapi";
 import {
 	animals,
 	colors,
 	NumberDictionary,
 	uniqueNamesGenerator,
 } from "unique-names-generator";
+import { isPixel } from "#/utils/isPixel";
 
 export const generateWorkspaceName = () => {
 	if (isPixel()) {

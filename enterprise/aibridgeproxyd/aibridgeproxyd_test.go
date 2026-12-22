@@ -782,6 +782,27 @@ func TestNew(t *testing.T) {
 		require.NotNil(t, srv)
 	})
 
+	t.Run("GatewayURLUnicodeHostname", func(t *testing.T) {
+		t.Parallel()
+
+		gateway := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusNoContent)
+		}))
+		t.Cleanup(gateway.Close)
+		_, port, err := net.SplitHostPort(gateway.Listener.Addr().String())
+		require.NoError(t, err)
+
+		// The fullwidth 'l' in the AI Gateway URL maps to localhost when dialing.
+		srv := newTestProxy(t, withGatewayURL("http://\uff4cocalhost:"+port))
+		client := newProxyClient(t, srv, makeProxyAuthHeader("token"), getProxyCertPool(t), false)
+		req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "https://localhost/", nil)
+		require.NoError(t, err)
+		resp, err := client.Do(req)
+		require.NoError(t, err)
+		defer resp.Body.Close()
+		require.Equal(t, http.StatusNoContent, resp.StatusCode)
+	})
+
 	t.Run("GatewayURLDefaultHTTPPort", func(t *testing.T) {
 		t.Parallel()
 
@@ -2272,6 +2293,19 @@ func TestProxy_PrivateIPBlocking(t *testing.T) {
 			expectBlocked:  true,
 		},
 		{
+			// Direct IP: the IPv6 unspecified address is blocked.
+			name:           "BlockedDirectDialIPv6Unspecified",
+			targetHostname: "::",
+			expectBlocked:  true,
+		},
+		{
+			// Direct IP: the IPv6 unspecified address is blocked with an upstream proxy.
+			name:             "BlockedViaUpstreamProxyIPv6Unspecified",
+			targetHostname:   "::",
+			useUpstreamProxy: true,
+			expectBlocked:    true,
+		},
+		{
 			// Hostname: DNS resolves to 127.0.0.1, which is then blocked.
 			name:           "BlockedDirectDialByHostname",
 			targetHostname: "localhost",
@@ -2346,7 +2380,7 @@ func TestProxy_PrivateIPBlocking(t *testing.T) {
 			})
 
 			// Build the CONNECT target using the configured hostname.
-			connectTarget := fmt.Sprintf("%s:%s", tt.targetHostname, targetURL.Port())
+			connectTarget := net.JoinHostPort(tt.targetHostname, targetURL.Port())
 
 			// Configure provider hosts that exclude the target so CONNECT requests
 			// go through the tunnel path rather than being MITM'd.

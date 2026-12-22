@@ -83,7 +83,7 @@ func TestAppPreviewSignIn(t *testing.T) {
 		require.NoError(t, err)
 		host := valid.PreviewSlug + "--dev--" + ws.Workspace.Name + "--" + owner.Username + ".apps.test.coder.com"
 		require.Equal(t, "http://"+host, res.Origin)
-		require.Equal(t, "allow-scripts allow-same-origin allow-forms allow-modals allow-downloads", res.Sandbox)
+		require.Equal(t, "allow-scripts allow-same-origin allow-forms", res.Sandbox)
 		previewURL, err := url.Parse(res.URL)
 		require.NoError(t, err)
 		require.Equal(t, host, previewURL.Host)

@@ -3,6 +3,7 @@ package createworkspaces_test
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"io"
 	"testing"
 
@@ -527,6 +528,70 @@ func Test_Runner(t *testing.T) {
 		require.Error(t, err)
 		require.ErrorContains(t, err, "test error")
 	})
+}
+
+func TestRunnerLogsOmitRequestBodies(t *testing.T) {
+	t.Parallel()
+
+	const paramValue = "param-value-must-not-be-logged"
+	client := coderdtest.New(t, &coderdtest.Options{
+		IncludeProvisionerDaemon: true,
+	})
+	user := coderdtest.CreateFirstUser(t, client)
+	version := coderdtest.CreateTemplateVersion(t, client, user.OrganizationID, &echo.Responses{
+		Parse: echo.ParseComplete,
+		ProvisionGraph: []*proto.Response{{
+			Type: &proto.Response_Graph{Graph: &proto.GraphComplete{
+				Parameters: []*proto.RichParameter{{Name: "foo", DefaultValue: "baz"}},
+			}},
+		}},
+		ProvisionApply: echo.ApplyComplete,
+	})
+	version = coderdtest.AwaitTemplateVersionJobCompleted(t, client, version.ID)
+	template := coderdtest.CreateTemplate(t, client, user.OrganizationID, version.ID)
+
+	// Callers can enable verbose body logging before handing off to the runner.
+	runnerClient := codersdk.New(client.URL, codersdk.WithSessionToken(client.SessionToken()), codersdk.WithLogBodies())
+	runner := createworkspaces.NewRunner(runnerClient, createworkspaces.Config{
+		User: createworkspaces.UserConfig{
+			OrganizationID: user.OrganizationID,
+			Username:       "scaletest-user",
+			Email:          "scaletest@test.coder.com",
+		},
+		Workspace: workspacebuild.Config{
+			OrganizationID: user.OrganizationID,
+			Request: codersdk.CreateWorkspaceRequest{
+				TemplateID:          template.ID,
+				RichParameterValues: []codersdk.WorkspaceBuildParameter{{Name: "foo", Value: paramValue}},
+			},
+			NoWaitForAgents: true,
+		},
+	})
+
+	ctx := testutil.Context(t, testutil.WaitLong)
+	logs := bytes.NewBuffer(nil)
+	require.NoError(t, runner.Run(ctx, "1", logs))
+
+	workspaces, err := client.Workspaces(ctx, codersdk.WorkspaceFilter{})
+	require.NoError(t, err)
+	require.Len(t, workspaces.Workspaces, 1)
+	workspace := workspaces.Workspaces[0]
+	// The build received the value, so it was in a request body.
+	params, err := client.WorkspaceBuildParameters(ctx, workspace.LatestBuild.ID)
+	require.NoError(t, err)
+	require.Equal(t, []codersdk.WorkspaceBuildParameter{{Name: "foo", Value: paramValue}}, params)
+
+	require.NoError(t, runner.Cleanup(ctx, "1", logs))
+	logsStr := logs.String()
+
+	// Neither the new user's password nor build parameter values are logged.
+	require.False(t, bytes.Contains(logs.Bytes(), []byte(`"password"`)), "password field logged")
+	require.False(t, bytes.Contains(logs.Bytes(), []byte(paramValue)), "build parameter logged")
+	require.False(t, bytes.Contains(logs.Bytes(), []byte(client.SessionToken())), "session token logged")
+	// Request summaries and the created workspace remain visible.
+	require.Contains(t, logsStr, "sdk request")
+	require.Contains(t, logsStr, "sdk response")
+	require.Contains(t, logsStr, fmt.Sprintf("Created workspace %q (%s), build %s", workspace.Name, workspace.ID, workspace.LatestBuild.ID))
 }
 
 // Since the runner creates the workspace on it's own, we have to keep

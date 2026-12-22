@@ -11,12 +11,26 @@ import {
 } from "./stores"
 import { EMPTY_MESSAGE_SCROLLER_SCROLLABLE } from "./types"
 import type {
+  DiagonalGesture, // LOCAL CHANGE
   MessageScrollerMode,
   MessageScrollerScrollable,
   MessageScrollerScrollOptions,
   MessageScrollerStore,
   MessageScrollerVisibilityStore,
 } from "./types"
+
+/** LOCAL CHANGE: A row and top margin the spacer must keep reachable. */
+type SpacerTarget = { element: HTMLElement; scrollMargin: number }
+
+// LOCAL CHANGE: a pin reserves space for an anchored turn, a jump for a row
+// the reader chose. Only a start-aligned jump above the pin keeps both.
+type SpacerTargets = { pin?: SpacerTarget; jump?: SpacerTarget }
+
+// LOCAL CHANGE
+type RegisteredMessage = { element: HTMLElement; pinOrder?: number }
+
+// LOCAL CHANGE
+type FollowIntent = "live" | "reading" | "returning" | "focus"
 
 // LOCAL CHANGE
 type RevealedItem = {
@@ -34,13 +48,14 @@ type MessageScrollerRefs = {
   autoScrollRef: React.RefObject<boolean>
   autoscrollingRef: React.RefObject<boolean>
   autoscrollingTimeoutRef: React.RefObject<number | null>
-  streamingTurnRef: React.RefObject<HTMLElement | null>
+  spacerTargetsRef: React.RefObject<SpacerTargets> // LOCAL CHANGE
+  diagonalGestureRef: React.RefObject<DiagonalGesture | null> // LOCAL CHANGE
   contentRef: React.RefObject<HTMLDivElement | null>
   defaultScrollPositionAppliedRef: React.RefObject<boolean>
   firstItemRef: React.RefObject<HTMLElement | null>
   itemCountRef: React.RefObject<number>
   lastScrollTopRef: React.RefObject<number>
-  messageElementsRef: React.RefObject<Map<string, HTMLElement>>
+  messageElementsRef: React.RefObject<Map<string, RegisteredMessage>> // LOCAL CHANGE
   modeRef: React.RefObject<MessageScrollerMode>
   pendingScrollFrameRef: React.RefObject<number | null>
   pendingScrollToMessageRef: React.RefObject<{
@@ -67,10 +82,9 @@ type MessageScrollerRefs = {
   visibilityStore: MessageScrollerVisibilityStore
   visibleMessageIdsRef: React.RefObject<Set<string>>
   handledScrollAnchorsRef: React.RefObject<WeakSet<HTMLElement>>
-  // LOCAL CHANGE: set by a user's disclosure toggle. While set, the view does
-  // not start following. Every user scroll, scroll command, and new turn must
-  // clear it. The anchor hold must not, so scrollToElement does not.
-  followSuppressedRef: React.RefObject<boolean>
+  // LOCAL CHANGE: independent of which row the spacer holds. Only live
+  // readers resume on blur. A gesture can return to live until scrollend.
+  followIntentRef: React.RefObject<FollowIntent>
   // LOCAL CHANGE: the row whose end a toggle scrolled into view, and its
   // size then. scrollToElement and any scroll up clear it.
   revealedItemRef: React.RefObject<RevealedItem | null>
@@ -102,7 +116,7 @@ function useMessageScrollerRefs({
   const modeRef = React.useRef<MessageScrollerMode>(
     autoScroll ? "following-bottom" : "free-scrolling"
   )
-  const messageElementsRef = React.useRef(new Map<string, HTMLElement>())
+  const messageElementsRef = React.useRef(new Map<string, RegisteredMessage>()) // LOCAL CHANGE
   const pendingScrollToMessageRef = React.useRef<{
     messageId: string
     options?: MessageScrollerScrollOptions
@@ -113,9 +127,7 @@ function useMessageScrollerRefs({
     element: HTMLElement
     viewportTop: number
   } | null>(null)
-  // The turn held at the reading line so a reply streaming in below it can re-pin
-  // it instead of letting scrollTop clamp it loose.
-  const streamingTurnRef = React.useRef<HTMLElement | null>(null)
+  const spacerTargetsRef = React.useRef<SpacerTargets>({}) // LOCAL CHANGE
   const scrollPreviousItemPeekRef = React.useRef(scrollPreviousItemPeek)
   const preserveScrollOnPrependRef = React.useRef(true)
   const rootRef = React.useRef<HTMLDivElement | null>(null)
@@ -136,7 +148,8 @@ function useMessageScrollerRefs({
   const visibleMessageIdsRef = React.useRef(new Set<string>())
   const handledScrollAnchorsRef = React.useRef(new WeakSet<HTMLElement>())
   // LOCAL CHANGE
-  const followSuppressedRef = React.useRef(false)
+  const diagonalGestureRef = React.useRef<DiagonalGesture | null>(null)
+  const followIntentRef = React.useRef<FollowIntent>("live")
   const revealedItemRef = React.useRef<RevealedItem | null>(null)
 
   if (stateStoreRef.current === null) {
@@ -161,7 +174,7 @@ function useMessageScrollerRefs({
     autoScrollRef,
     autoscrollingRef,
     autoscrollingTimeoutRef,
-    streamingTurnRef,
+    spacerTargetsRef, // LOCAL CHANGE
     contentRef,
     defaultScrollPositionAppliedRef,
     firstItemRef,
@@ -189,10 +202,11 @@ function useMessageScrollerRefs({
     visibleMessageIdsRef,
     handledScrollAnchorsRef,
     // LOCAL CHANGE
-    followSuppressedRef,
+    diagonalGestureRef,
+    followIntentRef,
     revealedItemRef,
   }
 }
 
 export { useMessageScrollerRefs }
-export type { MessageScrollerRefs }
+export type { MessageScrollerRefs, SpacerTarget } // LOCAL CHANGE

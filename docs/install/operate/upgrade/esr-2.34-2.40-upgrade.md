@@ -5,7 +5,8 @@ description: A step-by-step guide to upgrade a Coder deployment from Extended Su
 
 ## Guide overview
 
-Coder provides Extended Support Releases (ESR) twice a year. This guide walks through upgrading from Coder 2.34 ESR to Coder 2.40 ESR.
+Coder provides Extended Support Releases (ESR) twice a year.
+This guide explains how to upgrade from Coder 2.34 ESR to Coder 2.40 ESR.
 
 Read more about the [ESR release process](../../../reference/releases.md#extended-support-release) and how Coder supports it.
 
@@ -54,9 +55,11 @@ Complete these steps while you are still on 2.34.
 6. **Remove server options that 2.40 does not accept.**
 
    A flag or YAML key that 2.40 does not accept stops `coderd` from starting. An environment variable that 2.40 does not accept is ignored. The options are listed under [AI providers are no longer configured through server options](#ai-providers-are-no-longer-configured-through-server-options) and [Coder Tasks is removed](#coder-tasks-is-removed). Both entries are also part of the changes marked "Act: before you upgrade".
-7. **Check the SSH hostname prefix.**
+7. **Check the SSH hostname prefix and suffix.**
 
    `coderd` does not start if `CODER_SSH_HOSTNAME_PREFIX` contains `*` or `?`.
+
+   `coderd` logs a warning if `CODER_SSH_HOSTNAME_PREFIX` or `CODER_WORKSPACE_HOSTNAME_SUFFIX` contains a character other than ASCII letters, digits, `.`, `-` and `_`, or begins with `-`. `coder config-ssh` rejects these values unless the user passes `--ssh-host-prefix` or `--hostname-suffix` instead.
 8. **Complete each change marked "Act: before you upgrade".**
 
    These are under [Changes that require action](#changes-that-require-action): AI providers, Coder Tasks, NATS, Git authentication, and connection logs.
@@ -206,6 +209,9 @@ Skip this section if you do not use Coder Agents.
 - **Restart workspaces.** Chats in a workspace that still runs the 2.34 workspace agent do not load workspace context such as `AGENTS.md`, and file edits fail. Reading files and running commands still work, and nothing in the chat says the workspace agent is outdated.
 - **Turn on virtual desktop.** Virtual desktop is behind an experiment in 2.40. If you used it, add `chat-virtual-desktop` to `CODER_EXPERIMENTS`. The 2.34 desktop setting is ignored, so the experiment turns the feature on for every organization. Computer use runs on the organization's default model when that model supports it. Otherwise, pick a computer use model per organization.
 - **Update API integrations.** The API moved from `/api/experimental` to `/api/v2` and changed shape, so changing the path prefix is not enough. Rewrite integrations against the 2.40 API reference.
+- **Set the advisor model through its model override.**
+  `PUT /api/v2/chats/config/advisor` ignores `model_config_id` and `reasoning_effort` without returning an error, so a script that set the advisor model with them on 2.34 no longer changes it.
+  Use `PUT /api/v2/organizations/{organization}/chats/model-overrides/advisor`.
 
 ## Follow the upgrade in the coderd logs
 

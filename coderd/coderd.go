@@ -43,10 +43,11 @@ import (
 
 	"cdr.dev/slog/v3"
 	agentproto "github.com/coder/coder/v2/agent/proto"
+	"github.com/coder/coder/v2/aibridge"
 	"github.com/coder/coder/v2/buildinfo"
 	"github.com/coder/coder/v2/coderd/agentapi"
 	"github.com/coder/coder/v2/coderd/agentapi/metadatabatcher"
-	"github.com/coder/coder/v2/coderd/aibridge"
+	agplaibridge "github.com/coder/coder/v2/coderd/aibridge"
 	"github.com/coder/coder/v2/coderd/aibridge/prices"
 	"github.com/coder/coder/v2/coderd/aibridgedserver"
 	"github.com/coder/coder/v2/coderd/aiseats"
@@ -75,6 +76,7 @@ import (
 	"github.com/coder/coder/v2/coderd/httpmw/loggermw"
 	"github.com/coder/coder/v2/coderd/idpsync"
 	"github.com/coder/coder/v2/coderd/mcp"
+	"github.com/coder/coder/v2/coderd/mcp/producerevents"
 	"github.com/coder/coder/v2/coderd/metricscache"
 	"github.com/coder/coder/v2/coderd/notifications"
 	"github.com/coder/coder/v2/coderd/oauth2provider"
@@ -256,6 +258,9 @@ type Options struct {
 	LoginRateLimit int
 	FilesRateLimit int
 
+	// SkipBackgroundStats skips the metrics cache refreshers and default
+	// usage rolluper in tests. An injected DatabaseRolluper is still owned by the API.
+	SkipBackgroundStats         bool
 	MetricsCacheRefreshInterval time.Duration
 	AgentStatsRefreshInterval   time.Duration
 	DeploymentValues            *codersdk.DeploymentValues
@@ -285,6 +290,8 @@ type Options struct {
 	// ChatWorkerDisabled skips starting the chat daemon's background
 	// worker.
 	ChatWorkerDisabled bool
+	// SkipAIModelPriceSeed lets test servers avoid loading the embedded price book.
+	SkipAIModelPriceSeed bool
 
 	UpdateAgentMetrics func(ctx context.Context, labels prometheusmetrics.AgentMetricLabels, metrics []*agentproto.Stats_Metric)
 	StatsBatcher       workspacestats.Batcher
@@ -444,7 +451,7 @@ func New(options *Options) *API {
 	)
 
 	if options.IDPSync == nil {
-		options.IDPSync = idpsync.NewAGPLSync(options.Logger, options.RuntimeConfig, idpsync.FromDeploymentValues(options.DeploymentValues))
+		options.IDPSync = idpsync.NewAGPLSync(options.Authorizer, options.Logger, options.RuntimeConfig, idpsync.FromDeploymentValues(options.DeploymentValues))
 	}
 
 	if options.AppHostname != "" && options.AppHostnameRegex == nil || options.AppHostname == "" && options.AppHostnameRegex != nil {
@@ -540,23 +547,27 @@ func New(options *Options) *API {
 		siteCacheDir = filepath.Join(siteCacheDir, "site")
 	}
 
-	metricsCache := metricscache.New(
-		options.Database,
-		options.Logger.Named("metrics_cache"),
-		quartz.NewReal(),
-		metricscache.Intervals{
-			TemplateBuildTimes: options.MetricsCacheRefreshInterval,
-			DeploymentStats:    options.AgentStatsRefreshInterval,
-		},
-		experiments.Enabled(codersdk.ExperimentWorkspaceUsage),
-	)
+	// An unpopulated cache reports the same values as before the first refresh.
+	metricsCache := &metricscache.Cache{}
+	if !options.SkipBackgroundStats {
+		metricsCache = metricscache.New(
+			options.Database,
+			options.Logger.Named("metrics_cache"),
+			quartz.NewReal(),
+			metricscache.Intervals{
+				TemplateBuildTimes: options.MetricsCacheRefreshInterval,
+				DeploymentStats:    options.AgentStatsRefreshInterval,
+			},
+			experiments.Enabled(codersdk.ExperimentWorkspaceUsage),
+		)
+	}
 
 	oauthConfigs := &httpmw.OAuth2Configs{
 		Github: options.GithubOAuth2Config,
 		OIDC:   options.OIDCConfig,
 	}
 
-	if options.DatabaseRolluper == nil {
+	if options.DatabaseRolluper == nil && !options.SkipBackgroundStats {
 		options.DatabaseRolluper = dbrollup.New(options.Logger.Named("dbrollup"), options.Database)
 	}
 
@@ -679,10 +690,11 @@ func New(options *Options) *API {
 		options.Logger.Fatal(ctx, "failed to reconcile system role permissions", slog.Error(err))
 	}
 
-	// Seed the AI Bridge model price table from the embedded price book.
-	//nolint:gocritic // Startup seeder needs to run as aibridge context.
-	if err := prices.Seed(dbauthz.AsAIBridged(ctx), options.Database); err != nil {
-		options.Logger.Error(ctx, "failed to seed AI Gateway prices; cost tracking may use stale prices", slog.Error(err))
+	if !options.SkipAIModelPriceSeed {
+		//nolint:gocritic // Startup seeder needs to run as aibridge context.
+		if err := prices.Seed(dbauthz.AsAIBridged(ctx), options.Database); err != nil {
+			options.Logger.Error(ctx, "failed to seed AI Gateway prices; cost tracking may use stale prices", slog.Error(err))
+		}
 	}
 
 	// AGPL uses a no-op build usage checker as there are no license
@@ -961,9 +973,13 @@ func New(options *Options) *API {
 					options.PrometheusRegistry,
 				)
 			}
+			chatDB := options.Database
+			if api.Experiments.Enabled(codersdk.ExperimentMCPServerProducerEvents) {
+				chatDB = producerevents.RecordChatStatusChanges(chatDB)
+			}
 			api.chatDaemon, err = chatd.New(options.Pubsub, chatd.Config{
 				Logger:                         options.Logger.Named("chatd"),
-				Database:                       options.Database,
+				Database:                       chatDB,
 				ReplicaID:                      api.ID,
 				StreamPartsDialer:              options.ChatStreamPartsDialer,
 				MaxChatsPerAcquire:             int32(maxChatsPerAcquire), //nolint:gosec // maxChatsPerAcquire is clamped to int32 range above.
@@ -1092,6 +1108,15 @@ func New(options *Options) *API {
 		Help:      "Total chat workspace file uploads by HTTP response status.",
 	}, []string{"status"})
 	options.PrometheusRegistry.MustRegister(api.chatWorkspaceUploadsTotal)
+	if api.Experiments.Enabled(codersdk.ExperimentMCPServerProducerEvents) {
+		api.mcpEventMetrics = mcp.NewEventMetrics(options.PrometheusRegistry)
+		api.mcpEventStallMonitorDone = mcp.NewEventStallMonitor(
+			&mcpProducerEventSource{db: options.Database, now: dbtime.Now},
+			mcp.NewEventStallMetrics(options.PrometheusRegistry),
+			api.Logger.Named("mcp_producer_events"),
+			options.Clock,
+		).Run(api.ctx)
+	}
 	api.wsWatcher = httpapi.NewWSWatcher(options.Clock, wsMetrics.RecordProbe)
 
 	api.workspaceAppServer = workspaceapps.NewServer(workspaceapps.ServerOptions{
@@ -2243,7 +2268,7 @@ func New(options *Options) *API {
 		proxies := []*proxyhealth.ProxyHost{
 			{
 				Host:    api.AccessURL.Host,
-				AppHost: appurl.ConvertAppHostForCSP(api.AccessURL.Host, api.AppHostname),
+				AppHost: appurl.ConvertAppHostForCSP(api.AccessURL.Host, api.subdomainAppHost()),
 			},
 		}
 		if f := api.WorkspaceProxyHostsFn.Load(); f != nil {
@@ -2303,6 +2328,13 @@ type API struct {
 	ctx    context.Context
 	cancel context.CancelFunc
 
+	// passcodeWG tracks one-time passcode work that runs after the request
+	// is answered (storing the passcode, auditing, and enqueuing the
+	// notification). Start it only while holding passcodeMu and after
+	// checking that ctx is not done, so Close cannot race Wait with Go.
+	passcodeMu sync.Mutex
+	passcodeWG sync.WaitGroup
+
 	// DeploymentID is loaded from the database on startup.
 	DeploymentID string
 
@@ -2327,8 +2359,8 @@ type API struct {
 	WebpushDispatcher webpush.Dispatcher
 	QuotaCommitter    atomic.Pointer[proto.QuotaCommitter]
 	AppearanceFetcher atomic.Pointer[appearance.Fetcher]
-	// WorkspaceProxyHostsFn returns the hosts of healthy workspace proxies
-	// for header reasons.
+	// WorkspaceProxyHostsFn returns the hosts of every registered workspace
+	// proxy for header reasons.
 	WorkspaceProxyHostsFn atomic.Pointer[func() []*proxyhealth.ProxyHost]
 	// TemplateScheduleStore is a pointer to an atomic pointer because this is
 	// passed to another struct, and we want them all to be the same reference.
@@ -2355,13 +2387,18 @@ type API struct {
 	// through an in-process aibridge transport instead of calling upstream
 	// providers directly. Registered by coderd at startup once aibridged is
 	// wired in-memory.
-	AIBridgeTransportFactory atomic.Pointer[aibridge.TransportFactory]
+	AIBridgeTransportFactory atomic.Pointer[agplaibridge.TransportFactory]
 	// aiGatewayHandler is the in-memory AI Gateway HTTP handler
 	// (no prefix stripping). Set by RegisterInMemoryAIBridgedHTTPHandler,
 	// used by the enterprise /api/v2/aibridge and /api/v2/ai-gateway
-	// routes (license-gated) which apply their own StripPrefix, and by
-	// the in-memory transport (used by chatd, license-exempt).
+	// routes (license-gated) which apply their own StripPrefix. The
+	// in-memory transport (used by chatd, license-exempt) holds the
+	// daemon directly and bypasses aiGatewayInflight.
 	aiGatewayHandler http.Handler
+	// aiGatewayInflight counts the requests in aiGatewayHandler so that
+	// shutdown can wait for them. Nil until
+	// RegisterInMemoryAIBridgedHTTPHandler.
+	aiGatewayInflight *aibridge.InflightGate
 	// AIGatewayServerMetrics records AI budget cost-control metrics. May be nil.
 	AIGatewayServerMetrics *aibridgedserver.Metrics
 
@@ -2408,6 +2445,12 @@ type API struct {
 	wsWatcher                *httpapi.WSWatcher
 
 	chatWorkspaceUploadsTotal *prometheus.CounterVec
+	// mcpEventMetrics measures MCP events/poll. It is nil when the
+	// mcp-server-producer-events experiment is off.
+	mcpEventMetrics *mcp.EventMetrics
+	// mcpEventStallMonitorDone closes when the MCP producer events stall
+	// monitor stops. It is nil when the experiment is off.
+	mcpEventStallMonitorDone <-chan struct{}
 
 	Acquirer *provisionerdserver.Acquirer
 	// dbRolluper rolls up template usage stats from raw agent and app
@@ -2453,7 +2496,17 @@ func chatDaemonPublishDiffStatusChangeFunc(chatDaemon *chatd.Server) gitsync.Pub
 	return chatDaemon.PublishDiffStatusChange
 }
 
-// Close waits for all WebSocket connections to drain before returning.
+// StopChatAcquisition stops this replica from picking up more chats. Call it
+// when shutdown begins: Close interrupts the chats that the replica runs, and
+// another replica then has to run their current step again.
+func (api *API) StopChatAcquisition() {
+	if api.chatDaemon != nil {
+		api.chatDaemon.StopAcquisition()
+	}
+}
+
+// Close cancels background one-time passcode work and waits for it, then waits
+// for all WebSocket connections to drain before returning.
 func (api *API) Close() error {
 	select {
 	case <-api.ctx.Done():
@@ -2461,6 +2514,10 @@ func (api *API) Close() error {
 	default:
 		api.cancel()
 	}
+
+	api.passcodeMu.Lock()
+	api.passcodeWG.Wait()
+	api.passcodeMu.Unlock()
 
 	wsDone := make(chan struct{})
 	timer := time.NewTimer(10 * time.Second)
@@ -2479,7 +2536,12 @@ func (api *API) Close() error {
 	case <-timer.C:
 		api.Logger.Warn(api.ctx, "websocket shutdown timed out after 10 seconds")
 	}
-	api.dbRolluper.Close()
+	if api.dbRolluper != nil {
+		api.dbRolluper.Close()
+	}
+	if api.mcpEventStallMonitorDone != nil {
+		<-api.mcpEventStallMonitorDone
+	}
 	// chatDiffWorker is unconditionally initialized in New().
 	select {
 	case <-api.gitSyncWorker.Done():
@@ -2533,6 +2595,14 @@ func (api *API) Close() error {
 }
 
 func compressHandler(h http.Handler) http.Handler {
+	return siteCompressor().Handler(h)
+}
+
+// siteCompressor is shared by every API in the process because chi's
+// SetEncoder constructs and discards one encoder per encoding, which costs
+// megabytes for deflate and zstd. The compressor is not modified after
+// construction, and its encoder pools are safe for concurrent use.
+var siteCompressor = sync.OnceValue(func() *middleware.Compressor {
 	level := 5
 	if flag.Lookup("test.v") != nil {
 		level = 1
@@ -2550,9 +2620,8 @@ func compressHandler(h http.Handler) http.Handler {
 			return writeCloser
 		})
 	}
-
-	return cmp.Handler(h)
-}
+	return cmp
+})
 
 type MemoryProvisionerDaemonOption func(*memoryProvisionerDaemonOptions)
 

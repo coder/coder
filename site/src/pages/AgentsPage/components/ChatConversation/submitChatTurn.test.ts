@@ -69,10 +69,10 @@ const buildParams = (
 		mcpServerIds: ["mcp-1"],
 		editMessage: vi.fn().mockResolvedValue(undefined),
 		saveQueuedMessage: vi.fn().mockResolvedValue(undefined),
+		preparePin: () => vi.fn(),
 		sendMessage: vi.fn().mockResolvedValue({ queued: false }),
 		onRequestError: vi.fn(),
 		invalidateChat: vi.fn(),
-		scrollToEnd: vi.fn(),
 		setCachedChatPlanMode: vi.fn(),
 		...overrides,
 	};
@@ -244,8 +244,7 @@ describe("submitChatTurn", () => {
 		);
 	});
 
-	it("reports a failed compaction without sending", async () => {
-		const store = createChatStore();
+	it("propagates a failed compaction without sending", async () => {
 		const compact = vi.fn().mockRejectedValue(new Error("compact failed"));
 		const sendMessage = vi.fn();
 
@@ -253,7 +252,6 @@ describe("submitChatTurn", () => {
 			submitChatTurn(
 				buildParams({
 					message: "/compact",
-					store,
 					compact,
 					sendMessage,
 				}),
@@ -262,10 +260,9 @@ describe("submitChatTurn", () => {
 
 		expect(compact).toHaveBeenCalledTimes(1);
 		expect(sendMessage).not.toHaveBeenCalled();
-		expect(toast.error).toHaveBeenCalled();
 	});
 
-	it("edits with a recovered model without scrolling", async () => {
+	it("edits with a recovered model", async () => {
 		const originalMessage: ChatMessage = {
 			...MockChatMessage,
 			id: 5,
@@ -273,7 +270,6 @@ describe("submitChatTurn", () => {
 			content: [{ type: "text", text: "old" }],
 		};
 		const editMessage = vi.fn().mockResolvedValue(undefined);
-		const scrollToEnd = vi.fn();
 		const sendMessage = vi.fn();
 
 		await submitChatTurn(
@@ -282,7 +278,6 @@ describe("submitChatTurn", () => {
 				editingTarget: { kind: "history", id: 5 },
 				store: seededStore([originalMessage]),
 				editMessage,
-				scrollToEnd,
 				sendMessage,
 			}),
 		);
@@ -295,7 +290,6 @@ describe("submitChatTurn", () => {
 				mcp_server_ids: ["mcp-1"],
 			}),
 		});
-		expect(scrollToEnd).not.toHaveBeenCalled();
 		expect(sendMessage).not.toHaveBeenCalled();
 	});
 
@@ -449,9 +443,8 @@ describe("submitChatTurn", () => {
 		const store = seededStore([textMessage(1, "user", "first")]);
 		const error = new Error("send failed");
 		const sendMessage = vi.fn().mockRejectedValue(error);
-		const onRequestError = vi.fn();
 		const invalidateChat = vi.fn();
-		const scrollToEnd = vi.fn(() => {
+		const onRequestError = vi.fn(() => {
 			expect(visibleTexts(store)).toEqual(["first"]);
 		});
 
@@ -462,12 +455,10 @@ describe("submitChatTurn", () => {
 					sendMessage,
 					onRequestError,
 					invalidateChat,
-					scrollToEnd,
 				}),
 			),
 		).rejects.toThrow("send failed");
 
-		expect(scrollToEnd).toHaveBeenCalledWith({ behavior: "smooth" });
 		expect(visibleTexts(store)).toEqual(["first"]);
 		expect(onRequestError).toHaveBeenCalledWith(error);
 		expect(invalidateChat).toHaveBeenCalledWith("chat-1");
@@ -523,8 +514,7 @@ describe("submitChatTurn", () => {
 			textMessage(2, "assistant", "answer"),
 		]);
 		const error = new Error("edit failed");
-		const onRequestError = vi.fn();
-		const scrollToEnd = vi.fn(() => {
+		const onRequestError = vi.fn(() => {
 			expect(visibleTexts(store)).toEqual(["first", "answer"]);
 		});
 
@@ -536,12 +526,10 @@ describe("submitChatTurn", () => {
 					store,
 					editMessage: vi.fn().mockRejectedValue(error),
 					onRequestError,
-					scrollToEnd,
 				}),
 			),
 		).rejects.toThrow("edit failed");
 
-		expect(scrollToEnd).toHaveBeenCalledWith({ behavior: "smooth" });
 		expect(onRequestError).toHaveBeenCalledWith(error);
 		expect(visibleTexts(store)).toEqual(["first", "answer"]);
 	});

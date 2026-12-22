@@ -20,10 +20,12 @@ import type {
 	WorkspaceAgentRepoChanges,
 } from "#/api/typesGenerated";
 import { toast } from "#/components/Toaster/toast";
+import { useAuthenticated } from "#/hooks/useAuthenticated";
 import { useTime } from "#/hooks/useTime";
 import { useFeatureVisibility } from "#/modules/dashboard/useFeatureVisibility";
 import type { AgentsPageOutletContext } from "../AgentsPageLayout";
 import { useChatAttachments } from "../hooks/useChatAttachments";
+import { getOverviewAttachments } from "../utils/overviewAttachments";
 import {
 	getPersistedCollapsedSections,
 	setPersistedSectionCollapsed,
@@ -33,7 +35,6 @@ import {
 	resolveOverviewSectionOrder,
 } from "../utils/overviewSections";
 import { getOverviewWorkspaceStatus } from "../utils/overviewWorkspace";
-import { prNumber } from "../utils/pullRequest";
 import { getChatCostTreeID } from "./ChatConversation/chatHelpers";
 import {
 	type ChatStore,
@@ -46,12 +47,7 @@ import {
 	ChatOverviewCardView,
 	type OverviewTarget,
 } from "./ChatOverviewCardView";
-import {
-	countRepoChanges,
-	isSelectableRef,
-	primaryRefIdFor,
-	repoLabel,
-} from "./GitPanel/gitViews";
+import { countRepoChanges, repoLabel } from "./GitPanel/gitViews";
 
 type ChatOverviewCardProps = {
 	ref?: React.Ref<HTMLElement>;
@@ -123,17 +119,17 @@ export const ChatOverviewCard: React.FC<ChatOverviewCardProps> = ({
 	const statusOverrides = useChatSelector(store, selectSubagentStatusOverrides);
 	const { activeChatChildren } =
 		useOutletContext<AgentsPageOutletContext | undefined>() ?? {};
-	const { attachments, earlierAttachmentsRequest } = useChatAttachments({
-		chatId: chat.id,
-		store,
-		hasMoreMessages,
-		enabled: true,
-	});
+	const { user } = useAuthenticated();
+	const { attachments, evictedFileIds, earlierAttachmentsRequest } =
+		useChatAttachments({
+			chatId: chat.id,
+			store,
+			chatFiles: chat.files,
+			hasMoreMessages,
+		});
 
 	const isWorkspaceLoading =
 		Boolean(chat.workspace_id) && !workspace && !isWorkspaceUnavailable;
-
-	const primaryRefId = primaryRefIdFor(chat.diff_status);
 
 	const overview: ChatOverview = {
 		cost: getOverviewCost(showCost, costQuery),
@@ -152,25 +148,14 @@ export const ChatOverviewCard: React.FC<ChatOverviewCardProps> = ({
 				...countRepoChanges(repo),
 			}))
 			.sort((a, b) => a.root.localeCompare(b.root)),
-		// Branch rows have no number, so they stay out.
-		pullRequests: (chat.diff_statuses ?? []).flatMap((status) => {
-			const number = prNumber(status);
-			return number
-				? [
-						{
-							number,
-							status,
-							isSelectable: isSelectableRef(status, primaryRefId),
-						},
-					]
-				: [];
-		}),
+		branches: chat.diff_statuses ?? [],
+		primaryBranch: chat.diff_status,
 		subagents: (activeChatChildren ?? chat.children).map((child) => ({
 			id: child.id,
 			title: child.title,
 			status: statusOverrides.get(child.id) ?? child.status,
 		})),
-		attachments: attachments ?? [],
+		...getOverviewAttachments(attachments, evictedFileIds, chat, user.id),
 	};
 
 	return (

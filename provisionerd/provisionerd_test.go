@@ -806,6 +806,55 @@ func TestProvisionerd(t *testing.T) {
 		require.NoError(t, server.Close())
 	})
 
+	t.Run("ShutdownDuringAcquire", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitShort)
+		done := make(chan struct{})
+		t.Cleanup(func() { close(done) })
+		acquiring := make(chan struct{})
+		failed := make(chan *proto.FailedJob, 1)
+		archive := testutil.CreateTar(t, map[string]string{"test.txt": "content"})
+		server := createProvisionerd(t, func(context.Context) (proto.DRPCProvisionerDaemonClient, error) {
+			return createProvisionerDaemonClient(t, done, provisionerDaemonTestServer{
+				acquireJobWithCancel: func(stream proto.DRPCProvisionerDaemon_AcquireJobWithCancelStream) error {
+					close(acquiring)
+					// Coderd assigned the job before receiving CancelAcquire, but
+					// the response only reaches the daemon after shutdown starts.
+					if _, err := stream.Recv(); err != nil {
+						return err
+					}
+					return stream.Send(&proto.AcquiredJob{
+						JobId:                 "test",
+						Provisioner:           "someprovisioner",
+						TemplateSourceArchive: archive,
+						Type: &proto.AcquiredJob_WorkspaceBuild_{
+							WorkspaceBuild: &proto.AcquiredJob_WorkspaceBuild{Metadata: &sdkproto.Metadata{}},
+						},
+					})
+				},
+				updateJob: func(context.Context, *proto.UpdateJobRequest) (*proto.UpdateJobResponse, error) {
+					return &proto.UpdateJobResponse{}, nil
+				},
+				failJob: func(_ context.Context, job *proto.FailedJob) (*proto.Empty, error) {
+					failed <- job
+					return &proto.Empty{}, nil
+				},
+			}), nil
+		}, provisionerd.LocalProvisioners{
+			"someprovisioner": createProvisionerClient(t, done, provisionerTestServer{
+				init: func(_ *provisionersdk.Session, _ *provisionersdk.InitRequest, canceled <-chan struct{}) *sdkproto.InitComplete {
+					<-canceled
+					return &sdkproto.InitComplete{Error: "canceled during init"}
+				},
+			}),
+		})
+		testutil.TryReceive(ctx, t, acquiring)
+		require.NoError(t, server.Shutdown(ctx, true))
+		job := testutil.TryReceive(ctx, t, failed)
+		require.Equal(t, "test", job.JobId)
+		require.Contains(t, job.Error, "canceled during init")
+	})
+
 	t.Run("ShutdownFromJob", func(t *testing.T) {
 		t.Parallel()
 		done := make(chan struct{})

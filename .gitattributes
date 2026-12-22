@@ -20,6 +20,7 @@ docs/reference/api/sidebar.yml linguist-generated=true
 docs/reference/cli/sidebar.yml linguist-generated=true
 coderd/apidoc/swagger.json linguist-generated=true
 coderd/database/dump.sql linguist-generated=true
+coderd/database/migrations/changes.json linguist-generated=true
 
 # Database codegen (sqlc)
 coderd/database/queries.sql.go linguist-generated=true

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"slices"
 	"sync"
 	"time"
@@ -280,7 +281,7 @@ func (r *Runner) watchNotificationsSMTP(ctx context.Context, user codersdk.User,
 	// Dedupe repeated polls by message ID; len(seen) is the count so far.
 	seen := make(map[string]bool)
 
-	apiURL := fmt.Sprintf("%s/messages?email=%s", r.cfg.SMTPApiURL, user.Email)
+	apiURL := fmt.Sprintf("%s/messages?%s", r.cfg.SMTPApiURL, url.Values{"email": {user.Email}}.Encode())
 	httpClient := r.cfg.SMTPHttpClient
 
 	const smtpPollInterval = 2 * time.Second

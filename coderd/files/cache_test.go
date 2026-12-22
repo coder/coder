@@ -15,7 +15,6 @@ import (
 	"golang.org/x/sync/errgroup"
 
 	"cdr.dev/slog/v3/sloggers/slogtest"
-	"github.com/coder/coder/v2/coderd/coderdtest"
 	"github.com/coder/coder/v2/coderd/coderdtest/promhelp"
 	"github.com/coder/coder/v2/coderd/database"
 	"github.com/coder/coder/v2/coderd/database/dbauthz"
@@ -25,6 +24,7 @@ import (
 	"github.com/coder/coder/v2/coderd/files"
 	"github.com/coder/coder/v2/coderd/rbac"
 	"github.com/coder/coder/v2/coderd/rbac/policy"
+	"github.com/coder/coder/v2/coderd/rbac/rbactest"
 	"github.com/coder/coder/v2/testutil"
 )
 
@@ -42,7 +42,7 @@ func TestCancelledFetch(t *testing.T) {
 		}, nil
 	})
 
-	cache := files.New(prometheus.NewRegistry(), &coderdtest.FakeAuthorizer{})
+	cache := files.New(prometheus.NewRegistry(), &rbactest.FakeAuthorizer{})
 
 	// Cancel the context for the first call; should fail.
 	ctx, cancel := context.WithCancel(dbauthz.AsFileReader(testutil.Context(t, testutil.WaitShort)))
@@ -68,7 +68,7 @@ func TestCancelledConcurrentFetch(t *testing.T) {
 		}, nil
 	})
 
-	cache := files.LeakCache{Cache: files.New(prometheus.NewRegistry(), &coderdtest.FakeAuthorizer{})}
+	cache := files.LeakCache{Cache: files.New(prometheus.NewRegistry(), &rbactest.FakeAuthorizer{})}
 
 	ctx := dbauthz.AsFileReader(testutil.Context(t, testutil.WaitShort))
 
@@ -96,7 +96,7 @@ func TestConcurrentFetch(t *testing.T) {
 		return database.File{ID: fileID}, nil
 	})
 
-	cache := files.New(prometheus.NewRegistry(), &coderdtest.FakeAuthorizer{})
+	cache := files.New(prometheus.NewRegistry(), &rbactest.FakeAuthorizer{})
 	ctx := dbauthz.AsFileReader(testutil.Context(t, testutil.WaitShort))
 
 	// Expect 2 calls to Acquire before we continue the test
@@ -214,7 +214,7 @@ func TestConcurrency(t *testing.T) {
 		}, nil
 	}).AnyTimes()
 
-	c := files.New(reg, &coderdtest.FakeAuthorizer{})
+	c := files.New(reg, &rbactest.FakeAuthorizer{})
 
 	batches := 1000
 	groups := make([]*errgroup.Group, 0, batches)
@@ -268,7 +268,7 @@ func TestRelease(t *testing.T) {
 		}, nil
 	}).AnyTimes()
 
-	c := files.New(reg, &coderdtest.FakeAuthorizer{})
+	c := files.New(reg, &rbactest.FakeAuthorizer{})
 
 	batches := 100
 	ids := make([]uuid.UUID, 0, batches)
@@ -337,7 +337,7 @@ func TestRelease(t *testing.T) {
 	require.Equal(t, batches, promhelp.CounterValue(t, reg, cachePromMetricName("open_files_total"), nil))
 }
 
-func cacheAuthzSetup(t *testing.T) (database.Store, *files.Cache, *coderdtest.RecordingAuthorizer) {
+func cacheAuthzSetup(t *testing.T) (database.Store, *files.Cache, *rbactest.RecordingAuthorizer) {
 	t.Helper()
 
 	logger := slogtest.Make(t, &slogtest.Options{})
@@ -345,13 +345,13 @@ func cacheAuthzSetup(t *testing.T) (database.Store, *files.Cache, *coderdtest.Re
 
 	db, _ := dbtestutil.NewDB(t)
 	authz := rbac.NewAuthorizer(reg)
-	rec := &coderdtest.RecordingAuthorizer{
+	rec := &rbactest.RecordingAuthorizer{
 		Called:  nil,
 		Wrapped: authz,
 	}
 
 	// Dbauthz wrap the db
-	db = dbauthz.New(db, rec, logger, coderdtest.AccessControlStorePointer())
+	db = dbauthz.New(db, rec, logger, rbactest.AccessControlStorePointer())
 	c := files.New(reg, rec)
 	return db, c, rec
 }

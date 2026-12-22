@@ -808,6 +808,26 @@ func TestIsZeroChatModelCallConfigReasoningModel(t *testing.T) {
 	require.True(t, isZeroChatModelCallConfig(&codersdk.ChatModelCallConfig{OpenAIConfig: &codersdk.ChatModelOpenAIConfig{}}))
 }
 
+func TestChatDiffLocalFileOutdatedAgent(t *testing.T) {
+	t.Parallel()
+
+	err := codersdk.NewError(http.StatusBadRequest, codersdk.Response{
+		Message:     "Query parameters have invalid values.",
+		Validations: []codersdk.ValidationError{{Field: "root", Detail: `"root" is not a valid query param`}},
+	})
+	rw := httptest.NewRecorder()
+	api := &API{}
+
+	api.writeChatDiffLocalFileError(t.Context(), rw, uuid.New(), err)
+
+	require.Equal(t, http.StatusConflict, rw.Code)
+
+	var response codersdk.Response
+	require.NoError(t, json.NewDecoder(rw.Body).Decode(&response))
+	require.Equal(t, "Your workspace agent is out of date.", response.Message)
+	require.Equal(t, "Restart your workspace to expand the diff.", response.Detail)
+}
+
 func TestWriteWorkspaceAgentUploadError(t *testing.T) {
 	t.Parallel()
 

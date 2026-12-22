@@ -873,6 +873,7 @@ func TestWorkspaceProxyWorkspaceApps(t *testing.T) {
 		deploymentValues.DisablePathApps = serpent.Bool(opts.DisablePathApps)
 		deploymentValues.Dangerous.AllowPathAppSharing = serpent.Bool(opts.DangerousAllowPathAppSharing)
 		deploymentValues.Dangerous.AllowPathAppSiteOwnerAccess = serpent.Bool(opts.DangerousAllowPathAppSiteOwnerAccess)
+		deploymentValues.Dangerous.AllowCrossOriginAppRequests = serpent.Bool(opts.DangerousAllowCrossOriginAppRequests)
 		deploymentValues.Experiments = []string{
 			"*",
 		}
@@ -960,6 +961,7 @@ func TestWorkspaceProxyWorkspaceApps_BlockDirect(t *testing.T) {
 		deploymentValues.DisablePathApps = serpent.Bool(opts.DisablePathApps)
 		deploymentValues.Dangerous.AllowPathAppSharing = serpent.Bool(opts.DangerousAllowPathAppSharing)
 		deploymentValues.Dangerous.AllowPathAppSiteOwnerAccess = serpent.Bool(opts.DangerousAllowPathAppSiteOwnerAccess)
+		deploymentValues.Dangerous.AllowCrossOriginAppRequests = serpent.Bool(opts.DangerousAllowCrossOriginAppRequests)
 		deploymentValues.Experiments = []string{
 			"*",
 		}
@@ -1076,8 +1078,8 @@ func createDERPClient(t *testing.T, ctx context.Context, name string, derpURL st
 // testDERPSend sends a message from src to dstKey and waits for it to be
 // received on dstCh.
 //
-// If the packet doesn't arrive within 500ms, it will try to send it again until
-// the context expires.
+// Retry once promptly while the mesh learns about the new clients, then
+// retry every 500ms until the context expires.
 //
 //nolint:revive
 func testDERPSend(t *testing.T, ctx context.Context, dstKey key.NodePublic, dstCh <-chan derp.ReceivedPacket, src *derphttp.Client) {
@@ -1093,8 +1095,8 @@ func testDERPSend(t *testing.T, ctx context.Context, dstKey key.NodePublic, dstC
 	err = src.Send(dstKey, msg)
 	require.NoError(t, err, "send message via DERP")
 
-	ticker := time.NewTicker(time.Millisecond * 500)
-	defer ticker.Stop()
+	retry := time.NewTimer(testutil.IntervalFast)
+	defer retry.Stop()
 	for {
 		select {
 		case pkt := <-dstCh:
@@ -1110,12 +1112,10 @@ func testDERPSend(t *testing.T, ctx context.Context, dstKey key.NodePublic, dstC
 		case <-ctx.Done():
 			t.Fatal("timed out waiting for valid packet")
 			return
-		case <-ticker.C:
+		case <-retry.C:
+			retry.Reset(500 * time.Millisecond)
 		}
 
-		// Send another packet. Since we're sending packets immediately
-		// after opening the clients, they might not be meshed together
-		// properly yet.
 		err = src.Send(dstKey, msg)
 		require.NoError(t, err, "send message via DERP")
 	}

@@ -146,9 +146,15 @@ export type ChatStoreState = {
 	view: ChatView;
 };
 
+type LiveMessageListener = (messages: readonly TypesGen.ChatMessage[]) => void;
+
 export type ChatStore = {
 	getSnapshot: () => ChatStoreState;
 	subscribe: (listener: () => void) => () => void;
+	// Reports messages with new IDs after each connection's first status.
+	// Messages are buffered only while subscribed. A history reset in the
+	// same batch can leave the listener with an empty list.
+	subscribeLiveMessages: (listener: LiveMessageListener) => () => void;
 	batch: (fn: () => void) => void;
 	// Fills a new store with the newest messages page. After that, only
 	// stream events and older pages change its messages and queue.
@@ -229,10 +235,27 @@ export const createChatStore = (): ChatStore => {
 	let highestMessageID = 0;
 	const receivedQueuedIDs = new Set<number>();
 	const listeners = new Set<() => void>();
+	const liveMessageListeners = new Set<LiveMessageListener>();
+	const liveMessages: TypesGen.ChatMessage[] = [];
+	// The server sends catch-up messages before each connection's first status.
+	// Live listeners skip them, including messages sent during a disconnect.
+	let catchUpDone = false;
 
 	const emit = (): void => {
-		for (const listener of listeners) {
-			listener();
+		try {
+			if (liveMessages.length > 0) {
+				// A later history_reset in this batch may have deleted some messages.
+				const added = liveMessages
+					.splice(0)
+					.filter((message) => state.messagesByID.has(message.id));
+				for (const listener of liveMessageListeners) {
+					listener(added);
+				}
+			}
+		} finally {
+			for (const listener of listeners) {
+				listener();
+			}
 		}
 	};
 
@@ -419,8 +442,21 @@ export const createChatStore = (): ChatStore => {
 				listeners.delete(listener);
 			};
 		},
+		subscribeLiveMessages: (listener) => {
+			liveMessageListeners.add(listener);
+			return () => {
+				liveMessageListeners.delete(listener);
+			};
+		},
 		batch,
 		upsertDurableMessages: (messages) => {
+			if (catchUpDone && liveMessageListeners.size > 0) {
+				for (const message of messages) {
+					if (!state.messagesByID.has(message.id)) {
+						liveMessages.push(message);
+					}
+				}
+			}
 			batch(() => {
 				writeMessages(messages);
 				endPending(messages);
@@ -478,6 +514,7 @@ export const createChatStore = (): ChatStore => {
 			});
 		},
 		applyServerChatStatus: (status) => {
+			catchUpDone = true;
 			setState((current) => {
 				const turnError = status === "error" ? current.turnError : null;
 				if (current.chatStatus === status && current.turnError === turnError) {
@@ -609,6 +646,7 @@ export const createChatStore = (): ChatStore => {
 			}));
 		},
 		resetTransportReplayState: () => {
+			catchUpDone = false;
 			if (
 				state.reconnectState === null &&
 				state.streamState === null &&
@@ -639,6 +677,7 @@ export const createChatStore = (): ChatStore => {
 			});
 		},
 		resetTransientState: () => {
+			catchUpDone = false;
 			if (
 				state.streamState === null &&
 				state.chatStatus === null &&

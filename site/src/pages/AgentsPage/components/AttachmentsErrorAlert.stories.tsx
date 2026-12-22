@@ -28,13 +28,3 @@ export const OverviewCardRetrying: Story = {
 	args: { isRetrying: true },
 	decorators: [overviewCardWidth],
 };
-
-export const AttachmentsList: Story = {
-	decorators: [
-		(Story) => (
-			<div className="w-90 p-4">
-				<Story />
-			</div>
-		),
-	],
-};

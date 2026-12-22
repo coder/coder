@@ -21,6 +21,7 @@ import {
 	agentPProfPort,
 	coderBinary,
 	coderPort,
+	defaultOrganizationDisplayName,
 	defaultOrganizationName,
 	defaultPassword,
 	license,
@@ -356,7 +357,10 @@ export const createTemplate = async (
 		const pickerIsDisabled = await orgPicker.isDisabled();
 		if (!pickerIsDisabled) {
 			await orgPicker.click();
-			await page.getByText(orgName, { exact: true }).click();
+			await page
+				.getByRole("option")
+				.getByText(defaultOrganizationDisplayName, { exact: true })
+				.click();
 		}
 	}
 
@@ -938,7 +942,7 @@ export const createServer = async (port: number): Promise<MockServer> => {
 	const app = express();
 	// We need to specify the local IP address as the web server
 	// tends to fail with IPv6 related error:
-	// listen EADDRINUSE: address already in use :::50516
+	// listen EADDRINUSE: address already in use :::<port>
 	const server = await new Promise<Server>((resolve) => {
 		const s = app.listen(port, "0.0.0.0", () => resolve(s));
 	});
@@ -1363,7 +1367,6 @@ type UserValues = {
 export async function createUser(
 	page: Page,
 	userValues: Partial<UserValues> = {},
-	orgName = defaultOrganizationName,
 ): Promise<UserValues> {
 	const returnTo = page.url();
 
@@ -1394,7 +1397,10 @@ export async function createUser(
 		const pickerIsDisabled = await orgPicker.isDisabled();
 		if (!pickerIsDisabled) {
 			await orgPicker.click();
-			await page.getByText(orgName, { exact: true }).click();
+			await page
+				.getByRole("option")
+				.getByText(defaultOrganizationDisplayName, { exact: true })
+				.click();
 		}
 	}
 

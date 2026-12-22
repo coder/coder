@@ -1,6 +1,6 @@
 import type * as TypesGen from "#/api/typesGenerated";
 import { MockChatMessage } from "#/testHelpers/chatEntities";
-import { buildDisplayMessages } from "./messageHelpers";
+import { buildDisplayMessages, getVisibleContent } from "./messageHelpers";
 import { parseMessagesWithMergedTools } from "./messageParsing";
 import {
 	workingFixtureTime as at,
@@ -261,7 +261,7 @@ describe("groupWorkingBlocks", () => {
 		expect(rowIds(rows, block.slices)).toEqual([steps[0].id, steps[2].id]);
 		expect(block).toMatchObject({
 			stepCount: 2,
-			isLive: false,
+			state: "complete",
 			isPartial: false,
 			startedAt: WORKING_FIXTURE_START + 1000,
 			endedAt: WORKING_FIXTURE_START + 13000,
@@ -307,7 +307,7 @@ describe("groupWorkingBlocks", () => {
 				liveKey: `working:live:message:${prompt.id}:0`,
 			},
 			{
-				stepCount: 1,
+				stepCount: 2,
 				startedAt: WORKING_FIXTURE_START + 3000,
 				endedAt: WORKING_FIXTURE_START + 6000,
 				key: `working:through:message:${answer.id}`,
@@ -327,7 +327,7 @@ describe("groupWorkingBlocks", () => {
 		]);
 		expect(layout.blocks).toMatchObject([
 			{
-				stepCount: 2,
+				stepCount: 3,
 				startedAt: WORKING_FIXTURE_START + 500,
 				endedAt: WORKING_FIXTURE_START + 6000,
 				key: `working:through:message:${answer.id}`,
@@ -496,29 +496,57 @@ describe("groupWorkingBlocks", () => {
 		expect(blocks[0]).toMatchObject({ stepCount: 1 });
 	});
 
-	it("counts a reissued hidden call once, ignoring its unanswered first call", () => {
+	it("leaves reasoning unfolded when its hidden call got no result", () => {
 		const prompt = user("Go");
-		const steps = step("a", 1, 2, { leading: [hiddenCall("unanswered")] });
-		const answer = message("assistant", [
-			hiddenCall("search"),
-			citation,
-			hiddenResult("search"),
-			text("Go 1.27 is out."),
+		// An interrupt ends the step before the provider answers the call.
+		const interrupted = message("assistant", [
+			reasoning("Look it up", at(1), at(2)),
+			hiddenCall("unanswered", at(2)),
 		]);
-		const { blocks } = group([prompt, ...steps, answer]);
 
-		expect(blocks).toMatchObject([{ stepCount: 2 }]);
+		expect(group([prompt, interrupted]).blocks).toEqual([]);
+	});
+
+	it("folds an answer's reasoning into a one-step block when its hidden call got a result", () => {
+		const prompt = user("Go");
+		const answer = message("assistant", [
+			reasoning("Look it up", at(1), at(2)),
+			hiddenCall("answered", at(2)),
+			hiddenResult("answered", at(3)),
+			text("Done."),
+		]);
+
+		expect(group([prompt, answer]).blocks).toMatchObject([{ stepCount: 1 }]);
 	});
 
 	it.each([
-		{ name: "no answer", answers: [] },
+		["reasoning", reasoning("", at(3), at(4))],
+		["text", text("")],
+	])(
+		"does not count an answer with leading blank %s as a step of the block before it",
+		(_name, blank) => {
+			const prompt = user("Go");
+			const steps = step("a", 1, 2);
+			const answer = message("assistant", [blank, text("Done.")]);
+
+			expect(group([prompt, ...steps, answer]).blocks).toMatchObject([
+				{ stepCount: 1 },
+			]);
+		},
+	);
+
+	it.each([
+		{ name: "no answer", answers: [], stepCount: 2 },
 		{
 			name: "a cited answer",
 			answers: [[text("Go 1.27"), citation, text(" is out."), citation]],
+			// chatd's interrupt path split this call across two assistant messages,
+			// so the search message and the cited answer message both count.
+			stepCount: 3,
 		},
 	])(
 		"keeps the step of a search an interrupt committed apart from its row with $name",
-		({ answers }) => {
+		({ answers, stepCount }) => {
 			const prompt = user("Go");
 			const steps = step("a", 1, 2);
 			// chatd commits the call and result as separate messages that render
@@ -531,11 +559,11 @@ describe("groupWorkingBlocks", () => {
 
 			expect(
 				group([prompt, ...steps, ...search, ...after]).blocks,
-			).toMatchObject([{ stepCount: 2 }]);
+			).toMatchObject([{ stepCount }]);
 		},
 	);
 
-	it("counts a hidden call that rendered no row before the block's first step", () => {
+	it("folds a hidden call that rendered no row into the block the next row starts", () => {
 		const prompt = user("Go");
 		// The answer's own call stays out of the block that follows it.
 		const answer = message("assistant", [
@@ -570,7 +598,7 @@ describe("groupWorkingBlocks", () => {
 		]);
 	});
 
-	it("leaves an answer's reasoning unfolded in a turn without steps", () => {
+	it("leaves an answer's reasoning unfolded in a turn without tool calls or searches", () => {
 		const prompt = user("Go");
 		const answer = message("assistant", [reasoning("Easy"), text("Done.")]);
 		const { blocks } = group([prompt, answer]);
@@ -600,7 +628,7 @@ describe("groupWorkingBlocks", () => {
 			thinking.id,
 			second[0].id,
 		]);
-		expect(blocks[0].stepCount).toBe(2);
+		expect(blocks[0].stepCount).toBe(3);
 	});
 
 	it("folds a web search row that sits between tool steps", () => {
@@ -660,7 +688,7 @@ describe("groupWorkingBlocks", () => {
 		);
 
 		expect(blocks).toHaveLength(2);
-		expect(blocks.reduce((total, block) => total + block.stepCount, 0)).toBe(3);
+		expect(blocks.reduce((total, block) => total + block.stepCount, 0)).toBe(4);
 	});
 
 	it.each(["ask_user_question", "propose_plan", "chat_summarized"])(
@@ -692,7 +720,7 @@ describe("groupWorkingBlocks", () => {
 		expect(blocks[0]).toMatchObject({ stepCount: 2 });
 	});
 
-	it("uses the wall-clock span of parallel tools rather than their sum", () => {
+	it("counts parallel tool calls as one step and uses their wall-clock span rather than their sum", () => {
 		const prompt = user("Go");
 		const parallel = message(
 			"assistant",
@@ -707,7 +735,7 @@ describe("groupWorkingBlocks", () => {
 		const { blocks } = group([prompt, parallel, results]);
 
 		expect(blocks[0]).toMatchObject({
-			stepCount: 2,
+			stepCount: 1,
 			startedAt: WORKING_FIXTURE_START + 1000,
 			endedAt: WORKING_FIXTURE_START + 11_000,
 		});
@@ -917,7 +945,7 @@ describe("groupWorkingBlocks", () => {
 			expect(blocks).toHaveLength(1);
 			expect(rowIds(rows, blocks[0].slices)).toEqual([steps[0].id, "live"]);
 			expect(blocks[0]).toMatchObject({
-				isLive: true,
+				state: "working",
 				stepCount: 2,
 				memberIds: [steps[0].id],
 				startedAt: WORKING_FIXTURE_START + 1000,
@@ -936,7 +964,7 @@ describe("groupWorkingBlocks", () => {
 
 			expect(blocks).toHaveLength(1);
 			expect(rowIds(rows, blocks[0].slices)).toEqual([steps[0].id]);
-			expect(blocks[0].isLive).toBe(true);
+			expect(blocks[0].state).toBe("replying");
 		});
 
 		it("keeps a live answer row with reasoning in the live block", () => {
@@ -952,7 +980,7 @@ describe("groupWorkingBlocks", () => {
 				[`${steps[0].id}`, "live[0]"],
 				"live[1]",
 			]);
-			expect(live.blocks[0]).toMatchObject({ isLive: true, stepCount: 1 });
+			expect(live.blocks[0]).toMatchObject({ state: "replying", stepCount: 2 });
 		});
 
 		it("counts an answer's hidden call without citations toward the block it closes", () => {
@@ -972,7 +1000,7 @@ describe("groupWorkingBlocks", () => {
 				[`${steps[0].id}`],
 				"live",
 			]);
-			expect(live.blocks).toMatchObject([{ stepCount: 2, isLive: true }]);
+			expect(live.blocks).toMatchObject([{ stepCount: 2, state: "replying" }]);
 			expect(layoutOf(persisted)).toEqual([
 				`${prompt.id}`,
 				[`${steps[0].id}`],
@@ -1023,7 +1051,9 @@ describe("groupWorkingBlocks", () => {
 				[`${steps[0].id}`],
 				"live",
 			]);
-			expect(streaming.blocks).toMatchObject([{ key: first, isLive: true }]);
+			expect(streaming.blocks).toMatchObject([
+				{ key: first, state: "replying" },
+			]);
 			expect(layoutOf(next)).toEqual([
 				`${prompt.id}`,
 				[`${steps[0].id}`],
@@ -1033,12 +1063,12 @@ describe("groupWorkingBlocks", () => {
 			expect(next.blocks).toMatchObject([
 				{
 					liveKey: first,
-					isLive: false,
+					state: "complete",
 					endedAt: WORKING_FIXTURE_START + 2000,
 				},
 				{
 					key: second,
-					isLive: true,
+					state: "working",
 					liveWorkOrdinal: 0,
 					pieceKeys: [],
 					startedAt: WORKING_FIXTURE_START + 3000,
@@ -1056,8 +1086,8 @@ describe("groupWorkingBlocks", () => {
 				[`${answer.id}[1]`, "live"],
 			]);
 			expect(persisted.blocks).toMatchObject([
-				{ liveKey: first, isLive: false },
-				{ key: second, isLive: true, pieceKeys: [`${answer.id}:0`] },
+				{ liveKey: first, state: "complete" },
+				{ key: second, state: "working", pieceKeys: [`${answer.id}:0`] },
 			]);
 		});
 
@@ -1095,7 +1125,7 @@ describe("groupWorkingBlocks", () => {
 				`${answer.id}[1]`,
 			]);
 			expect(persisted.blocks).toMatchObject([
-				{ stepCount: 0, key: `working:through:message:${answer.id}` },
+				{ stepCount: 1, key: `working:through:message:${answer.id}` },
 			]);
 		});
 
@@ -1119,7 +1149,6 @@ describe("groupWorkingBlocks", () => {
 					citation,
 					text("Go 1.27 is out."),
 				],
-				stepCount: 1,
 			},
 			{
 				name: "the search before its reasoning",
@@ -1138,7 +1167,6 @@ describe("groupWorkingBlocks", () => {
 					citation,
 					text("Go 1.27 is out."),
 				],
-				stepCount: 1,
 			},
 			{
 				name: "text before the search",
@@ -1157,7 +1185,6 @@ describe("groupWorkingBlocks", () => {
 					citation,
 					text("Go 1.27 is out."),
 				],
-				stepCount: 1,
 			},
 			{
 				name: "two searches",
@@ -1180,7 +1207,6 @@ describe("groupWorkingBlocks", () => {
 					citation,
 					text("Go 1.27 is out."),
 				],
-				stepCount: 2,
 			},
 			{
 				name: "a search without citations",
@@ -1196,11 +1222,10 @@ describe("groupWorkingBlocks", () => {
 					searchResult("a"),
 					text("Nothing new."),
 				],
-				stepCount: 1,
 			},
 		])(
 			"keeps one search block through streaming and persistence with $name",
-			({ live, persisted, stepCount }) => {
+			({ live, persisted }) => {
 				const prompt = user("Go");
 				const liveKey = `working:live:message:${prompt.id}:0`;
 				const prefixBlocks = live.map(
@@ -1215,7 +1240,8 @@ describe("groupWorkingBlocks", () => {
 					expect(blocks).toMatchObject([
 						{
 							key: liveKey,
-							isLive: true,
+							stepCount: 1,
+							state: expect.stringMatching(/^(working|replying)$/),
 							startedAt: WORKING_FIXTURE_START + 1000,
 						},
 					]);
@@ -1225,8 +1251,8 @@ describe("groupWorkingBlocks", () => {
 				).toMatchObject([
 					{
 						liveKey,
-						stepCount,
-						isLive: false,
+						stepCount: 1,
+						state: "complete",
 						startedAt: WORKING_FIXTURE_START + 1000,
 					},
 				]);
@@ -1248,7 +1274,7 @@ describe("groupWorkingBlocks", () => {
 
 			expect(blocks).toHaveLength(1);
 			expect(blocks[0]).toMatchObject({
-				isLive: false,
+				state: "complete",
 				endedAt: WORKING_FIXTURE_START + 4000,
 			});
 		});
@@ -1260,7 +1286,7 @@ describe("groupWorkingBlocks", () => {
 
 			expect(blocks).toHaveLength(1);
 			expect(rowIds(rows, blocks[0].slices)).toEqual([steps[0].id, "live"]);
-			expect(blocks[0]).toMatchObject({ isLive: true, stepCount: 1 });
+			expect(blocks[0]).toMatchObject({ state: "working", stepCount: 1 });
 		});
 
 		it("does not start a block from an idle live row", () => {
@@ -1279,8 +1305,8 @@ describe("groupWorkingBlocks", () => {
 			expect(blocks).toHaveLength(1);
 			expect(rowIds(rows, blocks[0].slices)).toEqual(["live"]);
 			expect(blocks[0]).toMatchObject({
-				isLive: true,
-				stepCount: 0,
+				state: "working",
+				stepCount: 1,
 				startedAt: WORKING_FIXTURE_START + 1000,
 				key: `working:live:message:${prompt.id}:0`,
 			});
@@ -1296,8 +1322,39 @@ describe("groupWorkingBlocks", () => {
 			);
 
 			expect(rowIds(rows, blocks[0].slices)).toEqual([steps[0].id]);
-			expect(blocks[0].isLive).toBe(true);
 		});
+
+		it.each([
+			["reply text", [text("Here is what I found")], "replying"],
+			["an attachment only", [mockAttachment], "working"],
+			["work only", [call("b", at(3))], "working"],
+		] as const)(
+			"keeps a block replying only after a reply when the stream reconnects after %s",
+			(_, parts, state) => {
+				const prompt = user("Go");
+				const steps = step("a", 1, 2);
+				const { blocks } = groupLive([prompt, ...steps], [...parts], {
+					isLiveRowCollapsible: false,
+				});
+
+				expect(blocks).toMatchObject([{ state }]);
+			},
+		);
+
+		it.each(["ask_user_question", "propose_plan"])(
+			"closes the block as replying when the live row streams %s",
+			(name) => {
+				const prompt = user("Go");
+				const steps = step("a", 1, 2);
+				const { rows, blocks } = groupLive(
+					[prompt, ...steps],
+					[call("q", at(3), name)],
+				);
+
+				expect(rowIds(rows, blocks[0].slices)).toEqual([steps[0].id]);
+				expect(blocks[0].state).toBe("replying");
+			},
+		);
 
 		it("hands the live block off to a completed block that shares its liveKey", () => {
 			const prompt = user("Go");
@@ -1310,7 +1367,7 @@ describe("groupWorkingBlocks", () => {
 			expect(done.blocks[0].liveKey).toBe(running.blocks[0].liveKey);
 			expect(done.blocks[0].key).not.toBe(running.blocks[0].key);
 			expect(done.blocks[0]).toMatchObject({
-				isLive: false,
+				state: "complete",
 				startedAt: WORKING_FIXTURE_START + 1000,
 				endedAt: WORKING_FIXTURE_START + 4000,
 			});
@@ -1335,7 +1392,7 @@ describe("groupWorkingBlocks", () => {
 
 			expect(blocks).toHaveLength(1);
 			expect(blocks[0]).toMatchObject({
-				isLive: true,
+				state: "working",
 				stepCount: 2,
 				startedAt: WORKING_FIXTURE_START + 1000,
 				endedAt: undefined,
@@ -1354,7 +1411,19 @@ describe("groupWorkingBlocks", () => {
 				isWorking: true,
 			});
 
-			expect(blocks).toMatchObject([{ isLive: true, endedAt: undefined }]);
+			expect(blocks).toMatchObject([{ state: "working", endedAt: undefined }]);
+		});
+
+		it("does not count files a tool attaches while its batch runs as a step", () => {
+			const prompt = user("Go");
+			const [attachCall] = attachStep("a", 1, 2);
+			const live = groupLive([prompt, attachCall], [mockAttachment]);
+
+			expect(layoutOf(live)).toEqual([
+				`${prompt.id}`,
+				[`${attachCall.id}`, "live"],
+			]);
+			expect(live.blocks).toMatchObject([{ state: "working", stepCount: 1 }]);
 		});
 
 		it("stops the block's clock while an interrupt drains the turn", () => {
@@ -1375,7 +1444,7 @@ describe("groupWorkingBlocks", () => {
 
 			expect(blocks).toHaveLength(1);
 			expect(blocks[0]).toMatchObject({
-				isLive: false,
+				state: "complete",
 				stepCount: 2,
 				endedAt: WORKING_FIXTURE_START + 3000,
 			});
@@ -1401,7 +1470,7 @@ describe("groupWorkingBlocks", () => {
 			expect(blocks).toHaveLength(1);
 			expect(rowIds(rows, blocks[0].slices)).toEqual([steps[0].id]);
 			expect(blocks[0]).toMatchObject({
-				isLive: false,
+				state: "complete",
 				stepCount: 1,
 				endedAt: WORKING_FIXTURE_START + 2000,
 			});
@@ -1414,7 +1483,7 @@ describe("groupWorkingBlocks", () => {
 			});
 
 			expect(running.blocks[0]).toMatchObject({
-				isLive: true,
+				state: "working",
 				isPartial: true,
 				key: "working:live:head:0",
 				liveKey: "working:live:head:0",
@@ -1481,8 +1550,8 @@ describe("groupWorkingBlocks", () => {
 			);
 
 			expect(blocks).toHaveLength(2);
-			expect(blocks[0].isLive).toBe(false);
-			expect(blocks[1].isLive).toBe(true);
+			expect(blocks[0].state).toBe("complete");
+			expect(blocks[1].state).toBe("working");
 		});
 	});
 });
@@ -1492,7 +1561,8 @@ describe("splitRowPieces", () => {
 		const [{ parsed }] = parseMessagesWithMergedTools([
 			message("assistant", content),
 		]);
-		return splitRowPieces(parsed.blocks, parsed.tools).pieces;
+		const visible = getVisibleContent(parsed.blocks, parsed.tools);
+		return splitRowPieces(parsed.blocks, visible).pieces;
 	};
 	const work = (...blocks: RenderBlock[]) => ({ kind: "work", blocks });
 	const output = (...blocks: RenderBlock[]) => ({ kind: "output", blocks });
@@ -1613,7 +1683,8 @@ describe("splitRowPieces", () => {
 			}
 
 			expect(piecesOf(persisted)).toEqual(pieces);
-			expect(splitRowPieces(streamState.blocks, streamTools).pieces).toEqual(
+			const visible = getVisibleContent(streamState.blocks, streamTools);
+			expect(splitRowPieces(streamState.blocks, visible).pieces).toEqual(
 				pieces,
 			);
 		},
@@ -1708,7 +1779,6 @@ describe("getTurnPillsByRow attachments", () => {
 		file_id: fileId,
 	});
 	const mockIdleChat: TurnPillOptions = {
-		hidesAttachmentRows: false,
 		isChatActive: false,
 		isCompacting: false,
 	};
@@ -1729,7 +1799,7 @@ describe("getTurnPillsByRow attachments", () => {
 		message("tool", [result("attach", undefined, { name: "attach_file" })]),
 	];
 
-	it("lists each turn's agent files on its last assistant row", () => {
+	it("lists each turn's agent files newest first on its last assistant row", () => {
 		const { rows } = group([
 			user("Build the first report"),
 			message("assistant", [text("Here:"), file("old")]),
@@ -1741,7 +1811,7 @@ describe("getTurnPillsByRow attachments", () => {
 
 		expect(pills(rows)).toEqual([
 			["message:2", ["old"]],
-			["message:6", ["a", "b"]],
+			["message:6", ["b", "a"]],
 		]);
 	});
 
@@ -1754,18 +1824,13 @@ describe("getTurnPillsByRow attachments", () => {
 		]);
 
 		for (const isChatActive of [true, false]) {
-			expect(pills(rows, { hidesAttachmentRows: true, isChatActive })).toEqual([
-				["message:2", ["a"]],
-			]);
+			expect(pills(rows, { isChatActive })).toEqual([["message:2", ["a"]]]);
 		}
 	});
 
 	it("gives a block the pill only when its turn ends without an answer", () => {
 		const blockPills = ({ rows, blocks }: ReturnType<typeof group>) => {
-			const { attachmentsByRow } = getTurnPillsByRow(rows, {
-				...mockIdleChat,
-				hidesAttachmentRows: true,
-			});
+			const { attachmentsByRow } = getTurnPillsByRow(rows, mockIdleChat);
 			return blocks.map((block) =>
 				getBlockTurnAttachments(block, rows, attachmentsByRow)?.map(
 					({ file }) => file.file_id,
@@ -1809,17 +1874,15 @@ describe("getTurnPillsByRow attachments", () => {
 		).toEqual([["c"]]);
 	});
 
-	it("skips hidden attachment-only rows when picking the pill's row", () => {
+	it("uses an attachment-only row only when no other pill host is loaded", () => {
 		const { rows } = group([
 			user("Build the report"),
 			message("assistant", [text("Report attached.")]),
 			message("assistant", [file("a")]),
 		]);
 
-		expect(pills(rows, { hidesAttachmentRows: true })).toEqual([
-			["message:2", ["a"]],
-		]);
-		expect(pills(rows)).toEqual([["message:3", ["a"]]]);
+		expect(pills(rows)).toEqual([["message:2", ["a"]]]);
+		expect(pills(rows.slice(-1))).toEqual([["message:3", ["a"]]]);
 	});
 
 	it.each(["chat_cleared", "chat_summarized"])(
@@ -1861,9 +1924,7 @@ describe("getTurnPillsByRow attachments", () => {
 			{ isTurnActive: true },
 		);
 
-		expect(
-			pills(rows, { hidesAttachmentRows: true, isChatActive: true }),
-		).toEqual([["message:2", ["a"]]]);
+		expect(pills(rows, { isChatActive: true })).toEqual([["message:2", ["a"]]]);
 	});
 
 	it("leaves an answered turn out while the chat keeps running it, unless it compacts", () => {
@@ -1930,7 +1991,6 @@ describe("getBlockSources", () => {
 					block,
 					sourcesOnly.rows,
 					getTurnPillsByRow(sourcesOnly.rows, {
-						hidesAttachmentRows: true,
 						isChatActive: false,
 						isCompacting: false,
 					}).sourcesByRow,
@@ -1948,7 +2008,6 @@ describe("getBlockSources", () => {
 					block,
 					withAnswer.rows,
 					getTurnPillsByRow(withAnswer.rows, {
-						hidesAttachmentRows: true,
 						isChatActive: false,
 						isCompacting: false,
 					}).sourcesByRow,
@@ -1960,7 +2019,6 @@ describe("getBlockSources", () => {
 
 describe("getTurnPillsByRow sources", () => {
 	const options = {
-		hidesAttachmentRows: true,
 		isChatActive: false,
 		isCompacting: false,
 	};
@@ -2042,5 +2100,47 @@ describe("getTurnPillsByRow sources", () => {
 			...getTurnPillsByRow(rows, { ...options, isChatActive: true })
 				.sourcesByRow,
 		]).toEqual(completed.slice(0, 1));
+	});
+});
+
+describe("getTurnPillsByRow timestamps", () => {
+	const options: TurnPillOptions = {
+		isChatActive: false,
+		isCompacting: false,
+	};
+
+	it("stamps each completed turn and names the newest, skipping an active turn", () => {
+		const { rows } = group([
+			user("First"),
+			message("assistant", [text("Working.")], at(1)),
+			message("assistant", [text("First answer.")], at(2)),
+			user("Second"),
+			message("assistant", [text("Second answer.")], at(4)),
+		]);
+
+		const idle = getTurnPillsByRow(rows, options);
+		expect([...idle.completedAtByRow]).toEqual([
+			["message:3", at(2)],
+			["message:5", at(4)],
+		]);
+		expect(idle.latestCompletedRowKey).toBe("message:5");
+
+		const active = getTurnPillsByRow(rows, { ...options, isChatActive: true });
+		expect([...active.completedAtByRow]).toEqual([["message:3", at(2)]]);
+		expect(active.latestCompletedRowKey).toBe("message:3");
+	});
+
+	it("stamps a turn that ends on merged read_file rows with the newest read", () => {
+		const { rows } = group([
+			user("Read the files"),
+			message("assistant", [call("r1", at(1), "read_file")], at(1)),
+			message("tool", [result("r1", at(2), { name: "read_file" })], at(2)),
+			message("assistant", [call("r2", at(3), "read_file")], at(3)),
+			message("tool", [result("r2", at(4), { name: "read_file" })], at(4)),
+		]);
+
+		expect([
+			...getTurnPillsByRow(rows, options).completedAtByRow.values(),
+		]).toEqual([at(3)]);
 	});
 });

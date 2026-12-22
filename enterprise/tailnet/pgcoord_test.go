@@ -602,7 +602,9 @@ func TestPGCoordinator_Unhealthy(t *testing.T) {
 	ps := pubsub.NewInMemory()
 	logger := slogtest.Make(t, &slogtest.Options{IgnoreErrors: true}).Leveled(slog.LevelDebug)
 
-	calls := make(chan struct{})
+	clock := quartz.NewMock(t)
+	ticker := clock.Trap().TickerFunc("heartbeats", "sendBeats")
+	defer ticker.Close()
 	// first call succeeds, so that our Agent will successfully connect.
 	firstSucceeds := mStore.EXPECT().UpsertTailnetCoordinator(gomock.Any(), gomock.Any()).
 		Times(1).
@@ -611,12 +613,10 @@ func TestPGCoordinator_Unhealthy(t *testing.T) {
 	threeMissed := mStore.EXPECT().UpsertTailnetCoordinator(gomock.Any(), gomock.Any()).
 		After(firstSucceeds).
 		Times(3).
-		Do(func(_ context.Context, _ uuid.UUID) { <-calls }).
 		Return(database.TailnetCoordinator{}, xerrors.New("test disconnect"))
 	mStore.EXPECT().UpsertTailnetCoordinator(gomock.Any(), gomock.Any()).
-		MinTimes(1).
+		Times(2).
 		After(threeMissed).
-		Do(func(_ context.Context, _ uuid.UUID) { <-calls }).
 		Return(database.TailnetCoordinator{}, nil)
 	// extra calls we don't particularly care about for this test
 	mStore.EXPECT().CleanTailnetCoordinators(gomock.Any()).AnyTimes().Return(nil)
@@ -629,21 +629,17 @@ func TestPGCoordinator_Unhealthy(t *testing.T) {
 	mStore.EXPECT().DeleteAllTailnetTunnels(gomock.Any(), gomock.Any()).AnyTimes().Return(nil, nil)
 	mStore.EXPECT().UpdateTailnetPeerStatusByCoordinator(gomock.Any(), gomock.Any())
 
-	uut, err := tailnet.NewPGCoord(ctx, logger, ps, mStore)
+	uut, err := tailnet.NewTestPGCoord(ctx, logger, ps, mStore, clock)
 	require.NoError(t, err)
 	defer func() {
 		err := uut.Close()
 		require.NoError(t, err)
 	}()
+	ticker.MustWait(ctx).MustRelease(ctx)
 	agent1 := agpltest.NewAgent(ctx, t, uut, "agent1")
 	defer agent1.Close(ctx)
-	for i := 0; i < 3; i++ {
-		select {
-		case <-ctx.Done():
-			t.Fatalf("timeout waiting for call %d", i+1)
-		case calls <- struct{}{}:
-			// OK
-		}
+	for range 3 {
+		clock.Advance(tailnet.HeartbeatPeriod).MustWait(ctx)
 	}
 	// connected agent should be disconnected
 	agent1.AssertEventuallyResponsesClosed(tailnet.CloseErrUnhealthy)
@@ -653,15 +649,11 @@ func TestPGCoordinator_Unhealthy(t *testing.T) {
 	defer agent2.Close(ctx)
 	agent2.AssertEventuallyResponsesClosed(tailnet.CloseErrUnhealthy)
 
-	// next heartbeats succeed, so we are healthy
-	for i := 0; i < 2; i++ {
-		select {
-		case <-ctx.Done():
-			t.Fatal("timeout")
-		case calls <- struct{}{}:
-			// OK
-		}
-	}
+	// The first successful heartbeat restores health. Wait for the querier
+	// to process it before attempting to connect again.
+	clock.Advance(tailnet.HeartbeatPeriod).MustWait(ctx)
+	tailnet.WaitForHealthy(t, uut)
+	clock.Advance(tailnet.HeartbeatPeriod).MustWait(ctx)
 	agent3 := agpltest.NewAgent(ctx, t, uut, "agent3")
 	defer agent3.Close(ctx)
 	agent3.AssertNotClosed(time.Second)
@@ -824,11 +816,18 @@ func TestPGCoordinatorDual_FailedHeartbeat(t *testing.T) {
 	// database connection being close.
 	logger := slogtest.Make(t, &slogtest.Options{IgnoreErrors: true}).Leveled(slog.LevelDebug)
 
-	// Create two coordinators, 1 for each peer.
-	c1, err := tailnet.NewPGCoord(ctx, logger, ps1, store1)
+	// Wait for both initial heartbeats, then let the first coordinator
+	// publish again now that the second is subscribed.
+	clock := quartz.NewMock(t)
+	ticker := clock.Trap().TickerFunc("heartbeats", "sendBeats")
+	defer ticker.Close()
+	c1, err := tailnet.NewTestPGCoord(ctx, logger, ps1, store1, clock)
 	require.NoError(t, err)
-	c2, err := tailnet.NewPGCoord(ctx, logger, ps2, store2)
+	ticker.MustWait(ctx).MustRelease(ctx)
+	c2, err := tailnet.NewTestPGCoord(ctx, logger, ps2, store2, clock)
 	require.NoError(t, err)
+	ticker.MustWait(ctx).MustRelease(ctx)
+	clock.Advance(tailnet.HeartbeatPeriod).MustWait(ctx)
 
 	p1 := agpltest.NewPeer(ctx, t, c1, "peer1")
 	p2 := agpltest.NewPeer(ctx, t, c2, "peer2")
@@ -847,6 +846,9 @@ func TestPGCoordinatorDual_FailedHeartbeat(t *testing.T) {
 	// we eventually disconnect from the coordinator.
 	err = sdb1.Close()
 	require.NoError(t, err)
+	for range tailnet.MissedHeartbeats {
+		clock.Advance(tailnet.HeartbeatPeriod).MustWait(ctx)
+	}
 	p1.AssertEventuallyResponsesClosed(tailnet.CloseErrUnhealthy)
 	p2.AssertEventuallyLost(p1.ID)
 	// This basically checks that peer2 had no update

@@ -1,4 +1,8 @@
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import {
+	defaultParametersForBuiltinIcons,
 	forDarkThemes,
 	forLightThemes,
 	getExternalImageStylesFromUrl,
@@ -92,4 +96,20 @@ describe("externalImage parameters", () => {
 		);
 		expect(withDarkTheme).toBeUndefined();
 	});
+});
+
+// The OAuth2 consent page is a Go template that cannot import this module, so
+// it keeps its own copy of the built-in icon modes.
+test("OAuth2 consent page mirrors the built-in icon modes", () => {
+	const moduleDir = path.dirname(fileURLToPath(import.meta.url));
+	const html = fs.readFileSync(
+		path.resolve(moduleDir, "../../static/oauth2allow.html"),
+		"utf8",
+	);
+	const block = html.match(/var builtinIconModes = \{([^}]*)\};/);
+	expect(block).not.toBeNull();
+	const entries = [
+		...(block?.[1] ?? "").matchAll(/"([^"]+)":\s*"([^"]+)"/g),
+	].map((m) => [m[1], m[2]]);
+	expect(entries).toEqual([...defaultParametersForBuiltinIcons]);
 });

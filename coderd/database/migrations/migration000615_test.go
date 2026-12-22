@@ -45,8 +45,7 @@ func migrationsThrough(t *testing.T, version int) fstest.MapFS {
 func TestMigration000615RemoveChatAutomations(t *testing.T) {
 	t.Parallel()
 
-	sqlDB := testSQLDB(t)
-	stepTo(t, sqlDB, 614)
+	sqlDB, _ := testDBAt(t, 614)
 
 	ctx := testutil.Context(t, testutil.WaitSuperLong)
 	now := time.Now().UTC().Truncate(time.Microsecond)

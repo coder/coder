@@ -38,7 +38,7 @@ import { Button } from "#/components/Button/Button";
 import { Checkbox } from "#/components/Checkbox/Checkbox";
 import { ConfirmDialog } from "#/components/Dialog/ConfirmDialog/ConfirmDialog";
 import { ExternalImage } from "#/components/ExternalImage/ExternalImage";
-import { Link } from "#/components/Link/Link";
+import { InfoTooltip } from "#/components/InfoTooltip/InfoTooltip";
 import { Skeleton } from "#/components/Skeleton/Skeleton";
 import { Spinner } from "#/components/Spinner/Spinner";
 import {
@@ -53,6 +53,7 @@ import {
 	TableHead,
 	TableHeader,
 	TableRow,
+	TableRowLink,
 } from "#/components/Table/Table";
 import {
 	TableLoaderSkeleton,
@@ -210,19 +211,10 @@ export const WorkspacesTable: React.FC<WorkspacesTableProps> = ({
 								<AvatarData
 									title={
 										<div className="flex items-center gap-1">
-											<Link
-												asChild
-												showExternalIcon={false}
-												className="my-0 py-0 pl-0 font-semibold text-inherit visited:text-inherit whitespace-nowrap select-none"
-											>
-												<RouterLink
-													to={workspacePageLink}
-													onClick={(e) => e.stopPropagation()}
-													onAuxClick={(e) => e.stopPropagation()}
-												>
-													{workspace.name}
-												</RouterLink>
-											</Link>
+											<WorkspaceName
+												workspace={workspace}
+												workspacePageLink={workspacePageLink}
+											/>
 											{workspace.favorite && (
 												<StarIcon className="size-icon-xs" />
 											)}
@@ -242,21 +234,7 @@ export const WorkspacesTable: React.FC<WorkspacesTableProps> = ({
 											)}
 										</div>
 									}
-									subtitle={
-										<div className="flex items-center gap-1">
-											<span className="sr-only">Owner: </span>
-											<div className="flex gap-2">
-												{workspace.owner_name}
-												{workspace.shared_with &&
-													workspace.shared_with.length > 0 && (
-														<WorkspaceSharingIndicator
-															sharedWith={workspace.shared_with}
-															settingsPath={`/@${workspace.owner_name}/${workspace.name}/settings/sharing`}
-														/>
-													)}
-											</div>
-										</div>
-									}
+									subtitle={<WorkspaceOwnerSubtitle workspace={workspace} />}
 									avatar={
 										<Avatar
 											src={workspace.owner_avatar_url}
@@ -297,7 +275,7 @@ export const WorkspacesTable: React.FC<WorkspacesTableProps> = ({
 								<WorkspaceStatus workspace={workspace} />
 							</TableCell>
 
-							<WorkspaceActionsCell
+							<WorkspaceRowActions
 								workspace={workspace}
 								onActionSuccess={onActionSuccess}
 								onActionError={onActionError}
@@ -343,16 +321,84 @@ const WorkspacesRow: React.FC<WorkspacesRowProps> = ({
 		},
 	});
 
+	// The workspace page requires read access to the template.
+	const clickable = workspace.template_loaded;
+
 	return (
 		<SelectableTableRow
 			rowId={workspace.id}
-			onClick={onClick}
-			onAuxClick={onAuxClick}
+			onClick={clickable ? onClick : undefined}
+			onAuxClick={clickable ? onAuxClick : undefined}
 			data-testid={`workspace-${workspace.id}`}
-			className={className}
+			className={clickable ? className : undefined}
 		>
 			{children}
 		</SelectableTableRow>
+	);
+};
+
+type WorkspaceNameProps = {
+	workspace: Workspace;
+	workspacePageLink: string;
+};
+
+const WorkspaceName: React.FC<WorkspaceNameProps> = ({
+	workspace,
+	workspacePageLink,
+}) => {
+	if (!workspace.template_loaded) {
+		return (
+			<>
+				<span className="font-semibold whitespace-nowrap">
+					{workspace.name}
+				</span>
+				<InfoTooltip
+					type="warning"
+					size="small"
+					ariaLabel="Template unavailable"
+				>
+					This workspace's template was deleted or you don't have permission to
+					view it, so you can't open or manage it.
+				</InfoTooltip>
+			</>
+		);
+	}
+
+	return (
+		<TableRowLink
+			to={workspacePageLink}
+			className="font-semibold whitespace-nowrap select-none"
+		>
+			{workspace.name}
+		</TableRowLink>
+	);
+};
+
+type WorkspaceOwnerSubtitleProps = {
+	workspace: Workspace;
+};
+
+const WorkspaceOwnerSubtitle: React.FC<WorkspaceOwnerSubtitleProps> = ({
+	workspace,
+}) => {
+	return (
+		<div className="flex items-center gap-1">
+			<span className="sr-only">Owner: </span>
+			<div className="flex gap-2">
+				{workspace.owner_name}
+				{workspace.shared_with && workspace.shared_with.length > 0 && (
+					<WorkspaceSharingIndicator
+						sharedWith={workspace.shared_with}
+						// The sharing settings page requires read access to the template.
+						settingsPath={
+							workspace.template_loaded
+								? `/@${workspace.owner_name}/${workspace.name}/settings/sharing`
+								: undefined
+						}
+					/>
+				)}
+			</div>
+		</div>
 	);
 };
 
@@ -388,7 +434,20 @@ const TableLoader: React.FC = () => {
 };
 
 const cantBeChecked = (workspace: Workspace) => {
-	return ["deleting", "pending"].includes(workspace.latest_build.status);
+	return (
+		!workspace.template_loaded ||
+		["deleting", "pending"].includes(workspace.latest_build.status)
+	);
+};
+
+// Without the template, no action or app link works: builds read the template
+// as the requester, the terminal and IDE links can't load the workspace, and
+// whether other apps open depends on each app.
+const WorkspaceRowActions: React.FC<WorkspaceActionsCellProps> = (props) => {
+	if (!props.workspace.template_loaded) {
+		return <TableCell />;
+	}
+	return <WorkspaceActionsCell {...props} />;
 };
 
 type WorkspaceActionsCellProps = {

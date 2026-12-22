@@ -786,6 +786,39 @@ describe("mergeTools", () => {
 		expect(merged).toHaveLength(1);
 		expect(merged[0].status).toBe("running");
 	});
+
+	it("renders Coder MCP workspace tools as their built-in equivalents", () => {
+		const merged = mergeTools(
+			[
+				{
+					id: "1",
+					name: "coder__coder_workspace_execute",
+					mcpServerConfigId: "mcp-1",
+				},
+				{
+					id: "2",
+					name: "coder__coder_get_workspace",
+					mcpServerConfigId: "mcp-1",
+				},
+				{ id: "3", name: "coder__coder_workspace_read_file" },
+			],
+			[
+				{
+					id: "4",
+					name: "coder__coder_workspace_edit_files",
+					isError: false,
+					mcpServerConfigId: "mcp-1",
+				},
+			],
+		);
+		expect(merged.map((tool) => tool.name)).toEqual([
+			"execute",
+			"coder__coder_get_workspace",
+			"coder__coder_workspace_read_file",
+			"edit_files",
+		]);
+		expect(merged[0].mcpServerConfigId).toBe("mcp-1");
+	});
 });
 
 describe("pending durable tool parsing", () => {

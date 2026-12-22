@@ -130,6 +130,8 @@ type Server struct {
 	externalAuthConfigs map[string]*externalauth.Config
 	// accessURL is the OAuth2 audience expected on provider app tokens.
 	accessURL string
+	// allowAnyScope turns off the API key scope check.
+	allowAnyScope bool
 
 	coderMCPConfig    *proto.MCPServerConfig // may be nil if not available
 	structuredLogging bool
@@ -192,6 +194,7 @@ func NewServer(lifecycleCtx context.Context, opts Options) (*Server, error) {
 		logger:              opts.Logger,
 		externalAuthConfigs: eac,
 		accessURL:           opts.AccessURL,
+		allowAnyScope:       opts.GatewayCfg.AllowAnyScope.Value(),
 		structuredLogging:   opts.GatewayCfg.EmitsStructuredLogs(codersdk.AIStructuredLoggingSourceCoderd),
 		aiSeatTracker:       opts.AISeatTracker,
 		experiments:         opts.Experiments,
@@ -261,7 +264,7 @@ func (s *Server) RecordInterception(ctx context.Context, in *proto.RecordInterce
 
 	out, err := json.Marshal(metadata)
 	if err != nil {
-		s.logger.Warn(ctx, "failed to marshal ai gateway metadata from proto to JSON", slog.F("metadata", in), slog.Error(err))
+		s.logger.Warn(ctx, "failed to marshal ai gateway metadata from proto to JSON", slog.F("interception_id", intcID), slog.Error(err))
 	}
 
 	providerName := strings.TrimSpace(in.ProviderName)
@@ -277,7 +280,8 @@ func (s *Server) RecordInterception(ctx context.Context, in *proto.RecordInterce
 
 	workspaceID, err := interceptionAttribution(in)
 	if err != nil {
-		s.logger.Warn(ctx, "failed to parse interception attribution", slog.F("metadata", in), slog.Error(err))
+		s.logger.Warn(ctx, "failed to parse interception attribution",
+			slog.F("interception_id", intcID), slog.F("workspace_id", in.GetWorkspaceId()), slog.Error(err))
 	}
 
 	organizationID, organizationSource, err := interceptionOrganization(in)
@@ -426,7 +430,7 @@ func (s *Server) RecordTokenUsage(ctx context.Context, in *proto.RecordTokenUsag
 
 	out, err := json.Marshal(metadata)
 	if err != nil {
-		s.logger.Warn(ctx, "failed to marshal aibridge metadata from proto to JSON", slog.F("metadata", in), slog.Error(err))
+		s.logger.Warn(ctx, "failed to marshal aibridge metadata from proto to JSON", slog.F("interception_id", intcID), slog.Error(err))
 	}
 
 	// The interception is always recorded before any of its token usages,
@@ -554,7 +558,7 @@ func (s *Server) RecordPromptUsage(ctx context.Context, in *proto.RecordPromptUs
 
 	out, err := json.Marshal(metadata)
 	if err != nil {
-		s.logger.Warn(ctx, "failed to marshal aibridge metadata from proto to JSON", slog.F("metadata", in), slog.Error(err))
+		s.logger.Warn(ctx, "failed to marshal aibridge metadata from proto to JSON", slog.F("interception_id", intcID), slog.Error(err))
 	}
 
 	_, err = s.store.InsertAIBridgeUserPrompt(ctx, database.InsertAIBridgeUserPromptParams{
@@ -602,7 +606,7 @@ func (s *Server) RecordToolUsage(ctx context.Context, in *proto.RecordToolUsageR
 
 	out, err := json.Marshal(metadata)
 	if err != nil {
-		s.logger.Warn(ctx, "failed to marshal aibridge metadata from proto to JSON", slog.F("metadata", in), slog.Error(err))
+		s.logger.Warn(ctx, "failed to marshal aibridge metadata from proto to JSON", slog.F("interception_id", intcID), slog.Error(err))
 	}
 
 	_, err = s.store.InsertAIBridgeToolUsage(ctx, database.InsertAIBridgeToolUsageParams{
@@ -649,7 +653,7 @@ func (s *Server) RecordModelThought(ctx context.Context, in *proto.RecordModelTh
 
 	out, err := json.Marshal(metadata)
 	if err != nil {
-		s.logger.Warn(ctx, "failed to marshal aibridge metadata from proto to JSON", slog.F("metadata", in), slog.Error(err))
+		s.logger.Warn(ctx, "failed to marshal aibridge metadata from proto to JSON", slog.F("interception_id", intcID), slog.Error(err))
 	}
 
 	_, err = s.store.InsertAIBridgeModelThought(ctx, database.InsertAIBridgeModelThoughtParams{
@@ -896,6 +900,11 @@ func (s *Server) authorize(ctx context.Context, in *proto.IsAuthorizedRequest) (
 	if key.Scopes.Has(database.ApiKeyScopeCoderApplicationConnect) {
 		return nil, ErrKeyScopeNotAllowed
 	}
+	if !delegated && !s.allowAnyScope && !slices.ContainsFunc(key.Scopes, isAIGatewayScope) {
+		s.logger.Warn(ctx, "rejected API key at AI Gateway: its scopes don't include coder:all, user:* or user:read_personal; use a key with one of these scopes, or set --ai-gateway-allow-any-scope to accept it",
+			slog.F("key_id", keyID), slog.F("user_id", key.UserID))
+		return nil, ErrKeyScopeNotAllowed
+	}
 	if key.LoginType == database.LoginTypeOAuth2ProviderApp {
 		err := httpmw.ValidateOAuth2ProviderAppTokenAudience(ctx, s.store, key, s.accessURL)
 		switch {
@@ -954,6 +963,18 @@ func (s *Server) authorize(ctx context.Context, in *proto.IsAuthorizedRequest) (
 	resp.OrganizationId = org.ID.String()
 	resp.OrganizationSource = string(org.Source)
 	return resp, nil
+}
+
+// isAIGatewayScope reports whether a key with this scope may call AI Gateway.
+// A key needs at least one such scope. These are the scopes that grant
+// user:read_personal.
+func isAIGatewayScope(scope database.APIKeyScope) bool {
+	switch scope {
+	case database.ApiKeyScopeCoderAll, database.ApiKeyScopeUser, database.ApiKeyScopeUserReadPersonal:
+		return true
+	default:
+		return false
+	}
 }
 
 // workspaceAttribution parses the workspace UUID from a strict server-minted
