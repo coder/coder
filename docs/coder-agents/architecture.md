@@ -84,7 +84,9 @@ Earlier messages remain in the database and are still visible to users, but are 
 This happens transparently and keeps long-running sessions productive.
 
 If the model provider rejects a request as too large with HTTP 413, Coder can run automatic compaction before usage reaches the threshold.
-Coder compacts after this error only when automatic compaction is on for the model and the agent has replied after the last compaction or `/clear`.
+Either the chat model's settings or an organization override must allow automatic compaction.
+Coder also needs at least one agent reply to summarize.
+Replies before the last compaction or `/clear` don't count.
 Coder skips compaction when it estimates that your pending messages are at least as large as the history that compaction can summarize.
 In that case, Coder shows an error.
 
