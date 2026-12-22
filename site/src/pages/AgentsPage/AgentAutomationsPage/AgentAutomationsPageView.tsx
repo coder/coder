@@ -220,7 +220,7 @@ export const AgentAutomationsPageView: React.FC<
 				description="Manage automations for your agents."
 				badge={<Badge variant="purple">Experimental</Badge>}
 				action={
-					<Button asChild>
+					<Button variant="outline" asChild>
 						<LinkWithSearch pathname="/agents/automations/new">
 							<PlusIcon />
 							Create automation
