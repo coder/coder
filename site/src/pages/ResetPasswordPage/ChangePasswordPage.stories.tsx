@@ -21,7 +21,15 @@ export const EmptySubmission: Story = {
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 		const user = userEvent.setup();
-		await user.click(canvas.getByRole("button", { name: /reset password/i }));
+		const submit = canvas.getByRole("button", { name: /reset password/i });
+		// Show Formik's errors instead of the browser's animated validation popup.
+		submit.setAttribute("formnovalidate", "");
+		try {
+			await user.click(submit);
+		} finally {
+			submit.removeAttribute("formnovalidate");
+		}
+		await canvas.findByText("Confirm password is required");
 	},
 };
 
