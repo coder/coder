@@ -1,6 +1,7 @@
 import { preloadHighlighter } from "@pierre/diffs";
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { userEvent, within } from "storybook/test";
+import { spyOn, userEvent, within } from "storybook/test";
+import { API } from "#/api/api";
 import {
 	MockACPCompletionText,
 	MockACPExpiredLoginResult,
@@ -13,6 +14,7 @@ import {
 	MockACPWaitResult,
 } from "#/testHelpers/acp";
 import { MockChatModel } from "#/testHelpers/chatModels";
+import { MockUserPreferenceSettings } from "#/testHelpers/entities";
 import { ACPContext, buildACPSessionDescriptors } from "./ACPContext";
 import { ACPToolNames } from "./acpToolNames";
 import { mergeACPTranscriptDelta } from "./acpTranscript";
@@ -149,6 +151,11 @@ const mockCodexClaudeNamedSession = {
 const meta: Meta<typeof Tool> = {
 	title: "pages/AgentsPage/ChatElements/tools/ACPTool",
 	component: Tool,
+	beforeEach: () => {
+		spyOn(API, "getUserPreferenceSettings").mockResolvedValue(
+			MockUserPreferenceSettings,
+		);
+	},
 	// Preload the fallback highlighter so StrictMode remounts preserve output.
 	loaders: [
 		async () => {
