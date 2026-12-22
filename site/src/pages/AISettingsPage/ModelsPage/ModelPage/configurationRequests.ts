@@ -70,13 +70,16 @@ export const configurationFormValues = (
 	return { displayName, contextLimit, compressionThreshold, config };
 };
 
-/** Parses the panel values, or returns undefined while an option is invalid. */
-const parseConfigurationValues = (
-	model: AIModel,
+/**
+ * Parses a configuration's values for a provider type, or returns undefined
+ * while a provider option is invalid.
+ */
+export const parseConfigurationValues = (
+	providerType: string,
 	values: ConfigurationFormValues,
 ) => {
 	const { modelConfig, fieldErrors } = buildModelConfigFromForm(
-		model.provider.type,
+		providerType,
 		values.config,
 	);
 	if (Object.keys(fieldErrors).length > 0) {
@@ -100,7 +103,7 @@ export const configurationUpdateRequest = (
 	savedValues: ConfigurationFormValues,
 	values: ConfigurationFormValues,
 ): UpdateChatModelRequest | undefined => {
-	const parsed = parseConfigurationValues(model, values);
+	const parsed = parseConfigurationValues(model.provider.type, values);
 	if (!parsed) {
 		return undefined;
 	}
@@ -139,7 +142,7 @@ export const configurationCreateRequest = (
 	model: AIModel,
 	values: ConfigurationFormValues,
 ): CreateChatModelRequest | undefined => {
-	const parsed = parseConfigurationValues(model, values);
+	const parsed = parseConfigurationValues(model.provider.type, values);
 	if (!parsed) {
 		return undefined;
 	}

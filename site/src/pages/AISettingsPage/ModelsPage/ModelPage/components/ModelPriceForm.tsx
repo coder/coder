@@ -1,7 +1,6 @@
 import { cn } from "cn";
 import { useFormik } from "formik";
 import { useRef, useState } from "react";
-import * as Yup from "yup";
 import type { AIModelTokenPrices } from "#/api/typesGenerated";
 import { Alert, AlertDescription } from "#/components/Alert/Alert";
 import { ErrorAlert } from "#/components/Alert/ErrorAlert";
@@ -14,58 +13,15 @@ import {
 import { Label } from "#/components/Label/Label";
 import { Spinner } from "#/components/Spinner/Spinner";
 import { formatMicrosPerMillionTokens } from "#/modules/aiModels/knownModels/catalog";
-import { dollarsToMicros, MICROS_PER_DOLLAR } from "#/utils/currency";
-import { priceFields } from "../modelPricing";
+import {
+	inputsToPrice,
+	isPriceInput,
+	type PriceInputs,
+	priceFields,
+	priceInputsSchema,
+	priceToInputs,
+} from "../modelPricing";
 import { useReportUnsavedChanges } from "./useReportUnsavedChanges";
-
-type PriceFormValues = Record<keyof AIModelTokenPrices, string>;
-
-// Prices are stored in micro-dollars, so six decimals is the finest a price
-// can be. Exponents and signs are rejected rather than parsed.
-const dollarAmount = /^\d+(\.\d{1,6})?$/;
-
-// Larger prices lose precision as micro-dollars in a JavaScript number.
-const maxPriceDollars = Math.floor(Number.MAX_SAFE_INTEGER / MICROS_PER_DOLLAR);
-
-const validationSchema = Yup.object(
-	Object.fromEntries(
-		priceFields.map(([label, key]) => [
-			key,
-			Yup.string()
-				.matches(dollarAmount, {
-					message: `${label} price must be a dollar amount of zero or more, with up to six decimals.`,
-					excludeEmptyString: true,
-				})
-				.test(
-					"max",
-					`${label} price must be at most $${maxPriceDollars.toLocaleString("en-US")}.`,
-					(value) => !value || Number(value) <= maxPriceDollars,
-				),
-		]),
-	),
-);
-
-const toDollars = (micros: number | null | undefined): string =>
-	micros === null || micros === undefined
-		? ""
-		: String(micros / MICROS_PER_DOLLAR);
-
-const toFormValues = (price: AIModelTokenPrices | null): PriceFormValues => ({
-	input_price: toDollars(price?.input_price),
-	output_price: toDollars(price?.output_price),
-	cache_read_price: toDollars(price?.cache_read_price),
-	cache_write_price: toDollars(price?.cache_write_price),
-});
-
-const toMicros = (dollars: string): number | null =>
-	dollars.trim() === "" ? null : dollarsToMicros(dollars);
-
-const toPrice = (values: PriceFormValues): AIModelTokenPrices => ({
-	input_price: toMicros(values.input_price),
-	output_price: toMicros(values.output_price),
-	cache_read_price: toMicros(values.cache_read_price),
-	cache_write_price: toMicros(values.cache_write_price),
-});
 
 const samePrice = (
 	a: AIModelTokenPrices | null,
@@ -75,13 +31,13 @@ const samePrice = (
 
 // Compared as prices, so retyping "3" as "3.00" isn't an edit.
 const differsFromPrice = (
-	values: PriceFormValues,
+	values: PriceInputs,
 	price: AIModelTokenPrices | null,
 ): boolean =>
 	!(
 		priceFields.every(
-			([, key]) => values[key] === "" || dollarAmount.test(values[key]),
-		) && samePrice(toPrice(values), price)
+			([, key]) => values[key] === "" || isPriceInput(values[key]),
+		) && samePrice(inputsToPrice(values), price)
 	);
 
 export type ModelPriceFormProps = {
@@ -200,12 +156,12 @@ const usePriceDraft = (
 	const [requestedPrice, setRequestedPrice] = useState<
 		AIModelTokenPrices | null | undefined
 	>();
-	const form = useFormik<PriceFormValues>({
-		initialValues: toFormValues(baselinePrice),
+	const form = useFormik<PriceInputs>({
+		initialValues: priceToInputs(baselinePrice),
 		enableReinitialize: true,
-		validationSchema,
+		validationSchema: priceInputsSchema,
 		onSubmit: (values) => {
-			const price = toPrice(values);
+			const price = inputsToPrice(values);
 			setRequestedPrice(price);
 			onSave(price);
 		},
