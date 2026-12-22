@@ -1,14 +1,70 @@
 package mcp_test
 
 import (
+	"bytes"
+	"context"
 	"strings"
 	"testing"
 
+	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/otel/trace/noop"
+	"golang.org/x/xerrors"
 
+	"cdr.dev/slog/v3"
+	"cdr.dev/slog/v3/sloggers/slogjson"
 	"github.com/coder/coder/v2/aibridge/mcp"
 )
+
+// toolCallerFunc adapts a function to [mcp.ToolCaller].
+type toolCallerFunc func(context.Context, *mcpsdk.CallToolParams) (*mcpsdk.CallToolResult, error)
+
+func (f toolCallerFunc) CallTool(ctx context.Context, params *mcpsdk.CallToolParams) (*mcpsdk.CallToolResult, error) {
+	return f(ctx, params)
+}
+
+// TestToolCallOmitsInput asserts that injected tool arguments never reach the
+// log line written for each call, on success at debug level or on failure.
+func TestToolCallOmitsInput(t *testing.T) {
+	t.Parallel()
+
+	const inputCanary = "canary-input-6d0e9b42"
+
+	for _, tc := range []struct {
+		name    string
+		callErr error
+	}{
+		{name: "Success"},
+		{name: "Failure", callErr: xerrors.New("call failed")},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			var buf bytes.Buffer
+			tool := &mcp.Tool{
+				Name:       "bash",
+				ServerName: "coder",
+				Logger:     slog.Make(slogjson.Sink(&buf)).Leveled(slog.LevelDebug),
+				Client: toolCallerFunc(func(context.Context, *mcpsdk.CallToolParams) (*mcpsdk.CallToolResult, error) {
+					return &mcpsdk.CallToolResult{}, tc.callErr
+				}),
+			}
+
+			_, err := tool.Call(context.Background(), map[string]any{"command": inputCanary}, noop.NewTracerProvider().Tracer("test"))
+			if tc.callErr != nil {
+				require.ErrorIs(t, err, tc.callErr)
+			} else {
+				require.NoError(t, err)
+			}
+
+			out := buf.String()
+			require.Contains(t, out, "injected tool invoked")
+			require.Contains(t, out, "input_bytes")
+			require.NotContains(t, out, inputCanary, "tool input reached the log output")
+		})
+	}
+}
 
 func TestSanitizeToolName(t *testing.T) {
 	t.Parallel()

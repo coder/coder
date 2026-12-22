@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"math"
@@ -5652,6 +5653,95 @@ func TestStructuredLogging(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestRecordWarningsOmitContent asserts that prompt, tool input, model
+// thought and metadata content stays out of every log line coderd emits while
+// recording, including the warning for malformed attribution, when structured
+// logging is off. That warning is emitted at every log level.
+func TestRecordWarningsOmitContent(t *testing.T) {
+	t.Parallel()
+
+	const (
+		promptCanary   = "canary-prompt-5c1d8e27"
+		inputCanary    = "canary-input-a93f0b64"
+		thoughtCanary  = "canary-thought-2e7c4d19"
+		metadataCanary = "canary-metadata-81b6f3a0"
+	)
+
+	metadata := map[string]*anypb.Any{
+		"note": mustMarshalAny(t, structpb.NewStringValue(metadataCanary)),
+	}
+	interceptionID := uuid.New()
+
+	ctrl := gomock.NewController(t)
+	db := dbmock.NewMockStore(ctrl)
+	db.EXPECT().InsertAIBridgeInterception(gomock.Any(), gomock.Any()).Return(database.AIBridgeInterception{ID: interceptionID}, nil)
+	db.EXPECT().InsertAIBridgeUserPrompt(gomock.Any(), gomock.Any()).Return(database.AIBridgeUserPrompt{}, nil)
+	db.EXPECT().InsertAIBridgeToolUsage(gomock.Any(), gomock.Any()).Return(database.AIBridgeToolUsage{}, nil)
+	db.EXPECT().InsertAIBridgeModelThought(gomock.Any(), gomock.Any()).Return(database.AIBridgeModelThought{}, nil)
+
+	buf := &bytes.Buffer{}
+	logger := slog.Make(slogjson.Sink(buf)).Leveled(slog.LevelDebug)
+	ctx := testutil.Context(t, testutil.WaitLong)
+	srv, err := aibridgedserver.NewServer(ctx, aibridgedserver.Options{
+		Store:         db,
+		AISeatTracker: agplaiseats.Noop{},
+		AccessURL:     "/",
+		GatewayCfg:    codersdk.AIBridgeConfig{StructuredLogging: serpent.Bool(false)},
+		Experiments:   requiredExperiments,
+		Logger:        logger,
+		Clock:         quartz.NewReal(),
+	})
+	require.NoError(t, err)
+
+	_, err = srv.RecordInterception(ctx, &proto.RecordInterceptionRequest{
+		Id:          interceptionID.String(),
+		ApiKeyId:    "api-key-123",
+		InitiatorId: uuid.NewString(),
+		Provider:    "anthropic",
+		Model:       "claude-4-opus",
+		Metadata:    metadata,
+		StartedAt:   timestamppb.Now(),
+		// Drives the attribution warning.
+		WorkspaceId: "not-a-uuid",
+	})
+	require.NoError(t, err)
+	_, err = srv.RecordPromptUsage(ctx, &proto.RecordPromptUsageRequest{
+		InterceptionId: interceptionID.String(),
+		MsgId:          "msg-1",
+		Prompt:         promptCanary,
+		Metadata:       metadata,
+		CreatedAt:      timestamppb.Now(),
+	})
+	require.NoError(t, err)
+	_, err = srv.RecordToolUsage(ctx, &proto.RecordToolUsageRequest{
+		InterceptionId: interceptionID.String(),
+		MsgId:          "msg-1",
+		Tool:           "bash",
+		Input:          `{"command":"` + inputCanary + `"}`,
+		Metadata:       metadata,
+		CreatedAt:      timestamppb.Now(),
+	})
+	require.NoError(t, err)
+	_, err = srv.RecordModelThought(ctx, &proto.RecordModelThoughtRequest{
+		InterceptionId: interceptionID.String(),
+		Content:        thoughtCanary,
+		Metadata:       metadata,
+		CreatedAt:      timestamppb.Now(),
+	})
+	require.NoError(t, err)
+
+	out := buf.String()
+	for _, canary := range []string{promptCanary, inputCanary, thoughtCanary, metadataCanary} {
+		require.NotContains(t, out, canary, "record content reached the log output")
+	}
+	// A logged request renders metadata as its encoded protobuf value, which
+	// carries the content just the same.
+	require.NotContains(t, out, base64.StdEncoding.EncodeToString(metadata["note"].GetValue()), "encoded metadata reached the log output")
+	// The warning is still emitted and identifies the interception.
+	require.Contains(t, out, "failed to parse interception attribution")
+	require.Contains(t, out, interceptionID.String())
 }
 
 // TestInferredThreadsByToolCalls verifies that a chain of interceptions linked via
