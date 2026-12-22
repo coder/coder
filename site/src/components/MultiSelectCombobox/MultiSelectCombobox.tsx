@@ -184,7 +184,7 @@ export const MultiSelectCombobox: React.FC<MultiSelectComboboxProps> = ({
 	const dropdownRef = useRef<HTMLDivElement>(null);
 	const listRef = useRef<HTMLDivElement>(null);
 
-	const [selected, setSelected] = useState<Option[]>(arrayDefaultOptions ?? []);
+	const [selected, setSelected] = useState(value ?? arrayDefaultOptions);
 	const options = transitionToGroupOption(
 		arrayOptions ?? arrayDefaultOptions,
 		groupBy,
