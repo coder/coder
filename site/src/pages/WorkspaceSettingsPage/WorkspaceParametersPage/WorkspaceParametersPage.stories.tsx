@@ -1,12 +1,5 @@
 import type { Meta, StoryObj, WebSocketEvent } from "@storybook/react-vite";
-import {
-	expect,
-	screen,
-	spyOn,
-	userEvent,
-	waitFor,
-	within,
-} from "storybook/test";
+import { screen, spyOn, userEvent, within } from "storybook/test";
 import {
 	reactRouterOutlet,
 	reactRouterParameters,
@@ -97,11 +90,6 @@ export const Required: Story = {
 };
 
 export const ShowConfirmation: Story = {
-	beforeEach: () => {
-		spyOn(API, "stopWorkspace").mockRejectedValue(
-			new Error("would have stopped"),
-		);
-	},
 	parameters: {
 		webSocket: filledWebSocketParams(),
 	},
@@ -116,7 +104,7 @@ export const ShowConfirmation: Story = {
 export const RestartWorkspace: Story = {
 	beforeEach: () => {
 		spyOn(API, "stopWorkspace").mockRejectedValue(
-			new Error("would have stopped"),
+			new Error("Failed to stop workspace."),
 		);
 	},
 	parameters: {
@@ -130,19 +118,14 @@ export const RestartWorkspace: Story = {
 		await userEvent.click(
 			await screen.findByRole("button", { name: "Restart" }),
 		);
-		await waitFor(() =>
-			expect(screen.getByText("would have stopped")).toBeInTheDocument(),
-		);
+		await canvas.findByText("Failed to stop workspace.");
 	},
 };
 
 export const StartWorkspace: Story = {
 	beforeEach: () => {
-		spyOn(API, "stopWorkspace").mockRejectedValue(
-			new Error("should not hit this"),
-		);
 		spyOn(API, "postWorkspaceBuild").mockRejectedValue(
-			new Error("would have started"),
+			new Error("Failed to start workspace."),
 		);
 	},
 	parameters: {
@@ -155,9 +138,7 @@ export const StartWorkspace: Story = {
 		await userEvent.click(
 			await canvas.findByRole("button", { name: "Update and start" }),
 		);
-		await waitFor(() =>
-			expect(screen.getByText("would have started")).toBeInTheDocument(),
-		);
+		await canvas.findByText("Failed to start workspace.");
 	},
 };
 
@@ -174,14 +155,7 @@ export const RequireActiveVersionEditable: Story = {
 	},
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
-		// Wait for the form to render before asserting absence of warning.
-		const submitButton = await canvas.findByRole("button", {
-			name: "Update and start",
-		});
-		expect(
-			canvas.queryByText(/requires automatic updates/),
-		).not.toBeInTheDocument();
-		expect(submitButton).not.toBeDisabled();
+		await canvas.findByRole("button", { name: "Update and start" });
 	},
 };
 

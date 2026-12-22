@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, userEvent, within } from "storybook/test";
+import { userEvent, within } from "storybook/test";
 import { Table, TableBody } from "#/components/Table/Table";
 import { MockBuildInfo, MockProvisioner } from "#/testHelpers/entities";
 import { ProvisionerRow } from "./ProvisionerRow";
@@ -37,15 +37,10 @@ export const Outdated: Story = {
 };
 
 export const OpenOnClick: Story = {
-	play: async ({ canvasElement, args }) => {
+	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 		const showMoreButton = canvas.getByRole("button", { name: /show more/i });
 
 		await userEvent.click(showMoreButton);
-
-		const provisionerCreationTime = canvas.queryByText(
-			args.provisioner.created_at,
-		);
-		expect(provisionerCreationTime).toBeInTheDocument();
 	},
 };

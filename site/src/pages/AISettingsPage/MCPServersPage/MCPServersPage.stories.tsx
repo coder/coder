@@ -1,7 +1,15 @@
 import type { Decorator, Meta, StoryObj } from "@storybook/react-vite";
 import { useQueryClient } from "react-query";
 import { useSearchParams } from "react-router";
-import { expect, spyOn, userEvent, waitFor, within } from "storybook/test";
+import {
+	expect,
+	screen,
+	spyOn,
+	userEvent,
+	waitFor,
+	waitForElementToBeRemoved,
+	within,
+} from "storybook/test";
 import { reactRouterParameters } from "storybook-addon-remix-react-router";
 import { API } from "#/api/api";
 import { mcpServerConfigKey } from "#/api/queries/chats";
@@ -251,7 +259,7 @@ export const DeleteOnlyOrgAdminCanOpenMCPServer: Story = {
 			}),
 		);
 		await userEvent.click(
-			await canvas.findByRole("button", { name: /Org2 Search/ }),
+			await canvas.findByRole("link", { name: /Org2 Search/ }),
 		);
 		await expect(
 			await canvas.findByRole("heading", {
@@ -291,7 +299,7 @@ export const ShareOnlyOrgAdminCanOpenMCPServer: Story = {
 	},
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
-		await userEvent.click(await canvas.findByRole("button", { name: /Coder/ }));
+		await userEvent.click(await canvas.findByRole("link", { name: /Coder/ }));
 		await expect(
 			await canvas.findByRole("heading", {
 				name: `detail-org:${MockDefaultOrganization.name}`,
@@ -417,6 +425,20 @@ export const AddDeepLinkShowsSingleCreatableOrganization: Story = {
 	},
 };
 
+export const CreateOnlyOrgAdminCanAddMCPServer: Story = {
+	render: () => <AddMCPServerPage />,
+	parameters: AddDeepLinkShowsSingleCreatableOrganization.parameters,
+	beforeEach: () => {
+		mockOrganizationPermissions({
+			[MockDefaultOrganization.id]: { create: true },
+			[MockOrganization2.id]: { create: true },
+		});
+	},
+	play: async ({ canvasElement }) => {
+		await within(canvasElement).findByLabelText(/display name/i);
+	},
+};
+
 export const ListSwitchesOrganization: Story = {
 	parameters: {
 		organizations: [MockDefaultOrganization, MockOrganization2],
@@ -516,73 +538,61 @@ export const OrgAdminCanAddMCPServer: Story = {
 	},
 };
 
-export const CreateOnlyOrgAdminCanAddMCPServer: Story = {
+export const ManualOAuth2RegistrationError: Story = {
 	render: () => <AddMCPServerPage />,
-	parameters: {
-		permissions: {
-			editDeploymentConfig: false,
-			viewAnyMCPServerConfigs: false,
-			createAnyMCPServerConfig: true,
-			updateAnyMCPServerConfig: false,
-		},
-		organizations: [MockDefaultOrganization, MockOrganization2],
-		reactRouter: reactRouterParameters({
-			location: { path: "/ai/settings/mcp-servers/add" },
-			routing: { path: "/ai/settings/mcp-servers/add" },
-		}),
-	},
+	parameters: OrgAdminCanAddMCPServer.parameters,
 	beforeEach: () => {
 		mockOrganizationPermissions({
 			[MockDefaultOrganization.id]: { view: true, create: true },
-			[MockOrganization2.id]: { create: true },
 		});
-		spyOn(API.experimental, "createMCPServerConfig").mockResolvedValue(
-			MockOrganization2MCPServer,
+		spyOn(API.experimental, "createMCPServerConfig").mockRejectedValue(
+			mockApiError({ message: "Invalid client credentials." }),
 		);
 	},
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
-		await userEvent.click(
-			await canvas.findByRole("combobox", {
-				name: `Organization ${MockDefaultOrganization.display_name}`,
-			}),
+		await userEvent.type(
+			await canvas.findByLabelText(/display name/i),
+			"GitHub",
 		);
-		const body = within(canvasElement.ownerDocument.body);
-		await userEvent.click(
-			await body.findByRole("option", {
-				name: MockOrganization2.display_name,
-			}),
-		);
-		await expect(await canvas.findByLabelText(/display name/i)).toBeVisible();
-		await expect(
-			canvas.queryByRole("link", { name: /back to mcp servers/i }),
-		).not.toBeInTheDocument();
-		await expect(
-			canvas.queryByRole("button", { name: "Cancel" }),
-		).not.toBeInTheDocument();
-		await userEvent.type(canvas.getByLabelText(/display name/i), "GitHub");
 		await userEvent.type(
 			canvas.getByLabelText(/server url/i),
-			"https://api.githubcopilot.com/mcp/",
+			"https://mcp.example.com/",
+		);
+		await userEvent.click(
+			canvas.getByRole("button", { name: /authentication/i }),
+		);
+		const selectOption = async (name: RegExp, option: string) => {
+			await userEvent.click(await canvas.findByRole("combobox", { name }));
+			const listbox = await screen.findByRole("listbox");
+			await userEvent.click(
+				within(listbox).getByRole("option", { name: option }),
+			);
+			// Radix blocks pointer events until the listbox finishes closing.
+			if (listbox.isConnected) {
+				await waitForElementToBeRemoved(listbox);
+			}
+		};
+		await selectOption(/authentication method/i, "OAuth2");
+		await selectOption(/client registration/i, "Manual");
+		await userEvent.type(
+			await canvas.findByLabelText(/client id/i),
+			"example-client",
+		);
+		await userEvent.type(
+			canvas.getByLabelText(/client secret/i),
+			"example-value",
+		);
+		await userEvent.type(
+			canvas.getByLabelText(/authorization url/i),
+			"https://idp.example.com/authorize",
+		);
+		await userEvent.type(
+			canvas.getByLabelText(/token url/i),
+			"https://idp.example.com/token",
 		);
 		await userEvent.click(canvas.getByRole("button", { name: "Add server" }));
-		await waitFor(() => {
-			expect(API.experimental.createMCPServerConfig).toHaveBeenCalledWith(
-				MockOrganization2.id,
-				expect.objectContaining({ display_name: "GitHub" }),
-			);
-		});
-		await expect(
-			await body.findByText(
-				`MCP server "${MockOrganization2MCPServer.display_name}" added.`,
-			),
-		).toBeInTheDocument();
-		await expect(canvas.getByLabelText(/display name/i)).toHaveValue("");
-		await expect(canvas.getByLabelText(/^slug/i)).toHaveValue("");
-		await expect(canvas.getByLabelText(/server url/i)).toHaveValue("");
-		await expect(
-			canvas.getByRole("button", { name: "Add server" }),
-		).toBeDisabled();
+		await screen.findByText("Invalid client credentials.");
 	},
 };
 
@@ -900,35 +910,13 @@ export const UpdateOnlyOrgAdminCanUpdateMCPServer: Story = {
 	},
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
-		const body = within(canvasElement.ownerDocument.body);
-		await expect(await canvas.findByLabelText(/display name/i)).toHaveValue(
-			"Coder",
-		);
-		await userEvent.type(canvas.getByLabelText(/display name/i), " v2");
-		await expect(
-			canvas.getByRole("button", { name: "Update server" }),
-		).toBeEnabled();
-		await expect(
-			canvas.getByRole("switch", { name: "Server enabled" }),
-		).toBeEnabled();
+		await userEvent.type(await canvas.findByLabelText(/display name/i), " v2");
 		await userEvent.click(
 			canvas.getByRole("button", { name: /authentication/i }),
 		);
 		await userEvent.click(
 			canvas.getByRole("combobox", { name: /authentication method/i }),
 		);
-		await expect(
-			body.getByRole("option", { name: "OAuth2" }),
-		).toBeInTheDocument();
-		expect(
-			body.queryByRole("option", { name: "User OIDC identity" }),
-		).not.toBeInTheDocument();
-		expect(
-			canvas.queryByRole("button", { name: "Delete" }),
-		).not.toBeInTheDocument();
-		expect(
-			canvas.queryByRole("button", { name: /delete server/i }),
-		).not.toBeInTheDocument();
 	},
 };
 

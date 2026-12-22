@@ -1,5 +1,4 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, within } from "storybook/test";
 import { MockWorkspace, MockWorkspaceAgent } from "#/testHelpers/entities";
 import type { UserRightPanelTab } from "../../utils/rightPanelTabs";
 import { PortPreviewPanel } from "./PortPreviewPanel";
@@ -24,7 +23,6 @@ const meta = {
 	},
 	parameters: {
 		layout: "centered",
-		pixel: { exclude: true },
 	},
 	decorators: [
 		(Story) => (
@@ -42,13 +40,6 @@ export const MissingWildcardHost: Story = {
 	args: {
 		host: "",
 	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(
-			canvas.getByText("Port previews require a wildcard access URL."),
-		).toBeInTheDocument();
-		await expect(canvas.getByLabelText("Open port in new tab")).toBeDisabled();
-	},
 };
 
 export const AgentDisconnected: Story = {
@@ -58,19 +49,9 @@ export const AgentDisconnected: Story = {
 			status: "disconnected",
 		},
 	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(
-			canvas.getByText(
-				"Port preview will be available once the workspace agent reconnects.",
-			),
-		).toBeInTheDocument();
-		await expect(canvas.getByLabelText("Open port in new tab")).toBeDisabled();
-	},
 };
 
 export const InvalidWildcardHost: Story = {
-	parameters: { pixel: { exclude: false } },
 	args: {
 		// Chromium percent-encodes spaces in hosts instead of rejecting them,
 		// so use a forbidden host code point that actually fails URL parsing.

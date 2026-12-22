@@ -4,7 +4,8 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import * as stories from "./AdminPersonalModelOverridesSettings.stories";
 
-const { LoadError, FeatureDisabled } = composeStories(stories);
+const { LoadError, FeatureDisabled, FeatureEnabled, LoadingState, Saving } =
+	composeStories(stories);
 
 describe("AdminPersonalModelOverridesSettings", () => {
 	it("calls onRetryAdminSettings when Retry is clicked on load error", async () => {
@@ -29,16 +30,34 @@ describe("AdminPersonalModelOverridesSettings", () => {
 		expect(onRetryAdminSettings).toHaveBeenCalledTimes(1);
 	});
 
-	it("calls onSaveAdminSetting with toggled value when switched", async () => {
+	it.each([
+		{ Setting: FeatureDisabled, allowUsers: true },
+		{ Setting: FeatureEnabled, allowUsers: false },
+	])(
+		"requests allow_users=$allowUsers when toggled",
+		async ({ Setting, allowUsers }) => {
+			const user = userEvent.setup();
+			const onSaveAdminSetting = vi.fn();
+			render(<Setting onSaveAdminSetting={onSaveAdminSetting} />);
+			await user.click(
+				screen.getByRole("switch", { name: "Allow personal model overrides" }),
+			);
+			expect(onSaveAdminSetting).toHaveBeenCalledExactlyOnceWith({
+				allow_users: allowUsers,
+			});
+		},
+	);
+
+	it.each([
+		{ Setting: LoadingState, state: "loading" },
+		{ Setting: Saving, state: "saving" },
+	])("does not submit a change while $state", async ({ Setting }) => {
 		const user = userEvent.setup();
 		const onSaveAdminSetting = vi.fn();
-
-		render(<FeatureDisabled onSaveAdminSetting={onSaveAdminSetting} />);
-
+		render(<Setting onSaveAdminSetting={onSaveAdminSetting} />);
 		await user.click(
 			screen.getByRole("switch", { name: "Allow personal model overrides" }),
 		);
-
-		expect(onSaveAdminSetting).toHaveBeenCalledWith({ allow_users: true });
+		expect(onSaveAdminSetting).not.toHaveBeenCalled();
 	});
 });

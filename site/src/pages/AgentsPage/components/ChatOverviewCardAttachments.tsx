@@ -372,10 +372,14 @@ const AttachmentThumbnail: React.FC<AttachmentThumbnailProps> = ({
 	onError,
 }) => {
 	const viewer = useAttachmentViewer(onViewingChange);
+	const itemRef = useRef<HTMLLIElement>(null);
 	const { previewButtonProps } = useAttachmentGalleryItems();
 	const name = getAttachmentDisplayName(file);
 	return (
-		<li className={cn("relative aspect-square", downloadRevealClassName)}>
+		<li
+			ref={itemRef}
+			className={cn("relative aspect-square", downloadRevealClassName)}
+		>
 			<Tooltip>
 				<TooltipTrigger asChild>
 					<button
@@ -392,12 +396,10 @@ const AttachmentThumbnail: React.FC<AttachmentThumbnailProps> = ({
 							alt=""
 							loading="lazy"
 							className="size-full rounded-none border-0"
-							onError={(event) =>
+							onError={() =>
 								onError(
 									viewer.isViewing ||
-										event.currentTarget
-											.closest("li")
-											?.contains(document.activeElement) === true,
+										itemRef.current?.contains(document.activeElement) === true,
 								)
 							}
 						/>

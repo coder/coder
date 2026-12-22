@@ -577,11 +577,11 @@ export const StopDisabledWhenNoWorkspacesAreStoppable: Story = {
 	},
 };
 
-const appHealthStatuses: [WorkspaceAppHealth, boolean][] = [
-	["healthy", true],
-	["disabled", true],
-	["unhealthy", false],
-	["initializing", false],
+const appHealthStatuses: WorkspaceAppHealth[] = [
+	"healthy",
+	"disabled",
+	"unhealthy",
+	"initializing",
 ];
 
 const appsWorkspace: Workspace = {
@@ -597,7 +597,7 @@ const appsWorkspace: Workspace = {
 						...MockWorkspaceAgent,
 						display_apps: [],
 						apps: [
-							...appHealthStatuses.map(([health]) => ({
+							...appHealthStatuses.map((health) => ({
 								...MockWorkspaceApp,
 								id: `${health}-app`,
 								slug: `${health}-app`,
@@ -631,25 +631,8 @@ export const FiltersWorkspaceAppsByHealthAndVisibility: Story = {
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 		await canvas.findByRole("link", {
-			name: (name) => name.toLowerCase().includes("healthy app"),
+			name: "Open healthy App",
 		});
-
-		for (const [health, shouldBeVisible] of appHealthStatuses) {
-			const link = canvas.queryByRole("link", {
-				name: (name) => name.toLowerCase().includes(`${health} app`),
-			});
-			if (shouldBeVisible) {
-				expect(link).toBeInTheDocument();
-			} else {
-				expect(link).not.toBeInTheDocument();
-			}
-		}
-
-		expect(
-			canvas.queryByRole("link", {
-				name: (name) => name.toLowerCase().includes("hidden app"),
-			}),
-		).not.toBeInTheDocument();
 	},
 };
 

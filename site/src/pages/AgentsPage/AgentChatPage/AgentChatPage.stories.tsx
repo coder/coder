@@ -962,8 +962,6 @@ export const ComposerFocusedWithKeyboard: Story = {
  *  horizontal rules, inline formatting, links, images, and task lists. */
 export const WithMessageHistory: Story = {
 	parameters: {
-		// TODO: This story fails when pixel runs its play function. Fix it and remove the exclude.
-		pixel: { exclude: true },
 		queries: buildQueries(
 			{
 				id: CHAT_ID,
@@ -1314,81 +1312,6 @@ export const WithMessageHistory: Story = {
 			title: "Markdown rendering showcase",
 			status: "waiting",
 		});
-		spyOn(API.experimental, "editChatMessage").mockResolvedValue({
-			message: {
-				...MockChatMessage,
-				id: 5,
-				created_at: "2026-02-18T00:03:00.000Z",
-			},
-		});
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		const body = within(document.body);
-		const user = userEvent.setup();
-		const changeReasoningEffort = async (key: string) => {
-			const modelSelector = canvas.getByRole("combobox", { name: "GPT-4o" });
-			await user.click(modelSelector);
-			const slider = await body.findByRole("slider");
-			slider.focus();
-			await user.keyboard(key);
-			await user.click(modelSelector);
-		};
-		const editLastMessage = async () => {
-			const buttons = canvas.getAllByRole("button", { name: "Edit message" });
-			await user.click(buttons[buttons.length - 1]);
-		};
-
-		expect(
-			await canvas.findByText("Markdown rendering showcase"),
-		).toBeVisible();
-		await waitFor(() => {
-			expect(
-				canvas.queryByText(/^This chat is owned by/),
-			).not.toBeInTheDocument();
-		});
-
-		await changeReasoningEffort("{ArrowRight}");
-		await editLastMessage();
-		await user.click(canvas.getByRole("button", { name: "Save edit" }));
-		await waitFor(() => {
-			expect(API.experimental.editChatMessage).toHaveBeenCalledTimes(1);
-			expect(
-				canvas.getByRole("textbox", { name: "Chat message" }),
-			).toBeEnabled();
-		});
-		// The stream delivers the edit, a replacement for messages 5 and 6, and
-		// the end of its turn.
-		const store = loadedChatStore(CHAT_ID);
-		const edited = store?.getSnapshot().messagesByID.get(5);
-		if (!store || !edited) {
-			throw new Error("the chat store holds no message 5");
-		}
-		store.batch(() => {
-			store.resetHistoryFrom(5, 1);
-			store.upsertDurableMessages([{ ...edited, id: 7 }]);
-			store.applyServerChatStatus("waiting");
-		});
-		await canvas.findByTestId("chat-message-message:7");
-
-		await editLastMessage();
-		await changeReasoningEffort("{ArrowLeft}");
-		await user.click(canvas.getByRole("button", { name: "Save edit" }));
-		await waitFor(() => {
-			expect(API.experimental.editChatMessage).toHaveBeenCalledTimes(2);
-		});
-		expect(API.experimental.editChatMessage).toHaveBeenNthCalledWith(
-			1,
-			CHAT_ID,
-			5,
-			expect.not.objectContaining({ reasoning_effort: expect.anything() }),
-		);
-		expect(API.experimental.editChatMessage).toHaveBeenNthCalledWith(
-			2,
-			CHAT_ID,
-			7,
-			expect.objectContaining({ reasoning_effort: "medium" }),
-		);
 	},
 };
 

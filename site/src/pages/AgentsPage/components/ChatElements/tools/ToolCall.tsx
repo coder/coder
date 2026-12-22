@@ -35,6 +35,9 @@ import { followLogEnd, type ToolStatus } from "./utils";
  */
 export type ToolCallView = "collapsed" | "preview" | "expanded";
 
+const disclosureView = (expanded: boolean): ToolCallView =>
+	expanded ? "expanded" : "collapsed";
+
 type ToolCallAriaLabel = string | ((expanded: boolean) => string);
 
 type ToolCallContextValue = {
@@ -55,16 +58,31 @@ const ToolPolicyContext = createContext<{ hookRewritten: boolean }>({
 	hookRewritten: false,
 });
 
-// Some renderer branches render no `ToolCall.Header`, so emitting the
-// badge here rather than in the header keeps attribution on those cards.
+const OneLineContext = createContext(false);
+
+/**
+ * Makes HeaderButton static and omits HeaderActions and Content.
+ * Wrap other controls and details in FullOnly.
+ */
+const OneLine: React.FC<{ children: React.ReactNode }> = ({ children }) => (
+	<OneLineContext.Provider value>{children}</OneLineContext.Provider>
+);
+
+/** Renders outside OneLine even when the tool is collapsed. */
+const FullOnly: React.FC<{ children: React.ReactNode }> = ({ children }) =>
+	useContext(OneLineContext) ? null : children;
+
+// Full cards can lack a header, so they need the badge here.
+// In OneLine, HeaderButton shows an inline policy icon instead.
 const PolicyProvider: React.FC<{
 	hookRewritten: boolean;
 	children: React.ReactNode;
 }> = ({ hookRewritten, children }) => {
 	const badgeId = useId();
+	const oneLine = useContext(OneLineContext);
 	return (
 		<ToolPolicyContext.Provider value={{ hookRewritten }}>
-			{hookRewritten ? (
+			{hookRewritten && !oneLine ? (
 				<div role="group" aria-labelledby={badgeId}>
 					<span
 						id={badgeId}
@@ -103,8 +121,8 @@ const useToolCallContext = () => {
  * `hasContent` controls whether the header behaves like a toggle. When
  * it is false, the header stays static and content is never shown.
  *
- * Standard `div` attributes are forwarded to the wrapper element so
- * callers can attach semantics such as live region roles.
+ * The wrapper forwards `div` attributes. `OneLine` ignores `className`
+ * and keeps the row collapsed even when `expanded` is true.
  */
 type ToolCallRootProps = Omit<React.ComponentProps<"div">, "children"> & {
 	children: React.ReactNode;
@@ -144,17 +162,16 @@ const Root: React.FC<ToolCallRootProps> = ({
 	...divProps
 }) => {
 	const [uncontrolledView, setUncontrolledView] = useState<ToolCallView>(
-		defaultView ?? (defaultExpanded ? "expanded" : "collapsed"),
+		defaultView ?? disclosureView(defaultExpanded),
 	);
-	const controlledView =
-		expandedProp === undefined
-			? undefined
-			: expandedProp
-				? "expanded"
-				: "collapsed";
-	const view = controlledView ?? uncontrolledView;
+	const oneLine = useContext(OneLineContext);
+	const controlledExpanded = oneLine ? false : expandedProp;
+	const view =
+		controlledExpanded === undefined
+			? uncontrolledView
+			: disclosureView(controlledExpanded);
 	const expanded = view !== "collapsed";
-	const collapsible = hasContent;
+	const collapsible = hasContent && !oneLine;
 	const active = status === "running";
 	const failed = status !== "running" && (isError || status === "error");
 	const userLayoutIntent = useMessageScrollerUserLayoutIntent();
@@ -162,11 +179,10 @@ const Root: React.FC<ToolCallRootProps> = ({
 		userLayoutIntent(event.currentTarget, {
 			revealEnd: revealEndOnExpand && !expanded,
 		});
-		const nextView: ToolCallView = expanded ? "collapsed" : "expanded";
-		if (controlledView === undefined) {
-			setUncontrolledView(nextView);
+		if (controlledExpanded === undefined) {
+			setUncontrolledView(disclosureView(!expanded));
 		}
-		onExpandedChange?.(nextView !== "collapsed");
+		onExpandedChange?.(!expanded);
 	};
 
 	return (
@@ -183,7 +199,7 @@ const Root: React.FC<ToolCallRootProps> = ({
 				view,
 			}}
 		>
-			<div className={className} {...divProps}>
+			<div className={oneLine ? undefined : className} {...divProps}>
 				{children}
 			</div>
 		</ToolCallContext.Provider>
@@ -216,17 +232,28 @@ const HeaderButton: React.FC<ToolCallHeaderButtonProps> = ({
 }) => {
 	const { ariaLabel, collapsible, expanded, onToggle } = useToolCallContext();
 	const { hookRewritten } = useContext(ToolPolicyContext);
+	const oneLine = useContext(OneLineContext);
+	if (oneLine || (!collapsible && !alwaysButton)) {
+		return (
+			<HeaderRow className={cn("min-w-0", className)}>
+				{children}
+				{oneLine && hookRewritten && (
+					<ShieldIcon
+						role="img"
+						aria-label="Modified by policy"
+						className="size-3 shrink-0"
+					/>
+				)}
+			</HeaderRow>
+		);
+	}
+
 	const resolvedAriaLabel =
 		typeof ariaLabel === "function" ? ariaLabel(expanded) : ariaLabel;
 	const buttonAriaLabel =
 		resolvedAriaLabel && hookRewritten
 			? `${resolvedAriaLabel}, modified by policy`
 			: resolvedAriaLabel;
-	if (!collapsible && !alwaysButton) {
-		return (
-			<HeaderRow className={cn("min-w-0", className)}>{children}</HeaderRow>
-		);
-	}
 
 	return (
 		<TranscriptRow
@@ -355,21 +382,28 @@ const Chevron: React.FC<{ className?: string }> = ({ className }) => {
 	);
 };
 
-const Actions: React.FC<{ children: React.ReactNode; className?: string }> = ({
-	children,
-	className,
-}) => (
-	<div className={cn("flex shrink-0 items-center gap-1", className)}>
+type HeaderEndProps = {
+	children: React.ReactNode;
+	className?: string;
+};
+
+/** Visible in both layouts. Wrap interactive children in FullOnly. */
+const HeaderEnd: React.FC<HeaderEndProps> = ({ children, className }) => (
+	<div
+		className={cn(
+			"ml-auto flex shrink-0 items-center gap-1 empty:hidden",
+			className,
+		)}
+	>
 		{children}
 	</div>
 );
 
-const HeaderActions: React.FC<{
-	children: React.ReactNode;
-	className?: string;
-}> = ({ children, className }) => {
-	return <Actions className={cn("ml-auto", className)}>{children}</Actions>;
-};
+const HeaderActions: React.FC<HeaderEndProps> = (props) => (
+	<FullOnly>
+		<HeaderEnd {...props} />
+	</FullOnly>
+);
 
 const HeaderLayout: React.FC<{
 	children: React.ReactNode;
@@ -400,26 +434,16 @@ type ToolCallHeaderProps = {
 	iconUrl?: string;
 	serverName?: string;
 	secondaryLabel?: React.ReactNode;
-	trailing?: React.ReactNode;
 	showStatus?: boolean;
 };
 
-/**
- * Convenience header that renders the standard leading icon, label,
- * optional secondary label, status indicator, trailing content, and
- * chevron.
- *
- * Use this when a tool follows the default header layout. Callers that
- * need custom emphasis or status colors can compose the lower-level
- * primitives directly instead.
- */
+/** For custom layouts, compose the header primitives directly. */
 const Header: React.FC<ToolCallHeaderProps> = ({
 	iconName,
 	label,
 	iconUrl,
 	serverName,
 	secondaryLabel,
-	trailing,
 	showStatus = true,
 }) => {
 	return (
@@ -428,7 +452,6 @@ const Header: React.FC<ToolCallHeaderProps> = ({
 			<Label>{label}</Label>
 			{secondaryLabel}
 			{showStatus && <Status />}
-			{trailing}
 			<Chevron />
 		</HeaderButton>
 	);
@@ -529,6 +552,8 @@ const Scrollable: React.FC<ToolCallScrollableProps> = ({
 
 export const ToolCall = {
 	Root,
+	OneLine,
+	FullOnly,
 	PolicyProvider,
 	HeaderRow,
 	HeaderButton,
@@ -536,7 +561,7 @@ export const ToolCall = {
 	Label,
 	Status,
 	Chevron,
-	Actions,
+	HeaderEnd,
 	HeaderActions,
 	HeaderLayout,
 	State,

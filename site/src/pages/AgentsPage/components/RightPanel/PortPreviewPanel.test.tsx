@@ -5,9 +5,20 @@ import { describe, expect, it } from "vitest";
 import { MockWorkspace, MockWorkspaceAgent } from "#/testHelpers/entities";
 import * as stories from "./PortPreviewPanel.stories";
 
-const { InvalidWildcardHost } = composeStories(stories);
+const { AgentDisconnected, InvalidWildcardHost, MissingWildcardHost } =
+	composeStories(stories);
 
 describe("PortPreviewPanel", () => {
+	it.each([
+		{ reason: "the wildcard host is missing", Story: MissingWildcardHost },
+		{ reason: "the agent is disconnected", Story: AgentDisconnected },
+	])("disables opening the preview when $reason", ({ Story }) => {
+		render(<Story />);
+		expect(
+			screen.getByRole("button", { name: "Open port in new tab" }),
+		).toBeDisabled();
+	});
+
 	it("only enables keyboard navigation to the forwarded preview once the wildcard host is valid", async () => {
 		const user = userEvent.setup();
 		const { rerender } = render(<InvalidWildcardHost />);

@@ -1,6 +1,6 @@
 import { useCallback, useEffect } from "react";
 import { useMutation, useQuery, useQueryClient } from "react-query";
-import { watchInboxNotifications } from "#/api/api";
+import { API } from "#/api/api";
 import { getErrorDetail, getErrorMessage } from "#/api/errors";
 import type {
 	ListInboxNotificationsResponse,
@@ -61,7 +61,7 @@ export const NotificationsInbox: React.FC<NotificationsInboxProps> = ({
 	);
 
 	useEffect(() => {
-		const socket = watchInboxNotifications({ read_status: "unread" });
+		const socket = API.watchInboxNotifications({ read_status: "unread" });
 
 		socket.addEventListener("message", (e) => {
 			if (e.parseError) {

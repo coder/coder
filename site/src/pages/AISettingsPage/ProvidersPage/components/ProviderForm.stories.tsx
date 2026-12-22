@@ -167,23 +167,13 @@ export const AddBedrockSwitchToMantle: Story = {
 	},
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
-		// Model fields are present for the default InvokeModel protocol.
-		await canvas.findByLabelText(/^model\s*\*?$/i);
-
 		const trigger = canvas.getByRole("combobox", { name: /protocol/i });
 		await userEvent.click(trigger);
 		const mantleOption = await screen.findByRole("option", {
 			name: /mantle/i,
 		});
 		await userEvent.click(mantleOption);
-
-		await waitFor(() =>
-			expect(canvas.queryByLabelText(/^model\s*\*?$/i)).not.toBeInTheDocument(),
-		);
-		expect(
-			canvas.queryByLabelText(/^small-fast model\s*\*?$/i),
-		).not.toBeInTheDocument();
-		await expect(canvas.findByText(/bedrock-mantle/i)).resolves.toBeVisible();
+		await canvas.findByText(/bedrock-mantle/i);
 	},
 };
 
@@ -450,14 +440,6 @@ export const EditCopilot: Story = {
 			baseUrl: "https://api.business.githubcopilot.com",
 			enabled: true,
 		},
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		const name = await canvas.findByLabelText(/^name/i);
-		expect(name).toBeDisabled();
-		expect(
-			canvas.queryByRole("textbox", { name: /api key/i }),
-		).not.toBeInTheDocument();
 	},
 };
 

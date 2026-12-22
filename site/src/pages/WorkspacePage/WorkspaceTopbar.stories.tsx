@@ -101,25 +101,8 @@ export const Connected: Story = {
 			},
 		},
 	},
-	play: async ({ canvasElement, step }) => {
-		const screen = within(canvasElement);
-		const autostopText = "Stop in 8 hours";
-
-		await step("show controls", async () => {
-			await userEvent.click(screen.getByTestId("schedule-icon-button"));
-			await waitFor(() =>
-				expect(screen.getByText(autostopText)).toBeInTheDocument(),
-			);
-		});
-
-		await step("hide controls", async () => {
-			await userEvent.click(screen.getByTestId("schedule-icon-button"));
-			await waitFor(() =>
-				expect(screen.queryByText(autostopText)).not.toBeInTheDocument(),
-			);
-		});
-	},
 };
+
 export const ConnectedWithMaxDeadlineSoon: Story = {
 	args: {
 		workspace: {
@@ -135,8 +118,23 @@ export const ConnectedWithMaxDeadlineSoon: Story = {
 				get max_deadline() {
 					return dayjs().add(1, "hour").toISOString();
 				},
+				deadline_change: {
+					reason: "user_changed",
+					get changed_at() {
+						return dayjs().subtract(5, "minute").toISOString();
+					},
+					changed_by: MockUserOwner,
+					sources: [],
+				},
 			},
 		},
+	},
+	play: async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		await userEvent.hover(
+			canvas.getByRole("link", { name: "Required to stop soon" }),
+		);
+		await screen.findByRole("tooltip");
 	},
 };
 
@@ -177,17 +175,10 @@ export const WithApproachingDeadline: Story = {
 			},
 		},
 	},
-	play: async ({ canvasElement, step }) => {
+	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
-
-		await step("activate hover trigger", async () => {
-			await userEvent.hover(canvas.getByTestId("schedule-controls-autostop"));
-			await waitFor(() =>
-				expect(screen.getByRole("tooltip")).toHaveTextContent(
-					/this workspace has enabled autostop/,
-				),
-			);
-		});
+		await userEvent.hover(canvas.getByRole("link", { name: /^Stop in / }));
+		await screen.findByRole("tooltip");
 	},
 };
 
@@ -203,18 +194,7 @@ export const WithFarAwayDeadline: Story = {
 			},
 		},
 	},
-	play: async ({ canvasElement, step }) => {
-		const canvas = within(canvasElement);
-
-		await step("activate hover trigger", async () => {
-			await userEvent.hover(canvas.getByTestId("schedule-controls-autostop"));
-			await waitFor(() =>
-				expect(screen.getByRole("tooltip")).toHaveTextContent(
-					/this workspace has enabled autostop/,
-				),
-			);
-		});
-	},
+	play: WithApproachingDeadline.play,
 };
 
 export const WithFarAwayDeadlineRequiredByTemplate: Story = {
@@ -233,18 +213,59 @@ export const WithFarAwayDeadlineRequiredByTemplate: Story = {
 			allow_user_autostop: false,
 		},
 	},
-	play: async ({ canvasElement, step }) => {
-		const canvas = within(canvasElement);
+	play: WithApproachingDeadline.play,
+};
 
-		await step("activate hover trigger", async () => {
-			await userEvent.hover(canvas.getByTestId("schedule-controls-autostop"));
-			await waitFor(() =>
-				expect(screen.getByRole("tooltip")).toHaveTextContent(
-					/template has an autostop requirement/,
-				),
-			);
-		});
+/** Shows which activity extended the workspace deadline. */
+export const WithDeadlineExtendedByActivity: Story = {
+	args: {
+		workspace: {
+			...MockWorkspace,
+			latest_build: {
+				...MockWorkspace.latest_build,
+				get deadline() {
+					return dayjs().add(55, "minute").toISOString();
+				},
+				deadline_change: {
+					reason: "activity",
+					get changed_at() {
+						return dayjs().subtract(2, "minute").toISOString();
+					},
+					changed_by: null,
+					sources: [{ type: "chat_heartbeat", display_name: "Coder Agents" }],
+				},
+			},
+		},
 	},
+	play: WithApproachingDeadline.play,
+};
+
+/** Turning off user autostop leaves the template's required stop in effect. */
+export const WithAutostopDisabled: Story = {
+	args: {
+		workspace: {
+			...MockWorkspace,
+			ttl_ms: undefined,
+			latest_build: {
+				...MockWorkspace.latest_build,
+				get deadline() {
+					return dayjs().add(8, "hour").toISOString();
+				},
+				get max_deadline() {
+					return this.deadline;
+				},
+				deadline_change: {
+					reason: "autostop_disabled",
+					get changed_at() {
+						return dayjs().subtract(5, "minute").toISOString();
+					},
+					changed_by: MockUserOwner,
+					sources: [],
+				},
+			},
+		},
+	},
+	play: WithApproachingDeadline.play,
 };
 
 export const WithQuotaNoOrgs: Story = {

@@ -31,6 +31,7 @@ const {
 	EmptyACL,
 	HydratedPrincipalsRenderWithoutIDs,
 	CandidateDiscoveryFailureKeepsACLUsable,
+	InitialACLFailureIsBlocking,
 	SaveErrorPreservesDraft,
 } = composeStories(stories);
 
@@ -184,6 +185,23 @@ describe("ChatModelSharingDialog", () => {
 		]);
 		expect(getMembers).not.toHaveBeenCalled();
 		expect(getGroups).not.toHaveBeenCalled();
+	});
+
+	it("cannot save when the initial model ACL fails to load", async () => {
+		server.use(
+			http.get(aclPath, () =>
+				HttpResponse.json({ message: "Unable to load ACL" }, { status: 500 }),
+			),
+		);
+		const updates = recordACLUpdates();
+		const user = userEvent.setup();
+		const onOpenChange = vi.fn();
+		render(<InitialACLFailureIsBlocking onOpenChange={onOpenChange} />);
+
+		await screen.findByRole("alert");
+		await user.click(screen.getByRole("button", { name: "Save permissions" }));
+		expect(updates).toHaveLength(0);
+		expect(onOpenChange).not.toHaveBeenCalled();
 	});
 
 	it("allows removing and saving existing ACL entries when candidate discovery fails", async () => {

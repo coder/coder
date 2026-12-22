@@ -1,9 +1,7 @@
 import { cn } from "cn";
 import { InfoIcon } from "lucide-react";
 import { memo, useLayoutEffect, useRef, useState } from "react";
-import { useQuery } from "react-query";
 import type { UrlTransform } from "streamdown";
-import { preferenceSettings } from "#/api/queries/users";
 import type * as TypesGen from "#/api/typesGenerated";
 import { AlertTitle } from "#/components/Alert/Alert";
 import {
@@ -21,7 +19,7 @@ import { useAttachmentPreviews } from "../useAttachmentPreviews";
 import { AssistantOutput } from "./AssistantOutput";
 import { isActiveChatStatus, isPendingRowID } from "./chatStore";
 import { FileProbeProvider } from "./FileProbeContext";
-import { FoldFocusRestorer, foldFocusItems } from "./FoldFocusRestorer";
+import { FoldFocusRestorer } from "./FoldFocusRestorer";
 import {
 	emptyLiveBlockKeys,
 	reconcileLiveBlockKeys,
@@ -58,6 +56,7 @@ import type {
 } from "./types";
 import { UserMessageContent } from "./UserMessageContent";
 import { WorkingBlockDisclosure } from "./WorkingBlockDisclosure";
+import { getBlockPeek } from "./WorkingBlockPeek";
 import {
 	getBlockSources,
 	getBlockTurnAttachments,
@@ -69,7 +68,6 @@ import {
 	isAgentAttachmentOnlyRow,
 	type RowSlice,
 	type WorkingBlock,
-	wholeRowItem,
 } from "./workingBlockGrouping";
 
 const getChatMessageTextContent = (
@@ -298,7 +296,6 @@ const ChatMessageItem = memo<{
 							<MessageContent className="whitespace-normal">
 								<AssistantOutput
 									organizationId={organizationId}
-									keyPrefix={renderKey}
 									blocks={blocks}
 									tools={tools}
 									isStreaming={outputLiveStatus?.phase === "streaming"}
@@ -363,6 +360,11 @@ const ChatMessageItem = memo<{
 );
 
 type TurnPills = ReturnType<typeof getTurnPillsByRow>;
+
+const shouldHideAttachmentRow = (row: TimelineRow, turnPills: TurnPills) =>
+	isAgentAttachmentOnlyRow(row) &&
+	!turnPills.inlineAttachmentRowKeys.has(row.key) &&
+	!turnPills.attachmentsByRow.has(row.key);
 
 /**
  * Rows without sources or a timestamp get no footer, so the memoized row keeps
@@ -508,8 +510,7 @@ export const ConversationTimeline = memo<ConversationTimelineProps>(
 	}) => {
 		const { scrollToMessage } = useMessageScroller();
 		const { handleResize } = useMessageScrollerContext();
-		const committedItemKeys = useRef<readonly string[]>([]);
-		const preferences = useQuery(preferenceSettings());
+		const committedPeekCounts = useRef<ReadonlyMap<string, number>>(new Map());
 		const [expandedBlocks, setExpandedBlocks] = useState<
 			ReadonlyMap<string, boolean>
 		>(new Map());
@@ -541,29 +542,23 @@ export const ConversationTimeline = memo<ConversationTimelineProps>(
 		const liveBlocks = showsStreamOutput ? (streamState?.blocks ?? []) : [];
 		const liveTools = showsStreamOutput ? streamTools : [];
 
-		const collapseSteps = Boolean(preferences.data?.collapse_assistant_steps);
 		const turnPills = getTurnPillsByRow(renderRows, {
-			hidesAttachmentRows: collapseSteps,
 			isChatActive,
 			isCompacting: liveTools.some((tool) => tool.name === "chat_summarized"),
 		});
 
-		const layout = collapseSteps
-			? groupWorkingBlocks(renderRows, parsedMessages, {
-					hasMoreMessages,
-					// requires_action is the agent waiting on the user, not working.
-					isTurnActive:
-						chatStatus === "running" || chatStatus === "interrupting",
-					isTurnParked: chatStatus === "requires_action",
-					isWorking: chatStatus === "running",
-					isLiveRowCollapsible:
-						liveStatus.phase === "streaming" || liveStatus.phase === "starting",
-					liveBlocks,
-					liveTools,
-					streamState,
-					keptBlockKeys,
-				})
-			: { blocks: [], items: renderRows.map(wholeRowItem) };
+		const layout = groupWorkingBlocks(renderRows, parsedMessages, {
+			hasMoreMessages,
+			isTurnActive: chatStatus === "running" || chatStatus === "interrupting",
+			isTurnParked: chatStatus === "requires_action",
+			isWorking: chatStatus === "running",
+			isLiveRowCollapsible:
+				liveStatus.phase === "streaming" || liveStatus.phase === "starting",
+			liveBlocks,
+			liveTools,
+			streamState,
+			keptBlockKeys,
+		});
 
 		const nextLiveBlockKeys = reconcileLiveBlockKeys(
 			layout.blocks,
@@ -574,27 +569,53 @@ export const ConversationTimeline = memo<ConversationTimelineProps>(
 			setLiveBlockKeys(nextLiveBlockKeys);
 		}
 
-		// Removing an item, as when a turn's blocks merge at its end, can shrink
-		// the timeline. The scroller's resize observers wait a frame, so the
-		// layout effect syncs before paint rather than painting a clamped scroll
-		// position. An append cannot shrink it, and while following the end,
-		// handleResize scrolls there, away from a newly sent prompt.
-		const itemKeys = layout.items.map((item) =>
-			item.type === "block"
-				? (nextLiveBlockKeys.itemKeys.get(item.block.key) ?? item.block.key)
-				: item.slice.key,
-		);
-		useLayoutEffect(() => {
-			const keys = new Set(itemKeys);
-			const removed = committedItemKeys.current.some((key) => !keys.has(key));
-			committedItemKeys.current = itemKeys;
-			if (removed) {
-				handleResize();
-			}
+		const getRowEnvironment = (row: TimelineRow) => ({
+			organizationId,
+			subagentTitles,
+			subagentVariants,
+			urlTransform,
+			mcpServers,
+			...(row.type === "live"
+				? { subagentStatusOverrides }
+				: { showDesktopPreviews }),
 		});
 
-		const getItemKey = (block: WorkingBlock) =>
-			nextLiveBlockKeys.itemKeys.get(block.key) ?? block.key;
+		const live = { blocks: liveBlocks, tools: liveTools, status: liveStatus };
+		const items = layout.items.map((item) => {
+			if (item.type === "slice") {
+				return { ...item, itemKey: item.slice.key, peek: undefined };
+			}
+			const itemKey =
+				nextLiveBlockKeys.itemKeys.get(item.block.key) ?? item.block.key;
+			const expansionKeys = getExpansionKeys(item.block, itemKey);
+			const expandedKey = expansionKeys.findLast((key) =>
+				expandedBlocks.has(key),
+			);
+			const expanded =
+				expandedKey !== undefined && expandedBlocks.get(expandedKey) === true;
+			const peek = expanded
+				? undefined
+				: getBlockPeek(item.block, renderRows, live, getRowEnvironment);
+			return { ...item, itemKey, expansionKeys, expanded, peek };
+		});
+
+		// Sync removals before paint because the resize observer waits a frame.
+		// Growth alone must not scroll past a newly sent prompt.
+		useLayoutEffect(() => {
+			const previous = committedPeekCounts.current;
+			const next = new Map<string, number>();
+			for (const { itemKey, peek } of items) {
+				next.set(itemKey, peek?.visibleCount ?? 0);
+			}
+			committedPeekCounts.current = next;
+			for (const [key, count] of previous) {
+				const nextCount = next.get(key);
+				if (nextCount === undefined || nextCount < count) {
+					handleResize();
+					break;
+				}
+			}
+		});
 
 		// Build a set of message IDs that appear after the message
 		// currently being edited so they can be visually faded.
@@ -684,24 +705,18 @@ export const ConversationTimeline = memo<ConversationTimelineProps>(
 				pieceStart: slice.pieceRange?.start,
 				pieceEnd: slice.pieceRange?.end,
 				inWorkingBlock,
-				hideAttachments: collapseSteps && !inWorkingBlock,
+				hideAttachments:
+					!inWorkingBlock && !turnPills.inlineAttachmentRowKeys.has(row.key),
+				...getRowEnvironment(row),
 			};
 			if (row.type === "live") {
 				return (
 					<ChatMessageItem
 						key={slice.key}
 						{...sliceProps}
-						organizationId={organizationId}
 						liveStatus={liveStatus}
 						liveBlocks={liveBlocks}
 						liveTools={liveTools}
-						subagentStatusOverrides={
-							showsStreamOutput ? subagentStatusOverrides : undefined
-						}
-						subagentTitles={subagentTitles}
-						subagentVariants={subagentVariants}
-						urlTransform={urlTransform}
-						mcpServers={mcpServers}
 					/>
 				);
 			}
@@ -714,7 +729,6 @@ export const ConversationTimeline = memo<ConversationTimelineProps>(
 				<ChatMessageItem
 					key={slice.key}
 					{...sliceProps}
-					organizationId={organizationId}
 					message={message}
 					parsed={parsed}
 					onEditUserMessage={isUser ? onEditUserMessage : undefined}
@@ -727,7 +741,6 @@ export const ConversationTimeline = memo<ConversationTimelineProps>(
 						historicalAskUserQuestionResponseTextByToolId
 					}
 					hasUserResponseAfterAskQuestion={hasUserResponseAfterAskQuestion}
-					urlTransform={urlTransform}
 					// A block's item dims and inerts its slices as a whole.
 					isAfterEditingMessage={
 						!inWorkingBlock && afterEditingMessageIds.has(message.id)
@@ -736,10 +749,6 @@ export const ConversationTimeline = memo<ConversationTimelineProps>(
 					hasActiveStream={hasActiveStream}
 					isAwaitingFirstStreamChunk={isAwaitingFirstStreamChunk}
 					isLastMessage={row.isLastMessage}
-					mcpServers={mcpServers}
-					subagentTitles={subagentTitles}
-					subagentVariants={subagentVariants}
-					showDesktopPreviews={showDesktopPreviews}
 					prevUserMessageKey={neighbors?.prevKey}
 					nextUserMessageKey={neighbors?.nextKey}
 					onJumpToUserMessage={isUser ? jumpToUserMessage : undefined}
@@ -750,18 +759,9 @@ export const ConversationTimeline = memo<ConversationTimelineProps>(
 		return (
 			<FileProbeProvider evictedFileIds={evictedFileIds}>
 				<LightboxHost>
-					{layout.items.map((item) => {
+					{items.map((item) => {
 						if (item.type === "block") {
-							const { block } = item;
-							const itemKey = getItemKey(block);
-
-							const expansionKeys = getExpansionKeys(block, itemKey);
-							const expandedKey = expansionKeys.findLast((key) =>
-								expandedBlocks.has(key),
-							);
-							const expanded =
-								expandedKey !== undefined &&
-								expandedBlocks.get(expandedKey) === true;
+							const { block, itemKey, expansionKeys, expanded, peek } = item;
 
 							const firstRow = renderRows[block.slices[0].rowIndex];
 							const isAfterEditingMessage =
@@ -782,6 +782,7 @@ export const ConversationTimeline = memo<ConversationTimelineProps>(
 									<WorkingBlockDisclosure
 										block={block}
 										expanded={expanded}
+										peek={peek}
 										onExpandedChange={(value) => {
 											keepBlock(block.liveKey);
 											setExpandedBlocks((previous) => {
@@ -809,7 +810,7 @@ export const ConversationTimeline = memo<ConversationTimelineProps>(
 
 						const { slice } = item;
 						const row = renderRows[slice.rowIndex];
-						if (collapseSteps && isAgentAttachmentOnlyRow(row)) {
+						if (shouldHideAttachmentRow(row, turnPills)) {
 							return null;
 						}
 						return (
@@ -831,9 +832,7 @@ export const ConversationTimeline = memo<ConversationTimelineProps>(
 							</MessageScroller.Item>
 						);
 					})}
-					<FoldFocusRestorer
-						items={foldFocusItems(layout.items, renderRows, getItemKey)}
-					/>
+					<FoldFocusRestorer items={items} rows={renderRows} />
 				</LightboxHost>
 			</FileProbeProvider>
 		);

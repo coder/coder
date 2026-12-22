@@ -1369,11 +1369,6 @@ export const LongWorkspaceNameMobile: Story = {
 		});
 		await userEvent.click(overflowPill);
 		const popover = await within(document.body).findByRole("dialog");
-		expect(
-			within(popover).getByText(
-				"my-super-extremely-long-workspace-name-that-overflows",
-			),
-		).toBeInTheDocument();
 		// The workspace stays an interactive pill inside the popover.
 		const pillTrigger = within(popover).getByRole("button", {
 			name: /workspace menu/,

@@ -1,10 +1,24 @@
 import { describe, expect, it } from "vitest";
+import type { AIModel } from "#/api/typesGenerated";
 import {
 	MockDefaultOrganization,
 	MockOrganization2,
 } from "#/testHelpers/entities";
-import { filterModels, parseModelsFilter, sortModels } from "./modelsList";
 import {
+	aiModelDisplayName,
+	filterAIModels,
+	filterModels,
+	parseModelsFilter,
+	sortAIModels,
+	sortModels,
+} from "./modelsList";
+import {
+	MockAnthropicProviderState,
+	MockBedrockProviderState,
+	MockOpenAIProviderState,
+	mockAIModelClaude,
+	mockAIModelGPT5,
+	mockAIModelTwoAgentConfigs,
 	mockBedrockClaude,
 	mockClaude,
 	mockGPT5,
@@ -32,17 +46,19 @@ describe("filterModels", () => {
 		["prov-anthropic", "anthropic"],
 		["prov-bedrock", "bedrock"],
 	]);
-	const providerLabelByModelID = new Map([
-		[mockGPT5.id, "OpenAI"],
-		[mockClaude.id, "Anthropic"],
-		[mockBedrockClaude.id, "AWS Bedrock"],
-	]);
+	const providerByID = new Map(
+		[
+			MockOpenAIProviderState,
+			MockAnthropicProviderState,
+			MockBedrockProviderState,
+		].map((state) => [state.key, state]),
+	);
 	const filterIDs = (query: string) =>
 		filterModels(
 			models,
 			parseModelsFilter(query),
 			providerNameByID,
-			providerLabelByModelID,
+			providerByID,
 		).map((model) => model.id);
 
 	it("keeps the models of the provider named in the filter, ignoring case", () => {
@@ -53,6 +69,74 @@ describe("filterModels", () => {
 		expect(filterIDs("sonnet")).toEqual([mockClaude.id, mockBedrockClaude.id]);
 		expect(filterIDs(mockGPT5.model)).toEqual([mockGPT5.id]);
 		expect(filterIDs("aws")).toEqual([mockBedrockClaude.id]);
+	});
+});
+
+describe("aiModelDisplayName", () => {
+	const configuration = (displayName: string) => ({
+		...mockGPT5,
+		display_name: displayName,
+	});
+	const unnamed: AIModel = { ...mockAIModelGPT5, display_name: "" };
+
+	it.each([
+		{
+			name: "the model's own display name",
+			model: {
+				...mockAIModelGPT5,
+				coder_agents_configurations: [configuration("Other")],
+			},
+			expected: "GPT-5",
+		},
+		{
+			name: "the name every configuration shares",
+			model: {
+				...unnamed,
+				coder_agents_configurations: [
+					configuration("Fast GPT"),
+					configuration("Fast GPT"),
+					configuration(""),
+				],
+			},
+			expected: "Fast GPT",
+		},
+		{
+			name: "the model ID when configurations disagree",
+			model: {
+				...unnamed,
+				coder_agents_configurations: [configuration("A"), configuration("B")],
+			},
+			expected: "gpt-5",
+		},
+		{
+			name: "the model ID without configurations",
+			model: { ...unnamed, coder_agents_configurations: [] },
+			expected: "gpt-5",
+		},
+	])("shows $name", ({ model, expected }) => {
+		expect(aiModelDisplayName(model)).toBe(expected);
+	});
+});
+
+describe("filterAIModels", () => {
+	const filterIDs = (
+		query: string,
+		models = [mockAIModelGPT5, mockAIModelClaude],
+	) =>
+		filterAIModels(models, parseModelsFilter(query)).map((model) => model.id);
+
+	it("matches a provider by provider.name", () => {
+		expect(filterIDs("provider:anthropic")).toEqual([mockAIModelClaude.id]);
+	});
+
+	it("matches free text against the provider label the row shows", () => {
+		const unlabelledProviderModel: AIModel = {
+			...mockAIModelClaude,
+			provider: { ...mockAIModelClaude.provider, display_name: "" },
+		};
+		expect(filterIDs("anthropic", [unlabelledProviderModel])).toEqual([
+			mockAIModelClaude.id,
+		]);
 	});
 });
 
@@ -103,5 +187,20 @@ describe("sortModels", () => {
 				providerLabelByID,
 			).map((model) => model.id),
 		).toEqual([unnamedAnthropic.id, unnamedOpenAI.id, named.id]);
+	});
+});
+
+describe("sortAIModels", () => {
+	it("orders models in one organization by display name, then provider label", () => {
+		expect(
+			sortAIModels(
+				[mockAIModelTwoAgentConfigs, mockAIModelGPT5, mockAIModelClaude],
+				[MockDefaultOrganization],
+			).map((model) => model.id),
+		).toEqual([
+			mockAIModelClaude.id,
+			mockAIModelGPT5.id,
+			mockAIModelTwoAgentConfigs.id,
+		]);
 	});
 });

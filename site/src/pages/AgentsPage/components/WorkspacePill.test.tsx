@@ -9,6 +9,7 @@ import {
 	MockHealthyWildWorkspaceProxy,
 	MockListeningPortsResponse,
 	MockSharedPortsResponse,
+	MockStoppedWorkspace,
 	MockWorkspace,
 	MockWorkspaceAgent,
 	MockWorkspaceApp,
@@ -19,7 +20,8 @@ import { belowMdViewportMediaQuery } from "#/utils/mobile";
 import { WorkspacePill } from "./WorkspacePill";
 import * as stories from "./WorkspacePill.stories";
 
-const { MobilePortsInlinePanelOpen } = composeStories(stories);
+const { MobilePortsInlinePanelOpen, WithStoppedWorkspace } =
+	composeStories(stories);
 
 const originalMatchMedia = window.matchMedia;
 
@@ -65,6 +67,54 @@ describe("WorkspacePill", () => {
 		await user.keyboard("{Enter}");
 
 		expect(getApiKey).toHaveBeenCalledTimes(1);
+	});
+
+	it("blocks launching apps or opening Ports while the workspace is stopped", async () => {
+		const getApiKey = vi
+			.spyOn(API, "getApiKey")
+			.mockResolvedValue({ key: "minted-key" });
+		const openWindow = vi.spyOn(window, "open").mockReturnValue(null);
+		const navigate = captureLocationHref();
+		const onRemoveWorkspace = vi.fn();
+		const user = userEvent.setup();
+		renderWithAuth(
+			<WithStoppedWorkspace onRemoveWorkspace={onRemoveWorkspace} />,
+		);
+
+		await user.click(
+			await screen.findByRole("button", {
+				name: `${MockStoppedWorkspace.name} workspace menu`,
+			}),
+		);
+		for (const name of [
+			"VS Code",
+			"VS Code Insiders",
+			"Terminal",
+			"JetBrains Gateway",
+			"Cursor",
+			/^Ports\b/,
+		]) {
+			const item = screen.getByRole("menuitem", { name });
+			expect(item).toHaveAttribute("aria-disabled", "true");
+			await user.click(item);
+		}
+		for (const name of ["JetBrains Gateway", "Cursor"]) {
+			expect(screen.getByRole("menuitem", { name })).not.toHaveAttribute(
+				"href",
+			);
+		}
+		expect(screen.getByRole("menuitem", { name: /^Ports\b/ })).toHaveAttribute(
+			"aria-expanded",
+			"false",
+		);
+		expect(getApiKey).not.toHaveBeenCalled();
+		expect(openWindow).not.toHaveBeenCalled();
+		expect(navigate).not.toHaveBeenCalled();
+
+		await user.click(
+			screen.getByRole("menuitem", { name: "Detach workspace" }),
+		);
+		expect(onRemoveWorkspace).toHaveBeenCalledOnce();
 	});
 
 	it("navigates the mobile inline ports panel, manages focus, and resets to the root view after Escape", async () => {

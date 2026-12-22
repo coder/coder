@@ -108,6 +108,7 @@ type WrapperProps = React.PropsWithChildren<{
 	organizations?: TypesGen.Organization[];
 	initialEntry?: string;
 	queryClient?: QueryClient;
+	experiments?: TypesGen.Experiment[];
 }>;
 
 const Wrapper: React.FC<WrapperProps> = ({
@@ -115,10 +116,11 @@ const Wrapper: React.FC<WrapperProps> = ({
 	organizations = [MockDefaultOrganization],
 	initialEntry = "/agents",
 	queryClient = createTestQueryClient(),
+	experiments = [],
 }) => {
 	const dashboardValue = {
 		entitlements: MockEntitlements,
-		experiments: [],
+		experiments,
 		appearance: MockAppearanceConfig,
 		buildInfo: MockBuildInfo,
 		organizations,
@@ -1061,6 +1063,22 @@ describe("ChatsSidebar Projects link", () => {
 			expect(screen.getByTestId("location-pathname").textContent).toBe(
 				"/agents/projects",
 			),
+		);
+	});
+});
+
+it("opens the Automations page", async () => {
+	const user = userEvent.setup();
+	render(
+		<Wrapper initialEntry="/agents/chat-1" experiments={["chat-automations"]}>
+			<ChatsSidebar {...defaultProps} />
+			<ProjectLocationProbe />
+		</Wrapper>,
+	);
+	await user.click(screen.getByRole("link", { name: "Automations" }));
+	await waitFor(() => {
+		expect(screen.getByTestId("location-pathname").textContent).toBe(
+			"/agents/automations",
 		);
 	});
 });
@@ -3050,6 +3068,29 @@ describe("ChatsSidebar pull requests", () => {
 		expect(
 			await screen.findByRole("menuitem", { name: /PR #7/ }),
 		).toHaveAttribute("href", "https://github.com/coder/coder/pull/7");
+	});
+});
+
+describe("ChatsSidebar settings", () => {
+	it("opens Manage agents for an organization model admin", async () => {
+		const user = userEvent.setup();
+		render(
+			<Wrapper initialEntry="/agents/settings/general">
+				<ChatsSidebar
+					{...defaultProps}
+					isAdmin={false}
+					canManageAgentSettings
+				/>
+				<ProjectLocationProbe />
+			</Wrapper>,
+		);
+
+		await user.click(screen.getByRole("link", { name: "Manage agents" }));
+		await waitFor(() =>
+			expect(screen.getByTestId("location-pathname").textContent).toBe(
+				"/ai/settings/coder-agents",
+			),
+		);
 	});
 });
 

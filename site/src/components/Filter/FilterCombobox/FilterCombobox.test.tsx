@@ -1461,6 +1461,7 @@ describe("FilterCombobox", () => {
 		await user.click(screen.getByRole("option", { name: "alice" }));
 
 		expect(onChange).toHaveBeenLastCalledWith("owner:alice");
+		expect(input).toHaveValue("");
 	});
 
 	it("does not keep locally matched rows for a category whose search failed", async () => {

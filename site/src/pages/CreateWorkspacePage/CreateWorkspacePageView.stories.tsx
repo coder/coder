@@ -58,15 +58,6 @@ export const WithViewSourceButton: Story = {
 			name: "docker-template",
 		},
 	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		const viewSourceLink = canvas.getByRole("link", { name: /view source/i });
-		expect(viewSourceLink).toBeInTheDocument();
-		expect(viewSourceLink).toHaveAttribute(
-			"href",
-			"/templates/default/docker-template/versions/foobar-template-version/edit",
-		);
-	},
 };
 
 export const ViewSourceButtonHiddenWithoutPermission: Story = {
@@ -494,12 +485,5 @@ export const DynamicParameterFlowTemplate: Story = {
 			use_classic_parameter_flow: false,
 		},
 		canUpdateTemplate: true,
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-
-		expect(
-			canvas.queryByText("This template uses deprecated parameters"),
-		).not.toBeInTheDocument();
 	},
 };

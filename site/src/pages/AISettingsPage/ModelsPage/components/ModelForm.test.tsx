@@ -5,6 +5,7 @@ import { createMemoryRouter } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { API } from "#/api/api";
 import type * as TypesGen from "#/api/typesGenerated";
+import { getKnownModelsForProvider } from "#/modules/aiModels/knownModels/catalog";
 import {
 	MockGPT5BelowThresholdModelPrice,
 	MockGPT5ModelPrice,
@@ -84,6 +85,101 @@ const renderEditForm = (editingModel: TypesGen.ChatModel) => {
 };
 
 describe("ModelForm", () => {
+	it("blocks edits to blocked domains while allowed domains are set", async () => {
+		const user = userEvent.setup();
+		render(<Add selectedProviderState={MockAnthropicProviderState} />);
+		await user.click(
+			screen.getByRole("button", { name: /provider configuration/i }),
+		);
+		const webSearch = screen.getByRole("radiogroup", {
+			name: /web search enabled/i,
+		});
+		await user.click(within(webSearch).getByRole("radio", { name: "On" }));
+		const allowed = await screen.findByLabelText(/allowed domains/i);
+		const blocked = screen.getByLabelText(/blocked domains/i);
+		await user.type(allowed, "example.com");
+		await user.type(blocked, "other.example");
+		expect(blocked).toHaveValue("");
+
+		await user.clear(allowed);
+		await user.type(blocked, "other.example");
+		expect(blocked).toHaveValue("other.example");
+	});
+
+	it("does not create a model until its required fields are entered", async () => {
+		const user = userEvent.setup();
+		const onCreateModel = vi.fn(async () => undefined);
+		render(<Add onCreateModel={onCreateModel} />);
+		const submit = screen.getByRole("button", { name: /add model/i });
+		expect(submit).toBeDisabled();
+		await user.click(submit);
+		expect(onCreateModel).not.toHaveBeenCalled();
+
+		await user.type(screen.getByLabelText(/model identifier/i), "gpt-5");
+		await user.type(screen.getByLabelText(/context limit/i), "200000");
+		await user.click(submit);
+		await waitFor(() =>
+			expect(onCreateModel).toHaveBeenCalledExactlyOnceWith(
+				expect.objectContaining({ model: "gpt-5", context_limit: 200000 }),
+			),
+		);
+	});
+
+	it("allows selecting a different provider while editing", async () => {
+		const user = userEvent.setup();
+		const onProviderChange = vi.fn();
+		render(<Add editingModel={mockGPT5} onProviderChange={onProviderChange} />);
+		await user.click(screen.getByRole("combobox", { name: /provider/i }));
+		await user.click(await screen.findByRole("option", { name: /anthropic/i }));
+		expect(onProviderChange).toHaveBeenCalledExactlyOnceWith(
+			MockAnthropicProviderState.key,
+		);
+	});
+
+	it("applies a picked known model's defaults to the new model", async () => {
+		const knownModel = getKnownModelsForProvider("anthropic").find(
+			(model) => model.contextLimit !== undefined,
+		);
+		if (!knownModel) {
+			throw new Error(
+				"Expected an Anthropic known model with a context limit.",
+			);
+		}
+		const onCreateModel = vi.fn(
+			async (_req: TypesGen.CreateChatModelRequest): Promise<unknown> =>
+				undefined,
+		);
+		render(
+			<Add
+				providerStates={[MockAnthropicProviderState]}
+				selectedProviderState={MockAnthropicProviderState}
+				onCreateModel={onCreateModel}
+			/>,
+		);
+		const user = userEvent.setup();
+
+		await user.click(
+			screen.getByRole("combobox", { name: /model identifier/i }),
+		);
+		await user.keyboard(knownModel.modelIdentifier);
+		await user.click(
+			await screen.findByRole("option", {
+				name: (name) => name.includes(knownModel.modelIdentifier),
+			}),
+		);
+		await user.click(screen.getByRole("button", { name: /add model/i }));
+
+		await waitFor(() =>
+			expect(onCreateModel).toHaveBeenCalledWith(
+				expect.objectContaining({
+					model: knownModel.modelIdentifier,
+					display_name: knownModel.displayName,
+					context_limit: knownModel.contextLimit,
+				}),
+			),
+		);
+	});
+
 	it("submits a selected OpenAI reasoning mode", async () => {
 		const onUpdateModel = renderEditForm(mockGPT5);
 		const user = userEvent.setup();

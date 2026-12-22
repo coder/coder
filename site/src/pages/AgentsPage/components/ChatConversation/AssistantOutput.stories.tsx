@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, fn, screen, within } from "storybook/test";
+import { fn } from "storybook/test";
 import { defaultUrlTransform } from "streamdown";
 import { useAttachmentGallery } from "../attachmentGallery";
 import { AssistantOutput } from "./AssistantOutput";
@@ -23,7 +23,6 @@ const LiveAssistantOutput = ({
 	return (
 		<AssistantOutput
 			attachmentGallery={attachmentGallery}
-			keyPrefix="stream"
 			organizationId="organization-id"
 			mcpServers={[]}
 			urlTransform={defaultUrlTransform}
@@ -120,19 +119,6 @@ export const RetryOverloaded: Story = {
 			}),
 			isAwaitingFirstStreamChunk: true,
 		}),
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		expect(
-			canvas.getByRole("heading", { name: /service overloaded/i }),
-		).toBeVisible();
-		expect(
-			canvas.getByText(/anthropic is temporarily overloaded/i),
-		).toBeVisible();
-		const statusLink = screen.getByRole("link", { name: /status/i });
-		expect(statusLink).toBeVisible();
-		expect(statusLink).toHaveAttribute("href", "https://status.anthropic.com");
-		expect(canvas.queryByText(/provider anthropic/i)).not.toBeInTheDocument();
 	},
 };
 

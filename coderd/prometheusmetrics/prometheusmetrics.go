@@ -487,6 +487,16 @@ func AgentStats(ctx context.Context, logger slog.Logger, registerer prometheus.R
 
 	aggregateByLabels = filterAcceptableAgentLabels(aggregateByLabels)
 
+	// Username, workspace name, and agent name identify one live agent. With
+	// all three labels, rows sharing a series come from superseded agents,
+	// such as the old build's agent after a fast restart, so counts keep one
+	// row rather than summing a dead agent with its replacement. Narrower
+	// labels aggregate distinct agents, so counts sum.
+	countOperation := VectorOperationAdd
+	if identifiesAgent(aggregateByLabels) {
+		countOperation = VectorOperationSet
+	}
+
 	metricsCollectorAgentStats := prometheus.NewHistogram(prometheus.HistogramOpts{
 		Namespace: "coderd",
 		Subsystem: "prometheusmetrics",
@@ -666,7 +676,8 @@ func AgentStats(ctx context.Context, logger slog.Logger, registerer prometheus.R
 					agentStatsRxBytesGauge.WithLabelValues(VectorOperationAdd, float64(agentStat.RxBytes), labelValues...)
 					agentStatsTxBytesGauge.WithLabelValues(VectorOperationAdd, float64(agentStat.TxBytes), labelValues...)
 
-					agentStatsConnectionCountGauge.WithLabelValues(VectorOperationSet, float64(agentStat.ConnectionCount), labelValues...)
+					// Latency has no meaningful sum, so it always uses Set.
+					agentStatsConnectionCountGauge.WithLabelValues(countOperation, float64(agentStat.ConnectionCount), labelValues...)
 					agentStatsConnectionMedianLatencyGauge.WithLabelValues(VectorOperationSet, agentStat.ConnectionMedianLatencyMS/1000.0 /* (to seconds) */, labelValues...)
 
 					// A malformed payload leaves this agent's other gauges intact.
@@ -683,16 +694,15 @@ func AgentStats(ctx context.Context, logger slog.Logger, registerer prometheus.R
 					for appName, count := range appCounts {
 						family := codersdk.AppNameFamily(appName)
 						sessionCounts[family] += count
-						// The gauge retains the slice, so give each series its own. Add,
-						// not Set: aggregateByLabels can collapse agents onto one series.
+						// The gauge retains the slice, so give each series its own.
 						appLabels := append(slices.Clone(labelValues), appName)
-						agentStatsSessionCountGauge.WithLabelValues(VectorOperationAdd, float64(count), appLabels...)
+						agentStatsSessionCountGauge.WithLabelValues(countOperation, float64(count), appLabels...)
 					}
 
-					agentStatsSessionCountJetBrainsGauge.WithLabelValues(VectorOperationSet, float64(sessionCounts[codersdk.AppFamilyJetBrains]), labelValues...)
-					agentStatsSessionCountReconnectingPTYGauge.WithLabelValues(VectorOperationSet, float64(sessionCounts[codersdk.AppFamilyReconnectingPTY]), labelValues...)
-					agentStatsSessionCountSSHGauge.WithLabelValues(VectorOperationSet, float64(sessionCounts[codersdk.AppFamilySSH]), labelValues...)
-					agentStatsSessionCountVSCodeGauge.WithLabelValues(VectorOperationSet, float64(sessionCounts[codersdk.AppFamilyVSCode]), labelValues...)
+					agentStatsSessionCountJetBrainsGauge.WithLabelValues(countOperation, float64(sessionCounts[codersdk.AppFamilyJetBrains]), labelValues...)
+					agentStatsSessionCountReconnectingPTYGauge.WithLabelValues(countOperation, float64(sessionCounts[codersdk.AppFamilyReconnectingPTY]), labelValues...)
+					agentStatsSessionCountSSHGauge.WithLabelValues(countOperation, float64(sessionCounts[codersdk.AppFamilySSH]), labelValues...)
+					agentStatsSessionCountVSCodeGauge.WithLabelValues(countOperation, float64(sessionCounts[codersdk.AppFamilyVSCode]), labelValues...)
 				}
 
 				// An empty window keeps the last published values.
@@ -780,4 +790,12 @@ func filterAcceptableAgentLabels(labels []string) []string {
 	}
 
 	return out
+}
+
+// identifiesAgent reports whether labels include every label that
+// distinguishes one live agent from another.
+func identifiesAgent(labels []string) bool {
+	return slices.Contains(labels, agentmetrics.LabelUsername) &&
+		slices.Contains(labels, agentmetrics.LabelWorkspaceName) &&
+		slices.Contains(labels, agentmetrics.LabelAgentName)
 }

@@ -117,7 +117,7 @@ describe("MCPServersPage", () => {
 		expect(router.state.location.pathname).toBe("/ai/settings/mcp-servers");
 	});
 
-	it("opens servers in the authorized organization when an update-only admin requests an unauthorized org", async () => {
+	it("lets an update-only admin edit and toggle a server in the authorized organization", async () => {
 		vi.spyOn(API, "checkAuthorization").mockImplementation(
 			mcpPermissions({
 				[MockOrganization2.id]: ["update"],
@@ -126,9 +126,16 @@ describe("MCPServersPage", () => {
 		const getServers = vi
 			.spyOn(API.experimental, "getMCPServerConfigs")
 			.mockResolvedValue([MockOrganization2MCPServer]);
+		const mockEditableServer = {
+			...MockOrganization2MCPServer,
+			auth_type: "none",
+		};
 		const getServer = vi
 			.spyOn(API.experimental, "getMCPServerConfig")
-			.mockResolvedValue(MockOrganization2MCPServer);
+			.mockResolvedValue(mockEditableServer);
+		const updateServer = vi
+			.spyOn(API.experimental, "updateMCPServerConfig")
+			.mockResolvedValue({ ...mockEditableServer, enabled: false });
 		const user = userEvent.setup();
 		renderMCPServersRoutes(
 			`/ai/settings/mcp-servers?${orgSearchParam}=${MockDefaultOrganization.name}`,
@@ -143,6 +150,37 @@ describe("MCPServersPage", () => {
 				MockOrganization2MCPServer.id,
 			);
 		});
+
+		const toggle = await screen.findByRole("switch", {
+			name: "Server enabled",
+		});
+		await user.click(toggle);
+		await waitFor(() =>
+			expect(updateServer).toHaveBeenCalledWith(
+				MockOrganization2.id,
+				MockOrganization2MCPServer.id,
+				{ enabled: !MockOrganization2MCPServer.enabled },
+			),
+		);
+		await waitFor(() => expect(toggle).toBeEnabled());
+		await user.click(screen.getByRole("button", { name: /authentication/i }));
+		await user.click(
+			screen.getByRole("combobox", { name: /authentication method/i }),
+		);
+		await screen.findByRole("listbox");
+		await user.keyboard("User OIDC{Enter}");
+		await user.type(screen.getByLabelText(/display name/i), " v2");
+		await user.click(screen.getByRole("button", { name: "Update server" }));
+		await waitFor(() =>
+			expect(updateServer).toHaveBeenCalledWith(
+				MockOrganization2.id,
+				MockOrganization2MCPServer.id,
+				expect.objectContaining({
+					display_name: "GitHub v2",
+					auth_type: "none",
+				}),
+			),
+		);
 	});
 
 	it("navigates to the create-only organization when clicking Add server from a view-only organization", async () => {
@@ -188,22 +226,22 @@ describe("MCPServersPage", () => {
 		const search = screen.getByRole("searchbox", { name: "Search servers" });
 		await user.type(search, "github");
 		await user.tab();
-		expect(screen.getByRole("button", { name: /GitHub/ })).toHaveFocus();
+		expect(screen.getByRole("link", { name: /GitHub/ })).toHaveFocus();
 
 		await user.type(search, "-no-match");
 		await user.tab();
 		expect(document.activeElement).not.toBe(
-			screen.queryByRole("button", { name: /Coder/ }),
+			screen.queryByRole("link", { name: /Coder/ }),
 		);
 		expect(document.activeElement).not.toBe(
-			screen.queryByRole("button", { name: /GitHub/ }),
+			screen.queryByRole("link", { name: /GitHub/ }),
 		);
 
 		await user.clear(search);
 		await user.tab();
-		expect(screen.getByRole("button", { name: /Coder/ })).toHaveFocus();
+		expect(screen.getByRole("link", { name: /Coder/ })).toHaveFocus();
 		await user.tab();
-		expect(screen.getByRole("button", { name: /GitHub/ })).toHaveFocus();
+		expect(screen.getByRole("link", { name: /GitHub/ })).toHaveFocus();
 	});
 
 	it("switches organizations and refetches servers for the newly selected organization", async () => {

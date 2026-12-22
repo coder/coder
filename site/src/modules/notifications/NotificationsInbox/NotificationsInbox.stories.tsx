@@ -1,12 +1,13 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, fn, userEvent, within } from "storybook/test";
 import { MockNotifications, mockApiError } from "#/testHelpers/entities";
-import { withToaster } from "#/testHelpers/storybook";
+import { mockInboxWatch, withToaster } from "#/testHelpers/storybook";
 import { NotificationsInbox } from "./NotificationsInbox";
 
 const meta: Meta<typeof NotificationsInbox> = {
 	title: "modules/notifications/NotificationsInbox/NotificationsInbox",
 	component: NotificationsInbox,
+	beforeEach: mockInboxWatch,
 	render: (args) => {
 		return (
 			<div className="w-full max-w-(--breakpoint-xl) p-6 h-180">
@@ -85,8 +86,6 @@ export const MarkAllAsReadFailure: Story = {
 			name: /mark all as read/i,
 		});
 		await userEvent.click(markAllAsReadButton);
-		// There have been some flakes here, with the socket erroring with
-		// "Unable to retrieve latest inbox notifications. Please try refreshing the browser."
 		await body.findByText("Failed to mark all notifications as read");
 	},
 };

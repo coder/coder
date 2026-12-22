@@ -2293,6 +2293,19 @@ func TestProxy_PrivateIPBlocking(t *testing.T) {
 			expectBlocked:  true,
 		},
 		{
+			// Direct IP: the IPv6 unspecified address is blocked.
+			name:           "BlockedDirectDialIPv6Unspecified",
+			targetHostname: "::",
+			expectBlocked:  true,
+		},
+		{
+			// Direct IP: the IPv6 unspecified address is blocked with an upstream proxy.
+			name:             "BlockedViaUpstreamProxyIPv6Unspecified",
+			targetHostname:   "::",
+			useUpstreamProxy: true,
+			expectBlocked:    true,
+		},
+		{
 			// Hostname: DNS resolves to 127.0.0.1, which is then blocked.
 			name:           "BlockedDirectDialByHostname",
 			targetHostname: "localhost",
@@ -2367,7 +2380,7 @@ func TestProxy_PrivateIPBlocking(t *testing.T) {
 			})
 
 			// Build the CONNECT target using the configured hostname.
-			connectTarget := fmt.Sprintf("%s:%s", tt.targetHostname, targetURL.Port())
+			connectTarget := net.JoinHostPort(tt.targetHostname, targetURL.Port())
 
 			// Configure provider hosts that exclude the target so CONNECT requests
 			// go through the tunnel path rather than being MITM'd.

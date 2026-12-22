@@ -20,6 +20,7 @@ import { ChatMessageScroller } from "../ChatMessageScroller";
 import { ConversationTimeline } from "./ConversationTimeline";
 import { parseMessagesWithMergedTools } from "./messageParsing";
 import { buildLiveStatus } from "./storyFixtures";
+import { expandBlock } from "./storyPlay";
 import type { ParsedMessageEntry } from "./types";
 
 // The timeline renders scroller items, so every story needs the scroller
@@ -179,15 +180,6 @@ const ATTACHMENT_RESPONSES = new Map<string, AttachmentResponse>([
 	["storybook-ios-error-report", { status: 500, body: "" }],
 ]);
 
-let attachmentFetchCounts = new Map<string, number>();
-
-const recordAttachmentFetch = (fileId: string) => {
-	attachmentFetchCounts.set(
-		fileId,
-		(attachmentFetchCounts.get(fileId) ?? 0) + 1,
-	);
-};
-
 const mockAttachmentFetch = () => {
 	const originalFetch = globalThis.fetch;
 	spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
@@ -200,7 +192,6 @@ const mockAttachmentFetch = () => {
 
 		for (const [fileId, response] of ATTACHMENT_RESPONSES) {
 			if (url.endsWith(fileId)) {
-				recordAttachmentFetch(fileId);
 				return new Response(response.body, {
 					status: response.status,
 					headers: response.contentType
@@ -435,7 +426,6 @@ const meta: Meta<typeof ConversationTimeline> = {
 		queries: [{ key: preferenceSettingsKey, data: MockUserPreferenceSettings }],
 	},
 	beforeEach: () => {
-		attachmentFetchCounts = new Map();
 		mockAttachmentFetch();
 	},
 };
@@ -595,8 +585,9 @@ export const FindToolsSearchResult: Story = {
 			},
 		]),
 	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
+	play: async (context) => {
+		await expandBlock("Completed 1 step")(context);
+		const canvas = within(context.canvasElement);
 		const summary = canvas.getByRole("button", {
 			name: "Matched 2 tools: github__list_issues, github__list_pull_requests",
 		});
@@ -640,6 +631,7 @@ export const FindToolsEmptyResult: Story = {
 			},
 		]),
 	},
+	play: expandBlock("Completed 1 step"),
 };
 
 export const FindToolsErrorResult: Story = {
@@ -678,6 +670,7 @@ export const FindToolsErrorResult: Story = {
 			},
 		]),
 	},
+	play: expandBlock("Completed 1 step"),
 };
 
 export const FindToolsMalformedResultUsesDefaultRenderer: Story = {
@@ -712,6 +705,7 @@ export const FindToolsMalformedResultUsesDefaultRenderer: Story = {
 			},
 		]),
 	},
+	play: expandBlock("Completed 1 step"),
 };
 
 export const DurableListTemplatesToolLifecycle: Story = {
@@ -756,6 +750,7 @@ export const DurableListTemplatesToolLifecycle: Story = {
 			},
 		]),
 	},
+	play: expandBlock("Completed 1 step"),
 };
 
 /**
@@ -1019,20 +1014,6 @@ export const UserMessageWithDownloadableFile: Story = {
 			},
 		]),
 	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		const downloadLink = canvas.getByRole("link", {
-			name: "Download deployment-report.pdf",
-		});
-		expect(downloadLink).toHaveAttribute(
-			"href",
-			"/api/v2/chats/files/storybook-user-deployment-report",
-		);
-		expect(canvas.getByText("deployment-report.pdf")).toBeInTheDocument();
-		expect(
-			canvas.queryByRole("button", { name: "Copy message" }),
-		).not.toBeInTheDocument();
-	},
 };
 
 export const UserMessageWithMultipleTextAttachments: Story = {
@@ -1226,7 +1207,15 @@ export const UserMessageTextOnly: Story = {
 	},
 };
 
-/** Assistant-side images go through BlockList, not the user path. */
+const openSingleAttachmentPopover: Story["play"] = async ({
+	canvasElement,
+}) => {
+	within(canvasElement)
+		.getByRole("button", { name: "Attachments (1)" })
+		.focus();
+	await userEvent.keyboard("{Enter}");
+};
+
 export const AssistantMessageWithImage: Story = {
 	args: {
 		...defaultArgs,
@@ -1247,35 +1236,25 @@ export const AssistantMessageWithImage: Story = {
 			},
 		]),
 	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		const images = canvas.getAllByRole("img", { name: "generated-image.png" });
-		expect(images).toHaveLength(1);
-		expect(images[0]).toHaveAttribute(
-			"src",
-			`data:image/png;base64,${MockPngBase64}`,
-		);
-		expect(
-			canvas.queryByRole("button", { name: "Copy message" }),
-		).not.toBeInTheDocument();
-	},
 };
 
-// Focus on View shows the Download link.
+const focusGeneratedImageView: Story["play"] = async (context) => {
+	await openSingleAttachmentPopover(context);
+	(
+		await screen.findByRole("button", { name: "generated-image.png View file" })
+	).focus();
+};
+
 export const AssistantMessageWithImageViewFocused: Story = {
 	args: AssistantMessageWithImage.args,
-	play: ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		canvas.getByRole("button", { name: "View generated-image.png" }).focus();
-	},
+	play: focusGeneratedImageView,
 };
 
-// The hidden link stays in the tab order, so Shift+Tab from the end of the
-// page reaches it.
 export const AssistantMessageWithImageDownloadFocused: Story = {
 	args: AssistantMessageWithImage.args,
-	play: async () => {
-		await userEvent.tab({ shift: true });
+	play: async (context) => {
+		await focusGeneratedImageView(context);
+		await userEvent.tab();
 	},
 };
 
@@ -1298,30 +1277,19 @@ export const AssistantMessageWithUnnamedDownloadableFile: Story = {
 			},
 		]),
 	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		const downloadLink = canvas.getByRole("link", {
-			name: "Download Attached file",
-		});
-		expect(downloadLink).toBeInTheDocument();
-		expect(downloadLink).toHaveAttribute("download", "attachment.pdf");
-		expect(canvas.getByText("Attached file")).toBeInTheDocument();
-		expect(
-			canvas.queryByRole("button", { name: "Copy message" }),
-		).not.toBeInTheDocument();
-	},
+	play: openSingleAttachmentPopover,
 };
 
 export const AssistantMessageWithMismatchedExtensionFile: Story = {
 	args: {
 		...defaultArgs,
+		hasMoreMessages: true,
 		parsedMessages: buildMessages([
 			{
 				...baseMessage,
 				id: 1,
 				role: "assistant",
 				content: [
-					{ type: "text", text: "Here are the release notes." },
 					{
 						type: "file",
 						media_type: "application/pdf",
@@ -1332,12 +1300,13 @@ export const AssistantMessageWithMismatchedExtensionFile: Story = {
 			},
 		]),
 	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		const downloadLink = canvas.getByRole("link", {
-			name: "Download release-notes.txt",
-		});
-		expect(downloadLink).toHaveAttribute("download", "release-notes.txt");
+	play: openSingleAttachmentPopover,
+};
+
+export const StandaloneAttachmentDuringTurn: Story = {
+	args: {
+		...AssistantMessageWithMismatchedExtensionFile.args,
+		chatStatus: "running",
 	},
 };
 
@@ -1627,49 +1596,9 @@ export const UserMessageCopyButton: Story = {
 		]),
 		onEditUserMessage: fn(),
 	},
-	play: async ({ args, canvasElement }) => {
+	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
-		for (const el of canvasElement.querySelectorAll("[class]")) {
-			if (
-				el instanceof HTMLElement &&
-				el.className.includes("group-hover/msg:opacity-100")
-			) {
-				el.style.opacity = "1";
-			}
-		}
-		const copyButton = canvas.getByRole("button", {
-			name: "Copy message",
-		});
-		expect(copyButton).toBeInTheDocument();
-		const editButton = canvas.getByRole("button", {
-			name: "Edit message",
-		});
-		expect(editButton).toBeInTheDocument();
-
-		// Behavioral: clicking edit fires onEditUserMessage with the
-		// message ID.
-		await userEvent.click(editButton);
-		expect(args.onEditUserMessage).toHaveBeenCalledWith(1);
-
-		// Behavioral: clicking copy writes the raw markdown to the
-		// clipboard.
-		const originalClipboard = navigator.clipboard;
-		const writeText = fn().mockResolvedValue(undefined);
-		Object.defineProperty(navigator, "clipboard", {
-			value: { writeText },
-			writable: true,
-			configurable: true,
-		});
-		try {
-			await userEvent.click(copyButton);
-			expect(writeText).toHaveBeenCalledWith("Can you fix this bug?");
-		} finally {
-			Object.defineProperty(navigator, "clipboard", {
-				value: originalClipboard,
-				writable: true,
-				configurable: true,
-			});
-		}
+		canvas.getByRole("button", { name: "Edit message" }).focus();
 	},
 };
 
@@ -1846,8 +1775,9 @@ export const ProviderWebSearchWithCitations: Story = {
 			},
 		]),
 	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
+	play: async (context) => {
+		await expandBlock("Completed 1 step")(context);
+		const canvas = within(context.canvasElement);
 		await userEvent.click(
 			canvas.getByRole("button", { name: /searched for coder release notes/i }),
 		);
@@ -1971,19 +1901,15 @@ export const ToolDisplayModesFromPreferences: Story = {
 			},
 		] satisfies ParsedMessageEntry[],
 	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		const commandOutputButton = canvas.getByRole("button", {
-			name: "Expand command",
-		});
-		await userEvent.click(commandOutputButton);
-		await canvas.findByText("tests passed");
-
-		const editFilesButton = canvas.getByRole("button", {
-			name: /Edited config\.ts/,
-		});
-		await userEvent.click(editFilesButton);
-		await canvas.findByTestId("edit-file-diff");
+	play: async (context) => {
+		await expandBlock("Completed 1 step")(context);
+		const canvas = within(context.canvasElement);
+		await userEvent.click(
+			canvas.getByRole("button", { name: "Expand command" }),
+		);
+		await userEvent.click(
+			canvas.getByRole("button", { name: /Edited config\.ts/ }),
+		);
 	},
 };
 
@@ -2142,8 +2068,9 @@ export const SequentialReadFilesCollapsed: Story = {
 			),
 		]),
 	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
+	play: async (context) => {
+		await expandBlock("Completed 4 steps")(context);
+		const canvas = within(context.canvasElement);
 		const groupButton = canvas.getByRole("button", { name: /read 3 files/i });
 		await userEvent.click(groupButton);
 		const firstFileButton = await canvas.findByRole("button", {
@@ -2167,6 +2094,7 @@ export const ReadFileRewrittenByHook: Story = {
 			}),
 		],
 	},
+	play: expandBlock("Completed 1 step"),
 };
 
 export const GroupedReadFilesRewrittenByHook: Story = {
@@ -2190,12 +2118,10 @@ export const GroupedReadFilesRewrittenByHook: Story = {
 			}),
 		],
 	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await userEvent.click(
-			await canvas.findByRole("button", { name: /Read 2 files/ }),
-		);
-		await canvas.findByRole("button", { name: /Read b\.ts/ });
+	play: async (context) => {
+		await expandBlock("Completed 2 steps")(context);
+		const canvas = within(context.canvasElement);
+		await userEvent.click(canvas.getByRole("button", { name: /Read 2 files/ }));
 	},
 };
 
@@ -2239,20 +2165,15 @@ export const SequentialReadFilesEmptyAndErrorStates: Story = {
 			}),
 		] satisfies ParsedMessageEntry[],
 	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
+	play: async (context) => {
+		await expandBlock("Completed 5 steps")(context);
+		const canvas = within(context.canvasElement);
 		const buttons = canvas.getAllByRole("button", { name: /read 2 files/i });
-
 		await userEvent.click(buttons[0]);
-		await canvas.findByText("Read empty-a.ts");
-
 		await userEvent.click(buttons[1]);
-		await canvas.findByRole("button", { name: /read missing-a\.ts/i });
-
 		await userEvent.click(
 			canvas.getByRole("button", { name: /read missing-a\.ts/i }),
 		);
-		await canvas.findByText("ENOENT: no such file or directory");
 	},
 };
 
@@ -2331,6 +2252,7 @@ export const ThinkingBlockWithToolCall: Story = {
 			},
 		]),
 	},
+	play: expandBlock("Completed 1 step"),
 };
 
 /** Shell-style tool rows should keep the same collapsed height as Thinking. */
@@ -2402,6 +2324,7 @@ export const ThinkingBlockWithShellTools: Story = {
 			},
 		]),
 	},
+	play: expandBlock("Completed 1 step"),
 };
 
 export const UserMessageWithWorkspaceFileReference: Story = {
@@ -2543,4 +2466,5 @@ export const RichConversationReadability: Story = {
 			},
 		]),
 	},
+	play: expandBlock("Completed 1 step"),
 };

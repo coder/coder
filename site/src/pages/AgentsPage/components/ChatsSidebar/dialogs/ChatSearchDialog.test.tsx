@@ -127,9 +127,12 @@ describe("ChatSearchDialog", () => {
 		await expectSearch("pr_status:open,merged");
 	});
 
-	it("combines a selected filter pill with free-text search", async () => {
-		const { user } = await openSearch(CombinedFilterAndText, "Unread");
-		await user.keyboard("Fix");
-		await expectSearch('has_unread:true search:"Fix"');
-	});
+	it.each(["Fix", "???"])(
+		"combines a selected filter pill with free-text search %j",
+		async (text) => {
+			const { user } = await openSearch(CombinedFilterAndText, "Unread");
+			await user.keyboard(text);
+			await expectSearch(`has_unread:true search:"${text}"`);
+		},
+	);
 });

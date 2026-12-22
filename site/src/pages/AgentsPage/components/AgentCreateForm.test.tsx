@@ -1558,6 +1558,32 @@ describe("AgentCreateForm attachment and organization authorization lifecycle", 
 		expect(localStorage.getItem(selectedWorkspaceIdStorageKey)).toBeNull();
 	});
 
+	it("blocks editing and sending without permission but allows a retry after a 403 with permission", async () => {
+		localStorage.setItem(emptyInputStorageKey, "saved draft");
+		const queryClient = createQueryClient();
+		queryClient.setQueryData(chatProjectsKey, []);
+		const { onCreateChat, rerender } = renderForm(
+			{
+				canCreateChat: false,
+				createError: stories.ForbiddenErrorWithPermission.args?.createError,
+			},
+			{ queryClient },
+		);
+		const textbox = screen.getByRole("textbox", { name: "Chat message" });
+
+		expect(textbox).toHaveAttribute("aria-disabled", "true");
+		await typeMessage("blocked edit");
+		await user().click(screen.getByRole("button", { name: "Send" }));
+		expect(textbox).toHaveTextContent(/^saved draft$/);
+		expect(onCreateChat).not.toHaveBeenCalled();
+
+		rerender({ canCreateChat: true });
+		expect(textbox).not.toHaveAttribute("aria-disabled", "true");
+		await submitMessage("retry");
+		await waitFor(() => expect(onCreateChat).toHaveBeenCalledTimes(1));
+		expect(submittedOptions(onCreateChat).message).toContain("retry");
+	});
+
 	it("blocks sending and preserves another organization's attachments until permission is granted", async () => {
 		localStorage.setItem(emptyInputStorageKey, "draft message");
 		localStorage.setItem(

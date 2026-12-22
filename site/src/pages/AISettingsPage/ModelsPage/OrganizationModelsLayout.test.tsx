@@ -87,9 +87,7 @@ describe("OrganizationModelsLayout", () => {
 		const { queryClient } = renderLayout("/ai/settings/models?filter=");
 
 		await screen.findByText("Failed to load models");
-		await screen.findByRole("button", {
-			name: /Claude Sonnet 4\.6/,
-		});
+		await screen.findByRole("link", { name: /Claude Sonnet 4\.6/ });
 		// Once nothing is fetching, a reload loop would have refetched.
 		// Settled means one fetch from the layout and one when the page mounts.
 		await waitFor(() => expect(queryClient.isFetching()).toBe(0));

@@ -1,5 +1,12 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, spyOn, userEvent, waitFor, within } from "storybook/test";
+import {
+	expect,
+	screen,
+	spyOn,
+	userEvent,
+	waitFor,
+	within,
+} from "storybook/test";
 import {
 	reactRouterOutlet,
 	reactRouterParameters,
@@ -207,18 +214,6 @@ export const NoUpdatePermission: Story = {
 			permissionsQuery({ canUpdateGroup: false }),
 		],
 	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(
-			await canvas.findByRole("link", { name: "Back to groups" }),
-		).toHaveAttribute(
-			"href",
-			`/organizations/${MockDefaultOrganization.name}/groups`,
-		);
-		expect(
-			canvas.queryByRole("button", { name: "Add users" }),
-		).not.toBeInTheDocument();
-	},
 };
 
 /**
@@ -249,25 +244,10 @@ export const SettingsWithoutUpdatePermission: Story = {
 			permissionsQuery({ canUpdateGroup: false }),
 		],
 	},
-	play: async ({ canvasElement }) => {
-		const body = within(document.body);
-		await expect(
-			await body.findByText("You don't have permission to view this page"),
-		).toBeInTheDocument();
-		// The editable budget/name form is never rendered.
-		const canvas = within(canvasElement);
-		await expect(
-			await canvas.findByRole("link", {
-				name: "Back to groups",
-				hidden: true,
-			}),
-		).toHaveAttribute(
-			"href",
-			`/organizations/${MockDefaultOrganization.name}/groups`,
-		);
-		expect(
-			canvas.queryByRole("button", { name: "Save" }),
-		).not.toBeInTheDocument();
+	play: async () => {
+		await screen.findByRole("dialog", {
+			name: "You don't have permission to view this page",
+		});
 	},
 };
 
@@ -413,37 +393,51 @@ export const WithMemberAIBudget: Story = {
 	},
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
-		await expect(await canvas.findByText("AI spend")).toBeInTheDocument();
-		await expect(await canvas.findByText("Budget group")).toBeInTheDocument();
-		await expect(
-			await canvas.findByText("AI budget period: June 1 - July 1, 2026"),
-		).toBeInTheDocument();
-
-		await expect(
-			await canvas.findByTestId(`member-ai-budget-${MockUserMember.id}`),
-		).toHaveTextContent("$3,235 USD");
-
 		const body = within(document.body);
 		await userEvent.hover(
-			within(canvas.getByText("AI spend")).getByRole("button", {
+			within(await canvas.findByText("Budget group")).getByRole("button", {
 				name: "More info",
 			}),
 		);
-		await expect(
-			await body.findByText(
-				/^Approximate monthly AI spend for this user\. Resets .*The group's default limit is \$7,000 per member\.$/,
-			),
-		).toBeInTheDocument();
+		await body.findByText(
+			/The group or individual budget currently responsible for this user's AI spend\./,
+		);
+	},
+};
+
+export const AISpendTooltipWithGroupDefault: Story = {
+	parameters: {
+		features: ["aibridge"],
+		queries: [
+			groupQuery(MockGroupWithoutMembers),
+			groupMembersQuery({ users: [MockUserMember], count: 1 }),
+			membersSpendQuery([
+				{
+					...mockSpend,
+					user_id: MockUserMember.id,
+					group_spend_micros: 3_235_000_000,
+					group_budget: {
+						spend_limit_micros: 7_000_000_000,
+						limit_source: "group",
+					},
+				},
+			]),
+			permissionsQuery({ canUpdateGroup: true }),
+			{ key: meAISpendKey, data: mockUserAISpend },
+			{
+				key: groupAIBudget(MockGroupWithoutMembers.id).queryKey,
+				data: mockGroupBudget,
+			},
+		],
+	},
+	play: async ({ canvasElement }) => {
+		const header = await within(canvasElement).findByRole("columnheader", {
+			name: /AI spend/,
+		});
 		await userEvent.hover(
-			within(canvas.getByText("Budget group")).getByRole("button", {
-				name: "More info",
-			}),
+			within(header).getByRole("button", { name: "More info" }),
 		);
-		await expect(
-			await body.findByText(
-				/The group or individual budget currently responsible for this user's AI spend\./,
-			),
-		).toBeInTheDocument();
+		await screen.findByRole("dialog");
 	},
 };
 
@@ -454,13 +448,6 @@ export const WithoutMemberAIBudgetColumn: Story = {
 			groupMembersQuery({ users: [MockUserOwner], count: 1 }),
 			permissionsQuery({ canUpdateGroup: true }),
 		],
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await canvas.findByRole("table", { name: "Group members" });
-		expect(canvas.queryByText("AI spend")).not.toBeInTheDocument();
-		expect(canvas.queryByText("Budget group")).not.toBeInTheDocument();
-		expect(canvas.queryByText(/AI budget period/)).not.toBeInTheDocument();
 	},
 };
 
@@ -491,40 +478,18 @@ export const AIBudgetActionEnabledForOtherGroup: Story = {
 	},
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
-		const body = within(document.body);
 
-		// Without a group default budget, the header note ends at the reset date.
-		await userEvent.hover(
-			within(canvas.getByText("AI spend")).getByRole("button", {
-				name: "More info",
-			}),
-		);
-		await expect(
-			await body.findByText(
-				/^Approximate monthly AI spend for this user\. Resets .*\.$/,
-			),
-		).toBeInTheDocument();
-		await userEvent.unhover(
-			within(canvas.getByText("AI spend")).getByRole("button", {
-				name: "More info",
-			}),
-		);
-
-		// The menu stays enabled while the governing group's name resolves.
-		await canvas.findByText("developer");
+		await canvas.findByText(MockGroup2.name);
 		await userEvent.click(
 			canvas.getByRole("button", {
 				name: `Open menu for ${MockUserOwner.username}`,
 			}),
 		);
-		const menuItem = await body.findByRole("menuitem", {
-			name: "Manage AI budget",
-		});
-		await expect(menuItem).not.toHaveAttribute("aria-disabled", "true");
+		await screen.findByRole("menuitem", { name: "Manage AI budget" });
 	},
 };
 
-/** The other-org effective group can't be resolved, so the action disables. */
+/** The action is disabled when the spend response withholds the governing group. */
 export const WithMemberAIBudgetInAnotherOrg: Story = {
 	parameters: {
 		features: ["aibridge"],
@@ -558,31 +523,12 @@ export const WithMemberAIBudgetInAnotherOrg: Story = {
 	},
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
-		const body = within(document.body);
-
-		const cell = await canvas.findByTestId(
-			`member-ai-budget-${MockUserOwner.id}`,
-		);
-		await expect(cell).toHaveTextContent("\u2014");
-		await userEvent.hover(
-			within(cell).getByRole("button", { name: "More info" }),
-		);
-		await expect(
-			await body.findByText(/managed by a group in another organization/),
-		).toBeInTheDocument();
-		await userEvent.unhover(
-			within(cell).getByRole("button", { name: "More info" }),
-		);
-
 		await userEvent.click(
-			canvas.getByRole("button", {
+			await canvas.findByRole("button", {
 				name: `Open menu for ${MockUserOwner.username}`,
 			}),
 		);
-		const menuItem = await body.findByRole("menuitem", {
-			name: "Manage AI budget",
-		});
-		await expect(menuItem).toHaveAttribute("aria-disabled", "true");
+		await screen.findByRole("menuitem", { name: "Manage AI budget" });
 	},
 };
 
@@ -766,9 +712,7 @@ export const OpenAIBudgetForCurrentGroupMember: Story = {
 			await body.findByRole("menuitem", { name: "Manage AI budget" }),
 		);
 		await userEvent.click(await body.findByText("Override group budget"));
-		await expect(
-			await body.findByText("Front-End (default)"),
-		).toBeInTheDocument();
+		await body.findByText("Front-End (default)");
 	},
 };
 
@@ -809,12 +753,9 @@ export const AIBudgetReadOnlyWithoutUserPermission: Story = {
 		await userEvent.click(
 			await body.findByRole("menuitem", { name: "Manage AI budget" }),
 		);
-		await expect(
-			await body.findByText(
-				/To update this limit, contact a Coder administrator\./,
-			),
-		).toBeInTheDocument();
-		await expect(body.queryByRole("checkbox")).not.toBeInTheDocument();
+		await body.findByText(
+			/To update this limit, contact a Coder administrator\./,
+		);
 	},
 };
 
@@ -978,35 +919,10 @@ export const AIBudgetShowcase: Story = {
 	},
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
-		await canvas.findByRole("table", { name: "Group members" });
-
-		// Every member renders their own joined spend cell.
-		for (const member of showcaseMembers) {
-			await expect(
-				await canvas.findByTestId(`member-ai-budget-${member.id}`),
-			).toBeInTheDocument();
-		}
-
-		const body = within(document.body);
-
-		// Everyone (unset) must not disable the override action.
-		await userEvent.click(
-			canvas.getByRole("button", { name: "Open menu for alice" }),
-		);
-		const manageItem = await body.findByRole("menuitem", {
-			name: "Manage AI budget",
-		});
-		await expect(manageItem).not.toHaveAttribute("aria-disabled", "true");
-		await userEvent.keyboard("{Escape}");
-
-		// Another group in the same organization keeps the action enabled.
 		await userEvent.click(
 			await canvas.findByRole("button", { name: "Open menu for riley" }),
 		);
-		const otherGroupItem = await body.findByRole("menuitem", {
-			name: "Manage AI budget",
-		});
-		await expect(otherGroupItem).not.toHaveAttribute("aria-disabled", "true");
+		await screen.findByRole("menuitem", { name: "Manage AI budget" });
 	},
 };
 

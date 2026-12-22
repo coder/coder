@@ -6,7 +6,7 @@ import {
 	MockUserOwner,
 } from "#/testHelpers/entities";
 import { pixelWithDesktop, pixelWithTablet } from "#/testHelpers/pixel";
-import { withDashboardProvider } from "#/testHelpers/storybook";
+import { mockEmptyInbox, withDashboardProvider } from "#/testHelpers/storybook";
 import { NavbarView } from "./NavbarView";
 
 const meta: Meta<typeof NavbarView> = {
@@ -32,6 +32,7 @@ const meta: Meta<typeof NavbarView> = {
 		supportLinks: [],
 	},
 	decorators: [withDashboardProvider],
+	beforeEach: mockEmptyInbox,
 };
 
 export default meta;

@@ -43,7 +43,10 @@ export type ModelSelectorOption = {
 	reasoningEfforts?: readonly string[];
 };
 
-type ModelSelectorProps = {
+type ModelSelectorProps = Pick<
+	React.ComponentProps<"button">,
+	"id" | "aria-invalid" | "aria-describedby"
+> & {
 	options: readonly ModelSelectorOption[];
 	value: string | undefined;
 	onValueChange: (value: string) => void;
@@ -215,6 +218,7 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
 	enableMobileFullWidthDropdown = false,
 	reasoningEffort,
 	onReasoningEffortChange,
+	...triggerProps
 }) => {
 	const [open, setOpen] = useState(false);
 	const [search, setSearch] = useState("");
@@ -242,6 +246,7 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
 		<Popover open={open} onOpenChange={handleOpenChange}>
 			<PopoverTrigger asChild disabled={isDisabled}>
 				<Button
+					{...triggerProps}
 					aria-label={
 						triggerAriaLabel
 							? `${triggerAriaLabel}, ${triggerLabel}`

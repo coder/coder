@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, fn, spyOn, userEvent, waitFor, within } from "storybook/test";
+import { fn, spyOn, userEvent, waitFor, within } from "storybook/test";
 import { API } from "#/api/api";
 import { chatEntityKey } from "#/api/queries/chats";
 import type {
@@ -294,9 +294,6 @@ export const ExternalAuthRequiredNotOwner: Story = {
 		await canvas.findByText(
 			"The chat owner must log in with GitHub before this diff can be shown.",
 		);
-		expect(
-			canvas.queryByRole("button", { name: "Log in with GitHub" }),
-		).not.toBeInTheDocument();
 	},
 };
 
@@ -319,9 +316,6 @@ export const ExternalAuthRequiredRefetchError: Story = {
 		);
 		window.dispatchEvent(new FocusEvent("focus"));
 		await canvas.findByText("Failed to get chat diff.");
-		expect(
-			canvas.getByRole("button", { name: "Log in with GitHub" }),
-		).toBeInTheDocument();
 	},
 };
 

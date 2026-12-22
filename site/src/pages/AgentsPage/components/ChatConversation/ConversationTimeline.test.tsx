@@ -11,6 +11,7 @@ import userEvent, { type UserEvent } from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { useLayoutEffect } from "react";
 import { QueryClientProvider } from "react-query";
+import { MemoryRouter } from "react-router";
 import { defaultUrlTransform } from "streamdown";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { preferenceSettingsKey } from "#/api/queries/users";
@@ -52,7 +53,7 @@ import {
 	buildLiveStatus,
 	buildStreamRenderState,
 	MockClearedAttachmentMessages,
-	MockCollapsedStepsPreferences,
+	MockCollapsedShellPreferences,
 	MockLongTurnPageLoads,
 	MockMixedAttachmentMessages,
 	MockTextBeforeSecondStepMessage,
@@ -60,6 +61,7 @@ import {
 	MockWorkingMessages,
 	pinFixtureClock,
 	workingFixtureTime,
+	workingStepMessages,
 } from "./storyFixtures";
 import { createEmptyStreamState } from "./streamState";
 
@@ -90,7 +92,7 @@ function renderTimeline(
 	});
 	queryClient.setQueryData(
 		preferenceSettingsKey,
-		MockCollapsedStepsPreferences,
+		MockCollapsedShellPreferences,
 	);
 
 	const renderStage = ({
@@ -99,36 +101,38 @@ function renderTimeline(
 		...props
 	}: TimelineStage) => (
 		<QueryClientProvider client={queryClient}>
-			<MessageScroller.Provider autoScroll defaultScrollPosition="end">
-				<MessageScroller.Root>
-					<MessageScroller.Viewport>
-						<MessageScroller.Content>
-							<ConversationTimeline
-								organizationId="organization-id"
-								urlTransform={defaultUrlTransform}
-								mcpServers={[]}
-								streamTools={[]}
-								liveStatus={buildLiveStatus()}
-								subagentStatusOverrides={new Map()}
-								subagentTitles={new Map()}
-								subagentVariants={new Map()}
-								parsedMessages={parseMessagesWithMergedTools(messages, {
-									pendingToolCallIDs,
-								})}
-								chatStatus={null}
-								hasMoreMessages={false}
-								isChatCompleted
-								showDesktopPreviews={false}
-								hasActiveStream={false}
-								isAwaitingFirstStreamChunk={false}
-								onSendAskUserQuestionResponse={vi.fn()}
-								{...props}
-							/>
-							{afterTimeline?.()}
-						</MessageScroller.Content>
-					</MessageScroller.Viewport>
-				</MessageScroller.Root>
-			</MessageScroller.Provider>
+			<MemoryRouter>
+				<MessageScroller.Provider autoScroll defaultScrollPosition="end">
+					<MessageScroller.Root>
+						<MessageScroller.Viewport>
+							<MessageScroller.Content>
+								<ConversationTimeline
+									organizationId="organization-id"
+									urlTransform={defaultUrlTransform}
+									mcpServers={[]}
+									streamTools={[]}
+									liveStatus={buildLiveStatus()}
+									subagentStatusOverrides={new Map()}
+									subagentTitles={new Map()}
+									subagentVariants={new Map()}
+									parsedMessages={parseMessagesWithMergedTools(messages, {
+										pendingToolCallIDs,
+									})}
+									chatStatus={null}
+									hasMoreMessages={false}
+									isChatCompleted
+									showDesktopPreviews={false}
+									hasActiveStream={false}
+									isAwaitingFirstStreamChunk={false}
+									onSendAskUserQuestionResponse={vi.fn()}
+									{...props}
+								/>
+								{afterTimeline?.()}
+							</MessageScroller.Content>
+						</MessageScroller.Viewport>
+					</MessageScroller.Root>
+				</MessageScroller.Provider>
+			</MemoryRouter>
 		</QueryClientProvider>
 	);
 
@@ -467,7 +471,9 @@ describe("ConversationTimeline working blocks", () => {
 		});
 
 		await user.click(
-			screen.getByRole("button", { name: "Working for at least 12s" }),
+			screen.getByRole("button", {
+				name: "Working for at least 12s (2 steps or more)",
+			}),
 		);
 		const copyCommand = focusCopyCommand(2);
 
@@ -570,7 +576,9 @@ describe("ConversationTimeline working blocks", () => {
 		const { rerenderStage } = renderTimeline(stage([mockLiveStep]));
 
 		await user.click(
-			screen.getByRole("button", { name: "Working for at least 8s" }),
+			screen.getByRole("button", {
+				name: "Working for at least 8s (1 step or more)",
+			}),
 		);
 		const copyCommand = focusCopyCommand(5);
 
@@ -600,6 +608,23 @@ const streamingStage = (
 	]),
 });
 
+const mockRecordedWaitMessages: ChatMessage[] = [
+	MockWorkingMessages[0],
+	...workingStepMessages({
+		id: 2,
+		toolCallId: "wait",
+		callAt: 1,
+		resultAt: 4,
+		toolName: "wait_agent",
+		args: { chat_id: "computer-use-chat" },
+		result: {
+			type: "computer_use",
+			status: "completed",
+			recording_file_id: "recording",
+		},
+	}),
+];
+
 describe("ConversationTimeline live working blocks", () => {
 	it("keeps streamed text mounted between the block it closes and the next step's block", () => {
 		const messages = MockWorkingMessages.slice(0, 3);
@@ -610,7 +635,9 @@ describe("ConversationTimeline live working blocks", () => {
 			...buildStreamRenderState([note]),
 		});
 
-		const summary = screen.getByRole("button", { name: "Working for 12s" });
+		const summary = screen.getByRole("button", {
+			name: "Working for 12s (1 step)",
+		});
 		summary.focus();
 		const liveAssistant = screen.getByTestId("chat-message-live-assistant");
 
@@ -635,7 +662,9 @@ describe("ConversationTimeline live working blocks", () => {
 			streamingStage(MockWorkingMessages.slice(0, 1), "first", 1),
 		);
 
-		const summary = screen.getByRole("button", { name: "Working for 12s" });
+		const summary = screen.getByRole("button", {
+			name: "Working for 12s (1 step)",
+		});
 		await user.click(summary);
 
 		rerenderStage(streamingStage(MockWorkingMessages.slice(0, 3), "second", 5));
@@ -667,7 +696,7 @@ describe("ConversationTimeline live working blocks", () => {
 			...buildStreamRenderState([reasoning]),
 		});
 
-		await user.click(screen.getByRole("button", { name: "Working for 12s" }));
+		await user.click(screen.getByRole("button", { name: /^Working for 12s/ }));
 		const thinking = await screen.findByRole("button", {
 			name: /Summarizing/,
 		});
@@ -682,6 +711,28 @@ describe("ConversationTimeline live working blocks", () => {
 			]),
 		});
 		expect(thinking).toHaveFocus();
+	});
+
+	it("leaves a collapsed block's peek out of the tab order", async () => {
+		const user = userEvent.setup();
+		renderTimeline({
+			messages: mockRecordedWaitMessages,
+			chatStatus: "running",
+			...buildStreamRenderState([
+				{
+					type: "tool-call",
+					tool_call_id: "next",
+					tool_name: "execute",
+					args: { command: "echo next" },
+					created_at: workingFixtureTime(5),
+				},
+			]),
+		});
+
+		screen.getByRole("button", { name: /^Working for/ }).focus();
+		await user.tab();
+
+		expect(document.body).toHaveFocus();
 	});
 
 	it.each([
@@ -729,7 +780,9 @@ describe("ConversationTimeline live working blocks", () => {
 			liveStatus: { phase: "starting", hasAccumulatedOutput: false },
 		});
 
-		const summary = screen.getByRole("button", { name: "Working for 12s" });
+		const summary = screen.getByRole("button", {
+			name: "Working for 12s (2 steps)",
+		});
 		summary.focus();
 
 		rerenderStage({
@@ -766,7 +819,7 @@ describe("ConversationTimeline live working blocks", () => {
 		});
 
 		const summary = screen.getByRole("button", {
-			name: "Working for at least 12s",
+			name: "Working for at least 12s (2 steps or more)",
 		});
 		await user.click(summary);
 
@@ -1390,6 +1443,104 @@ describe("ConversationTimeline in a MessageScroller", () => {
 	});
 });
 
+describe("ConversationTimeline working block peek in a MessageScroller", () => {
+	// The block's summary row, plus its peek's two rows while it shows.
+	let blockHeight = 102;
+	setupMessageScrollerLayout({
+		rowHeight: (messageId) =>
+			messageId.startsWith("working:")
+				? blockHeight
+				: scrollRowHeight(messageId),
+	});
+
+	const renderPeekingTurn = async () => {
+		const committedScrollTops: number[] = [];
+		const { rerenderStage } = renderTimeline(
+			{ messages: mockScrollHistory },
+			() => (
+				<>
+					<CommitScrollTop onCommit={(top) => committedScrollTops.push(top)} />
+					<VisibleRows />
+				</>
+			),
+		);
+		await flushLayout();
+		rerenderStage(startingStage([...mockScrollHistory, mockSplitTurn[0]]));
+		await flushLayout();
+		const messages = [...mockScrollHistory, ...mockSplitTurn.slice(0, 3)];
+		blockHeight = 102;
+		rerenderStage(streamingStage(messages, "next", 5));
+		await flushLayout();
+		return { rerenderStage, messages, committedScrollTops };
+	};
+
+	it("keeps the anchored prompt in place in the commit where its block's peek ends", async () => {
+		const { rerenderStage, messages, committedScrollTops } =
+			await renderPeekingTurn();
+		const anchoredScrollTop = viewport().scrollTop;
+		committedScrollTops.length = 0;
+
+		blockHeight = 40;
+		rerenderStage({
+			messages,
+			chatStatus: "running",
+			...buildStreamRenderState([
+				{ type: "text", text: "The workspace looks healthy." },
+			]),
+		});
+
+		expect(committedScrollTops).toEqual([anchoredScrollTop]);
+	});
+
+	it("keeps the anchored prompt in place in the commit where its block's peek loses a row", async () => {
+		const { rerenderStage, messages, committedScrollTops } =
+			await renderPeekingTurn();
+		const read = (toolCallId: string, id: number) =>
+			workingStepMessages({
+				id,
+				toolCallId,
+				callAt: 6,
+				resultAt: 6,
+				toolName: "read_file",
+				args: { path: `/home/coder/${toolCallId}.ts` },
+				result: { content: toolCallId },
+			});
+		const first = read("one", 30);
+		const second = read("two", 32);
+		blockHeight = 134;
+		rerenderStage({
+			messages: [...messages, ...first],
+			chatStatus: "running",
+			...buildStreamRenderState(second[0].content),
+		});
+		await flushLayout();
+		const anchoredScrollTop = viewport().scrollTop;
+		committedScrollTops.length = 0;
+
+		// The persisted read joins the one before it in a group.
+		blockHeight = 102;
+		rerenderStage({
+			messages: [...messages, ...first, ...second],
+			chatStatus: "running",
+		});
+
+		expect(committedScrollTops).toEqual([anchoredScrollTop]);
+	});
+
+	it("reveals the expanded block when the reader toggles its summary", async () => {
+		const user = userEvent.setup();
+		await renderPeekingTurn();
+
+		blockHeight = 300;
+		await user.click(screen.getByRole("button", { name: /^Working for/ }));
+
+		expect(await visibleRowsAfterLayout()).toEqual([
+			`message:${mockSplitTurn[0].id}`,
+			`working:live:message:${mockSplitTurn[0].id}:0`,
+		]);
+	});
+});
+
 describe("ConversationTimeline lightboxes", () => {
 	it("keeps the image open while navigating to remote text and lets Escape cancel navigation", async () => {
 		const user = userEvent.setup();
@@ -1541,7 +1692,71 @@ const mockLinkedSpecAndNewerFiles = ["spec-file", "newer-file"].map((id) => ({
 	id,
 }));
 
+const mockLiveReportFile: ChatFilePart = {
+	...MockChatAttachment.file,
+	name: "report.txt",
+	file_id: "report",
+};
+const mockAttachReportCall: ChatMessagePart = {
+	type: "tool-call",
+	tool_call_id: "attach-report",
+	tool_name: "attach_file",
+	args: { path: "/home/coder/report.txt" },
+	created_at: workingFixtureTime(1),
+};
+const mockAttachNotesCall: ChatMessagePart = {
+	...mockAttachReportCall,
+	tool_call_id: "attach-notes",
+	args: { path: "/home/coder/notes.txt" },
+	created_at: workingFixtureTime(3),
+};
+
 describe("ConversationTimeline attachment previews", () => {
+	it("fetches a live file attached where an earlier one just persisted", async () => {
+		const user = userEvent.setup();
+		const requestedFileIds: string[] = [];
+		server.use(
+			http.get("/api/v2/chats/files/:fileId", ({ params }) => {
+				requestedFileIds.push(String(params.fileId));
+				return HttpResponse.text(`${params.fileId} contents`);
+			}),
+		);
+		const prompt = MockWorkingMessages.slice(0, 1);
+		const { rerenderStage } = renderTimeline({
+			messages: prompt,
+			chatStatus: "running",
+			...buildStreamRenderState([mockAttachReportCall, mockLiveReportFile]),
+		});
+		await user.click(screen.getByRole("button", { name: /^Working for/ }));
+		await user.click(screen.getByRole("button", { name: "View report.txt" }));
+		await screen.findByRole("dialog");
+		await user.keyboard("{Escape}");
+
+		rerenderStage({
+			messages: [
+				...prompt,
+				...attachmentStepMessages({
+					id: 2,
+					toolCallId: "attach-report",
+					callAt: 1,
+					toolName: "attach_file",
+					args: { path: "/home/coder/report.txt" },
+					file: mockLiveReportFile,
+					result: { name: "report.txt" },
+				}),
+			],
+			chatStatus: "running",
+			...buildStreamRenderState([mockAttachNotesCall, MockChatAttachment.file]),
+		});
+		await user.click(screen.getByRole("button", { name: "View notes.txt" }));
+		await screen.findByRole("dialog");
+
+		expect(requestedFileIds).toEqual([
+			"report",
+			MockChatAttachment.file.file_id,
+		]);
+	});
+
 	it.each([
 		["an image", mockImageMessage, "View Attached image"],
 		["a text file", mockInlineTextMessage, "View text attachment"],
@@ -1694,6 +1909,61 @@ describe("ConversationTimeline attachment previews", () => {
 		}
 		await waitFor(() =>
 			expect(requestedFileIds.toSorted()).toEqual(["expired", "failed"]),
+		);
+	});
+});
+
+describe("ConversationTimeline attachment targets", () => {
+	const {
+		AssistantMessageWithImage,
+		AssistantMessageWithMismatchedExtensionFile,
+		AssistantMessageWithUnnamedDownloadableFile,
+		UserMessageWithDownloadableFile,
+	} = composeStories(stories);
+
+	it.each([
+		{
+			contract: "downloads the user attachment from its file endpoint",
+			Story: UserMessageWithDownloadableFile,
+			name: "Download deployment-report.pdf",
+			attribute: "href",
+			value: "/api/v2/chats/files/storybook-user-deployment-report",
+		},
+		{
+			contract: "downloads the assistant image from its inline data",
+			Story: AssistantMessageWithImage,
+			name: "Download generated-image.png",
+			attribute: "href",
+			value: `data:image/png;base64,${MockPngBase64}`,
+		},
+		{
+			contract: "downloads an unnamed assistant PDF as attachment.pdf",
+			Story: AssistantMessageWithUnnamedDownloadableFile,
+			name: "Download Attached file",
+			attribute: "download",
+			value: "attachment.pdf",
+		},
+		{
+			contract:
+				"keeps the supplied filename when its extension differs from the media type",
+			Story: AssistantMessageWithMismatchedExtensionFile,
+			name: "Download release-notes.txt",
+			attribute: "download",
+			value: "release-notes.txt",
+		},
+	])("$contract", async ({ Story, name, attribute, value }) => {
+		const user = userEvent.setup();
+		renderComponent(
+			<QueryClientProvider client={createTestQueryClient()}>
+				<Story />
+			</QueryClientProvider>,
+		);
+		if (Story !== UserMessageWithDownloadableFile) {
+			await user.click(screen.getByRole("button", { name: "Attachments (1)" }));
+		}
+		expect(screen.getByRole("link", { name })).toHaveAttribute(
+			attribute,
+			value,
 		);
 	});
 });

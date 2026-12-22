@@ -20,6 +20,7 @@ const {
 	WithOverride,
 	SubmitRequiresValueOrUncheck,
 	SubmitBlockedAboveMaximum,
+	ZeroBudgetDisablesAI,
 } = composeStories(stories);
 
 describe("UserAIBudgetOverrideDialog", () => {
@@ -104,6 +105,28 @@ describe("UserAIBudgetOverrideDialog", () => {
 		await user.click(screen.getByRole("checkbox"));
 		await user.click(updateButton);
 		await waitFor(() => expect(remove).toHaveBeenCalledWith(MockUserMember.id));
+	});
+
+	it("preserves an existing zero budget override when updating unchanged", async () => {
+		const user = userEvent.setup();
+		const mockZeroOverride = {
+			...MockUserAIBudgetOverride,
+			spend_limit_micros: 0,
+		};
+		vi.mocked(API.getUserAIBudgetOverride).mockResolvedValue(mockZeroOverride);
+		const upsert = vi
+			.spyOn(API, "upsertUserAIBudgetOverride")
+			.mockResolvedValue(mockZeroOverride);
+		render(<ZeroBudgetDisablesAI />);
+
+		await user.click(await screen.findByRole("button", { name: "Update" }));
+
+		await waitFor(() =>
+			expect(upsert).toHaveBeenCalledWith(MockUserMember.id, {
+				group_id: MockUserAIBudgetOverride.group_id,
+				spend_limit_micros: 0,
+			}),
+		);
 	});
 
 	it("allows the maximum budget and blocks submitting above it", async () => {

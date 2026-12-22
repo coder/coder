@@ -98,6 +98,8 @@ func TestAuthorization(t *testing.T) {
 		// invalid values, it should just mutate them directly.
 		mocksFn     func(db *dbmock.MockStore, apiKey database.APIKey, user database.User)
 		expectedErr error
+		// allowAnyScope sets --ai-gateway-allow-any-scope.
+		allowAnyScope bool
 	}{
 		{
 			name:        "invalid key format",
@@ -219,6 +221,62 @@ func TestAuthorization(t *testing.T) {
 			},
 		},
 		{
+			name:        "user:read key",
+			expectedErr: aibridgedserver.ErrKeyScopeNotAllowed,
+			mocksFn: func(db *dbmock.MockStore, apiKey database.APIKey, _ database.User) {
+				apiKey.Scopes = []database.APIKeyScope{database.ApiKeyScopeUserRead}
+				db.EXPECT().GetAPIKeyByID(gomock.Any(), apiKey.ID).Times(1).Return(apiKey, nil)
+			},
+		},
+		{
+			name:        "key without scopes",
+			expectedErr: aibridgedserver.ErrKeyScopeNotAllowed,
+			mocksFn: func(db *dbmock.MockStore, apiKey database.APIKey, _ database.User) {
+				apiKey.Scopes = nil
+				db.EXPECT().GetAPIKeyByID(gomock.Any(), apiKey.ID).Times(1).Return(apiKey, nil)
+			},
+		},
+		{
+			name:          "user:read key with any scope allowed",
+			allowAnyScope: true,
+			mocksFn: func(db *dbmock.MockStore, apiKey database.APIKey, user database.User) {
+				apiKey.Scopes = []database.APIKeyScope{database.ApiKeyScopeUserRead}
+				db.EXPECT().GetAPIKeyByID(gomock.Any(), apiKey.ID).Times(1).Return(apiKey, nil)
+				db.EXPECT().GetUserByID(gomock.Any(), user.ID).Times(1).Return(user, nil)
+				expectSiteWideEveryoneBudgetFallback(db, user.ID, everyoneOrgID)
+			},
+		},
+		{
+			// Allowing any scope doesn't affect the application connect check.
+			name:          "application connect key with any scope allowed",
+			allowAnyScope: true,
+			expectedErr:   aibridgedserver.ErrKeyScopeNotAllowed,
+			mocksFn: func(db *dbmock.MockStore, apiKey database.APIKey, _ database.User) {
+				apiKey.Scopes = []database.APIKeyScope{database.ApiKeyScopeCoderApplicationConnect}
+				db.EXPECT().GetAPIKeyByID(gomock.Any(), apiKey.ID).Times(1).Return(apiKey, nil)
+			},
+		},
+		{
+			// The user:* wildcard grants user:read_personal.
+			name: "user wildcard key",
+			mocksFn: func(db *dbmock.MockStore, apiKey database.APIKey, user database.User) {
+				apiKey.Scopes = []database.APIKeyScope{database.ApiKeyScopeUser}
+				db.EXPECT().GetAPIKeyByID(gomock.Any(), apiKey.ID).Times(1).Return(apiKey, nil)
+				db.EXPECT().GetUserByID(gomock.Any(), user.ID).Times(1).Return(user, nil)
+				expectSiteWideEveryoneBudgetFallback(db, user.ID, everyoneOrgID)
+			},
+		},
+		{
+			// One accepted scope is enough.
+			name: "key with several scopes",
+			mocksFn: func(db *dbmock.MockStore, apiKey database.APIKey, user database.User) {
+				apiKey.Scopes = []database.APIKeyScope{database.ApiKeyScopeUserRead, database.ApiKeyScopeUserReadPersonal}
+				db.EXPECT().GetAPIKeyByID(gomock.Any(), apiKey.ID).Times(1).Return(apiKey, nil)
+				db.EXPECT().GetUserByID(gomock.Any(), user.ID).Times(1).Return(user, nil)
+				expectSiteWideEveryoneBudgetFallback(db, user.ID, everyoneOrgID)
+			},
+		},
+		{
 			// Matching is on the normalized URI, so case and a trailing slash
 			// don't matter.
 			name: "OAuth2 token for the deployment",
@@ -324,7 +382,7 @@ func TestAuthorization(t *testing.T) {
 				Store:         db,
 				AISeatTracker: agplaiseats.Noop{},
 				AccessURL:     testAccessURL,
-				GatewayCfg:    codersdk.AIBridgeConfig{},
+				GatewayCfg:    codersdk.AIBridgeConfig{AllowAnyScope: serpent.Bool(tc.allowAnyScope)},
 				Experiments:   requiredExperiments,
 				Logger:        logger,
 				Clock:         quartz.NewReal(),
@@ -456,6 +514,16 @@ func TestAuthorization_Delegated(t *testing.T) {
 				user.IsSystem = true
 				db.EXPECT().GetAPIKeyByID(gomock.Any(), apiKey.ID).Times(1).Return(apiKey, nil)
 				db.EXPECT().GetUserByID(gomock.Any(), user.ID).Times(1).Return(user, nil)
+			},
+		},
+		{
+			// Coder Agents delegates with a key that has only api_key:read.
+			name: "api_key:read key",
+			mocksFn: func(db *dbmock.MockStore, apiKey database.APIKey, user database.User) {
+				apiKey.Scopes = []database.APIKeyScope{database.ApiKeyScopeApiKeyRead}
+				db.EXPECT().GetAPIKeyByID(gomock.Any(), apiKey.ID).Times(1).Return(apiKey, nil)
+				db.EXPECT().GetUserByID(gomock.Any(), user.ID).Times(1).Return(user, nil)
+				expectSiteWideEveryoneBudgetFallback(db, user.ID, everyoneOrgID)
 			},
 		},
 		{
@@ -624,7 +692,7 @@ func TestAuthorization_WorkspaceAttribution(t *testing.T) {
 			require.NoError(t, err)
 			secret, hashedSecret, err := apikey.GenerateSecret(22)
 			require.NoError(t, err)
-			key := database.APIKey{ID: keyID, UserID: user.ID, HashedSecret: hashedSecret, ExpiresAt: now.Add(time.Hour), LoginType: database.LoginTypePassword}
+			key := database.APIKey{ID: keyID, UserID: user.ID, HashedSecret: hashedSecret, ExpiresAt: now.Add(time.Hour), LoginType: database.LoginTypePassword, Scopes: database.APIKeyScopes{database.ApiKeyScopeCoderAll}}
 			tt.configure(&key, user, workspaceID)
 
 			db.EXPECT().GetAPIKeyByID(gomock.Any(), key.ID).Return(key, nil)
@@ -841,7 +909,7 @@ func TestAuthorization_InternalErrors(t *testing.T) {
 			require.NoError(t, err)
 			secret, hashedSecret, err := apikey.GenerateSecret(22)
 			require.NoError(t, err)
-			id.key = database.APIKey{ID: keyID, UserID: id.user.ID, HashedSecret: hashedSecret, ExpiresAt: dbtime.Now().Add(time.Hour), LoginType: database.LoginTypePassword}
+			id.key = database.APIKey{ID: keyID, UserID: id.user.ID, HashedSecret: hashedSecret, ExpiresAt: dbtime.Now().Add(time.Hour), LoginType: database.LoginTypePassword, Scopes: database.APIKeyScopes{database.ApiKeyScopeCoderAll}}
 			if tt.workspace {
 				id.key.TokenName = fmt.Sprintf("%s_%s_session_token", id.user.ID, id.workspaceID)
 			}
@@ -3491,15 +3559,18 @@ func TestRecordTokenUsageAuthorized(t *testing.T) {
 
 	// The organization's price overrides the site-wide one, so reading it
 	// needs the organization-scoped price permission.
-	require.NoError(t, rawDB.UpsertOrganizationAIProviderModelConfig(ctx, database.UpsertOrganizationAIProviderModelConfigParams{
-		OrganizationID:  org.ID,
-		ProviderID:      aiProvider.ID,
-		Model:           model,
+	orgModel := dbgen.AIModel(t, rawDB, database.AIModel{
+		OrganizationID: org.ID,
+		ProviderID:     aiProvider.ID,
+		Model:          model,
+	})
+	dbgen.AIModelOrgPrice(t, rawDB, database.AIModelOrgPrice{
+		AIModelID:       orgModel.ID,
 		InputPrice:      sql.NullInt64{Int64: 5_000_000, Valid: true},
 		OutputPrice:     sql.NullInt64{Int64: 10_000_000, Valid: true},
 		CacheReadPrice:  sql.NullInt64{Int64: 500_000, Valid: true},
 		CacheWritePrice: sql.NullInt64{Int64: 2_000_000, Valid: true},
-	}), "set organization model price")
+	})
 
 	intc := dbgen.AIBridgeInterception(t, rawDB, database.InsertAIBridgeInterceptionParams{
 		InitiatorID:    user.ID,
@@ -3817,7 +3888,7 @@ func TestRecordTokenUsageModelPriceResolution(t *testing.T) {
 		storedOrg bool
 		// orgPrices are live prices of the organization for the provider.
 		orgPrices []modelPrice
-		// deletedOrgPrices are organization prices that were soft-deleted.
+		// deletedOrgPrices are organization prices that were retired with their model.
 		deletedOrgPrices []modelPrice
 		want             *modelPrice
 	}{
@@ -4003,26 +4074,24 @@ func TestRecordTokenUsageModelPriceResolution(t *testing.T) {
 				Type: database.AIProviderTypeAnthropic,
 			})
 
-			setOrgPrice := func(p modelPrice) {
-				require.NoError(t, rawDB.UpsertOrganizationAIProviderModelConfig(ctx, database.UpsertOrganizationAIProviderModelConfigParams{
-					OrganizationID:  org.ID,
-					ProviderID:      aiProvider.ID,
-					Model:           p.model,
-					InputPrice:      sql.NullInt64{Int64: p.input, Valid: true},
-					OutputPrice:     sql.NullInt64{Int64: p.output, Valid: true},
-					CacheReadPrice:  sql.NullInt64{Int64: p.cacheRead, Valid: true},
-					CacheWritePrice: sql.NullInt64{Int64: p.cacheWrite, Valid: true},
-				}), "set organization model price")
-			}
-			for _, p := range tt.deletedOrgPrices {
-				setOrgPrice(p)
-				deleted, err := rawDB.DeleteOrganizationAIProviderModelConfig(ctx, database.DeleteOrganizationAIProviderModelConfigParams{
+			setOrgPrice := func(p modelPrice) database.AIModel {
+				orgModel := dbgen.AIModel(t, rawDB, database.AIModel{
 					OrganizationID: org.ID,
 					ProviderID:     aiProvider.ID,
 					Model:          p.model,
 				})
-				require.NoError(t, err, "delete organization model price")
-				require.EqualValues(t, 1, deleted, "deleted organization model prices")
+				dbgen.AIModelOrgPrice(t, rawDB, database.AIModelOrgPrice{
+					AIModelID:       orgModel.ID,
+					InputPrice:      sql.NullInt64{Int64: p.input, Valid: true},
+					OutputPrice:     sql.NullInt64{Int64: p.output, Valid: true},
+					CacheReadPrice:  sql.NullInt64{Int64: p.cacheRead, Valid: true},
+					CacheWritePrice: sql.NullInt64{Int64: p.cacheWrite, Valid: true},
+				})
+				return orgModel
+			}
+			for _, p := range tt.deletedOrgPrices {
+				_, err := rawDB.RetireAIModel(ctx, setOrgPrice(p).ID)
+				require.NoError(t, err, "retire organization model")
 			}
 			for _, p := range tt.orgPrices {
 				setOrgPrice(p)

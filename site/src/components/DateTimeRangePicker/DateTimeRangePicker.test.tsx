@@ -166,9 +166,9 @@ it("names the labelled trigger with its picked value", () => {
 	);
 });
 
-it("wraps roving focus across the quick-picks radiogroup with arrow keys", async () => {
+it("wraps arrow-key focus even after the quick picks shrink", async () => {
 	const user = userEvent.setup();
-	render(<OpenShowsOnlyQuickPicks />);
+	const { rerender } = render(<OpenShowsOnlyQuickPicks />);
 
 	await user.click(screen.getByRole("combobox", { name: "Time range" }));
 	const quickPicks = within(await screen.findByRole("radiogroup"));
@@ -179,7 +179,16 @@ it("wraps roving focus across the quick-picks radiogroup with arrow keys", async
 	await user.keyboard("{ArrowDown}");
 	expect(quickPicks.getByRole("radio", { name: "Last hour" })).toHaveFocus();
 	await user.keyboard("{ArrowUp}{ArrowUp}");
-	expect(quickPicks.getByRole("radio", { name: "Custom range" })).toHaveFocus();
+	const customRange = quickPicks.getByRole("radio", { name: "Custom range" });
+	expect(customRange).toHaveFocus();
+
+	await user.keyboard("{ArrowDown}");
+	rerender(<OpenShowsOnlyQuickPicks maxDays={1} />);
+	expect(firstOption).toHaveFocus();
+	await user.keyboard("{ArrowUp}");
+	expect(customRange).toHaveFocus();
+	await user.keyboard("{ArrowUp}");
+	expect(quickPicks.getByRole("radio", { name: "Today" })).toHaveFocus();
 });
 
 it("applies a multi-day custom range with a changed meridiem", async () => {
@@ -217,14 +226,18 @@ it("applies a single day using the default full-day time span", async () => {
 
 	await user.click(screen.getByRole("combobox", { name: "Time range" }));
 	await user.click(await screen.findByRole("radio", { name: "Custom range" }));
-	await user.click(
-		await screen.findByRole("button", { name: /April 10th, 2026/ }),
-	);
 	const applyButton = screen.getByRole("button", { name: "Apply" });
-	expect(applyButton).toBeEnabled();
+	expect(applyButton).toBeDisabled();
+
+	await user.click(screen.getByRole("button", { name: /next month/i }));
+	await user.click(screen.getByRole("button", { name: /April 17th, 2026/ }));
+	await user.click(applyButton);
+	expect(onChange).not.toHaveBeenCalled();
+
+	await user.click(screen.getByRole("button", { name: /April 10th, 2026/ }));
 	await user.click(applyButton);
 
-	expect(onChange).toHaveBeenCalledWith({
+	expect(onChange).toHaveBeenCalledExactlyOnceWith({
 		start: new Date(2026, 3, 10, 0, 0, 0),
 		end: new Date(2026, 3, 10, 23, 59, 59),
 	});

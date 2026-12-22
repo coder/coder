@@ -103,23 +103,37 @@ func (r *Runner) Run(ctx context.Context, _ string, logs io.Writer) (err error) 
 	}
 	command := fmt.Sprintf("dd if=/dev/stdin of=%s bs=%d status=none", output, bytesPerTick)
 
-	var conn *countReadWriteCloser
+	method := connectionMethodWebTerminal
 	switch {
 	case r.cfg.App.Name != "":
+		method = connectionMethodApp
+	case r.cfg.SSH:
+		method = connectionMethodSSH
+	}
+	connectionMetrics := r.cfg.ConnectionMetrics
+	connectionMetrics.initConnection(method)
+	connectionMetrics.connectionAttempted(method)
+	connectStart := time.Now()
+
+	var conn *countReadWriteCloser
+	switch method {
+	case connectionMethodApp:
 		logger.Info(ctx, "sending traffic to workspace app", slog.F("app", r.cfg.App.Name))
-		conn, err = appClientConn(ctx, r.webClient, r.cfg.App.URL)
+		conn, err = appClientConn(ctx, r.webClient, r.cfg.App.URL, r.client.URL)
 		if err != nil {
+			connectionMetrics.connectionFailed(method, err)
 			logger.Error(ctx, "connect to workspace app", slog.Error(err))
 			return xerrors.Errorf("connect to workspace app: %w", err)
 		}
 
-	case r.cfg.SSH:
+	case connectionMethodSSH:
 		logger.Info(ctx, "connecting to workspace agent", slog.F("method", "ssh"))
 		// If echo is enabled, disable PTY to avoid double echo and
 		// reduce CPU usage.
 		requestPTY := !r.cfg.Echo
 		conn, err = connectSSH(ctx, r.client, agentID, command, requestPTY, r.cfg.DisableDirect)
 		if err != nil {
+			connectionMetrics.connectionFailed(method, err)
 			logger.Error(ctx, "connect to workspace agent via ssh", slog.Error(err))
 			return xerrors.Errorf("connect to workspace via ssh: %w", err)
 		}
@@ -128,15 +142,19 @@ func (r *Runner) Run(ctx context.Context, _ string, logs io.Writer) (err error) 
 		logger.Info(ctx, "connecting to workspace agent", slog.F("method", "reconnectingpty"))
 		conn, err = connectRPTY(ctx, r.webClient, agentID, reconnect, command)
 		if err != nil {
+			connectionMetrics.connectionFailed(method, err)
 			logger.Error(ctx, "connect to workspace agent via reconnectingpty", slog.Error(err))
 			return xerrors.Errorf("connect to workspace via reconnectingpty: %w", err)
 		}
 	}
+	connectionMetrics.connectionEstablished(method, time.Since(connectStart).Seconds())
+
 	var closeErr error
 	closeOnce := sync.Once{}
 	closeConn := func() error {
 		closeOnce.Do(func() {
 			closeErr = conn.Close()
+			connectionMetrics.connectionClosed(method)
 			switch {
 			case errors.Is(closeErr, io.EOF):
 				closeErr = nil

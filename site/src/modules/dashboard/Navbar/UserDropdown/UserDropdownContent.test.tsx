@@ -1,5 +1,6 @@
 import { screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { onTestFinished } from "vitest";
 import {
 	DropdownMenu,
 	DropdownMenuContent,
@@ -40,6 +41,19 @@ describe("UserDropdownContent", () => {
 		}
 
 		expect(link.getAttribute("href")).toBe("/settings/account");
+	});
+
+	it("links macOS users to the Coder Desktop install guide", async () => {
+		vi.stubGlobal("navigator", { platform: "MacIntel", maxTouchPoints: 0 });
+		onTestFinished(() => {
+			vi.unstubAllGlobals();
+		});
+		renderUserDropdownContent({ onSignOut: vi.fn() });
+		await waitForLoaderToBeRemoved();
+
+		expect(
+			screen.getByRole("menuitem", { name: "Install Coder Desktop" }),
+		).toHaveAttribute("href", "https://coder.com/docs/user-guides/desktop");
 	});
 
 	it("announces that the version link opens in a new tab", async () => {

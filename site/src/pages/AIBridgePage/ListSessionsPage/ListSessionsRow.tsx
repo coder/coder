@@ -14,6 +14,7 @@ import { ClientsBadge } from "../ClientsBadge";
 import { NetworkCallBadges } from "../NetworkCallBadges";
 import { ProvidersBadge } from "../ProvidersBadge";
 import { TokenBadges } from "../TokenBadges";
+import { promptAccessibleNameSuffix } from "../utils";
 
 const PROMPT_PREVIEW_MAX_CHARS = 500;
 
@@ -35,6 +36,12 @@ export const ListSessionsRow: React.FC<ListSessionsRowProps> = ({
 		session.last_prompt ?? "",
 		PROMPT_PREVIEW_MAX_CHARS,
 	);
+	const lastActive = new Date(session.last_active_at);
+	const lastActiveDate = formatDateTime(lastActive, DATE_FORMAT.MEDIUM_DATE);
+	const lastActiveTime = formatDateTime(lastActive, DATE_FORMAT.TIME_12H);
+	const accessibleNameSuffix = session.last_prompt?.trim()
+		? promptAccessibleNameSuffix(session.last_prompt)
+		: `for session last active ${lastActiveDate} ${lastActiveTime}`;
 
 	return (
 		<TableRow
@@ -92,7 +99,10 @@ export const ListSessionsRow: React.FC<ListSessionsRowProps> = ({
 				</div>
 			</TableCell>
 			<TableCell className="w-40">
-				<NetworkCallBadges summary={session.network_calls} />
+				<NetworkCallBadges
+					summary={session.network_calls}
+					accessibleNameSuffix={accessibleNameSuffix}
+				/>
 			</TableCell>
 			<TableCell className="w-32">
 				<Badge className="bg-surface-secondary align-end">
@@ -102,17 +112,9 @@ export const ListSessionsRow: React.FC<ListSessionsRowProps> = ({
 			<TableCell className="w-36 whitespace-nowrap font-normal">
 				<div className="flex items-center justify-between">
 					<div className="flex flex-col">
-						<span>
-							{formatDateTime(
-								new Date(session.last_active_at),
-								DATE_FORMAT.MEDIUM_DATE,
-							)}
-						</span>
+						<span>{lastActiveDate}</span>
 						<span className="text-xs text-content-secondary">
-							{formatDateTime(
-								new Date(session.last_active_at),
-								DATE_FORMAT.TIME_12H,
-							)}
+							{lastActiveTime}
 						</span>
 					</div>
 					<ChevronRightIcon className="ml-4 size-icon-sm" />

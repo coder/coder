@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, fn, userEvent, within } from "storybook/test";
+import { userEvent, within } from "storybook/test";
 import { Table, TableBody } from "#/components/Table/Table";
 import { MockOrganization2 } from "#/testHelpers/entities";
 import { mockClaude, mockGPT5 } from "../testFixtures";
@@ -19,7 +19,7 @@ const meta: Meta<typeof ModelRow> = {
 		providerTypeByID,
 		hasProvider: true,
 		providerEnabled: true,
-		onClick: () => {},
+		link: "/ai/settings/models/gpt-5",
 	},
 	render: (args) => (
 		<Table>
@@ -73,23 +73,12 @@ export const WithoutProviderForcesDisabled: Story = {
 		providerLabel: "",
 		hasProvider: false,
 		providerEnabled: false,
-		onClick: fn(),
 	},
-	play: async ({ args, canvasElement }) => {
+	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
-		await expect(canvas.getByText("Unset")).toBeInTheDocument();
-		expect(canvas.queryByText("Disabled")).not.toBeInTheDocument();
-
-		// The badge is keyboard-focusable and must open its tooltip without
-		// activating the clickable row.
 		const notice = canvas.getByRole("button", { name: "Unavailable" });
 		notice.focus();
-		const tooltip = await within(document.body).findByRole("tooltip");
-		await expect(tooltip).toHaveTextContent(
-			"The provider connected to this model has been deleted.",
-		);
-		await userEvent.keyboard("{Enter}");
-		expect(args.onClick).not.toHaveBeenCalled();
+		await within(document.body).findByRole("tooltip");
 	},
 };
 

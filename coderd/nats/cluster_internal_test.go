@@ -23,12 +23,14 @@ func Test_parsePeerAddresses(t *testing.T) {
 		routes, err := parsePeerAddresses([]string{
 			"nats://127.0.0.1:4222 ",
 			"nats://[::1]:7222",
+			"nats://[fe80::1%25eth0]:7222",
 			"nats://example.com:6222",
 		})
 		require.NoError(t, err)
 		require.ElementsMatch(t, []string{
 			"nats://127.0.0.1:4222",
 			"nats://[::1]:7222",
+			"nats://[fe80::1%25eth0]:7222",
 			"nats://example.com:6222",
 		}, routeStrings(routes))
 	})

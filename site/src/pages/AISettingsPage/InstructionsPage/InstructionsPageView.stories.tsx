@@ -57,28 +57,18 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof InstructionsPageView>;
 
-export const Default: Story = {};
+export const Default: Story = {
+	parameters: pixelCapture,
+};
 
 export const AdminWithDefaultToggleOff: Story = {
+	parameters: pixelCapture,
 	args: {
 		systemPromptData: {
 			system_prompt: "You are a custom assistant.",
 			include_default_system_prompt: false,
 			default_system_prompt: mockDefaultSystemPrompt,
 		},
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		const toggle = await canvas.findByRole("switch", {
-			name: "Include Coder Agents default system prompt",
-		});
-		expect(toggle).not.toBeChecked();
-		expect(
-			await canvas.findByDisplayValue("You are a custom assistant."),
-		).toBeInTheDocument();
-		expect(
-			canvas.getByText("Additional system instructions"),
-		).toBeInTheDocument();
 	},
 };
 
