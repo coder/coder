@@ -9,6 +9,7 @@ import { isSortable } from "@dnd-kit/react/sortable";
 import { cn } from "cn";
 import {
 	FoldersIcon,
+	PencilLineIcon,
 	RotateCwFadingClockIcon,
 	SearchIcon,
 	SettingsIcon,
@@ -48,6 +49,7 @@ import {
 	DEFAULT_AGENT_SIDEBAR_FILTERS,
 	getSidebarChatListInput,
 } from "../../../utils/agentSidebarFilters";
+import { useHasStoredDraft } from "../../../utils/draftStorage";
 import { focusFirstVisible } from "../../../utils/focus";
 import { getOwnPinnedChats, isOwnPinnedChat } from "../../../utils/pinnedChats";
 import {
@@ -55,6 +57,7 @@ import {
 	refocusKeyboardSortableDrag,
 } from "../../../utils/sortableDrag";
 import { getTimeGroup, TIME_GROUPS } from "../../../utils/timeGroups";
+import { draftStorageKeys } from "../../AgentCreateForm";
 import { canManageChat } from "../../ChatActionsMenuItems";
 import { useMoveChatToProject } from "../../MoveToProjectMenuItems";
 import { FilterPopover } from "../filters/FilterPopover";
@@ -567,11 +570,9 @@ export const ChatsPanel: React.FC<ChatsPanelProps> = ({
 						{onCollapse && <LeftSidebarToggle isOpen onToggle={onCollapse} />}
 					</div>
 				</div>
-				<SettingsNavItem
-					icon={SquarePenIcon}
-					label="New chat"
-					active={isChatsActive}
-					to={{ pathname: "/agents", search: locationSearch }}
+				<NewChatNavItem
+					isActive={isChatsActive}
+					locationSearch={locationSearch}
 					onClick={onBeforeNewAgent}
 					disabled={isCreating}
 				/>
@@ -825,6 +826,53 @@ export const ChatsPanel: React.FC<ChatsPanelProps> = ({
 			</div>
 			<UserSidebarFooter />
 		</div>
+	);
+};
+
+type NewChatNavItemProps = {
+	readonly isActive: boolean;
+	readonly locationSearch: string;
+	readonly onClick?: () => void;
+	readonly disabled: boolean;
+};
+
+/** The New chat nav item, marked while its composer holds an unsent draft. */
+const NewChatNavItem: React.FC<NewChatNavItemProps> = ({
+	isActive,
+	locationSearch,
+	onClick,
+	disabled,
+}) => {
+	const draftKeys = draftStorageKeys(undefined);
+	// The New chat composer shows its own draft.
+	const showsUnsentDraft =
+		useHasStoredDraft([draftKeys.text, draftKeys.attachments]) && !isActive;
+
+	return (
+		<SettingsNavItem
+			icon={SquarePenIcon}
+			label="New chat"
+			ariaLabel={showsUnsentDraft ? "New chat, unsent draft" : undefined}
+			active={isActive}
+			to={{ pathname: "/agents", search: locationSearch }}
+			onClick={onClick}
+			disabled={disabled}
+			trailing={
+				showsUnsentDraft && (
+					<Tooltip>
+						<TooltipTrigger asChild>
+							<span className="inline-flex" data-testid="new-chat-unsent-draft">
+								<PencilLineIcon
+									className="size-3.5 shrink-0"
+									aria-hidden="true"
+								/>
+							</span>
+						</TooltipTrigger>
+						<TooltipContent side="right">Unsent draft</TooltipContent>
+					</Tooltip>
+				)
+			}
+		/>
 	);
 };
 

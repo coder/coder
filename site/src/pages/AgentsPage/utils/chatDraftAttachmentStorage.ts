@@ -1,4 +1,5 @@
 import { decodeDataURL } from "./dataUrls";
+import { removeDraftItem, setDraftItem } from "./draftStorage";
 
 type ChatDraftAttachmentRecord = {
 	clientId: string;
@@ -60,7 +61,7 @@ const safeSetItem = (
 	value: string,
 ): ChatDraftAttachmentPersistResult => {
 	try {
-		localStorage.setItem(key, value);
+		setDraftItem(key, value);
 		return { ok: true };
 	} catch (error) {
 		return { ok: false, reason: isQuotaError(error) ? "quota" : "unavailable" };
@@ -69,7 +70,7 @@ const safeSetItem = (
 
 const safeRemoveItem = (key: string) => {
 	try {
-		localStorage.removeItem(key);
+		removeDraftItem(key);
 	} catch {
 		// Ignore storage cleanup failures. The in-memory draft remains usable.
 	}
@@ -182,7 +183,8 @@ const writeRecords = (
 	return safeSetItem(key, JSON.stringify(deduped));
 };
 
-const pruneExpiredChatDraftAttachmentStorageKeys = () => {
+/** Removes expired attachment draft records from every chat. */
+export const pruneExpiredChatDraftAttachmentStorageKeys = () => {
 	const now = Date.now();
 	try {
 		for (let index = localStorage.length - 1; index >= 0; index--) {
@@ -216,7 +218,7 @@ const pruneExpiredChatDraftAttachmentStorageKeys = () => {
 			}
 		}
 	} catch {
-		// Ignore storage sweep failures. The active chat restore still runs below.
+		// Ignore storage sweep failures.
 	}
 };
 

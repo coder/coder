@@ -7,6 +7,7 @@ import {
 	isRasterImageMediaType,
 	renameChatFileForUpload,
 } from "../utils/chatAttachments";
+import { removeDraftItem, setDraftItem } from "../utils/draftStorage";
 import {
 	formatAgentAttachmentTooLargeError,
 	formatAgentAttachmentUploadError,
@@ -71,9 +72,9 @@ function restorePersistedAttachments(
 
 		if (matched.length !== persisted.length) {
 			if (matched.length > 0) {
-				localStorage.setItem(storageKey, JSON.stringify(matched));
+				setDraftItem(storageKey, JSON.stringify(matched));
 			} else {
-				localStorage.removeItem(storageKey);
+				removeDraftItem(storageKey);
 			}
 		}
 
@@ -125,7 +126,7 @@ function addPersistedAttachment(
 		lastModified: file.lastModified,
 		organizationId,
 	});
-	localStorage.setItem(storageKey, JSON.stringify(persisted));
+	setDraftItem(storageKey, JSON.stringify(persisted));
 }
 
 function removePersistedAttachment(storageKey: string, fileId: string) {
@@ -137,17 +138,13 @@ function removePersistedAttachment(storageKey: string, fileId: string) {
 		const persisted: PersistedAttachment[] = JSON.parse(stored);
 		const filtered = persisted.filter((p) => p.fileId !== fileId);
 		if (filtered.length > 0) {
-			localStorage.setItem(storageKey, JSON.stringify(filtered));
+			setDraftItem(storageKey, JSON.stringify(filtered));
 		} else {
-			localStorage.removeItem(storageKey);
+			removeDraftItem(storageKey);
 		}
 	} catch {
-		localStorage.removeItem(storageKey);
+		removeDraftItem(storageKey);
 	}
-}
-
-function clearPersistedAttachments(storageKey: string) {
-	localStorage.removeItem(storageKey);
 }
 
 type UseFileAttachmentsReturn = {
@@ -540,7 +537,7 @@ export function useFileAttachments(
 		setUploadStates(new Map());
 		setAttachments([]);
 		if (persist) {
-			clearPersistedAttachments(storageKey);
+			removeDraftItem(storageKey);
 		}
 	};
 

@@ -3,6 +3,7 @@ import {
 	ChevronDownIcon,
 	ChevronRightIcon,
 	EllipsisVerticalIcon,
+	PencilLineIcon,
 	UsersIcon,
 } from "lucide-react";
 import { useEffect, useState } from "react";
@@ -25,6 +26,12 @@ import { Button } from "#/components/Button/Button";
 import { preventRowContextMenuProps } from "#/components/ContextMenu/ContextMenu";
 import { Spinner } from "#/components/Spinner/Spinner";
 import { toast } from "#/components/Toaster/toast";
+import { workspaceUploadDraftStorageKey } from "../../../hooks/useWorkspaceFileUploads";
+import { chatDraftAttachmentStorageKey } from "../../../utils/chatDraftAttachmentStorage";
+import {
+	draftInputStorageKey,
+	useHasStoredDraft,
+} from "../../../utils/draftStorage";
 import { clearPersistedRightPanelState } from "../../../utils/rightPanelTabStorage";
 import { clearPersistedSidebarTabId } from "../../../utils/sidebarTabStorage";
 import {
@@ -144,6 +151,16 @@ export const ChatTreeNode: React.FC<ChatTreeNodeProps> = ({
 	}, [isStaleTurnSummary]);
 	const displayedTurnSummary = isStaleTurnSummary ? undefined : lastTurnSummary;
 	const isSharedChat = chat.shared;
+	const showsUnreadDot = chat.has_unread && !isActiveChat;
+	// The open chat shows its draft in the composer.
+	const showsUnsentDraft =
+		useHasStoredDraft([
+			draftInputStorageKey(chatID),
+			chatDraftAttachmentStorageKey(chat.organization_id, chatID),
+			...(chat.workspace_id
+				? [workspaceUploadDraftStorageKey(chatID, chat.workspace_id)]
+				: []),
+		]) && !isActiveChat;
 	const pinnedChatProjectLabel =
 		chat.pin_order > 0 && chat.project_id && canManageChat(chat, currentUserId)
 			? projectLabelById.get(chat.project_id)
@@ -352,8 +369,9 @@ export const ChatTreeNode: React.FC<ChatTreeNodeProps> = ({
 									>
 										{chat.title}
 									</span>
-									{chat.has_unread && !isActiveChat && (
-										<span className="sr-only">(unread)</span>
+									{showsUnreadDot && <span className="sr-only">(unread)</span>}
+									{showsUnsentDraft && (
+										<span className="sr-only">(unsent draft)</span>
 									)}
 								</div>
 								<div className="flex min-w-0 items-center gap-1.5">
@@ -380,39 +398,14 @@ export const ChatTreeNode: React.FC<ChatTreeNodeProps> = ({
 							isOpenFromLinkFocus={projectNoteLink.isNoteOpenFromFocus}
 						/>
 					)}
-					<div className="relative my-1 flex w-7 shrink-0 flex-col items-end self-stretch">
-						<div className="flex h-6 w-7 shrink-0 items-center justify-end">
-							{isArchivingThisChat ? (
-								<Spinner
-									className="h-3.5 w-3.5 text-content-secondary"
-									loading
-								/>
-							) : (
-								chat.has_unread &&
-								!isActiveChat && (
-									<span
-										className={cn(
-											"flex w-3.5 shrink-0 justify-center",
-											// The unread dot swaps out for the actions trigger on
-											// hover, keyboard focus, or while a menu is open.
-											"[@media(hover:hover)]:group-hover:hidden group-has-focus-visible:hidden group-data-[state=open]:hidden group-has-data-[state=open]:hidden",
-										)}
-									>
-										<span
-											className="size-2 rounded-full bg-content-link"
-											data-testid={`unread-indicator-${chat.id}`}
-											aria-hidden="true"
-										/>
-									</span>
-								)
-							)}
-						</div>
-						{isSharedChat && (
-							<UsersIcon
-								className="mt-auto size-3.5 text-content-secondary"
-								aria-label="Shared chat"
-							/>
-						)}
+					<div className="relative my-1 flex shrink-0 flex-col items-end self-stretch">
+						<ChatRowIndicators
+							chatId={chat.id}
+							isArchiving={isArchivingThisChat}
+							isShared={isSharedChat}
+							showsUnreadDot={showsUnreadDot}
+							showsUnsentDraft={showsUnsentDraft}
+						/>
 						{!isArchivingThisChat && (
 							<ChatActionsMenu
 								{...sharedMenuItemProps}
@@ -422,7 +415,7 @@ export const ChatTreeNode: React.FC<ChatTreeNodeProps> = ({
 									size="icon"
 									variant="subtle"
 									className={cn(
-										"absolute inset-0 flex h-6 w-7 min-w-0 justify-end rounded-none px-0 opacity-0 text-content-secondary hover:text-content-primary [@media(hover:hover)]:group-hover:opacity-100 group-has-focus-visible:opacity-100 data-[state=open]:opacity-100 group-data-[state=open]:opacity-100",
+										"absolute inset-0 flex h-6 w-full min-w-0 justify-end rounded-none px-0 opacity-0 text-content-secondary hover:text-content-primary [@media(hover:hover)]:group-hover:opacity-100 group-has-focus-visible:opacity-100 data-[state=open]:opacity-100 group-data-[state=open]:opacity-100",
 										// Matches the unread dot's 14px slot so both share a center.
 										"[&>svg]:size-3.5! [&>svg]:p-0",
 										isActiveChat && "opacity-100",
@@ -454,5 +447,72 @@ export const ChatTreeNode: React.FC<ChatTreeNodeProps> = ({
 				</div>
 			)}
 		</div>
+	);
+};
+
+type ChatRowIndicatorsProps = {
+	readonly chatId: string;
+	readonly isArchiving: boolean;
+	readonly isShared: boolean;
+	readonly showsUnreadDot: boolean;
+	readonly showsUnsentDraft: boolean;
+};
+
+/** A draft pencil moves to the second line when the unread dot holds the top slot. */
+const ChatRowIndicators: React.FC<ChatRowIndicatorsProps> = ({
+	chatId,
+	isArchiving,
+	isShared,
+	showsUnreadDot,
+	showsUnsentDraft,
+}) => {
+	const draftIcon = (
+		<PencilLineIcon
+			className="size-3.5 text-content-secondary"
+			aria-hidden="true"
+		/>
+	);
+	const showsDraftBelowDot = showsUnreadDot && showsUnsentDraft;
+
+	return (
+		<>
+			<div className="flex h-6 w-7 shrink-0 items-center justify-end">
+				{isArchiving ? (
+					<Spinner className="h-3.5 w-3.5 text-content-secondary" loading />
+				) : (
+					(showsUnreadDot || showsUnsentDraft) && (
+						<span
+							className={cn(
+								"flex w-3.5 shrink-0 justify-center",
+								// The unread dot or draft pencil swaps out for the actions
+								// trigger on hover, keyboard focus, or while a menu is open.
+								"[@media(hover:hover)]:group-hover:hidden group-has-focus-visible:hidden group-data-[state=open]:hidden group-has-data-[state=open]:hidden",
+							)}
+						>
+							{showsUnreadDot ? (
+								<span
+									className="size-2 rounded-full bg-content-link"
+									data-testid={`unread-indicator-${chatId}`}
+									aria-hidden="true"
+								/>
+							) : (
+								draftIcon
+							)}
+						</span>
+					)
+				)}
+			</div>
+			{(isShared || showsDraftBelowDot) && (
+				<div className="mt-auto flex items-center gap-1">
+					{showsDraftBelowDot && draftIcon}
+					{isShared && (
+						<UsersIcon
+							className="size-3.5 text-content-secondary"
+							aria-label="Shared chat"
+						/>
+					)}
+				</div>
+			)}
+		</>
 	);
 };

@@ -80,6 +80,7 @@ import {
 import { shouldNavigateAfterArchive } from "./utils/agentWorkspaceUtils";
 import { maybePlayChime } from "./utils/chime";
 import { readDeepLinkState } from "./utils/deepLinkState";
+import { removeDraftItem } from "./utils/draftStorage";
 import { useOpenNotificationChat } from "./utils/notificationWindow";
 
 export type AgentsPageOutletContext = {
@@ -359,7 +360,7 @@ const AgentsPageLayout: React.FC = () => {
 			isPlainComposerRoute &&
 			readDeepLinkState(location.state).prompt === undefined
 		) {
-			localStorage.removeItem(emptyInputStorageKey);
+			removeDraftItem(emptyInputStorageKey);
 		}
 		navigate({ pathname: "/agents", search: location.search });
 	};
