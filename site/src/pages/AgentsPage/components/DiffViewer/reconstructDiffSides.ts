@@ -6,14 +6,14 @@ import {
 
 /**
  * Rebuilds both sides of a partial diff from the new file's contents. Returns
- * undefined when the contents do not match the lines shown in the diff.
+ * undefined when the contents do not fit the diff.
  */
 export const reconstructDiffSides = (
 	fileDiff: FileDiffMetadata,
 	newContents: string,
 ): FileDiffLoadedFiles | undefined => {
 	const newLines = newContents ? splitWithNewlines(newContents) : [];
-	let oldContents = "";
+	const oldChunks: string[] = [];
 	let cursor = 0;
 
 	for (const hunk of fileDiff.hunks) {
@@ -31,27 +31,32 @@ export const reconstructDiffSides = (
 			return undefined;
 		}
 
-		oldContents += newLines.slice(cursor, start).join("");
-		oldContents += fileDiff.deletionLines
-			.slice(
-				hunk.deletionLineIndex,
-				hunk.deletionLineIndex + hunk.deletionCount,
-			)
-			.join("");
+		oldChunks.push(
+			newLines.slice(cursor, start).join(""),
+			fileDiff.deletionLines
+				.slice(
+					hunk.deletionLineIndex,
+					hunk.deletionLineIndex + hunk.deletionCount,
+				)
+				.join(""),
+		);
 		cursor = end;
 	}
+	oldChunks.push(newLines.slice(cursor).join(""));
 
-	// Only the last line of a file can lack a newline, so no line can follow it.
-	const endsMidLine = oldContents !== "" && !oldContents.endsWith("\n");
-	if (endsMidLine && cursor < newLines.length) {
+	// Only the last line of a file can lack a newline.
+	const joinsLines = oldChunks
+		.filter(Boolean)
+		.slice(0, -1)
+		.some((chunk) => !chunk.endsWith("\n"));
+	if (joinsLines) {
 		return undefined;
 	}
-	oldContents += newLines.slice(cursor).join("");
 
 	return {
 		oldFile: {
 			name: fileDiff.prevName ?? fileDiff.name,
-			contents: oldContents,
+			contents: oldChunks.join(""),
 		},
 		newFile: { name: fileDiff.name, contents: newContents },
 	};

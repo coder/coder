@@ -29,7 +29,7 @@ export function dedupeFilesByName(
 
 /**
  * Parses a unified or git diff string into per-file metadata; empty input
- * yields []. Each file is keyed by a hash of its own render inputs so
+ * yields []. By default, each file is keyed by a hash of its own render inputs so
  * unchanged files keep their highlight cache hits.
  *
  * Disable `cacheHighlighting` for expandable diffs: the key cannot cover the
