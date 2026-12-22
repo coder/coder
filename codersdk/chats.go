@@ -2163,7 +2163,7 @@ type ChatDiffExternalAuth struct {
 }
 
 // ChatDiffFileMaxSize is the largest file size, in bytes, returned by
-// GetChatDiffFile and GetChatDiffLocalFile. Larger files return HTTP 413.
+// GetChatDiffLocalFile. Larger files return HTTP 413.
 const ChatDiffFileMaxSize int64 = 1 << 20
 
 // ChatDiffFileContents contains the text used to expand a chat diff.
@@ -3550,12 +3550,12 @@ func (c *Client) GetChatDiffContents(
 	return requestJSON[ChatDiffContents](ctx, c, http.MethodGet, fmt.Sprintf("/api/v2/chats/%s/diff", chatID), http.StatusOK, nil, opts...)
 }
 
-// GetChatDiffFile returns a file at the latest commit of the pull request or
-// branch that the chat tracks. It uses the caller's git provider account. path
-// is relative to the repository root. Without options, it reads from the
+// GetChatDiffFile returns the text of a file version in the repository of the
+// ref that the chat tracks. It uses the caller's git provider account. blobID
+// is the git blob ID from a diff's index line. Without options, it uses the
 // primary ref. Pass WithChatDiffStatusRef to select another ref.
-func (c *Client) GetChatDiffFile(ctx context.Context, chatID uuid.UUID, path string, opts ...RequestOption) (ChatDiffFileContents, error) {
-	opts = append(opts, WithQueryParam("path", path))
+func (c *Client) GetChatDiffFile(ctx context.Context, chatID uuid.UUID, blobID string, opts ...RequestOption) (ChatDiffFileContents, error) {
+	opts = append(opts, WithQueryParam("blob_id", blobID))
 	return requestJSON[ChatDiffFileContents](ctx, c, http.MethodGet, fmt.Sprintf("/api/v2/chats/%s/diff/file", chatID), http.StatusOK, nil, opts...)
 }
 

@@ -2771,23 +2771,23 @@ To perform this operation, you must be authenticated. [Learn more](authenticatio
 
 ```sh
 # Example request using curl
-curl -X GET http://coder-server:8080/api/v2/chats/{chat}/diff/file?path=string \
+curl -X GET http://coder-server:8080/api/v2/chats/{chat}/diff/file?blob_id=string \
   -H 'Accept: application/json' \
   -H 'Coder-Session-Token: API_KEY'
 ```
 
 `GET /api/v2/chats/{chat}/diff/file`
 
-Returns a file at the latest commit of the pull request or branch a chat is tracking. Reads it with the caller's git provider account, not the chat owner's. Supports GitHub only.
+Returns the text of a file version in the repository of the pull request or branch a chat is tracking. Reads it with the caller's git provider account, not the chat owner's. Supports GitHub only.
 
 ### Parameters
 
-| Name     | In    | Type         | Required | Description                                                                                               |
-|----------|-------|--------------|----------|-----------------------------------------------------------------------------------------------------------|
-| `chat`   | path  | string(uuid) | true     | Chat ID                                                                                                   |
-| `origin` | query | string       | false    | Git remote origin of the tracked ref. Set it together with `branch`, or omit both to use the primary ref. |
-| `branch` | query | string       | false    | Git branch of the tracked ref. Set it together with `origin`, or omit both to use the primary ref.        |
-| `path`   | query | string       | true     | File path relative to the repository root                                                                 |
+| Name      | In    | Type         | Required | Description                                                                                               |
+|-----------|-------|--------------|----------|-----------------------------------------------------------------------------------------------------------|
+| `chat`    | path  | string(uuid) | true     | Chat ID                                                                                                   |
+| `origin`  | query | string       | false    | Git remote origin of the tracked ref. Set it together with `branch`, or omit both to use the primary ref. |
+| `branch`  | query | string       | false    | Git branch of the tracked ref. Set it together with `origin`, or omit both to use the primary ref.        |
+| `blob_id` | query | string       | true     | Git blob ID of the file version, which can be abbreviated. Diffs contain it in their index lines.         |
 
 ### Example responses
 
@@ -2801,17 +2801,17 @@ Returns a file at the latest commit of the pull request or branch a chat is trac
 
 ### Responses
 
-| Status | Meaning                                                                    | Description                                                             | Schema                                                                   |
-|--------|----------------------------------------------------------------------------|-------------------------------------------------------------------------|--------------------------------------------------------------------------|
-| 200    | [OK](https://tools.ietf.org/html/rfc7231#section-6.3.1)                    | OK                                                                      | [codersdk.ChatDiffFileContents](schemas.md#codersdkchatdifffilecontents) |
-| 400    | [Bad Request](https://tools.ietf.org/html/rfc7231#section-6.5.1)           | Bad Request                                                             | [codersdk.Response](schemas.md#codersdkresponse)                         |
-| 403    | [Forbidden](https://tools.ietf.org/html/rfc7231#section-6.5.3)             | The caller has not linked the git provider, or it denied access         | [codersdk.Response](schemas.md#codersdkresponse)                         |
-| 404    | [Not Found](https://tools.ietf.org/html/rfc7231#section-6.5.4)             | Not Found                                                               | [codersdk.Response](schemas.md#codersdkresponse)                         |
-| 413    | [Payload Too Large](https://tools.ietf.org/html/rfc7231#section-6.5.11)    | Request Entity Too Large                                                | [codersdk.Response](schemas.md#codersdkresponse)                         |
-| 422    | [Unprocessable Entity](https://tools.ietf.org/html/rfc2518#section-10.3)   | File contents are not valid UTF-8, or the git provider is not supported | [codersdk.Response](schemas.md#codersdkresponse)                         |
-| 429    | [Too Many Requests](https://tools.ietf.org/html/rfc6585#section-4)         | The git provider rate limited the caller                                | [codersdk.Response](schemas.md#codersdkresponse)                         |
-| 500    | [Internal Server Error](https://tools.ietf.org/html/rfc7231#section-6.6.1) | Internal Server Error                                                   | [codersdk.Response](schemas.md#codersdkresponse)                         |
-| 502    | [Bad Gateway](https://tools.ietf.org/html/rfc7231#section-6.6.3)           | Bad Gateway                                                             | [codersdk.Response](schemas.md#codersdkresponse)                         |
+| Status | Meaning                                                                    | Description                                                     | Schema                                                                   |
+|--------|----------------------------------------------------------------------------|-----------------------------------------------------------------|--------------------------------------------------------------------------|
+| 200    | [OK](https://tools.ietf.org/html/rfc7231#section-6.3.1)                    | OK                                                              | [codersdk.ChatDiffFileContents](schemas.md#codersdkchatdifffilecontents) |
+| 400    | [Bad Request](https://tools.ietf.org/html/rfc7231#section-6.5.1)           | Bad Request                                                     | [codersdk.Response](schemas.md#codersdkresponse)                         |
+| 403    | [Forbidden](https://tools.ietf.org/html/rfc7231#section-6.5.3)             | The caller has not linked the git provider, or it denied access | [codersdk.Response](schemas.md#codersdkresponse)                         |
+| 404    | [Not Found](https://tools.ietf.org/html/rfc7231#section-6.5.4)             | Not Found                                                       | [codersdk.Response](schemas.md#codersdkresponse)                         |
+| 413    | [Payload Too Large](https://tools.ietf.org/html/rfc7231#section-6.5.11)    | Request Entity Too Large                                        | [codersdk.Response](schemas.md#codersdkresponse)                         |
+| 422    | [Unprocessable Entity](https://tools.ietf.org/html/rfc2518#section-10.3)   | The git provider is not supported                               | [codersdk.Response](schemas.md#codersdkresponse)                         |
+| 429    | [Too Many Requests](https://tools.ietf.org/html/rfc6585#section-4)         | The git provider rate limited the caller                        | [codersdk.Response](schemas.md#codersdkresponse)                         |
+| 500    | [Internal Server Error](https://tools.ietf.org/html/rfc7231#section-6.6.1) | Internal Server Error                                           | [codersdk.Response](schemas.md#codersdkresponse)                         |
+| 502    | [Bad Gateway](https://tools.ietf.org/html/rfc7231#section-6.6.3)           | Bad Gateway                                                     | [codersdk.Response](schemas.md#codersdkresponse)                         |
 
 To perform this operation, you must be authenticated. [Learn more](authentication.md).
 
