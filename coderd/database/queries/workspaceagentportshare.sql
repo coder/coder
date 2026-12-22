@@ -16,13 +16,15 @@ FROM
 WHERE
 	workspace_id = $1;
 
--- name: DeleteWorkspaceAgentPortShare :exec
+-- name: DeleteWorkspaceAgentPortShare :one
+-- Returns sql.ErrNoRows when no share matches.
 DELETE FROM
 	workspace_agent_port_share
 WHERE
 	workspace_id = $1
 	AND agent_name = $2
-	AND port = $3;
+	AND port = $3
+RETURNING *;
 
 -- name: UpsertWorkspaceAgentPortShare :one
 INSERT INTO

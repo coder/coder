@@ -2,7 +2,7 @@ import { cn } from "cn";
 import { CheckIcon } from "lucide-react";
 import { Slot } from "radix-ui";
 import type React from "react";
-import { createContext, useContext, useRef, useState } from "react";
+import { createContext, useContext, useId, useRef, useState } from "react";
 import { ChevronDownIcon } from "#/components/AnimatedIcons/ChevronDown";
 import { Button } from "#/components/Button/Button";
 import {
@@ -28,6 +28,8 @@ type ComboboxContextProps = {
 	setOpen: (open: boolean) => void;
 	value: string | undefined;
 	onValueChange: ((value: string | undefined) => void) | undefined;
+	trigger: HTMLButtonElement | null;
+	setTrigger: (trigger: HTMLButtonElement | null) => void;
 };
 
 const ComboboxContext = createContext<ComboboxContextProps | null>(null);
@@ -54,13 +56,16 @@ export const Combobox = ({
 	...props
 }: ComboboxProps) => {
 	const [internalOpen, setInternalOpen] = useState(false);
+	const [trigger, setTrigger] = useState<HTMLButtonElement | null>(null);
 
 	// Use controlled state if provided, otherwise use internal state
 	const open = controlledOpen ?? internalOpen;
 	const setOpen = controlledOnOpenChange ?? setInternalOpen;
 
 	return (
-		<ComboboxContext.Provider value={{ open, setOpen, value, onValueChange }}>
+		<ComboboxContext.Provider
+			value={{ open, setOpen, value, onValueChange, trigger, setTrigger }}
+		>
 			<Popover open={open} onOpenChange={setOpen} {...props}>
 				{children}
 			</Popover>
@@ -68,7 +73,18 @@ export const Combobox = ({
 	);
 };
 
-export const ComboboxTrigger = PopoverTrigger;
+/**
+ * Opens the combobox. Its rendered id names the dropdown dialog, so an
+ * `asChild` trigger may keep its own id for a `<label htmlFor>`.
+ */
+export const ComboboxTrigger: React.FC<
+	Omit<React.ComponentProps<typeof PopoverTrigger>, "ref">
+> = (props) => {
+	const { setTrigger } = useCombobox();
+	const fallbackId = useId();
+
+	return <PopoverTrigger id={fallbackId} ref={setTrigger} {...props} />;
+};
 
 /** An option shown in a `ComboboxButton` trigger. */
 export type ComboboxOption = {
@@ -162,10 +178,12 @@ export const ComboboxContent = ({
 }: ComboboxContentProps) => {
 	const inputRef = useRef<HTMLInputElement>(null);
 	const listRef = useRef<HTMLDivElement>(null);
+	const { trigger } = useCombobox();
 
 	return (
 		<PopoverContent
 			ref={ref}
+			aria-labelledby={trigger?.id}
 			className={cn(
 				"flex w-auto flex-col overflow-y-hidden text-sm",
 				className,

@@ -46,6 +46,7 @@ import (
 	"github.com/coder/coder/v2/coderd/util/ptr"
 	"github.com/coder/coder/v2/coderd/workspacestats"
 	"github.com/coder/coder/v2/codersdk"
+	"github.com/coder/coder/v2/codersdk/wsrelated"
 	entaudit "github.com/coder/coder/v2/enterprise/audit"
 	"github.com/coder/coder/v2/enterprise/audit/backends"
 	"github.com/coder/coder/v2/enterprise/coderd/coderdenttest"
@@ -4882,6 +4883,144 @@ func must[T any](value T, err error) T {
 		panic(err)
 	}
 	return value
+}
+
+func TestCanonicalACLUpdates(t *testing.T) {
+	t.Parallel()
+
+	db, pb := dbtestutil.NewDB(t)
+	admin, owner := coderdenttest.New(t, &coderdenttest.Options{
+		Options: &coderdtest.Options{
+			Database:                 db,
+			Pubsub:                   pb,
+			IncludeProvisionerDaemon: true,
+		},
+		LicenseOptions: &coderdenttest.LicenseOptions{
+			Features: license.Features{codersdk.FeatureTemplateRBAC: 1},
+		},
+	})
+	orgID := owner.OrganizationID
+	direct, user := coderdtest.CreateAnotherUser(t, admin, orgID)
+	indirect, member := coderdtest.CreateAnotherUser(t, admin, orgID)
+	group := coderdtest.CreateGroup(t, admin, orgID, "team", member)
+	version := coderdtest.CreateTemplateVersion(t, admin, orgID, nil)
+	coderdtest.AwaitTemplateVersionJobCompleted(t, admin, version.ID)
+	template := coderdtest.CreateTemplate(t, admin, orgID, version.ID)
+	ws := coderdtest.CreateWorkspace(t, admin, template.ID)
+	coderdtest.AwaitWorkspaceBuildJobCompleted(t, admin, ws.LatestBuild.ID)
+
+	userID := strings.ToUpper(user.ID.String())
+	groupID := strings.ToUpper(group.ID.String())
+	checkAccess := func(t *testing.T, read func(*codersdk.Client) error, wantAccess bool) {
+		t.Helper()
+		for name, client := range map[string]*codersdk.Client{"user": direct, "group": indirect} {
+			err := read(client)
+			if wantAccess {
+				assert.NoError(t, err, name)
+				continue
+			}
+			var apiErr *codersdk.Error
+			if assert.ErrorAs(t, err, &apiErr, name) {
+				assert.Equal(t, http.StatusNotFound, apiErr.StatusCode(), name)
+			}
+		}
+	}
+
+	t.Run("Workspace", func(t *testing.T) {
+		t.Parallel()
+
+		ctx := testutil.Context(t, testutil.WaitLong)
+		read := func(client *codersdk.Client) error {
+			// Check workspace access independently of the template ACL.
+			_, err := client.Workspace(ctx, ws.ID, codersdk.WorkspaceOptions{IncludeRelated: &wsrelated.Config{}})
+			return err
+		}
+		update := func(role codersdk.WorkspaceRole) {
+			t.Helper()
+			require.NoError(t, admin.UpdateWorkspaceACL(ctx, ws.ID, codersdk.UpdateWorkspaceACL{
+				UserRoles:  map[string]codersdk.WorkspaceRole{userID: role},
+				GroupRoles: map[string]codersdk.WorkspaceRole{groupID: role},
+			}))
+		}
+		update(codersdk.WorkspaceRoleUse)
+		checkAccess(t, read, true)
+
+		// Simulate older entries alongside the canonical grants.
+		stored, err := db.GetWorkspaceByID(ctx, ws.ID)
+		require.NoError(t, err)
+		stored.UserACL[userID] = stored.UserACL[user.ID.String()]
+		stored.GroupACL["{"+groupID+"}"] = stored.GroupACL[group.ID.String()]
+		require.NoError(t, db.UpdateWorkspaceACLByID(ctx, database.UpdateWorkspaceACLByIDParams{
+			ID: ws.ID, UserACL: stored.UserACL, GroupACL: stored.GroupACL,
+		}))
+		update(codersdk.WorkspaceRoleDeleted)
+		checkAccess(t, read, false)
+		stored, err = db.GetWorkspaceByID(ctx, ws.ID)
+		require.NoError(t, err)
+		assert.Empty(t, stored.UserACL)
+		assert.Empty(t, stored.GroupACL)
+
+		err = admin.UpdateWorkspaceACL(ctx, ws.ID, codersdk.UpdateWorkspaceACL{
+			UserRoles:  map[string]codersdk.WorkspaceRole{userID: codersdk.WorkspaceRoleUse, user.ID.URN(): codersdk.WorkspaceRoleDeleted},
+			GroupRoles: map[string]codersdk.WorkspaceRole{groupID: codersdk.WorkspaceRoleUse, group.ID.URN(): codersdk.WorkspaceRoleDeleted},
+		})
+		var apiErr *codersdk.Error
+		require.ErrorAs(t, err, &apiErr)
+		require.Equal(t, http.StatusBadRequest, apiErr.StatusCode())
+		require.ElementsMatch(t, []codersdk.ValidationError{
+			{Field: "user_roles", Detail: "duplicate entries for ID " + user.ID.String()},
+			{Field: "group_roles", Detail: "duplicate entries for ID " + group.ID.String()},
+		}, apiErr.Validations)
+	})
+
+	t.Run("Template", func(t *testing.T) {
+		t.Parallel()
+
+		ctx := testutil.Context(t, testutil.WaitLong)
+		// Remove the default grant to everyone in the organization.
+		require.NoError(t, admin.UpdateTemplateACL(ctx, template.ID, codersdk.UpdateTemplateACL{
+			GroupPerms: map[string]codersdk.TemplateRole{orgID.String(): codersdk.TemplateRoleDeleted},
+		}))
+		read := func(client *codersdk.Client) error {
+			_, err := client.Template(ctx, template.ID)
+			return err
+		}
+		update := func(role codersdk.TemplateRole) {
+			t.Helper()
+			require.NoError(t, admin.UpdateTemplateACL(ctx, template.ID, codersdk.UpdateTemplateACL{
+				UserPerms:  map[string]codersdk.TemplateRole{userID: role},
+				GroupPerms: map[string]codersdk.TemplateRole{groupID: role},
+			}))
+		}
+		update(codersdk.TemplateRoleUse)
+		checkAccess(t, read, true)
+
+		stored, err := db.GetTemplateByID(ctx, template.ID)
+		require.NoError(t, err)
+		stored.UserACL[userID] = stored.UserACL[user.ID.String()]
+		stored.GroupACL[group.ID.URN()] = stored.GroupACL[group.ID.String()]
+		require.NoError(t, db.UpdateTemplateACLByID(ctx, database.UpdateTemplateACLByIDParams{
+			ID: template.ID, UserACL: stored.UserACL, GroupACL: stored.GroupACL,
+		}))
+		update(codersdk.TemplateRoleDeleted)
+		checkAccess(t, read, false)
+		stored, err = db.GetTemplateByID(ctx, template.ID)
+		require.NoError(t, err)
+		assert.Empty(t, stored.UserACL)
+		assert.Empty(t, stored.GroupACL)
+
+		err = admin.UpdateTemplateACL(ctx, template.ID, codersdk.UpdateTemplateACL{
+			UserPerms:  map[string]codersdk.TemplateRole{userID: codersdk.TemplateRoleUse, user.ID.URN(): codersdk.TemplateRoleDeleted},
+			GroupPerms: map[string]codersdk.TemplateRole{groupID: codersdk.TemplateRoleUse, group.ID.URN(): codersdk.TemplateRoleDeleted},
+		})
+		var apiErr *codersdk.Error
+		require.ErrorAs(t, err, &apiErr)
+		require.Equal(t, http.StatusBadRequest, apiErr.StatusCode())
+		require.ElementsMatch(t, []codersdk.ValidationError{
+			{Field: "user_perms", Detail: "duplicate entries for ID " + user.ID.String()},
+			{Field: "group_perms", Detail: "duplicate entries for ID " + group.ID.String()},
+		}, apiErr.Validations)
+	})
 }
 
 func TestUpdateWorkspaceACL(t *testing.T) {

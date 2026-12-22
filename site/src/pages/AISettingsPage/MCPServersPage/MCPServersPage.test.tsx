@@ -226,22 +226,22 @@ describe("MCPServersPage", () => {
 		const search = screen.getByRole("searchbox", { name: "Search servers" });
 		await user.type(search, "github");
 		await user.tab();
-		expect(screen.getByRole("button", { name: /GitHub/ })).toHaveFocus();
+		expect(screen.getByRole("link", { name: /GitHub/ })).toHaveFocus();
 
 		await user.type(search, "-no-match");
 		await user.tab();
 		expect(document.activeElement).not.toBe(
-			screen.queryByRole("button", { name: /Coder/ }),
+			screen.queryByRole("link", { name: /Coder/ }),
 		);
 		expect(document.activeElement).not.toBe(
-			screen.queryByRole("button", { name: /GitHub/ }),
+			screen.queryByRole("link", { name: /GitHub/ }),
 		);
 
 		await user.clear(search);
 		await user.tab();
-		expect(screen.getByRole("button", { name: /Coder/ })).toHaveFocus();
+		expect(screen.getByRole("link", { name: /Coder/ })).toHaveFocus();
 		await user.tab();
-		expect(screen.getByRole("button", { name: /GitHub/ })).toHaveFocus();
+		expect(screen.getByRole("link", { name: /GitHub/ })).toHaveFocus();
 	});
 
 	it("switches organizations and refetches servers for the newly selected organization", async () => {
