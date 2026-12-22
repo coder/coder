@@ -272,18 +272,18 @@ export const MockBuildInfo: TypesGen.BuildInfoResponse = {
 export const MockSupportLinks: TypesGen.LinkConfig[] = [
 	{
 		name: "First link",
-		target: "http://first-link",
+		target: "https://first-link.example.com",
 		icon: "chat",
 	},
 	{
 		name: "Second link",
-		target: "http://second-link",
+		target: "https://second-link.example.com",
 		icon: "docs",
 	},
 	{
 		name: "Third link",
 		target:
-			"https://github.com/coder/coder/issues/new?labels=needs+grooming&body={CODER_BUILD_INFO}",
+			"https://example.com/issues/new?labels=needs+grooming&body={CODER_BUILD_INFO}",
 		icon: "",
 	},
 	{
