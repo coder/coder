@@ -119,7 +119,7 @@ func (s *bridgeTestServer) makeRequest(t *testing.T, method string, path string,
 			}
 		}
 	}
-	return http.DefaultClient.Do(req)
+	return s.Client().Do(req)
 }
 
 type bridgeOption func(*bridgeConfig)
