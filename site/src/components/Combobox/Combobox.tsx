@@ -141,9 +141,9 @@ export const ComboboxButton = ({
 };
 
 const ComboboxFocusContext = createContext<{
-	inputRef: React.RefObject<HTMLInputElement | null>;
-	listRef: React.RefObject<HTMLDivElement | null>;
-} | null>(null);
+	inputRef?: React.RefObject<HTMLInputElement | null>;
+	listRef?: React.RefObject<HTMLDivElement | null>;
+}>({});
 
 type ComboboxContentProps = React.ComponentProps<typeof PopoverContent> & {
 	shouldFilter?: boolean;
@@ -197,9 +197,9 @@ export const ComboboxContent = ({
 export const ComboboxInput: React.FC<
 	React.ComponentProps<typeof CommandInput>
 > = (props) => {
-	const focus = useContext(ComboboxFocusContext);
+	const { inputRef } = useContext(ComboboxFocusContext);
 	return (
-		<Slot.Root ref={focus?.inputRef}>
+		<Slot.Root ref={inputRef}>
 			<CommandInput {...props} />
 		</Slot.Root>
 	);
@@ -208,9 +208,9 @@ export const ComboboxInput: React.FC<
 export const ComboboxList: React.FC<
 	React.ComponentProps<typeof CommandList>
 > = ({ className, ...props }) => {
-	const focus = useContext(ComboboxFocusContext);
+	const { listRef } = useContext(ComboboxFocusContext);
 	return (
-		<Slot.Root ref={focus?.listRef}>
+		<Slot.Root ref={listRef}>
 			<CommandList
 				className={cn(
 					"max-h-none min-h-0 flex-1 p-2 outline-hidden",
