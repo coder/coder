@@ -1,5 +1,36 @@
+import { debugWorkspaceBuildSearchParam } from "#/modules/workspaces/workspaceBuildDebugLink";
+import { readDeepLinkState } from "./deepLinkState";
+
 const safeChatIdPattern = /^[A-Za-z0-9._~-]+$/;
 const recoverableChatIdPrefixPattern = /^([A-Za-z0-9._~-]+)[?\s]/;
+
+/** Search parameter that opens the plain composer on mobile. */
+export const newChatSearchParam = "new";
+/** Query key that pre-fills a new chat's first message. */
+export const promptSearchParam = "prompt";
+
+/** Adds the plain new-chat screen flag while preserving existing search state. */
+export const buildNewChatSearch = (search: string): string => {
+	const searchParams = new URLSearchParams(search);
+	searchParams.set(newChatSearchParam, "1");
+	return `?${searchParams.toString()}`;
+};
+
+/** Whether this Agents index location should present its new-chat composer. */
+export const hasNewChatComposerIntent = (
+	search: string,
+	state: unknown,
+): boolean => {
+	const searchParams = new URLSearchParams(search);
+	const deepLinkState = readDeepLinkState(state);
+	return (
+		searchParams.get(newChatSearchParam) === "1" ||
+		searchParams.has(promptSearchParam) ||
+		searchParams.has(debugWorkspaceBuildSearchParam) ||
+		deepLinkState.prompt !== undefined ||
+		deepLinkState.debugWorkspaceBuildId !== undefined
+	);
+};
 
 export const buildAgentChatPath = ({
 	chatId,

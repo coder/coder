@@ -218,6 +218,7 @@ export const ChatSharingPopoverContent: React.FC<
 		useState<UserOrGroupAutocompleteValue>(null);
 	const autocompleteId = useId();
 	const autocompleteLabelId = `${autocompleteId}-label`;
+	const dialogTitleId = useId();
 
 	const aclQuery = useQuery({
 		...chatACL(chatId),
@@ -322,10 +323,13 @@ export const ChatSharingPopoverContent: React.FC<
 	return (
 		<PopoverContent
 			align="end"
+			aria-labelledby={dialogTitleId}
 			className="w-[calc(100vw-2rem)] p-3 sm:w-145 sm:p-4"
 		>
 			<div className="flex items-center justify-between gap-2 mb-4">
-				<h3 className="text-lg font-semibold m-0">Chat sharing</h3>
+				<h3 id={dialogTitleId} className="text-lg font-semibold m-0">
+					Chat sharing
+				</h3>
 				<CopyChatLinkButton chatId={chatId} />
 			</div>
 

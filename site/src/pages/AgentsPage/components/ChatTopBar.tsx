@@ -7,6 +7,7 @@ import {
 	GitPullRequestArrowIcon,
 	ListIcon,
 	Share2Icon,
+	SquarePenIcon,
 	UsersIcon,
 } from "lucide-react";
 import { useState } from "react";
@@ -44,6 +45,7 @@ import {
 } from "#/components/Tooltip/Tooltip";
 import { useAuthenticated } from "#/hooks/useAuthenticated";
 import type { AgentsPageOutletContext } from "../AgentsPageLayout";
+import { buildNewChatSearch } from "../utils/navigation";
 import { prNumber } from "../utils/pullRequest";
 import { clearPersistedRightPanelState } from "../utils/rightPanelTabStorage";
 import { clearPersistedSidebarTabId } from "../utils/sidebarTabStorage";
@@ -254,7 +256,7 @@ export const ChatTopBar: React.FC<ChatTopBarProps> = ({
 	const hasMultiplePRs = prStatuses.length > 1;
 
 	return (
-		<div className="flex shrink-0 items-center gap-2 px-4 py-1">
+		<div className="flex h-12 shrink-0 items-center gap-2 border-b px-4 py-0 sm:h-auto sm:border-b-0 sm:py-1">
 			{/* Mobile back button */}
 			{!isEmbedded && (
 				<Button
@@ -392,7 +394,20 @@ export const ChatTopBar: React.FC<ChatTopBarProps> = ({
 				)
 			)}
 			{/* Actions area */}
-			<div className="flex items-center gap-2">
+			<div className="ml-auto flex items-center gap-1 sm:gap-2">
+				{!isEmbedded && (
+					<Button asChild variant="subtle" size="icon-md" className="sm:hidden">
+						<Link
+							to={{
+								pathname: "/agents",
+								search: buildNewChatSearch(location.search),
+							}}
+							aria-label="Start a new chat"
+						>
+							<SquarePenIcon />
+						</Link>
+					</Button>
+				)}
 				{!isEmbedded && canShareChat && canManage && chat && (
 					<ChatSharingTopBarButton
 						chatId={chat.id}

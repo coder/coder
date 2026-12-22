@@ -23,7 +23,11 @@ import {
 	chatStoreKey,
 } from "#/api/queries/chats";
 import { permittedOrganizations } from "#/api/queries/organizations";
-import { preferenceSettingsKey } from "#/api/queries/users";
+import {
+	meAISpendKey,
+	meOrganizationsAISpendKey,
+	preferenceSettingsKey,
+} from "#/api/queries/users";
 import type * as TypesGen from "#/api/typesGenerated";
 import type { Chat } from "#/api/typesGenerated";
 import { debugWorkspaceBuildSearchParam } from "#/modules/workspaces/workspaceBuildDebugLink";
@@ -41,6 +45,8 @@ import {
 	MockNoPermissions,
 	MockOrganization2,
 	MockPermissions,
+	MockUserAISpendStatus,
+	MockUserOrganizationsAISpendStatus,
 	MockUserOwner,
 	MockUserPreferenceSettings,
 	MockWorkspaceQuota,
@@ -258,7 +264,14 @@ const agentsWithChatTopBarRouting = {
 const meta: Meta<typeof AgentsPageLayout> = {
 	title: "pages/AgentsPage/AgentsPageLayout",
 	component: AgentsPageLayout,
-	decorators: [withAuthProvider, withDashboardProvider, withWebSocket],
+	// The mobile header's section switcher reads the workspace proxy, which
+	// RequireAuth provides in the app.
+	decorators: [
+		withAuthProvider,
+		withDashboardProvider,
+		withWebSocket,
+		withProxyProvider(),
+	],
 	parameters: {
 		layout: "fullscreen",
 		// The layout opens a chat-watch WebSocket on mount. An empty
@@ -509,8 +522,7 @@ export const WithChatList: Story = {
 	},
 };
 
-// 320x256 matches a 1280px window at 400% zoom, where the chat list must keep
-// a usable height next to the composer.
+// The chat list fills the short mobile viewport. New opens the composer screen.
 export const ShortMobileViewport: Story = {
 	beforeEach: WithChatList.beforeEach,
 	decorators: [
@@ -523,6 +535,39 @@ export const ShortMobileViewport: Story = {
 	parameters: {
 		viewport: { defaultViewport: "mobile1" },
 		pixel: { matrix: { viewports: ["phone"] } },
+	},
+};
+
+export const ShortMobileNewChatViewport: Story = {
+	...ShortMobileViewport,
+	parameters: {
+		...ShortMobileViewport.parameters,
+		reactRouter: reactRouterParameters({
+			location: { path: "/agents", searchParams: { new: "1" } },
+			routing: [agentsRouting, aiSettingsRouting],
+		}),
+	},
+};
+
+export const ShortMobileViewportUserMenu: Story = {
+	...ShortMobileViewport,
+	parameters: {
+		...ShortMobileViewport.parameters,
+		features: ["aibridge"],
+		queries: [
+			{ key: meAISpendKey, data: MockUserAISpendStatus },
+			{
+				key: meOrganizationsAISpendKey,
+				data: MockUserOrganizationsAISpendStatus,
+			},
+		],
+	},
+	play: async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		const userMenu = await canvas.findByRole("button", { name: /^User menu/ });
+		// The header sits at the top of the scrolling page on a short screen.
+		userMenu.scrollIntoView();
+		await userEvent.click(userMenu);
 	},
 };
 
@@ -944,7 +989,6 @@ const mockAgentChatPageAPIs = () => {
 };
 
 export const ArchiveWatchEventKeepsOpenChatMounted: Story = {
-	decorators: [withProxyProvider()],
 	beforeEach: () => {
 		mockChats([watchedChat()]);
 		return mockAgentChatPageAPIs();
@@ -959,7 +1003,6 @@ export const ArchiveWatchEventKeepsOpenChatMounted: Story = {
 };
 
 export const UnarchiveWatchEventRecoversArchivedChat: Story = {
-	decorators: [withProxyProvider()],
 	beforeEach: () => {
 		mockChats([watchedChat({ archived: true })]);
 		return mockAgentChatPageAPIs();
@@ -1171,6 +1214,15 @@ export const ProjectsList: Story = {
 			{ key: chatProjectsKey, data: [MockChatProject] },
 			{ key: chatProjectSummariesKey, data: [MockChatProjectSummary] },
 		],
+	},
+};
+
+export const ShortMobileProjectsList: Story = {
+	...ProjectsList,
+	decorators: ShortMobileViewport.decorators,
+	parameters: {
+		...ProjectsList.parameters,
+		...ShortMobileViewport.parameters,
 	},
 };
 

@@ -1,6 +1,6 @@
-import { screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { API } from "#/api/api";
 import type { ChatProjectWithSummary } from "#/api/queries/chatProjects";
 import type { ChatProjectSummary } from "#/api/typesGenerated";
@@ -11,7 +11,9 @@ import {
 	MockUserOwner,
 } from "#/testHelpers/entities";
 import { renderWithAuth } from "#/testHelpers/renderHelpers";
+import { mobileViewportMediaQuery } from "#/utils/mobile";
 import ProjectsPage from "./ProjectsPage";
+import { ProjectsPageView } from "./ProjectsPageView";
 
 vi.mock("../components/AgentPageHeader", () => ({
 	AgentPageHeader: () => null,
@@ -43,6 +45,49 @@ const cardNames = () =>
 	screen.getAllByRole("link").map((link) => link.textContent);
 
 describe("ProjectsPage", () => {
+	it("calls the create handler from the mobile New project button", async () => {
+		vi.stubGlobal(
+			"matchMedia",
+			(query: string) =>
+				({
+					matches: query === mobileViewportMediaQuery,
+					media: query,
+					onchange: null,
+					addListener: () => {},
+					removeListener: () => {},
+					addEventListener: () => {},
+					removeEventListener: () => {},
+					dispatchEvent: () => true,
+				}) satisfies MediaQueryList,
+		);
+		onTestFinished(() => {
+			vi.unstubAllGlobals();
+		});
+
+		const onCreateProject = vi.fn();
+		const user = userEvent.setup();
+		render(
+			<ProjectsPageView
+				tab="yours"
+				onTabChange={vi.fn()}
+				projects={{ yours: [], shared: [] }}
+				error={undefined}
+				onRetry={vi.fn()}
+				projectLinkSearch=""
+				newProjectButtonRef={null}
+				onCreateProject={onCreateProject}
+				onPin={vi.fn()}
+				onUnpin={vi.fn()}
+				pendingPinIds={new Set()}
+				onEdit={vi.fn()}
+				onDelete={vi.fn()}
+			/>,
+		);
+
+		await user.click(screen.getByRole("button", { name: "New project" }));
+		expect(onCreateProject).toHaveBeenCalledTimes(1);
+	});
+
 	it("orders your projects and lists others' projects under Shared with you", async () => {
 		const user = userEvent.setup();
 		const earlier = "2026-11-01T00:00:00Z";

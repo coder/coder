@@ -1,0 +1,67 @@
+import { useQuery } from "react-query";
+import { aiSpendOrganizations } from "#/api/queries/aiBridge";
+import { useAuthenticated } from "#/hooks/useAuthenticated";
+import { useDashboard } from "#/modules/dashboard/useDashboard";
+import {
+	canAccessAnyChatModelConfig,
+	canViewDeploymentSettings,
+} from "#/modules/permissions";
+import { canViewAISpend } from "#/pages/AISettingsPage/AISpendPage/spendAccess";
+import { useCanShareOrganizationMCPServers } from "#/pages/AISettingsPage/MCPServersPage/organizationSharing";
+import { useFeatureVisibility } from "../useFeatureVisibility";
+import type { AdminSettingsPermissions } from "./AdminSettings";
+
+/**
+ * Includes feature-visibility and organization-entitlement gates, not only RBAC.
+ */
+export const useAdminSettingsPermissions = (): AdminSettingsPermissions => {
+	const { canViewOrganizationSettings, entitlements, organizations } =
+		useDashboard();
+	const { permissions } = useAuthenticated();
+	const featureVisibility = useFeatureVisibility();
+	const canAccessAnyModel = canAccessAnyChatModelConfig(permissions);
+
+	const canViewDeployment = canViewDeploymentSettings(permissions);
+	const canViewOrganizations = canViewOrganizationSettings;
+	const canViewHealth = permissions.viewDebugInfo;
+	const canViewAuditLog =
+		featureVisibility.audit_log && permissions.viewAnyAuditLog;
+	const canViewConnectionLog =
+		featureVisibility.connection_log && permissions.viewAnyConnectionLog;
+	const canViewAIBridge =
+		featureVisibility.aibridge && permissions.viewAnyAIBridgeInterception;
+	const canViewSiteWideAISettings =
+		permissions.viewAnyAIProviderConfig ||
+		permissions.viewAIGatewayKeys ||
+		permissions.editDeploymentConfig ||
+		permissions.viewAnyMCPServerConfigs ||
+		permissions.createAnyMCPServerConfig ||
+		permissions.updateAnyMCPServerConfig ||
+		permissions.deleteAnyMCPServerConfig ||
+		permissions.viewAnyOrganizationSkills ||
+		permissions.updateAnyTemplate ||
+		canAccessAnyModel;
+	const organizationMCPSharing = useCanShareOrganizationMCPServers(
+		organizations,
+		{ enabled: !canViewSiteWideAISettings },
+	);
+	const spendOrganizationsQuery = useQuery({
+		...aiSpendOrganizations(organizations),
+		enabled:
+			entitlements.features.aibridge.enabled && !canViewSiteWideAISettings,
+	});
+	const canViewAISettings =
+		canViewSiteWideAISettings ||
+		organizationMCPSharing.canShare ||
+		canViewAISpend(entitlements, spendOrganizationsQuery.data);
+
+	return {
+		canViewDeployment,
+		canViewOrganizations,
+		canViewHealth,
+		canViewAuditLog,
+		canViewConnectionLog,
+		canViewAIBridge,
+		canViewAISettings,
+	};
+};

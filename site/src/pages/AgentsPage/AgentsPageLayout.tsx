@@ -80,6 +80,11 @@ import {
 import { shouldNavigateAfterArchive } from "./utils/agentWorkspaceUtils";
 import { maybePlayChime } from "./utils/chime";
 import { readDeepLinkState } from "./utils/deepLinkState";
+import {
+	buildNewChatSearch,
+	hasNewChatComposerIntent,
+	promptSearchParam,
+} from "./utils/navigation";
 import { useOpenNotificationChat } from "./utils/notificationWindow";
 
 export type AgentsPageOutletContext = {
@@ -212,6 +217,10 @@ const AgentsPageLayout: React.FC = () => {
 	const [searchParams, setSearchParams] = useSearchParams();
 	const { agentId } = useParams();
 	const isPlainComposerRoute = useMatch("/agents") !== null;
+	const isNewChatScreen =
+		isPlainComposerRoute &&
+		hasNewChatComposerIntent(location.search, location.state);
+	const isMobileChatList = isPlainComposerRoute && !isNewChatScreen;
 	const { permissions, user } = useAuthenticated();
 	const { organizations } = useDashboard();
 	const defaultOrganizationId = getDefaultOrganizationId(organizations);
@@ -347,21 +356,21 @@ const AgentsPageLayout: React.FC = () => {
 	const handleToggleSidebarCollapsed = () =>
 		setIsSidebarCollapsed((prev) => !prev);
 
-	const handleNewAgent = () => {
-		// Only clear the draft when the user is already on the empty
-		// state and explicitly requests a blank slate.  When navigating
-		// back from a conversation the existing draft is preserved.
-		// A composer prefilled from a prompt link shows the link's text,
-		// not the draft, so the draft is preserved there too. A debug link
-		// can fall back to the draft-backed composer, so it is not exempt.
-		// Other routes, such as a project composer, keep this draft too.
-		if (
-			isPlainComposerRoute &&
-			readDeepLinkState(location.state).prompt === undefined
-		) {
+	const clearNewAgentDraft = () => {
+		const hasPromptLink =
+			searchParams.has(promptSearchParam) ||
+			readDeepLinkState(location.state).prompt !== undefined;
+		if (isPlainComposerRoute && !hasPromptLink) {
 			localStorage.removeItem(emptyInputStorageKey);
 		}
-		navigate({ pathname: "/agents", search: location.search });
+	};
+
+	const handleNewAgent = () => {
+		clearNewAgentDraft();
+		void navigate({
+			pathname: "/agents",
+			search: buildNewChatSearch(location.search),
+		});
 	};
 
 	const handleOpenSettings = () => {
@@ -608,9 +617,12 @@ const AgentsPageLayout: React.FC = () => {
 	return (
 		<div
 			data-testid="agents-page-layout"
-			// On short mobile viewports (such as 400% zoom) the page scrolls so
-			// the chat list keeps a usable height next to the composer.
-			className="flex h-full min-h-0 flex-col overflow-y-auto bg-surface-primary sm:flex-row sm:overflow-hidden"
+			// The composer screen can scroll on short mobile viewports to keep
+			// the send button reachable.
+			className={cn(
+				"flex h-full min-h-0 flex-col overflow-y-auto bg-surface-primary sm:flex-row sm:overflow-hidden",
+				isMobileChatList && "overflow-hidden",
+			)}
 		>
 			<title>{pageTitle("Agents")}</title>
 			<ResizableChatsSidebarFrame
@@ -621,6 +633,8 @@ const AgentsPageLayout: React.FC = () => {
 						: isSettingsDetail || isProjectsRoute
 							? "hidden sm:block shrink-0"
 							: "order-2 sm:order-0 flex-1 min-h-60 border-b sm:flex-none sm:border-t-0 sm:border-b-0",
+					isMobileChatList && "min-h-0 sm:min-h-60",
+					isNewChatScreen && "hidden sm:block shrink-0",
 					isSidebarCollapsed && "sm:hidden",
 				)}
 			>
@@ -636,7 +650,7 @@ const AgentsPageLayout: React.FC = () => {
 					onProposeTitle={requestProposeTitle}
 					chatPendingRename={chatPendingRename}
 					onChatPendingRenameChange={setChatPendingRename}
-					onBeforeNewAgent={handleNewAgent}
+					onBeforeNewAgent={clearNewAgentDraft}
 					isSearchDialogOpen={isSearchDialogOpen}
 					onSearchDialogOpenChange={setIsSearchDialogOpen}
 					isCreating={false}

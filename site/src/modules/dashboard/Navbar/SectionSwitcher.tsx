@@ -30,6 +30,10 @@ type SectionSwitcherProps = {
 	adminPermissions: AdminSettingsPermissions;
 	canCreateChat: boolean;
 	proxyContextValue?: ProxyContextValue;
+	agentsProjectsEnabled?: boolean;
+	agentsProjectsSearch?: string;
+	agentsSettingsState?: { from: string };
+	agentsGroupFooter?: React.ReactNode;
 };
 
 const groupButtonClassName =
@@ -44,6 +48,10 @@ export const SectionSwitcher: React.FC<SectionSwitcherProps> = ({
 	adminPermissions,
 	canCreateChat,
 	proxyContextValue,
+	agentsProjectsEnabled = true,
+	agentsProjectsSearch,
+	agentsSettingsState,
+	agentsGroupFooter,
 }) => {
 	const location = useLocation();
 	const section = getSection(location.pathname);
@@ -115,20 +123,25 @@ export const SectionSwitcher: React.FC<SectionSwitcherProps> = ({
 								>
 									Chats
 								</NavigationLink>
-								<NavigationLink
-									to="/agents/projects"
-									active={isPath(location.pathname, "/agents/projects")}
-									sub
-								>
-									Projects
-								</NavigationLink>
+								{agentsProjectsEnabled && (
+									<NavigationLink
+										to="/agents/projects"
+										active={isPath(location.pathname, "/agents/projects")}
+										search={agentsProjectsSearch}
+										sub
+									>
+										Projects
+									</NavigationLink>
+								)}
 								<NavigationLink
 									to="/agents/settings"
 									active={isPath(location.pathname, "/agents/settings")}
+									state={agentsSettingsState}
 									sub
 								>
 									Settings
 								</NavigationLink>
+								{section === "Agents" && agentsGroupFooter}
 							</div>
 						)}
 					</>
@@ -289,6 +302,8 @@ const WorkspaceProxySection: React.FC<WorkspaceProxySectionProps> = ({
 type NavigationLinkProps = {
 	to: string;
 	active: boolean;
+	search?: string;
+	state?: { from: string };
 	sub?: boolean;
 	children: React.ReactNode;
 };
@@ -296,6 +311,8 @@ type NavigationLinkProps = {
 const NavigationLink: React.FC<NavigationLinkProps> = ({
 	to,
 	active,
+	search,
+	state,
 	sub = false,
 	children,
 }) => (
@@ -310,7 +327,11 @@ const NavigationLink: React.FC<NavigationLinkProps> = ({
 			active && sub && "border-content-primary font-semibold",
 		)}
 	>
-		<Link to={to} aria-current={active ? "page" : undefined}>
+		<Link
+			to={search ? { pathname: to, search } : to}
+			state={state}
+			aria-current={active ? "page" : undefined}
+		>
 			{children}
 		</Link>
 	</DropdownMenuItem>

@@ -1,3 +1,4 @@
+import { cn } from "cn";
 import { PlusIcon } from "lucide-react";
 import type { ChatProjectWithSummary } from "#/api/queries/chatProjects";
 import type { ChatProject } from "#/api/typesGenerated";
@@ -91,10 +92,12 @@ export const ProjectsPageView: React.FC<ProjectsPageViewProps> = ({
 				title="No projects yet"
 				description="Projects group related chats and give each one shared instructions, skills, and memory."
 			>
-				<Button variant="outline" onClick={onCreateProject}>
-					<PlusIcon />
-					New project
-				</Button>
+				{!isMobile && (
+					<Button variant="outline" onClick={onCreateProject}>
+						<PlusIcon />
+						New project
+					</Button>
+				)}
 			</EmptyProjects>
 		);
 	} else if (summaries) {
@@ -115,27 +118,36 @@ export const ProjectsPageView: React.FC<ProjectsPageViewProps> = ({
 		);
 	}
 
+	const newProjectButton = (
+		<Button
+			ref={newProjectButtonRef}
+			variant="outline"
+			size={isMobile ? "sm" : "lg"}
+			onClick={onCreateProject}
+			className={cn(isMobile && "absolute right-4 bottom-4 z-20")}
+		>
+			<PlusIcon />
+			New project
+		</Button>
+	);
+
 	return (
 		// On mobile the header stays in place as a top bar, as on a project
 		// page, and only the tabs under it scroll.
-		<div className="flex min-h-0 flex-1 flex-col overflow-hidden sm:overflow-auto sm:px-[85.5px] sm:pt-6">
+		<div className="relative flex min-h-0 flex-1 flex-col overflow-hidden sm:overflow-auto sm:px-[85.5px] sm:pt-6">
 			<div className="mx-auto flex w-full max-w-6xl flex-col @container max-sm:min-h-0 max-sm:flex-1 sm:gap-6 sm:pb-8">
-				<AgentPageTitleBar className="flex items-center justify-between gap-4">
-					<h1 className="m-0 text-2xl font-semibold text-content-primary">
-						Projects
-					</h1>
-					<Button
-						ref={newProjectButtonRef}
-						variant="outline"
-						size={isMobile ? "sm" : "lg"}
-						onClick={onCreateProject}
-					>
-						<PlusIcon />
-						New project
-					</Button>
-				</AgentPageTitleBar>
+				{isMobile ? (
+					<div aria-hidden="true" className="h-12 shrink-0 sm:hidden" />
+				) : (
+					<AgentPageTitleBar className="flex items-center justify-between gap-4">
+						<h1 className="m-0 text-2xl font-semibold text-content-primary">
+							Projects
+						</h1>
+						{newProjectButton}
+					</AgentPageTitleBar>
+				)}
 				<Tabs
-					className="max-sm:flex-1 max-sm:overflow-auto max-sm:px-4 max-sm:pt-2 max-sm:pb-8"
+					className="max-sm:flex-1 max-sm:overflow-auto max-sm:px-4 max-sm:pt-2 max-sm:pb-16"
 					value={tab}
 					// Tab changes push history entries, so arrow-key focus must not.
 					activationMode="manual"
@@ -165,6 +177,7 @@ export const ProjectsPageView: React.FC<ProjectsPageViewProps> = ({
 					</TabsContent>
 				</Tabs>
 			</div>
+			{isMobile && newProjectButton}
 		</div>
 	);
 };
