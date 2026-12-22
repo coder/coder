@@ -5,7 +5,7 @@ import {
 	PlayIcon,
 	TrashIcon,
 } from "lucide-react";
-import { useRef } from "react";
+import { useRef, useState } from "react";
 import { useIsMutating, useMutation, useQueryClient } from "react-query";
 import { Link } from "react-router";
 import { getErrorMessage, isApiError } from "#/api/errors";
@@ -328,29 +328,36 @@ const AutomationMenuItem: React.FC<AutomationMenuItemProps> = ({
 	disabledReason,
 	onSelect,
 }) => {
-	const item = (
-		<DropdownMenuItem
-			className={className}
-			aria-label={label}
-			aria-description={disabledReason}
-			disabled={Boolean(disabledReason)}
-			onSelect={onSelect}
-		>
-			{icon}
-			{label}
-		</DropdownMenuItem>
-	);
-
-	if (!disabledReason) {
-		return item;
-	}
+	const [tooltipOpen, setTooltipOpen] = useState(false);
 
 	return (
-		<Tooltip>
+		<Tooltip
+			open={Boolean(disabledReason) && tooltipOpen}
+			onOpenChange={setTooltipOpen}
+		>
 			<TooltipTrigger asChild>
-				<div>{item}</div>
+				<DropdownMenuItem
+					className={className}
+					aria-label={label}
+					aria-description={disabledReason}
+					aria-disabled={Boolean(disabledReason)}
+					onSelect={(event) => {
+						if (disabledReason) {
+							event.preventDefault();
+							// Touch users can reveal the reason without activating the action.
+							setTooltipOpen(true);
+							return;
+						}
+						onSelect();
+					}}
+				>
+					{icon}
+					{label}
+				</DropdownMenuItem>
 			</TooltipTrigger>
-			<TooltipContent side="left">{disabledReason}</TooltipContent>
+			{disabledReason && (
+				<TooltipContent side="left">{disabledReason}</TooltipContent>
+			)}
 		</Tooltip>
 	);
 };
