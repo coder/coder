@@ -461,6 +461,9 @@ describe("ChatOverviewCardView", () => {
 			name: "Subagents · 2 of 7 active",
 		});
 		const children = within(section);
+		expect(
+			children.getAllByRole("link").map((link) => link.textContent),
+		).toEqual([4, 1, 0, 2, 3].map((index) => `Subagent ${index}`));
 		children.getByRole("link", { name: /Subagent 4/ }).focus();
 		for (const index of [1, 0, 2, 3]) {
 			await user.tab();
