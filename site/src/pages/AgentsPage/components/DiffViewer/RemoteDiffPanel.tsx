@@ -70,6 +70,23 @@ const BranchCopyButton: React.FC<{ branch: string }> = ({ branch }) => {
 	);
 };
 
+const BranchNames: React.FC<{ base?: string; head?: string }> = ({
+	base,
+	head,
+}) => (
+	<>
+		<GitBranchIcon className="size-3.5 shrink-0" />
+		{base && <span className="truncate">{base}</span>}
+		{head && base && <ArrowLeftIcon className="size-3 shrink-0 opacity-50" />}
+		{head && (
+			<>
+				<span className="truncate"> {head}</span>
+				<BranchCopyButton branch={head} />
+			</>
+		)}
+	</>
+);
+
 // -------------------------------------------------------------------
 // External auth prompt
 // -------------------------------------------------------------------
@@ -235,19 +252,7 @@ export const RemoteDiffPanel: React.FC<RemoteDiffPanelProps> = ({
 				<div className="flex shrink-0 items-center gap-2 px-3 py-1.5">
 					<div className="flex min-w-0 items-center gap-1.5 text-[13px] text-content-secondary">
 						{baseBranch || headBranch ? (
-							<>
-								<GitBranchIcon className="size-3.5 shrink-0" />
-								{baseBranch && <span className="truncate">{baseBranch}</span>}
-								{headBranch && baseBranch && (
-									<ArrowLeftIcon className="size-3 shrink-0 opacity-50" />
-								)}
-								{headBranch && (
-									<>
-										<span className="truncate"> {headBranch}</span>
-										<BranchCopyButton branch={headBranch} />
-									</>
-								)}
-							</>
+							<BranchNames base={baseBranch} head={headBranch} />
 						) : parsedPr ? (
 							<span className="truncate">
 								{parsedPr.owner}/{parsedPr.repo}#{parsedPr.number}
