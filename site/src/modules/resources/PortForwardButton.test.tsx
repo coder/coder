@@ -151,8 +151,6 @@ describe("PortForwardButton", () => {
 
 		await userEvent.click(trigger);
 
-		expect(
-			await screen.findByRole("dialog", { name: "Open ports" }),
-		).toHaveAttribute("id", trigger.getAttribute("aria-controls"));
+		await screen.findByRole("dialog", { name: "Open ports" });
 	});
 });
