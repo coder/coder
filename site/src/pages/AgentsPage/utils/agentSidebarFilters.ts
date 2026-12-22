@@ -1,13 +1,11 @@
 import type { SetURLSearchParams } from "react-router";
 import {
 	CHAT_LIST_PR_STATUS_ORDER,
-	CHAT_LIST_WORKSPACE_FILTER_ORDER,
 	CHAT_SOURCE_ORDER,
 	CHAT_STATUS_FILTER_ORDER,
 	CHAT_STATUS_GROUP_ORDER,
 	type ChatListInput,
 	type ChatListPRStatusFilter,
-	type ChatListWorkspaceFilter,
 	canonicalizeChatListPRStatuses,
 } from "#/api/queries/chats";
 
@@ -16,14 +14,12 @@ export const AGENT_CHAT_STATUS_ORDER = CHAT_STATUS_FILTER_ORDER;
 export const AGENT_CHAT_STATUS_GROUP_ORDER = CHAT_STATUS_GROUP_ORDER;
 export const AGENT_PR_STATUS_ORDER = CHAT_LIST_PR_STATUS_ORDER;
 export const AGENT_SOURCE_ORDER = CHAT_SOURCE_ORDER;
-export const AGENT_WORKSPACE_FILTER_ORDER = CHAT_LIST_WORKSPACE_FILTER_ORDER;
 
 type AgentArchiveStatusFilter = (typeof AGENT_ARCHIVE_STATUS_ORDER)[number];
 export type AgentChatStatusFilter = (typeof AGENT_CHAT_STATUS_ORDER)[number];
 export type AgentPRStatusFilter = ChatListPRStatusFilter;
 export type AgentSidebarGroupBy = "date" | "chat_status";
 export type AgentSourceFilter = (typeof AGENT_SOURCE_ORDER)[number];
-export type AgentWorkspaceFilter = ChatListWorkspaceFilter;
 
 export type AgentSidebarFilters = Readonly<{
 	archiveStatus: AgentArchiveStatusFilter;
@@ -34,8 +30,7 @@ export type AgentSidebarFilters = Readonly<{
 	// to conversations with an unread assistant message.
 	unread: boolean;
 	sources: readonly AgentSourceFilter[];
-	// Empty, or both values, means no workspace filter.
-	workspaces: readonly AgentWorkspaceFilter[];
+	hasWorkspace: boolean;
 }>;
 
 type AgentSidebarFiltersResult = readonly [
@@ -50,7 +45,7 @@ export const DEFAULT_AGENT_SIDEBAR_FILTERS: AgentSidebarFilters = {
 	chatStatuses: AGENT_CHAT_STATUS_ORDER,
 	unread: false,
 	sources: ["created_by_me"],
-	workspaces: [],
+	hasWorkspace: false,
 };
 
 const clearSidebarFilterParams = (searchParams: URLSearchParams) => {
@@ -60,7 +55,7 @@ const clearSidebarFilterParams = (searchParams: URLSearchParams) => {
 	searchParams.delete("chat_status");
 	searchParams.delete("unread");
 	searchParams.delete("source");
-	searchParams.delete("workspace");
+	searchParams.delete("has_workspace");
 };
 
 const writeSidebarFilters = (
@@ -104,8 +99,8 @@ const writeSidebarFilters = (
 		searchParams.set("source", filters.sources.join(","));
 	}
 
-	if (filters.workspaces.length > 0) {
-		searchParams.set("workspace", filters.workspaces.join(","));
+	if (filters.hasWorkspace) {
+		searchParams.set("has_workspace", "true");
 	}
 };
 
@@ -121,8 +116,7 @@ export const getSidebarChatListInput = (
 			: filters.chatStatuses,
 	chatStatus: filters.unread ? "unread" : undefined,
 	sources: filters.sources,
-	workspace:
-		filters.workspaces.length === 1 ? filters.workspaces[0] : undefined,
+	hasWorkspace: filters.hasWorkspace,
 	excludeOwnProjectChats: true,
 });
 
@@ -133,11 +127,11 @@ export const hasSidebarResultFilters = (
 	filters.prStatuses.length > 0 ||
 	filters.chatStatuses.length !== AGENT_CHAT_STATUS_ORDER.length ||
 	filters.unread ||
+	filters.hasWorkspace ||
 	filters.sources.length !== DEFAULT_AGENT_SIDEBAR_FILTERS.sources.length ||
 	filters.sources.some(
 		(source) => !DEFAULT_AGENT_SIDEBAR_FILTERS.sources.includes(source),
-	) ||
-	getSidebarChatListInput(filters).workspace !== undefined;
+	);
 
 export const getAgentSidebarFilters = (
 	searchParams: URLSearchParams,
@@ -159,12 +153,6 @@ export const getAgentSidebarFilters = (
 	const sources = AGENT_SOURCE_ORDER.filter((source) =>
 		rawSources.includes(source),
 	);
-	const rawWorkspaces = (searchParams.get("workspace") ?? "")
-		.split(",")
-		.filter(Boolean);
-	const workspaces = AGENT_WORKSPACE_FILTER_ORDER.filter((value) =>
-		rawWorkspaces.includes(value),
-	);
 
 	const filters: AgentSidebarFilters = {
 		archiveStatus:
@@ -181,7 +169,7 @@ export const getAgentSidebarFilters = (
 		unread: searchParams.get("unread") === "true",
 		sources:
 			sources.length > 0 ? sources : DEFAULT_AGENT_SIDEBAR_FILTERS.sources,
-		workspaces,
+		hasWorkspace: searchParams.get("has_workspace") === "true",
 	};
 
 	const setFilters = (next: AgentSidebarFilters) => {

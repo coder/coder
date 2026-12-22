@@ -1257,7 +1257,6 @@ func TestSearchChatsFrontendEmitted(t *testing.T) {
 		},
 		{name: "SidebarNoPR", query: "archived:false pr_status:none"},
 		{name: "SidebarHasWorkspace", query: "archived:false has_workspace:true"},
-		{name: "SidebarUnreadNoWorkspace", query: "archived:false has_unread:true has_workspace:false"},
 	}
 
 	for _, testCase := range testCases {

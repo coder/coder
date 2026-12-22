@@ -154,7 +154,7 @@ const defaultSidebarFilters: AgentSidebarFilters = {
 	chatStatuses: AGENT_CHAT_STATUS_ORDER,
 	unread: false,
 	sources: ["created_by_me"],
-	workspaces: [],
+	hasWorkspace: false,
 };
 
 const {
@@ -2430,7 +2430,7 @@ describe("ChatsSidebar filters", () => {
 			prStatuses: ["draft"],
 			chatStatuses: ["running"],
 			sources: ["shared_with_me"],
-			workspaces: ["attached"],
+			hasWorkspace: true,
 		};
 
 		render(
@@ -2458,11 +2458,11 @@ describe("ChatsSidebar filters", () => {
 			prStatuses: [],
 			chatStatuses: defaultSidebarFilters.chatStatuses,
 			sources: ["created_by_me"],
-			workspaces: [],
+			hasWorkspace: false,
 		});
 	});
 
-	it("offers Clear filters when only a workspace filter hides every chat", async () => {
+	it("offers Clear filters when only the has-workspace filter hides every chat", async () => {
 		const user = userEvent.setup();
 		const onSidebarFiltersChange = vi.fn();
 
@@ -2471,7 +2471,7 @@ describe("ChatsSidebar filters", () => {
 				<ChatsSidebar
 					{...defaultProps}
 					chats={[]}
-					sidebarFilters={{ ...defaultSidebarFilters, workspaces: ["none"] }}
+					sidebarFilters={{ ...defaultSidebarFilters, hasWorkspace: true }}
 					onSidebarFiltersChange={onSidebarFiltersChange}
 				/>
 			</Wrapper>,
@@ -2524,44 +2524,6 @@ describe("ChatsSidebar filters", () => {
 		});
 	});
 
-	it("applies workspace filters", async () => {
-		const user = userEvent.setup();
-		const onSidebarFiltersChange = vi.fn();
-
-		const { rerender } = render(
-			<Wrapper>
-				<ChatsSidebar
-					{...defaultProps}
-					sidebarFilters={defaultSidebarFilters}
-					onSidebarFiltersChange={onSidebarFiltersChange}
-				/>
-			</Wrapper>,
-		);
-
-		await toggleSubmenuOption(user, "Workspace", "No workspace");
-
-		expect(onSidebarFiltersChange).toHaveBeenLastCalledWith({
-			...defaultSidebarFilters,
-			workspaces: ["none"],
-		});
-
-		rerender(
-			<Wrapper>
-				<ChatsSidebar
-					{...defaultProps}
-					sidebarFilters={{ ...defaultSidebarFilters, workspaces: ["none"] }}
-					onSidebarFiltersChange={onSidebarFiltersChange}
-				/>
-			</Wrapper>,
-		);
-
-		await toggleSubmenuOption(user, "Workspace", "No workspace");
-
-		expect(onSidebarFiltersChange).toHaveBeenLastCalledWith(
-			defaultSidebarFilters,
-		);
-	});
-
 	it("resets a filter subset when its last option is cleared", async () => {
 		const user = userEvent.setup();
 		const onSidebarFiltersChange = vi.fn();
@@ -2594,7 +2556,10 @@ describe("ChatsSidebar filters", () => {
 		});
 	});
 
-	it("applies the unread checkbox", async () => {
+	it.each<{ name: string; change: Partial<AgentSidebarFilters> }>([
+		{ name: "Unread", change: { unread: true } },
+		{ name: "Has workspace", change: { hasWorkspace: true } },
+	])("applies the $name checkbox", async ({ name, change }) => {
 		const user = userEvent.setup();
 		const onSidebarFiltersChange = vi.fn();
 
@@ -2609,13 +2574,11 @@ describe("ChatsSidebar filters", () => {
 		);
 
 		await user.click(screen.getByRole("button", { name: "Filter agents" }));
-		await user.click(
-			await screen.findByRole("menuitemcheckbox", { name: "Unread" }),
-		);
+		await user.click(await screen.findByRole("menuitemcheckbox", { name }));
 
 		expect(onSidebarFiltersChange).toHaveBeenCalledWith({
 			...defaultSidebarFilters,
-			unread: true,
+			...change,
 		});
 	});
 

@@ -500,7 +500,7 @@ export const ChatsPanel: React.FC<ChatsPanelProps> = ({
 			chatStatuses: AGENT_CHAT_STATUS_ORDER,
 			unread: false,
 			sources: DEFAULT_AGENT_SIDEBAR_FILTERS.sources,
-			workspaces: [],
+			hasWorkspace: false,
 		});
 	};
 

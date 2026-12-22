@@ -58,9 +58,6 @@ export type ChatListPRStatusFilter =
 	| "closed"
 	| "none";
 type ChatListStatusFilter = "read" | "unread";
-export const CHAT_LIST_WORKSPACE_FILTER_ORDER = ["attached", "none"] as const;
-export type ChatListWorkspaceFilter =
-	(typeof CHAT_LIST_WORKSPACE_FILTER_ORDER)[number];
 // Interrupting is a brief stop-in-progress state, so it is not its own
 // filter. Selecting Working includes it.
 export const CHAT_STATUS_FILTER_ORDER = [
@@ -99,7 +96,7 @@ type ChatListParams = Readonly<{
 	status: ChatListStatusFilter | "all";
 	statuses: readonly TypesGen.ChatStatus[];
 	sources: readonly TypesGen.ChatListSource[];
-	workspace: ChatListWorkspaceFilter | "all";
+	hasWorkspace: boolean;
 	excludeOwnProjectChats: boolean;
 }>;
 
@@ -109,8 +106,8 @@ export type ChatListInput = Readonly<{
 	chatStatus?: ChatListStatusFilter;
 	statuses?: readonly TypesGen.ChatStatus[];
 	sources?: readonly TypesGen.ChatListSource[];
-	/** Keeps chats with (`attached`) or without (`none`) a workspace. */
-	workspace?: ChatListWorkspaceFilter;
+	/** Keeps only chats attached to a workspace that is not deleted. */
+	hasWorkspace?: boolean;
 	/** Leaves out the user's own unpinned chats in projects the user can use. */
 	excludeOwnProjectChats?: boolean;
 }>;
@@ -479,15 +476,16 @@ const statusFilterExcludesChat = (
 	);
 };
 
-// A deleted workspace keeps the chat's workspace_id, so attached and none
-// lists can disagree with the server until they refetch.
+// A deleted workspace keeps the chat's workspace_id, so a has-workspace list
+// can briefly hold a chat the server excludes until it refetches.
 const workspaceFilterExcludesChat = (
 	params: object | undefined,
 	chat: TypesGen.Chat,
-): boolean => {
-	const workspace = params && "workspace" in params ? params.workspace : "all";
-	return workspace === (chat.workspace_id ? "none" : "attached");
-};
+): boolean =>
+	params !== undefined &&
+	"hasWorkspace" in params &&
+	params.hasWorkspace === true &&
+	!chat.workspace_id;
 
 // Inverse of projectFolderChatsKey, which builds keys as
 // [...chatProjectListFamilyKey, projectId, params]. Project page lists, keyed
@@ -1336,7 +1334,7 @@ export const toChatListParams = (input?: ChatListInput): ChatListParams => ({
 	status: input?.chatStatus ?? "all",
 	statuses: canonicalizeChatListStatuses(input?.statuses ?? []),
 	sources: canonicalizeChatSources(input?.sources ?? []),
-	workspace: input?.workspace ?? "all",
+	hasWorkspace: input?.hasWorkspace ?? false,
 	excludeOwnProjectChats: input?.excludeOwnProjectChats ?? false,
 });
 
@@ -1353,8 +1351,8 @@ export const getChatListQueryString = (
 	if (params.status !== "all") {
 		qParts.push(`has_unread:${params.status === "unread"}`);
 	}
-	if (params.workspace !== "all") {
-		qParts.push(`has_workspace:${params.workspace === "attached"}`);
+	if (params.hasWorkspace) {
+		qParts.push("has_workspace:true");
 	}
 	if (
 		params.statuses.length > 0 &&
