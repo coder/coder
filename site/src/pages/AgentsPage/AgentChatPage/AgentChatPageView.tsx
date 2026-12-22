@@ -190,6 +190,20 @@ type AgentChatPageViewProps = {
 	desktopChatId?: string;
 };
 
+/** Fades the transcript out where it scrolls under the chat header. */
+const ChatHeaderFade: React.FC = () => (
+	<div
+		aria-hidden
+		className="pointer-events-none absolute inset-x-0 top-full z-10 h-3 sm:h-6 bg-surface-primary"
+		style={{
+			maskImage:
+				"linear-gradient(to bottom, black 0%, rgba(0,0,0,0.6) 40%, rgba(0,0,0,0.2) 70%, transparent 100%)",
+			WebkitMaskImage:
+				"linear-gradient(to bottom, black 0%, rgba(0,0,0,0.6) 40%, rgba(0,0,0,0.2) 70%, transparent 100%)",
+		}}
+	/>
+);
+
 export const AgentChatPageView: React.FC<AgentChatPageViewProps> = ({
 	chat,
 	persistedError,
@@ -728,16 +742,7 @@ export const AgentChatPageView: React.FC<AgentChatPageViewProps> = ({
 									This agent has been archived and is read-only.
 								</div>
 							)}
-							<div
-								aria-hidden
-								className="pointer-events-none absolute inset-x-0 top-full z-10 h-3 sm:h-6 bg-surface-primary"
-								style={{
-									maskImage:
-										"linear-gradient(to bottom, black 0%, rgba(0,0,0,0.6) 40%, rgba(0,0,0,0.2) 70%, transparent 100%)",
-									WebkitMaskImage:
-										"linear-gradient(to bottom, black 0%, rgba(0,0,0,0.6) 40%, rgba(0,0,0,0.2) 70%, transparent 100%)",
-								}}
-							/>
+							<ChatHeaderFade />
 						</div>
 						<ChatOverviewCardRegion>
 							{isOverviewCardShown && (
