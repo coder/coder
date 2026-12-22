@@ -389,6 +389,9 @@ func (s *server) Graph(
 			return provisionersdk.GraphError("convert state for graph: %s", err)
 		}
 	}
+	if err := validateScriptLengths(request.Source, state.Resources); err != nil {
+		return provisionersdk.GraphError("%s. Run the script from a file instead.", err)
+	}
 
 	response := &proto.GraphComplete{
 		Error:                 "",
