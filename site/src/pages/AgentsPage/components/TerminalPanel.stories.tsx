@@ -98,3 +98,10 @@ export const Disconnected: Story = {
 		webSocket: [{ event: "error" }],
 	},
 };
+
+export const ProcessExited: Story = {
+	decorators: [withWebSocket],
+	parameters: {
+		webSocket: [{ event: "close", code: 4000, reason: "0" }],
+	},
+};
