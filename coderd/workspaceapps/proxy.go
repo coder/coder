@@ -2,6 +2,7 @@ package workspaceapps
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -17,6 +18,7 @@ import (
 	"github.com/go-jose/go-jose/v4/jwt"
 	"github.com/google/uuid"
 	"go.opentelemetry.io/otel/trace"
+	"golang.org/x/xerrors"
 
 	"cdr.dev/slog/v3"
 	"github.com/coder/coder/v2/agent/agentssh"
@@ -48,7 +50,7 @@ const (
 	//
 	// Deprecated: we no longer use this, but we still redirect from it to the
 	// main login page.
-	appLogoutHostname = "coder-logout"
+	appLogoutHostname = appurl.LogoutHostnameLabel
 )
 
 // nonCanonicalHeaders is a map from "canonical" headers to the actual header we
@@ -123,15 +125,31 @@ type Server struct {
 	ServerOptions
 
 	cookies AppCookies
+	// signInReplay rejects a second redemption of a sign-in payload on this
+	// server.
+	signInReplay *ReplayCache
 
 	websocketWaitMutex sync.Mutex
 	websocketWaitGroup sync.WaitGroup
 }
 
 func NewServer(options ServerOptions) *Server {
+	// Browsers refuse a cookie for a single-label domain such as "localhost",
+	// so the sign-in host cannot sign in the apps of a wildcard such as
+	// "*.localhost:3000". See setAppSessionCookie.
+	if _, suffix, ok := strings.Cut(options.Hostname, "."); ok {
+		if host, _, err := net.SplitHostPort(suffix); err == nil {
+			suffix = host
+		}
+		if !strings.Contains(suffix, ".") {
+			options.Logger.Warn(context.Background(), "browsers refuse the app session cookie for a single-label domain, so subdomain apps cannot sign in; use a wildcard access URL with a dotted parent domain such as *.apps.localhost:3000",
+				slog.F("wildcard_hostname", options.Hostname), slog.F("cookie_domain", suffix))
+		}
+	}
 	return &Server{
 		ServerOptions: options,
 		cookies:       NewAppCookies(options.Hostname),
+		signInReplay:  NewReplayCache(DefaultReplayCacheSize),
 	}
 }
 
@@ -204,14 +222,35 @@ func stripQueryParam(rawQuery, key string) (string, bool) {
 // handleAPIKeySmuggling is called by the proxy path and subdomain handlers to
 // process any "smuggled" API keys in the query parameters.
 //
-// If a smuggled key is found, it is decrypted and the cookie is set, and the
-// user is redirected to strip the query parameter.
+// Path apps on a workspace proxy decrypt a smuggled key, set the cookie and
+// redirect to strip the query parameter. Subdomain apps never redeem a key,
+// see handleAppSignIn.
 func (s *Server) handleAPIKeySmuggling(rw http.ResponseWriter, r *http.Request, accessMethod AccessMethod) bool {
 	ctx := r.Context()
 
 	encryptedAPIKey := r.URL.Query().Get(SubdomainProxyAPIKeyParam)
 	if encryptedAPIKey == "" {
 		return true
+	}
+
+	// An app host serves content the workspace controls, which could read a
+	// key sent there. Reloading without the parameter starts a sign-in on the
+	// sign-in host if the browser needs one.
+	if accessMethod == AccessMethodSubdomain {
+		// Anyone can add the parameter to a URL, and any user can get a
+		// current path app key. Only a key in the shape an older coderd
+		// mints, with no host, is worth a warning.
+		var payload EncryptedAPIKeyPayload
+		err := jwtutils.Decrypt(ctx, s.APIKeyEncryptionKeycache, encryptedAPIKey, &payload, jwtutils.WithDecryptExpected(jwt.Expected{
+			Time: time.Now(),
+		}))
+		if err == nil && payload.Host == "" {
+			s.Logger.Warn(ctx, "removed a workspace app API key that an older coderd sent to an app host, subdomain app sign-in fails until every coderd is upgraded")
+		} else {
+			s.Logger.Debug(ctx, "removed a workspace app API key parameter from an app host", slog.Error(err))
+		}
+		redirectWithoutAPIKeyParam(rw, r)
+		return false
 	}
 
 	// API key smuggling is not permitted for path apps on the primary access
@@ -235,8 +274,9 @@ func (s *Server) handleAPIKeySmuggling(rw http.ResponseWriter, r *http.Request, 
 
 	// Exchange the encoded API key for a real one.
 	var payload EncryptedAPIKeyPayload
+	now := time.Now()
 	err := jwtutils.Decrypt(ctx, s.APIKeyEncryptionKeycache, encryptedAPIKey, &payload, jwtutils.WithDecryptExpected(jwt.Expected{
-		Time: time.Now(),
+		Time: now,
 	}))
 	if err != nil {
 		s.Logger.Debug(ctx, "could not decrypt smuggled workspace app API key", slog.Error(err))
@@ -256,6 +296,178 @@ func (s *Server) handleAPIKeySmuggling(rw http.ResponseWriter, r *http.Request, 
 		return false
 	}
 
+	// A valid payload is refused with a redirect, not an error page: a path
+	// app framing this URL on the same origin could read the key from it. A
+	// reload without a session signs in again, so a refusal that would
+	// repeat goes to the dashboard instead.
+	if ok, retry := s.redeemPathAppSignIn(r, payload, now); !ok {
+		if retry {
+			redirectWithoutAPIKeyParam(rw, r)
+			return false
+		}
+		rw.Header().Set("Referrer-Policy", "no-referrer")
+		http.Redirect(rw, r, s.DashboardURL.String(), http.StatusSeeOther)
+		return false
+	}
+
+	if !s.setAppSessionCookie(rw, r, accessMethod, payload.APIKey) {
+		return false
+	}
+	redirectWithoutAPIKeyParam(rw, r)
+	return false
+}
+
+// redeemPathAppSignIn checks the parts of a path app sign-in that decrypting
+// the payload at now does not: that it was meant for this host, arrives as a
+// navigation and has not been redeemed on this server before. A true ok uses
+// up the payload ID. On a refusal, retry reports whether reloading without
+// the payload can still sign in. It logs why it refuses, at Warn only for a
+// payload that an older coderd minted or a full replay cache, because clients
+// can cause the others.
+func (s *Server) redeemPathAppSignIn(r *http.Request, payload EncryptedAPIKeyPayload, now time.Time) (ok bool, retry bool) {
+	ctx := r.Context()
+	if !isNavigation(r) {
+		s.Logger.Debug(ctx, "refused workspace app API key sent by a request that is not a navigation")
+		return false, true
+	}
+	if payload.Host == "" || payload.ID == "" {
+		s.Logger.Warn(ctx, "refused workspace app API key without a host or ID, upgrade coderd before workspace proxies")
+		return false, false
+	}
+	if host := httpmw.EffectiveHost(s.RealIPConfig, r); !appurl.HostnamesMatch(payload.Host, host) {
+		s.Logger.Debug(ctx, "refused workspace app API key for another host, check that the ingress preserves the Host header",
+			slog.F("payload_host", payload.Host),
+			slog.F("request_host", host),
+		)
+		return false, false
+	}
+	if err := s.useSignInPayload(ctx, payload.ID, payload.ReplayExpiry(), now); err != nil {
+		s.Logger.Debug(ctx, "refused workspace app API key", slog.Error(err))
+		// A full cache refuses every new payload, so a reload would loop.
+		return false, !errors.Is(err, ErrReplayCacheFull)
+	}
+	return true, false
+}
+
+// useSignInPayload records that the payload with id was redeemed, see
+// ReplayCache.Use.
+func (s *Server) useSignInPayload(ctx context.Context, id string, expiry, now time.Time) error {
+	err := s.signInReplay.Use(id, expiry, now)
+	if errors.Is(err, ErrReplayCacheFull) {
+		s.Logger.Warn(ctx, "refused workspace app sign-in because this server has too many recent sign-ins to check for replays")
+	}
+	return err
+}
+
+// handleAppSignIn serves a wildcard's sign-in host. It trades coderd's
+// sign-in payload for an app session cookie on the whole wildcard, then sends
+// the browser to the app the payload names. The sign-in host never serves app
+// content, so no workspace can read the payload or the key in it.
+//
+// Responses stay frameable, because the dashboard opens apps in frames.
+func (s *Server) handleAppSignIn(rw http.ResponseWriter, r *http.Request, host string) {
+	ctx := r.Context()
+
+	// The URL carries the payload, so keep it out of referrers and caches.
+	rw.Header().Set("Referrer-Policy", "no-referrer")
+	rw.Header().Set("Cache-Control", "no-store")
+
+	redirectURL, apiKey, err := s.redeemAppSignIn(r, host)
+	if err != nil {
+		s.Logger.Debug(ctx, "refused workspace app sign-in", slog.Error(err))
+		site.RenderStaticErrorPage(rw, r, site.ErrorPageData{
+			Status:      http.StatusBadRequest,
+			Title:       "Bad Request",
+			Description: "This app sign-in is invalid, expired or already used. Open the app again from Coder.",
+			Actions: []site.Action{
+				{
+					URL:  s.DashboardURL.String(),
+					Text: "Back to site",
+				},
+			},
+		})
+		return
+	}
+
+	if !s.setAppSessionCookie(rw, r, AccessMethodSubdomain, apiKey) {
+		return
+	}
+	http.Redirect(rw, r, redirectURL, http.StatusSeeOther)
+}
+
+// redeemAppSignIn checks a request to the sign-in host and returns the app
+// URL to send the browser to and the API key to sign it in with.
+func (s *Server) redeemAppSignIn(r *http.Request, host string) (redirectURI string, apiKey string, err error) {
+	if r.Method != http.MethodGet {
+		return "", "", xerrors.Errorf("method %s is not allowed", r.Method)
+	}
+	if !isNavigation(r) {
+		return "", "", xerrors.New("request is not a navigation")
+	}
+	encrypted := r.URL.Query().Get(SubdomainProxyAPIKeyParam)
+	if encrypted == "" {
+		return "", "", xerrors.New("no sign-in payload")
+	}
+
+	var payload AppSignInPayload
+	now := time.Now()
+	err = jwtutils.Decrypt(r.Context(), s.APIKeyEncryptionKeycache, encrypted, &payload, jwtutils.WithDecryptExpected(jwt.Expected{
+		Time: now,
+	}))
+	if err != nil {
+		return "", "", xerrors.Errorf("decrypt sign-in payload: %w", err)
+	}
+	if payload.Host == "" || !appurl.HostnamesMatch(payload.Host, host) {
+		return "", "", xerrors.Errorf("payload is for host %q", payload.Host)
+	}
+
+	// Coderd checked the redirect URI, but check again that it is an app on
+	// this server's wildcard, so the cookie set here is the one it reads.
+	redirectURL, err := url.Parse(payload.RedirectURI)
+	if err != nil {
+		return "", "", xerrors.Errorf("parse redirect URI: %w", err)
+	}
+	if redirectURL.Scheme != "http" && redirectURL.Scheme != "https" {
+		return "", "", xerrors.Errorf("redirect URI has scheme %q", redirectURL.Scheme)
+	}
+	// The pattern is lowercase, and the redirect URI keeps the case of the
+	// wildcard it was built from.
+	label, ok := appurl.ExecuteHostnamePattern(s.HostnameRegex, strings.ToLower(redirectURL.Host))
+	if !ok || appurl.IsReservedHostnameLabel(label) {
+		return "", "", xerrors.Errorf("redirect URI host %q is not an app on this server", redirectURL.Host)
+	}
+	redirectURL.RawQuery, _ = stripQueryParam(redirectURL.RawQuery, SubdomainProxyAPIKeyParam)
+
+	// Checked last, so a refused request does not use up the payload.
+	if err := s.useSignInPayload(r.Context(), payload.ID, payload.ReplayExpiry(), now); err != nil {
+		return "", "", err
+	}
+	return redirectURL.String(), payload.APIKey, nil
+}
+
+// isNavigation reports whether r loads a page or frame. Fetch metadata is
+// missing from non-browser clients and from plain-HTTP origins other than
+// localhost, so a request without it counts as a navigation. Frames send
+// Sec-Fetch-Dest: iframe, so the destination is not checked.
+func isNavigation(r *http.Request) bool {
+	mode := r.Header.Get("Sec-Fetch-Mode")
+	return mode == "" || strings.EqualFold(mode, "navigate")
+}
+
+// redirectWithoutAPIKeyParam redirects to the request's own path and query
+// without the smuggled API key parameter.
+func redirectWithoutAPIKeyParam(rw http.ResponseWriter, r *http.Request) {
+	// r.URL.Path is attacker-controlled and can smuggle a separate host (e.g.
+	// "//evil.com"); originLocalURL keeps the redirect on the current origin.
+	redirectURL := originLocalURL(r.URL.Path)
+	redirectURL.RawQuery, _ = stripQueryParam(r.URL.RawQuery, SubdomainProxyAPIKeyParam)
+	rw.Header().Set("Referrer-Policy", "no-referrer")
+	http.Redirect(rw, r, redirectURL.String(), http.StatusSeeOther)
+}
+
+// setAppSessionCookie sets the app session cookie for accessMethod to apiKey.
+// It writes an error page and returns false if it cannot.
+func (s *Server) setAppSessionCookie(rw http.ResponseWriter, r *http.Request, accessMethod AccessMethod, apiKey string) bool {
 	// Set the cookie. For subdomain apps, we set the cookie on the whole
 	// wildcard so users don't need to re-auth for every subdomain app they
 	// access. For path apps (only on proxies, see above) we just set it on the
@@ -281,8 +493,14 @@ func (s *Server) handleAPIKeySmuggling(rw http.ResponseWriter, r *http.Request, 
 			return false
 		}
 
-		// Set the cookie for all subdomains of s.Hostname.
-		domain = "." + hostSplit[1]
+		// Set the cookie for all subdomains of s.Hostname. A Domain with a
+		// port is invalid and would leave the cookie on the sign-in host
+		// alone, and cookies are not isolated by port anyway.
+		suffix := hostSplit[1]
+		if hostname, _, err := net.SplitHostPort(suffix); err == nil {
+			suffix = hostname
+		}
+		domain = "." + suffix
 	}
 
 	// We don't set an expiration because the key in the database already has an
@@ -294,25 +512,42 @@ func (s *Server) handleAPIKeySmuggling(rw http.ResponseWriter, r *http.Request, 
 	// server using the wrong value.
 	http.SetCookie(rw, s.CookiesConfig.Apply(&http.Cookie{
 		Name:     s.cookies.CookieNameForAccessMethod(accessMethod),
-		Value:    payload.APIKey,
+		Value:    apiKey,
 		Domain:   domain,
 		Path:     "/",
 		MaxAge:   0,
 		HttpOnly: true,
 	}))
+	return true
+}
 
-	// Strip the smuggled API key query parameter and redirect back to the same
-	// path. r.URL.Path is attacker-controlled and can smuggle a separate host
-	// (e.g. "//evil.com"); originLocalURL keeps the redirect on the current
-	// origin.
-	redirectURL := originLocalURL(r.URL.Path)
-
-	q := r.URL.Query()
-	q.Del(SubdomainProxyAPIKeyParam)
-	redirectURL.RawQuery = q.Encode()
-
-	http.Redirect(rw, r, redirectURL.String(), http.StatusSeeOther)
-	return false
+// refuseSharedServiceWorker refuses a request for a service worker script
+// unless the workspace's own permissions admitted the visitor, and reports
+// whether it did. A service worker stays installed in each visitor's browser
+// and handles that visitor's later requests to its host, even after the app
+// is unshared, so a visitor who reaches the app only through its sharing level
+// must not register one. Anyone the workspace's own permissions admit may.
+// Tokens with no sharing level are refused too.
+func (s *Server) refuseSharedServiceWorker(rw http.ResponseWriter, r *http.Request, token SignedToken) bool {
+	// Browsers send these headers only when fetching a service worker
+	// script.
+	isServiceWorker := r.Header.Get("Service-Worker") != "" ||
+		strings.EqualFold(r.Header.Get("Sec-Fetch-Dest"), "serviceworker")
+	if !isServiceWorker || token.AdmittedLevel == codersdk.WorkspaceAppSharingLevelOwner {
+		return false
+	}
+	site.RenderStaticErrorPage(rw, r, site.ErrorPageData{
+		Status:      http.StatusForbidden,
+		Title:       "Forbidden",
+		Description: "Service workers are only available to people the workspace itself gives access to, such as its owner and people it's shared with.",
+		Actions: []site.Action{
+			{
+				URL:  s.DashboardURL.String(),
+				Text: "Back to site",
+			},
+		},
+	})
+	return true
 }
 
 // workspaceAppsProxyPath proxies requests to a workspace application
@@ -386,6 +621,9 @@ func (s *Server) workspaceAppsProxyPath(rw http.ResponseWriter, r *http.Request)
 		AppQuery: r.URL.RawQuery,
 	})
 	if !ok {
+		return
+	}
+	if s.refuseSharedServiceWorker(rw, r, *token) {
 		return
 	}
 
@@ -522,6 +760,9 @@ func (s *Server) HandleSubdomain(middlewares ...func(http.Handler) http.Handler)
 			if !ok {
 				return
 			}
+			if s.refuseSharedServiceWorker(rw, r, *token) {
+				return
+			}
 
 			// Proxy the request (possibly with the CORS middleware).
 			mws := chi.Middlewares(append(middlewares, s.determineCORSBehavior(token, app)))
@@ -566,6 +807,13 @@ func (s *Server) parseHostname(rw http.ResponseWriter, r *http.Request, next htt
 	// just redirect to the main access URL.
 	if subdomain == appLogoutHostname {
 		http.Redirect(rw, r, s.AccessURL.String(), http.StatusSeeOther)
+		return appurl.ApplicationURL{}, false
+	}
+
+	// The sign-in host signs browsers in to this wildcard's apps. The
+	// pattern keeps the label's case, so compare without it.
+	if strings.EqualFold(subdomain, appurl.SignInHostnameLabel) {
+		s.handleAppSignIn(rw, r, host)
 		return appurl.ApplicationURL{}, false
 	}
 
@@ -685,6 +933,19 @@ func (s *Server) proxyWorkspaceApp(rw http.ResponseWriter, r *http.Request, appT
 	proxy := s.AgentProvider.ReverseProxy(appURL, s.DashboardURL, appToken.AgentID, app, s.Hostname)
 
 	proxy.ModifyResponse = func(r *http.Response) error {
+		// A path app shares its origin with the other path apps, and on the
+		// primary access URL with the dashboard, so it may not widen a
+		// service worker's scope beyond the script's path. A subdomain app
+		// may: the scope cannot leave the app's own origin.
+		if appToken.AccessMethod != AccessMethodSubdomain {
+			r.Header.Del("Service-Worker-Allowed")
+		}
+		// A browser may take a service worker script from its HTTP cache
+		// without sending the request here. Whether a worker is allowed
+		// depends on the visitor, so no response may be reused as a worker
+		// script, whoever it was served to.
+		r.Header.Add("Vary", "Service-Worker")
+
 		// If passthru behavior is set, disable our CORS header stripping.
 		if cors.HasBehavior(r.Request.Context(), codersdk.CORSBehaviorPassthru) {
 			return nil
