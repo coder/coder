@@ -881,6 +881,10 @@ type LSRequest struct {
 	// Whether the supplied path is relative to the user's home directory,
 	// or the root directory.
 	Relativity LSRelativity `json:"relativity"`
+	// PathOnly skips reading the directory entries and returns only the
+	// resolved path, with empty Contents. Agents that predate this field
+	// ignore it and return the full listing.
+	PathOnly bool `json:"path_only,omitempty"`
 }
 
 type LSRelativity string

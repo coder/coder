@@ -18,6 +18,9 @@ const planFileNamePrefix = "PLAN-"
 const LegacySharedPlanPath = "/home/coder/PLAN.md"
 
 // ResolveWorkspaceHome returns the workspace user's home directory.
+// It asks the agent for the path only, so the home directory is not
+// listed. Agents that do not support PathOnly return a full listing,
+// and only the path is read from it.
 func ResolveWorkspaceHome(
 	ctx context.Context,
 	conn workspacesdk.AgentConn,
@@ -29,6 +32,7 @@ func ResolveWorkspaceHome(
 	resp, err := conn.LS(ctx, "", workspacesdk.LSRequest{
 		Path:       []string{},
 		Relativity: workspacesdk.LSRelativityHome,
+		PathOnly:   true,
 	})
 	if err != nil {
 		return "", xerrors.Errorf("resolve workspace home: %w", err)
