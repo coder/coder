@@ -14,7 +14,7 @@ type ClickableElement = {
  */
 export type ClickableAriaRole = "button" | "switch";
 
-export type UseClickableResult<
+type UseClickableResult<
 	TElement extends ClickableElement = ClickableElement,
 	TRole extends ClickableAriaRole = ClickableAriaRole,
 > = Readonly<{

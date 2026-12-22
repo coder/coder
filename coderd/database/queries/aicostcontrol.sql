@@ -188,47 +188,17 @@ RETURNING *;
 
 -- name: EnsureActiveAIModel :one
 -- Returns the active model for the key, creating it when there is none.
--- Coder Agents configuration writes use it to find or create their model,
--- passing the configuration's display name, which a new model takes. They
--- then call SyncAIModelDisplayNameFromConfigs, which names an existing model.
+-- Coder Agents configuration writes use it to find or create their model.
 -- The no-op update makes RETURNING yield the existing row on conflict, and
 -- the unique index makes concurrent callers agree on one row.
 INSERT INTO ai_models (
-	organization_id, provider_id, model, display_name
+	organization_id, provider_id, model
 ) VALUES (
-	@organization_id::uuid, @provider_id::uuid, @model::text, @display_name::text
+	@organization_id::uuid, @provider_id::uuid, @model::text
 )
 ON CONFLICT (organization_id, provider_id, model) WHERE state = 'active'
 DO UPDATE SET updated_at = ai_models.updated_at
 RETURNING *;
-
--- name: SyncAIModelDisplayNameFromConfigs :exec
--- Sets an active model's display name to the one its live Coder Agents
--- configurations share, or empty when they disagree or there are none.
--- Configuration writes call it after creating, renaming, relinking or
--- deleting a configuration, passing that configuration's previous display
--- name, which is empty for a new one. Only a
--- model whose display name is empty or still that previous name changes, so
--- a name copied from a configuration follows it and any other name stays.
-WITH shared AS (
-	SELECT COALESCE((
-		SELECT MIN(configs.display_name)
-		FROM chat_model_configs AS configs
-		WHERE configs.ai_model_id = @ai_model_id::uuid
-			AND configs.deleted = FALSE
-			AND configs.display_name <> ''
-		HAVING COUNT(DISTINCT configs.display_name) = 1
-	), '')::text AS display_name
-)
-UPDATE ai_models
-SET display_name = shared.display_name,
-	updated_at = NOW()
-FROM shared
-WHERE ai_models.id = @ai_model_id::uuid
-	AND ai_models.organization_id = @organization_id::uuid
-	AND ai_models.state = 'active'
-	AND ai_models.display_name IN ('', @previous_display_name::text)
-	AND ai_models.display_name <> shared.display_name;
 
 -- name: RetireAIModel :one
 -- Retires an active model. Returns no rows when the model is not active.

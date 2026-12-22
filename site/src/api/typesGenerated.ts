@@ -2135,6 +2135,7 @@ export interface AssignableRoles extends Role {
 
 // From codersdk/audit.go
 export type AuditAction =
+	| "cancel"
 	| "close"
 	| "connect"
 	| "create"
@@ -2150,6 +2151,7 @@ export type AuditAction =
 	| "write";
 
 export const AuditActions: AuditAction[] = [
+	"cancel",
 	"close",
 	"connect",
 	"create",
@@ -2833,6 +2835,16 @@ export const ChatAutomationTargetModes: ChatAutomationTargetMode[] = [
 	"new_chat",
 ];
 
+// From codersdk/chatautomations.go
+/**
+ * ChatAutomationsFilter narrows the automations within an organization.
+ */
+export interface ChatAutomationsFilter {
+	readonly owner?: string;
+	readonly enabled?: boolean;
+	readonly q?: string;
+}
+
 // From codersdk/chats.go
 export type ChatBusyBehavior = "queue" | "steer";
 
@@ -3229,6 +3241,21 @@ export interface ChatDiffExternalAuth {
 	readonly display_icon: string;
 	readonly authenticate_url: string;
 }
+
+// From codersdk/chats.go
+/**
+ * ChatDiffFileContents contains the text used to expand a chat diff.
+ */
+export interface ChatDiffFileContents {
+	readonly contents: string;
+}
+
+// From codersdk/chats.go
+/**
+ * ChatDiffFileMaxSize is the largest file size, in bytes, returned by
+ * GetChatDiffLocalFile. Larger files return HTTP 413.
+ */
+export const ChatDiffFileMaxSize = 1048576;
 
 // From codersdk/chats.go
 /**
@@ -6039,6 +6066,8 @@ export interface DangerousConfig {
 	readonly allow_path_app_sharing: boolean;
 	readonly allow_path_app_site_owner_access: boolean;
 	readonly allow_all_cors: boolean;
+	readonly allow_template_admin_state_pull: boolean;
+	readonly allow_cross_origin_app_requests: boolean;
 }
 
 // From codersdk/database.go
@@ -6561,6 +6590,7 @@ export type Experiment =
 	| "enable-ai-workspace-debug"
 	| "example"
 	| "mcp-server-http"
+	| "mcp-server-producer-events"
 	| "no_nats_pubsub"
 	| "notifications"
 	| "open-preview"
@@ -6642,6 +6672,7 @@ export const Experiments: Experiment[] = [
 	"enable-ai-workspace-debug",
 	"example",
 	"mcp-server-http",
+	"mcp-server-producer-events",
 	"no_nats_pubsub",
 	"notifications",
 	"open-preview",
@@ -10481,6 +10512,7 @@ export type ResourceType =
 	| "user_skill"
 	| "workspace"
 	| "workspace_agent"
+	| "workspace_agent_port_share"
 	| "workspace_app"
 	| "workspace_build"
 	| "workspace_proxy";
@@ -10534,6 +10566,7 @@ export const ResourceTypes: ResourceType[] = [
 	"user_skill",
 	"workspace",
 	"workspace_agent",
+	"workspace_agent_port_share",
 	"workspace_app",
 	"workspace_build",
 	"workspace_proxy",
@@ -12112,11 +12145,20 @@ export interface UpdateChatAutoArchiveDaysRequest {
 
 // From codersdk/chatautomations.go
 /**
- * UpdateChatAutomationRequest turns an automation on or off. Turning it on
- * resumes with the next occurrence; missed occurrences do not run.
+ * UpdateChatAutomationRequest changes only the supplied fields. Only the
+ * owner may edit settings other than Enabled. Supplying TargetMode replaces
+ * the entire target, including clearing an omitted project.
  */
 export interface UpdateChatAutomationRequest {
-	readonly enabled: boolean;
+	readonly enabled?: boolean;
+	readonly name?: string;
+	readonly prompt?: string;
+	readonly schedule_cron?: string;
+	readonly schedule_time_zone?: string;
+	readonly target_mode?: ChatAutomationTargetMode;
+	readonly target_chat_id?: string;
+	readonly new_chat_model_config_id?: string;
+	readonly project_id?: string;
 }
 
 // From codersdk/chats.go

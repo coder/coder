@@ -1,4 +1,5 @@
-import { useFormik } from "formik";
+import { type FormikProps, useFormik } from "formik";
+import isEqual from "lodash/isEqual";
 import { useEffect, useId, useRef, useState } from "react";
 import {
 	useIsMutating,
@@ -7,6 +8,7 @@ import {
 	useQueryClient,
 } from "react-query";
 import { Navigate, useLocation, useParams } from "react-router";
+import { isApiError, mapApiErrorToFieldErrors } from "#/api/errors";
 import {
 	chatAutomation,
 	chatAutomationMutationFilter,
@@ -21,6 +23,7 @@ import type {
 import { ErrorAlert } from "#/components/Alert/ErrorAlert";
 import { Spinner } from "#/components/Spinner/Spinner";
 import { Switch } from "#/components/Switch/Switch";
+import { useAuthenticated } from "#/hooks/useAuthenticated";
 import { useDashboard } from "#/modules/dashboard/useDashboard";
 import { AutomationActions } from "./AgentAutomationsPage/AutomationActions";
 import {
@@ -28,12 +31,18 @@ import {
 	AutomationRetryButton,
 	AutomationSetupSection,
 } from "./components/AutomationForm/AutomationPageLayout";
+import {
+	type AutomationFormValues,
+	automationSchema,
+	automationTarget,
+	validateResources,
+} from "./components/AutomationForm/automationValues";
 import { useAutomationResources } from "./components/AutomationForm/useAutomationResources";
 import { normalizeLocationSearch } from "./components/ChatsSidebar/locationSearch";
 import { DeleteAutomationDialog } from "./components/DeleteAutomationDialog";
 import { useDialogFocusReturn } from "./components/useDialogFocusReturn";
 
-/** The update endpoint only accepts enabled, so other settings are read-only. */
+/** Edit a saved automation within its original organization. */
 const AgentEditAutomationPage: React.FC = () => {
 	const { experiments } = useDashboard();
 	const { organizationId, automationId } = useParams();
@@ -163,10 +172,135 @@ const LoadedAutomationEditor: React.FC<LoadedAutomationEditorProps> = ({
 	);
 };
 
+const savedValues = (automation: ChatAutomation): AutomationFormValues => ({
+	organization_id: automation.organization_id,
+	name: automation.name,
+	enabled: automation.enabled,
+	prompt: automation.prompt,
+	schedule_cron: automation.schedule_cron ?? "",
+	schedule_time_zone: automation.schedule_time_zone ?? "",
+	target_mode: automation.target_mode,
+	target_chat_id: automation.target_chat_id ?? "",
+	new_chat_model_config_id: automation.new_chat_model_config_id ?? "",
+	project_id: automation.project_id ?? "",
+});
+
+const changedSettings = (
+	values: AutomationFormValues,
+	initial: AutomationFormValues,
+): UpdateChatAutomationRequest => {
+	const target = automationTarget(values);
+	return {
+		...(values.enabled !== initial.enabled && { enabled: values.enabled }),
+		...(values.name.trim() !== initial.name && { name: values.name.trim() }),
+		...(values.prompt !== initial.prompt && { prompt: values.prompt }),
+		...(values.schedule_cron.trim() !== initial.schedule_cron && {
+			schedule_cron: values.schedule_cron.trim(),
+		}),
+		...(values.schedule_time_zone !== initial.schedule_time_zone && {
+			schedule_time_zone: values.schedule_time_zone,
+		}),
+		...(!isEqual(target, automationTarget(initial)) && target),
+	};
+};
+
+// Adopt server changes to untouched fields without normalizing in-progress
+// text or combining parts of two different targets.
+function refreshDraft(
+	form: FormikProps<AutomationFormValues>,
+	saved: AutomationFormValues,
+) {
+	const { initialValues: initial, values } = form;
+	if (form.isSubmitting || isEqual(initial, saved)) return;
+	form.resetForm({ values: saved });
+	if (!form.dirty) return;
+	const targetChanged = !isEqual(
+		automationTarget(values),
+		automationTarget(initial),
+	);
+	const merged = {
+		...saved,
+		...(targetChanged && {
+			target_mode: values.target_mode,
+			target_chat_id: values.target_chat_id,
+			new_chat_model_config_id: values.new_chat_model_config_id,
+			project_id: values.project_id,
+		}),
+	};
+	for (const field of [
+		"name",
+		"prompt",
+		"schedule_cron",
+		"schedule_time_zone",
+	] as const) {
+		if (values[field] !== initial[field]) merged[field] = values[field];
+	}
+	if (values.enabled !== initial.enabled) merged.enabled = values.enabled;
+	form.setFormikState((state) => ({
+		...state,
+		values: merged,
+		errors: form.errors,
+		touched: form.touched,
+	}));
+}
+
+const nameAndPromptSchema = automationSchema.pick(["name", "prompt"]);
+const scheduleSchema = automationSchema.omit([
+	"target_chat_id",
+	"new_chat_model_config_id",
+]);
+
 type EditAutomationFormProps = {
 	automation: ChatAutomation;
 	canUpdate: boolean | undefined;
 };
+
+function useEditAutomationForm(
+	automation: ChatAutomation,
+	canUpdate: boolean,
+	canEditSchedule: boolean,
+) {
+	const queryClient = useQueryClient();
+	const mutationFilter = chatAutomationMutationFilter(automation);
+	const busy = useIsMutating(mutationFilter) > 0;
+	const update = useMutation(
+		updateChatAutomation(
+			queryClient,
+			automation.organization_id,
+			automation.id,
+		),
+	);
+
+	const saved = savedValues(automation);
+	const form = useFormik<AutomationFormValues>({
+		initialValues: saved,
+		validationSchema: canEditSchedule ? scheduleSchema : nameAndPromptSchema,
+		onSubmit: async (_, helpers) => {
+			if (!canSubmit || queryClient.isMutating(mutationFilter)) return;
+			try {
+				const result = await update.mutateAsync(changes);
+				helpers.resetForm({ values: savedValues(result) });
+			} catch (error) {
+				if (isApiError(error)) {
+					helpers.setErrors(mapApiErrorToFieldErrors(error.response.data));
+				}
+			}
+		},
+	});
+	const resources = useAutomationResources(
+		form.values,
+		form.values.target_mode === "new_chat" || (canEditSchedule && canUpdate),
+	);
+	const changes = changedSettings(form.values, form.initialValues);
+	const targetValid =
+		changes.target_mode === undefined ||
+		Object.keys(validateResources(form.values, resources, true)).length === 0;
+	const editable = canUpdate && !busy;
+	const canSubmit = editable && targetValid && Object.keys(changes).length > 0;
+	refreshDraft(form, saved);
+	const submitError = isEqual(changes, update.variables) ? update.error : null;
+	return { form, resources, canSubmit, submitError, editable };
+}
 
 const EditAutomationForm: React.FC<EditAutomationFormProps> = ({
 	automation,
@@ -177,44 +311,15 @@ const EditAutomationForm: React.FC<EditAutomationFormProps> = ({
 	useEffect(() => {
 		headingRef.current?.focus();
 	}, []);
-	const queryClient = useQueryClient();
-	const mutationFilter = chatAutomationMutationFilter(automation);
-	const busy = useIsMutating(mutationFilter) > 0;
-	const editable = canUpdate === true && !busy;
 	const { organizations } = useDashboard();
-	const update = useMutation(
-		updateChatAutomation(
-			queryClient,
-			automation.organization_id,
-			automation.id,
-		),
-	);
-	const form = useFormik<UpdateChatAutomationRequest>({
-		initialValues: { enabled: automation.enabled },
-		enableReinitialize: true,
-		onSubmit: ({ enabled }, helpers) => {
-			if (
-				!editable ||
-				queryClient.isMutating(mutationFilter) ||
-				enabled === automation.enabled
-			) {
-				helpers.setSubmitting(false);
-				return;
-			}
-			update.mutate(enabled, {
-				onSuccess: (saved) =>
-					helpers.resetForm({ values: { enabled: saved.enabled } }),
-				onSettled: () => helpers.setSubmitting(false),
-			});
-		},
-	});
-	const resources = useAutomationResources(
-		automation,
-		automation.target_mode === "new_chat",
-	);
-	const isPending = update.isPending;
-	const switchDisabled = isPending || !editable;
-	const canSubmit = form.dirty && editable;
+	const { user } = useAuthenticated();
+	const owner = user.id === automation.owner_id;
+	const { form, resources, canSubmit, submitError, editable } =
+		useEditAutomationForm(
+			automation,
+			canUpdate === true,
+			owner && automation.kind === "schedule",
+		);
 	return (
 		<>
 			{canUpdate === false && (
@@ -222,9 +327,15 @@ const EditAutomationForm: React.FC<EditAutomationFormProps> = ({
 					You do not have permission to update this automation.
 				</p>
 			)}
+			{canUpdate && !owner && (
+				<p className="m-0 text-sm text-content-secondary">
+					Only the owner can edit this automation’s settings.
+				</p>
+			)}
 			<AutomationSetupSection
 				automation={automation}
 				headingRef={headingRef}
+				readOnly={!owner || !canUpdate}
 				action={
 					<label
 						htmlFor={switchId}
@@ -233,9 +344,8 @@ const EditAutomationForm: React.FC<EditAutomationFormProps> = ({
 						<Switch
 							id={switchId}
 							checked={form.values.enabled}
-							disabled={switchDisabled}
+							disabled={form.isSubmitting || !editable}
 							onCheckedChange={(value) => {
-								update.reset();
 								void form.setFieldValue("enabled", value);
 							}}
 						/>
@@ -246,8 +356,8 @@ const EditAutomationForm: React.FC<EditAutomationFormProps> = ({
 				form={form}
 				organizations={organizations}
 				resources={resources}
-				isPending={isPending}
-				submitError={update.error}
+				isPending={form.isSubmitting}
+				submitError={submitError}
 			/>
 		</>
 	);

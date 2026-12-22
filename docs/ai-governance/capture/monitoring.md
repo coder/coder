@@ -199,6 +199,7 @@ AI Gateway interception data can be exported for external analysis, compliance r
 ### REST API
 
 You can retrieve AI Gateway sessions via the Coder API, with filtering and pagination support.
+Results follow the same [role scoping as the dashboard](./ai-sessions.md#who-can-view-sessions).
 
 ```sh
 curl -X GET "https://coder.example.com/api/v2/ai-gateway/sessions" \

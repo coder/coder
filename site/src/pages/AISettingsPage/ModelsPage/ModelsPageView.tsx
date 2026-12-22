@@ -115,7 +115,7 @@ const listAIModelRows = (
 	page: number,
 	organizationFor: (organizationID: string) => Organization,
 	showOrganizations: boolean,
-	onOpen: (model: AIModel, organization: Organization) => void,
+	linkFor: (model: AIModel, organization: Organization) => string,
 ) =>
 	listModelRows(
 		filterAIModels(aiModels, filter),
@@ -128,7 +128,7 @@ const listAIModelRows = (
 					key={model.id}
 					model={model}
 					organization={showOrganizations ? modelOrganization : undefined}
-					onClick={() => onOpen(model, modelOrganization)}
+					link={linkFor(model, modelOrganization)}
 				/>
 			);
 		},
@@ -320,7 +320,6 @@ const ModelsPageView: React.FC<ModelsPageViewProps> = ({
 	organizationFilterMatchesNone,
 	addModelOrganization,
 }) => {
-	const navigate = useNavigate();
 	const [searchParams] = useSearchParams();
 	const { organization, accessibleOrganizations } = useOrganizationModels();
 
@@ -354,11 +353,7 @@ const ModelsPageView: React.FC<ModelsPageViewProps> = ({
 				providerIcon={provider?.providerDescriptor.icon}
 				hasProvider={provider !== undefined}
 				providerEnabled={provider?.providerDescriptor.enabled ?? false}
-				onClick={() =>
-					void navigate(
-						organizationModelPath(modelOrganization, model.id, searchParams),
-					)
-				}
+				link={organizationModelPath(modelOrganization, model.id, searchParams)}
 			/>
 		);
 	};
@@ -370,9 +365,7 @@ const ModelsPageView: React.FC<ModelsPageViewProps> = ({
 				(id) => organizationOf(organizationByID, organization, id),
 				showOrganizations,
 				(model, modelOrganization) =>
-					void navigate(
-						organizationAIModelPath(modelOrganization, model.id, searchParams),
-					),
+					organizationAIModelPath(modelOrganization, model.id, searchParams),
 			)
 		: listModelRows(
 				filterModels(models, filters, providerNameByID, providerByID),

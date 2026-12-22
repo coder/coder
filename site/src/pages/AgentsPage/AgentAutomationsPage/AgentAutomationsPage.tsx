@@ -1,11 +1,15 @@
 import { useEffect, useRef, useState } from "react";
 import { useQueries, useQuery } from "react-query";
-import { Navigate, useLocation } from "react-router";
+import { Navigate, useSearchParams } from "react-router";
 import {
 	chatAutomationPermissions,
 	chatAutomations,
 } from "#/api/queries/chatAutomations";
-import type { ChatAutomation } from "#/api/typesGenerated";
+import type { ChatAutomation, Organization } from "#/api/typesGenerated";
+import { useFilter, useFilterParamsKey } from "#/components/Filter/Filter";
+import { extractFreeText } from "#/components/Filter/FilterCombobox/filterQuery";
+import { parseFilterTokens } from "#/components/Filter/filterQuery";
+import { listedOrganizations } from "#/components/Filter/organizationOptions";
 import { ScrollArea } from "#/components/ScrollArea/ScrollArea";
 import { useTime } from "#/hooks/useTime";
 import { useDashboard } from "#/modules/dashboard/useDashboard";
@@ -17,6 +21,42 @@ import { AgentAutomationsPageView } from "./AgentAutomationsPageView";
 
 const FIFTEEN_MINUTES = 15 * 60_000;
 
+const agentsBackSearch = (searchParams: URLSearchParams) => {
+	const params = new URLSearchParams(searchParams);
+	params.delete(useFilterParamsKey);
+	return params.toString();
+};
+
+const automationListFilters = (
+	query: string,
+	organizations: readonly Organization[],
+) => {
+	const tokens = parseFilterTokens(query).map(({ key, value }) => ({
+		key: key.toLowerCase(),
+		value,
+	}));
+	const names = tokens
+		.filter(({ key }) => key === "organization")
+		.map(({ value }) => value.toLowerCase());
+	const owner = tokens.findLast(({ key }) => key === "owner")?.value;
+	const status = tokens
+		.findLast(({ key }) => key === "status")
+		?.value.toLowerCase();
+	if (status && status !== "enabled" && status !== "disabled") {
+		return { selectedOrganizations: [], params: {} };
+	}
+	return {
+		selectedOrganizations: listedOrganizations(names, organizations),
+		params: {
+			owner,
+			enabled: status === undefined ? undefined : status === "enabled",
+			q:
+				extractFreeText(query, ["owner", "organization", "status"]) ||
+				undefined,
+		},
+	};
+};
+
 const AgentAutomationsPage: React.FC = () => {
 	const { experiments } = useDashboard();
 	if (!experiments.includes("chat-automations")) {
@@ -26,15 +66,24 @@ const AgentAutomationsPage: React.FC = () => {
 };
 
 const AgentAutomationsPageContent: React.FC = () => {
-	const { search } = useLocation();
 	const { organizations } = useDashboard();
 	const now = useTime(
 		() => Math.floor(Date.now() / FIFTEEN_MINUTES) * FIFTEEN_MINUTES,
 		{ interval: 60_000 },
 	);
+	const [searchParams, setSearchParams] = useSearchParams();
+	const filter = useFilter({
+		searchParams,
+		onSearchParamsChange: (params) =>
+			setSearchParams(params, { replace: true }),
+	});
+	const { selectedOrganizations, params } = automationListFilters(
+		filter.query,
+		organizations,
+	);
 	const automationQueries = useQueries({
-		queries: organizations.map((organization) =>
-			chatAutomations(organization.id),
+		queries: selectedOrganizations.map((organization) =>
+			chatAutomations(organization.id, params),
 		),
 	});
 	const automations = automationQueries.flatMap((query) => query.data ?? []);
@@ -59,7 +108,7 @@ const AgentAutomationsPageContent: React.FC = () => {
 		focusFallbackRef.current?.focus();
 	}, []);
 
-	const loadErrors = organizations.flatMap((organization, index) => {
+	const loadErrors = selectedOrganizations.flatMap((organization, index) => {
 		const query = automationQueries[index];
 		return query.isError
 			? [{ organization, error: query.error, isRetrying: query.isFetching }]
@@ -71,7 +120,7 @@ const AgentAutomationsPageContent: React.FC = () => {
 			<title>{pageTitle("Automations", "Agents")}</title>
 			<AgentPageHeader
 				mobileBack={{
-					to: { pathname: "/agents", search },
+					to: { pathname: "/agents", search: agentsBackSearch(searchParams) },
 					label: "Back",
 					alignWithChatTopBar: true,
 				}}
@@ -84,6 +133,7 @@ const AgentAutomationsPageContent: React.FC = () => {
 					className="mx-auto w-full max-w-4xl"
 				>
 					<AgentAutomationsPageView
+						filter={filter}
 						now={now}
 						automations={automations}
 						organizations={organizations}
@@ -102,7 +152,7 @@ const AgentAutomationsPageContent: React.FC = () => {
 						loadErrors={loadErrors}
 						onRetry={(organizationId) => {
 							focusFallbackRef.current?.focus();
-							const index = organizations.findIndex(
+							const index = selectedOrganizations.findIndex(
 								(organization) => organization.id === organizationId,
 							);
 							void automationQueries[index]?.refetch();

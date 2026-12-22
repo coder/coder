@@ -485,7 +485,6 @@ func TestMigrationChain(t *testing.T) {
 		{"Migration000656AIModelConfigCustomRoles", 656, testMigration000656AIModelConfigCustomRoles},
 		{"Migration000661WorkspaceBuildDeadlineReason", 661, testMigration000661WorkspaceBuildDeadlineReason},
 		{"Migration000662AIGovernanceModels", 662, testMigration000662AIGovernanceModels},
-		{"Migration000663AIModelDisplayNamesFromConfigs", 663, testMigration000663AIModelDisplayNamesFromConfigs},
 	}
 	for _, step := range steps {
 		stepTo(step.version - 1)
@@ -4998,70 +4997,4 @@ func testMigration000662AIGovernanceModels(t *testing.T, sqlDB *sql.DB, next mig
 	_, err = sqlDB.ExecContext(ctx, string(upSQL))
 	require.NoError(t, err)
 	require.Equal(t, uuid.NullUUID{UUID: agentsOnlyID, Valid: true}, configModel(cfgAgentsA))
-}
-
-// Migration 000663 gives active AI Governance models without a display name
-// the one their live Coder Agents configurations share.
-func testMigration000663AIModelDisplayNamesFromConfigs(t *testing.T, sqlDB *sql.DB, next migrationStepper) {
-	const migrationVersion = 663
-
-	ctx := testutil.Context(t, testutil.WaitLong)
-	orgID := insertMigrationTestOrganization(ctx, t, sqlDB, []string{})
-	providerID := uuid.New()
-	shared, disagree, unserved, named, retired, deletedOnly := uuid.New(), uuid.New(), uuid.New(), uuid.New(), uuid.New(), uuid.New()
-
-	for i, fixture := range []struct {
-		query string
-		args  []any
-	}{
-		{
-			`INSERT INTO ai_providers (id, type, name, base_url) VALUES ($1, 'anthropic', $2, 'https://example.com')`,
-			[]any{providerID, "provider-" + providerID.String()},
-		},
-		{
-			`INSERT INTO ai_models (id, organization_id, provider_id, model, display_name, state) VALUES
-				($1, $7, $8, 'shared', '', 'active'),
-				($2, $7, $8, 'disagree', '', 'active'),
-				($3, $7, $8, 'unserved', '', 'active'),
-				($4, $7, $8, 'named', 'Own name', 'active'),
-				($5, $7, $8, 'retired', '', 'retired'),
-				($6, $7, $8, 'deleted-only', '', 'active')`,
-			[]any{shared, disagree, unserved, named, retired, deletedOnly, orgID, providerID},
-		},
-		{
-			// Each model's configurations: shared has two that agree plus one
-			// without a name, disagree has two different names, and the rest
-			// have only a deleted or an ignored configuration.
-			`INSERT INTO chat_model_configs (model, display_name, context_limit, compression_threshold, ai_provider_id, ai_model_id, organization_id, deleted) VALUES
-				('shared', 'Shared name', 128000, 70, $1, $2, $7, FALSE),
-				('shared', 'Shared name', 128000, 70, $1, $2, $7, FALSE),
-				('shared', '', 128000, 70, $1, $2, $7, FALSE),
-				('disagree', 'First', 128000, 70, $1, $3, $7, FALSE),
-				('disagree', 'Second', 128000, 70, $1, $3, $7, FALSE),
-				('named', 'Config name', 128000, 70, $1, $4, $7, FALSE),
-				('retired', 'Retired name', 128000, 70, $1, $5, $7, FALSE),
-				('deleted-only', 'Deleted name', 128000, 70, $1, $6, $7, TRUE)`,
-			[]any{providerID, shared, disagree, named, retired, deletedOnly, orgID},
-		},
-	} {
-		_, err := sqlDB.ExecContext(ctx, fixture.query, fixture.args...)
-		require.NoError(t, err, "fixture %d", i)
-	}
-
-	version, _, err := next()
-	require.NoError(t, err)
-	require.EqualValues(t, migrationVersion, version)
-
-	displayName := func(id uuid.UUID) string {
-		t.Helper()
-		var name string
-		require.NoError(t, sqlDB.QueryRowContext(ctx, `SELECT display_name FROM ai_models WHERE id = $1`, id).Scan(&name))
-		return name
-	}
-	require.Equal(t, "Shared name", displayName(shared))
-	require.Empty(t, displayName(disagree))
-	require.Empty(t, displayName(unserved))
-	require.Equal(t, "Own name", displayName(named))
-	require.Empty(t, displayName(retired))
-	require.Empty(t, displayName(deletedOnly))
 }

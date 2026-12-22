@@ -4520,12 +4520,11 @@ func TestCreateChatModelConfig(t *testing.T) {
 		aiProvider := createAIProviderForTest(t, client, "openai", "test-api-key")
 
 		contextLimit := int64(4096)
-		create := func(displayName string) database.ChatModelConfig {
+		create := func() database.ChatModelConfig {
 			t.Helper()
 			created, err := client.CreateChatModel(ctx, firstUser.OrganizationID, codersdk.CreateChatModelRequest{
 				AIProviderID: &aiProvider.ID,
 				Model:        "gpt-4o-mini",
-				DisplayName:  displayName,
 				ContextLimit: &contextLimit,
 			})
 			require.NoError(t, err)
@@ -4533,9 +4532,7 @@ func TestCreateChatModelConfig(t *testing.T) {
 			require.NoError(t, err)
 			return stored
 		}
-		// The first configuration names the model, and a later one with
-		// another name does not rename it.
-		first, second := create("GPT-4o mini"), create("Fast mini")
+		first, second := create(), create()
 		require.True(t, first.AIModelID.Valid)
 		require.Equal(t, first.AIModelID, second.AIModelID)
 
@@ -4544,91 +4541,7 @@ func TestCreateChatModelConfig(t *testing.T) {
 		require.Equal(t, firstUser.OrganizationID, aiModel.OrganizationID)
 		require.Equal(t, aiProvider.ID, aiModel.ProviderID)
 		require.Equal(t, "gpt-4o-mini", aiModel.Model)
-		require.Equal(t, "GPT-4o mini", aiModel.DisplayName)
 		require.Equal(t, "active", aiModel.State)
-	})
-
-	t.Run("AIGovernanceModelNameFollowsConfigurations", func(t *testing.T) {
-		t.Parallel()
-
-		ctx := testutil.Context(t, testutil.WaitLong)
-		client, db := newChatClientWithDatabase(t)
-		firstUser := coderdtest.CreateFirstUser(t, client.Client)
-		aiProvider := createAIProviderForTest(t, client, "openai", "test-api-key")
-
-		contextLimit := int64(4096)
-		createFor := func(model, displayName string) codersdk.ChatModel {
-			t.Helper()
-			created, err := client.CreateChatModel(ctx, firstUser.OrganizationID, codersdk.CreateChatModelRequest{
-				AIProviderID: &aiProvider.ID,
-				Model:        model,
-				DisplayName:  displayName,
-				ContextLimit: &contextLimit,
-			})
-			require.NoError(t, err)
-			return created
-		}
-		create := func(displayName string) codersdk.ChatModel {
-			t.Helper()
-			return createFor("gpt-4o-mini", displayName)
-		}
-		aiModelName := func(id uuid.UUID) string {
-			t.Helper()
-			aiModel, err := db.GetAIModelByID(dbauthz.AsSystemRestricted(ctx), id)
-			require.NoError(t, err)
-			return aiModel.DisplayName
-		}
-		modelName := func(configID uuid.UUID) string {
-			t.Helper()
-			config, err := db.GetChatModelConfigByID(dbauthz.AsSystemRestricted(ctx), configID)
-			require.NoError(t, err)
-			aiModel, err := db.GetAIModelByID(dbauthz.AsSystemRestricted(ctx), config.AIModelID.UUID)
-			require.NoError(t, err)
-			return aiModel.DisplayName
-		}
-
-		first := create("GPT Fast")
-		require.Equal(t, "GPT Fast", modelName(first.ID))
-
-		// Renaming the configuration that named the model renames the model.
-		_, err := client.UpdateChatModel(ctx, firstUser.OrganizationID, first.ID, codersdk.UpdateChatModelRequest{DisplayName: "GPT 5"})
-		require.NoError(t, err)
-		require.Equal(t, "GPT 5", modelName(first.ID))
-
-		// Another configuration with another name leaves the name alone, and
-		// renaming it does not take the name over.
-		second := create("Other")
-		require.Equal(t, "GPT 5", modelName(second.ID))
-		_, err = client.UpdateChatModel(ctx, firstUser.OrganizationID, second.ID, codersdk.UpdateChatModelRequest{DisplayName: "Still other"})
-		require.NoError(t, err)
-		require.Equal(t, "GPT 5", modelName(second.ID))
-
-		// Deleting the configuration that named the model gives it the name
-		// of the configuration left.
-		require.NoError(t, client.DeleteChatModel(ctx, firstUser.OrganizationID, first.ID))
-		require.Equal(t, "Still other", modelName(second.ID))
-
-		// Moving a configuration to another model takes its name along: the
-		// model it leaves drops it, and the model it joins takes it.
-		mover := createFor("gpt-4.1", "Mover")
-		left, err := db.GetChatModelConfigByID(dbauthz.AsSystemRestricted(ctx), mover.ID)
-		require.NoError(t, err)
-		_, err = client.UpdateChatModel(ctx, firstUser.OrganizationID, mover.ID, codersdk.UpdateChatModelRequest{Model: "gpt-4.1-mini"})
-		require.NoError(t, err)
-		require.Empty(t, aiModelName(left.AIModelID.UUID))
-		require.Equal(t, "Mover", modelName(mover.ID))
-
-		// Creating a configuration names an unnamed model only when every
-		// live configuration agrees, the same rule as the other writes.
-		a := createFor("gpt-4.1", "A")
-		require.Equal(t, "A", aiModelName(left.AIModelID.UUID))
-		createFor("gpt-4.1", "B")
-		require.Equal(t, "A", aiModelName(left.AIModelID.UUID))
-		_, err = client.UpdateChatModel(ctx, firstUser.OrganizationID, a.ID, codersdk.UpdateChatModelRequest{DisplayName: "C"})
-		require.NoError(t, err)
-		require.Empty(t, aiModelName(left.AIModelID.UUID))
-		createFor("gpt-4.1", "D")
-		require.Empty(t, aiModelName(left.AIModelID.UUID))
 	})
 
 	t.Run("ProviderReferenceLockFailureUsesCreateErrorText", func(t *testing.T) {

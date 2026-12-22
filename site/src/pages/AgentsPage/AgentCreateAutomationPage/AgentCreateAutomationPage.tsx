@@ -1,4 +1,3 @@
-import cronParser from "cron-parser";
 import { useFormik } from "formik";
 import { useState } from "react";
 import {
@@ -8,117 +7,30 @@ import {
 	useQueryClient,
 } from "react-query";
 import { Navigate, useLocation } from "react-router";
-import * as Yup from "yup";
 import { isApiError, mapApiErrorToFieldErrors } from "#/api/errors";
 import { createChatAutomation } from "#/api/queries/chatAutomations";
 import { permittedOrganizations } from "#/api/queries/organizations";
-import type {
-	CreateChatAutomationRequest,
-	Organization,
-} from "#/api/typesGenerated";
+import type { Organization } from "#/api/typesGenerated";
 import { ErrorAlert } from "#/components/Alert/ErrorAlert";
 import { Spinner } from "#/components/Spinner/Spinner";
 import {
 	getDefaultOrganizationId,
 	useDashboard,
 } from "#/modules/dashboard/useDashboard";
-import { maxCharacters } from "#/utils/formUtils";
-import { timeZones } from "#/utils/timeZones";
-import type { AutomationFormValues } from "../components/AutomationForm/AutomationForm";
 import {
 	AutomationPageLayout,
 	AutomationRetryButton,
 	AutomationSetupSection,
 } from "../components/AutomationForm/AutomationPageLayout";
+import {
+	type AutomationFormValues,
+	automationSchema,
+	automationTarget,
+	validateResources,
+} from "../components/AutomationForm/automationValues";
 import { useAutomationResources } from "../components/AutomationForm/useAutomationResources";
 import { normalizeLocationSearch } from "../components/ChatsSidebar/locationSearch";
 import { buildAgentAutomationEditPath } from "../utils/navigation";
-
-const validationSchema = Yup.object({
-	organization_id: Yup.string().required("Select an organization."),
-	name: maxCharacters("Name", 128)
-		.required("Enter a name.")
-		.test(
-			"no-null",
-			"The name cannot contain null characters.",
-			(value) => !value?.includes("\0"),
-		),
-	prompt: Yup.string()
-		.required("Enter a prompt.")
-		.test("nonblank", "Enter a prompt.", (value) => Boolean(value?.trim()))
-		.test(
-			"bytes",
-			"Use a prompt of 131,072 bytes or fewer.",
-			(value) => new TextEncoder().encode(value).length <= 131_072,
-		)
-		.test(
-			"no-null",
-			"The prompt cannot contain null characters.",
-			(value) => !value?.includes("\0"),
-		),
-	schedule_cron: Yup.string()
-		.trim()
-		.required("Enter a five-field cron expression.")
-		.test("cron", "Enter a valid five-field cron expression.", (value) => {
-			if (value?.split(/\s+/).length !== 5) return false;
-			// The server checks the minimum interval between scheduled runs.
-			try {
-				cronParser.parseExpression(value);
-				return true;
-			} catch {
-				return false;
-			}
-		}),
-	schedule_time_zone: Yup.string()
-		.required("Select a time zone.")
-		.oneOf(timeZones, "Select a time zone."),
-	new_chat_model_config_id: Yup.string().when("target_mode", {
-		is: "new_chat",
-		then: (schema) => schema.required("Select a model."),
-	}),
-	target_chat_id: Yup.string().when("target_mode", {
-		is: "existing_chat",
-		then: (schema) => schema.required("Select a chat."),
-	}),
-});
-
-const validateResources = (
-	values: AutomationFormValues,
-	{
-		modelOptions,
-		projects,
-		chats,
-	}: Pick<
-		ReturnType<typeof useAutomationResources>,
-		"modelOptions" | "projects" | "chats"
-	>,
-	canCreate: boolean,
-) => {
-	const errors: Partial<Record<keyof AutomationFormValues, string>> = {};
-	if (!canCreate) {
-		errors.organization_id = "Select an accessible organization.";
-	}
-	if (values.target_mode === "new_chat") {
-		if (
-			!modelOptions.some(
-				(option) => option.id === values.new_chat_model_config_id,
-			)
-		) {
-			errors.new_chat_model_config_id =
-				"Select an available model in this organization.";
-		}
-		if (
-			values.project_id &&
-			!projects.some((project) => project.id === values.project_id)
-		) {
-			errors.project_id = "Select an available project or none.";
-		}
-	} else if (!chats.some((chat) => chat.id === values.target_chat_id)) {
-		errors.target_chat_id =
-			"Select one of your active chats in this organization.";
-	}
-	return errors;
-};
 
 /** Replaces the draft route with the saved automation editor on success. */
 const AgentCreateAutomationPage: React.FC = () => {
@@ -196,6 +108,7 @@ const CreateAutomationForm: React.FC<CreateAutomationFormProps> = ({
 	const form = useFormik<AutomationFormValues>({
 		initialValues: {
 			organization_id: initialOrganizationId,
+			enabled: true,
 			name: "",
 			prompt: "",
 			target_mode: "new_chat",
@@ -206,7 +119,7 @@ const CreateAutomationForm: React.FC<CreateAutomationFormProps> = ({
 			project_id: "",
 		},
 		validateOnMount: true,
-		validationSchema,
+		validationSchema: automationSchema,
 		onSubmit: async (values, helpers) => {
 			const errors = validateResources(values, resources, canCreate);
 			if (Object.keys(errors).length > 0) {
@@ -214,20 +127,12 @@ const CreateAutomationForm: React.FC<CreateAutomationFormProps> = ({
 				return;
 			}
 
-			const req: CreateChatAutomationRequest = {
+			const req = {
 				name: values.name.trim(),
 				prompt: values.prompt,
-				target_mode: values.target_mode,
 				schedule_cron: values.schedule_cron.trim(),
 				schedule_time_zone: values.schedule_time_zone,
-				...(values.target_mode === "new_chat"
-					? {
-							new_chat_model_config_id: values.new_chat_model_config_id,
-							...(values.project_id && { project_id: values.project_id }),
-						}
-					: {
-							target_chat_id: values.target_chat_id,
-						}),
+				...automationTarget(values),
 			};
 			try {
 				await createMutation.mutateAsync({

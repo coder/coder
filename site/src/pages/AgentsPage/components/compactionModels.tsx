@@ -79,17 +79,14 @@ export const getCompactionCatalog = (input: CatalogInput) => {
 		providerOptions.map(({ value, label }) => [value, label]),
 	);
 
-	// Add detail only when the shorter label would be ambiguous in this organization.
 	const labels = models.map((model) => {
 		const name = getModelLabel(model);
 		const label = providerLabels.get(model.ai_provider_id) ?? "Unknown";
 		const identity = [model.organization_id, name];
-		const nameKey = JSON.stringify(identity);
 		const providerLabelKey = JSON.stringify([...identity, label]);
 		const modelKey = JSON.stringify([...identity, label, model.model]);
-		return { model, name, label, nameKey, providerLabelKey, modelKey };
+		return { model, name, label, providerLabelKey, modelKey };
 	});
-	const nameCounts = countBy(labels, "nameKey");
 	const providerLabelCounts = countBy(labels, "providerLabelKey");
 	const modelCounts = countBy(labels, "modelKey");
 
@@ -100,6 +97,7 @@ export const getCompactionCatalog = (input: CatalogInput) => {
 		const organization = byOrg.get(model.organization_id);
 		const orgLabel = organization?.display_name ?? model.organization_id;
 
+		// Add the model and ID only when the provider alone is ambiguous.
 		let detail = label;
 		if (providerLabelCounts[entry.providerLabelKey] > 1) {
 			detail += ` · ${model.model}`;
@@ -118,7 +116,6 @@ export const getCompactionCatalog = (input: CatalogInput) => {
 			icon,
 			detail,
 			multiOrg,
-			showDetail: nameCounts[entry.nameKey] > 1,
 			label: `${name} compaction threshold for ${orgLabel} (${detail})`,
 			modelLabel: multiOrg ? `${modelLabel} in ${orgLabel}` : modelLabel,
 			search: [name, model.model, orgLabel, organization?.name, label, provider]

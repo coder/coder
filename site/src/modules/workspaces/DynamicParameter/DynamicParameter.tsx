@@ -376,7 +376,6 @@ const ParameterField: React.FC<ParameterFieldProps> = ({
 					commandProps={{ label: parameter.display_name || parameter.name }}
 					data-testid={`multiselect-${parameter.name}`}
 					options={options}
-					defaultOptions={selectedOptions}
 					value={selectedOptions}
 					onChange={(newValues) => {
 						const values = newValues.map((option) => option.value);

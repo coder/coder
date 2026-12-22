@@ -3154,7 +3154,11 @@
     {"kind":"ALTER TABLE","table":"ai_models"},
     {"kind":"SCAN","table":"ai_models"}
   ],
-  "000663": [
-    {"kind":"UPDATE","table":"ai_models"}
+  "000664": [
+    {"kind":"CREATE TABLE","table":"mcp_server_producer_events"},
+    {"kind":"CREATE INDEX","table":"mcp_server_producer_events"},
+    {"kind":"CREATE INDEX","table":"mcp_server_producer_events"},
+    {"kind":"CREATE INDEX","table":"mcp_server_producer_events"},
+    {"kind":"CREATE INDEX","table":"mcp_server_producer_events"}
   ]
 }

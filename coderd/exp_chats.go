@@ -2253,8 +2253,7 @@ func (api *API) getChatAttachments(rw http.ResponseWriter, r *http.Request) {
 }
 
 // authorizeChatWorkspaceExec enforces the workspace-level permissions
-// shared by the chat stream endpoints that proxy a live websocket into
-// the workspace agent (currently /stream/git and /stream/desktop).
+// for chat endpoints that reach the workspace agent.
 //
 // The chat row only authorizes the chat owner, so callers also need
 // exec-level access (ApplicationConnect or SSH) to the bound workspace.
@@ -2284,7 +2283,7 @@ func (api *API) authorizeChatWorkspaceExec(
 // authorizeChatWorkspaceExecWithStatus is authorizeChatWorkspaceExec
 // with caller-chosen statuses and messages for the no-workspace and
 // workspace-not-found failures. The workspace upload endpoint reports
-// these as 409 conflicts while the stream endpoints use 400.
+// these as 409 conflicts; authorizeChatWorkspaceExec uses 400.
 //
 //nolint:revive // HTTP handler writes to ResponseWriter.
 func (api *API) authorizeChatWorkspaceExecWithStatus(
@@ -2492,6 +2491,149 @@ proxyLoop:
 	cancel()
 	wg.Wait()
 	_ = clientStream.Close(websocket.StatusGoingAway)
+}
+
+const (
+	chatDiffFileTooLargeMessage    = "File is too large to expand."
+	chatDiffFileInvalidUTF8Message = "Files that are not valid UTF-8 cannot be expanded."
+)
+
+func chatDiffFileTooLargeDetail() string {
+	return fmt.Sprintf("Files larger than %g MiB cannot load hidden context lines.", float64(codersdk.ChatDiffFileMaxSize)/(1<<20))
+}
+
+// EXPERIMENTAL: this endpoint is experimental and is subject to change.
+//
+// @Summary Get a file from a chat's workspace
+// @ID get-a-file-from-a-chats-workspace
+// @Security CoderSessionToken
+// @Tags Chats
+// @Produce json
+// @Param chat path string true "Chat ID" format(uuid)
+// @Param repo_root query string true "Caller-selected absolute directory in the workspace"
+// @Param path query string true "File path relative to repo_root"
+// @Success 200 {object} codersdk.ChatDiffFileContents
+// @Failure 400 {object} codersdk.Response
+// @Failure 403 {object} codersdk.Response
+// @Failure 404 {object} codersdk.Response
+// @Failure 409 {object} codersdk.Response "Restart the workspace to update the agent"
+// @Failure 413 {object} codersdk.Response
+// @Failure 422 {object} codersdk.Response "File contents are not valid UTF-8"
+// @Failure 500 {object} codersdk.Response
+// @Failure 502 {object} codersdk.Response
+// @Router /api/v2/chats/{chat}/diff/local-file [get]
+// @Description Returns the current file contents without changing line endings. Requires workspace SSH access. Paths and symlinks that leave the caller-selected repo_root are refused.
+//
+//nolint:revive // HTTP handler writes to ResponseWriter.
+func (api *API) getChatDiffLocalFile(rw http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	chat := httpmw.ChatParam(r)
+
+	query, queryErr := url.ParseQuery(r.URL.RawQuery)
+	parser := httpapi.NewQueryParamParser().RequiredNotEmpty("repo_root", "path")
+	repoRoot := parser.String(query, "", "repo_root")
+	filePath := parser.String(query, "", "path")
+
+	if queryErr != nil {
+		parser.Errors = append(parser.Errors, codersdk.ValidationError{Field: "query", Detail: "Query parameters must use valid URL encoding."})
+	}
+	parser.ErrorExcessParams(query)
+
+	if len(parser.Errors) > 0 {
+		httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{
+			Message:     "Query parameters have invalid values.",
+			Validations: parser.Errors,
+		})
+		return
+	}
+
+	workspace, ok := api.authorizeChatWorkspaceExec(rw, r, chat, "Chat has no workspace to read files from.")
+	if !ok {
+		return
+	}
+
+	// repo_root is caller-selected, so ApplicationConnect alone must not grant filesystem access.
+	if !api.Authorize(r, policy.ActionSSH, workspace) {
+		httpapi.Write(ctx, rw, http.StatusForbidden, codersdk.Response{
+			Message: "Reading workspace files requires SSH access to the workspace.",
+		})
+		return
+	}
+
+	agentID, ok := api.connectedChatAgentID(rw, r, chat.WorkspaceID.UUID, codersdk.ChatGitWatchAgentStateMessage)
+	if !ok {
+		return
+	}
+
+	dialCtx, dialCancel := context.WithTimeout(ctx, 30*time.Second)
+	agentConn, release, err := api.agentProvider.AgentConn(dialCtx, agentID)
+	dialCancel()
+	if err != nil {
+		api.writeChatDiffLocalFileError(ctx, rw, agentID, err)
+		return
+	}
+	defer release()
+
+	const limit = codersdk.ChatDiffFileMaxSize + 1
+	readCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+
+	reader, _, err := agentConn.ReadFileInRoot(readCtx, repoRoot, filePath, 0, limit)
+	if err != nil {
+		api.writeChatDiffLocalFileError(ctx, rw, agentID, err)
+		return
+	}
+	defer reader.Close()
+
+	contents, err := io.ReadAll(io.LimitReader(reader, limit))
+	if err != nil {
+		api.writeChatDiffLocalFileError(ctx, rw, agentID, err)
+		return
+	}
+
+	if int64(len(contents)) > codersdk.ChatDiffFileMaxSize {
+		httpapi.Write(ctx, rw, http.StatusRequestEntityTooLarge, codersdk.Response{
+			Message: chatDiffFileTooLargeMessage,
+			Detail:  chatDiffFileTooLargeDetail(),
+		})
+		return
+	}
+
+	if !utf8.Valid(contents) {
+		httpapi.Write(ctx, rw, http.StatusUnprocessableEntity, codersdk.Response{Message: chatDiffFileInvalidUTF8Message})
+		return
+	}
+
+	rw.Header().Set("Cache-Control", "no-store")
+	httpapi.Write(ctx, rw, http.StatusOK, codersdk.ChatDiffFileContents{Contents: string(contents)})
+}
+
+func (api *API) writeChatDiffLocalFileError(ctx context.Context, rw http.ResponseWriter, agentID uuid.UUID, err error) {
+	if ctx.Err() != nil {
+		return
+	}
+
+	// Agents that predate rooted reads reject the root query parameter.
+	if agentErr, ok := errors.AsType[*codersdk.Error](err); ok && agentErr.StatusCode() == http.StatusBadRequest {
+		for _, v := range agentErr.Validations {
+			if v.Field == "root" {
+				httpapi.Write(ctx, rw, http.StatusConflict, codersdk.Response{
+					Message: "Your workspace agent is out of date.",
+					Detail:  "Restart your workspace to expand the diff.",
+				})
+				return
+			}
+		}
+	}
+
+	const message = "Failed to read workspace file."
+	if writeAgentError(ctx, rw, err, message) {
+		return
+	}
+
+	// Transport errors can include the agent's tailnet URL.
+	api.Logger.Warn(ctx, "read chat diff file", slog.F("agent_id", agentID), slog.Error(err))
+	httpapi.Write(ctx, rw, http.StatusBadGateway, codersdk.Response{Message: message})
 }
 
 // EXPERIMENTAL: this endpoint is experimental and is subject to change.
@@ -8826,7 +8968,7 @@ func (api *API) createChatModelConfig(rw http.ResponseWriter, r *http.Request) {
 		}
 		insertParams.IsDefault = insertAsDefault
 
-		insertParams.AIModelID, err = ensureChatModelConfigAIModel(ctx, tx, insertParams.OrganizationID, insertParams.AIProviderID.UUID, insertParams.Model, insertParams.DisplayName)
+		insertParams.AIModelID, err = ensureChatModelConfigAIModel(ctx, tx, insertParams.OrganizationID, insertParams.AIProviderID.UUID, insertParams.Model)
 		if err != nil {
 			return err
 		}
@@ -8839,9 +8981,6 @@ func (api *API) createChatModelConfig(rw http.ResponseWriter, r *http.Request) {
 			return err
 		}
 		inserted = config
-		if err := syncChatModelConfigAIModelName(ctx, tx, config.OrganizationID, config.AIModelID, ""); err != nil {
-			return err
-		}
 
 		//nolint:gocritic // The provider fetch only reads the redacted descriptor fields.
 		lockedAIProvider, err := tx.GetAIProviderSummaryByIDForReferenceLock(dbauthz.AsAIProviderMetadataReader(ctx), insertParams.AIProviderID.UUID)
@@ -9038,7 +9177,7 @@ func (api *API) updateChatModelConfig(rw http.ResponseWriter, r *http.Request) {
 		// the model the configuration already serves.
 		keyChanged := updateParams.AIProviderID != lockedExisting.AIProviderID || updateParams.Model != lockedExisting.Model
 		if updateParams.AIProviderID.Valid && (keyChanged || !updateParams.AIModelID.Valid) {
-			updateParams.AIModelID, err = ensureChatModelConfigAIModel(ctx, tx, lockedExisting.OrganizationID, updateParams.AIProviderID.UUID, updateParams.Model, updateParams.DisplayName)
+			updateParams.AIModelID, err = ensureChatModelConfigAIModel(ctx, tx, lockedExisting.OrganizationID, updateParams.AIProviderID.UUID, updateParams.Model)
 			if err != nil {
 				return err
 			}
@@ -9090,20 +9229,6 @@ func (api *API) updateChatModelConfig(rw http.ResponseWriter, r *http.Request) {
 				return errChatModelConfigNotFound
 			}
 			return err
-		}
-
-		// A name copied from this configuration follows its rename, the model
-		// it leaves no longer takes its name from it, and the model it joins
-		// may take its name.
-		if updated.DisplayName != lockedExisting.DisplayName || updated.AIModelID != lockedExisting.AIModelID {
-			if err := syncChatModelConfigAIModelName(ctx, tx, lockedExisting.OrganizationID, updated.AIModelID, lockedExisting.DisplayName); err != nil {
-				return err
-			}
-			if lockedExisting.AIModelID != updated.AIModelID {
-				if err := syncChatModelConfigAIModelName(ctx, tx, lockedExisting.OrganizationID, lockedExisting.AIModelID, lockedExisting.DisplayName); err != nil {
-					return err
-				}
-			}
 		}
 
 		excludeConfigID := uuid.Nil
@@ -9184,9 +9309,6 @@ func (api *API) deleteChatModelConfig(rw http.ResponseWriter, r *http.Request) {
 			if xerrors.Is(err, sql.ErrNoRows) {
 				return errChatModelConfigNotFound
 			}
-			return err
-		}
-		if err := syncChatModelConfigAIModelName(ctx, tx, current.OrganizationID, current.AIModelID, current.DisplayName); err != nil {
 			return err
 		}
 		transition, err := ensureDefaultChatModelConfig(ctx, tx, current.OrganizationID)
@@ -9312,10 +9434,8 @@ func chatModelConfigToUpdateParams(
 
 // ensureChatModelConfigAIModel returns the active AI Governance model for a
 // Coder Agents configuration's organization, provider and model, creating it
-// when there is none. A new model takes the configuration's display name;
-// syncChatModelConfigAIModelName names an existing one. Call it in the
-// configuration's write transaction.
-func ensureChatModelConfigAIModel(ctx context.Context, tx database.Store, organizationID, providerID uuid.UUID, model, displayName string) (uuid.NullUUID, error) {
+// when there is none. Call it in the configuration's write transaction.
+func ensureChatModelConfigAIModel(ctx context.Context, tx database.Store, organizationID, providerID uuid.UUID, model string) (uuid.NullUUID, error) {
 	// The configuration write owns authorization. Its AI Governance model is
 	// a consequence of it, so members who may configure Coder Agents models do
 	// not also need to create AI Governance models.
@@ -9324,7 +9444,6 @@ func ensureChatModelConfigAIModel(ctx context.Context, tx database.Store, organi
 		OrganizationID: organizationID,
 		ProviderID:     providerID,
 		Model:          model,
-		DisplayName:    displayName,
 	})
 	if err != nil {
 		if database.IsForeignKeyViolation(err, database.ForeignKeyAIModelsProviderID) {
@@ -9333,27 +9452,6 @@ func ensureChatModelConfigAIModel(ctx context.Context, tx database.Store, organi
 		return uuid.NullUUID{}, xerrors.Errorf("ensure AI model: %w", err)
 	}
 	return uuid.NullUUID{UUID: aiModel.ID, Valid: true}, nil
-}
-
-// syncChatModelConfigAIModelName updates the display name of an AI Governance
-// model that a configuration's write may have changed, see
-// SyncAIModelDisplayNameFromConfigs. previousDisplayName is the configuration's
-// display name before the write. Call it in the write transaction.
-func syncChatModelConfigAIModelName(ctx context.Context, tx database.Store, organizationID uuid.UUID, aiModelID uuid.NullUUID, previousDisplayName string) error {
-	if !aiModelID.Valid {
-		return nil
-	}
-	// Authorized by the configuration write, as in ensureChatModelConfigAIModel.
-	//nolint:gocritic // Authorized by the configuration write, see above.
-	err := tx.SyncAIModelDisplayNameFromConfigs(dbauthz.AsSystemRestricted(ctx), database.SyncAIModelDisplayNameFromConfigsParams{
-		AIModelID:           aiModelID.UUID,
-		OrganizationID:      organizationID,
-		PreviousDisplayName: previousDisplayName,
-	})
-	if err != nil {
-		return xerrors.Errorf("sync AI model display name: %w", err)
-	}
-	return nil
 }
 
 func parseChatModelConfigID(rw http.ResponseWriter, r *http.Request) (uuid.UUID, bool) {

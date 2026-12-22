@@ -307,7 +307,6 @@ func ChatModelConfig(t testing.TB, db database.Store, seed database.ChatModelCon
 			OrganizationID: params.OrganizationID,
 			ProviderID:     params.AIProviderID.UUID,
 			Model:          params.Model,
-			DisplayName:    params.DisplayName,
 		})
 		require.NoError(t, err, "ensure ai model")
 		params.AIModelID = uuid.NullUUID{UUID: model.ID, Valid: true}

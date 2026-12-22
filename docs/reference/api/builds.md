@@ -1194,7 +1194,7 @@ curl -X GET http://coder-server:8080/api/v2/workspacebuilds/{workspacebuild}/sta
 `GET /api/v2/workspacebuilds/{workspacebuild}/state`
 
 Returns the provisioner state that the build saved, as raw JSON.
-Requires permission to update the workspace's template.
+Requires permission to update the workspace's template and to connect to the workspace.
 
 ### Parameters
 

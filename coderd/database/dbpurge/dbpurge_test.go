@@ -256,6 +256,7 @@ func TestMetrics(t *testing.T) {
 		mDB.EXPECT().UpdateInterruptedDatabaseMigrationAttempts(gomock.Any()).Return(nil).AnyTimes()
 		mDB.EXPECT().DeleteOldWorkspaceBuildOrchestrations(gomock.Any(), gomock.Any()).Return(int64(0), nil).AnyTimes()
 		mDB.EXPECT().DeleteOldChatAutomationInboxRows(gomock.Any(), gomock.Any()).Return(int64(0), nil).AnyTimes()
+		mDB.EXPECT().DeleteOldMCPServerProducerEvents(gomock.Any(), gomock.Any()).Return(int64(0), nil).AnyTimes()
 		mDB.EXPECT().DeleteOldAuditLogConnectionEvents(gomock.Any(), gomock.Any()).Return(nil).AnyTimes()
 		mDB.EXPECT().BackfillChatMessagesSearchTsv(gomock.Any(), gomock.Any()).Return(int64(0), nil).AnyTimes()
 		mDB.EXPECT().ReindexStaleChatMessagesSearchTsv(gomock.Any(), gomock.Any()).Return(int64(0), nil).AnyTimes()
@@ -311,6 +312,7 @@ func TestMetrics(t *testing.T) {
 		mDB.EXPECT().UpdateInterruptedDatabaseMigrationAttempts(gomock.Any()).Return(nil).AnyTimes()
 		mDB.EXPECT().DeleteOldWorkspaceBuildOrchestrations(gomock.Any(), gomock.Any()).Return(int64(0), nil).AnyTimes()
 		mDB.EXPECT().DeleteOldChatAutomationInboxRows(gomock.Any(), gomock.Any()).Return(int64(0), nil).AnyTimes()
+		mDB.EXPECT().DeleteOldMCPServerProducerEvents(gomock.Any(), gomock.Any()).Return(int64(0), nil).AnyTimes()
 		mDB.EXPECT().DeleteOldAuditLogConnectionEvents(gomock.Any(), gomock.Any()).Return(nil).AnyTimes()
 		mDB.EXPECT().BackfillChatMessagesSearchTsv(gomock.Any(), gomock.Any()).Return(int64(0), nil).AnyTimes()
 		mDB.EXPECT().ReindexStaleChatMessagesSearchTsv(gomock.Any(), gomock.Any()).Return(int64(0), nil).AnyTimes()
@@ -1132,6 +1134,46 @@ func TestDeleteOldTelemetryHeartbeats(t *testing.T) {
 		t.Logf("eventually: total count: %d, old count: %d", totalCount, oldCount)
 		return totalCount == 2 && oldCount == 0
 	}, testutil.WaitShort, testutil.IntervalFast, "it should delete old telemetry heartbeats")
+}
+
+func TestDeleteOldMCPServerProducerEvents(t *testing.T) {
+	t.Parallel()
+
+	ctx := testutil.Context(t, testutil.WaitLong)
+	db, _, sqlDB := dbtestutil.NewDBWithSQLDB(t, dbtestutil.WithDumpOnFailure())
+	logger := slogtest.Make(t, &slogtest.Options{IgnoreErrors: true})
+	clk := quartz.NewMock(t)
+	now := clk.Now().UTC()
+
+	insert := func(createdAt time.Time) {
+		t.Helper()
+		_, err := sqlDB.ExecContext(ctx, `
+			INSERT INTO mcp_server_producer_events (event_type, organization_id, owner_id, resource_id, created_at)
+			VALUES ('workspace.build.completed', $1, $2, $3, $4)
+		`, uuid.New(), uuid.New(), uuid.New(), createdAt)
+		require.NoError(t, err)
+	}
+	insert(now.Add(-8 * 24 * time.Hour)) // should be purged
+	insert(now.Add(-6 * 24 * time.Hour)) // should be kept
+	insert(now)                          // should be kept
+
+	done := awaitDoTick(ctx, t, clk)
+	closer := dbpurge.New(ctx, logger, db, &codersdk.DeploymentValues{}, prometheus.NewRegistry(), dbpurge.WithClock(clk))
+	defer closer.Close()
+	<-done // doTick() has now run.
+
+	var remaining []time.Time
+	rows, err := sqlDB.QueryContext(ctx, `SELECT created_at FROM mcp_server_producer_events ORDER BY created_at`)
+	require.NoError(t, err)
+	defer rows.Close()
+	for rows.Next() {
+		var createdAt time.Time
+		require.NoError(t, rows.Scan(&createdAt))
+		remaining = append(remaining, createdAt)
+	}
+	require.NoError(t, rows.Err())
+	require.Len(t, remaining, 2)
+	require.WithinDuration(t, now.Add(-6*24*time.Hour), remaining[0], time.Second)
 }
 
 // An attempt whose instance stopped before it saved the end gets its

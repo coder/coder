@@ -1,2 +1,0 @@
--- The up migration only fills in display names, which the earlier schema also
--- allows, so there is nothing to undo.

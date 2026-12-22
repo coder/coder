@@ -32,20 +32,6 @@ export const aiModelDisplayName = (model: AIModel): string => {
 };
 
 /**
- * The organizations the list shows: those the organization filter names, or
- * every accessible one when it names none.
- */
-export const listedOrganizations = (
-	organizationFilter: readonly string[],
-	accessibleOrganizations: readonly Organization[],
-): readonly Organization[] =>
-	organizationFilter.length === 0
-		? accessibleOrganizations
-		: accessibleOrganizations.filter((org) =>
-				organizationFilter.includes(org.name.toLowerCase()),
-			);
-
-/**
  * Keeps the models whose provider name, if the filter sets one, is the
  * filter's provider and whose search fields contain the search text.
  */
