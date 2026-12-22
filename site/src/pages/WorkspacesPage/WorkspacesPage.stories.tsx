@@ -206,7 +206,7 @@ export const EmptyWithoutTemplates: Story = {
 				data: [],
 			},
 			{
-				key: workspacesKey({ q: "user:me", limit: 25, offset: 0 }),
+				key: workspacesKey({ q: "owner:me", limit: 25, offset: 0 }),
 				data: { workspaces: [], count: 0 },
 			},
 		],

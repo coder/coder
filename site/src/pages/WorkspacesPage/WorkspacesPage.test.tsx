@@ -109,13 +109,13 @@ describe("WorkspacesPage", () => {
 
 		const next = await screen.findByRole("button", { name: /next page/i });
 		expect(getWorkspacesSpy).toHaveBeenCalledWith(
-			expect.objectContaining({ q: "user:me", limit: 25, offset: 0 }),
+			expect.objectContaining({ q: "owner:me", limit: 25, offset: 0 }),
 		);
 
 		await user.click(next);
 		await waitFor(() =>
 			expect(getWorkspacesSpy).toHaveBeenCalledWith(
-				expect.objectContaining({ q: "user:me", limit: 25, offset: 25 }),
+				expect.objectContaining({ q: "owner:me", limit: 25, offset: 25 }),
 			),
 		);
 		expect(new URLSearchParams(router.state.location.search).get("page")).toBe(
