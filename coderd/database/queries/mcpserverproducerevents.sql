@@ -33,13 +33,18 @@ WHERE NOT (
 
 -- name: GetMCPServerProducerEventsHead :one
 -- last_seq is the last number given to an event. pending reports whether a
--- committed event has no number yet. When none has, every committed event is
--- at or before last_seq, so last_seq is a cursor for "now".
+-- committed event with an id at or below up_to_id has no number yet. When
+-- none has, every such event is at or before last_seq. One statement reads
+-- both, so a numbering that commits in between cannot make last_seq stale.
+-- max_id is the highest id of a committed event: every event that committed
+-- before the statement has an id at or below it.
 SELECT
     counter.last_seq,
     EXISTS (
-        SELECT 1 FROM mcp_server_producer_events WHERE seq IS NULL
-    )::boolean AS pending
+        SELECT 1 FROM mcp_server_producer_events
+        WHERE seq IS NULL AND id <= @up_to_id::bigint
+    )::boolean AS pending,
+    COALESCE((SELECT MAX(id) FROM mcp_server_producer_events), 0)::bigint AS max_id
 FROM
     mcp_server_producer_event_counter AS counter;
 
@@ -60,7 +65,10 @@ SELECT EXISTS (
 -- order. The caller holds TryLockMCPServerProducerEventCounter. An event of a
 -- transaction that is still open is not visible here: it gets a later number
 -- once it commits. SKIP LOCKED leaves out rows that the retention purge is
--- deleting, so the two never wait for each other in a cycle.
+-- deleting, so the two never wait for each other in a cycle. No other
+-- statement may lock event rows: readers treat a batch below limit_count as
+-- having numbered every committed event, which holds only for rows that are
+-- older than any reader reads.
 WITH pending AS (
     SELECT
         locked.id,

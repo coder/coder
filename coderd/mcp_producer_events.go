@@ -19,15 +19,25 @@ import (
 // result follows the same rules as listing that resource through the REST
 // API, including ACLs and lost roles.
 type mcpProducerEventSource struct {
-	db  database.Store
-	now func() time.Time
+	db       database.Store
+	numberer *producerevents.Numberer
+	now      func() time.Time
 }
 
 var _ mcp.EventSource = (*mcpProducerEventSource)(nil)
 
 func (s *mcpProducerEventSource) Head(ctx context.Context) (mcp.EventCursor, error) {
 	now := s.now()
-	seq, err := producerevents.Number(ctx, s.db)
+	seq, err := s.numberer.Number(ctx)
+	if err != nil {
+		return mcp.EventCursor{}, err
+	}
+	return mcp.EventCursor{Seq: seq, At: now}, nil
+}
+
+func (s *mcpProducerEventSource) Start(ctx context.Context) (mcp.EventCursor, error) {
+	now := s.now()
+	seq, err := s.numberer.NumberCommitted(ctx)
 	if err != nil {
 		return mcp.EventCursor{}, err
 	}

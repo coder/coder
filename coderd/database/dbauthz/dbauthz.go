@@ -5008,11 +5008,11 @@ func (q *querier) GetMCPServerProducerEventsAfter(ctx context.Context, arg datab
 	return q.db.GetMCPServerProducerEventsAfter(ctx, arg)
 }
 
-func (q *querier) GetMCPServerProducerEventsHead(ctx context.Context) (database.GetMCPServerProducerEventsHeadRow, error) {
+func (q *querier) GetMCPServerProducerEventsHead(ctx context.Context, upToID int64) (database.GetMCPServerProducerEventsHeadRow, error) {
 	if err := q.authorizeContext(ctx, policy.ActionRead, rbac.ResourceSystem); err != nil {
 		return database.GetMCPServerProducerEventsHeadRow{}, err
 	}
-	return q.db.GetMCPServerProducerEventsHead(ctx)
+	return q.db.GetMCPServerProducerEventsHead(ctx, upToID)
 }
 
 // GetMCPServerProducerWorkspaceEventsAfter returns only the events whose

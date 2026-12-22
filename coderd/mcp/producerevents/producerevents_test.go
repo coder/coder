@@ -15,6 +15,7 @@ import (
 	"github.com/coder/coder/v2/coderd/mcp"
 	"github.com/coder/coder/v2/coderd/mcp/producerevents"
 	"github.com/coder/coder/v2/testutil"
+	"github.com/coder/quartz"
 )
 
 func TestRecordChatStatusChanges(t *testing.T) {
@@ -64,7 +65,9 @@ func TestRecordChatStatusChanges(t *testing.T) {
 	_, err := store.UpdateChatStatus(ctx, database.UpdateChatStatusParams{ID: chat.ID, Status: database.ChatStatusWaiting})
 	require.NoError(t, err)
 
-	_, err = producerevents.Number(ctx, db)
+	numberer := producerevents.NewNumberer(testutil.Logger(t), db, quartz.NewReal())
+	t.Cleanup(numberer.Close)
+	_, err = numberer.NumberCommitted(ctx)
 	require.NoError(t, err)
 	rows, err := db.GetMCPServerProducerEventsAfter(ctx, database.GetMCPServerProducerEventsAfterParams{
 		EventType:    mcp.EventChatStatusChanged,

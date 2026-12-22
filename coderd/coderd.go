@@ -1110,6 +1110,7 @@ func New(options *Options) *API {
 	options.PrometheusRegistry.MustRegister(api.chatWorkspaceUploadsTotal)
 	if api.Experiments.Enabled(codersdk.ExperimentMCPServerProducerEvents) {
 		api.mcpEventMetrics = mcp.NewEventMetrics(options.PrometheusRegistry)
+		api.mcpEventNumberer = producerevents.NewNumberer(options.Logger.Named("mcp_event_numberer"), options.Database, options.Clock)
 	}
 	api.wsWatcher = httpapi.NewWSWatcher(options.Clock, wsMetrics.RecordProbe)
 
@@ -2440,6 +2441,10 @@ type API struct {
 	// mcpEventMetrics measures MCP events/poll. It is nil when the
 	// mcp-server-producer-events experiment is off.
 	mcpEventMetrics *mcp.EventMetrics
+	// mcpEventNumberer numbers MCP producer events for events/poll, and on
+	// its own while no reader polls. It is nil when the
+	// mcp-server-producer-events experiment is off.
+	mcpEventNumberer *producerevents.Numberer
 
 	Acquirer *provisionerdserver.Acquirer
 	// dbRolluper rolls up template usage stats from raw agent and app
@@ -2558,6 +2563,9 @@ func (api *API) Close() error {
 	_ = api.statsReporter.Close()
 	if api.metadataBatcher != nil {
 		api.metadataBatcher.Close()
+	}
+	if api.mcpEventNumberer != nil {
+		api.mcpEventNumberer.Close()
 	}
 	_ = api.NetworkTelemetryBatcher.Close()
 	_ = api.OIDCConvertKeyCache.Close()

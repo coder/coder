@@ -30,6 +30,7 @@ import (
 	"github.com/coder/coder/v2/codersdk"
 	"github.com/coder/coder/v2/provisionersdk"
 	"github.com/coder/coder/v2/testutil"
+	"github.com/coder/quartz"
 )
 
 func TestMain(m *testing.M) {
@@ -856,7 +857,9 @@ func TestDetectorHungWorkspaceBuildRecordsMCPProducerEvent(t *testing.T) {
 				return
 			}
 
-			_, err := producerevents.Number(ctx, db)
+			numberer := producerevents.NewNumberer(testutil.Logger(t), db, quartz.NewReal())
+			t.Cleanup(numberer.Close)
+			_, err := numberer.NumberCommitted(ctx)
 			require.NoError(t, err)
 			rows, err := db.GetMCPServerProducerEventsAfter(ctx, database.GetMCPServerProducerEventsAfterParams{
 				EventType:    mcp.EventWorkspaceBuildCompleted,

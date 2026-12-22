@@ -5441,18 +5441,18 @@ func (mr *MockStoreMockRecorder) GetMCPServerProducerEventsAfter(ctx, arg any) *
 }
 
 // GetMCPServerProducerEventsHead mocks base method.
-func (m *MockStore) GetMCPServerProducerEventsHead(ctx context.Context) (database.GetMCPServerProducerEventsHeadRow, error) {
+func (m *MockStore) GetMCPServerProducerEventsHead(ctx context.Context, upToID int64) (database.GetMCPServerProducerEventsHeadRow, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "GetMCPServerProducerEventsHead", ctx)
+	ret := m.ctrl.Call(m, "GetMCPServerProducerEventsHead", ctx, upToID)
 	ret0, _ := ret[0].(database.GetMCPServerProducerEventsHeadRow)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
 // GetMCPServerProducerEventsHead indicates an expected call of GetMCPServerProducerEventsHead.
-func (mr *MockStoreMockRecorder) GetMCPServerProducerEventsHead(ctx any) *gomock.Call {
+func (mr *MockStoreMockRecorder) GetMCPServerProducerEventsHead(ctx, upToID any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetMCPServerProducerEventsHead", reflect.TypeOf((*MockStore)(nil).GetMCPServerProducerEventsHead), ctx)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetMCPServerProducerEventsHead", reflect.TypeOf((*MockStore)(nil).GetMCPServerProducerEventsHead), ctx, upToID)
 }
 
 // GetMCPServerProducerWorkspaceEventsAfter mocks base method.

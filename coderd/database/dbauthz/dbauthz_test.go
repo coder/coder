@@ -2509,9 +2509,9 @@ func (s *MethodTestSuite) TestChats() {
 		check.Args(arg).Asserts(config, policy.ActionRead).Returns(config)
 	}))
 	s.Run("GetMCPServerProducerEventsHead", s.Mocked(func(dbm *dbmock.MockStore, _ *gofakeit.Faker, check *expects) {
-		row := database.GetMCPServerProducerEventsHeadRow{LastSeq: 42, Pending: true}
-		dbm.EXPECT().GetMCPServerProducerEventsHead(gomock.Any()).Return(row, nil).AnyTimes()
-		check.Args().Asserts(rbac.ResourceSystem, policy.ActionRead).Returns(row)
+		row := database.GetMCPServerProducerEventsHeadRow{LastSeq: 42, Pending: true, MaxID: 50}
+		dbm.EXPECT().GetMCPServerProducerEventsHead(gomock.Any(), int64(50)).Return(row, nil).AnyTimes()
+		check.Args(int64(50)).Asserts(rbac.ResourceSystem, policy.ActionRead).Returns(row)
 	}))
 	s.Run("TryLockMCPServerProducerEventCounter", s.Mocked(func(dbm *dbmock.MockStore, _ *gofakeit.Faker, check *expects) {
 		dbm.EXPECT().TryLockMCPServerProducerEventCounter(gomock.Any()).Return(true, nil).AnyTimes()

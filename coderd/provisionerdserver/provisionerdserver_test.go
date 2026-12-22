@@ -5835,7 +5835,9 @@ func TestFailJobMCPProducerEvent(t *testing.T) {
 				require.NoError(t, err)
 			}
 
-			_, err = producerevents.Number(ctx, db)
+			numberer := producerevents.NewNumberer(testutil.Logger(t), db, quartz.NewReal())
+			t.Cleanup(numberer.Close)
+			_, err = numberer.NumberCommitted(ctx)
 			require.NoError(t, err)
 			rows, err := db.GetMCPServerProducerEventsAfter(ctx, database.GetMCPServerProducerEventsAfterParams{
 				EventType:    mcp.EventWorkspaceBuildCompleted,

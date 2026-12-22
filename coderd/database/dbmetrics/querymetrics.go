@@ -2856,9 +2856,9 @@ func (m queryMetricsStore) GetMCPServerProducerEventsAfter(ctx context.Context, 
 	return r0, r1
 }
 
-func (m queryMetricsStore) GetMCPServerProducerEventsHead(ctx context.Context) (database.GetMCPServerProducerEventsHeadRow, error) {
+func (m queryMetricsStore) GetMCPServerProducerEventsHead(ctx context.Context, upToID int64) (database.GetMCPServerProducerEventsHeadRow, error) {
 	start := time.Now()
-	r0, r1 := m.s.GetMCPServerProducerEventsHead(ctx)
+	r0, r1 := m.s.GetMCPServerProducerEventsHead(ctx, upToID)
 	m.queryLatencies.WithLabelValues("GetMCPServerProducerEventsHead").Observe(time.Since(start).Seconds())
 	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "GetMCPServerProducerEventsHead").Inc()
 	return r0, r1

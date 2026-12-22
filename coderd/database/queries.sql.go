@@ -24391,8 +24391,10 @@ const getMCPServerProducerEventsHead = `-- name: GetMCPServerProducerEventsHead 
 SELECT
     counter.last_seq,
     EXISTS (
-        SELECT 1 FROM mcp_server_producer_events WHERE seq IS NULL
-    )::boolean AS pending
+        SELECT 1 FROM mcp_server_producer_events
+        WHERE seq IS NULL AND id <= $1::bigint
+    )::boolean AS pending,
+    COALESCE((SELECT MAX(id) FROM mcp_server_producer_events), 0)::bigint AS max_id
 FROM
     mcp_server_producer_event_counter AS counter
 `
@@ -24400,15 +24402,19 @@ FROM
 type GetMCPServerProducerEventsHeadRow struct {
 	LastSeq int64 `db:"last_seq" json:"last_seq"`
 	Pending bool  `db:"pending" json:"pending"`
+	MaxID   int64 `db:"max_id" json:"max_id"`
 }
 
 // last_seq is the last number given to an event. pending reports whether a
-// committed event has no number yet. When none has, every committed event is
-// at or before last_seq, so last_seq is a cursor for "now".
-func (q *sqlQuerier) GetMCPServerProducerEventsHead(ctx context.Context) (GetMCPServerProducerEventsHeadRow, error) {
-	row := q.db.QueryRowContext(ctx, getMCPServerProducerEventsHead)
+// committed event with an id at or below up_to_id has no number yet. When
+// none has, every such event is at or before last_seq. One statement reads
+// both, so a numbering that commits in between cannot make last_seq stale.
+// max_id is the highest id of a committed event: every event that committed
+// before the statement has an id at or below it.
+func (q *sqlQuerier) GetMCPServerProducerEventsHead(ctx context.Context, upToID int64) (GetMCPServerProducerEventsHeadRow, error) {
+	row := q.db.QueryRowContext(ctx, getMCPServerProducerEventsHead, upToID)
 	var i GetMCPServerProducerEventsHeadRow
-	err := row.Scan(&i.LastSeq, &i.Pending)
+	err := row.Scan(&i.LastSeq, &i.Pending, &i.MaxID)
 	return i, err
 }
 
@@ -24593,7 +24599,10 @@ type NumberMCPServerProducerEventsRow struct {
 // order. The caller holds TryLockMCPServerProducerEventCounter. An event of a
 // transaction that is still open is not visible here: it gets a later number
 // once it commits. SKIP LOCKED leaves out rows that the retention purge is
-// deleting, so the two never wait for each other in a cycle.
+// deleting, so the two never wait for each other in a cycle. No other
+// statement may lock event rows: readers treat a batch below limit_count as
+// having numbered every committed event, which holds only for rows that are
+// older than any reader reads.
 func (q *sqlQuerier) NumberMCPServerProducerEvents(ctx context.Context, limitCount int32) (NumberMCPServerProducerEventsRow, error) {
 	row := q.db.QueryRowContext(ctx, numberMCPServerProducerEvents, limitCount)
 	var i NumberMCPServerProducerEventsRow

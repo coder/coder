@@ -865,9 +865,12 @@ type sqlcQuerier interface {
 	// Numbered events after the cursor, in delivery order.
 	GetMCPServerProducerEventsAfter(ctx context.Context, arg GetMCPServerProducerEventsAfterParams) ([]MCPServerProducerEvent, error)
 	// last_seq is the last number given to an event. pending reports whether a
-	// committed event has no number yet. When none has, every committed event is
-	// at or before last_seq, so last_seq is a cursor for "now".
-	GetMCPServerProducerEventsHead(ctx context.Context) (GetMCPServerProducerEventsHeadRow, error)
+	// committed event with an id at or below up_to_id has no number yet. When
+	// none has, every such event is at or before last_seq. One statement reads
+	// both, so a numbering that commits in between cannot make last_seq stale.
+	// max_id is the highest id of a committed event: every event that committed
+	// before the statement has an id at or below it.
+	GetMCPServerProducerEventsHead(ctx context.Context, upToID int64) (GetMCPServerProducerEventsHeadRow, error)
 	// The rows of GetMCPServerProducerEventsAfter whose workspace the caller can
 	// read, after the optional filters: resource_id (the nil UUID matches every
 	// workspace) and data_match, a JSON object that the payload must contain.
@@ -1704,7 +1707,10 @@ type sqlcQuerier interface {
 	// order. The caller holds TryLockMCPServerProducerEventCounter. An event of a
 	// transaction that is still open is not visible here: it gets a later number
 	// once it commits. SKIP LOCKED leaves out rows that the retention purge is
-	// deleting, so the two never wait for each other in a cycle.
+	// deleting, so the two never wait for each other in a cycle. No other
+	// statement may lock event rows: readers treat a batch below limit_count as
+	// having numbered every committed event, which holds only for rows that are
+	// older than any reader reads.
 	NumberMCPServerProducerEvents(ctx context.Context, limitCount int32) (NumberMCPServerProducerEventsRow, error)
 	OIDCClaimFieldValues(ctx context.Context, arg OIDCClaimFieldValuesParams) ([]string, error)
 	// OIDCClaimFields returns a list of distinct keys in the the merged_claims fields.

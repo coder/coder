@@ -367,15 +367,20 @@ func pollN(ctx context.Context, t *testing.T, s *mcpclient.EventsSession, cursor
 	return res.Events, res.Cursor
 }
 
-// fakeEventSource serves a fixed head and page.
+// fakeEventSource serves a fixed head, start and page.
 type fakeEventSource struct {
 	head    mcpserver.EventCursor
+	start   mcpserver.EventCursor
 	page    mcpserver.EventPage
 	readErr error
 }
 
 func (f *fakeEventSource) Head(context.Context) (mcpserver.EventCursor, error) {
 	return f.head, nil
+}
+
+func (f *fakeEventSource) Start(context.Context) (mcpserver.EventCursor, error) {
+	return f.start, nil
 }
 
 func (f *fakeEventSource) Read(context.Context, mcpserver.EventReadParams) (mcpserver.EventPage, error) {
@@ -388,7 +393,7 @@ func TestProducerEventsPollCursor(t *testing.T) {
 	t.Parallel()
 	after := mcpserver.EventCursor{Seq: 100}
 
-	pollFrom := func(t *testing.T, src *fakeEventSource, cursor string) (mcpclient.PollResult, error) {
+	pollFrom := func(t *testing.T, src *fakeEventSource, cursor *string) (mcpclient.PollResult, error) {
 		t.Helper()
 		ctx := testutil.Context(t, testutil.WaitShort)
 		srv, err := mcpserver.NewServer(slogtest.Make(t, &slogtest.Options{IgnoreErrors: true}), mcpserver.WithEvents())
@@ -397,11 +402,11 @@ func TestProducerEventsPollCursor(t *testing.T) {
 		httpSrv := httptest.NewServer(srv)
 		t.Cleanup(httpSrv.Close)
 		session := connectEvents(ctx, t, httpSrv.URL, "unused")
-		return session.Poll(ctx, mcpclient.PollParams{Name: mcpserver.EventWorkspaceBuildCompleted, Cursor: &cursor})
+		return session.Poll(ctx, mcpclient.PollParams{Name: mcpserver.EventWorkspaceBuildCompleted, Cursor: cursor})
 	}
 	poll := func(t *testing.T, src *fakeEventSource) (mcpclient.PollResult, error) {
 		t.Helper()
-		return pollFrom(t, src, after.Encode())
+		return pollFrom(t, src, ptr.Ref(after.Encode()))
 	}
 	decode := func(t *testing.T, res mcpclient.PollResult) mcpserver.EventCursor {
 		t.Helper()
@@ -436,29 +441,41 @@ func TestProducerEventsPollCursor(t *testing.T) {
 		require.Equal(t, next.Seq, decode(t, res).Seq)
 	})
 
+	// A reader that starts from now gets the start, not the head: the head
+	// can be below events that committed before the poll.
+	t.Run("NullCursor", func(t *testing.T) {
+		t.Parallel()
+		src := &fakeEventSource{head: mcpserver.EventCursor{Seq: 40}, start: mcpserver.EventCursor{Seq: 50}}
+		res, err := pollFrom(t, src, nil)
+		require.NoError(t, err)
+		require.False(t, res.Truncated)
+		require.Equal(t, int64(50), decode(t, res).Seq)
+	})
+
 	t.Run("ForeignCursor", func(t *testing.T) {
 		t.Parallel()
 		// After a restore the numbers restart below the cursor.
-		src := &fakeEventSource{head: mcpserver.EventCursor{Seq: 40}}
+		src := &fakeEventSource{head: mcpserver.EventCursor{Seq: 40}, start: mcpserver.EventCursor{Seq: 50}}
 		res, err := poll(t, src)
 		require.NoError(t, err)
 		require.True(t, res.Truncated)
-		require.Equal(t, int64(40), decode(t, res).Seq)
+		require.Equal(t, int64(50), decode(t, res).Seq)
 	})
 
 	t.Run("OldCursor", func(t *testing.T) {
 		t.Parallel()
 		// Version 1 cursors hold a transaction ID and a row ID.
 		old := base64.RawURLEncoding.EncodeToString([]byte("v1:12345:6:1766361600000"))
-		res, err := pollFrom(t, &fakeEventSource{head: mcpserver.EventCursor{Seq: 40}}, old)
+		src := &fakeEventSource{head: mcpserver.EventCursor{Seq: 40}, start: mcpserver.EventCursor{Seq: 50}}
+		res, err := pollFrom(t, src, &old)
 		require.NoError(t, err)
 		require.True(t, res.Truncated)
-		require.Equal(t, int64(40), decode(t, res).Seq)
+		require.Equal(t, int64(50), decode(t, res).Seq)
 	})
 
 	t.Run("BadCursor", func(t *testing.T) {
 		t.Parallel()
-		_, err := pollFrom(t, &fakeEventSource{}, "not a cursor")
+		_, err := pollFrom(t, &fakeEventSource{}, ptr.Ref("not a cursor"))
 		var eventsErr *mcpclient.EventsError
 		require.ErrorAs(t, err, &eventsErr)
 		require.EqualValues(t, -32602, eventsErr.Code)
