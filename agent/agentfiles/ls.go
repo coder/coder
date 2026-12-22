@@ -117,6 +117,14 @@ func listFiles(fs afero.Fs, path string, query workspacesdk.LSRequest) (workspac
 		return workspacesdk.LSResponse{}, xerrors.Errorf("path %q is not a directory", absolutePathString)
 	}
 
+	if query.PathOnly {
+		return workspacesdk.LSResponse{
+			AbsolutePath:       pathToArray(absolutePathString),
+			AbsolutePathString: absolutePathString,
+			Contents:           []workspacesdk.LSFile{},
+		}, nil
+	}
+
 	// `contents` may be partially populated even if the operation fails midway.
 	contents, _ := f.Readdir(-1)
 	respContents := make([]workspacesdk.LSFile, 0, len(contents))
