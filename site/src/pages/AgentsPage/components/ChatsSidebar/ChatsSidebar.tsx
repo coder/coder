@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "react-query";
 import { useLocation, useMatch, useNavigate, useParams } from "react-router";
 import { getErrorMessage } from "#/api/errors";
@@ -19,7 +19,6 @@ import {
 	useDashboard,
 } from "#/modules/dashboard/useDashboard";
 import type { AgentSidebarFilters } from "../../utils/agentSidebarFilters";
-import { pruneExpiredChatDraftAttachmentStorageKeys } from "../../utils/chatDraftAttachmentStorage";
 import { draftStorageKeys } from "../AgentCreateForm";
 import { ChatsPanel } from "./chats/ChatsPanel";
 import { getOrganizationLabels } from "./chats/projectGrouping";
@@ -106,11 +105,6 @@ export const ChatsSidebar: React.FC<ChatsSidebarProps> = (props) => {
 		currentUserId,
 	} = props;
 	const { organizations } = useDashboard();
-	// Attachment drafts expire, but storage drops them only when a chat restores
-	// its draft. Drop them here too, so rows do not mark them.
-	useEffect(() => {
-		pruneExpiredChatDraftAttachmentStorageKeys();
-	}, []);
 	const initialOrganizationId =
 		getDefaultOrganizationId(organizations) ?? organizations[0]?.id;
 	// The sidebar lists the user's projects across organizations.

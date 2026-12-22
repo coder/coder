@@ -183,40 +183,57 @@ const writeRecords = (
 	return safeSetItem(key, JSON.stringify(deduped));
 };
 
-/** Removes expired attachment draft records from every chat. */
-export const pruneExpiredChatDraftAttachmentStorageKeys = () => {
+const removeExpiredRecords = (key: string, now: number) => {
+	const stored = localStorage.getItem(key);
+	if (!stored) {
+		return;
+	}
+	let parsed: unknown;
+	try {
+		parsed = JSON.parse(stored);
+	} catch {
+		return;
+	}
+	if (!Array.isArray(parsed)) {
+		return;
+	}
+	const activeRecords = parsed.filter((entry) => {
+		if (!isRecordObject(entry) || !isFiniteNumber(entry.updatedAt)) {
+			return true;
+		}
+		return now - entry.updatedAt <= maxStoredDraftAgeMs;
+	});
+	if (activeRecords.length === 0) {
+		safeRemoveItem(key);
+	} else if (activeRecords.length !== parsed.length) {
+		safeSetItem(key, JSON.stringify(activeRecords));
+	}
+};
+
+const pruneExpiredChatDraftAttachmentStorageKeys = () => {
 	const now = Date.now();
 	try {
 		for (let index = localStorage.length - 1; index >= 0; index--) {
 			const key = localStorage.key(index);
-			if (!key?.startsWith(`${storageKeyPrefix}.`)) {
-				continue;
-			}
-			const stored = localStorage.getItem(key);
-			if (!stored) {
-				continue;
-			}
-			let parsed: unknown;
-			try {
-				parsed = JSON.parse(stored);
-			} catch {
-				continue;
-			}
-			if (!Array.isArray(parsed)) {
-				continue;
-			}
-			const activeRecords = parsed.filter((entry) => {
-				if (!isRecordObject(entry) || !isFiniteNumber(entry.updatedAt)) {
-					return true;
-				}
-				return now - entry.updatedAt <= maxStoredDraftAgeMs;
-			});
-			if (activeRecords.length === 0) {
-				safeRemoveItem(key);
-			} else if (activeRecords.length !== parsed.length) {
-				safeSetItem(key, JSON.stringify(activeRecords));
+			if (key?.startsWith(`${storageKeyPrefix}.`)) {
+				removeExpiredRecords(key, now);
 			}
 		}
+	} catch {
+		// Ignore storage sweep failures.
+	}
+};
+
+/** Removes one chat's expired attachment draft records. */
+export const pruneExpiredChatDraftAttachments = (
+	organizationId: string,
+	chatId: string,
+) => {
+	try {
+		removeExpiredRecords(
+			chatDraftAttachmentStorageKey(organizationId, chatId),
+			Date.now(),
+		);
 	} catch {
 		// Ignore storage sweep failures.
 	}

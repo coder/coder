@@ -27,7 +27,10 @@ import { preventRowContextMenuProps } from "#/components/ContextMenu/ContextMenu
 import { Spinner } from "#/components/Spinner/Spinner";
 import { toast } from "#/components/Toaster/toast";
 import { workspaceUploadDraftStorageKey } from "../../../hooks/useWorkspaceFileUploads";
-import { chatDraftAttachmentStorageKey } from "../../../utils/chatDraftAttachmentStorage";
+import {
+	chatDraftAttachmentStorageKey,
+	pruneExpiredChatDraftAttachments,
+} from "../../../utils/chatDraftAttachmentStorage";
 import {
 	draftInputStorageKey,
 	useHasStoredDraft,
@@ -66,6 +69,21 @@ type ChatTreeNodeProps = {
 };
 
 const CHILD_INDENT_PX = 26;
+
+/** The open chat shows its draft in the composer, so only other rows mark one. */
+const useShowsUnsentDraft = (chat: Chat, isActiveChat: boolean) => {
+	const { id, organization_id, workspace_id } = chat;
+	// Storage drops expired attachment drafts only when a chat restores its draft.
+	useEffect(() => {
+		pruneExpiredChatDraftAttachments(organization_id, id);
+	}, [organization_id, id]);
+	const hasStoredDraft = useHasStoredDraft([
+		draftInputStorageKey(id),
+		chatDraftAttachmentStorageKey(organization_id, id),
+		...(workspace_id ? [workspaceUploadDraftStorageKey(id, workspace_id)] : []),
+	]);
+	return hasStoredDraft && !isActiveChat;
+};
 
 export const ChatTreeNode: React.FC<ChatTreeNodeProps> = ({
 	chat,
@@ -152,15 +170,7 @@ export const ChatTreeNode: React.FC<ChatTreeNodeProps> = ({
 	const displayedTurnSummary = isStaleTurnSummary ? undefined : lastTurnSummary;
 	const isSharedChat = chat.shared;
 	const showsUnreadDot = chat.has_unread && !isActiveChat;
-	// The open chat shows its draft in the composer.
-	const showsUnsentDraft =
-		useHasStoredDraft([
-			draftInputStorageKey(chatID),
-			chatDraftAttachmentStorageKey(chat.organization_id, chatID),
-			...(chat.workspace_id
-				? [workspaceUploadDraftStorageKey(chatID, chat.workspace_id)]
-				: []),
-		]) && !isActiveChat;
+	const showsUnsentDraft = useShowsUnsentDraft(chat, isActiveChat);
 	const pinnedChatProjectLabel =
 		chat.pin_order > 0 && chat.project_id && canManageChat(chat, currentUserId)
 			? projectLabelById.get(chat.project_id)
