@@ -844,6 +844,24 @@ func TestCreateOrganizationAIModelDuplicate(t *testing.T) {
 	requireAIModelError(t, err, http.StatusConflict, "model")
 }
 
+// A model on a disabled provider can be saved and priced, as long as it has no
+// Coder Agents configurations.
+func TestCreateOrganizationAIModelDisabledProvider(t *testing.T) {
+	t.Parallel()
+	s := setupAIModelsTest(t)
+	ctx := testutil.Context(t, testutil.WaitLong)
+
+	got, err := s.owner.CreateAIModel(ctx, s.orgID, codersdk.CreateAIModelRequest{
+		ProviderID: s.disabledProvider.ID,
+		Model:      "claude-disabled-provider",
+		Price:      &codersdk.AIModelTokenPrices{InputPrice: ptr.Ref[int64](3_000_000)},
+	})
+	require.NoError(t, err)
+	require.Equal(t, s.disabledProvider.ID, got.Provider.ID)
+	require.NotNil(t, got.OrgPriceID)
+	require.Empty(t, got.CoderAgentsConfigurations)
+}
+
 func TestCreateOrganizationAIModelInvalid(t *testing.T) {
 	t.Parallel()
 	s := setupAIModelsTest(t)
@@ -955,23 +973,28 @@ func TestCreateOrganizationAIModelCustomRoleAccess(t *testing.T) {
 	createRead := clientWith("ai-model-create-read", codersdk.ActionCreate, codersdk.ActionRead)
 	createReadUpdate := clientWith("ai-model-create-read-update", codersdk.ActionCreate, codersdk.ActionRead, codersdk.ActionUpdate)
 	price := &codersdk.AIModelTokenPrices{InputPrice: ptr.Ref[int64](3_000_000)}
+	configurations := []codersdk.CreateAIModelCoderAgentsConfiguration{{ContextLimit: ptr.Ref[int64](200_000)}}
 
 	for _, tc := range []struct {
-		name       string
-		client     *codersdk.ExperimentalClient
-		price      *codersdk.AIModelTokenPrices
-		wantStatus int // zero means the request succeeds
+		name           string
+		client         *codersdk.ExperimentalClient
+		price          *codersdk.AIModelTokenPrices
+		configurations []codersdk.CreateAIModelCoderAgentsConfiguration
+		wantStatus     int // zero means the request succeeds
 	}{
 		{name: "CreateOnly", client: createOnly, wantStatus: http.StatusForbidden},
 		{name: "CreateReadNoPrice", client: createRead},
 		{name: "CreateReadWithPrice", client: createRead, price: price, wantStatus: http.StatusForbidden},
 		{name: "CreateReadUpdateWithPrice", client: createReadUpdate, price: price},
+		// None of these roles may create Coder Agents configurations.
+		{name: "CreateReadWithConfigurations", client: createRead, configurations: configurations, wantStatus: http.StatusForbidden},
 	} {
 		model := "claude-custom-role-" + tc.name
 		_, err := tc.client.CreateAIModel(ctx, s.orgID, codersdk.CreateAIModelRequest{
-			ProviderID: s.provider.ID,
-			Model:      model,
-			Price:      tc.price,
+			ProviderID:                s.provider.ID,
+			Model:                     model,
+			Price:                     tc.price,
+			CoderAgentsConfigurations: tc.configurations,
 		})
 		requireAIModelStatus(t, err, tc.wantStatus)
 
