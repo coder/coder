@@ -666,8 +666,8 @@
 							"path": "./workspaces/workspace-access/zed.md"
 						},
 						{
-							"title": "Cursor",
-							"description": "Access your Coder workspace with Cursor, the AI-powered code editor, over SSH.",
+							"title": "Grok Build",
+							"description": "Access your Coder workspace over SSH with the Grok Build desktop app, formerly Cursor.",
 							"path": "./workspaces/workspace-access/cursor.md"
 						},
 						{
@@ -1146,13 +1146,13 @@
 					"path": "./agent-relay/claude-code.md"
 				},
 				{
-					"title": "Cursor",
-					"description": "Run Cursor's cloud agent sessions inside self-hosted Coder workspaces with Agent Relay.",
+					"title": "Grok Build",
+					"description": "Run Grok Build's cloud agent sessions inside self-hosted Coder workspaces with Agent Relay.",
 					"path": "./agent-relay/cursor.md"
 				},
 				{
 					"title": "Slack",
-					"description": "Configure Claude Code and Cursor Slack integrations to run sessions on Agent Relay pools, and choose who owns their workspaces.",
+					"description": "Configure Claude Code and Grok Build Slack integrations to run sessions on Agent Relay pools, and choose who owns their workspaces.",
 					"path": "./agent-relay/slack.md"
 				},
 				{
@@ -1169,7 +1169,7 @@
 				},
 				{
 					"title": "Troubleshoot",
-					"description": "Diagnose Agent Relay startup, pool, build, session, and Slack problems for Claude Code and Cursor.",
+					"description": "Diagnose Agent Relay startup, pool, build, session, and Slack problems for Claude Code and Grok Build.",
 					"path": "./agent-relay/troubleshooting.md"
 				},
 				{
