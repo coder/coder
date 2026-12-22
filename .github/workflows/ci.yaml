@@ -1330,6 +1330,8 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/storybook
+        env:
+          PIXEL_DISABLE_INHERITANCE: ${{ vars.PIXEL_DISABLE_INHERITANCE }}
         with:
           pixel-key: ${{ secrets.PIXEL_KEY }}
           cache-mode: reuse

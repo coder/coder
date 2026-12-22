@@ -1,5 +1,5 @@
 name: Storybook
-description: Build Storybook or capture and report its snapshots to Pixel.
+description: Inherit a verified Pixel baseline or build Storybook and optionally report snapshots.
 inputs:
   pixel-key:
     description: Project key for snapshot reporting.
@@ -9,7 +9,7 @@ inputs:
     default: "true"
   inputs-changed:
     description: Set to false only for main pushes with unchanged render inputs.
-    default: "true"
+    default: "unknown"
   cache-mode:
     description: Set to reuse to restore Pixel snapshots.
     default: "off"
@@ -27,16 +27,19 @@ runs:
         # Trusted runs must not restore a pnpm store written by a PR.
         cache: ${{ github.event_name == 'pull_request' }}
 
-    - name: Observe baseline inheritance
-      if: inputs.inputs-changed == 'false'
+    - name: Inherit Pixel baseline
+      id: inherit
+      if: inputs.inputs-changed == 'false' && env.PIXEL_DISABLE_INHERITANCE != 'true'
       continue-on-error: true
       shell: bash
       working-directory: site/
-      run: pnpm exec pixel-storybook inherit --observe-only --inputs-unchanged
+      run: pnpm exec pixel-storybook inherit --inputs-unchanged
       env:
         PIXEL_KEY: ${{ inputs.pixel-key }}
 
     - name: Install Chromium
+      id: chromium
+      if: steps.inherit.outcome != 'success' || steps.inherit.outputs.inherited != 'true'
       shell: bash
       working-directory: site/
       run: pnpm exec playwright install chromium
@@ -50,7 +53,7 @@ runs:
     # Depot restricts default-branch restores to caches saved on that branch.
     # https://depot.dev/docs/cache/integrations/github-actions#branch-isolation
     - name: Restore Pixel snapshots
-      if: inputs.pixel-enabled == 'true' && inputs.cache-mode == 'reuse'
+      if: steps.chromium.outcome == 'success' && inputs.pixel-enabled == 'true' && inputs.cache-mode == 'reuse'
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       continue-on-error: true
       with:
@@ -60,11 +63,13 @@ runs:
         restore-keys: ${{ inputs.cache-prefix }}
 
     - name: Snapshot
-      if: inputs.pixel-enabled == 'true'
+      id: snapshot
+      if: steps.chromium.outcome == 'success' && inputs.pixel-enabled == 'true'
       shell: bash
       working-directory: site/
       run: pnpm pixel-storybook:ci
       env:
+        PIXEL_INPUTS_CHANGED: ${{ inputs.inputs-changed }}
         PIXEL_CACHE_MODE: ${{ inputs.cache-mode }}
         PIXEL_CACHE_DIR: ${{ runner.temp }}/pixel-storybook
         PIXEL_KEY: ${{ inputs.pixel-key }}
@@ -73,7 +78,7 @@ runs:
         PIXEL_BASELINE_COMMIT: ${{ github.event.pull_request.base.sha }}
 
     - name: Save Pixel snapshots
-      if: github.event_name == 'push' && github.ref == 'refs/heads/main' && inputs.cache-mode == 'reuse'
+      if: steps.snapshot.outcome == 'success' && github.event_name == 'push' && github.ref == 'refs/heads/main' && inputs.cache-mode == 'reuse'
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       continue-on-error: true
       with:
