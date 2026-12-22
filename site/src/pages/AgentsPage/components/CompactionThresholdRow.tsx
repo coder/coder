@@ -37,12 +37,12 @@ import type { CompactionModel } from "./compactionModels";
 type ModelBadgeProps = { row: CompactionModel };
 
 const ModelBadge: React.FC<ModelBadgeProps> = ({ row }) => {
-	const { name, detail, showDetail, orgLabel, multiOrg } = row;
+	const { name, detail, orgLabel, multiOrg } = row;
 
 	return (
 		<>
 			<div className="min-w-0 px-3 @xl:w-46 @xl:shrink-0">
-				<Badge className="max-w-full" title={`${detail} ${name}`}>
+				<Badge className="max-w-full" title={`${name} (${detail})`}>
 					<span className="flex size-4 shrink-0 items-center justify-center">
 						<ProviderIcon
 							provider={row.provider}
@@ -50,12 +50,9 @@ const ModelBadge: React.FC<ModelBadgeProps> = ({ row }) => {
 							className="size-3/5 text-content-secondary"
 						/>
 					</span>
-					{!showDetail && <span className="sr-only">{detail}</span>}
+					<span className="sr-only">{detail}</span>
 					<span className="truncate">{name}</span>
 				</Badge>
-				{showDetail && (
-					<span className="mt-1 block wrap-anywhere">{detail}</span>
-				)}
 				{multiOrg && (
 					<span className="mt-1 block truncate text-xs @xl:hidden">
 						{orgLabel}
@@ -254,12 +251,12 @@ export const CompactionThresholdRow: React.FC<RowProps> = (props) => {
 			}}
 		>
 			<ModelBadge row={row} />
-			<div className="col-span-full row-start-2 min-w-0 flex-1 px-3 py-1.5 tabular-nums">
+			<div className="col-span-full row-start-2 min-w-0 flex-1 px-3 pt-2.5 pb-0.5 text-2xs tabular-nums">
 				<CompactionCaption id={captionID} row={row} inputValue={inputValue} />
 				<Slider
 					value={[percent]}
 					disabled={isSaving}
-					className="h-7 cursor-pointer hover:text-content-primary has-focus-visible:text-content-primary active:text-content-primary data-disabled:cursor-wait"
+					className="h-6 cursor-pointer hover:text-content-primary has-focus-visible:text-content-primary active:text-content-primary data-disabled:cursor-wait"
 					trackClassName="bg-surface-quaternary outline-1 -outline-offset-1 outline-content-secondary/60"
 					rangeClassName={thresholdOff ? "hidden" : "rounded-full bg-current"}
 					thumbProps={() => ({
@@ -270,8 +267,10 @@ export const CompactionThresholdRow: React.FC<RowProps> = (props) => {
 						"aria-label": row.label,
 						"aria-valuetext": `${percent}%`,
 						"aria-describedby": captionID,
-						className:
-							"border-transparent bg-current focus-visible:ring-2 focus-visible:ring-content-link focus-visible:ring-offset-2",
+						className: cn(
+							"border-transparent bg-current shadow-none focus-visible:ring-2 focus-visible:ring-content-link focus-visible:ring-offset-2",
+							thresholdOff && "border-content-secondary bg-surface-quaternary",
+						),
 					})}
 					onPointerDown={(event) => {
 						if (isSaving) return event.preventDefault();
@@ -288,11 +287,18 @@ export const CompactionThresholdRow: React.FC<RowProps> = (props) => {
 					}}
 					onValueCommit={([next]) => commit(next)}
 				>
-					<span
-						aria-hidden
-						style={{ left: `${defaultPercent}%` }}
-						className="pointer-events-none absolute h-3.5 w-0.75 -translate-x-1/2 rounded-full bg-current ring-2 ring-surface-primary"
-					/>
+					{percent !== defaultPercent && (
+						<span
+							aria-hidden
+							style={{ left: `${defaultPercent}%` }}
+							className={cn(
+								"pointer-events-none absolute h-3.5 w-0.75 -translate-x-1/2 rounded-full ring-2 ring-surface-primary",
+								percent > defaultPercent && !thresholdOff
+									? "bg-current"
+									: "bg-surface-quaternary",
+							)}
+						/>
+					)}
 				</Slider>
 				<div className="flex min-h-6 items-center whitespace-nowrap">
 					<span style={{ width: `${defaultPercent}%` }} />
@@ -321,7 +327,7 @@ export const CompactionThresholdRow: React.FC<RowProps> = (props) => {
 					inputMode="numeric"
 					autoComplete="off"
 					readOnly={isSaving}
-					className="h-full min-w-0 pl-2 text-xs tabular-nums text-content-primary"
+					className="h-full min-w-0 pl-2 text-xs tabular-nums text-content-primary md:text-xs"
 					value={inputValue}
 					onChange={(event) => changeInput(event.target.value)}
 					onKeyDown={(event) => {

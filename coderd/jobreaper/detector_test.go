@@ -22,9 +22,11 @@ import (
 	"github.com/coder/coder/v2/coderd/database/dbtestutil"
 	"github.com/coder/coder/v2/coderd/database/pubsub"
 	"github.com/coder/coder/v2/coderd/jobreaper"
+	"github.com/coder/coder/v2/coderd/mcp"
 	"github.com/coder/coder/v2/coderd/provisionerdserver"
 	"github.com/coder/coder/v2/coderd/rbac"
 	"github.com/coder/coder/v2/coderd/rbac/rbactest"
+	"github.com/coder/coder/v2/codersdk"
 	"github.com/coder/coder/v2/provisionersdk"
 	"github.com/coder/coder/v2/testutil"
 )
@@ -800,4 +802,75 @@ func wrapDBAuthz(db database.Store, logger slog.Logger) database.Store {
 		logger,
 		rbactest.AccessControlStorePointer(),
 	)
+}
+
+// TestDetectorHungWorkspaceBuildRecordsMCPProducerEvent checks that a reaped
+// workspace build records workspace.build.completed with the experiment on,
+// and writes nothing to the outbox with it off.
+func TestDetectorHungWorkspaceBuildRecordsMCPProducerEvent(t *testing.T) {
+	t.Parallel()
+
+	for _, enabled := range []bool{true, false} {
+		t.Run(fmt.Sprintf("Experiment=%t", enabled), func(t *testing.T) {
+			t.Parallel()
+
+			ctx := testutil.Context(t, testutil.WaitSuperLong)
+			db, ps, sqlDB := dbtestutil.NewDBWithSQLDB(t)
+			log := testutil.Logger(t)
+			tickCh := make(chan time.Time)
+			statsCh := make(chan jobreaper.Stats)
+			var experiments codersdk.Experiments
+			if enabled {
+				experiments = codersdk.Experiments{codersdk.ExperimentMCPServerProducerEvents}
+			}
+			detector := jobreaper.New(ctx, wrapDBAuthz(db, log), ps, log, tickCh).
+				WithStatsChannel(statsCh).
+				WithExperiments(experiments)
+			detector.Start()
+			defer func() {
+				detector.Close()
+				detector.Wait()
+			}()
+
+			now := time.Now()
+			org := dbgen.Organization(t, db, database.Organization{})
+			user := dbgen.User(t, db, database.User{})
+			hung := dbfake.WorkspaceBuild(t, db, database.WorkspaceTable{
+				OrganizationID: org.ID,
+				OwnerID:        user.ID,
+			}).Pubsub(ps).
+				Starting(dbfake.WithJobStartedAt(now.Add(-10*time.Minute)), dbfake.WithJobUpdatedAt(now.Add(-6*time.Minute))).
+				Do()
+
+			testutil.RequireSend(ctx, t, tickCh, now)
+			stats := testutil.RequireReceive(ctx, t, statsCh)
+			require.NoError(t, stats.Error)
+			require.Equal(t, []uuid.UUID{hung.Build.JobID}, stats.TerminatedJobIDs)
+
+			if !enabled {
+				// The reap committed before the stats were sent.
+				var count int
+				require.NoError(t, sqlDB.QueryRowContext(ctx, `SELECT count(*) FROM mcp_server_producer_events`).Scan(&count))
+				require.Zero(t, count)
+				return
+			}
+
+			var rows []database.MCPServerProducerEvent
+			testutil.Eventually(ctx, t, func(context.Context) bool {
+				var err error
+				rows, err = db.GetMCPServerProducerEventsAfter(ctx, database.GetMCPServerProducerEventsAfterParams{
+					EventType:    mcp.EventWorkspaceBuildCompleted,
+					CreatedAfter: now.Add(-time.Hour),
+					LimitCount:   10,
+				})
+				require.NoError(t, err)
+				return len(rows) > 0
+			}, testutil.IntervalFast)
+			require.Len(t, rows, 1)
+			var data mcp.WorkspaceBuildCompletedData
+			require.NoError(t, json.Unmarshal(rows[0].Data, &data))
+			require.Equal(t, hung.Build.ID, data.BuildID)
+			require.Equal(t, mcp.WorkspaceBuildStatusFailed, data.Status)
+		})
+	}
 }

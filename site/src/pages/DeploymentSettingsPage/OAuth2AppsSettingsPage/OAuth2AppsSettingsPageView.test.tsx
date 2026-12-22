@@ -92,11 +92,7 @@ describe("OAuth2AppsSettingsPageView", () => {
 		renderWithRouter(router);
 		const app = MockOAuth2ProviderApps[0];
 		const panel = screen.getByRole("tabpanel", { name: "Applications" });
-		await user.click(
-			within(panel).getByRole("button", {
-				name: (name) => name.includes(app.name),
-			}),
-		);
+		await user.click(within(panel).getByRole("link", { name: app.name }));
 		await waitFor(() =>
 			expect(router.state.location.pathname).toBe(
 				`/deployment/oauth2-provider/apps/${app.id}`,

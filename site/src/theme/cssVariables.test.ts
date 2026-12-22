@@ -267,8 +267,8 @@ describe("theme CSS variables", () => {
 		},
 	);
 
-	// Text tokens need 4.5:1 (WCAG 1.4.3) and --border-warning, used for icons
-	// and graphics, needs 3:1 (WCAG 1.4.11), on each surface they render on.
+	// Text tokens need 4.5:1 (WCAG 1.4.3) and border tokens, used for icons
+	// and graphics, need 3:1 (WCAG 1.4.11), on each surface they render on.
 	describe("semantic color contrast", () => {
 		it.each(
 			CONCRETE_THEMES.flatMap((themeName) => [
@@ -288,6 +288,15 @@ describe("theme CSS variables", () => {
 				].map(
 					(surface) =>
 						[themeName, "--content-destructive", surface, 4.5] as const,
+				),
+				...["--surface-primary", "--surface-secondary"].flatMap((surface) => [
+					[themeName, "--content-success", surface, 4.5] as const,
+					[themeName, "--border-destructive", surface, 3] as const,
+				]),
+				[themeName, "--highlight-red", "--surface-red", 4.5] as const,
+				...["--surface-primary", "--surface-git-deleted"].map(
+					(surface) =>
+						[themeName, "--git-deleted-bright", surface, 4.5] as const,
 				),
 			]),
 		)("%s keeps %s on %s at %d:1", (themeName, token, surface, minimum) => {

@@ -1483,7 +1483,9 @@ func buildAIBridgeThread(
 			break
 		}
 	}
-	// Fallback to first interception if root not found.
+	// Fall back to the first interception if the root is not found, which
+	// happens when the viewer can read part of the thread but not its root.
+	// The thread then shows details from a request the viewer can read.
 	if rootIntc == nil && len(interceptions) > 0 {
 		rootIntc = &interceptions[0]
 	}

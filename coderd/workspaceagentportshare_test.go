@@ -2,10 +2,15 @@ package coderd_test
 
 import (
 	"context"
+	"fmt"
+	"reflect"
 	"testing"
 
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
+	"golang.org/x/sync/errgroup"
 
+	"github.com/coder/coder/v2/coderd/audit"
 	"github.com/coder/coder/v2/coderd/coderdtest"
 	"github.com/coder/coder/v2/coderd/database"
 	"github.com/coder/coder/v2/coderd/database/dbauthz"
@@ -217,4 +222,119 @@ func TestDeleteWorkspaceAgentPortShare(t *testing.T) {
 		Port:        8080,
 	})
 	require.Error(t, err)
+}
+
+// Concurrent port share writes must all succeed, each with one audit entry
+// whose action matches the row change.
+func TestWorkspaceAgentPortShareConcurrent(t *testing.T) {
+	t.Parallel()
+
+	auditor := audit.NewMock()
+	client, db := coderdtest.NewWithDatabase(t, &coderdtest.Options{Auditor: auditor})
+	owner := coderdtest.CreateFirstUser(t, client)
+	ctx := testutil.Context(t, testutil.WaitLong)
+
+	const (
+		workspaceCount = 5
+		portsPerAgent  = 5
+		sameShareCount = 10
+	)
+	type shareKey struct {
+		workspaceID uuid.UUID
+		agentName   string
+		port        int32
+	}
+	var shares []shareKey
+	for range workspaceCount {
+		r := dbfake.WorkspaceBuild(t, db, database.WorkspaceTable{
+			OrganizationID: owner.OrganizationID,
+			OwnerID:        owner.UserID,
+		}).WithAgent().Do()
+		for port := int32(9000); port < 9000+portsPerAgent; port++ {
+			shares = append(shares, shareKey{r.Workspace.ID, r.Agents[0].Name, port})
+		}
+	}
+
+	runConcurrently := func(n int, fn func(i int) error) {
+		t.Helper()
+		start := make(chan struct{})
+		var eg errgroup.Group
+		for i := range n {
+			eg.Go(func() error {
+				<-start
+				return fn(i)
+			})
+		}
+		close(start)
+		require.NoError(t, eg.Wait())
+	}
+	upsert := func(s shareKey, level codersdk.WorkspaceAgentPortShareLevel) error {
+		_, err := client.UpsertWorkspaceAgentPortShare(ctx, s.workspaceID, codersdk.UpsertWorkspaceAgentPortShareRequest{
+			AgentName:  s.agentName,
+			Port:       s.port,
+			ShareLevel: level,
+			Protocol:   codersdk.WorkspaceAgentPortShareProtocolHTTP,
+		})
+		return err
+	}
+	// requireAudit waits until the audit log holds want entries per action,
+	// keyed by workspace and target, and nothing else for port shares.
+	requireAudit := func(want map[database.AuditAction]map[string]int) {
+		t.Helper()
+		var got map[database.AuditAction]map[string]int
+		ok := testutil.Eventually(ctx, t, func(context.Context) bool {
+			got = map[database.AuditAction]map[string]int{}
+			for _, log := range auditor.AuditLogs() {
+				if log.ResourceType != database.ResourceTypeWorkspaceAgentPortShare {
+					continue
+				}
+				if got[log.Action] == nil {
+					got[log.Action] = map[string]int{}
+				}
+				got[log.Action][fmt.Sprintf("%s/%s", log.ResourceID, log.ResourceTarget)]++
+			}
+			return reflect.DeepEqual(want, got)
+		}, testutil.IntervalFast)
+		require.True(t, ok, "audit entries: want %v, got %v", want, got)
+	}
+	target := func(s shareKey) string {
+		return fmt.Sprintf("%s/%s:%d", s.workspaceID, s.agentName, s.port)
+	}
+
+	runConcurrently(len(shares), func(i int) error {
+		return upsert(shares[i], codersdk.WorkspaceAgentPortShareLevelAuthenticated)
+	})
+	creates := map[string]int{}
+	for _, s := range shares {
+		creates[target(s)] = 1
+	}
+	requireAudit(map[database.AuditAction]map[string]int{database.AuditActionCreate: creates})
+
+	// One new share from concurrent requests.
+	same := shareKey{shares[0].workspaceID, shares[0].agentName, 9999}
+	runConcurrently(sameShareCount, func(int) error {
+		return upsert(same, codersdk.WorkspaceAgentPortShareLevelPublic)
+	})
+	creates[target(same)] = 1
+	requireAudit(map[database.AuditAction]map[string]int{
+		database.AuditActionCreate: creates,
+		database.AuditActionWrite:  {target(same): sameShareCount - 1},
+	})
+
+	shares = append(shares, same)
+	runConcurrently(len(shares), func(i int) error {
+		return client.DeleteWorkspaceAgentPortShare(ctx, shares[i].workspaceID, codersdk.DeleteWorkspaceAgentPortShareRequest{
+			AgentName: shares[i].agentName,
+			Port:      shares[i].port,
+		})
+	})
+	deletes := map[string]int{}
+	for _, s := range shares {
+		deletes[target(s)] = 1
+	}
+	requireAudit(map[database.AuditAction]map[string]int{
+		database.AuditActionCreate: creates,
+		database.AuditActionWrite:  {target(same): sameShareCount - 1},
+		database.AuditActionDelete: deletes,
+	})
 }

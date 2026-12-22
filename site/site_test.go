@@ -326,7 +326,7 @@ func TestRenderPermissionsResolvesMe(t *testing.T) {
 	assert.False(t, bannedPerms["createWorkspace"], "org member with a workspace-creation ban should have createWorkspace = false")
 }
 
-func TestRenderPermissionsAIBridgeInterceptionIsSiteWide(t *testing.T) {
+func TestRenderPermissionsAIBridgeInterceptionAnyOrg(t *testing.T) {
 	t.Parallel()
 
 	siteFS := fstest.MapFS{
@@ -360,8 +360,9 @@ func TestRenderPermissionsAIBridgeInterceptionIsSiteWide(t *testing.T) {
 		return perms
 	}
 
-	// Interceptions belong to no organization, so an organization role
-	// that grants interception read does not let the user list them.
+	// Interceptions belong to an organization, so an organization role that
+	// grants interception read lets the user list that organization's
+	// sessions.
 	org := dbgen.Organization(t, db, database.Organization{})
 	orgAdmin := dbgen.User(t, db, database.User{})
 	dbgen.OrganizationMember(t, db, database.OrganizationMember{
@@ -369,7 +370,14 @@ func TestRenderPermissionsAIBridgeInterceptionIsSiteWide(t *testing.T) {
 		UserID:         orgAdmin.ID,
 		Roles:          []string{rbac.RoleOrgAdmin()},
 	})
-	assert.False(t, permissionsFor(t, orgAdmin.ID)["viewAnyAIBridgeInterception"], "organization admin should not view any AI Bridge interception")
+	assert.True(t, permissionsFor(t, orgAdmin.ID)["viewAnyAIBridgeInterception"], "organization admin should view their organization's AI Bridge interceptions")
+
+	member := dbgen.User(t, db, database.User{})
+	dbgen.OrganizationMember(t, db, database.OrganizationMember{
+		OrganizationID: org.ID,
+		UserID:         member.ID,
+	})
+	assert.False(t, permissionsFor(t, member.ID)["viewAnyAIBridgeInterception"], "organization member should not view AI Bridge interceptions")
 
 	auditor := dbgen.User(t, db, database.User{
 		RBACRoles: []string{codersdk.RoleAuditor},
