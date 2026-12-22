@@ -15,24 +15,9 @@ import {
 	PopoverContent,
 	PopoverTrigger,
 } from "#/components/Popover/Popover";
+import { getBuiltinImageDescription } from "#/theme/builtinImages";
 
 const EmojiPicker = lazy(() => import("./EmojiPicker"));
-
-// Emoji values are code point file paths such as "/emojis/1f524.png", which
-// don't name the image, so the preview uses the emoji character as its alt.
-// Other icon URLs are already readable in the input.
-const emojiAltText = (src: string): string => {
-	const match = /^\/emojis\/([\da-f-]+)\.png$/.exec(src);
-	if (!match) {
-		return "";
-	}
-	const codePoints = match[1].split("-").map((hex) => Number.parseInt(hex, 16));
-	// The value is user-editable, so reject anything String.fromCodePoint throws on.
-	if (!codePoints.every((cp) => cp <= 0x10ffff)) {
-		return "";
-	}
-	return String.fromCodePoint(...codePoints);
-};
 
 type IconFieldProps = Omit<React.ComponentProps<"input">, "type"> & {
 	label?: React.ReactNode;
@@ -88,7 +73,7 @@ export const IconField: React.FC<IconFieldProps> = ({
 					{hasIcon && (
 						<span className="flex size-5 items-center justify-center">
 							<ExternalImage
-								alt={emojiAltText(stringValue)}
+								alt={getBuiltinImageDescription(stringValue)}
 								src={stringValue}
 								className="max-w-full object-contain"
 								onError={(event) => {
@@ -129,6 +114,7 @@ export const IconField: React.FC<IconFieldProps> = ({
 										onPickEmoji(picked);
 										setOpen(false);
 									}}
+									// oxlint-disable-next-line jsx-a11y/no-autofocus -- Opening the emoji picker places focus in its search field.
 									autoFocus
 								/>
 							</Suspense>

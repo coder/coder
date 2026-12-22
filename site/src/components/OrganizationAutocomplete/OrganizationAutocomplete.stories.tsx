@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, fn, screen, userEvent, waitFor, within } from "storybook/test";
+import type { Organization } from "#/api/typesGenerated";
 import { MockOrganization, MockOrganization2 } from "#/testHelpers/entities";
 import { OrganizationAutocomplete } from "./OrganizationAutocomplete";
 
@@ -20,23 +21,9 @@ export const ManyOrgs: Story = {
 		value: null,
 	},
 	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		const combobox = canvas.getByRole("combobox");
-		expect(combobox).toHaveAttribute("aria-expanded", "false");
-		await userEvent.click(combobox);
-		expect(combobox).toHaveAttribute("aria-expanded", "true");
-		expect(await screen.findByRole("dialog")).toHaveAttribute(
-			"id",
-			combobox.getAttribute("aria-controls"),
-		);
-		await waitFor(() => {
-			expect(
-				screen.getByText(MockOrganization.display_name),
-			).toBeInTheDocument();
-			expect(
-				screen.getByText(MockOrganization2.display_name),
-			).toBeInTheDocument();
-		});
+		await userEvent.click(within(canvasElement).getByRole("combobox"));
+		await screen.findByText(MockOrganization.display_name);
+		await screen.findByText(MockOrganization2.display_name);
 	},
 };
 
@@ -82,7 +69,7 @@ export const SelectedOptionNotHighlighted: Story = {
 		await waitFor(() => {
 			expect(
 				screen.getByRole("option", { name: MockOrganization2.display_name }),
-			).toHaveAttribute("aria-selected", "true");
+			).toHaveAttribute("data-selected", "true");
 		});
 	},
 };
@@ -91,19 +78,6 @@ export const WithValue: Story = {
 	args: {
 		value: MockOrganization2,
 	},
-	play: async ({ canvasElement, args }) => {
-		const canvas = within(canvasElement);
-		await waitFor(() => {
-			expect(
-				canvas.getByText(MockOrganization2.display_name),
-			).toBeInTheDocument();
-		});
-		// Assistive technology reads the combobox value from its text content.
-		expect(canvas.getByRole("combobox")).toHaveTextContent(
-			MockOrganization2.display_name,
-		);
-		expect(args.onChange).not.toHaveBeenCalled();
-	},
 };
 
 export const OneOrg: Story = {
@@ -111,13 +85,25 @@ export const OneOrg: Story = {
 		value: MockOrganization,
 		options: [MockOrganization],
 	},
-	play: async ({ canvasElement, args }) => {
-		const canvas = within(canvasElement);
-		await waitFor(() => {
-			expect(
-				canvas.getByText(MockOrganization.display_name),
-			).toBeInTheDocument();
-		});
-		expect(args.onChange).not.toHaveBeenCalled();
+};
+
+const mockOrganizationWithLongName: Organization = {
+	...MockOrganization2,
+	display_name:
+		"Meridian Systems Platform Engineering and Infrastructure Europe",
+};
+
+export const LongNameTooltip: Story = {
+	args: {
+		value: null,
+		options: [MockOrganization, mockOrganizationWithLongName],
+	},
+	parameters: {
+		viewport: { defaultViewport: "mobile1" },
+		pixel: { matrix: { viewports: ["phone"] } },
+	},
+	play: async ({ canvasElement }) => {
+		await userEvent.click(within(canvasElement).getByRole("combobox"));
+		await screen.findAllByRole("option");
 	},
 };

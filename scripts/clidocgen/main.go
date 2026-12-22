@@ -1,7 +1,6 @@
 package main
 
 import (
-	"flag"
 	"os"
 	"path/filepath"
 
@@ -11,10 +10,10 @@ import (
 	"github.com/coder/serpent"
 )
 
-// cliIndexRoute holds the "Command Line" manifest route's metadata so the
-// generated index page can mirror it through the shared docgenenv.FrontMatter
-// emitter (see the frontMatter template func in gen.go). main populates it
-// before genTree runs.
+// cliIndexRoute holds the "Command Line" index page's metadata, read from
+// scripts/clidocgen/overlays.yml, so the generated index page can emit it
+// through the shared docgenenv.FrontMatter emitter (see the frontMatter
+// template func in gen.go). main populates it before genTree runs.
 var cliIndexRoute docgenenv.Route
 
 func deleteEmptyDirs(dir string) error {
@@ -41,9 +40,6 @@ func deleteEmptyDirs(dir string) error {
 }
 
 func main() {
-	manifestOnly := flag.Bool("manifest-only", false, "Only rebuild the \"Command Line\" sidebar fragment; do not write reference pages.")
-	flag.Parse()
-
 	docgenenv.Prepare()
 
 	workdir, err := os.Getwd()
@@ -62,38 +58,35 @@ func main() {
 		cliMarkdownDir = filepath.Join(docsDir, "reference/cli")
 	}
 
-	// Load the sidebar sources up front so the generated index page can mirror
-	// the "Command Line" route's curated metadata (title/description/icon_path)
-	// instead of the root command name.
-	sourcesDir := filepath.Join(docsDir, docgenenv.ManifestSourcesDir)
-	man, err := docgenenv.LoadManifestSources(sourcesDir)
+	// Load the sidebar sources up front for the "Command Line" route's title
+	// and folder, and the overlay for the index page's metadata.
+	man, err := docgenenv.LoadManifestSources(docsDir)
 	if err != nil {
 		flog.Fatalf("%v", err)
 	}
 	cmdLine := man.FindRoute("Reference", "Command Line")
 	if cmdLine == nil {
-		flog.Fatalf("could not find Command Line route in sidebar sources %q", sourcesDir)
+		flog.Fatalf("could not find Command Line route in the sidebar sources under %q", docsDir)
 	}
-	if cmdLine.ChildrenFrom == "" {
-		flog.Fatalf("Command Line route in sidebar sources %q must set children_from", sourcesDir)
+	if cmdLine.Folder == "" {
+		flog.Fatalf("Command Line route in the sidebar sources under %q must set folder", docsDir)
 	}
-	// Mirror the whole "Command Line" route (minus its nav children) so the
-	// index page front matter carries every current and future per-page field
-	// automatically, the same way the API index mirrors its manifest route.
-	cliIndexRoute = cliIndexRouteFrom(*cmdLine)
+	overlays, err := docgenenv.LoadOverlays(filepath.Join(workdir, "scripts", "clidocgen", "overlays.yml"))
+	if err != nil {
+		flog.Fatalf("%v", err)
+	}
+	cliIndexRoute = overlays.Index.Route(cmdLine.Title)
 
 	cmd, err := root.Command(root.EnterpriseSubcommands())
 	if err != nil {
 		flog.Fatalf("creating command: %v", err)
 	}
-	if !*manifestOnly {
-		writePages(cliMarkdownDir, cmd)
-	}
+	writePages(cliMarkdownDir, cmd)
 
 	// Write the "Command Line" route's children, built from the command tree
-	// so the nav nests the same way the generated pages do, to the fragment
-	// the sources name in children_from.
-	fragment := filepath.Join(sourcesDir, filepath.FromSlash(cmdLine.ChildrenFrom))
+	// so the nav nests the same way the generated pages do, to the sidebar
+	// file in the generated folder.
+	fragment := filepath.Join(docsDir, filepath.FromSlash(cmdLine.Folder), docgenenv.SidebarFile)
 	if err := docgenenv.WriteRouteFragment(fragment, cliManifestChildren(cmd)); err != nil {
 		flog.Fatalf("%v", err)
 	}

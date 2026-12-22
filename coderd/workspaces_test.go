@@ -2079,18 +2079,34 @@ func TestWorkspaceFilterAllStatus(t *testing.T) {
 	}
 
 	// Now test the filter
+	workspaceIDs := func(ws []codersdk.Workspace) []uuid.UUID {
+		return slice.List(ws, func(w codersdk.Workspace) uuid.UUID { return w.ID })
+	}
+	idsWithStatus := func(statuses ...codersdk.WorkspaceStatus) []uuid.UUID {
+		return workspaceIDs(slice.Filter(workspaces.Workspaces, func(w codersdk.Workspace) bool {
+			return slices.Contains(statuses, w.LatestBuild.Status)
+		}))
+	}
 	for _, status := range statuses {
 		ctx, cancel := context.WithTimeout(ctx, testutil.WaitShort)
 
-		workspaces, err := client.Workspaces(ctx, codersdk.WorkspaceFilter{
+		filtered, err := client.Workspaces(ctx, codersdk.WorkspaceFilter{
 			Status: string(status),
 		})
 		require.NoErrorf(t, err, "fetch with status: %s", status)
-		for _, workspace := range workspaces.Workspaces {
-			assert.Equal(t, status, workspace.LatestBuild.Status, "expect matching status to filter")
-		}
+		require.ElementsMatchf(t, idsWithStatus(status), workspaceIDs(filtered.Workspaces), "fetch with status: %s", status)
 		cancel()
 	}
+
+	// Multiple statuses match any of them.
+	expectedIDs := idsWithStatus(codersdk.WorkspaceStatusRunning, codersdk.WorkspaceStatusStopped, codersdk.WorkspaceStatusFailed)
+	require.Len(t, expectedIDs, 4, "running, stopped, and two failed workspaces")
+
+	multiCtx, multiCancel := context.WithTimeout(ctx, testutil.WaitShort)
+	defer multiCancel()
+	filtered, err := client.Workspaces(multiCtx, codersdk.WorkspaceFilter{FilterQuery: "status:running status:stopped status:failed"})
+	require.NoError(t, err)
+	require.ElementsMatch(t, expectedIDs, workspaceIDs(filtered.Workspaces))
 }
 
 // TestWorkspaceFilterManual runs some specific setups with basic checks.
@@ -2151,12 +2167,14 @@ func TestWorkspaceFilterManual(t *testing.T) {
 		client := coderdtest.New(t, &coderdtest.Options{IncludeProvisionerDaemon: true})
 		user := coderdtest.CreateFirstUser(t, client)
 		otherUser, _ := coderdtest.CreateAnotherUser(t, client, user.OrganizationID, rbac.RoleOwner())
+		thirdUser, _ := coderdtest.CreateAnotherUser(t, client, user.OrganizationID, rbac.RoleOwner())
 		version := coderdtest.CreateTemplateVersion(t, client, user.OrganizationID, nil)
 		coderdtest.AwaitTemplateVersionJobCompleted(t, client, version.ID)
 		template := coderdtest.CreateTemplate(t, client, user.OrganizationID, version.ID)
 
-		// Add a non-matching workspace
-		coderdtest.CreateWorkspace(t, otherUser, template.ID)
+		// Workspaces owned by other users
+		otherWorkspace := coderdtest.CreateWorkspace(t, otherUser, template.ID)
+		_ = coderdtest.CreateWorkspace(t, thirdUser, template.ID)
 
 		workspaces := []codersdk.Workspace{
 			coderdtest.CreateWorkspace(t, client, template.ID),
@@ -2178,6 +2196,36 @@ func TestWorkspaceFilterManual(t *testing.T) {
 		for _, found := range res.Workspaces {
 			require.Equal(t, found.OwnerName, sdkUser.Username)
 		}
+
+		otherSDKUser, err := otherUser.User(ctx, codersdk.Me)
+		require.NoError(t, err)
+		expected := append(slices.Clone(workspaces), otherWorkspace)
+
+		// multiple owners, repeated key
+		res, err = client.Workspaces(ctx, codersdk.WorkspaceFilter{
+			FilterQuery: fmt.Sprintf("owner:%s owner:%s", sdkUser.Username, otherSDKUser.Username),
+		})
+		require.NoError(t, err)
+		expectIDs(t, expected, res.Workspaces)
+
+		// multiple owners, comma separated with "me"
+		res, err = client.Workspaces(ctx, codersdk.WorkspaceFilter{
+			FilterQuery: fmt.Sprintf("owner:me,%s", otherSDKUser.Username),
+		})
+		require.NoError(t, err)
+		expectIDs(t, expected, res.Workspaces)
+
+		// "me" with a token that cannot read users
+		token, err := otherUser.CreateToken(ctx, codersdk.Me, codersdk.CreateTokenRequest{
+			Scopes: []codersdk.APIKeyScope{codersdk.APIKeyScopeCoderWorkspacesAccess},
+		})
+		require.NoError(t, err)
+		scopedClient := codersdk.New(client.URL, codersdk.WithSessionToken(token.Key))
+		res, err = scopedClient.Workspaces(ctx, codersdk.WorkspaceFilter{
+			Owner: codersdk.Me,
+		})
+		require.NoError(t, err)
+		expectIDs(t, []codersdk.Workspace{otherWorkspace}, res.Workspaces)
 	})
 	t.Run("IDs", func(t *testing.T) {
 		t.Parallel()
@@ -2218,12 +2266,16 @@ func TestWorkspaceFilterManual(t *testing.T) {
 		user := coderdtest.CreateFirstUser(t, client)
 		version := coderdtest.CreateTemplateVersion(t, client, user.OrganizationID, nil)
 		version2 := coderdtest.CreateTemplateVersion(t, client, user.OrganizationID, nil)
+		version3 := coderdtest.CreateTemplateVersion(t, client, user.OrganizationID, nil)
 		coderdtest.AwaitTemplateVersionJobCompleted(t, client, version.ID)
 		coderdtest.AwaitTemplateVersionJobCompleted(t, client, version2.ID)
+		coderdtest.AwaitTemplateVersionJobCompleted(t, client, version3.ID)
 		template := coderdtest.CreateTemplate(t, client, user.OrganizationID, version.ID)
 		template2 := coderdtest.CreateTemplate(t, client, user.OrganizationID, version2.ID)
+		template3 := coderdtest.CreateTemplate(t, client, user.OrganizationID, version3.ID)
 		workspace := coderdtest.CreateWorkspace(t, client, template.ID)
 		_ = coderdtest.CreateWorkspace(t, client, template2.ID)
+		workspace3 := coderdtest.CreateWorkspace(t, client, template3.ID)
 
 		ctx, cancel := context.WithTimeout(context.Background(), testutil.WaitLong)
 		defer cancel()
@@ -2231,7 +2283,7 @@ func TestWorkspaceFilterManual(t *testing.T) {
 		// empty
 		res, err := client.Workspaces(ctx, codersdk.WorkspaceFilter{})
 		require.NoError(t, err)
-		require.Len(t, res.Workspaces, 2)
+		require.Len(t, res.Workspaces, 3)
 
 		// single template
 		res, err = client.Workspaces(ctx, codersdk.WorkspaceFilter{
@@ -2240,6 +2292,13 @@ func TestWorkspaceFilterManual(t *testing.T) {
 		require.NoError(t, err)
 		require.Len(t, res.Workspaces, 1)
 		require.Equal(t, workspace.ID, res.Workspaces[0].ID)
+
+		// multiple templates
+		res, err = client.Workspaces(ctx, codersdk.WorkspaceFilter{
+			FilterQuery: fmt.Sprintf("template:%s template:%s", template.Name, template3.Name),
+		})
+		require.NoError(t, err)
+		expectIDs(t, []codersdk.Workspace{workspace, workspace3}, res.Workspaces)
 	})
 	t.Run("Status", func(t *testing.T) {
 		t.Parallel()
@@ -3499,15 +3558,16 @@ func TestWorkspaceUpdateTTL(t *testing.T) {
 		t.Parallel()
 
 		var (
-			ctx         = testutil.Context(t, testutil.WaitLong)
-			client, db  = coderdtest.NewWithDatabase(t, &coderdtest.Options{IncludeProvisionerDaemon: true})
-			user        = coderdtest.CreateFirstUser(t, client)
-			version     = coderdtest.CreateTemplateVersion(t, client, user.OrganizationID, nil)
-			_           = coderdtest.AwaitTemplateVersionJobCompleted(t, client, version.ID)
-			template    = coderdtest.CreateTemplate(t, client, user.OrganizationID, version.ID)
-			deadline    = 8 * time.Hour
-			maxDeadline = 10 * time.Hour
-			workspace   = coderdtest.CreateWorkspace(t, client, template.ID, func(cwr *codersdk.CreateWorkspaceRequest) {
+			ctx             = testutil.Context(t, testutil.WaitLong)
+			client, db      = coderdtest.NewWithDatabase(t, &coderdtest.Options{IncludeProvisionerDaemon: true})
+			user            = coderdtest.CreateFirstUser(t, client)
+			memberClient, _ = coderdtest.CreateAnotherUser(t, client, user.OrganizationID)
+			version         = coderdtest.CreateTemplateVersion(t, client, user.OrganizationID, nil)
+			_               = coderdtest.AwaitTemplateVersionJobCompleted(t, client, version.ID)
+			template        = coderdtest.CreateTemplate(t, client, user.OrganizationID, version.ID)
+			deadline        = 8 * time.Hour
+			maxDeadline     = 10 * time.Hour
+			workspace       = coderdtest.CreateWorkspace(t, memberClient, template.ID, func(cwr *codersdk.CreateWorkspaceRequest) {
 				cwr.TTLMillis = ptr.Ref(deadline.Milliseconds())
 			})
 			build = coderdtest.AwaitWorkspaceBuildJobCompleted(t, client, workspace.LatestBuild.ID)
@@ -3523,10 +3583,11 @@ func TestWorkspaceUpdateTTL(t *testing.T) {
 		initialDeadline := dbJob.CompletedAt.Time.Add(deadline)
 		expectedMaxDeadline := dbJob.CompletedAt.Time.Add(maxDeadline)
 		err = db.UpdateWorkspaceBuildDeadlineByID(dbauthz.AsSystemRestricted(ctx), database.UpdateWorkspaceBuildDeadlineByIDParams{
-			ID:          build.ID,
-			Deadline:    initialDeadline,
-			MaxDeadline: expectedMaxDeadline,
-			UpdatedAt:   dbtime.Now(),
+			DeadlineReason: database.WorkspaceBuildDeadlineReasonBuild,
+			ID:             build.ID,
+			Deadline:       initialDeadline,
+			MaxDeadline:    expectedMaxDeadline,
+			UpdatedAt:      dbtime.Now(),
 		})
 		require.NoError(t, err)
 
@@ -3543,6 +3604,10 @@ func TestWorkspaceUpdateTTL(t *testing.T) {
 		require.WithinDuration(t, build.Deadline.Time, expectedMaxDeadline, time.Second)
 		require.True(t, build.MaxDeadline.Valid)
 		require.WithinDuration(t, build.MaxDeadline.Time, expectedMaxDeadline, time.Second)
+		dbBuild, err = db.GetWorkspaceBuildByID(dbauthz.AsSystemRestricted(ctx), build.ID)
+		require.NoError(t, err)
+		require.Equal(t, database.WorkspaceBuildDeadlineReasonAutostopDisabled, dbBuild.DeadlineReason.WorkspaceBuildDeadlineReason)
+		require.Equal(t, uuid.NullUUID{UUID: user.UserID, Valid: true}, dbBuild.DeadlineChangedBy)
 	})
 
 	t.Run("CustomAutostopDisabledByTemplate", func(t *testing.T) {
@@ -3616,14 +3681,16 @@ func TestWorkspaceUpdateTTL(t *testing.T) {
 func TestWorkspaceExtend(t *testing.T) {
 	t.Parallel()
 	var (
-		ttl         = 8 * time.Hour
-		newDeadline = time.Now().Add(ttl + time.Hour).UTC()
-		client      = coderdtest.New(t, &coderdtest.Options{IncludeProvisionerDaemon: true})
-		user        = coderdtest.CreateFirstUser(t, client)
-		version     = coderdtest.CreateTemplateVersion(t, client, user.OrganizationID, nil)
-		_           = coderdtest.AwaitTemplateVersionJobCompleted(t, client, version.ID)
-		template    = coderdtest.CreateTemplate(t, client, user.OrganizationID, version.ID)
-		workspace   = coderdtest.CreateWorkspace(t, client, template.ID, func(cwr *codersdk.CreateWorkspaceRequest) {
+		ttl                          = 8 * time.Hour
+		newDeadline                  = time.Now().Add(ttl + time.Hour).UTC()
+		client, db                   = coderdtest.NewWithDatabase(t, &coderdtest.Options{IncludeProvisionerDaemon: true})
+		user                         = coderdtest.CreateFirstUser(t, client)
+		memberClient, member         = coderdtest.CreateAnotherUser(t, client, user.OrganizationID)
+		otherAdminClient, otherAdmin = coderdtest.CreateAnotherUser(t, client, user.OrganizationID, rbac.RoleOwner())
+		version                      = coderdtest.CreateTemplateVersion(t, client, user.OrganizationID, nil)
+		_                            = coderdtest.AwaitTemplateVersionJobCompleted(t, client, version.ID)
+		template                     = coderdtest.CreateTemplate(t, client, user.OrganizationID, version.ID)
+		workspace                    = coderdtest.CreateWorkspace(t, memberClient, template.ID, func(cwr *codersdk.CreateWorkspaceRequest) {
 			cwr.TTLMillis = ptr.Ref(ttl.Milliseconds())
 		})
 		_ = coderdtest.AwaitWorkspaceBuildJobCompleted(t, client, workspace.LatestBuild.ID)
@@ -3635,6 +3702,10 @@ func TestWorkspaceExtend(t *testing.T) {
 	workspace, err := client.Workspace(ctx, workspace.ID)
 	require.NoError(t, err, "fetch provisioned workspace")
 	oldDeadline := workspace.LatestBuild.Deadline.Time
+	initial, err := db.GetWorkspaceBuildByID(dbauthz.AsSystemRestricted(ctx), workspace.LatestBuild.ID)
+	require.NoError(t, err)
+	require.Equal(t, database.WorkspaceBuildDeadlineReasonBuild, initial.DeadlineReason.WorkspaceBuildDeadlineReason)
+	require.Equal(t, uuid.NullUUID{UUID: member.ID, Valid: true}, initial.DeadlineChangedBy)
 
 	// Updating the deadline should succeed
 	req := codersdk.PutExtendWorkspaceRequest{
@@ -3647,6 +3718,32 @@ func TestWorkspaceExtend(t *testing.T) {
 	updated, err := client.Workspace(ctx, workspace.ID)
 	require.NoError(t, err, "failed to fetch updated workspace")
 	require.WithinDuration(t, newDeadline, updated.LatestBuild.Deadline.Time, time.Minute)
+	changed, err := db.GetWorkspaceBuildByID(dbauthz.AsSystemRestricted(ctx), updated.LatestBuild.ID)
+	require.NoError(t, err)
+	require.Equal(t, database.WorkspaceBuildDeadlineReasonUserChanged, changed.DeadlineReason.WorkspaceBuildDeadlineReason)
+	require.Equal(t, uuid.NullUUID{UUID: user.UserID, Valid: true}, changed.DeadlineChangedBy)
+
+	require.NoError(t, otherAdminClient.PutExtendWorkspace(ctx, workspace.ID, req))
+	unchanged, err := db.GetWorkspaceBuildByID(dbauthz.AsSystemRestricted(ctx), changed.ID)
+	require.NoError(t, err)
+	require.Equal(t, changed.DeadlineReason, unchanged.DeadlineReason)
+	require.Equal(t, changed.DeadlineChangedAt, unchanged.DeadlineChangedAt)
+	require.Equal(t, changed.DeadlineChangedBy, unchanged.DeadlineChangedBy)
+	require.Equal(t, changed.DeadlineSources, unchanged.DeadlineSources)
+
+	require.NoError(t, otherAdminClient.PutExtendWorkspace(ctx, workspace.ID, codersdk.PutExtendWorkspaceRequest{Deadline: newDeadline.Add(time.Minute)}))
+	replaced, err := db.GetWorkspaceBuildByID(dbauthz.AsSystemRestricted(ctx), changed.ID)
+	require.NoError(t, err)
+	require.Equal(t, uuid.NullUUID{UUID: otherAdmin.ID, Valid: true}, replaced.DeadlineChangedBy)
+
+	require.NoError(t, client.DeleteUser(ctx, otherAdmin.ID))
+	deleted, err := db.GetWorkspaceBuildByID(dbauthz.AsSystemRestricted(ctx), changed.ID)
+	require.NoError(t, err)
+	require.Equal(t, otherAdmin.Username, deleted.DeadlineChangedByUsername)
+	require.Equal(t, replaced.DeadlineChangedBy, deleted.DeadlineChangedBy)
+	presented, err := client.Workspace(ctx, workspace.ID)
+	require.NoError(t, err)
+	require.Equal(t, otherAdmin.Username, presented.LatestBuild.DeadlineChange.ChangedBy.Username)
 
 	// Zero time should fail
 	err = client.PutExtendWorkspace(ctx, workspace.ID, codersdk.PutExtendWorkspaceRequest{
@@ -5055,7 +5152,7 @@ func TestWorkspaceUsageTracking(t *testing.T) {
 			OrganizationID: user.OrganizationID,
 			OwnerID:        user.UserID,
 			TemplateID:     template.ID,
-			Ttl:            sql.NullInt64{Valid: true, Int64: int64(8 * time.Hour)},
+			TTL:            sql.NullInt64{Valid: true, Int64: int64(8 * time.Hour)},
 		}).WithAgent(func(agents []*proto.Agent) []*proto.Agent {
 			agents[0].Directory = tmpDir
 			return agents
@@ -5798,7 +5895,7 @@ func TestUpdateWorkspaceACL(t *testing.T) {
 		// The workspace owner should also not be able to change their own role.
 		err = workspaceOwnerClient.UpdateWorkspaceACL(ctx, ws.ID, codersdk.UpdateWorkspaceACL{
 			UserRoles: map[string]codersdk.WorkspaceRole{
-				workspaceOwner.ID.String(): codersdk.WorkspaceRoleUse,
+				workspaceOwner.ID.URN(): codersdk.WorkspaceRoleUse,
 			},
 		})
 		require.Error(t, err)
@@ -6830,20 +6927,23 @@ func TestWorkspaceSecrets(t *testing.T) {
 		require.Len(t, cleared[build2.ID], 2)
 	})
 
-	t.Run("TargetTakeoverAndEmptyValue", func(t *testing.T) {
+	t.Run("TargetTakeoverWithPathAliasesAndEmptyValue", func(t *testing.T) {
 		t.Parallel()
 		ctx := testutil.Context(t, testutil.WaitLong)
 
 		workspace := coderdtest.CreateWorkspace(t, client, template.ID, func(req *codersdk.CreateWorkspaceRequest) {
 			req.Secrets = []codersdk.WorkspaceSecretInput{
 				{Name: "old-env", Value: new("a"), EnvName: "TOKEN"},
-				{Name: "old-file", Value: new("b"), FilePath: "/home/coder/.token"},
+				{Name: "old-absolute-file", Value: new("b"), FilePath: "/home//coder/.token"},
+				{Name: "old-tilde-file", Value: new("g"), FilePath: "~/.token"},
 				{Name: "kept", Value: new("c"), EnvName: "KEPT"},
 				{Name: "both", Value: new("e"), EnvName: "BOTH", FilePath: "/home/coder/.both"},
 			}
 		})
 		coderdtest.AwaitWorkspaceBuildJobCompleted(t, client, workspace.LatestBuild.ID)
 
+		// The extra slash is in the old absolute path and the new tilde path
+		// so both sides of the file path comparison must handle aliases.
 		// New secrets under different names take over the previous secrets'
 		// env var and file path, so those are not copied forward. Taking over
 		// one target of a secret drops the whole secret. An empty string is
@@ -6852,7 +6952,8 @@ func TestWorkspaceSecrets(t *testing.T) {
 			Transition: codersdk.WorkspaceTransitionStart,
 			Secrets: []codersdk.WorkspaceSecretInput{
 				{Name: "new-env", Value: new(""), EnvName: "TOKEN"},
-				{Name: "new-file", Value: new("d"), FilePath: "/home/coder/.token"},
+				{Name: "new-absolute-file", Value: new("d"), FilePath: "/home/coder/.token"},
+				{Name: "new-tilde-file", Value: new("h"), FilePath: "~//.token"},
 				{Name: "new-both", Value: new("f"), EnvName: "BOTH"},
 			},
 		})
@@ -6860,14 +6961,16 @@ func TestWorkspaceSecrets(t *testing.T) {
 		coderdtest.AwaitWorkspaceBuildJobCompleted(t, client, build2.ID)
 
 		secrets := listSecrets(ctx, t, build2.ID)
-		require.Len(t, secrets, 4)
+		require.Len(t, secrets, 5)
 		require.Contains(t, secrets, "kept")
 		require.NotContains(t, secrets, "old-env")
-		require.NotContains(t, secrets, "old-file")
+		require.NotContains(t, secrets, "old-absolute-file")
+		require.NotContains(t, secrets, "old-tilde-file")
 		require.NotContains(t, secrets, "both", "a partial takeover drops the whole secret")
 		require.True(t, secrets["new-env"].Value.Valid)
 		require.Empty(t, secrets["new-env"].Value.String)
-		require.Equal(t, "d", secrets["new-file"].Value.String)
+		require.Equal(t, "d", secrets["new-absolute-file"].Value.String)
+		require.Equal(t, "h", secrets["new-tilde-file"].Value.String)
 	})
 
 	t.Run("BuildSecrets", func(t *testing.T) {
@@ -6991,6 +7094,22 @@ func TestWorkspaceSecrets(t *testing.T) {
 				secrets: []codersdk.WorkspaceSecretInput{
 					{Name: "a", Value: new("v"), FilePath: "/home/coder/.shared"},
 					{Name: "b", Value: new("v"), FilePath: "/home/coder/.shared"},
+				},
+				field: "secrets[1].file_path",
+			},
+			{
+				name: "AliasedFilePath",
+				secrets: []codersdk.WorkspaceSecretInput{
+					{Name: "a", Value: new("v"), FilePath: "~/.shared"},
+					{Name: "b", Value: new("v"), FilePath: "~//.shared"},
+				},
+				field: "secrets[1].file_path",
+			},
+			{
+				name: "LiteralTildeDirectoryCollision",
+				secrets: []codersdk.WorkspaceSecretInput{
+					{Name: "a", Value: new("v"), FilePath: "~/../~/x"},
+					{Name: "b", Value: new("v"), FilePath: "~/x"},
 				},
 				field: "secrets[1].file_path",
 			},

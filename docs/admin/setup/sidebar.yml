@@ -1,0 +1,13 @@
+title: Configure control plane access
+path: ./index.md
+children:
+  - title: Appearance
+    path: ./appearance.md
+  - title: Configuration reference
+    path: ./configuration-reference.md
+  - title: Telemetry
+    path: ./telemetry.md
+  - title: Chat lifecycle hooks
+    path: ./chat-lifecycle-hooks.md
+  - title: Data retention
+    path: ./data-retention.md

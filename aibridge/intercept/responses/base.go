@@ -162,7 +162,7 @@ func (i *responsesInterceptionBase) Model() string {
 }
 
 func (i *responsesInterceptionBase) CorrelatingToolCallID() *string {
-	return i.reqPayload.correlatingToolCallID()
+	return i.reqPayload.CorrelatingToolCallID()
 }
 
 func (i *responsesInterceptionBase) baseTraceAttributes(r *http.Request, streaming bool) []attribute.KeyValue {
@@ -305,6 +305,28 @@ func (i *responsesInterceptionBase) recordModelThoughts(ctx context.Context, res
 	}
 }
 
+// IsBuiltinToolCall reports whether a Responses output item is a built-in
+// tool call. These calls have no uniform argument format, so both the
+// interceptor and the proxy record them without arguments.
+func IsBuiltinToolCall(itemType string) bool {
+	switch itemType {
+	case string(constant.ValueOf[constant.WebSearchCall]()),
+		// computer_call has no SDK constant; only computer_call_output does.
+		"computer_call",
+		string(constant.ValueOf[constant.LocalShellCall]()),
+		string(constant.ValueOf[constant.ShellCall]()),
+		string(constant.ValueOf[constant.ApplyPatchCall]()),
+		string(constant.ValueOf[constant.CodeInterpreterCall]()),
+		string(constant.ValueOf[constant.McpCall]()),
+		string(constant.ValueOf[constant.FileSearchCall]()),
+		string(constant.ValueOf[constant.ToolSearchCall]()),
+		string(constant.ValueOf[constant.ImageGenerationCall]()):
+		return true
+	default:
+		return false
+	}
+}
+
 func (i *responsesInterceptionBase) recordNonInjectedToolUsage(ctx context.Context, response *responses.Response) {
 	if response == nil {
 		i.logger.Warn(ctx, "got empty response, skipping tool usage recording")
@@ -326,19 +348,10 @@ func (i *responsesInterceptionBase) recordNonInjectedToolUsage(ctx context.Conte
 			args = i.parseFunctionCallJSONArgs(ctx, item.Arguments.OfString)
 		case string(constant.ValueOf[constant.CustomToolCall]()):
 			args = item.Input
-		case string(constant.ValueOf[constant.WebSearchCall]()),
-			// computer_call has no SDK constant; only computer_call_output does.
-			"computer_call",
-			string(constant.ValueOf[constant.LocalShellCall]()),
-			string(constant.ValueOf[constant.ShellCall]()),
-			string(constant.ValueOf[constant.ApplyPatchCall]()),
-			string(constant.ValueOf[constant.CodeInterpreterCall]()),
-			string(constant.ValueOf[constant.McpCall]()),
-			string(constant.ValueOf[constant.FileSearchCall]()),
-			string(constant.ValueOf[constant.ImageGenerationCall]()):
-			// Built-in tool calls carry no uniform argument payload.
 		default:
-			continue
+			if !IsBuiltinToolCall(item.Type) {
+				continue
+			}
 		}
 
 		// Built-in tools usually have no name, so fall back to the type.

@@ -22,8 +22,9 @@ import (
 // data that hold other versions of the zones), the name is not "Local" (a Go
 // name for the zone of the host), its last segment is not "localtime",
 // "posixrules" or "Factory" (files of zone data that are not zones), and
-// time.LoadLocation loads it on this host. A spec that never runs, such as
-// "0 0 30 2 *", is an error.
+// time.LoadLocation loads it on this host. The names "posix", "right", "Local",
+// "localtime", "posixrules" and "Factory" match in any letter case. A spec that
+// never runs, such as "0 0 30 2 *", is an error.
 //
 // The schedule follows local time across daylight saving changes. A repeated
 // local time runs at its first instance only. A nonexistent local time runs at
@@ -84,14 +85,21 @@ func isZoneName(name string) bool {
 			return false
 		}
 	}
-	return !slices.Contains(otherVersions, segments[0])
+	return !containsFold(otherVersions, segments[0])
 }
 
 // isNotZone reports whether name is "Local", a Go name for the zone of the host,
 // or ends in a file of zone data that is not a zone.
 func isNotZone(name string) bool {
 	segments := strings.Split(name, "/")
-	return name == "Local" || slices.Contains(notZoneFiles, segments[len(segments)-1])
+	return strings.EqualFold(name, "Local") || containsFold(notZoneFiles, segments[len(segments)-1])
+}
+
+// containsFold reports whether names holds name, ignoring letter case. A host
+// with a case-insensitive file system loads "factory" as "Factory", so an exact
+// match would let it through.
+func containsFold(names []string, name string) bool {
+	return slices.ContainsFunc(names, func(n string) bool { return strings.EqualFold(n, name) })
 }
 
 // standardIn is Standard for fields that have passed its checks and a zone
@@ -178,6 +186,43 @@ func wallClock(t time.Time, loc *time.Location) time.Time {
 	year, month, day := local.Date()
 	hour, minute, second := local.Clock()
 	return time.Date(year, month, day, hour, minute, second, local.Nanosecond(), time.UTC)
+}
+
+// FirstOnDate returns the first instant at or after notBefore that matches
+// the cron fields on the given date in the schedule's timezone. It returns
+// zero if none qualify. When the clock rolls back, FirstOnDate considers each
+// occurrence of a repeated local time.
+// skipped is true when no instant qualifies and a clock jump at or after
+// notBefore skipped a scheduled time on that date.
+func (s Schedule) FirstOnDate(date, notBefore time.Time) (first time.Time, skipped bool) {
+	loc := s.Location()
+	year, month, day := date.In(loc).Date()
+	start := time.Date(year, month, day, 0, 0, 0, 0, time.UTC)
+	end := start.AddDate(0, 0, 1)
+	naive := s.naive()
+
+	for wall := naive.Next(start.Add(-time.Second)); !wall.IsZero() && wall.Before(end); wall = naive.Next(wall) {
+		matched := false
+		// Sample nearby offsets because the UTC-encoded reading and its actual
+		// occurrences can fall on different sides of a clock change.
+		for probe := -probeSpan; probe <= probeSpan; probe += probeStep {
+			_, offset := wall.Add(probe).In(loc).Zone()
+			instant := wall.Add(-time.Duration(offset) * time.Second).In(loc)
+			if !wallClock(instant, loc).Equal(wall) {
+				continue
+			}
+			matched = true
+			if !instant.Before(notBefore) && (first.IsZero() || instant.Before(first)) {
+				first = instant
+			}
+		}
+		// For a skipped reading, resolveWallClock returns the clock
+		// change instant.
+		if !matched && !resolveWallClock(wall, loc).Before(notBefore) {
+			skipped = true
+		}
+	}
+	return first, first.IsZero() && skipped
 }
 
 // A UTC offset is at most 25:59:59 either way (RFC 8536), so the instant at

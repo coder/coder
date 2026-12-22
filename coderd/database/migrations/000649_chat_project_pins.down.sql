@@ -1,0 +1,2 @@
+DROP FUNCTION chat_project_ids_for_user(uuid, boolean);
+DROP TABLE chat_project_pins;

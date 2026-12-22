@@ -145,7 +145,6 @@ test.describe("IdpRoleSyncPage", () => {
 		await roleSelector.click();
 
 		await page.getByRole("combobox").click();
-		await page.waitForTimeout(1000);
 
 		const option = await page.getByRole("option", {
 			name: /Organization Admin/i,

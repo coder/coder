@@ -206,6 +206,39 @@ func Test_Client_LogBodiesFalse(t *testing.T) {
 func Test_readBodyAsError(t *testing.T) {
 	t.Parallel()
 
+	//nolint:bodyclose // ReadBodyAsError closes the response body.
+	t.Run("Oversized", func(t *testing.T) {
+		t.Parallel()
+
+		body := strings.NewReader(`{"message":"` + strings.Repeat("a", 1<<20))
+		res := newResponse(http.StatusConflict, jsonCT, body)
+		err := ReadBodyAsError(res)
+		sdkErr := assertSDKError(t, err)
+		require.Equal(t, http.StatusConflict, sdkErr.StatusCode())
+		require.ErrorContains(t, err, "exceeds 65536 bytes")
+		require.Equal(t, (64<<10)+1, int(body.Size())-body.Len())
+	})
+
+	// Pages from SSO portals and proxies can be larger than the JSON
+	// limit. They still report their content type and an excerpt.
+	//nolint:bodyclose // ReadBodyAsError closes the response body.
+	t.Run("OversizedNonJSON", func(t *testing.T) {
+		t.Parallel()
+
+		for _, contentType := range []string{"text/html; charset=utf-8", "text/plain"} {
+			page := "<!DOCTYPE html><html><head><style>" + strings.Repeat("a", 1<<20) + "</style></head></html>"
+			body := strings.NewReader(page)
+			res := newResponse(http.StatusForbidden, contentType, body)
+			err := ReadBodyAsError(res)
+			sdkErr := assertSDKError(t, err)
+			require.Equal(t, http.StatusForbidden, sdkErr.StatusCode())
+			require.Equal(t, fmt.Sprintf("unexpected non-JSON response %q", contentType), sdkErr.Message)
+			require.Equal(t, page[:2048]+"...", sdkErr.Detail)
+			require.NotContains(t, err.Error(), "exceeds")
+			require.Equal(t, (64<<10)+1, int(body.Size())-body.Len())
+		}
+	})
+
 	exampleURL := "http://example.com"
 	simpleResponse := Response{
 		Message: "test",
@@ -702,4 +735,26 @@ func marshal(res any) string {
 	}
 
 	return string(b)
+}
+
+func TestClient_GetProvisionerKeyKeepsSecretOutOfPath(t *testing.T) {
+	t.Parallel()
+
+	const secret = "synthetic0123456789secretkeyvalue" //nolint:gosec // synthetic test value
+
+	var gotPath, gotHeader string
+	srv := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+		gotPath = r.URL.Path
+		gotHeader = r.Header.Get(ProvisionerDaemonKey)
+		rw.Header().Set("Content-Type", "application/json")
+		_, _ = rw.Write([]byte(`{}`))
+	}))
+	t.Cleanup(srv.Close)
+	u, err := url.Parse(srv.URL)
+	require.NoError(t, err)
+
+	_, err = New(u).GetProvisionerKey(context.Background(), secret)
+	require.NoError(t, err)
+	require.NotContains(t, gotPath, secret)
+	require.Equal(t, secret, gotHeader)
 }

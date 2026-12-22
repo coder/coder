@@ -1,0 +1,10 @@
+title: Control
+path: ./index.md
+children:
+  - title: Cost controls
+    path: ./cost-controls.md
+  - title: Request organization
+    path: ./request-organization.md
+  - title: Sandbox agents
+    path: ./sandbox-agents.md
+  - folder: agent-firewall

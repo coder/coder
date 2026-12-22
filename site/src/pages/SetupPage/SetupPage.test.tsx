@@ -2,8 +2,17 @@ import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { createMemoryRouter } from "react-router";
-import type { Response, User } from "#/api/typesGenerated";
-import { MockBuildInfo, MockUserOwner } from "#/testHelpers/entities";
+import type {
+	CreateFirstUserRequest,
+	Response,
+	User,
+} from "#/api/typesGenerated";
+import {
+	MockAuthMethodsPasswordOnly,
+	MockBuildInfo,
+	MockUserOwner,
+} from "#/testHelpers/entities";
+import { captureLocationHref } from "#/testHelpers/location";
 import {
 	renderWithRouter,
 	waitForLoaderToBeRemoved,
@@ -71,8 +80,10 @@ describe("Setup Page", () => {
 		await waitFor(() => screen.findByText("Password is too short"));
 	});
 
-	it("redirects to the template builder when setup is successful", async () => {
+	it("reloads to the template builder when setup is successful", async () => {
+		const locationHrefSpy = captureLocationHref();
 		let userHasBeenCreated = false;
+		let firstUser: CreateFirstUserRequest | undefined;
 
 		server.use(
 			http.get<never, null, User | Response>("/api/v2/users/me", async () => {
@@ -96,10 +107,14 @@ describe("Setup Page", () => {
 					return HttpResponse.json({ message: "hooray, someone exists!" });
 				},
 			),
-			http.post("/api/v2/users/first", () => {
-				userHasBeenCreated = true;
-				return HttpResponse.json({ data: "user setup was successful!" });
-			}),
+			http.post<never, CreateFirstUserRequest>(
+				"/api/v2/users/first",
+				async ({ request }) => {
+					firstUser = await request.json();
+					userHasBeenCreated = true;
+					return HttpResponse.json({ data: "user setup was successful!" });
+				},
+			),
 		);
 
 		renderWithRouter(
@@ -109,17 +124,59 @@ describe("Setup Page", () => {
 						path: "/setup",
 						element: <SetupPage />,
 					},
-					{
-						path: "/templates/new/builder",
-						element: <h1>Template Builder</h1>,
-					},
 				],
 				{ initialEntries: ["/setup"] },
 			),
 		);
 		await waitForLoaderToBeRemoved();
 		await fillForm();
-		await waitFor(() => screen.findByText("Template Builder"));
+		await waitFor(() =>
+			expect(locationHrefSpy).toHaveBeenCalledWith("/templates/new/builder"),
+		);
+		expect(firstUser).not.toHaveProperty("setup_token");
+	});
+
+	it("sends the setup token when the server requires one", async () => {
+		let firstUser: CreateFirstUserRequest | undefined;
+
+		server.use(
+			http.get("/api/v2/users/authmethods", () => {
+				return HttpResponse.json({
+					...MockAuthMethodsPasswordOnly,
+					setup_token_required: true,
+				});
+			}),
+			http.post<never, CreateFirstUserRequest>(
+				"/api/v2/users/first",
+				async ({ request }) => {
+					firstUser = await request.json();
+					return HttpResponse.json({ data: "user setup was successful!" });
+				},
+			),
+		);
+
+		renderWithRouter(
+			createMemoryRouter(
+				[
+					{
+						path: "/setup",
+						element: <SetupPage />,
+					},
+				],
+				{ initialEntries: ["/setup"] },
+			),
+		);
+		await waitForLoaderToBeRemoved();
+		await userEvent.type(
+			screen.getByLabelText("Setup token"),
+			" 0123456789abcdefghijklmnopqrstuv ",
+		);
+		await fillForm();
+		await waitFor(() =>
+			expect(firstUser).toMatchObject({
+				setup_token: "0123456789abcdefghijklmnopqrstuv",
+			}),
+		);
 	});
 
 	it("calls sendBeacon with telemetry", async () => {

@@ -1,24 +1,30 @@
 ---
-title: Cursor
+title: Grok Build
+description: Access your Coder workspace over SSH with the Grok Build desktop app, formerly Cursor.
 ---
 
-[Cursor](https://cursor.sh/) is a modern IDE built on top of VS Code with enhanced AI capabilities.
+[Grok Build](https://grok.com/product/build) (formerly Cursor) is an AI coding app.
+Its desktop app includes an IDE built on top of VS Code.
 
-Follow this guide to use Cursor to access your Coder workspaces.
+Follow this guide to use Grok Build to access your Coder workspaces.
 
-If your team uses Cursor regularly, ask your Coder administrator to add a [Cursor module](https://registry.coder.com/modules/cursor) to your template.
+If your team uses Grok Build regularly, ask your Coder administrator to add the [Cursor module](https://registry.coder.com/modules/cursor) to your template.
+The module keeps its original name.
 
-## Install Cursor
+## Install Grok Build
 
-Cursor can connect to a Coder workspace using the Coder extension:
+Grok Build can connect to a Coder workspace using the Coder extension:
 
-1. [Install Cursor](https://docs.cursor.com/get-started/installation) on your local machine.
+1. [Install Grok Build](https://docs.grok.com/build/agents-window/help/getting-started/install) on your local machine.
 
-1. Open Cursor and log in or [create a Cursor account](https://authenticator.cursor.sh/sign-up) if you don't have one already.
+1. Open Grok Build and sign in, or create an account if you don't have one already.
 
 ## Install the Coder extension
 
-1. You can install the Coder extension through the Marketplace built in to Cursor or manually.
+Complete these steps in the IDE window of the Grok Build desktop app, not in the Agents Window.
+To open the IDE, select **IDE** in the top right of the Agents Window, or run **Open IDE** from the Command Palette.
+
+1. You can install the Coder extension through the Marketplace built in to Grok Build or manually.
 
    <div class="tabs">
 
@@ -34,7 +40,7 @@ Cursor can connect to a Coder workspace using the Coder extension:
 
    1. Download the [latest vscode-coder extension](https://github.com/coder/vscode-coder/releases/latest) `.vsix` file.
 
-   1. Drag the `.vsix` file into the extensions pane of Cursor.
+   1. Drag the `.vsix` file into the extensions pane of Grok Build.
 
       Alternatively:
 
@@ -48,12 +54,12 @@ Cursor can connect to a Coder workspace using the Coder extension:
 
    You can find it in the **Extension Pack** tab of the Coder extension.
 
-## Open a workspace in Cursor
+## Open a workspace in Grok Build
 
-1. From the Cursor Command Palette (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd> or <kbd>Cmd</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd>), enter `coder` and select **Coder: Login**.
+1. From the Grok Build Command Palette (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd> or <kbd>Cmd</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd>), enter `coder` and select **Coder: Login**.
 
 1. Follow the prompts to login and copy your session token.
 
-   Paste the session token in the **Paste your API key** box in Cursor.
+   Paste the session token in the **Paste your API key** box in Grok Build.
 
 1. Select **Open Workspace** or use the Command Palette to run **Coder: Open Workspace**.

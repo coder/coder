@@ -1,0 +1,9 @@
+title: Dev Containers
+path: ./index.md
+children:
+  - title: Work with dev containers
+    path: ./working-with-dev-containers.md
+  - title: Customizing dev containers
+    path: ./customizing-dev-containers.md
+  - title: Troubleshooting dev containers
+    path: ./troubleshooting-dev-containers.md

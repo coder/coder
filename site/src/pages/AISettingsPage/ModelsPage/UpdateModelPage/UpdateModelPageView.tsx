@@ -4,7 +4,7 @@ import type { ProviderState } from "#/modules/aiModels/providerStates";
 import NotFoundPage from "#/pages/NotFoundPage/NotFoundPage";
 import { pageTitle } from "#/utils/page";
 import { ModelForm } from "../components/ModelForm";
-import { ModelFormBackLink } from "../components/ModelFormHeader";
+import { ModelLoadError } from "../components/ModelFormHeader";
 
 type UpdateModelPageViewProps =
 	| { state: "error"; error: unknown }
@@ -34,12 +34,7 @@ type UpdateModelPageViewProps =
 
 const UpdateModelPageView: React.FC<UpdateModelPageViewProps> = (props) => {
 	if (props.state === "error") {
-		return (
-			<div className="flex flex-col items-start gap-4">
-				<ModelFormBackLink />
-				<ErrorAlert error={props.error} />
-			</div>
-		);
+		return <ModelLoadError error={props.error} />;
 	}
 
 	if (props.state === "notFound") {
@@ -67,9 +62,9 @@ const UpdateModelPageView: React.FC<UpdateModelPageViewProps> = (props) => {
 	return (
 		<>
 			<title>
-				{pageTitle(model.display_name || model.model, "AI Settings")}
+				{pageTitle(model.display_name || model.model, "AI settings")}
 			</title>
-			{refetchError != null && <ErrorAlert error={refetchError} />}
+			{Boolean(refetchError) && <ErrorAlert error={refetchError} />}
 			<ModelForm
 				key={model.id}
 				editingModel={model}

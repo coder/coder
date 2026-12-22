@@ -16,6 +16,7 @@ import (
 	"golang.org/x/xerrors"
 
 	"github.com/coder/coder/v2/cryptorand"
+	"github.com/coder/coder/v2/testutil"
 )
 
 const CoderTestingDBName = "coder_testing"
@@ -87,12 +88,32 @@ func (b *Broker) Create(t TBSubset, opts ...OpenOption) (ConnectionParams, error
 	if openOptions.LogDSN {
 		_, _ = fmt.Fprintf(os.Stderr, "Connect to the database for %s using: psql '%s'\n", t.Name(), testDBParams.DSN())
 	}
-	t.Cleanup(b.clean(t, dbName))
+	testutil.Cleanup(t, b.clean(t, dbName))
+	if openOptions.timezone != "" {
+		if err = applyDBSettings(b.coderTestingDB, dbName, openOptions.timezone); err != nil {
+			return ConnectionParams{}, xerrors.Errorf("apply database settings: %w", err)
+		}
+	}
 	return testDBParams, nil
 }
 
 func (b *Broker) clean(t TBSubset, dbName string) func() {
 	return func() {
+		// Close can return before PostgreSQL finishes disconnecting. If DROP
+		// sees a backend still exiting, CountOtherDBBackends waits 100ms
+		// before checking again. Give it a few round trips to exit, but
+		// always let DROP report any remaining connections.
+		for range 5 {
+			var backends int
+			err := b.coderTestingDB.QueryRow("SELECT pg_stat_get_db_numbackends(oid) FROM pg_database WHERE datname = $1", dbName).Scan(&backends)
+			if err != nil {
+				t.Logf("failed to check connections to database %q: %v", dbName, err)
+				break
+			}
+			if backends == 0 {
+				break
+			}
+		}
 		_, err := b.coderTestingDB.Exec("DROP DATABASE " + dbName + ";")
 		if err != nil {
 			t.Logf("failed to clean up database %q: %s\n", dbName, err.Error())
@@ -111,7 +132,7 @@ func (b *Broker) init(t TBSubset) error {
 	if b.coderTestingDB != nil {
 		// already initialized
 		b.refCount++
-		t.Cleanup(b.decRef)
+		testutil.Cleanup(t, b.decRef)
 		return nil
 	}
 
@@ -150,7 +171,7 @@ func (b *Broker) init(t TBSubset) error {
 	}
 	b.coderTestingDB = coderTestingDB
 	b.refCount++
-	t.Cleanup(b.decRef)
+	testutil.Cleanup(t, b.decRef)
 
 	if b.uuid == uuid.Nil {
 		b.uuid = uuid.New()

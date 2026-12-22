@@ -15,6 +15,9 @@ import (
 	"github.com/coder/coder/v2/coderd/database/dbauthz"
 	"github.com/coder/coder/v2/coderd/database/dbtime"
 	"github.com/coder/coder/v2/coderd/database/pubsub"
+	"github.com/coder/coder/v2/coderd/mcp"
+	"github.com/coder/coder/v2/coderd/mcp/producerevents"
+	"github.com/coder/coder/v2/codersdk"
 	"github.com/coder/coder/v2/provisionersdk"
 )
 
@@ -23,9 +26,26 @@ const (
 	// to a RUNNING job before it is considered hung.
 	HungJobDuration = 5 * time.Minute
 
-	// PendingJobDuration is the duration of time since last update
-	// to a PENDING job before it is considered dead.
+	// PendingJobDuration is the duration since the last update to a PENDING
+	// job before it can be reaped when no eligible provisioner is online and
+	// making progress.
 	PendingJobDuration = 30 * time.Minute
+
+	// ProvisionerProgressWindow is how recently an eligible provisioner must
+	// have completed a job, when it is not running a job that is still being
+	// updated, to count as making progress and protect pending jobs it can
+	// run. A running job counts while its provisioner keeps updating it, even
+	// if the build is stuck, so pending jobs behind a pool whose eligible
+	// provisioners are all stuck stay queued until a stuck build is canceled.
+	ProvisionerProgressWindow = 30 * time.Minute
+
+	// ProvisionerStaleInterval is how recently a provisioner must have sent a
+	// heartbeat for the reaper to treat it as online. An eligible provisioner
+	// protects pending jobs it can run only while it is online and making
+	// progress. It is longer than the interval used to display provisioners
+	// as online so that a delayed heartbeat does not expose queued jobs to
+	// reaping.
+	ProvisionerStaleInterval = 5 * time.Minute
 
 	// HungJobExitTimeout is the duration of time that provisioners should allow
 	// for a graceful exit upon cancellation due to failing to send an update to
@@ -96,6 +116,27 @@ type Detector struct {
 	log    slog.Logger
 	tick   <-chan time.Time
 	stats  chan<- Stats
+
+	recordBuild buildRecorder
+}
+
+// buildRecorder records a workspace build job that the detector failed, in
+// the transaction of the failure.
+type buildRecorder func(ctx context.Context, db database.Store, job database.ProvisionerJob, build database.WorkspaceBuild) error
+
+func recordBuildCompleted(ctx context.Context, db database.Store, job database.ProvisionerJob, build database.WorkspaceBuild) error {
+	workspace, err := db.GetWorkspaceByID(ctx, build.WorkspaceID)
+	if err != nil {
+		return xerrors.Errorf("get workspace for workspace build: %w", err)
+	}
+	status := mcp.WorkspaceBuildStatusFailed
+	if job.CanceledAt.Valid {
+		status = mcp.WorkspaceBuildStatusCanceled
+	}
+	if err := producerevents.RecordWorkspaceBuildCompleted(ctx, db, workspace, build, status, ""); err != nil {
+		return xerrors.Errorf("record workspace build completed event: %w", err)
+	}
+	return nil
 }
 
 // Stats contains statistics about the last run of the detector.
@@ -131,6 +172,17 @@ func New(ctx context.Context, db database.Store, pub pubsub.Pubsub, log slog.Log
 // hang. This should only be used in tests.
 func (d *Detector) WithStatsChannel(ch chan<- Stats) *Detector {
 	d.stats = ch
+	return d
+}
+
+// WithExperiments makes the detector record a workspace.build.completed MCP
+// producer event for each workspace build job it fails, when experiments
+// enable mcp-server-producer-events.
+func (d *Detector) WithExperiments(experiments codersdk.Experiments) *Detector {
+	d.recordBuild = nil
+	if experiments.Enabled(codersdk.ExperimentMCPServerProducerEvents) {
+		d.recordBuild = recordBuildCompleted
+	}
 	return d
 }
 
@@ -190,9 +242,11 @@ func (d *Detector) run(t time.Time) Stats {
 
 	// Find all provisioner jobs to be reaped
 	jobs, err := d.db.GetProvisionerJobsToBeReaped(ctx, database.GetProvisionerJobsToBeReapedParams{
-		PendingSince: t.Add(-PendingJobDuration),
-		HungSince:    t.Add(-HungJobDuration),
-		MaxJobs:      MaxJobsPerRun,
+		PendingSince:             t.Add(-PendingJobDuration),
+		ProvisionerSeenSince:     t.Add(-ProvisionerStaleInterval),
+		ProvisionerProgressSince: t.Add(-ProvisionerProgressWindow),
+		HungSince:                t.Add(-HungJobDuration),
+		MaxJobs:                  MaxJobsPerRun,
 	})
 	if err != nil {
 		stats.Error = xerrors.Errorf("get provisioner jobs to be reaped: %w", err)
@@ -220,7 +274,7 @@ func (d *Detector) run(t time.Time) Stats {
 	for _, job := range jobsToReap {
 		log := d.log.With(slog.F("job_id", job.ID))
 
-		err := reapJob(ctx, log, d.db, d.pubsub, job)
+		err := reapJob(ctx, log, d.db, d.pubsub, job, d.recordBuild)
 		if err != nil {
 			if (!xerrors.As(err, &acquireLockError{}) && !xerrors.As(err, &jobIneligibleError{})) {
 				log.Error(ctx, "error forcefully terminating provisioner job", slog.F("type", job.Type), slog.Error(err))
@@ -234,7 +288,7 @@ func (d *Detector) run(t time.Time) Stats {
 	return stats
 }
 
-func reapJob(ctx context.Context, log slog.Logger, db database.Store, pub pubsub.Pubsub, jobToReap *jobToReap) error {
+func reapJob(ctx context.Context, log slog.Logger, db database.Store, pub pubsub.Pubsub, jobToReap *jobToReap, recordBuild buildRecorder) error {
 	var lowestLogID int64
 
 	err := db.InTx(func(db database.Store) error {
@@ -252,9 +306,51 @@ func reapJob(ctx context.Context, log slog.Logger, db database.Store, pub pubsub
 				Err: xerrors.Errorf("job is completed (status %s)", job.JobStatus),
 			}
 		}
+		if jobToReap.Type == Pending && job.JobStatus != database.ProvisionerJobStatusPending {
+			return jobIneligibleError{
+				Err: xerrors.New("job is no longer pending"),
+			}
+		}
 		if job.UpdatedAt.After(time.Now().Add(-jobToReap.Threshold)) {
 			return jobIneligibleError{
 				Err: xerrors.New("job has been updated recently"),
+			}
+		}
+		// A healthy provisioner pool can have a long queue. Preserve pending
+		// jobs while an eligible provisioner is online and making progress.
+		// Keep the eligibility lookup, the heartbeat check, and the progress
+		// window and hung cutoff arguments aligned with
+		// GetProvisionerJobsToBeReaped in
+		// coderd/database/queries/provisionerjobs.sql.
+		if jobToReap.Type == Pending {
+			now := dbtime.Now()
+			daemons, err := db.GetEligibleProvisionerDaemonsByProvisionerJobIDs(
+				ctx, []uuid.UUID{job.ID},
+			)
+			if err != nil {
+				return xerrors.Errorf("get eligible provisioner daemons: %w", err)
+			}
+			var onlineDaemonIDs []uuid.UUID
+			for _, daemon := range daemons {
+				lastSeen := daemon.ProvisionerDaemon.LastSeenAt
+				if lastSeen.Valid && !lastSeen.Time.Before(now.Add(-ProvisionerStaleInterval)) {
+					onlineDaemonIDs = append(onlineDaemonIDs, daemon.ProvisionerDaemon.ID)
+				}
+			}
+			if len(onlineDaemonIDs) > 0 {
+				makingProgress, err := db.HasProvisionerDaemonMakingProgress(ctx, database.HasProvisionerDaemonMakingProgressParams{
+					DaemonIds:                onlineDaemonIDs,
+					ProvisionerProgressSince: now.Add(-ProvisionerProgressWindow),
+					HungSince:                now.Add(-HungJobDuration),
+				})
+				if err != nil {
+					return xerrors.Errorf("check provisioner daemon progress: %w", err)
+				}
+				if makingProgress {
+					return jobIneligibleError{
+						Err: xerrors.New("an eligible provisioner is online and making progress"),
+					}
+				}
 			}
 		}
 
@@ -344,6 +440,12 @@ func reapJob(ctx context.Context, log slog.Logger, db database.Store, pub pubsub
 			build, err := db.GetWorkspaceBuildByJobID(ctx, job.ID)
 			if err != nil {
 				return xerrors.Errorf("get workspace build for workspace build job by job id: %w", err)
+			}
+
+			if recordBuild != nil {
+				if err := recordBuild(ctx, db, job, build); err != nil {
+					return err
+				}
 			}
 
 			// Only copy the provisioner state if there's no state in

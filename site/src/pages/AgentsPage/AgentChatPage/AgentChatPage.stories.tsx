@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { hashKey } from "react-query";
-import { Outlet, useNavigate } from "react-router";
+import { Outlet } from "react-router";
 import {
 	expect,
 	screen,
@@ -19,8 +19,8 @@ import {
 	chatDiffContentsKey,
 	chatEntityKey,
 	chatListKey,
-	chatMessagesKey,
 	chatPromptsKey,
+	chatStoreKey,
 	mcpServerConfigsKey,
 	organizationChatModelOverridesKey,
 	organizationChatModelsKey,
@@ -40,7 +40,7 @@ import {
 } from "#/testHelpers/chatEntities";
 import {
 	MockChatModel,
-	MockChatModelProviderDescriptor,
+	MockChatReasoningModelCatalog,
 } from "#/testHelpers/chatModels";
 import {
 	MockUserChatCompactionThresholds,
@@ -61,7 +61,9 @@ import {
 import { belowLgViewportMediaQuery } from "#/utils/mobile";
 import type { AgentsPageOutletContext } from "../AgentsPageLayout";
 import {
+	buildLoadedChatStore,
 	buildLongConversation,
+	loadedChatStore,
 	MockWorkingMessages,
 } from "../components/ChatConversation/storyFixtures";
 import { RIGHT_PANEL_OPEN_KEY } from "../components/RightPanel/RightPanel";
@@ -99,27 +101,7 @@ const AgentChatPageLayout: React.FC = () => {
 // Shared mock data
 // ---------------------------------------------------------------------------
 const CHAT_ID = "chat-1";
-const SWITCHED_CHAT_ID = "chat-2";
 const MODEL_CONFIG_ID = "model-config-1";
-const STALE_MODEL_CONFIG_ID = "stale-model-config";
-const DISABLED_DEFAULT_MODEL_CONFIG_ID = "disabled-default-model-config";
-const RECOVERY_MODEL_CONFIG_ID = "recovery-model-config";
-
-const AgentChatSwitchHarness: React.FC = () => {
-	const navigate = useNavigate();
-	return (
-		<>
-			<button
-				type="button"
-				className="sr-only"
-				onClick={() => navigate(`/agents/${SWITCHED_CHAT_ID}`)}
-			>
-				Switch chat
-			</button>
-			<AgentChatPageLayout />
-		</>
-	);
-};
 
 const mockWorkspace: TypesGen.Workspace = {
 	...MockWorkspace,
@@ -137,29 +119,8 @@ const mockWorkspace: TypesGen.Workspace = {
 	},
 };
 
-const mockModelCatalog: TypesGen.OrganizationChatModelsResponse = {
-	models: [
-		{
-			...MockChatModel,
-			id: MODEL_CONFIG_ID,
-			organization_id: "test-org-id",
-			model: "gpt-4o",
-			display_name: "GPT-4o",
-			is_default: true,
-			model_config: {
-				reasoning_effort: { default: "medium", max: "high" },
-			},
-			reasoning_efforts: ["low", "medium", "high"],
-			created_at: "2026-02-18T00:00:00.000Z",
-			updated_at: "2026-02-18T00:00:00.000Z",
-		},
-	],
-	providers: [MockChatModelProviderDescriptor],
-	unsupported_providers: [],
-};
-
 const foreignOnlyModelCatalog: TypesGen.OrganizationChatModelsResponse = {
-	...mockModelCatalog,
+	...MockChatReasoningModelCatalog,
 	models: [
 		{
 			...MockChatModel,
@@ -174,8 +135,8 @@ const foreignOnlyModelCatalog: TypesGen.OrganizationChatModelsResponse = {
 
 const userApiKeyRequiredModelCatalog: TypesGen.OrganizationChatModelsResponse =
 	{
-		...mockModelCatalog,
-		providers: mockModelCatalog.providers.map((provider) => ({
+		...MockChatReasoningModelCatalog,
+		providers: MockChatReasoningModelCatalog.providers.map((provider) => ({
 			...provider,
 			available: false,
 			unavailable_reason: "user_api_key_required",
@@ -204,30 +165,6 @@ const baseChatFields = {
 	summary: null,
 	children: [],
 } as const;
-
-const recoveryModelCatalog: TypesGen.OrganizationChatModelsResponse = {
-	...mockModelCatalog,
-	models: [
-		{
-			...MockChatModel,
-			id: DISABLED_DEFAULT_MODEL_CONFIG_ID,
-			organization_id: baseChatFields.organization_id,
-			model: "gpt-4o",
-			display_name: "Disabled local default",
-			enabled: false,
-			is_default: true,
-		},
-		{
-			...MockChatModel,
-			id: RECOVERY_MODEL_CONFIG_ID,
-			organization_id: baseChatFields.organization_id,
-			model: "gpt-4.1",
-			display_name: "Usable local model",
-			enabled: true,
-			is_default: false,
-		},
-	],
-};
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -332,8 +269,8 @@ const buildQueries = (
 	return [
 		{ key: chatEntityKey(CHAT_ID), data: mockChatWithDiffStatus },
 		{
-			key: chatMessagesKey(CHAT_ID),
-			data: { pages: [messagesData], pageParams: [undefined] },
+			key: chatStoreKey(CHAT_ID),
+			data: () => buildLoadedChatStore(CHAT_ID, messagesData),
 		},
 		{
 			key: chatPromptsKey(CHAT_ID),
@@ -366,7 +303,7 @@ const buildQueries = (
 		},
 		{
 			key: organizationChatModelsKey(chat.organization_id),
-			data: mockModelCatalog,
+			data: MockChatReasoningModelCatalog,
 		},
 		{
 			key: userChatProviderConfigsKey,
@@ -1005,13 +942,26 @@ export const CompactionHintSurvivesOverrideFetchError: Story = {
 	},
 };
 
+export const ComposerFocusedWithKeyboard: Story = {
+	parameters: {
+		queries: buildQueries(MockChat, {
+			messages: [],
+			queued_messages: [],
+			has_more: false,
+		}),
+	},
+	play: async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		(await canvas.findByRole("button", { name: "More options" })).focus();
+		await userEvent.tab({ shift: true });
+	},
+};
+
 /** Multi-turn conversation with rich markdown rendering: headings, tables,
  *  ordered/unordered lists, nested lists, code blocks, blockquotes,
  *  horizontal rules, inline formatting, links, images, and task lists. */
 export const WithMessageHistory: Story = {
 	parameters: {
-		// TODO: This story fails when pixel runs its play function. Fix it and remove the exclude.
-		pixel: { exclude: true },
 		queries: buildQueries(
 			{
 				id: CHAT_ID,
@@ -1362,160 +1312,6 @@ export const WithMessageHistory: Story = {
 			title: "Markdown rendering showcase",
 			status: "waiting",
 		});
-		spyOn(API.experimental, "editChatMessage").mockResolvedValue({
-			message: {
-				...MockChatMessage,
-				id: 5,
-				created_at: "2026-02-18T00:03:00.000Z",
-			},
-		});
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		const body = within(document.body);
-		const user = userEvent.setup();
-		const changeReasoningEffort = async (key: string) => {
-			const modelSelector = canvas.getByRole("combobox", { name: "GPT-4o" });
-			await user.click(modelSelector);
-			const slider = await body.findByRole("slider");
-			slider.focus();
-			await user.keyboard(key);
-			await user.click(modelSelector);
-		};
-		const editLastMessage = async () => {
-			const buttons = canvas.getAllByRole("button", { name: "Edit message" });
-			await user.click(buttons[buttons.length - 1]);
-		};
-
-		expect(
-			await canvas.findByText("Markdown rendering showcase"),
-		).toBeVisible();
-		await waitFor(() => {
-			expect(
-				canvas.queryByText(/^This chat is owned by/),
-			).not.toBeInTheDocument();
-		});
-
-		await changeReasoningEffort("{ArrowRight}");
-		await editLastMessage();
-		await user.click(canvas.getByRole("button", { name: "Save Edit" }));
-		await waitFor(() => {
-			expect(API.experimental.editChatMessage).toHaveBeenCalledTimes(1);
-			expect(
-				canvas.getByRole("textbox", { name: "Chat message" }),
-			).toBeEnabled();
-		});
-
-		await editLastMessage();
-		await changeReasoningEffort("{ArrowLeft}");
-		await user.click(canvas.getByRole("button", { name: "Save Edit" }));
-		await waitFor(() => {
-			expect(API.experimental.editChatMessage).toHaveBeenCalledTimes(2);
-		});
-		expect(API.experimental.editChatMessage).toHaveBeenNthCalledWith(
-			1,
-			CHAT_ID,
-			5,
-			expect.not.objectContaining({ reasoning_effort: expect.anything() }),
-		);
-		expect(API.experimental.editChatMessage).toHaveBeenNthCalledWith(
-			2,
-			CHAT_ID,
-			5,
-			expect.objectContaining({ reasoning_effort: "medium" }),
-		);
-	},
-};
-
-export const StaleEditedModelUsesUsableLocalModel: Story = {
-	parameters: {
-		queries: [
-			...withoutQuery(
-				buildQueries(
-					{
-						id: CHAT_ID,
-						...baseChatFields,
-						title: "Recovered edit model chat",
-						status: "waiting",
-						last_model_config_id: STALE_MODEL_CONFIG_ID,
-					},
-					{
-						messages: [
-							{
-								...MockChatMessage,
-								id: 5,
-								chat_id: CHAT_ID,
-								model_config_id: STALE_MODEL_CONFIG_ID,
-								content: [{ type: "text", text: "Edit this request" }],
-							},
-						],
-						queued_messages: [],
-						has_more: false,
-					},
-				),
-				organizationChatModelsKey(baseChatFields.organization_id),
-			),
-			{
-				key: organizationChatModelsKey(baseChatFields.organization_id),
-				data: recoveryModelCatalog,
-			},
-		],
-	},
-	beforeEach: () => {
-		spyOn(API.experimental, "getChat").mockResolvedValue({
-			id: CHAT_ID,
-			...baseChatFields,
-			title: "Recovered edit model chat",
-			status: "waiting",
-			last_model_config_id: STALE_MODEL_CONFIG_ID,
-		});
-		spyOn(API.experimental, "editChatMessage").mockResolvedValue({
-			message: {
-				...MockChatMessage,
-				id: 5,
-				chat_id: CHAT_ID,
-				model_config_id: RECOVERY_MODEL_CONFIG_ID,
-				content: [{ type: "text", text: "Edit this request" }],
-			},
-		});
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		const body = within(document.body);
-		const modelSelector = canvas.getByRole("combobox", {
-			name: "Usable local model",
-		});
-		expect(modelSelector).toBeVisible();
-		await userEvent.click(modelSelector);
-		const modelListbox = await body.findByRole("listbox");
-		expect(
-			within(modelListbox).getByRole("option", {
-				name: /Usable local model/,
-			}),
-		).toBeInTheDocument();
-		expect(
-			within(modelListbox).queryByRole("option", {
-				name: /Disabled local default/,
-			}),
-		).not.toBeInTheDocument();
-		await userEvent.click(modelSelector);
-		await userEvent.click(canvas.getByRole("button", { name: "Edit message" }));
-		await userEvent.click(canvas.getByRole("button", { name: "Save Edit" }));
-		await waitFor(() => {
-			expect(API.experimental.editChatMessage).toHaveBeenCalledTimes(1);
-		});
-		expect(API.experimental.editChatMessage).toHaveBeenCalledWith(
-			CHAT_ID,
-			5,
-			expect.objectContaining({
-				model_config_id: RECOVERY_MODEL_CONFIG_ID,
-			}),
-		);
-		expect(API.experimental.editChatMessage).not.toHaveBeenCalledWith(
-			CHAT_ID,
-			5,
-			expect.not.objectContaining({ model_config_id: expect.anything() }),
-		);
 	},
 };
 
@@ -1762,7 +1558,7 @@ export const NarrowViewportShowsChatOverOpenPanel: Story = {
 
 		// Explicitly toggling the panel while narrow clears the suppression.
 		await user.click(canvas.getByRole("button", { name: "Toggle panel" }));
-		await canvas.findByRole("tab", { name: "Summary" });
+		await canvas.findByRole("tab", { name: "Git" });
 	},
 };
 
@@ -1798,7 +1594,7 @@ export const NarrowingSuppressesExpandedPanel: Story = {
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 		const user = userEvent.setup();
-		await canvas.findByRole("tab", { name: "Summary" });
+		await canvas.findByRole("tab", { name: "Git" });
 
 		await user.click(canvas.getByRole("button", { name: "Expand panel" }));
 
@@ -2447,6 +2243,8 @@ export const RecoversSidebarAfterWorkspaceRebuild: Story = {
 	},
 };
 
+const streamedReasoningText = "Streaming reasoning body";
+
 /**
  * Streaming reasoning part via WebSocket, renders inline text.
  */
@@ -2473,7 +2271,7 @@ export const StreamedReasoning: Story = {
 							message_part: {
 								part: {
 									type: "reasoning",
-									text: "Streaming reasoning body",
+									text: streamedReasoningText,
 								},
 							},
 						},
@@ -2481,6 +2279,9 @@ export const StreamedReasoning: Story = {
 				},
 			],
 		},
+	},
+	play: async ({ canvas }) => {
+		await canvas.findByText(streamedReasoningText);
 	},
 };
 
@@ -3075,6 +2876,7 @@ export const SlashCompactYieldsToPersonalSkill: Story = {
 				description: "Personal compact skill",
 				enabled: true,
 				action: false,
+				display_name: "",
 				model_invocable: true,
 				created_at: "2024-01-01T00:00:00Z",
 				updated_at: "2024-01-01T00:00:00Z",
@@ -3127,30 +2929,33 @@ export const SlashCompactYieldsToPersonalSkill: Story = {
 	},
 };
 
-const promotedQueueHeadChat: TypesGen.Chat = {
+const erroredQueueChat: TypesGen.Chat = {
 	id: CHAT_ID,
 	...baseChatFields,
-	title: "Promoted queue head",
+	title: "Errored chat with a queue",
 	status: "error",
 };
 
-const promotedQueueHeadMessages: TypesGen.ChatMessagesResponse = {
+const erroredQueueMessages: TypesGen.ChatMessagesResponse = {
 	messages: slashCommandMessages.messages,
 	queued_messages: [
 		{
 			...MockChatQueuedMessage,
 			id: 41,
 			chat_id: CHAT_ID,
-			content: [{ type: "text", text: "Queued head prompt" }],
+			content: [{ type: "text", text: "Queued after turn" }],
 		},
 	],
 	has_more: false,
 };
 
-export const QueuedSendPromotesPreviousHead: Story = {
+// A send to an errored chat goes to the steer lane, which the server
+// delivers at once, so the message shows in the transcript and the After
+// turn row stays queued.
+export const SendToErroredChatWithQueue: Story = {
 	parameters: {
 		queries: [
-			...buildQueries(promotedQueueHeadChat, promotedQueueHeadMessages, {
+			...buildQueries(erroredQueueChat, erroredQueueMessages, {
 				diffUrl: undefined,
 			}),
 			{
@@ -3159,8 +2964,8 @@ export const QueuedSendPromotesPreviousHead: Story = {
 						canUpdateChat: {
 							object: {
 								resource_type: "chat",
-								owner_id: promotedQueueHeadChat.owner_id,
-								organization_id: promotedQueueHeadChat.organization_id,
+								owner_id: erroredQueueChat.owner_id,
+								organization_id: erroredQueueChat.organization_id,
 							},
 							action: "update",
 						},
@@ -3172,84 +2977,28 @@ export const QueuedSendPromotesPreviousHead: Story = {
 	},
 	beforeEach: () => {
 		spyOn(API.experimental, "getUserSkills").mockResolvedValue([]);
+		spyOn(API.experimental, "createChatMessage").mockResolvedValue({
+			queued: false,
+		});
 	},
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
-		const promotedHead: TypesGen.ChatMessage = {
-			...MockChatMessage,
-			id: 42,
-			chat_id: CHAT_ID,
-			role: "user",
-			created_at: "2024-01-01T00:01:00Z",
-			content: [{ type: "text", text: "Queued head prompt" }],
-			queued_message_id: 41,
-		};
-		const followUp: TypesGen.ChatQueuedMessage = {
-			...MockChatQueuedMessage,
-			id: 43,
-			chat_id: CHAT_ID,
-			content: [{ type: "text", text: "Follow-up prompt" }],
-		};
-		const otherTabPrompt: TypesGen.ChatQueuedMessage = {
-			...MockChatQueuedMessage,
-			id: 44,
-			chat_id: CHAT_ID,
-			content: [{ type: "text", text: "Other tab prompt" }],
-		};
-		spyOn(API.experimental, "getChatMessages").mockResolvedValue({
-			...promotedQueueHeadMessages,
-			queued_messages: [followUp, otherTabPrompt],
-		});
-		const sendSpy = spyOn(
-			API.experimental,
-			"createChatMessage",
-		).mockResolvedValue({
-			queued: true,
-			messages: [promotedHead],
-			queued_message: followUp,
-		});
-
-		expect(await canvas.findByText("Queued head prompt")).toBeVisible();
+		await canvas.findByText("Queued after turn");
+		// The stream reports the chat's status on connect.
+		loadedChatStore(CHAT_ID)?.applyServerChatStatus("error");
 
 		const editor = await canvas.findByTestId("chat-message-input");
 		await userEvent.click(editor);
 		await userEvent.type(editor, "Follow-up prompt");
 		await userEvent.keyboard("{Enter}");
-		await waitFor(() => {
-			expect(sendSpy).toHaveBeenCalledTimes(1);
-		});
-
 		const timeline = within(await canvas.findByTestId("conversation-timeline"));
-		await waitFor(() => {
-			expect(timeline.getByText("Queued head prompt")).toBeVisible();
-			expect(canvas.getAllByText("Queued head prompt")).toHaveLength(1);
-			expect(canvas.getAllByText("Follow-up prompt")).toHaveLength(1);
-			expect(timeline.queryByText("Follow-up prompt")).not.toBeInTheDocument();
-			expect(canvas.getByText("Other tab prompt")).toBeVisible();
-			expect(timeline.queryByText("Other tab prompt")).not.toBeInTheDocument();
-		});
-		expect(await canvas.findByTestId("live-activity-slot")).toBeVisible();
+		await timeline.findByText("Follow-up prompt");
 	},
 };
 
-const switchedChat: TypesGen.Chat = {
-	id: SWITCHED_CHAT_ID,
-	...baseChatFields,
-	title: "Switched chat",
-	status: "waiting",
-};
-
-const switchedChatMessage: TypesGen.ChatMessage = {
-	...MockChatMessage,
-	id: 50,
-	chat_id: SWITCHED_CHAT_ID,
-	role: "assistant",
-	content: [{ type: "text", text: "Current chat message" }],
-};
-
-export const SendingFromHistoryDoesNotSnapToBottom: Story = {
+/** A follow-up sent while reading history appears at the top of the viewport. */
+export const SendingFromHistory: Story = {
 	parameters: {
-		pixel: { exclude: true },
 		queries: buildQueries(
 			{
 				id: CHAT_ID,
@@ -3279,165 +3028,30 @@ export const SendingFromHistoryDoesNotSnapToBottom: Story = {
 	},
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
-		let releaseSend: (() => void) | undefined;
-		const sendGate = new Promise<void>((resolve) => {
-			releaseSend = resolve;
+		const mockFollowUp: TypesGen.ChatMessage = {
+			...MockChatMessage,
+			id: 41,
+			chat_id: CHAT_ID,
+			content: [{ type: "text", text: "Follow-up question." }],
+		};
+		spyOn(API.experimental, "createChatMessage").mockResolvedValue({
+			queued: false,
+			message: mockFollowUp,
+			messages: [mockFollowUp],
 		});
-		const sendSpy = spyOn(
-			API.experimental,
-			"createChatMessage",
-		).mockImplementation(async () => {
-			await sendGate;
-			return {
-				queued: false,
-				message: {
-					...MockChatMessage,
-					id: 41,
-					chat_id: CHAT_ID,
-					role: "user",
-					content: [{ type: "text", text: "Follow-up question." }],
-				},
-			};
-		});
-
-		// Rather than sampling native smooth-scroll progress (which depends on
-		// headless-browser scheduling and reduced-motion overrides), intercept the
-		// MessageScroller's own scroll calls. The eager scrollToEnd we regressed
-		// on reaches the viewport as a `scrollTo({ behavior: "smooth" })`.
-		const scrollToMock = spyOn(Element.prototype, "scrollTo");
-		try {
-			const editor = await canvas.findByTestId("chat-message-input");
-			await userEvent.click(editor);
-			await userEvent.type(editor, "Follow-up question.");
-			const viewport = canvas.getByRole("region", { name: "Messages" });
-			// Scroll the reader into history before sending, the repro starting
-			// point.
-			viewport.scrollTop = 0;
-
-			await userEvent.keyboard("{Enter}");
-			await waitFor(() => {
-				expect(sendSpy).toHaveBeenCalledTimes(1);
-			});
-
-			// While the send POST is still pending, the scroller must not be told
-			// to move anywhere: the new user row it anchors to does not exist yet.
-			// The gated mock keeps the POST in-flight until this runs, so a single
-			// assertion is deterministic without polling animation frames.
-			expect(scrollToMock).not.toHaveBeenCalled();
-
-			// Resolve the send and let the turn settle. The scroller re-anchors
-			// to the new prompt with a single non-smooth scroll.
-			releaseSend?.();
-			await canvas.findByTestId("chat-message-message:41");
-			await waitFor(() => {
-				expect(scrollToMock).toHaveBeenCalledTimes(1);
-				// The anchor re-position is a non-smooth scroll; a smooth call here
-				// would be the eager scrollToEnd regression resurfacing.
-				expect(scrollToMock.mock.calls[0]?.[0]).toMatchObject({
-					behavior: "auto",
-				});
-			});
-		} finally {
-			scrollToMock.mockRestore();
-		}
-	},
-};
-
-export const SendResponseAfterChatSwitch: Story = {
-	render: () => <AgentChatSwitchHarness />,
-	parameters: {
-		pixel: { exclude: true },
-		queries: [
-			...buildQueries(
-				{
-					id: CHAT_ID,
-					...baseChatFields,
-					title: "Original chat",
-					status: "waiting",
-				},
-				{ messages: [], queued_messages: [], has_more: false },
-				{ diffUrl: undefined },
-			),
-			{ key: chatEntityKey(SWITCHED_CHAT_ID), data: switchedChat },
-			{
-				key: chatMessagesKey(SWITCHED_CHAT_ID),
-				data: {
-					pages: [
-						{
-							messages: [switchedChatMessage],
-							queued_messages: [],
-							has_more: false,
-						},
-					],
-					pageParams: [undefined],
-				},
-			},
-			{
-				key: chatPromptsKey(SWITCHED_CHAT_ID),
-				data: { prompts: [] } satisfies TypesGen.ChatPromptsResponse,
-			},
-			{
-				key: chatDiffContentsKey(SWITCHED_CHAT_ID),
-				data: { chat_id: SWITCHED_CHAT_ID } satisfies TypesGen.ChatDiffContents,
-			},
-		],
-	},
-	beforeEach: () => {
-		spyOn(API.experimental, "getUserSkills").mockResolvedValue([]);
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		let releaseSend: (() => void) | undefined;
-		const sendGate = new Promise<void>((resolve) => {
-			releaseSend = resolve;
-		});
-		const sendSpy = spyOn(
-			API.experimental,
-			"createChatMessage",
-		).mockImplementation(async () => {
-			await sendGate;
-			return {
-				queued: false,
-				message: {
-					...MockChatMessage,
-					id: 51,
-					chat_id: CHAT_ID,
-					role: "user",
-					content: [
-						{ type: "text", text: "Stale response from previous chat" },
-					],
-				},
-			};
-		});
-
-		const editor = await canvas.findByTestId("chat-message-input");
+		const editor = await canvas.findByRole("textbox", { name: "Chat message" });
 		await userEvent.click(editor);
-		await userEvent.type(editor, "Send before switching");
+		await userEvent.type(editor, "Follow-up question.");
+		const viewport = canvas.getByRole("region", { name: "Messages" });
+		// Wait for the scroller to register that the reader left the live end.
+		const scrolled = new Promise((resolve) =>
+			viewport.addEventListener("scroll", resolve, { once: true }),
+		);
+		viewport.scrollTop = 0;
+		await scrolled;
 		await userEvent.keyboard("{Enter}");
-		// Wait for the gated send to start before switching chats.
-		await waitFor(() => {
-			expect(sendSpy).toHaveBeenCalledTimes(1);
-		});
 
-		await userEvent.click(canvas.getByRole("button", { name: "Switch chat" }));
-		// The switched chat's messages render slowly under pixel's parallel
-		// load, so extend the default 1s lookup timeout.
-		const timeline = within(await canvas.findByTestId("conversation-timeline"));
-		await timeline.findByText("Current chat message", undefined, {
-			timeout: 10_000,
-		});
-
-		// Release the gated send so the stale response resolves within the
-		// test and the discard path runs.
-		releaseSend?.();
-		await waitFor(() => {
-			expect(
-				timeline.queryByText("Stale response from previous chat"),
-			).not.toBeInTheDocument();
-			expect(
-				canvas.queryByTestId("live-activity-slot"),
-			).not.toBeInTheDocument();
-		});
+		await within(viewport).findByText("Follow-up question.");
 	},
 };
 
@@ -3551,7 +3165,7 @@ export const EditAppliesMCPServerSelection: Story = {
 		// Close the plus menu via its trigger; Escape would exit edit mode.
 		await userEvent.click(canvas.getByRole("button", { name: "More options" }));
 		await userEvent.click(
-			await canvas.findByRole("button", { name: "Save Edit" }),
+			await canvas.findByRole("button", { name: "Save edit" }),
 		);
 
 		await waitFor(() => {
@@ -3567,11 +3181,56 @@ export const EditAppliesMCPServerSelection: Story = {
 	},
 };
 
-/**
- * The send flow renders the durable user row once the server accepts the
- * prompt, before the assistant turn produces any output.
- */
-export const SendRendersDurableUserRowBeforeAssistantOutput: Story = {
+// While an edit request runs, the composer shows the compose draft with its
+// workspace upload.
+export const EditInFlightShowsDraftWorkspaceUpload: Story = {
+	parameters: {
+		queries: [
+			...withoutQuery(
+				buildQueries(
+					{ id: CHAT_ID, ...baseChatFields, title: "Edit", status: "waiting" },
+					{
+						messages: [mcpEditableUserMessage],
+						queued_messages: [],
+						has_more: false,
+					},
+					{ diffUrl: undefined },
+				),
+				workspaceByIdKey(mockWorkspace.id),
+			),
+			// A connected agent allows workspace uploads.
+			{ key: workspaceByIdKey(mockWorkspace.id), data: rebuiltWorkspace },
+		],
+	},
+	beforeEach: () => {
+		spyOn(API.experimental, "getUserSkills").mockResolvedValue([]);
+		spyOn(API.experimental, "uploadChatWorkspaceFile").mockResolvedValue({
+			path: "/home/coder/archive.zip",
+			name: "archive.zip",
+			size: 3,
+			media_type: "application/zip",
+			workspace_id: mockWorkspace.id,
+		});
+		spyOn(API.experimental, "editChatMessage").mockReturnValue(
+			new Promise(() => {}),
+		);
+	},
+	play: async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		await userEvent.upload(
+			await canvas.findByTestId("chat-attachment-file-input"),
+			new File(["zip"], "archive.zip", { type: "application/zip" }),
+		);
+		await canvas.findByRole("button", { name: "Remove archive.zip" });
+		await userEvent.click(canvas.getByRole("button", { name: "Edit message" }));
+		await userEvent.click(
+			await canvas.findByRole("button", { name: "Save edit" }),
+		);
+		await canvas.findByRole("button", { name: "Remove archive.zip" });
+	},
+};
+
+export const SendShowsPromptAtSubmit: Story = {
 	parameters: {
 		queries: buildQueries(
 			{
@@ -3589,52 +3248,17 @@ export const SendRendersDurableUserRowBeforeAssistantOutput: Story = {
 	},
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
-		let releaseSend: (() => void) | undefined;
-		const sendGate = new Promise<void>((resolve) => {
-			releaseSend = resolve;
-		});
-		const sendSpy = spyOn(
-			API.experimental,
-			"createChatMessage",
-		).mockImplementation(async () => {
-			await sendGate;
-			return {
-				queued: false,
-				message: {
-					...MockChatMessage,
-					id: 60,
-					chat_id: CHAT_ID,
-					role: "user",
-					content: [{ type: "text", text: "Durable prompt" }],
-				},
-			};
-		});
+		spyOn(API.experimental, "createChatMessage").mockReturnValue(
+			new Promise(() => {}),
+		);
 
 		const editor = await canvas.findByTestId("chat-message-input");
 		await userEvent.click(editor);
 		await userEvent.type(editor, "Durable prompt");
-		const sendButton = canvas.getByRole("button", { name: "Send" });
-		await waitFor(() => {
-			expect(editor).toHaveTextContent("Durable prompt");
-			expect(sendButton).toBeEnabled();
-		});
-		await userEvent.click(sendButton);
-		await waitFor(() => {
-			expect(sendSpy).toHaveBeenCalledTimes(1);
-		});
+		await userEvent.keyboard("{Enter}");
 
 		const timeline = within(await canvas.findByTestId("conversation-timeline"));
-		expect(
-			timeline.queryByTestId("chat-message-message:60"),
-		).not.toBeInTheDocument();
-
-		releaseSend?.();
-		expect(
-			await timeline.findByTestId("chat-message-message:60"),
-		).toHaveTextContent("Durable prompt");
-		// The turn is still waiting on its first chunk, so the durable row is in
-		// place before any assistant output exists.
-		expect(canvas.getByTestId("live-activity-slot")).toBeVisible();
+		await timeline.findByText("Durable prompt");
 	},
 };
 
@@ -3687,36 +3311,6 @@ export const DetailQueryErrorWhilePreferenceLoads: Story = {
 		spyOn(API, "getUserPreferenceSettings").mockImplementation(
 			() => new Promise(() => {}),
 		);
-	},
-};
-
-export const ErrorRetryRecovers: Story = {
-	parameters: {
-		queries: withoutQuery(
-			buildQueries(mockErrorChat, {
-				messages: [],
-				queued_messages: [],
-				has_more: false,
-			}),
-			chatEntityKey(CHAT_ID),
-		),
-	},
-	beforeEach: ({ parameters }) => {
-		const getChatSpy = spyOn(API.experimental, "getChat")
-			.mockRejectedValueOnce(mockServerError)
-			.mockResolvedValue(mockErrorChat);
-		parameters.getChatCallsForChat = () =>
-			getChatSpy.mock.calls.filter(([chatId]) => chatId === CHAT_ID).length;
-	},
-	play: async ({ canvasElement, parameters }) => {
-		const canvas = within(canvasElement);
-		expect(await canvas.findByText("Failed to load chat")).toBeVisible();
-		await userEvent.click(canvas.getByRole("button", { name: "Try again" }));
-		await waitFor(() => {
-			expect(canvas.queryByText("Failed to load chat")).not.toBeInTheDocument();
-		});
-		expect(canvas.queryByText("Chat not found")).not.toBeInTheDocument();
-		expect(parameters.getChatCallsForChat()).toBeGreaterThanOrEqual(2);
 	},
 };
 

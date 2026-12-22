@@ -11,7 +11,7 @@ afterAll(() => {
 	vi.clearAllMocks();
 });
 
-describe(useDebouncedValue.name, () => {
+describe("useDebouncedValue", () => {
 	function renderDebouncedValue<T>(value: T, time: number) {
 		return renderHook(
 			({ value, time }: { value: T; time: number }) => {

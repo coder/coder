@@ -23,17 +23,18 @@ if (!("fonts" in document)) {
 }
 
 // JSDOM does not implement window.matchMedia. Monaco editor (and other
-// libraries) rely on it for dark/light theme detection.
+// libraries) rely on it for dark/light theme detection. The listeners are
+// plain functions, not vi.fn(): Vitest keeps every mock registered until the
+// test file ends, so vi.clearAllMocks() in msw.ts slows with each call.
 if (typeof globalThis.matchMedia !== "function") {
-	globalThis.matchMedia = (query: string) =>
-		({
-			matches: false,
-			media: query,
-			onchange: null,
-			addListener: vi.fn(),
-			removeListener: vi.fn(),
-			addEventListener: vi.fn(),
-			removeEventListener: vi.fn(),
-			dispatchEvent: vi.fn(),
-		}) as MediaQueryList;
+	globalThis.matchMedia = (query: string): MediaQueryList => ({
+		matches: false,
+		media: query,
+		onchange: null,
+		addListener: () => {},
+		removeListener: () => {},
+		addEventListener: () => {},
+		removeEventListener: () => {},
+		dispatchEvent: () => true,
+	});
 }

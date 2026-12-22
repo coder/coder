@@ -1,5 +1,6 @@
 ---
 title: Port forwarding
+description: Learn how port forwarding works in Coder and how to expose workspace ports to users.
 ---
 
 Port forwarding lets developers securely access processes on their Coder workspace from a local machine.
@@ -115,12 +116,23 @@ Coder will also detect if apps inside the workspace are listening on ports, and 
 We allow developers to share ports as URLs, either with other authenticated coder users or publicly.
 Using the open ports interface, developers can assign a sharing level to a port.
 
-- `owner` (Default): The implicit sharing level for all listening ports, only visible to the workspace owner
+- `owner` (Default): The implicit sharing level for all listening ports, accessible by the workspace owner, users the workspace is shared with, and users with the Owner role unless the deployment sets `CODER_DISABLE_OWNER_WORKSPACE_ACCESS`.
 - `organization`: Accessible by authenticated users in the same organization as the workspace.
 - `authenticated`: Accessible by other authenticated Coder users on the same deployment.
 - `public`: Accessible by any user with the associated URL.
 
 Once a port is shared at either `authenticated` or `public` levels, it will stay pinned in the open ports UI for better accessibility regardless of whether or not it is still accessible.
+
+Apps and ports shared at the `organization`, `authenticated`, or `public` level can't register a service worker for visitors who reach them only through that sharing level.
+A service worker stays installed in each visitor's browser and keeps handling that visitor's requests to the app's URL, even after the app or port is no longer shared.
+Coder answers those visitors' requests for the service worker script with `403 Forbidden`.
+The workspace owner, users and groups the workspace is shared with, and users with the Owner role (unless the deployment sets `CODER_DISABLE_OWNER_WORKSPACE_ACCESS`) can still register service workers at any sharing level.
+On a `public` subdomain app or port, Coder knows who a visitor is only after their browser signs in to workspace apps on that domain, for example when they open an `owner`-level app.
+Until then, Coder treats them as an anonymous visitor, so they can't register a service worker there.
+Someone you share a workspace with can change what its apps serve, including a service worker in your browser that stays after you remove them.
+After you remove someone from a workspace, clear the site data for the workspace's app URLs in your browser.
+Browsers keep service workers that apps registered before you upgraded Coder and your workspace proxies.
+To remove one, clear the site data for the app's URL in the browser.
 
 ![Annotated port controls in the UI](../../images/networking/annotatedports.png)
 
@@ -197,7 +209,7 @@ Credentials are allowed and the allowed methods and headers will echo whatever t
 
 #### Configuration
 
-Template admins set the **CORS Behavior** in the template's **Settings** page.
+Template admins set the **CORS behavior** in the template's **Settings** page.
 The setting applies to every app and port in the template's workspaces.
 It has two values:
 
@@ -276,6 +288,39 @@ Rows are the destination: the user, workspace, and app that receives it.
 </table>
 
 > '\*' means `credentials: "include"` is required
+
+#### Requests from other origins
+
+Coder refuses requests to an app that isn't public when they come from another origin and either change state or open a WebSocket.
+A request changes state when its method is anything other than `GET`, `HEAD`, or `OPTIONS`.
+
+Coder allows these requests when they come from:
+
+- The app's own origin.
+- Another app or port of the same user, for apps on the wildcard access URL.
+  Both apps must be on the same wildcard access URL, either the control plane's or the same workspace proxy's.
+- A client that sends no `Origin` header, such as the Coder CLI or an editor extension.
+
+Path-based apps don't accept these requests from apps on the wildcard access URL, even apps of the same user.
+Path-based apps on the same access URL share an origin, so these checks don't separate one path-based app from another.
+The template's CORS behavior doesn't change these checks, so they also apply to `Passthru` templates.
+The checks don't cover reads, so for apps on the wildcard access URL, a `Passthru` app still decides which origins can read its responses.
+
+A refused request gets a `403 Forbidden` response, which you can see in the browser's network tools.
+Coder logs each refusal with the method, origin, and app at the debug level.
+To see these logs, set [`CODER_LOG_FILTER`](../../reference/cli/server/index.md#-l---log-filter) on the control plane or `CODER_VERBOSE=true` on a workspace proxy.
+
+On deployments without HTTPS, Coder refuses form submissions that an app's page sends to the app itself when the page uses the `no-referrer` referrer policy.
+Browsers send these forms with `Origin: null` and, without HTTPS, no `Sec-Fetch-Site` header.
+Requests that JavaScript sends with `fetch()` or `XMLHttpRequest` in the default CORS mode, and WebSockets, keep the page's origin and aren't affected.
+Serve the deployment over HTTPS or use the setting below.
+
+If your apps must accept requests that change state or open a WebSocket from other origins, set `--dangerous-allow-cross-origin-app-requests` or `CODER_DANGEROUS_ALLOW_CROSS_ORIGIN_APP_REQUESTS=true` on the control plane.
+Workspace proxies follow the control plane's setting.
+The setting doesn't change CORS handling.
+Browsers send CORS preflight requests without cookies, so Coder redirects them to sign in unless the URL carries a session token.
+JavaScript requests from other origins that need a preflight still fail for apps that aren't public, unless the page puts its own token in the URL.
+Only use it for applications that protect themselves against cross-site request forgery.
 
 ## SSH
 

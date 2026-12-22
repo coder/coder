@@ -1,6 +1,6 @@
 import { cn } from "cn";
 import { ArchiveIcon, TriangleAlertIcon } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import type { UrlTransform } from "streamdown";
 import type * as TypesGen from "#/api/typesGenerated";
 import type { ChatMessagePart } from "#/api/typesGenerated";
@@ -9,6 +9,7 @@ import { useProxy } from "#/contexts/ProxyContext";
 import { useAuthenticated } from "#/hooks/useAuthenticated";
 import type { ModelSelectorOption } from "#/modules/aiModels/ModelSelector";
 import { getAgentBrowserApp } from "#/modules/apps/apps";
+import { belowLgViewportMediaQuery } from "#/utils/mobile";
 import { generateConnectionSessionId, generateUUID } from "#/utils/random";
 import {
 	AgentChatInput,
@@ -16,6 +17,7 @@ import {
 } from "../components/AgentChatInput";
 import {
 	ChatConversationSkeleton,
+	ChatOverviewCardSkeleton,
 	RightPanelSkeleton,
 } from "../components/AgentsSkeletons";
 import type { ChatDetailError } from "../components/ChatConversation/chatError";
@@ -28,36 +30,51 @@ import {
 import { QueuedForCapacityCallout } from "../components/ChatConversation/QueuedForCapacityCallout";
 import type { EditingTarget } from "../components/ChatConversation/types";
 import { DesktopPanelContext } from "../components/ChatElements/tools/DesktopPanelContext";
+import { getPreviewAccess } from "../components/ChatElements/tools/OpenPreviewTool";
+import { ChatOverviewCard } from "../components/ChatOverviewCard";
+import {
+	ChatOverviewCardRegion,
+	chatOverviewReserveClassName,
+} from "../components/ChatOverviewCardShell";
+import type { OverviewTarget } from "../components/ChatOverviewCardView";
 import type { SendChatMessageOptions } from "../components/ChatPageContent";
 import { ChatPageInput, ChatPageTimeline } from "../components/ChatPageContent";
-import { ChatSummaryPanel } from "../components/ChatSummaryPanel";
 import {
 	SidebarTab,
 	SidebarTabView,
 } from "../components/ChatsSidebar/tabs/SidebarTabView";
 import { ChatTopBar } from "../components/ChatTopBar";
 import { GitPanel } from "../components/GitPanel/GitPanel";
+import type { GitViewRequest } from "../components/GitPanel/gitViews";
 import { AppPanel } from "../components/RightPanel/AppPanel";
 import { DebugPanel } from "../components/RightPanel/DebugPanel/DebugPanel";
 import { DesktopPanel } from "../components/RightPanel/DesktopPanel";
-import { RightPanel } from "../components/RightPanel/RightPanel";
+import {
+	RightPanel,
+	RightPanelToggle,
+} from "../components/RightPanel/RightPanel";
 import { RightPanelAddTabControl } from "../components/RightPanel/RightPanelAddTabControl";
 import { UserTabPanel } from "../components/RightPanel/UserTabPanel";
 import { getWorkspaceStatus, StatusIcon } from "../components/StatusIcon";
 import { ChatWorkspaceContext } from "../context/ChatWorkspaceContext";
 import { TerminalClientSessionContext } from "../context/TerminalClientSessionContext";
 import { chatWidthClass, useChatFullWidth } from "../hooks/useChatFullWidth";
+import { useChatOverview } from "../hooks/useChatOverview";
 import {
 	getPersistedDefaultTerminalHidden,
+	getPersistedDefaultTerminalReconnectionToken,
 	getPersistedRightPanelTabs,
 	getPersistedVisibleSingletonTabs,
 	savePersistedDefaultTerminalHidden,
+	savePersistedDefaultTerminalReconnectionToken,
 	savePersistedRightPanelTabs,
 	savePersistedVisibleSingletonTabs,
 } from "../utils/rightPanelTabStorage";
 import {
 	isSingletonRightPanelTabId,
+	openPreviewTab,
 	type PortSelection,
+	type RightPanelTabState,
 	type SingletonRightPanelTabId,
 	singletonRightPanelTabIds,
 	type UserRightPanelTab,
@@ -92,11 +109,11 @@ type AgentChatPageViewProps = {
 	persistedError: ChatDetailError | undefined;
 	workspaceAgent?: TypesGen.WorkspaceAgent;
 	workspace?: TypesGen.Workspace;
+	/** The chat's workspace request failed, so `workspace` stays empty. */
+	isWorkspaceUnavailable?: boolean;
 
 	// Store handle.
 	store: ChatStoreHandle;
-	/** Messages as first loaded; read once at mount for the initial anchor. */
-	initialMessages: readonly TypesGen.ChatMessage[];
 
 	// Editing state.
 	editing: EditingState;
@@ -133,6 +150,7 @@ type AgentChatPageViewProps = {
 
 	// Sidebar content data.
 	debugLoggingEnabled: boolean;
+	openPreviewEnabled: boolean;
 	gitWatcher: {
 		repositories: ReadonlyMap<string, TypesGen.WorkspaceAgentRepoChanges>;
 		everDirty: ReadonlySet<string>;
@@ -142,7 +160,10 @@ type AgentChatPageViewProps = {
 	};
 
 	// Chat action handlers.
-	handleInterrupt: () => void;
+	turnActions: Pick<
+		React.ComponentProps<typeof ChatPageInput>,
+		"onInterrupt" | "compaction"
+	>;
 	handleDeleteQueuedMessage: (id: number) => Promise<void>;
 	handlePromoteQueuedMessage: (id: number) => Promise<void>;
 	handleEditQueuedMessage: (id: number) => void;
@@ -155,9 +176,8 @@ type AgentChatPageViewProps = {
 	// Pagination for loading older messages.
 	hasMoreMessages: boolean;
 	isFetchingMoreMessages: boolean;
-	isHydratingMessages: boolean;
 	hasFetchMoreError: boolean;
-	onFetchMoreMessages: () => Promise<unknown>;
+	onFetchMoreMessages: () => void;
 
 	urlTransform: UrlTransform;
 
@@ -170,13 +190,27 @@ type AgentChatPageViewProps = {
 	desktopChatId?: string;
 };
 
+/** Fades the transcript out where it scrolls under the chat header. */
+const ChatHeaderFade: React.FC = () => (
+	<div
+		aria-hidden
+		className="pointer-events-none absolute inset-x-0 top-full z-10 h-3 sm:h-6 bg-surface-primary"
+		style={{
+			maskImage:
+				"linear-gradient(to bottom, black 0%, rgba(0,0,0,0.6) 40%, rgba(0,0,0,0.2) 70%, transparent 100%)",
+			WebkitMaskImage:
+				"linear-gradient(to bottom, black 0%, rgba(0,0,0,0.6) 40%, rgba(0,0,0,0.2) 70%, transparent 100%)",
+		}}
+	/>
+);
+
 export const AgentChatPageView: React.FC<AgentChatPageViewProps> = ({
 	chat,
 	persistedError,
 	workspaceAgent,
 	workspace,
+	isWorkspaceUnavailable = false,
 	store,
-	initialMessages,
 	editing,
 	effectiveSelectedModel,
 	setSelectedModel,
@@ -204,8 +238,9 @@ export const AgentChatPageView: React.FC<AgentChatPageViewProps> = ({
 	showSidebarPanel,
 	onSetShowSidebarPanel,
 	debugLoggingEnabled,
+	openPreviewEnabled,
 	gitWatcher,
-	handleInterrupt,
+	turnActions,
 	handleDeleteQueuedMessage,
 	handlePromoteQueuedMessage,
 	handleEditQueuedMessage,
@@ -215,7 +250,6 @@ export const AgentChatPageView: React.FC<AgentChatPageViewProps> = ({
 	onSendAskUserQuestionResponse,
 	hasMoreMessages,
 	isFetchingMoreMessages,
-	isHydratingMessages,
 	hasFetchMoreError,
 	onFetchMoreMessages,
 	urlTransform,
@@ -232,52 +266,86 @@ export const AgentChatPageView: React.FC<AgentChatPageViewProps> = ({
 	const isArchived = chat.archived;
 	const liveChatStatus =
 		useChatSelector(store, selectChatStatus) ?? chat.status;
+	const {
+		chatColumnRef,
+		overviewCardRef,
+		overviewCardId,
+		overviewToggle,
+		isOverviewCardShown,
+		isOverviewReserveNeeded,
+		closeOverviewOverlay,
+	} = useChatOverview();
+	// A row opens the right panel and unmounts the focused row, so the panel
+	// focuses its active tab once per id, and clears it so a remount does not
+	// move focus again.
+	const [panelFocusRequestId, setPanelFocusRequestId] = useState<number>();
+	// A Git row also opens its view in the Git panel, which stays mounted while
+	// hidden. The id keeps counting, so a repeated click applies again, and the
+	// applied id stops a remounted panel from showing it again.
+	const [gitViewRequest, setGitViewRequest] = useState<GitViewRequest>();
+	const [appliedGitViewRequestId, setAppliedGitViewRequestId] =
+		useState<number>();
 
 	const canSubmitChatTurn = !isInputDisabled && !isSubmissionPending;
 
 	const [isRightPanelExpanded, setIsRightPanelExpanded] = useState(false);
-	// The turn already running when the page loaded must not anchor the
-	// scroller, even if its prompt is older than the newest messages page and
-	// only renders after the user pages up. Message ids are allocated from one
-	// sequence, so every user row created after mount (sends, queue
-	// promotions, edit re-sends) has an id above the initial maximum.
-	const [initialActiveTurnMaxMessageId] = useState<number | undefined>(() =>
-		chat.status === "running" || chat.status === "interrupting"
-			? (initialMessages.at(-1)?.id ?? -1)
-			: undefined,
-	);
+	const panelContentRef = useRef<HTMLDivElement>(null);
+	const lastPanelFocusTarget = useRef<EventTarget | null>(null);
+	const panelToggleFocusHandoffRef = useRef<HTMLButtonElement>(null);
 	const [dragVisualExpanded, setDragVisualExpanded] = useState<boolean | null>(
 		null,
 	);
 	// Expansion must never outlive the panel: when narrow-viewport
 	// suppression or an explicit close hides the panel, gate expansion
 	// off (rather than resetting it) so it is restored with the panel.
-	const visualExpanded =
-		showSidebarPanel && (dragVisualExpanded ?? isRightPanelExpanded);
+	const panelExpanded = dragVisualExpanded ?? isRightPanelExpanded;
+	const visualExpanded = showSidebarPanel && panelExpanded;
 
-	const [sidebarTabId, setSidebarTabIdState] = useState<string | null>(() =>
-		getPersistedSidebarTabId(agentId),
-	);
-	const [userRightPanelTabs, setUserRightPanelTabsState] = useState<
-		UserRightPanelTab[]
-	>(() => getPersistedRightPanelTabs(agentId));
+	const [
+		{ sidebarTabId, userRightPanelTabs, previewReloadCounts },
+		setPanelTabs,
+	] = useState<RightPanelTabState>(() => ({
+		sidebarTabId: getPersistedSidebarTabId(agentId),
+		userRightPanelTabs: getPersistedRightPanelTabs(agentId),
+		previewReloadCounts: {},
+	}));
+	const setUserRightPanelTabsState = (
+		update: (tabs: UserRightPanelTab[]) => UserRightPanelTab[],
+	) => {
+		setPanelTabs((state) => ({
+			...state,
+			userRightPanelTabs: update(state.userRightPanelTabs),
+		}));
+	};
 	const [defaultTerminalHidden, setDefaultTerminalHiddenState] =
 		useState<boolean>(() => getPersistedDefaultTerminalHidden(agentId));
+	// Falls back to the chat ID, which keeps existing sessions.
+	const [
+		defaultTerminalReconnectionToken,
+		setDefaultTerminalReconnectionToken,
+	] = useState(
+		() => getPersistedDefaultTerminalReconnectionToken(agentId) ?? agentId,
+	);
 	const [visibleSingletonTabs, setVisibleSingletonTabsState] = useState<
 		SingletonRightPanelTabId[]
 	>(() => getPersistedVisibleSingletonTabs(agentId));
 	const [pendingTabId, setPendingTabId] = useState<string | null>(null);
+	const [autoFocusBlockedTabId, setAutoFocusBlockedTabId] = useState<string>();
 	// One client session ID per page visit, shared by every terminal in this
 	// chat. It regenerates when this view remounts (switching chats or
 	// reloading), independent of any terminal's reconnection token.
 	const [clientSessionId] = useState(generateConnectionSessionId);
 
 	const setSidebarTabId = (tabId: string) => {
-		setSidebarTabIdState(tabId);
-		if (!isArchived) {
-			savePersistedSidebarTabId(agentId, tabId);
-		}
+		setPanelTabs((state) => ({ ...state, sidebarTabId: tabId }));
+		setAutoFocusBlockedTabId(undefined);
 	};
+
+	useEffect(() => {
+		if (!isArchived && sidebarTabId) {
+			savePersistedSidebarTabId(agentId, sidebarTabId);
+		}
+	}, [agentId, isArchived, sidebarTabId]);
 
 	useEffect(() => {
 		if (!isArchived) {
@@ -349,15 +417,14 @@ export const AgentChatPageView: React.FC<AgentChatPageViewProps> = ({
 
 	const validatedUserRightPanelTabs = validateUserRightPanelTabs(
 		userRightPanelTabs,
-		{ workspace, workspaceAgent, wildcardHostname },
+		{ workspace, workspaceAgent, wildcardHostname, openPreviewEnabled },
 	);
 
-	// The built-in Terminal renders like any other terminal tab. Its
-	// reconnection token is the chat ID, which keeps existing sessions.
+	// The built-in Terminal renders like any other terminal tab.
 	const builtInTerminalTab: UserRightPanelTab = {
 		id: "terminal",
 		kind: "terminal",
-		reconnectionToken: agentId,
+		reconnectionToken: defaultTerminalReconnectionToken,
 	};
 
 	const isBuiltInTerminalShown =
@@ -372,10 +439,30 @@ export const AgentChatPageView: React.FC<AgentChatPageViewProps> = ({
 		...validatedUserRightPanelTabs,
 	]);
 
-	const activateRightPanelTab = (tabId: string) => {
+	const openPanelAndCancelPendingSelection = () => {
 		onSetShowSidebarPanel(true);
 		setPendingTabId(null);
+	};
+
+	const activateRightPanelTab = (tabId: string) => {
+		openPanelAndCancelPendingSelection();
 		setSidebarTabId(tabId);
+	};
+
+	const openOverviewTarget = (target: OverviewTarget) => {
+		// With the panel already open, a card on top of the transcript stays
+		// so the user can open another row.
+		if (!showSidebarPanel) {
+			closeOverviewOverlay();
+		}
+		setPanelFocusRequestId((id) => (id ?? 0) + 1);
+		if (target.tabId === "git") {
+			setGitViewRequest((previous) => ({
+				id: (previous?.id ?? 0) + 1,
+				view: target.view,
+			}));
+		}
+		activateRightPanelTab(target.tabId);
 	};
 
 	const showSingletonTab = (tabId: SingletonRightPanelTabId) => {
@@ -527,6 +614,35 @@ export const AgentChatPageView: React.FC<AgentChatPageViewProps> = ({
 		activateRightPanelTab(tab.id);
 	};
 
+	const previewAccess = getPreviewAccess({
+		enabled: openPreviewEnabled,
+		workspace,
+		agent: workspaceAgent,
+		userId: currentUser.id,
+		chatId: chat.id,
+		openTab: (preview, options) => {
+			const tab = { ...preview, id: createUserRightPanelTabId("preview") };
+			setPanelTabs((state) => openPreviewTab(state, tab, options));
+			if (options.activate) {
+				openPanelAndCancelPendingSelection();
+				setAutoFocusBlockedTabId(undefined);
+			}
+		},
+		requestFocus: () => setPanelFocusRequestId((id) => (id ?? 0) + 1),
+	});
+	const openLivePreviews = useEffectEvent(
+		(messages: readonly TypesGen.ChatMessage[]) =>
+			previewAccess?.openLivePreviews?.(
+				messages,
+				getAutoOpenOptions(
+					panelContentRef.current,
+					lastPanelFocusTarget.current,
+					panelExpanded,
+				),
+			),
+	);
+	useEffect(() => store.subscribeLiveMessages(openLivePreviews), [store]);
+
 	const handleCloseTab = (
 		tabId: string,
 		nextActiveTabId: string | undefined,
@@ -552,24 +668,46 @@ export const AgentChatPageView: React.FC<AgentChatPageViewProps> = ({
 		}
 	};
 
-	const chatOwnerUsername = chat.owner_username?.trim();
-	const chatOwnerLabel =
-		chat.owner_name?.trim() ||
-		(chatOwnerUsername ? `@${chatOwnerUsername}` : "another user");
+	const handleTerminalShellExit = (
+		tabId: string,
+		hadFocus: boolean,
+		nextActiveTabId: string | undefined,
+	) => {
+		// The agent starts no new shell under a finished session's reconnection
+		// token, so the built-in Terminal needs a new token to reopen.
+		if (tabId === "terminal") {
+			const reconnectionToken = generateUUID();
+			setDefaultTerminalReconnectionToken(reconnectionToken);
+			if (!isArchived) {
+				savePersistedDefaultTerminalReconnectionToken(
+					agentId,
+					reconnectionToken,
+				);
+			}
+		}
+
+		if (hadFocus) {
+			setPanelFocusRequestId((id) => (id ?? 0) + 1);
+		} else if (nextActiveTabId) {
+			setAutoFocusBlockedTabId(nextActiveTabId);
+		}
+	};
+
 	const isOtherUserReadOnly = !isArchived && currentUser.id !== chat.owner_id;
-	const readOnlyNotice = isOtherUserReadOnly
-		? `This chat is owned by ${chatOwnerLabel}. It is read-only.`
-		: undefined;
+	// A request's rollback would overwrite an edit opened during the request.
+	const canBeginEdit = !isOtherUserReadOnly && !isSubmissionPending;
 
 	return (
 		<TerminalClientSessionContext value={clientSessionId}>
 			<DesktopPanelContext value={desktopPanelCtx}>
 				<div className="relative flex h-full min-h-0 min-w-0 flex-1 sm:[--agents-chat-panel-min-width:360px]">
 					<div
+						ref={chatColumnRef}
 						className={cn(
 							"relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden sm:min-w-(--agents-chat-panel-min-width,0px)",
 							visualExpanded && "hidden",
 							showSidebarPanel && "max-lg:hidden",
+							isOverviewReserveNeeded && chatOverviewReserveClassName,
 						)}
 					>
 						<div className="relative z-10 shrink-0 overflow-visible">
@@ -580,9 +718,11 @@ export const AgentChatPageView: React.FC<AgentChatPageViewProps> = ({
 									showSidebarPanel,
 									onToggleSidebar: () =>
 										onSetShowSidebarPanel(!showSidebarPanel),
+									toggleFocusHandoffRef: panelToggleFocusHandoffRef,
 								}}
+								overviewToggle={overviewToggle}
 							/>
-							{modelCatalogError != null && (
+							{Boolean(modelCatalogError) && (
 								<ErrorAlert error={modelCatalogError} />
 							)}
 							{unavailableModelNotice && (
@@ -592,7 +732,7 @@ export const AgentChatPageView: React.FC<AgentChatPageViewProps> = ({
 									aria-live="polite"
 									className="flex shrink-0 items-center gap-2 border-b border-border-warning bg-surface-orange px-4 py-2 text-xs text-content-primary"
 								>
-									<TriangleAlertIcon className="size-4 shrink-0 text-content-warning" />
+									<TriangleAlertIcon className="size-4 shrink-0 text-border-warning" />
 									{unavailableModelNotice}
 								</div>
 							)}
@@ -602,119 +742,132 @@ export const AgentChatPageView: React.FC<AgentChatPageViewProps> = ({
 									This agent has been archived and is read-only.
 								</div>
 							)}
-							<div
-								aria-hidden
-								className="pointer-events-none absolute inset-x-0 top-full z-10 h-3 sm:h-6 bg-surface-primary"
-								style={{
-									maskImage:
-										"linear-gradient(to bottom, black 0%, rgba(0,0,0,0.6) 40%, rgba(0,0,0,0.2) 70%, transparent 100%)",
-									WebkitMaskImage:
-										"linear-gradient(to bottom, black 0%, rgba(0,0,0,0.6) 40%, rgba(0,0,0,0.2) 70%, transparent 100%)",
-								}}
-							/>
+							<ChatHeaderFade />
 						</div>
-						<ChatWorkspaceContext
-							value={{
-								workspaceId: workspace?.id,
-								buildId: chat.build_id,
-								agentId: chat.agent_id,
-							}}
-						>
-							<ChatPageTimeline
-								organizationId={organizationId}
-								store={store}
-								chatFiles={chat.files}
-								initialActiveTurnMaxMessageId={initialActiveTurnMaxMessageId}
-								persistedError={persistedError}
-								hasMoreMessages={hasMoreMessages}
-								isFetchingMoreMessages={isFetchingMoreMessages}
-								isHydratingMessages={isHydratingMessages}
-								hasFetchMoreError={hasFetchMoreError}
-								onFetchMoreMessages={onFetchMoreMessages}
-								onEditUserMessage={
-									isOtherUserReadOnly
-										? undefined
-										: editing.handleBeginHistoryEdit
-								}
-								editingMessageId={
-									editing.editingTarget?.kind === "history"
-										? editing.editingTarget.id
-										: null
-								}
-								urlTransform={urlTransform}
-								mcpServers={mcpServers}
-								onImplementPlan={
-									canSubmitChatTurn ? onImplementPlan : undefined
-								}
-								onSendAskUserQuestionResponse={
-									canSubmitChatTurn ? onSendAskUserQuestionResponse : undefined
-								}
-								footer={
-									chat.queued_for_capacity ? (
-										<QueuedForCapacityCallout />
-									) : undefined
-								}
-							/>
-						</ChatWorkspaceContext>
-						{!isArchived && (
-							<div className="shrink-0 overflow-y-auto px-4 pb-3 md:pb-0 scrollbar-gutter-stable scrollbar-thin">
-								<ChatPageInput
+						<ChatOverviewCardRegion>
+							{isOverviewCardShown && (
+								<ChatOverviewCard
+									ref={overviewCardRef}
+									id={overviewCardId}
 									chat={chat}
 									store={store}
-									modelCatalog={modelCatalog}
-									onSend={editing.handleSendFromInput}
-									onDeleteQueuedMessage={handleDeleteQueuedMessage}
-									onPromoteQueuedMessage={handlePromoteQueuedMessage}
-									onEditQueuedMessage={
-										isOtherUserReadOnly ? undefined : handleEditQueuedMessage
-									}
-									onEndQueuedMessageEdit={
-										isOtherUserReadOnly ? undefined : handleEndQueuedMessageEdit
-									}
-									onInterrupt={handleInterrupt}
-									isInputDisabled={isInputDisabled}
-									isReadOnly={isOtherUserReadOnly}
-									readOnlyNotice={readOnlyNotice}
-									isSendPending={isSubmissionPending}
-									isInterruptPending={isInterruptPending}
-									hasModelOptions={hasModelOptions}
-									canConfigureAgentSetup={canConfigureAgentSetup}
-									providerCount={providerCount}
-									modelCount={modelCount}
-									unsupportedProviderNames={unsupportedProviderNames}
-									aiGatewayDisabled={aiGatewayDisabled}
-									selectedModel={effectiveSelectedModel}
-									onModelChange={setSelectedModel}
-									modelOptions={modelOptions}
-									modelSelectorPlaceholder={modelSelectorPlaceholder}
-									modelSelectorHelp={modelSelectorHelp}
-									reasoningEffort={reasoningEffort}
-									onReasoningEffortChange={onReasoningEffortChange}
-									onPlanModeToggle={onPlanModeToggle}
-									isModelCatalogLoading={isModelCatalogLoading}
-									onWorkspaceChange={onWorkspaceChange}
-									isWorkspaceLoading={isWorkspaceLoading}
-									inputRef={editing.chatInputRef}
-									initialValue={editing.editorInitialValue}
-									initialEditorState={editing.initialEditorState}
-									remountKey={editing.remountKey}
-									onContentChange={editing.handleContentChange}
-									editingTarget={editing.editingTarget}
-									queuedMessageUnderEditID={queuedMessageUnderEditID}
-									onCancelEdit={editing.handleCancelEdit}
-									editingFileBlocks={editing.editingFileBlocks}
-									mcpServers={mcpServers}
-									selectedMCPServerIds={selectedMCPServerIds}
-									onMCPSelectionChange={onMCPSelectionChange}
 									workspace={workspace}
 									workspaceAgent={workspaceAgent}
-									attachedWorkspace={attachedWorkspace}
-									folder={preferredFolder}
+									isWorkspaceUnavailable={isWorkspaceUnavailable}
+									repositories={gitWatcher.repositories}
+									hasMoreMessages={hasMoreMessages}
+									onOpenTarget={openOverviewTarget}
 								/>
-							</div>
-						)}
+							)}
+							<ChatWorkspaceContext
+								value={{
+									workspaceId: workspace?.id,
+									buildId: chat.build_id,
+									agentId: chat.agent_id,
+									agentName: workspaceAgent?.name,
+									previewAccess,
+								}}
+							>
+								<ChatPageTimeline
+									organizationId={organizationId}
+									store={store}
+									recordStatus={chat.status}
+									chatFiles={chat.files}
+									persistedError={persistedError}
+									hasMoreMessages={hasMoreMessages}
+									isFetchingMoreMessages={isFetchingMoreMessages}
+									hasFetchMoreError={hasFetchMoreError}
+									onFetchMoreMessages={onFetchMoreMessages}
+									onEditUserMessage={
+										canBeginEdit ? editing.handleBeginHistoryEdit : undefined
+									}
+									editingMessageId={
+										editing.editingTarget?.kind === "history"
+											? editing.editingTarget.id
+											: null
+									}
+									urlTransform={urlTransform}
+									mcpServers={mcpServers}
+									onImplementPlan={
+										canSubmitChatTurn ? onImplementPlan : undefined
+									}
+									onSendAskUserQuestionResponse={
+										canSubmitChatTurn
+											? onSendAskUserQuestionResponse
+											: undefined
+									}
+									footer={
+										chat.queued_for_capacity ? (
+											<QueuedForCapacityCallout />
+										) : undefined
+									}
+								/>
+							</ChatWorkspaceContext>
+							{!isArchived && (
+								<div className="-mt-0.5 shrink-0 overflow-y-auto pt-0.5 pb-3 pl-4 pr-[calc(1rem+var(--chat-overview-reserve,0px))] md:pb-0 scrollbar-gutter-stable scrollbar-thin">
+									<ChatPageInput
+										chat={chat}
+										store={store}
+										modelCatalog={modelCatalog}
+										onSend={editing.handleSendFromInput}
+										onDeleteQueuedMessage={handleDeleteQueuedMessage}
+										onPromoteQueuedMessage={handlePromoteQueuedMessage}
+										onEditQueuedMessage={
+											canBeginEdit ? handleEditQueuedMessage : undefined
+										}
+										onEndQueuedMessageEdit={
+											isOtherUserReadOnly
+												? undefined
+												: handleEndQueuedMessageEdit
+										}
+										{...turnActions}
+										isInputDisabled={isInputDisabled}
+										isReadOnly={isOtherUserReadOnly}
+										isSubmissionPending={isSubmissionPending}
+										isInterruptPending={isInterruptPending}
+										hasModelOptions={hasModelOptions}
+										canConfigureAgentSetup={canConfigureAgentSetup}
+										providerCount={providerCount}
+										modelCount={modelCount}
+										unsupportedProviderNames={unsupportedProviderNames}
+										aiGatewayDisabled={aiGatewayDisabled}
+										selectedModel={effectiveSelectedModel}
+										onModelChange={setSelectedModel}
+										modelOptions={modelOptions}
+										modelSelectorPlaceholder={modelSelectorPlaceholder}
+										modelSelectorHelp={modelSelectorHelp}
+										reasoningEffort={reasoningEffort}
+										onReasoningEffortChange={onReasoningEffortChange}
+										onPlanModeToggle={onPlanModeToggle}
+										isModelCatalogLoading={isModelCatalogLoading}
+										onWorkspaceChange={onWorkspaceChange}
+										isWorkspaceLoading={isWorkspaceLoading}
+										inputRef={editing.chatInputRef}
+										initialValue={editing.editorInitialValue}
+										initialEditorState={editing.initialEditorState}
+										remountKey={editing.remountKey}
+										onContentChange={editing.handleContentChange}
+										editingTarget={editing.editingTarget}
+										queuedMessageUnderEditID={queuedMessageUnderEditID}
+										onCancelEdit={editing.handleCancelEdit}
+										editingFileBlocks={editing.editingFileBlocks}
+										mcpServers={mcpServers}
+										selectedMCPServerIds={selectedMCPServerIds}
+										onMCPSelectionChange={onMCPSelectionChange}
+										workspace={workspace}
+										workspaceAgent={workspaceAgent}
+										attachedWorkspace={attachedWorkspace}
+										folder={preferredFolder}
+									/>
+								</div>
+							)}
+						</ChatOverviewCardRegion>
 					</div>
 					<RightPanel
+						contentRef={panelContentRef}
+						onFocusCapture={(event) => {
+							lastPanelFocusTarget.current = event.target;
+						}}
 						isOpen={showSidebarPanel}
 						isExpanded={showSidebarPanel && isRightPanelExpanded}
 						onToggleExpanded={() => setIsRightPanelExpanded((prev) => !prev)}
@@ -728,7 +881,24 @@ export const AgentChatPageView: React.FC<AgentChatPageViewProps> = ({
 							isExpanded={visualExpanded}
 							onToggleExpanded={() => setIsRightPanelExpanded((prev) => !prev)}
 							onClose={() => onSetShowSidebarPanel(false)}
+							panelToggle={
+								// The closed panel stays mounted, and the chat top bar
+								// shows the toggle then.
+								showSidebarPanel && (
+									<RightPanelToggle
+										isOpen
+										onToggle={() => onSetShowSidebarPanel(false)}
+										focusHandoffRef={panelToggleFocusHandoffRef}
+									/>
+								)
+							}
 							chatTitle={chat.title}
+							focusRequestId={panelFocusRequestId}
+							onFocusRequestApplied={(id) =>
+								setPanelFocusRequestId((current) =>
+									current === id ? undefined : current,
+								)
+							}
 							addTabControl={(closeTab) => (
 								<RightPanelAddTabControl
 									workspace={workspace}
@@ -749,18 +919,10 @@ export const AgentChatPageView: React.FC<AgentChatPageViewProps> = ({
 								/>
 							)}
 						>
-							<SidebarTab id="summary" label="Summary">
-								<ChatSummaryPanel
-									chatId={agentId}
-									store={store}
-									hasMoreMessages={hasMoreMessages}
-									isHydratingMessages={isHydratingMessages}
-								/>
-							</SidebarTab>
-
 							<SidebarTab id="git" label="Git">
 								<GitPanel
 									chatId={agentId}
+									workspaceId={chat.workspace_id}
 									repositories={gitWatcher.repositories}
 									everDirty={gitWatcher.everDirty}
 									isGitStatusLoading={
@@ -771,6 +933,12 @@ export const AgentChatPageView: React.FC<AgentChatPageViewProps> = ({
 									remoteDiffStats={chat.diff_statuses}
 									primaryDiffStatus={chat.diff_status}
 									chatInputRef={editing.chatInputRef}
+									viewRequest={
+										gitViewRequest?.id !== appliedGitViewRequestId
+											? gitViewRequest
+											: undefined
+									}
+									onViewRequestApplied={setAppliedGitViewRequestId}
 								/>
 							</SidebarTab>
 
@@ -830,7 +998,10 @@ export const AgentChatPageView: React.FC<AgentChatPageViewProps> = ({
 										workspaceAgent={workspaceAgent}
 										wildcardHostname={wildcardHostname}
 										isPending={pendingTabId === tab.id}
+										previewReloadCount={previewReloadCounts[tab.id] ?? 0}
+										canAutoFocus={autoFocusBlockedTabId !== tab.id}
 										onTerminalReady={handleTerminalTabReady}
+										onTerminalShellExit={handleTerminalShellExit}
 									/>
 								</SidebarTab>
 							))}
@@ -841,6 +1012,26 @@ export const AgentChatPageView: React.FC<AgentChatPageViewProps> = ({
 		</TerminalClientSessionContext>
 	);
 };
+
+function getAutoOpenOptions(
+	panel: HTMLDivElement | null,
+	lastFocusTarget: EventTarget | null,
+	expanded: boolean,
+) {
+	if (
+		!panel ||
+		document.hidden ||
+		expanded ||
+		window.matchMedia(belowLgViewportMediaQuery).matches
+	) {
+		return undefined;
+	}
+	// The browser reports the outer iframe for focus inside a preview.
+	// React also sees focus in panel menus rendered outside the panel DOM.
+	const active = document.activeElement;
+	const panelHasFocus = panel.contains(active) || active === lastFocusTarget;
+	return { activate: !panelHasFocus };
+}
 
 type LabeledUserRightPanelTab = UserRightPanelTab & { label: string };
 
@@ -910,48 +1101,71 @@ export const AgentChatPageLoadingView: React.FC<
 	showRightPanel,
 }) => {
 	const [chatFullWidth] = useChatFullWidth();
+	const {
+		chatColumnRef,
+		overviewCardRef,
+		overviewCardId,
+		overviewToggle,
+		isOverviewCardShown,
+		isOverviewReserveNeeded,
+	} = useChatOverview();
 	return (
 		<div className="relative flex h-full min-h-0 min-w-0 flex-1 sm:[--agents-chat-panel-min-width:360px]">
-			<div className="relative flex h-full min-h-0 min-w-0 flex-1 flex-col sm:min-w-(--agents-chat-panel-min-width,0px)">
+			<div
+				ref={chatColumnRef}
+				className={cn(
+					"relative flex h-full min-h-0 min-w-0 flex-1 flex-col sm:min-w-(--agents-chat-panel-min-width,0px)",
+					isOverviewReserveNeeded && chatOverviewReserveClassName,
+				)}
+			>
 				<ChatTopBar
 					panel={{
-						showSidebarPanel: false,
+						showSidebarPanel: showRightPanel,
 						onToggleSidebar: () => {},
 					}}
+					overviewToggle={overviewToggle}
 				/>
-				<div className="min-h-0 flex-1 overflow-y-auto scrollbar-gutter-stable scrollbar-thin">
-					<div className="px-4">
-						<div
-							className={cn(
-								"mx-auto w-full py-6",
-								chatWidthClass(chatFullWidth),
-							)}
-						>
-							<ChatConversationSkeleton />
+				<ChatOverviewCardRegion>
+					{isOverviewCardShown && (
+						<ChatOverviewCardSkeleton
+							ref={overviewCardRef}
+							id={overviewCardId}
+						/>
+					)}
+					<div className="min-h-0 flex-1 overflow-y-auto pr-[var(--chat-overview-reserve,0px)] scrollbar-gutter-stable scrollbar-thin">
+						<div className="px-4">
+							<div
+								className={cn(
+									"mx-auto w-full py-6",
+									chatWidthClass(chatFullWidth),
+								)}
+							>
+								<ChatConversationSkeleton />
+							</div>
 						</div>
 					</div>
-				</div>
-				<div className="shrink-0 overflow-y-auto px-4 pb-3 md:pb-0 scrollbar-gutter-stable scrollbar-thin">
-					<AgentChatInput
-						onSend={() => {}}
-						inputRef={inputRef}
-						initialValue={initialValue}
-						initialEditorState={initialEditorState}
-						remountKey={remountKey}
-						onContentChange={onContentChange}
-						isDisabled={isInputDisabled}
-						isLoading={false}
-						selectedModel={effectiveSelectedModel}
-						onModelChange={setSelectedModel}
-						modelOptions={modelOptions}
-						modelSelectorPlaceholder={modelSelectorPlaceholder}
-						planModeEnabled={planModeEnabled}
-						onPlanModeToggle={onPlanModeToggle}
-						isModelCatalogLoading={isModelCatalogLoading}
-						hasModelOptions={hasModelOptions}
-						canConfigureAgentSetup={false}
-					/>
-				</div>
+					<div className="-mt-0.5 shrink-0 overflow-y-auto pt-0.5 pb-3 pl-4 pr-[calc(1rem+var(--chat-overview-reserve,0px))] md:pb-0 scrollbar-gutter-stable scrollbar-thin">
+						<AgentChatInput
+							onSend={() => {}}
+							inputRef={inputRef}
+							initialValue={initialValue}
+							initialEditorState={initialEditorState}
+							remountKey={remountKey}
+							onContentChange={onContentChange}
+							isDisabled={isInputDisabled}
+							isLoading={false}
+							selectedModel={effectiveSelectedModel}
+							onModelChange={setSelectedModel}
+							modelOptions={modelOptions}
+							modelSelectorPlaceholder={modelSelectorPlaceholder}
+							planModeEnabled={planModeEnabled}
+							onPlanModeToggle={onPlanModeToggle}
+							isModelCatalogLoading={isModelCatalogLoading}
+							hasModelOptions={hasModelOptions}
+							canConfigureAgentSetup={false}
+						/>
+					</div>
+				</ChatOverviewCardRegion>
 			</div>
 			{showRightPanel && (
 				<RightPanel
@@ -960,7 +1174,9 @@ export const AgentChatPageLoadingView: React.FC<
 					onToggleExpanded={() => {}}
 					onClose={() => {}}
 				>
-					<RightPanelSkeleton />
+					<RightPanelSkeleton
+						toggle={<RightPanelToggle isOpen onToggle={() => {}} />}
+					/>
 				</RightPanel>
 			)}
 		</div>

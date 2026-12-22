@@ -9,15 +9,19 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"errors"
 	"math/big"
 	"net"
+	"slices"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
 	natsserver "github.com/nats-io/nats-server/v2/server"
 	"github.com/stretchr/testify/require"
 
+	"cdr.dev/slog/v3"
 	"cdr.dev/slog/v3/sloggers/slogtest"
 	"github.com/coder/coder/v2/coderd/cryptokeys"
 	"github.com/coder/coder/v2/coderd/database"
@@ -80,7 +84,7 @@ func generateTestCA(t *testing.T, sequence int32) *cryptokeys.NATSCA {
 // using the supplied CA cache. ip is this node's cluster host: the route
 // listener bind host and the leaf IP SAN. Peers dial each other on that host
 // (clusterRouteAddress), so ip must be 127.0.0.1 for routes to form.
-func newTLSPubsub(t *testing.T, ca cryptokeys.SigningKeycache, ip net.IP) *Pubsub {
+func newTLSPubsub(t *testing.T, ca cryptokeys.SigningKeycache, ip net.IP, sinks ...slog.Sink) *Pubsub {
 	t.Helper()
 	return newTestPubsub(t, Options{
 		ClusterHost:       ip.String(),
@@ -88,8 +92,62 @@ func newTLSPubsub(t *testing.T, ca cryptokeys.SigningKeycache, ip net.IP) *Pubsu
 		disableCluster:    false,
 		ClusterCA:         ca,
 		clusterTLSTimeout: testClusterTLSTimeout,
-	})
+	}, sinks...)
 }
+
+// requireRejectedWithoutRoutes waits until each expected route handshake
+// rejection has been logged, then asserts that no node has a route. Waiting on
+// the rejection rather than polling for a route that never appears proves the
+// handshake was attempted and failed at the expected check, not that no dial
+// happened.
+func requireRejectedWithoutRoutes(t *testing.T, nodes []*Pubsub, rejections ...logRejection) {
+	t.Helper()
+	for _, r := range rejections {
+		require.Eventually(t, func() bool {
+			return len(r.sink.Entries(r.match)) > 0
+		}, testutil.WaitLong, testutil.IntervalFast, "route handshake not rejected: %s", r.desc)
+	}
+	for i, ps := range nodes {
+		require.Zero(t, numRoutes(t, ps), "node %d formed a route", i)
+	}
+}
+
+type logRejection struct {
+	desc  string
+	sink  *testutil.FakeSink
+	match func(slog.SinkEntry) bool
+}
+
+// clusterTLSRejection matches a cluster TLS callback warning with the given
+// message whose logged error satisfies errMatch.
+func clusterTLSRejection(msg string, errMatch func(error) bool) func(slog.SinkEntry) bool {
+	return func(e slog.SinkEntry) bool {
+		if e.Message != msg {
+			return false
+		}
+		for _, f := range e.Fields {
+			if err, ok := f.Value.(error); ok && f.Name == "error" && errMatch(err) {
+				return true
+			}
+		}
+		return false
+	}
+}
+
+// routeTLSHandshakeError matches the embedded server's route TLS handshake
+// error for one direction. The server prefixes the entry with the remote
+// address, which is the peer's route listener only on a route this node
+// dialed; an accepted route's remote is the peer's ephemeral source port.
+func routeTLSHandshakeError(peer *Pubsub, dialed bool) func(slog.SinkEntry) bool {
+	peerPrefix := peer.Server.ClusterAddr().String() + " - "
+	return func(e slog.SinkEntry) bool {
+		return slices.Contains(e.LoggerNames, "server") &&
+			strings.Contains(e.Message, "TLS route handshake error") &&
+			strings.HasPrefix(e.Message, peerPrefix) == dialed
+	}
+}
+
+func isKeyNotFound(err error) bool { return errors.Is(err, cryptokeys.ErrKeyNotFound) }
 
 // setLeafSAN overrides a node's leaf IP SAN after construction, for tests that
 // need the minted SAN to differ from the loopback address the node binds and
@@ -168,16 +226,25 @@ func TestPubsub_ClusterTLS(t *testing.T) {
 
 		caX := generateTestCA(t, 1)
 		caY := generateTestCA(t, 1)
-		a := newTLSPubsub(t, &fakeCACache{active: caX, byID: map[string]*cryptokeys.NATSCA{"1": caX}}, net.IPv4(127, 0, 0, 1))
+		sinkA := testutil.NewFakeSink(t)
+		a := newTLSPubsub(t, &fakeCACache{active: caX, byID: map[string]*cryptokeys.NATSCA{"1": caX}}, net.IPv4(127, 0, 0, 1), sinkA)
 		b := newTLSPubsub(t, &fakeCACache{active: caY, byID: map[string]*cryptokeys.NATSCA{"1": caY}}, net.IPv4(127, 0, 0, 1))
 
-		require.NoError(t, a.setPeerAddresses([]string{clusterRouteAddress(t, b)}))
+		// Drive peers through a fetcher (see Mesh) so the startup noop refresh
+		// cannot wipe the route before a dials.
+		a.SetPeerFetcher(&testPeerFetcher{addresses: []string{clusterRouteAddress(t, b)}})
 
-		// Each side only trusts its own CA, so the route handshake never
-		// completes and no route is established.
-		require.Never(t, func() bool {
-			return numRoutes(t, a) > 0 || numRoutes(t, b) > 0
-		}, testutil.WaitShort, testutil.IntervalFast)
+		// Each side only trusts its own CA. Both CAs share sequence 1, so the
+		// CA lookup succeeds and the chain check is what rejects: a, dialing,
+		// verifies b's leaf first and finds it signed by an unknown authority.
+		requireRejectedWithoutRoutes(t, []*Pubsub{a, b}, logRejection{
+			desc: "a rejects b's leaf chain",
+			sink: sinkA,
+			match: clusterTLSRejection("verify nats cluster peer for VerifyConnection", func(err error) bool {
+				var unknownAuthority x509.UnknownAuthorityError
+				return errors.As(err, &unknownAuthority)
+			}),
+		})
 	})
 
 	t.Run("RotationOverlap", func(t *testing.T) {
@@ -216,17 +283,25 @@ func TestPubsub_ClusterTLS(t *testing.T) {
 		// forms. This isolates the SAN check: a valid CA-signed leaf presented
 		// from a known replica is still rejected when the cert is not bound to
 		// the address it connects from (e.g. a stolen or mis-minted leaf).
-		a := newTLSPubsub(t, cache(), net.IPv4(127, 0, 0, 1))
-		b := newTLSPubsub(t, cache(), net.IPv4(127, 0, 0, 1))
+		sinkA := testutil.NewFakeSink(t)
+		sinkB := testutil.NewFakeSink(t)
+		a := newTLSPubsub(t, cache(), net.IPv4(127, 0, 0, 1), sinkA)
+		b := newTLSPubsub(t, cache(), net.IPv4(127, 0, 0, 1), sinkB)
 		setLeafSAN(a, net.IPv4(10, 99, 99, 99))
 		setLeafSAN(b, net.IPv4(10, 99, 99, 99))
 
-		require.NoError(t, a.setPeerAddresses([]string{clusterRouteAddress(t, b)}))
-		require.NoError(t, b.setPeerAddresses([]string{clusterRouteAddress(t, a)}))
+		a.SetPeerFetcher(&testPeerFetcher{addresses: []string{clusterRouteAddress(t, b)}})
+		b.SetPeerFetcher(&testPeerFetcher{addresses: []string{clusterRouteAddress(t, a)}})
 
-		require.Never(t, func() bool {
-			return numRoutes(t, a) > 0 || numRoutes(t, b) > 0
-		}, testutil.WaitShort, testutil.IntervalFast)
+		// The dial side checks only the chain, so each node rejects the other's
+		// dial on the accept side.
+		sanMismatch := clusterTLSRejection("verify nats cluster peer for VerifyConnection", func(err error) bool {
+			return strings.Contains(err.Error(), "do not match source IP")
+		})
+		requireRejectedWithoutRoutes(t, []*Pubsub{a, b},
+			logRejection{desc: "a rejects b's leaf SAN", sink: sinkA, match: sanMismatch},
+			logRejection{desc: "b rejects a's leaf SAN", sink: sinkB, match: sanMismatch},
+		)
 	})
 
 	t.Run("MixedTLSAndPlaintext", func(t *testing.T) {
@@ -236,15 +311,19 @@ func TestPubsub_ClusterTLS(t *testing.T) {
 		// a requires mTLS on its route listener; b is a plaintext node
 		// (newTestPubsub leaves ClusterCA nil). Routes must not form in either
 		// direction: a rollout has to enable TLS on every replica at once.
-		a := newTLSPubsub(t, &fakeCACache{active: ca, byID: map[string]*cryptokeys.NATSCA{"1": ca}}, net.IPv4(127, 0, 0, 1))
+		sinkA := testutil.NewFakeSink(t)
+		a := newTLSPubsub(t, &fakeCACache{active: ca, byID: map[string]*cryptokeys.NATSCA{"1": ca}}, net.IPv4(127, 0, 0, 1), sinkA)
 		b := newTestPubsub(t, clusterTestOptions(t))
 
-		require.NoError(t, a.setPeerAddresses([]string{clusterRouteAddress(t, b)}))
-		require.NoError(t, b.setPeerAddresses([]string{clusterRouteAddress(t, a)}))
+		a.SetPeerFetcher(&testPeerFetcher{addresses: []string{clusterRouteAddress(t, b)}})
+		b.SetPeerFetcher(&testPeerFetcher{addresses: []string{clusterRouteAddress(t, a)}})
 
-		require.Never(t, func() bool {
-			return numRoutes(t, a) > 0 || numRoutes(t, b) > 0
-		}, testutil.WaitShort, testutil.IntervalFast)
+		// a fails the TLS handshake against plaintext both when dialing b and
+		// when accepting b's dial.
+		requireRejectedWithoutRoutes(t, []*Pubsub{a, b},
+			logRejection{desc: "a dialing plaintext b", sink: sinkA, match: routeTLSHandshakeError(b, true)},
+			logRejection{desc: "a accepting plaintext b", sink: sinkA, match: routeTLSHandshakeError(b, false)},
+		)
 	})
 }
 
@@ -260,15 +339,27 @@ func TestPubsub_ClusterTLS_CacheSwap(t *testing.T) {
 		ca := generateTestCA(t, 1)
 		// a boots with the noop cache (production default); b has a real cache.
 		// a cannot mint a leaf, so its route handshakes fail and no route forms.
-		a := newTLSPubsub(t, cryptokeys.NoopSigningKeycache{}, net.IPv4(127, 0, 0, 1))
+		sinkA := testutil.NewFakeSink(t)
+		a := newTLSPubsub(t, cryptokeys.NoopSigningKeycache{}, net.IPv4(127, 0, 0, 1), sinkA)
 		b := newTLSPubsub(t, &fakeCACache{active: ca, byID: map[string]*cryptokeys.NATSCA{"1": ca}}, net.IPv4(127, 0, 0, 1))
 
-		require.NoError(t, a.setPeerAddresses([]string{clusterRouteAddress(t, b)}))
-		require.NoError(t, b.setPeerAddresses([]string{clusterRouteAddress(t, a)}))
+		a.SetPeerFetcher(&testPeerFetcher{addresses: []string{clusterRouteAddress(t, b)}})
+		b.SetPeerFetcher(&testPeerFetcher{addresses: []string{clusterRouteAddress(t, a)}})
 
-		require.Never(t, func() bool {
-			return numRoutes(t, a) > 0 || numRoutes(t, b) > 0
-		}, testutil.WaitShort, testutil.IntervalFast)
+		// Dialing, a cannot look up a CA to verify b's leaf; accepting, a cannot
+		// mint a leaf to present.
+		requireRejectedWithoutRoutes(t, []*Pubsub{a, b},
+			logRejection{
+				desc:  "a cannot verify b's leaf",
+				sink:  sinkA,
+				match: clusterTLSRejection("verify nats cluster peer for VerifyConnection", isKeyNotFound),
+			},
+			logRejection{
+				desc:  "a cannot mint a leaf for b's dial",
+				sink:  sinkA,
+				match: clusterTLSRejection("get nats cluster leaf for GetCertificate", isKeyNotFound),
+			},
+		)
 	})
 
 	t.Run("SwapToRealFormsRoute", func(t *testing.T) {

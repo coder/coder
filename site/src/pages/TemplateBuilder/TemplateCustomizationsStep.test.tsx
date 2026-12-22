@@ -10,7 +10,7 @@ import {
 } from "./TemplateCustomizationsStep";
 import { initialWizardState } from "./wizardState";
 
-describe(TemplateCustomizationsStep.name, () => {
+describe("TemplateCustomizationsStep", () => {
 	it("describes invalid fields with their validation errors", async () => {
 		const orgs = [MockOrganization, MockOrganization2];
 		server.use(
@@ -55,5 +55,32 @@ describe(TemplateCustomizationsStep.name, () => {
 			"Please enter a description that is less than or equal to 128 characters.",
 		);
 		expect(onCreate).not.toHaveBeenCalled();
+	});
+
+	it("offers a retry when organizations fail to load", async () => {
+		let organizationRequests = 0;
+		server.use(
+			http.get("/api/v2/organizations", () => {
+				organizationRequests++;
+				return organizationRequests === 1
+					? HttpResponse.json({ message: "Boom" }, { status: 500 })
+					: HttpResponse.json([MockOrganization]);
+			}),
+			http.post("/api/v2/authcheck", () =>
+				HttpResponse.json({ [MockOrganization.id]: true }),
+			),
+		);
+		render(
+			<TemplateCustomizationsStep
+				state={initialWizardState}
+				onCreate={vi.fn()}
+				onProvisionerStatusChange={vi.fn()}
+			/>,
+		);
+
+		await userEvent.click(await screen.findByRole("button", { name: "Retry" }));
+
+		await screen.findByRole("combobox", { name: /^Organization/ });
+		expect(organizationRequests).toBe(2);
 	});
 });

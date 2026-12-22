@@ -1,5 +1,6 @@
 ---
 title: Architecture
+description: Learn how the Coder Agents control-plane agent communicates with your workspaces.
 ---
 
 Coder's AI agent interacts with workspaces over the same connection path as a developer's IDE, web terminal, and SSH session already use.
@@ -82,8 +83,32 @@ When token usage exceeds a threshold, the agent generates a compressed summary a
 Earlier messages remain in the database and are still visible to users, but are excluded from the model's context window.
 This happens transparently and keeps long-running sessions productive.
 
+In **Agents** > **Settings** > **Compaction**, you can set a personal threshold for each enabled chat model.
+Use the slider or enter a whole-number percentage from 0 to 100 for the model's context window.
+
+Coder starts saving slider changes separately for each model as soon as you finish dragging or change the value with the keyboard.
+If you leave mid-drag, Coder doesn't save that slider change.
+If you type a valid percentage, Coder starts saving it when you pause, press Enter, or move focus outside that model's row.
+Coder also saves a pending valid percentage if the row disappears when you switch list pages, change filters, or leave **Compaction**.
+You can open another dashboard page without waiting for saves to finish.
+
+If a change fails to save while you're on **Compaction**, select **Retry** or **Discard** for the affected model.
+If a save fails after you leave, Coder notifies you, and you must return to **Compaction** to make the change again.
+
+Select **Reset** or set the threshold to the model's current default to remove your personal override.
+Your threshold then follows any changes to the model's default.
+**Reset** and **Retry** start saving immediately.
+Setting the threshold to 100% turns off the model's trigger, but an organization override can still trigger automatic compaction.
+Your personal threshold doesn't change which model your administrator configures to summarize conversations.
+
+The list shows up to 10 models per page.
+Use **Search and filter models…** to search by model name or filter by provider.
+If more than one organization has enabled models, you can also filter by organization.
+If the default organization filter is applied, remove it to search across organizations.
+
 You can also trigger a compaction on demand by sending `/compact` while the agent is idle or in an error state, which clears the error.
 Manual compaction runs the same summarization regardless of current token usage and is labeled as manual in the conversation.
+You can also select **Compact now** in the context usage popover without sending or clearing your draft or attachments.
 
 To start over without a summary, send `/clear` while the agent is idle or in an error state.
 The transcript stays visible, but the next message runs with a fresh context, as if the conversation were new.
@@ -297,6 +322,20 @@ It cannot read files, execute commands, or connect to workspaces belonging to ot
 Template visibility follows the same rule.
 When the agent lists available templates, it sees only the templates the user is authorized to access.
 The agent cannot provision a workspace from a template the user does not have permission to use.
+
+## Chats that share a workspace are not isolated
+
+Chats attached to the same workspace share its files, including the home directory, `/tmp`, git checkouts, and credentials.
+No chat knows the others exist, and Coder can't isolate them without restricting shell commands.
+If two chats write to the same path, one overwrites the other's file, and the agent might still report success.
+
+> [!WARNING]
+> Do not share a workspace between chats that work in repositories with different visibility.
+> Content from a private repository can end up in commits, pushes, or pull requests in another repository, including a public one.
+
+Use a separate workspace for each unrelated chat.
+If chats must share a workspace, give each chat its own git worktree.
+In your personal instructions or [`AGENTS.md`](./getting-started.md#add-workspace-context-with-agentsmd), tell the agent to create temporary files with `mktemp` instead of fixed paths.
 
 ## Scaling and resource impact
 

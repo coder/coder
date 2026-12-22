@@ -139,8 +139,8 @@ func filterExpiredWorkspaces(preset database.GetTemplatePresetsWithPrebuildsRow,
 		}
 
 		// Check TTL expiration if set
-		if !isExpired && preset.Ttl.Valid {
-			ttl := time.Duration(preset.Ttl.Int32) * time.Second
+		if !isExpired && preset.TTL.Valid {
+			ttl := time.Duration(preset.TTL.Int32) * time.Second
 			if ttl > 0 && time.Since(prebuild.CreatedAt) > ttl {
 				isExpired = true
 			}

@@ -85,11 +85,11 @@ Use the following `make` commands and scripts in development:
 - `make install` installs binaries to `$GOPATH/bin`
 - `make test`
 - `make pre-commit` runs gen, fmt, lint, typos, and builds a slim binary
-- `make pre-commit-light` runs fmt and lint for shell, terraform, markdown,
-  helm, actions, and typos (skips gen, Go/TS lint+fmt, and binary build)
-- `make pre-push` runs heavier CI checks including tests (allowlisted)
+- `make pre-commit-light` is a manual option for a smaller set of formatting
+  and lint checks. It skips generation, Go and TypeScript checks, and the binary build.
+- `make pre-push` runs the Go and JavaScript tests and builds the site
 
-Install the git hooks to run these automatically:
+To install the Git hooks:
 
 ```sh
 git config core.hooksPath scripts/githooks
@@ -99,11 +99,11 @@ Hook checks are opt-in. Enable them with `git config coder.pre-commit true`
 and `git config coder.pre-push true`; developers allowlisted in the hook
 scripts run them by default.
 
-The hooks classify staged/changed files and select the appropriate target.
-Commits that only touch docs, shell, terraform, or other lightweight files
-run `make pre-commit-light` instead of the full `make pre-commit`, and
-`pre-push` is skipped entirely. Changes to Go, TypeScript, SQL, proto, or
-the Makefile trigger the full targets as before.
+By default, pre-commit checks staged files directly. Pre-push tests and vets
+only Go packages with changes in the push. A docs-only push skips Go checks;
+changes to the root `go.mod` or `go.sum`, or an unknown diff base, trigger the
+full pre-push checks. For how to run all checks or skip package tests, see
+[Git hooks](.claude/docs/WORKFLOWS.md#git-hooks).
 
 ### Running Coder on development mode
 
@@ -133,7 +133,7 @@ the Makefile trigger the full targets as before.
    > [!NOTE]
    > `coder-dev.sh` is a helper script that behaves like the regular coder CLI, but uses the binary built from your local source and shares the same configuration directory set up by `develop.sh`. This ensures your local changes are reflected when testing.
    >
-   > The default user is `admin@coder.com` and the default password is `SomeSecurePassword!`
+   > The user is `admin@coder.com`. `develop.sh` generates its password on the first run, prints it in the startup banner, and stores it in `.coderv2/admin-password`. A second user, `member@coder.com`, has its password in `.coderv2/member-password`.
 
 1. Create Your First Workspace
 
@@ -269,18 +269,18 @@ Examples:
 - Good: `feat(coderd): add feature X`
 - Bad: `feat(coderd): added feature X` (past tense)
 
-Scopes must reference a real path in the repository (a directory or file stem)
-and must contain all changed files, except files under `docs/`. For example,
-use `coderd/database` if all changes are within that directory. If changes
-span multiple top-level directories, omit the scope.
+Scopes are optional. When provided, a scope must reference a real path in the
+repository (a directory, file, or file stem) containing all changed files,
+except files under `docs/`. For example, use `coderd/database` if all changes
+are within that directory. For cross-cutting changes, use a broader enclosing
+scope (such as `coderd` for `coderd/database` and `coderd/httpapi`) or omit the
+scope; omit the scope when changes span multiple top-level directories.
 
 A good rule of thumb for writing good commit messages is to recite:
 [If applied, this commit will ...](https://cbea.ms/git-commit/).
 
-**Note:** We lint PR titles to ensure they follow the Conventional Commits
-specification, however, it's still possible to merge PRs on GitHub with a badly
-formatted title. Take care when merging single-commit PRs as GitHub may prefer
-to use the original commit title instead of the PR title.
+**Note:** PRs are squash-merged using the PR title and body as the default
+commit message, and CI lints PR titles against Conventional Commits.
 
 ### Backporting fixes to release branches
 

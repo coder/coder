@@ -64,6 +64,7 @@ func Test_Start_truncation(t *testing.T) {
 	pc, cmd, err := pty.Start(pty.CommandContext(ctx, cmdCount, argCount...))
 
 	require.NoError(t, err)
+	exited := make(chan struct{})
 	readDone := make(chan struct{})
 	go func() {
 		defer close(readDone)
@@ -78,11 +79,13 @@ func Test_Start_truncation(t *testing.T) {
 			}
 			n++
 			if (countEnd - n) < 100 {
-				// If the OS buffers the output, the process can exit even if
-				// we're not done reading.  We want to slow our reads so that
-				// if there is a race between reading the data and it being
-				// truncated, we will lose and fail the test.
-				time.Sleep(testutil.IntervalFast)
+				// Keep reading slowly until the command exits, in case a full
+				// output buffer blocks it. After Wait returns, all remaining
+				// reads already exercise the post-exit truncation case.
+				select {
+				case <-exited:
+				case <-time.After(testutil.IntervalFast):
+				}
 			}
 		}
 		// ensure we still get to EOF
@@ -98,6 +101,7 @@ func Test_Start_truncation(t *testing.T) {
 
 	select {
 	case err := <-cmdDone:
+		close(exited)
 		require.NoError(t, err)
 	case <-ctx.Done():
 		t.Fatal("cmd.Wait() timed out")

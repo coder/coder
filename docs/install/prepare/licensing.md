@@ -1,5 +1,7 @@
 ---
 title: Licensing
+description: Add and manage Coder licenses to unlock Premium and AI Governance features.
+icon_path: ./images/icons/licensing.svg
 ---
 
 Some features are only accessible with a Premium license, including [AI Governance](../../ai-governance/index.md).
@@ -30,7 +32,7 @@ There are two ways to add a license to a Coder deployment:
 
    ![Add a license from the licenses screen](../../images/admin/licenses/licenses-nolicense.png)
 
-1. On the **Add a license** screen, drag your `.jwt` file into **Upload Your License** or paste it into **Paste Your License**, then select **Upload License**:
+1. On the **Add a license** screen, drag your `.jwt` file into **Upload your license** or paste it into **Paste your license**, then select **Upload license**:
 
    ![Add a license screen](../../images/admin/licenses/add-license-ui.png)
 

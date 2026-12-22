@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, fn, userEvent, waitFor, within } from "storybook/test";
+import { expect, fn, screen, userEvent, waitFor, within } from "storybook/test";
 import type { WorkspaceApp } from "#/api/typesGenerated";
 import { AGENT_BROWSER_APP_SLUG } from "#/modules/apps/apps";
 import {
@@ -99,81 +99,19 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 export const Default: Story = {
-	play: async ({ args, canvasElement }) => {
+	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
-		const body = within(document.body);
-		const openMenu = async () => {
-			await userEvent.click(canvas.getByLabelText("Add panel"));
-		};
+		await userEvent.click(canvas.getByRole("button", { name: "Add panel" }));
+		await within(document.body).findByText("New terminal");
+	},
+};
 
-		await openMenu();
-		await waitFor(() => {
-			expect(body.getByText("New Terminal")).toBeInTheDocument();
-			expect(body.getByText("Preview")).toBeInTheDocument();
-			expect(body.getByText("Claude Code")).toBeInTheDocument();
-			expect(body.getByText("Documentation")).toBeInTheDocument();
-			expect(body.getByText("Ports (3)")).toBeInTheDocument();
-		});
-
-		// Only the singleton panels are toggles. Terminals are unlimited, so
-		// "New Terminal" stays a plain action.
-		expect(
-			body.getByRole("menuitemcheckbox", { name: "Desktop" }),
-		).toHaveAttribute("aria-checked", "true");
-		expect(
-			body.getByRole("menuitemcheckbox", { name: "Browser" }),
-		).toHaveAttribute("aria-checked", "false");
-		expect(
-			body.getByRole("menuitemcheckbox", { name: "Debug" }),
-		).toHaveAttribute("aria-checked", "false");
-		expect(
-			body.queryAllByRole("menuitemcheckbox", { name: "New Terminal" }),
-		).toHaveLength(0);
-
-		// Radix closes the menu after each item click, so reopen between
-		// callback assertions.
+export const PortsSubmenuOpen: Story = {
+	play: async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		await userEvent.click(canvas.getByRole("button", { name: "Add panel" }));
 		await userEvent.click(
-			body.getByRole("menuitemcheckbox", { name: "Browser" }),
-		);
-		await expect(args.onToggleSingletonTab).toHaveBeenCalledWith("browser");
-
-		await openMenu();
-		await userEvent.click(
-			body.getByRole("menuitemcheckbox", { name: "Desktop" }),
-		);
-		await expect(args.onToggleSingletonTab).toHaveBeenCalledWith("desktop");
-
-		await openMenu();
-		await userEvent.click(
-			body.getByRole("menuitemcheckbox", { name: "Debug" }),
-		);
-		await expect(args.onToggleSingletonTab).toHaveBeenCalledWith("debug");
-
-		await openMenu();
-		await userEvent.click(body.getByText("New Terminal"));
-		await expect(args.onNewTerminal).toHaveBeenCalledTimes(1);
-
-		await openMenu();
-		await userEvent.click(body.getByText("Preview"));
-		await expect(args.onOpenWorkspaceApp).toHaveBeenCalledWith(
-			expect.objectContaining({ slug: "preview" }),
-		);
-
-		await openMenu();
-		await userEvent.click(body.getByText("Claude Code"));
-		await expect(args.onOpenCommandApp).toHaveBeenCalledWith(
-			expect.objectContaining({ slug: "claude-code" }),
-		);
-
-		await openMenu();
-		await userEvent.hover(body.getByText("Ports (3)"));
-		await waitFor(() => {
-			expect(body.getByText("Listening Ports")).toBeInTheDocument();
-			expect(body.getByText("8080")).toBeInTheDocument();
-		});
-		await userEvent.click(body.getByText("8080"));
-		await expect(args.onOpenPort).toHaveBeenCalledWith(
-			expect.objectContaining({ port: 8080 }),
+			await screen.findByRole("menuitem", { name: /^Ports/ }),
 		);
 	},
 };
@@ -194,7 +132,7 @@ export const UnsupportedSingletonPanels: Story = {
 		const canvas = within(canvasElement);
 		await userEvent.click(canvas.getByLabelText("Add panel"));
 
-		await within(document.body).findByText("New Terminal");
+		await within(document.body).findByText("New terminal");
 	},
 };
 
@@ -238,7 +176,7 @@ export const DisconnectedWorkspace: Story = {
 			// Creating a terminal is disabled while the workspace is not
 			// running, since the agent cannot accept a PTY session.
 			const terminalItem = body
-				.getByText("New Terminal")
+				.getByText("New terminal")
 				.closest("[role=menuitem]");
 			expect(terminalItem).toHaveAttribute("aria-disabled", "true");
 

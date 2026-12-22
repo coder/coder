@@ -132,6 +132,20 @@ func (mr *MockStoreMockRecorder) ActivityBumpWorkspace(ctx, arg any) *gomock.Cal
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ActivityBumpWorkspace", reflect.TypeOf((*MockStore)(nil).ActivityBumpWorkspace), ctx, arg)
 }
 
+// AdvanceChatAutomationNextRunAt mocks base method.
+func (m *MockStore) AdvanceChatAutomationNextRunAt(ctx context.Context, arg database.AdvanceChatAutomationNextRunAtParams) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "AdvanceChatAutomationNextRunAt", ctx, arg)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// AdvanceChatAutomationNextRunAt indicates an expected call of AdvanceChatAutomationNextRunAt.
+func (mr *MockStoreMockRecorder) AdvanceChatAutomationNextRunAt(ctx, arg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "AdvanceChatAutomationNextRunAt", reflect.TypeOf((*MockStore)(nil).AdvanceChatAutomationNextRunAt), ctx, arg)
+}
+
 // AllUserIDs mocks base method.
 func (m *MockStore) AllUserIDs(ctx context.Context, includeSystem bool) ([]uuid.UUID, error) {
 	m.ctrl.T.Helper()
@@ -337,6 +351,96 @@ func (mr *MockStoreMockRecorder) CalculateAIBridgeInterceptionsTelemetrySummary(
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CalculateAIBridgeInterceptionsTelemetrySummary", reflect.TypeOf((*MockStore)(nil).CalculateAIBridgeInterceptionsTelemetrySummary), ctx, arg)
 }
 
+// ChargeWorkspaceBuildQuota mocks base method.
+func (m *MockStore) ChargeWorkspaceBuildQuota(ctx context.Context, arg database.ChargeWorkspaceBuildQuotaParams) (database.ChargeWorkspaceBuildQuotaRow, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ChargeWorkspaceBuildQuota", ctx, arg)
+	ret0, _ := ret[0].(database.ChargeWorkspaceBuildQuotaRow)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ChargeWorkspaceBuildQuota indicates an expected call of ChargeWorkspaceBuildQuota.
+func (mr *MockStoreMockRecorder) ChargeWorkspaceBuildQuota(ctx, arg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ChargeWorkspaceBuildQuota", reflect.TypeOf((*MockStore)(nil).ChargeWorkspaceBuildQuota), ctx, arg)
+}
+
+// ClaimChatAutomationInboxDrains mocks base method.
+func (m *MockStore) ClaimChatAutomationInboxDrains(ctx context.Context, arg database.ClaimChatAutomationInboxDrainsParams) ([]database.ChatAutomationMCPSubscription, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ClaimChatAutomationInboxDrains", ctx, arg)
+	ret0, _ := ret[0].([]database.ChatAutomationMCPSubscription)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ClaimChatAutomationInboxDrains indicates an expected call of ClaimChatAutomationInboxDrains.
+func (mr *MockStoreMockRecorder) ClaimChatAutomationInboxDrains(ctx, arg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ClaimChatAutomationInboxDrains", reflect.TypeOf((*MockStore)(nil).ClaimChatAutomationInboxDrains), ctx, arg)
+}
+
+// ClaimDueChatAutomationMCPPolls mocks base method.
+func (m *MockStore) ClaimDueChatAutomationMCPPolls(ctx context.Context, arg database.ClaimDueChatAutomationMCPPollsParams) ([]database.ClaimDueChatAutomationMCPPollsRow, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ClaimDueChatAutomationMCPPolls", ctx, arg)
+	ret0, _ := ret[0].([]database.ClaimDueChatAutomationMCPPollsRow)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ClaimDueChatAutomationMCPPolls indicates an expected call of ClaimDueChatAutomationMCPPolls.
+func (mr *MockStoreMockRecorder) ClaimDueChatAutomationMCPPolls(ctx, arg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ClaimDueChatAutomationMCPPolls", reflect.TypeOf((*MockStore)(nil).ClaimDueChatAutomationMCPPolls), ctx, arg)
+}
+
+// ClaimDueChatAutomationSchedules mocks base method.
+func (m *MockStore) ClaimDueChatAutomationSchedules(ctx context.Context, arg database.ClaimDueChatAutomationSchedulesParams) ([]database.ChatAutomation, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ClaimDueChatAutomationSchedules", ctx, arg)
+	ret0, _ := ret[0].([]database.ChatAutomation)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ClaimDueChatAutomationSchedules indicates an expected call of ClaimDueChatAutomationSchedules.
+func (mr *MockStoreMockRecorder) ClaimDueChatAutomationSchedules(ctx, arg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ClaimDueChatAutomationSchedules", reflect.TypeOf((*MockStore)(nil).ClaimDueChatAutomationSchedules), ctx, arg)
+}
+
+// ClaimDueChatAutomationWebhookRenewals mocks base method.
+func (m *MockStore) ClaimDueChatAutomationWebhookRenewals(ctx context.Context, arg database.ClaimDueChatAutomationWebhookRenewalsParams) ([]database.ChatAutomationMCPSubscription, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ClaimDueChatAutomationWebhookRenewals", ctx, arg)
+	ret0, _ := ret[0].([]database.ChatAutomationMCPSubscription)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ClaimDueChatAutomationWebhookRenewals indicates an expected call of ClaimDueChatAutomationWebhookRenewals.
+func (mr *MockStoreMockRecorder) ClaimDueChatAutomationWebhookRenewals(ctx, arg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ClaimDueChatAutomationWebhookRenewals", reflect.TypeOf((*MockStore)(nil).ClaimDueChatAutomationWebhookRenewals), ctx, arg)
+}
+
+// ClaimMCPServerUserTokenRefresh mocks base method.
+func (m *MockStore) ClaimMCPServerUserTokenRefresh(ctx context.Context, arg database.ClaimMCPServerUserTokenRefreshParams) (time.Time, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ClaimMCPServerUserTokenRefresh", ctx, arg)
+	ret0, _ := ret[0].(time.Time)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ClaimMCPServerUserTokenRefresh indicates an expected call of ClaimMCPServerUserTokenRefresh.
+func (mr *MockStoreMockRecorder) ClaimMCPServerUserTokenRefresh(ctx, arg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ClaimMCPServerUserTokenRefresh", reflect.TypeOf((*MockStore)(nil).ClaimMCPServerUserTokenRefresh), ctx, arg)
+}
+
 // ClaimPrebuiltWorkspace mocks base method.
 func (m *MockStore) ClaimPrebuiltWorkspace(ctx context.Context, arg database.ClaimPrebuiltWorkspaceParams) (database.ClaimPrebuiltWorkspaceRow, error) {
 	m.ctrl.T.Helper()
@@ -465,6 +569,21 @@ func (mr *MockStoreMockRecorder) CountAIBridgeSessions(ctx, arg any) *gomock.Cal
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CountAIBridgeSessions", reflect.TypeOf((*MockStore)(nil).CountAIBridgeSessions), ctx, arg)
 }
 
+// CountActiveChatsByAutomationID mocks base method.
+func (m *MockStore) CountActiveChatsByAutomationID(ctx context.Context, automationID uuid.UUID) (int64, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "CountActiveChatsByAutomationID", ctx, automationID)
+	ret0, _ := ret[0].(int64)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// CountActiveChatsByAutomationID indicates an expected call of CountActiveChatsByAutomationID.
+func (mr *MockStoreMockRecorder) CountActiveChatsByAutomationID(ctx, automationID any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CountActiveChatsByAutomationID", reflect.TypeOf((*MockStore)(nil).CountActiveChatsByAutomationID), ctx, automationID)
+}
+
 // CountAuditLogs mocks base method.
 func (m *MockStore) CountAuditLogs(ctx context.Context, arg database.CountAuditLogsParams) (int64, error) {
 	m.ctrl.T.Helper()
@@ -523,6 +642,21 @@ func (m *MockStore) CountAuthorizedConnectionLogs(ctx context.Context, arg datab
 func (mr *MockStoreMockRecorder) CountAuthorizedConnectionLogs(ctx, arg, prepared any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CountAuthorizedConnectionLogs", reflect.TypeOf((*MockStore)(nil).CountAuthorizedConnectionLogs), ctx, arg, prepared)
+}
+
+// CountChatAutomationsByOwnerID mocks base method.
+func (m *MockStore) CountChatAutomationsByOwnerID(ctx context.Context, ownerID uuid.UUID) (int64, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "CountChatAutomationsByOwnerID", ctx, ownerID)
+	ret0, _ := ret[0].(int64)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// CountChatAutomationsByOwnerID indicates an expected call of CountChatAutomationsByOwnerID.
+func (mr *MockStoreMockRecorder) CountChatAutomationsByOwnerID(ctx, ownerID any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CountChatAutomationsByOwnerID", reflect.TypeOf((*MockStore)(nil).CountChatAutomationsByOwnerID), ctx, ownerID)
 }
 
 // CountChatCapacityActiveByPool mocks base method.
@@ -643,6 +777,21 @@ func (m *MockStore) CountOIDCLinkedIDsByIssuer(ctx context.Context) ([]database.
 func (mr *MockStoreMockRecorder) CountOIDCLinkedIDsByIssuer(ctx any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CountOIDCLinkedIDsByIssuer", reflect.TypeOf((*MockStore)(nil).CountOIDCLinkedIDsByIssuer), ctx)
+}
+
+// CountPendingChatAutomationInboxRows mocks base method.
+func (m *MockStore) CountPendingChatAutomationInboxRows(ctx context.Context, arg database.CountPendingChatAutomationInboxRowsParams) (int32, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "CountPendingChatAutomationInboxRows", ctx, arg)
+	ret0, _ := ret[0].(int32)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// CountPendingChatAutomationInboxRows indicates an expected call of CountPendingChatAutomationInboxRows.
+func (mr *MockStoreMockRecorder) CountPendingChatAutomationInboxRows(ctx, arg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CountPendingChatAutomationInboxRows", reflect.TypeOf((*MockStore)(nil).CountPendingChatAutomationInboxRows), ctx, arg)
 }
 
 // CountPendingNonActivePrebuilds mocks base method.
@@ -863,6 +1012,20 @@ func (mr *MockStoreMockRecorder) DeleteApplicationConnectAPIKeysByUserID(ctx, us
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "DeleteApplicationConnectAPIKeysByUserID", reflect.TypeOf((*MockStore)(nil).DeleteApplicationConnectAPIKeysByUserID), ctx, userID)
 }
 
+// DeleteChatAutomationByID mocks base method.
+func (m *MockStore) DeleteChatAutomationByID(ctx context.Context, id uuid.UUID) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "DeleteChatAutomationByID", ctx, id)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// DeleteChatAutomationByID indicates an expected call of DeleteChatAutomationByID.
+func (mr *MockStoreMockRecorder) DeleteChatAutomationByID(ctx, id any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "DeleteChatAutomationByID", reflect.TypeOf((*MockStore)(nil).DeleteChatAutomationByID), ctx, id)
+}
+
 // DeleteChatContextResourcesByChatID mocks base method.
 func (m *MockStore) DeleteChatContextResourcesByChatID(ctx context.Context, chatID uuid.UUID) error {
 	m.ctrl.T.Helper()
@@ -937,11 +1100,12 @@ func (mr *MockStoreMockRecorder) DeleteChatModelConfigByID(ctx, id any) *gomock.
 }
 
 // DeleteChatOrganizationModelOverride mocks base method.
-func (m *MockStore) DeleteChatOrganizationModelOverride(ctx context.Context, arg database.DeleteChatOrganizationModelOverrideParams) error {
+func (m *MockStore) DeleteChatOrganizationModelOverride(ctx context.Context, arg database.DeleteChatOrganizationModelOverrideParams) (database.ChatOrganizationModelOverride, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "DeleteChatOrganizationModelOverride", ctx, arg)
-	ret0, _ := ret[0].(error)
-	return ret0
+	ret0, _ := ret[0].(database.ChatOrganizationModelOverride)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
 }
 
 // DeleteChatOrganizationModelOverride indicates an expected call of DeleteChatOrganizationModelOverride.
@@ -1005,6 +1169,21 @@ func (m *MockStore) DeleteChatProjectMemoryByName(ctx context.Context, arg datab
 func (mr *MockStoreMockRecorder) DeleteChatProjectMemoryByName(ctx, arg any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "DeleteChatProjectMemoryByName", reflect.TypeOf((*MockStore)(nil).DeleteChatProjectMemoryByName), ctx, arg)
+}
+
+// DeleteChatProjectTemplate mocks base method.
+func (m *MockStore) DeleteChatProjectTemplate(ctx context.Context, arg database.DeleteChatProjectTemplateParams) (database.ChatProjectTemplate, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "DeleteChatProjectTemplate", ctx, arg)
+	ret0, _ := ret[0].(database.ChatProjectTemplate)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// DeleteChatProjectTemplate indicates an expected call of DeleteChatProjectTemplate.
+func (mr *MockStoreMockRecorder) DeleteChatProjectTemplate(ctx, arg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "DeleteChatProjectTemplate", reflect.TypeOf((*MockStore)(nil).DeleteChatProjectTemplate), ctx, arg)
 }
 
 // DeleteChatQueuedMessageReturningCount mocks base method.
@@ -1339,6 +1518,21 @@ func (mr *MockStoreMockRecorder) DeleteOldBoundarySessions(ctx, arg any) *gomock
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "DeleteOldBoundarySessions", reflect.TypeOf((*MockStore)(nil).DeleteOldBoundarySessions), ctx, arg)
 }
 
+// DeleteOldChatAutomationInboxRows mocks base method.
+func (m *MockStore) DeleteOldChatAutomationInboxRows(ctx context.Context, arg database.DeleteOldChatAutomationInboxRowsParams) (int64, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "DeleteOldChatAutomationInboxRows", ctx, arg)
+	ret0, _ := ret[0].(int64)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// DeleteOldChatAutomationInboxRows indicates an expected call of DeleteOldChatAutomationInboxRows.
+func (mr *MockStoreMockRecorder) DeleteOldChatAutomationInboxRows(ctx, arg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "DeleteOldChatAutomationInboxRows", reflect.TypeOf((*MockStore)(nil).DeleteOldChatAutomationInboxRows), ctx, arg)
+}
+
 // DeleteOldChatDebugRuns mocks base method.
 func (m *MockStore) DeleteOldChatDebugRuns(ctx context.Context, arg database.DeleteOldChatDebugRunsParams) (int64, error) {
 	m.ctrl.T.Helper()
@@ -1397,6 +1591,21 @@ func (m *MockStore) DeleteOldConnectionLogs(ctx context.Context, arg database.De
 func (mr *MockStoreMockRecorder) DeleteOldConnectionLogs(ctx, arg any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "DeleteOldConnectionLogs", reflect.TypeOf((*MockStore)(nil).DeleteOldConnectionLogs), ctx, arg)
+}
+
+// DeleteOldMCPServerProducerEvents mocks base method.
+func (m *MockStore) DeleteOldMCPServerProducerEvents(ctx context.Context, arg database.DeleteOldMCPServerProducerEventsParams) (int64, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "DeleteOldMCPServerProducerEvents", ctx, arg)
+	ret0, _ := ret[0].(int64)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// DeleteOldMCPServerProducerEvents indicates an expected call of DeleteOldMCPServerProducerEvents.
+func (mr *MockStoreMockRecorder) DeleteOldMCPServerProducerEvents(ctx, arg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "DeleteOldMCPServerProducerEvents", reflect.TypeOf((*MockStore)(nil).DeleteOldMCPServerProducerEvents), ctx, arg)
 }
 
 // DeleteOldNotificationMessages mocks base method.
@@ -1483,21 +1692,6 @@ func (m *MockStore) DeleteOldWorkspaceBuildOrchestrations(ctx context.Context, a
 func (mr *MockStoreMockRecorder) DeleteOldWorkspaceBuildOrchestrations(ctx, arg any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "DeleteOldWorkspaceBuildOrchestrations", reflect.TypeOf((*MockStore)(nil).DeleteOldWorkspaceBuildOrchestrations), ctx, arg)
-}
-
-// DeleteOrganizationAIProviderModelConfig mocks base method.
-func (m *MockStore) DeleteOrganizationAIProviderModelConfig(ctx context.Context, arg database.DeleteOrganizationAIProviderModelConfigParams) (int64, error) {
-	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "DeleteOrganizationAIProviderModelConfig", ctx, arg)
-	ret0, _ := ret[0].(int64)
-	ret1, _ := ret[1].(error)
-	return ret0, ret1
-}
-
-// DeleteOrganizationAIProviderModelConfig indicates an expected call of DeleteOrganizationAIProviderModelConfig.
-func (mr *MockStoreMockRecorder) DeleteOrganizationAIProviderModelConfig(ctx, arg any) *gomock.Call {
-	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "DeleteOrganizationAIProviderModelConfig", reflect.TypeOf((*MockStore)(nil).DeleteOrganizationAIProviderModelConfig), ctx, arg)
 }
 
 // DeleteOrganizationMember mocks base method.
@@ -1818,11 +2012,12 @@ func (mr *MockStoreMockRecorder) DeleteWorkspaceACLsByOrganization(ctx, arg any)
 }
 
 // DeleteWorkspaceAgentPortShare mocks base method.
-func (m *MockStore) DeleteWorkspaceAgentPortShare(ctx context.Context, arg database.DeleteWorkspaceAgentPortShareParams) error {
+func (m *MockStore) DeleteWorkspaceAgentPortShare(ctx context.Context, arg database.DeleteWorkspaceAgentPortShareParams) (database.WorkspaceAgentPortShare, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "DeleteWorkspaceAgentPortShare", ctx, arg)
-	ret0, _ := ret[0].(error)
-	return ret0
+	ret0, _ := ret[0].(database.WorkspaceAgentPortShare)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
 }
 
 // DeleteWorkspaceAgentPortShare indicates an expected call of DeleteWorkspaceAgentPortShare.
@@ -1885,6 +2080,21 @@ func (m *MockStore) EnqueueNotificationMessage(ctx context.Context, arg database
 func (mr *MockStoreMockRecorder) EnqueueNotificationMessage(ctx, arg any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "EnqueueNotificationMessage", reflect.TypeOf((*MockStore)(nil).EnqueueNotificationMessage), ctx, arg)
+}
+
+// EnsureActiveAIModel mocks base method.
+func (m *MockStore) EnsureActiveAIModel(ctx context.Context, arg database.EnsureActiveAIModelParams) (database.AIModel, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "EnsureActiveAIModel", ctx, arg)
+	ret0, _ := ret[0].(database.AIModel)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// EnsureActiveAIModel indicates an expected call of EnsureActiveAIModel.
+func (mr *MockStoreMockRecorder) EnsureActiveAIModel(ctx, arg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "EnsureActiveAIModel", reflect.TypeOf((*MockStore)(nil).EnsureActiveAIModel), ctx, arg)
 }
 
 // ExpirePrebuildsAPIKeys mocks base method.
@@ -2065,6 +2275,21 @@ func (mr *MockStoreMockRecorder) GetAIBridgeInterceptionLineageByToolCallID(ctx,
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetAIBridgeInterceptionLineageByToolCallID", reflect.TypeOf((*MockStore)(nil).GetAIBridgeInterceptionLineageByToolCallID), ctx, toolCallID)
 }
 
+// GetAIBridgeInterceptionOwnersByIDs mocks base method.
+func (m *MockStore) GetAIBridgeInterceptionOwnersByIDs(ctx context.Context, ids []uuid.UUID) ([]database.GetAIBridgeInterceptionOwnersByIDsRow, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetAIBridgeInterceptionOwnersByIDs", ctx, ids)
+	ret0, _ := ret[0].([]database.GetAIBridgeInterceptionOwnersByIDsRow)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetAIBridgeInterceptionOwnersByIDs indicates an expected call of GetAIBridgeInterceptionOwnersByIDs.
+func (mr *MockStoreMockRecorder) GetAIBridgeInterceptionOwnersByIDs(ctx, ids any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetAIBridgeInterceptionOwnersByIDs", reflect.TypeOf((*MockStore)(nil).GetAIBridgeInterceptionOwnersByIDs), ctx, ids)
+}
+
 // GetAIBridgeInterceptions mocks base method.
 func (m *MockStore) GetAIBridgeInterceptions(ctx context.Context) ([]database.AIBridgeInterception, error) {
 	m.ctrl.T.Helper()
@@ -2155,6 +2380,21 @@ func (mr *MockStoreMockRecorder) GetAIGatewayKeyByHashedSecret(ctx, hashedSecret
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetAIGatewayKeyByHashedSecret", reflect.TypeOf((*MockStore)(nil).GetAIGatewayKeyByHashedSecret), ctx, hashedSecret)
 }
 
+// GetAIModelByID mocks base method.
+func (m *MockStore) GetAIModelByID(ctx context.Context, id uuid.UUID) (database.AIModel, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetAIModelByID", ctx, id)
+	ret0, _ := ret[0].(database.AIModel)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetAIModelByID indicates an expected call of GetAIModelByID.
+func (mr *MockStoreMockRecorder) GetAIModelByID(ctx, id any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetAIModelByID", reflect.TypeOf((*MockStore)(nil).GetAIModelByID), ctx, id)
+}
+
 // GetAIModelPriceForProvider mocks base method.
 func (m *MockStore) GetAIModelPriceForProvider(ctx context.Context, arg database.GetAIModelPriceForProviderParams) (database.GetAIModelPriceForProviderRow, error) {
 	m.ctrl.T.Helper()
@@ -2185,6 +2425,21 @@ func (mr *MockStoreMockRecorder) GetAIModelPrices(ctx, arg any) *gomock.Call {
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetAIModelPrices", reflect.TypeOf((*MockStore)(nil).GetAIModelPrices), ctx, arg)
 }
 
+// GetAIModels mocks base method.
+func (m *MockStore) GetAIModels(ctx context.Context, arg database.GetAIModelsParams) ([]database.GetAIModelsRow, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetAIModels", ctx, arg)
+	ret0, _ := ret[0].([]database.GetAIModelsRow)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetAIModels indicates an expected call of GetAIModels.
+func (mr *MockStoreMockRecorder) GetAIModels(ctx, arg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetAIModels", reflect.TypeOf((*MockStore)(nil).GetAIModels), ctx, arg)
+}
+
 // GetAIProviderByID mocks base method.
 func (m *MockStore) GetAIProviderByID(ctx context.Context, id uuid.UUID) (database.AIProvider, error) {
 	m.ctrl.T.Helper()
@@ -2198,21 +2453,6 @@ func (m *MockStore) GetAIProviderByID(ctx context.Context, id uuid.UUID) (databa
 func (mr *MockStoreMockRecorder) GetAIProviderByID(ctx, id any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetAIProviderByID", reflect.TypeOf((*MockStore)(nil).GetAIProviderByID), ctx, id)
-}
-
-// GetAIProviderByIDForReferenceLock mocks base method.
-func (m *MockStore) GetAIProviderByIDForReferenceLock(ctx context.Context, id uuid.UUID) (database.AIProvider, error) {
-	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "GetAIProviderByIDForReferenceLock", ctx, id)
-	ret0, _ := ret[0].(database.AIProvider)
-	ret1, _ := ret[1].(error)
-	return ret0, ret1
-}
-
-// GetAIProviderByIDForReferenceLock indicates an expected call of GetAIProviderByIDForReferenceLock.
-func (mr *MockStoreMockRecorder) GetAIProviderByIDForReferenceLock(ctx, id any) *gomock.Call {
-	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetAIProviderByIDForReferenceLock", reflect.TypeOf((*MockStore)(nil).GetAIProviderByIDForReferenceLock), ctx, id)
 }
 
 // GetAIProviderByName mocks base method.
@@ -2230,21 +2470,6 @@ func (mr *MockStoreMockRecorder) GetAIProviderByName(ctx, name any) *gomock.Call
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetAIProviderByName", reflect.TypeOf((*MockStore)(nil).GetAIProviderByName), ctx, name)
 }
 
-// GetAIProviderFilterOptions mocks base method.
-func (m *MockStore) GetAIProviderFilterOptions(ctx context.Context) ([]database.GetAIProviderFilterOptionsRow, error) {
-	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "GetAIProviderFilterOptions", ctx)
-	ret0, _ := ret[0].([]database.GetAIProviderFilterOptionsRow)
-	ret1, _ := ret[1].(error)
-	return ret0, ret1
-}
-
-// GetAIProviderFilterOptions indicates an expected call of GetAIProviderFilterOptions.
-func (mr *MockStoreMockRecorder) GetAIProviderFilterOptions(ctx any) *gomock.Call {
-	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetAIProviderFilterOptions", reflect.TypeOf((*MockStore)(nil).GetAIProviderFilterOptions), ctx)
-}
-
 // GetAIProviderKeyByID mocks base method.
 func (m *MockStore) GetAIProviderKeyByID(ctx context.Context, id uuid.UUID) (database.AIProviderKey, error) {
 	m.ctrl.T.Helper()
@@ -2258,21 +2483,6 @@ func (m *MockStore) GetAIProviderKeyByID(ctx context.Context, id uuid.UUID) (dat
 func (mr *MockStoreMockRecorder) GetAIProviderKeyByID(ctx, id any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetAIProviderKeyByID", reflect.TypeOf((*MockStore)(nil).GetAIProviderKeyByID), ctx, id)
-}
-
-// GetAIProviderKeyPresence mocks base method.
-func (m *MockStore) GetAIProviderKeyPresence(ctx context.Context, providerIds []uuid.UUID) ([]uuid.UUID, error) {
-	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "GetAIProviderKeyPresence", ctx, providerIds)
-	ret0, _ := ret[0].([]uuid.UUID)
-	ret1, _ := ret[1].(error)
-	return ret0, ret1
-}
-
-// GetAIProviderKeyPresence indicates an expected call of GetAIProviderKeyPresence.
-func (mr *MockStoreMockRecorder) GetAIProviderKeyPresence(ctx, providerIds any) *gomock.Call {
-	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetAIProviderKeyPresence", reflect.TypeOf((*MockStore)(nil).GetAIProviderKeyPresence), ctx, providerIds)
 }
 
 // GetAIProviderKeys mocks base method.
@@ -2318,6 +2528,51 @@ func (m *MockStore) GetAIProviderKeysByProviderIDs(ctx context.Context, provider
 func (mr *MockStoreMockRecorder) GetAIProviderKeysByProviderIDs(ctx, providerIds any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetAIProviderKeysByProviderIDs", reflect.TypeOf((*MockStore)(nil).GetAIProviderKeysByProviderIDs), ctx, providerIds)
+}
+
+// GetAIProviderSummaries mocks base method.
+func (m *MockStore) GetAIProviderSummaries(ctx context.Context, includeDeleted bool) ([]database.AIProviderSummary, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetAIProviderSummaries", ctx, includeDeleted)
+	ret0, _ := ret[0].([]database.AIProviderSummary)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetAIProviderSummaries indicates an expected call of GetAIProviderSummaries.
+func (mr *MockStoreMockRecorder) GetAIProviderSummaries(ctx, includeDeleted any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetAIProviderSummaries", reflect.TypeOf((*MockStore)(nil).GetAIProviderSummaries), ctx, includeDeleted)
+}
+
+// GetAIProviderSummaryByID mocks base method.
+func (m *MockStore) GetAIProviderSummaryByID(ctx context.Context, id uuid.UUID) (database.AIProviderSummary, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetAIProviderSummaryByID", ctx, id)
+	ret0, _ := ret[0].(database.AIProviderSummary)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetAIProviderSummaryByID indicates an expected call of GetAIProviderSummaryByID.
+func (mr *MockStoreMockRecorder) GetAIProviderSummaryByID(ctx, id any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetAIProviderSummaryByID", reflect.TypeOf((*MockStore)(nil).GetAIProviderSummaryByID), ctx, id)
+}
+
+// GetAIProviderSummaryByIDForReferenceLock mocks base method.
+func (m *MockStore) GetAIProviderSummaryByIDForReferenceLock(ctx context.Context, id uuid.UUID) (database.AIProviderSummary, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetAIProviderSummaryByIDForReferenceLock", ctx, id)
+	ret0, _ := ret[0].(database.AIProviderSummary)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetAIProviderSummaryByIDForReferenceLock indicates an expected call of GetAIProviderSummaryByIDForReferenceLock.
+func (mr *MockStoreMockRecorder) GetAIProviderSummaryByIDForReferenceLock(ctx, id any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetAIProviderSummaryByIDForReferenceLock", reflect.TypeOf((*MockStore)(nil).GetAIProviderSummaryByIDForReferenceLock), ctx, id)
 }
 
 // GetAIProviders mocks base method.
@@ -2408,6 +2663,21 @@ func (m *MockStore) GetAPIKeysLastUsedAfter(ctx context.Context, lastUsed time.T
 func (mr *MockStoreMockRecorder) GetAPIKeysLastUsedAfter(ctx, lastUsed any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetAPIKeysLastUsedAfter", reflect.TypeOf((*MockStore)(nil).GetAPIKeysLastUsedAfter), ctx, lastUsed)
+}
+
+// GetActiveAIModelByKey mocks base method.
+func (m *MockStore) GetActiveAIModelByKey(ctx context.Context, arg database.GetActiveAIModelByKeyParams) (database.AIModel, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetActiveAIModelByKey", ctx, arg)
+	ret0, _ := ret[0].(database.AIModel)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetActiveAIModelByKey indicates an expected call of GetActiveAIModelByKey.
+func (mr *MockStoreMockRecorder) GetActiveAIModelByKey(ctx, arg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetActiveAIModelByKey", reflect.TypeOf((*MockStore)(nil).GetActiveAIModelByKey), ctx, arg)
 }
 
 // GetActiveAISeatCount mocks base method.
@@ -2635,6 +2905,21 @@ func (mr *MockStoreMockRecorder) GetAuthorizationUserRoles(ctx, userID any) *gom
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetAuthorizationUserRoles", reflect.TypeOf((*MockStore)(nil).GetAuthorizationUserRoles), ctx, userID)
 }
 
+// GetAuthorizedAIBridgeSessionTopDomains mocks base method.
+func (m *MockStore) GetAuthorizedAIBridgeSessionTopDomains(ctx context.Context, arg database.GetAIBridgeSessionTopDomainsParams, prepared rbac.PreparedAuthorized) ([]database.GetAIBridgeSessionTopDomainsRow, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetAuthorizedAIBridgeSessionTopDomains", ctx, arg, prepared)
+	ret0, _ := ret[0].([]database.GetAIBridgeSessionTopDomainsRow)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetAuthorizedAIBridgeSessionTopDomains indicates an expected call of GetAuthorizedAIBridgeSessionTopDomains.
+func (mr *MockStoreMockRecorder) GetAuthorizedAIBridgeSessionTopDomains(ctx, arg, prepared any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetAuthorizedAIBridgeSessionTopDomains", reflect.TypeOf((*MockStore)(nil).GetAuthorizedAIBridgeSessionTopDomains), ctx, arg, prepared)
+}
+
 // GetAuthorizedAuditLogsOffset mocks base method.
 func (m *MockStore) GetAuthorizedAuditLogsOffset(ctx context.Context, arg database.GetAuditLogsOffsetParams, prepared rbac.PreparedAuthorized) ([]database.GetAuditLogsOffsetRow, error) {
 	m.ctrl.T.Helper()
@@ -2650,6 +2935,21 @@ func (mr *MockStoreMockRecorder) GetAuthorizedAuditLogsOffset(ctx, arg, prepared
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetAuthorizedAuditLogsOffset", reflect.TypeOf((*MockStore)(nil).GetAuthorizedAuditLogsOffset), ctx, arg, prepared)
 }
 
+// GetAuthorizedChatAutomationsByOrganizationID mocks base method.
+func (m *MockStore) GetAuthorizedChatAutomationsByOrganizationID(ctx context.Context, arg database.GetChatAutomationsByOrganizationIDParams, prepared rbac.PreparedAuthorized) ([]database.ChatAutomation, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetAuthorizedChatAutomationsByOrganizationID", ctx, arg, prepared)
+	ret0, _ := ret[0].([]database.ChatAutomation)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetAuthorizedChatAutomationsByOrganizationID indicates an expected call of GetAuthorizedChatAutomationsByOrganizationID.
+func (mr *MockStoreMockRecorder) GetAuthorizedChatAutomationsByOrganizationID(ctx, arg, prepared any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetAuthorizedChatAutomationsByOrganizationID", reflect.TypeOf((*MockStore)(nil).GetAuthorizedChatAutomationsByOrganizationID), ctx, arg, prepared)
+}
+
 // GetAuthorizedChatModelConfigs mocks base method.
 func (m *MockStore) GetAuthorizedChatModelConfigs(ctx context.Context, organizationID uuid.UUID, prepared rbac.PreparedAuthorized) ([]database.ChatModelConfig, error) {
 	m.ctrl.T.Helper()
@@ -2663,6 +2963,21 @@ func (m *MockStore) GetAuthorizedChatModelConfigs(ctx context.Context, organizat
 func (mr *MockStoreMockRecorder) GetAuthorizedChatModelConfigs(ctx, organizationID, prepared any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetAuthorizedChatModelConfigs", reflect.TypeOf((*MockStore)(nil).GetAuthorizedChatModelConfigs), ctx, organizationID, prepared)
+}
+
+// GetAuthorizedChatModelConfigsByAIModelID mocks base method.
+func (m *MockStore) GetAuthorizedChatModelConfigsByAIModelID(ctx context.Context, aiModelID uuid.UUID, prepared rbac.PreparedAuthorized) ([]database.ChatModelConfig, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetAuthorizedChatModelConfigsByAIModelID", ctx, aiModelID, prepared)
+	ret0, _ := ret[0].([]database.ChatModelConfig)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetAuthorizedChatModelConfigsByAIModelID indicates an expected call of GetAuthorizedChatModelConfigsByAIModelID.
+func (mr *MockStoreMockRecorder) GetAuthorizedChatModelConfigsByAIModelID(ctx, aiModelID, prepared any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetAuthorizedChatModelConfigsByAIModelID", reflect.TypeOf((*MockStore)(nil).GetAuthorizedChatModelConfigsByAIModelID), ctx, aiModelID, prepared)
 }
 
 // GetAuthorizedChats mocks base method.
@@ -2723,6 +3038,36 @@ func (m *MockStore) GetAuthorizedMCPServerConfigs(ctx context.Context, organizat
 func (mr *MockStoreMockRecorder) GetAuthorizedMCPServerConfigs(ctx, organizationID, prepared any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetAuthorizedMCPServerConfigs", reflect.TypeOf((*MockStore)(nil).GetAuthorizedMCPServerConfigs), ctx, organizationID, prepared)
+}
+
+// GetAuthorizedMCPServerProducerChatEventsAfter mocks base method.
+func (m *MockStore) GetAuthorizedMCPServerProducerChatEventsAfter(ctx context.Context, arg database.GetMCPServerProducerChatEventsAfterParams, prepared rbac.PreparedAuthorized) ([]database.GetMCPServerProducerChatEventsAfterRow, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetAuthorizedMCPServerProducerChatEventsAfter", ctx, arg, prepared)
+	ret0, _ := ret[0].([]database.GetMCPServerProducerChatEventsAfterRow)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetAuthorizedMCPServerProducerChatEventsAfter indicates an expected call of GetAuthorizedMCPServerProducerChatEventsAfter.
+func (mr *MockStoreMockRecorder) GetAuthorizedMCPServerProducerChatEventsAfter(ctx, arg, prepared any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetAuthorizedMCPServerProducerChatEventsAfter", reflect.TypeOf((*MockStore)(nil).GetAuthorizedMCPServerProducerChatEventsAfter), ctx, arg, prepared)
+}
+
+// GetAuthorizedMCPServerProducerWorkspaceEventsAfter mocks base method.
+func (m *MockStore) GetAuthorizedMCPServerProducerWorkspaceEventsAfter(ctx context.Context, arg database.GetMCPServerProducerWorkspaceEventsAfterParams, prepared rbac.PreparedAuthorized) ([]database.GetMCPServerProducerWorkspaceEventsAfterRow, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetAuthorizedMCPServerProducerWorkspaceEventsAfter", ctx, arg, prepared)
+	ret0, _ := ret[0].([]database.GetMCPServerProducerWorkspaceEventsAfterRow)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetAuthorizedMCPServerProducerWorkspaceEventsAfter indicates an expected call of GetAuthorizedMCPServerProducerWorkspaceEventsAfter.
+func (mr *MockStoreMockRecorder) GetAuthorizedMCPServerProducerWorkspaceEventsAfter(ctx, arg, prepared any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetAuthorizedMCPServerProducerWorkspaceEventsAfter", reflect.TypeOf((*MockStore)(nil).GetAuthorizedMCPServerProducerWorkspaceEventsAfter), ctx, arg, prepared)
 }
 
 // GetAuthorizedOrganizationSkillMetadata mocks base method.
@@ -2903,6 +3248,81 @@ func (m *MockStore) GetChatAutoArchiveDays(ctx context.Context, defaultAutoArchi
 func (mr *MockStoreMockRecorder) GetChatAutoArchiveDays(ctx, defaultAutoArchiveDays any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetChatAutoArchiveDays", reflect.TypeOf((*MockStore)(nil).GetChatAutoArchiveDays), ctx, defaultAutoArchiveDays)
+}
+
+// GetChatAutomationByID mocks base method.
+func (m *MockStore) GetChatAutomationByID(ctx context.Context, id uuid.UUID) (database.ChatAutomation, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetChatAutomationByID", ctx, id)
+	ret0, _ := ret[0].(database.ChatAutomation)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetChatAutomationByID indicates an expected call of GetChatAutomationByID.
+func (mr *MockStoreMockRecorder) GetChatAutomationByID(ctx, id any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetChatAutomationByID", reflect.TypeOf((*MockStore)(nil).GetChatAutomationByID), ctx, id)
+}
+
+// GetChatAutomationMCPSubscriptionsByAutomationIDs mocks base method.
+func (m *MockStore) GetChatAutomationMCPSubscriptionsByAutomationIDs(ctx context.Context, automationIds []uuid.UUID) ([]database.ChatAutomationMCPSubscription, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetChatAutomationMCPSubscriptionsByAutomationIDs", ctx, automationIds)
+	ret0, _ := ret[0].([]database.ChatAutomationMCPSubscription)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetChatAutomationMCPSubscriptionsByAutomationIDs indicates an expected call of GetChatAutomationMCPSubscriptionsByAutomationIDs.
+func (mr *MockStoreMockRecorder) GetChatAutomationMCPSubscriptionsByAutomationIDs(ctx, automationIds any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetChatAutomationMCPSubscriptionsByAutomationIDs", reflect.TypeOf((*MockStore)(nil).GetChatAutomationMCPSubscriptionsByAutomationIDs), ctx, automationIds)
+}
+
+// GetChatAutomationWebhookSecret mocks base method.
+func (m *MockStore) GetChatAutomationWebhookSecret(ctx context.Context, automationID uuid.UUID) (database.ChatAutomationWebhookSecret, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetChatAutomationWebhookSecret", ctx, automationID)
+	ret0, _ := ret[0].(database.ChatAutomationWebhookSecret)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetChatAutomationWebhookSecret indicates an expected call of GetChatAutomationWebhookSecret.
+func (mr *MockStoreMockRecorder) GetChatAutomationWebhookSecret(ctx, automationID any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetChatAutomationWebhookSecret", reflect.TypeOf((*MockStore)(nil).GetChatAutomationWebhookSecret), ctx, automationID)
+}
+
+// GetChatAutomationWebhookSecrets mocks base method.
+func (m *MockStore) GetChatAutomationWebhookSecrets(ctx context.Context) ([]database.ChatAutomationWebhookSecret, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetChatAutomationWebhookSecrets", ctx)
+	ret0, _ := ret[0].([]database.ChatAutomationWebhookSecret)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetChatAutomationWebhookSecrets indicates an expected call of GetChatAutomationWebhookSecrets.
+func (mr *MockStoreMockRecorder) GetChatAutomationWebhookSecrets(ctx any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetChatAutomationWebhookSecrets", reflect.TypeOf((*MockStore)(nil).GetChatAutomationWebhookSecrets), ctx)
+}
+
+// GetChatAutomationsByOrganizationID mocks base method.
+func (m *MockStore) GetChatAutomationsByOrganizationID(ctx context.Context, arg database.GetChatAutomationsByOrganizationIDParams) ([]database.ChatAutomation, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetChatAutomationsByOrganizationID", ctx, arg)
+	ret0, _ := ret[0].([]database.ChatAutomation)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetChatAutomationsByOrganizationID indicates an expected call of GetChatAutomationsByOrganizationID.
+func (mr *MockStoreMockRecorder) GetChatAutomationsByOrganizationID(ctx, arg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetChatAutomationsByOrganizationID", reflect.TypeOf((*MockStore)(nil).GetChatAutomationsByOrganizationID), ctx, arg)
 }
 
 // GetChatByID mocks base method.
@@ -3400,6 +3820,21 @@ func (mr *MockStoreMockRecorder) GetChatModelConfigs(ctx, organizationID any) *g
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetChatModelConfigs", reflect.TypeOf((*MockStore)(nil).GetChatModelConfigs), ctx, organizationID)
 }
 
+// GetChatModelConfigsByAIModelID mocks base method.
+func (m *MockStore) GetChatModelConfigsByAIModelID(ctx context.Context, aiModelID uuid.UUID) ([]database.ChatModelConfig, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetChatModelConfigsByAIModelID", ctx, aiModelID)
+	ret0, _ := ret[0].([]database.ChatModelConfig)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetChatModelConfigsByAIModelID indicates an expected call of GetChatModelConfigsByAIModelID.
+func (mr *MockStoreMockRecorder) GetChatModelConfigsByAIModelID(ctx, aiModelID any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetChatModelConfigsByAIModelID", reflect.TypeOf((*MockStore)(nil).GetChatModelConfigsByAIModelID), ctx, aiModelID)
+}
+
 // GetChatModelConfigsByOrganization mocks base method.
 func (m *MockStore) GetChatModelConfigsByOrganization(ctx context.Context, organizationID uuid.UUID) ([]database.ChatModelConfig, error) {
 	m.ctrl.T.Helper()
@@ -3608,6 +4043,36 @@ func (m *MockStore) GetChatProjectMemoryByName(ctx context.Context, arg database
 func (mr *MockStoreMockRecorder) GetChatProjectMemoryByName(ctx, arg any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetChatProjectMemoryByName", reflect.TypeOf((*MockStore)(nil).GetChatProjectMemoryByName), ctx, arg)
+}
+
+// GetChatProjectSummariesByUserID mocks base method.
+func (m *MockStore) GetChatProjectSummariesByUserID(ctx context.Context, userID uuid.UUID) ([]database.GetChatProjectSummariesByUserIDRow, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetChatProjectSummariesByUserID", ctx, userID)
+	ret0, _ := ret[0].([]database.GetChatProjectSummariesByUserIDRow)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetChatProjectSummariesByUserID indicates an expected call of GetChatProjectSummariesByUserID.
+func (mr *MockStoreMockRecorder) GetChatProjectSummariesByUserID(ctx, userID any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetChatProjectSummariesByUserID", reflect.TypeOf((*MockStore)(nil).GetChatProjectSummariesByUserID), ctx, userID)
+}
+
+// GetChatProjectTemplatesByProjectIDs mocks base method.
+func (m *MockStore) GetChatProjectTemplatesByProjectIDs(ctx context.Context, projectIds []uuid.UUID) ([]database.GetChatProjectTemplatesByProjectIDsRow, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetChatProjectTemplatesByProjectIDs", ctx, projectIds)
+	ret0, _ := ret[0].([]database.GetChatProjectTemplatesByProjectIDsRow)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetChatProjectTemplatesByProjectIDs indicates an expected call of GetChatProjectTemplatesByProjectIDs.
+func (mr *MockStoreMockRecorder) GetChatProjectTemplatesByProjectIDs(ctx, projectIds any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetChatProjectTemplatesByProjectIDs", reflect.TypeOf((*MockStore)(nil).GetChatProjectTemplatesByProjectIDs), ctx, projectIds)
 }
 
 // GetChatProjectsOwnedOrSharedWithUserID mocks base method.
@@ -3835,6 +4300,21 @@ func (mr *MockStoreMockRecorder) GetChatWorkerAcquisitionCandidates(ctx, arg any
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetChatWorkerAcquisitionCandidates", reflect.TypeOf((*MockStore)(nil).GetChatWorkerAcquisitionCandidates), ctx, arg)
 }
 
+// GetChatWorkerStartupState mocks base method.
+func (m *MockStore) GetChatWorkerStartupState(ctx context.Context) (database.GetChatWorkerStartupStateRow, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetChatWorkerStartupState", ctx)
+	ret0, _ := ret[0].(database.GetChatWorkerStartupStateRow)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetChatWorkerStartupState indicates an expected call of GetChatWorkerStartupState.
+func (mr *MockStoreMockRecorder) GetChatWorkerStartupState(ctx any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetChatWorkerStartupState", reflect.TypeOf((*MockStore)(nil).GetChatWorkerStartupState), ctx)
+}
+
 // GetChatWorkspaceTTL mocks base method.
 func (m *MockStore) GetChatWorkspaceTTL(ctx context.Context) (string, error) {
 	m.ctrl.T.Helper()
@@ -3893,21 +4373,6 @@ func (m *MockStore) GetChatsByIDs(ctx context.Context, ids []uuid.UUID) ([]datab
 func (mr *MockStoreMockRecorder) GetChatsByIDs(ctx, ids any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetChatsByIDs", reflect.TypeOf((*MockStore)(nil).GetChatsByIDs), ctx, ids)
-}
-
-// GetChatsByIDsForRunnerSync mocks base method.
-func (m *MockStore) GetChatsByIDsForRunnerSync(ctx context.Context, ids []uuid.UUID) ([]database.Chat, error) {
-	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "GetChatsByIDsForRunnerSync", ctx, ids)
-	ret0, _ := ret[0].([]database.Chat)
-	ret1, _ := ret[1].(error)
-	return ret0, ret1
-}
-
-// GetChatsByIDsForRunnerSync indicates an expected call of GetChatsByIDsForRunnerSync.
-func (mr *MockStoreMockRecorder) GetChatsByIDsForRunnerSync(ctx, ids any) *gomock.Call {
-	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetChatsByIDsForRunnerSync", reflect.TypeOf((*MockStore)(nil).GetChatsByIDsForRunnerSync), ctx, ids)
 }
 
 // GetChatsByWorkspaceIDs mocks base method.
@@ -4058,6 +4523,36 @@ func (m *MockStore) GetDERPMeshKey(ctx context.Context) (string, error) {
 func (mr *MockStoreMockRecorder) GetDERPMeshKey(ctx any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetDERPMeshKey", reflect.TypeOf((*MockStore)(nil).GetDERPMeshKey), ctx)
+}
+
+// GetDatabaseMigrationAttempts mocks base method.
+func (m *MockStore) GetDatabaseMigrationAttempts(ctx context.Context) ([]database.DatabaseMigrationAttempt, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetDatabaseMigrationAttempts", ctx)
+	ret0, _ := ret[0].([]database.DatabaseMigrationAttempt)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetDatabaseMigrationAttempts indicates an expected call of GetDatabaseMigrationAttempts.
+func (mr *MockStoreMockRecorder) GetDatabaseMigrationAttempts(ctx any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetDatabaseMigrationAttempts", reflect.TypeOf((*MockStore)(nil).GetDatabaseMigrationAttempts), ctx)
+}
+
+// GetDatabaseMigrationVersions mocks base method.
+func (m *MockStore) GetDatabaseMigrationVersions(ctx context.Context) ([]database.DatabaseMigrationVersion, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetDatabaseMigrationVersions", ctx)
+	ret0, _ := ret[0].([]database.DatabaseMigrationVersion)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetDatabaseMigrationVersions indicates an expected call of GetDatabaseMigrationVersions.
+func (mr *MockStoreMockRecorder) GetDatabaseMigrationVersions(ctx any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetDatabaseMigrationVersions", reflect.TypeOf((*MockStore)(nil).GetDatabaseMigrationVersions), ctx)
 }
 
 // GetDatabaseNow mocks base method.
@@ -4915,6 +5410,81 @@ func (mr *MockStoreMockRecorder) GetMCPServerConfigsByOrganization(ctx, organiza
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetMCPServerConfigsByOrganization", reflect.TypeOf((*MockStore)(nil).GetMCPServerConfigsByOrganization), ctx, organizationID)
 }
 
+// GetMCPServerProducerChatEventsAfter mocks base method.
+func (m *MockStore) GetMCPServerProducerChatEventsAfter(ctx context.Context, arg database.GetMCPServerProducerChatEventsAfterParams) ([]database.GetMCPServerProducerChatEventsAfterRow, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetMCPServerProducerChatEventsAfter", ctx, arg)
+	ret0, _ := ret[0].([]database.GetMCPServerProducerChatEventsAfterRow)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetMCPServerProducerChatEventsAfter indicates an expected call of GetMCPServerProducerChatEventsAfter.
+func (mr *MockStoreMockRecorder) GetMCPServerProducerChatEventsAfter(ctx, arg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetMCPServerProducerChatEventsAfter", reflect.TypeOf((*MockStore)(nil).GetMCPServerProducerChatEventsAfter), ctx, arg)
+}
+
+// GetMCPServerProducerEventsAfter mocks base method.
+func (m *MockStore) GetMCPServerProducerEventsAfter(ctx context.Context, arg database.GetMCPServerProducerEventsAfterParams) ([]database.MCPServerProducerEvent, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetMCPServerProducerEventsAfter", ctx, arg)
+	ret0, _ := ret[0].([]database.MCPServerProducerEvent)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetMCPServerProducerEventsAfter indicates an expected call of GetMCPServerProducerEventsAfter.
+func (mr *MockStoreMockRecorder) GetMCPServerProducerEventsAfter(ctx, arg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetMCPServerProducerEventsAfter", reflect.TypeOf((*MockStore)(nil).GetMCPServerProducerEventsAfter), ctx, arg)
+}
+
+// GetMCPServerProducerEventsHead mocks base method.
+func (m *MockStore) GetMCPServerProducerEventsHead(ctx context.Context) (database.GetMCPServerProducerEventsHeadRow, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetMCPServerProducerEventsHead", ctx)
+	ret0, _ := ret[0].(database.GetMCPServerProducerEventsHeadRow)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetMCPServerProducerEventsHead indicates an expected call of GetMCPServerProducerEventsHead.
+func (mr *MockStoreMockRecorder) GetMCPServerProducerEventsHead(ctx any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetMCPServerProducerEventsHead", reflect.TypeOf((*MockStore)(nil).GetMCPServerProducerEventsHead), ctx)
+}
+
+// GetMCPServerProducerEventsPendingAge mocks base method.
+func (m *MockStore) GetMCPServerProducerEventsPendingAge(ctx context.Context, eventType string) (float64, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetMCPServerProducerEventsPendingAge", ctx, eventType)
+	ret0, _ := ret[0].(float64)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetMCPServerProducerEventsPendingAge indicates an expected call of GetMCPServerProducerEventsPendingAge.
+func (mr *MockStoreMockRecorder) GetMCPServerProducerEventsPendingAge(ctx, eventType any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetMCPServerProducerEventsPendingAge", reflect.TypeOf((*MockStore)(nil).GetMCPServerProducerEventsPendingAge), ctx, eventType)
+}
+
+// GetMCPServerProducerWorkspaceEventsAfter mocks base method.
+func (m *MockStore) GetMCPServerProducerWorkspaceEventsAfter(ctx context.Context, arg database.GetMCPServerProducerWorkspaceEventsAfterParams) ([]database.GetMCPServerProducerWorkspaceEventsAfterRow, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetMCPServerProducerWorkspaceEventsAfter", ctx, arg)
+	ret0, _ := ret[0].([]database.GetMCPServerProducerWorkspaceEventsAfterRow)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetMCPServerProducerWorkspaceEventsAfter indicates an expected call of GetMCPServerProducerWorkspaceEventsAfter.
+func (mr *MockStoreMockRecorder) GetMCPServerProducerWorkspaceEventsAfter(ctx, arg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetMCPServerProducerWorkspaceEventsAfter", reflect.TypeOf((*MockStore)(nil).GetMCPServerProducerWorkspaceEventsAfter), ctx, arg)
+}
+
 // GetMCPServerUserToken mocks base method.
 func (m *MockStore) GetMCPServerUserToken(ctx context.Context, arg database.GetMCPServerUserTokenParams) (database.MCPServerUserToken, error) {
 	m.ctrl.T.Helper()
@@ -5275,21 +5845,6 @@ func (mr *MockStoreMockRecorder) GetOldUnlinkedChatFileIDs(ctx, arg any) *gomock
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetOldUnlinkedChatFileIDs", reflect.TypeOf((*MockStore)(nil).GetOldUnlinkedChatFileIDs), ctx, arg)
 }
 
-// GetOrganizationAIProviderModelConfig mocks base method.
-func (m *MockStore) GetOrganizationAIProviderModelConfig(ctx context.Context, arg database.GetOrganizationAIProviderModelConfigParams) (database.AIModelConfig, error) {
-	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "GetOrganizationAIProviderModelConfig", ctx, arg)
-	ret0, _ := ret[0].(database.AIModelConfig)
-	ret1, _ := ret[1].(error)
-	return ret0, ret1
-}
-
-// GetOrganizationAIProviderModelConfig indicates an expected call of GetOrganizationAIProviderModelConfig.
-func (mr *MockStoreMockRecorder) GetOrganizationAIProviderModelConfig(ctx, arg any) *gomock.Call {
-	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetOrganizationAIProviderModelConfig", reflect.TypeOf((*MockStore)(nil).GetOrganizationAIProviderModelConfig), ctx, arg)
-}
-
 // GetOrganizationAISpendPerDay mocks base method.
 func (m *MockStore) GetOrganizationAISpendPerDay(ctx context.Context, arg database.GetOrganizationAISpendPerDayParams) ([]database.GetOrganizationAISpendPerDayRow, error) {
 	m.ctrl.T.Helper()
@@ -5513,6 +6068,21 @@ func (m *MockStore) GetParameterSchemasByJobID(ctx context.Context, jobID uuid.U
 func (mr *MockStoreMockRecorder) GetParameterSchemasByJobID(ctx, jobID any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetParameterSchemasByJobID", reflect.TypeOf((*MockStore)(nil).GetParameterSchemasByJobID), ctx, jobID)
+}
+
+// GetPendingChatAutomationInboxRows mocks base method.
+func (m *MockStore) GetPendingChatAutomationInboxRows(ctx context.Context, arg database.GetPendingChatAutomationInboxRowsParams) ([]database.ChatAutomationEventInbox, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetPendingChatAutomationInboxRows", ctx, arg)
+	ret0, _ := ret[0].([]database.ChatAutomationEventInbox)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetPendingChatAutomationInboxRows indicates an expected call of GetPendingChatAutomationInboxRows.
+func (mr *MockStoreMockRecorder) GetPendingChatAutomationInboxRows(ctx, arg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetPendingChatAutomationInboxRows", reflect.TypeOf((*MockStore)(nil).GetPendingChatAutomationInboxRows), ctx, arg)
 }
 
 // GetPrebuildMetrics mocks base method.
@@ -5963,6 +6533,21 @@ func (m *MockStore) GetQuotaConsumedForUser(ctx context.Context, arg database.Ge
 func (mr *MockStoreMockRecorder) GetQuotaConsumedForUser(ctx, arg any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetQuotaConsumedForUser", reflect.TypeOf((*MockStore)(nil).GetQuotaConsumedForUser), ctx, arg)
+}
+
+// GetReadableChatsByIDs mocks base method.
+func (m *MockStore) GetReadableChatsByIDs(ctx context.Context, ids []uuid.UUID) ([]database.Chat, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetReadableChatsByIDs", ctx, ids)
+	ret0, _ := ret[0].([]database.Chat)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetReadableChatsByIDs indicates an expected call of GetReadableChatsByIDs.
+func (mr *MockStoreMockRecorder) GetReadableChatsByIDs(ctx, ids any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetReadableChatsByIDs", reflect.TypeOf((*MockStore)(nil).GetReadableChatsByIDs), ctx, ids)
 }
 
 // GetRegularWorkspaceCreateMetrics mocks base method.
@@ -6715,6 +7300,21 @@ func (mr *MockStoreMockRecorder) GetUserAISeatStates(ctx, userIds any) *gomock.C
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetUserAISeatStates", reflect.TypeOf((*MockStore)(nil).GetUserAISeatStates), ctx, userIds)
 }
 
+// GetUserAISpendByEffectiveGroupsSince mocks base method.
+func (m *MockStore) GetUserAISpendByEffectiveGroupsSince(ctx context.Context, arg database.GetUserAISpendByEffectiveGroupsSinceParams) ([]database.GetUserAISpendByEffectiveGroupsSinceRow, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetUserAISpendByEffectiveGroupsSince", ctx, arg)
+	ret0, _ := ret[0].([]database.GetUserAISpendByEffectiveGroupsSinceRow)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetUserAISpendByEffectiveGroupsSince indicates an expected call of GetUserAISpendByEffectiveGroupsSince.
+func (mr *MockStoreMockRecorder) GetUserAISpendByEffectiveGroupsSince(ctx, arg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetUserAISpendByEffectiveGroupsSince", reflect.TypeOf((*MockStore)(nil).GetUserAISpendByEffectiveGroupsSince), ctx, arg)
+}
+
 // GetUserAISpendSince mocks base method.
 func (m *MockStore) GetUserAISpendSince(ctx context.Context, arg database.GetUserAISpendSinceParams) (database.GetUserAISpendSinceRow, error) {
 	m.ctrl.T.Helper()
@@ -6743,6 +7343,21 @@ func (m *MockStore) GetUserActivityInsights(ctx context.Context, arg database.Ge
 func (mr *MockStoreMockRecorder) GetUserActivityInsights(ctx, arg any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetUserActivityInsights", reflect.TypeOf((*MockStore)(nil).GetUserActivityInsights), ctx, arg)
+}
+
+// GetUserAgentChatOverviewOpen mocks base method.
+func (m *MockStore) GetUserAgentChatOverviewOpen(ctx context.Context, userID uuid.UUID) (bool, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetUserAgentChatOverviewOpen", ctx, userID)
+	ret0, _ := ret[0].(bool)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetUserAgentChatOverviewOpen indicates an expected call of GetUserAgentChatOverviewOpen.
+func (mr *MockStoreMockRecorder) GetUserAgentChatOverviewOpen(ctx, userID any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetUserAgentChatOverviewOpen", reflect.TypeOf((*MockStore)(nil).GetUserAgentChatOverviewOpen), ctx, userID)
 }
 
 // GetUserAgentChatSendShortcut mocks base method.
@@ -6850,6 +7465,21 @@ func (mr *MockStoreMockRecorder) GetUserChatDebugLoggingEnabled(ctx, userID any)
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetUserChatDebugLoggingEnabled", reflect.TypeOf((*MockStore)(nil).GetUserChatDebugLoggingEnabled), ctx, userID)
 }
 
+// GetUserChatOverviewSectionOrder mocks base method.
+func (m *MockStore) GetUserChatOverviewSectionOrder(ctx context.Context, userID uuid.UUID) (string, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetUserChatOverviewSectionOrder", ctx, userID)
+	ret0, _ := ret[0].(string)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetUserChatOverviewSectionOrder indicates an expected call of GetUserChatOverviewSectionOrder.
+func (mr *MockStoreMockRecorder) GetUserChatOverviewSectionOrder(ctx, userID any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetUserChatOverviewSectionOrder", reflect.TypeOf((*MockStore)(nil).GetUserChatOverviewSectionOrder), ctx, userID)
+}
+
 // GetUserCodeDiffDisplayMode mocks base method.
 func (m *MockStore) GetUserCodeDiffDisplayMode(ctx context.Context, userID uuid.UUID) (string, error) {
 	m.ctrl.T.Helper()
@@ -6863,21 +7493,6 @@ func (m *MockStore) GetUserCodeDiffDisplayMode(ctx context.Context, userID uuid.
 func (mr *MockStoreMockRecorder) GetUserCodeDiffDisplayMode(ctx, userID any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetUserCodeDiffDisplayMode", reflect.TypeOf((*MockStore)(nil).GetUserCodeDiffDisplayMode), ctx, userID)
-}
-
-// GetUserCollapseAssistantSteps mocks base method.
-func (m *MockStore) GetUserCollapseAssistantSteps(ctx context.Context, userID uuid.UUID) (bool, error) {
-	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "GetUserCollapseAssistantSteps", ctx, userID)
-	ret0, _ := ret[0].(bool)
-	ret1, _ := ret[1].(error)
-	return ret0, ret1
-}
-
-// GetUserCollapseAssistantSteps indicates an expected call of GetUserCollapseAssistantSteps.
-func (mr *MockStoreMockRecorder) GetUserCollapseAssistantSteps(ctx, userID any) *gomock.Call {
-	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetUserCollapseAssistantSteps", reflect.TypeOf((*MockStore)(nil).GetUserCollapseAssistantSteps), ctx, userID)
 }
 
 // GetUserCount mocks base method.
@@ -6895,6 +7510,21 @@ func (mr *MockStoreMockRecorder) GetUserCount(ctx, includeSystem any) *gomock.Ca
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetUserCount", reflect.TypeOf((*MockStore)(nil).GetUserCount), ctx, includeSystem)
 }
 
+// GetUserDefaultWorkspaceSchedule mocks base method.
+func (m *MockStore) GetUserDefaultWorkspaceSchedule(ctx context.Context, userID uuid.UUID) (string, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetUserDefaultWorkspaceSchedule", ctx, userID)
+	ret0, _ := ret[0].(string)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetUserDefaultWorkspaceSchedule indicates an expected call of GetUserDefaultWorkspaceSchedule.
+func (mr *MockStoreMockRecorder) GetUserDefaultWorkspaceSchedule(ctx, userID any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetUserDefaultWorkspaceSchedule", reflect.TypeOf((*MockStore)(nil).GetUserDefaultWorkspaceSchedule), ctx, userID)
+}
+
 // GetUserEveryoneFallbackGroup mocks base method.
 func (m *MockStore) GetUserEveryoneFallbackGroup(ctx context.Context, arg database.GetUserEveryoneFallbackGroupParams) (uuid.UUID, error) {
 	m.ctrl.T.Helper()
@@ -6908,6 +7538,21 @@ func (m *MockStore) GetUserEveryoneFallbackGroup(ctx context.Context, arg databa
 func (mr *MockStoreMockRecorder) GetUserEveryoneFallbackGroup(ctx, arg any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetUserEveryoneFallbackGroup", reflect.TypeOf((*MockStore)(nil).GetUserEveryoneFallbackGroup), ctx, arg)
+}
+
+// GetUserFavoriteModelIDs mocks base method.
+func (m *MockStore) GetUserFavoriteModelIDs(ctx context.Context, userID uuid.UUID) (string, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetUserFavoriteModelIDs", ctx, userID)
+	ret0, _ := ret[0].(string)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetUserFavoriteModelIDs indicates an expected call of GetUserFavoriteModelIDs.
+func (mr *MockStoreMockRecorder) GetUserFavoriteModelIDs(ctx, userID any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetUserFavoriteModelIDs", reflect.TypeOf((*MockStore)(nil).GetUserFavoriteModelIDs), ctx, userID)
 }
 
 // GetUserForChatSyntheticAPIKeyByID mocks base method.
@@ -8155,6 +8800,36 @@ func (mr *MockStoreMockRecorder) GetWorkspacesForWorkspaceMetrics(ctx any) *gomo
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetWorkspacesForWorkspaceMetrics", reflect.TypeOf((*MockStore)(nil).GetWorkspacesForWorkspaceMetrics), ctx)
 }
 
+// HasChatAutomationMCPSubscriptions mocks base method.
+func (m *MockStore) HasChatAutomationMCPSubscriptions(ctx context.Context) (bool, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "HasChatAutomationMCPSubscriptions", ctx)
+	ret0, _ := ret[0].(bool)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// HasChatAutomationMCPSubscriptions indicates an expected call of HasChatAutomationMCPSubscriptions.
+func (mr *MockStoreMockRecorder) HasChatAutomationMCPSubscriptions(ctx any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "HasChatAutomationMCPSubscriptions", reflect.TypeOf((*MockStore)(nil).HasChatAutomationMCPSubscriptions), ctx)
+}
+
+// HasProvisionerDaemonMakingProgress mocks base method.
+func (m *MockStore) HasProvisionerDaemonMakingProgress(ctx context.Context, arg database.HasProvisionerDaemonMakingProgressParams) (bool, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "HasProvisionerDaemonMakingProgress", ctx, arg)
+	ret0, _ := ret[0].(bool)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// HasProvisionerDaemonMakingProgress indicates an expected call of HasProvisionerDaemonMakingProgress.
+func (mr *MockStoreMockRecorder) HasProvisionerDaemonMakingProgress(ctx, arg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "HasProvisionerDaemonMakingProgress", reflect.TypeOf((*MockStore)(nil).HasProvisionerDaemonMakingProgress), ctx, arg)
+}
+
 // HasTemplateVersionsUsingCachedModuleFileInOrg mocks base method.
 func (m *MockStore) HasTemplateVersionsUsingCachedModuleFileInOrg(ctx context.Context, arg database.HasTemplateVersionsUsingCachedModuleFileInOrgParams) (bool, error) {
 	m.ctrl.T.Helper()
@@ -8319,6 +8994,36 @@ func (mr *MockStoreMockRecorder) InsertAIGatewayKey(ctx, arg any) *gomock.Call {
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "InsertAIGatewayKey", reflect.TypeOf((*MockStore)(nil).InsertAIGatewayKey), ctx, arg)
 }
 
+// InsertAIModel mocks base method.
+func (m *MockStore) InsertAIModel(ctx context.Context, arg database.InsertAIModelParams) (database.AIModel, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "InsertAIModel", ctx, arg)
+	ret0, _ := ret[0].(database.AIModel)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// InsertAIModel indicates an expected call of InsertAIModel.
+func (mr *MockStoreMockRecorder) InsertAIModel(ctx, arg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "InsertAIModel", reflect.TypeOf((*MockStore)(nil).InsertAIModel), ctx, arg)
+}
+
+// InsertAIModelOrgPrice mocks base method.
+func (m *MockStore) InsertAIModelOrgPrice(ctx context.Context, arg database.InsertAIModelOrgPriceParams) (database.AIModelOrgPrice, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "InsertAIModelOrgPrice", ctx, arg)
+	ret0, _ := ret[0].(database.AIModelOrgPrice)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// InsertAIModelOrgPrice indicates an expected call of InsertAIModelOrgPrice.
+func (mr *MockStoreMockRecorder) InsertAIModelOrgPrice(ctx, arg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "InsertAIModelOrgPrice", reflect.TypeOf((*MockStore)(nil).InsertAIModelOrgPrice), ctx, arg)
+}
+
 // InsertAIProvider mocks base method.
 func (m *MockStore) InsertAIProvider(ctx context.Context, arg database.InsertAIProviderParams) (database.AIProvider, error) {
 	m.ctrl.T.Helper()
@@ -8362,6 +9067,21 @@ func (m *MockStore) InsertAPIKey(ctx context.Context, arg database.InsertAPIKeyP
 func (mr *MockStoreMockRecorder) InsertAPIKey(ctx, arg any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "InsertAPIKey", reflect.TypeOf((*MockStore)(nil).InsertAPIKey), ctx, arg)
+}
+
+// InsertActiveAIModelOrgPrice mocks base method.
+func (m *MockStore) InsertActiveAIModelOrgPrice(ctx context.Context, arg database.InsertActiveAIModelOrgPriceParams) (database.AIModelOrgPrice, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "InsertActiveAIModelOrgPrice", ctx, arg)
+	ret0, _ := ret[0].(database.AIModelOrgPrice)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// InsertActiveAIModelOrgPrice indicates an expected call of InsertActiveAIModelOrgPrice.
+func (mr *MockStoreMockRecorder) InsertActiveAIModelOrgPrice(ctx, arg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "InsertActiveAIModelOrgPrice", reflect.TypeOf((*MockStore)(nil).InsertActiveAIModelOrgPrice), ctx, arg)
 }
 
 // InsertAgentContextResourcesIntoChat mocks base method.
@@ -8451,6 +9171,79 @@ func (m *MockStore) InsertChat(ctx context.Context, arg database.InsertChatParam
 func (mr *MockStoreMockRecorder) InsertChat(ctx, arg any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "InsertChat", reflect.TypeOf((*MockStore)(nil).InsertChat), ctx, arg)
+}
+
+// InsertChatAutomation mocks base method.
+func (m *MockStore) InsertChatAutomation(ctx context.Context, arg database.InsertChatAutomationParams) (database.ChatAutomation, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "InsertChatAutomation", ctx, arg)
+	ret0, _ := ret[0].(database.ChatAutomation)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// InsertChatAutomation indicates an expected call of InsertChatAutomation.
+func (mr *MockStoreMockRecorder) InsertChatAutomation(ctx, arg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "InsertChatAutomation", reflect.TypeOf((*MockStore)(nil).InsertChatAutomation), ctx, arg)
+}
+
+// InsertChatAutomationInboxEvents mocks base method.
+func (m *MockStore) InsertChatAutomationInboxEvents(ctx context.Context, arg database.InsertChatAutomationInboxEventsParams) (int64, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "InsertChatAutomationInboxEvents", ctx, arg)
+	ret0, _ := ret[0].(int64)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// InsertChatAutomationInboxEvents indicates an expected call of InsertChatAutomationInboxEvents.
+func (mr *MockStoreMockRecorder) InsertChatAutomationInboxEvents(ctx, arg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "InsertChatAutomationInboxEvents", reflect.TypeOf((*MockStore)(nil).InsertChatAutomationInboxEvents), ctx, arg)
+}
+
+// InsertChatAutomationInboxNotice mocks base method.
+func (m *MockStore) InsertChatAutomationInboxNotice(ctx context.Context, arg database.InsertChatAutomationInboxNoticeParams) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "InsertChatAutomationInboxNotice", ctx, arg)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// InsertChatAutomationInboxNotice indicates an expected call of InsertChatAutomationInboxNotice.
+func (mr *MockStoreMockRecorder) InsertChatAutomationInboxNotice(ctx, arg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "InsertChatAutomationInboxNotice", reflect.TypeOf((*MockStore)(nil).InsertChatAutomationInboxNotice), ctx, arg)
+}
+
+// InsertChatAutomationMCPSubscription mocks base method.
+func (m *MockStore) InsertChatAutomationMCPSubscription(ctx context.Context, arg database.InsertChatAutomationMCPSubscriptionParams) (database.ChatAutomationMCPSubscription, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "InsertChatAutomationMCPSubscription", ctx, arg)
+	ret0, _ := ret[0].(database.ChatAutomationMCPSubscription)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// InsertChatAutomationMCPSubscription indicates an expected call of InsertChatAutomationMCPSubscription.
+func (mr *MockStoreMockRecorder) InsertChatAutomationMCPSubscription(ctx, arg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "InsertChatAutomationMCPSubscription", reflect.TypeOf((*MockStore)(nil).InsertChatAutomationMCPSubscription), ctx, arg)
+}
+
+// InsertChatAutomationWebhookSecret mocks base method.
+func (m *MockStore) InsertChatAutomationWebhookSecret(ctx context.Context, arg database.InsertChatAutomationWebhookSecretParams) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "InsertChatAutomationWebhookSecret", ctx, arg)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// InsertChatAutomationWebhookSecret indicates an expected call of InsertChatAutomationWebhookSecret.
+func (mr *MockStoreMockRecorder) InsertChatAutomationWebhookSecret(ctx, arg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "InsertChatAutomationWebhookSecret", reflect.TypeOf((*MockStore)(nil).InsertChatAutomationWebhookSecret), ctx, arg)
 }
 
 // InsertChatDebugRun mocks base method.
@@ -8556,6 +9349,21 @@ func (m *MockStore) InsertChatProjectMemory(ctx context.Context, arg database.In
 func (mr *MockStoreMockRecorder) InsertChatProjectMemory(ctx, arg any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "InsertChatProjectMemory", reflect.TypeOf((*MockStore)(nil).InsertChatProjectMemory), ctx, arg)
+}
+
+// InsertChatProjectTemplates mocks base method.
+func (m *MockStore) InsertChatProjectTemplates(ctx context.Context, arg database.InsertChatProjectTemplatesParams) ([]database.ChatProjectTemplate, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "InsertChatProjectTemplates", ctx, arg)
+	ret0, _ := ret[0].([]database.ChatProjectTemplate)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// InsertChatProjectTemplates indicates an expected call of InsertChatProjectTemplates.
+func (mr *MockStoreMockRecorder) InsertChatProjectTemplates(ctx, arg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "InsertChatProjectTemplates", reflect.TypeOf((*MockStore)(nil).InsertChatProjectTemplates), ctx, arg)
 }
 
 // InsertChatQueuedMessageWithCreator mocks base method.
@@ -8762,6 +9570,20 @@ func (m *MockStore) InsertMCPServerConfig(ctx context.Context, arg database.Inse
 func (mr *MockStoreMockRecorder) InsertMCPServerConfig(ctx, arg any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "InsertMCPServerConfig", reflect.TypeOf((*MockStore)(nil).InsertMCPServerConfig), ctx, arg)
+}
+
+// InsertMCPServerProducerEvent mocks base method.
+func (m *MockStore) InsertMCPServerProducerEvent(ctx context.Context, arg database.InsertMCPServerProducerEventParams) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "InsertMCPServerProducerEvent", ctx, arg)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// InsertMCPServerProducerEvent indicates an expected call of InsertMCPServerProducerEvent.
+func (mr *MockStoreMockRecorder) InsertMCPServerProducerEvent(ctx, arg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "InsertMCPServerProducerEvent", reflect.TypeOf((*MockStore)(nil).InsertMCPServerProducerEvent), ctx, arg)
 }
 
 // InsertMemoryResourceMonitor mocks base method.
@@ -9817,6 +10639,21 @@ func (mr *MockStoreMockRecorder) ListAuthorizedAIBridgeModels(ctx, arg, prepared
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListAuthorizedAIBridgeModels", reflect.TypeOf((*MockStore)(nil).ListAuthorizedAIBridgeModels), ctx, arg, prepared)
 }
 
+// ListAuthorizedAIBridgeSessionNetworkCalls mocks base method.
+func (m *MockStore) ListAuthorizedAIBridgeSessionNetworkCalls(ctx context.Context, arg database.ListAIBridgeSessionNetworkCallsParams, prepared rbac.PreparedAuthorized) ([]database.BoundaryLog, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ListAuthorizedAIBridgeSessionNetworkCalls", ctx, arg, prepared)
+	ret0, _ := ret[0].([]database.BoundaryLog)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ListAuthorizedAIBridgeSessionNetworkCalls indicates an expected call of ListAuthorizedAIBridgeSessionNetworkCalls.
+func (mr *MockStoreMockRecorder) ListAuthorizedAIBridgeSessionNetworkCalls(ctx, arg, prepared any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListAuthorizedAIBridgeSessionNetworkCalls", reflect.TypeOf((*MockStore)(nil).ListAuthorizedAIBridgeSessionNetworkCalls), ctx, arg, prepared)
+}
+
 // ListAuthorizedAIBridgeSessionThreads mocks base method.
 func (m *MockStore) ListAuthorizedAIBridgeSessionThreads(ctx context.Context, arg database.ListAIBridgeSessionThreadsParams, prepared rbac.PreparedAuthorized) ([]database.ListAIBridgeSessionThreadsRow, error) {
 	m.ctrl.T.Helper()
@@ -10132,6 +10969,20 @@ func (mr *MockStoreMockRecorder) LockProvisionerKeyByIDForShare(ctx, id any) *go
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "LockProvisionerKeyByIDForShare", reflect.TypeOf((*MockStore)(nil).LockProvisionerKeyByIDForShare), ctx, id)
 }
 
+// LockWorkspaceQuotaFence mocks base method.
+func (m *MockStore) LockWorkspaceQuotaFence(ctx context.Context, arg database.LockWorkspaceQuotaFenceParams) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "LockWorkspaceQuotaFence", ctx, arg)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// LockWorkspaceQuotaFence indicates an expected call of LockWorkspaceQuotaFence.
+func (mr *MockStoreMockRecorder) LockWorkspaceQuotaFence(ctx, arg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "LockWorkspaceQuotaFence", reflect.TypeOf((*MockStore)(nil).LockWorkspaceQuotaFence), ctx, arg)
+}
+
 // MarkAllInboxNotificationsAsRead mocks base method.
 func (m *MockStore) MarkAllInboxNotificationsAsRead(ctx context.Context, arg database.MarkAllInboxNotificationsAsReadParams) error {
 	m.ctrl.T.Helper()
@@ -10144,6 +10995,21 @@ func (m *MockStore) MarkAllInboxNotificationsAsRead(ctx context.Context, arg dat
 func (mr *MockStoreMockRecorder) MarkAllInboxNotificationsAsRead(ctx, arg any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "MarkAllInboxNotificationsAsRead", reflect.TypeOf((*MockStore)(nil).MarkAllInboxNotificationsAsRead), ctx, arg)
+}
+
+// MarkChatAutomationInboxDelivered mocks base method.
+func (m *MockStore) MarkChatAutomationInboxDelivered(ctx context.Context, arg database.MarkChatAutomationInboxDeliveredParams) (int64, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "MarkChatAutomationInboxDelivered", ctx, arg)
+	ret0, _ := ret[0].(int64)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// MarkChatAutomationInboxDelivered indicates an expected call of MarkChatAutomationInboxDelivered.
+func (mr *MockStoreMockRecorder) MarkChatAutomationInboxDelivered(ctx, arg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "MarkChatAutomationInboxDelivered", reflect.TypeOf((*MockStore)(nil).MarkChatAutomationInboxDelivered), ctx, arg)
 }
 
 // MarkChatsContextDirtyByAgent mocks base method.
@@ -10265,6 +11131,20 @@ func (mr *MockStoreMockRecorder) PinChatByID(ctx, id any) *gomock.Call {
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "PinChatByID", reflect.TypeOf((*MockStore)(nil).PinChatByID), ctx, id)
 }
 
+// PinChatProject mocks base method.
+func (m *MockStore) PinChatProject(ctx context.Context, arg database.PinChatProjectParams) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "PinChatProject", ctx, arg)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// PinChatProject indicates an expected call of PinChatProject.
+func (mr *MockStoreMockRecorder) PinChatProject(ctx, arg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "PinChatProject", reflect.TypeOf((*MockStore)(nil).PinChatProject), ctx, arg)
+}
+
 // Ping mocks base method.
 func (m *MockStore) Ping(ctx context.Context) (time.Duration, error) {
 	m.ctrl.T.Helper()
@@ -10338,6 +11218,20 @@ func (mr *MockStoreMockRecorder) ReleaseExternalAuthLinkRefreshLease(ctx, arg an
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ReleaseExternalAuthLinkRefreshLease", reflect.TypeOf((*MockStore)(nil).ReleaseExternalAuthLinkRefreshLease), ctx, arg)
 }
 
+// ReleaseMCPServerUserTokenRefresh mocks base method.
+func (m *MockStore) ReleaseMCPServerUserTokenRefresh(ctx context.Context, arg database.ReleaseMCPServerUserTokenRefreshParams) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ReleaseMCPServerUserTokenRefresh", ctx, arg)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// ReleaseMCPServerUserTokenRefresh indicates an expected call of ReleaseMCPServerUserTokenRefresh.
+func (mr *MockStoreMockRecorder) ReleaseMCPServerUserTokenRefresh(ctx, arg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ReleaseMCPServerUserTokenRefresh", reflect.TypeOf((*MockStore)(nil).ReleaseMCPServerUserTokenRefresh), ctx, arg)
+}
+
 // RemoveUserFromGroups mocks base method.
 func (m *MockStore) RemoveUserFromGroups(ctx context.Context, arg database.RemoveUserFromGroupsParams) ([]uuid.UUID, error) {
 	m.ctrl.T.Helper()
@@ -10366,6 +11260,49 @@ func (m *MockStore) RenewChatHeartbeats(ctx context.Context, arg database.RenewC
 func (mr *MockStoreMockRecorder) RenewChatHeartbeats(ctx, arg any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "RenewChatHeartbeats", reflect.TypeOf((*MockStore)(nil).RenewChatHeartbeats), ctx, arg)
+}
+
+// ReorderChatProjectPins mocks base method.
+func (m *MockStore) ReorderChatProjectPins(ctx context.Context, arg database.ReorderChatProjectPinsParams) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ReorderChatProjectPins", ctx, arg)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// ReorderChatProjectPins indicates an expected call of ReorderChatProjectPins.
+func (mr *MockStoreMockRecorder) ReorderChatProjectPins(ctx, arg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ReorderChatProjectPins", reflect.TypeOf((*MockStore)(nil).ReorderChatProjectPins), ctx, arg)
+}
+
+// ResetChatAutomationMCPSubscriptions mocks base method.
+func (m *MockStore) ResetChatAutomationMCPSubscriptions(ctx context.Context, mcpServerConfigID uuid.UUID) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ResetChatAutomationMCPSubscriptions", ctx, mcpServerConfigID)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// ResetChatAutomationMCPSubscriptions indicates an expected call of ResetChatAutomationMCPSubscriptions.
+func (mr *MockStoreMockRecorder) ResetChatAutomationMCPSubscriptions(ctx, mcpServerConfigID any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ResetChatAutomationMCPSubscriptions", reflect.TypeOf((*MockStore)(nil).ResetChatAutomationMCPSubscriptions), ctx, mcpServerConfigID)
+}
+
+// RetireAIModel mocks base method.
+func (m *MockStore) RetireAIModel(ctx context.Context, id uuid.UUID) (database.AIModel, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "RetireAIModel", ctx, id)
+	ret0, _ := ret[0].(database.AIModel)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// RetireAIModel indicates an expected call of RetireAIModel.
+func (mr *MockStoreMockRecorder) RetireAIModel(ctx, id any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "RetireAIModel", reflect.TypeOf((*MockStore)(nil).RetireAIModel), ctx, id)
 }
 
 // RevokeDBCryptKey mocks base method.
@@ -10397,6 +11334,34 @@ func (mr *MockStoreMockRecorder) SelectUsageEventsForPublishing(ctx, now any) *g
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SelectUsageEventsForPublishing", reflect.TypeOf((*MockStore)(nil).SelectUsageEventsForPublishing), ctx, now)
 }
 
+// SetChatAutomationMCPDrainAfter mocks base method.
+func (m *MockStore) SetChatAutomationMCPDrainAfter(ctx context.Context, arg database.SetChatAutomationMCPDrainAfterParams) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "SetChatAutomationMCPDrainAfter", ctx, arg)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// SetChatAutomationMCPDrainAfter indicates an expected call of SetChatAutomationMCPDrainAfter.
+func (mr *MockStoreMockRecorder) SetChatAutomationMCPDrainAfter(ctx, arg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SetChatAutomationMCPDrainAfter", reflect.TypeOf((*MockStore)(nil).SetChatAutomationMCPDrainAfter), ctx, arg)
+}
+
+// SetChatAutomationWebhookRenewAt mocks base method.
+func (m *MockStore) SetChatAutomationWebhookRenewAt(ctx context.Context, arg database.SetChatAutomationWebhookRenewAtParams) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "SetChatAutomationWebhookRenewAt", ctx, arg)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// SetChatAutomationWebhookRenewAt indicates an expected call of SetChatAutomationWebhookRenewAt.
+func (mr *MockStoreMockRecorder) SetChatAutomationWebhookRenewAt(ctx, arg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SetChatAutomationWebhookRenewAt", reflect.TypeOf((*MockStore)(nil).SetChatAutomationWebhookRenewAt), ctx, arg)
+}
+
 // SetChatContextSnapshot mocks base method.
 func (m *MockStore) SetChatContextSnapshot(ctx context.Context, arg database.SetChatContextSnapshotParams) error {
 	m.ctrl.T.Helper()
@@ -10409,6 +11374,35 @@ func (m *MockStore) SetChatContextSnapshot(ctx context.Context, arg database.Set
 func (mr *MockStoreMockRecorder) SetChatContextSnapshot(ctx, arg any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SetChatContextSnapshot", reflect.TypeOf((*MockStore)(nil).SetChatContextSnapshot), ctx, arg)
+}
+
+// SetQuotaCommitTimeouts mocks base method.
+func (m *MockStore) SetQuotaCommitTimeouts(ctx context.Context, arg database.SetQuotaCommitTimeoutsParams) (database.SetQuotaCommitTimeoutsRow, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "SetQuotaCommitTimeouts", ctx, arg)
+	ret0, _ := ret[0].(database.SetQuotaCommitTimeoutsRow)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// SetQuotaCommitTimeouts indicates an expected call of SetQuotaCommitTimeouts.
+func (mr *MockStoreMockRecorder) SetQuotaCommitTimeouts(ctx, arg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SetQuotaCommitTimeouts", reflect.TypeOf((*MockStore)(nil).SetQuotaCommitTimeouts), ctx, arg)
+}
+
+// SetTransactionIdleTimeout mocks base method.
+func (m *MockStore) SetTransactionIdleTimeout(ctx context.Context, idleTimeoutMs int64) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "SetTransactionIdleTimeout", ctx, idleTimeoutMs)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// SetTransactionIdleTimeout indicates an expected call of SetTransactionIdleTimeout.
+func (mr *MockStoreMockRecorder) SetTransactionIdleTimeout(ctx, idleTimeoutMs any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SetTransactionIdleTimeout", reflect.TypeOf((*MockStore)(nil).SetTransactionIdleTimeout), ctx, idleTimeoutMs)
 }
 
 // SetTransactionLockTimeout mocks base method.
@@ -10495,6 +11489,21 @@ func (m *MockStore) SyncAgentChatsContextLiveResources(ctx context.Context, agen
 func (mr *MockStoreMockRecorder) SyncAgentChatsContextLiveResources(ctx, agentID any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SyncAgentChatsContextLiveResources", reflect.TypeOf((*MockStore)(nil).SyncAgentChatsContextLiveResources), ctx, agentID)
+}
+
+// TerminateChatAutomationMCPSubscription mocks base method.
+func (m *MockStore) TerminateChatAutomationMCPSubscription(ctx context.Context, arg database.TerminateChatAutomationMCPSubscriptionParams) (int64, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "TerminateChatAutomationMCPSubscription", ctx, arg)
+	ret0, _ := ret[0].(int64)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// TerminateChatAutomationMCPSubscription indicates an expected call of TerminateChatAutomationMCPSubscription.
+func (mr *MockStoreMockRecorder) TerminateChatAutomationMCPSubscription(ctx, arg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "TerminateChatAutomationMCPSubscription", reflect.TypeOf((*MockStore)(nil).TerminateChatAutomationMCPSubscription), ctx, arg)
 }
 
 // TryAcquireLock mocks base method.
@@ -10584,6 +11593,20 @@ func (mr *MockStoreMockRecorder) UnpinChatByID(ctx, id any) *gomock.Call {
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UnpinChatByID", reflect.TypeOf((*MockStore)(nil).UnpinChatByID), ctx, id)
 }
 
+// UnpinChatProject mocks base method.
+func (m *MockStore) UnpinChatProject(ctx context.Context, arg database.UnpinChatProjectParams) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "UnpinChatProject", ctx, arg)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// UnpinChatProject indicates an expected call of UnpinChatProject.
+func (mr *MockStoreMockRecorder) UnpinChatProject(ctx, arg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UnpinChatProject", reflect.TypeOf((*MockStore)(nil).UnpinChatProject), ctx, arg)
+}
+
 // UnsetDefaultChatModelConfigs mocks base method.
 func (m *MockStore) UnsetDefaultChatModelConfigs(ctx context.Context, organizationID uuid.UUID) error {
 	m.ctrl.T.Helper()
@@ -10669,6 +11692,81 @@ func (m *MockStore) UpdateChatACLByID(ctx context.Context, arg database.UpdateCh
 func (mr *MockStoreMockRecorder) UpdateChatACLByID(ctx, arg any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpdateChatACLByID", reflect.TypeOf((*MockStore)(nil).UpdateChatACLByID), ctx, arg)
+}
+
+// UpdateChatAutomationEnabled mocks base method.
+func (m *MockStore) UpdateChatAutomationEnabled(ctx context.Context, arg database.UpdateChatAutomationEnabledParams) (database.ChatAutomation, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "UpdateChatAutomationEnabled", ctx, arg)
+	ret0, _ := ret[0].(database.ChatAutomation)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// UpdateChatAutomationEnabled indicates an expected call of UpdateChatAutomationEnabled.
+func (mr *MockStoreMockRecorder) UpdateChatAutomationEnabled(ctx, arg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpdateChatAutomationEnabled", reflect.TypeOf((*MockStore)(nil).UpdateChatAutomationEnabled), ctx, arg)
+}
+
+// UpdateChatAutomationLastRun mocks base method.
+func (m *MockStore) UpdateChatAutomationLastRun(ctx context.Context, arg database.UpdateChatAutomationLastRunParams) (int64, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "UpdateChatAutomationLastRun", ctx, arg)
+	ret0, _ := ret[0].(int64)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// UpdateChatAutomationLastRun indicates an expected call of UpdateChatAutomationLastRun.
+func (mr *MockStoreMockRecorder) UpdateChatAutomationLastRun(ctx, arg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpdateChatAutomationLastRun", reflect.TypeOf((*MockStore)(nil).UpdateChatAutomationLastRun), ctx, arg)
+}
+
+// UpdateChatAutomationMCPCursor mocks base method.
+func (m *MockStore) UpdateChatAutomationMCPCursor(ctx context.Context, arg database.UpdateChatAutomationMCPCursorParams) (int64, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "UpdateChatAutomationMCPCursor", ctx, arg)
+	ret0, _ := ret[0].(int64)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// UpdateChatAutomationMCPCursor indicates an expected call of UpdateChatAutomationMCPCursor.
+func (mr *MockStoreMockRecorder) UpdateChatAutomationMCPCursor(ctx, arg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpdateChatAutomationMCPCursor", reflect.TypeOf((*MockStore)(nil).UpdateChatAutomationMCPCursor), ctx, arg)
+}
+
+// UpdateChatAutomationSettings mocks base method.
+func (m *MockStore) UpdateChatAutomationSettings(ctx context.Context, arg database.UpdateChatAutomationSettingsParams) (database.ChatAutomation, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "UpdateChatAutomationSettings", ctx, arg)
+	ret0, _ := ret[0].(database.ChatAutomation)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// UpdateChatAutomationSettings indicates an expected call of UpdateChatAutomationSettings.
+func (mr *MockStoreMockRecorder) UpdateChatAutomationSettings(ctx, arg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpdateChatAutomationSettings", reflect.TypeOf((*MockStore)(nil).UpdateChatAutomationSettings), ctx, arg)
+}
+
+// UpdateChatAutomationWebhookGrant mocks base method.
+func (m *MockStore) UpdateChatAutomationWebhookGrant(ctx context.Context, arg database.UpdateChatAutomationWebhookGrantParams) (int64, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "UpdateChatAutomationWebhookGrant", ctx, arg)
+	ret0, _ := ret[0].(int64)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// UpdateChatAutomationWebhookGrant indicates an expected call of UpdateChatAutomationWebhookGrant.
+func (mr *MockStoreMockRecorder) UpdateChatAutomationWebhookGrant(ctx, arg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpdateChatAutomationWebhookGrant", reflect.TypeOf((*MockStore)(nil).UpdateChatAutomationWebhookGrant), ctx, arg)
 }
 
 // UpdateChatBuildAgentBinding mocks base method.
@@ -11101,6 +12199,20 @@ func (mr *MockStoreMockRecorder) UpdateEncryptedAIProviderSettings(ctx, arg any)
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpdateEncryptedAIProviderSettings", reflect.TypeOf((*MockStore)(nil).UpdateEncryptedAIProviderSettings), ctx, arg)
 }
 
+// UpdateEncryptedChatAutomationWebhookSecret mocks base method.
+func (m *MockStore) UpdateEncryptedChatAutomationWebhookSecret(ctx context.Context, arg database.UpdateEncryptedChatAutomationWebhookSecretParams) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "UpdateEncryptedChatAutomationWebhookSecret", ctx, arg)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// UpdateEncryptedChatAutomationWebhookSecret indicates an expected call of UpdateEncryptedChatAutomationWebhookSecret.
+func (mr *MockStoreMockRecorder) UpdateEncryptedChatAutomationWebhookSecret(ctx, arg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpdateEncryptedChatAutomationWebhookSecret", reflect.TypeOf((*MockStore)(nil).UpdateEncryptedChatAutomationWebhookSecret), ctx, arg)
+}
+
 // UpdateEncryptedChatMCPServerHeaders mocks base method.
 func (m *MockStore) UpdateEncryptedChatMCPServerHeaders(ctx context.Context, arg database.UpdateEncryptedChatMCPServerHeadersParams) error {
 	m.ctrl.T.Helper()
@@ -11217,6 +12329,20 @@ func (m *MockStore) UpdateInboxNotificationReadStatus(ctx context.Context, arg d
 func (mr *MockStoreMockRecorder) UpdateInboxNotificationReadStatus(ctx, arg any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpdateInboxNotificationReadStatus", reflect.TypeOf((*MockStore)(nil).UpdateInboxNotificationReadStatus), ctx, arg)
+}
+
+// UpdateInterruptedDatabaseMigrationAttempts mocks base method.
+func (m *MockStore) UpdateInterruptedDatabaseMigrationAttempts(ctx context.Context) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "UpdateInterruptedDatabaseMigrationAttempts", ctx)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// UpdateInterruptedDatabaseMigrationAttempts indicates an expected call of UpdateInterruptedDatabaseMigrationAttempts.
+func (mr *MockStoreMockRecorder) UpdateInterruptedDatabaseMigrationAttempts(ctx any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpdateInterruptedDatabaseMigrationAttempts", reflect.TypeOf((*MockStore)(nil).UpdateInterruptedDatabaseMigrationAttempts), ctx)
 }
 
 // UpdateMCPServerConfig mocks base method.
@@ -11810,6 +12936,21 @@ func (mr *MockStoreMockRecorder) UpdateUserAIProviderKey(ctx, arg any) *gomock.C
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpdateUserAIProviderKey", reflect.TypeOf((*MockStore)(nil).UpdateUserAIProviderKey), ctx, arg)
 }
 
+// UpdateUserAgentChatOverviewOpen mocks base method.
+func (m *MockStore) UpdateUserAgentChatOverviewOpen(ctx context.Context, arg database.UpdateUserAgentChatOverviewOpenParams) (bool, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "UpdateUserAgentChatOverviewOpen", ctx, arg)
+	ret0, _ := ret[0].(bool)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// UpdateUserAgentChatOverviewOpen indicates an expected call of UpdateUserAgentChatOverviewOpen.
+func (mr *MockStoreMockRecorder) UpdateUserAgentChatOverviewOpen(ctx, arg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpdateUserAgentChatOverviewOpen", reflect.TypeOf((*MockStore)(nil).UpdateUserAgentChatOverviewOpen), ctx, arg)
+}
+
 // UpdateUserAgentChatSendShortcut mocks base method.
 func (m *MockStore) UpdateUserAgentChatSendShortcut(ctx context.Context, arg database.UpdateUserAgentChatSendShortcutParams) (string, error) {
 	m.ctrl.T.Helper()
@@ -11855,6 +12996,21 @@ func (mr *MockStoreMockRecorder) UpdateUserChatCustomPrompt(ctx, arg any) *gomoc
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpdateUserChatCustomPrompt", reflect.TypeOf((*MockStore)(nil).UpdateUserChatCustomPrompt), ctx, arg)
 }
 
+// UpdateUserChatOverviewSectionOrder mocks base method.
+func (m *MockStore) UpdateUserChatOverviewSectionOrder(ctx context.Context, arg database.UpdateUserChatOverviewSectionOrderParams) (string, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "UpdateUserChatOverviewSectionOrder", ctx, arg)
+	ret0, _ := ret[0].(string)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// UpdateUserChatOverviewSectionOrder indicates an expected call of UpdateUserChatOverviewSectionOrder.
+func (mr *MockStoreMockRecorder) UpdateUserChatOverviewSectionOrder(ctx, arg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpdateUserChatOverviewSectionOrder", reflect.TypeOf((*MockStore)(nil).UpdateUserChatOverviewSectionOrder), ctx, arg)
+}
+
 // UpdateUserCodeDiffDisplayMode mocks base method.
 func (m *MockStore) UpdateUserCodeDiffDisplayMode(ctx context.Context, arg database.UpdateUserCodeDiffDisplayModeParams) (string, error) {
 	m.ctrl.T.Helper()
@@ -11870,19 +13026,19 @@ func (mr *MockStoreMockRecorder) UpdateUserCodeDiffDisplayMode(ctx, arg any) *go
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpdateUserCodeDiffDisplayMode", reflect.TypeOf((*MockStore)(nil).UpdateUserCodeDiffDisplayMode), ctx, arg)
 }
 
-// UpdateUserCollapseAssistantSteps mocks base method.
-func (m *MockStore) UpdateUserCollapseAssistantSteps(ctx context.Context, arg database.UpdateUserCollapseAssistantStepsParams) (bool, error) {
+// UpdateUserDefaultWorkspaceSchedule mocks base method.
+func (m *MockStore) UpdateUserDefaultWorkspaceSchedule(ctx context.Context, arg database.UpdateUserDefaultWorkspaceScheduleParams) (database.UserConfig, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "UpdateUserCollapseAssistantSteps", ctx, arg)
-	ret0, _ := ret[0].(bool)
+	ret := m.ctrl.Call(m, "UpdateUserDefaultWorkspaceSchedule", ctx, arg)
+	ret0, _ := ret[0].(database.UserConfig)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
-// UpdateUserCollapseAssistantSteps indicates an expected call of UpdateUserCollapseAssistantSteps.
-func (mr *MockStoreMockRecorder) UpdateUserCollapseAssistantSteps(ctx, arg any) *gomock.Call {
+// UpdateUserDefaultWorkspaceSchedule indicates an expected call of UpdateUserDefaultWorkspaceSchedule.
+func (mr *MockStoreMockRecorder) UpdateUserDefaultWorkspaceSchedule(ctx, arg any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpdateUserCollapseAssistantSteps", reflect.TypeOf((*MockStore)(nil).UpdateUserCollapseAssistantSteps), ctx, arg)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpdateUserDefaultWorkspaceSchedule", reflect.TypeOf((*MockStore)(nil).UpdateUserDefaultWorkspaceSchedule), ctx, arg)
 }
 
 // UpdateUserDeletedByID mocks base method.
@@ -11912,6 +13068,21 @@ func (m *MockStore) UpdateUserEmail(ctx context.Context, arg database.UpdateUser
 func (mr *MockStoreMockRecorder) UpdateUserEmail(ctx, arg any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpdateUserEmail", reflect.TypeOf((*MockStore)(nil).UpdateUserEmail), ctx, arg)
+}
+
+// UpdateUserFavoriteModelIDs mocks base method.
+func (m *MockStore) UpdateUserFavoriteModelIDs(ctx context.Context, arg database.UpdateUserFavoriteModelIDsParams) (string, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "UpdateUserFavoriteModelIDs", ctx, arg)
+	ret0, _ := ret[0].(string)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// UpdateUserFavoriteModelIDs indicates an expected call of UpdateUserFavoriteModelIDs.
+func (mr *MockStoreMockRecorder) UpdateUserFavoriteModelIDs(ctx, arg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpdateUserFavoriteModelIDs", reflect.TypeOf((*MockStore)(nil).UpdateUserFavoriteModelIDs), ctx, arg)
 }
 
 // UpdateUserGithubComUserID mocks base method.
@@ -12149,6 +13320,21 @@ func (m *MockStore) UpdateUserTerminalFont(ctx context.Context, arg database.Upd
 func (mr *MockStoreMockRecorder) UpdateUserTerminalFont(ctx, arg any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpdateUserTerminalFont", reflect.TypeOf((*MockStore)(nil).UpdateUserTerminalFont), ctx, arg)
+}
+
+// UpdateUserTerminalFontSize mocks base method.
+func (m *MockStore) UpdateUserTerminalFontSize(ctx context.Context, arg database.UpdateUserTerminalFontSizeParams) (database.UserConfig, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "UpdateUserTerminalFontSize", ctx, arg)
+	ret0, _ := ret[0].(database.UserConfig)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// UpdateUserTerminalFontSize indicates an expected call of UpdateUserTerminalFontSize.
+func (mr *MockStoreMockRecorder) UpdateUserTerminalFontSize(ctx, arg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpdateUserTerminalFontSize", reflect.TypeOf((*MockStore)(nil).UpdateUserTerminalFontSize), ctx, arg)
 }
 
 // UpdateUserThemeDark mocks base method.
@@ -12884,11 +14070,12 @@ func (mr *MockStoreMockRecorder) UpsertChatMCPServer(ctx, arg any) *gomock.Call 
 }
 
 // UpsertChatOrganizationModelOverride mocks base method.
-func (m *MockStore) UpsertChatOrganizationModelOverride(ctx context.Context, arg database.UpsertChatOrganizationModelOverrideParams) error {
+func (m *MockStore) UpsertChatOrganizationModelOverride(ctx context.Context, arg database.UpsertChatOrganizationModelOverrideParams) (database.ChatOrganizationModelOverride, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "UpsertChatOrganizationModelOverride", ctx, arg)
-	ret0, _ := ret[0].(error)
-	return ret0
+	ret0, _ := ret[0].(database.ChatOrganizationModelOverride)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
 }
 
 // UpsertChatOrganizationModelOverride indicates an expected call of UpsertChatOrganizationModelOverride.
@@ -12984,11 +14171,12 @@ func (mr *MockStoreMockRecorder) UpsertChatSystemPrompt(ctx, value any) *gomock.
 }
 
 // UpsertChatUserModelOverride mocks base method.
-func (m *MockStore) UpsertChatUserModelOverride(ctx context.Context, arg database.UpsertChatUserModelOverrideParams) error {
+func (m *MockStore) UpsertChatUserModelOverride(ctx context.Context, arg database.UpsertChatUserModelOverrideParams) (database.ChatUserModelOverride, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "UpsertChatUserModelOverride", ctx, arg)
-	ret0, _ := ret[0].(error)
-	return ret0
+	ret0, _ := ret[0].(database.ChatUserModelOverride)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
 }
 
 // UpsertChatUserModelOverride indicates an expected call of UpsertChatUserModelOverride.
@@ -13023,6 +14211,20 @@ func (m *MockStore) UpsertCodernautsEnabled(ctx context.Context, enabled bool) e
 func (mr *MockStoreMockRecorder) UpsertCodernautsEnabled(ctx, enabled any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpsertCodernautsEnabled", reflect.TypeOf((*MockStore)(nil).UpsertCodernautsEnabled), ctx, enabled)
+}
+
+// UpsertDatabaseMigrationAttempt mocks base method.
+func (m *MockStore) UpsertDatabaseMigrationAttempt(ctx context.Context, arg database.UpsertDatabaseMigrationAttemptParams) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "UpsertDatabaseMigrationAttempt", ctx, arg)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// UpsertDatabaseMigrationAttempt indicates an expected call of UpsertDatabaseMigrationAttempt.
+func (mr *MockStoreMockRecorder) UpsertDatabaseMigrationAttempt(ctx, arg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpsertDatabaseMigrationAttempt", reflect.TypeOf((*MockStore)(nil).UpsertDatabaseMigrationAttempt), ctx, arg)
 }
 
 // UpsertDefaultProxy mocks base method.
@@ -13179,20 +14381,6 @@ func (m *MockStore) UpsertOAuth2GithubDefaultEligible(ctx context.Context, eligi
 func (mr *MockStoreMockRecorder) UpsertOAuth2GithubDefaultEligible(ctx, eligible any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpsertOAuth2GithubDefaultEligible", reflect.TypeOf((*MockStore)(nil).UpsertOAuth2GithubDefaultEligible), ctx, eligible)
-}
-
-// UpsertOrganizationAIProviderModelConfig mocks base method.
-func (m *MockStore) UpsertOrganizationAIProviderModelConfig(ctx context.Context, arg database.UpsertOrganizationAIProviderModelConfigParams) error {
-	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "UpsertOrganizationAIProviderModelConfig", ctx, arg)
-	ret0, _ := ret[0].(error)
-	return ret0
-}
-
-// UpsertOrganizationAIProviderModelConfig indicates an expected call of UpsertOrganizationAIProviderModelConfig.
-func (mr *MockStoreMockRecorder) UpsertOrganizationAIProviderModelConfig(ctx, arg any) *gomock.Call {
-	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpsertOrganizationAIProviderModelConfig", reflect.TypeOf((*MockStore)(nil).UpsertOrganizationAIProviderModelConfig), ctx, arg)
 }
 
 // UpsertOrganizationMemberSkillSettings mocks base method.

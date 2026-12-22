@@ -16,13 +16,14 @@ coder server [flags]
 
 ## Subcommands
 
-| Name                                                               | Purpose                                                                                                |
-|--------------------------------------------------------------------|--------------------------------------------------------------------------------------------------------|
-| [<code>create-admin-user</code>](./create-admin-user.md)           | Create a new admin user with the given username, email and password and adds it to every organization. |
-| [<code>postgres-builtin-url</code>](./postgres-builtin-url.md)     | Output the connection URL for the built-in PostgreSQL deployment.                                      |
-| [<code>postgres-builtin-serve</code>](./postgres-builtin-serve.md) | Run the built-in PostgreSQL deployment.                                                                |
-| [<code>fix-oidc-links</code>](./fix-oidc-links.md)                 | Reset OIDC linked IDs that do not match the expected issuer, allowing users to re-authenticate.        |
-| [<code>dbcrypt</code>](./dbcrypt/index.md)                         | Manage database encryption.                                                                            |
+| Name                                                                     | Purpose                                                                                                |
+|--------------------------------------------------------------------------|--------------------------------------------------------------------------------------------------------|
+| [<code>create-admin-user</code>](./create-admin-user.md)                 | Create a new admin user with the given username, email and password and adds it to every organization. |
+| [<code>postgres-builtin-url</code>](./postgres-builtin-url.md)           | Output the connection URL for the built-in PostgreSQL deployment.                                      |
+| [<code>postgres-builtin-serve</code>](./postgres-builtin-serve.md)       | Run the built-in PostgreSQL deployment.                                                                |
+| [<code>fix-oidc-links</code>](./fix-oidc-links.md)                       | Reset OIDC linked IDs that do not match the expected issuer, allowing users to re-authenticate.        |
+| [<code>migration-preflight-check</code>](./migration-preflight-check.md) | Show the pending database migrations and the tables they change, without applying them.                |
+| [<code>dbcrypt</code>](./dbcrypt/index.md)                               | Manage database encryption.                                                                            |
 
 ## Options
 
@@ -948,6 +949,24 @@ Allow workspace apps that are not served from subdomains to be shared. Path-base
 
 Allow site-owners to access workspace apps from workspaces they do not own. Owners cannot access path-based apps they do not own by default. Path-based apps can make requests to the Coder API and pose a security risk when the workspace serves malicious JavaScript. Path-based apps can be disabled entirely with --disable-path-apps for further security.
 
+### --dangerous-allow-template-admin-state-pull
+
+| Property    | Value                                                         |
+|-------------|---------------------------------------------------------------|
+| Type        | <code>bool</code>                                             |
+| Environment | <code>$CODER_DANGEROUS_ALLOW_TEMPLATE_ADMIN_STATE_PULL</code> |
+
+Allow anyone who can update a template to download the Terraform state of every workspace built from it, even when they cannot connect to those workspaces. Terraform state can hold credentials for the workspace and for its owner. This is DISABLED by default: only users who can connect to a workspace and update its template can download its state. The default restricts the download only. Template code runs with the state and the owner's credentials during a build, so anyone who can update a template can still reach them that way.
+
+### --dangerous-allow-cross-origin-app-requests
+
+| Property    | Value                                                         |
+|-------------|---------------------------------------------------------------|
+| Type        | <code>bool</code>                                             |
+| Environment | <code>$CODER_DANGEROUS_ALLOW_CROSS_ORIGIN_APP_REQUESTS</code> |
+
+Allow requests that change state or open a WebSocket to reach non-public workspace apps from any origin. By default, Coder refuses them unless they come from the app's own origin or, for apps on the wildcard access URL, another app of the same user. Only enable this if your apps must accept such requests and protect themselves against cross-site request forgery.
+
 ### --experiments
 
 | Property    | Value                           |
@@ -1348,7 +1367,7 @@ Workspace hostnames use this suffix in SSH config and Coder Connect on Coder Des
 | Environment | <code>$CODER_SSH_CONFIG_OPTIONS</code> |
 | YAML        | <code>client.sshConfigOptions</code>   |
 
-These SSH config options will override the default SSH config options. Provide options in "key=value" or "key value" format separated by commas. Using this incorrectly can break SSH to your deployment, use cautiously. The following options are not allowed: Host, Match, Include, ProxyCommand, ProxyJump, LocalCommand, PermitLocalCommand, RemoteCommand, KnownHostsCommand, PKCS11Provider, SecurityKeyProvider, SmartcardDevice, XAuthLocation. Option values must not contain newline, carriage return, or NUL characters.
+These SSH config options are added to the SSH config that clients generate. Provide options in "key=value" or "key value" format separated by commas. Using this incorrectly can break SSH to your deployment, use cautiously. Clients apply only connection settings such as timeouts, keepalives, connection sharing, algorithms, authentication methods and logging, plus ForwardAgent yes or no and SetEnv NAME=value pairs without quotes, backslashes, '#', '$' or '%'; the server warns about others at startup. The following options are not allowed: Host, Match, Include, ProxyCommand, ProxyJump, LocalCommand, PermitLocalCommand, RemoteCommand, KnownHostsCommand, PKCS11Provider, SecurityKeyProvider, SmartcardDevice, XAuthLocation. Option values must not contain newline, carriage return, or NUL characters.
 
 ### --cli-upgrade-message
 
@@ -1388,6 +1407,15 @@ Support links to display in the top right drop down menu.
 | Default     | <code>true</code>                                                |
 
 Enable the default GitHub external auth provider managed by Coder.
+
+### --setup-token
+
+| Property    | Value                           |
+|-------------|---------------------------------|
+| Type        | <code>string</code>             |
+| Environment | <code>$CODER_SETUP_TOKEN</code> |
+
+The token that must be supplied to create the first user when the deployment is published through a try.coder.app tunnel. When empty, the server generates one and prints it at startup. It must be at least 24 characters.
 
 ### --proxy-health-interval
 
@@ -1975,6 +2003,17 @@ Which process emits AI Gateway interception records when structured logging is e
 | Default     | <code>false</code>                                       |
 
 Stop recording the content of intercepted conversations. No user prompt, tool call or model reasoning record is stored, including tool names and the arguments they were called with. Interceptions and token usage are still recorded, so cost controls, budget enforcement and spend reporting are unaffected. Sessions show no conversation detail, prompt and tool call telemetry report zero, and interceptions are no longer grouped into threads for clients that do not send their own session ID. Combine with --ai-gateway-structured-logging-source=gateway to keep exporting these records to a SIEM instead.
+
+### --ai-gateway-allow-any-scope
+
+| Property    | Value                                          |
+|-------------|------------------------------------------------|
+| Type        | <code>bool</code>                              |
+| Environment | <code>$CODER_AI_GATEWAY_ALLOW_ANY_SCOPE</code> |
+| YAML        | <code>ai_gateway.allow_any_scope</code>        |
+| Default     | <code>false</code>                             |
+
+Let API keys without the coder:all, user:* or user:read_personal scope use AI Gateway. Keys with the coder:application_connect scope are still rejected. Use this only while replacing keys that are rejected.
 
 ### --ai-gateway-send-actor-headers
 

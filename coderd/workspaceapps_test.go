@@ -12,6 +12,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
+	"github.com/coder/coder/v2/coderd"
 	"github.com/coder/coder/v2/coderd/coderdtest"
 	"github.com/coder/coder/v2/coderd/cryptokeys"
 	"github.com/coder/coder/v2/coderd/database"
@@ -20,6 +21,7 @@ import (
 	"github.com/coder/coder/v2/coderd/database/dbtestutil"
 	"github.com/coder/coder/v2/coderd/jwtutils"
 	"github.com/coder/coder/v2/coderd/workspaceapps"
+	"github.com/coder/coder/v2/coderd/workspaceapps/appurl"
 	"github.com/coder/coder/v2/codersdk"
 	"github.com/coder/coder/v2/testutil"
 	"github.com/coder/quartz"
@@ -96,9 +98,17 @@ func TestWorkspaceApplicationAuth(t *testing.T) {
 		appHostname      string
 		proxyURL         string
 		proxyAppHostname string
+		// otherProxyAppHostname adds a second proxy, inserted before the
+		// first if otherProxyFirst is set, to show that the row order does
+		// not decide which proxy a host belongs to.
+		otherProxyAppHostname string
+		otherProxyFirst       bool
 
 		redirectURI    string
 		expectRedirect string
+		// expectSignInHost is the host auth-redirect sends the payload to.
+		// It is empty when the payload goes to expectRedirect itself.
+		expectSignInHost string
 	}{
 		{
 			name:             "OK",
@@ -108,6 +118,7 @@ func TestWorkspaceApplicationAuth(t *testing.T) {
 			proxyAppHostname: "*.proxy.test.coder.com",
 			redirectURI:      "https://something.test.coder.com",
 			expectRedirect:   "https://something.test.coder.com",
+			expectSignInHost: "coder-signin.test.coder.com",
 		},
 		{
 			name:             "ProxyPathOK",
@@ -135,6 +146,7 @@ func TestWorkspaceApplicationAuth(t *testing.T) {
 			proxyAppHostname: "*.proxy.test.coder.com",
 			redirectURI:      "https://something.proxy.test.coder.com/path?yeah=true",
 			expectRedirect:   "https://something.proxy.test.coder.com/path?yeah=true",
+			expectSignInHost: "coder-signin.proxy.test.coder.com",
 		},
 		{
 			name:             "ProxySubdomainSuffixOK",
@@ -144,6 +156,7 @@ func TestWorkspaceApplicationAuth(t *testing.T) {
 			proxyAppHostname: "*--suffix.proxy.test.coder.com",
 			redirectURI:      "https://something--suffix.proxy.test.coder.com/",
 			expectRedirect:   "https://something--suffix.proxy.test.coder.com/",
+			expectSignInHost: "coder-signin--suffix.proxy.test.coder.com",
 		},
 		{
 			name:             "NormalizeSchemePrimaryAppHostname",
@@ -153,6 +166,7 @@ func TestWorkspaceApplicationAuth(t *testing.T) {
 			proxyAppHostname: "*.proxy.test.coder.com",
 			redirectURI:      "http://x.test.coder.com",
 			expectRedirect:   "https://x.test.coder.com",
+			expectSignInHost: "coder-signin.test.coder.com",
 		},
 		{
 			name:             "NormalizeSchemeProxyAppHostname",
@@ -162,6 +176,189 @@ func TestWorkspaceApplicationAuth(t *testing.T) {
 			proxyAppHostname: "*.proxy.test.coder.com",
 			redirectURI:      "http://x.proxy.test.coder.com",
 			expectRedirect:   "https://x.proxy.test.coder.com",
+			expectSignInHost: "coder-signin.proxy.test.coder.com",
+		},
+		// The sign-in host's port comes from the configuration, never from
+		// the redirect URI.
+		{
+			name:             "SignInPortIgnoresRedirectPort",
+			accessURL:        "https://test.coder.com",
+			appHostname:      "*.test.coder.com",
+			proxyURL:         "https://proxy.test.coder.com",
+			proxyAppHostname: "*.proxy.test.coder.com",
+			redirectURI:      "https://something.test.coder.com:8443/",
+			expectRedirect:   "https://something.test.coder.com:8443/",
+			expectSignInHost: "coder-signin.test.coder.com",
+		},
+		{
+			name:             "SignInPortFromAccessURL",
+			accessURL:        "https://test.coder.com:8443",
+			appHostname:      "*.test.coder.com",
+			proxyURL:         "https://proxy.test.coder.com",
+			proxyAppHostname: "*.proxy.test.coder.com",
+			redirectURI:      "https://something.test.coder.com:9999/",
+			expectRedirect:   "https://something.test.coder.com:9999/",
+			expectSignInHost: "coder-signin.test.coder.com:8443",
+		},
+		{
+			name:             "ProxyWildcardPort",
+			accessURL:        "https://test.coder.com",
+			appHostname:      "*.test.coder.com",
+			proxyURL:         "https://proxy.test.coder.com",
+			proxyAppHostname: "*.proxy.test.coder.com:8443",
+			redirectURI:      "https://something.proxy.test.coder.com:9999/",
+			expectRedirect:   "https://something.proxy.test.coder.com:9999/",
+			expectSignInHost: "coder-signin.proxy.test.coder.com:8443",
+		},
+		{
+			name:             "ProxyPathPortFromAccessURL",
+			accessURL:        "https://test.coder.com",
+			appHostname:      "*.test.coder.com",
+			proxyURL:         "https://proxy.test.coder.com:8443",
+			proxyAppHostname: "*.proxy.test.coder.com",
+			// Only the path and query are taken from the redirect URI.
+			redirectURI:    "https://user@proxy.test.coder.com:9999/path#fragment",
+			expectRedirect: "https://proxy.test.coder.com:8443/path",
+		},
+		// Proxy wildcards under the primary wildcard sign in on the proxy,
+		// whatever the case or port of the proxy's wildcard.
+		{
+			name:             "ProxyWildcardMixedCase",
+			accessURL:        "https://test.coder.com",
+			appHostname:      "*.test.coder.com",
+			proxyURL:         "https://sydney.test.coder.com",
+			proxyAppHostname: "*--Sydney.test.coder.com",
+			redirectURI:      "https://app--ws--user--sydney.test.coder.com/",
+			expectRedirect:   "https://app--ws--user--sydney.test.coder.com/",
+			expectSignInHost: "coder-signin--sydney.test.coder.com",
+		},
+		{
+			name:             "ProxyWildcardUppercaseRequestHost",
+			accessURL:        "https://test.coder.com",
+			appHostname:      "*.test.coder.com",
+			proxyURL:         "https://sydney.test.coder.com",
+			proxyAppHostname: "*--sydney.test.coder.com",
+			redirectURI:      "https://app--ws--user--SYDNEY.test.coder.com/",
+			expectRedirect:   "https://app--ws--user--SYDNEY.test.coder.com/",
+			expectSignInHost: "coder-signin--sydney.test.coder.com",
+		},
+		{
+			name:             "PrimaryUppercaseRequestHost",
+			accessURL:        "https://test.coder.com",
+			appHostname:      "*.test.coder.com",
+			proxyURL:         "https://proxy.test.coder.com",
+			proxyAppHostname: "*.proxy.test.coder.com",
+			redirectURI:      "https://Something.Test.Coder.com/",
+			expectRedirect:   "https://Something.Test.Coder.com/",
+			expectSignInHost: "coder-signin.test.coder.com",
+		},
+		{
+			name:             "ProxyWildcardPortUnderPrimary",
+			accessURL:        "https://test.coder.com",
+			appHostname:      "*.test.coder.com",
+			proxyURL:         "https://sydney.test.coder.com:8443",
+			proxyAppHostname: "*--sydney.test.coder.com:8443",
+			redirectURI:      "https://app--ws--user--sydney.test.coder.com:8443/",
+			expectRedirect:   "https://app--ws--user--sydney.test.coder.com:8443/",
+			expectSignInHost: "coder-signin--sydney.test.coder.com:8443",
+		},
+		// A host matches the wildcard of the proxy that serves it, not of
+		// another proxy whose wildcard contains it.
+		{
+			name:                  "NestedProxyOuterFirst",
+			accessURL:             "https://test.coder.com",
+			appHostname:           "*.test.coder.com",
+			proxyURL:              "https://eu.proxy.test.coder.com",
+			proxyAppHostname:      "*.eu.proxy.test.coder.com",
+			otherProxyAppHostname: "*.proxy.test.coder.com",
+			otherProxyFirst:       true,
+			redirectURI:           "https://app.eu.proxy.test.coder.com/",
+			expectRedirect:        "https://app.eu.proxy.test.coder.com/",
+			expectSignInHost:      "coder-signin.eu.proxy.test.coder.com",
+		},
+		{
+			name:                  "NestedProxyInnerFirst",
+			accessURL:             "https://test.coder.com",
+			appHostname:           "*.test.coder.com",
+			proxyURL:              "https://eu.proxy.test.coder.com",
+			proxyAppHostname:      "*.eu.proxy.test.coder.com",
+			otherProxyAppHostname: "*.proxy.test.coder.com",
+			redirectURI:           "https://app.eu.proxy.test.coder.com/",
+			expectRedirect:        "https://app.eu.proxy.test.coder.com/",
+			expectSignInHost:      "coder-signin.eu.proxy.test.coder.com",
+		},
+		// When two proxy wildcards match a host, the more specific one wins.
+		{
+			name:                  "OverlappingProxyBroadFirst",
+			accessURL:             "https://test.coder.com",
+			appHostname:           "*.test.coder.com",
+			proxyURL:              "https://eu.proxy.test.coder.com",
+			proxyAppHostname:      "*-eu.proxy.test.coder.com",
+			otherProxyAppHostname: "*.proxy.test.coder.com",
+			otherProxyFirst:       true,
+			redirectURI:           "https://app-eu.proxy.test.coder.com/",
+			expectRedirect:        "https://app-eu.proxy.test.coder.com/",
+			expectSignInHost:      "coder-signin-eu.proxy.test.coder.com",
+		},
+		{
+			name:                  "OverlappingProxySpecificFirst",
+			accessURL:             "https://test.coder.com",
+			appHostname:           "*.test.coder.com",
+			proxyURL:              "https://eu.proxy.test.coder.com",
+			proxyAppHostname:      "*-eu.proxy.test.coder.com",
+			otherProxyAppHostname: "*.proxy.test.coder.com",
+			redirectURI:           "https://app-eu.proxy.test.coder.com/",
+			expectRedirect:        "https://app-eu.proxy.test.coder.com/",
+			expectSignInHost:      "coder-signin-eu.proxy.test.coder.com",
+		},
+		// Between a proxy wildcard and the primary wildcard, the more
+		// specific one wins, and the primary wins a tie.
+		{
+			name:             "PrimaryMoreSpecificThanProxy",
+			accessURL:        "https://test.coder.com",
+			appHostname:      "*--apps.test.coder.com",
+			proxyURL:         "http://proxy.test.coder.com",
+			proxyAppHostname: "*.test.coder.com",
+			redirectURI:      "https://x--apps.test.coder.com/",
+			expectRedirect:   "https://x--apps.test.coder.com/",
+			expectSignInHost: "coder-signin--apps.test.coder.com",
+		},
+		{
+			name:             "PrimaryWinsEqualWildcard",
+			accessURL:        "https://test.coder.com",
+			appHostname:      "*.test.coder.com",
+			proxyURL:         "http://proxy.test.coder.com",
+			proxyAppHostname: "*.test.coder.com",
+			redirectURI:      "https://x.test.coder.com/",
+			expectRedirect:   "https://x.test.coder.com/",
+			expectSignInHost: "coder-signin.test.coder.com",
+		},
+		{
+			name:             "RejectSignInHost",
+			accessURL:        "https://test.coder.com",
+			appHostname:      "*.test.coder.com",
+			proxyURL:         "https://proxy.test.coder.com",
+			proxyAppHostname: "*.proxy.test.coder.com",
+			redirectURI:      "https://Coder-SignIn.test.coder.com/",
+			expectRedirect:   "",
+		},
+		{
+			name:             "RejectProxySignInHost",
+			accessURL:        "https://test.coder.com",
+			appHostname:      "*.test.coder.com",
+			proxyURL:         "https://proxy.test.coder.com",
+			proxyAppHostname: "*.proxy.test.coder.com",
+			redirectURI:      "https://coder-signin.proxy.test.coder.com/",
+			expectRedirect:   "",
+		},
+		{
+			name:             "RejectLogoutHost",
+			accessURL:        "https://test.coder.com",
+			appHostname:      "*.test.coder.com",
+			proxyURL:         "https://proxy.test.coder.com",
+			proxyAppHostname: "*.proxy.test.coder.com",
+			redirectURI:      "https://coder-logout.test.coder.com/",
+			expectRedirect:   "",
 		},
 		{
 			name:             "NoneError",
@@ -226,10 +423,24 @@ func TestWorkspaceApplicationAuth(t *testing.T) {
 				return http.ErrUseLastResponse
 			}
 
+			insertOtherProxy := func() {
+				if c.otherProxyAppHostname != "" {
+					_, _ = dbgen.WorkspaceProxy(t, db, database.WorkspaceProxy{
+						Url:              "https://other.test.coder.com",
+						WildcardHostname: c.otherProxyAppHostname,
+					})
+				}
+			}
+			if c.otherProxyFirst {
+				insertOtherProxy()
+			}
 			_, _ = dbgen.WorkspaceProxy(t, db, database.WorkspaceProxy{
 				Url:              c.proxyURL,
 				WildcardHostname: c.proxyAppHostname,
 			})
+			if !c.otherProxyFirst {
+				insertOtherProxy()
+			}
 
 			ctx, cancel := context.WithTimeout(context.Background(), testutil.WaitLong)
 			defer cancel()
@@ -259,12 +470,28 @@ func TestWorkspaceApplicationAuth(t *testing.T) {
 			q := loc.Query()
 
 			// Verify the API key is set.
-			encryptedAPIKey := loc.Query().Get(workspaceapps.SubdomainProxyAPIKeyParam)
+			encryptedAPIKey := loc.Query().Get(appurl.SubdomainProxyAPIKeyParam)
 			require.NotEmpty(t, encryptedAPIKey, "no API key was set in the query parameters")
+			q.Del(appurl.SubdomainProxyAPIKeyParam)
+			loc.RawQuery = q.Encode()
+
+			if c.expectSignInHost != "" {
+				// Subdomain apps sign in on the sign-in host, which then
+				// sends the browser to the app.
+				require.Equal(t, "https://"+c.expectSignInHost+"/", loc.String())
+
+				var payload workspaceapps.AppSignInPayload
+				err = jwtutils.Decrypt(ctx, kc, encryptedAPIKey, &payload, jwtutils.WithDecryptExpected(jwt.Expected{
+					Time: clock.Now(),
+				}))
+				require.NoError(t, err)
+				require.Equal(t, c.expectSignInHost, payload.Host)
+				require.Equal(t, c.expectRedirect, payload.RedirectURI)
+				require.NotEmpty(t, payload.ID)
+				return
+			}
 
 			// Strip the API key from the actual redirect URI and compare.
-			q.Del(workspaceapps.SubdomainProxyAPIKeyParam)
-			loc.RawQuery = q.Encode()
 			require.Equal(t, c.expectRedirect, loc.String())
 
 			var token workspaceapps.EncryptedAPIKeyPayload
@@ -276,7 +503,32 @@ func TestWorkspaceApplicationAuth(t *testing.T) {
 			require.NoError(t, err)
 			require.Equal(t, jwt.NewNumericDate(clock.Now().Add(time.Minute)), token.Expiry)
 			require.Equal(t, jwt.NewNumericDate(clock.Now().Add(-time.Minute)), token.NotBefore)
+			require.Equal(t, loc.Host, token.Host)
+			require.NotEmpty(t, token.ID)
 		})
+	}
+}
+
+// The reconnecting PTY token endpoint accepts a proxy's access URL but not its
+// wildcard app hosts.
+func TestValidWorkspaceAppHostnameProxyWildcard(t *testing.T) {
+	t.Parallel()
+
+	ctx := testutil.Context(t, testutil.WaitLong)
+	db, ps := dbtestutil.NewDB(t)
+	_, _, api := coderdtest.NewWithAPI(t, &coderdtest.Options{Database: db, Pubsub: ps})
+	_, _ = dbgen.WorkspaceProxy(t, db, database.WorkspaceProxy{
+		Url:              "https://proxy.test.coder.com",
+		WildcardHostname: "*.proxy.test.coder.com",
+	})
+
+	for _, allowWildcard := range []bool{false, true} {
+		scheme, err := api.ValidWorkspaceAppHostname(ctx, "app.proxy.test.coder.com", coderd.ValidWorkspaceAppHostnameOpts{
+			AllowProxyAccessURL: true,
+			AllowProxyWildcard:  allowWildcard,
+		})
+		require.NoError(t, err)
+		require.Equal(t, allowWildcard, scheme == "https", "allow wildcard %t gave scheme %q", allowWildcard, scheme)
 	}
 }
 

@@ -7,10 +7,10 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/stretchr/testify/require"
 
-	"github.com/coder/coder/v2/coderd/coderdtest"
 	"github.com/coder/coder/v2/coderd/database/dbauthz"
 	"github.com/coder/coder/v2/coderd/database/dbtestutil"
 	"github.com/coder/coder/v2/coderd/rbac"
+	"github.com/coder/coder/v2/coderd/rbac/rbactest"
 	"github.com/coder/coder/v2/codersdk"
 	"github.com/coder/coder/v2/testutil"
 	"github.com/coder/quartz"
@@ -23,7 +23,7 @@ func TestDBPurgeAuthorization(t *testing.T) {
 	rawDB, _ := dbtestutil.NewDB(t)
 
 	authz := rbac.NewAuthorizer(prometheus.NewRegistry())
-	db := dbauthz.New(rawDB, authz, testutil.Logger(t), coderdtest.AccessControlStorePointer())
+	db := dbauthz.New(rawDB, authz, testutil.Logger(t), rbactest.AccessControlStorePointer())
 
 	ctx = dbauthz.AsDBPurge(ctx)
 

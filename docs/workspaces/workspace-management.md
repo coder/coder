@@ -1,5 +1,7 @@
 ---
 title: Manage workspaces
+description: Create, start, stop, update, and delete your Coder workspaces from the dashboard or CLI.
+icon_path: ./images/icons/generic.svg
 ---
 
 A workspace is the environment where a developer or a coding agent works.
@@ -13,7 +15,7 @@ This lets an entire team work in environments that are identically configured an
 ## Create workspaces
 
 You can create a workspace in the UI.
-Log in to your Coder instance, go to the **Templates** tab, find the template you need, and select **Create Workspace**.
+Log in to your Coder instance, go to the **Templates** tab, find the template you need, and select **Create workspace**.
 
 ![Creating a workspace in the UI](../images/creating-workspace-ui.png)
 
@@ -52,17 +54,23 @@ Refer to [Workspace renaming](../templates/managing-templates/index.md#workspace
 ## Workspace filtering
 
 In the Coder UI, you can filter your workspaces using pre-defined filters or Coder's filter query.
-Filters follow the pattern `[filter name]:[filter text]` and multiple filters can be specified separated by a space, that is, `owner:me status:running`
+Filters follow the pattern `[filter name]:[filter text]` and multiple filters can be specified separated by a space, that is, `owner:me status:running`.
+A workspace must match every filter.
+A filter with multiple values matches any of them.
 
 The following filters are supported:
 
 - `owner` - Represents the `username` of the owner.
-  You can also use `me` as a convenient alias for the logged-in user, for example, `owner:me`
+  You can also use `me` as a convenient alias for the logged-in user, for example, `owner:me`.
+  Accepts multiple values and matches any of them, for example, `owner:me owner:alice` or `owner:me,alice`.
 - `user` - Workspaces a user owns, plus workspaces shared with them directly or through a group they belong to.
   Accepts a `username`, user ID, or `me`, for example, `user:me`
 - `name` - Name of the workspace.
 - `template` - Name of the template.
-- `status` - Indicates the status of the workspace, for example, `status:failed` For a list of supported statuses, see [WorkspaceStatus documentation](https://pkg.go.dev/github.com/coder/coder/codersdk#WorkspaceStatus).
+  Accepts multiple values and matches any of them, for example, `template:docker template:kubernetes` or `template:docker,kubernetes`.
+- `status` - Indicates the status of the workspace, for example, `status:failed`.
+  Accepts multiple values and matches any of them, for example, `status:running status:stopped` or `status:running,stopped`.
+  For a list of supported statuses, visit the [WorkspaceStatus documentation](https://pkg.go.dev/github.com/coder/coder/v2/codersdk#WorkspaceStatus).
 - `outdated` - Filters workspaces using an outdated template version, for example, `outdated:true`
 - `dormant` - Filters workspaces based on the dormant state, for example, `dormant:true`
 - `has-agent` - Only applicable for workspaces in "start" transition.
@@ -124,7 +132,7 @@ Users can choose to opt-in to automatic updates to update to the active template
 
 Note: If a template is updated such that new parameter inputs are required from the user, autostart will be disabled for the workspace until the user has manually updated the workspace.
 
-![Automatic Updates](../images/workspace-automatic-updates.png)
+![Automatic updates](../images/workspace-automatic-updates.png)
 
 ## Bulk operations
 
@@ -136,6 +144,8 @@ Bulk start will only apply to selected workspaces that are currently stopped, an
 For update, delete, and stop, the admin applying the operation is prompted for confirmation before any action is taken. The owners of the selected workspaces are not prompted.
 
 ![Bulk workspace actions](../images/user-guides/workspace-bulk-actions.png)
+
+To use bulk update to roll out a patched image to every workspace of a template, refer to [Roll out a security update to every workspace](../templates/managing-templates/roll-out-security-updates.md).
 
 <a id="starting-and-stopping-workspaces"></a>
 
@@ -185,12 +195,28 @@ You can also do this in the CLI with the following command:
 coder update <your workspace name> --always-prompt
 ```
 
-If that does not work, a Coder admin can manually push and pull the Terraform state for a given workspace.
+If that does not work, you can manually pull and push the Terraform state for a given workspace.
 This can lead to state corruption or deleted resources if you do not know what you are doing.
+
+Pushing state with `--no-build` requires permission to update the workspace's template.
+Without `--no-build`, the push also starts a workspace build, which requires permission to start or stop the workspace.
+
+Pulling state requires permission to update the workspace's template and to connect to the workspace, because Terraform state can hold credentials for the workspace and its owner.
+A template admin who cannot connect to the workspace has two options:
+
+- The workspace owner can [share the workspace](./shared-workspaces.md) with the template admin.
+- An operator can set `--dangerous-allow-template-admin-state-pull` on the server, which removes the connect requirement for every workspace.
+
+A user with the Owner role can also pull the state, unless the deployment sets `--disable-owner-workspace-access`.
+
+The connect requirement covers the state download only.
+Template code runs with the state and the workspace owner's credentials during a build, so anyone who can update a template can still reach them that way.
+Only give template update permission to users you trust with those credentials.
 
 ```sh
 coder state pull <username>/<workspace name>
 # Make changes
+# Add --no-build to save the state without starting a build
 coder state push <username>/<workspace name>
 ```
 

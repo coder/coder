@@ -1,0 +1,9 @@
+title: Envbuilder
+path: ./index.md
+children:
+  - title: Add an Envbuilder template
+    path: ./add-envbuilder.md
+  - title: Security and caching
+    path: ./envbuilder-security-caching.md
+  - title: Releases and known issues
+    path: ./envbuilder-releases-known-issues.md

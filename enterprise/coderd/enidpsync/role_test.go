@@ -4,9 +4,9 @@ import (
 	"context"
 	"testing"
 
-	"github.com/golang-jwt/jwt/v4"
 	"github.com/stretchr/testify/require"
 
+	"github.com/coder/coder/v2/coderd/coderdtest"
 	"github.com/coder/coder/v2/coderd/entitlements"
 	"github.com/coder/coder/v2/coderd/idpsync"
 	"github.com/coder/coder/v2/coderd/rbac"
@@ -31,9 +31,9 @@ func TestEnterpriseParseRoleClaims(t *testing.T) {
 		t.Parallel()
 
 		mgr := runtimeconfig.NewManager()
-		s := enidpsync.NewSync(testutil.Logger(t), mgr, entitlements.New(), idpsync.DeploymentSyncSettings{})
+		s := enidpsync.NewSync(&coderdtest.FakeAuthorizer{}, testutil.Logger(t), mgr, entitlements.New(), idpsync.DeploymentSyncSettings{})
 
-		params, err := s.ParseRoleClaims(context.Background(), jwt.MapClaims{})
+		params, err := s.ParseRoleClaims(context.Background(), map[string]any{})
 		require.Nil(t, err)
 		require.False(t, params.SyncEntitled)
 		require.False(t, params.SyncSiteWide)
@@ -44,11 +44,11 @@ func TestEnterpriseParseRoleClaims(t *testing.T) {
 		// Since it is not entitled, it should not be enabled
 
 		mgr := runtimeconfig.NewManager()
-		s := enidpsync.NewSync(testutil.Logger(t), mgr, entitlements.New(), idpsync.DeploymentSyncSettings{
+		s := enidpsync.NewSync(&coderdtest.FakeAuthorizer{}, testutil.Logger(t), mgr, entitlements.New(), idpsync.DeploymentSyncSettings{
 			SiteRoleField: "roles",
 		})
 
-		params, err := s.ParseRoleClaims(context.Background(), jwt.MapClaims{})
+		params, err := s.ParseRoleClaims(context.Background(), map[string]any{})
 		require.Nil(t, err)
 		require.False(t, params.SyncEntitled)
 		require.False(t, params.SyncSiteWide)
@@ -58,9 +58,9 @@ func TestEnterpriseParseRoleClaims(t *testing.T) {
 		t.Parallel()
 
 		mgr := runtimeconfig.NewManager()
-		s := enidpsync.NewSync(testutil.Logger(t), mgr, entitled, idpsync.DeploymentSyncSettings{})
+		s := enidpsync.NewSync(&coderdtest.FakeAuthorizer{}, testutil.Logger(t), mgr, entitled, idpsync.DeploymentSyncSettings{})
 
-		params, err := s.ParseRoleClaims(context.Background(), jwt.MapClaims{})
+		params, err := s.ParseRoleClaims(context.Background(), map[string]any{})
 		require.Nil(t, err)
 		require.True(t, params.SyncEntitled)
 		require.False(t, params.SyncSiteWide)
@@ -70,13 +70,13 @@ func TestEnterpriseParseRoleClaims(t *testing.T) {
 		t.Parallel()
 
 		mgr := runtimeconfig.NewManager()
-		s := enidpsync.NewSync(testutil.Logger(t), mgr, entitled, idpsync.DeploymentSyncSettings{
+		s := enidpsync.NewSync(&coderdtest.FakeAuthorizer{}, testutil.Logger(t), mgr, entitled, idpsync.DeploymentSyncSettings{
 			SiteRoleField:    "roles",
 			SiteRoleMapping:  map[string][]string{},
 			SiteDefaultRoles: []string{rbac.RoleTemplateAdmin().Name},
 		})
 
-		params, err := s.ParseRoleClaims(context.Background(), jwt.MapClaims{
+		params, err := s.ParseRoleClaims(context.Background(), map[string]any{
 			"roles": []string{rbac.RoleAuditor().Name},
 		})
 		require.Nil(t, err)
@@ -92,7 +92,7 @@ func TestEnterpriseParseRoleClaims(t *testing.T) {
 		t.Parallel()
 
 		mgr := runtimeconfig.NewManager()
-		s := enidpsync.NewSync(testutil.Logger(t), mgr, entitled, idpsync.DeploymentSyncSettings{
+		s := enidpsync.NewSync(&coderdtest.FakeAuthorizer{}, testutil.Logger(t), mgr, entitled, idpsync.DeploymentSyncSettings{
 			SiteRoleField: "roles",
 			SiteRoleMapping: map[string][]string{
 				"foo": {rbac.RoleAuditor().Name, rbac.RoleUserAdmin().Name},
@@ -101,7 +101,7 @@ func TestEnterpriseParseRoleClaims(t *testing.T) {
 			SiteDefaultRoles: []string{rbac.RoleTemplateAdmin().Name},
 		})
 
-		params, err := s.ParseRoleClaims(context.Background(), jwt.MapClaims{
+		params, err := s.ParseRoleClaims(context.Background(), map[string]any{
 			"roles": []string{"foo", "bar", "random"},
 		})
 		require.Nil(t, err)
@@ -121,7 +121,7 @@ func TestEnterpriseParseRoleClaims(t *testing.T) {
 		t.Parallel()
 
 		mgr := runtimeconfig.NewManager()
-		s := enidpsync.NewSync(testutil.Logger(t), mgr, entitled, idpsync.DeploymentSyncSettings{
+		s := enidpsync.NewSync(&coderdtest.FakeAuthorizer{}, testutil.Logger(t), mgr, entitled, idpsync.DeploymentSyncSettings{
 			SiteRoleField: "roles",
 			SiteRoleMapping: map[string][]string{
 				"foo": {rbac.RoleOwner().Name, rbac.RoleAuditor().Name},
@@ -130,7 +130,7 @@ func TestEnterpriseParseRoleClaims(t *testing.T) {
 			SiteDefaultRoles: []string{rbac.RoleAuditor().Name},
 		})
 
-		params, err := s.ParseRoleClaims(context.Background(), jwt.MapClaims{
+		params, err := s.ParseRoleClaims(context.Background(), map[string]any{
 			"roles": []string{"foo", "bar", rbac.RoleAuditor().Name, rbac.RoleOwner().Name},
 		})
 		require.Nil(t, err)

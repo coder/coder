@@ -1,5 +1,6 @@
 ---
 title: Migrate from the Tasks API to the Chats API
+description: Migrate your integrations from the removed Coder Tasks API to the Coder Agents Chats API.
 ---
 
 > [!WARNING]
@@ -8,7 +9,7 @@ title: Migrate from the Tasks API to the Chats API
 
 The Tasks API (`/api/v2/tasks`) and the [Chats API](../reference/api/chats.md) (`/api/v2/chats`) serve similar goals (programmatic access to AI-powered coding agents) but they differ significantly in architecture, capabilities, and usage patterns.
 
-This guide walks you through updating your integrations from the Tasks API to the Chats API.
+This guide explains how to update your integrations from the Tasks API to the Chats API.
 
 ## When to migrate
 
@@ -66,7 +67,7 @@ With Coder Agents, credentials are configured once in the control plane:
 1. Navigate to **Admin settings** > **AI** and select **Providers**.
 1. Add or update a provider with its credentials and upstream endpoint, then save it.
 1. Navigate to **Admin settings** > **AI** > **Models**.
-1. Select the correct organization.
+1. If the list has an **Organization** filter, filter the list to the organization to add the model to.
 1. Add at least one model, and set it as the default.
 
 You no longer pass API keys in template variables or workspace environment.
@@ -513,7 +514,7 @@ The same approach works from the [`coder/create-agent-chat-action`](https://gith
 
 ## How to test your migration
 
-After completing the migration steps above, walk through these checks to confirm the Chats API integration is working end-to-end.
+After completing the migration steps above, run these checks to confirm the Chats API integration is working end-to-end.
 
 ### 1. Confirm LLM provider connectivity
 

@@ -1,0 +1,45 @@
+title: Extend templates
+path: ./index.md
+children:
+  - title: Agent metadata
+    path: ./agent-metadata.md
+  - folder: parameters
+  - title: Prebuilt workspaces
+    path: ./prebuilt-workspaces.md
+  - title: Icons
+    path: ./icons.md
+  - title: Resource metadata
+    path: ./resource-metadata.md
+  - title: Resource monitoring
+    path: ./resource-monitoring.md
+  - title: UI resource ordering
+    path: ./resource-ordering.md
+  - title: Resource persistence
+    path: ./resource-persistence.md
+  - title: Environment variables
+    path: ./environment-variables.md
+  - title: Terraform template-wide variables
+    path: ./variables.md
+  - title: Reuse template code
+    path: ./modules.md
+  - title: Web IDEs in templates
+    path: ./web-ides.md
+  - title: Pre-install JetBrains IDEs
+    path: ./jetbrains-preinstall.md
+  - title: JetBrains IDEs in an air-gapped environment
+    path: ./jetbrains-airgapped.md
+  - title: Docker in workspaces
+    path: ./docker-in-workspaces.md
+  - title: Workspace tags
+    path: ./workspace-tags.md
+  - title: Provider authentication
+    path: ./provider-authentication.md
+  - title: Dev Containers
+    path: ./devcontainers.md
+  - title: Improve agent resiliency
+    path: ./process-priority.md
+  - title: Workspace process logging
+    path: ./process-logging.md
+  - title: Script ordering
+    path: ./script-ordering.md
+  - folder: ../startup-coordination

@@ -767,6 +767,46 @@ func TestGroup(t *testing.T) {
 		require.Equal(t, group, ggroup)
 	})
 
+	t.Run("ScopedToken", func(t *testing.T) {
+		t.Parallel()
+
+		client, user := coderdenttest.New(t, &coderdenttest.Options{LicenseOptions: &coderdenttest.LicenseOptions{
+			Features: license.Features{
+				codersdk.FeatureTemplateRBAC: 1,
+			},
+		}})
+		userAdminClient, _ := coderdtest.CreateAnotherUser(t, client, user.OrganizationID, rbac.RoleUserAdmin())
+		_, user2 := coderdtest.CreateAnotherUser(t, client, user.OrganizationID)
+
+		ctx := testutil.Context(t, testutil.WaitLong)
+		group, err := userAdminClient.CreateGroup(ctx, user.OrganizationID, codersdk.CreateGroupRequest{
+			Name: "hi",
+		})
+		require.NoError(t, err)
+		group, err = userAdminClient.PatchGroup(ctx, group.ID, codersdk.PatchGroupRequest{
+			AddUsers: []string{user2.ID.String()},
+		})
+		require.NoError(t, err)
+
+		token, err := userAdminClient.CreateToken(ctx, codersdk.Me, codersdk.CreateTokenRequest{
+			Scopes: []codersdk.APIKeyScope{
+				codersdk.APIKeyScopeOrganizationRead,
+				codersdk.APIKeyScopeGroupRead,
+				codersdk.APIKeyScopeGroupMemberRead,
+			},
+		})
+		require.NoError(t, err)
+		scopedClient := codersdk.New(client.URL)
+		scopedClient.SetSessionToken(token.Key)
+
+		ggroup, err := scopedClient.GroupByOrgAndName(ctx, group.OrganizationID, group.Name)
+		require.NoError(t, err)
+		normalizeGroupMembers(&group)
+		normalizeGroupMembers(&ggroup)
+
+		require.Equal(t, group, ggroup)
+	})
+
 	t.Run("WithoutMembers", func(t *testing.T) {
 		t.Parallel()
 

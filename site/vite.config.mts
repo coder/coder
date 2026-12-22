@@ -32,9 +32,9 @@ const plugins: PluginOption[] = [
 	tailwindcss(),
 	react(),
 	babel({ presets: [compilerPreset] }),
-	checker({
-		typescript: true,
-	}),
+	// Under Vitest the checker costs a whole-project tsc pass per run, cannot
+	// fail the run, and its worker blocks process exit.
+	!process.env.VITEST && checker({ typescript: true }),
 ];
 
 if (process.env.STATS !== undefined) {
@@ -186,9 +186,6 @@ export default defineConfig({
 	},
 	test: {
 		silent: "passed-only",
-		// Rolldown's native threads do not terminate on close,
-		// so vitest always hits this timeout. Keep it short.
-		teardownTimeout: 1000,
 		projects: [
 			{
 				extends: true,

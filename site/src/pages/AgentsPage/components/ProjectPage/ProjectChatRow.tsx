@@ -29,6 +29,7 @@ import {
 	getArchiveBlockedReason,
 } from "../ChatActionsMenuItems";
 import { getChatCostTreeID } from "../ChatConversation/chatHelpers";
+import { ChatCostTooltip } from "../ChatCostTooltip";
 import { ChatPRStateIcon } from "../ChatDiffStats";
 import { normalizeLocationSearch } from "../ChatsSidebar/locationSearch";
 import { getChatDisplayConfig } from "../ChatsSidebar/tree/statusConfig";
@@ -45,6 +46,12 @@ type ProjectChatRowProps = {
 	/** Omit to hide the actions menu. */
 	readonly actions?: ProjectChatRowActions;
 	readonly showCost: boolean;
+	/**
+	 * Called before the chat changes sections: as the user pins or unpins it,
+	 * and with the reverted state when that request fails.
+	 */
+	readonly onPinChange: (pinned: boolean) => void;
+	readonly actionsTriggerRef: React.Ref<HTMLButtonElement>;
 };
 
 const ProjectChatCost: React.FC<{ readonly chat: Chat }> = ({ chat }) => {
@@ -59,9 +66,18 @@ const ProjectChatCost: React.FC<{ readonly chat: Chat }> = ({ chat }) => {
 		<Badge
 			asChild
 			size="sm"
-			className="shrink-0 tabular-nums group-hover:bg-surface-tertiary group-has-data-[state=open]:bg-surface-tertiary group-data-[state=open]:bg-surface-tertiary"
+			svgSize={null}
+			className="shrink-0 tabular-nums [&_svg]:p-0 group-hover:bg-surface-tertiary group-has-data-[state=open]:bg-surface-tertiary group-data-[state=open]:bg-surface-tertiary"
 		>
-			<span>{formatCostMicros(costQuery.data.total_cost_micros)}</span>
+			<span>
+				{/* Trims to cap height so the figure centers on the glyphs. */}
+				<span className="[text-box:trim-both_cap_alphabetic]">
+					{formatCostMicros(costQuery.data.total_cost_micros)}
+				</span>
+				<ChatCostTooltip
+					unpricedRequestCount={costQuery.data.unpriced_request_count}
+				/>
+			</span>
 		</Badge>
 	);
 };
@@ -71,6 +87,8 @@ export const ProjectChatRow: React.FC<ProjectChatRowProps> = ({
 	currentUser,
 	actions,
 	showCost,
+	onPinChange,
+	actionsTriggerRef,
 }) => {
 	const location = useLocation();
 	const {
@@ -90,6 +108,7 @@ export const ProjectChatRow: React.FC<ProjectChatRowProps> = ({
 	const pinMutation = useMutation({
 		...pinOptions,
 		onError: (error, chatId, context) => {
+			onPinChange(false);
 			pinOptions.onError(error, chatId, context);
 			toast.error(getErrorMessage(error, "Failed to pin agent."));
 		},
@@ -98,6 +117,7 @@ export const ProjectChatRow: React.FC<ProjectChatRowProps> = ({
 	const unpinMutation = useMutation({
 		...unpinOptions,
 		onError: (error, chatId, context) => {
+			onPinChange(true);
 			unpinOptions.onError(error, chatId, context);
 			toast.error(getErrorMessage(error, "Failed to unpin agent."));
 		},
@@ -132,8 +152,14 @@ export const ProjectChatRow: React.FC<ProjectChatRowProps> = ({
 		canManage,
 		hasWorkspace: Boolean(workspaceId),
 		archiveBlockedReason: getArchiveBlockedReason(chat.status, chat.children),
-		onPinAgent: () => pinMutation.mutate(chat.id),
-		onUnpinAgent: () => unpinMutation.mutate(chat.id),
+		onPinAgent: () => {
+			onPinChange(true);
+			pinMutation.mutate(chat.id);
+		},
+		onUnpinAgent: () => {
+			onPinChange(false);
+			unpinMutation.mutate(chat.id);
+		},
 		onArchiveAgent: () => archiveMutation.mutate(chat.id),
 		onUnarchiveAgent: () => unarchiveMutation.mutate(chat.id),
 		onArchived: actions?.navigateAfterArchive,
@@ -165,11 +191,12 @@ export const ProjectChatRow: React.FC<ProjectChatRowProps> = ({
 					className={cn("size-3.5 shrink-0", statusClassName)}
 				/>
 				<span className="min-w-0 max-w-104 flex-1 truncate">{chat.title}</span>
-				<span className="ml-auto flex shrink-0 items-center gap-3">
-					{showCost && <ProjectChatCost chat={chat} />}
-					<ChatPRStateIcon chat={chat} />
-				</span>
 			</Link>
+			{/* Outside the link because the cost tooltip trigger is a button. */}
+			<span className="flex shrink-0 items-center gap-3">
+				<ChatPRStateIcon chat={chat} />
+				{showCost && <ProjectChatCost chat={chat} />}
+			</span>
 			<div className="grid size-7 shrink-0 place-items-center *:[grid-area:1/1]">
 				<Avatar
 					role="img"
@@ -185,6 +212,7 @@ export const ProjectChatRow: React.FC<ProjectChatRowProps> = ({
 				{actions && (
 					<ChatActionsMenu {...sharedMenuItemProps}>
 						<Button
+							ref={actionsTriggerRef}
 							variant="subtle"
 							size="icon"
 							className="size-7 opacity-0 [@media(hover:hover)]:group-hover:opacity-100 group-has-focus-visible:opacity-100 data-[state=open]:opacity-100 group-data-[state=open]:opacity-100 [@media(hover:none)]:opacity-100"

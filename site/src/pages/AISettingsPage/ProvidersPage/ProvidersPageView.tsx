@@ -1,14 +1,7 @@
-import { ChevronDownIcon, PlusIcon } from "lucide-react";
 import { useNavigate } from "react-router";
 import type { AIProvider } from "#/api/typesGenerated";
 import { ErrorAlert } from "#/components/Alert/ErrorAlert";
-import { Button } from "#/components/Button/Button";
-import {
-	DropdownMenu,
-	DropdownMenuContent,
-	DropdownMenuItem,
-	DropdownMenuTrigger,
-} from "#/components/DropdownMenu/DropdownMenu";
+import { DropdownMenuItem } from "#/components/DropdownMenu/DropdownMenu";
 import {
 	SettingsHeader,
 	SettingsHeaderDescription,
@@ -25,6 +18,7 @@ import {
 import { TableEmpty } from "#/components/TableEmpty/TableEmpty";
 import { TableLoader } from "#/components/TableLoader/TableLoader";
 import { ProviderIcon } from "#/modules/aiModels/ProviderIcon";
+import { SelectProviderDropdown } from "#/pages/AISettingsPage/components/SelectProviderDropdown";
 import { addableProviders } from "#/pages/AISettingsPage/ProvidersPage/components/addableProviderTypes";
 import { ProviderRow } from "#/pages/AISettingsPage/ProvidersPage/components/ProviderRow";
 import { docs } from "#/utils/docs";
@@ -41,33 +35,21 @@ const AddProviderDropdown: React.FC<{ align?: "start" | "end" }> = ({
 }) => {
 	const navigate = useNavigate();
 	return (
-		<DropdownMenu>
-			<DropdownMenuTrigger asChild>
-				<Button variant="outline">
-					<PlusIcon />
-					<span>Add provider</span>
-					<ChevronDownIcon className="ml-1 size-icon-xs" />
-				</Button>
-			</DropdownMenuTrigger>
-			<DropdownMenuContent align={align} className="min-w-56">
-				<div className="px-2 py-1.5 text-xs text-content-secondary">
-					Select a provider
-				</div>
-				{addableProviders.map((entry) => (
-					<DropdownMenuItem
-						key={entry.value}
-						onSelect={() =>
-							void navigate(
-								`/ai/settings/providers/add?type=${encodeURIComponent(entry.value)}`,
-							)
-						}
-					>
-						<ProviderIcon provider={entry.value} />
-						<span>{entry.label}</span>
-					</DropdownMenuItem>
-				))}
-			</DropdownMenuContent>
-		</DropdownMenu>
+		<SelectProviderDropdown label="Add provider" align={align}>
+			{addableProviders.map((entry) => (
+				<DropdownMenuItem
+					key={entry.value}
+					onSelect={() =>
+						void navigate(
+							`/ai/settings/providers/add?type=${encodeURIComponent(entry.value)}`,
+						)
+					}
+				>
+					<ProviderIcon provider={entry.value} />
+					<span>{entry.label}</span>
+				</DropdownMenuItem>
+			))}
+		</SelectProviderDropdown>
 	);
 };
 
@@ -77,8 +59,6 @@ const ProvidersPageView: React.FC<ProvidersPageViewProps> = ({
 	error,
 	providers,
 }) => {
-	const navigate = useNavigate();
-
 	return (
 		<div>
 			<SettingsHeader actions={<AddProviderDropdown />}>
@@ -89,7 +69,7 @@ const ProvidersPageView: React.FC<ProvidersPageViewProps> = ({
 					other capabilities such as APIs, CLI or IDEs that use LLMs. By
 					default, users can supply their own keys for any provider.{" "}
 					<SettingsHeaderDocsLink
-						href={docs("/ai-governance/ai-gateway/setup#configure-providers")}
+						href={docs("/ai-governance/connect/setup#configure-providers")}
 					/>
 				</SettingsHeaderDescription>
 			</SettingsHeader>
@@ -98,7 +78,11 @@ const ProvidersPageView: React.FC<ProvidersPageViewProps> = ({
 					<ErrorAlert error={error} />
 				</div>
 			)}
-			<Table className="table-fixed" aria-label="AI providers">
+			<Table
+				className="table-fixed"
+				aria-label="AI providers"
+				aria-busy={isFetching}
+			>
 				<TableHeader>
 					<TableRow>
 						<TableHead className="w-1/3">Name</TableHead>
@@ -112,7 +96,7 @@ const ProvidersPageView: React.FC<ProvidersPageViewProps> = ({
 					</TableRow>
 				</TableHeader>
 				<TableBody size="lg">
-					{isLoading || isFetching ? (
+					{isLoading ? (
 						<TableLoader />
 					) : providers.length === 0 ? (
 						<TableEmpty
@@ -124,9 +108,7 @@ const ProvidersPageView: React.FC<ProvidersPageViewProps> = ({
 							<ProviderRow
 								key={provider.name}
 								provider={provider}
-								onClick={() =>
-									navigate(`/ai/settings/providers/${provider.name}`)
-								}
+								link={`/ai/settings/providers/${provider.name}`}
 							/>
 						))
 					)}

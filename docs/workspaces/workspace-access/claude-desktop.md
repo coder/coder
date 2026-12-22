@@ -1,5 +1,6 @@
 ---
 title: Claude Desktop
+description: Let Claude Desktop access your Coder workspaces.
 ---
 
 [Claude Desktop](https://claude.com/download) is Anthropic's desktop app for Claude.
@@ -76,5 +77,5 @@ To explore other ways to use Claude with Coder:
   Unlike the Claude Desktop integration, Agent Relay orchestrates the workspaces itself.
   It creates a workspace from a template for each session and deletes it when the session ends, instead of using your existing workspaces.
   Visit the [Agent Relay overview](../../agent-relay/index.md) for how it works.
-- [Claude Code with AI Gateway](../../ai-governance/ai-gateway/clients/claude-code.md): route Claude Code running in a workspace through AI Gateway.
+- [Claude Code with AI Gateway](../../ai-governance/connect/clients/claude-code.md): route Claude Code running in a workspace through AI Gateway.
 - [Sign in to Claude Code with a Claude subscription](./claude-code-subscription.md): authenticate Claude Code in a workspace with your Claude subscription.

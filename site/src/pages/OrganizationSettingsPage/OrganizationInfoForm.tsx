@@ -83,13 +83,12 @@ export const OrganizationInfoForm: React.FC<OrganizationInfoFormProps> = ({
 					title="Info"
 					description="The name and description of the organization."
 				>
-					<fieldset disabled={form.isSubmitting} className="p-0 m-0 w-full">
+					<fieldset disabled={form.isSubmitting} className="w-full">
 						<FormFields>
 							<FormField
 								field={getFieldHelpers("name")}
 								label="Slug"
 								onChange={onChangeTrimmed(form)}
-								autoFocus
 							/>
 							<FormField
 								field={getFieldHelpers("display_name")}

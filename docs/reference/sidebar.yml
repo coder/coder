@@ -1,0 +1,22 @@
+title: Reference
+path: ./index.md
+children:
+  - title: Glossary
+    path: ./glossary.md
+  - title: Releases
+    path: ./releases.md
+  - title: Feature stages
+    path: ./feature-stages.md
+  - title: REST API
+    path: ./api/index.md
+    folder: api
+  - title: Command Line
+    path: ./cli/index.md
+    folder: cli
+  - title: API key scopes
+    path: ./api-key-scopes.md
+  - title: Workspace related data
+    path: ./workspace-related-data.md
+  - folder: agent-api
+  - title: FAQs
+    path: ./faqs.md

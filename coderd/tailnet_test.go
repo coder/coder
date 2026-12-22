@@ -85,7 +85,7 @@ func TestServerTailnet_AgentConn_Unreachable(t *testing.T) {
 
 	var logs bytes.Buffer
 	logger := slog.Make(slogjson.Sink(&logs)).Leveled(slog.LevelDebug)
-	requestLogger := loggermw.NewRequestLogger(logger, http.MethodGet, time.Now())
+	requestLogger := loggermw.NewRequestLogger(logger, http.MethodGet, "", time.Now())
 	ctx = loggermw.WithRequestLogger(ctx, requestLogger)
 
 	dialCtx, dialCancel := context.WithTimeout(ctx, testutil.IntervalSlow)
@@ -164,7 +164,7 @@ func TestServerTailnet_AgentConn_NotCounted(t *testing.T) {
 
 			var logs bytes.Buffer
 			logger := slog.Make(slogjson.Sink(&logs)).Leveled(slog.LevelDebug)
-			requestLogger := loggermw.NewRequestLogger(logger, http.MethodGet, time.Now())
+			requestLogger := loggermw.NewRequestLogger(logger, http.MethodGet, "", time.Now())
 			ctx = loggermw.WithRequestLogger(ctx, requestLogger)
 
 			dialCtx, dialCancel := tt.dialCtx(ctx)
@@ -208,10 +208,12 @@ func TestServerTailnet_DERPConnects(t *testing.T) {
 	defer release()
 	require.True(t, conn.AwaitReachable(ctx))
 
-	// One connection to the embedded relay after startup.
+	// At least one connection to the embedded relay after startup. Magicsock
+	// closes DERP connections without a local address on rebind, and the
+	// in-memory pipe never has one, so a rebind redials and counts again.
 	metrics, err := registry.Gather()
 	require.NoError(t, err)
-	assert.True(t, testutil.PromCounterHasValue(t, metrics, 1, "coder_servertailnet_derp_connects_total"))
+	assert.True(t, testutil.PromCounterAssertion(t, metrics, func(v float64) bool { return v >= 1 }, "coder_servertailnet_derp_connects_total"))
 }
 
 func TestServerTailnet_AgentConn_NoSTUN(t *testing.T) {
@@ -278,7 +280,7 @@ func TestServerTailnet_ReverseProxy_Unreachable(t *testing.T) {
 
 	var logs bytes.Buffer
 	logger := slog.Make(slogjson.Sink(&logs)).Leveled(slog.LevelDebug)
-	requestLogger := loggermw.NewRequestLogger(logger, http.MethodGet, time.Now())
+	requestLogger := loggermw.NewRequestLogger(logger, http.MethodGet, "", time.Now())
 
 	u, err := url.Parse(fmt.Sprintf("http://127.0.0.1:%d", workspacesdk.AgentHTTPAPIServerPort))
 	require.NoError(t, err)
@@ -339,9 +341,9 @@ func TestServerTailnet_ReverseProxy_TCPDialFailure(t *testing.T) {
 
 	var logs bytes.Buffer
 	logger := slog.Make(slogjson.Sink(&logs)).Leveled(slog.LevelDebug)
-	requestLogger := loggermw.NewRequestLogger(logger, http.MethodGet, time.Now())
+	requestLogger := loggermw.NewRequestLogger(logger, http.MethodGet, "", time.Now())
 
-	u, err := url.Parse(fmt.Sprintf("http://127.0.0.1:%d", testutil.RandomPort(t)))
+	u, err := url.Parse(fmt.Sprintf("http://127.0.0.1:%d", closedPort(ctx, t)))
 	require.NoError(t, err)
 
 	rp := serverTailnet.ReverseProxy(u, u, a.id, appurl.ApplicationURL{}, "")
@@ -377,6 +379,95 @@ func TestServerTailnet_ReverseProxy_TCPDialFailure(t *testing.T) {
 	for _, m := range metrics {
 		assert.NotEqual(t, "coder_servertailnet_agent_unreachable_total", m.GetName())
 	}
+}
+
+func TestServerTailnet_ReverseProxy_PreviewTCPDialFailure(t *testing.T) {
+	t.Parallel()
+
+	t.Run("ExperimentEnabled", func(t *testing.T) {
+		t.Parallel()
+
+		agents, serverTailnet := setupServerTailnetAgentWithExperiments(t, 1, codersdk.Experiments{codersdk.ExperimentOpenPreview})
+		a := agents[0]
+
+		ctx := testutil.Context(t, testutil.WaitMedium)
+		port := closedPort(ctx, t)
+		u, err := url.Parse(fmt.Sprintf("http://127.0.0.1:%d", port))
+		require.NoError(t, err)
+
+		t.Run("PortPreview", func(t *testing.T) {
+			t.Parallel()
+
+			rp := serverTailnet.ReverseProxy(u, u, a.id, appurl.ApplicationURL{
+				AppSlugOrPort: fmt.Sprintf("preview--%d", port),
+			}, "")
+
+			rw := httptest.NewRecorder()
+			ctx := testutil.Context(t, testutil.WaitMedium)
+			req := httptest.NewRequest(http.MethodGet, u.String(), nil).WithContext(ctx)
+
+			rp.ServeHTTP(rw, req)
+			res := rw.Result()
+			defer res.Body.Close()
+
+			require.Equal(t, http.StatusBadGateway, res.StatusCode)
+			body, err := io.ReadAll(res.Body)
+			require.NoError(t, err)
+			assert.Contains(t, string(body), fmt.Sprintf("Could not connect to port %d in the workspace.", port))
+			assert.NotContains(t, string(body), "Back to site")
+		})
+
+		t.Run("FilePreview", func(t *testing.T) {
+			t.Parallel()
+
+			rp := serverTailnet.ReverseProxy(u, u, a.id, appurl.ApplicationURL{
+				AppSlugOrPort: "preview--0123abcd",
+			}, "")
+
+			rw := httptest.NewRecorder()
+			ctx := testutil.Context(t, testutil.WaitMedium)
+			req := httptest.NewRequest(http.MethodGet, u.String(), nil).WithContext(ctx)
+
+			rp.ServeHTTP(rw, req)
+			res := rw.Result()
+			defer res.Body.Close()
+
+			require.Equal(t, http.StatusBadGateway, res.StatusCode)
+			body, err := io.ReadAll(res.Body)
+			require.NoError(t, err)
+			assert.NotContains(t, string(body), "Could not connect to port")
+			assert.NotContains(t, string(body), "Back to site")
+		})
+	})
+
+	t.Run("ExperimentDisabled", func(t *testing.T) {
+		t.Parallel()
+
+		agents, serverTailnet := setupServerTailnetAgent(t, 1)
+		a := agents[0]
+
+		ctx := testutil.Context(t, testutil.WaitMedium)
+		port := closedPort(ctx, t)
+		u, err := url.Parse(fmt.Sprintf("http://127.0.0.1:%d", port))
+		require.NoError(t, err)
+
+		rp := serverTailnet.ReverseProxy(u, u, a.id, appurl.ApplicationURL{
+			AppSlugOrPort: fmt.Sprintf("preview--%d", port),
+		}, "")
+
+		rw := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodGet, u.String(), nil).WithContext(ctx)
+
+		rp.ServeHTTP(rw, req)
+		res := rw.Result()
+		defer res.Body.Close()
+
+		require.Equal(t, http.StatusBadGateway, res.StatusCode)
+		body, err := io.ReadAll(res.Body)
+		require.NoError(t, err)
+		assert.NotContains(t, string(body), "Could not connect to port")
+		assert.Contains(t, string(body), "Back to site")
+	})
 }
 
 func TestServerTailnet_ReverseProxy(t *testing.T) {
@@ -704,12 +795,41 @@ func (w *wrappedListener) getDials() int {
 	return int(w.dials.Load())
 }
 
+// closedPort returns a loopback port that refuses connections. The port is
+// below the OS ephemeral port range, so a listener on port 0 cannot be given
+// it before the caller dials it.
+func closedPort(ctx context.Context, t *testing.T) int {
+	t.Helper()
+
+	var dialer net.Dialer
+	for port := 20000; port < 30000; port++ {
+		open := false
+		// The agent retries on ::1 when its dial to 127.0.0.1 fails.
+		for _, host := range []string{"127.0.0.1", "::1"} {
+			conn, err := dialer.DialContext(ctx, "tcp", net.JoinHostPort(host, strconv.Itoa(port)))
+			if err == nil {
+				_ = conn.Close()
+				open = true
+			}
+		}
+		if !open {
+			return port
+		}
+	}
+	t.Fatal("no closed port between 20000 and 29999")
+	return 0
+}
+
 type agentWithID struct {
 	id uuid.UUID
 	agent.Agent
 }
 
 func setupServerTailnetAgent(t *testing.T, agentNum int, opts ...tailnettest.DERPAndStunOption) ([]agentWithID, *coderd.ServerTailnet) {
+	return setupServerTailnetAgentWithExperiments(t, agentNum, nil, opts...)
+}
+
+func setupServerTailnetAgentWithExperiments(t *testing.T, agentNum int, experiments codersdk.Experiments, opts ...tailnettest.DERPAndStunOption) ([]agentWithID, *coderd.ServerTailnet) {
 	logger := testutil.Logger(t)
 	derpMap, derpServer := tailnettest.RunDERPAndSTUN(t, opts...)
 
@@ -764,12 +884,22 @@ func setupServerTailnetAgent(t *testing.T, agentNum int, opts ...tailnettest.DER
 		false,
 		!derpMap.HasSTUN(),
 		trace.NewNoopTracerProvider(),
+		experiments,
 	)
 	require.NoError(t, err)
 
 	t.Cleanup(func() {
 		_ = serverTailnet.Close()
 	})
+
+	// Dialing before the server advertises its relay can lose the first
+	// handshake and leave the test waiting for a WireGuard retry.
+	if agentNum > 0 {
+		require.Eventually(t, func() bool {
+			node := coord.Node(dialer.ClientID)
+			return node != nil && node.PreferredDERP != 0
+		}, testutil.WaitShort, testutil.IntervalFast)
+	}
 
 	return agents, serverTailnet
 }

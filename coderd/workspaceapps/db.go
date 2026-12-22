@@ -29,6 +29,8 @@ import (
 	"github.com/coder/coder/v2/coderd/rbac"
 	"github.com/coder/coder/v2/coderd/rbac/policy"
 	"github.com/coder/coder/v2/coderd/tracing"
+	"github.com/coder/coder/v2/coderd/workspaceapps/appurl"
+	"github.com/coder/coder/v2/coderd/x/previewhost"
 	"github.com/coder/coder/v2/codersdk"
 )
 
@@ -48,6 +50,7 @@ type DBTokenProvider struct {
 	WorkspaceAgentInactiveTimeout   time.Duration
 	WorkspaceAppAuditSessionTimeout time.Duration
 	Keycache                        cryptokeys.SigningKeycache
+	Experiments                     codersdk.Experiments
 
 	// agentOfflineTotal counts requests that got the agent offline page. Unlike
 	// coderd_agents_connections, which samples agent status once a minute, it
@@ -71,6 +74,7 @@ func NewDBTokenProvider(ctx context.Context,
 	workspaceAppAuditSessionTimeout time.Duration,
 	signer cryptokeys.SigningKeycache,
 	reg prometheus.Registerer,
+	experiments codersdk.Experiments,
 ) SignedTokenProvider {
 	if workspaceAgentInactiveTimeout == 0 {
 		workspaceAgentInactiveTimeout = 1 * time.Minute
@@ -99,6 +103,7 @@ func NewDBTokenProvider(ctx context.Context,
 		WorkspaceAgentInactiveTimeout:   workspaceAgentInactiveTimeout,
 		WorkspaceAppAuditSessionTimeout: workspaceAppAuditSessionTimeout,
 		Keycache:                        signer,
+		Experiments:                     experiments,
 		agentOfflineTotal:               agentOfflineTotal,
 	}
 }
@@ -150,6 +155,25 @@ func (p *DBTokenProvider) Issue(ctx context.Context, rw http.ResponseWriter, r *
 
 	aReq.apiKey = apiKey // Update audit request.
 
+	_, isPreview := appurl.ParsePreviewSlug(appReq.AppSlugOrPort)
+	if isPreview && (!p.Experiments.Enabled(codersdk.ExperimentOpenPreview) || appReq.AccessMethod != AccessMethodSubdomain) {
+		WriteWorkspaceApp404(p.Logger, p.DashboardURL, rw, r, &appReq, nil, "previews require the open-preview experiment and a subdomain app URL")
+		return nil, "", false
+	}
+	// This also refuses workspace proxies' previews, whose tokens coderd
+	// issues here.
+	if err := previewhost.CheckCookieConfig(p.DeploymentValues.HTTPCookies); isPreview && err != nil {
+		WriteWorkspaceApp404(p.Logger, p.DashboardURL, rw, r, &appReq, nil, err.Error())
+		return nil, "", false
+	}
+	// A preview signs in only from the dashboard. The auth redirect below
+	// would set the cookie for the whole app wildcard, and the wrapper's
+	// frame-src blocks its cross-origin hop anyway.
+	if isPreview && apiKey == nil {
+		writePreviewSignedOut(rw, r, p.DashboardURL)
+		return nil, "", false
+	}
+
 	// Lookup workspace app details from DB.
 	dbReq, err := appReq.getDatabase(dangerousSystemCtx, p.Database)
 	switch {
@@ -166,6 +190,15 @@ func (p *DBTokenProvider) Issue(ctx context.Context, rw http.ResponseWriter, r *
 
 	aReq.dbReq = dbReq // Update audit request.
 
+	// A preview runs code that the agent wrote. The code runs as the user
+	// who opens the preview. Only the workspace owner can open a preview.
+	// The owner sharing level also admits site owners and users the
+	// workspace is shared with. This check refuses them.
+	if isPreview && apiKey.UserID != dbReq.Workspace.OwnerID {
+		WriteWorkspaceApp404(p.Logger, p.DashboardURL, rw, r, &appReq, nil, "previews open only for the workspace owner")
+		return nil, "", false
+	}
+
 	token.UserID = dbReq.UserID
 	token.WorkspaceID = dbReq.Workspace.ID
 	token.AgentID = dbReq.Agent.ID
@@ -173,14 +206,17 @@ func (p *DBTokenProvider) Issue(ctx context.Context, rw http.ResponseWriter, r *
 		token.AppURL = dbReq.AppURL.String()
 	}
 	token.CORSBehavior = codersdk.CORSBehavior(dbReq.CorsBehavior)
+	token.AppSharingLevel = codersdk.WorkspaceAppSharingLevel(p.effectiveSharingLevel(dbReq))
+	token.AllowCrossOriginRequests = p.DeploymentValues.Dangerous.AllowCrossOriginAppRequests.Value()
 
 	// Verify the user has access to the app.
-	authed, warnings, err := p.authorizeRequest(r.Context(), authz, dbReq)
+	admittedLevel, warnings, err := p.authorizeRequest(r.Context(), authz, dbReq)
 	if err != nil {
 		WriteWorkspaceApp500(p.Logger, p.DashboardURL, rw, r, &appReq, err, "verify authz")
 		return nil, "", false
 	}
-	if !authed {
+	token.AdmittedLevel = codersdk.WorkspaceAppSharingLevel(admittedLevel)
+	if admittedLevel == "" {
 		if apiKey != nil {
 			// The request has a valid API key but insufficient permissions.
 			WriteWorkspaceApp404(p.Logger, p.DashboardURL, rw, r, &appReq, warnings, "insufficient permissions")
@@ -280,11 +316,26 @@ func (p *DBTokenProvider) Issue(ctx context.Context, rw http.ResponseWriter, r *
 	return &token, tokenStr, true
 }
 
-// authorizeRequest returns true if the request is authorized. The returned []string
-// are warnings that aid in debugging. These messages do not prevent authorization,
-// but may indicate that the request is not configured correctly.
+// effectiveSharingLevel returns the app's sharing level for the request.
+// Path apps are forced to the owner level unless path app sharing is
+// enabled.
+func (p *DBTokenProvider) effectiveSharingLevel(dbReq *databaseRequest) database.AppSharingLevel {
+	isPathApp := dbReq.AccessMethod == "" || dbReq.AccessMethod == AccessMethodPath
+	if isPathApp && !p.DeploymentValues.Dangerous.AllowPathAppSharing.Value() {
+		return database.AppSharingLevelOwner
+	}
+	return dbReq.AppSharingLevel
+}
+
+// authorizeRequest returns the sharing level the request is admitted at, or
+// an empty level if it is not authorized. The level is "owner" when the
+// workspace's own permissions admit the user, such as its owner and users and
+// groups it is shared with. Otherwise it is the app's sharing level that
+// admitted them. The returned []string are warnings that aid in
+// debugging. These messages do not prevent authorization, but may indicate
+// that the request is not configured correctly.
 // If an error is returned, the request should be aborted with a 500 error.
-func (p *DBTokenProvider) authorizeRequest(ctx context.Context, roles *rbac.Subject, dbReq *databaseRequest) (bool, []string, error) {
+func (p *DBTokenProvider) authorizeRequest(ctx context.Context, roles *rbac.Subject, dbReq *databaseRequest) (database.AppSharingLevel, []string, error) {
 	var warnings []string
 	accessMethod := dbReq.AccessMethod
 	if accessMethod == "" {
@@ -298,24 +349,24 @@ func (p *DBTokenProvider) authorizeRequest(ctx context.Context, roles *rbac.Subj
 	//
 	// Site owners are blocked from accessing path-based apps unless the
 	// Dangerous.AllowPathAppSiteOwnerAccess flag is enabled in the check below.
-	sharingLevel := dbReq.AppSharingLevel
-	if isPathApp && !p.DeploymentValues.Dangerous.AllowPathAppSharing.Value() {
-		if dbReq.AppSharingLevel != database.AppSharingLevelOwner {
-			// This is helpful for debugging, and ok to leak to the user.
-			// This is because the app has the sharing level set to something that
-			// should be shared, but we are disabling it from a deployment wide
-			// flag. So the template should be fixed to set the sharing level to
-			// "owner" instead and this will not appear.
-			warnings = append(warnings, fmt.Sprintf("unable to use configured sharing level %q because path-based app sharing is disabled (see --dangerous-allow-path-app-sharing), using sharing level \"owner\" instead", sharingLevel))
-		}
-		sharingLevel = database.AppSharingLevelOwner
+	sharingLevel := p.effectiveSharingLevel(dbReq)
+	if sharingLevel != dbReq.AppSharingLevel {
+		// This is helpful for debugging, and ok to leak to the user.
+		// This is because the app has the sharing level set to something that
+		// should be shared, but we are disabling it from a deployment wide
+		// flag. So the template should be fixed to set the sharing level to
+		// "owner" instead and this will not appear.
+		warnings = append(warnings, fmt.Sprintf("unable to use configured sharing level %q because path-based app sharing is disabled (see --dangerous-allow-path-app-sharing), using sharing level \"owner\" instead", dbReq.AppSharingLevel))
 	}
 
 	// Short circuit if not authenticated.
 	if roles == nil {
 		// The user is not authenticated, so they can only access the app if it
 		// is public.
-		return sharingLevel == database.AppSharingLevelPublic, warnings, nil
+		if sharingLevel == database.AppSharingLevelPublic {
+			return database.AppSharingLevelPublic, warnings, nil
+		}
+		return "", warnings, nil
 	}
 
 	// Block anyone from accessing workspaces they don't own in path-based apps
@@ -335,7 +386,7 @@ func (p *DBTokenProvider) authorizeRequest(ctx context.Context, roles *rbac.Subj
 		if slices.Contains(roles.Roles.Names(), rbac.RoleOwner()) {
 			warnings = append(warnings, "path-based apps with \"owner\" share level are only accessible by the workspace owner (see --dangerous-allow-path-app-site-owner-access)")
 		}
-		return false, warnings, nil
+		return "", warnings, nil
 	}
 
 	// Figure out which RBAC resource to check. For terminals we use execution
@@ -369,7 +420,7 @@ func (p *DBTokenProvider) authorizeRequest(ctx context.Context, roles *rbac.Subj
 	// scope allows it).
 	err := p.Authorizer.Authorize(ctx, *roles, rbacAction, rbacResource)
 	if err == nil {
-		return true, []string{}, nil
+		return database.AppSharingLevelOwner, []string{}, nil
 	}
 
 	switch sharingLevel {
@@ -382,41 +433,56 @@ func (p *DBTokenProvider) authorizeRequest(ctx context.Context, roles *rbac.Subj
 		// to connect to the actor's own workspace. This enforces scopes.
 		err := p.Authorizer.Authorize(ctx, *roles, rbacAction, rbacResourceOwned)
 		if err == nil {
-			return true, []string{}, nil
+			return database.AppSharingLevelAuthenticated, []string{}, nil
 		}
 	case database.AppSharingLevelOrganization:
 		// First check if they have permission to connect to their own workspace (enforces scopes)
 		err := p.Authorizer.Authorize(ctx, *roles, rbacAction, rbacResourceOwned)
 		if err != nil {
-			return false, warnings, nil
+			return "", warnings, nil
 		}
 
 		// Check if the user is a member of the same organization as the workspace.
 		workspaceOrgID := dbReq.Workspace.OrganizationID
 		isMember, err := roles.HasOrganizationMembership(workspaceOrgID)
 		if err != nil {
-			return false, warnings, xerrors.Errorf("check organization membership: %w", err)
+			return "", warnings, xerrors.Errorf("check organization membership: %w", err)
 		}
 		if isMember {
-			return true, []string{}, nil
+			return database.AppSharingLevelOrganization, []string{}, nil
 		}
 		// User is not a member of the workspace's organization.
-		return false, warnings, nil
+		return "", warnings, nil
 	case database.AppSharingLevelPublic:
 		// We don't really care about scopes and stuff if it's public anyways.
 		// Someone with a restricted-scope API key could just not submit the API
 		// key cookie in the request and access the page.
-		return true, []string{}, nil
+		return database.AppSharingLevelPublic, []string{}, nil
 	}
 
 	// No checks were successful.
-	return false, warnings, nil
+	return "", warnings, nil
 }
 
 type connLogRequest struct {
 	time   time.Time
 	apiKey *database.APIKey
 	dbReq  *databaseRequest
+}
+
+// statusWriterOf returns the status writer under w. A preview host wraps it
+// in the preview policy writer.
+func statusWriterOf(w http.ResponseWriter) (*tracing.StatusWriter, bool) {
+	for {
+		if sw, ok := w.(*tracing.StatusWriter); ok {
+			return sw, true
+		}
+		u, ok := w.(interface{ Unwrap() http.ResponseWriter })
+		if !ok {
+			return nil, false
+		}
+		w = u.Unwrap()
+	}
 }
 
 // connLogInitRequest creates a new connection log session and connect log for the
@@ -429,7 +495,7 @@ type connLogRequest struct {
 func (p *DBTokenProvider) connLogInitRequest(w http.ResponseWriter, r *http.Request) (aReq *connLogRequest, commit func()) {
 	// Get the status writer from the request context so we can figure
 	// out the HTTP status and autocommit the audit log.
-	sw, ok := w.(*tracing.StatusWriter)
+	sw, ok := statusWriterOf(w)
 	if !ok {
 		panic("dev error: http.ResponseWriter is not *tracing.StatusWriter")
 	}
@@ -474,11 +540,15 @@ func (p *DBTokenProvider) connLogInitRequest(w http.ResponseWriter, r *http.Requ
 			method     database.ConnectionLogMethod
 			slugOrPort = aReq.dbReq.AppSlugOrPort
 		)
+		preview, _ := appurl.ParsePreviewSlug(slugOrPort)
 
 		switch {
 		case aReq.dbReq.AccessMethod == AccessMethodTerminal:
 			method = database.ConnectionLogMethodWorkspaceApp
 			slugOrPort = "terminal"
+		case preview.ID != "":
+			// A file preview has no app row, but it serves files, not a port.
+			method = database.ConnectionLogMethodWorkspaceApp
 		case aReq.dbReq.App.ID == uuid.Nil:
 			method = database.ConnectionLogMethodPortForwarding
 		default:

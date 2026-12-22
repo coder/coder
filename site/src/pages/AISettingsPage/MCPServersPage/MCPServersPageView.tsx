@@ -139,7 +139,7 @@ const MCPServersPageView: React.FC<MCPServersPageViewProps> = ({
 				<TableHeader>
 					<TableRow>
 						<TableHead className="w-1/2">Name</TableHead>
-						<TableHead className="w-1/5">Auth Method</TableHead>
+						<TableHead className="w-1/5">Auth method</TableHead>
 						<TableHead className="w-1/5">Availability</TableHead>
 						<TableHead className="w-12">
 							<span className="sr-only">Open server</span>
@@ -177,12 +177,9 @@ const MCPServersPageView: React.FC<MCPServersPageViewProps> = ({
 							<MCPServerRow
 								key={server.id}
 								server={server}
-								onClick={
+								link={
 									canOpenServer
-										? () =>
-												void navigate(
-													updateMCPServerPath(server.id, organization),
-												)
+										? updateMCPServerPath(server.id, organization)
 										: undefined
 								}
 							/>

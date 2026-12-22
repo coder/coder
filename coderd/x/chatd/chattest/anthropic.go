@@ -8,6 +8,8 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
+
+	"github.com/coder/coder/v2/testutil"
 )
 
 // AnthropicHandler handles Anthropic API requests and returns a response.
@@ -137,7 +139,7 @@ func NewAnthropic(t testing.TB, handler AnthropicHandler) string {
 	mux.HandleFunc("POST /v1/messages", s.handleMessages)
 
 	server := httptest.NewServer(mux)
-	t.Cleanup(server.Close)
+	testutil.Cleanup(t, server.Close)
 	return server.URL
 }
 

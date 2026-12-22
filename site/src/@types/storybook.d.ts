@@ -14,7 +14,8 @@ import type { Permissions } from "#/modules/permissions";
 declare module "@storybook/react-vite" {
 	type WebSocketEvent =
 		| { event: "message"; data: string }
-		| { event: "open" | "error" | "close" };
+		| { event: "close"; code?: number; reason?: string }
+		| { event: "open" | "error" };
 	interface Parameters {
 		features?: (FeatureName | ({ name: FeatureName } & Partial<Feature>))[];
 		experiments?: Experiments;

@@ -9,7 +9,7 @@ import {
 	type RouteObject,
 	RouterProvider,
 } from "react-router";
-import { AppProviders } from "#/App";
+import { AppProviders } from "#/AppProviders";
 import {
 	TOOLTIP_DELAY_DURATION,
 	TooltipProvider,
@@ -42,9 +42,9 @@ export function createTestQueryClient() {
 
 export const renderWithRouter = (
 	router: ReturnType<typeof createMemoryRouter>,
+	/** Lets a test seed the cache before the first render. */
+	queryClient: QueryClient = createTestQueryClient(),
 ) => {
-	const queryClient = createTestQueryClient();
-
 	return {
 		...testingLibraryRender(
 			<AppProviders queryClient={queryClient}>

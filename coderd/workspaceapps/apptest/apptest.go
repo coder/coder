@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"net"
 	"net/http"
 	"net/http/cookiejar"
@@ -30,9 +31,11 @@ import (
 	"github.com/coder/coder/v2/coderd/jwtutils"
 	"github.com/coder/coder/v2/coderd/rbac"
 	"github.com/coder/coder/v2/coderd/workspaceapps"
+	"github.com/coder/coder/v2/coderd/workspaceapps/appurl"
 	"github.com/coder/coder/v2/codersdk"
 	"github.com/coder/coder/v2/codersdk/workspacesdk"
 	"github.com/coder/coder/v2/testutil"
+	"github.com/coder/websocket"
 )
 
 // Run runs the entire workspace app test suite against deployments minted
@@ -45,6 +48,15 @@ import (
 func Run(t *testing.T, appHostIsPrimary bool, factory DeploymentFactory) {
 	setupProxyTest := func(t *testing.T, opts *DeploymentOptions) *Details {
 		return setupProxyTestWithFactory(t, factory, opts)
+	}
+	// signInHost returns the sign-in host, with the port the dashboard links
+	// subdomain apps with.
+	signInHost := func(d *Details) string {
+		wildcard := d.Options.AppHost
+		if appHostIsPrimary {
+			wildcard = appurl.SubdomainAppHost(wildcard, d.SDKClient.URL)
+		}
+		return appurl.SignInHost(wildcard)
 	}
 
 	t.Run("ReconnectingPTY", func(t *testing.T) {
@@ -99,6 +111,43 @@ func Run(t *testing.T, appHostIsPrimary bool, factory DeploymentFactory) {
 			testReconnectingPTY(ctx, t, unauthedAppClient, appDetails.Agent.ID, issueRes.SignedToken)
 			assertWorkspaceLastUsedAtUpdated(t, appDetails, testutil.WaitLong)
 		})
+
+		t.Run("Exited", func(t *testing.T) {
+			t.Parallel()
+			appDetails := setupProxyTest(t, nil)
+			ctx := testutil.Context(t, testutil.WaitLong)
+
+			client := appDetails.AppClient(t)
+			u, err := client.URL.Parse(fmt.Sprintf("/api/v2/workspaceagents/%s/pty", appDetails.Agent.ID))
+			require.NoError(t, err)
+			q := u.Query()
+			q.Set("reconnect", uuid.NewString())
+			q.Set("command", "exit 3")
+			// Only the buffered backend reports exit codes.
+			q.Set("backend_type", "buffered")
+			u.RawQuery = q.Encode()
+
+			//nolint:bodyclose // The websocket owns the response body.
+			conn, _, err := websocket.Dial(ctx, u.String(), &websocket.DialOptions{
+				HTTPClient: client.HTTPClient,
+				HTTPHeader: http.Header{
+					codersdk.SessionTokenHeader: []string{client.SessionToken()},
+				},
+			})
+			require.NoError(t, err)
+
+			// Reads fail, and close the connection, once coderd closes it.
+			for {
+				_, _, err = conn.Read(ctx)
+				if err != nil {
+					break
+				}
+			}
+			var closeErr websocket.CloseError
+			require.ErrorAs(t, err, &closeErr)
+			require.Equal(t, workspacesdk.ReconnectingPTYExitedCloseCode, closeErr.Code)
+			require.Equal(t, "3", closeErr.Reason)
+		})
 	})
 
 	t.Run("WorkspaceAppsProxyPath", func(t *testing.T) {
@@ -124,6 +173,43 @@ func Run(t *testing.T, appHostIsPrimary bool, factory DeploymentFactory) {
 			// Even though path-based apps are disabled, the request should indicate
 			// that the workspace was used.
 			assertWorkspaceLastUsedAtNotUpdated(t, appDetails, testutil.WaitLong)
+		})
+
+		// Path apps share one origin, so a visitor who reaches a path app
+		// only through its sharing level may not register a service worker,
+		// and no path app may widen a worker's scope beyond its path.
+		t.Run("ServiceWorker", func(t *testing.T) {
+			t.Parallel()
+
+			for _, pathAppSharing := range []bool{false, true} {
+				t.Run(fmt.Sprintf("PathAppSharing=%t", pathAppSharing), func(t *testing.T) {
+					t.Parallel()
+
+					appDetails := setupProxyTest(t, &DeploymentOptions{
+						DangerousAllowPathAppSharing: pathAppSharing,
+						headers:                      http.Header{"Service-Worker-Allowed": {"/"}},
+					})
+					ctx := testutil.Context(t, testutil.WaitLong)
+					client := appDetails.AppClient(t)
+
+					status, header := serviceWorkerScriptStatus(ctx, t, client, appDetails.PathAppURL(appDetails.Apps.Owner).String())
+					require.Equal(t, http.StatusOK, status)
+					require.Empty(t, header.Get("Service-Worker-Allowed"))
+
+					// The owner may register one on a public path app too.
+					publicURL := appDetails.PathAppURL(appDetails.Apps.Public).String()
+					status, _ = serviceWorkerScriptStatus(ctx, t, client, publicURL)
+					require.Equal(t, http.StatusOK, status)
+
+					if pathAppSharing {
+						userClient, _ := coderdtest.CreateAnotherUser(t, appDetails.SDKClient, appDetails.FirstUser.OrganizationID, rbac.RoleMember())
+						userAppClient := appDetails.AppClient(t)
+						userAppClient.SetSessionToken(userClient.SessionToken())
+						status, _ = serviceWorkerScriptStatus(ctx, t, userAppClient, publicURL)
+						require.Equal(t, http.StatusForbidden, status)
+					}
+				})
+			}
 		})
 
 		t.Run("LoginWithoutAuthOnPrimary", func(t *testing.T) {
@@ -798,7 +884,12 @@ func Run(t *testing.T, appHostIsPrimary bool, factory DeploymentFactory) {
 
 				ctx := testutil.Context(t, testutil.WaitLong)
 
-				var reqHeaders http.Header
+				// The app can be hit by more than one request at a time, so
+				// guard the headers it records.
+				var (
+					reqHeadersMu sync.Mutex
+					reqHeaders   http.Header
+				)
 				// Setup an HTTP handler which is the "app"; this handler conditionally responds
 				// to requests based on the CORS behavior
 				appDetails := setupProxyTest(t, &DeploymentOptions{
@@ -807,7 +898,9 @@ func Run(t *testing.T, appHostIsPrimary bool, factory DeploymentFactory) {
 						assert.ErrorIs(t, err, http.ErrNoCookie)
 
 						// Store the request headers for later assertions
-						reqHeaders = r.Header
+						reqHeadersMu.Lock()
+						reqHeaders = r.Header.Clone()
+						reqHeadersMu.Unlock()
 
 						switch tc.behavior {
 						case codersdk.CORSBehaviorPassthru:
@@ -863,15 +956,278 @@ func Run(t *testing.T, appHostIsPrimary bool, factory DeploymentFactory) {
 				assert.Equal(t, tc.expectedStatusCode, resp.StatusCode)
 				assert.NoError(t, err)
 				if tc.checkRequestHeaders != nil {
-					tc.checkRequestHeaders(t, origin, reqHeaders)
+					reqHeadersMu.Lock()
+					gotHeaders := reqHeaders
+					reqHeadersMu.Unlock()
+					tc.checkRequestHeaders(t, origin, gotHeaders)
 				}
 				tc.checkResponseHeaders(t, origin, resp.Header)
 			})
 		}
 	})
 
+	// Writes and WebSockets from origins the app's owner doesn't control
+	// never reach a non-public app.
+	t.Run("CrossOriginRequests", func(t *testing.T) {
+		t.Parallel()
+
+		echoHandler := http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+			if r.Header.Get("Upgrade") == "" {
+				_, err := rw.Write([]byte(proxyTestAppBody))
+				assert.NoError(t, err)
+				return
+			}
+			// Coder checks the origin, so the app accepts any.
+			conn, err := websocket.Accept(rw, r, &websocket.AcceptOptions{InsecureSkipVerify: true})
+			if !assert.NoError(t, err) {
+				return
+			}
+			typ, msg, err := conn.Read(r.Context())
+			if !assert.NoError(t, err) {
+				return
+			}
+			assert.NoError(t, conn.Write(r.Context(), typ, msg))
+			// The client closes the connection after reading the echo.
+			_, _, err = conn.Read(r.Context())
+			assert.Equal(t, websocket.StatusNormalClosure, websocket.CloseStatus(err))
+		})
+
+		originOf := func(u *url.URL) string {
+			return u.Scheme + "://" + u.Host
+		}
+		// otherOwnersOrigin is the origin an app of another user would have.
+		otherOwnersOrigin := func(details *Details) string {
+			app := details.Apps.Owner
+			app.Username = "other-user"
+			return originOf(details.SubdomainAppURL(app))
+		}
+		post := func(t *testing.T, client *codersdk.Client, u *url.URL, origin string) (int, string) {
+			t.Helper()
+			ctx := testutil.Context(t, testutil.WaitLong)
+			resp, err := requestWithRetries(ctx, t, client, http.MethodPost, u.String(), nil, func(r *http.Request) {
+				if origin != "" {
+					r.Header.Set("Origin", origin)
+				}
+			})
+			require.NoError(t, err)
+			defer resp.Body.Close()
+			body, err := io.ReadAll(resp.Body)
+			require.NoError(t, err)
+			if resp.StatusCode == http.StatusForbidden {
+				require.Empty(t, resp.Header.Get("Access-Control-Allow-Origin"))
+				if origin != "" {
+					require.NotContains(t, string(body), origin)
+				}
+			}
+			return resp.StatusCode, string(body)
+		}
+
+		appDetails := setupProxyTest(t, &DeploymentOptions{handler: echoHandler})
+
+		for _, tc := range []struct {
+			name   string
+			url    func(*Details) *url.URL
+			origin func(*Details) string
+			want   int
+		}{
+			{
+				name:   "Subdomain/OtherOwner",
+				url:    func(d *Details) *url.URL { return d.SubdomainAppURL(d.Apps.Owner) },
+				origin: otherOwnersOrigin,
+				want:   http.StatusForbidden,
+			},
+			{
+				name:   "Subdomain/SameHost",
+				url:    func(d *Details) *url.URL { return d.SubdomainAppURL(d.Apps.Owner) },
+				origin: func(d *Details) string { return originOf(d.SubdomainAppURL(d.Apps.Owner)) },
+				want:   http.StatusOK,
+			},
+			{
+				name:   "Subdomain/SameOwner",
+				url:    func(d *Details) *url.URL { return d.SubdomainAppURL(d.Apps.Owner) },
+				origin: func(d *Details) string { return originOf(d.SubdomainAppURL(d.Apps.Authenticated)) },
+				want:   http.StatusOK,
+			},
+			{
+				name:   "Subdomain/NoOrigin",
+				url:    func(d *Details) *url.URL { return d.SubdomainAppURL(d.Apps.Owner) },
+				origin: func(*Details) string { return "" },
+				want:   http.StatusOK,
+			},
+			{
+				name:   "Subdomain/Public",
+				url:    func(d *Details) *url.URL { return d.SubdomainAppURL(d.Apps.Public) },
+				origin: otherOwnersOrigin,
+				want:   http.StatusOK,
+			},
+			{
+				name:   "Subdomain/AuthenticatedApp/OtherOwner",
+				url:    func(d *Details) *url.URL { return d.SubdomainAppURL(d.Apps.Authenticated) },
+				origin: otherOwnersOrigin,
+				want:   http.StatusForbidden,
+			},
+			{
+				// A path app shares its host with the dashboard or the
+				// proxy, so even the owner's subdomain apps are another
+				// origin.
+				name:   "Path/OwnersAppHost",
+				url:    func(d *Details) *url.URL { return d.PathAppURL(d.Apps.Owner) },
+				origin: func(d *Details) string { return originOf(d.SubdomainAppURL(d.Apps.Owner)) },
+				want:   http.StatusForbidden,
+			},
+			{
+				name: "Path/OwnersAppHostByID",
+				url:  func(d *Details) *url.URL { return d.PathAppURL(d.Apps.Owner) },
+				origin: func(d *Details) string {
+					app := d.Apps.Owner
+					app.Username = d.Me.ID.String()
+					return originOf(d.SubdomainAppURL(app))
+				},
+				want: http.StatusForbidden,
+			},
+			{
+				// Path app sharing is off, so the public level doesn't
+				// apply to path apps.
+				name:   "Path/PublicAppSharingDisabled",
+				url:    func(d *Details) *url.URL { return d.PathAppURL(d.Apps.Public) },
+				origin: otherOwnersOrigin,
+				want:   http.StatusForbidden,
+			},
+			{
+				name:   "Path/SameHost",
+				url:    func(d *Details) *url.URL { return d.PathAppURL(d.Apps.Owner) },
+				origin: func(d *Details) string { return originOf(d.PathAppBaseURL) },
+				want:   http.StatusOK,
+			},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				origin := tc.origin(appDetails)
+				status, body := post(t, appDetails.AppClient(t), tc.url(appDetails), origin)
+				require.Equal(t, tc.want, status, body)
+				if tc.want == http.StatusOK {
+					require.Equal(t, proxyTestAppBody, body)
+				}
+			})
+		}
+
+		// The check depends on whether the app is public, not on how the
+		// visitor was admitted. The workspace's own permissions admit its
+		// owner, as in Subdomain/Public above, and users it is shared with at
+		// the owner level, even on a public app.
+		t.Run("Visitors", func(t *testing.T) {
+			t.Parallel()
+			ctx := testutil.Context(t, testutil.WaitLong)
+
+			otherClient, _ := coderdtest.CreateAnotherUser(t, appDetails.SDKClient, appDetails.FirstUser.OrganizationID, rbac.RoleMember())
+			otherAppClient := appDetails.AppClient(t)
+			otherAppClient.SetSessionToken(otherClient.SessionToken())
+
+			sharedClient, sharedUser := coderdtest.CreateAnotherUser(t, appDetails.SDKClient, appDetails.FirstUser.OrganizationID, rbac.RoleMember())
+			err := appDetails.SDKClient.UpdateWorkspaceACL(ctx, appDetails.Workspace.ID, codersdk.UpdateWorkspaceACL{
+				UserRoles: map[string]codersdk.WorkspaceRole{sharedUser.ID.String(): codersdk.WorkspaceRoleUse},
+			})
+			require.NoError(t, err)
+			sharedAppClient := appDetails.AppClient(t)
+			sharedAppClient.SetSessionToken(sharedClient.SessionToken())
+
+			anonClient := appDetails.AppClient(t)
+			anonClient.SetSessionToken("")
+
+			for _, tc := range []struct {
+				name   string
+				client *codersdk.Client
+				app    App
+				want   int
+			}{
+				{name: "Shared/Public", client: sharedAppClient, app: appDetails.Apps.Public, want: http.StatusOK},
+				{name: "Shared/Owner", client: sharedAppClient, app: appDetails.Apps.Owner, want: http.StatusForbidden},
+				{name: "Other/Public", client: otherAppClient, app: appDetails.Apps.Public, want: http.StatusOK},
+				{name: "Other/Authenticated", client: otherAppClient, app: appDetails.Apps.Authenticated, want: http.StatusForbidden},
+				{name: "Anonymous/Public", client: anonClient, app: appDetails.Apps.Public, want: http.StatusOK},
+			} {
+				status, body := post(t, tc.client, appDetails.SubdomainAppURL(tc.app), otherOwnersOrigin(appDetails))
+				require.Equal(t, tc.want, status, "%s: %s", tc.name, body)
+				if tc.want == http.StatusOK {
+					require.Equal(t, proxyTestAppBody, body, tc.name)
+				}
+			}
+		})
+
+		t.Run("WebSocket", func(t *testing.T) {
+			t.Parallel()
+			client := appDetails.AppClient(t)
+			u := appDetails.SubdomainAppURL(appDetails.Apps.Owner)
+			// Wait for the app to be reachable before dialing.
+			status, body := post(t, client, u, "")
+			require.Equal(t, http.StatusOK, status, body)
+
+			dial := func(ctx context.Context, origin string) (*websocket.Conn, *http.Response, error) {
+				return websocket.Dial(ctx, u.String(), &websocket.DialOptions{
+					HTTPClient: client.HTTPClient,
+					HTTPHeader: http.Header{
+						codersdk.SessionTokenHeader: {client.SessionToken()},
+						"Origin":                    {origin},
+					},
+				})
+			}
+
+			t.Run("OtherOwner", func(t *testing.T) {
+				t.Parallel()
+				ctx := testutil.Context(t, testutil.WaitLong)
+				//nolint:bodyclose // The websocket owns the response body.
+				_, resp, err := dial(ctx, otherOwnersOrigin(appDetails))
+				require.Error(t, err)
+				require.NotNil(t, resp)
+				require.Equal(t, http.StatusForbidden, resp.StatusCode)
+			})
+
+			t.Run("SameHost", func(t *testing.T) {
+				t.Parallel()
+				ctx := testutil.Context(t, testutil.WaitLong)
+				//nolint:bodyclose // The websocket owns the response body.
+				conn, _, err := dial(ctx, originOf(u))
+				require.NoError(t, err)
+				defer conn.Close(websocket.StatusNormalClosure, "")
+				require.NoError(t, conn.Write(ctx, websocket.MessageText, []byte("ping")))
+				_, msg, err := conn.Read(ctx)
+				require.NoError(t, err)
+				require.Equal(t, "ping", string(msg))
+			})
+		})
+
+		t.Run("DangerousAllowCrossOriginAppRequests", func(t *testing.T) {
+			t.Parallel()
+			details := setupProxyTest(t, &DeploymentOptions{DangerousAllowCrossOriginAppRequests: true})
+			status, body := post(t, details.AppClient(t), details.SubdomainAppURL(details.Apps.Owner), otherOwnersOrigin(details))
+			require.Equal(t, http.StatusOK, status, body)
+		})
+	})
+
 	t.Run("WorkspaceApplicationAuth", func(t *testing.T) {
 		t.Parallel()
+
+		// A browser keeps the cookie that the sign-in host sets and sends it
+		// to the app, also when the wildcard has a port or mixed case. The
+		// redirect URI keeps the wildcard's case, as AppBaseURL builds it.
+		for _, tc := range []struct {
+			name           string
+			appHost        string
+			primaryAppHost string
+		}{
+			{name: "BrowserWildcardPort", appHost: "*.test.coder.com:4444", primaryAppHost: "*.test.coder.com:4444"},
+			{name: "BrowserWildcardMixedCase", appHost: "*--Apps.Test.coder.com"},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+
+				appDetails := setupProxyTest(t, &DeploymentOptions{
+					AppHost:        tc.appHost,
+					PrimaryAppHost: tc.primaryAppHost,
+				})
+				browserSignIn(t, appDetails, signInHost(appDetails))
+			})
+		}
 
 		// The OK test checks the entire end-to-end flow of authentication.
 		t.Run("End-to-End", func(t *testing.T) {
@@ -956,22 +1312,98 @@ func Run(t *testing.T, appHostIsPrimary bool, factory DeploymentFactory) {
 					gotLocation, err = resp.Location()
 					require.NoError(t, err)
 
-					// Copy the query parameters and then check equality.
-					u.RawQuery = gotLocation.RawQuery
-					require.Equal(t, u, *gotLocation)
-
 					// Verify the API key is set.
-					encryptedAPIKey := gotLocation.Query().Get(workspaceapps.SubdomainProxyAPIKeyParam)
+					encryptedAPIKey := gotLocation.Query().Get(appurl.SubdomainProxyAPIKeyParam)
 					require.NotEmpty(t, encryptedAPIKey, "no API key was set in the query parameters")
 
-					// Decrypt the API key by following the request.
-					t.Log("navigating to: ", gotLocation.String())
-					req, err = http.NewRequestWithContext(ctx, "GET", gotLocation.String(), nil)
-					require.NoError(t, err)
-					resp, err = doWithRetries(t, appClient, req)
-					require.NoError(t, err)
-					resp.Body.Close()
+					if c.name == "Subdomain" {
+						// Subdomain apps sign in on their wildcard's sign-in
+						// host.
+						require.Equal(t, u.Scheme, gotLocation.Scheme)
+						require.Equal(t, signInHost(appDetails), gotLocation.Host)
+						require.Equal(t, "/", gotLocation.Path)
+					} else {
+						// Path apps on a proxy redeem the key in place.
+						want := u
+						want.RawQuery = gotLocation.RawQuery
+						require.Equal(t, want, *gotLocation)
+					}
+
+					signInURL := gotLocation.String()
+					redeem := func(header http.Header) *http.Response {
+						req, err := http.NewRequestWithContext(ctx, http.MethodGet, signInURL, nil)
+						require.NoError(t, err)
+						maps.Copy(req.Header, header)
+						resp, err := doWithRetries(t, appClient, req)
+						require.NoError(t, err)
+						return resp
+					}
+					requireRefused := func(resp *http.Response) {
+						t.Helper()
+						requireNoAppSessionCookie(t, resp.Cookies())
+						if c.name == "Subdomain" {
+							require.Equal(t, http.StatusBadRequest, resp.StatusCode)
+							return
+						}
+						// Path apps refuse with a redirect that drops the key.
+						require.Equal(t, http.StatusSeeOther, resp.StatusCode)
+						loc, err := resp.Location()
+						require.NoError(t, err)
+						require.False(t, loc.Query().Has(appurl.SubdomainProxyAPIKeyParam))
+					}
+
+					if c.name == "Path" {
+						// A key minted for this proxy's host does not sign in
+						// on another host. The app client reaches the proxy
+						// whatever the host.
+						otherHost := "localhost"
+						if gotLocation.Hostname() == otherHost {
+							otherHost = "127.0.0.1"
+						}
+						other := *gotLocation
+						other.Host = net.JoinHostPort(otherHost, gotLocation.Port())
+						req, err := http.NewRequestWithContext(ctx, http.MethodGet, other.String(), nil)
+						require.NoError(t, err)
+						resp, err := doWithRetries(t, appClient, req)
+						require.NoError(t, err)
+						resp.Body.Close()
+						requireRefused(resp)
+						// A reload would fail the same way, so it goes to
+						// the dashboard instead.
+						loc, err := resp.Location()
+						require.NoError(t, err)
+						require.Equal(t, appDetails.SDKClient.URL.Host, loc.Host)
+					}
+
+					// A fetch from a page is not a navigation, so it cannot
+					// sign in, and it does not use up the key.
+					fetchResp := redeem(http.Header{
+						"Sec-Fetch-Mode": {"cors"},
+						"Sec-Fetch-Dest": {"empty"},
+					})
+					defer fetchResp.Body.Close()
+					requireRefused(fetchResp)
+
+					// A navigation signs in, including one in a frame.
+					t.Log("navigating to: ", signInURL)
+					resp = redeem(http.Header{
+						"Sec-Fetch-Mode": {"navigate"},
+						"Sec-Fetch-Dest": {"iframe"},
+					})
+					defer resp.Body.Close()
 					require.Equal(t, http.StatusSeeOther, resp.StatusCode)
+					gotLocation, err = resp.Location()
+					require.NoError(t, err)
+					// The browser ends up at the app with no key in the URL.
+					require.False(t, gotLocation.Query().Has(appurl.SubdomainProxyAPIKeyParam))
+					if c.name == "Subdomain" {
+						require.Equal(t, u.String(), gotLocation.String())
+					}
+
+					// The key signs in once.
+					replayResp := redeem(nil)
+					defer replayResp.Body.Close()
+					requireRefused(replayResp)
 
 					cookie := mustFindCookie(t, resp.Cookies(), c.sessionTokenCookieName)
 					apiKey := cookie.Value
@@ -1019,8 +1451,6 @@ func Run(t *testing.T, appHostIsPrimary bool, factory DeploymentFactory) {
 					require.False(t, authRes[canReadUserMe])
 
 					// Load the application page with the API key set.
-					gotLocation, err = resp.Location()
-					require.NoError(t, err)
 					t.Log("navigating to: ", gotLocation.String())
 					req, err = http.NewRequestWithContext(ctx, "GET", gotLocation.String(), nil)
 					require.NoError(t, err)
@@ -1047,7 +1477,7 @@ func Run(t *testing.T, appHostIsPrimary bool, factory DeploymentFactory) {
 					})
 
 					u.RawQuery = (url.Values{
-						workspaceapps.SubdomainProxyAPIKeyParam: {badToken},
+						appurl.SubdomainProxyAPIKeyParam: {badToken},
 					}).Encode()
 
 					req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
@@ -1057,6 +1487,30 @@ func Run(t *testing.T, appHostIsPrimary bool, factory DeploymentFactory) {
 					resp, err = doWithRetries(t, appClient, req)
 					require.NoError(t, err)
 					defer resp.Body.Close()
+					if c.name == "Subdomain" {
+						// App hosts never redeem a key.
+						require.Equal(t, http.StatusSeeOther, resp.StatusCode)
+						requireNoAppSessionCookie(t, resp.Cookies())
+						loc, err := resp.Location()
+						require.NoError(t, err)
+						require.False(t, loc.Query().Has(appurl.SubdomainProxyAPIKeyParam))
+						require.Equal(t, u.Path, loc.Path)
+
+						// The sign-in host refuses a key it cannot decrypt.
+						u.Host = signInHost(appDetails)
+						u.Path = "/"
+						req, err = http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
+						require.NoError(t, err)
+						resp, err = doWithRetries(t, appClient, req)
+						require.NoError(t, err)
+						defer resp.Body.Close()
+						requireNoAppSessionCookie(t, resp.Cookies())
+						require.Equal(t, http.StatusBadRequest, resp.StatusCode)
+						body, err := io.ReadAll(resp.Body)
+						require.NoError(t, err)
+						require.Contains(t, string(body), "This app sign-in is invalid, expired or already used.")
+						return
+					}
 					require.Equal(t, http.StatusBadRequest, resp.StatusCode)
 					body, err := io.ReadAll(resp.Body)
 					require.NoError(t, err)
@@ -1337,6 +1791,66 @@ func Run(t *testing.T, appHostIsPrimary bool, factory DeploymentFactory) {
 			userClient, _ := coderdtest.CreateAnotherUser(t, appDetails.SDKClient, appDetails.FirstUser.OrganizationID, rbac.RoleMember())
 			assertSessionTokenStripped(t, appDetails.AppClient(t),
 				appDetails.SubdomainAppURL(appDetails.Apps.Authenticated), userClient.SessionToken())
+		})
+
+		// A service worker stays installed in each visitor's browser and
+		// handles their later requests to its host, so only visitors the
+		// workspace itself admits may register one.
+		t.Run("ServiceWorker", func(t *testing.T) {
+			t.Parallel()
+
+			appDetails := setupProxyTest(t, &DeploymentOptions{
+				headers: http.Header{"Service-Worker-Allowed": {"/"}},
+			})
+			ctx := testutil.Context(t, testutil.WaitLong)
+			client := appDetails.AppClient(t)
+
+			// The owner may register one at any sharing level, with any scope
+			// on the app's own origin.
+			for _, app := range []App{appDetails.Apps.Owner, appDetails.Apps.Authenticated, appDetails.Apps.Public} {
+				status, header := serviceWorkerScriptStatus(ctx, t, client, appDetails.SubdomainAppURL(app).String())
+				require.Equal(t, http.StatusOK, status, app.AppSlugOrPort)
+				require.Equal(t, "/", header.Get("Service-Worker-Allowed"))
+			}
+
+			// A user who reaches an app only through its sharing level may
+			// not.
+			otherClient, _ := coderdtest.CreateAnotherUser(t, appDetails.SDKClient, appDetails.FirstUser.OrganizationID, rbac.RoleMember())
+			otherAppClient := appDetails.AppClient(t)
+			otherAppClient.SetSessionToken(otherClient.SessionToken())
+			for _, app := range []App{appDetails.Apps.Authenticated, appDetails.Apps.Public} {
+				status, _ := serviceWorkerScriptStatus(ctx, t, otherAppClient, appDetails.SubdomainAppURL(app).String())
+				require.Equal(t, http.StatusForbidden, status, app.AppSlugOrPort)
+			}
+
+			// A user the workspace is shared with may, at any sharing level.
+			sharedClient, sharedUser := coderdtest.CreateAnotherUser(t, appDetails.SDKClient, appDetails.FirstUser.OrganizationID, rbac.RoleMember())
+			err := appDetails.SDKClient.UpdateWorkspaceACL(ctx, appDetails.Workspace.ID, codersdk.UpdateWorkspaceACL{
+				UserRoles: map[string]codersdk.WorkspaceRole{sharedUser.ID.String(): codersdk.WorkspaceRoleUse},
+			})
+			require.NoError(t, err)
+			sharedAppClient := appDetails.AppClient(t)
+			sharedAppClient.SetSessionToken(sharedClient.SessionToken())
+			for _, app := range []App{appDetails.Apps.Owner, appDetails.Apps.Public} {
+				status, _ := serviceWorkerScriptStatus(ctx, t, sharedAppClient, appDetails.SubdomainAppURL(app).String())
+				require.Equal(t, http.StatusOK, status, app.AppSlugOrPort)
+			}
+
+			// An anonymous visitor to a public app may not.
+			anonClient := appDetails.AppClient(t)
+			anonClient.SetSessionToken("")
+			status, _ := serviceWorkerScriptStatus(ctx, t, anonClient, appDetails.SubdomainAppURL(appDetails.Apps.Public).String())
+			require.Equal(t, http.StatusForbidden, status)
+
+			// The app's signed token cookie alone, with no session, still
+			// allows a worker on an owner-level app.
+			ownerURL := appDetails.SubdomainAppURL(appDetails.Apps.Owner).String()
+			resp, err := requestWithRetries(ctx, t, client, http.MethodGet, ownerURL, nil)
+			require.NoError(t, err)
+			_ = resp.Body.Close()
+			tokenCookie := mustFindCookie(t, resp.Cookies(), codersdk.SignedAppTokenCookie)
+			status, _ = serviceWorkerScriptStatus(ctx, t, anonClient, ownerURL, tokenCookie)
+			require.Equal(t, http.StatusOK, status)
 		})
 
 		t.Run("Proxies", func(t *testing.T) {
@@ -1723,6 +2237,10 @@ func Run(t *testing.T, appHostIsPrimary bool, factory DeploymentFactory) {
 			defer resp.Body.Close()
 			require.Equal(t, http.StatusOK, resp.StatusCode)
 			assertWorkspaceLastUsedAtUpdated(t, appDetails, testutil.WaitLong)
+
+			// A shared port may not register a service worker.
+			status, _ := serviceWorkerScriptStatus(ctx, t, publicAppClient, appDetails.SubdomainAppURL(appDetails.Apps.Port).String())
+			require.Equal(t, http.StatusForbidden, status)
 		})
 
 		t.Run("HTTPS", func(t *testing.T) {
@@ -1918,7 +2436,7 @@ func Run(t *testing.T, appHostIsPrimary bool, factory DeploymentFactory) {
 			})
 
 			ctx, cancel := context.WithTimeout(context.Background(), testutil.WaitLong)
-			t.Cleanup(cancel)
+			testutil.Cleanup(t, cancel)
 
 			// Create a template-admin user in the same org. We don't use an owner
 			// since they have access to everything.
@@ -2224,7 +2742,7 @@ func Run(t *testing.T, appHostIsPrimary bool, factory DeploymentFactory) {
 				}()
 			}
 		}()
-		t.Cleanup(func() {
+		testutil.Cleanup(t, func() {
 			_ = ln.Close()
 		})
 		tcpAddr, ok := ln.Addr().(*net.TCPAddr)
@@ -2338,7 +2856,8 @@ func Run(t *testing.T, appHostIsPrimary bool, factory DeploymentFactory) {
 				deduped = append(deduped, value)
 			}
 		}
-		require.Equal(t, []string{"Origin", "X-Foobar"}, deduped)
+		// Every app response also varies on Service-Worker.
+		require.Equal(t, []string{"Origin", "X-Foobar", "Service-Worker"}, deduped)
 		require.Equal(t, []string{"baz"}, resp.Header.Values("X-Foobar"))
 	})
 
@@ -2634,6 +3153,85 @@ func generateBadJWT(t *testing.T, claims interface{}) string {
 	compact, err := signed.CompactSerialize()
 	require.NoError(t, err)
 	return compact
+}
+
+// browserSignIn opens the owner's subdomain app the way a browser does,
+// keeping cookies in a jar and sending the session only to the dashboard,
+// and checks that it signs in through wantSignInHost.
+func browserSignIn(t *testing.T, appDetails *Details, wantSignInHost string) {
+	t.Helper()
+	ctx := testutil.Context(t, testutil.WaitLong)
+
+	jar, err := cookiejar.New(nil)
+	require.NoError(t, err)
+	appClient := appDetails.AppClient(t)
+	appClient.SetSessionToken("")
+
+	next := appDetails.SubdomainAppURL(appDetails.Apps.Owner)
+	var visited []string
+	for range 10 {
+		// Browsers lowercase hostnames.
+		next.Host = strings.ToLower(next.Host)
+		visited = append(visited, next.Host)
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, next.String(), nil)
+		require.NoError(t, err)
+		client := appClient
+		if next.Host == appDetails.SDKClient.URL.Host {
+			// Only the dashboard has the user's session.
+			client = appDetails.SDKClient
+			req.Header.Set(codersdk.SessionTokenHeader, client.SessionToken())
+		}
+		for _, cookie := range jar.Cookies(next) {
+			req.AddCookie(cookie)
+		}
+		resp, err := doWithRetries(t, client, req)
+		require.NoError(t, err)
+		body, err := io.ReadAll(resp.Body)
+		_ = resp.Body.Close()
+		require.NoError(t, err)
+		jar.SetCookies(next, resp.Cookies())
+
+		if resp.StatusCode != http.StatusSeeOther {
+			require.Equal(t, http.StatusOK, resp.StatusCode, string(body))
+			require.Equal(t, proxyTestAppBody, string(body))
+			// The app, auth-redirect, the sign-in host, the app.
+			require.Len(t, visited, 4)
+			require.Equal(t, wantSignInHost, visited[2])
+			return
+		}
+		next, err = next.Parse(resp.Header.Get("Location"))
+		require.NoError(t, err)
+	}
+	t.Fatalf("sign-in did not finish, visited %v", visited)
+}
+
+// serviceWorkerScriptStatus requests u the way a browser fetches a service
+// worker script and returns the response's status and headers.
+func serviceWorkerScriptStatus(ctx context.Context, t *testing.T, client *codersdk.Client, u string, cookies ...*http.Cookie) (int, http.Header) {
+	t.Helper()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
+	require.NoError(t, err)
+	req.Header.Set("Service-Worker", "script")
+	req.Header.Set("Sec-Fetch-Dest", "serviceworker")
+	if token := client.SessionToken(); token != "" {
+		req.Header.Set(codersdk.SessionTokenHeader, token)
+	}
+	for _, cookie := range cookies {
+		req.AddCookie(cookie)
+	}
+	resp, err := doWithRetries(t, client, req)
+	require.NoError(t, err)
+	_ = resp.Body.Close()
+	return resp.StatusCode, resp.Header
+}
+
+// requireNoAppSessionCookie fails if cookies set an app session token.
+func requireNoAppSessionCookie(t *testing.T, cookies []*http.Cookie) {
+	t.Helper()
+	for _, cookie := range cookies {
+		require.False(t, strings.HasPrefix(cookie.Name, codersdk.SubdomainAppSessionTokenCookie), "unexpected cookie %q", cookie.Name)
+		require.NotEqual(t, codersdk.PathAppSessionTokenCookie, cookie.Name)
+	}
 }
 
 func mustFindCookie(t *testing.T, cookies []*http.Cookie, prefix string) *http.Cookie {

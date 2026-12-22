@@ -1,0 +1,11 @@
+title: Upgrade
+path: ../upgrade.md
+children:
+  - title: Upgrade best practices
+    path: ./best-practices.md
+  - title: Upgrade from ESR 2.24 to 2.29
+    path: ./esr-2.24-2.29-upgrade.md
+  - title: Upgrade from ESR 2.29 to 2.34
+    path: ./esr-2.29-2.34-upgrade.md
+  - title: Upgrade from ESR 2.34 to 2.40
+    path: ./esr-2.34-2.40-upgrade.md

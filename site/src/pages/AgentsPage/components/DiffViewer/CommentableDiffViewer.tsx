@@ -1,11 +1,13 @@
 import type {
 	DiffLineAnnotation,
+	FileDiffContentsLoader,
 	FileDiffMetadata,
 	SelectedLineRange,
 } from "@pierre/diffs";
 import { ArrowUpIcon } from "lucide-react";
 import { useLayoutEffect, useRef, useState } from "react";
 import { Button } from "#/components/Button/Button";
+import { Kbd } from "#/components/Kbd/Kbd";
 import {
 	annotationLineForBox,
 	annotationSideForBox,
@@ -22,14 +24,7 @@ import { DiffViewer } from "../DiffViewer/DiffViewer";
 // Diff content extraction
 // -------------------------------------------------------------------
 
-/**
- * Walk the parsed hunks for a file and collect code lines that fall
- * within `startLine..endLine` on the given side. For "additions"
- * lines are matched against addition line numbers (using
- * `hunk.additionStart`); for "deletions" against deletion line
- * numbers (using `hunk.deletionStart`). Context lines that fall
- * in range are included as well.
- */
+/** Extracts an inclusive line range on the given side, including context lines. */
 export function extractDiffContent(
 	parsedFiles: readonly FileDiffMetadata[],
 	fileName: string,
@@ -41,56 +36,24 @@ export function extractDiffContent(
 	if (!file) return "";
 
 	const lines = side === "additions" ? file.additionLines : file.deletionLines;
-	const collected: string[] = [];
-	for (const hunk of file.hunks) {
-		let addLine = hunk.additionStart;
-		let delLine = hunk.deletionStart;
 
-		for (const block of hunk.hunkContent) {
-			if (block.type === "context") {
-				for (let i = 0; i < block.lines; i++) {
-					const ln = side === "additions" ? addLine : delLine;
-					if (ln >= startLine && ln <= endLine) {
-						const idx =
-							side === "additions"
-								? block.additionLineIndex + i
-								: block.deletionLineIndex + i;
-						if (lines[idx] != null) collected.push(lines[idx]);
-					}
-					addLine++;
-					delLine++;
-				}
-			} else {
-				// ChangeContent block.
-				if (side === "deletions") {
-					for (let i = 0; i < block.deletions; i++) {
-						if (delLine >= startLine && delLine <= endLine) {
-							const line = lines[block.deletionLineIndex + i];
-							if (line != null) collected.push(line);
-						}
-						delLine++;
-					}
-					// Addition lines in a change block still advance
-					// the addition counter.
-					addLine += block.additions;
-				} else {
-					// side === "additions"
-					// Deletion lines in a change block still advance
-					// the deletion counter.
-					delLine += block.deletions;
-					for (let i = 0; i < block.additions; i++) {
-						if (addLine >= startLine && addLine <= endLine) {
-							const line = lines[block.additionLineIndex + i];
-							if (line != null) collected.push(line);
-						}
-						addLine++;
-					}
-				}
-			}
-		}
+	// Expanding context replaces the patch lines with the whole file.
+	if (!file.isPartial) {
+		return lines.slice(startLine - 1, endLine).join("");
 	}
 
-	return collected.join("\n");
+	return file.hunks
+		.flatMap((hunk) => {
+			const [hunkStart, count, index] =
+				side === "additions"
+					? [hunk.additionStart, hunk.additionCount, hunk.additionLineIndex]
+					: [hunk.deletionStart, hunk.deletionCount, hunk.deletionLineIndex];
+			const from = Math.max(startLine - hunkStart, 0);
+			const to = Math.min(endLine - hunkStart + 1, count);
+
+			return from < to ? lines.slice(index + from, index + to) : [];
+		})
+		.join("");
 }
 
 // -------------------------------------------------------------------
@@ -139,7 +102,9 @@ export const InlinePromptInput: React.FC<{
 					}}
 				/>
 				<div className="flex items-end justify-between gap-2 pl-2.5 pr-1.5 pb-1.5">
-					<span className="text-xs text-content-secondary">Esc to cancel</span>
+					<span className="text-xs text-content-secondary">
+						<Kbd>Esc</Kbd> to cancel
+					</span>
 					<Button
 						size="icon"
 						variant="default"
@@ -187,6 +152,8 @@ type CommentableDiffViewerProps = {
 	scrollToFile?: string | null;
 	/** Called after scrollToFile has been processed. */
 	onScrollToFileComplete?: () => void;
+	/** Loads both sides of a file. Enables expanding unchanged lines. */
+	loadDiffFiles?: FileDiffContentsLoader;
 };
 
 /**
@@ -209,12 +176,12 @@ export const CommentableDiffViewer: React.FC<CommentableDiffViewerProps> = ({
 		range: SelectedLineRange;
 	} | null>(null);
 
-	// CodeView ignores same-version updates to existing items. Callers supply
-	// a new parsedFiles array when diff content changes.
+	// Keep the current files while a comment is open, because new files can remove
+	// its line. CodeView ignores new files unless the version changes.
 	const [version, setVersion] = useState(0);
-	const [prevParsedFiles, setPrevParsedFiles] = useState(parsedFiles);
-	if (prevParsedFiles !== parsedFiles) {
-		setPrevParsedFiles(parsedFiles);
+	const [shownFiles, setShownFiles] = useState(parsedFiles);
+	if (shownFiles !== parsedFiles && !activeCommentBox) {
+		setShownFiles(parsedFiles);
 		setVersion((v) => v + 1);
 	}
 
@@ -248,7 +215,19 @@ export const CommentableDiffViewer: React.FC<CommentableDiffViewerProps> = ({
 		range: SelectedLineRange | null,
 	) => {
 		setPreviewSelection(null);
-		updateCommentBox(commentBoxFromRange(fileName, range));
+
+		const box = commentBoxFromRange(fileName, range);
+		if (!box) {
+			updateCommentBox(null);
+			return;
+		}
+
+		// A refresh during the selection can remove the line the box attaches to.
+		const line = annotationLineForBox(box);
+		const side = annotationSideForBox(box);
+		const isLineShown =
+			extractDiffContent(shownFiles, fileName, line, line, side) !== "";
+		updateCommentBox(isLineShown ? box : null);
 	};
 
 	const handleLineSelectionChange = (
@@ -295,7 +274,7 @@ export const CommentableDiffViewer: React.FC<CommentableDiffViewerProps> = ({
 		if (!activeCommentBox) return;
 		const { startLine, endLine, side } = contentRangeForBox(activeCommentBox);
 		const content = extractDiffContent(
-			parsedFiles,
+			shownFiles,
 			activeCommentBox.fileName,
 			startLine,
 			endLine,
@@ -334,7 +313,7 @@ export const CommentableDiffViewer: React.FC<CommentableDiffViewerProps> = ({
 	return (
 		<DiffViewer
 			{...diffViewerProps}
-			parsedFiles={parsedFiles}
+			parsedFiles={shownFiles}
 			version={version}
 			onLineNumberClick={handleLineNumberClick}
 			onLineSelected={handleLineSelected}

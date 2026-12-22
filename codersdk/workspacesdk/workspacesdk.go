@@ -3,6 +3,7 @@ package workspacesdk
 import (
 	"context"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/netip"
@@ -472,7 +473,29 @@ func (c *Client) AgentReconnectingPTY(ctx context.Context, opts WorkspaceAgentRe
 		}
 		return nil, codersdk.ReadBodyAsError(res)
 	}
-	return websocket.NetConn(context.Background(), conn, websocket.MessageBinary), nil
+	return &reconnectingPTYConn{
+		Conn: websocket.NetConn(context.Background(), conn, websocket.MessageBinary),
+	}, nil
+}
+
+// ReconnectingPTYExitedCloseCode is the websocket close code coderd uses when
+// a reconnecting PTY session ends because its process exited, as opposed to
+// the connection dropping. The close reason holds the decimal exit code, or is
+// empty if the code is unknown. Clients should not reconnect to the session.
+const ReconnectingPTYExitedCloseCode websocket.StatusCode = 4000
+
+// reconnectingPTYConn reports a session whose process exited as io.EOF, the
+// same as a normal close.
+type reconnectingPTYConn struct {
+	net.Conn
+}
+
+func (c *reconnectingPTYConn) Read(b []byte) (int, error) {
+	n, err := c.Conn.Read(b)
+	if websocket.CloseStatus(err) == ReconnectingPTYExitedCloseCode {
+		return n, io.EOF
+	}
+	return n, err
 }
 
 func WithTestOnlyCoderContextResolver(ctx context.Context, r Resolver) context.Context {

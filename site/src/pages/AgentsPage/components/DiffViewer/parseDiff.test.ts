@@ -1,3 +1,4 @@
+// oxlint-disable-next-line eslint/no-restricted-imports -- Use raw parser output to test the helpers independently of parseDiffString.
 import { parsePatchFiles } from "@pierre/diffs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { dedupeFilesByName, parseDiffString, stampCacheKey } from "./parseDiff";
@@ -103,6 +104,29 @@ describe("parseDiffString", () => {
 		}
 		expect(files[0].cacheKey).not.toBe(files[1].cacheKey);
 	});
+
+	it.each([
+		["symlink", "120000", "old-target", "new-target"],
+		["submodule", "160000", "Subproject commit 1", "Subproject commit 2"],
+		["regular file", "100644", "old", "new"],
+	])(
+		"treats a changed %s as partial only when lines can be hidden",
+		(_, mode, before, after) => {
+			const [file] = parseDiffString(
+				[
+					"diff --git a/entry b/entry",
+					`index 1111111..2222222 ${mode}`,
+					"--- a/entry",
+					"+++ b/entry",
+					"@@ -1 +1 @@",
+					`-${before}`,
+					`+${after}`,
+				].join("\n"),
+			);
+
+			expect(file.isPartial).toBe(mode === "100644");
+		},
+	);
 
 	it("keys identical bodies under different names distinctly", () => {
 		// Both sides name the same file, so prevName is unset and the file

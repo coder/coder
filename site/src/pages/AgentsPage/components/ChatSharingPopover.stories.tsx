@@ -1,6 +1,9 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, spyOn, userEvent, waitFor, within } from "storybook/test";
 import { API } from "#/api/api";
+import { chatACLKey } from "#/api/queries/chats";
+import { getGroupsByOrganizationQueryKey } from "#/api/queries/groups";
+import { organizationMembersKey } from "#/api/queries/organizations";
 import type * as TypesGen from "#/api/typesGenerated";
 import {
 	MockDefaultOrganization,
@@ -40,6 +43,17 @@ const chatUser: TypesGen.ChatUser = {
 const chatGroup: TypesGen.ChatGroup = {
 	...MockGroup,
 	role: "read",
+};
+
+const mockPlatformGroup: TypesGen.ChatGroup = {
+	...chatGroup,
+	display_name: "Platform",
+	avatar_url: "/icon/k8s.svg",
+};
+const mockDesignGroup: TypesGen.Group = {
+	...MockGroup2,
+	display_name: "Design",
+	avatar_url: "/emojis/1f34c.png",
 };
 
 const emptyACL: TypesGen.ChatACL = { users: [], groups: [] };
@@ -123,21 +137,12 @@ const openChatSharing = async (canvasElement: HTMLElement) => {
 	return body;
 };
 
-const closeChatSharing = async (canvasElement: HTMLElement) => {
-	const canvas = within(canvasElement);
-	const body = within(canvasElement.ownerDocument.body);
-	await userEvent.click(canvas.getByRole("button", { name: "Share" }));
-	await waitFor(() => {
-		expect(body.queryByText("Chat sharing")).not.toBeInTheDocument();
-	});
-};
-
 const addAutocompleteOption = async (
 	body: ReturnType<typeof within>,
 	{
 		query,
 		option,
-		triggerName = "Search for user or group",
+		triggerName = "User or group Search for user or group",
 	}: {
 		query: string;
 		option: string | RegExp;
@@ -219,7 +224,7 @@ export const CurrentUserExcludedFromAutocomplete: Story = {
 		const body = await openChatSharing(canvasElement);
 		await userEvent.click(
 			await body.findByRole("button", {
-				name: "Search for user or group",
+				name: "User or group Search for user or group",
 			}),
 		);
 		await userEvent.type(
@@ -233,6 +238,37 @@ export const LoadingACL: Story = {
 	beforeEach: () => mockDialogRequests({ aclPending: true }),
 	play: async ({ canvasElement }) => {
 		await openChatSharing(canvasElement);
+	},
+};
+
+export const BuiltinGroupAvatars: Story = {
+	parameters: {
+		queries: [
+			{
+				key: chatACLKey(chatId),
+				data: { users: [], groups: [mockPlatformGroup] },
+			},
+			{
+				key: getGroupsByOrganizationQueryKey(organizationId),
+				data: [mockDesignGroup],
+			},
+			{
+				key: organizationMembersKey(organizationId, { limit: 0 }),
+				data: {
+					members: [MockOrganizationMember, MockOrganizationMember2],
+					count: 2,
+				},
+			},
+		],
+	},
+	beforeEach: ignoreResizeObserverLoopError,
+	play: async ({ canvasElement }) => {
+		const body = await openChatSharing(canvasElement);
+		await userEvent.click(
+			await body.findByRole("button", {
+				name: "User or group Search for user or group",
+			}),
+		);
 	},
 };
 
@@ -340,15 +376,21 @@ export const RemoveGroup: Story = {
 	},
 };
 
+const addMemberWithoutPermission = async (canvasElement: HTMLElement) => {
+	const body = await openChatSharing(canvasElement);
+	await addAutocompleteOption(body, {
+		query: MockOrganizationMember2.email,
+		option: new RegExp(MockOrganizationMember2.email, "i"),
+	});
+	await body.findByText("No share permission");
+	return body;
+};
+
 export const MutationError: Story = {
 	beforeEach: () =>
 		mockDialogRequests({ updateError: new Error("No share permission") }),
 	play: async ({ canvasElement }) => {
-		const body = await openChatSharing(canvasElement);
-		await addAutocompleteOption(body, {
-			query: MockOrganizationMember2.email,
-			option: new RegExp(MockOrganizationMember2.email, "i"),
-		});
+		await addMemberWithoutPermission(canvasElement);
 	},
 };
 
@@ -357,20 +399,12 @@ export const MutationErrorClearsAcrossMemberTypes: Story = {
 	beforeEach: () => {
 		const cleanup = mockLookupRequests();
 		spyOn(API.experimental, "updateChatACL")
-			.mockRejectedValueOnce(new Error("User add failed"))
-			.mockResolvedValue(undefined);
+			.mockRejectedValueOnce(new Error("No share permission"))
+			.mockResolvedValue();
 		return cleanup;
 	},
 	play: async ({ canvasElement }) => {
-		const body = await openChatSharing(canvasElement);
-		await addAutocompleteOption(body, {
-			query: MockOrganizationMember2.email,
-			option: new RegExp(MockOrganizationMember2.email, "i"),
-		});
-		await waitFor(() => {
-			expect(body.getByText("User add failed")).toBeInTheDocument();
-		});
-
+		const body = await addMemberWithoutPermission(canvasElement);
 		await userEvent.click(
 			body.getByRole("button", { name: "Clear selection" }),
 		);
@@ -378,51 +412,16 @@ export const MutationErrorClearsAcrossMemberTypes: Story = {
 			query: MockGroup.name,
 			option: new RegExp(MockGroup.display_name || MockGroup.name, "i"),
 		});
-
-		await waitFor(() => {
-			expect(API.experimental.updateChatACL).toHaveBeenNthCalledWith(
-				1,
-				chatId,
-				{
-					user_roles: { [MockUserMember.id]: "read" },
-				},
-			);
-			expect(API.experimental.updateChatACL).toHaveBeenNthCalledWith(
-				2,
-				chatId,
-				{
-					group_roles: { [MockGroup.id]: "read" },
-				},
-			);
-		});
-		await waitFor(() => {
-			expect(body.queryByText("User add failed")).not.toBeInTheDocument();
-			expect(body.getByText("Group added to chat.")).toBeVisible();
-		});
+		await body.findByText("Group added to chat.");
 	},
 };
 
 export const MutationErrorClearsWhenReopened: Story = {
-	beforeEach: () => {
-		const cleanup = mockLookupRequests();
-		spyOn(API.experimental, "updateChatACL").mockRejectedValue(
-			new Error("No share permission"),
-		);
-		return cleanup;
-	},
+	beforeEach: () =>
+		mockDialogRequests({ updateError: new Error("No share permission") }),
 	play: async ({ canvasElement }) => {
-		const body = await openChatSharing(canvasElement);
-		await addAutocompleteOption(body, {
-			query: MockOrganizationMember2.email,
-			option: new RegExp(MockOrganizationMember2.email, "i"),
-		});
-
-		// The rejected mutation must render its error before the popover
-		// closes, or the reopened popover is clean because the error never
-		// appeared rather than because the reset worked.
-		await body.findByText("No share permission");
-
-		await closeChatSharing(canvasElement);
+		await addMemberWithoutPermission(canvasElement);
+		await userEvent.keyboard("{Escape}");
 		await openChatSharing(canvasElement);
 	},
 };

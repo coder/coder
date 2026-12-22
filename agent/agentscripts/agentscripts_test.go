@@ -2,9 +2,12 @@ package agentscripts_test
 
 import (
 	"context"
+	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -20,6 +23,7 @@ import (
 	"github.com/coder/coder/v2/agent/agentssh"
 	"github.com/coder/coder/v2/agent/agenttest"
 	"github.com/coder/coder/v2/agent/proto"
+	"github.com/coder/coder/v2/agent/usershell/usershelltest"
 	"github.com/coder/coder/v2/codersdk"
 	"github.com/coder/coder/v2/codersdk/agentsdk"
 	"github.com/coder/coder/v2/testutil"
@@ -46,6 +50,60 @@ func TestExecuteBasic(t *testing.T) {
 	require.NoError(t, runner.Execute(context.Background(), agentscripts.ExecuteAllScripts))
 	log := testutil.TryReceive(ctx, t, fLogger.logs)
 	require.Equal(t, "hello", log.Output)
+}
+
+func TestScriptStartErrors(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS != "linux" {
+		t.Skip("Linux limits individual arguments to 32 pages")
+	}
+	const scriptFileHint = "Run the script from a file instead."
+	for _, tc := range []struct {
+		name           string
+		script         string
+		cause          error
+		errContains    string
+		errNotContains string
+		logContains    string
+	}{
+		{
+			name:        "Oversized",
+			script:      strings.Repeat("x", 32*os.Getpagesize()),
+			cause:       syscall.E2BIG,
+			errContains: "linux/" + runtime.GOARCH,
+			logContains: scriptFileHint,
+		},
+		{
+			name:           "MissingInterpreter",
+			script:         "#!/missing-" + uuid.NewString() + "\nexit 0",
+			cause:          syscall.ENOENT,
+			errNotContains: scriptFileHint,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := testutil.Context(t, testutil.WaitShort)
+			logger := newFakeScriptLogger()
+			runner := setup(t, func(uuid.UUID) agentscripts.ScriptLogger { return logger })
+			defer runner.Close()
+			api := agenttest.NewFakeAgentAPI(t, testutil.Logger(t), nil, nil)
+			require.NoError(t, runner.Init([]codersdk.WorkspaceAgentScript{{
+				LogSourceID: uuid.New(),
+				Script:      tc.script,
+			}}, api.ScriptCompleted))
+			err := runner.Execute(ctx, agentscripts.ExecuteAllScripts)
+			require.ErrorIs(t, err, tc.cause)
+			if tc.errContains != "" {
+				require.ErrorContains(t, err, tc.errContains)
+			}
+			if tc.errNotContains != "" {
+				require.NotContains(t, err.Error(), tc.errNotContains)
+			}
+			if tc.logContains != "" {
+				require.Contains(t, testutil.TryReceive(ctx, t, logger.logs).Output, tc.logContains)
+			}
+		})
+	}
 }
 
 func TestExecuteCreatesMissingLogDir(t *testing.T) {
@@ -90,6 +148,59 @@ func TestExecuteCreatesMissingLogDir(t *testing.T) {
 	exists, err := afero.Exists(fs, logPath)
 	require.NoError(t, err)
 	require.True(t, exists, "expected log file to be created at %s", logPath)
+}
+
+func TestExecuteLogPathUsesEnvInfo(t *testing.T) {
+	t.Parallel()
+	ctx := testutil.Context(t, testutil.WaitShort)
+
+	fs := afero.NewMemMapFs()
+	logger := testutil.Logger(t)
+	injectedHome := t.TempDir()
+	envInfo := &usershelltest.EnvInfo{
+		Home:     injectedHome,
+		ExtraEnv: []string{"LOG_SUBDIR=first", "LOG_SUBDIR=custom", "SCRIPT_MARK=from-envinfo"},
+	}
+
+	s, err := agentssh.NewServer(context.Background(), logger, prometheus.NewRegistry(), fs, agentexec.DefaultExecer, &agentssh.Config{
+		EnvInfo: envInfo,
+	})
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		_ = s.Close()
+	})
+
+	fLogger := newFakeScriptLogger()
+	runner := agentscripts.New(agentscripts.Options{
+		LogDir:      t.TempDir(),
+		DataDirBase: t.TempDir(),
+		Logger:      logger,
+		SSHServer:   s,
+		Filesystem:  fs,
+		GetScriptLogger: func(uuid.UUID) agentscripts.ScriptLogger {
+			return fLogger
+		},
+	})
+	defer runner.Close()
+
+	script := "echo hello $SCRIPT_MARK"
+	if runtime.GOOS == "windows" {
+		script = "cmd.exe /c echo hello %SCRIPT_MARK%"
+	}
+
+	aAPI := agenttest.NewFakeAgentAPI(t, logger, nil, nil)
+	err = runner.Init([]codersdk.WorkspaceAgentScript{{
+		LogSourceID: uuid.New(),
+		LogPath:     "~/logs/$LOG_SUBDIR/script.log",
+		Script:      script,
+	}}, aAPI.ScriptCompleted)
+	require.NoError(t, err)
+	require.NoError(t, runner.Execute(ctx, agentscripts.ExecuteAllScripts))
+
+	wantPath := filepath.Join(injectedHome, "logs", "custom", "script.log")
+	content, err := afero.ReadFile(fs, wantPath)
+	require.NoError(t, err)
+	require.Contains(t, string(content), "hello from-envinfo")
 }
 
 func TestEnv(t *testing.T) {

@@ -1,0 +1,15 @@
+title: Operate and maintain
+path: ./index.md
+children:
+  - folder: provisioners
+  - folder: upgrade
+  - title: Disaster recovery
+    path: ./disaster-recovery.md
+  - title: Google Cloud to AWS federation
+    path: ./gcp-to-aws.md
+  - title: Azure federation
+    path: ./azure-federation.md
+  - title: Image pull secrets
+    path: ./image-pull-secret.md
+  - title: Uninstall
+    path: ./uninstall.md

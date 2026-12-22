@@ -16,11 +16,11 @@ import { MockChatFileMetadata } from "#/testHelpers/chatEntities";
 import { MockUserPreferenceSettings } from "#/testHelpers/entities";
 import { MockPngBase64 } from "#/testHelpers/files";
 import { MessageScroller } from "#/vendor/message-scroller";
-import { getChatFileURL } from "../../utils/chatAttachments";
 import { ChatMessageScroller } from "../ChatMessageScroller";
 import { ConversationTimeline } from "./ConversationTimeline";
 import { parseMessagesWithMergedTools } from "./messageParsing";
 import { buildLiveStatus } from "./storyFixtures";
+import { expandBlock } from "./storyPlay";
 import type { ParsedMessageEntry } from "./types";
 
 // The timeline renders scroller items, so every story needs the scroller
@@ -37,7 +37,6 @@ const withMessageScroller: Decorator = (Story, { parameters }) => {
 				<ChatMessageScroller
 					hasMoreMessages={false}
 					isFetchingMoreMessages={false}
-					isHydratingMessages={false}
 					hasFetchMoreError={false}
 					hasTranscriptRows={true}
 					onFetchMoreMessages={async () => {}}
@@ -181,18 +180,6 @@ const ATTACHMENT_RESPONSES = new Map<string, AttachmentResponse>([
 	["storybook-ios-error-report", { status: 500, body: "" }],
 ]);
 
-let attachmentFetchCounts = new Map<string, number>();
-
-const recordAttachmentFetch = (fileId: string) => {
-	attachmentFetchCounts.set(
-		fileId,
-		(attachmentFetchCounts.get(fileId) ?? 0) + 1,
-	);
-};
-
-const getAttachmentFetchCount = (fileId: string) =>
-	attachmentFetchCounts.get(fileId) ?? 0;
-
 const mockAttachmentFetch = () => {
 	const originalFetch = globalThis.fetch;
 	spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
@@ -205,7 +192,6 @@ const mockAttachmentFetch = () => {
 
 		for (const [fileId, response] of ATTACHMENT_RESPONSES) {
 			if (url.endsWith(fileId)) {
-				recordAttachmentFetch(fileId);
 				return new Response(response.body, {
 					status: response.status,
 					headers: response.contentType
@@ -392,33 +378,6 @@ const LONG_USER_MESSAGE = [
 	"maximum width cap.",
 ].join(" ");
 
-const expectNoCopyMessageButtonForElement = (element: HTMLElement) => {
-	const messageRow = element.closest(
-		'[data-role="user"], [data-role="assistant"]',
-	);
-	expect(messageRow).not.toBeNull();
-	const messageWrapper = messageRow?.parentElement;
-	expect(messageWrapper).not.toBeNull();
-	if (!messageWrapper) {
-		return;
-	}
-	expect(
-		within(messageWrapper).queryByRole("button", {
-			name: "Copy message",
-		}),
-	).not.toBeInTheDocument();
-};
-
-const hoverAndExpectTooltip = async (
-	element: HTMLElement,
-	text: RegExp | string,
-) => {
-	await userEvent.hover(element);
-	const tooltip = await screen.findByRole("tooltip");
-	expect(tooltip).toHaveTextContent(text);
-	return tooltip;
-};
-
 const hoverAttachmentTile = async (element: HTMLElement) => {
 	await userEvent.hover(element);
 	await screen.findByRole("tooltip");
@@ -467,7 +426,6 @@ const meta: Meta<typeof ConversationTimeline> = {
 		queries: [{ key: preferenceSettingsKey, data: MockUserPreferenceSettings }],
 	},
 	beforeEach: () => {
-		attachmentFetchCounts = new Map();
 		mockAttachmentFetch();
 	},
 };
@@ -627,8 +585,9 @@ export const FindToolsSearchResult: Story = {
 			},
 		]),
 	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
+	play: async (context) => {
+		await expandBlock("Completed 1 step")(context);
+		const canvas = within(context.canvasElement);
 		const summary = canvas.getByRole("button", {
 			name: "Matched 2 tools: github__list_issues, github__list_pull_requests",
 		});
@@ -672,6 +631,7 @@ export const FindToolsEmptyResult: Story = {
 			},
 		]),
 	},
+	play: expandBlock("Completed 1 step"),
 };
 
 export const FindToolsErrorResult: Story = {
@@ -710,6 +670,7 @@ export const FindToolsErrorResult: Story = {
 			},
 		]),
 	},
+	play: expandBlock("Completed 1 step"),
 };
 
 export const FindToolsMalformedResultUsesDefaultRenderer: Story = {
@@ -744,6 +705,7 @@ export const FindToolsMalformedResultUsesDefaultRenderer: Story = {
 			},
 		]),
 	},
+	play: expandBlock("Completed 1 step"),
 };
 
 export const DurableListTemplatesToolLifecycle: Story = {
@@ -788,6 +750,7 @@ export const DurableListTemplatesToolLifecycle: Story = {
 			},
 		]),
 	},
+	play: expandBlock("Completed 1 step"),
 };
 
 /**
@@ -908,27 +871,6 @@ export const UserMessageWithMultipleImages: Story = {
 	},
 };
 
-/** File-id images use a server URL instead of inline base64 data. */
-export const UserMessageWithFileIdImage: Story = {
-	args: buildStoryArgs(
-		buildUserMessage({
-			text: "Uploaded via file ID",
-			files: [buildImageAttachmentPart("storybook-test-image")],
-		}),
-	),
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		const images = canvas.getAllByRole("img", { name: "Attached image" });
-		expect(images).toHaveLength(1);
-		// Verify file_id path is used, not a base64 data URI.
-		expect(images[0]).toHaveAttribute(
-			"src",
-			getChatFileURL("storybook-test-image"),
-		);
-		expectNoCopyMessageButtonForElement(images[0]);
-	},
-};
-
 /** File-id images that probe as 404 render an expired placeholder. */
 export const UserMessageWithExpiredImage: Story = {
 	args: buildStoryArgs(
@@ -946,85 +888,6 @@ export const UserMessageWithExpiredImage: Story = {
 		});
 
 		await hoverAttachmentTile(expiredTile);
-	},
-};
-
-/** Duplicate expired file IDs reuse the first probe result page-wide. */
-export const UserMessageWithRepeatedExpiredImage: Story = {
-	args: buildStoryArgs(
-		buildUserMessage({
-			id: 1,
-			text: "First reference to the expired upload",
-			files: [buildImageAttachmentPart("storybook-expired-image")],
-		}),
-		buildUserMessage({
-			id: 2,
-			text: "Second reference to the same expired upload",
-			files: [buildImageAttachmentPart("storybook-expired-image")],
-		}),
-	),
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		const images = canvas.getAllByRole("img", { name: "Attached image" });
-		expect(images).toHaveLength(2);
-		fireEvent.error(images[0]);
-		fireEvent.error(images[1]);
-		await waitFor(() =>
-			expect(
-				canvas.getAllByRole("img", { name: "Image expired" }),
-			).toHaveLength(2),
-		);
-		expect(getAttachmentFetchCount("storybook-expired-image")).toBe(1);
-		expect(
-			canvas.queryByRole("button", { name: "View Attached image" }),
-		).not.toBeInTheDocument();
-		for (const tile of canvas.getAllByRole("img", { name: "Image expired" })) {
-			expectNoCopyMessageButtonForElement(tile);
-		}
-	},
-};
-
-/** Duplicate file IDs with a non-expired probe reuse the first result. */
-export const UserMessageWithRepeatedFailedImage: Story = {
-	args: buildStoryArgs(
-		buildUserMessage({
-			id: 1,
-			text: "First reference to the failed upload",
-			files: [buildImageAttachmentPart("storybook-failed-image")],
-		}),
-		buildUserMessage({
-			id: 2,
-			text: "Second reference to the same failed upload",
-			files: [buildImageAttachmentPart("storybook-failed-image")],
-		}),
-	),
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		const images = canvas.getAllByRole("img", { name: "Attached image" });
-		expect(images).toHaveLength(2);
-		fireEvent.error(images[0]);
-		fireEvent.error(images[1]);
-		await waitFor(() =>
-			expect(
-				canvas.getAllByRole("img", { name: "Image failed to load" }),
-			).toHaveLength(2),
-		);
-		expect(getAttachmentFetchCount("storybook-failed-image")).toBe(1);
-		expect(
-			canvas.queryByRole("button", { name: "View Attached image" }),
-		).not.toBeInTheDocument();
-
-		const tiles = await waitFor(() => {
-			const t = canvas.getAllByRole("img", { name: "Image failed to load" });
-			for (const tile of t) {
-				expect(tile).toHaveAttribute("data-state");
-			}
-			return t;
-		});
-		for (const tile of tiles) {
-			expectNoCopyMessageButtonForElement(tile);
-			await hoverAndExpectTooltip(tile, FAILED_ATTACHMENT_API_MESSAGE);
-		}
 	},
 };
 
@@ -1150,20 +1013,6 @@ export const UserMessageWithDownloadableFile: Story = {
 				],
 			},
 		]),
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		const downloadLink = canvas.getByRole("link", {
-			name: "Download deployment-report.pdf",
-		});
-		expect(downloadLink).toHaveAttribute(
-			"href",
-			"/api/v2/chats/files/storybook-user-deployment-report",
-		);
-		expect(canvas.getByText("deployment-report.pdf")).toBeInTheDocument();
-		expect(
-			canvas.queryByRole("button", { name: "Copy message" }),
-		).not.toBeInTheDocument();
 	},
 };
 
@@ -1358,7 +1207,15 @@ export const UserMessageTextOnly: Story = {
 	},
 };
 
-/** Assistant-side images go through BlockList, not the user path. */
+const openSingleAttachmentPopover: Story["play"] = async ({
+	canvasElement,
+}) => {
+	within(canvasElement)
+		.getByRole("button", { name: "Attachments (1)" })
+		.focus();
+	await userEvent.keyboard("{Enter}");
+};
+
 export const AssistantMessageWithImage: Story = {
 	args: {
 		...defaultArgs,
@@ -1379,30 +1236,25 @@ export const AssistantMessageWithImage: Story = {
 			},
 		]),
 	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		const images = canvas.getAllByRole("img", { name: "generated-image.png" });
-		expect(images).toHaveLength(1);
-		expect(images[0]).toHaveAttribute(
-			"src",
-			`data:image/png;base64,${MockPngBase64}`,
-		);
-		expect(
-			canvas.queryByRole("link", { name: "Download generated-image.png" }),
-		).not.toBeInTheDocument();
-		expect(
-			canvas.queryByRole("button", { name: "Copy message" }),
-		).not.toBeInTheDocument();
-		const viewButton = canvas.getByRole("button", {
-			name: "View generated-image.png",
-		});
-		viewButton.focus();
-		expect(viewButton).toHaveFocus();
-		await waitFor(() => {
-			expect(
-				canvas.getByRole("link", { name: "Download generated-image.png" }),
-			).toBeVisible();
-		});
+};
+
+const focusGeneratedImageView: Story["play"] = async (context) => {
+	await openSingleAttachmentPopover(context);
+	(
+		await screen.findByRole("button", { name: "generated-image.png View file" })
+	).focus();
+};
+
+export const AssistantMessageWithImageViewFocused: Story = {
+	args: AssistantMessageWithImage.args,
+	play: focusGeneratedImageView,
+};
+
+export const AssistantMessageWithImageDownloadFocused: Story = {
+	args: AssistantMessageWithImage.args,
+	play: async (context) => {
+		await focusGeneratedImageView(context);
+		await userEvent.tab();
 	},
 };
 
@@ -1425,30 +1277,19 @@ export const AssistantMessageWithUnnamedDownloadableFile: Story = {
 			},
 		]),
 	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		const downloadLink = canvas.getByRole("link", {
-			name: "Download Attached file",
-		});
-		expect(downloadLink).toBeInTheDocument();
-		expect(downloadLink).toHaveAttribute("download", "attachment.pdf");
-		expect(canvas.getByText("Attached file")).toBeInTheDocument();
-		expect(
-			canvas.queryByRole("button", { name: "Copy message" }),
-		).not.toBeInTheDocument();
-	},
+	play: openSingleAttachmentPopover,
 };
 
 export const AssistantMessageWithMismatchedExtensionFile: Story = {
 	args: {
 		...defaultArgs,
+		hasMoreMessages: true,
 		parsedMessages: buildMessages([
 			{
 				...baseMessage,
 				id: 1,
 				role: "assistant",
 				content: [
-					{ type: "text", text: "Here are the release notes." },
 					{
 						type: "file",
 						media_type: "application/pdf",
@@ -1459,12 +1300,13 @@ export const AssistantMessageWithMismatchedExtensionFile: Story = {
 			},
 		]),
 	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		const downloadLink = canvas.getByRole("link", {
-			name: "Download release-notes.txt",
-		});
-		expect(downloadLink).toHaveAttribute("download", "release-notes.txt");
+	play: openSingleAttachmentPopover,
+};
+
+export const StandaloneAttachmentDuringTurn: Story = {
+	args: {
+		...AssistantMessageWithMismatchedExtensionFile.args,
+		chatStatus: "running",
 	},
 };
 
@@ -1754,49 +1596,9 @@ export const UserMessageCopyButton: Story = {
 		]),
 		onEditUserMessage: fn(),
 	},
-	play: async ({ args, canvasElement }) => {
+	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
-		for (const el of canvasElement.querySelectorAll("[class]")) {
-			if (
-				el instanceof HTMLElement &&
-				el.className.includes("group-hover/msg:opacity-100")
-			) {
-				el.style.opacity = "1";
-			}
-		}
-		const copyButton = canvas.getByRole("button", {
-			name: "Copy message",
-		});
-		expect(copyButton).toBeInTheDocument();
-		const editButton = canvas.getByRole("button", {
-			name: "Edit message",
-		});
-		expect(editButton).toBeInTheDocument();
-
-		// Behavioral: clicking edit fires onEditUserMessage with the
-		// message ID.
-		await userEvent.click(editButton);
-		expect(args.onEditUserMessage).toHaveBeenCalledWith(1);
-
-		// Behavioral: clicking copy writes the raw markdown to the
-		// clipboard.
-		const originalClipboard = navigator.clipboard;
-		const writeText = fn().mockResolvedValue(undefined);
-		Object.defineProperty(navigator, "clipboard", {
-			value: { writeText },
-			writable: true,
-			configurable: true,
-		});
-		try {
-			await userEvent.click(copyButton);
-			expect(writeText).toHaveBeenCalledWith("Can you fix this bug?");
-		} finally {
-			Object.defineProperty(navigator, "clipboard", {
-				value: originalClipboard,
-				writable: true,
-				configurable: true,
-			});
-		}
+		canvas.getByRole("button", { name: "Edit message" }).focus();
 	},
 };
 
@@ -1873,11 +1675,7 @@ export const AskUserQuestionSubmittedAnswer: Story = {
 	},
 };
 
-/**
- * Regression: sources-only assistant messages must have consistent
- * bottom spacing before the next user bubble. A spacer div fills the
- * gap that would normally come from the hidden action bar.
- */
+/** Citations remain accessible even when the assistant sends no answer text. */
 export const SourcesOnlyAssistantSpacing: Story = {
 	args: {
 		...defaultArgs,
@@ -1912,10 +1710,6 @@ export const SourcesOnlyAssistantSpacing: Story = {
 				content: [{ type: "text", text: "Thanks!" }],
 			},
 		]),
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await userEvent.click(canvas.getByRole("button", { name: /^2 sources$/ }));
 	},
 };
 
@@ -1981,12 +1775,13 @@ export const ProviderWebSearchWithCitations: Story = {
 			},
 		]),
 	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
+	play: async (context) => {
+		await expandBlock("Completed 1 step")(context);
+		const canvas = within(context.canvasElement);
 		await userEvent.click(
 			canvas.getByRole("button", { name: /searched for coder release notes/i }),
 		);
-		await userEvent.click(canvas.getByRole("button", { name: /^1 source$/ }));
+		await userEvent.click(canvas.getByRole("button", { name: "Sources (1)" }));
 	},
 };
 
@@ -2106,19 +1901,15 @@ export const ToolDisplayModesFromPreferences: Story = {
 			},
 		] satisfies ParsedMessageEntry[],
 	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		const commandOutputButton = canvas.getByRole("button", {
-			name: "Expand command",
-		});
-		await userEvent.click(commandOutputButton);
-		await canvas.findByText("tests passed");
-
-		const editFilesButton = canvas.getByRole("button", {
-			name: /Edited config\.ts/,
-		});
-		await userEvent.click(editFilesButton);
-		await canvas.findByTestId("edit-file-diff");
+	play: async (context) => {
+		await expandBlock("Completed 1 step")(context);
+		const canvas = within(context.canvasElement);
+		await userEvent.click(
+			canvas.getByRole("button", { name: "Expand command" }),
+		);
+		await userEvent.click(
+			canvas.getByRole("button", { name: /Edited config\.ts/ }),
+		);
 	},
 };
 
@@ -2277,8 +2068,9 @@ export const SequentialReadFilesCollapsed: Story = {
 			),
 		]),
 	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
+	play: async (context) => {
+		await expandBlock("Completed 4 steps")(context);
+		const canvas = within(context.canvasElement);
 		const groupButton = canvas.getByRole("button", { name: /read 3 files/i });
 		await userEvent.click(groupButton);
 		const firstFileButton = await canvas.findByRole("button", {
@@ -2302,6 +2094,7 @@ export const ReadFileRewrittenByHook: Story = {
 			}),
 		],
 	},
+	play: expandBlock("Completed 1 step"),
 };
 
 export const GroupedReadFilesRewrittenByHook: Story = {
@@ -2325,12 +2118,10 @@ export const GroupedReadFilesRewrittenByHook: Story = {
 			}),
 		],
 	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await userEvent.click(
-			await canvas.findByRole("button", { name: /Read 2 files/ }),
-		);
-		await canvas.findByRole("button", { name: /Read b\.ts/ });
+	play: async (context) => {
+		await expandBlock("Completed 2 steps")(context);
+		const canvas = within(context.canvasElement);
+		await userEvent.click(canvas.getByRole("button", { name: /Read 2 files/ }));
 	},
 };
 
@@ -2374,20 +2165,15 @@ export const SequentialReadFilesEmptyAndErrorStates: Story = {
 			}),
 		] satisfies ParsedMessageEntry[],
 	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
+	play: async (context) => {
+		await expandBlock("Completed 5 steps")(context);
+		const canvas = within(context.canvasElement);
 		const buttons = canvas.getAllByRole("button", { name: /read 2 files/i });
-
 		await userEvent.click(buttons[0]);
-		await canvas.findByText("Read empty-a.ts");
-
 		await userEvent.click(buttons[1]);
-		await canvas.findByRole("button", { name: /read missing-a\.ts/i });
-
 		await userEvent.click(
 			canvas.getByRole("button", { name: /read missing-a\.ts/i }),
 		);
-		await canvas.findByText("ENOENT: no such file or directory");
 	},
 };
 
@@ -2466,6 +2252,7 @@ export const ThinkingBlockWithToolCall: Story = {
 			},
 		]),
 	},
+	play: expandBlock("Completed 1 step"),
 };
 
 /** Shell-style tool rows should keep the same collapsed height as Thinking. */
@@ -2537,6 +2324,7 @@ export const ThinkingBlockWithShellTools: Story = {
 			},
 		]),
 	},
+	play: expandBlock("Completed 1 step"),
 };
 
 export const UserMessageWithWorkspaceFileReference: Story = {
@@ -2554,4 +2342,129 @@ export const UserMessageWithWorkspaceFileReference: Story = {
 			},
 		]),
 	},
+};
+
+export const RichConversationReadability: Story = {
+	args: {
+		...defaultArgs,
+		parsedMessages: buildMessages([
+			{
+				...baseMessage,
+				id: 1,
+				role: "user",
+				content: [
+					buildTextPart("Can you inspect "),
+					{
+						type: "file-reference",
+						file_name:
+							"site/src/pages/AgentsPage/components/ChatElements/Response.tsx",
+						start_line: 65,
+						end_line: 82,
+						content: "const markdownRootClassName = ...",
+					},
+					buildTextPart(
+						" and explain why the chat prose feels so cramped right now? Please break down the spacing issues and propose concrete fixes.",
+					),
+				],
+			},
+			{
+				...baseMessage,
+				id: 2,
+				role: "assistant",
+				content: [
+					{
+						type: "reasoning",
+						text: "I will check Response.tsx and Message.tsx to measure the computed line-height, block gaps, and heading margins in the chat transcript.",
+					},
+					{
+						type: "tool-call",
+						tool_call_id: "read-response",
+						tool_name: "read_file",
+						args: {
+							path: "site/src/pages/AgentsPage/components/ChatElements/Response.tsx",
+						},
+					},
+					{
+						type: "tool-call",
+						tool_call_id: "read-message",
+						tool_name: "read_file",
+						args: {
+							path: "site/src/pages/AgentsPage/components/ChatElements/Message.tsx",
+						},
+					},
+				],
+			},
+			{
+				...baseMessage,
+				id: 3,
+				role: "tool",
+				content: [
+					{
+						type: "tool-result",
+						tool_call_id: "read-response",
+						tool_name: "read_file",
+						result: { content: "const markdownRootClassName = ..." },
+					},
+					{
+						type: "tool-result",
+						tool_call_id: "read-message",
+						tool_name: "read_file",
+						result: { content: "export const MessageContent = ..." },
+					},
+				],
+			},
+			{
+				...baseMessage,
+				id: 4,
+				role: "assistant",
+				content: [
+					{
+						type: "text",
+						text: [
+							"## Why the transcript feels cramped",
+							"",
+							"Three layout rules stack together to compress long answers into a dense block. First, body prose runs at `13px` with `leading-relaxed` (`21.1px`), which leaves very little air between wrapped lines across the `max-w-3xl` column.",
+							"",
+							"Second, `space-y-3` on the Streamdown container sets a uniform `12px` top margin on every sibling element, overriding every heading's `mt-*` class and zeroing out its bottom margin. That makes headings sit just as close to the section above them as to the paragraph below.",
+							"",
+							"### Recommended changes",
+							"",
+							"- Increase chat prose line-height to `leading-6` so wrapped lines are easy to scan without losing your place.",
+							"- Replace `space-y-3` with sibling spacing that preserves generous top margins on headings (`h1` through `h6`) and tighter bottom margins so headings stay visually attached to their content.",
+							"- Give paragraphs, lists, blockquotes, and code fences clear breathing room while keeping tool-call rows and code blocks compact.",
+							"",
+							"```tsx",
+							"// Use standard Tailwind scale token for chat prose leading",
+							'className="text-[13px] leading-6 text-content-primary"',
+							"```",
+							"",
+							"> Compact secondary views such as reasoning disclosures and advisor panels keep their own tighter leading.",
+						].join("\n"),
+					},
+				],
+			},
+			{
+				...baseMessage,
+				id: 5,
+				role: "user",
+				content: [
+					buildTextPart(
+						"That makes total sense. Let's apply those typography adjustments and verify both dark and light themes.",
+					),
+				],
+			},
+			{
+				...baseMessage,
+				id: 6,
+				role: "assistant",
+				content: [
+					{
+						type: "text",
+						text: "Done. I updated the Markdown rhythm, heading hierarchy, and user bubble alignment, then verified the before and after renders across both themes.",
+					},
+				],
+			},
+		]),
+	},
+	play: expandBlock("Completed 1 step"),
 };

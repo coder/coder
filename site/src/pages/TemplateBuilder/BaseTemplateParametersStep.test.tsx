@@ -5,7 +5,7 @@ import { render } from "#/testHelpers/renderHelpers";
 import { server } from "#/testHelpers/server";
 import { BaseTemplateParametersStep } from "./BaseTemplateParametersStep";
 
-describe(BaseTemplateParametersStep.name, () => {
+describe("BaseTemplateParametersStep", () => {
 	it("nests prerequisites headings under the base template heading", async () => {
 		const mockBases: TemplateBuilderBasesResponse = {
 			bases: [

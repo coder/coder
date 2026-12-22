@@ -19,6 +19,7 @@ import (
 
 	"cdr.dev/slog/v3"
 	"github.com/coder/coder/v2/cryptorand"
+	"github.com/coder/coder/v2/testutil"
 )
 
 const (
@@ -623,7 +624,7 @@ func createNetNS(t *testing.T, name string) *os.File {
 	// Later, we will use nsenter to enter this network namespace.
 	_, err := exec.Command("ip", "netns", "add", name).Output()
 	require.NoError(t, wrapExitErr(err), "create network namespace via ip-netns")
-	t.Cleanup(func() {
+	testutil.Cleanup(t, func() {
 		_, _ = exec.Command("ip", "netns", "delete", name).Output()
 	})
 
@@ -631,7 +632,7 @@ func createNetNS(t *testing.T, name string) *os.File {
 	netnsPath := fmt.Sprintf("/run/netns/%s", name)
 	file, err := os.OpenFile(netnsPath, os.O_RDONLY, 0)
 	require.NoError(t, err, "open network namespace file")
-	t.Cleanup(func() {
+	testutil.Cleanup(t, func() {
 		_ = file.Close()
 	})
 

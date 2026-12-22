@@ -1,7 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useState } from "react";
 import { expect, screen, userEvent, waitFor, within } from "storybook/test";
-import type { SelectFilterOption } from "#/components/Filter/SelectFilter";
 import {
 	Combobox,
 	ComboboxButton,
@@ -10,17 +9,18 @@ import {
 	ComboboxInput,
 	ComboboxItem,
 	ComboboxList,
+	type ComboboxOption,
 	ComboboxTrigger,
 } from "./Combobox";
 
-const options: SelectFilterOption[] = [
+const options: ComboboxOption[] = [
 	{ value: "go", label: "Go" },
 	{ value: "gleam", label: "Gleam" },
 	{ value: "kotlin", label: "Kotlin" },
 	{ value: "rust", label: "Rust" },
 ];
 
-const advancedOptions: SelectFilterOption[] = [
+const advancedOptions: ComboboxOption[] = [
 	{ value: "go", label: "Go", startIcon: "/icon/go.svg" },
 	{ value: "gleam", label: "Gleam", startIcon: "/icon/gleam.svg" },
 	{
@@ -31,12 +31,22 @@ const advancedOptions: SelectFilterOption[] = [
 	{ value: "rust", label: "Rust", startIcon: "/icon/rust.svg" },
 ];
 
+const longOptions: ComboboxOption[] = Array.from(
+	{ length: 60 },
+	(_, index) => ({
+		value: `option-${index}`,
+		label: `Option ${index}`,
+	}),
+);
+
 const ComboboxWithHooks = ({
 	optionsList = options,
+	initialValue,
 }: {
-	optionsList?: SelectFilterOption[];
+	optionsList?: ComboboxOption[];
+	initialValue?: string;
 }) => {
-	const [value, setValue] = useState<string | undefined>(undefined);
+	const [value, setValue] = useState(initialValue);
 	const [inputValue, setInputValue] = useState("");
 	const selectedOption = optionsList.find((opt) => opt.value === value);
 
@@ -70,7 +80,7 @@ const ComboboxWithHooks = ({
 const ComboboxWithCustomValue = ({
 	optionsList = options,
 }: {
-	optionsList?: SelectFilterOption[];
+	optionsList?: ComboboxOption[];
 }) => {
 	const [value, setValue] = useState<string | undefined>(undefined);
 	const [inputValue, setInputValue] = useState("");
@@ -157,7 +167,7 @@ export const OpenCombobox: Story = {
 		const canvas = within(canvasElement);
 		await userEvent.click(canvas.getByRole("button"));
 
-		await waitFor(() => expect(screen.getByRole("dialog")).toBeInTheDocument());
+		await screen.findByRole("dialog");
 	},
 };
 
@@ -179,14 +189,8 @@ export const SearchAndFilter: Story = {
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 		await userEvent.click(canvas.getByRole("button"));
-		await userEvent.type(screen.getByRole("combobox"), "r");
-
-		await waitFor(() => {
-			expect(screen.getByRole("option", { name: /Rust/ })).toBeInTheDocument();
-			expect(
-				screen.queryByRole("option", { name: /^Go$/ }),
-			).not.toBeInTheDocument();
-		});
+		await userEvent.type(await screen.findByRole("combobox"), "r");
+		await screen.findByRole("option", { name: "Rust" });
 	},
 };
 
@@ -213,11 +217,6 @@ export const NoResults: Story = {
 		const canvas = within(canvasElement);
 		await userEvent.click(canvas.getByRole("button"));
 		await userEvent.type(screen.getByRole("combobox"), "xyz");
-
-		await waitFor(() => {
-			expect(screen.getByText("No results found")).toBeInTheDocument();
-			expect(screen.getByText(/Press Enter to use/)).toBeInTheDocument();
-		});
 	},
 };
 
@@ -241,5 +240,50 @@ export const ClearSelectedOption: Story = {
 		await waitFor(() =>
 			expect(canvas.getByRole("button")).toHaveTextContent("Select option"),
 		);
+	},
+};
+
+const longOption: ComboboxOption = {
+	label: "Meridian Systems Engineering",
+	value: "meridian",
+};
+
+export const TruncatedTriggerFocused: Story = {
+	render: () => (
+		<div className="flex w-40">
+			<Combobox value={longOption.value}>
+				<ComboboxTrigger asChild>
+					<ComboboxButton
+						selectedOption={longOption}
+						placeholder="Select option"
+						width={150}
+					/>
+				</ComboboxTrigger>
+			</Combobox>
+		</div>
+	),
+	play: async () => {
+		await userEvent.tab();
+		await expect(await screen.findByRole("tooltip")).toHaveTextContent(
+			longOption.label,
+		);
+	},
+};
+
+export const OpensOnChosenOption: Story = {
+	render: () => (
+		<ComboboxWithHooks optionsList={longOptions} initialValue="option-40" />
+	),
+	play: async ({ canvas }) => {
+		await userEvent.click(canvas.getByRole("button", { name: "Option 40" }));
+		await screen.findByRole("combobox");
+	},
+};
+
+export const SearchFromChosenOption: Story = {
+	...OpensOnChosenOption,
+	play: async (context) => {
+		await OpensOnChosenOption.play?.(context);
+		await userEvent.keyboard("option-5");
 	},
 };

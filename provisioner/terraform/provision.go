@@ -242,13 +242,13 @@ func (s *server) Plan(
 	}
 	env = otelEnvInject(ctx, env)
 
-	vars, err := planVars(request)
+	vars, sensitiveVars, err := planVars(request)
 	if err != nil {
 		return provisionersdk.PlanErrorf("plan vars: %s", err)
 	}
 
 	endStage := e.timings.startStage(database.ProvisionerJobTimingStagePlan)
-	resp, planConfig, err := e.plan(ctx, killCtx, env, vars, sess, request)
+	resp, planConfig, err := e.plan(ctx, killCtx, env, vars, sensitiveVars, sess, request)
 	endStage(err)
 	if err != nil {
 		return provisionersdk.PlanErrorf("%s", err.Error())
@@ -389,6 +389,9 @@ func (s *server) Graph(
 			return provisionersdk.GraphError("convert state for graph: %s", err)
 		}
 	}
+	if err := validateScriptLengths(request.Source, state.Resources); err != nil {
+		return provisionersdk.GraphError("%s. Run the script from a file instead.", err)
+	}
 
 	response := &proto.GraphComplete{
 		Error:                 "",
@@ -501,12 +504,18 @@ func (s *server) Apply(
 	return resp
 }
 
-func planVars(plan *proto.PlanRequest) ([]string, error) {
+// planVars returns the `name=value` template variables for the plan, and the
+// names of those flagged sensitive, whose values are redacted from logs.
+func planVars(plan *proto.PlanRequest) ([]string, map[string]bool, error) {
 	vars := []string{}
+	sensitive := map[string]bool{}
 	for _, variable := range plan.VariableValues {
 		vars = append(vars, fmt.Sprintf("%s=%s", variable.Name, variable.Value))
+		if variable.Sensitive {
+			sensitive[variable.Name] = true
+		}
 	}
-	return vars, nil
+	return vars, sensitive, nil
 }
 
 func provisionEnv(

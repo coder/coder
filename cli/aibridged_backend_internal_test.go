@@ -10,8 +10,8 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/stretchr/testify/require"
 
-	"github.com/coder/coder/v2/aibridge"
 	"github.com/coder/coder/v2/aibridge/keypool"
+	"github.com/coder/coder/v2/aibridge/x/proxy"
 	"github.com/coder/coder/v2/coderd/aibridged"
 	"github.com/coder/coder/v2/coderd/coderdtest"
 	"github.com/coder/coder/v2/codersdk"
@@ -50,15 +50,12 @@ func TestNewAIBridgeDaemonBackend(t *testing.T) {
 			t.Cleanup(unsubscribe)
 			handler, err := srv.GetRequestHandler(testutil.Context(t, testutil.WaitLong), aibridged.Request{InitiatorID: firstUser.UserID, SessionKey: client.SessionToken()})
 			require.NoError(t, err)
-			_, isBridge := handler.(*aibridge.RequestBridge)
-			require.Equal(t, !tc.proxy, isBridge, "interception serves from a RequestBridge")
-			if tc.proxy {
-				// A published router answers unregistered routes with 404;
-				// the not-ready handler would answer 503.
-				rec := httptest.NewRecorder()
-				handler.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/openai/v1/chat/completions", nil))
-				require.Equal(t, http.StatusNotFound, rec.Code)
-			}
+			_, isProxy := handler.(*proxy.Router)
+			require.Equal(t, tc.proxy, isProxy, "proxy mode serves from a proxy.Router")
+			// Verify it is not a not-ready handler that would answer 503
+			rec := httptest.NewRecorder()
+			handler.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/openai/v1/chat/completions", nil))
+			require.Equal(t, http.StatusNotFound, rec.Code)
 		})
 	}
 }

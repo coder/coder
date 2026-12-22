@@ -83,19 +83,36 @@ export const MCPServerAuthSection: React.FC<MCPServerAuthSectionProps> = ({
 	);
 };
 
+const AUTOMATIC_REGISTRATION_DESCRIPTIONS = {
+	dynamic: {
+		registered:
+			"Coder registered a client with the OAuth2 provider of the server URL. When you save a different server URL, Coder registers a new client.",
+		unregistered:
+			"When you save, Coder discovers the OAuth2 provider of the server URL and registers a client. If the provider offers no dynamic registration, Coder uses a client ID metadata document, which needs a public HTTPS access URL.",
+	},
+	metadata_document: {
+		registered:
+			"Coder identifies itself to the OAuth2 provider of the server URL with a client ID metadata document. When you save a different server URL, Coder discovers the new provider.",
+		unregistered:
+			"When you save, Coder discovers the OAuth2 provider of the server URL and identifies itself with a client ID metadata document, even if the provider offers dynamic registration. The provider must support client ID metadata documents, and Coder needs a public HTTPS access URL.",
+	},
+} as const;
+
 const DISCOVERED_VALUE_DESCRIPTION =
-	"Coder sets this when it registers the client. Enter a value to override it.";
+	"Coder sets this from the OAuth2 provider's metadata. Enter a value to override it.";
 
 const OAuth2Fields: React.FC<MCPServerAuthFieldsProps> = ({
 	form,
 	formId,
 	disabled,
 }) => {
-	const isDynamic = form.values.oauth2ClientRegistration === "dynamic";
+	const registration = form.values.oauth2ClientRegistration;
+	const isAutomatic = registration !== "manual";
 	const { initialValues } = form;
+	// Saving a different automatic method replaces the registered client.
 	const registeredClientID =
 		initialValues.authType === "oauth2" &&
-		initialValues.oauth2ClientRegistration === "dynamic"
+		initialValues.oauth2ClientRegistration === registration
 			? initialValues.oauth2ClientID
 			: "";
 
@@ -128,12 +145,14 @@ const OAuth2Fields: React.FC<MCPServerAuthFieldsProps> = ({
 					</SelectContent>
 				</Select>
 			</Field>
-			{isDynamic ? (
+			{isAutomatic ? (
 				<>
 					<p className="m-0 text-sm text-content-secondary">
-						{registeredClientID
-							? "Coder registered a client with the OAuth2 provider of the server URL. When you save a different server URL, Coder registers a new client."
-							: "When you save, Coder discovers the OAuth2 provider of the server URL and registers a client."}{" "}
+						{
+							AUTOMATIC_REGISTRATION_DESCRIPTIONS[registration][
+								registeredClientID ? "registered" : "unregistered"
+							]
+						}{" "}
 						Coder will handle the per-user authorization flow.
 					</p>
 					{registeredClientID && (
@@ -210,7 +229,7 @@ const OAuth2Fields: React.FC<MCPServerAuthFieldsProps> = ({
 				<Field
 					label="Revocation URL"
 					htmlFor={`${formId}-oauth-revocation-url`}
-					description={isDynamic ? DISCOVERED_VALUE_DESCRIPTION : undefined}
+					description={isAutomatic ? DISCOVERED_VALUE_DESCRIPTION : undefined}
 				>
 					<Input
 						id={`${formId}-oauth-revocation-url`}
@@ -223,7 +242,7 @@ const OAuth2Fields: React.FC<MCPServerAuthFieldsProps> = ({
 				<Field
 					label="Scopes"
 					htmlFor={`${formId}-oauth-scopes`}
-					description={isDynamic ? DISCOVERED_VALUE_DESCRIPTION : undefined}
+					description={isAutomatic ? DISCOVERED_VALUE_DESCRIPTION : undefined}
 				>
 					<Input
 						id={`${formId}-oauth-scopes`}
@@ -238,7 +257,7 @@ const OAuth2Fields: React.FC<MCPServerAuthFieldsProps> = ({
 					label="Resource URL"
 					htmlFor={`${formId}-oauth-resource`}
 					description={`Sent to the OAuth2 provider as the RFC 8707 resource parameter. ${
-						isDynamic
+						isAutomatic
 							? DISCOVERED_VALUE_DESCRIPTION
 							: "When empty, none is sent."
 					}`}

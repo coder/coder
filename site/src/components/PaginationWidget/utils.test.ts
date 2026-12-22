@@ -1,6 +1,6 @@
 import { buildPagedList, getOffset, isNonInitialPage } from "./utils";
 
-describe(buildPagedList.name, () => {
+describe("buildPagedList", () => {
 	it("has no placeholder entries when there are seven or fewer pages", () => {
 		for (let i = 1; i <= 7; i++) {
 			const expectedResult: number[] = [];
@@ -59,7 +59,7 @@ describe(buildPagedList.name, () => {
 	});
 });
 
-describe(getOffset.name, () => {
+describe("getOffset", () => {
 	it("returns 0 on page 1", () => {
 		const page = 1;
 		const limit = 10;
@@ -89,7 +89,7 @@ describe(getOffset.name, () => {
 	});
 });
 
-describe(isNonInitialPage.name, () => {
+describe("isNonInitialPage", () => {
 	it("Should detect your page correctly if input is set and valid", () => {
 		const params1 = new URLSearchParams({ page: String(1) });
 		expect(isNonInitialPage(params1)).toBe(false);

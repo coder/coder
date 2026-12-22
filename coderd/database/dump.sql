@@ -312,7 +312,22 @@ CREATE TYPE api_key_scope AS ENUM (
     'workspace_secret:create',
     'workspace_secret:read',
     'workspace_secret:read_secret',
-    'workspace_secret:update'
+    'workspace_secret:update',
+    'ai_provider:read_secret',
+    'chat_automation:*',
+    'chat_automation:create',
+    'chat_automation:read',
+    'chat_automation:update',
+    'chat_automation:delete',
+    'chat_automation:run',
+    'ai_model_config:*',
+    'ai_model_config:create',
+    'ai_model_config:read',
+    'ai_model_config:update',
+    'ai_model_config:delete',
+    'database_migration_attempt:*',
+    'database_migration_attempt:read',
+    'database_migration_attempt:update'
 );
 
 CREATE TYPE app_sharing_level AS ENUM (
@@ -335,7 +350,8 @@ CREATE TYPE audit_action AS ENUM (
     'connect',
     'disconnect',
     'open',
-    'close'
+    'close',
+    'cancel'
 );
 
 COMMENT ON TYPE audit_action IS 'NOTE: `connect`, `disconnect`, `open`, and `close` are deprecated and no longer used - these events are now tracked in the connection_logs table.';
@@ -357,6 +373,39 @@ CREATE TYPE build_reason AS ENUM (
     'ssh_connection',
     'vscode_connection',
     'jetbrains_connection'
+);
+
+CREATE TYPE chat_automation_event_delivery AS ENUM (
+    'poll',
+    'webhook'
+);
+
+CREATE TYPE chat_automation_inbox_kind AS ENUM (
+    'event',
+    'gap',
+    'terminated'
+);
+
+CREATE TYPE chat_automation_kind AS ENUM (
+    'schedule',
+    'mcp_event'
+);
+
+CREATE TYPE chat_automation_run_outcome AS ENUM (
+    'accepted',
+    'skipped',
+    'refused'
+);
+
+CREATE TYPE chat_automation_subscription_state AS ENUM (
+    'active',
+    'terminated',
+    'pending'
+);
+
+CREATE TYPE chat_automation_target_mode AS ENUM (
+    'existing_chat',
+    'new_chat'
 );
 
 CREATE TYPE chat_busy_behavior AS ENUM (
@@ -663,7 +712,11 @@ CREATE TYPE resource_type AS ENUM (
     'chat_organization_system_prompt',
     'chat_project_instructions',
     'organization_skill',
-    'chat_project_skill'
+    'chat_project_skill',
+    'chat_organization_model_override',
+    'chat_user_model_override',
+    'ai_model',
+    'workspace_agent_port_share'
 );
 
 CREATE TYPE shareable_workspace_owners AS ENUM (
@@ -777,6 +830,14 @@ CREATE TYPE workspace_app_status_state AS ENUM (
     'idle'
 );
 
+CREATE TYPE workspace_build_deadline_reason AS ENUM (
+    'build',
+    'activity',
+    'user_changed',
+    'autostop_disabled',
+    'template_schedule'
+);
+
 CREATE TYPE workspace_secret_source AS ENUM (
     'request',
     'carry_forward'
@@ -800,7 +861,8 @@ CREATE TABLE external_auth_links (
     oauth_refresh_token_key_id text,
     oauth_extra jsonb,
     oauth_refresh_failure_reason text DEFAULT ''::text NOT NULL,
-    refresh_lease_expires_at timestamp with time zone
+    refresh_lease_expires_at timestamp with time zone,
+    oauth_extra_key_id text
 );
 
 COMMENT ON COLUMN external_auth_links.oauth_access_token_key_id IS 'The ID of the key used to encrypt the OAuth access token. If this is NULL, the access token is not encrypted';
@@ -810,6 +872,8 @@ COMMENT ON COLUMN external_auth_links.oauth_refresh_token_key_id IS 'The ID of t
 COMMENT ON COLUMN external_auth_links.oauth_refresh_failure_reason IS 'This error means the refresh token is invalid. Cached so we can avoid calling the external provider again for the same error.';
 
 COMMENT ON COLUMN external_auth_links.refresh_lease_expires_at IS 'Indicates a replica is refreshing the token; prevents concurrent refreshes.';
+
+COMMENT ON COLUMN external_auth_links.oauth_extra_key_id IS 'The ID of the key used to encrypt the OAuth extra data. If this is NULL, the extra data is not encrypted.';
 
 CREATE FUNCTION acquire_external_auth_link_refresh_lease(arg_provider_id text, arg_user_id uuid, timeout_ms bigint) RETURNS SETOF external_auth_links
     LANGUAGE plpgsql
@@ -911,6 +975,36 @@ BEGIN
 END;
 $$;
 
+CREATE FUNCTION bump_workspace_quota_fence_on_build_cost() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+	INSERT INTO workspace_quota_fences (owner_id, organization_id)
+	SELECT
+		workspaces.owner_id,
+		workspaces.organization_id
+	FROM
+		workspaces
+	WHERE
+		workspaces.id = NEW.workspace_id
+	ON CONFLICT (owner_id, organization_id)
+	DO UPDATE SET version = workspace_quota_fences.version + 1;
+	RETURN NULL;
+END;
+$$;
+
+CREATE FUNCTION bump_workspace_quota_fence_on_owner_change() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+	INSERT INTO workspace_quota_fences (owner_id, organization_id)
+	VALUES (NEW.owner_id, NEW.organization_id)
+	ON CONFLICT (owner_id, organization_id)
+	DO UPDATE SET version = workspace_quota_fences.version + 1;
+	RETURN NULL;
+END;
+$$;
+
 CREATE FUNCTION chat_message_search_text(content jsonb) RETURNS text
     LANGUAGE sql IMMUTABLE PARALLEL SAFE
     AS $$
@@ -922,6 +1016,35 @@ CREATE FUNCTION chat_message_search_text(content jsonb) RETURNS text
 $$;
 
 COMMENT ON FUNCTION chat_message_search_text(content jsonb) IS 'Extracts searchable content from chat_messages. Returns NULL for scalar JSON strings (content_version=0). Immutable as it is used in indexes.';
+
+CREATE FUNCTION chat_project_ids_for_user(viewer_id uuid, include_grants boolean) RETURNS TABLE(project_id uuid)
+    LANGUAGE sql STABLE
+    AS $$
+SELECT chat_projects.id
+FROM chat_projects
+WHERE chat_projects.owner_id = viewer_id
+    OR (
+        include_grants
+        AND (
+            chat_projects.user_acl ? viewer_id::text
+            OR chat_projects.group_acl ?| ARRAY(
+                SELECT group_members.group_id::text
+                FROM group_members
+                WHERE group_members.user_id = viewer_id
+                UNION ALL
+                SELECT organization_members.organization_id::text
+                FROM organization_members
+                WHERE organization_members.user_id = viewer_id
+            )
+        )
+        AND EXISTS (
+            SELECT 1
+            FROM organization_members
+            WHERE organization_members.user_id = viewer_id
+                AND organization_members.organization_id = chat_projects.organization_id
+        )
+    )
+$$;
 
 CREATE FUNCTION check_workspace_agent_name_unique() RETURNS trigger
     LANGUAGE plpgsql
@@ -1045,6 +1168,13 @@ BEGIN
         -- does not remove the users row so the FK cascade never fires.
         DELETE FROM skills
         WHERE user_id = OLD.id;
+
+        -- Remove their chat automations, which would otherwise keep
+        -- running as them.
+        -- chat_automations.owner_id has ON DELETE CASCADE, but soft-delete
+        -- does not remove the users row so the FK cascade never fires.
+        DELETE FROM chat_automations
+        WHERE owner_id = OLD.id;
     END IF;
     RETURN NEW;
 END;
@@ -1319,6 +1449,24 @@ BEGIN
 		END IF;
 	END IF;
 	RETURN NEW;
+END;
+$$;
+
+CREATE FUNCTION insert_chat_automation_fail_if_user_deleted() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+    PERFORM 1
+    FROM users
+    WHERE id = NEW.owner_id
+      AND deleted = true
+    LIMIT 1;
+    IF FOUND THEN
+        RAISE EXCEPTION 'Cannot create chat_automation for deleted user'
+            USING ERRCODE = 'check_violation',
+                  CONSTRAINT = 'chat_automation_owner_deleted';
+    END IF;
+    RETURN NEW;
 END;
 $$;
 
@@ -1707,6 +1855,16 @@ $$;
 
 COMMENT ON FUNCTION update_chat_history_after_message_update() IS 'Component of chatd. Updates history_version and generation_attempt on chats when chat_messages is updated. Excludes changes to search_tsv and search_tsv_config.';
 
+CREATE FUNCTION workspace_build_deadline_build_actor(initiator_id uuid, build_reason build_reason) RETURNS uuid
+    LANGUAGE sql STABLE
+    AS $$
+	SELECT users.id
+	FROM users
+	WHERE users.id = initiator_id
+		AND initiator_id != 'c42fdf75-3097-471c-8c33-fb52454d81c0'::uuid
+		AND build_reason IN ('initiator', 'dashboard', 'cli', 'ssh_connection', 'vscode_connection', 'jetbrains_connection');
+$$;
+
 CREATE TABLE ai_gateway_keys (
     id uuid NOT NULL,
     created_at timestamp with time zone NOT NULL,
@@ -1723,28 +1881,66 @@ COMMENT ON TABLE ai_gateway_keys IS 'Hashed bearer secrets used by AI Gateway st
 
 COMMENT ON COLUMN ai_gateway_keys.secret_prefix IS 'Public token prefix for display and audit correlation. Auth uses hashed_secret.';
 
-CREATE TABLE ai_model_configs (
+CREATE TABLE ai_model_org_prices (
     id uuid DEFAULT gen_random_uuid() NOT NULL,
-    organization_id uuid NOT NULL,
-    provider_id uuid NOT NULL,
-    model text NOT NULL,
+    ai_model_id uuid NOT NULL,
     input_price bigint,
     output_price bigint,
     cache_read_price bigint,
     cache_write_price bigint,
-    created_at timestamp with time zone DEFAULT now() NOT NULL,
-    updated_at timestamp with time zone DEFAULT now() NOT NULL,
-    deleted boolean DEFAULT false NOT NULL,
-    CONSTRAINT ai_model_configs_cache_read_price_check CHECK ((cache_read_price >= 0)),
-    CONSTRAINT ai_model_configs_cache_write_price_check CHECK ((cache_write_price >= 0)),
-    CONSTRAINT ai_model_configs_input_price_check CHECK ((input_price >= 0)),
-    CONSTRAINT ai_model_configs_model_check CHECK ((model <> ''::text)),
-    CONSTRAINT ai_model_configs_output_price_check CHECK ((output_price >= 0))
+    created_by uuid,
+    created_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
+    CONSTRAINT ai_model_org_prices_cache_read_price_check CHECK ((cache_read_price >= 0)),
+    CONSTRAINT ai_model_org_prices_cache_write_price_check CHECK ((cache_write_price >= 0)),
+    CONSTRAINT ai_model_org_prices_input_price_check CHECK ((input_price >= 0)),
+    CONSTRAINT ai_model_org_prices_output_price_check CHECK ((output_price >= 0))
 );
 
-COMMENT ON TABLE ai_model_configs IS 'AI Governance configuration for one model on one configured AI provider within one organization. The token prices override site-wide prices in ai_model_prices.';
+COMMENT ON TABLE ai_model_org_prices IS 'Organization token prices of an AI Governance model. Insert-only: the latest row per model is its price, and a row with every price NULL means the model has no organization price.';
 
-COMMENT ON COLUMN ai_model_configs.deleted IS 'Soft delete flag. Soft-deleted rows are kept for history and do not block a new live row for the same model.';
+CREATE TABLE ai_models (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    organization_id uuid NOT NULL,
+    provider_id uuid NOT NULL,
+    model text NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    display_name text DEFAULT ''::text NOT NULL,
+    state text DEFAULT 'active'::text NOT NULL,
+    CONSTRAINT ai_models_model_check CHECK ((model <> ''::text)),
+    CONSTRAINT ai_models_state_check CHECK ((state <> ''::text))
+);
+
+COMMENT ON TABLE ai_models IS 'AI Governance model: one model on one configured AI provider within one organization. Models are retired, never deleted, so anything that references one keeps its meaning.';
+
+COMMENT ON COLUMN ai_models.display_name IS 'Display name of the AI Governance model. Empty when the model has none.';
+
+COMMENT ON COLUMN ai_models.state IS 'Lifecycle state of the model: active or retired. A retired model is kept for history and does not block a new active model for the same key.';
+
+CREATE VIEW ai_model_latest_org_prices AS
+ SELECT latest.id,
+    ai_models.id AS ai_model_id,
+    latest.input_price,
+    latest.output_price,
+    latest.cache_read_price,
+    latest.cache_write_price,
+    latest.created_by,
+    latest.created_at
+   FROM (ai_models
+     CROSS JOIN LATERAL ( SELECT ai_model_org_prices.id,
+            ai_model_org_prices.ai_model_id,
+            ai_model_org_prices.input_price,
+            ai_model_org_prices.output_price,
+            ai_model_org_prices.cache_read_price,
+            ai_model_org_prices.cache_write_price,
+            ai_model_org_prices.created_by,
+            ai_model_org_prices.created_at
+           FROM ai_model_org_prices
+          WHERE (ai_model_org_prices.ai_model_id = ai_models.id)
+          ORDER BY ai_model_org_prices.created_at DESC, ai_model_org_prices.id DESC
+         LIMIT 1) latest);
+
+COMMENT ON VIEW ai_model_latest_org_prices IS 'The latest ai_model_org_prices row of each AI Governance model, which is its organization price. A row with every price NULL means the model has no organization price.';
 
 CREATE TABLE ai_model_prices (
     provider text NOT NULL,
@@ -1794,6 +1990,7 @@ CREATE TABLE ai_providers (
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
     icon text DEFAULT ''::text NOT NULL,
+    supports_keyless_auth boolean DEFAULT false NOT NULL,
     CONSTRAINT ai_providers_name_check CHECK ((name ~ '^[a-z0-9]+(-[a-z0-9]+)*$'::text))
 );
 
@@ -1806,6 +2003,26 @@ COMMENT ON COLUMN ai_providers.deleted IS 'Soft delete flag. Soft-deleted rows a
 COMMENT ON COLUMN ai_providers.settings IS 'Encrypted JSON blob holding type-specific configuration (e.g. AWS Bedrock region, model, access key secret). Plaintext is a JSON object. NULL when no type-specific settings are required.';
 
 COMMENT ON COLUMN ai_providers.settings_key_id IS 'The ID of the key used to encrypt settings. If this is NULL, settings is not encrypted.';
+
+COMMENT ON COLUMN ai_providers.supports_keyless_auth IS 'Whether the settings let the provider authenticate without a key. Written with settings, which SQL cannot read when they are encrypted.';
+
+CREATE VIEW ai_provider_summaries AS
+ SELECT p.id,
+    p.type,
+    p.name,
+    p.display_name,
+    p.icon,
+    p.enabled,
+    p.deleted,
+    p.created_at,
+    p.updated_at,
+    (EXISTS ( SELECT 1
+           FROM ai_provider_keys k
+          WHERE (k.provider_id = p.id))) AS has_key,
+    ((p.type = 'bedrock'::ai_provider_type) OR p.supports_keyless_auth) AS keyless_auth
+   FROM ai_providers p;
+
+COMMENT ON VIEW ai_provider_summaries IS 'What the ai_provider read action may see. Never add the base URL, the settings or a key.';
 
 CREATE TABLE ai_seat_state (
     user_id uuid NOT NULL,
@@ -2095,6 +2312,129 @@ COMMENT ON COLUMN boundary_usage_stats.window_start IS 'Start of the time window
 
 COMMENT ON COLUMN boundary_usage_stats.updated_at IS 'Timestamp of the last update to this row.';
 
+CREATE TABLE chat_automation_event_inbox (
+    id bigint NOT NULL,
+    automation_id uuid NOT NULL,
+    kind chat_automation_inbox_kind NOT NULL,
+    event_id text,
+    event_name text,
+    occurred_at timestamp with time zone,
+    data jsonb,
+    detail text,
+    received_at timestamp with time zone DEFAULT now() NOT NULL,
+    delivered_at timestamp with time zone,
+    generation integer DEFAULT 0 NOT NULL,
+    CONSTRAINT chat_automation_event_inbox_shape CHECK (((kind = 'event'::chat_automation_inbox_kind) = ((event_id IS NOT NULL) AND (occurred_at IS NOT NULL) AND (data IS NOT NULL))))
+);
+
+COMMENT ON TABLE chat_automation_event_inbox IS 'Events and notices that every delivery mode appends, in arrival order, until a run sends them to the chat.';
+
+COMMENT ON COLUMN chat_automation_event_inbox.detail IS 'The note of a gap row or the reason of a terminated row.';
+
+COMMENT ON COLUMN chat_automation_event_inbox.generation IS 'The subscription generation that received the row.';
+
+CREATE SEQUENCE chat_automation_event_inbox_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+ALTER SEQUENCE chat_automation_event_inbox_id_seq OWNED BY chat_automation_event_inbox.id;
+
+CREATE TABLE chat_automation_mcp_subscriptions (
+    automation_id uuid NOT NULL,
+    mcp_server_config_id uuid,
+    event_name text NOT NULL,
+    arguments jsonb DEFAULT '{}'::jsonb NOT NULL,
+    delivery chat_automation_event_delivery NOT NULL,
+    state chat_automation_subscription_state DEFAULT 'active'::chat_automation_subscription_state NOT NULL,
+    cursor text,
+    next_poll_at timestamp with time zone,
+    drain_after timestamp with time zone DEFAULT now() NOT NULL,
+    last_error text,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    webhook_subscription_id text,
+    refresh_before timestamp with time zone,
+    renew_at timestamp with time zone,
+    generation integer DEFAULT 0 NOT NULL,
+    CONSTRAINT chat_automation_mcp_subscriptions_poll_shape CHECK (((delivery = 'poll'::chat_automation_event_delivery) = (next_poll_at IS NOT NULL))),
+    CONSTRAINT chat_automation_mcp_subscriptions_webhook_shape CHECK (((delivery = 'poll'::chat_automation_event_delivery) OR (state <> 'active'::chat_automation_subscription_state) OR (renew_at IS NOT NULL)))
+);
+
+COMMENT ON TABLE chat_automation_mcp_subscriptions IS 'The MCP event that an mcp_event chat automation subscribes to.';
+
+COMMENT ON COLUMN chat_automation_mcp_subscriptions.mcp_server_config_id IS 'NULL after the MCP server config is deleted; the poll loop then terminates the subscription.';
+
+COMMENT ON COLUMN chat_automation_mcp_subscriptions.cursor IS 'Opaque server cursor. NULL polls from now, or the event type does not replay.';
+
+COMMENT ON COLUMN chat_automation_mcp_subscriptions.next_poll_at IS 'When the next poll is due. A claim moves it ahead as a lease.';
+
+COMMENT ON COLUMN chat_automation_mcp_subscriptions.drain_after IS 'When pending inbox rows may next be sent to the chat. A claim moves it ahead as a lease.';
+
+COMMENT ON COLUMN chat_automation_mcp_subscriptions.webhook_subscription_id IS 'The id that the MCP server derived for a webhook subscription and sends in X-MCP-Subscription-Id.';
+
+COMMENT ON COLUMN chat_automation_mcp_subscriptions.refresh_before IS 'When the MCP server''s grant of a webhook subscription expires.';
+
+COMMENT ON COLUMN chat_automation_mcp_subscriptions.renew_at IS 'When a webhook subscription is next subscribed again. A claim moves it ahead as a lease.';
+
+COMMENT ON COLUMN chat_automation_mcp_subscriptions.generation IS 'Counts the resets of the subscription, as when its MCP server config points at another server. Event IDs deduplicate within one generation.';
+
+CREATE TABLE chat_automation_webhook_secrets (
+    automation_id uuid NOT NULL,
+    secret text NOT NULL,
+    secret_key_id text
+);
+
+COMMENT ON TABLE chat_automation_webhook_secrets IS 'The Standard Webhooks secret that signs the deliveries of a webhook subscription.';
+
+COMMENT ON COLUMN chat_automation_webhook_secrets.secret_key_id IS 'The ID of the key used to encrypt the secret. If this is NULL, the secret is not encrypted.';
+
+CREATE TABLE chat_automations (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    organization_id uuid NOT NULL,
+    owner_id uuid NOT NULL,
+    name text NOT NULL,
+    created_by_chat_id uuid,
+    kind chat_automation_kind NOT NULL,
+    enabled boolean DEFAULT false NOT NULL,
+    prompt text NOT NULL,
+    target_mode chat_automation_target_mode NOT NULL,
+    target_chat_id uuid,
+    new_chat_model_config_id uuid,
+    project_id uuid,
+    schedule_cron text,
+    schedule_time_zone text,
+    schedule_next_run_at timestamp with time zone,
+    last_run_at timestamp with time zone,
+    last_run_outcome chat_automation_run_outcome,
+    last_run_reason text,
+    last_run_chat_id uuid,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    last_run_unaccepted_count integer DEFAULT 0 NOT NULL,
+    CONSTRAINT chat_automations_last_run_shape CHECK (((last_run_at IS NULL) = (last_run_outcome IS NULL))),
+    CONSTRAINT chat_automations_name_check CHECK (((char_length(name) >= 1) AND (char_length(name) <= 128))),
+    CONSTRAINT chat_automations_project_target_mode CHECK (((project_id IS NULL) OR (target_mode = 'new_chat'::chat_automation_target_mode))),
+    CONSTRAINT chat_automations_schedule_shape CHECK (((kind = 'schedule'::chat_automation_kind) = ((schedule_cron IS NOT NULL) AND (schedule_time_zone IS NOT NULL)))),
+    CONSTRAINT chat_automations_target_shape CHECK ((((target_mode = 'existing_chat'::chat_automation_target_mode) AND (new_chat_model_config_id IS NULL)) OR ((target_mode = 'new_chat'::chat_automation_target_mode) AND (target_chat_id IS NULL) AND (new_chat_model_config_id IS NOT NULL))))
+);
+
+COMMENT ON TABLE chat_automations IS 'Saved prompts that Coder sends to a chat as their owner when the automation runs.';
+
+COMMENT ON COLUMN chat_automations.created_by_chat_id IS 'Chat whose agent created the automation. NULL when a person created it or after that chat is deleted.';
+
+COMMENT ON COLUMN chat_automations.target_chat_id IS 'Target of an existing_chat automation. NULL after the target chat is deleted.';
+
+COMMENT ON COLUMN chat_automations.project_id IS 'Project for the chats a new_chat automation creates. NULL when it has none or after the project is deleted.';
+
+COMMENT ON COLUMN chat_automations.schedule_next_run_at IS 'The next occurrence to run. NULL when none is pending.';
+
+COMMENT ON COLUMN chat_automations.last_run_chat_id IS 'Chat of the latest run. No foreign key: the chat can be deleted.';
+
+COMMENT ON COLUMN chat_automations.last_run_unaccepted_count IS 'Skipped and refused runs since the last accepted run.';
+
 CREATE TABLE chat_context_resources (
     chat_id uuid NOT NULL,
     source text NOT NULL,
@@ -2264,7 +2604,8 @@ CREATE TABLE chat_messages (
     reasoning_effort chat_reasoning_effort,
     search_tsv tsvector,
     search_tsv_config chat_message_search_tsv_config,
-    queued_message_id bigint
+    queued_message_id bigint,
+    automation_id uuid
 );
 
 COMMENT ON COLUMN chat_messages.reasoning_effort IS 'Stores the selected effort for the turn triggered by this message.';
@@ -2274,6 +2615,8 @@ COMMENT ON COLUMN chat_messages.search_tsv IS 'Used for full text search. NULL i
 COMMENT ON COLUMN chat_messages.search_tsv_config IS 'Text search config that produced search_tsv. NULL means an unknown config (a pre-migration vector or one written by an old binary); the dbpurge sweep re-vectorizes such rows.';
 
 COMMENT ON COLUMN chat_messages.queued_message_id IS 'ID of the chat_queued_messages row this message was promoted from. NULL when the message was not promoted from the queue, or when a version that did not record the link wrote it. Not a foreign key: promotion deletes the queued row in the same transaction.';
+
+COMMENT ON COLUMN chat_messages.automation_id IS 'Chat automation whose run sent this message. Not a foreign key: it stays after the automation is deleted.';
 
 CREATE SEQUENCE chat_messages_id_seq
     START WITH 1
@@ -2303,12 +2646,15 @@ CREATE TABLE chat_model_configs (
     organization_id uuid NOT NULL,
     group_acl jsonb DEFAULT '{}'::jsonb NOT NULL,
     user_acl jsonb DEFAULT '{}'::jsonb NOT NULL,
+    ai_model_id uuid,
     CONSTRAINT chat_model_configs_ai_provider_required_when_active CHECK (((deleted = true) OR (ai_provider_id IS NOT NULL))),
     CONSTRAINT chat_model_configs_compression_threshold_check CHECK (((compression_threshold >= 0) AND (compression_threshold <= 100))),
     CONSTRAINT chat_model_configs_context_limit_check CHECK ((context_limit > 0)),
     CONSTRAINT chat_model_configs_group_acl_is_object CHECK ((jsonb_typeof(group_acl) = 'object'::text)),
     CONSTRAINT chat_model_configs_user_acl_is_object CHECK ((jsonb_typeof(user_acl) = 'object'::text))
 );
+
+COMMENT ON COLUMN chat_model_configs.ai_model_id IS 'AI Governance model this configuration serves. Matches the configuration''s organization, provider and model.';
 
 CREATE TABLE chat_organization_model_overrides (
     id uuid DEFAULT gen_random_uuid() NOT NULL,
@@ -2356,6 +2702,25 @@ CREATE TABLE chat_project_memories (
 
 COMMENT ON TABLE chat_project_memories IS 'Organization-scoped durable memories for chat projects. Memories are immutable; changing one deletes it and creates its replacement.';
 
+CREATE TABLE chat_project_pins (
+    user_id uuid NOT NULL,
+    project_id uuid NOT NULL,
+    pin_order integer NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT chat_project_pins_pin_order_check CHECK ((pin_order > 0))
+);
+
+COMMENT ON TABLE chat_project_pins IS 'Per-user pinned chat projects. Pins can outlive project access, so readers must check access.';
+
+CREATE TABLE chat_project_templates (
+    project_id uuid NOT NULL,
+    template_id uuid NOT NULL,
+    created_by uuid NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+COMMENT ON TABLE chat_project_templates IS 'Templates attached to chat projects. An attachment never grants access to its template; every reader is checked against the template itself.';
+
 CREATE TABLE chat_projects (
     id uuid DEFAULT gen_random_uuid() NOT NULL,
     organization_id uuid NOT NULL,
@@ -2367,6 +2732,11 @@ CREATE TABLE chat_projects (
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
     user_acl jsonb DEFAULT '{}'::jsonb NOT NULL,
     group_acl jsonb DEFAULT '{}'::jsonb NOT NULL,
+    limit_templates boolean DEFAULT false NOT NULL,
+    default_template_id uuid,
+    default_template_version_preset_id uuid,
+    default_parameters jsonb DEFAULT '{}'::jsonb NOT NULL,
+    CONSTRAINT chat_projects_default_preset_or_parameters CHECK (((default_template_version_preset_id IS NULL) OR (default_parameters = '{}'::jsonb))),
     CONSTRAINT chat_projects_description_length CHECK ((length(description) <= 1024)),
     CONSTRAINT chat_projects_group_acl_is_object CHECK ((jsonb_typeof(group_acl) = 'object'::text)),
     CONSTRAINT chat_projects_icon_length CHECK ((length(icon) <= 256)),
@@ -2382,6 +2752,14 @@ COMMENT ON COLUMN chat_projects.icon IS 'Optional icon URL shown next to the pro
 COMMENT ON COLUMN chat_projects.user_acl IS 'Users the project is shared with, keyed by user ID.';
 
 COMMENT ON COLUMN chat_projects.group_acl IS 'Groups the project is shared with, keyed by group ID. The organization ID is the Everyone group.';
+
+COMMENT ON COLUMN chat_projects.limit_templates IS 'When true, the project''s chats can only use the templates in chat_project_templates, and none when it has no rows. When false, they can use every template their owner can use.';
+
+COMMENT ON COLUMN chat_projects.default_template_id IS 'Attached template recommended to the project''s chats. Ignored while the template is not attached.';
+
+COMMENT ON COLUMN chat_projects.default_template_version_preset_id IS 'Preset applied when a chat creates a workspace from the default template without choosing one.';
+
+COMMENT ON COLUMN chat_projects.default_parameters IS 'Parameter values, keyed by name, applied beneath the values a chat passes when it creates a workspace from the default template.';
 
 CREATE SEQUENCE chat_queued_messages_position_seq
     START WITH 1
@@ -2502,6 +2880,7 @@ CREATE TABLE chats (
     project_id uuid,
     title_source chat_title_source DEFAULT 'fallback'::chat_title_source NOT NULL,
     title_updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    automation_id uuid,
     CONSTRAINT chat_acl_only_on_root_chats CHECK ((((parent_chat_id IS NULL) AND (root_chat_id IS NULL)) OR ((user_acl = '{}'::jsonb) AND (group_acl = '{}'::jsonb)))),
     CONSTRAINT chat_group_acl_not_null_jsonb CHECK (((group_acl IS NOT NULL) AND (jsonb_typeof(group_acl) = 'object'::text))),
     CONSTRAINT chat_user_acl_not_null_jsonb CHECK (((user_acl IS NOT NULL) AND (jsonb_typeof(user_acl) = 'object'::text))),
@@ -2532,6 +2911,8 @@ COMMENT ON COLUMN chats.project_id IS 'Optional project that groups a root chat 
 COMMENT ON COLUMN chats.title_source IS 'Rows from before this column existed are fallback regardless of who set their title.';
 
 COMMENT ON COLUMN chats.title_updated_at IS 'Orders title events, because title writes do not change updated_at. Rows from before this column existed have the migration time.';
+
+COMMENT ON COLUMN chats.automation_id IS 'Chat automation whose run created this chat. Not a foreign key: it stays after the automation is deleted.';
 
 CREATE TABLE users (
     id uuid NOT NULL,
@@ -2634,7 +3015,8 @@ CREATE VIEW chats_expanded AS
     c.context_error,
     c.compaction_requested_at,
     c.title_source,
-    c.title_updated_at
+    c.title_updated_at,
+    c.automation_id
    FROM ((chats c
      LEFT JOIN chats root ON ((root.id = COALESCE(c.root_chat_id, c.parent_chat_id))))
      JOIN visible_users owner ON ((owner.id = c.owner_id)));
@@ -2715,6 +3097,44 @@ COMMENT ON COLUMN custom_roles.organization_id IS 'Roles can optionally be scope
 COMMENT ON COLUMN custom_roles.id IS 'Custom roles ID is used purely for auditing purposes. Name is a better unique identifier.';
 
 COMMENT ON COLUMN custom_roles.is_system IS 'System roles are managed by Coder and cannot be modified or deleted by users.';
+
+CREATE TABLE database_migration_attempts (
+    id uuid NOT NULL,
+    coder_version text NOT NULL,
+    initial_schema_version bigint NOT NULL,
+    target_schema_version bigint NOT NULL,
+    final_schema_version bigint,
+    started_at timestamp with time zone NOT NULL,
+    finished_at timestamp with time zone,
+    lock_wait_ms bigint DEFAULT 0 NOT NULL,
+    applied integer DEFAULT 0 NOT NULL,
+    failed_version bigint,
+    failed_sqlstate text,
+    transaction_id xid8,
+    transaction_status text,
+    system_identifier bigint NOT NULL
+);
+
+COMMENT ON TABLE database_migration_attempts IS 'One row per Coder start that applied database migrations. Written outside the migration transaction, so failed attempts are kept. An empty finished_at means the instance was stopped during the attempt.';
+
+COMMENT ON COLUMN database_migration_attempts.initial_schema_version IS 'Schema version before the attempt, 0 on an empty database.';
+
+COMMENT ON COLUMN database_migration_attempts.final_schema_version IS 'Schema version saved in PostgreSQL after the attempt. NULL when unknown.';
+
+COMMENT ON COLUMN database_migration_attempts.transaction_id IS 'ID of the migration transaction, used to find out how an interrupted attempt ended.';
+
+COMMENT ON COLUMN database_migration_attempts.transaction_status IS 'pg_xact_status of the migration transaction. NULL until known.';
+
+COMMENT ON COLUMN database_migration_attempts.system_identifier IS 'pg_control_system().system_identifier of the server that ran the migration. transaction_id is only looked up on that server.';
+
+CREATE TABLE database_migration_versions (
+    attempt_id uuid NOT NULL,
+    version bigint NOT NULL,
+    name text NOT NULL,
+    duration_ms bigint NOT NULL
+);
+
+COMMENT ON TABLE database_migration_versions IS 'Duration of each migration that a committed attempt applied.';
 
 CREATE TABLE dbcrypt_keys (
     number integer NOT NULL,
@@ -2917,10 +3337,32 @@ CREATE TABLE mcp_server_configs (
     CONSTRAINT mcp_server_configs_auth_type_check CHECK ((auth_type = ANY (ARRAY['none'::text, 'oauth2'::text, 'api_key'::text, 'custom_headers'::text, 'user_oidc'::text]))),
     CONSTRAINT mcp_server_configs_availability_check CHECK ((availability = ANY (ARRAY['force_on'::text, 'default_on'::text, 'default_off'::text]))),
     CONSTRAINT mcp_server_configs_group_acl_is_object CHECK ((jsonb_typeof(group_acl) = 'object'::text)),
-    CONSTRAINT mcp_server_configs_oauth2_client_registration_check CHECK ((oauth2_client_registration = ANY (ARRAY['manual'::text, 'dynamic'::text]))),
+    CONSTRAINT mcp_server_configs_oauth2_client_registration_check CHECK ((oauth2_client_registration = ANY (ARRAY['manual'::text, 'dynamic'::text, 'metadata_document'::text]))),
     CONSTRAINT mcp_server_configs_transport_check CHECK ((transport = ANY (ARRAY['streamable_http'::text, 'sse'::text]))),
     CONSTRAINT mcp_server_configs_user_acl_is_object CHECK ((jsonb_typeof(user_acl) = 'object'::text))
 );
+
+CREATE TABLE mcp_server_producer_events (
+    id bigint NOT NULL,
+    xid bigint DEFAULT ((pg_current_xact_id())::text)::bigint NOT NULL,
+    event_type text NOT NULL,
+    organization_id uuid NOT NULL,
+    owner_id uuid NOT NULL,
+    resource_id uuid NOT NULL,
+    data jsonb DEFAULT '{}'::jsonb NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+COMMENT ON TABLE mcp_server_producer_events IS 'Outbox of MCP Events that the Coder MCP server produces.';
+
+CREATE SEQUENCE mcp_server_producer_events_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+ALTER SEQUENCE mcp_server_producer_events_id_seq OWNED BY mcp_server_producer_events.id;
 
 CREATE TABLE mcp_server_user_tokens (
     id uuid DEFAULT gen_random_uuid() NOT NULL,
@@ -3363,10 +3805,13 @@ CREATE TABLE skills (
     user_acl jsonb DEFAULT '{}'::jsonb NOT NULL,
     action boolean DEFAULT false NOT NULL,
     model_invocable boolean DEFAULT true NOT NULL,
+    display_name text DEFAULT ''::text NOT NULL,
     CONSTRAINT skills_acl_only_on_organization_skills CHECK (((organization_id IS NOT NULL) OR ((group_acl = '{}'::jsonb) AND (user_acl = '{}'::jsonb)))),
     CONSTRAINT skills_action_project_only CHECK (((NOT action) OR (project_id IS NOT NULL))),
     CONSTRAINT skills_content_size CHECK ((octet_length(content) <= 65536)),
     CONSTRAINT skills_description_size CHECK ((octet_length(description) <= 4096)),
+    CONSTRAINT skills_display_name_length CHECK ((char_length(display_name) <= 64)),
+    CONSTRAINT skills_display_name_project_only CHECK (((display_name = ''::text) OR (project_id IS NOT NULL))),
     CONSTRAINT skills_group_acl_is_object CHECK ((jsonb_typeof(group_acl) = 'object'::text)),
     CONSTRAINT skills_name_format CHECK ((name ~ '^[a-z0-9]+(-[a-z0-9]+)*$'::text)),
     CONSTRAINT skills_name_size CHECK ((octet_length(name) <= 256)),
@@ -3673,7 +4118,8 @@ CREATE TABLE templates (
     disable_module_cache boolean DEFAULT false NOT NULL,
     time_til_autostop_notify bigint DEFAULT 0 NOT NULL,
     agents_allowed boolean DEFAULT true NOT NULL,
-    allow_workspace_renames boolean DEFAULT false NOT NULL
+    allow_workspace_renames boolean DEFAULT false NOT NULL,
+    browser_only boolean DEFAULT false NOT NULL
 );
 
 COMMENT ON COLUMN templates.default_ttl IS 'The default duration for autostop for workspaces created from this template.';
@@ -3701,6 +4147,8 @@ COMMENT ON COLUMN templates.time_til_autostop_notify IS 'How long before the wor
 COMMENT ON COLUMN templates.agents_allowed IS 'Whether Coder Agents can create workspaces using this template.';
 
 COMMENT ON COLUMN templates.allow_workspace_renames IS 'Whether workspaces built from this template may be renamed. Renaming can be destructive for templates whose Terraform references the workspace name.';
+
+COMMENT ON COLUMN templates.browser_only IS 'Whether coderd refuses non-browser client connections, such as SSH, port forwarding and desktop IDEs, to workspaces built from this template. The deployment-wide browser_only setting applies on top of this.';
 
 CREATE VIEW template_with_names AS
  SELECT templates.id,
@@ -3737,6 +4185,7 @@ CREATE VIEW template_with_names AS
     templates.time_til_autostop_notify,
     templates.agents_allowed,
     templates.allow_workspace_renames,
+    templates.browser_only,
     COALESCE(visible_users.avatar_url, ''::text) AS created_by_avatar_url,
     COALESCE(visible_users.username, ''::text) AS created_by_username,
     COALESCE(visible_users.name, ''::text) AS created_by_name,
@@ -4322,10 +4771,24 @@ CREATE TABLE workspace_builds (
     template_version_preset_id uuid,
     has_external_agent boolean,
     notified_autostop_deadline timestamp with time zone DEFAULT '0001-01-01 00:00:00+00'::timestamp with time zone NOT NULL,
-    CONSTRAINT workspace_builds_deadline_below_max_deadline CHECK ((((deadline <> '0001-01-01 00:00:00+00'::timestamp with time zone) AND (deadline <= max_deadline)) OR (max_deadline = '0001-01-01 00:00:00+00'::timestamp with time zone)))
+    deadline_reason workspace_build_deadline_reason,
+    deadline_changed_at timestamp with time zone,
+    deadline_changed_by uuid,
+    deadline_sources jsonb DEFAULT '[]'::jsonb NOT NULL,
+    CONSTRAINT workspace_builds_deadline_below_max_deadline CHECK ((((deadline <> '0001-01-01 00:00:00+00'::timestamp with time zone) AND (deadline <= max_deadline)) OR (max_deadline = '0001-01-01 00:00:00+00'::timestamp with time zone))),
+    CONSTRAINT workspace_builds_deadline_change_check CHECK ((((deadline_changed_at IS NOT NULL) OR (deadline_reason IS NULL)) AND ((deadline_reason IS NOT NULL) OR (deadline_changed_by IS NULL)) AND ((NOT (deadline_reason IS DISTINCT FROM 'activity'::workspace_build_deadline_reason)) OR (deadline_sources = '[]'::jsonb)))),
+    CONSTRAINT workspace_builds_deadline_sources_check CHECK ((jsonb_typeof(deadline_sources) = 'array'::text))
 );
 
 COMMENT ON COLUMN workspace_builds.notified_autostop_deadline IS 'The autostop deadline value that an autostop reminder notification was last sent for. Used for idempotence: when it equals the build deadline the reminder has already been sent, and it re-arms automatically when the deadline changes.';
+
+COMMENT ON COLUMN workspace_builds.deadline_reason IS 'Why deadline last changed. NULL if the cause is unknown.';
+
+COMMENT ON COLUMN workspace_builds.deadline_changed_at IS 'When deadline last changed. NULL only for unknown changes without a known time.';
+
+COMMENT ON COLUMN workspace_builds.deadline_changed_by IS 'User who caused the last deadline change, when known.';
+
+COMMENT ON COLUMN workspace_builds.deadline_sources IS 'Typed activity sources of the last deadline change. Empty unless deadline_reason is activity.';
 
 CREATE VIEW workspace_build_with_user AS
  SELECT workspace_builds.id,
@@ -4344,13 +4807,21 @@ CREATE VIEW workspace_build_with_user AS
     workspace_builds.template_version_preset_id,
     workspace_builds.has_external_agent,
     workspace_builds.notified_autostop_deadline,
+    workspace_builds.deadline_reason,
+    workspace_builds.deadline_changed_at,
+    workspace_builds.deadline_changed_by,
+    workspace_builds.deadline_sources,
     COALESCE(visible_users.avatar_url, ''::text) AS initiator_by_avatar_url,
     COALESCE(visible_users.username, ''::text) AS initiator_by_username,
-    COALESCE(visible_users.name, ''::text) AS initiator_by_name
-   FROM (workspace_builds
-     LEFT JOIN visible_users ON ((workspace_builds.initiator_id = visible_users.id)));
+    COALESCE(visible_users.name, ''::text) AS initiator_by_name,
+    COALESCE(deadline_actor.avatar_url, ''::text) AS deadline_changed_by_avatar_url,
+    COALESCE(deadline_actor.username, ''::text) AS deadline_changed_by_username,
+    COALESCE(deadline_actor.name, ''::text) AS deadline_changed_by_name
+   FROM ((workspace_builds
+     LEFT JOIN visible_users ON ((workspace_builds.initiator_id = visible_users.id)))
+     LEFT JOIN visible_users deadline_actor ON ((workspace_builds.deadline_changed_by = deadline_actor.id)));
 
-COMMENT ON VIEW workspace_build_with_user IS 'Joins in the username + avatar url of the initiated by user.';
+COMMENT ON VIEW workspace_build_with_user IS 'Joins build initiator and deadline actor presentation.';
 
 CREATE TABLE workspaces (
     id uuid NOT NULL,
@@ -4517,6 +4988,16 @@ CREATE SEQUENCE workspace_proxies_region_id_seq
 
 ALTER SEQUENCE workspace_proxies_region_id_seq OWNED BY workspace_proxies.region_id;
 
+CREATE TABLE workspace_quota_fences (
+    owner_id uuid NOT NULL,
+    organization_id uuid NOT NULL,
+    version bigint DEFAULT 0 NOT NULL
+);
+
+COMMENT ON TABLE workspace_quota_fences IS 'One row per owner and organization that orders concurrent workspace quota commits. Quota commits lock the row, and triggers on workspace_builds and workspaces bump it whenever a build cost or a workspace owner changes.';
+
+COMMENT ON COLUMN workspace_quota_fences.version IS 'Incremented on every update. Only the update itself matters; the value is informational.';
+
 CREATE TABLE workspace_resource_metadata (
     workspace_resource_id uuid NOT NULL,
     key character varying(1024) NOT NULL,
@@ -4594,6 +5075,8 @@ CREATE VIEW workspaces_expanded AS
 
 COMMENT ON VIEW workspaces_expanded IS 'Joins in the display name information such as username, avatar, and organization name.';
 
+ALTER TABLE ONLY chat_automation_event_inbox ALTER COLUMN id SET DEFAULT nextval('chat_automation_event_inbox_id_seq'::regclass);
+
 ALTER TABLE ONLY chat_messages ALTER COLUMN id SET DEFAULT nextval('chat_messages_id_seq'::regclass);
 
 ALTER TABLE ONLY chat_queued_messages ALTER COLUMN id SET DEFAULT nextval('chat_queued_messages_id_seq'::regclass);
@@ -4601,6 +5084,8 @@ ALTER TABLE ONLY chat_queued_messages ALTER COLUMN id SET DEFAULT nextval('chat_
 ALTER TABLE ONLY chat_usage_limit_config ALTER COLUMN id SET DEFAULT nextval('chat_usage_limit_config_id_seq'::regclass);
 
 ALTER TABLE ONLY licenses ALTER COLUMN id SET DEFAULT nextval('licenses_id_seq'::regclass);
+
+ALTER TABLE ONLY mcp_server_producer_events ALTER COLUMN id SET DEFAULT nextval('mcp_server_producer_events_id_seq'::regclass);
 
 ALTER TABLE ONLY provisioner_job_logs ALTER COLUMN id SET DEFAULT nextval('provisioner_job_logs_id_seq'::regclass);
 
@@ -4618,11 +5103,17 @@ ALTER TABLE ONLY workspace_agent_stats
 ALTER TABLE ONLY ai_gateway_keys
     ADD CONSTRAINT ai_gateway_keys_pkey PRIMARY KEY (id);
 
-ALTER TABLE ONLY ai_model_configs
-    ADD CONSTRAINT ai_model_configs_pkey PRIMARY KEY (id);
+ALTER TABLE ONLY ai_model_org_prices
+    ADD CONSTRAINT ai_model_org_prices_pkey PRIMARY KEY (id);
 
 ALTER TABLE ONLY ai_model_prices
     ADD CONSTRAINT ai_model_prices_pkey PRIMARY KEY (provider, model, source);
+
+ALTER TABLE ONLY ai_models
+    ADD CONSTRAINT ai_models_id_key_unique UNIQUE (id, organization_id, provider_id, model);
+
+ALTER TABLE ONLY ai_models
+    ADD CONSTRAINT ai_models_pkey PRIMARY KEY (id);
 
 ALTER TABLE ONLY ai_provider_keys
     ADD CONSTRAINT ai_provider_keys_pkey PRIMARY KEY (id);
@@ -4662,6 +5153,18 @@ ALTER TABLE ONLY boundary_sessions
 
 ALTER TABLE ONLY boundary_usage_stats
     ADD CONSTRAINT boundary_usage_stats_pkey PRIMARY KEY (replica_id);
+
+ALTER TABLE ONLY chat_automation_event_inbox
+    ADD CONSTRAINT chat_automation_event_inbox_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY chat_automation_mcp_subscriptions
+    ADD CONSTRAINT chat_automation_mcp_subscriptions_pkey PRIMARY KEY (automation_id);
+
+ALTER TABLE ONLY chat_automation_webhook_secrets
+    ADD CONSTRAINT chat_automation_webhook_secrets_pkey PRIMARY KEY (automation_id);
+
+ALTER TABLE ONLY chat_automations
+    ADD CONSTRAINT chat_automations_pkey PRIMARY KEY (id);
 
 ALTER TABLE ONLY chat_context_resources
     ADD CONSTRAINT chat_context_resources_pkey PRIMARY KEY (chat_id, source);
@@ -4717,6 +5220,12 @@ ALTER TABLE ONLY chat_project_instructions
 ALTER TABLE ONLY chat_project_memories
     ADD CONSTRAINT chat_project_memories_pkey PRIMARY KEY (id);
 
+ALTER TABLE ONLY chat_project_pins
+    ADD CONSTRAINT chat_project_pins_pkey PRIMARY KEY (user_id, project_id);
+
+ALTER TABLE ONLY chat_project_templates
+    ADD CONSTRAINT chat_project_templates_pkey PRIMARY KEY (project_id, template_id);
+
 ALTER TABLE ONLY chat_projects
     ADD CONSTRAINT chat_projects_pkey PRIMARY KEY (id);
 
@@ -4746,6 +5255,12 @@ ALTER TABLE ONLY crypto_keys
 
 ALTER TABLE ONLY custom_roles
     ADD CONSTRAINT custom_roles_unique_key UNIQUE (name, organization_id);
+
+ALTER TABLE ONLY database_migration_attempts
+    ADD CONSTRAINT database_migration_attempts_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY database_migration_versions
+    ADD CONSTRAINT database_migration_versions_pkey PRIMARY KEY (attempt_id, version);
 
 ALTER TABLE ONLY dbcrypt_keys
     ADD CONSTRAINT dbcrypt_keys_active_key_digest_key UNIQUE (active_key_digest);
@@ -4797,6 +5312,9 @@ ALTER TABLE ONLY mcp_server_configs
 
 ALTER TABLE ONLY mcp_server_configs
     ADD CONSTRAINT mcp_server_configs_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY mcp_server_producer_events
+    ADD CONSTRAINT mcp_server_producer_events_pkey PRIMARY KEY (id);
 
 ALTER TABLE ONLY mcp_server_user_tokens
     ADD CONSTRAINT mcp_server_user_tokens_mcp_server_config_id_user_id_key UNIQUE (mcp_server_config_id, user_id);
@@ -5059,6 +5577,9 @@ ALTER TABLE ONLY workspace_proxies
 ALTER TABLE ONLY workspace_proxies
     ADD CONSTRAINT workspace_proxies_region_id_unique UNIQUE (region_id);
 
+ALTER TABLE ONLY workspace_quota_fences
+    ADD CONSTRAINT workspace_quota_fences_pkey PRIMARY KEY (owner_id, organization_id);
+
 ALTER TABLE ONLY workspace_resource_metadata
     ADD CONSTRAINT workspace_resource_metadata_name UNIQUE (workspace_resource_id, key);
 
@@ -5080,7 +5601,7 @@ CREATE UNIQUE INDEX ai_gateway_keys_name_idx ON ai_gateway_keys USING btree (low
 
 CREATE UNIQUE INDEX ai_gateway_keys_secret_prefix_idx ON ai_gateway_keys USING btree (secret_prefix);
 
-CREATE UNIQUE INDEX ai_model_configs_organization_provider_model_unique ON ai_model_configs USING btree (organization_id, provider_id, model) WHERE (deleted = false);
+CREATE UNIQUE INDEX ai_models_active_key ON ai_models USING btree (organization_id, provider_id, model) WHERE (state = 'active'::text);
 
 CREATE UNIQUE INDEX ai_providers_name_unique ON ai_providers USING btree (name) WHERE (deleted = false);
 
@@ -5088,15 +5609,45 @@ CREATE INDEX api_keys_last_used_idx ON api_keys USING btree (last_used DESC);
 
 COMMENT ON INDEX api_keys_last_used_idx IS 'Index for optimizing api_keys queries filtering by last_used';
 
+CREATE INDEX chat_automation_event_inbox_delivered_at_idx ON chat_automation_event_inbox USING btree (delivered_at) WHERE (delivered_at IS NOT NULL);
+
+CREATE UNIQUE INDEX chat_automation_event_inbox_event_id_idx ON chat_automation_event_inbox USING btree (automation_id, generation, event_id) WHERE (event_id IS NOT NULL);
+
+CREATE INDEX chat_automation_event_inbox_pending_idx ON chat_automation_event_inbox USING btree (automation_id, id) WHERE (delivered_at IS NULL);
+
+CREATE INDEX chat_automation_mcp_subscriptions_config_idx ON chat_automation_mcp_subscriptions USING btree (mcp_server_config_id) WHERE (mcp_server_config_id IS NOT NULL);
+
+CREATE INDEX chat_automation_mcp_subscriptions_drain_after_idx ON chat_automation_mcp_subscriptions USING btree (drain_after);
+
+CREATE INDEX chat_automation_mcp_subscriptions_next_poll_at_idx ON chat_automation_mcp_subscriptions USING btree (next_poll_at) WHERE (state = 'active'::chat_automation_subscription_state);
+
+CREATE INDEX chat_automation_mcp_subscriptions_renew_at_idx ON chat_automation_mcp_subscriptions USING btree (renew_at) WHERE (renew_at IS NOT NULL);
+
+CREATE INDEX chat_automations_created_by_chat_id_idx ON chat_automations USING btree (created_by_chat_id) WHERE (created_by_chat_id IS NOT NULL);
+
+CREATE INDEX chat_automations_due_idx ON chat_automations USING btree (schedule_next_run_at) WHERE ((kind = 'schedule'::chat_automation_kind) AND enabled);
+
+CREATE INDEX chat_automations_org_owner_idx ON chat_automations USING btree (organization_id, owner_id);
+
+CREATE INDEX chat_automations_owner_id_idx ON chat_automations USING btree (owner_id);
+
+CREATE INDEX chat_automations_project_id_idx ON chat_automations USING btree (project_id) WHERE (project_id IS NOT NULL);
+
+CREATE INDEX chat_automations_target_chat_id_idx ON chat_automations USING btree (target_chat_id) WHERE (target_chat_id IS NOT NULL);
+
 CREATE INDEX chat_heartbeats_heartbeat_at_idx ON chat_heartbeats USING btree (heartbeat_at);
 
 CREATE UNIQUE INDEX chat_queued_messages_one_editing_per_chat ON chat_queued_messages USING btree (chat_id) WHERE (editing_since IS NOT NULL);
+
+CREATE INDEX chats_automation_id_idx ON chats USING btree (automation_id) WHERE (automation_id IS NOT NULL);
 
 CREATE INDEX idx_agent_stats_created_at ON workspace_agent_stats USING btree (created_at);
 
 CREATE INDEX idx_agent_stats_user_id ON workspace_agent_stats USING btree (user_id);
 
-CREATE INDEX idx_ai_model_configs_provider_id ON ai_model_configs USING btree (provider_id);
+CREATE INDEX idx_ai_model_org_prices_model_created ON ai_model_org_prices USING btree (ai_model_id, created_at DESC, id DESC);
+
+CREATE INDEX idx_ai_models_provider_id ON ai_models USING btree (provider_id);
 
 CREATE INDEX idx_ai_provider_keys_provider_id ON ai_provider_keys USING btree (provider_id);
 
@@ -5212,6 +5763,8 @@ CREATE INDEX idx_chat_messages_search_tsv_pending ON chat_messages USING btree (
 
 CREATE INDEX idx_chat_messages_user_prompts ON chat_messages USING btree (chat_id, id DESC) WHERE ((deleted = false) AND (role = 'user'::chat_message_role) AND (visibility = ANY (ARRAY['user'::chat_message_visibility, 'both'::chat_message_visibility])));
 
+CREATE INDEX idx_chat_model_configs_ai_model_id ON chat_model_configs USING btree (ai_model_id) WHERE (deleted = false);
+
 CREATE INDEX idx_chat_model_configs_ai_provider_id ON chat_model_configs USING btree (ai_provider_id);
 
 CREATE INDEX idx_chat_model_configs_enabled ON chat_model_configs USING btree (enabled);
@@ -5221,6 +5774,8 @@ CREATE INDEX idx_chat_model_configs_organization_id ON chat_model_configs USING 
 CREATE UNIQUE INDEX idx_chat_model_configs_single_default ON chat_model_configs USING btree (organization_id) WHERE ((is_default = true) AND (deleted = false));
 
 CREATE UNIQUE INDEX idx_chat_project_memories_project_lower_name ON chat_project_memories USING btree (project_id, lower(name));
+
+CREATE INDEX idx_chat_project_pins_user_order ON chat_project_pins USING btree (user_id, pin_order);
 
 CREATE INDEX idx_chat_projects_group_acl ON chat_projects USING gin (group_acl);
 
@@ -5335,6 +5890,12 @@ CREATE INDEX idx_workspace_app_statuses_workspace_id_created_at ON workspace_app
 CREATE INDEX idx_workspace_build_orchestrations_pending ON workspace_build_orchestrations USING btree (created_at) WHERE (status = 'pending'::text);
 
 CREATE INDEX idx_workspace_builds_initiator_id ON workspace_builds USING btree (initiator_id);
+
+CREATE INDEX mcp_server_producer_events_created_at_idx ON mcp_server_producer_events USING btree (created_at);
+
+CREATE INDEX mcp_server_producer_events_type_resource_id_idx ON mcp_server_producer_events USING btree (event_type, resource_id, xid DESC, id DESC);
+
+CREATE INDEX mcp_server_producer_events_type_xid_id_idx ON mcp_server_producer_events USING btree (event_type, xid, id);
 
 CREATE UNIQUE INDEX notification_messages_dedupe_hash_idx ON notification_messages USING btree (dedupe_hash);
 
@@ -5504,6 +6065,10 @@ CREATE TRIGGER trigger_bump_chat_queue_version_on_queued_message_insert AFTER IN
 
 CREATE TRIGGER trigger_bump_chat_queue_version_on_queued_message_update AFTER UPDATE OF content, model_config_id, "position", created_by, editing_since ON chat_queued_messages FOR EACH ROW EXECUTE FUNCTION bump_chat_queue_version_on_queued_message_change();
 
+CREATE TRIGGER trigger_bump_workspace_quota_fence_on_build_cost AFTER UPDATE OF daily_cost ON workspace_builds FOR EACH ROW WHEN ((old.daily_cost IS DISTINCT FROM new.daily_cost)) EXECUTE FUNCTION bump_workspace_quota_fence_on_build_cost();
+
+CREATE CONSTRAINT TRIGGER trigger_bump_workspace_quota_fence_on_owner_change AFTER UPDATE OF owner_id ON workspaces DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN ((old.owner_id IS DISTINCT FROM new.owner_id)) EXECUTE FUNCTION bump_workspace_quota_fence_on_owner_change();
+
 CREATE TRIGGER trigger_delete_chat_project_user_acl_on_org_member_delete BEFORE DELETE ON organization_members FOR EACH ROW EXECUTE FUNCTION delete_chat_project_user_acl_on_org_member_delete();
 
 CREATE TRIGGER trigger_delete_group_members_on_org_member_delete BEFORE DELETE ON organization_members FOR EACH ROW EXECUTE FUNCTION delete_group_members_on_org_member_delete();
@@ -5519,6 +6084,8 @@ CREATE TRIGGER trigger_delete_user_ai_budget_overrides_on_org_member_delete BEFO
 CREATE TRIGGER trigger_enforce_user_ai_budget_override_membership BEFORE INSERT OR UPDATE ON user_ai_budget_overrides FOR EACH ROW EXECUTE FUNCTION enforce_user_ai_budget_override_membership();
 
 CREATE TRIGGER trigger_insert_apikeys BEFORE INSERT ON api_keys FOR EACH ROW EXECUTE FUNCTION insert_apikey_fail_if_user_deleted();
+
+CREATE TRIGGER trigger_insert_chat_automations BEFORE INSERT ON chat_automations FOR EACH ROW EXECUTE FUNCTION insert_chat_automation_fail_if_user_deleted();
 
 CREATE TRIGGER trigger_insert_organization_system_roles AFTER INSERT ON organizations FOR EACH ROW EXECUTE FUNCTION insert_organization_system_roles();
 
@@ -5558,11 +6125,17 @@ COMMENT ON TRIGGER workspace_agent_name_unique_trigger ON workspace_agents IS 'U
 the uniqueness requirement. A trigger allows us to enforce uniqueness going
 forward without requiring a migration to clean up historical data.';
 
-ALTER TABLE ONLY ai_model_configs
-    ADD CONSTRAINT ai_model_configs_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE CASCADE;
+ALTER TABLE ONLY ai_model_org_prices
+    ADD CONSTRAINT ai_model_org_prices_ai_model_id_fkey FOREIGN KEY (ai_model_id) REFERENCES ai_models(id) ON DELETE CASCADE;
 
-ALTER TABLE ONLY ai_model_configs
-    ADD CONSTRAINT ai_model_configs_provider_id_fkey FOREIGN KEY (provider_id) REFERENCES ai_providers(id) ON DELETE CASCADE;
+ALTER TABLE ONLY ai_model_org_prices
+    ADD CONSTRAINT ai_model_org_prices_created_by_fkey FOREIGN KEY (created_by) REFERENCES users(id);
+
+ALTER TABLE ONLY ai_models
+    ADD CONSTRAINT ai_models_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY ai_models
+    ADD CONSTRAINT ai_models_provider_id_fkey FOREIGN KEY (provider_id) REFERENCES ai_providers(id) ON DELETE RESTRICT;
 
 ALTER TABLE ONLY ai_provider_keys
     ADD CONSTRAINT ai_provider_keys_api_key_key_id_fkey FOREIGN KEY (api_key_key_id) REFERENCES dbcrypt_keys(active_key_digest);
@@ -5593,6 +6166,39 @@ ALTER TABLE ONLY boundary_sessions
 
 ALTER TABLE ONLY boundary_sessions
     ADD CONSTRAINT boundary_sessions_workspace_agent_id_fkey FOREIGN KEY (workspace_agent_id) REFERENCES workspace_agents(id);
+
+ALTER TABLE ONLY chat_automation_event_inbox
+    ADD CONSTRAINT chat_automation_event_inbox_automation_id_fkey FOREIGN KEY (automation_id) REFERENCES chat_automation_mcp_subscriptions(automation_id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY chat_automation_mcp_subscriptions
+    ADD CONSTRAINT chat_automation_mcp_subscriptions_automation_id_fkey FOREIGN KEY (automation_id) REFERENCES chat_automations(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY chat_automation_mcp_subscriptions
+    ADD CONSTRAINT chat_automation_mcp_subscriptions_mcp_server_config_id_fkey FOREIGN KEY (mcp_server_config_id) REFERENCES mcp_server_configs(id) ON DELETE SET NULL;
+
+ALTER TABLE ONLY chat_automation_webhook_secrets
+    ADD CONSTRAINT chat_automation_webhook_secrets_automation_id_fkey FOREIGN KEY (automation_id) REFERENCES chat_automation_mcp_subscriptions(automation_id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY chat_automation_webhook_secrets
+    ADD CONSTRAINT chat_automation_webhook_secrets_secret_key_id_fkey FOREIGN KEY (secret_key_id) REFERENCES dbcrypt_keys(active_key_digest);
+
+ALTER TABLE ONLY chat_automations
+    ADD CONSTRAINT chat_automations_created_by_chat_id_fkey FOREIGN KEY (created_by_chat_id) REFERENCES chats(id) ON DELETE SET NULL;
+
+ALTER TABLE ONLY chat_automations
+    ADD CONSTRAINT chat_automations_new_chat_model_config_fkey FOREIGN KEY (organization_id, new_chat_model_config_id) REFERENCES chat_model_configs(organization_id, id);
+
+ALTER TABLE ONLY chat_automations
+    ADD CONSTRAINT chat_automations_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY chat_automations
+    ADD CONSTRAINT chat_automations_owner_id_fkey FOREIGN KEY (owner_id) REFERENCES users(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY chat_automations
+    ADD CONSTRAINT chat_automations_project_id_fkey FOREIGN KEY (project_id) REFERENCES chat_projects(id) ON DELETE SET NULL;
+
+ALTER TABLE ONLY chat_automations
+    ADD CONSTRAINT chat_automations_target_chat_id_fkey FOREIGN KEY (target_chat_id) REFERENCES chats(id) ON DELETE SET NULL;
 
 ALTER TABLE ONLY chat_context_resources
     ADD CONSTRAINT chat_context_resources_chat_id_fkey FOREIGN KEY (chat_id) REFERENCES chats(id) ON DELETE CASCADE;
@@ -5634,6 +6240,9 @@ ALTER TABLE ONLY chat_messages
     ADD CONSTRAINT chat_messages_model_config_id_fkey FOREIGN KEY (model_config_id) REFERENCES chat_model_configs(id);
 
 ALTER TABLE ONLY chat_model_configs
+    ADD CONSTRAINT chat_model_configs_ai_model_fkey FOREIGN KEY (ai_model_id, organization_id, ai_provider_id, model) REFERENCES ai_models(id, organization_id, provider_id, model);
+
+ALTER TABLE ONLY chat_model_configs
     ADD CONSTRAINT chat_model_configs_ai_provider_id_fkey FOREIGN KEY (ai_provider_id) REFERENCES ai_providers(id);
 
 ALTER TABLE ONLY chat_model_configs
@@ -5671,6 +6280,27 @@ ALTER TABLE ONLY chat_project_memories
 
 ALTER TABLE ONLY chat_project_memories
     ADD CONSTRAINT chat_project_memories_project_id_fkey FOREIGN KEY (project_id) REFERENCES chat_projects(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY chat_project_pins
+    ADD CONSTRAINT chat_project_pins_project_id_fkey FOREIGN KEY (project_id) REFERENCES chat_projects(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY chat_project_pins
+    ADD CONSTRAINT chat_project_pins_user_id_fkey FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY chat_project_templates
+    ADD CONSTRAINT chat_project_templates_created_by_fkey FOREIGN KEY (created_by) REFERENCES users(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY chat_project_templates
+    ADD CONSTRAINT chat_project_templates_project_id_fkey FOREIGN KEY (project_id) REFERENCES chat_projects(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY chat_project_templates
+    ADD CONSTRAINT chat_project_templates_template_id_fkey FOREIGN KEY (template_id) REFERENCES templates(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY chat_projects
+    ADD CONSTRAINT chat_projects_default_template_id_fkey FOREIGN KEY (default_template_id) REFERENCES templates(id) ON DELETE SET NULL;
+
+ALTER TABLE ONLY chat_projects
+    ADD CONSTRAINT chat_projects_default_template_version_preset_id_fkey FOREIGN KEY (default_template_version_preset_id) REFERENCES template_version_presets(id) ON DELETE SET NULL;
 
 ALTER TABLE ONLY chat_projects
     ADD CONSTRAINT chat_projects_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE CASCADE;
@@ -5728,6 +6358,12 @@ ALTER TABLE ONLY connection_logs
 
 ALTER TABLE ONLY crypto_keys
     ADD CONSTRAINT crypto_keys_secret_key_id_fkey FOREIGN KEY (secret_key_id) REFERENCES dbcrypt_keys(active_key_digest);
+
+ALTER TABLE ONLY database_migration_versions
+    ADD CONSTRAINT database_migration_versions_attempt_id_fkey FOREIGN KEY (attempt_id) REFERENCES database_migration_attempts(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY external_auth_links
+    ADD CONSTRAINT external_auth_links_oauth_extra_key_id_fkey FOREIGN KEY (oauth_extra_key_id) REFERENCES dbcrypt_keys(active_key_digest);
 
 ALTER TABLE ONLY chat_debug_steps
     ADD CONSTRAINT fk_chat_debug_steps_run_chat FOREIGN KEY (run_id, chat_id) REFERENCES chat_debug_runs(id, chat_id) ON DELETE CASCADE;
@@ -6054,6 +6690,9 @@ ALTER TABLE ONLY workspace_build_parameters
     ADD CONSTRAINT workspace_build_parameters_workspace_build_id_fkey FOREIGN KEY (workspace_build_id) REFERENCES workspace_builds(id) ON DELETE CASCADE;
 
 ALTER TABLE ONLY workspace_builds
+    ADD CONSTRAINT workspace_builds_deadline_changed_by_fkey FOREIGN KEY (deadline_changed_by) REFERENCES users(id) ON DELETE SET NULL;
+
+ALTER TABLE ONLY workspace_builds
     ADD CONSTRAINT workspace_builds_job_id_fkey FOREIGN KEY (job_id) REFERENCES provisioner_jobs(id) ON DELETE CASCADE;
 
 ALTER TABLE ONLY workspace_builds
@@ -6067,6 +6706,12 @@ ALTER TABLE ONLY workspace_builds
 
 ALTER TABLE ONLY workspace_modules
     ADD CONSTRAINT workspace_modules_job_id_fkey FOREIGN KEY (job_id) REFERENCES provisioner_jobs(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY workspace_quota_fences
+    ADD CONSTRAINT workspace_quota_fences_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY workspace_quota_fences
+    ADD CONSTRAINT workspace_quota_fences_owner_id_fkey FOREIGN KEY (owner_id) REFERENCES users(id) ON DELETE CASCADE;
 
 ALTER TABLE ONLY workspace_resource_metadata
     ADD CONSTRAINT workspace_resource_metadata_workspace_resource_id_fkey FOREIGN KEY (workspace_resource_id) REFERENCES workspace_resources(id) ON DELETE CASCADE;

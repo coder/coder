@@ -14,6 +14,12 @@ export const RBACResourceActions: Partial<
 		read: "read AI Gateway keys",
 		update: "update an AI Gateway key",
 	},
+	ai_model_config: {
+		create: "create an AI Governance model",
+		delete: "delete an AI Governance model",
+		read: "read AI Governance models and their configuration",
+		update: "update an AI Governance model and its configuration",
+	},
 	ai_model_price: {
 		read: "read AI model prices",
 		update: "update AI model prices",
@@ -21,7 +27,8 @@ export const RBACResourceActions: Partial<
 	ai_provider: {
 		create: "create an AI provider",
 		delete: "delete an AI provider",
-		read: "read AI provider configuration",
+		read: "read AI provider metadata, never the configuration",
+		read_secret: "read AI provider configuration and keys",
 		update: "update an AI provider",
 	},
 	ai_seat: {
@@ -73,6 +80,13 @@ export const RBACResourceActions: Partial<
 		share: "share a chat with other users or groups",
 		update: "update chat title or settings",
 	},
+	chat_automation: {
+		create: "create a new chat automation",
+		delete: "delete a chat automation",
+		read: "read chat automations",
+		run: "run a chat automation now",
+		update: "update, enable or disable a chat automation",
+	},
 	chat_model_config: {
 		create: "create a new chat model config",
 		delete: "delete a chat model config",
@@ -102,12 +116,16 @@ export const RBACResourceActions: Partial<
 		read: "read crypto keys",
 		update: "update crypto keys",
 	},
+	database_migration_attempt: {
+		read: "read database migration attempts",
+		update: "upsert database migration attempts",
+	},
 	debug_info: {
 		read: "access to debug routes",
 	},
 	deployment_config: {
 		read: "read deployment config",
-		update: "updating health information",
+		update: "update deployment config",
 	},
 	deployment_stats: {
 		read: "read deployment stats",

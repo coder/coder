@@ -1,10 +1,10 @@
 import { createContext, useCallback, useContext } from "react";
 import { useMutation, useQuery, useQueryClient } from "react-query";
+import { API } from "#/api/api";
 import { isApiError } from "#/api/errors";
 import { checkAuthorization } from "#/api/queries/authCheck";
 import {
 	hasFirstUser,
-	login,
 	logout,
 	me,
 	updateProfile as updateProfileOptions,
@@ -27,13 +27,33 @@ export type AuthContextValue = {
 	signInError: unknown;
 	updateProfileError: unknown;
 	signOut: () => void;
-	signIn: (email: string, password: string) => Promise<void>;
+	/**
+	 * Signs in, then reloads to `redirectTo` so the server renders the user,
+	 * permissions, and a CSRF token that matches the cookie.
+	 */
+	signIn: (
+		email: string,
+		password: string,
+		redirectTo: string,
+	) => Promise<void>;
 	updateProfile: (data: UpdateUserProfileRequest) => void;
 };
 
 export const AuthContext = createContext<AuthContextValue | undefined>(
 	undefined,
 );
+
+type SignInRequest = { email: string; password: string; redirectTo: string };
+
+const signInMutation = () => ({
+	mutationFn: async ({ email, password, redirectTo }: SignInRequest) => {
+		await API.login(email, password);
+		location.href = redirectTo;
+		// Stay pending until the browser leaves the page, so the form can't
+		// send a second login while the destination loads.
+		return new Promise<never>(() => {});
+	},
+});
 
 export const AuthProvider: React.FC<React.PropsWithChildren> = ({
 	children,
@@ -54,9 +74,7 @@ export const AuthProvider: React.FC<React.PropsWithChildren> = ({
 	});
 
 	const queryClient = useQueryClient();
-	const loginMutation = useMutation(
-		login({ checks: permissionChecks }, queryClient),
-	);
+	const loginMutation = useMutation(signInMutation());
 
 	const logoutMutation = useMutation(logout(queryClient));
 	const updateProfileMutation = useMutation({
@@ -86,9 +104,8 @@ export const AuthProvider: React.FC<React.PropsWithChildren> = ({
 	}, [logoutMutation]);
 
 	const signIn = useCallback(
-		async (email: string, password: string) => {
-			await loginMutation.mutateAsync({ email, password });
-		},
+		(email: string, password: string, redirectTo: string) =>
+			loginMutation.mutateAsync({ email, password, redirectTo }),
 		[loginMutation],
 	);
 

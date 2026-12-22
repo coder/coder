@@ -738,7 +738,7 @@ func ExtractAPIKey(rw http.ResponseWriter, r *http.Request, cfg ExtractAPIKeyCon
 		if resourceURI == "" {
 			resourceURI = extractExpectedAudience(cfg.AccessURL, r)
 		}
-		if err := validateOAuth2ProviderAppTokenAudience(ctx, cfg.DB, *key, resourceURI); err != nil {
+		if err := ValidateOAuth2ProviderAppTokenAudience(ctx, cfg.DB, *key, resourceURI); err != nil {
 			// Log the detailed error for debugging but don't expose it to the client.
 			cfg.Logger.Debug(ctx, "oauth2 token audience validation failed", slog.Error(err))
 			return optionalWrite(http.StatusForbidden, codersdk.Response{
@@ -777,9 +777,21 @@ func ExtractAPIKey(rw http.ResponseWriter, r *http.Request, cfg ExtractAPIKeyCon
 	return key, &actor, true
 }
 
-// validateOAuth2ProviderAppTokenAudience validates that an OAuth2 provider app token
-// is being used with the correct audience/resource server (RFC 8707).
-func validateOAuth2ProviderAppTokenAudience(ctx context.Context, db database.Store, key database.APIKey, expectedAudience string) error {
+// ErrOAuth2TokenAudienceMismatch is wrapped by
+// [ValidateOAuth2ProviderAppTokenAudience] when the token's audience differs
+// from the expected audience.
+var ErrOAuth2TokenAudienceMismatch = xerrors.New("token audience does not match expected audience")
+
+// OAuth2ProviderAppTokenStore is the store dependency of
+// [ValidateOAuth2ProviderAppTokenAudience].
+type OAuth2ProviderAppTokenStore interface {
+	GetOAuth2ProviderAppTokenByAPIKeyID(ctx context.Context, apiKeyID string) (database.OAuth2ProviderAppToken, error)
+}
+
+// ValidateOAuth2ProviderAppTokenAudience validates that an OAuth2 provider app token
+// is being used with the correct audience/resource server (RFC 8707). Tokens
+// without an audience are allowed for backward compatibility.
+func ValidateOAuth2ProviderAppTokenAudience(ctx context.Context, db OAuth2ProviderAppTokenStore, key database.APIKey, expectedAudience string) error {
 	// Get the OAuth2 provider app token to check its audience
 	//nolint:gocritic // OAuth2 system context — audience validation for provider app tokens
 	token, err := db.GetOAuth2ProviderAppTokenByAPIKeyID(dbauthz.AsSystemOAuth2(ctx), key.ID)
@@ -804,8 +816,8 @@ func validateOAuth2ProviderAppTokenAudience(ctx context.Context, db database.Sto
 
 	// Validate that the token's audience matches the expected audience
 	if normalizedTokenAudience != normalizedExpectedAudience {
-		return xerrors.Errorf("token audience %q does not match expected audience %q",
-			token.Audience.String, expectedAudience)
+		return xerrors.Errorf("token audience %q, expected %q: %w",
+			token.Audience.String, expectedAudience, ErrOAuth2TokenAudienceMismatch)
 	}
 
 	return nil

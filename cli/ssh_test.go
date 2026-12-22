@@ -129,7 +129,7 @@ func TestSSH(t *testing.T) {
 			_ = coderdtest.NewWorkspaceAgentWaiter(t, userClient, r.Workspace.ID).Wait()
 
 			// Shells on Mac, Windows, and Linux all exit shells with the "exit" command.
-			stdin.WriteLine("exit")
+			stdin.WriteLine("exit 0")
 			<-cmdDone
 			assertConnLog(t, connLogger, r.Workspace, database.ConnectionLogMethodSSH, tc.id)
 		})
@@ -174,7 +174,7 @@ func TestSSH(t *testing.T) {
 				coderdtest.AwaitWorkspaceAgents(t, client, workspace.ID)
 
 				// Shells on Mac, Windows, and Linux all exit shells with the "exit" command.
-				stdin.WriteLine("exit")
+				stdin.WriteLine("exit 0")
 				<-cmdDone
 			})
 		}
@@ -227,7 +227,7 @@ func TestSSH(t *testing.T) {
 		coderdtest.AwaitWorkspaceAgents(t, client, workspace.ID)
 
 		// Shells on Mac, Windows, and Linux all exit shells with the "exit" command.
-		stdin.WriteLine("exit")
+		stdin.WriteLine("exit 0")
 		<-cmdDone
 	})
 	t.Run("StartStoppedWorkspaceConflict", func(t *testing.T) {
@@ -385,7 +385,7 @@ func TestSSH(t *testing.T) {
 		coderdtest.AwaitWorkspaceAgents(t, client, workspace.ID)
 
 		// Shells on Mac, Windows, and Linux all exit shells with the "exit" command.
-		stdin.WriteLine("exit")
+		stdin.WriteLine("exit 0")
 		<-cmdDone
 
 		// Double-check if workspace's template version is up-to-date
@@ -1166,7 +1166,7 @@ func TestSSH(t *testing.T) {
 		stdout.ExpectMatch(ctx, keys[0].String())
 
 		// And we're done.
-		stdin.WriteLine("exit")
+		stdin.WriteLine("exit 0")
 		<-cmdDone
 	})
 
@@ -1268,7 +1268,7 @@ func TestSSH(t *testing.T) {
 		stdout.ExpectMatch(ctx, "bar qux")
 
 		// And we're done.
-		stdin.WriteLine("exit")
+		stdin.WriteLine("exit 0")
 	})
 
 	t.Run("RemoteForwardUnixSocket", func(t *testing.T) {
@@ -1353,7 +1353,7 @@ func TestSSH(t *testing.T) {
 		require.Equal(t, "hello world", string(buf))
 
 		// And we're done.
-		stdin.WriteLine("exit")
+		stdin.WriteLine("exit 0")
 	})
 
 	// Test that we can forward a local unix socket to a remote unix socket and
@@ -1455,7 +1455,7 @@ func TestSSH(t *testing.T) {
 				assert.NoError(t, err, id)
 				assert.Equal(t, "hello world", string(buf), id)
 
-				stdin.WriteLine("exit")
+				stdin.WriteLine("exit 0")
 				<-cmdDone
 				return nil
 			})
@@ -1566,7 +1566,7 @@ func TestSSH(t *testing.T) {
 		}
 
 		// And we're done.
-		stdin.WriteLine("exit")
+		stdin.WriteLine("exit 0")
 	})
 
 	t.Run("FileLogging", func(t *testing.T) {
@@ -1578,10 +1578,13 @@ func TestSSH(t *testing.T) {
 		client, workspace, agentToken := setupWorkspaceForAgent(t)
 		inv, root := clitest.New(t, "ssh", "-l", logDir, workspace.Name)
 		clitest.SetupConfig(t, client, root)
-		ctx := testutil.Context(t, testutil.WaitMedium)
+		// Without a deadline on inv, StartWithWaiter caps the whole command at
+		// WaitMedium, which has not been enough for the remote shell in CI.
+		// Share one WaitLong budget between the expecter and the invocation.
+		ctx := testutil.Context(t, testutil.WaitLong)
 		stdout := expecter.NewAttachedToInvocation(t, inv)
 		stdin := testutil.NewWriterAttachedToInvocation(t, logger.Named("stdin"), inv)
-		w := clitest.StartWithWaiter(t, inv)
+		w := clitest.StartWithWaiter(t, inv.WithContext(ctx))
 
 		stdout.ExpectMatch(ctx, "Waiting")
 
@@ -1589,7 +1592,7 @@ func TestSSH(t *testing.T) {
 		coderdtest.AwaitWorkspaceAgents(t, client, workspace.ID)
 
 		// Shells on Mac, Windows, and Linux all exit shells with the "exit" command.
-		stdin.WriteLine("exit")
+		stdin.WriteLine("exit 0")
 		w.RequireSuccess()
 
 		ents, err := os.ReadDir(logDir)
@@ -1696,7 +1699,7 @@ func TestSSH(t *testing.T) {
 				coderdtest.AwaitWorkspaceAgents(t, client, workspace.ID)
 
 				// Shells on Mac, Windows, and Linux all exit shells with the "exit" command.
-				stdin.WriteLine("exit")
+				stdin.WriteLine("exit 0")
 				<-cmdDone
 
 				// The agent may still be reporting stats concurrently, so
@@ -2189,7 +2192,7 @@ Expire-Date: 0
 	invOut.ExpectMatch(ctx, "gpg--sign-command-done")
 
 	// And we're done.
-	invIn.WriteLine("exit")
+	invIn.WriteLine("exit 0")
 	<-cmdDone
 }
 
@@ -2213,6 +2216,9 @@ func TestSSH_Container(t *testing.T) {
 		}, func(config *docker.HostConfig) {
 			config.AutoRemove = true
 			config.RestartPolicy = docker.RestartPolicy{Name: "no"}
+			// A container that joins the bridge changes docker0's flags, and
+			// every tailnet on the host then rebinds its sockets.
+			config.NetworkMode = "none"
 		})
 		require.NoError(t, err, "Could not start container")
 		// Wait for container to start
@@ -2248,7 +2254,7 @@ func TestSSH_Container(t *testing.T) {
 		stdout.ExpectMatch(ctx, " #")
 		stdin.WriteLine("hostname")
 		stdout.ExpectMatch(ctx, ct.Container.Config.Hostname)
-		stdin.WriteLine("exit")
+		stdin.WriteLine("exit 0")
 		<-cmdDone
 	})
 

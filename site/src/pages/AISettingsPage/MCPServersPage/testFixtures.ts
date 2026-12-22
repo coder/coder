@@ -38,6 +38,13 @@ export const MockDynamicMCPServer: TypesGen.MCPServerConfig = {
 	oauth2_resource: "https://mcp.example.com/mcp",
 };
 
+export const MockMetadataDocumentMCPServer: TypesGen.MCPServerConfig = {
+	...MockDynamicMCPServer,
+	oauth2_client_registration: "metadata_document",
+	oauth2_client_id:
+		"https://coder.example.com/api/experimental/mcp/servers/mcp-coder/oauth2/client-metadata.json",
+};
+
 export const MockGitHubMCPServer: TypesGen.MCPServerConfig = {
 	...MockMCPServerConfig,
 	id: "mcp-github",

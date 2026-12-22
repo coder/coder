@@ -1,0 +1,25 @@
+title: Integrations
+path: ./index.md
+children:
+  - title: Prometheus
+    path: ./prometheus.md
+  - title: Kubernetes event logs
+    path: ./kubernetes-logs.md
+  - title: Additional clusters
+    path: ./multiple-kube-clusters.md
+  - title: JFrog Artifactory
+    path: ./jfrog-artifactory.md
+  - title: Island browser integration
+    path: ./island.md
+  - title: Istio integration
+    path: ./istio.md
+  - title: DX PlatformX
+    path: ./platformx.md
+  - title: DX Data Cloud
+    path: ./dx-data-cloud.md
+  - title: HashiCorp Vault
+    path: ./vault.md
+  - folder: oauth2-provider
+  - folder: devcontainers
+  - title: Nix(OS)
+    path: ./nix.md

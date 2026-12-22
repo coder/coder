@@ -1,0 +1,3 @@
+index:
+  description: Reference for the `include_related` query parameter, which selects the related data that workspace API responses return.
+  icon_path: ./images/icons/api.svg

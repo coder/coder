@@ -1,5 +1,6 @@
 ---
 title: Glossary
+description: Definitions of Coder terms and product names.
 ---
 
 This glossary defines the Coder-specific terms and product names you encounter across the documentation.
@@ -32,7 +33,9 @@ Refer to the [Agent API reference](./agent-api/index.md).
 A process-level firewall that enforces domain and verb allowlists on AI agent processes inside a workspace and streams audit logs to `coderd`.
 It was previously named Agent Boundaries and uses a sandbox backend, `nsjail` by default or `landjail`.
 This feature requires a Premium license.
-Refer to [Agent Firewall](../ai-governance/agent-firewall/index.md).
+Agent Firewall is being phased out.
+To sandbox AI agents, refer to [Sandbox agents](../ai-governance/control/sandbox-agents.md).
+Refer to [Agent Firewall](../ai-governance/control/agent-firewall/index.md).
 
 ### Agent Relay
 
@@ -48,13 +51,13 @@ Refer to [Agent Relay](../agent-relay/index.md).
 A large language model (LLM) gateway in `coderd` that authenticates users, forwards traffic to providers such as OpenAI and Anthropic, audits prompts and tool invocations, and centralizes Model Context Protocol (MCP) administration.
 It was previously named AI Bridge and runs the `aibridged` component in memory inside `coderd`.
 This feature requires a Premium license.
-Refer to [AI Gateway](../ai-governance/ai-gateway/index.md).
+Refer to [AI Gateway](../ai-governance/connect/ai-gateway.md).
 
 ### AI Gateway Proxy
 
 An HTTP proxy component, `aibridgeproxyd`, for AI clients that cannot override their base URL, such as GitHub Copilot.
 This feature requires a Premium license.
-Refer to [AI Gateway Proxy](../ai-governance/ai-gateway/ai-gateway-proxy/index.md).
+Refer to [AI Gateway Proxy](../ai-governance/connect/ai-gateway-proxy/index.md).
 
 ### AI Governance
 
@@ -132,7 +135,7 @@ Refer to [Coder Desktop](../workspaces/desktop/index.md).
 
 ### Coder extension for VS Code
 
-The editor extension that connects VS Code, and forks such as Cursor and Devin Desktop (formerly Windsurf), to workspaces.
+The editor extension that connects VS Code, and forks such as Grok Build (formerly Cursor) and Devin Desktop (formerly Windsurf), to workspaces.
 Refer to [VS Code](../workspaces/workspace-access/vscode.md).
 
 ### Coder Validated Architecture
@@ -341,7 +344,7 @@ Refer to [High availability](../admin/networking/high-availability.md).
 
 ### IDE agent
 
-A coding agent embedded in an editor or IDE, such as Cursor, connected to a Coder workspace.
+A coding agent embedded in an editor or IDE, such as Grok Build, connected to a Coder workspace.
 Refer to [Access your workspace](../workspaces/workspace-access/index.md).
 
 ### IdP sync
@@ -389,7 +392,6 @@ Refer to [OIDC authentication](../admin/users/oidc-auth/index.md).
 
 An open-source alternative to Terraform.
 Coder deployments can run a custom Terraform binary such as OpenTofu, though custom Terraform binaries are not officially supported.
-Refer to [Provisioning with OpenTofu](../admin/integrations/opentofu.md).
 
 ### Organization
 
@@ -572,7 +574,7 @@ Refer to [Support bundle](../support/support-bundle.md).
 
 ### Supported editors and IDEs
 
-The editors and IDEs that connect to Coder workspaces, including [VS Code](../workspaces/workspace-access/vscode.md), [code-server](../workspaces/workspace-access/code-server.md), [Cursor](../workspaces/workspace-access/cursor.md), [Devin Desktop](../workspaces/workspace-access/devin-desktop.md), [Antigravity](../workspaces/workspace-access/antigravity.md), [Claude Desktop](../workspaces/workspace-access/claude-desktop.md), [Zed](../workspaces/workspace-access/zed.md), and JetBrains IDEs through [Gateway](../workspaces/workspace-access/jetbrains/gateway.md) and [Toolbox](../workspaces/workspace-access/jetbrains/toolbox.md).
+The editors and IDEs that connect to Coder workspaces, including [VS Code](../workspaces/workspace-access/vscode.md), [code-server](../workspaces/workspace-access/code-server.md), [Grok Build](../workspaces/workspace-access/cursor.md) (formerly Cursor), [Devin Desktop](../workspaces/workspace-access/devin-desktop.md), [Antigravity](../workspaces/workspace-access/antigravity.md), [Claude Desktop](../workspaces/workspace-access/claude-desktop.md), [Zed](../workspaces/workspace-access/zed.md), and JetBrains IDEs through [Gateway](../workspaces/workspace-access/jetbrains/gateway.md) and [Toolbox](../workspaces/workspace-access/jetbrains/toolbox.md).
 
 ### Swagger
 

@@ -237,6 +237,7 @@ const OtherQuestionOption: React.FC<OtherQuestionOptionProps> = ({
 			{isOtherSelected && (
 				<div className="pl-7">
 					<Input
+						// oxlint-disable-next-line jsx-a11y/no-autofocus -- Selecting Other opens a text field for the custom answer.
 						autoFocus={isInteractive}
 						aria-label={`Other response for ${questionHeader}`}
 						disabled={!isInteractive || isSubmitting}
@@ -398,7 +399,7 @@ export const AskUserQuestionTool: React.FC<AskUserQuestionToolProps> = ({
 	const isRunning = status === "running";
 	const displayedSubmittedResponseText =
 		previousResponseText ?? submittedResponseText;
-	const hasSubmittedResponse = displayedSubmittedResponseText != null;
+	const hasSubmittedResponse = displayedSubmittedResponseText !== null;
 	const showAnsweredState = status === "completed" && hasSubmittedResponse;
 	const showSubmittedResponse = showAnsweredState && isLatestAskUserQuestion;
 	const activeQuestionIndex = Math.min(

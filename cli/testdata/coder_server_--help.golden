@@ -6,15 +6,17 @@ USAGE:
   Start a Coder server
 
 SUBCOMMANDS:
-    create-admin-user           Create a new admin user with the given username,
-                                email and password and adds it to every
-                                organization.
-    fix-oidc-links              Reset OIDC linked IDs that do not match the
-                                expected issuer, allowing users to
-                                re-authenticate.
-    postgres-builtin-serve      Run the built-in PostgreSQL deployment.
-    postgres-builtin-url        Output the connection URL for the built-in
-                                PostgreSQL deployment.
+    create-admin-user            Create a new admin user with the given
+                                 username, email and password and adds it to
+                                 every organization.
+    fix-oidc-links               Reset OIDC linked IDs that do not match the
+                                 expected issuer, allowing users to
+                                 re-authenticate.
+    migration-preflight-check    Show the pending database migrations and the
+                                 tables they change, without applying them.
+    postgres-builtin-serve       Run the built-in PostgreSQL deployment.
+    postgres-builtin-url         Output the connection URL for the built-in
+                                 PostgreSQL deployment.
 
 OPTIONS:
       --cache-dir string, $CODER_CACHE_DIRECTORY (default: [cache dir])
@@ -146,6 +148,11 @@ AI GATEWAY OPTIONS:
       --ai-gateway-actor-header-username string, $CODER_AI_GATEWAY_ACTOR_HEADER_USERNAME (default: X-AI-Bridge-Actor-Metadata-Username)
           Header name for the authenticated user's username. Empty disables this
           header. Requires AI Gateway actor headers to be enabled.
+
+      --ai-gateway-allow-any-scope bool, $CODER_AI_GATEWAY_ALLOW_ANY_SCOPE (default: false)
+          Let API keys without the coder:all, user:* or user:read_personal scope
+          use AI Gateway. Keys with the coder:application_connect scope are
+          still rejected. Use this only while replacing keys that are rejected.
 
       --ai-gateway-allow-byok bool, $CODER_AI_GATEWAY_ALLOW_BYOK (default: true)
           Allow users to provide their own LLM API keys or subscriptions. When
@@ -327,14 +334,19 @@ Clients include the Coder CLI, Coder Desktop, IDE extensions, and the web UI.
           https://coder.com/install.sh | sh'.
 
       --ssh-config-options string-array, $CODER_SSH_CONFIG_OPTIONS
-          These SSH config options will override the default SSH config options.
-          Provide options in "key=value" or "key value" format separated by
-          commas. Using this incorrectly can break SSH to your deployment, use
-          cautiously. The following options are not allowed: Host, Match,
-          Include, ProxyCommand, ProxyJump, LocalCommand, PermitLocalCommand,
-          RemoteCommand, KnownHostsCommand, PKCS11Provider, SecurityKeyProvider,
-          SmartcardDevice, XAuthLocation. Option values must not contain
-          newline, carriage return, or NUL characters.
+          These SSH config options are added to the SSH config that clients
+          generate. Provide options in "key=value" or "key value" format
+          separated by commas. Using this incorrectly can break SSH to your
+          deployment, use cautiously. Clients apply only connection settings
+          such as timeouts, keepalives, connection sharing, algorithms,
+          authentication methods and logging, plus ForwardAgent yes or no and
+          SetEnv NAME=value pairs without quotes, backslashes, '#', '$' or '%';
+          the server warns about others at startup. The following options are
+          not allowed: Host, Match, Include, ProxyCommand, ProxyJump,
+          LocalCommand, PermitLocalCommand, RemoteCommand, KnownHostsCommand,
+          PKCS11Provider, SecurityKeyProvider, SmartcardDevice, XAuthLocation.
+          Option values must not contain newline, carriage return, or NUL
+          characters.
 
       --web-terminal-renderer string, $CODER_WEB_TERMINAL_RENDERER (default: canvas)
           The renderer to use when opening a web terminal. Valid values are
@@ -518,6 +530,12 @@ NETWORKING OPTIONS:
 
       --secure-auth-cookie bool, $CODER_SECURE_AUTH_COOKIE (default: false)
           Controls if the 'Secure' property is set on browser session cookies.
+
+      --setup-token string, $CODER_SETUP_TOKEN
+          The token that must be supplied to create the first user when the
+          deployment is published through a try.coder.app tunnel. When empty,
+          the server generates one and prints it at startup. It must be at least
+          24 characters.
 
       --wildcard-access-url string, $CODER_WILDCARD_ACCESS_URL
           Specifies the wildcard hostname to use for workspace applications in
@@ -1007,6 +1025,14 @@ Configure how workspace prebuilds behave.
           How often to reconcile workspace prebuilds state.
 
 ⚠️ DANGEROUS OPTIONS: 
+      --dangerous-allow-cross-origin-app-requests bool, $CODER_DANGEROUS_ALLOW_CROSS_ORIGIN_APP_REQUESTS
+          Allow requests that change state or open a WebSocket to reach
+          non-public workspace apps from any origin. By default, Coder refuses
+          them unless they come from the app's own origin or, for apps on the
+          wildcard access URL, another app of the same user. Only enable this if
+          your apps must accept such requests and protect themselves against
+          cross-site request forgery.
+
       --dangerous-allow-path-app-sharing bool, $CODER_DANGEROUS_ALLOW_PATH_APP_SHARING
           Allow workspace apps that are not served from subdomains to be shared.
           Path-based app sharing is DISABLED by default for security purposes.
@@ -1022,6 +1048,16 @@ Configure how workspace prebuilds behave.
           risk when the workspace serves malicious JavaScript. Path-based apps
           can be disabled entirely with --disable-path-apps for further
           security.
+
+      --dangerous-allow-template-admin-state-pull bool, $CODER_DANGEROUS_ALLOW_TEMPLATE_ADMIN_STATE_PULL
+          Allow anyone who can update a template to download the Terraform state
+          of every workspace built from it, even when they cannot connect to
+          those workspaces. Terraform state can hold credentials for the
+          workspace and for its owner. This is DISABLED by default: only users
+          who can connect to a workspace and update its template can download
+          its state. The default restricts the download only. Template code runs
+          with the state and the owner's credentials during a build, so anyone
+          who can update a template can still reach them that way.
 
 ENTERPRISE OPTIONS: 
 These options are only available in the Enterprise Edition.

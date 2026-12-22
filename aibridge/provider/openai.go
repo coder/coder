@@ -9,6 +9,8 @@ import (
 	"strings"
 
 	"github.com/google/uuid"
+	"github.com/openai/openai-go/v3"
+	oairesponses "github.com/openai/openai-go/v3/responses"
 	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/trace"
 	"golang.org/x/xerrors"
@@ -16,6 +18,7 @@ import (
 	"cdr.dev/slog/v3"
 	"github.com/coder/coder/v2/aibridge/config"
 	"github.com/coder/coder/v2/aibridge/credential"
+	"github.com/coder/coder/v2/aibridge/extractors"
 	aibheaders "github.com/coder/coder/v2/aibridge/headers"
 	"github.com/coder/coder/v2/aibridge/intercept"
 	"github.com/coder/coder/v2/aibridge/intercept/chatcompletions"
@@ -34,13 +37,86 @@ var openAIOpenErrorResponse = func() []byte {
 	return []byte(`{"error":{"message":"circuit breaker is open","type":"server_error","code":"service_unavailable"}}`)
 }
 
+// OpenAI stream errors report an error type rather than an HTTP status.
+var openAIStreamErrorCategories = map[string]recorder.ErrorType{
+	intercept.OpenAIErrTypeInvalidRequest: recorder.ErrorTypeBadRequest,
+	intercept.OpenAIErrTypeRateLimit:      recorder.ErrorTypeRateLimited,
+	intercept.OpenAIErrTypeAPI:            recorder.ErrorTypeServerError,
+	intercept.OpenAIErrTypeServer:         recorder.ErrorTypeServerError,
+}
+
+// The Responses API reports failures in successful HTTP responses by code.
+var openAIResponseErrorCategories = map[oairesponses.ResponseErrorCode]recorder.ErrorType{
+	oairesponses.ResponseErrorCodeServerError:           recorder.ErrorTypeServerError,
+	oairesponses.ResponseErrorCodeRateLimitExceeded:     recorder.ErrorTypeRateLimited,
+	oairesponses.ResponseErrorCodeVectorStoreTimeout:    recorder.ErrorTypeTimeout,
+	oairesponses.ResponseErrorCodeInvalidPrompt:         recorder.ErrorTypeBadRequest,
+	oairesponses.ResponseErrorCodeDataResidencyMismatch: recorder.ErrorTypeBadRequest,
+	oairesponses.ResponseErrorCodeBioPolicy:             recorder.ErrorTypeBadRequest,
+	// https://github.com/openai/openai-go/blob/v4.15.0/responses/response.go#L9942
+	"misalignment_policy_violation": recorder.ErrorTypeBadRequest,
+
+	// Rejected input images.
+	oairesponses.ResponseErrorCodeInvalidImage:                recorder.ErrorTypeBadRequest,
+	oairesponses.ResponseErrorCodeInvalidImageFormat:          recorder.ErrorTypeBadRequest,
+	oairesponses.ResponseErrorCodeInvalidBase64Image:          recorder.ErrorTypeBadRequest,
+	oairesponses.ResponseErrorCodeInvalidImageURL:             recorder.ErrorTypeBadRequest,
+	oairesponses.ResponseErrorCodeImageTooLarge:               recorder.ErrorTypeBadRequest,
+	oairesponses.ResponseErrorCodeImageTooSmall:               recorder.ErrorTypeBadRequest,
+	oairesponses.ResponseErrorCodeImageParseError:             recorder.ErrorTypeBadRequest,
+	oairesponses.ResponseErrorCodeImageContentPolicyViolation: recorder.ErrorTypeBadRequest,
+	oairesponses.ResponseErrorCodeInvalidImageMode:            recorder.ErrorTypeBadRequest,
+	oairesponses.ResponseErrorCodeImageFileTooLarge:           recorder.ErrorTypeBadRequest,
+	oairesponses.ResponseErrorCodeUnsupportedImageMediaType:   recorder.ErrorTypeBadRequest,
+	oairesponses.ResponseErrorCodeEmptyImageFile:              recorder.ErrorTypeBadRequest,
+	oairesponses.ResponseErrorCodeFailedToDownloadImage:       recorder.ErrorTypeBadRequest,
+	oairesponses.ResponseErrorCodeImageFileNotFound:           recorder.ErrorTypeBadRequest,
+
+	// Additional response.failed codes recognized by Codex:
+	// https://github.com/openai/codex/blob/ef93530497d835e5eb4f209b96ba2b8678d2859d/codex-rs/codex-api/src/sse/responses_error.rs#L55-L93
+	// https://github.com/openai/codex/blob/ef93530497d835e5eb4f209b96ba2b8678d2859d/codex-rs/codex-api/src/error.rs#L170-L293
+	"server_is_overloaded":        recorder.ErrorTypeOverloaded,
+	"policy_capacity_unavailable": recorder.ErrorTypeOverloaded,
+	"slow_down":                   recorder.ErrorTypeRateLimited,
+	// Codex treats unavailable Flex capacity as HTTP 429, not 503.
+	"flex_unavailable": recorder.ErrorTypeRateLimited,
+
+	// Codex groups plan exclusions with exhausted quotas.
+	// https://github.com/openai/codex/blob/ef93530497d835e5eb4f209b96ba2b8678d2859d/codex-rs/protocol/src/error.rs#L644-L646
+	"insufficient_quota":                recorder.ErrorTypeRateLimited,
+	"credit_balance_exhausted":          recorder.ErrorTypeRateLimited,
+	"usage_not_included":                recorder.ErrorTypeRateLimited,
+	"api_key_spend_limit_exceeded":      recorder.ErrorTypeRateLimited,
+	"project_spend_limit_exceeded":      recorder.ErrorTypeRateLimited,
+	"organization_spend_limit_exceeded": recorder.ErrorTypeRateLimited,
+	// Codex treats session budgets as HTTP 400, unlike spend limits (429).
+	"budget_reached": recorder.ErrorTypeBadRequest,
+
+	"inference_hook_denied":                recorder.ErrorTypeUnauthorized,
+	"access_program_not_enabled":           recorder.ErrorTypeUnauthorized,
+	"daybreak_red_strong_session_required": recorder.ErrorTypeUnauthorized,
+	"invalid_access_program":               recorder.ErrorTypeBadRequest,
+	"unsupported_access_program":           recorder.ErrorTypeBadRequest,
+	"context_length_exceeded":              recorder.ErrorTypeBadRequest,
+	"content_policy_violation":             recorder.ErrorTypeBadRequest,
+	"cyber_policy":                         recorder.ErrorTypeBadRequest,
+	"model_not_found":                      recorder.ErrorTypeBadRequest,
+
+	"audio_too_large":           recorder.ErrorTypeBadRequest,
+	"audio_too_short":           recorder.ErrorTypeBadRequest,
+	"invalid_audio":             recorder.ErrorTypeBadRequest,
+	"invalid_audio_data":        recorder.ErrorTypeBadRequest,
+	"invalid_audio_format":      recorder.ErrorTypeBadRequest,
+	"missing_audio_sample_rate": recorder.ErrorTypeBadRequest,
+}
+
+var _ Provider = &OpenAI{}
+
 // OpenAI allows for interactions with the OpenAI API.
 type OpenAI struct {
 	cfg            config.OpenAI
 	circuitBreaker *config.CircuitBreaker
 }
-
-var _ Provider = &OpenAI{}
 
 func NewOpenAI(cfg config.OpenAI) *OpenAI {
 	if cfg.Name == "" {
@@ -155,6 +231,17 @@ func (p *OpenAI) CreateInterceptor(_ http.ResponseWriter, r *http.Request, trace
 	return interceptor, nil
 }
 
+// CreateExtractor serves the chat completions and responses routes.
+func (p *OpenAI) CreateExtractor(path string, logger slog.Logger) extractors.Extractor {
+	switch path {
+	case p.RoutePrefix() + routeChatCompletions:
+		return extractors.NewChatCompletions()
+	case p.RoutePrefix() + routeResponses:
+		return extractors.NewResponses(logger)
+	}
+	return nil
+}
+
 // ResolveCredential determines the upstream credential for a request.
 // Coder authentication credentials must already have been removed from it.
 // A remaining Authorization header is interpreted as a BYOK token. Otherwise
@@ -216,15 +303,23 @@ func (*OpenAI) CategorizeError(err error) *recorder.ErrorType {
 func categorizeOpenAIError(err error) *recorder.ErrorType {
 	var status int
 	var envErr *intercept.ResponseError
+	var sdkErr *openai.Error
 	switch {
 	case errors.As(err, &envErr):
 		status = envErr.StatusCode
-	default:
-		apiErr := intercept.ResponseErrorFromAPIError(err)
-		if apiErr == nil {
-			return nil
+		if status == 0 && envErr.ErrorObject != nil {
+			if category, ok := openAIStreamErrorCategories[envErr.ErrorObject.Type]; ok {
+				return &category
+			}
+			code := oairesponses.ResponseErrorCode(envErr.ErrorObject.Code)
+			if category, ok := openAIResponseErrorCategories[code]; ok {
+				return &category
+			}
 		}
-		status = apiErr.StatusCode
+	case errors.As(err, &sdkErr):
+		status = sdkErr.StatusCode
+	default:
+		return nil
 	}
 	t := recorder.ErrorTypeFromStatus(status)
 	// OpenAI returns 503 when its engine is overloaded, which is a more

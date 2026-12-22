@@ -3,10 +3,10 @@ package enidpsync_test
 import (
 	"testing"
 
-	"github.com/golang-jwt/jwt/v4"
 	"github.com/stretchr/testify/require"
 
 	"cdr.dev/slog/v3/sloggers/slogtest"
+	"github.com/coder/coder/v2/coderd/coderdtest"
 	"github.com/coder/coder/v2/coderd/entitlements"
 	"github.com/coder/coder/v2/coderd/idpsync"
 	"github.com/coder/coder/v2/coderd/runtimeconfig"
@@ -29,14 +29,14 @@ func TestEnterpriseParseGroupClaims(t *testing.T) {
 	t.Run("NoEntitlements", func(t *testing.T) {
 		t.Parallel()
 
-		s := enidpsync.NewSync(slogtest.Make(t, &slogtest.Options{}),
+		s := enidpsync.NewSync(&coderdtest.FakeAuthorizer{}, slogtest.Make(t, &slogtest.Options{}),
 			runtimeconfig.NewManager(),
 			entitlements.New(),
 			idpsync.DeploymentSyncSettings{})
 
 		ctx := testutil.Context(t, testutil.WaitMedium)
 
-		params, err := s.ParseGroupClaims(ctx, jwt.MapClaims{})
+		params, err := s.ParseGroupClaims(ctx, map[string]any{})
 		require.Nil(t, err)
 
 		require.False(t, params.SyncEntitled)
@@ -45,7 +45,7 @@ func TestEnterpriseParseGroupClaims(t *testing.T) {
 	t.Run("NotInAllowList", func(t *testing.T) {
 		t.Parallel()
 
-		s := enidpsync.NewSync(slogtest.Make(t, &slogtest.Options{}),
+		s := enidpsync.NewSync(&coderdtest.FakeAuthorizer{}, slogtest.Make(t, &slogtest.Options{}),
 			runtimeconfig.NewManager(),
 			entitled,
 			idpsync.DeploymentSyncSettings{
@@ -58,14 +58,14 @@ func TestEnterpriseParseGroupClaims(t *testing.T) {
 		ctx := testutil.Context(t, testutil.WaitMedium)
 
 		// Try with incorrect group
-		_, err := s.ParseGroupClaims(ctx, jwt.MapClaims{
+		_, err := s.ParseGroupClaims(ctx, map[string]any{
 			"groups": []string{"bar"},
 		})
 		require.NotNil(t, err)
 		require.Equal(t, 403, err.Code)
 
 		// Try with no groups
-		_, err = s.ParseGroupClaims(ctx, jwt.MapClaims{})
+		_, err = s.ParseGroupClaims(ctx, map[string]any{})
 		require.NotNil(t, err)
 		require.Equal(t, 403, err.Code)
 	})
@@ -73,7 +73,7 @@ func TestEnterpriseParseGroupClaims(t *testing.T) {
 	t.Run("InAllowList", func(t *testing.T) {
 		t.Parallel()
 
-		s := enidpsync.NewSync(slogtest.Make(t, &slogtest.Options{}),
+		s := enidpsync.NewSync(&coderdtest.FakeAuthorizer{}, slogtest.Make(t, &slogtest.Options{}),
 			runtimeconfig.NewManager(),
 			entitled,
 			idpsync.DeploymentSyncSettings{
@@ -85,7 +85,7 @@ func TestEnterpriseParseGroupClaims(t *testing.T) {
 
 		ctx := testutil.Context(t, testutil.WaitMedium)
 
-		claims := jwt.MapClaims{
+		claims := map[string]any{
 			"groups": []string{"foo", "bar"},
 		}
 		params, err := s.ParseGroupClaims(ctx, claims)

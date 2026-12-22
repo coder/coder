@@ -1,5 +1,6 @@
 ---
 toc_depth: 2
+description: Searchable list of every Coder server setting with its environment variable, CLI flag, and YAML key.
 ---
 
 <!-- DO NOT EDIT | GENERATED CONTENT -->
@@ -23,7 +24,7 @@ Coder never writes those options to a YAML configuration file.
 
 Deprecated options are listed at the end of each section.
 
-## General
+## Core server options
 
 ### Cache directory
 
@@ -358,6 +359,18 @@ Requires AI Gateway actor headers to be enabled.
 - CLI flag: [`--ai-gateway-actor-header-username`](../../reference/cli/server/index.md#--ai-gateway-actor-header-username)
 - YAML key: `ai_gateway.actor_header_username`
 - Default value: `X-AI-Bridge-Actor-Metadata-Username`
+
+### Allow any scope
+
+Let API keys without the coder:all, user:* or user:read_personal scope use AI Gateway.
+Keys with the coder:application_connect scope are still rejected.
+Use this only while replacing keys that are rejected.
+
+- Type: `bool`
+- Environment variable: `CODER_AI_GATEWAY_ALLOW_ANY_SCOPE`
+- CLI flag: [`--ai-gateway-allow-any-scope`](../../reference/cli/server/index.md#--ai-gateway-allow-any-scope)
+- YAML key: `ai_gateway.allow_any_scope`
+- Default value: `false`
 
 ### Allow BYOK
 
@@ -724,9 +737,10 @@ By default it instructs users to update using 'curl -fsSL https://coder.com/inst
 
 ### SSH config options
 
-These SSH config options will override the default SSH config options.
+These SSH config options are added to the SSH config that clients generate.
 Provide options in "key=value" or "key value" format separated by commas.
 Using this incorrectly can break SSH to your deployment, use cautiously.
+Clients apply only connection settings such as timeouts, keepalives, connection sharing, algorithms, authentication methods and logging, plus ForwardAgent yes or no and SetEnv NAME=value pairs without quotes, backslashes, '#', '$' or '%'; the server warns about others at startup.
 The following options are not allowed: Host, Match, Include, ProxyCommand, ProxyJump, LocalCommand, PermitLocalCommand, RemoteCommand, KnownHostsCommand, PKCS11Provider, SecurityKeyProvider, SmartcardDevice, XAuthLocation.
 Option values must not contain newline, carriage return, or NUL characters.
 
@@ -1216,6 +1230,18 @@ Controls if the 'Secure' property is set on browser session cookies.
 - CLI flag: [`--secure-auth-cookie`](../../reference/cli/server/index.md#--secure-auth-cookie)
 - YAML key: `networking.secureAuthCookie`
 - Default value: `(computed at runtime)`
+
+### Setup token
+
+The token that must be supplied to create the first user when the deployment is published through a try.coder.app tunnel.
+When empty, the server generates one and prints it at startup.
+It must be at least 24 characters.
+
+- Type: `string`
+- Environment variable: `CODER_SETUP_TOKEN`
+- CLI flag: [`--setup-token`](../../reference/cli/server/index.md#--setup-token)
+- Holds a secret: Coder never writes this option to a YAML configuration file.
+  Set it through the environment variable above.
 
 ### Wildcard access URL
 
@@ -2384,6 +2410,16 @@ How often to reconcile workspace prebuilds state.
 > These options can break your deployment or weaken its security.
 > Change them only when you understand the consequences.
 
+### Allow cross-origin app requests
+
+Allow requests that change state or open a WebSocket to reach non-public workspace apps from any origin.
+By default, Coder refuses them unless they come from the app's own origin or, for apps on the wildcard access URL, another app of the same user.
+Only enable this if your apps must accept such requests and protect themselves against cross-site request forgery.
+
+- Type: `bool`
+- Environment variable: `CODER_DANGEROUS_ALLOW_CROSS_ORIGIN_APP_REQUESTS`
+- CLI flag: [`--dangerous-allow-cross-origin-app-requests`](../../reference/cli/server/index.md#--dangerous-allow-cross-origin-app-requests)
+
 ### Allow path app sharing
 
 Allow workspace apps that are not served from subdomains to be shared.
@@ -2405,3 +2441,15 @@ Path-based apps can be disabled entirely with --disable-path-apps for further se
 - Type: `bool`
 - Environment variable: `CODER_DANGEROUS_ALLOW_PATH_APP_SITE_OWNER_ACCESS`
 - CLI flag: [`--dangerous-allow-path-app-site-owner-access`](../../reference/cli/server/index.md#--dangerous-allow-path-app-site-owner-access)
+
+### Allow template admins to pull workspace state
+
+Allow anyone who can update a template to download the Terraform state of every workspace built from it, even when they cannot connect to those workspaces.
+Terraform state can hold credentials for the workspace and for its owner.
+This is DISABLED by default: only users who can connect to a workspace and update its template can download its state.
+The default restricts the download only.
+Template code runs with the state and the owner's credentials during a build, so anyone who can update a template can still reach them that way.
+
+- Type: `bool`
+- Environment variable: `CODER_DANGEROUS_ALLOW_TEMPLATE_ADMIN_STATE_PULL`
+- CLI flag: [`--dangerous-allow-template-admin-state-pull`](../../reference/cli/server/index.md#--dangerous-allow-template-admin-state-pull)

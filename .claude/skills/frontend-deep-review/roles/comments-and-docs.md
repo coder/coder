@@ -30,7 +30,7 @@ FE parent: FE4
 Look for:
 
 - A "why" comment above an ordinary call: a cache invalidation, a useState, a className, a navigate, an event listener, a story export. Ask whether a reader of the surrounding code would have wondered; if not, the comment is noise even when every word is true. A comment above a story's `play` that names the state the screenshot needs stays, because the steps alone do not say it (the FE1 example in `FRONTEND_PATTERNS.md`).
-- Comments that record PR history or authoring context: "moved here because", "intentionally not ported", "matching the behavior of the Provider form", "Generated once per mount via lazy state init". That belongs in the PR description or commit message.
+- Comments that record PR history or authoring context: "moved here because", "intentionally not ported", "matching the behavior of the Provider form", "Generated once per mount via lazy state init".
 - Prop and field comments that explain one caller's situation, and banner or divider comments (`// -----`) between declarations. A comment stating which values the server can send, which every caller must handle ("This can be true even when providers/models exist in the DB catalog"), is an external constraint FE4 keeps; how coderd computes the value belongs in Go (CD5).
 - Pre-existing comments the diff touches: if the diff edits a comment that adds nothing, the reviewers ask for it to go rather than be extended.
 

@@ -16,11 +16,13 @@ export const Blocks: React.FC<BlocksProps> = ({ count }) => {
 
 	// Fix: When using useLayoutEffect, snapshot tests fail to calculate the right width.
 	useEffect(() => {
-		if (availableWidth || !blocksRef.current) {
+		if (!blocksRef.current) {
 			return;
 		}
+
+		// oxlint-disable-next-line react-you-might-not-need-an-effect/no-initialize-state -- The ref is null during render, so the width can only be measured after mount.
 		setAvailableWidth(blocksRef.current.clientWidth);
-	}, [availableWidth]);
+	}, []);
 
 	const totalSpaceBetweenBlocks = (count - 1) * spaceBetweenBlocks;
 	const necessarySize = blockSize * count + totalSpaceBetweenBlocks;

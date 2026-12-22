@@ -39,6 +39,7 @@ const (
 	ResourceTypeIdpSyncSettingsOrganization ResourceType = "idp_sync_settings_organization"
 	ResourceTypeIdpSyncSettingsGroup        ResourceType = "idp_sync_settings_group"
 	ResourceTypeIdpSyncSettingsRole         ResourceType = "idp_sync_settings_role"
+	ResourceTypeWorkspaceAgentPortShare     ResourceType = "workspace_agent_port_share"
 	// Deprecated: Workspace Agent connections are now included in the
 	// connection log.
 	ResourceTypeWorkspaceAgent ResourceType = "workspace_agent"
@@ -59,18 +60,21 @@ const (
 	ResourceTypeChatProjectMemory    ResourceType = "chat_project_memory"
 	ResourceTypeMCPServerConfig      ResourceType = "mcp_server_config"
 	ResourceTypeChatModelConfig      ResourceType = "chat_model_config"
-	// ResourceTypeChatAutomation is retained for audit logs recorded before
-	// the chat automations experiment was removed.
-	ResourceTypeChatAutomation               ResourceType = "chat_automation"
-	ResourceTypeUserSecret                   ResourceType = "user_secret"
-	ResourceTypeUserSkill                    ResourceType = "user_skill"
-	ResourceTypeOrganizationSkill            ResourceType = "organization_skill"
-	ResourceTypeChatInstructionSettings      ResourceType = "chat_instruction_settings"
-	ResourceTypeChatOperationalSettings      ResourceType = "chat_operational_settings"
-	ResourceTypeChatOrganizationSystemPrompt ResourceType = "chat_organization_system_prompt"
-	ResourceTypeChatProjectInstructions      ResourceType = "chat_project_instructions"
-	ResourceTypeChatProjectSkill             ResourceType = "chat_project_skill"
-	ResourceTypeExperimentRule               ResourceType = "experiment_rule"
+	// ResourceTypeChatAutomation is an automation that sends a saved prompt
+	// to a chat as its owner.
+	ResourceTypeChatAutomation                ResourceType = "chat_automation"
+	ResourceTypeUserSecret                    ResourceType = "user_secret"
+	ResourceTypeUserSkill                     ResourceType = "user_skill"
+	ResourceTypeOrganizationSkill             ResourceType = "organization_skill"
+	ResourceTypeChatInstructionSettings       ResourceType = "chat_instruction_settings"
+	ResourceTypeChatOperationalSettings       ResourceType = "chat_operational_settings"
+	ResourceTypeChatOrganizationSystemPrompt  ResourceType = "chat_organization_system_prompt"
+	ResourceTypeChatProjectInstructions       ResourceType = "chat_project_instructions"
+	ResourceTypeChatProjectSkill              ResourceType = "chat_project_skill"
+	ResourceTypeExperimentRule                ResourceType = "experiment_rule"
+	ResourceTypeChatOrganizationModelOverride ResourceType = "chat_organization_model_override"
+	ResourceTypeChatUserModelOverride         ResourceType = "chat_user_model_override"
+	ResourceTypeAIModel                       ResourceType = "ai_model"
 )
 
 func (r ResourceType) FriendlyString() string {
@@ -87,6 +91,8 @@ func (r ResourceType) FriendlyString() string {
 		// workspace builds have a unique friendly string
 		// see coderd/audit.go:298 for explanation
 		return "workspace"
+	case ResourceTypeWorkspaceAgentPortShare:
+		return "workspace port share"
 	case ResourceTypeGitSSHKey:
 		return "git ssh key"
 	case ResourceTypeAPIKey:
@@ -153,6 +159,10 @@ func (r ResourceType) FriendlyString() string {
 		return "mcp server config"
 	case ResourceTypeChatModelConfig:
 		return "chat model config"
+	case ResourceTypeChatOrganizationModelOverride:
+		return "chat organization model override"
+	case ResourceTypeChatUserModelOverride:
+		return "chat personal model override"
 	case ResourceTypeChatAutomation:
 		return "chat automation"
 	case ResourceTypeUserSecret:
@@ -173,6 +183,8 @@ func (r ResourceType) FriendlyString() string {
 		return "chat project skill"
 	case ResourceTypeExperimentRule:
 		return "experiment rule"
+	case ResourceTypeAIModel:
+		return "AI model"
 	default:
 		return "unknown"
 	}
@@ -186,6 +198,7 @@ const (
 	AuditActionDelete               AuditAction = "delete"
 	AuditActionStart                AuditAction = "start"
 	AuditActionStop                 AuditAction = "stop"
+	AuditActionCancel               AuditAction = "cancel"
 	AuditActionLogin                AuditAction = "login"
 	AuditActionLogout               AuditAction = "logout"
 	AuditActionRegister             AuditAction = "register"
@@ -215,6 +228,8 @@ func (a AuditAction) Friendly() string {
 		return "started"
 	case AuditActionStop:
 		return "stopped"
+	case AuditActionCancel:
+		return "canceled"
 	case AuditActionLogin:
 		return "logged in"
 	case AuditActionLogout:
@@ -252,7 +267,7 @@ type AuditLog struct {
 	UserAgent    string       `json:"user_agent"`
 	ResourceType ResourceType `json:"resource_type"`
 	ResourceID   uuid.UUID    `json:"resource_id" format:"uuid"`
-	// ResourceTarget is the name of the resource.
+	// The name of the resource.
 	ResourceTarget   string          `json:"resource_target"`
 	ResourceIcon     string          `json:"resource_icon"`
 	Action           AuditAction     `json:"action"`

@@ -29,6 +29,23 @@ var permanentErrorStatuses = []int{
 	http.StatusUnauthorized,
 }
 
+// permanentRedialErrorStatuses are the statuses that are permanent on a redial,
+// not just on the first dial. Redialing sends the same request to the same URL,
+// so these can only change if the deployment changes, which a redial cannot
+// bring about.
+//
+// This is narrower than permanentErrorStatuses. StatusInternalServerError is
+// absent because coderd returns it when its database is unreachable, which is
+// transient and is retried by the caller. StatusUnauthorized is absent because
+// an invalid resume token also arrives as a 401, and dropping the token and
+// redialing does clear that. See `checkResumeTokenFailure`.
+var permanentRedialErrorStatuses = []int{
+	http.StatusConflict,   // client/agent connections disabled (browser only)
+	http.StatusBadRequest, // API version mismatch
+	http.StatusNotFound,   // the agent no longer exists, or permission was lost
+	http.StatusForbidden,  // the user is not authorized
+}
+
 type WebsocketDialer struct {
 	logger      slog.Logger
 	dialOptions *websocket.DialOptions
@@ -128,6 +145,14 @@ func (w *WebsocketDialer) Dial(ctx context.Context, r tailnet.ResumeTokenControl
 		}
 		w.isFirst = false
 		close(w.connected)
+	} else if res != nil && slices.Contains(permanentRedialErrorStatuses, res.StatusCode) {
+		// Surfacing this as permanent stops the caller's retry loop. Without it
+		// a client whose agent was replaced by a new workspace build redials
+		// the deleted agent's URL for as long as the process lives, which both
+		// never recovers and puts authenticated load on the deployment.
+		err = errors.Join(tailnet.ErrPermanentDialFailure, codersdk.ReadBodyAsError(res))
+		w.logger.Error(ctx, "permanent error dialing tailnet v2+ API", slog.Error(err))
+		return tailnet.ControlProtocolClients{}, err
 	}
 	if err != nil {
 		bodyErr := codersdk.ReadBodyAsError(res)

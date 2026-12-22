@@ -82,6 +82,16 @@ FROM
 WHERE
 	id = @id::uuid;
 
+-- name: GetAIBridgeInterceptionOwnersByIDs :many
+-- Returns only the columns that authorize an interception, so authorizing
+-- its sub-resources does not read the whole row.
+SELECT
+	id, initiator_id, organization_id
+FROM
+	aibridge_interceptions
+WHERE
+	id = ANY(@ids::uuid[]);
+
 -- name: GetAIBridgeInterceptions :many
 SELECT
 	*
@@ -345,6 +355,11 @@ WHERE
 		WHEN @session_id::text != '' THEN aibridge_interceptions.session_id = @session_id::text
 		ELSE true
 	END
+	-- Filter organization_id
+	AND CASE
+		WHEN @organization_id::uuid != '00000000-0000-0000-0000-000000000000'::uuid THEN aibridge_interceptions.organization_id = @organization_id::uuid
+		ELSE true
+	END
 	-- Authorize Filter clause will be injected below in CountAuthorizedAIBridgeSessions
 	-- @authorize_filter
 ;
@@ -368,6 +383,12 @@ WITH cursor_pos AS (
 	FROM aibridge_interceptions ai
 	LEFT JOIN aibridge_user_prompts up ON up.interception_id = ai.id
 	WHERE ai.session_id = @after_session_id AND ai.ended_at IS NOT NULL
+		-- Match session_page, which only sees authorized interceptions. The
+		-- subquery keeps the filter's unqualified columns unambiguous.
+		AND ai.id IN (
+			SELECT aibridge_interceptions.id FROM aibridge_interceptions WHERE TRUE
+			-- @authorize_filter
+		)
 ),
 session_page AS (
 	-- Paginate at the session level first; only cheap aggregates here.
@@ -384,7 +405,6 @@ session_page AS (
 		ai.initiator_id,
 		MIN(ai.started_at) AS started_at,
 		MAX(ai.ended_at) AS ended_at,
-		COUNT(*) FILTER (WHERE ai.thread_root_id IS NULL) AS threads,
 		COALESCE(MAX(latest_prompt.latest_prompt_at), MIN(ai.started_at))::timestamptz AS last_active_at
 	FROM
 		aibridge_interceptions ai
@@ -437,6 +457,11 @@ session_page AS (
 			WHEN @session_id::text != '' THEN ai.session_id = @session_id::text
 			ELSE true
 		END
+		-- Filter organization_id
+		AND CASE
+			WHEN @organization_id::uuid != '00000000-0000-0000-0000-000000000000'::uuid THEN ai.organization_id = @organization_id::uuid
+			ELSE true
+		END
 		-- Authorize Filter clause will be injected below in ListAuthorizedAIBridgeSessions
 		-- @authorize_filter
 	GROUP BY
@@ -473,7 +498,7 @@ SELECT
 	COALESCE(sr.metadata, '{}'::jsonb)::jsonb AS metadata,
 	sp.started_at::timestamptz AS started_at,
 	sp.ended_at::timestamptz AS ended_at,
-	sp.threads,
+	COALESCE(sr.threads, 0)::bigint AS threads,
 	COALESCE(st.input_tokens, 0)::bigint AS input_tokens,
 	COALESCE(st.output_tokens, 0)::bigint AS output_tokens,
 	COALESCE(st.cache_read_input_tokens, 0)::bigint AS cache_read_input_tokens,
@@ -484,7 +509,8 @@ SELECT
 	sp.last_active_at AS last_active_at,
 	COALESCE(bnc.total, 0)::bigint AS network_calls_total,
 	COALESCE(bnc.blocked, 0)::bigint AS network_calls_blocked,
-	COALESCE(sr.firewall_active, false) AS firewall_active
+	COALESCE(sr.firewall_active, false) AS firewall_active,
+	sorg.organizations::jsonb AS organizations
 FROM
 	session_page sp
 JOIN
@@ -496,12 +522,49 @@ LEFT JOIN LATERAL (
 		ARRAY_AGG(DISTINCT ai.provider ORDER BY ai.provider) AS providers,
 		ARRAY_AGG(DISTINCT ai.model ORDER BY ai.model) AS models,
 		ARRAY_AGG(ai.id) AS interception_ids,
-		BOOL_OR(ai.agent_firewall_session_id IS NOT NULL) AS firewall_active
+		BOOL_OR(ai.agent_firewall_session_id IS NOT NULL) AS firewall_active,
+		-- Count threads as ListAIBridgeSessionThreads lists them: one per
+		-- ended root in this session that has a readable interception, even
+		-- when the root itself is not readable. Computed here rather than in
+		-- session_page so the root lookup runs only for the page.
+		COUNT(DISTINCT CASE
+			WHEN ai.thread_root_id IS NULL THEN ai.id
+			WHEN EXISTS (
+				SELECT 1 FROM aibridge_interceptions root
+				WHERE root.id = ai.thread_root_id
+					AND root.session_id = ai.session_id
+					AND root.ended_at IS NOT NULL
+					AND root.thread_root_id IS NULL
+			) THEN ai.thread_root_id
+		END) AS threads
 	FROM aibridge_interceptions ai
 	WHERE ai.session_id = sp.session_id
 		AND ai.initiator_id = sp.initiator_id
 		AND ai.ended_at IS NOT NULL
+		-- Every aggregate below derives from interception_ids, so a viewer
+		-- scoped to one organization only sees that organization's requests.
+		-- @authorize_filter
 ) sr ON true
+LEFT JOIN LATERAL (
+	-- Organizations this session's interceptions were attributed to, with
+	-- every source used for each organization.
+	SELECT COALESCE(jsonb_agg(jsonb_build_object(
+		'id', o.id,
+		'name', o.name,
+		'display_name', o.display_name,
+		'icon', o.icon,
+		'sources', so.sources
+	) ORDER BY o.name), '[]'::jsonb) AS organizations
+	FROM (
+		SELECT ai.organization_id,
+			ARRAY_AGG(DISTINCT ai.organization_source ORDER BY ai.organization_source) AS sources
+		FROM aibridge_interceptions ai
+		WHERE ai.id = ANY(sr.interception_ids)
+			AND ai.organization_id IS NOT NULL
+		GROUP BY ai.organization_id
+	) so
+	JOIN organizations o ON o.id = so.organization_id
+) sorg ON true
 LEFT JOIN LATERAL (
 	-- Aggregate tokens only for this session's interceptions.
 	SELECT
@@ -578,6 +641,9 @@ ORDER BY
 -- sessions that share one firewall session, and falls back to the maximum
 -- sequence_number for the last interception so the window stays an
 -- index-satisfiable range.
+--
+-- The authorize filter limits the logs to interceptions the viewer may read.
+-- next_seq still considers every interception, so the windows do not change.
 WITH session_boundary_logs AS (
 	SELECT bl.detail
 	FROM aibridge_interceptions afi
@@ -596,6 +662,13 @@ WITH session_boundary_logs AS (
 		AND afi.agent_firewall_session_id IS NOT NULL
 		AND afi.agent_firewall_sequence_number IS NOT NULL
 		AND bl.proto = 'http'
+		-- Unqualified columns in the injected filter resolve to the inner
+		-- table, not to boundary_logs.
+		AND EXISTS (
+			SELECT 1 FROM aibridge_interceptions
+			WHERE aibridge_interceptions.id = afi.id
+			-- @authorize_filter
+		)
 ),
 extracted AS (
 	-- Strip an optional scheme, then keep the host up to the first port, path,
@@ -640,6 +713,9 @@ LIMIT COALESCE(NULLIF(@limit_::integer, 0), 5);
 -- sessions that share one firewall session, and falls back to the maximum
 -- sequence_number for the last interception so the window stays an
 -- index-satisfiable range.
+--
+-- The authorize filter limits the logs to interceptions the viewer may read,
+-- as in GetAIBridgeSessionTopDomains.
 SELECT bl.*
 FROM aibridge_interceptions afi
 LEFT JOIN LATERAL (
@@ -656,6 +732,11 @@ WHERE afi.session_id = @session_id::text
 	AND afi.ended_at IS NOT NULL
 	AND afi.agent_firewall_session_id IS NOT NULL
 	AND afi.agent_firewall_sequence_number IS NOT NULL
+	AND EXISTS (
+		SELECT 1 FROM aibridge_interceptions
+		WHERE aibridge_interceptions.id = afi.id
+		-- @authorize_filter
+	)
 -- created_at leads because a session can span several firewall sessions, whose
 -- sequence numbers are independent streams. id breaks remaining ties so the row
 -- that lands on the limit boundary is stable across identical requests.
@@ -670,41 +751,60 @@ WITH paginated_threads AS (
 	SELECT
 		-- Find thread root interceptions (thread_root_id IS NULL), apply cursor
 		-- pagination, and return the page.
-		aibridge_interceptions.id AS thread_id,
-		aibridge_interceptions.started_at
+		root.id AS thread_id,
+		root.started_at
 	FROM
-		aibridge_interceptions
+		aibridge_interceptions root
 	WHERE
-		aibridge_interceptions.session_id = @session_id::text
-		AND aibridge_interceptions.ended_at IS NOT NULL
-		AND aibridge_interceptions.thread_root_id IS NULL
+		root.session_id = @session_id::text
+		AND root.ended_at IS NOT NULL
+		AND root.thread_root_id IS NULL
 		-- Pagination cursor.
 		AND (@after_id::uuid = '00000000-0000-0000-0000-000000000000'::uuid OR
-			(aibridge_interceptions.started_at, aibridge_interceptions.id) > (
+			(root.started_at, root.id) > (
 				(SELECT started_at FROM aibridge_interceptions ai2 WHERE ai2.id = @after_id),
 				@after_id::uuid
 			)
 		)
 		AND (@before_id::uuid = '00000000-0000-0000-0000-000000000000'::uuid OR
-			(aibridge_interceptions.started_at, aibridge_interceptions.id) < (
+			(root.started_at, root.id) < (
 				(SELECT started_at FROM aibridge_interceptions ai2 WHERE ai2.id = @before_id),
 				@before_id::uuid
 			)
 		)
-		-- @authorize_filter
+		-- Keep a thread when the viewer can read any of its interceptions, even
+		-- if they cannot read the root. The outer query returns only the
+		-- interceptions they can read. Unqualified columns in the injected
+		-- filter resolve to the inner table.
+		AND EXISTS (
+			SELECT 1
+			FROM aibridge_interceptions
+			WHERE aibridge_interceptions.session_id = root.session_id
+				AND aibridge_interceptions.ended_at IS NOT NULL
+				AND (aibridge_interceptions.id = root.id OR aibridge_interceptions.thread_root_id = root.id)
+				-- @authorize_filter
+		)
 	ORDER BY
-		aibridge_interceptions.started_at ASC,
-		aibridge_interceptions.id ASC
+		root.started_at ASC,
+		root.id ASC
 	LIMIT NULLIF(@limit_::integer, 0)
 )
 SELECT
 	COALESCE(aibridge_interceptions.thread_root_id, aibridge_interceptions.id) AS thread_id,
-	sqlc.embed(aibridge_interceptions)
+	sqlc.embed(aibridge_interceptions),
+	COALESCE(org.name, '')::text AS organization_name,
+	COALESCE(org.display_name, '')::text AS organization_display_name,
+	COALESCE(org.icon, '')::text AS organization_icon
 FROM
 	aibridge_interceptions
 JOIN
 	paginated_threads pt
 		ON pt.thread_id = COALESCE(aibridge_interceptions.thread_root_id, aibridge_interceptions.id)
+LEFT JOIN LATERAL (
+	SELECT o.name, o.display_name, o.icon
+	FROM organizations o
+	WHERE o.id = aibridge_interceptions.organization_id
+) org ON true
 WHERE
 	aibridge_interceptions.session_id = @session_id::text
 	AND aibridge_interceptions.ended_at IS NOT NULL
@@ -735,9 +835,9 @@ FROM
 WHERE
 	-- Remove inflight interceptions (ones which lack an ended_at value).
 	aibridge_interceptions.ended_at IS NOT NULL
-	-- Filter model
+	-- Filter model (case-insensitive substring match).
 	AND CASE
-		WHEN @model::text != '' THEN aibridge_interceptions.model LIKE @model::text || '%'
+		WHEN @model::text != '' THEN aibridge_interceptions.model ILIKE '%' || @model::text || '%'
 		ELSE true
 	END
 	-- We use an `@authorize_filter` as we are attempting to list models that are relevant
@@ -760,9 +860,9 @@ FROM
 	aibridge_interceptions
 WHERE
 	ended_at IS NOT NULL
-	-- Filter client (prefix match to allow B-tree index usage).
+	-- Filter client (case-insensitive substring match).
 	AND CASE
-		WHEN @client::text != '' THEN COALESCE(aibridge_interceptions.client, 'Unknown') LIKE @client::text || '%'
+		WHEN @client::text != '' THEN COALESCE(aibridge_interceptions.client, 'Unknown') ILIKE '%' || @client::text || '%'
 		ELSE true
 	END
 	-- We use an `@authorize_filter` as we are attempting to list clients

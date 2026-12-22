@@ -1,5 +1,7 @@
 ---
 title: Workspace proxies
+description: Run geo-distributed workspace proxies to give distributed teams low-latency workspace access.
+state: [premium]
 ---
 
 Workspace proxies provide low-latency experiences for geo-distributed teams.
@@ -30,7 +32,7 @@ Workspace proxies can be used in the browser by navigating to the user `Account 
 ## Step 1: Create the proxy
 
 Create the workspace proxy and make sure to save the returned authentication token for said proxy.
-This is the token the workspace proxy will use to authenticate back to primary coderd.
+This is the token the workspace proxy will use to authenticate back to the control plane.
 
 ```sh
 $ coder wsproxy create --name=newyork --display-name="USA East" --icon="/emojis/2194.png"
@@ -213,6 +215,22 @@ When multiple workspace proxies are deployed:
 - Users can select their preferred proxy from the dashboard.
 - The system can automatically select the lowest-latency proxy.
 - The dashboard latency indicator shows latency to the currently selected proxy.
+
+## Upgrade workspace proxies
+
+Upgrade the Coder control plane first, then upgrade each workspace proxy right after it.
+While the versions differ, browsers can't sign in to some workspace apps on the proxy:
+
+- With a newer control plane and an older proxy, opening a subdomain app or port on the proxy shows an **Invalid Application URL** page.
+  Path-based apps keep working, and apps on the proxy can still register service workers at any sharing level until you upgrade it.
+- With an older control plane and a newer proxy, sign-in to apps on the proxy fails.
+  For subdomain apps, the browser redirects between the control plane and the app until it reports too many redirects, and the proxy logs a warning that an app host received an API key.
+  Apps on the proxy also can't register service workers.
+
+Apps that a browser already signed in to keep working.
+
+A workspace proxy applies the [checks on requests from other origins](./port-forwarding.md#requests-from-other-origins) only when its release includes them, so upgrade every proxy.
+When a workspace proxy runs a newer release than the control plane, it also checks requests to public apps and ignores `--dangerous-allow-cross-origin-app-requests`.
 
 ## Observability
 

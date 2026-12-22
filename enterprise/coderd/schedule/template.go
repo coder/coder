@@ -17,6 +17,7 @@ import (
 	"github.com/coder/coder/v2/coderd/database/dbauthz"
 	"github.com/coder/coder/v2/coderd/database/dbtime"
 	"github.com/coder/coder/v2/coderd/notifications"
+	"github.com/coder/coder/v2/coderd/rbac"
 	agpl "github.com/coder/coder/v2/coderd/schedule"
 	"github.com/coder/coder/v2/coderd/tracing"
 	"github.com/coder/coder/v2/codersdk"
@@ -209,7 +210,7 @@ func (s *EnterpriseTemplateScheduleStore) Set(ctx context.Context, db database.S
 			}
 			if err = tx.UpdateWorkspacesTTLByTemplateID(ctx, database.UpdateWorkspacesTTLByTemplateIDParams{
 				TemplateID: template.ID,
-				Ttl:        ttl,
+				TTL:        ttl,
 			}); err != nil {
 				return xerrors.Errorf("update workspaces ttl by template id %q: %w", template.ID, err)
 			}
@@ -303,6 +304,15 @@ func (s *EnterpriseTemplateScheduleStore) updateWorkspaceBuilds(ctx context.Cont
 	ctx, span := tracing.StartSpan(ctx)
 	defer span.End()
 
+	// Capture the user changing the schedule before switching to the system
+	// actor below. Service actors leave the change unattributed.
+	var changedBy uuid.NullUUID
+	if actor, ok := dbauthz.ActorFromContext(ctx); ok && actor.Type == rbac.SubjectTypeUser {
+		if id, err := uuid.Parse(actor.ID); err == nil {
+			changedBy = uuid.NullUUID{UUID: id, Valid: true}
+		}
+	}
+
 	//nolint:gocritic // This function will retrieve all workspace builds on
 	// the template and update their max deadline to be within the new
 	// policy parameters.
@@ -317,7 +327,7 @@ func (s *EnterpriseTemplateScheduleStore) updateWorkspaceBuilds(ctx context.Cont
 	}
 
 	for _, build := range builds {
-		err := s.updateWorkspaceBuild(ctx, db, build)
+		err := s.updateWorkspaceBuild(ctx, db, build, template.UpdatedAt, changedBy)
 		if err != nil {
 			return xerrors.Errorf("update workspace build %q: %w", build.ID, err)
 		}
@@ -326,7 +336,7 @@ func (s *EnterpriseTemplateScheduleStore) updateWorkspaceBuilds(ctx context.Cont
 	return nil
 }
 
-func (s *EnterpriseTemplateScheduleStore) updateWorkspaceBuild(ctx context.Context, db database.Store, build database.WorkspaceBuild) error {
+func (s *EnterpriseTemplateScheduleStore) updateWorkspaceBuild(ctx context.Context, db database.Store, build database.WorkspaceBuild, scheduleUpdatedAt time.Time, changedBy uuid.NullUUID) error {
 	ctx, span := tracing.StartSpan(ctx,
 		trace.WithAttributes(attribute.String("coder.workspace_id", build.WorkspaceID.String())),
 		trace.WithAttributes(attribute.String("coder.workspace_build_id", build.ID.String())),
@@ -357,29 +367,27 @@ func (s *EnterpriseTemplateScheduleStore) updateWorkspaceBuild(ctx context.Conte
 		return nil
 	}
 
-	// If the job completed before the autostop epoch, then it must be skipped
-	// to avoid failures below. Add a week to account for timezones.
-	if job.CompletedAt.Time.Before(agpl.TemplateAutostopRequirementEpoch(time.UTC).Add(time.Hour * 7 * 24)) {
-		return nil
-	}
-
 	// Calculate the new autostop max_deadline from the workspace. Since
-	// autostop is always calculated from the build completion time, we don't
+	// the TTL deadline is calculated from the build completion time, we don't
 	// want to use the returned autostop.Deadline property as it will likely be
 	// in the distant past.
 	//
-	// The only exception is if the newly calculated workspace TTL is now zero,
+	// The only exception is if the newly calculated deadline is zero,
 	// which means the workspace can now stay on indefinitely.
 	//
 	// This also matches the behavior of updating a workspace's TTL, where we
 	// don't apply the changes until the workspace is rebuilt.
+	//
+	// Apply the minimum lead time after the template save so owners have
+	// time to see the new stop time.
 	autostop, err := agpl.CalculateAutostop(ctx, agpl.CalculateAutostopParams{
-		Database:                    db,
-		TemplateScheduleStore:       s,
-		UserQuietHoursScheduleStore: *s.UserQuietHoursScheduleStore.Load(),
-		WorkspaceBuildCompletedAt:   job.CompletedAt.Time,
-		Workspace:                   workspace.WorkspaceTable(),
-		WorkspaceAutostart:          workspace.AutostartSchedule.String,
+		Database:                     db,
+		TemplateScheduleStore:        s,
+		UserQuietHoursScheduleStore:  *s.UserQuietHoursScheduleStore.Load(),
+		WorkspaceBuildCompletedAt:    job.CompletedAt.Time,
+		AutostopRequirementNotBefore: scheduleUpdatedAt.Add(agpl.AutostopRequirementLeeway),
+		Workspace:                    workspace.WorkspaceTable(),
+		WorkspaceAutostart:           workspace.AutostartSchedule.String,
 	})
 	if err != nil {
 		return xerrors.Errorf("calculate new autostop for workspace %q: %w", workspace.ID, err)
@@ -400,15 +408,6 @@ func (s *EnterpriseTemplateScheduleStore) updateWorkspaceBuild(ctx context.Conte
 		if err != nil {
 			return xerrors.Errorf("update workspace next start at: %w", err)
 		}
-	}
-
-	// If max deadline is before now()+2h, then set it to that.
-	// This is intended to give ample warning to this workspace about an upcoming auto-stop.
-	// If we were to omit this "grace" period, then this workspace could be set to be stopped "now".
-	// The "2 hours" was an arbitrary decision for this window.
-	now := s.now()
-	if !autostop.MaxDeadline.IsZero() && autostop.MaxDeadline.Before(now.Add(2*time.Hour)) {
-		autostop.MaxDeadline = now.Add(time.Hour * 2)
 	}
 
 	// If the new deadline is zero, the workspace can now stay on indefinitely.
@@ -441,10 +440,12 @@ func (s *EnterpriseTemplateScheduleStore) updateWorkspaceBuild(ctx context.Conte
 
 	// Update the workspace build deadline.
 	err = db.UpdateWorkspaceBuildDeadlineByID(ctx, database.UpdateWorkspaceBuildDeadlineByIDParams{
-		ID:          build.ID,
-		UpdatedAt:   now,
-		Deadline:    autostop.Deadline,
-		MaxDeadline: autostop.MaxDeadline,
+		ID:                build.ID,
+		UpdatedAt:         s.now(),
+		Deadline:          autostop.Deadline,
+		MaxDeadline:       autostop.MaxDeadline,
+		DeadlineReason:    database.WorkspaceBuildDeadlineReasonTemplateSchedule,
+		DeadlineChangedBy: changedBy,
 	})
 	if err != nil {
 		return xerrors.Errorf("update workspace build %q: %w", build.ID, err)

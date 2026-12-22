@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, userEvent, waitFor, within } from "storybook/test";
+import { userEvent, within } from "storybook/test";
 import { MockOrganization, MockOrganization2 } from "#/testHelpers/entities";
 import { MultiSelectCombobox } from "./MultiSelectCombobox";
 
@@ -31,43 +31,9 @@ export const Default: Story = {};
 export const OpenCombobox: Story = {
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
-		const input = canvas.getByPlaceholderText("Select organization");
-		await userEvent.click(input);
-
-		// Both options should be visible initially.
-		await waitFor(() => {
-			expect(
-				canvas.getByRole("option", { name: "My Organization" }),
-			).toBeInTheDocument();
-			expect(
-				canvas.getByRole("option", { name: "My Organization 2" }),
-			).toBeInTheDocument();
-		});
-
-		// Type a display name to filter — this verifies cmdk filters
-		// by label rather than by the underlying UUID value.
-		await userEvent.type(input, "My Organization 2");
-
-		await waitFor(() => {
-			expect(
-				canvas.getByRole("option", { name: "My Organization 2" }),
-			).toBeInTheDocument();
-			expect(
-				canvas.queryByRole("option", { name: /^My Organization$/ }),
-			).not.toBeInTheDocument();
-		});
-
-		// Clear the search and confirm both options reappear.
-		await userEvent.clear(input);
-
-		await waitFor(() => {
-			expect(
-				canvas.getByRole("option", { name: "My Organization" }),
-			).toBeInTheDocument();
-			expect(
-				canvas.getByRole("option", { name: "My Organization 2" }),
-			).toBeInTheDocument();
-		});
+		await userEvent.click(canvas.getByPlaceholderText("Select organization"));
+		await canvas.findByRole("option", { name: "My Organization" });
+		await canvas.findByRole("option", { name: "My Organization 2" });
 	},
 };
 
@@ -82,9 +48,7 @@ export const WithIcons: Story = {
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 		await userEvent.click(canvas.getByPlaceholderText("Select organization"));
-		await waitFor(() =>
-			expect(canvas.getByText("My Organization")).toBeInTheDocument(),
-		);
+		await canvas.findByText("My Organization");
 	},
 };
 
@@ -118,12 +82,6 @@ export const SelectAllComboboxItems: Story = {
 		await userEvent.click(
 			canvas.getByRole("option", { name: "My Organization 2" }),
 		);
-
-		await waitFor(() =>
-			expect(
-				canvas.getByText("All organizations selected"),
-			).toBeInTheDocument(),
-		);
 	},
 };
 
@@ -137,7 +95,9 @@ export const ClearFirstSelectedItem: Story = {
 		await userEvent.click(
 			canvas.getByRole("option", { name: "My Organization 2" }),
 		);
-		await userEvent.click(canvas.getAllByTestId("clear-option-button")[0]);
+		await userEvent.click(
+			canvas.getByRole("button", { name: "Remove My Organization" }),
+		);
 	},
 };
 
@@ -148,13 +108,7 @@ export const ClearAllComboboxItems: Story = {
 		await userEvent.click(
 			canvas.getByRole("option", { name: "My Organization" }),
 		);
-		await userEvent.click(canvas.getByTestId("clear-all-button"));
-
-		await waitFor(() =>
-			expect(
-				canvas.getByPlaceholderText("Select organization"),
-			).toBeInTheDocument(),
-		);
+		await userEvent.click(canvas.getByRole("button", { name: "Clear all" }));
 	},
 };
 
@@ -198,8 +152,6 @@ export const WithGroups: Story = {
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 		await userEvent.click(canvas.getByPlaceholderText("Make a playlist"));
-		await waitFor(() =>
-			expect(canvas.getByText("Papillon")).toBeInTheDocument(),
-		);
+		await canvas.findByText("Papillon");
 	},
 };

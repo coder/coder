@@ -5,22 +5,18 @@ import { Button } from "#/components/Button/Button";
 import { Spinner } from "#/components/Spinner/Spinner";
 import {
 	MessageScroller,
+	useMessageScrollerContext,
 	useMessageScrollerScrollable,
 } from "#/vendor/message-scroller";
 import { chatWidthClass, useChatFullWidth } from "../hooks/useChatFullWidth";
 
-/**
- * Paging state for a chat's older messages. A page that any consumer loads
- * reaches every consumer.
- */
-export type EarlierMessagesProps = {
+/** Paging state for a chat's older messages. */
+type EarlierMessagesProps = {
 	hasMoreMessages: boolean;
 	isFetchingMoreMessages: boolean;
-	// True while fetched pages have not reached the store yet.
-	isHydratingMessages: boolean;
 	hasFetchMoreError: boolean;
 	hasTranscriptRows: boolean;
-	onFetchMoreMessages: () => Promise<unknown>;
+	onFetchMoreMessages: () => void;
 };
 
 /**
@@ -31,7 +27,6 @@ export type EarlierMessagesProps = {
 const EarlierMessages: React.FC<EarlierMessagesProps> = ({
 	hasMoreMessages,
 	isFetchingMoreMessages,
-	isHydratingMessages,
 	hasFetchMoreError,
 	hasTranscriptRows,
 	onFetchMoreMessages,
@@ -45,9 +40,6 @@ const EarlierMessages: React.FC<EarlierMessagesProps> = ({
 		isAtHistoryStart &&
 		hasMoreMessages &&
 		!isFetchingMoreMessages &&
-		// Hydration is not a history request, so it blocks paging without
-		// showing the loader.
-		!isHydratingMessages &&
 		!hasFetchMoreError;
 
 	// The scroller only tells us where the scroll position is through React
@@ -68,7 +60,7 @@ const EarlierMessages: React.FC<EarlierMessagesProps> = ({
 			return;
 		}
 		const frame = requestAnimationFrame(() => {
-			void onFetchMoreMessages();
+			onFetchMoreMessages();
 		});
 		return () => cancelAnimationFrame(frame);
 	}, [shouldLoadEarlierMessages, onFetchMoreMessages]);
@@ -98,7 +90,7 @@ const EarlierMessages: React.FC<EarlierMessagesProps> = ({
 				variant="outline"
 				size="sm"
 				className="bg-surface-primary shadow-xs"
-				onClick={() => void onFetchMoreMessages()}
+				onClick={() => onFetchMoreMessages()}
 			>
 				<RotateCcwIcon />
 				Retry loading earlier messages
@@ -108,22 +100,31 @@ const EarlierMessages: React.FC<EarlierMessagesProps> = ({
 };
 
 type ChatMessageScrollerProps = EarlierMessagesProps & {
+	hasTerminalError?: boolean;
 	/** One `MessageScroller.Item` per transcript row, and nothing else. */
 	children: React.ReactNode;
 };
 
 export const ChatMessageScroller: React.FC<ChatMessageScrollerProps> = ({
 	children,
+	hasTerminalError,
 	...earlierMessages
 }) => {
 	const [chatFullWidth] = useChatFullWidth();
+	const { anchorOffset } = useMessageScrollerContext();
 
 	return (
 		<MessageScroller.Root className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
-			<MessageScroller.Viewport className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain scrollbar-gutter-stable scrollbar-thin">
+			<MessageScroller.Viewport className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain pr-[var(--chat-overview-reserve,0px)] scrollbar-gutter-stable scrollbar-thin">
 				<MessageScroller.Content
 					data-testid="conversation-timeline"
 					aria-busy={earlierMessages.isFetchingMoreMessages || undefined}
+					style={{
+						// Leave room for the previous turn before its page arrives.
+						marginBlockStart: earlierMessages.hasMoreMessages
+							? anchorOffset
+							: undefined,
+					}}
 					className={cn(
 						"mx-auto flex w-full flex-col gap-3 px-4 py-6",
 						chatWidthClass(chatFullWidth),
@@ -135,16 +136,17 @@ export const ChatMessageScroller: React.FC<ChatMessageScrollerProps> = ({
 
 			<MessageScroller.Button
 				direction="end"
-				aria-label="Scroll to bottom"
+				aria-label={hasTerminalError ? undefined : "Scroll to bottom"}
 				render={
 					<Button
 						variant="outline"
-						size="icon"
+						size={hasTerminalError ? "sm" : "icon"}
 						className="absolute bottom-4 left-1/2 z-10 -translate-x-1/2 rounded-full bg-surface-primary shadow-md transition-all duration-200 data-[active=false]:translate-y-2 data-[active=false]:opacity-0"
 					/>
 				}
 			>
 				<ArrowDownIcon />
+				{hasTerminalError && "View error"}
 			</MessageScroller.Button>
 
 			<EarlierMessages {...earlierMessages} />

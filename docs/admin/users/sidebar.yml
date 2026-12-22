@@ -1,0 +1,22 @@
+title: Users
+path: ./index.md
+children:
+  - folder: oidc-auth
+  - title: GitHub
+    path: ./github-auth.md
+  - title: Password authentication
+    path: ./password-auth.md
+  - title: Headless authentication
+    path: ./headless-auth.md
+  - title: Groups and roles
+    path: ./groups-roles.md
+  - title: IdP sync
+    path: ./idp-sync.md
+  - title: Organizations
+    path: ./organizations.md
+  - title: Organizations - best practices
+    path: ./organizations-best-practices.md
+  - title: Quotas
+    path: ./quotas.md
+  - title: API & session tokens
+    path: ./sessions-tokens.md

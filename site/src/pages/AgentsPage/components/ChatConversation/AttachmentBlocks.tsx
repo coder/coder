@@ -7,6 +7,7 @@ import {
 } from "lucide-react";
 import { useState } from "react";
 import { Spinner } from "#/components/Spinner/Spinner";
+import { toast } from "#/components/Toaster/toast";
 import {
 	Tooltip,
 	TooltipContent,
@@ -25,8 +26,13 @@ import {
 	decodeInlineTextAttachment,
 	fetchTextAttachmentContent,
 	formatTextAttachmentPreview,
+	getTextAttachmentErrorMessage,
 } from "../../utils/fetchTextAttachment";
 import { ImageThumbnail } from "../AgentChatInput";
+import {
+	type AttachmentPreviewAction,
+	useAttachmentGalleryItems,
+} from "../attachmentGallery";
 import {
 	type AttachmentDownload,
 	AttachmentDownloadLink,
@@ -167,13 +173,52 @@ export const getAttachmentDownload = (
 	mediaType: block.media_type,
 });
 
-const DownloadOverlay: React.FC<AttachmentDownload> = (download) => (
+/**
+ * On an element, shows the download links inside it that read `--download-*`
+ * while it is hovered or holds focus, and always on a touch screen. Not
+ * `group-focus-within`, which slows WebKit focus changes, or `visibility`,
+ * which makes Shift+Tab skip the link.
+ */
+export const downloadRevealClassName = cn(
+	"[--download-opacity:0] [--download-pointer-events:none] [--download-backdrop-filter:none]",
+	"hover:[--download-opacity:1] hover:[--download-pointer-events:auto] hover:[--download-backdrop-filter:blur(var(--blur-xs))]",
+	"focus-within:[--download-opacity:1] focus-within:[--download-pointer-events:auto] focus-within:[--download-backdrop-filter:blur(var(--blur-xs))]",
+	"[@media(hover:none)]:[--download-opacity:1] [@media(hover:none)]:[--download-pointer-events:auto] [@media(hover:none)]:[--download-backdrop-filter:blur(var(--blur-xs))]",
+);
+
+// Blur only while shown: a hidden overlay with a backdrop filter still gets a compositing layer.
+const downloadOverlayClassName =
+	"absolute right-1 top-1 flex size-6 items-center justify-center rounded bg-surface-primary/80 text-content-secondary opacity-(--download-opacity) shadow-xs [backdrop-filter:var(--download-backdrop-filter)] transition-[opacity,backdrop-filter]";
+
+/** A download link in a corner of a {@link downloadRevealClassName} element. */
+export const DownloadOverlay: React.FC<
+	AttachmentDownload & { className?: string }
+> = ({ className, ...download }) => (
 	<AttachmentDownloadLink
 		{...download}
-		className="invisible absolute right-1 top-1 flex size-6 items-center justify-center rounded bg-surface-primary/80 text-content-secondary opacity-0 shadow-xs backdrop-blur-xs transition-opacity hover:text-content-primary group-hover/attachment:visible group-hover/attachment:opacity-100 group-focus-within/attachment:visible group-focus-within/attachment:opacity-100 [@media(hover:none)]:visible [@media(hover:none)]:opacity-100 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-content-link"
+		className={cn(
+			downloadOverlayClassName,
+			"[pointer-events:var(--download-pointer-events)] hover:text-content-primary focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-content-link",
+			className,
+		)}
 	>
 		<DownloadIcon aria-hidden="true" className="size-3.5" />
 	</AttachmentDownloadLink>
+);
+
+/**
+ * Looks like a {@link DownloadOverlay}, for an element that is itself the
+ * download link, so it holds no second one.
+ */
+export const DownloadOverlayIcon: React.FC<{ className?: string }> = ({
+	className,
+}) => (
+	<span
+		aria-hidden="true"
+		className={cn(downloadOverlayClassName, "pointer-events-none", className)}
+	>
+		<DownloadIcon className="size-3.5" />
+	</span>
 );
 
 const AttachmentPreviewFrame: React.FC<{
@@ -184,7 +229,12 @@ const AttachmentPreviewFrame: React.FC<{
 	children: React.ReactNode;
 }> = ({ href, displayName, downloadName, mediaType, children }) => {
 	return (
-		<div className="group/attachment relative inline-flex flex-col items-start">
+		<div
+			className={cn(
+				"relative inline-flex flex-col items-start",
+				downloadRevealClassName,
+			)}
+		>
 			{children}
 			<DownloadOverlay
 				href={href}
@@ -266,23 +316,46 @@ const AttachmentFallbackTile: React.FC<{
 	);
 };
 
+type TextAttachmentResult = Awaited<
+	ReturnType<typeof fetchTextAttachmentContent>
+>;
+
+/**
+ * Fetches a text attachment, turning a thrown error into a failure result.
+ * Resolves to undefined when the request was aborted.
+ */
+const fetchTextAttachmentResult = async (
+	fileId: string,
+	signal: AbortSignal,
+): Promise<TextAttachmentResult | undefined> => {
+	try {
+		return await fetchTextAttachmentContent(fileId, signal);
+	} catch (error) {
+		return isAbortError(error) ? undefined : attachmentFailureFromError(error);
+	}
+};
+
 const InlineTextAttachmentButton: React.FC<{
+	block: FileAttachmentBlock;
 	content: string;
 	fileName: string;
-	onPreview: (trigger: HTMLButtonElement) => void | Promise<void>;
+	onPreview: AttachmentPreviewAction;
 	isPlaceholder: boolean;
 	icon?: React.ReactNode;
-}> = ({ content, fileName, onPreview, isPlaceholder, icon }) => {
+}> = ({ block, content, fileName, onPreview, isPlaceholder, icon }) => {
+	const { previewButtonProps } = useAttachmentGalleryItems();
+	const { ref, onClick } = previewButtonProps(block, onPreview);
 	return (
 		<button
 			type="button"
+			ref={ref}
 			aria-label={
 				fileName !== "Pasted text" ? `View ${fileName}` : "View text attachment"
 			}
 			className="inline-flex h-16 max-w-sm items-center gap-2 rounded-md bg-surface-tertiary px-3 py-2 text-left transition-colors hover:bg-surface-quaternary focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-content-link"
 			onClick={(event) => {
 				event.stopPropagation();
-				void onPreview(event.currentTarget);
+				onClick(event);
 			}}
 		>
 			{icon ?? (
@@ -304,6 +377,7 @@ const InlineTextAttachmentButton: React.FC<{
 };
 
 const RemoteTextAttachmentButton: React.FC<{
+	block: FileAttachmentBlock;
 	fileId: string;
 	fileName: string;
 	mediaType: string;
@@ -313,7 +387,15 @@ const RemoteTextAttachmentButton: React.FC<{
 		attachment: PreviewTextAttachment,
 		trigger: HTMLButtonElement,
 	) => void | Promise<void>;
-}> = ({ fileId, fileName, mediaType, frameHref, downloadName, onPreview }) => {
+}> = ({
+	block,
+	fileId,
+	fileName,
+	mediaType,
+	frameHref,
+	downloadName,
+	onPreview,
+}) => {
 	const { hasExpired, markExpired } = useFileProbes();
 	const isKnownExpired = hasExpired(fileId);
 	const [content, setContent] = useState<string | null>(null);
@@ -342,8 +424,42 @@ const RemoteTextAttachmentButton: React.FC<{
 		);
 	}
 
+	const applyResult = (
+		result: TextAttachmentResult,
+		navigation?: AbortSignal,
+	) => {
+		if (result.kind === "loaded") {
+			setContent(result.content);
+			return result.content;
+		}
+		if (result.kind === "expired") {
+			markExpired(fileId);
+			setFailureState(result);
+			if (navigation) toast.error(fileAttachmentFailureLabels.expired);
+		} else if (navigation) {
+			const message = getTextAttachmentErrorMessage(result);
+			if (message) toast.error(message);
+		} else {
+			setFailureState(result);
+		}
+	};
+
+	const loadContent = async (navigation?: AbortSignal) => {
+		if (content !== null) return content;
+		if (isLoading && !navigation) return;
+
+		const controller = request.start(navigation);
+		setIsLoading(true);
+		const result = await fetchTextAttachmentResult(fileId, controller.signal);
+		if (!request.clear(controller)) return;
+		setIsLoading(false);
+		if (!result || controller.signal.aborted) return;
+		return applyResult(result, navigation);
+	};
+
 	const button = (
 		<InlineTextAttachmentButton
+			block={block}
 			content={content ?? fileName}
 			fileName={fileName}
 			icon={
@@ -356,50 +472,13 @@ const RemoteTextAttachmentButton: React.FC<{
 				) : undefined
 			}
 			isPlaceholder={content === null}
-			onPreview={async (trigger) => {
-				if (isLoading) {
-					return;
-				}
-				if (content !== null) {
-					void onPreview({ content, fileName, mediaType }, trigger);
-					return;
-				}
-
-				const controller = request.start();
-				setIsLoading(true);
-
-				let result: Awaited<ReturnType<typeof fetchTextAttachmentContent>>;
-				try {
-					result = await fetchTextAttachmentContent(fileId, controller.signal);
-				} catch (error) {
-					if (!request.clear(controller)) {
-						return;
-					}
-					setIsLoading(false);
-					if (isAbortError(error)) {
-						return;
-					}
-					console.warn("Failed to load text attachment:", error);
-					setFailureState(attachmentFailureFromError(error));
-					return;
-				}
-
-				if (!request.clear(controller)) {
-					return;
-				}
-				setIsLoading(false);
-				if (result.kind !== "loaded") {
-					if (result.kind === "expired") {
-						markExpired(fileId);
-					}
-					setFailureState(result);
-					return;
-				}
-				setContent(result.content);
-				void onPreview(
-					{ content: result.content, fileName, mediaType },
-					trigger,
-				);
+			onPreview={{
+				prepare: async (navigation) => {
+					const text = await loadContent(navigation);
+					if (text === undefined) return;
+					return (trigger) =>
+						onPreview({ content: text, fileName, mediaType }, trigger);
+				},
 			}}
 		/>
 	);
@@ -434,11 +513,13 @@ const RemoteTextAttachmentButton: React.FC<{
 };
 
 const RemoteImageBlock: React.FC<{
+	block: FileAttachmentBlock;
 	fileId?: string;
 	href: string;
 	displayName: string;
 	onImageClick: (src: string, trigger: HTMLButtonElement) => void;
-}> = ({ fileId, href, displayName, onImageClick }) => {
+}> = ({ block, fileId, href, displayName, onImageClick }) => {
+	const { previewButtonProps } = useAttachmentGalleryItems();
 	const {
 		hasExpired,
 		markExpired,
@@ -473,14 +554,18 @@ const RemoteImageBlock: React.FC<{
 		);
 	}
 
+	const { ref, onClick } = previewButtonProps(block, (trigger) =>
+		onImageClick(href, trigger),
+	);
 	return (
 		<button
 			type="button"
+			ref={ref}
 			aria-label={`View ${displayName}`}
 			className="inline-block rounded-md bg-transparent p-0"
 			onClick={(event) => {
 				event.stopPropagation();
-				onImageClick(href, event.currentTarget);
+				onClick(event);
 			}}
 		>
 			<ImageThumbnail
@@ -638,6 +723,7 @@ export const AttachmentBlock: React.FC<{
 		if (block.file_id) {
 			return (
 				<RemoteTextAttachmentButton
+					block={block}
 					fileId={block.file_id}
 					fileName={displayName}
 					mediaType={block.media_type}
@@ -647,12 +733,13 @@ export const AttachmentBlock: React.FC<{
 				/>
 			);
 		}
-		if (block.data == null) {
+		if (block.data === undefined) {
 			return null;
 		}
 		const content = decodeInlineTextAttachment(block.data);
 		const button = (
 			<InlineTextAttachmentButton
+				block={block}
 				content={revealedInlineText ? content : "Pasted text"}
 				fileName={displayName}
 				isPlaceholder={!revealedInlineText}
@@ -685,6 +772,7 @@ export const AttachmentBlock: React.FC<{
 		}
 		const image = (
 			<RemoteImageBlock
+				block={block}
 				fileId={block.file_id ?? undefined}
 				href={href}
 				displayName={displayName}

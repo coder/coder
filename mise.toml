@@ -9,7 +9,7 @@ lockfile = true
 [tools]
 # Languages and runtimes.
 bun = "1.2.15"
-go = "1.26.10"
+go = "1.26.12"
 node = "22.23.4"
 pnpm = "12.16.1"
 
@@ -20,7 +20,6 @@ protoc = "23.4"
 protoc-gen-go = "1.30.0"
 
 # Go development tools.
-"go:github.com/coder/paralleltestctx/cmd/paralleltestctx" = "95009df793fb85bcbe71628e6dded30e5cfdb3c3"
 "go:github.com/coder/whichtests" = "377b8dbf1cccae3b04b48bc8cfc2410813491414"
 # Keep golangci-lint on the Go backend until we upgrade to a more recent
 # version. The upstream precompiled binaries may be built with older Go versions
@@ -29,7 +28,7 @@ protoc-gen-go = "1.30.0"
 # version should let us use the native mise backend and GitHub release binaries.
 "go:github.com/golangci/golangci-lint/v2/cmd/golangci-lint" = "v2.0.2"
 "go:github.com/golang-migrate/migrate/v4/cmd/migrate" = "v4.19.0"
-"go:github.com/goreleaser/nfpm/v2/cmd/nfpm" = "v2.35.1"
+"go:github.com/goreleaser/nfpm/v2/cmd/nfpm" = "v2.49.0"
 "go:github.com/slsyy/mtimehash/cmd/mtimehash" = "v1.0.0"
 "go:github.com/tc-hib/go-winres" = "v0.3.3"
 "go:github.com/mikefarah/yq/v4" = "v4.44.3"
@@ -50,17 +49,17 @@ protoc-gen-go = "1.30.0"
 # the full backend key here and at call sites. Consequence: `mise exec
 # actionlint` resolves to the aqua release, so always use the full key.
 "go:github.com/rhysd/actionlint/cmd/actionlint" = "011a6d15e749bb3f2d771eed9c7aa0e7e3e10ee7"
-"aqua:ahmetb/kubectx/kubens" = "0.9.4"
-cosign = "2.4.3"
+"aqua:ahmetb/kubectx/kubens" = "0.11.0"
+cosign = "2.6.6"
 # The dogfood workflow uses crane to load the `mise oci build` output
 # into Docker through a local registry. Sourced here so it travels with
 # the rest of the mise toolset (one source of truth, deterministic
 # version, no apt drift across CI).
 crane = "0.21.6"
 helm = "3.21.0"
-kubectx = "0.9.4"
-syft = "1.26.1"
-terraform = "1.17.2"
+kubectx = "0.11.0"
+syft = "1.57.2"
+terraform = "1.17.3"
 zizmor = "1.11.0"
 
 # Developer-environment niceties for the dogfood image. Non-dogfood
@@ -76,7 +75,7 @@ zizmor = "1.11.0"
 "aqua:errata-ai/vale" = "3.7.1"
 "aqua:jj-vcs/jj" = "0.41.0"
 "aqua:watchexec/watchexec" = "2.5.1"
-doctl = "1.158.0"
+doctl = "1.186.0"
 lazygit = "0.61.1"
 
 # Pre-installs the binary so the upstream devcontainers-cli coder
@@ -99,7 +98,7 @@ vercel = { version = "54.14.0", os = ["linux", "macos"] }
 # through every mise shim at runtime and break cross-compilation of
 # coderd (scripts/build_go.sh expects cgo=0 for slim builds).
 [tools."go:github.com/coder/sqlc/cmd/sqlc"]
-version = "337309bfb9524f38466a5090e310040fc7af0203"
+version = "fb627c9c93f089ff1888f6799ca348986b2818e0"
 install_env = { CGO_ENABLED = "1" }
 
 # Consumed by `mise oci build` to produce the dogfood image on top of

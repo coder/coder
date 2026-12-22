@@ -1,6 +1,6 @@
 import { screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { render } from "#/testHelpers/renderHelpers";
 import { Response } from "./Response";
 
@@ -74,5 +74,35 @@ describe("Response", () => {
 
 		await screen.findByText(/\uFFFD0\uFFFD \uFFFD0\uFFFD/);
 		expect(screen.getAllByRole("button", { name: "chip" })).toHaveLength(1);
+	});
+
+	it("withholds external markdown images until the viewer clicks the consent placeholder", async () => {
+		const user = userEvent.setup();
+		// jsdom does not fetch images. Observe the browser load trigger even
+		// if an image is removed again before the user can interact.
+		const setSource = vi.spyOn(HTMLImageElement.prototype, "src", "set");
+		onTestFinished(() => setSource.mockRestore());
+		const diagram = "https://diagrams.invalid/image.png";
+		const chart = "https://charts.invalid/image.png";
+		render(
+			<Response>{`![diagram](${diagram})\n\n![chart](${chart})`}</Response>,
+		);
+
+		const loadDiagram = await screen.findByRole("button", {
+			name: "Load external image from diagrams.invalid",
+		});
+		expect(setSource).not.toHaveBeenCalledWith(diagram);
+		await user.click(loadDiagram);
+		expect(setSource).toHaveBeenCalledWith(diagram);
+		expect(setSource).not.toHaveBeenCalledWith(chart);
+
+		await user.tab();
+		expect(
+			screen.getByRole("button", {
+				name: "Load external image from charts.invalid",
+			}),
+		).toHaveFocus();
+		await user.keyboard("{Enter}");
+		expect(setSource).toHaveBeenCalledWith(chart);
 	});
 });

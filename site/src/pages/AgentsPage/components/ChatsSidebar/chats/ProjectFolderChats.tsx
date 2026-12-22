@@ -8,6 +8,7 @@ import type { Chat } from "#/api/typesGenerated";
 import { ErrorAlert } from "#/components/Alert/ErrorAlert";
 import { Button } from "#/components/Button/Button";
 import { Skeleton } from "#/components/Skeleton/Skeleton";
+import { onRemovalWhileFocused } from "../../../utils/focus";
 import { ChatTreeContext, useChatTree } from "../tree/ChatTreeContext";
 import { buildChatTree, collectVisibleChatIDs } from "../tree/chatTree";
 import { DraggableChatTreeNode } from "../tree/DraggableChatTreeNode";
@@ -62,19 +63,6 @@ export const ProjectFolderChats: React.FC<ProjectFolderChatsProps> = ({
 	// their subagents from.
 	const chatTree = buildChatTree(chats);
 	const isEmpty = chats.length === 0 && pinnedCount === 0;
-	// React runs ref cleanups before it removes the node, so focus has not
-	// fallen to the page body yet. A re-render runs the cleanup too, but
-	// leaves the node connected.
-	const retryButtonRef = (node: HTMLButtonElement) => () => {
-		if (!node.contains(document.activeElement)) {
-			return;
-		}
-		queueMicrotask(() => {
-			if (!node.isConnected && document.activeElement === document.body) {
-				onRetryFocusLost();
-			}
-		});
-	};
 
 	return (
 		<ChatTreeContext
@@ -114,7 +102,7 @@ export const ProjectFolderChats: React.FC<ProjectFolderChatsProps> = ({
 					className="my-1"
 					actions={
 						<Button
-							ref={retryButtonRef}
+							ref={onRemovalWhileFocused(onRetryFocusLost)}
 							size="sm"
 							variant="outline"
 							aria-label={`Retry loading chats in ${projectLabel}`}

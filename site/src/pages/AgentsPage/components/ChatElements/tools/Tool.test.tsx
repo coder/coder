@@ -1,10 +1,13 @@
+import { composeStories } from "@storybook/react-vite";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClientProvider } from "react-query";
+import { createMemoryRouter, RouterProvider } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import * as apiModule from "#/api/api";
 import { API } from "#/api/api";
 import { workspaceByIdKey } from "#/api/queries/workspaces";
+import { MockOpenPreviewResult } from "#/testHelpers/chatEntities";
 import { MockWorkspace, MockWorkspaceAgent } from "#/testHelpers/entities";
 import {
 	createTestQueryClient,
@@ -14,6 +17,7 @@ import { createMockWebSocket } from "#/testHelpers/websockets";
 import { OneWayWebSocket } from "#/utils/OneWayWebSocket";
 import { ChatWorkspaceContext } from "../../../context/ChatWorkspaceContext";
 import { Tool } from "./Tool";
+import * as stories from "./Tool.stories";
 
 afterEach(() => {
 	vi.restoreAllMocks();
@@ -66,6 +70,99 @@ describe("Tool web search rows", () => {
 		expect(
 			screen.getAllByRole("link").map((link) => link.getAttribute("href")),
 		).toEqual(["https://coder.com/docs/ai", "http://coder.com/"]);
+	});
+});
+
+describe("Tool subagent links", () => {
+	const {
+		ExploreSubagentRunning,
+		SpawnComputerUseAgentCompleted,
+		SubagentAwaitPreferredTitle,
+	} = composeStories(stories);
+
+	it.each([
+		{
+			variant: "a running explore agent",
+			Story: ExploreSubagentRunning,
+			path: "/agents/explore-chat-id",
+		},
+		{
+			variant: "a completed computer-use agent",
+			Story: SpawnComputerUseAgentCompleted,
+			path: "/agents/desktop-child-1",
+		},
+		{
+			variant: "a wait result with a child title",
+			Story: SubagentAwaitPreferredTitle,
+			path: "/agents/child-chat-id",
+		},
+	])("opens the child chat for $variant", async ({ Story, path }) => {
+		const router = createMemoryRouter([{ path: "*", element: <Story /> }]);
+		renderComponent(
+			<QueryClientProvider client={createTestQueryClient()}>
+				<RouterProvider router={router} />
+			</QueryClientProvider>,
+		);
+
+		await userEvent.click(screen.getByRole("link", { name: "View agent" }));
+
+		expect(router.state.location.pathname).toBe(path);
+	});
+});
+
+describe("Tool open_preview rows", () => {
+	it("opens previews only for the chat's agent", async () => {
+		const openPreview = vi.fn();
+		const mockMcpPreview = {
+			...MockOpenPreviewResult,
+			preview_slug: "preview--8081",
+		};
+		const row = (props: Partial<React.ComponentProps<typeof Tool>>) => (
+			<Tool
+				name="open_preview"
+				status="completed"
+				result={MockOpenPreviewResult}
+				organizationId="organization-id"
+				mcpServers={[]}
+				isError={false}
+				subagentTitles={new Map()}
+				subagentVariants={new Map()}
+				shellToolDisplayMode="auto"
+				codeDiffDisplayMode="auto"
+				{...props}
+			/>
+		);
+		renderComponent(
+			<QueryClientProvider client={createTestQueryClient()}>
+				<ChatWorkspaceContext
+					value={{
+						workspaceId: MockWorkspace.id,
+						agentName: MockWorkspaceAgent.name,
+						previewAccess: { open: openPreview },
+					}}
+				>
+					{row({})}
+					{row({ mcpServerConfigId: "mcp-server", result: mockMcpPreview })}
+					{row({
+						result: { ...MockOpenPreviewResult, agent_name: "other-agent" },
+					})}
+				</ChatWorkspaceContext>
+			</QueryClientProvider>,
+		);
+
+		for (const button of screen.getAllByRole("button", {
+			name: "Open preview",
+		})) {
+			await userEvent.click(button);
+		}
+
+		expect(openPreview).toHaveBeenCalledTimes(1);
+		expect(openPreview).toHaveBeenCalledWith(
+			expect.objectContaining({
+				agentName: MockWorkspaceAgent.name,
+				slug: MockOpenPreviewResult.preview_slug,
+			}),
+		);
 	});
 });
 

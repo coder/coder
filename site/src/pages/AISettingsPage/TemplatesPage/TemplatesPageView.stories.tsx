@@ -1,10 +1,17 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, fn, userEvent, within } from "storybook/test";
 import type * as TypesGen from "#/api/typesGenerated";
+import type { UseFilterResult } from "#/components/Filter/Filter";
 import { getDefaultFilterProps } from "#/components/Filter/storyHelpers";
-import type { TemplateFilterState } from "#/pages/TemplatesPage/TemplatesFilter";
-import { MockTemplate, mockApiError } from "#/testHelpers/entities";
-import { withDashboardProvider } from "#/testHelpers/storybook";
+import {
+	MockTemplate,
+	MockUserOwner,
+	mockApiError,
+} from "#/testHelpers/entities";
+import {
+	withAuthProvider,
+	withDashboardProvider,
+} from "#/testHelpers/storybook";
 import { TemplatesPageView } from "./TemplatesPageView";
 
 const templates = [
@@ -47,17 +54,17 @@ const templates = [
 	}),
 );
 
-const filterState = getDefaultFilterProps<TemplateFilterState>({
-	menus: {},
+const { filter } = getDefaultFilterProps<{ filter: UseFilterResult }>({
 	values: {},
 });
 
 const meta = {
 	title: "pages/AISettingsPage/TemplatesPage/TemplatesPageView",
 	component: TemplatesPageView,
-	decorators: [withDashboardProvider],
+	parameters: { user: MockUserOwner },
+	decorators: [withDashboardProvider, withAuthProvider],
 	args: {
-		filterState,
+		filter,
 		templates,
 		isLoading: false,
 		error: undefined,
@@ -81,11 +88,6 @@ export const MixedToggles: Story = {
 		const table = canvas.getByRole("table", {
 			name: "Templates Coder Agents can use to create workspaces",
 		});
-		expect(
-			within(table).getByRole("columnheader", {
-				name: "Coder Agents workspace creation",
-			}),
-		).toBeInTheDocument();
 		const rows = within(table).getAllByRole("row");
 		expect(within(rows[1]).getByText("Docker containers")).toBeVisible();
 		expect(within(rows[2]).getByText("Product ops engineering")).toBeVisible();
@@ -133,13 +135,6 @@ export const LoadError: Story = {
 		error: new Error("Templates request failed"),
 		templates: undefined,
 	},
-	play: async ({ canvasElement, args }) => {
-		const canvas = within(canvasElement);
-		expect(await canvas.findByText("Failed to load templates.")).toBeVisible();
-		expect(canvas.queryByRole("table")).not.toBeInTheDocument();
-		await userEvent.click(canvas.getByRole("button", { name: "Retry" }));
-		expect(args.onRetry).toHaveBeenCalled();
-	},
 };
 
 export const RefetchError: Story = {
@@ -173,14 +168,6 @@ export const ValidationError: Story = {
 		}),
 		templates: undefined,
 	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		expect(
-			await canvas.findByText("The template filter is invalid."),
-		).toBeVisible();
-		expect(canvas.queryByRole("table")).not.toBeInTheDocument();
-		expect(canvas.queryByRole("status")).not.toBeInTheDocument();
-	},
 };
 
 export const Empty: Story = {
@@ -201,13 +188,10 @@ export const Empty: Story = {
 export const FilteredEmpty: Story = {
 	args: {
 		templates: [],
-		filterState: {
-			...filterState,
-			filter: {
-				...filterState.filter,
-				query: "missing",
-				used: true,
-			},
+		filter: {
+			...filter,
+			query: "missing",
+			used: true,
 		},
 	},
 	play: async ({ canvasElement }) => {

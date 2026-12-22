@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -25,6 +26,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws/protocol/eventstream/eventstreamapi"
 	v4signer "github.com/aws/aws-sdk-go-v2/aws/signer/v4"
 	"github.com/google/uuid"
+	"github.com/klauspost/compress/zstd"
 	"github.com/openai/openai-go/v3"
 	oaissestream "github.com/openai/openai-go/v3/packages/ssestream"
 	"github.com/stretchr/testify/assert"
@@ -45,6 +47,8 @@ import (
 	"github.com/coder/coder/v2/aibridge/mcp"
 	"github.com/coder/coder/v2/aibridge/provider"
 	"github.com/coder/coder/v2/aibridge/recorder"
+	"github.com/coder/coder/v2/aibridge/sse"
+	codertestutil "github.com/coder/coder/v2/testutil"
 )
 
 func TestMain(m *testing.M) {
@@ -60,6 +64,7 @@ func TestAnthropicMessages(t *testing.T) {
 		cases := []struct {
 			name                          string
 			streaming                     bool
+			proxy                         bool
 			expectedInputTokens           int
 			expectedOutputTokens          int
 			expectedCacheReadInputTokens  int
@@ -84,6 +89,25 @@ func TestAnthropicMessages(t *testing.T) {
 				expectedCacheWriteInputTokens: 0,
 				expectedToolCallID:            "toolu_01AusGgY5aKFhzWrFBv9JfHq",
 			},
+			{
+				name:                          "non-streaming/proxy",
+				proxy:                         true,
+				expectedInputTokens:           5,
+				expectedOutputTokens:          84,
+				expectedCacheReadInputTokens:  23490,
+				expectedCacheWriteInputTokens: 0,
+				expectedToolCallID:            "toolu_01AusGgY5aKFhzWrFBv9JfHq",
+			},
+			{
+				name:                          "streaming/proxy",
+				streaming:                     true,
+				proxy:                         true,
+				expectedInputTokens:           2,
+				expectedOutputTokens:          61,
+				expectedCacheReadInputTokens:  13993,
+				expectedCacheWriteInputTokens: 22,
+				expectedToolCallID:            "toolu_01RX68weRSquLx6HUTj65iBo",
+			},
 		}
 
 		for _, tc := range cases {
@@ -96,7 +120,7 @@ func TestAnthropicMessages(t *testing.T) {
 				fix := fixtures.Parse(t, fixtures.AntSingleBuiltinTool)
 				upstream := testutil.NewMockUpstream(ctx, t, testutil.NewFixtureResponse(fix))
 
-				bridgeServer := newBridgeTestServer(ctx, t, upstream.URL)
+				bridgeServer := newBridgeTestServer(ctx, t, upstream.URL, withProxyMode(tc.proxy))
 
 				// Make API call to aibridge for Anthropic /v1/messages
 				reqBody, err := sjson.SetBytes(fix.Request(), "stream", tc.streaming)
@@ -108,17 +132,21 @@ func TestAnthropicMessages(t *testing.T) {
 
 				// Response-specific checks.
 				if tc.streaming {
-					sp := aibridge.NewSSEParser()
+					sp := sse.NewParser()
 					require.NoError(t, sp.Parse(resp.Body))
 
 					// Ensure the message starts and completes, at a minimum.
 					assert.Contains(t, sp.AllEvents(), "message_start")
 					assert.Contains(t, sp.AllEvents(), "message_stop")
+				} else {
+					_, err = io.ReadAll(resp.Body)
+					require.NoError(t, err)
 				}
+				bridgeServer.awaitRecordings(t)
 
 				expectedTokenRecordings := 1
-				if tc.streaming {
-					// One for message_start, one for message_delta.
+				if tc.streaming && !tc.proxy {
+					// Interception mode writes message_start and message_delta separately.
 					expectedTokenRecordings = 2
 				}
 				tokenUsages := bridgeServer.Recorder.RecordedTokenUsages()
@@ -151,6 +179,9 @@ func TestAnthropicMessages(t *testing.T) {
 					"PRM attribution should not be present on non-Bedrock requests")
 
 				bridgeServer.Recorder.VerifyAllInterceptionsEnded(t)
+				if tc.proxy {
+					requireInterceptionSucceeded(t, bridgeServer)
+				}
 			})
 		}
 	})
@@ -163,6 +194,7 @@ func TestAnthropicMessages(t *testing.T) {
 		cases := []struct {
 			name           string
 			fixture        []byte
+			proxy          bool
 			expectedEvents []string
 		}{
 			{
@@ -173,6 +205,18 @@ func TestAnthropicMessages(t *testing.T) {
 			{
 				name:           "without content_block_stop",
 				fixture:        fixtures.AntMaxTokensTruncatedToolNoBlockStop,
+				expectedEvents: []string{"message_start", "content_block_start", "content_block_delta", "message_delta", "message_stop"},
+			},
+			{
+				name:           "with content_block_stop/proxy",
+				fixture:        fixtures.AntMaxTokensTruncatedTool,
+				proxy:          true,
+				expectedEvents: []string{"message_start", "content_block_start", "content_block_delta", "content_block_stop", "message_delta", "message_stop"},
+			},
+			{
+				name:           "without content_block_stop/proxy",
+				fixture:        fixtures.AntMaxTokensTruncatedToolNoBlockStop,
+				proxy:          true,
 				expectedEvents: []string{"message_start", "content_block_start", "content_block_delta", "message_delta", "message_stop"},
 			},
 		}
@@ -186,7 +230,7 @@ func TestAnthropicMessages(t *testing.T) {
 
 				fix := fixtures.Parse(t, tc.fixture)
 				upstream := testutil.NewMockUpstream(ctx, t, testutil.NewFixtureResponse(fix))
-				bridgeServer := newBridgeTestServer(ctx, t, upstream.URL)
+				bridgeServer := newBridgeTestServer(ctx, t, upstream.URL, withProxyMode(tc.proxy))
 
 				reqBody, err := sjson.SetBytes(fix.Request(), "stream", true)
 				require.NoError(t, err)
@@ -196,6 +240,7 @@ func TestAnthropicMessages(t *testing.T) {
 				require.Equal(t, http.StatusOK, resp.StatusCode)
 
 				require.Equal(t, tc.expectedEvents, sseEventTypes(readSSEEvents(t, resp)))
+				bridgeServer.awaitRecordings(t)
 
 				toolUsages := bridgeServer.Recorder.RecordedToolUsages()
 				require.Len(t, toolUsages, 1)
@@ -386,6 +431,7 @@ func TestAnthropicMessagesModelThoughts(t *testing.T) {
 	cases := []struct {
 		name             string
 		streaming        bool
+		proxy            bool
 		fixture          []byte
 		expectedThoughts []recorder.ModelThoughtRecord // nil means no model thoughts expected
 	}{
@@ -449,6 +495,70 @@ func TestAnthropicMessagesModelThoughts(t *testing.T) {
 			fixture:          fixtures.AntSingleInjectedTool,
 			expectedThoughts: nil,
 		},
+		{
+			name:             "single thinking block/blocking/proxy",
+			proxy:            true,
+			fixture:          fixtures.AntSingleBuiltinTool,
+			expectedThoughts: []recorder.ModelThoughtRecord{newModelThought("The user wants me to read", recorder.ThoughtSourceThinking)},
+		},
+		{
+			name:    "multiple thinking blocks/blocking/proxy",
+			proxy:   true,
+			fixture: fixtures.AntMultiThinkingBuiltinTool,
+			expectedThoughts: []recorder.ModelThoughtRecord{
+				newModelThought("The user wants me to read", recorder.ThoughtSourceThinking),
+				newModelThought("I should use the Read tool", recorder.ThoughtSourceThinking),
+			},
+		},
+		{
+			name:             "parallel tool calls/blocking/proxy",
+			proxy:            true,
+			fixture:          fixtures.AntSingleBuiltinToolParallel,
+			expectedThoughts: []recorder.ModelThoughtRecord{newModelThought("The user wants me to read two files", recorder.ThoughtSourceThinking)},
+		},
+		{
+			name:             "thoughts without tool calls/blocking/proxy",
+			proxy:            true,
+			fixture:          fixtures.AntSimple,
+			expectedThoughts: []recorder.ModelThoughtRecord{newModelThought("This is a classic philosophical question about medieval scholasticism", recorder.ThoughtSourceThinking)},
+		},
+		{
+			name:             "no thoughts captured/proxy",
+			proxy:            true,
+			fixture:          fixtures.AntSingleInjectedTool,
+			expectedThoughts: nil,
+		},
+		{
+			name:             "single thinking block/streaming/proxy",
+			streaming:        true,
+			proxy:            true,
+			fixture:          fixtures.AntSingleBuiltinTool,
+			expectedThoughts: []recorder.ModelThoughtRecord{newModelThought("The user wants me to read", recorder.ThoughtSourceThinking)},
+		},
+		{
+			name:      "multiple thinking blocks/streaming/proxy",
+			streaming: true,
+			proxy:     true,
+			fixture:   fixtures.AntMultiThinkingBuiltinTool,
+			expectedThoughts: []recorder.ModelThoughtRecord{
+				newModelThought("The user wants me to read", recorder.ThoughtSourceThinking),
+				newModelThought("I should use the Read tool", recorder.ThoughtSourceThinking),
+			},
+		},
+		{
+			name:             "parallel tool calls/streaming/proxy",
+			streaming:        true,
+			proxy:            true,
+			fixture:          fixtures.AntSingleBuiltinToolParallel,
+			expectedThoughts: []recorder.ModelThoughtRecord{newModelThought("The user wants me to read two files", recorder.ThoughtSourceThinking)},
+		},
+		{
+			name:             "thoughts without tool calls/streaming/proxy",
+			streaming:        true,
+			proxy:            true,
+			fixture:          fixtures.AntSimple,
+			expectedThoughts: []recorder.ModelThoughtRecord{newModelThought("This is a classic philosophical question about medieval scholasticism", recorder.ThoughtSourceThinking)},
+		},
 	}
 
 	for _, tc := range cases {
@@ -461,7 +571,7 @@ func TestAnthropicMessagesModelThoughts(t *testing.T) {
 			fix := fixtures.Parse(t, tc.fixture)
 			upstream := testutil.NewMockUpstream(ctx, t, testutil.NewFixtureResponse(fix))
 
-			bridgeServer := newBridgeTestServer(ctx, t, upstream.URL)
+			bridgeServer := newBridgeTestServer(ctx, t, upstream.URL, withProxyMode(tc.proxy))
 
 			reqBody, err := sjson.SetBytes(fix.Request(), "stream", tc.streaming)
 			require.NoError(t, err)
@@ -471,11 +581,15 @@ func TestAnthropicMessagesModelThoughts(t *testing.T) {
 			require.Equal(t, http.StatusOK, resp.StatusCode)
 
 			if tc.streaming {
-				sp := aibridge.NewSSEParser()
+				sp := sse.NewParser()
 				require.NoError(t, sp.Parse(resp.Body))
 				assert.Contains(t, sp.AllEvents(), "message_start")
 				assert.Contains(t, sp.AllEvents(), "message_stop")
+			} else {
+				_, err = io.ReadAll(resp.Body)
+				require.NoError(t, err)
 			}
+			bridgeServer.awaitRecordings(t)
 
 			bridgeServer.Recorder.VerifyModelThoughtsRecorded(t, tc.expectedThoughts)
 			bridgeServer.Recorder.VerifyAllInterceptionsEnded(t)
@@ -816,7 +930,7 @@ func TestAWSBedrockIntegration(t *testing.T) {
 		require.Equal(t, http.StatusOK, resp.StatusCode)
 
 		// The re-emitted client SSE proves the binary frames were decoded.
-		sp := aibridge.NewSSEParser()
+		sp := sse.NewParser()
 		require.NoError(t, sp.Parse(resp.Body))
 		assert.Contains(t, sp.AllEvents(), "message_start")
 		assert.Contains(t, sp.AllEvents(), "message_stop")
@@ -1278,8 +1392,10 @@ func TestOpenAIChatCompletions(t *testing.T) {
 		cases := []struct {
 			name                                      string
 			streaming                                 bool
+			proxy                                     bool
 			expectedInputTokens, expectedOutputTokens int
 			expectedToolCallID                        string
+			expectedToolArgs                          string
 		}{
 			{
 				name:                 "streaming",
@@ -1287,6 +1403,7 @@ func TestOpenAIChatCompletions(t *testing.T) {
 				expectedInputTokens:  60,
 				expectedOutputTokens: 15,
 				expectedToolCallID:   "call_HjeqP7YeRkoNj0de9e3U4X4B",
+				expectedToolArgs:     `{"path":"README.md"}`,
 			},
 			{
 				name:                 "non-streaming",
@@ -1294,6 +1411,24 @@ func TestOpenAIChatCompletions(t *testing.T) {
 				expectedInputTokens:  60,
 				expectedOutputTokens: 15,
 				expectedToolCallID:   "call_KjzAbhiZC6nk81tQzL7pwlpc",
+				expectedToolArgs:     `{"path":"README.md"}`,
+			},
+			{
+				name:                 "streaming/proxy",
+				streaming:            true,
+				proxy:                true,
+				expectedInputTokens:  60,
+				expectedOutputTokens: 15,
+				expectedToolCallID:   "call_HjeqP7YeRkoNj0de9e3U4X4B",
+				expectedToolArgs:     `{"path":"README.md"}`,
+			},
+			{
+				name:                 "non-streaming/proxy",
+				proxy:                true,
+				expectedInputTokens:  60,
+				expectedOutputTokens: 15,
+				expectedToolCallID:   "call_KjzAbhiZC6nk81tQzL7pwlpc",
+				expectedToolArgs:     `{"path":"README.md"}`,
 			},
 		}
 
@@ -1307,7 +1442,7 @@ func TestOpenAIChatCompletions(t *testing.T) {
 				fix := fixtures.Parse(t, fixtures.OaiChatSingleBuiltinTool)
 				upstream := testutil.NewMockUpstream(ctx, t, testutil.NewFixtureResponse(fix))
 
-				bridgeServer := newBridgeTestServer(ctx, t, upstream.URL)
+				bridgeServer := newBridgeTestServer(ctx, t, upstream.URL, withProxyMode(tc.proxy))
 
 				// Make API call to aibridge for OpenAI /v1/chat/completions
 				reqBody, err := sjson.SetBytes(fix.Request(), "stream", tc.streaming)
@@ -1319,7 +1454,7 @@ func TestOpenAIChatCompletions(t *testing.T) {
 
 				// Response-specific checks.
 				if tc.streaming {
-					sp := aibridge.NewSSEParser()
+					sp := sse.NewParser()
 					require.NoError(t, sp.Parse(resp.Body))
 
 					// OpenAI sends all events under the same type.
@@ -1329,7 +1464,15 @@ func TestOpenAIChatCompletions(t *testing.T) {
 					// OpenAI streaming ends with [DONE]
 					lastEvent := messageEvents[len(messageEvents)-1]
 					assert.Equal(t, "[DONE]", lastEvent.Data)
+				} else {
+					_, err = io.ReadAll(resp.Body)
+					require.NoError(t, err)
 				}
+				bridgeServer.awaitRecordings(t)
+
+				received := upstream.ReceivedRequests()
+				require.Len(t, received, 1)
+				assert.Equal(t, tc.streaming, gjson.GetBytes(received[0].Body, "stream_options.include_usage").Bool())
 
 				tokenUsages := bridgeServer.Recorder.RecordedTokenUsages()
 				require.Len(t, tokenUsages, 1)
@@ -1340,17 +1483,167 @@ func TestOpenAIChatCompletions(t *testing.T) {
 				require.Len(t, toolUsages, 1)
 				assert.Equal(t, "read_file", toolUsages[0].Tool)
 				assert.Equal(t, tc.expectedToolCallID, toolUsages[0].ToolCallID)
-				require.IsType(t, map[string]any{}, toolUsages[0].Args)
-				require.Contains(t, toolUsages[0].Args, "path")
-				assert.Equal(t, "README.md", toolUsages[0].Args.(map[string]any)["path"])
+				input, err := json.Marshal(toolUsages[0].Args)
+				require.NoError(t, err)
+				assert.JSONEq(t, tc.expectedToolArgs, string(input))
 
 				promptUsages := bridgeServer.Recorder.RecordedPromptUsages()
 				require.Len(t, promptUsages, 1)
 				assert.Equal(t, "how large is the README.md file in my current path", promptUsages[0].Prompt)
 
 				bridgeServer.Recorder.VerifyAllInterceptionsEnded(t)
+				if tc.proxy {
+					requireInterceptionSucceeded(t, bridgeServer)
+				}
 			})
 		}
+	})
+
+	t.Run("streaming parallel tool calls without index", func(t *testing.T) {
+		t.Parallel()
+
+		ctx, cancel := context.WithTimeout(t.Context(), testutil.WaitLong)
+		t.Cleanup(cancel)
+
+		fix := fixtures.Parse(t, fixtures.OaiChatStreamingParallelToolCallsNoIndex)
+		upstream := testutil.NewMockUpstream(ctx, t, testutil.NewFixtureResponse(fix))
+
+		bridgeServer := newBridgeTestServer(ctx, t, upstream.URL)
+
+		resp, err := bridgeServer.makeRequest(t, http.MethodPost, pathOpenAIChatCompletions, fix.Request())
+		require.NoError(t, err)
+		defer resp.Body.Close()
+		require.Equal(t, http.StatusOK, resp.StatusCode)
+
+		upstreamSSE := sse.NewParser()
+		require.NoError(t, upstreamSSE.Parse(bytes.NewReader(fix.Streaming())))
+		relayedSSE := sse.NewParser()
+		require.NoError(t, relayedSSE.Parse(resp.Body))
+		bridgeServer.awaitRecordings(t)
+
+		// aibridge rewrites only id and usage; every other field, including the
+		// absent tool_calls[].index, reaches the client unchanged.
+		withoutRewrittenFields := func(data string) string {
+			data, err := sjson.Delete(data, "id")
+			require.NoError(t, err)
+			data, err = sjson.Delete(data, "usage")
+			require.NoError(t, err)
+			return data
+		}
+		upstreamEvents := upstreamSSE.MessageEvents()
+		relayedEvents := relayedSSE.MessageEvents()
+		require.Len(t, relayedEvents, len(upstreamEvents))
+		for i := range upstreamEvents {
+			assert.Equal(t, withoutRewrittenFields(upstreamEvents[i].Data), withoutRewrittenFields(relayedEvents[i].Data))
+		}
+
+		toolUsages := bridgeServer.Recorder.RecordedToolUsages()
+		require.Len(t, toolUsages, 3)
+		slices.SortFunc(toolUsages, func(a, b *recorder.ToolUsageRecord) int {
+			return strings.Compare(a.ToolCallID, b.ToolCallID)
+		})
+		for i, city := range []string{"Paris", "Tokyo", "Lima"} {
+			assert.Equal(t, fmt.Sprintf("call_%d", i+1), toolUsages[i].ToolCallID)
+			assert.Equal(t, "get_weather", toolUsages[i].Tool)
+			assert.Equal(t, map[string]any{"city": city}, toolUsages[i].Args)
+			assert.Equal(t, "gemini-parallel-1", toolUsages[i].MsgID)
+			assert.False(t, toolUsages[i].Injected)
+		}
+
+		bridgeServer.Recorder.VerifyAllInterceptionsEnded(t)
+	})
+
+	t.Run("streaming index-less batch with injected first call", func(t *testing.T) {
+		t.Parallel()
+
+		ctx, cancel := context.WithTimeout(t.Context(), testutil.WaitLong)
+		t.Cleanup(cancel)
+
+		// The first call names an injected tool. acc receives the unmodified
+		// index-less chunks and merges the batch into index 0, so no injected
+		// tool name matches; the batch is withheld, nothing is invoked, and no
+		// client calls are recorded.
+		fix := fixtures.Parse(t, fixtures.OaiChatStreamingParallelToolCallsNoIndex)
+		clientCall := []byte(`"name":"get_weather"},"id":"call_1"`)
+		injectedCall := []byte(`"name":"bmcp_coder_` + mockToolName + `"},"id":"call_1"`)
+		require.Equal(t, 1, bytes.Count(fix.Streaming(), clientCall))
+		streaming := bytes.Replace(fix.Streaming(), clientCall, injectedCall, 1)
+
+		upstream := testutil.NewMockUpstream(ctx, t, testutil.UpstreamResponse{Streaming: streaming})
+		mockMCP := setupMCPForTest(t, defaultTracer)
+		bridgeServer := newBridgeTestServer(ctx, t, upstream.URL, withMCP(mockMCP))
+
+		resp, err := bridgeServer.makeRequest(t, http.MethodPost, pathOpenAIChatCompletions, fix.Request())
+		require.NoError(t, err)
+		defer resp.Body.Close()
+		require.Equal(t, http.StatusOK, resp.StatusCode)
+
+		sp := sse.NewParser()
+		require.NoError(t, sp.Parse(resp.Body))
+		bridgeServer.awaitRecordings(t)
+
+		var relayed []string
+		for _, event := range sp.MessageEvents() {
+			relayed = append(relayed, event.Data)
+		}
+		assert.Equal(t, []string{"[DONE]"}, relayed)
+		assert.Empty(t, mockMCP.getCallsByTool(mockToolName))
+		assert.Len(t, upstream.ReceivedRequests(), 1)
+		assert.Empty(t, bridgeServer.Recorder.RecordedToolUsages())
+
+		bridgeServer.Recorder.VerifyAllInterceptionsEnded(t)
+	})
+
+	t.Run("streaming indexed batch with injected first call", func(t *testing.T) {
+		t.Parallel()
+
+		ctx, cancel := context.WithTimeout(t.Context(), testutil.WaitLong)
+		t.Cleanup(cancel)
+
+		// Indexed batch whose first call is injected and second is a client
+		// call: the injected call runs and is recorded, while the client call
+		// is withheld from the client and not recorded.
+		injectedName := "bmcp_coder_" + mockToolName
+		toolCallTurn := strings.Join([]string{
+			`data: {"id":"chatcmpl-mixed","object":"chat.completion.chunk","model":"gpt-4.1","choices":[{"index":0,"delta":{"role":"assistant","tool_calls":[{"index":0,"id":"call_1","type":"function","function":{"name":"` + injectedName + `","arguments":"{}"}}]}}]}`,
+			`data: {"id":"chatcmpl-mixed","object":"chat.completion.chunk","model":"gpt-4.1","choices":[{"index":0,"delta":{"tool_calls":[{"index":1,"id":"call_2","type":"function","function":{"name":"get_weather","arguments":"{\"city\":\"Paris\"}"}}]}}]}`,
+			`data: {"id":"chatcmpl-mixed","object":"chat.completion.chunk","model":"gpt-4.1","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}`,
+			`data: [DONE]`,
+		}, "\n\n") + "\n\n"
+		answerTurn := strings.Join([]string{
+			`data: {"id":"chatcmpl-answer","object":"chat.completion.chunk","model":"gpt-4.1","choices":[{"index":0,"delta":{"role":"assistant","content":"done"}}]}`,
+			`data: {"id":"chatcmpl-answer","object":"chat.completion.chunk","model":"gpt-4.1","choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}`,
+			`data: [DONE]`,
+		}, "\n\n") + "\n\n"
+
+		fix := fixtures.Parse(t, fixtures.OaiChatStreamingParallelToolCallsNoIndex)
+		upstream := testutil.NewMockUpstream(ctx, t,
+			testutil.UpstreamResponse{Streaming: []byte(toolCallTurn)},
+			testutil.UpstreamResponse{Streaming: []byte(answerTurn)},
+		)
+		mockMCP := setupMCPForTest(t, defaultTracer)
+		bridgeServer := newBridgeTestServer(ctx, t, upstream.URL, withMCP(mockMCP))
+
+		resp, err := bridgeServer.makeRequest(t, http.MethodPost, pathOpenAIChatCompletions, fix.Request())
+		require.NoError(t, err)
+		defer resp.Body.Close()
+		require.Equal(t, http.StatusOK, resp.StatusCode)
+
+		body, err := io.ReadAll(resp.Body)
+		require.NoError(t, err)
+		bridgeServer.awaitRecordings(t)
+
+		assert.NotContains(t, string(body), "call_2")
+		assert.Contains(t, string(body), `"content":"done"`)
+		assert.Len(t, mockMCP.getCallsByTool(mockToolName), 1)
+
+		toolUsages := bridgeServer.Recorder.RecordedToolUsages()
+		require.Len(t, toolUsages, 1)
+		assert.Equal(t, "call_1", toolUsages[0].ToolCallID)
+		assert.Equal(t, mockToolName, toolUsages[0].Tool)
+		assert.True(t, toolUsages[0].Injected)
+
+		bridgeServer.Recorder.VerifyAllInterceptionsEnded(t)
 	})
 
 	t.Run("streaming cumulative usage with injected tool", func(t *testing.T) {
@@ -1366,7 +1659,7 @@ func TestOpenAIChatCompletions(t *testing.T) {
 		)
 		defer resp.Body.Close()
 
-		sp := aibridge.NewSSEParser()
+		sp := sse.NewParser()
 		require.NoError(t, sp.Parse(resp.Body))
 
 		var finalUsage gjson.Result
@@ -1587,6 +1880,7 @@ func TestSimple(t *testing.T) {
 		expectedMsgID     string
 		userAgent         string
 		expectedClient    aibclient.Type
+		proxy             bool
 	}{
 		{
 			name:              config.ProviderAnthropic,
@@ -1654,6 +1948,63 @@ func TestSimple(t *testing.T) {
 			userAgent:         "Zed/0.219.4+stable.119.abc123 (macos; aarch64)",
 			expectedClient:    aibclient.Zed,
 		},
+		{
+			name:              config.ProviderAnthropic + "/proxy",
+			proxy:             true,
+			fixture:           fixtures.AntSimple,
+			expectedPath:      "/v1/messages",
+			getResponseIDFunc: getAnthropicResponseID,
+			path:              pathAnthropicMessages,
+			expectedMsgID:     "msg_01Pvyf26bY17RcjmWfJsXGBn",
+			userAgent:         "claude-cli/2.0.67 (external, cli)",
+			expectedClient:    aibclient.ClaudeCode,
+		},
+		{
+			name:              config.ProviderAnthropic + "_haiku_prompt_capture/proxy",
+			proxy:             true,
+			fixture:           fixtures.AntHaikuSimple,
+			expectedPath:      "/v1/messages",
+			getResponseIDFunc: getAnthropicResponseID,
+			path:              pathAnthropicMessages,
+			expectedMsgID:     "msg_01Pvyf26bY17RcjmWfJsXGBn",
+			userAgent:         "claude-cli/2.0.67 (external, cli)",
+			expectedClient:    aibclient.ClaudeCode,
+		},
+		{
+			name:              config.ProviderAnthropic + "_baseURL_path/proxy",
+			proxy:             true,
+			fixture:           fixtures.AntSimple,
+			basePath:          "/api",
+			expectedPath:      "/api/v1/messages",
+			getResponseIDFunc: getAnthropicResponseID,
+			path:              pathAnthropicMessages,
+			expectedMsgID:     "msg_01Pvyf26bY17RcjmWfJsXGBn",
+			userAgent:         "GitHubCopilotChat/0.37.2026011603",
+			expectedClient:    aibclient.CopilotVSC,
+		},
+		{
+			name:              config.ProviderOpenAI + "/proxy",
+			proxy:             true,
+			fixture:           fixtures.OaiChatSimple,
+			expectedPath:      "/chat/completions",
+			getResponseIDFunc: getOpenAIResponseID,
+			path:              pathOpenAIChatCompletions,
+			expectedMsgID:     "chatcmpl-BwoiPTGRbKkY5rncfaM0s9KtWrq5N",
+			userAgent:         "codex_cli_rs/0.87.0 (Mac OS 26.2.0; arm64)",
+			expectedClient:    aibclient.Codex,
+		},
+		{
+			name:              config.ProviderOpenAI + "_baseURL_path/proxy",
+			proxy:             true,
+			fixture:           fixtures.OaiChatSimple,
+			basePath:          "/api",
+			expectedPath:      "/api/chat/completions",
+			getResponseIDFunc: getOpenAIResponseID,
+			path:              pathOpenAIChatCompletions,
+			expectedMsgID:     "chatcmpl-BwoiPTGRbKkY5rncfaM0s9KtWrq5N",
+			userAgent:         "Zed/0.219.4+stable.119.abc123 (macos; aarch64)",
+			expectedClient:    aibclient.Zed,
+		},
 	}
 
 	for _, tc := range testCases {
@@ -1670,7 +2021,7 @@ func TestSimple(t *testing.T) {
 					fix := fixtures.Parse(t, tc.fixture)
 					upstream := testutil.NewMockUpstream(ctx, t, testutil.NewFixtureResponse(fix))
 
-					bridgeServer := newBridgeTestServer(ctx, t, upstream.URL+tc.basePath)
+					bridgeServer := newBridgeTestServer(ctx, t, upstream.URL+tc.basePath, withProxyMode(tc.proxy))
 
 					// When: calling the "API server" with the fixture's request body.
 					reqBody, err := sjson.SetBytes(fix.Request(), "stream", streaming)
@@ -1689,6 +2040,7 @@ func TestSimple(t *testing.T) {
 					bodyBytes, err := io.ReadAll(resp.Body)
 					require.NoError(t, err)
 					assert.NotEmpty(t, bodyBytes, "should have received response body")
+					bridgeServer.awaitRecordings(t)
 
 					// Reset the body after being read.
 					resp.Body = io.NopCloser(bytes.NewReader(bodyBytes))
@@ -1698,12 +2050,17 @@ func TestSimple(t *testing.T) {
 					require.NotEmpty(t, promptUsages, "no prompts tracked")
 					assert.Contains(t, promptUsages[0].Prompt, "how many angels can dance on the head of a pin")
 
-					// Validate that responses have their IDs overridden with a interception ID rather than the original ID from the upstream provider.
-					// The reason for this is that Bridge may make multiple upstream requests (i.e. to invoke injected tools), and clients will not be expecting
-					// multiple messages in response to a single request.
 					id, err := tc.getResponseIDFunc(streaming, resp)
 					require.NoError(t, err, "failed to retrieve response ID")
-					require.Nilf(t, uuid.Validate(id), "%s is not a valid UUID", id)
+					if tc.proxy {
+						// Proxy mode forwards the upstream response unchanged.
+						require.Equal(t, tc.expectedMsgID, id)
+					} else {
+						// Validate that responses have their IDs overridden with a interception ID rather than the original ID from the upstream provider.
+						// The reason for this is that Bridge may make multiple upstream requests (i.e. to invoke injected tools), and clients will not be expecting
+						// multiple messages in response to a single request.
+						require.Nilf(t, uuid.Validate(id), "%s is not a valid UUID", id)
+					}
 
 					tokenUsages := bridgeServer.Recorder.RecordedTokenUsages()
 					require.GreaterOrEqual(t, len(tokenUsages), 1)
@@ -1712,7 +2069,9 @@ func TestSimple(t *testing.T) {
 					// Validate user agent and client have been recorded.
 					interceptions := bridgeServer.Recorder.RecordedInterceptions()
 					require.Len(t, interceptions, 1, "expected exactly one interception, got: %v", interceptions)
-					assert.Equal(t, id, interceptions[0].ID)
+					if !tc.proxy {
+						assert.Equal(t, id, interceptions[0].ID)
+					}
 					assert.Equal(t, tc.userAgent, interceptions[0].UserAgent)
 					assert.Equal(t, string(tc.expectedClient), interceptions[0].Client)
 
@@ -1728,6 +2087,7 @@ func TestSessionIDTracking(t *testing.T) {
 
 	testCases := []struct {
 		name              string
+		proxyMode         bool
 		fixture           []byte
 		header            http.Header
 		metadataSessionID string
@@ -1748,6 +2108,18 @@ func TestSessionIDTracking(t *testing.T) {
 		// Session in body.
 		{
 			name:            "claude_code",
+			fixture:         fixtures.AntSimple,
+			expectedClient:  aibclient.ClaudeCode,
+			expectSessionID: "f47ac10b-58cc-4372-a567-0e02b2c3d479",
+			header: http.Header{
+				"User-Agent": []string{"claude-cli/2.0.67 (external, cli)"},
+			},
+			metadataSessionID: "user_abc123_account_456_session_f47ac10b-58cc-4372-a567-0e02b2c3d479",
+		},
+		// Session in body, proxy mode.
+		{
+			name:            "claude_code_proxy",
+			proxyMode:       true,
 			fixture:         fixtures.AntSimple,
 			expectedClient:  aibclient.ClaudeCode,
 			expectSessionID: "f47ac10b-58cc-4372-a567-0e02b2c3d479",
@@ -1786,7 +2158,7 @@ func TestSessionIDTracking(t *testing.T) {
 
 			fix := fixtures.Parse(t, tc.fixture)
 			upstream := testutil.NewMockUpstream(ctx, t, testutil.NewFixtureResponse(fix))
-			bridgeServer := newBridgeTestServer(ctx, t, upstream.URL, withProvider(config.ProviderAnthropic))
+			bridgeServer := newBridgeTestServer(ctx, t, upstream.URL, withProvider(config.ProviderAnthropic), withProxyMode(tc.proxyMode))
 
 			reqBody := fix.Request()
 			if tc.metadataSessionID != "" {
@@ -1803,6 +2175,7 @@ func TestSessionIDTracking(t *testing.T) {
 			// Drain the body to let the stream complete.
 			_, err = io.ReadAll(resp.Body)
 			require.NoError(t, err)
+			bridgeServer.awaitRecordings(t)
 
 			interceptions := bridgeServer.Recorder.RecordedInterceptions()
 			require.Len(t, interceptions, 1, "expected exactly one interception")
@@ -2281,37 +2654,85 @@ func TestErrorHandling(t *testing.T) {
 	t.Run("non-stream error", func(t *testing.T) {
 		t.Parallel()
 
+		anthropicResponseHandler := func(t *testing.T, resp *http.Response) {
+			require.Equal(t, http.StatusBadRequest, resp.StatusCode)
+			body, err := io.ReadAll(resp.Body)
+			require.NoError(t, err)
+			require.Equal(t, "error", gjson.GetBytes(body, "type").Str)
+			require.Equal(t, "invalid_request_error", gjson.GetBytes(body, "error.type").Str)
+			require.Contains(t, gjson.GetBytes(body, "error.message").Str, "prompt is too long")
+		}
+
+		openAIResponseHandler := func(t *testing.T, resp *http.Response) {
+			require.Equal(t, http.StatusBadRequest, resp.StatusCode)
+			body, err := io.ReadAll(resp.Body)
+			require.NoError(t, err)
+			require.Equal(t, "context_length_exceeded", gjson.GetBytes(body, "error.code").Str)
+			require.Equal(t, "invalid_request_error", gjson.GetBytes(body, "error.type").Str)
+			require.Equal(t, "messages", gjson.GetBytes(body, "error.param").Str)
+			require.Contains(t, gjson.GetBytes(body, "error.message").Str, "Input tokens exceed the configured limit")
+		}
+
+		googleResponseHandler := func(t *testing.T, resp *http.Response) {
+			require.Equal(t, http.StatusBadRequest, resp.StatusCode)
+			body, err := io.ReadAll(resp.Body)
+			require.NoError(t, err)
+			require.Equal(t, "INVALID_ARGUMENT", gjson.GetBytes(body, "error.code").Str)
+			require.Equal(t, "Please pass a valid API key", gjson.GetBytes(body, "error.message").Str)
+		}
+
 		cases := []struct {
-			name              string
-			fixture           []byte
-			path              string
-			responseHandlerFn func(resp *http.Response)
+			name                 string
+			fixture              []byte
+			path                 string
+			responseHandlerFn    func(t *testing.T, resp *http.Response)
+			proxy                bool
+			expectedErrorType    recorder.ErrorType
+			expectedErrorMessage string
+			// expectedBlockingErrorDetail is SDK request detail that a
+			// non-proxy, non-streaming error keeps next to the message.
+			expectedBlockingErrorDetail string
 		}{
 			{
-				name:    config.ProviderAnthropic,
-				fixture: fixtures.AntNonStreamError,
-				path:    pathAnthropicMessages,
-				responseHandlerFn: func(resp *http.Response) {
-					require.Equal(t, http.StatusBadRequest, resp.StatusCode)
-					body, err := io.ReadAll(resp.Body)
-					require.NoError(t, err)
-					require.Equal(t, "error", gjson.GetBytes(body, "type").Str)
-					require.Equal(t, "invalid_request_error", gjson.GetBytes(body, "error.type").Str)
-					require.Contains(t, gjson.GetBytes(body, "error.message").Str, "prompt is too long")
-				},
+				name:              config.ProviderAnthropic,
+				fixture:           fixtures.AntNonStreamError,
+				path:              pathAnthropicMessages,
+				responseHandlerFn: anthropicResponseHandler,
 			},
 			{
-				name:    config.ProviderOpenAI,
-				fixture: fixtures.OaiChatNonStreamError,
-				path:    pathOpenAIChatCompletions,
-				responseHandlerFn: func(resp *http.Response) {
-					require.Equal(t, http.StatusBadRequest, resp.StatusCode)
-					body, err := io.ReadAll(resp.Body)
-					require.NoError(t, err)
-					require.Equal(t, "context_length_exceeded", gjson.GetBytes(body, "error.code").Str)
-					require.Equal(t, "invalid_request_error", gjson.GetBytes(body, "error.type").Str)
-					require.Contains(t, gjson.GetBytes(body, "error.message").Str, "Input tokens exceed the configured limit")
-				},
+				name:              config.ProviderAnthropic + "/proxy",
+				proxy:             true,
+				fixture:           fixtures.AntNonStreamError,
+				path:              pathAnthropicMessages,
+				responseHandlerFn: anthropicResponseHandler,
+				// The decoded error message, not the whole envelope.
+				expectedErrorType:    recorder.ErrorTypeBadRequest,
+				expectedErrorMessage: "prompt is too long: 205429 tokens > 200000 maximum",
+			},
+			{
+				name:              config.ProviderOpenAI,
+				fixture:           fixtures.OaiChatNonStreamError,
+				path:              pathOpenAIChatCompletions,
+				responseHandlerFn: openAIResponseHandler,
+			},
+			{
+				name:              config.ProviderOpenAI + "/proxy",
+				proxy:             true,
+				fixture:           fixtures.OaiChatNonStreamError,
+				path:              pathOpenAIChatCompletions,
+				responseHandlerFn: openAIResponseHandler,
+				// The decoded error message, not the whole envelope.
+				expectedErrorType:    recorder.ErrorTypeBadRequest,
+				expectedErrorMessage: "Input tokens exceed the configured limit of 272000 tokens. Your messages resulted in 3148588 tokens. Please reduce the length of the messages.",
+			},
+			{
+				name:                        config.ProviderOpenAI + "/google",
+				fixture:                     fixtures.OaiChatGoogleNonStreamError,
+				path:                        pathOpenAIChatCompletions,
+				responseHandlerFn:           googleResponseHandler,
+				expectedErrorType:           recorder.ErrorTypeBadRequest,
+				expectedErrorMessage:        "Please pass a valid API key",
+				expectedBlockingErrorDetail: "400 Bad Request",
 			},
 		}
 
@@ -2331,7 +2752,7 @@ func TestErrorHandling(t *testing.T) {
 						fix := fixtures.Parse(t, tc.fixture)
 						upstream := testutil.NewMockUpstream(ctx, t, testutil.NewFixtureResponse(fix))
 
-						bridgeServer := newBridgeTestServer(ctx, t, upstream.URL)
+						bridgeServer := newBridgeTestServer(ctx, t, upstream.URL, withProxyMode(tc.proxy))
 
 						// Add the stream param to the request.
 						reqBody, err := sjson.SetBytes(fix.Request(), "stream", streaming)
@@ -2341,8 +2762,23 @@ func TestErrorHandling(t *testing.T) {
 						require.NoError(t, err)
 						defer resp.Body.Close()
 
-						tc.responseHandlerFn(resp)
+						tc.responseHandlerFn(t, resp)
+						bridgeServer.awaitRecordings(t)
 						bridgeServer.Recorder.VerifyAllInterceptionsEnded(t)
+						if tc.expectedErrorType != "" {
+							intcs := bridgeServer.Recorder.RecordedInterceptions()
+							require.Len(t, intcs, 1)
+							ended := bridgeServer.Recorder.RecordedInterceptionEnd(intcs[0].ID)
+							require.Equal(t, tc.expectedErrorType, ended.ErrorType)
+							if tc.proxy {
+								require.Equal(t, tc.expectedErrorMessage, ended.ErrorMessage)
+							} else {
+								require.Contains(t, ended.ErrorMessage, tc.expectedErrorMessage)
+								if !streaming {
+									require.Contains(t, ended.ErrorMessage, tc.expectedBlockingErrorDetail)
+								}
+							}
+						}
 					})
 				}
 			})
@@ -2351,44 +2787,75 @@ func TestErrorHandling(t *testing.T) {
 
 	// Tests that errors which occur *during* a streaming response are handled as expected.
 	t.Run("mid-stream error", func(t *testing.T) {
+		assertAnthropicMidStreamError := func(t *testing.T, resp *http.Response) {
+			// Server responds first with 200 OK then starts streaming.
+			require.Equal(t, http.StatusOK, resp.StatusCode)
+
+			sp := sse.NewParser()
+			require.NoError(t, sp.Parse(resp.Body))
+			require.Len(t, sp.EventsByType("error"), 1)
+			require.Contains(t, sp.EventsByType("error")[0].Data, "Overloaded")
+		}
+
+		assertOpenAIMidStreamError := func(t *testing.T, resp *http.Response) {
+			// Server responds first with 200 OK then starts streaming.
+			require.Equal(t, http.StatusOK, resp.StatusCode)
+
+			sp := sse.NewParser()
+			require.NoError(t, sp.Parse(resp.Body))
+			// OpenAI sends all events under the same type. The interceptor ends
+			// the stream with [DONE] while proxy mode relays it as received.
+			errEvents := slices.DeleteFunc(sp.MessageEvents(), func(event sse.Event) bool {
+				return !gjson.Get(event.Data, "error").Exists()
+			})
+			require.Len(t, errEvents, 1)
+			require.Contains(t, errEvents[0].Data, "The server had an error while processing your request. Sorry about that!")
+		}
+
 		cases := []struct {
 			name              string
 			fixture           []byte
 			path              string
-			responseHandlerFn func(resp *http.Response)
+			responseHandlerFn func(t *testing.T, resp *http.Response)
+			proxy             bool
+			// expectedErrorType and expectedErrorMessage describe the recorded
+			// end in proxy mode.
+			expectedErrorType    recorder.ErrorType
+			expectedErrorMessage string
 		}{
 			{
-				name:    config.ProviderAnthropic,
-				fixture: fixtures.AntMidStreamError,
-				path:    pathAnthropicMessages,
-				responseHandlerFn: func(resp *http.Response) {
-					// Server responds first with 200 OK then starts streaming.
-					require.Equal(t, http.StatusOK, resp.StatusCode)
-
-					sp := aibridge.NewSSEParser()
-					require.NoError(t, sp.Parse(resp.Body))
-					require.Len(t, sp.EventsByType("error"), 1)
-					require.Contains(t, sp.EventsByType("error")[0].Data, "Overloaded")
-				},
+				name:              config.ProviderAnthropic,
+				fixture:           fixtures.AntMidStreamError,
+				path:              pathAnthropicMessages,
+				responseHandlerFn: assertAnthropicMidStreamError,
 			},
 			{
-				name:    config.ProviderOpenAI,
-				fixture: fixtures.OaiChatMidStreamError,
-				path:    pathOpenAIChatCompletions,
-				responseHandlerFn: func(resp *http.Response) {
-					// Server responds first with 200 OK then starts streaming.
-					require.Equal(t, http.StatusOK, resp.StatusCode)
-
-					sp := aibridge.NewSSEParser()
-					require.NoError(t, sp.Parse(resp.Body))
-					// OpenAI sends all events under the same type.
-					messageEvents := sp.MessageEvents()
-					require.NotEmpty(t, messageEvents)
-
-					errEvent := sp.MessageEvents()[len(sp.MessageEvents())-2] // Last event is termination marker ("[DONE]").
-					require.NotEmpty(t, errEvent)
-					require.Contains(t, errEvent.Data, "The server had an error while processing your request. Sorry about that!")
-				},
+				name:              config.ProviderAnthropic + "/proxy",
+				proxy:             true,
+				fixture:           fixtures.AntMidStreamError,
+				path:              pathAnthropicMessages,
+				responseHandlerFn: assertAnthropicMidStreamError,
+				// The error event's api_error type, not the 200 response status,
+				// classifies the end.
+				expectedErrorType:    recorder.ErrorTypeServerError,
+				expectedErrorMessage: "Overloaded",
+			},
+			{
+				name:              config.ProviderOpenAI,
+				fixture:           fixtures.OaiChatMidStreamError,
+				path:              pathOpenAIChatCompletions,
+				responseHandlerFn: assertOpenAIMidStreamError,
+			},
+			{
+				name:              config.ProviderOpenAI + "/proxy",
+				proxy:             true,
+				fixture:           fixtures.OaiChatMidStreamError,
+				path:              pathOpenAIChatCompletions,
+				responseHandlerFn: assertOpenAIMidStreamError,
+				// The error event's server_error type, not the 200 response
+				// status, classifies the end.
+				expectedErrorType:    recorder.ErrorTypeServerError,
+				expectedErrorMessage: "The server had an error while processing your request. Sorry about that!",
 			},
 		}
 
@@ -2404,14 +2871,22 @@ func TestErrorHandling(t *testing.T) {
 				upstream := testutil.NewMockUpstream(ctx, t, testutil.NewFixtureResponse(fix))
 				upstream.StatusCode = http.StatusInternalServerError
 
-				bridgeServer := newBridgeTestServer(ctx, t, upstream.URL)
+				bridgeServer := newBridgeTestServer(ctx, t, upstream.URL, withProxyMode(tc.proxy))
 
 				resp, err := bridgeServer.makeRequest(t, http.MethodPost, tc.path, fix.Request())
 				require.NoError(t, err)
 				defer resp.Body.Close()
 
-				tc.responseHandlerFn(resp)
+				tc.responseHandlerFn(t, resp)
+				bridgeServer.awaitRecordings(t)
 				bridgeServer.Recorder.VerifyAllInterceptionsEnded(t)
+				if tc.proxy {
+					intcs := bridgeServer.Recorder.RecordedInterceptions()
+					require.Len(t, intcs, 1)
+					ended := bridgeServer.Recorder.RecordedInterceptionEnd(intcs[0].ID)
+					require.Equal(t, tc.expectedErrorType, ended.ErrorType)
+					require.Equal(t, tc.expectedErrorMessage, ended.ErrorMessage)
+				}
 			})
 		}
 	})
@@ -2768,7 +3243,8 @@ func TestAnthropicToolChoiceParallelDisabled(t *testing.T) {
 
 // TestChatCompletionsParallelToolCallsDisabled verifies that parallel_tool_calls
 // is set to false only when injectable MCP tools are present and the request
-// includes tools.
+// includes tools. Proxy mode does not inject MCP tools, so it forwards the
+// setting unchanged.
 func TestChatCompletionsParallelToolCallsDisabled(t *testing.T) {
 	t.Parallel()
 
@@ -2776,6 +3252,7 @@ func TestChatCompletionsParallelToolCallsDisabled(t *testing.T) {
 		name              string
 		fixture           []byte
 		withInjectedTools bool
+		proxy             bool
 		initialSetting    *bool
 		expectedSetting   *bool
 	}{
@@ -2867,6 +3344,23 @@ func TestChatCompletionsParallelToolCallsDisabled(t *testing.T) {
 			initialSetting:    nil,
 			expectedSetting:   nil,
 		},
+		// Proxy mode with MCP tools configured: parallel_tool_calls is preserved.
+		{
+			name:              "proxy with injected and builtin tools: parallel_tool_calls true",
+			fixture:           fixtures.OaiChatSingleBuiltinTool,
+			withInjectedTools: true,
+			proxy:             true,
+			initialSetting:    new(true),
+			expectedSetting:   new(true),
+		},
+		{
+			name:              "proxy with injected and builtin tools: parallel_tool_calls unset",
+			fixture:           fixtures.OaiChatSingleBuiltinTool,
+			withInjectedTools: true,
+			proxy:             true,
+			initialSetting:    nil,
+			expectedSetting:   nil,
+		},
 	}
 
 	for _, tc := range cases {
@@ -2884,6 +3378,7 @@ func TestChatCompletionsParallelToolCallsDisabled(t *testing.T) {
 				if tc.withInjectedTools {
 					opts = append(opts, withMCP(setupMCPForTest(t, defaultTracer)))
 				}
+				opts = append(opts, withProxyMode(tc.proxy))
 				bridgeServer := newBridgeTestServer(ctx, t, upstream.URL, opts...)
 
 				var (
@@ -2902,6 +3397,7 @@ func TestChatCompletionsParallelToolCallsDisabled(t *testing.T) {
 				defer resp.Body.Close()
 				_, err = io.ReadAll(resp.Body)
 				require.NoError(t, err)
+				bridgeServer.awaitRecordings(t)
 
 				received := upstream.ReceivedRequests()
 				require.Len(t, received, 1)
@@ -3017,6 +3513,121 @@ func TestEnvironmentDoNotLeak(t *testing.T) {
 			received := upstream.ReceivedRequests()
 			require.Len(t, received, 1)
 			require.Empty(t, received[0].Header.Get(tc.headerName))
+		})
+	}
+}
+
+func TestCompressedRequestBody(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name    string
+		fixture []byte
+		path    string
+	}{
+		{
+			name:    "copilot_messages",
+			fixture: fixtures.AntSimple,
+			path:    "/copilot/v1/messages",
+		},
+		{
+			name:    "copilot_responses",
+			fixture: fixtures.OaiResponsesBlockingSimple,
+			path:    pathCopilotResponses,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			ctx, cancel := context.WithTimeout(t.Context(), testutil.WaitLong)
+			t.Cleanup(cancel)
+
+			fix := fixtures.Parse(t, tc.fixture)
+			upstream := testutil.NewMockUpstream(ctx, t, testutil.NewFixtureResponse(fix))
+			bridgeServer := newBridgeTestServer(ctx, t, upstream.URL,
+				withCustomProvider(provider.NewCopilot(config.Copilot{BaseURL: upstream.URL})),
+			)
+
+			enc, err := zstd.NewWriter(nil)
+			require.NoError(t, err)
+			defer enc.Close()
+			compressed := enc.EncodeAll(fix.Request(), nil)
+
+			resp, err := bridgeServer.makeRequest(t, http.MethodPost, tc.path, compressed, http.Header{
+				"Content-Encoding": {"zstd"},
+				"Authorization":    {"Bearer test-copilot-token"},
+			})
+			require.NoError(t, err)
+			defer resp.Body.Close()
+			require.Equal(t, http.StatusOK, resp.StatusCode)
+
+			received := upstream.ReceivedRequests()
+			require.Len(t, received, 1)
+			require.Empty(t, received[0].Header.Get("Content-Encoding"))
+			require.True(t, json.Valid(received[0].Body))
+			require.Len(t, bridgeServer.Recorder.RecordedInterceptions(), 1)
+		})
+	}
+}
+
+func TestCompressedRequestBodyRejected(t *testing.T) {
+	t.Parallel()
+
+	enc, err := zstd.NewWriter(nil)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = enc.Close() })
+
+	cases := []struct {
+		name       string
+		encoding   string
+		body       []byte
+		wantStatus int
+	}{
+		{
+			name:       "unsupported_encoding",
+			encoding:   "compress",
+			body:       []byte("anything"),
+			wantStatus: http.StatusUnsupportedMediaType,
+		},
+		{
+			name:       "corrupt_zstd",
+			encoding:   "zstd",
+			body:       []byte("definitely not zstd"),
+			wantStatus: http.StatusBadRequest,
+		},
+		{
+			name:       "decoded_too_large",
+			encoding:   "zstd",
+			body:       enc.EncodeAll(bytes.Repeat([]byte("A"), 33<<20), nil),
+			wantStatus: http.StatusRequestEntityTooLarge,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			ctx, cancel := context.WithTimeout(t.Context(), testutil.WaitLong)
+			t.Cleanup(cancel)
+
+			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				t.Error("rejected requests must not reach upstream")
+				w.WriteHeader(http.StatusInternalServerError)
+			}))
+			t.Cleanup(upstream.Close)
+			bridgeServer := newBridgeTestServer(ctx, t, upstream.URL,
+				withCustomProvider(provider.NewCopilot(config.Copilot{BaseURL: upstream.URL})),
+			)
+
+			resp, err := bridgeServer.makeRequest(t, http.MethodPost, "/copilot/v1/messages", tc.body, http.Header{
+				"Content-Encoding": {tc.encoding},
+				"Authorization":    {"Bearer test-copilot-token"},
+			})
+			require.NoError(t, err)
+			defer resp.Body.Close()
+			require.Equal(t, tc.wantStatus, resp.StatusCode)
 		})
 	}
 }
@@ -3290,4 +3901,129 @@ func writeBedrockEventStream(w http.ResponseWriter, events ...string) error {
 		flusher.Flush()
 	}
 	return nil
+}
+
+// TestStreamingAccumulateFailureOmitsContent asserts that the lines the
+// streaming interceptors log when an upstream event cannot be accumulated carry
+// no model output. They are logged whatever the structured logging setting.
+func TestStreamingAccumulateFailureOmitsContent(t *testing.T) {
+	t.Parallel()
+
+	const outputCanary = "canary-output-3a7f1c58"
+
+	// Each failing event carries outputCanary and cannot be accumulated: a
+	// delta with no content block before it, and a chunk whose ID differs
+	// from the first chunk's.
+	const (
+		messagesFailingEvent = `{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"` + outputCanary + `"}}`
+		chatFailingChunk     = `{"id":"chatcmpl-2","object":"chat.completion.chunk","created":1,"model":"gpt-4.1","choices":[{"index":0,"delta":{"content":"` + outputCanary + `"},"finish_reason":null}]}`
+	)
+
+	cases := []struct {
+		name        string
+		path        string
+		fixture     []byte
+		stream      string
+		wantMessage string
+		// wantFields is the complete field set of the failure line. Any
+		// other field fails the test, since the line is written whatever
+		// the structured logging setting. A nil value only asserts the key.
+		wantFields map[string]any
+	}{
+		{
+			name:    "Messages",
+			path:    pathAnthropicMessages,
+			fixture: fixtures.AntSimple,
+			stream: `event: message_start
+data: {"type":"message_start","message":{"id":"msg_1","type":"message","role":"assistant","model":"claude-sonnet-4-0","content":[],"stop_reason":null,"stop_sequence":null,"usage":{"input_tokens":1,"output_tokens":1}}}
+
+event: content_block_delta
+data: ` + messagesFailingEvent + `
+
+event: message_delta
+data: {"type":"message_delta","delta":{"stop_reason":"end_turn","stop_sequence":null},"usage":{"output_tokens":1}}
+
+event: message_stop
+data: {"type":"message_stop"}
+
+`,
+			wantMessage: "failed to accumulate streaming events",
+			wantFields: map[string]any{
+				"msg_id":          "msg_1",
+				"event_type":      "content_block_delta",
+				"event_bytes":     float64(len(messagesFailingEvent)),
+				"model":           "claude-sonnet-4-0",
+				"error":           nil,
+				"interception_id": nil,
+				"credential_kind": nil,
+			},
+		},
+		{
+			name:    "ChatCompletions",
+			path:    pathOpenAIChatCompletions,
+			fixture: fixtures.OaiChatSimple,
+			stream: `data: {"id":"chatcmpl-1","object":"chat.completion.chunk","created":1,"model":"gpt-4.1","choices":[{"index":0,"delta":{"role":"assistant","content":"hello"},"finish_reason":null}]}
+
+data: ` + chatFailingChunk + `
+
+data: {"id":"chatcmpl-1","object":"chat.completion.chunk","created":1,"model":"gpt-4.1","choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}
+
+data: [DONE]
+
+`,
+			wantMessage: "failed to accumulate chunk",
+			wantFields: map[string]any{
+				"chunk_id":        "chatcmpl-2",
+				"chunk_bytes":     float64(len(chatFailingChunk)),
+				"interception_id": nil,
+				"credential_kind": nil,
+			},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			ctx, cancel := context.WithTimeout(t.Context(), testutil.WaitLong)
+			t.Cleanup(cancel)
+
+			upstream := testutil.NewMockUpstream(ctx, t, testutil.UpstreamResponse{Streaming: []byte(tc.stream)})
+			logs := codertestutil.NewWaitBuffer()
+			bridgeServer := newBridgeTestServer(ctx, t, upstream.URL, withLogSink(logs))
+
+			reqBody, err := sjson.SetBytes(fixtures.Parse(t, tc.fixture).Request(), "stream", true)
+			require.NoError(t, err)
+			resp, err := bridgeServer.makeRequest(t, http.MethodPost, tc.path, reqBody)
+			require.NoError(t, err)
+			_, err = io.ReadAll(resp.Body)
+			require.NoError(t, err)
+			require.NoError(t, resp.Body.Close())
+			bridgeServer.awaitRecordings(t)
+
+			out := logs.String()
+			require.NotContains(t, out, outputCanary, "model output reached the log output")
+
+			var found bool
+			for _, raw := range strings.Split(strings.TrimSpace(out), "\n") {
+				var line struct {
+					Message string         `json:"msg"`
+					Fields  map[string]any `json:"fields"`
+				}
+				require.NoError(t, json.Unmarshal([]byte(raw), &line))
+				if line.Message != tc.wantMessage {
+					continue
+				}
+				found = true
+				require.ElementsMatch(t, slices.Collect(maps.Keys(tc.wantFields)), slices.Collect(maps.Keys(line.Fields)),
+					"failure line fields changed: this line is written whatever the structured logging setting, so a new field must not carry model output")
+				for key, want := range tc.wantFields {
+					if want != nil {
+						require.Equal(t, want, line.Fields[key], "field %q", key)
+					}
+				}
+			}
+			require.True(t, found, "no %q line logged", tc.wantMessage)
+		})
+	}
 }

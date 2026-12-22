@@ -10,7 +10,12 @@ import {
 	MockWorkspace,
 	MockWorkspaceBuild,
 } from "#/testHelpers/entities";
-import { API, getURLWithSearchParams, ParameterValidationError } from "./api";
+import {
+	API,
+	getURLWithSearchParams,
+	ParameterValidationError,
+	watchChat,
+} from "./api";
 import type * as TypesGen from "./typesGenerated";
 
 const axiosInstance = API.getAxiosInstance();
@@ -53,6 +58,19 @@ describe("api.ts", () => {
 			} catch (error) {
 				expect(error).toStrictEqual(expectedError);
 			}
+		});
+	});
+
+	describe("watchChat", () => {
+		const routeOf = (snapshotVersion: number) => {
+			const socket = watchChat("chat-1", snapshotVersion);
+			const route = new URL(socket.url);
+			socket.close();
+			return Object.fromEntries(route.searchParams.entries());
+		};
+
+		it("opens the stream at the given snapshot version", () => {
+			expect(routeOf(7)).toEqual({ snapshot_version: "7" });
 		});
 	});
 
@@ -130,6 +148,50 @@ describe("api.ts", () => {
 			} catch (error) {
 				expect(error).toStrictEqual(expectedError);
 			}
+		});
+	});
+
+	describe("path parameters", () => {
+		afterEach(() => {
+			vi.restoreAllMocks();
+		});
+
+		type EncodedSegmentCase = {
+			name: string;
+			value: string;
+			encoded: string;
+		};
+
+		it.each<EncodedSegmentCase>([
+			{ name: "a slash", value: "a/b", encoded: "a%2Fb" },
+			{ name: "a question mark", value: "a?b", encoded: "a%3Fb" },
+			{ name: "a hash", value: "a#b", encoded: "a%23b" },
+			{ name: "an encoded slash", value: "a%2Fb", encoded: "a%252Fb" },
+		])("encodes $name as one path segment", async ({ value, encoded }) => {
+			const get = vi
+				.spyOn(axiosInstance, "get")
+				.mockResolvedValueOnce({ data: MockWorkspace });
+			await API.getWorkspaceByOwnerAndName(value, value);
+			expect(get).toHaveBeenCalledWith(
+				`/api/v2/users/${encoded}/workspace/${encoded}`,
+				expect.anything(),
+			);
+		});
+
+		type DotSegmentCase = {
+			name: string;
+			value: string;
+		};
+
+		it.each<DotSegmentCase>([
+			{ name: "the current directory", value: "." },
+			{ name: "the parent directory", value: ".." },
+		])("rejects $name segment", async ({ value }) => {
+			const get = vi.spyOn(axiosInstance, "get");
+			await expect(
+				API.getWorkspaceByOwnerAndName("owner", value),
+			).rejects.toThrow("Invalid URL path segment");
+			expect(get).not.toHaveBeenCalled();
 		});
 	});
 

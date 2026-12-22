@@ -581,8 +581,8 @@ func TestMaybeGenerateChatTitle(t *testing.T) {
 			[]database.ChatMessage{message},
 			nil,
 			resolvedModelCall{
-				model:    chatprovider.NewModel(model, nil),
-				dbConfig: database.ChatModelConfig{Model: "test-model"},
+				model:           chatprovider.NewModel(model, nil),
+				modelCallSource: modelCallSource{dbConfig: database.ChatModelConfig{Model: "test-model"}},
 			},
 			server.logger,
 			nil,
@@ -764,7 +764,7 @@ func TestQuickgenFollowsConfiguredRetries(t *testing.T) {
 			},
 		}
 		logger := slogtest.Make(t, &slogtest.Options{IgnoreErrors: true})
-		server := newInternalTestServer(t, db, ps, chatprovider.ProviderAPIKeys{},
+		server := newInternalTestServer(t, db, ps,
 			withInternalTestServerLimits(limits))
 
 		ctx := testutil.Context(t, testutil.WaitMedium)
@@ -774,8 +774,8 @@ func TestQuickgenFollowsConfiguredRetries(t *testing.T) {
 			[]database.ChatMessage{message},
 			nil,
 			resolvedModelCall{
-				model:    chatprovider.NewModel(model, nil),
-				dbConfig: database.ChatModelConfig{Model: "test-model"},
+				model:           chatprovider.NewModel(model, nil),
+				modelCallSource: modelCallSource{dbConfig: database.ChatModelConfig{Model: "test-model"}},
 			},
 			logger,
 			nil,
@@ -812,7 +812,7 @@ func TestQuickgenFollowsConfiguredRetries(t *testing.T) {
 			}, nil
 		})}
 		logger := slogtest.Make(t, &slogtest.Options{IgnoreErrors: true})
-		server := newInternalTestServer(t, db, ps, chatprovider.ProviderAPIKeys{},
+		server := newInternalTestServer(t, db, ps,
 			withInternalTestServerTransportFactory(factory),
 			withInternalTestServerLimits(limits),
 		)
@@ -895,7 +895,7 @@ func TestMaybeGenerateChatTitleAppliesModelConfigReasoningEffort(t *testing.T) {
 		nil,
 		resolvedModelCall{
 			model:           fallbackModel,
-			dbConfig:        fallbackConfig,
+			modelCallSource: modelCallSource{dbConfig: fallbackConfig},
 			providerOptions: chatprovider.ProviderOptionsForCall(fallbackModel, callConfig, nil),
 		},
 		logger,

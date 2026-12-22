@@ -19,6 +19,7 @@ import {
 	InputGroupInput,
 } from "#/components/InputGroup/InputGroup";
 import { Label } from "#/components/Label/Label";
+import { MultiSelectCombobox } from "#/components/MultiSelectCombobox/MultiSelectCombobox";
 import {
 	Select,
 	SelectContent,
@@ -46,14 +47,15 @@ import {
 	isFieldConflictDisabled,
 	isVisibleWhenSatisfied,
 	type ModelConfigFormBuildResult,
-	type ModelFormValues,
+	parseMultiSelectFormValue,
+	toMultiSelectFormValue,
 } from "./modelConfigFormLogic";
 
-const booleanFieldOptions = [
+const booleanFieldOptions = (unsetLabel = "Default") => [
 	{ label: "Off", value: "false" },
 	{ label: "On", value: "true" },
-	{ label: "Default", value: "" },
-] as const;
+	{ label: unsetLabel, value: "" },
+];
 
 /** Sentinel value for Select components to represent "no selection". */
 const unsetSelectValue = "__unset__";
@@ -145,15 +147,24 @@ function placeholderForField(field: FieldSchema): string {
 
 // ── Generic field renderers ────────────────────────────────────
 
+/**
+ * The Formik members the config fields use. Fields address values by string
+ * path, so any form whose values hold a config at the field's path fits.
+ */
+type ModelConfigForm = Pick<
+	FormikContextType<unknown>,
+	"values" | "touched" | "getFieldProps" | "setFieldValue"
+>;
+
 type FieldRenderContext = {
-	form: FormikContextType<ModelFormValues>;
+	form: ModelConfigForm;
 	fieldErrors: ModelConfigFormBuildResult["fieldErrors"];
 	disabled: boolean;
 };
 
 /** Label with an optional info tooltip for field descriptions. */
 const FieldLabel: React.FC<{
-	htmlFor: string;
+	htmlFor?: string;
 	label: string;
 	description?: string;
 }> = ({ htmlFor, label, description }) => (
@@ -396,6 +407,58 @@ const SegmentedField: React.FC<
 	);
 };
 
+const toMultiSelectOption = (value: string) => ({
+	value,
+	label: capitalize(value),
+});
+
+const MultiSelectField: React.FC<
+	Pick<FieldRenderContext, "form" | "disabled"> & {
+		fieldKey: string;
+		label: string;
+		description?: string;
+		options: readonly string[];
+		placeholderLabel?: string;
+	}
+> = ({
+	form,
+	disabled,
+	fieldKey,
+	label,
+	description,
+	options,
+	placeholderLabel = "Default",
+}) => {
+	const selected = parseMultiSelectFormValue(
+		getIn(form.values, fieldKey) as string,
+	).map(toMultiSelectOption);
+	return (
+		<div className="flex min-w-0 flex-col gap-1.5">
+			<FieldLabel label={label} description={description} />
+			<MultiSelectCombobox
+				commandProps={{ label }}
+				className="has-[input:disabled]:[&_svg]:text-content-disabled"
+				inputProps={{ className: disabledControlClassName }}
+				value={selected}
+				options={options.map(toMultiSelectOption)}
+				onChange={(picked) =>
+					void form.setFieldValue(
+						fieldKey,
+						toMultiSelectFormValue(
+							picked.map((option) => option.value),
+							options,
+						),
+					)
+				}
+				placeholder={placeholderLabel}
+				hidePlaceholderWhenSelected
+				emptyIndicator="No more options"
+				disabled={disabled}
+			/>
+		</div>
+	);
+};
+
 const JSONField: React.FC<
 	FieldRenderContext & {
 		fieldKey: string;
@@ -496,7 +559,7 @@ const SchemaField: React.FC<SchemaFieldProps> = ({
 						errorKey={errorKey}
 						label={label}
 						description={field.description}
-						options={booleanFieldOptions}
+						options={booleanFieldOptions(field.unset_label)}
 					/>
 				);
 			}
@@ -509,9 +572,22 @@ const SchemaField: React.FC<SchemaFieldProps> = ({
 					label={label}
 					description={field.description}
 					options={options}
+					placeholderLabel={field.unset_label}
 				/>
 			);
 		}
+		case "multiselect":
+			return (
+				<MultiSelectField
+					form={form}
+					disabled={disabled}
+					fieldKey={fieldKey}
+					label={label}
+					description={field.description}
+					options={field.enum ?? []}
+					placeholderLabel={field.unset_label}
+				/>
+			);
 		case "json":
 			return (
 				<JSONField
@@ -549,9 +625,14 @@ const colSpanClass: Record<1 | 3, string | undefined> = {
 
 type ModelConfigFieldsProps = {
 	provider: string;
-	form: FormikContextType<ModelFormValues>;
+	form: ModelConfigForm;
 	fieldErrors: ModelConfigFormBuildResult["fieldErrors"];
 	disabled: boolean;
+	/**
+	 * Path to the object that holds `config`, ending in a dot, such as
+	 * `configurations[0].`. Empty when `config` is at the top of the form.
+	 */
+	namePrefix?: string;
 	children?: React.ReactNode;
 };
 
@@ -567,6 +648,7 @@ export const ModelConfigFields: React.FC<ModelConfigFieldsProps> = ({
 	form,
 	fieldErrors,
 	disabled,
+	namePrefix = "",
 	children,
 }) => {
 	const normalized = normalizeProvider(provider);
@@ -578,7 +660,10 @@ export const ModelConfigFields: React.FC<ModelConfigFieldsProps> = ({
 	}
 
 	const fieldValueByName = (jsonName: string): unknown =>
-		getIn(form.values, `config.${toFormFieldKey(resolved, jsonName)}`);
+		getIn(
+			form.values,
+			`${namePrefix}config.${toFormFieldKey(resolved, jsonName)}`,
+		);
 
 	const isFieldVisible = (field: FieldSchema): boolean =>
 		isVisibleWhenSatisfied(field, fieldValueByName);
@@ -592,7 +677,7 @@ export const ModelConfigFields: React.FC<ModelConfigFieldsProps> = ({
 	return (
 		<div className="grid min-w-0 gap-3 sm:grid-cols-3">
 			{sorted.map((field) => {
-				const fieldKey = `config.${toFormFieldKey(resolved, field.json_name)}`;
+				const fieldKey = `${namePrefix}config.${toFormFieldKey(resolved, field.json_name)}`;
 				const errorKey = toFormFieldKey(resolved, field.json_name);
 				return (
 					<Fragment key={fieldKey}>
@@ -624,6 +709,7 @@ export const ReasoningEffortConfigFields: React.FC<ModelConfigFieldsProps> = ({
 	form,
 	fieldErrors,
 	disabled,
+	namePrefix = "",
 }) => {
 	const ctx: FieldRenderContext = { form, fieldErrors, disabled };
 	const fields = getVisibleGeneralFields(provider)
@@ -637,7 +723,7 @@ export const ReasoningEffortConfigFields: React.FC<ModelConfigFieldsProps> = ({
 					.split(".")
 					.map(snakeToCamel)
 					.join(".");
-				const fieldKey = `config.${camelName}`;
+				const fieldKey = `${namePrefix}config.${camelName}`;
 
 				return (
 					<SelectField
@@ -662,10 +748,16 @@ export const GeneralModelConfigFields: React.FC<ModelConfigFieldsProps> = ({
 	form,
 	fieldErrors,
 	disabled,
+	namePrefix = "",
 }) => {
 	const ctx: FieldRenderContext = { form, fieldErrors, disabled };
+	const reasoningOff =
+		getIn(form.values, `${namePrefix}config.capabilities.reasoning`) ===
+		"false";
 	const fields = getVisibleGeneralFields(provider).filter(
-		({ json_name }) => !isReasoningEffortField(json_name),
+		({ json_name }) =>
+			!isReasoningEffortField(json_name) &&
+			!(reasoningOff && json_name === "capabilities.reasoning_efforts"),
 	);
 
 	return (
@@ -675,7 +767,7 @@ export const GeneralModelConfigFields: React.FC<ModelConfigFieldsProps> = ({
 					.split(".")
 					.map(snakeToCamel)
 					.join(".");
-				const fieldKey = `config.${camelName}`;
+				const fieldKey = `${namePrefix}config.${camelName}`;
 
 				// The tri-state switch cannot shrink below its three labels, so in
 				// the two-column phone layout adjacent switches collide; give each
@@ -689,6 +781,9 @@ export const GeneralModelConfigFields: React.FC<ModelConfigFieldsProps> = ({
 							"min-w-0",
 							colSpanClass[colSpan(field)],
 							isSegmented && "col-span-2 sm:col-span-1",
+							// Selected values render as a row of badges, which needs
+							// more than one column at every width.
+							field.input_type === "multiselect" && "col-span-2",
 						)}
 					>
 						<SchemaField

@@ -105,7 +105,7 @@ func (i *BlockingResponsesInterceptor) ProcessRequest(w http.ResponseWriter, r *
 		innerLoopIterations int
 	)
 
-	prompt, promptFound, err := i.reqPayload.lastUserPrompt(ctx, i.logger)
+	prompt, promptFound, err := i.reqPayload.LastUserPrompt(ctx, i.logger)
 	if err != nil {
 		i.logger.Warn(ctx, "failed to get user prompt", slog.Error(err))
 	}

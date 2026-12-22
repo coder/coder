@@ -171,7 +171,6 @@ test.describe("IdpGroupSyncPage", () => {
 		await expect(groupSelector).toBeAttached();
 		await expect(groupSelector).toBeVisible();
 		await groupSelector.click();
-		await page.waitForTimeout(1000);
 
 		const option = await page.getByRole("option", { name: /Everyone/i });
 		await expect(option).toBeAttached({ timeout: 30000 });

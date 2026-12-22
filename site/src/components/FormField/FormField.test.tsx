@@ -11,7 +11,25 @@ const field: FormHelpers = {
 	error: false,
 };
 
-describe(FormField.name, () => {
+describe("FormField", () => {
+	it("clears the input's validation state when the error is removed", () => {
+		const error = "Provider name is required.";
+		const { rerender } = render(
+			<FormField
+				field={{ ...field, error: true, helperText: error }}
+				label="Provider name"
+			/>,
+		);
+		const input = screen.getByRole("textbox", { name: "Provider name" });
+		expect(input).toBeInvalid();
+		expect(input).toHaveAccessibleDescription(error);
+
+		rerender(<FormField field={field} label="Provider name" />);
+
+		expect(input).toBeValid();
+		expect(input).not.toHaveAccessibleDescription();
+	});
+
 	it("applies password-manager ignore attributes when ignorePasswordManagers is set", () => {
 		render(
 			<FormField

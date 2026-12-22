@@ -6,6 +6,7 @@ import {
 	TriangleAlertIcon,
 	ZapIcon,
 } from "lucide-react";
+import { useId } from "react";
 import type {
 	ChatContext,
 	ChatContextResourceKind,
@@ -16,6 +17,7 @@ import { Button } from "#/components/Button/Button";
 import { Link } from "#/components/Link/Link";
 import {
 	Popover,
+	PopoverClose,
 	PopoverContent,
 	PopoverTrigger,
 } from "#/components/Popover/Popover";
@@ -258,12 +260,91 @@ const ContextHarnessSection: React.FC<{
 	</ContextResourceAccordion>
 );
 
-export const ContextUsageIndicator: React.FC<{
-	usage: AgentContextUsage;
+type ContextRefreshActionProps = {
+	// Re-pin the chat to the latest workspace context when it changes or reports an error.
 	onRefreshContext?: () => void;
-	onManageServers?: () => void;
 	isRefreshingContext?: boolean;
-}> = ({ usage, onRefreshContext, onManageServers, isRefreshingContext }) => {
+};
+
+const ContextRefreshAction: React.FC<ContextRefreshActionProps> = ({
+	onRefreshContext,
+	isRefreshingContext,
+}) => {
+	if (!onRefreshContext) {
+		return null;
+	}
+	return (
+		<ContextAlertActions>
+			<Button
+				size="xs"
+				disabled={isRefreshingContext}
+				onClick={onRefreshContext}
+				variant="outline"
+			>
+				<Spinner size="sm" loading={isRefreshingContext} />
+				Refresh context
+			</Button>
+		</ContextAlertActions>
+	);
+};
+
+type ContextCompactionActionProps = {
+	// Omit to hide Compact now. Pass compactDisabledReason with the callback to show it disabled.
+	onCompact?: () => void;
+	compactDisabledReason?: string;
+};
+
+const ContextCompactionAction: React.FC<ContextCompactionActionProps> = ({
+	onCompact,
+	compactDisabledReason: disabledReason,
+}) => {
+	const reasonId = useId();
+	if (!onCompact) {
+		return null;
+	}
+	return (
+		<div className="flex items-center justify-end gap-2 px-4 py-3">
+			{disabledReason && (
+				<span id={reasonId} className="mr-auto text-content-secondary">
+					{disabledReason}
+				</span>
+			)}
+			<PopoverClose asChild>
+				<Button
+					size="xs"
+					variant="outline"
+					aria-disabled={Boolean(disabledReason)}
+					aria-describedby={disabledReason ? reasonId : undefined}
+					onClick={(event) => {
+						if (disabledReason) {
+							// Keep the popover open so the reason stays visible.
+							event.preventDefault();
+							return;
+						}
+						onCompact();
+					}}
+				>
+					Compact now
+				</Button>
+			</PopoverClose>
+		</div>
+	);
+};
+
+export const ContextUsageIndicator: React.FC<
+	ContextCompactionActionProps &
+		ContextRefreshActionProps & {
+			usage: AgentContextUsage;
+			onManageServers?: () => void;
+		}
+> = ({
+	usage,
+	onManageServers,
+	onRefreshContext,
+	isRefreshingContext,
+	onCompact,
+	compactDisabledReason,
+}) => {
 	const usedTokens = hasFiniteTokenValue(usage.usedTokens)
 		? usage.usedTokens
 		: undefined;
@@ -290,17 +371,16 @@ export const ContextUsageIndicator: React.FC<{
 	].some(hasFiniteTokenValue);
 	const percentLabel =
 		percentUsed === null ? "--" : `${Math.round(percentUsed)}%`;
-	const compactionLabel =
-		usage.compactionThreshold && contextLimitTokens !== undefined
-			? compactionThresholdLabel(usage.compactionThreshold, contextLimitTokens)
-			: undefined;
-	const compactionPercent =
-		usage.compactionThreshold && contextLimitTokens !== undefined
-			? compactionThresholdPercent(
-					usage.compactionThreshold,
-					contextLimitTokens,
-				)
-			: undefined;
+	const threshold = usage.compactionThreshold;
+	let compactionLabel: string | undefined;
+	let compactionPercent: number | undefined;
+	if (threshold && contextLimitTokens !== undefined) {
+		compactionLabel = compactionThresholdLabel(threshold, contextLimitTokens);
+		compactionPercent = compactionThresholdPercent(
+			threshold,
+			contextLimitTokens,
+		);
+	}
 	const clampedPercent = hasPercent
 		? Math.min(Math.max(percentUsed, 0), 100)
 		: 0;
@@ -415,7 +495,7 @@ export const ContextUsageIndicator: React.FC<{
 	const toneClassName = hasContextError
 		? "text-content-destructive"
 		: isDirty || hasResourceIssues
-			? "text-content-warning"
+			? "text-border-warning"
 			: getIndicatorToneClassName(percentUsed, compactionPercent);
 
 	// Group files and skills by directory so every context root is labeled,
@@ -631,7 +711,7 @@ export const ContextUsageIndicator: React.FC<{
 								<ContextResourceAccordionTrigger
 									detail={`${mcpServerItems.filter((server) => server.connected).length} of ${mcpServerItems.length} connected`}
 								>
-									MCP Servers
+									MCP servers
 								</ContextResourceAccordionTrigger>
 								<ContextResourceAccordionContent className="gap-2">
 									{hasMcp && (
@@ -693,23 +773,18 @@ export const ContextUsageIndicator: React.FC<{
 								{hasContextError
 									? contextError
 									: "The workspace context changed since this chat was pinned."}
-								{onRefreshContext && (
-									<ContextAlertActions>
-										<Button
-											size="xs"
-											disabled={isRefreshingContext}
-											onClick={() => onRefreshContext()}
-											variant="outline"
-										>
-											<Spinner size="sm" loading={isRefreshingContext} />
-											Refresh context
-										</Button>
-									</ContextAlertActions>
-								)}
+								<ContextRefreshAction
+									onRefreshContext={onRefreshContext}
+									isRefreshingContext={isRefreshingContext}
+								/>
 							</ContextAlertDescription>
 						</ContextAlert>
 					</div>
 				)}
+				<ContextCompactionAction
+					onCompact={onCompact}
+					compactDisabledReason={compactDisabledReason}
+				/>
 			</PopoverContent>
 		</Popover>
 	);

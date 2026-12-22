@@ -6,6 +6,9 @@ import (
 	"net/http"
 	"slices"
 
+	"golang.org/x/xerrors"
+
+	"github.com/coder/coder/v2/coderd/audit"
 	"github.com/coder/coder/v2/coderd/database"
 	"github.com/coder/coder/v2/coderd/httpapi"
 	"github.com/coder/coder/v2/coderd/httpmw"
@@ -13,13 +16,17 @@ import (
 )
 
 // @Summary Upsert workspace agent port share
+// @Description Shares a port on one of a workspace's agents at the given `share_level`, or updates the share if the port is already shared.
+// @Description The `port` must be from 9 to 65535, the `share_level` is `authenticated`, `organization`, or `public`, and the `protocol` is `http` or `https`.
+// @Description Requires permission to update the workspace.
+// @Description With a Premium license, the template's `max_port_share_level` limits the levels you can set.
 // @ID upsert-workspace-agent-port-share
 // @Security CoderSessionToken
 // @Accept json
 // @Produce json
 // @Tags PortSharing
-// @Param workspace path string true "Workspace ID" format(uuid)
-// @Param request body codersdk.UpsertWorkspaceAgentPortShareRequest true "Upsert port sharing level request"
+// @Param workspace path string true "Workspace ID." format(uuid)
+// @Param request body codersdk.UpsertWorkspaceAgentPortShareRequest true "Port share to create or update. `agent_name` must name an agent in the workspace's latest build, and `port`, `share_level`, and `protocol` are as described above."
 // @Success 200 {object} codersdk.WorkspaceAgentPortShare
 // @Router /api/v2/workspaces/{workspace}/port-share [post]
 func (api *API) postWorkspaceAgentPortShare(rw http.ResponseWriter, r *http.Request) {
@@ -97,27 +104,57 @@ func (api *API) postWorkspaceAgentPortShare(rw http.ResponseWriter, r *http.Requ
 		return
 	}
 
-	psl, err := api.Database.UpsertWorkspaceAgentPortShare(ctx, database.UpsertWorkspaceAgentPortShareParams{
-		WorkspaceID: workspace.ID,
-		AgentName:   req.AgentName,
-		Port:        req.Port,
-		ShareLevel:  database.AppSharingLevel(req.ShareLevel),
-		Protocol:    database.PortShareProtocol(req.Protocol),
-	})
+	// The lock orders the port share handlers for this share, so old is the
+	// row this upsert replaces. READ COMMITTED takes a new snapshot per
+	// statement, so the read sees the previous lock holder's commit.
+	var old, share database.WorkspaceAgentPortShare
+	err = api.Database.InTx(func(tx database.Store) error {
+		err := tx.AcquireLock(ctx, database.LockIDWorkspaceAgentPortShare(workspace.ID, req.AgentName, req.Port))
+		if err != nil {
+			return xerrors.Errorf("acquire port share lock: %w", err)
+		}
+		old, err = tx.GetWorkspaceAgentPortShare(ctx, database.GetWorkspaceAgentPortShareParams{
+			WorkspaceID: workspace.ID,
+			AgentName:   req.AgentName,
+			Port:        req.Port,
+		})
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+		share, err = tx.UpsertWorkspaceAgentPortShare(ctx, database.UpsertWorkspaceAgentPortShareParams{
+			WorkspaceID: workspace.ID,
+			AgentName:   req.AgentName,
+			Port:        req.Port,
+			ShareLevel:  database.AppSharingLevel(req.ShareLevel),
+			Protocol:    database.PortShareProtocol(req.Protocol),
+		})
+		return err
+	}, nil)
 	if err != nil {
 		httpapi.InternalServerError(rw, err)
 		return
 	}
 
-	httpapi.Write(ctx, rw, http.StatusOK, convertPortShare(psl))
+	action := database.AuditActionCreate
+	if old.WorkspaceID == workspace.ID {
+		action = database.AuditActionWrite
+	}
+	auditReq, commitAudit := api.initPortShareAudit(rw, r, workspace, share, action)
+	defer commitAudit()
+	auditReq.Old = old
+	auditReq.New = share
+
+	httpapi.Write(ctx, rw, http.StatusOK, convertPortShare(share))
 }
 
 // @Summary Get workspace agent port shares
+// @Description Returns the ports that a workspace's agents share, ordered by port number, with each port's share level and protocol.
+// @Description Requires permission to read the workspace.
 // @ID get-workspace-agent-port-shares
 // @Security CoderSessionToken
 // @Produce json
 // @Tags PortSharing
-// @Param workspace path string true "Workspace ID" format(uuid)
+// @Param workspace path string true "Workspace ID." format(uuid)
 // @Success 200 {object} codersdk.WorkspaceAgentPortShares
 // @Router /api/v2/workspaces/{workspace}/port-share [get]
 func (api *API) workspaceAgentPortShares(rw http.ResponseWriter, r *http.Request) {
@@ -136,12 +173,15 @@ func (api *API) workspaceAgentPortShares(rw http.ResponseWriter, r *http.Request
 }
 
 // @Summary Delete workspace agent port share
+// @Description Stops sharing a port on one of a workspace's agents.
+// @Description Returns `404` if the port isn't shared.
+// @Description Requires permission to update the workspace.
 // @ID delete-workspace-agent-port-share
 // @Security CoderSessionToken
 // @Accept json
 // @Tags PortSharing
-// @Param workspace path string true "Workspace ID" format(uuid)
-// @Param request body codersdk.DeleteWorkspaceAgentPortShareRequest true "Delete port sharing level request"
+// @Param workspace path string true "Workspace ID." format(uuid)
+// @Param request body codersdk.DeleteWorkspaceAgentPortShareRequest true "Port share to delete, identified by `agent_name` and `port`."
 // @Success 200
 // @Router /api/v2/workspaces/{workspace}/port-share [delete]
 func (api *API) deleteWorkspaceAgentPortShare(rw http.ResponseWriter, r *http.Request) {
@@ -152,11 +192,21 @@ func (api *API) deleteWorkspaceAgentPortShare(rw http.ResponseWriter, r *http.Re
 		return
 	}
 
-	_, err := api.Database.GetWorkspaceAgentPortShare(ctx, database.GetWorkspaceAgentPortShareParams{
-		WorkspaceID: workspace.ID,
-		AgentName:   req.AgentName,
-		Port:        req.Port,
-	})
+	// The lock orders this delete against upserts of the same share, so an
+	// upsert never audits a row this handler deleted under it.
+	var share database.WorkspaceAgentPortShare
+	err := api.Database.InTx(func(tx database.Store) error {
+		err := tx.AcquireLock(ctx, database.LockIDWorkspaceAgentPortShare(workspace.ID, req.AgentName, req.Port))
+		if err != nil {
+			return xerrors.Errorf("acquire port share lock: %w", err)
+		}
+		share, err = tx.DeleteWorkspaceAgentPortShare(ctx, database.DeleteWorkspaceAgentPortShareParams{
+			WorkspaceID: workspace.ID,
+			AgentName:   req.AgentName,
+			Port:        req.Port,
+		})
+		return err
+	}, nil)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			httpapi.Write(ctx, rw, http.StatusNotFound, codersdk.Response{
@@ -169,17 +219,26 @@ func (api *API) deleteWorkspaceAgentPortShare(rw http.ResponseWriter, r *http.Re
 		return
 	}
 
-	err = api.Database.DeleteWorkspaceAgentPortShare(ctx, database.DeleteWorkspaceAgentPortShareParams{
-		WorkspaceID: workspace.ID,
-		AgentName:   req.AgentName,
-		Port:        req.Port,
-	})
-	if err != nil {
-		httpapi.InternalServerError(rw, err)
-		return
-	}
+	auditReq, commitAudit := api.initPortShareAudit(rw, r, workspace, share, database.AuditActionDelete)
+	defer commitAudit()
+	auditReq.Old = share
 
 	rw.WriteHeader(http.StatusOK)
+}
+
+func (api *API) initPortShareAudit(rw http.ResponseWriter, r *http.Request, workspace database.Workspace, share database.WorkspaceAgentPortShare, action database.AuditAction) (*audit.Request[database.WorkspaceAgentPortShare], func()) {
+	return audit.InitRequest[database.WorkspaceAgentPortShare](rw, &audit.RequestParams{
+		Audit:          *api.Auditor.Load(),
+		Log:            api.Logger,
+		Request:        r,
+		OrganizationID: workspace.OrganizationID,
+		Action:         action,
+		AdditionalFields: struct {
+			codersdk.WorkspaceAgentPortShare
+			WorkspaceName  string `json:"workspace_name"`
+			WorkspaceOwner string `json:"workspace_owner"`
+		}{convertPortShare(share), workspace.Name, workspace.OwnerUsername},
+	})
 }
 
 func convertPortShares(shares []database.WorkspaceAgentPortShare) []codersdk.WorkspaceAgentPortShare {

@@ -1,6 +1,7 @@
 import type * as TypesGen from "#/api/typesGenerated";
 import { ACPToolNames } from "../ChatElements/tools/acpToolNames";
 import { mergeACPTranscriptDelta } from "../ChatElements/tools/acpTranscript";
+import { getRenderToolName } from "../ChatElements/tools/coderMCPToolNames";
 import { appendResponseText, appendTextBlock } from "./blockUtils";
 import {
 	ensureToolBlock,
@@ -312,16 +313,18 @@ export const buildStreamTools = (
 	for (const call of calls) {
 		seen.add(call.id);
 		const result = toolResults?.[call.id];
+		const mcpServerConfigId =
+			call.mcpServerConfigId || result?.mcpServerConfigId;
 		merged.push({
 			id: call.id,
-			name: call.name,
+			name: getRenderToolName(call.name, mcpServerConfigId),
 			args: call.args,
 			result: result?.result,
 			reasoning: result?.reasoning,
 			isError: result?.isError ?? false,
 			isMedia: result?.isMedia,
 			status: getStreamToolStatus(result),
-			mcpServerConfigId: call.mcpServerConfigId || result?.mcpServerConfigId,
+			mcpServerConfigId,
 			modelIntent: call.modelIntent,
 			parsedCommands: call.parsedCommands,
 			startedAt: call.startedAt,
@@ -335,7 +338,7 @@ export const buildStreamTools = (
 			if (!seen.has(result.id)) {
 				merged.push({
 					id: result.id,
-					name: result.name,
+					name: getRenderToolName(result.name, result.mcpServerConfigId),
 					result: result.result,
 					reasoning: result.reasoning,
 					isError: result.isError,

@@ -63,7 +63,7 @@ type Handler struct {
 	logger slog.Logger
 	clock  quartz.Clock
 	execer agentexec.Execer
-	gitBin string // path to git binary; empty means "git" (from PATH)
+	gitBin string // name of the git binary, resolved from PATH
 
 	mu            sync.Mutex
 	repoRoots     map[string]struct{}     // watched repo roots
@@ -96,43 +96,59 @@ func NewHandler(logger slog.Logger, opts ...Option) *Handler {
 	}
 
 	// Check if git is available.
-	if _, err := exec.LookPath(h.gitBin); err != nil {
+	if _, ok := h.resolveGit(); !ok {
 		h.logger.Warn(context.Background(), "git binary not found, git scanning disabled")
 	}
 
 	return h
 }
 
-// gitAvailable returns true if the configured git binary can be found
-// in PATH.
-func (h *Handler) gitAvailable() bool {
-	_, err := exec.LookPath(h.gitBin)
-	return err == nil
+// resolveGit searches PATH for the configured git binary and returns
+// its path. It returns false if git cannot be found. Callers pass the
+// resolved path to every git command of one operation, so that an
+// operation searches PATH once instead of once per command.
+func (h *Handler) resolveGit() (string, bool) {
+	gitPath, err := exec.LookPath(h.gitBin)
+	if err != nil {
+		return "", false
+	}
+	return gitPath, true
 }
 
 // Subscribe processes a subscribe message, resolving paths to git repo
 // roots and adding new repos to the watch set. Returns true if any new
 // repo roots were added.
 func (h *Handler) Subscribe(paths []string) bool {
-	if !h.gitAvailable() {
+	gitPath, ok := h.resolveGit()
+	if !ok {
 		return false
 	}
 
 	h.mu.Lock()
 	defer h.mu.Unlock()
 
+	// Resolve each directory once per batch. A refresh must rediscover
+	// repositories created or replaced since the previous subscription.
+	resolved := make(map[string]struct{})
 	added := false
 	for _, p := range paths {
 		if !filepath.IsAbs(p) {
 			continue
 		}
-		p = filepath.Clean(p)
+		dir := filepath.Clean(p)
+		if info, err := os.Stat(dir); err != nil || !info.IsDir() {
+			dir = filepath.Dir(dir)
+		}
+		if _, ok := resolved[dir]; ok {
+			continue
+		}
 
-		root, err := findRepoRoot(h.execer, h.gitBin, p)
+		root, err := findRepoRoot(h.execer, gitPath, dir)
 		if err != nil {
 			// Not a git path — silently ignore.
 			continue
 		}
+		resolved[dir] = struct{}{}
 		if _, ok := h.repoRoots[root]; ok {
 			continue
 		}
@@ -157,7 +173,8 @@ func (h *Handler) RequestScan() {
 // from a known state. Later scans return nil while no repos are
 // subscribed.
 func (h *Handler) Scan(ctx context.Context) *codersdk.WorkspaceAgentGitServerMessage {
-	if !h.gitAvailable() {
+	gitPath, ok := h.resolveGit()
+	if !ok {
 		return nil
 	}
 
@@ -185,7 +202,7 @@ func (h *Handler) Scan(ctx context.Context) *codersdk.WorkspaceAgentGitServerMes
 	}
 	results := make([]scanResult, 0, len(roots))
 	for _, root := range roots {
-		changes, err := getRepoChanges(ctx, h.logger, h.execer, h.gitBin, root)
+		changes, err := getRepoChanges(ctx, h.logger, h.execer, gitPath, root)
 		results = append(results, scanResult{root: root, changes: changes, err: err})
 	}
 
@@ -195,7 +212,7 @@ func (h *Handler) Scan(ctx context.Context) *codersdk.WorkspaceAgentGitServerMes
 
 	for _, res := range results {
 		if res.err != nil {
-			if isRepoDeleted(h.execer, h.gitBin, res.root) {
+			if isRepoDeleted(h.execer, gitPath, res.root) {
 				// Repo root or .git directory was removed.
 				// Emit a removal entry, then evict from watch set.
 				removal := codersdk.WorkspaceAgentRepoChanges{
@@ -336,18 +353,13 @@ func isRepoDeleted(execer agentexec.Execer, gitBin string, repoRoot string) bool
 }
 
 // findRepoRoot uses `git rev-parse --show-toplevel` to find the
-// repository root for the given path.
-func findRepoRoot(execer agentexec.Execer, gitBin string, p string) (string, error) {
-	// If p is a file, start from its parent directory.
-	dir := p
-	if info, err := os.Stat(dir); err != nil || !info.IsDir() {
-		dir = filepath.Dir(dir)
-	}
+// repository root for the given directory.
+func findRepoRoot(execer agentexec.Execer, gitBin string, dir string) (string, error) {
 	cmd := execer.CommandContext(context.Background(), gitBin, "rev-parse", "--show-toplevel")
 	cmd.Dir = dir
 	out, err := cmd.Output()
 	if err != nil {
-		return "", xerrors.Errorf("no git repo found for %s", p)
+		return "", xerrors.Errorf("no git repo found for %s", dir)
 	}
 	root := filepath.FromSlash(strings.TrimSpace(string(out)))
 	// Resolve symlinks and short (8.3) names on Windows so the
@@ -416,10 +428,16 @@ func computeGitDiff(ctx context.Context, logger slog.Logger, execer agentexec.Ex
 		hasCommits = false
 	}
 
+	// Keep patches machine-readable and include full blob IDs so
+	// clients can verify file contents against the diff.
+	diffArgs := []string{
+		"-C", repoRoot, "diff", "--no-ext-diff", "--no-textconv",
+		"--full-index", "--no-color", "--src-prefix=a/", "--dst-prefix=b/",
+	}
 	if hasCommits {
 		// `git diff HEAD` captures both staged and unstaged changes
 		// relative to HEAD in a single unified diff.
-		cmd := execer.CommandContext(ctx, gitBin, "-C", repoRoot, "diff", "HEAD")
+		cmd := execer.CommandContext(ctx, gitBin, append(diffArgs, "HEAD")...)
 		out, err := cmd.Output()
 		if err != nil {
 			return "", xerrors.Errorf("git diff HEAD: %w", err)
@@ -448,7 +466,7 @@ func computeGitDiff(ctx context.Context, logger slog.Logger, execer agentexec.Ex
 		// Use `git diff --no-index /dev/null <file>` to generate
 		// a unified diff for untracked files.
 		var stdout bytes.Buffer
-		untrackedCmd := execer.CommandContext(ctx, gitBin, "-C", repoRoot, "diff", "--no-index", "--", "/dev/null", f)
+		untrackedCmd := execer.CommandContext(ctx, gitBin, append(diffArgs, "--no-index", "--", "/dev/null", f)...)
 		untrackedCmd.Stdout = &stdout
 		// git diff --no-index exits with 1 when files differ,
 		// which is expected. We ignore the error and check for

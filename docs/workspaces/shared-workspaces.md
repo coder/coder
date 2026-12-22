@@ -1,5 +1,7 @@
 ---
 title: Shared workspaces
+description: Let multiple users securely connect to a single Coder workspace to program and debug together.
+icon_path: ./images/icons/generic.svg
 ---
 
 Multiple users can securely connect to a single Coder workspace for programming and debugging.
@@ -89,14 +91,23 @@ For full command details, see [`coder sharing`](../reference/cli/sharing/index.m
 - `admin` allows for all of the above, as well as the ability to rename the workspace, update at any time, and invite others with the `use` role.
 - Neither role allows for the user to delete the workspace.
 - After removing a user/group, a workspace restart is required for the removal to take effect.
+- The users and groups you share with also need permission to view the workspace's template.
+  Refer to [Use a shared workspace](#use-a-shared-workspace).
 
 <a id="using-a-shared-workspace"></a>
 
 #### Use a shared workspace
 
-Once a workspace is shared, you can find the shared workspace by filtering for "Shared" in the Workspaces page.
+The **Workspaces** page lists only the workspaces you own by default.
+To also list workspaces shared with you, select the search field, select **Owner**, then turn on the switch to include workspaces shared with you.
+You can also enter `user:me` in the search field.
 
 ![Sharing with a user or group](../images/user-guides/workspace-sharing-shared-view.png)
+
+To open or manage a shared workspace, you also need permission to view its template.
+[Template permissions](../templates/template-permissions.md) can restrict who has it.
+Without it, the workspace still appears on the **Workspaces** page, with a warning icon next to its name, but you can't open, start, or stop it.
+Ask an administrator for access to the template.
 
 <a id="accessing-workspace-apps-in-shared-workspaces"></a>
 

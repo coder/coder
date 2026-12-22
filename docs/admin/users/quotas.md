@@ -1,5 +1,7 @@
 ---
 title: Quotas
+description: Control resource usage by implementing workspace budgets and credit-based cost management.
+state: [premium]
 ---
 
 Quotas are a mechanism for controlling spend by associating costs with workspace templates and assigning budgets to users.
@@ -96,6 +98,45 @@ The workspace build process dynamically calculates costs, so quota violation fai
 For example, the Workspace Create Form will never get held up by quota enforcement.
 
 ![build-log](../../images/admin/quota-buildlog.png)
+
+## Concurrent builds
+
+When many builds for one user start at once, for example when a schedule autostarts dozens of their workspaces, Coder checks quota for one of those builds at a time.
+This holds across all replicas, for each user in each organization.
+Builds for different users don't wait for each other.
+
+A build waits up to 2&nbsp;minutes for the quota checks ahead of it.
+If it waits longer, the build fails with `timed out waiting for the workspace quota lock`.
+The same error appears if the wait is longer than a `statement_timeout` you set for the Coder database user.
+
+To keep a burst for many users from taking every database connection, each replica lets half of its database connections, and at least one, wait for a quota check.
+The connection limit is [`--postgres-conn-max-open`](../../reference/cli/server/index.md#--postgres-conn-max-open), 10 by default.
+Other builds wait without holding a connection.
+
+### Monitor quota checks
+
+Each replica exports these [Prometheus metrics](../integrations/prometheus.md):
+
+| Metric                                            | Description                                                                                                                                                                                           |
+|---------------------------------------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `coderd_workspace_quota_lock_wait_seconds`        | How long builds waited for the quota checks ahead of them. The `isolation` label is `read_committed`, or `serializable` when you [force serializable quota checks](#force-serializable-quota-checks). |
+| `coderd_workspace_quota_lock_wait_timeouts_total` | Builds that failed because they waited too long.                                                                                                                                                      |
+| `coderd_workspace_quota_lock_waiters`             | Builds that are waiting now. The `wait` label is `database` for builds that hold a database connection while they wait, and `polling` for builds that don't.                                          |
+
+### Upgrades
+
+If replicas of an earlier version and this version run at the same time, for example during a rolling update, both versions can check quota.
+The database makes the quota checks of the earlier version retry instead of admitting builds over a user's budget.
+Those retries can still fail builds when many start at once, so avoid running both versions while your schedules autostart workspaces.
+Before you upgrade a deployment with more than one replica, refer to [Upgrade best practices](../../install/operate/upgrade/best-practices.md#pre-upgrade-strategy-for-kubernetes-ha-deployments).
+
+### Force serializable quota checks
+
+If quota checks misbehave after an upgrade, you can make a replica check quota the way earlier versions did.
+Set `CODER_WORKSPACE_QUOTA_SERIALIZABLE_COMMITS=true`, or pass `--workspace-quota-serializable-commits`, and restart the replica.
+Replicas with and without the option can run together.
+With the option, concurrent builds for one user retry when they conflict instead of waiting, which costs more database work during large bursts.
+The option doesn't appear in `coder server --help`.
 
 ## Up next
 

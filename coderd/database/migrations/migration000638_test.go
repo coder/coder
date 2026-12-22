@@ -28,8 +28,7 @@ func TestMigration000638QueuedMessagesConcurrentTraffic(t *testing.T) {
 	// transaction.
 	t.Run("UpReadQueueWhileMigrationWaits", func(t *testing.T) {
 		t.Parallel()
-		sqlDB := testSQLDB(t)
-		stepTo(t, sqlDB, 637)
+		sqlDB, _ := testDBAt(t, 637)
 		migrationSQL, err := os.ReadFile("000638_chat_queued_messages_editing_since.up.sql")
 		require.NoError(t, err)
 
@@ -164,8 +163,7 @@ func TestMigration000638QueuedMessagesConcurrentTraffic(t *testing.T) {
 // chat and owner IDs.
 func setupEditingSinceDown(t *testing.T) (ctx context.Context, sqlDB *sql.DB, migrationSQL []byte, chatID, userID uuid.UUID) {
 	t.Helper()
-	sqlDB = testSQLDB(t)
-	stepTo(t, sqlDB, 638)
+	sqlDB, _ = testDBAt(t, 638)
 	migrationSQL, err := os.ReadFile("000638_chat_queued_messages_editing_since.down.sql")
 	require.NoError(t, err)
 
@@ -253,4 +251,24 @@ func requireNoDeadlockVictim(ctx context.Context, t *testing.T, who string, done
 		t.Fatalf("%s: %v: %s", who, err, pqErr.Detail)
 	}
 	require.NoError(t, err, who)
+}
+
+// async runs fn in a goroutine and returns a channel that receives its
+// result.
+func async(fn func() error) <-chan error {
+	done := make(chan error, 1)
+	go func() { done <- fn() }()
+	return done
+}
+
+// dedicatedConn returns a connection that stays checked out for the test and
+// its backend PID.
+func dedicatedConn(ctx context.Context, t *testing.T, db *sql.DB) (*sql.Conn, int) {
+	t.Helper()
+	conn, err := db.Conn(ctx)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = conn.Close() })
+	var pid int
+	require.NoError(t, conn.QueryRowContext(ctx, `SELECT pg_backend_pid()`).Scan(&pid))
+	return conn, pid
 }

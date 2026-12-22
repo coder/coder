@@ -1,0 +1,5 @@
+title: Coder Desktop
+path: ./index.md
+children:
+  - title: Coder Desktop Connect and sync
+    path: ./desktop-connect-sync.md

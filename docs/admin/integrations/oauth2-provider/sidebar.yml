@@ -1,0 +1,15 @@
+title: OAuth2 provider
+path: ./index.md
+children:
+  - title: Integration patterns
+    path: ./integration-patterns.md
+  - title: Scopes
+    path: ./scopes.md
+  - title: Token management
+    path: ./token-management.md
+  - title: Callback URL schemes
+    path: ./callback-url-schemes.md
+  - title: Troubleshooting
+    path: ./troubleshooting.md
+  - title: Security and limitations
+    path: ./security.md

@@ -1,0 +1,23 @@
+title: Networking
+path: ./index.md
+children:
+  - title: Port forwarding
+    path: ./port-forwarding.md
+  - title: STUN and NAT
+    path: ./stun.md
+  - title: Self-host a STUN server
+    path: ./self-hosted-stun.md
+  - title: Workspace proxies
+    path: ./workspace-proxies.md
+  - title: High availability
+    path: ./high-availability.md
+  - title: Wildcard access URLs
+    path: ./wildcard-access-url.md
+  - title: Apache reverse proxy
+    path: ./reverse-proxy-apache.md
+  - title: Caddy
+    path: ./reverse-proxy-caddy.md
+  - title: NGINX reverse proxy
+    path: ./reverse-proxy-nginx.md
+  - title: Troubleshooting
+    path: ./troubleshooting.md

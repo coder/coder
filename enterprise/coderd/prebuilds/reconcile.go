@@ -909,7 +909,7 @@ func (c *StoreReconciler) createPrebuiltWorkspace(ctx context.Context, prebuiltW
 			LastUsedAt:        c.clock.Now(),
 			AutomaticUpdates:  database.AutomaticUpdatesNever,
 			AutostartSchedule: sql.NullString{},
-			Ttl:               sql.NullInt64{},
+			TTL:               sql.NullInt64{},
 			NextStartAt:       sql.NullTime{},
 		})
 		if err != nil {

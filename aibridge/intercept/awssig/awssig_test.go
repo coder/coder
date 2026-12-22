@@ -48,7 +48,7 @@ func TestSignMiddlewareService(t *testing.T) {
 			}
 
 			resp, err := mw(req, func(r *http.Request) (*http.Response, error) {
-				return http.DefaultClient.Do(r)
+				return upstream.Client().Do(r)
 			})
 			require.NoError(t, err)
 			defer resp.Body.Close()
@@ -94,7 +94,7 @@ func TestSignMiddlewareRestoresBody(t *testing.T) {
 	require.NoError(t, err)
 
 	resp, err := mw(req, func(r *http.Request) (*http.Response, error) {
-		return http.DefaultClient.Do(r)
+		return upstream.Client().Do(r)
 	})
 	require.NoError(t, err)
 	defer resp.Body.Close()

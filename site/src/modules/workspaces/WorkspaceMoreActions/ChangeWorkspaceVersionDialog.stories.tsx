@@ -1,10 +1,20 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, fn, userEvent, waitFor, within } from "storybook/test";
+import {
+	expect,
+	fn,
+	screen,
+	spyOn,
+	userEvent,
+	waitFor,
+	within,
+} from "storybook/test";
+import { API } from "#/api/api";
 import { templateVersionsQueryKey } from "#/api/queries/templates";
 import {
 	MockTemplateVersion,
 	MockTemplateVersionWithMarkdownMessage,
 	MockWorkspace,
+	mockApiError,
 } from "#/testHelpers/entities";
 import { ChangeWorkspaceVersionDialog } from "./ChangeWorkspaceVersionDialog";
 
@@ -74,6 +84,27 @@ export const MarkdownMessage: Story = {
 				template_version_id: MockTemplateVersionWithMarkdownMessage.id,
 			},
 		},
+	},
+};
+
+export const Loading: Story = {
+	parameters: { queries: [] },
+	beforeEach: () => {
+		spyOn(API, "getTemplateVersions").mockReturnValue(new Promise(() => {}));
+	},
+	play: async () => {
+		await userEvent.click(
+			screen.getByRole("button", { name: "Template version" }),
+		);
+	},
+};
+
+export const LoadError: Story = {
+	parameters: { queries: [] },
+	beforeEach: () => {
+		spyOn(API, "getTemplateVersions").mockRejectedValue(
+			mockApiError({ message: "Failed to load the template versions." }),
+		);
 	},
 };
 

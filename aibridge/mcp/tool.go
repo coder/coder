@@ -101,11 +101,13 @@ func (t *Tool) Call(ctx context.Context, input any, tracer trace.Tracer) (_ *mcp
 		logFn = t.Logger.Warn
 	}
 
-	// We don't log MCP results because they could be large or contain sensitive information.
+	// Neither the input nor the result is logged: both can carry prompt-derived
+	// content or credentials, and this line is written whatever the structured
+	// logging setting (debug on success, warn on failure).
 	logFn(ctx, "injected tool invoked",
 		slog.F("name", t.Name),
 		slog.F("server", t.ServerName),
-		slog.F("input", inputJSON),
+		slog.F("input_bytes", len(inputJSON)),
 		slog.F("duration_sec", time.Since(start).Seconds()),
 		slog.Error(outErr),
 	)

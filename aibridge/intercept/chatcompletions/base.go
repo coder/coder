@@ -133,16 +133,7 @@ func (i *interceptionBase) Setup(logger slog.Logger, rec recorder.Recorder, mcpP
 }
 
 func (i *interceptionBase) CorrelatingToolCallID() *string {
-	if len(i.req.Messages) == 0 {
-		return nil
-	}
-
-	// The tool result should be the last input message.
-	msg := i.req.Messages[len(i.req.Messages)-1]
-	if msg.OfTool == nil {
-		return nil
-	}
-	return &msg.OfTool.ToolCallID
+	return i.req.CorrelatingToolCallID()
 }
 
 func (i *interceptionBase) baseTraceAttributes(r *http.Request, streaming bool) []attribute.KeyValue {

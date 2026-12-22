@@ -86,12 +86,7 @@ export const ProposePlanTool: React.FC<{
 			{hasDisplayContent ? (
 				<>
 					<Response>{displayContent}</Response>
-					<div className="group/plan-actions flex items-center gap-2">
-						<CopyButton
-							text={displayContent}
-							label="Copy plan"
-							className="opacity-0 transition-opacity group-hover/plan-actions:opacity-100 focus-visible:opacity-100"
-						/>
+					<div className="group/plan-actions -ml-2 flex items-center gap-2">
 						{canImplementPlan && (
 							<Tooltip>
 								<TooltipTrigger asChild>
@@ -120,6 +115,11 @@ export const ProposePlanTool: React.FC<{
 								<TooltipContent>Implement plan</TooltipContent>
 							</Tooltip>
 						)}
+						<CopyButton
+							text={displayContent}
+							label="Copy plan"
+							className="opacity-0 transition-opacity group-hover/plan-actions:opacity-100 focus-visible:opacity-100"
+						/>
 					</div>
 				</>
 			) : (

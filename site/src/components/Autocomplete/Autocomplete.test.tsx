@@ -1,17 +1,23 @@
+import { composeStories } from "@storybook/react-vite";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { createRef, useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { Autocomplete } from "./Autocomplete";
+import * as stories from "./Autocomplete.stories";
+
+const { SearchAndFilter } = composeStories(stories);
 
 const options = [
 	{ id: "apple", name: "Apple" },
 	{ id: "mango", name: "Mango" },
 ];
 
-describe(Autocomplete.name, () => {
-	it("clears the selection from the keyboard", async () => {
+describe("Autocomplete", () => {
+	it("clears the selection from the keyboard and refocuses the trigger", async () => {
 		const user = userEvent.setup();
 		const onChange = vi.fn();
+		const triggerRef = createRef<HTMLButtonElement>();
 		render(
 			<Autocomplete
 				value={options[1]}
@@ -19,11 +25,14 @@ describe(Autocomplete.name, () => {
 				options={options}
 				getOptionValue={(option) => option.id}
 				getOptionLabel={(option) => option.name}
+				triggerRef={triggerRef}
 			/>,
 		);
 
+		const trigger = screen.getByRole("button", { name: "Mango" });
+		expect(triggerRef.current).toBe(trigger);
 		await user.tab();
-		expect(screen.getByRole("button", { name: "Mango" })).toHaveFocus();
+		expect(trigger).toHaveFocus();
 		await user.tab();
 		expect(
 			screen.getByRole("button", { name: "Clear selection" }),
@@ -31,6 +40,7 @@ describe(Autocomplete.name, () => {
 		await user.keyboard("{Enter}");
 
 		expect(onChange).toHaveBeenCalledWith(null);
+		expect(trigger).toHaveFocus();
 	});
 
 	it("names the search input with the placeholder", async () => {
@@ -56,6 +66,29 @@ describe(Autocomplete.name, () => {
 		expect(onInputChange).toHaveBeenCalledWith("m");
 	});
 
+	it("names the popup the trigger opens and announces its type", async () => {
+		const user = userEvent.setup();
+		render(
+			<Autocomplete
+				value={null}
+				onChange={vi.fn()}
+				options={["Mango"]}
+				getOptionValue={(option) => option}
+				getOptionLabel={(option) => option}
+				placeholder="Select a fruit"
+			/>,
+		);
+
+		const trigger = screen.getByRole("button", { name: "Select a fruit" });
+		await user.click(trigger);
+		const popup = await screen.findByRole("dialog", { name: "Select a fruit" });
+
+		expect(trigger).toHaveAttribute(
+			"aria-haspopup",
+			popup.getAttribute("role"),
+		);
+	});
+
 	it("announces while options are loading", async () => {
 		const user = userEvent.setup();
 		render(
@@ -77,4 +110,183 @@ describe(Autocomplete.name, () => {
 		);
 		expect(status).toHaveTextContent("Loading");
 	});
+
+	it("selects a different option and closes the popup", async () => {
+		const user = userEvent.setup();
+		const onChange = vi.fn();
+		render(
+			<Autocomplete
+				value={options[0]}
+				onChange={onChange}
+				options={options}
+				getOptionValue={(option) => option.id}
+				getOptionLabel={(option) => option.name}
+				placeholder="Select a fruit"
+			/>,
+		);
+
+		const trigger = screen.getByRole("button", { name: "Apple" });
+		await user.click(trigger);
+		await user.click(await screen.findByRole("option", { name: "Mango" }));
+
+		expect(onChange).toHaveBeenCalledWith(options[1]);
+		expect(trigger).toHaveAttribute("aria-expanded", "false");
+	});
+
+	it("selects a popup match by label with Enter and returns focus to the trigger", async () => {
+		const user = userEvent.setup();
+		render(<SearchAndFilter />);
+
+		await user.click(screen.getByRole("button", { name: "Select a fruit" }));
+		const searchInput = await screen.findByRole("combobox", {
+			name: "Select a fruit",
+		});
+		await user.type(searchInput, "ban{Enter}");
+
+		expect(await screen.findByRole("button", { name: "Banana" })).toHaveFocus();
+	});
+
+	it("keeps focus after inline keyboard selection, closes on Escape and handles Enter without matches", async () => {
+		const user = userEvent.setup();
+		const onEnterEmpty = vi.fn();
+		const onChange = vi.fn();
+		const banana = { id: "banana", name: "Banana" };
+		const InlineAutocomplete = () => {
+			const [inputValue, setInputValue] = useState("");
+			const filtered = [...options, banana].filter((fruit) =>
+				fruit.name.toLowerCase().includes(inputValue.toLowerCase()),
+			);
+			return (
+				<Autocomplete
+					value={null}
+					onChange={onChange}
+					options={filtered}
+					getOptionValue={(option) => option.id}
+					getOptionLabel={(option) => option.name}
+					placeholder="Search fruits"
+					inputValue={inputValue}
+					onInputChange={setInputValue}
+					onEnterEmpty={onEnterEmpty}
+					inlineSearch
+					clearable={false}
+				/>
+			);
+		};
+		render(<InlineAutocomplete />);
+
+		const input = screen.getByRole("combobox");
+		await user.type(input, "an");
+		expect(input).toHaveAttribute("aria-expanded", "true");
+		await user.keyboard("{ArrowDown}{ArrowUp}{ArrowDown}{Enter}");
+		expect(onChange).toHaveBeenCalledWith(banana);
+		expect(input).toHaveFocus();
+
+		await user.click(input);
+		expect(input).toHaveAttribute("aria-expanded", "true");
+		await user.keyboard("{Escape}");
+		expect(input).toHaveAttribute("aria-expanded", "false");
+
+		await user.click(input);
+		await user.clear(input);
+		await user.keyboard("dragonfruit");
+		expect(input).toHaveAttribute("aria-expanded", "false");
+
+		await user.keyboard("{Enter}");
+		expect(onEnterEmpty).toHaveBeenCalledTimes(1);
+	});
 });
+
+it.each([false, true])(
+	"marks the chosen option as selected (inlineSearch: %s)",
+	async (inlineSearch) => {
+		const user = userEvent.setup();
+		render(
+			<Autocomplete
+				value="Papaya"
+				onChange={vi.fn()}
+				options={["Mango", "Papaya"]}
+				getOptionValue={(option) => option}
+				getOptionLabel={(option) => option}
+				placeholder="Select a fruit"
+				inlineSearch={inlineSearch}
+			/>,
+		);
+
+		if (inlineSearch) {
+			await user.click(screen.getByRole("combobox"));
+		} else {
+			await user.click(screen.getByRole("button", { name: /Papaya/ }));
+		}
+		await screen.findByRole("option", { name: "Mango" });
+		expect(screen.getByRole("option", { selected: true })).toHaveAccessibleName(
+			"Papaya",
+		);
+	},
+);
+
+it("points the inline search input at the highlighted option", async () => {
+	const user = userEvent.setup();
+	render(
+		<Autocomplete
+			value={null}
+			onChange={vi.fn()}
+			options={["Mango", "Papaya"]}
+			getOptionValue={(option) => option}
+			getOptionLabel={(option) => option}
+			placeholder="Select a fruit"
+			inlineSearch
+		/>,
+	);
+
+	const input = screen.getByRole("combobox");
+	await user.click(input);
+	await user.keyboard("{ArrowUp}");
+
+	expect(input).toHaveAttribute(
+		"aria-controls",
+		screen.getByRole("listbox").id,
+	);
+	expect(input).toHaveAttribute(
+		"aria-activedescendant",
+		screen.getByRole("option", { name: "Papaya" }).id,
+	);
+});
+
+it.each([
+	["the highlighted option", "{ArrowUp}", "man", "Mango"],
+	["options ahead of the match, shifting its position", "", "pe", "Pear"],
+])(
+	"keeps a match highlighted after typing filters out %s",
+	async (_, keys, query, expected) => {
+		const user = userEvent.setup();
+		const onChange = vi.fn();
+		const FilteredAutocomplete = () => {
+			const [inputValue, setInputValue] = useState("");
+			return (
+				<Autocomplete
+					value={null}
+					onChange={onChange}
+					options={["Mango", "Papaya", "Pear"].filter((option) =>
+						option.toLowerCase().includes(inputValue.toLowerCase()),
+					)}
+					getOptionValue={(option) => option}
+					getOptionLabel={(option) => option}
+					inputValue={inputValue}
+					onInputChange={setInputValue}
+					placeholder="Select a fruit"
+					inlineSearch
+				/>
+			);
+		};
+		render(<FilteredAutocomplete />);
+
+		await user.click(screen.getByRole("combobox"));
+		if (keys) {
+			await user.keyboard(keys);
+		}
+		await user.type(screen.getByRole("combobox"), query);
+		await user.keyboard("{Enter}");
+
+		expect(onChange).toHaveBeenCalledWith(expected);
+	},
+);

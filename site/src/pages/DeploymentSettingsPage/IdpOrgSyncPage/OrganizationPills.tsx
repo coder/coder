@@ -50,7 +50,7 @@ const OverflowPillList: React.FC<OverflowPillProps> = ({ organizations }) => {
 			</TooltipTrigger>
 
 			<TooltipContent className="px-4 py-3 border-surface-quaternary">
-				<ul className="flex flex-col gap-2 list-none my-0 pl-0">
+				<ul className="flex flex-col gap-2 my-0 pl-0">
 					{organizations.map((organization) => (
 						<li key={organization.name}>
 							<Badge

@@ -1,4 +1,3 @@
-import { isAxiosError } from "axios";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "react-query";
 import { Navigate, useNavigate, useParams } from "react-router";
@@ -14,12 +13,14 @@ import { toast } from "#/components/Toaster/toast";
 import { deriveProviderStates } from "#/modules/aiModels/providerStates";
 import { pageTitle } from "#/utils/page";
 import {
+	isForbiddenOrNotFoundError,
 	organizationAddModelPath,
 	splitModelQueryErrors,
 	useOrganizationModels,
 	useOrganizationModelsPath,
 } from "../organizationModels";
 import UpdateModelPageView from "./UpdateModelPageView";
+import { useAIModelPageRedirect } from "./useAIModelPageRedirect";
 
 const UpdateModelPage: React.FC = () => {
 	const { modelId } = useParams<{ modelId: string }>();
@@ -42,6 +43,7 @@ const UpdateModelPage: React.FC = () => {
 		organizationModelsQuery,
 	);
 	const model = modelQuery.data;
+	const redirect = useAIModelPageRedirect(model);
 	const currentDefaultModel = models.find((model) => model.is_default);
 
 	const [providerKeyOverride, setProviderKeyOverride] = useState<string | null>(
@@ -58,21 +60,20 @@ const UpdateModelPage: React.FC = () => {
 		return <Navigate to={modelsPath} replace />;
 	}
 
-	if (modelQuery.isLoading || organizationModelsQuery.isLoading) {
+	if (
+		modelQuery.isLoading ||
+		organizationModelsQuery.isLoading ||
+		redirect.pending
+	) {
 		return (
 			<>
-				<title>{pageTitle("Loading...", "AI Settings")}</title>
+				<title>{pageTitle("Loading...", "AI settings")}</title>
 				<Loader fullscreen />
 			</>
 		);
 	}
 
-	if (
-		modelQuery.error &&
-		isAxiosError(modelQuery.error) &&
-		(modelQuery.error.response?.status === 403 ||
-			modelQuery.error.response?.status === 404)
-	) {
+	if (isForbiddenOrNotFoundError(modelQuery.error)) {
 		return <UpdateModelPageView state="notFound" />;
 	}
 
@@ -82,6 +83,10 @@ const UpdateModelPage: React.FC = () => {
 
 	if (!model) {
 		return <UpdateModelPageView state="notFound" />;
+	}
+
+	if (redirect.to) {
+		return <Navigate to={redirect.to} replace />;
 	}
 
 	return (

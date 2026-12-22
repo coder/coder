@@ -294,22 +294,29 @@ export const provisionerJobs = (
 	};
 };
 
-export const permittedOrganizationsKey = (check: AuthorizationCheck) => [
-	"organizations",
-	"permitted",
-	check,
-];
+/** Scope permission results to the supplied organizations, if any. */
+export const permittedOrganizationsKey = (
+	check: AuthorizationCheck,
+	organizations?: readonly Organization[],
+) => {
+	const key = ["organizations", "permitted", check];
+	return organizations ? [...key, organizations.map((org) => org.id)] : key;
+};
 
 /**
  * Fetch organizations the current user is permitted to use for a given
- * action. Fetches all organizations, runs a per-org authorization
- * check, and returns only those that pass.
+ * action. Runs a per-org authorization check and returns only those that
+ * pass. It checks the given organizations, or fetches every organization when
+ * none are given.
  */
-export const permittedOrganizations = (check: AuthorizationCheck) => {
+export const permittedOrganizations = (
+	check: AuthorizationCheck,
+	organizations?: readonly Organization[],
+) => {
 	return {
-		queryKey: permittedOrganizationsKey(check),
+		queryKey: permittedOrganizationsKey(check, organizations),
 		queryFn: async (): Promise<Organization[]> => {
-			const orgs = await API.getOrganizations();
+			const orgs = organizations ?? (await API.getOrganizations());
 			const checks = Object.fromEntries(
 				orgs.map((org) => [
 					org.id,

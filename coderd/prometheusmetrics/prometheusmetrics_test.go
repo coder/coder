@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"reflect"
 	"sync/atomic"
@@ -1022,6 +1023,95 @@ func TestAgentStatsSessionCounts(t *testing.T) {
 	}
 }
 
+func TestAgentStatsAggregatedCounts(t *testing.T) {
+	t.Parallel()
+
+	alice := database.GetWorkspaceAgentStatsAndLabelsRow{
+		Username: "alice", WorkspaceName: "ws-a", AgentName: "main",
+		ConnectionCount: 2,
+		SessionCounts:   json.RawMessage(`{"vscode":1,"intellij":2,"reconnecting_pty":3,"ssh":4}`),
+	}
+	bob := database.GetWorkspaceAgentStatsAndLabelsRow{
+		Username: "bob", WorkspaceName: "ws-b", AgentName: "main",
+		ConnectionCount: 5,
+		SessionCounts:   json.RawMessage(`{"cursor":10,"goland":20,"reconnecting_pty":30,"zed":40}`),
+	}
+	// A fast restart reports the old build's agent next to its replacement
+	// under the same username, workspace name, and agent name.
+	aliceReplacement := bob
+	aliceReplacement.Username, aliceReplacement.WorkspaceName = alice.Username, alice.WorkspaceName
+
+	for _, tc := range []struct {
+		name   string
+		labels []string
+		rows   []database.GetWorkspaceAgentStatsAndLabelsRow
+		series prometheus.Labels
+		// want holds one value per count gauge, in the order of countGauges.
+		want []int
+	}{
+		{
+			// Agents sharing a name collapse onto one series when aggregating
+			// by agent name, so each count gauge reports their total.
+			// template_name is accepted but dropped, leaving agent_name.
+			name:   "AggregatedAgentsSum",
+			labels: []string{agentmetrics.LabelAgentName, agentmetrics.LabelTemplateName},
+			rows:   []database.GetWorkspaceAgentStatsAndLabelsRow{alice, bob},
+			series: prometheus.Labels{agentmetrics.LabelAgentName: "main"},
+			want:   []int{7, 11, 22, 33, 44, 33},
+		},
+		{
+			// The default labels give each live agent its own series, so a
+			// superseded agent must not add its last counts to its replacement.
+			name:   "SupersededAgentNotSummed",
+			rows:   []database.GetWorkspaceAgentStatsAndLabelsRow{alice, aliceReplacement},
+			series: prometheus.Labels{agentmetrics.LabelUsername: "alice", agentmetrics.LabelWorkspaceName: "ws-a", agentmetrics.LabelAgentName: "main"},
+			want:   []int{5, 10, 20, 30, 40, 30},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			ctx := testutil.Context(t, testutil.WaitLong)
+			store := &sessionStatsStore{responses: make(chan sessionStatsResponse)}
+			registry := prometheus.NewRegistry()
+			closeFn, err := prometheusmetrics.AgentStats(ctx, slogtest.Make(t, nil), registry, store,
+				time.Now().Add(-time.Minute), time.Millisecond, tc.labels, false)
+			require.NoError(t, err)
+			t.Cleanup(closeFn)
+
+			select {
+			case store.responses <- sessionStatsResponse{rows: tc.rows}:
+			case <-ctx.Done():
+				t.Fatal(ctx.Err())
+			}
+			// AgentStats records the execution sample after committing the gauges.
+			require.Eventually(t, func() bool {
+				executions := promhelp.MetricValue(t, registry,
+					"coderd_prometheusmetrics_agentstats_execution_seconds", prometheus.Labels{})
+				return executions.GetHistogram().GetSampleCount() >= 1
+			}, testutil.WaitShort, testutil.IntervalFast)
+
+			appSeries := maps.Clone(tc.series)
+			appSeries["app_name"] = "reconnecting_pty"
+			countGauges := []struct {
+				name   string
+				labels prometheus.Labels
+			}{
+				{"coderd_agentstats_connection_count", tc.series},
+				{"coderd_agentstats_session_count_vscode", tc.series},
+				{"coderd_agentstats_session_count_jetbrains", tc.series},
+				{"coderd_agentstats_session_count_reconnecting_pty", tc.series},
+				{"coderd_agentstats_session_count_ssh", tc.series},
+				{"coderd_agentstats_session_count", appSeries},
+			}
+			require.Len(t, tc.want, len(countGauges))
+			for i, gauge := range countGauges {
+				assert.Equal(t, tc.want[i], promhelp.GaugeValue(t, registry, gauge.name, gauge.labels), gauge.name)
+			}
+		})
+	}
+}
+
 func TestExperimentsMetric(t *testing.T) {
 	t.Parallel()
 
@@ -1265,6 +1355,7 @@ func insertRunning(t *testing.T, db database.Store, u database.User, org databas
 	})
 	require.NoError(t, err)
 	err = db.InsertWorkspaceBuild(context.Background(), database.InsertWorkspaceBuildParams{
+		DeadlineReason:    database.WorkspaceBuildDeadlineReasonBuild,
 		ID:                uuid.New(),
 		WorkspaceID:       workspace.ID,
 		JobID:             job.ID,

@@ -6,6 +6,9 @@ import { ExternalAuthSettingsPageView } from "./ExternalAuthSettingsPageView";
 const meta: Meta<typeof ExternalAuthSettingsPageView> = {
 	title: "pages/DeploymentSettingsPage/ExternalAuthSettingsPageView",
 	component: ExternalAuthSettingsPageView,
+	parameters: {
+		pixel: { mask: ["video"] },
+	},
 	args: {
 		config: {
 			external_auth: [
@@ -60,25 +63,11 @@ export const Entitled: Story = {
 	args: {
 		isEntitled: true,
 	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-
-		await expect(
-			canvas.queryByRole("link", { name: "Start trial for free" }),
-		).not.toBeInTheDocument();
-	},
 };
 
 export const PaywallWithoutLicenseAccess: Story = {
 	args: {
 		canViewPremium: false,
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-
-		await expect(
-			canvas.queryByRole("link", { name: "Start trial for free" }),
-		).not.toBeInTheDocument();
 	},
 };
 

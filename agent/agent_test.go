@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -23,6 +24,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -47,10 +49,12 @@ import (
 	"cdr.dev/slog/v3/sloggers/slogtest"
 	"github.com/coder/coder/v2/agent"
 	"github.com/coder/coder/v2/agent/agentcontainers"
+	"github.com/coder/coder/v2/agent/agentcontextconfig"
 	"github.com/coder/coder/v2/agent/agentssh"
 	"github.com/coder/coder/v2/agent/agenttest"
 	"github.com/coder/coder/v2/agent/proto"
 	"github.com/coder/coder/v2/agent/usershell"
+	"github.com/coder/coder/v2/agent/usershell/usershelltest"
 	"github.com/coder/coder/v2/codersdk"
 	"github.com/coder/coder/v2/codersdk/agentsdk"
 	"github.com/coder/coder/v2/codersdk/workspacesdk"
@@ -110,6 +114,7 @@ func TestAgent_ImmediateClose(t *testing.T) {
 	options := agent.Options{
 		Client:                 client,
 		Filesystem:             fs,
+		EnvInfo:                usershelltest.HomeEnvInfo(t.TempDir()),
 		Logger:                 logger.Named("agent"),
 		ReconnectingPTYTimeout: 0,
 		EnvironmentVariables:   map[string]string{},
@@ -193,6 +198,7 @@ func TestAgent_FlushFlightRecorderOnDisconnect(t *testing.T) {
 	agentUnderTest := agent.New(agent.Options{
 		Client:     &eofClient{Client: baseClient},
 		Filesystem: afero.NewMemMapFs(),
+		EnvInfo:    usershelltest.HomeEnvInfo(t.TempDir()),
 		Logger:     logger.Named("agent"),
 	})
 	t.Cleanup(func() {
@@ -469,6 +475,39 @@ func TestAgent_Stats_Magic(t *testing.T) {
 		)
 	})
 
+	t.Run("TracksZed", func(t *testing.T) {
+		t.Parallel()
+		if runtime.GOOS == "windows" {
+			t.Skip("Uses a POSIX shell comment to mimic Zed's proxy command")
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), testutil.WaitLong)
+		defer cancel()
+		conn, agentClient, stats, _, _ := setupAgent(t, agentsdk.Manifest{}, 0)
+		sshClient, err := conn.SSHClient(ctx)
+		require.NoError(t, err)
+		defer sshClient.Close()
+		session, err := sshClient.NewSession()
+		require.NoError(t, err)
+		defer session.Close()
+		stdin, err := session.StdinPipe()
+		require.NoError(t, err)
+		// Zed sends no app name; the agent detects its proxy command line.
+		err = session.Start("cat # .zed_server/zed-remote-server-stable-1.0.0 proxy --identifier test")
+		require.NoError(t, err)
+		require.Eventuallyf(t, func() bool {
+			s, ok := <-stats
+			return ok && s.SessionCounts["zed"] == 1 && s.SessionCounts["ssh"] == 0
+		}, testutil.WaitLong, testutil.IntervalFast, "never saw zed session")
+
+		_ = stdin.Close()
+		require.NoError(t, session.Wait())
+
+		assertConnectionReport(t, agentClient,
+			proto.ConnectEvent{Method: proto.Connection_METHOD_SSH, AppName: "zed"},
+			proto.DisconnectEvent{Reason: string(codersdk.DisconnectReasonGraceful)},
+		)
+	})
+
 	for _, shutdown := range []bool{false, true} {
 		name := "TracksJetBrains"
 		if shutdown {
@@ -479,8 +518,6 @@ func TestAgent_Stats_Magic(t *testing.T) {
 			if runtime.GOOS != "linux" {
 				t.Skip("JetBrains tracking is only supported on Linux")
 			}
-
-			ctx := testutil.Context(t, testutil.WaitLong)
 
 			// JetBrains tracking works by looking at the process name listening on the
 			// forwarded port.  If the process's command line includes the magic string
@@ -504,12 +541,15 @@ func TestAgent_Stats_Magic(t *testing.T) {
 
 			// The echo server prints its port as the first line.
 			sc := bufio.NewScanner(stdout)
-			sc.Scan()
+			require.True(t, sc.Scan(), "echo server did not print its port: %v", sc.Err())
 			remotePort := sc.Text()
 
+			ctx := testutil.Context(t, testutil.WaitLong)
 			sink := testutil.NewFakeSink(t)
+			logger := slog.Make(sink).Leveled(slog.LevelInfo).FlightRecorder(1)
+			logger.Debug(ctx, "making sure there is at least one debug log")
 			conn, agentClient, stats, _, agnt := setupAgent(t, agentsdk.Manifest{}, 0, func(_ *agenttest.Client, o *agent.Options) {
-				o.Logger = sink.Logger()
+				o.Logger = logger
 			})
 			sshClient, err := conn.SSHClient(ctx)
 			require.NoError(t, err)
@@ -543,6 +583,7 @@ func TestAgent_Stats_Magic(t *testing.T) {
 					},
 				)
 				requireDisconnectLog(t, sink, "JetBrains channel closed", "", codersdk.DisconnectReasonServerShutdown)
+				requireDebugFlushed(t, sink, codersdk.DisconnectReasonServerShutdown)
 				return
 			}
 
@@ -563,11 +604,13 @@ func TestAgent_Stats_Magic(t *testing.T) {
 			assertConnectionReport(t, agentClient,
 				proto.ConnectEvent{Method: proto.Connection_METHOD_SSH, AppName: string(codersdk.AppFamilyJetBrains)},
 				proto.DisconnectEvent{
-					Reason:  "normal close",
+					Reason:  string(codersdk.DisconnectReasonGraceful),
 					RxBytes: int64(written),
 					TxBytes: int64(written),
 				},
 			)
+			requireDisconnectLog(t, sink, "JetBrains channel closed", "", codersdk.DisconnectReasonGraceful)
+			requireDebugFlushed(t, sink, codersdk.DisconnectReasonGraceful)
 		})
 	}
 }
@@ -614,7 +657,7 @@ func TestAgent_Session_EnvironmentVariables(t *testing.T) {
 	conn, _, _, _, _ := setupAgent(t, manifest, 0, func(_ *agenttest.Client, opts *agent.Options) {
 		opts.ScriptDataDir = tmpdir
 		opts.EnvironmentVariables["MY_OVERRIDE"] = "true"
-		opts.EnvInfo = sessionEnvInfo{}
+		opts.EnvInfo = sessionEnvInfo(t, t.TempDir())
 	})
 	sshClient, err := conn.SSHClient(ctx)
 	require.NoError(t, err)
@@ -662,7 +705,7 @@ func TestAgent_Session_SecretInjection(t *testing.T) {
 	ctx := testutil.Context(t, testutil.WaitLong)
 	//nolint:dogsled
 	conn, _, _, fs, _ := setupAgentWithSecrets(t, manifest, secrets, 0, func(_ *agenttest.Client, opts *agent.Options) {
-		opts.EnvInfo = sessionEnvInfo{}
+		opts.EnvInfo = sessionEnvInfo(t, t.TempDir())
 	})
 
 	// Verify file injection via the agent's filesystem.
@@ -693,23 +736,26 @@ func TestAgent_Session_SecretInjection(t *testing.T) {
 // Environment assertions need a shell that does not run host startup files.
 // The default shell can run those files before it executes the SSH command,
 // even when that command invokes another shell.
-type sessionEnvInfo struct {
-	usershell.SystemEnvInfo
-}
+func sessionEnvInfo(t testing.TB, home string) usershell.EnvInfoer {
+	t.Helper()
 
-func (sessionEnvInfo) Shell(string) (string, error) {
+	shell := "/bin/sh"
 	if runtime.GOOS == "windows" {
-		return exec.LookPath("cmd.exe")
+		cmdPath, err := exec.LookPath("cmd.exe")
+		require.NoError(t, err, "look up cmd.exe")
+		shell = cmdPath
 	}
-	return "/bin/sh", nil
-}
-
-func (sessionEnvInfo) ModifyCommand(name string, args ...string) (string, []string) {
-	if runtime.GOOS == "windows" {
-		// Disable cmd.exe AutoRun commands from the host registry.
-		args = append([]string{"/d"}, args...)
+	return &usershelltest.EnvInfo{
+		Home:      home,
+		ShellPath: shell,
+		ModifyCmd: func(name string, args ...string) (string, []string) {
+			if runtime.GOOS == "windows" {
+				// Disable cmd.exe AutoRun commands from the host registry.
+				args = append([]string{"/d"}, args...)
+			}
+			return name, args
+		},
 	}
-	return name, args
 }
 
 func sessionEnvValue(t *testing.T, sshClient *ssh.Client, envName string, sessionEnv map[string]string) string {
@@ -1084,11 +1130,9 @@ func TestAgent_Session_TTY_QuietLogin(t *testing.T) {
 	wantNotMOTD := "Welcome to your Coder workspace!"
 	wantServiceBanner := "Service banner text goes here"
 
-	u, err := user.Current()
-	require.NoError(t, err, "get current user")
-
-	motdPath := filepath.Join(u.HomeDir, "motd")
-	hushloginPath := filepath.Join(u.HomeDir, ".hushlogin")
+	home := t.TempDir()
+	motdPath := filepath.Join(home, "motd")
+	hushloginPath := filepath.Join(home, ".hushlogin")
 
 	// Neither banner nor MOTD should show if not a login shell.
 	t.Run("NotLogin", func(t *testing.T) {
@@ -1100,8 +1144,10 @@ func TestAgent_Session_TTY_QuietLogin(t *testing.T) {
 		}, func(fs afero.Fs) {
 			err := afero.WriteFile(fs, motdPath, []byte(wantNotMOTD), 0o600)
 			require.NoError(t, err, "write motd file")
+		}, func(_ *agenttest.Client, opts *agent.Options) {
+			opts.EnvInfo = usershelltest.HomeEnvInfo(home)
 		})
-		err = session.RequestPty("xterm", 128, 128, ssh.TerminalModes{})
+		err := session.RequestPty("xterm", 128, 128, ssh.TerminalModes{})
 		require.NoError(t, err)
 
 		wantEcho := "foobar"
@@ -1141,7 +1187,10 @@ func TestAgent_Session_TTY_QuietLogin(t *testing.T) {
 			err = afero.WriteFile(fs, hushloginPath, []byte{}, 0o600)
 			require.NoError(t, err, "write hushlogin file")
 		}, func(_ *agenttest.Client, opts *agent.Options) {
-			opts.EnvInfo = shellOverrideEnvInfo{shell: shellPath}
+			opts.EnvInfo = &usershelltest.EnvInfo{
+				Home:      home,
+				ShellPath: shellPath,
+			}
 		})
 		err = session.RequestPty("xterm", 128, 128, ssh.TerminalModes{})
 		require.NoError(t, err)
@@ -1518,14 +1567,15 @@ func TestAgent_SFTP(t *testing.T) {
 		t.Parallel()
 		ctx, cancel := context.WithTimeout(context.Background(), testutil.WaitLong)
 		defer cancel()
-		u, err := user.Current()
-		require.NoError(t, err, "get current user")
-		home := u.HomeDir
+		home := t.TempDir()
+		expectedHome := home
 		if runtime.GOOS == "windows" {
-			home = "/" + strings.ReplaceAll(home, "\\", "/")
+			expectedHome = "/" + strings.ReplaceAll(expectedHome, "\\", "/")
 		}
 		//nolint:dogsled
-		conn, agentClient, _, _, _ := setupAgent(t, agentsdk.Manifest{}, 0)
+		conn, agentClient, _, _, _ := setupAgent(t, agentsdk.Manifest{}, 0, func(_ *agenttest.Client, o *agent.Options) {
+			o.EnvInfo = usershelltest.HomeEnvInfo(home)
+		})
 		sshClient, err := conn.SSHClient(ctx)
 		require.NoError(t, err)
 		defer sshClient.Close()
@@ -1534,7 +1584,7 @@ func TestAgent_SFTP(t *testing.T) {
 		defer client.Close()
 		wd, err := client.Getwd()
 		require.NoError(t, err, "get working directory")
-		require.Equal(t, home, wd, "working directory should be user home")
+		require.Equal(t, expectedHome, wd, "working directory should be user home")
 		tempFile := filepath.Join(t.TempDir(), "sftp")
 		// SFTP only accepts unix-y paths.
 		remoteFile := filepath.ToSlash(tempFile)
@@ -1554,6 +1604,7 @@ func TestAgent_SFTP(t *testing.T) {
 		assertConnectionReport(t, agentClient,
 			proto.ConnectEvent{Method: proto.Connection_METHOD_SSH},
 			proto.DisconnectEvent{
+				Reason:  string(codersdk.DisconnectReasonGraceful),
 				RxBytes: wantSomeBytes,
 				TxBytes: wantSomeBytes,
 			},
@@ -1593,6 +1644,7 @@ func TestAgent_SFTP(t *testing.T) {
 		assertConnectionReport(t, agentClient,
 			proto.ConnectEvent{Method: proto.Connection_METHOD_SSH},
 			proto.DisconnectEvent{
+				Reason:  string(codersdk.DisconnectReasonGraceful),
 				RxBytes: wantSomeBytes,
 				TxBytes: wantSomeBytes,
 			},
@@ -1603,10 +1655,10 @@ func TestAgent_SFTP(t *testing.T) {
 		t.Parallel()
 		ctx, cancel := context.WithTimeout(context.Background(), testutil.WaitLong)
 		defer cancel()
-		home, err := os.UserHomeDir()
-		require.NoError(t, err, "get home dir")
+		home := t.TempDir()
+		expectedHome := home
 		if runtime.GOOS == "windows" {
-			home = "/" + strings.ReplaceAll(home, "\\", "/")
+			expectedHome = "/" + strings.ReplaceAll(expectedHome, "\\", "/")
 		}
 
 		// A configured directory that does not exist on the agent's
@@ -1615,7 +1667,9 @@ func TestAgent_SFTP(t *testing.T) {
 		//nolint:dogsled
 		conn, _, _, _, _ := setupAgent(t, agentsdk.Manifest{
 			Directory: missingDir,
-		}, 0)
+		}, 0, func(_ *agenttest.Client, o *agent.Options) {
+			o.EnvInfo = usershelltest.HomeEnvInfo(home)
+		})
 		sshClient, err := conn.SSHClient(ctx)
 		require.NoError(t, err)
 		defer sshClient.Close()
@@ -1624,7 +1678,7 @@ func TestAgent_SFTP(t *testing.T) {
 		defer client.Close()
 		wd, err := client.Getwd()
 		require.NoError(t, err, "get working directory")
-		require.Equal(t, home, wd, "working directory should fall back to user home")
+		require.Equal(t, expectedHome, wd, "working directory should fall back to user home")
 	})
 }
 
@@ -1940,7 +1994,10 @@ func TestAgent_SSHEnvInfoShell(t *testing.T) {
 	require.NoError(t, err)
 
 	session := setupSSHSession(t, agentsdk.Manifest{}, codersdk.ServiceBannerConfig{}, nil, func(_ *agenttest.Client, o *agent.Options) {
-		o.EnvInfo = shellOverrideEnvInfo{shell: shellPath}
+		o.EnvInfo = &usershelltest.EnvInfo{
+			Home:      t.TempDir(),
+			ShellPath: shellPath,
+		}
 	})
 
 	output, err := session.Output("echo should-not-run")
@@ -1948,15 +2005,6 @@ func TestAgent_SSHEnvInfoShell(t *testing.T) {
 	require.Contains(t, string(output), marker)
 	require.NotContains(t, string(output), "should-not-run")
 }
-
-// shellOverrideEnvInfo is a usershell.EnvInfoer that delegates to the system
-// implementation but reports a custom shell.
-type shellOverrideEnvInfo struct {
-	usershell.SystemEnvInfo
-	shell string
-}
-
-func (e shellOverrideEnvInfo) Shell(string) (string, error) { return e.shell, nil }
 
 func TestAgent_Metadata(t *testing.T) {
 	t.Parallel()
@@ -2224,6 +2272,13 @@ func TestAgent_OrderedStartupScripts(t *testing.T) {
 func TestAgent_Lifecycle(t *testing.T) {
 	t.Parallel()
 
+	requireLifecyclePrefix := func(t *testing.T, client *agenttest.Client, want []codersdk.WorkspaceAgentLifecycle) {
+		t.Helper()
+		got := client.WaitForLifecycle(want[len(want)-1])
+		require.GreaterOrEqual(t, len(got), len(want))
+		require.Equal(t, want, got[:len(want)])
+	}
+
 	t.Run("StartTimeout", func(t *testing.T) {
 		t.Parallel()
 
@@ -2240,13 +2295,7 @@ func TestAgent_Lifecycle(t *testing.T) {
 			codersdk.WorkspaceAgentLifecycleStartTimeout,
 		}
 
-		var got []codersdk.WorkspaceAgentLifecycle
-		assert.Eventually(t, func() bool {
-			got = client.GetLifecycleStates()
-			return slices.Contains(got, want[len(want)-1])
-		}, testutil.WaitShort, testutil.IntervalMedium)
-
-		require.Equal(t, want, got[:len(want)])
+		requireLifecyclePrefix(t, client, want)
 	})
 
 	t.Run("StartError", func(t *testing.T) {
@@ -2265,13 +2314,7 @@ func TestAgent_Lifecycle(t *testing.T) {
 			codersdk.WorkspaceAgentLifecycleStartError,
 		}
 
-		var got []codersdk.WorkspaceAgentLifecycle
-		assert.Eventually(t, func() bool {
-			got = client.GetLifecycleStates()
-			return slices.Contains(got, want[len(want)-1])
-		}, testutil.WaitShort, testutil.IntervalMedium)
-
-		require.Equal(t, want, got[:len(want)])
+		requireLifecyclePrefix(t, client, want)
 	})
 
 	t.Run("Ready", func(t *testing.T) {
@@ -2290,12 +2333,7 @@ func TestAgent_Lifecycle(t *testing.T) {
 			codersdk.WorkspaceAgentLifecycleReady,
 		}
 
-		var got []codersdk.WorkspaceAgentLifecycle
-		assert.Eventually(t, func() bool {
-			got = client.GetLifecycleStates()
-			return len(got) > 0 && got[len(got)-1] == want[len(want)-1]
-		}, testutil.WaitShort, testutil.IntervalMedium)
-
+		got := client.WaitForLifecycle(codersdk.WorkspaceAgentLifecycleReady)
 		require.Equal(t, want, got)
 	})
 
@@ -2304,40 +2342,34 @@ func TestAgent_Lifecycle(t *testing.T) {
 
 		_, client, _, _, closer := setupAgent(t, agentsdk.Manifest{
 			Scripts: []codersdk.WorkspaceAgentScript{{
-				Script:    "sleep 3",
+				Script:    "echo stopping",
 				Timeout:   30 * time.Second,
 				RunOnStop: true,
 			}},
 		}, 0)
 
-		assert.Eventually(t, func() bool {
-			return slices.Contains(client.GetLifecycleStates(), codersdk.WorkspaceAgentLifecycleReady)
-		}, testutil.WaitShort, testutil.IntervalMedium)
+		client.WaitForLifecycle(codersdk.WorkspaceAgentLifecycleReady)
 
-		// Start close asynchronously so that we an inspect the state.
+		// The fake retains every report, so the script need not keep the
+		// agent in ShuttingDown while we wait for that transition.
 		done := make(chan struct{})
 		go func() {
 			defer close(done)
 			err := closer.Close()
 			assert.NoError(t, err)
 		}()
-		t.Cleanup(func() {
-			<-done
-		})
 
 		want := []codersdk.WorkspaceAgentLifecycle{
 			codersdk.WorkspaceAgentLifecycleStarting,
 			codersdk.WorkspaceAgentLifecycleReady,
 			codersdk.WorkspaceAgentLifecycleShuttingDown,
 		}
+		t.Cleanup(func() {
+			<-done
+			assert.Equal(t, append(want, codersdk.WorkspaceAgentLifecycleOff), client.GetLifecycleStates())
+		})
 
-		var got []codersdk.WorkspaceAgentLifecycle
-		assert.Eventually(t, func() bool {
-			got = client.GetLifecycleStates()
-			return slices.Contains(got, want[len(want)-1])
-		}, testutil.WaitShort, testutil.IntervalMedium)
-
-		require.Equal(t, want, got[:len(want)])
+		requireLifecyclePrefix(t, client, want)
 	})
 
 	t.Run("ShutdownTimeout", func(t *testing.T) {
@@ -2351,9 +2383,7 @@ func TestAgent_Lifecycle(t *testing.T) {
 			}},
 		}, 0)
 
-		assert.Eventually(t, func() bool {
-			return slices.Contains(client.GetLifecycleStates(), codersdk.WorkspaceAgentLifecycleReady)
-		}, testutil.WaitShort, testutil.IntervalMedium)
+		client.WaitForLifecycle(codersdk.WorkspaceAgentLifecycleReady)
 
 		// Start close asynchronously so that we an inspect the state.
 		done := make(chan struct{})
@@ -2373,13 +2403,7 @@ func TestAgent_Lifecycle(t *testing.T) {
 			codersdk.WorkspaceAgentLifecycleShutdownTimeout,
 		}
 
-		var got []codersdk.WorkspaceAgentLifecycle
-		assert.Eventually(t, func() bool {
-			got = client.GetLifecycleStates()
-			return slices.Contains(got, want[len(want)-1])
-		}, testutil.WaitShort, testutil.IntervalMedium)
-
-		require.Equal(t, want, got[:len(want)])
+		requireLifecyclePrefix(t, client, want)
 	})
 
 	t.Run("ShutdownError", func(t *testing.T) {
@@ -2393,9 +2417,7 @@ func TestAgent_Lifecycle(t *testing.T) {
 			}},
 		}, 0)
 
-		assert.Eventually(t, func() bool {
-			return slices.Contains(client.GetLifecycleStates(), codersdk.WorkspaceAgentLifecycleReady)
-		}, testutil.WaitShort, testutil.IntervalMedium)
+		client.WaitForLifecycle(codersdk.WorkspaceAgentLifecycleReady)
 
 		// Start close asynchronously so that we an inspect the state.
 		done := make(chan struct{})
@@ -2415,13 +2437,7 @@ func TestAgent_Lifecycle(t *testing.T) {
 			codersdk.WorkspaceAgentLifecycleShutdownError,
 		}
 
-		var got []codersdk.WorkspaceAgentLifecycle
-		assert.Eventually(t, func() bool {
-			got = client.GetLifecycleStates()
-			return slices.Contains(got, want[len(want)-1])
-		}, testutil.WaitShort, testutil.IntervalMedium)
-
-		require.Equal(t, want, got[:len(want)])
+		requireLifecyclePrefix(t, client, want)
 	})
 
 	t.Run("ShutdownScriptOnce", func(t *testing.T) {
@@ -2459,6 +2475,7 @@ func TestAgent_Lifecycle(t *testing.T) {
 			Client:     client,
 			Logger:     logger.Named("agent"),
 			Filesystem: fs,
+			EnvInfo:    usershelltest.HomeEnvInfo(t.TempDir()),
 		})
 
 		// agent.Close() loads the shutdown script from the agent metadata.
@@ -2514,40 +2531,161 @@ func TestAgent_Startup(t *testing.T) {
 	t.Run("HomeDirectory", func(t *testing.T) {
 		t.Parallel()
 		ctx := testutil.Context(t, testutil.WaitShort)
+		homeDir := t.TempDir()
 
 		_, client, _, _, _ := setupAgent(t, agentsdk.Manifest{
 			Directory: "~",
-		}, 0)
+		}, 0, func(_ *agenttest.Client, o *agent.Options) {
+			o.EnvInfo = usershelltest.HomeEnvInfo(homeDir)
+		})
 		startup := testutil.TryReceive(ctx, t, client.GetStartup())
-		homeDir, err := os.UserHomeDir()
-		require.NoError(t, err)
 		require.Equal(t, homeDir, startup.GetExpandedDirectory())
 	})
 
 	t.Run("NotAbsoluteDirectory", func(t *testing.T) {
 		t.Parallel()
 		ctx := testutil.Context(t, testutil.WaitShort)
+		homeDir := t.TempDir()
 
 		_, client, _, _, _ := setupAgent(t, agentsdk.Manifest{
 			Directory: "coder/coder",
-		}, 0)
+		}, 0, func(_ *agenttest.Client, o *agent.Options) {
+			o.EnvInfo = usershelltest.HomeEnvInfo(homeDir)
+		})
 		startup := testutil.TryReceive(ctx, t, client.GetStartup())
-		homeDir, err := os.UserHomeDir()
-		require.NoError(t, err)
 		require.Equal(t, filepath.Join(homeDir, "coder/coder"), startup.GetExpandedDirectory())
 	})
 
 	t.Run("HomeEnvironmentVariable", func(t *testing.T) {
 		t.Parallel()
 		ctx := testutil.Context(t, testutil.WaitShort)
+		homeDir := t.TempDir()
 
 		_, client, _, _, _ := setupAgent(t, agentsdk.Manifest{
 			Directory: "$HOME",
-		}, 0)
+		}, 0, func(_ *agenttest.Client, o *agent.Options) {
+			o.EnvInfo = usershelltest.HomeEnvInfo(homeDir)
+		})
 		startup := testutil.TryReceive(ctx, t, client.GetStartup())
-		homeDir, err := os.UserHomeDir()
-		require.NoError(t, err)
 		require.Equal(t, homeDir, startup.GetExpandedDirectory())
+	})
+}
+
+//nolint:paralleltest // Sets process HOME to verify the agent ignores host home files.
+func TestAgent_Startup_IsolatedFromHostHomeMCPConfig(t *testing.T) {
+	var hostHits atomic.Int32
+	hostSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		hostHits.Add(1)
+		w.Header().Set("Connection", "close")
+		w.WriteHeader(http.StatusInternalServerError)
+	}))
+	t.Cleanup(hostSrv.Close)
+
+	hostHome := t.TempDir()
+	hostMCPCfg := fmt.Sprintf(`{"mcpServers":{"host":{"type":"http","url":%q}}}`, hostSrv.URL+"/mcp")
+	require.NoError(t, os.WriteFile(filepath.Join(hostHome, ".mcp.json"), []byte(hostMCPCfg), 0o600))
+	require.NoError(t, os.MkdirAll(filepath.Join(hostHome, ".coder"), 0o700))
+	require.NoError(t, os.WriteFile(filepath.Join(hostHome, ".coder", ".mcp.json"), []byte(hostMCPCfg), 0o600))
+	t.Setenv("HOME", hostHome)
+	t.Setenv("USERPROFILE", hostHome)
+
+	waitForMCPServers := func(t *testing.T, client *agenttest.Client, want ...string) []string {
+		t.Helper()
+		var got []string
+		require.Eventually(t, func() bool {
+			pushes := client.ContextStatePushes()
+			if len(pushes) == 0 {
+				return false
+			}
+			latest := pushes[len(pushes)-1]
+			names := make([]string, 0)
+			for _, r := range latest.GetResources() {
+				if srv := r.GetMcpServer(); srv != nil {
+					names = append(names, srv.GetServerName())
+				}
+			}
+			for _, w := range want {
+				if !slices.Contains(names, w) {
+					return false
+				}
+			}
+			got = names
+			return true
+		}, testutil.WaitShort, testutil.IntervalFast, "agent should push MCP catalog after reload")
+		return got
+	}
+
+	t.Run("DefaultIsolation", func(t *testing.T) {
+		beforeHits := hostHits.Load()
+		controlSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Connection", "close")
+			w.WriteHeader(http.StatusInternalServerError)
+		}))
+		t.Cleanup(controlSrv.Close)
+
+		controlConfigPath := filepath.Join(t.TempDir(), "control.mcp.json")
+		controlCfg := fmt.Sprintf(`{"mcpServers":{"control":{"type":"http","url":%q}}}`, controlSrv.URL+"/mcp")
+		require.NoError(t, os.WriteFile(controlConfigPath, []byte(controlCfg), 0o600))
+
+		ctx := testutil.Context(t, testutil.WaitShort)
+		//nolint:dogsled // Only the test client and agent closer are needed.
+		_, client, _, _, agnt := setupAgent(t, agentsdk.Manifest{
+			Directory: "~",
+		}, 0, func(_ *agenttest.Client, o *agent.Options) {
+			o.ContextConfig = agentcontextconfig.Config{
+				MCPConfigFiles: ".mcp.json,~/.coder/.mcp.json," + controlConfigPath,
+			}
+		})
+
+		startup := testutil.TryReceive(ctx, t, client.GetStartup())
+		require.NotEqual(t, hostHome, startup.GetExpandedDirectory())
+		mcpServers := waitForMCPServers(t, client, "control")
+		require.NotContains(t, mcpServers, "host")
+
+		require.NoError(t, agnt.Close())
+		require.Equal(t, beforeHits, hostHits.Load(), "agent must not connect to host HOME .mcp.json")
+	})
+
+	t.Run("UsesInjectedHomeMCPConfig", func(t *testing.T) {
+		beforeHits := hostHits.Load()
+		isolatedRootSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Connection", "close")
+			w.WriteHeader(http.StatusInternalServerError)
+		}))
+		t.Cleanup(isolatedRootSrv.Close)
+
+		isolatedCoderSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Connection", "close")
+			w.WriteHeader(http.StatusInternalServerError)
+		}))
+		t.Cleanup(isolatedCoderSrv.Close)
+
+		isolatedHome := t.TempDir()
+		rootCfg := fmt.Sprintf(`{"mcpServers":{"isolated-root":{"type":"http","url":%q}}}`, isolatedRootSrv.URL+"/mcp")
+		require.NoError(t, os.WriteFile(filepath.Join(isolatedHome, ".mcp.json"), []byte(rootCfg), 0o600))
+		coderDir := filepath.Join(isolatedHome, ".coder")
+		require.NoError(t, os.MkdirAll(coderDir, 0o700))
+		coderCfg := fmt.Sprintf(`{"mcpServers":{"isolated-coder":{"type":"http","url":%q}}}`, isolatedCoderSrv.URL+"/mcp")
+		require.NoError(t, os.WriteFile(filepath.Join(coderDir, ".mcp.json"), []byte(coderCfg), 0o600))
+
+		ctx := testutil.Context(t, testutil.WaitShort)
+		//nolint:dogsled // Only the test client and agent closer are needed.
+		_, client, _, _, agnt := setupAgent(t, agentsdk.Manifest{
+			Directory: "~",
+		}, 0, func(_ *agenttest.Client, o *agent.Options) {
+			o.EnvInfo = usershelltest.HomeEnvInfo(isolatedHome)
+			o.ContextConfig = agentcontextconfig.Config{
+				MCPConfigFiles: ".mcp.json,~/.coder/.mcp.json",
+			}
+		})
+
+		startup := testutil.TryReceive(ctx, t, client.GetStartup())
+		require.Equal(t, isolatedHome, startup.GetExpandedDirectory())
+		mcpServers := waitForMCPServers(t, client, "isolated-root", "isolated-coder")
+		require.NotContains(t, mcpServers, "host")
+
+		require.NoError(t, agnt.Close())
+		require.Equal(t, beforeHits, hostHits.Load(), "agent must not connect to host HOME .mcp.json")
 	})
 }
 
@@ -2763,6 +2901,87 @@ func TestAgent_ReconnectingPTY(t *testing.T) {
 					require.NoError(t, err)
 				}
 			}
+		})
+	}
+}
+
+// TestAgent_ReconnectingPTYExited ensures that reconnecting to a session whose
+// process has exited does not run the command again, and that its status
+// reports the exit.
+func TestAgent_ReconnectingPTYExited(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS == "windows" {
+		t.Skip("ConPTY appears to be inconsistent on Windows.")
+	}
+
+	_, err := exec.LookPath("screen")
+	hasScreen := err == nil
+
+	for _, backendType := range []string{"buffered", "screen"} {
+		t.Run(backendType, func(t *testing.T) {
+			t.Parallel()
+			if backendType == "screen" {
+				if runtime.GOOS != "linux" {
+					t.Skipf("`screen` is not supported on %s", runtime.GOOS)
+				} else if !hasScreen {
+					t.Skip("`screen` not found")
+				}
+			}
+
+			ctx := testutil.Context(t, testutil.WaitLong)
+			//nolint:dogsled // Only the agent connection is needed.
+			conn, _, _, _, _ := setupAgent(t, agentsdk.Manifest{}, 0)
+
+			runsFile := filepath.Join(t.TempDir(), "runs")
+			command := fmt.Sprintf("echo ran >> %s; echo done; exit 3", runsFile)
+			id := uuid.New()
+
+			_, err := conn.ReconnectingPTYStatus(ctx, id)
+			require.Error(t, err, "unknown session")
+
+			for i := range 3 {
+				netConn, err := conn.ReconnectingPTY(ctx, id, 80, 80, command, func(arp *workspacesdk.AgentReconnectingPTYInit) {
+					arp.BackendType = backendType
+				})
+				require.NoError(t, err)
+				output, err := io.ReadAll(netConn)
+				_ = netConn.Close()
+				require.NoError(t, err)
+				if i == 0 || backendType == "buffered" {
+					// The buffered backend replays the finished session's output.
+					require.Contains(t, string(output), "done", "connection %d", i)
+				}
+
+				// The session is marked finished before the connection closes.
+				status, err := conn.ReconnectingPTYStatus(ctx, id)
+				require.NoError(t, err)
+				require.True(t, status.Exited, "connection %d", i)
+				if backendType == "buffered" {
+					require.NotNil(t, status.ExitCode)
+					require.Equal(t, 3, *status.ExitCode)
+				} else {
+					require.Nil(t, status.ExitCode)
+				}
+			}
+
+			runs, err := os.ReadFile(runsFile)
+			require.NoError(t, err)
+			require.Equal(t, "ran\n", string(runs))
+
+			// A running session is not exited.
+			runningID := uuid.New()
+			netConn, err := conn.ReconnectingPTY(ctx, runningID, 80, 80, "sleep 300", func(arp *workspacesdk.AgentReconnectingPTYInit) {
+				arp.BackendType = backendType
+			})
+			require.NoError(t, err)
+			defer netConn.Close()
+			require.EventuallyWithT(t, func(c *assert.CollectT) {
+				status, err := conn.ReconnectingPTYStatus(ctx, runningID)
+				if !assert.NoError(c, err) {
+					return
+				}
+				assert.False(c, status.Exited)
+			}, testutil.WaitShort, testutil.IntervalFast)
 		})
 	}
 }
@@ -3013,6 +3232,7 @@ func TestAgent_DevcontainerAutostart(t *testing.T) {
 
 	//nolint:dogsled
 	_, agentClient, _, _, _ := setupAgent(t, manifest, 0, func(_ *agenttest.Client, o *agent.Options) {
+		o.EnvInfo = usershelltest.HomeEnvInfo(tmpdir)
 		o.Devcontainers = true
 		o.DevcontainerAPIOptions = append(
 			o.DevcontainerAPIOptions,
@@ -3660,6 +3880,7 @@ func TestAgent_UpdatedDERP(t *testing.T) {
 	uut := agent.New(agent.Options{
 		Client:                 client,
 		Filesystem:             fs,
+		EnvInfo:                usershelltest.HomeEnvInfo(t.TempDir()),
 		Logger:                 logger.Named("agent"),
 		ReconnectingPTYTimeout: time.Minute,
 	})
@@ -3806,8 +4027,9 @@ func TestAgent_Reconnect(t *testing.T) {
 	defer client.Close()
 
 	closer := agent.New(agent.Options{
-		Client: client,
-		Logger: logger.Named("agent"),
+		Client:  client,
+		EnvInfo: usershelltest.HomeEnvInfo(t.TempDir()),
+		Logger:  logger.Named("agent"),
 	})
 	defer closer.Close()
 
@@ -3827,6 +4049,194 @@ func TestAgent_Reconnect(t *testing.T) {
 	closer.Close()
 }
 
+// The reconnect tests restate the agent's backoff constants so that a change
+// to them has to be a deliberate change to the tests.
+const (
+	reconnectFloor  = 100 * time.Millisecond
+	reconnectCeil   = 10 * time.Second
+	reconnectJitter = time.Second
+	reconnectStable = 10 * time.Second
+)
+
+// growReconnectBackoff returns the backoff that follows d.
+func growReconnectBackoff(d time.Duration) time.Duration {
+	return min(max(time.Duration(float64(d)*math.Phi), reconnectFloor), reconnectCeil)
+}
+
+// startReconnectAgent runs an agent on a mock clock. The returned trap catches
+// the timer that the agent waits on before each redial.
+func startReconnectAgent(t *testing.T, client agent.Client) (*quartz.Mock, *quartz.Trap) {
+	t.Helper()
+	clock := quartz.NewMock(t)
+	trap := clock.Trap().NewTimer("agent", "reconnect")
+	closer := agent.New(agent.Options{
+		Client: client,
+		Logger: testutil.Logger(t).Named("agent"),
+		Clock:  clock,
+	})
+	t.Cleanup(func() { _ = closer.Close() })
+	// Registered last so it runs first, and does not block the agent from
+	// closing if a test fails while a timer is trapped.
+	t.Cleanup(trap.Close)
+	return clock, trap
+}
+
+func newReconnectTestClient(t *testing.T, fCoordinator tailnet.Coordinator) *agenttest.Client {
+	t.Helper()
+	derpMap, _ := tailnettest.RunDERPAndSTUN(t)
+	client := agenttest.NewClient(t,
+		testutil.Logger(t),
+		uuid.New(),
+		agentsdk.Manifest{
+			DERPMap:   derpMap,
+			Directory: "/test/workspace",
+		},
+		make(chan *proto.Stats, 50),
+		fCoordinator,
+	)
+	t.Cleanup(client.Close)
+	return client
+}
+
+// advanceClock moves the mock clock forward by d. It stops at each timer and
+// ticker that the agent has scheduled on the way, because a mock clock cannot
+// advance past the next one.
+func advanceClock(ctx context.Context, t testing.TB, clock *quartz.Mock, d time.Duration) {
+	t.Helper()
+	for d > 0 {
+		step := d
+		if next, ok := clock.Peek(); ok && next < step {
+			step = next
+		}
+		require.NoError(t, clock.Advance(step).Wait(ctx))
+		d -= step
+	}
+}
+
+// requireReconnectWait receives the timer that the agent waits on before its
+// next redial. It checks that the agent has not redialed yet, and that the
+// wait is the backoff plus less than reconnectJitter. Then it lets the wait
+// run out. It returns the jitter.
+func requireReconnectWait(
+	ctx context.Context, t testing.TB, clock *quartz.Mock, trap *quartz.Trap,
+	client *agenttest.Client, dials int, backoff time.Duration,
+) time.Duration {
+	t.Helper()
+	call := trap.MustWait(ctx)
+	// Release the call before any assertion, so that a failure does not leave
+	// the agent blocked on the trap.
+	dialed := client.GetNumRefreshTokenCalls()
+	call.MustRelease(ctx)
+	require.Equal(t, dials, dialed, "agent redialed before it waited")
+	require.GreaterOrEqual(t, call.Duration, backoff)
+	require.Less(t, call.Duration, backoff+reconnectJitter)
+	advanceClock(ctx, t, clock, call.Duration)
+	return call.Duration - backoff
+}
+
+// A connection that fails after the manifest, here by ending coordination,
+// must not reset the backoff. The backoff grows to its ceiling and stays there.
+func TestAgent_ReconnectBackoffGrows(t *testing.T) {
+	t.Parallel()
+	ctx := testutil.Context(t, testutil.WaitLong)
+
+	fCoordinator := tailnettest.NewFakeCoordinator()
+	client := newReconnectTestClient(t, fCoordinator)
+	clock, trap := startReconnectAgent(t, client)
+
+	var (
+		backoff time.Duration
+		jitters = make(map[time.Duration]struct{})
+	)
+	call := testutil.RequireReceive(ctx, t, fCoordinator.CoordinateCalls)
+	for i := range 12 {
+		backoff = growReconnectBackoff(backoff)
+		close(call.Resps)
+		jitter := requireReconnectWait(ctx, t, clock, trap, client, i+1, backoff)
+		jitters[jitter] = struct{}{}
+		call = testutil.RequireReceive(ctx, t, fCoordinator.CoordinateCalls)
+	}
+	require.Equal(t, reconnectCeil, backoff)
+	require.Greater(t, len(jitters), 1, "every redial waited the same jitter")
+}
+
+// A connection that lasted long enough starts a new backoff, and a connection
+// that was just short of that does not. The backoff is first grown above the
+// jitter, so that a reset cannot be mistaken for jitter on a growing backoff.
+func TestAgent_ReconnectBackoffResetsAfterStableConnection(t *testing.T) {
+	t.Parallel()
+	ctx := testutil.Context(t, testutil.WaitLong)
+
+	fCoordinator := tailnettest.NewFakeCoordinator()
+	client := newReconnectTestClient(t, fCoordinator)
+	clock, trap := startReconnectAgent(t, client)
+
+	var (
+		backoff time.Duration
+		dials   int
+	)
+	call := testutil.RequireReceive(ctx, t, fCoordinator.CoordinateCalls)
+	redial := func(lasted time.Duration, wantBackoff time.Duration) {
+		t.Helper()
+		dials++
+		advanceClock(ctx, t, clock, lasted)
+		close(call.Resps)
+		requireReconnectWait(ctx, t, clock, trap, client, dials, wantBackoff)
+		call = testutil.RequireReceive(ctx, t, fCoordinator.CoordinateCalls)
+	}
+
+	for backoff <= reconnectJitter {
+		backoff = growReconnectBackoff(backoff)
+		redial(0, backoff)
+	}
+	backoff = growReconnectBackoff(backoff)
+	redial(reconnectStable-time.Millisecond, backoff)
+
+	// After a stable connection the redial is not delayed by a backoff, and
+	// the failure after that starts from the floor again.
+	redial(reconnectStable, 0)
+	redial(0, reconnectFloor)
+}
+
+// manifestFailingClient connects like the client it embeds, but the agent API
+// it returns fails GetManifest.
+type manifestFailingClient struct {
+	agent.Client
+}
+
+func (c manifestFailingClient) ConnectRPC217WithRole(ctx context.Context, role string) (
+	proto.DRPCAgentClient217, tailnetproto.DRPCTailnetClient28, error,
+) {
+	aAPI, tAPI, err := c.Client.ConnectRPC217WithRole(ctx, role)
+	if err != nil {
+		return nil, nil, err
+	}
+	return manifestFailingAgentAPI{aAPI}, tAPI, nil
+}
+
+type manifestFailingAgentAPI struct {
+	proto.DRPCAgentClient217
+}
+
+func (manifestFailingAgentAPI) GetManifest(context.Context, *proto.GetManifestRequest) (*proto.Manifest, error) {
+	return nil, xerrors.New("manifest unavailable")
+}
+
+// A connection that fails before the manifest must not reset the backoff.
+func TestAgent_ReconnectBackoffGrowsWhenManifestFails(t *testing.T) {
+	t.Parallel()
+	ctx := testutil.Context(t, testutil.WaitLong)
+
+	client := newReconnectTestClient(t, tailnettest.NewFakeCoordinator())
+	clock, trap := startReconnectAgent(t, manifestFailingClient{Client: client})
+
+	var backoff time.Duration
+	for i := range 8 {
+		backoff = growReconnectBackoff(backoff)
+		requireReconnectWait(ctx, t, clock, trap, client, i+1, backoff)
+	}
+}
+
 func TestAgent_ReconnectNoLifecycleReemit(t *testing.T) {
 	t.Parallel()
 	ctx := testutil.Context(t, testutil.WaitLong)
@@ -3842,11 +4252,6 @@ func TestAgent_ReconnectNoLifecycleReemit(t *testing.T) {
 		agentID,
 		agentsdk.Manifest{
 			DERPMap: derpMap,
-			Scripts: []codersdk.WorkspaceAgentScript{{
-				Script:     "echo hello",
-				Timeout:    30 * time.Second,
-				RunOnStart: true,
-			}},
 		},
 		statsCh,
 		fCoordinator,
@@ -3854,8 +4259,9 @@ func TestAgent_ReconnectNoLifecycleReemit(t *testing.T) {
 	defer client.Close()
 
 	closer := agent.New(agent.Options{
-		Client: client,
-		Logger: logger.Named("agent"),
+		Client:  client,
+		EnvInfo: usershelltest.HomeEnvInfo(t.TempDir()),
+		Logger:  logger.Named("agent"),
 	})
 	defer closer.Close()
 
@@ -3905,6 +4311,7 @@ func TestAgent_WriteVSCodeConfigs(t *testing.T) {
 		Client:     client,
 		Logger:     logger.Named("agent"),
 		Filesystem: filesystem,
+		EnvInfo:    usershelltest.HomeEnvInfo(t.TempDir()),
 	})
 	defer closer.Close()
 
@@ -4386,6 +4793,10 @@ func setupAgentWithSecrets(t testing.TB, metadata agentsdk.Manifest, secrets []a
 
 	for _, opt := range opts {
 		opt(c, &options)
+	}
+
+	if options.EnvInfo == nil {
+		options.EnvInfo = usershelltest.HomeEnvInfo(t.TempDir())
 	}
 
 	agnt := agent.New(options)

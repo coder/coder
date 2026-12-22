@@ -11,7 +11,7 @@ func Go(t *testing.T, fn func()) (done <-chan struct{}) {
 	t.Helper()
 
 	doneC := make(chan struct{})
-	t.Cleanup(func() {
+	Cleanup(t, func() {
 		<-doneC
 	})
 	go func() {

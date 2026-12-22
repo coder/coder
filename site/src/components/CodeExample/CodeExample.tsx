@@ -109,5 +109,5 @@ export const CodeExample: React.FC<CodeExampleProps> = ({
 };
 
 function obfuscateText(text: string): string {
-	return new Array(text.length).fill("*").join("");
+	return "*".repeat(text.length);
 }

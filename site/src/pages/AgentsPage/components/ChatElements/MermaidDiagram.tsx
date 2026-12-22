@@ -138,7 +138,7 @@ export const MermaidDiagram = ({ source, fallback }: MermaidDiagramProps) => {
 					<TriangleAlertIcon aria-hidden className="mt-0.5 size-3.5 shrink-0" />
 					<div className="min-w-0">
 						<p className="m-0 font-medium">Could not render Mermaid diagram</p>
-						<pre className="m-0 mt-1 whitespace-pre-wrap wrap-break-word font-mono text-[11px] leading-snug opacity-90">
+						<pre className="mt-1 whitespace-pre-wrap wrap-break-word font-mono text-[11px] leading-snug opacity-90">
 							{state.message.trim()}
 						</pre>
 					</div>

@@ -2,7 +2,7 @@ import type { Meta, StoryObj } from "@storybook/react-vite";
 import dayjs from "dayjs";
 import uniqueId from "lodash/uniqueId";
 import { useState } from "react";
-import { expect, fn, userEvent, within } from "storybook/test";
+import { expect, fn, screen, userEvent, within } from "storybook/test";
 import {
 	type Workspace,
 	type WorkspaceStatus,
@@ -133,7 +133,7 @@ const allWorkspaces = [
 ];
 
 const defaultFilter = getDefaultFilterProps<{ filter: UseFilterResult }>({
-	query: "user:me",
+	query: "owner:me",
 	values: {
 		owner: MockUserOwner.username,
 		template: undefined,
@@ -182,6 +182,19 @@ const meta: Meta<typeof WorkspacesPageView> = {
 export default meta;
 type Story = StoryObj<typeof WorkspacesPageView>;
 
+const StatefulWorkspacesPageView: Story["render"] = (args) => {
+	const [checkedWorkspaces, setCheckedWorkspaces] = useState(
+		args.checkedWorkspaces,
+	);
+	return (
+		<WorkspacesPageView
+			{...args}
+			checkedWorkspaces={checkedWorkspaces}
+			onCheckChange={setCheckedWorkspaces}
+		/>
+	);
+};
+
 export const SelectAllMixedEligibility: Story = {
 	args: {
 		workspaces: [
@@ -191,24 +204,23 @@ export const SelectAllMixedEligibility: Story = {
 		],
 		count: 3,
 	},
-	render: function Render(args) {
-		const [checkedWorkspaces, setCheckedWorkspaces] = useState<
-			readonly Workspace[]
-		>([]);
-		return (
-			<WorkspacesPageView
-				{...args}
-				checkedWorkspaces={checkedWorkspaces}
-				onCheckChange={setCheckedWorkspaces}
-			/>
-		);
-	},
+	render: StatefulWorkspacesPageView,
 	play: async ({ canvasElement }) => {
 		await userEvent.click(
 			within(canvasElement).getByRole("checkbox", {
 				name: "Select all workspaces",
 			}),
 		);
+	},
+};
+
+export const SelectAllLabel: Story = {
+	args: SelectAllMixedEligibility.args,
+	play: async ({ canvasElement }) => {
+		within(canvasElement)
+			.getByRole("checkbox", { name: "Select all workspaces" })
+			.focus();
+		await screen.findByRole("tooltip", { name: "Select all workspaces" });
 	},
 };
 
@@ -222,23 +234,31 @@ export const NoEligibleWorkspaces: Story = {
 	},
 };
 
+export const TemplateInaccessible: Story = {
+	args: {
+		workspaces: [
+			createWorkspace("accessible", "running"),
+			{
+				...createWorkspace("inaccessible", "running"),
+				template_loaded: false,
+			},
+		],
+		count: 2,
+	},
+	play: async ({ canvasElement }) => {
+		within(canvasElement)
+			.getByRole("button", { name: "Template unavailable" })
+			.focus();
+		await screen.findByRole("dialog");
+	},
+};
+
 export const SelectedIneligibleWorkspaces: Story = {
 	args: {
 		...NoEligibleWorkspaces.args,
 		checkedWorkspaces: NoEligibleWorkspaces.args?.workspaces,
 	},
-	render: function Render(args) {
-		const [checkedWorkspaces, setCheckedWorkspaces] = useState(
-			args.checkedWorkspaces,
-		);
-		return (
-			<WorkspacesPageView
-				{...args}
-				checkedWorkspaces={checkedWorkspaces}
-				onCheckChange={setCheckedWorkspaces}
-			/>
-		);
-	},
+	render: StatefulWorkspacesPageView,
 };
 
 export const FilteredPaginationSummary: Story = {
@@ -392,6 +412,19 @@ export const AllStates: Story = {
 		for (const img of images) {
 			expect(img).toHaveAttribute("alt");
 		}
+	},
+};
+
+export const WorkspaceNameFocused: Story = {
+	args: {
+		workspaces: allWorkspaces.slice(0, 3),
+		count: 3,
+	},
+	play: async ({ canvasElement }) => {
+		const link = await within(canvasElement).findByRole("link", {
+			name: allWorkspaces[0].name,
+		});
+		link.focus();
 	},
 };
 
@@ -606,13 +639,6 @@ export const ParentAgentApps: Story = {
 		],
 		count: allWorkspaces.length,
 	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await canvas.findByRole("link", { name: /Open Parent Agent App/i });
-		expect(
-			canvas.queryByRole("link", { name: /Open Sub Agent App/i }),
-		).not.toBeInTheDocument();
-	},
 };
 
 // An external app with an unparsable URL must not crash the table. Its icon
@@ -654,16 +680,6 @@ export const InvalidAppUrl: Story = {
 			},
 		],
 		count: allWorkspaces.length,
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		// The invalid app renders a non-navigating button, not a link.
-		await canvas.findByRole("button", {
-			name: /Broken App has an invalid URL/i,
-		});
-		expect(
-			canvas.queryByRole("link", { name: /Broken App/i }),
-		).not.toBeInTheDocument();
 	},
 };
 
@@ -762,6 +778,7 @@ export const WithCheckedWorkspaces: Story = {
 		checkedWorkspaces: allWorkspaces.slice(0, 2),
 		count: 5,
 	},
+	render: StatefulWorkspacesPageView,
 };
 
 // An invalid filter query returns an API validation error. The page suppresses

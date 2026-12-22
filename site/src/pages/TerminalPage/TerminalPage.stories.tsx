@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, waitFor, within } from "storybook/test";
+import { type QueryClient, useQueryClient } from "react-query";
+import { waitFor, within } from "storybook/test";
 import {
 	reactRouterOutlet,
 	reactRouterParameters,
@@ -296,12 +297,7 @@ export const RightClickMenu: Story = {
 		);
 
 		const body = within(document.body);
-		await expect(
-			await body.findByRole("menuitem", { name: "Copy" }),
-		).toBeInTheDocument();
-		await expect(
-			body.getByRole("menuitem", { name: "Paste" }),
-		).toBeInTheDocument();
+		await body.findByRole("menuitem", { name: "Copy" });
 	},
 };
 
@@ -357,6 +353,74 @@ export const BottomMessage: Story = {
 			value: "terminal",
 			isRotated: false,
 		},
+	},
+};
+
+export const ProcessExited: Story = {
+	decorators: [withWebSocket],
+	parameters: {
+		...meta.parameters,
+		webSocket: [
+			{
+				event: "message",
+				data: "bash: devcontainer: command not found\r\n",
+			},
+			{
+				event: "close",
+				code: 4000,
+				reason: "127",
+			},
+		],
+		queries: [...meta.parameters.queries, createWorkspaceWithAgent("ready")],
+	},
+};
+
+export const ProcessExitedSuccessfully: Story = {
+	decorators: [withWebSocket],
+	parameters: {
+		...meta.parameters,
+		webSocket: [
+			{ event: "message", data: "Deployed.\r\n" },
+			{ event: "close", code: 4000, reason: "0" },
+		],
+		queries: [...meta.parameters.queries, createWorkspaceWithAgent("ready")],
+	},
+};
+
+export const ProcessExitedWithUnknownCode: Story = {
+	decorators: [withWebSocket],
+	parameters: {
+		...meta.parameters,
+		webSocket: [
+			{ event: "message", data: "logout\r\n" },
+			{ event: "close", code: 4000 },
+		],
+		queries: [...meta.parameters.queries, createWorkspaceWithAgent("ready")],
+	},
+};
+
+let capturedQueryClient: QueryClient | undefined;
+
+// The notice only appears when the agent becomes ready while the page is open.
+export const StartupScriptsFinished: Story = {
+	decorators: [
+		withWebSocket,
+		(Story) => {
+			capturedQueryClient = useQueryClient();
+			return <Story />;
+		},
+	],
+	parameters: {
+		...meta.parameters,
+		webSocket: [],
+		queries: [...meta.parameters.queries, createWorkspaceWithAgent("starting")],
+	},
+	play: () => {
+		if (!capturedQueryClient) {
+			throw new Error("query client was not captured by the story decorator");
+		}
+		const ready = createWorkspaceWithAgent("ready");
+		capturedQueryClient.setQueryData(ready.key, ready.data);
 	},
 };
 

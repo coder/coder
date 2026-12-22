@@ -8,8 +8,39 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/google/uuid"
 	"golang.org/x/xerrors"
 )
+
+// SubdomainProxyAPIKeyParam carries the encrypted API key that signs a browser
+// in to a subdomain app. This needs to be a super unique query parameter
+// because we don't want to conflict with query parameters that users may use.
+//
+//nolint:gosec // A query parameter name, not a credential.
+const SubdomainProxyAPIKeyParam = "coder_application_connect_api_key_35e783"
+
+const (
+	// SignInHostnameLabel replaces the wildcard of an app hostname to form the
+	// host that signs browsers in to that wildcard's subdomain apps. It
+	// contains no "--", so it never parses as an app and no workspace can
+	// serve content on it.
+	SignInHostnameLabel = "coder-signin"
+	// LogoutHostnameLabel is the deprecated logout host. It still redirects
+	// to the dashboard.
+	LogoutHostnameLabel = "coder-logout"
+)
+
+// IsReservedHostnameLabel reports whether label, a wildcard match of an app
+// hostname pattern, names a host that Coder serves instead of an app.
+func IsReservedHostnameLabel(label string) bool {
+	return strings.EqualFold(label, SignInHostnameLabel) || strings.EqualFold(label, LogoutHostnameLabel)
+}
+
+// SignInHost returns the sign-in host of a wildcard app hostname, such as
+// "coder-signin.apps.example.com:8443" for "*.apps.example.com:8443".
+func SignInHost(wildcardHostname string) string {
+	return strings.ToLower(strings.Replace(wildcardHostname, "*", SignInHostnameLabel, 1))
+}
 
 var (
 	// nameRegex is the same as our UsernameRegex without the ^ and $.
@@ -154,6 +185,7 @@ func (a *ApplicationURL) ChangePortProtocol(target string) ApplicationURL {
 //
 // Where agent name is:
 //   - REQUIRED for ports: 8080--agent--workspace--user, 8080s--agent--workspace--user
+//   - REQUIRED for previews: preview--0123abcd--agent--workspace--user, preview--8080--agent--workspace--user
 //   - OPTIONAL for app slugs: myapp--workspace--user (agent name omitted)
 //
 // Examples:
@@ -177,6 +209,23 @@ func ParseSubdomainAppURL(subdomain string) (ApplicationURL, error) {
 	if len(prefixSegments) > 1 {
 		prefix = strings.Join(prefixSegments[:len(prefixSegments)-1], "---") + "---"
 		subdomain = prefixSegments[len(prefixSegments)-1]
+	}
+
+	if rest, ok := strings.CutPrefix(subdomain, PreviewSlugPrefix); ok {
+		matches := appURL.FindStringSubmatch(rest)
+		if matches != nil {
+			slug := PreviewSlugPrefix + matches[appURL.SubexpIndex("AppSlug")]
+			agentName := matches[appURL.SubexpIndex("AgentName")]
+			if _, ok := ParsePreviewSlug(slug); ok && agentName != "" {
+				return ApplicationURL{
+					Prefix:        prefix,
+					AppSlugOrPort: slug,
+					AgentName:     agentName,
+					WorkspaceName: matches[appURL.SubexpIndex("WorkspaceName")],
+					Username:      matches[appURL.SubexpIndex("Username")],
+				}, nil
+			}
+		}
 	}
 
 	matches := appURL.FindStringSubmatch(subdomain)
@@ -221,6 +270,53 @@ func HostnamesMatch(a, b string) bool {
 	}
 
 	return strings.EqualFold(aHost, bHost)
+}
+
+// ParseOrigin parses origin, an Origin header value, and reports whether it
+// is an http or https origin with a host and nothing else: no userinfo, path,
+// query, or fragment.
+func ParseOrigin(origin string) (*url.URL, bool) {
+	originURL, err := url.Parse(origin)
+	if err != nil || (originURL.Scheme != "http" && originURL.Scheme != "https") || originURL.Host == "" {
+		return nil, false
+	}
+	if origin != originURL.Scheme+"://"+originURL.Host {
+		return nil, false
+	}
+	return originURL, true
+}
+
+// OriginOwnedBy reports whether origin, an Origin header value that
+// ParseOrigin accepts, is a subdomain app host under pattern whose owner is
+// username. Usernames compare case-insensitively, as they do in the
+// database. When ownerID is set, a host that names its owner by ID also
+// matches. A username that is itself an ID only matches hosts that use that
+// ID. Preview hosts never match, because previews are kept apart from the
+// owner's other apps.
+func OriginOwnedBy(pattern *regexp.Regexp, origin, username string, ownerID uuid.UUID) bool {
+	if pattern == nil {
+		return false
+	}
+	originURL, ok := ParseOrigin(origin)
+	if !ok {
+		return false
+	}
+	subdomain, ok := ExecuteHostnamePattern(pattern, strings.ToLower(originURL.Host))
+	if !ok {
+		return false
+	}
+	originApp, err := ParseSubdomainAppURL(subdomain)
+	if err != nil {
+		return false
+	}
+	if _, ok := ParsePreviewSlug(originApp.AppSlugOrPort); ok {
+		return false
+	}
+	if strings.EqualFold(originApp.Username, username) {
+		return true
+	}
+	id, err := uuid.Parse(originApp.Username)
+	return err == nil && ownerID != uuid.Nil && id == ownerID
 }
 
 // CompileHostnamePattern compiles a hostname pattern into a regular expression.

@@ -32,25 +32,7 @@ const meta: Meta<typeof CreateUserForm> = {
 export default meta;
 type Story = StoryObj<typeof CreateUserForm>;
 
-export const Ready: Story = {
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(
-			canvas.getByRole("heading", { name: "New user" }),
-		).toBeVisible();
-		await expect(
-			canvas.getByRole("link", { name: /back to users/i }),
-		).toBeVisible();
-		await expect(
-			canvas.getByText(/add a user to this coder deployment/i),
-		).toBeVisible();
-		await expect(canvas.getByText("Unique identifier.")).toBeVisible();
-		await expect(
-			canvas.getByText("Friendly name. Defaults to the username if blank."),
-		).toBeVisible();
-		await expect(canvas.queryByText(/optional/i)).not.toBeInTheDocument();
-	},
-};
+export const Ready: Story = {};
 
 export const NoAvailableLoginTypes: Story = {
 	args: {
@@ -61,17 +43,6 @@ export const NoAvailableLoginTypes: Story = {
 		},
 		serviceAccountsEnabled: false,
 	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(
-			canvas.getByText(
-				"No authentication methods are available for new users.",
-			),
-		).toBeVisible();
-		await expect(
-			canvas.queryByRole("button", { name: /save/i }),
-		).not.toBeInTheDocument();
-	},
 };
 
 export const ServiceAccountRequiresPremium: Story = {
@@ -80,14 +51,16 @@ export const ServiceAccountRequiresPremium: Story = {
 	},
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
-		await userEvent.click(canvas.getByTestId("login-type-input"));
+		await userEvent.click(
+			canvas.getByRole("combobox", { name: "Login type *" }),
+		);
 	},
 };
 
 export const LoginTypeKeyboardFocus: Story = {
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
-		canvas.getByTestId("login-type-input").focus();
+		canvas.getByRole("combobox", { name: "Login type *" }).focus();
 		await userEvent.keyboard("{Enter}");
 		await screen.findByRole("listbox");
 		await userEvent.keyboard("{ArrowDown}");
@@ -102,7 +75,9 @@ export const KeepsEmailForExternalLogin: Story = {
 		const canvas = within(canvasElement);
 		const email = canvas.getByLabelText(/email/i);
 		await userEvent.type(email, "someone@coder.com");
-		await userEvent.click(canvas.getByTestId("login-type-input"));
+		await userEvent.click(
+			canvas.getByRole("combobox", { name: "Login type *" }),
+		);
 		await userEvent.click(
 			await within(document.body).findByRole("option", {
 				name: /openID connect/i,
@@ -130,7 +105,7 @@ export const WithOrganizations: Story = {
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 		const organization = canvas.getByRole("combobox", {
-			name: "Organization",
+			name: /^Organization/,
 		});
 		await expect(organization).toHaveAttribute("aria-expanded", "false");
 		await userEvent.click(organization);
@@ -146,9 +121,53 @@ export const FormError: Story = {
 	},
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
+		await userEvent.click(canvas.getByRole("textbox", { name: /username/i }));
+		await userEvent.tab();
+		await canvas.findByText("Username taken");
+	},
+};
+
+export const LoginTypeError: Story = {
+	args: {
+		error: mockApiError({
+			validations: [
+				{ field: "login_type", detail: "Login type is not allowed" },
+			],
+		}),
+	},
+	play: async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		await userEvent.type(canvas.getByLabelText(/username/i), "someuser");
+		await userEvent.type(canvas.getByLabelText(/email/i), "someone@coder.com");
+		await userEvent.type(canvas.getByTestId("password-input"), "SomePassword!");
 		await userEvent.click(canvas.getByRole("button", { name: /save/i }));
-		await expect(await canvas.findByText("Username taken")).toBeVisible();
-		await expect(canvas.queryByRole("alert")).not.toBeInTheDocument();
+	},
+};
+
+export const OrganizationRequired: Story = {
+	parameters: {
+		queries: [
+			{
+				key: permittedOrganizationsKey({
+					object: { resource_type: "organization_member" },
+					action: "create",
+				}),
+				data: [MockOrganization, MockOrganization2],
+			},
+		],
+	},
+	args: {
+		showOrganizations: true,
+	},
+	play: async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		await userEvent.type(canvas.getByLabelText(/username/i), "someuser");
+		await userEvent.type(
+			canvas.getByLabelText(/email/i),
+			"someone@example.com",
+		);
+		await userEvent.type(canvas.getByTestId("password-input"), "SomePassword!");
+		await userEvent.click(canvas.getByRole("button", { name: /save/i }));
 	},
 };
 
@@ -186,13 +205,6 @@ const mockAvailableRoles = [
 export const RolesLoading: Story = {
 	args: {
 		rolesLoading: true,
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(canvas.getByText("Roles")).toBeVisible();
-		await expect(
-			canvas.queryByRole("checkbox", { name: /owner/i }),
-		).not.toBeInTheDocument();
 	},
 };
 

@@ -7,8 +7,8 @@ import (
 	"io"
 	"os"
 	"os/exec"
-	"os/user"
 	"path/filepath"
+	"runtime"
 	"sync"
 	"time"
 
@@ -23,6 +23,7 @@ import (
 	"cdr.dev/slog/v3"
 	"github.com/coder/coder/v2/agent/agentssh"
 	"github.com/coder/coder/v2/agent/proto"
+	"github.com/coder/coder/v2/agent/usershell"
 	"github.com/coder/coder/v2/coderd/database/dbtime"
 	"github.com/coder/coder/v2/codersdk"
 	"github.com/coder/coder/v2/codersdk/agentsdk"
@@ -338,19 +339,15 @@ func (r *Runner) run(ctx context.Context, script codersdk.WorkspaceAgentScript, 
 	if logPath == "" {
 		logPath = fmt.Sprintf("coder-script-%s.log", script.LogSourceID)
 	}
+	envInfo := r.SSHServer.EnvInfo()
 	if logPath[0] == '~' {
-		// First we check the environment.
-		homeDir, err := os.UserHomeDir()
+		homeDir, err := envInfo.HomeDir()
 		if err != nil {
-			u, err := user.Current()
-			if err != nil {
-				return xerrors.Errorf("current user: %w", err)
-			}
-			homeDir = u.HomeDir
+			return xerrors.Errorf("user home dir: %w", err)
 		}
 		logPath = filepath.Join(homeDir, logPath[1:])
 	}
-	logPath = os.ExpandEnv(logPath)
+	logPath = usershell.ExpandEnv(envInfo, logPath)
 	if !filepath.IsAbs(logPath) {
 		logPath = filepath.Join(r.LogDir, logPath)
 	}
@@ -505,6 +502,11 @@ func (r *Runner) run(ctx context.Context, script codersdk.WorkspaceAgentScript, 
 		if errors.Is(err, context.DeadlineExceeded) {
 			return ErrTimeout
 		}
+		if errors.Is(err, errCommandSize) {
+			message := fmt.Sprintf("Cannot start %d-byte script on %s/%s. Check the command, path and environment size limits. Run the script from a file instead.", len(script.Script), runtime.GOOS, runtime.GOARCH)
+			_, _ = fmt.Fprintln(cmd.Stderr, message)
+			return xerrors.Errorf("%s script: start command: %s: %w", logPath, message, err)
+		}
 		return xerrors.Errorf("%s script: start command: %w", logPath, err)
 	}
 
@@ -524,6 +526,13 @@ func (r *Runner) run(ctx context.Context, script codersdk.WorkspaceAgentScript, 
 		}
 		err = cmdCtx.Err()
 	case err = <-cmdDone:
+		// When cmdCtx ends and the command is killed before this select
+		// runs, both cases are ready and either may be chosen. Wait then
+		// returns the signal's exit error, so report the context error as
+		// the case above does.
+		if err != nil && !errors.Is(err, exec.ErrWaitDelay) && cmdCtx.Err() != nil {
+			err = cmdCtx.Err()
+		}
 	}
 	switch {
 	case errors.Is(err, exec.ErrWaitDelay):

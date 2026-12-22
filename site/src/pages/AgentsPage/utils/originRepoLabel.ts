@@ -1,14 +1,12 @@
-// The repository path an origin names, such as "coder/coder" from
-// "https://github.com/coder/coder.git".
-export const originRepoLabel = (origin: string): string => {
-	let path: string;
-	try {
-		path = new URL(origin).pathname;
-	} catch {
-		// An scp-style remote such as "git@github.com:coder/coder.git"
-		// is not a URL. Its path follows the colon.
-		path = origin.slice(origin.indexOf(":") + 1);
-	}
+import { parseURL } from "#/utils/uri";
+
+/** Extracts the Git host and repository path from a clone URL or scp-style remote. */
+export const parseRepoOrigin = (origin: string) => {
+	// Without a username, URL treats the host in host:owner/repo as a scheme.
+	const scp = /^(?:[^/@:]+@)?([^/:]+):(?!\/\/)(.+)$/.exec(origin);
+	const url = scp ? undefined : parseURL(origin);
+	const host = (scp?.[1] ?? url?.host ?? "").toLowerCase();
+	const path = scp?.[2] ?? url?.pathname ?? origin;
 
 	// A URL path starts with a slash, and an origin can end with one.
 	// Dropping empty segments removes both from the label.
@@ -21,5 +19,9 @@ export const originRepoLabel = (origin: string): string => {
 	}
 
 	// A host-only origin has no path, so show the origin itself.
-	return repoPath || origin;
+	return { host, path: repoPath || origin };
 };
+
+/** The repository path without its host or clone suffix. */
+export const originRepoLabel = (origin: string): string =>
+	parseRepoOrigin(origin).path;

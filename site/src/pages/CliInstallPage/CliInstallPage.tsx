@@ -1,4 +1,4 @@
-import { isPixel } from "@coder/pixel-storybook/storyapi";
+import { isPixel } from "#/utils/isPixel";
 import { pageTitle } from "#/utils/page";
 import { CliInstallPageView } from "./CliInstallPageView";
 

@@ -50,6 +50,22 @@ export const parseThresholdInteger = (value: string): number | null => {
 	return parsed;
 };
 
+/** Validates a required context limit, a positive integer. */
+export const contextLimitSchema = Yup.string()
+	.required("Context limit is required.")
+	.test(
+		"positive-integer",
+		"Context limit must be a positive integer.",
+		(value) => !value?.trim() || parsePositiveInteger(value) !== null,
+	);
+
+/** Validates an optional compression threshold, a percentage. */
+export const compressionThresholdSchema = Yup.string().test(
+	"threshold-range",
+	"Compression threshold must be a number between 0 and 100.",
+	(value) => !value?.trim() || parseThresholdInteger(value) !== null,
+);
+
 // ── Internal helpers ───────────────────────────────────────────
 
 /**
@@ -162,6 +178,35 @@ function toFormString(v: unknown): string {
 	if (typeof v === "object") return JSON.stringify(v, null, 2);
 	return String(v);
 }
+
+/**
+ * Read the values selected in a multiselect field. Its form string is a JSON
+ * array of option values; any other string, including the empty one, reads
+ * as no selection.
+ */
+export const parseMultiSelectFormValue = (value: string): string[] => {
+	try {
+		const parsed: unknown = JSON.parse(value);
+		return Array.isArray(parsed)
+			? parsed.filter((item) => typeof item === "string")
+			: [];
+	} catch {
+		return [];
+	}
+};
+
+/**
+ * Convert the values selected in a multiselect field to a form string, in
+ * the order of `options`. No selection yields an empty string, so the saved
+ * config omits the field.
+ */
+export const toMultiSelectFormValue = (
+	selected: readonly string[],
+	options: readonly string[],
+): string => {
+	const ordered = options.filter((option) => selected.includes(option));
+	return ordered.length > 0 ? toFormString(ordered) : "";
+};
 
 // ── Schema-driven form state generation ────────────────────────
 

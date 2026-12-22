@@ -69,47 +69,99 @@ const (
 // WorkspaceBuild is an at-point representation of a workspace state.
 // BuildNumbers start at 1 and increase by 1 for each subsequent build
 type WorkspaceBuild struct {
-	ID               uuid.UUID `json:"id" format:"uuid"`
-	CreatedAt        time.Time `json:"created_at" format:"date-time"`
-	UpdatedAt        time.Time `json:"updated_at" format:"date-time"`
-	WorkspaceID      uuid.UUID `json:"workspace_id" format:"uuid"`
-	WorkspaceName    string    `json:"workspace_name"`
-	WorkspaceOwnerID uuid.UUID `json:"workspace_owner_id" format:"uuid"`
-	// WorkspaceOwnerName is the username of the owner of the workspace.
-	WorkspaceOwnerName      string               `json:"workspace_owner_name"`
-	WorkspaceOwnerAvatarURL string               `json:"workspace_owner_avatar_url,omitempty"`
-	TemplateVersionID       uuid.UUID            `json:"template_version_id" format:"uuid"`
-	TemplateVersionName     string               `json:"template_version_name"`
-	BuildNumber             int32                `json:"build_number"`
-	Transition              WorkspaceTransition  `json:"transition"`
-	InitiatorID             uuid.UUID            `json:"initiator_id" format:"uuid"`
-	InitiatorUsername       string               `json:"initiator_name"`
-	Job                     ProvisionerJob       `json:"job"`
-	Reason                  BuildReason          `db:"reason" json:"reason"`
-	Resources               []WorkspaceResource  `json:"resources"`
-	Deadline                NullTime             `json:"deadline,omitempty" format:"date-time"`
-	MaxDeadline             NullTime             `json:"max_deadline,omitempty" format:"date-time"`
-	Status                  WorkspaceStatus      `json:"status"`
-	DailyCost               int32                `json:"daily_cost"`
-	MatchedProvisioners     *MatchedProvisioners `json:"matched_provisioners,omitempty"`
-	TemplateVersionPresetID *uuid.UUID           `json:"template_version_preset_id" format:"uuid"`
-	HasExternalAgent        *bool                `json:"has_external_agent,omitempty"`
+	ID               uuid.UUID `json:"id" format:"uuid" wsrelated:"latest_build"`
+	CreatedAt        time.Time `json:"created_at" format:"date-time" wsrelated:"latest_build"`
+	UpdatedAt        time.Time `json:"updated_at" format:"date-time" wsrelated:"latest_build"`
+	WorkspaceID      uuid.UUID `json:"workspace_id" format:"uuid" wsrelated:"latest_build"`
+	WorkspaceName    string    `json:"workspace_name" wsrelated:"latest_build"`
+	WorkspaceOwnerID uuid.UUID `json:"workspace_owner_id" format:"uuid" wsrelated:"latest_build"`
+	// The username of the owner of the workspace.
+	WorkspaceOwnerName      string               `json:"workspace_owner_name" wsrelated:"latest_build"`
+	WorkspaceOwnerAvatarURL string               `json:"workspace_owner_avatar_url,omitempty" wsrelated:"latest_build"`
+	TemplateVersionID       uuid.UUID            `json:"template_version_id" format:"uuid" wsrelated:"latest_build"`
+	TemplateVersionName     string               `json:"template_version_name" wsrelated:"latest_build.template_version"`
+	BuildNumber             int32                `json:"build_number" wsrelated:"latest_build"`
+	Transition              WorkspaceTransition  `json:"transition" wsrelated:"latest_build"`
+	InitiatorID             uuid.UUID            `json:"initiator_id" format:"uuid" wsrelated:"latest_build"`
+	InitiatorUsername       string               `json:"initiator_name" wsrelated:"latest_build"`
+	Job                     ProvisionerJob       `json:"job" wsrelated:"latest_build.job"`
+	Reason                  BuildReason          `db:"reason" json:"reason" wsrelated:"latest_build"`
+	Resources               []WorkspaceResource  `json:"resources" wsrelated:"latest_build.resources"`
+	Deadline                NullTime             `json:"deadline,omitempty" format:"date-time" wsrelated:"latest_build"`
+	MaxDeadline             NullTime             `json:"max_deadline,omitempty" format:"date-time" wsrelated:"latest_build"`
+	Status                  WorkspaceStatus      `json:"status" wsrelated:"latest_build.job"`
+	DailyCost               int32                `json:"daily_cost" wsrelated:"latest_build"`
+	MatchedProvisioners     *MatchedProvisioners `json:"matched_provisioners,omitempty" wsrelated:"latest_build.job"`
+	TemplateVersionPresetID *uuid.UUID           `json:"template_version_preset_id" format:"uuid" wsrelated:"latest_build"`
+	HasExternalAgent        *bool                `json:"has_external_agent,omitempty" wsrelated:"latest_build"`
+	// DeadlineChange explains why the deadline changed. Older servers omit it.
+	DeadlineChange *WorkspaceBuildDeadlineChange `json:"deadline_change,omitempty" wsrelated:"latest_build"`
+}
+
+// WorkspaceBuildDeadlineChange explains the last change to a build's deadline.
+type WorkspaceBuildDeadlineChange struct {
+	// Reason is null if the cause is unknown. Treat unrecognized values as null.
+	Reason *WorkspaceBuildDeadlineReason `json:"reason"`
+	// ChangedAt is when the deadline last changed, or null if unknown.
+	ChangedAt *time.Time `json:"changed_at" format:"date-time"`
+	// ChangedBy identifies the user who made the change, if known.
+	ChangedBy *MinimalUser `json:"changed_by"`
+	// Sources lists the activity that extended the deadline, busiest first.
+	// It's empty unless Reason is "activity". Ignore unknown source types.
+	Sources []WorkspaceBuildDeadlineSource `json:"sources"`
+}
+
+// WorkspaceBuildDeadlineSourceType identifies activity that changed a deadline.
+type WorkspaceBuildDeadlineSourceType string
+
+const (
+	// WorkspaceBuildDeadlineSourceTypeApp is an app. Its method gives how it
+	// connects to the workspace, with the values of connection logs.
+	WorkspaceBuildDeadlineSourceTypeApp WorkspaceBuildDeadlineSourceType = "app"
+	// WorkspaceBuildDeadlineSourceTypeConnection is a connection that reported
+	// no app.
+	WorkspaceBuildDeadlineSourceTypeConnection WorkspaceBuildDeadlineSourceType = "connection"
+	// WorkspaceBuildDeadlineSourceTypeChatHeartbeat is a Coder Agents chat
+	// using the workspace.
+	WorkspaceBuildDeadlineSourceTypeChatHeartbeat WorkspaceBuildDeadlineSourceType = "chat_heartbeat"
+	// WorkspaceBuildDeadlineSourceTypeChatWorkspaceUpload is a Coder Agents
+	// chat uploading a file to the workspace.
+	WorkspaceBuildDeadlineSourceTypeChatWorkspaceUpload WorkspaceBuildDeadlineSourceType = "chat_workspace_upload"
+)
+
+// WorkspaceBuildDeadlineSource identifies activity that extended a deadline.
+type WorkspaceBuildDeadlineSource struct {
+	// Type is the kind of activity.
+	Type WorkspaceBuildDeadlineSourceType `json:"type"`
+	// Method describes how the app connects to the workspace.
+	Method ConnectionLogMethod `json:"method,omitempty"`
+	// AppName is the normalized session name, such as "ssh".
+	// Workspace apps use AppID instead.
+	AppName string `json:"app_name,omitempty"`
+	// AppID identifies the workspace app when Method is "workspace_app".
+	AppID *uuid.UUID `json:"app_id,omitempty" format:"uuid"`
+	// AgentID is the agent that reported the activity. It is set for app and
+	// connection sources.
+	AgentID *uuid.UUID `json:"agent_id,omitempty" format:"uuid"`
+	// DisplayName is a human-readable label, such as "VS Code". It is not a
+	// stable identifier.
+	DisplayName string `json:"display_name"`
 }
 
 // WorkspaceResource describes resources used to create a workspace, for instance:
 // containers, images, volumes.
 type WorkspaceResource struct {
-	ID         uuid.UUID                   `json:"id" format:"uuid"`
-	CreatedAt  time.Time                   `json:"created_at" format:"date-time"`
-	JobID      uuid.UUID                   `json:"job_id" format:"uuid"`
-	Transition WorkspaceTransition         `json:"workspace_transition"`
-	Type       string                      `json:"type"`
-	Name       string                      `json:"name"`
-	Hide       bool                        `json:"hide"`
-	Icon       string                      `json:"icon"`
-	Agents     []WorkspaceAgent            `json:"agents,omitempty"`
-	Metadata   []WorkspaceResourceMetadata `json:"metadata,omitempty"`
-	DailyCost  int32                       `json:"daily_cost"`
+	ID         uuid.UUID                   `json:"id" format:"uuid" wsrelated:"latest_build.resources"`
+	CreatedAt  time.Time                   `json:"created_at" format:"date-time" wsrelated:"latest_build.resources"`
+	JobID      uuid.UUID                   `json:"job_id" format:"uuid" wsrelated:"latest_build.resources"`
+	Transition WorkspaceTransition         `json:"workspace_transition" wsrelated:"latest_build.resources"`
+	Type       string                      `json:"type" wsrelated:"latest_build.resources"`
+	Name       string                      `json:"name" wsrelated:"latest_build.resources"`
+	Hide       bool                        `json:"hide" wsrelated:"latest_build.resources"`
+	Icon       string                      `json:"icon" wsrelated:"latest_build.resources"`
+	Agents     []WorkspaceAgent            `json:"agents,omitempty" wsrelated:"latest_build.resources.agents"`
+	Metadata   []WorkspaceResourceMetadata `json:"metadata,omitempty" wsrelated:"latest_build.resources.metadata"`
+	DailyCost  int32                       `json:"daily_cost" wsrelated:"latest_build.resources"`
 }
 
 // WorkspaceResourceMetadata annotates the workspace resource with custom key-value pairs.
@@ -143,8 +195,7 @@ func (c *Client) WorkspaceBuild(ctx context.Context, id uuid.UUID) (WorkspaceBui
 // WorkspaceBuildDebugEventRequest is the request body for
 // POST /api/v2/workspacebuilds/{workspacebuild}/debug-events.
 type WorkspaceBuildDebugEventRequest struct {
-	// ID identifies this click so a later step of the funnel can be
-	// attributed to it.
+	// Identifies this click so a later step of the funnel can be attributed to it.
 	ID uuid.UUID `json:"id" format:"uuid" validate:"required"`
 }
 
@@ -171,7 +222,7 @@ const (
 )
 
 type CancelWorkspaceBuildParams struct {
-	// ExpectStatus ensures the build is in the expected status before canceling.
+	// Ensures the build is in the expected status before canceling.
 	ExpectStatus CancelWorkspaceBuildStatus `json:"expect_status,omitempty"`
 }
 
@@ -312,6 +363,7 @@ type WorkspaceBuildTimings struct {
 	ProvisionerTimings []ProvisionerTiming `json:"provisioner_timings"`
 	// TODO: Consolidate agent-related timing metrics into a single struct when
 	// updating the API version
+
 	AgentScriptTimings     []AgentScriptTiming     `json:"agent_script_timings"`
 	AgentConnectionTimings []AgentConnectionTiming `json:"agent_connection_timings"`
 }

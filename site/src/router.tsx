@@ -8,6 +8,7 @@ import {
 	ScrollRestoration,
 	useParams,
 } from "react-router";
+import { encodePathSegment } from "./api/api";
 import { GlobalErrorBoundary } from "./components/ErrorBoundary/GlobalErrorBoundary";
 import { Loader } from "./components/Loader/Loader";
 import { RequireAuth } from "./contexts/auth/RequireAuth";
@@ -58,6 +59,12 @@ const AppearancePage = lazy(
 );
 const SchedulePage = lazy(
 	() => import("./pages/UserSettingsPage/SchedulePage/SchedulePage"),
+);
+const UserWorkspaceSchedulePage = lazy(
+	() =>
+		import(
+			"./pages/UserSettingsPage/WorkspaceSchedulePage/UserWorkspaceSchedulePage"
+		),
 );
 const SecurityPage = lazy(
 	() => import("./pages/UserSettingsPage/SecurityPage/SecurityPage"),
@@ -373,8 +380,23 @@ const AgentEmbedPage = lazy(
 const DesktopPopoutPage = lazy(
 	() => import("./pages/AgentsPage/DesktopPopoutPage/DesktopPopoutPage"),
 );
+const AgentAutomationsPage = lazy(
+	() => import("./pages/AgentsPage/AgentAutomationsPage/AgentAutomationsPage"),
+);
+const AgentCreateAutomationPage = lazy(
+	() =>
+		import(
+			"./pages/AgentsPage/AgentCreateAutomationPage/AgentCreateAutomationPage"
+		),
+);
+const AgentEditAutomationPage = lazy(
+	() => import("./pages/AgentsPage/AgentEditAutomationPage"),
+);
 const AgentCreatePage = lazy(
 	() => import("./pages/AgentsPage/AgentCreatePage/AgentCreatePage"),
+);
+const ProjectsPage = lazy(
+	() => import("./pages/AgentsPage/ProjectsPage/ProjectsPage"),
 );
 const AgentSettingsLayout = lazy(
 	() => import("./pages/AgentsPage/AgentSettingsPage/AgentSettingsLayout"),
@@ -427,6 +449,7 @@ import {
 	AgentChatPageSkeleton,
 	AgentsPageLayoutSkeleton,
 } from "./pages/AgentsPage/components/AgentsSkeletons";
+import { EmbedContext } from "./pages/AgentsPage/components/EmbedContext";
 
 const CoderCupPage = lazy(() => import("./pages/CoderCupPage/CoderCupPage"));
 const AIBridgeLayout = lazy(
@@ -465,7 +488,7 @@ const AISettingsGatewayKeysPage = lazy(
 	() => import("./pages/AISettingsPage/GatewayKeysPage/GatewayKeysPage"),
 );
 const AISettingsSpendPage = lazy(
-	() => import("./pages/AISettingsPage/SpendPage/SpendPage"),
+	() => import("./pages/AISettingsPage/AISpendPage/AISpendPage"),
 );
 const AISettingsModelsPage = lazy(
 	() => import("./pages/AISettingsPage/ModelsPage/ModelsPage"),
@@ -485,6 +508,9 @@ const AISettingsAddModelPage = lazy(
 const AISettingsUpdateModelPage = lazy(
 	() =>
 		import("./pages/AISettingsPage/ModelsPage/UpdateModelPage/UpdateModelPage"),
+);
+const AISettingsModelPage = lazy(
+	() => import("./pages/AISettingsPage/ModelsPage/ModelPage/ModelPage"),
 );
 const AISettingsMCPServersPage = lazy(
 	() => import("./pages/AISettingsPage/MCPServersPage/MCPServersPage"),
@@ -569,7 +595,12 @@ const groupsRouter = () => {
 /** Redirect /aibridge/sessions/:sessionId to /ai-gateway/sessions/:sessionId. */
 const RedirectAIBridgeSession = () => {
 	const { sessionId } = useParams() as { sessionId: string };
-	return <Navigate to={`/ai-gateway/sessions/${sessionId}`} replace />;
+	return (
+		<Navigate
+			to={`/ai-gateway/sessions/${encodePathSegment(sessionId)}`}
+			replace
+		/>
+	);
 };
 
 openChatListFirst();
@@ -707,6 +738,10 @@ export const router = createBrowserRouter(
 						<Route path="account" element={<AccountPage />} />
 						<Route path="appearance" element={<AppearancePage />} />
 						<Route path="schedule" element={<SchedulePage />} />
+						<Route
+							path="workspace-schedule"
+							element={<UserWorkspaceSchedulePage />}
+						/>
 						<Route path="security" element={<SecurityPage />} />
 						<Route path="ssh-keys" element={<SSHKeysPage />} />
 						<Route
@@ -787,6 +822,10 @@ export const router = createBrowserRouter(
 						>
 							<Route index element={<AISettingsModelsPage />} />
 							<Route path="add" element={<AISettingsAddModelPage />} />
+							<Route
+								path="governance/:aiModelId"
+								element={<AISettingsModelPage />}
+							/>
 							<Route path=":modelId" element={<AISettingsUpdateModelPage />} />
 						</Route>
 						<Route
@@ -868,6 +907,15 @@ export const router = createBrowserRouter(
 					}
 				>
 					<Route index element={<AgentCreatePage />} />
+					<Route path="automations" element={<AgentAutomationsPage />} />
+					<Route
+						path="automations/new"
+						element={<AgentCreateAutomationPage />}
+					/>
+					<Route
+						path="automations/:organizationId/:automationId/edit"
+						element={<AgentEditAutomationPage />}
+					/>
 					<Route path="settings" element={<AgentSettingsLayout />}>
 						<Route index element={<AgentSettingsGeneralPage />} />
 						<Route path="general" element={<AgentSettingsGeneralPage />} />
@@ -930,6 +978,7 @@ export const router = createBrowserRouter(
 							element={<Navigate to="/ai/settings/templates" replace />}
 						/>
 					</Route>
+					<Route path="projects" element={<ProjectsPage />} />
 					<Route path="projects/:projectId" element={<AgentCreatePage />} />
 					<Route
 						path=":agentId"
@@ -957,9 +1006,11 @@ export const router = createBrowserRouter(
 			<Route
 				path="/agents/:agentId/embed"
 				element={
-					<Suspense fallback={<AgentChatPageSkeleton />}>
-						<AgentEmbedPage />
-					</Suspense>
+					<EmbedContext value={{ isEmbedded: true }}>
+						<Suspense fallback={<AgentChatPageSkeleton />}>
+							<AgentEmbedPage />
+						</Suspense>
+					</EmbedContext>
 				}
 			>
 				<Route

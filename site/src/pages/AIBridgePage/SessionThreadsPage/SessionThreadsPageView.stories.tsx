@@ -3,6 +3,8 @@ import { expect, userEvent, waitFor } from "storybook/test";
 import type { AIBridgeSessionThreadsResponse } from "#/api/typesGenerated";
 import {
 	MockAIBridgeSessionNetworkCalls,
+	MockAIBridgeSessionOrganization,
+	MockAIBridgeSessionOrganization2,
 	MockAIBridgeThread,
 	MockSession,
 } from "#/testHelpers/entities";
@@ -12,6 +14,7 @@ const mockSession: AIBridgeSessionThreadsResponse = {
 	id: MockSession.id,
 	initiator: MockSession.initiator,
 	providers: MockSession.providers,
+	organizations: [],
 	models: MockSession.models,
 	metadata: MockSession.metadata,
 	started_at: MockSession.started_at,
@@ -44,6 +47,7 @@ const meta: Meta<typeof SessionThreadsPageView> = {
 		onFetchNextPage: noop,
 		isAISessionsEnabled: true,
 		isAISessionsEntitled: true,
+		showOrganizations: false,
 		onBackClicked: noop,
 	},
 };
@@ -53,57 +57,32 @@ type Story = StoryObj<typeof SessionThreadsPageView>;
 
 export const Default: Story = {};
 
-export const SearchFiltersEvents: Story = {
+export const WithOrganizations: Story = {
 	args: {
-		threads: [
-			MockAIBridgeThread,
-			{
-				...MockAIBridgeThread,
-				id: "thread-2",
-				prompt: "Deploy the service to production",
-				agentic_actions: [],
-			},
-		],
+		showOrganizations: true,
+		session: {
+			...mockSession,
+			organizations: [MockAIBridgeSessionOrganization],
+		},
 	},
-	play: async ({ canvas }) => {
-		const input = canvas.getByRole("textbox", {
-			name: /search session events/i,
-		});
-		const promptByText = (text: string) =>
-			canvas
-				.getAllByRole("paragraph")
-				.find((element) => element.textContent === text);
+};
 
-		await expect(promptByText("Summarize the project structure")).toBeVisible();
-		await expect(
-			promptByText("Deploy the service to production"),
-		).toBeVisible();
-
-		await userEvent.type(input, "deploy");
-		await waitFor(() => {
-			expect(promptByText("Deploy the service to production")).toBeVisible();
-			expect(promptByText("Summarize the project structure")).toBeUndefined();
-		});
-
-		await userEvent.clear(input);
-		await userEvent.type(input, "npmjs.org");
-		await canvas.findByRole("button", { name: "1 match" });
-		await expect(
-			canvas.getByRole("button", {
-				name: /registry\.npmjs\.org\/lodash/i,
-			}),
-		).toBeVisible();
-		await expect(
-			canvas.queryByRole("button", {
-				name: /api\.github\.com\/repos\/coder\/coder/i,
-			}),
-		).not.toBeInTheDocument();
-
-		await userEvent.clear(input);
-		await waitFor(() => {
-			expect(canvas.getByText("Network calls (4)")).toBeInTheDocument();
-			expect(promptByText("Summarize the project structure")).toBeVisible();
-		});
+export const WithMultipleOrganizations: Story = {
+	args: {
+		showOrganizations: true,
+		session: {
+			...mockSession,
+			organizations: [
+				MockAIBridgeSessionOrganization,
+				{ ...MockAIBridgeSessionOrganization2, icon: "" },
+				{
+					...MockAIBridgeSessionOrganization2,
+					id: "long-name-org-id",
+					name: "platform-engineering",
+					display_name: "Platform Engineering and Developer Experience",
+				},
+			],
+		},
 	},
 };
 

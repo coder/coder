@@ -1,0 +1,47 @@
+Gemini OpenAI-compatible stream with parallel tool calls: each call arrives whole
+in its own delta, with a distinct id and no tool_calls[].index; only the first
+call carries extra_content; every chunk carries cumulative usage; finish_reason
+is "stop".
+
+-- request --
+{
+  "model": "gemini-4-neon",
+  "stream": true,
+  "messages": [
+    {
+      "role": "user",
+      "content": "Weather in Paris, Tokyo and Lima?"
+    }
+  ],
+  "tools": [
+    {
+      "type": "function",
+      "function": {
+        "name": "get_weather",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "city": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "city"
+          ]
+        }
+      }
+    }
+  ]
+}
+
+-- streaming --
+data: {"choices":[{"delta":{"role":"assistant","tool_calls":[{"extra_content":{"google":{"thought_signature":"c2lnbmF0dXJl"}},"function":{"arguments":"{\"city\":\"Paris\"}","name":"get_weather"},"id":"call_1","type":"function"}]},"index":0}],"created":1796206514,"id":"gemini-parallel-1","model":"gemini-4-neon","object":"chat.completion.chunk","usage":{"completion_tokens":16,"prompt_tokens":106,"total_tokens":122}}
+
+data: {"choices":[{"delta":{"role":"assistant","tool_calls":[{"function":{"arguments":"{\"city\":\"Tokyo\"}","name":"get_weather"},"id":"call_2","type":"function"}]},"index":0}],"created":1796206514,"id":"gemini-parallel-1","model":"gemini-4-neon","object":"chat.completion.chunk","usage":{"completion_tokens":32,"prompt_tokens":106,"total_tokens":138}}
+
+data: {"choices":[{"delta":{"role":"assistant","tool_calls":[{"function":{"arguments":"{\"city\":\"Lima\"}","name":"get_weather"},"id":"call_3","type":"function"}]},"index":0}],"created":1796206514,"id":"gemini-parallel-1","model":"gemini-4-neon","object":"chat.completion.chunk","usage":{"completion_tokens":48,"prompt_tokens":106,"total_tokens":154}}
+
+data: {"choices":[{"delta":{"role":"assistant"},"finish_reason":"stop","index":0}],"created":1796206515,"id":"gemini-parallel-1","model":"gemini-4-neon","object":"chat.completion.chunk","usage":{"completion_tokens":55,"prompt_tokens":106,"total_tokens":161}}
+
+data: [DONE]
+

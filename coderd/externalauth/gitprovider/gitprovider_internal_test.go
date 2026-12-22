@@ -68,7 +68,7 @@ func TestParseRetryAfter(t *testing.T) {
 		t.Parallel()
 		h := http.Header{}
 		h.Set("Retry-After", "120")
-		d := parseRetryAfter(h, "X-Ratelimit-Reset", clk)
+		d := parseRetryAfter(h, "X-Ratelimit-Reset", "X-Ratelimit-Remaining", clk)
 		assert.Equal(t, 120*time.Second, d)
 	})
 
@@ -77,7 +77,8 @@ func TestParseRetryAfter(t *testing.T) {
 		future := clk.Now().Add(90 * time.Second)
 		h := http.Header{}
 		h.Set("X-Ratelimit-Reset", strconv.FormatInt(future.Unix(), 10))
-		d := parseRetryAfter(h, "X-Ratelimit-Reset", clk)
+		h.Set("X-Ratelimit-Remaining", "0")
+		d := parseRetryAfter(h, "X-Ratelimit-Reset", "X-Ratelimit-Remaining", clk)
 		assert.WithinDuration(t, future, clk.Now().Add(d), time.Second)
 	})
 
@@ -86,14 +87,15 @@ func TestParseRetryAfter(t *testing.T) {
 		future := clk.Now().Add(45 * time.Second)
 		h := http.Header{}
 		h.Set("RateLimit-Reset", strconv.FormatInt(future.Unix(), 10))
-		d := parseRetryAfter(h, "RateLimit-Reset", clk)
+		h.Set("RateLimit-Remaining", "0")
+		d := parseRetryAfter(h, "RateLimit-Reset", "RateLimit-Remaining", clk)
 		assert.WithinDuration(t, future, clk.Now().Add(d), time.Second)
 	})
 
 	t.Run("NoHeaders", func(t *testing.T) {
 		t.Parallel()
 		h := http.Header{}
-		d := parseRetryAfter(h, "X-Ratelimit-Reset", clk)
+		d := parseRetryAfter(h, "X-Ratelimit-Reset", "X-Ratelimit-Remaining", clk)
 		assert.Equal(t, time.Duration(0), d)
 	})
 
@@ -101,8 +103,15 @@ func TestParseRetryAfter(t *testing.T) {
 		t.Parallel()
 		h := http.Header{}
 		h.Set("Retry-After", "not-a-number")
-		d := parseRetryAfter(h, "X-Ratelimit-Reset", clk)
+		d := parseRetryAfter(h, "X-Ratelimit-Reset", "X-Ratelimit-Remaining", clk)
 		assert.Equal(t, time.Duration(0), d)
+	})
+
+	t.Run("ResetWithoutRemaining", func(t *testing.T) {
+		t.Parallel()
+		h := http.Header{}
+		h.Set("X-Ratelimit-Reset", strconv.FormatInt(clk.Now().Add(time.Hour).Unix(), 10))
+		assert.Zero(t, parseRetryAfter(h, "X-Ratelimit-Reset", "X-Ratelimit-Remaining", clk))
 	})
 
 	t.Run("RetryAfterTakesPrecedence", func(t *testing.T) {
@@ -110,8 +119,20 @@ func TestParseRetryAfter(t *testing.T) {
 		h := http.Header{}
 		h.Set("Retry-After", "60")
 		h.Set("X-Ratelimit-Reset", strconv.FormatInt(clk.Now().Add(120*time.Second).Unix(), 10))
-		d := parseRetryAfter(h, "X-Ratelimit-Reset", clk)
+		h.Set("X-Ratelimit-Remaining", "0")
+		d := parseRetryAfter(h, "X-Ratelimit-Reset", "X-Ratelimit-Remaining", clk)
 		assert.Equal(t, 60*time.Second, d)
+	})
+
+	t.Run("ZeroRetryAfterUsesReset", func(t *testing.T) {
+		t.Parallel()
+		future := clk.Now().Add(120 * time.Second)
+		h := http.Header{}
+		h.Set("Retry-After", "0")
+		h.Set("X-Ratelimit-Reset", strconv.FormatInt(future.Unix(), 10))
+		h.Set("X-Ratelimit-Remaining", "0")
+		d := parseRetryAfter(h, "X-Ratelimit-Reset", "X-Ratelimit-Remaining", clk)
+		assert.WithinDuration(t, future, clk.Now().Add(d), time.Second)
 	})
 }
 

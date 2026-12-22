@@ -1,29 +1,9 @@
-import { ChevronDownIcon, PlusIcon, SearchIcon } from "lucide-react";
-import { useMemo } from "react";
 import { useNavigate, useSearchParams } from "react-router";
-import type { ChatModel } from "#/api/typesGenerated";
+import type { AIModel, ChatModel, Organization } from "#/api/typesGenerated";
 import { ErrorAlert } from "#/components/Alert/ErrorAlert";
-import { Button } from "#/components/Button/Button";
-import {
-	DropdownMenu,
-	DropdownMenuContent,
-	DropdownMenuItem,
-	DropdownMenuTrigger,
-} from "#/components/DropdownMenu/DropdownMenu";
-import {
-	InputGroup,
-	InputGroupAddon,
-	InputGroupInput,
-} from "#/components/InputGroup/InputGroup";
-import { OrganizationField } from "#/components/OrganizationAutocomplete/OrganizationAutocomplete";
+import { DropdownMenuItem } from "#/components/DropdownMenu/DropdownMenu";
+import type { UseFilterResult } from "#/components/Filter/Filter";
 import { PaginationWidgetBase } from "#/components/PaginationWidget/PaginationWidgetBase";
-import {
-	Select,
-	SelectContent,
-	SelectItem,
-	SelectTrigger,
-	SelectValue,
-} from "#/components/Select/Select";
 import {
 	SettingsHeader,
 	SettingsHeaderDescription,
@@ -39,235 +19,369 @@ import {
 } from "#/components/Table/Table";
 import { TableEmpty } from "#/components/TableEmpty/TableEmpty";
 import { TableLoader } from "#/components/TableLoader/TableLoader";
+import { useUpdateSearchParams } from "#/hooks/useUpdateSearchParams";
+import {
+	MODELS_PAGE_PARAM,
+	ModelsFilter,
+} from "#/modules/aiModels/ModelsFilter";
 import { ProviderIcon } from "#/modules/aiModels/ProviderIcon";
 import {
 	canManageProviderModels,
 	type ProviderState,
 } from "#/modules/aiModels/providerStates";
+import { SelectProviderDropdown } from "#/pages/AISettingsPage/components/SelectProviderDropdown";
 import { docs } from "#/utils/docs";
 import { paginateItems } from "#/utils/paginateItems";
+import { AIModelRow } from "./components/AIModelRow";
 import { ModelRow } from "./components/ModelRow";
+import { filterAIModels, filterModels, parseModelsFilter } from "./modelsList";
 import {
 	organizationAddModelPath,
+	organizationAIModelPath,
 	organizationModelPath,
-	selectModelOrganizationPath,
 	useOrganizationModels,
 } from "./organizationModels";
 
 const MODELS_PAGE_SIZE = 10;
-const ALL_PROVIDERS_VALUE = "all";
-const PROVIDER_PARAM = "provider";
-const SEARCH_PARAM = "search";
-const PAGE_PARAM = "page";
+/** Reads the page search param. A missing, invalid, or non-positive page is page 1. */
+const parsePageParam = (value: string | null): number => {
+	const page = Number.parseInt(value ?? "1", 10);
+	return Number.isNaN(page) || page <= 0 ? 1 : page;
+};
 
-const getProviderIconByModelId = (
-	providerStates: readonly ProviderState[],
-): ReadonlyMap<string, string> =>
-	new Map(
-		providerStates.flatMap((providerState) =>
-			providerState.models.map((model): [string, string] => [
-				model.id,
-				providerState.providerDescriptor.icon,
-			]),
-		),
+/** Pages the filtered models of the listed kind and renders the page's rows. */
+function listModelRows<T>(
+	filteredModels: readonly T[],
+	totalCount: number,
+	page: number,
+	renderRow: (model: T) => React.ReactNode,
+) {
+	const { pagedItems, clampedPage, hasPreviousPage, hasNextPage } =
+		paginateItems(filteredModels, MODELS_PAGE_SIZE, page);
+	return {
+		totalCount,
+		filteredCount: filteredModels.length,
+		rows: pagedItems.map(renderRow),
+		clampedPage,
+		hasPreviousPage,
+		hasNextPage,
+	};
+}
+
+/** The organization a model belongs to, or the fallback when it isn't accessible. */
+const organizationOf = (
+	organizationByID: ReadonlyMap<string, Organization>,
+	fallback: Organization,
+	organizationID: string,
+): Organization => organizationByID.get(organizationID) ?? fallback;
+
+type ModelsTableHeaderProps = {
+	showOrganizations: boolean;
+	/** Shows the AI Governance columns. */
+	isAdminView: boolean;
+};
+
+const ModelsTableHeader: React.FC<ModelsTableHeaderProps> = ({
+	showOrganizations,
+	isAdminView,
+}) => (
+	<TableHeader>
+		<TableRow>
+			<TableHead>Name</TableHead>
+			{showOrganizations && (
+				<TableHead className="w-1/4">Organization</TableHead>
+			)}
+			<TableHead className="w-1/4">Provider</TableHead>
+			{isAdminView && (
+				<>
+					<TableHead className="w-36">AI Gateway</TableHead>
+					<TableHead className="w-32">Coder Agents</TableHead>
+				</>
+			)}
+			<TableHead className="w-12">
+				<span className="sr-only">Open model</span>
+			</TableHead>
+		</TableRow>
+	</TableHeader>
+);
+
+/**
+ * Lists the page of AI Governance model rows, with an organization when the
+ * Organization column shows.
+ */
+const listAIModelRows = (
+	aiModels: readonly AIModel[],
+	filter: { provider: string | undefined; search: string },
+	page: number,
+	organizationFor: (organizationID: string) => Organization,
+	showOrganizations: boolean,
+	linkFor: (model: AIModel, organization: Organization) => string,
+) =>
+	listModelRows(
+		filterAIModels(aiModels, filter),
+		aiModels.length,
+		page,
+		(model) => {
+			const modelOrganization = organizationFor(model.organization_id);
+			return (
+				<AIModelRow
+					key={model.id}
+					model={model}
+					organization={showOrganizations ? modelOrganization : undefined}
+					link={linkFor(model, modelOrganization)}
+				/>
+			);
+		},
 	);
 
-const AddModelDropdown: React.FC<{
+type AddModelDropdownProps = {
+	/** Organization the model is created in. Nothing renders when undefined. */
+	organization: Organization | undefined;
 	providerStates: readonly ProviderState[];
 	align?: "start" | "end";
-}> = ({ providerStates, align = "end" }) => {
+};
+
+const AddModelDropdown: React.FC<AddModelDropdownProps> = ({
+	organization,
+	providerStates,
+	align = "end",
+}) => {
 	const navigate = useNavigate();
 	const [searchParams] = useSearchParams();
-	const { organization } = useOrganizationModels();
+	if (!organization) {
+		return null;
+	}
 	const manageableProviderStates = providerStates.filter(
 		canManageProviderModels,
 	);
 
 	return (
-		<DropdownMenu>
-			<DropdownMenuTrigger asChild>
-				<Button variant="outline">
-					<PlusIcon />
-					<span>Add model</span>
-					<ChevronDownIcon className="ml-1 size-icon-xs" />
-				</Button>
-			</DropdownMenuTrigger>
-			<DropdownMenuContent align={align} className="min-w-56">
-				<div className="px-2 py-1.5 text-xs text-content-secondary">
-					Select a provider
-				</div>
-				{manageableProviderStates.length === 0 ? (
-					<DropdownMenuItem disabled>No providers available</DropdownMenuItem>
-				) : (
-					manageableProviderStates.map((providerState) => (
-						<DropdownMenuItem
-							key={providerState.key}
-							onSelect={() => {
-								const next = new URLSearchParams(searchParams);
-								next.set("provider", providerState.key);
-								void navigate(organizationAddModelPath(organization, next));
-							}}
-						>
-							<ProviderIcon
-								provider={providerState.provider}
-								icon={providerState.providerDescriptor.icon}
-							/>
-							<span>{providerState.label}</span>
-						</DropdownMenuItem>
-					))
+		<SelectProviderDropdown label="Add model" align={align}>
+			{manageableProviderStates.length === 0 ? (
+				<DropdownMenuItem disabled>No providers available</DropdownMenuItem>
+			) : (
+				manageableProviderStates.map((providerState) => (
+					<DropdownMenuItem
+						key={providerState.key}
+						onSelect={() => {
+							const next = new URLSearchParams(searchParams);
+							next.set("provider", providerState.key);
+							void navigate(organizationAddModelPath(organization, next));
+						}}
+					>
+						<ProviderIcon
+							provider={providerState.provider}
+							icon={providerState.providerDescriptor.icon}
+						/>
+						<span>{providerState.label}</span>
+					</DropdownMenuItem>
+				))
+			)}
+		</SelectProviderDropdown>
+	);
+};
+
+type ModelsTableContentProps = {
+	isLoading: boolean;
+	/** The list failed to load. The error is shown above the table. */
+	failed: boolean;
+	/** No models are configured in the listed organizations. */
+	isEmpty: boolean;
+	/** Models are configured, but none match the filter. */
+	noMatches: boolean;
+	showOrganizations: boolean;
+	/** Action offered when no models are configured. */
+	emptyCta: React.ReactNode;
+	/** The rows of the current page. */
+	children: React.ReactNode;
+};
+
+/** The models table's rows, or its loading, empty, or no-match state. */
+const ModelsTableContent: React.FC<ModelsTableContentProps> = ({
+	isLoading,
+	failed,
+	isEmpty,
+	noMatches,
+	showOrganizations,
+	emptyCta,
+	children,
+}) => {
+	if (isLoading) {
+		return <TableLoader />;
+	}
+	if (failed) {
+		return null;
+	}
+	if (isEmpty) {
+		return (
+			<TableEmpty
+				message="No models configured"
+				description="Configured models will appear here."
+				cta={emptyCta}
+			/>
+		);
+	}
+	if (noMatches) {
+		return (
+			<TableEmpty
+				message="No models match your filters"
+				description={
+					showOrganizations
+						? "Try a different search term, organization, or provider."
+						: "Try a different search term or provider."
+				}
+			/>
+		);
+	}
+	return children;
+};
+
+type ModelsPaginationProps = {
+	listing: ReturnType<typeof listModelRows>;
+	/** Adds the unfiltered total to the count. */
+	hasFilters: boolean;
+	onPageChange: (page: number) => void;
+};
+
+/** The page controls and model count under the table. Nothing renders without matches. */
+const ModelsPagination: React.FC<ModelsPaginationProps> = ({
+	listing,
+	hasFilters,
+	onPageChange,
+}) => {
+	if (listing.filteredCount === 0) {
+		return null;
+	}
+	return (
+		<div className="flex items-center justify-between pt-4">
+			<div className="flex-1">
+				<PaginationWidgetBase
+					currentPage={listing.clampedPage}
+					pageSize={MODELS_PAGE_SIZE}
+					totalRecords={listing.filteredCount}
+					onPageChange={onPageChange}
+					hasPreviousPage={listing.hasPreviousPage}
+					hasNextPage={listing.hasNextPage}
+				/>
+			</div>
+			<span className="text-xs text-content-secondary">
+				Showing <strong className="font-medium">{listing.rows.length}</strong>{" "}
+				of <strong className="font-medium">{listing.filteredCount}</strong>{" "}
+				models
+				{hasFilters && (
+					<>
+						{" "}
+						(filtered from{" "}
+						<strong className="font-medium">{listing.totalCount}</strong>)
+					</>
 				)}
-			</DropdownMenuContent>
-		</DropdownMenu>
+			</span>
+		</div>
 	);
 };
 
 type ModelsPageViewProps = {
+	filter: UseFilterResult;
+	showOrganizations: boolean;
 	isLoading: boolean;
 	loadError: unknown;
-	refetchError: unknown;
+	/** Every selected organization failed to load. The layout or loadError reports why. */
+	modelsFailed: boolean;
+	/** An error that does not block the list, shown above the models. */
+	partialError: unknown;
 	models: readonly ChatModel[];
+	/** Shows AI Governance models with the admin columns instead of Coder Agents models. */
+	isAdminView: boolean;
+	/** AI Governance models, listed when isAdminView is set. */
+	aiModels: readonly AIModel[];
 	providerStates: readonly ProviderState[];
 	providerTypeByID: ReadonlyMap<string, string>;
-	canCreateModel: boolean;
+	/** Names the provider filter matches against. */
+	providerNameByID: ReadonlyMap<string, string>;
+	/** The organization filter names no accessible organization, so nothing loaded. */
+	organizationFilterMatchesNone: boolean;
+	/** Organization the Add model action creates in. Hidden when undefined. */
+	addModelOrganization: Organization | undefined;
 };
 
 const ModelsPageView: React.FC<ModelsPageViewProps> = ({
+	filter,
+	showOrganizations,
 	isLoading,
 	loadError,
-	refetchError,
+	modelsFailed,
+	partialError,
 	models,
+	isAdminView,
+	aiModels,
 	providerStates,
 	providerTypeByID,
-	canCreateModel,
+	providerNameByID,
+	organizationFilterMatchesNone,
+	addModelOrganization,
 }) => {
-	const navigate = useNavigate();
-	const [searchParams, setSearchParams] = useSearchParams();
+	const [searchParams] = useSearchParams();
 	const { organization, accessibleOrganizations } = useOrganizationModels();
 
-	// Keep filter state in the URL so it persists across navigation.
-	const providerFilter =
-		searchParams.get(PROVIDER_PARAM) ?? ALL_PROVIDERS_VALUE;
-	const searchQuery = searchParams.get(SEARCH_PARAM) ?? "";
-	const rawPage = Number.parseInt(searchParams.get(PAGE_PARAM) ?? "1", 10);
-	const page = Number.isNaN(rawPage) || rawPage <= 0 ? 1 : rawPage;
+	const filters = parseModelsFilter(filter.query);
+	const page = parsePageParam(searchParams.get(MODELS_PAGE_PARAM));
 
-	const updateSearchParams = (mutate: (params: URLSearchParams) => void) => {
-		setSearchParams(
-			(prev) => {
-				const next = new URLSearchParams(prev);
-				mutate(next);
-				return next;
-			},
-			{ replace: true },
+	const updateSearchParams = useUpdateSearchParams();
+
+	const organizationByID = new Map(
+		accessibleOrganizations.map((org) => [org.id, org]),
+	);
+
+	const providerByID = new Map(
+		providerStates.map((state) => [state.key, state]),
+	);
+
+	const renderModelRow = (model: ChatModel) => {
+		const modelOrganization = organizationOf(
+			organizationByID,
+			organization,
+			model.organization_id,
+		);
+		const provider = providerByID.get(model.ai_provider_id);
+		return (
+			<ModelRow
+				key={model.id}
+				model={model}
+				organization={showOrganizations ? modelOrganization : undefined}
+				providerLabel={provider?.label ?? ""}
+				providerTypeByID={providerTypeByID}
+				providerIcon={provider?.providerDescriptor.icon}
+				hasProvider={provider !== undefined}
+				providerEnabled={provider?.providerDescriptor.enabled ?? false}
+				link={organizationModelPath(modelOrganization, model.id, searchParams)}
+			/>
 		);
 	};
-
-	const providerKeyByModelId = useMemo(() => {
-		const map = new Map<string, string>();
-		for (const providerState of providerStates) {
-			for (const providerModel of providerState.models) {
-				map.set(providerModel.id, providerState.key);
-			}
-		}
-		return map;
-	}, [providerStates]);
-
-	const providerLabelByModelId = useMemo(() => {
-		const map = new Map<string, string>();
-		for (const providerState of providerStates) {
-			for (const providerModel of providerState.models) {
-				map.set(providerModel.id, providerState.label);
-			}
-		}
-		return map;
-	}, [providerStates]);
-
-	const providerIconByModelId = getProviderIconByModelId(providerStates);
-
-	const hasProviderByModelId = useMemo(() => {
-		const map = new Map<string, boolean>();
-		for (const providerState of providerStates) {
-			for (const providerModel of providerState.models) {
-				map.set(providerModel.id, true);
-			}
-		}
-		return map;
-	}, [providerStates]);
-
-	const providerEnabledByModelId = useMemo(() => {
-		const map = new Map<string, boolean>();
-		for (const providerState of providerStates) {
-			for (const providerModel of providerState.models) {
-				map.set(providerModel.id, providerState.providerDescriptor.enabled);
-			}
-		}
-		return map;
-	}, [providerStates]);
-
-	const filteredModels = useMemo(() => {
-		const normalizedQuery = searchQuery.trim().toLowerCase();
-		return models.filter((model) => {
-			if (
-				providerFilter !== ALL_PROVIDERS_VALUE &&
-				providerKeyByModelId.get(model.id) !== providerFilter
-			) {
-				return false;
-			}
-			if (normalizedQuery.length === 0) {
-				return true;
-			}
-			const haystack = [
-				model.display_name,
-				model.model,
-				providerLabelByModelId.get(model.id) ?? "",
-			]
-				.join(" ")
-				.toLowerCase();
-			return haystack.includes(normalizedQuery);
-		});
-	}, [
-		models,
-		providerFilter,
-		providerKeyByModelId,
-		providerLabelByModelId,
-		searchQuery,
-	]);
-
-	const { pagedItems, clampedPage, hasPreviousPage, hasNextPage } =
-		paginateItems(filteredModels, MODELS_PAGE_SIZE, page);
-
-	const hasModels = models.length > 0;
+	const listing = isAdminView
+		? listAIModelRows(
+				aiModels,
+				filters,
+				page,
+				(id) => organizationOf(organizationByID, organization, id),
+				showOrganizations,
+				(model, modelOrganization) =>
+					organizationAIModelPath(modelOrganization, model.id, searchParams),
+			)
+		: listModelRows(
+				filterModels(models, filters, providerNameByID, providerByID),
+				models.length,
+				page,
+				renderModelRow,
+			);
 	const hasFilters =
-		searchQuery.trim().length > 0 || providerFilter !== ALL_PROVIDERS_VALUE;
-
-	const handleSearchChange = (value: string) => {
-		updateSearchParams((params) => {
-			if (value) {
-				params.set(SEARCH_PARAM, value);
-			} else {
-				params.delete(SEARCH_PARAM);
-			}
-			params.delete(PAGE_PARAM);
-		});
-	};
-
-	const handleProviderChange = (value: string) => {
-		updateSearchParams((params) => {
-			if (value && value !== ALL_PROVIDERS_VALUE) {
-				params.set(PROVIDER_PARAM, value);
-			} else {
-				params.delete(PROVIDER_PARAM);
-			}
-			params.delete(PAGE_PARAM);
-		});
-	};
+		filters.search.length > 0 || filters.provider !== undefined;
 
 	const handlePageChange = (newPage: number) => {
 		updateSearchParams((params) => {
 			if (newPage <= 1) {
-				params.delete(PAGE_PARAM);
+				params.delete(MODELS_PAGE_PARAM);
 			} else {
-				params.set(PAGE_PARAM, String(newPage));
+				params.set(MODELS_PAGE_PARAM, String(newPage));
 			}
 		});
 	};
@@ -276,9 +390,10 @@ const ModelsPageView: React.FC<ModelsPageViewProps> = ({
 		<div>
 			<SettingsHeader
 				actions={
-					canCreateModel ? (
-						<AddModelDropdown providerStates={providerStates} />
-					) : undefined
+					<AddModelDropdown
+						organization={addModelOrganization}
+						providerStates={providerStates}
+					/>
 				}
 			>
 				<SettingsHeaderTitle>Models</SettingsHeaderTitle>
@@ -288,149 +403,46 @@ const ModelsPageView: React.FC<ModelsPageViewProps> = ({
 					<SettingsHeaderDocsLink href={docs("/coder-agents/models#models")} />
 				</SettingsHeaderDescription>
 			</SettingsHeader>
-			{(loadError ?? refetchError) != null && (
+			{Boolean(loadError ?? partialError) && (
 				<div className="mb-4">
-					<ErrorAlert error={loadError ?? refetchError} />
+					<ErrorAlert error={loadError ?? partialError} />
 				</div>
 			)}
-			<div className="mb-4 flex flex-col gap-2 sm:flex-row sm:items-center">
-				<div className="flex-1">
-					<InputGroup>
-						<InputGroupAddon>
-							<SearchIcon />
-						</InputGroupAddon>
-						<InputGroupInput
-							type="search"
-							placeholder="Search models..."
-							aria-label="Search models"
-							value={searchQuery}
-							onChange={(e) => handleSearchChange(e.target.value)}
-						/>
-					</InputGroup>
-				</div>
-				{accessibleOrganizations.length > 1 && (
-					<OrganizationField
-						id="models-organization"
-						organization={organization}
-						organizations={accessibleOrganizations}
-						showLabel={false}
-						className="w-full sm:w-60"
-						triggerClassName="w-full sm:w-60"
-						optionsTabbable
-						onChange={(nextOrganization) => {
-							void navigate(
-								selectModelOrganizationPath(
-									"/ai/settings/models",
-									nextOrganization,
-									searchParams,
-								),
-							);
-						}}
-					/>
-				)}
-				<Select value={providerFilter} onValueChange={handleProviderChange}>
-					<SelectTrigger
-						className="w-full shadow-none sm:w-60"
-						aria-label="Filter by provider"
-					>
-						<SelectValue placeholder="All providers" />
-					</SelectTrigger>
-					<SelectContent>
-						<SelectItem value={ALL_PROVIDERS_VALUE}>All providers</SelectItem>
-						{providerStates.map((providerState) => (
-							<SelectItem key={providerState.key} value={providerState.key}>
-								<span className="flex items-center gap-2">
-									<ProviderIcon
-										provider={providerState.provider}
-										icon={providerState.providerDescriptor.icon}
-									/>
-									{providerState.label}
-								</span>
-							</SelectItem>
-						))}
-					</SelectContent>
-				</Select>
-			</div>
+			<ModelsFilter
+				filter={filter}
+				organizations={showOrganizations ? accessibleOrganizations : undefined}
+			/>
 			<Table className="table-fixed" aria-label="Models">
-				<TableHeader>
-					<TableRow>
-						<TableHead className="w-1/3">Name</TableHead>
-						<TableHead className="w-1/4">Provider</TableHead>
-						<TableHead className="w-1/4">Context limit</TableHead>
-						<TableHead className="w-12">
-							<span className="sr-only">Open model</span>
-						</TableHead>
-					</TableRow>
-				</TableHeader>
+				<ModelsTableHeader
+					showOrganizations={showOrganizations}
+					isAdminView={isAdminView}
+				/>
 				<TableBody size="lg">
-					{isLoading ? (
-						<TableLoader />
-					) : loadError != null ? null : !hasModels ? (
-						<TableEmpty
-							message="No models configured"
-							description="Configured models will appear here."
-							cta={
-								canCreateModel ? (
-									<AddModelDropdown
-										providerStates={providerStates}
-										align="start"
-									/>
-								) : undefined
-							}
-						/>
-					) : filteredModels.length === 0 ? (
-						<TableEmpty
-							message="No models match your filters"
-							description="Try a different search term or provider."
-						/>
-					) : (
-						pagedItems.map((model) => (
-							<ModelRow
-								key={model.id}
-								model={model}
-								providerLabel={providerLabelByModelId.get(model.id) ?? ""}
-								providerTypeByID={providerTypeByID}
-								providerIcon={providerIconByModelId.get(model.id)}
-								hasProvider={hasProviderByModelId.get(model.id) ?? false}
-								providerEnabled={
-									providerEnabledByModelId.get(model.id) ?? false
-								}
-								onClick={() =>
-									void navigate(
-										organizationModelPath(organization, model.id, searchParams),
-									)
-								}
-							/>
-						))
-					)}
+					<ModelsTableContent
+						isLoading={isLoading}
+						failed={Boolean(loadError) || modelsFailed}
+						isEmpty={listing.totalCount === 0 && !organizationFilterMatchesNone}
+						noMatches={listing.filteredCount === 0}
+						showOrganizations={showOrganizations}
+						emptyCta={
+							addModelOrganization ? (
+								<AddModelDropdown
+									organization={addModelOrganization}
+									providerStates={providerStates}
+									align="start"
+								/>
+							) : undefined
+						}
+					>
+						{listing.rows}
+					</ModelsTableContent>
 				</TableBody>
 			</Table>
-			{filteredModels.length > 0 && (
-				<div className="flex items-center justify-between pt-4">
-					<div className="flex-1">
-						<PaginationWidgetBase
-							currentPage={clampedPage}
-							pageSize={MODELS_PAGE_SIZE}
-							totalRecords={filteredModels.length}
-							onPageChange={handlePageChange}
-							hasPreviousPage={hasPreviousPage}
-							hasNextPage={hasNextPage}
-						/>
-					</div>
-					<span className="text-xs text-content-secondary">
-						Showing <strong className="font-medium">{pagedItems.length}</strong>{" "}
-						of <strong className="font-medium">{filteredModels.length}</strong>{" "}
-						models
-						{hasFilters && (
-							<>
-								{" "}
-								(filtered from{" "}
-								<strong className="font-medium">{models.length}</strong>)
-							</>
-						)}
-					</span>
-				</div>
-			)}
+			<ModelsPagination
+				listing={listing}
+				hasFilters={hasFilters}
+				onPageChange={handlePageChange}
+			/>
 		</div>
 	);
 };

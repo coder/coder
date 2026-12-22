@@ -132,6 +132,7 @@ const meta: Meta<typeof AgentRow> = {
 		},
 		workspace: M.MockWorkspace,
 		initialMetadata: defaultAgentMetadata,
+		template: M.MockTemplate,
 	},
 	decorators: [
 		withAuthProvider,
@@ -223,8 +224,8 @@ export const ConnectingWithStartupLogs: Story = {
 		const canvas = within(canvasElement);
 
 		// Agent is connecting (hasConnectivityIssues=true) but no script has failed.
-		// Old code snapped to the Startup Script tab; the fix keeps us on All Logs.
-		const allLogsTab = await canvas.findByRole("tab", { name: "All Logs" });
+		// Old code snapped to the Startup Script tab; the fix keeps us on All logs.
+		const allLogsTab = await canvas.findByRole("tab", { name: "All logs" });
 		await waitFor(() =>
 			expect(allLogsTab).toHaveAttribute("data-state", "active"),
 		);
@@ -351,8 +352,8 @@ export const StartErrorWithoutFailedSourceLogs: Story = {
 		// Wait for a non-failed source tab to render, confirming logs streamed in.
 		await canvas.findByRole("tab", { name: "coder" });
 
-		// All Logs must stay active because no failed source has rendered logs.
-		const allLogsTab = canvas.getByRole("tab", { name: "All Logs" });
+		// All logs must stay active because no failed source has rendered logs.
+		const allLogsTab = canvas.getByRole("tab", { name: "All logs" });
 		await waitFor(() =>
 			expect(allLogsTab).toHaveAttribute("data-state", "active"),
 		);
@@ -508,6 +509,13 @@ export const HideApp: Story = {
 	},
 };
 
+export const TemplateBrowserOnly: Story = {
+	args: {
+		agent: M.MockWorkspaceAgentReady,
+		template: { ...M.MockTemplate, browser_only: true },
+	},
+};
+
 export const GroupApp: Story = {
 	args: {
 		agent: {
@@ -594,14 +602,43 @@ export const LogsTabs: Story = {
 		});
 		await userEvent.click(installTab);
 
-		await waitFor(() =>
-			expect(installTab).toHaveAttribute("data-state", "active"),
-		);
-		await waitFor(() =>
-			expect(
-				canvas.queryByText("startup: preparing workspace"),
-			).not.toBeInTheDocument(),
-		);
-		await expect(canvas.getByText("install: pnpm install")).toBeVisible();
+		await canvas.findByRole("tab", { name: "Install Script", selected: true });
+		await canvas.findByText("install: pnpm install");
+	},
+};
+
+export const NoLogs: Story = {
+	args: {
+		agent: { ...M.MockWorkspaceAgentReady, logs_length: 0 },
+	},
+	parameters: { webSocket: [] },
+	play: async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		await userEvent.click(canvas.getByRole("button", { name: "Logs" }));
+	},
+};
+
+export const LogsBeforeLogsLength: Story = {
+	args: NoLogs.args,
+	parameters: {
+		webSocket: [
+			{
+				event: "message",
+				data: JSON.stringify([
+					{
+						id: 1,
+						level: "info",
+						output: "Starting",
+						source_id: M.MockWorkspaceAgentLogSource.id,
+						created_at: fixedLogTimestamp,
+					},
+				]),
+			},
+		],
+	},
+	play: async (context) => {
+		await NoLogs.play?.(context);
+		// Streamed logs arrive before logs_length refreshes.
+		await within(context.canvasElement).findByText("Loading logs");
 	},
 };

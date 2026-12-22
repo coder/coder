@@ -29,13 +29,7 @@ func runRelease(ctx context.Context, inv *serpent.Invocation, executor ReleaseEx
 		return xerrors.Errorf("listing tags: %w", err)
 	}
 
-	var latestMainline *version
-	for _, t := range allTags {
-		if t.Pre == "" {
-			latestMainline = &t
-			break
-		}
-	}
+	latestMainline := latestRelease(allTags)
 
 	stableMinor := -1
 	latestStableStr := "(unknown)"
@@ -200,7 +194,7 @@ func runRelease(ctx context.Context, inv *serpent.Invocation, executor ReleaseEx
 	}
 
 	// --- Find previous version & suggest next ---
-	mergedTags, err := mergedSemverTags()
+	mergedTags, err := mergedSemverTags("HEAD")
 	if err != nil {
 		return xerrors.Errorf("listing merged tags: %w", err)
 	}
@@ -272,13 +266,7 @@ func runRelease(ctx context.Context, inv *serpent.Invocation, executor ReleaseEx
 		// branch's major.minor. Without this filter, tags from
 		// newer branches reachable via merge history would be
 		// picked up incorrectly.
-		for _, t := range mergedTags {
-			if t.Major == branchMajor && t.Minor == branchMinor {
-				v := t
-				prevVersion = &v
-				break
-			}
-		}
+		prevVersion = latestInSeries(mergedTags, branchMajor, branchMinor)
 
 		// changelogBaseRef is the git ref used as the starting
 		// point for release notes. When a tag exists in this
@@ -289,22 +277,14 @@ func runRelease(ctx context.Context, inv *serpent.Invocation, executor ReleaseEx
 		// yet. As a last resort we fall back to the latest
 		// reachable tag from a previous minor.
 		if prevVersion == nil {
-			prevReleaseBranch := fmt.Sprintf("release/%d.%d", branchMajor, branchMinor-1)
+			prevReleaseBranch := releaseBranch(branchMajor, branchMinor-1)
 			if err := gitRun("fetch", "--quiet", "origin", prevReleaseBranch); err != nil {
 				warnf(w, "Could not fetch %s: %v", prevReleaseBranch, err)
 			}
-			if mb, mbErr := gitOutput("merge-base", "HEAD", "origin/"+prevReleaseBranch); mbErr == nil && mb != "" {
-				changelogBaseRef = mb
-				infof(w, "Using merge-base with %s as changelog base: %s", prevReleaseBranch, mb[:12])
-			} else {
-				// No previous release branch; fall back to the
-				// latest reachable tag from a previous minor.
-				for _, t := range mergedTags {
-					if t.Major == branchMajor && t.Minor < branchMinor {
-						changelogBaseRef = t.String()
-						break
-					}
-				}
+			var isMergeBase bool
+			changelogBaseRef, isMergeBase = untaggedChangelogBase("HEAD", mergedTags, branchMajor, branchMinor)
+			if isMergeBase {
+				infof(w, "Using merge-base with %s as changelog base: %s", prevReleaseBranch, changelogBaseRef[:12])
 			}
 		}
 
@@ -374,7 +354,7 @@ func runRelease(ctx context.Context, inv *serpent.Invocation, executor ReleaseEx
 	if existingTag != "" {
 		tagExists = true
 		warnf(w, "Tag '%s' already exists!", newVersion)
-		if err := confirmWithDefault(inv, "This will skip tagging. Continue?", cliui.ConfirmNo); err != nil {
+		if err := confirmWithDefault(inv, "The release workflow will reuse it if it is at this commit. Continue?", cliui.ConfirmNo); err != nil {
 			return err
 		}
 		fmt.Fprintln(w)
@@ -529,13 +509,7 @@ func runRelease(ctx context.Context, inv *serpent.Invocation, executor ReleaseEx
 	// release in the previous minor series (e.g. v2.32.X),
 	// not just the delta from the last RC.
 	if !onMain && newVersion.Patch == 0 && !newVersion.IsRC() && prevVersion != nil && prevVersion.IsRC() {
-		var lastStable *version
-		for _, t := range allTags {
-			if t.Pre == "" && t.Major == newVersion.Major && t.Minor < newVersion.Minor {
-				lastStable = &t
-				break
-			}
-		}
+		lastStable := latestBeforeSeries(releaseTags(allTags), newVersion.Major, newVersion.Minor)
 		if lastStable != nil {
 			infof(w, "Changelog base: %s (last stable release before %s series).", lastStable, newVersion)
 			prevVersion = lastStable
@@ -547,17 +521,7 @@ func runRelease(ctx context.Context, inv *serpent.Invocation, executor ReleaseEx
 	// --- Generate release notes ---
 	infof(w, "Generating release notes...")
 
-	var commitRange string
-	switch {
-	case prevVersion != nil:
-		commitRange = prevVersion.String() + "..HEAD"
-	case changelogBaseRef != "":
-		commitRange = changelogBaseRef + "..HEAD"
-	default:
-		commitRange = "HEAD"
-	}
-
-	commits, err := commitLog(commitRange)
+	commits, err := commitLog(changelogRange(prevVersion, changelogBaseRef, "HEAD"))
 	if err != nil {
 		return xerrors.Errorf("reading commit log: %w", err)
 	}
@@ -567,122 +531,15 @@ func runRelease(ctx context.Context, inv *serpent.Invocation, executor ReleaseEx
 		prMeta = loadPRMetadata(w, commits)
 	}
 
-	type section struct {
-		Key   string
-		Title string
-	}
-	sections := []section{
-		{"breaking", "BREAKING CHANGES"},
-		{"security", "SECURITY"},
-		{"feat", "Features"},
-		{"fix", "Bug fixes"},
-		{"docs", "Documentation"},
-		{"refactor", "Code refactoring"},
-		{"perf", "Performance improvements"},
-		{"test", "Tests"},
-		{"build", "Builds"},
-		{"ci", "Continuous integration"},
-		{"chore", "Chores"},
-		{"revert", "Reverts"},
-		{"other", "Other changes"},
-		{"experimental", "Experimental changes"},
-	}
-	sectionCommits := make(map[string][]string)
-
-	for _, c := range commits {
-		meta := prMeta.lookupCommit(c.FullSHA, c.PRCount)
-		// Skip dependabot commits.
-		if meta.Author == "dependabot" || meta.Author == "app/dependabot" {
-			continue
-		}
-		cat := categorizeCommit(c.Title, meta.Labels)
-		humanTitle := humanizeTitle(c.Title)
-		// Strip trailing PR ref from humanized title if present,
-		// so we can rebuild it with the SHA appended.
-		humanTitle = prNumRe.ReplaceAllString(humanTitle, "")
-		humanTitle = strings.TrimSpace(humanTitle)
-		// Build entry: - Title (#PR, SHA) (@author)
-		var entry string
-		if c.PRCount > 0 {
-			entry = fmt.Sprintf("- %s (#%d, %s)", humanTitle, c.PRCount, c.SHA)
-		} else {
-			entry = fmt.Sprintf("- %s (%s)", humanTitle, c.SHA)
-		}
-		if meta.Author != "" {
-			entry += fmt.Sprintf(" (@%s)", meta.Author)
-		}
-		sectionCommits[cat] = append(sectionCommits[cat], entry)
-	}
-
-	// Build release notes markdown matching the format from
-	// scripts/release/generate_release_notes.sh.
-	var notes strings.Builder
-
-	// Stable since header, mainline blurb, or RC advisory.
-	if channel == "stable" {
-		fmt.Fprintf(&notes, "> ## Stable (since %s)\n\n", time.Now().Format("January 02, 2006"))
-	}
-	fmt.Fprintln(&notes, "## Changelog")
-	switch channel {
-	case "rc":
-		fmt.Fprintln(&notes)
-		fmt.Fprintln(&notes, "> [!NOTE]")
-		fmt.Fprintln(&notes, "> This is a **release candidate** (RC) for testing purposes. It is not recommended for production use. Please report any issues you encounter. Learn more about our [Release Schedule](https://coder.com/docs/reference/releases).")
-	case "mainline":
-		// Only show the mainline blurb when the version is
-		// actually the current mainline series. Patches on
-		// older branches (e.g. ESR) are neither mainline nor
-		// stable, so we omit the note entirely.
-		if latestMainline != nil && newVersion.Minor == latestMainline.Minor {
-			fmt.Fprintln(&notes)
-			fmt.Fprintln(&notes, "> [!NOTE]")
-			fmt.Fprintln(&notes, "> This is a mainline Coder release. We advise enterprise customers without a staging environment to install our [latest stable release](https://github.com/coder/coder/releases/latest) while we refine this version. Learn more about our [Release Schedule](https://coder.com/docs/reference/releases).")
-		}
-	}
-
-	hasContent := false
-	for _, s := range sections {
-		if entries, ok := sectionCommits[s.Key]; ok && len(entries) > 0 {
-			fmt.Fprintf(&notes, "\n### %s\n\n", s.Title)
-			if s.Key == "experimental" {
-				fmt.Fprintln(&notes, "These changes are feature-flagged and can be enabled with the `--experiments` server flag. They may change or be removed in future releases.")
-				fmt.Fprintln(&notes)
-			}
-			for _, e := range entries {
-				fmt.Fprintln(&notes, e)
-			}
-			hasContent = true
-		}
-	}
-	if !hasContent {
-		prevStr := "the beginning of time"
-		if prevVersion != nil {
-			prevStr = prevVersion.String()
-		}
-		fmt.Fprintf(&notes, "\n_No changes since %s._\n", prevStr)
-	}
-
-	// Compare link.
-	compareBase := changelogBaseRef
-	if prevVersion != nil {
-		compareBase = prevVersion.String()
-	}
-	if compareBase != "" {
-		fmt.Fprintf(&notes, "\nCompare: [`%s...%s`](https://github.com/%s/%s/compare/%s...%s)\n",
-			compareBase, newVersion, owner, repo, compareBase, newVersion)
-	}
-
-	// Container image.
-	// The release workflow tags the image via scripts/image_tag.sh, which
-	// always prefixes the version with "v" (ghcr.io/coder/coder:v2.37.5).
-	imageTag := fmt.Sprintf("ghcr.io/coder/coder:%s", newVersion.String())
-	fmt.Fprintf(&notes, "\n## Container image\n\n- `docker pull %s`\n", imageTag)
-
-	// Install/upgrade links.
-	fmt.Fprintln(&notes, "\n## Install/upgrade")
-	fmt.Fprintln(&notes, "\nRefer to our docs to [install](https://coder.com/docs/install) or [upgrade](https://coder.com/docs/install/operate/upgrade) Coder, or use a release asset below.")
-
-	releaseNotes := notes.String()
+	releaseNotes := renderReleaseNotes(releaseNotesParams{
+		Version:          newVersion,
+		Channel:          channel,
+		MainlineSeries:   isMainlineSeries(latestMainline, newVersion),
+		PrevVersion:      prevVersion,
+		ChangelogBaseRef: changelogBaseRef,
+		Entries:          changelogEntries(commits, prMeta),
+		Now:              time.Now(),
+	})
 
 	// Write to file.
 	releaseNotesFile := fmt.Sprintf("build/RELEASE-%s.md", newVersion)
@@ -729,44 +586,29 @@ func runRelease(ctx context.Context, inv *serpent.Invocation, executor ReleaseEx
 		fmt.Fprintln(w)
 	}
 
-	// --- Tag ---
+	// --- Commit to release ---
+	// Only the release GitHub App may create tags. The release
+	// workflow creates the tag at this commit after its release
+	// environment is approved by a second release manager, and it
+	// refuses a commit that isn't already on the branch it runs on.
 	ref, err := gitOutput("rev-parse", "HEAD")
 	if err != nil {
 		return xerrors.Errorf("resolving HEAD: %w", err)
 	}
-	shortRef := ref[:12]
-
-	if !tagExists {
-		fmt.Fprintln(w, pretty.Sprint(cliui.BoldFmt(), "Next step: create an annotated tag."))
-		fmt.Fprintf(w, "  Tag:    %s\n", newVersion)
-		fmt.Fprintf(w, "  Commit: %s\n", shortRef)
-		fmt.Fprintf(w, "  Branch: %s\n", currentBranch)
-		fmt.Fprintln(w)
-		if err := confirm(inv, "Create tag?"); err != nil {
-			return xerrors.New("cannot proceed without a tag")
+	if err := gitRun("merge-base", "--is-ancestor", ref, "origin/"+currentBranch); err != nil {
+		return xerrors.Errorf("commit %s is not on origin/%s; push it (through a PR) before releasing", ref[:12], currentBranch)
+	}
+	if tagExists {
+		tagged, err := tagCommit(newVersion.String())
+		if err != nil {
+			return xerrors.Errorf("resolving tag %s: %w", newVersion, err)
 		}
-		if err := executor.CreateTag(ctx, newVersion.String(), ref, "Release "+newVersion.String()); err != nil {
-			return xerrors.Errorf("creating tag: %w", err)
+		if tagged != ref {
+			return xerrors.Errorf("tag %s already exists at %s, not at HEAD (%s)", newVersion, tagged[:12], ref[:12])
 		}
-		successf(w, "Tag %s created.", newVersion)
-		fmt.Fprintln(w)
-	} else {
-		infof(w, "Tag %s already exists, skipping creation.", newVersion)
+		infof(w, "Tag %s already exists at this commit; the workflow will reuse it.", newVersion)
 		fmt.Fprintln(w)
 	}
-
-	// --- Push tag ---
-	fmt.Fprintln(w, pretty.Sprint(cliui.BoldFmt(), fmt.Sprintf("Next step: push tag '%s' to origin.", newVersion)))
-	fmt.Fprintf(w, "  This will run: git push origin %s\n", newVersion)
-	fmt.Fprintln(w)
-	if err := confirm(inv, "Push tag?"); err != nil {
-		return xerrors.New("cannot trigger release without pushing the tag")
-	}
-	if err := executor.PushTag(ctx, newVersion.String()); err != nil {
-		return xerrors.Errorf("pushing tag: %w", err)
-	}
-	successf(w, "Tag pushed.")
-	fmt.Fprintln(w)
 
 	// --- Trigger release workflow ---
 	// Re-read release notes from disk in case the user edited the
@@ -780,9 +622,11 @@ func runRelease(ctx context.Context, inv *serpent.Invocation, executor ReleaseEx
 	fmt.Fprintln(w, pretty.Sprint(cliui.BoldFmt(), "Next step: trigger the 'release.yaml' GitHub Actions workflow."))
 	fmt.Fprintf(w, "  Workflow: release.yaml\n")
 	fmt.Fprintf(w, "  Repo:    %s/%s\n", owner, repo)
-	fmt.Fprintf(w, "  Ref:     %s\n", newVersion)
+	fmt.Fprintf(w, "  Ref:     %s\n", currentBranch)
 	fmt.Fprintln(w)
 	fmt.Fprintln(w, pretty.Sprint(cliui.BoldFmt(), "  Payload fields:"))
+	fmt.Fprintf(w, "    version:         %s\n", newVersion)
+	fmt.Fprintf(w, "    commit:          %s\n", ref)
 	fmt.Fprintf(w, "    release_channel: %s\n", channel)
 	fmt.Fprintf(w, "    dry_run:         false\n")
 	fmt.Fprintln(w)
@@ -797,10 +641,23 @@ func runRelease(ctx context.Context, inv *serpent.Invocation, executor ReleaseEx
 		successf(w, "Done! 🎉")
 		return nil
 	}
-	if err := executor.TriggerWorkflow(ctx, newVersion.String(), channel, releaseNotes); err != nil {
+	dispatchedAt := time.Now()
+	if err := executor.TriggerWorkflow(ctx, currentBranch, newVersion.String(), ref, channel, releaseNotes); err != nil {
 		return xerrors.Errorf("triggering workflow: %w", err)
 	}
 	successf(w, "Release workflow triggered!")
+	fmt.Fprintln(w)
+	fmt.Fprintln(w, pretty.Sprint(cliui.BoldFmt(), "Next step: another release manager approves the release."))
+	fmt.Fprintf(w, "  The run waits for its %q environment to be approved by a release manager\n", "release")
+	fmt.Fprintln(w, "  other than you (GitHub notifies them). After approval it creates tag "+newVersion.String()+",")
+	fmt.Fprintln(w, "  then builds and publishes; release-publish needs one more approval later.")
+	if !dryRun {
+		if url := ghFindDispatchedRun(currentBranch, dispatchedAt); url != "" {
+			fmt.Fprintf(w, "  Run: %s\n", url)
+		} else {
+			fmt.Fprintf(w, "  Run: https://github.com/%s/%s/actions/workflows/release.yaml?query=branch%%3A%s\n", owner, repo, currentBranch)
+		}
+	}
 
 	// --- Update release docs ---
 	// RC releases skip docs updates (calendar, helm versions, etc.)

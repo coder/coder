@@ -4,6 +4,7 @@ import {
 	type ApplyKnownModelDefaultsParameters,
 	type ApplyKnownModelDefaultsResult,
 	applyKnownModelDefaults,
+	reapplyKnownModelDefaults,
 } from "./applyKnownModelDefaults";
 import { findKnownModelByCanonicalId } from "./catalog";
 import type { KnownModel } from "./types";
@@ -273,30 +274,27 @@ describe("applyKnownModelDefaults", () => {
 		expect(result.appliedFields).toContain("config.reasoningEffort.max");
 	});
 
-	it.each(["claude-haiku-4-5", "claude-sonnet-4-5"])(
-		"sets Anthropic thinking budget instead of effort for %s",
-		(modelIdentifier) => {
-			const result = applyDefaults({
-				values: buildInitialModelFormValues(),
-				initialValues: buildInitialModelFormValues(),
-				provider: "anthropic",
-				knownModel: requireKnownModel("anthropic", modelIdentifier),
-			});
+	it("sets Anthropic thinking budget instead of effort for claude-haiku-4-5", () => {
+		const result = applyDefaults({
+			values: buildInitialModelFormValues(),
+			initialValues: buildInitialModelFormValues(),
+			provider: "anthropic",
+			knownModel: requireKnownModel("anthropic", "claude-haiku-4-5"),
+		});
 
-			expect(
-				getPath(result.values, "config.anthropic.thinking.budgetTokens"),
-			).toBe("8192");
-			expect(result.appliedFields).toContain(
-				"config.anthropic.thinking.budgetTokens",
-			);
-			expect(getPath(result.values, "config.reasoningEffort.default")).toBe("");
-			expect(getPath(result.values, "config.reasoningEffort.max")).toBe("");
-			expect(result.appliedFields).not.toContain(
-				"config.reasoningEffort.default",
-			);
-			expect(result.appliedFields).not.toContain("config.reasoningEffort.max");
-		},
-	);
+		expect(
+			getPath(result.values, "config.anthropic.thinking.budgetTokens"),
+		).toBe("8192");
+		expect(result.appliedFields).toContain(
+			"config.anthropic.thinking.budgetTokens",
+		);
+		expect(getPath(result.values, "config.reasoningEffort.default")).toBe("");
+		expect(getPath(result.values, "config.reasoningEffort.max")).toBe("");
+		expect(result.appliedFields).not.toContain(
+			"config.reasoningEffort.default",
+		);
+		expect(result.appliedFields).not.toContain("config.reasoningEffort.max");
+	});
 
 	it("does not set Anthropic sendReasoning or thinking budget fields", () => {
 		const result = applyDefaults({
@@ -355,5 +353,40 @@ describe("applyKnownModelDefaults", () => {
 		expect(values).toEqual(valuesBefore);
 		expect(initialValues).toEqual(initialValuesBefore);
 		expect(knownModel).toEqual(knownModelBefore);
+	});
+});
+
+describe("reapplyKnownModelDefaults", () => {
+	it("replaces an earlier pick's defaults and keeps the admin's edits", () => {
+		const initialValues = buildInitialModelFormValues();
+		const first = reapplyKnownModelDefaults({
+			values: initialValues,
+			initialValues,
+			provider: "openai",
+			knownModel: customKnownModel({
+				displayName: "Model A",
+				contextLimit: 1000,
+				maxOutputTokens: 100,
+			}),
+			appliedDefaults: {},
+		});
+		const edited = setPath(first.values, "displayName", "My Model");
+
+		const second = reapplyKnownModelDefaults({
+			values: edited,
+			initialValues,
+			provider: "openai",
+			knownModel: customKnownModel({
+				displayName: "Model B",
+				contextLimit: 2000,
+			}),
+			appliedDefaults: first.appliedDefaults,
+		});
+
+		expect(second.values.displayName).toBe("My Model");
+		expect(second.values.contextLimit).toBe("2000");
+		expect(getPath(second.values, "config.openai.maxCompletionTokens")).toBe(
+			getPath(initialValues, "config.openai.maxCompletionTokens"),
+		);
 	});
 });

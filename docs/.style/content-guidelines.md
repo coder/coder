@@ -31,8 +31,10 @@ If any answer routes you away from the docs, refer to the [routing table](#routi
    **Blog**, not docs.
 3. Is it a record of what changed in a release (including performance improvements and bug fixes)?
    **Changelog**, not docs.
-4. Is it about what to do when the product fails or misbehaves?
+4. Is it a detailed guide to what to do when the product fails or misbehaves?
    **Support KB (Pylon)**, not docs.
+
+   Common problems and their solutions can stay on the page for the task, and so can troubleshooting topics already in the docs.
 5. Is it about contributing to the Coder codebase or writing style?
    **GitHub** (or public Notion), not docs.
 6. Is it already documented by a third-party vendor (Terraform, AWS, Azure, GCP, and so on)?
@@ -42,6 +44,18 @@ If any answer routes you away from the docs, refer to the [routing table](#routi
    Keep docs scoped to the version they describe.
 
 ## Guiding principles
+
+### Organize the docs by task
+
+Organize the docs around what the reader is trying to do, the way Stripe's documentation does.
+Each page helps the reader accomplish a specific goal.
+A how-to guide or a tutorial has an action-phrase title, such as "Configure single sign-on with Okta" rather than "Single sign-on."
+Reference and explanation pages, and the [hub pages](./style-guide/audience-and-scope.md#hub-pages-and-category-landing-pages) that route readers to them, can keep noun titles, and generated reference pages keep the names their generators give them.
+
+For how a page's H1 and its sidebar title relate, refer to [Page title and sidebar title](./style-guide/accessibility-and-inclusion.md#page-title-and-sidebar-title).
+
+*Why:* Readers arrive with a goal.
+A task title tells them at a glance whether the page helps them reach it.
 
 ### Follow the Diátaxis framework
 
@@ -53,7 +67,11 @@ Every page must be identifiable as one of the following:
 - A reference document.
 - An explanation.
 
-Avoid mixing those modes within a single page.
+Use Diátaxis to decide a page's purpose, and do not mix those modes within a single page.
+A README is the exception.
+
+Diátaxis decides what one page is for.
+Do not apply it rigidly to the information architecture: do not restructure a section to fit the framework without first consulting the docs team, as [How to use this guide](#how-to-use-this-guide) describes.
 
 *Why:* Diátaxis gives both writers and readers a predictable structure, and gives the team a vocabulary for detecting when a page has drifted out of its lane.
 
@@ -121,9 +139,21 @@ Related rules that draw the same boundary: [Describe the current version, for th
 *Why:* Any prose can drift, including a paraphrase.
 The ladder minimizes unverifiable drift: an exact value is checkable where the reader receives it, visible product wording is checkable against the screen, and a paraphrase is the fallback, not the default.
 
+### Back recommendations with data
+
+Support a recommendation with data whenever you can.
+Measure before you recommend a value.
+For example, measure peak memory under realistic load before you set a minimum memory recommendation above it.
+
+For how to word a recommendation, refer to [Write recommendations without "we"](./style-guide/voice-and-tone.md#write-recommendations-without-we).
+
+*Why:* Readers treat a recommendation as a requirement.
+A recommendation that rests on a measurement can be measured again when the product changes, and one that rests on a guess can't.
+
 ### Documentation lands with the change
 
-A PR that introduces or changes a user-facing feature must include the documentation for it, in the same PR, or land at the same time.
+A PR that introduces or changes a user-facing feature includes the documentation for it whenever possible, in the same PR, or lands at the same time.
+When the feature isn't ready to be documented, the docs can ship after the feature ships.
 
 A feature is **user-facing** once it's visible by default: it appears in `--help` output for a CLI command, in the UI under a section, in a public API listing, or in a public configuration surface.
 A backend or API change that's technically possible but not exposed to users by default, including anything guarded by an unsafe experiment flag, doesn't qualify until it's visible.
@@ -136,6 +166,8 @@ Three corollaries:
 
 1. **Features that introduce or change behavior get documented in the PR that introduces or changes them.**
    Do not merge a behavior change without the matching doc update.
+
+   The exception is a feature that isn't ready to be documented yet.
 2. **Features that are not yet confirmed to exist do not get documented.**
    No speculative docs for unmerged or uncommitted work.
 3. **Multi-PR launch exception.**
@@ -158,7 +190,11 @@ Practical impact for docs:
 
 - **Unsafe experiments** don't need docs.
   The feature is in active development, hidden behind a flag the user wouldn't enable on a real deployment, and might be reverted at any time.
-- **Safe experiments and Early Access features** need at least a single docs page covering how to enable the feature, what it does, and known limitations.
+- **Safe experiments** get docs only when a maintainer asks for them.
+  Then they need at least a single docs page covering how to enable the feature, what it does, and known limitations.
+- **Early Access features** need at least a single docs page covering how to enable the feature, what it does, and known limitations.
+- **Experiment flags** never appear as a full list.
+  Do not write a page or a section that lists every experiment.
 - **Beta features** get full docs (how to use, configure, and operate), with the `Beta` label.
 - **General availability (GA) features** get full docs across reference, tutorials, and guides as appropriate.
 
@@ -182,6 +218,17 @@ Each entry includes the reason it belongs in the docs.
 
   *Exception:* Performance improvements belong in the changelog or blog, because they don't change how the user interacts with the product.
 
+- **Coder limitations that block a documented task.**
+  The docs focus on what Coder can do.
+  Document a Coder limitation when it blocks a task the docs describe, or when enough users run into it.
+  The starting threshold is 15 reports, and it drops over time as the docs team's capacity allows.
+  State the limitation neutrally, and do not explain why it exists unless a reviewer asks.
+  Explain a limitation of an external tool in terms the reader understands.
+  Track each Coder limitation in Linear.
+
+  *Why:* A reader who can't finish a documented task needs to know what stops them.
+  A neutral statement tells them what to plan around without turning the page into a list of deficiencies.
+
 - **Supported integrations, providers, and APIs.**
   Examples: the Slack integration, GitHub Actions, Bedrock vs. Claude as model providers.
 
@@ -198,6 +245,14 @@ Each entry includes the reason it belongs in the docs.
 
   *Why:* Configuration is product surface area just like the UI and CLI.
   If a setting changes behavior, users need an authoritative description of it.
+
+- **In prose, the options with immediate value.**
+  A prose page documents only the configuration options and flags that give the reader immediate value for its task.
+  The generated reference lists every option, so a prose page doesn't document every permutation or output format.
+  Explain a subcommand that several commands share, such as `list`, once, and link to that explanation.
+  When the output of an example feeds `jq` or an agent, prefer JSON output in the example.
+
+  *Why:* A prose page that lists every flag buries the few that the reader needs.
 
 - **Coder's own API endpoints.**
   New or changed endpoints must be documented with full, correct paths.
@@ -248,7 +303,7 @@ Each entry includes the reason it belongs in the docs.
 
 These govern *how* content enters the docs, for both humans and the doc-check agent.
 
-- **Every new page must be added to the sidebar sources in `docs/manifest/`.**
+- **Every new page must be added to the `sidebar.yml` in its folder.**
   Pages not in the sidebar don't appear in navigation and effectively don't exist on [coder.com/docs](https://coder.com/docs).
   Run `make gen/docs-manifest` to rebuild `docs/manifest.json` from the sources.
   Do not edit the JSON directly.
@@ -257,8 +312,9 @@ These govern *how* content enters the docs, for both humans and the doc-check ag
   Changes go in the CLI definitions (typically under `cli/`), then regenerate.
   Generated sections are marked with `<!-- Code generated ... DO NOT EDIT -->`.
 - **Feature states are marked in navigation metadata.**
-  A route in `docs/manifest/` carries the feature's state, such as `state: [premium]` or `state: [beta]`.
-  A state on a route applies to the route and all of its descendants, so put it on the highest route it applies to.
+  A page carries the feature's state in its front matter, such as `state: [premium]` or `state: [beta]`, and the manifest build copies it to the page's route.
+  Mark Premium, early access, beta, experimental, and deprecated status this way, not in ad hoc prose such as a "(Beta)" label in a sentence or a list item.
+  A state on a route applies to the route and all of its descendants, so put it on the page that is highest in the sidebar tree that it applies to.
   Add a state to a descendant only when it differs from what the descendant inherits, such as an early access subfeature inside a Premium feature.
   Do not repeat an ancestor's state on a descendant.
   `make lint/docs-manifest` fails when a route repeats a state an ancestor already sets.
@@ -267,9 +323,28 @@ These govern *how* content enters the docs, for both humans and the doc-check ag
   Inherited pills render only on a docs site built with the docs-engine change that adds state inheritance.
   For a worked example, refer to [Feature states](https://github.com/coder/coder/blob/main/contributing/documentation.md#feature-states) in the contributor guide.
   Do not add a feature-state suffix to the page title or H1.
+- **Deprecated features carry a state and a callout.**
+  Add `deprecated` to the `state` front matter of the feature's page, which shows a Deprecated pill.
+  Add a callout at the beginning of the page that names the alternative when one exists, as information rather than an instruction:
+
+  ```md
+  > [!IMPORTANT]
+  > Example feature is deprecated and will be removed in a future release of Coder.
+  > [Replacement feature](../admin/example.md) replaces it.
+  ```
+
+  This callout is the one place where the docs refer to a future release.
+  It states a decision that already exists, not a prediction, so it doesn't break the rule against roadmap framing in [Documentation lands with the change](#documentation-lands-with-the-change).
+- **Removed features keep their page in the version that removed them.**
+  When a feature is removed, its page stays in the docs version where the removal happened, and that versioned page is the canonical link for the feature.
+  Later versions have no page for it.
+  The redirect rule for moved pages applies to the removed route: point its redirect at the versioned page.
 - **Moving or renaming a page requires link updates and a redirect.**
   If a page changes its position in the directory structure:
   1. Update every link that relies on its existing location.
+
+     Internal links never point to a redirect.
+     A link that resolves through a redirect is a link to update.
   2. Add a rule to `docs/redirects.json` in the same PR that moves the page.
 
      Each rule has a `source` and a `destination`, both routes relative to the docs root with no leading slash, and an optional `permanent` flag that defaults to `true`.
@@ -281,9 +356,10 @@ These govern *how* content enters the docs, for both humans and the doc-check ag
      For example: `{"source": "about/architecture", "destination": "/"}`.
   3. Keep `make lint/docs-redirects` passing.
 
-     It fails when a route that worked on the base branch, or that the live site still serves for the target branch, neither exists nor redirects.
+     It fails when a route that worked on the base branch neither exists nor redirects.
      The failure prints a rule you can paste into the file.
-     The check reads the live page list over the network, so run it with `-offline` when you have no access.
+
+  The redirect serves readers who arrive from outside the docs, such as a bookmark or a search result, because a redirect beats a 404.
 
   The website reads `docs/redirects.json` at build time, and a change to the file starts a website rebuild.
   The redirect is therefore live in the build that the merge triggers.
@@ -310,6 +386,11 @@ These govern *how* content enters the docs, for both humans and the doc-check ag
   A term earns an entry when it is a Coder-specific product or feature proper noun, or a word that collides with another Coder meaning (for example, the several senses of "agent").
   Generic lowercase concepts and internal-only identifiers with no user-facing surface do not.
   This is what keeps the glossary from drifting as the product's vocabulary changes.
+- **Pages show no dates or authors.**
+  Do not add a publication date, an updated date, or an author name or byline to a page.
+  A page describes the current version, so a date gives the reader nothing to act on, and both a date and an author go stale with the next edit.
+  Git history already records who changed a page and when.
+  A date that is part of the content, such as a release date or a deprecation deadline, is still allowed.
 
 ## What does not belong in the docs
 
@@ -327,9 +408,14 @@ Each entry includes the destination and the reason.
 
   *Why:* Style rules share the same logic and audience as contribution guidelines, and keeping docs style with the product reduces friction for the CI workflows that will eventually enforce it.
 
-- **Support and troubleshooting content.**
+- **Detailed troubleshooting guides.**
   Route to the support knowledge base (Pylon).
   Troubleshooting documentation is primarily owned by Support, with Docs as secondary owner where needed.
+
+  The docs can still cover common problems and their solutions on the page for the task, and troubleshooting topics already in the docs can stay.
+  Copy every troubleshooting topic in the docs to the KB as well, as a draft for Support, which decides what the KB publishes.
+  A new detailed guide organized by symptom, cause, action, and workaround starts in the KB.
+  The troubleshooting section of [Get started](../get-started/index.md) is a one-time exception and stays in the docs.
 
   *Why:* The docs explain how the product works and how to use it.
   The KB covers what to do when things go wrong.
@@ -378,28 +464,29 @@ Each entry includes the destination and the reason.
 
 When content doesn't belong in the docs, here's where it goes.
 
-| Content type                             | Destination                            | Why                                                                                                                                                  |
-|------------------------------------------|----------------------------------------|------------------------------------------------------------------------------------------------------------------------------------------------------|
-| Feature announcements                    | Blog                                   | Docs are version-scoped and factual; announcements are storytelling                                                                                  |
-| Launch rationale ("why we built this")   | Blog                                   | Casual, narrative voice belongs on the blog                                                                                                          |
-| Performance improvements                 | Changelog or blog                      | No change to how the user interacts with the product                                                                                                 |
-| Release-by-release changes               | Changelog                              | The changelog is the record of what changed and when                                                                                                 |
-| Known bugs or undesired behavior         | Changelog                              | Docs shouldn't highlight deficiencies (refer to the exception in the previous section)                                                               |
-| Troubleshooting ("when things go wrong") | Support KB (Pylon)                     | Support is primary owner of failure-mode content (Docs secondary where needed); docs own intended behavior and link to the KB via an embedded widget |
-| Contributing guides                      | GitHub (or public Notion)              | Audience is contributors, not end users                                                                                                              |
-| Style guides (code and docs)             | GitHub, with the codebase              | Same audience as contributing guides; enables CI enforcement                                                                                         |
-| Third-party tool or cloud instructions   | Vendor docs (linked)                   | Vendor docs are the source of truth; ours would drift                                                                                                |
-| Code internals or implementation detail  | Engineering docs (GitHub), if anywhere | End users care about inputs and outputs, not implementation                                                                                          |
+| Content type                            | Destination                            | Why                                                                                                                                                  |
+|-----------------------------------------|----------------------------------------|------------------------------------------------------------------------------------------------------------------------------------------------------|
+| Feature announcements                   | Blog                                   | Docs are version-scoped and factual; announcements are storytelling                                                                                  |
+| Launch rationale ("why we built this")  | Blog                                   | Casual, narrative voice belongs on the blog                                                                                                          |
+| Performance improvements                | Changelog or blog                      | No change to how the user interacts with the product                                                                                                 |
+| Release-by-release changes              | Changelog                              | The changelog is the record of what changed and when                                                                                                 |
+| Known bugs or undesired behavior        | Changelog                              | Docs shouldn't highlight deficiencies (refer to the exception in the previous section)                                                               |
+| Detailed troubleshooting guides         | Support KB (Pylon)                     | Support is primary owner of failure-mode content (Docs secondary where needed); docs own intended behavior and link to the KB via an embedded widget |
+| Contributing guides                     | GitHub (or public Notion)              | Audience is contributors, not end users                                                                                                              |
+| Style guides (code and docs)            | GitHub, with the codebase              | Same audience as contributing guides; enables CI enforcement                                                                                         |
+| Third-party tool or cloud instructions  | Vendor docs (linked)                   | Vendor docs are the source of truth; ours would drift                                                                                                |
+| Code internals or implementation detail | Engineering docs (GitHub), if anywhere | End users care about inputs and outputs, not implementation                                                                                          |
 
 ## Open items
 
 These items have been agreed in principle but the mechanics are still under investigation.
 Update this section as they land.
 
-- **In-docs troubleshooting migration.**
-  Audits the existing `## Troubleshooting` sections and dedicated troubleshooting pages under `docs/`, rewrites them for KB voice, and uploads them via the Pylon API.
-  Until that work lands, link out to the relevant Pylon article from the page body.
-  If no Pylon article exists yet, leave the existing inline troubleshooting in place rather than removing it.
+- **In-docs troubleshooting copy to the KB.**
+  Copies the existing `## Troubleshooting` sections and dedicated troubleshooting pages under `docs/` to the KB through the Pylon API, rewritten for KB voice, as drafts for Support.
+  The topics stay in the docs.
+  Where a Pylon article exists, link to it from the page body.
+  Common problems and their solutions stay on the page for the task, as [What does not belong in the docs](#what-does-not-belong-in-the-docs) describes.
 - **Pylon KB widget implementation.**
   The direction is decided (embedded widget surfacing relevant KB articles per page or section).
   The mechanics are still under investigation.

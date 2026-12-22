@@ -3,6 +3,7 @@ import {
 	findKnownModelByCanonicalId,
 	findKnownModelByExactAlias,
 	formatContextBadge,
+	formatMicrosPerMillionTokens,
 	formatPricePerMillionTokens,
 	getKnownModelsForProvider,
 	isKnownComputerUseModel,
@@ -126,6 +127,15 @@ describe("findKnownModelByExactAlias", () => {
 	});
 });
 
+describe("formatMicrosPerMillionTokens", () => {
+	it("formats micros as dollars, flags tiny prices and names unset ones", () => {
+		expect(formatMicrosPerMillionTokens(1_250_000)).toBe("$1.25");
+		expect(formatMicrosPerMillionTokens(1)).toBe("<$0.0001");
+		expect(formatMicrosPerMillionTokens(0)).toBe("$0");
+		expect(formatMicrosPerMillionTokens(null)).toBe("Not set");
+	});
+});
+
 describe("formatPricePerMillionTokens", () => {
 	it("formats whole-dollar prices", () => {
 		expect(formatPricePerMillionTokens(10)).toStrictEqual({
@@ -202,7 +212,10 @@ describe("isKnownComputerUseModel", () => {
 			"global.anthropic.claude-sonnet-5-5",
 			"anthropic.claude-opus-5-v1:0",
 		]) {
-			expect(isKnownComputerUseModel("anthropic", modelId), modelId).toBe(true);
+			expect(
+				isKnownComputerUseModel("anthropic", modelId),
+				`Bedrock model ${modelId} should support computer use`,
+			).toBe(true);
 		}
 	});
 

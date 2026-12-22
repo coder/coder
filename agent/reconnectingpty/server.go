@@ -30,7 +30,10 @@ type Server struct {
 	connectionReporter proto.ConnectionReporter
 	connCount          atomic.Int64
 	reconnectingPTYs   sync.Map
-	timeout            time.Duration
+	// sessions maps IDs to started reconnecting ptys so their status can be
+	// read without taking them from reconnectingPTYs.
+	sessions sync.Map
+	timeout  time.Duration
 	// Experimental: allow connecting to running containers via Docker exec.
 	// Note that this is different from the devcontainers feature, which uses
 	// subagents.
@@ -45,6 +48,9 @@ func NewServer(logger slog.Logger, commandCreator *agentssh.Server,
 ) *Server {
 	if connectionReporter == nil {
 		connectionReporter = &proto.NoopConnectionReporter{}
+	}
+	if timeout == 0 {
+		timeout = defaultTimeout
 	}
 	s := &Server{
 		logger:             logger,
@@ -123,7 +129,7 @@ func (s *Server) Serve(ctx, hardCtx context.Context, l net.Listener) (retErr err
 		go func() {
 			defer close(closed)
 			defer wg.Done()
-			err := s.handleConn(ctx, clog, conn)
+			err := s.handleConn(ctx, clog, conn, &wg)
 			var reason codersdk.DisconnectReason
 			var code int
 			var detail string
@@ -167,7 +173,28 @@ func (s *Server) ConnCount() int64 {
 	return s.connCount.Load()
 }
 
-func (s *Server) handleConn(ctx context.Context, logger slog.Logger, conn net.Conn) (retErr error) {
+// Status reports whether the session with the given ID has exited.  It returns
+// false if no such session exists, including one that is still starting.
+func (s *Server) Status(id uuid.UUID) (workspacesdk.ReconnectingPTYStatus, bool) {
+	entry, ok := s.sessions.Load(id)
+	if !ok {
+		return workspacesdk.ReconnectingPTYStatus{}, false
+	}
+	rpty, ok := entry.(ReconnectingPTY)
+	if !ok {
+		return workspacesdk.ReconnectingPTYStatus{}, false
+	}
+	exitErr := rpty.ExitError()
+	if exitErr == nil {
+		return workspacesdk.ReconnectingPTYStatus{}, true
+	}
+	return workspacesdk.ReconnectingPTYStatus{
+		Exited:   true,
+		ExitCode: exitErr.ExitCode,
+	}, true
+}
+
+func (s *Server) handleConn(ctx context.Context, logger slog.Logger, conn net.Conn, wg *sync.WaitGroup) (retErr error) {
 	defer conn.Close()
 	s.connectionsTotal.Add(1)
 	s.connCount.Add(1)
@@ -269,19 +296,23 @@ func (s *Server) handleConn(ctx context.Context, logger slog.Logger, conn net.Co
 			},
 		)
 
-		done := make(chan struct{})
-		go func() {
-			select {
-			case <-done:
-			case <-ctx.Done():
-				rpty.Close(ctx.Err())
-			}
-		}()
+		s.sessions.Store(msg.ID, rpty)
 
-		go func() {
-			rpty.Wait()
+		wg.Go(func() {
+			err := rpty.Wait()
+			if isExitError(err) {
+				// Keep the finished session around temporarily so reconnecting to it
+				// does not start the command again.
+				connLogger.Debug(ctx, "reconnecting pty process exited", slog.Error(err))
+				time.AfterFunc(s.timeout, func() {
+					s.reconnectingPTYs.Delete(msg.ID)
+					s.sessions.Delete(msg.ID)
+				})
+				return
+			}
 			s.reconnectingPTYs.Delete(msg.ID)
-		}()
+			s.sessions.Delete(msg.ID)
+		})
 
 		connected = true
 		sendConnected <- rpty

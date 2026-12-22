@@ -13,15 +13,18 @@ import {
 import {
 	clearPersistedRightPanelState,
 	getPersistedDefaultTerminalHidden,
+	getPersistedDefaultTerminalReconnectionToken,
 	getPersistedRightPanelTabs,
 	getPersistedVisibleSingletonTabs,
 	rightPanelTabStorageKeyPrefix,
 	savePersistedDefaultTerminalHidden,
+	savePersistedDefaultTerminalReconnectionToken,
 	savePersistedRightPanelTabs,
 	savePersistedVisibleSingletonTabs,
 	visibleSingletonTabsStorageKeyPrefix,
 } from "./rightPanelTabStorage";
 import {
+	openPreviewTab,
 	type UserRightPanelTab,
 	validateUserRightPanelTabs,
 } from "./rightPanelTabs";
@@ -35,6 +38,55 @@ const terminalTab = (
 	kind: "terminal",
 	reconnectionToken: "11111111-1111-4111-8111-111111111111",
 	...overrides,
+});
+
+const mockPreviewTab: Extract<UserRightPanelTab, { kind: "preview" }> = {
+	id: "preview-docs",
+	kind: "preview",
+	label: "Docs",
+	workspaceId: MockWorkspace.id,
+	agentName: MockWorkspaceAgent.name,
+	slug: "preview--0123abcd",
+};
+
+describe("openPreviewTab", () => {
+	it("does not reuse a tab from another workspace with the same agent and URL", () => {
+		const mockStaleTab = {
+			...mockPreviewTab,
+			id: "stale",
+			workspaceId: "old-workspace",
+		};
+		const state = openPreviewTab(
+			{
+				userRightPanelTabs: [mockStaleTab],
+				sidebarTabId: mockStaleTab.id,
+				previewReloadCounts: {},
+			},
+			mockPreviewTab,
+			{ activate: true },
+		);
+
+		expect(state.userRightPanelTabs).toEqual([mockStaleTab, mockPreviewTab]);
+		expect(state.sidebarTabId).toBe(mockPreviewTab.id);
+	});
+
+	it("reloads and relabels an unselected preview without selecting it", () => {
+		const state = openPreviewTab(
+			{
+				userRightPanelTabs: [mockPreviewTab],
+				sidebarTabId: "git",
+				previewReloadCounts: { [mockPreviewTab.id]: 1 },
+			},
+			{ ...mockPreviewTab, id: "new", label: "Updated" },
+			{ activate: false },
+		);
+
+		expect(state.sidebarTabId).toBe("git");
+		expect(state.userRightPanelTabs).toEqual([
+			{ ...mockPreviewTab, label: "Updated" },
+		]);
+		expect(state.previewReloadCounts[mockPreviewTab.id]).toBe(2);
+	});
 });
 
 describe("right-panel tab validation", () => {
@@ -55,6 +107,7 @@ describe("right-panel tab validation", () => {
 			port: 3000,
 			protocol: "http",
 		},
+		mockPreviewTab,
 	];
 
 	it("keeps tabs that still match the workspace and wildcard host", () => {
@@ -63,6 +116,7 @@ describe("right-panel tab validation", () => {
 				workspace: MockWorkspace,
 				workspaceAgent: MockWorkspaceAgent,
 				wildcardHostname: "*.apps.example.com",
+				openPreviewEnabled: true,
 			}),
 		).toEqual(tabs);
 	});
@@ -72,6 +126,7 @@ describe("right-panel tab validation", () => {
 			workspace: MockWorkspace,
 			workspaceAgent: undefined,
 			wildcardHostname: "*.apps.example.com",
+			openPreviewEnabled: true,
 		});
 
 		expect(validated).toEqual(tabs.filter((tab) => tab.kind !== "terminal"));
@@ -82,9 +137,38 @@ describe("right-panel tab validation", () => {
 			workspace: MockWorkspace,
 			workspaceAgent: MockWorkspaceAgent,
 			wildcardHostname: "",
+			openPreviewEnabled: true,
 		});
 
 		expect(validated).toEqual(tabs.filter((tab) => tab.kind !== "port"));
+	});
+
+	it("drops preview tabs when the open-preview experiment is off", () => {
+		const validated = validateUserRightPanelTabs(tabs, {
+			workspace: MockWorkspace,
+			workspaceAgent: MockWorkspaceAgent,
+			wildcardHostname: "*.apps.example.com",
+			openPreviewEnabled: false,
+		});
+
+		expect(validated).toEqual(tabs.filter((tab) => tab.kind !== "preview"));
+	});
+
+	it("drops preview tabs of another workspace or agent", () => {
+		const validated = validateUserRightPanelTabs(
+			[
+				{ ...mockPreviewTab, workspaceId: "other-workspace" },
+				{ ...mockPreviewTab, agentName: "other-agent" },
+			],
+			{
+				workspace: MockWorkspace,
+				workspaceAgent: MockWorkspaceAgent,
+				wildcardHostname: "*.apps.example.com",
+				openPreviewEnabled: true,
+			},
+		);
+
+		expect(validated).toEqual([]);
 	});
 
 	it("drops port tabs when the agent no longer exposes the port forwarding helper", () => {
@@ -99,6 +183,7 @@ describe("right-panel tab validation", () => {
 			workspace: buildWorkspace([agent]),
 			workspaceAgent: agent,
 			wildcardHostname: "*.apps.example.com",
+			openPreviewEnabled: true,
 		});
 
 		expect(validated).toEqual(tabs.filter((tab) => tab.kind !== "port"));
@@ -119,6 +204,7 @@ describe("right-panel tab validation", () => {
 				workspace: MockWorkspace,
 				workspaceAgent: MockWorkspaceAgent,
 				wildcardHostname: "*.apps.example.com",
+				openPreviewEnabled: true,
 			},
 		);
 
@@ -140,9 +226,30 @@ describe("right-panel tab validation", () => {
 			workspace,
 			workspaceAgent: workspace.latest_build.resources[0].agents?.[0],
 			wildcardHostname: "*.apps.example.com",
+			openPreviewEnabled: true,
 		});
 
 		expect(validated).toEqual([]);
+	});
+
+	it("keeps preview tabs when the latest build has no agents yet", () => {
+		const stoppedWorkspace: Workspace = {
+			...MockWorkspace,
+			latest_build: {
+				...MockWorkspace.latest_build,
+				status: "stopped",
+				resources: [],
+			},
+		};
+
+		const validated = validateUserRightPanelTabs(tabs, {
+			workspace: stoppedWorkspace,
+			workspaceAgent: undefined,
+			wildcardHostname: "*.apps.example.com",
+			openPreviewEnabled: true,
+		});
+
+		expect(validated).toEqual(tabs.filter((tab) => tab.kind === "preview"));
 	});
 
 	it("drops agent-browser app tabs in favor of the built-in Browser tab", () => {
@@ -162,6 +269,7 @@ describe("right-panel tab validation", () => {
 			workspace,
 			workspaceAgent: workspace.latest_build.resources[0].agents?.[0],
 			wildcardHostname: "*.apps.example.com",
+			openPreviewEnabled: true,
 		});
 
 		expect(validated).toEqual([]);
@@ -233,18 +341,24 @@ describe("right-panel tab storage", () => {
 		savePersistedRightPanelTabs("chat-1", tabs);
 		savePersistedDefaultTerminalHidden("chat-1", true);
 		savePersistedVisibleSingletonTabs("chat-1", ["browser"]);
+		savePersistedDefaultTerminalReconnectionToken("chat-1", "token-1");
 		savePersistedRightPanelTabs("chat-2", tabs);
 		savePersistedDefaultTerminalHidden("chat-2", true);
 		savePersistedVisibleSingletonTabs("chat-2", ["debug"]);
+		savePersistedDefaultTerminalReconnectionToken("chat-2", "token-2");
 
 		clearPersistedRightPanelState("chat-1");
 
 		expect(getPersistedRightPanelTabs("chat-1")).toEqual([]);
 		expect(getPersistedDefaultTerminalHidden("chat-1")).toBe(false);
 		expect(getPersistedVisibleSingletonTabs("chat-1")).toEqual([]);
+		expect(getPersistedDefaultTerminalReconnectionToken("chat-1")).toBeNull();
 		expect(getPersistedRightPanelTabs("chat-2")).toEqual(tabs);
 		expect(getPersistedDefaultTerminalHidden("chat-2")).toBe(true);
 		expect(getPersistedVisibleSingletonTabs("chat-2")).toEqual(["debug"]);
+		expect(getPersistedDefaultTerminalReconnectionToken("chat-2")).toBe(
+			"token-2",
+		);
 	});
 
 	it("persists workspace_app tabs", () => {
@@ -263,7 +377,7 @@ describe("right-panel tab storage", () => {
 		expect(getPersistedRightPanelTabs("chat-1")).toEqual(tabs);
 	});
 
-	it("persists port tabs", () => {
+	it("persists port and preview tabs", () => {
 		const tabs: UserRightPanelTab[] = [
 			{
 				id: "port-3000",
@@ -273,6 +387,7 @@ describe("right-panel tab storage", () => {
 				port: 3000,
 				protocol: "http",
 			},
+			{ ...mockPreviewTab, urlPath: "/?page=2" },
 		];
 
 		savePersistedRightPanelTabs("chat-1", tabs);
@@ -283,7 +398,10 @@ describe("right-panel tab storage", () => {
 	it("ignores invalid stored values", () => {
 		localStorage.setItem(
 			`${rightPanelTabStorageKeyPrefix}chat-1`,
-			JSON.stringify([{ id: "bad-tab", kind: "port" }]),
+			JSON.stringify([
+				{ id: "bad-tab", kind: "port" },
+				{ ...mockPreviewTab, agentName: "" },
+			]),
 		);
 
 		expect(getPersistedRightPanelTabs("chat-1")).toEqual([]);

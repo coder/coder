@@ -1,15 +1,6 @@
 ---
 title: Cloning Git repositories
----
-
-<div style="padding: 0px; margin: 0px;">
-  <span style="vertical-align:middle;">Author: </span>
-  <a href="https://github.com/BrunoQuaresma" style="text-decoration: none; color: inherit; margin-bottom: 0px;">
-    <span style="vertical-align:middle;">Bruno Quaresma</span>
-  </a>
-</div>
-August 06, 2024
-
+description: Learn how to automatically clone Git repositories into your Coder workspaces on startup.
 ---
 
 When starting to work on a project, engineers usually need to clone a Git repository.

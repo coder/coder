@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { formatReasoningEffort } from "#/modules/aiModels/helpers";
 import {
 	getReasoningEffortForModel,
-	pickReasoningEffort,
+	resolveReasoningEffort,
 	saveReasoningEffortForModel,
 } from "./reasoningEffort";
 
@@ -43,22 +43,25 @@ describe("formatReasoningEffort", () => {
 	});
 });
 
-describe("pickReasoningEffort", () => {
-	const efforts = ["low", "medium", "high"];
+describe("resolveReasoningEffort", () => {
+	const selectable = ["minimal", "low", "high", "xhigh"];
 
-	it("keeps a selectable value", () => {
-		expect(pickReasoningEffort("high", efforts, "medium")).toBe("high");
+	it.each([
+		["keeps a selectable level", "high", "high"],
+		["moves a level in a gap up to the next selectable one", "medium", "high"],
+		["moves a level above every selectable one to the highest", "max", "xhigh"],
+		[
+			"moves a level below every selectable one to the lowest",
+			"none",
+			"minimal",
+		],
+		["uses the default for a value that is not on the scale", " High ", "low"],
+		["uses the default when no level is requested", undefined, "low"],
+	])("%s", (_name, requested, want) => {
+		expect(resolveReasoningEffort(requested, selectable, "low")).toBe(want);
 	});
 
-	it("falls back to the default when the value is not exact", () => {
-		expect(pickReasoningEffort(" High ", efforts, "medium")).toBe("medium");
-	});
-
-	it("falls back to the highest server-provided effort", () => {
-		expect(pickReasoningEffort("xhigh", efforts, "max")).toBe("high");
-	});
-
-	it("returns undefined without selectable efforts", () => {
-		expect(pickReasoningEffort("high", [], "medium")).toBeUndefined();
+	it("returns no effort for a model without selectable levels", () => {
+		expect(resolveReasoningEffort(undefined, [], "low")).toBeUndefined();
 	});
 });

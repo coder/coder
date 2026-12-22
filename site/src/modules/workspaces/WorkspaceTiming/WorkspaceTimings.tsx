@@ -67,12 +67,18 @@ export const WorkspaceTimings: React.FC<WorkspaceTimingsProps> = ({
 		// at least one entry.
 	].some((t) => t.length === 0);
 
+	// Scripts also run at stop and on a cron schedule, which can be hours after
+	// the build. Only the runs at start are part of the build.
+	const startScriptTimings = agentScriptTimings.filter(
+		(t) => t.stage === "start",
+	);
+
 	// This is a workaround to deal with the BE returning multiple timings for a
 	// single agent script when it should return only one. Reference:
 	// https://github.com/coder/coder/issues/15413#issuecomment-2493663571
 	const uniqScriptTimings = sortBy(
 		uniqBy(
-			sortBy(agentScriptTimings, (t) => t.started_at).reverse(),
+			sortBy(startScriptTimings, (t) => t.started_at).reverse(),
 			(t) => `${t.workspace_agent_id}:${t.display_name}`,
 		),
 		(t) => t.started_at,
@@ -208,9 +214,7 @@ export const WorkspaceTimings: React.FC<WorkspaceTimingsProps> = ({
 									<ScriptsChart
 										timings={uniqScriptTimings
 											.filter(
-												(t) =>
-													t.stage === view.stage.name &&
-													t.workspace_agent_id === view.stage.agentId,
+												(t) => t.workspace_agent_id === view.stage.agentId,
 											)
 											.map((t) => {
 												return {

@@ -26,6 +26,12 @@ func TestStripCoderCookies(t *testing.T) {
 		"coder_session_token=ok; oauth_state=wow; oauth_redirect=/",
 		"",
 	}, {
+		"oauth_pkce_verifier=x; oauth_redirect_uri=x; coder_oauth_convert_jwt=x; wow=test",
+		"wow=test",
+	}, {
+		"__Host-oauth_state=x; wow=test",
+		"wow=test",
+	}, {
 		"coder_path_app_session_token=ok; wow=test",
 		"wow=test",
 	}, {
@@ -33,6 +39,12 @@ func TestStripCoderCookies(t *testing.T) {
 		"wow=test",
 	}, {
 		"coder_signed_app_token=ok; wow=test",
+		"wow=test",
+	}, {
+		"coder_preview_session_token=x; wow=test",
+		"wow=test",
+	}, {
+		"__Host-coder_preview_session_token=x; wow=test",
 		"wow=test",
 	}} {
 		t.Run(tc.Input, func(t *testing.T) {

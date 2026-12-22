@@ -279,6 +279,7 @@ func TestAgentsAccessRole(t *testing.T) {
 		rbac.ResourceChat.Type:              {policy.ActionCreate, policy.ActionRead, policy.ActionShare, policy.ActionUpdate},
 		rbac.ResourceChatProject.Type:       rbac.ResourceChatProject.AvailableActions(),
 		rbac.ResourceChatProjectMemory.Type: rbac.ResourceChatProjectMemory.AvailableActions(),
+		rbac.ResourceChatAutomation.Type:    rbac.ResourceChatAutomation.AvailableActions(),
 	}), role.ByOrgID[orgID.String()].Member)
 
 	// The role is organization scoped only.
@@ -1323,6 +1324,22 @@ func TestRolePermissions(t *testing.T) {
 			},
 		},
 		{
+			Name:     "DatabaseMigrationAttempts",
+			Actions:  []policy.Action{policy.ActionRead, policy.ActionUpdate},
+			Resource: rbac.ResourceDatabaseMigrationAttempt,
+			AuthorizeMap: map[bool][]hasAuthSubjects{
+				true: {},
+				false: {
+					owner,
+					memberMe, orgAdmin, otherOrgAdmin,
+					orgAuditor, otherOrgAuditor,
+					templateAdmin, orgTemplateAdmin, otherOrgTemplateAdmin,
+					userAdmin, orgUserAdmin, otherOrgUserAdmin,
+					orgWorkspaceAccessUser,
+				},
+			},
+		},
+		{
 			// Members can create/update records but can't read them afterwards.
 			Name:     "AIBridgeInterceptionsCreateUpdate",
 			Actions:  []policy.Action{policy.ActionCreate, policy.ActionUpdate},
@@ -1353,12 +1370,28 @@ func TestRolePermissions(t *testing.T) {
 			},
 		},
 		{
+			// An interception attributed to an organization is readable by
+			// that organization's admins, and still not by its initiator.
+			Name:     "AIBridgeInterceptionsReadInOrg",
+			Actions:  []policy.Action{policy.ActionRead},
+			Resource: rbac.ResourceAibridgeInterception.WithOwner(currentUser.String()).InOrg(orgID),
+			AuthorizeMap: map[bool][]hasAuthSubjects{
+				true: {owner, auditor, orgAdmin},
+				false: {
+					orgMemberMe, orgWorkspaceAccessUser, memberMe, otherOrgAdmin,
+					orgAuditor, otherOrgAuditor,
+					templateAdmin, orgTemplateAdmin, otherOrgTemplateAdmin,
+					userAdmin, orgUserAdmin, otherOrgUserAdmin,
+				},
+			},
+		},
+		{
 			// Only owners can manage AI providers. Provider
 			// configuration is deployment-wide and includes secret
 			// material (api_key, settings) so it is not exposed to
 			// org admins or auditors.
 			Name:     "AIProviders",
-			Actions:  crud,
+			Actions:  []policy.Action{policy.ActionCreate, policy.ActionUpdate, policy.ActionDelete, policy.ActionReadSecret},
 			Resource: rbac.ResourceAIProvider,
 			AuthorizeMap: map[bool][]hasAuthSubjects{
 				true: {owner},
@@ -1368,6 +1401,20 @@ func TestRolePermissions(t *testing.T) {
 					templateAdmin, orgTemplateAdmin, otherOrgTemplateAdmin,
 					userAdmin, orgUserAdmin, otherOrgUserAdmin,
 				},
+			},
+		},
+		{
+			Name:     "AIProviderRead",
+			Actions:  []policy.Action{policy.ActionRead},
+			Resource: rbac.ResourceAIProvider,
+			AuthorizeMap: map[bool][]hasAuthSubjects{
+				true: {
+					owner, orgWorkspaceAccessUser, memberMe, orgAdmin, otherOrgAdmin,
+					orgAuditor, otherOrgAuditor,
+					templateAdmin, orgTemplateAdmin, otherOrgTemplateAdmin,
+					userAdmin, orgUserAdmin, otherOrgUserAdmin,
+				},
+				false: {},
 			},
 		},
 		{
@@ -1439,6 +1486,24 @@ func TestRolePermissions(t *testing.T) {
 			AuthorizeMap: map[bool][]hasAuthSubjects{
 				true:  {owner, orgAdmin},
 				false: {setOtherOrg, orgAuditor, orgUserAdmin, orgTemplateAdmin, memberMe, templateAdmin, userAdmin, orgWorkspaceAccessUser},
+			},
+		},
+		{
+			Name:     "AIModelConfigReadInOrg",
+			Actions:  []policy.Action{policy.ActionRead},
+			Resource: rbac.ResourceAIModelConfig.InOrg(orgID),
+			AuthorizeMap: map[bool][]hasAuthSubjects{
+				true:  {owner, orgAdmin, orgAuditor, auditor},
+				false: {setOtherOrg, orgUserAdmin, orgTemplateAdmin, memberMe, templateAdmin, userAdmin, orgWorkspaceAccessUser},
+			},
+		},
+		{
+			Name:     "AIModelConfigManageInOrg",
+			Actions:  []policy.Action{policy.ActionCreate, policy.ActionUpdate, policy.ActionDelete},
+			Resource: rbac.ResourceAIModelConfig.InOrg(orgID),
+			AuthorizeMap: map[bool][]hasAuthSubjects{
+				true:  {owner, orgAdmin},
+				false: {setOtherOrg, orgAuditor, auditor, orgUserAdmin, orgTemplateAdmin, memberMe, templateAdmin, userAdmin, orgWorkspaceAccessUser},
 			},
 		},
 		{
@@ -1558,6 +1623,35 @@ func TestRolePermissions(t *testing.T) {
 			Name:     "ChatProjectMemoryOtherOwner",
 			Actions:  []policy.Action{policy.ActionCreate, policy.ActionRead, policy.ActionDelete},
 			Resource: rbac.ResourceChatProjectMemory.WithID(uuid.New()).InOrg(orgID).WithOwner(uuid.NewString()),
+			AuthorizeMap: map[bool][]hasAuthSubjects{
+				true:  {owner, orgAdmin},
+				false: {setOtherOrg, memberMe, orgMemberMe, orgAgentsAccessUser, userAdmin, templateAdmin, orgTemplateAdmin, orgUserAdmin, orgAuditor, orgWorkspaceAccessUser},
+			},
+		},
+		{
+			// An automation runs as its owner, so only the owner creates or
+			// runs one.
+			Name:     "ChatAutomationCreateRun",
+			Actions:  []policy.Action{policy.ActionCreate, policy.ActionRun},
+			Resource: rbac.ResourceChatAutomation.WithID(uuid.New()).InOrg(orgID).WithOwner(currentUser.String()),
+			AuthorizeMap: map[bool][]hasAuthSubjects{
+				true:  {orgAgentsAccessUser},
+				false: {owner, orgAdmin, setOtherOrg, memberMe, orgMemberMe, userAdmin, templateAdmin, orgTemplateAdmin, orgUserAdmin, orgAuditor, orgWorkspaceAccessUser},
+			},
+		},
+		{
+			Name:     "ChatAutomationManage",
+			Actions:  []policy.Action{policy.ActionRead, policy.ActionUpdate, policy.ActionDelete},
+			Resource: rbac.ResourceChatAutomation.WithID(uuid.New()).InOrg(orgID).WithOwner(currentUser.String()),
+			AuthorizeMap: map[bool][]hasAuthSubjects{
+				true:  {owner, orgAdmin, orgAgentsAccessUser},
+				false: {setOtherOrg, memberMe, orgMemberMe, userAdmin, templateAdmin, orgTemplateAdmin, orgUserAdmin, orgAuditor, orgWorkspaceAccessUser},
+			},
+		},
+		{
+			Name:     "ChatAutomationOtherOwner",
+			Actions:  []policy.Action{policy.ActionRead, policy.ActionUpdate, policy.ActionDelete},
+			Resource: rbac.ResourceChatAutomation.WithID(uuid.New()).InOrg(orgID).WithOwner(uuid.NewString()),
 			AuthorizeMap: map[bool][]hasAuthSubjects{
 				true:  {owner, orgAdmin},
 				false: {setOtherOrg, memberMe, orgMemberMe, orgAgentsAccessUser, userAdmin, templateAdmin, orgTemplateAdmin, orgUserAdmin, orgAuditor, orgWorkspaceAccessUser},
@@ -1812,10 +1906,11 @@ func TestListRoles(t *testing.T) {
 	// expected from the builtin set.
 	// Always use constant strings, as if the names change, we need to write
 	// a SQL migration to change the name on the backend.
-	require.ElementsMatch(t, []string{
-		"owner",
-		"member",
+	// Roles are returned sorted by name.
+	require.Equal(t, []string{
 		"auditor",
+		"member",
+		"owner",
 		"template-admin",
 		"user-admin",
 	},
@@ -1827,14 +1922,14 @@ func TestListRoles(t *testing.T) {
 		orgRoleNames = append(orgRoleNames, role.Identifier.String())
 	}
 
-	require.ElementsMatch(t, []string{
+	require.Equal(t, []string{
+		fmt.Sprintf("agents-access:%s", orgID.String()),
 		fmt.Sprintf("organization-admin:%s", orgID.String()),
 		fmt.Sprintf("organization-auditor:%s", orgID.String()),
-		fmt.Sprintf("organization-user-admin:%s", orgID.String()),
 		fmt.Sprintf("organization-template-admin:%s", orgID.String()),
-		fmt.Sprintf("organization-workspace-creation-ban:%s", orgID.String()),
+		fmt.Sprintf("organization-user-admin:%s", orgID.String()),
 		fmt.Sprintf("organization-workspace-access:%s", orgID.String()),
-		fmt.Sprintf("agents-access:%s", orgID.String()),
+		fmt.Sprintf("organization-workspace-creation-ban:%s", orgID.String()),
 	},
 		orgRoleNames)
 }

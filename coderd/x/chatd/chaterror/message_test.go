@@ -81,14 +81,14 @@ func TestTerminalMessage(t *testing.T) {
 			kind:      codersdk.ChatErrorKindUsageLimit,
 			provider:  "openai",
 			retryable: false,
-			want:      "The AI usage limit has been exceeded. Contact an administrator or check the applicable budget and quota settings.",
+			want:      "OpenAI reports that the account's usage quota or credits are exhausted. Contact your Coder administrator to review billing for the provider account.",
 		},
 		{
 			name:      "UsageLimit_UnknownProvider",
 			kind:      codersdk.ChatErrorKindUsageLimit,
 			provider:  "",
 			retryable: false,
-			want:      "The AI usage limit has been exceeded. Contact an administrator or check the applicable budget and quota settings.",
+			want:      "The AI provider reports that the account's usage quota or credits are exhausted. Contact your Coder administrator to review billing for the provider account.",
 		},
 		{
 			name:      "MissingKey",

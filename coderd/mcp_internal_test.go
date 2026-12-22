@@ -492,6 +492,8 @@ func TestPlanMCPServerConfigWrite(t *testing.T) {
 	dynamicOAuth2 := manualOAuth2
 	dynamicOAuth2.OAuth2ClientID = "dynamic-client"
 	dynamicOAuth2.OAuth2ClientRegistration = dynamic
+	metadataDocumentOAuth2 := dynamicOAuth2
+	metadataDocumentOAuth2.OAuth2ClientRegistration = string(codersdk.MCPServerOAuth2ClientRegistrationMetadataDocument)
 	// A row that an update saved as oauth2 without a client before
 	// updates could register one.
 	brokenOAuth2 := noAuth
@@ -592,6 +594,26 @@ func TestPlanMCPServerConfigWrite(t *testing.T) {
 			wantClientID: dynamicOAuth2.OAuth2ClientID,
 		},
 		{
+			name:     "MetadataDocumentClearedClientKeepsMethod",
+			prev:     metadataDocumentOAuth2,
+			req:      codersdk.UpdateMCPServerConfigRequest{OAuth2ClientID: ptr.Ref(""), OAuth2AuthURL: ptr.Ref(""), OAuth2TokenURL: ptr.Ref("")},
+			wantMode: metadataDocumentOAuth2.OAuth2ClientRegistration,
+		},
+		{
+			name:            "MetadataDocumentToDynamicRegisters",
+			prev:            metadataDocumentOAuth2,
+			req:             codersdk.UpdateMCPServerConfigRequest{OAuth2ClientRegistration: ptr.Ref(codersdk.MCPServerOAuth2ClientRegistrationDynamic)},
+			wantMode:        dynamic,
+			wantRegisterFor: serverURL,
+		},
+		{
+			name:            "MetadataDocumentURLChangeRegisters",
+			prev:            metadataDocumentOAuth2,
+			req:             codersdk.UpdateMCPServerConfigRequest{URL: ptr.Ref(otherURL)},
+			wantMode:        metadataDocumentOAuth2.OAuth2ClientRegistration,
+			wantRegisterFor: otherURL,
+		},
+		{
 			name:     "DynamicToManualKeepsClient",
 			prev:     dynamicOAuth2,
 			req:      codersdk.UpdateMCPServerConfigRequest{OAuth2ClientRegistration: ptr.Ref(codersdk.MCPServerOAuth2ClientRegistrationManual)},
@@ -666,6 +688,7 @@ func TestMCPServerConfigWriteWithRegistration(t *testing.T) {
 	registrationFor := func(u string) *mcpOAuth2Discovery {
 		return &mcpOAuth2Discovery{
 			serverURL: u,
+			method:    codersdk.MCPServerOAuth2ClientRegistrationDynamic,
 			clientID:  clientID,
 			authURL:   "https://auth.example.com/authorize",
 			tokenURL:  "https://auth.example.com/token",
@@ -697,6 +720,12 @@ func TestMCPServerConfigWriteWithRegistration(t *testing.T) {
 			name:         "RegistrationForOtherURL",
 			registerFor:  serverURL,
 			registration: registrationFor(otherURL),
+			wantConflict: true,
+		},
+		{
+			name:         "RegistrationForOtherMethod",
+			registerFor:  serverURL,
+			registration: &mcpOAuth2Discovery{serverURL: serverURL, method: codersdk.MCPServerOAuth2ClientRegistrationMetadataDocument},
 			wantConflict: true,
 		},
 		{

@@ -1,0 +1,7 @@
+title: Migrate to Coder
+path: ../migrate.md
+children:
+  - title: Migrate from Ona (formerly Gitpod)
+    path: ./ona.md
+  - title: Migrate from Microsoft Dev Box
+    path: ./dev-box.md

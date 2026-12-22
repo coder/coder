@@ -1,5 +1,6 @@
 ---
 title: Add an Envbuilder template
+description: Add an Envbuilder-compatible template so users can build dev containers from a repository.
 ---
 
 > [!WARNING]
@@ -72,7 +73,7 @@ You can create template files through the Coder dashboard, CLI, or you can choos
         ```
 
    1. Select **Templates**.
-   1. Select **Create Template**, then **Upload template**:
+   1. Select **Create template**, then **Upload template**:
 
       ![Upload template](../../../../images/templates/upload-create-your-first-template.png)
 

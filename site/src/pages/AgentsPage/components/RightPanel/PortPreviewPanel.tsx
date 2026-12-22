@@ -4,6 +4,7 @@ import { Button } from "#/components/Button/Button";
 import { WorkspaceIframe } from "#/modules/apps/WorkspaceAppFrame";
 import { portForwardURL } from "#/utils/portForward";
 import type { UserRightPanelTab } from "../../utils/rightPanelTabs";
+import { getPreviewUnavailableMessage } from "./previewAvailability";
 
 export const PortPreviewPanel: React.FC<{
 	workspace: Workspace;
@@ -19,7 +20,12 @@ export const PortPreviewPanel: React.FC<{
 		workspace.owner_name,
 		tab.protocol,
 	);
-	const unavailableMessage = getUnavailableMessage({ host, agent, url });
+	const unavailableMessage = getUnavailableMessage({
+		workspace,
+		host,
+		agent,
+		url,
+	});
 
 	return (
 		<div className="flex h-full min-h-0 flex-col">
@@ -63,10 +69,12 @@ export const PortPreviewPanel: React.FC<{
 };
 
 function getUnavailableMessage({
+	workspace,
 	host,
 	agent,
 	url,
 }: {
+	workspace: Workspace;
 	host: string;
 	agent: WorkspaceAgent;
 	url: string;
@@ -74,8 +82,13 @@ function getUnavailableMessage({
 	if (host.trim() === "") {
 		return "Port previews require a wildcard access URL.";
 	}
-	if (agent.status !== "connected") {
-		return "Port preview will be available once the workspace agent reconnects.";
+	const workspaceUnavailableMessage = getPreviewUnavailableMessage({
+		workspaceStatus: workspace.latest_build.status,
+		agentStatus: agent.status,
+		subject: "Port preview",
+	});
+	if (workspaceUnavailableMessage) {
+		return workspaceUnavailableMessage;
 	}
 	if (url === "#") {
 		return "The wildcard access URL produced an invalid preview URL. Check the deployment's wildcard access URL configuration.";

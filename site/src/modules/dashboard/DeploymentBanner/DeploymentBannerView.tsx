@@ -14,7 +14,7 @@ import {
 	WrenchIcon,
 } from "lucide-react";
 import prettyBytes from "pretty-bytes";
-import { Fragment, memo, useEffect, useMemo, useState } from "react";
+import { Fragment, memo, useEffect, useId, useMemo, useState } from "react";
 import { Link as RouterLink } from "react-router";
 import { appFamilyDisplayNames } from "#/api/appFamiliesGenerated";
 import {
@@ -92,9 +92,18 @@ export const DeploymentBannerView: React.FC<DeploymentBannerViewProps> = ({
 
 	const healthErrors = health ? getHealthErrors(health) : [];
 	const displayLatency = stats?.workspaces.connection_latency_ms.P50 || -1;
+	const workspacesLabelId = useId();
+	const workspaceStatusCounts = [
+		{ status: "pending", count: stats?.workspaces.pending },
+		{ status: "starting", count: stats?.workspaces.building },
+		{ status: "running", count: stats?.workspaces.running },
+		{ status: "stopped", count: stats?.workspaces.stopped },
+		{ status: "failed", count: stats?.workspaces.failed },
+	] satisfies WorkspaceBuildValueProps[];
 
 	return (
-		<div
+		<section
+			aria-label="Deployment stats"
 			className={cn(
 				"sticky bottom-0 z-1 flex h-9 w-full items-center gap-8",
 				"overflow-x-auto overflow-y-hidden whitespace-nowrap border-t",
@@ -109,7 +118,11 @@ export const DeploymentBannerView: React.FC<DeploymentBannerViewProps> = ({
 							className="flex p-3 my-0 bg-content-destructive"
 							showExternalIcon={false}
 						>
-							<RouterLink to="/health" data-testid="deployment-health-trigger">
+							<RouterLink
+								to="/health"
+								aria-label="Deployment health issues"
+								data-testid="deployment-health-trigger"
+							>
 								<CircleAlertIcon className="text-content-primary" />
 							</RouterLink>
 						</Link>
@@ -127,12 +140,7 @@ export const DeploymentBannerView: React.FC<DeploymentBannerViewProps> = ({
 						</button>
 					)}
 				</TooltipTrigger>
-				<TooltipContent
-					className={cn(
-						"ml-3 mb-1 p-4 text-sm text-content-primary",
-						"border pointer-events-none",
-					)}
-				>
+				<TooltipContent className="ml-3 mb-1 p-4 text-sm text-content-primary">
 					{healthErrors.length > 0 ? (
 						<>
 							<HelpPopoverTitle>
@@ -150,35 +158,19 @@ export const DeploymentBannerView: React.FC<DeploymentBannerViewProps> = ({
 				</TooltipContent>
 			</Tooltip>
 
-			<div className="flex items-center">
-				<div className="mr-4 text-content-primary">Workspaces</div>
-				<div className="flex gap-2 text-content-secondary">
-					<WorkspaceBuildValue
-						status="pending"
-						count={stats?.workspaces.pending}
-					/>
-					<ValueSeparator />
-					<WorkspaceBuildValue
-						status="starting"
-						count={stats?.workspaces.building}
-					/>
-					<ValueSeparator />
-					<WorkspaceBuildValue
-						status="running"
-						count={stats?.workspaces.running}
-					/>
-					<ValueSeparator />
-					<WorkspaceBuildValue
-						status="stopped"
-						count={stats?.workspaces.stopped}
-					/>
-					<ValueSeparator />
-					<WorkspaceBuildValue
-						status="failed"
-						count={stats?.workspaces.failed}
-					/>
+			<nav aria-labelledby={workspacesLabelId} className="flex items-center">
+				<div id={workspacesLabelId} className="mr-4 text-content-primary">
+					Workspaces
 				</div>
-			</div>
+				<ul className="flex gap-2 text-content-secondary">
+					{workspaceStatusCounts.map(({ status, count }, index) => (
+						<li key={status} className="flex gap-2">
+							{index > 0 && <ValueSeparator />}
+							<WorkspaceBuildValue status={status} count={count} />
+						</li>
+					))}
+				</ul>
+			</nav>
 
 			<div className="flex items-center">
 				<Tooltip>
@@ -297,7 +289,7 @@ export const DeploymentBannerView: React.FC<DeploymentBannerViewProps> = ({
 					</TooltipContent>
 				</Tooltip>
 			</div>
-		</div>
+		</section>
 	);
 };
 
@@ -362,7 +354,7 @@ const ActiveConnections = memo(
 
 		return (
 			<div className="flex items-center">
-				<div className="mr-4 text-content-primary">Active Connections</div>
+				<div className="mr-4 text-content-primary">Active connections</div>
 				<div className="flex gap-2 text-content-secondary">
 					{FAMILY_SLOTS.map(({ key, name, icon }, index) => {
 						const apps = groups.get(key) ?? [];
@@ -370,8 +362,10 @@ const ActiveConnections = memo(
 						return (
 							<Fragment key={key}>
 								{index > 0 && <ValueSeparator />}
-								<Tooltip>
-									<TooltipTrigger asChild>
+								{/* Interactive so keyboard users can Tab into the list and scroll
+								    it. `rounded-md` keeps the Button's radius over the trigger's. */}
+								<Tooltip interactive>
+									<TooltipTrigger asChild className="rounded-md">
 										<Button
 											variant="subtle"
 											size="xs"
@@ -386,7 +380,7 @@ const ActiveConnections = memo(
 											{sessionCount ? count : "-"}
 										</Button>
 									</TooltipTrigger>
-									<TooltipContent className="p-3 font-sans text-xs">
+									<TooltipContent className="flex flex-col p-3 font-sans">
 										<div className="mb-2 font-medium text-content-primary">
 											{name}
 										</div>
@@ -395,7 +389,15 @@ const ActiveConnections = memo(
 										) : apps.length === 0 ? (
 											<div>No active connections</div>
 										) : (
-											<ul className="m-0 grid max-h-64 list-none gap-2 overflow-y-auto p-0">
+											<ul
+												aria-label={`${name} connections`}
+												// oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- keyboard users scroll the capped list from here.
+												tabIndex={0}
+												className={cn(
+													"-m-1 grid max-h-66 gap-2 overflow-y-auto p-1",
+													"rounded-sm focus-visible:outline-solid focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-content-link",
+												)}
+											>
 												{apps.map((app) => (
 													<li key={app.id} className="flex items-center gap-2">
 														<AppLabel icon={app.icon} name={app.display_name} />
@@ -467,7 +469,11 @@ const WorkspaceBuildValue: React.FC<WorkspaceBuildValueProps> = ({
 };
 
 const ValueSeparator: React.FC = () => {
-	return <div className="text-content-disabled self-center">/</div>;
+	return (
+		<div aria-hidden="true" className="text-content-disabled self-center">
+			/
+		</div>
+	);
 };
 
 const HealthIssue: React.FC<React.PropsWithChildren> = ({ children }) => {

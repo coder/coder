@@ -14,7 +14,7 @@ import {
 	RefreshCwIcon,
 	RowsIcon,
 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { useQueryClient } from "react-query";
 import {
 	invalidateChatDiffContents,
@@ -50,57 +50,17 @@ import {
 } from "../DiffViewer/DiffViewer";
 import { LocalDiffPanel } from "../DiffViewer/LocalDiffPanel";
 import { RemoteDiffPanel } from "../DiffViewer/RemoteDiffPanel";
-
-type GitView =
-	| { type: "remote"; refId: string }
-	| { type: "local"; repoRoot: string };
-
-// The view id for a tracked ref. Rows without origin and branch
-// share the empty-key id.
-const viewIdFor = (status: ChatDiffStatus): string =>
-	`remote:${status.remote_origin ?? ""}:${status.git_branch ?? ""}`;
-
-// A keyless row predates the keyed schema and the API cannot select
-// it: an empty selector means the primary ref. Only a keyless primary
-// can stay selectable; any other keyless row would fetch the primary's
-// diff under its own title.
-const isSelectableRef = (
-	status: ChatDiffStatus,
-	primaryRefId: string,
-): boolean =>
-	viewIdFor(status) === primaryRefId ||
-	Boolean(status.remote_origin || status.git_branch);
-
-// Line counts for one repo's unified diff.
-const countDiffLines = (unifiedDiff: string): DiffStats => {
-	let additions = 0;
-	let deletions = 0;
-	for (const line of unifiedDiff.split("\n")) {
-		if (line.startsWith("+") && !line.startsWith("+++")) {
-			additions++;
-		} else if (line.startsWith("-") && !line.startsWith("---")) {
-			deletions++;
-		}
-	}
-	return { additions, deletions };
-};
-
-// Per-repo diff stats, repos with no net change excluded.
-const computeRepoStats = (
-	repositories: ReadonlyMap<string, WorkspaceAgentRepoChanges>,
-): Map<string, DiffStats> => {
-	const stats = new Map<string, DiffStats>();
-	for (const [root, repo] of repositories.entries()) {
-		if (!repo.unified_diff) {
-			continue;
-		}
-		const repoStat = countDiffLines(repo.unified_diff);
-		if (repoStat.additions > 0 || repoStat.deletions > 0) {
-			stats.set(root, repoStat);
-		}
-	}
-	return stats;
-};
+import {
+	computeRepoStats,
+	type DiffStats,
+	type GitView,
+	type GitViewRequest,
+	isSelectableRef,
+	primaryRefIdFor,
+	repoBranchLabel,
+	repoLabel,
+	viewIdFor,
+} from "./gitViews";
 
 // Union of currently-dirty and ever-dirty repos (still known to
 // the watcher), so a clean-revert does not hide the entry.
@@ -125,14 +85,10 @@ const GIT_NOT_SETUP_BODY =
 const GIT_STATUS_LOADING_TITLE = "Waiting for Git status";
 const GIT_STATUS_LOADING_BODY = "Checking the workspace for Git repositories.";
 
-type DiffStats = {
-	additions: number;
-	deletions: number;
-};
-
 type GitPanelProps = {
 	/** The chat whose remote diff is displayed. */
 	chatId: string;
+	workspaceId?: string;
 	/** Repository data from git watcher. */
 	repositories: ReadonlyMap<string, WorkspaceAgentRepoChanges>;
 	/**
@@ -155,12 +111,19 @@ type GitPanelProps = {
 	 * file and then reverts it.
 	 */
 	everDirty: ReadonlySet<string>;
+	/**
+	 * A view to show. Each new request id switches the view once, mounted or
+	 * not, and the user can switch away after. A view that no longer exists
+	 * falls back like any other stale view.
+	 */
+	viewRequest?: GitViewRequest;
+	/**
+	 * Called once the panel consumes `viewRequest`, whether it shows that view
+	 * or falls back from a stale one, so the owner can drop the request and a
+	 * remounted panel does not apply it again.
+	 */
+	onViewRequestApplied?: (id: number) => void;
 };
-
-function repoLabel(repoRoot: string): string {
-	const segments = repoRoot.split("/").filter(Boolean);
-	return segments[segments.length - 1] ?? repoRoot;
-}
 
 type ViewItemBase = {
 	id: string;
@@ -295,6 +258,7 @@ const refSelectorFor = (
 
 export const GitPanel: React.FC<GitPanelProps> = ({
 	chatId,
+	workspaceId,
 	repositories,
 	onRefresh,
 	isGitStatusLoading,
@@ -302,6 +266,8 @@ export const GitPanel: React.FC<GitPanelProps> = ({
 	primaryDiffStatus,
 	chatInputRef,
 	everDirty,
+	viewRequest,
+	onViewRequestApplied,
 }) => {
 	const { isExpanded } = useTabPanelState();
 
@@ -314,15 +280,26 @@ export const GitPanel: React.FC<GitPanelProps> = ({
 
 	// Default to the first local repo when nothing has been pushed
 	// upstream yet, so the panel opens on the diff the user just made.
-	const primaryRefId = primaryDiffStatus
-		? viewIdFor(primaryDiffStatus)
-		: "remote";
+	const primaryRefId = primaryRefIdFor(primaryDiffStatus);
 	const [view, setView] = useState<GitView>(() => {
 		if (!showRemoteTab && localRepos.length > 0) {
 			return { type: "local", repoRoot: localRepos[0] };
 		}
 		return { type: "remote", refId: primaryRefId };
 	});
+	const [appliedRequestId, setAppliedRequestId] = useState<number>();
+	if (viewRequest && viewRequest.id !== appliedRequestId) {
+		setAppliedRequestId(viewRequest.id);
+		setView(viewRequest.view);
+	}
+	const reportViewRequestApplied = useEffectEvent((id: number) =>
+		onViewRequestApplied?.(id),
+	);
+	useEffect(() => {
+		if (appliedRequestId !== undefined) {
+			reportViewRequestApplied(appliedRequestId);
+		}
+	}, [appliedRequestId]);
 
 	const [diffStyle, setDiffStyle] = useState<DiffStyle>(loadDiffStyle);
 
@@ -403,12 +380,9 @@ export const GitPanel: React.FC<GitPanelProps> = ({
 		remoteDiffStats?.map((status) => status.remote_origin).filter(Boolean),
 	);
 	const hasMultipleOrigins = remoteOrigins.size > 1;
-	const remoteItems: ViewItem[] =
-		showRemoteTab && remoteDiffStats
-			? remoteDiffStats
-					.filter((status) => isSelectableRef(status, primaryRefId))
-					.map((status) => buildRemoteItem(status, hasMultipleOrigins))
-			: [];
+	const remoteItems: ViewItem[] = (remoteDiffStats ?? [])
+		.filter((status) => isSelectableRef(status, primaryRefId))
+		.map((status) => buildRemoteItem(status, hasMultipleOrigins));
 
 	const localItems: ViewItem[] = localRepos.map((repoRoot) => ({
 		kind: "local",
@@ -419,7 +393,7 @@ export const GitPanel: React.FC<GitPanelProps> = ({
 		itemPrimary: "Working",
 		itemSecondary: repoLabel(repoRoot),
 		stateClasses: "text-content-secondary",
-		icon: <CircleDotIcon className="size-3.5! shrink-0 text-content-warning" />,
+		icon: <CircleDotIcon className="size-3.5! shrink-0 text-border-warning" />,
 	}));
 
 	const items: ViewItem[] = [...remoteItems, ...localItems];
@@ -558,6 +532,9 @@ export const GitPanel: React.FC<GitPanelProps> = ({
 					/>
 				) : (
 					<LocalRepoContent
+						key={effectiveView.repoRoot}
+						chatId={chatId}
+						workspaceId={workspaceId}
 						repoRoot={effectiveView.repoRoot}
 						repo={repositories.get(effectiveView.repoRoot)}
 						diffStats={
@@ -777,6 +754,8 @@ const RemoteContent: React.FC<{
 // ---------------------------------------------------------------
 
 const LocalRepoContent: React.FC<{
+	chatId: string;
+	workspaceId: string | undefined;
 	repoRoot: string;
 	repo: WorkspaceAgentRepoChanges | undefined;
 	diffStats: DiffStats;
@@ -785,6 +764,8 @@ const LocalRepoContent: React.FC<{
 	diffStyle: DiffStyle;
 	chatInputRef: React.RefObject<ChatMessageInputRef | null>;
 }> = ({
+	chatId,
+	workspaceId,
 	repoRoot,
 	repo,
 	diffStats,
@@ -806,6 +787,8 @@ const LocalRepoContent: React.FC<{
 				onCommit={() => onCommit(repoRoot)}
 			/>
 			<LocalDiffPanel
+				chatId={chatId}
+				workspaceId={workspaceId}
 				repo={repo}
 				isExpanded={isExpanded}
 				diffStyle={diffStyle}
@@ -829,9 +812,7 @@ const RepoHeader: React.FC<{
 		<div className="flex shrink-0 items-center gap-2 px-3 py-1.5">
 			<div className="flex min-w-0 items-center gap-1.5 text-[13px] text-content-secondary">
 				<GitBranchIcon className="size-3.5 shrink-0" />
-				<span className="truncate">
-					{repo.branch?.trim() || repoLabel(repoRoot)}
-				</span>
+				<span className="truncate">{repoBranchLabel(repoRoot, repo)}</span>
 				<span className="truncate opacity-50">{repoRoot}</span>
 			</div>
 			<div className="ml-auto flex shrink-0 items-center gap-1.5">

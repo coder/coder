@@ -97,8 +97,8 @@ type User struct {
 
 	OrganizationIDs []uuid.UUID `json:"organization_ids" format:"uuid"`
 	Roles           []SlimRole  `json:"roles"`
-	// HasAISeat intentionally omits omitempty so the API always includes the
-	// field, even when false.
+	// Always included in the response, even when false, because the field
+	// intentionally omits omitempty.
 	HasAISeat bool `json:"has_ai_seat"`
 }
 
@@ -139,6 +139,9 @@ type CreateFirstUserRequest struct {
 	Trial          bool                           `json:"trial"`
 	TrialInfo      CreateFirstUserTrialInfo       `json:"trial_info"`
 	OnboardingInfo *CreateFirstUserOnboardingInfo `json:"onboarding_info,omitempty"`
+	// SetupToken is required when AuthMethods.SetupTokenRequired is
+	// true. The server prints it at startup.
+	SetupToken string `json:"setup_token,omitempty"`
 }
 
 type CreateFirstUserTrialInfo struct {
@@ -169,16 +172,16 @@ type CreateUserRequest struct {
 	Username string `json:"username" validate:"required,username"`
 	Name     string `json:"name" validate:"user_real_name"`
 	Password string `json:"password"`
-	// UserLoginType defaults to LoginTypePassword.
+	// Defaults to LoginTypePassword.
 	UserLoginType LoginType `json:"login_type"`
-	// UserStatus defaults to UserStatusDormant. Service accounts default to
-	// UserStatusActive and can't be dormant.
+	// Defaults to UserStatusDormant. Service accounts default to UserStatusActive
+	// and can't be dormant.
 	UserStatus *UserStatus `json:"user_status"`
-	// OrganizationIDs is a list of organization IDs that the user should be a member of.
+	// A list of organization IDs that the user should be a member of.
 	OrganizationIDs []uuid.UUID `json:"organization_ids" validate:"" format:"uuid"`
 	// Service accounts are admin-managed accounts that cannot login.
 	ServiceAccount bool `json:"service_account,omitempty"`
-	// Roles is an optional list of site-level roles to assign at creation.
+	// An optional list of site-level roles to assign at creation.
 	Roles []string `json:"roles,omitempty"`
 }
 
@@ -190,9 +193,9 @@ type CreateUserRequestWithOrgs = CreateUserRequest
 type UpdateUserProfileRequest struct {
 	Username string `json:"username" validate:"required,username"`
 	Name     string `json:"name" validate:"user_real_name"`
-	// AvatarURL is only applied for users whose login type is password or
-	// none. For other login types the avatar is synced from the identity
-	// provider on login, so a submitted value is ignored.
+	// Only applied for users whose login type is password or none. For other login
+	// types the avatar is synced from the identity provider on login, so a
+	// submitted value is ignored.
 	AvatarURL string `json:"avatar_url" format:"uri"`
 }
 
@@ -243,12 +246,11 @@ const (
 )
 
 type UserAppearanceSettings struct {
-	// ThemePreference is the legacy single-field appearance setting. In
-	// "single" mode it mirrors the active theme. In "sync" mode modern
-	// clients normally mirror the active OS slot, but older clients can
-	// update only this field, so it may diverge from ThemeLight or
-	// ThemeDark until a modern client saves the full appearance state
-	// again.
+	// The legacy single-field appearance setting. In "single" mode it mirrors the
+	// active theme. In "sync" mode modern clients normally mirror the active OS
+	// slot, but older clients can update only this field, so it may diverge from
+	// `theme_light` or `theme_dark` until a modern client saves the full
+	// appearance state again.
 	ThemePreference string    `json:"theme_preference"`
 	ThemeMode       ThemeMode `json:"theme_mode"`
 	// Ignored when ThemeMode is "single"
@@ -256,44 +258,78 @@ type UserAppearanceSettings struct {
 	// Ignored when ThemeMode is "single"
 	ThemeDark    string           `json:"theme_dark"`
 	TerminalFont TerminalFontName `json:"terminal_font"`
+	// TerminalFontSize is the web terminal font size in pixels. Zero means
+	// the user has not chosen a size, and the web terminal will use the default.
+	TerminalFontSize int32 `json:"terminal_font_size"`
 }
 
 type UpdateUserAppearanceSettingsRequest struct {
 	ThemePreference string `json:"theme_preference" validate:"required"`
-	// ThemeMode is optional for backward compatibility. When empty,
-	// the server leaves theme_mode, theme_light, and theme_dark
-	// unchanged so older CLI clients do not erase sync-mode settings.
-	// Legacy auto preferences are the exception: they clear theme_mode
-	// so clients can migrate the old sync-with-system setting.
+	// Optional for backward compatibility. When empty, the server leaves
+	// theme_mode, theme_light, and theme_dark unchanged so older CLI clients do
+	// not erase sync-mode settings. Legacy auto preferences are the exception:
+	// they clear theme_mode so clients can migrate the old sync-with-system
+	// setting.
 	ThemeMode ThemeMode `json:"theme_mode" validate:"omitempty,oneof=sync single"`
-	// ThemeLight is required when ThemeMode is "sync". In "single"
-	// mode an empty value means "preserve the previously persisted
-	// slot" rather than "clear the slot", so partial updates that send
-	// only one slot keep the other intact.
+	// Required when `theme_mode` is "sync". In "single" mode an empty value means
+	// "preserve the previously persisted slot" rather than "clear the slot", so
+	// partial updates that send only one slot keep the other intact.
 	ThemeLight string `json:"theme_light" validate:"required_if=ThemeMode sync,omitempty,oneof=light light-protan-deuter light-tritan dark dark-protan-deuter dark-tritan"`
-	// ThemeDark is required when ThemeMode is "sync". In "single" mode
-	// an empty value means "preserve the previously persisted slot"
-	// rather than "clear the slot", so partial updates that send only
-	// one slot keep the other intact.
+	// Required when `theme_mode` is "sync". In "single" mode an empty value means
+	// "preserve the previously persisted slot" rather than "clear the slot", so
+	// partial updates that send only one slot keep the other intact.
 	ThemeDark    string           `json:"theme_dark" validate:"required_if=ThemeMode sync,omitempty,oneof=light light-protan-deuter light-tritan dark dark-protan-deuter dark-tritan"`
 	TerminalFont TerminalFontName `json:"terminal_font" validate:"required"`
+	// TerminalFontSize is optional for backward compatibility. When zero,
+	// the server leaves the persisted terminal font size unchanged.
+	TerminalFontSize int32 `json:"terminal_font_size,omitempty" validate:"omitempty,min=8,max=32"`
 }
 
 type UserPreferenceSettings struct {
-	ThinkingDisplayMode    ThinkingDisplayMode   `json:"thinking_display_mode"`
-	ShellToolDisplayMode   AgentDisplayMode      `json:"shell_tool_display_mode"`
-	CodeDiffDisplayMode    AgentDisplayMode      `json:"code_diff_display_mode"`
-	CollapseAssistantSteps bool                  `json:"collapse_assistant_steps"`
-	AgentChatSendShortcut  AgentChatSendShortcut `json:"agent_chat_send_shortcut"`
+	ThinkingDisplayMode   ThinkingDisplayMode   `json:"thinking_display_mode"`
+	ShellToolDisplayMode  AgentDisplayMode      `json:"shell_tool_display_mode"`
+	CodeDiffDisplayMode   AgentDisplayMode      `json:"code_diff_display_mode"`
+	AgentChatSendShortcut AgentChatSendShortcut `json:"agent_chat_send_shortcut"`
+	// AgentChatOverviewOpen is whether the chat overview card shows when the
+	// chat has room for it. It is true until the user closes the card.
+	AgentChatOverviewOpen bool `json:"agent_chat_overview_open"`
+	// The chat overview section IDs in the user's display order. Empty, never
+	// null, when the user keeps the default order.
+	ChatOverviewSectionOrder []string `json:"chat_overview_section_order"`
+	// The IDs of the chat models the user marked as favorites, in the order
+	// they were saved. Empty, never null, when the user has no favorites.
+	FavoriteModelIDs []string `json:"favorite_model_ids"`
 }
 
 type UpdateUserPreferenceSettingsRequest struct {
-	ThinkingDisplayMode    ThinkingDisplayMode   `json:"thinking_display_mode,omitempty"`
-	ShellToolDisplayMode   AgentDisplayMode      `json:"shell_tool_display_mode,omitempty"`
-	CodeDiffDisplayMode    AgentDisplayMode      `json:"code_diff_display_mode,omitempty"`
-	CollapseAssistantSteps *bool                 `json:"collapse_assistant_steps,omitempty"`
-	AgentChatSendShortcut  AgentChatSendShortcut `json:"agent_chat_send_shortcut,omitempty"`
+	ThinkingDisplayMode   ThinkingDisplayMode   `json:"thinking_display_mode,omitempty"`
+	ShellToolDisplayMode  AgentDisplayMode      `json:"shell_tool_display_mode,omitempty"`
+	CodeDiffDisplayMode   AgentDisplayMode      `json:"code_diff_display_mode,omitempty"`
+	AgentChatSendShortcut AgentChatSendShortcut `json:"agent_chat_send_shortcut,omitempty"`
+	AgentChatOverviewOpen *bool                 `json:"agent_chat_overview_open,omitempty"`
+	// Replaces the stored chat overview section order when set. Omitting it
+	// leaves the order unchanged, and an empty list resets it to the default
+	// order.
+	ChatOverviewSectionOrder []string `json:"chat_overview_section_order,omitzero"`
+	// Replaces the stored favorite model IDs when set. Omitting it leaves
+	// the favorites unchanged, and an empty list clears them.
+	FavoriteModelIDs []string `json:"favorite_model_ids,omitzero"`
 }
+
+const (
+	// ChatOverviewSectionOrderMaxEntries is the most section IDs a
+	// ChatOverviewSectionOrder can hold.
+	ChatOverviewSectionOrderMaxEntries = 16
+	// ChatOverviewSectionIDMaxLength is the longest allowed section ID in a
+	// ChatOverviewSectionOrder.
+	ChatOverviewSectionIDMaxLength = 32
+	// FavoriteModelIDsMaxEntries is the most model IDs FavoriteModelIDs can
+	// hold.
+	FavoriteModelIDsMaxEntries = 100
+	// FavoriteModelIDMaxLength is the longest allowed model ID, in bytes, in
+	// FavoriteModelIDs.
+	FavoriteModelIDMaxLength = 64
+)
 
 type AgentChatSendShortcut string
 
@@ -344,27 +380,27 @@ type UpdateUserPasswordRequest struct {
 
 type UserQuietHoursScheduleResponse struct {
 	RawSchedule string `json:"raw_schedule"`
-	// UserSet is true if the user has set their own quiet hours schedule. If
-	// false, the user is using the default schedule.
+	// True if the user has set their own quiet hours schedule. If false, the user
+	// is using the default schedule.
 	UserSet bool `json:"user_set"`
-	// UserCanSet is true if the user is allowed to set their own quiet hours
-	// schedule. If false, the user cannot set a custom schedule and the default
-	// schedule will always be used.
+	// True if the user is allowed to set their own quiet hours schedule. If false,
+	// the user cannot set a custom schedule and the default schedule will always
+	// be used.
 	UserCanSet bool `json:"user_can_set"`
-	// Time is the time of day that the quiet hours window starts in the given
-	// Timezone each day.
+	// The time of day that the quiet hours window starts in the given `timezone`
+	// each day.
 	Time     string `json:"time"`     // HH:mm (24-hour)
 	Timezone string `json:"timezone"` // raw format from the cron expression, UTC if unspecified
-	// Next is the next time that the quiet hours window will start.
+	// The next time that the quiet hours window will start.
 	Next time.Time `json:"next" format:"date-time"`
 }
 
 type UpdateUserQuietHoursScheduleRequest struct {
-	// Schedule is a cron expression that defines when the user's quiet hours
-	// window is. Schedule must not be empty. For new users, the schedule is set
-	// to 2am in their browser or computer's timezone. The schedule denotes the
-	// beginning of a 4 hour window where the workspace is allowed to
-	// automatically stop or restart due to maintenance or template schedule.
+	// A cron expression that defines when the user's quiet hours window is. The
+	// schedule must not be empty. For new users, the schedule is set to 2am in
+	// their browser or computer's timezone. The schedule denotes the beginning of
+	// a 4 hour window where the workspace is allowed to automatically stop or
+	// restart due to maintenance or template schedule.
 	//
 	// The schedule must be daily with a single time, and should have a timezone
 	// specified via a CRON_TZ prefix (otherwise UTC will be used).
@@ -384,7 +420,7 @@ type UserRoles struct {
 }
 
 type ConvertLoginRequest struct {
-	// ToType is the login type to convert to.
+	// The login type to convert to.
 	ToType   LoginType `json:"to_type" validate:"required"`
 	Password string    `json:"password" validate:"required"`
 }
@@ -425,6 +461,9 @@ type AuthMethods struct {
 	Password          AuthMethod       `json:"password"`
 	Github            GithubAuthMethod `json:"github"`
 	OIDC              OIDCAuthMethod   `json:"oidc"`
+	// SetupTokenRequired is true when the first user can only be
+	// created with a setup token.
+	SetupTokenRequired bool `json:"setup_token_required,omitempty"`
 }
 
 type AuthMethod struct {
@@ -448,9 +487,9 @@ type OIDCAuthMethod struct {
 
 // OIDCClaimsResponse represents the merged OIDC claims for a user.
 type OIDCClaimsResponse struct {
-	// Claims are the merged claims from the OIDC provider. These
-	// are the union of the ID token claims and the userinfo claims,
-	// where userinfo claims take precedence on conflict.
+	// The merged claims from the OIDC provider. These are the union of the ID
+	// token claims and the userinfo claims, where userinfo claims take precedence
+	// on conflict.
 	Claims map[string]interface{} `json:"claims"`
 }
 

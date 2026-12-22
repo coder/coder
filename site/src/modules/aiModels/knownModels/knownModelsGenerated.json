@@ -2,6 +2,32 @@
 	"anthropic": [
 		{
 			"provider": "anthropic",
+			"modelIdentifier": "claude-fable-5-2",
+			"displayName": "Claude Fable 5.2",
+			"aliases": [],
+			"contextLimit": 1000000,
+			"maxOutputTokens": 128000,
+			"reasoningEffort": "high",
+			"inputCost": 8,
+			"outputCost": 40,
+			"cacheReadCost": 0.2,
+			"cacheWriteCost": 10
+		},
+		{
+			"provider": "anthropic",
+			"modelIdentifier": "claude-mythos-5-2",
+			"displayName": "Claude Mythos 5.2",
+			"aliases": [],
+			"contextLimit": 1000000,
+			"maxOutputTokens": 128000,
+			"reasoningEffort": "high",
+			"inputCost": 8,
+			"outputCost": 40,
+			"cacheReadCost": 0.2,
+			"cacheWriteCost": 10
+		},
+		{
+			"provider": "anthropic",
 			"modelIdentifier": "claude-fable-5-1",
 			"displayName": "Claude Fable 5.1",
 			"aliases": [],
@@ -51,6 +77,19 @@
 			"outputCost": 50,
 			"cacheReadCost": 1,
 			"cacheWriteCost": 12.5
+		},
+		{
+			"provider": "anthropic",
+			"modelIdentifier": "claude-opus-5-6",
+			"displayName": "Claude Opus 5.6",
+			"aliases": [],
+			"contextLimit": 1000000,
+			"maxOutputTokens": 128000,
+			"reasoningEffort": "high",
+			"inputCost": 4,
+			"outputCost": 20,
+			"cacheReadCost": 0.2,
+			"cacheWriteCost": 5
 		},
 		{
 			"provider": "anthropic",
@@ -119,6 +158,19 @@
 		},
 		{
 			"provider": "anthropic",
+			"modelIdentifier": "claude-sonnet-5-6",
+			"displayName": "Claude Sonnet 5.6",
+			"aliases": [],
+			"contextLimit": 1000000,
+			"maxOutputTokens": 128000,
+			"reasoningEffort": "high",
+			"inputCost": 2,
+			"outputCost": 10,
+			"cacheReadCost": 0.1,
+			"cacheWriteCost": 2.5
+		},
+		{
+			"provider": "anthropic",
 			"modelIdentifier": "claude-sonnet-5-5",
 			"displayName": "Claude Sonnet 5.5",
 			"aliases": [],
@@ -168,22 +220,21 @@
 			"outputCost": 5,
 			"cacheReadCost": 0.1,
 			"cacheWriteCost": 1.25
-		},
-		{
-			"provider": "anthropic",
-			"modelIdentifier": "claude-sonnet-4-5",
-			"displayName": "Claude Sonnet 4.5",
-			"aliases": ["claude-sonnet-4-5-20250929"],
-			"contextLimit": 200000,
-			"maxOutputTokens": 64000,
-			"thinkingBudgetTokens": 8192,
-			"inputCost": 3,
-			"outputCost": 15,
-			"cacheReadCost": 0.3,
-			"cacheWriteCost": 3.75
 		}
 	],
 	"azure": [
+		{
+			"provider": "azure",
+			"modelIdentifier": "claude-fable-5-2",
+			"displayName": "Claude Fable 5.2",
+			"aliases": [],
+			"contextLimit": 1000000,
+			"maxOutputTokens": 128000,
+			"inputCost": 8,
+			"outputCost": 40,
+			"cacheReadCost": 0.2,
+			"cacheWriteCost": 10
+		},
 		{
 			"provider": "azure",
 			"modelIdentifier": "claude-fable-5-1",
@@ -210,15 +261,15 @@
 		},
 		{
 			"provider": "azure",
-			"modelIdentifier": "claude-mythos-5",
-			"displayName": "Claude Mythos 5",
+			"modelIdentifier": "claude-opus-5-6",
+			"displayName": "Claude Opus 5.6",
 			"aliases": [],
 			"contextLimit": 1000000,
 			"maxOutputTokens": 128000,
-			"inputCost": 10,
-			"outputCost": 50,
-			"cacheReadCost": 1,
-			"cacheWriteCost": 12.5
+			"inputCost": 4,
+			"outputCost": 20,
+			"cacheReadCost": 0.2,
+			"cacheWriteCost": 5
 		},
 		{
 			"provider": "azure",
@@ -243,6 +294,18 @@
 			"outputCost": 25,
 			"cacheReadCost": 0.5,
 			"cacheWriteCost": 6.25
+		},
+		{
+			"provider": "azure",
+			"modelIdentifier": "claude-sonnet-5-6",
+			"displayName": "Claude Sonnet 5.6",
+			"aliases": [],
+			"contextLimit": 1000000,
+			"maxOutputTokens": 128000,
+			"inputCost": 2,
+			"outputCost": 10,
+			"cacheReadCost": 0.1,
+			"cacheWriteCost": 2.5
 		},
 		{
 			"provider": "azure",
@@ -298,7 +361,7 @@
 			"displayName": "Claude Sonnet 4.6",
 			"aliases": [],
 			"contextLimit": 1000000,
-			"maxOutputTokens": 64000,
+			"maxOutputTokens": 128000,
 			"inputCost": 3,
 			"outputCost": 15,
 			"cacheReadCost": 0.3,
@@ -318,6 +381,18 @@
 		},
 		{
 			"provider": "azure",
+			"modelIdentifier": "gpt-6.2-astra",
+			"displayName": "GPT-6.2 Astra",
+			"aliases": [],
+			"contextLimit": 1050000,
+			"maxOutputTokens": 128000,
+			"inputCost": 8,
+			"outputCost": 40,
+			"cacheReadCost": 0.4,
+			"cacheWriteCost": 10
+		},
+		{
+			"provider": "azure",
 			"modelIdentifier": "gpt-6-astra",
 			"displayName": "GPT-6 Astra",
 			"aliases": [],
@@ -327,6 +402,18 @@
 			"outputCost": 50,
 			"cacheReadCost": 1,
 			"cacheWriteCost": 12.5
+		},
+		{
+			"provider": "azure",
+			"modelIdentifier": "gpt-6.2-sol",
+			"displayName": "GPT-6.2 Sol",
+			"aliases": [],
+			"contextLimit": 1050000,
+			"maxOutputTokens": 128000,
+			"inputCost": 2,
+			"outputCost": 10,
+			"cacheReadCost": 0.1,
+			"cacheWriteCost": 2.5
 		},
 		{
 			"provider": "azure",
@@ -452,7 +539,8 @@
 			"contextLimit": 1000000,
 			"maxOutputTokens": 384000,
 			"inputCost": 0.19,
-			"outputCost": 0.51
+			"outputCost": 0.51,
+			"cacheReadCost": 0.028
 		}
 	],
 	"bedrock": [
@@ -463,10 +551,22 @@
 			"aliases": ["global.anthropic.claude-haiku-4-5-20251001-v1:0"],
 			"contextLimit": 200000,
 			"maxOutputTokens": 64000,
-			"inputCost": 1,
-			"outputCost": 5,
+			"inputCost": 1.1,
+			"outputCost": 5.5,
+			"cacheReadCost": 0.11,
+			"cacheWriteCost": 1.375
+		},
+		{
+			"provider": "bedrock",
+			"modelIdentifier": "global.anthropic.claude-sonnet-5-6",
+			"displayName": "Claude Sonnet 5.6 (Global)",
+			"aliases": [],
+			"contextLimit": 1000000,
+			"maxOutputTokens": 128000,
+			"inputCost": 2,
+			"outputCost": 10,
 			"cacheReadCost": 0.1,
-			"cacheWriteCost": 1.25
+			"cacheWriteCost": 2.5
 		},
 		{
 			"provider": "bedrock",
@@ -487,16 +587,16 @@
 			"aliases": ["global.anthropic.claude-sonnet-5"],
 			"contextLimit": 1000000,
 			"maxOutputTokens": 128000,
-			"inputCost": 2,
-			"outputCost": 10,
-			"cacheReadCost": 0.2,
-			"cacheWriteCost": 2.5
+			"inputCost": 2.2,
+			"outputCost": 11,
+			"cacheReadCost": 0.22,
+			"cacheWriteCost": 2.75
 		},
 		{
 			"provider": "bedrock",
-			"modelIdentifier": "anthropic.claude-opus-5-5",
-			"displayName": "Claude Opus 5.5",
-			"aliases": ["global.anthropic.claude-opus-5-5"],
+			"modelIdentifier": "global.anthropic.claude-opus-5-6",
+			"displayName": "Claude Opus 5.6 (Global)",
+			"aliases": [],
 			"contextLimit": 1000000,
 			"maxOutputTokens": 128000,
 			"inputCost": 4,
@@ -506,15 +606,39 @@
 		},
 		{
 			"provider": "bedrock",
+			"modelIdentifier": "anthropic.claude-opus-5-5",
+			"displayName": "Claude Opus 5.5",
+			"aliases": ["global.anthropic.claude-opus-5-5"],
+			"contextLimit": 1000000,
+			"maxOutputTokens": 128000,
+			"inputCost": 4.4,
+			"outputCost": 22,
+			"cacheReadCost": 0.22,
+			"cacheWriteCost": 5.5
+		},
+		{
+			"provider": "bedrock",
 			"modelIdentifier": "anthropic.claude-opus-5",
 			"displayName": "Claude Opus 5",
 			"aliases": ["global.anthropic.claude-opus-5"],
 			"contextLimit": 1000000,
 			"maxOutputTokens": 128000,
-			"inputCost": 5,
-			"outputCost": 25,
-			"cacheReadCost": 0.5,
-			"cacheWriteCost": 6.25
+			"inputCost": 5.5,
+			"outputCost": 27.5,
+			"cacheReadCost": 0.55,
+			"cacheWriteCost": 6.875
+		},
+		{
+			"provider": "bedrock",
+			"modelIdentifier": "anthropic.claude-fable-5-2",
+			"displayName": "Claude Fable 5.2",
+			"aliases": ["global.anthropic.claude-fable-5-2"],
+			"contextLimit": 1000000,
+			"maxOutputTokens": 128000,
+			"inputCost": 8.8,
+			"outputCost": 44,
+			"cacheReadCost": 0.22,
+			"cacheWriteCost": 11
 		},
 		{
 			"provider": "bedrock",
@@ -523,10 +647,10 @@
 			"aliases": ["global.anthropic.claude-fable-5-1"],
 			"contextLimit": 1000000,
 			"maxOutputTokens": 128000,
-			"inputCost": 10,
-			"outputCost": 50,
-			"cacheReadCost": 0.25,
-			"cacheWriteCost": 12.5
+			"inputCost": 11,
+			"outputCost": 55,
+			"cacheReadCost": 0.275,
+			"cacheWriteCost": 13.75
 		},
 		{
 			"provider": "bedrock",
@@ -535,10 +659,10 @@
 			"aliases": ["global.anthropic.claude-fable-5"],
 			"contextLimit": 1000000,
 			"maxOutputTokens": 128000,
-			"inputCost": 10,
-			"outputCost": 50,
-			"cacheReadCost": 1,
-			"cacheWriteCost": 12.5
+			"inputCost": 11,
+			"outputCost": 55,
+			"cacheReadCost": 1.1,
+			"cacheWriteCost": 13.75
 		},
 		{
 			"provider": "bedrock",
@@ -559,10 +683,10 @@
 			"aliases": ["global.anthropic.claude-opus-4-8"],
 			"contextLimit": 1000000,
 			"maxOutputTokens": 128000,
-			"inputCost": 5,
-			"outputCost": 25,
-			"cacheReadCost": 0.5,
-			"cacheWriteCost": 6.25
+			"inputCost": 5.5,
+			"outputCost": 27.5,
+			"cacheReadCost": 0.55,
+			"cacheWriteCost": 6.875
 		},
 		{
 			"provider": "bedrock",
@@ -571,10 +695,10 @@
 			"aliases": ["global.anthropic.claude-opus-4-7"],
 			"contextLimit": 1000000,
 			"maxOutputTokens": 128000,
-			"inputCost": 5,
-			"outputCost": 25,
-			"cacheReadCost": 0.5,
-			"cacheWriteCost": 6.25
+			"inputCost": 5.5,
+			"outputCost": 27.5,
+			"cacheReadCost": 0.55,
+			"cacheWriteCost": 6.875
 		}
 	],
 	"google": [
@@ -624,14 +748,47 @@
 		},
 		{
 			"provider": "google",
+			"modelIdentifier": "gemini-4-neon",
+			"displayName": "Gemini 4 Neon",
+			"aliases": [],
+			"contextLimit": 1048576,
+			"maxOutputTokens": 65536,
+			"inputCost": 3,
+			"outputCost": 15,
+			"cacheReadCost": 0.15
+		},
+		{
+			"provider": "google",
+			"modelIdentifier": "gemini-4-hydrogen",
+			"displayName": "Gemini 4 Hydrogen",
+			"aliases": [],
+			"contextLimit": 1048576,
+			"maxOutputTokens": 65536,
+			"inputCost": 1.5,
+			"outputCost": 7.5,
+			"cacheReadCost": 0.075
+		},
+		{
+			"provider": "google",
+			"modelIdentifier": "gemini-4-carbon",
+			"displayName": "Gemini 4 Carbon",
+			"aliases": [],
+			"contextLimit": 1048576,
+			"maxOutputTokens": 65536,
+			"inputCost": 4,
+			"outputCost": 20,
+			"cacheReadCost": 0.2
+		},
+		{
+			"provider": "google",
 			"modelIdentifier": "gemini-4-argon",
 			"displayName": "Gemini 4 Argon",
 			"aliases": [],
 			"contextLimit": 1048576,
 			"maxOutputTokens": 65536,
-			"inputCost": 2,
-			"outputCost": 10,
-			"cacheReadCost": 0.1
+			"inputCost": 4,
+			"outputCost": 20,
+			"cacheReadCost": 0.2
 		},
 		{
 			"provider": "google",
@@ -670,6 +827,32 @@
 	"openai": [
 		{
 			"provider": "openai",
+			"modelIdentifier": "gpt-6.3-astra",
+			"displayName": "GPT-6.3 Astra",
+			"aliases": [],
+			"contextLimit": 1050000,
+			"maxOutputTokens": 128000,
+			"reasoningEffort": "medium",
+			"inputCost": 8,
+			"outputCost": 40,
+			"cacheReadCost": 0.4,
+			"cacheWriteCost": 10
+		},
+		{
+			"provider": "openai",
+			"modelIdentifier": "gpt-6.2-astra",
+			"displayName": "GPT-6.2 Astra",
+			"aliases": [],
+			"contextLimit": 1050000,
+			"maxOutputTokens": 128000,
+			"reasoningEffort": "medium",
+			"inputCost": 8,
+			"outputCost": 40,
+			"cacheReadCost": 0.4,
+			"cacheWriteCost": 10
+		},
+		{
+			"provider": "openai",
 			"modelIdentifier": "gpt-6-astra",
 			"displayName": "GPT-6 Astra",
 			"aliases": [],
@@ -680,6 +863,19 @@
 			"outputCost": 50,
 			"cacheReadCost": 1,
 			"cacheWriteCost": 12.5
+		},
+		{
+			"provider": "openai",
+			"modelIdentifier": "gpt-6.2-sol",
+			"displayName": "GPT-6.2 Sol",
+			"aliases": [],
+			"contextLimit": 1050000,
+			"maxOutputTokens": 128000,
+			"reasoningEffort": "medium",
+			"inputCost": 2,
+			"outputCost": 10,
+			"cacheReadCost": 0.1,
+			"cacheWriteCost": 2.5
 		},
 		{
 			"provider": "openai",
@@ -728,10 +924,10 @@
 			"contextLimit": 1050000,
 			"maxOutputTokens": 128000,
 			"reasoningEffort": "medium",
-			"inputCost": 4,
-			"outputCost": 20,
-			"cacheReadCost": 0.4,
-			"cacheWriteCost": 5
+			"inputCost": 5,
+			"outputCost": 30,
+			"cacheReadCost": 0.5,
+			"cacheWriteCost": 6.25
 		},
 		{
 			"provider": "openai",
@@ -832,6 +1028,30 @@
 	"openrouter": [
 		{
 			"provider": "openrouter",
+			"modelIdentifier": "openai/gpt-6.3-astra",
+			"displayName": "GPT-6.3 Astra",
+			"aliases": [],
+			"contextLimit": 1050000,
+			"maxOutputTokens": 128000,
+			"inputCost": 8,
+			"outputCost": 40,
+			"cacheReadCost": 0.4,
+			"cacheWriteCost": 10
+		},
+		{
+			"provider": "openrouter",
+			"modelIdentifier": "openai/gpt-6.2-astra",
+			"displayName": "GPT-6.2 Astra",
+			"aliases": [],
+			"contextLimit": 1050000,
+			"maxOutputTokens": 128000,
+			"inputCost": 8,
+			"outputCost": 40,
+			"cacheReadCost": 0.4,
+			"cacheWriteCost": 10
+		},
+		{
+			"provider": "openrouter",
 			"modelIdentifier": "openai/gpt-6-astra",
 			"displayName": "GPT-6 Astra",
 			"aliases": [],
@@ -841,6 +1061,18 @@
 			"outputCost": 50,
 			"cacheReadCost": 1,
 			"cacheWriteCost": 12.5
+		},
+		{
+			"provider": "openrouter",
+			"modelIdentifier": "openai/gpt-6.2-sol",
+			"displayName": "GPT-6.2 Sol",
+			"aliases": [],
+			"contextLimit": 1050000,
+			"maxOutputTokens": 128000,
+			"inputCost": 2,
+			"outputCost": 10,
+			"cacheReadCost": 0.1,
+			"cacheWriteCost": 2.5
 		},
 		{
 			"provider": "openrouter",
@@ -885,10 +1117,10 @@
 			"aliases": [],
 			"contextLimit": 1050000,
 			"maxOutputTokens": 128000,
-			"inputCost": 4,
-			"outputCost": 20,
-			"cacheReadCost": 0.4,
-			"cacheWriteCost": 5
+			"inputCost": 5,
+			"outputCost": 30,
+			"cacheReadCost": 0.5,
+			"cacheWriteCost": 6.25
 		},
 		{
 			"provider": "openrouter",
@@ -942,10 +1174,9 @@
 			"displayName": "GPT OSS 120B",
 			"aliases": [],
 			"contextLimit": 131072,
-			"maxOutputTokens": 65536,
-			"inputCost": 0.15,
-			"outputCost": 0.6,
-			"cacheReadCost": 0.075
+			"maxOutputTokens": 131072,
+			"inputCost": 0.09,
+			"outputCost": 0.36
 		},
 		{
 			"provider": "openrouter",
@@ -953,9 +1184,9 @@
 			"displayName": "Kimi K3",
 			"aliases": [],
 			"contextLimit": 1048576,
-			"maxOutputTokens": 943718,
+			"maxOutputTokens": 1048576,
 			"inputCost": 0.192,
-			"outputCost": 16,
+			"outputCost": 15.9,
 			"cacheReadCost": 0.182
 		},
 		{
@@ -964,10 +1195,21 @@
 			"displayName": "Kimi K2.7 Code",
 			"aliases": [],
 			"contextLimit": 262144,
-			"maxOutputTokens": 235929,
-			"inputCost": 0.6,
+			"maxOutputTokens": 262144,
+			"inputCost": 0.63,
 			"outputCost": 3.5,
-			"cacheReadCost": 0.16
+			"cacheReadCost": 0.15
+		},
+		{
+			"provider": "openrouter",
+			"modelIdentifier": "z-ai/glm-5.4",
+			"displayName": "GLM-5.4",
+			"aliases": [],
+			"contextLimit": 1048576,
+			"maxOutputTokens": 131072,
+			"inputCost": 1.4,
+			"outputCost": 4.4,
+			"cacheReadCost": 0.26
 		},
 		{
 			"provider": "openrouter",
@@ -975,8 +1217,8 @@
 			"displayName": "GLM-5.3",
 			"aliases": [],
 			"contextLimit": 1048576,
-			"maxOutputTokens": 943718,
-			"inputCost": 0.0699,
+			"maxOutputTokens": 131072,
+			"inputCost": 0.0697,
 			"outputCost": 1.4,
 			"cacheReadCost": 0.0689
 		},
@@ -987,9 +1229,9 @@
 			"aliases": [],
 			"contextLimit": 1048576,
 			"maxOutputTokens": 131072,
-			"inputCost": 0.0399,
-			"outputCost": 0.0784,
-			"cacheReadCost": 0.03
+			"inputCost": 0.074,
+			"outputCost": 0.24,
+			"cacheReadCost": 0.02
 		},
 		{
 			"provider": "openrouter",
@@ -997,10 +1239,22 @@
 			"displayName": "GLM-5.2",
 			"aliases": [],
 			"contextLimit": 1048576,
-			"maxOutputTokens": 943718,
-			"inputCost": 0.007,
-			"outputCost": 6.8,
-			"cacheReadCost": 0.006
+			"maxOutputTokens": 131072,
+			"inputCost": 0.62,
+			"outputCost": 2.42,
+			"cacheReadCost": 0.14
+		},
+		{
+			"provider": "openrouter",
+			"modelIdentifier": "anthropic/claude-fable-5.2",
+			"displayName": "Claude Fable 5.2",
+			"aliases": [],
+			"contextLimit": 1000000,
+			"maxOutputTokens": 128000,
+			"inputCost": 8,
+			"outputCost": 40,
+			"cacheReadCost": 0.2,
+			"cacheWriteCost": 10
 		},
 		{
 			"provider": "openrouter",
@@ -1028,6 +1282,18 @@
 		},
 		{
 			"provider": "openrouter",
+			"modelIdentifier": "anthropic/claude-opus-5.6",
+			"displayName": "Claude Opus 5.6",
+			"aliases": [],
+			"contextLimit": 1000000,
+			"maxOutputTokens": 128000,
+			"inputCost": 4,
+			"outputCost": 20,
+			"cacheReadCost": 0.2,
+			"cacheWriteCost": 5
+		},
+		{
+			"provider": "openrouter",
 			"modelIdentifier": "anthropic/claude-opus-5.5",
 			"displayName": "Claude Opus 5.5",
 			"aliases": [],
@@ -1049,6 +1315,18 @@
 			"outputCost": 25,
 			"cacheReadCost": 0.5,
 			"cacheWriteCost": 6.25
+		},
+		{
+			"provider": "openrouter",
+			"modelIdentifier": "anthropic/claude-sonnet-5.6",
+			"displayName": "Claude Sonnet 5.6",
+			"aliases": [],
+			"contextLimit": 1000000,
+			"maxOutputTokens": 128000,
+			"inputCost": 2,
+			"outputCost": 10,
+			"cacheReadCost": 0.1,
+			"cacheWriteCost": 2.5
 		},
 		{
 			"provider": "openrouter",
@@ -1124,15 +1402,51 @@
 		},
 		{
 			"provider": "openrouter",
+			"modelIdentifier": "google/gemini-4-neon",
+			"displayName": "Gemini 4 Neon",
+			"aliases": [],
+			"contextLimit": 1048576,
+			"maxOutputTokens": 65536,
+			"inputCost": 3,
+			"outputCost": 15,
+			"cacheReadCost": 0.15,
+			"cacheWriteCost": 0.083333
+		},
+		{
+			"provider": "openrouter",
+			"modelIdentifier": "google/gemini-4-hydrogen",
+			"displayName": "Gemini 4 Hydrogen",
+			"aliases": [],
+			"contextLimit": 1048576,
+			"maxOutputTokens": 65536,
+			"inputCost": 1.5,
+			"outputCost": 7.5,
+			"cacheReadCost": 0.075,
+			"cacheWriteCost": 0.083333
+		},
+		{
+			"provider": "openrouter",
+			"modelIdentifier": "google/gemini-4-carbon",
+			"displayName": "Gemini 4 Carbon",
+			"aliases": [],
+			"contextLimit": 1048576,
+			"maxOutputTokens": 65536,
+			"inputCost": 4,
+			"outputCost": 20,
+			"cacheReadCost": 0.2,
+			"cacheWriteCost": 0.375
+		},
+		{
+			"provider": "openrouter",
 			"modelIdentifier": "google/gemini-4-argon",
 			"displayName": "Gemini 4 Argon",
 			"aliases": [],
 			"contextLimit": 1048576,
-			"maxOutputTokens": 943718,
-			"inputCost": 2,
-			"outputCost": 10,
-			"cacheReadCost": 0.1,
-			"cacheWriteCost": 0.1875
+			"maxOutputTokens": 65536,
+			"inputCost": 4,
+			"outputCost": 20,
+			"cacheReadCost": 0.2,
+			"cacheWriteCost": 0.375
 		},
 		{
 			"provider": "openrouter",
@@ -1176,10 +1490,10 @@
 			"displayName": "DeepSeek V4.1 Flash",
 			"aliases": [],
 			"contextLimit": 1048576,
-			"maxOutputTokens": 943718,
-			"inputCost": 0.022,
-			"outputCost": 0.4,
-			"cacheReadCost": 0.004
+			"maxOutputTokens": 384000,
+			"inputCost": 0.05,
+			"outputCost": 0.48,
+			"cacheReadCost": 0.018
 		},
 		{
 			"provider": "openrouter",
@@ -1198,10 +1512,22 @@
 			"displayName": "DeepSeek V4 Pro",
 			"aliases": [],
 			"contextLimit": 1048576,
-			"maxOutputTokens": 384000,
-			"inputCost": 0.95526,
-			"outputCost": 1.91052,
-			"cacheReadCost": 0.079605
+			"maxOutputTokens": 393216,
+			"inputCost": 0.888188,
+			"outputCost": 1.5082,
+			"cacheReadCost": 0.2
+		},
+		{
+			"provider": "openrouter",
+			"modelIdentifier": "qwen/qwen4-max",
+			"displayName": "Qwen4 Max",
+			"aliases": [],
+			"contextLimit": 1000000,
+			"maxOutputTokens": 131072,
+			"inputCost": 1.425,
+			"outputCost": 4.275,
+			"cacheReadCost": 0.07125,
+			"cacheWriteCost": 1.78125
 		},
 		{
 			"provider": "openrouter",
@@ -1212,7 +1538,8 @@
 			"maxOutputTokens": 131072,
 			"inputCost": 2,
 			"outputCost": 6,
-			"cacheReadCost": 0.25
+			"cacheReadCost": 0.25,
+			"cacheWriteCost": 2.5
 		},
 		{
 			"provider": "openrouter",
@@ -1223,7 +1550,8 @@
 			"maxOutputTokens": 131072,
 			"inputCost": 0.15,
 			"outputCost": 0.47,
-			"cacheReadCost": 0.016
+			"cacheReadCost": 0.016,
+			"cacheWriteCost": 0.2
 		},
 		{
 			"provider": "openrouter",
@@ -1231,7 +1559,7 @@
 			"displayName": "Qwen3 Coder Next",
 			"aliases": [],
 			"contextLimit": 262144,
-			"maxOutputTokens": 235929,
+			"maxOutputTokens": 65536,
 			"inputCost": 0.12,
 			"outputCost": 0.8,
 			"cacheReadCost": 0.07
@@ -1242,7 +1570,7 @@
 			"displayName": "Grok 4.7",
 			"aliases": [],
 			"contextLimit": 500000,
-			"maxOutputTokens": 450000,
+			"maxOutputTokens": 500000,
 			"inputCost": 2,
 			"outputCost": 6,
 			"cacheReadCost": 0.5
@@ -1253,10 +1581,21 @@
 			"displayName": "Grok 4.6",
 			"aliases": [],
 			"contextLimit": 500000,
-			"maxOutputTokens": 450000,
+			"maxOutputTokens": 500000,
 			"inputCost": 2,
 			"outputCost": 6,
 			"cacheReadCost": 0.5
+		},
+		{
+			"provider": "openrouter",
+			"modelIdentifier": "minimax/minimax-m4",
+			"displayName": "MiniMax-M4",
+			"aliases": [],
+			"contextLimit": 1000000,
+			"maxOutputTokens": 524288,
+			"inputCost": 0.8,
+			"outputCost": 3.1,
+			"cacheReadCost": 0.05
 		},
 		{
 			"provider": "openrouter",
@@ -1273,6 +1612,30 @@
 	"vercel": [
 		{
 			"provider": "vercel",
+			"modelIdentifier": "openai/gpt-6.3-astra",
+			"displayName": "GPT-6.3 Astra",
+			"aliases": [],
+			"contextLimit": 1050000,
+			"maxOutputTokens": 128000,
+			"inputCost": 8,
+			"outputCost": 40,
+			"cacheReadCost": 0.4,
+			"cacheWriteCost": 10
+		},
+		{
+			"provider": "vercel",
+			"modelIdentifier": "openai/gpt-6.2-astra",
+			"displayName": "GPT-6.2 Astra",
+			"aliases": [],
+			"contextLimit": 1050000,
+			"maxOutputTokens": 128000,
+			"inputCost": 8,
+			"outputCost": 40,
+			"cacheReadCost": 0.4,
+			"cacheWriteCost": 10
+		},
+		{
+			"provider": "vercel",
 			"modelIdentifier": "openai/gpt-6-astra",
 			"displayName": "GPT-6 Astra",
 			"aliases": [],
@@ -1282,6 +1645,18 @@
 			"outputCost": 50,
 			"cacheReadCost": 1,
 			"cacheWriteCost": 12.5
+		},
+		{
+			"provider": "vercel",
+			"modelIdentifier": "openai/gpt-6.2-sol",
+			"displayName": "GPT-6.2 Sol",
+			"aliases": [],
+			"contextLimit": 1050000,
+			"maxOutputTokens": 128000,
+			"inputCost": 2,
+			"outputCost": 10,
+			"cacheReadCost": 0.1,
+			"cacheWriteCost": 2.5
 		},
 		{
 			"provider": "vercel",
@@ -1326,10 +1701,10 @@
 			"aliases": [],
 			"contextLimit": 1050000,
 			"maxOutputTokens": 128000,
-			"inputCost": 4,
-			"outputCost": 20,
-			"cacheReadCost": 0.4,
-			"cacheWriteCost": 5
+			"inputCost": 5,
+			"outputCost": 30,
+			"cacheReadCost": 0.5,
+			"cacheWriteCost": 6.25
 		},
 		{
 			"provider": "vercel",
@@ -1412,11 +1787,22 @@
 		},
 		{
 			"provider": "vercel",
+			"modelIdentifier": "zai/glm-5.4",
+			"displayName": "GLM 5.4",
+			"aliases": [],
+			"contextLimit": 1048576,
+			"maxOutputTokens": 262144,
+			"inputCost": 1.4,
+			"outputCost": 4.4,
+			"cacheReadCost": 0.18
+		},
+		{
+			"provider": "vercel",
 			"modelIdentifier": "zai/glm-5.3",
 			"displayName": "GLM 5.3",
 			"aliases": [],
 			"contextLimit": 1000000,
-			"maxOutputTokens": 1000000,
+			"maxOutputTokens": 131072,
 			"inputCost": 1.4,
 			"outputCost": 4.4,
 			"cacheReadCost": 0.14
@@ -1445,6 +1831,18 @@
 		},
 		{
 			"provider": "vercel",
+			"modelIdentifier": "anthropic/claude-fable-5.2",
+			"displayName": "Claude Fable 5.2",
+			"aliases": [],
+			"contextLimit": 1000000,
+			"maxOutputTokens": 128000,
+			"inputCost": 8,
+			"outputCost": 40,
+			"cacheReadCost": 0.2,
+			"cacheWriteCost": 10
+		},
+		{
+			"provider": "vercel",
 			"modelIdentifier": "anthropic/claude-fable-5.1",
 			"displayName": "Claude Fable 5.1",
 			"aliases": [],
@@ -1469,6 +1867,18 @@
 		},
 		{
 			"provider": "vercel",
+			"modelIdentifier": "anthropic/claude-opus-5.6",
+			"displayName": "Claude Opus 5.6",
+			"aliases": [],
+			"contextLimit": 1000000,
+			"maxOutputTokens": 128000,
+			"inputCost": 4,
+			"outputCost": 20,
+			"cacheReadCost": 0.2,
+			"cacheWriteCost": 5
+		},
+		{
+			"provider": "vercel",
 			"modelIdentifier": "anthropic/claude-opus-5.5",
 			"displayName": "Claude Opus 5.5",
 			"aliases": [],
@@ -1490,6 +1900,18 @@
 			"outputCost": 25,
 			"cacheReadCost": 0.5,
 			"cacheWriteCost": 6.25
+		},
+		{
+			"provider": "vercel",
+			"modelIdentifier": "anthropic/claude-sonnet-5.6",
+			"displayName": "Claude Sonnet 5.6",
+			"aliases": [],
+			"contextLimit": 1000000,
+			"maxOutputTokens": 128000,
+			"inputCost": 2,
+			"outputCost": 10,
+			"cacheReadCost": 0.1,
+			"cacheWriteCost": 2.5
 		},
 		{
 			"provider": "vercel",
@@ -1565,14 +1987,47 @@
 		},
 		{
 			"provider": "vercel",
+			"modelIdentifier": "google/gemini-4-neon",
+			"displayName": "Gemini 4 Neon",
+			"aliases": [],
+			"contextLimit": 1000000,
+			"maxOutputTokens": 65536,
+			"inputCost": 3,
+			"outputCost": 15,
+			"cacheReadCost": 0.15
+		},
+		{
+			"provider": "vercel",
+			"modelIdentifier": "google/gemini-4-hydrogen",
+			"displayName": "Gemini 4 Hydrogen",
+			"aliases": [],
+			"contextLimit": 1000000,
+			"maxOutputTokens": 65536,
+			"inputCost": 1.5,
+			"outputCost": 7.5,
+			"cacheReadCost": 0.075
+		},
+		{
+			"provider": "vercel",
+			"modelIdentifier": "google/gemini-4-carbon",
+			"displayName": "Gemini 4 Carbon",
+			"aliases": [],
+			"contextLimit": 1000000,
+			"maxOutputTokens": 65536,
+			"inputCost": 4,
+			"outputCost": 20,
+			"cacheReadCost": 0.2
+		},
+		{
+			"provider": "vercel",
 			"modelIdentifier": "google/gemini-4-argon",
 			"displayName": "Gemini 4 Argon",
 			"aliases": [],
 			"contextLimit": 1000000,
-			"maxOutputTokens": 1000000,
-			"inputCost": 2,
-			"outputCost": 10,
-			"cacheReadCost": 0.1
+			"maxOutputTokens": 65536,
+			"inputCost": 4,
+			"outputCost": 20,
+			"cacheReadCost": 0.2
 		},
 		{
 			"provider": "vercel",
@@ -1635,10 +2090,22 @@
 			"displayName": "DeepSeek V4 Pro",
 			"aliases": [],
 			"contextLimit": 1048600,
-			"maxOutputTokens": 1048600,
+			"maxOutputTokens": 384000,
 			"inputCost": 1.32,
 			"outputCost": 3.96,
 			"cacheReadCost": 0.132
+		},
+		{
+			"provider": "vercel",
+			"modelIdentifier": "alibaba/qwen4-max",
+			"displayName": "Qwen 4 Max",
+			"aliases": [],
+			"contextLimit": 1000000,
+			"maxOutputTokens": 384000,
+			"inputCost": 1.5,
+			"outputCost": 4.5,
+			"cacheReadCost": 0.075,
+			"cacheWriteCost": 1.875
 		},
 		{
 			"provider": "vercel",
@@ -1688,11 +2155,22 @@
 		},
 		{
 			"provider": "vercel",
+			"modelIdentifier": "minimax/minimax-m4",
+			"displayName": "MiniMax M4",
+			"aliases": [],
+			"contextLimit": 1000000,
+			"maxOutputTokens": 262144,
+			"inputCost": 0.8,
+			"outputCost": 3.1,
+			"cacheReadCost": 0.05
+		},
+		{
+			"provider": "vercel",
 			"modelIdentifier": "minimax/minimax-m3",
 			"displayName": "MiniMax M3",
 			"aliases": [],
-			"contextLimit": 512000,
-			"maxOutputTokens": 512000,
+			"contextLimit": 1000000,
+			"maxOutputTokens": 524288,
 			"inputCost": 0.3,
 			"outputCost": 1.2,
 			"cacheReadCost": 0.06

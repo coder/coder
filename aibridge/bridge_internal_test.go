@@ -45,10 +45,10 @@ func TestRequestBridgeShutdownDoesNotWaitForCanceledHandler(t *testing.T) {
 				<-release // Deliberately ignore request cancellation.
 			})
 			bridge := &RequestBridge{
+				handler:  mux,
 				inflight: NewInflightGate(slogtest.Make(t, nil)),
 				logger:   slogtest.Make(t, nil),
 			}
-			bridge.handler = bridge.inflight.Middleware(mux)
 			// MCP cleanup must be attempted while the handler is still blocked.
 			if withMCP {
 				proxy := mcpmock.NewMockServerProxier(gomock.NewController(t))

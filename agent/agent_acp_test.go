@@ -22,19 +22,12 @@ import (
 	"github.com/coder/coder/v2/agent"
 	"github.com/coder/coder/v2/agent/agenttest"
 	agentproto "github.com/coder/coder/v2/agent/proto"
-	"github.com/coder/coder/v2/agent/usershell"
+	"github.com/coder/coder/v2/agent/usershell/usershelltest"
 	"github.com/coder/coder/v2/codersdk"
 	"github.com/coder/coder/v2/codersdk/agentsdk"
 	"github.com/coder/coder/v2/codersdk/workspacesdk"
 	"github.com/coder/coder/v2/testutil"
 )
-
-type acpEnvInfo struct {
-	usershell.SystemEnvInfo
-	home string
-}
-
-func (e acpEnvInfo) HomeDir() (string, error) { return e.home, nil }
 
 func TestAgent_ACPInterface(t *testing.T) {
 	t.Parallel()
@@ -60,7 +53,7 @@ func TestAgent_ACPInterface(t *testing.T) {
 	}
 	//nolint:dogsled // The integration fixture also returns unrelated transports.
 	conn, client, _, _, _ := setupAgent(t, manifest, 0, func(_ *agenttest.Client, opts *agent.Options) {
-		opts.EnvInfo = acpEnvInfo{home: home}
+		opts.EnvInfo = usershelltest.HomeEnvInfo(home)
 		opts.Filesystem = afero.NewOsFs()
 	})
 	ctx := testutil.Context(t, testutil.WaitLong)
@@ -145,7 +138,7 @@ func TestAgent_ACPReadiness(t *testing.T) {
 					ID: uuid.New(), LogSourceID: uuid.New(), RunOnStart: true, Script: script,
 				}},
 			}, 0, func(_ *agenttest.Client, opts *agent.Options) {
-				opts.EnvInfo = acpEnvInfo{home: home}
+				opts.EnvInfo = usershelltest.HomeEnvInfo(home)
 				opts.Filesystem = afero.NewOsFs()
 			})
 			ready, err := listener.Accept()

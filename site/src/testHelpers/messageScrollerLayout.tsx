@@ -1,4 +1,4 @@
-import { act, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, vi } from "vitest";
 import { MockResizeObserver } from "#/testHelpers/resizeObserver";
 import {
@@ -6,33 +6,50 @@ import {
 	useMessageScrollerVisibility,
 } from "#/vendor/message-scroller";
 
-// jsdom has no layout. Rows stack by their data-height in a fixed viewport
-// that clamps scrollTop the way a browser does, with a classic scrollbar past
-// its clientWidth.
-const VIEWPORT_HEIGHT = 400;
+/** Height in pixels of the simulated transcript viewport. */
+export const VIEWPORT_HEIGHT = 400;
 export const VIEWPORT_WIDTH = 800;
 export const SCROLLBAR_WIDTH = 10;
 
 export const isViewport = (element: Element | null) =>
 	element?.getAttribute("role") === "region";
 
-const sizeOf = (element: Element, dimension: "height" | "width") =>
-	element instanceof HTMLElement && !element.hidden
-		? Number.parseFloat(
-				element.dataset[dimension] ?? element.style[dimension],
-			) || 0
+let rowHeightOf: ((messageId: string) => number) | undefined;
+
+const sizeOf = (element: Element, dimension: "height" | "width") => {
+	if (!(element instanceof HTMLElement) || element.hidden) {
+		return 0;
+	}
+	const declared = element.dataset[dimension] ?? element.style[dimension];
+	const { messageId } = element.dataset;
+	if (!declared && dimension === "height" && messageId && rowHeightOf) {
+		return rowHeightOf(messageId);
+	}
+	return Number.parseFloat(declared) || 0;
+};
+
+const contentStart = (content: Element | null) =>
+	content instanceof HTMLElement
+		? Number.parseFloat(content.style.marginBlockStart) || 0
 		: 0;
 
 const contentHeight = (viewport: Element) =>
 	Array.from(viewport.firstElementChild?.children ?? []).reduce(
 		(sum, row) => sum + sizeOf(row, "height"),
-		0,
+		contentStart(viewport.firstElementChild),
 	);
 
 const maxScrollTop = (viewport: Element) =>
 	Math.max(0, contentHeight(viewport) - VIEWPORT_HEIGHT);
 
-export const row = (id: string, height: number, scrollAnchor = false) => (
+/** A transcript row with a simulated pixel height and optional scroll anchor. */
+export const row = (
+	id: string,
+	height: number,
+	scrollAnchor: React.ComponentProps<
+		typeof MessageScroller.Item
+	>["scrollAnchor"] = false,
+) => (
 	<MessageScroller.Item
 		key={id}
 		messageId={id}
@@ -43,24 +60,60 @@ export const row = (id: string, height: number, scrollAnchor = false) => (
 export const history = Array.from({ length: 10 }, (_, index) =>
 	row(`history-${index}`, 100),
 );
-export const prompt = row("prompt", 40, true);
+/** Height in pixels of the pinned prompt fixture. */
+export const PROMPT_HEIGHT = 40;
+export const prompt = row("prompt", PROMPT_HEIGHT, true);
 export const nextRow = row("next", 100);
 
 let visibleRows: readonly string[] = [];
 
-const VisibleRows: React.FC = () => {
+/** Render inside MessageScroller.Provider to capture visible message IDs. */
+export const VisibleRows: React.FC = () => {
 	visibleRows = useMessageScrollerVisibility().visibleMessageIds;
 	return null;
 };
 
 export const currentVisibleRows = () => visibleRows;
 
-// Same Provider props as AgentChatPage.
-const Transcript: React.FC<{
+type TranscriptOptions = Pick<
+	React.ComponentProps<typeof MessageScroller.Provider>,
+	"autoScroll" | "scrollMargin"
+>;
+
+export const viewport = () => screen.getByRole("region", { name: "Messages" });
+
+/** The last enabled jump in each direction connects the two newest prompts. */
+export const latestPromptJump = (direction: "previous" | "next") => {
+	const button = within(viewport())
+		.getAllByRole<HTMLButtonElement>("button", {
+			name: `Jump to ${direction} user message`,
+		})
+		.findLast((button) => !button.disabled);
+	if (!button) {
+		throw new Error(`No enabled jump to the ${direction} user message`);
+	}
+	return button;
+};
+
+/** Simulates a wheel gesture and the resulting scroll, which jsdom omits. */
+export const scrollByWheel = (deltaY: number) => {
+	const messages = viewport();
+	fireEvent.wheel(messages, { deltaY });
+	messages.scrollTop += deltaY;
+	fireEvent.scroll(messages);
+};
+
+type TranscriptProps = TranscriptOptions & {
 	children: React.ReactNode;
-	contentKey: string;
-}> = ({ children, contentKey }) => (
-	<MessageScroller.Provider autoScroll defaultScrollPosition="end">
+	contentKey?: string;
+};
+
+const Transcript: React.FC<TranscriptProps> = ({
+	children,
+	contentKey = "content",
+	...options
+}) => (
+	<MessageScroller.Provider autoScroll defaultScrollPosition="end" {...options}>
 		<VisibleRows />
 		<MessageScroller.Root>
 			<MessageScroller.Viewport>
@@ -68,21 +121,26 @@ const Transcript: React.FC<{
 					{children}
 				</MessageScroller.Content>
 			</MessageScroller.Viewport>
+			<MessageScroller.Button behavior="auto">
+				Scroll to bottom
+			</MessageScroller.Button>
 		</MessageScroller.Root>
 	</MessageScroller.Provider>
 );
 
-export const viewport = () => screen.getByRole("region", { name: "Messages" });
-
-// The scroller sees row changes through a MutationObserver, which runs as a
-// microtask after React commits.
-export const renderTranscript = (children: React.ReactNode) => {
-	const { rerender } = render(
-		<Transcript contentKey="content">{children}</Transcript>,
-	);
-	return (next: React.ReactNode, contentKey = "content") =>
+/** Returns an async update function that waits for the scroller to observe new rows. */
+export const renderTranscript = (
+	children: React.ReactNode,
+	options?: TranscriptOptions,
+) => {
+	const { rerender } = render(<Transcript {...options}>{children}</Transcript>);
+	return (next: React.ReactNode, contentKey?: string) =>
 		act(async () =>
-			rerender(<Transcript contentKey={contentKey}>{next}</Transcript>),
+			rerender(
+				<Transcript {...options} contentKey={contentKey}>
+					{next}
+				</Transcript>,
+			),
 		);
 };
 
@@ -102,11 +160,17 @@ export const visibleRowsAfterLayout = async () => {
 };
 
 /**
- * Installs the layout mocks for the enclosing describe block. Call it at the
- * top of a describe that renders a transcript with renderTranscript.
+ * Installs the layout mocks for the enclosing describe block. Rows stack by
+ * data-height, falling back to rowHeight by message ID. The viewport clamps
+ * scrollTop and reserves space for a classic scrollbar.
  */
-export const setupMessageScrollerLayout = () => {
+export const setupMessageScrollerLayout = ({
+	rowHeight,
+}: {
+	rowHeight?: (messageId: string) => number;
+} = {}) => {
 	beforeEach(() => {
+		rowHeightOf = rowHeight;
 		const scrollTops = new WeakMap<Element, number>();
 		MockResizeObserver.reset();
 		vi.spyOn(Element.prototype, "scrollTo").mockImplementation(function (
@@ -179,7 +243,10 @@ export const setupMessageScrollerLayout = () => {
 				const rows = Array.from(content.children);
 				const top = rows
 					.slice(0, rows.indexOf(this))
-					.reduce((sum, row) => sum + sizeOf(row, "height"), 0);
+					.reduce(
+						(sum, row) => sum + sizeOf(row, "height"),
+						contentStart(content),
+					);
 				return new DOMRect(
 					0,
 					top - region.scrollTop,
@@ -191,6 +258,7 @@ export const setupMessageScrollerLayout = () => {
 	});
 
 	afterEach(() => {
+		rowHeightOf = undefined;
 		vi.restoreAllMocks();
 		vi.unstubAllGlobals();
 	});

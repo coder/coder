@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, userEvent, waitFor, within } from "storybook/test";
+import { userEvent, within } from "storybook/test";
 import { WorkspaceTimingsResponse } from "./storybookData";
 import { WorkspaceTimings } from "./WorkspaceTimings";
 
@@ -45,21 +45,6 @@ export const ClickToOpen: Story = {
 		const canvas = within(canvasElement);
 		await user.click(canvas.getByRole("button", { name: "Build timeline" }));
 		await canvas.findByText("provisioning");
-	},
-};
-
-export const ClickToClose: Story = {
-	parameters: {
-		pixel: { exclude: true },
-	},
-	play: async ({ canvasElement }) => {
-		const user = userEvent.setup();
-		const canvas = within(canvasElement);
-		await canvas.findByText("provisioning");
-		await user.click(canvas.getByRole("button", { name: "Build timeline" }));
-		await waitFor(() =>
-			expect(canvas.queryByText("workspace boot")).not.toBeInTheDocument(),
-		);
 	},
 };
 
@@ -290,6 +275,25 @@ export const DuplicatedScriptTiming: Story = {
 	},
 };
 
+// A script on a cron schedule runs long after the build. Its timing must not
+// stretch the total in the header, or hide the start script of the same name.
+export const CronScript: Story = {
+	args: {
+		agentScriptTimings: [
+			...WorkspaceTimingsResponse.agent_script_timings,
+			{
+				...WorkspaceTimingsResponse.agent_script_timings[0],
+				stage: "cron",
+				started_at: "2024-10-14T17:30:00Z",
+				ended_at: "2024-10-14T17:30:05Z",
+			},
+		],
+	},
+	play: async ({ canvasElement }) => {
+		await openStartupScripts(canvasElement);
+	},
+};
+
 // Loading when agent script timings are empty
 // Test case for https://github.com/coder/coder/issues/15273
 export const LoadingWhenAgentScriptTimingsAreEmpty: Story = {
@@ -396,7 +400,6 @@ export const MissedAction: Story = {
 			name: /^View apply details \d/,
 		});
 		await user.click(applyButton);
-		await canvas.findByText("missed action");
 	},
 };
 

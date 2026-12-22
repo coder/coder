@@ -111,7 +111,7 @@ func TestAnthropic_StreamingUsageIncludesCacheTokens(t *testing.T) {
 	require.True(t, found)
 	require.Equal(t, int64(200), finishPart.Usage.InputTokens)
 	require.Equal(t, int64(75), finishPart.Usage.OutputTokens)
-	require.Equal(t, int64(275), finishPart.Usage.TotalTokens)
+	require.Equal(t, int64(455), finishPart.Usage.TotalTokens)
 	require.Equal(t, int64(30), finishPart.Usage.CacheCreationTokens)
 	require.Equal(t, int64(150), finishPart.Usage.CacheReadTokens)
 }

@@ -23,7 +23,7 @@ func TempFile(t *testing.T, dir, pattern string) string {
 	err = os.Remove(name)
 	require.NoError(t, err, "remove temp file")
 
-	t.Cleanup(func() {
+	Cleanup(t, func() {
 		// The test might have created created and it may have already removed it,
 		// so we ignore the error.
 		_ = os.Remove(name)
@@ -43,7 +43,7 @@ func CreateTemp(t *testing.T, dir, pattern string) *os.File {
 	}
 	f, err := os.CreateTemp(dir, pattern)
 	require.NoError(t, err, "create temp file")
-	t.Cleanup(func() {
+	Cleanup(t, func() {
 		_ = f.Close()
 		err = os.Remove(f.Name())
 		if err != nil {

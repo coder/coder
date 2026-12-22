@@ -102,8 +102,40 @@ export function savePersistedDefaultTerminalHidden(
 	}
 }
 
+const defaultTerminalReconnectionTokenStorageKeyPrefix =
+	"agents.default-terminal-reconnection-token.";
+
+/**
+ * Returns the reconnection token stored for the chat's built-in Terminal, or
+ * `null` when none is stored and the terminal still uses the chat ID.
+ */
+export function getPersistedDefaultTerminalReconnectionToken(
+	chatID: string,
+): string | null {
+	return localStorage.getItem(
+		`${defaultTerminalReconnectionTokenStorageKeyPrefix}${chatID}`,
+	);
+}
+
+/**
+ * Stores the reconnection token that the chat's built-in Terminal uses in
+ * place of the chat ID.
+ */
+export function savePersistedDefaultTerminalReconnectionToken(
+	chatID: string,
+	reconnectionToken: string,
+): void {
+	localStorage.setItem(
+		`${defaultTerminalReconnectionTokenStorageKeyPrefix}${chatID}`,
+		reconnectionToken,
+	);
+}
+
 export function clearPersistedRightPanelState(chatID: string): void {
 	localStorage.removeItem(`${rightPanelTabStorageKeyPrefix}${chatID}`);
 	localStorage.removeItem(`${visibleSingletonTabsStorageKeyPrefix}${chatID}`);
 	localStorage.removeItem(`${defaultTerminalHiddenStorageKeyPrefix}${chatID}`);
+	localStorage.removeItem(
+		`${defaultTerminalReconnectionTokenStorageKeyPrefix}${chatID}`,
+	);
 }

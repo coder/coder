@@ -1,5 +1,6 @@
-import { type ChildProcess, exec, spawn } from "node:child_process";
+import { type ChildProcess, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
+import { once } from "node:events";
 import type { Server } from "node:http";
 import net from "node:net";
 import path from "node:path";
@@ -11,6 +12,7 @@ import * as ssh from "ssh2";
 import { API } from "#/api/api";
 import type {
 	UpdateTemplateMeta,
+	Workspace,
 	WorkspaceBuildParameter,
 	WorkspaceStatus,
 } from "#/api/typesGenerated";
@@ -19,6 +21,7 @@ import {
 	agentPProfPort,
 	coderBinary,
 	coderPort,
+	defaultOrganizationDisplayName,
 	defaultOrganizationName,
 	defaultPassword,
 	license,
@@ -83,7 +86,7 @@ export async function login(page: Page, options: LoginOptions = users.owner) {
 	await page.goto("/login", { waitUntil: "domcontentloaded" });
 	await page.getByLabel("Email").fill(options.email);
 	await page.getByLabel("Password").fill(options.password);
-	await page.getByRole("button", { name: "Sign In" }).click();
+	await page.getByRole("button", { name: "Sign in" }).click();
 	// Sign-in triggers a hard navigation to "/", then React Router
 	// client-side redirects to "/workspaces" without firing a load event.
 	// waitForURL alone resolves on the URL change, before WorkspacesPage
@@ -183,12 +186,38 @@ export const verifyParameters = async (
 	expectedBuildParameters: WorkspaceBuildParameter[],
 ) => {
 	const user = currentUser(page);
-	// Use networkidle to ensure all API responses (workspace data, build
-	// parameters) are settled before verifying values. Using domcontentloaded
-	// can cause the form to render with stale React Query cache data.
-	await page.goto(`/@${user.username}/${workspaceName}/settings/parameters`, {
-		waitUntil: "networkidle",
+	const settingsPath = `/@${user.username}/${workspaceName}/settings/parameters`;
+	// Defaults can match before hydration. Only accept data requested by the
+	// settings page, not an in-flight refetch from the previous workspace page.
+	const waitForData = async (path: string | Promise<string>) => {
+		const request = await page.waitForRequest(
+			async (req) =>
+				req.method() === "GET" &&
+				new URL(page.url()).pathname === settingsPath &&
+				new URL(req.url()).pathname === (await path),
+			{ timeout: 15_000 },
+		);
+		const response = await request.response();
+		if (!response?.ok()) {
+			throw new Error(
+				`Failed to load ${await path}: ${response?.status() ?? request.failure()?.errorText}`,
+			);
+		}
+		return response;
+	};
+	// Register both waits before navigation, even if the build request finishes
+	// before Playwright has parsed the workspace response.
+	const parametersPath = waitForData(
+		`/api/v2/users/${user.username}/workspace/${workspaceName}`,
+	).then(async (response) => {
+		const workspace: Workspace = await response.json();
+		return `/api/v2/workspacebuilds/${workspace.latest_build.id}/parameters`;
 	});
+	await Promise.all([
+		parametersPath,
+		waitForData(parametersPath).then((response) => response.finished()),
+		page.goto(settingsPath, { waitUntil: "domcontentloaded" }),
+	]);
 
 	await Promise.all(
 		expectedBuildParameters.map(
@@ -214,8 +243,7 @@ export const verifyParameters = async (
 					const parameterValue = parameterLabel.getByLabel(
 						buildParameter.value,
 					);
-					const value = await parameterValue.isChecked();
-					expect(value).toBe(true);
+					await expect(parameterValue).toBeChecked({ timeout: 15_000 });
 					return;
 				}
 
@@ -329,7 +357,10 @@ export const createTemplate = async (
 		const pickerIsDisabled = await orgPicker.isDisabled();
 		if (!pickerIsDisabled) {
 			await orgPicker.click();
-			await page.getByText(orgName, { exact: true }).click();
+			await page
+				.getByRole("option")
+				.getByText(defaultOrganizationDisplayName, { exact: true })
+				.click();
 		}
 	}
 
@@ -575,13 +606,15 @@ export const startAgentWithCommand = async (
 };
 
 export const stopAgent = async (cp: ChildProcess) => {
-	// The command `kill` is used to terminate an agent started as a standalone binary.
-	exec(`kill ${cp.pid}`, (error) => {
-		if (error) {
-			throw new Error(`exec error: ${JSON.stringify(error)}`);
-		}
-	});
-	await waitUntilUrlIsNotResponding(`http://localhost:${prometheusPort}`);
+	// Wait for this agent process to exit. Agents started by parallel workers
+	// share the fixed metrics port, so the port can stay open after this
+	// agent is gone.
+	if (cp.exitCode !== null || cp.signalCode !== null) {
+		return;
+	}
+	const exited = once(cp, "exit");
+	cp.kill();
+	await exited;
 };
 
 export const waitUntilUrlIsNotResponding = async (url: string) => {
@@ -909,7 +942,7 @@ export const createServer = async (port: number): Promise<MockServer> => {
 	const app = express();
 	// We need to specify the local IP address as the web server
 	// tends to fail with IPv6 related error:
-	// listen EADDRINUSE: address already in use :::50516
+	// listen EADDRINUSE: address already in use :::<port>
 	const server = await new Promise<Server>((resolve) => {
 		const s = app.listen(port, "0.0.0.0", () => resolve(s));
 	});
@@ -1334,7 +1367,6 @@ type UserValues = {
 export async function createUser(
 	page: Page,
 	userValues: Partial<UserValues> = {},
-	orgName = defaultOrganizationName,
 ): Promise<UserValues> {
 	const returnTo = page.url();
 
@@ -1365,7 +1397,10 @@ export async function createUser(
 		const pickerIsDisabled = await orgPicker.isDisabled();
 		if (!pickerIsDisabled) {
 			await orgPicker.click();
-			await page.getByText(orgName, { exact: true }).click();
+			await page
+				.getByRole("option")
+				.getByText(defaultOrganizationDisplayName, { exact: true })
+				.click();
 		}
 	}
 

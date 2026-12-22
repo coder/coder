@@ -1,26 +1,20 @@
 import { cn } from "cn";
-import { OctagonXIcon } from "lucide-react";
 import type React from "react";
 import { useState } from "react";
 import type * as TypesGen from "#/api/typesGenerated";
 import { CopyButton } from "#/components/CopyButton/CopyButton";
-import {
-	Tooltip,
-	TooltipContent,
-	TooltipTrigger,
-} from "#/components/Tooltip/Tooltip";
 import { useTime } from "#/hooks/useTime";
 import { humanDurationShort } from "#/utils/time";
 import {
 	type AgentDisplayState,
 	resolveAgentDisplayState,
 } from "./displayMode";
+import { SignalBadge } from "./SignalBadge";
 import { TerminalOutput } from "./TerminalOutput";
 import { ToolCall } from "./ToolCall";
 import type { ExecuteTranscriptBlock } from "./toolVisibility";
 import {
 	formatShellDurationMs,
-	signalTooltipLabel,
 	summarizeParsedCommands,
 	type ToolStatus,
 } from "./utils";
@@ -89,12 +83,12 @@ export const ExecuteTool: React.FC<ExecuteToolProps> = ({
 			}
 		>
 			<ToolCall.HeaderLayout>
-				<ToolCall.HeaderButton className="col-start-1 row-start-1 min-w-0 font-normal">
+				<ToolCall.HeaderButton>
 					<ToolCall.LeadingIcon name="execute" />
 					<span className="flex min-w-0 items-baseline">
 						<ToolCall.Label>{commandLabel}</ToolCall.Label>
 						{durationSuffix && (
-							<span className="ml-1 shrink-0 text-content-secondary">
+							<span className="ml-1 shrink-0 text-xs leading-5 font-normal text-content-secondary">
 								{durationSuffix}
 							</span>
 						)}
@@ -102,23 +96,18 @@ export const ExecuteTool: React.FC<ExecuteToolProps> = ({
 					<ToolCall.Status />
 					<ToolCall.Chevron />
 				</ToolCall.HeaderButton>
-				<ToolCall.HeaderActions>
+				<ToolCall.HeaderEnd>
 					{killedBySignal && !isRunning && (
-						<Tooltip>
-							<TooltipTrigger asChild>
-								<OctagonXIcon className="size-3.5 shrink-0 text-content-secondary" />
-							</TooltipTrigger>
-							<TooltipContent>
-								{signalTooltipLabel(killedBySignal)}
-							</TooltipContent>
-						</Tooltip>
+						<SignalBadge signal={killedBySignal} />
 					)}
-					<CopyButton
-						text={command}
-						label="Copy command"
-						className="-my-0.5 size-6 p-0 opacity-0 transition-opacity hover:bg-surface-tertiary group-hover/exec:opacity-100 focus-visible:opacity-100"
-					/>
-				</ToolCall.HeaderActions>
+					<ToolCall.FullOnly>
+						<CopyButton
+							text={command}
+							label="Copy command"
+							className="-my-0.5 size-6 p-0 opacity-0 transition-opacity hover:bg-surface-tertiary group-hover/exec:opacity-100 focus-visible:opacity-100"
+						/>
+					</ToolCall.FullOnly>
+				</ToolCall.HeaderEnd>
 			</ToolCall.HeaderLayout>
 			<ToolCall.Content>
 				<ShellTranscriptBody
@@ -161,7 +150,9 @@ const getShellCommandLine = ({
 	const commandDisplay = summary || command;
 	let commandLabel = isBackgrounded
 		? `Started ${commandDisplay} in the background`
-		: `Ran ${commandDisplay}`;
+		: isRunning
+			? `Running ${commandDisplay}…`
+			: `Ran ${commandDisplay}`;
 	if (!isRunning && isError) {
 		commandLabel = `Failed to run ${commandDisplay}`;
 	}

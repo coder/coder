@@ -1,0 +1,25 @@
+# Coder.Idioms - replace idioms and figurative language with the literal meaning.
+# Refer to accessibility-and-inclusion.md#avoid-idioms-and-figurative-language.
+#
+# The list holds the idioms the style guide names. It can't be complete, so
+# reviewers still check for idioms it misses.
+extends: existence
+message: "Replace the idiom '%s' with its literal meaning. Refer to accessibility-and-inclusion.md#avoid-idioms-and-figurative-language."
+link: https://github.com/coder/coder/blob/main/docs/.style/style-guide/accessibility-and-inclusion.md#avoid-idioms-and-figurative-language
+level: suggestion
+ignorecase: true
+tokens:
+  - '\bunder the weather\b'
+  - '\bballpark\b'
+  - '\bget the ball rolling\b'
+  - '\bat the eleventh hour\b'
+  - '\bunleash(?:es|ed|ing)?\b'
+  - '\bsupercharg(?:e|es|ed|ing)\b'
+  - '\bdive in\b'
+  - '\bout of the box\b'
+  - '\bfrom scratch\b'
+  - '\bspin(?:s|ning)? up\b'
+  - '\bspun up\b'
+  - '\btear(?:s|ing)? down\b'
+  - '\btore down\b'
+  - '\bstand(?:s|ing)? up an?\b'

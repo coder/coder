@@ -1,6 +1,6 @@
 import { cn } from "cn";
 import { RefreshCwIcon, SettingsIcon } from "lucide-react";
-import { useState } from "react";
+import { useId, useState } from "react";
 import { Link as RouterLink } from "react-router";
 import type { InboxNotification } from "#/api/typesGenerated";
 import { Button } from "#/components/Button/Button";
@@ -28,6 +28,15 @@ type InboxPopoverProps = {
 	defaultOpen?: boolean;
 };
 
+// Tab and Shift+Tab wrap around the popover without scrolling, which can leave
+// the newly focused item out of view. Skip pointer focus: scrolling on
+// mousedown can move the target and drop the click.
+const scrollKeyboardFocusIntoView = (event: React.FocusEvent) => {
+	if (event.target.matches(":focus-visible")) {
+		event.target.scrollIntoView({ block: "nearest" });
+	}
+};
+
 export const InboxPopover: React.FC<InboxPopoverProps> = ({
 	defaultOpen,
 	unreadCount,
@@ -41,6 +50,7 @@ export const InboxPopover: React.FC<InboxPopoverProps> = ({
 	onLoadMoreNotifications,
 }) => {
 	const [isOpen, setIsOpen] = useState(defaultOpen);
+	const titleId = useId();
 
 	return (
 		<Popover open={isOpen} onOpenChange={setIsOpen}>
@@ -48,30 +58,32 @@ export const InboxPopover: React.FC<InboxPopoverProps> = ({
 				<InboxButton unreadCount={unreadCount} />
 			</PopoverTrigger>
 			<PopoverContent
-				className="w-(--radix-popper-available-width) max-w-116.5"
+				// The list scrolls inside the ScrollArea, which fills the popover's
+				// content box, so the popover itself never scrolls at any zoom level
+				// or rendered border width.
+				className="w-(--radix-popper-available-width) max-w-116.5 flex flex-col overflow-y-hidden"
 				align="end"
+				aria-labelledby={titleId}
+				onFocus={scrollKeyboardFocusIntoView}
 			>
-				{/*
-				 * data-radix-scroll-area-viewport is used to set the max-height of the ScrollArea
-				 * https://github.com/shadcn-ui/ui/issues/542#issuecomment-2339361283
-				 */}
 				<ScrollArea
 					// Keep focused items clear of the sticky header.
-					viewportClassName="scroll-pt-15"
-					className={cn([
-						"[--bottom-offset:48px]",
-						"[--max-height:calc(var(--radix-popover-content-available-height)-var(--bottom-offset))]",
-						"*:data-radix-scroll-area-viewport:max-h-(--max-height)",
-					])}
+					viewportClassName="[@media(min-height:30rem)]:scroll-pt-15 min-h-0 flex-1"
+					className="flex min-h-0 flex-col"
 				>
 					<div
 						className={cn([
 							"flex items-center justify-between p-3 border-b",
-							"sticky top-0 bg-surface-primary z-10 rounded-t",
+							"bg-surface-primary rounded-t",
+							// On short or zoomed viewports a sticky header would leave
+							// no room for the list and cover focused items.
+							"[@media(min-height:30rem)]:sticky [@media(min-height:30rem)]:top-0 [@media(min-height:30rem)]:z-10",
 						])}
 					>
 						<div className="flex items-center gap-2">
-							<h2 className="m-0 text-xl font-semibold">Inbox</h2>
+							<h2 id={titleId} className="m-0 text-xl font-semibold">
+								Inbox
+							</h2>
 							{unreadCount > 0 && <UnreadBadge count={unreadCount} />}
 						</div>
 

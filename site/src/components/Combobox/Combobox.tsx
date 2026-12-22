@@ -1,7 +1,8 @@
 import { cn } from "cn";
 import { CheckIcon } from "lucide-react";
+import { Slot } from "radix-ui";
 import type React from "react";
-import { createContext, useContext, useRef, useState } from "react";
+import { createContext, useContext, useId, useRef, useState } from "react";
 import { ChevronDownIcon } from "#/components/AnimatedIcons/ChevronDown";
 import { Button } from "#/components/Button/Button";
 import {
@@ -11,18 +12,24 @@ import {
 	CommandItem,
 	CommandList,
 } from "#/components/Command/Command";
-import type { SelectFilterOption } from "#/components/Filter/SelectFilter";
 import {
 	Popover,
 	PopoverContent,
 	PopoverTrigger,
 } from "#/components/Popover/Popover";
+import {
+	Tooltip,
+	TooltipContent,
+	TooltipTrigger,
+} from "#/components/Tooltip/Tooltip";
 
 type ComboboxContextProps = {
 	open: boolean;
 	setOpen: (open: boolean) => void;
 	value: string | undefined;
 	onValueChange: ((value: string | undefined) => void) | undefined;
+	trigger: HTMLButtonElement | null;
+	setTrigger: (trigger: HTMLButtonElement | null) => void;
 };
 
 const ComboboxContext = createContext<ComboboxContextProps | null>(null);
@@ -49,13 +56,16 @@ export const Combobox = ({
 	...props
 }: ComboboxProps) => {
 	const [internalOpen, setInternalOpen] = useState(false);
+	const [trigger, setTrigger] = useState<HTMLButtonElement | null>(null);
 
 	// Use controlled state if provided, otherwise use internal state
 	const open = controlledOpen ?? internalOpen;
 	const setOpen = controlledOnOpenChange ?? setInternalOpen;
 
 	return (
-		<ComboboxContext.Provider value={{ open, setOpen, value, onValueChange }}>
+		<ComboboxContext.Provider
+			value={{ open, setOpen, value, onValueChange, trigger, setTrigger }}
+		>
 			<Popover open={open} onOpenChange={setOpen} {...props}>
 				{children}
 			</Popover>
@@ -63,16 +73,33 @@ export const Combobox = ({
 	);
 };
 
-export const ComboboxTrigger = PopoverTrigger;
+/**
+ * Opens the combobox. Its rendered id names the dropdown dialog, so an
+ * `asChild` trigger may keep its own id for a `<label htmlFor>`.
+ */
+export const ComboboxTrigger: React.FC<
+	Omit<React.ComponentProps<typeof PopoverTrigger>, "ref">
+> = (props) => {
+	const { setTrigger } = useCombobox();
+	const fallbackId = useId();
 
-type ComboboxButtonProps = React.ComponentProps<"button"> & {
+	return <PopoverTrigger id={fallbackId} ref={setTrigger} {...props} />;
+};
+
+/** An option shown in a `ComboboxButton` trigger. */
+export type ComboboxOption = {
+	startIcon?: React.ReactNode;
+	label: string;
+	value: string;
+};
+
+type ComboboxButtonProps = Omit<React.ComponentProps<"button">, "children"> & {
 	width?: number;
-	selectedOption?: SelectFilterOption;
+	selectedOption?: ComboboxOption;
 	placeholder?: string;
 };
 
 export const ComboboxButton = ({
-	children,
 	className,
 	width,
 	selectedOption,
@@ -80,22 +107,59 @@ export const ComboboxButton = ({
 	ref,
 	...props
 }: ComboboxButtonProps) => {
+	const { open: isPopoverOpen } = useCombobox();
+	const labelRef = useRef<HTMLSpanElement>(null);
+	const [isTooltipOpen, setIsTooltipOpen] = useState(false);
+	const label = selectedOption?.label ?? placeholder;
+
 	return (
-		<Button
-			className="flex items-center justify-between shrink-0 grow gap-2 pr-1.5"
-			style={{ flexBasis: width }}
-			variant="outline"
-			ref={ref}
-			{...props}
+		<Tooltip
+			open={isTooltipOpen}
+			// Measured on open rather than on render, so a text spacing override
+			// applied after mount still reveals the full label. Stays closed while
+			// the popover is open so it never covers the list.
+			onOpenChange={(open) => {
+				const span = labelRef.current;
+				setIsTooltipOpen(
+					open &&
+						!isPopoverOpen &&
+						span !== null &&
+						span.scrollWidth > span.clientWidth,
+				);
+			}}
 		>
-			{selectedOption?.startIcon}
-			<span className="text-left block overflow-hidden text-ellipsis grow">
-				{selectedOption?.label ?? placeholder}
-			</span>
-			<ChevronDownIcon className="size-icon-sm" />
-		</Button>
+			<TooltipTrigger asChild>
+				<Button
+					className={cn(
+						"flex items-center justify-between shrink-0 grow gap-2 pr-1.5",
+						className,
+					)}
+					style={{ flexBasis: width }}
+					variant="outline"
+					ref={ref}
+					{...props}
+				>
+					{selectedOption?.startIcon}
+					<span
+						ref={labelRef}
+						className="text-left block overflow-hidden text-ellipsis grow"
+					>
+						{label}
+					</span>
+					<ChevronDownIcon className="size-icon-sm" />
+				</Button>
+			</TooltipTrigger>
+			<TooltipContent side="bottom" align="start" className="max-w-65">
+				{label}
+			</TooltipContent>
+		</Tooltip>
 	);
 };
+
+const ComboboxFocusContext = createContext<{
+	inputRef?: React.RefObject<HTMLInputElement | null>;
+	listRef?: React.RefObject<HTMLDivElement | null>;
+}>({});
 
 type ComboboxContentProps = React.ComponentProps<typeof PopoverContent> & {
 	shouldFilter?: boolean;
@@ -112,11 +176,14 @@ export const ComboboxContent = ({
 	onOpenAutoFocus,
 	...props
 }: ComboboxContentProps) => {
-	const commandRef = useRef<HTMLDivElement>(null);
+	const inputRef = useRef<HTMLInputElement>(null);
+	const listRef = useRef<HTMLDivElement>(null);
+	const { trigger, value } = useCombobox();
 
 	return (
 		<PopoverContent
 			ref={ref}
+			aria-labelledby={trigger?.id}
 			className={cn(
 				"flex w-auto flex-col overflow-y-hidden text-sm",
 				className,
@@ -125,36 +192,52 @@ export const ComboboxContent = ({
 				onOpenAutoFocus?.(event);
 				// Without a search input, focus would land on the popover itself,
 				// where the arrow keys never reach the command list.
-				const root = commandRef.current;
-				if (!event.defaultPrevented && !root?.querySelector("[cmdk-input]")) {
+				if (!event.defaultPrevented && !inputRef.current) {
 					event.preventDefault();
-					root?.querySelector<HTMLElement>("[cmdk-list]")?.focus();
+					listRef.current?.focus();
 				}
 			}}
 			{...props}
 		>
 			<Command
-				ref={commandRef}
+				defaultValue={value}
 				shouldFilter={shouldFilter}
 				label={label}
 				className="min-h-0 flex-1"
 			>
-				{children}
+				<ComboboxFocusContext.Provider value={{ inputRef, listRef }}>
+					{children}
+				</ComboboxFocusContext.Provider>
 			</Command>
 		</PopoverContent>
 	);
 };
 
-export const ComboboxInput = CommandInput;
+export const ComboboxInput: React.FC<
+	React.ComponentProps<typeof CommandInput>
+> = (props) => {
+	const { inputRef } = useContext(ComboboxFocusContext);
+	return (
+		<Slot.Root ref={inputRef}>
+			<CommandInput {...props} />
+		</Slot.Root>
+	);
+};
 
 export const ComboboxList: React.FC<
 	React.ComponentProps<typeof CommandList>
 > = ({ className, ...props }) => {
+	const { listRef } = useContext(ComboboxFocusContext);
 	return (
-		<CommandList
-			className={cn("max-h-none min-h-0 flex-1 p-2 outline-hidden", className)}
-			{...props}
-		/>
+		<Slot.Root ref={listRef}>
+			<CommandList
+				className={cn(
+					"max-h-none min-h-0 flex-1 p-2 outline-hidden",
+					className,
+				)}
+				{...props}
+			/>
+		</Slot.Root>
 	);
 };
 
@@ -171,6 +254,7 @@ export const ComboboxItem = ({
 	return (
 		<CommandItem
 			value={value}
+			aria-selected={isSelected}
 			className={className}
 			onSelect={(itemValue) => {
 				setOpen(false);

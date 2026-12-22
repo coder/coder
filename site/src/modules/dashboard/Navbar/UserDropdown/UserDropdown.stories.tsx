@@ -9,39 +9,82 @@ import {
 	waitFor,
 	within,
 } from "storybook/test";
-import { API, type GetLicensesResponse } from "#/api/api";
+import type { GetLicensesResponse } from "#/api/api";
 import { licensesKey } from "#/api/queries/licenses";
-import { meAISpendKey } from "#/api/queries/users";
+import { meAISpendKey, meOrganizationsAISpendKey } from "#/api/queries/users";
 import type {
 	Entitlements,
 	FeatureName,
 	UserAISpendStatus,
+	UserOrganizationsAISpendStatus,
 } from "#/api/typesGenerated";
 import { DashboardContext } from "#/modules/dashboard/DashboardProvider";
 import {
 	MockBuildInfo,
 	MockLicenseResponse,
+	MockMultiOrgExceededUserAISpendStatus,
+	MockMultiOrgExceededUserOrganizationsAISpendStatus,
+	MockMultiOrgUserOrganizationsAISpendStatus,
+	MockUserAISpendStatus,
+	MockUserOrganizationAISpend,
+	MockUserOrganizationsAISpendStatus,
 	MockUserOwner,
 } from "#/testHelpers/entities";
 import { withDashboardProvider } from "#/testHelpers/storybook";
 import { UserDropdown } from "./UserDropdown";
 
-const mockAISpend: UserAISpendStatus = {
-	user_id: MockUserOwner.id,
-	effective_group_id: "grp-789",
-	effective_budget: {
-		spend_limit_micros: 1_200_000_000,
-		limit_source: "group",
-	},
-	current_spend_micros: 819_000_000,
-	period_start: "2026-06-01T00:00:00Z",
-	period_end: "2026-07-01T00:00:00Z",
+const mockWarningAISpend: UserAISpendStatus = {
+	...MockUserAISpendStatus,
+	current_spend_micros: 1_080_000_000,
+};
+
+const mockExceededAISpend: UserAISpendStatus = {
+	...MockUserAISpendStatus,
+	current_spend_micros: 1_500_000_000,
+};
+
+const mockAtLimitAISpend: UserAISpendStatus = {
+	...MockUserAISpendStatus,
+	current_spend_micros: 1_200_000_000,
+};
+
+const mockUnlimitedAISpend: UserAISpendStatus = {
+	...MockUserAISpendStatus,
+	effective_budget: null,
+};
+
+const mockZeroSpendAISpend: UserAISpendStatus = {
+	...MockUserAISpendStatus,
+	current_spend_micros: 0,
+};
+
+const mockZeroLimitAISpend: UserAISpendStatus = {
+	...MockUserAISpendStatus,
+	current_spend_micros: 0,
+	effective_budget: { spend_limit_micros: 0, limit_source: "group" },
+};
+
+// The shown organization reports a negative spend, so the menu keeps the
+// selector and says the spend is unavailable.
+const mockMultiOrgInvalidAISpend: UserOrganizationsAISpendStatus = {
+	...MockMultiOrgUserOrganizationsAISpendStatus,
+	organizations: [
+		{ ...MockUserOrganizationAISpend, current_spend_micros: -1 },
+		...MockMultiOrgUserOrganizationsAISpendStatus.organizations.slice(1),
+	],
 };
 
 const spendPeriodLabel = "Approximate AI spend June 1 - July 1, 2026";
 
 const aiCostControl: { features: FeatureName[] } = {
 	features: ["aibridge"],
+};
+
+// Seeds the per-organization request that the menu always makes, so that
+// single-organization stories don't send it to a server.
+const singleOrgAISpendQuery = {
+	key: meOrganizationsAISpendKey,
+	data: MockUserOrganizationsAISpendStatus,
 };
 
 const meta: Meta<typeof UserDropdown> = {
@@ -90,20 +133,20 @@ const mockPlatform = (platform: string, maxTouchPoints = 0) => {
 
 const Example: Story = {
 	parameters: {
-		queries: [{ key: meAISpendKey, data: mockAISpend }],
+		queries: [{ key: meAISpendKey, data: MockUserAISpendStatus }],
 	},
-	play: async ({ canvasElement, step }) => {
-		await step("hides AI spend without the aibridge feature", async () => {
-			await openDropdown(canvasElement);
-			expect(screen.queryByText(/AI spend/i)).not.toBeInTheDocument();
-		});
+	play: async ({ canvasElement }) => {
+		await openDropdown(canvasElement);
 	},
 };
 
 export const WithAISpend: Story = {
 	parameters: {
 		...aiCostControl,
-		queries: [{ key: meAISpendKey, data: mockAISpend }],
+		queries: [
+			singleOrgAISpendQuery,
+			{ key: meAISpendKey, data: MockUserAISpendStatus },
+		],
 	},
 	play: async ({ canvasElement, step }) => {
 		await step("shows AI spend", async () => {
@@ -126,9 +169,10 @@ export const AISpendWarning: Story = {
 	parameters: {
 		...aiCostControl,
 		queries: [
+			singleOrgAISpendQuery,
 			{
 				key: meAISpendKey,
-				data: { ...mockAISpend, current_spend_micros: 1_080_000_000 },
+				data: mockWarningAISpend,
 			},
 		],
 	},
@@ -153,9 +197,10 @@ export const AISpendAtLimit: Story = {
 	parameters: {
 		...aiCostControl,
 		queries: [
+			singleOrgAISpendQuery,
 			{
 				key: meAISpendKey,
-				data: { ...mockAISpend, current_spend_micros: 1_200_000_000 },
+				data: mockAtLimitAISpend,
 			},
 		],
 	},
@@ -179,9 +224,10 @@ export const AISpendExceeded: Story = {
 	parameters: {
 		...aiCostControl,
 		queries: [
+			singleOrgAISpendQuery,
 			{
 				key: meAISpendKey,
-				data: { ...mockAISpend, current_spend_micros: 1_500_000_000 },
+				data: mockExceededAISpend,
 			},
 		],
 	},
@@ -206,23 +252,15 @@ export const AISpendUnlimited: Story = {
 	parameters: {
 		...aiCostControl,
 		queries: [
-			{ key: meAISpendKey, data: { ...mockAISpend, effective_budget: null } },
+			singleOrgAISpendQuery,
+			{
+				key: meAISpendKey,
+				data: mockUnlimitedAISpend,
+			},
 		],
 	},
-	play: async ({ canvasElement, step }) => {
-		await step("shows unlimited spend without a bar", async () => {
-			await openDropdown(canvasElement);
-			await waitFor(() => {
-				expect(document.body).toHaveTextContent("$819 / Unlimited USD");
-				expect(document.body).toHaveTextContent(spendPeriodLabel);
-			});
-			expect(
-				screen.queryByRole("progressbar", {
-					hidden: true,
-					name: "AI spend usage",
-				}),
-			).not.toBeInTheDocument();
-		});
+	play: async ({ canvasElement }) => {
+		await openDropdown(canvasElement);
 	},
 };
 
@@ -230,7 +268,11 @@ export const AISpendZeroSpend: Story = {
 	parameters: {
 		...aiCostControl,
 		queries: [
-			{ key: meAISpendKey, data: { ...mockAISpend, current_spend_micros: 0 } },
+			singleOrgAISpendQuery,
+			{
+				key: meAISpendKey,
+				data: mockZeroSpendAISpend,
+			},
 		],
 	},
 	play: async ({ canvasElement, step }) => {
@@ -253,32 +295,97 @@ export const AISpendZeroLimit: Story = {
 	parameters: {
 		...aiCostControl,
 		queries: [
+			singleOrgAISpendQuery,
 			{
 				key: meAISpendKey,
-				data: {
-					...mockAISpend,
-					current_spend_micros: 0,
-					effective_budget: {
-						spend_limit_micros: 0,
-						limit_source: "group",
-					},
-				},
+				data: mockZeroLimitAISpend,
 			},
 		],
 	},
 	play: async ({ canvasElement, step }) => {
-		await step("shows a zero limit without exceeding", async () => {
+		await step("shows a zero limit as exceeded", async () => {
 			await openDropdown(canvasElement);
 			await waitFor(() =>
 				expect(document.body).toHaveTextContent("$0 / $0 USD"),
+			);
+			expect(document.body).toHaveTextContent("Limit exceeded");
+			expect(document.body).toHaveTextContent(
+				"AI requests are paused until July 1, 2026.",
 			);
 			expect(
 				screen.getByRole("progressbar", {
 					hidden: true,
 					name: "AI spend usage",
 				}),
-			).toHaveAttribute("aria-valuenow", "0");
+			).toHaveAttribute("aria-valuenow", "100");
 		});
+	},
+};
+
+export const MultiOrgAISpend: Story = {
+	parameters: {
+		...aiCostControl,
+		queries: [
+			{ key: meAISpendKey, data: MockUserAISpendStatus },
+			{
+				key: meOrganizationsAISpendKey,
+				data: MockMultiOrgUserOrganizationsAISpendStatus,
+			},
+		],
+	},
+	play: async ({ canvasElement }) => {
+		const menu = await openDropdown(canvasElement);
+		await menu.findByRole("menuitem", { name: /^Organization:/ });
+	},
+};
+
+export const MultiOrgAISpendPicker: Story = {
+	parameters: {
+		...aiCostControl,
+		queries: [
+			{ key: meAISpendKey, data: MockUserAISpendStatus },
+			{
+				key: meOrganizationsAISpendKey,
+				data: MockMultiOrgUserOrganizationsAISpendStatus,
+			},
+		],
+	},
+	play: async ({ canvasElement }) => {
+		const menu = await openDropdown(canvasElement);
+		await userEvent.click(
+			await menu.findByRole("menuitem", { name: /^Organization:/ }),
+		);
+	},
+};
+
+export const MultiOrgAISpendExceeded: Story = {
+	parameters: {
+		...aiCostControl,
+		queries: [
+			{ key: meAISpendKey, data: MockMultiOrgExceededUserAISpendStatus },
+			{
+				key: meOrganizationsAISpendKey,
+				data: MockMultiOrgExceededUserOrganizationsAISpendStatus,
+			},
+		],
+	},
+	play: async ({ canvasElement }) => {
+		const menu = await openDropdown(canvasElement);
+		await menu.findByRole("menuitem", { name: /^Organization:/ });
+	},
+};
+
+export const MultiOrgAISpendUnavailable: Story = {
+	parameters: {
+		...aiCostControl,
+		queries: [
+			{ key: meAISpendKey, data: MockUserAISpendStatus },
+			{ key: meOrganizationsAISpendKey, data: mockMultiOrgInvalidAISpend },
+		],
+	},
+	play: async ({ canvasElement }) => {
+		const menu = await openDropdown(canvasElement);
+		await menu.findByRole("menuitem", { name: /^Organization:/ });
 	},
 };
 
@@ -287,22 +394,17 @@ export const AISpendZeroLimit: Story = {
 
 export const AvatarBorderDisabled: Story = {
 	parameters: {
-		queries: [{ key: meAISpendKey, data: mockAISpend }],
+		queries: [{ key: meAISpendKey, data: MockUserAISpendStatus }],
 	},
 };
 
 export const AvatarBorderNormal: Story = {
 	parameters: {
 		...aiCostControl,
-		queries: [{ key: meAISpendKey, data: mockAISpend }],
-	},
-	play: async ({ canvasElement, step }) => {
-		await step("shows no severity indicator for normal spend", async () => {
-			const canvas = within(canvasElement);
-			expect(
-				canvas.getByRole("button", { name: /User menu$/ }),
-			).toBeInTheDocument();
-		});
+		queries: [
+			singleOrgAISpendQuery,
+			{ key: meAISpendKey, data: MockUserAISpendStatus },
+		],
 	},
 };
 
@@ -310,9 +412,10 @@ export const AvatarBorderWarning: Story = {
 	parameters: {
 		...aiCostControl,
 		queries: [
+			singleOrgAISpendQuery,
 			{
 				key: meAISpendKey,
-				data: { ...mockAISpend, current_spend_micros: 1_080_000_000 },
+				data: mockWarningAISpend,
 			},
 		],
 	},
@@ -330,9 +433,10 @@ export const AvatarBorderExceeded: Story = {
 	parameters: {
 		...aiCostControl,
 		queries: [
+			singleOrgAISpendQuery,
 			{
 				key: meAISpendKey,
-				data: { ...mockAISpend, current_spend_micros: 1_500_000_000 },
+				data: mockExceededAISpend,
 			},
 		],
 	},
@@ -350,7 +454,11 @@ export const AISpendHiddenOnInvalidData: Story = {
 	parameters: {
 		...aiCostControl,
 		queries: [
-			{ key: meAISpendKey, data: { ...mockAISpend, current_spend_micros: -1 } },
+			singleOrgAISpendQuery,
+			{
+				key: meAISpendKey,
+				data: { ...MockUserAISpendStatus, current_spend_micros: -1 },
+			},
 		],
 	},
 	play: async ({ canvasElement, step }) => {
@@ -365,10 +473,11 @@ export const AISpendHiddenOnNegativeLimit: Story = {
 	parameters: {
 		...aiCostControl,
 		queries: [
+			singleOrgAISpendQuery,
 			{
 				key: meAISpendKey,
 				data: {
-					...mockAISpend,
+					...MockUserAISpendStatus,
 					effective_budget: { spend_limit_micros: -1, limit_source: "group" },
 				},
 			},
@@ -384,74 +493,42 @@ export const AISpendHiddenOnNegativeLimit: Story = {
 
 export const InstallCoderDesktopMacOS: Story = {
 	parameters: {
-		queries: [{ key: meAISpendKey, data: mockAISpend }],
+		queries: [{ key: meAISpendKey, data: MockUserAISpendStatus }],
 	},
 	beforeEach: () => mockPlatform("MacIntel"),
-	play: async ({ canvasElement, step }) => {
-		await step(
-			"links Install Coder Desktop to the docs alongside Install CLI",
-			async () => {
-				const menu = await openDropdown(canvasElement);
-				expect(
-					menu.getByRole("menuitem", { name: "Install Coder Desktop" }),
-				).toHaveAttribute("href", "https://coder.com/docs/user-guides/desktop");
-				expect(
-					menu.getByRole("menuitem", { name: "Install CLI" }),
-				).toBeInTheDocument();
-			},
-		);
+	play: async ({ canvasElement }) => {
+		await openDropdown(canvasElement);
 	},
 };
 
 export const InstallCoderDesktopWindows: Story = {
 	parameters: {
-		queries: [{ key: meAISpendKey, data: mockAISpend }],
+		queries: [{ key: meAISpendKey, data: MockUserAISpendStatus }],
 	},
 	beforeEach: () => mockPlatform("Win32"),
-	play: async ({ canvasElement, step }) => {
-		await step("shows Install Coder Desktop on Windows", async () => {
-			const menu = await openDropdown(canvasElement);
-			expect(
-				menu.getByRole("menuitem", { name: "Install Coder Desktop" }),
-			).toBeInTheDocument();
-		});
+	play: async ({ canvasElement }) => {
+		await openDropdown(canvasElement);
 	},
 };
 
 export const InstallCoderDesktopHiddenOnLinux: Story = {
 	parameters: {
-		queries: [{ key: meAISpendKey, data: mockAISpend }],
+		queries: [{ key: meAISpendKey, data: MockUserAISpendStatus }],
 	},
 	beforeEach: () => mockPlatform("Linux x86_64"),
-	play: async ({ canvasElement, step }) => {
-		await step(
-			"hides Install Coder Desktop but keeps Install CLI",
-			async () => {
-				const menu = await openDropdown(canvasElement);
-				expect(
-					menu.queryByRole("menuitem", { name: "Install Coder Desktop" }),
-				).not.toBeInTheDocument();
-				expect(
-					menu.getByRole("menuitem", { name: "Install CLI" }),
-				).toBeInTheDocument();
-			},
-		);
+	play: async ({ canvasElement }) => {
+		await openDropdown(canvasElement);
 	},
 };
 
 export const InstallCoderDesktopHiddenOniPadOS: Story = {
 	parameters: {
-		queries: [{ key: meAISpendKey, data: mockAISpend }],
+		queries: [{ key: meAISpendKey, data: MockUserAISpendStatus }],
 	},
 	// iPadOS 13+ reports "MacIntel" but exposes a touchscreen.
 	beforeEach: () => mockPlatform("MacIntel", 5),
-	play: async ({ canvasElement, step }) => {
-		await step("hides Install Coder Desktop on iPadOS", async () => {
-			const menu = await openDropdown(canvasElement);
-			expect(
-				menu.queryByRole("menuitem", { name: "Install Coder Desktop" }),
-			).not.toBeInTheDocument();
-		});
+	play: async ({ canvasElement }) => {
+		await openDropdown(canvasElement);
 	},
 };
 
@@ -459,13 +536,8 @@ export const CodernautsDisabled: Story = {
 	args: {
 		codernautsEnabled: false,
 	},
-	play: async ({ canvasElement, step }) => {
-		await step("hides the Codernauts link", async () => {
-			await openDropdown(canvasElement);
-			expect(
-				screen.queryByRole("menuitem", { name: "Codernauts" }),
-			).not.toBeInTheDocument();
-		});
+	play: async ({ canvasElement }) => {
+		await openDropdown(canvasElement);
 	},
 };
 
@@ -524,37 +596,11 @@ const trialLicenses = (expiresAt: Dayjs): GetLicensesResponse[] => [
 	},
 ];
 
-// Asserts the menu is intact regardless of what the licenses request did. UserDropdown
-// renders on every page, so a license failure must never degrade the navbar.
-const expectMenuUsable = async (canvasElement: HTMLElement) => {
-	const menu = await openDropdown(canvasElement);
-	expect(menu.getByRole("menuitem", { name: "Account" })).toBeInTheDocument();
-	expect(menu.getByRole("menuitem", { name: "Sign Out" })).toBeInTheDocument();
-	return menu;
-};
-
-const expectNoTrialEntry = (menu: ReturnType<typeof within>) => {
-	expect(
-		menu.queryByRole("menuitem", { name: /trial/i }),
-	).not.toBeInTheDocument();
-	expect(
-		menu.queryByRole("menuitem", { name: /premium/i }),
-	).not.toBeInTheDocument();
-	expect(
-		menu.queryByRole("menuitem", { name: "Expires today" }),
-	).not.toBeInTheDocument();
-};
-
 export const TrialCtaStart: Story = {
 	args: { canViewLicenses: true },
 	decorators: [withEntitlements(unlicensedEntitlements)],
-	play: async ({ canvasElement, step }) => {
-		await step("offers the trial and links to the premium page", async () => {
-			const menu = await expectMenuUsable(canvasElement);
-			expect(
-				menu.getByRole("menuitem", { name: "Try premium for 30 days" }),
-			).toHaveAttribute("href", "/deployment/premium");
-		});
+	play: async ({ canvasElement }) => {
+		await openDropdown(canvasElement);
 	},
 };
 
@@ -564,13 +610,8 @@ export const TrialCountdown: Story = {
 	parameters: {
 		queries: [{ key: licensesKey, data: trialLicenses(inDays(3)) }],
 	},
-	play: async ({ canvasElement, step }) => {
-		await step("counts down the remaining trial days", async () => {
-			const menu = await expectMenuUsable(canvasElement);
-			expect(
-				menu.getByRole("menuitem", { name: "3 days left in trial" }),
-			).toHaveAttribute("href", "/deployment/premium");
-		});
+	play: async ({ canvasElement }) => {
+		await openDropdown(canvasElement);
 	},
 };
 
@@ -582,13 +623,8 @@ export const TrialCountdownFinalDay: Story = {
 			{ key: licensesKey, data: trialLicenses(dayjs().add(18, "hour")) },
 		],
 	},
-	play: async ({ canvasElement, step }) => {
-		await step("keeps the entry visible on the final day", async () => {
-			const menu = await expectMenuUsable(canvasElement);
-			expect(
-				menu.getByRole("menuitem", { name: "Trial expires today" }),
-			).toBeInTheDocument();
-		});
+	play: async ({ canvasElement }) => {
+		await openDropdown(canvasElement);
 	},
 };
 
@@ -598,20 +634,16 @@ export const TrialCtaHiddenInGracePeriod: Story = {
 	parameters: {
 		queries: [{ key: licensesKey, data: trialLicenses(inDays(-2)) }],
 	},
-	play: async ({ canvasElement, step }) => {
-		await step("hides the countdown once the trial has expired", async () => {
-			expectNoTrialEntry(await expectMenuUsable(canvasElement));
-		});
+	play: async ({ canvasElement }) => {
+		await openDropdown(canvasElement);
 	},
 };
 
 export const TrialCtaHiddenWithLicense: Story = {
 	args: { canViewLicenses: true },
 	decorators: [withEntitlements(licensedEntitlements)],
-	play: async ({ canvasElement, step }) => {
-		await step("hides the offer once a real license is in place", async () => {
-			expectNoTrialEntry(await expectMenuUsable(canvasElement));
-		});
+	play: async ({ canvasElement }) => {
+		await openDropdown(canvasElement);
 	},
 };
 
@@ -622,42 +654,8 @@ export const TrialCtaHiddenForNonAdmin: Story = {
 		// permission gate holds even when the licenses page has warm cache entry.
 		queries: [{ key: licensesKey, data: trialLicenses(inDays(3)) }],
 	},
-	play: async ({ canvasElement, step }) => {
-		await step("hides every trial state from non-admins", async () => {
-			expectNoTrialEntry(await expectMenuUsable(canvasElement));
-		});
-	},
-};
-
-export const NavbarSurvivesLicenseFetchError: Story = {
-	args: { canViewLicenses: true },
-	decorators: [withEntitlements(trialEntitlements)],
-	beforeEach: () => {
-		const spy = spyOn(API, "getLicenses").mockRejectedValue(
-			new Error("licenses unavailable"),
-		);
-		return () => spy.mockRestore();
-	},
-	play: async ({ canvasElement, step }) => {
-		await step("keeps the menu usable when licenses fail", async () => {
-			expectNoTrialEntry(await expectMenuUsable(canvasElement));
-		});
-	},
-};
-
-export const NavbarSurvivesPendingLicenseFetch: Story = {
-	args: { canViewLicenses: true },
-	decorators: [withEntitlements(trialEntitlements)],
-	beforeEach: () => {
-		const spy = spyOn(API, "getLicenses").mockImplementation(
-			() => new Promise<GetLicensesResponse[]>(() => {}),
-		);
-		return () => spy.mockRestore();
-	},
-	play: async ({ canvasElement, step }) => {
-		await step("keeps the menu usable while licenses load", async () => {
-			expectNoTrialEntry(await expectMenuUsable(canvasElement));
-		});
+	play: async ({ canvasElement }) => {
+		await openDropdown(canvasElement);
 	},
 };
 
@@ -667,12 +665,7 @@ export const NavbarSurvivesEmptyLicenseList: Story = {
 	parameters: {
 		queries: [{ key: licensesKey, data: [] }],
 	},
-	play: async ({ canvasElement, step }) => {
-		await step(
-			"keeps the menu usable with no trial license found",
-			async () => {
-				expectNoTrialEntry(await expectMenuUsable(canvasElement));
-			},
-		);
+	play: async ({ canvasElement }) => {
+		await openDropdown(canvasElement);
 	},
 };

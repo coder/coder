@@ -14,6 +14,7 @@ import (
 	"github.com/coder/coder/v2/coderd"
 	"github.com/coder/coder/v2/coderd/aibridged"
 	"github.com/coder/coder/v2/coderd/database/pubsub"
+	"github.com/coder/coder/v2/testutil"
 )
 
 // StartTestAIBridgeDaemon wires an in-process aibridged daemon onto the
@@ -59,8 +60,8 @@ func StartTestAIBridgeDaemonWithPubsub(
 	if err != nil {
 		t.Fatalf("create aibridged server: %v", err)
 	}
-	t.Cleanup(unsubscribe)
-	t.Cleanup(func() { _ = srv.Close() })
+	testutil.Cleanup(t, unsubscribe)
+	testutil.Cleanup(t, func() { _ = srv.Close() })
 
 	api.RegisterInMemoryAIBridgedHTTPHandler(srv)
 }
