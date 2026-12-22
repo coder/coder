@@ -123,6 +123,7 @@ export const NavbarView: React.FC<NavbarViewProps> = ({
 				)}
 
 				<NotificationsInbox
+					triggerVariant="mobile"
 					fetchNotifications={API.getInboxNotifications}
 					markAllAsRead={API.markAllInboxNotificationsAsRead}
 					markNotificationAsRead={(notificationId) =>
@@ -139,6 +140,7 @@ export const NavbarView: React.FC<NavbarViewProps> = ({
 					codernautsEnabled={codernautsEnabled}
 					onSignOut={onSignOut}
 					canViewLicenses={canViewLicenses}
+					avatarSize="responsive"
 				/>
 			</div>
 		</div>
