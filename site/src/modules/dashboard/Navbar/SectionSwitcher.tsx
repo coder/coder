@@ -304,8 +304,10 @@ const NavigationLink: React.FC<NavigationLinkProps> = ({
 		className={cn(
 			"w-full",
 			sub && subLinkClassName,
-			active && "border-content-primary font-semibold text-content-primary",
-			active && !sub && "border-l-2 pl-1.5",
+			// The current section reads as white text; only sub-pages get the
+			// left bar, as in the design.
+			active && "text-content-primary",
+			active && sub && "border-content-primary font-semibold",
 		)}
 	>
 		<Link to={to} aria-current={active ? "page" : undefined}>
