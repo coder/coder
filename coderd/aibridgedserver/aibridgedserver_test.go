@@ -5655,17 +5655,18 @@ func TestStructuredLogging(t *testing.T) {
 	}
 }
 
-// TestInterceptionAttributionWarningOmitsMetadata asserts that the warning for
-// a malformed workspace ID carries no record metadata. With structured logging
-// off it is still written, at warn level, so content on it would reach every
-// log pipeline.
-func TestInterceptionAttributionWarningOmitsMetadata(t *testing.T) {
+// TestInterceptionAttributionWarningOmitsRequest asserts that the warning for a
+// malformed workspace ID does not log the whole record request. It is written
+// whatever the structured logging setting, and the request types share this
+// pattern with ones that carry prompt, tool input and model thought content.
+// The metadata value is only a marker for the request having been logged.
+func TestInterceptionAttributionWarningOmitsRequest(t *testing.T) {
 	t.Parallel()
 
-	const metadataCanary = "canary-metadata-81b6f3a0"
+	const requestCanary = "canary-request-81b6f3a0"
 
 	metadata := map[string]*anypb.Any{
-		"note": mustMarshalAny(t, structpb.NewStringValue(metadataCanary)),
+		"note": mustMarshalAny(t, structpb.NewStringValue(requestCanary)),
 	}
 	interceptionID := uuid.New()
 
@@ -5699,11 +5700,11 @@ func TestInterceptionAttributionWarningOmitsMetadata(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	// A logged request renders metadata as its encoded protobuf value, so
+	// A logged request renders its metadata as the encoded protobuf value, so
 	// check the encoded form as well as the plain text.
 	out := buf.String()
-	require.NotContains(t, out, metadataCanary, "record metadata reached the log output")
-	require.NotContains(t, out, base64.StdEncoding.EncodeToString(metadata["note"].GetValue()), "encoded metadata reached the log output")
+	require.NotContains(t, out, requestCanary, "record request reached the log output")
+	require.NotContains(t, out, base64.StdEncoding.EncodeToString(metadata["note"].GetValue()), "record request reached the log output")
 
 	warnings := getLogLinesWithMessage(parseLogLines(buf), "failed to parse interception attribution")
 	require.Len(t, warnings, 1)

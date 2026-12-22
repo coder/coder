@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"maps"
+	"slices"
 	"strings"
 	"testing"
 
@@ -176,18 +178,19 @@ func TestToolCallOmitsInput(t *testing.T) {
 				require.NoError(t, err)
 			}
 
-			// slogjson renders a []byte field as an array of numbers, so a
-			// substring check on the input would pass even if it were logged.
-			// Check the line's field keys instead.
+			// slogjson renders a []byte field as an array of numbers, which no
+			// substring check can match, so assert the exact field set: any
+			// added field, under any key, fails the test.
 			var line struct {
 				Message string         `json:"msg"`
 				Fields  map[string]any `json:"fields"`
 			}
 			require.NoError(t, json.Unmarshal(buf.Bytes(), &line))
 			require.Equal(t, "injected tool invoked", line.Message)
-			require.Contains(t, line.Fields, "input_bytes")
-			require.NotContains(t, line.Fields, "input", "tool input reached the log output")
-			require.NotContains(t, buf.String(), inputCanary, "tool input reached the log output")
+			require.ElementsMatch(t,
+				[]string{"name", "server", "input_bytes", "duration_sec", "error"},
+				slices.Collect(maps.Keys(line.Fields)),
+				"unexpected fields on the tool call line")
 		})
 	}
 }
