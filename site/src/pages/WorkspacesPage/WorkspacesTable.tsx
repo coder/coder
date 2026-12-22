@@ -12,7 +12,7 @@ import {
 	StarIcon,
 } from "lucide-react";
 import type React from "react";
-import { useState } from "react";
+import { useId, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "react-query";
 import { Link as RouterLink, useNavigate } from "react-router";
 import { API } from "#/api/api";
@@ -39,6 +39,7 @@ import { Checkbox } from "#/components/Checkbox/Checkbox";
 import { ConfirmDialog } from "#/components/Dialog/ConfirmDialog/ConfirmDialog";
 import { ExternalImage } from "#/components/ExternalImage/ExternalImage";
 import { InfoTooltip } from "#/components/InfoTooltip/InfoTooltip";
+import { Label } from "#/components/Label/Label";
 import { Skeleton } from "#/components/Skeleton/Skeleton";
 import { Spinner } from "#/components/Spinner/Spinner";
 import {
@@ -120,6 +121,8 @@ export const WorkspacesTable: React.FC<WorkspacesTableProps> = ({
 	const isLoading = !workspaces;
 	const isEmpty = workspaces && workspaces.length === 0;
 	const hideHeaders = isLoading || isEmpty;
+	const selectAllId = useId();
+	const selectAllLabelId = useId();
 	return (
 		<SelectableTable
 			aria-label="Workspaces"
@@ -139,20 +142,24 @@ export const WorkspacesTable: React.FC<WorkspacesTableProps> = ({
 					{/* A td, not a th: the select-all control does not label the column. */}
 					<TableCell className={cn("w-0", hideHeaders && "invisible")}>
 						{!isLoading && (
-							<Tooltip>
-								<TooltipTrigger asChild>
-									<div className="flex">
-										<SelectableTableSelectAll
-											aria-label="Select all workspaces"
-											// The invisible ::after widens the hit area to 48px. It is
-											// 40px tall so it stays inside the shorter header row and
-											// does not overlap the first workspace row.
-											className="my-0 after:absolute after:-inset-x-4 after:-inset-y-3 after:content-['']"
-										/>
-									</div>
-								</TooltipTrigger>
-								<TooltipContent>Select all workspaces</TooltipContent>
-							</Tooltip>
+							<div className="flex items-center gap-2">
+								<SelectableTableSelectAll
+									id={selectAllId}
+									aria-labelledby={selectAllLabelId}
+									// The invisible ::after widens the hit area to 48px. It is
+									// 40px tall so it stays inside the shorter header row and
+									// does not overlap the first workspace row.
+									className="my-0 after:absolute after:-inset-x-4 after:-inset-y-3 after:content-['']"
+								/>
+								{/* Shown at rest: WCAG 3.3.2 needs a label that is visible without hover or focus. */}
+								<Label
+									id={selectAllLabelId}
+									htmlFor={selectAllId}
+									className="whitespace-nowrap text-xs font-semibold"
+								>
+									Select all <span className="sr-only">workspaces</span>
+								</Label>
+							</div>
 						)}
 					</TableCell>
 					<TableHead className={cn("w-1/3", isEmpty && "invisible")}>
