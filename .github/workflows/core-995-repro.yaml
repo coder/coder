@@ -1,0 +1,54 @@
+# Temporary repro for CORE-995. Not for merge.
+name: core-995-repro
+on:
+  push:
+    branches:
+      - dfraley/core-995-repro
+
+permissions: {}
+
+jobs:
+  repro:
+    runs-on: depot-macos-latest
+    timeout-minutes: 40
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        strategy: [FILE_COPY, WAL_LOG]
+        replica: [1, 2]
+    steps:
+      - name: Disable Spotlight Indexing
+        run: |
+          sudo mdutil -a -i off || true
+          sudo launchctl bootout system /System/Library/LaunchDaemons/com.apple.metadata.mds.plist || true
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Mount tmpfs
+        run: |
+          mkdir -p /tmp/tmpfs
+          sudo mount_tmpfs -o noowners -s 8g /tmp/tmpfs
+          sw_vers; sysctl hw.memsize hw.ncpu machdep.cpu.brand_string
+
+      - name: Install psql
+        run: brew install libpq
+
+      - name: Stress
+        env:
+          STRATEGY: ${{ matrix.strategy }}
+          DURATION: "1500"
+          WORKERS: "8"
+          KEEP: "25"
+          PSQL: /opt/homebrew/opt/libpq/bin/psql
+        run: |
+          mem_gb=$(( $(sysctl -n hw.memsize) / 1073741824 ))
+          export HOG_GB=$(( mem_gb - 12 ))
+          echo "memory ${mem_gb}GB, hog ${HOG_GB}GB"
+          ( while sleep 30; do echo "vm: $(vm_stat | grep -E 'free|compressor' | tr -s ' ' | tr '\n' ' ')"; df -h /tmp/tmpfs | tail -1; done ) &
+          bash scripts/core995/run.sh coderd/database/dump.sql /tmp/tmpfs/pg
