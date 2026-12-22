@@ -40,6 +40,8 @@ import {
 import { LinkWithSearch } from "../components/LinkWithSearch";
 import { buildAgentAutomationEditPath } from "../utils/navigation";
 
+type AutomationListVariant = "list" | "card";
+
 type AutomationActionsProps = {
 	automation: ChatAutomation;
 	permissions: AuthorizationResponse | undefined;
@@ -47,7 +49,7 @@ type AutomationActionsProps = {
 	onMenuTrigger: React.ReactEventHandler<HTMLButtonElement>;
 	onDeleteAutomation: (automation: ChatAutomation) => void;
 } & (
-	| { variant: "list"; onFocusLost: () => void }
+	| { variant: AutomationListVariant; onFocusLost: () => void }
 	| { variant: "editor"; onFocusLost?: never }
 );
 
@@ -202,7 +204,7 @@ export const AutomationActions: React.FC<AutomationActionsProps> = ({
 							</Link>
 						</DropdownMenuItem>
 					)}
-				{variant === "list" && (
+				{variant !== "editor" && (
 					<DropdownMenuItem asChild>
 						<LinkWithSearch pathname={buildAgentAutomationEditPath(automation)}>
 							<PencilIcon />
@@ -234,25 +236,28 @@ export const AutomationActions: React.FC<AutomationActionsProps> = ({
 		return menu;
 	}
 	return (
-		<>
-			<AutomationSwitchCell
-				automation={automation}
-				canUpdate={Boolean(canUpdate)}
-				unavailableReason={unavailableReason}
-			/>
-			<TableCell className="w-0 pl-0">{menu}</TableCell>
-		</>
+		<AutomationListActions
+			automation={automation}
+			variant={variant}
+			menu={menu}
+			canUpdate={Boolean(canUpdate)}
+			unavailableReason={unavailableReason}
+		/>
 	);
 };
 
-type AutomationSwitchCellProps = {
+type AutomationListActionsProps = {
+	variant: AutomationListVariant;
+	menu: React.ReactNode;
 	automation: ChatAutomation;
 	canUpdate: boolean;
 	unavailableReason: string | undefined;
 };
 
-const AutomationSwitchCell: React.FC<AutomationSwitchCellProps> = ({
+const AutomationListActions: React.FC<AutomationListActionsProps> = ({
 	automation,
+	variant,
+	menu,
 	canUpdate,
 	unavailableReason,
 }) => {
@@ -284,33 +289,48 @@ const AutomationSwitchCell: React.FC<AutomationSwitchCellProps> = ({
 			? "You do not have permission to update this automation."
 			: undefined);
 
+	const toggle = (
+		<Tooltip>
+			<TooltipTrigger asChild>
+				<Switch
+					aria-label={`Enabled for ${automation.name}`}
+					aria-disabled={Boolean(updateDisabledReason)}
+					aria-busy={updateMutation.isPending}
+					checked={checked}
+					// TooltipTrigger otherwise overrides the switch's data-state.
+					data-state={checked ? "checked" : "unchecked"}
+					onCheckedChange={(enabled) => {
+						if (
+							!updateDisabledReason &&
+							!queryClient.isMutating(mutationFilter)
+						) {
+							updateMutation.mutate({ enabled });
+						}
+					}}
+				/>
+			</TooltipTrigger>
+			<TooltipContent>
+				{updateDisabledReason ??
+					(automation.enabled ? "Disable automation" : "Enable automation")}
+			</TooltipContent>
+		</Tooltip>
+	);
+	if (variant === "card") {
+		return (
+			<div className="flex items-center gap-1">
+				<label className="flex items-center gap-2 text-xs font-medium text-content-secondary">
+					Enabled
+					{toggle}
+				</label>
+				{menu}
+			</div>
+		);
+	}
 	return (
-		<TableCell className="w-0">
-			<Tooltip>
-				<TooltipTrigger asChild>
-					<Switch
-						aria-label={`Enabled for ${automation.name}`}
-						aria-disabled={Boolean(updateDisabledReason)}
-						aria-busy={updateMutation.isPending}
-						checked={checked}
-						// TooltipTrigger otherwise overrides the switch's data-state.
-						data-state={checked ? "checked" : "unchecked"}
-						onCheckedChange={(enabled) => {
-							if (
-								!updateDisabledReason &&
-								!queryClient.isMutating(mutationFilter)
-							) {
-								updateMutation.mutate({ enabled });
-							}
-						}}
-					/>
-				</TooltipTrigger>
-				<TooltipContent>
-					{updateDisabledReason ??
-						(automation.enabled ? "Disable automation" : "Enable automation")}
-				</TooltipContent>
-			</Tooltip>
-		</TableCell>
+		<>
+			<TableCell className="w-0">{toggle}</TableCell>
+			<TableCell className="w-0 pl-0">{menu}</TableCell>
+		</>
 	);
 };
 

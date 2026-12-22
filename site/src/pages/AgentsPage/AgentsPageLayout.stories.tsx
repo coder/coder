@@ -766,6 +766,7 @@ export const CreateAutomationUnsavedDraft: Story = {
 
 export const AutomationsMobile: Story = {
 	...Automations,
+	parameters: { ...Automations.parameters, pixel: { matrix: pixelWithPhone } },
 	globals: { viewport: { value: "iphone12", isRotated: false } },
 };
 

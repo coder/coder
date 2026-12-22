@@ -1,15 +1,4 @@
-import dayjs, { type Dayjs } from "dayjs";
-import timezone from "dayjs/plugin/timezone";
-import utc from "dayjs/plugin/utc";
-import {
-	Building2Icon,
-	CircleCheckIcon,
-	CircleDotIcon,
-	CircleMinusIcon,
-	CircleXIcon,
-	PlusIcon,
-	UserIcon,
-} from "lucide-react";
+import { Building2Icon, CircleDotIcon, PlusIcon, UserIcon } from "lucide-react";
 import { useQueryClient } from "react-query";
 import type {
 	AuthorizationResponse,
@@ -17,10 +6,9 @@ import type {
 	Organization,
 } from "#/api/typesGenerated";
 import { ErrorAlert } from "#/components/Alert/ErrorAlert";
-import { Avatar } from "#/components/Avatar/Avatar";
-import { AvatarData } from "#/components/Avatar/AvatarData";
 import { Badge } from "#/components/Badge/Badge";
 import { Button } from "#/components/Button/Button";
+import { EmptyState } from "#/components/EmptyState/EmptyState";
 import type { UseFilterResult } from "#/components/Filter/Filter";
 import { FilterCombobox } from "#/components/Filter/FilterCombobox/FilterCombobox";
 import { filterOptionsByText } from "#/components/Filter/FilterCombobox/filterQuery";
@@ -33,74 +21,27 @@ import {
 	getMeUserFilterOptions,
 	getUserFilterOptions,
 } from "#/components/Filter/userOptions";
+import { Loader } from "#/components/Loader/Loader";
+import { PaginationAmount } from "#/components/PaginationWidget/PaginationAmount";
 import { RetryButton } from "#/components/RetryButton/RetryButton";
 import { StatusIndicatorDot } from "#/components/StatusIndicator/StatusIndicator";
 import {
 	Table,
 	TableBody,
-	TableCell,
 	TableHead,
 	TableHeader,
 	TableRow,
 } from "#/components/Table/Table";
 import { TableEmpty } from "#/components/TableEmpty/TableEmpty";
 import { TableLoader } from "#/components/TableLoader/TableLoader";
-import {
-	Tooltip,
-	TooltipContent,
-	TooltipTrigger,
-} from "#/components/Tooltip/Tooltip";
 import { useAuthenticated } from "#/hooks/useAuthenticated";
-import { autostartDisplay } from "#/utils/schedule";
+import { useMediaQuery } from "#/hooks/useMediaQuery";
+import { mobileViewportMediaQuery } from "#/utils/mobile";
+import { AgentPageTitleBar } from "../components/AgentPageTitleBar";
 import { LinkWithSearch } from "../components/LinkWithSearch";
 import { SectionHeader } from "../components/SectionHeader";
-import { onRemovalWhileFocused } from "../utils/focus";
 import { AutomationActions } from "./AutomationActions";
-
-dayjs.extend(utc);
-dayjs.extend(timezone);
-
-const automationOwnerName = (owner: ChatAutomation["owner"]) =>
-	owner.name || owner.username || "Unknown";
-
-const ownerInitials = (name: string) =>
-	name
-		.trim()
-		.split(/\s+/, 2)
-		.map((word) => Array.from(word)[0])
-		.join("");
-
-const automationTimeZone = (automation: ChatAutomation) =>
-	automation.kind === "mcp_event"
-		? dayjs.tz.guess()
-		: automation.schedule_time_zone || "UTC";
-
-const scheduleLabel = (automation: ChatAutomation) => {
-	if (automation.kind === "mcp_event") {
-		return "MCP event";
-	}
-	if (!automation.schedule_cron) {
-		return "Schedule unavailable";
-	}
-
-	const schedule = autostartDisplay(automation.schedule_cron).trim();
-	return `${schedule} ${automationTimeZone(automation)}`;
-};
-
-const runOutcomes = {
-	accepted: {
-		icon: <CircleCheckIcon className="size-3.5 text-content-success" />,
-		label: "Accepted",
-	},
-	refused: {
-		icon: <CircleXIcon className="size-3.5 text-content-destructive" />,
-		label: "Failed",
-	},
-	skipped: {
-		icon: <CircleMinusIcon className="size-3.5 text-content-warning" />,
-		label: "Skipped",
-	},
-};
+import { AutomationItem } from "./AutomationItem";
 
 const statusOptions: readonly FilterOption[] = [
 	{
@@ -210,25 +151,12 @@ export const AgentAutomationsPageView: React.FC<
 	onMenuTrigger,
 	onDeleteAutomation,
 }) => {
+	const isMobile = useMediaQuery(mobileViewportMediaQuery);
 	const organizationsById = new Map(organizations.map((org) => [org.id, org]));
 	return (
-		<div className="flex flex-col gap-8">
-			<SectionHeader
-				label={
-					<span className="block text-2xl font-semibold">Automations</span>
-				}
-				description="Manage automations for your agents."
-				badge={<Badge variant="purple">Experimental</Badge>}
-				action={
-					<Button asChild>
-						<LinkWithSearch pathname="/agents/automations/new">
-							<PlusIcon />
-							Create automation
-						</LinkWithSearch>
-					</Button>
-				}
-			/>
-			<div className="flex flex-col gap-4">
+		<div className="flex flex-col gap-2 sm:gap-8">
+			<AutomationsHeader isMobile={isMobile} />
+			<div className="flex flex-col gap-4 max-sm:px-3 max-sm:pb-4">
 				<AutomationErrors
 					loadErrors={loadErrors}
 					onRetry={onRetry}
@@ -238,59 +166,36 @@ export const AgentAutomationsPageView: React.FC<
 				/>
 				<AutomationsFilter filter={filter} organizations={organizations} />
 				{(automations.length > 0 || isLoading || loadErrors.length === 0) && (
-					<Table
-						aria-label="Automations"
-						wrapperProps={{
-							tabIndex: 0,
-							role: "region",
-							"aria-label": "Automations table",
-						}}
+					<AutomationResults
+						isMobile={isMobile}
+						isFiltered={filter.query.trim() !== ""}
+						isLoading={isLoading}
+						count={automations.length}
+						showCount={!isLoading && loadErrors.length === 0}
 					>
-						<TableHeader>
-							<TableRow>
-								<TableHead>Name</TableHead>
-								<TableHead>Owner</TableHead>
-								<TableHead>Schedule</TableHead>
-								<TableHead>Last run</TableHead>
-								<TableHead>Enabled</TableHead>
-								<TableHead>
-									<span className="sr-only">Actions</span>
-								</TableHead>
-							</TableRow>
-						</TableHeader>
-						<TableBody size="lg">
-							{automations.length === 0 && !isLoading && (
-								<TableEmpty
-									{...(filter.query.trim() !== ""
-										? {
-												message: "No matching automations",
-												description: "Try adjusting your search or filters.",
-											}
-										: {
-												message: "No automations yet",
-												description: "Your automations will appear here.",
-											})}
-								/>
-							)}
-							{automations.map((automation) => (
-								<AutomationRow
-									key={automation.id}
-									automation={automation}
-									schedule={scheduleLabel(automation)}
-									organization={organizationsById.get(
-										automation.organization_id,
-									)}
-									now={now}
-									permissions={permissions}
-									isCheckingPermissions={isCheckingPermissions}
-									onMenuTrigger={onMenuTrigger}
-									onDeleteAutomation={onDeleteAutomation}
-									onFocusLost={onFocusLost}
-								/>
-							))}
-							{isLoading && <TableLoader />}
-						</TableBody>
-					</Table>
+						{automations.map((automation) => (
+							<AutomationItem
+								key={automation.id}
+								automation={automation}
+								organization={organizationsById.get(automation.organization_id)}
+								showOrganization={organizations.length > 1}
+								now={now}
+								isMobile={isMobile}
+								onFocusLost={onFocusLost}
+								actions={
+									<AutomationActions
+										variant={isMobile ? "card" : "list"}
+										automation={automation}
+										permissions={permissions}
+										isCheckingPermissions={isCheckingPermissions}
+										onMenuTrigger={onMenuTrigger}
+										onDeleteAutomation={onDeleteAutomation}
+										onFocusLost={onFocusLost}
+									/>
+								}
+							/>
+						))}
+					</AutomationResults>
 				)}
 			</div>
 		</div>
@@ -360,193 +265,130 @@ const AutomationErrors: React.FC<AutomationErrorsProps> = ({
 	</>
 );
 
-type AutomationRowProps = Pick<
-	AgentAutomationsPageViewProps,
-	| "now"
-	| "permissions"
-	| "isCheckingPermissions"
-	| "onMenuTrigger"
-	| "onDeleteAutomation"
-	| "onFocusLost"
-> & {
-	automation: ChatAutomation;
-	schedule: string;
-	organization: Organization | undefined;
-};
+type AutomationsHeaderProps = { isMobile: boolean };
 
-const AutomationRow: React.FC<AutomationRowProps> = ({
-	automation,
-	schedule,
-	organization,
-	now,
-	permissions,
-	isCheckingPermissions,
-	onMenuTrigger,
-	onDeleteAutomation,
-	onFocusLost,
-}) => {
-	const ownerName = automationOwnerName(automation.owner);
-	const organizationName =
-		organization?.display_name || organization?.name || "Unknown";
-	const lastRun = automation.last_run;
-	const timeProps = { timeZone: automationTimeZone(automation), now };
-
-	return (
-		<TableRow ref={onRemovalWhileFocused(onFocusLost)}>
-			<TableCell className="w-full min-w-48 max-w-0">
-				<div className="wrap-anywhere text-sm font-semibold text-content-primary">
-					{automation.name}
-				</div>
-				<Tooltip interactive>
-					<TooltipTrigger className="block w-full cursor-help truncate text-left">
-						{automation.prompt}
-					</TooltipTrigger>
-					<TooltipContent className="w-sm whitespace-pre-wrap wrap-anywhere text-sm font-normal">
-						{automation.prompt}
-					</TooltipContent>
-				</Tooltip>
-			</TableCell>
-			<TableCell className="w-44 min-w-44 max-w-44 wrap-anywhere">
-				<AvatarData
-					avatar={
-						<Avatar
-							src={automation.owner.avatar_url}
-							fallback={ownerInitials(ownerName)}
-						/>
-					}
-					title={<span className="font-medium">{ownerName}</span>}
-					subtitle={organizationName}
-				/>
-			</TableCell>
-			<TableCell className="min-w-48 max-w-56 wrap-anywhere">
-				<div className="text-sm leading-tight text-content-primary">
-					{schedule}
-				</div>
-				<ScheduleDetail automation={automation} {...timeProps} />
-			</TableCell>
-			<TableCell className="min-w-32 whitespace-nowrap">
-				<div className="text-sm">
-					<RunOutcome lastRun={lastRun} />
-				</div>
-				<AutomationTime
-					{...timeProps}
-					at={lastRun?.at ?? automation.created_at}
-					kind={lastRun ? "last" : "created"}
-				/>
-			</TableCell>
-			<AutomationActions
-				variant="list"
-				automation={automation}
-				permissions={permissions}
-				isCheckingPermissions={isCheckingPermissions}
-				onMenuTrigger={onMenuTrigger}
-				onDeleteAutomation={onDeleteAutomation}
-				onFocusLost={onFocusLost}
-			/>
-		</TableRow>
+const AutomationsHeader: React.FC<AutomationsHeaderProps> = ({ isMobile }) => {
+	const badge = (
+		<Badge variant="purple" className="max-sm:h-6 max-sm:text-2xs">
+			Experimental
+		</Badge>
 	);
-};
-
-type RunOutcomeProps = {
-	lastRun: ChatAutomation["last_run"];
-};
-
-const RunOutcome: React.FC<RunOutcomeProps> = ({ lastRun }) => {
-	if (!lastRun) {
-		return "No runs yet";
-	}
-	const { icon, label } = runOutcomes[lastRun.outcome];
-	const status = (
-		<span className="flex items-center gap-1.5 text-content-primary">
-			{icon}
-			{label}
-		</span>
+	const action = (
+		<Button
+			asChild
+			variant={isMobile ? "outline" : "default"}
+			size={isMobile ? "icon" : "lg"}
+		>
+			<LinkWithSearch
+				pathname="/agents/automations/new"
+				aria-label="Create automation"
+			>
+				<PlusIcon />
+				{!isMobile && "Create automation"}
+			</LinkWithSearch>
+		</Button>
 	);
-
-	if (!lastRun.reason) {
-		return status;
-	}
-	return (
-		<Tooltip interactive>
-			<TooltipTrigger className="cursor-help">{status}</TooltipTrigger>
-			<TooltipContent>{lastRun.reason.replaceAll("_", " ")}</TooltipContent>
-		</Tooltip>
-	);
-};
-
-type ScheduleDetailProps = {
-	automation: ChatAutomation;
-	timeZone: string;
-	now: number;
-};
-
-const ScheduleDetail: React.FC<ScheduleDetailProps> = ({
-	automation,
-	...timeProps
-}) => {
-	if (automation.kind === "mcp_event") {
-		return automation.event?.event_name || "Event unavailable";
-	}
-
-	if (!automation.enabled) {
-		// Only an enablement change updates updated_at. Runs leave it untouched.
+	if (isMobile) {
 		return (
-			<AutomationTime {...timeProps} at={automation.updated_at} kind="paused" />
+			<AgentPageTitleBar className="flex items-center gap-2 max-sm:pl-12 max-sm:pr-3">
+				<h2 className="m-0 text-2xl font-semibold text-content-primary max-[360px]:text-xl">
+					Automations
+				</h2>
+				{badge}
+				<div className="ml-auto">{action}</div>
+			</AgentPageTitleBar>
 		);
 	}
-
-	if (!automation.schedule_next_run_at) {
-		return "No upcoming runs";
-	}
 	return (
-		<AutomationTime
-			{...timeProps}
-			at={automation.schedule_next_run_at}
-			kind={automation.last_run ? "next" : "first"}
+		<SectionHeader
+			label={<span className="block text-2xl font-semibold">Automations</span>}
+			description="Manage automations for your agents."
+			badge={badge}
+			action={action}
 		/>
 	);
 };
 
-type AutomationTimeProps = {
-	at: string;
-	timeZone: string;
-	now: number;
-	kind: "created" | "paused" | "last" | "next" | "first";
+type AutomationResultsProps = {
+	isMobile: boolean;
+	isFiltered: boolean;
+	isLoading: boolean;
+	count: number;
+	showCount: boolean;
+	children: React.ReactNode;
 };
 
-const AutomationTime: React.FC<AutomationTimeProps> = ({
-	at,
-	timeZone,
-	now,
-	kind,
+const AutomationResults: React.FC<AutomationResultsProps> = ({
+	isMobile,
+	isFiltered,
+	isLoading,
+	count,
+	showCount,
+	children,
 }) => {
-	const date = dayjs(at);
-	if (!date.isValid()) {
-		return "Date unavailable";
+	const isEmpty = count === 0 && !isLoading;
+	const empty = isFiltered
+		? {
+				message: "No matching automations",
+				description: "Try adjusting your search or filters.",
+			}
+		: {
+				message: "No automations yet",
+				description: "Your automations will appear here.",
+			};
+	if (isMobile) {
+		if (isEmpty) return <EmptyState {...empty} />;
+		return (
+			<>
+				{showCount && (
+					<PaginationAmount
+						paginationUnitLabel={{
+							singular: "automation",
+							plural: "automations",
+						}}
+						limit={count}
+						totalRecords={count}
+						currentOffsetStart={1}
+						className="h-auto max-sm:mb-2"
+					/>
+				)}
+				{/* Keep list semantics in Safari. The flex items suppress the markers. */}
+				<ul
+					aria-label="Automations"
+					className="m-0 flex list-disc flex-col gap-3 p-0 empty:hidden"
+				>
+					{children}
+				</ul>
+				{isLoading && <Loader label="Loading automations" />}
+			</>
+		);
 	}
-
-	let local: Dayjs;
-	let today: boolean;
-	try {
-		local = date.tz(timeZone);
-		today = local.isSame(dayjs(now).tz(timeZone), "day");
-	} catch (error) {
-		if (error instanceof RangeError) {
-			return "Date unavailable";
-		}
-		throw error;
-	}
-
-	const formats = {
-		created: today ? "[Created today]" : "[Created] MMM D",
-		paused: "[Paused since] MMM D",
-		last: today ? "[Today], HH:mm" : "MMM D, HH:mm",
-		next: "[Next run] MMM D, HH:mm",
-		first: "[First run] MMM D, HH:mm",
-	};
 	return (
-		<time dateTime={at} title={at}>
-			{local.format(formats[kind])}
-		</time>
+		<Table
+			aria-label="Automations"
+			wrapperProps={{
+				tabIndex: 0,
+				role: "region",
+				"aria-label": "Automations table",
+			}}
+		>
+			<TableHeader>
+				<TableRow>
+					<TableHead>Name</TableHead>
+					<TableHead>Owner</TableHead>
+					<TableHead>Schedule</TableHead>
+					<TableHead>Last run</TableHead>
+					<TableHead>Enabled</TableHead>
+					<TableHead>
+						<span className="sr-only">Actions</span>
+					</TableHead>
+				</TableRow>
+			</TableHeader>
+			<TableBody size="lg">
+				{isEmpty && <TableEmpty {...empty} />}
+				{children}
+				{isLoading && <TableLoader />}
+			</TableBody>
+		</Table>
 	);
 };
