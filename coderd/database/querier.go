@@ -885,6 +885,17 @@ type sqlcQuerier interface {
 	GetProvisionerKeyByName(ctx context.Context, arg GetProvisionerKeyByNameParams) (ProvisionerKey, error)
 	GetProvisionerLogsAfterID(ctx context.Context, arg GetProvisionerLogsAfterIDParams) ([]ProvisionerJobLog, error)
 	GetQuotaAllowanceForUser(ctx context.Context, arg GetQuotaAllowanceForUserParams) (int64, error)
+	// Sum the daily cost of the latest build of each of the user's non-deleted
+	// workspaces in the organization. The LATERAL subquery reads one row per
+	// workspace through the unique (workspace_id, build_number) index instead of
+	// every build in the user's history. CommitQuota runs this query under
+	// SERIALIZABLE isolation, where a sequential scan of workspace_builds takes a
+	// relation-level SIRead lock that makes every concurrent quota commit
+	// conflict. The index reads can still be promoted: to a page lock when more
+	// than max_pred_locks_per_page rows on one page are locked, and to locks on
+	// the whole table and the whole index for owners with about 32 or more
+	// workspaces, such as the prebuilds system user. In those cases commits for
+	// unrelated owners can still conflict.
 	GetQuotaConsumedForUser(ctx context.Context, arg GetQuotaConsumedForUserParams) (int64, error)
 	// Count regular workspaces: only those whose first successful 'start' build
 	// was not initiated by the prebuild system user.
@@ -1520,6 +1531,13 @@ type sqlcQuerier interface {
 	// refresh endpoint. Does not bump updated_at: context pinning is
 	// background state and must not reorder chat lists.
 	SetChatContextSnapshot(ctx context.Context, arg SetChatContextSnapshotParams) error
+	// Bounds how long the current transaction may sit idle between statements.
+	// After idle_timeout_ms of idleness the server ends the session, which
+	// rolls back the transaction and releases its locks. The setting only
+	// tightens: it is left alone when idle_in_transaction_session_timeout is
+	// already at most idle_timeout_ms. The setting reverts when the
+	// transaction ends.
+	SetTransactionIdleTimeout(ctx context.Context, idleTimeoutMs int64) error
 	// Bounds how long later lock waits in the current transaction may block.
 	// A wait longer than lock_timeout_ms fails with lock_not_available
 	// instead of blocking. The setting reverts when the transaction ends.

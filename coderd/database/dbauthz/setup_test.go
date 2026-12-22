@@ -44,6 +44,7 @@ var skipMethods = map[string]string{
 	"AcquireLock":               "Not relevant",
 	"TryAcquireLock":            "Not relevant",
 	"SetTransactionLockTimeout": "Not relevant",
+	"SetTransactionIdleTimeout": "Not relevant",
 }
 
 // TestMethodTestSuite runs MethodTestSuite.
