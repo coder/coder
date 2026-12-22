@@ -1,5 +1,6 @@
 import { cn } from "cn";
 import { CheckIcon } from "lucide-react";
+import { Slot } from "radix-ui";
 import type React from "react";
 import { createContext, useContext, useId, useRef, useState } from "react";
 import { ChevronDownIcon } from "#/components/AnimatedIcons/ChevronDown";
@@ -155,6 +156,11 @@ export const ComboboxButton = ({
 	);
 };
 
+const ComboboxFocusContext = createContext<{
+	inputRef?: React.RefObject<HTMLInputElement | null>;
+	listRef?: React.RefObject<HTMLDivElement | null>;
+}>({});
+
 type ComboboxContentProps = React.ComponentProps<typeof PopoverContent> & {
 	shouldFilter?: boolean;
 	/** Accessible name for the search input. */
@@ -170,7 +176,8 @@ export const ComboboxContent = ({
 	onOpenAutoFocus,
 	...props
 }: ComboboxContentProps) => {
-	const commandRef = useRef<HTMLDivElement>(null);
+	const inputRef = useRef<HTMLInputElement>(null);
+	const listRef = useRef<HTMLDivElement>(null);
 	const { trigger } = useCombobox();
 
 	return (
@@ -185,36 +192,51 @@ export const ComboboxContent = ({
 				onOpenAutoFocus?.(event);
 				// Without a search input, focus would land on the popover itself,
 				// where the arrow keys never reach the command list.
-				const root = commandRef.current;
-				if (!event.defaultPrevented && !root?.querySelector("[cmdk-input]")) {
+				if (!event.defaultPrevented && !inputRef.current) {
 					event.preventDefault();
-					root?.querySelector<HTMLElement>("[cmdk-list]")?.focus();
+					listRef.current?.focus();
 				}
 			}}
 			{...props}
 		>
 			<Command
-				ref={commandRef}
 				shouldFilter={shouldFilter}
 				label={label}
 				className="min-h-0 flex-1"
 			>
-				{children}
+				<ComboboxFocusContext.Provider value={{ inputRef, listRef }}>
+					{children}
+				</ComboboxFocusContext.Provider>
 			</Command>
 		</PopoverContent>
 	);
 };
 
-export const ComboboxInput = CommandInput;
+export const ComboboxInput: React.FC<
+	React.ComponentProps<typeof CommandInput>
+> = (props) => {
+	const { inputRef } = useContext(ComboboxFocusContext);
+	return (
+		<Slot.Root ref={inputRef}>
+			<CommandInput {...props} />
+		</Slot.Root>
+	);
+};
 
 export const ComboboxList: React.FC<
 	React.ComponentProps<typeof CommandList>
 > = ({ className, ...props }) => {
+	const { listRef } = useContext(ComboboxFocusContext);
 	return (
-		<CommandList
-			className={cn("max-h-none min-h-0 flex-1 p-2 outline-hidden", className)}
-			{...props}
-		/>
+		<Slot.Root ref={listRef}>
+			<CommandList
+				className={cn(
+					"max-h-none min-h-0 flex-1 p-2 outline-hidden",
+					className,
+				)}
+				{...props}
+			/>
+		</Slot.Root>
 	);
 };
 
