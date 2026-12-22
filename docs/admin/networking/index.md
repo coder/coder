@@ -48,6 +48,44 @@ In order for clients to be able to establish direct connections:
     If either the agent or the client are unable to send and receive User Datagram Protocol (UDP) packets to a STUN server, then direct connections will not be possible.
   - Both agents and clients will then establish a [WireGuard](https://www.wireguard.com/)️ tunnel and send UDP traffic on ephemeral (high) ports.
     If a firewall between the client and the agent blocks this UDP traffic, direct connections will not be possible.
+  - To limit the agent to one UDP port, refer to [Static UDP port for workspace agents](#static-udp-port-for-workspace-agents).
+
+### Static UDP port for workspace agents
+
+By default, the workspace agent uses a random UDP port for direct connections.
+To write narrower firewall rules for your workspace network, set `CODER_AGENT_TAILNET_LISTEN_PORT` to a fixed port.
+
+Set the variable on the container or virtual machine that runs the agent, alongside `CODER_AGENT_TOKEN`.
+The agent reads the variable when it starts, so setting it in the `env` argument of the `coder_agent` resource has no effect.
+
+This example uses port 41641 with a Docker container:
+
+```tf
+resource "docker_container" "workspace" {
+  # ...
+  env = [
+    "CODER_AGENT_TOKEN=${coder_agent.main.token}",
+    "CODER_AGENT_TAILNET_LISTEN_PORT=41641",
+  ]
+}
+```
+
+With this configuration, allow the following traffic through the workspace firewall for direct connections:
+
+| Direction | Protocol | Source                    | Destination                         | Purpose                         |
+|-----------|----------|---------------------------|-------------------------------------|---------------------------------|
+| Inbound   | UDP      | Client networks, any port | Workspaces, port 41641              | Direct connections from clients |
+| Outbound  | UDP      | Workspaces, port 41641    | Client networks, any port           | Direct connections to clients   |
+| Outbound  | UDP      | Workspaces, any port      | STUN servers, port 19302 by default | Address discovery through NAT   |
+
+The variable applies only to the agent.
+Clients still use a random UDP port, so the rules can't limit the client port.
+
+If a NAT device translates the agent's source port before traffic reaches the firewall, the outbound rule for port 41641 doesn't match.
+
+If another process already uses the port, the agent uses a random port instead and doesn't fail to start.
+When multiple agents share a host's network, give each agent a different port.
+If the firewall blocks the port that the agent uses, connections [relay through the control plane](#relayed-connections) instead.
 
 ## Control plane
 
