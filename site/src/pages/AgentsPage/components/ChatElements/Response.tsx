@@ -77,13 +77,12 @@ const markdownRootClassName = cn(
 	"[&>p+:is(ul,ol)]:mt-2",
 	"[&_ul]:pl-6 [&_ol]:pl-6 [&_li]:relative [&_li]:list-none",
 	// Beats Streamdown's own nested-list indent.
-	"[&_li>ul]:pl-4 [&_li>ol]:pl-6 [&_.task-list-item>ul]:pl-10",
-	"[&_ul>li:not(.task-list-item)]:before:absolute [&_ul>li:not(.task-list-item)]:before:-left-6 [&_li>ul>li:not(.task-list-item)]:before:-left-4 [&_ul>li:not(.task-list-item)]:before:top-[calc(0.125rem_+_0.5lh)] [&_ul>li:not(.task-list-item)]:before:-translate-y-1/2",
+	"[&_li>ul]:pl-4 [&_li>ol]:pl-6 [&_li>ul:has(>.task-list-item)]:pl-6",
+	"[&_ul>li:not(.task-list-item)]:before:absolute [&_ul>li:not(.task-list-item)]:before:-left-6 [&_li>ul>li:not(.task-list-item)]:before:-left-4 [&_li>ul:has(>.task-list-item)>li:not(.task-list-item)]:before:-left-6 [&_ul>li:not(.task-list-item)]:before:top-[calc(0.125rem_+_0.5lh)] [&_ul>li:not(.task-list-item)]:before:-translate-y-1/2",
 	"[&_ul>li:not(.task-list-item)]:before:size-[5px] [&_ul>li:not(.task-list-item)]:before:rounded-full [&_ul>li:not(.task-list-item)]:before:bg-current",
 	"[&_ul_ul>li:not(.task-list-item)]:before:size-1.5 [&_ul_ul>li:not(.task-list-item)]:before:border [&_ul_ul>li:not(.task-list-item)]:before:border-current [&_ul_ul>li:not(.task-list-item)]:before:bg-transparent",
 	"[&_ol>li:not(.task-list-item)]:before:absolute [&_ol>li:not(.task-list-item)]:before:-left-6 [&_ol>li:not(.task-list-item)]:before:top-0.5 [&_ol>li:not(.task-list-item)]:before:tabular-nums [&_ol>li:not(.task-list-item)]:before:content-[counter(list-item)_'.']",
 	"[&>:is(ul,ol)>li+li]:mt-1.5 [&_li>:is(ul,ol)]:mt-0.5 [&_li>:is(ul,ol)>li+li]:mt-0.5",
-	"[&_:is(ul,ol)>li.task-list-item]:-ml-6 [&_li>ul>li.task-list-item]:-ml-4",
 	// Streamdown renders every paragraph in a list item inline, which joins
 	// the paragraphs of a multi-paragraph item into one line.
 	"[&_li]:py-0.5 [&_li>p]:my-0 [&_li>p]:block [&_li>p+p]:mt-2",
@@ -226,9 +225,8 @@ const createComponents = (
 				<span
 					aria-hidden="true"
 					className={cn(
-						"mr-2 inline-flex size-4 shrink-0 items-center justify-center",
+						"absolute -left-6 top-[calc(0.125rem_+_0.5lh)] flex size-4 -translate-y-1/2 items-center justify-center",
 						"rounded-sm border",
-						"align-middle relative -top-px",
 						checked
 							? "border-content-link bg-content-link text-white"
 							: "bg-surface-primary",
