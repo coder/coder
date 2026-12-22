@@ -25,7 +25,7 @@ or Codex.
 
 Coder Agents is not a replacement for your text editor or IDE. It is the
 primary interface where developers work with and orchestrate coding agents.
-Developers still connect to workspaces via VS Code, Cursor, JetBrains, or any
+Developers still connect to workspaces via VS Code, Grok Build, JetBrains, or any
 other editor to review, refine, and complete work that the agent produces.
 
 ## Who Coder Agents is for

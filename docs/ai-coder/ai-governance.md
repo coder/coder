@@ -3,7 +3,7 @@ title: AI Governance
 ---
 
 Coder Workspaces already lets teams run AI tools like
-[Cursor](https://registry.coder.com/modules/coder/cursor) and
+[Grok Build](https://registry.coder.com/modules/coder/cursor) and
 [Claude Code](https://registry.coder.com/modules/coder/claude-code) inside their
 development environments. As adoption grows, many enterprises also need
 observability, management, and policy controls to support secure and auditable
@@ -28,7 +28,7 @@ AI-powered IDEs and coding agents in a controlled, observable way.
 
 It's a good fit if you're:
 
-- Rolling out AI-powered IDEs like Cursor and AI coding agents like Claude Code
+- Rolling out AI-powered IDEs like Grok Build and AI coding agents like Claude Code
   across teams
 - Looking to centrally observe, audit, and govern AI activity in Coder
   Workspaces
