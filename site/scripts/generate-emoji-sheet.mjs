@@ -38,11 +38,17 @@ const INTEGRITY =
  * as copies of the fully-qualified image.
  */
 const LEGACY_ALIASES = [
+	// couple with heart: man, man
 	"1f468-200d-2764-200d-1f468.png",
+	// kiss: man, man
 	"1f468-200d-2764-200d-1f48b-200d-1f468.png",
+	// couple with heart: woman, man
 	"1f469-200d-2764-200d-1f468.png",
+	// couple with heart: woman, woman
 	"1f469-200d-2764-200d-1f469.png",
+	// kiss: woman, man
 	"1f469-200d-2764-200d-1f48b-200d-1f468.png",
+	// kiss: woman, woman
 	"1f469-200d-2764-200d-1f48b-200d-1f469.png",
 ];
 
