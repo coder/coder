@@ -11,7 +11,7 @@ state: [early access]
 Projects group related Coder Agents chats.
 Every chat in a project gets the project's instructions, skills, and memory, so you don't repeat the same context in each chat.
 Select **Projects** below **New chat** in the **Agents** page sidebar to see your projects as cards.
-On a small screen, open the **More options** menu at the top of the page and select **Projects**.
+On a small screen, open the **Agents** menu at the top of the page and select **Projects**.
 The **Your projects** tab lists the projects you own.
 The **Shared with you** tab lists projects that other users own and you can use.
 Each card shows **Needs attention** or **Thinking** if one of your chats in the project is in that state, or else how many of your chats are unread or read.
