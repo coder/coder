@@ -47,7 +47,7 @@ export const InboxButton: React.FC<InboxButtonProps> = ({
 						"origin-center animate-in zoom-in-0 fade-in-0 duration-500",
 						"[animation-timing-function:cubic-bezier(0.34,1.36,0.64,1)]",
 						isMobileVariant &&
-							"[--unread-badge-size:14px] min-w-3.5 h-3.5 px-0.5 text-[8px] top-2 right-2 mr-0 mt-0 md:[--unread-badge-size:18px] md:min-w-(--unread-badge-size) md:h-(--unread-badge-size) md:px-1 md:text-2xs md:top-0 md:right-0 md:-mr-(--offset) md:-mt-(--offset)",
+							"[--unread-badge-size:14px] min-w-3.5 h-3.5 px-0.5 text-[8px] top-[3px] left-[calc(50%+3px)] right-auto mr-0 mt-0 md:[--unread-badge-size:18px] md:min-w-(--unread-badge-size) md:h-(--unread-badge-size) md:px-1 md:text-2xs md:top-0 md:right-0 md:-mr-(--offset) md:-mt-(--offset)",
 					)}
 				/>
 			)}
