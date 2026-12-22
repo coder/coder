@@ -2,6 +2,7 @@ package chatd
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -321,17 +322,28 @@ func pendingPromptDominates(prepared turnEnvironment) bool {
 	if len(history) >= len(prepared.Prompt) {
 		return false
 	}
-	pendingBytes := chatloop.EstimatePromptSize(prepared.Prompt[len(history):])
-	var historyBytes int
-	for _, msg := range history {
+	// A 413 need not report the provider limit. Prefer keeping history
+	// when most bytes would be replayed even after compaction.
+	pendingBytes := estimatedConversationBytes(prepared.Prompt[len(history):])
+	return pendingBytes > 0 && pendingBytes >= estimatedConversationBytes(history)
+}
+
+func estimatedConversationBytes(messages []fantasy.Message) int {
+	var size int
+	for _, msg := range messages {
 		if msg.Role == fantasy.MessageRoleSystem {
 			continue
 		}
 		for _, part := range msg.Content {
-			historyBytes += chatloop.ContentPartSize(part)
+			// Tool media is already base64, but uploads hold raw bytes.
+			if file, ok := fantasy.AsMessagePart[fantasy.FilePart](part); ok {
+				size += base64.StdEncoding.EncodedLen(len(file.Data))
+			} else {
+				size += chatloop.ContentPartSize(part)
+			}
 		}
 	}
-	return pendingBytes > 0 && pendingBytes >= historyBytes
+	return size
 }
 
 func generationCompactionThreshold(compaction *generationCompaction) int32 {
@@ -761,7 +773,9 @@ func (s *taskStarter) runGenerationStep(
 		}
 		if pendingPromptDominates(prepared) {
 			classified := chaterror.Classify(actionErr)
-			classified.Message = "The request is too large. Shorten your message or remove attachments and try again."
+			classified.Message = "The request is too large. Sending another message still includes unanswered messages and their attachments. " +
+				"Edit the oversized message to shorten it or remove attachments. Editing deletes later messages. " +
+				"To keep the transcript and start with fresh context, send /clear."
 			actionErr = chaterror.WithClassification(actionErr, classified)
 			break
 		}

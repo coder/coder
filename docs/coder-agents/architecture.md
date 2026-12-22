@@ -87,7 +87,11 @@ If the model provider rejects a request as too large with HTTP 413, Coder can ru
 Coder compacts after this error only when automatic compaction is on for the model and the agent has replied after the last compaction or `/clear`.
 Coder skips compaction when it estimates that your pending messages are at least as large as the history that compaction can summarize.
 In that case, Coder shows an error.
-Shorten your message or remove attachments, then try again.
+
+Sending a shorter follow-up still includes the unanswered message and its attachments.
+Edit the rejected message to shorten it or remove attachments.
+Editing deletes later messages.
+To keep the transcript and start with fresh context, send `/clear` instead.
 
 If the summary request is also too large, Coder retries it and can leave large earlier attachments and tool result media, such as screenshots, out of the request.
 That content stays in the conversation, and Coder doesn't delete it.

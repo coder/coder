@@ -5386,7 +5386,7 @@ func TestActiveServer_Compaction(t *testing.T) {
 		{"stops if the compacted request still returns HTTP 413", thresholdPercent, database.ChatStatusError, 1, 3, false},
 		{"respects disabled compaction on HTTP 413", 100, database.ChatStatusError, 0, 2, false},
 		{"retries the summary after HTTP 413", thresholdPercent, database.ChatStatusWaiting, 2, 3, false},
-		{"preserves history when the pending upload dominates HTTP 413", thresholdPercent, database.ChatStatusError, 0, 2, true},
+		{"preserves history when the pending upload dominates HTTP 413", thresholdPercent, database.ChatStatusError, 0, 3, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -5413,6 +5413,12 @@ func TestActiveServer_Compaction(t *testing.T) {
 				case 1:
 					return chattest.AnthropicStreamingResponse(chattest.AnthropicTextChunks("earlier answer")...)
 				case 3:
+					if tc.pendingUpload {
+						assert.Contains(t, body, "pending follow-up")
+						assert.Contains(t, body, `"image/png"`)
+						assert.Contains(t, body, "hello?")
+						break
+					}
 					assert.Contains(t, body, compactionSummary)
 					assert.Contains(t, body, "pending follow-up")
 					if tc.want == database.ChatStatusWaiting {
@@ -5436,7 +5442,9 @@ func TestActiveServer_Compaction(t *testing.T) {
 			if tc.pendingUpload {
 				file, err := db.InsertChatFile(ctx, database.InsertChatFileParams{
 					OwnerID: user.ID, OrganizationID: org.ID,
-					Name: "upload.png", Mimetype: "image/png", Data: make([]byte, 64<<10),
+					// The pending message outweighs the 31-byte history only
+					// after encoding these 12 bytes as 16 base64 characters.
+					Name: "upload.png", Mimetype: "image/png", Data: make([]byte, 12),
 				})
 				require.NoError(t, err)
 				content = append(content, codersdk.ChatMessageFile(file.ID, file.Mimetype, file.Name))
@@ -5448,7 +5456,17 @@ func TestActiveServer_Compaction(t *testing.T) {
 			require.NoError(t, err)
 			chat = waitForChatStatus(ctx, t, db, chat.ID, tc.want)
 			if tc.pendingUpload {
-				assert.Contains(t, chatLastErrorMessage(chat.LastError), "attachments")
+				message := chatLastErrorMessage(chat.LastError)
+				assert.Contains(t, message, "Edit")
+				assert.Contains(t, message, "attachments")
+				assert.Contains(t, message, "/clear")
+				_, err = server.SendMessage(ctx, chatd.SendMessageOptions{
+					ChatID: chat.ID, CreatedBy: user.ID, ModelConfigID: model.ID,
+					Content: []codersdk.ChatMessagePart{codersdk.ChatMessageText("hello?")},
+				})
+				require.NoError(t, err)
+				chat = waitForChatStatus(ctx, t, db, chat.ID, database.ChatStatusError)
+				require.Equal(t, message, chatLastErrorMessage(chat.LastError))
 			}
 			require.Equal(t, tc.wantSummaries, summaries.Load())
 			require.Equal(t, tc.wantStreams, streams.Load())
@@ -6313,8 +6331,18 @@ func TestActiveServer_CompactionModelOverride(t *testing.T) {
 		overrideModel        string
 		effort               string
 		keepsTools           bool
+		rejectToolResult     bool
 		assertSummaryRequest func(t *testing.T, req *chattest.AnthropicRequest)
 	}{
+		{
+			name:             "HTTP 413 after tool execution below both thresholds",
+			overrideModel:    overrideModelName,
+			effort:           "high",
+			rejectToolResult: true,
+			assertSummaryRequest: func(t *testing.T, req *chattest.AnthropicRequest) {
+				assert.Contains(t, anthropicRequestBody(t, *req), "package main")
+			},
+		},
 		{
 			// Claude 3.5 predates extended thinking, so effort sends
 			// neither thinking nor output_config.
@@ -6386,11 +6414,22 @@ func TestActiveServer_CompactionModelOverride(t *testing.T) {
 				require.Equal(t, chatModelName, req.Model)
 				switch streamCount.Add(1) {
 				case 1:
+					if tc.rejectToolResult {
+						return readFileResponseWithInputTokens("/tmp/a.txt", 100)
+					}
 					// A large window keeps the summary cap clamp
 					// (limit minus usage and reserves) above the
 					// minimum legacy thinking budget so the effort
 					// mapping stays observable on the summary request.
 					return readFileResponseWithInputTokens("/tmp/a.txt", 80_000)
+				case 2:
+					if tc.rejectToolResult {
+						assert.Contains(t, body, "package main")
+						return chattest.AnthropicResponse{Error: &chattest.ErrorResponse{
+							StatusCode: http.StatusRequestEntityTooLarge, Type: "request_too_large", Message: "Request body too large",
+						}}
+					}
+					fallthrough
 				default:
 					require.Contains(t, body, compactionSummary)
 					require.Empty(t, string(req.OutputConfig),
