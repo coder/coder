@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, fn, screen, userEvent, within } from "storybook/test";
-import { aiModelLookupKey } from "#/api/queries/aiModels";
+import { aiModelLookupKey } from "#/api/queries/aiProviders";
 import { getKnownModelsForProvider } from "#/modules/aiModels/knownModels/catalog";
 import { deriveProviderStates } from "#/modules/aiModels/providerStates";
 import {

@@ -239,7 +239,7 @@ When your deployment has AI Governance and you can create AI Governance models, 
 1. Select **Add configuration** for each Coder Agents configuration you want, and set its **Context limit**.
 1. Select **Create model**.
 
-Prices are in United States dollars per 1 million tokens.
+Prices are in United States dollars per 1 million tokens, with up to six decimal places.
 Leave every price blank to use the site-wide price.
 A price of `0` makes those tokens free, and a blank field in a partly set price leaves those tokens unpriced.
 

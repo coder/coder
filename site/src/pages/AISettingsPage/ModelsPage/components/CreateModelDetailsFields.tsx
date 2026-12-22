@@ -14,7 +14,7 @@ import { ModelFormProviderSelect } from "./ModelFormProviderSelect";
 export type ExistingModelNotice = { message: string; href: string };
 
 /** The organization, provider, identifier and display name of a new model. */
-export const ModelDetailsSection: React.FC<{
+export const CreateModelDetailsFields: React.FC<{
 	form: FormikContextType<CreateModelFormValues>;
 	providerStates: readonly ProviderState[];
 	selectedProviderState: ProviderState;

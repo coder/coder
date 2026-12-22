@@ -6,68 +6,39 @@ import { findKnownModelByCanonicalId } from "#/modules/aiModels/knownModels/cata
 import {
 	buildInitialModelFormValues,
 	buildModelConfigFromForm,
-	compressionThresholdSchema,
-	contextLimitSchema,
-	type ModelFormValues,
-	parsePositiveInteger,
-	parseThresholdInteger,
 } from "#/modules/aiModels/modelConfigFormLogic";
-import { dollarsToMicros } from "#/utils/currency";
 import { generateUUID } from "#/utils/random";
+import {
+	type ConfigurationFormValues,
+	configurationValidationSchema,
+	parseConfigurationValues,
+} from "../ModelPage/configurationRequests";
+import {
+	inputsToPrice,
+	type PriceInputs,
+	priceFields,
+	priceInputsSchema,
+	priceToInputs,
+} from "../ModelPage/modelPricing";
 
 /** One Coder Agents configuration card. `id` keys the card in the list. */
-export type ConfigurationValues = { id: string } & Pick<
-	ModelFormValues,
-	"displayName" | "contextLimit" | "compressionThreshold" | "config"
->;
-
-/** Dollar amounts per million tokens, as typed. Blank means not set. */
-type PriceValues = {
-	input: string;
-	output: string;
-	cacheRead: string;
-	cacheWrite: string;
-};
+export type ConfigurationValues = { id: string } & ConfigurationFormValues;
 
 /** Values of the create model form. */
 export type CreateModelFormValues = {
 	model: string;
 	displayName: string;
-	prices: PriceValues;
+	prices: PriceInputs;
 	configurations: ConfigurationValues[];
 };
-
-/** The price inputs, in display order. */
-export const priceFields: ReadonlyArray<{
-	key: keyof PriceValues;
-	label: string;
-}> = [
-	{ key: "input", label: "Input" },
-	{ key: "output", label: "Output" },
-	{ key: "cacheRead", label: "Cache read" },
-	{ key: "cacheWrite", label: "Cache write" },
-];
 
 /** A blank form: no price and no configurations. */
 export const initialCreateModelFormValues: CreateModelFormValues = {
 	model: "",
 	displayName: "",
-	prices: { input: "", output: "", cacheRead: "", cacheWrite: "" },
+	prices: priceToInputs(null),
 	configurations: [],
 };
-
-const isValidPrice = (value: string): boolean => {
-	const trimmed = value.trim();
-	if (trimmed === "") return true;
-	const parsed = Number(trimmed);
-	return Number.isFinite(parsed) && parsed >= 0;
-};
-
-const priceSchema = Yup.string().test(
-	"price",
-	"Enter a price of 0 or more.",
-	(value) => isValidPrice(value ?? ""),
-);
 
 /**
  * Validates the form. Provider config fields are validated separately by
@@ -75,45 +46,17 @@ const priceSchema = Yup.string().test(
  */
 export const createModelValidationSchema = Yup.object({
 	model: Yup.string().trim().required("Model identifier is required."),
-	prices: Yup.object({
-		input: priceSchema,
-		output: priceSchema,
-		cacheRead: priceSchema,
-		cacheWrite: priceSchema,
-	}),
-	configurations: Yup.array().of(
-		Yup.object({
-			contextLimit: contextLimitSchema,
-			compressionThreshold: compressionThresholdSchema,
-		}),
-	),
+	prices: priceInputsSchema,
+	configurations: Yup.array().of(configurationValidationSchema(undefined)),
 });
 
 /**
  * How many price fields are blank while others are set. Blank fields of a
  * partly set price are unpriced: they don't fall back to the site-wide price.
  */
-export const countUnpricedFields = (prices: PriceValues): number => {
-	const blank = priceFields.filter(({ key }) => prices[key].trim() === "");
+export const countUnpricedFields = (prices: PriceInputs): number => {
+	const blank = priceFields.filter(([, key]) => prices[key].trim() === "");
 	return blank.length === priceFields.length ? 0 : blank.length;
-};
-
-const priceToMicros = (value: string): number | null =>
-	value.trim() === "" ? null : dollarsToMicros(value);
-
-/** Returns undefined when every field is blank, so the site-wide price applies. */
-const buildPriceRequest = (
-	prices: PriceValues,
-): TypesGen.AIModelTokenPrices | undefined => {
-	if (priceFields.every(({ key }) => prices[key].trim() === "")) {
-		return undefined;
-	}
-	return {
-		input_price: priceToMicros(prices.input),
-		output_price: priceToMicros(prices.output),
-		cache_read_price: priceToMicros(prices.cacheRead),
-		cache_write_price: priceToMicros(prices.cacheWrite),
-	};
 };
 
 /** Provider config errors for each card, keyed by card index. */
@@ -126,39 +69,44 @@ export const configurationFieldErrors = (
 			buildModelConfigFromForm(providerType, configuration.config).fieldErrors,
 	);
 
-/** Builds the request that creates the model, its price and its configurations. */
+/**
+ * Builds the request that creates the model, its price and its
+ * configurations, or returns undefined while a configuration's provider
+ * option is invalid. A price with every field blank is left out, so the
+ * site-wide price applies.
+ */
 export const buildCreateAIModelRequest = (
 	values: CreateModelFormValues,
 	{ providerId, providerType }: { providerId: string; providerType: string },
-): TypesGen.CreateAIModelRequest => {
+): TypesGen.CreateAIModelRequest | undefined => {
+	const configurations: TypesGen.CreateAIModelCoderAgentsConfiguration[] = [];
+	for (const configuration of values.configurations) {
+		const parsed = parseConfigurationValues(providerType, configuration);
+		if (!parsed) {
+			return undefined;
+		}
+		configurations.push({
+			enabled: true,
+			// A blank name falls back to the model's display name on the server.
+			...(parsed.displayName && { display_name: parsed.displayName }),
+			...(parsed.contextLimit !== null && {
+				context_limit: parsed.contextLimit,
+			}),
+			...(parsed.compressionThreshold !== null && {
+				compression_threshold: parsed.compressionThreshold,
+			}),
+			...(parsed.modelConfig && { model_config: parsed.modelConfig }),
+		});
+	}
 	const displayName = values.displayName.trim();
-	const configurations = values.configurations.map(
-		(configuration): TypesGen.CreateAIModelCoderAgentsConfiguration => {
-			const configDisplayName = configuration.displayName.trim();
-			const contextLimit = parsePositiveInteger(configuration.contextLimit);
-			const threshold = parseThresholdInteger(
-				configuration.compressionThreshold,
-			);
-			const { modelConfig } = buildModelConfigFromForm(
-				providerType,
-				configuration.config,
-			);
-			return {
-				enabled: true,
-				// A blank name falls back to the model's display name on the server.
-				...(configDisplayName && { display_name: configDisplayName }),
-				...(contextLimit !== null && { context_limit: contextLimit }),
-				...(threshold !== null && { compression_threshold: threshold }),
-				...(modelConfig && { model_config: modelConfig }),
-			};
-		},
+	const hasPrice = priceFields.some(
+		([, key]) => values.prices[key].trim() !== "",
 	);
-	const price = buildPriceRequest(values.prices);
 	return {
 		provider_id: providerId,
 		model: values.model.trim(),
 		...(displayName && { display_name: displayName }),
-		...(price && { price }),
+		...(hasPrice && { price: inputsToPrice(values.prices) }),
 		...(configurations.length > 0 && {
 			coder_agents_configurations: configurations,
 		}),

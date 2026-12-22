@@ -6,7 +6,6 @@ import {
 	PlusIcon,
 } from "lucide-react";
 import { useState } from "react";
-import { getVisibleProviderFields } from "#/api/chatModelOptions";
 import { Button } from "#/components/Button/Button";
 import {
 	Collapsible,
@@ -19,42 +18,17 @@ import {
 	DropdownMenuItem,
 	DropdownMenuTrigger,
 } from "#/components/DropdownMenu/DropdownMenu";
-import { FormField } from "#/components/FormField/FormField";
-import { Separator } from "#/components/Separator/Separator";
-import {
-	GeneralModelConfigFields,
-	ModelConfigFields,
-	ReasoningEffortConfigFields,
-} from "#/modules/aiModels/ModelConfigFields";
 import { getFormHelpers } from "#/utils/formUtils";
 import {
-	CompressionThresholdField,
+	ConfigurationTuningSections,
 	ContextLimitField,
+	DisplayNameField,
 } from "./CoderAgentsConfigurationFields";
 import {
 	type ConfigurationValues,
 	type CreateModelFormValues,
 	inheritedDisplayName,
 } from "./createModelFormLogic";
-import { CollapsibleSection } from "./ModelFormFields";
-
-type ConfigurationSubsectionProps = {
-	title: string;
-	description: string;
-	children: React.ReactNode;
-};
-
-const ConfigurationSubsection: React.FC<ConfigurationSubsectionProps> = ({
-	title,
-	description,
-	children,
-}) => (
-	<div>
-		<h4 className="m-0 text-sm text-content-primary">{title}</h4>
-		<p className="m-0 mb-3 text-xs text-content-secondary">{description}</p>
-		{children}
-	</div>
-);
 
 const cardHasErrors = (
 	form: FormikContextType<CreateModelFormValues>,
@@ -86,6 +60,7 @@ const CoderAgentsConfigurationCard: React.FC<
 	onRemove,
 }) => {
 	const [open, setOpen] = useState(true);
+	const [providerConfigOpen, setProviderConfigOpen] = useState(false);
 	const [advancedOpen, setAdvancedOpen] = useState(false);
 	const getFieldHelpers = getFormHelpers(form);
 	const prefix = `configurations[${index}].`;
@@ -95,7 +70,6 @@ const CoderAgentsConfigurationCard: React.FC<
 	// Keep errors visible: a collapsed card or section would hide them.
 	const hasErrors = cardHasErrors(form, index, fieldErrors);
 	const isOpen = open || hasErrors;
-	const hasProviderFields = getVisibleProviderFields(provider).length > 0;
 
 	return (
 		<Collapsible
@@ -134,72 +108,33 @@ const CoderAgentsConfigurationCard: React.FC<
 			<CollapsibleContent>
 				<div className="flex flex-col gap-4 pt-4 pl-6">
 					<div className="grid items-start gap-4 sm:grid-cols-2">
-						<FormField
+						<DisplayNameField
 							field={getFieldHelpers(`${prefix}displayName`)}
-							label="Display name"
-							description="Defaults to the model's display name if blank."
-							descriptionPosition="below"
-							placeholder={inheritedName || "Model name"}
 							disabled={disabled}
+							placeholder={inheritedName || "Model name"}
+							description="Defaults to the model's display name if blank."
 						/>
 						<ContextLimitField
 							field={getFieldHelpers(`${prefix}contextLimit`)}
 							disabled={disabled}
 						/>
 					</div>
-					<Separator />
-					<CollapsibleSection
-						title="Advanced"
-						description="Provider-specific behavior and low-level parameters. Most configurations leave these as is."
-						open={advancedOpen || hasErrors}
-						onOpenChange={setAdvancedOpen}
-						className="p-0"
-						contentClassName="flex flex-col gap-4 pt-3 pl-6"
-					>
-						{hasProviderFields && (
-							<>
-								<ConfigurationSubsection
-									title="Provider configuration"
-									description="Tune provider-specific behavior like reasoning, tool calling, and web search."
-								>
-									<ModelConfigFields
-										provider={provider}
-										form={form}
-										fieldErrors={fieldErrors}
-										disabled={disabled}
-										namePrefix={prefix}
-									>
-										<ReasoningEffortConfigFields
-											provider={provider}
-											form={form}
-											fieldErrors={fieldErrors}
-											disabled={disabled}
-											namePrefix={prefix}
-										/>
-									</ModelConfigFields>
-								</ConfigurationSubsection>
-								<Separator />
-							</>
-						)}
-						<ConfigurationSubsection
-							title="General"
-							description="Low-level parameters like temperature and penalties. Rarely need changing."
-						>
-							<div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-								<GeneralModelConfigFields
-									provider={provider}
-									form={form}
-									fieldErrors={fieldErrors}
-									disabled={disabled}
-									namePrefix={prefix}
-								/>
-								<CompressionThresholdField
-									field={getFieldHelpers(`${prefix}compressionThreshold`)}
-									disabled={disabled}
-								/>
-							</div>
-						</ConfigurationSubsection>
-					</CollapsibleSection>
+					<div className="overflow-hidden rounded-lg border">
+						<ConfigurationTuningSections
+							provider={provider}
+							form={form}
+							fieldErrors={fieldErrors}
+							disabled={disabled}
+							namePrefix={prefix}
+							compressionThresholdField={getFieldHelpers(
+								`${prefix}compressionThreshold`,
+							)}
+							showProviderConfig={providerConfigOpen || hasErrors}
+							setShowProviderConfig={setProviderConfigOpen}
+							showAdvanced={advancedOpen || hasErrors}
+							setShowAdvanced={setAdvancedOpen}
+						/>
+					</div>
 				</div>
 			</CollapsibleContent>
 		</Collapsible>

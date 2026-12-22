@@ -9,10 +9,10 @@ import {
 import { Link } from "#/components/Link/Link";
 import { docs } from "#/utils/docs";
 import { getFormHelpers } from "#/utils/formUtils";
+import { priceFields } from "../ModelPage/modelPricing";
 import {
 	type CreateModelFormValues,
 	countUnpricedFields,
-	priceFields,
 } from "./createModelFormLogic";
 
 /** The organization's price for the model, in USD per million tokens. */
@@ -44,7 +44,7 @@ export const OrgPriceFields: React.FC<{
 				</p>
 			</div>
 			<div className="grid grid-cols-2 gap-4 md:grid-cols-4">
-				{priceFields.map(({ key, label }) => {
+				{priceFields.map(([label, key]) => {
 					const field = getFieldHelpers(`prices.${key}`);
 					return (
 						<FormField

@@ -18,7 +18,11 @@ import {
 	MockOrganizationPermissions,
 } from "#/testHelpers/entities";
 import { renderWithRouter } from "#/testHelpers/renderHelpers";
-import { OrganizationModelsContext } from "../organizationModels";
+import {
+	OrganizationModelsContext,
+	organizationAIModelPath,
+	organizationModelPath,
+} from "../organizationModels";
 import AddModelPage from "./AddModelPage";
 
 const dashboard = vi.hoisted(() => ({ aibridgeEnabled: true }));
@@ -59,7 +63,7 @@ const renderPage = (
 	});
 	vi.spyOn(API.experimental, "getAIModelPrices").mockResolvedValue([]);
 	const path = "/ai/settings/models/add";
-	renderWithRouter(
+	const { router } = renderWithRouter(
 		createMemoryRouter(
 			[
 				{
@@ -78,12 +82,16 @@ const renderPage = (
 					),
 				},
 				{ path: "/ai/settings/models/:modelId", element: null },
+				{
+					path: "/ai/settings/models/governance/:aiModelId",
+					element: null,
+				},
 				{ path: "/ai/settings/models", element: null },
 			],
 			{ initialEntries: [`${path}${search}`] },
 		),
 	);
-	return userEvent.setup();
+	return { user: userEvent.setup(), router };
 };
 
 const selectKnownModel = async (user: ReturnType<typeof userEvent.setup>) => {
@@ -105,7 +113,7 @@ describe("AddModelPage", () => {
 			const createAIModel = vi
 				.spyOn(API.experimental, "createAIModel")
 				.mockResolvedValue(MockAIModel);
-			const user = renderPage(MockOrganizationPermissions);
+			const { user } = renderPage(MockOrganizationPermissions);
 
 			await selectKnownModel(user);
 			const addButton = screen.getByRole("button", {
@@ -137,7 +145,7 @@ describe("AddModelPage", () => {
 			const createAIModel = vi
 				.spyOn(API.experimental, "createAIModel")
 				.mockResolvedValue(MockAIModel);
-			const user = renderPage(MockOrganizationPermissions);
+			const { user } = renderPage(MockOrganizationPermissions);
 
 			await selectKnownModel(user);
 			await user.click(screen.getByRole("button", { name: /create model/i }));
@@ -155,25 +163,40 @@ describe("AddModelPage", () => {
 				aiModels: [MockAIModel],
 				models: [],
 				message: /already exists in/i,
+				modelPath: organizationAIModelPath(
+					MockDefaultOrganization,
+					MockAIModel.id,
+				),
 			},
 			{
 				name: "a Coder Agents configuration",
 				aiModels: [],
 				models: [{ ...MockChatModel, model: knownModel.modelIdentifier }],
 				message: /coder agents already uses this model/i,
+				modelPath: organizationModelPath(
+					MockDefaultOrganization,
+					MockChatModel.id,
+				),
 			},
 		])(
-			"blocks creating a model that has $name",
-			async ({ aiModels, models, message }) => {
+			"blocks creating a model that has $name and links to it",
+			async ({ aiModels, models, message, modelPath }) => {
 				vi.spyOn(API.experimental, "getAIModels").mockResolvedValue(aiModels);
 				const createAIModel = vi.spyOn(API.experimental, "createAIModel");
-				const user = renderPage(MockOrganizationPermissions, { models });
+				const { user, router } = renderPage(MockOrganizationPermissions, {
+					models,
+				});
 
 				await selectKnownModel(user);
 				await screen.findByText(message);
 				await user.click(screen.getByRole("button", { name: /create model/i }));
-
 				expect(createAIModel).not.toHaveBeenCalled();
+
+				// The typed identifier is unsaved, so leaving asks first.
+				await user.click(screen.getByRole("link", { name: /view model/i }));
+				await user.click(await screen.findByRole("button", { name: "Leave" }));
+				const { pathname, search } = router.state.location;
+				expect(`${pathname}${search}`).toBe(modelPath);
 			},
 		);
 
@@ -184,7 +207,7 @@ describe("AddModelPage", () => {
 			vi.spyOn(API.experimental, "createAIModel").mockRejectedValue(
 				new Error("conflict"),
 			);
-			const user = renderPage(MockOrganizationPermissions);
+			const { user } = renderPage(MockOrganizationPermissions);
 
 			await selectKnownModel(user);
 			await waitFor(() => expect(getAIModels).toHaveBeenCalledTimes(1));
@@ -202,7 +225,7 @@ describe("AddModelPage", () => {
 			);
 			const warning = vi.spyOn(toast, "warning");
 			const success = vi.spyOn(toast, "success");
-			const user = renderPage(MockOrganizationPermissions, {
+			const { user } = renderPage(MockOrganizationPermissions, {
 				models: [MockChatModel],
 				search: `?duplicate=${MockChatModel.id}`,
 			});
@@ -243,7 +266,7 @@ describe("AddModelPage", () => {
 			const createChatModel = vi
 				.spyOn(API.experimental, "createChatModel")
 				.mockResolvedValue(MockChatModel);
-			const user = renderPage(permissions);
+			const { user } = renderPage(permissions);
 
 			await selectKnownModel(user);
 			await user.click(screen.getByRole("button", { name: /add model/i }));

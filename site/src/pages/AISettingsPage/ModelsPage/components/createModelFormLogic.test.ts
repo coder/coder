@@ -4,6 +4,7 @@ import {
 	buildCreateAIModelRequest,
 	type CreateModelFormValues,
 	countUnpricedFields,
+	createModelValidationSchema,
 	initialCreateModelFormValues,
 	newConfiguration,
 } from "./createModelFormLogic";
@@ -24,10 +25,13 @@ describe("buildCreateAIModelRequest", () => {
 
 	it("sends blank fields of a partial price as unpriced and keeps zero", () => {
 		const req = buildCreateAIModelRequest(
-			{ ...gpt5, prices: { ...blankPrices, input: "1.25", output: "0" } },
+			{
+				...gpt5,
+				prices: { ...blankPrices, input_price: "1.25", output_price: "0" },
+			},
 			provider,
 		);
-		expect(req.price).toEqual({
+		expect(req?.price).toEqual({
 			input_price: 1_250_000,
 			output_price: 0,
 			cache_read_price: null,
@@ -56,11 +60,43 @@ describe("buildCreateAIModelRequest", () => {
 			},
 			provider,
 		);
-		expect(req.display_name).toBe("GPT 5");
-		expect(req.coder_agents_configurations).toEqual([
+		expect(req?.display_name).toBe("GPT 5");
+		expect(req?.coder_agents_configurations).toEqual([
 			{ enabled: true, context_limit: 1000, compression_threshold: 70 },
 			{ enabled: true, display_name: "Fast", context_limit: 2000 },
 		]);
+	});
+
+	it("builds no request while a configuration option is invalid", () => {
+		const configuration = newConfiguration("openai", "unknown-model");
+		const req = buildCreateAIModelRequest(
+			{
+				...gpt5,
+				configurations: [
+					{
+						...configuration,
+						contextLimit: "1000",
+						config: {
+							...configuration.config,
+							reasoningEffort: { default: "high", max: "low" },
+						},
+					},
+				],
+			},
+			provider,
+		);
+		expect(req).toBeUndefined();
+	});
+});
+
+describe("createModelValidationSchema", () => {
+	it.each(["1e3", "-1", "0.0000001"])("rejects the price %s", (price) => {
+		expect(
+			createModelValidationSchema.isValidSync({
+				...gpt5,
+				prices: { ...blankPrices, input_price: price },
+			}),
+		).toBe(false);
 	});
 });
 
@@ -69,17 +105,22 @@ describe("countUnpricedFields", () => {
 		{ name: "no price", prices: blankPrices, expected: 0 },
 		{
 			name: "one set field",
-			prices: { ...blankPrices, input: "1" },
+			prices: { ...blankPrices, input_price: "1" },
 			expected: 3,
 		},
 		{
 			name: "a zero and a set field",
-			prices: { ...blankPrices, input: "0", output: "2" },
+			prices: { ...blankPrices, input_price: "0", output_price: "2" },
 			expected: 2,
 		},
 		{
 			name: "a full price",
-			prices: { input: "1", output: "1", cacheRead: "1", cacheWrite: "1" },
+			prices: {
+				input_price: "1",
+				output_price: "1",
+				cache_read_price: "1",
+				cache_write_price: "1",
+			},
 			expected: 0,
 		},
 	])("counts the unpriced fields of $name", ({ prices, expected }) => {

@@ -3696,10 +3696,17 @@ class ExperimentalApiMethods {
 		return response.data;
 	};
 
-	/** Lists an organization's active AI Governance models. */
-	getAIModels = async (organizationId: string): Promise<TypesGen.AIModel[]> => {
+	/**
+	 * Lists an organization's active AI Governance models, or only those for
+	 * one provider and model.
+	 */
+	getAIModels = async (
+		organizationId: string,
+		filter?: { provider_id: string; model: string },
+	): Promise<TypesGen.AIModel[]> => {
 		const response = await this.axios.get<TypesGen.AIModel[]>(
 			`/api/experimental/organizations/${encodePathSegment(organizationId)}/ai/models`,
+			{ params: filter },
 		);
 		return response.data;
 	};
@@ -4305,18 +4312,6 @@ class ExperimentalApiMethods {
 		const response = await this.axios.post<TypesGen.AIModel>(
 			`/api/experimental/organizations/${encodePathSegment(organizationId)}/ai/models`,
 			req,
-		);
-		return response.data;
-	};
-
-	/** Lists the organization's AI Governance models for a provider and model. */
-	getAIModels = async (
-		organizationId: string,
-		filter: { provider_id: string; model: string },
-	): Promise<TypesGen.AIModel[]> => {
-		const response = await this.axios.get<TypesGen.AIModel[]>(
-			`/api/experimental/organizations/${organizationId}/ai/models`,
-			{ params: filter },
 		);
 		return response.data;
 	};

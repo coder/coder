@@ -1,7 +1,7 @@
 import { useFormik } from "formik";
 import { useQuery } from "react-query";
 import { Link as RouterLink } from "react-router";
-import { aiModelLookup } from "#/api/queries/aiModels";
+import { aiModelLookup } from "#/api/queries/aiProviders";
 import type * as TypesGen from "#/api/typesGenerated";
 import { Button } from "#/components/Button/Button";
 import { UnsavedChangesDialog } from "#/components/Dialog/UnsavedChangesDialog/UnsavedChangesDialog";
@@ -11,11 +11,16 @@ import { useDebouncedValue } from "#/hooks/debounce";
 import { useUnsavedChangesPrompt } from "#/hooks/useUnsavedChangesPrompt";
 import type { ProviderState } from "#/modules/aiModels/providerStates";
 import {
+	organizationAIModelPath,
 	organizationModelPath,
 	useOrganizationModels,
 	useOrganizationModelsPath,
 } from "../organizationModels";
 import { CoderAgentsConfigurationList } from "./CoderAgentsConfigurationList";
+import {
+	CreateModelDetailsFields,
+	type ExistingModelNotice,
+} from "./CreateModelDetailsFields";
 import {
 	buildCreateAIModelRequest,
 	type CreateModelFormValues,
@@ -24,10 +29,6 @@ import {
 	initialCreateModelFormValues,
 	newConfiguration,
 } from "./createModelFormLogic";
-import {
-	type ExistingModelNotice,
-	ModelDetailsSection,
-} from "./ModelDetailsSection";
 import { addModelTitle } from "./ModelForm";
 import { ModelFormHeader } from "./ModelFormHeader";
 import { OrgPriceFields } from "./OrgPriceFields";
@@ -43,7 +44,7 @@ const existingModelNoticeFor = (
 	if (aiModel) {
 		return {
 			message: `This model already exists in ${organization.display_name || organization.name}.`,
-			href: organizationModelPath(organization, aiModel.id),
+			href: organizationAIModelPath(organization, aiModel.id),
 		};
 	}
 	if (chatModel) {
@@ -89,14 +90,13 @@ export const CreateModelForm: React.FC<CreateModelFormProps> = ({
 		initialValues: initialCreateModelFormValues,
 		validationSchema: createModelValidationSchema,
 		onSubmit: async (values) => {
-			const hasConfigErrors = configurationFieldErrors(
+			const req = buildCreateAIModelRequest(values, {
+				providerId,
 				providerType,
-				values.configurations,
-			).some((errors) => Object.keys(errors).length > 0);
-			if (hasConfigErrors) return;
-			await onCreate(
-				buildCreateAIModelRequest(values, { providerId, providerType }),
-			);
+			});
+			if (req) {
+				await onCreate(req);
+			}
 		},
 	});
 	const unsavedChanges = useUnsavedChangesPrompt(
@@ -141,7 +141,7 @@ export const CreateModelForm: React.FC<CreateModelFormProps> = ({
 					autoComplete="off"
 					className="flex flex-col gap-6"
 				>
-					<ModelDetailsSection
+					<CreateModelDetailsFields
 						form={form}
 						providerStates={providerStates}
 						selectedProviderState={selectedProviderState}
