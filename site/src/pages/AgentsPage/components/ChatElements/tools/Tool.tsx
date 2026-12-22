@@ -1142,7 +1142,8 @@ export const toolRenderers: Record<string, React.FC<ToolRendererProps>> = {
 export const toolRendererNames: readonly string[] = Object.keys(toolRenderers);
 
 const toolRowClassNames: Partial<Record<string, string>> = {
-	propose_plan: "w-full not-first:mt-6 in-[[data-working-block]+*]:first:mt-5",
+	propose_plan:
+		"w-full not-first:mt-6 in-[[data-message-id]:not(:has([data-role=user]))+[data-message-id]]:first:mt-5",
 	advisor: "w-full",
 };
 
