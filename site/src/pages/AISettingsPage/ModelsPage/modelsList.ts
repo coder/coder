@@ -1,4 +1,8 @@
 import type { AIModel, ChatModel, Organization } from "#/api/typesGenerated";
+import {
+	findKnownModelByCanonicalId,
+	findKnownModelByExactAlias,
+} from "#/modules/aiModels/knownModels/catalog";
 import { parseModelFilterQuery } from "#/modules/aiModels/ModelsFilter";
 import type { ProviderState } from "#/modules/aiModels/providerStates";
 
@@ -15,10 +19,17 @@ type ListFilter = Pick<
 
 /**
  * The name an AI Governance model shows: its own display name, else the name
- * its Coder Agents configurations share, else its model ID.
+ * its Coder Agents configurations share, else the known-models catalog name
+ * for its model ID or alias, else its model ID.
  */
 export const aiModelDisplayName = (model: AIModel): string =>
-	model.display_name || model.coder_agents_display_name || model.model;
+	model.display_name ||
+	model.coder_agents_display_name ||
+	(
+		findKnownModelByCanonicalId(model.provider.type, model.model) ??
+		findKnownModelByExactAlias(model.provider.type, model.model)
+	)?.displayName ||
+	model.model;
 
 /**
  * Keeps the models whose provider name, if the filter sets one, is the

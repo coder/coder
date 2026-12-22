@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { AIModel } from "#/api/typesGenerated";
+import { getKnownModelsForProvider } from "#/modules/aiModels/knownModels/catalog";
 import {
 	MockDefaultOrganization,
 	MockOrganization2,
@@ -91,12 +92,39 @@ describe("aiModelDisplayName", () => {
 			expected: "Fast GPT",
 		},
 		{
-			name: "the model ID without either name",
-			model: unnamed,
-			expected: "gpt-5",
+			name: "the model ID when the catalog does not know it",
+			model: { ...unnamed, model: "not-a-known-model" },
+			expected: "not-a-known-model",
 		},
 	])("shows $name", ({ model, expected }) => {
 		expect(aiModelDisplayName(model)).toBe(expected);
+	});
+
+	it("shows the catalog name for a known model ID or alias", () => {
+		const known = getKnownModelsForProvider("anthropic").find(
+			(knownModel) => knownModel.aliases.length > 0,
+		);
+		if (!known) {
+			throw new Error("the catalog has no Anthropic model with an alias");
+		}
+		const anthropic = {
+			...unnamed,
+			provider: { ...unnamed.provider, type: "anthropic" as const },
+		};
+		expect(
+			aiModelDisplayName({ ...anthropic, model: known.modelIdentifier }),
+		).toBe(known.displayName);
+		expect(aiModelDisplayName({ ...anthropic, model: known.aliases[0] })).toBe(
+			known.displayName,
+		);
+		// The configurations' shared name wins over the catalog name.
+		expect(
+			aiModelDisplayName({
+				...anthropic,
+				model: known.modelIdentifier,
+				coder_agents_display_name: "Ours",
+			}),
+		).toBe("Ours");
 	});
 });
 
