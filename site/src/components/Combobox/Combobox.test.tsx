@@ -82,7 +82,7 @@ it("marks the chosen option as selected", async () => {
 	);
 });
 
-it("names the search input with the content label", async () => {
+it("focuses the labelled search input when opened", async () => {
 	const user = userEvent.setup();
 	const onSearchChange = vi.fn();
 	renderCombobox({
@@ -96,11 +96,41 @@ it("names the search input with the content label", async () => {
 	});
 
 	await user.click(screen.getByRole("button", { name: "Status" }));
-	await user.type(
+	expect(
 		await screen.findByRole("combobox", { name: "Search status" }),
-		"a",
-	);
+	).toHaveFocus();
+	await user.keyboard("a");
 	expect(onSearchChange).toHaveBeenCalledWith("a");
+});
+
+it("names the dropdown dialog after its trigger", async () => {
+	const user = userEvent.setup();
+	renderCombobox();
+
+	await user.click(screen.getByRole("button", { name: "Status" }));
+	expect(await screen.findByRole("dialog")).toHaveAccessibleName("Status");
+});
+
+it("names the dropdown dialog after a trigger that brings its own id", async () => {
+	const user = userEvent.setup();
+	renderComponent(
+		<>
+			<label htmlFor="account-status">Account status</label>
+			<Combobox>
+				<ComboboxTrigger asChild>
+					<ComboboxButton id="account-status" placeholder="All statuses" />
+				</ComboboxTrigger>
+				<ComboboxContent>
+					<ComboboxList />
+				</ComboboxContent>
+			</Combobox>
+		</>,
+	);
+
+	await user.click(screen.getByRole("button", { name: "Account status" }));
+	expect(await screen.findByRole("dialog")).toHaveAccessibleName(
+		"Account status",
+	);
 });
 
 const longOption = { label: "Meridian Systems Engineering", value: "meridian" };

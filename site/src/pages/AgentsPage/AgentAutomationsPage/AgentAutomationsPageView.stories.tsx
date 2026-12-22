@@ -3,6 +3,7 @@ import dayjs from "dayjs";
 import { fn, screen, spyOn, userEvent, within } from "storybook/test";
 import { API } from "#/api/api";
 import { chatAutomationPermissionKey } from "#/api/queries/chatAutomations";
+import { usersKey } from "#/api/queries/users";
 import type {
 	ChatAutomation,
 	ChatAutomationRunResult,
@@ -12,12 +13,16 @@ import {
 	MockChatAutomation,
 	MockEventChatAutomation,
 	MockNewChatAutomation,
+	MockSecondOrganizationAutomation,
 } from "#/testHelpers/chatEntities";
 import {
 	MockDefaultOrganization,
 	MockOrganization2,
+	MockUserMember,
+	MockUserOwner,
 	mockApiError,
 } from "#/testHelpers/entities";
+import { withAuthProvider } from "#/testHelpers/storybook";
 import { AgentAutomationsPageView } from "./AgentAutomationsPageView";
 
 const MockCoderOrganization = {
@@ -107,11 +112,6 @@ const MockDisabledAutomation: ChatAutomation = {
 	enabled: false,
 };
 
-const MockSecondOrganizationAutomation: ChatAutomation = {
-	...MockNewChatAutomation,
-	organization_id: MockOrganization2.id,
-};
-
 const MockUnavailableTargetAutomation: ChatAutomation = {
 	...MockChatAutomation,
 	id: "unavailable-target",
@@ -149,8 +149,10 @@ const MockLongTextAutomation: ChatAutomation = {
 const meta = {
 	title: "pages/AgentsPage/AgentAutomationsPageView",
 	component: AgentAutomationsPageView,
+	parameters: { user: MockUserOwner },
 	args: {
 		now: Date.parse("2026-12-17T12:00:00Z"),
+		filter: { query: "", update: fn() },
 		automations: [MockChatAutomation, MockNewChatAutomation, MockSkippedEvent],
 		organizations: [MockDefaultOrganization],
 		permissions: {
@@ -172,6 +174,7 @@ const meta = {
 		onDeleteAutomation: fn(),
 	},
 	decorators: [
+		withAuthProvider,
 		(Story) => (
 			<div className="mx-auto w-full max-w-4xl pt-8">
 				<Story />
@@ -251,6 +254,13 @@ export const DisabledActionsMenuOpen: Story = {
 	...ActionsMenuOpen,
 	args: {
 		automations: [MockDisabledAutomation],
+	},
+	play: async (context) => {
+		await ActionsMenuOpen.play?.(context);
+		await userEvent.hover(screen.getByRole("menuitem", { name: "Run now" }));
+		await screen.findByRole("tooltip", {
+			name: "Enable this automation first.",
+		});
 	},
 };
 
@@ -377,38 +387,50 @@ export const FilterMenuOpen: Story = {
 	},
 };
 
-export const Filtered: Story = {
+export const OwnerFilterWithoutListPermission: Story = {
+	parameters: { permissions: { viewAllUsers: false } },
 	play: async ({ canvasElement }) => {
-		await userEvent.type(
-			within(canvasElement).getByRole("combobox", {
-				name: "Search and filter automations…",
-			}),
-			"release{Enter}",
+		await userEvent.click(
+			within(canvasElement).getByRole("button", { name: "Filters" }),
 		);
+		await userEvent.click(await screen.findByRole("option", { name: "Owner" }));
+		await screen.findByRole("button", {
+			name: `${MockUserOwner.username} (you)`,
+		});
+	},
+};
+
+export const OwnerFilterWithListPermission: Story = {
+	...OwnerFilterWithoutListPermission,
+	parameters: {
+		permissions: { viewAllUsers: true },
+		queries: [
+			{
+				key: usersKey({ q: " include_system:true", limit: 25 }),
+				data: { users: [MockUserOwner, MockUserMember], count: 2 },
+			},
+		],
+	},
+};
+
+export const Filtered: Story = {
+	args: {
+		filter: { query: "release", update: fn() },
+		automations: [MockNewChatAutomation],
 	},
 };
 
 export const NoMatchingAutomations: Story = {
-	play: async ({ canvasElement }) => {
-		await userEvent.type(
-			within(canvasElement).getByRole("combobox", {
-				name: "Search and filter automations…",
-			}),
-			"no matching automation{Enter}",
-		);
+	args: {
+		filter: { query: "no matching automation", update: fn() },
+		automations: [],
 	},
 };
 
 export const FiltersApplied: Story = {
-	play: async ({ canvasElement }) => {
-		await userEvent.click(
-			within(canvasElement).getByRole("combobox", {
-				name: "Search and filter automations…",
-			}),
-		);
-		await userEvent.click(
-			await screen.findByRole("option", { name: "Disabled" }),
-		);
+	args: {
+		filter: { query: "status:disabled", update: fn() },
+		automations: [MockNewChatAutomation],
 	},
 };
 
@@ -462,8 +484,7 @@ export const MultipleErrors: Story = {
 };
 
 export const PartialLoadErrorNoMatches: Story = {
-	...PartialLoadError,
-	play: NoMatchingAutomations.play,
+	args: { ...PartialLoadError.args, ...NoMatchingAutomations.args },
 };
 
 export const LoadingAnotherOrganization: Story = {
@@ -474,8 +495,8 @@ export const LoadingAnotherOrganization: Story = {
 };
 
 export const RefetchError: Story = {
-	...FiltersApplied,
 	args: {
+		...FiltersApplied.args,
 		loadErrors: [
 			{
 				organization: MockDefaultOrganization,
@@ -509,6 +530,30 @@ export const MultipleOrganizations: Story = {
 			[chatAutomationPermissionKey(MockUnavailableTargetAutomation, "delete")]:
 				true,
 		},
+	},
+};
+
+export const OrganizationFilter: Story = {
+	...MultipleOrganizations,
+	play: async ({ canvasElement }) => {
+		await userEvent.click(
+			within(canvasElement).getByRole("button", { name: "Filters" }),
+		);
+		await userEvent.click(
+			await screen.findByRole("option", { name: "Organization" }),
+		);
+		await screen.findByRole("button", { name: MockOrganization2.display_name });
+	},
+};
+
+export const OrganizationsApplied: Story = {
+	args: {
+		...MultipleOrganizations.args,
+		filter: {
+			query: `organization:${MockDefaultOrganization.name} organization:${MockOrganization2.name} status:enabled`,
+			update: fn(),
+		},
+		automations: [MockChatAutomation, MockUnavailableTargetAutomation],
 	},
 };
 

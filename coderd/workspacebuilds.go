@@ -29,6 +29,8 @@ import (
 	"github.com/coder/coder/v2/coderd/httpapi"
 	"github.com/coder/coder/v2/coderd/httpapi/httperror"
 	"github.com/coder/coder/v2/coderd/httpmw"
+	"github.com/coder/coder/v2/coderd/mcp"
+	"github.com/coder/coder/v2/coderd/mcp/producerevents"
 	"github.com/coder/coder/v2/coderd/notifications"
 	"github.com/coder/coder/v2/coderd/provisionerdserver"
 	"github.com/coder/coder/v2/coderd/rbac"
@@ -954,12 +956,37 @@ func (api *API) patchCancelWorkspaceBuild(rw http.ResponseWriter, r *http.Reques
 			return xerrors.Errorf("update provisioner job: %w", err)
 		}
 
+		// A job that no provisioner has picked up completes here. A
+		// running job completes when its provisioner reports the cancel.
+		if !job.WorkerID.Valid && api.Experiments.Enabled(codersdk.ExperimentMCPServerProducerEvents) {
+			if err := producerevents.RecordWorkspaceBuildCompleted(ctx, db, workspace, workspaceBuild, mcp.WorkspaceBuildStatusCanceled, ""); err != nil {
+				return xerrors.Errorf("record workspace build completed event: %w", err)
+			}
+		}
+
 		return nil
 	}, nil)
 	if err != nil {
 		httpapi.Write(ctx, rw, code, resp)
 		return
 	}
+
+	fields, err := audit.WorkspaceBuildFields(ctx, api.Database, workspace, workspaceBuild)
+	if err != nil {
+		api.Logger.Error(ctx, "failed to list workspace build secrets for audit", slog.Error(err))
+	}
+	auditReq, commitAudit := audit.InitRequest[database.WorkspaceBuild](rw, &audit.RequestParams{
+		Audit:            *api.Auditor.Load(),
+		Log:              api.Logger,
+		Request:          r,
+		OrganizationID:   workspace.OrganizationID,
+		Action:           database.AuditActionCancel,
+		AdditionalFields: fields,
+	})
+	defer commitAudit()
+	// Cancellation changes the provisioner job, not the build itself.
+	auditReq.Old = workspaceBuild
+	auditReq.New = workspaceBuild
 
 	api.publishWorkspaceUpdate(ctx, workspace.OwnerID, wspubsub.WorkspaceEvent{
 		Kind:        wspubsub.WorkspaceEventKindStateChange,
@@ -1070,7 +1097,7 @@ func (api *API) workspaceBuildLogs(rw http.ResponseWriter, r *http.Request) {
 
 // @Summary Get provisioner state for workspace build
 // @Description Returns the provisioner state that the build saved, as raw JSON.
-// @Description Requires permission to update the workspace's template.
+// @Description Requires permission to update the workspace's template and to connect to the workspace.
 // @ID get-provisioner-state-for-workspace-build
 // @Security CoderSessionToken
 // @Produce json
@@ -1081,6 +1108,24 @@ func (api *API) workspaceBuildLogs(rw http.ResponseWriter, r *http.Request) {
 func (api *API) workspaceBuildState(rw http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	workspaceBuild := httpmw.WorkspaceBuildParam(r)
+	workspace := httpmw.WorkspaceParam(r)
+
+	// Terraform state can hold credentials for the workspace and its
+	// owner, so reading it needs the same permission as connecting to
+	// the workspace. Operators can turn this off.
+	if !api.DeploymentValues.Dangerous.AllowTemplateAdminStatePull.Value() &&
+		!api.Authorize(r, policy.ActionSSH, workspace) {
+		// A caller who can read the workspace already knows that the
+		// build exists, so the response can say what is missing.
+		if api.Authorize(r, policy.ActionRead, workspace) {
+			httpapi.Write(ctx, rw, http.StatusForbidden, codersdk.Response{
+				Message: "Reading the state of a workspace build requires permission to connect to the workspace.",
+			})
+			return
+		}
+		httpapi.ResourceNotFound(rw)
+		return
+	}
 
 	// The dbauthz layer enforces policy.ActionUpdate on the template.
 	row, err := api.Database.GetWorkspaceBuildProvisionerStateByID(ctx, workspaceBuild.ID)

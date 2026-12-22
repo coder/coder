@@ -73,6 +73,7 @@ Migration lock: held. Another migration may be in progress.
 ```
 
 The command doesn't change the database or take the migration lock, so you can run it while Coder is running.
+When the deployment has [telemetry](../../../admin/setup/telemetry.md) turned on, the command sends a short summary to Coder, including whether the check succeeded and the migration version numbers.
 
 On large tables, the `REWRITE` and `SCAN` changes and data changes such as `UPDATE` take the most time.
 When a migration adds a foreign key, PostgreSQL can also read the referenced table to check the key.

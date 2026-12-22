@@ -33,6 +33,7 @@ import (
 	"github.com/coder/coder/v2/coderd/database/dbtestutil"
 	"github.com/coder/coder/v2/coderd/database/dbtime"
 	"github.com/coder/coder/v2/coderd/externalauth"
+	"github.com/coder/coder/v2/coderd/httpapi"
 	"github.com/coder/coder/v2/coderd/notifications"
 	"github.com/coder/coder/v2/coderd/notifications/notificationstest"
 	"github.com/coder/coder/v2/coderd/rbac"
@@ -1246,6 +1247,236 @@ func TestWorkspaceBuildState(t *testing.T) {
 	gotState, err := client.WorkspaceBuildState(ctx, workspace.LatestBuild.ID)
 	require.NoError(t, err)
 	require.Equal(t, wantState, gotState)
+}
+
+const (
+	stateCanaryAgent   = "7f3c0000-0000-4000-8000-00000000c0de"
+	stateCanarySession = "CANARY-SESSION-7f3c"
+)
+
+// canaryState returns provisioner state that holds two fake credentials.
+func canaryState(label string) []byte {
+	return []byte(`{"label":"` + label + `","token":"` + stateCanaryAgent +
+		`","session_token":"` + stateCanarySession + `"}`)
+}
+
+const stateNeedsConnectMessage = "Reading the state of a workspace build requires permission to connect to the workspace."
+
+// requireStateNotFound asserts that the state download fails exactly as it
+// does for a build that does not exist.
+func requireStateNotFound(t *testing.T, client *codersdk.Client, buildID uuid.UUID) {
+	t.Helper()
+	requireStateRefused(t, client, buildID, http.StatusNotFound, httpapi.ResourceNotFoundResponse.Message)
+}
+
+// requireStateForbidden asserts that the state download fails with a
+// message that names the missing connect permission.
+func requireStateForbidden(t *testing.T, client *codersdk.Client, buildID uuid.UUID) {
+	t.Helper()
+	requireStateRefused(t, client, buildID, http.StatusForbidden, stateNeedsConnectMessage)
+}
+
+func requireStateRefused(t *testing.T, client *codersdk.Client, buildID uuid.UUID, status int, message string) {
+	t.Helper()
+	_, err := client.WorkspaceBuildState(testutil.Context(t, testutil.WaitShort), buildID)
+	var apiErr *codersdk.Error
+	require.ErrorAs(t, err, &apiErr)
+	require.Equal(t, status, apiErr.StatusCode())
+	require.Equal(t, message, apiErr.Message)
+	require.NotContains(t, err.Error(), stateCanaryAgent)
+	require.NotContains(t, err.Error(), stateCanarySession)
+}
+
+type buildStateEnv struct {
+	db    database.Store
+	orgID uuid.UUID
+
+	siteOwner        *codersdk.Client
+	templateAdmin    *codersdk.Client
+	orgTemplateAdmin *codersdk.Client
+	orgAdmin         *codersdk.Client
+	auditor          *codersdk.Client
+	member           *codersdk.Client
+	otherMember      *codersdk.Client
+
+	templateAdminID uuid.UUID
+	memberID        uuid.UUID
+
+	// states maps a seeded build to the state it was seeded with.
+	states map[uuid.UUID][]byte
+}
+
+func newBuildStateEnv(t *testing.T, dv *codersdk.DeploymentValues) *buildStateEnv {
+	t.Helper()
+
+	db, ps := dbtestutil.NewDB(t)
+	client := coderdtest.New(t, &coderdtest.Options{
+		Database:         db,
+		Pubsub:           ps,
+		DeploymentValues: dv,
+	})
+	first := coderdtest.CreateFirstUser(t, client)
+	orgID := first.OrganizationID
+
+	env := &buildStateEnv{
+		db:        db,
+		orgID:     orgID,
+		siteOwner: client,
+		states:    map[uuid.UUID][]byte{},
+	}
+	var templateAdmin, member codersdk.User
+	env.templateAdmin, templateAdmin = coderdtest.CreateAnotherUser(t, client, orgID, rbac.RoleTemplateAdmin())
+	env.orgTemplateAdmin, _ = coderdtest.CreateAnotherUser(t, client, orgID, rbac.ScopedRoleOrgTemplateAdmin(orgID))
+	env.orgAdmin, _ = coderdtest.CreateAnotherUser(t, client, orgID, rbac.ScopedRoleOrgAdmin(orgID))
+	env.auditor, _ = coderdtest.CreateAnotherUser(t, client, orgID, rbac.RoleAuditor())
+	env.member, member = coderdtest.CreateAnotherUser(t, client, orgID)
+	env.otherMember, _ = coderdtest.CreateAnotherUser(t, client, orgID)
+	env.templateAdminID = templateAdmin.ID
+	env.memberID = member.ID
+	return env
+}
+
+// seed creates a build whose state holds the canaries.
+func (e *buildStateEnv) seed(label string, builder dbfake.WorkspaceBuildBuilder) dbfake.WorkspaceResponse {
+	state := canaryState(label)
+	r := builder.ProvisionerState(state).Do()
+	e.states[r.Build.ID] = state
+	return r
+}
+
+func (e *buildStateEnv) seedWorkspace(t *testing.T, label string, ws database.WorkspaceTable) dbfake.WorkspaceResponse {
+	t.Helper()
+	ws.OrganizationID = e.orgID
+	return e.seed(label, dbfake.WorkspaceBuild(t, e.db, ws))
+}
+
+func TestWorkspaceBuildStateAccess(t *testing.T) {
+	t.Parallel()
+
+	for _, optionOn := range []bool{false, true} {
+		name := "Default"
+		if optionOn {
+			name = "TemplateAdminStatePullAllowed"
+		}
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			dv := coderdtest.DeploymentValues(t)
+			if optionOn {
+				dv.Dangerous.AllowTemplateAdminStatePull = true
+			}
+			env := newBuildStateEnv(t, dv)
+			dormantAt := sql.NullTime{Time: dbtime.Now(), Valid: true}
+
+			regular := env.seedWorkspace(t, "regular", database.WorkspaceTable{OwnerID: env.memberID})
+			ownedByTemplateAdmin := env.seedWorkspace(t, "template-admin-owned", database.WorkspaceTable{OwnerID: env.templateAdminID})
+			dormant := env.seedWorkspace(t, "dormant", database.WorkspaceTable{OwnerID: env.memberID, DormantAt: dormantAt})
+			unclaimed := env.seedWorkspace(t, "unclaimed", database.WorkspaceTable{OwnerID: database.PrebuildsSystemUserID})
+
+			cases := []struct {
+				name   string
+				caller *codersdk.Client
+				build  uuid.UUID
+				// allowed is the result on a default server.
+				allowed bool
+				// allowedWithOption is the result when the server lets
+				// template admins pull state.
+				allowedWithOption bool
+				// readsBuild asserts the caller can read the build, so
+				// a refusal is not explained by a missing read.
+				readsBuild bool
+				// forbidden says a default server refuses with 403,
+				// because the caller can read the workspace but cannot
+				// connect to it. Other refusals are 404.
+				forbidden bool
+			}{
+				{"Regular/TemplateAdmin", env.templateAdmin, regular.Build.ID, false, true, true, true},
+				{"Regular/OrgTemplateAdmin", env.orgTemplateAdmin, regular.Build.ID, false, true, true, true},
+				{"Regular/OrgAdmin", env.orgAdmin, regular.Build.ID, false, true, true, true},
+				{"Regular/SiteOwner", env.siteOwner, regular.Build.ID, true, true, true, false},
+				{"Regular/WorkspaceOwner", env.member, regular.Build.ID, false, false, true, false},
+				{"Regular/OtherMember", env.otherMember, regular.Build.ID, false, false, false, false},
+				{"Regular/Auditor", env.auditor, regular.Build.ID, false, false, false, false},
+				{"Regular/WorkspaceOwnerIsTemplateAdmin", env.templateAdmin, ownedByTemplateAdmin.Build.ID, true, true, true, false},
+
+				{"Dormant/TemplateAdmin", env.templateAdmin, dormant.Build.ID, false, true, true, true},
+				{"Dormant/SiteOwner", env.siteOwner, dormant.Build.ID, false, true, true, true},
+
+				{"UnclaimedPrebuild/TemplateAdmin", env.templateAdmin, unclaimed.Build.ID, false, true, true, true},
+				{"UnclaimedPrebuild/OrgTemplateAdmin", env.orgTemplateAdmin, unclaimed.Build.ID, false, true, true, true},
+				{"UnclaimedPrebuild/OrgAdmin", env.orgAdmin, unclaimed.Build.ID, false, true, true, true},
+				{"UnclaimedPrebuild/SiteOwner", env.siteOwner, unclaimed.Build.ID, true, true, true, false},
+
+				{"MissingBuild/TemplateAdmin", env.templateAdmin, uuid.New(), false, false, false, false},
+			}
+			for _, tc := range cases {
+				t.Run(tc.name, func(t *testing.T) {
+					t.Parallel()
+					ctx := testutil.Context(t, testutil.WaitShort)
+
+					if tc.readsBuild {
+						_, err := tc.caller.WorkspaceBuild(ctx, tc.build)
+						require.NoError(t, err)
+					}
+
+					allowed := tc.allowed
+					if optionOn {
+						allowed = tc.allowedWithOption
+					}
+					if !allowed {
+						// With the option on, the connect check does
+						// not run, so every refusal is a 404.
+						if tc.forbidden && !optionOn {
+							requireStateForbidden(t, tc.caller, tc.build)
+						} else {
+							requireStateNotFound(t, tc.caller, tc.build)
+						}
+						return
+					}
+					got, err := tc.caller.WorkspaceBuildState(ctx, tc.build)
+					require.NoError(t, err)
+					require.Equal(t, env.states[tc.build], got)
+				})
+			}
+		})
+	}
+}
+
+func TestWorkspaceBuildStateAfterActivatingDormantWorkspace(t *testing.T) {
+	t.Parallel()
+
+	env := newBuildStateEnv(t, coderdtest.DeploymentValues(t))
+	ctx := testutil.Context(t, testutil.WaitShort)
+	r := env.seedWorkspace(t, "dormant", database.WorkspaceTable{
+		OwnerID:   env.memberID,
+		DormantAt: sql.NullTime{Time: dbtime.Now(), Valid: true},
+	})
+	requireStateForbidden(t, env.siteOwner, r.Build.ID)
+
+	err := env.siteOwner.UpdateWorkspaceDormancy(ctx, r.Workspace.ID, codersdk.UpdateWorkspaceDormancy{Dormant: false})
+	require.NoError(t, err)
+
+	got, err := env.siteOwner.WorkspaceBuildState(ctx, r.Build.ID)
+	require.NoError(t, err)
+	require.Equal(t, env.states[r.Build.ID], got)
+	requireStateForbidden(t, env.templateAdmin, r.Build.ID)
+}
+
+func TestWorkspaceBuildStateWriteDoesNotGrantRead(t *testing.T) {
+	t.Parallel()
+
+	env := newBuildStateEnv(t, coderdtest.DeploymentValues(t))
+	ctx := testutil.Context(t, testutil.WaitShort)
+	r := env.seedWorkspace(t, "regular", database.WorkspaceTable{OwnerID: env.memberID})
+
+	replaced := canaryState("replaced")
+	err := env.templateAdmin.UpdateWorkspaceBuildState(ctx, r.Build.ID, replaced)
+	require.NoError(t, err)
+
+	requireStateForbidden(t, env.templateAdmin, r.Build.ID)
+	got, err := env.siteOwner.WorkspaceBuildState(ctx, r.Build.ID)
+	require.NoError(t, err)
+	require.Equal(t, replaced, got)
 }
 
 func TestWorkspaceBuildStatus(t *testing.T) {

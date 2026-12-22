@@ -89,7 +89,7 @@ func TestReapPendingJobRecheck(t *testing.T) {
 			}
 			err := reapJob(t.Context(), testutil.Logger(t), db, nil, &jobToReap{
 				ID: job.ID, Type: Pending, Threshold: PendingJobDuration,
-			})
+			}, nil)
 			require.ErrorContains(t, err, tc.wantError)
 		})
 	}
@@ -130,7 +130,7 @@ func TestReapPendingJobProvisionerProgress(t *testing.T) {
 				require.NoError(t, err)
 			}
 
-			err := reapJob(ctx, testutil.Logger(t), db, ps, &jobToReap{ID: job.ID, Type: Pending, Threshold: PendingJobDuration})
+			err := reapJob(ctx, testutil.Logger(t), db, ps, &jobToReap{ID: job.ID, Type: Pending, Threshold: PendingJobDuration}, nil)
 			require.ErrorContains(t, err, "an eligible provisioner is online and making progress")
 		})
 	}
