@@ -16,6 +16,7 @@ import {
 import { MockOpenPreviewResult } from "#/testHelpers/chatEntities";
 import { MockChatModel } from "#/testHelpers/chatModels";
 import {
+	MockStartingWorkspace,
 	MockStoppingWorkspace,
 	MockWorkspace,
 	MockWorkspaceAgent,
@@ -2666,8 +2667,9 @@ export const StartWorkspaceRunning: Story = {
 		status: "running",
 	},
 	decorators: [
+		withWebSocket,
 		(Story) => (
-			<ChatWorkspaceContext value={{ workspaceId: "test-workspace-id" }}>
+			<ChatWorkspaceContext value={{ workspaceId: MockStartingWorkspace.id }}>
 				<Story />
 			</ChatWorkspaceContext>
 		),
@@ -2675,16 +2677,16 @@ export const StartWorkspaceRunning: Story = {
 	parameters: {
 		queries: [
 			{
-				key: ["workspace", "test-workspace-id"],
-				data: {
-					id: "test-workspace-id",
-					latest_build: {
-						id: "test-build-id",
-						status: "starting",
-					},
-				},
+				key: workspaceByIdKey(MockStartingWorkspace.id),
+				data: MockStartingWorkspace,
 			},
 		],
+		webSocket: {
+			"/workspacebuilds/": MockWorkspaceBuildLogs.map((log) => ({
+				event: "message",
+				data: JSON.stringify(log),
+			})),
+		},
 	},
 };
 
@@ -3109,30 +3111,10 @@ export const OpenPreviewError: Story = {
 // ---------------------------------------------------------------------------
 
 export const CreateWorkspaceRunning: Story = {
+	...StartWorkspaceRunning,
 	args: {
 		name: "create_workspace",
 		status: "running",
-	},
-	decorators: [
-		(Story) => (
-			<ChatWorkspaceContext value={{ workspaceId: "test-workspace-id" }}>
-				<Story />
-			</ChatWorkspaceContext>
-		),
-	],
-	parameters: {
-		queries: [
-			{
-				key: ["workspace", "test-workspace-id"],
-				data: {
-					id: "test-workspace-id",
-					latest_build: {
-						id: "test-build-id",
-						status: "starting",
-					},
-				},
-			},
-		],
 	},
 };
 
