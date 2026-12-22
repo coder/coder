@@ -413,7 +413,7 @@ const toMessageAttachments = (
 };
 
 /** The message's downloadable files, in part order. */
-export const getMessageFileAttachments = ({
+const getMessageFileAttachments = ({
 	content = [],
 	...message
 }: TypesGen.ChatMessage): MessageAttachment[] =>

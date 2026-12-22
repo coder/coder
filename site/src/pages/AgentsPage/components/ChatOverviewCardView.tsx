@@ -3,7 +3,12 @@ import { Accessibility } from "@dnd-kit/dom";
 import { DragDropProvider } from "@dnd-kit/react";
 import { isSortable } from "@dnd-kit/react/sortable";
 import { cn } from "cn";
-import { FolderGit2Icon, GitBranchIcon, type LucideIcon } from "lucide-react";
+import {
+	CircleCheckIcon,
+	FolderGit2Icon,
+	GitBranchIcon,
+	type LucideIcon,
+} from "lucide-react";
 import { Fragment, useId, useRef } from "react";
 import { Link } from "react-router";
 import type { Chat, ChatDiffStatus, ChatStatus } from "#/api/typesGenerated";
@@ -205,13 +210,14 @@ export const ChatOverviewCardView: React.FC<ChatOverviewCardViewProps> = ({
 					</span>
 				}
 				items={branchSection.rows}
-				groupByRepo={
-					branchSection.showRepoNames
-						? (row) => row.repo ?? { id: "", label: "Unknown repository" }
-						: undefined
-				}
-				render={(row) => (
-					<BranchRow key={row.id} row={row} onOpenTarget={onOpenTarget} />
+				render={(row, index) => (
+					<BranchRow
+						key={row.id}
+						row={row}
+						showRepoNames={branchSection.showRepoNames}
+						previous={branchSection.rows[index - 1]}
+						onOpenTarget={onOpenTarget}
+					/>
 				)}
 			/>
 		),
@@ -281,33 +287,93 @@ export const ChatOverviewCardView: React.FC<ChatOverviewCardViewProps> = ({
 
 type BranchRowProps = {
 	row: OverviewBranch;
+	previous: OverviewBranch | undefined;
+	showRepoNames: boolean;
 	onOpenTarget: ChatOverviewCardViewProps["onOpenTarget"];
 };
 
-const BranchRow: React.FC<BranchRowProps> = ({ row, onOpenTarget }) => {
+// Keep the repository label beside its first row rather than wrapping a
+// group. A live reorder can split or join groups without remounting rows.
+const BranchRow: React.FC<BranchRowProps> = ({
+	row,
+	previous,
+	showRepoNames,
+	onOpenTarget,
+}) => {
+	const repoLabel = showRepoNames
+		? (row.repo?.label ?? "Unknown repository")
+		: undefined;
+	const startsGroup = !previous || previous.repo?.id !== row.repo?.id;
+	return (
+		<>
+			{repoLabel && startsGroup && (
+				<span
+					aria-hidden
+					className={cn(
+						"mx-1.5 my-1 flex items-center gap-1 self-start rounded-md px-2 py-1",
+						"bg-surface-tertiary text-xs text-content-secondary",
+					)}
+				>
+					<FolderGit2Icon className="size-3 shrink-0" />
+					<span className="wrap-anywhere">{repoLabel}</span>
+				</span>
+			)}
+			<BranchAction
+				row={row}
+				repoLabel={repoLabel}
+				onOpenTarget={onOpenTarget}
+			/>
+		</>
+	);
+};
+
+type BranchActionProps = Pick<BranchRowProps, "row" | "onOpenTarget"> & {
+	repoLabel: string | undefined;
+};
+
+const BranchAction: React.FC<BranchActionProps> = ({
+	row,
+	repoLabel,
+	onOpenTarget,
+}) => {
 	const { state, status } = row;
-	const icon = getPRIconConfig(status);
-	const isPullRequest = state !== "branch" && state !== "detached";
+	const baseIconConfig = getPRIconConfig(status) ?? {
+		icon: GitBranchIcon,
+		className: undefined,
+		label: undefined,
+	};
+	const iconConfig =
+		state === "approved"
+			? {
+					...baseIconConfig,
+					icon: CircleCheckIcon,
+					label: "Pull request approved",
+				}
+			: baseIconConfig;
+	const isPullRequest = !["branch", "detached"].includes(state);
 	const showStats = isPullRequest && hasChanges(status);
 	return (
 		<OverviewPullRequestMenu
 			url={isPullRequest && row.isSelectable ? status.url : undefined}
 		>
 			<OverviewRow
-				icon={icon?.icon ?? GitBranchIcon}
-				iconClassName={icon?.className}
-				iconLabel={icon?.label}
+				icon={iconConfig.icon}
+				iconClassName={iconConfig.className}
+				iconLabel={iconConfig.label}
 				label={row.label}
 				subtitle={row.subtitle}
 				detail={
-					showStats && (
-						<span className="flex h-lh shrink-0 items-center self-start tabular-nums">
-							<DiffStatsText
-								additions={status.additions}
-								deletions={status.deletions}
-							/>
-						</span>
-					)
+					<>
+						{repoLabel && <span className="sr-only">{repoLabel}</span>}
+						{showStats && (
+							<span className="flex h-lh shrink-0 items-center self-start tabular-nums">
+								<DiffStatsText
+									additions={status.additions}
+									deletions={status.deletions}
+								/>
+							</span>
+						)}
+					</>
 				}
 				onClick={
 					row.isSelectable
