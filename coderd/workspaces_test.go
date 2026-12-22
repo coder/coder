@@ -5798,7 +5798,7 @@ func TestUpdateWorkspaceACL(t *testing.T) {
 		// The workspace owner should also not be able to change their own role.
 		err = workspaceOwnerClient.UpdateWorkspaceACL(ctx, ws.ID, codersdk.UpdateWorkspaceACL{
 			UserRoles: map[string]codersdk.WorkspaceRole{
-				workspaceOwner.ID.String(): codersdk.WorkspaceRoleUse,
+				workspaceOwner.ID.URN(): codersdk.WorkspaceRoleUse,
 			},
 		})
 		require.Error(t, err)
