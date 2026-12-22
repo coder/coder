@@ -2,7 +2,6 @@ package agentscripts_test
 
 import (
 	"context"
-	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -57,13 +56,28 @@ func TestScriptStartErrors(t *testing.T) {
 	if runtime.GOOS != "linux" {
 		t.Skip("Linux limits individual arguments to 32 pages")
 	}
+	const scriptFileHint = "Run the script from a file instead."
 	for _, tc := range []struct {
-		name   string
-		script string
-		cause  error
+		name           string
+		script         string
+		cause          error
+		errContains    string
+		errNotContains string
+		logContains    string
 	}{
-		{"Oversized", strings.Repeat("x", 32*os.Getpagesize()), syscall.E2BIG},
-		{"MissingInterpreter", "#!/missing-" + uuid.NewString() + "\nexit 0", syscall.ENOENT},
+		{
+			name:        "Oversized",
+			script:      strings.Repeat("x", 32*os.Getpagesize()),
+			cause:       syscall.E2BIG,
+			errContains: "linux/" + runtime.GOARCH,
+			logContains: scriptFileHint,
+		},
+		{
+			name:           "MissingInterpreter",
+			script:         "#!/missing-" + uuid.NewString() + "\nexit 0",
+			cause:          syscall.ENOENT,
+			errNotContains: scriptFileHint,
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -78,12 +92,15 @@ func TestScriptStartErrors(t *testing.T) {
 			}}, api.ScriptCompleted))
 			err := runner.Execute(ctx, agentscripts.ExecuteAllScripts)
 			require.ErrorIs(t, err, tc.cause)
-			if !errors.Is(tc.cause, syscall.E2BIG) {
-				require.NotContains(t, err.Error(), "Run the script from a file instead.")
-				return
+			if tc.errContains != "" {
+				require.ErrorContains(t, err, tc.errContains)
 			}
-			require.ErrorContains(t, err, "linux/"+runtime.GOARCH)
-			require.Contains(t, testutil.TryReceive(ctx, t, logger.logs).Output, "Run the script from a file instead.")
+			if tc.errNotContains != "" {
+				require.NotContains(t, err.Error(), tc.errNotContains)
+			}
+			if tc.logContains != "" {
+				require.Contains(t, testutil.TryReceive(ctx, t, logger.logs).Output, tc.logContains)
+			}
 		})
 	}
 }
