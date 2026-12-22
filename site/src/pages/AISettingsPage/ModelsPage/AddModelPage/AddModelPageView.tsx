@@ -33,10 +33,21 @@ type AddModelPageViewProps = {
 	};
 };
 
-const AddModelPageView: React.FC<AddModelPageViewProps> = ({
-	isLoading,
-	loadError,
-	refetchError,
+type AddModelFormProps = Pick<
+	AddModelPageViewProps,
+	| "providerStates"
+	| "duplicateSourceModel"
+	| "currentDefaultModel"
+	| "isSaving"
+	| "onProviderChange"
+	| "onCreateModel"
+	| "aiModelCreation"
+> & {
+	selectedProviderState: ProviderState;
+};
+
+/** Picks the AI Governance create form, or the Coder Agents form when duplicating or not permitted. */
+const AddModelForm: React.FC<AddModelFormProps> = ({
 	providerStates,
 	selectedProviderState,
 	duplicateSourceModel,
@@ -45,6 +56,41 @@ const AddModelPageView: React.FC<AddModelPageViewProps> = ({
 	onProviderChange,
 	onCreateModel,
 	aiModelCreation,
+}) => {
+	if (aiModelCreation && !duplicateSourceModel) {
+		return (
+			<CreateModelForm
+				providerStates={providerStates}
+				selectedProviderState={selectedProviderState}
+				onProviderChange={onProviderChange}
+				chatModels={aiModelCreation.chatModels}
+				canAddConfigurations={aiModelCreation.canAddConfigurations}
+				isSaving={isSaving}
+				onCreate={aiModelCreation.onCreate}
+			/>
+		);
+	}
+	return (
+		<ModelForm
+			duplicateSourceModel={duplicateSourceModel}
+			currentDefaultModel={currentDefaultModel}
+			providerStates={providerStates}
+			selectedProviderState={selectedProviderState}
+			onProviderChange={onProviderChange}
+			isSaving={isSaving}
+			isDeleting={false}
+			onCreateModel={onCreateModel}
+			onUpdateModel={async () => {}}
+		/>
+	);
+};
+
+const AddModelPageView: React.FC<AddModelPageViewProps> = ({
+	isLoading,
+	loadError,
+	refetchError,
+	selectedProviderState,
+	...formProps
 }) => {
 	const { organization, accessibleOrganizations, permissionsByOrganization } =
 		useOrganizationModels();
@@ -108,29 +154,10 @@ const AddModelPageView: React.FC<AddModelPageViewProps> = ({
 	return (
 		<div className="flex flex-col gap-4">
 			{Boolean(refetchError) && <ErrorAlert error={refetchError} />}
-			{aiModelCreation && !duplicateSourceModel ? (
-				<CreateModelForm
-					providerStates={providerStates}
-					selectedProviderState={selectedProviderState}
-					onProviderChange={onProviderChange}
-					chatModels={aiModelCreation.chatModels}
-					canAddConfigurations={aiModelCreation.canAddConfigurations}
-					isSaving={isSaving}
-					onCreate={aiModelCreation.onCreate}
-				/>
-			) : (
-				<ModelForm
-					duplicateSourceModel={duplicateSourceModel}
-					currentDefaultModel={currentDefaultModel}
-					providerStates={providerStates}
-					selectedProviderState={selectedProviderState}
-					onProviderChange={onProviderChange}
-					isSaving={isSaving}
-					isDeleting={false}
-					onCreateModel={onCreateModel}
-					onUpdateModel={async () => {}}
-				/>
-			)}
+			<AddModelForm
+				selectedProviderState={selectedProviderState}
+				{...formProps}
+			/>
 		</div>
 	);
 };
