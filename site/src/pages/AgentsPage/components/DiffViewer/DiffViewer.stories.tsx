@@ -5,13 +5,12 @@ import { createTwoFilesPatch } from "diff";
 import { useState } from "react";
 import { fn, spyOn, userEvent, waitFor, within } from "storybook/test";
 import { API } from "#/api/api";
-import { chatDiffLocalFile } from "#/api/queries/chats";
 import { CommentableDiffViewer } from "../DiffViewer/CommentableDiffViewer";
 import type { DiffStyle } from "../DiffViewer/DiffViewer";
 import { DiffViewer } from "../DiffViewer/DiffViewer";
 import { parseDiffString } from "../DiffViewer/parseDiff";
 import { InlinePromptInput } from "../DiffViewer/RemoteDiffPanel";
-import { PatchDiffViewer } from "./PatchDiffViewer";
+import { LocalDiffPanel } from "./LocalDiffPanel";
 import { generateLargeDiff } from "./testHelpers";
 
 // biome-ignore format: raw diff string must preserve exact whitespace
@@ -152,21 +151,21 @@ const longGapDiff = createTwoFilesPatch(
 
 export const ExpandContextSplitLongGap: Story = {
 	render: () => (
-		<PatchDiffViewer
-			identity={["story-chat"]}
-			patch={`diff --git a/src/long.ts b/src/long.ts\n${longGapDiff}`}
+		<LocalDiffPanel
+			chatId="story-chat"
+			workspaceId="story-workspace"
+			repo={{
+				repo_root: "/home/coder/project",
+				branch: "feature",
+				unified_diff: `diff --git a/src/long.ts b/src/long.ts\n${longGapDiff}`,
+			}}
 			diffStyle="split"
 			isExpanded={false}
 			chatInputRef={{ current: null }}
-			getFileQuery={(path) =>
-				chatDiffLocalFile("story-chat", {
-					repoRoot: "/home/coder/project",
-					path,
-				})
-			}
 		/>
 	),
 	beforeEach: () => {
+		spyOn(API, "checkAuthorization").mockResolvedValue({ canReadFiles: true });
 		spyOn(API.experimental, "getChatDiffLocalFile").mockResolvedValue({
 			contents: `${longGapNew.join("\n")}\n`,
 		});

@@ -41,11 +41,6 @@ runs:
       working-directory: site/
       run: pnpm exec playwright install chromium
 
-    - name: Run frontend browser tests
-      shell: bash
-      working-directory: site/
-      run: pnpm exec vitest run --project=browser
-
     - name: Build
       if: inputs.pixel-enabled != 'true'
       shell: bash

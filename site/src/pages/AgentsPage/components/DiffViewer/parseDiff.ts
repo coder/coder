@@ -34,12 +34,15 @@ export function dedupeFilesByName(
  */
 export function parseDiffString(
 	diffString: string | undefined | null,
-	{ cacheHighlighting = true } = {},
 ): FileDiffMetadata[] {
 	if (!diffString) return [];
 	const files = parsePatchFiles(diffString).flatMap((p) => p.files);
-	if (cacheHighlighting) {
-		for (const file of files) stampCacheKey(file);
+	for (const file of files) {
+		// Patches always include the whole symlink target or submodule commit.
+		if (file.mode === "120000" || file.mode === "160000") {
+			file.isPartial = false;
+		}
+		stampCacheKey(file);
 	}
 	return dedupeFilesByName(files);
 }
@@ -53,11 +56,14 @@ export function stampCacheKey(file: FileDiffMetadata): void {
 }
 
 // Everything the renderer walks when building the highlighted AST: equal
-// serializations are equal render inputs.
+// serializations are equal render inputs. The blob IDs cover lines outside the
+// patch, which are rendered once context is expanded.
 const serializeRenderInputs = (file: FileDiffMetadata): string =>
 	JSON.stringify([
 		file.name,
 		file.prevName,
+		file.prevObjectId,
+		file.newObjectId,
 		file.lang,
 		file.hunks,
 		file.additionLines,

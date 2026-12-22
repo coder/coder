@@ -1,5 +1,6 @@
 import type {
 	DiffLineAnnotation,
+	FileDiffContentsLoader,
 	FileDiffMetadata,
 	SelectedLineRange,
 } from "@pierre/diffs";
@@ -18,7 +19,6 @@ import {
 import type { ChatMessageInputRef } from "../AgentChatInput";
 import type { DiffStyle } from "../DiffViewer/DiffViewer";
 import { DiffViewer } from "../DiffViewer/DiffViewer";
-import type { GetFileQuery } from "./diffFileLoader";
 
 // -------------------------------------------------------------------
 // Diff content extraction
@@ -36,62 +36,24 @@ export function extractDiffContent(
 	if (!file) return "";
 
 	const lines = side === "additions" ? file.additionLines : file.deletionLines;
-	// @pierre/diffs hydrates this object in place when it loads context:
-	// isPartial becomes false and each line array holds the full file on its
-	// side, with existing line endings, so line numbers map to array offsets.
+
+	// Expanding context replaces the patch lines with the whole file.
 	if (!file.isPartial) {
 		return lines.slice(startLine - 1, endLine).join("");
 	}
-	const collected: string[] = [];
-	for (const hunk of file.hunks) {
-		let addLine = hunk.additionStart;
-		let delLine = hunk.deletionStart;
 
-		for (const block of hunk.hunkContent) {
-			if (block.type === "context") {
-				for (let i = 0; i < block.lines; i++) {
-					const ln = side === "additions" ? addLine : delLine;
-					if (ln >= startLine && ln <= endLine) {
-						const idx =
-							side === "additions"
-								? block.additionLineIndex + i
-								: block.deletionLineIndex + i;
-						if (lines[idx] !== undefined) collected.push(lines[idx]);
-					}
-					addLine++;
-					delLine++;
-				}
-			} else {
-				// ChangeContent block.
-				if (side === "deletions") {
-					for (let i = 0; i < block.deletions; i++) {
-						if (delLine >= startLine && delLine <= endLine) {
-							const line = lines[block.deletionLineIndex + i];
-							if (line !== undefined) collected.push(line);
-						}
-						delLine++;
-					}
-					// Addition lines in a change block still advance
-					// the addition counter.
-					addLine += block.additions;
-				} else {
-					// side === "additions"
-					// Deletion lines in a change block still advance
-					// the deletion counter.
-					delLine += block.deletions;
-					for (let i = 0; i < block.additions; i++) {
-						if (addLine >= startLine && addLine <= endLine) {
-							const line = lines[block.additionLineIndex + i];
-							if (line !== undefined) collected.push(line);
-						}
-						addLine++;
-					}
-				}
-			}
-		}
-	}
+	return file.hunks
+		.flatMap((hunk) => {
+			const [hunkStart, count, index] =
+				side === "additions"
+					? [hunk.additionStart, hunk.additionCount, hunk.additionLineIndex]
+					: [hunk.deletionStart, hunk.deletionCount, hunk.deletionLineIndex];
+			const from = Math.max(startLine - hunkStart, 0);
+			const to = Math.min(endLine - hunkStart + 1, count);
 
-	return collected.join("\n");
+			return from < to ? lines.slice(index + from, index + to) : [];
+		})
+		.join("");
 }
 
 // -------------------------------------------------------------------
@@ -190,7 +152,8 @@ type CommentableDiffViewerProps = {
 	scrollToFile?: string | null;
 	/** Called after scrollToFile has been processed. */
 	onScrollToFileComplete?: () => void;
-	getFileQuery?: GetFileQuery;
+	/** Enables expanding the unchanged lines between hunks. */
+	loadDiffFiles?: FileDiffContentsLoader;
 };
 
 /**
