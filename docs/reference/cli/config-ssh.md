@@ -138,4 +138,4 @@ By default, 'config-ssh' uses the os path separator when writing the ssh config.
 |----------|-------------------|
 | Type     | <code>bool</code> |
 
-Bypass confirmation prompts.
+Bypass confirmation prompts, except for new SSH settings from the deployment. To accept those, pass --ssh-host-prefix, --hostname-suffix or --ssh-option ForwardAgent=yes.
