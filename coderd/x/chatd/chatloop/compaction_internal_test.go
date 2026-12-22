@@ -699,21 +699,27 @@ func TestCutToolResults(t *testing.T) {
 			Role: fantasy.MessageRoleTool,
 			Content: []fantasy.MessagePart{
 				fantasy.ToolResultPart{ToolCallID: "read", Output: fantasy.ToolResultOutputContentError{Error: xerrors.New(large)}},
-				fantasy.ToolResultPart{ToolCallID: "screenshot", Output: fantasy.ToolResultOutputContentMedia{Data: large, MediaType: "image/png"}},
+				fantasy.ToolResultPart{ToolCallID: "screenshot", Output: fantasy.ToolResultOutputContentMedia{Data: large, MediaType: "image/png", Text: "browser view"}},
 			},
 		},
 	}
 
 	cut, removed := cutToolResults(messages, 4<<10)
 	require.Equal(t, messages[:2], cut[:2], "user text and provider-executed results stay whole")
-	require.Equal(t, messages[2].Content[1], cut[2].Content[1], "media results stay whole")
+	screenshot, ok := fantasy.AsMessagePart[fantasy.ToolResultPart](cut[2].Content[1])
+	require.True(t, ok)
+	require.Equal(t, "screenshot", screenshot.ToolCallID)
+	note, ok := fantasy.AsToolResultOutputType[fantasy.ToolResultOutputContentText](screenshot.Output)
+	require.True(t, ok, "oversized media must be replaced, not sliced")
+	require.Contains(t, note.Text, "browser view")
+	require.Contains(t, note.Text, "image/png omitted")
 	result, ok := fantasy.AsMessagePart[fantasy.ToolResultPart](cut[2].Content[0])
 	require.True(t, ok)
 	output, ok := fantasy.AsToolResultOutputType[fantasy.ToolResultOutputContentError](result.Output)
 	require.True(t, ok, "an error result must stay an error")
 	require.Contains(t, output.Error.Error(), "Coder truncated")
 	require.LessOrEqual(t, len(output.Error.Error()), 4<<10)
-	require.Equal(t, len(large)-len(output.Error.Error()), removed)
+	require.Equal(t, len(large)-len(output.Error.Error())+len(large)+len("browser view")-len(note.Text), removed)
 
 	original, ok := fantasy.AsMessagePart[fantasy.ToolResultPart](messages[2].Content[0])
 	require.True(t, ok)

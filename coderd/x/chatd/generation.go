@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"strings"
 	"time"
 
@@ -292,6 +293,25 @@ func decideGenerationAction(input generationDecisionInput) (generationDecision, 
 	default:
 		return generationDecision{}, terminalGeneration(xerrors.New("unknown compaction status"))
 	}
+}
+
+// A provider's byte limit can bind before the token threshold. Require
+// fresh assistant history so a rejected continuation cannot compact the
+// same summary and pending user messages forever.
+func shouldCompactOversizedRequest(err error, prepared turnEnvironment) bool {
+	providerErr, ok := errors.AsType[*fantasy.ProviderError](err)
+	if !ok || providerErr.StatusCode != http.StatusRequestEntityTooLarge || prepared.Compaction == nil {
+		return false
+	}
+	trigger := compactionTrigger{
+		thresholdPercent: generationCompactionThreshold(prepared.Compaction),
+		contextLimit:     generationCompactionContextLimit(prepared.Compaction),
+	}
+	if !trigger.enabled() {
+		return false
+	}
+	_, ok = firstUncompressedAssistantAfter(prepared.Messages, latestContextBoundaryIndex(prepared.Messages))
+	return ok
 }
 
 func generationCompactionThreshold(compaction *generationCompaction) int32 {
@@ -708,6 +728,12 @@ func (s *taskStarter) runGenerationStep(
 		return input, false, s.finishGenerationTurn(ctx, machine, input, generationAttemptNotRequired)
 	case generationActionGenerateAssistant:
 		actionErr = s.generateAssistant(ctx, machine, input, prepared)
+		if shouldCompactOversizedRequest(actionErr, prepared) {
+			decision.kind = generationActionCompact
+			stepSpan.SetAttributes(attribute.String(chatloop.AttrGenerationAction, string(decision.kind)))
+			prepared.Compaction.Options.Force = true
+			actionErr = s.generateCompaction(ctx, machine, input, prepared, chatloop.CompactionSourceAutomatic)
+		}
 	case generationActionExecuteLocalTools:
 		actionErr = s.executeLocalTools(ctx, machine, input, prepared, decision)
 	case generationActionCompact:
@@ -1314,7 +1340,7 @@ func (s *taskStarter) generateCompaction(
 	compactionOpts.PublishMessagePart = attempt.publish
 	compactionOpts.OnModelStreamStart = attempt.startModelInvocation
 	compactionOpts.Source = source
-	compactionOpts.Force = source == chatloop.CompactionSourceManual
+	compactionOpts.Force = compactionOpts.Force || source == chatloop.CompactionSourceManual
 	compactionOpts.Clock = s.opts.Clock
 	compactionOpts.Logger = logger
 	// Attach the turn debug run so the compaction call records a child

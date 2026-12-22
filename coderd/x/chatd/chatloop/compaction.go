@@ -638,10 +638,8 @@ func (r summaryRequest) thinner(messages []fantasy.Message) (summaryRequest, boo
 	return summaryRequest{}, false
 }
 
-// cutToolResults returns messages with every locally executed text or error
-// tool result longer than maxBytes cut to its head and tail, and the number
-// of bytes removed. It copies what it changes, so the caller's messages
-// stay intact.
+// cutToolResults bounds local tool results for a smaller summary request
+// and reports the bytes removed. It copies only the parts it changes.
 func cutToolResults(messages []fantasy.Message, maxBytes int) ([]fantasy.Message, int) {
 	var cut []fantasy.Message
 	removed := 0
@@ -672,13 +670,21 @@ func cutToolResults(messages []fantasy.Message, maxBytes int) ([]fantasy.Message
 	return cut, removed
 }
 
-// cutToolResult returns part cut to maxBytes when it is a locally executed
-// text or error tool result longer than that, and the number of bytes
-// removed. An error result stays an error.
+// cutToolResult keeps the head and tail of long text and error results.
+// Oversized media cannot be sliced, so retain its caption and a placeholder.
 func cutToolResult(part fantasy.MessagePart, maxBytes int) (fantasy.MessagePart, int) {
 	result, ok := fantasy.AsMessagePart[fantasy.ToolResultPart](part)
 	if !ok || result.ProviderExecuted {
 		return part, 0
+	}
+	if output, ok := fantasy.AsToolResultOutputType[fantasy.ToolResultOutputContentMedia](result.Output); ok {
+		size := len(output.Data) + len(output.Text)
+		if size <= maxBytes {
+			return part, 0
+		}
+		text, _ := TruncateToolResultText(strings.TrimSpace(output.Text+" [media "+output.MediaType+" omitted]"), maxBytes)
+		result.Output = fantasy.ToolResultOutputContentText{Text: text}
+		return result, size - len(text)
 	}
 	if output, ok := fantasy.AsToolResultOutputType[fantasy.ToolResultOutputContentText](result.Output); ok {
 		text, truncated := TruncateToolResultText(output.Text, maxBytes)

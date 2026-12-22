@@ -5374,6 +5374,64 @@ func TestActiveServer_Compaction(t *testing.T) {
 		requireTextPart(t, messages[len(messages)-1], "continued after compaction")
 	})
 
+	for _, tc := range []struct {
+		name string
+		want database.ChatStatus
+	}{
+		{"recovers from HTTP 413 below the token threshold", database.ChatStatusWaiting},
+		{"stops if the compacted request still returns HTTP 413", database.ChatStatusError},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			ctx := testutil.Context(t, testutil.WaitLong)
+			db, ps := dbtestutil.NewDB(t)
+			var streams, summaries atomic.Int32
+			anthropicURL := chattest.NewAnthropic(t, func(req *chattest.AnthropicRequest) chattest.AnthropicResponse {
+				body := anthropicRequestBody(t, *req)
+				if strings.Contains(body, "You are performing a context compaction") {
+					summaries.Add(1)
+					assert.Contains(t, body, "earlier answer")
+					assert.NotContains(t, body, "pending follow-up")
+					return anthropicCompactionResponse(t, req, compactionSummary)
+				}
+				if !req.Stream {
+					return chattest.AnthropicNonStreamingResponse("title")
+				}
+				switch streams.Add(1) {
+				case 1:
+					return chattest.AnthropicStreamingResponse(chattest.AnthropicTextChunks("earlier answer")...)
+				case 3:
+					assert.Contains(t, body, compactionSummary)
+					assert.Contains(t, body, "pending follow-up")
+					if tc.want == database.ChatStatusWaiting {
+						return chattest.AnthropicStreamingResponse(chattest.AnthropicTextChunks("recovered")...)
+					}
+				}
+				return chattest.AnthropicResponse{Error: &chattest.ErrorResponse{
+					StatusCode: http.StatusRequestEntityTooLarge,
+					Type:       "request_too_large",
+					Message:    "Request body too large",
+				}}
+			})
+			user, org, model := seedAnthropicChatDependencies(t, db, anthropicURL)
+			model = updateChatModelCompressionThreshold(t, db, model, 200000, thresholdPercent)
+			server := newActiveTestServer(t, db, ps, func(cfg *chatd.Config) {
+				cfg.AIBridgeTransportFactory = chatAIGatewayTransportFactoryPointer(chattest.NewMockAIBridgeTransport(t, anthropicURL, chattest.WithPreservePath()))
+			})
+			chat := createChatThroughServer(ctx, t, db, server, org.ID, user.ID, model.ID, "original question")
+			waitForChatStatus(ctx, t, db, chat.ID, database.ChatStatusWaiting)
+			_, err := server.SendMessage(ctx, chatd.SendMessageOptions{
+				ChatID: chat.ID, CreatedBy: user.ID, ModelConfigID: model.ID,
+				Content: []codersdk.ChatMessagePart{codersdk.ChatMessageText("pending follow-up")},
+			})
+			require.NoError(t, err)
+			waitForChatStatus(ctx, t, db, chat.ID, tc.want)
+			require.EqualValues(t, 1, summaries.Load())
+			require.EqualValues(t, 3, streams.Load())
+		})
+	}
+
 	t.Run("does not compact when high usage finishes the turn", func(t *testing.T) {
 		t.Parallel()
 
