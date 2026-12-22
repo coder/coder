@@ -1,7 +1,7 @@
 import { preloadHighlighter } from "@pierre/diffs";
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { userEvent, within } from "storybook/test";
-import { preferenceSettingsKey } from "#/api/queries/users";
+import { spyOn, userEvent, within } from "storybook/test";
+import { API } from "#/api/api";
 import {
 	MockACPCompletionText,
 	MockACPExpiredLoginResult,
@@ -151,8 +151,10 @@ const mockCodexClaudeNamedSession = {
 const meta: Meta<typeof Tool> = {
 	title: "pages/AgentsPage/ChatElements/tools/ACPTool",
 	component: Tool,
-	parameters: {
-		queries: [{ key: preferenceSettingsKey, data: MockUserPreferenceSettings }],
+	beforeEach: () => {
+		spyOn(API, "getUserPreferenceSettings").mockResolvedValue(
+			MockUserPreferenceSettings,
+		);
 	},
 	// Preload the fallback highlighter so StrictMode remounts preserve output.
 	loaders: [

@@ -8,7 +8,6 @@ import {
 	within,
 } from "storybook/test";
 import { API } from "#/api/api";
-import { buildInfoKey } from "#/api/queries/buildInfo";
 import { getPreferredProxy } from "#/contexts/ProxyContext";
 import {
 	MockBuildInfo,
@@ -25,8 +24,8 @@ import { AppLink } from "./AppLink";
 const meta: Meta<typeof AppLink> = {
 	title: "modules/resources/AppLink",
 	component: AppLink,
-	parameters: {
-		queries: [{ key: buildInfoKey, data: MockBuildInfo }],
+	beforeEach: () => {
+		spyOn(API, "getBuildInfo").mockResolvedValue(MockBuildInfo);
 	},
 	decorators: [
 		withProxyProvider({

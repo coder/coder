@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { fn } from "storybook/test";
+import { fn, spyOn } from "storybook/test";
 import { defaultUrlTransform } from "streamdown";
-import { preferenceSettingsKey } from "#/api/queries/users";
+import { API } from "#/api/api";
 import { useAttachmentGallery } from "../attachmentGallery";
 import { AssistantOutput } from "./AssistantOutput";
 import {
@@ -44,12 +44,12 @@ const LiveAssistantOutput = ({
 const meta: Meta<typeof LiveAssistantOutput> = {
 	title: "pages/AgentsPage/ChatConversation/AssistantOutput",
 	component: LiveAssistantOutput,
-	parameters: {
-		queries: [
-			{ key: preferenceSettingsKey, data: MockCollapsedShellPreferences },
-		],
+	beforeEach: () => {
+		spyOn(API, "getUserPreferenceSettings").mockResolvedValue(
+			MockCollapsedShellPreferences,
+		);
+		return pinFixtureClock();
 	},
-	beforeEach: pinFixtureClock,
 };
 export default meta;
 type Story = StoryObj<typeof LiveAssistantOutput>;
