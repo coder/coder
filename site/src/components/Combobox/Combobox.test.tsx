@@ -82,7 +82,7 @@ it("marks the chosen option as selected", async () => {
 	);
 });
 
-it("names the search input with the content label", async () => {
+it("focuses the labelled search input when opened", async () => {
 	const user = userEvent.setup();
 	const onSearchChange = vi.fn();
 	renderCombobox({
@@ -96,10 +96,10 @@ it("names the search input with the content label", async () => {
 	});
 
 	await user.click(screen.getByRole("button", { name: "Status" }));
-	await user.type(
+	expect(
 		await screen.findByRole("combobox", { name: "Search status" }),
-		"a",
-	);
+	).toHaveFocus();
+	await user.keyboard("a");
 	expect(onSearchChange).toHaveBeenCalledWith("a");
 });
 

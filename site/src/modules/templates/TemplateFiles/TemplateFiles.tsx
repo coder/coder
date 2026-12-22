@@ -1,7 +1,7 @@
 import { cn } from "cn";
 import set from "lodash/set";
 import { EditIcon } from "lucide-react";
-import { useCallback, useMemo } from "react";
+import { useCallback, useMemo, useRef } from "react";
 import { Link as RouterLink } from "react-router";
 import { SyntaxHighlighter } from "#/components/SyntaxHighlighter/SyntaxHighlighter";
 import { linkToTemplate, useLinks } from "#/modules/navigation";
@@ -29,6 +29,7 @@ export const TemplateFiles: React.FC<TemplateFilesProps> = ({
 	baseFiles,
 }) => {
 	const getLink = useLinks();
+	const fileElementsRef = useRef(new Map<string, HTMLDivElement | null>());
 
 	const fileInfo = useCallback(
 		(filename: string) => {
@@ -67,7 +68,7 @@ export const TemplateFiles: React.FC<TemplateFilesProps> = ({
 						fileTree={fileTree}
 						onSelect={(path: string) => {
 							location.hash = path;
-							document.getElementById(path)?.scrollIntoView({
+							fileElementsRef.current.get(path)?.scrollIntoView({
 								behavior: "smooth",
 								block: "start",
 							});
@@ -101,6 +102,9 @@ export const TemplateFiles: React.FC<TemplateFilesProps> = ({
 								<div
 									key={filename}
 									id={filename}
+									ref={(element) => {
+										fileElementsRef.current.set(filename, element);
+									}}
 									className="overflow-hidden rounded-lg border border-surface-quaternary"
 								>
 									<header className="flex items-center gap-2 border-b border-surface-quaternary px-4 py-2 text-sm">
