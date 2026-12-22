@@ -171,6 +171,17 @@ func (o sshConfigOptions) writeToBuffer(buf *bytes.Buffer) error {
 	// being rewritten using text/template rather than manual buf.WriteString
 	// and fmt.Fprintf calls.
 
+	// Individual hosts without a ProxyCommand do not show which prefix or
+	// suffix they came from, so record it for confirmDeploymentHostname.
+	if o.noWildcard && o.skipProxyCommand && len(o.hostNames) > 0 {
+		if o.userHostPrefix != "" && o.userHostPrefix != "coder." {
+			_, _ = fmt.Fprintf(buf, "# :approved-ssh-host-prefix=%s\n", o.userHostPrefix)
+		}
+		if o.hostnameSuffix != "" && o.hostnameSuffix != "coder" {
+			_, _ = fmt.Fprintf(buf, "# :approved-hostname-suffix=%s\n", o.hostnameSuffix)
+		}
+	}
+
 	// Prefix block:
 	if o.userHostPrefix != "" {
 		if o.noWildcard {
@@ -272,7 +283,8 @@ func (o sshConfigOptions) confirmDeploymentHostname(inv *serpent.Invocation, sec
 		// Host lines change as workspaces come and go, so look for the flag in
 		// ProxyCommand instead. An individual host does not approve a wildcard.
 		// Check the directive, because the deployment controls other options.
-		approved = approved || len(o.hostNames) == 0
+		approved = approved || len(o.hostNames) == 0 ||
+			bytes.Contains(section, []byte("\n# :approved-"+flag+"="+value+"\n"))
 		for line := range bytes.Lines(section) {
 			approved = approved || (bytes.HasPrefix(line, []byte("\tProxyCommand ")) &&
 				bytes.HasSuffix(line, []byte(" --"+flag+" "+value+" %h\n")))
