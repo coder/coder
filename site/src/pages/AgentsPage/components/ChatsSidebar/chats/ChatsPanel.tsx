@@ -831,7 +831,7 @@ export const ChatsPanel: React.FC<ChatsPanelProps> = ({
 						className={cn(
 							"absolute right-4 bottom-4 z-20 h-8 min-w-0 gap-1.5 rounded-md px-2.5 py-0",
 							"bg-content-primary text-[13px] font-medium text-surface-primary shadow-md",
-							"[&>svg]:size-[18px] [&>svg]:p-0 sm:hidden",
+							"[&>svg]:size-icon-sm [&>svg]:p-0 sm:hidden",
 						)}
 					>
 						<SquarePenIcon aria-hidden="true" />
