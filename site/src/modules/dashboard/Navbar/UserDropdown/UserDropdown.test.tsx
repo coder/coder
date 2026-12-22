@@ -82,12 +82,13 @@ describe("UserDropdown AI spend", () => {
 
 		await user.click(orgTrigger);
 		await user.click(
-			screen.getByRole("menuitemradio", {
+			screen.getByRole("option", {
 				name: MockOrganization.display_name,
 			}),
 		);
 		expect(menu).toHaveTextContent("$819 / $1,200 USD");
 		expect(menu).not.toHaveTextContent("Limit exceeded");
+		expect(orgTrigger).toHaveFocus();
 
 		await user.keyboard("{Escape}");
 		expect(
@@ -101,12 +102,11 @@ describe("UserDropdown AI spend", () => {
 
 		orgTrigger.focus();
 		await user.keyboard("{Enter}");
-		await user.keyboard("{ArrowDown}");
-		expect(
-			screen.getByRole("menuitemradio", {
-				name: MockOrganization.display_name,
-			}),
-		).toHaveFocus();
+		await user.keyboard("{Escape}");
+		expect(orgTrigger).toHaveFocus();
+
+		await user.keyboard("{Enter}");
+		await user.keyboard("{ArrowUp}");
 		await user.keyboard("{Enter}");
 
 		expect(menu).toHaveTextContent("$819 / $1,200 USD");
