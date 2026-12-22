@@ -1,27 +1,76 @@
+import { cn } from "cn";
+import { ChevronLeftIcon, ChevronRightIcon } from "lucide-react";
+import { Button } from "#/components/Button/Button";
 import { InlineMarkdown } from "#/components/Markdown/InlineMarkdown";
 import { readableForegroundColor } from "#/utils/colors";
 
 type AnnouncementBannerViewProps = {
 	message: string;
 	backgroundColor: string;
+	/** Shows previous and next controls when several banners share one slot. */
+	pagination?: {
+		index: number;
+		total: number;
+		onPrevious: () => void;
+		onNext: () => void;
+	};
 };
+
+const navButtonClassName =
+	"shrink-0 text-(--banner-fg) not-aria-disabled:hover:text-(--banner-fg) not-aria-disabled:hover:bg-[color-mix(in_srgb,var(--banner-fg)_12%,transparent)]";
 
 export const AnnouncementBannerView: React.FC<AnnouncementBannerViewProps> = ({
 	message,
 	backgroundColor,
+	pagination,
 }) => {
 	return (
 		<div
-			className="p-3 flex items-center"
-			style={{ backgroundColor }}
+			className={cn(
+				"flex items-center gap-2",
+				pagination ? "px-2 py-2" : "p-3",
+			)}
+			style={{
+				backgroundColor,
+				"--banner-fg": readableForegroundColor(backgroundColor),
+			}}
 			data-test-id="service-banner"
 		>
+			{pagination && (
+				<Button
+					variant="subtle"
+					size="icon"
+					className={navButtonClassName}
+					aria-label="Previous announcement"
+					onClick={pagination.onPrevious}
+				>
+					<ChevronLeftIcon />
+				</Button>
+			)}
 			<div
-				className="mx-auto font-normal text-sm text-[color-mix(in_srgb,var(--banner-fg)_80%,transparent)] [&_a]:text-(--banner-fg) [&_a:visited]:text-(--banner-fg) [&_a]:ml-2 [&_a]:underline-offset-4 [&_a:hover]:underline [&_a:hover]:after:hidden"
-				style={{ "--banner-fg": readableForegroundColor(backgroundColor) }}
+				className="mx-auto min-w-0 text-center font-normal text-sm text-[color-mix(in_srgb,var(--banner-fg)_80%,transparent)] [&_a]:text-(--banner-fg) [&_a:visited]:text-(--banner-fg) [&_a]:ml-2 [&_a]:underline-offset-4 [&_a:hover]:underline [&_a:hover]:after:hidden"
+				aria-live={pagination ? "polite" : undefined}
 			>
+				{pagination && (
+					<span className="mr-2 inline-block rounded-sm bg-[color-mix(in_srgb,var(--banner-fg)_12%,transparent)] px-1.5 py-0.5 font-mono text-xs tabular-nums">
+						<span className="sr-only">Announcement </span>
+						{pagination.index + 1} of {pagination.total}
+						<span className="sr-only">:</span>
+					</span>
+				)}
 				<InlineMarkdown>{message}</InlineMarkdown>
 			</div>
+			{pagination && (
+				<Button
+					variant="subtle"
+					size="icon"
+					className={navButtonClassName}
+					aria-label="Next announcement"
+					onClick={pagination.onNext}
+				>
+					<ChevronRightIcon />
+				</Button>
+			)}
 		</div>
 	);
 };
