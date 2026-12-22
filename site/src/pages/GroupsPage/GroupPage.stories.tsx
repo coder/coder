@@ -128,18 +128,20 @@ export default meta;
 type Story = StoryObj<typeof GroupPage>;
 
 export const LoadingGroup: Story = {
+	beforeEach: () => {
+		spyOn(API, "getGroup").mockReturnValue(new Promise(() => {}));
+	},
 	parameters: {
-		queries: [groupQuery(null), groupMembersQuery(null), permissionsQuery({})],
+		queries: [groupMembersQuery({ users: [], count: 0 })],
 	},
 };
 
 export const LoadingGroupMembers: Story = {
+	beforeEach: () => {
+		spyOn(API, "getGroupMembers").mockReturnValue(new Promise(() => {}));
+	},
 	parameters: {
-		queries: [
-			groupQuery(MockGroupWithoutMembers),
-			groupMembersQuery(null),
-			permissionsQuery({}),
-		],
+		queries: [groupQuery(MockGroupWithoutMembers), permissionsQuery({})],
 	},
 };
 

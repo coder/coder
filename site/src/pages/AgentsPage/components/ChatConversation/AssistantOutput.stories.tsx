@@ -152,13 +152,6 @@ export const RetryStreamSilenceTimeout: Story = {
 	},
 };
 
-const responseStreamState = buildStreamRenderState([
-	{
-		type: "text" as const,
-		text: "The answer is streaming.",
-	},
-]);
-
 export const StartingShowsThinkingActivity: Story = {
 	args: {
 		streamState: null,
@@ -167,8 +160,13 @@ export const StartingShowsThinkingActivity: Story = {
 	},
 };
 
+const responseText = "The answer is streaming.";
+
 export const ResponseDoesNotRenderActivitySlot: Story = {
-	args: responseStreamState,
+	args: buildStreamRenderState([{ type: "text", text: responseText }]),
+	play: async ({ canvas }) => {
+		await canvas.findByText(responseText);
+	},
 };
 
 /** A leading heading that is still streaming keeps the default title. */

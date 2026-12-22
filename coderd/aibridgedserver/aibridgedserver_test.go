@@ -5,11 +5,14 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"math"
 	"net"
 	"net/url"
+	"slices"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -5652,6 +5655,66 @@ func TestStructuredLogging(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestInterceptionAttributionWarningOmitsRequest asserts that the warning for a
+// malformed workspace ID does not log the RecordInterceptionRequest. The
+// warning is written whatever the structured logging setting. This request
+// carries no content, but the other Record* handlers logged their requests the
+// same way, and those requests carry prompts, tool input and model thoughts.
+// The metadata value is only a marker that the request was logged.
+func TestInterceptionAttributionWarningOmitsRequest(t *testing.T) {
+	t.Parallel()
+
+	const requestCanary = "canary-request-81b6f3a0"
+
+	metadata := map[string]*anypb.Any{
+		"note": mustMarshalAny(t, structpb.NewStringValue(requestCanary)),
+	}
+	interceptionID := uuid.New()
+
+	ctrl := gomock.NewController(t)
+	db := dbmock.NewMockStore(ctrl)
+	db.EXPECT().InsertAIBridgeInterception(gomock.Any(), gomock.Any()).Return(database.AIBridgeInterception{ID: interceptionID}, nil)
+
+	buf := &bytes.Buffer{}
+	logger := slog.Make(slogjson.Sink(buf)).Leveled(slog.LevelDebug)
+	ctx := testutil.Context(t, testutil.WaitLong)
+	srv, err := aibridgedserver.NewServer(ctx, aibridgedserver.Options{
+		Store:         db,
+		AISeatTracker: agplaiseats.Noop{},
+		AccessURL:     "/",
+		GatewayCfg:    codersdk.AIBridgeConfig{StructuredLogging: serpent.Bool(false)},
+		Experiments:   requiredExperiments,
+		Logger:        logger,
+		Clock:         quartz.NewReal(),
+	})
+	require.NoError(t, err)
+
+	_, err = srv.RecordInterception(ctx, &proto.RecordInterceptionRequest{
+		Id:          interceptionID.String(),
+		ApiKeyId:    "api-key-123",
+		InitiatorId: uuid.NewString(),
+		Provider:    "anthropic",
+		Model:       "claude-4-opus",
+		Metadata:    metadata,
+		StartedAt:   timestamppb.Now(),
+		WorkspaceId: "not-a-uuid",
+	})
+	require.NoError(t, err)
+
+	// A logged request renders its metadata as the encoded protobuf value, so
+	// check the encoded form as well as the plain text.
+	out := buf.String()
+	require.NotContains(t, out, requestCanary, "record request reached the log output")
+	require.NotContains(t, out, base64.StdEncoding.EncodeToString(metadata["note"].GetValue()), "record request reached the log output")
+
+	warnings := getLogLinesWithMessage(parseLogLines(buf), "failed to parse interception attribution")
+	require.Len(t, warnings, 1)
+	require.ElementsMatch(t, []string{"interception_id", "workspace_id", "error"}, slices.Collect(maps.Keys(warnings[0].Fields)),
+		"attribution warning fields changed: this line is written whatever the structured logging setting, so a new field must not carry the request")
+	require.Equal(t, interceptionID.String(), warnings[0].Fields["interception_id"])
+	require.Equal(t, "not-a-uuid", warnings[0].Fields["workspace_id"])
 }
 
 // TestInferredThreadsByToolCalls verifies that a chain of interceptions linked via
