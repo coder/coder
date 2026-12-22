@@ -39,7 +39,7 @@ const (
 )
 
 type failedMigration struct {
-	migrationRef
+	Migration
 	duration time.Duration
 	// err is the error of the failed statement, as returned by the driver.
 	// It never contains the SQL.
@@ -177,7 +177,7 @@ func (r *reporter) logOutcome(res runResult, err error) {
 	case outcomeRolledBack:
 		fields := failure
 		if r.failed != nil {
-			fields = append(fields, slog.F("version", r.failed.version), slog.F("name", r.failed.name))
+			fields = append(fields, slog.F("version", r.failed.Version), slog.F("name", r.failed.Name))
 		}
 		fields = append(fields, finalVersion...)
 		if r.failed != nil {
@@ -335,14 +335,14 @@ func (f *failedMigration) asError() *migrationError {
 	if pgErr := f.pgError(); pgErr != nil {
 		cause = pgErr
 	}
-	return &migrationError{migrationRef: f.migrationRef, cause: cause}
+	return &migrationError{Migration: f.Migration, cause: cause}
 }
 
 // migrationError reports a failed migration without its SQL or PostgreSQL's
 // detail text, which can contain row data. It unwraps only to the driver's
 // error, so error printers that follow Unwrap cannot reach the SQL either.
 type migrationError struct {
-	migrationRef
+	Migration
 	cause error
 }
 
@@ -350,9 +350,9 @@ func (e *migrationError) Error() string {
 	var pgErr *pq.Error
 	if errors.As(e.cause, &pgErr) {
 		return fmt.Sprintf("migration %d (%s): migration failed: %s (sqlstate=%s)",
-			e.version, e.name, pgErr.Message, pgErr.Code)
+			e.Version, e.Name, pgErr.Message, pgErr.Code)
 	}
-	return fmt.Sprintf("migration %d (%s): migration failed: %v", e.version, e.name, e.cause)
+	return fmt.Sprintf("migration %d (%s): migration failed: %v", e.Version, e.Name, e.cause)
 }
 
 func (e *migrationError) Unwrap() error {

@@ -6,7 +6,7 @@ description: A step-by-step guide to upgrade a Coder deployment from Extended Su
 ## Guide Overview
 
 Coder provides Extended Support Releases (ESR) biannually.
-This guide walks through upgrading from Coder 2.29 ESR to Coder 2.34 ESR.
+This guide explains how to upgrade from Coder 2.29 ESR to Coder 2.34 ESR.
 It summarizes key changes, highlights breaking updates, and provides a recommended upgrade process.
 
 Read more about the [ESR release process](../../../reference/releases.md#extended-support-release) and how Coder supports it.

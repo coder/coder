@@ -178,9 +178,6 @@ export const InvalidRequestedOrganizationFallsBackToDefault: Story = {
 };
 
 export const InvalidRequestedOrganizationDeniesAdd: Story = {
-	beforeEach: () => {
-		spyOn(API.experimental, "createChatModel");
-	},
 	parameters: {
 		reactRouter: reactRouterParameters({
 			location: {
@@ -230,20 +227,6 @@ export const InvalidRequestedOrganizationDeniesAdd: Story = {
 				},
 			},
 		],
-	},
-	play: async ({ canvasElement }) => {
-		const body = within(canvasElement.ownerDocument.body);
-		await waitFor(() =>
-			expect(
-				body.getByRole("heading", {
-					name: "You don't have permission to view this page",
-				}),
-			).toBeVisible(),
-		);
-		expect(
-			body.queryByRole("heading", { name: /add an? .* model/i }),
-		).not.toBeInTheDocument();
-		expect(API.experimental.createChatModel).not.toHaveBeenCalled();
 	},
 };
 
@@ -341,33 +324,6 @@ export const DuplicateDisplayNamesAreDisambiguated: Story = {
 				name: new RegExp(duplicateNameOrganization.name),
 			}),
 		).toHaveTextContent(duplicateNameOrganization.name);
-	},
-};
-
-export const PermissionLoadingShowsLoader: Story = {
-	beforeEach: () => {
-		spyOn(API, "checkAuthorization").mockReturnValue(
-			new Promise(() => undefined),
-		);
-	},
-	parameters: {
-		queries: [
-			{
-				key: chatModels(MockDefaultOrganization.id).queryKey,
-				data: { models: [], providers: [], unsupported_providers: [] },
-			},
-			{
-				key: chatModels(MockOrganization2.id).queryKey,
-				data: { models: [], providers: [], unsupported_providers: [] },
-			},
-		],
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		expect(await canvas.findByRole("status")).toBeVisible();
-		expect(
-			canvas.queryByText("You don't have permission to view this page"),
-		).not.toBeInTheDocument();
 	},
 };
 

@@ -158,31 +158,17 @@ const findBuiltInChatCommand = (
 
 const runBuiltInChatCommand = async ({
 	command,
-	store,
-	agentId,
-	clearChatErrorReason,
 	compact,
 	clearChatContext,
 }: {
 	command: (typeof CHAT_SLASH_COMMANDS)[number];
-	store: ChatStore;
-	agentId: string;
-	clearChatErrorReason: (chatId: string) => void;
 	compact: () => Promise<unknown>;
 	clearChatContext: () => Promise<unknown>;
 }): Promise<void> => {
 	switch (command.name) {
-		case COMPACT_SLASH_COMMAND.name: {
-			clearChatErrorReason(agentId);
-			store.clearClientError();
-			try {
-				await compact();
-			} catch (error) {
-				toast.error(getErrorMessage(error, "Failed to compact chat."));
-				throw error;
-			}
+		case COMPACT_SLASH_COMMAND.name:
+			await compact();
 			return;
-		}
 		case CLEAR_SLASH_COMMAND.name:
 			try {
 				await clearChatContext();
@@ -296,9 +282,6 @@ export async function submitChatTurn(
 	if (builtInCommandResolution === "available" && builtInCommand) {
 		await runBuiltInChatCommand({
 			command: builtInCommand,
-			store,
-			agentId,
-			clearChatErrorReason,
 			compact,
 			clearChatContext,
 		});

@@ -129,7 +129,7 @@ func (s *Server) Serve(ctx, hardCtx context.Context, l net.Listener) (retErr err
 		go func() {
 			defer close(closed)
 			defer wg.Done()
-			err := s.handleConn(ctx, clog, conn)
+			err := s.handleConn(ctx, clog, conn, &wg)
 			var reason codersdk.DisconnectReason
 			var code int
 			var detail string
@@ -194,7 +194,7 @@ func (s *Server) Status(id uuid.UUID) (workspacesdk.ReconnectingPTYStatus, bool)
 	}, true
 }
 
-func (s *Server) handleConn(ctx context.Context, logger slog.Logger, conn net.Conn) (retErr error) {
+func (s *Server) handleConn(ctx context.Context, logger slog.Logger, conn net.Conn, wg *sync.WaitGroup) (retErr error) {
 	defer conn.Close()
 	s.connectionsTotal.Add(1)
 	s.connCount.Add(1)
@@ -298,16 +298,7 @@ func (s *Server) handleConn(ctx context.Context, logger slog.Logger, conn net.Co
 
 		s.sessions.Store(msg.ID, rpty)
 
-		done := make(chan struct{})
-		go func() {
-			select {
-			case <-done:
-			case <-ctx.Done():
-				rpty.Close(ctx.Err())
-			}
-		}()
-
-		go func() {
+		wg.Go(func() {
 			err := rpty.Wait()
 			if isExitError(err) {
 				// Keep the finished session around temporarily so reconnecting to it
@@ -321,7 +312,7 @@ func (s *Server) handleConn(ctx context.Context, logger slog.Logger, conn net.Co
 			}
 			s.reconnectingPTYs.Delete(msg.ID)
 			s.sessions.Delete(msg.ID)
-		}()
+		})
 
 		connected = true
 		sendConnected <- rpty

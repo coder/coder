@@ -294,6 +294,19 @@ func TestReplica(t *testing.T) {
 			NATSPort:     6222,
 		})
 		require.NoError(t, err)
+		for _, host := range []string{"2001:db8::7", "fe80::1%eth0"} {
+			_, err = db.InsertReplica(ctx, database.InsertReplicaParams{
+				ID:           uuid.New(),
+				CreatedAt:    dbtime.Now(),
+				StartedAt:    dbtime.Now(),
+				UpdatedAt:    dbtime.Now(),
+				RelayAddress: "https://ipv6-relay.example",
+				Primary:      true,
+				ClusterHost:  host,
+				NATSPort:     6222,
+			})
+			require.NoError(t, err)
+		}
 		_, err = db.InsertReplica(ctx, database.InsertReplicaParams{
 			ID:           uuid.New(),
 			CreatedAt:    dbtime.Now(),
@@ -320,6 +333,8 @@ func TestReplica(t *testing.T) {
 		defer server.Close()
 		require.ElementsMatch(t, []string{
 			"nats://primary.example:6222",
+			"nats://[2001:db8::7]:6222",
+			"nats://[fe80::1%25eth0]:6222",
 		}, server.FetchNATSPeers())
 
 		server.SetSelfNATSPort(6223)
@@ -328,6 +343,8 @@ func TestReplica(t *testing.T) {
 
 		require.ElementsMatch(t, []string{
 			"nats://primary.example:6222",
+			"nats://[2001:db8::7]:6222",
+			"nats://[fe80::1%25eth0]:6222",
 			"nats://self.example:6223",
 		}, server.FetchNATSPeers())
 	})

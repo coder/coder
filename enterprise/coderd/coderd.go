@@ -146,7 +146,7 @@ func New(ctx context.Context, options *Options) (_ *API, err error) {
 	options.Database = cryptDB
 
 	if options.IDPSync == nil {
-		options.IDPSync = enidpsync.NewSync(options.Logger, options.RuntimeConfig, options.Entitlements, idpsync.FromDeploymentValues(options.DeploymentValues))
+		options.IDPSync = enidpsync.NewSync(options.Authorizer, options.Logger, options.RuntimeConfig, options.Entitlements, idpsync.FromDeploymentValues(options.DeploymentValues))
 	}
 
 	if options.ConnectionLogger == nil {
@@ -371,6 +371,17 @@ func New(ctx context.Context, options *Options) (_ *API, err error) {
 				api.RequireFeatureMW(codersdk.FeatureAIBridge),
 			)
 			r.Get("/unpriced", api.organizationUnpricedAIModels)
+		})
+		r.Route("/organizations/{organization}/ai/models", func(r chi.Router) {
+			r.Use(
+				apiKeyMiddleware,
+				httpmw.ExtractOrganizationParam(api.Database),
+				api.RequireFeatureMW(codersdk.FeatureAIBridge),
+			)
+			r.Get("/", api.listOrganizationAIModels)
+			r.Get("/{aimodel}", api.organizationAIModel)
+			r.Put("/{aimodel}/price", api.putOrganizationAIModelPrice)
+			r.Delete("/{aimodel}/price", api.deleteOrganizationAIModelPrice)
 		})
 		r.Route("/organizations/{organization}/ai/spend", func(r chi.Router) {
 			// AI cost controls are a paid feature (AI Governance).

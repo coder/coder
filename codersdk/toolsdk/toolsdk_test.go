@@ -421,10 +421,11 @@ func TestGenericToolArgumentValidation_Concurrent(t *testing.T) {
 	}
 }
 
-// These tests are dependent on the state of the coder server.
-// Running them in parallel is prone to racy behavior.
+// Keep the subtests sequential because they share this test's coderd instance.
 // nolint:tparallel,paralleltest
 func TestTools(t *testing.T) {
+	t.Parallel()
+
 	// Given: a running coderd instance using SSH test setup pattern
 	setupCtx := testutil.Context(t, testutil.WaitShort)
 	client, store := coderdtest.NewWithDatabase(t, nil)

@@ -206,6 +206,7 @@ func NewServer(ctx context.Context, logger slog.Logger, prometheusRegistry *prom
 			logger:           logger,
 			x11HandlerErrors: metrics.x11HandlerErrors,
 			fs:               fs,
+			envInfo:          config.EnvInfo,
 			displayOffset:    *config.X11DisplayOffset,
 			maxPort:          *config.X11MaxPort,
 			sessions:         make(map[*x11Session]struct{}),
@@ -1068,15 +1069,22 @@ func (s *Server) sftpHandler(logger slog.Logger, session ssh.Session) error {
 	return xerrors.Errorf("sftp server closed with error: %w", err)
 }
 
+// EnvInfo returns the server's configured EnvInfoer.
+func (s *Server) EnvInfo() usershell.EnvInfoer {
+	return s.config.EnvInfo
+}
+
 // resolveWorkingDirectory returns the working directory for a session, binding
 // the server filesystem and configured directory to the shared resolver.
 func (s *Server) resolveWorkingDirectory(ei usershell.EnvInfoer) (string, error) {
 	return usershell.ResolveWorkingDirectory(s.fs, ei, s.config.WorkingDirectory())
 }
 
+// CommandEnv resolves the shell, working directory, and environment for a
+// command. A nil ei defaults to the server's configured EnvInfo.
 func (s *Server) CommandEnv(ei usershell.EnvInfoer, addEnv []string) (shell, dir string, env []string, err error) {
 	if ei == nil {
-		ei = &usershell.SystemEnvInfo{}
+		ei = s.config.EnvInfo
 	}
 
 	currentUser, err := ei.User()
@@ -1114,10 +1122,10 @@ func (s *Server) CommandEnv(ei usershell.EnvInfoer, addEnv []string) (shell, dir
 // The final argument is an interface that allows the caller to provide
 // alternative implementations for the dependencies of CreateCommand.
 // This is useful when creating a command to be run in a separate environment
-// (for example, a Docker container). Pass in nil to use the default.
+// (for example, a Docker container). Pass in nil to use the server's configured EnvInfo.
 func (s *Server) CreateCommand(ctx context.Context, script string, env []string, ei usershell.EnvInfoer) (*pty.Cmd, error) {
 	if ei == nil {
-		ei = &usershell.SystemEnvInfo{}
+		ei = s.config.EnvInfo
 	}
 
 	shell, dir, env, err := s.CommandEnv(ei, env)

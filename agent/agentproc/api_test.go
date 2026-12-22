@@ -27,6 +27,7 @@ import (
 	"github.com/coder/coder/v2/agent/agentgit"
 	"github.com/coder/coder/v2/agent/agentproc"
 	"github.com/coder/coder/v2/agent/usershell"
+	"github.com/coder/coder/v2/agent/usershell/usershelltest"
 	"github.com/coder/coder/v2/coderd/httpmw/loggermw"
 	"github.com/coder/coder/v2/coderd/tracing"
 	"github.com/coder/coder/v2/codersdk"
@@ -165,15 +166,6 @@ func newTestAPIWithEnvInfo(t *testing.T, workingDir func() string, envInfo users
 	})
 	return agentchat.Middleware(api.Routes())
 }
-
-// homeOverrideEnvInfo is a usershell.EnvInfoer that delegates to the
-// system implementation but reports a custom home directory.
-type homeOverrideEnvInfo struct {
-	usershell.SystemEnvInfo
-	home string
-}
-
-func (e homeOverrideEnvInfo) HomeDir() (string, error) { return e.home, nil }
 
 func TestAccessLogIncludesChatID(t *testing.T) {
 	t.Parallel()
@@ -481,15 +473,19 @@ func TestStartProcess(t *testing.T) {
 		homeDir := t.TempDir()
 		handler := newTestAPIWithEnvInfo(t, func() string {
 			return filepath.Join(t.TempDir(), "nonexistent")
-		}, homeOverrideEnvInfo{home: homeDir})
+		}, &usershelltest.EnvInfo{
+			Home:     homeDir,
+			ExtraEnv: []string{"AGENTPROC_ENVINFO_TEST=injected-env"},
+		})
 
 		id := startAndGetID(t, handler, workspacesdk.StartProcessRequest{
-			Command: "echo ok",
+			Command: "printenv AGENTPROC_ENVINFO_TEST",
 		})
 
 		resp := waitForExit(t, handler, id)
 		require.NotNil(t, resp.ExitCode)
 		require.Equal(t, 0, *resp.ExitCode)
+		require.Equal(t, "injected-env", strings.TrimSpace(resp.Output))
 
 		w := getList(t, handler)
 		require.Equal(t, http.StatusOK, w.Code)

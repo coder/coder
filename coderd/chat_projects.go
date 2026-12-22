@@ -22,7 +22,7 @@ import (
 	"github.com/coder/coder/v2/coderd/rbac/policy"
 	"github.com/coder/coder/v2/coderd/util/ptr"
 	"github.com/coder/coder/v2/coderd/util/slice"
-	"github.com/coder/coder/v2/coderd/x/chatd/chattool"
+	"github.com/coder/coder/v2/coderd/x/chatd/chatproject"
 	"github.com/coder/coder/v2/codersdk"
 )
 
@@ -281,7 +281,7 @@ func (api *API) patchChatProject(rw http.ResponseWriter, r *http.Request) {
 			if _, err := tx.GetChatProjectByIDForUpdate(ctx, project.ID); err != nil {
 				return err
 			}
-			templates, err := chattool.LoadProjectTemplates(ctx, tx, project)
+			templates, err := chatproject.LoadProjectTemplates(ctx, tx, project)
 			if err != nil {
 				return err
 			}
@@ -385,7 +385,7 @@ func (api *API) writeChatProject(rw http.ResponseWriter, r *http.Request, status
 // groups they are shared with.
 func (api *API) convertChatProjects(r *http.Request, projects []database.ChatProject) ([]codersdk.ChatProject, error) {
 	ctx := r.Context()
-	templates, err := chattool.LoadProjectsTemplates(ctx, api.Database, projects)
+	templates, err := chatproject.LoadProjectsTemplates(ctx, api.Database, projects)
 	if err != nil {
 		return nil, err
 	}

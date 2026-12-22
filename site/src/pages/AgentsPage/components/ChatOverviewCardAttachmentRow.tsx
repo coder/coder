@@ -9,6 +9,7 @@ import {
 import { useIsTruncated } from "../hooks/useIsTruncated";
 import { decodeInlineTextAttachment } from "../utils/fetchTextAttachment";
 import type { OverviewAttachment } from "../utils/overviewAttachments";
+import { useAttachmentGalleryItems } from "./attachmentGallery";
 import {
 	DownloadOverlay,
 	DownloadOverlayIcon,
@@ -70,7 +71,7 @@ const StoredTextAttachmentRow: React.FC<StoredTextAttachmentRowProps> = ({
 				isExpired={isExpired}
 				status={loadError}
 			/>
-			{viewer.isViewing && (
+			{viewer.dialogProps && (
 				<TextAttachmentDialog
 					file={props.attachment.file}
 					content={content}
@@ -93,7 +94,7 @@ const InlineTextAttachmentRow: React.FC<InlineTextAttachmentRowProps> = ({
 	return (
 		<>
 			<AttachmentRow {...props} onView={viewer.open} />
-			{viewer.isViewing && (
+			{viewer.dialogProps && (
 				<TextAttachmentDialog
 					file={props.attachment.file}
 					content={decodeInlineTextAttachment(data)}
@@ -106,7 +107,7 @@ const InlineTextAttachmentRow: React.FC<InlineTextAttachmentRowProps> = ({
 
 type AttachmentRowProps = ChatOverviewCardAttachmentRowProps & {
 	/** Opens the file's preview. Without it, the row downloads the file. */
-	onView?: (event: React.MouseEvent<HTMLButtonElement>) => void;
+	onView?: (trigger: HTMLButtonElement) => void;
 	/**
 	 * The file is gone: the row keeps focus but no longer views or downloads
 	 * it.
@@ -162,6 +163,7 @@ const AttachmentRow: React.FC<AttachmentRowProps> = ({
 						className="size-4 shrink-0 text-content-secondary"
 					/>
 					<AttachmentRowName
+						file={file}
 						name={name}
 						nameRef={observe}
 						download={download}
@@ -202,6 +204,7 @@ type AttachmentRowNameProps = Pick<
 	AttachmentRowProps,
 	"downloadRef" | "onView" | "isExpired" | "status"
 > & {
+	file: OverviewAttachment["file"];
 	name: string;
 	/** Observes the name, so the row can tell when it is cut short. */
 	nameRef: React.RefCallback<HTMLSpanElement>;
@@ -213,6 +216,7 @@ type AttachmentRowNameProps = Pick<
  * that downloads it. A status under the name says why the file did not open.
  */
 const AttachmentRowName: React.FC<AttachmentRowNameProps> = ({
+	file,
 	name,
 	nameRef,
 	download,
@@ -222,6 +226,8 @@ const AttachmentRowName: React.FC<AttachmentRowNameProps> = ({
 	status,
 }) => {
 	const statusId = useId();
+	const { previewButtonProps } = useAttachmentGalleryItems();
+	const view = isExpired ? undefined : onView;
 	const statusText = isExpired ? fileAttachmentFailureLabels.expired : status;
 	const text = (
 		<span key={name} ref={nameRef} className="flex min-w-0">
@@ -235,7 +241,7 @@ const AttachmentRowName: React.FC<AttachmentRowNameProps> = ({
 					type="button"
 					aria-disabled={isExpired || undefined}
 					aria-describedby={statusText ? statusId : undefined}
-					onClick={isExpired ? undefined : onView}
+					{...(view && previewButtonProps(file, view))}
 					className={rowControlClassName}
 				>
 					{text}

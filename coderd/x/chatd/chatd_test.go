@@ -41,9 +41,11 @@ import (
 
 	"cdr.dev/slog/v3"
 	"cdr.dev/slog/v3/sloggers/slogtest"
+	coderagent "github.com/coder/coder/v2/agent"
 	"github.com/coder/coder/v2/agent/agentcontextconfig"
 	"github.com/coder/coder/v2/agent/agenttest"
 	agentproto "github.com/coder/coder/v2/agent/proto"
+	"github.com/coder/coder/v2/agent/usershell/usershelltest"
 	"github.com/coder/coder/v2/coderd/aibridge"
 	"github.com/coder/coder/v2/coderd/aibridgedtest"
 	"github.com/coder/coder/v2/coderd/coderdtest"
@@ -4135,6 +4137,39 @@ func filterMessageEvents(events []codersdk.ChatStreamEvent) []codersdk.ChatStrea
 	})
 }
 
+// startupGateStore holds the real agent's ready report until the workspace
+// tool has observed startup, even if the setup script finishes immediately.
+type startupGateStore struct {
+	database.Store
+	starting      <-chan struct{}
+	release       func()
+	readyObserved atomic.Bool
+}
+
+func (s *startupGateStore) UpdateWorkspaceAgentLifecycleStateByID(ctx context.Context, arg database.UpdateWorkspaceAgentLifecycleStateByIDParams) error {
+	if arg.LifecycleState == database.WorkspaceAgentLifecycleStateReady {
+		select {
+		case <-s.starting:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+	return s.Store.UpdateWorkspaceAgentLifecycleStateByID(ctx, arg)
+}
+
+func (s *startupGateStore) GetWorkspaceAgentLifecycleStateByID(ctx context.Context, id uuid.UUID) (database.GetWorkspaceAgentLifecycleStateByIDRow, error) {
+	row, err := s.Store.GetWorkspaceAgentLifecycleStateByID(ctx, id)
+	if err == nil {
+		switch row.LifecycleState {
+		case database.WorkspaceAgentLifecycleStateStarting:
+			s.release()
+		case database.WorkspaceAgentLifecycleStateReady:
+			s.readyObserved.Store(true)
+		}
+	}
+	return row, err
+}
+
 func TestCreateWorkspaceTool_EndToEnd(t *testing.T) {
 	t.Parallel()
 
@@ -4149,7 +4184,13 @@ func TestCreateWorkspaceTool_EndToEnd(t *testing.T) {
 	deploymentValues := coderdtest.DeploymentValues(t)
 	// Keep the seeded published snapshot independent of agent discovery.
 	deploymentValues.DisableWorkspaceAgentContextSync = true
+	db, ps := dbtestutil.NewDB(t, dbtestutil.WithLazyPubsub())
+	starting := make(chan struct{})
+	gate := &startupGateStore{Store: db, starting: starting, release: sync.OnceFunc(func() { close(starting) })}
+	defer gate.release()
 	client, _, api := coderdtest.NewWithAPI(t, &coderdtest.Options{
+		Database:                 gate,
+		ReplicaSyncPubsub:        ps,
 		DeploymentValues:         deploymentValues,
 		IncludeProvisionerDaemon: true,
 	})
@@ -4158,9 +4199,7 @@ func TestCreateWorkspaceTool_EndToEnd(t *testing.T) {
 	expClient := codersdk.NewExperimentalClient(client)
 
 	agentToken := uuid.NewString()
-	// Add a startup script so the agent spends time in the
-	// "starting" lifecycle state. This lets us verify that
-	// create_workspace waits for scripts to finish.
+	// Exercise real script execution. The gate controls readiness.
 	version := coderdtest.CreateTemplateVersion(t, client, user.OrganizationID, &echo.Responses{
 		Parse:          echo.ParseComplete,
 		ProvisionPlan:  echo.PlanComplete,
@@ -4168,7 +4207,7 @@ func TestCreateWorkspaceTool_EndToEnd(t *testing.T) {
 		ProvisionGraph: echo.ProvisionGraphWithAgent(agentToken, func(g *proto.GraphComplete) {
 			g.Resources[0].Agents[0].Scripts = []*proto.Script{{
 				DisplayName: "setup",
-				Script:      "sleep 5",
+				Script:      "echo setup",
 				RunOnStart:  true,
 			}}
 		}),
@@ -4200,6 +4239,9 @@ func TestCreateWorkspaceTool_EndToEnd(t *testing.T) {
 			return chattest.OpenAIStreamingResponse(
 				chattest.OpenAIToolCallChunk("create_workspace", createWorkspaceArgs),
 			)
+		}
+		if !gate.readyObserved.Load() {
+			t.Error("create_workspace continued before observing the ready agent")
 		}
 		return chattest.OpenAIStreamingResponse(
 			chattest.OpenAITextChunks("Workspace created and ready.")...,
@@ -13336,7 +13378,12 @@ func TestAgentContextFilesAndSkillsLoadedIntoChat(t *testing.T) {
 	workspace := coderdtest.CreateWorkspace(t, client, template.ID)
 	coderdtest.AwaitWorkspaceBuildJobCompleted(t, client, workspace.LatestBuild.ID)
 
-	_ = agenttest.New(t, client.URL, agentToken, agenttest.WithContextConfigFromEnv())
+	_ = agenttest.New(t, client.URL, agentToken,
+		agenttest.WithContextConfigFromEnv(),
+		func(o *coderagent.Options) {
+			o.EnvInfo = usershelltest.HomeEnvInfo(fakeHome)
+		},
+	)
 	coderdtest.NewWorkspaceAgentWaiter(t, client, workspace.ID).Wait()
 
 	// Pinned context is the sole source of workspace context. The chat binds

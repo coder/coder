@@ -180,6 +180,9 @@ func (r *RootCmd) scaletestChat() *serpent.Command {
 			_, _ = fmt.Fprintf(inv.Stderr, "Starting chat scale test with %d chats across %d targets...\n", totalChats, len(workspaces))
 			testCtx, testCancel := timeoutStrategy.toContext(ctx)
 			defer testCancel()
+			progress := loadtestutil.NewSyncWriter(inv.Stderr)
+			defer progress.Close()
+			chatHarness.SetProgressWriter(progress)
 			testDone := make(chan error, 1)
 			go func() {
 				testDone <- chatHarness.Run(testCtx)
@@ -198,7 +201,7 @@ func (r *RootCmd) scaletestChat() *serpent.Command {
 				case <-initialTurnsDone:
 				}
 
-				_, _ = fmt.Fprintf(inv.Stderr, "All %d initial turns completed, waiting %s before starting the follow-up turns...\n", totalChats, turnStartDelay)
+				_, _ = fmt.Fprintf(progress, "All %d initial turns completed, waiting %s before starting the follow-up turns...\n", totalChats, turnStartDelay)
 				select {
 				case <-testCtx.Done():
 					return testCtx.Err()

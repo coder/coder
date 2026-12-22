@@ -1,5 +1,5 @@
 import { cn } from "cn";
-import { ArrowUpRightIcon } from "lucide-react";
+import { ArrowUpRightIcon, CoinsIcon } from "lucide-react";
 import { useId } from "react";
 import { Link } from "react-router";
 import type { ChatCost } from "#/api/typesGenerated";
@@ -54,7 +54,10 @@ export const ChatOverviewCardSummary: React.FC<
 							: "min-w-0 flex-1",
 					)}
 				>
-					<CellLabel>Cost</CellLabel>
+					<CellLabel>
+						<CoinsIcon aria-hidden className="size-3 shrink-0" />
+						Cost
+					</CellLabel>
 					{cost === "unavailable" ? (
 						<CellValue className="whitespace-nowrap text-content-secondary">
 							Unavailable
@@ -98,7 +101,7 @@ type CellLabelProps = React.PropsWithChildren<{ id?: string }>;
 const CellLabel: React.FC<CellLabelProps> = ({ id, children }) => (
 	<span
 		id={id}
-		className="text-xs font-medium leading-6 text-content-secondary"
+		className="flex items-center gap-1 text-xs font-medium leading-6 text-content-secondary"
 	>
 		{children}
 	</span>
@@ -132,44 +135,44 @@ const WorkspaceCell: React.FC<WorkspaceCellProps> = ({ workspace }) => {
 			aria-labelledby={labelId}
 			className="flex min-w-0 flex-auto flex-col px-3 py-2"
 		>
-			<CellLabel id={labelId}>Workspace</CellLabel>
+			<CellLabel id={labelId}>
+				{workspace !== "unavailable" && (
+					<StatusIcon
+						type={workspaceStatusDisplay[workspace.status.kind].icon}
+						className="size-3 shrink-0"
+					/>
+				)}
+				Workspace
+			</CellLabel>
 			{workspace === "unavailable" ? (
 				<CellValue className="text-content-secondary">Unavailable</CellValue>
 			) : (
-				<div className="flex gap-2">
-					<StatusIcon
-						type={workspaceStatusDisplay[workspace.status.kind].icon}
-						className="mt-px size-4 shrink-0 text-content-secondary"
-					/>
-					<div className="flex min-w-0 flex-col">
-						<Link
-							to={workspace.href}
-							target="_blank"
-							rel="noreferrer"
-							className={cn(
-								"flex items-start gap-1 rounded-sm text-content-primary no-underline hover:underline",
-								"focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-content-link",
-							)}
-						>
-							<CellValue className="min-w-0 truncate">
-								{workspace.name}
-							</CellValue>
-							<ArrowUpRightIcon
-								aria-hidden
-								className="mt-0.5 size-3.5 shrink-0 text-content-secondary"
-							/>
-							<NewTabLabel />
-						</Link>
-						<span
-							className={cn(
-								"mt-0.5 text-xs",
-								workspaceStatusDisplay[workspace.status.kind].className,
-							)}
-						>
-							{workspace.status.label}
-						</span>
-					</div>
-				</div>
+				<>
+					<Link
+						to={workspace.href}
+						target="_blank"
+						rel="noreferrer"
+						className={cn(
+							"flex max-w-full items-start gap-1 self-start rounded-sm text-content-primary no-underline hover:underline",
+							"focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-content-link",
+						)}
+					>
+						<CellValue className="min-w-0 truncate">{workspace.name}</CellValue>
+						<ArrowUpRightIcon
+							aria-hidden
+							className="mt-0.5 size-3.5 shrink-0 text-content-secondary"
+						/>
+						<NewTabLabel />
+					</Link>
+					<span
+						className={cn(
+							"mt-0.5 text-xs",
+							workspaceStatusDisplay[workspace.status.kind].className,
+						)}
+					>
+						{workspace.status.label}
+					</span>
+				</>
 			)}
 		</section>
 	);

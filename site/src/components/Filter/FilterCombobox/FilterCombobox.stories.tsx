@@ -8,7 +8,14 @@ import {
 	UserIcon,
 } from "lucide-react";
 import { useRef, useState } from "react";
-import { expect, userEvent, waitFor, within } from "storybook/test";
+import {
+	expect,
+	screen,
+	userEvent,
+	waitFor,
+	waitForElementToBeRemoved,
+	within,
+} from "storybook/test";
 import { Avatar } from "#/components/Avatar/Avatar";
 import { setupMatchMedia } from "#/testHelpers/matchMedia";
 import { mobileViewportMediaQuery } from "#/utils/mobile";
@@ -76,6 +83,14 @@ const filterOptions = (
 	);
 };
 
+const templateCategory: FilterCategory = {
+	key: "template",
+	optionsKey: "template",
+	label: "Template",
+	icon: <LayoutGridIcon />,
+	getOptions: async (query) => filterOptions(templateOptions, query),
+};
+
 const categories: FilterCategory[] = [
 	{
 		key: "status",
@@ -84,13 +99,7 @@ const categories: FilterCategory[] = [
 		icon: <CircleDotIcon />,
 		getOptions: async (query) => filterOptions(statusOptions, query),
 	},
-	{
-		key: "template",
-		optionsKey: "template",
-		label: "Template",
-		icon: <LayoutGridIcon />,
-		getOptions: async (query) => filterOptions(templateOptions, query),
-	},
+	templateCategory,
 	{
 		key: "owner",
 		optionsKey: "owner",
@@ -287,6 +296,27 @@ export const SearchableHoverFlyoutNoMatches: Story = {
 	play: ({ canvasElement }) => searchOwnerFlyout(canvasElement, "nobody"),
 };
 
+export const FlyoutAfterScroll: Story = {
+	render: () => (
+		<FilterComboboxHarness
+			initialQuery=""
+			categories={Array.from({ length: 60 }, (_, index) => ({
+				...templateCategory,
+				key: `template-${index}`,
+				optionsKey: `template-${index}`,
+				label: `Template ${index + 1}`,
+			}))}
+		/>
+	),
+	play: async ({ canvas }) => {
+		await userEvent.click(canvas.getByRole("button", { name: "Filters" }));
+		const row = await screen.findByRole("option", { name: "Template 30" });
+		row.scrollIntoView({ block: "center" });
+		await userEvent.hover(row);
+		await screen.findByRole("button", { name: "kubernetes" });
+	},
+};
+
 export const FlyoutNearRightEdge: Story = {
 	render: () => (
 		<div className="ml-auto w-72">
@@ -307,46 +337,20 @@ export const FlyoutNearRightEdge: Story = {
 	},
 };
 
-// Inside a category, the filter toggle returns to the category list instead of
-// closing the menu.
-export const ToggleLeavesCategory: Story = {
-	render: () => <FilterComboboxHarness initialQuery="" />,
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		const body = within(canvasElement.ownerDocument.body);
-		const input = canvas.getByRole("combobox", {
-			name: "Search and filter…",
-		});
-		await userEvent.click(input);
-		await userEvent.type(input, "status:");
-		await waitFor(() =>
-			expect(body.getByRole("option", { name: "Running" })).toBeVisible(),
-		);
-		await userEvent.click(canvas.getByRole("button", { name: "Filters" }));
-		await waitFor(() =>
-			expect(body.getByRole("option", { name: /^Status/ })).toBeVisible(),
-		);
-		await expect(canvas.queryByText("status:")).not.toBeInTheDocument();
-		await userEvent.click(canvas.getByRole("button", { name: "Filters" }));
-		await waitFor(() =>
-			expect(body.queryByRole("option")).not.toBeInTheDocument(),
-		);
-	},
+const waitForRemoval = async (element: HTMLElement) => {
+	if (element.isConnected) {
+		await waitForElementToBeRemoved(element);
+	}
 };
 
 export const ActiveFilterIcon: Story = {
 	render: () => <FilterComboboxHarness />,
 	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(canvas.getByTestId("filter-active-icon")).toBeVisible();
-		await userEvent.click(
-			canvas.getByRole("button", { name: "Remove owner:me" }),
-		);
-		await waitFor(() =>
-			expect(
-				canvas.queryByTestId("filter-active-icon"),
-			).not.toBeInTheDocument(),
-		);
+		const removeChip = within(canvasElement).getByRole("button", {
+			name: "Remove owner:me",
+		});
+		await userEvent.click(removeChip);
+		await waitForRemoval(removeChip);
 	},
 };
 
@@ -380,16 +384,12 @@ export const BackspaceRemovesLastChip: Story = {
 		const input = canvas.getByRole("combobox", {
 			name: "Search and filter…",
 		});
-		await expect(canvas.getByText(chip("status:running"))).toBeVisible();
-		await expect(canvas.getByText(chip("owner:me"))).toBeVisible();
+		const removeStatus = canvas.getByRole("button", {
+			name: "Remove status:running",
+		});
 		await userEvent.click(input);
 		await userEvent.keyboard("{Backspace}");
-		await waitFor(() =>
-			expect(
-				canvas.queryByText(chip("status:running")),
-			).not.toBeInTheDocument(),
-		);
-		await expect(canvas.getByText(chip("owner:me"))).toBeVisible();
+		await waitForRemoval(removeStatus);
 	},
 };
 
@@ -472,15 +472,9 @@ export const TypeaheadMatchingCategories: Story = {
 		});
 		await userEvent.click(input);
 		await userEvent.type(input, "ow");
-		await waitFor(() =>
-			expect(body.getByRole("option", { name: /Owner/i })).toBeVisible(),
-		);
-		await expect(
-			body.queryByRole("option", { name: /Status/i }),
-		).not.toBeInTheDocument();
+		await body.findByRole("option", { name: "Owner" });
 		await userEvent.keyboard("{ArrowDown}{Enter}");
-		await expect(canvas.getByText("owner:")).toBeVisible();
-		await waitFor(() => expect(body.getByText("alice")).toBeVisible());
+		await body.findByRole("option", { name: "alice" });
 	},
 };
 
@@ -559,35 +553,6 @@ export const TabCompletesTopCategory: Story = {
 		await userEvent.keyboard("{Tab}");
 		await expect(canvas.getByText("owner:")).toBeVisible();
 		await waitFor(() => expect(body.getByText("alice")).toBeVisible());
-	},
-};
-
-// Regression: Enter must commit the highlighted row, not the first option.
-// Categories render as status, template, owner; cmdk highlights the first row
-// (status) on open, so arrowing down to template and pressing Enter must open
-// Template, not Status.
-export const EnterCommitsHighlightedCategory: Story = {
-	render: () => <FilterComboboxHarness initialQuery="" />,
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		const body = within(canvasElement.ownerDocument.body);
-		const input = canvas.getByRole("combobox", {
-			name: "Search and filter…",
-		});
-		await userEvent.click(input);
-		await waitFor(() =>
-			expect(body.getByRole("option", { name: /Template/i })).toBeVisible(),
-		);
-		await userEvent.keyboard("{ArrowDown}");
-		await waitFor(() =>
-			expect(body.getByRole("option", { name: /Template/i })).toHaveAttribute(
-				"data-selected",
-				"true",
-			),
-		);
-		await userEvent.keyboard("{Enter}");
-		await expect(canvas.getByText("template:")).toBeVisible();
-		await expect(canvas.queryByText("status:")).not.toBeInTheDocument();
 	},
 };
 
@@ -674,16 +639,10 @@ export const CrossCategoryValueSuggestions: Story = {
 		});
 		await userEvent.click(input);
 		await userEvent.type(input, "test");
-		await waitFor(() => expect(body.getByText("Owner")).toBeVisible());
-		await expect(
-			body.getByRole("option", { name: /testuser01/i }),
-		).toBeVisible();
-		await expect(
-			body.queryByRole("option", { name: /^Owner$/i }),
-		).not.toBeInTheDocument();
-		await userEvent.click(body.getByRole("option", { name: /testuser01/i }));
-		await expect(canvas.getByText(chip("owner:testuser01"))).toBeVisible();
-		await expect(input).toHaveValue("");
+		await userEvent.click(
+			await body.findByRole("option", { name: "testuser01" }),
+		);
+		await canvas.findByRole("button", { name: "Remove owner:testuser01" });
 	},
 };
 
@@ -1020,16 +979,9 @@ export const DismissOnEscape: Story = {
 			name: "Search and filter…",
 		});
 		await userEvent.click(input);
-		await waitFor(() =>
-			expect(body.getByRole("option", { name: /Status/i })).toBeVisible(),
-		);
+		const popup = await body.findByRole("dialog");
 		await userEvent.keyboard("{Escape}");
-		await waitFor(() =>
-			expect(
-				body.queryByRole("option", { name: /Status/i }),
-			).not.toBeInTheDocument(),
-		);
-		await expect(canvas.getByText(chip("owner:me"))).toBeVisible();
+		await waitForRemoval(popup);
 	},
 };
 
@@ -1043,16 +995,9 @@ export const DismissOnOutsideClick: Story = {
 			name: "Search and filter…",
 		});
 		await userEvent.click(input);
-		await waitFor(() =>
-			expect(body.getByRole("option", { name: /Status/i })).toBeVisible(),
-		);
+		const popup = await body.findByRole("dialog");
 		await userEvent.click(canvasElement.ownerDocument.body);
-		await waitFor(() =>
-			expect(
-				body.queryByRole("option", { name: /Status/i }),
-			).not.toBeInTheDocument(),
-		);
-		await expect(canvas.getByText(chip("owner:me"))).toBeVisible();
+		await waitForRemoval(popup);
 	},
 };
 

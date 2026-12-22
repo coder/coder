@@ -133,6 +133,34 @@ Members with model read access can open the model list and model details.
 Coder shows model fields as read-only unless the member also has update permission.
 Create, update, delete, and share permissions control their corresponding actions independently.
 
+### The model page
+
+With [AI Governance](../ai-governance/index.md), which is included with a Premium license, members who can read AI Governance models in the organization open each model on its model page.
+Owners, Auditors, Organization Admins, and Organization Auditors can read them.
+The model page covers one provider and model in an organization.
+It shows the model's price and every Coder Agents configuration that uses it.
+Other members open each configuration on its own page, as the rest of this section describes.
+
+The model page has three sections:
+
+- **Details** lists the provider, the model identifier, and the organization.
+- **Cost estimate** shows the price in effect and where it comes from.
+  To set a price for the organization, refer to [Set an organization price](../ai-governance/control/cost-controls.md#set-an-organization-price).
+- **Coder Agents configurations** lists the configurations that use this provider and model.
+  Select one to edit its settings, then select **Save configuration**.
+  Select **Add configuration** to add another configuration, with the provider and model already set.
+
+Each configuration has an actions menu with **Disable** or **Enable**, **Set as default**, **Duplicate**, **Manage permissions**, and **Delete…**:
+
+- **Duplicate** adds an unsaved copy of the configuration's saved settings.
+  The copy is never the default.
+- **Disable** and **Delete…** are unavailable on the organization's default configuration.
+  Set another configuration as default first.
+- **Set as default** isn't available on a disabled configuration.
+
+Auditors and Organization Auditors see the page read-only.
+If you leave the page with unsaved changes, Coder asks you to confirm.
+
 ### Manage model permissions
 
 Members with model share permission can let members and groups in the selected organization use the model.
@@ -147,6 +175,7 @@ New models grant read access to the whole organization by default.
 2. If the list has an **Organization** filter, filter the list to the organization that owns the model.
 3. Select the model.
 4. Open **Model actions** and select **Manage permissions**.
+   On the [model page](#the-model-page), open the actions menu of the configuration instead.
 5. Add or remove organization members and groups.
 6. Select **Save permissions**.
 
@@ -208,6 +237,9 @@ The default model is pre-selected when developers start a new chat in the organi
 
 To change the default model from the Models page:
 
+If the model opens on its [model page](#the-model-page), open the configuration's actions menu and select **Set as default** instead.
+When this replaces another default, Coder asks you to confirm.
+
 1. Navigate to **Admin settings** > **AI** > **Models**.
 1. If the list has an **Organization** filter, filter the list to the organization that owns the model.
 1. Open the model, or select **Add model** to create a new one.
@@ -228,7 +260,13 @@ The Models list reflects whether each model can actually be used:
 - When a model is disabled, a **Disabled** badge appears beside the model name.
 
 To reconnect a model to a working provider, open the model from the list, pick a new provider from the **Provider** dropdown, and select **Save**.
+If the model opens on its [model page](#the-model-page), select the configuration in the **Provider deleted** notice to open it on its own page first.
 The Save button is enabled as soon as the selected provider differs from the model's current provider, even if no other field is edited.
+
+The [model page](#the-model-page) of a model whose provider is deleted shows a notice and no price.
+Its configurations are read-only there, and **Delete…** is the only action.
+If you can update configurations, the notice links each one to its own page, where you can pick a new provider.
+To delete the organization's default model, first set another default from **Admin settings** > **AI** > **Coder Agents**.
 
 ## Model options
 
@@ -357,6 +395,11 @@ Cached tokens are reported as `cache_read_tokens` in each assistant message's us
 Developers see a model selector dropdown when starting or continuing a chat on the Agents page.
 The selector shows only models in the chat's organization that come from providers with valid credentials.
 Models are grouped by provider if multiple providers are active.
+
+Developers can mark models as favorites to keep them at the top of the selector.
+To add or remove a favorite, select the star that appears next to the model, or highlight the model with the arrow keys and press Alt+Enter (Option+Enter on macOS).
+Favorites appear in a **Favorites** group above the provider groups, and each model also stays in its provider group.
+Coder saves favorites in your account preferences, so you can use them across browsers and devices.
 
 The model selector uses the following precedence to pre-select a model:
 

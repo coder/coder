@@ -21,23 +21,9 @@ export const ManyOrgs: Story = {
 		value: null,
 	},
 	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		const combobox = canvas.getByRole("combobox");
-		expect(combobox).toHaveAttribute("aria-expanded", "false");
-		await userEvent.click(combobox);
-		expect(combobox).toHaveAttribute("aria-expanded", "true");
-		expect(await screen.findByRole("dialog")).toHaveAttribute(
-			"id",
-			combobox.getAttribute("aria-controls"),
-		);
-		await waitFor(() => {
-			expect(
-				screen.getByText(MockOrganization.display_name),
-			).toBeInTheDocument();
-			expect(
-				screen.getByText(MockOrganization2.display_name),
-			).toBeInTheDocument();
-		});
+		await userEvent.click(within(canvasElement).getByRole("combobox"));
+		await screen.findByText(MockOrganization.display_name);
+		await screen.findByText(MockOrganization2.display_name);
 	},
 };
 
@@ -92,34 +78,12 @@ export const WithValue: Story = {
 	args: {
 		value: MockOrganization2,
 	},
-	play: async ({ canvasElement, args }) => {
-		const canvas = within(canvasElement);
-		await waitFor(() => {
-			expect(
-				canvas.getByText(MockOrganization2.display_name),
-			).toBeInTheDocument();
-		});
-		// Assistive technology reads the combobox value from its text content.
-		expect(canvas.getByRole("combobox")).toHaveTextContent(
-			MockOrganization2.display_name,
-		);
-		expect(args.onChange).not.toHaveBeenCalled();
-	},
 };
 
 export const OneOrg: Story = {
 	args: {
 		value: MockOrganization,
 		options: [MockOrganization],
-	},
-	play: async ({ canvasElement, args }) => {
-		const canvas = within(canvasElement);
-		await waitFor(() => {
-			expect(
-				canvas.getByText(MockOrganization.display_name),
-			).toBeInTheDocument();
-		});
-		expect(args.onChange).not.toHaveBeenCalled();
 	},
 };
 

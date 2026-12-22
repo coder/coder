@@ -22,11 +22,13 @@
 import globalAxios, { type AxiosInstance, isAxiosError } from "axios";
 import type dayjs from "dayjs";
 import userAgentParser from "ua-parser-js";
+import { openBrowserWebSocket } from "../utils/browserWebSocket";
 import { delay } from "../utils/delay";
 import {
 	OneWayWebSocket,
 	type OneWayWebSocketApi,
 } from "../utils/OneWayWebSocket";
+import { encodePathSegment } from "./encodePathSegment";
 import { type FieldError, isApiError } from "./errors";
 import type {
 	AdvisorConfig,
@@ -37,48 +39,52 @@ import type {
 	UsersRequest,
 } from "./typesGenerated";
 import * as TypesGen from "./typesGenerated";
+import {
+	agentContainersWatchRequest,
+	agentLogsPath,
+	agentMetadataWatchRequest,
+	buildLogStreamRequest,
+	buildLogsPath,
+	type InboxFilters,
+	inboxWatchRequest,
+	workspaceWatchRequest,
+} from "./webSocketApi";
+
+export { encodePathSegment };
 
 /**
- * Originally from codersdk/client.go.
- * The below declaration is required to stop Knip from complaining.
+ * Session cookie name and query parameter used by embedded WebSocket clients.
  * @public
  */
 export const SessionTokenCookie = "coder_session_token";
 
-/**
- * Encodes one URL path segment.
- * @throws {Error} on `.` and `..`, which browsers resolve even when percent-encoded.
- */
-export const encodePathSegment = (value: string | number): string => {
-	const segment = String(value);
-	if (segment === "." || segment === "..") {
-		throw new Error(`Invalid URL path segment: ${segment}`);
-	}
-	return encodeURIComponent(segment);
-};
+/** Watch the current workspace and subsequent changes as full workspace snapshots. */
+export const watchWorkspace = (id: string) =>
+	new OneWayWebSocket<TypesGen.ServerSentEvent>(workspaceWatchRequest(id));
 
-/**
- * @param agentId
- * @returns {OneWayWebSocket} A OneWayWebSocket that emits Server-Sent Events.
- */
-export const watchAgentMetadata = (
+/** Each data event contains the agent's complete metadata list. */
+export const watchAgentMetadata = (id: string) =>
+	new OneWayWebSocket<TypesGen.ServerSentEvent>(agentMetadataWatchRequest(id));
+
+/** Each frame contains the connected agent's complete container list. */
+export const watchAgentContainers = (id: string) =>
+	new OneWayWebSocket<TypesGen.WorkspaceAgentListContainersResponse>(
+		agentContainersWatchRequest(id),
+	);
+
+/** Follow batches of agent logs after the supplied log ID. */
+export const watchWorkspaceAgentLogs = (
 	agentId: string,
-): OneWayWebSocket<TypesGen.ServerSentEvent> => {
-	return new OneWayWebSocket({
-		apiRoute: `/api/v2/workspaceagents/${encodePathSegment(agentId)}/watch-metadata-ws`,
-	});
-};
-
-/**
- * @returns {OneWayWebSocket} A OneWayWebSocket that emits Server-Sent Events.
- */
-export const watchWorkspace = (
-	workspaceId: string,
-): OneWayWebSocket<TypesGen.ServerSentEvent> => {
-	return new OneWayWebSocket({
-		apiRoute: `/api/v2/workspaces/${encodePathSegment(workspaceId)}/watch-ws`,
-	});
-};
+	options?: { after?: number },
+) =>
+	new OneWayWebSocket<TypesGen.WorkspaceAgentLog[]>(
+		// Safari 16.5 can drop large compressed agent log batches.
+		buildLogStreamRequest(agentLogsPath(agentId), {
+			after: options?.after,
+			noCompression:
+				userAgentParser(navigator.userAgent).browser.name === "Safari",
+		}),
+	);
 
 export const watchChat = (
 	chatId: string,
@@ -112,12 +118,14 @@ export const watchChats = (): OneWayWebSocket<TypesGen.ChatWatchEvent> => {
 export const watchChatGit = (chatId: string): WebSocket => {
 	return createWebSocket(
 		`/api/v2/chats/${encodePathSegment(chatId)}/stream/git`,
+		API.getSessionToken(),
 	);
 };
 
 export const watchChatDesktop = (chatId: string): WebSocket => {
 	const socket = createWebSocket(
 		`/api/experimental/chats/${encodePathSegment(chatId)}/stream/desktop`,
+		API.getSessionToken(),
 	);
 	// RFB is a binary protocol — noVNC expects arraybuffer, not blob.
 	socket.binaryType = "arraybuffer";
@@ -139,27 +147,6 @@ export const watchAppPreview = (
 		},
 	});
 };
-
-export const watchAgentContainers = (
-	agentId: string,
-): OneWayWebSocket<TypesGen.WorkspaceAgentListContainersResponse> => {
-	return new OneWayWebSocket({
-		apiRoute: `/api/v2/workspaceagents/${encodePathSegment(agentId)}/containers/watch`,
-	});
-};
-
-type WatchInboxNotificationsParams = Readonly<{
-	read_status?: "read" | "unread" | "all";
-}>;
-
-export function watchInboxNotifications(
-	params?: WatchInboxNotificationsParams,
-): OneWayWebSocket<TypesGen.GetInboxNotificationResponse> {
-	return new OneWayWebSocket({
-		apiRoute: "/api/v2/notifications/inbox/watch",
-		searchParams: params,
-	});
-}
 
 export const getURLWithSearchParams = (
 	basePath: string,
@@ -223,6 +210,7 @@ export const watchBuildLogsByTemplateVersionId = (
 
 	const socket = createWebSocket(
 		`/api/v2/templateversions/${encodePathSegment(versionId)}/logs`,
+		API.getSessionToken(),
 		searchParams,
 	);
 
@@ -243,57 +231,33 @@ export const watchBuildLogsByTemplateVersionId = (
 	return socket;
 };
 
-export const watchWorkspaceAgentLogs = (
-	agentId: string,
-	params?: WatchWorkspaceAgentLogsParams,
-) => {
-	const searchParams = new URLSearchParams({
-		follow: "true",
-		after: params?.after?.toString() ?? "",
-	});
-
-	/**
-	 * WebSocket compression in Safari (confirmed in 16.5) is broken when
-	 * the server sends large messages. The following error is seen:
-	 * WebSocket connection to 'wss://...' failed: The operation couldn't be completed.
-	 */
-	if (userAgentParser(navigator.userAgent).browser.name === "Safari") {
-		searchParams.set("no_compression", "");
-	}
-
-	return new OneWayWebSocket<TypesGen.WorkspaceAgentLog[]>({
-		apiRoute: `/api/v2/workspaceagents/${encodePathSegment(agentId)}/logs`,
-		searchParams,
-	});
-};
-
-type WatchWorkspaceAgentLogsParams = {
-	after?: number;
-};
-
 type WatchBuildLogsByBuildIdOptions = {
 	after?: number;
 	onMessage: (log: TypesGen.ProvisionerJobLog) => void;
 	onDone?: () => void;
 	onError?: (error: Error) => void;
 };
+
+/** Open a single build log connection. onDone signals socket closure, not job completion. */
 export const watchBuildLogsByBuildId = (
 	buildId: string,
 	{ onMessage, onDone, onError, after }: WatchBuildLogsByBuildIdOptions,
 ) => {
-	const searchParams = new URLSearchParams({ follow: "true" });
-	if (after !== undefined) {
-		searchParams.append("after", after.toString());
-	}
-
+	const { apiRoute, searchParams } = buildLogStreamRequest(
+		buildLogsPath(buildId),
+		{ after },
+	);
 	const socket = createWebSocket(
-		`/api/v2/workspacebuilds/${encodePathSegment(buildId)}/logs`,
-		searchParams,
+		apiRoute,
+		API.getSessionToken(),
+		new URLSearchParams(searchParams),
 	);
-
-	socket.addEventListener("message", (event) =>
-		onMessage(JSON.parse(event.data) as TypesGen.ProvisionerJobLog),
-	);
+	const logs = new OneWayWebSocket<TypesGen.ProvisionerJobLog>(socket);
+	logs.addEventListener("message", (frame) => {
+		if (!frame.parseError) onMessage(frame.parsedMessage);
+		else if (onError) onError(frame.parseError);
+		else console.warn("Unable to parse a build log message.");
+	});
 
 	socket.addEventListener("error", () => {
 		if (socket.readyState === socket.CLOSED) {
@@ -303,10 +267,7 @@ export const watchBuildLogsByBuildId = (
 		socket.close();
 	});
 
-	socket.addEventListener("close", () => {
-		// When the socket closes, logs have finished streaming!
-		onDone?.();
-	});
+	socket.addEventListener("close", () => onDone?.());
 
 	return socket;
 };
@@ -380,6 +341,10 @@ const aiSpendBatchSize = 100;
 
 const aiProviderConfigsPath = "/api/v2/ai/providers";
 const aiGatewayPath = "/api/v2/ai-gateway";
+const chatAutomationsPath = (organizationId: string) =>
+	`/api/experimental/organizations/${encodePathSegment(organizationId)}/chats/automations`;
+const chatAutomationPath = (organizationId: string, automationId: string) =>
+	`${chatAutomationsPath(organizationId)}/${encodePathSegment(automationId)}`;
 const chatModelsPath = (organizationId: string) =>
 	`/api/v2/organizations/${encodePathSegment(organizationId)}/chats/models`;
 const chatModelPath = (organizationId: string, modelId: string) =>
@@ -1202,6 +1167,7 @@ class ApiMethods {
 	): WebSocket => {
 		const socket = createWebSocket(
 			`/api/v2/templateversions/${encodePathSegment(versionId)}/dynamic-parameters`,
+			API.getSessionToken(),
 			new URLSearchParams({ user_id: userId }),
 		);
 
@@ -3203,6 +3169,14 @@ class ApiMethods {
 		return res.data;
 	};
 
+	/** Subscribe to new notifications matching the current inbox filter. */
+	watchInboxNotifications = (
+		filters?: Pick<InboxFilters, "read_status">,
+	): OneWayWebSocketApi<TypesGen.GetInboxNotificationResponse> =>
+		new OneWayWebSocket<TypesGen.GetInboxNotificationResponse>(
+			inboxWatchRequest(filters),
+		);
+
 	getInboxNotifications = async (startingBeforeId?: string) => {
 		const params = new URLSearchParams();
 		if (startingBeforeId) {
@@ -3441,6 +3415,70 @@ class ExperimentalApiMethods {
 		);
 		return response.data;
 	};
+	getChatAutomations = async (
+		organizationId: string,
+		filter: TypesGen.ChatAutomationsFilter,
+		signal?: AbortSignal,
+	): Promise<TypesGen.ChatAutomation[]> => {
+		const response = await this.axios.get<TypesGen.ChatAutomation[]>(
+			chatAutomationsPath(organizationId),
+			{ params: filter, signal },
+		);
+		return response.data;
+	};
+
+	createChatAutomation = async (
+		organizationId: string,
+		req: TypesGen.CreateChatAutomationRequest,
+	): Promise<TypesGen.ChatAutomation> => {
+		const response = await this.axios.post<TypesGen.ChatAutomation>(
+			chatAutomationsPath(organizationId),
+			req,
+		);
+		return response.data;
+	};
+
+	getChatAutomation = async (
+		organizationId: string,
+		automationId: string,
+		signal?: AbortSignal,
+	): Promise<TypesGen.ChatAutomation> => {
+		const response = await this.axios.get<TypesGen.ChatAutomation>(
+			chatAutomationPath(organizationId, automationId),
+			{ signal },
+		);
+		return response.data;
+	};
+
+	updateChatAutomation = async (
+		organizationId: string,
+		automationId: string,
+		req: TypesGen.UpdateChatAutomationRequest,
+	): Promise<TypesGen.ChatAutomation> => {
+		const response = await this.axios.patch<TypesGen.ChatAutomation>(
+			chatAutomationPath(organizationId, automationId),
+			req,
+		);
+		return response.data;
+	};
+
+	runChatAutomation = async (
+		organizationId: string,
+		automationId: string,
+	): Promise<TypesGen.ChatAutomationRunResult> => {
+		const response = await this.axios.post<TypesGen.ChatAutomationRunResult>(
+			`${chatAutomationPath(organizationId, automationId)}/runs`,
+		);
+		return response.data;
+	};
+
+	deleteChatAutomation = async (
+		organizationId: string,
+		automationId: string,
+	): Promise<void> => {
+		await this.axios.delete(chatAutomationPath(organizationId, automationId));
+	};
+
 	getChatProjects = async (): Promise<TypesGen.ChatProject[]> => {
 		const response = await this.axios.get<TypesGen.ChatProject[]>(
 			"/api/experimental/chats/projects",
@@ -3826,6 +3864,22 @@ class ExperimentalApiMethods {
 		return response.data;
 	};
 
+	/**
+	 * Requires workspace SSH access. The relative `path` must stay within
+	 * the absolute `repoRoot`.
+	 */
+	getChatDiffLocalFile = async (
+		chatId: string,
+		{ repoRoot, path }: { repoRoot: string; path: string },
+		signal?: AbortSignal,
+	): Promise<TypesGen.ChatDiffFileContents> => {
+		const response = await this.axios.get<TypesGen.ChatDiffFileContents>(
+			`/api/v2/chats/${encodePathSegment(chatId)}/diff/local-file`,
+			{ params: { repo_root: repoRoot, path }, signal },
+		);
+		return response.data;
+	};
+
 	getOrganizationAISpendUsers = async (
 		organizationId: string,
 		{ limit, offset, ...filter }: OrganizationAISpendParams,
@@ -3868,6 +3922,52 @@ class ExperimentalApiMethods {
 		const response = await this.axios.get<TypesGen.UnpricedAIModels>(
 			`/api/experimental/organizations/${encodePathSegment(organizationId)}/ai/model-prices/unpriced`,
 			{ params: { ...period, limit } },
+		);
+		return response.data;
+	};
+
+	/** Lists an organization's active AI Governance models. */
+	getAIModels = async (organizationId: string): Promise<TypesGen.AIModel[]> => {
+		const response = await this.axios.get<TypesGen.AIModel[]>(
+			`/api/experimental/organizations/${encodePathSegment(organizationId)}/ai/models`,
+		);
+		return response.data;
+	};
+
+	/** Gets one AI Governance model, with the organization's price. */
+	getAIModel = async (
+		organizationId: string,
+		modelId: string,
+	): Promise<TypesGen.AIModel> => {
+		const response = await this.axios.get<TypesGen.AIModel>(
+			`/api/experimental/organizations/${encodePathSegment(organizationId)}/ai/models/${encodePathSegment(modelId)}`,
+		);
+		return response.data;
+	};
+
+	/**
+	 * Sets the organization's price for an AI Governance model, which replaces
+	 * the site-wide price there.
+	 */
+	setAIModelOrgPrice = async (
+		organizationId: string,
+		modelId: string,
+		price: TypesGen.AIModelTokenPrices,
+	): Promise<TypesGen.AIModel> => {
+		const response = await this.axios.put<TypesGen.AIModel>(
+			`/api/experimental/organizations/${encodePathSegment(organizationId)}/ai/models/${encodePathSegment(modelId)}/price`,
+			price,
+		);
+		return response.data;
+	};
+
+	/** Removes the organization's price, so the site-wide price applies. */
+	deleteAIModelOrgPrice = async (
+		organizationId: string,
+		modelId: string,
+	): Promise<TypesGen.AIModel> => {
+		const response = await this.axios.delete<TypesGen.AIModel>(
+			`/api/experimental/organizations/${encodePathSegment(organizationId)}/ai/models/${encodePathSegment(modelId)}/price`,
 		);
 		return response.data;
 	};
@@ -4633,9 +4733,10 @@ function getConfiguredAxiosInstance(): AxiosInstance {
 				tokenMetadataElement.getAttribute("content") ?? "";
 		}
 	} else {
-		// Do not write error logs if we are in a FE unit test or if there is no document (e.g., Electron)
+		// Storybook and unit tests run without a coderd-rendered document.
 		if (
 			typeof document !== "undefined" &&
+			process.env.STORYBOOK !== "true" &&
 			!process.env.JEST_WORKER_ID &&
 			!process.env.VITEST
 		) {
@@ -4646,27 +4747,16 @@ function getConfiguredAxiosInstance(): AxiosInstance {
 	return instance;
 }
 
-/**
- * Utility function to help create a WebSocket connection with Coder's API.
- */
 function createWebSocket(
 	path: string,
-	params: URLSearchParams = new URLSearchParams(),
+	token: string | undefined,
+	params = new URLSearchParams(),
 ) {
-	// When running in an embedded context (e.g. VS Code webview),
-	// the session token is set via the API header but browsers
-	// cannot attach custom headers to WebSocket connections.
-	// Pass it as a query parameter instead.
-	const token = API.getSessionToken();
+	// Browser WebSockets cannot send the embedded session header.
 	if (token) {
 		params.set(SessionTokenCookie, token);
 	}
-	const protocol = location.protocol === "https:" ? "wss:" : "ws:";
-	const socket = new WebSocket(
-		`${protocol}//${location.host}${path}?${params}`,
-	);
-	socket.binaryType = "blob";
-	return socket;
+	return openBrowserWebSocket({ apiRoute: path, searchParams: params });
 }
 
 // Other non-API methods defined here to make it a little easier to find them.

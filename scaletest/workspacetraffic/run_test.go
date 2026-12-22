@@ -15,11 +15,13 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/prometheus/client_golang/prometheus"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/coder/coder/v2/agent/agenttest"
 	"github.com/coder/coder/v2/coderd/coderdtest"
+	"github.com/coder/coder/v2/coderd/coderdtest/promhelp"
 	"github.com/coder/coder/v2/codersdk"
 	"github.com/coder/coder/v2/provisioner/echo"
 	"github.com/coder/coder/v2/provisionersdk/proto"
@@ -40,6 +42,8 @@ func TestRun(t *testing.T) {
 	//nolint:dupl
 	t.Run("RPTY", func(t *testing.T) {
 		t.Parallel()
+		reg := prometheus.NewRegistry()
+		const method = "web_terminal"
 		// We need to stand up an in-memory coderd and run a fake workspace.
 		var (
 			client    = coderdtest.New(t, &coderdtest.Options{IncludeProvisionerDaemon: true})
@@ -100,14 +104,15 @@ func TestRun(t *testing.T) {
 			writeMetrics = &testMetrics{}
 		)
 		runner := workspacetraffic.NewRunner(client, workspacetraffic.Config{
-			AgentID:      agentID,
-			BytesPerTick: int64(bytesPerTick),
-			TickInterval: tickInterval,
-			Duration:     testutil.WaitLong,
-			ReadMetrics:  readMetrics,
-			WriteMetrics: writeMetrics,
-			SSH:          false,
-			Echo:         false,
+			AgentID:           agentID,
+			BytesPerTick:      int64(bytesPerTick),
+			TickInterval:      tickInterval,
+			Duration:          testutil.WaitLong,
+			ReadMetrics:       readMetrics,
+			WriteMetrics:      writeMetrics,
+			ConnectionMetrics: workspacetraffic.NewMetrics(reg),
+			SSH:               false,
+			Echo:              false,
 		})
 
 		var logs strings.Builder
@@ -135,6 +140,8 @@ func TestRun(t *testing.T) {
 
 		// Stop the test after we get some non-zero metrics.
 		<-gotMetrics
+		// Traffic flows only after the connection is established.
+		assert.Equal(t, connectionCounts{attempts: 1, established: 1, active: 1, handshakes: 1}, gatherConnectionCounts(t, reg, method))
 		cancel()
 		<-runDone
 
@@ -154,11 +161,15 @@ func TestRun(t *testing.T) {
 		// Should not report any errors!
 		assert.Zero(t, readMetrics.Errors())
 		assert.Zero(t, writeMetrics.Errors())
+		// Run closes the connection before returning.
+		assert.Zero(t, gatherConnectionCounts(t, reg, method).active)
 	})
 
 	//nolint:dupl
 	t.Run("SSH", func(t *testing.T) {
 		t.Parallel()
+		reg := prometheus.NewRegistry()
+		const method = "ssh"
 		// We need to stand up an in-memory coderd and run a fake workspace.
 		var (
 			client    = coderdtest.New(t, &coderdtest.Options{IncludeProvisionerDaemon: true})
@@ -220,14 +231,15 @@ func TestRun(t *testing.T) {
 			writeMetrics = &testMetrics{}
 		)
 		runner := workspacetraffic.NewRunner(client, workspacetraffic.Config{
-			AgentID:      agentID,
-			BytesPerTick: int64(bytesPerTick),
-			TickInterval: tickInterval,
-			Duration:     testutil.WaitLong,
-			ReadMetrics:  readMetrics,
-			WriteMetrics: writeMetrics,
-			SSH:          true,
-			Echo:         true,
+			AgentID:           agentID,
+			BytesPerTick:      int64(bytesPerTick),
+			TickInterval:      tickInterval,
+			Duration:          testutil.WaitLong,
+			ReadMetrics:       readMetrics,
+			WriteMetrics:      writeMetrics,
+			ConnectionMetrics: workspacetraffic.NewMetrics(reg),
+			SSH:               true,
+			Echo:              true,
 		})
 
 		var logs strings.Builder
@@ -255,6 +267,8 @@ func TestRun(t *testing.T) {
 
 		// Stop the test after we get some non-zero metrics.
 		<-gotMetrics
+		// Traffic flows only after the connection is established.
+		assert.Equal(t, connectionCounts{attempts: 1, established: 1, active: 1, handshakes: 1}, gatherConnectionCounts(t, reg, method))
 		cancel()
 		<-runDone
 
@@ -274,10 +288,14 @@ func TestRun(t *testing.T) {
 		// Should not report any errors!
 		assert.Zero(t, readMetrics.Errors())
 		assert.Zero(t, writeMetrics.Errors())
+		// Run closes the connection before returning.
+		assert.Zero(t, gatherConnectionCounts(t, reg, method).active)
 	})
 
 	t.Run("App", func(t *testing.T) {
 		t.Parallel()
+		reg := prometheus.NewRegistry()
+		const method = "app"
 
 		// Start a test server that will echo back the request body, this skips
 		// the roundtrip to coderd/agent and simply tests the http request conn
@@ -316,11 +334,12 @@ func TestRun(t *testing.T) {
 		)
 		client := codersdk.New(&url.URL{})
 		runner := workspacetraffic.NewRunner(client, workspacetraffic.Config{
-			BytesPerTick: int64(bytesPerTick),
-			TickInterval: tickInterval,
-			Duration:     testutil.WaitLong,
-			ReadMetrics:  readMetrics,
-			WriteMetrics: writeMetrics,
+			BytesPerTick:      int64(bytesPerTick),
+			TickInterval:      tickInterval,
+			Duration:          testutil.WaitLong,
+			ReadMetrics:       readMetrics,
+			WriteMetrics:      writeMetrics,
+			ConnectionMetrics: workspacetraffic.NewMetrics(reg),
 			App: workspacetraffic.AppConfig{
 				Name: "echo",
 				URL:  srv.URL,
@@ -355,6 +374,8 @@ func TestRun(t *testing.T) {
 
 		// Stop the test after we get some non-zero metrics.
 		<-gotMetrics
+		// Traffic flows only after the connection is established.
+		assert.Equal(t, connectionCounts{attempts: 1, established: 1, active: 1, handshakes: 1}, gatherConnectionCounts(t, reg, method))
 		cancel()
 		<-runDone
 
@@ -374,7 +395,188 @@ func TestRun(t *testing.T) {
 		// Should not report any errors!
 		assert.Zero(t, readMetrics.Errors())
 		assert.Zero(t, writeMetrics.Errors())
+		// Run closes the connection before returning.
+		assert.Zero(t, gatherConnectionCounts(t, reg, method).active)
 	})
+}
+
+// TestRun_SharedAggregateMetrics covers one label-free Metrics shared by
+// all runners: series aggregate, but results and zero-read validation stay
+// per runner.
+func TestRun_SharedAggregateMetrics(t *testing.T) {
+	t.Parallel()
+
+	reg := prometheus.NewRegistry()
+	metrics := workspacetraffic.NewMetrics(reg)
+	newRunner := func(echoReads bool) *workspacetraffic.Runner {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			c, err := websocket.Accept(w, r, nil)
+			if err != nil {
+				return
+			}
+			nc := websocket.NetConn(context.Background(), c, websocket.MessageBinary)
+			defer nc.Close()
+			dst := io.Discard
+			if echoReads {
+				dst = nc
+			}
+			_, _ = io.Copy(dst, nc)
+		}))
+		t.Cleanup(srv.Close)
+		return workspacetraffic.NewRunner(codersdk.New(&url.URL{}), workspacetraffic.Config{
+			BytesPerTick:      1024,
+			TickInterval:      50 * time.Millisecond,
+			Duration:          time.Second,
+			ReadMetrics:       metrics.ReadMetrics(),
+			WriteMetrics:      metrics.WriteMetrics(),
+			ConnectionMetrics: metrics,
+			App:               workspacetraffic.AppConfig{Name: "app", URL: srv.URL},
+		})
+	}
+	echoRunner, silentRunner := newRunner(true), newRunner(false)
+
+	ctx := testutil.Context(t, testutil.WaitLong)
+	var echoErr, silentErr error
+	var wg sync.WaitGroup
+	wg.Go(func() { echoErr = echoRunner.Run(ctx, "", io.Discard) })
+	wg.Go(func() { silentErr = silentRunner.Run(ctx, "", io.Discard) })
+	wg.Wait()
+	require.NoError(t, echoErr)
+	require.ErrorContains(t, silentErr, "zero bytes read from agent")
+
+	echoRead := echoRunner.GetMetrics()[workspacetraffic.BytesReadMetric].(int64)
+	require.Positive(t, echoRead)
+	require.Zero(t, silentRunner.GetMetrics()[workspacetraffic.BytesReadMetric])
+	require.Equal(t, int(echoRead), promhelp.CounterValue(t, reg, "coderd_scaletest_bytes_read_total", nil))
+	require.Equal(t, connectionCounts{attempts: 2, established: 2, handshakes: 2}, gatherConnectionCounts(t, reg, "app"))
+}
+
+func TestRun_ConnectionFailures(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		method   string
+		status   int    // Response status; zero means the server is closed.
+		redirect string // If set, the dialed path redirects here first.
+		// appOnOwnHost serves the app from a host other than the Coder URL.
+		appOnOwnHost bool
+		canceled     bool // Run with a canceled context.
+		reason       string
+	}{
+		{name: "AppForbidden", method: "app", status: http.StatusForbidden, reason: "auth"},
+		{name: "AppAuthRedirect", method: "app", status: http.StatusOK, redirect: "/api/v2/applications/auth-redirect", reason: "auth"},
+		{name: "AppLoginRedirect", method: "app", status: http.StatusOK, redirect: "/login", reason: "auth"},
+		// Other redirects are still followed, so the reason comes from the
+		// final response.
+		{name: "AppOtherRedirect", method: "app", status: http.StatusNotFound, redirect: "/other", reason: "http_4xx"},
+		{name: "AppOwnLoginRedirect", method: "app", status: http.StatusNotFound, redirect: "/login", appOnOwnHost: true, reason: "http_4xx"},
+		{name: "AppNotFound", method: "app", status: http.StatusNotFound, reason: "http_4xx"},
+		{name: "AppNoUpgrade", method: "app", status: http.StatusOK, reason: "http_other"},
+		{name: "AppRefused", method: "app", reason: "network"},
+		{name: "AppCanceled", method: "app", status: http.StatusOK, canceled: true, reason: "canceled"},
+		{name: "WebTerminalUnauthorized", method: "web_terminal", status: http.StatusUnauthorized, reason: "auth"},
+		{name: "SSHServerError", method: "ssh", status: http.StatusInternalServerError, reason: "http_5xx"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if tt.redirect != "" && r.URL.Path == "/" {
+					http.Redirect(w, r, tt.redirect, http.StatusSeeOther)
+					return
+				}
+				w.WriteHeader(tt.status)
+			}))
+			t.Cleanup(srv.Close)
+			if tt.status == 0 {
+				srv.Close()
+			}
+			srvURL, err := url.Parse(srv.URL)
+			require.NoError(t, err)
+			coderURL := srvURL
+			if tt.appOnOwnHost {
+				coderURL = &url.URL{Scheme: "http", Host: "coder.invalid"}
+			}
+
+			reg := prometheus.NewRegistry()
+			cfg := workspacetraffic.Config{
+				AgentID:           uuid.New(),
+				BytesPerTick:      1024,
+				TickInterval:      time.Second,
+				Duration:          testutil.WaitLong,
+				ReadMetrics:       &testMetrics{},
+				WriteMetrics:      &testMetrics{},
+				ConnectionMetrics: workspacetraffic.NewMetrics(reg),
+				SSH:               tt.method == "ssh",
+			}
+			if tt.method == "app" {
+				cfg.App = workspacetraffic.AppConfig{Name: "app", URL: srv.URL}
+			}
+			ctx, cancel := context.WithCancel(testutil.Context(t, testutil.WaitLong))
+			defer cancel()
+			if tt.canceled {
+				cancel()
+			}
+
+			// A parallel server's Close can close idle connections on the
+			// default transport between the redirect and its follow-up.
+			client := codersdk.New(coderURL, codersdk.WithHTTPClient(srv.Client()))
+			err = workspacetraffic.NewRunner(client, cfg).Run(ctx, "", io.Discard)
+			require.Error(t, err)
+			require.Equal(t, connectionCounts{attempts: 1, failures: map[string]int{tt.reason: 1}},
+				gatherConnectionCounts(t, reg, tt.method), "run error: %v", err)
+		})
+	}
+}
+
+// connectionCounts holds the connection series for one method. failures
+// holds only non-zero reasons and is nil when there are none.
+type connectionCounts struct {
+	attempts, established, active int
+	handshakes                    uint64
+	failures                      map[string]int
+}
+
+// gatherConnectionCounts reads all connection series for method in one
+// gather so the values are consistent with each other.
+func gatherConnectionCounts(t *testing.T, reg prometheus.Gatherer, method string) connectionCounts {
+	t.Helper()
+	families, err := reg.Gather()
+	require.NoError(t, err)
+
+	var c connectionCounts
+	for _, f := range families {
+		name := strings.TrimPrefix(f.GetName(), "coderd_scaletest_workspace_traffic_")
+		for _, m := range f.GetMetric() {
+			labels := map[string]string{}
+			for _, l := range m.GetLabel() {
+				labels[l.GetName()] = l.GetValue()
+			}
+			if labels["method"] != method {
+				continue
+			}
+			switch name {
+			case "connection_attempts_total":
+				c.attempts = int(m.GetCounter().GetValue())
+			case "connections_established_total":
+				c.established = int(m.GetCounter().GetValue())
+			case "connections_active":
+				c.active = int(m.GetGauge().GetValue())
+			case "connection_handshake_latency_seconds":
+				c.handshakes = m.GetHistogram().GetSampleCount()
+			case "connection_failures_total":
+				if v := int(m.GetCounter().GetValue()); v > 0 {
+					if c.failures == nil {
+						c.failures = map[string]int{}
+					}
+					c.failures[labels["reason"]] = v
+				}
+			}
+		}
+	}
+	return c
 }
 
 type testMetrics struct {

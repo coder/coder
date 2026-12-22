@@ -206,6 +206,7 @@ Requires permission to read deployment configuration.
         "actor_header_email": "string",
         "actor_header_id": "string",
         "actor_header_username": "string",
+        "allow_any_scope": true,
         "allow_byok": true,
         "api_dump_dir": "string",
         "budget_period": "string",
@@ -272,8 +273,10 @@ Requires permission to read deployment configuration.
     },
     "dangerous": {
       "allow_all_cors": true,
+      "allow_cross_origin_app_requests": true,
       "allow_path_app_sharing": true,
-      "allow_path_app_site_owner_access": true
+      "allow_path_app_site_owner_access": true,
+      "allow_template_admin_state_pull": true
     },
     "derp": {
       "config": {

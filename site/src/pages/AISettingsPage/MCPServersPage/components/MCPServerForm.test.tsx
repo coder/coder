@@ -1,9 +1,59 @@
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { API } from "#/api/api";
 import type { UpdateMCPServerConfigRequest } from "#/api/typesGenerated";
+import {
+	MockMCPServerConfigACL,
+	MockMCPServerConfigACLAvailable,
+} from "#/testHelpers/entities";
 import { render } from "#/testHelpers/renderHelpers";
 import { MockCoderMCPServer } from "../testFixtures";
 import { MCPServerForm } from "./MCPServerForm";
+
+it.each([true, false])(
+	"keeps server details read-only with sharing permission %s",
+	async (canShareServer) => {
+		const getACL = vi
+			.spyOn(API.experimental, "getMCPServerConfigACL")
+			.mockResolvedValue(MockMCPServerConfigACL);
+		const available = vi
+			.spyOn(API.experimental, "getMCPServerConfigACLAvailable")
+			.mockResolvedValue(MockMCPServerConfigACLAvailable);
+		try {
+			const user = userEvent.setup();
+			render(
+				<MCPServerForm
+					server={MockCoderMCPServer}
+					listPath="/servers"
+					isSaving={false}
+					isDeleting={false}
+					canSelectUserOIDC={false}
+					canShareServer={canShareServer}
+					onCancel={vi.fn()}
+				/>,
+			);
+			const displayName = screen.getByLabelText(/display name/i);
+			await user.type(displayName, " v2");
+			expect(displayName).toHaveValue(MockCoderMCPServer.display_name);
+			expect(getACL).not.toHaveBeenCalled();
+
+			if (canShareServer) {
+				await user.click(
+					screen.getByRole("button", { name: "Manage permissions" }),
+				);
+				await waitFor(() =>
+					expect(getACL).toHaveBeenCalledExactlyOnceWith(
+						MockCoderMCPServer.organization_id,
+						MockCoderMCPServer.id,
+					),
+				);
+			}
+		} finally {
+			getACL.mockRestore();
+			available.mockRestore();
+		}
+	},
+);
 
 it.each(["", "replacement-signing-secret"])(
 	"saves only a nonempty replacement signing secret: %s",

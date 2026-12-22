@@ -35,7 +35,7 @@ import (
 	"github.com/coder/coder/v2/coderd/rbac"
 	"github.com/coder/coder/v2/coderd/rbac/policy"
 	"github.com/coder/coder/v2/coderd/rbac/rolestore"
-	"github.com/coder/coder/v2/coderd/x/chatd/chatprompt"
+	"github.com/coder/coder/v2/coderd/x/chatd/chatcontent"
 	"github.com/coder/coder/v2/codersdk"
 	"github.com/coder/coder/v2/cryptorand"
 	"github.com/coder/coder/v2/testutil"
@@ -220,7 +220,7 @@ func ChatMessage(t testing.TB, db database.Store, seed database.ChatMessage) dat
 		ReasoningEffort:     []string{string(seed.ReasoningEffort.ChatReasoningEffort)},
 		Role:                []database.ChatMessageRole{role},
 		Content:             []string{content},
-		ContentVersion:      []int16{takeFirst(seed.ContentVersion, chatprompt.CurrentContentVersion)},
+		ContentVersion:      []int16{takeFirst(seed.ContentVersion, chatcontent.CurrentContentVersion)},
 		Visibility:          []database.ChatMessageVisibility{takeFirst(seed.Visibility, database.ChatMessageVisibilityBoth)},
 		InputTokens:         []int64{seed.InputTokens.Int64},
 		OutputTokens:        []int64{seed.OutputTokens.Int64},
@@ -294,6 +294,7 @@ func ChatModelConfig(t testing.TB, db database.Store, seed database.ChatModelCon
 		CompressionThreshold: takeFirst(seed.CompressionThreshold, defaultChatModelCompressionThreshold),
 		Options:              takeFirstSlice(seed.Options, json.RawMessage(`{}`)),
 		AIProviderID:         aiProviderID,
+		AIModelID:            seed.AIModelID,
 		OrganizationID:       organizationID,
 		GroupACL:             groupACL,
 		UserACL:              userACL,
@@ -301,9 +302,58 @@ func ChatModelConfig(t testing.TB, db database.Store, seed database.ChatModelCon
 	for _, fn := range munge {
 		fn(&params)
 	}
+	if !params.AIModelID.Valid && params.AIProviderID.Valid {
+		model, err := db.EnsureActiveAIModel(genCtx, database.EnsureActiveAIModelParams{
+			OrganizationID: params.OrganizationID,
+			ProviderID:     params.AIProviderID.UUID,
+			Model:          params.Model,
+		})
+		require.NoError(t, err, "ensure ai model")
+		params.AIModelID = uuid.NullUUID{UUID: model.ID, Valid: true}
+	}
 	cfg, err := db.InsertChatModelConfig(genCtx, params)
 	require.NoError(t, err, "insert chat model config")
 	return cfg
+}
+
+// AIModel inserts an active AI Governance model. Retire it with
+// RetireAIModel to get a retired one.
+func AIModel(t testing.TB, db database.Store, seed database.AIModel) database.AIModel {
+	t.Helper()
+	providerID := seed.ProviderID
+	if providerID == uuid.Nil {
+		providerID = AIProvider(t, db, database.AIProvider{}).ID
+	}
+	organizationID := seed.OrganizationID
+	if organizationID == uuid.Nil {
+		defaultOrg, err := db.GetDefaultOrganization(genCtx)
+		require.NoError(t, err, "get default organization")
+		organizationID = defaultOrg.ID
+	}
+	model, err := db.InsertAIModel(genCtx, database.InsertAIModelParams{
+		OrganizationID: organizationID,
+		ProviderID:     providerID,
+		Model:          takeFirst(seed.Model, testutil.GetRandomName(t)),
+		DisplayName:    seed.DisplayName,
+	})
+	require.NoError(t, err, "insert ai model")
+	return model
+}
+
+// AIModelOrgPrice sets the organization price of a model by inserting a
+// price row. NULL prices in the seed stay NULL.
+func AIModelOrgPrice(t testing.TB, db database.Store, seed database.AIModelOrgPrice) database.AIModelOrgPrice {
+	t.Helper()
+	price, err := db.InsertAIModelOrgPrice(genCtx, database.InsertAIModelOrgPriceParams{
+		AIModelID:       seed.AIModelID,
+		InputPrice:      seed.InputPrice,
+		OutputPrice:     seed.OutputPrice,
+		CacheReadPrice:  seed.CacheReadPrice,
+		CacheWritePrice: seed.CacheWritePrice,
+		CreatedBy:       seed.CreatedBy,
+	})
+	require.NoError(t, err, "insert ai model org price")
+	return price
 }
 
 func AIProvider(t testing.TB, db database.Store, seed database.AIProvider, munge ...func(*database.InsertAIProviderParams)) database.AIProvider {
@@ -1082,6 +1132,7 @@ func WorkspaceBuild(t testing.TB, db database.Store, orig database.WorkspaceBuil
 			Deadline:          takeFirst(orig.Deadline, dbtime.Now().Add(time.Hour)),
 			MaxDeadline:       takeFirst(orig.MaxDeadline, time.Time{}),
 			Reason:            takeFirst(orig.Reason, database.BuildReasonInitiator),
+			DeadlineReason:    database.WorkspaceBuildDeadlineReasonBuild,
 			TemplateVersionPresetID: takeFirst(orig.TemplateVersionPresetID, uuid.NullUUID{
 				UUID:  uuid.UUID{},
 				Valid: false,

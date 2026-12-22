@@ -28,8 +28,8 @@ import (
 	"github.com/coder/coder/v2/coderd/render"
 	"github.com/coder/coder/v2/coderd/util/slice"
 	"github.com/coder/coder/v2/coderd/workspaceapps/appurl"
-	"github.com/coder/coder/v2/coderd/x/chatd/chatprompt"
-	"github.com/coder/coder/v2/coderd/x/chatd/chattool"
+	"github.com/coder/coder/v2/coderd/x/chatd/chatcontent"
+	"github.com/coder/coder/v2/coderd/x/chatd/chatproject"
 	"github.com/coder/coder/v2/codersdk"
 	"github.com/coder/coder/v2/provisionersdk/proto"
 	"github.com/coder/coder/v2/tailnet"
@@ -273,6 +273,57 @@ func TemplateVersionParameter(param database.TemplateVersionParameter) (codersdk
 		Required:             param.Required,
 		Ephemeral:            param.Ephemeral,
 	}, nil
+}
+
+// WorkspaceBuildDeadlineChange describes the last change to a build's deadline.
+func WorkspaceBuildDeadlineChange(build database.WorkspaceBuild) *codersdk.WorkspaceBuildDeadlineChange {
+	var reason *codersdk.WorkspaceBuildDeadlineReason
+	if r := build.DeadlineReason; r.Valid {
+		reason = new(codersdk.WorkspaceBuildDeadlineReason(r.WorkspaceBuildDeadlineReason))
+	}
+	var actor *codersdk.MinimalUser
+	if build.DeadlineChangedBy.Valid {
+		actor = &codersdk.MinimalUser{
+			ID:        build.DeadlineChangedBy.UUID,
+			Username:  build.DeadlineChangedByUsername,
+			Name:      build.DeadlineChangedByName,
+			AvatarURL: build.DeadlineChangedByAvatarUrl,
+		}
+	}
+	return &codersdk.WorkspaceBuildDeadlineChange{
+		Reason:    reason,
+		ChangedAt: nullTimePtr(build.DeadlineChangedAt),
+		ChangedBy: actor,
+		Sources:   slice.List(build.DeadlineSources, deadlineSource),
+	}
+}
+
+func deadlineSource(source database.WorkspaceBuildDeadlineSource) codersdk.WorkspaceBuildDeadlineSource {
+	converted := codersdk.WorkspaceBuildDeadlineSource{
+		Type:        source.Type,
+		Method:      source.Method,
+		AppName:     source.AppName,
+		DisplayName: source.DisplayName,
+	}
+	if source.AppID != uuid.Nil {
+		converted.AppID = new(source.AppID)
+	}
+	if source.AgentID != uuid.Nil {
+		converted.AgentID = new(source.AgentID)
+	}
+	switch source.Type {
+	case codersdk.WorkspaceBuildDeadlineSourceTypeApp:
+		if source.AppName != "" {
+			converted.DisplayName, _, _ = codersdk.SessionAppPresentation(source.AppName)
+		}
+	case codersdk.WorkspaceBuildDeadlineSourceTypeConnection:
+		converted.DisplayName = "Open connection"
+	case codersdk.WorkspaceBuildDeadlineSourceTypeChatHeartbeat:
+		converted.DisplayName = "Coder Agents"
+	case codersdk.WorkspaceBuildDeadlineSourceTypeChatWorkspaceUpload:
+		converted.DisplayName = "Coder Agents file upload"
+	}
+	return converted
 }
 
 func MinimalUser(user database.User) codersdk.MinimalUser {
@@ -1432,7 +1483,9 @@ func buildAIBridgeThread(
 			break
 		}
 	}
-	// Fallback to first interception if root not found.
+	// Fall back to the first interception if the root is not found, which
+	// happens when the viewer can read part of the thread but not its root.
+	// The thread then shows details from a request the viewer can read.
 	if rootIntc == nil && len(interceptions) > 0 {
 		rootIntc = &interceptions[0]
 	}
@@ -1965,7 +2018,7 @@ func ChatQueuedMessage(message database.ChatQueuedMessage) codersdk.ChatQueuedMe
 			RawMessage: message.Content,
 			Valid:      len(message.Content) > 0,
 		},
-		ContentVersion: chatprompt.CurrentContentVersion,
+		ContentVersion: chatcontent.CurrentContentVersion,
 	})
 	if err != nil {
 		parts = nil
@@ -1998,7 +2051,7 @@ func ChatQueuedMessages(messages []database.ChatQueuedMessage) []codersdk.ChatQu
 }
 
 func chatMessageParts(m database.ChatMessage) ([]codersdk.ChatMessagePart, error) {
-	parts, err := chatprompt.ParseContent(m)
+	parts, err := chatcontent.ParseContent(m)
 	if err != nil {
 		return nil, err
 	}
@@ -2122,7 +2175,7 @@ func decodeChatLastError(raw pqtype.NullRawMessage) *codersdk.ChatError {
 // ChatProject converts a project with the caller's permissions on it.
 // templates must be the project's templates as the caller sees them, so the
 // response never identifies a template the caller cannot access.
-func ChatProject(project database.ChatProject, permissions codersdk.ChatProjectPermissions, templates chattool.ProjectTemplates) codersdk.ChatProject {
+func ChatProject(project database.ChatProject, permissions codersdk.ChatProjectPermissions, templates chatproject.ProjectTemplates) codersdk.ChatProject {
 	converted := codersdk.ChatProject{
 		Permissions:         permissions,
 		ID:                  project.ID,

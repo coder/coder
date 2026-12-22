@@ -533,6 +533,11 @@ func (r *RootCmd) Server(newAPI func(context.Context, *coderd.Options) (*coderd.
 			if err := sshConfigResponse.Validate(); err != nil {
 				return xerrors.Errorf("invalid ssh config: %w", err)
 			}
+			for _, value := range []string{sshConfigResponse.HostnamePrefix, sshConfigResponse.HostnameSuffix} {
+				if err := codersdk.ValidateWorkspaceHostnameCharacters(value); err != nil {
+					logger.Warn(ctx, "coder config-ssh rejects this deployment's ssh hostname", slog.Error(err))
+				}
+			}
 
 			httpServers, err := ConfigureHTTPServers(logger, inv, vals)
 			if err != nil {
@@ -1397,7 +1402,8 @@ func (r *RootCmd) Server(newAPI func(context.Context, *coderd.Options) (*coderd.
 
 			jobReaperTicker := time.NewTicker(vals.JobReaperDetectorInterval.Value())
 			defer jobReaperTicker.Stop()
-			jobReaper := jobreaper.New(ctx, options.Database, options.Pubsub, logger, jobReaperTicker.C)
+			jobReaper := jobreaper.New(ctx, options.Database, options.Pubsub, logger, jobReaperTicker.C).
+				WithExperiments(coderAPI.Experiments)
 			jobReaper.Start()
 			defer jobReaper.Close()
 
@@ -1610,6 +1616,7 @@ func (r *RootCmd) Server(newAPI func(context.Context, *coderd.Options) (*coderd.
 	createAdminUserCmd := r.newCreateAdminUserCommand()
 	regenerateVapidKeypairCmd := r.newRegenerateVapidKeypairCommand()
 	fixOIDCLinksCmd := r.newFixOIDCLinksCommand()
+	migrationPreflightCheckCmd := r.newMigrationPreflightCheckCommand()
 
 	rawURLOpt := serpent.Option{
 		Flag: "raw-url",
@@ -1624,6 +1631,7 @@ func (r *RootCmd) Server(newAPI func(context.Context, *coderd.Options) (*coderd.
 	serverCmd.Children = append(
 		serverCmd.Children,
 		createAdminUserCmd, postgresBuiltinURLCmd, postgresBuiltinServeCmd, regenerateVapidKeypairCmd, fixOIDCLinksCmd,
+		migrationPreflightCheckCmd,
 	)
 
 	return serverCmd
@@ -2503,6 +2511,10 @@ func embeddedPostgresURL(cfg config.Root) (string, error) {
 	return fmt.Sprintf("postgres://coder@localhost:%s/coder?sslmode=disable&password=%s", pgPort, pgPassword), nil
 }
 
+// Set only by the CLI race test binary before tests start. Never inherit a
+// directory of executables from another process or a persistent cache.
+var testPostgresBinariesDir string
+
 func startBuiltinPostgres(ctx context.Context, cfg config.Root, logger slog.Logger, customCacheDir string) (string, func() error, error) {
 	usr, err := user.Current()
 	if err != nil {
@@ -2531,6 +2543,11 @@ func startBuiltinPostgres(ctx context.Context, cfg config.Root, logger slog.Logg
 	if flag.Lookup("test.v") != nil {
 		if dir := os.Getenv("EMBEDDED_PG_CACHE_DIR"); dir != "" {
 			cachePath = dir
+		}
+		// embedded-postgres serializes extraction and reuses existing binaries.
+		// Keep runtime and data directories local to each config root.
+		if testPostgresBinariesDir != "" {
+			selection.BinariesPath = filepath.Join(testPostgresBinariesDir, string(selection.Version))
 		}
 	}
 	stdlibLogger := slog.Stdlib(ctx, logger.Named("postgres"), slog.LevelDebug)
@@ -2763,6 +2780,42 @@ func ConnectToPostgres(ctx context.Context, logger slog.Logger, driver string, d
 	for _, opt := range opts {
 		opt(&options)
 	}
+
+	sqlDB, err := openPostgres(ctx, logger, driver, dbURL)
+	if err != nil {
+		return nil, err
+	}
+
+	if migrate != nil {
+		err = migrate(sqlDB, migrations.WithLogger(logger.Named("migrations")))
+		if err != nil {
+			_ = sqlDB.Close()
+			return nil, xerrors.Errorf("migrate up: %w", err)
+		}
+	}
+
+	err = migrations.EnsureClean(sqlDB)
+	if err != nil {
+		_ = sqlDB.Close()
+		return nil, xerrors.Errorf("migrations in database: %w", err)
+	}
+	// The default is 0 but the request will fail with a 500 if the DB
+	// cannot accept new connections, so we try to limit that here.
+	// Requests will wait for a new connection instead of a hard error
+	// if a limit is set.
+	sqlDB.SetMaxOpenConns(options.MaxOpenConns)
+	// Limit idle connections to reduce connection churn while keeping some
+	// connections ready for reuse. When a connection is returned to the pool
+	// but the idle pool is full, it's closed immediately - which can cause
+	// connection establishment overhead when load fluctuates.
+	sqlDB.SetMaxIdleConns(options.MaxIdleConns)
+
+	return sqlDB, nil
+}
+
+// openPostgres connects to Postgres, retrying for up to 30 seconds, and checks
+// that the server runs PostgreSQL 13 or later. It doesn't migrate or check the schema.
+func openPostgres(ctx context.Context, logger slog.Logger, driver string, dbURL string) (*sql.DB, error) {
 	logger.Debug(ctx, "connecting to postgresql")
 
 	var err error
@@ -2779,7 +2832,7 @@ func ConnectToPostgres(ctx context.Context, logger slog.Logger, driver string, d
 		if sqlDB != nil {
 			_ = sqlDB.Close()
 			sqlDB = nil
-			logger.Debug(ctx, "closed db before returning from ConnectToPostgres")
+			logger.Debug(ctx, "closed db before returning from openPostgres")
 		}
 	}()
 
@@ -2829,28 +2882,6 @@ func ConnectToPostgres(ctx context.Context, logger slog.Logger, driver string, d
 		return nil, xerrors.Errorf("PostgreSQL version must be v13.0.0 or higher! Got: %d", versionNum)
 	}
 	logger.Debug(ctx, "connected to postgresql", slog.F("version", versionNum))
-
-	if migrate != nil {
-		err = migrate(sqlDB, migrations.WithLogger(logger.Named("migrations")))
-		if err != nil {
-			return nil, xerrors.Errorf("migrate up: %w", err)
-		}
-	}
-
-	err = migrations.EnsureClean(sqlDB)
-	if err != nil {
-		return nil, xerrors.Errorf("migrations in database: %w", err)
-	}
-	// The default is 0 but the request will fail with a 500 if the DB
-	// cannot accept new connections, so we try to limit that here.
-	// Requests will wait for a new connection instead of a hard error
-	// if a limit is set.
-	sqlDB.SetMaxOpenConns(options.MaxOpenConns)
-	// Limit idle connections to reduce connection churn while keeping some
-	// connections ready for reuse. When a connection is returned to the pool
-	// but the idle pool is full, it's closed immediately - which can cause
-	// connection establishment overhead when load fluctuates.
-	sqlDB.SetMaxIdleConns(options.MaxIdleConns)
 
 	dbNeedsClosing = false
 	return sqlDB, nil

@@ -2253,8 +2253,7 @@ func (api *API) getChatAttachments(rw http.ResponseWriter, r *http.Request) {
 }
 
 // authorizeChatWorkspaceExec enforces the workspace-level permissions
-// shared by the chat stream endpoints that proxy a live websocket into
-// the workspace agent (currently /stream/git and /stream/desktop).
+// for chat endpoints that reach the workspace agent.
 //
 // The chat row only authorizes the chat owner, so callers also need
 // exec-level access (ApplicationConnect or SSH) to the bound workspace.
@@ -2284,7 +2283,7 @@ func (api *API) authorizeChatWorkspaceExec(
 // authorizeChatWorkspaceExecWithStatus is authorizeChatWorkspaceExec
 // with caller-chosen statuses and messages for the no-workspace and
 // workspace-not-found failures. The workspace upload endpoint reports
-// these as 409 conflicts while the stream endpoints use 400.
+// these as 409 conflicts; authorizeChatWorkspaceExec uses 400.
 //
 //nolint:revive // HTTP handler writes to ResponseWriter.
 func (api *API) authorizeChatWorkspaceExecWithStatus(
@@ -2329,35 +2328,19 @@ func (api *API) authorizeChatWorkspaceExecWithStatus(
 	return workspace, true
 }
 
-// @Summary Watch chat workspace git state via WebSockets
-// @Description Upgrades to a WebSocket. Each server message is either a `changes` message with a delta of repository changes after the previous message or an `error` message, and you can send `{"type": "refresh"}` to request an immediate re-scan.
-// @ID watch-chat-workspace-git-state-via-websockets
-// @Security CoderSessionToken
-// @Tags Chats
-// @Produce json
-// @Param chat path string true "Chat ID" format(uuid)
-// @Success 101 {object} codersdk.WorkspaceAgentGitServerMessage
-// @Router /api/v2/chats/{chat}/stream/git [get]
-//
-//nolint:revive // HTTP handler writes to ResponseWriter.
-func (api *API) watchChatGit(rw http.ResponseWriter, r *http.Request) {
-	var (
-		ctx    = r.Context()
-		chat   = httpmw.ChatParam(r)
-		logger = api.Logger.Named("chat_git_watcher").With(slog.F("chat_id", chat.ID))
-	)
-
-	if _, ok := api.authorizeChatWorkspaceExec(rw, r, chat, codersdk.ChatGitWatchNoWorkspaceMessage); !ok {
-		return
-	}
-
-	agents, err := api.Database.GetWorkspaceAgentsInLatestBuildByWorkspaceID(ctx, chat.WorkspaceID.UUID)
+// connectedChatAgentID writes the error response if no connected agent is available.
+func (api *API) connectedChatAgentID(
+	rw http.ResponseWriter, r *http.Request, workspaceID uuid.UUID,
+	stateMessage func(codersdk.WorkspaceAgentStatus) string,
+) (uuid.UUID, bool) {
+	ctx := r.Context()
+	agents, err := api.Database.GetWorkspaceAgentsInLatestBuildByWorkspaceID(ctx, workspaceID)
 	if err != nil {
 		httpapi.Write(ctx, rw, http.StatusInternalServerError, codersdk.Response{
 			Message: "Internal error fetching workspace agents.",
 			Detail:  err.Error(),
 		})
-		return
+		return uuid.Nil, false
 	}
 	agent, err := agentselect.FindChatAgent(agents)
 	if err != nil {
@@ -2365,7 +2348,7 @@ func (api *API) watchChatGit(rw http.ResponseWriter, r *http.Request) {
 			Message: codersdk.ChatGitWatchNoEligibleAgentMessage,
 			Detail:  err.Error(),
 		})
-		return
+		return uuid.Nil, false
 	}
 
 	apiAgent, err := db2sdk.WorkspaceAgent(
@@ -2383,19 +2366,46 @@ func (api *API) watchChatGit(rw http.ResponseWriter, r *http.Request) {
 			Message: "Internal error reading workspace agent.",
 			Detail:  err.Error(),
 		})
-		return
+		return uuid.Nil, false
 	}
 	if apiAgent.Status != codersdk.WorkspaceAgentConnected {
 		httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{
-			Message: codersdk.ChatGitWatchAgentStateMessage(apiAgent.Status),
+			Message: stateMessage(apiAgent.Status),
 		})
+		return uuid.Nil, false
+	}
+	return agent.ID, true
+}
+
+// @Summary Watch chat workspace git state via WebSockets
+// @Description Upgrades to a WebSocket. Each server message is either a `changes` message with a delta of repository changes after the previous message or an `error` message, and you can send `{"type": "refresh"}` to request an immediate re-scan.
+// @ID watch-chat-workspace-git-state-via-websockets
+// @Security CoderSessionToken
+// @Tags Chats
+// @Produce json
+// @Param chat path string true "Chat ID" format(uuid)
+// @Success 101 {object} codersdk.WorkspaceAgentGitServerMessage
+// @Router /api/v2/chats/{chat}/stream/git [get]
+func (api *API) watchChatGit(rw http.ResponseWriter, r *http.Request) {
+	var (
+		ctx    = r.Context()
+		chat   = httpmw.ChatParam(r)
+		logger = api.Logger.Named("chat_git_watcher").With(slog.F("chat_id", chat.ID))
+	)
+
+	if _, ok := api.authorizeChatWorkspaceExec(rw, r, chat, codersdk.ChatGitWatchNoWorkspaceMessage); !ok {
+		return
+	}
+
+	agentID, ok := api.connectedChatAgentID(rw, r, chat.WorkspaceID.UUID, codersdk.ChatGitWatchAgentStateMessage)
+	if !ok {
 		return
 	}
 
 	dialCtx, dialCancel := context.WithTimeout(ctx, 30*time.Second)
 	defer dialCancel()
 
-	agentConn, release, err := api.agentProvider.AgentConn(dialCtx, agent.ID)
+	agentConn, release, err := api.agentProvider.AgentConn(dialCtx, agentID)
 	if err != nil {
 		httpapi.Write(ctx, rw, http.StatusInternalServerError, codersdk.Response{
 			Message: "Internal error dialing workspace agent.",
@@ -2483,6 +2493,149 @@ proxyLoop:
 	_ = clientStream.Close(websocket.StatusGoingAway)
 }
 
+const (
+	chatDiffFileTooLargeMessage    = "File is too large to expand."
+	chatDiffFileInvalidUTF8Message = "Files that are not valid UTF-8 cannot be expanded."
+)
+
+func chatDiffFileTooLargeDetail() string {
+	return fmt.Sprintf("Files larger than %g MiB cannot load hidden context lines.", float64(codersdk.ChatDiffFileMaxSize)/(1<<20))
+}
+
+// EXPERIMENTAL: this endpoint is experimental and is subject to change.
+//
+// @Summary Get a file from a chat's workspace
+// @ID get-a-file-from-a-chats-workspace
+// @Security CoderSessionToken
+// @Tags Chats
+// @Produce json
+// @Param chat path string true "Chat ID" format(uuid)
+// @Param repo_root query string true "Caller-selected absolute directory in the workspace"
+// @Param path query string true "File path relative to repo_root"
+// @Success 200 {object} codersdk.ChatDiffFileContents
+// @Failure 400 {object} codersdk.Response
+// @Failure 403 {object} codersdk.Response
+// @Failure 404 {object} codersdk.Response
+// @Failure 409 {object} codersdk.Response "Restart the workspace to update the agent"
+// @Failure 413 {object} codersdk.Response
+// @Failure 422 {object} codersdk.Response "File contents are not valid UTF-8"
+// @Failure 500 {object} codersdk.Response
+// @Failure 502 {object} codersdk.Response
+// @Router /api/v2/chats/{chat}/diff/local-file [get]
+// @Description Returns the current file contents without changing line endings. Requires workspace SSH access. Paths and symlinks that leave the caller-selected repo_root are refused.
+//
+//nolint:revive // HTTP handler writes to ResponseWriter.
+func (api *API) getChatDiffLocalFile(rw http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	chat := httpmw.ChatParam(r)
+
+	query, queryErr := url.ParseQuery(r.URL.RawQuery)
+	parser := httpapi.NewQueryParamParser().RequiredNotEmpty("repo_root", "path")
+	repoRoot := parser.String(query, "", "repo_root")
+	filePath := parser.String(query, "", "path")
+
+	if queryErr != nil {
+		parser.Errors = append(parser.Errors, codersdk.ValidationError{Field: "query", Detail: "Query parameters must use valid URL encoding."})
+	}
+	parser.ErrorExcessParams(query)
+
+	if len(parser.Errors) > 0 {
+		httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{
+			Message:     "Query parameters have invalid values.",
+			Validations: parser.Errors,
+		})
+		return
+	}
+
+	workspace, ok := api.authorizeChatWorkspaceExec(rw, r, chat, "Chat has no workspace to read files from.")
+	if !ok {
+		return
+	}
+
+	// repo_root is caller-selected, so ApplicationConnect alone must not grant filesystem access.
+	if !api.Authorize(r, policy.ActionSSH, workspace) {
+		httpapi.Write(ctx, rw, http.StatusForbidden, codersdk.Response{
+			Message: "Reading workspace files requires SSH access to the workspace.",
+		})
+		return
+	}
+
+	agentID, ok := api.connectedChatAgentID(rw, r, chat.WorkspaceID.UUID, codersdk.ChatGitWatchAgentStateMessage)
+	if !ok {
+		return
+	}
+
+	dialCtx, dialCancel := context.WithTimeout(ctx, 30*time.Second)
+	agentConn, release, err := api.agentProvider.AgentConn(dialCtx, agentID)
+	dialCancel()
+	if err != nil {
+		api.writeChatDiffLocalFileError(ctx, rw, agentID, err)
+		return
+	}
+	defer release()
+
+	const limit = codersdk.ChatDiffFileMaxSize + 1
+	readCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+
+	reader, _, err := agentConn.ReadFileInRoot(readCtx, repoRoot, filePath, 0, limit)
+	if err != nil {
+		api.writeChatDiffLocalFileError(ctx, rw, agentID, err)
+		return
+	}
+	defer reader.Close()
+
+	contents, err := io.ReadAll(io.LimitReader(reader, limit))
+	if err != nil {
+		api.writeChatDiffLocalFileError(ctx, rw, agentID, err)
+		return
+	}
+
+	if int64(len(contents)) > codersdk.ChatDiffFileMaxSize {
+		httpapi.Write(ctx, rw, http.StatusRequestEntityTooLarge, codersdk.Response{
+			Message: chatDiffFileTooLargeMessage,
+			Detail:  chatDiffFileTooLargeDetail(),
+		})
+		return
+	}
+
+	if !utf8.Valid(contents) {
+		httpapi.Write(ctx, rw, http.StatusUnprocessableEntity, codersdk.Response{Message: chatDiffFileInvalidUTF8Message})
+		return
+	}
+
+	rw.Header().Set("Cache-Control", "no-store")
+	httpapi.Write(ctx, rw, http.StatusOK, codersdk.ChatDiffFileContents{Contents: string(contents)})
+}
+
+func (api *API) writeChatDiffLocalFileError(ctx context.Context, rw http.ResponseWriter, agentID uuid.UUID, err error) {
+	if ctx.Err() != nil {
+		return
+	}
+
+	// Agents that predate rooted reads reject the root query parameter.
+	if agentErr, ok := errors.AsType[*codersdk.Error](err); ok && agentErr.StatusCode() == http.StatusBadRequest {
+		for _, v := range agentErr.Validations {
+			if v.Field == "root" {
+				httpapi.Write(ctx, rw, http.StatusConflict, codersdk.Response{
+					Message: "Your workspace agent is out of date.",
+					Detail:  "Restart your workspace to expand the diff.",
+				})
+				return
+			}
+		}
+	}
+
+	const message = "Failed to read workspace file."
+	if writeAgentError(ctx, rw, err, message) {
+		return
+	}
+
+	// Transport errors can include the agent's tailnet URL.
+	api.Logger.Warn(ctx, "read chat diff file", slog.F("agent_id", agentID), slog.Error(err))
+	httpapi.Write(ctx, rw, http.StatusBadGateway, codersdk.Response{Message: message})
+}
+
 // EXPERIMENTAL: this endpoint is experimental and is subject to change.
 //
 // @Summary Connect to chat workspace desktop via WebSockets
@@ -2508,51 +2661,17 @@ func (api *API) watchChatDesktop(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	agents, err := api.Database.GetWorkspaceAgentsInLatestBuildByWorkspaceID(ctx, chat.WorkspaceID.UUID)
-	if err != nil {
-		httpapi.Write(ctx, rw, http.StatusInternalServerError, codersdk.Response{
-			Message: "Internal error fetching workspace agents.",
-			Detail:  err.Error(),
-		})
-		return
-	}
-	agent, err := agentselect.FindChatAgent(agents)
-	if err != nil {
-		httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{
-			Message: codersdk.ChatGitWatchNoEligibleAgentMessage,
-			Detail:  err.Error(),
-		})
-		return
-	}
-
-	apiAgent, err := db2sdk.WorkspaceAgent(
-		api.DERPMap(),
-		*api.TailnetCoordinator.Load(),
-		agent,
-		nil,
-		nil,
-		nil,
-		api.AgentInactiveDisconnectTimeout,
-		api.DeploymentValues.AgentFallbackTroubleshootingURL.String(),
-	)
-	if err != nil {
-		httpapi.Write(ctx, rw, http.StatusInternalServerError, codersdk.Response{
-			Message: "Internal error reading workspace agent.",
-			Detail:  err.Error(),
-		})
-		return
-	}
-	if apiAgent.Status != codersdk.WorkspaceAgentConnected {
-		httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{
-			Message: fmt.Sprintf("Agent state is %q, must be connected.", apiAgent.Status),
-		})
+	agentID, ok := api.connectedChatAgentID(rw, r, chat.WorkspaceID.UUID, func(status codersdk.WorkspaceAgentStatus) string {
+		return fmt.Sprintf("Agent state is %q, must be connected.", status)
+	})
+	if !ok {
 		return
 	}
 
 	dialCtx, dialCancel := context.WithTimeout(ctx, 30*time.Second)
 	defer dialCancel()
 
-	agentConn, release, err := api.agentProvider.AgentConn(dialCtx, agent.ID)
+	agentConn, release, err := api.agentProvider.AgentConn(dialCtx, agentID)
 	if err != nil {
 		httpapi.Write(ctx, rw, http.StatusInternalServerError, codersdk.Response{
 			Message: "Failed to dial workspace agent.",
@@ -3213,7 +3332,7 @@ func (api *API) sendChatMessage(
 	chat database.Chat,
 	req codersdk.CreateChatMessageRequest,
 ) (codersdk.CreateChatMessageResponse, error) {
-	contentBlocks, _, inputError := createChatInputFromParts(ctx, api.Database, chat.ID, chat.WorkspaceID, req.Content, "content")
+	contentBlocks, _, inputError := createChatInputFromParts(ctx, api.Database, chat.ID, chat.WorkspaceID, req.Content, "content", chatd.RejectUnavailableSkills)
 	if inputError != nil {
 		return codersdk.CreateChatMessageResponse{}, httperror.NewResponseError(http.StatusBadRequest, codersdk.Response{
 			Message: inputError.Message,
@@ -3466,7 +3585,7 @@ func (api *API) patchChatMessage(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	contentBlocks, _, inputError := createChatInputFromParts(ctx, api.Database, chat.ID, chat.WorkspaceID, req.Content, "content")
+	contentBlocks, _, inputError := createChatInputFromParts(ctx, api.Database, chat.ID, chat.WorkspaceID, req.Content, "content", chatd.UnavailableSkillsAsText)
 	if inputError != nil {
 		httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{
 			Message: inputError.Message,
@@ -3822,7 +3941,7 @@ func (api *API) patchChatQueuedMessage(rw http.ResponseWriter, r *http.Request) 
 		Editing:         req.Editing,
 	}
 	if req.Content != nil {
-		contentBlocks, _, inputError := createChatInputFromParts(ctx, api.Database, chat.ID, chat.WorkspaceID, req.Content, "content")
+		contentBlocks, _, inputError := createChatInputFromParts(ctx, api.Database, chat.ID, chat.WorkspaceID, req.Content, "content", chatd.UnavailableSkillsAsText)
 		if inputError != nil {
 			httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{
 				Message: inputError.Message,
@@ -7811,7 +7930,7 @@ func (api *API) postChatWorkspaceFile(rw http.ResponseWriter, r *http.Request) {
 		clock: api.Clock,
 		report: func() {
 			api.WorkspaceUsageTracker.Add(workspace.ID)
-			workspacestats.ActivityBumpWorkspace(bumpCtx, api.Logger.Named("activity_bump"), api.Database, workspace.ID, time.Time{}, workspacestats.ActivityBumpReasonChatWorkspaceUpload)
+			workspacestats.ActivityBumpWorkspace(bumpCtx, api.Logger.Named("activity_bump"), api.Database, workspace.ID, time.Time{}, workspacestats.ActivityBumpReasonChatWorkspaceUpload, database.WorkspaceBuildDeadlineSource{Type: codersdk.WorkspaceBuildDeadlineSourceTypeChatWorkspaceUpload})
 		},
 	}
 	body.reportNow()
@@ -7976,7 +8095,7 @@ func createChatInputFromRequest(ctx context.Context, db database.Store, req code
 	}
 	// Chat creation has no chat ID yet, so workspace-file-reference
 	// parts are rejected (they require an existing chat's uploads).
-	content, pasteData, inputError := createChatInputFromParts(ctx, db, uuid.Nil, uuid.NullUUID{}, req.Content, "content")
+	content, pasteData, inputError := createChatInputFromParts(ctx, db, uuid.Nil, uuid.NullUUID{}, req.Content, "content", chatd.RejectUnavailableSkills)
 	if inputError != nil {
 		return nil, "", inputError
 	}
@@ -8002,6 +8121,7 @@ func createChatInputFromParts(
 	chatWorkspaceID uuid.NullUUID,
 	parts []codersdk.ChatInputPart,
 	fieldName string,
+	skillPolicy chatd.UnavailableSkillPolicy,
 ) ([]codersdk.ChatMessagePart, map[uuid.UUID][]byte, *codersdk.Response) {
 	if len(parts) == 0 {
 		return nil, nil, &codersdk.Response{
@@ -8154,9 +8274,11 @@ func createChatInputFromParts(
 			case codersdk.ChatSkillSourcePersonal, codersdk.ChatSkillSourceOrganization,
 				codersdk.ChatSkillSourceProject, codersdk.ChatSkillSourceWorkspace:
 			default:
-				return nil, nil, &codersdk.Response{
-					Message: "Invalid input part.",
-					Detail:  fmt.Sprintf("%s[%d].skill_source %q is not supported.", fieldName, i, part.SkillSource),
+				if skillPolicy != chatd.UnavailableSkillsAsText {
+					return nil, nil, &codersdk.Response{
+						Message: "Invalid input part.",
+						Detail:  fmt.Sprintf("%s[%d].skill_source %q is not supported.", fieldName, i, part.SkillSource),
+					}
 				}
 			}
 			if !codersdk.SkillNamePattern.MatchString(part.SkillName) || len(part.SkillName) > codersdk.MaxSkillNameBytes {
@@ -8806,6 +8928,7 @@ func (api *API) createChatModelConfig(rw http.ResponseWriter, r *http.Request) {
 		CompressionThreshold: compressionThreshold,
 		Options:              modelConfigRaw,
 		AIProviderID:         aiProviderID,
+		AIModelID:            uuid.NullUUID{}, // Set in the write transaction.
 		CreatedBy:            uuid.NullUUID{UUID: apiKey.UserID, Valid: apiKey.UserID != uuid.Nil},
 		UpdatedBy:            uuid.NullUUID{UUID: apiKey.UserID, Valid: apiKey.UserID != uuid.Nil},
 		OrganizationID:       organization.ID,
@@ -8818,6 +8941,12 @@ func (api *API) createChatModelConfig(rw http.ResponseWriter, r *http.Request) {
 		providerType     database.AIProviderType
 		auditTransitions []chatModelConfigAuditTransition
 	)
+	// The write ensures the configuration's AI Governance model with system
+	// privileges, so authorize the create before it.
+	if !api.Authorize(r, policy.ActionCreate, rbac.ResourceChatModelConfig.InOrg(organization.ID)) {
+		httpapi.Forbidden(rw)
+		return
+	}
 	err := api.inChatModelConfigWriteTx(ctx, insertParams.OrganizationID, func(tx database.Store) error {
 		currentDefault, err := tx.GetDefaultChatModelConfig(ctx, insertParams.OrganizationID)
 		defaultExists := err == nil
@@ -8838,6 +8967,11 @@ func (api *API) createChatModelConfig(rw http.ResponseWriter, r *http.Request) {
 			auditTransitions = append(auditTransitions, chatModelConfigAuditTransition{Old: currentDefault, New: demoted})
 		}
 		insertParams.IsDefault = insertAsDefault
+
+		insertParams.AIModelID, err = ensureChatModelConfigAIModel(ctx, tx, insertParams.OrganizationID, insertParams.AIProviderID.UUID, insertParams.Model)
+		if err != nil {
+			return err
+		}
 
 		config, err := tx.InsertChatModelConfig(ctx, insertParams)
 		if err != nil {
@@ -9033,8 +9167,20 @@ func (api *API) updateChatModelConfig(rw http.ResponseWriter, r *http.Request) {
 			CompressionThreshold: compressionThreshold,
 			Options:              modelConfigRaw,
 			AIProviderID:         aiProviderID,
+			AIModelID:            lockedExisting.AIModelID,
 			UpdatedBy:            uuid.NullUUID{UUID: apiKey.UserID, Valid: apiKey.UserID != uuid.Nil},
 			ID:                   lockedExisting.ID,
+		}
+
+		// A new provider or model needs its own AI Governance model, which
+		// chat_model_configs_ai_model_fkey enforces. An unchanged key keeps
+		// the model the configuration already serves.
+		keyChanged := updateParams.AIProviderID != lockedExisting.AIProviderID || updateParams.Model != lockedExisting.Model
+		if updateParams.AIProviderID.Valid && (keyChanged || !updateParams.AIModelID.Valid) {
+			updateParams.AIModelID, err = ensureChatModelConfigAIModel(ctx, tx, lockedExisting.OrganizationID, updateParams.AIProviderID.UUID, updateParams.Model)
+			if err != nil {
+				return err
+			}
 		}
 
 		// An update that touches neither the provider nor the model cannot
@@ -9280,9 +9426,32 @@ func chatModelConfigToUpdateParams(
 		CompressionThreshold: config.CompressionThreshold,
 		Options:              config.Options,
 		AIProviderID:         config.AIProviderID,
+		AIModelID:            config.AIModelID,
 		UpdatedBy:            uuid.NullUUID{},
 		ID:                   config.ID,
 	}
+}
+
+// ensureChatModelConfigAIModel returns the active AI Governance model for a
+// Coder Agents configuration's organization, provider and model, creating it
+// when there is none. Call it in the configuration's write transaction.
+func ensureChatModelConfigAIModel(ctx context.Context, tx database.Store, organizationID, providerID uuid.UUID, model string) (uuid.NullUUID, error) {
+	// The configuration write owns authorization. Its AI Governance model is
+	// a consequence of it, so members who may configure Coder Agents models do
+	// not also need to create AI Governance models.
+	//nolint:gocritic // Authorized by the configuration write, see above.
+	aiModel, err := tx.EnsureActiveAIModel(dbauthz.AsSystemRestricted(ctx), database.EnsureActiveAIModelParams{
+		OrganizationID: organizationID,
+		ProviderID:     providerID,
+		Model:          model,
+	})
+	if err != nil {
+		if database.IsForeignKeyViolation(err, database.ForeignKeyAIModelsProviderID) {
+			return uuid.NullUUID{}, errChatProviderMissing
+		}
+		return uuid.NullUUID{}, xerrors.Errorf("ensure AI model: %w", err)
+	}
+	return uuid.NullUUID{UUID: aiModel.ID, Valid: true}, nil
 }
 
 func parseChatModelConfigID(rw http.ResponseWriter, r *http.Request) (uuid.UUID, bool) {
@@ -9295,6 +9464,11 @@ func parseChatModelConfigID(rw http.ResponseWriter, r *http.Request) (uuid.UUID,
 		return uuid.Nil, false
 	}
 	return modelConfigID, true
+}
+
+// ChatModelConfigToSDK converts a chat model config to its API form.
+func ChatModelConfigToSDK(config database.ChatModelConfig, providerType database.AIProviderType) codersdk.ChatModel {
+	return convertChatModelConfig(config, providerType)
 }
 
 func convertChatModelConfig(config database.ChatModelConfig, providerType database.AIProviderType) codersdk.ChatModel {

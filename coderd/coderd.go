@@ -76,6 +76,7 @@ import (
 	"github.com/coder/coder/v2/coderd/httpmw/loggermw"
 	"github.com/coder/coder/v2/coderd/idpsync"
 	"github.com/coder/coder/v2/coderd/mcp"
+	"github.com/coder/coder/v2/coderd/mcp/producerevents"
 	"github.com/coder/coder/v2/coderd/metricscache"
 	"github.com/coder/coder/v2/coderd/notifications"
 	"github.com/coder/coder/v2/coderd/oauth2provider"
@@ -450,7 +451,7 @@ func New(options *Options) *API {
 	)
 
 	if options.IDPSync == nil {
-		options.IDPSync = idpsync.NewAGPLSync(options.Logger, options.RuntimeConfig, idpsync.FromDeploymentValues(options.DeploymentValues))
+		options.IDPSync = idpsync.NewAGPLSync(options.Authorizer, options.Logger, options.RuntimeConfig, idpsync.FromDeploymentValues(options.DeploymentValues))
 	}
 
 	if options.AppHostname != "" && options.AppHostnameRegex == nil || options.AppHostname == "" && options.AppHostnameRegex != nil {
@@ -972,9 +973,13 @@ func New(options *Options) *API {
 					options.PrometheusRegistry,
 				)
 			}
+			chatDB := options.Database
+			if api.Experiments.Enabled(codersdk.ExperimentMCPServerProducerEvents) {
+				chatDB = producerevents.RecordChatStatusChanges(chatDB)
+			}
 			api.chatDaemon, err = chatd.New(options.Pubsub, chatd.Config{
 				Logger:                         options.Logger.Named("chatd"),
-				Database:                       options.Database,
+				Database:                       chatDB,
 				ReplicaID:                      api.ID,
 				StreamPartsDialer:              options.ChatStreamPartsDialer,
 				MaxChatsPerAcquire:             int32(maxChatsPerAcquire), //nolint:gosec // maxChatsPerAcquire is clamped to int32 range above.
@@ -1103,6 +1108,15 @@ func New(options *Options) *API {
 		Help:      "Total chat workspace file uploads by HTTP response status.",
 	}, []string{"status"})
 	options.PrometheusRegistry.MustRegister(api.chatWorkspaceUploadsTotal)
+	if api.Experiments.Enabled(codersdk.ExperimentMCPServerProducerEvents) {
+		api.mcpEventMetrics = mcp.NewEventMetrics(options.PrometheusRegistry)
+		api.mcpEventStallMonitorDone = mcp.NewEventStallMonitor(
+			&mcpProducerEventSource{db: options.Database, now: dbtime.Now},
+			mcp.NewEventStallMetrics(options.PrometheusRegistry),
+			api.Logger.Named("mcp_producer_events"),
+			options.Clock,
+		).Run(api.ctx)
+	}
 	api.wsWatcher = httpapi.NewWSWatcher(options.Clock, wsMetrics.RecordProbe)
 
 	api.workspaceAppServer = workspaceapps.NewServer(workspaceapps.ServerOptions{
@@ -2312,6 +2326,13 @@ type API struct {
 	ctx    context.Context
 	cancel context.CancelFunc
 
+	// passcodeWG tracks one-time passcode work that runs after the request
+	// is answered (storing the passcode, auditing, and enqueuing the
+	// notification). Start it only while holding passcodeMu and after
+	// checking that ctx is not done, so Close cannot race Wait with Go.
+	passcodeMu sync.Mutex
+	passcodeWG sync.WaitGroup
+
 	// DeploymentID is loaded from the database on startup.
 	DeploymentID string
 
@@ -2422,6 +2443,12 @@ type API struct {
 	wsWatcher                *httpapi.WSWatcher
 
 	chatWorkspaceUploadsTotal *prometheus.CounterVec
+	// mcpEventMetrics measures MCP events/poll. It is nil when the
+	// mcp-server-producer-events experiment is off.
+	mcpEventMetrics *mcp.EventMetrics
+	// mcpEventStallMonitorDone closes when the MCP producer events stall
+	// monitor stops. It is nil when the experiment is off.
+	mcpEventStallMonitorDone <-chan struct{}
 
 	Acquirer *provisionerdserver.Acquirer
 	// dbRolluper rolls up template usage stats from raw agent and app
@@ -2476,7 +2503,8 @@ func (api *API) StopChatAcquisition() {
 	}
 }
 
-// Close waits for all WebSocket connections to drain before returning.
+// Close cancels background one-time passcode work and waits for it, then waits
+// for all WebSocket connections to drain before returning.
 func (api *API) Close() error {
 	select {
 	case <-api.ctx.Done():
@@ -2484,6 +2512,10 @@ func (api *API) Close() error {
 	default:
 		api.cancel()
 	}
+
+	api.passcodeMu.Lock()
+	api.passcodeWG.Wait()
+	api.passcodeMu.Unlock()
 
 	wsDone := make(chan struct{})
 	timer := time.NewTimer(10 * time.Second)
@@ -2504,6 +2536,9 @@ func (api *API) Close() error {
 	}
 	if api.dbRolluper != nil {
 		api.dbRolluper.Close()
+	}
+	if api.mcpEventStallMonitorDone != nil {
+		<-api.mcpEventStallMonitorDone
 	}
 	// chatDiffWorker is unconditionally initialized in New().
 	select {

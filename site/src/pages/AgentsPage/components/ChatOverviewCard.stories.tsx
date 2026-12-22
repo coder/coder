@@ -84,9 +84,9 @@ const meta: Meta<typeof ChatOverviewCard> = {
 	decorators: [
 		withAuthProvider,
 		withDashboardProvider,
-		// The card hangs below the top bar's bottom edge, at its right side.
+		// The positioned parent's height limits the card's.
 		(Story) => (
-			<div className="relative h-0 w-80">
+			<div className="relative h-screen w-80">
 				<Story />
 			</div>
 		),
@@ -129,7 +129,7 @@ type Story = StoryObj<typeof ChatOverviewCard>;
 
 export const Default: Story = {};
 
-/** The user's saved order puts Pull requests above Repositories. */
+/** The user's saved order puts Branches above Repositories. */
 export const SavedSectionOrder: Story = {
 	parameters: {
 		queries: [

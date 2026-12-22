@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"errors"
 	"io"
 	"os/exec"
@@ -8,6 +9,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"golang.org/x/xerrors"
 )
 
 // ghOutput runs a gh CLI command and returns trimmed stdout.
@@ -22,6 +25,18 @@ func ghOutput(args ...string) (string, error) {
 		return "", err
 	}
 	return strings.TrimSpace(string(out)), nil
+}
+
+// commandErrorDetail returns what a failed command wrote to stderr, or
+// the error text when it wrote nothing.
+func commandErrorDetail(err error) string {
+	var exitErr *exec.ExitError
+	if errors.As(err, &exitErr) {
+		if detail := strings.TrimSpace(string(exitErr.Stderr)); detail != "" {
+			return detail
+		}
+	}
+	return err.Error()
 }
 
 // checkGHAuth verifies that the gh CLI is installed and
@@ -72,6 +87,67 @@ func ghListOpenPRs(branch string) ([]ghPR, error) {
 		})
 	}
 	return prs, nil
+}
+
+// ghCheckRun is the state of one check run on a commit.
+type ghCheckRun struct {
+	Status     string
+	Conclusion string
+}
+
+// ghListCheckRuns returns the latest check runs on commit.
+func ghListCheckRuns(commit string) ([]ghCheckRun, error) {
+	out, err := ghOutput("api", "--paginate",
+		"repos/"+owner+"/"+repo+"/commits/"+commit+"/check-runs?per_page=100",
+		"--jq", `.check_runs[] | "\(.status)\t\(.conclusion // "")"`,
+	)
+	if err != nil {
+		return nil, err
+	}
+	if out == "" {
+		return nil, nil
+	}
+	var runs []ghCheckRun
+	for _, line := range strings.Split(out, "\n") {
+		status, conclusion, _ := strings.Cut(line, "\t")
+		runs = append(runs, ghCheckRun{Status: status, Conclusion: conclusion})
+	}
+	return runs, nil
+}
+
+// ghRelease is a GitHub release.
+type ghRelease struct {
+	Draft bool   `json:"isDraft"`
+	Body  string `json:"description"`
+}
+
+// releaseByTagQuery selects the release of a tag.
+const releaseByTagQuery = `query($owner: String!, $name: String!, $tag: String!) {
+  repository(owner: $owner, name: $name) {
+    release(tagName: $tag) { isDraft description }
+  }
+}`
+
+// ghReleaseByTag returns the release of tag. found is false when
+// there is none.
+func ghReleaseByTag(tag string) (release ghRelease, found bool, err error) {
+	out, err := ghOutput("api", "graphql",
+		"-f", "query="+releaseByTagQuery,
+		"-f", "owner="+owner,
+		"-f", "name="+repo,
+		"-f", "tag="+tag,
+		"--jq", ".data.repository.release // empty",
+	)
+	if err != nil {
+		return ghRelease{}, false, err
+	}
+	if out == "" {
+		return ghRelease{}, false, nil
+	}
+	if err := json.Unmarshal([]byte(out), &release); err != nil {
+		return ghRelease{}, false, xerrors.Errorf("parse release %s: %w", tag, err)
+	}
+	return release, true, nil
 }
 
 // prMetadata holds labels and author for a merged PR.

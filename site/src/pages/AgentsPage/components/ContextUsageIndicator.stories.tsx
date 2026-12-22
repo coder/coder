@@ -49,9 +49,19 @@ export const LowUsageTrigger: Story = {
 
 export const LowUsage: Story = {
 	...LowUsageTrigger,
+	args: { ...LowUsageTrigger.args, onCompact: fn() },
 	play: async ({ canvasElement }) => {
 		await userEvent.click(within(canvasElement).getByRole("button"));
 	},
+};
+
+export const ActiveTurn: Story = {
+	args: {
+		...CompactTrigger.args,
+		onCompact: fn(),
+		compactDisabledReason: "Wait until the chat is idle.",
+	},
+	play: LowUsage.play,
 };
 
 export const OrganizationCompactionPointUsesReportedLimit: Story = {
@@ -92,8 +102,9 @@ export const OrganizationCompactionPointBeyondReportedLimit: Story = {
 	},
 };
 
-export const ChatModelCompactionDisabled: Story = {
+export const ChatModelAutomaticCompactionDisabled: Story = {
 	args: {
+		onCompact: fn(),
 		usage: {
 			usedTokens: 64_000,
 			contextLimitTokens: 128_000,
@@ -112,25 +123,27 @@ export const ChatModelCompactionDisabled: Story = {
 	},
 };
 
-export const ChatModelCompactionDisabledOrganizationOverrideNotLoaded: Story = {
-	args: {
-		usage: {
-			usedTokens: 64_000,
-			contextLimitTokens: 128_000,
-			compactionThreshold: {
-				percent: 100,
-				source: "user",
-				organizationOverrideNotLoaded: true,
+export const ChatModelAutomaticCompactionDisabledOrganizationOverrideNotLoaded: Story =
+	{
+		args: {
+			onCompact: fn(),
+			usage: {
+				usedTokens: 64_000,
+				contextLimitTokens: 128_000,
+				compactionThreshold: {
+					percent: 100,
+					source: "user",
+					organizationOverrideNotLoaded: true,
+				},
 			},
 		},
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await userEvent.click(
-			canvas.getByRole("button", { name: /Context usage 50%/i }),
-		);
-	},
-};
+		play: async ({ canvasElement }) => {
+			const canvas = within(canvasElement);
+			await userEvent.click(
+				canvas.getByRole("button", { name: /Context usage 50%/i }),
+			);
+		},
+	};
 
 export const ChatModelCompactionBinding: Story = {
 	args: {
@@ -318,6 +331,7 @@ export const ACPHarnessesWithoutSourcePath: Story = {
 // A failed skill appears inside its section alongside available skills.
 export const ResourceIssue: Story = {
 	args: {
+		onCompact: fn(),
 		usage: {
 			usedTokens: 12_000,
 			contextLimitTokens: 200_000,

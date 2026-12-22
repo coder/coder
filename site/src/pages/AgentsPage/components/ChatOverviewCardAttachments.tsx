@@ -1,6 +1,7 @@
 import { cn } from "cn";
 import { ListFilterIcon } from "lucide-react";
 import { useRef, useState } from "react";
+import { Badge } from "#/components/Badge/Badge";
 import { Button } from "#/components/Button/Button";
 import {
 	DropdownMenu,
@@ -24,6 +25,10 @@ import {
 } from "../utils/overviewAttachments";
 import { ImageThumbnail } from "./AttachmentPreview";
 import { AttachmentsErrorAlert } from "./AttachmentsErrorAlert";
+import {
+	AttachmentGalleryProvider,
+	useAttachmentGalleryItems,
+} from "./attachmentGallery";
 import {
 	DownloadOverlay,
 	downloadRevealClassName,
@@ -148,6 +153,8 @@ export const ChatOverviewCardAttachments: React.FC<
 	const files = filter.attachments.filter(
 		(attachment) => !isGalleryImage(attachment),
 	);
+	const shownImages = capRows(images, OVERVIEW_MAX_THUMBNAILS, showAll);
+	const shownFiles = capRows(files, OVERVIEW_MAX_LIST_ROWS, showAll);
 	const hiddenCount =
 		Math.max(images.length - OVERVIEW_MAX_THUMBNAILS, 0) +
 		Math.max(files.length - OVERVIEW_MAX_LIST_ROWS, 0);
@@ -201,14 +208,17 @@ export const ChatOverviewCardAttachments: React.FC<
 				) : undefined
 			}
 		>
-			{images.length > 0 && (
-				<ul
-					aria-label="Images"
-					className="grid grid-cols-3 gap-1.5 px-1.5 py-1"
-				>
-					{capRows(images, OVERVIEW_MAX_THUMBNAILS, showAll).map(
-						(attachment) => (
+			<AttachmentGalleryProvider
+				order={[...shownImages, ...shownFiles].map(({ file }) => file)}
+			>
+				{images.length > 0 && (
+					<ul
+						aria-label="Images"
+						className="grid grid-cols-3 gap-1.5 px-1.5 py-1"
+					>
+						{shownImages.map((attachment) => (
 							<AttachmentThumbnail
+								showSource={filter.hasMixedSources}
 								key={attachment.key}
 								attachment={attachment}
 								onViewingChange={(open) =>
@@ -218,32 +228,34 @@ export const ChatOverviewCardAttachments: React.FC<
 									handleImageError(attachment.key, hadFocus)
 								}
 							/>
-						),
-					)}
-				</ul>
-			)}
-			{files.length > 0 && (
-				<ul aria-label="Files" className="flex flex-col">
-					{capRows(files, OVERVIEW_MAX_LIST_ROWS, showAll).map((attachment) => (
-						<ChatOverviewCardAttachmentRow
-							key={attachment.key}
-							attachment={attachment}
-							onViewingChange={(open) =>
-								handleViewingChange(attachment.key, open)
-							}
-							sourceLabel={
-								filter.hasMixedSources ? getSourceLabel(attachment) : undefined
-							}
-							downloadRef={(link) => {
-								if (link && focusPendingKey.current === attachment.key) {
-									focusPendingKey.current = null;
-									link.focus();
+						))}
+					</ul>
+				)}
+				{files.length > 0 && (
+					<ul aria-label="Files" className="flex flex-col">
+						{shownFiles.map((attachment) => (
+							<ChatOverviewCardAttachmentRow
+								key={attachment.key}
+								attachment={attachment}
+								onViewingChange={(open) =>
+									handleViewingChange(attachment.key, open)
 								}
-							}}
-						/>
-					))}
-				</ul>
-			)}
+								sourceLabel={
+									filter.hasMixedSources
+										? getSourceLabel(attachment)
+										: undefined
+								}
+								downloadRef={(link) => {
+									if (link && focusPendingKey.current === attachment.key) {
+										focusPendingKey.current = null;
+										link.focus();
+									}
+								}}
+							/>
+						))}
+					</ul>
+				)}
+			</AttachmentGalleryProvider>
 			{hiddenCount > 0 && (
 				<ChatOverviewCardRowsToggle
 					section={sectionProps.section}
@@ -342,6 +354,7 @@ const SourceFilterMenu: React.FC<SourceFilterMenuProps> = ({
 );
 
 type AttachmentThumbnailProps = {
+	showSource: boolean;
 	attachment: OverviewAttachment;
 	onViewingChange: (open: boolean) => void;
 	/**
@@ -357,20 +370,31 @@ type AttachmentThumbnailProps = {
  * always gives it.
  */
 const AttachmentThumbnail: React.FC<AttachmentThumbnailProps> = ({
-	attachment: { file, href },
+	attachment,
+	showSource,
 	onViewingChange,
 	onError,
 }) => {
 	const viewer = useAttachmentViewer(onViewingChange);
+	const itemRef = useRef<HTMLLIElement>(null);
+	const { previewButtonProps } = useAttachmentGalleryItems();
+	const { file, href, source } = attachment;
 	const name = getAttachmentDisplayName(file);
 	return (
-		<li className={cn("relative aspect-square", downloadRevealClassName)}>
+		<li
+			ref={itemRef}
+			className={cn("relative aspect-square", downloadRevealClassName)}
+		>
 			<Tooltip>
 				<TooltipTrigger asChild>
 					<button
 						type="button"
-						aria-label={`View ${name}`}
-						onClick={viewer.open}
+						aria-label={
+							showSource
+								? `View ${name}, ${sourceFilterLabels[source]}`
+								: `View ${name}`
+						}
+						{...previewButtonProps(file, viewer.open)}
 						className={cn(
 							"block size-full cursor-pointer overflow-hidden rounded-md border border-border-secondary bg-surface-secondary",
 							"hover:border-border focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-content-link",
@@ -381,27 +405,33 @@ const AttachmentThumbnail: React.FC<AttachmentThumbnailProps> = ({
 							alt=""
 							loading="lazy"
 							className="size-full rounded-none border-0"
-							onError={(event) =>
+							onError={() =>
 								onError(
 									viewer.isViewing ||
-										event.currentTarget
-											.closest("li")
-											?.contains(document.activeElement) === true,
+										itemRef.current?.contains(document.activeElement) === true,
 								)
 							}
 						/>
+						{showSource && (
+							<Badge size="sm" asChild className="absolute bottom-1 left-1">
+								<span>{sourceFilterLabels[source]}</span>
+							</Badge>
+						)}
 					</button>
 				</TooltipTrigger>
 				{/* Below, so it does not cover the heading above the first row. */}
 				<TooltipContent side="bottom" className="max-w-xs break-words">
 					{name}
+					{showSource && <div>{getSourceLabel(attachment)}</div>}
 				</TooltipContent>
 			</Tooltip>
 			<DownloadOverlay
 				{...getAttachmentDownload(file, href)}
 				className="top-auto bottom-1"
 			/>
-			{viewer.isViewing && <ImageLightbox src={href} {...viewer.dialogProps} />}
+			{viewer.dialogProps && (
+				<ImageLightbox src={href} {...viewer.dialogProps} />
+			)}
 		</li>
 	);
 };

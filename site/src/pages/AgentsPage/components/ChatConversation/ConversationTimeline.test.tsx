@@ -1,3 +1,4 @@
+import { composeStories } from "@storybook/react-vite";
 import {
 	act,
 	fireEvent,
@@ -10,10 +11,15 @@ import userEvent, { type UserEvent } from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { useLayoutEffect } from "react";
 import { QueryClientProvider } from "react-query";
+import { MemoryRouter } from "react-router";
 import { defaultUrlTransform } from "streamdown";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { preferenceSettingsKey } from "#/api/queries/users";
-import type { ChatMessage, ChatMessagePart } from "#/api/typesGenerated";
+import type {
+	ChatFilePart,
+	ChatMessage,
+	ChatMessagePart,
+} from "#/api/typesGenerated";
 import {
 	MockChatAttachment,
 	MockChatFileMetadata,
@@ -37,6 +43,7 @@ import {
 import { server } from "#/testHelpers/server";
 import { MessageScroller } from "#/vendor/message-scroller";
 import { ConversationTimeline } from "./ConversationTimeline";
+import * as stories from "./ConversationTimeline.stories";
 import {
 	getPendingToolCallIDs,
 	parseMessagesWithMergedTools,
@@ -46,7 +53,7 @@ import {
 	buildLiveStatus,
 	buildStreamRenderState,
 	MockClearedAttachmentMessages,
-	MockCollapsedStepsPreferences,
+	MockCollapsedShellPreferences,
 	MockLongTurnPageLoads,
 	MockMixedAttachmentMessages,
 	MockTextBeforeSecondStepMessage,
@@ -54,6 +61,7 @@ import {
 	MockWorkingMessages,
 	pinFixtureClock,
 	workingFixtureTime,
+	workingStepMessages,
 } from "./storyFixtures";
 import { createEmptyStreamState } from "./streamState";
 
@@ -84,7 +92,7 @@ function renderTimeline(
 	});
 	queryClient.setQueryData(
 		preferenceSettingsKey,
-		MockCollapsedStepsPreferences,
+		MockCollapsedShellPreferences,
 	);
 
 	const renderStage = ({
@@ -93,36 +101,38 @@ function renderTimeline(
 		...props
 	}: TimelineStage) => (
 		<QueryClientProvider client={queryClient}>
-			<MessageScroller.Provider autoScroll defaultScrollPosition="end">
-				<MessageScroller.Root>
-					<MessageScroller.Viewport>
-						<MessageScroller.Content>
-							<ConversationTimeline
-								organizationId="organization-id"
-								urlTransform={defaultUrlTransform}
-								mcpServers={[]}
-								streamTools={[]}
-								liveStatus={buildLiveStatus()}
-								subagentStatusOverrides={new Map()}
-								subagentTitles={new Map()}
-								subagentVariants={new Map()}
-								parsedMessages={parseMessagesWithMergedTools(messages, {
-									pendingToolCallIDs,
-								})}
-								chatStatus={null}
-								hasMoreMessages={false}
-								isChatCompleted
-								showDesktopPreviews={false}
-								hasActiveStream={false}
-								isAwaitingFirstStreamChunk={false}
-								onSendAskUserQuestionResponse={vi.fn()}
-								{...props}
-							/>
-							{afterTimeline?.()}
-						</MessageScroller.Content>
-					</MessageScroller.Viewport>
-				</MessageScroller.Root>
-			</MessageScroller.Provider>
+			<MemoryRouter>
+				<MessageScroller.Provider autoScroll defaultScrollPosition="end">
+					<MessageScroller.Root>
+						<MessageScroller.Viewport>
+							<MessageScroller.Content>
+								<ConversationTimeline
+									organizationId="organization-id"
+									urlTransform={defaultUrlTransform}
+									mcpServers={[]}
+									streamTools={[]}
+									liveStatus={buildLiveStatus()}
+									subagentStatusOverrides={new Map()}
+									subagentTitles={new Map()}
+									subagentVariants={new Map()}
+									parsedMessages={parseMessagesWithMergedTools(messages, {
+										pendingToolCallIDs,
+									})}
+									chatStatus={null}
+									hasMoreMessages={false}
+									isChatCompleted
+									showDesktopPreviews={false}
+									hasActiveStream={false}
+									isAwaitingFirstStreamChunk={false}
+									onSendAskUserQuestionResponse={vi.fn()}
+									{...props}
+								/>
+								{afterTimeline?.()}
+							</MessageScroller.Content>
+						</MessageScroller.Viewport>
+					</MessageScroller.Root>
+				</MessageScroller.Provider>
+			</MemoryRouter>
 		</QueryClientProvider>
 	);
 
@@ -392,35 +402,57 @@ describe("ConversationTimeline working blocks", () => {
 
 	it("keeps an image the reader opened in a block open as its turn folds", async () => {
 		const user = userEvent.setup();
+		const mockChart: ChatFilePart = {
+			type: "file",
+			media_type: "image/png",
+			name: "chart.png",
+			file_id: "chart-file",
+		};
+		const [mockCall, mockAttached, mockResult] = attachmentStepMessages({
+			id: 2,
+			toolCallId: "attach",
+			callAt: 1,
+			toolName: "attach_file",
+			args: { path: "/home/coder/chart.png" },
+			file: mockChart,
+			result: { name: "chart.png" },
+		});
 		const messages = [
 			MockWorkingMessages[0],
-			...attachmentStepMessages({
-				id: 2,
-				toolCallId: "attach",
-				callAt: 1,
-				toolName: "attach_file",
-				args: { path: "/home/coder/chart.png" },
-				file: {
-					type: "file",
-					media_type: "image/png",
-					name: "chart.png",
-					file_id: "chart-file",
-				},
-				result: { name: "chart.png" },
-			}),
+			mockCall,
+			// A second image gives the arrow keys a preview to move to.
+			{
+				...mockAttached,
+				content: [
+					mockChart,
+					{ ...mockChart, name: "trend.png", file_id: "trend-file" },
+				],
+			},
+			mockResult,
 		];
 		const mockAnswer: ChatMessage = { ...MockWorkingMessages[5], id: 5 };
 		const { rerenderStage } = renderTimeline(runningStage(messages));
 
 		await user.click(screen.getByRole("button", { name: /^Working for/ }));
 		await user.click(screen.getByRole("button", { name: "View chart.png" }));
+		await user.keyboard("{ArrowRight}");
 		const lightbox = screen.getByRole("dialog", { name: "Image preview" });
+		expect(within(lightbox).getByRole("img")).toHaveAttribute(
+			"src",
+			expect.stringContaining("trend-file"),
+		);
 
 		rerenderStage({
 			messages: [...messages, mockAnswer],
 			chatStatus: "waiting",
 			liveStatus: idleLive,
 		});
+		expect(screen.getByRole("dialog", { name: "Image preview" })).toBe(
+			lightbox,
+		);
+
+		// The folded step's other image is unmounted and cannot open.
+		await user.keyboard("{ArrowRight}");
 		expect(screen.getByRole("dialog", { name: "Image preview" })).toBe(
 			lightbox,
 		);
@@ -439,7 +471,9 @@ describe("ConversationTimeline working blocks", () => {
 		});
 
 		await user.click(
-			screen.getByRole("button", { name: "Working for at least 12s" }),
+			screen.getByRole("button", {
+				name: "Working for at least 12s (2 steps or more)",
+			}),
 		);
 		const copyCommand = focusCopyCommand(2);
 
@@ -542,7 +576,9 @@ describe("ConversationTimeline working blocks", () => {
 		const { rerenderStage } = renderTimeline(stage([mockLiveStep]));
 
 		await user.click(
-			screen.getByRole("button", { name: "Working for at least 8s" }),
+			screen.getByRole("button", {
+				name: "Working for at least 8s (1 step or more)",
+			}),
 		);
 		const copyCommand = focusCopyCommand(5);
 
@@ -572,6 +608,23 @@ const streamingStage = (
 	]),
 });
 
+const mockRecordedWaitMessages: ChatMessage[] = [
+	MockWorkingMessages[0],
+	...workingStepMessages({
+		id: 2,
+		toolCallId: "wait",
+		callAt: 1,
+		resultAt: 4,
+		toolName: "wait_agent",
+		args: { chat_id: "computer-use-chat" },
+		result: {
+			type: "computer_use",
+			status: "completed",
+			recording_file_id: "recording",
+		},
+	}),
+];
+
 describe("ConversationTimeline live working blocks", () => {
 	it("keeps streamed text mounted between the block it closes and the next step's block", () => {
 		const messages = MockWorkingMessages.slice(0, 3);
@@ -582,7 +635,9 @@ describe("ConversationTimeline live working blocks", () => {
 			...buildStreamRenderState([note]),
 		});
 
-		const summary = screen.getByRole("button", { name: "Working for 12s" });
+		const summary = screen.getByRole("button", {
+			name: "Working for 12s (1 step)",
+		});
 		summary.focus();
 		const liveAssistant = screen.getByTestId("chat-message-live-assistant");
 
@@ -607,7 +662,9 @@ describe("ConversationTimeline live working blocks", () => {
 			streamingStage(MockWorkingMessages.slice(0, 1), "first", 1),
 		);
 
-		const summary = screen.getByRole("button", { name: "Working for 12s" });
+		const summary = screen.getByRole("button", {
+			name: "Working for 12s (1 step)",
+		});
 		await user.click(summary);
 
 		rerenderStage(streamingStage(MockWorkingMessages.slice(0, 3), "second", 5));
@@ -639,7 +696,7 @@ describe("ConversationTimeline live working blocks", () => {
 			...buildStreamRenderState([reasoning]),
 		});
 
-		await user.click(screen.getByRole("button", { name: "Working for 12s" }));
+		await user.click(screen.getByRole("button", { name: /^Working for 12s/ }));
 		const thinking = await screen.findByRole("button", {
 			name: /Summarizing/,
 		});
@@ -654,6 +711,28 @@ describe("ConversationTimeline live working blocks", () => {
 			]),
 		});
 		expect(thinking).toHaveFocus();
+	});
+
+	it("leaves a collapsed block's peek out of the tab order", async () => {
+		const user = userEvent.setup();
+		renderTimeline({
+			messages: mockRecordedWaitMessages,
+			chatStatus: "running",
+			...buildStreamRenderState([
+				{
+					type: "tool-call",
+					tool_call_id: "next",
+					tool_name: "execute",
+					args: { command: "echo next" },
+					created_at: workingFixtureTime(5),
+				},
+			]),
+		});
+
+		screen.getByRole("button", { name: /^Working for/ }).focus();
+		await user.tab();
+
+		expect(document.body).toHaveFocus();
 	});
 
 	it.each([
@@ -701,7 +780,9 @@ describe("ConversationTimeline live working blocks", () => {
 			liveStatus: { phase: "starting", hasAccumulatedOutput: false },
 		});
 
-		const summary = screen.getByRole("button", { name: "Working for 12s" });
+		const summary = screen.getByRole("button", {
+			name: "Working for 12s (2 steps)",
+		});
 		summary.focus();
 
 		rerenderStage({
@@ -738,7 +819,7 @@ describe("ConversationTimeline live working blocks", () => {
 		});
 
 		const summary = screen.getByRole("button", {
-			name: "Working for at least 12s",
+			name: "Working for at least 12s (2 steps or more)",
 		});
 		await user.click(summary);
 
@@ -1362,7 +1443,142 @@ describe("ConversationTimeline in a MessageScroller", () => {
 	});
 });
 
+describe("ConversationTimeline working block peek in a MessageScroller", () => {
+	// The block's summary row, plus its peek's two rows while it shows.
+	let blockHeight = 102;
+	setupMessageScrollerLayout({
+		rowHeight: (messageId) =>
+			messageId.startsWith("working:")
+				? blockHeight
+				: scrollRowHeight(messageId),
+	});
+
+	const renderPeekingTurn = async () => {
+		const committedScrollTops: number[] = [];
+		const { rerenderStage } = renderTimeline(
+			{ messages: mockScrollHistory },
+			() => (
+				<>
+					<CommitScrollTop onCommit={(top) => committedScrollTops.push(top)} />
+					<VisibleRows />
+				</>
+			),
+		);
+		await flushLayout();
+		rerenderStage(startingStage([...mockScrollHistory, mockSplitTurn[0]]));
+		await flushLayout();
+		const messages = [...mockScrollHistory, ...mockSplitTurn.slice(0, 3)];
+		blockHeight = 102;
+		rerenderStage(streamingStage(messages, "next", 5));
+		await flushLayout();
+		return { rerenderStage, messages, committedScrollTops };
+	};
+
+	it("keeps the anchored prompt in place in the commit where its block's peek ends", async () => {
+		const { rerenderStage, messages, committedScrollTops } =
+			await renderPeekingTurn();
+		const anchoredScrollTop = viewport().scrollTop;
+		committedScrollTops.length = 0;
+
+		blockHeight = 40;
+		rerenderStage({
+			messages,
+			chatStatus: "running",
+			...buildStreamRenderState([
+				{ type: "text", text: "The workspace looks healthy." },
+			]),
+		});
+
+		expect(committedScrollTops).toEqual([anchoredScrollTop]);
+	});
+
+	it("keeps the anchored prompt in place in the commit where its block's peek loses a row", async () => {
+		const { rerenderStage, messages, committedScrollTops } =
+			await renderPeekingTurn();
+		const read = (toolCallId: string, id: number) =>
+			workingStepMessages({
+				id,
+				toolCallId,
+				callAt: 6,
+				resultAt: 6,
+				toolName: "read_file",
+				args: { path: `/home/coder/${toolCallId}.ts` },
+				result: { content: toolCallId },
+			});
+		const first = read("one", 30);
+		const second = read("two", 32);
+		blockHeight = 134;
+		rerenderStage({
+			messages: [...messages, ...first],
+			chatStatus: "running",
+			...buildStreamRenderState(second[0].content),
+		});
+		await flushLayout();
+		const anchoredScrollTop = viewport().scrollTop;
+		committedScrollTops.length = 0;
+
+		// The persisted read joins the one before it in a group.
+		blockHeight = 102;
+		rerenderStage({
+			messages: [...messages, ...first, ...second],
+			chatStatus: "running",
+		});
+
+		expect(committedScrollTops).toEqual([anchoredScrollTop]);
+	});
+
+	it("reveals the expanded block when the reader toggles its summary", async () => {
+		const user = userEvent.setup();
+		await renderPeekingTurn();
+
+		blockHeight = 300;
+		await user.click(screen.getByRole("button", { name: /^Working for/ }));
+
+		expect(await visibleRowsAfterLayout()).toEqual([
+			`message:${mockSplitTurn[0].id}`,
+			`working:live:message:${mockSplitTurn[0].id}:0`,
+		]);
+	});
+});
+
 describe("ConversationTimeline lightboxes", () => {
+	it("keeps the image open while navigating to remote text and lets Escape cancel navigation", async () => {
+		const user = userEvent.setup();
+		const response = createDeferred<undefined>();
+		server.use(
+			http.get("/api/v2/chats/files/notes", async () => {
+				await response.promise;
+				return HttpResponse.text("Release notes");
+			}),
+		);
+		renderTimeline({
+			messages: [
+				{
+					...MockWorkingMessages[0],
+					content: [
+						{ type: "file", media_type: "image/png", file_id: "photo" },
+						{
+							type: "file",
+							media_type: "text/plain",
+							file_id: "notes",
+							name: "notes.txt",
+						},
+					],
+				},
+			],
+		});
+		const image = screen.getByRole("button", { name: "View Attached image" });
+		await user.click(image);
+		await user.keyboard("{ArrowRight}");
+		const loading = await screen.findByText("Loading attachment preview…");
+		expect(screen.getByRole("dialog", { name: "Image preview" })).toHaveFocus();
+		await user.keyboard("{Escape}");
+		await waitFor(() => expect(loading).not.toBeInTheDocument());
+		response.resolve(undefined);
+		await waitFor(() => expect(image).toHaveFocus());
+		expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+	});
+
 	it("keeps the open lightbox and its focus return when a text attachment preview loads after it opened", async () => {
 		const user = userEvent.setup();
 		const notesResponse = createDeferred<undefined>();
@@ -1439,6 +1655,24 @@ const mockInlineTextMessage: ChatMessage = {
 	content: [{ type: "file", media_type: "text/plain", data: btoa("hello") }],
 };
 
+const mockTextFilesMessage: ChatMessage = {
+	...MockChatMessage,
+	content: [
+		{
+			type: "file",
+			media_type: "text/plain",
+			name: "first.txt",
+			data: btoa("first"),
+		},
+		{
+			type: "file",
+			media_type: "text/plain",
+			name: "second.txt",
+			data: btoa("second"),
+		},
+	],
+};
+
 const mockStoredTextMessage: ChatMessage = {
 	...MockChatMessage,
 	content: [MockChatAttachment.file],
@@ -1458,7 +1692,71 @@ const mockLinkedSpecAndNewerFiles = ["spec-file", "newer-file"].map((id) => ({
 	id,
 }));
 
+const mockLiveReportFile: ChatFilePart = {
+	...MockChatAttachment.file,
+	name: "report.txt",
+	file_id: "report",
+};
+const mockAttachReportCall: ChatMessagePart = {
+	type: "tool-call",
+	tool_call_id: "attach-report",
+	tool_name: "attach_file",
+	args: { path: "/home/coder/report.txt" },
+	created_at: workingFixtureTime(1),
+};
+const mockAttachNotesCall: ChatMessagePart = {
+	...mockAttachReportCall,
+	tool_call_id: "attach-notes",
+	args: { path: "/home/coder/notes.txt" },
+	created_at: workingFixtureTime(3),
+};
+
 describe("ConversationTimeline attachment previews", () => {
+	it("fetches a live file attached where an earlier one just persisted", async () => {
+		const user = userEvent.setup();
+		const requestedFileIds: string[] = [];
+		server.use(
+			http.get("/api/v2/chats/files/:fileId", ({ params }) => {
+				requestedFileIds.push(String(params.fileId));
+				return HttpResponse.text(`${params.fileId} contents`);
+			}),
+		);
+		const prompt = MockWorkingMessages.slice(0, 1);
+		const { rerenderStage } = renderTimeline({
+			messages: prompt,
+			chatStatus: "running",
+			...buildStreamRenderState([mockAttachReportCall, mockLiveReportFile]),
+		});
+		await user.click(screen.getByRole("button", { name: /^Working for/ }));
+		await user.click(screen.getByRole("button", { name: "View report.txt" }));
+		await screen.findByRole("dialog");
+		await user.keyboard("{Escape}");
+
+		rerenderStage({
+			messages: [
+				...prompt,
+				...attachmentStepMessages({
+					id: 2,
+					toolCallId: "attach-report",
+					callAt: 1,
+					toolName: "attach_file",
+					args: { path: "/home/coder/report.txt" },
+					file: mockLiveReportFile,
+					result: { name: "report.txt" },
+				}),
+			],
+			chatStatus: "running",
+			...buildStreamRenderState([mockAttachNotesCall, MockChatAttachment.file]),
+		});
+		await user.click(screen.getByRole("button", { name: "View notes.txt" }));
+		await screen.findByRole("dialog");
+
+		expect(requestedFileIds).toEqual([
+			"report",
+			MockChatAttachment.file.file_id,
+		]);
+	});
+
 	it.each([
 		["an image", mockImageMessage, "View Attached image"],
 		["a text file", mockInlineTextMessage, "View text attachment"],
@@ -1477,6 +1775,18 @@ describe("ConversationTimeline attachment previews", () => {
 			await waitFor(() => expect(attachment).toHaveFocus());
 		},
 	);
+
+	it("opens the next text file in a new preview", async () => {
+		const user = userEvent.setup();
+		renderTimeline({ messages: [mockTextFilesMessage] });
+		await user.click(screen.getByRole("button", { name: "View first.txt" }));
+		const first = screen.getByRole("dialog", { name: "first.txt" });
+
+		await user.keyboard("{ArrowRight}");
+
+		// A reused dialog would keep the first file's scroll position.
+		expect(screen.getByRole("dialog", { name: "second.txt" })).not.toBe(first);
+	});
 
 	it("marks a text file expired for the timeline once the turn pill's view finds it deleted", async () => {
 		const user = userEvent.setup();
@@ -1555,6 +1865,107 @@ describe("ConversationTimeline attachment previews", () => {
 
 		await waitFor(() => expect(attachment).toHaveFocus());
 	});
+
+	it("probes each failed image file ID once across repeated messages", async () => {
+		const requestedFileIds: string[] = [];
+		server.use(
+			http.get("/api/v2/chats/files/:fileId", ({ params }) => {
+				requestedFileIds.push(String(params.fileId));
+				return new HttpResponse(null, {
+					status: params.fileId === "expired" ? 404 : 500,
+				});
+			}),
+		);
+		renderTimeline({
+			messages: [1, 2].map(
+				(id): ChatMessage => ({
+					...MockChatMessage,
+					id,
+					content: [
+						{
+							type: "file",
+							media_type: "image/png",
+							file_id: "expired",
+							name: `expired-${id}.png`,
+						},
+						{
+							type: "file",
+							media_type: "image/png",
+							file_id: "failed",
+							name: `failed-${id}.png`,
+						},
+					],
+				}),
+			),
+		});
+
+		for (const name of [
+			"expired-1.png",
+			"failed-1.png",
+			"expired-2.png",
+			"failed-2.png",
+		]) {
+			fireEvent.error(screen.getByRole("img", { name }));
+		}
+		await waitFor(() =>
+			expect(requestedFileIds.toSorted()).toEqual(["expired", "failed"]),
+		);
+	});
+});
+
+describe("ConversationTimeline attachment targets", () => {
+	const {
+		AssistantMessageWithImage,
+		AssistantMessageWithMismatchedExtensionFile,
+		AssistantMessageWithUnnamedDownloadableFile,
+		UserMessageWithDownloadableFile,
+	} = composeStories(stories);
+
+	it.each([
+		{
+			contract: "downloads the user attachment from its file endpoint",
+			Story: UserMessageWithDownloadableFile,
+			name: "Download deployment-report.pdf",
+			attribute: "href",
+			value: "/api/v2/chats/files/storybook-user-deployment-report",
+		},
+		{
+			contract: "downloads the assistant image from its inline data",
+			Story: AssistantMessageWithImage,
+			name: "Download generated-image.png",
+			attribute: "href",
+			value: `data:image/png;base64,${MockPngBase64}`,
+		},
+		{
+			contract: "downloads an unnamed assistant PDF as attachment.pdf",
+			Story: AssistantMessageWithUnnamedDownloadableFile,
+			name: "Download Attached file",
+			attribute: "download",
+			value: "attachment.pdf",
+		},
+		{
+			contract:
+				"keeps the supplied filename when its extension differs from the media type",
+			Story: AssistantMessageWithMismatchedExtensionFile,
+			name: "Download release-notes.txt",
+			attribute: "download",
+			value: "release-notes.txt",
+		},
+	])("$contract", async ({ Story, name, attribute, value }) => {
+		const user = userEvent.setup();
+		renderComponent(
+			<QueryClientProvider client={createTestQueryClient()}>
+				<Story />
+			</QueryClientProvider>,
+		);
+		if (Story !== UserMessageWithDownloadableFile) {
+			await user.click(screen.getByRole("button", { name: "Attachments (1)" }));
+		}
+		expect(screen.getByRole("link", { name })).toHaveAttribute(
+			attribute,
+			value,
+		);
+	});
 });
 
 describe("ConversationTimeline user message actions", () => {
@@ -1581,5 +1992,22 @@ describe("ConversationTimeline user message actions", () => {
 			await user.click(edit);
 		}
 		expect(onEditUserMessage.mock.calls.map(([id]) => id)).toEqual([1]);
+	});
+
+	it("copies a user message's raw text to the clipboard", async () => {
+		const user = userEvent.setup();
+		const writeText = vi
+			.spyOn(navigator.clipboard, "writeText")
+			.mockResolvedValue();
+		const { UserMessageCopyButton } = composeStories(stories);
+		renderComponent(
+			<QueryClientProvider client={createTestQueryClient()}>
+				<UserMessageCopyButton />
+			</QueryClientProvider>,
+		);
+
+		await user.click(screen.getByRole("button", { name: "Copy message" }));
+
+		expect(writeText).toHaveBeenCalledWith("Can you fix this bug?");
 	});
 });

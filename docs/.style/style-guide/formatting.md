@@ -245,6 +245,47 @@ The second labels a bare command `console` but shows no output, so `sh` is corre
 
 *Enforced by `markdownlint` rule `MD040` for the missing-language case.*
 
+### Copy-pasteable code samples
+
+A reader copies a code sample and runs it.
+Every sample runs as written once the reader replaces the placeholders that the page names.
+
+- Put a command the reader runs in an `sh` block, and its output in a separate `txt` block, so the copied text holds only the command.
+- On an API endpoint page, give a near-complete snippet: the method, the full path, the authentication header, and a request body that the endpoint accepts.
+- In a configuration edit, show only the keys the reader changes, with the parent keys that place them.
+- Write a value that depends on the reader's deployment, such as the access URL, as a clear placeholder, for example `https://coder.example.com`.
+  Only docs shown inside the Coder product may fill in values from the reader's own deployment, and those docs don't exist yet.
+
+**Do**:
+
+````md
+```sh
+curl https://coder.example.com/api/v2/users/me \
+  -H "Coder-Session-Token: $CODER_SESSION_TOKEN"
+```
+
+```yaml
+coder:
+  env:
+    - name: CODER_TELEMETRY_ENABLE
+      value: "false"
+```
+````
+
+**Don't**:
+
+````md
+```sh
+curl /users/me
+```
+````
+
+The **Don't** example leaves out the host, the `/api/v2` prefix, and the authentication header, so the copied command fails.
+A configuration edit that pastes the whole Helm values file has the same problem in reverse: the reader can't tell which key changed.
+
+*Documentation-only.
+No Vale rule.*
+
 ### Commands that pipe a download into a shell
 
 When a command downloads a script and pipes it into a shell, pass curl `-fsSL`.
@@ -262,6 +303,37 @@ curl -fsSL https://coder.com/install.sh | sh
 ```sh
 curl -L https://coder.com/install.sh | sh
 ```
+
+*Documentation-only.
+No Vale rule.*
+
+### Input and output side by side
+
+When a page explains how an input produces an output, show both, one after the other: the input first, then the output it produces.
+The reader can compare their own result with the page, the way the Jsonnet and Sass documentation pair each example with its result.
+
+**Do**:
+
+````md
+```sh
+coder list --output json | jq -r '.[].name'
+```
+
+```txt
+dev
+docs-preview
+```
+````
+
+**Don't**:
+
+````md
+```sh
+coder list --output json | jq -r '.[].name'
+```
+
+This prints the name of each workspace.
+````
 
 *Documentation-only.
 No Vale rule.*

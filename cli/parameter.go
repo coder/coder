@@ -1,11 +1,14 @@
 package cli
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 
+	"github.com/google/uuid"
 	"golang.org/x/xerrors"
 	"gopkg.in/yaml.v3"
 
@@ -25,6 +28,52 @@ type workspaceParameterFlags struct {
 
 	promptRichParameters bool
 	useParameterDefaults bool
+}
+
+// changedParameterValues returns the sorted names of parameters whose explicit
+// value differs from the given build. Ephemeral values always count as changed
+// because they do not carry over between builds.
+func (wpf *workspaceParameterFlags) changedParameterValues(ctx context.Context, client *codersdk.Client, buildID uuid.UUID) ([]string, error) {
+	if len(wpf.richParameters) == 0 && wpf.richParameterFile == "" && len(wpf.ephemeralParameters) == 0 {
+		return nil, nil
+	}
+
+	explicit := map[string]string{}
+	if wpf.richParameterFile != "" {
+		var err error
+		explicit, err = parseParameterMapFile(wpf.richParameterFile)
+		if err != nil {
+			return nil, xerrors.Errorf("can't parse parameter map file: %w", err)
+		}
+	}
+	richParameters, err := asWorkspaceBuildParameters(wpf.richParameters)
+	if err != nil {
+		return nil, xerrors.Errorf("unable to parse rich parameters: %w", err)
+	}
+	for _, p := range richParameters {
+		explicit[p.Name] = p.Value // --parameter takes precedence over the file
+	}
+	ephemeralParameters, err := asWorkspaceBuildParameters(wpf.ephemeralParameters)
+	if err != nil {
+		return nil, xerrors.Errorf("unable to parse ephemeral parameters: %w", err)
+	}
+
+	buildParameters, err := client.WorkspaceBuildParameters(ctx, buildID)
+	if err != nil {
+		return nil, xerrors.Errorf("get build parameters: %w", err)
+	}
+
+	var changed []string
+	for name, value := range explicit {
+		if current := findWorkspaceBuildParameter(name, buildParameters); current == nil || current.Value != value {
+			changed = append(changed, name)
+		}
+	}
+	for _, p := range ephemeralParameters {
+		changed = append(changed, p.Name)
+	}
+	slices.Sort(changed)
+	return slices.Compact(changed), nil
 }
 
 func (wpf *workspaceParameterFlags) allOptions() []serpent.Option {

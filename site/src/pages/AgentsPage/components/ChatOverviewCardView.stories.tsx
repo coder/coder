@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { fn, screen, spyOn, userEvent, within } from "storybook/test";
 import { API } from "#/api/api";
-import type { ChatStatus } from "#/api/typesGenerated";
+import type { ChatDiffStatus, ChatStatus } from "#/api/typesGenerated";
 import { MockChatDiffStatus } from "#/testHelpers/chatEntities";
 import { mockApiError, mockAxiosError } from "#/testHelpers/entities";
 import type {
@@ -79,16 +79,12 @@ const mockChatOverview: ChatOverview = {
 	isSubagent: false,
 	workspace: mockOverviewWorkspace,
 	repos: [mockRepo("coder", "ci/queue-only-jobs", 82, 33)],
-	pullRequests: [
+	branches: [
 		{
-			number: "4821",
-			status: {
-				...MockChatDiffStatus,
-				pull_request_title: "ci: queue only the jobs a change needs",
-				additions: 120,
-				deletions: 41,
-			},
-			isSelectable: true,
+			...MockChatDiffStatus,
+			pull_request_title: "ci: queue only the jobs a change needs",
+			additions: 168,
+			deletions: 42,
 		},
 	],
 	subagents: [
@@ -109,7 +105,7 @@ const mockEmptyChatOverview: ChatOverview = {
 	isSubagent: false,
 	workspace: undefined,
 	repos: [],
-	pullRequests: [],
+	branches: [],
 	subagents: [],
 	attachments: [],
 	hasEvictedAttachments: false,
@@ -150,6 +146,191 @@ export default meta;
 type Story = StoryObj<typeof ChatOverviewCardView>;
 
 export const Full: Story = {};
+
+export const PullRequestMenu: Story = {
+	play: async ({ canvasElement }) => {
+		const target = within(canvasElement).getByRole("button", { name: /#123/ });
+		const { x, y, width, height } = target.getBoundingClientRect();
+		await userEvent.pointer({
+			keys: "[MouseRight]",
+			target,
+			coords: { clientX: x + width / 2, clientY: y + height / 2 },
+		});
+	},
+};
+
+const mockBranch = {
+	...MockChatDiffStatus,
+	git_branch: "docs/migration",
+	url: "https://github.example.com/coder/coder/tree/docs/migration",
+	pr_number: undefined,
+	pull_request_state: undefined,
+	pull_request_title: "",
+};
+
+const mockMultiRepoOverview: ChatOverview = {
+	...mockEmptyChatOverview,
+	branches: [
+		{
+			...MockChatDiffStatus,
+			git_branch: "fix/timing",
+			pr_number: 120,
+			url: "https://github.example.com/coder/coder/pull/120",
+			pull_request_state: "merged",
+		},
+		mockBranch,
+		{
+			...MockChatDiffStatus,
+			git_branch: "ci/cache",
+			pr_number: 121,
+			url: "https://github.example.com/coder/coder/pull/121",
+			pull_request_title: "ci: cache Go modules",
+			pull_request_draft: true,
+			additions: 0,
+			deletions: 16,
+		},
+		{
+			...MockChatDiffStatus,
+			remote_origin: "git@github.example.com:coder/docs.git",
+			url: "https://github.example.com/coder/docs/pull/123",
+			pull_request_title: "docs: update migration guide",
+			changes_requested: true,
+			additions: 124,
+			deletions: 38,
+		},
+		{ ...MockChatDiffStatus, approved: true, additions: 52, deletions: 7 },
+	],
+};
+
+const mockCurrentDraft: ChatDiffStatus = {
+	...MockChatDiffStatus,
+	pull_request_draft: true,
+	pull_request_title: "Update the cache key",
+};
+
+/** The chat returned to an older draft after tracking newer branches. */
+export const OpenPullRequestsFirst: Story = {
+	args: {
+		overview: {
+			...mockEmptyChatOverview,
+			primaryBranch: mockCurrentDraft,
+			branches: [
+				mockCurrentDraft,
+				{
+					...MockChatDiffStatus,
+					git_branch: "fix/queue",
+					pr_number: 124,
+					url: "https://github.example.com/coder/coder/pull/124",
+					pull_request_title: "Fix queue timing",
+					approved: true,
+				},
+				{
+					...MockChatDiffStatus,
+					git_branch: "fix/retry",
+					pr_number: 125,
+					url: "https://github.example.com/coder/coder/pull/125",
+					pull_request_title: "Retry failed jobs",
+					changes_requested: true,
+				},
+				{
+					...MockChatDiffStatus,
+					git_branch: "fix/logs",
+					pr_number: 126,
+					url: "https://github.example.com/coder/coder/pull/126",
+					pull_request_title: "Log the job ID",
+				},
+				{
+					...MockChatDiffStatus,
+					git_branch: "fix/build",
+					pr_number: 127,
+					url: "https://github.example.com/coder/coder/pull/127",
+					pull_request_title: "Fix the build",
+					pull_request_state: "merged",
+				},
+			],
+		},
+	},
+};
+
+/** Expanding reveals the in-review and merged rows below the three-row preview. */
+export const OpenPullRequestsFirstExpanded: Story = {
+	...OpenPullRequestsFirst,
+	play: async ({ canvasElement }) => {
+		await userEvent.click(
+			within(canvasElement).getByRole("button", {
+				name: "Show 2 more branches",
+			}),
+		);
+	},
+};
+
+export const MultipleRepos: Story = {
+	args: { overview: mockMultiRepoOverview },
+};
+
+export const SameRepoPathOnDifferentHosts: Story = {
+	args: {
+		overview: {
+			...mockEmptyChatOverview,
+			branches: [
+				MockChatDiffStatus,
+				{
+					...MockChatDiffStatus,
+					remote_origin: "git@github.example.com:coder/coder.git",
+					url: "https://github.example.com/coder/coder/pull/123",
+				},
+			],
+		},
+	},
+};
+
+export const MultipleReposExpanded: Story = {
+	args: { overview: mockMultiRepoOverview },
+	play: async ({ canvasElement }) => {
+		await userEvent.click(
+			within(canvasElement).getByRole("button", {
+				name: "Show 2 more branches",
+			}),
+		);
+	},
+};
+
+export const OnlyOneRepoWithPRs: Story = {
+	args: {
+		overview: {
+			...mockEmptyChatOverview,
+			branches: [
+				{
+					...mockBranch,
+					remote_origin: "https://github.example.com/coder/docs",
+				},
+				{ ...MockChatDiffStatus, pull_request_draft: true },
+			],
+		},
+	},
+};
+
+export const UnknownPRStatus: Story = {
+	args: {
+		overview: {
+			...mockEmptyChatOverview,
+			branches: [{ ...MockChatDiffStatus, pull_request_state: undefined }],
+		},
+	},
+};
+
+export const BranchesWithoutOpenPRs: Story = {
+	args: {
+		overview: {
+			...mockEmptyChatOverview,
+			branches: [
+				{ ...mockBranch, git_branch: undefined, url: undefined },
+				mockBranch,
+				{ ...MockChatDiffStatus, pull_request_state: "closed" },
+			],
+		},
+	},
+};
 
 export const CollapsedSections: Story = {
 	args: { collapsedSections: overviewSectionIds },
@@ -200,9 +381,7 @@ export const SectionMoveMenuClosedByHandle: Story = {
 export const SectionWithoutSavedOrder: Story = {
 	args: { onReorderSections: undefined },
 	play: async ({ canvasElement }) => {
-		within(canvasElement)
-			.getByRole("button", { name: "Pull requests" })
-			.focus();
+		within(canvasElement).getByRole("button", { name: "1 branch" }).focus();
 	},
 };
 
@@ -210,8 +389,8 @@ export const SectionWithoutSavedOrder: Story = {
 export const SectionDragged: Story = {
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
-		canvas.getByRole("button", { name: "Pull requests" }).focus();
-		canvas.getByRole("button", { name: "Reorder Pull requests" }).focus();
+		canvas.getByRole("button", { name: "1 branch" }).focus();
+		canvas.getByRole("button", { name: "Reorder Branches" }).focus();
 		await userEvent.keyboard("[Space]");
 	},
 };
@@ -220,8 +399,8 @@ export const SectionDragged: Story = {
 export const SectionDroppedWithKeyboard: Story = {
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
-		canvas.getByRole("button", { name: "Pull requests" }).focus();
-		canvas.getByRole("button", { name: "Reorder Pull requests" }).focus();
+		canvas.getByRole("button", { name: "1 branch" }).focus();
+		canvas.getByRole("button", { name: "Reorder Branches" }).focus();
 		await userEvent.keyboard("[Space]");
 		await userEvent.keyboard("[Space]");
 	},
@@ -565,11 +744,12 @@ export const ManyAttachmentsExpanded: Story = {
 	},
 };
 
-/** Focus shows a thumbnail's download and the image's name. */
+/** Focus reveals the teammate's name behind the Team badge. */
 export const AttachmentThumbnailFocused: Story = {
+	...MixedAttachmentSources,
 	play: async ({ canvasElement }) => {
 		within(getAttachmentsSection(canvasElement))
-			.getByRole("button", { name: "View queue-1440.png" })
+			.getByRole("button", { name: "View schema-before.png, Team" })
 			.focus();
 	},
 };
