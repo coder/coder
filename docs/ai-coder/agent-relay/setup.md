@@ -8,7 +8,7 @@ title: Set up Agent Relay
 
 This guide is for Coder administrators who deploy Agent Relay against an existing Coder deployment.
 It covers the steps that are the same for every provider: the service account, provisioners, template rules, installation, and verification.
-Provider-specific steps live on the [Claude Code](./claude-code.md) and [Cursor](./cursor.md) pages.
+Provider-specific steps live on the [Claude Code](./claude-code.md) and [Grok Build](./cursor.md) pages.
 
 ## Before you begin
 
@@ -22,7 +22,7 @@ You need:
 - Somewhere to run the Agent Relay container: a Kubernetes cluster that you can reach with `kubectl` and `helm`, or a Docker host.
 - The [Coder CLI](https://coder.com/downloads), signed in as an `owner`.
 - An account with the provider you want to serve.
-  Refer to the requirements on the [Claude Code](./claude-code.md#requirements) or [Cursor](./cursor.md#requirements) page.
+  Refer to the requirements on the [Claude Code](./claude-code.md#requirements) or [Grok Build](./cursor.md#requirements) page.
 
 ### Version requirements
 
@@ -124,7 +124,7 @@ We recommend dedicated [external provisioners](../../install/operate/provisioner
 Each provider page explains how to size capacity for its pools:
 
 - [Claude Code provisioner capacity](./claude-code.md#provisioner-capacity)
-- [Cursor provisioner capacity](./cursor.md#provisioner-capacity)
+- [Grok Build provisioner capacity](./cursor.md#provisioner-capacity)
 
 To run a dedicated set of provisioners on Kubernetes:
 
@@ -215,7 +215,7 @@ We also recommend that you:
 - **Use quotas to control spend.**
   Relay builds count against the session owner's [quota](../../admin/users/quotas.md), the same as any other workspace.
   Coder enforces quota during the build, so a build that exceeds the owner's quota fails and Agent Relay deletes the workspace.
-  Cursor shows the build error in the developer's chat.
+  Grok Build shows the build error in the developer's chat.
   Claude Code doesn't show it, so the reason appears only in Agent Relay's logs.
 - **Keep builds fast.**
   Pre-pull images, avoid persistent volumes, and bake the provider CLI into the image with `install_cli = false`.
@@ -266,7 +266,7 @@ The module READMEs for [`coder/agent-relay-claude-code`](https://registry.coder.
   Move setup steps that the worker depends on into `coder_script` resources.
 - If a prerequisite fails or times out, Coder skips the module's scripts and the worker never starts.
   Agent Relay fails the session about a minute later.
-  A Cursor request fails at that point.
+  A Grok Build request fails at that point.
   For Claude Code, Agent Relay hands the work order back to Anthropic once, rebuilds the workspace when Anthropic redelivers it, and fails the session if the second setup fails too.
   Agent Relay skips that retry when the failure comes later than the pool's `dispatch_deadline` after the build was created.
   If Anthropic redelivers the session while the failed workspace is still being deleted, Agent Relay fails the session instead of rebuilding.
@@ -275,7 +275,7 @@ The module READMEs for [`coder/agent-relay-claude-code`](https://registry.coder.
 - The session waits while prerequisites run, so set a `timeout` on each prerequisite.
   The `timeout` is in seconds and bounds one script.
   Choose the timeouts so that the build plus the sum of the setup timeouts fits the pool's budget:
-  - For a Cursor pool, the budget is the reaper's [startup grace](./configuration.md#--reap-startup-grace), 15&nbsp;minutes from the start of the build by default.
+  - For a Grok Build pool, the budget is the reaper's [startup grace](./configuration.md#--reap-startup-grace), 15&nbsp;minutes from the start of the build by default.
     Past it, Agent Relay fails the request and deletes the workspace.
   - For a Claude Code pool, the budget is the pool's [build budget](./claude-code.md#build-budget), 5&nbsp;minutes by default and at most 15.
     The budget starts when Anthropic issues the work order.
@@ -289,7 +289,7 @@ A worker that's up before the agent is ready started while startup scripts were 
 Follow the steps on the provider page to create the provider credential, add the module to your template, and write the pool configuration:
 
 - [Configure a Claude Code pool](./claude-code.md#configure-a-claude-code-pool)
-- [Configure a Cursor pool](./cursor.md#configure-a-cursor-pool)
+- [Configure a Grok Build pool](./cursor.md#configure-a-grok-build-pool)
 
 Then return to this page to install Agent Relay.
 
@@ -318,7 +318,7 @@ For every option and Helm value, refer to the [Agent Relay configuration referen
 
    pools:
      claudeCode: []   # Refer to the Claude Code page.
-     cursor: []       # Refer to the Cursor page.
+     cursor: []       # Refer to the Grok Build page.
 
    secretEnv: []      # One entry per pool secret_env.
    ```
@@ -352,7 +352,7 @@ It needs no writable path and no baked-in configuration.
    logFormat: json
 
    claudeCodeRunnerPools: []   # Refer to the Claude Code page.
-   cursorWorkerPools: []       # Refer to the Cursor page.
+   cursorWorkerPools: []       # Refer to the Grok Build page.
    ```
 
 1. Run the container, passing the service account token and each pool's secret as environment variables:
@@ -402,7 +402,7 @@ An invalid token, an unlicensed deployment, an unsupported Coder version, or a m
 
 1. Confirm that each pool logs that it's ready.
 
-   A Claude Code pool logs `template verified, polling`, and a Cursor pool logs `pool verified, serving`.
+   A Claude Code pool logs `template verified, polling`, and a Grok Build pool logs `pool verified, serving`.
 
 1. Confirm that Agent Relay is ready.
    With Helm, the pod becomes `Ready` only after at least one pool passes verification.
@@ -501,7 +501,7 @@ To change these durations, set [`--reap-keepalive-refresh-before` and `--reap-ke
 - The image needs `curl`, and the Cursor module also needs `awk`.
 - Agent Relay doesn't extend a workspace past its template's maximum deadline, and doesn't extend workspaces that have no autostop deadline.
 
-Workspace names start with a provider prefix: `cc-` for Claude Code and `cur-` for Cursor.
+Workspace names start with a provider prefix: `cc-` for Claude Code and `cur-` for Grok Build.
 
 ## Upgrade from early access
 
@@ -517,7 +517,7 @@ If you need help planning the upgrade, contact Coder.
    Agent Relay doesn't start without them.
    The `organization-admin` role already includes both.
 
-1. Convert each Cursor pool's `idle_release_timeout` from seconds to a duration, such as `10m` for `600`.
+1. Convert each Grok Build pool's `idle_release_timeout` from seconds to a duration, such as `10m` for `600`.
 
    `0` still turns off idle release.
 
@@ -528,7 +528,7 @@ If you need help planning the upgrade, contact Coder.
 ## Learn more
 
 - [Agent Relay for Claude Code](./claude-code.md)
-- [Agent Relay for Cursor](./cursor.md)
+- [Agent Relay for Grok Build](./cursor.md)
 - [Configure Slack for Agent Relay](./slack.md)
 - [Monitor Agent Relay](./monitoring/index.md)
 - [Troubleshoot Agent Relay](./troubleshooting.md)

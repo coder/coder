@@ -31,8 +31,8 @@ children:
   - title: Zed
     description: Access your Coder workspace with the Zed collaborative code editor over SSH.
     path: ./user-guides/workspace-access/zed.md
-  - title: Cursor
-    description: Access your Coder workspace with Cursor, the AI-powered code editor, over SSH.
+  - title: Grok Build
+    description: Access your Coder workspace over SSH with the Grok Build desktop app, formerly Cursor.
     path: ./user-guides/workspace-access/cursor.md
   - title: Devin Desktop
     description: Access your Coder workspace with Devin Desktop (formerly Windsurf), the AI-powered code editor, over SSH.

@@ -376,7 +376,7 @@ A template app can share a slug with a built-in app, such as `vscode`, so identi
 `display_name` can change between releases.
 
 Built-in apps have one series per app name, such as `vscode`, `cursor`, or `goland`, and only for apps used in the window.
-Each app counts its own minutes, so a user with VS Code and Cursor open in the same minute counts in both series.
+Each app counts its own minutes, so a user with VS Code and Grok Build open in the same minute counts in both series.
 `slug="unknown"` holds sessions reported without an app name, or with the reserved name `overflow`.
 
 Per template, every built-in app Coder recognizes gets a series, and so do the 64 busiest other apps.
