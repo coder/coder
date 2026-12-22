@@ -993,7 +993,7 @@ it("keeps filtered rows usable through pending, failed, and retried permissions"
 		await user.click(trigger);
 		await user.click(screen.getByRole("menuitem", { name: "Run now" }));
 		expect(runs).toEqual([]);
-		await user.keyboard("{Escape}");
+		await user.keyboard("{Escape}{Escape}");
 		await act(async () => {
 			resolveFirstCheck();
 		});
@@ -1004,7 +1004,7 @@ it("keeps filtered rows usable through pending, failed, and retried permissions"
 		await user.click(trigger);
 		await user.click(screen.getByRole("menuitem", { name: "Run now" }));
 		expect(runs).toEqual([]);
-		await user.keyboard("{Escape}");
+		await user.keyboard("{Escape}{Escape}");
 		act(() => retry.focus());
 		await user.keyboard("{Enter}");
 		expect(screen.getByRole("region", { name: "Automations" })).toHaveFocus();
@@ -1070,22 +1070,63 @@ it("does not run disabled schedules or MCP events and denies unauthorized action
 			),
 		).toBe(true),
 	);
-	for (const automation of [
-		MockUnauthorizedAutomation,
-		MockNewChatAutomation,
-		MockEventChatAutomation,
+	for (const { automation, reason } of [
+		{
+			automation: MockUnauthorizedAutomation,
+			reason: "Only the owner can run this automation.",
+		},
+		{
+			automation: MockNewChatAutomation,
+			reason: "Enable this automation first.",
+		},
+		{
+			automation: MockEventChatAutomation,
+			reason: "Event automations run when an event arrives.",
+		},
 	]) {
-		await user.click(
-			screen.getByRole("button", {
-				name: `More actions for ${automation.name}`,
-			}),
+		act(() =>
+			screen
+				.getByRole("button", {
+					name: `More actions for ${automation.name}`,
+				})
+				.focus(),
 		);
-		await user.click(screen.getByRole("menuitem", { name: /^Run now/ }));
-		await user.keyboard("{Enter}");
+		await user.keyboard("{ArrowDown}");
+		await waitFor(() =>
+			expect(
+				screen.getByRole("menuitem", {
+					name: "Run now",
+					description: reason,
+				}),
+			).toHaveFocus(),
+		);
+		await user.keyboard("{Enter} ");
+		const run = screen.getByRole("menuitem", { name: "Run now" });
+		await user.click(run);
+		await user.pointer({ keys: "[TouchA]", target: run });
+		await waitFor(() =>
+			expect(
+				screen.getByRole("menuitem", {
+					name: "Run now",
+					description: reason,
+				}),
+			).toHaveFocus(),
+		);
 		if (automation === MockUnauthorizedAutomation) {
+			await user.keyboard("{End}");
+			await waitFor(() =>
+				expect(
+					screen.getByRole("menuitem", {
+						name: "Delete…",
+						description:
+							"You do not have permission to delete this automation.",
+					}),
+				).toHaveFocus(),
+			);
+			await user.keyboard("{Enter} ");
 			await user.click(screen.getByRole("menuitem", { name: "Delete…" }));
 		}
-		await user.keyboard("{Escape}");
+		await user.keyboard("{Escape}{Escape}");
 	}
 	await user.click(getEnabledSwitch(MockUnauthorizedAutomation));
 	expect(writes).toEqual([]);
@@ -1331,44 +1372,60 @@ it.each([
 	},
 );
 
-it("returns focus to Automations when a refetch removes the row with its menu open", async () => {
-	const user = userEvent.setup();
-	let current: ChatAutomation = MockChatAutomation;
-	server.use(
-		http.get(endpoint, ({ params, request }) =>
-			HttpResponse.json(
-				params.organizationId === MockDefaultOrganization.id &&
-					(!new URL(request.url).searchParams.has("enabled") || current.enabled)
-					? [current]
-					: [],
+it.each([true, false])(
+	"preserves focus when a refetch disables an automation with its menu open (enabled filter: %s)",
+	async (filterEnabled) => {
+		const user = userEvent.setup();
+		let current: ChatAutomation = MockChatAutomation;
+		server.use(
+			http.get(endpoint, ({ params, request }) =>
+				HttpResponse.json(
+					params.organizationId === MockDefaultOrganization.id &&
+						(!new URL(request.url).searchParams.has("enabled") ||
+							current.enabled)
+						? [current]
+						: [],
+				),
 			),
-		),
-	);
-	const { queryClient } = renderPage(
-		true,
-		{},
-		{ initialFilter: "status:enabled" },
-	);
-	await user.click(
-		await screen.findByRole("button", {
-			name: `More actions for ${MockChatAutomation.name}`,
-		}),
-	);
-	await user.keyboard("{Home}");
-	expect(screen.getByRole("menuitem", { name: "Run now" })).toHaveFocus();
-	current = { ...MockChatAutomation, enabled: false };
-	await act(async () => {
-		await queryClient.invalidateQueries({
-			queryKey: chatAutomationsKey(MockDefaultOrganization.id, {
-				enabled: true,
+		);
+		const { queryClient } = renderPage(
+			true,
+			{},
+			{ initialFilter: filterEnabled ? "status:enabled" : "" },
+		);
+		await user.click(
+			await screen.findByRole("button", {
+				name: `More actions for ${MockChatAutomation.name}`,
 			}),
-			exact: true,
+		);
+		await user.keyboard("{Home}");
+		expect(screen.getByRole("menuitem", { name: "Run now" })).toHaveFocus();
+		current = { ...MockChatAutomation, enabled: false };
+		await act(async () => {
+			await queryClient.invalidateQueries({
+				queryKey: chatAutomationsKey(
+					MockDefaultOrganization.id,
+					filterEnabled
+						? {
+								enabled: true,
+							}
+						: {},
+				),
+				exact: true,
+			});
 		});
-	});
-	await waitFor(() =>
-		expect(screen.getByRole("region", { name: "Automations" })).toHaveFocus(),
-	);
-});
+		await waitFor(() =>
+			expect(
+				filterEnabled
+					? screen.getByRole("region", { name: "Automations" })
+					: screen.getByRole("menuitem", {
+							name: "Run now",
+							description: "Enable this automation first.",
+						}),
+			).toHaveFocus(),
+		);
+	},
+);
 
 it("redirects without requesting lists when the experiment is off", async () => {
 	const requests: string[] = [];

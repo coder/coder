@@ -220,7 +220,7 @@ export const AgentAutomationsPageView: React.FC<
 				description="Manage automations for your agents."
 				badge={<Badge variant="purple">Experimental</Badge>}
 				action={
-					<Button asChild>
+					<Button variant="outline" asChild>
 						<LinkWithSearch pathname="/agents/automations/new">
 							<PlusIcon />
 							Create automation
@@ -394,7 +394,10 @@ const AutomationRow: React.FC<AutomationRowProps> = ({
 	return (
 		<TableRow ref={onRemovalWhileFocused(onFocusLost)}>
 			<TableCell className="w-full min-w-48 max-w-0">
-				<div className="wrap-anywhere text-sm font-semibold text-content-primary">
+				<div
+					title={automation.name}
+					className="truncate text-sm font-semibold text-content-primary"
+				>
 					{automation.name}
 				</div>
 				<Tooltip interactive>

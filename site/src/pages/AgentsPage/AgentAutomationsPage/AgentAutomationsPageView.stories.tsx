@@ -255,6 +255,13 @@ export const DisabledActionsMenuOpen: Story = {
 	args: {
 		automations: [MockDisabledAutomation],
 	},
+	play: async (context) => {
+		await ActionsMenuOpen.play?.(context);
+		await userEvent.hover(screen.getByRole("menuitem", { name: "Run now" }));
+		await screen.findByRole("tooltip", {
+			name: "Enable this automation first.",
+		});
+	},
 };
 
 export const EventActionsMenuOpen: Story = {
