@@ -42,11 +42,16 @@ const edgeAndMiddleTicks = (data: readonly { day: string }[]): string[] => {
 		.map((d) => d.day);
 };
 
-// recharts types `activeBar` props as unknown. It passes the bar's geometry,
-// its data point, and the bounds of its full-height column.
+type SpendTrendDay = {
+	day: string;
+	spendMicros: number;
+};
+
+// recharts passes the bar's data point and the bounds of its full-height
+// column, but its `activeBar` prop types omit `payload` and `background`.
 const renderActiveBar = (props: unknown) => {
 	const { payload, background, ...rectangle } = props as RectangleProps & {
-		payload: { day: string; spendMicros: number };
+		payload: SpendTrendDay;
 		background: React.SVGProps<SVGRectElement>;
 	};
 	return (
@@ -72,10 +77,12 @@ export const SpendTrendsCard: React.FC<SpendTrendsCardProps> = ({
 }) => {
 	const titleId = useId();
 	const label = formatSpendDaysLabel(days);
-	const data = intervals?.map((interval) => ({
-		day: interval.start_time,
-		spendMicros: interval.spend_micros,
-	}));
+	const data = intervals?.map(
+		(interval): SpendTrendDay => ({
+			day: interval.start_time,
+			spendMicros: interval.spend_micros,
+		}),
+	);
 
 	return (
 		<OverviewCard aria-labelledby={titleId} className="gap-6">

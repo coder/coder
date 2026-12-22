@@ -73,6 +73,8 @@ export const TooltipOpen: Story = {
 		// Wait for the chart to mount so it can receive focus.
 		await canvas.findByRole("group", { name: "AI spend trends" });
 		await userEvent.tab();
+		// Mar 7 has no spend, so this also captures the focus outline that
+		// spans the empty column.
 		await userEvent.keyboard("{ArrowRight}");
 	},
 };
