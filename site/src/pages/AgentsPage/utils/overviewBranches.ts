@@ -19,10 +19,11 @@ const branchState = (status: ChatDiffStatus, number: string | undefined) => {
 		return status.git_branch || status.head_branch ? "branch" : "detached";
 	if (status.pull_request_state === "merged") return "merged";
 	if (status.pull_request_state === "closed") return "closed";
+	if (status.pull_request_state !== "open") return "unknown";
 	if (status.pull_request_draft) return "draft";
 	if (status.changes_requested) return "changes";
 	if (status.approved) return "approved";
-	return status.pull_request_state === "open" ? "review" : "unknown";
+	return "review";
 };
 
 const stateLabels = {
@@ -38,7 +39,7 @@ const stateLabels = {
 };
 
 /** A repository's host-qualified identity and its shortest unambiguous label. */
-export type OverviewBranchRepo = { id: string; label: string };
+type OverviewBranchRepo = { id: string; label: string };
 
 /** One tracked ref and its Git panel target. */
 export type OverviewBranch = {
@@ -65,10 +66,35 @@ const summarize = (rows: readonly OverviewBranch[]) => {
 		: "No open PRs";
 };
 
+const priority = {
+	approved: 0,
+	changes: 1,
+	review: 2,
+	draft: 3,
+	branch: 4,
+	detached: 4,
+	unknown: 5,
+	merged: 6,
+	closed: 7,
+} satisfies Record<OverviewBranch["state"], number>;
+
+const orderBranches = (rows: OverviewBranch[], primaryId: string) => {
+	// Only the primary ref has a last-report signal. Otherwise the newest
+	// tracked open PR is the best indication of what the chat is working on.
+	const open = rows.filter((row) =>
+		["approved", "changes", "review", "draft"].includes(row.state),
+	);
+	const current = open.find((row) => row.id === primaryId) ?? open[0];
+	rows.sort(
+		(a, b) =>
+			Number(b === current) - Number(a === current) ||
+			priority[a.state] - priority[b.state],
+	);
+};
+
 /**
- * Summarizes and orders all tracked refs, open PRs first. Within each group
- * the most recent Git report wins, then the most recently tracked branches.
- * Only PRs spanning multiple repositories need repo labels.
+ * Summarizes all tracked refs and puts the current open PR ahead of the
+ * review queue. Only PRs spanning multiple repositories need repo labels.
  */
 export function getOverviewBranches(
 	statuses: readonly ChatDiffStatus[],
@@ -111,13 +137,7 @@ export function getOverviewBranches(
 	for (const repo of repos.values()) {
 		if (pathCounts.get(repo.label) !== 1) repo.label = repo.id;
 	}
-	// The primary ref was reported most recently, even if first tracked long ago.
-	rows.sort(
-		(a, b) =>
-			Number(b.status.pull_request_state === "open") -
-				Number(a.status.pull_request_state === "open") ||
-			Number(b.id === primaryId) - Number(a.id === primaryId),
-	);
+	orderBranches(rows, primaryId);
 	const count = rows.length === 1 ? "1 branch" : `${rows.length} branches`;
 	return {
 		title: repos.size > 1 ? `${count} in ${repos.size} repos` : count,

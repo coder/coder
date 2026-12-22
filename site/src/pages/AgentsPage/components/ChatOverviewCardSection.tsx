@@ -5,7 +5,6 @@ import {
 	ArrowUpIcon,
 	ChevronDownIcon,
 	ChevronRightIcon,
-	FolderGit2Icon,
 	GripVerticalIcon,
 } from "lucide-react";
 import { useId, useRef, useState } from "react";
@@ -21,7 +20,6 @@ import {
 	DropdownMenuItem,
 	DropdownMenuTrigger,
 } from "#/components/DropdownMenu/DropdownMenu";
-import type { OverviewBranchRepo } from "../utils/overviewBranches";
 import type { OverviewSectionDragData } from "../utils/overviewSectionDrag";
 import {
 	type OverviewSectionId,
@@ -249,69 +247,29 @@ const SectionFrame: React.FC<SectionFrameProps> = ({
 	);
 };
 
-type RepoGroup = OverviewBranchRepo & {
-	/** A repository can head several groups, so each uses its first row's key. */
-	groupKey: string;
-};
-
 type OverviewListSectionProps<T> = Omit<
 	ChatOverviewCardSectionProps,
 	"children"
 > & {
 	items: readonly T[];
-	render: (item: T) => React.ReactNode;
-	groupByRepo?: (item: T) => RepoGroup;
+	render: (item: T, index: number) => React.ReactNode;
 };
 
 /**
- * Cap the list across repositories and group only adjacent rows so a busy
- * repo cannot hide a higher priority row. Keep the toggle mounted after
- * expansion so it retains focus.
+ * One cap applies across repositories so a busy repo cannot hide a higher
+ * priority row. The toggle stays rendered after expansion so it keeps focus.
  */
 export const OverviewListSection = <T,>({
 	items,
 	render,
-	groupByRepo,
 	...sectionProps
 }: OverviewListSectionProps<T>) => {
 	const [showAll, setShowAll] = useState(false);
 	const hiddenCount = items.length - OVERVIEW_MAX_LIST_ROWS;
 	const visible = showAll ? items : items.slice(0, OVERVIEW_MAX_LIST_ROWS);
-	const groups: (RepoGroup & { rows: T[] })[] = [];
-	if (groupByRepo) {
-		for (const item of visible) {
-			const repo = groupByRepo(item);
-			const last = groups.at(-1);
-			if (last?.id === repo.id) {
-				last.rows.push(item);
-			} else {
-				groups.push({ ...repo, rows: [item] });
-			}
-		}
-	}
 	return (
 		<ChatOverviewCardSection {...sectionProps}>
-			{groupByRepo
-				? groups.map(({ groupKey, label, rows }) => (
-						<div
-							key={groupKey}
-							role="group"
-							aria-label={label}
-							className="flex flex-col"
-						>
-							<span
-								className={cn(
-									"mx-1.5 my-1 flex items-center gap-1 self-start rounded-md px-2 py-1",
-									"bg-surface-tertiary text-xs text-content-secondary",
-								)}
-							>
-								<FolderGit2Icon aria-hidden className="size-3 shrink-0" />
-								<span className="wrap-anywhere">{label}</span>
-							</span>
-							{rows.map(render)}
-						</div>
-					))
-				: visible.map(render)}
+			{visible.map(render)}
 			{hiddenCount > 0 && (
 				<ChatOverviewCardRowsToggle
 					section={sectionProps.section}
