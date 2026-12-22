@@ -169,13 +169,13 @@ func withMCP(p mcp.ServerProxier) bridgeOption {
 	return func(c *bridgeConfig) { c.mcpProxy = p }
 }
 
-// withActor sets the actor ID and username for the BaseContext.
 // withLogSink copies every log line the bridge writes to w as JSON, in
 // addition to the test log.
 func withLogSink(w io.Writer) bridgeOption {
 	return func(c *bridgeConfig) { c.logSink = w }
 }
 
+// withActor sets the actor ID and username for the BaseContext.
 func withActor(id uuid.UUID, username string) bridgeOption {
 	return func(c *bridgeConfig) { c.actorID = id; c.actorUsername = username }
 }

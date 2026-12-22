@@ -13,7 +13,6 @@ import (
 	"net/http/httptest"
 	"slices"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -48,6 +47,7 @@ import (
 	"github.com/coder/coder/v2/aibridge/provider"
 	"github.com/coder/coder/v2/aibridge/recorder"
 	"github.com/coder/coder/v2/aibridge/sse"
+	codertestutil "github.com/coder/coder/v2/testutil"
 )
 
 func TestMain(m *testing.M) {
@@ -3902,25 +3902,6 @@ func writeBedrockEventStream(w http.ResponseWriter, events ...string) error {
 	return nil
 }
 
-// lockedBuffer is a [bytes.Buffer] that is safe to write from the bridge while
-// the test reads it.
-type lockedBuffer struct {
-	mu  sync.Mutex
-	buf bytes.Buffer
-}
-
-func (b *lockedBuffer) Write(p []byte) (int, error) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	return b.buf.Write(p)
-}
-
-func (b *lockedBuffer) String() string {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	return b.buf.String()
-}
-
 // TestStreamingAccumulateFailureOmitsContent asserts that the lines the
 // streaming interceptors log when an upstream event cannot be accumulated carry
 // no model output. They are logged whatever the structured logging setting.
@@ -3985,7 +3966,7 @@ data: [DONE]
 			t.Cleanup(cancel)
 
 			upstream := testutil.NewMockUpstream(ctx, t, testutil.UpstreamResponse{Streaming: []byte(tc.stream)})
-			logs := &lockedBuffer{}
+			logs := codertestutil.NewWaitBuffer()
 			bridgeServer := newBridgeTestServer(ctx, t, upstream.URL, withLogSink(logs))
 
 			reqBody, err := sjson.SetBytes(fixtures.Parse(t, tc.fixture).Request(), "stream", true)
