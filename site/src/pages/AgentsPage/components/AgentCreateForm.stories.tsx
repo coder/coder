@@ -284,6 +284,8 @@ const meta: Meta<typeof AgentCreateForm> = {
 	},
 	beforeEach: () => {
 		localStorage.clear();
+		spyOn(API, "getAIProviders").mockResolvedValue([]);
+		spyOn(API.experimental, "getChatProjects").mockResolvedValue([]);
 		spyOn(API.experimental, "getMCPServerConfigs").mockResolvedValue([]);
 		// Stories that replace parameters.queries lose the seeded overrides
 		// entry above; resolve the API for any organization so the send gate
@@ -314,6 +316,15 @@ const RemountAgentCreateForm = (
 			</button>
 			<AgentCreateForm key={key} {...props} />
 		</>
+	);
+};
+
+const mockOrganizationModels = () => {
+	spyOn(API.experimental, "getChatModels").mockImplementation(
+		async (organizationId) =>
+			organizationId === MockOrganization2.id
+				? organization2LocalCatalog
+				: defaultModelCatalog,
 	);
 };
 
@@ -1213,12 +1224,7 @@ export const SelectedOrganizationSurvivesRemount: Story = {
 			[MockDefaultOrganization.id]: true,
 			[MockOrganization2.id]: true,
 		});
-		spyOn(API.experimental, "getChatModels").mockImplementation(
-			async (organizationId) =>
-				organizationId === MockOrganization2.id
-					? organization2LocalCatalog
-					: defaultModelCatalog,
-		);
+		mockOrganizationModels();
 	},
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
@@ -1280,6 +1286,7 @@ const mockRevocablePermissions = (permissions: Record<string, boolean>) => {
 		delete revocablePermissions[key];
 	}
 	Object.assign(revocablePermissions, permissions);
+	mockOrganizationModels();
 	spyOn(API, "getOrganizations").mockResolvedValue([
 		MockDefaultOrganization,
 		MockOrganization2,
@@ -1490,6 +1497,7 @@ export const ForeignOnlyModelsDisableGeneration: Story = {
 };
 
 export const OrgPickerTightSpacing: Story = {
+	beforeEach: mockOrganizationModels,
 	parameters: {
 		showOrganizations: true,
 		organizations: [MockDefaultOrganization, MockOrganization2],
