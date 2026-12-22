@@ -20606,6 +20606,24 @@ func (q *sqlQuerier) AcquireLock(ctx context.Context, pgAdvisoryXactLock int64) 
 	return err
 }
 
+const setTransactionIdleTimeout = `-- name: SetTransactionIdleTimeout :exec
+SELECT set_config('idle_in_transaction_session_timeout', format('%sms', $1::bigint), true)
+FROM pg_catalog.pg_settings
+WHERE name = 'idle_in_transaction_session_timeout'
+	AND (setting::bigint = 0 OR setting::bigint > $1::bigint)
+`
+
+// Bounds how long the current transaction may sit idle between statements.
+// After idle_timeout_ms of idleness the server ends the session, which
+// rolls back the transaction and releases its locks. The setting only
+// tightens: it is left alone when idle_in_transaction_session_timeout is
+// already at most idle_timeout_ms. The setting reverts when the
+// transaction ends.
+func (q *sqlQuerier) SetTransactionIdleTimeout(ctx context.Context, idleTimeoutMs int64) error {
+	_, err := q.db.ExecContext(ctx, setTransactionIdleTimeout, idleTimeoutMs)
+	return err
+}
+
 const setTransactionLockTimeout = `-- name: SetTransactionLockTimeout :exec
 SELECT set_config('lock_timeout', format('%sms', $1::bigint), true)
 `
@@ -28535,32 +28553,26 @@ func (q *sqlQuerier) GetQuotaAllowanceForUser(ctx context.Context, arg GetQuotaA
 }
 
 const getQuotaConsumedForUser = `-- name: GetQuotaConsumedForUser :one
-WITH latest_builds AS (
 SELECT
-	DISTINCT ON
-	(wb.workspace_id) wb.workspace_id,
-	wb.daily_cost
+	coalesce(SUM(latest_build.daily_cost), 0)::BIGINT
 FROM
-	workspace_builds wb
- -- This INNER JOIN prevents a seq scan of the workspace_builds table.
- -- Limit the rows to the absolute minimum required, which is all workspaces
- -- in a given organization for a given user.
-INNER JOIN
-	workspaces on wb.workspace_id = workspaces.id
+	workspaces
+CROSS JOIN LATERAL (
+	SELECT
+		workspace_builds.daily_cost
+	FROM
+		workspace_builds
+	WHERE
+		workspace_builds.workspace_id = workspaces.id
+	ORDER BY
+		workspace_builds.build_number DESC
+	LIMIT 1
+) AS latest_build
 WHERE
-	-- Only return workspaces that match the user + organization.
 	-- Quotas are calculated per user per organization.
 	NOT workspaces.deleted AND
 	workspaces.owner_id = $1 AND
 	workspaces.organization_id = $2
-ORDER BY
-	wb.workspace_id,
-	wb.build_number DESC
-)
-SELECT
-	coalesce(SUM(daily_cost), 0)::BIGINT
-FROM
-	latest_builds
 `
 
 type GetQuotaConsumedForUserParams struct {
@@ -28568,6 +28580,17 @@ type GetQuotaConsumedForUserParams struct {
 	OrganizationID uuid.UUID `db:"organization_id" json:"organization_id"`
 }
 
+// Sum the daily cost of the latest build of each of the user's non-deleted
+// workspaces in the organization. The LATERAL subquery reads one row per
+// workspace through the unique (workspace_id, build_number) index instead of
+// every build in the user's history. CommitQuota runs this query under
+// SERIALIZABLE isolation, where a sequential scan of workspace_builds takes a
+// relation-level SIRead lock that makes every concurrent quota commit
+// conflict. The index reads can still be promoted: to a page lock when more
+// than max_pred_locks_per_page rows on one page are locked, and to locks on
+// the whole table and the whole index for owners with about 32 or more
+// workspaces, such as the prebuilds system user. In those cases commits for
+// unrelated owners can still conflict.
 func (q *sqlQuerier) GetQuotaConsumedForUser(ctx context.Context, arg GetQuotaConsumedForUserParams) (int64, error) {
 	row := q.db.QueryRowContext(ctx, getQuotaConsumedForUser, arg.OwnerID, arg.OrganizationID)
 	var column_1 int64
