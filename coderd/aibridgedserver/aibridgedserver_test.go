@@ -98,10 +98,10 @@ func TestAuthorization(t *testing.T) {
 		// invalid values, it should just mutate them directly.
 		mocksFn     func(db *dbmock.MockStore, apiKey database.APIKey, user database.User)
 		expectedErr error
-		// rejectionOptionEnv is the environment variable of the option that
-		// accepts the rejected key. The rejection, which the gateway logs, must
-		// name that option.
-		rejectionOptionEnv string
+		// rejectionOptionFlag is the flag of the option that accepts the
+		// rejected key. The rejection, which the gateway logs, must name that
+		// option.
+		rejectionOptionFlag string
 		// allowAnyScope sets --ai-gateway-allow-any-scope.
 		allowAnyScope bool
 		// allowAnyOAuth2Audience sets --ai-gateway-allow-any-oauth2-audience.
@@ -219,18 +219,18 @@ func TestAuthorization(t *testing.T) {
 			},
 		},
 		{
-			name:               "application connect key",
-			expectedErr:        aibridgedserver.ErrKeyScopeNotAllowed,
-			rejectionOptionEnv: "CODER_AI_GATEWAY_ALLOW_ANY_SCOPE",
+			name:                "application connect key",
+			expectedErr:         aibridgedserver.ErrKeyScopeNotAllowed,
+			rejectionOptionFlag: "ai-gateway-allow-any-scope",
 			mocksFn: func(db *dbmock.MockStore, apiKey database.APIKey, _ database.User) {
 				apiKey.Scopes = []database.APIKeyScope{database.ApiKeyScopeCoderApplicationConnect}
 				db.EXPECT().GetAPIKeyByID(gomock.Any(), apiKey.ID).Times(1).Return(apiKey, nil)
 			},
 		},
 		{
-			name:               "user:read key",
-			expectedErr:        aibridgedserver.ErrKeyScopeNotAllowed,
-			rejectionOptionEnv: "CODER_AI_GATEWAY_ALLOW_ANY_SCOPE",
+			name:                "user:read key",
+			expectedErr:         aibridgedserver.ErrKeyScopeNotAllowed,
+			rejectionOptionFlag: "ai-gateway-allow-any-scope",
 			mocksFn: func(db *dbmock.MockStore, apiKey database.APIKey, _ database.User) {
 				apiKey.Scopes = []database.APIKeyScope{database.ApiKeyScopeUserRead}
 				db.EXPECT().GetAPIKeyByID(gomock.Any(), apiKey.ID).Times(1).Return(apiKey, nil)
@@ -310,9 +310,9 @@ func TestAuthorization(t *testing.T) {
 			},
 		},
 		{
-			name:               "OAuth2 token for another resource",
-			expectedErr:        aibridgedserver.ErrInvalidTokenAudience,
-			rejectionOptionEnv: "CODER_AI_GATEWAY_ALLOW_ANY_OAUTH2_AUDIENCE",
+			name:                "OAuth2 token for another resource",
+			expectedErr:         aibridgedserver.ErrInvalidTokenAudience,
+			rejectionOptionFlag: "ai-gateway-allow-any-oauth2-audience",
 			mocksFn: func(db *dbmock.MockStore, apiKey database.APIKey, _ database.User) {
 				apiKey.LoginType = database.LoginTypeOAuth2ProviderApp
 				db.EXPECT().GetAPIKeyByID(gomock.Any(), apiKey.ID).Times(1).Return(apiKey, nil)
@@ -321,7 +321,7 @@ func TestAuthorization(t *testing.T) {
 			},
 		},
 		{
-			name:                   "OAuth2 token for another resource with any audience allowed",
+			name:                   "OAuth2 token for another resource with any OAuth2 audience allowed",
 			allowAnyOAuth2Audience: true,
 			mocksFn: func(db *dbmock.MockStore, apiKey database.APIKey, user database.User) {
 				apiKey.LoginType = database.LoginTypeOAuth2ProviderApp
@@ -366,7 +366,7 @@ func TestAuthorization(t *testing.T) {
 		},
 		{
 			// The audience opt-out still requires the token to exist.
-			name:                   "OAuth2 key without token with any audience allowed",
+			name:                   "OAuth2 key without token with any OAuth2 audience allowed",
 			allowAnyOAuth2Audience: true,
 			expectedErr:            aibridgedserver.ErrMissingOAuth2Token,
 			mocksFn: func(db *dbmock.MockStore, apiKey database.APIKey, _ database.User) {
@@ -452,8 +452,9 @@ func TestAuthorization(t *testing.T) {
 			if tc.expectedErr != nil {
 				require.Error(t, err)
 				require.ErrorIs(t, err, tc.expectedErr)
-				if tc.rejectionOptionEnv != "" {
-					opt := deploymentOptionByEnv(t, tc.rejectionOptionEnv)
+				if tc.rejectionOptionFlag != "" {
+					opt := (&codersdk.DeploymentValues{}).Options().ByFlag(tc.rejectionOptionFlag)
+					require.NotNil(t, opt, "no option has flag %s", tc.rejectionOptionFlag)
 					require.ErrorContains(t, err, "--"+opt.Flag)
 					require.ErrorContains(t, err, opt.Env)
 				}
@@ -4994,19 +4995,6 @@ func siteWideHighestParams(userID uuid.UUID) database.GetHighestGroupAIBudgetByU
 
 func siteWideFallbackParams(userID uuid.UUID) database.GetUserEveryoneFallbackGroupParams {
 	return database.GetUserEveryoneFallbackGroupParams{UserID: userID, OrganizationID: uuid.NullUUID{}}
-}
-
-// deploymentOptionByEnv returns the deployment option set by env, failing the
-// test if no option has it.
-func deploymentOptionByEnv(t *testing.T, env string) serpent.Option {
-	t.Helper()
-	for _, opt := range (&codersdk.DeploymentValues{}).Options() {
-		if opt.Env == env {
-			return opt
-		}
-	}
-	require.FailNowf(t, "no deployment option", "no option is set by %s", env)
-	return serpent.Option{}
 }
 
 // expectSiteWideEveryoneBudgetFallback mocks the site-wide effective group lookups

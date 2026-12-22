@@ -918,12 +918,12 @@ func (s *Server) authorize(ctx context.Context, in *proto.IsAuthorizedRequest) (
 		case errors.Is(err, httpmw.ErrOAuth2TokenAudienceMismatch):
 			if !s.allowAnyOAuth2Audience {
 				s.logger.Warn(ctx, "rejected OAuth2 token at AI Gateway: its audience is not this deployment's access URL",
-					slog.F("key_id", keyID), slog.F("user_id", key.UserID), slog.F("audience_check", err.Error()), slog.Error(ErrInvalidTokenAudience))
+					slog.F("key_id", keyID), slog.F("user_id", key.UserID), slog.Error(err))
 				return nil, ErrInvalidTokenAudience
 			}
 		case errors.Is(err, sql.ErrNoRows):
 			s.logger.Warn(ctx, "rejected OAuth2 key at AI Gateway: no OAuth2 provider app token exists for this API key",
-				slog.F("key_id", keyID), slog.F("user_id", key.UserID))
+				slog.F("key_id", keyID), slog.F("user_id", key.UserID), slog.Error(ErrMissingOAuth2Token))
 			return nil, ErrMissingOAuth2Token
 		case err != nil:
 			s.logger.Warn(ctx, "failed to validate OAuth2 token audience", slog.F("key_id", keyID), slog.Error(err))
