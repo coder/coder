@@ -3,8 +3,10 @@ package site
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"database/sql"
 	_ "embed"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -158,6 +160,9 @@ type Handler struct {
 	Entitlements *entitlements.Set
 
 	telemetryHTMLServedOnce sync.Once
+
+	// emojiETags caches the content-hash ETag of each emoji image by path.
+	emojiETags sync.Map
 }
 
 func (h *Handler) ServeHTTP(rw http.ResponseWriter, r *http.Request) {
@@ -209,7 +214,10 @@ func (h *Handler) ServeHTTP(rw http.ResponseWriter, r *http.Request) {
 		return
 	// If the original file path exists we serve it.
 	case h.exists(reqFile):
-		if ShouldCacheFile(reqFile) {
+		if etag, ok := h.emojiETag(reqFile); ok {
+			rw.Header().Set("Cache-Control", "public, no-cache")
+			rw.Header().Set("ETag", etag)
+		} else if ShouldCacheFile(reqFile) {
 			rw.Header().Add("Cache-Control", "public, max-age=31536000, immutable")
 		}
 		h.handler.ServeHTTP(rw, r)
@@ -252,6 +260,29 @@ func (h *Handler) exists(filePath string) bool {
 		_ = f.Close()
 	}
 	return err == nil
+}
+
+// emojiETag returns a content-hash ETag for an emoji image. Saved icons
+// reference emoji images by code point, so an artwork update keeps their
+// URLs, and they must be revalidated instead of cached as immutable. The
+// spritesheets are excluded because their names change with their content.
+func (h *Handler) emojiETag(reqFile string) (string, bool) {
+	if !strings.HasPrefix(reqFile, "emojis/") || strings.HasPrefix(reqFile, "emojis/sheet-") {
+		return "", false
+	}
+	if cached, ok := h.emojiETags.Load(reqFile); ok {
+		if etag, ok := cached.(string); ok {
+			return etag, true
+		}
+	}
+	data, err := fs.ReadFile(h.opts.SiteFS, reqFile)
+	if err != nil {
+		return "", false
+	}
+	sum := sha256.Sum256(data)
+	etag := `"` + hex.EncodeToString(sum[:16]) + `"`
+	h.emojiETags.Store(reqFile, etag)
+	return etag, true
 }
 
 type htmlState struct {

@@ -638,9 +638,11 @@ func TestCaching(t *testing.T) {
 
 	// Create a test server
 	rootFS := fstest.MapFS{
-		"bundle.js":        &fstest.MapFile{},
-		"image.png":        &fstest.MapFile{},
-		"static/image.png": &fstest.MapFile{},
+		"bundle.js":                      &fstest.MapFile{},
+		"image.png":                      &fstest.MapFile{},
+		"static/image.png":               &fstest.MapFile{},
+		"emojis/1f600.png":               &fstest.MapFile{Data: []byte("emoji")},
+		"emojis/sheet-google-15.1.2.png": &fstest.MapFile{},
 		"favicon.ico": &fstest.MapFile{
 			Data: []byte("folderFile"),
 		},
@@ -677,6 +679,9 @@ func TestCaching(t *testing.T) {
 		{"/image.png", immutable},
 		{"/static/image.png", immutable},
 		{"/favicon.ico", immutable},
+		{"/emojis/sheet-google-15.1.2.png", immutable},
+		// Emoji images keep their URLs when their artwork changes.
+		{"/emojis/1f600.png", "public, no-cache"},
 
 		{"/service-worker.js", ""},
 		// Rendered HTML embeds per-user state and must not be stored.
@@ -696,6 +701,52 @@ func TestCaching(t *testing.T) {
 
 		require.NoError(t, res.Body.Close(), "closing response")
 	}
+}
+
+func TestEmojiRevalidation(t *testing.T) {
+	t.Parallel()
+
+	serve := func(t *testing.T, data string) *httptest.Server {
+		db, _ := dbtestutil.NewDB(t)
+		s, err := site.New(&site.Options{
+			Telemetry: telemetry.NewNoop(),
+			SiteFS: fstest.MapFS{
+				"index.html":       &fstest.MapFile{Data: []byte("index")},
+				"emojis/1f600.png": &fstest.MapFile{Data: []byte(data)},
+			},
+			Database: db,
+		})
+		require.NoError(t, err)
+		srv := httptest.NewServer(s)
+		t.Cleanup(srv.Close)
+		return srv
+	}
+	// get returns the status code and ETag of a request for the emoji.
+	get := func(t *testing.T, srv *httptest.Server, etag string) (int, string) {
+		ctx := testutil.Context(t, testutil.WaitShort)
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, srv.URL+"/emojis/1f600.png", nil)
+		require.NoError(t, err)
+		if etag != "" {
+			req.Header.Set("If-None-Match", etag)
+		}
+		res, err := srv.Client().Do(req)
+		require.NoError(t, err)
+		require.NoError(t, res.Body.Close())
+		return res.StatusCode, res.Header.Get("ETag")
+	}
+
+	oldArt := serve(t, "apple")
+	status, etag := get(t, oldArt, "")
+	require.Equal(t, http.StatusOK, status)
+	require.NotEmpty(t, etag)
+	status, _ = get(t, oldArt, etag)
+	require.Equal(t, http.StatusNotModified, status)
+
+	// A server with new artwork under the same URL must not confirm the
+	// cached copy.
+	newArt := serve(t, "noto")
+	status, _ = get(t, newArt, etag)
+	require.Equal(t, http.StatusOK, status)
 }
 
 func TestServingFiles(t *testing.T) {
