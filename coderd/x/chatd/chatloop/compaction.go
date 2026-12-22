@@ -410,7 +410,7 @@ func startCompactionDebugRun(
 }
 
 // summaryToolResultCaps are the sizes, in bytes, that successive summary
-// requests cut large tool results to after the model rejects the request
+// requests use for tool results and uploads after the model rejects the request
 // without tool definitions for its size.
 var summaryToolResultCaps = []int{32 << 10, 4 << 10}
 
@@ -424,7 +424,7 @@ var errEmptyCompactionSummary = xerrors.New("compaction produced an empty summar
 //
 // Compaction is the recovery path for an over-limit conversation, so each
 // request the model rejects for its size is followed by a thinner one:
-// first without tool definitions, then with large tool results cut to each
+// first without tool definitions, then with results and uploads cut to each
 // of summaryToolResultCaps.
 func generateCompactionSummary(
 	ctx context.Context,
@@ -613,7 +613,7 @@ func generateCompactionSummary(
 }
 
 // summaryRequest is the history and tool definitions of one summary
-// request, and how much of the history's tool results it cut.
+// request, and how many bytes it removed from the history.
 type summaryRequest struct {
 	history            []fantasy.Message
 	tools              []fantasy.Tool
@@ -622,7 +622,7 @@ type summaryRequest struct {
 }
 
 // thinner returns the request to send after the model rejects r for its
-// size: r without tool definitions, then messages with their tool results
+// size: r without tool definitions, then tool results and user uploads
 // cut to the first size in summaryToolResultCaps that cuts more than r did.
 // It reports false when no request is smaller than r.
 func (r summaryRequest) thinner(messages []fantasy.Message) (summaryRequest, bool) {
@@ -631,7 +631,7 @@ func (r summaryRequest) thinner(messages []fantasy.Message) (summaryRequest, boo
 		return r, true
 	}
 	for _, maxBytes := range summaryToolResultCaps {
-		history, elidedBytes := cutToolResults(messages, maxBytes)
+		history, elidedBytes := cutSummaryHistory(messages, maxBytes)
 		if elidedBytes > r.elidedBytes {
 			return summaryRequest{history: history, toolResultMaxBytes: maxBytes, elidedBytes: elidedBytes}, true
 		}
@@ -639,9 +639,9 @@ func (r summaryRequest) thinner(messages []fantasy.Message) (summaryRequest, boo
 	return summaryRequest{}, false
 }
 
-// cutToolResults bounds local tool results for a smaller summary request
+// cutSummaryHistory bounds local tool results and historical user uploads
 // and reports the bytes removed. It copies only the parts it changes.
-func cutToolResults(messages []fantasy.Message, maxBytes int) ([]fantasy.Message, int) {
+func cutSummaryHistory(messages []fantasy.Message, maxBytes int) ([]fantasy.Message, int) {
 	var cut []fantasy.Message
 	computerCalls := make(map[string]bool)
 	removed := 0
@@ -654,7 +654,7 @@ func cutToolResults(messages []fantasy.Message, maxBytes int) ([]fantasy.Message
 				}
 				continue
 			}
-			cutPart, partRemoved := cutToolResult(part, maxBytes, computerCalls)
+			cutPart, partRemoved := cutSummaryPart(msg.Role, part, maxBytes, computerCalls)
 			if partRemoved == 0 {
 				continue
 			}
@@ -678,9 +678,16 @@ func cutToolResults(messages []fantasy.Message, maxBytes int) ([]fantasy.Message
 	return cut, removed
 }
 
-// cutToolResult keeps the head and tail of long text and error results.
-// Oversized media cannot be sliced, so retain its caption and a placeholder.
-func cutToolResult(part fantasy.MessagePart, maxBytes int, computerCalls map[string]bool) (fantasy.MessagePart, int) {
+// cutSummaryPart keeps the head and tail of long text and error results.
+// Oversized media cannot be sliced, so replace it with a placeholder.
+func cutSummaryPart(role fantasy.MessageRole, part fantasy.MessagePart, maxBytes int, computerCalls map[string]bool) (fantasy.MessagePart, int) {
+	if file, ok := fantasy.AsMessagePart[fantasy.FilePart](part); ok && role == fantasy.MessageRoleUser && len(file.Data) > maxBytes {
+		note := "[attachment omitted from summary: " + file.MediaType + "]"
+		if len(note) > maxBytes {
+			note = "[attachment omitted from summary]"
+		}
+		return fantasy.TextPart{Text: note, ProviderOptions: file.ProviderOptions}, len(file.Data) - len(note)
+	}
 	result, ok := fantasy.AsMessagePart[fantasy.ToolResultPart](part)
 	if !ok || result.ProviderExecuted {
 		return part, 0

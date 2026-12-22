@@ -313,6 +313,27 @@ func canCompactOversizedRequest(prepared turnEnvironment) bool {
 	return ok
 }
 
+// Compaction replays the pending tail unchanged. Avoid a lossy summary
+// when that tail is at least as large as the history we can replace.
+// System instructions are rebuilt on every turn, not compressed away.
+func pendingPromptDominates(prepared turnEnvironment) bool {
+	history := prepared.Compaction.Options.Messages
+	if len(history) >= len(prepared.Prompt) {
+		return false
+	}
+	pendingBytes := chatloop.EstimatePromptSize(prepared.Prompt[len(history):])
+	var historyBytes int
+	for _, msg := range history {
+		if msg.Role == fantasy.MessageRoleSystem {
+			continue
+		}
+		for _, part := range msg.Content {
+			historyBytes += chatloop.ContentPartSize(part)
+		}
+	}
+	return pendingBytes > 0 && pendingBytes >= historyBytes
+}
+
 func generationCompactionThreshold(compaction *generationCompaction) int32 {
 	if compaction == nil {
 		return 0
@@ -719,7 +740,7 @@ func (s *taskStarter) runGenerationStep(
 	// Retry a transient summary failure without resending the rejected
 	// assistant request. Recheck eligibility after reloading the turn.
 	if decision.kind == generationActionGenerateAssistant && input.oversizedHistoryVersion != 0 &&
-		input.oversizedHistoryVersion == input.HistoryVersion && canCompactOversizedRequest(prepared) {
+		input.oversizedHistoryVersion == input.HistoryVersion && canCompactOversizedRequest(prepared) && !pendingPromptDominates(prepared) {
 		decision.kind = generationActionCompact
 		prepared.Compaction.Options.Force = true
 	}
@@ -736,6 +757,12 @@ func (s *taskStarter) runGenerationStep(
 		actionErr = s.generateAssistant(ctx, machine, input, prepared)
 		providerErr, ok := errors.AsType[*fantasy.ProviderError](actionErr)
 		if !ok || providerErr.StatusCode != http.StatusRequestEntityTooLarge || !canCompactOversizedRequest(prepared) {
+			break
+		}
+		if pendingPromptDominates(prepared) {
+			classified := chaterror.Classify(actionErr)
+			classified.Message = "The request is too large. Shorten your message or remove attachments and try again."
+			actionErr = chaterror.WithClassification(actionErr, classified)
 			break
 		}
 		input.oversizedHistoryVersion = input.HistoryVersion

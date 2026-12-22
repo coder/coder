@@ -83,6 +83,15 @@ When token usage exceeds a threshold, the agent generates a compressed summary a
 Earlier messages remain in the database and are still visible to users, but are excluded from the model's context window.
 This happens transparently and keeps long-running sessions productive.
 
+If the model provider rejects a request as too large with HTTP 413, Coder can run automatic compaction before usage reaches the threshold.
+Coder compacts after this error only when automatic compaction is on for the model and the agent has replied after the last compaction or `/clear`.
+Coder skips compaction when it estimates that your pending messages are at least as large as the history that compaction can summarize.
+In that case, Coder shows an error.
+Shorten your message or remove attachments, then try again.
+
+If the summary request is also too large, Coder retries it and can leave large earlier attachments and tool result media, such as screenshots, out of the request.
+That content stays in the conversation, and Coder doesn't delete it.
+
 In **Agents** > **Settings** > **Compaction**, you can set a personal threshold for each enabled chat model.
 Use the slider or enter a whole-number percentage from 0 to 100 for the model's context window.
 

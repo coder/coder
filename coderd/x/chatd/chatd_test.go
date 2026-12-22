@@ -5380,11 +5380,13 @@ func TestActiveServer_Compaction(t *testing.T) {
 		want          database.ChatStatus
 		wantSummaries int32
 		wantStreams   int32
+		pendingUpload bool
 	}{
-		{"recovers from HTTP 413 below the token threshold", thresholdPercent, database.ChatStatusWaiting, 1, 3},
-		{"stops if the compacted request still returns HTTP 413", thresholdPercent, database.ChatStatusError, 1, 3},
-		{"respects disabled compaction on HTTP 413", 100, database.ChatStatusError, 0, 2},
-		{"retries the summary after HTTP 413", thresholdPercent, database.ChatStatusWaiting, 2, 3},
+		{"recovers from HTTP 413 below the token threshold", thresholdPercent, database.ChatStatusWaiting, 1, 3, false},
+		{"stops if the compacted request still returns HTTP 413", thresholdPercent, database.ChatStatusError, 1, 3, false},
+		{"respects disabled compaction on HTTP 413", 100, database.ChatStatusError, 0, 2, false},
+		{"retries the summary after HTTP 413", thresholdPercent, database.ChatStatusWaiting, 2, 3, false},
+		{"preserves history when the pending upload dominates HTTP 413", thresholdPercent, database.ChatStatusError, 0, 2, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -5430,12 +5432,24 @@ func TestActiveServer_Compaction(t *testing.T) {
 			})
 			chat := createChatThroughServer(ctx, t, db, server, org.ID, user.ID, model.ID, "original question")
 			waitForChatStatus(ctx, t, db, chat.ID, database.ChatStatusWaiting)
+			content := []codersdk.ChatMessagePart{codersdk.ChatMessageText("pending follow-up")}
+			if tc.pendingUpload {
+				file, err := db.InsertChatFile(ctx, database.InsertChatFileParams{
+					OwnerID: user.ID, OrganizationID: org.ID,
+					Name: "upload.png", Mimetype: "image/png", Data: make([]byte, 64<<10),
+				})
+				require.NoError(t, err)
+				content = append(content, codersdk.ChatMessageFile(file.ID, file.Mimetype, file.Name))
+			}
 			_, err := server.SendMessage(ctx, chatd.SendMessageOptions{
 				ChatID: chat.ID, CreatedBy: user.ID, ModelConfigID: model.ID,
-				Content: []codersdk.ChatMessagePart{codersdk.ChatMessageText("pending follow-up")},
+				Content: content,
 			})
 			require.NoError(t, err)
-			waitForChatStatus(ctx, t, db, chat.ID, tc.want)
+			chat = waitForChatStatus(ctx, t, db, chat.ID, tc.want)
+			if tc.pendingUpload {
+				assert.Contains(t, chatLastErrorMessage(chat.LastError), "attachments")
+			}
 			require.Equal(t, tc.wantSummaries, summaries.Load())
 			require.Equal(t, tc.wantStreams, streams.Load())
 		})

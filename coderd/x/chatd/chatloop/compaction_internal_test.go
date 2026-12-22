@@ -640,6 +640,40 @@ func TestGenerateCompactionSummaryCutsToolResultsWhenStillTooLarge(t *testing.T)
 	}
 }
 
+func TestSummaryRetryOmitsLargeHistoricalUploads(t *testing.T) {
+	t.Parallel()
+
+	large := fantasy.FilePart{MediaType: "application/pdf", Data: make([]byte, 64<<10)}
+	small := fantasy.FilePart{MediaType: "image/png", Data: []byte("small")}
+	messages := []fantasy.Message{{Role: fantasy.MessageRoleUser, Content: []fantasy.MessagePart{
+		fantasy.TextPart{Text: "review this"}, large, small,
+	}}}
+	var calls int
+	model := &chattest.FakeModel{
+		ProviderName: "fake", ModelName: "fake-model",
+		StreamFn: func(_ context.Context, call fantasy.Call) (fantasy.StreamResponse, error) {
+			calls++
+			parts := call.Prompt[0].Content
+			require.Len(t, parts, 3)
+			require.Equal(t, small, parts[2])
+			if calls == 1 {
+				require.Equal(t, large, parts[1])
+				return nil, &fantasy.ProviderError{StatusCode: http.StatusRequestEntityTooLarge}
+			}
+			note, ok := fantasy.AsMessagePart[fantasy.TextPart](parts[1])
+			require.True(t, ok)
+			require.Contains(t, note.Text, "application/pdf")
+			require.Contains(t, note.Text, "omitted")
+			return summaryTextStream(), nil
+		},
+	}
+	summary, _, err := generateCompactionSummary(t.Context(), model, messages, GenerateCompactionOptions{SummaryPrompt: "summarize"})
+	require.NoError(t, err)
+	require.Equal(t, "summary", summary)
+	require.Equal(t, 2, calls)
+	require.Equal(t, large, messages[0].Content[1], "the original upload must remain intact")
+}
+
 // TestGenerateCompactionSummaryReportsConversationTooLarge covers a history
 // no request fits: every thinner request is tried, and the rejection is
 // classified as a non-retryable configuration error that tells the user how
@@ -704,7 +738,7 @@ func TestCutToolResults(t *testing.T) {
 		},
 	}
 
-	cut, removed := cutToolResults(messages, 4<<10)
+	cut, removed := cutSummaryHistory(messages, 4<<10)
 	require.Equal(t, messages[:2], cut[:2], "user text and provider-executed results stay whole")
 	screenshot, ok := fantasy.AsMessagePart[fantasy.ToolResultPart](cut[2].Content[1])
 	require.True(t, ok)
@@ -750,7 +784,8 @@ func TestCutComputerScreenshotResponses(t *testing.T) {
 			assert.Less(t, len(body.Input[1].Output.ImageURL), 4096)
 		}
 		w.Header().Set("Content-Type", "text/event-stream")
-		_, _ = fmt.Fprint(w, "data: [DONE]\n\n")
+		_, err := fmt.Fprint(w, `data: {"type":"response.completed","response":{"id":"resp_1","status":"completed","output":[]}}`+"\n\n")
+		assert.NoError(t, err)
 	}))
 	t.Cleanup(server.Close)
 	client, err := fantasyopenai.New(fantasyopenai.WithAPIKey("test-key"), fantasyopenai.WithBaseURL(server.URL), fantasyopenai.WithUseResponsesAPI())
@@ -761,14 +796,14 @@ func TestCutComputerScreenshotResponses(t *testing.T) {
 		fantasyopenai.Name: &fantasyopenai.ComputerUseMetadata{RawJSON: `{"type":"computer_call","id":"cu_1","call_id":"screen","action":{"type":"screenshot"},"status":"completed"}`},
 	}}
 	result := fantasy.ToolResultPart{ToolCallID: "screen", Output: fantasy.ToolResultOutputContentMedia{MediaType: "image/png", Data: strings.Repeat("a", 10000)}}
-	cut, _ := cutToolResults([]fantasy.Message{
+	cut, _ := cutSummaryHistory([]fantasy.Message{
 		{Role: fantasy.MessageRoleAssistant, Content: []fantasy.MessagePart{call}},
 		{Role: fantasy.MessageRoleTool, Content: []fantasy.MessagePart{result}},
 	}, 4096)
 	stream, err := model.Stream(t.Context(), fantasy.Call{Prompt: cut})
 	require.NoError(t, err)
-	for range stream {
-		// Drain the response so the provider closes the HTTP body.
+	for part := range stream {
+		assert.NoError(t, part.Error)
 	}
 }
 
