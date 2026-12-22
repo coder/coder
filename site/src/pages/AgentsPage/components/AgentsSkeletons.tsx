@@ -5,6 +5,7 @@ import { chatWidthClass, useChatFullWidth } from "../hooks/useChatFullWidth";
 import { useChatOverview } from "../hooks/useChatOverview";
 import {
 	ChatOverviewCardLoadingRows,
+	ChatOverviewCardRegion,
 	ChatOverviewCardShell,
 	chatOverviewCardPositionClassName,
 	chatOverviewReserveClassName,
@@ -209,7 +210,7 @@ export const AgentChatPageSkeleton: React.FC = () => {
 					<Skeleton className="size-8 rounded-md" />
 					{!rightPanel.open && panelToggleSkeleton}
 				</div>
-				<div className="relative flex min-h-0 flex-1 flex-col">
+				<ChatOverviewCardRegion>
 					{isOverviewCardDocked && <ChatOverviewCardSkeleton />}
 					<div className="flex min-h-0 flex-1 flex-col overflow-hidden pr-[var(--chat-overview-reserve,0px)] scrollbar-gutter-stable scrollbar-thin">
 						<div className="px-4">
@@ -224,7 +225,7 @@ export const AgentChatPageSkeleton: React.FC = () => {
 						</div>
 					</div>
 					<ChatInputSkeleton fullWidth={chatFullWidth} />
-				</div>
+				</ChatOverviewCardRegion>
 			</div>
 			{rightPanel.open && (
 				<div

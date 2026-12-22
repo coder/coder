@@ -32,7 +32,10 @@ import type { EditingTarget } from "../components/ChatConversation/types";
 import { DesktopPanelContext } from "../components/ChatElements/tools/DesktopPanelContext";
 import { getPreviewAccess } from "../components/ChatElements/tools/OpenPreviewTool";
 import { ChatOverviewCard } from "../components/ChatOverviewCard";
-import { chatOverviewReserveClassName } from "../components/ChatOverviewCardShell";
+import {
+	ChatOverviewCardRegion,
+	chatOverviewReserveClassName,
+} from "../components/ChatOverviewCardShell";
 import type { OverviewTarget } from "../components/ChatOverviewCardView";
 import type { SendChatMessageOptions } from "../components/ChatPageContent";
 import { ChatPageInput, ChatPageTimeline } from "../components/ChatPageContent";
@@ -736,7 +739,7 @@ export const AgentChatPageView: React.FC<AgentChatPageViewProps> = ({
 								}}
 							/>
 						</div>
-						<div className="relative flex min-h-0 flex-1 flex-col">
+						<ChatOverviewCardRegion>
 							{isOverviewCardShown && (
 								<ChatOverviewCard
 									ref={overviewCardRef}
@@ -853,7 +856,7 @@ export const AgentChatPageView: React.FC<AgentChatPageViewProps> = ({
 									/>
 								</div>
 							)}
-						</div>
+						</ChatOverviewCardRegion>
 					</div>
 					<RightPanel
 						contentRef={panelContentRef}
@@ -1116,7 +1119,7 @@ export const AgentChatPageLoadingView: React.FC<
 					}}
 					overviewToggle={overviewToggle}
 				/>
-				<div className="relative flex min-h-0 flex-1 flex-col">
+				<ChatOverviewCardRegion>
 					{isOverviewCardShown && (
 						<ChatOverviewCardSkeleton
 							ref={overviewCardRef}
@@ -1156,7 +1159,7 @@ export const AgentChatPageLoadingView: React.FC<
 							canConfigureAgentSetup={false}
 						/>
 					</div>
-				</div>
+				</ChatOverviewCardRegion>
 			</div>
 			{showRightPanel && (
 				<RightPanel

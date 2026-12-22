@@ -84,7 +84,7 @@ const meta: Meta<typeof ChatOverviewCard> = {
 	decorators: [
 		withAuthProvider,
 		withDashboardProvider,
-		// The card's height limit is a share of its positioned parent's height.
+		// The positioned parent's height limits the card's.
 		(Story) => (
 			<div className="relative h-screen w-80">
 				<Story />

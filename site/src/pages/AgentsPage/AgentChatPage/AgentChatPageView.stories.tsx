@@ -942,45 +942,6 @@ export const OverviewCardOverNarrowTranscript: Story = {
 	play: openOverview,
 };
 
-/**
- * A banner under the top bar moves the card down. The card gets shorter and
- * scrolls, so its bottom edge stays inside the chat.
- */
-export const OverviewCardBelowBanner: Story = {
-	decorators: [overviewCardFrame(1920 - LEFT_SIDEBAR_DEFAULT_WIDTH, 520)],
-	beforeEach: resetChatFullWidthStorage,
-	render: () => (
-		<StoryAgentChatPageView
-			store={overviewCardStore}
-			chat={{
-				...mockOverviewCardChat,
-				children: Array.from({ length: 5 }, (_, index) =>
-					buildChat({
-						id: `overview-sub-${index}`,
-						title: `Fix flaky test ${index + 1}`,
-						status: "running",
-						parent_chat_id: AGENT_ID,
-					}),
-				),
-			}}
-			gitWatcher={{
-				...mockOverviewCardGitWatcher,
-				repositories: new Map(
-					["api", "cli", "coder", "docs", "site"].map((name) => [
-						`/home/coder/${name}`,
-						{
-							repo_root: `/home/coder/${name}`,
-							branch: "main",
-							unified_diff: "",
-						},
-					]),
-				),
-			}}
-			modelCatalogError={new Error("Failed to refresh available models.")}
-		/>
-	),
-};
-
 const renderOverviewCardStoryWithRightPanel = () => (
 	<StoryAgentChatPageView
 		store={overviewCardStore}
@@ -1071,6 +1032,67 @@ const mockOverviewCardTwoPullRequestsChat: Partial<TypesGen.Chat> = {
 			deletions: 3,
 		},
 	],
+};
+
+const mockOverviewCardManyRowsChat: Partial<TypesGen.Chat> = {
+	...mockOverviewCardTwoPullRequestsChat,
+	children: Array.from({ length: 5 }, (_, index) =>
+		buildChat({
+			id: `overview-sub-${index}`,
+			title: `Fix flaky test ${index + 1}`,
+			status: "running",
+			parent_chat_id: AGENT_ID,
+		}),
+	),
+};
+
+const mockOverviewCardManyRowsGitWatcher: React.ComponentProps<
+	typeof AgentChatPageView
+>["gitWatcher"] = {
+	...mockOverviewCardGitWatcher,
+	repositories: new Map(
+		["api", "cli", "coder", "docs", "infra", "site", "tools"].map((name) => [
+			`/home/coder/${name}`,
+			{ repo_root: `/home/coder/${name}`, branch: "main", unified_diff: "" },
+		]),
+	),
+};
+
+/** In a tall chat, the card grows to fit its rows instead of scrolling. */
+export const OverviewCardFitsRowsInTallChat: Story = {
+	decorators: [overviewCardFrame(1920 - LEFT_SIDEBAR_DEFAULT_WIDTH, 900)],
+	beforeEach: resetChatFullWidthStorage,
+	render: () => (
+		<StoryAgentChatPageView
+			store={overviewCardStore}
+			chat={mockOverviewCardManyRowsChat}
+			gitWatcher={mockOverviewCardManyRowsGitWatcher}
+		/>
+	),
+	play: async ({ canvasElement }) => {
+		await userEvent.click(
+			await within(canvasElement).findByRole("button", {
+				name: "Show 4 more repositories",
+			}),
+		);
+	},
+};
+
+/**
+ * A banner under the top bar moves the card down. The card gets shorter and
+ * scrolls, so its bottom edge stays inside the chat.
+ */
+export const OverviewCardBelowBanner: Story = {
+	decorators: [overviewCardFrame(1920 - LEFT_SIDEBAR_DEFAULT_WIDTH, 520)],
+	beforeEach: resetChatFullWidthStorage,
+	render: () => (
+		<StoryAgentChatPageView
+			store={overviewCardStore}
+			chat={mockOverviewCardManyRowsChat}
+			gitWatcher={mockOverviewCardManyRowsGitWatcher}
+			modelCatalogError={new Error("Failed to refresh available models.")}
+		/>
+	),
 };
 
 const OverviewCardWithRightPanel: React.FC = () => {

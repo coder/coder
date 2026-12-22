@@ -23,9 +23,16 @@ export const CHAT_OVERVIEW_DOCKED_MIN_WIDTH_REM = 72;
 export const CHAT_OVERVIEW_CLEAR_MIN_WIDTH_REM = 89.5;
 
 /**
- * Places the card at the top right of its positioned parent and limits its
- * height to that parent. The parent is the part of the chat column below the
- * header, so banners in the header shorten the card.
+ * The part of the chat column below the header. It holds the card, so banners
+ * in the header shorten the card instead of pushing its bottom out of view.
+ */
+export const ChatOverviewCardRegion: React.FC<React.PropsWithChildren> = ({
+	children,
+}) => <div className="relative flex min-h-0 flex-1 flex-col">{children}</div>;
+
+/**
+ * Places the card at the top right of `ChatOverviewCardRegion`. The
+ * height limit is the region less the top offset and 3rem of space below.
  */
 export const chatOverviewCardPositionClassName =
 	"absolute top-2 right-4 z-20 max-h-[calc(100%-3.5rem)]";
