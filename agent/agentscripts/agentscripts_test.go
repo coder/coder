@@ -2,6 +2,7 @@ package agentscripts_test
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -77,7 +78,7 @@ func TestScriptStartErrors(t *testing.T) {
 			}}, api.ScriptCompleted))
 			err := runner.Execute(ctx, agentscripts.ExecuteAllScripts)
 			require.ErrorIs(t, err, tc.cause)
-			if tc.cause != syscall.E2BIG {
+			if !errors.Is(tc.cause, syscall.E2BIG) {
 				require.NotContains(t, err.Error(), "Run the script from a file instead.")
 				return
 			}

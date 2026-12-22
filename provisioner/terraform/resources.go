@@ -1149,9 +1149,9 @@ func validateDarwinScriptLength(length int) (int, bool) {
 }
 
 func validateWindowsScriptLength(script string) (int, bool) {
-	// Each code point requires at least one Windows command unit, extending command length
-	const maxRunes = windowsMaxCommandUnits - windowsCommandOverheadBytes
-	return windowsMaxCommandUnits, len(script) <= maxRunes
+	// Count bytes as a conservative estimate of Windows command units.
+	const maxScriptBytes = windowsMaxCommandUnits - windowsCommandOverheadBytes
+	return maxScriptBytes, len(script) <= maxScriptBytes
 }
 
 func convertScheduling(scheduling provider.Scheduling) *proto.Scheduling {

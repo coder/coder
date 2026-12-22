@@ -9,8 +9,7 @@ import (
 	"cdr.dev/slog/v3"
 )
 
-// windows.ERROR_FILENAME_EXCED_RANGE
-const commandSizeError = 206
+const errCommandSize syscall.Errno = 206
 
 func cmdSysProcAttr() *syscall.SysProcAttr {
 	return &syscall.SysProcAttr{}
