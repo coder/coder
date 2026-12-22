@@ -5655,11 +5655,11 @@ func TestStructuredLogging(t *testing.T) {
 	}
 }
 
-// TestRecordWarningsOmitContent asserts that prompt, tool input, model
-// thought and metadata content stays out of every log line coderd emits while
-// recording, including the warning for malformed attribution, when structured
-// logging is off. That warning is emitted at every log level.
-func TestRecordWarningsOmitContent(t *testing.T) {
+// TestRecordLogsOmitContent asserts that, with structured logging off, no
+// prompt, tool input, model thought or metadata content reaches any line coderd
+// logs while recording, at any level. It drives the malformed attribution
+// warning, which is emitted at every log level.
+func TestRecordLogsOmitContent(t *testing.T) {
 	t.Parallel()
 
 	const (

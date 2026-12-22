@@ -16,6 +16,7 @@ import (
 	"go.opentelemetry.io/otel/trace"
 
 	"cdr.dev/slog/v3"
+	"cdr.dev/slog/v3/sloggers/slogjson"
 	"github.com/coder/coder/v2/aibridge"
 	"github.com/coder/coder/v2/aibridge/aibridgetest"
 	"github.com/coder/coder/v2/aibridge/config"
@@ -78,6 +79,8 @@ type bridgeConfig struct {
 	// recorderMiddleware is inserted below the logging middleware, as the
 	// bridge pool does for deployment record policy.
 	recorderMiddleware []recorder.Middleware
+	// logSink, if set, also receives every log line as JSON.
+	logSink io.Writer
 }
 
 // bridgeTestServer wraps an httptest.Server running a RequestBridge or, in
@@ -167,6 +170,12 @@ func withMCP(p mcp.ServerProxier) bridgeOption {
 }
 
 // withActor sets the actor ID and username for the BaseContext.
+// withLogSink copies every log line the bridge writes to w as JSON, in
+// addition to the test log.
+func withLogSink(w io.Writer) bridgeOption {
+	return func(c *bridgeConfig) { c.logSink = w }
+}
+
 func withActor(id uuid.UUID, username string) bridgeOption {
 	return func(c *bridgeConfig) { c.actorID = id; c.actorUsername = username }
 }
@@ -201,6 +210,9 @@ func newBridgeTestServer(
 		cfg.tracer = defaultTracer
 	}
 	cfg.logger = newLogger(t)
+	if cfg.logSink != nil {
+		cfg.logger = cfg.logger.AppendSinks(slogjson.Sink(cfg.logSink))
+	}
 	if cfg.mcpProxy == nil && !cfg.noMCPProxy {
 		cfg.mcpProxy = newNoopMCPManager()
 	}

@@ -13,6 +13,7 @@ import (
 	"net/http/httptest"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -3899,4 +3900,106 @@ func writeBedrockEventStream(w http.ResponseWriter, events ...string) error {
 		flusher.Flush()
 	}
 	return nil
+}
+
+// lockedBuffer is a [bytes.Buffer] that is safe to write from the bridge while
+// the test reads it.
+type lockedBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *lockedBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *lockedBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
+}
+
+// TestStreamingAccumulateFailureOmitsContent asserts that the lines the
+// streaming interceptors log when an upstream event cannot be accumulated carry
+// no model output. They are logged whatever the structured logging setting.
+func TestStreamingAccumulateFailureOmitsContent(t *testing.T) {
+	t.Parallel()
+
+	const outputCanary = "canary-output-3a7f1c58"
+
+	cases := []struct {
+		name    string
+		path    string
+		fixture []byte
+		// stream is the upstream response, built so that the event carrying
+		// outputCanary fails accumulation.
+		stream      string
+		wantMessage string
+	}{
+		{
+			name:    "Messages",
+			path:    pathAnthropicMessages,
+			fixture: fixtures.AntSimple,
+			// A delta with no content block before it cannot be accumulated.
+			stream: `event: message_start
+data: {"type":"message_start","message":{"id":"msg_1","type":"message","role":"assistant","model":"claude-sonnet-4-0","content":[],"stop_reason":null,"stop_sequence":null,"usage":{"input_tokens":1,"output_tokens":1}}}
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"` + outputCanary + `"}}
+
+event: message_delta
+data: {"type":"message_delta","delta":{"stop_reason":"end_turn","stop_sequence":null},"usage":{"output_tokens":1}}
+
+event: message_stop
+data: {"type":"message_stop"}
+
+`,
+			wantMessage: "failed to accumulate streaming events",
+		},
+		{
+			name:    "ChatCompletions",
+			path:    pathOpenAIChatCompletions,
+			fixture: fixtures.OaiChatSimple,
+			// A chunk whose ID differs from the first chunk's cannot be
+			// accumulated.
+			stream: `data: {"id":"chatcmpl-1","object":"chat.completion.chunk","created":1,"model":"gpt-4.1","choices":[{"index":0,"delta":{"role":"assistant","content":"hello"},"finish_reason":null}]}
+
+data: {"id":"chatcmpl-2","object":"chat.completion.chunk","created":1,"model":"gpt-4.1","choices":[{"index":0,"delta":{"content":"` + outputCanary + `"},"finish_reason":null}]}
+
+data: {"id":"chatcmpl-1","object":"chat.completion.chunk","created":1,"model":"gpt-4.1","choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}
+
+data: [DONE]
+
+`,
+			wantMessage: "failed to accumulate chunk",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			ctx, cancel := context.WithTimeout(t.Context(), testutil.WaitLong)
+			t.Cleanup(cancel)
+
+			upstream := testutil.NewMockUpstream(ctx, t, testutil.UpstreamResponse{Streaming: []byte(tc.stream)})
+			logs := &lockedBuffer{}
+			bridgeServer := newBridgeTestServer(ctx, t, upstream.URL, withLogSink(logs))
+
+			reqBody, err := sjson.SetBytes(fixtures.Parse(t, tc.fixture).Request(), "stream", true)
+			require.NoError(t, err)
+			resp, err := bridgeServer.makeRequest(t, http.MethodPost, tc.path, reqBody)
+			require.NoError(t, err)
+			_, err = io.ReadAll(resp.Body)
+			require.NoError(t, err)
+			require.NoError(t, resp.Body.Close())
+			bridgeServer.awaitRecordings(t)
+
+			out := logs.String()
+			require.Contains(t, out, tc.wantMessage)
+			require.NotContains(t, out, outputCanary, "model output reached the log output")
+		})
+	}
 }
