@@ -9,9 +9,9 @@ import {
 	waitFor,
 	within,
 } from "storybook/test";
-import type { GetLicensesResponse } from "#/api/api";
+import { API, type GetLicensesResponse } from "#/api/api";
 import { licensesKey } from "#/api/queries/licenses";
-import { meAISpendKey, meOrganizationsAISpendKey } from "#/api/queries/users";
+import { meAISpendKey } from "#/api/queries/users";
 import type {
 	Entitlements,
 	FeatureName,
@@ -58,6 +58,16 @@ const mockZeroSpendAISpend: UserAISpendStatus = {
 	current_spend_micros: 0,
 };
 
+const mockNegativeSpend: UserAISpendStatus = {
+	...MockUserAISpendStatus,
+	current_spend_micros: -1,
+};
+
+const mockNegativeLimit: UserAISpendStatus = {
+	...MockUserAISpendStatus,
+	effective_budget: { spend_limit_micros: -1, limit_source: "group" },
+};
+
 const mockZeroLimitAISpend: UserAISpendStatus = {
 	...MockUserAISpendStatus,
 	current_spend_micros: 0,
@@ -80,11 +90,12 @@ const aiCostControl: { features: FeatureName[] } = {
 	features: ["aibridge"],
 };
 
-// Seeds the per-organization request that the menu always makes, so that
-// single-organization stories don't send it to a server.
-const singleOrgAISpendQuery = {
-	key: meOrganizationsAISpendKey,
-	data: MockUserOrganizationsAISpendStatus,
+const mockAISpend = (
+	spend: UserAISpendStatus = MockUserAISpendStatus,
+	organizations: UserOrganizationsAISpendStatus = MockUserOrganizationsAISpendStatus,
+): void => {
+	spyOn(API, "getUserAISpend").mockResolvedValue(spend);
+	spyOn(API, "getUserOrganizationsAISpend").mockResolvedValue(organizations);
 };
 
 const meta: Meta<typeof UserDropdown> = {
@@ -141,13 +152,8 @@ const Example: Story = {
 };
 
 export const WithAISpend: Story = {
-	parameters: {
-		...aiCostControl,
-		queries: [
-			singleOrgAISpendQuery,
-			{ key: meAISpendKey, data: MockUserAISpendStatus },
-		],
-	},
+	parameters: aiCostControl,
+	beforeEach: () => mockAISpend(),
 	play: async ({ canvasElement, step }) => {
 		await step("shows AI spend", async () => {
 			await openDropdown(canvasElement);
@@ -166,16 +172,8 @@ export const WithAISpend: Story = {
 };
 
 export const AISpendWarning: Story = {
-	parameters: {
-		...aiCostControl,
-		queries: [
-			singleOrgAISpendQuery,
-			{
-				key: meAISpendKey,
-				data: mockWarningAISpend,
-			},
-		],
-	},
+	parameters: aiCostControl,
+	beforeEach: () => mockAISpend(mockWarningAISpend),
 	play: async ({ canvasElement, step }) => {
 		await step("shows the warning marker near the limit", async () => {
 			await openDropdown(canvasElement);
@@ -194,16 +192,8 @@ export const AISpendWarning: Story = {
 };
 
 export const AISpendAtLimit: Story = {
-	parameters: {
-		...aiCostControl,
-		queries: [
-			singleOrgAISpendQuery,
-			{
-				key: meAISpendKey,
-				data: mockAtLimitAISpend,
-			},
-		],
-	},
+	parameters: aiCostControl,
+	beforeEach: () => mockAISpend(mockAtLimitAISpend),
 	play: async ({ canvasElement, step }) => {
 		await step("marks spend at the limit as exceeded", async () => {
 			await openDropdown(canvasElement);
@@ -221,16 +211,8 @@ export const AISpendAtLimit: Story = {
 };
 
 export const AISpendExceeded: Story = {
-	parameters: {
-		...aiCostControl,
-		queries: [
-			singleOrgAISpendQuery,
-			{
-				key: meAISpendKey,
-				data: mockExceededAISpend,
-			},
-		],
-	},
+	parameters: aiCostControl,
+	beforeEach: () => mockAISpend(mockExceededAISpend),
 	play: async ({ canvasElement, step }) => {
 		await step("shows the exceeded marker at the limit", async () => {
 			await openDropdown(canvasElement);
@@ -249,32 +231,16 @@ export const AISpendExceeded: Story = {
 };
 
 export const AISpendUnlimited: Story = {
-	parameters: {
-		...aiCostControl,
-		queries: [
-			singleOrgAISpendQuery,
-			{
-				key: meAISpendKey,
-				data: mockUnlimitedAISpend,
-			},
-		],
-	},
+	parameters: aiCostControl,
+	beforeEach: () => mockAISpend(mockUnlimitedAISpend),
 	play: async ({ canvasElement }) => {
 		await openDropdown(canvasElement);
 	},
 };
 
 export const AISpendZeroSpend: Story = {
-	parameters: {
-		...aiCostControl,
-		queries: [
-			singleOrgAISpendQuery,
-			{
-				key: meAISpendKey,
-				data: mockZeroSpendAISpend,
-			},
-		],
-	},
+	parameters: aiCostControl,
+	beforeEach: () => mockAISpend(mockZeroSpendAISpend),
 	play: async ({ canvasElement, step }) => {
 		await step("shows zero spend with an empty bar", async () => {
 			await openDropdown(canvasElement);
@@ -292,16 +258,8 @@ export const AISpendZeroSpend: Story = {
 };
 
 export const AISpendZeroLimit: Story = {
-	parameters: {
-		...aiCostControl,
-		queries: [
-			singleOrgAISpendQuery,
-			{
-				key: meAISpendKey,
-				data: mockZeroLimitAISpend,
-			},
-		],
-	},
+	parameters: aiCostControl,
+	beforeEach: () => mockAISpend(mockZeroLimitAISpend),
 	play: async ({ canvasElement, step }) => {
 		await step("shows a zero limit as exceeded", async () => {
 			await openDropdown(canvasElement);
@@ -323,16 +281,12 @@ export const AISpendZeroLimit: Story = {
 };
 
 export const MultiOrgAISpend: Story = {
-	parameters: {
-		...aiCostControl,
-		queries: [
-			{ key: meAISpendKey, data: MockUserAISpendStatus },
-			{
-				key: meOrganizationsAISpendKey,
-				data: MockMultiOrgUserOrganizationsAISpendStatus,
-			},
-		],
-	},
+	parameters: aiCostControl,
+	beforeEach: () =>
+		mockAISpend(
+			MockUserAISpendStatus,
+			MockMultiOrgUserOrganizationsAISpendStatus,
+		),
 	play: async ({ canvasElement }) => {
 		const menu = await openDropdown(canvasElement);
 		await menu.findByRole("menuitem", { name: /^Organization:/ });
@@ -340,16 +294,12 @@ export const MultiOrgAISpend: Story = {
 };
 
 export const MultiOrgAISpendPicker: Story = {
-	parameters: {
-		...aiCostControl,
-		queries: [
-			{ key: meAISpendKey, data: MockUserAISpendStatus },
-			{
-				key: meOrganizationsAISpendKey,
-				data: MockMultiOrgUserOrganizationsAISpendStatus,
-			},
-		],
-	},
+	parameters: aiCostControl,
+	beforeEach: () =>
+		mockAISpend(
+			MockUserAISpendStatus,
+			MockMultiOrgUserOrganizationsAISpendStatus,
+		),
 	play: async ({ canvasElement }) => {
 		const menu = await openDropdown(canvasElement);
 		await userEvent.click(
@@ -359,16 +309,12 @@ export const MultiOrgAISpendPicker: Story = {
 };
 
 export const MultiOrgAISpendExceeded: Story = {
-	parameters: {
-		...aiCostControl,
-		queries: [
-			{ key: meAISpendKey, data: MockMultiOrgExceededUserAISpendStatus },
-			{
-				key: meOrganizationsAISpendKey,
-				data: MockMultiOrgExceededUserOrganizationsAISpendStatus,
-			},
-		],
-	},
+	parameters: aiCostControl,
+	beforeEach: () =>
+		mockAISpend(
+			MockMultiOrgExceededUserAISpendStatus,
+			MockMultiOrgExceededUserOrganizationsAISpendStatus,
+		),
 	play: async ({ canvasElement }) => {
 		const menu = await openDropdown(canvasElement);
 		await menu.findByRole("menuitem", { name: /^Organization:/ });
@@ -376,13 +322,9 @@ export const MultiOrgAISpendExceeded: Story = {
 };
 
 export const MultiOrgAISpendUnavailable: Story = {
-	parameters: {
-		...aiCostControl,
-		queries: [
-			{ key: meAISpendKey, data: MockUserAISpendStatus },
-			{ key: meOrganizationsAISpendKey, data: mockMultiOrgInvalidAISpend },
-		],
-	},
+	parameters: aiCostControl,
+	beforeEach: () =>
+		mockAISpend(MockUserAISpendStatus, mockMultiOrgInvalidAISpend),
 	play: async ({ canvasElement }) => {
 		const menu = await openDropdown(canvasElement);
 		await menu.findByRole("menuitem", { name: /^Organization:/ });
@@ -399,26 +341,13 @@ export const AvatarBorderDisabled: Story = {
 };
 
 export const AvatarBorderNormal: Story = {
-	parameters: {
-		...aiCostControl,
-		queries: [
-			singleOrgAISpendQuery,
-			{ key: meAISpendKey, data: MockUserAISpendStatus },
-		],
-	},
+	parameters: aiCostControl,
+	beforeEach: () => mockAISpend(),
 };
 
 export const AvatarBorderWarning: Story = {
-	parameters: {
-		...aiCostControl,
-		queries: [
-			singleOrgAISpendQuery,
-			{
-				key: meAISpendKey,
-				data: mockWarningAISpend,
-			},
-		],
-	},
+	parameters: aiCostControl,
+	beforeEach: () => mockAISpend(mockWarningAISpend),
 	play: async ({ canvasElement, step }) => {
 		await step("labels the trigger with the warning state", async () => {
 			const canvas = within(canvasElement);
@@ -430,16 +359,8 @@ export const AvatarBorderWarning: Story = {
 };
 
 export const AvatarBorderExceeded: Story = {
-	parameters: {
-		...aiCostControl,
-		queries: [
-			singleOrgAISpendQuery,
-			{
-				key: meAISpendKey,
-				data: mockExceededAISpend,
-			},
-		],
-	},
+	parameters: aiCostControl,
+	beforeEach: () => mockAISpend(mockExceededAISpend),
 	play: async ({ canvasElement, step }) => {
 		await step("labels the trigger with the exceeded state", async () => {
 			const canvas = within(canvasElement);
@@ -451,16 +372,8 @@ export const AvatarBorderExceeded: Story = {
 };
 
 export const AISpendHiddenOnInvalidData: Story = {
-	parameters: {
-		...aiCostControl,
-		queries: [
-			singleOrgAISpendQuery,
-			{
-				key: meAISpendKey,
-				data: { ...MockUserAISpendStatus, current_spend_micros: -1 },
-			},
-		],
-	},
+	parameters: aiCostControl,
+	beforeEach: () => mockAISpend(mockNegativeSpend),
 	play: async ({ canvasElement, step }) => {
 		await step("hides AI spend on invalid data", async () => {
 			await openDropdown(canvasElement);
@@ -470,19 +383,8 @@ export const AISpendHiddenOnInvalidData: Story = {
 };
 
 export const AISpendHiddenOnNegativeLimit: Story = {
-	parameters: {
-		...aiCostControl,
-		queries: [
-			singleOrgAISpendQuery,
-			{
-				key: meAISpendKey,
-				data: {
-					...MockUserAISpendStatus,
-					effective_budget: { spend_limit_micros: -1, limit_source: "group" },
-				},
-			},
-		],
-	},
+	parameters: aiCostControl,
+	beforeEach: () => mockAISpend(mockNegativeLimit),
 	play: async ({ canvasElement, step }) => {
 		await step("hides AI spend on a negative limit", async () => {
 			await openDropdown(canvasElement);
