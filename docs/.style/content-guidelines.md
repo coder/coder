@@ -358,6 +358,20 @@ These govern *how* content enters the docs, for both humans and the doc-check ag
 
      It fails when a route that worked on the base branch neither exists nor redirects.
      The failure prints a rule you can paste into the file.
+  4. Keep the redirects to as few rules as possible.
+
+     Never chain redirects.
+     When a page that already has redirects moves again, point every rule that targets its old route straight at the new route, and add a rule for the old route itself.
+     A rule from `a` to `b` plus a rule from `b` to `c` becomes a rule from `a` to `c` and a rule from `b` to `c`.
+     `make lint/docs-redirects` fails on a chain.
+
+     Merge rules that share a destination.
+     When a whole section leaves the docs for one page, and no page will live under its prefix again, write one `/*` rule for the prefix instead of a rule for each route.
+     Don't fold existing exact rules into a `/*` rule.
+     The redirect check remembers only the prefix of a `/*` rule, so a later change that removes or narrows it can break the old routes without a failure.
+     When you remove or narrow a `/*` rule, add an exact rule for each route it covered.
+     A `source` is one route or one prefix, so rules that share a destination but no prefix stay separate.
+     One rule for several sources is an [open item](#open-items).
 
   The redirect serves readers who arrive from outside the docs, such as a bookmark or a search result, because a redirect beats a 404.
 
@@ -496,5 +510,10 @@ Update this section as they land.
   The repo has Playwright e2e infrastructure under `site/e2e/`, so an agent workspace generating screenshots is plausible but unproven.
   If it becomes real, revisit loosening the screenshots policy.
   Until then, the screenshot rules in [What belongs in the docs](#what-belongs-in-the-docs) govern.
+- **One redirect rule for several sources.**
+  A rule from `a` to `c` plus a rule from `b` to `c` should become one rule with both sources.
+  Today a `source` is one route or one prefix.
+  The redirect check and the website build that reads `docs/redirects.json` both need to accept several sources first, and then the redirect rule in [Structural rules](#structural-rules) changes to match.
+  Until then, follow that rule as written.
 - **doc-check redirect suggestions.**
   When doc-check detects a moved or renamed page, it should suggest the exact `docs/redirects.json` entry in a code block, so applying it is at most a copy-paste job.
