@@ -2870,6 +2870,12 @@ func TestAgent_ReconnectingPTY(t *testing.T) {
 				t.Cleanup(func() {
 					_ = exec.Command(tmuxPath, "-L", tmuxSocket, "kill-server").Run()
 				})
+				// tmux builds with systemd support block the server on a user
+				// D-Bus call before attaching, so a slow host bus hangs the pane.
+				for _, key := range []string{"DBUS_SESSION_BUS_ADDRESS", "XDG_RUNTIME_DIR"} {
+					t.Setenv(key, "")
+					require.NoError(t, os.Unsetenv(key))
+				}
 				// Keep the pane alive with a shell builtin until the read loop sees
 				// the glyphs, otherwise tmux can restore the alternate screen first.
 				command := fmt.Sprintf(
