@@ -1,3 +1,4 @@
+import { cn } from "cn";
 import { useState } from "react";
 import { useQuery } from "react-query";
 import { getErrorMessage } from "#/api/errors";
@@ -25,6 +26,7 @@ type UserDropdownProps = {
 	codernautsEnabled?: boolean;
 	onSignOut: () => void;
 	canViewLicenses: boolean;
+	avatarSize?: "sm" | "lg";
 };
 
 export const UserDropdown: React.FC<UserDropdownProps> = ({
@@ -34,6 +36,7 @@ export const UserDropdown: React.FC<UserDropdownProps> = ({
 	codernautsEnabled,
 	onSignOut,
 	canViewLicenses,
+	avatarSize = "lg",
 }) => {
 	const aibridgeVisible = Boolean(useFeatureVisibility().aibridge);
 	const siteWideQuery = useQuery({
@@ -66,9 +69,18 @@ export const UserDropdown: React.FC<UserDropdownProps> = ({
 			<DropdownMenuTrigger asChild>
 				<button
 					type="button"
-					className="relative bg-transparent cursor-pointer p-0"
+					className={cn(
+						"relative bg-transparent cursor-pointer p-0",
+						avatarSize === "sm" &&
+							"size-6 rounded-sm focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-content-link",
+					)}
 				>
-					<Avatar fallback={user.username} src={user.avatar_url} size="lg" />
+					<Avatar
+						fallback={user.username}
+						src={user.avatar_url}
+						size={avatarSize}
+						className={avatarSize === "sm" ? "rounded-sm" : undefined}
+					/>
 					<span className="sr-only">
 						{indicator ? `User menu. ${indicator.label}` : "User menu"}
 					</span>

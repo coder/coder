@@ -49,6 +49,8 @@ const buttonVariants = cva(
 				sm: "min-w-20 h-8 px-2 py-1.5 text-xs [&>svg]:size-icon-sm [&>img]:size-icon-sm",
 				xs: "min-w-8 py-1 px-2 text-2xs rounded-md",
 				icon: "size-8 px-1.5 [&>svg]:size-icon-sm [&>img]:size-icon-sm",
+				"icon-md":
+					"size-9 px-0 [&>svg]:size-icon-sm [&>svg]:p-0 [&>img]:size-icon-sm [&>img]:p-0",
 				"icon-lg": "size-10 px-2 [&>svg]:size-icon-lg [&>img]:size-icon-lg",
 			},
 		},

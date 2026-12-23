@@ -7,6 +7,7 @@ import type {
 	UpdateInboxNotificationReadStatusResponse,
 } from "#/api/typesGenerated";
 import { toast } from "#/components/Toaster/toast";
+import type { InboxButtonVariant } from "./InboxButton";
 import { InboxPopover } from "./InboxPopover";
 
 const NOTIFICATIONS_QUERY_KEY = ["notifications"];
@@ -14,6 +15,7 @@ const NOTIFICATIONS_LIMIT = 25; // This is hard set in the API
 
 type NotificationsInboxProps = {
 	defaultOpen?: boolean;
+	triggerVariant?: InboxButtonVariant;
 	fetchNotifications: (
 		startingBeforeId?: string,
 	) => Promise<ListInboxNotificationsResponse>;
@@ -25,6 +27,7 @@ type NotificationsInboxProps = {
 
 export const NotificationsInbox: React.FC<NotificationsInboxProps> = ({
 	defaultOpen,
+	triggerVariant,
 	fetchNotifications,
 	markAllAsRead,
 	markNotificationAsRead,
@@ -160,6 +163,7 @@ export const NotificationsInbox: React.FC<NotificationsInboxProps> = ({
 	return (
 		<InboxPopover
 			defaultOpen={defaultOpen}
+			triggerVariant={triggerVariant}
 			notifications={inboxRes?.notifications}
 			unreadCount={inboxRes?.unread_count ?? 0}
 			error={error}

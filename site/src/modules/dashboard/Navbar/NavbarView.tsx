@@ -13,8 +13,8 @@ import {
 	canViewAdminSettings,
 } from "./AdminSettings";
 import { AdminSettingsDropdown } from "./DeploymentDropdown";
-import { MobileMenu } from "./MobileMenu";
 import { ProxyMenu } from "./ProxyMenu";
+import { SectionSwitcher } from "./SectionSwitcher";
 import { SupportIcon } from "./SupportIcon";
 import { UserDropdown } from "./UserDropdown/UserDropdown";
 
@@ -70,8 +70,15 @@ export const NavbarView: React.FC<NavbarViewProps> = ({
 			}}
 		>
 			<NavLink to="/workspaces">
-				<ProductLogo className="h-7" />
+				<ProductLogo className="size-6 md:size-7" />
 			</NavLink>
+			<div className="ml-2 md:hidden">
+				<SectionSwitcher
+					adminPermissions={adminPermissions}
+					canCreateChat={canCreateChat}
+					proxyContextValue={proxyContextValue}
+				/>
+			</div>
 
 			<NavItems className="ml-4 hidden md:flex" canCreateChat={canCreateChat} />
 
@@ -125,26 +132,14 @@ export const NavbarView: React.FC<NavbarViewProps> = ({
 					}
 				/>
 
-				<div className="hidden md:block">
-					<UserDropdown
-						user={user}
-						buildInfo={buildInfo}
-						supportLinks={supportLinks?.filter((link) => !isNavbarLink(link))}
-						codernautsEnabled={codernautsEnabled}
-						onSignOut={onSignOut}
-						canViewLicenses={canViewLicenses}
-					/>
-				</div>
-
-				<div className="md:hidden">
-					<MobileMenu
-						proxyContextValue={proxyContextValue}
-						adminPermissions={adminPermissions}
-						user={user}
-						supportLinks={supportLinks}
-						onSignOut={onSignOut}
-					/>
-				</div>
+				<UserDropdown
+					user={user}
+					buildInfo={buildInfo}
+					supportLinks={supportLinks?.filter((link) => !isNavbarLink(link))}
+					codernautsEnabled={codernautsEnabled}
+					onSignOut={onSignOut}
+					canViewLicenses={canViewLicenses}
+				/>
 			</div>
 		</div>
 	);

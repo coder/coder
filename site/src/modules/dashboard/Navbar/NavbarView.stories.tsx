@@ -5,7 +5,11 @@ import {
 	MockUserMember,
 	MockUserOwner,
 } from "#/testHelpers/entities";
-import { pixelWithDesktop, pixelWithTablet } from "#/testHelpers/pixel";
+import {
+	pixelWithDesktop,
+	pixelWithPhone,
+	pixelWithTablet,
+} from "#/testHelpers/pixel";
 import { mockEmptyInbox, withDashboardProvider } from "#/testHelpers/storybook";
 import { NavbarView } from "./NavbarView";
 
@@ -193,6 +197,17 @@ export const RcDevelBuild: Story = {
 			...MockBuildInfo,
 			version: "v2.33.0-rc.1-devel+727ec00f7",
 			external_url: "https://github.com/coder/coder/commit/727ec00f7",
+		},
+	},
+};
+
+export const MobileNavbar: Story = {
+	parameters: {
+		viewport: { defaultViewport: "shortMobile256" },
+		pixel: { matrix: pixelWithPhone },
+		reactRouter: {
+			location: { path: "/workspaces" },
+			routing: [{ path: "/workspaces", useStoryElement: true }],
 		},
 	},
 };

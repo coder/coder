@@ -1,13 +1,15 @@
+import { cn } from "cn";
 import { Link } from "react-router";
 import { DropdownMenuItem } from "#/components/DropdownMenu/DropdownMenu";
 
 /**
  * Permissions that determine which items appear in the Admin settings menu.
- * Shared by the desktop `DeploymentDropdown` and the mobile `MobileMenu` so
+ * Shared by the desktop `DeploymentDropdown` and mobile `SectionSwitcher` so
  * both surfaces render the same set of items from a single source of truth.
  */
 type AdminSettingsItemsProps = {
 	itemClassName?: string;
+	activePathname?: string;
 	permissions: AdminSettingsPermissions;
 };
 
@@ -28,46 +30,106 @@ export type AdminSettingsPermissions = {
  */
 export const AdminSettingsItems: React.FC<AdminSettingsItemsProps> = ({
 	itemClassName,
+	activePathname,
 	permissions,
 }) => {
 	return (
 		<>
 			{permissions.canViewDeployment && (
-				<DropdownMenuItem asChild className={itemClassName}>
-					<Link to="/deployment">Deployment</Link>
-				</DropdownMenuItem>
+				<AdminSettingsItem
+					to="/deployment"
+					itemClassName={itemClassName}
+					activePathname={activePathname}
+				>
+					Deployment
+				</AdminSettingsItem>
 			)}
 			{permissions.canViewOrganizations && (
-				<DropdownMenuItem asChild className={itemClassName}>
-					<Link to="/organizations">Organizations</Link>
-				</DropdownMenuItem>
+				<AdminSettingsItem
+					to="/organizations"
+					itemClassName={itemClassName}
+					activePathname={activePathname}
+				>
+					Organizations
+				</AdminSettingsItem>
 			)}
 			{permissions.canViewAISettings && (
-				<DropdownMenuItem asChild className={itemClassName}>
-					<Link to="/ai/settings">AI</Link>
-				</DropdownMenuItem>
+				<AdminSettingsItem
+					to="/ai/settings"
+					itemClassName={itemClassName}
+					activePathname={activePathname}
+				>
+					AI
+				</AdminSettingsItem>
 			)}
 			{permissions.canViewAuditLog && (
-				<DropdownMenuItem asChild className={itemClassName}>
-					<Link to="/audit">Audit logs</Link>
-				</DropdownMenuItem>
+				<AdminSettingsItem
+					to="/audit"
+					itemClassName={itemClassName}
+					activePathname={activePathname}
+				>
+					Audit logs
+				</AdminSettingsItem>
 			)}
 			{permissions.canViewConnectionLog && (
-				<DropdownMenuItem asChild className={itemClassName}>
-					<Link to="/connectionlog">Connection logs</Link>
-				</DropdownMenuItem>
+				<AdminSettingsItem
+					to="/connectionlog"
+					itemClassName={itemClassName}
+					activePathname={activePathname}
+				>
+					Connection logs
+				</AdminSettingsItem>
 			)}
 			{permissions.canViewAIBridge && (
-				<DropdownMenuItem asChild className={itemClassName}>
-					<Link to="/ai-gateway/sessions">AI sessions</Link>
-				</DropdownMenuItem>
+				<AdminSettingsItem
+					to="/ai-gateway/sessions"
+					itemClassName={itemClassName}
+					activePathname={activePathname}
+				>
+					AI sessions
+				</AdminSettingsItem>
 			)}
 			{permissions.canViewHealth && (
-				<DropdownMenuItem asChild className={itemClassName}>
-					<Link to="/health">Healthcheck</Link>
-				</DropdownMenuItem>
+				<AdminSettingsItem
+					to="/health"
+					itemClassName={itemClassName}
+					activePathname={activePathname}
+				>
+					Healthcheck
+				</AdminSettingsItem>
 			)}
 		</>
+	);
+};
+
+type AdminSettingsItemProps = {
+	to: string;
+	itemClassName?: string;
+	activePathname?: string;
+	children: React.ReactNode;
+};
+
+const AdminSettingsItem: React.FC<AdminSettingsItemProps> = ({
+	to,
+	itemClassName,
+	activePathname,
+	children,
+}) => {
+	const active =
+		activePathname === to || activePathname?.startsWith(`${to}/`) === true;
+	return (
+		<DropdownMenuItem
+			asChild
+			className={cn(
+				itemClassName,
+				active &&
+					"border-l-2 border-content-primary pl-1.5 font-semibold text-content-primary",
+			)}
+		>
+			<Link to={to} aria-current={active ? "page" : undefined}>
+				{children}
+			</Link>
+		</DropdownMenuItem>
 	);
 };
 

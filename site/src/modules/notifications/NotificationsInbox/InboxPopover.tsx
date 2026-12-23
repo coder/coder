@@ -11,7 +11,7 @@ import {
 } from "#/components/Popover/Popover";
 import { ScrollArea } from "#/components/ScrollArea/ScrollArea";
 import { Spinner } from "#/components/Spinner/Spinner";
-import { InboxButton } from "./InboxButton";
+import { InboxButton, type InboxButtonVariant } from "./InboxButton";
 import { InboxItem } from "./InboxItem";
 import { UnreadBadge } from "./UnreadBadge";
 
@@ -26,6 +26,7 @@ type InboxPopoverProps = {
 	onMarkNotificationAsRead: (notificationId: string) => void;
 	onLoadMoreNotifications: () => void;
 	defaultOpen?: boolean;
+	triggerVariant?: InboxButtonVariant;
 };
 
 // Tab and Shift+Tab wrap around the popover without scrolling, which can leave
@@ -39,6 +40,7 @@ const scrollKeyboardFocusIntoView = (event: React.FocusEvent) => {
 
 export const InboxPopover: React.FC<InboxPopoverProps> = ({
 	defaultOpen,
+	triggerVariant,
 	unreadCount,
 	notifications,
 	error,
@@ -55,7 +57,10 @@ export const InboxPopover: React.FC<InboxPopoverProps> = ({
 	return (
 		<Popover open={isOpen} onOpenChange={setIsOpen}>
 			<PopoverTrigger asChild>
-				<InboxButton unreadCount={unreadCount} />
+				<InboxButton
+					unreadCount={unreadCount}
+					triggerVariant={triggerVariant}
+				/>
 			</PopoverTrigger>
 			<PopoverContent
 				// The list scrolls inside the ScrollArea, which fills the popover's

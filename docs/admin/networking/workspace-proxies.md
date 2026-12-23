@@ -200,7 +200,8 @@ ENTRYPOINT ["/opt/coder", "wsproxy", "server"]
 
 ### Select a proxy
 
-Users can select a workspace proxy at the top-right of the browser-based Coder dashboard.
+On desktop, select a workspace proxy from the menu at the top-right of the dashboard.
+On a small screen, open the menu beside the Coder logo, then expand **Workspace proxy** to select a proxy.
 Workspace proxy preferences are cached by the web browser.
 If a proxy goes offline, the session will fall back to the primary proxy.
 This could take up to 60&nbsp;seconds.

@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useState } from "react";
+import { pixelWithPhone } from "#/testHelpers/pixel";
 import { InboxButton } from "./InboxButton";
 
 const meta: Meta<typeof InboxButton> = {
@@ -15,6 +16,17 @@ export const AllRead: Story = {};
 export const Unread: Story = {
 	args: {
 		unreadCount: 3,
+	},
+};
+
+export const Mobile: Story = {
+	args: {
+		unreadCount: 3,
+		triggerVariant: "mobile",
+	},
+	parameters: {
+		viewport: { defaultViewport: "shortMobile256" },
+		pixel: { matrix: pixelWithPhone },
 	},
 };
 
