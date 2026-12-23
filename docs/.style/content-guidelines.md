@@ -369,6 +369,20 @@ These govern *how* content enters the docs, for both humans and the doc-check ag
 
   Do not create a `docs/_redirects` file.
   That format isn't processed by [coder.com](https://coder.com).
+- **URL slugs are short verbs or nouns, and no word repeats within a path.**
+  Name each folder and file with the shortest verb or noun that names its task or concept, such as `workspaces/access`, `workspaces/manage/schedule.md`, `workspaces/personalize/dotfiles.md`, and `workspaces/devcontainers/customize.md`.
+  A folder slug doesn't restate the section it sits in: `templates/extend`, not `templates/extending-templates`.
+  A product name can repeat, as in `ides/vscode-based/vscode.md`.
+  Slugs use the task verb, not the gerund, as [No gerund-leading headings](./style-guide/capitalization-and-punctuation.md#no-gerund-leading-headings) describes.
+  A rename is a move, so it follows the previous rule: update the links and add a redirect.
+- **A page's file name matches the task in its title.**
+  A page titled "Share a workspace" is `share.md`, and a page titled "How workspaces work" is `how-workspaces-work.md`.
+  A group page, which introduces the pages in a folder, is that folder's `index.md`, never a file next to the folder.
+- **Content that moves off a page leaves one link behind.**
+  When content moves from one page to another, the page it left keeps one link to the content's new home, where readers would have looked for it.
+  Put the link in place of the removed section.
+  When that doesn't fit, put it in the page's introduction, and otherwise in its Learn more list.
+  Keep the removed section's anchor as a raw `<a id="..."></a>` tag next to that link, so old deep links land beside it.
 - **No emdash, endash, or ` -- ` as punctuation.**
   This applies in docs prose, code blocks, comments, and string literals.
   Use commas, parentheses, or periods, or restructure the sentence.

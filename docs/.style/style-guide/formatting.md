@@ -363,8 +363,10 @@ No Vale rule: Vale can't tell whether a callout carries a required action, so re
 Use tabs when the reader picks one path that applies to their situation: installation methods on different operating systems, platform-specific commands, or API client SDKs in different languages.
 Do not use tabs to hide information the reader needs regardless of choice.
 
-The docs site renders a `<div class="tabs">` wrapper with H3 children as a tabbed interface.
-The H3 heading text becomes the tab label, and everything from that H3 to the next H3 (or to the closing `</div>`) becomes the tab panel.
+The docs site renders a `<div class="tabs">` wrapper as a tabbed interface.
+The first heading inside the wrapper sets the tab level.
+Each heading at that level becomes a tab label, and everything from that heading to the next one at the same level (or to the closing `</div>`) becomes the tab panel.
+For which level to use, refer to [Tab headings sit one level below their section](#tab-headings-sit-one-level-below-their-section).
 
 **Do**:
 
@@ -393,6 +395,118 @@ winget install Coder.Coder
 ````
 
 Leave a blank line after the opening `<div>` and before the closing `</div>` so the Markdown processor parses the inner content as Markdown rather than HTML.
+
+*Documentation-only.
+No Vale rule.*
+
+### Tabs for every way to do a task
+
+When a page asks the reader to do something, give a tab for each way to do it, in this order: Dashboard, CLI, and REST API.
+Readers who prefer one interface then find it on every page.
+Leave out a tab only when that surface can't do the task, and confirm that in the code before you leave it out.
+
+The docs site keeps tab sets with the same labels in sync across pages, so use these labels exactly.
+`coder exp api` is experimental today.
+When it becomes generally available, every REST API tab also gets the matching `coder api` command.
+
+*Documentation-only.
+No Vale rule.*
+
+### Tabs for deployment settings
+
+Document a deployment setting with three tabs, in this order: Environment variable, CLI flag, and YAML.
+The order runs from the most common way to set it to the least common.
+Use these labels exactly on every page, so the tab sets stay in sync across pages.
+When a page documents two settings, give each setting its own section and its own tab set.
+
+*Documentation-only.
+No Vale rule.*
+
+### Tabs for workspace operating systems
+
+Do not assume that a workspace runs Linux.
+For a command that runs inside a workspace, use a tab for each operating system, ordered by how common it is in workspaces: Linux, Windows, and macOS.
+Include only the operating systems where the step applies.
+
+*Documentation-only.
+No Vale rule.*
+
+### Tab headings sit one level below their section
+
+A tab set's headings are one level below the heading of the section that holds it: H3 tabs in an H2 section, and H4 tabs in an H3 section.
+When one section holds two tab sets, give each tab set its own H3 sub-heading, with H4 headings for its tabs.
+Otherwise the repeated tab labels, such as Dashboard, CLI, and REST API, are sibling headings with the same text, and markdownlint's `MD024` (`siblings_only`) fails.
+
+**Do**:
+
+```markdown
+## Manage API tokens
+
+### Create a token
+
+<div class="tabs">
+
+#### Dashboard
+
+#### CLI
+
+</div>
+
+### Delete a token
+
+<div class="tabs">
+
+#### Dashboard
+
+#### CLI
+
+</div>
+```
+
+*Documentation-only.
+markdownlint `MD024` catches repeated sibling headings, not the heading level of a tab set.*
+
+### Cards for lists of destinations
+
+When a page lists destinations for the reader to choose from, put the list in a `<div class="cards">` wrapper.
+This applies to group pages, landing pages, hubs, and "Common tasks" sections.
+Do not use a `<children>` tag, a table of links, a bare list of links, or a series of sections that each say "This content moved to" another page.
+
+The docs site renders each item of the list as a card.
+Start each item with the link, then add a colon and one sentence that says what the reader can do there.
+
+**Do**:
+
+```markdown
+<div class="cards">
+
+- [SSH](./ssh.md): Open a shell from your terminal or any SSH client with the Coder CLI.
+- [Web terminal](./web-terminal.md): Open a shell in your browser, with nothing to install.
+
+</div>
+```
+
+**Don't**:
+
+```markdown
+## SSH
+
+This content moved to [SSH](./ssh.md).
+
+## Web terminal
+
+This content moved to [Web terminal](./web-terminal.md).
+```
+
+When cards replace sections, keep each old section's anchor as a raw `<a id="..."></a>` tag, so old deep links still land on the page.
+
+*Documentation-only.
+No Vale rule.*
+
+### Pointer-only sections become Learn more links
+
+A section whose only content is a pointer to another page, such as "Refer to X," becomes a bullet in the page's Learn more list.
+Keep the old section's anchor as a raw `<a id="..."></a>` tag, so old deep links still land on the page.
 
 *Documentation-only.
 No Vale rule.*

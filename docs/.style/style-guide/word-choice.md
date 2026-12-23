@@ -530,6 +530,8 @@ Reserve it for:
 - Code or configuration that literally fires on a click event, like an `onClick` handler or a DOM `click` event (already exempt: Vale's prose scope skips code spans and fenced code blocks).
 - Explicit mouse-button phrasing: "click," "left-click," "right-click," "middle-click," and "mouse click," with their `-s`/`-ed`/`-ing` forms, describe a literal mouse action and have no device-agnostic equivalent worth writing around.
 - "One-click" and "single-click" as a compound feature descriptor ("one-click install," "a single-click button"), and the industry term "ClickOps."
+- The exact label of a UI control that contains the word, such as a button labeled **Click to login**.
+  The label is correct, so turn `Coder.SelectClick` off for that line only, as the [false-positive policy](../README.md#add-a-vale-rule) describes.
 
 Mouse-button phrasing carries a condition: state the keyboard- or screen-reader-accessible way to do the same thing in the same passage, unless the surrounding content is itself about a specific device (a keyboard shortcut table, a touch-gesture reference, third-party software that records mouse and keyboard input by name).
 If no accessible path exists, that's a product gap to raise with engineering, not something to paper over by documenting the mouse-only path as if it were the only one.

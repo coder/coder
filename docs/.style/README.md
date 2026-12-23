@@ -134,6 +134,31 @@ PR title: `feat(docs/.style): enable <RuleName>`.
 False-positive policy: one confirmed false positive after enable, either refine the rule or revert.
 We do not maintain rules that occasionally cry wolf, regardless of severity.
 
+When a rule flags correct text, fix the rule, not the prose.
+Add an exception or narrow the token so the rule stops flagging that text, and fix the rule's `message:` if it misled the writer.
+In the same PR, add the case to the exceptions in the rule's style guide section, so the section and the rule agree.
+Do not reword correct prose to get past a rule.
+
+One case is a known exception: correct text that can't change, such as the exact label of a UI control.
+Turn the rule off for that line only, with a comment that says why.
+Put each comment on its own line.
+Inside a list, indent the comments into the list item and leave a blank line before and after each one, or Vale doesn't apply them:
+
+```md
+1. Open the page.
+
+   <!-- "Click to login" is the button's exact label. -->
+   <!-- vale Coder.SelectClick = NO -->
+
+1. Select **Click to login**.
+
+   <!-- vale Coder.SelectClick = YES -->
+
+1. Sign in to your Git provider.
+```
+
+Never turn a rule off for a whole page or section.
+
 If a policy is judgment-bound (passive voice, weasel words, sentence-case headings on a corpus with many proper nouns), write a Coder-authored rule with the precision the situation needs instead of accepting an imprecise third-party rule at any severity.
 
 This applies equally to Coder-authored rules (under `docs/.style/styles/Coder/`) and third-party rules from Google, alex, and write-good.
