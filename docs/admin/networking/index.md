@@ -73,7 +73,7 @@ resource "docker_container" "workspace" {
 `CODER_AGENT_TAILNET_LISTEN_PORT` is specific to Coder.
 It sets the same WireGuard listen port as the `--port` flag of Tailscale's `tailscaled` daemon, but the agent doesn't run `tailscaled` or read its configuration.
 If Tailscale also runs on the same host, choose a port other than 41641, which is Tailscale's default.
-For background on firewall rules for direct connections, refer to [Tailscale's firewall ports documentation](https://tailscale.com/docs/reference/faq/firewall-ports).
+For information on Tailscale's default port numbers, refer to [Tailscale's firewall ports documentation](https://tailscale.com/docs/reference/faq/firewall-ports).
 
 With this configuration, allow the following traffic through the workspace firewall for direct connections:
 
