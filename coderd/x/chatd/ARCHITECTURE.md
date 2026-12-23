@@ -580,8 +580,6 @@ The write paths maintain exactly one default whenever an organization has at lea
 
 `createOrganizationAIModel` in enterprise/coderd/aimodels.go takes the same lock through `WithChatModelConfigWriteLock`. It creates the AI Governance model, its price and its Coder Agents configurations in one transaction, and inserts each configuration through CreateChatModelConfigInTx, so the single default holds across all of them.
 
-
-
 ### `POST /api/v2/chats`
 
 This endpoint uses `Create(initialMessages, initialStatus)`:
