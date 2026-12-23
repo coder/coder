@@ -48,8 +48,9 @@ var (
 	ErrSystemUser    = xerrors.New("system user")
 	ErrAmbiguousAuth = xerrors.New("both key and key_id set; exactly one required")
 
-	ErrKeyScopeNotAllowed   = xerrors.New("key scope not allowed")
-	ErrInvalidTokenAudience = xerrors.New("invalid token audience")
+	ErrKeyScopeNotAllowed   = xerrors.New("key scope not allowed; use a key with the coder:all, user:* or user:read_personal scope, or set --ai-gateway-allow-any-scope (CODER_AI_GATEWAY_ALLOW_ANY_SCOPE) on the Coder server while you replace keys")
+	ErrInvalidTokenAudience = xerrors.New("invalid token audience; use an OAuth2 token issued for the deployment's access URL, or set --ai-gateway-allow-any-oauth2-audience (CODER_AI_GATEWAY_ALLOW_ANY_OAUTH2_AUDIENCE) on the Coder server while you replace tokens")
+	ErrMissingOAuth2Token   = xerrors.New("OAuth2 key has no provider app token; re-authorize the OAuth2 client")
 
 	ErrNoExternalAuthLinkFound = xerrors.New("no external auth link found")
 )
@@ -90,8 +91,12 @@ type Server struct {
 	externalAuthConfigs map[string]*externalauth.Config
 	// accessURL is the OAuth2 audience expected on provider app tokens.
 	accessURL string
-	// allowAnyScope turns off the API key scope check.
+	// allowAnyScope skips the scope allowlist and the
+	// coder:application_connect rejection.
 	allowAnyScope bool
+	// allowAnyOAuth2Audience accepts OAuth2 provider app tokens whose audience
+	// is not the access URL. The token row must still exist.
+	allowAnyOAuth2Audience bool
 
 	coderMCPConfig    *proto.MCPServerConfig // may be nil if not available
 	structuredLogging bool
@@ -113,14 +118,15 @@ func NewServer(lifecycleCtx context.Context, store store, logger slog.Logger, ac
 	}
 
 	srv := &Server{
-		lifecycleCtx:        lifecycleCtx,
-		store:               store,
-		logger:              logger,
-		externalAuthConfigs: eac,
-		accessURL:           accessURL,
-		allowAnyScope:       bridgeCfg.AllowAnyScope.Value(),
-		structuredLogging:   bridgeCfg.StructuredLogging.Value(),
-		aiSeatTracker:       aiSeatTracker,
+		lifecycleCtx:           lifecycleCtx,
+		store:                  store,
+		logger:                 logger,
+		externalAuthConfigs:    eac,
+		accessURL:              accessURL,
+		allowAnyScope:          bridgeCfg.AllowAnyScope.Value(),
+		allowAnyOAuth2Audience: bridgeCfg.AllowAnyOAuth2Audience.Value(),
+		structuredLogging:      bridgeCfg.StructuredLogging.Value(),
+		aiSeatTracker:          aiSeatTracker,
 	}
 
 	if bridgeCfg.InjectCoderMCPTools {
@@ -629,7 +635,9 @@ func (s *Server) IsAuthorized(ctx context.Context, in *proto.IsAuthorizedRequest
 	}
 
 	// Key is allowed at AI Gateway. Run after the secret check.
-	if key.Scopes.Has(database.ApiKeyScopeCoderApplicationConnect) {
+	if !s.allowAnyScope && key.Scopes.Has(database.ApiKeyScopeCoderApplicationConnect) {
+		s.logger.Warn(ctx, "rejected API key at AI Gateway: it has the coder:application_connect scope",
+			slog.F("key_id", keyID), slog.F("user_id", key.UserID), slog.Error(ErrKeyScopeNotAllowed))
 		return nil, ErrKeyScopeNotAllowed
 	}
 	if !delegated && !s.allowAnyScope && !slices.ContainsFunc(key.Scopes, isAIGatewayScope) {
@@ -640,8 +648,16 @@ func (s *Server) IsAuthorized(ctx context.Context, in *proto.IsAuthorizedRequest
 	if key.LoginType == database.LoginTypeOAuth2ProviderApp {
 		err := httpmw.ValidateOAuth2ProviderAppTokenAudience(ctx, s.store, key, s.accessURL)
 		switch {
-		case errors.Is(err, httpmw.ErrOAuth2TokenAudienceMismatch), errors.Is(err, sql.ErrNoRows):
-			return nil, ErrInvalidTokenAudience
+		case errors.Is(err, httpmw.ErrOAuth2TokenAudienceMismatch):
+			if !s.allowAnyOAuth2Audience {
+				s.logger.Warn(ctx, "rejected OAuth2 token at AI Gateway: its audience is not this deployment's access URL",
+					slog.F("key_id", keyID), slog.F("user_id", key.UserID), slog.Error(err))
+				return nil, ErrInvalidTokenAudience
+			}
+		case errors.Is(err, sql.ErrNoRows):
+			s.logger.Warn(ctx, "rejected OAuth2 key at AI Gateway: no OAuth2 provider app token exists for this API key",
+				slog.F("key_id", keyID), slog.F("user_id", key.UserID), slog.Error(ErrMissingOAuth2Token))
+			return nil, ErrMissingOAuth2Token
 		case err != nil:
 			s.logger.Warn(ctx, "failed to validate OAuth2 token audience", slog.F("key_id", keyID), slog.Error(err))
 			return nil, xerrors.Errorf("validate OAuth2 token audience for key %s: %w", keyID, err)

@@ -78,8 +78,14 @@ func TestAuthorization(t *testing.T) {
 		// invalid values, it should just mutate them directly.
 		mocksFn     func(db *dbmock.MockStore, apiKey database.APIKey, user database.User)
 		expectedErr error
+		// rejectionOptionFlag is the flag of the option that accepts the
+		// rejected key. The rejection, which the gateway logs, must name that
+		// option.
+		rejectionOptionFlag string
 		// allowAnyScope sets --ai-gateway-allow-any-scope.
 		allowAnyScope bool
+		// allowAnyOAuth2Audience sets --ai-gateway-allow-any-oauth2-audience.
+		allowAnyOAuth2Audience bool
 	}{
 		{
 			name:        "invalid key format",
@@ -191,16 +197,18 @@ func TestAuthorization(t *testing.T) {
 			},
 		},
 		{
-			name:        "application connect key",
-			expectedErr: aibridgedserver.ErrKeyScopeNotAllowed,
+			name:                "application connect key",
+			expectedErr:         aibridgedserver.ErrKeyScopeNotAllowed,
+			rejectionOptionFlag: "ai-gateway-allow-any-scope",
 			mocksFn: func(db *dbmock.MockStore, apiKey database.APIKey, _ database.User) {
 				apiKey.Scopes = []database.APIKeyScope{database.ApiKeyScopeCoderApplicationConnect}
 				db.EXPECT().GetAPIKeyByID(gomock.Any(), apiKey.ID).Times(1).Return(apiKey, nil)
 			},
 		},
 		{
-			name:        "user:read key",
-			expectedErr: aibridgedserver.ErrKeyScopeNotAllowed,
+			name:                "user:read key",
+			expectedErr:         aibridgedserver.ErrKeyScopeNotAllowed,
+			rejectionOptionFlag: "ai-gateway-allow-any-scope",
 			mocksFn: func(db *dbmock.MockStore, apiKey database.APIKey, _ database.User) {
 				apiKey.Scopes = []database.APIKeyScope{database.ApiKeyScopeUserRead}
 				db.EXPECT().GetAPIKeyByID(gomock.Any(), apiKey.ID).Times(1).Return(apiKey, nil)
@@ -224,13 +232,12 @@ func TestAuthorization(t *testing.T) {
 			},
 		},
 		{
-			// Allowing any scope doesn't affect the application connect check.
 			name:          "application connect key with any scope allowed",
 			allowAnyScope: true,
-			expectedErr:   aibridgedserver.ErrKeyScopeNotAllowed,
-			mocksFn: func(db *dbmock.MockStore, apiKey database.APIKey, _ database.User) {
+			mocksFn: func(db *dbmock.MockStore, apiKey database.APIKey, user database.User) {
 				apiKey.Scopes = []database.APIKeyScope{database.ApiKeyScopeCoderApplicationConnect}
 				db.EXPECT().GetAPIKeyByID(gomock.Any(), apiKey.ID).Times(1).Return(apiKey, nil)
+				db.EXPECT().GetUserByID(gomock.Any(), user.ID).Times(1).Return(user, nil)
 			},
 		},
 		{
@@ -275,8 +282,9 @@ func TestAuthorization(t *testing.T) {
 			},
 		},
 		{
-			name:        "OAuth2 token for another resource",
-			expectedErr: aibridgedserver.ErrInvalidTokenAudience,
+			name:                "OAuth2 token for another resource",
+			expectedErr:         aibridgedserver.ErrInvalidTokenAudience,
+			rejectionOptionFlag: "ai-gateway-allow-any-oauth2-audience",
 			mocksFn: func(db *dbmock.MockStore, apiKey database.APIKey, _ database.User) {
 				apiKey.LoginType = database.LoginTypeOAuth2ProviderApp
 				db.EXPECT().GetAPIKeyByID(gomock.Any(), apiKey.ID).Times(1).Return(apiKey, nil)
@@ -285,8 +293,53 @@ func TestAuthorization(t *testing.T) {
 			},
 		},
 		{
+			name:                   "OAuth2 token for another resource with any OAuth2 audience allowed",
+			allowAnyOAuth2Audience: true,
+			mocksFn: func(db *dbmock.MockStore, apiKey database.APIKey, user database.User) {
+				apiKey.LoginType = database.LoginTypeOAuth2ProviderApp
+				db.EXPECT().GetAPIKeyByID(gomock.Any(), apiKey.ID).Times(1).Return(apiKey, nil)
+				db.EXPECT().GetOAuth2ProviderAppTokenByAPIKeyID(gomock.Any(), apiKey.ID).Times(1).
+					Return(oauth2Token(apiKey, testAccessURL+"/api/experimental/mcp/http"), nil)
+				db.EXPECT().GetUserByID(gomock.Any(), user.ID).Times(1).Return(user, nil)
+			},
+		},
+		{
+			// The audience opt-out leaves the scope allowlist on.
+			name:                   "user:read key with any OAuth2 audience allowed",
+			allowAnyOAuth2Audience: true,
+			expectedErr:            aibridgedserver.ErrKeyScopeNotAllowed,
+			mocksFn: func(db *dbmock.MockStore, apiKey database.APIKey, _ database.User) {
+				apiKey.Scopes = []database.APIKeyScope{database.ApiKeyScopeUserRead}
+				db.EXPECT().GetAPIKeyByID(gomock.Any(), apiKey.ID).Times(1).Return(apiKey, nil)
+			},
+		},
+		{
+			// The scope opt-out leaves the audience check on.
+			name:          "OAuth2 token for another resource with any scope allowed",
+			allowAnyScope: true,
+			expectedErr:   aibridgedserver.ErrInvalidTokenAudience,
+			mocksFn: func(db *dbmock.MockStore, apiKey database.APIKey, _ database.User) {
+				apiKey.LoginType = database.LoginTypeOAuth2ProviderApp
+				db.EXPECT().GetAPIKeyByID(gomock.Any(), apiKey.ID).Times(1).Return(apiKey, nil)
+				db.EXPECT().GetOAuth2ProviderAppTokenByAPIKeyID(gomock.Any(), apiKey.ID).Times(1).
+					Return(oauth2Token(apiKey, "https://other.example.com"), nil)
+			},
+		},
+		{
 			name:        "OAuth2 key without token",
-			expectedErr: aibridgedserver.ErrInvalidTokenAudience,
+			expectedErr: aibridgedserver.ErrMissingOAuth2Token,
+			mocksFn: func(db *dbmock.MockStore, apiKey database.APIKey, _ database.User) {
+				apiKey.LoginType = database.LoginTypeOAuth2ProviderApp
+				db.EXPECT().GetAPIKeyByID(gomock.Any(), apiKey.ID).Times(1).Return(apiKey, nil)
+				db.EXPECT().GetOAuth2ProviderAppTokenByAPIKeyID(gomock.Any(), apiKey.ID).Times(1).
+					Return(database.OAuth2ProviderAppToken{}, sql.ErrNoRows)
+			},
+		},
+		{
+			// The audience opt-out still requires the token to exist.
+			name:                   "OAuth2 key without token with any OAuth2 audience allowed",
+			allowAnyOAuth2Audience: true,
+			expectedErr:            aibridgedserver.ErrMissingOAuth2Token,
 			mocksFn: func(db *dbmock.MockStore, apiKey database.APIKey, _ database.User) {
 				apiKey.LoginType = database.LoginTypeOAuth2ProviderApp
 				db.EXPECT().GetAPIKeyByID(gomock.Any(), apiKey.ID).Times(1).Return(apiKey, nil)
@@ -361,7 +414,7 @@ func TestAuthorization(t *testing.T) {
 				tc.mocksFn(db, apiKey, user)
 			}
 
-			srv, err := aibridgedserver.NewServer(t.Context(), db, logger, testAccessURL, codersdk.AIBridgeConfig{AllowAnyScope: serpent.Bool(tc.allowAnyScope)}, nil, requiredExperiments, agplaiseats.Noop{})
+			srv, err := aibridgedserver.NewServer(t.Context(), db, logger, testAccessURL, codersdk.AIBridgeConfig{AllowAnyScope: serpent.Bool(tc.allowAnyScope), AllowAnyOAuth2Audience: serpent.Bool(tc.allowAnyOAuth2Audience)}, nil, requiredExperiments, agplaiseats.Noop{})
 			require.NoError(t, err)
 			require.NotNil(t, srv)
 
@@ -369,6 +422,12 @@ func TestAuthorization(t *testing.T) {
 			if tc.expectedErr != nil {
 				require.Error(t, err)
 				require.ErrorIs(t, err, tc.expectedErr)
+				if tc.rejectionOptionFlag != "" {
+					opt := (&codersdk.DeploymentValues{}).Options().ByFlag(tc.rejectionOptionFlag)
+					require.NotNil(t, opt, "no option has flag %s", tc.rejectionOptionFlag)
+					require.ErrorContains(t, err, "--"+opt.Flag)
+					require.ErrorContains(t, err, opt.Env)
+				}
 			} else {
 				expected := proto.IsAuthorizedResponse{
 					OwnerId:  user.ID.String(),
@@ -394,6 +453,10 @@ func TestAuthorization_Delegated(t *testing.T) {
 		mocksFn     func(db *dbmock.MockStore, apiKey database.APIKey, user database.User)
 		bothFields  bool
 		expectedErr error
+		// allowAnyScope sets --ai-gateway-allow-any-scope.
+		allowAnyScope bool
+		// allowAnyOAuth2Audience sets --ai-gateway-allow-any-oauth2-audience.
+		allowAnyOAuth2Audience bool
 	}{
 		{
 			name: "valid",
@@ -500,6 +563,26 @@ func TestAuthorization_Delegated(t *testing.T) {
 			},
 		},
 		{
+			name:          "application connect key with any scope allowed",
+			allowAnyScope: true,
+			mocksFn: func(db *dbmock.MockStore, apiKey database.APIKey, user database.User) {
+				apiKey.Scopes = []database.APIKeyScope{database.ApiKeyScopeCoderApplicationConnect}
+				db.EXPECT().GetAPIKeyByID(gomock.Any(), apiKey.ID).Times(1).Return(apiKey, nil)
+				db.EXPECT().GetUserByID(gomock.Any(), user.ID).Times(1).Return(user, nil)
+			},
+		},
+		{
+			// Delegated requests skip the scope allowlist, so only the
+			// application connect check rejects this key.
+			name:                   "application connect key with any OAuth2 audience allowed",
+			allowAnyOAuth2Audience: true,
+			expectedErr:            aibridgedserver.ErrKeyScopeNotAllowed,
+			mocksFn: func(db *dbmock.MockStore, apiKey database.APIKey, _ database.User) {
+				apiKey.Scopes = []database.APIKeyScope{database.ApiKeyScopeCoderApplicationConnect}
+				db.EXPECT().GetAPIKeyByID(gomock.Any(), apiKey.ID).Times(1).Return(apiKey, nil)
+			},
+		},
+		{
 			name:        "OAuth2 token for another resource",
 			expectedErr: aibridgedserver.ErrInvalidTokenAudience,
 			mocksFn: func(db *dbmock.MockStore, apiKey database.APIKey, _ database.User) {
@@ -551,7 +634,7 @@ func TestAuthorization_Delegated(t *testing.T) {
 				tc.mocksFn(db, apiKey, user)
 			}
 
-			srv, err := aibridgedserver.NewServer(t.Context(), db, logger, testAccessURL, codersdk.AIBridgeConfig{}, nil, requiredExperiments, agplaiseats.Noop{})
+			srv, err := aibridgedserver.NewServer(t.Context(), db, logger, testAccessURL, codersdk.AIBridgeConfig{AllowAnyScope: serpent.Bool(tc.allowAnyScope), AllowAnyOAuth2Audience: serpent.Bool(tc.allowAnyOAuth2Audience)}, nil, requiredExperiments, agplaiseats.Noop{})
 			require.NoError(t, err)
 			require.NotNil(t, srv)
 

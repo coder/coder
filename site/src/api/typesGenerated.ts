@@ -90,10 +90,14 @@ export interface AIBridgeConfig {
 	readonly api_dump_dir: string;
 	/**
 	 * Lets API keys without the coder:all, user:* or user:read_personal scope
-	 * use AI Gateway. Keys with the coder:application_connect scope are still
-	 * rejected.
+	 * use AI Gateway, including keys with the coder:application_connect scope.
 	 */
 	readonly allow_any_scope: boolean;
+	/**
+	 * Lets OAuth2 provider app tokens whose audience is not the deployment's
+	 * access URL use AI Gateway.
+	 */
+	readonly allow_any_oauth2_audience: boolean;
 }
 
 // From codersdk/aibridge.go
