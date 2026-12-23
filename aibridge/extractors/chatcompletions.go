@@ -141,24 +141,24 @@ func (e *chatCompletionsExtractor) ExtractRequest(_ context.Context, reqBody []b
 
 // RewriteRequest sets stream_options.include_usage on streaming requests
 // since streams omit token usage by default. The client then also receives
-// the usage chunk.
+// the usage chunk. It returns nil when no rewrite is needed.
 func (*chatCompletionsExtractor) RewriteRequest(reqBody []byte) ([]byte, error) {
 	// ExtractRequest already reports invalid requests, upstream rejects them.
 	if !gjson.ValidBytes(reqBody) {
-		return reqBody, nil
+		return nil, nil
 	}
 	if gjson.GetBytes(reqBody, chatCompletionsReqPathStream).Type != gjson.True ||
 		gjson.GetBytes(reqBody, chatCompletionsReqPathIncludeUsage).Type == gjson.True {
-		return reqBody, nil
+		return nil, nil
 	}
 	// sjson would replace the invalid value, hiding the error upstream reports.
 	if options := gjson.GetBytes(reqBody, chatCompletionsReqPathStreamOptions); options.Type != gjson.Null && !options.IsObject() {
-		return reqBody, xerrors.Errorf("unexpected %s type: %s", chatCompletionsReqPathStreamOptions, options.Type)
+		return nil, xerrors.Errorf("unexpected %s type: %s", chatCompletionsReqPathStreamOptions, options.Type)
 	}
 	// sjson edits only the option, keeping the client's bytes otherwise.
 	body, err := sjson.SetBytes(reqBody, chatCompletionsReqPathIncludeUsage, true)
 	if err != nil {
-		return reqBody, xerrors.Errorf("set %s: %w", chatCompletionsReqPathIncludeUsage, err)
+		return nil, xerrors.Errorf("set %s: %w", chatCompletionsReqPathIncludeUsage, err)
 	}
 	return body, nil
 }

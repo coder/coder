@@ -69,11 +69,11 @@ func NewRequestBridge(ctx context.Context, providers []provider.Provider, rec re
 		return nil, err
 	}
 
-	mux := routing.NewProviderMux(providers, logger)
+	mux := routing.NewProviderMux(logger)
 
 	for _, prov := range providers {
-		// The shared mux already returns 503 for disabled providers.
 		if !prov.Enabled() {
+			routing.RegisterDisabledProvider(mux, prov.Name(), logger)
 			continue
 		}
 
@@ -148,18 +148,7 @@ func newInterceptionProcessor(p provider.Provider, cbs *circuitbreaker.ProviderC
 		// Decode the body before anything reads it, including client/session detection.
 		if err := routing.DecodeRequestBody(r); err != nil {
 			span.SetStatus(codes.Error, fmt.Sprintf("failed to decode request body: %v", err))
-			maxBytesErr, _ := errors.AsType[*http.MaxBytesError](err)
-			switch {
-			case maxBytesErr != nil:
-				routing.WriteRequestBodyTooLarge(ctx, w)
-			case errors.Is(err, routing.ErrUnsupportedContentEncoding):
-				// TODO: Return this error in the provider's JSON format. https://linear.app/codercom/issue/AIGOV-810
-				http.Error(w, "unsupported content encoding", http.StatusUnsupportedMediaType)
-			default:
-				logger.Warn(ctx, "failed to decode request body", slog.Error(err))
-				// TODO: Return this error in the provider's JSON format. https://linear.app/codercom/issue/AIGOV-810
-				http.Error(w, "invalid compressed request body", http.StatusBadRequest)
-			}
+			routing.WriteRequestBodyDecodeError(ctx, w, logger, err)
 			return
 		}
 

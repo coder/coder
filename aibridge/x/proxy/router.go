@@ -53,10 +53,12 @@ func NewRouter(ctx context.Context, providers []provider.Provider, logger slog.L
 
 	snapshot := slices.Clone(providers)
 	mux := http.NewServeMux()
-	mux.Handle("/", inflight.Middleware(routing.NewProviderMux(snapshot, logger)))
+	fallback := routing.NewProviderMux(logger)
+	mux.Handle("/", inflight.Middleware(fallback))
 	router := &Router{providers: snapshot, mux: mux}
 	for _, prov := range snapshot {
 		if !prov.Enabled() {
+			routing.RegisterDisabledProvider(fallback, prov.Name(), logger)
 			continue
 		}
 
