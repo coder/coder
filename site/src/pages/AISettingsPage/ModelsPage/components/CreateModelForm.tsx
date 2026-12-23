@@ -84,6 +84,61 @@ const knownModelDefaultsFormFor = (
 	};
 };
 
+/**
+ * Refills every card for the provider the admin switched to, so no card keeps
+ * the previous provider's known-model defaults.
+ */
+const applyProviderDefaults = (
+	form: FormikContextType<CreateModelFormValues>,
+	providerStates: readonly ProviderState[],
+	providerKey: string,
+) => {
+	const provider = providerStates.find(
+		(ps) => ps.key === providerKey,
+	)?.provider;
+	if (provider === undefined) {
+		return;
+	}
+	void form.setFieldValue(
+		"configurations",
+		form.values.configurations.map((configuration) =>
+			applyConfigurationDefaults(configuration, provider, form.values.model),
+		),
+	);
+};
+
+/** Says whether a Coder Agents configuration already uses the model. */
+const matchesChatModel = (
+	chatModels: readonly TypesGen.ChatModel[],
+	providerId: string,
+	model: string,
+): boolean =>
+	model !== "" &&
+	chatModels.some(
+		(chatModel) =>
+			chatModel.ai_provider_id === providerId && chatModel.model === model,
+	);
+
+/**
+ * Says whether saving must wait: the model exists, the lookup for a model
+ * Coder Agents already uses hasn't returned, or a card sits on a provider
+ * without a usable API key.
+ */
+const saveBlocked = ({
+	existingModelNotice,
+	awaitingLookup,
+	providerHasKey,
+	configurationCount,
+}: {
+	existingModelNotice: ExistingModelNotice | undefined;
+	awaitingLookup: boolean;
+	providerHasKey: boolean;
+	configurationCount: number;
+}): boolean =>
+	existingModelNotice !== undefined ||
+	awaitingLookup ||
+	(!providerHasKey && configurationCount > 0);
+
 type CreateModelFormProps = {
 	providerStates: readonly ProviderState[];
 	selectedProviderState: ProviderState;
@@ -141,12 +196,7 @@ export const CreateModelForm: React.FC<CreateModelFormProps> = ({
 	// A Coder Agents configuration always has an AI Governance model, so a
 	// match means the lookup will find it. Wait for the lookup before saving.
 	const awaitingLookup =
-		chatModels.some(
-			(chatModel) =>
-				model !== "" &&
-				chatModel.ai_provider_id === providerId &&
-				chatModel.model === model,
-		) &&
+		matchesChatModel(chatModels, providerId, model) &&
 		(debouncedModel !== model || !lookupQuery.isSuccess);
 	const providerHasKey = canManageProviderModels(selectedProviderState);
 	const fieldErrors = configurationFieldErrors(
@@ -176,21 +226,7 @@ export const CreateModelForm: React.FC<CreateModelFormProps> = ({
 						providerStates={providerStates}
 						selectedProviderState={selectedProviderState}
 						onProviderChange={(providerKey) => {
-							const nextProvider = providerStates.find(
-								(ps) => ps.key === providerKey,
-							)?.provider;
-							if (nextProvider !== undefined) {
-								void form.setFieldValue(
-									"configurations",
-									form.values.configurations.map((configuration) =>
-										applyConfigurationDefaults(
-											configuration,
-											nextProvider,
-											form.values.model,
-										),
-									),
-								);
-							}
+							applyProviderDefaults(form, providerStates, providerKey);
 							onProviderChange(providerKey);
 						}}
 						knownModelDefaultsForm={knownModelDefaultsFormFor(
@@ -227,9 +263,12 @@ export const CreateModelForm: React.FC<CreateModelFormProps> = ({
 							type="submit"
 							disabled={
 								isSaving ||
-								existingModelNotice !== undefined ||
-								awaitingLookup ||
-								(!providerHasKey && form.values.configurations.length > 0)
+								saveBlocked({
+									existingModelNotice,
+									awaitingLookup,
+									providerHasKey,
+									configurationCount: form.values.configurations.length,
+								})
 							}
 						>
 							{isSaving && <Spinner loading />}
