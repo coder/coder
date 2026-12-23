@@ -78,11 +78,11 @@ export const withDashboardProvider = (
 
 /** Keep the inbox subscription idle for the current story. */
 export function mockInboxWatch() {
-	spyOn(API, "watchInboxNotifications").mockReturnValue({
-		url: "",
-		addEventListener() {},
-		removeEventListener() {},
-		close() {},
+	spyOn(API.streams, "watchInboxNotifications").mockReturnValue({
+		state: "disconnected",
+		disconnect() {},
+		reconnect() {},
+		dispose() {},
 	});
 }
 

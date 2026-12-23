@@ -1,5 +1,6 @@
 import { act, render, renderHook, waitFor } from "@testing-library/react";
-import { API, watchChat } from "#/api/api";
+import { API } from "#/api/api";
+import { watchChat } from "#/api/browserStreams";
 import { chatListKey, toChatListParams } from "#/api/queries/chats";
 
 const infiniteChatsTestKey = chatListKey(toChatListParams());
@@ -56,9 +57,9 @@ import { deriveLiveStatus } from "./liveStatusModel";
 import { buildStreamTools } from "./streamState";
 
 vi.mock("#/api/api", () => ({
-	watchChat: vi.fn(),
 	API: { experimental: { getChatMessages: vi.fn() } },
 }));
+vi.mock("#/api/browserStreams", () => ({ watchChat: vi.fn() }));
 
 // The newest page the server returns for each chat; a chat without one is
 // empty.

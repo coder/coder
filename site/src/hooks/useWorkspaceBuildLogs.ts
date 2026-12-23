@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useQueryClient } from "react-query";
-import { API, browserStreams } from "#/api/api";
+import { API } from "#/api/api";
 import { getErrorMessage } from "#/api/errors";
 import { workspaceBuildById } from "#/api/queries/workspaceBuilds";
 import type { ProvisionerJobLog } from "#/api/typesGenerated";
@@ -24,7 +24,7 @@ export const useWorkspaceBuildLogs = (
 		if (!buildId || !enabled) {
 			return;
 		}
-		return browserStreams.followBuildLogs(buildId, {
+		return API.streams.followBuildLogs(buildId, {
 			async isActive(id) {
 				const { job } = await queryClient.fetchQuery({
 					...workspaceBuildById(id),

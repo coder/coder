@@ -1,5 +1,5 @@
 import RFB from "@novnc/novnc/lib/rfb";
-import { watchChatDesktop } from "#/api/api";
+import { watchChatDesktop } from "#/api/browserStreams";
 import { toast } from "#/components/Toaster/toast";
 
 export type DesktopConnectionStatus =

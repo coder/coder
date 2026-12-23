@@ -1,11 +1,10 @@
 import { useEffect, useEffectEvent, useRef } from "react";
 import { useQueryClient } from "react-query";
-import { watchWorkspace } from "#/api/api";
+import { API } from "#/api/api";
 import { invalidateChatEntity } from "#/api/queries/chats";
 import { workspaceBuildByIdKey } from "#/api/queries/workspaceBuilds";
 import { workspaceByIdKey } from "#/api/queries/workspaces";
 import type * as TypesGen from "#/api/typesGenerated";
-import { createReconnectingWebSocket } from "#/utils/reconnectingWebSocket";
 import {
 	isChatAgentBindingUnresolved,
 	isWatchedWorkspaceViewUnchanged,
@@ -70,31 +69,19 @@ export function useWorkspaceWatch({
 		if (!workspaceId) {
 			return;
 		}
-		return createReconnectingWebSocket({
-			connect() {
-				const socket = watchWorkspace(workspaceId);
-				socket.addEventListener("message", (event) => {
-					if (event.parseError) {
-						return;
-					}
-					if (event.parsedMessage.type === "data") {
-						applyWatchedWorkspaceUpdate(
-							workspaceId,
-							event.parsedMessage.data as TypesGen.Workspace,
-						);
-					}
-				});
-				return socket;
-			},
-			onOpen() {
-				// Refetch workspace data on reconnection to cover
-				// events missed while disconnected. Also fires on the
-				// initial connection (harmless, may deduplicate with
-				// the in-flight useQuery fetch).
-				void queryClient.invalidateQueries({
+		return API.streams.watchWorkspace(workspaceId, {
+			onMessage(next) {
+				// Each connection's full snapshot covers missed updates; an older
+				// HTTP response must not replace it.
+				void queryClient.cancelQueries({
 					queryKey: workspaceByIdKey(workspaceId),
+					exact: true,
 				});
+				applyWatchedWorkspaceUpdate(workspaceId, next);
 			},
-		});
+			onError(error) {
+				console.warn("Ignored an invalid workspace update:", error);
+			},
+		}).dispose;
 	}, [workspaceId, queryClient]);
 }
