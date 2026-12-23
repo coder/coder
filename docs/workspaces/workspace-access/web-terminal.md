@@ -106,6 +106,21 @@ You can customize the terminal font size through your user settings:
 2. Select **Account** > **Appearance**
 3. Choose your preferred font size
 
+### Tab title
+
+The browser tab title is `Terminal - <owner>/<workspace> - Coder`.
+It also names the agent if the workspace has more than one, and the container if you connect to one, such as `Terminal (main/my-container) - <owner>/<workspace> - Coder`.
+
+A program in the terminal can replace `Terminal` with its own title by using an Operating System Command (OSC) 0 or OSC 2 escape sequence:
+
+```sh
+printf '\033]0;%s\007' "backend"
+```
+
+Many shells, including the default `~/.bashrc` on Ubuntu and Debian, set the title at each prompt, which replaces a title set this way.
+To keep your own title, set it in your `PS1` prompt.
+A terminal opened from a command app keeps the app's name as its title.
+
 ### Rendering Engine
 
 Administrators can configure the terminal renderer for performance optimization:
