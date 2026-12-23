@@ -18,6 +18,7 @@ import (
 
 	"golang.org/x/xerrors"
 
+	"github.com/coder/coder/v2/codersdk"
 	"github.com/coder/coder/v2/codersdk/workspacesdk"
 )
 
@@ -638,7 +639,7 @@ func (r *Resolver) readSkillMeta(scanRoot, path string, info fs.FileInfo, userSo
 		return res, true
 	}
 	res.ContentHash = sha256.Sum256(data)
-	name, description, _, err := workspacesdk.ParseSkillFrontmatter(string(data))
+	name, description, _, err := codersdk.ParseSkillFrontmatter(string(data))
 	if err != nil {
 		res.Status = StatusInvalid
 		res.Error = err.Error()
@@ -649,7 +650,7 @@ func (r *Resolver) readSkillMeta(scanRoot, path string, info fs.FileInfo, userSo
 		res.Error = fmt.Sprintf("front-matter name %q does not match directory %q", name, parent)
 		return res, true
 	}
-	if !workspacesdk.SkillNamePattern.MatchString(name) {
+	if !codersdk.SkillNamePattern.MatchString(name) {
 		res.Status = StatusInvalid
 		res.Error = fmt.Sprintf("skill name %q is not kebab-case", name)
 		return res, true

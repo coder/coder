@@ -1,11 +1,12 @@
 # Ensures that only bug fixes are cherry-picked to release branches.
 # PRs targeting release/* must have a title starting with "fix:" or "fix(scope):".
+# PRs targeting a released release/X.Y branch must not change database migrations.
 name: PR Cherry-Pick Check
 
 on:
   # zizmor: ignore[dangerous-triggers] Only reads PR metadata and comments; does not checkout PR code.
   pull_request_target:
-    types: [opened, reopened, edited]
+    types: [opened, reopened, edited, synchronize]
     branches:
       - "release/*"
 
@@ -13,6 +14,8 @@ permissions: {}
 
 jobs:
   check-cherry-pick:
+    # The title doesn't change on push.
+    if: github.event.action != 'synchronize'
     permissions:
       pull-requests: write
     runs-on: ubuntu-latest
@@ -92,3 +95,63 @@ jobs:
             core.warning(
               `PR #${prNumber} targets ${baseBranch} but is not a bug fix. Title must start with "fix:" or "fix(scope):".`,
             );
+
+  # Customers upgrade between patches of the same minor with a rolling update,
+  # so a release branch can't change database migrations after its first
+  # release. The "Release migration guard" ruleset requires this job, and
+  # release managers merge a deliberate exception by bypassing the ruleset.
+  # Never skip this job by event type, because a skipped job reports success.
+  migration-guard:
+    permissions:
+      contents: read
+      pull-requests: read
+    runs-on: ubuntu-latest
+    steps:
+      - name: Harden Runner
+        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
+        with:
+          egress-policy: audit
+
+      - name: Check for database migration changes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          BASE: ${{ github.event.pull_request.base.ref }}
+          CHANGED_FILES: ${{ github.event.pull_request.changed_files }}
+        run: |
+          set -euo pipefail
+
+          if [[ ! "${BASE}" =~ ^release/([0-9]+\.[0-9]+)$ ]]; then
+            echo "${BASE} isn't a release/X.Y branch."
+            exit 0
+          fi
+
+          # Migrations are expected on a release branch until its minor ships.
+          # Any vX.Y.Z tag counts, in case vX.Y.0 was skipped. Release candidate
+          # tags don't count.
+          minor="v${BASH_REMATCH[1]}"
+          tag="$(gh api "repos/${GH_REPO}/git/matching-refs/tags/${minor}." --paginate --jq '.[].ref | ltrimstr("refs/tags/") | select(test("^v[0-9]+\\.[0-9]+\\.[0-9]+$"))' | sort -V | sed -n 1p)"
+          if [[ -z "${tag}" ]]; then
+            echo "${minor} isn't released yet, so migration changes are allowed."
+            exit 0
+          fi
+
+          # The files API returns at most 3000 files.
+          if ((CHANGED_FILES > 3000)); then
+            echo "::error::This PR changes ${CHANGED_FILES} files, more than can be checked for migration changes."
+            exit 1
+          fi
+
+          # Check the old path too, so moving a migration out of the directory counts.
+          changed="$(gh api "repos/${GH_REPO}/pulls/${PR}/files" --paginate --jq '
+            .[]
+            | select([.filename, .previous_filename // ""] | any(test("^coderd/database/migrations/[^/]+\\.sql$")))
+            | "\(.status) \(.filename)" + (if .previous_filename then " (was \(.previous_filename))" else "" end)')"
+          if [[ -z "${changed}" ]]; then
+            echo "No database migration changes."
+            exit 0
+          fi
+          echo "${changed}"
+          echo "::error::This PR changes database migrations on ${BASE}, which already shipped ${tag}. Patch releases must not change migrations, because customers upgrade between patches with a rolling update. Drop the change, or a release manager can merge it by bypassing the Release migration guard ruleset."
+          exit 1

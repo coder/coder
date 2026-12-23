@@ -35,6 +35,24 @@ Actions: `create`, `delete`
 </tbody>
 </table>
 
+### AIModel
+
+Actions: `create`
+
+<table width="100%">
+<thead><tr><th width="75%">Field</th><th width="25%">Tracked</th></tr></thead>
+<tbody>
+<tr><td><code>created_at</code></td><td>No</td></tr>
+<tr><td><code>display_name</code></td><td>Yes</td></tr>
+<tr><td><code>id</code></td><td>No</td></tr>
+<tr><td><code>model</code></td><td>Yes</td></tr>
+<tr><td><code>organization_id</code></td><td>No</td></tr>
+<tr><td><code>provider_id</code></td><td>Yes</td></tr>
+<tr><td><code>state</code></td><td>Yes</td></tr>
+<tr><td><code>updated_at</code></td><td>No</td></tr>
+</tbody>
+</table>
+
 ### AIProvider
 
 Actions: `create`, `write`, `delete`
@@ -126,6 +144,24 @@ Actions: `login`, `logout`, `register`, `create`, `write`, `delete`
 </tbody>
 </table>
 
+### AuditableAIModelOrgPrice
+
+Actions: `write`
+
+<table width="100%">
+<thead><tr><th width="75%">Field</th><th width="25%">Tracked</th></tr></thead>
+<tbody>
+<tr><td><code>ai_model_id</code></td><td>No</td></tr>
+<tr><td><code>cache_read_price</code></td><td>Yes</td></tr>
+<tr><td><code>cache_write_price</code></td><td>Yes</td></tr>
+<tr><td><code>input_price</code></td><td>Yes</td></tr>
+<tr><td><code>model</code></td><td>No</td></tr>
+<tr><td><code>organization_id</code></td><td>No</td></tr>
+<tr><td><code>output_price</code></td><td>Yes</td></tr>
+<tr><td><code>provider_name</code></td><td>No</td></tr>
+</tbody>
+</table>
+
 ### AuditableChatProjectInstructions
 
 Actions: `write`, `delete`
@@ -178,6 +214,24 @@ Actions: `write`
 <tr><td><code>project_id</code></td><td>No</td></tr>
 <tr><td><code>project_name</code></td><td>No</td></tr>
 <tr><td><code>template_ids</code></td><td>Yes</td></tr>
+</tbody>
+</table>
+
+### AuditableChatUserModelOverride
+
+Actions: `create`, `write`
+
+<table width="100%">
+<thead><tr><th width="75%">Field</th><th width="25%">Tracked</th></tr></thead>
+<tbody>
+<tr><td><code>context</code></td><td>No</td></tr>
+<tr><td><code>id</code></td><td>No</td></tr>
+<tr><td><code>mode</code></td><td>Yes</td></tr>
+<tr><td><code>model_config_id</code></td><td>Yes</td></tr>
+<tr><td><code>organization_id</code></td><td>No</td></tr>
+<tr><td><code>reasoning_effort</code></td><td>Yes</td></tr>
+<tr><td><code>user_id</code></td><td>No</td></tr>
+<tr><td><code>username</code></td><td>No</td></tr>
 </tbody>
 </table>
 
@@ -389,6 +443,7 @@ Actions: `create`, `write`, `delete`
 <table width="100%">
 <thead><tr><th width="75%">Field</th><th width="25%">Tracked</th></tr></thead>
 <tbody>
+<tr><td><code>ai_model_id</code></td><td>Yes</td></tr>
 <tr><td><code>ai_provider_id</code></td><td>Yes</td></tr>
 <tr><td><code>compression_threshold</code></td><td>Yes</td></tr>
 <tr><td><code>context_limit</code></td><td>Yes</td></tr>
@@ -417,6 +472,8 @@ Actions: `write`
 <table width="100%">
 <thead><tr><th width="75%">Field</th><th width="25%">Tracked</th></tr></thead>
 <tbody>
+<tr><td><code>advisor_max_output_tokens</code></td><td>Yes</td></tr>
+<tr><td><code>advisor_max_uses_per_run</code></td><td>Yes</td></tr>
 <tr><td><code>chat_auto_archive_days</code></td><td>Yes</td></tr>
 <tr><td><code>chat_debug_retention_days</code></td><td>Yes</td></tr>
 <tr><td><code>chat_retention_days</code></td><td>Yes</td></tr>
@@ -424,6 +481,21 @@ Actions: `write`
 <tr><td><code>id</code></td><td>No</td></tr>
 <tr><td><code>personal_model_overrides_enabled</code></td><td>Yes</td></tr>
 <tr><td><code>workspace_ttl</code></td><td>Yes</td></tr>
+</tbody>
+</table>
+
+### ChatOrganizationModelOverride
+
+Actions: `create`, `write`, `delete`
+
+<table width="100%">
+<thead><tr><th width="75%">Field</th><th width="25%">Tracked</th></tr></thead>
+<tbody>
+<tr><td><code>context</code></td><td>No</td></tr>
+<tr><td><code>id</code></td><td>No</td></tr>
+<tr><td><code>model_config_id</code></td><td>Yes</td></tr>
+<tr><td><code>organization_id</code></td><td>No</td></tr>
+<tr><td><code>reasoning_effort</code></td><td>Yes</td></tr>
 </tbody>
 </table>
 
@@ -912,9 +984,24 @@ Actions: `create`, `write`, `delete`
 </tbody>
 </table>
 
+### WorkspaceAgentPortShare
+
+Actions: `create`, `write`, `delete`
+
+<table width="100%">
+<thead><tr><th width="75%">Field</th><th width="25%">Tracked</th></tr></thead>
+<tbody>
+<tr><td><code>agent_name</code></td><td>Yes</td></tr>
+<tr><td><code>port</code></td><td>Yes</td></tr>
+<tr><td><code>protocol</code></td><td>Yes</td></tr>
+<tr><td><code>share_level</code></td><td>Yes</td></tr>
+<tr><td><code>workspace_id</code></td><td>No</td></tr>
+</tbody>
+</table>
+
 ### WorkspaceBuild
 
-Actions: `start`, `stop`
+Actions: `start`, `stop`, `cancel`
 
 <table width="100%">
 <thead><tr><th width="75%">Field</th><th width="25%">Tracked</th></tr></thead>
@@ -923,6 +1010,13 @@ Actions: `start`, `stop`
 <tr><td><code>created_at</code></td><td>No</td></tr>
 <tr><td><code>daily_cost</code></td><td>No</td></tr>
 <tr><td><code>deadline</code></td><td>No</td></tr>
+<tr><td><code>deadline_changed_at</code></td><td>No</td></tr>
+<tr><td><code>deadline_changed_by</code></td><td>No</td></tr>
+<tr><td><code>deadline_changed_by_avatar_url</code></td><td>No</td></tr>
+<tr><td><code>deadline_changed_by_name</code></td><td>No</td></tr>
+<tr><td><code>deadline_changed_by_username</code></td><td>No</td></tr>
+<tr><td><code>deadline_reason</code></td><td>No</td></tr>
+<tr><td><code>deadline_sources</code></td><td>No</td></tr>
 <tr><td><code>has_external_agent</code></td><td>No</td></tr>
 <tr><td><code>id</code></td><td>No</td></tr>
 <tr><td><code>initiator_by_avatar_url</code></td><td>No</td></tr>
@@ -999,6 +1093,8 @@ You can filter audit logs by the following parameters:
   or user. For more resource types, refer to the
   [CoderSDK package documentation](https://pkg.go.dev/github.com/coder/coder/v2/codersdk#ResourceType).
 - `resource_id` - The ID of the resource.
+  For port shares (`resource_type:workspace_agent_port_share`), use the workspace ID.
+  For build cancellations (`resource_type:workspace_build action:cancel`), use the build ID.
 - `resource_target` - The name of the resource. Can be used instead of
   `resource_id`.
 - `action`- The action applied to a resource, such as `create` or `delete`.
@@ -1020,6 +1116,13 @@ You can filter audit logs by the following parameters:
 
 In addition to the Coder dashboard, there are multiple ways to consume or query
 audit trails.
+
+Organization and personal model override entries record successful changes only.
+Rewriting an existing override with identical values or clearing an unset organization override doesn't add an entry.
+Rewriting unchanged advisor runtime limits doesn't add an entry.
+
+Audit entries for failed advisor configuration attempts have empty diffs.
+Use the API's `status_code` or the service log's `StatusCode` to distinguish failed attempts from successful writes.
 
 ### REST API
 

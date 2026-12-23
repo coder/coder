@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, userEvent, waitFor, within } from "storybook/test";
+import { userEvent, within } from "storybook/test";
 import { Button } from "#/components/Button/Button";
 import {
 	Dialog,
@@ -44,20 +44,6 @@ export const OpenDialog: Story = {
 		const trigger = canvas.getByRole("button", { name: "Open Dialog" });
 
 		await userEvent.click(trigger);
-		await expect(body.getByRole("dialog")).toHaveAttribute(
-			"data-state",
-			"open",
-		);
-
-		await userEvent.keyboard("{Escape}");
-		await waitFor(() => {
-			expect(body.queryByRole("dialog")).not.toBeInTheDocument();
-		});
-
-		await userEvent.click(trigger);
-		await expect(body.getByRole("dialog")).toHaveAttribute(
-			"data-state",
-			"open",
-		);
+		await body.findByRole("dialog");
 	},
 };

@@ -1,5 +1,57 @@
-import { mockChatCost } from "#/testHelpers/chatEntities";
-import { getOverviewCost } from "./ChatOverviewCard";
+import { act, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { API } from "#/api/api";
+import type { ChatMessage } from "#/api/typesGenerated";
+import { toast } from "#/components/Toaster/toast";
+import {
+	MockChat,
+	MockChatAttachment,
+	MockChatDiffStatus,
+	MockChatMessage,
+	mockChatCost,
+} from "#/testHelpers/chatEntities";
+import { mockDragLayout, stubDragDom } from "#/testHelpers/dragDrop";
+import { MockUserPreferenceSettings } from "#/testHelpers/entities";
+import { renderWithAuth } from "#/testHelpers/renderHelpers";
+import {
+	getPersistedCollapsedSections,
+	setPersistedSectionCollapsed,
+} from "../utils/overviewCardStorage";
+import {
+	createChatStore,
+	isPendingRowID,
+	selectOrderedMessageIDs,
+} from "./ChatConversation/chatStore";
+import { ChatOverviewCard, getOverviewCost } from "./ChatOverviewCard";
+
+const renderOverviewCard = (
+	store = createChatStore(),
+	hasMoreMessages = false,
+) =>
+	renderWithAuth(
+		<ChatOverviewCard
+			id="overview"
+			chat={{ ...MockChat, diff_statuses: [MockChatDiffStatus] }}
+			store={store}
+			workspace={undefined}
+			workspaceAgent={undefined}
+			isWorkspaceUnavailable={false}
+			gitWatcher={{
+				repositories: new Map([
+					[
+						"/home/coder/coder",
+						{
+							repo_root: "/home/coder/coder",
+							branch: "main",
+							unified_diff: "+added\n",
+						},
+					],
+				]),
+			}}
+			hasMoreMessages={hasMoreMessages}
+			onOpenTarget={vi.fn()}
+		/>,
+	);
 
 describe("getOverviewCost", () => {
 	const cost = mockChatCost("root", 1_250_000);
@@ -46,4 +98,387 @@ describe("getOverviewCost", () => {
 			expect(getOverviewCost(showCost, { data, isError })).toEqual(expected);
 		},
 	);
+});
+
+describe("ChatOverviewCard live attachments", () => {
+	const renderWithAttachments = async (messages: ChatMessage[]) => {
+		vi.spyOn(API, "getUserPreferenceSettings").mockResolvedValue(
+			MockUserPreferenceSettings,
+		);
+		const store = createChatStore();
+		store.upsertDurableMessages(messages);
+		renderOverviewCard(store);
+		// Loading the saved order replaces the initial rows with sortable ones.
+		await screen.findByRole("button", { name: "Reorder Attachments" });
+		return store;
+	};
+
+	afterEach(() => {
+		vi.restoreAllMocks();
+	});
+
+	it.each([
+		{ type: "text/plain", count: 3, trigger: "report-0", dialog: "report-0" },
+		{
+			type: "image/png",
+			count: 6,
+			trigger: "View report-0",
+			dialog: "Image preview",
+		},
+	])(
+		"keeps the $type preview and its focus target when a newer file pushes it past the cap",
+		async ({ type, count, trigger, dialog }) => {
+			const user = userEvent.setup();
+			const mockMessages = Array.from({ length: count + 1 }, (_, index) => ({
+				...MockChatMessage,
+				id: index + 1,
+				content: [
+					{
+						...MockChatAttachment.file,
+						file_id: `file-${index}`,
+						media_type: type,
+						name: `report-${index}`,
+					},
+				],
+			}));
+			vi.spyOn(API.experimental, "getChatFileText").mockResolvedValue("Notes");
+			const store = await renderWithAttachments(mockMessages.slice(0, count));
+			const opener = screen.getByRole("button", { name: trigger });
+			await user.click(opener);
+			const preview = await screen.findByRole("dialog", { name: dialog });
+
+			act(() => store.upsertDurableMessages(mockMessages.slice(count)));
+
+			expect(preview).toHaveFocus();
+			await user.keyboard("{Escape}");
+			await waitFor(() => expect(opener).toHaveFocus());
+		},
+	);
+
+	it("moves between the previews of its images and files with the arrow keys", async () => {
+		const user = userEvent.setup();
+		vi.spyOn(API.experimental, "getChatFileText").mockResolvedValue("Notes");
+		await renderWithAttachments([
+			{
+				...MockChatMessage,
+				content: [
+					{ ...MockChatAttachment.file, file_id: "notes", name: "notes.txt" },
+					{
+						...MockChatAttachment.file,
+						file_id: "chart",
+						media_type: "image/png",
+						name: "chart.png",
+					},
+				],
+			},
+		]);
+		await user.click(screen.getByRole("button", { name: "notes.txt" }));
+		await screen.findByRole("dialog", { name: "notes.txt" });
+
+		// The images come before the files, so the last file wraps to the image.
+		await user.keyboard("{ArrowRight}");
+		await screen.findByRole("dialog", { name: "Image preview" });
+		await user.keyboard("{Escape}");
+
+		await waitFor(() =>
+			expect(
+				screen.getByRole("button", { name: "View chart.png" }),
+			).toHaveFocus(),
+		);
+	});
+
+	it("stays on All when a source disappears and later returns", async () => {
+		const user = userEvent.setup();
+		const mockUpload = {
+			...MockChatMessage,
+			content: [MockChatAttachment.file],
+		};
+		const mockReport: ChatMessage = {
+			...MockChatMessage,
+			id: 2,
+			role: "assistant",
+			content: [
+				{ ...MockChatAttachment.file, file_id: "report", name: "report.txt" },
+			],
+		};
+		const store = await renderWithAttachments([mockUpload, mockReport]);
+		const filter = screen.getByRole("button", {
+			name: "Filter attachments: All",
+		});
+		await user.click(filter);
+		await user.click(
+			await screen.findByRole("menuitemradio", { name: /^Agent/ }),
+		);
+		expect(filter).toHaveAccessibleName("Filter attachments: Agent");
+
+		act(() => store.upsertDurableMessages([{ ...mockReport, content: [] }]));
+		act(() => store.upsertDurableMessages([{ ...mockReport, id: 3 }]));
+
+		await user.click(
+			screen.getByRole("button", { name: /Filter attachments/ }),
+		);
+		expect(
+			await screen.findByRole("menuitemradio", { name: /^All/ }),
+		).toBeChecked();
+	});
+});
+
+describe("ChatOverviewCard earlier attachments", () => {
+	const mockOldestLoadedMessage: ChatMessage = { ...MockChatMessage, id: 41 };
+	const mockNewestLoadedMessage: ChatMessage = {
+		...MockChatMessage,
+		id: 42,
+		role: "assistant",
+	};
+	const requestBeforeOldestLoadedMessage = [
+		MockChat.id,
+		{ before_id: mockOldestLoadedMessage.id },
+		expect.any(AbortSignal),
+	];
+
+	const renderWithLoadedMessages = (hasMoreMessages = true) => {
+		vi.spyOn(API, "getUserPreferenceSettings").mockResolvedValue(
+			MockUserPreferenceSettings,
+		);
+		const store = createChatStore();
+		store.upsertDurableMessages([
+			mockOldestLoadedMessage,
+			mockNewestLoadedMessage,
+		]);
+		renderOverviewCard(store, hasMoreMessages);
+		return store;
+	};
+
+	afterEach(() => {
+		vi.restoreAllMocks();
+	});
+
+	it.each([
+		{
+			name: "asks for attachments before the loaded page",
+			hasMoreMessages: true,
+			calls: [requestBeforeOldestLoadedMessage],
+		},
+		{
+			name: "skips the request when all are loaded",
+			hasMoreMessages: false,
+			calls: [],
+		},
+	])("$name", async ({ hasMoreMessages, calls }) => {
+		const getChatAttachments = vi
+			.spyOn(API.experimental, "getChatAttachments")
+			.mockResolvedValue({ attachments: [MockChatAttachment] });
+
+		renderWithLoadedMessages(hasMoreMessages);
+		await screen.findByRole("button", { name: "Repositories" });
+
+		expect(getChatAttachments.mock.calls).toEqual(calls);
+	});
+
+	it("asks for attachments before the oldest stored message while it is edited", async () => {
+		const getChatAttachments = vi
+			.spyOn(API.experimental, "getChatAttachments")
+			.mockResolvedValue({ attachments: [MockChatAttachment] });
+		const store = renderWithLoadedMessages();
+
+		act(() => {
+			void store.runPendingAction(
+				{
+					kind: "edit",
+					editedMessageID: mockOldestLoadedMessage.id,
+					content: [{ type: "text", text: "edited" }],
+				},
+				() => new Promise(() => {}),
+			);
+		});
+		// The oldest shown ID is not a valid before_id.
+		expect(
+			selectOrderedMessageIDs(store.getSnapshot()).every(isPendingRowID),
+		).toBe(true);
+
+		await waitFor(() => expect(getChatAttachments).toHaveBeenCalled());
+		expect(getChatAttachments.mock.calls).toEqual([
+			requestBeforeOldestLoadedMessage,
+		]);
+	});
+
+	it("keeps the failure while the retry runs and retries once", async () => {
+		const user = userEvent.setup();
+		const getChatAttachments = vi
+			.spyOn(API.experimental, "getChatAttachments")
+			.mockRejectedValueOnce(new Error("attachments unavailable"))
+			.mockReturnValue(new Promise(() => {}));
+
+		renderWithLoadedMessages();
+		await user.click(await screen.findByRole("button", { name: "Retry" }));
+		// The retry is pending, so another click must not start a third request.
+		await user.click(screen.getByRole("button", { name: /Retry/ }));
+
+		expect(getChatAttachments.mock.calls).toEqual([
+			requestBeforeOldestLoadedMessage,
+			requestBeforeOldestLoadedMessage,
+		]);
+	});
+});
+
+describe("ChatOverviewCard collapsed sections", () => {
+	afterEach(() => {
+		localStorage.clear();
+	});
+
+	it("remembers a section collapsed from its heading for this chat", async () => {
+		const user = userEvent.setup();
+		renderOverviewCard();
+
+		await user.click(
+			await screen.findByRole("button", { name: "Repositories" }),
+		);
+		expect(getPersistedCollapsedSections(MockChat.id)).toEqual([
+			"repositories",
+			"pull_requests",
+		]);
+
+		await user.click(screen.getByRole("button", { name: "Repositories" }));
+		expect(getPersistedCollapsedSections(MockChat.id)).toEqual([
+			"pull_requests",
+		]);
+	});
+
+	it("collapses the section it shows expanded after another tab collapsed it", async () => {
+		const user = userEvent.setup();
+		renderOverviewCard();
+		const heading = await screen.findByRole("button", {
+			name: "Repositories",
+		});
+		setPersistedSectionCollapsed(MockChat.id, "repositories", true);
+		setPersistedSectionCollapsed(MockChat.id, "attachments", true);
+
+		await user.click(heading);
+
+		expect(getPersistedCollapsedSections(MockChat.id)).toEqual([
+			"repositories",
+			"pull_requests",
+			"attachments",
+		]);
+	});
+
+	it("still toggles the heading when storage is full", async () => {
+		const user = userEvent.setup();
+		renderOverviewCard();
+		const heading = await screen.findByRole("button", { name: "Repositories" });
+		const write = vi
+			.spyOn(Storage.prototype, "setItem")
+			.mockImplementation(() => {
+				throw new DOMException("Storage full", "QuotaExceededError");
+			});
+		try {
+			await user.click(heading);
+			expect(heading).toHaveAttribute("aria-expanded", "false");
+			await user.click(heading);
+			expect(heading).toHaveAttribute("aria-expanded", "true");
+		} finally {
+			write.mockRestore();
+		}
+	});
+});
+
+describe("ChatOverviewCard section order", () => {
+	beforeEach(stubDragDom);
+
+	afterEach(() => {
+		vi.restoreAllMocks();
+	});
+
+	it.each([false, true])(
+		"saves a section moved with the keyboard (failure: %s)",
+		async (fails) => {
+			const user = userEvent.setup();
+			vi.spyOn(API, "getUserPreferenceSettings").mockResolvedValue(
+				MockUserPreferenceSettings,
+			);
+			const update = vi.spyOn(API, "updateUserPreferenceSettings");
+			if (fails) {
+				update.mockRejectedValue(new Error("Save rejected"));
+			} else {
+				update.mockResolvedValue(MockUserPreferenceSettings);
+			}
+			const errorToast = vi.spyOn(toast, "error");
+			renderOverviewCard();
+			// dnd-kit picks the drop target from measured boxes, so the sections
+			// stack in document order and ArrowDown reaches the next one.
+			const handles = await screen.findAllByRole("button", {
+				name: /^Reorder /,
+			});
+			mockDragLayout((element) => {
+				const held = handles.filter((handle) => element.contains(handle));
+				const top = held.length === 1 ? handles.indexOf(held[0]) * 40 : 0;
+				return DOMRect.fromRect({
+					y: top,
+					width: 240,
+					height: held.length === 1 ? 40 : 400,
+				});
+			});
+
+			act(() => handles[0].focus());
+			await user.keyboard("[Space]");
+			await user.keyboard("[ArrowDown]");
+			await screen.findByText("Section Repositories is at position 2 of 2.");
+			await user.keyboard("[Space]");
+
+			await waitFor(() =>
+				expect(update).toHaveBeenCalledExactlyOnceWith({
+					chat_overview_section_order: [
+						"pull_requests",
+						"repositories",
+						"subagents",
+						"attachments",
+					],
+				}),
+			);
+			if (fails) {
+				await waitFor(() =>
+					expect(errorToast).toHaveBeenCalledWith("Save rejected"),
+				);
+			}
+		},
+	);
+
+	it("keeps the focus on the handle whose menu moves its section with the keyboard", async () => {
+		const user = userEvent.setup();
+		let saved = MockUserPreferenceSettings;
+		const load = vi
+			.spyOn(API, "getUserPreferenceSettings")
+			.mockImplementation(async () => saved);
+		vi.spyOn(API, "updateUserPreferenceSettings").mockImplementation(
+			async (request) => {
+				saved = {
+					...saved,
+					chat_overview_section_order: [
+						...(request.chat_overview_section_order ?? []),
+					],
+				};
+				return saved;
+			},
+		);
+		renderOverviewCard();
+		const handle = await screen.findByRole("button", {
+			name: "Reorder Repositories",
+		});
+
+		act(() => handle.focus());
+		await user.keyboard("{Enter}");
+		// Move up is disabled for the first section, so the menu focuses Move down.
+		await waitFor(() =>
+			expect(screen.getByRole("menuitem", { name: "Move down" })).toHaveFocus(),
+		);
+		await user.keyboard("{Enter}");
+		// The saved order loads again once the move is saved and shown.
+		await waitFor(() => expect(load).toHaveBeenCalledTimes(2));
+
+		await waitFor(() =>
+			expect(
+				screen.getByRole("button", { name: "Reorder Repositories" }),
+			).toHaveFocus(),
+		);
+	});
 });

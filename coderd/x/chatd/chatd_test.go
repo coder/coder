@@ -41,9 +41,11 @@ import (
 
 	"cdr.dev/slog/v3"
 	"cdr.dev/slog/v3/sloggers/slogtest"
+	coderagent "github.com/coder/coder/v2/agent"
 	"github.com/coder/coder/v2/agent/agentcontextconfig"
 	"github.com/coder/coder/v2/agent/agenttest"
 	agentproto "github.com/coder/coder/v2/agent/proto"
+	"github.com/coder/coder/v2/agent/usershell/usershelltest"
 	"github.com/coder/coder/v2/coderd/aibridge"
 	"github.com/coder/coder/v2/coderd/aibridgedtest"
 	"github.com/coder/coder/v2/coderd/coderdtest"
@@ -2963,6 +2965,125 @@ func TestActiveServer_InterruptionBehavior(t *testing.T) {
 		require.False(t, reasoningParts[0].CompletedAt.IsZero())
 		require.False(t, reasoningParts[0].CompletedAt.Before(*reasoningParts[0].CreatedAt))
 	})
+
+	t.Run("anthropic provider tool result stays in assistant message", func(t *testing.T) {
+		t.Parallel()
+
+		ctx := testutil.Context(t, testutil.WaitLong)
+		db, ps := dbtestutil.NewDB(t)
+		requests := newAnthropicRequestRecorder()
+		var requestCount atomic.Int32
+		anthropicURL := chattest.NewAnthropic(t, func(req *chattest.AnthropicRequest) chattest.AnthropicResponse {
+			requests.record(req)
+			if !req.Stream {
+				return chattest.AnthropicNonStreamingResponse("title")
+			}
+			if requestCount.Add(1) != 1 {
+				return chattest.AnthropicStreamingResponse(chattest.AnthropicTextChunks("follow-up done")...)
+			}
+			all := anthropicWebSearchPairChunks("srvtoolu_ws_int", `{"query":"coder"}`, "partial search answer", "end_turn")
+			partial := all[:len(all)-3]
+			chunks := make(chan chattest.AnthropicChunk, len(partial))
+			go func() {
+				defer close(chunks)
+				for _, chunk := range partial {
+					chunks <- chunk
+				}
+				<-req.Context().Done()
+			}()
+			return chattest.AnthropicResponse{StreamingChunks: chunks}
+		})
+		user, org, model := seedAnthropicChatDependencies(t, db, anthropicURL)
+		model = enableAnthropicWebSearchForTest(t, db, model)
+
+		server := newActiveTestServer(t, db, ps, func(cfg *chatd.Config) {
+			cfg.AIBridgeTransportFactory = chatAIGatewayTransportFactoryPointer(chattest.NewMockAIBridgeTransport(t, anthropicURL, chattest.WithPreservePath()))
+		})
+		chat := createChatThroughServer(ctx, t, db, server, org.ID, user.ID, model.ID, "search for coder")
+
+		// Wait until chatloop has buffered the text part after the provider
+		// call and result so the interrupt snapshots all three parts.
+		_, liveEvents, cancelLive, ok := server.Subscribe(ctx, chat.ID, nil, 0, 0)
+		require.True(t, ok)
+		defer cancelLive()
+		textStreamed := make(chan struct{})
+		go func() {
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case event, eventsOK := <-liveEvents:
+					if !eventsOK {
+						return
+					}
+					if event.Type == codersdk.ChatStreamEventTypeMessagePart &&
+						event.MessagePart != nil &&
+						event.MessagePart.Role == codersdk.ChatMessageRoleAssistant &&
+						event.MessagePart.Part.Type == codersdk.ChatMessagePartTypeText &&
+						strings.Contains(event.MessagePart.Part.Text, "partial search answer") {
+						close(textStreamed)
+						return
+					}
+				}
+			}
+		}()
+		testutil.TryReceive(ctx, t, textStreamed)
+
+		_, _, err := server.InterruptChat(ctx, chat)
+		require.NoError(t, err)
+		waitForChatStatus(ctx, t, db, chat.ID, database.ChatStatusWaiting)
+
+		messages := chatMessages(ctx, t, db, chat.ID)
+		var assistantMsgs []database.ChatMessage
+		for _, msg := range messages {
+			require.NotEqual(t, database.ChatMessageRoleTool, msg.Role)
+			if msg.Role == database.ChatMessageRoleAssistant {
+				assistantMsgs = append(assistantMsgs, msg)
+			}
+		}
+		require.Len(t, assistantMsgs, 1)
+		storedParts, err := chatprompt.ParseContent(assistantMsgs[0])
+		require.NoError(t, err)
+		callIdx, resultIdx, textIdx := -1, -1, -1
+		for i, part := range storedParts {
+			switch part.Type {
+			case codersdk.ChatMessagePartTypeToolCall:
+				if part.ToolCallID == "srvtoolu_ws_int" {
+					require.True(t, part.ProviderExecuted)
+					callIdx = i
+				}
+			case codersdk.ChatMessagePartTypeToolResult:
+				if part.ToolCallID == "srvtoolu_ws_int" {
+					require.True(t, part.ProviderExecuted)
+					resultIdx = i
+				}
+			case codersdk.ChatMessagePartTypeText:
+				if part.Text == "partial search answer" {
+					textIdx = i
+				}
+			}
+		}
+		require.GreaterOrEqual(t, callIdx, 0, "expected provider tool call in assistant message")
+		require.Greater(t, resultIdx, callIdx, "expected provider tool result after call in assistant message")
+		require.Greater(t, textIdx, resultIdx, "expected text after provider tool result in assistant message")
+
+		_, err = server.SendMessage(ctx, chatd.SendMessageOptions{
+			ChatID:    chat.ID,
+			CreatedBy: user.ID,
+			Content:   []codersdk.ChatMessagePart{codersdk.ChatMessageText("follow up")},
+		})
+		require.NoError(t, err)
+		testutil.Eventually(ctx, t, func(context.Context) bool {
+			return requestCount.Load() >= 2
+		}, testutil.IntervalFast)
+		waitForChatStatus(ctx, t, db, chat.ID, database.ChatStatusWaiting)
+
+		generationRequests := filterAnthropicStreamingRequests(requests.all())
+		require.Len(t, generationRequests, 2)
+		replayBody := anthropicRequestBody(t, generationRequests[1])
+		require.Contains(t, replayBody, "web_search_tool_result")
+		require.Contains(t, replayBody, "encrypted-coder")
+	})
 }
 
 func TestActiveServer_DynamicToolsAndStopAfterToolBehavior(t *testing.T) {
@@ -4016,6 +4137,39 @@ func filterMessageEvents(events []codersdk.ChatStreamEvent) []codersdk.ChatStrea
 	})
 }
 
+// startupGateStore holds the real agent's ready report until the workspace
+// tool has observed startup, even if the setup script finishes immediately.
+type startupGateStore struct {
+	database.Store
+	starting      <-chan struct{}
+	release       func()
+	readyObserved atomic.Bool
+}
+
+func (s *startupGateStore) UpdateWorkspaceAgentLifecycleStateByID(ctx context.Context, arg database.UpdateWorkspaceAgentLifecycleStateByIDParams) error {
+	if arg.LifecycleState == database.WorkspaceAgentLifecycleStateReady {
+		select {
+		case <-s.starting:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+	return s.Store.UpdateWorkspaceAgentLifecycleStateByID(ctx, arg)
+}
+
+func (s *startupGateStore) GetWorkspaceAgentLifecycleStateByID(ctx context.Context, id uuid.UUID) (database.GetWorkspaceAgentLifecycleStateByIDRow, error) {
+	row, err := s.Store.GetWorkspaceAgentLifecycleStateByID(ctx, id)
+	if err == nil {
+		switch row.LifecycleState {
+		case database.WorkspaceAgentLifecycleStateStarting:
+			s.release()
+		case database.WorkspaceAgentLifecycleStateReady:
+			s.readyObserved.Store(true)
+		}
+	}
+	return row, err
+}
+
 func TestCreateWorkspaceTool_EndToEnd(t *testing.T) {
 	t.Parallel()
 
@@ -4030,7 +4184,13 @@ func TestCreateWorkspaceTool_EndToEnd(t *testing.T) {
 	deploymentValues := coderdtest.DeploymentValues(t)
 	// Keep the seeded published snapshot independent of agent discovery.
 	deploymentValues.DisableWorkspaceAgentContextSync = true
+	db, ps := dbtestutil.NewDB(t, dbtestutil.WithLazyPubsub())
+	starting := make(chan struct{})
+	gate := &startupGateStore{Store: db, starting: starting, release: sync.OnceFunc(func() { close(starting) })}
+	defer gate.release()
 	client, _, api := coderdtest.NewWithAPI(t, &coderdtest.Options{
+		Database:                 gate,
+		ReplicaSyncPubsub:        ps,
 		DeploymentValues:         deploymentValues,
 		IncludeProvisionerDaemon: true,
 	})
@@ -4039,9 +4199,7 @@ func TestCreateWorkspaceTool_EndToEnd(t *testing.T) {
 	expClient := codersdk.NewExperimentalClient(client)
 
 	agentToken := uuid.NewString()
-	// Add a startup script so the agent spends time in the
-	// "starting" lifecycle state. This lets us verify that
-	// create_workspace waits for scripts to finish.
+	// Exercise real script execution. The gate controls readiness.
 	version := coderdtest.CreateTemplateVersion(t, client, user.OrganizationID, &echo.Responses{
 		Parse:          echo.ParseComplete,
 		ProvisionPlan:  echo.PlanComplete,
@@ -4049,7 +4207,7 @@ func TestCreateWorkspaceTool_EndToEnd(t *testing.T) {
 		ProvisionGraph: echo.ProvisionGraphWithAgent(agentToken, func(g *proto.GraphComplete) {
 			g.Resources[0].Agents[0].Scripts = []*proto.Script{{
 				DisplayName: "setup",
-				Script:      "sleep 5",
+				Script:      "echo setup",
 				RunOnStart:  true,
 			}}
 		}),
@@ -4081,6 +4239,9 @@ func TestCreateWorkspaceTool_EndToEnd(t *testing.T) {
 			return chattest.OpenAIStreamingResponse(
 				chattest.OpenAIToolCallChunk("create_workspace", createWorkspaceArgs),
 			)
+		}
+		if !gate.readyObserved.Load() {
+			t.Error("create_workspace continued before observing the ready agent")
 		}
 		return chattest.OpenAIStreamingResponse(
 			chattest.OpenAITextChunks("Workspace created and ready.")...,
@@ -6057,11 +6218,12 @@ func TestActiveServer_CompactionModelOverride(t *testing.T) {
 				Max:     &effort,
 			},
 		})
-		require.NoError(t, db.UpsertChatOrganizationModelOverride(ctx, database.UpsertChatOrganizationModelOverrideParams{
+		_, err := db.UpsertChatOrganizationModelOverride(ctx, database.UpsertChatOrganizationModelOverrideParams{
 			OrganizationID: overrideModel.OrganizationID,
 			Context:        string(codersdk.ChatModelOverrideContextCompaction),
 			ModelConfigID:  overrideModel.ID,
-		}))
+		})
+		require.NoError(t, err)
 		return overrideModel
 	}
 
@@ -10552,11 +10714,12 @@ func TestComputerUseSubagentToolsAndModel(t *testing.T) {
 		Model:          computerUseModelName,
 		OrganizationID: org.ID,
 	})
-	require.NoError(t, db.UpsertChatOrganizationModelOverride(ctx, database.UpsertChatOrganizationModelOverrideParams{
+	_, err := db.UpsertChatOrganizationModelOverride(ctx, database.UpsertChatOrganizationModelOverrideParams{
 		OrganizationID: org.ID,
 		Context:        string(codersdk.ChatModelOverrideContextComputerUse),
 		ModelConfigID:  computerUseModel.ID,
-	}))
+	})
+	require.NoError(t, err)
 
 	// Build workspace + agent records so getWorkspaceConn can
 	// resolve the agent for the computer use child.
@@ -13215,7 +13378,12 @@ func TestAgentContextFilesAndSkillsLoadedIntoChat(t *testing.T) {
 	workspace := coderdtest.CreateWorkspace(t, client, template.ID)
 	coderdtest.AwaitWorkspaceBuildJobCompleted(t, client, workspace.LatestBuild.ID)
 
-	_ = agenttest.New(t, client.URL, agentToken, agenttest.WithContextConfigFromEnv())
+	_ = agenttest.New(t, client.URL, agentToken,
+		agenttest.WithContextConfigFromEnv(),
+		func(o *coderagent.Options) {
+			o.EnvInfo = usershelltest.HomeEnvInfo(fakeHome)
+		},
+	)
 	coderdtest.NewWorkspaceAgentWaiter(t, client, workspace.ID).Wait()
 
 	// Pinned context is the sole source of workspace context. The chat binds

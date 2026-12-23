@@ -80,8 +80,9 @@ func TestOpenAI_KeyFailover(t *testing.T) {
 
 			bridgeServer := newBridgeTestServer(t.Context(), t, upstream.URL,
 				withCustomProvider(provider.NewOpenAI(config.OpenAI{
-					BaseURL: upstream.URL,
-					KeyPool: pool,
+					BaseURL:    upstream.URL,
+					HTTPClient: upstream.Client(),
+					KeyPool:    pool,
 				})),
 			)
 
@@ -183,17 +184,12 @@ func TestAnthropic_KeyFailover(t *testing.T) {
 			}
 			upstream := testutil.NewMockUpstream(t.Context(), t, responses...)
 
+			cfg := config.Anthropic{BaseURL: upstream.URL, HTTPClient: upstream.Client(), KeyPool: pool}
 			var prov provider.Provider
 			if !tc.claudePlatform {
-				prov = aibridgetest.NewAnthropicProvider(t, config.Anthropic{
-					BaseURL: upstream.URL,
-					KeyPool: pool,
-				}, nil)
+				prov = aibridgetest.NewAnthropicProvider(t, cfg, nil)
 			} else {
-				prov = aibridgetest.NewClaudePlatformProvider(t, config.Anthropic{
-					BaseURL: upstream.URL,
-					KeyPool: pool,
-				}, claudePlatformCfg(upstream.URL))
+				prov = aibridgetest.NewClaudePlatformProvider(t, cfg, claudePlatformCfg(upstream.URL))
 			}
 			bridgeServer := newBridgeTestServer(t.Context(), t, upstream.URL, withCustomProvider(prov))
 
@@ -260,7 +256,7 @@ func TestKeyPool_StateSharing(t *testing.T) {
 	tests := []struct {
 		name              string
 		providerName      string
-		newProvider       func(baseURL string, pool *keypool.Pool) aibridge.Provider
+		newProvider       func(upstream *testutil.MockUpstream, pool *keypool.Pool) aibridge.Provider
 		upstreamResponses []testutil.UpstreamResponse
 		requests          []requestStep
 		expectedSeenKeys  []string
@@ -270,8 +266,8 @@ func TestKeyPool_StateSharing(t *testing.T) {
 			// the passthrough route hits k1 directly (call 3).
 			name:         "anthropic",
 			providerName: config.ProviderAnthropic,
-			newProvider: func(baseURL string, pool *keypool.Pool) aibridge.Provider {
-				return aibridgetest.NewAnthropicProvider(t, config.Anthropic{BaseURL: baseURL, KeyPool: pool}, nil)
+			newProvider: func(upstream *testutil.MockUpstream, pool *keypool.Pool) aibridge.Provider {
+				return aibridgetest.NewAnthropicProvider(t, config.Anthropic{BaseURL: upstream.URL, HTTPClient: upstream.Client(), KeyPool: pool}, nil)
 			},
 			upstreamResponses: []testutil.UpstreamResponse{
 				testutil.NewErrorResponse(http.StatusTooManyRequests, "60"),
@@ -291,8 +287,8 @@ func TestKeyPool_StateSharing(t *testing.T) {
 			// k1 directly (call 4).
 			name:         "openai",
 			providerName: config.ProviderOpenAI,
-			newProvider: func(baseURL string, pool *keypool.Pool) aibridge.Provider {
-				return provider.NewOpenAI(config.OpenAI{BaseURL: baseURL, KeyPool: pool})
+			newProvider: func(upstream *testutil.MockUpstream, pool *keypool.Pool) aibridge.Provider {
+				return provider.NewOpenAI(config.OpenAI{BaseURL: upstream.URL, HTTPClient: upstream.Client(), KeyPool: pool})
 			},
 			upstreamResponses: []testutil.UpstreamResponse{
 				testutil.NewErrorResponse(http.StatusTooManyRequests, "60"),
@@ -318,7 +314,7 @@ func TestKeyPool_StateSharing(t *testing.T) {
 
 			upstream := testutil.NewMockUpstream(t.Context(), t, tc.upstreamResponses...)
 
-			prov := tc.newProvider(upstream.URL, pool)
+			prov := tc.newProvider(upstream, pool)
 			bridgeServer := newBridgeTestServer(t.Context(), t, upstream.URL,
 				withCustomProvider(prov),
 			)

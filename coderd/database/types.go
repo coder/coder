@@ -15,6 +15,7 @@ import (
 
 	"github.com/coder/coder/v2/coderd/rbac"
 	"github.com/coder/coder/v2/coderd/rbac/policy"
+	"github.com/coder/coder/v2/codersdk"
 )
 
 // AuditOAuthConvertState is never stored in the database. It is stored in a cookie
@@ -79,6 +80,8 @@ type ChatOperationalSettings struct {
 	WorkspaceTTL                  string    `db:"workspace_ttl" json:"workspace_ttl"`
 	DebugLoggingAllowUsers        string    `db:"debug_logging_allow_users" json:"debug_logging_allow_users"`
 	PersonalModelOverridesEnabled string    `db:"personal_model_overrides_enabled" json:"personal_model_overrides_enabled"`
+	AdvisorMaxUsesPerRun          int       `db:"advisor_max_uses_per_run" json:"advisor_max_uses_per_run"`
+	AdvisorMaxOutputTokens        int64     `db:"advisor_max_output_tokens" json:"advisor_max_output_tokens"`
 }
 
 // ExperimentRule is the audited form of one runtime experiment rule. The
@@ -190,6 +193,107 @@ func (a *AgentMetadataAggregate) Scan(src interface{}) error {
 
 func (a AgentMetadataAggregate) Value() (driver.Value, error) {
 	return json.Marshal(a)
+}
+
+// WorkspaceBuildDeadlineSource describes the activity that caused a deadline bump.
+// Method and the identity fields depend on Type; see Validate.
+type WorkspaceBuildDeadlineSource struct {
+	Type        codersdk.WorkspaceBuildDeadlineSourceType `json:"type"`
+	Method      codersdk.ConnectionLogMethod              `json:"method,omitempty"`
+	AppName     string                                    `json:"app_name,omitempty"`
+	AppID       uuid.UUID                                 `json:"app_id,omitzero"`
+	AgentID     uuid.UUID                                 `json:"agent_id,omitzero"`
+	DisplayName string                                    `json:"display_name,omitempty"`
+}
+
+// Validate reports whether the source has exactly the fields its type and
+// method require:
+//   - app with ssh, reconnecting_pty, or port_forwarding: a normalized
+//     app_name whose SessionAppMethod is the method, and agent_id.
+//   - app with workspace_app: app_id, agent_id, and display_name.
+//   - connection: agent_id.
+//   - chat_heartbeat and chat_workspace_upload: no other fields.
+func (s WorkspaceBuildDeadlineSource) Validate() error {
+	allowed := WorkspaceBuildDeadlineSource{Type: s.Type, Method: s.Method}
+	switch s.Type {
+	case codersdk.WorkspaceBuildDeadlineSourceTypeApp:
+		switch s.Method {
+		case codersdk.ConnectionLogMethodSSH, codersdk.ConnectionLogMethodReconnectingPTY, codersdk.ConnectionLogMethodPortForwarding:
+			if s.AppName == "" || s.AppName != codersdk.NormalizeAppName(s.AppName) || s.AgentID == uuid.Nil {
+				return xerrors.Errorf("app source with method %q requires a normalized app name and agent ID", s.Method)
+			}
+			if want := codersdk.SessionAppMethod(s.AppName); s.Method != want {
+				return xerrors.Errorf("app %q has method %q, not %q", s.AppName, want, s.Method)
+			}
+			allowed.AppName, allowed.AgentID = s.AppName, s.AgentID
+		case codersdk.ConnectionLogMethodWorkspaceApp:
+			if s.AppID == uuid.Nil || s.AgentID == uuid.Nil || s.DisplayName == "" {
+				return xerrors.New("workspace app source requires app ID, agent ID, and display name")
+			}
+			allowed.AppID, allowed.AgentID, allowed.DisplayName = s.AppID, s.AgentID, s.DisplayName
+		default:
+			// No path reports app activity with tunnel or another method.
+			return xerrors.Errorf("app source has unsupported method %q", s.Method)
+		}
+	case codersdk.WorkspaceBuildDeadlineSourceTypeConnection:
+		if s.AgentID == uuid.Nil {
+			return xerrors.New("connection source requires agent ID")
+		}
+		allowed.Method = ""
+		allowed.AgentID = s.AgentID
+	case codersdk.WorkspaceBuildDeadlineSourceTypeChatHeartbeat, codersdk.WorkspaceBuildDeadlineSourceTypeChatWorkspaceUpload:
+		allowed.Method = ""
+	default:
+		return xerrors.Errorf("unknown deadline source type %q", s.Type)
+	}
+	if s != allowed {
+		return xerrors.Errorf("unexpected fields for deadline source type %q", s.Type)
+	}
+	return nil
+}
+
+// WorkspaceBuildDeadlineSources lists the activities that caused a deadline bump.
+// The database stores the list as a JSON array.
+type WorkspaceBuildDeadlineSources []WorkspaceBuildDeadlineSource
+
+func (s *WorkspaceBuildDeadlineSources) Scan(src interface{}) error {
+	switch v := src.(type) {
+	case string:
+		return json.Unmarshal([]byte(v), s)
+	case []byte:
+		return json.Unmarshal(v, s)
+	case json.RawMessage:
+		return json.Unmarshal(v, s)
+	}
+	return xerrors.Errorf("unexpected deadline sources type %T", src)
+}
+
+// Value validates every source before deduplicating so a malformed duplicate
+// cannot escape validation.
+func (s WorkspaceBuildDeadlineSources) Value() (driver.Value, error) {
+	for _, source := range s {
+		if err := source.Validate(); err != nil {
+			return nil, err
+		}
+	}
+	if len(s) == 0 {
+		return []byte("[]"), nil
+	}
+	if len(s) == 1 {
+		return json.Marshal(s)
+	}
+	seen := make(map[WorkspaceBuildDeadlineSource]bool, len(s))
+	unique := make(WorkspaceBuildDeadlineSources, 0, len(s))
+	for _, source := range s {
+		// Ignore the display name so we count a renamed app only once.
+		key := source
+		key.DisplayName = ""
+		if !seen[key] {
+			seen[key] = true
+			unique = append(unique, source)
+		}
+	}
+	return json.Marshal(unique)
 }
 
 type WorkspaceACL map[string]WorkspaceACLEntry

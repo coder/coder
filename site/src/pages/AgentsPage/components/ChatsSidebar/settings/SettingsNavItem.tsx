@@ -35,10 +35,10 @@ const navItemClassName = (
 	className: string | undefined,
 ) =>
 	cn(
-		"flex w-full items-center gap-2.5 rounded-md px-2.5 py-1.5 text-left text-sm cursor-pointer transition-colors no-underline",
+		"flex w-full items-center gap-2.5 rounded-md bg-transparent px-2.5 py-1.5 text-left text-sm cursor-pointer transition-colors no-underline hover:bg-surface-tertiary/50",
 		active
-			? "bg-surface-quaternary/25 text-content-primary font-medium"
-			: "bg-transparent text-content-secondary hover:bg-surface-tertiary/50 hover:text-content-primary",
+			? "text-content-primary font-medium"
+			: "text-content-secondary hover:text-content-primary",
 		disabled && "opacity-50 pointer-events-none",
 		className,
 	);

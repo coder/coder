@@ -53,7 +53,9 @@ A provider is deployment-wide, while the models that reference it are organizati
 1. Select **Save**.
 
 After saving a provider, add an Agents model for it from **Admin settings** > **AI** > **Models**.
-Select the organization that should own the new model before you add it.
+**Add model** creates the model in an organization that the Models list shows and where you can create models.
+If no listed organization lets you create models, **Add model** doesn't appear.
+To pick the owning organization, filter the list to it, or change the organization on the **Add model** page when you can create models in more than one organization.
 For provider-specific setup, including AWS Bedrock, refer to [AI Gateway provider configuration](../ai-governance/connect/providers.md#provider-types).
 
 ## Endpoint/base URL for OpenAI-compatible providers
@@ -118,11 +120,46 @@ Model settings use the stable path `/ai/settings/models` and the `org` query par
 For example, `/ai/settings/models?org=engineering` opens the models that you can read in the `engineering` organization.
 
 If the requested organization isn't accessible, Coder selects your accessible default organization or your first accessible organization.
-Coder shows the organization picker when you can access more than 1 organization.
+
+The Models list shows each model's name and provider.
+Open a model to view its context limit and other settings.
+
+When your deployment has more than one organization, or a license for multiple organizations, the Models list has an **Organization** column and an **Organization** filter.
+The list starts filtered to the selected organization.
+Add organizations to the filter to list their models together, or remove every organization from the filter to list the models of all organizations that you can access.
+Use the **Provider** filter or a search term to narrow the list further.
 
 Members with model read access can open the model list and model details.
 Coder shows model fields as read-only unless the member also has update permission.
 Create, update, delete, and share permissions control their corresponding actions independently.
+
+### The model page
+
+With [AI Governance](../ai-governance/index.md), which is included with a Premium license, members who can read AI Governance models in the organization open each model on its model page.
+Owners, Auditors, Organization Admins, and Organization Auditors can read them.
+The model page covers one provider and model in an organization.
+It shows the model's price and every Coder Agents configuration that uses it.
+Other members open each configuration on its own page, as the rest of this section describes.
+
+The model page has three sections:
+
+- **Details** lists the provider, the model identifier, and the organization.
+- **Cost estimate** shows the price in effect and where it comes from.
+  To set a price for the organization, refer to [Set an organization price](../ai-governance/control/cost-controls.md#set-an-organization-price).
+- **Coder Agents configurations** lists the configurations that use this provider and model.
+  Select one to edit its settings, then select **Save configuration**.
+  Select **Add configuration** to add another configuration, with the provider and model already set.
+
+Each configuration has an actions menu with **Disable** or **Enable**, **Set as default**, **Duplicate**, **Manage permissions**, and **Delete…**:
+
+- **Duplicate** adds an unsaved copy of the configuration's saved settings.
+  The copy is never the default.
+- **Disable** and **Delete…** are unavailable on the organization's default configuration.
+  Set another configuration as default first.
+- **Set as default** isn't available on a disabled configuration.
+
+Auditors and Organization Auditors see the page read-only.
+If you leave the page with unsaved changes, Coder asks you to confirm.
 
 ### Manage model permissions
 
@@ -135,9 +172,10 @@ A member without read access to at least one model in the organization can't use
 New models grant read access to the whole organization by default.
 
 1. Navigate to **Admin settings** > **AI** > **Models**.
-2. Select the organization that owns the model.
+2. If the list has an **Organization** filter, filter the list to the organization that owns the model.
 3. Select the model.
 4. Open **Model actions** and select **Manage permissions**.
+   On the [model page](#the-model-page), open the actions menu of the configuration instead.
 5. Add or remove organization members and groups.
 6. Select **Save permissions**.
 
@@ -173,6 +211,7 @@ The collection response also includes provider descriptors and unsupported provi
 ### Add a model
 
 1. Navigate to **Admin settings** > **AI** > **Models**.
+1. If the list has an **Organization** filter, filter the list to the organization to add the model to.
 1. Select **Add model** and select the provider for the new model.
 1. Enter the **Model Identifier**, the exact model string your provider expects (for example, `claude-opus-4-6`, `gpt-5.3-codex`).
 1. Set a **Display Name** so developers see a human-readable label in the model selector.
@@ -182,7 +221,7 @@ The collection response also includes provider descriptors and unsupported provi
 
 <img src="../images/guides/ai-agents/models-list.png" alt="Screenshot of the models list in the Agents settings">
 
-<small>The models list shows all configured models grouped by provider.</small>
+<small>The Models list sorts models by organization, then by provider type.</small>
 
 <img src="../images/guides/ai-agents/models-add-model.png" alt="Screenshot of the add model form">
 
@@ -198,8 +237,11 @@ The default model is pre-selected when developers start a new chat in the organi
 
 To change the default model from the Models page:
 
+If the model opens on its [model page](#the-model-page), open the configuration's actions menu and select **Set as default** instead.
+When this replaces another default, Coder asks you to confirm.
+
 1. Navigate to **Admin settings** > **AI** > **Models**.
-1. Select the organization that owns the model.
+1. If the list has an **Organization** filter, filter the list to the organization that owns the model.
 1. Open the model, or select **Add model** to create a new one.
 1. Select **Set as Coder Agents default model**.
 1. Select **Save**.
@@ -218,7 +260,13 @@ The Models list reflects whether each model can actually be used:
 - When a model is disabled, a **Disabled** badge appears beside the model name.
 
 To reconnect a model to a working provider, open the model from the list, pick a new provider from the **Provider** dropdown, and select **Save**.
+If the model opens on its [model page](#the-model-page), select the configuration in the **Provider deleted** notice to open it on its own page first.
 The Save button is enabled as soon as the selected provider differs from the model's current provider, even if no other field is edited.
+
+The [model page](#the-model-page) of a model whose provider is deleted shows a notice and no price.
+Its configurations are read-only there, and **Delete…** is the only action.
+If you can update configurations, the notice links each one to its own page, where you can pick a new provider.
+To delete the organization's default model, first set another default from **Admin settings** > **AI** > **Coder Agents**.
 
 ## Model options
 
@@ -247,13 +295,31 @@ Each model has two reasoning effort settings.
 **Max Reasoning Effort** is the highest level a user can select.
 Both accept `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, or `max`.
 
+Some models don't accept every level.
+Coder detects the levels that a model accepts from the provider type and the model identifier.
+When Coder knows of no limit for a model, Coder treats that model as accepting every level.
+Users can select the accepted levels up to **Max Reasoning Effort**.
+If every accepted level is above **Max Reasoning Effort**, users can select only the lowest accepted level.
+
+A level that users can't select moves to the next selectable level above it.
+If no selectable level is above it, the level moves to the highest selectable level.
+Coder applies this rule to **Default Reasoning Effort**.
+Coder also applies it to a level that a user selected before the selectable levels changed, and to a level that an API request sets on a chat.
+
+The detection can be wrong for a model released after your Coder version, or for a model behind a gateway that accepts other levels.
+To set the accepted levels for a model yourself, expand **Advanced** in the model form and select the levels in **Accepted Reasoning Efforts**.
+Your selection replaces the detected levels for that model.
+Leave the field empty to keep **Auto**, which uses the detection.
+Coder doesn't check your selection against the model, so requests might fail if you select a level that the model rejects.
+Users can select a level only when **Default Reasoning Effort** and **Max Reasoning Effort** are both set.
+
 Coder detects a reasoning model from the model identifier.
 Coder treats a Gemini 3 or later model as a reasoning model, including a model released after your Coder version.
 To override the detection for a model, expand **Advanced** in the model form and set **Reasoning** to one of these values:
 
 - **Auto**: Coder uses its own detection.
 - **On**: Select this value for a reasoning model that Coder doesn't detect, such as a model released after your Coder version.
-  A Gemini model receives a thinking configuration and shows its thoughts, and Coder maps the selected reasoning effort to `low`, `medium`, or `high`.
+  A Gemini model receives a thinking configuration and shows its thoughts, and Coder treats it as accepting `low`, `medium`, and `high`.
   For a model on an OpenAI or Azure OpenAI provider, or a non-Claude model on AWS Bedrock, Coder omits **Temperature** and **Top P**.
   Chat Completions requests to an Azure OpenAI model use `max_completion_tokens` instead of `max_tokens`.
   **On** changes no other model, and it doesn't change a model that Coder already detects as a reasoning model.
@@ -261,6 +327,7 @@ To override the detection for a model, expand **Advanced** in the model form and
   Coder sends no reasoning effort and no Gemini thinking configuration.
   Coder also sends no **Thinking Budget Tokens**, **Reasoning Mode**, **Reasoning Summary**, or thinking options in the [Google](#google) table.
   Coder keeps the saved values.
+  The model form hides **Accepted Reasoning Efforts** and shows it again, with your selection, when you set **Reasoning** to **Auto** or **On**.
   Users can't select a reasoning effort for the model.
   For a model on an OpenAI or Azure OpenAI provider, or a non-Claude model on AWS Bedrock, Coder sends **Temperature** and **Top P**.
   Chat Completions requests to an Azure OpenAI model use `max_tokens`.
@@ -329,6 +396,11 @@ Developers see a model selector dropdown when starting or continuing a chat on t
 The selector shows only models in the chat's organization that come from providers with valid credentials.
 Models are grouped by provider if multiple providers are active.
 
+Developers can mark models as favorites to keep them at the top of the selector.
+To add or remove a favorite, select the star that appears next to the model, or highlight the model with the arrow keys and press Alt+Enter (Option+Enter on macOS).
+Favorites appear in a **Favorites** group above the provider groups, and each model also stays in its provider group.
+Coder saves favorites in your account preferences, so you can use them across browsers and devices.
+
 The model selector uses the following precedence to pre-select a model:
 
 1. **Last used model**, stored in the browser's local storage.
@@ -352,7 +424,9 @@ Both are stored per organization and resolve from the chat's organization:
   Users in more than one organization pick which organization to configure.
 
 The **Coder Agents** page is visible to deployment admins and to organization members with model access.
-To change an organization override, you need permission to edit that organization's models.
+To set an organization override, you need permission to read and edit that organization's model override settings.
+Clearing an organization override does not require read access to the override.
+To save a personal override, you need permission to read and edit the affected user's personal settings.
 The **Deployment settings** section is visible only to deployment admins.
 
 > [!IMPORTANT]
@@ -379,7 +453,7 @@ Resolution order, evaluated per chat or subagent from the chat's organization:
 1. The chat's selected model (or the organization default for new chats).
 
 If a referenced model is later disabled or deleted, that layer is skipped and resolution falls through to the next, with two exceptions: an unusable explicit `spawn_agent` `model_config_id` fails the tool call, and an unusable title generation override skips titles, status labels, and summaries instead of falling back.
-Agents discover selectable models (and their reasoning effort ranges) with the `list_subagent_models` tool, which only returns enabled models usable with the chat owner's credentials.
+Agents discover selectable models (and their reasoning effort levels) with the `list_subagent_models` tool, which only returns enabled models usable with the chat owner's credentials.
 Computer use subagents reject explicit model selection and skip the chat's selected model: they run on the **Computer use** admin override, or on the organization default model when no override is set or the override model is unavailable.
 
 > [!NOTE]

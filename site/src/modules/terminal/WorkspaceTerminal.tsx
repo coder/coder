@@ -30,7 +30,7 @@ import {
 import { toast } from "#/components/Toaster/toast";
 import { useClipboard } from "#/hooks/useClipboard";
 import { DEFAULT_TERMINAL_FONT_SIZE } from "#/theme/constants";
-import { isMac } from "#/utils/platform";
+import { isMac, isPrimaryModifierPressed } from "#/utils/platform";
 import { terminalWebsocketUrl } from "#/utils/terminal";
 import type { ConnectionStatus } from "./types";
 
@@ -319,7 +319,7 @@ export const WorkspaceTerminal: React.FC<WorkspaceTerminalProps> = ({
 			// By default this usually launches the browser dev tools, but users
 			// expect this keybinding to copy when in the context of the web terminal.
 			if (
-				(isMac() ? event.metaKey : event.ctrlKey) &&
+				isPrimaryModifierPressed(event) &&
 				event.shiftKey &&
 				event.key === "C"
 			) {
@@ -362,7 +362,6 @@ export const WorkspaceTerminal: React.FC<WorkspaceTerminalProps> = ({
 		});
 		resizeObserver.observe(mountNode);
 
-		// oxlint-disable-next-line react-you-might-not-need-an-effect/no-external-store-subscription -- This effect creates the xterm instance; setTerminal exposes it to the effects that drive it.
 		setTerminal(nextTerminal);
 
 		return () => {

@@ -1,3 +1,4 @@
+import { composeStories } from "@storybook/react-vite";
 import {
 	act,
 	fireEvent,
@@ -34,6 +35,8 @@ import { COPY_FAILED_MESSAGE } from "#/hooks/useClipboard";
 import { DashboardContext } from "#/modules/dashboard/DashboardProvider";
 import { MockChat, MockChatDiffStatus } from "#/testHelpers/chatEntities";
 import { MockChatModel } from "#/testHelpers/chatModels";
+import { createDeferred } from "#/testHelpers/deferred";
+import { mockDragLayout, stubDragDom } from "#/testHelpers/dragDrop";
 import {
 	MockAppearanceConfig,
 	MockBuildInfo,
@@ -43,6 +46,7 @@ import {
 	MockEntitlements,
 	MockOrganization2,
 	MockUserOwner,
+	MockWorkspace,
 	mockApiError,
 } from "#/testHelpers/entities";
 import { createTestQueryClient } from "#/testHelpers/renderHelpers";
@@ -55,6 +59,7 @@ import {
 import { NIL_UUID } from "../../utils/modelOptions";
 import { draftStorageKeys } from "../AgentCreateForm";
 import { ChatsSidebar } from "./ChatsSidebar";
+import * as stories from "./ChatsSidebar.stories";
 
 // ---- IntersectionObserver mock ----
 
@@ -103,6 +108,7 @@ type WrapperProps = React.PropsWithChildren<{
 	organizations?: TypesGen.Organization[];
 	initialEntry?: string;
 	queryClient?: QueryClient;
+	experiments?: TypesGen.Experiment[];
 }>;
 
 const Wrapper: React.FC<WrapperProps> = ({
@@ -110,10 +116,11 @@ const Wrapper: React.FC<WrapperProps> = ({
 	organizations = [MockDefaultOrganization],
 	initialEntry = "/agents",
 	queryClient = createTestQueryClient(),
+	experiments = [],
 }) => {
 	const dashboardValue = {
 		entitlements: MockEntitlements,
-		experiments: [],
+		experiments,
 		appearance: MockAppearanceConfig,
 		buildInfo: MockBuildInfo,
 		organizations,
@@ -148,6 +155,13 @@ const defaultSidebarFilters: AgentSidebarFilters = {
 	unread: false,
 	sources: ["created_by_me"],
 };
+
+const {
+	ArchiveActionsFollowChatStatus,
+	ChatWithTurnSummary,
+	MobileHeaderActions,
+	RenameChatGenerateFillsInput,
+} = composeStories(stories);
 
 const defaultProps: React.ComponentProps<typeof ChatsSidebar> = {
 	chats: [buildChat({ id: "chat-1", title: "Chat One" })],
@@ -1053,6 +1067,22 @@ describe("ChatsSidebar Projects link", () => {
 	});
 });
 
+it("opens the Automations page", async () => {
+	const user = userEvent.setup();
+	render(
+		<Wrapper initialEntry="/agents/chat-1" experiments={["chat-automations"]}>
+			<ChatsSidebar {...defaultProps} />
+			<ProjectLocationProbe />
+		</Wrapper>,
+	);
+	await user.click(screen.getByRole("link", { name: "Automations" }));
+	await waitFor(() => {
+		expect(screen.getByTestId("location-pathname").textContent).toBe(
+			"/agents/automations",
+		);
+	});
+});
+
 describe("ChatsSidebar section switcher", () => {
 	const LocationProbe: React.FC = () => {
 		const location = useLocation();
@@ -1121,6 +1151,54 @@ describe("ChatsSidebar search dialog", () => {
 		await waitFor(() => {
 			expect(searchButton).toHaveFocus();
 		});
+	});
+
+	it("toggles search with Ctrl+K and clears the query on reopen", async () => {
+		const user = userEvent.setup();
+		render(
+			<Wrapper>
+				<MobileHeaderActions />
+			</Wrapper>,
+		);
+
+		const [searchButton] = screen.getAllByRole("button", {
+			name: "Search chats",
+		});
+		await user.click(searchButton);
+		const clickedSearchInput = await screen.findByRole("combobox", {
+			name: "Search chats",
+		});
+		await waitFor(() => expect(clickedSearchInput).toHaveFocus());
+		await user.keyboard("{Escape}");
+		await waitFor(() =>
+			expect(
+				screen.queryByRole("combobox", { name: "Search chats" }),
+			).toBeNull(),
+		);
+
+		await user.keyboard("{Control>}k{/Control}");
+		const searchInput = await screen.findByRole("combobox", {
+			name: "Search chats",
+		});
+		await waitFor(() => {
+			expect(searchInput).toHaveFocus();
+		});
+
+		await user.type(searchInput, "Fix");
+		expect(searchInput).toHaveValue("Fix");
+
+		await user.keyboard("{Control>}k{/Control}");
+		await waitFor(() => {
+			expect(
+				screen.queryByRole("combobox", { name: "Search chats" }),
+			).toBeNull();
+		});
+
+		await user.keyboard("{Control>}k{/Control}");
+		const reopenedInput = await screen.findByRole("combobox", {
+			name: "Search chats",
+		});
+		expect(reopenedInput).toHaveValue("");
 	});
 });
 
@@ -1415,61 +1493,11 @@ describe("ChatsSidebar move to project", () => {
 	});
 });
 
-// dnd-kit uses browser APIs that jsdom lacks. spyOn cannot stub a missing
-// member, so stubDragDom adds them and removes them after each test.
-const stubDragDom = () => {
-	vi.stubGlobal("IntersectionObserver", MockIntersectionObserver);
-	const stubs = [
-		[document, { getAnimations: () => [], elementFromPoint: () => null }],
-		[
-			Element.prototype,
-			{
-				getAnimations: () => [],
-				animate: () => ({ finished: Promise.resolve() }),
-			},
-		],
-	] as const;
-	for (const [target, members] of stubs) {
-		Object.assign(target, members);
-	}
-	return () => {
-		for (const [target, members] of stubs) {
-			for (const key of Object.keys(members)) {
-				Reflect.deleteProperty(target, key);
-			}
-		}
-		vi.unstubAllGlobals();
-	};
-};
-
 const nextFrame = () =>
 	act(
 		() =>
 			new Promise<void>((resolve) => requestAnimationFrame(() => resolve())),
 	);
-
-// jsdom has no layout. dnd-kit measures the dragged element on each move to
-// find the target under it, so its box follows dnd-kit's --dnd-* properties.
-const mockLayout = (layout: (element: Element) => DOMRect) => {
-	vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(
-		function (this: Element) {
-			if (!(this instanceof HTMLElement) || !this.dataset.dndDragging) {
-				return layout(this);
-			}
-			const px = (name: string) =>
-				Number.parseFloat(this.style.getPropertyValue(`--dnd-${name}`)) || 0;
-			const [, translateY = "0"] = this.style
-				.getPropertyValue("--dnd-translate")
-				.split(" ");
-			return DOMRect.fromRect({
-				x: px("left"),
-				y: px("top") + Number.parseFloat(translateY),
-				width: px("width"),
-				height: px("height"),
-			});
-		},
-	);
-};
 
 describe("ChatsSidebar project drops", () => {
 	beforeEach(stubDragDom);
@@ -1523,7 +1551,7 @@ describe("ChatsSidebar project drops", () => {
 				height: 300,
 			},
 		];
-		mockLayout((element) => {
+		mockDragLayout((element) => {
 			const held = targets.filter(({ node }) => element.contains(node));
 			if (held.length > 1) {
 				return box(-40 - scrollTop(), 640);
@@ -1701,7 +1729,7 @@ describe("ChatsSidebar project drops", () => {
 		const chatsHeading = screen.getByRole("heading", { name: "Chats" });
 		// Chats holds the row here and needs its own box, and the folder links
 		// that layoutDropTargets needs do not render.
-		mockLayout((element) => {
+		mockDragLayout((element) => {
 			if (element.contains(chatsHeading)) {
 				return box(200, 300);
 			}
@@ -1943,7 +1971,7 @@ describe("ChatsSidebar project drops", () => {
 			const chatsHeading = screen.getByRole("heading", { name: "Chats" });
 			const rowLink = screen.getByRole("link", { name: /Free chat/ });
 			// The Billing folder renders only once the section opens.
-			mockLayout((element) => {
+			mockDragLayout((element) => {
 				const billing = screen.queryByRole("link", { name: "Billing" });
 				const held = [pinnedToggle, billing, chatsHeading].filter(
 					(node) => node && element.contains(node),
@@ -2097,7 +2125,7 @@ describe("ChatsSidebar pinned reordering", () => {
 	const layoutSortableRows = (
 		rows = screen.getAllByRole("link", { description: DRAG_INSTRUCTIONS }),
 	) => {
-		mockLayout((element) => {
+		mockDragLayout((element) => {
 			const held = rows.filter((row) => element.contains(row));
 			if (held.length > 1) {
 				return DOMRect.fromRect({ width: 300, height: 600 });
@@ -3043,6 +3071,29 @@ describe("ChatsSidebar pull requests", () => {
 	});
 });
 
+describe("ChatsSidebar settings", () => {
+	it("opens Manage agents for an organization model admin", async () => {
+		const user = userEvent.setup();
+		render(
+			<Wrapper initialEntry="/agents/settings/general">
+				<ChatsSidebar
+					{...defaultProps}
+					isAdmin={false}
+					canManageAgentSettings
+				/>
+				<ProjectLocationProbe />
+			</Wrapper>,
+		);
+
+		await user.click(screen.getByRole("link", { name: "Manage agents" }));
+		await waitFor(() =>
+			expect(screen.getByTestId("location-pathname").textContent).toBe(
+				"/ai/settings/coder-agents",
+			),
+		);
+	});
+});
+
 describe("ChatsSidebar subtitles", () => {
 	const modelConfigs: TypesGen.ChatModel[] = [
 		{
@@ -3143,6 +3194,68 @@ describe("ChatsSidebar subtitles", () => {
 		);
 
 		expect(screen.getByText("GPT-4o")).toBeInTheDocument();
+	});
+
+	it("suppresses the stale last turn summary after streaming until a fresh summary arrives", () => {
+		const initialSummary = "Added Docker and Terraform validation";
+		const freshSummary = "Validated provider configs and exited cleanly";
+		const { rerender } = render(
+			<Wrapper>
+				<ChatWithTurnSummary
+					chats={[
+						buildChat({
+							id: "chat-stale-summary",
+							title: "Update workspace template",
+							status: "running",
+							last_turn_summary: initialSummary,
+						}),
+					]}
+					modelConfigs={modelConfigs}
+				/>
+			</Wrapper>,
+		);
+
+		expect(screen.getByText("GPT-4o streaming…").textContent).toBe(
+			"GPT-4o streaming…",
+		);
+
+		rerender(
+			<Wrapper>
+				<ChatWithTurnSummary
+					chats={[
+						buildChat({
+							id: "chat-stale-summary",
+							title: "Update workspace template",
+							status: "waiting",
+							last_turn_summary: initialSummary,
+						}),
+					]}
+					modelConfigs={modelConfigs}
+				/>
+			</Wrapper>,
+		);
+
+		expect(screen.queryByText("GPT-4o streaming…")).toBeNull();
+		expect(screen.queryByText(initialSummary)).toBeNull();
+		expect(screen.getByText("GPT-4o").textContent).toBe("GPT-4o");
+
+		rerender(
+			<Wrapper>
+				<ChatWithTurnSummary
+					chats={[
+						buildChat({
+							id: "chat-stale-summary",
+							title: "Update workspace template",
+							status: "waiting",
+							last_turn_summary: freshSummary,
+						}),
+					]}
+					modelConfigs={modelConfigs}
+				/>
+			</Wrapper>,
+		);
+
+		expect(screen.getByText(freshSummary).textContent).toBe(freshSummary);
 	});
 });
 
@@ -3369,4 +3482,262 @@ describe("ChatsSidebar copy actions", () => {
 		expect(writeText).toHaveBeenCalledWith("failed-copy-chat");
 		expect(successToast).not.toHaveBeenCalled();
 	});
+});
+
+describe("ChatsSidebar rename dialog", () => {
+	afterEach(() => {
+		vi.restoreAllMocks();
+	});
+
+	const openRename = async (
+		user: ReturnType<typeof userEvent.setup>,
+		title: string,
+	) => {
+		await user.click(
+			screen.getByRole("button", { name: `Open actions for ${title}` }),
+		);
+		await user.click(
+			await screen.findByRole("menuitem", { name: "Rename chat" }),
+		);
+		const input = await screen.findByRole<HTMLInputElement>("textbox", {
+			name: "Chat title",
+		});
+		await waitFor(() => expect(input).toHaveFocus());
+		return input;
+	};
+
+	it("prefills and selects the current title, submits the new title, and closes", async () => {
+		const user = userEvent.setup();
+		const onRenameTitle = vi.fn(async () => {});
+		render(
+			<Wrapper>
+				<RenameChatGenerateFillsInput
+					chats={[buildChat({ id: "rename-target", title: "Original title" })]}
+					onRenameTitle={onRenameTitle}
+				/>
+			</Wrapper>,
+		);
+
+		await user.click(
+			screen.getByRole("button", { name: "Open actions for Original title" }),
+		);
+		await user.click(
+			await screen.findByRole("menuitem", { name: "Rename chat" }),
+		);
+
+		const input = await screen.findByRole<HTMLInputElement>("textbox", {
+			name: "Chat title",
+		});
+		await waitFor(() => {
+			expect(input).toHaveValue("Original title");
+			expect(input.selectionStart).toBe(0);
+			expect(input.selectionEnd).toBe("Original title".length);
+		});
+
+		await user.clear(input);
+		await user.type(input, "Renamed title");
+		expect(input).toHaveValue("Renamed title");
+		await user.click(screen.getByRole("button", { name: "Save" }));
+
+		await waitFor(() => {
+			expect(onRenameTitle).toHaveBeenCalledWith(
+				"rename-target",
+				"Renamed title",
+			);
+		});
+		await waitFor(() => {
+			expect(screen.queryByRole("heading", { name: "Rename chat" })).toBeNull();
+		});
+	});
+
+	it("discards edits and skips onRenameTitle when cancelled", async () => {
+		const user = userEvent.setup();
+		const onRenameTitle = vi.fn(async () => {});
+		render(
+			<Wrapper>
+				<RenameChatGenerateFillsInput
+					chats={[buildChat({ id: "rename-cancel", title: "Keep me" })]}
+					onRenameTitle={onRenameTitle}
+				/>
+			</Wrapper>,
+		);
+
+		const input = await openRename(user, "Keep me");
+		await user.keyboard("Discarded edit");
+		expect(input).toHaveValue("Discarded edit");
+		await user.click(screen.getByRole("button", { name: "Cancel" }));
+		expect(await openRename(user, "Keep me")).toHaveValue("Keep me");
+		await user.keyboard("Saved edit{Enter}");
+		expect(onRenameTitle).toHaveBeenCalledExactlyOnceWith(
+			"rename-cancel",
+			"Saved edit",
+		);
+	});
+
+	it("cancels animated title generation and restores the original title on reopen", async () => {
+		const user = userEvent.setup();
+		const generatedTitle =
+			"AI suggested title for a complex workspace migration with focused follow up tasks";
+		const onRenameTitle = vi.fn(async () => {});
+		const onProposeTitle = vi.fn(async () => generatedTitle);
+		render(
+			<Wrapper>
+				<RenameChatGenerateFillsInput
+					chats={[
+						buildChat({ id: "rename-generate-cancel", title: "Keep this one" }),
+					]}
+					onProposeTitle={onProposeTitle}
+					onRenameTitle={onRenameTitle}
+				/>
+			</Wrapper>,
+		);
+
+		const input = await openRename(user, "Keep this one");
+		vi.useFakeTimers({
+			toFake: ["requestAnimationFrame", "cancelAnimationFrame", "performance"],
+		});
+		try {
+			await user.click(screen.getByRole("button", { name: "Generate" }));
+			act(() => {
+				vi.advanceTimersToNextFrame();
+			});
+			expect(input.value).toMatch(/^A/);
+			expect(input.value).not.toBe(generatedTitle);
+			await user.click(screen.getByRole("button", { name: "Save" }));
+			await user.click(screen.getByRole("button", { name: "Generate" }));
+			expect(onProposeTitle).toHaveBeenCalledExactlyOnceWith(
+				"rename-generate-cancel",
+			);
+			await user.click(screen.getByRole("button", { name: "Cancel" }));
+
+			await user.click(
+				screen.getByRole("button", { name: "Open actions for Keep this one" }),
+			);
+			await user.click(
+				await screen.findByRole("menuitem", { name: "Rename chat" }),
+			);
+			const reopenedInput = await screen.findByRole("textbox", {
+				name: "Chat title",
+			});
+			expect(reopenedInput).toHaveValue("Keep this one");
+			act(() => {
+				vi.advanceTimersToNextFrame();
+			});
+			expect(reopenedInput).toHaveValue("Keep this one");
+		} finally {
+			vi.useRealTimers();
+		}
+		await user.keyboard("Manual title{Enter}");
+		expect(onRenameTitle).toHaveBeenCalledExactlyOnceWith(
+			"rename-generate-cancel",
+			"Manual title",
+		);
+	});
+
+	it.each([
+		{ title: "Chat A", id: "rename-generate-a" },
+		{ title: "Chat B", id: "rename-generate-b" },
+	])(
+		"ignores a late title proposal for Chat A while editing $title",
+		async ({ title, id }) => {
+			const user = userEvent.setup();
+			const deferred = createDeferred<string>();
+			const onProposeTitle = vi.fn(() => deferred.promise);
+			const onRenameTitle = vi.fn(async () => {});
+			render(
+				<Wrapper>
+					<RenameChatGenerateFillsInput
+						chats={[
+							buildChat({ id: "rename-generate-a", title: "Chat A" }),
+							buildChat({ id: "rename-generate-b", title: "Chat B" }),
+						]}
+						onRenameTitle={onRenameTitle}
+						onProposeTitle={onProposeTitle}
+					/>
+				</Wrapper>,
+			);
+
+			await openRename(user, "Chat A");
+			await user.click(screen.getByRole("button", { name: "Generate" }));
+			expect(onProposeTitle).toHaveBeenCalledExactlyOnceWith(
+				"rename-generate-a",
+			);
+			await user.click(screen.getByRole("button", { name: "Cancel" }));
+
+			const input = await openRename(user, title);
+			expect(input).toHaveValue(title);
+			await user.paste("User edit");
+			await act(async () => {
+				deferred.resolve("Late suggestion");
+				await deferred.promise;
+			});
+			expect(input).toHaveValue("User edit");
+			await user.click(screen.getByRole("button", { name: "Save" }));
+			expect(onRenameTitle).toHaveBeenCalledExactlyOnceWith(id, "User edit");
+		},
+	);
+});
+
+describe("ChatsSidebar archive actions status", () => {
+	afterEach(() => vi.restoreAllMocks());
+
+	it.each(["Archive agent", "Archive & delete workspace"])(
+		"allows %s only when the chat and its subagents are idle",
+		async (name) => {
+			const user = userEvent.setup();
+			const update = vi
+				.spyOn(API.experimental, "updateChat")
+				.mockResolvedValue(undefined);
+			const lookup = vi.spyOn(API, "getWorkspace").mockResolvedValue({
+				...MockWorkspace,
+				id: "workspace-idle",
+				created_at: "2000-01-01T00:00:00Z",
+			});
+			vi.spyOn(API, "getWorkspaceBuilds").mockResolvedValue([]);
+			render(
+				<Wrapper>
+					<ArchiveActionsFollowChatStatus />
+				</Wrapper>,
+			);
+
+			const tryBlockedAction = async () => {
+				const item = await screen.findByRole("menuitem", { name });
+				expect(item).toHaveAccessibleDescription(
+					"Interrupt or wait for the agent to finish first.",
+				);
+				fireEvent.click(item);
+				await user.keyboard("{Escape}");
+			};
+			await user.pointer({
+				target: screen.getByText("Running agent"),
+				keys: "[MouseRight]",
+			});
+			await tryBlockedAction();
+			for (const title of ["Running agent", "Idle parent agent"]) {
+				await user.click(
+					screen.getByRole("button", { name: `Open actions for ${title}` }),
+				);
+				await tryBlockedAction();
+			}
+			expect(update).not.toHaveBeenCalled();
+			expect(lookup).not.toHaveBeenCalled();
+
+			await user.click(
+				screen.getByRole("button", { name: "Open actions for Idle agent" }),
+			);
+			fireEvent.click(await screen.findByRole("menuitem", { name }));
+			if (name === "Archive agent") {
+				await waitFor(() =>
+					expect(update).toHaveBeenCalledExactlyOnceWith(
+						"idle-archive-actions",
+						{ archived: true },
+					),
+				);
+			} else {
+				await waitFor(() =>
+					expect(lookup).toHaveBeenCalledExactlyOnceWith("workspace-idle"),
+				);
+			}
+		},
+	);
 });

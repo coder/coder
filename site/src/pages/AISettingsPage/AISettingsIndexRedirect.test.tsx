@@ -1,7 +1,11 @@
-import { render, screen } from "@testing-library/react";
-import { QueryClient, QueryClientProvider } from "react-query";
+import { render, screen, waitFor } from "@testing-library/react";
+import {
+	QueryClient,
+	QueryClientProvider,
+	type QueryFilters,
+} from "react-query";
 import { createMemoryRouter, RouterProvider } from "react-router";
-import { beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { API, withDefaultFeatures } from "#/api/api";
 import type { Permissions } from "#/modules/permissions";
 import {
@@ -10,6 +14,7 @@ import {
 	MockNoPermissions,
 	MockUserOwner,
 } from "#/testHelpers/entities";
+import { renderWithRouter } from "#/testHelpers/renderHelpers";
 import { AISettingsIndexRedirect } from "./AISettingsIndexRedirect";
 
 let permissions: Permissions = MockNoPermissions;
@@ -32,6 +37,10 @@ vi.mock("#/modules/dashboard/useDashboard", () => ({
 beforeEach(() => {
 	permissions = MockNoPermissions;
 	entitlements = MockEntitlements;
+});
+
+afterEach(() => {
+	vi.restoreAllMocks();
 });
 
 it("redirects a deployment administrator to Coder Agents", async () => {
@@ -124,4 +133,63 @@ it("redirects an organization skills reader to Skills", async () => {
 
 	await screen.findByText("Skills");
 	expect(router.state.location.pathname).toBe("/ai/settings/skills");
+});
+
+const renderMemberRedirect = () => {
+	vi.spyOn(API.experimental, "getChatModels").mockResolvedValue({
+		models: [],
+		providers: [],
+		unsupported_providers: [],
+	});
+	return renderWithRouter(
+		createMemoryRouter(
+			[
+				{ path: "/ai/settings", element: <AISettingsIndexRedirect /> },
+				{ path: "/ai/settings/mcp-servers", element: <div /> },
+				{ path: "/ai/settings/providers", element: <div /> },
+			],
+			{ initialEntries: ["/ai/settings"] },
+		),
+	);
+};
+
+it.each([
+	{ canShare: true, destination: "/ai/settings/mcp-servers" },
+	{ canShare: false, destination: "/ai/settings/providers" },
+])(
+	"redirects a member to $destination when MCP sharing is $canShare",
+	async ({ canShare, destination }) => {
+		vi.spyOn(API, "checkAuthorization").mockResolvedValue({
+			[`${MockDefaultOrganization.id}.shareMCPServerConfig`]: canShare,
+		});
+		const { router } = renderMemberRedirect();
+		await waitFor(() =>
+			expect(router.state.location.pathname).toBe(destination),
+		);
+		expect(router.state.historyAction).toBe("REPLACE");
+	},
+);
+
+it("stays on the settings index until a failed organization permission lookup recovers", async () => {
+	const permissionError = new Error("Unable to load organization permissions");
+	vi.spyOn(API, "checkAuthorization")
+		.mockRejectedValueOnce(permissionError)
+		.mockResolvedValue({
+			[`${MockDefaultOrganization.id}.shareMCPServerConfig`]: true,
+		});
+	const { router, queryClient } = renderMemberRedirect();
+	const failedPermissionLookup: QueryFilters = {
+		type: "active",
+		predicate: ({ state }) => state.error === permissionError,
+	};
+	await waitFor(() =>
+		expect(
+			queryClient.getQueryCache().findAll(failedPermissionLookup),
+		).toHaveLength(1),
+	);
+	expect(router.state.location.pathname).toBe("/ai/settings");
+	await queryClient.refetchQueries(failedPermissionLookup);
+	await waitFor(() =>
+		expect(router.state.location.pathname).toBe("/ai/settings/mcp-servers"),
+	);
 });

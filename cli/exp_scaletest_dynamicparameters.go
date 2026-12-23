@@ -131,6 +131,7 @@ func (r *RootCmd) scaletestDynamicParameters() *serpent.Command {
 
 			testCtx, testCancel := timeoutStrategy.toContext(ctx)
 			defer testCancel()
+			th.SetProgressWriter(inv.Stderr)
 			err = th.Run(testCtx)
 			if err != nil {
 				return xerrors.Errorf("run test harness: %w", err)

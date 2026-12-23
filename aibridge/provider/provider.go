@@ -86,9 +86,10 @@ type Provider interface {
 
 	// CreateExtractor returns a request-scoped [extractors.Extractor] for a
 	// proxied request. path is the full request path, including RoutePrefix().
+	// logger is the request logger, carrying the request's fields.
 	// nil means extraction is not implemented for the path, not that forwarding
 	// is rejected.
-	CreateExtractor(path string) extractors.Extractor
+	CreateExtractor(path string, logger slog.Logger) extractors.Extractor
 
 	// ResolveCredential determines the upstream credential for a request.
 	// Coder authentication credentials must already have been removed from it.

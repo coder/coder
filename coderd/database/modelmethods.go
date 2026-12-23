@@ -135,6 +135,64 @@ func (o UserAIBudgetOverride) Auditable(username, groupName string) AuditableUse
 	}
 }
 
+// AuditableChatUserModelOverride names the user affected by a personal override.
+type AuditableChatUserModelOverride struct {
+	ChatUserModelOverride
+	Username string `json:"username"`
+}
+
+// Auditable returns the personal override with the affected user's name.
+func (o ChatUserModelOverride) Auditable(username string) AuditableChatUserModelOverride {
+	return AuditableChatUserModelOverride{
+		ChatUserModelOverride: o,
+		Username:              username,
+	}
+}
+
+// AuditableAIModelOrgPrice is the audit-log representation of an AI
+// Governance model's organization price. It names the model by provider and
+// model identifier, and shows each price in dollars per million tokens. An
+// empty price is not set.
+type AuditableAIModelOrgPrice struct {
+	AIModelID       uuid.UUID `json:"ai_model_id"`
+	OrganizationID  uuid.UUID `json:"organization_id"`
+	ProviderName    string    `json:"provider_name"`
+	Model           string    `json:"model"`
+	InputPrice      string    `json:"input_price"`
+	OutputPrice     string    `json:"output_price"`
+	CacheReadPrice  string    `json:"cache_read_price"`
+	CacheWritePrice string    `json:"cache_write_price"`
+}
+
+// AuditableOrgPrice returns the audit-log representation of the model's
+// organization price, given in micro-units per million tokens.
+func (m AIModel) AuditableOrgPrice(providerName string, price AIModelOrgPrice) AuditableAIModelOrgPrice {
+	return AuditableAIModelOrgPrice{
+		AIModelID:       m.ID,
+		OrganizationID:  m.OrganizationID,
+		ProviderName:    providerName,
+		Model:           m.Model,
+		InputPrice:      formatMicroDollars(price.InputPrice),
+		OutputPrice:     formatMicroDollars(price.OutputPrice),
+		CacheReadPrice:  formatMicroDollars(price.CacheReadPrice),
+		CacheWritePrice: formatMicroDollars(price.CacheWritePrice),
+	}
+}
+
+// formatMicroDollars formats a non-negative amount in micro-dollars as
+// dollars, with at least two and at most six decimal places, for example
+// "$0.075". It returns an empty string when the amount is not set.
+func formatMicroDollars(v sql.NullInt64) string {
+	if !v.Valid {
+		return ""
+	}
+	fraction := strings.TrimRight(fmt.Sprintf("%06d", v.Int64%1_000_000), "0")
+	for len(fraction) < 2 {
+		fraction += "0"
+	}
+	return fmt.Sprintf("$%d.%s", v.Int64/1_000_000, fraction)
+}
+
 // AuditableChatProjectInstructions is the audit-log representation of
 // ChatProjectInstruction. It adds the project's name so audit entries name
 // the project instead of only its UUID.
@@ -580,7 +638,7 @@ func (w Workspace) WorkspaceTable() WorkspaceTable {
 		Deleted:           w.Deleted,
 		Name:              w.Name,
 		AutostartSchedule: w.AutostartSchedule,
-		Ttl:               w.Ttl,
+		TTL:               w.TTL,
 		LastUsedAt:        w.LastUsedAt,
 		DormantAt:         w.DormantAt,
 		DeletingAt:        w.DeletingAt,
@@ -886,7 +944,7 @@ func ConvertWorkspaceRows(rows []GetWorkspacesRow) ([]Workspace, error) {
 			Deleted:                 r.Deleted,
 			Name:                    r.Name,
 			AutostartSchedule:       r.AutostartSchedule,
-			Ttl:                     r.Ttl,
+			TTL:                     r.TTL,
 			LastUsedAt:              r.LastUsedAt,
 			DormantAt:               r.DormantAt,
 			DeletingAt:              r.DeletingAt,
@@ -1071,7 +1129,32 @@ func (s UserSecret) RBACObject() rbac.Object {
 }
 
 func (s AIBridgeInterception) RBACObject() rbac.Object {
-	return rbac.ResourceAibridgeInterception.WithOwner(s.InitiatorID.String())
+	return aibridgeInterceptionRBACObject(s.InitiatorID, s.OrganizationID)
+}
+
+func (r GetAIBridgeInterceptionOwnersByIDsRow) RBACObject() rbac.Object {
+	return aibridgeInterceptionRBACObject(r.InitiatorID, r.OrganizationID)
+}
+
+// RBACObject returns the RBAC object for an interception that has not been
+// inserted yet.
+func (p InsertAIBridgeInterceptionParams) RBACObject() rbac.Object {
+	return aibridgeInterceptionRBACObject(p.InitiatorID, p.OrganizationID)
+}
+
+// aibridgeInterceptionRBACObject scopes an interception to its organization.
+// Interceptions recorded before organizations were attributed have no
+// organization, so only site-wide roles can read them.
+func aibridgeInterceptionRBACObject(initiatorID uuid.UUID, organizationID uuid.NullUUID) rbac.Object {
+	obj := rbac.ResourceAibridgeInterception.WithOwner(initiatorID.String())
+	if organizationID.Valid {
+		obj = obj.InOrg(organizationID.UUID)
+	}
+	return obj
+}
+
+func (m AIModel) RBACObject() rbac.Object {
+	return rbac.ResourceAIModelConfig.WithID(m.ID).InOrg(m.OrganizationID)
 }
 
 // WorkspaceIdentity contains the minimal workspace fields needed for agent API metadata/stats reporting

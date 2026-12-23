@@ -14,6 +14,7 @@ import {
 import { CopyButton } from "#/components/CopyButton/CopyButton";
 import { useTheme } from "#/theme/context";
 import { chatRemarkPlugins } from "./chatMarkdown";
+import { rehypeInlineCodeSpacing } from "./inlineCodeSpacing";
 import {
 	type InlineNode,
 	inlineNodeIndexProperty,
@@ -41,8 +42,10 @@ type ResponseProps = Omit<React.ComponentProps<"div">, "children"> & {
 // this, JSX fragments such as <ComponentName prop={value} /> are
 // consumed by rehype-raw and then stripped by rehype-sanitize,
 // silently destroying content mid-stream.
+// Inline code spacing must run after sanitize, which strips its classes.
 const chatRehypePlugins = [
 	defaultRehypePlugins.sanitize,
+	rehypeInlineCodeSpacing,
 	defaultRehypePlugins.harden,
 ];
 
@@ -53,6 +56,7 @@ const chatRehypePlugins = [
 const inlineNodeRehypePlugins = [
 	defaultRehypePlugins.sanitize,
 	rehypeInlineNodes,
+	rehypeInlineCodeSpacing,
 	defaultRehypePlugins.harden,
 ];
 
@@ -63,18 +67,29 @@ const lineBreakRemarkPlugins = [...chatRemarkPlugins, remarkBreaks];
 // keeps rendering the list elements and their props, such as an
 // ordered list's start value.
 const markdownRootClassName = cn(
-	// Top-level paragraphs carry the browser's default 1em margin, which
-	// would otherwise outweigh the block gap.
-	"space-y-3 [&>p]:my-0",
-	// Streamdown places list markers inside the text box, so wrapped lines
-	// start under the marker. Outside markers align them with the item text.
-	"[&_ol]:list-outside [&_ol]:pl-6 [&_ul]:list-outside [&_ul]:pl-6",
-	// The checkbox replaces the marker only on task items, so mixed lists
-	// keep their other bullets and nested task lists keep their indent.
-	"[&_.task-list-item]:list-none",
+	// Use space-y-[0px] so Streamdown's tailwind-merge drops its default
+	// space-y-4 while bypassing our v3-compat @utility space-y-* rule (which
+	// only matches numeric steps and overrides heading and block margins).
+	"space-y-[0px] [&>*]:my-0 [&>*+*]:mt-4",
+	"[&>:is(h1,h2,h3,h5,h6)+*]:mt-2.5 [&>:is(h1,h2,h3,h5,h6)+:is(p,h1,h2,h3,h4,h5,h6)]:mt-3",
+	// List items carry 2px of padding.
+	"[&>h4+*]:mt-2.5 [&>h4+:is(p,blockquote)]:mt-0 [&>h4+:is(ul,ol)]:-mt-0.5 [&>h4+:is(h1,h2,h3,h4,h5,h6)]:mt-3",
+	"[&>*+:is(h1,h2)]:mt-8 [&>*+h3]:mt-7 [&>*+:is(h4,h5,h6)]:mt-5",
+	"[&>*+hr]:mt-6 [&>hr+*]:mt-6 [&>hr+:is(h1,h2,h3,h4,h5,h6)]:mt-6.5",
+	"[&>p+:is(ul,ol)]:mt-2",
+	"[&_ul]:pl-6 [&_ol]:pl-6 [&_li]:relative [&_li]:list-none",
+	// Beats Streamdown's own nested-list indent.
+	"[&_li>ul]:pl-4 [&_li>ol]:pl-6 [&_li>ul:has(>.task-list-item)]:pl-6",
+	"[&_ul>li:not(.task-list-item)]:before:absolute [&_ul>li:not(.task-list-item)]:before:-left-6 [&_li>ul>li:not(.task-list-item)]:before:-left-4 [&_li>ul:has(>.task-list-item)>li:not(.task-list-item)]:before:-left-6 [&_ul>li:not(.task-list-item)]:before:top-[calc(0.125rem_+_0.5lh)] [&_ul>li:not(.task-list-item)]:before:-translate-y-1/2",
+	"[&_ul>li:not(.task-list-item)]:before:size-[5px] [&_ul>li:not(.task-list-item)]:before:rounded-full [&_ul>li:not(.task-list-item)]:before:bg-current",
+	"[&_ul_ul>li:not(.task-list-item)]:before:size-1.5 [&_ul_ul>li:not(.task-list-item)]:before:border [&_ul_ul>li:not(.task-list-item)]:before:border-current [&_ul_ul>li:not(.task-list-item)]:before:bg-transparent",
+	"[&_ol>li:not(.task-list-item)]:before:absolute [&_ol>li:not(.task-list-item)]:before:-left-6 [&_ol>li:not(.task-list-item)]:before:top-0.5 [&_ol>li:not(.task-list-item)]:before:tabular-nums [&_ol>li:not(.task-list-item)]:before:content-[counter(list-item)_'.']",
+	"[&>:is(ul,ol)>li+li]:mt-1.5 [&_li>:is(ul,ol)]:mt-0.5 [&_li>:is(ul,ol)>li+li]:mt-0.5",
 	// Streamdown renders every paragraph in a list item inline, which joins
 	// the paragraphs of a multi-paragraph item into one line.
-	"[&_li]:py-0.5 [&_li>p]:my-0 [&_li>p]:block [&_li>p+p]:mt-1",
+	"[&_li]:py-0.5 [&_li>p]:my-0 [&_li>p]:block [&_li>p+p]:mt-2",
+	"[&_blockquote>p]:my-0 [&_blockquote>p+p]:mt-2",
+	"[&>blockquote]:ml-0.5",
 );
 
 const noInlineNodes: readonly InlineNode[] = [];
@@ -183,32 +198,22 @@ const createComponents = (
 		// Headings scaled for a 13px base using a tight,
 		// Apple-like progression.
 		h1: ({ children }: MarkdownComponentProps) => (
-			<h1 className="mb-3 mt-5 text-xl font-semibold leading-snug first:mt-0">
-				{children}
-			</h1>
+			<h1 className="text-xl font-semibold leading-snug">{children}</h1>
 		),
 		h2: ({ children }: MarkdownComponentProps) => (
-			<h2 className="mb-2 mt-4 text-base font-semibold leading-snug first:mt-0">
-				{children}
-			</h2>
+			<h2 className="text-base font-semibold leading-snug">{children}</h2>
 		),
 		h3: ({ children }: MarkdownComponentProps) => (
-			<h3 className="mb-1.5 mt-3 text-[15px] font-semibold leading-snug first:mt-0">
-				{children}
-			</h3>
+			<h3 className="text-sm font-semibold leading-snug">{children}</h3>
 		),
 		h4: ({ children }: MarkdownComponentProps) => (
-			<h4 className="mb-1 mt-3 text-sm font-semibold leading-snug first:mt-0">
-				{children}
-			</h4>
+			<h4 className="text-[13px] font-semibold leading-6">{children}</h4>
 		),
 		h5: ({ children }: MarkdownComponentProps) => (
-			<h5 className="mb-1 mt-2 text-[13px] font-semibold leading-snug first:mt-0">
-				{children}
-			</h5>
+			<h5 className="text-[13px] font-semibold leading-snug">{children}</h5>
 		),
 		h6: ({ children }: MarkdownComponentProps) => (
-			<h6 className="mb-1 mt-2 text-xs font-semibold leading-snug text-content-secondary first:mt-0">
+			<h6 className="text-xs font-semibold leading-snug text-content-secondary">
 				{children}
 			</h6>
 		),
@@ -222,9 +227,8 @@ const createComponents = (
 				<span
 					aria-hidden="true"
 					className={cn(
-						"mr-2 inline-flex size-4 shrink-0 items-center justify-center",
+						"absolute -left-6 top-[calc(0.125rem_+_0.5lh)] flex size-4 -translate-y-1/2 items-center justify-center",
 						"rounded-sm border",
-						"align-middle relative -top-px",
 						checked
 							? "border-content-link bg-content-link text-white"
 							: "bg-surface-primary",
@@ -257,26 +261,39 @@ const createComponents = (
 		),
 		// Horizontal rule: render a clean 1px solid line using theme
 		// tokens instead of the default border.
-		hr: () => <hr className="my-6 border-t" />,
+		hr: () => <hr className="border-t" />,
+		// Streamdown's default blockquote uses unmapped shadcn classes
+		// (border-muted-foreground/30, text-muted-foreground) that render
+		// with no accent color under our theme tokens.
+		blockquote: ({ children }: MarkdownComponentProps) => (
+			<blockquote className="border-l-2 border-border-secondary pl-4 text-content-secondary">
+				{children}
+			</blockquote>
+		),
 		// Table cells: streamdown defaults to text-sm (14px).
 		// Drop the explicit size so cells inherit the 13px base.
 		// The style carries the column alignment from the separator row.
 		th: ({ children, style }: MarkdownComponentProps) => (
 			<th
-				className="whitespace-nowrap px-4 py-2 text-left font-semibold"
+				className="whitespace-nowrap px-4 py-2 text-left font-semibold leading-5"
 				style={style}
 			>
 				{children}
 			</th>
 		),
 		td: ({ children, style }: MarkdownComponentProps) => (
-			<td className="px-4 py-2" style={style}>
+			<td className="px-4 py-2 leading-5" style={style}>
 				{children}
 			</td>
 		),
 		// Inline code only, fenced blocks are handled by the pre override.
-		code: ({ children }: MarkdownComponentProps) => (
-			<code className="rounded bg-surface-quaternary/25 px-1 py-0.5 font-mono text-content-primary">
+		code: ({ children, className }: MarkdownComponentProps) => (
+			<code
+				className={cn(
+					"rounded bg-surface-quaternary/25 px-1 py-0 font-mono text-xs font-normal leading-none text-content-primary",
+					className,
+				)}
+			>
 				{children}
 			</code>
 		),
@@ -344,7 +361,11 @@ const createComponents = (
 					return codeBlock;
 				}
 			}
-			return <pre>{getHastText(node)}</pre>;
+			return (
+				<pre className="overflow-x-auto rounded-md border bg-surface-primary px-3 py-2 font-mono text-xs font-normal leading-5">
+					{getHastText(node)}
+				</pre>
+			);
 		},
 	};
 };
@@ -379,10 +400,7 @@ export const Response = ({
 	return (
 		<div
 			ref={ref}
-			className={cn(
-				"text-[13px] leading-relaxed text-content-primary",
-				className,
-			)}
+			className={cn("text-[13px] leading-6 text-content-primary", className)}
 			{...props}
 		>
 			<InlineNodesContext value={inlineNodes ?? noInlineNodes}>

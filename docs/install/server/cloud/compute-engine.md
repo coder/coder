@@ -1,5 +1,5 @@
 ---
-title: Google Cloud Platform
+title: Install Coder on Google Cloud
 description: Deploy the Coder control plane on a Google Cloud Compute Engine virtual machine.
 ---
 

@@ -1,7 +1,11 @@
+import { composeStories } from "@storybook/react-vite";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { DateRangePicker } from "./DateRangePicker";
+import * as stories from "./DateRangePicker.stories";
+
+const { Open } = composeStories(stories);
 
 it("restarts the calendar selection when a range exceeds maxDays", async () => {
 	const user = userEvent.setup();
@@ -325,4 +329,31 @@ it("excludes the day a minDate cutoff falls inside of", async () => {
 	expect(onChange).toHaveBeenCalledWith(
 		expect.objectContaining({ startDate: new Date(2025, 2, 11) }),
 	);
+});
+
+it("keeps Apply disabled until the selected calendar range changes", async () => {
+	const user = userEvent.setup();
+	const onChange = vi.fn();
+	render(
+		<Open
+			value={{
+				startDate: new Date(2025, 2, 1),
+				endDate: new Date(2025, 2, 15),
+			}}
+			onChange={onChange}
+		/>,
+	);
+
+	await user.click(screen.getByRole("button", { name: /Mar 1, 2025/ }));
+	const applyButton = await screen.findByRole("button", { name: "Apply" });
+	expect(applyButton).toBeDisabled();
+
+	await user.click(screen.getByRole("button", { name: /March 5th, 2025/ }));
+	expect(onChange).not.toHaveBeenCalled();
+
+	await user.click(applyButton);
+	expect(onChange).toHaveBeenCalledWith({
+		startDate: new Date(2025, 2, 1),
+		endDate: new Date(2025, 2, 6),
+	});
 });

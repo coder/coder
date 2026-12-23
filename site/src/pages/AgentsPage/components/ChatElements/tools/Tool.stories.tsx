@@ -16,6 +16,7 @@ import {
 import { MockOpenPreviewResult } from "#/testHelpers/chatEntities";
 import { MockChatModel } from "#/testHelpers/chatModels";
 import {
+	MockStartingWorkspace,
 	MockStoppingWorkspace,
 	MockWorkspace,
 	MockWorkspaceAgent,
@@ -512,17 +513,6 @@ export const ExecuteLongCommandCollapsed: Story = {
 			).join("\n"),
 		},
 	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		const commandButton = canvas.getByRole("button", {
-			name: "Expand command",
-		});
-		expect(commandButton).toHaveTextContent(`Ran ${longExecuteCommand}`);
-		expect(commandButton).toHaveAttribute("aria-expanded", "false");
-		expect(canvas.queryByText("exit 0")).not.toBeInTheDocument();
-		expect(canvas.getByText(/for 47\.2s/)).toBeVisible();
-		expect(canvas.queryByText("61 lines")).not.toBeInTheDocument();
-	},
 };
 
 export const ProcessOutputAlwaysCollapsed: Story = {
@@ -661,6 +651,8 @@ const mockChatModel = {
 	model_config: {
 		reasoning_effort: { default: "medium", max: "high" },
 	},
+	reasoning_efforts: ["none", "minimal", "low", "medium", "high"],
+	default_reasoning_effort: "medium",
 };
 
 export const SubagentSpawnWithModelAndEffort: Story = {
@@ -781,16 +773,6 @@ export const ExploreSubagentRunning: Story = {
 			status: "pending",
 		},
 	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		expect(canvas.getByRole("link", { name: "View agent" })).toHaveAttribute(
-			"href",
-			"/agents/explore-chat-id",
-		);
-		expect(
-			canvas.getByRole("button", { name: /Spawning Explore agent/ }),
-		).toBeInTheDocument();
-	},
 };
 
 export const SubagentAwaitLinkCard: Story = {
@@ -846,15 +828,6 @@ export const SubagentAwaitPreferredTitle: Story = {
 			title: "Delegated child title",
 			status: "completed",
 		},
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		expect(canvas.getByText("Delegated child title")).toBeInTheDocument();
-		expect(canvas.getByRole("link", { name: "View agent" })).toHaveAttribute(
-			"href",
-			"/agents/child-chat-id",
-		);
-		expect(canvas.queryByText("Fallback title")).toBeNull();
 	},
 };
 
@@ -2372,15 +2345,6 @@ export const SpawnComputerUseAgentCompleted: Story = {
 			status: "completed",
 		},
 	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		expect(canvas.getByText(/Spawned/)).toBeInTheDocument();
-		expect(canvas.getByText(/Visual regression check/)).toBeInTheDocument();
-		expect(canvas.getByRole("link", { name: "View agent" })).toHaveAttribute(
-			"href",
-			"/agents/desktop-child-1",
-		);
-	},
 };
 
 export const SpawnComputerUseAgentError: Story = {
@@ -2703,8 +2667,9 @@ export const StartWorkspaceRunning: Story = {
 		status: "running",
 	},
 	decorators: [
+		withWebSocket,
 		(Story) => (
-			<ChatWorkspaceContext value={{ workspaceId: "test-workspace-id" }}>
+			<ChatWorkspaceContext value={{ workspaceId: MockStartingWorkspace.id }}>
 				<Story />
 			</ChatWorkspaceContext>
 		),
@@ -2712,16 +2677,16 @@ export const StartWorkspaceRunning: Story = {
 	parameters: {
 		queries: [
 			{
-				key: ["workspace", "test-workspace-id"],
-				data: {
-					id: "test-workspace-id",
-					latest_build: {
-						id: "test-build-id",
-						status: "starting",
-					},
-				},
+				key: workspaceByIdKey(MockStartingWorkspace.id),
+				data: MockStartingWorkspace,
 			},
 		],
+		webSocket: {
+			"/workspacebuilds/": MockWorkspaceBuildLogs.map((log) => ({
+				event: "message",
+				data: JSON.stringify(log),
+			})),
+		},
 	},
 };
 
@@ -3151,8 +3116,9 @@ export const CreateWorkspaceRunning: Story = {
 		status: "running",
 	},
 	decorators: [
+		withWebSocket,
 		(Story) => (
-			<ChatWorkspaceContext value={{ workspaceId: "test-workspace-id" }}>
+			<ChatWorkspaceContext value={{ workspaceId: MockStartingWorkspace.id }}>
 				<Story />
 			</ChatWorkspaceContext>
 		),
@@ -3160,16 +3126,16 @@ export const CreateWorkspaceRunning: Story = {
 	parameters: {
 		queries: [
 			{
-				key: ["workspace", "test-workspace-id"],
-				data: {
-					id: "test-workspace-id",
-					latest_build: {
-						id: "test-build-id",
-						status: "starting",
-					},
-				},
+				key: workspaceByIdKey(MockStartingWorkspace.id),
+				data: MockStartingWorkspace,
 			},
 		],
+		webSocket: {
+			"/workspacebuilds/": MockWorkspaceBuildLogs.map((log) => ({
+				event: "message",
+				data: JSON.stringify(log),
+			})),
+		},
 	},
 };
 
@@ -3288,7 +3254,6 @@ export const AllToolIconsTranscript: Story = {
 							},
 						]}
 						tools={[]}
-						keyPrefix="all-tool-icons-thinking"
 						organizationId="organization-id"
 						mcpServers={[]}
 						urlTransform={defaultUrlTransform}

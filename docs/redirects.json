@@ -1234,7 +1234,12 @@
   },
   {
     "source": "install/rancher",
-    "destination": "install/server/rancher",
+    "destination": "install/server/kubernetes/rancher",
+    "permanent": false
+  },
+  {
+    "source": "install/server/rancher",
+    "destination": "install/server/kubernetes/rancher",
     "permanent": false
   },
   {
@@ -1244,7 +1249,12 @@
   },
   {
     "source": "install/openshift",
-    "destination": "install/server/openshift",
+    "destination": "install/server/kubernetes/openshift",
+    "permanent": false
+  },
+  {
+    "source": "install/server/openshift",
+    "destination": "install/server/kubernetes/openshift",
     "permanent": false
   },
   {

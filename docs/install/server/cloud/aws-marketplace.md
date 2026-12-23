@@ -1,5 +1,5 @@
 ---
-title: Amazon Web Services
+title: Install Coder on AWS
 description: Install Coder on Amazon EKS with Helm, or launch a proof of concept from the AWS Marketplace.
 ---
 

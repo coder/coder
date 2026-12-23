@@ -76,7 +76,9 @@ func (p RequestPayload) background() bool {
 	return gjson.GetBytes(p, reqPathBackground).Bool()
 }
 
-func (p RequestPayload) correlatingToolCallID() *string {
+// CorrelatingToolCallID returns the call ID of the tool result that ends the
+// input, or nil if the input ends with a new turn.
+func (p RequestPayload) CorrelatingToolCallID() *string {
 	items := gjson.GetBytes(p, reqPathInput)
 	if !items.IsArray() {
 		return nil
@@ -133,7 +135,7 @@ func (p RequestPayload) correlatingToolCallID() *string {
 // item, or the string input value if present. If no prompt is found, it returns
 // empty string, false, nil. Unexpected shapes are treated as unsupported and do
 // not fail the request path.
-func (p RequestPayload) lastUserPrompt(ctx context.Context, logger slog.Logger) (string, bool, error) {
+func (p RequestPayload) LastUserPrompt(ctx context.Context, logger slog.Logger) (string, bool, error) {
 	inputItems := gjson.GetBytes(p, reqPathInput)
 	if !inputItems.Exists() || inputItems.Type == gjson.Null {
 		return "", false, nil

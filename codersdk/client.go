@@ -50,6 +50,9 @@ const (
 	// used for both the authorization request and the token exchange (RFC 6749
 	// section 4.1.3).
 	OAuth2RedirectURICookie = "oauth_redirect_uri"
+	// OAuthConvertCookie is the name of the cookie that stores the signed
+	// JWT for converting a user's login type to OAuth2.
+	OAuthConvertCookie = "coder_oauth_convert_jwt"
 
 	// PathAppSessionTokenCookie is the name of the cookie that stores an
 	// application-scoped API token on workspace proxy path app domains.
@@ -115,6 +118,17 @@ const (
 	// EntitlementsWarnings contains active warnings for the user's entitlements.
 	EntitlementsWarningHeader = "X-Coder-Entitlements-Warning"
 )
+
+// OAuth2FlowCookies returns the names of the cookies that hold the state of
+// one OAuth2 authorization flow, from the redirect to the callback.
+func OAuth2FlowCookies() []string {
+	return []string{
+		OAuth2StateCookie,
+		OAuth2RedirectCookie,
+		OAuth2PKCEVerifier,
+		OAuth2RedirectURICookie,
+	}
+}
 
 // loggableMimeTypes is a list of MIME types that are safe to log
 // the output of. This is useful for debugging or testing.
@@ -428,11 +442,13 @@ func ReadBodyAsError(res *http.Response) error {
 	}
 	defer res.Body.Close()
 
-	resp, err := io.ReadAll(res.Body)
+	const maxErrorBytes = 64 << 10
+	resp, err := io.ReadAll(io.LimitReader(res.Body, maxErrorBytes+1))
 	if err != nil {
 		return xerrors.Errorf("read body: %w", err)
 	}
-
+	// Non-JSON responses, such as HTML from an SSO portal or a proxy,
+	// keep their content type and an excerpt whatever their size.
 	if mimeErr := ExpectJSONMime(res); mimeErr != nil {
 		if len(resp) > 2048 {
 			resp = append(resp[:2048], []byte("...")...)
@@ -443,6 +459,11 @@ func ReadBodyAsError(res *http.Response) error {
 		return newResponseError(res, Response{
 			Message: mimeErr.Error(),
 			Detail:  string(resp),
+		})
+	}
+	if len(resp) > maxErrorBytes {
+		return newResponseError(res, Response{
+			Message: fmt.Sprintf("error response exceeds %d bytes", maxErrorBytes),
 		})
 	}
 

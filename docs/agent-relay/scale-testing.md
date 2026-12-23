@@ -129,7 +129,7 @@ We check this for every run, and a run that fails the check is not reported.
 - **Real network conditions.** The simulated services run on the same machine as Agent Relay, without TLS.
 - **Provider rate limits.** The simulated provider never slows or rejects Agent Relay.
 - **More than one pool.**
-- **Cursor.** Only Claude Code is tested so far.
+- **Grok Build.** Only Claude Code is tested so far.
 - **More than one Agent Relay instance.**
 
 To learn how your own deployment performs, [monitor Agent Relay](./monitoring/index.md) while it serves real sessions.

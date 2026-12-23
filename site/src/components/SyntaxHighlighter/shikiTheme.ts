@@ -1,7 +1,7 @@
 import {
+	type DiffsTheme,
 	registerCustomTheme,
 	resolveTheme,
-	type ThemeRegistration,
 	type ThemesType,
 } from "@pierre/diffs";
 import type * as monaco from "monaco-editor";
@@ -36,12 +36,16 @@ const shikiBaseByMonacoBase: Record<monaco.editor.BuiltinTheme, string> = {
 	"hc-light": "light-plus",
 };
 
+// The TextMate theme that registerCustomTheme takes. @pierre/diffs no longer
+// re-exports Shiki's ThemeRegistration, which is this same Partial.
+type ShikiTheme = Partial<NonNullable<DiffsTheme["textmate"]>>;
+
 export const toShikiTheme = async (
 	name: string,
 	monacoTheme: monaco.editor.IStandaloneThemeData,
-): Promise<ThemeRegistration> => {
+): Promise<ShikiTheme> => {
 	const base = monacoTheme.inherit
-		? await resolveTheme(shikiBaseByMonacoBase[monacoTheme.base])
+		? (await resolveTheme(shikiBaseByMonacoBase[monacoTheme.base])).textmate
 		: undefined;
 
 	const tokenColors = monacoTheme.rules.flatMap((rule) => {

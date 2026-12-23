@@ -10,6 +10,7 @@ import {
 import { API } from "#/api/api";
 import { getPreferredProxy } from "#/contexts/ProxyContext";
 import {
+	MockBuildInfo,
 	MockPrimaryWorkspaceProxy,
 	MockWorkspace,
 	MockWorkspaceAgent,
@@ -23,6 +24,9 @@ import { AppLink } from "./AppLink";
 const meta: Meta<typeof AppLink> = {
 	title: "modules/resources/AppLink",
 	component: AppLink,
+	beforeEach: () => {
+		spyOn(API, "getBuildInfo").mockResolvedValue(MockBuildInfo);
+	},
 	decorators: [
 		withProxyProvider({
 			proxy: {
@@ -392,9 +396,6 @@ export const SlimWindowPopupBlocked: Story = {
 		const link = await canvas.findByRole("link");
 		const user = userEvent.setup();
 		await user.click(link);
-		const toastMessage = await screen.findByText(
-			"Popup blocked. Allow popups to open this app.",
-		);
-		expect(toastMessage).toBeInTheDocument();
+		await screen.findByText("Popup blocked. Allow popups to open this app.");
 	},
 };

@@ -2,6 +2,32 @@
 	"anthropic": [
 		{
 			"provider": "anthropic",
+			"modelIdentifier": "claude-fable-5-2",
+			"displayName": "Claude Fable 5.2",
+			"aliases": [],
+			"contextLimit": 1000000,
+			"maxOutputTokens": 128000,
+			"reasoningEffort": "high",
+			"inputCost": 8,
+			"outputCost": 40,
+			"cacheReadCost": 0.2,
+			"cacheWriteCost": 10
+		},
+		{
+			"provider": "anthropic",
+			"modelIdentifier": "claude-mythos-5-2",
+			"displayName": "Claude Mythos 5.2",
+			"aliases": [],
+			"contextLimit": 1000000,
+			"maxOutputTokens": 128000,
+			"reasoningEffort": "high",
+			"inputCost": 8,
+			"outputCost": 40,
+			"cacheReadCost": 0.2,
+			"cacheWriteCost": 10
+		},
+		{
+			"provider": "anthropic",
 			"modelIdentifier": "claude-fable-5-1",
 			"displayName": "Claude Fable 5.1",
 			"aliases": [],
@@ -51,6 +77,19 @@
 			"outputCost": 50,
 			"cacheReadCost": 1,
 			"cacheWriteCost": 12.5
+		},
+		{
+			"provider": "anthropic",
+			"modelIdentifier": "claude-opus-5-6",
+			"displayName": "Claude Opus 5.6",
+			"aliases": [],
+			"contextLimit": 1000000,
+			"maxOutputTokens": 128000,
+			"reasoningEffort": "high",
+			"inputCost": 4,
+			"outputCost": 20,
+			"cacheReadCost": 0.2,
+			"cacheWriteCost": 5
 		},
 		{
 			"provider": "anthropic",
@@ -119,6 +158,19 @@
 		},
 		{
 			"provider": "anthropic",
+			"modelIdentifier": "claude-sonnet-5-6",
+			"displayName": "Claude Sonnet 5.6",
+			"aliases": [],
+			"contextLimit": 1000000,
+			"maxOutputTokens": 128000,
+			"reasoningEffort": "high",
+			"inputCost": 2,
+			"outputCost": 10,
+			"cacheReadCost": 0.1,
+			"cacheWriteCost": 2.5
+		},
+		{
+			"provider": "anthropic",
 			"modelIdentifier": "claude-sonnet-5-5",
 			"displayName": "Claude Sonnet 5.5",
 			"aliases": [],
@@ -173,6 +225,18 @@
 	"azure": [
 		{
 			"provider": "azure",
+			"modelIdentifier": "claude-fable-5-2",
+			"displayName": "Claude Fable 5.2",
+			"aliases": [],
+			"contextLimit": 1000000,
+			"maxOutputTokens": 128000,
+			"inputCost": 8,
+			"outputCost": 40,
+			"cacheReadCost": 0.2,
+			"cacheWriteCost": 10
+		},
+		{
+			"provider": "azure",
 			"modelIdentifier": "claude-fable-5-1",
 			"displayName": "Claude Fable 5.1",
 			"aliases": [],
@@ -197,6 +261,18 @@
 		},
 		{
 			"provider": "azure",
+			"modelIdentifier": "claude-opus-5-6",
+			"displayName": "Claude Opus 5.6",
+			"aliases": [],
+			"contextLimit": 1000000,
+			"maxOutputTokens": 128000,
+			"inputCost": 4,
+			"outputCost": 20,
+			"cacheReadCost": 0.2,
+			"cacheWriteCost": 5
+		},
+		{
+			"provider": "azure",
 			"modelIdentifier": "claude-opus-5-5",
 			"displayName": "Claude Opus 5.5",
 			"aliases": [],
@@ -218,6 +294,18 @@
 			"outputCost": 25,
 			"cacheReadCost": 0.5,
 			"cacheWriteCost": 6.25
+		},
+		{
+			"provider": "azure",
+			"modelIdentifier": "claude-sonnet-5-6",
+			"displayName": "Claude Sonnet 5.6",
+			"aliases": [],
+			"contextLimit": 1000000,
+			"maxOutputTokens": 128000,
+			"inputCost": 2,
+			"outputCost": 10,
+			"cacheReadCost": 0.1,
+			"cacheWriteCost": 2.5
 		},
 		{
 			"provider": "azure",
@@ -293,6 +381,18 @@
 		},
 		{
 			"provider": "azure",
+			"modelIdentifier": "gpt-6.2-astra",
+			"displayName": "GPT-6.2 Astra",
+			"aliases": [],
+			"contextLimit": 1050000,
+			"maxOutputTokens": 128000,
+			"inputCost": 8,
+			"outputCost": 40,
+			"cacheReadCost": 0.4,
+			"cacheWriteCost": 10
+		},
+		{
+			"provider": "azure",
 			"modelIdentifier": "gpt-6-astra",
 			"displayName": "GPT-6 Astra",
 			"aliases": [],
@@ -302,6 +402,18 @@
 			"outputCost": 50,
 			"cacheReadCost": 1,
 			"cacheWriteCost": 12.5
+		},
+		{
+			"provider": "azure",
+			"modelIdentifier": "gpt-6.2-sol",
+			"displayName": "GPT-6.2 Sol",
+			"aliases": [],
+			"contextLimit": 1050000,
+			"maxOutputTokens": 128000,
+			"inputCost": 2,
+			"outputCost": 10,
+			"cacheReadCost": 0.1,
+			"cacheWriteCost": 2.5
 		},
 		{
 			"provider": "azure",
@@ -446,6 +558,18 @@
 		},
 		{
 			"provider": "bedrock",
+			"modelIdentifier": "global.anthropic.claude-sonnet-5-6",
+			"displayName": "Claude Sonnet 5.6 (Global)",
+			"aliases": [],
+			"contextLimit": 1000000,
+			"maxOutputTokens": 128000,
+			"inputCost": 2,
+			"outputCost": 10,
+			"cacheReadCost": 0.1,
+			"cacheWriteCost": 2.5
+		},
+		{
+			"provider": "bedrock",
 			"modelIdentifier": "global.anthropic.claude-sonnet-5-5",
 			"displayName": "Claude Sonnet 5.5 (Global)",
 			"aliases": [],
@@ -470,6 +594,18 @@
 		},
 		{
 			"provider": "bedrock",
+			"modelIdentifier": "global.anthropic.claude-opus-5-6",
+			"displayName": "Claude Opus 5.6 (Global)",
+			"aliases": [],
+			"contextLimit": 1000000,
+			"maxOutputTokens": 128000,
+			"inputCost": 4,
+			"outputCost": 20,
+			"cacheReadCost": 0.2,
+			"cacheWriteCost": 5
+		},
+		{
+			"provider": "bedrock",
 			"modelIdentifier": "anthropic.claude-opus-5-5",
 			"displayName": "Claude Opus 5.5",
 			"aliases": ["global.anthropic.claude-opus-5-5"],
@@ -491,6 +627,18 @@
 			"outputCost": 27.5,
 			"cacheReadCost": 0.55,
 			"cacheWriteCost": 6.875
+		},
+		{
+			"provider": "bedrock",
+			"modelIdentifier": "anthropic.claude-fable-5-2",
+			"displayName": "Claude Fable 5.2",
+			"aliases": ["global.anthropic.claude-fable-5-2"],
+			"contextLimit": 1000000,
+			"maxOutputTokens": 128000,
+			"inputCost": 8.8,
+			"outputCost": 44,
+			"cacheReadCost": 0.22,
+			"cacheWriteCost": 11
 		},
 		{
 			"provider": "bedrock",
@@ -677,6 +825,19 @@
 		}
 	],
 	"openai": [
+		{
+			"provider": "openai",
+			"modelIdentifier": "gpt-6.3-astra",
+			"displayName": "GPT-6.3 Astra",
+			"aliases": [],
+			"contextLimit": 1050000,
+			"maxOutputTokens": 128000,
+			"reasoningEffort": "medium",
+			"inputCost": 8,
+			"outputCost": 40,
+			"cacheReadCost": 0.4,
+			"cacheWriteCost": 10
+		},
 		{
 			"provider": "openai",
 			"modelIdentifier": "gpt-6.2-astra",
@@ -867,6 +1028,18 @@
 	"openrouter": [
 		{
 			"provider": "openrouter",
+			"modelIdentifier": "openai/gpt-6.3-astra",
+			"displayName": "GPT-6.3 Astra",
+			"aliases": [],
+			"contextLimit": 1050000,
+			"maxOutputTokens": 128000,
+			"inputCost": 8,
+			"outputCost": 40,
+			"cacheReadCost": 0.4,
+			"cacheWriteCost": 10
+		},
+		{
+			"provider": "openrouter",
 			"modelIdentifier": "openai/gpt-6.2-astra",
 			"displayName": "GPT-6.2 Astra",
 			"aliases": [],
@@ -1029,6 +1202,17 @@
 		},
 		{
 			"provider": "openrouter",
+			"modelIdentifier": "z-ai/glm-5.4",
+			"displayName": "GLM-5.4",
+			"aliases": [],
+			"contextLimit": 1048576,
+			"maxOutputTokens": 131072,
+			"inputCost": 1.4,
+			"outputCost": 4.4,
+			"cacheReadCost": 0.26
+		},
+		{
+			"provider": "openrouter",
 			"modelIdentifier": "z-ai/glm-5.3",
 			"displayName": "GLM-5.3",
 			"aliases": [],
@@ -1045,8 +1229,8 @@
 			"aliases": [],
 			"contextLimit": 1048576,
 			"maxOutputTokens": 131072,
-			"inputCost": 0.105,
-			"outputCost": 0.34,
+			"inputCost": 0.074,
+			"outputCost": 0.24,
 			"cacheReadCost": 0.02
 		},
 		{
@@ -1056,9 +1240,21 @@
 			"aliases": [],
 			"contextLimit": 1048576,
 			"maxOutputTokens": 131072,
-			"inputCost": 0.007,
-			"outputCost": 5.8,
-			"cacheReadCost": 0.006
+			"inputCost": 0.62,
+			"outputCost": 2.42,
+			"cacheReadCost": 0.14
+		},
+		{
+			"provider": "openrouter",
+			"modelIdentifier": "anthropic/claude-fable-5.2",
+			"displayName": "Claude Fable 5.2",
+			"aliases": [],
+			"contextLimit": 1000000,
+			"maxOutputTokens": 128000,
+			"inputCost": 8,
+			"outputCost": 40,
+			"cacheReadCost": 0.2,
+			"cacheWriteCost": 10
 		},
 		{
 			"provider": "openrouter",
@@ -1086,6 +1282,18 @@
 		},
 		{
 			"provider": "openrouter",
+			"modelIdentifier": "anthropic/claude-opus-5.6",
+			"displayName": "Claude Opus 5.6",
+			"aliases": [],
+			"contextLimit": 1000000,
+			"maxOutputTokens": 128000,
+			"inputCost": 4,
+			"outputCost": 20,
+			"cacheReadCost": 0.2,
+			"cacheWriteCost": 5
+		},
+		{
+			"provider": "openrouter",
 			"modelIdentifier": "anthropic/claude-opus-5.5",
 			"displayName": "Claude Opus 5.5",
 			"aliases": [],
@@ -1107,6 +1315,18 @@
 			"outputCost": 25,
 			"cacheReadCost": 0.5,
 			"cacheWriteCost": 6.25
+		},
+		{
+			"provider": "openrouter",
+			"modelIdentifier": "anthropic/claude-sonnet-5.6",
+			"displayName": "Claude Sonnet 5.6",
+			"aliases": [],
+			"contextLimit": 1000000,
+			"maxOutputTokens": 128000,
+			"inputCost": 2,
+			"outputCost": 10,
+			"cacheReadCost": 0.1,
+			"cacheWriteCost": 2.5
 		},
 		{
 			"provider": "openrouter",
@@ -1270,10 +1490,10 @@
 			"displayName": "DeepSeek V4.1 Flash",
 			"aliases": [],
 			"contextLimit": 1048576,
-			"maxOutputTokens": 393216,
-			"inputCost": 0.12,
+			"maxOutputTokens": 384000,
+			"inputCost": 0.05,
 			"outputCost": 0.48,
-			"cacheReadCost": 0.0024
+			"cacheReadCost": 0.018
 		},
 		{
 			"provider": "openrouter",
@@ -1293,9 +1513,21 @@
 			"aliases": [],
 			"contextLimit": 1048576,
 			"maxOutputTokens": 393216,
-			"inputCost": 0.43278,
-			"outputCost": 1.5356,
-			"cacheReadCost": 0.23
+			"inputCost": 0.888188,
+			"outputCost": 1.5082,
+			"cacheReadCost": 0.2
+		},
+		{
+			"provider": "openrouter",
+			"modelIdentifier": "qwen/qwen4-max",
+			"displayName": "Qwen4 Max",
+			"aliases": [],
+			"contextLimit": 1000000,
+			"maxOutputTokens": 131072,
+			"inputCost": 1.425,
+			"outputCost": 4.275,
+			"cacheReadCost": 0.07125,
+			"cacheWriteCost": 1.78125
 		},
 		{
 			"provider": "openrouter",
@@ -1306,7 +1538,8 @@
 			"maxOutputTokens": 131072,
 			"inputCost": 2,
 			"outputCost": 6,
-			"cacheReadCost": 0.25
+			"cacheReadCost": 0.25,
+			"cacheWriteCost": 2.5
 		},
 		{
 			"provider": "openrouter",
@@ -1315,10 +1548,10 @@
 			"aliases": [],
 			"contextLimit": 1000000,
 			"maxOutputTokens": 131072,
-			"inputCost": 0.113,
-			"outputCost": 0.382,
-			"cacheReadCost": 0.014,
-			"cacheWriteCost": 0.177
+			"inputCost": 0.15,
+			"outputCost": 0.47,
+			"cacheReadCost": 0.016,
+			"cacheWriteCost": 0.2
 		},
 		{
 			"provider": "openrouter",
@@ -1355,6 +1588,17 @@
 		},
 		{
 			"provider": "openrouter",
+			"modelIdentifier": "minimax/minimax-m4",
+			"displayName": "MiniMax-M4",
+			"aliases": [],
+			"contextLimit": 1000000,
+			"maxOutputTokens": 524288,
+			"inputCost": 0.8,
+			"outputCost": 3.1,
+			"cacheReadCost": 0.05
+		},
+		{
+			"provider": "openrouter",
 			"modelIdentifier": "minimax/minimax-m3",
 			"displayName": "MiniMax-M3",
 			"aliases": [],
@@ -1366,6 +1610,18 @@
 		}
 	],
 	"vercel": [
+		{
+			"provider": "vercel",
+			"modelIdentifier": "openai/gpt-6.3-astra",
+			"displayName": "GPT-6.3 Astra",
+			"aliases": [],
+			"contextLimit": 1050000,
+			"maxOutputTokens": 128000,
+			"inputCost": 8,
+			"outputCost": 40,
+			"cacheReadCost": 0.4,
+			"cacheWriteCost": 10
+		},
 		{
 			"provider": "vercel",
 			"modelIdentifier": "openai/gpt-6.2-astra",
@@ -1445,10 +1701,10 @@
 			"aliases": [],
 			"contextLimit": 1050000,
 			"maxOutputTokens": 128000,
-			"inputCost": 4,
-			"outputCost": 20,
-			"cacheReadCost": 0.4,
-			"cacheWriteCost": 5
+			"inputCost": 5,
+			"outputCost": 30,
+			"cacheReadCost": 0.5,
+			"cacheWriteCost": 6.25
 		},
 		{
 			"provider": "vercel",
@@ -1531,6 +1787,17 @@
 		},
 		{
 			"provider": "vercel",
+			"modelIdentifier": "zai/glm-5.4",
+			"displayName": "GLM 5.4",
+			"aliases": [],
+			"contextLimit": 1048576,
+			"maxOutputTokens": 262144,
+			"inputCost": 1.4,
+			"outputCost": 4.4,
+			"cacheReadCost": 0.18
+		},
+		{
+			"provider": "vercel",
 			"modelIdentifier": "zai/glm-5.3",
 			"displayName": "GLM 5.3",
 			"aliases": [],
@@ -1564,6 +1831,18 @@
 		},
 		{
 			"provider": "vercel",
+			"modelIdentifier": "anthropic/claude-fable-5.2",
+			"displayName": "Claude Fable 5.2",
+			"aliases": [],
+			"contextLimit": 1000000,
+			"maxOutputTokens": 128000,
+			"inputCost": 8,
+			"outputCost": 40,
+			"cacheReadCost": 0.2,
+			"cacheWriteCost": 10
+		},
+		{
+			"provider": "vercel",
 			"modelIdentifier": "anthropic/claude-fable-5.1",
 			"displayName": "Claude Fable 5.1",
 			"aliases": [],
@@ -1588,6 +1867,18 @@
 		},
 		{
 			"provider": "vercel",
+			"modelIdentifier": "anthropic/claude-opus-5.6",
+			"displayName": "Claude Opus 5.6",
+			"aliases": [],
+			"contextLimit": 1000000,
+			"maxOutputTokens": 128000,
+			"inputCost": 4,
+			"outputCost": 20,
+			"cacheReadCost": 0.2,
+			"cacheWriteCost": 5
+		},
+		{
+			"provider": "vercel",
 			"modelIdentifier": "anthropic/claude-opus-5.5",
 			"displayName": "Claude Opus 5.5",
 			"aliases": [],
@@ -1609,6 +1900,18 @@
 			"outputCost": 25,
 			"cacheReadCost": 0.5,
 			"cacheWriteCost": 6.25
+		},
+		{
+			"provider": "vercel",
+			"modelIdentifier": "anthropic/claude-sonnet-5.6",
+			"displayName": "Claude Sonnet 5.6",
+			"aliases": [],
+			"contextLimit": 1000000,
+			"maxOutputTokens": 128000,
+			"inputCost": 2,
+			"outputCost": 10,
+			"cacheReadCost": 0.1,
+			"cacheWriteCost": 2.5
 		},
 		{
 			"provider": "vercel",
@@ -1794,6 +2097,18 @@
 		},
 		{
 			"provider": "vercel",
+			"modelIdentifier": "alibaba/qwen4-max",
+			"displayName": "Qwen 4 Max",
+			"aliases": [],
+			"contextLimit": 1000000,
+			"maxOutputTokens": 384000,
+			"inputCost": 1.5,
+			"outputCost": 4.5,
+			"cacheReadCost": 0.075,
+			"cacheWriteCost": 1.875
+		},
+		{
+			"provider": "vercel",
 			"modelIdentifier": "alibaba/qwen3.8-max-0902",
 			"displayName": "Qwen3.8 Max",
 			"aliases": [],
@@ -1837,6 +2152,17 @@
 			"inputCost": 2,
 			"outputCost": 6,
 			"cacheReadCost": 0.5
+		},
+		{
+			"provider": "vercel",
+			"modelIdentifier": "minimax/minimax-m4",
+			"displayName": "MiniMax M4",
+			"aliases": [],
+			"contextLimit": 1000000,
+			"maxOutputTokens": 262144,
+			"inputCost": 0.8,
+			"outputCost": 3.1,
+			"cacheReadCost": 0.05
 		},
 		{
 			"provider": "vercel",

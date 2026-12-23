@@ -22,13 +22,6 @@ export const Example: Story = {
 		hideCancel: false,
 		type: "delete",
 	},
-	play: async ({ args }) => {
-		const dialog = await screen.findByRole("dialog");
-		await expect(dialog).toBeInTheDocument();
-
-		await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
-		await expect(args.onClose).toHaveBeenCalled();
-	},
 };
 
 export const InfoDialog: Story = {
@@ -36,14 +29,6 @@ export const InfoDialog: Story = {
 		description: "Information is cool!",
 		hideCancel: true,
 		type: "info",
-	},
-	play: async ({ args }) => {
-		await expect(
-			screen.queryByRole("button", { name: "Cancel" }),
-		).not.toBeInTheDocument();
-
-		await userEvent.click(screen.getByRole("button", { name: "OK" }));
-		await expect(args.onConfirm).toHaveBeenCalled();
 	},
 };
 

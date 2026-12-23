@@ -55,6 +55,9 @@ const (
 	// event source, so a late retry of an event still deduplicates.
 	chatAutomationInboxRetention = 24 * time.Hour
 	chatAutomationInboxBatchSize = 10000
+
+	// Batch size for MCP Server Producer Events deletion.
+	mcpServerProducerEventsBatchSize = 10000
 	// Chat search tsvector backfill is capped at 5 batches of 10k
 	// rows per tick. Benchmarks on a dogfood-class machine (EPYC 9454P)
 	// with containerized Postgres were measured to take ~800ms per batch.
@@ -188,6 +191,9 @@ func (i *instance) purgeTick(ctx context.Context, db database.Store, start time.
 	// Set inside the transaction closure, applied to the instance only
 	// after the transaction commits.
 	var staleDrained bool
+	// Set when this replica holds the purge lock, so that the steps that
+	// run after the transaction run on one replica per tick.
+	var lockHeld bool
 
 	// Start a transaction to grab advisory lock, we don't want to run
 	// multiple purges at the same time (multiple replicas).
@@ -202,6 +208,7 @@ func (i *instance) purgeTick(ctx context.Context, db database.Store, start time.
 			i.logger.Debug(ctx, "unable to acquire lock for purging old database entries, skipping")
 			return nil
 		}
+		lockHeld = true
 
 		var purgedWorkspaceAgentLogs int64
 		workspaceAgentLogsRetention := i.vals.Retention.WorkspaceAgentLogs.Value()
@@ -246,6 +253,9 @@ func (i *instance) purgeTick(ctx context.Context, db database.Store, start time.
 		deleteOldTelemetryLocksBefore := start.Add(-maxTelemetryHeartbeatAge)
 		if err := tx.DeleteOldTelemetryLocks(ctx, deleteOldTelemetryLocksBefore); err != nil {
 			return xerrors.Errorf("failed to delete old telemetry locks: %w", err)
+		}
+		if err := tx.UpdateInterruptedDatabaseMigrationAttempts(ctx); err != nil {
+			return xerrors.Errorf("failed to update interrupted database migration attempts: %w", err)
 		}
 
 		deleteOldAuditLogConnectionEventsBefore := start.Add(-maxAuditLogConnectionEventAge)
@@ -435,6 +445,17 @@ func (i *instance) purgeTick(ctx context.Context, db database.Store, start time.
 	}, database.DefaultTXOptions().WithID("db_purge"))
 	if err != nil {
 		return err
+	}
+	if lockHeld {
+		// MCP producer event readers wait for every transaction older than
+		// a row, so this delete runs in its own short statement instead of
+		// the purge transaction above.
+		if _, err := db.DeleteOldMCPServerProducerEvents(ctx, database.DeleteOldMCPServerProducerEventsParams{
+			BeforeTime: start.Add(-database.MCPServerProducerEventsRetention),
+			LimitCount: mcpServerProducerEventsBatchSize,
+		}); err != nil {
+			return xerrors.Errorf("failed to delete old MCP server producer events: %w", err)
+		}
 	}
 	if staleDrained {
 		i.chatSearchStaleDrained = true

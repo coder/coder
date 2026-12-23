@@ -688,7 +688,7 @@ func (p *Server) CreateChat(ctx context.Context, opts CreateOptions) (database.C
 		OrganizationID: opts.OrganizationID,
 		ProjectID:      opts.ProjectID,
 		RootChatID:     opts.RootChatID,
-	}, opts.InitialUserContent)
+	}, opts.InitialUserContent, RejectUnavailableSkills)
 	if err != nil {
 		return database.Chat{}, err
 	}
@@ -1532,6 +1532,15 @@ func (p *Server) Start() *Server {
 	return p
 }
 
+// StopAcquisition stops the loop that Start runs from picking up more chats,
+// so that a server about to close leaves them to other replicas. The chats
+// this server already owns keep running until Close.
+func (p *Server) StopAcquisition() {
+	if p.chatWorker != nil {
+		p.chatWorker.StopAcquisition()
+	}
+}
+
 // publishChatPubsubEvents broadcasts a lifecycle event for each affected chat.
 func (p *Server) publishChatPubsubEvents(chats []database.Chat, kind codersdk.ChatWatchEventKind) {
 	for _, chat := range chats {
@@ -1742,7 +1751,7 @@ func (p *Server) trackWorkspaceUsage(
 		// approx. 333 CTE queries/second. A cheap fix for this could
 		// be to heartbeat every Nth query. Leaving as potential future
 		// low-hanging fruit if needed.
-		workspacestats.ActivityBumpWorkspace(ctx, logger.Named("activity_bump"), p.db, wsID.UUID, time.Time{}, workspacestats.ActivityBumpReasonChatHeartbeat)
+		workspacestats.ActivityBumpWorkspace(ctx, logger.Named("activity_bump"), p.db, wsID.UUID, time.Time{}, workspacestats.ActivityBumpReasonChatHeartbeat, database.WorkspaceBuildDeadlineSource{Type: codersdk.WorkspaceBuildDeadlineSourceTypeChatHeartbeat})
 	}
 	return wsID
 }

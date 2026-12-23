@@ -1,6 +1,7 @@
 package provider
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -101,13 +102,19 @@ func NewAnthropic(ctx context.Context, cfg config.Anthropic, bedrockCfg *config.
 			return nil, xerrors.Errorf("claude platform config: %w", err)
 		}
 
-		runtime := &claudePlatformTransport{
+		// Wrap the transport without changing the caller's client or its settings.
+		var client http.Client
+		if cfg.HTTPClient != nil {
+			client = *cfg.HTTPClient
+		}
+		claudePlatform = &claudePlatformTransport{
 			logger: cfg.Logger,
 			cfg:    runtimeCfg,
-			inner:  http.DefaultTransport,
+			inner:  cmp.Or(client.Transport, http.DefaultTransport),
 			creds:  newLazyAWSCredentials(runtimeCfg.Region),
 		}
-		claudePlatform = runtime
+		client.Transport = claudePlatform
+		cfg.HTTPClient = &client
 		cfg.BaseURL = runtimeCfg.ResolvedBaseURL()
 	}
 
@@ -169,11 +176,9 @@ func (p *Anthropic) CreateInterceptor(_ http.ResponseWriter, r *http.Request, tr
 	cfg := intercept.Config{
 		ProviderName:     p.Name(),
 		BaseURL:          p.BaseURL(),
+		HTTPClient:       p.cfg.HTTPClient,
 		APIDumpDir:       p.cfg.APIDumpDir,
 		ActorHeaderNames: p.cfg.ActorHeaderNames,
-	}
-	if p.claudePlatform != nil {
-		cfg.HTTPClient = &http.Client{Transport: p.claudePlatform}
 	}
 	cred, err := p.ResolveCredential(r)
 	if err != nil {
@@ -192,9 +197,9 @@ func (p *Anthropic) CreateInterceptor(_ http.ResponseWriter, r *http.Request, tr
 }
 
 // CreateExtractor serves the messages route.
-func (p *Anthropic) CreateExtractor(path string) extractors.Extractor {
+func (p *Anthropic) CreateExtractor(path string, logger slog.Logger) extractors.Extractor {
 	if path == p.RoutePrefix()+routeMessages {
-		return extractors.NewMessages(p.cfg.Logger)
+		return extractors.NewMessages(logger)
 	}
 	return nil
 }

@@ -305,6 +305,7 @@ func New(ctx context.Context, opts *Options) (*Server, error) {
 		regResp.DERPForceWebSockets,
 		opts.BlockDirect,
 		s.TracerProvider,
+		nil,
 	)
 	if err != nil {
 		return nil, xerrors.Errorf("create server tailnet: %w", err)

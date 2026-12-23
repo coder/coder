@@ -1324,6 +1324,22 @@ func TestRolePermissions(t *testing.T) {
 			},
 		},
 		{
+			Name:     "DatabaseMigrationAttempts",
+			Actions:  []policy.Action{policy.ActionRead, policy.ActionUpdate},
+			Resource: rbac.ResourceDatabaseMigrationAttempt,
+			AuthorizeMap: map[bool][]hasAuthSubjects{
+				true: {},
+				false: {
+					owner,
+					memberMe, orgAdmin, otherOrgAdmin,
+					orgAuditor, otherOrgAuditor,
+					templateAdmin, orgTemplateAdmin, otherOrgTemplateAdmin,
+					userAdmin, orgUserAdmin, otherOrgUserAdmin,
+					orgWorkspaceAccessUser,
+				},
+			},
+		},
+		{
 			// Members can create/update records but can't read them afterwards.
 			Name:     "AIBridgeInterceptionsCreateUpdate",
 			Actions:  []policy.Action{policy.ActionCreate, policy.ActionUpdate},
@@ -1347,6 +1363,22 @@ func TestRolePermissions(t *testing.T) {
 				true: {owner, auditor},
 				false: {
 					orgWorkspaceAccessUser, memberMe, orgAdmin, otherOrgAdmin,
+					orgAuditor, otherOrgAuditor,
+					templateAdmin, orgTemplateAdmin, otherOrgTemplateAdmin,
+					userAdmin, orgUserAdmin, otherOrgUserAdmin,
+				},
+			},
+		},
+		{
+			// An interception attributed to an organization is readable by
+			// that organization's admins, and still not by its initiator.
+			Name:     "AIBridgeInterceptionsReadInOrg",
+			Actions:  []policy.Action{policy.ActionRead},
+			Resource: rbac.ResourceAibridgeInterception.WithOwner(currentUser.String()).InOrg(orgID),
+			AuthorizeMap: map[bool][]hasAuthSubjects{
+				true: {owner, auditor, orgAdmin},
+				false: {
+					orgMemberMe, orgWorkspaceAccessUser, memberMe, otherOrgAdmin,
 					orgAuditor, otherOrgAuditor,
 					templateAdmin, orgTemplateAdmin, otherOrgTemplateAdmin,
 					userAdmin, orgUserAdmin, otherOrgUserAdmin,

@@ -25,6 +25,8 @@ export const coderdPProfPort = 6062;
 
 // The name of the organization that should be used by default when needed.
 export const defaultOrganizationName = "coder";
+// Pickers show the display name, which differs from the name in case.
+export const defaultOrganizationDisplayName = "Coder";
 export const defaultOrganizationId = "00000000-0000-0000-0000-000000000000";
 export const defaultPassword = "SomeSecurePassword!";
 
@@ -68,9 +70,11 @@ export const gitAuth = {
 	webProvider: "web",
 	// These ports need to be hardcoded so that they can be
 	// used in `playwright.config.ts` to set the environment
-	// variables for the server.
-	devicePort: 50515,
-	webPort: 50516,
+	// variables for the server. Keep them below Linux's ephemeral
+	// range (32768-60999): an outbound connection assigned one of
+	// them prevents the mock server from binding.
+	devicePort: 29515,
+	webPort: 29516,
 
 	authPath: "/auth",
 	tokenPath: "/token",

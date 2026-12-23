@@ -1,5 +1,5 @@
 ---
-title: Microsoft Azure
+title: Install Coder on Azure
 description: Set up the Coder control plane on a Microsoft Azure virtual machine, step by step.
 ---
 

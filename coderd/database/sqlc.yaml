@@ -212,6 +212,12 @@ sql:
               import: "github.com/shopspring/decimal"
               type: "NullDecimal"
               package: "decimal"
+          - column: "workspace_builds.deadline_sources"
+            go_type:
+              type: "WorkspaceBuildDeadlineSources"
+          - column: "workspace_build_with_user.deadline_sources"
+            go_type:
+              type: "WorkspaceBuildDeadlineSources"
         rename:
           connection_log_method_ssh: ConnectionLogMethodSSH
           connection_log_method_reconnecting_pty: ConnectionLogMethodReconnectingPTY
@@ -270,6 +276,7 @@ sql:
           acl_enabled: ACLEnabled
           troubleshooting_url: TroubleshootingURL
           default_ttl: DefaultTTL
+          ttl: TTL
           motd_file: MOTDFile
           uuid: UUID
           failure_ttl: FailureTTL
@@ -278,6 +285,7 @@ sql:
           template_ids: TemplateIDs
           project_ids: ProjectIDs
           active_user_ids: ActiveUserIDs
+          interception_ids: InterceptionIDs
           display_app_ssh_helper: DisplayAppSSHHelper
           oauth2_provider_app: OAuth2ProviderApp
           oauth2_provider_app_secret: OAuth2ProviderAppSecret
@@ -318,10 +326,13 @@ sql:
           mcp_server_user_tokens: MCPServerUserTokens
           mcp_server_tool_snapshot: MCPServerToolSnapshot
           mcp_server_tool_snapshots: MCPServerToolSnapshots
+          mcp_server_producer_event: MCPServerProducerEvent
+          mcp_server_producer_events: MCPServerProducerEvents
           mcp_server_config_id: MCPServerConfigID
           mcp_server_ids: MCPServerIDs
           chat_automation_mcp_subscription: ChatAutomationMCPSubscription
           disabled_skill_ids: DisabledSkillIDs
+          favorite_model_ids: FavoriteModelIDs
           max_file_links: MaxFileLinks
           icon_url: IconURL
           oauth2_client_id: OAuth2ClientID

@@ -11,7 +11,6 @@ Planned coverage:
 - Dev Container terminology
 - Limit `we`
 - Setup vs set up, Quickstart casing
-- Next steps vs Learn more
 - Vale substitution rule scaffold
 - Weasel words
 - Compliance-claim wording

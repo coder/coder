@@ -1,5 +1,5 @@
 ---
-title: Install Coder via Docker
+title: Install Coder on Docker
 description: Install and run Coder using the official Docker images for a quick single-machine deployment.
 icon_path: ./images/icons/docker.svg
 ---

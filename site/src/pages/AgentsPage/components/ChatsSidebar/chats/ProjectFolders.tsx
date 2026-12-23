@@ -376,7 +376,7 @@ const ProjectFolder: React.FC<ProjectFolderProps> = ({
 			<ContextMenu>
 				<ContextMenuTrigger asChild>
 					<div
-						className="group relative flex items-center gap-1 rounded-md pl-1 pr-2 text-content-secondary group-data-[drop=unavailable]/project-drop:opacity-50 hover:bg-surface-tertiary/50 hover:text-content-primary has-aria-[current=page]:bg-surface-quaternary/50 has-aria-[current=page]:text-content-primary"
+						className="group relative flex items-center gap-1 rounded-md pl-1 pr-2 text-content-secondary group-data-[drop=unavailable]/project-drop:opacity-50 [@media(hover:hover)]:hover:text-content-primary data-[state=open]:text-content-primary has-data-[state=open]:text-content-primary has-aria-[current=page]:text-content-primary"
 						onPointerEnter={prefetchChatsOnRest}
 						onPointerLeave={cancelPrefetchOnRest}
 					>
@@ -409,24 +409,12 @@ const ProjectFolder: React.FC<ProjectFolderProps> = ({
 							aria-describedby={dragInstructionsId}
 							className="flex min-w-0 flex-1 items-center gap-2 py-1 text-[13px] no-underline"
 						>
-							{({ isActive }) => (
-								<>
-									<ChatProjectIcon
-										project={project}
-										expanded={expanded}
-										className="size-4 stroke-[1.75]"
-									/>
-									<span
-										className={cn(
-											"flex-1 truncate text-content-primary",
-											!isActive &&
-												"opacity-85 [@media(hover:hover)]:group-hover:opacity-100 group-data-[state=open]:opacity-100 group-has-data-[state=open]:opacity-100",
-										)}
-									>
-										{project.name}
-									</span>
-								</>
-							)}
+							<ChatProjectIcon
+								project={project}
+								expanded={expanded}
+								className="size-4 stroke-[1.75]"
+							/>
+							<span className="flex-1 truncate">{project.name}</span>
 						</NavLink>
 						{!expanded && unreadCount > 0 && (
 							// Covers the actions button, which takes its place on hover

@@ -1,12 +1,15 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, fn, screen, within } from "storybook/test";
+import { fn, spyOn } from "storybook/test";
 import { defaultUrlTransform } from "streamdown";
+import { API } from "#/api/api";
+import { useAttachmentGallery } from "../attachmentGallery";
 import { AssistantOutput } from "./AssistantOutput";
 import {
 	buildLiveStatus,
 	buildReconnectState,
 	buildRetryState,
 	buildStreamRenderState,
+	MockCollapsedShellPreferences,
 	pinFixtureClock,
 	type StoryStreamRenderState,
 } from "./storyFixtures";
@@ -17,28 +20,36 @@ const LiveAssistantOutput = ({
 	streamState,
 	streamTools,
 	liveStatus,
-}: StoryStreamRenderState) => (
-	<AssistantOutput
-		keyPrefix="stream"
-		organizationId="organization-id"
-		mcpServers={[]}
-		urlTransform={defaultUrlTransform}
-		blocks={streamState?.blocks ?? []}
-		tools={streamTools}
-		isStreaming={liveStatus.phase === "streaming"}
-		liveStatus={liveStatus}
-		subagentTitles={new Map()}
-		subagentVariants={new Map()}
-		hasUserResponseAfterAskQuestion={false}
-		onImageClick={fn()}
-		onTextFileClick={fn()}
-	/>
-);
+}: StoryStreamRenderState) => {
+	const attachmentGallery = useAttachmentGallery();
+	return (
+		<AssistantOutput
+			attachmentGallery={attachmentGallery}
+			organizationId="organization-id"
+			mcpServers={[]}
+			urlTransform={defaultUrlTransform}
+			blocks={streamState?.blocks ?? []}
+			tools={streamTools}
+			isStreaming={liveStatus.phase === "streaming"}
+			liveStatus={liveStatus}
+			subagentTitles={new Map()}
+			subagentVariants={new Map()}
+			hasUserResponseAfterAskQuestion={false}
+			onImageClick={fn()}
+			onTextFileClick={fn()}
+		/>
+	);
+};
 
 const meta: Meta<typeof LiveAssistantOutput> = {
 	title: "pages/AgentsPage/ChatConversation/AssistantOutput",
 	component: LiveAssistantOutput,
-	beforeEach: pinFixtureClock,
+	beforeEach: () => {
+		spyOn(API, "getUserPreferenceSettings").mockResolvedValue(
+			MockCollapsedShellPreferences,
+		);
+		return pinFixtureClock();
+	},
 };
 export default meta;
 type Story = StoryObj<typeof LiveAssistantOutput>;
@@ -116,19 +127,6 @@ export const RetryOverloaded: Story = {
 			isAwaitingFirstStreamChunk: true,
 		}),
 	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		expect(
-			canvas.getByRole("heading", { name: /service overloaded/i }),
-		).toBeVisible();
-		expect(
-			canvas.getByText(/anthropic is temporarily overloaded/i),
-		).toBeVisible();
-		const statusLink = screen.getByRole("link", { name: /status/i });
-		expect(statusLink).toBeVisible();
-		expect(statusLink).toHaveAttribute("href", "https://status.anthropic.com");
-		expect(canvas.queryByText(/provider anthropic/i)).not.toBeInTheDocument();
-	},
 };
 
 /** Timeout retries render timeout-specific copy without a status CTA. */
@@ -161,13 +159,6 @@ export const RetryStreamSilenceTimeout: Story = {
 	},
 };
 
-const responseStreamState = buildStreamRenderState([
-	{
-		type: "text" as const,
-		text: "The answer is streaming.",
-	},
-]);
-
 export const StartingShowsThinkingActivity: Story = {
 	args: {
 		streamState: null,
@@ -176,8 +167,13 @@ export const StartingShowsThinkingActivity: Story = {
 	},
 };
 
+const responseText = "The answer is streaming.";
+
 export const ResponseDoesNotRenderActivitySlot: Story = {
-	args: responseStreamState,
+	args: buildStreamRenderState([{ type: "text", text: responseText }]),
+	play: async ({ canvas }) => {
+		await canvas.findByText(responseText);
+	},
 };
 
 /** A leading heading that is still streaming keeps the default title. */

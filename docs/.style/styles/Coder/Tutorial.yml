@@ -1,0 +1,13 @@
+# Coder.Tutorial - write "tutorial" and "explain", not "walkthrough" or "walk through".
+# Refer to word-choice.md#tutorial-not-walkthrough for the rule.
+#
+# The verb pattern allows one word between "walk" and "through", so it also
+# catches "walks you through" and "walk users through".
+extends: existence
+message: "Use 'tutorial', 'explain', or 'show how to' instead of '%s'; the metaphor assumes the reader can walk. Refer to word-choice.md#tutorial-not-walkthrough."
+link: https://github.com/coder/coder/blob/main/docs/.style/style-guide/word-choice.md#tutorial-not-walkthrough
+level: warning
+ignorecase: true
+tokens:
+  - '\bwalk-?throughs?\b'
+  - '\bwalk(?:s|ed|ing)? (?:\w+ )?through\b'

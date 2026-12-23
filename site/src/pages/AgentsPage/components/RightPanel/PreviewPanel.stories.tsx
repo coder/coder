@@ -24,6 +24,7 @@ const meta = {
 	title: "pages/AgentsPage/components/RightPanel/PreviewPanel",
 	component: PreviewPanel,
 	args: {
+		workspace: MockWorkspace,
 		agent: MockWorkspaceAgent,
 		tab: mockPreviewTab,
 		reloadCount: 0,
@@ -75,5 +76,19 @@ export const LoadFailed: Story = {
 export const AgentDisconnected: Story = {
 	args: {
 		agent: { ...MockWorkspaceAgent, status: "disconnected" },
+	},
+};
+
+export const WorkspaceStopped: Story = {
+	args: {
+		workspace: {
+			...MockWorkspace,
+			latest_build: {
+				...MockWorkspace.latest_build,
+				status: "stopped",
+				resources: [],
+			},
+		},
+		agent: undefined,
 	},
 };

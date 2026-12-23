@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -74,18 +75,11 @@ func TestCompressorEncodings(t *testing.T) {
 			require.NoError(t, err)
 
 			compressor := NewCompressor(logger, 5, cacheDir, http.FS(os.DirFS(srcDir)))
-			if len(compressor.encoders) != 0 || len(compressor.pooledEncoders) != 2 {
-				t.Errorf("gzip and deflate should be pooled")
-			}
 			logger.Debug(context.Background(), "started compressor")
 
 			compressor.SetEncoder("nop", func(w io.Writer, _ int) io.WriteCloser {
 				return nopEncoder{w}
 			})
-
-			if len(compressor.encoders) != 1 {
-				t.Errorf("nop encoder should be stored in the encoders map")
-			}
 
 			ts := httptest.NewServer(compressor)
 			defer ts.Close()
@@ -153,6 +147,45 @@ type nopEncoder struct {
 }
 
 func (nopEncoder) Close() error { return nil }
+
+func TestCompressorCreatesEncodersOnFirstUse(t *testing.T) {
+	t.Parallel()
+
+	logger := testutil.Logger(t)
+	tempDir := t.TempDir()
+	cacheDir := filepath.Join(tempDir, "cache")
+	srcDir := filepath.Join(tempDir, "src")
+	require.NoError(t, os.MkdirAll(srcDir, 0o700))
+	files := []string{"a.html", "b.html"}
+	for _, name := range files {
+		require.NoError(t, os.WriteFile(filepath.Join(srcDir, name), []byte("contents of "+name), 0o600))
+	}
+
+	var created atomic.Int32
+	compressor := NewCompressor(logger, 5, cacheDir, http.FS(os.DirFS(srcDir)))
+	compressor.SetEncoder("gzip", func(w io.Writer, level int) io.WriteCloser {
+		created.Add(1)
+		return encoderGzip(w, level)
+	})
+	require.Zero(t, created.Load(), "registering an encoder must not construct one")
+
+	// Compress the files one at a time so the second file can reuse the
+	// pooled encoder from the first, which must be reset to the new output.
+	for _, name := range files {
+		ctx := testutil.Context(t, testutil.WaitShort)
+		req := httptest.NewRequestWithContext(ctx, http.MethodGet, "/"+name, nil)
+		req.Header.Set("Accept-Encoding", "gzip")
+		respRec := httptest.NewRecorder()
+		compressor.ServeHTTP(respRec, req)
+		resp := respRec.Result()
+
+		require.Equal(t, http.StatusOK, resp.StatusCode)
+		require.Equal(t, "gzip", resp.Header.Get("Content-Encoding"))
+		require.Equal(t, "contents of "+name, decodeResponseBody(t, resp))
+		require.NoError(t, resp.Body.Close())
+	}
+	require.Positive(t, created.Load())
+}
 
 func TestCompressorPresetHeaders(t *testing.T) {
 	t.Parallel()

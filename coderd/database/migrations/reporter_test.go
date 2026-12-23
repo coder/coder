@@ -10,6 +10,7 @@ import (
 	"testing/fstest"
 	"time"
 
+	"github.com/lib/pq"
 	"github.com/stretchr/testify/require"
 	"golang.org/x/xerrors"
 
@@ -31,25 +32,29 @@ func migrationFS(stmts ...string) fstest.MapFS {
 // requireGolden compares the sink's output with testdata/reporter/name.golden.
 func requireGolden(t *testing.T, sink *migrations.GoldenSink, name string) {
 	t.Helper()
-	migrations.RequireGolden(t, name, sink.String())
+	migrations.RequireGolden(t, "reporter/"+name, sink.String())
 }
 
 // waitForLockWait waits until the migration connection, identified by its
-// application name in the test's database, is waiting on a lock.
-func waitForLockWait(ctx context.Context, t *testing.T, db *sql.DB, appName string) {
+// application name in the test's database, is waiting on a lock held by the given PID.
+func waitForLockWait(ctx context.Context, t *testing.T, db *sql.DB, appName string, blockerPID int) {
 	t.Helper()
 	testutil.Eventually(ctx, t, func(ctx context.Context) bool {
 		var n int
 		err := db.QueryRowContext(ctx, `SELECT count(*) FROM pg_stat_activity
-WHERE application_name = $1 AND datname = current_database() AND wait_event_type = 'Lock'`,
-			appName).Scan(&n)
+WHERE application_name = $1 AND datname = current_database() AND wait_event_type = 'Lock'
+AND $2 = ANY(pg_blocking_pids(pid))`,
+			appName, blockerPID).Scan(&n)
 		return err == nil && n > 0
 	}, testutil.IntervalFast)
 }
 
 // blockingObserver is a database whose queries block until released and
-// ignore cancellation, like a PostgreSQL driver in the middle of a query.
+// ignore cancellation, like a PostgreSQL driver in the middle of a query. With
+// heartbeatErr set, they fail at once instead. Record writes fail like a
+// database without the attempt tables.
 type blockingObserver struct {
+	heartbeatErr error
 	entered      chan struct{}
 	release      chan struct{}
 	returned     chan struct{}
@@ -83,13 +88,24 @@ func (d blockingObserverDriver) Open(string) (driver.Conn, error) {
 
 type blockingObserverConn struct{ o *blockingObserver }
 
+// errNoAttemptTables is what PostgreSQL returns before the attempt tables
+// exist.
+var errNoAttemptTables = &pq.Error{Code: "42P01"}
+
 func (blockingObserverConn) Prepare(string) (driver.Stmt, error) {
 	return nil, xerrors.New("not supported")
 }
 func (blockingObserverConn) Close() error              { return nil }
 func (blockingObserverConn) Begin() (driver.Tx, error) { return nil, xerrors.New("not supported") }
 
+func (blockingObserverConn) ExecContext(context.Context, string, []driver.NamedValue) (driver.Result, error) {
+	return nil, errNoAttemptTables
+}
+
 func (c blockingObserverConn) QueryContext(context.Context, string, []driver.NamedValue) (driver.Rows, error) {
+	if c.o.heartbeatErr != nil {
+		return nil, c.o.heartbeatErr
+	}
 	c.o.enteredOnce.Do(func() { close(c.o.entered) })
 	<-c.o.release
 	c.o.returnedOnce.Do(func() { close(c.o.returned) })
@@ -154,8 +170,9 @@ func TestReporter(t *testing.T) {
 		holder, err := db.BeginTx(ctx, nil)
 		require.NoError(t, err)
 		defer func() { _ = holder.Rollback() }()
+		holderPID := backendPID(ctx, t, holder)
 		sink := migrations.NewGoldenSink()
-		sink.NamePID(backendPID(ctx, t, holder), "holder")
+		sink.NamePID(holderPID, "holder")
 		_, err = holder.ExecContext(ctx, `SELECT pg_advisory_xact_lock($1)`, migrations.LockID)
 		require.NoError(t, err)
 
@@ -171,7 +188,7 @@ func TestReporter(t *testing.T) {
 		// trap.
 		trap.MustWait(ctx).MustRelease(ctx)
 		trap.Close()
-		waitForLockWait(ctx, t, db, appName)
+		waitForLockWait(ctx, t, db, appName, holderPID)
 		mClock.Advance(time.Second).MustWait(ctx)
 
 		require.NoError(t, holder.Rollback())
@@ -190,8 +207,9 @@ func TestReporter(t *testing.T) {
 		blocker, err := db.BeginTx(ctx, nil)
 		require.NoError(t, err)
 		defer func() { _ = blocker.Rollback() }()
+		blockerPID := backendPID(ctx, t, blocker)
 		sink := migrations.NewGoldenSink()
-		sink.NamePID(backendPID(ctx, t, blocker), "blocker")
+		sink.NamePID(blockerPID, "blocker")
 		_, err = blocker.ExecContext(ctx, `LOCK TABLE a IN ACCESS SHARE MODE`)
 		require.NoError(t, err)
 
@@ -209,7 +227,7 @@ func TestReporter(t *testing.T) {
 		for range 4 {
 			trap.MustWait(ctx).MustRelease(ctx)
 		}
-		waitForLockWait(ctx, t, db, appName)
+		waitForLockWait(ctx, t, db, appName, blockerPID)
 		mClock.Advance(time.Second).MustWait(ctx)
 
 		require.NoError(t, blocker.Rollback())
@@ -224,16 +242,15 @@ func TestReporter(t *testing.T) {
 		db := testSQLDB(t)
 		const appName = "test/heartbeat-check-fails"
 
-		// A closed pool fails every reporting query.
-		observer, err := sql.Open("postgres", "")
-		require.NoError(t, err)
-		require.NoError(t, observer.Close())
+		failing, observer := newBlockingObserver(t)
+		failing.heartbeatErr = sql.ErrConnDone
 
 		holder, err := db.BeginTx(ctx, nil)
 		require.NoError(t, err)
 		defer func() { _ = holder.Rollback() }()
 		_, err = holder.ExecContext(ctx, `SELECT pg_advisory_xact_lock($1)`, migrations.LockID)
 		require.NoError(t, err)
+		holderPID := backendPID(ctx, t, holder)
 
 		mClock := quartz.NewMock(t)
 		trap := mClock.Trap().TickerFunc("migrations", "heartbeat")
@@ -247,7 +264,7 @@ func TestReporter(t *testing.T) {
 
 		trap.MustWait(ctx).MustRelease(ctx)
 		trap.Close()
-		waitForLockWait(ctx, t, db, appName)
+		waitForLockWait(ctx, t, db, appName, holderPID)
 		// Two failed checks: both heartbeats are written, the warning only
 		// once.
 		mClock.Advance(time.Second).MustWait(ctx)
@@ -275,6 +292,7 @@ func TestReporter(t *testing.T) {
 		defer func() { _ = blocker.Rollback() }()
 		_, err = blocker.ExecContext(ctx, `LOCK TABLE a IN ACCESS SHARE MODE`)
 		require.NoError(t, err)
+		blockerPID := backendPID(ctx, t, blocker)
 
 		observer, observerDB := newBlockingObserver(t)
 		mClock := quartz.NewMock(t)
@@ -293,7 +311,7 @@ func TestReporter(t *testing.T) {
 		for range 3 {
 			trap.MustWait(ctx).MustRelease(ctx)
 		}
-		waitForLockWait(ctx, t, db, appName)
+		waitForLockWait(ctx, t, db, appName, blockerPID)
 		// Advance waits for the tick to finish, and this tick blocks until the
 		// observer is released, so wait for it only at the end.
 		advance := mClock.Advance(time.Second)

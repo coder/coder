@@ -16,13 +16,14 @@ coder server [flags]
 
 ## Subcommands
 
-| Name                                                               | Purpose                                                                                                |
-|--------------------------------------------------------------------|--------------------------------------------------------------------------------------------------------|
-| [<code>create-admin-user</code>](./create-admin-user.md)           | Create a new admin user with the given username, email and password and adds it to every organization. |
-| [<code>postgres-builtin-url</code>](./postgres-builtin-url.md)     | Output the connection URL for the built-in PostgreSQL deployment.                                      |
-| [<code>postgres-builtin-serve</code>](./postgres-builtin-serve.md) | Run the built-in PostgreSQL deployment.                                                                |
-| [<code>fix-oidc-links</code>](./fix-oidc-links.md)                 | Reset OIDC linked IDs that do not match the expected issuer, allowing users to re-authenticate.        |
-| [<code>dbcrypt</code>](./dbcrypt/index.md)                         | Manage database encryption.                                                                            |
+| Name                                                                     | Purpose                                                                                                |
+|--------------------------------------------------------------------------|--------------------------------------------------------------------------------------------------------|
+| [<code>create-admin-user</code>](./create-admin-user.md)                 | Create a new admin user with the given username, email and password and adds it to every organization. |
+| [<code>postgres-builtin-url</code>](./postgres-builtin-url.md)           | Output the connection URL for the built-in PostgreSQL deployment.                                      |
+| [<code>postgres-builtin-serve</code>](./postgres-builtin-serve.md)       | Run the built-in PostgreSQL deployment.                                                                |
+| [<code>fix-oidc-links</code>](./fix-oidc-links.md)                       | Reset OIDC linked IDs that do not match the expected issuer, allowing users to re-authenticate.        |
+| [<code>migration-preflight-check</code>](./migration-preflight-check.md) | Show the pending database migrations and the tables they change, without applying them.                |
+| [<code>dbcrypt</code>](./dbcrypt/index.md)                               | Manage database encryption.                                                                            |
 
 ## Options
 
@@ -947,6 +948,24 @@ Allow workspace apps that are not served from subdomains to be shared. Path-base
 | Environment | <code>$CODER_DANGEROUS_ALLOW_PATH_APP_SITE_OWNER_ACCESS</code> |
 
 Allow site-owners to access workspace apps from workspaces they do not own. Owners cannot access path-based apps they do not own by default. Path-based apps can make requests to the Coder API and pose a security risk when the workspace serves malicious JavaScript. Path-based apps can be disabled entirely with --disable-path-apps for further security.
+
+### --dangerous-allow-template-admin-state-pull
+
+| Property    | Value                                                         |
+|-------------|---------------------------------------------------------------|
+| Type        | <code>bool</code>                                             |
+| Environment | <code>$CODER_DANGEROUS_ALLOW_TEMPLATE_ADMIN_STATE_PULL</code> |
+
+Allow anyone who can update a template to download the Terraform state of every workspace built from it, even when they cannot connect to those workspaces. Terraform state can hold credentials for the workspace and for its owner. This is DISABLED by default: only users who can connect to a workspace and update its template can download its state. The default restricts the download only. Template code runs with the state and the owner's credentials during a build, so anyone who can update a template can still reach them that way.
+
+### --dangerous-allow-cross-origin-app-requests
+
+| Property    | Value                                                         |
+|-------------|---------------------------------------------------------------|
+| Type        | <code>bool</code>                                             |
+| Environment | <code>$CODER_DANGEROUS_ALLOW_CROSS_ORIGIN_APP_REQUESTS</code> |
+
+Allow requests that change state or open a WebSocket to reach non-public workspace apps from any origin. By default, Coder refuses them unless they come from the app's own origin or, for apps on the wildcard access URL, another app of the same user. Only enable this if your apps must accept such requests and protect themselves against cross-site request forgery.
 
 ### --experiments
 
@@ -1984,6 +2003,28 @@ Which process emits AI Gateway interception records when structured logging is e
 | Default     | <code>false</code>                                       |
 
 Stop recording the content of intercepted conversations. No user prompt, tool call or model reasoning record is stored, including tool names and the arguments they were called with. Interceptions and token usage are still recorded, so cost controls, budget enforcement and spend reporting are unaffected. Sessions show no conversation detail, prompt and tool call telemetry report zero, and interceptions are no longer grouped into threads for clients that do not send their own session ID. Combine with --ai-gateway-structured-logging-source=gateway to keep exporting these records to a SIEM instead.
+
+### --ai-gateway-allow-any-scope
+
+| Property    | Value                                          |
+|-------------|------------------------------------------------|
+| Type        | <code>bool</code>                              |
+| Environment | <code>$CODER_AI_GATEWAY_ALLOW_ANY_SCOPE</code> |
+| YAML        | <code>ai_gateway.allow_any_scope</code>        |
+| Default     | <code>false</code>                             |
+
+Let API keys without the coder:all, user:* or user:read_personal scope use AI Gateway, including keys with the coder:application_connect scope. Use this only while replacing keys that are rejected. This option will be removed in a future release.
+
+### --ai-gateway-allow-any-oauth2-audience
+
+| Property    | Value                                                    |
+|-------------|----------------------------------------------------------|
+| Type        | <code>bool</code>                                        |
+| Environment | <code>$CODER_AI_GATEWAY_ALLOW_ANY_OAUTH2_AUDIENCE</code> |
+| YAML        | <code>ai_gateway.allow_any_oauth2_audience</code>        |
+| Default     | <code>false</code>                                       |
+
+Let OAuth2 provider app tokens that were issued for a resource other than this deployment's access URL use AI Gateway. Use this only while replacing tokens that are rejected. This option will be removed in a future release.
 
 ### --ai-gateway-send-actor-headers
 

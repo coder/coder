@@ -176,49 +176,34 @@
           vendorHash = "sha256-4Cb15MhKyhRvYVKfMqBwuC3WBBIJE6AinJt02+TSMVY=";
         };
 
-        paralleltestctx = unstablePkgs.buildGo126Module {
-          pname = "paralleltestctx";
-          version = "0.0.2-unstable-2026-10-20";
-
-          src = pkgs.fetchFromGitHub {
-            owner = "coder";
-            repo = "paralleltestctx";
-            rev = "95009df793fb85bcbe71628e6dded30e5cfdb3c3";
-            sha256 = "sha256-8uvRRSDPgXGtSL5YFdd5gxPAt0d9jXZ+kPivrkkgI7c=";
-          };
-
-          subPackages = [ "cmd/paralleltestctx" ];
-          vendorHash = "sha256-gWFc1Cm+UMNcvBxUgyVrreFXbwR8rwac4L2QBUDKo6M=";
-        };
-
         # Keep this pin aligned with mise.toml when updating Terraform.
         terraform_1_15_5 =
           let
             releases = {
               x86_64-linux = {
                 platform = "linux_amd64";
-                hash = "sha256-5vFrLwsTfuVynKqMTnmjuuTuJhrNGYofz6hYSmKWYFs=";
+                hash = "sha256-wCDaPiuearFIQRkDS/5CM6orFmn8EOJFXt3tAgzNBRA=";
               };
               aarch64-linux = {
                 platform = "linux_arm64";
-                hash = "sha256-hY4IwYGna2siPox2eo6YOSLuvi0GLblJot5mzgQMNow=";
+                hash = "sha256-93bHm/2KucLd7zaiosJ7i0T5zQq1b35s4eOeWISphds=";
               };
               aarch64-darwin = {
                 platform = "darwin_arm64";
-                hash = "sha256-2gx+8nipETR4YnWOdXOlkHNl5mSFwmN89cIXxeInmS4=";
+                hash = "sha256-HsgYaU9JBaAW802vEx6m6KBY0cj7Ax7KO2OhnR8i0YQ=";
               };
               x86_64-darwin = {
                 platform = "darwin_amd64";
-                hash = "sha256-ZrRy3MNs93DYN1ftTQAsR2F0hCwFxoY3tAp+mVGc8+E=";
+                hash = "sha256-9dxBX/k2iwhW88l8kBkb9HFfn5z8vW6cmSZRXNH58sQ=";
               };
             };
             target = releases.${system} or null;
           in
           if target != null then
-            pkgs.runCommand "terraform-1.17.2" {
+            pkgs.runCommand "terraform-1.17.3" {
               nativeBuildInputs = [ pkgs.unzip ];
               src = pkgs.fetchurl {
-                url = "https://releases.hashicorp.com/terraform/1.17.2/terraform_1.17.2_${target.platform}.zip";
+                url = "https://releases.hashicorp.com/terraform/1.17.3/terraform_1.17.3_${target.platform}.zip";
                 hash = target.hash;
               };
             } ''
@@ -331,7 +316,6 @@
             nodejs
             openssh
             openssl
-            paralleltestctx
             pango
             pixman
             pkg-config

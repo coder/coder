@@ -74,6 +74,9 @@ var (
 	//go:embed openai/chatcompletions/non_stream_error.txtar
 	OaiChatNonStreamError []byte
 
+	//go:embed openai/chatcompletions/google_non_stream_error.txtar
+	OaiChatGoogleNonStreamError []byte
+
 	//go:embed openai/chatcompletions/streaming_injected_tool_no_preamble.txtar
 	OaiChatStreamingInjectedToolNoPreamble []byte
 
@@ -82,6 +85,9 @@ var (
 
 	//go:embed openai/chatcompletions/streaming_cumulative_usage_injected_tool.txtar
 	OaiChatStreamingCumulativeUsageInjectedTool []byte
+
+	//go:embed openai/chatcompletions/streaming_parallel_tool_calls_no_index.txtar
+	OaiChatStreamingParallelToolCallsNoIndex []byte
 )
 
 var (

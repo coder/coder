@@ -60,6 +60,22 @@ if (.google.models | has("gemini-4-argon") | not) then
     )
   end
 
+# claude-mythos-5-2: same situation as claude-mythos-5. Anthropic prices it
+# identically to claude-fable-5-2, so inject it as a copy with its own id and
+# display name.
+# Ref: https://platform.claude.com/docs/en/about-claude/pricing#model-pricing
+| if (.anthropic.models | has("claude-fable-5-2") | not) then
+    error("overrides.jq: claude-fable-5-2 gone from upstream; the claude-mythos-5-2 copy has no source")
+  elif (.anthropic.models | has("claude-mythos-5-2")) then
+    error("overrides.jq: claude-mythos-5-2 now present upstream; drop the injection")
+  else
+    .anthropic.models."claude-mythos-5-2" = (
+      .anthropic.models."claude-fable-5-2"
+      | .id = "claude-mythos-5-2"
+      | .name = "Claude Mythos 5.2"
+    )
+  end
+
 # Copilot does not charge for background utility calls using GPT-4o mini,
 # GPT-4o, or GPT-4.1, so record zero prices for these models.
 # Ref: https://docs.github.com/en/copilot/concepts/models/utility-models#list-of-utility-models
@@ -99,3 +115,27 @@ end
 else
   .copilot = ."github-copilot" | del(."github-copilot")
 end
+
+# Bedrock global profiles use Claude API rates. Base and US IDs carry
+# the 10% regional premium. Fill the gap until models.dev lists them.
+# Ref: https://platform.claude.com/docs/en/about-claude/pricing#cloud-platform-pricing
+# Ref: https://platform.claude.com/docs/en/build-with-claude/claude-on-amazon-bedrock-legacy#api-model-ids
+| reduce ("claude-opus-5-6", "claude-sonnet-5-6") as $model (.;
+    (.anthropic.models[$model] // error("overrides.jq: anthropic/\($model) missing upstream")) as $source
+    | reduce [
+        {prefix: "global.", suffix: " (Global)"},
+        {prefix: "us.", suffix: " (US)"},
+        {prefix: "", suffix: ""}
+      ][] as $profile (.;
+        ($profile.prefix + "anthropic." + $model) as $id
+        | if (.bedrock.models | has($id)) then
+            error("overrides.jq: bedrock/\($id) now present upstream; drop the injection")
+          else
+            .bedrock.models[$id] = ($source
+              | .id = $id
+              | .name += $profile.suffix
+              | if $profile.prefix == "global." then . else .cost |= map_values(. * 1.1) end
+            )
+          end
+      )
+  )

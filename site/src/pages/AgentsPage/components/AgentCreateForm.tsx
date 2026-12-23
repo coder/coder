@@ -46,7 +46,7 @@ import {
 } from "../utils/modelOptions";
 import {
 	getReasoningEffortForModel,
-	pickReasoningEffort,
+	resolveReasoningEffort,
 	saveReasoningEffortForModel,
 } from "../utils/reasoningEffort";
 import { AgentChatInput, type ChatMessageInputRef } from "./AgentChatInput";
@@ -596,24 +596,18 @@ const AgentCreateFormContent: React.FC<AgentCreateFormProps> = ({
 	const selectedModelOption = modelOptions.find(
 		(option) => option.id === selectedModel,
 	);
-	// Persisted per-model choice wins over a root override; a stale
-	// stored value is ignored so the override still applies. The
+	// Persisted per-model choice wins over a root override. The
 	// override applies to its own model even after a manual re-select.
 	const rootOverrideReasoningEffort =
 		selectedModel === rootOverrideModelID
 			? effectiveRootPersonalModelOverride?.reasoning_effort
 			: undefined;
-	const persistedReasoningEffort = (() => {
-		const stored = getReasoningEffortForModel(selectedModel);
-		const efforts = selectedModelOption?.reasoningEfforts;
-		return stored && efforts?.includes(stored) ? stored : undefined;
-	})();
 	const effectiveReasoningEffort = selectedModelOption
-		? pickReasoningEffort(
+		? resolveReasoningEffort(
 				selectedReasoningEfforts[selectedModel] ??
-					persistedReasoningEffort ??
+					getReasoningEffortForModel(selectedModel) ??
 					rootOverrideReasoningEffort,
-				selectedModelOption.reasoningEfforts ?? [],
+				selectedModelOption.reasoningEfforts,
 				selectedModelOption.reasoningEffortDefault,
 			)
 		: undefined;

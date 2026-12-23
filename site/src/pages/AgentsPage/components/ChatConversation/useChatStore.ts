@@ -5,7 +5,7 @@ import {
 	useQuery,
 	useQueryClient,
 } from "react-query";
-import { watchChat } from "#/api/api";
+import { watchChat } from "#/api/browserStreams";
 import {
 	chatStoreKey,
 	fetchNewestChatMessages,

@@ -2,6 +2,7 @@ import { cn } from "cn";
 import { Suspense } from "react";
 import { Outlet } from "react-router";
 import { Loader } from "#/components/Loader/Loader";
+import { SkipLink, useSkipLinkTarget } from "#/components/SkipLink/SkipLink";
 import { useAuthenticated } from "#/hooks/useAuthenticated";
 import { AnnouncementBanners } from "#/modules/dashboard/AnnouncementBanners/AnnouncementBanners";
 import { LicenseBanner } from "#/modules/dashboard/LicenseBanner/LicenseBanner";
@@ -11,6 +12,7 @@ import { UpdateCheckNotice } from "./UpdateCheckNotice/UpdateCheckNotice";
 import { useUpdateCheck } from "./useUpdateCheck";
 
 export const DashboardLayout: React.FC = () => {
+	const mainContent = useSkipLinkTarget<HTMLElement>("main-content");
 	const { permissions } = useAuthenticated();
 	const updateCheck = useUpdateCheck(permissions.viewDeploymentConfig);
 	const canViewDeployment = Boolean(permissions.viewDeploymentConfig);
@@ -21,21 +23,11 @@ export const DashboardLayout: React.FC = () => {
 			<AnnouncementBanners />
 
 			<div className="flex flex-col min-h-screen justify-between">
-				<a
-					href="#main-content"
-					onClick={(e) => {
-						e.preventDefault();
-						const main = document.getElementById("main-content");
-						main?.focus();
-					}}
-					className="sr-only focus-visible:not-sr-only focus-visible:absolute focus-visible:z-50 focus-visible:p-4 focus-visible:bg-surface-primary focus-visible:text-content-primary"
-				>
-					Skip to main content
-				</a>
+				<SkipLink target={mainContent}>Skip to main content</SkipLink>
 				<Navbar />
 
 				<main
-					id="main-content"
+					{...mainContent}
 					tabIndex={-1}
 					className={cn(
 						"relative flex flex-col flex-1 min-h-0",

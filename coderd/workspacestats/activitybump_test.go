@@ -9,11 +9,13 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"cdr.dev/slog/v3"
 	"github.com/coder/coder/v2/coderd/database"
 	"github.com/coder/coder/v2/coderd/database/dbgen"
 	"github.com/coder/coder/v2/coderd/database/dbtestutil"
 	"github.com/coder/coder/v2/coderd/database/dbtime"
 	"github.com/coder/coder/v2/coderd/workspacestats"
+	"github.com/coder/coder/v2/codersdk"
 	"github.com/coder/coder/v2/testutil"
 )
 
@@ -190,7 +192,7 @@ func Test_ActivityBumpWorkspace(t *testing.T) {
 						OwnerID:        user.ID,
 						OrganizationID: org.ID,
 						TemplateID:     template.ID,
-						Ttl:            sql.NullInt64{Valid: true, Int64: int64(tt.workspaceTTL)},
+						TTL:            sql.NullInt64{Valid: true, Int64: int64(tt.workspaceTTL)},
 					})
 					job = dbgen.ProvisionerJob(t, db, nil, database.ProvisionerJob{
 						OrganizationID: org.ID,
@@ -236,6 +238,7 @@ func Test_ActivityBumpWorkspace(t *testing.T) {
 					maxDeadline = now.Add(*tt.maxDeadlineOffset)
 				}
 				err := db.InsertWorkspaceBuild(ctx, database.InsertWorkspaceBuildParams{
+					DeadlineReason:    database.WorkspaceBuildDeadlineReasonBuild,
 					ID:                buildID,
 					CreatedAt:         dbtime.Now(),
 					UpdatedAt:         dbtime.Now(),
@@ -258,7 +261,7 @@ func Test_ActivityBumpWorkspace(t *testing.T) {
 				require.Equal(t, tt.jobCompletedAt.Time.UTC(), job.CompletedAt.Time.UTC(), "unexpected job completed at before bump")
 				require.Equal(t, buildDeadline.UTC(), bld.Deadline.UTC(), "unexpected build deadline before bump")
 				require.Equal(t, maxDeadline.UTC(), bld.MaxDeadline.UTC(), "unexpected max deadline before bump")
-				require.Equal(t, tt.workspaceTTL, time.Duration(ws.Ttl.Int64), "unexpected workspace TTL before bump")
+				require.Equal(t, tt.workspaceTTL, time.Duration(ws.TTL.Int64), "unexpected workspace TTL before bump")
 
 				// Wait a bit before bumping as dbtime is rounded to the nearest millisecond.
 				// This should also hopefully be enough for Windows time resolution to register
@@ -267,7 +270,8 @@ func Test_ActivityBumpWorkspace(t *testing.T) {
 
 				// Bump duration is measured from the time of the bump, so we measure from here.
 				start := dbtime.Now()
-				workspacestats.ActivityBumpWorkspace(ctx, log, db, bld.WorkspaceID, nextAutostart(start), workspacestats.ActivityBumpReasonWorkspaceStats)
+				source := database.WorkspaceBuildDeadlineSource{Type: codersdk.WorkspaceBuildDeadlineSourceTypeApp, Method: codersdk.ConnectionLogMethodSSH, AppName: "cursor", AgentID: uuid.New()}
+				workspacestats.ActivityBumpWorkspace(ctx, log, db, bld.WorkspaceID, nextAutostart(start), workspacestats.ActivityBumpReasonWorkspaceStats, source)
 				end := dbtime.Now()
 
 				// Validate our state after bump
@@ -278,9 +282,16 @@ func Test_ActivityBumpWorkspace(t *testing.T) {
 				if tt.expectedBump == 0 {
 					assert.Equal(t, bld.UpdatedAt.UTC(), updatedBuild.UpdatedAt.UTC(), "should not have bumped updated_at")
 					assert.Equal(t, bld.Deadline.UTC(), updatedBuild.Deadline.UTC(), "should not have bumped deadline")
+					assert.Equal(t, database.WorkspaceBuildDeadlineReasonBuild, updatedBuild.DeadlineReason.WorkspaceBuildDeadlineReason, "should have kept the build snapshot")
+					assert.Equal(t, bld.DeadlineChangedAt, updatedBuild.DeadlineChangedAt)
+					assert.Equal(t, database.WorkspaceBuildDeadlineSources{}, updatedBuild.DeadlineSources)
 					return
 				}
 				assert.NotEqual(t, bld.UpdatedAt.UTC(), updatedBuild.UpdatedAt.UTC(), "should have bumped updated_at")
+				assert.Equal(t, database.WorkspaceBuildDeadlineReasonActivity, updatedBuild.DeadlineReason.WorkspaceBuildDeadlineReason)
+				assert.Equal(t, database.WorkspaceBuildDeadlineSources{source}, updatedBuild.DeadlineSources)
+				assert.False(t, updatedBuild.DeadlineChangedBy.Valid)
+				assert.True(t, updatedBuild.DeadlineChangedAt.Valid)
 				if tt.maxDeadlineOffset != nil {
 					assert.Equal(t, bld.MaxDeadline.UTC(), updatedBuild.MaxDeadline.UTC(), "new deadline must equal original max deadline")
 					return
@@ -312,4 +323,23 @@ func insertPrevWorkspaceBuild(t *testing.T, db database.Store, orgID, tvID, work
 		TemplateVersionID: tvID,
 		Transition:        transition,
 	})
+}
+
+func TestActivityBumpWorkspaceInvalidDuplicate(t *testing.T) {
+	t.Parallel()
+
+	db, _ := dbtestutil.NewDB(t)
+	sink := testutil.NewFakeSink(t)
+	app := database.WorkspaceBuildDeadlineSource{
+		Type: codersdk.WorkspaceBuildDeadlineSourceTypeApp, Method: codersdk.ConnectionLogMethodWorkspaceApp,
+		AppID: uuid.New(), AgentID: uuid.New(), DisplayName: "App",
+	}
+	invalid := app
+	invalid.DisplayName = ""
+	workspacestats.ActivityBumpWorkspace(testutil.Context(t, testutil.WaitShort), slog.Make(sink), db, uuid.New(), time.Time{},
+		workspacestats.ActivityBumpReasonWorkspaceStats, app, invalid)
+
+	errs := sink.Entries(func(e slog.SinkEntry) bool { return e.Level == slog.LevelError })
+	require.Len(t, errs, 1)
+	require.Equal(t, "activity bump failed", errs[0].Message)
 }

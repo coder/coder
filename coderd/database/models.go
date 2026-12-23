@@ -624,6 +624,9 @@ const (
 	ApiKeyScopeAIModelConfigRead                   APIKeyScope = "ai_model_config:read"
 	ApiKeyScopeAIModelConfigUpdate                 APIKeyScope = "ai_model_config:update"
 	ApiKeyScopeAIModelConfigDelete                 APIKeyScope = "ai_model_config:delete"
+	ApiKeyScopeDatabaseMigrationAttempt            APIKeyScope = "database_migration_attempt:*"
+	ApiKeyScopeDatabaseMigrationAttemptRead        APIKeyScope = "database_migration_attempt:read"
+	ApiKeyScopeDatabaseMigrationAttemptUpdate      APIKeyScope = "database_migration_attempt:update"
 )
 
 func (e *APIKeyScope) Scan(src interface{}) error {
@@ -938,7 +941,10 @@ func (e APIKeyScope) Valid() bool {
 		ApiKeyScopeAIModelConfigCreate,
 		ApiKeyScopeAIModelConfigRead,
 		ApiKeyScopeAIModelConfigUpdate,
-		ApiKeyScopeAIModelConfigDelete:
+		ApiKeyScopeAIModelConfigDelete,
+		ApiKeyScopeDatabaseMigrationAttempt,
+		ApiKeyScopeDatabaseMigrationAttemptRead,
+		ApiKeyScopeDatabaseMigrationAttemptUpdate:
 		return true
 	}
 	return false
@@ -1222,6 +1228,9 @@ func AllAPIKeyScopeValues() []APIKeyScope {
 		ApiKeyScopeAIModelConfigRead,
 		ApiKeyScopeAIModelConfigUpdate,
 		ApiKeyScopeAIModelConfigDelete,
+		ApiKeyScopeDatabaseMigrationAttempt,
+		ApiKeyScopeDatabaseMigrationAttemptRead,
+		ApiKeyScopeDatabaseMigrationAttemptUpdate,
 	}
 }
 
@@ -1364,6 +1373,7 @@ const (
 	AuditActionDisconnect           AuditAction = "disconnect"
 	AuditActionOpen                 AuditAction = "open"
 	AuditActionClose                AuditAction = "close"
+	AuditActionCancel               AuditAction = "cancel"
 )
 
 func (e *AuditAction) Scan(src interface{}) error {
@@ -1415,7 +1425,8 @@ func (e AuditAction) Valid() bool {
 		AuditActionConnect,
 		AuditActionDisconnect,
 		AuditActionOpen,
-		AuditActionClose:
+		AuditActionClose,
+		AuditActionCancel:
 		return true
 	}
 	return false
@@ -1436,6 +1447,7 @@ func AllAuditActionValues() []AuditAction {
 		AuditActionDisconnect,
 		AuditActionOpen,
 		AuditActionClose,
+		AuditActionCancel,
 	}
 }
 
@@ -4261,54 +4273,58 @@ func AllProvisionerTypeValues() []ProvisionerType {
 type ResourceType string
 
 const (
-	ResourceTypeOrganization                 ResourceType = "organization"
-	ResourceTypeTemplate                     ResourceType = "template"
-	ResourceTypeTemplateVersion              ResourceType = "template_version"
-	ResourceTypeUser                         ResourceType = "user"
-	ResourceTypeWorkspace                    ResourceType = "workspace"
-	ResourceTypeGitSshKey                    ResourceType = "git_ssh_key"
-	ResourceTypeApiKey                       ResourceType = "api_key"
-	ResourceTypeGroup                        ResourceType = "group"
-	ResourceTypeWorkspaceBuild               ResourceType = "workspace_build"
-	ResourceTypeLicense                      ResourceType = "license"
-	ResourceTypeWorkspaceProxy               ResourceType = "workspace_proxy"
-	ResourceTypeConvertLogin                 ResourceType = "convert_login"
-	ResourceTypeHealthSettings               ResourceType = "health_settings"
-	ResourceTypeOauth2ProviderApp            ResourceType = "oauth2_provider_app"
-	ResourceTypeOauth2ProviderAppSecret      ResourceType = "oauth2_provider_app_secret"
-	ResourceTypeCustomRole                   ResourceType = "custom_role"
-	ResourceTypeOrganizationMember           ResourceType = "organization_member"
-	ResourceTypeNotificationsSettings        ResourceType = "notifications_settings"
-	ResourceTypeNotificationTemplate         ResourceType = "notification_template"
-	ResourceTypeIdpSyncSettingsOrganization  ResourceType = "idp_sync_settings_organization"
-	ResourceTypeIdpSyncSettingsGroup         ResourceType = "idp_sync_settings_group"
-	ResourceTypeIdpSyncSettingsRole          ResourceType = "idp_sync_settings_role"
-	ResourceTypeWorkspaceAgent               ResourceType = "workspace_agent"
-	ResourceTypeWorkspaceApp                 ResourceType = "workspace_app"
-	ResourceTypePrebuildsSettings            ResourceType = "prebuilds_settings"
-	ResourceTypeTask                         ResourceType = "task"
-	ResourceTypeAISeat                       ResourceType = "ai_seat"
-	ResourceTypeChat                         ResourceType = "chat"
-	ResourceTypeUserSecret                   ResourceType = "user_secret"
-	ResourceTypeAIProvider                   ResourceType = "ai_provider"
-	ResourceTypeAIProviderKey                ResourceType = "ai_provider_key"
-	ResourceTypeGroupAIBudget                ResourceType = "group_ai_budget"
-	ResourceTypeUserSkill                    ResourceType = "user_skill"
-	ResourceTypeAIGatewayKey                 ResourceType = "ai_gateway_key"
-	ResourceTypeUserAIBudgetOverride         ResourceType = "user_ai_budget_override"
-	ResourceTypeOauth2ProviderSettings       ResourceType = "oauth2_provider_settings"
-	ResourceTypeChatInstructionSettings      ResourceType = "chat_instruction_settings"
-	ResourceTypeMCPServerConfig              ResourceType = "mcp_server_config"
-	ResourceTypeChatModelConfig              ResourceType = "chat_model_config"
-	ResourceTypeChatOperationalSettings      ResourceType = "chat_operational_settings"
-	ResourceTypeExperimentRule               ResourceType = "experiment_rule"
-	ResourceTypeChatProject                  ResourceType = "chat_project"
-	ResourceTypeChatAutomation               ResourceType = "chat_automation"
-	ResourceTypeChatProjectMemory            ResourceType = "chat_project_memory"
-	ResourceTypeChatOrganizationSystemPrompt ResourceType = "chat_organization_system_prompt"
-	ResourceTypeChatProjectInstructions      ResourceType = "chat_project_instructions"
-	ResourceTypeOrganizationSkill            ResourceType = "organization_skill"
-	ResourceTypeChatProjectSkill             ResourceType = "chat_project_skill"
+	ResourceTypeOrganization                  ResourceType = "organization"
+	ResourceTypeTemplate                      ResourceType = "template"
+	ResourceTypeTemplateVersion               ResourceType = "template_version"
+	ResourceTypeUser                          ResourceType = "user"
+	ResourceTypeWorkspace                     ResourceType = "workspace"
+	ResourceTypeGitSshKey                     ResourceType = "git_ssh_key"
+	ResourceTypeApiKey                        ResourceType = "api_key"
+	ResourceTypeGroup                         ResourceType = "group"
+	ResourceTypeWorkspaceBuild                ResourceType = "workspace_build"
+	ResourceTypeLicense                       ResourceType = "license"
+	ResourceTypeWorkspaceProxy                ResourceType = "workspace_proxy"
+	ResourceTypeConvertLogin                  ResourceType = "convert_login"
+	ResourceTypeHealthSettings                ResourceType = "health_settings"
+	ResourceTypeOauth2ProviderApp             ResourceType = "oauth2_provider_app"
+	ResourceTypeOauth2ProviderAppSecret       ResourceType = "oauth2_provider_app_secret"
+	ResourceTypeCustomRole                    ResourceType = "custom_role"
+	ResourceTypeOrganizationMember            ResourceType = "organization_member"
+	ResourceTypeNotificationsSettings         ResourceType = "notifications_settings"
+	ResourceTypeNotificationTemplate          ResourceType = "notification_template"
+	ResourceTypeIdpSyncSettingsOrganization   ResourceType = "idp_sync_settings_organization"
+	ResourceTypeIdpSyncSettingsGroup          ResourceType = "idp_sync_settings_group"
+	ResourceTypeIdpSyncSettingsRole           ResourceType = "idp_sync_settings_role"
+	ResourceTypeWorkspaceAgent                ResourceType = "workspace_agent"
+	ResourceTypeWorkspaceApp                  ResourceType = "workspace_app"
+	ResourceTypePrebuildsSettings             ResourceType = "prebuilds_settings"
+	ResourceTypeTask                          ResourceType = "task"
+	ResourceTypeAISeat                        ResourceType = "ai_seat"
+	ResourceTypeChat                          ResourceType = "chat"
+	ResourceTypeUserSecret                    ResourceType = "user_secret"
+	ResourceTypeAIProvider                    ResourceType = "ai_provider"
+	ResourceTypeAIProviderKey                 ResourceType = "ai_provider_key"
+	ResourceTypeGroupAIBudget                 ResourceType = "group_ai_budget"
+	ResourceTypeUserSkill                     ResourceType = "user_skill"
+	ResourceTypeAIGatewayKey                  ResourceType = "ai_gateway_key"
+	ResourceTypeUserAIBudgetOverride          ResourceType = "user_ai_budget_override"
+	ResourceTypeOauth2ProviderSettings        ResourceType = "oauth2_provider_settings"
+	ResourceTypeChatInstructionSettings       ResourceType = "chat_instruction_settings"
+	ResourceTypeMCPServerConfig               ResourceType = "mcp_server_config"
+	ResourceTypeChatModelConfig               ResourceType = "chat_model_config"
+	ResourceTypeChatOperationalSettings       ResourceType = "chat_operational_settings"
+	ResourceTypeExperimentRule                ResourceType = "experiment_rule"
+	ResourceTypeChatProject                   ResourceType = "chat_project"
+	ResourceTypeChatAutomation                ResourceType = "chat_automation"
+	ResourceTypeChatProjectMemory             ResourceType = "chat_project_memory"
+	ResourceTypeChatOrganizationSystemPrompt  ResourceType = "chat_organization_system_prompt"
+	ResourceTypeChatProjectInstructions       ResourceType = "chat_project_instructions"
+	ResourceTypeOrganizationSkill             ResourceType = "organization_skill"
+	ResourceTypeChatProjectSkill              ResourceType = "chat_project_skill"
+	ResourceTypeChatOrganizationModelOverride ResourceType = "chat_organization_model_override"
+	ResourceTypeChatUserModelOverride         ResourceType = "chat_user_model_override"
+	ResourceTypeAIModel                       ResourceType = "ai_model"
+	ResourceTypeWorkspaceAgentPortShare       ResourceType = "workspace_agent_port_share"
 )
 
 func (e *ResourceType) Scan(src interface{}) error {
@@ -4395,7 +4411,11 @@ func (e ResourceType) Valid() bool {
 		ResourceTypeChatOrganizationSystemPrompt,
 		ResourceTypeChatProjectInstructions,
 		ResourceTypeOrganizationSkill,
-		ResourceTypeChatProjectSkill:
+		ResourceTypeChatProjectSkill,
+		ResourceTypeChatOrganizationModelOverride,
+		ResourceTypeChatUserModelOverride,
+		ResourceTypeAIModel,
+		ResourceTypeWorkspaceAgentPortShare:
 		return true
 	}
 	return false
@@ -4451,6 +4471,10 @@ func AllResourceTypeValues() []ResourceType {
 		ResourceTypeChatProjectInstructions,
 		ResourceTypeOrganizationSkill,
 		ResourceTypeChatProjectSkill,
+		ResourceTypeChatOrganizationModelOverride,
+		ResourceTypeChatUserModelOverride,
+		ResourceTypeAIModel,
+		ResourceTypeWorkspaceAgentPortShare,
 	}
 }
 
@@ -5362,6 +5386,73 @@ func AllWorkspaceAppStatusStateValues() []WorkspaceAppStatusState {
 	}
 }
 
+type WorkspaceBuildDeadlineReason string
+
+const (
+	WorkspaceBuildDeadlineReasonBuild            WorkspaceBuildDeadlineReason = "build"
+	WorkspaceBuildDeadlineReasonActivity         WorkspaceBuildDeadlineReason = "activity"
+	WorkspaceBuildDeadlineReasonUserChanged      WorkspaceBuildDeadlineReason = "user_changed"
+	WorkspaceBuildDeadlineReasonAutostopDisabled WorkspaceBuildDeadlineReason = "autostop_disabled"
+	WorkspaceBuildDeadlineReasonTemplateSchedule WorkspaceBuildDeadlineReason = "template_schedule"
+)
+
+func (e *WorkspaceBuildDeadlineReason) Scan(src interface{}) error {
+	switch s := src.(type) {
+	case []byte:
+		*e = WorkspaceBuildDeadlineReason(s)
+	case string:
+		*e = WorkspaceBuildDeadlineReason(s)
+	default:
+		return fmt.Errorf("unsupported scan type for WorkspaceBuildDeadlineReason: %T", src)
+	}
+	return nil
+}
+
+type NullWorkspaceBuildDeadlineReason struct {
+	WorkspaceBuildDeadlineReason WorkspaceBuildDeadlineReason `json:"workspace_build_deadline_reason"`
+	Valid                        bool                         `json:"valid"` // Valid is true if WorkspaceBuildDeadlineReason is not NULL
+}
+
+// Scan implements the Scanner interface.
+func (ns *NullWorkspaceBuildDeadlineReason) Scan(value interface{}) error {
+	if value == nil {
+		ns.WorkspaceBuildDeadlineReason, ns.Valid = "", false
+		return nil
+	}
+	ns.Valid = true
+	return ns.WorkspaceBuildDeadlineReason.Scan(value)
+}
+
+// Value implements the driver Valuer interface.
+func (ns NullWorkspaceBuildDeadlineReason) Value() (driver.Value, error) {
+	if !ns.Valid {
+		return nil, nil
+	}
+	return string(ns.WorkspaceBuildDeadlineReason), nil
+}
+
+func (e WorkspaceBuildDeadlineReason) Valid() bool {
+	switch e {
+	case WorkspaceBuildDeadlineReasonBuild,
+		WorkspaceBuildDeadlineReasonActivity,
+		WorkspaceBuildDeadlineReasonUserChanged,
+		WorkspaceBuildDeadlineReasonAutostopDisabled,
+		WorkspaceBuildDeadlineReasonTemplateSchedule:
+		return true
+	}
+	return false
+}
+
+func AllWorkspaceBuildDeadlineReasonValues() []WorkspaceBuildDeadlineReason {
+	return []WorkspaceBuildDeadlineReason{
+		WorkspaceBuildDeadlineReasonBuild,
+		WorkspaceBuildDeadlineReasonActivity,
+		WorkspaceBuildDeadlineReasonUserChanged,
+		WorkspaceBuildDeadlineReasonAutostopDisabled,
+		WorkspaceBuildDeadlineReasonTemplateSchedule,
+	}
+}
+
 type WorkspaceSecretSource string
 
 const (
@@ -5598,20 +5689,42 @@ type AIGatewayKey struct {
 	LastHeartbeatAt sql.NullTime `db:"last_heartbeat_at" json:"last_heartbeat_at"`
 }
 
-// AI Governance configuration for one model on one configured AI provider within one organization. The token prices override site-wide prices in ai_model_prices.
-type AIModelConfig struct {
+// AI Governance model: one model on one configured AI provider within one organization. Models are retired, never deleted, so anything that references one keeps its meaning.
+type AIModel struct {
+	ID             uuid.UUID `db:"id" json:"id"`
+	OrganizationID uuid.UUID `db:"organization_id" json:"organization_id"`
+	ProviderID     uuid.UUID `db:"provider_id" json:"provider_id"`
+	Model          string    `db:"model" json:"model"`
+	CreatedAt      time.Time `db:"created_at" json:"created_at"`
+	UpdatedAt      time.Time `db:"updated_at" json:"updated_at"`
+	// Display name of the AI Governance model. Empty when the model has none.
+	DisplayName string `db:"display_name" json:"display_name"`
+	// Lifecycle state of the model: active or retired. A retired model is kept for history and does not block a new active model for the same key.
+	State string `db:"state" json:"state"`
+}
+
+// The latest ai_model_org_prices row of each AI Governance model, which is its organization price. A row with every price NULL means the model has no organization price.
+type AIModelLatestOrgPrice struct {
 	ID              uuid.UUID     `db:"id" json:"id"`
-	OrganizationID  uuid.UUID     `db:"organization_id" json:"organization_id"`
-	ProviderID      uuid.UUID     `db:"provider_id" json:"provider_id"`
-	Model           string        `db:"model" json:"model"`
+	AIModelID       uuid.UUID     `db:"ai_model_id" json:"ai_model_id"`
 	InputPrice      sql.NullInt64 `db:"input_price" json:"input_price"`
 	OutputPrice     sql.NullInt64 `db:"output_price" json:"output_price"`
 	CacheReadPrice  sql.NullInt64 `db:"cache_read_price" json:"cache_read_price"`
 	CacheWritePrice sql.NullInt64 `db:"cache_write_price" json:"cache_write_price"`
+	CreatedBy       uuid.NullUUID `db:"created_by" json:"created_by"`
 	CreatedAt       time.Time     `db:"created_at" json:"created_at"`
-	UpdatedAt       time.Time     `db:"updated_at" json:"updated_at"`
-	// Soft delete flag. Soft-deleted rows are kept for history and do not block a new live row for the same model.
-	Deleted bool `db:"deleted" json:"deleted"`
+}
+
+// Organization token prices of an AI Governance model. Insert-only: the latest row per model is its price, and a row with every price NULL means the model has no organization price.
+type AIModelOrgPrice struct {
+	ID              uuid.UUID     `db:"id" json:"id"`
+	AIModelID       uuid.UUID     `db:"ai_model_id" json:"ai_model_id"`
+	InputPrice      sql.NullInt64 `db:"input_price" json:"input_price"`
+	OutputPrice     sql.NullInt64 `db:"output_price" json:"output_price"`
+	CacheReadPrice  sql.NullInt64 `db:"cache_read_price" json:"cache_read_price"`
+	CacheWritePrice sql.NullInt64 `db:"cache_write_price" json:"cache_write_price"`
+	CreatedBy       uuid.NullUUID `db:"created_by" json:"created_by"`
+	CreatedAt       time.Time     `db:"created_at" json:"created_at"`
 }
 
 // Per-model token prices used by AI Bridge to compute interception cost.
@@ -6112,6 +6225,8 @@ type ChatModelConfig struct {
 	OrganizationID       uuid.UUID       `db:"organization_id" json:"organization_id"`
 	GroupACL             ChatACL         `db:"group_acl" json:"group_acl"`
 	UserACL              ChatACL         `db:"user_acl" json:"user_acl"`
+	// AI Governance model this configuration serves. Matches the configuration's organization, provider and model.
+	AIModelID uuid.NullUUID `db:"ai_model_id" json:"ai_model_id"`
 }
 
 type ChatOrganizationModelOverride struct {
@@ -6370,6 +6485,37 @@ type DBCryptKey struct {
 	Test string `db:"test" json:"test"`
 }
 
+// One row per Coder start that applied database migrations. Written outside the migration transaction, so failed attempts are kept. An empty finished_at means the instance was stopped during the attempt.
+type DatabaseMigrationAttempt struct {
+	ID           uuid.UUID `db:"id" json:"id"`
+	CoderVersion string    `db:"coder_version" json:"coder_version"`
+	// Schema version before the attempt, 0 on an empty database.
+	InitialSchemaVersion int64 `db:"initial_schema_version" json:"initial_schema_version"`
+	TargetSchemaVersion  int64 `db:"target_schema_version" json:"target_schema_version"`
+	// Schema version saved in PostgreSQL after the attempt. NULL when unknown.
+	FinalSchemaVersion sql.NullInt64  `db:"final_schema_version" json:"final_schema_version"`
+	StartedAt          time.Time      `db:"started_at" json:"started_at"`
+	FinishedAt         sql.NullTime   `db:"finished_at" json:"finished_at"`
+	LockWaitMs         int64          `db:"lock_wait_ms" json:"lock_wait_ms"`
+	Applied            int32          `db:"applied" json:"applied"`
+	FailedVersion      sql.NullInt64  `db:"failed_version" json:"failed_version"`
+	FailedSqlstate     sql.NullString `db:"failed_sqlstate" json:"failed_sqlstate"`
+	// ID of the migration transaction, used to find out how an interrupted attempt ended.
+	TransactionID interface{} `db:"transaction_id" json:"transaction_id"`
+	// pg_xact_status of the migration transaction. NULL until known.
+	TransactionStatus sql.NullString `db:"transaction_status" json:"transaction_status"`
+	// pg_control_system().system_identifier of the server that ran the migration. transaction_id is only looked up on that server.
+	SystemIdentifier int64 `db:"system_identifier" json:"system_identifier"`
+}
+
+// Duration of each migration that a committed attempt applied.
+type DatabaseMigrationVersion struct {
+	AttemptID  uuid.UUID `db:"attempt_id" json:"attempt_id"`
+	Version    int64     `db:"version" json:"version"`
+	Name       string    `db:"name" json:"name"`
+	DurationMs int64     `db:"duration_ms" json:"duration_ms"`
+}
+
 type ExternalAuthLink struct {
 	ProviderID        string    `db:"provider_id" json:"provider_id"`
 	UserID            uuid.UUID `db:"user_id" json:"user_id"`
@@ -6529,6 +6675,18 @@ type MCPServerConfig struct {
 	SigningSecretKeyID       sql.NullString `db:"signing_secret_key_id" json:"signing_secret_key_id"`
 	OAuth2Resource           string         `db:"oauth2_resource" json:"oauth2_resource"`
 	OAuth2ClientRegistration string         `db:"oauth2_client_registration" json:"oauth2_client_registration"`
+}
+
+// Outbox of MCP Events that the Coder MCP server produces.
+type MCPServerProducerEvent struct {
+	ID             int64           `db:"id" json:"id"`
+	Xid            int64           `db:"xid" json:"xid"`
+	EventType      string          `db:"event_type" json:"event_type"`
+	OrganizationID uuid.UUID       `db:"organization_id" json:"organization_id"`
+	OwnerID        uuid.UUID       `db:"owner_id" json:"owner_id"`
+	ResourceID     uuid.UUID       `db:"resource_id" json:"resource_id"`
+	Data           json.RawMessage `db:"data" json:"data"`
+	CreatedAt      time.Time       `db:"created_at" json:"created_at"`
 }
 
 type MCPServerUserToken struct {
@@ -7368,7 +7526,7 @@ type Workspace struct {
 	Deleted                 bool                    `db:"deleted" json:"deleted"`
 	Name                    string                  `db:"name" json:"name"`
 	AutostartSchedule       sql.NullString          `db:"autostart_schedule" json:"autostart_schedule"`
-	Ttl                     sql.NullInt64           `db:"ttl" json:"ttl"`
+	TTL                     sql.NullInt64           `db:"ttl" json:"ttl"`
 	LastUsedAt              time.Time               `db:"last_used_at" json:"last_used_at"`
 	DormantAt               sql.NullTime            `db:"dormant_at" json:"dormant_at"`
 	DeletingAt              sql.NullTime            `db:"deleting_at" json:"deleting_at"`
@@ -7686,27 +7844,34 @@ type WorkspaceAppStatus struct {
 	Uri         sql.NullString          `db:"uri" json:"uri"`
 }
 
-// Joins in the username + avatar url of the initiated by user.
+// Joins build initiator and deadline actor presentation.
 type WorkspaceBuild struct {
-	ID                       uuid.UUID           `db:"id" json:"id"`
-	CreatedAt                time.Time           `db:"created_at" json:"created_at"`
-	UpdatedAt                time.Time           `db:"updated_at" json:"updated_at"`
-	WorkspaceID              uuid.UUID           `db:"workspace_id" json:"workspace_id"`
-	TemplateVersionID        uuid.UUID           `db:"template_version_id" json:"template_version_id"`
-	BuildNumber              int32               `db:"build_number" json:"build_number"`
-	Transition               WorkspaceTransition `db:"transition" json:"transition"`
-	InitiatorID              uuid.UUID           `db:"initiator_id" json:"initiator_id"`
-	JobID                    uuid.UUID           `db:"job_id" json:"job_id"`
-	Deadline                 time.Time           `db:"deadline" json:"deadline"`
-	Reason                   BuildReason         `db:"reason" json:"reason"`
-	DailyCost                int32               `db:"daily_cost" json:"daily_cost"`
-	MaxDeadline              time.Time           `db:"max_deadline" json:"max_deadline"`
-	TemplateVersionPresetID  uuid.NullUUID       `db:"template_version_preset_id" json:"template_version_preset_id"`
-	HasExternalAgent         sql.NullBool        `db:"has_external_agent" json:"has_external_agent"`
-	NotifiedAutostopDeadline time.Time           `db:"notified_autostop_deadline" json:"notified_autostop_deadline"`
-	InitiatorByAvatarUrl     string              `db:"initiator_by_avatar_url" json:"initiator_by_avatar_url"`
-	InitiatorByUsername      string              `db:"initiator_by_username" json:"initiator_by_username"`
-	InitiatorByName          string              `db:"initiator_by_name" json:"initiator_by_name"`
+	ID                         uuid.UUID                        `db:"id" json:"id"`
+	CreatedAt                  time.Time                        `db:"created_at" json:"created_at"`
+	UpdatedAt                  time.Time                        `db:"updated_at" json:"updated_at"`
+	WorkspaceID                uuid.UUID                        `db:"workspace_id" json:"workspace_id"`
+	TemplateVersionID          uuid.UUID                        `db:"template_version_id" json:"template_version_id"`
+	BuildNumber                int32                            `db:"build_number" json:"build_number"`
+	Transition                 WorkspaceTransition              `db:"transition" json:"transition"`
+	InitiatorID                uuid.UUID                        `db:"initiator_id" json:"initiator_id"`
+	JobID                      uuid.UUID                        `db:"job_id" json:"job_id"`
+	Deadline                   time.Time                        `db:"deadline" json:"deadline"`
+	Reason                     BuildReason                      `db:"reason" json:"reason"`
+	DailyCost                  int32                            `db:"daily_cost" json:"daily_cost"`
+	MaxDeadline                time.Time                        `db:"max_deadline" json:"max_deadline"`
+	TemplateVersionPresetID    uuid.NullUUID                    `db:"template_version_preset_id" json:"template_version_preset_id"`
+	HasExternalAgent           sql.NullBool                     `db:"has_external_agent" json:"has_external_agent"`
+	NotifiedAutostopDeadline   time.Time                        `db:"notified_autostop_deadline" json:"notified_autostop_deadline"`
+	DeadlineReason             NullWorkspaceBuildDeadlineReason `db:"deadline_reason" json:"deadline_reason"`
+	DeadlineChangedAt          sql.NullTime                     `db:"deadline_changed_at" json:"deadline_changed_at"`
+	DeadlineChangedBy          uuid.NullUUID                    `db:"deadline_changed_by" json:"deadline_changed_by"`
+	DeadlineSources            WorkspaceBuildDeadlineSources    `db:"deadline_sources" json:"deadline_sources"`
+	InitiatorByAvatarUrl       string                           `db:"initiator_by_avatar_url" json:"initiator_by_avatar_url"`
+	InitiatorByUsername        string                           `db:"initiator_by_username" json:"initiator_by_username"`
+	InitiatorByName            string                           `db:"initiator_by_name" json:"initiator_by_name"`
+	DeadlineChangedByAvatarUrl string                           `db:"deadline_changed_by_avatar_url" json:"deadline_changed_by_avatar_url"`
+	DeadlineChangedByUsername  string                           `db:"deadline_changed_by_username" json:"deadline_changed_by_username"`
+	DeadlineChangedByName      string                           `db:"deadline_changed_by_name" json:"deadline_changed_by_name"`
 }
 
 // Tracks durable follow-up workspace build operations, such as server-side restart, where one child build is created after a parent build completes successfully.
@@ -7761,6 +7926,14 @@ type WorkspaceBuildTable struct {
 	HasExternalAgent        sql.NullBool        `db:"has_external_agent" json:"has_external_agent"`
 	// The autostop deadline value that an autostop reminder notification was last sent for. Used for idempotence: when it equals the build deadline the reminder has already been sent, and it re-arms automatically when the deadline changes.
 	NotifiedAutostopDeadline time.Time `db:"notified_autostop_deadline" json:"notified_autostop_deadline"`
+	// Why deadline last changed. NULL if the cause is unknown.
+	DeadlineReason NullWorkspaceBuildDeadlineReason `db:"deadline_reason" json:"deadline_reason"`
+	// When deadline last changed. NULL only for unknown changes without a known time.
+	DeadlineChangedAt sql.NullTime `db:"deadline_changed_at" json:"deadline_changed_at"`
+	// User who caused the last deadline change, when known.
+	DeadlineChangedBy uuid.NullUUID `db:"deadline_changed_by" json:"deadline_changed_by"`
+	// Typed activity sources of the last deadline change. Empty unless deadline_reason is activity.
+	DeadlineSources WorkspaceBuildDeadlineSources `db:"deadline_sources" json:"deadline_sources"`
 }
 
 type WorkspaceLatestBuild struct {
@@ -7826,6 +7999,14 @@ type WorkspaceProxy struct {
 	Version  string `db:"version" json:"version"`
 }
 
+// One row per owner and organization that orders concurrent workspace quota commits. Quota commits lock the row, and triggers on workspace_builds and workspaces bump it whenever a build cost or a workspace owner changes.
+type WorkspaceQuotaFence struct {
+	OwnerID        uuid.UUID `db:"owner_id" json:"owner_id"`
+	OrganizationID uuid.UUID `db:"organization_id" json:"organization_id"`
+	// Incremented on every update. Only the update itself matters; the value is informational.
+	Version int64 `db:"version" json:"version"`
+}
+
 type WorkspaceResource struct {
 	ID           uuid.UUID           `db:"id" json:"id"`
 	CreatedAt    time.Time           `db:"created_at" json:"created_at"`
@@ -7873,7 +8054,7 @@ type WorkspaceTable struct {
 	Deleted           bool             `db:"deleted" json:"deleted"`
 	Name              string           `db:"name" json:"name"`
 	AutostartSchedule sql.NullString   `db:"autostart_schedule" json:"autostart_schedule"`
-	Ttl               sql.NullInt64    `db:"ttl" json:"ttl"`
+	TTL               sql.NullInt64    `db:"ttl" json:"ttl"`
 	LastUsedAt        time.Time        `db:"last_used_at" json:"last_used_at"`
 	DormantAt         sql.NullTime     `db:"dormant_at" json:"dormant_at"`
 	DeletingAt        sql.NullTime     `db:"deleting_at" json:"deleting_at"`

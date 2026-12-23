@@ -715,13 +715,15 @@ func clusterTestOptions(t *testing.T) Options {
 	}
 }
 
-func newTestPubsub(t *testing.T, opts Options) *Pubsub {
+// newTestPubsub starts a Pubsub that logs to the test. Extra sinks also
+// receive its logs, letting a test wait on a logged event.
+func newTestPubsub(t *testing.T, opts Options, sinks ...slog.Sink) *Pubsub {
 	t.Helper()
 	logger := slogtest.Make(t, &slogtest.Options{
 		IgnoreErrorFn: func(ent slog.SinkEntry) bool {
 			return slices.Contains(ent.LoggerNames, "server")
 		},
-	})
+	}).AppendSinks(sinks...)
 	ctx := testutil.Context(t, testutil.WaitLong)
 	ps, err := New(ctx, logger, opts)
 	require.NoError(t, err)

@@ -158,7 +158,7 @@ func (p *Bedrock) CreateInterceptor(_ http.ResponseWriter, r *http.Request, trac
 }
 
 // CreateExtractor returns nil. No Bedrock route has an extractor yet.
-func (*Bedrock) CreateExtractor(string) extractors.Extractor { return nil }
+func (*Bedrock) CreateExtractor(string, slog.Logger) extractors.Extractor { return nil }
 
 // createMessagesInterceptor builds a messages interceptor wired to the full
 // Bedrock runtime. The runtime carries the InvokeModel remap config and the
@@ -177,6 +177,7 @@ func (p *Bedrock) createMessagesInterceptor(id uuid.UUID, r *http.Request, trace
 	cfg := intercept.Config{
 		ProviderName:     p.Name(),
 		BaseURL:          p.cfg.BaseURL,
+		HTTPClient:       p.cfg.HTTPClient,
 		APIDumpDir:       p.cfg.APIDumpDir,
 		ActorHeaderNames: p.cfg.ActorHeaderNames,
 	}
@@ -267,6 +268,7 @@ func (p *Bedrock) bedrockInterceptConfig() intercept.Config {
 	return intercept.Config{
 		ProviderName:     p.Name(),
 		BaseURL:          p.runtime.Cfg.BaseURL,
+		HTTPClient:       p.cfg.HTTPClient,
 		APIDumpDir:       p.cfg.APIDumpDir,
 		ActorHeaderNames: p.cfg.ActorHeaderNames,
 	}

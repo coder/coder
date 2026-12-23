@@ -20,6 +20,7 @@ import (
 
 	"github.com/coder/coder/v2/coderd/database"
 	"github.com/coder/coder/v2/coderd/util/ptr"
+	"github.com/coder/coder/v2/coderd/x/chatd/chatmodel"
 	"github.com/coder/coder/v2/coderd/x/chatd/chatopenai"
 	"github.com/coder/coder/v2/coderd/x/chatd/chatutil"
 	"github.com/coder/coder/v2/coderd/x/chatfiles"
@@ -344,32 +345,15 @@ func IsAnthropicFamilyModelID(modelID string) bool {
 		strings.Contains(normalized, "claude")
 }
 
-// bedrockIsAnthropicModel reports whether a model ID on a bedrock provider
-// uses the Anthropic Messages wire shape. InvokeModel configurations can use a
-// client-facing Claude alias while remapping it to an AWS model ID upstream.
-func bedrockIsAnthropicModel(model string) bool {
-	return strings.HasPrefix(model, "claude-") ||
-		strings.HasPrefix(model, "anthropic.") ||
-		strings.Contains(model, ".anthropic.") ||
-		strings.Contains(model, "/anthropic.")
-}
-
 // ClientProvider returns the fantasy provider whose client chatd builds for a
 // model on an AI provider of the given type. Bedrock serves Claude models in
 // the Anthropic Messages format and other models through the OpenAI Responses
 // API.
 func ClientProvider(providerType database.AIProviderType, model string) string {
-	switch providerType {
-	case database.AIProviderTypeAnthropic:
+	switch {
+	case chatmodel.UsesAnthropicMessages(providerType, model):
 		return fantasyanthropic.Name
-	case database.AIProviderTypeBedrock:
-		// Bedrock Mantle serves both Anthropic Messages and OpenAI Responses
-		// shapes; the model ID vendor prefix picks the wire format.
-		if bedrockIsAnthropicModel(model) {
-			return fantasyanthropic.Name
-		}
-		return fantasyopenai.Name
-	case database.AIProviderTypeOpenai:
+	case providerType == database.AIProviderTypeBedrock || providerType == database.AIProviderTypeOpenai:
 		return fantasyopenai.Name
 	default:
 		return fantasyopenaicompat.Name
@@ -455,19 +439,7 @@ const ComputerUseModelRequirement = "a model from an Anthropic or OpenAI AI prov
 //     OpenAI-compatible providers. The other provider types that use this
 //     client stay unsupported until each is verified.
 func ComputerUseProvider(providerType database.AIProviderType, model string) (codersdk.ChatComputerUseProvider, bool) {
-	switch ClientProvider(providerType, model) {
-	case fantasyanthropic.Name:
-		return codersdk.ChatComputerUseProviderAnthropic, true
-	case fantasyopenai.Name:
-		if providerType == database.AIProviderTypeOpenai {
-			return codersdk.ChatComputerUseProviderOpenAI, true
-		}
-	case fantasyopenaicompat.Name:
-		if providerType == database.AIProviderTypeOpenaiCompat {
-			return codersdk.ChatComputerUseProviderOpenAICompat, true
-		}
-	}
-	return "", false
+	return chatmodel.ComputerUseProvider(providerType, model)
 }
 
 func isChatModelForProvider(provider, modelID string) bool {
@@ -758,16 +730,20 @@ func missingProviderAPIKeyError(provider string) error {
 // ProviderOptionsForCall builds the provider options for one inference call.
 // Config conversion and reasoning effort both create OpenAI option structs, so
 // owning them together is what keeps their type aligned with the model's
-// transport. requestedEffort is the caller's per-turn choice, which the
-// config's bounds clamp.
+// transport. requestedEffort is the caller's per-turn choice, which moves to
+// the nearest level the model's reasoning effort setting allows.
 func ProviderOptionsForCall(
 	model Model,
 	config codersdk.ChatModelCallConfig,
 	requestedEffort *string,
 ) fantasy.ProviderOptions {
 	options := providerOptionsFromChatModelConfig(model, config.ProviderOptions)
-	effort := ResolveReasoningEffort(requestedEffort, config.ReasoningEffort)
-	options = applyReasoningEffort(model, options, config.Capabilities.Reasoning, effort)
+	if !model.Valid() {
+		return options
+	}
+	efforts := reasoningEfforts(NormalizeProvider(model.Provider()), model.ModelID(), config)
+	effort := efforts.Resolve(requestedEffort)
+	options = applyReasoningEffort(model, options, effort)
 	options = applyGoogleCompatThinkingConfig(model, options, config, effort)
 	return ensureOpenAIResponsesIncludes(model, options)
 }
@@ -780,7 +756,7 @@ func ensureOpenAIResponsesIncludes(
 	model Model,
 	options fantasy.ProviderOptions,
 ) fantasy.ProviderOptions {
-	if !model.Valid() || !model.transport.UsesResponses() {
+	if !model.transport.UsesResponses() {
 		return options
 	}
 	if options == nil {

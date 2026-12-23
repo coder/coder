@@ -733,6 +733,22 @@ func (api *API) deleteUser(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	apiKey := httpmw.APIKey(r)
+	accountDeleter, err := api.Database.GetUserByID(ctx, apiKey.UserID)
+	if err != nil {
+		httpapi.Write(ctx, rw, http.StatusInternalServerError, codersdk.Response{
+			Message: "Unable to determine the details of the actor deleting the account.",
+		})
+		return
+	}
+	if slices.Contains(user.RBACRoles, rbac.RoleOwner().String()) &&
+		!slices.Contains(accountDeleter.RBACRoles, rbac.RoleOwner().String()) {
+		httpapi.Write(ctx, rw, http.StatusForbidden, codersdk.Response{
+			Message: "Only owners can delete an owner.",
+		})
+		return
+	}
+
 	// This query is ONLY done to get the workspace count, so we use a system
 	// context to return ALL workspaces. Not just workspaces the user can view.
 	// nolint:gocritic
@@ -773,16 +789,6 @@ func (api *API) deleteUser(rw http.ResponseWriter, r *http.Request) {
 		httpapi.Write(ctx, rw, http.StatusInternalServerError, codersdk.Response{
 			Message: "Internal error fetching user admins.",
 			Detail:  err.Error(),
-		})
-		return
-	}
-
-	apiKey := httpmw.APIKey(r)
-
-	accountDeleter, err := api.Database.GetUserByID(ctx, apiKey.UserID)
-	if err != nil {
-		httpapi.Write(ctx, rw, http.StatusInternalServerError, codersdk.Response{
-			Message: "Unable to determine the details of the actor deleting the account.",
 		})
 		return
 	}
@@ -1472,7 +1478,7 @@ func (api *API) putUserAppearanceSettings(rw http.ResponseWriter, r *http.Reques
 }
 
 // @Summary Get user preference settings
-// @Description Returns the user's Coder Agents chat preferences: the display modes for thinking, shell tool output, and code diffs, whether to collapse assistant steps, the send shortcut, and the order of the chat overview sections.
+// @Description Returns the user's Coder Agents chat preferences: the display modes for thinking, shell tool output, and code diffs, the send shortcut, the order of the chat overview sections, and the favorite model IDs.
 // @Description You can read your own settings, and reading another user's settings requires permission to read personal user data.
 // @ID get-user-preference-settings
 // @Security CoderSessionToken
@@ -1514,7 +1520,7 @@ func (api *API) userPreferenceSettings(rw http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	collapseAssistantSteps, err := api.Database.GetUserCollapseAssistantSteps(ctx, user.ID)
+	agentChatSendShortcut, err := api.Database.GetUserAgentChatSendShortcut(ctx, user.ID)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		httpapi.Write(ctx, rw, http.StatusInternalServerError, codersdk.Response{
 			Message: "Error reading user preference settings.",
@@ -1523,8 +1529,8 @@ func (api *API) userPreferenceSettings(rw http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	agentChatSendShortcut, err := api.Database.GetUserAgentChatSendShortcut(ctx, user.ID)
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+	agentChatOverviewOpen, err := api.Database.GetUserAgentChatOverviewOpen(ctx, user.ID)
+	if err != nil {
 		httpapi.Write(ctx, rw, http.StatusInternalServerError, codersdk.Response{
 			Message: "Error reading user preference settings.",
 			Detail:  err.Error(),
@@ -1541,13 +1547,23 @@ func (api *API) userPreferenceSettings(rw http.ResponseWriter, r *http.Request) 
 		return
 	}
 
+	favoriteModelIDs, err := api.Database.GetUserFavoriteModelIDs(ctx, user.ID)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		httpapi.Write(ctx, rw, http.StatusInternalServerError, codersdk.Response{
+			Message: "Error reading user preference settings.",
+			Detail:  err.Error(),
+		})
+		return
+	}
+
 	httpapi.Write(ctx, rw, http.StatusOK, codersdk.UserPreferenceSettings{
 		ThinkingDisplayMode:      sanitizeThinkingDisplayMode(thinkingMode),
 		ShellToolDisplayMode:     sanitizeShellToolDisplayMode(shellToolMode),
 		CodeDiffDisplayMode:      sanitizeAgentDisplayMode(codeDiffMode),
-		CollapseAssistantSteps:   collapseAssistantSteps,
 		AgentChatSendShortcut:    sanitizeAgentChatSendShortcut(agentChatSendShortcut),
+		AgentChatOverviewOpen:    agentChatOverviewOpen,
 		ChatOverviewSectionOrder: sanitizeChatOverviewSectionOrder(chatOverviewSectionOrder),
+		FavoriteModelIDs:         sanitizeFavoriteModelIDs(favoriteModelIDs),
 	})
 }
 
@@ -1561,7 +1577,7 @@ func (api *API) userPreferenceSettings(rw http.ResponseWriter, r *http.Request) 
 // @Produce json
 // @Tags Users
 // @Param user path string true "User ID, username, or `me` for the authenticated user."
-// @Param request body codersdk.UpdateUserPreferenceSettingsRequest true "New preference settings. `thinking_display_mode` accepts `auto`, `preview`, `always_expanded`, or `always_collapsed`. `shell_tool_display_mode` and `code_diff_display_mode` accept `auto`, `always_expanded`, or `always_collapsed`. `agent_chat_send_shortcut` accepts `enter` or `modifier_enter`. `chat_overview_section_order` accepts up to 16 unique section IDs, each 1 to 32 lowercase letters, digits, or underscores, and an empty list restores the default order."
+// @Param request body codersdk.UpdateUserPreferenceSettingsRequest true "New preference settings. `thinking_display_mode` accepts `auto`, `preview`, `always_expanded`, or `always_collapsed`. `shell_tool_display_mode` and `code_diff_display_mode` accept `auto`, `always_expanded`, or `always_collapsed`. `agent_chat_send_shortcut` accepts `enter` or `modifier_enter`. `chat_overview_section_order` accepts up to 16 unique section IDs, each 1 to 32 lowercase letters, digits, or underscores, and an empty list restores the default order. `favorite_model_ids` accepts up to 100 unique, non-empty model IDs of at most 64 bytes each, and an empty list clears the favorites."
 // @Success 200 {object} codersdk.UserPreferenceSettings
 // @Router /api/v2/users/{user}/preferences [put]
 func (api *API) putUserPreferenceSettings(rw http.ResponseWriter, r *http.Request) {
@@ -1624,6 +1640,15 @@ func (api *API) putUserPreferenceSettings(rw http.ResponseWriter, r *http.Reques
 		})
 		return
 	}
+	if !isValidFavoriteModelIDs(params.FavoriteModelIDs) {
+		httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{
+			Message: "Invalid favorite model IDs.",
+			Validations: []codersdk.ValidationError{
+				{Field: "favorite_model_ids", Detail: favoriteModelIDsValidationDetail},
+			},
+		})
+		return
+	}
 	var settings codersdk.UserPreferenceSettings
 	err := api.Database.InTx(func(tx database.Store) error {
 		if params.ThinkingDisplayMode != "" {
@@ -1677,23 +1702,6 @@ func (api *API) putUserPreferenceSettings(rw http.ResponseWriter, r *http.Reques
 			settings.CodeDiffDisplayMode = sanitizeAgentDisplayMode(stored)
 		}
 
-		if params.CollapseAssistantSteps != nil {
-			updated, err := tx.UpdateUserCollapseAssistantSteps(ctx, database.UpdateUserCollapseAssistantStepsParams{
-				UserID:                 user.ID,
-				CollapseAssistantSteps: *params.CollapseAssistantSteps,
-			})
-			if err != nil {
-				return newUserPreferenceSettingsAPIError("Internal error updating user collapse assistant steps.", err)
-			}
-			settings.CollapseAssistantSteps = updated
-		} else {
-			stored, err := tx.GetUserCollapseAssistantSteps(ctx, user.ID)
-			if err != nil && !errors.Is(err, sql.ErrNoRows) {
-				return newUserPreferenceSettingsAPIError("Error reading collapse assistant steps.", err)
-			}
-			settings.CollapseAssistantSteps = stored
-		}
-
 		if params.AgentChatSendShortcut != "" {
 			updated, err := tx.UpdateUserAgentChatSendShortcut(ctx, database.UpdateUserAgentChatSendShortcutParams{
 				UserID:                user.ID,
@@ -1709,6 +1717,23 @@ func (api *API) putUserPreferenceSettings(rw http.ResponseWriter, r *http.Reques
 				return newUserPreferenceSettingsAPIError("Error reading agent chat send shortcut.", err)
 			}
 			settings.AgentChatSendShortcut = sanitizeAgentChatSendShortcut(stored)
+		}
+
+		if params.AgentChatOverviewOpen != nil {
+			updated, err := tx.UpdateUserAgentChatOverviewOpen(ctx, database.UpdateUserAgentChatOverviewOpenParams{
+				UserID:                user.ID,
+				AgentChatOverviewOpen: *params.AgentChatOverviewOpen,
+			})
+			if err != nil {
+				return newUserPreferenceSettingsAPIError("Internal error updating agent chat overview open.", err)
+			}
+			settings.AgentChatOverviewOpen = updated
+		} else {
+			stored, err := tx.GetUserAgentChatOverviewOpen(ctx, user.ID)
+			if err != nil {
+				return newUserPreferenceSettingsAPIError("Error reading agent chat overview open.", err)
+			}
+			settings.AgentChatOverviewOpen = stored
 		}
 
 		if params.ChatOverviewSectionOrder != nil {
@@ -1730,6 +1755,27 @@ func (api *API) putUserPreferenceSettings(rw http.ResponseWriter, r *http.Reques
 				return newUserPreferenceSettingsAPIError("Error reading chat overview section order.", err)
 			}
 			settings.ChatOverviewSectionOrder = sanitizeChatOverviewSectionOrder(stored)
+		}
+
+		if params.FavoriteModelIDs != nil {
+			encoded, err := json.Marshal(params.FavoriteModelIDs)
+			if err != nil {
+				return newUserPreferenceSettingsAPIError("Internal error encoding favorite model IDs.", err)
+			}
+			updated, err := tx.UpdateUserFavoriteModelIDs(ctx, database.UpdateUserFavoriteModelIDsParams{
+				UserID:           user.ID,
+				FavoriteModelIDs: string(encoded),
+			})
+			if err != nil {
+				return newUserPreferenceSettingsAPIError("Internal error updating favorite model IDs.", err)
+			}
+			settings.FavoriteModelIDs = sanitizeFavoriteModelIDs(updated)
+		} else {
+			stored, err := tx.GetUserFavoriteModelIDs(ctx, user.ID)
+			if err != nil && !errors.Is(err, sql.ErrNoRows) {
+				return newUserPreferenceSettingsAPIError("Error reading favorite model IDs.", err)
+			}
+			settings.FavoriteModelIDs = sanitizeFavoriteModelIDs(stored)
 		}
 		return nil
 	}, database.DefaultTXOptions().WithID("user_preference_settings"))
@@ -1785,7 +1831,11 @@ var (
 		"must list at most %d unique section IDs, each 1 to %d characters of lowercase letters, digits, or underscores",
 		codersdk.ChatOverviewSectionOrderMaxEntries, codersdk.ChatOverviewSectionIDMaxLength,
 	)
-	chatOverviewSectionIDRegex = regexp.MustCompile(`^[a-z0-9_]+$`)
+	chatOverviewSectionIDRegex       = regexp.MustCompile(`^[a-z0-9_]+$`)
+	favoriteModelIDsValidationDetail = fmt.Sprintf(
+		"must list at most %d unique, non-empty model IDs, each at most %d bytes",
+		codersdk.FavoriteModelIDsMaxEntries, codersdk.FavoriteModelIDMaxLength,
+	)
 )
 
 func sanitizeThinkingDisplayMode(raw string) codersdk.ThinkingDisplayMode {
@@ -1848,6 +1898,36 @@ func sanitizeChatOverviewSectionOrder(raw string) []string {
 		return []string{}
 	}
 	return order
+}
+
+// isValidFavoriteModelIDs reports whether ids is a bounded list of unique,
+// non-empty model IDs. The IDs are opaque to the server, so a favorite that
+// refers to a deleted model is still accepted.
+func isValidFavoriteModelIDs(ids []string) bool {
+	if len(ids) > codersdk.FavoriteModelIDsMaxEntries {
+		return false
+	}
+	seen := make(map[string]struct{}, len(ids))
+	for _, id := range ids {
+		if id == "" || len(id) > codersdk.FavoriteModelIDMaxLength {
+			return false
+		}
+		if _, ok := seen[id]; ok {
+			return false
+		}
+		seen[id] = struct{}{}
+	}
+	return true
+}
+
+// sanitizeFavoriteModelIDs decodes stored favorite model IDs. A missing,
+// malformed, or invalid value yields an empty, non-nil list.
+func sanitizeFavoriteModelIDs(raw string) []string {
+	var ids []string
+	if err := json.Unmarshal([]byte(raw), &ids); err != nil || ids == nil || !isValidFavoriteModelIDs(ids) {
+		return []string{}
+	}
+	return ids
 }
 
 func isValidFontName(font codersdk.TerminalFontName) bool {

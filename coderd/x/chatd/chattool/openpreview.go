@@ -145,9 +145,10 @@ func OpenPreview(options OpenPreviewOptions) fantasy.AgentTool {
 			"Everything in the directory is served, so use a dedicated output directory without secrets. "+
 			"url_path: an optional path and query to open, such as /?folder=/home/coder/project. "+
 			"A preview loads only from its own address, so bundle scripts, styles, and fonts instead of loading them from a CDN or another server. "+
+			"Previews block alert(), confirm(), prompt(), print(), and downloads. Show messages, confirmations, and results in the page instead. "+
 			"A dev server that rejects unknown Host headers, such as Vite, refuses the preview. Build the site and preview its output directory with path instead. "+
 			"A file preview shows the files' current contents until the workspace agent restarts. After a restart, call this tool again with the same path. "+
-			"The user opens the preview from the chat.",
+			"The preview may open automatically in the chat's right panel. The user can also open it from the preview card in the chat.",
 		func(ctx context.Context, args OpenPreviewArgs, _ fantasy.ToolCall) (fantasy.ToolResponse, error) {
 			if options.PreviewsUnavailable != nil {
 				return fantasy.NewTextErrorResponse(previewsUnavailableMessage(options.PreviewsUnavailable)), nil

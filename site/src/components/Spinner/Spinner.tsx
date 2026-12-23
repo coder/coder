@@ -4,9 +4,9 @@
  * https://v0.dev/ help.
  */
 
-import { isPixel } from "@coder/pixel-storybook/storyapi";
 import { cva, type VariantProps } from "class-variance-authority";
 import { cn } from "cn";
+import { isPixel } from "#/utils/isPixel";
 
 const leaves = Array.from({ length: 8 }).map((_, i) => i);
 

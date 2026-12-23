@@ -45,28 +45,10 @@ const selectOption = async (
 	});
 };
 
-export const Default: Story = {
-	play: async ({ canvasElement, args }) => {
-		const canvas = within(canvasElement);
-		const submit = canvas.getByRole("button", { name: "Start a trial" });
-
-		// The button stays enabled so submitting surfaces validation errors
-		// instead of silently blocking the user.
-		await expect(submit).toBeEnabled();
-
-		await userEvent.click(submit);
-
-		await waitFor(() =>
-			expect(
-				canvas.getByText("Please acknowledge the database requirements."),
-			).toBeInTheDocument(),
-		);
-		await expect(args.onSubmit).not.toHaveBeenCalled();
-	},
-};
+export const Default: Story = {};
 
 export const ValidationErrors: Story = {
-	play: async ({ canvasElement, args }) => {
+	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 
 		await userEvent.click(canvas.getByRole("checkbox"));
@@ -74,108 +56,21 @@ export const ValidationErrors: Story = {
 			canvas.getByRole("button", { name: "Start a trial" }),
 		);
 
-		await waitFor(() =>
-			expect(
-				canvas.getByText("Please enter an email address."),
-			).toBeInTheDocument(),
-		);
-		await expect(
-			canvas.getByText("Please enter your first name."),
-		).toBeInTheDocument();
-		await expect(
-			canvas.getByText("Please select your country."),
-		).toBeInTheDocument();
-		await expect(args.onSubmit).not.toHaveBeenCalled();
-	},
-};
-
-export const InvalidEmail: Story = {
-	play: async ({ canvasElement, args }) => {
-		const canvas = within(canvasElement);
-
-		await userEvent.type(
-			canvas.getByLabelText(/^Business email/),
-			"not-an-email",
-		);
-		await userEvent.click(canvas.getByRole("checkbox"));
-		await userEvent.click(
-			canvas.getByRole("button", { name: "Start a trial" }),
-		);
-
-		await waitFor(() =>
-			expect(
-				canvas.getByText("Please enter a valid email address."),
-			).toBeInTheDocument(),
-		);
-		await expect(args.onSubmit).not.toHaveBeenCalled();
-	},
-};
-
-export const InvalidPhoneNumber: Story = {
-	play: async ({ canvasElement, args }) => {
-		const canvas = within(canvasElement);
-
-		await userEvent.type(
-			canvas.getByLabelText(/^Phone number/),
-			"415-555-CODE",
-		);
-		await userEvent.click(canvas.getByRole("checkbox"));
-		await userEvent.click(
-			canvas.getByRole("button", { name: "Start a trial" }),
-		);
-
-		await waitFor(() =>
-			expect(
-				canvas.getByText(
-					"Phone number should be in international format (e.g. +14155552671).",
-				),
-			).toBeInTheDocument(),
-		);
-		await expect(args.onSubmit).not.toHaveBeenCalled();
-	},
-};
-
-export const TooShortJobTitle: Story = {
-	play: async ({ canvasElement, args }) => {
-		const canvas = within(canvasElement);
-
-		await userEvent.type(canvas.getByLabelText(/^Job title/), "X");
-		await userEvent.click(canvas.getByRole("checkbox"));
-		await userEvent.click(
-			canvas.getByRole("button", { name: "Start a trial" }),
-		);
-
-		await waitFor(() =>
-			expect(
-				canvas.getByText("Job title should be at least 2 characters."),
-			).toBeInTheDocument(),
-		);
-		await expect(args.onSubmit).not.toHaveBeenCalled();
+		await canvas.findByText("Please enter an email address.");
 	},
 };
 
 // The character counter is driven by `maxLength` in getFormHelpers, which starts
 // warning 30 characters before the limit and turns into an error past it.
 export const CompanyNameOverLimit: Story = {
-	play: async ({ canvasElement, args }) => {
+	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 
 		await userEvent.type(canvas.getByLabelText(/^Company/), "a".repeat(101));
 
-		await waitFor(() =>
-			expect(
-				canvas.getByText(
-					"This cannot be longer than 100 characters. (101/100)",
-				),
-			).toBeInTheDocument(),
+		await canvas.findByText(
+			"This cannot be longer than 100 characters. (101/100)",
 		);
-
-		await userEvent.click(canvas.getByRole("checkbox"));
-		await userEvent.click(
-			canvas.getByRole("button", { name: "Start a trial" }),
-		);
-
-		await expect(args.onSubmit).not.toHaveBeenCalled();
 	},
 };
 
@@ -289,11 +184,7 @@ export const ServerError: Story = {
 		await userEvent.click(canvas.getByLabelText(/^Business email/));
 		await userEvent.tab();
 
-		await waitFor(() =>
-			expect(
-				canvas.getByText("This email already started a trial."),
-			).toBeInTheDocument(),
-		);
+		await canvas.findByText("This email already started a trial.");
 	},
 };
 

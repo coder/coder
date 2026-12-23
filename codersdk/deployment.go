@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -735,6 +736,7 @@ type DeploymentValues struct {
 	PostgresAuth                            string                               `json:"pg_auth,omitempty" typescript:",notnull"`
 	PostgresConnMaxOpen                     serpent.Int64                        `json:"pg_conn_max_open,omitempty" typescript:",notnull"`
 	PostgresConnMaxIdle                     serpent.String                       `json:"pg_conn_max_idle,omitempty" typescript:",notnull"`
+	WorkspaceQuotaSerializableCommits       serpent.Bool                         `json:"workspace_quota_serializable_commits,omitempty" typescript:",notnull"`
 	OAuth2                                  OAuth2Config                         `json:"oauth2,omitempty" typescript:",notnull"`
 	OIDC                                    OIDCConfig                           `json:"oidc,omitempty" typescript:",notnull"`
 	Telemetry                               TelemetryConfig                      `json:"telemetry,omitempty" typescript:",notnull"`
@@ -846,6 +848,19 @@ func isSingleHostPatternToken(s string) bool {
 	return !strings.ContainsFunc(s, func(r rune) bool {
 		return unicode.IsSpace(r) || unicode.IsControl(r)
 	})
+}
+
+var hostnameCharacters = regexp.MustCompile(`^[A-Za-z0-9_.][A-Za-z0-9_.-]*$`)
+
+// ValidateWorkspaceHostnameCharacters checks that a non-empty hostname prefix
+// or suffix is literal both in SSH config patterns and in the shell that runs
+// ProxyCommand. Servers only warn about a violation so that existing
+// deployments still start. Clients must reject the value.
+func ValidateWorkspaceHostnameCharacters(value string) error {
+	if value != "" && !hostnameCharacters.MatchString(value) {
+		return xerrors.Errorf("workspace hostname prefix or suffix %q must contain only ASCII letters, digits, '.', '-' and '_', and must not start with '-'", value)
+	}
+	return nil
 }
 
 // ValidateWorkspaceHostnameSuffix validates a deployment-provided SSH hostname
@@ -1307,11 +1322,17 @@ type HTTPCookieConfig struct {
 	EnableHostPrefix bool         `json:"host_prefix,omitempty" typescript:",notnull"`
 }
 
-// cookiesToPrefix is the set of cookies that should be prefixed with the host prefix if EnableHostPrefix is true.
-// This is a constant, do not ever mutate it.
-var cookiesToPrefix = map[string]struct{}{
-	SessionTokenCookie: {},
-}
+// cookiesToPrefix names the cookies that get the host prefix when EnableHostPrefix is true. It is read-only after init.
+var cookiesToPrefix = func() map[string]struct{} {
+	m := map[string]struct{}{
+		SessionTokenCookie: {},
+		OAuthConvertCookie: {},
+	}
+	for _, name := range OAuth2FlowCookies() {
+		m[name] = struct{}{}
+	}
+	return m
+}()
 
 // Middleware handles some cookie mutation the requests.
 //
@@ -1479,6 +1500,8 @@ type DangerousConfig struct {
 	AllowPathAppSharing         serpent.Bool `json:"allow_path_app_sharing" typescript:",notnull"`
 	AllowPathAppSiteOwnerAccess serpent.Bool `json:"allow_path_app_site_owner_access" typescript:",notnull"`
 	AllowAllCors                serpent.Bool `json:"allow_all_cors" typescript:",notnull"`
+	AllowTemplateAdminStatePull serpent.Bool `json:"allow_template_admin_state_pull" typescript:",notnull"`
+	AllowCrossOriginAppRequests serpent.Bool `json:"allow_cross_origin_app_requests" typescript:",notnull"`
 }
 
 type UserQuietHoursScheduleConfig struct {
@@ -2231,6 +2254,26 @@ communicating directly.`,
 		Default:     "false",
 		Group:       &deploymentGroupAIGateway,
 		YAML:        "disable_content_recording",
+	}
+	aiGatewayAllowAnyScope := serpent.Option{
+		Name:        "AI Gateway Allow Any Scope",
+		Description: "Let API keys without the coder:all, user:* or user:read_personal scope use AI Gateway, including keys with the coder:application_connect scope. Use this only while replacing keys that are rejected. This option will be removed in a future release.",
+		Flag:        "ai-gateway-allow-any-scope",
+		Env:         "CODER_AI_GATEWAY_ALLOW_ANY_SCOPE",
+		Value:       &c.AI.BridgeConfig.AllowAnyScope,
+		Default:     "false",
+		Group:       &deploymentGroupAIGateway,
+		YAML:        "allow_any_scope",
+	}
+	aiGatewayAllowAnyOAuth2Audience := serpent.Option{
+		Name:        "AI Gateway Allow Any OAuth2 Audience",
+		Description: "Let OAuth2 provider app tokens that were issued for a resource other than this deployment's access URL use AI Gateway. Use this only while replacing tokens that are rejected. This option will be removed in a future release.",
+		Flag:        "ai-gateway-allow-any-oauth2-audience",
+		Env:         "CODER_AI_GATEWAY_ALLOW_ANY_OAUTH2_AUDIENCE",
+		Value:       &c.AI.BridgeConfig.AllowAnyOAuth2Audience,
+		Default:     "false",
+		Group:       &deploymentGroupAIGateway,
+		YAML:        "allow_any_oauth2_audience",
 	}
 	aiGatewayAPIDumpDir := serpent.Option{
 		Name:        "AI Gateway API Dump Directory",
@@ -3671,6 +3714,28 @@ communicating directly.`,
 			Value: &c.Dangerous.AllowPathAppSiteOwnerAccess,
 			Group: &deploymentGroupDangerous,
 		},
+		{
+			Name: "DANGEROUS: Allow Template Admins to Pull Workspace State",
+			Description: "Allow anyone who can update a template to download the Terraform state of every workspace built from it, " +
+				"even when they cannot connect to those workspaces. Terraform state can hold credentials for the workspace and for its owner. " +
+				"This is DISABLED by default: only users who can connect to a workspace and update its template can download its state. " +
+				"The default restricts the download only. Template code runs with the state and the owner's credentials during a build, " +
+				"so anyone who can update a template can still reach them that way.",
+			Flag: "dangerous-allow-template-admin-state-pull",
+			Env:  "CODER_DANGEROUS_ALLOW_TEMPLATE_ADMIN_STATE_PULL",
+
+			Value: &c.Dangerous.AllowTemplateAdminStatePull,
+			Group: &deploymentGroupDangerous,
+		},
+		{
+			Name:        "DANGEROUS: Allow Cross-origin App Requests",
+			Description: "Allow requests that change state or open a WebSocket to reach non-public workspace apps from any origin. By default, Coder refuses them unless they come from the app's own origin or, for apps on the wildcard access URL, another app of the same user. Only enable this if your apps must accept such requests and protect themselves against cross-site request forgery.",
+			Flag:        "dangerous-allow-cross-origin-app-requests",
+			Env:         "CODER_DANGEROUS_ALLOW_CROSS_ORIGIN_APP_REQUESTS",
+
+			Value: &c.Dangerous.AllowCrossOriginAppRequests,
+			Group: &deploymentGroupDangerous,
+		},
 		// Misc. settings
 		{
 			Name:        "Experiments",
@@ -3825,6 +3890,20 @@ communicating directly.`,
 			Default: PostgresConnMaxIdleAuto,
 			Value:   &c.PostgresConnMaxIdle,
 			YAML:    "pgConnMaxIdle",
+		},
+		{
+			Name: "Workspace Quota Serializable Commits",
+			Description: "Commit workspace quota at SERIALIZABLE isolation instead of READ COMMITTED, as releases before the workspace quota fence did. " +
+				"Quota commits then retry serialization failures instead of waiting for the quota lock in the database. " +
+				"Replicas with and without this option can run together.",
+			Flag:    "workspace-quota-serializable-commits",
+			Env:     "CODER_WORKSPACE_QUOTA_SERIALIZABLE_COMMITS",
+			Default: "false",
+			Value:   &c.WorkspaceQuotaSerializableCommits,
+			YAML:    "workspaceQuotaSerializableCommits",
+			// An escape hatch for operators if READ COMMITTED quota commits
+			// misbehave in a deployment. It is not meant to be tuned.
+			Hidden: true,
 		},
 		{
 			Name:        "Secure Auth Cookie",
@@ -4846,6 +4925,8 @@ Write out the current server config as YAML to stdout.`,
 		aiGatewayStructuredLogging,
 		aiGatewayStructuredLoggingSource,
 		aiGatewayDisableContentRecording,
+		aiGatewayAllowAnyScope,
+		aiGatewayAllowAnyOAuth2Audience,
 		{
 			Name: "AI Bridge Send Actor Headers",
 			Description: "Deprecated: use --ai-gateway-send-actor-headers or CODER_AI_GATEWAY_SEND_ACTOR_HEADERS instead. Once enabled, extra headers will be added to upstream requests to identify the user (actor) making requests to AI Bridge. " +
@@ -5242,6 +5323,12 @@ type AIBridgeConfig struct {
 	// still recorded, so cost controls, budget enforcement and spend reporting are
 	// unaffected.
 	DisableContentRecording serpent.Bool `json:"disable_content_recording" typescript:",notnull"`
+	// Lets API keys without the coder:all, user:* or user:read_personal scope
+	// use AI Gateway, including keys with the coder:application_connect scope.
+	AllowAnyScope serpent.Bool `json:"allow_any_scope" typescript:",notnull"`
+	// Lets OAuth2 provider app tokens whose audience is not the deployment's
+	// access URL use AI Gateway.
+	AllowAnyOAuth2Audience serpent.Bool `json:"allow_any_oauth2_audience" typescript:",notnull"`
 }
 
 // EmitsStructuredLogs reports whether source should emit AI Gateway
@@ -5715,6 +5802,7 @@ const (
 	ExperimentChatAutomations           Experiment = "chat-automations"            // Enables webhook and scheduled automations that deliver prompts to agent chats.
 	ExperimentAgentPlugins              Experiment = "agent-plugins"               // Enables skills and MCP servers from Agent Plugins (agent-plugins.org) in workspaces.
 	ExperimentOpenPreview               Experiment = "open-preview"                // Enables workspace previews in Coder Agents.
+	ExperimentMCPServerProducerEvents   Experiment = "mcp-server-producer-events"  // Enables MCP Events produced by the Coder MCP server.
 )
 
 func (e Experiment) DisplayName() string {
@@ -5755,6 +5843,8 @@ func (e Experiment) DisplayName() string {
 		return "Agent Plugins"
 	case ExperimentOpenPreview:
 		return "Open Preview"
+	case ExperimentMCPServerProducerEvents:
+		return "MCP Server Producer Events"
 	default:
 		// Split on hyphen and convert to title case
 		// e.g. "mcp-server-http" -> "Mcp Server Http"
@@ -5784,6 +5874,7 @@ var ExperimentsKnown = Experiments{
 	ExperimentChatAutomations,
 	ExperimentAgentPlugins,
 	ExperimentOpenPreview,
+	ExperimentMCPServerProducerEvents,
 }
 
 // ExperimentsSafe should include all experiments that are safe for

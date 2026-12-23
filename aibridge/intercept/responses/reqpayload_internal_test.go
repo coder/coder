@@ -184,7 +184,7 @@ func TestCorrelatingToolCallID(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			callID := mustPayload(t, tc.payload).correlatingToolCallID()
+			callID := mustPayload(t, tc.payload).CorrelatingToolCallID()
 			assert.Equal(t, tc.wantCall, callID)
 		})
 	}
@@ -308,7 +308,7 @@ func TestLastUserPrompt(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			prompt, promptFound, err := mustPayload(t, tc.reqPayload).lastUserPrompt(t.Context(), slog.Make())
+			prompt, promptFound, err := mustPayload(t, tc.reqPayload).LastUserPrompt(t.Context(), slog.Make())
 			if tc.expectErr != "" {
 				require.ErrorContains(t, err, tc.expectErr)
 				return

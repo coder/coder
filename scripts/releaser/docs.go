@@ -22,7 +22,7 @@ const (
 	releasesFile     = "docs/reference/releases.md"
 	esrVersionsFile  = "scripts/release_channels/esr_versions.txt"
 	kubernetesFile   = "docs/install/server/kubernetes/index.md"
-	rancherFile      = "docs/install/server/rancher.md"
+	rancherFile      = "docs/install/server/kubernetes/rancher.md"
 	changelogURLFmt  = "https://coder.com/changelog/coder-%d-%d"
 	releaseTagURLFmt = "https://github.com/coder/coder/releases/tag/%s"
 )

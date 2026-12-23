@@ -5,6 +5,7 @@ import type { AgentContextUsage } from "../AgentChatInput";
 import { asNumber, asString } from "../ChatElements/runtimeTypeUtils";
 import { parseArgs } from "../ChatElements/tools/utils";
 import { asNonEmptyString } from "./blockUtils";
+import { isPendingRowID } from "./chatStore";
 
 export const extractContextUsageFromMessage = (
 	message: TypesGen.ChatMessage,
@@ -46,17 +47,71 @@ export const extractContextUsageFromMessage = (
 	};
 };
 
+/** Tools that replace earlier messages in the chat's context. */
+export const CONTEXT_BOUNDARY_TOOLS: ReadonlySet<string> = new Set([
+	"chat_summarized",
+	"chat_cleared",
+]);
+
+const findContextBoundary = (message: TypesGen.ChatMessage) =>
+	message.content?.find(
+		(part) =>
+			(part.type === "tool-call" || part.type === "tool-result") &&
+			part.tool_name !== undefined &&
+			CONTEXT_BOUNDARY_TOOLS.has(part.tool_name),
+	);
+
+/**
+ * Returns a reason to disable compaction, or `undefined` to allow an attempt.
+ * An older page can contain a reply unless a summary or clear cuts it off.
+ */
+export const getCompactDisabledReason = ({
+	chatStatus,
+	isBusy,
+	messages,
+	hasMoreMessages,
+}: {
+	chatStatus: TypesGen.ChatStatus;
+	isBusy: boolean;
+	messages: readonly TypesGen.ChatMessage[];
+	hasMoreMessages: boolean;
+}): string | undefined => {
+	if (chatStatus === "paused") {
+		return "Finish editing the queued message first.";
+	}
+	if (chatStatus === "requires_action") {
+		return "Waiting for a tool result.";
+	}
+	const statusAllowsCompaction =
+		chatStatus === "waiting" || chatStatus === "error";
+	// A send can finish before the stream confirms its pending message.
+	const latest = messages.at(-1);
+	if (
+		isBusy ||
+		!statusAllowsCompaction ||
+		(latest && isPendingRowID(latest.id))
+	) {
+		return "Wait until the chat is idle.";
+	}
+	const noReplies = "No new replies to summarize.";
+	for (let i = messages.length - 1; i >= 0; i--) {
+		const message = messages[i];
+		if (findContextBoundary(message)) {
+			return noReplies;
+		}
+		if (message.role === "assistant") {
+			return undefined;
+		}
+	}
+	return hasMoreMessages ? undefined : noReplies;
+};
+
 export const getLatestContextUsage = (
 	messages: readonly TypesGen.ChatMessage[],
 	activeContextLimit?: number,
 ): AgentContextUsage | null => {
 	for (const message of messages.toReversed()) {
-		const contextBoundary = message.content?.find(
-			(part) =>
-				(part.type === "tool-call" || part.type === "tool-result") &&
-				(part.tool_name === "chat_summarized" ||
-					part.tool_name === "chat_cleared"),
-		);
+		const contextBoundary = findContextBoundary(message);
 		if (contextBoundary) {
 			if (
 				contextBoundary.type !== "tool-result" ||

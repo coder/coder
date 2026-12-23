@@ -92,7 +92,7 @@ func TestAIProvidersCRUD(t *testing.T) {
 
 		// Create.
 		req := codersdk.CreateAIProviderRequest{
-			Type:        codersdk.AIProviderTypeAnthropic,
+			Type:        codersdk.AIProviderTypeBedrock,
 			Name:        "primary-anthropic",
 			DisplayName: "Primary Anthropic",
 			Icon:        "https://example.com/anthropic.svg",
@@ -621,21 +621,21 @@ func TestAIProvidersCRUD(t *testing.T) {
 		require.Equal(t, created.BaseURL, list[0].BaseURL)
 	})
 
-	t.Run("BedrockSettingsRequireAnthropic", func(t *testing.T) {
+	t.Run("BedrockSettingsRequireBedrockType", func(t *testing.T) {
 		t.Parallel()
 		client := coderdtest.New(t, nil)
 		_ = coderdtest.CreateFirstUser(t, client)
 		ctx := testutil.Context(t, testutil.WaitLong)
 
-		// Create: OpenAI-typed provider with Bedrock settings is a type
+		// Create: Anthropic-typed provider with Bedrock settings is a type
 		// mismatch and must be rejected so the runtime never silently
 		// drops the operator's authentication intent.
 		//nolint:gocritic // Owner role is the audience for this endpoint.
 		_, err := client.CreateAIProvider(ctx, codersdk.CreateAIProviderRequest{
-			Type:    codersdk.AIProviderTypeOpenAI,
-			Name:    "bedrock-on-openai",
+			Type:    codersdk.AIProviderTypeAnthropic,
+			Name:    "bedrock-on-anthropic",
 			Enabled: true,
-			BaseURL: "https://api.openai.com/v1",
+			BaseURL: "https://api.anthropic.com/",
 			Settings: codersdk.AIProviderSettings{
 				Bedrock: &codersdk.AIProviderBedrockSettings{
 					Region:          "us-east-1",
@@ -653,15 +653,15 @@ func TestAIProvidersCRUD(t *testing.T) {
 		require.Contains(t, sdkErr.Message, "Invalid AI provider request")
 		require.NotEmpty(t, sdkErr.Validations)
 		require.Equal(t, "settings", sdkErr.Validations[0].Field)
-		require.Contains(t, sdkErr.Validations[0].Detail, "bedrock settings are only valid for type=anthropic")
+		require.Contains(t, sdkErr.Validations[0].Detail, "bedrock settings are only valid for type=bedrock")
 
-		// Update: existing OpenAI provider patched with Bedrock settings
+		// Update: existing Anthropic provider patched with Bedrock settings
 		// must also be rejected.
 		provider, err := client.CreateAIProvider(ctx, codersdk.CreateAIProviderRequest{
-			Type:    codersdk.AIProviderTypeOpenAI,
-			Name:    "openai-then-bedrock",
+			Type:    codersdk.AIProviderTypeAnthropic,
+			Name:    "anthropic-then-bedrock",
 			Enabled: true,
-			BaseURL: "https://api.openai.com/v1",
+			BaseURL: "https://api.anthropic.com/",
 		})
 		require.NoError(t, err)
 		_, err = client.UpdateAIProvider(ctx, provider.Name, codersdk.UpdateAIProviderRequest{
@@ -676,7 +676,10 @@ func TestAIProvidersCRUD(t *testing.T) {
 		require.Error(t, err)
 		require.ErrorAs(t, err, &sdkErr)
 		require.Equal(t, http.StatusBadRequest, sdkErr.StatusCode())
-		require.Contains(t, sdkErr.Message, "Bedrock settings are only valid for type=anthropic")
+		require.Contains(t, sdkErr.Message, "Invalid AI provider request")
+		require.NotEmpty(t, sdkErr.Validations)
+		require.Equal(t, "settings", sdkErr.Validations[0].Field)
+		require.Contains(t, sdkErr.Validations[0].Detail, "bedrock settings are only valid for type=bedrock")
 	})
 
 	t.Run("BedrockRequiresModelsForInvokeModel", func(t *testing.T) {
@@ -787,7 +790,7 @@ func TestAIProvidersCRUD(t *testing.T) {
 				t.Parallel()
 				ctx := testutil.Context(t, testutil.WaitLong)
 				_, err := client.CreateAIProvider(ctx, codersdk.CreateAIProviderRequest{
-					Type:    codersdk.AIProviderTypeAnthropic,
+					Type:    codersdk.AIProviderTypeBedrock,
 					Name:    tt.provider,
 					Enabled: true,
 					BaseURL: "https://bedrock-runtime.us-east-1.amazonaws.com/",
@@ -825,7 +828,7 @@ func TestAIProvidersCRUD(t *testing.T) {
 		// back, so callers cannot recover them after creation.
 		//nolint:gocritic // Owner role is the audience for this endpoint.
 		_, err := client.CreateAIProvider(ctx, codersdk.CreateAIProviderRequest{
-			Type:    codersdk.AIProviderTypeAnthropic,
+			Type:    codersdk.AIProviderTypeBedrock,
 			Name:    "bedrock-secret-leak",
 			Enabled: true,
 			BaseURL: "https://bedrock-runtime.us-east-1.amazonaws.com/",
@@ -1123,7 +1126,7 @@ func TestAIProvidersKeyManagement(t *testing.T) {
 		// unused.
 		//nolint:gocritic // Owner role is the audience for this endpoint.
 		_, err := client.CreateAIProvider(ctx, codersdk.CreateAIProviderRequest{
-			Type:    codersdk.AIProviderTypeAnthropic,
+			Type:    codersdk.AIProviderTypeBedrock,
 			Name:    "keys-bedrock-create",
 			Enabled: true,
 			BaseURL: "https://bedrock-runtime.us-east-1.amazonaws.com/",
@@ -1142,7 +1145,9 @@ func TestAIProvidersKeyManagement(t *testing.T) {
 		var sdkErr *codersdk.Error
 		require.ErrorAs(t, err, &sdkErr)
 		require.Equal(t, http.StatusBadRequest, sdkErr.StatusCode())
-		require.Contains(t, sdkErr.Message, "Bedrock providers do not accept api_keys")
+		require.Len(t, sdkErr.Validations, 1)
+		require.Equal(t, "api_keys", sdkErr.Validations[0].Field)
+		require.Contains(t, sdkErr.Validations[0].Detail, "type=bedrock does not accept api_keys")
 	})
 
 	t.Run("BedrockRejectsUpdateWithKeys", func(t *testing.T) {
@@ -1153,7 +1158,7 @@ func TestAIProvidersKeyManagement(t *testing.T) {
 
 		//nolint:gocritic // Owner role is the audience for this endpoint.
 		provider, err := client.CreateAIProvider(ctx, codersdk.CreateAIProviderRequest{
-			Type:    codersdk.AIProviderTypeAnthropic,
+			Type:    codersdk.AIProviderTypeBedrock,
 			Name:    "keys-bedrock-update",
 			Enabled: true,
 			BaseURL: "https://bedrock-runtime.us-east-1.amazonaws.com/",
@@ -1683,7 +1688,7 @@ func TestAIProviderSettingsMerge(t *testing.T) {
 				t.Parallel()
 				ctx := testutil.Context(t, testutil.WaitLong)
 				provider, err := client.CreateAIProvider(ctx, codersdk.CreateAIProviderRequest{
-					Type:        codersdk.AIProviderTypeAnthropic,
+					Type:        codersdk.AIProviderTypeBedrock,
 					Name:        "bedrock-introduce-" + strings.ToLower(tt.name),
 					DisplayName: "Original Bedrock provider",
 					Enabled:     true,
@@ -1743,7 +1748,7 @@ func TestAIProviderSettingsMerge(t *testing.T) {
 
 		//nolint:gocritic // Owner role is the audience for this endpoint.
 		created, err := client.CreateAIProvider(ctx, codersdk.CreateAIProviderRequest{
-			Type:    codersdk.AIProviderTypeAnthropic,
+			Type:    codersdk.AIProviderTypeBedrock,
 			Name:    "merge-omit",
 			Enabled: true,
 			BaseURL: "https://bedrock-runtime.us-east-1.amazonaws.com/",
@@ -1820,7 +1825,7 @@ func TestAIProviderSettingsMerge(t *testing.T) {
 				t.Parallel()
 				ctx := testutil.Context(t, testutil.WaitLong)
 				req := codersdk.CreateAIProviderRequest{
-					Type:        codersdk.AIProviderTypeAnthropic,
+					Type:        codersdk.AIProviderTypeBedrock,
 					Name:        "merge-clear-" + strings.ToLower(tt.name),
 					DisplayName: "Original Bedrock provider",
 					Enabled:     true,
@@ -1915,7 +1920,7 @@ func TestAIProviderSettingsMerge(t *testing.T) {
 				ctx := testutil.Context(t, testutil.WaitLong)
 				//nolint:gocritic // Owner role is the audience for this endpoint.
 				created, err := client.CreateAIProvider(ctx, codersdk.CreateAIProviderRequest{
-					Type:    codersdk.AIProviderTypeAnthropic,
+					Type:    codersdk.AIProviderTypeBedrock,
 					Name:    "merge-rotate-" + strings.ToLower(tt.name),
 					Enabled: true,
 					BaseURL: "https://bedrock-runtime.us-east-1.amazonaws.com/",
@@ -1968,7 +1973,7 @@ func TestAIProviderSettingsMerge(t *testing.T) {
 
 		//nolint:gocritic // Owner role is the audience for this endpoint.
 		created, err := client.CreateAIProvider(ctx, codersdk.CreateAIProviderRequest{
-			Type:    codersdk.AIProviderTypeAnthropic,
+			Type:    codersdk.AIProviderTypeBedrock,
 			Name:    "merge-role",
 			Enabled: true,
 			BaseURL: "https://bedrock-runtime.us-east-1.amazonaws.com/",

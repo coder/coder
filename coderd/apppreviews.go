@@ -10,11 +10,13 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 	"golang.org/x/net/publicsuffix"
 	"golang.org/x/xerrors"
 
+	"cdr.dev/slog/v3"
 	"github.com/coder/coder/v2/coderd/apikey"
 	"github.com/coder/coder/v2/coderd/database"
 	"github.com/coder/coder/v2/coderd/database/dbauthz"
@@ -26,6 +28,8 @@ import (
 	"github.com/coder/coder/v2/coderd/workspaceapps/appurl"
 	"github.com/coder/coder/v2/coderd/x/previewhost"
 	"github.com/coder/coder/v2/codersdk"
+	"github.com/coder/websocket"
+	"github.com/coder/websocket/wsjson"
 )
 
 // postAppPreviewAddress returns where a preview loads, without signing in. The
@@ -102,6 +106,147 @@ func (api *API) postAppPreviewSignIn(rw http.ResponseWriter, r *http.Request) {
 	httpapi.Write(ctx, rw, http.StatusOK, previewFrame(previewURL, hosts))
 }
 
+// watchAppPreview forwards a file or directory preview's revisions from the
+// workspace agent. Previews that cannot be watched close with
+// codersdk.PreviewWatchUnavailableCloseCode.
+//
+// @Summary Watch a workspace file preview for changes
+// @ID watch-a-workspace-file-preview
+// @Security CoderSessionToken
+// @Produce json
+// @Tags Agents
+// @Param workspace path string true "Workspace ID" format(uuid)
+// @Param agent_name query string true "Workspace agent name"
+// @Param preview_slug query string true "Preview slug (file preview only)"
+// @Success 101 {object} codersdk.AppPreviewWatchEvent
+// @Router /api/experimental/workspaces/{workspace}/app-previews/watch [get]
+// @x-apidocgen {"skip": true}
+func (api *API) watchAppPreview(rw http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	workspace := httpmw.WorkspaceParam(r)
+	if !api.Experiments.Enabled(codersdk.ExperimentOpenPreview) ||
+		!api.Authorize(r, policy.ActionApplicationConnect, workspace) && !api.Authorize(r, policy.ActionSSH, workspace) {
+		httpapi.ResourceNotFound(rw)
+		return
+	}
+
+	agent, ok := api.previewAgent(rw, r, r.URL.Query().Get("agent_name"))
+	if !ok {
+		return
+	}
+
+	target, ok := appurl.ParsePreviewSlug(r.URL.Query().Get("preview_slug"))
+	if !ok || target.ID == "" {
+		conn, acceptErr := websocket.Accept(rw, r, nil)
+		if acceptErr == nil {
+			_ = conn.Close(codersdk.PreviewWatchUnavailableCloseCode, "preview cannot be watched")
+		}
+		return
+	}
+
+	if status := agent.Status(api.Clock.Now(), api.AgentInactiveDisconnectTimeout).Status; status != database.WorkspaceAgentStatusConnected {
+		httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{
+			Message: fmt.Sprintf("Agent state is %q, it must be %q.", status, database.WorkspaceAgentStatusConnected),
+		})
+		return
+	}
+
+	dialCtx, dialCancel := context.WithTimeout(ctx, previewWatchAgentDialTimeout)
+	defer dialCancel()
+
+	agentConn, release, err := api.agentProvider.AgentConn(dialCtx, agent.ID)
+	if err != nil {
+		httpapi.InternalServerError(rw, err)
+		return
+	}
+	defer release()
+
+	logger := api.Logger.Named("app_preview_watcher").With(
+		slog.F("agent_id", agent.ID),
+		slog.F("preview_id", target.ID),
+	)
+	events, closer, err := agentConn.WatchPreview(dialCtx, logger, target.ID)
+	sdkErr, ok := errors.AsType[*codersdk.Error](err)
+	if ok && sdkErr.StatusCode() == http.StatusNotFound {
+		conn, acceptErr := websocket.Accept(rw, r, nil)
+		if acceptErr == nil {
+			_ = conn.Close(codersdk.PreviewWatchUnavailableCloseCode, "preview cannot be watched")
+		}
+		return
+	}
+	if ok && sdkErr.StatusCode() == http.StatusServiceUnavailable {
+		httpapi.Write(ctx, rw, http.StatusServiceUnavailable, codersdk.Response{
+			Message: sdkErr.Message,
+		})
+		return
+	}
+	if err != nil {
+		httpapi.InternalServerError(rw, err)
+		return
+	}
+	defer closer.Close()
+
+	conn, err := websocket.Accept(rw, r, &websocket.AcceptOptions{
+		CompressionMode: websocket.CompressionNoContextTakeover,
+	})
+	if err != nil {
+		logger.Debug(ctx, "failed to accept preview watch websocket", slog.Error(err))
+		return
+	}
+	defer func() {
+		if err := conn.CloseNow(); err != nil && !errors.Is(err, net.ErrClosed) {
+			logger.Debug(ctx, "close preview watch websocket", slog.Error(err))
+		}
+	}()
+
+	readCtx := api.wsWatcher.Watch(conn.CloseRead(ctx), logger, conn)
+
+	for {
+		select {
+		case <-api.ctx.Done():
+			return
+		case <-readCtx.Done():
+			return
+		case event, ok := <-events:
+			if !ok {
+				return
+			}
+			if err := wsjson.Write(readCtx, conn, event); err != nil {
+				logger.Debug(ctx, "write preview watch event", slog.Error(err))
+				return
+			}
+		}
+	}
+}
+
+const previewWatchAgentDialTimeout = 30 * time.Second
+
+// previewAgent returns the named agent of a workspace the caller owns. When it
+// refuses, it writes the response and returns false.
+func (api *API) previewAgent(rw http.ResponseWriter, r *http.Request, name string) (database.WorkspaceAgent, bool) {
+	ctx := r.Context()
+	workspace := httpmw.WorkspaceParam(r)
+	// A preview runs agent-written code as whoever opens it, so only the
+	// workspace owner may, even when the workspace is shared.
+	if workspace.OwnerID != httpmw.APIKey(r).UserID {
+		httpapi.ResourceNotFound(rw)
+		return database.WorkspaceAgent{}, false
+	}
+	agents, err := api.Database.GetWorkspaceAgentsInLatestBuildByWorkspaceID(ctx, workspace.ID)
+	if err != nil {
+		httpapi.InternalServerError(rw, err)
+		return database.WorkspaceAgent{}, false
+	}
+	i := slices.IndexFunc(agents, func(agent database.WorkspaceAgent) bool { return agent.Name == name })
+	if i < 0 {
+		httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{
+			Message: fmt.Sprintf("The workspace has no agent named %q.", name),
+		})
+		return database.WorkspaceAgent{}, false
+	}
+	return agents[i], true
+}
+
 // resolvePreview reads a request for a preview of a workspace the caller owns
 // and returns the preview's URL in the chosen region. When it refuses, it
 // writes the response and returns false.
@@ -125,28 +270,12 @@ func (api *API) resolvePreview(rw http.ResponseWriter, r *http.Request) (*url.UR
 	}
 
 	workspace := httpmw.WorkspaceParam(r)
-	// A preview runs agent-written code as whoever opens it, so only the
-	// workspace owner may, even when the workspace is shared.
-	if workspace.OwnerID != apiKey.UserID {
-		httpapi.ResourceNotFound(rw)
+	if _, ok := api.previewAgent(rw, r, req.AgentName); !ok {
 		return nil, nil, false
 	}
-
 	if _, ok := appurl.ParsePreviewSlug(req.PreviewSlug); !ok {
 		httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{
 			Message: fmt.Sprintf("Invalid preview slug %q.", req.PreviewSlug),
-		})
-		return nil, nil, false
-	}
-	agents, err := api.Database.GetWorkspaceAgentsInLatestBuildByWorkspaceID(ctx, workspace.ID)
-	if err != nil {
-		httpapi.InternalServerError(rw, err)
-		return nil, nil, false
-	}
-	i := slices.IndexFunc(agents, func(agent database.WorkspaceAgent) bool { return agent.Name == req.AgentName })
-	if i < 0 {
-		httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{
-			Message: fmt.Sprintf("The workspace has no agent named %q.", req.AgentName),
 		})
 		return nil, nil, false
 	}

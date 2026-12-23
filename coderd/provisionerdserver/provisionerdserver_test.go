@@ -45,6 +45,8 @@ import (
 	"github.com/coder/coder/v2/coderd/database/dbtime"
 	"github.com/coder/coder/v2/coderd/database/pubsub"
 	"github.com/coder/coder/v2/coderd/externalauth"
+	"github.com/coder/coder/v2/coderd/mcp"
+	"github.com/coder/coder/v2/coderd/mcp/producerevents"
 	"github.com/coder/coder/v2/coderd/notifications"
 	"github.com/coder/coder/v2/coderd/notifications/notificationstest"
 	agplprebuilds "github.com/coder/coder/v2/coderd/prebuilds"
@@ -1624,6 +1626,7 @@ func TestFailJob(t *testing.T) {
 		})
 		require.NoError(t, err)
 		err = db.InsertWorkspaceBuild(ctx, database.InsertWorkspaceBuildParams{
+			DeadlineReason:    database.WorkspaceBuildDeadlineReasonBuild,
 			ID:                buildID,
 			WorkspaceID:       workspace.ID,
 			InitiatorID:       workspace.OwnerID,
@@ -2372,10 +2375,12 @@ func TestCompleteJob(t *testing.T) {
 		t.Log("saturdayMidnightSydney", saturdayMidnightSydney)
 
 		cases := []struct {
-			name         string
-			now          time.Time
-			workspaceTTL time.Duration
-			transition   database.WorkspaceTransition
+			name             string
+			now              time.Time
+			workspaceTTL     time.Duration
+			transition       database.WorkspaceTransition
+			buildReason      database.BuildReason
+			unknownInitiator bool
 
 			// These fields are only used when testing max deadline.
 			userQuietHoursSchedule      string
@@ -2408,6 +2413,24 @@ func TestCompleteJob(t *testing.T) {
 				templateAutostopRequirement: schedule.TemplateAutostopRequirement{},
 				workspaceTTL:                time.Hour,
 				transition:                  database.WorkspaceTransitionStart,
+				expectedDeadline:            now.Add(time.Hour),
+				expectedMaxDeadline:         time.Time{},
+			},
+			{
+				name:             "UnknownInitiatorWorkspaceTTL",
+				now:              now,
+				workspaceTTL:     time.Hour,
+				transition:       database.WorkspaceTransitionStart,
+				unknownInitiator: true,
+				expectedDeadline: now.Add(time.Hour),
+			},
+			{
+				name:                        "AutostartWorkspaceTTL",
+				now:                         now,
+				templateAutostopRequirement: schedule.TemplateAutostopRequirement{},
+				workspaceTTL:                time.Hour,
+				transition:                  database.WorkspaceTransitionStart,
+				buildReason:                 database.BuildReasonAutostart,
 				expectedDeadline:            now.Add(time.Hour),
 				expectedMaxDeadline:         time.Time{},
 			},
@@ -2508,7 +2531,7 @@ func TestCompleteJob(t *testing.T) {
 				}
 				workspaceTable := dbgen.Workspace(t, db, database.WorkspaceTable{
 					TemplateID:     template.ID,
-					Ttl:            workspaceTTL,
+					TTL:            workspaceTTL,
 					OwnerID:        user.ID,
 					OrganizationID: pd.OrganizationID,
 				})
@@ -2531,14 +2554,18 @@ func TestCompleteJob(t *testing.T) {
 					})),
 					OrganizationID: pd.OrganizationID,
 				})
+				initiatorID := user.ID
+				if c.unknownInitiator {
+					initiatorID = uuid.New()
+				}
 				build := dbgen.WorkspaceBuild(t, db, database.WorkspaceBuild{
 					ID:                buildID,
 					JobID:             job.ID,
 					WorkspaceID:       workspaceTable.ID,
-					InitiatorID:       user.ID,
+					InitiatorID:       initiatorID,
 					TemplateVersionID: version.ID,
 					Transition:        c.transition,
-					Reason:            database.BuildReasonInitiator,
+					Reason:            c.buildReason,
 				})
 				_, err = db.AcquireProvisionerJob(ctx, database.AcquireProvisionerJobParams{
 					OrganizationID: pd.OrganizationID,
@@ -2616,6 +2643,12 @@ func TestCompleteJob(t *testing.T) {
 					require.WithinDuration(t, c.expectedMaxDeadline, workspaceBuild.MaxDeadline, 15*time.Second, "max deadline does not match expected")
 					require.GreaterOrEqual(t, workspaceBuild.MaxDeadline.Unix(), workspaceBuild.Deadline.Unix(), "max deadline is smaller than deadline")
 				}
+
+				wantChangedBy := uuid.NullUUID{UUID: user.ID, Valid: true}
+				if c.buildReason == database.BuildReasonAutostart || c.unknownInitiator {
+					wantChangedBy = uuid.NullUUID{}
+				}
+				require.Equal(t, wantChangedBy, workspaceBuild.DeadlineChangedBy, "deadline changed by")
 
 				require.Len(t, auditor.AuditLogs(), 1)
 				var additionalFields audit.AdditionalFields
@@ -5727,6 +5760,111 @@ func TestWorkspaceSessionTokenName(t *testing.T) {
 			require.Equal(t, tc.expectOwnerID, ownerID.String())
 			require.Equal(t, tc.expectWorkspaceID, workspaceID.String())
 			require.Equal(t, tc.expectOK, ok)
+		})
+	}
+}
+
+// TestFailJobMCPProducerEvent checks that a workspace build that provisionerd
+// fails without a build payload, as it does on its internal errors, records
+// one workspace.build.completed event with the experiment on and none with it
+// off. With it on, a CompleteJob that overwrites the failure records a
+// succeeded event, and a retry of it records nothing.
+func TestFailJobMCPProducerEvent(t *testing.T) {
+	t.Parallel()
+
+	for _, enabled := range []bool{true, false} {
+		t.Run(fmt.Sprintf("Experiment=%t", enabled), func(t *testing.T) {
+			t.Parallel()
+			ctx := testutil.Context(t, testutil.WaitSuperLong)
+			dv := coderdtest.DeploymentValues(t)
+			if enabled {
+				dv.Experiments = []string{string(codersdk.ExperimentMCPServerProducerEvents)}
+			}
+			srv, db, _, pd := setup(t, false, &overrides{deploymentValues: dv})
+
+			org := dbgen.Organization(t, db, database.Organization{})
+			u := dbgen.User(t, db, database.User{})
+			tv := dbgen.TemplateVersion(t, db, database.TemplateVersion{CreatedBy: u.ID, OrganizationID: org.ID})
+			tpl := dbgen.Template(t, db, database.Template{OrganizationID: org.ID, CreatedBy: u.ID, ActiveVersionID: tv.ID})
+			ws := dbgen.Workspace(t, db, database.WorkspaceTable{OrganizationID: org.ID, TemplateID: tpl.ID, OwnerID: u.ID})
+			buildID := uuid.New()
+			job := dbgen.ProvisionerJob(t, db, nil, database.ProvisionerJob{
+				Input:          must(json.Marshal(provisionerdserver.WorkspaceProvisionJob{WorkspaceBuildID: buildID})),
+				InitiatorID:    u.ID,
+				OrganizationID: pd.OrganizationID,
+				Provisioner:    database.ProvisionerTypeEcho,
+				Type:           database.ProvisionerJobTypeWorkspaceBuild,
+				Tags:           pd.Tags,
+			})
+			dbgen.WorkspaceBuild(t, db, database.WorkspaceBuild{
+				ID:                buildID,
+				WorkspaceID:       ws.ID,
+				TemplateVersionID: tv.ID,
+				JobID:             job.ID,
+			})
+			_, err := db.AcquireProvisionerJob(ctx, database.AcquireProvisionerJobParams{
+				WorkerID:        uuid.NullUUID{UUID: pd.ID, Valid: true},
+				Types:           []database.ProvisionerType{database.ProvisionerTypeEcho},
+				StartedAt:       sql.NullTime{Time: dbtime.Now(), Valid: true},
+				OrganizationID:  pd.OrganizationID,
+				ProvisionerTags: must(json.Marshal(job.Tags)),
+			})
+			require.NoError(t, err)
+
+			_, err = srv.FailJob(ctx, &proto.FailedJob{JobId: job.ID.String(), Error: "internal error"})
+			require.NoError(t, err)
+
+			if enabled {
+				t.Log("Step: a late CompleteJob after the failure records a correcting event")
+				// The job reaper fails jobs the same way, so the provisioner
+				// that reconnects and completes the build overwrites it.
+				_, err = srv.CompleteJob(ctx, &proto.CompletedJob{
+					JobId: job.ID.String(),
+					Type: &proto.CompletedJob_WorkspaceBuild_{
+						WorkspaceBuild: &proto.CompletedJob_WorkspaceBuild{State: []byte{}},
+					},
+				})
+				require.NoError(t, err)
+				t.Log("Step: a retried CompleteJob records nothing")
+				_, err = srv.CompleteJob(ctx, &proto.CompletedJob{
+					JobId: job.ID.String(),
+					Type: &proto.CompletedJob_WorkspaceBuild_{
+						WorkspaceBuild: &proto.CompletedJob_WorkspaceBuild{State: []byte{}},
+					},
+				})
+				require.NoError(t, err)
+			}
+
+			// Rows become readable once every older transaction ends. A
+			// sentinel recorded after FailJob returned proves that the
+			// FailJob transaction is readable too.
+			sentinel := database.WorkspaceBuild{ID: uuid.New()}
+			require.NoError(t, producerevents.RecordWorkspaceBuildCompleted(ctx, db, database.Workspace{ID: ws.ID, OrganizationID: org.ID, OwnerID: u.ID}, sentinel, mcp.WorkspaceBuildStatusSucceeded, ""))
+			var builds []uuid.UUID
+			var statuses []mcp.WorkspaceBuildStatus
+			testutil.Eventually(ctx, t, func(context.Context) bool {
+				rows, err := db.GetMCPServerProducerEventsAfter(ctx, database.GetMCPServerProducerEventsAfterParams{
+					EventType:    mcp.EventWorkspaceBuildCompleted,
+					CreatedAfter: time.Now().Add(-time.Hour),
+					LimitCount:   10,
+				})
+				require.NoError(t, err)
+				builds, statuses = builds[:0], statuses[:0]
+				for _, row := range rows {
+					var data mcp.WorkspaceBuildCompletedData
+					require.NoError(t, json.Unmarshal(row.Data, &data))
+					builds = append(builds, data.BuildID)
+					statuses = append(statuses, data.Status)
+				}
+				return slices.Contains(builds, sentinel.ID)
+			}, testutil.IntervalFast)
+
+			if enabled {
+				require.Equal(t, []uuid.UUID{buildID, buildID, sentinel.ID}, builds)
+				require.Equal(t, []mcp.WorkspaceBuildStatus{mcp.WorkspaceBuildStatusFailed, mcp.WorkspaceBuildStatusSucceeded}, statuses[:2])
+			} else {
+				require.Equal(t, []uuid.UUID{sentinel.ID}, builds)
+			}
 		})
 	}
 }

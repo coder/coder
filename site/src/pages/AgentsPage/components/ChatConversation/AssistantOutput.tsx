@@ -1,5 +1,9 @@
 import { cn } from "cn";
 import { PauseIcon } from "lucide-react";
+import {
+	type AttachmentGallery,
+	AttachmentGalleryProvider,
+} from "../attachmentGallery";
 import { Shimmer } from "../ChatElements/Shimmer";
 import { ToolIcon } from "../ChatElements/tools/ToolIcon";
 import { ChatStatusCallout } from "./ChatStatusCallout";
@@ -7,7 +11,8 @@ import type { LiveStatusModel } from "./liveStatusModel";
 import { BlockList, type BlockListProps } from "./MessageBlocks";
 import { shouldShowGenericThinking } from "./streamingActivity";
 
-const LiveActivitySlot: React.FC<{ interrupting: boolean }> = ({
+/** The live turn's generic activity row: Thinking, or Interrupting. */
+export const LiveActivitySlot: React.FC<{ interrupting: boolean }> = ({
 	interrupting,
 }) => (
 	<div
@@ -26,6 +31,7 @@ const LiveActivitySlot: React.FC<{ interrupting: boolean }> = ({
 );
 
 type AssistantOutputProps = BlockListProps & {
+	attachmentGallery: AttachmentGallery;
 	// Present only while the turn is still live. Drives the retry/reconnect
 	// callout and the generic thinking indicator.
 	liveStatus?: LiveStatusModel;
@@ -36,6 +42,7 @@ type AssistantOutputProps = BlockListProps & {
  * turn and the durable message that replaces it render through the same path.
  */
 export const AssistantOutput: React.FC<AssistantOutputProps> = ({
+	attachmentGallery,
 	liveStatus,
 	...blockProps
 }) => {
@@ -57,7 +64,9 @@ export const AssistantOutput: React.FC<AssistantOutputProps> = ({
 				liveStatus && "min-h-6",
 			)}
 		>
-			<BlockList {...blockProps} />
+			<AttachmentGalleryProvider gallery={attachmentGallery} order={blocks}>
+				<BlockList {...blockProps} />
+			</AttachmentGalleryProvider>
 			{callout && <ChatStatusCallout status={callout} />}
 			{liveStatus &&
 				(liveStatus.phase === "interrupting" ||

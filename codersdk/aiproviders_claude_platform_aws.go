@@ -41,3 +41,7 @@ func (AIProviderClaudePlatformAWSSettings) settingsVersion() int {
 func (AIProviderClaudePlatformAWSSettings) keylessAuth() bool {
 	return true
 }
+
+func (AIProviderClaudePlatformAWSSettings) providerType() AIProviderType {
+	return AIProviderTypeAnthropic
+}

@@ -157,9 +157,12 @@ export const CommandSeparator: React.FC<
 
 /**
  * A cmdk row. Pass `aria-selected` to mark the row holding the chosen value;
- * otherwise cmdk marks the highlighted row as selected. An `id` replaces
- * cmdk's generated id and also keys cmdk's internal bookkeeping, so it must be
- * unique and must not change while the row is mounted.
+ * otherwise cmdk marks the highlighted row as selected. In a single-select
+ * list, also pass `aria-current="true"` on the chosen row, because NVDA treats
+ * `aria-selected` on the focused option as implied and does not announce it.
+ * An `id` replaces cmdk's generated id and also keys cmdk's internal
+ * bookkeeping, so it must be unique and must not change while the row is
+ * mounted.
  */
 export const CommandItem: React.FC<
 	React.ComponentProps<typeof CommandPrimitive.Item>

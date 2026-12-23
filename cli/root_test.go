@@ -314,8 +314,8 @@ func TestRoot(t *testing.T) {
 		var called atomic.Int64
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			called.Add(1)
-			assert.Equal(t, "wow", r.Header.Get("X-Testing"))
-			assert.Equal(t, "Dean was Here!", r.Header.Get("Cool-Header"))
+			assert.Equal(t, []string{"wow"}, r.Header.Values("X-Testing"))
+			assert.Equal(t, []string{"Dean was Here!"}, r.Header.Values("Cool-Header"))
 			assert.Equal(t, "very-wow-"+url, r.Header.Get("X-Process-Testing"))
 			assert.Equal(t, "more-wow", r.Header.Get("X-Process-Testing2"))
 			w.WriteHeader(http.StatusGone)
@@ -341,6 +341,41 @@ func TestRoot(t *testing.T) {
 		require.Error(t, err)
 		require.ErrorContains(t, err, "unexpected status code 410")
 		require.EqualValues(t, 1, called.Load(), "called exactly once")
+	})
+
+	t.Run("HeaderNestedCommand", func(t *testing.T) {
+		t.Parallel()
+
+		const (
+			headerName  = "X-Probe"
+			headerValue = "a"
+			headerFlag  = headerName + "=" + headerValue
+		)
+		for _, tc := range []struct {
+			name string
+			args []string
+		}{
+			{name: "BeforeSubcommand", args: []string{"--header", headerFlag, "users", "list"}},
+			{name: "AfterSubcommand", args: []string{"users", "list", "--header", headerFlag}},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+
+				var called atomic.Int64
+				srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					called.Add(1)
+					assert.Equal(t, []string{headerValue}, r.Header.Values(headerName))
+					w.WriteHeader(http.StatusGone)
+				}))
+				defer srv.Close()
+
+				args := append([]string{"--no-feature-warning", "--no-version-warning", "--url", srv.URL, "--token", "x"}, tc.args...)
+				inv, _ := clitest.New(t, args...)
+				err := inv.Run()
+				require.ErrorContains(t, err, "unexpected status code")
+				require.EqualValues(t, 1, called.Load(), "called exactly once")
+			})
+		}
 	})
 }
 

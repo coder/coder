@@ -178,9 +178,6 @@ jobs:
       # Who owns the backport PRs: the person who added the label. In the Dependabot
       # path the label comes from the backporter App, so use the person who merged
       # the PR. Empty when both are bots.
-      # Unverified: that merged_by is set in the pull_request_target "labeled"
-      # payload. The API returns it, but no Dependabot run has used this path yet.
-      # If it's missing, OWNER is empty and the job warns that the PR has no assignee.
       OWNER: ${{ (github.event.sender.type != 'Bot' && github.event.sender.login) || (github.event.pull_request.merged_by.type != 'Bot' && github.event.pull_request.merged_by.login) || '' }}
       BRANCH: ${{ matrix.branch }}
     steps:

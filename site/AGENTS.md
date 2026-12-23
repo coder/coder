@@ -20,7 +20,7 @@ Read [Frontend Patterns](../.claude/docs/FRONTEND_PATTERNS.md) before changing `
 Use the TypeScript language server when available for definitions, references, type information, diagnostics, and renames.
 
 | Task             | Command                                                 |
-|------------------|---------------------------------------------------------|
+| ---------------- | ------------------------------------------------------- |
 | Develop          | `pnpm dev`                                              |
 | Storybook        | `pnpm storybook --no-open`                              |
 | Story tests      | `pnpm test:storybook`                                   |

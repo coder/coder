@@ -67,7 +67,6 @@ import (
 	"github.com/coder/coder/v2/coderd/x/chatd/chattool"
 	"github.com/coder/coder/v2/coderd/x/chatfiles"
 	"github.com/coder/coder/v2/coderd/x/gitsync"
-	"github.com/coder/coder/v2/coderd/x/skills"
 	"github.com/coder/coder/v2/codersdk"
 	"github.com/coder/coder/v2/codersdk/workspacesdk"
 	"github.com/coder/coder/v2/codersdk/wsjson"
@@ -764,19 +763,10 @@ func validateChatPlanMode(mode codersdk.ChatPlanMode) bool {
 	}
 }
 
-func parseChatModelCallConfig(options json.RawMessage) (*codersdk.ChatModelCallConfig, error) {
-	callConfig := &codersdk.ChatModelCallConfig{}
-	if len(options) == 0 {
-		return callConfig, nil
-	}
-	if err := json.Unmarshal(options, callConfig); err != nil {
-		return nil, err
-	}
-	return callConfig, nil
-}
-
+// validateChatModelOverrideEffort accepts the levels the model's
+// reasoning_efforts field offers.
 func validateChatModelOverrideEffort(
-	modelConfig database.ChatModelConfig,
+	model codersdk.ChatModel,
 	effort *string,
 ) (int, *codersdk.Response) {
 	if effort == nil {
@@ -788,14 +778,7 @@ func validateChatModelOverrideEffort(
 			Detail:  "Must be one of none, minimal, low, medium, high, xhigh, max.",
 		}
 	}
-	callConfig, err := parseChatModelCallConfig(modelConfig.Options)
-	if err != nil {
-		return http.StatusInternalServerError, &codersdk.Response{
-			Message: "Internal error validating reasoning effort.",
-			Detail:  err.Error(),
-		}
-	}
-	selectableEfforts := chatprovider.SelectableReasoningEfforts(*callConfig)
+	selectableEfforts := model.ReasoningEfforts
 	if len(selectableEfforts) == 0 {
 		return http.StatusBadRequest, &codersdk.Response{
 			Message: "Invalid reasoning_effort value.",
@@ -811,9 +794,8 @@ func validateChatModelOverrideEffort(
 	return 0, nil
 }
 
-func validateChatModelOverride(
+func (api *API) validateChatModelOverride(
 	ctx context.Context,
-	db database.Store,
 	organizationID uuid.UUID,
 	overrideContext codersdk.ChatModelOverrideContext,
 	id *uuid.UUID,
@@ -832,7 +814,7 @@ func validateChatModelOverride(
 			Message: "Invalid model_config_id.",
 		}
 	}
-	modelConfig, err := db.GetEnabledChatModelConfigByID(ctx, *id)
+	modelConfig, err := api.Database.GetEnabledChatModelConfigByID(ctx, *id)
 	if err == nil && modelConfig.OrganizationID != organizationID {
 		err = sql.ErrNoRows
 	}
@@ -848,11 +830,12 @@ func validateChatModelOverride(
 		}
 	}
 	if overrideContext == codersdk.ChatModelOverrideContextComputerUse {
-		if status, resp := validateComputerUseModelProvider(ctx, db, modelConfig); resp != nil {
+		if status, resp := validateComputerUseModelProvider(ctx, api.Database, modelConfig); resp != nil {
 			return status, resp
 		}
 	}
-	return validateChatModelOverrideEffort(modelConfig, effort)
+	model := convertChatModelConfig(modelConfig, api.chatModelConfigProviderType(ctx, modelConfig))
+	return validateChatModelOverrideEffort(model, effort)
 }
 
 // validateComputerUseModelProvider rejects models that cannot run computer
@@ -2252,6 +2235,7 @@ func (api *API) getChatAttachments(rw http.ResponseWriter, r *http.Request) {
 				MessageID: msg.ID,
 				PartIndex: i,
 				Role:      codersdk.ChatAttachmentRole(msg.Role),
+				CreatedBy: msg.CreatedBy,
 				File: codersdk.ChatAttachmentFile{
 					Type:      codersdk.ChatAttachmentFileTypeFile,
 					MediaType: part.MediaType,
@@ -2269,8 +2253,7 @@ func (api *API) getChatAttachments(rw http.ResponseWriter, r *http.Request) {
 }
 
 // authorizeChatWorkspaceExec enforces the workspace-level permissions
-// shared by the chat stream endpoints that proxy a live websocket into
-// the workspace agent (currently /stream/git and /stream/desktop).
+// for chat endpoints that reach the workspace agent.
 //
 // The chat row only authorizes the chat owner, so callers also need
 // exec-level access (ApplicationConnect or SSH) to the bound workspace.
@@ -2300,7 +2283,7 @@ func (api *API) authorizeChatWorkspaceExec(
 // authorizeChatWorkspaceExecWithStatus is authorizeChatWorkspaceExec
 // with caller-chosen statuses and messages for the no-workspace and
 // workspace-not-found failures. The workspace upload endpoint reports
-// these as 409 conflicts while the stream endpoints use 400.
+// these as 409 conflicts; authorizeChatWorkspaceExec uses 400.
 //
 //nolint:revive // HTTP handler writes to ResponseWriter.
 func (api *API) authorizeChatWorkspaceExecWithStatus(
@@ -2345,35 +2328,19 @@ func (api *API) authorizeChatWorkspaceExecWithStatus(
 	return workspace, true
 }
 
-// @Summary Watch chat workspace git state via WebSockets
-// @Description Upgrades to a WebSocket. Each server message is either a `changes` message with a delta of repository changes after the previous message or an `error` message, and you can send `{"type": "refresh"}` to request an immediate re-scan.
-// @ID watch-chat-workspace-git-state-via-websockets
-// @Security CoderSessionToken
-// @Tags Chats
-// @Produce json
-// @Param chat path string true "Chat ID" format(uuid)
-// @Success 101 {object} codersdk.WorkspaceAgentGitServerMessage
-// @Router /api/v2/chats/{chat}/stream/git [get]
-//
-//nolint:revive // HTTP handler writes to ResponseWriter.
-func (api *API) watchChatGit(rw http.ResponseWriter, r *http.Request) {
-	var (
-		ctx    = r.Context()
-		chat   = httpmw.ChatParam(r)
-		logger = api.Logger.Named("chat_git_watcher").With(slog.F("chat_id", chat.ID))
-	)
-
-	if _, ok := api.authorizeChatWorkspaceExec(rw, r, chat, codersdk.ChatGitWatchNoWorkspaceMessage); !ok {
-		return
-	}
-
-	agents, err := api.Database.GetWorkspaceAgentsInLatestBuildByWorkspaceID(ctx, chat.WorkspaceID.UUID)
+// connectedChatAgentID writes the error response if no connected agent is available.
+func (api *API) connectedChatAgentID(
+	rw http.ResponseWriter, r *http.Request, workspaceID uuid.UUID,
+	stateMessage func(codersdk.WorkspaceAgentStatus) string,
+) (uuid.UUID, bool) {
+	ctx := r.Context()
+	agents, err := api.Database.GetWorkspaceAgentsInLatestBuildByWorkspaceID(ctx, workspaceID)
 	if err != nil {
 		httpapi.Write(ctx, rw, http.StatusInternalServerError, codersdk.Response{
 			Message: "Internal error fetching workspace agents.",
 			Detail:  err.Error(),
 		})
-		return
+		return uuid.Nil, false
 	}
 	agent, err := agentselect.FindChatAgent(agents)
 	if err != nil {
@@ -2381,7 +2348,7 @@ func (api *API) watchChatGit(rw http.ResponseWriter, r *http.Request) {
 			Message: codersdk.ChatGitWatchNoEligibleAgentMessage,
 			Detail:  err.Error(),
 		})
-		return
+		return uuid.Nil, false
 	}
 
 	apiAgent, err := db2sdk.WorkspaceAgent(
@@ -2399,19 +2366,46 @@ func (api *API) watchChatGit(rw http.ResponseWriter, r *http.Request) {
 			Message: "Internal error reading workspace agent.",
 			Detail:  err.Error(),
 		})
-		return
+		return uuid.Nil, false
 	}
 	if apiAgent.Status != codersdk.WorkspaceAgentConnected {
 		httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{
-			Message: codersdk.ChatGitWatchAgentStateMessage(apiAgent.Status),
+			Message: stateMessage(apiAgent.Status),
 		})
+		return uuid.Nil, false
+	}
+	return agent.ID, true
+}
+
+// @Summary Watch chat workspace git state via WebSockets
+// @Description Upgrades to a WebSocket. Each server message is either a `changes` message with a delta of repository changes after the previous message or an `error` message, and you can send `{"type": "refresh"}` to request an immediate re-scan.
+// @ID watch-chat-workspace-git-state-via-websockets
+// @Security CoderSessionToken
+// @Tags Chats
+// @Produce json
+// @Param chat path string true "Chat ID" format(uuid)
+// @Success 101 {object} codersdk.WorkspaceAgentGitServerMessage
+// @Router /api/v2/chats/{chat}/stream/git [get]
+func (api *API) watchChatGit(rw http.ResponseWriter, r *http.Request) {
+	var (
+		ctx    = r.Context()
+		chat   = httpmw.ChatParam(r)
+		logger = api.Logger.Named("chat_git_watcher").With(slog.F("chat_id", chat.ID))
+	)
+
+	if _, ok := api.authorizeChatWorkspaceExec(rw, r, chat, codersdk.ChatGitWatchNoWorkspaceMessage); !ok {
+		return
+	}
+
+	agentID, ok := api.connectedChatAgentID(rw, r, chat.WorkspaceID.UUID, codersdk.ChatGitWatchAgentStateMessage)
+	if !ok {
 		return
 	}
 
 	dialCtx, dialCancel := context.WithTimeout(ctx, 30*time.Second)
 	defer dialCancel()
 
-	agentConn, release, err := api.agentProvider.AgentConn(dialCtx, agent.ID)
+	agentConn, release, err := api.agentProvider.AgentConn(dialCtx, agentID)
 	if err != nil {
 		httpapi.Write(ctx, rw, http.StatusInternalServerError, codersdk.Response{
 			Message: "Internal error dialing workspace agent.",
@@ -2499,6 +2493,149 @@ proxyLoop:
 	_ = clientStream.Close(websocket.StatusGoingAway)
 }
 
+const (
+	chatDiffFileTooLargeMessage    = "File is too large to expand."
+	chatDiffFileInvalidUTF8Message = "Files that are not valid UTF-8 cannot be expanded."
+)
+
+func chatDiffFileTooLargeDetail() string {
+	return fmt.Sprintf("Files larger than %g MiB cannot load hidden context lines.", float64(codersdk.ChatDiffFileMaxSize)/(1<<20))
+}
+
+// EXPERIMENTAL: this endpoint is experimental and is subject to change.
+//
+// @Summary Get a file from a chat's workspace
+// @ID get-a-file-from-a-chats-workspace
+// @Security CoderSessionToken
+// @Tags Chats
+// @Produce json
+// @Param chat path string true "Chat ID" format(uuid)
+// @Param repo_root query string true "Caller-selected absolute directory in the workspace"
+// @Param path query string true "File path relative to repo_root"
+// @Success 200 {object} codersdk.ChatDiffFileContents
+// @Failure 400 {object} codersdk.Response
+// @Failure 403 {object} codersdk.Response
+// @Failure 404 {object} codersdk.Response
+// @Failure 409 {object} codersdk.Response "Restart the workspace to update the agent"
+// @Failure 413 {object} codersdk.Response
+// @Failure 422 {object} codersdk.Response "File contents are not valid UTF-8"
+// @Failure 500 {object} codersdk.Response
+// @Failure 502 {object} codersdk.Response
+// @Router /api/v2/chats/{chat}/diff/local-file [get]
+// @Description Returns the current file contents without changing line endings. Requires workspace SSH access. Paths and symlinks that leave the caller-selected repo_root are refused.
+//
+//nolint:revive // HTTP handler writes to ResponseWriter.
+func (api *API) getChatDiffLocalFile(rw http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	chat := httpmw.ChatParam(r)
+
+	query, queryErr := url.ParseQuery(r.URL.RawQuery)
+	parser := httpapi.NewQueryParamParser().RequiredNotEmpty("repo_root", "path")
+	repoRoot := parser.String(query, "", "repo_root")
+	filePath := parser.String(query, "", "path")
+
+	if queryErr != nil {
+		parser.Errors = append(parser.Errors, codersdk.ValidationError{Field: "query", Detail: "Query parameters must use valid URL encoding."})
+	}
+	parser.ErrorExcessParams(query)
+
+	if len(parser.Errors) > 0 {
+		httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{
+			Message:     "Query parameters have invalid values.",
+			Validations: parser.Errors,
+		})
+		return
+	}
+
+	workspace, ok := api.authorizeChatWorkspaceExec(rw, r, chat, "Chat has no workspace to read files from.")
+	if !ok {
+		return
+	}
+
+	// repo_root is caller-selected, so ApplicationConnect alone must not grant filesystem access.
+	if !api.Authorize(r, policy.ActionSSH, workspace) {
+		httpapi.Write(ctx, rw, http.StatusForbidden, codersdk.Response{
+			Message: "Reading workspace files requires SSH access to the workspace.",
+		})
+		return
+	}
+
+	agentID, ok := api.connectedChatAgentID(rw, r, chat.WorkspaceID.UUID, codersdk.ChatGitWatchAgentStateMessage)
+	if !ok {
+		return
+	}
+
+	dialCtx, dialCancel := context.WithTimeout(ctx, 30*time.Second)
+	agentConn, release, err := api.agentProvider.AgentConn(dialCtx, agentID)
+	dialCancel()
+	if err != nil {
+		api.writeChatDiffLocalFileError(ctx, rw, agentID, err)
+		return
+	}
+	defer release()
+
+	const limit = codersdk.ChatDiffFileMaxSize + 1
+	readCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+
+	reader, _, err := agentConn.ReadFileInRoot(readCtx, repoRoot, filePath, 0, limit)
+	if err != nil {
+		api.writeChatDiffLocalFileError(ctx, rw, agentID, err)
+		return
+	}
+	defer reader.Close()
+
+	contents, err := io.ReadAll(io.LimitReader(reader, limit))
+	if err != nil {
+		api.writeChatDiffLocalFileError(ctx, rw, agentID, err)
+		return
+	}
+
+	if int64(len(contents)) > codersdk.ChatDiffFileMaxSize {
+		httpapi.Write(ctx, rw, http.StatusRequestEntityTooLarge, codersdk.Response{
+			Message: chatDiffFileTooLargeMessage,
+			Detail:  chatDiffFileTooLargeDetail(),
+		})
+		return
+	}
+
+	if !utf8.Valid(contents) {
+		httpapi.Write(ctx, rw, http.StatusUnprocessableEntity, codersdk.Response{Message: chatDiffFileInvalidUTF8Message})
+		return
+	}
+
+	rw.Header().Set("Cache-Control", "no-store")
+	httpapi.Write(ctx, rw, http.StatusOK, codersdk.ChatDiffFileContents{Contents: string(contents)})
+}
+
+func (api *API) writeChatDiffLocalFileError(ctx context.Context, rw http.ResponseWriter, agentID uuid.UUID, err error) {
+	if ctx.Err() != nil {
+		return
+	}
+
+	// Agents that predate rooted reads reject the root query parameter.
+	if agentErr, ok := errors.AsType[*codersdk.Error](err); ok && agentErr.StatusCode() == http.StatusBadRequest {
+		for _, v := range agentErr.Validations {
+			if v.Field == "root" {
+				httpapi.Write(ctx, rw, http.StatusConflict, codersdk.Response{
+					Message: "Your workspace agent is out of date.",
+					Detail:  "Restart your workspace to expand the diff.",
+				})
+				return
+			}
+		}
+	}
+
+	const message = "Failed to read workspace file."
+	if writeAgentError(ctx, rw, err, message) {
+		return
+	}
+
+	// Transport errors can include the agent's tailnet URL.
+	api.Logger.Warn(ctx, "read chat diff file", slog.F("agent_id", agentID), slog.Error(err))
+	httpapi.Write(ctx, rw, http.StatusBadGateway, codersdk.Response{Message: message})
+}
+
 // EXPERIMENTAL: this endpoint is experimental and is subject to change.
 //
 // @Summary Connect to chat workspace desktop via WebSockets
@@ -2524,51 +2661,17 @@ func (api *API) watchChatDesktop(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	agents, err := api.Database.GetWorkspaceAgentsInLatestBuildByWorkspaceID(ctx, chat.WorkspaceID.UUID)
-	if err != nil {
-		httpapi.Write(ctx, rw, http.StatusInternalServerError, codersdk.Response{
-			Message: "Internal error fetching workspace agents.",
-			Detail:  err.Error(),
-		})
-		return
-	}
-	agent, err := agentselect.FindChatAgent(agents)
-	if err != nil {
-		httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{
-			Message: codersdk.ChatGitWatchNoEligibleAgentMessage,
-			Detail:  err.Error(),
-		})
-		return
-	}
-
-	apiAgent, err := db2sdk.WorkspaceAgent(
-		api.DERPMap(),
-		*api.TailnetCoordinator.Load(),
-		agent,
-		nil,
-		nil,
-		nil,
-		api.AgentInactiveDisconnectTimeout,
-		api.DeploymentValues.AgentFallbackTroubleshootingURL.String(),
-	)
-	if err != nil {
-		httpapi.Write(ctx, rw, http.StatusInternalServerError, codersdk.Response{
-			Message: "Internal error reading workspace agent.",
-			Detail:  err.Error(),
-		})
-		return
-	}
-	if apiAgent.Status != codersdk.WorkspaceAgentConnected {
-		httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{
-			Message: fmt.Sprintf("Agent state is %q, must be connected.", apiAgent.Status),
-		})
+	agentID, ok := api.connectedChatAgentID(rw, r, chat.WorkspaceID.UUID, func(status codersdk.WorkspaceAgentStatus) string {
+		return fmt.Sprintf("Agent state is %q, must be connected.", status)
+	})
+	if !ok {
 		return
 	}
 
 	dialCtx, dialCancel := context.WithTimeout(ctx, 30*time.Second)
 	defer dialCancel()
 
-	agentConn, release, err := api.agentProvider.AgentConn(dialCtx, agent.ID)
+	agentConn, release, err := api.agentProvider.AgentConn(dialCtx, agentID)
 	if err != nil {
 		httpapi.Write(ctx, rw, http.StatusInternalServerError, codersdk.Response{
 			Message: "Failed to dial workspace agent.",
@@ -3229,7 +3332,7 @@ func (api *API) sendChatMessage(
 	chat database.Chat,
 	req codersdk.CreateChatMessageRequest,
 ) (codersdk.CreateChatMessageResponse, error) {
-	contentBlocks, _, inputError := createChatInputFromParts(ctx, api.Database, chat.ID, chat.WorkspaceID, req.Content, "content")
+	contentBlocks, _, inputError := createChatInputFromParts(ctx, api.Database, chat.ID, chat.WorkspaceID, req.Content, "content", chatd.RejectUnavailableSkills)
 	if inputError != nil {
 		return codersdk.CreateChatMessageResponse{}, httperror.NewResponseError(http.StatusBadRequest, codersdk.Response{
 			Message: inputError.Message,
@@ -3482,7 +3585,7 @@ func (api *API) patchChatMessage(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	contentBlocks, _, inputError := createChatInputFromParts(ctx, api.Database, chat.ID, chat.WorkspaceID, req.Content, "content")
+	contentBlocks, _, inputError := createChatInputFromParts(ctx, api.Database, chat.ID, chat.WorkspaceID, req.Content, "content", chatd.UnavailableSkillsAsText)
 	if inputError != nil {
 		httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{
 			Message: inputError.Message,
@@ -3838,7 +3941,7 @@ func (api *API) patchChatQueuedMessage(rw http.ResponseWriter, r *http.Request) 
 		Editing:         req.Editing,
 	}
 	if req.Content != nil {
-		contentBlocks, _, inputError := createChatInputFromParts(ctx, api.Database, chat.ID, chat.WorkspaceID, req.Content, "content")
+		contentBlocks, _, inputError := createChatInputFromParts(ctx, api.Database, chat.ID, chat.WorkspaceID, req.Content, "content", chatd.UnavailableSkillsAsText)
 		if inputError != nil {
 			httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{
 				Message: inputError.Message,
@@ -4472,7 +4575,8 @@ func (api *API) proposeChatTitle(rw http.ResponseWriter, r *http.Request) {
 
 // @Summary Get chat diff contents
 // @Description Returns the diff for the pull request or branch a chat is tracking, fetched from the git provider.
-// @Description The `diff` field is empty when the chat tracks no repository, no git provider matches the remote, or the chat owner has no access token for it.
+// @Description The `diff` field is empty when the chat tracks no repository or no git provider matches the remote.
+// @Description When the chat owner has no usable token for the provider, `diff` is empty and `external_auth_required` is set.
 // @Description Set `origin` and `branch` together to pick one tracked ref, or omit both to use the chat's primary ref.
 // @ID get-chat-diff-contents
 // @Security CoderSessionToken
@@ -4749,40 +4853,65 @@ func (api *API) resolveChatDiffContents(
 		return result, nil
 	}
 
-	gp := api.resolveGitProvider(ctx, reference.RepositoryRef.RemoteOrigin)
+	gitConfig, gp := api.resolveExternalAuthConfig(ctx, reference.RepositoryRef.RemoteOrigin)
 	if gp == nil {
 		return result, nil
 	}
 
 	token, err := api.resolveChatGitAccessToken(ctx, chat.OwnerID, reference.RepositoryRef.RemoteOrigin)
 	if errors.Is(err, gitsync.ErrNoTokenAvailable) || token == nil {
-		// No token available; return metadata without fetching diff.
-		return result, nil
+		// No token available; return metadata and ask the owner to
+		// link the provider.
+		return api.withChatDiffExternalAuthRequired(result, gitConfig)
 	} else if err != nil {
 		return result, xerrors.Errorf("resolve git access token: %w", err)
 	}
 
+	var diff string
 	if reference.PullRequestURL != "" {
 		ref, ok := gp.ParsePullRequestURL(reference.PullRequestURL)
 		if !ok {
 			return result, xerrors.Errorf("invalid pull request URL %q", reference.PullRequestURL)
 		}
-		diff, err := gp.FetchPullRequestDiff(ctx, *token, ref)
-		if err != nil {
-			return result, err
-		}
-		result.Diff = diff
-		return result, nil
+		diff, err = gp.FetchPullRequestDiff(ctx, *token, ref)
+	} else {
+		diff, err = gp.FetchBranchDiff(ctx, *token, gitprovider.BranchRef{
+			Owner:  reference.RepositoryRef.Owner,
+			Repo:   reference.RepositoryRef.Repo,
+			Branch: reference.RepositoryRef.Branch,
+		})
 	}
-	diff, err := gp.FetchBranchDiff(ctx, *token, gitprovider.BranchRef{
-		Owner:  reference.RepositoryRef.Owner,
-		Repo:   reference.RepositoryRef.Repo,
-		Branch: reference.RepositoryRef.Branch,
-	})
+	if unauthorized, ok := errors.AsType[gitprovider.UnauthorizedError](err); ok {
+		api.Logger.Debug(ctx, "git provider rejected chat owner token for chat diff",
+			slog.F("chat_id", chat.ID),
+			slog.F("remote_origin", reference.RepositoryRef.RemoteOrigin),
+			slog.Error(unauthorized),
+		)
+		return api.withChatDiffExternalAuthRequired(result, gitConfig)
+	}
 	if err != nil {
 		return result, err
 	}
 	result.Diff = diff
+	return result, nil
+}
+
+// withChatDiffExternalAuthRequired marks result as needing the chat owner to
+// authenticate with config before the diff can be fetched.
+func (api *API) withChatDiffExternalAuthRequired(
+	result codersdk.ChatDiffContents,
+	config *externalauth.Config,
+) (codersdk.ChatDiffContents, error) {
+	authenticateURL, err := api.AccessURL.Parse(fmt.Sprintf("/external-auth/%s", config.ID))
+	if err != nil {
+		return result, xerrors.Errorf("build external auth url: %w", err)
+	}
+	result.ExternalAuthRequired = &codersdk.ChatDiffExternalAuth{
+		ProviderID:      config.ID,
+		DisplayName:     config.DisplayName,
+		DisplayIcon:     config.DisplayIcon,
+		AuthenticateURL: authenticateURL.String(),
+	}
 	return result, nil
 }
 
@@ -4924,9 +5053,21 @@ func selectChatDiffStatus(
 // (e.g. "github") and the gitprovider.Provider. Returns ("", nil)
 // if no matching config is found or no provider could be constructed.
 func (api *API) resolveExternalAuth(ctx context.Context, origin string) (providerType string, gp gitprovider.Provider) {
+	config, gp := api.resolveExternalAuthConfig(ctx, origin)
+	if gp == nil {
+		return "", nil
+	}
+	return strings.ToLower(strings.TrimSpace(config.Type)), gp
+}
+
+// resolveExternalAuthConfig finds the external auth config matching the
+// given remote origin URL and returns it with its gitprovider.Provider.
+// Returns (nil, nil) if no matching config is found or no provider could
+// be constructed.
+func (api *API) resolveExternalAuthConfig(ctx context.Context, origin string) (*externalauth.Config, gitprovider.Provider) {
 	origin = strings.TrimSpace(origin)
 	if origin == "" {
-		return "", nil
+		return nil, nil
 	}
 	for _, extAuth := range api.ExternalAuthConfigs {
 		if extAuth.Regex == nil || !extAuth.Regex.MatchString(origin) {
@@ -4944,9 +5085,9 @@ func (api *API) resolveExternalAuth(ctx context.Context, origin string) (provide
 		if p == nil {
 			continue
 		}
-		return strings.ToLower(strings.TrimSpace(extAuth.Type)), p
+		return extAuth, p
 	}
-	return "", nil
+	return nil, nil
 }
 
 // resolveGitProvider finds the external auth config matching the
@@ -5822,7 +5963,6 @@ func (api *API) putOrganizationChatModelOverride(rw http.ResponseWriter, r *http
 		return
 	}
 
-	response := codersdk.ChatModelOverrideResponse{Context: overrideContext}
 	trimmedModelConfigID := strings.TrimSpace(req.ModelConfigID)
 	if trimmedModelConfigID == "" {
 		if req.ReasoningEffort != nil {
@@ -5831,10 +5971,18 @@ func (api *API) putOrganizationChatModelOverride(rw http.ResponseWriter, r *http
 			})
 			return
 		}
-		err := api.Database.DeleteChatOrganizationModelOverride(ctx, database.DeleteChatOrganizationModelOverrideParams{
-			OrganizationID: organization.ID,
-			Context:        string(overrideContext),
-		})
+		var deleted database.ChatOrganizationModelOverride
+		err := api.Database.InTx(func(tx database.Store) error {
+			var err error
+			deleted, err = tx.DeleteChatOrganizationModelOverride(ctx, database.DeleteChatOrganizationModelOverrideParams{
+				OrganizationID: organization.ID,
+				Context:        string(overrideContext),
+			})
+			if xerrors.Is(err, sql.ErrNoRows) {
+				return nil
+			}
+			return err
+		}, &database.TxOptions{Isolation: sql.LevelSerializable, SerialMaxAttempts: 3})
 		if err != nil {
 			httpapi.Write(ctx, rw, http.StatusInternalServerError, codersdk.Response{
 				Message: fmt.Sprintf("Internal error clearing %s model override.", overrideContext),
@@ -5842,7 +5990,15 @@ func (api *API) putOrganizationChatModelOverride(rw http.ResponseWriter, r *http
 			})
 			return
 		}
-		httpapi.Write(ctx, rw, http.StatusOK, response)
+		httpapi.Write(ctx, rw, http.StatusOK, codersdk.ChatModelOverrideResponse{Context: overrideContext})
+		if deleted.ID != uuid.Nil {
+			aReq, commit := audit.InitRequest[database.ChatOrganizationModelOverride](rw, &audit.RequestParams{
+				Audit: *api.Auditor.Load(), Log: api.Logger, Request: r,
+				OrganizationID: organization.ID, Action: database.AuditActionDelete,
+			})
+			aReq.Old = deleted
+			commit()
+		}
 		return
 	}
 
@@ -5854,14 +6010,11 @@ func (api *API) putOrganizationChatModelOverride(rw http.ResponseWriter, r *http
 		})
 		return
 	}
-	// The explicit ActionUpdate authorization above gates this endpoint. Look
-	// the referenced model up under a system context so a custom role that
-	// grants update without read can still use the endpoint; organization
-	// ownership is enforced inside the validation.
+	// Validation checks the referenced model belongs to this organization
+	// without requiring the caller to have access to that model.
 	//nolint:gocritic // See above.
-	status, validationResponse := validateChatModelOverride(
+	status, validationResponse := api.validateChatModelOverride(
 		dbauthz.AsSystemRestricted(ctx),
-		api.Database,
 		organization.ID,
 		overrideContext,
 		&modelConfigID,
@@ -5872,31 +6025,58 @@ func (api *API) putOrganizationChatModelOverride(rw http.ResponseWriter, r *http
 		return
 	}
 
-	row := database.ChatOrganizationModelOverride{
-		OrganizationID:  organization.ID,
-		Context:         string(overrideContext),
-		ModelConfigID:   modelConfigID,
-		ReasoningEffort: sql.NullString{String: derefOrEmpty(req.ReasoningEffort), Valid: req.ReasoningEffort != nil},
-	}
-	err = api.Database.UpsertChatOrganizationModelOverride(ctx, database.UpsertChatOrganizationModelOverrideParams{
-		OrganizationID:  row.OrganizationID,
-		Context:         row.Context,
-		ModelConfigID:   row.ModelConfigID,
-		ReasoningEffort: row.ReasoningEffort,
-	})
+	var old, row database.ChatOrganizationModelOverride
+	err = api.Database.InTx(func(tx database.Store) error {
+		var err error
+		old, err = tx.GetChatOrganizationModelOverride(ctx, database.GetChatOrganizationModelOverrideParams{
+			OrganizationID: organization.ID, Context: string(overrideContext),
+		})
+		if err != nil && !xerrors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+		row, err = tx.UpsertChatOrganizationModelOverride(ctx, database.UpsertChatOrganizationModelOverrideParams{
+			OrganizationID:  organization.ID,
+			Context:         string(overrideContext),
+			ModelConfigID:   modelConfigID,
+			ReasoningEffort: sql.NullString{String: derefOrEmpty(req.ReasoningEffort), Valid: req.ReasoningEffort != nil},
+		})
+		return err
+	}, &database.TxOptions{Isolation: sql.LevelSerializable, SerialMaxAttempts: 3})
 	if database.IsForeignKeyViolation(err) {
 		httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{Message: "Invalid model_config_id."})
 		return
 	}
 	if err != nil {
+		if httpapi.Is404Error(err) {
+			httpapi.ResourceNotFound(rw)
+			return
+		}
 		httpapi.Write(ctx, rw, http.StatusInternalServerError, codersdk.Response{
 			Message: fmt.Sprintf("Internal error updating %s model override.", overrideContext),
 			Detail:  err.Error(),
 		})
 		return
 	}
-	response = chatOrganizationModelOverrideResponse(row)
-	httpapi.Write(ctx, rw, http.StatusOK, response)
+	httpapi.Write(ctx, rw, http.StatusOK, chatOrganizationModelOverrideResponse(row))
+	auditChatModelOverrideUpsert(api, rw, r, organization.ID, old, row)
+}
+
+func auditChatModelOverrideUpsert[T interface {
+	database.ChatOrganizationModelOverride | database.AuditableChatUserModelOverride
+}](api *API, rw http.ResponseWriter, r *http.Request, organizationID uuid.UUID, old, row T) {
+	if old == row {
+		return
+	}
+	action := database.AuditActionWrite
+	if audit.ResourceID(old) == uuid.Nil {
+		action = database.AuditActionCreate
+	}
+	aReq, commit := audit.InitRequest[T](rw, &audit.RequestParams{
+		Audit: *api.Auditor.Load(), Log: api.Logger, Request: r,
+		OrganizationID: organizationID, Action: action,
+	})
+	aReq.Old, aReq.New = old, row
+	commit()
 }
 
 func readChatPersonalModelOverrideContext(
@@ -6299,7 +6479,8 @@ func (api *API) putUserChatPersonalModelOverride(rw http.ResponseWriter, r *http
 			httpapi.Write(ctx, rw, status, *validationResponse)
 			return
 		}
-		status, validationResponse = validateChatModelOverrideEffort(modelConfig, reasoningEffort)
+		model := convertChatModelConfig(modelConfig, api.chatModelConfigProviderType(ctx, modelConfig))
+		status, validationResponse = validateChatModelOverrideEffort(model, reasoningEffort)
 		if validationResponse != nil {
 			httpapi.Write(ctx, rw, status, *validationResponse)
 			return
@@ -6310,14 +6491,25 @@ func (api *API) putUserChatPersonalModelOverride(rw http.ResponseWriter, r *http
 		return
 	}
 
-	err = api.Database.UpsertChatUserModelOverride(ctx, database.UpsertChatUserModelOverrideParams{
-		UserID:          member.UserID,
-		OrganizationID:  organization.ID,
-		Context:         string(overrideContext),
-		Mode:            string(req.Mode),
-		ModelConfigID:   modelConfigID,
-		ReasoningEffort: sql.NullString{String: derefOrEmpty(reasoningEffort), Valid: reasoningEffort != nil},
-	})
+	var old, row database.ChatUserModelOverride
+	err = api.Database.InTx(func(tx database.Store) error {
+		var err error
+		old, err = tx.GetChatUserModelOverride(ctx, database.GetChatUserModelOverrideParams{
+			UserID: member.UserID, OrganizationID: organization.ID, Context: string(overrideContext),
+		})
+		if err != nil && !xerrors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+		row, err = tx.UpsertChatUserModelOverride(ctx, database.UpsertChatUserModelOverrideParams{
+			UserID:          member.UserID,
+			OrganizationID:  organization.ID,
+			Context:         string(overrideContext),
+			Mode:            string(req.Mode),
+			ModelConfigID:   modelConfigID,
+			ReasoningEffort: sql.NullString{String: derefOrEmpty(reasoningEffort), Valid: reasoningEffort != nil},
+		})
+		return err
+	}, &database.TxOptions{Isolation: sql.LevelSerializable, SerialMaxAttempts: 3})
 	if database.IsForeignKeyViolation(err) {
 		httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{
 			Message: "Invalid model_config_id: model config not found or disabled.",
@@ -6336,6 +6528,7 @@ func (api *API) putUserChatPersonalModelOverride(rw http.ResponseWriter, r *http
 		return
 	}
 	rw.WriteHeader(http.StatusNoContent)
+	auditChatModelOverrideUpsert(api, rw, r, organization.ID, old.Auditable(member.Username), row.Auditable(member.Username))
 }
 
 func (api *API) deploymentChatDebugLoggingEnabled() bool {
@@ -6548,6 +6741,11 @@ func (api *API) getChatAdvisorConfig(rw http.ResponseWriter, r *http.Request) {
 // @Router /api/v2/chats/config/advisor [put]
 func (api *API) putChatAdvisorConfig(rw http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
+	aReq, commitAudit := audit.InitRequestWithCancel[database.ChatOperationalSettings](rw, &audit.RequestParams{
+		Audit: *api.Auditor.Load(), Log: api.Logger, Request: r, Action: database.AuditActionWrite,
+	})
+	aReq.New.ID = uuid.New()
+	defer commitAudit(true)
 	if !api.Authorize(r, policy.ActionUpdate, rbac.ResourceDeploymentConfig) {
 		httpapi.Forbidden(rw)
 		return
@@ -6583,7 +6781,19 @@ func (api *API) putChatAdvisorConfig(rw http.ResponseWriter, r *http.Request) {
 		})
 		return
 	}
-	if err := api.Database.UpsertChatAdvisorConfig(ctx, string(raw)); err != nil {
+	var old codersdk.UpdateAdvisorConfigRequest
+	err = api.Database.InTx(func(tx database.Store) error {
+		oldRaw, err := tx.GetChatAdvisorConfig(ctx)
+		if err != nil {
+			return err
+		}
+		old = codersdk.UpdateAdvisorConfigRequest{}
+		if err := json.Unmarshal([]byte(oldRaw), &old); err != nil {
+			return xerrors.Errorf("decode stored advisor configuration: %w", err)
+		}
+		return tx.UpsertChatAdvisorConfig(ctx, string(raw))
+	}, &database.TxOptions{Isolation: sql.LevelSerializable, SerialMaxAttempts: 3})
+	if err != nil {
 		httpapi.Write(ctx, rw, http.StatusInternalServerError, codersdk.Response{
 			Message: "Internal error updating advisor configuration.",
 			Detail:  err.Error(),
@@ -6592,8 +6802,18 @@ func (api *API) putChatAdvisorConfig(rw http.ResponseWriter, r *http.Request) {
 	}
 
 	publishChatConfigEvent(api.Logger, api.Pubsub, pubsub.ChatConfigEventAdvisorConfig, uuid.Nil)
-
 	rw.WriteHeader(http.StatusNoContent)
+
+	if old == req {
+		commitAudit(false)
+		return
+	}
+	aReq.Old = database.ChatOperationalSettings{
+		AdvisorMaxUsesPerRun:   old.MaxUsesPerRun,
+		AdvisorMaxOutputTokens: old.MaxOutputTokens,
+	}
+	aReq.New.AdvisorMaxUsesPerRun = req.MaxUsesPerRun
+	aReq.New.AdvisorMaxOutputTokens = req.MaxOutputTokens
 }
 
 // @Summary Get chat workspace time to live
@@ -7710,7 +7930,7 @@ func (api *API) postChatWorkspaceFile(rw http.ResponseWriter, r *http.Request) {
 		clock: api.Clock,
 		report: func() {
 			api.WorkspaceUsageTracker.Add(workspace.ID)
-			workspacestats.ActivityBumpWorkspace(bumpCtx, api.Logger.Named("activity_bump"), api.Database, workspace.ID, time.Time{}, workspacestats.ActivityBumpReasonChatWorkspaceUpload)
+			workspacestats.ActivityBumpWorkspace(bumpCtx, api.Logger.Named("activity_bump"), api.Database, workspace.ID, time.Time{}, workspacestats.ActivityBumpReasonChatWorkspaceUpload, database.WorkspaceBuildDeadlineSource{Type: codersdk.WorkspaceBuildDeadlineSourceTypeChatWorkspaceUpload})
 		},
 	}
 	body.reportNow()
@@ -7875,7 +8095,7 @@ func createChatInputFromRequest(ctx context.Context, db database.Store, req code
 	}
 	// Chat creation has no chat ID yet, so workspace-file-reference
 	// parts are rejected (they require an existing chat's uploads).
-	content, pasteData, inputError := createChatInputFromParts(ctx, db, uuid.Nil, uuid.NullUUID{}, req.Content, "content")
+	content, pasteData, inputError := createChatInputFromParts(ctx, db, uuid.Nil, uuid.NullUUID{}, req.Content, "content", chatd.RejectUnavailableSkills)
 	if inputError != nil {
 		return nil, "", inputError
 	}
@@ -7901,6 +8121,7 @@ func createChatInputFromParts(
 	chatWorkspaceID uuid.NullUUID,
 	parts []codersdk.ChatInputPart,
 	fieldName string,
+	skillPolicy chatd.UnavailableSkillPolicy,
 ) ([]codersdk.ChatMessagePart, map[uuid.UUID][]byte, *codersdk.Response) {
 	if len(parts) == 0 {
 		return nil, nil, &codersdk.Response{
@@ -8053,12 +8274,14 @@ func createChatInputFromParts(
 			case codersdk.ChatSkillSourcePersonal, codersdk.ChatSkillSourceOrganization,
 				codersdk.ChatSkillSourceProject, codersdk.ChatSkillSourceWorkspace:
 			default:
-				return nil, nil, &codersdk.Response{
-					Message: "Invalid input part.",
-					Detail:  fmt.Sprintf("%s[%d].skill_source %q is not supported.", fieldName, i, part.SkillSource),
+				if skillPolicy != chatd.UnavailableSkillsAsText {
+					return nil, nil, &codersdk.Response{
+						Message: "Invalid input part.",
+						Detail:  fmt.Sprintf("%s[%d].skill_source %q is not supported.", fieldName, i, part.SkillSource),
+					}
 				}
 			}
-			if !workspacesdk.SkillNamePattern.MatchString(part.SkillName) || len(part.SkillName) > skills.MaxPersonalSkillNameBytes {
+			if !codersdk.SkillNamePattern.MatchString(part.SkillName) || len(part.SkillName) > codersdk.MaxSkillNameBytes {
 				return nil, nil, &codersdk.Response{
 					Message: "Invalid input part.",
 					Detail:  fmt.Sprintf("%s[%d].skill_name must be a kebab-case skill name.", fieldName, i),
@@ -8278,7 +8501,7 @@ func (api *API) upsertUserAIProviderKey(rw http.ResponseWriter, r *http.Request)
 		return
 	}
 	if !provider.Enabled {
-		writeChatProviderPreconditionError(ctx, rw, errChatProviderDisabled)
+		writeChatModelConfigWriteError(ctx, rw, errChatProviderDisabled, "AI provider is disabled.")
 		return
 	}
 	var req codersdk.CreateUserAIProviderKeyRequest
@@ -8551,12 +8774,17 @@ func (api *API) inChatModelConfigWriteTx(
 	return api.Database.InTx(func(tx database.Store) error {
 		// organization_id is immutable. UpdateChatModelConfig cannot change it,
 		// so a lock key from a pre-lock read stays correct.
-		lockID := database.GenLockID("chat_model_config_writes:" + organizationID.String())
-		if err := tx.AcquireLock(ctx, lockID); err != nil {
+		if err := tx.AcquireLock(ctx, chatModelConfigWriteLockID(organizationID)); err != nil {
 			return xerrors.Errorf("acquire chat model config write lock: %w", err)
 		}
 		return fn(tx)
 	}, &database.TxOptions{Isolation: sql.LevelReadCommitted})
+}
+
+// chatModelConfigWriteLockID is the advisory lock that serializes chat model
+// config writes in one organization.
+func chatModelConfigWriteLockID(organizationID uuid.UUID) int64 {
+	return database.GenLockID("chat_model_config_writes:" + organizationID.String())
 }
 
 type chatModelConfigAuditTransition struct {
@@ -8636,18 +8864,78 @@ func (api *API) createChatModelConfig(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if req.AIProviderID == nil {
-		httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{Message: "AI provider ID is required."})
+	insert, invalid := PrepareChatModelConfigInsert(organization.ID, apiKey.UserID, req.CreateChatModelRequest)
+	if invalid != nil {
+		httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{
+			Message: invalid.Message,
+			Detail:  invalid.Detail,
+		})
 		return
 	}
-	aiProviderID := uuid.NullUUID{UUID: *req.AIProviderID, Valid: true}
+
+	// The write ensures the configuration's AI Governance model with system
+	// privileges, so authorize the create before it.
+	if !api.Authorize(r, policy.ActionCreate, rbac.ResourceChatModelConfig.InOrg(organization.ID)) {
+		httpapi.Forbidden(rw)
+		return
+	}
+
+	var created CreatedChatModelConfig
+	err := api.inChatModelConfigWriteTx(ctx, organization.ID, func(tx database.Store) error {
+		var err error
+		created, err = CreateChatModelConfigInTx(ctx, tx, insert)
+		return err
+	})
+	if err != nil {
+		writeChatModelConfigWriteError(ctx, rw, err, "Failed to create chat model config.")
+		return
+	}
+
+	aReq.New = created.Config
+	api.auditTransitionsAndPublishChatModelConfigCreate(ctx, r, apiKey.UserID, created)
+
+	httpapi.Write(ctx, rw, http.StatusCreated, convertChatModelConfig(created.Config, created.ProviderType))
+}
+
+// ChatModelConfigFieldError is an error with one field of a chat model config
+// create request. Field is the JSON name of the field that has the error.
+type ChatModelConfigFieldError struct {
+	Field   string
+	Message string
+	Detail  string
+}
+
+// ChatModelConfigInsert is a chat model config create request that
+// PrepareChatModelConfigInsert has validated. Its fields are unexported so the
+// stored values can't change after validation, and so the call config that
+// CreateChatModelConfigInTx checks against the provider is the one it stores.
+type ChatModelConfigInsert struct {
+	params      database.InsertChatModelConfigParams
+	modelConfig *codersdk.ChatModelCallConfig
+}
+
+// PrepareChatModelConfigInsert validates a chat model config create request
+// and builds the insert. It checks only what can be checked without the
+// database. CreateChatModelConfigInTx checks the provider.
+func PrepareChatModelConfigInsert(
+	organizationID uuid.UUID,
+	userID uuid.UUID,
+	req codersdk.CreateChatModelRequest,
+) (ChatModelConfigInsert, *ChatModelConfigFieldError) {
+	var invalid ChatModelConfigInsert
+	if req.AIProviderID == nil {
+		return invalid, &ChatModelConfigFieldError{
+			Field:   "ai_provider_id",
+			Message: "AI provider ID is required.",
+		}
+	}
 
 	model := strings.TrimSpace(req.Model)
 	if model == "" {
-		httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{
+		return invalid, &ChatModelConfigFieldError{
+			Field:   "model",
 			Message: "Model is required.",
-		})
-		return
+		}
 	}
 
 	enabled := true
@@ -8660,11 +8948,11 @@ func (api *API) createChatModelConfig(rw http.ResponseWriter, r *http.Request) {
 	}
 
 	if req.ContextLimit == nil || *req.ContextLimit <= 0 {
-		httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{
+		return invalid, &ChatModelConfigFieldError{
+			Field:   "context_limit",
 			Message: "Context limit is required.",
 			Detail:  "context_limit must be greater than zero.",
-		})
-		return
+		}
 	}
 	contextLimit := *req.ContextLimit
 
@@ -8673,30 +8961,30 @@ func (api *API) createChatModelConfig(rw http.ResponseWriter, r *http.Request) {
 		defaultCompressionThresholdForContextLimit(contextLimit),
 	)
 	if thresholdErr != nil {
-		httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{
+		return invalid, &ChatModelConfigFieldError{
+			Field:   "compression_threshold",
 			Message: "Invalid compression threshold.",
 			Detail:  thresholdErr.Error(),
-		})
-		return
+		}
 	}
 
 	modelConfigRaw, modelConfigErr := marshalChatModelCallConfig(req.ModelConfig)
 	if modelConfigErr != nil {
-		httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{
+		return invalid, &ChatModelConfigFieldError{
+			Field:   "model_config",
 			Message: "Invalid model config.",
 			Detail:  modelConfigErr.Error(),
-		})
-		return
+		}
 	}
 
 	// Seed the everyone-in-org read entry so the config stays visible to
 	// members once ACLs are enforced; the Everyone group shares the
 	// organization's ID.
 	everyoneReadACL := database.ChatACL{
-		organization.ID.String(): {Permissions: []policy.Action{policy.ActionRead}},
+		organizationID.String(): {Permissions: []policy.Action{policy.ActionRead}},
 	}
 
-	insertParams := database.InsertChatModelConfigParams{
+	params := database.InsertChatModelConfigParams{
 		Model:                model,
 		DisplayName:          strings.TrimSpace(req.DisplayName),
 		Enabled:              enabled,
@@ -8704,90 +8992,187 @@ func (api *API) createChatModelConfig(rw http.ResponseWriter, r *http.Request) {
 		ContextLimit:         contextLimit,
 		CompressionThreshold: compressionThreshold,
 		Options:              modelConfigRaw,
-		AIProviderID:         aiProviderID,
-		CreatedBy:            uuid.NullUUID{UUID: apiKey.UserID, Valid: apiKey.UserID != uuid.Nil},
-		UpdatedBy:            uuid.NullUUID{UUID: apiKey.UserID, Valid: apiKey.UserID != uuid.Nil},
-		OrganizationID:       organization.ID,
+		AIProviderID:         uuid.NullUUID{UUID: *req.AIProviderID, Valid: true},
+		AIModelID:            uuid.NullUUID{}, // Set by CreateChatModelConfigInTx.
+		CreatedBy:            uuid.NullUUID{UUID: userID, Valid: userID != uuid.Nil},
+		UpdatedBy:            uuid.NullUUID{UUID: userID, Valid: userID != uuid.Nil},
+		OrganizationID:       organizationID,
 		GroupACL:             everyoneReadACL,
 		UserACL:              database.ChatACL{},
 	}
+	return ChatModelConfigInsert{params: params, modelConfig: req.ModelConfig}, nil
+}
 
-	var (
-		inserted         database.ChatModelConfig
-		providerType     database.AIProviderType
-		auditTransitions []chatModelConfigAuditTransition
-	)
-	err := api.inChatModelConfigWriteTx(ctx, insertParams.OrganizationID, func(tx database.Store) error {
-		currentDefault, err := tx.GetDefaultChatModelConfig(ctx, insertParams.OrganizationID)
-		defaultExists := err == nil
-		if err != nil && !xerrors.Is(err, sql.ErrNoRows) {
-			return xerrors.Errorf("get default model config: %w", err)
-		}
-		insertAsDefault := isDefault || !defaultExists
+// CreatedChatModelConfig is a chat model config written by
+// CreateChatModelConfigInTx. Pass it to AfterChatModelConfigCreated once the
+// transaction commits.
+type CreatedChatModelConfig struct {
+	// Config is the row as it was when CreateChatModelConfigInTx returned. A
+	// later create in the same transaction that becomes the default unsets
+	// its IsDefault, so read the row again for its final state.
+	Config       database.ChatModelConfig
+	ProviderType database.AIProviderType
 
-		if insertAsDefault && defaultExists {
-			if err := tx.UnsetDefaultChatModelConfigs(ctx, insertParams.OrganizationID); err != nil {
-				return xerrors.Errorf("unset default model configs: %w", err)
-			}
-			//nolint:gocritic // The create write owns authorization for this transition.
-			demoted, err := tx.GetChatModelConfigByID(dbauthz.AsSystemRestricted(ctx), currentDefault.ID)
-			if err != nil {
-				return xerrors.Errorf("refresh demoted default chat model config: %w", err)
-			}
-			auditTransitions = append(auditTransitions, chatModelConfigAuditTransition{Old: currentDefault, New: demoted})
-		}
-		insertParams.IsDefault = insertAsDefault
+	// defaultTransitions are other configs whose default flag changed.
+	defaultTransitions []chatModelConfigAuditTransition
+}
 
-		config, err := tx.InsertChatModelConfig(ctx, insertParams)
-		if err != nil {
-			if database.IsForeignKeyViolation(err, database.ForeignKeyChatModelConfigsAIProviderID) {
-				return errChatProviderMissing
-			}
-			return err
-		}
-		inserted = config
+// CreateChatModelConfigInTx inserts a chat model config and keeps the
+// organization's single default. tx must be a transaction. It takes the
+// organization's chat model config write lock itself, so a caller that already
+// holds it through WithChatModelConfigWriteLock is not blocked.
+//
+// It ensures the config's AI Governance model with system privileges, so the
+// caller must authorize creating the chat model config before calling it.
+func CreateChatModelConfigInTx(
+	ctx context.Context,
+	tx database.Store,
+	insert ChatModelConfigInsert,
+) (CreatedChatModelConfig, error) {
+	var created CreatedChatModelConfig
+	insertParams := insert.params
 
-		//nolint:gocritic // The provider fetch only reads the redacted descriptor fields.
-		lockedAIProvider, err := tx.GetAIProviderSummaryByIDForReferenceLock(dbauthz.AsAIProviderMetadataReader(ctx), insertParams.AIProviderID.UUID)
-		if err != nil {
-			if xerrors.Is(err, sql.ErrNoRows) {
-				return errChatProviderMissing
-			}
-			return xerrors.Errorf("get AI provider for create: %w", err)
-		}
-		if !lockedAIProvider.Enabled {
-			return errChatProviderDisabled
-		}
-		if err := validateChatModelConfigProviderModel(lockedAIProvider, req.ModelConfig); err != nil {
-			return err
-		}
-		providerType = lockedAIProvider.Type
-
-		transition, err := ensureDefaultChatModelConfig(ctx, tx, insertParams.OrganizationID)
-		if err != nil {
-			return err
-		}
-		if transition != nil {
-			auditTransitions = append(auditTransitions, *transition)
-		}
-
-		refreshedConfig, err := tx.GetChatModelConfigByID(ctx, inserted.ID)
-		if err != nil {
-			return xerrors.Errorf("refresh inserted chat model config: %w", err)
-		}
-		inserted = refreshedConfig
-		return nil
-	})
-	if err != nil {
-		writeChatModelConfigWriteError(ctx, rw, err, "Failed to create chat model config.")
-		return
+	// AcquireLock is a transaction-scoped advisory lock that the same
+	// transaction can take again, so this only blocks callers that don't
+	// hold the lock yet.
+	if err := tx.AcquireLock(ctx, chatModelConfigWriteLockID(insertParams.OrganizationID)); err != nil {
+		return created, xerrors.Errorf("acquire chat model config write lock: %w", err)
 	}
 
-	aReq.New = inserted
-	api.auditChatModelConfigTransitions(ctx, r, apiKey.UserID, http.StatusCreated, auditTransitions)
-	publishChatConfigEvent(api.Logger, api.Pubsub, pubsub.ChatConfigEventModelConfig, inserted.ID)
+	insertAsDefault, demotion, err := demoteDefaultChatModelConfigForInsert(ctx, tx, insertParams)
+	if err != nil {
+		return created, err
+	}
+	if demotion != nil {
+		created.defaultTransitions = append(created.defaultTransitions, *demotion)
+	}
+	insertParams.IsDefault = insertAsDefault
 
-	httpapi.Write(ctx, rw, http.StatusCreated, convertChatModelConfig(inserted, providerType))
+	insertParams.AIModelID, err = ensureChatModelConfigAIModel(ctx, tx, insertParams.OrganizationID, insertParams.AIProviderID.UUID, insertParams.Model)
+	if err != nil {
+		return created, err
+	}
+
+	inserted, err := tx.InsertChatModelConfig(ctx, insertParams)
+	if database.IsForeignKeyViolation(err, database.ForeignKeyChatModelConfigsAIProviderID) {
+		return created, errChatProviderMissing
+	}
+	if err != nil {
+		return created, err
+	}
+
+	created.ProviderType, err = lockChatModelConfigProvider(ctx, tx, insertParams.AIProviderID.UUID, insert.modelConfig)
+	if err != nil {
+		return created, err
+	}
+
+	transition, err := ensureDefaultChatModelConfig(ctx, tx, insertParams.OrganizationID)
+	if err != nil {
+		return created, err
+	}
+	if transition != nil {
+		created.defaultTransitions = append(created.defaultTransitions, *transition)
+	}
+
+	created.Config, err = tx.GetChatModelConfigByID(ctx, inserted.ID)
+	if err != nil {
+		return created, xerrors.Errorf("refresh inserted chat model config: %w", err)
+	}
+	return created, nil
+}
+
+// demoteDefaultChatModelConfigForInsert decides whether the config in
+// insertParams becomes the organization's default. It does when insertParams
+// asks for it or when the organization has no default yet. A current default
+// that loses the flag is unset and returned as an audit transition.
+func demoteDefaultChatModelConfigForInsert(
+	ctx context.Context,
+	tx database.Store,
+	insertParams database.InsertChatModelConfigParams,
+) (bool, *chatModelConfigAuditTransition, error) {
+	organizationID := insertParams.OrganizationID
+	currentDefault, err := tx.GetDefaultChatModelConfig(ctx, organizationID)
+	if xerrors.Is(err, sql.ErrNoRows) {
+		return true, nil, nil
+	}
+	if err != nil {
+		return false, nil, xerrors.Errorf("get default model config: %w", err)
+	}
+	if !insertParams.IsDefault {
+		return false, nil, nil
+	}
+
+	if err := tx.UnsetDefaultChatModelConfigs(ctx, organizationID); err != nil {
+		return false, nil, xerrors.Errorf("unset default model configs: %w", err)
+	}
+	//nolint:gocritic // The create write owns authorization for this transition.
+	demoted, err := tx.GetChatModelConfigByID(dbauthz.AsSystemRestricted(ctx), currentDefault.ID)
+	if err != nil {
+		return false, nil, xerrors.Errorf("refresh demoted default chat model config: %w", err)
+	}
+	return true, &chatModelConfigAuditTransition{Old: currentDefault, New: demoted}, nil
+}
+
+// lockChatModelConfigProvider locks the provider a new config references,
+// so it can't be deleted or disabled before the write commits, and checks
+// that the call config suits it. It returns the provider type.
+func lockChatModelConfigProvider(
+	ctx context.Context,
+	tx database.Store,
+	providerID uuid.UUID,
+	modelConfig *codersdk.ChatModelCallConfig,
+) (database.AIProviderType, error) {
+	//nolint:gocritic // The provider fetch only reads the redacted descriptor fields.
+	provider, err := tx.GetAIProviderSummaryByIDForReferenceLock(dbauthz.AsAIProviderMetadataReader(ctx), providerID)
+	if xerrors.Is(err, sql.ErrNoRows) {
+		return "", errChatProviderMissing
+	}
+	if err != nil {
+		return "", xerrors.Errorf("get AI provider for create: %w", err)
+	}
+	if !provider.Enabled {
+		return "", errChatProviderDisabled
+	}
+	if err := validateChatModelConfigProviderModel(provider, modelConfig); err != nil {
+		return "", err
+	}
+	return provider.Type, nil
+}
+
+// WithChatModelConfigWriteLock runs fn in a transaction that holds the
+// organization's chat model config write lock. See inChatModelConfigWriteTx.
+func (api *API) WithChatModelConfigWriteLock(ctx context.Context, organizationID uuid.UUID, fn func(tx database.Store) error) error {
+	return api.inChatModelConfigWriteTx(ctx, organizationID, fn)
+}
+
+// AfterChatModelConfigCreated records audit entries for a chat model config
+// created through CreateChatModelConfigInTx, and for configs whose default
+// flag changed with it, then tells subscribers about the new config. Call it
+// only after the transaction commits.
+func (api *API) AfterChatModelConfigCreated(ctx context.Context, r *http.Request, userID uuid.UUID, created CreatedChatModelConfig) {
+	auditor := api.Auditor.Load()
+	audit.BackgroundAudit(context.WithoutCancel(ctx), &audit.BackgroundAuditParams[database.ChatModelConfig]{
+		Audit:          *auditor,
+		Log:            api.Logger,
+		UserID:         userID,
+		RequestID:      httpmw.RequestID(r),
+		Status:         http.StatusCreated,
+		IP:             r.RemoteAddr,
+		UserAgent:      r.UserAgent(),
+		Action:         database.AuditActionCreate,
+		OrganizationID: created.Config.OrganizationID,
+		New:            created.Config,
+	})
+	api.auditTransitionsAndPublishChatModelConfigCreate(ctx, r, userID, created)
+}
+
+// auditTransitionsAndPublishChatModelConfigCreate records audit entries for
+// configs whose default flag changed with a create, then tells subscribers
+// about the new config. Every create caller runs it after the commit; they
+// differ only in how they audit the create itself.
+func (api *API) auditTransitionsAndPublishChatModelConfigCreate(ctx context.Context, r *http.Request, userID uuid.UUID, created CreatedChatModelConfig) {
+	api.auditChatModelConfigTransitions(ctx, r, userID, http.StatusCreated, created.defaultTransitions)
+	publishChatConfigEvent(api.Logger, api.Pubsub, pubsub.ChatConfigEventModelConfig, created.Config.ID)
 }
 
 // @Summary Update an AI model
@@ -8932,8 +9317,20 @@ func (api *API) updateChatModelConfig(rw http.ResponseWriter, r *http.Request) {
 			CompressionThreshold: compressionThreshold,
 			Options:              modelConfigRaw,
 			AIProviderID:         aiProviderID,
+			AIModelID:            lockedExisting.AIModelID,
 			UpdatedBy:            uuid.NullUUID{UUID: apiKey.UserID, Valid: apiKey.UserID != uuid.Nil},
 			ID:                   lockedExisting.ID,
+		}
+
+		// A new provider or model needs its own AI Governance model, which
+		// chat_model_configs_ai_model_fkey enforces. An unchanged key keeps
+		// the model the configuration already serves.
+		keyChanged := updateParams.AIProviderID != lockedExisting.AIProviderID || updateParams.Model != lockedExisting.Model
+		if updateParams.AIProviderID.Valid && (keyChanged || !updateParams.AIModelID.Valid) {
+			updateParams.AIModelID, err = ensureChatModelConfigAIModel(ctx, tx, lockedExisting.OrganizationID, updateParams.AIProviderID.UUID, updateParams.Model)
+			if err != nil {
+				return err
+			}
 		}
 
 		// An update that touches neither the provider nor the model cannot
@@ -9179,9 +9576,32 @@ func chatModelConfigToUpdateParams(
 		CompressionThreshold: config.CompressionThreshold,
 		Options:              config.Options,
 		AIProviderID:         config.AIProviderID,
+		AIModelID:            config.AIModelID,
 		UpdatedBy:            uuid.NullUUID{},
 		ID:                   config.ID,
 	}
+}
+
+// ensureChatModelConfigAIModel returns the active AI Governance model for a
+// Coder Agents configuration's organization, provider and model, creating it
+// when there is none. Call it in the configuration's write transaction.
+func ensureChatModelConfigAIModel(ctx context.Context, tx database.Store, organizationID, providerID uuid.UUID, model string) (uuid.NullUUID, error) {
+	// The configuration write owns authorization. Its AI Governance model is
+	// a consequence of it, so members who may configure Coder Agents models do
+	// not also need to create AI Governance models.
+	//nolint:gocritic // Authorized by the configuration write, see above.
+	aiModel, err := tx.EnsureActiveAIModel(dbauthz.AsSystemRestricted(ctx), database.EnsureActiveAIModelParams{
+		OrganizationID: organizationID,
+		ProviderID:     providerID,
+		Model:          model,
+	})
+	if err != nil {
+		if database.IsForeignKeyViolation(err, database.ForeignKeyAIModelsProviderID) {
+			return uuid.NullUUID{}, errChatProviderMissing
+		}
+		return uuid.NullUUID{}, xerrors.Errorf("ensure AI model: %w", err)
+	}
+	return uuid.NullUUID{UUID: aiModel.ID, Valid: true}, nil
 }
 
 func parseChatModelConfigID(rw http.ResponseWriter, r *http.Request) (uuid.UUID, bool) {
@@ -9196,27 +9616,34 @@ func parseChatModelConfigID(rw http.ResponseWriter, r *http.Request) (uuid.UUID,
 	return modelConfigID, true
 }
 
+// ChatModelConfigToSDK converts a chat model config to its API form.
+func ChatModelConfigToSDK(config database.ChatModelConfig, providerType database.AIProviderType) codersdk.ChatModel {
+	return convertChatModelConfig(config, providerType)
+}
+
 func convertChatModelConfig(config database.ChatModelConfig, providerType database.AIProviderType) codersdk.ChatModel {
 	modelConfig := unmarshalChatModelCallConfig(config.Options, providerType, config.Model)
 	computerUseProvider, _ := chatprovider.ComputerUseProvider(providerType, config.Model)
+	efforts := chatprovider.ReasoningEffortsForModel(providerType, config.Model, ptr.NilToEmpty(modelConfig))
 
 	// Active configs always carry a non-null ai_provider_id (CHECK
 	// chat_model_configs_ai_provider_required_when_active).
 	return codersdk.ChatModel{
-		ID:                   config.ID,
-		OrganizationID:       config.OrganizationID,
-		AIProviderID:         config.AIProviderID.UUID,
-		Model:                config.Model,
-		DisplayName:          config.DisplayName,
-		Enabled:              config.Enabled,
-		IsDefault:            config.IsDefault,
-		ContextLimit:         config.ContextLimit,
-		CompressionThreshold: config.CompressionThreshold,
-		ModelConfig:          modelConfig,
-		ReasoningEfforts:     chatprovider.SelectableReasoningEfforts(ptr.NilToEmpty(modelConfig)),
-		ComputerUseProvider:  computerUseProvider,
-		CreatedAt:            config.CreatedAt,
-		UpdatedAt:            config.UpdatedAt,
+		ID:                     config.ID,
+		OrganizationID:         config.OrganizationID,
+		AIProviderID:           config.AIProviderID.UUID,
+		Model:                  config.Model,
+		DisplayName:            config.DisplayName,
+		Enabled:                config.Enabled,
+		IsDefault:              config.IsDefault,
+		ContextLimit:           config.ContextLimit,
+		CompressionThreshold:   config.CompressionThreshold,
+		ModelConfig:            modelConfig,
+		ReasoningEfforts:       efforts.Selectable,
+		DefaultReasoningEffort: efforts.Default,
+		ComputerUseProvider:    computerUseProvider,
+		CreatedAt:              config.CreatedAt,
+		UpdatedAt:              config.UpdatedAt,
 	}
 }
 
@@ -9250,6 +9677,11 @@ func validateChatModelCallConfig(modelConfig *codersdk.ChatModelCallConfig) erro
 
 	if err := validateChatModelReasoningEffortConfig(modelConfig); err != nil {
 		return err
+	}
+	for _, effort := range modelConfig.Capabilities.ReasoningEfforts {
+		if !chatprovider.IsValidReasoningEffort(effort) {
+			return xerrors.Errorf("capabilities.reasoning_efforts value %q must be one of %s", effort, allowedReasoningEffortValues)
+		}
 	}
 
 	return validateChatModelProviderOptions(modelConfig.ProviderOptions)
@@ -9335,7 +9767,8 @@ func isZeroChatModelCallConfig(config *codersdk.ChatModelCallConfig) bool {
 		config.PresencePenalty == nil &&
 		config.FrequencyPenalty == nil &&
 		config.ReasoningEffort == nil &&
-		config.Capabilities == (codersdk.ChatModelCapabilities{}) &&
+		config.Capabilities.Reasoning == nil &&
+		len(config.Capabilities.ReasoningEfforts) == 0 &&
 		isZeroChatModelOpenAIConfig(config.OpenAIConfig) &&
 		isZeroChatModelProviderOptions(config.ProviderOptions)
 }
@@ -9367,45 +9800,40 @@ func validateChatProviderAPIKeySize(apiKey string) error {
 }
 
 func writeChatModelConfigWriteError(ctx context.Context, rw http.ResponseWriter, err error, failMessage string) {
-	if writeChatProviderPreconditionError(ctx, rw, err) {
-		return
-	}
+	status, resp := ChatModelConfigWriteErrorResponse(err, failMessage)
+	httpapi.Write(ctx, rw, status, resp)
+}
+
+// ChatModelConfigWriteErrorResponse returns the status and response that the
+// chat model config endpoints write for err. Other handlers that write chat
+// model configs use it to answer the same way.
+func ChatModelConfigWriteErrorResponse(err error, failMessage string) (int, codersdk.Response) {
 	var providerModelErr *chatModelConfigProviderModelError
 	switch {
+	case xerrors.Is(err, errChatProviderMissing):
+		return http.StatusPreconditionFailed, codersdk.Response{Message: "AI provider is not configured."}
+	case xerrors.Is(err, errChatProviderDisabled):
+		return http.StatusPreconditionFailed, codersdk.Response{Message: "AI provider is disabled."}
 	case errors.As(err, &providerModelErr):
-		httpapi.Write(ctx, rw, http.StatusBadRequest, providerModelErr.Response)
+		return http.StatusBadRequest, providerModelErr.Response
 	case database.IsUniqueViolation(err):
-		httpapi.Write(ctx, rw, http.StatusConflict, codersdk.Response{
+		return http.StatusConflict, codersdk.Response{
 			Message: "Chat model config already exists.",
 			Detail:  err.Error(),
-		})
+		}
 	case dbauthz.IsNotAuthorizedError(err):
 		// The dbauthz write check is the access boundary; surface its denial
 		// as 403, not a concealed 404 or a 500. Is404Error below also matches
 		// authorization errors, so this case must come first.
-		httpapi.Forbidden(rw)
+		return http.StatusForbidden, httpapi.ResourceForbiddenResponse
 	case xerrors.Is(err, errChatModelConfigNotFound), httpapi.Is404Error(err):
-		httpapi.ResourceNotFound(rw)
+		return http.StatusNotFound, httpapi.ResourceNotFoundResponse
 	default:
-		httpapi.Write(ctx, rw, http.StatusInternalServerError, codersdk.Response{
+		return http.StatusInternalServerError, codersdk.Response{
 			Message: failMessage,
 			Detail:  err.Error(),
-		})
+		}
 	}
-}
-
-func writeChatProviderPreconditionError(ctx context.Context, rw http.ResponseWriter, err error) bool {
-	var message string
-	switch {
-	case xerrors.Is(err, errChatProviderMissing):
-		message = "AI provider is not configured."
-	case xerrors.Is(err, errChatProviderDisabled):
-		message = "AI provider is disabled."
-	default:
-		return false
-	}
-	httpapi.Write(ctx, rw, http.StatusPreconditionFailed, codersdk.Response{Message: message})
-	return true
 }
 
 var (

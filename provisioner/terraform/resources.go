@@ -1065,6 +1065,95 @@ func ConvertState(ctx context.Context, modules []*tfjson.StateModule, rawGraph s
 	}, nil
 }
 
+// validateScriptLengths rejects plan graphs with scripts too large to fit.
+func validateScriptLengths(source proto.GraphSource, resources []*proto.Resource) error {
+	if source != proto.GraphSource_SOURCE_PLAN {
+		return nil
+	}
+	for _, resource := range resources {
+		for _, agent := range resource.Agents {
+			for _, script := range agent.Scripts {
+				if err := validateScriptLength(agent.Name, agent.OperatingSystem, agent.Architecture, script); err != nil {
+					return err
+				}
+			}
+			for _, dc := range agent.Devcontainers {
+				for _, script := range dc.Scripts {
+					// Devcontainers use Linux on the agent architecture.
+					if err := validateScriptLength(dc.Name, "linux", agent.Architecture, script); err != nil {
+						return err
+					}
+				}
+			}
+		}
+	}
+	return nil
+}
+
+// Unix argument limits below exclude the terminating null.
+const (
+	// Linux caps a single argument at MAX_ARG_STRLEN (32 pages).
+	linuxMaxArgPages = 32
+	// x86 Linux always uses 4 KiB pages.
+	linux4KiBPageMaxScriptBytes = linuxMaxArgPages*4<<10 - 1
+	// ARM64 Linux kernels support pages up to 64 KiB.
+	linux64KiBPageMaxScriptBytes = linuxMaxArgPages*64<<10 - 1
+	// Upper bound: macOS caps arguments and environment together at 1 MiB.
+	darwinMaxScriptBytes = 1<<20 - 1
+	// CreateProcessW counts the entire command line including its terminator.
+	windowsMaxCommandUnits = 1<<15 - 1
+	// Windows escaping and the actual shell require additional space at runtime.
+	windowsCommandOverheadBytes = 256
+)
+
+func validateScriptLength(agentName, operatingSystem, architecture string, script *proto.Script) error {
+	length := len(script.Script)
+	var limit int
+	var valid bool
+	switch operatingSystem {
+	case "linux":
+		limit, valid = validateLinuxScriptLength(length, architecture)
+	case "darwin":
+		limit, valid = validateDarwinScriptLength(length)
+	case "windows":
+		limit, valid = validateWindowsScriptLength(script.Script)
+	default:
+		return nil
+	}
+	if valid {
+		return nil
+	}
+
+	name := cmp.Or(script.ResourceAddress, script.DisplayName)
+	target := operatingSystem
+	if architecture != "" {
+		target += "/" + architecture
+	}
+	description := "-byte argument limit"
+	return xerrors.Errorf(
+		"script %q for agent %q is %d bytes and cannot fit within the %d%s on %s",
+		name, agentName, length, limit, description, target,
+	)
+}
+
+func validateLinuxScriptLength(length int, architecture string) (int, bool) {
+	limit := linux64KiBPageMaxScriptBytes
+	if architecture == "amd64" {
+		limit = linux4KiBPageMaxScriptBytes
+	}
+	return limit, length <= limit
+}
+
+func validateDarwinScriptLength(length int) (int, bool) {
+	return darwinMaxScriptBytes, length <= darwinMaxScriptBytes
+}
+
+func validateWindowsScriptLength(script string) (int, bool) {
+	// Count bytes as a conservative estimate of Windows command units.
+	const maxScriptBytes = windowsMaxCommandUnits - windowsCommandOverheadBytes
+	return maxScriptBytes, len(script) <= maxScriptBytes
+}
+
 func convertScheduling(scheduling provider.Scheduling) *proto.Scheduling {
 	return &proto.Scheduling{
 		Timezone: scheduling.Timezone,

@@ -302,16 +302,16 @@ distinction.
 
 ### Troubleshooting
 
-Troubleshooting and failure-mode content routes to the Support
-knowledge base (Pylon), not the docs. Support is the primary owner;
-Docs is secondary owner where needed. Refer to the
+A page can cover common problems and their solutions, and
+troubleshooting topics already in the docs can stay. Copy every
+troubleshooting topic in the docs to the Support knowledge base (Pylon)
+as a draft for Support, which decides what the KB publishes. A new
+detailed guide organized by symptom, cause, action, and workaround
+starts in the KB, not the docs. Refer to the
 [routing table](../../docs/.style/content-guidelines.md#routing-table)
 in the canonical content guidelines.
 
-Don't add a Troubleshooting section to a docs page. If a page would
-benefit from troubleshooting context, surface it via the embedded
-Pylon KB widget when that work lands; until then, link out to the
-relevant Pylon article from the page body.
+Where a relevant Pylon article exists, link to it from the page body.
 
 ## Formatting and Linting
 

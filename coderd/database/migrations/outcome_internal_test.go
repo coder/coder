@@ -156,7 +156,7 @@ func TestFinish(t *testing.T) {
 			name: "unknown",
 			run: func(t *testing.T, logger slog.Logger) error {
 				r := newOutcomeReporter(t, logger, &outcomeObserver{status: "in progress", version: int64(1)})
-				r.failed = &failedMigration{migrationRef: migrationRef{version: 3, name: "step_3"}, err: io.ErrUnexpectedEOF}
+				r.failed = &failedMigration{Migration: Migration{Version: 3, Name: "step_3"}, err: io.ErrUnexpectedEOF}
 				return r.finish(stmtErr)
 			},
 			wantErr: "up: migration 3 (step_3): migration failed: unexpected EOF",
@@ -165,7 +165,7 @@ func TestFinish(t *testing.T) {
 		sink := NewGoldenSink()
 		err := tc.run(t, sink.Logger())
 		require.EqualError(t, err, tc.wantErr, tc.name)
-		RequireGolden(t, "finish_"+tc.name, sink.String())
+		RequireGolden(t, "reporter/finish_"+tc.name, sink.String())
 	}
 }
 
@@ -197,7 +197,7 @@ func newOutcomeReporter(t *testing.T, logger slog.Logger, observer *outcomeObser
 	r.targetVersion = 3
 	r.total = 2
 	r.xid = "42"
-	r.applied = 1
+	r.steps = make([]stepTime, 1) // one migration applied
 	return r
 }
 

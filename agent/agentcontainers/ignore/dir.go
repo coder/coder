@@ -15,6 +15,7 @@ import (
 	"golang.org/x/xerrors"
 
 	"cdr.dev/slog/v3"
+	"github.com/coder/coder/v2/agent/usershell"
 )
 
 const (
@@ -114,8 +115,11 @@ func loadPatterns(fileSystem afero.Fs, path string) ([]gitignore.Pattern, error)
 	return readIgnoreFile(fileSystem, "", excludes)
 }
 
-func LoadGlobalPatterns(fileSystem afero.Fs) ([]gitignore.Pattern, error) {
-	home, err := os.UserHomeDir()
+func LoadGlobalPatterns(fileSystem afero.Fs, envInfo usershell.EnvInfoer) ([]gitignore.Pattern, error) {
+	if envInfo == nil {
+		envInfo = usershell.SystemEnvInfo{}
+	}
+	home, err := envInfo.HomeDir()
 	if err != nil {
 		return nil, err
 	}

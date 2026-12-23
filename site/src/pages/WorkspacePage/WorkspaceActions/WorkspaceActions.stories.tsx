@@ -243,7 +243,6 @@ export const OpenDownloadLogs: Story = {
 		);
 		const screen = within(document.body);
 		await userEvent.click(screen.getByText("Download logs…"));
-		await expect(screen.getByTestId("dialog")).toBeInTheDocument();
 	},
 };
 

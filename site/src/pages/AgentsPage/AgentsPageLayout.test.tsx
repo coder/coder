@@ -1,3 +1,4 @@
+import { composeStories } from "@storybook/react-vite";
 import { act, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import {
@@ -17,8 +18,8 @@ import {
 	onTestFinished,
 	vi,
 } from "vitest";
-import * as apiModule from "#/api/api";
 import { API } from "#/api/api";
+import * as browserStreamsModule from "#/api/browserStreams";
 import {
 	type ChatListInput,
 	chat as chatById,
@@ -35,27 +36,44 @@ import type {
 	WorkspaceBuild,
 } from "#/api/typesGenerated";
 import { MockChat, MockChatDiffStatus } from "#/testHelpers/chatEntities";
-import { MockUnsetUserChatPersonalModelOverrides } from "#/testHelpers/chatModels";
+import {
+	MockChatModel,
+	MockChatModelProviderDescriptor,
+	MockUnsetUserChatPersonalModelOverrides,
+} from "#/testHelpers/chatModels";
 import { createDeferred } from "#/testHelpers/deferred";
 import {
 	MockChatProject,
 	MockChatProjectSummary,
+	MockDefaultOrganization,
+	MockEntitlements,
+	MockOrganization2,
 	MockUserMember,
+	MockUserOwner,
+	MockUserPreferenceSettings,
 	MockWorkspace,
 	MockWorkspaceBuildDelete,
 	MockWorkspaceQuota,
 } from "#/testHelpers/entities";
 import { renderWithAuth } from "#/testHelpers/renderHelpers";
 import {
+	withAuthProvider,
+	withDashboardProvider,
+} from "#/testHelpers/storybook";
+import {
 	createMockWebSocket,
 	type MockWebSocketServer,
 } from "#/testHelpers/websockets";
 import { OneWayWebSocket } from "#/utils/OneWayWebSocket";
+import AgentAutomationsPage from "./AgentAutomationsPage/AgentAutomationsPage";
+import AgentCreateAutomationPage from "./AgentCreateAutomationPage/AgentCreateAutomationPage";
 import AgentCreatePage from "./AgentCreatePage/AgentCreatePage";
 import AgentsPageLayout, {
 	type AgentsPageOutletContext,
 } from "./AgentsPageLayout";
+import * as stories from "./AgentsPageLayout.stories";
 import { emptyInputStorageKey } from "./components/AgentCreateForm";
+import { AgentPageHeader } from "./components/AgentPageHeader";
 import { ChatTopBar } from "./components/ChatTopBar";
 import ProjectsPage from "./ProjectsPage/ProjectsPage";
 import { DEFAULT_AGENT_SIDEBAR_FILTERS } from "./utils/agentSidebarFilters";
@@ -87,7 +105,7 @@ const renderLayout = (route = "/agents", projectPage: React.ReactNode = null) =>
 
 const mockChatWatchSocket = () => {
 	let chatWatchServer: MockWebSocketServer | undefined;
-	vi.spyOn(apiModule, "watchChats").mockImplementation(
+	vi.spyOn(browserStreamsModule, "watchChats").mockImplementation(
 		() =>
 			new OneWayWebSocket<ChatWatchEvent>({
 				apiRoute: "/api/v2/chats/watch",
@@ -173,6 +191,51 @@ describe("AgentsPageLayout New chat", () => {
 	);
 });
 
+it("opens automations from mobile actions and returns to the filtered chat list", async () => {
+	vi.spyOn(API, "getExperiments").mockResolvedValue(["chat-automations"]);
+	vi.spyOn(API.experimental, "getChats").mockResolvedValue([]);
+	vi.spyOn(API.experimental, "getChatProjects").mockResolvedValue([]);
+	vi.spyOn(API.experimental, "getChatProjectSummaries").mockResolvedValue([]);
+	vi.spyOn(API.experimental, "getChatAutomations").mockResolvedValue([]);
+	const user = userEvent.setup();
+	const { router } = renderWithAuth(<AgentsPageLayout />, {
+		path: "/agents",
+		route: "/agents?archived=archived",
+		children: [
+			{ index: true, element: <AgentPageHeader /> },
+			{ path: "automations", element: <AgentAutomationsPage /> },
+			{ path: "automations/new", element: <AgentCreateAutomationPage /> },
+		],
+	});
+	await user.click(await screen.findByRole("button", { name: "More options" }));
+	const automationsLink = await screen.findByRole("menuitem", {
+		name: "Automations",
+	});
+	act(() => automationsLink.focus());
+	await user.keyboard("{Enter}");
+	await waitFor(() =>
+		expect(router.state.location.pathname).toBe("/agents/automations"),
+	);
+	await waitFor(() =>
+		expect(screen.getByRole("region", { name: "Automations" })).toHaveFocus(),
+	);
+	expect(document.title).toBe("Automations - Agents - Coder");
+	await user.click(screen.getByRole("link", { name: "Create automation" }));
+	await waitFor(() =>
+		expect(router.state.location.pathname).toBe("/agents/automations/new"),
+	);
+	await user.click(
+		await screen.findByRole("link", { name: "Automations", current: false }),
+	);
+	await waitFor(() =>
+		expect(router.state.location.pathname).toBe("/agents/automations"),
+	);
+	await user.click(await screen.findByRole("link", { name: "Back" }));
+	await waitFor(() => expect(router.state.location.pathname).toBe("/agents"));
+	await waitFor(() => expect(document.title).toBe("Agents - Coder"));
+	expect(router.state.location.search).toBe("?archived=archived");
+});
+
 describe("AgentsPageLayout project pages", () => {
 	it.each([
 		["a project page", "/agents/projects/project-1", AgentCreatePage],
@@ -204,7 +267,7 @@ describe("AgentsPageLayout project pages", () => {
 describe("AgentsPageLayout chat watch reconnect", () => {
 	it("refetches the open chat, its diff contents and project summaries when the chat watch socket opens", async () => {
 		let chatWatchServer: MockWebSocketServer | undefined;
-		vi.spyOn(apiModule, "watchChats").mockImplementation(
+		vi.spyOn(browserStreamsModule, "watchChats").mockImplementation(
 			() =>
 				new OneWayWebSocket<ChatWatchEvent>({
 					apiRoute: "/api/v2/chats/watch",
@@ -1143,7 +1206,9 @@ describe("AgentsPageLayout project chats", () => {
 			const publishChatWatchEvent = mockChatWatchSocket();
 			const { queryClient } = renderLayout();
 			await waitFor(() => expect(getSummaries).toHaveBeenCalled());
-			await waitFor(() => expect(apiModule.watchChats).toHaveBeenCalled());
+			await waitFor(() =>
+				expect(browserStreamsModule.watchChats).toHaveBeenCalled(),
+			);
 			const listedIds = () =>
 				queryClient
 					.getQueryData<InfiniteData<Chat[]>>(
@@ -1253,7 +1318,9 @@ describe("AgentsPageLayout project chats", () => {
 			const publishChatWatchEvent = mockChatWatchSocket();
 			renderLayout();
 			await waitFor(() => expect(getSummaries).toHaveBeenCalledTimes(1));
-			await waitFor(() => expect(apiModule.watchChats).toHaveBeenCalled());
+			await waitFor(() =>
+				expect(browserStreamsModule.watchChats).toHaveBeenCalled(),
+			);
 
 			publishChatWatchEvent({
 				kind,
@@ -1279,7 +1346,9 @@ describe("AgentsPageLayout project chats", () => {
 		const publishChatWatchEvent = mockChatWatchSocket();
 		renderLayout();
 		await waitFor(() => expect(getSummaries).toHaveBeenCalledTimes(1));
-		await waitFor(() => expect(apiModule.watchChats).toHaveBeenCalled());
+		await waitFor(() =>
+			expect(browserStreamsModule.watchChats).toHaveBeenCalled(),
+		);
 
 		for (let i = 0; i < 6; i++) {
 			publishChatWatchEvent({
@@ -1304,7 +1373,9 @@ describe("AgentsPageLayout project chats", () => {
 		const publishChatWatchEvent = mockChatWatchSocket();
 		renderLayout();
 		await waitFor(() => expect(getSummaries).toHaveBeenCalledTimes(1));
-		await waitFor(() => expect(apiModule.watchChats).toHaveBeenCalled());
+		await waitFor(() =>
+			expect(browserStreamsModule.watchChats).toHaveBeenCalled(),
+		);
 
 		publishChatWatchEvent({
 			kind: "chat_summary_change",
@@ -1314,5 +1385,93 @@ describe("AgentsPageLayout project chats", () => {
 		// Past the refresh debounce.
 		await act(() => vi.advanceTimersByTimeAsync(2000));
 		expect(getSummaries).toHaveBeenCalledTimes(1);
+	});
+});
+
+describe("AgentsPageLayout organization switching", () => {
+	it("refetches organization-scoped MCP servers when switching organizations", async () => {
+		vi.spyOn(API, "getAuthenticatedUser").mockResolvedValue({
+			...MockUserOwner,
+			organization_ids: [MockDefaultOrganization.id, MockOrganization2.id],
+		});
+		vi.spyOn(API, "getOrganizations").mockResolvedValue([
+			MockDefaultOrganization,
+			MockOrganization2,
+		]);
+		vi.spyOn(API, "getEntitlements").mockResolvedValue({
+			...MockEntitlements,
+			features: {
+				...MockEntitlements.features,
+				multiple_organizations: {
+					enabled: true,
+					entitlement: "entitled",
+				},
+			},
+		});
+		vi.spyOn(API, "checkAuthorization").mockImplementation(async ({ checks }) =>
+			Object.fromEntries(Object.keys(checks).map((key) => [key, true])),
+		);
+		vi.spyOn(API, "getUserPreferenceSettings").mockResolvedValue(
+			MockUserPreferenceSettings,
+		);
+		vi.spyOn(API, "getAIProviders").mockResolvedValue([]);
+		vi.spyOn(API.experimental, "getChats").mockResolvedValue([]);
+		vi.spyOn(API.experimental, "getChatProjects").mockResolvedValue([]);
+		vi.spyOn(API.experimental, "getChatProjectSummaries").mockResolvedValue([]);
+		vi.spyOn(API.experimental, "getChatModels").mockImplementation(
+			async (organizationId) => ({
+				models: [
+					{
+						...MockChatModel,
+						id: `model-${organizationId}`,
+						organization_id: organizationId,
+						is_default: true,
+					},
+				],
+				providers: [MockChatModelProviderDescriptor],
+				unsupported_providers: [],
+			}),
+		);
+		const getMCPServerConfigs = vi
+			.spyOn(API.experimental, "getMCPServerConfigs")
+			.mockResolvedValue([]);
+
+		const user = userEvent.setup();
+		// The unit environment owns WebSocket, so omit the story's socket decorator.
+		const { OrganizationScopedMCPServers } = composeStories({
+			...stories,
+			default: {
+				...stories.default,
+				decorators: [withAuthProvider, withDashboardProvider],
+			},
+		});
+		renderWithAuth(<OrganizationScopedMCPServers />, {
+			path: "/agents",
+			route: "/agents",
+			children: [{ index: true, element: <AgentCreatePage /> }],
+		});
+
+		await waitFor(() => {
+			expect(getMCPServerConfigs).toHaveBeenCalledWith(
+				MockDefaultOrganization.id,
+			);
+		});
+
+		getMCPServerConfigs.mockClear();
+
+		await user.click(
+			await screen.findByRole("button", {
+				name: `Organization: ${MockDefaultOrganization.display_name}`,
+			}),
+		);
+		await user.click(
+			await screen.findByRole("option", {
+				name: MockOrganization2.display_name,
+			}),
+		);
+
+		await waitFor(() => {
+			expect(getMCPServerConfigs).toHaveBeenCalledWith(MockOrganization2.id);
+		});
 	});
 });

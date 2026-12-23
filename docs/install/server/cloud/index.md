@@ -1,5 +1,5 @@
 ---
-title: Cloud platforms
+title: Install Coder on a cloud provider
 description: Install guides and example templates for deploying Coder on AWS, Google Cloud, and Azure.
 icon_path: ./images/icons/cloud.svg
 ---

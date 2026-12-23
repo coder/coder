@@ -1,3 +1,25 @@
+import {
+	ChatModelReasoningEffortHigh,
+	ChatModelReasoningEffortLow,
+	ChatModelReasoningEffortMax,
+	ChatModelReasoningEffortMedium,
+	ChatModelReasoningEffortMinimal,
+	ChatModelReasoningEffortNone,
+	ChatModelReasoningEffortXHigh,
+} from "#/api/typesGenerated";
+
+// Coder's reasoning effort scale, lowest first. Mirrors
+// codersdk.ChatModelReasoningEffortValues().
+const reasoningEffortScale: readonly string[] = [
+	ChatModelReasoningEffortNone,
+	ChatModelReasoningEffortMinimal,
+	ChatModelReasoningEffortLow,
+	ChatModelReasoningEffortMedium,
+	ChatModelReasoningEffortHigh,
+	ChatModelReasoningEffortXHigh,
+	ChatModelReasoningEffortMax,
+];
+
 const reasoningEffortStorageKeyPrefix = "agents.reasoning-effort.";
 
 const reasoningEffortStorageKey = (modelID: string) =>
@@ -28,23 +50,25 @@ export const saveReasoningEffortForModel = (
 	}
 };
 
-/** Chooses requested effort, then default effort, then the last selectable effort. */
-export const pickReasoningEffort = (
-	value: string | undefined,
-	efforts: readonly string[],
-	defaultValue?: string,
+/**
+ * The effort a request runs at, by the server's ReasoningEfforts.Resolve
+ * rule: a requested level on the scale moves to the lowest selectable level
+ * at or above it, else the highest; any other request gets the default.
+ */
+export const resolveReasoningEffort = (
+	requested: string | undefined,
+	selectable: readonly string[] | undefined,
+	defaultEffort: string | undefined,
 ): string | undefined => {
-	if (efforts.length === 0) {
+	if (!selectable?.length) {
 		return undefined;
 	}
-
-	if (value && efforts.includes(value)) {
-		return value;
+	const rank = requested ? reasoningEffortScale.indexOf(requested) : -1;
+	if (rank < 0) {
+		return defaultEffort;
 	}
-
-	if (defaultValue && efforts.includes(defaultValue)) {
-		return defaultValue;
-	}
-
-	return efforts[efforts.length - 1];
+	return (
+		selectable.find((level) => reasoningEffortScale.indexOf(level) >= rank) ??
+		selectable[selectable.length - 1]
+	);
 };

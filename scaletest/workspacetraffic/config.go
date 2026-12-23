@@ -32,6 +32,12 @@ type Config struct {
 	ReadMetrics  ConnMetrics `json:"-"`
 	WriteMetrics ConnMetrics `json:"-"`
 
+	// ConnectionMetrics, if set, records aggregate connection attempts,
+	// established and active connections, failures by reason, and handshake
+	// latency. Runners may share one Metrics; these series are labeled only by
+	// connection method and failure reason.
+	ConnectionMetrics *Metrics `json:"-"`
+
 	SSH bool `json:"ssh"`
 
 	// Ignored unless SSH is true.

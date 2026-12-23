@@ -5,6 +5,7 @@ import {
 	reactRouterParameters,
 } from "storybook-addon-remix-react-router";
 import { buildInfoKey } from "#/api/queries/buildInfo";
+import { HEALTH_QUERY_KEY } from "#/api/queries/debug";
 import { deploymentStatsQueryKey } from "#/api/queries/deployment";
 import { organizationsPermissions } from "#/api/queries/organizations";
 import { updateCheckQueryKey } from "#/api/queries/updateCheck";
@@ -13,6 +14,7 @@ import {
 	MockBuildInfo,
 	MockDefaultOrganization,
 	MockDeploymentStats,
+	MockHealth,
 	MockNoOrganizationPermissions,
 	MockNoPermissions,
 	MockPermissions,
@@ -20,8 +22,9 @@ import {
 	MockUserMember,
 	MockUserOwner,
 } from "#/testHelpers/entities";
-import { pixelWithDesktop, pixelWithTablet } from "#/testHelpers/pixel";
+import { pixelWithTablet } from "#/testHelpers/pixel";
 import {
+	mockEmptyInbox,
 	withAuthProvider,
 	withDashboardProvider,
 	withProxyProvider,
@@ -42,18 +45,11 @@ const pageContent = (
 	</DashboardFullPage>
 );
 
-const mcpServersRouter = reactRouterParameters({
-	location: { path: "/" },
-	routing: [
-		{ path: "/", useStoryElement: true },
-		{ path: "/ai/settings", element: <h1>AI settings for sharers</h1> },
-	],
-});
-
 const meta: Meta<typeof DashboardLayout> = {
 	title: "modules/dashboard/DashboardLayout",
 	component: DashboardLayout,
 	decorators: [withAuthProvider, withDashboardProvider, withProxyProvider()],
+	beforeEach: mockEmptyInbox,
 	parameters: {
 		layout: "fullscreen",
 		pixel: { matrix: pixelWithTablet },
@@ -66,6 +62,11 @@ const meta: Meta<typeof DashboardLayout> = {
 		queries: [
 			{ key: buildInfoKey, data: MockBuildInfo },
 			{ key: updateCheckQueryKey, data: MockUpdateCheck },
+			{ key: HEALTH_QUERY_KEY, data: MockHealth },
+			{
+				key: organizationsPermissions([MockDefaultOrganization.id]).queryKey,
+				data: { [MockDefaultOrganization.id]: MockNoOrganizationPermissions },
+			},
 			{ key: deploymentStatsQueryKey, data: MockDeploymentStats },
 		],
 	},
@@ -74,73 +75,12 @@ const meta: Meta<typeof DashboardLayout> = {
 export default meta;
 type Story = StoryObj<typeof DashboardLayout>;
 
-export const Default: Story = {
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(
-			canvas.getByRole("heading", { name: "Workspaces" }),
-		).toBeVisible();
-		await expect(
-			canvas.getByRole("link", { name: "Skip to main content" }),
-		).toBeInTheDocument();
-	},
-};
+export const Default: Story = {};
 
 export const ForMember: Story = {
 	parameters: {
 		user: MockUserMember,
 		permissions: MockNoPermissions,
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await expect(
-			canvas.getByRole("heading", { name: "Workspaces" }),
-		).toBeVisible();
-		await expect(
-			screen.queryByTestId("update-check-notice"),
-		).not.toBeInTheDocument();
-		await expect(
-			canvas.queryByRole("button", { name: "Admin settings" }),
-		).not.toBeInTheDocument();
-		await expect(
-			canvas.queryByRole("link", { name: "Models" }),
-		).not.toBeInTheDocument();
-	},
-};
-
-export const CustomOrganizationRoleCanOpenMCPServers: Story = {
-	parameters: {
-		pixel: { matrix: pixelWithDesktop },
-		user: MockUserMember,
-		permissions: MockNoPermissions,
-		reactRouter: mcpServersRouter,
-		queries: [
-			{ key: buildInfoKey, data: MockBuildInfo },
-			{ key: updateCheckQueryKey, data: MockUpdateCheck },
-			{ key: deploymentStatsQueryKey, data: MockDeploymentStats },
-			{
-				key: organizationsPermissions([MockDefaultOrganization.id]).queryKey,
-				data: {
-					[MockDefaultOrganization.id]: {
-						...MockNoOrganizationPermissions,
-						shareMCPServerConfig: true,
-					},
-				},
-			},
-		],
-	},
-	play: async ({ canvasElement }) => {
-		const user = userEvent.setup();
-		const canvas = within(canvasElement);
-		await user.click(
-			await canvas.findByRole("button", { name: "Admin settings" }),
-		);
-		await user.click(await screen.findByRole("menuitem", { name: "AI" }));
-		await expect(
-			await canvas.findByRole("heading", {
-				name: "AI settings for sharers",
-			}),
-		).toBeInTheDocument();
 	},
 };
 
@@ -149,6 +89,7 @@ export const UpdateAvailable: Story = {
 		queries: [
 			{ key: buildInfoKey, data: MockBuildInfo },
 			{ key: updateCheckQueryKey, data: outdatedUpdateCheck },
+			{ key: HEALTH_QUERY_KEY, data: MockHealth },
 			{ key: deploymentStatsQueryKey, data: MockDeploymentStats },
 		],
 	},

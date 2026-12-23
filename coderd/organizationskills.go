@@ -58,7 +58,7 @@ func (api *API) postOrganizationSkill(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	skill, ok := createSkill(ctx, rw, r, organizationSkillCreateErrors, skillOwnerOrganization, func(parsed skills.ParsedSkill, create skillCreate) (database.Skill, error) {
+	skill, ok := createSkill(ctx, rw, r, organizationSkillCreateErrors, skillOwnerOrganization, func(parsed codersdk.ParsedSkillContent, create skillCreate) (database.Skill, error) {
 		return api.Database.InsertOrganizationSkill(ctx, database.InsertOrganizationSkillParams{
 			ID:             uuid.New(),
 			OrganizationID: organization.ID,

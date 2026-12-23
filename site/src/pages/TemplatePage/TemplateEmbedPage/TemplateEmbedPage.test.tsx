@@ -1,7 +1,7 @@
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { act } from "react";
-import { API } from "#/api/api";
+import * as browserStreamsModule from "#/api/browserStreams";
 import type { DynamicParametersResponse } from "#/api/typesGenerated";
 import { MockPreviewParameter, MockTemplate } from "#/testHelpers/entities";
 import { renderWithAuth } from "#/testHelpers/renderHelpers";
@@ -36,7 +36,9 @@ async function connectAndRespond(
 	response: DynamicParametersResponse,
 ): Promise<void> {
 	await waitFor(() => {
-		expect(API.templateVersionDynamicParameters).toHaveBeenCalled();
+		expect(
+			browserStreamsModule.templateVersionDynamicParameters,
+		).toHaveBeenCalled();
 	});
 	await act(async () => {
 		publisher.publishOpen(new Event("open"));

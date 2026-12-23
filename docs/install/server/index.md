@@ -18,19 +18,34 @@ To choose a guide, answer three questions:
 1. Does Coder run on Kubernetes, in a container, or on a Linux host or virtual machine?
 1. Does Coder run in the cloud or on premises?
 
-| Where the control plane runs | Guide                                               | Best suited to                                                               |
-|------------------------------|-----------------------------------------------------|------------------------------------------------------------------------------|
-| Kubernetes (recommended)     | [Kubernetes](./kubernetes/index.md)                 | Production deployments, including high availability with multiple replicas   |
-| Kubernetes                   | [Rancher](./rancher.md)                             | Kubernetes clusters your team already manages through Rancher                |
-| Kubernetes                   | [OpenShift](./openshift.md)                         | Red Hat OpenShift clusters, which need specific security context settings    |
-| Container runtime            | [Docker](./docker.md)                               | A single machine, such as a proof of concept or a small team deployment      |
-| Linux                        | [RPM for Red Hat Enterprise Linux (RHEL)](./rpm.md) | A single Red Hat Enterprise Linux host, or another RHEL-family distribution  |
-| Cloud platform               | [Cloud providers](./cloud/index.md)                 | A virtual machine on AWS, Google Cloud, or Azure, or a marketplace listing   |
-| Other                        | [Community install methods](./community.md)         | Platforms Coder doesn't package, where a community-contributed method exists |
+### Kubernetes
 
 Kubernetes is the recommended platform for deployments that others depend on, and the [Coder Validated Architecture](../plan/sizing/index.md) reference designs assume it.
-The Kubernetes guide covers managed clusters such as Amazon Elastic Kubernetes Service (EKS), Azure Kubernetes Service (AKS), and Google Kubernetes Engine (GKE).
-It also covers lightweight distributions such as K3s.
+
+| Guide                                  | Use it when                                                                                                                                                               |
+|----------------------------------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| [Kubernetes](./kubernetes/index.md)    | You run Amazon Elastic Kubernetes Service (EKS), Azure Kubernetes Service (AKS), Google Kubernetes Engine (GKE), an on-premises cluster, or a lightweight one such as K3s |
+| [Rancher](./kubernetes/rancher.md)     | Your team manages its clusters through SUSE Rancher Manager                                                                                                               |
+| [OpenShift](./kubernetes/openshift.md) | You run Red Hat OpenShift, which needs specific security context settings                                                                                                 |
+
+### A single host or virtual machine
+
+These guides run one control plane on one machine, on premises or in any cloud.
+They suit a proof of concept or a small team.
+
+| Guide                                              | Use it when                                                                                                                  |
+|----------------------------------------------------|------------------------------------------------------------------------------------------------------------------------------|
+| [Linux](./linux.md)                                | You run Coder as a service on Ubuntu, Debian, openSUSE, SUSE Linux Enterprise Server (SLES), Alpine, or another distribution |
+| [Red Hat Enterprise Linux (RHEL) family](./rpm.md) | You run Coder from the RPM on RHEL, Rocky Linux, AlmaLinux, CentOS Stream, Fedora, or Amazon Linux                           |
+| [Docker](./docker.md)                              | You already run containers with Docker or Docker Compose                                                                     |
+| [Cloud providers](./cloud/index.md)                | You want a marketplace listing or a guide for AWS, Google Cloud, or Azure                                                    |
+
+### Other platforms
+
+| Guide                                       | Use it when                                                                    |
+|---------------------------------------------|--------------------------------------------------------------------------------|
+| [Community install methods](./community.md) | Coder doesn't package your platform, and a community-contributed method exists |
+
 To install on a cluster you already run in the cloud, use the Kubernetes guide rather than [Cloud providers](./cloud/index.md).
 If you need to size the deployment before you choose a platform, refer to [Plan your deployment](../plan/index.md).
 
@@ -40,7 +55,7 @@ Coder runs in a network with no internet access.
 Features that call a service outside your network, such as a hosted AI provider, work only if your network can reach that service.
 If the deployment has no internet access, read [Air-gapped deployments](../prepare/airgap.md) before you install, and use it alongside the guide for your platform.
 An air-gapped deployment needs an external PostgreSQL database and a way to install the Terraform providers that your templates use without the public Terraform registry.
-To try an air-gapped deployment from start to finish on one machine, follow [Install Coder on K3s in an air-gapped environment](./kubernetes/k3s-air-gapped.md).
+To try an air-gapped deployment from start to finish on one machine, follow [Install Coder on air-gapped K3s](./kubernetes/k3s-air-gapped.md).
 
 ## Before you move on
 

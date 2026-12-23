@@ -27,8 +27,7 @@ type UserTabPanelProps = {
 };
 
 /**
- * Renders a terminal, workspace app, port, or preview tab, or nothing until
- * its workspace and agent are available.
+ * Renders a terminal, workspace app, port, or preview tab.
  */
 export const UserTabPanel: React.FC<UserTabPanelProps> = ({
 	tab,
@@ -62,8 +61,8 @@ export const UserTabPanel: React.FC<UserTabPanelProps> = ({
 					workspaceAgent={workspaceAgent}
 				/>
 			) : null;
-		// validateUserRightPanelTabs already dropped tabs whose app or agent is
-		// gone, so these lookups only narrow types.
+		// validateUserRightPanelTabs already dropped invalid tabs, so these
+		// lookups only narrow types.
 		case "workspace_app": {
 			const app =
 				workspace &&
@@ -92,15 +91,15 @@ export const UserTabPanel: React.FC<UserTabPanelProps> = ({
 			);
 		}
 		case "preview": {
-			const agent =
-				workspace && getMatchingAgentOrFirst(workspace, tab.agentName);
-
-			if (!workspace || !agent) {
+			if (!workspace) {
 				return null;
 			}
 
+			const agent = getMatchingAgentOrFirst(workspace, tab.agentName);
+
 			return (
 				<PreviewPanel
+					workspace={workspace}
 					agent={agent}
 					tab={tab}
 					reloadCount={previewReloadCount}

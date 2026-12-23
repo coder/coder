@@ -117,6 +117,7 @@ type AgentConn interface {
 	ListeningPorts(ctx context.Context) (codersdk.WorkspaceAgentListeningPortsResponse, error)
 	Netcheck(ctx context.Context) (healthsdk.AgentNetcheckReport, error)
 	OpenPreview(ctx context.Context, request OpenPreviewRequest) (OpenPreviewResponse, error)
+	WatchPreview(ctx context.Context, logger slog.Logger, id appurl.PreviewID) (<-chan codersdk.AppPreviewWatchEvent, io.Closer, error)
 	Ping(ctx context.Context) (time.Duration, bool, *ipnstate.PingResult, error)
 	ProcessOutput(ctx context.Context, id string, opts *ProcessOutputOptions) (ProcessOutputResponse, error)
 	PrometheusMetrics(ctx context.Context) ([]byte, error)
@@ -298,21 +299,31 @@ func (c *agentConn) ReconnectingPTY(ctx context.Context, id uuid.UUID, height, w
 	for _, o := range initOpts {
 		o(&rptyInit)
 	}
-	data, err := json.Marshal(rptyInit)
-	if err != nil {
+	if err := writePTYInit(ctx, conn, rptyInit); err != nil {
 		_ = conn.Close()
 		return nil, err
+	}
+	return conn, nil
+}
+
+func writePTYInit(ctx context.Context, conn net.Conn, init AgentReconnectingPTYInit) error {
+	data, err := json.Marshal(init)
+	if err != nil {
+		return err
 	}
 	data = append(make([]byte, 2), data...)
 	// #nosec G115 - Safe conversion as the data length is expected to be within uint16 range for PTY initialization
 	binary.LittleEndian.PutUint16(data, uint16(len(data)-2))
 
+	// An upgraded connection does not implement write deadlines. Close it
+	// to interrupt a stalled init write, but detach cancellation before
+	// returning the established session to the caller.
+	stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
 	_, err = conn.Write(data)
-	if err != nil {
-		_ = conn.Close()
-		return nil, err
+	if !stop() {
+		return ctx.Err()
 	}
-	return conn, nil
+	return err
 }
 
 // SSH pipes the SSH protocol over the returned gonet.TCPConn.
@@ -1147,6 +1158,10 @@ type LSRequest struct {
 	// Whether the supplied path is relative to the user's home directory,
 	// or the root directory.
 	Relativity LSRelativity `json:"relativity"`
+	// PathOnly skips reading the directory entries and returns only the
+	// resolved path, with empty Contents. Agents that predate this field
+	// ignore it and return the full listing.
+	PathOnly bool `json:"path_only,omitempty"`
 }
 
 type LSRelativity string
@@ -1232,7 +1247,13 @@ func (c *agentConn) ReadFileLines(ctx context.Context, path string, offset, limi
 	ctx, span := tracing.StartSpan(ctx)
 	defer span.End()
 
-	res, err := c.apiRequest(ctx, http.MethodGet, agentAPIPath("/api/v0/read-file-lines", neturl.Values{
+	// The requested byte budget applies before JSON escaping, which can
+	// expand a byte to six characters. Keep the default for small reads.
+	var opts agentRequestOptions
+	if limits.MaxResponseBytes >= int(agentResponseMaxBytes)/6 {
+		opts.maxResponseBytes = 64 << 20
+	}
+	res, err := c.apiRequestWithOptions(ctx, http.MethodGet, agentAPIPath("/api/v0/read-file-lines", neturl.Values{
 		"path":               []string{path},
 		"offset":             []string{strconv.FormatInt(offset, 10)},
 		"limit":              []string{strconv.FormatInt(limit, 10)},
@@ -1240,7 +1261,7 @@ func (c *agentConn) ReadFileLines(ctx context.Context, path string, offset, limi
 		"max_line_bytes":     []string{strconv.Itoa(limits.MaxLineBytes)},
 		"max_response_lines": []string{strconv.Itoa(limits.MaxResponseLines)},
 		"max_response_bytes": []string{strconv.Itoa(limits.MaxResponseBytes)},
-	}), nil)
+	}), nil, opts)
 	if err != nil {
 		return ReadFileLinesResponse{}, xerrors.Errorf("do request: %w", err)
 	}
@@ -1569,6 +1590,35 @@ func (c *agentConn) OpenPreview(ctx context.Context, req OpenPreviewRequest) (Op
 	return resp, decodeAgentJSON(res, &resp)
 }
 
+// WatchPreview opens a WebSocket to the agent's preview file watcher and
+// streams change events. The first event carries the current revision. ctx
+// bounds only the dial; callers must close the returned io.Closer to stop the
+// stream and release the agent watcher.
+func (c *agentConn) WatchPreview(ctx context.Context, logger slog.Logger, id appurl.PreviewID) (<-chan codersdk.AppPreviewWatchEvent, io.Closer, error) {
+	ctx, span := tracing.StartSpan(ctx)
+	defer span.End()
+
+	host := net.JoinHostPort(c.agentAddress().String(), strconv.Itoa(AgentHTTPAPIServerPort))
+	url := fmt.Sprintf("http://%s/api/v0/previews/watch/%s", host, id)
+
+	conn, res, err := websocket.Dial(ctx, url, &websocket.DialOptions{
+		HTTPClient:      c.apiClient(ctx),
+		CompressionMode: websocket.CompressionNoContextTakeover,
+	})
+	if err != nil {
+		if res == nil {
+			return nil, nil, err
+		}
+		return nil, nil, readAgentError(res)
+	}
+	if res != nil && res.Body != nil {
+		defer res.Body.Close()
+	}
+
+	d := wsjson.NewDecoder[codersdk.AppPreviewWatchEvent](conn, websocket.MessageText, logger)
+	return d.Chan(), d, nil
+}
+
 // StartProcess starts a new process on the workspace agent.
 func (c *agentConn) StartProcess(ctx context.Context, req StartProcessRequest) (StartProcessResponse, error) {
 	ctx, span := tracing.StartSpan(ctx)
@@ -1640,12 +1690,24 @@ func (c *agentConn) ContextConfig(ctx context.Context) (ContextConfigResponse, e
 	return resp, decodeAgentJSON(res, &resp)
 }
 
+// callMCPToolMaxValues bounds the JSON values in a CallMCPTool response.
+// coderd decodes the MCP result again into the MCP SDK's CallToolResult,
+// which builds a map for every _meta object. A result of
+// {"type":"text","_meta":{}} blocks peaks there at about 1.8 KiB of heap
+// per value, so this budget keeps that decode near 230 MiB.
+const callMCPToolMaxValues = 128 << 10
+
 // CallMCPTool proxies a tool call to an MCP server running in
 // the workspace.
 func (c *agentConn) CallMCPTool(ctx context.Context, req CallMCPToolRequest) (CallMCPToolResponse, error) {
 	ctx, span := tracing.StartSpan(ctx)
 	defer span.End()
-	res, err := c.apiRequest(ctx, http.MethodPost, "/api/v0/mcp/call-tool", req)
+	// Allow room for base64 media. The value budget counts the whole
+	// body, including result.structuredContent and _meta.
+	res, err := c.apiRequestWithOptions(ctx, http.MethodPost, "/api/v0/mcp/call-tool", req, agentRequestOptions{
+		maxResponseBytes:  64 << 20,
+		maxResponseValues: callMCPToolMaxValues,
+	})
 	if err != nil {
 		return CallMCPToolResponse{}, xerrors.Errorf("do request: %w", err)
 	}
@@ -1757,6 +1819,9 @@ type agentRequestOptions struct {
 	// maxResponseBytes bounds the response body. Zero means
 	// agentResponseMaxBytes.
 	maxResponseBytes int64
+	// maxResponseValues, if positive, lowers the JSON value budget that
+	// decodeAgentJSON derives from the decoded type.
+	maxResponseValues int
 }
 
 // responseLimit returns the response body limit for the request.
@@ -1819,15 +1884,19 @@ func (c *agentConn) apiRequestWithOptions(ctx context.Context, method, path stri
 	if err != nil {
 		return nil, err
 	}
-	res.Body = newLimitedResponseBody(res.Body, opts.responseLimit())
+	limited := newLimitedResponseBody(res.Body, opts.responseLimit())
+	limited.maxValues = opts.maxResponseValues
+	res.Body = limited
 	return res, nil
 }
 
 const (
 	// agentResponseMaxBytes bounds coderd memory against workspace code
-	// impersonating the agent API. Legitimate JSON responses are far
-	// smaller: MCP results and screenshots carry media sized for model
-	// providers, whose whole request limits are about this size.
+	// impersonating the agent API. It is the default; a few endpoints
+	// that return media or file contents set a larger limit. Legitimate
+	// JSON responses are far smaller: MCP results and screenshots carry
+	// media sized for model providers, whose whole request limits are
+	// about this size.
 	agentResponseMaxBytes int64 = 32 << 20
 	// agentErrorResponseMaxBytes bounds agent error bodies, which only
 	// carry a short codersdk.Response.
@@ -1859,6 +1928,9 @@ type limitedResponseBody struct {
 	io.ReadCloser
 	remaining int64
 	limit     int64
+	// maxValues, if positive, lowers the JSON value budget that
+	// decodeAgentJSON derives from the decoded type.
+	maxValues int
 }
 
 func newLimitedResponseBody(body io.ReadCloser, limit int64) *limitedResponseBody {
@@ -1884,17 +1956,6 @@ func (b *limitedResponseBody) Read(p []byte) (int, error) {
 
 func (b *limitedResponseBody) exceeded() error {
 	return xerrors.Errorf("workspace agent response exceeds %d bytes", b.limit)
-}
-
-// decodeAgentJSON decodes an agent-direct HTTP response body. Agent
-// endpoints are served by the workspace agent over tailnet, not the
-// Coder control plane, so no reverse proxy or SSO portal can intercept
-// the response and codersdk.ReadBodyAsJSON's proxy/SSO-oriented error
-// guidance would be misleading here.
-//
-//nolint:gocritic // See doc comment.
-func decodeAgentJSON(res *http.Response, v any) error {
-	return json.NewDecoder(res.Body).Decode(v)
 }
 
 // apiClient returns an HTTP client that can be used to make

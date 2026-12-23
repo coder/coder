@@ -12,12 +12,12 @@ import (
 	"golang.org/x/xerrors"
 
 	"cdr.dev/slog/v3"
-	"github.com/coder/coder/v2/coderd/coderdtest"
 	"github.com/coder/coder/v2/coderd/database"
 	"github.com/coder/coder/v2/coderd/database/dbauthz"
 	"github.com/coder/coder/v2/coderd/database/dbgen"
 	"github.com/coder/coder/v2/coderd/database/dbtestutil"
 	"github.com/coder/coder/v2/coderd/httpmw"
+	"github.com/coder/coder/v2/coderd/rbac/rbactest"
 	"github.com/coder/coder/v2/codersdk"
 )
 
@@ -103,8 +103,8 @@ func TestWorkspaceAgentParam(t *testing.T) {
 		t.Parallel()
 		db, _ := dbtestutil.NewDB(t)
 		dbtestutil.DisableForeignKeysAndTriggers(t, db)
-		fakeAuthz := (&coderdtest.FakeAuthorizer{}).AlwaysReturn(xerrors.Errorf("constant failure"))
-		dbFail := dbauthz.New(db, fakeAuthz, slog.Make(), coderdtest.AccessControlStorePointer())
+		fakeAuthz := (&rbactest.FakeAuthorizer{}).AlwaysReturn(xerrors.Errorf("constant failure"))
+		dbFail := dbauthz.New(db, fakeAuthz, slog.Make(), rbactest.AccessControlStorePointer())
 
 		rtr := chi.NewRouter()
 		rtr.Use(

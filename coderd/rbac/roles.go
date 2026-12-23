@@ -1,6 +1,7 @@
 package rbac
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"slices"
@@ -427,7 +428,7 @@ func ReloadBuiltinRoles(opts *RoleOptions) {
 			// Workspace is specifically handled based on the opts.NoOwnerWorkspaceExec.
 			// Owners can inspect and delete personal skills for operability and
 			// abuse handling, but cannot create or edit user-authored instructions.
-			allPermsExcept(ResourceWorkspaceDormant, ResourcePrebuiltWorkspace, ResourceWorkspace, ResourceUserSecret, ResourceUserSkill, ResourceUsageEvent, ResourceBoundaryUsage, ResourceBoundaryLog, ResourceAiSeat, ResourceAIGatewayKey, ResourceWorkspaceSecret, ResourceChatAutomation),
+			allPermsExcept(ResourceWorkspaceDormant, ResourcePrebuiltWorkspace, ResourceWorkspace, ResourceUserSecret, ResourceUserSkill, ResourceUsageEvent, ResourceDatabaseMigrationAttempt, ResourceBoundaryUsage, ResourceBoundaryLog, ResourceAiSeat, ResourceAIGatewayKey, ResourceWorkspaceSecret, ResourceChatAutomation),
 			// This adds back in the Workspace permissions.
 			Permissions(map[string][]policy.Action{
 				ResourceWorkspace.Type:        ownerWorkspaceActions,
@@ -1122,9 +1123,13 @@ func Permissions(perms map[string][]policy.Action) []Permission {
 			})
 		}
 	}
-	// Deterministic ordering of permissions
+	// The authorization cache keys on the encoded role, so the order must be
+	// total: the map and the action lists can arrive in any order.
 	slices.SortFunc(list, func(a, b Permission) int {
-		return strings.Compare(a.ResourceType, b.ResourceType)
+		return cmp.Or(
+			strings.Compare(a.ResourceType, b.ResourceType),
+			strings.Compare(string(a.Action), string(b.Action)),
+		)
 	})
 	return list
 }

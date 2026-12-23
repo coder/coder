@@ -29,6 +29,14 @@ import (
 	"github.com/coder/retry"
 )
 
+// ErrPermanentDialFailure is returned by a ControlProtocolDialer when redialing
+// cannot succeed, so the Controller stops retrying instead of looping. The
+// agent ID is fixed into the control plane URL when the connection is created,
+// and a workspace rebuild soft-deletes the prior build's agent rather than
+// reusing its ID, so a client that outlives its agent would otherwise redial a
+// URL that can never succeed.
+var ErrPermanentDialFailure = xerrors.New("permanent dial failure")
+
 // A Controller connects to the tailnet control plane, and then uses the control protocols to
 // program a tailnet.Conn in production (in test it could be an interface simulating the Conn). It
 // delegates this task to sub-controllers responsible for the main areas of the tailnet control
@@ -1567,6 +1575,13 @@ func (c *Controller) Run(ctx context.Context) {
 				if xerrors.As(err, &sdkErr) {
 					errF = slog.Error(sdkErr)
 				}
+
+				// Checked after ErrDatabaseNotReachable so that case keeps retrying.
+				if errors.Is(err, ErrPermanentDialFailure) {
+					c.logger.Error(c.ctx, "permanent failure dialing tailnet v2+ API, not retrying", errF)
+					return
+				}
+
 				c.logger.Error(c.ctx, "failed to dial tailnet v2+ API", errF)
 				continue
 			}
