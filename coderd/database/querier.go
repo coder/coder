@@ -1067,6 +1067,7 @@ type sqlcQuerier interface {
 	GetTemplateAverageBuildTime(ctx context.Context, templateID uuid.NullUUID) (GetTemplateAverageBuildTimeRow, error)
 	GetTemplateByID(ctx context.Context, id uuid.UUID) (Template, error)
 	GetTemplateByOrganizationAndName(ctx context.Context, arg GetTemplateByOrganizationAndNameParams) (Template, error)
+	GetTemplateDraftByChatID(ctx context.Context, chatID uuid.UUID) (TemplateDraft, error)
 	// GetTemplateInsights aggregates workspace usage, including apps.
 	// Session apps are reported individually; excess unregistered apps fold into
 	// overflow. Registered apps and accounting rows do not count toward the limit.
@@ -1368,6 +1369,9 @@ type sqlcQuerier interface {
 	// module-file downloads so a daemon cannot read another organization's cached
 	// Terraform module source.
 	HasTemplateVersionsUsingCachedModuleFileInOrg(ctx context.Context, arg HasTemplateVersionsUsingCachedModuleFileInOrgParams) (bool, error)
+	// Marks a version that exists only to check draft files. It is a separate
+	// statement so that inserting a version stays the same for every caller.
+	HideTemplateVersion(ctx context.Context, id uuid.UUID) error
 	// Stamps the pinned hash and error on every not-yet-hydrated chat for
 	// an agent (context_aggregate_hash IS NULL) and copies the agent's
 	// current context resources onto those chats in the same statement, so
@@ -1524,6 +1528,7 @@ type sqlcQuerier interface {
 	// attempt to generate or publish the event to the telemetry service.
 	InsertTelemetryLock(ctx context.Context, arg InsertTelemetryLockParams) error
 	InsertTemplate(ctx context.Context, arg InsertTemplateParams) error
+	InsertTemplateDraft(ctx context.Context, arg InsertTemplateDraftParams) (TemplateDraft, error)
 	InsertTemplateVersion(ctx context.Context, arg InsertTemplateVersionParams) error
 	InsertTemplateVersionParameter(ctx context.Context, arg InsertTemplateVersionParameterParams) (TemplateVersionParameter, error)
 	InsertTemplateVersionTerraformValuesByJobID(ctx context.Context, arg InsertTemplateVersionTerraformValuesByJobIDParams) error
@@ -1761,6 +1766,9 @@ type sqlcQuerier interface {
 	// ends, so the receiver refuses the old server and the next tick subscribes
 	// again. Rows lock in automation_id order.
 	ResetChatAutomationMCPSubscriptions(ctx context.Context, mcpServerConfigID uuid.UUID) error
+	// Accepts or rejects the waiting proposal. No row is returned when no
+	// proposal waits.
+	ResolveTemplateDraftProposal(ctx context.Context, arg ResolveTemplateDraftProposalParams) (TemplateDraft, error)
 	// Retires an active model. Returns no rows when the model is not active.
 	RetireAIModel(ctx context.Context, id uuid.UUID) (AIModel, error)
 	RevokeDBCryptKey(ctx context.Context, activeKeyDigest string) error
@@ -1783,6 +1791,9 @@ type sqlcQuerier interface {
 	// unchanged, and a stricter non-zero idle timeout is kept. The CTE reads the
 	// settings before set_config changes them.
 	SetQuotaCommitTimeouts(ctx context.Context, arg SetQuotaCommitTimeoutsParams) (SetQuotaCommitTimeoutsRow, error)
+	// Stores a proposal only when none waits. No row is returned when one
+	// already waits.
+	SetTemplateDraftProposal(ctx context.Context, arg SetTemplateDraftProposalParams) (TemplateDraft, error)
 	// Bounds how long the current transaction may sit idle between statements.
 	// After idle_timeout_ms of idleness the server ends the session, which
 	// rolls back the transaction and releases its locks. The setting only

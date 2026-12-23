@@ -8489,6 +8489,7 @@ AuthorizationObject can represent a "set" of objects, such as: all workspaces in
   "project_id": "405d8375-3514-403b-8c43-83ae74cfe0e9",
   "reasoning_effort": "string",
   "system_prompt": "string",
+  "template_id": "c6d67e98-83ea-49f0-8812-e4abae2b68bc",
   "title": "string",
   "unsafe_dynamic_tools": [
     {
@@ -8518,6 +8519,7 @@ AuthorizationObject can represent a "set" of objects, such as: all workspaces in
 | `project_id`           | string                                                                      | false    |              |                                                                                                                                                                                                                                                                                                                                          |
 | `reasoning_effort`     | string                                                                      | false    |              |                                                                                                                                                                                                                                                                                                                                          |
 | `system_prompt`        | string                                                                      | false    |              |                                                                                                                                                                                                                                                                                                                                          |
+| `template_id`          | string                                                                      | false    |              | Makes the chat a template writing chat for this template. The chat gets a draft of the template's active version. The caller must be able to update the template, and the ai-template-writing experiment must be on.                                                                                                                     |
 | `title`                | string                                                                      | false    |              | When set, the title is stored as the user title and automatic title generation does not run. It is trimmed and must then be non-empty and at most 200 Unicode code points (MaxChatTitleRunes), else the request fails with 400. When omitted, the title is derived from the first prompt and may later be replaced by a generated title. |
 | `unsafe_dynamic_tools` | array of [codersdk.DynamicTool](#codersdkdynamictool)                       | false    |              | Declares client-executed tools that the LLM can invoke. This API is highly experimental and highly subject to change.                                                                                                                                                                                                                    |
 | `workspace_id`         | string                                                                      | false    |              |                                                                                                                                                                                                                                                                                                                                          |
@@ -11387,9 +11389,9 @@ CreateWorkspaceRequest provides options for creating a new workspace. Only one o
 
 #### Enumerated Values
 
-| Value(s)                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
-|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `agent-lifecycle-hooks`, `agent-plugins`, `ai-gateway-reverse-proxy`, `ai-gateway-seat-exclusion`, `chat-acp-subagents`, `chat-automations`, `chat-inline-mcp-servers`, `chat-project-sharing`, `chat-stage-metrics`, `chat-virtual-desktop`, `enable-ai-workspace-debug`, `example`, `mcp-server-http`, `mcp-server-producer-events`, `no_nats_pubsub`, `notifications`, `open-preview`, `workspace-build-updates`, `workspace-capable-licensing`, `workspace-usage` |
+| Value(s)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `agent-lifecycle-hooks`, `agent-plugins`, `ai-gateway-reverse-proxy`, `ai-gateway-seat-exclusion`, `ai-template-writing`, `chat-acp-subagents`, `chat-automations`, `chat-inline-mcp-servers`, `chat-project-sharing`, `chat-stage-metrics`, `chat-virtual-desktop`, `enable-ai-workspace-debug`, `example`, `mcp-server-http`, `mcp-server-producer-events`, `no_nats_pubsub`, `notifications`, `open-preview`, `workspace-build-updates`, `workspace-capable-licensing`, `workspace-usage` |
 
 ## codersdk.ExperimentRule
 
@@ -15620,6 +15622,25 @@ Deprecated: Use `mapping` instead.|
 |---------|--------|----------|--------------|-------------|
 | `title` | string | false    |              |             |
 
+## codersdk.ProposeTemplateDraftRequest
+
+```json
+{
+  "changes": [
+    {
+      "content": "string",
+      "path": "string"
+    }
+  ]
+}
+```
+
+### Properties
+
+| Name      | Type                                                                          | Required | Restrictions | Description |
+|-----------|-------------------------------------------------------------------------------|----------|--------------|-------------|
+| `changes` | array of [codersdk.TemplateDraftFileChange](#codersdktemplatedraftfilechange) | false    |              |             |
+
 ## codersdk.ProvisionerConfig
 
 ```json
@@ -17708,6 +17729,151 @@ Restarts will only happen on weekdays in this list on weeks which line up with `
 | Value(s)                   |
 |----------------------------|
 | `bool`, `number`, `string` |
+
+## codersdk.TemplateDraft
+
+```json
+{
+  "base_version_id": "330601a7-a4c3-4e92-beac-4d56d32a4b5d",
+  "chat_id": "efc9fe20-a1e5-4a8c-9c48-f1b30c1e4f86",
+  "created_at": "2019-08-24T14:15:22Z",
+  "has_proposal": true,
+  "template_id": "c6d67e98-83ea-49f0-8812-e4abae2b68bc",
+  "updated_at": "2019-08-24T14:15:22Z"
+}
+```
+
+### Properties
+
+| Name              | Type    | Required | Restrictions | Description                                                    |
+|-------------------|---------|----------|--------------|----------------------------------------------------------------|
+| `base_version_id` | string  | false    |              | The template version the draft was opened from.                |
+| `chat_id`         | string  | false    |              |                                                                |
+| `created_at`      | string  | false    |              |                                                                |
+| `has_proposal`    | boolean | false    |              | True while a change waits for the user to accept or reject it. |
+| `template_id`     | string  | false    |              |                                                                |
+| `updated_at`      | string  | false    |              |                                                                |
+
+## codersdk.TemplateDraftCheck
+
+```json
+{
+  "error": "string",
+  "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+  "status": "running"
+}
+```
+
+### Properties
+
+| Name     | Type                                                                   | Required | Restrictions | Description                                         |
+|----------|------------------------------------------------------------------------|----------|--------------|-----------------------------------------------------|
+| `error`  | string                                                                 | false    |              | The provisioner's error text when the check failed. |
+| `id`     | string                                                                 | false    |              |                                                     |
+| `status` | [codersdk.TemplateDraftCheckStatus](#codersdktemplatedraftcheckstatus) | false    |              |                                                     |
+
+## codersdk.TemplateDraftCheckStatus
+
+```json
+"running"
+```
+
+### Properties
+
+#### Enumerated Values
+
+| Value(s)                      |
+|-------------------------------|
+| `failed`, `passed`, `running` |
+
+## codersdk.TemplateDraftDiff
+
+```json
+{
+  "files": [
+    {
+      "after": "string",
+      "before": "string",
+      "path": "string",
+      "status": "added"
+    }
+  ]
+}
+```
+
+### Properties
+
+| Name    | Type                                                                      | Required | Restrictions | Description |
+|---------|---------------------------------------------------------------------------|----------|--------------|-------------|
+| `files` | array of [codersdk.TemplateDraftFileDiff](#codersdktemplatedraftfilediff) | false    |              |             |
+
+## codersdk.TemplateDraftFileChange
+
+```json
+{
+  "content": "string",
+  "path": "string"
+}
+```
+
+### Properties
+
+| Name      | Type   | Required | Restrictions | Description |
+|-----------|--------|----------|--------------|-------------|
+| `content` | string | false    |              |             |
+| `path`    | string | false    |              |             |
+
+## codersdk.TemplateDraftFileDiff
+
+```json
+{
+  "after": "string",
+  "before": "string",
+  "path": "string",
+  "status": "added"
+}
+```
+
+### Properties
+
+| Name     | Type                                                                 | Required | Restrictions | Description |
+|----------|----------------------------------------------------------------------|----------|--------------|-------------|
+| `after`  | string                                                               | false    |              |             |
+| `before` | string                                                               | false    |              |             |
+| `path`   | string                                                               | false    |              |             |
+| `status` | [codersdk.TemplateDraftFileStatus](#codersdktemplatedraftfilestatus) | false    |              |             |
+
+## codersdk.TemplateDraftFileStatus
+
+```json
+"added"
+```
+
+### Properties
+
+#### Enumerated Values
+
+| Value(s)                       |
+|--------------------------------|
+| `added`, `deleted`, `modified` |
+
+## codersdk.TemplateDraftFiles
+
+```json
+{
+  "files": {
+    "property1": "string",
+    "property2": "string"
+  }
+}
+```
+
+### Properties
+
+| Name               | Type   | Required | Restrictions | Description |
+|--------------------|--------|----------|--------------|-------------|
+| `files`            | object | false    |              |             |
+| » `[any property]` | string | false    |              |             |
 
 ## codersdk.TemplateExample
 

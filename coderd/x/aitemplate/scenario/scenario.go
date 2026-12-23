@@ -51,8 +51,8 @@ type User struct {
 }
 
 // New starts coderd, the scripted model and the fake provisioner, and makes
-// the scripted model the default chat model. Options are changed with
-// mutators before the server starts.
+// the scripted model the default chat model. The template writing experiment
+// is on. Options are changed with mutators before the server starts.
 func New(t testing.TB, mutators ...func(*coderdtest.Options)) *Scenario {
 	t.Helper()
 
@@ -66,8 +66,10 @@ func New(t testing.TB, mutators ...func(*coderdtest.Options)) *Scenario {
 
 	auditor := audit.NewMock()
 	opts := &coderdtest.Options{
-		DeploymentValues: coderdtest.DeploymentValues(t),
-		Auditor:          auditor,
+		DeploymentValues: coderdtest.DeploymentValues(t, func(values *codersdk.DeploymentValues) {
+			values.Experiments = []string{string(codersdk.ExperimentAITemplateWriting)}
+		}),
+		Auditor: auditor,
 	}
 	for _, mutate := range mutators {
 		mutate(opts)
@@ -99,6 +101,14 @@ func New(t testing.TB, mutators ...func(*coderdtest.Options)) *Scenario {
 	s.Model = startModel(t, rec)
 	s.chatModel = coderdtest.CreateOpenAICompatChatModel(t, s.Owner.Chats, s.Model.URL)
 	return s
+}
+
+// For returns the same scenario for use in a subtest, so that a failed check
+// fails the subtest and not its parent.
+func (s *Scenario) For(t testing.TB) *Scenario {
+	sub := *s
+	sub.t = t
+	return &sub
 }
 
 // User creates a member of the scenario's organization with the given roles.
@@ -163,6 +173,21 @@ func (s *Scenario) StartChat(u *User, prompt string) codersdk.Chat {
 	})
 	require.NoError(s.t, err)
 	s.Recorder.Record(recordTest, "%s started chat %s: %q", u.Username, chat.ID, shorten(prompt))
+	return chat
+}
+
+// OpenSession creates a template writing chat for the template, with no
+// prompt yet.
+func (s *Scenario) OpenSession(u *User, templateID uuid.UUID) codersdk.Chat {
+	s.t.Helper()
+	ctx := testutil.Context(s.t, testutil.WaitLong)
+	chat, err := u.Chats.CreateChat(ctx, codersdk.CreateChatRequest{
+		OrganizationID: s.OrgID,
+		ModelConfigID:  &s.chatModel.ID,
+		TemplateID:     &templateID,
+	})
+	require.NoError(s.t, err)
+	s.Recorder.Record(recordTest, "%s opened session %s on template %s", u.Username, chat.ID, templateID)
 	return chat
 }
 
@@ -261,6 +286,20 @@ func (s *Scenario) VersionJobFailedWith(versionID uuid.UUID, text string) Condit
 		if !strings.Contains(version.Job.Error, text) {
 			return xerrors.Errorf("version %s job error is %q, want it to contain %q",
 				versionID, version.Job.Error, text)
+		}
+		return nil
+	}
+}
+
+// CheckIs holds when the draft check has the given status.
+func (*Scenario) CheckIs(u *User, chatID, checkID uuid.UUID, status codersdk.TemplateDraftCheckStatus) Condition {
+	return func(ctx context.Context) error {
+		check, err := u.Client.TemplateDraftCheck(ctx, chatID, checkID)
+		if err != nil {
+			return err
+		}
+		if check.Status != status {
+			return xerrors.Errorf("check %s is %q (error %q), want %q", checkID, check.Status, check.Error, status)
 		}
 		return nil
 	}

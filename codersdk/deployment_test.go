@@ -58,6 +58,7 @@ func TestExperimentDisplayNames(t *testing.T) {
 		codersdk.ExperimentAgentPlugins:              "Agent Plugins",
 		codersdk.ExperimentOpenPreview:               "Open Preview",
 		codersdk.ExperimentMCPServerProducerEvents:   "MCP Server Producer Events",
+		codersdk.ExperimentAITemplateWriting:         "AI Template Writing",
 	}
 
 	require.Len(t, expected, len(codersdk.ExperimentsKnown))

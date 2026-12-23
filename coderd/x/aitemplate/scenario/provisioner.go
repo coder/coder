@@ -1,12 +1,17 @@
 package scenario
 
 import (
+	"archive/tar"
+	"bytes"
 	"context"
+	"errors"
+	"io"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"cdr.dev/slog/v3"
 	"github.com/coder/coder/v2/coderd"
@@ -28,6 +33,26 @@ type ImportJob struct {
 	TemplateID string
 	VersionID  string
 	Archive    []byte
+}
+
+// TarFiles returns the regular files of a job's archive, by path.
+func TarFiles(t testing.TB, archive []byte) map[string]string {
+	t.Helper()
+	files := map[string]string{}
+	reader := tar.NewReader(bytes.NewReader(archive))
+	for {
+		header, err := reader.Next()
+		if errors.Is(err, io.EOF) {
+			return files
+		}
+		require.NoError(t, err)
+		if header.Typeflag != tar.TypeReg {
+			continue
+		}
+		content, err := io.ReadAll(reader)
+		require.NoError(t, err)
+		files[header.Name] = string(content)
+	}
 }
 
 // ImportOutcome says how the fake provisioner ends one import job.

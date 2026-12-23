@@ -6805,6 +6805,21 @@ func (mr *MockStoreMockRecorder) GetTemplateByOrganizationAndName(ctx, arg any) 
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetTemplateByOrganizationAndName", reflect.TypeOf((*MockStore)(nil).GetTemplateByOrganizationAndName), ctx, arg)
 }
 
+// GetTemplateDraftByChatID mocks base method.
+func (m *MockStore) GetTemplateDraftByChatID(ctx context.Context, chatID uuid.UUID) (database.TemplateDraft, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetTemplateDraftByChatID", ctx, chatID)
+	ret0, _ := ret[0].(database.TemplateDraft)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetTemplateDraftByChatID indicates an expected call of GetTemplateDraftByChatID.
+func (mr *MockStoreMockRecorder) GetTemplateDraftByChatID(ctx, chatID any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetTemplateDraftByChatID", reflect.TypeOf((*MockStore)(nil).GetTemplateDraftByChatID), ctx, chatID)
+}
+
 // GetTemplateGroupRoles mocks base method.
 func (m *MockStore) GetTemplateGroupRoles(ctx context.Context, id uuid.UUID) ([]database.TemplateGroup, error) {
 	m.ctrl.T.Helper()
@@ -8845,6 +8860,20 @@ func (mr *MockStoreMockRecorder) HasTemplateVersionsUsingCachedModuleFileInOrg(c
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "HasTemplateVersionsUsingCachedModuleFileInOrg", reflect.TypeOf((*MockStore)(nil).HasTemplateVersionsUsingCachedModuleFileInOrg), ctx, arg)
 }
 
+// HideTemplateVersion mocks base method.
+func (m *MockStore) HideTemplateVersion(ctx context.Context, id uuid.UUID) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "HideTemplateVersion", ctx, id)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// HideTemplateVersion indicates an expected call of HideTemplateVersion.
+func (mr *MockStoreMockRecorder) HideTemplateVersion(ctx, id any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "HideTemplateVersion", reflect.TypeOf((*MockStore)(nil).HideTemplateVersion), ctx, id)
+}
+
 // HydrateAgentChatsContext mocks base method.
 func (m *MockStore) HydrateAgentChatsContext(ctx context.Context, arg database.HydrateAgentChatsContextParams) ([]uuid.UUID, error) {
 	m.ctrl.T.Helper()
@@ -9910,6 +9939,21 @@ func (m *MockStore) InsertTemplate(ctx context.Context, arg database.InsertTempl
 func (mr *MockStoreMockRecorder) InsertTemplate(ctx, arg any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "InsertTemplate", reflect.TypeOf((*MockStore)(nil).InsertTemplate), ctx, arg)
+}
+
+// InsertTemplateDraft mocks base method.
+func (m *MockStore) InsertTemplateDraft(ctx context.Context, arg database.InsertTemplateDraftParams) (database.TemplateDraft, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "InsertTemplateDraft", ctx, arg)
+	ret0, _ := ret[0].(database.TemplateDraft)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// InsertTemplateDraft indicates an expected call of InsertTemplateDraft.
+func (mr *MockStoreMockRecorder) InsertTemplateDraft(ctx, arg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "InsertTemplateDraft", reflect.TypeOf((*MockStore)(nil).InsertTemplateDraft), ctx, arg)
 }
 
 // InsertTemplateVersion mocks base method.
@@ -11290,6 +11334,21 @@ func (mr *MockStoreMockRecorder) ResetChatAutomationMCPSubscriptions(ctx, mcpSer
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ResetChatAutomationMCPSubscriptions", reflect.TypeOf((*MockStore)(nil).ResetChatAutomationMCPSubscriptions), ctx, mcpServerConfigID)
 }
 
+// ResolveTemplateDraftProposal mocks base method.
+func (m *MockStore) ResolveTemplateDraftProposal(ctx context.Context, arg database.ResolveTemplateDraftProposalParams) (database.TemplateDraft, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ResolveTemplateDraftProposal", ctx, arg)
+	ret0, _ := ret[0].(database.TemplateDraft)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ResolveTemplateDraftProposal indicates an expected call of ResolveTemplateDraftProposal.
+func (mr *MockStoreMockRecorder) ResolveTemplateDraftProposal(ctx, arg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ResolveTemplateDraftProposal", reflect.TypeOf((*MockStore)(nil).ResolveTemplateDraftProposal), ctx, arg)
+}
+
 // RetireAIModel mocks base method.
 func (m *MockStore) RetireAIModel(ctx context.Context, id uuid.UUID) (database.AIModel, error) {
 	m.ctrl.T.Helper()
@@ -11389,6 +11448,21 @@ func (m *MockStore) SetQuotaCommitTimeouts(ctx context.Context, arg database.Set
 func (mr *MockStoreMockRecorder) SetQuotaCommitTimeouts(ctx, arg any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SetQuotaCommitTimeouts", reflect.TypeOf((*MockStore)(nil).SetQuotaCommitTimeouts), ctx, arg)
+}
+
+// SetTemplateDraftProposal mocks base method.
+func (m *MockStore) SetTemplateDraftProposal(ctx context.Context, arg database.SetTemplateDraftProposalParams) (database.TemplateDraft, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "SetTemplateDraftProposal", ctx, arg)
+	ret0, _ := ret[0].(database.TemplateDraft)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// SetTemplateDraftProposal indicates an expected call of SetTemplateDraftProposal.
+func (mr *MockStoreMockRecorder) SetTemplateDraftProposal(ctx, arg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SetTemplateDraftProposal", reflect.TypeOf((*MockStore)(nil).SetTemplateDraftProposal), ctx, arg)
 }
 
 // SetTransactionIdleTimeout mocks base method.

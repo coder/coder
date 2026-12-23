@@ -7141,6 +7141,20 @@ type Template struct {
 	OrganizationIcon              string          `db:"organization_icon" json:"organization_icon"`
 }
 
+// The working copy of a template that a chat edits before a new version is published.
+type TemplateDraft struct {
+	ChatID     uuid.UUID `db:"chat_id" json:"chat_id"`
+	TemplateID uuid.UUID `db:"template_id" json:"template_id"`
+	// The template version the draft was opened from.
+	BaseVersionID uuid.UUID `db:"base_version_id" json:"base_version_id"`
+	// Archive of the files the user has accepted so far.
+	AcceptedFileID uuid.UUID `db:"accepted_file_id" json:"accepted_file_id"`
+	// Archive of the files with a change that waits for the user to accept or reject it. NULL when nothing waits.
+	ProposalFileID uuid.NullUUID `db:"proposal_file_id" json:"proposal_file_id"`
+	CreatedAt      time.Time     `db:"created_at" json:"created_at"`
+	UpdatedAt      time.Time     `db:"updated_at" json:"updated_at"`
+}
+
 type TemplateTable struct {
 	ID              uuid.UUID       `db:"id" json:"id"`
 	CreatedAt       time.Time       `db:"created_at" json:"created_at"`
@@ -7240,6 +7254,7 @@ type TemplateVersion struct {
 	HasExternalAgent           sql.NullBool    `db:"has_external_agent" json:"has_external_agent"`
 	ScriptOrderDataSourceCount int32           `db:"script_order_data_source_count" json:"script_order_data_source_count"`
 	ScriptOrderRuleCount       int32           `db:"script_order_rule_count" json:"script_order_rule_count"`
+	Hidden                     bool            `db:"hidden" json:"hidden"`
 	CreatedByAvatarURL         string          `db:"created_by_avatar_url" json:"created_by_avatar_url"`
 	CreatedByUsername          string          `db:"created_by_username" json:"created_by_username"`
 	CreatedByName              string          `db:"created_by_name" json:"created_by_name"`
@@ -7335,6 +7350,8 @@ type TemplateVersionTable struct {
 	ScriptOrderDataSourceCount int32 `db:"script_order_data_source_count" json:"script_order_data_source_count"`
 	// Number of rule blocks across coder_script_order declarations in the template configuration.
 	ScriptOrderRuleCount int32 `db:"script_order_rule_count" json:"script_order_rule_count"`
+	// A hidden version exists only to check draft files with an import job. It is left out of the version list.
+	Hidden bool `db:"hidden" json:"hidden"`
 }
 
 type TemplateVersionTerraformValue struct {

@@ -423,6 +423,10 @@ var (
 
 // CreateOptions controls chat creation in the shared chat mutation path.
 type CreateOptions struct {
+	// ID is the ID of the new chat. A caller sets it when BeforeInsert writes
+	// rows that refer to the chat. When it is the zero value an ID is
+	// generated.
+	ID             uuid.UUID
 	OrganizationID uuid.UUID
 	OwnerID        uuid.UUID
 	// CreatedBy attributes the initial user message; defaults to OwnerID.
@@ -679,7 +683,10 @@ func (p *Server) CreateChat(ctx context.Context, opts CreateOptions) (database.C
 		return database.Chat{}, xerrors.Errorf("marshal labels: %w", err)
 	}
 
-	chatID := uuid.New()
+	chatID := opts.ID
+	if chatID == uuid.Nil {
+		chatID = uuid.New()
+	}
 	// The new chat has no pinned workspace context yet, so it is resolved
 	// without a workspace and cannot invoke workspace skills.
 	contentParts, err := p.resolveSkillInvocations(ctx, database.Chat{

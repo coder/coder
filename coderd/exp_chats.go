@@ -1553,7 +1553,7 @@ func (api *API) createChat(
 		return database.Chat{}, codersdk.Chat{}, httperror.NewResponseError(http.StatusBadRequest, invalidReasoningEffortResponse(*reasoningEffort))
 	}
 
-	chat, err := api.chatDaemon.CreateChat(ownerCtx, chatd.CreateOptions{
+	createOpts := chatd.CreateOptions{
 		OrganizationID:     req.OrganizationID,
 		OwnerID:            ownerID,
 		CreatedBy:          callerID,
@@ -1573,7 +1573,13 @@ func (api *API) createChat(
 		DynamicTools:       dynamicToolsJSON,
 		// IMPORTANT: users can only create root chats at the time of writing.
 		ParentChatID: uuid.NullUUID{},
-	})
+	}
+	if req.TemplateID != nil {
+		if err := api.openTemplateDraftOnCreate(ownerCtx, req, &createOpts); err != nil {
+			return database.Chat{}, codersdk.Chat{}, err
+		}
+	}
+	chat, err := api.chatDaemon.CreateChat(ownerCtx, createOpts)
 	if err != nil {
 		return database.Chat{}, codersdk.Chat{}, api.createChatError(err)
 	}

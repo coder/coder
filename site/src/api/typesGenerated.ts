@@ -5326,6 +5326,12 @@ export interface CreateChatRequest {
 	 */
 	readonly content: readonly ChatInputPart[];
 	/**
+	 * Makes the chat a template writing chat for this template. The chat gets
+	 * a draft of the template's active version. The caller must be able to
+	 * update the template, and the ai-template-writing experiment must be on.
+	 */
+	readonly template_id?: string;
+	/**
 	 * When set, the title is stored as the user title and automatic title
 	 * generation does not run. It is trimmed and must then be non-empty and at
 	 * most 200 Unicode code points (MaxChatTitleRunes), else the request fails
@@ -6618,6 +6624,7 @@ export const EntitlementsWarningHeader = "X-Coder-Entitlements-Warning";
 export type Experiment =
 	| "ai-gateway-reverse-proxy"
 	| "ai-gateway-seat-exclusion"
+	| "ai-template-writing"
 	| "agent-lifecycle-hooks"
 	| "agent-plugins"
 	| "chat-acp-subagents"
@@ -6700,6 +6707,7 @@ export const ExperimentRuleModes: ExperimentRuleMode[] = [
 export const Experiments: Experiment[] = [
 	"ai-gateway-reverse-proxy",
 	"ai-gateway-seat-exclusion",
+	"ai-template-writing",
 	"agent-lifecycle-hooks",
 	"agent-plugins",
 	"chat-acp-subagents",
@@ -9877,6 +9885,11 @@ export interface ProposeChatTitleResponse {
 	readonly title: string;
 }
 
+// From codersdk/templatedrafts.go
+export interface ProposeTemplateDraftRequest {
+	readonly changes: readonly TemplateDraftFileChange[];
+}
+
 // From codersdk/deployment.go
 export interface ProvisionerConfig {
 	/**
@@ -11751,6 +11764,101 @@ export const TemplateBuilderVariableTypes: TemplateBuilderVariableType[] = [
 	"number",
 	"string",
 ];
+
+// From codersdk/templatedrafts.go
+/**
+ * TemplateDraft is the working copy of a template that a template writing
+ * chat edits. The template itself does not change until a version is
+ * published from the draft.
+ */
+export interface TemplateDraft {
+	readonly chat_id: string;
+	readonly template_id: string;
+	/**
+	 * The template version the draft was opened from.
+	 */
+	readonly base_version_id: string;
+	/**
+	 * True while a change waits for the user to accept or reject it.
+	 */
+	readonly has_proposal: boolean;
+	readonly created_at: string;
+	readonly updated_at: string;
+}
+
+// From codersdk/templatedrafts.go
+/**
+ * TemplateDraftCheck is the result of running a template import on the
+ * files of a draft.
+ */
+export interface TemplateDraftCheck {
+	readonly id: string;
+	readonly status: TemplateDraftCheckStatus;
+	/**
+	 * The provisioner's error text when the check failed.
+	 */
+	readonly error?: string;
+}
+
+// From codersdk/templatedrafts.go
+export type TemplateDraftCheckStatus = "failed" | "passed" | "running";
+
+export const TemplateDraftCheckStatuses: TemplateDraftCheckStatus[] = [
+	"failed",
+	"passed",
+	"running",
+];
+
+// From codersdk/templatedrafts.go
+/**
+ * TemplateDraftDiff lists the files the waiting proposal changes.
+ */
+export interface TemplateDraftDiff {
+	readonly files: readonly TemplateDraftFileDiff[];
+}
+
+// From codersdk/templatedrafts.go
+/**
+ * TemplateDraftFileChange sets the content of one file, or deletes the file
+ * when Content is null.
+ */
+export interface TemplateDraftFileChange {
+	readonly path: string;
+	readonly content: string | null;
+}
+
+// From codersdk/templatedrafts.go
+export interface TemplateDraftFileDiff {
+	readonly path: string;
+	readonly status: TemplateDraftFileStatus;
+	readonly before: string;
+	readonly after: string;
+}
+
+// From codersdk/templatedrafts.go
+export type TemplateDraftFileState = "accepted" | "current";
+
+export const TemplateDraftFileStates: TemplateDraftFileState[] = [
+	"accepted",
+	"current",
+];
+
+// From codersdk/templatedrafts.go
+export type TemplateDraftFileStatus = "added" | "deleted" | "modified";
+
+export const TemplateDraftFileStatuses: TemplateDraftFileStatus[] = [
+	"added",
+	"deleted",
+	"modified",
+];
+
+// From codersdk/templatedrafts.go
+/**
+ * TemplateDraftFiles holds the text files of a draft, by path.
+ */
+export interface TemplateDraftFiles {
+	readonly files: Record<string, string>;
+}
 
 // From codersdk/templates.go
 export interface TemplateExample {

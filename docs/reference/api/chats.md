@@ -446,6 +446,7 @@ Set `organization_id`, which is required, and optionally `workspace_id`, `model_
   "project_id": "405d8375-3514-403b-8c43-83ae74cfe0e9",
   "reasoning_effort": "string",
   "system_prompt": "string",
+  "template_id": "c6d67e98-83ea-49f0-8812-e4abae2b68bc",
   "title": "string",
   "unsafe_dynamic_tools": [
     {
@@ -4889,6 +4890,359 @@ Upgrades to a WebSocket. Each server message is either a `changes` message with 
 | Status | Meaning                                                                  | Description         | Schema                                                                                       |
 |--------|--------------------------------------------------------------------------|---------------------|----------------------------------------------------------------------------------------------|
 | 101    | [Switching Protocols](https://tools.ietf.org/html/rfc7231#section-6.2.2) | Switching Protocols | [codersdk.WorkspaceAgentGitServerMessage](schemas.md#codersdkworkspaceagentgitservermessage) |
+
+To perform this operation, you must be authenticated. [Learn more](authentication.md).
+
+## Get template draft
+
+### Code samples
+
+```sh
+# Example request using curl
+curl -X GET http://coder-server:8080/api/v2/chats/{chat}/template-draft \
+  -H 'Accept: application/json' \
+  -H 'Coder-Session-Token: API_KEY'
+```
+
+`GET /api/v2/chats/{chat}/template-draft`
+
+### Parameters
+
+| Name   | In   | Type         | Required | Description |
+|--------|------|--------------|----------|-------------|
+| `chat` | path | string(uuid) | true     | Chat ID     |
+
+### Example responses
+
+> 200 Response
+
+```json
+{
+  "base_version_id": "330601a7-a4c3-4e92-beac-4d56d32a4b5d",
+  "chat_id": "efc9fe20-a1e5-4a8c-9c48-f1b30c1e4f86",
+  "created_at": "2019-08-24T14:15:22Z",
+  "has_proposal": true,
+  "template_id": "c6d67e98-83ea-49f0-8812-e4abae2b68bc",
+  "updated_at": "2019-08-24T14:15:22Z"
+}
+```
+
+### Responses
+
+| Status | Meaning                                                 | Description | Schema                                                     |
+|--------|---------------------------------------------------------|-------------|------------------------------------------------------------|
+| 200    | [OK](https://tools.ietf.org/html/rfc7231#section-6.3.1) | OK          | [codersdk.TemplateDraft](schemas.md#codersdktemplatedraft) |
+
+To perform this operation, you must be authenticated. [Learn more](authentication.md).
+
+## Start a check of a template draft
+
+### Code samples
+
+```sh
+# Example request using curl
+curl -X POST http://coder-server:8080/api/v2/chats/{chat}/template-draft/checks \
+  -H 'Accept: application/json' \
+  -H 'Coder-Session-Token: API_KEY'
+```
+
+`POST /api/v2/chats/{chat}/template-draft/checks`
+
+### Parameters
+
+| Name   | In   | Type         | Required | Description |
+|--------|------|--------------|----------|-------------|
+| `chat` | path | string(uuid) | true     | Chat ID     |
+
+### Example responses
+
+> 201 Response
+
+```json
+{
+  "error": "string",
+  "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+  "status": "running"
+}
+```
+
+### Responses
+
+| Status | Meaning                                                      | Description | Schema                                                               |
+|--------|--------------------------------------------------------------|-------------|----------------------------------------------------------------------|
+| 201    | [Created](https://tools.ietf.org/html/rfc7231#section-6.3.2) | Created     | [codersdk.TemplateDraftCheck](schemas.md#codersdktemplatedraftcheck) |
+
+To perform this operation, you must be authenticated. [Learn more](authentication.md).
+
+## Get a check of a template draft
+
+### Code samples
+
+```sh
+# Example request using curl
+curl -X GET http://coder-server:8080/api/v2/chats/{chat}/template-draft/checks/{check} \
+  -H 'Accept: application/json' \
+  -H 'Coder-Session-Token: API_KEY'
+```
+
+`GET /api/v2/chats/{chat}/template-draft/checks/{check}`
+
+### Parameters
+
+| Name    | In   | Type         | Required | Description |
+|---------|------|--------------|----------|-------------|
+| `chat`  | path | string(uuid) | true     | Chat ID     |
+| `check` | path | string(uuid) | true     | Check ID    |
+
+### Example responses
+
+> 200 Response
+
+```json
+{
+  "error": "string",
+  "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+  "status": "running"
+}
+```
+
+### Responses
+
+| Status | Meaning                                                 | Description | Schema                                                               |
+|--------|---------------------------------------------------------|-------------|----------------------------------------------------------------------|
+| 200    | [OK](https://tools.ietf.org/html/rfc7231#section-6.3.1) | OK          | [codersdk.TemplateDraftCheck](schemas.md#codersdktemplatedraftcheck) |
+
+To perform this operation, you must be authenticated. [Learn more](authentication.md).
+
+## Get template draft files
+
+### Code samples
+
+```sh
+# Example request using curl
+curl -X GET http://coder-server:8080/api/v2/chats/{chat}/template-draft/files \
+  -H 'Accept: application/json' \
+  -H 'Coder-Session-Token: API_KEY'
+```
+
+`GET /api/v2/chats/{chat}/template-draft/files`
+
+### Parameters
+
+| Name    | In    | Type         | Required | Description           |
+|---------|-------|--------------|----------|-----------------------|
+| `chat`  | path  | string(uuid) | true     | Chat ID               |
+| `state` | query | string       | false    | Which files to return |
+
+#### Enumerated Values
+
+| Parameter | Value(s)              |
+|-----------|-----------------------|
+| `state`   | `accepted`, `current` |
+
+### Example responses
+
+> 200 Response
+
+```json
+{
+  "files": {
+    "property1": "string",
+    "property2": "string"
+  }
+}
+```
+
+### Responses
+
+| Status | Meaning                                                 | Description | Schema                                                               |
+|--------|---------------------------------------------------------|-------------|----------------------------------------------------------------------|
+| 200    | [OK](https://tools.ietf.org/html/rfc7231#section-6.3.1) | OK          | [codersdk.TemplateDraftFiles](schemas.md#codersdktemplatedraftfiles) |
+
+To perform this operation, you must be authenticated. [Learn more](authentication.md).
+
+## Get the waiting proposal of a template draft
+
+### Code samples
+
+```sh
+# Example request using curl
+curl -X GET http://coder-server:8080/api/v2/chats/{chat}/template-draft/proposal \
+  -H 'Accept: application/json' \
+  -H 'Coder-Session-Token: API_KEY'
+```
+
+`GET /api/v2/chats/{chat}/template-draft/proposal`
+
+### Parameters
+
+| Name   | In   | Type         | Required | Description |
+|--------|------|--------------|----------|-------------|
+| `chat` | path | string(uuid) | true     | Chat ID     |
+
+### Example responses
+
+> 200 Response
+
+```json
+{
+  "files": [
+    {
+      "after": "string",
+      "before": "string",
+      "path": "string",
+      "status": "added"
+    }
+  ]
+}
+```
+
+### Responses
+
+| Status | Meaning                                                 | Description | Schema                                                             |
+|--------|---------------------------------------------------------|-------------|--------------------------------------------------------------------|
+| 200    | [OK](https://tools.ietf.org/html/rfc7231#section-6.3.1) | OK          | [codersdk.TemplateDraftDiff](schemas.md#codersdktemplatedraftdiff) |
+
+To perform this operation, you must be authenticated. [Learn more](authentication.md).
+
+## Propose a change to a template draft
+
+### Code samples
+
+```sh
+# Example request using curl
+curl -X PUT http://coder-server:8080/api/v2/chats/{chat}/template-draft/proposal \
+  -H 'Content-Type: application/json' \
+  -H 'Accept: application/json' \
+  -H 'Coder-Session-Token: API_KEY'
+```
+
+`PUT /api/v2/chats/{chat}/template-draft/proposal`
+
+> Body parameter
+
+```json
+{
+  "changes": [
+    {
+      "content": "string",
+      "path": "string"
+    }
+  ]
+}
+```
+
+### Parameters
+
+| Name   | In   | Type                                                                                   | Required | Description  |
+|--------|------|----------------------------------------------------------------------------------------|----------|--------------|
+| `chat` | path | string(uuid)                                                                           | true     | Chat ID      |
+| `body` | body | [codersdk.ProposeTemplateDraftRequest](schemas.md#codersdkproposetemplatedraftrequest) | true     | File changes |
+
+### Example responses
+
+> 200 Response
+
+```json
+{
+  "base_version_id": "330601a7-a4c3-4e92-beac-4d56d32a4b5d",
+  "chat_id": "efc9fe20-a1e5-4a8c-9c48-f1b30c1e4f86",
+  "created_at": "2019-08-24T14:15:22Z",
+  "has_proposal": true,
+  "template_id": "c6d67e98-83ea-49f0-8812-e4abae2b68bc",
+  "updated_at": "2019-08-24T14:15:22Z"
+}
+```
+
+### Responses
+
+| Status | Meaning                                                 | Description | Schema                                                     |
+|--------|---------------------------------------------------------|-------------|------------------------------------------------------------|
+| 200    | [OK](https://tools.ietf.org/html/rfc7231#section-6.3.1) | OK          | [codersdk.TemplateDraft](schemas.md#codersdktemplatedraft) |
+
+To perform this operation, you must be authenticated. [Learn more](authentication.md).
+
+## Accept the waiting proposal of a template draft
+
+### Code samples
+
+```sh
+# Example request using curl
+curl -X POST http://coder-server:8080/api/v2/chats/{chat}/template-draft/proposal/accept \
+  -H 'Accept: application/json' \
+  -H 'Coder-Session-Token: API_KEY'
+```
+
+`POST /api/v2/chats/{chat}/template-draft/proposal/accept`
+
+### Parameters
+
+| Name   | In   | Type         | Required | Description |
+|--------|------|--------------|----------|-------------|
+| `chat` | path | string(uuid) | true     | Chat ID     |
+
+### Example responses
+
+> 200 Response
+
+```json
+{
+  "base_version_id": "330601a7-a4c3-4e92-beac-4d56d32a4b5d",
+  "chat_id": "efc9fe20-a1e5-4a8c-9c48-f1b30c1e4f86",
+  "created_at": "2019-08-24T14:15:22Z",
+  "has_proposal": true,
+  "template_id": "c6d67e98-83ea-49f0-8812-e4abae2b68bc",
+  "updated_at": "2019-08-24T14:15:22Z"
+}
+```
+
+### Responses
+
+| Status | Meaning                                                 | Description | Schema                                                     |
+|--------|---------------------------------------------------------|-------------|------------------------------------------------------------|
+| 200    | [OK](https://tools.ietf.org/html/rfc7231#section-6.3.1) | OK          | [codersdk.TemplateDraft](schemas.md#codersdktemplatedraft) |
+
+To perform this operation, you must be authenticated. [Learn more](authentication.md).
+
+## Reject the waiting proposal of a template draft
+
+### Code samples
+
+```sh
+# Example request using curl
+curl -X POST http://coder-server:8080/api/v2/chats/{chat}/template-draft/proposal/reject \
+  -H 'Accept: application/json' \
+  -H 'Coder-Session-Token: API_KEY'
+```
+
+`POST /api/v2/chats/{chat}/template-draft/proposal/reject`
+
+### Parameters
+
+| Name   | In   | Type         | Required | Description |
+|--------|------|--------------|----------|-------------|
+| `chat` | path | string(uuid) | true     | Chat ID     |
+
+### Example responses
+
+> 200 Response
+
+```json
+{
+  "base_version_id": "330601a7-a4c3-4e92-beac-4d56d32a4b5d",
+  "chat_id": "efc9fe20-a1e5-4a8c-9c48-f1b30c1e4f86",
+  "created_at": "2019-08-24T14:15:22Z",
+  "has_proposal": true,
+  "template_id": "c6d67e98-83ea-49f0-8812-e4abae2b68bc",
+  "updated_at": "2019-08-24T14:15:22Z"
+}
+```
+
+### Responses
+
+| Status | Meaning                                                 | Description | Schema                                                     |
+|--------|---------------------------------------------------------|-------------|------------------------------------------------------------|
+| 200    | [OK](https://tools.ietf.org/html/rfc7231#section-6.3.1) | OK          | [codersdk.TemplateDraft](schemas.md#codersdktemplatedraft) |
 
 To perform this operation, you must be authenticated. [Learn more](authentication.md).
 

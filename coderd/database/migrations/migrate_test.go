@@ -4477,16 +4477,36 @@ func testMigration000625TemplateVersionScriptOrderUsage(t *testing.T, sqlDB *sql
 	}
 	require.NoError(t, db.InsertTelemetryLock(ctx, scriptOrderLock))
 
-	legacyVersion, err := db.GetTemplateVersionByID(ctx, legacyID)
-	require.NoError(t, err)
+	// The generated query reads through the view and selects columns that
+	// later migrations add. Rows are read with SQL that names only the
+	// columns this migration has.
+	readVersion := func(id uuid.UUID) database.TemplateVersion {
+		var v database.TemplateVersion
+		err := sqlDB.QueryRowContext(ctx,
+			`SELECT id, name, job_id, script_order_data_source_count, script_order_rule_count FROM template_versions WHERE id = $1`,
+			id,
+		).Scan(&v.ID, &v.Name, &v.JobID, &v.ScriptOrderDataSourceCount, &v.ScriptOrderRuleCount)
+		require.NoError(t, err)
+		return v
+	}
+
+	legacyVersion := readVersion(legacyID)
 	require.Zero(t, legacyVersion.ScriptOrderDataSourceCount)
 	require.Zero(t, legacyVersion.ScriptOrderRuleCount)
 
 	// An older provisioner omits the counts, so new rows also default to zero.
-	newVersion := dbgen.TemplateVersion(t, db, database.TemplateVersion{
+	newID := uuid.New()
+	err = db.InsertTemplateVersion(ctx, database.InsertTemplateVersionParams{
+		ID:             newID,
 		OrganizationID: orgID,
 		CreatedBy:      user.ID,
+		JobID:          uuid.New(),
+		Name:           testutil.GetRandomName(t),
+		CreatedAt:      dbtime.Now(),
+		UpdatedAt:      dbtime.Now(),
 	})
+	require.NoError(t, err)
+	newVersion := readVersion(newID)
 	require.Zero(t, newVersion.ScriptOrderDataSourceCount)
 	require.Zero(t, newVersion.ScriptOrderRuleCount)
 
@@ -4518,8 +4538,7 @@ func testMigration000625TemplateVersionScriptOrderUsage(t *testing.T, sqlDB *sql
 		UpdatedAt:                  dbtime.Now(),
 	})
 	require.NoError(t, err)
-	updated, err := db.GetTemplateVersionByID(ctx, legacyVersion.ID)
-	require.NoError(t, err)
+	updated := readVersion(legacyVersion.ID)
 	require.Equal(t, int32(2), updated.ScriptOrderDataSourceCount)
 	require.Equal(t, int32(3), updated.ScriptOrderRuleCount)
 
@@ -4541,8 +4560,7 @@ func testMigration000625TemplateVersionScriptOrderUsage(t *testing.T, sqlDB *sql
 	err = db.InsertTelemetryLock(ctx, legacyLock)
 	require.True(t, database.IsUniqueViolation(err, database.UniqueTelemetryLocksPkey), "unexpected error: %v", err)
 
-	updated, err = db.GetTemplateVersionByID(ctx, legacyVersion.ID)
-	require.NoError(t, err)
+	updated = readVersion(legacyVersion.ID)
 	require.Equal(t, legacyVersion.Name, updated.Name)
 	require.Zero(t, updated.ScriptOrderDataSourceCount)
 	require.Zero(t, updated.ScriptOrderRuleCount)

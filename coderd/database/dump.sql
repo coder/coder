@@ -3860,6 +3860,24 @@ COMMENT ON COLUMN telemetry_locks.event_type IS 'The type of event that was sent
 
 COMMENT ON COLUMN telemetry_locks.period_ending_at IS 'The heartbeat period end timestamp.';
 
+CREATE TABLE template_drafts (
+    chat_id uuid NOT NULL,
+    template_id uuid NOT NULL,
+    base_version_id uuid NOT NULL,
+    accepted_file_id uuid NOT NULL,
+    proposal_file_id uuid,
+    created_at timestamp with time zone NOT NULL,
+    updated_at timestamp with time zone NOT NULL
+);
+
+COMMENT ON TABLE template_drafts IS 'The working copy of a template that a chat edits before a new version is published.';
+
+COMMENT ON COLUMN template_drafts.base_version_id IS 'The template version the draft was opened from.';
+
+COMMENT ON COLUMN template_drafts.accepted_file_id IS 'Archive of the files the user has accepted so far.';
+
+COMMENT ON COLUMN template_drafts.proposal_file_id IS 'Archive of the files with a change that waits for the user to accept or reject it. NULL when nothing waits.';
+
 CREATE TABLE template_usage_stats (
     start_time timestamp with time zone NOT NULL,
     end_time timestamp with time zone NOT NULL,
@@ -4041,6 +4059,7 @@ CREATE TABLE template_versions (
     has_external_agent boolean,
     script_order_data_source_count integer DEFAULT 0 NOT NULL,
     script_order_rule_count integer DEFAULT 0 NOT NULL,
+    hidden boolean DEFAULT false NOT NULL,
     CONSTRAINT template_versions_script_order_data_source_count_check CHECK ((script_order_data_source_count >= 0)),
     CONSTRAINT template_versions_script_order_rule_count_check CHECK ((script_order_rule_count >= 0))
 );
@@ -4052,6 +4071,8 @@ COMMENT ON COLUMN template_versions.message IS 'Message describing the changes i
 COMMENT ON COLUMN template_versions.script_order_data_source_count IS 'Number of coder_script_order data source declarations in the template configuration.';
 
 COMMENT ON COLUMN template_versions.script_order_rule_count IS 'Number of rule blocks across coder_script_order declarations in the template configuration.';
+
+COMMENT ON COLUMN template_versions.hidden IS 'A hidden version exists only to check draft files with an import job. It is left out of the version list.';
 
 CREATE VIEW template_version_with_user AS
  SELECT template_versions.id,
@@ -4070,6 +4091,7 @@ CREATE VIEW template_version_with_user AS
     template_versions.has_external_agent,
     template_versions.script_order_data_source_count,
     template_versions.script_order_rule_count,
+    template_versions.hidden,
     COALESCE(visible_users.avatar_url, ''::text) AS created_by_avatar_url,
     COALESCE(visible_users.username, ''::text) AS created_by_username,
     COALESCE(visible_users.name, ''::text) AS created_by_name
@@ -5415,6 +5437,9 @@ ALTER TABLE ONLY telemetry_items
 ALTER TABLE ONLY telemetry_locks
     ADD CONSTRAINT telemetry_locks_pkey PRIMARY KEY (event_type, period_ending_at);
 
+ALTER TABLE ONLY template_drafts
+    ADD CONSTRAINT template_drafts_pkey PRIMARY KEY (chat_id);
+
 ALTER TABLE ONLY template_usage_stats
     ADD CONSTRAINT template_usage_stats_pkey PRIMARY KEY (start_time, template_id, user_id);
 
@@ -6520,6 +6545,21 @@ ALTER TABLE ONLY tailnet_peers
 
 ALTER TABLE ONLY tailnet_tunnels
     ADD CONSTRAINT tailnet_tunnels_coordinator_id_fkey FOREIGN KEY (coordinator_id) REFERENCES tailnet_coordinators(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY template_drafts
+    ADD CONSTRAINT template_drafts_accepted_file_id_fkey FOREIGN KEY (accepted_file_id) REFERENCES files(id);
+
+ALTER TABLE ONLY template_drafts
+    ADD CONSTRAINT template_drafts_base_version_id_fkey FOREIGN KEY (base_version_id) REFERENCES template_versions(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY template_drafts
+    ADD CONSTRAINT template_drafts_chat_id_fkey FOREIGN KEY (chat_id) REFERENCES chats(id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED;
+
+ALTER TABLE ONLY template_drafts
+    ADD CONSTRAINT template_drafts_proposal_file_id_fkey FOREIGN KEY (proposal_file_id) REFERENCES files(id);
+
+ALTER TABLE ONLY template_drafts
+    ADD CONSTRAINT template_drafts_template_id_fkey FOREIGN KEY (template_id) REFERENCES templates(id) ON DELETE CASCADE;
 
 ALTER TABLE ONLY template_usage_stats_session_apps
     ADD CONSTRAINT template_usage_stats_session__start_time_template_id_user__fkey FOREIGN KEY (start_time, template_id, user_id) REFERENCES template_usage_stats(start_time, template_id, user_id) ON DELETE CASCADE;

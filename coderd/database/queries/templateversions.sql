@@ -5,6 +5,7 @@ FROM
 	template_version_with_user AS template_versions
 WHERE
 	template_id = @template_id :: uuid
+	AND NOT template_versions.hidden
 	  AND CASE
 		-- If no filter is provided, default to returning ALL template versions.
 		-- The called should always provide a filter if they want to omit
@@ -92,6 +93,16 @@ INSERT INTO
 	)
 VALUES
 	($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11);
+
+-- name: HideTemplateVersion :exec
+-- Marks a version that exists only to check draft files. It is a separate
+-- statement so that inserting a version stays the same for every caller.
+UPDATE
+	template_versions
+SET
+	hidden = true
+WHERE
+	id = @id;
 
 -- name: UpdateTemplateVersionByID :exec
 UPDATE
