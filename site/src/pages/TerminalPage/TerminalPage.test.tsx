@@ -244,19 +244,24 @@ describe("TerminalPage", () => {
 		expect(req.data).toBe("\x1b\r");
 	});
 
-	it("lets Tab leave the terminal only without a live session", async () => {
+	it("lets Tab through to the browser only without a live session", async () => {
 		const ws = createWorkspaceTerminalWebSocket();
 		const initialResizeMessage = ws.nextMessage();
 		await renderTerminal();
 		await initialResizeMessage;
 		const input = screen.getByRole("textbox", { name: "Terminal input" });
-		// Returns false when the terminal prevents the browser's focus move.
+		// user-event sends Tab without a keyCode, which xterm ignores. Returns
+		// false when the terminal prevents the browser's focus move.
 		const pressTab = () =>
 			fireEvent.keyDown(input, { key: "Tab", code: "Tab", keyCode: 9 });
 
 		const msg = ws.nextMessage();
 		expect(pressTab()).toBe(false);
-		const req = JSON.parse(new TextDecoder().decode((await msg) as Uint8Array));
+		const data = await msg;
+		if (typeof data === "string" || data instanceof Blob) {
+			throw new Error("Expected a binary PTY message");
+		}
+		const req = JSON.parse(new TextDecoder().decode(data));
 		expect(req.data).toBe("\t");
 
 		(await ws.connection()).close(4000, "0");
@@ -442,7 +447,10 @@ describe("TerminalPage", () => {
 			const ws = createWorkspaceTerminalWebSocket();
 			await renderTerminal();
 			await ws.nextMessage();
-			const [terminal] = open.mock.contexts as Terminal[];
+			const [terminal] = open.mock.contexts;
+			if (!(terminal instanceof Terminal)) {
+				throw new Error("xterm terminal was not opened");
+			}
 
 			sendOutput(ws, "selected output");
 			await screen.findByText("selected output");
