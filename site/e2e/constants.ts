@@ -96,6 +96,9 @@ export const license = process.env.CODER_E2E_LICENSE ?? "";
 // By default, we opt into these tests.
 export const requireTerraformTests = !process.env.CODER_E2E_DISABLE_TERRAFORM;
 
+/** Run separately because the existing terminal tests require xterm. */
+export const ghosttyWebTests = process.env.CODER_E2E_GHOSTTY_WEB === "1";
+
 // Fake experiments to verify that site presents them as enabled.
 export const e2eFakeExperiment1 = "e2e-fake-experiment-1";
 export const e2eFakeExperiment2 = "e2e-fake-experiment-2";

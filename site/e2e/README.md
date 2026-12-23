@@ -58,6 +58,16 @@ Enterprise tests require a license key to run.
 export CODER_E2E_LICENSE=<license key>
 ```
 
+## Ghostty terminal tests
+
+The Ghostty web terminal test needs the `ghostty-web` experiment, which
+switches every web terminal from xterm to Ghostty. The xterm terminal tests
+assume the experiment is off, so run the Ghostty test on its own:
+
+```shell
+CODER_E2E_GHOSTTY_WEB=1 pnpm playwright:test tests/webTerminalGhostty.spec.ts
+```
+
 ## Debugging tests
 
 To debug a test, it is more helpful to run it in `ui` mode.
