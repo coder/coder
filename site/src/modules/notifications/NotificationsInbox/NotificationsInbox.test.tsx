@@ -2,6 +2,7 @@ import { composeStories } from "@storybook/react-vite";
 import { act, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ListInboxNotificationsResponse } from "#/api/typesGenerated";
+import { toast } from "#/components/Toaster/toast";
 import { createDeferred } from "#/testHelpers/deferred";
 import { MockNotification, mockApiError } from "#/testHelpers/entities";
 import { render } from "#/testHelpers/renderHelpers";
@@ -108,7 +109,8 @@ describe("NotificationsInbox", () => {
 			.mockResolvedValueOnce({
 				...old,
 				notifications: [gap.notifications[0], ...old.notifications],
-			});
+			})
+			.mockResolvedValue(fullPage("older", 0));
 		const { queryClient } = render(
 			<NotificationsInbox
 				defaultOpen
@@ -132,16 +134,53 @@ describe("NotificationsInbox", () => {
 				)?.notifications,
 			).toHaveLength(26),
 		);
-		expect(screen.getByRole("button", { name: "Load more" })).toBeVisible();
+		await user.click(screen.getByRole("button", { name: "Load more" }));
+		expect(fetchNotifications).toHaveBeenLastCalledWith("old24");
 	});
 
-	it("replaces the list when a full newest page shares no rows with it", async () => {
+	it("drops an older page when a refresh replaced the list it follows", async () => {
 		const servers = mockBrowserStreams();
-		const gap = fullPage("new", 2);
+		const user = userEvent.setup();
+		const gap = fullPage("new", 3);
+		const older = createDeferred<typeof gap>();
 		const fetchNotifications = vi
 			.fn()
-			.mockResolvedValueOnce(fullPage("old", 1))
-			.mockResolvedValueOnce(gap);
+			.mockResolvedValueOnce(fullPage("old", 2))
+			.mockReturnValueOnce(older.promise)
+			.mockResolvedValue(gap);
+		const { queryClient } = render(
+			<NotificationsInbox
+				defaultOpen
+				fetchNotifications={fetchNotifications}
+				markAllAsRead={vi.fn()}
+				markNotificationAsRead={vi.fn()}
+			/>,
+		);
+		await user.click(await screen.findByRole("button", { name: "Load more" }));
+		act(() => servers[0].publishOpen(new Event("open")));
+		const replaced = { ...gap, hasMore: true };
+		await waitFor(() =>
+			expect(queryClient.getQueryData(NOTIFICATIONS_QUERY_KEY)).toEqual(
+				replaced,
+			),
+		);
+		await act(async () => older.resolve(fullPage("older", 1)));
+		expect(queryClient.getQueryData(NOTIFICATIONS_QUERY_KEY)).toEqual(replaced);
+	});
+
+	it("retries a failed refresh and recovers events that arrived meanwhile", async ({
+		onTestFinished,
+	}) => {
+		const servers = mockBrowserStreams();
+		const old = fullPage("old", 1);
+		const gap = fullPage("new", 2);
+		const [live] = gap.notifications;
+		const fetchNotifications = vi
+			.fn()
+			.mockResolvedValueOnce(old)
+			.mockRejectedValueOnce(mockApiError({ message: "Bad gateway" }))
+			.mockRejectedValueOnce(mockApiError({ message: "Bad gateway" }))
+			.mockResolvedValue(gap);
 		const { queryClient } = render(
 			<NotificationsInbox
 				fetchNotifications={fetchNotifications}
@@ -149,13 +188,46 @@ describe("NotificationsInbox", () => {
 				markNotificationAsRead={vi.fn()}
 			/>,
 		);
-		await waitFor(() => expect(fetchNotifications).toHaveBeenCalledOnce());
-		act(() => servers[0].publishOpen(new Event("open")));
 		await waitFor(() =>
-			expect(queryClient.getQueryData(NOTIFICATIONS_QUERY_KEY)).toEqual({
-				...gap,
-				hasMore: true,
-			}),
+			expect(queryClient.getQueryData(NOTIFICATIONS_QUERY_KEY)).toBeDefined(),
+		);
+		vi.useFakeTimers();
+		onTestFinished(() => {
+			vi.useRealTimers();
+		});
+		await act(async () => {
+			servers[0].publishOpen(new Event("open"));
+			await vi.advanceTimersByTimeAsync(0);
+			servers[0].publishJson({ notification: live, unread_count: 25 });
+			await vi.advanceTimersByTimeAsync(0);
+		});
+		expect(queryClient.getQueryData(NOTIFICATIONS_QUERY_KEY)).toEqual({
+			...old,
+			hasMore: true,
+		});
+		const error = vi.spyOn(toast, "error");
+		await act(() => vi.advanceTimersByTimeAsync(30_000));
+		expect(queryClient.getQueryData(NOTIFICATIONS_QUERY_KEY)).toEqual({
+			...gap,
+			hasMore: true,
+		});
+		expect(error).not.toHaveBeenCalled();
+
+		// The read succeeds after the drop, but live updates are still missing.
+		fetchNotifications.mockRejectedValueOnce(
+			mockApiError({ message: "Bad gateway" }),
+		);
+		await act(async () => {
+			servers[0].publishClose(new CloseEvent("close"));
+			await vi.advanceTimersByTimeAsync(3000);
+			servers[1].publishOpen(new Event("open"));
+			await vi.advanceTimersByTimeAsync(0);
+			servers[1].publishClose(new CloseEvent("close"));
+			await vi.advanceTimersByTimeAsync(30_000);
+		});
+		expect(error).toHaveBeenCalledExactlyOnceWith(
+			"Live notifications are unavailable.",
+			expect.anything(),
 		);
 	});
 

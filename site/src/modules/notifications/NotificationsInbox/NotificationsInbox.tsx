@@ -7,6 +7,8 @@ import type {
 	UpdateInboxNotificationReadStatusResponse,
 } from "#/api/typesGenerated";
 import { toast } from "#/components/Toaster/toast";
+import { createStreamNotice } from "#/utils/streamNotice";
+import { retryDelay } from "#/utils/webSocketReconnectController";
 import { InboxPopover } from "./InboxPopover";
 
 /** Query key for loaded inbox rows, including live rows and "load more" pages. */
@@ -102,34 +104,48 @@ export const NotificationsInbox: React.FC<NotificationsInboxProps> = ({
 		// An event or open mid-read may postdate it, so read once more after.
 		let reading = false;
 		let readAgain = false;
+		// Until a read succeeds, do not add live rows. The next page would share
+		// one and merge, hiding the missed rows before it.
+		let behind = false;
+		let failures = 0;
+		let retryTimer: ReturnType<typeof setTimeout> | undefined;
+		let disposed = false;
+		const notice = createStreamNotice("Live notifications are unavailable.");
 		const refresh = async () => {
 			readAgain = true;
+			behind = true;
 			if (reading) return;
 			reading = true;
+			clearTimeout(retryTimer);
 			try {
 				while (readAgain) {
 					readAgain = false;
 					const applied = await refreshNewestPage();
 					if (!applied) readAgain = true;
 				}
+				behind = false;
+				failures = 0;
+				// A retry can succeed over HTTP while the stream is still down.
+				if (subscription.state === "open") notice.clear();
 			} catch (error) {
-				toast.error(
-					getErrorMessage(error, "Unable to refresh inbox notifications."),
-				);
+				if (disposed) return;
+				console.warn("Retrying a failed inbox refresh:", error);
+				retryTimer = setTimeout(refresh, retryDelay(++failures));
 			} finally {
 				reading = false;
 			}
 		};
-		return API.streams.watchInboxNotifications({
+		const subscription = API.streams.watchInboxNotifications({
 			read_status: "unread",
 			onStateChange(state) {
+				notice.onStateChange(state);
 				if (state === "open") void refresh();
 			},
 			onMessage({ notification, unread_count }) {
 				const prev = queryClient.getQueryData<InboxData>(
 					NOTIFICATIONS_QUERY_KEY,
 				);
-				if (!prev || reading) {
+				if (!prev || behind) {
 					void refresh();
 					return;
 				}
@@ -143,7 +159,12 @@ export const NotificationsInbox: React.FC<NotificationsInboxProps> = ({
 			onError(error) {
 				console.warn("Ignored an invalid inbox event:", error);
 			},
-		}).dispose;
+		});
+		return () => {
+			disposed = true;
+			clearTimeout(retryTimer);
+			subscription.dispose();
+		};
 	}, [queryClient]);
 
 	const {
@@ -158,6 +179,8 @@ export const NotificationsInbox: React.FC<NotificationsInboxProps> = ({
 				inboxRes.notifications[inboxRes.notifications.length - 1];
 			const newRes = await fetchNotifications(lastNotification.id);
 			updateNotificationsCache((prev) => {
+				// A refresh replaced the list, so this page no longer follows it.
+				if (prev.notifications.at(-1)?.id !== lastNotification.id) return prev;
 				return {
 					unread_count: newRes.unread_count,
 					notifications: [...prev.notifications, ...newRes.notifications],

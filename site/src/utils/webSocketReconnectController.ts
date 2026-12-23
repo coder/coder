@@ -78,7 +78,8 @@ type ReconnectOptions<TSocket extends ReconnectSocket> = RetryPolicy & {
 const unitInterval = (value: number, fallback: number) =>
 	Number.isFinite(value) ? Math.min(Math.max(value, 0), 1) : fallback;
 
-function retryDelay(
+/** Exponential backoff with jitter for a one-based attempt number. */
+export function retryDelay(
 	attempt: number,
 	{
 		baseMs = 1000,
@@ -87,7 +88,7 @@ function retryDelay(
 		jitter = 0.3,
 		random = Math.random,
 		cap,
-	}: RetryPolicy,
+	}: RetryPolicy = {},
 ) {
 	const max = Number.isFinite(maxMs) ? Math.max(0, maxMs) : 0;
 	const raw = baseMs * factor ** (attempt - 1);
