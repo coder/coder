@@ -797,8 +797,9 @@ func (s *Server) proxyWorkspaceApp(rw http.ResponseWriter, r *http.Request, appT
 		return nil
 	}
 
-	// Strip the Coder session token from cookies, the Coder-Session-Token
-	// header, and the coder_session_token query parameter before proxying.
+	// Strip Coder's cookies (see httpapi.StripCoderCookies), the
+	// Coder-Session-Token header, and the coder_session_token query parameter
+	// before proxying.
 	// Authorization and access_token are forwarded because apps may use them
 	// for their own auth.
 	cookieHeaders := r.Header.Values("Cookie")
