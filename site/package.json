@@ -123,7 +123,7 @@
 		"@babel/core": "7.29.7",
 		"@babel/plugin-syntax-typescript": "7.29.7",
 		"@biomejs/biome": "2.6.7",
-		"@coder/pixel-storybook": "0.4.0-canary.20261223.7a0b0b5",
+		"@coder/pixel-storybook": "0.4.0-canary.20261223.bad7608",
 		"@octokit/types": "12.6.0",
 		"@playwright/test": "1.66.0",
 		"@rolldown/plugin-babel": "0.2.3",
