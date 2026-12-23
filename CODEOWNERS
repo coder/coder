@@ -41,11 +41,13 @@ coderd/database/queries/aicostcontrol.sql @ibetitsmike @johnstcn @ssncferreira @
 codersdk/aiproviders.go @ibetitsmike @johnstcn
 codersdk/aiproviders_bedrock.go @ibetitsmike @johnstcn
 
-# Generated price book and frontend model catalog. The
-# aigateway-prices-refresh workflow proposes updates to both from live
-# models.dev data, and they carry customer-visible cost numbers, so every
-# refresh needs a review from someone who owns them.
+# Generated price book, frontend model catalog, and model capability data.
+# The aigateway-prices-refresh workflow proposes updates to all three from
+# live models.dev data. They carry customer-visible cost numbers and decide
+# which reasoning efforts chatd offers and sends, so every refresh needs a
+# review from someone who owns them.
 coderd/aibridge/prices/data/prices.json @ssncferreira @johnstcn @SasSwart
+coderd/x/chatd/modelcaps/data/capabilities.json @ethanndickson @ibetitsmike
 site/src/modules/aiModels/knownModels/knownModelsGenerated.json @ssncferreira @johnstcn @SasSwart
 
 # The documentation and the CI that checks, previews, and publishes it. Docs

@@ -1,7 +1,8 @@
 # Patches applied to the raw models.dev api.json before aibridgepricesgen
 # consumes it. The Makefile pipes the fetched payload through this filter
-# (jq -f scripts/aibridgepricesgen/overrides.jq) and both generated outputs
-# (prices.json and knownModelsGenerated.json) read the patched snapshot.
+# (jq -f scripts/aibridgepricesgen/overrides.jq) and every generated output
+# (prices.json, knownModelsGenerated.json and capabilities.json) reads the
+# patched snapshot.
 #
 # Every patch guards its assumption about upstream, so a stale override
 # fails the pipeline loudly instead of silently patching nothing.
@@ -27,6 +28,21 @@ if (.google.models | has("gemini-4-argon") | not) then
   else
     .google.models."gemini-4-carbon".limit.output = 65536
   end
+
+# gemini-3.5-transcribe and gemini-transcribe-1: not listed on models.dev.
+# Both answer a chat completion, and both reject a thinking config with HTTP
+# 400 "Thinking is not enabled for this model" (verified live 2026-12-14).
+# Record that they do not reason, so Coder Agents sends them none.
+| reduce [
+    {id: "gemini-3.5-transcribe", name: "Gemini 3.5 Transcribe"},
+    {id: "gemini-transcribe-1", name: "Gemini Transcribe 1"}
+  ][] as $model (.;
+    if (.google.models | has($model.id)) then
+      error("overrides.jq: google/\($model.id) now present upstream; review and drop the injection")
+    else
+      .google.models[$model.id] = ($model | .reasoning = false)
+    end
+  )
 
 # claude-mythos-5: not listed on models.dev. Anthropic documents it as sharing
 # claude-fable-5's specs and pricing, so inject it as a copy with its own
