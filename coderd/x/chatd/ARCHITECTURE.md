@@ -578,6 +578,8 @@ Model configuration writes are serialized per organization by `inChatModelConfig
 
 The write paths maintain exactly one default whenever an organization has at least one live model config. The partial unique index permits at most one default per organization, while the locked write logic self-promotes the first config, unsets an old default before replacing it, and elects a replacement when the current default is demoted or deleted. Election prefers an enabled config whose provider is enabled, then falls back to another live config. If the only config is explicitly demoted, it is promoted again to preserve the invariant.
 
+`createOrganizationAIModel` in `enterprise/coderd/aimodels.go` takes the same lock through `WithChatModelConfigWriteLock`. It creates the AI Governance model, its price and its Coder Agents configurations in one transaction, and inserts each configuration through `CreateChatModelConfigInTx`, so the single default holds across all of them.
+
 ### `POST /api/v2/chats`
 
 This endpoint uses `Create(initialMessages, initialStatus)`:
