@@ -196,6 +196,7 @@ curl -X GET http://coder-server:8080/api/v2/deployment/config \
         "actor_header_email": "string",
         "actor_header_id": "string",
         "actor_header_username": "string",
+        "allow_any_oauth2_audience": true,
         "allow_any_scope": true,
         "allow_byok": true,
         "api_dump_dir": "string",
