@@ -88,8 +88,7 @@ func TestTemplatePush(t *testing.T) {
 	t.Run("AgentsAllowed", func(t *testing.T) {
 		t.Parallel()
 
-		// The saved value cannot distinguish omission from explicitly
-		// sending the server default or the template's current value.
+		// Only the request shows whether the CLI sent agents_allowed.
 		requests := make(chan map[string]any, 1)
 		client := coderdtest.New(t, &coderdtest.Options{
 			IncludeProvisionerDaemon: true,
