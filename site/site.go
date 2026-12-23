@@ -113,6 +113,11 @@ func New(opts *Options) (*Handler, error) {
 		return nil, xerrors.Errorf("failed to parse html files: %w", err)
 	}
 
+	handler.emojiETags, err = computeEmojiETags(opts.SiteFS)
+	if err != nil {
+		return nil, xerrors.Errorf("compute emoji etags: %w", err)
+	}
+
 	binHand, err := newBinHandler(opts)
 	if err != nil {
 		return nil, xerrors.Errorf("create bin handler: %w", err)
@@ -161,8 +166,9 @@ type Handler struct {
 
 	telemetryHTMLServedOnce sync.Once
 
-	// emojiETags caches the content-hash ETag of each emoji image by path.
-	emojiETags sync.Map
+	// emojiETags holds the content-hash ETag of each emoji image by path.
+	// It is built once in New and only read afterwards.
+	emojiETags map[string]string
 }
 
 func (h *Handler) ServeHTTP(rw http.ResponseWriter, r *http.Request) {
@@ -214,7 +220,7 @@ func (h *Handler) ServeHTTP(rw http.ResponseWriter, r *http.Request) {
 		return
 	// If the original file path exists we serve it.
 	case h.exists(reqFile):
-		if etag, ok := h.emojiETag(reqFile); ok {
+		if etag, ok := h.emojiETags[reqFile]; ok {
 			rw.Header().Set("Cache-Control", "public, no-cache")
 			rw.Header().Set("ETag", etag)
 		} else if ShouldCacheFile(reqFile) {
@@ -262,27 +268,33 @@ func (h *Handler) exists(filePath string) bool {
 	return err == nil
 }
 
-// emojiETag returns a content-hash ETag for an emoji image. Saved icons
-// reference emoji images by code point, so an artwork update keeps their
-// URLs, and they must be revalidated instead of cached as immutable. The
-// spritesheets are excluded because their names change with their content.
-func (h *Handler) emojiETag(reqFile string) (string, bool) {
-	if !strings.HasPrefix(reqFile, "emojis/") || strings.HasPrefix(reqFile, "emojis/sheet-") {
-		return "", false
+// computeEmojiETags returns a content-hash ETag for each emoji image, keyed
+// by its path in siteFS. Saved icons reference emoji images by code point,
+// so an artwork update keeps their URLs, and they must be revalidated
+// instead of cached as immutable. The spritesheets are excluded because
+// their names change with their content.
+func computeEmojiETags(siteFS fs.FS) (map[string]string, error) {
+	entries, err := fs.ReadDir(siteFS, "emojis")
+	if errors.Is(err, fs.ErrNotExist) {
+		return map[string]string{}, nil
 	}
-	if cached, ok := h.emojiETags.Load(reqFile); ok {
-		if etag, ok := cached.(string); ok {
-			return etag, true
-		}
-	}
-	data, err := fs.ReadFile(h.opts.SiteFS, reqFile)
 	if err != nil {
-		return "", false
+		return nil, xerrors.Errorf("read emojis: %w", err)
 	}
-	sum := sha256.Sum256(data)
-	etag := `"` + hex.EncodeToString(sum[:16]) + `"`
-	h.emojiETags.Store(reqFile, etag)
-	return etag, true
+	etags := make(map[string]string, len(entries))
+	for _, entry := range entries {
+		if entry.IsDir() || strings.HasPrefix(entry.Name(), "sheet-") {
+			continue
+		}
+		name := path.Join("emojis", entry.Name())
+		data, err := fs.ReadFile(siteFS, name)
+		if err != nil {
+			return nil, xerrors.Errorf("read %s: %w", name, err)
+		}
+		sum := sha256.Sum256(data)
+		etags[name] = `"` + hex.EncodeToString(sum[:16]) + `"`
+	}
+	return etags, nil
 }
 
 type htmlState struct {
