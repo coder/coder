@@ -30,16 +30,20 @@ const baseArgs: LifecyclePageViewProps = {
 	onSaveAutoArchiveDays: fn(),
 	isSavingAutoArchiveDays: false,
 	isSaveAutoArchiveDaysError: false,
-	debugLoggingData: undefined,
-	isDebugLoggingLoading: false,
-	onSaveDebugLogging: fn(),
-	isSavingDebugLogging: false,
-	isSaveDebugLoggingError: false,
-	debugErrorCaptureData: { enabled: true },
-	isDebugErrorCaptureLoadError: false,
-	onSaveDebugErrorCapture: fn(),
-	isSavingDebugErrorCapture: false,
-	isSaveDebugErrorCaptureError: false,
+	debugLogging: {
+		adminSettings: undefined,
+		isLoadingAdminSetting: false,
+		onSaveAdminSetting: fn(),
+		isSavingAdminSetting: false,
+		isSaveAdminSettingError: false,
+	},
+	debugErrorCapture: {
+		errorCaptureSettings: { enabled: true },
+		isLoadErrorCaptureSettingError: false,
+		onSaveErrorCaptureSetting: fn(),
+		isSavingErrorCaptureSetting: false,
+		isSaveErrorCaptureSettingError: false,
+	},
 };
 
 const pixelCapture = { pixel: { exclude: false } };
@@ -458,7 +462,10 @@ export const DebugRetentionInputDisabledWhenToggleOff: Story = {
 
 export const DirtyDebugLoggingToggle: Story = {
 	args: {
-		debugLoggingData: { allow_users: false, forced_by_deployment: false },
+		debugLogging: {
+			...baseArgs.debugLogging,
+			adminSettings: { allow_users: false, forced_by_deployment: false },
+		},
 	},
 	play: async ({ canvasElement, args }) => {
 		const canvas = within(canvasElement);
@@ -469,7 +476,7 @@ export const DirtyDebugLoggingToggle: Story = {
 		await userEvent.click(toggle);
 
 		await waitFor(() => {
-			expect(args.onSaveDebugLogging).toHaveBeenCalledWith({
+			expect(args.debugLogging.onSaveAdminSetting).toHaveBeenCalledWith({
 				allow_users: true,
 			});
 		});
@@ -479,39 +486,63 @@ export const DirtyDebugLoggingToggle: Story = {
 export const DebugLoggingForcedByDeployment: Story = {
 	parameters: pixelCapture,
 	args: {
-		debugLoggingData: { allow_users: false, forced_by_deployment: true },
+		debugLogging: {
+			...baseArgs.debugLogging,
+			adminSettings: { allow_users: false, forced_by_deployment: true },
+		},
 	},
 };
 
 export const DebugLoggingSaveError: Story = {
 	parameters: pixelCapture,
 	args: {
-		debugLoggingData: { allow_users: false, forced_by_deployment: false },
-		isSaveDebugLoggingError: true,
+		debugLogging: {
+			...baseArgs.debugLogging,
+			adminSettings: { allow_users: false, forced_by_deployment: false },
+			isSaveAdminSettingError: true,
+		},
 	},
 };
 
 export const DebugErrorCaptureOff: Story = {
 	parameters: pixelCapture,
 	args: {
-		debugLoggingData: { allow_users: false, forced_by_deployment: false },
-		debugErrorCaptureData: { enabled: false },
+		debugLogging: {
+			...baseArgs.debugLogging,
+			adminSettings: { allow_users: false, forced_by_deployment: false },
+		},
+		debugErrorCapture: {
+			...baseArgs.debugErrorCapture,
+			errorCaptureSettings: { enabled: false },
+		},
 	},
 };
 
 export const DebugErrorCaptureSaveError: Story = {
 	parameters: pixelCapture,
 	args: {
-		debugLoggingData: { allow_users: false, forced_by_deployment: false },
-		isSaveDebugErrorCaptureError: true,
+		debugLogging: {
+			...baseArgs.debugLogging,
+			adminSettings: { allow_users: false, forced_by_deployment: false },
+		},
+		debugErrorCapture: {
+			...baseArgs.debugErrorCapture,
+			isSaveErrorCaptureSettingError: true,
+		},
 	},
 };
 
 export const DebugErrorCaptureLoadError: Story = {
 	parameters: pixelCapture,
 	args: {
-		debugLoggingData: { allow_users: false, forced_by_deployment: false },
-		debugErrorCaptureData: undefined,
-		isDebugErrorCaptureLoadError: true,
+		debugLogging: {
+			...baseArgs.debugLogging,
+			adminSettings: { allow_users: false, forced_by_deployment: false },
+		},
+		debugErrorCapture: {
+			...baseArgs.debugErrorCapture,
+			errorCaptureSettings: undefined,
+			isLoadErrorCaptureSettingError: true,
+		},
 	},
 };

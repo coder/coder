@@ -3,7 +3,7 @@ import { SettingsHeaderDocsLink } from "#/components/SettingsHeader/SettingsHead
 import { Switch } from "#/components/Switch/Switch";
 import { docs } from "#/utils/docs";
 
-type AdminChatDebugLoggingSettingsProps = {
+export type AdminChatDebugLoggingSettingsProps = {
 	adminSettings: TypesGen.ChatDebugLoggingAdminSettings | undefined;
 	isLoadingAdminSetting: boolean;
 	onSaveAdminSetting: (
@@ -48,10 +48,10 @@ export const AdminChatDebugLoggingSettings: React.FC<
 	);
 };
 
-type AdminChatDebugErrorCaptureSettingsProps = {
+export type AdminChatDebugErrorCaptureSettingsProps = {
 	errorCaptureSettings: TypesGen.ChatDebugErrorCaptureSettings | undefined;
 	isLoadErrorCaptureSettingError: boolean;
-	fullLoggingForcedByDeployment: boolean;
+	debugLoggingSettings: TypesGen.ChatDebugLoggingAdminSettings | undefined;
 	onSaveErrorCaptureSetting: (
 		req: TypesGen.UpdateChatDebugErrorCaptureRequest,
 	) => void;
@@ -69,11 +69,13 @@ export const AdminChatDebugErrorCaptureSettings: React.FC<
 > = ({
 	errorCaptureSettings,
 	isLoadErrorCaptureSettingError,
-	fullLoggingForcedByDeployment,
+	debugLoggingSettings,
 	onSaveErrorCaptureSetting,
 	isSavingErrorCaptureSetting,
 	isSaveErrorCaptureSettingError,
 }) => {
+	const fullLoggingForcedByDeployment =
+		debugLoggingSettings?.forced_by_deployment ?? false;
 	let error: string | undefined;
 	if (isLoadErrorCaptureSettingError) {
 		error = "Failed to load the chat error recording setting.";

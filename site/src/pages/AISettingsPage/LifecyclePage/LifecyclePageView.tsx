@@ -7,7 +7,9 @@ import {
 } from "#/components/SettingsHeader/SettingsHeader";
 import {
 	AdminChatDebugErrorCaptureSettings,
+	type AdminChatDebugErrorCaptureSettingsProps,
 	AdminChatDebugLoggingSettings,
+	type AdminChatDebugLoggingSettingsProps,
 } from "#/pages/AgentsPage/components/AdminChatDebugLoggingSettings";
 import { AutoArchiveSettings } from "./components/AutoArchiveSettings";
 import { DebugRetentionSettings } from "./components/DebugRetentionSettings";
@@ -59,26 +61,11 @@ export type LifecyclePageViewProps = {
 	>;
 	isSavingAutoArchiveDays: boolean;
 	isSaveAutoArchiveDaysError: boolean;
-	debugLoggingData: TypesGen.ChatDebugLoggingAdminSettings | undefined;
-	isDebugLoggingLoading: boolean;
-	onSaveDebugLogging: UseMutateFunction<
-		void,
-		Error,
-		TypesGen.UpdateChatDebugLoggingAllowUsersRequest,
-		unknown
+	debugLogging: AdminChatDebugLoggingSettingsProps;
+	debugErrorCapture: Omit<
+		AdminChatDebugErrorCaptureSettingsProps,
+		"debugLoggingSettings"
 	>;
-	isSavingDebugLogging: boolean;
-	isSaveDebugLoggingError: boolean;
-	debugErrorCaptureData: TypesGen.ChatDebugErrorCaptureSettings | undefined;
-	isDebugErrorCaptureLoadError: boolean;
-	onSaveDebugErrorCapture: UseMutateFunction<
-		void,
-		Error,
-		TypesGen.UpdateChatDebugErrorCaptureRequest,
-		unknown
-	>;
-	isSavingDebugErrorCapture: boolean;
-	isSaveDebugErrorCaptureError: boolean;
 };
 
 export const LifecyclePageView: React.FC<LifecyclePageViewProps> = ({
@@ -106,16 +93,8 @@ export const LifecyclePageView: React.FC<LifecyclePageViewProps> = ({
 	onSaveAutoArchiveDays,
 	isSavingAutoArchiveDays,
 	isSaveAutoArchiveDaysError,
-	debugLoggingData,
-	isDebugLoggingLoading,
-	onSaveDebugLogging,
-	isSavingDebugLogging,
-	isSaveDebugLoggingError,
-	debugErrorCaptureData,
-	isDebugErrorCaptureLoadError,
-	onSaveDebugErrorCapture,
-	isSavingDebugErrorCapture,
-	isSaveDebugErrorCaptureError,
+	debugLogging,
+	debugErrorCapture,
 }) => {
 	return (
 		<div className="flex max-w-275 flex-col gap-4">
@@ -158,22 +137,10 @@ export const LifecyclePageView: React.FC<LifecyclePageViewProps> = ({
 					isSavingDebugRetentionDays={isSavingDebugRetentionDays}
 					isSaveDebugRetentionDaysError={isSaveDebugRetentionDaysError}
 				/>
-				<AdminChatDebugLoggingSettings
-					adminSettings={debugLoggingData}
-					isLoadingAdminSetting={isDebugLoggingLoading}
-					onSaveAdminSetting={onSaveDebugLogging}
-					isSavingAdminSetting={isSavingDebugLogging}
-					isSaveAdminSettingError={isSaveDebugLoggingError}
-				/>
+				<AdminChatDebugLoggingSettings {...debugLogging} />
 				<AdminChatDebugErrorCaptureSettings
-					errorCaptureSettings={debugErrorCaptureData}
-					isLoadErrorCaptureSettingError={isDebugErrorCaptureLoadError}
-					fullLoggingForcedByDeployment={
-						debugLoggingData?.forced_by_deployment ?? false
-					}
-					onSaveErrorCaptureSetting={onSaveDebugErrorCapture}
-					isSavingErrorCaptureSetting={isSavingDebugErrorCapture}
-					isSaveErrorCaptureSettingError={isSaveDebugErrorCaptureError}
+					{...debugErrorCapture}
+					debugLoggingSettings={debugLogging.adminSettings}
 				/>
 			</div>
 		</div>

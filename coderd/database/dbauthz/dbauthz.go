@@ -3815,15 +3815,6 @@ func (q *querier) GetChatByIDForUpdate(ctx context.Context, id uuid.UUID) (datab
 	return chat, nil
 }
 
-func (q *querier) GetChatDebugLoggingAdminOverrides(ctx context.Context, arg database.GetChatDebugLoggingAdminOverridesParams) (database.GetChatDebugLoggingAdminOverridesRow, error) {
-	// Same boundary as the other override readers. The query takes an
-	// arbitrary owner ID, so authorizing on the chat would not cover it.
-	if err := q.authorizeContext(ctx, policy.ActionRead, rbac.ResourceDeploymentConfig); err != nil {
-		return database.GetChatDebugLoggingAdminOverridesRow{}, err
-	}
-	return q.db.GetChatDebugLoggingAdminOverrides(ctx, arg)
-}
-
 func (q *querier) GetChatDebugErrorCaptureEnabled(ctx context.Context) (bool, error) {
 	// Deployment-wide flag read by chatd for every chat turn. Like the
 	// allow-users flag, it only requires an explicit actor.
@@ -3831,6 +3822,15 @@ func (q *querier) GetChatDebugErrorCaptureEnabled(ctx context.Context) (bool, er
 		return false, ErrNoActor
 	}
 	return q.db.GetChatDebugErrorCaptureEnabled(ctx)
+}
+
+func (q *querier) GetChatDebugLoggingAdminOverrides(ctx context.Context, arg database.GetChatDebugLoggingAdminOverridesParams) (database.GetChatDebugLoggingAdminOverridesRow, error) {
+	// Same boundary as the other override readers. The query takes an
+	// arbitrary owner ID, so authorizing on the chat would not cover it.
+	if err := q.authorizeContext(ctx, policy.ActionRead, rbac.ResourceDeploymentConfig); err != nil {
+		return database.GetChatDebugLoggingAdminOverridesRow{}, err
+	}
+	return q.db.GetChatDebugLoggingAdminOverrides(ctx, arg)
 }
 
 func (q *querier) GetChatDebugLoggingAllowUsers(ctx context.Context) (bool, error) {

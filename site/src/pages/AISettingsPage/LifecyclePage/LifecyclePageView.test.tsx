@@ -2,6 +2,7 @@ import { composeStories } from "@storybook/react-vite";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
+import type { LifecyclePageViewProps } from "./LifecyclePageView";
 import * as stories from "./LifecyclePageView.stories";
 
 const {
@@ -11,11 +12,30 @@ const {
 	DirtyDebugLoggingToggle,
 } = composeStories(stories);
 
+// Composed stories carry the full meta args but type them as partial.
+const argGroup = <K extends "debugLogging" | "debugErrorCapture">(
+	story: { args: Partial<LifecyclePageViewProps> },
+	key: K,
+): LifecyclePageViewProps[K] => {
+	const group = story.args[key];
+	if (!group) {
+		throw new Error(`story has no ${key} args`);
+	}
+	return group;
+};
+
 describe("LifecyclePageView", () => {
 	it("blocks per-user changes when the deployment forces debug logging", async () => {
 		const user = userEvent.setup();
 		const onSave = vi.fn();
-		render(<DebugLoggingForcedByDeployment onSaveDebugLogging={onSave} />);
+		render(
+			<DebugLoggingForcedByDeployment
+				debugLogging={{
+					...argGroup(DebugLoggingForcedByDeployment, "debugLogging"),
+					onSaveAdminSetting: onSave,
+				}}
+			/>,
+		);
 		const toggle = screen.getByRole("switch", {
 			name: "Let users record full chat debug logs",
 		});
@@ -27,7 +47,14 @@ describe("LifecyclePageView", () => {
 	it("saves the per-user debug logging setting when the deployment does not force it", async () => {
 		const user = userEvent.setup();
 		const onSave = vi.fn();
-		render(<DirtyDebugLoggingToggle onSaveDebugLogging={onSave} />);
+		render(
+			<DirtyDebugLoggingToggle
+				debugLogging={{
+					...argGroup(DirtyDebugLoggingToggle, "debugLogging"),
+					onSaveAdminSetting: onSave,
+				}}
+			/>,
+		);
 		await user.click(
 			screen.getByRole("switch", {
 				name: "Let users record full chat debug logs",
@@ -39,7 +66,14 @@ describe("LifecyclePageView", () => {
 	it("saves the error capture setting when toggled off", async () => {
 		const user = userEvent.setup();
 		const onSave = vi.fn();
-		render(<Default onSaveDebugErrorCapture={onSave} />);
+		render(
+			<Default
+				debugErrorCapture={{
+					...argGroup(Default, "debugErrorCapture"),
+					onSaveErrorCaptureSetting: onSave,
+				}}
+			/>,
+		);
 		await user.click(
 			screen.getByRole("switch", { name: "Record unexpected chat errors" }),
 		);
@@ -49,7 +83,14 @@ describe("LifecyclePageView", () => {
 	it("does not save the error capture setting when it failed to load", async () => {
 		const user = userEvent.setup();
 		const onSave = vi.fn();
-		render(<DebugErrorCaptureLoadError onSaveDebugErrorCapture={onSave} />);
+		render(
+			<DebugErrorCaptureLoadError
+				debugErrorCapture={{
+					...argGroup(DebugErrorCaptureLoadError, "debugErrorCapture"),
+					onSaveErrorCaptureSetting: onSave,
+				}}
+			/>,
+		);
 		await user.click(
 			screen.getByRole("switch", { name: "Record unexpected chat errors" }),
 		);
