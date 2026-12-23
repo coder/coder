@@ -9,13 +9,23 @@ describe("parseConfigurationValues", () => {
 				displayName: "  GPT  ",
 				contextLimit: "200000",
 				compressionThreshold: "70",
-				config: { ...emptyModelConfigFormState, temperature: "0.5" },
+				config: {
+					...emptyModelConfigFormState,
+					temperature: "0.5",
+					openai: {
+						...(emptyModelConfigFormState.openai as Record<string, unknown>),
+						textVerbosity: "low",
+					},
+				},
 			}),
 		).toEqual({
 			displayName: "GPT",
 			contextLimit: 200_000,
 			compressionThreshold: 70,
-			modelConfig: { temperature: 0.5 },
+			modelConfig: {
+				temperature: 0.5,
+				provider_options: { openai: { text_verbosity: "low" } },
+			},
 		});
 	});
 
