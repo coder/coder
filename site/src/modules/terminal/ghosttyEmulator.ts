@@ -1,7 +1,8 @@
 import type * as GhosttyWeb from "ghostty-web";
-import type {
-	TerminalEmulator,
-	TerminalEmulatorOptions,
+import {
+	bindTerminalOperations,
+	type TerminalEmulator,
+	type TerminalEmulatorOptions,
 } from "./terminalEmulator";
 
 /** A loaded ghostty-web module and its compiled WASM instance. */
@@ -100,13 +101,7 @@ export const createGhosttyEmulator = (
 			writeCount++;
 			terminal.writeln(text);
 		},
-		clear: () => terminal.clear(),
-		paste: (text) => terminal.paste(text),
-		focus: () => terminal.focus(),
-		getSelection: () => terminal.getSelection(),
-		hasSelection: () => terminal.hasSelection(),
-		onData: (listener) => terminal.onData(listener),
-		onResize: (listener) => terminal.onResize(listener),
+		...bindTerminalOperations(terminal),
 		onFirstContentPainted: (listener) => {
 			const writesBefore = writeCount;
 			const rendered = terminal.onRender(() => {

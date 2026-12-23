@@ -20,18 +20,16 @@ const sendOutput = (pty: ReturnType<typeof createPtyServer>, text: string) => {
 	pty.send(new TextEncoder().encode(text).buffer);
 };
 
+const ghosttyProps = {
+	agentId: MockWorkspaceAgent.id,
+	reconnectionToken: "ghostty-test-reconnect-token",
+	sessionId: "0123456789abcdef0123456789abcdef",
+	emulator: "ghostty",
+} satisfies React.ComponentProps<typeof WorkspaceTerminal>;
+
 const renderGhosttyTerminal = (
 	props: Partial<React.ComponentProps<typeof WorkspaceTerminal>> = {},
-) =>
-	render(
-		<WorkspaceTerminal
-			agentId={MockWorkspaceAgent.id}
-			reconnectionToken="ghostty-test-reconnect-token"
-			sessionId="0123456789abcdef0123456789abcdef"
-			emulator="ghostty"
-			{...props}
-		/>,
-	);
+) => render(<WorkspaceTerminal {...ghosttyProps} {...props} />);
 
 // Ghostty names both its focusable element and its hidden textarea
 // "Terminal input"; the focusable element comes first.
@@ -102,10 +100,7 @@ describe("WorkspaceTerminal with Ghostty", () => {
 		render(
 			<>
 				<WorkspaceTerminal
-					agentId={MockWorkspaceAgent.id}
-					reconnectionToken="ghostty-test-reconnect-token"
-					sessionId="0123456789abcdef0123456789abcdef"
-					emulator="ghostty"
+					{...ghosttyProps}
 					errorMessage="Unable to fetch workspace agent"
 				/>
 				<button type="button">Retry</button>
@@ -207,6 +202,26 @@ describe("WorkspaceTerminal with Ghostty", () => {
 		await waitFor(() => {
 			expect(onContentReady).toHaveBeenCalledOnce();
 		});
+	});
+
+	it("connects when settings arrive after the loading terminal opens", async () => {
+		const user = userEvent.setup();
+		const pty = createPtyServer();
+		const initialResize = pty.nextMessage();
+		const { rerender } = renderGhosttyTerminal({ loading: true });
+		await findGhosttyTerminal();
+
+		rerender(
+			<WorkspaceTerminal
+				{...ghosttyProps}
+				renderer="canvas"
+				terminalFontSize={18}
+			/>,
+		);
+		await initialResize;
+		const input = pty.nextMessage();
+		await user.type(await findGhosttyTerminal(), "a");
+		expect(parseJSONMessage(await input)).toEqual({ data: "a" });
 	});
 
 	it("does not open a terminal after unmounting while Ghostty loads", async () => {

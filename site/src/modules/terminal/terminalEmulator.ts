@@ -45,3 +45,29 @@ export type TerminalEmulator = {
 	fit: () => void;
 	dispose: () => void;
 };
+
+type SharedOperations = Pick<
+	TerminalEmulator,
+	| "clear"
+	| "paste"
+	| "focus"
+	| "getSelection"
+	| "hasSelection"
+	| "onData"
+	| "onResize"
+>;
+
+/** Keep the native receiver when forwarding operations shared by both emulators. */
+export function bindTerminalOperations(
+	terminal: SharedOperations,
+): SharedOperations {
+	return {
+		clear: () => terminal.clear(),
+		paste: (text) => terminal.paste(text),
+		focus: () => terminal.focus(),
+		getSelection: () => terminal.getSelection(),
+		hasSelection: () => terminal.hasSelection(),
+		onData: (listener) => terminal.onData(listener),
+		onResize: (listener) => terminal.onResize(listener),
+	};
+}

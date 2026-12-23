@@ -3,9 +3,11 @@ import userEvent from "@testing-library/user-event";
 import { Terminal } from "@xterm/xterm";
 import { HttpResponse, http, ws } from "msw";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { API } from "#/api/api";
+import { API, type DeploymentConfig } from "#/api/api";
 import type { Workspace, WorkspaceApp } from "#/api/typesGenerated";
+import { createDeferred } from "#/testHelpers/deferred";
 import {
+	MockDeploymentConfig,
 	MockUserOwner,
 	MockWorkspace,
 	MockWorkspaceAgent,
@@ -145,6 +147,22 @@ describe("TerminalPage", () => {
 		vi.useRealTimers();
 		vi.restoreAllMocks();
 		vi.mocked(isFramed).mockReturnValue(false);
+	});
+
+	it("opens only once after deployment settings arrive", async () => {
+		const config = createDeferred<DeploymentConfig>();
+		const load = vi
+			.spyOn(API, "getDeploymentConfig")
+			.mockReturnValue(config.promise);
+		const open = vi.spyOn(Terminal.prototype, "open");
+		const initialResize = createWorkspaceTerminalWebSocket().nextMessage();
+		renderTerminalRaw();
+		await waitFor(() => expect(load).toHaveBeenCalled());
+		expect(open).not.toHaveBeenCalled();
+
+		config.resolve(MockDeploymentConfig);
+		await initialResize;
+		expect(open).toHaveBeenCalledOnce();
 	});
 
 	it("loads the right workspace data", async () => {
