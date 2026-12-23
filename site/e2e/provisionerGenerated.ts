@@ -494,6 +494,11 @@ export interface InitRequest {
   omitModuleFiles: boolean;
   /** initial_module_tar is the hash of the tar of the terraform module files located in .terraform/modules */
   initialModuleTarHash: Uint8Array;
+  /**
+   * Previous workspace state for discovering providers no longer required by
+   * the template. PlanRequest still carries state for older provisioners.
+   */
+  state: Uint8Array;
 }
 
 export interface InitComplete {
@@ -1458,6 +1463,9 @@ export const InitRequest = {
     }
     if (message.initialModuleTarHash.length !== 0) {
       writer.uint32(34).bytes(message.initialModuleTarHash);
+    }
+    if (message.state.length !== 0) {
+      writer.uint32(42).bytes(message.state);
     }
     return writer;
   },

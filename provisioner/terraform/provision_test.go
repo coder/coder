@@ -1663,6 +1663,34 @@ func TestProvision_MalformedModules(t *testing.T) {
 	require.Contains(t, log, "Invalid block definition")
 }
 
+func TestProvision_StateOnlyProvider(t *testing.T) {
+	t.Parallel()
+
+	ctx, api := setupProvisioner(t, &provisionerServeOptions{
+		cliConfigPath: writeFakeProviderMirror(t, "fake/1.0.0"),
+	})
+	sess := configure(ctx, t, api, &proto.Config{})
+	// The new template no longer declares the provider needed to remove
+	// the resource from the previous build.
+	state := []byte(`{
+		"version": 4,
+		"resources": [{
+			"mode": "managed", "type": "fake_resource", "name": "old",
+			"provider": "provider[\"example.com/coder/fake\"]",
+			"instances": [{"schema_version": 0, "attributes": {"id": "old"}}]
+		}]
+	}`)
+	require.NoError(t, sess.Send(&proto.Request{Type: &proto.Request_Init{Init: &proto.InitRequest{
+		TemplateSourceArchive: testutil.CreateTar(t, map[string]string{"main.tf": `terraform {}`}),
+		OmitModuleFiles:       true,
+		State:                 state,
+	}}}))
+	log, last := readProvisionLog(t, sess)
+	require.NotNil(t, last.GetInit())
+	require.Empty(t, last.GetInit().Error, log)
+	require.Contains(t, log, "example.com/coder/fake v1.0.0")
+}
+
 // TestProvision_LockFileCached checks that a build reuses the lock file
 // captured during import.
 func TestProvision_LockFileCached(t *testing.T) {

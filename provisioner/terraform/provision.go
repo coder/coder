@@ -92,6 +92,13 @@ func (s *server) Init(
 		return provisionersdk.InitErrorf("extract template archive: %s", err)
 	}
 
+	// Terraform discovers providers from both configuration and state. A
+	// template update can remove the last reference to a provider while
+	// Terraform still needs it to destroy resources from the previous build.
+	if err := writeStateFile(sess.Files.StateFilePath(), request.GetState()); err != nil {
+		return provisionersdk.InitErrorf("%s", err)
+	}
+
 	// The captured lock file only speeds up init, so failing to restore it
 	// isn't fatal.
 	restored, err := restoreImportedLockFile(sess.Files, request.ModuleArchive)
@@ -203,6 +210,16 @@ func (s *server) initWithTemplateLockFile(ctx, killCtx context.Context, e *execu
 	return err
 }
 
+func writeStateFile(path string, state []byte) error {
+	if len(state) == 0 {
+		return nil
+	}
+	if err := os.WriteFile(path, state, 0o600); err != nil {
+		return xerrors.Errorf("write statefile %q: %w", path, err)
+	}
+	return nil
+}
+
 func (s *server) Plan(
 	sess *provisionersdk.Session, request *proto.PlanRequest, canceledOrComplete <-chan struct{},
 ) *proto.PlanComplete {
@@ -228,12 +245,9 @@ func (s *server) Plan(
 		return &proto.PlanComplete{}
 	}
 
-	statefilePath := sess.Files.StateFilePath()
-	if len(request.GetState()) > 0 {
-		err := os.WriteFile(statefilePath, request.GetState(), 0o600)
-		if err != nil {
-			return provisionersdk.PlanErrorf("write statefile %q: %s", statefilePath, err)
-		}
+	// Older runners only send state with the plan request.
+	if err := writeStateFile(sess.Files.StateFilePath(), request.GetState()); err != nil {
+		return provisionersdk.PlanErrorf("%s", err)
 	}
 
 	env, err := provisionEnv(sess.Config, request.Metadata, request.PreviousParameterValues, request.RichParameterValues, request.ExternalAuthProviders)
