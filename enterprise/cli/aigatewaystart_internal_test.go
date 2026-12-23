@@ -606,12 +606,13 @@ func TestAIGatewayStart_InheritedOptions(t *testing.T) {
 		"CODER_ENABLE_TERRAFORM_DEBUG_MODE": {},
 
 		// AI Gateway (coderd-only: budgets, retention, etc.)
-		"CODER_AI_BUDGET_PERIOD":                  {},
-		"CODER_AI_BUDGET_POLICY":                  {},
-		"CODER_AI_GATEWAY_ENABLED":                {},
-		"CODER_AI_GATEWAY_INJECT_CODER_MCP_TOOLS": {},
-		"CODER_AI_GATEWAY_ALLOW_ANY_SCOPE":        {},
-		"CODER_AI_GATEWAY_RETENTION":              {},
+		"CODER_AI_BUDGET_PERIOD":                     {},
+		"CODER_AI_BUDGET_POLICY":                     {},
+		"CODER_AI_GATEWAY_ENABLED":                   {},
+		"CODER_AI_GATEWAY_INJECT_CODER_MCP_TOOLS":    {},
+		"CODER_AI_GATEWAY_ALLOW_ANY_SCOPE":           {},
+		"CODER_AI_GATEWAY_ALLOW_ANY_OAUTH2_AUDIENCE": {},
+		"CODER_AI_GATEWAY_RETENTION":                 {},
 
 		// Prometheus (coderd-only: agent/database collectors)
 		"CODER_PROMETHEUS_AGGREGATE_AGENT_STATS_BY": {},

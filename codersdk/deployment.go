@@ -2230,13 +2230,23 @@ communicating directly.`,
 	}
 	aiGatewayAllowAnyScope := serpent.Option{
 		Name:        "AI Gateway Allow Any Scope",
-		Description: "Let API keys without the coder:all, user:* or user:read_personal scope use AI Gateway. Keys with the coder:application_connect scope are still rejected. Use this only while replacing keys that are rejected.",
+		Description: "Let API keys without the coder:all, user:* or user:read_personal scope use AI Gateway, including keys with the coder:application_connect scope. Use this only while replacing keys that are rejected. This option will be removed in a future release.",
 		Flag:        "ai-gateway-allow-any-scope",
 		Env:         "CODER_AI_GATEWAY_ALLOW_ANY_SCOPE",
 		Value:       &c.AI.BridgeConfig.AllowAnyScope,
 		Default:     "false",
 		Group:       &deploymentGroupAIGateway,
 		YAML:        "allow_any_scope",
+	}
+	aiGatewayAllowAnyOAuth2Audience := serpent.Option{
+		Name:        "AI Gateway Allow Any OAuth2 Audience",
+		Description: "Let OAuth2 provider app tokens that were issued for a resource other than this deployment's access URL use AI Gateway. Use this only while replacing tokens that are rejected. This option will be removed in a future release.",
+		Flag:        "ai-gateway-allow-any-oauth2-audience",
+		Env:         "CODER_AI_GATEWAY_ALLOW_ANY_OAUTH2_AUDIENCE",
+		Value:       &c.AI.BridgeConfig.AllowAnyOAuth2Audience,
+		Default:     "false",
+		Group:       &deploymentGroupAIGateway,
+		YAML:        "allow_any_oauth2_audience",
 	}
 	aiGatewayAPIDumpDir := serpent.Option{
 		Name:        "AI Gateway API Dump Directory",
@@ -4862,6 +4872,7 @@ Write out the current server config as YAML to stdout.`,
 		aiGatewayStructuredLoggingSource,
 		aiGatewayDisableContentRecording,
 		aiGatewayAllowAnyScope,
+		aiGatewayAllowAnyOAuth2Audience,
 		{
 			Name: "AI Bridge Send Actor Headers",
 			Description: "Deprecated: use --ai-gateway-send-actor-headers or CODER_AI_GATEWAY_SEND_ACTOR_HEADERS instead. Once enabled, extra headers will be added to upstream requests to identify the user (actor) making requests to AI Bridge. " +
@@ -5257,9 +5268,11 @@ type AIBridgeConfig struct {
 	// budget enforcement and spend reporting are unaffected.
 	DisableContentRecording serpent.Bool `json:"disable_content_recording" typescript:",notnull"`
 	// Lets API keys without the coder:all, user:* or user:read_personal scope
-	// use AI Gateway. Keys with the coder:application_connect scope are still
-	// rejected.
+	// use AI Gateway, including keys with the coder:application_connect scope.
 	AllowAnyScope serpent.Bool `json:"allow_any_scope" typescript:",notnull"`
+	// Lets OAuth2 provider app tokens whose audience is not the deployment's
+	// access URL use AI Gateway.
+	AllowAnyOAuth2Audience serpent.Bool `json:"allow_any_oauth2_audience" typescript:",notnull"`
 }
 
 // EmitsStructuredLogs reports whether source should emit AI Gateway
