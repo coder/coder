@@ -283,6 +283,7 @@ export const OverviewListSection = <T,>({
 };
 
 const rowNames: Record<OverviewSectionId, string> = {
+	automations: "automation",
 	repositories: "repository",
 	pull_requests: "branch",
 	subagents: "subagent",

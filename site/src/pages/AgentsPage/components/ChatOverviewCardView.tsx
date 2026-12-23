@@ -5,20 +5,30 @@ import { isSortable } from "@dnd-kit/react/sortable";
 import { cn } from "cn";
 import {
 	CircleCheckIcon,
+	ClockIcon,
 	FolderGit2Icon,
 	GitBranchIcon,
 	type LucideIcon,
+	ZapIcon,
 } from "lucide-react";
 import { Fragment, useId, useRef } from "react";
 import { Link } from "react-router";
-import type { Chat, ChatDiffStatus, ChatStatus } from "#/api/typesGenerated";
+import type {
+	Chat,
+	ChatAutomation,
+	ChatDiffStatus,
+	ChatStatus,
+} from "#/api/typesGenerated";
 import {
 	Tooltip,
 	TooltipContent,
 	TooltipTrigger,
 } from "#/components/Tooltip/Tooltip";
 import { useIsTruncated } from "../hooks/useIsTruncated";
-import { buildAgentChatPath } from "../utils/navigation";
+import {
+	buildAgentAutomationEditPath,
+	buildAgentChatPath,
+} from "../utils/navigation";
 import type { OverviewAttachment } from "../utils/overviewAttachments";
 import {
 	getOverviewBranches,
@@ -57,6 +67,7 @@ import {
 } from "./ChatsSidebar/tree/statusConfig";
 import { DiffStatBadge, DiffStatsText } from "./DiffViewer/DiffStats";
 import type { DiffStats, GitView } from "./GitPanel/gitViews";
+import { OverviewErrorAlert } from "./OverviewErrorAlert";
 import { OverviewPullRequestMenu } from "./OverviewPullRequestMenu";
 
 /**
@@ -88,6 +99,14 @@ type OverviewRepo = {
  * workspace hides its cell.
  */
 export type ChatOverview = {
+	automations?:
+		| (Pick<
+				ChatAutomation,
+				"kind" | "organization_id" | "id" | "name" | "enabled"
+		  > & {
+				createdChat: boolean;
+		  })[]
+		| { status: "unavailable"; isRetrying: boolean; retry: () => void };
 	/** Absent without AI Gateway or before the first request. */
 	cost?: OverviewCost;
 	/** The cost covers the parent chat and its other subagents too. */
@@ -145,6 +164,9 @@ export const ChatOverviewCardView: React.FC<ChatOverviewCardViewProps> = ({
 		overview.primaryBranch,
 	);
 	const hasContent: Record<OverviewSectionId, boolean> = {
+		automations: Array.isArray(overview.automations)
+			? overview.automations.length > 0
+			: overview.automations?.status === "unavailable",
 		repositories: overview.repos.length > 0,
 		pull_requests: branchSection.rows.length > 0,
 		subagents: overview.subagents.length > 0,
@@ -177,6 +199,12 @@ export const ChatOverviewCardView: React.FC<ChatOverviewCardViewProps> = ({
 		shownSections.length === 0;
 
 	const sections: Record<OverviewSectionId, React.ReactNode> = {
+		automations: (
+			<AutomationsSection
+				{...getSectionProps("automations")}
+				automations={overview.automations}
+			/>
+		),
 		repositories: (
 			<OverviewListSection
 				{...getSectionProps("repositories")}
@@ -403,6 +431,53 @@ const BranchAction: React.FC<BranchActionProps> = ({
 				}
 			/>
 		</OverviewPullRequestMenu>
+	);
+};
+
+type AutomationsSectionProps = Omit<
+	ChatOverviewCardSectionProps,
+	"children"
+> & {
+	automations: ChatOverview["automations"];
+};
+
+const AutomationsSection: React.FC<AutomationsSectionProps> = ({
+	automations,
+	...sectionProps
+}) => {
+	if (!Array.isArray(automations)) {
+		return (
+			<ChatOverviewCardSection {...sectionProps}>
+				{automations?.status === "unavailable" && (
+					<OverviewErrorAlert
+						error="Failed to check automations"
+						isRetrying={automations.isRetrying}
+						onRetry={automations.retry}
+					/>
+				)}
+			</ChatOverviewCardSection>
+		);
+	}
+	return (
+		<OverviewListSection
+			{...sectionProps}
+			items={automations}
+			render={(item) => (
+				<OverviewRow
+					key={item.id}
+					icon={item.kind === "schedule" ? ClockIcon : ZapIcon}
+					iconLabel={item.kind === "schedule" ? "Scheduled" : "MCP event"}
+					label={item.name}
+					subtitle={item.createdChat ? "Created this chat" : undefined}
+					to={buildAgentAutomationEditPath(item)}
+					detail={
+						!item.enabled && (
+							<span className="text-xs text-content-secondary">Paused</span>
+						)
+					}
+				/>
+			)}
+		/>
 	);
 };
 

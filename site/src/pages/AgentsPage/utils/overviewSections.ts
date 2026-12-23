@@ -1,5 +1,6 @@
 /** The overview card's sections, in their default order. */
 export const overviewSectionIds = [
+	"automations",
 	"repositories",
 	"pull_requests",
 	"subagents",
@@ -11,6 +12,7 @@ export type OverviewSectionId = (typeof overviewSectionIds)[number];
 
 /** What the card calls each section. */
 export const overviewSectionNames: Record<OverviewSectionId, string> = {
+	automations: "Automations",
 	repositories: "Repositories",
 	pull_requests: "Branches",
 	subagents: "Subagents",

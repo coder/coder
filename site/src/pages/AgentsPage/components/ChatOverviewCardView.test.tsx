@@ -318,6 +318,7 @@ describe("ChatOverviewCardView", () => {
 
 		await user.click(screen.getByRole("menuitem", { name: "Move down" }));
 		expect(onReorderSections).toHaveBeenCalledExactlyOnceWith([
+			"automations",
 			"pull_requests",
 			"repositories",
 			"subagents",
@@ -341,6 +342,7 @@ describe("ChatOverviewCardView", () => {
 		);
 
 		expect(onReorderSections).toHaveBeenCalledExactlyOnceWith([
+			"automations",
 			"pull_requests",
 			"repositories",
 			"subagents",

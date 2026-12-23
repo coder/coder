@@ -75,6 +75,32 @@ const mockOverviewWorkspace = {
 } satisfies OverviewWorkspace;
 
 const mockChatOverview: ChatOverview = {
+	automations: [
+		{
+			kind: "schedule",
+			organization_id: "org",
+			id: "daily",
+			name: "Daily build report",
+			enabled: true,
+			createdChat: false,
+		},
+		{
+			kind: "schedule",
+			organization_id: "org",
+			id: "weekly",
+			name: "Weekly dependency review and security updates",
+			enabled: false,
+			createdChat: false,
+		},
+		{
+			kind: "mcp_event",
+			organization_id: "org",
+			id: "start",
+			name: "Issue triage",
+			enabled: true,
+			createdChat: true,
+		},
+	],
 	cost: { total_cost_micros: 23_960_000, unpriced_request_count: 0 },
 	isSubagent: false,
 	workspace: mockOverviewWorkspace,
@@ -347,7 +373,13 @@ export const SomeSectionsCollapsed: Story = {
 /** The user's order puts Attachments first. */
 export const ReorderedSections: Story = {
 	args: {
-		sectionOrder: ["attachments", "subagents", "pull_requests", "repositories"],
+		sectionOrder: [
+			"attachments",
+			"subagents",
+			"pull_requests",
+			"repositories",
+			"automations",
+		],
 	},
 };
 
@@ -359,9 +391,9 @@ export const SectionMoveMenu: Story = {
 	play: async ({ canvasElement }) => {
 		// The first section, so the capture has a menu item that cannot move it.
 		const canvas = within(canvasElement);
-		canvas.getByRole("button", { name: "Repositories" }).focus();
+		canvas.getByRole("button", { name: "Automations" }).focus();
 		await userEvent.click(
-			canvas.getByRole("button", { name: "Reorder Repositories" }),
+			canvas.getByRole("button", { name: "Reorder Automations" }),
 		);
 	},
 };
@@ -428,6 +460,61 @@ export const SubagentCost: Story = {
 export const CostUnavailable: Story = {
 	args: {
 		overview: { ...mockChatOverview, cost: "unavailable" },
+	},
+};
+
+export const AutomationsUnavailable: Story = {
+	args: {
+		overview: {
+			...mockEmptyChatOverview,
+			automations: { status: "unavailable", isRetrying: false, retry: fn() },
+		},
+	},
+};
+
+export const AutomationsRetrying: Story = {
+	args: {
+		overview: {
+			...mockEmptyChatOverview,
+			automations: { status: "unavailable", isRetrying: true, retry: fn() },
+		},
+	},
+};
+
+export const ManyAutomations: Story = {
+	args: {
+		overview: {
+			...mockEmptyChatOverview,
+			automations: Array.from({ length: 5 }, (_, index) => ({
+				kind: "schedule",
+				organization_id: "org",
+				id: `automation-${index}`,
+				name: `Build report ${index + 1}`,
+				enabled: true,
+				createdChat: false,
+			})),
+		},
+	},
+};
+
+export const ExpandedAutomations: Story = {
+	...ManyAutomations,
+	play: async ({ canvasElement }) => {
+		await userEvent.click(
+			within(canvasElement).getByRole("button", {
+				name: "Show 2 more automations",
+			}),
+		);
+	},
+};
+
+export const PausedAutomationHovered: Story = {
+	play: async ({ canvasElement }) => {
+		await userEvent.hover(
+			within(canvasElement).getByRole("link", {
+				name: /Weekly dependency review/,
+			}),
+		);
 	},
 };
 
