@@ -1,11 +1,14 @@
+/** The requested emulator. Ghostty falls back to xterm if it cannot start. */
+export type TerminalEmulatorKind = "xterm" | "ghostty";
+
 type Disposable = { dispose: () => void };
 
-/** Appearance and host callbacks for a terminal emulator. */
+/** Appearance and host callbacks shared by both terminal emulators. */
 export type TerminalEmulatorOptions = {
 	fontFamily: string;
 	fontSize: number;
 	backgroundColor?: string;
-	/** The xterm renderer addon. */
+	/** The xterm renderer addon. Ghostty always renders with a 2D canvas. */
 	renderer?: string;
 	/** Return false to stop the emulator from handling the event, as in xterm. */
 	onKey: (event: KeyboardEvent) => boolean;
@@ -20,7 +23,7 @@ export type TerminalEmulator = {
 	readonly rows: number;
 	readonly cols: number;
 	setInputEnabled: (enabled: boolean) => void;
-	/** Applies xterm's Windows line wrapping heuristics. */
+	/** Applies xterm's Windows line wrapping heuristics. Ghostty ignores it. */
 	setWindowsMode?: (enabled: boolean) => void;
 	write: (data: Uint8Array) => void;
 	writeln: (text: string) => void;

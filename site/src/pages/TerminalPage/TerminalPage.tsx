@@ -11,6 +11,7 @@ import { useProxy } from "#/contexts/ProxyContext";
 import { ThemeOverride } from "#/contexts/ThemeProvider";
 import { useAuthenticated } from "#/hooks/useAuthenticated";
 import { useEmbeddedMetadata } from "#/hooks/useEmbeddedMetadata";
+import { useDashboard } from "#/modules/dashboard/useDashboard";
 import { getTerminalConfig } from "#/modules/terminal/terminalConfig";
 import type { ConnectionStatus } from "#/modules/terminal/types";
 import {
@@ -39,6 +40,7 @@ const TerminalPage: React.FC = () => {
 	const navigate = useNavigate();
 	const { proxy, proxyLatencies } = useProxy();
 	const { user } = useAuthenticated();
+	const { experiments } = useDashboard();
 	const params = useParams() as { username: string; workspace: string };
 	const username = params.username.replace("@", "");
 	const terminalRef = useRef<WorkspaceTerminalHandle>(null);
@@ -144,6 +146,7 @@ const TerminalPage: React.FC = () => {
 		config.data,
 		appearanceSettingsQuery.data,
 		proxy.preferredPathAppURL,
+		experiments,
 	);
 	const terminalErrorMessage =
 		workspace.error instanceof Error
@@ -230,6 +233,7 @@ const TerminalPage: React.FC = () => {
 					terminalFontFamily={terminalConfig.fontFamily}
 					terminalFontSize={terminalConfig.fontSize}
 					renderer={terminalConfig.renderer}
+					emulator={terminalConfig.emulator}
 					onOpenLink={handleWebLink}
 					loading={
 						workspace.isLoading ||

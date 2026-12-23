@@ -1,13 +1,20 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { fn } from "storybook/test";
+import { experimentsKey } from "#/api/queries/experiments";
 import type { WorkspaceAgentLifecycle } from "#/api/typesGenerated";
 import {
 	MockDeploymentConfig,
+	MockExperiments,
 	MockUserAppearanceSettings,
+	MockUserOwner,
 	MockWorkspace,
 	MockWorkspaceAgent,
 } from "#/testHelpers/entities";
-import { withProxyProvider, withWebSocket } from "#/testHelpers/storybook";
+import {
+	withDashboardProvider,
+	withProxyProvider,
+	withWebSocket,
+} from "#/testHelpers/storybook";
 import { TerminalClientSessionContext } from "../context/TerminalClientSessionContext";
 import { TerminalPanel } from "./TerminalPanel";
 
@@ -48,6 +55,7 @@ const meta = {
 		queries: terminalQueries,
 	},
 	decorators: [
+		withDashboardProvider,
 		withProxyProvider(),
 		(Story) => (
 			<TerminalClientSessionContext value="0123456789abcdef0123456789abcdef">
@@ -69,6 +77,20 @@ export const Connected: Story = {
 	decorators: [withWebSocket],
 	parameters: {
 		webSocket: [{ event: "message", data: promptMessage }],
+	},
+};
+
+const mockGhosttyExperiments = [...MockExperiments, "ghostty-web"];
+
+export const GhosttyConnected: Story = {
+	...Connected,
+	parameters: {
+		...Connected.parameters,
+		pixel: { exclude: false },
+		queries: [
+			...terminalQueries,
+			{ key: experimentsKey(MockUserOwner.id), data: mockGhosttyExperiments },
+		],
 	},
 };
 

@@ -7,6 +7,8 @@ lockfileIncludeTarballUrl: true
 # Allow the canary from coder/pixel-storybook commit 76fc0b6.
 minimumReleaseAgeExclude:
   - "@coder/pixel-storybook@0.4.0-canary.20261222.76fc0b6"
+  # Allow the prerelease from coder/ghostty-web commit 781e939.
+  - ghostty-web@0.4.0-next.56.g781e939
 
 overrides:
   optionator: 0.9.3

@@ -25,8 +25,10 @@ import { useClipboard } from "#/hooks/useClipboard";
 import { DEFAULT_TERMINAL_FONT_SIZE } from "#/theme/constants";
 import { isMac, isPrimaryModifierPressed } from "#/utils/platform";
 import { terminalWebsocketUrl } from "#/utils/terminal";
+import { createGhosttyEmulator, loadGhostty } from "./ghosttyEmulator";
 import type {
 	TerminalEmulator,
+	TerminalEmulatorKind,
 	TerminalEmulatorOptions,
 } from "./terminalEmulator";
 import type { ConnectionStatus } from "./types";
@@ -65,6 +67,8 @@ type WorkspaceTerminalProps = {
 	terminalFontFamily?: string;
 	terminalFontSize?: number;
 	renderer?: string;
+	/** Ghostty loads on demand and falls back to xterm when it fails to start. */
+	emulator: TerminalEmulatorKind;
 	backgroundColor?: string;
 	onOpenLink?: (uri: string) => void;
 	loading?: boolean;
@@ -102,6 +106,7 @@ export const WorkspaceTerminal: React.FC<WorkspaceTerminalProps> = ({
 	terminalFontFamily = DEFAULT_TERMINAL_FONT_FAMILY,
 	terminalFontSize = DEFAULT_TERMINAL_FONT_SIZE,
 	renderer,
+	emulator,
 	backgroundColor,
 	onOpenLink,
 	loading = false,
@@ -165,6 +170,12 @@ export const WorkspaceTerminal: React.FC<WorkspaceTerminalProps> = ({
 		console.error(error);
 		onError?.(error);
 	});
+	const reportGhosttyFallback = useEffectEvent((error: unknown) => {
+		console.error("Ghostty failed to start, falling back to xterm:", {
+			client_session_id: sessionId,
+			error,
+		});
+	});
 
 	const getTerminalDimensions = useEffectEvent(
 		(terminal: TerminalEmulator): { height: number; width: number } | null => {
@@ -226,8 +237,12 @@ export const WorkspaceTerminal: React.FC<WorkspaceTerminalProps> = ({
 			return;
 		}
 
+		let disposed = false;
+		let nextTerminal: TerminalEmulator | undefined;
+		let detachTerminal: (() => void) | undefined;
+
 		const copySelection = () => {
-			const selection = nextTerminal.getSelection();
+			const selection = nextTerminal?.getSelection();
 			if (selection) {
 				copyToClipboard(selection);
 			}
@@ -284,28 +299,57 @@ export const WorkspaceTerminal: React.FC<WorkspaceTerminalProps> = ({
 			onSelectionChange: copySelection,
 		};
 
-		const nextTerminal = createXtermEmulator(mountNode, emulatorOptions);
-		terminalRef.current = nextTerminal;
-		refit();
-
-		window.addEventListener("resize", refit);
-
-		const resizeObserver = new ResizeObserver(() => {
+		const attachTerminal = (instance: TerminalEmulator) => {
+			nextTerminal = instance;
+			terminalRef.current = instance;
 			refit();
-		});
-		resizeObserver.observe(mountNode);
 
-		setTerminal(nextTerminal);
+			window.addEventListener("resize", refit);
+
+			const resizeObserver = new ResizeObserver(() => {
+				refit();
+			});
+			resizeObserver.observe(mountNode);
+
+			setTerminal(instance);
+
+			detachTerminal = () => {
+				window.removeEventListener("resize", refit);
+				resizeObserver.disconnect();
+				terminalRef.current = undefined;
+				setTerminal(undefined);
+				instance.dispose();
+			};
+		};
+
+		if (emulator === "ghostty") {
+			loadGhostty()
+				.then((runtime) => {
+					if (disposed) {
+						return;
+					}
+					attachTerminal(
+						createGhosttyEmulator(runtime, mountNode, emulatorOptions),
+					);
+				})
+				.catch((error: unknown) => {
+					if (disposed) {
+						return;
+					}
+					reportGhosttyFallback(error);
+					attachTerminal(createXtermEmulator(mountNode, emulatorOptions));
+				});
+		} else {
+			attachTerminal(createXtermEmulator(mountNode, emulatorOptions));
+		}
 
 		return () => {
-			window.removeEventListener("resize", refit);
-			resizeObserver.disconnect();
-			terminalRef.current = undefined;
-			setTerminal(undefined);
-			nextTerminal.dispose();
+			disposed = true;
+			detachTerminal?.();
 		};
 	}, [
 		isVisible,
+		emulator,
 		copyToClipboard,
 		refit,
 		renderer,

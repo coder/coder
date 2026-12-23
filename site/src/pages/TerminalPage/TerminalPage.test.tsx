@@ -13,7 +13,10 @@ import {
 } from "#/testHelpers/entities";
 import { renderWithAuth } from "#/testHelpers/renderHelpers";
 import { server } from "#/testHelpers/server";
-import { mockWebSocketServer } from "#/testHelpers/websocketServer";
+import {
+	mockWebSocketServer,
+	parseJSONMessage,
+} from "#/testHelpers/websocketServer";
 import { isFramed } from "#/utils/frame";
 import { generateUUID } from "#/utils/random";
 import TerminalPage from "./TerminalPage";
@@ -280,6 +283,35 @@ describe("TerminalPage", () => {
 		unmount();
 		document.fonts.dispatchEvent(new Event("loadingdone"));
 		expect(clearTextureAtlas).toHaveBeenCalledOnce();
+	});
+
+	it("falls back to xterm when the ghostty-web experiment cannot load Ghostty", async () => {
+		vi.spyOn(console, "error").mockImplementation(() => {});
+		// A CSP without 'wasm-unsafe-eval' rejects compilation like this.
+		const compile = vi
+			.spyOn(WebAssembly, "compile")
+			.mockRejectedValue(new WebAssembly.CompileError("blocked by CSP"));
+		const openXterm = vi.spyOn(Terminal.prototype, "open");
+		server.use(
+			http.get("/api/v2/experiments", () => HttpResponse.json(["ghostty-web"])),
+		);
+		const ws = createWorkspaceTerminalWebSocket();
+		const initialResize = ws.nextMessage();
+
+		await renderTerminal();
+
+		expect(parseJSONMessage(await initialResize)).toEqual({
+			height: expect.any(Number),
+			width: expect.any(Number),
+		});
+		const input = ws.nextMessage();
+		await userEvent.type(
+			screen.getByRole("textbox", { name: "Terminal input" }),
+			"a",
+		);
+		expect(parseJSONMessage(await input)).toEqual({ data: "a" });
+		expect(compile).toHaveBeenCalled();
+		expect(openXterm).toHaveBeenCalledOnce();
 	});
 
 	it("shows confirmation dialog when command param is present", async () => {

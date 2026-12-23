@@ -6,6 +6,7 @@ import { workspaceUsage } from "#/api/queries/workspaces";
 import type * as TypesGen from "#/api/typesGenerated";
 import { useProxy } from "#/contexts/ProxyContext";
 import { useEmbeddedMetadata } from "#/hooks/useEmbeddedMetadata";
+import { useDashboard } from "#/modules/dashboard/useDashboard";
 import { getTerminalConfig } from "#/modules/terminal/terminalConfig";
 import type { ConnectionStatus } from "#/modules/terminal/types";
 import {
@@ -67,6 +68,7 @@ export const TerminalPanel: React.FC<TerminalPanelProps> = ({
 
 	const { proxy } = useProxy();
 	const { metadata } = useEmbeddedMetadata();
+	const { experiments } = useDashboard();
 	const terminalRef = useRef<WorkspaceTerminalHandle>(null);
 	const panelRef = useRef<HTMLDivElement>(null);
 	// Shared by every terminal in this chat and stable across remounts, so
@@ -134,6 +136,7 @@ export const TerminalPanel: React.FC<TerminalPanelProps> = ({
 		config.data,
 		appearanceSettingsQuery.data,
 		proxy.preferredPathAppURL,
+		experiments,
 	);
 
 	useQuery(
@@ -187,6 +190,7 @@ export const TerminalPanel: React.FC<TerminalPanelProps> = ({
 						terminalFontFamily={terminalConfig.fontFamily}
 						terminalFontSize={terminalConfig.fontSize}
 						renderer={terminalConfig.renderer}
+						emulator={terminalConfig.emulator}
 						onOpenLink={handleOpenLink}
 						loading={config.isLoading || appearanceSettingsQuery.isLoading}
 						testId="agents-sidebar-terminal"

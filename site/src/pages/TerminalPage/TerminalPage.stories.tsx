@@ -216,6 +216,22 @@ export const Ready: Story = {
 	},
 };
 
+const mockGhosttyExperiments = [...MockExperiments, "ghostty-web"];
+
+export const GhosttyReady: Story = {
+	...Ready,
+	parameters: {
+		...Ready.parameters,
+		queries: [
+			...meta.parameters.queries.filter(
+				(q) => q.key[0] !== experimentsKey(MockUserOwner.id)[0],
+			),
+			{ key: experimentsKey(MockUserOwner.id), data: mockGhosttyExperiments },
+			createWorkspaceWithAgent("ready"),
+		],
+	},
+};
+
 export const NerdFontGlyphs: Story = {
 	decorators: [withWebSocket],
 	parameters: {
@@ -372,6 +388,20 @@ export const ProcessExited: Story = {
 			},
 		],
 		queries: [...meta.parameters.queries, createWorkspaceWithAgent("ready")],
+	},
+};
+
+export const GhosttyProcessExited: Story = {
+	...ProcessExited,
+	parameters: {
+		...ProcessExited.parameters,
+		queries: [
+			...meta.parameters.queries.filter(
+				(q) => q.key[0] !== experimentsKey(MockUserOwner.id)[0],
+			),
+			{ key: experimentsKey(MockUserOwner.id), data: mockGhosttyExperiments },
+			createWorkspaceWithAgent("ready"),
+		],
 	},
 };
 
