@@ -5,8 +5,6 @@ import {
 	Area,
 	AreaChart,
 	CartesianGrid,
-	Dot,
-	type DotProps,
 	ReferenceLine,
 	XAxis,
 	YAxis,
@@ -17,6 +15,7 @@ import {
 	ChartContainer,
 	ChartTooltip,
 	ChartTooltipContent,
+	chartActiveDot,
 	getDailyChartDescription,
 } from "#/components/Chart/Chart";
 import {
@@ -230,17 +229,9 @@ export const LicenseSeatConsumptionChart: React.FC<
 										fillOpacity={0.4}
 										stroke="var(--color-users)"
 										stackId="a"
-										// Screen readers in browse mode reach the highlighted point
-										// directly, so it carries the same text as the tooltip.
-										activeDot={({
-											payload,
-											...props
-										}: DotProps & { payload: SeatDay }) => (
-											<Dot
-												{...props}
-												role="img"
-												aria-label={`${payload.users} seats, ${formatDay(payload.date)}`}
-											/>
+										activeDot={chartActiveDot(
+											(day: SeatDay) =>
+												`${day.users} seats, ${formatDay(day.date)}`,
 										)}
 									/>
 									{limit && (
