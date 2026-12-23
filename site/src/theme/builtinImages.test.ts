@@ -1,7 +1,10 @@
 import { readdirSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import icons from "./builtinIcons.json";
-import { getBuiltinImageDescription } from "./builtinImages";
+import {
+	getBuiltinImageDescription,
+	getBuiltinImageRenderSrc,
+} from "./builtinImages";
 
 describe("built-in image catalog", () => {
 	it("describes every shipped icon exactly once, including deprecated variants", () => {
@@ -58,5 +61,19 @@ describe("built-in image catalog", () => {
 		"/icon/toString",
 	])("leaves unknown or external images to the caller: %s", (src) => {
 		expect(getBuiltinImageDescription(src)).toBeUndefined();
+	});
+
+	it.each([
+		["/emojis/1f600.png", "/emojis/1f600.png?v=noto"],
+		["/emojis/1f600.png?foo=1#x", "/emojis/1f600.png?foo=1&v=noto#x"],
+		["/emojis/1f600.png#a#b", "/emojis/1f600.png?v=noto#a#b"],
+		["/emojis/sheet-google-15.1.2.png", "/emojis/sheet-google-15.1.2.png"],
+		["/icon/k8s.svg", "/icon/k8s.svg"],
+		[
+			"https://example.com/emojis/1f600.png",
+			"https://example.com/emojis/1f600.png",
+		],
+	])("renders %s as %s", (src, expected) => {
+		expect(getBuiltinImageRenderSrc(src)).toBe(expected);
 	});
 });
