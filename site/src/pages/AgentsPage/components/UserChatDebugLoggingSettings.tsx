@@ -32,7 +32,7 @@ export const UserChatDebugLoggingSettings: React.FC<
 	return (
 		<div className="space-y-2">
 			<h3 className="m-0 text-sm font-semibold text-content-primary">
-				Record debug logs for my chats
+				Record full debug logs for my chats
 			</h3>
 			<div className="flex items-center justify-between gap-4">
 				<div className="mt-0.5! flex-1 text-xs text-content-secondary">
@@ -45,8 +45,9 @@ export const UserChatDebugLoggingSettings: React.FC<
 						<p className="m-0">
 							Save a detailed trace of your chats: each turn plus the raw API
 							requests and responses sent to the model provider. Useful for
-							troubleshooting unexpected model behavior. Model errors without a
-							known cause are recorded even when this is off.
+							troubleshooting unexpected model behavior. Unless an administrator
+							has turned error recording off, model errors without a known cause
+							are recorded even when this toggle is off.
 						</p>
 					)}
 				</div>
@@ -55,7 +56,7 @@ export const UserChatDebugLoggingSettings: React.FC<
 					onCheckedChange={(checked) =>
 						onSaveUserSetting({ debug_logging_enabled: checked })
 					}
-					aria-label="Enable personal chat debug logging"
+					aria-label="Record full debug logs for my chats"
 					disabled={forcedByDeployment || isSavingUserSetting}
 				/>
 			</div>

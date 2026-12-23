@@ -1,11 +1,13 @@
 import { useMutation, useQuery, useQueryClient } from "react-query";
 import {
 	chatAutoArchiveDays,
+	chatDebugErrorCapture,
 	chatDebugLogging,
 	chatDebugRetentionDays,
 	chatRetentionDays,
 	chatWorkspaceTTL,
 	updateChatAutoArchiveDays,
+	updateChatDebugErrorCapture,
 	updateChatDebugLogging,
 	updateChatDebugRetentionDays,
 	updateChatRetentionDays,
@@ -39,6 +41,10 @@ const LifecyclePage: React.FC = () => {
 		...chatDebugLogging(),
 		enabled: permissions.editDeploymentConfig,
 	});
+	const debugErrorCaptureQuery = useQuery({
+		...chatDebugErrorCapture(),
+		enabled: permissions.editDeploymentConfig,
+	});
 	const saveWorkspaceTTLMutation = useMutation(
 		updateChatWorkspaceTTL(queryClient),
 	);
@@ -53,6 +59,9 @@ const LifecyclePage: React.FC = () => {
 	);
 	const saveDebugLoggingMutation = useMutation(
 		updateChatDebugLogging(queryClient),
+	);
+	const saveDebugErrorCaptureMutation = useMutation(
+		updateChatDebugErrorCapture(queryClient),
 	);
 
 	return (
@@ -83,11 +92,20 @@ const LifecyclePage: React.FC = () => {
 				onSaveAutoArchiveDays={saveAutoArchiveDaysMutation.mutate}
 				isSavingAutoArchiveDays={saveAutoArchiveDaysMutation.isPending}
 				isSaveAutoArchiveDaysError={saveAutoArchiveDaysMutation.isError}
-				debugLoggingData={debugLoggingQuery.data}
-				isDebugLoggingLoading={debugLoggingQuery.isLoading}
-				onSaveDebugLogging={saveDebugLoggingMutation.mutate}
-				isSavingDebugLogging={saveDebugLoggingMutation.isPending}
-				isSaveDebugLoggingError={saveDebugLoggingMutation.isError}
+				debugLogging={{
+					adminSettings: debugLoggingQuery.data,
+					isLoadingAdminSetting: debugLoggingQuery.isLoading,
+					onSaveAdminSetting: saveDebugLoggingMutation.mutate,
+					isSavingAdminSetting: saveDebugLoggingMutation.isPending,
+					isSaveAdminSettingError: saveDebugLoggingMutation.isError,
+				}}
+				debugErrorCapture={{
+					errorCaptureSettings: debugErrorCaptureQuery.data,
+					isLoadErrorCaptureSettingError: debugErrorCaptureQuery.isError,
+					onSaveErrorCaptureSetting: saveDebugErrorCaptureMutation.mutate,
+					isSavingErrorCaptureSetting: saveDebugErrorCaptureMutation.isPending,
+					isSaveErrorCaptureSettingError: saveDebugErrorCaptureMutation.isError,
+				}}
 			/>
 		</RequirePermission>
 	);

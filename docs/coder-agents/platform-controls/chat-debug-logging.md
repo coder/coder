@@ -14,11 +14,11 @@ Four layers control whether it runs for a given chat:
    The runtime admin and user toggles become read-only.
 1. **Runtime admin gate.**
 
-   With the deployment override unset, the *Let users record chat debug logs* toggle decides whether users can opt in.
+   With the deployment override unset, the *Let users record full chat debug logs* toggle decides whether users can opt in.
    Configure it under **Admin settings** > **AI** > **Coder Agents** > **Lifecycle**, or at `GET/PUT /api/v2/chats/config/debug-logging`.
 1. **Per-user toggle.**
 
-   Users with the admin gate enabled can turn debug logging on for their own chats from **Agents** > **Settings** > **General** under *Record debug logs for my chats*.
+   Users with the admin gate enabled can turn debug logging on for their own chats from **Agents** > **Settings** > **General** under *Record full debug logs for my chats*.
    The endpoint `PUT /api/v2/chats/config/user-debug-logging` returns `409 Conflict` if the deployment override is active and `403 Forbidden` if the admin has not enabled user opt-in.
 1. **Administrator overrides.**
 
@@ -26,6 +26,8 @@ Four layers control whether it runs for a given chat:
    Use `PUT /api/v2/users/{user}/chat-debug-logging` or `PUT /api/v2/chats/{chat}/debug-logging` with `{"enabled": true}`, and the same request with `false` to turn it off.
    `{user}` accepts a username or user ID.
    Both endpoints return `409 Conflict` if the deployment override is active.
+   Changing an override requires permission to update deployment configuration, which only the Owner role has.
+   Custom roles can't grant it.
 
 > [!IMPORTANT]
 > Debug logs can contain sensitive content from prompts, responses, tool calls, and errors.
@@ -42,7 +44,10 @@ An error run holds one step per failed model call, with the error message and, f
 Coder skips errors with a known cause, such as authentication, configuration, usage limit, rate limit, provider overloaded, provider unavailable, content filter, and timeout errors.
 Coder also skips cancellations.
 A completed run with failed steps means the turn recovered after a retry.
-No setting turns off error recording.
+
+Error recording is on by default.
+To turn it off, use the *Record unexpected chat errors* toggle under **Admin settings** > **AI** > **Coder Agents** > **Lifecycle**, or `PUT /api/v2/chats/config/debug-error-capture` with `{"enabled": false}`.
+The setting doesn't affect full debug logging, and Coder records each change in the [audit log](../../admin/security/audit-logs.md).
 
 ## Export debug logs
 

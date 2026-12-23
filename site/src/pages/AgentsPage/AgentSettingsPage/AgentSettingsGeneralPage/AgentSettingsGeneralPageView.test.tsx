@@ -57,7 +57,7 @@ describe("AgentSettingsGeneralPageView", () => {
 		);
 
 		const toggle = await screen.findByRole("switch", {
-			name: "Enable personal chat debug logging",
+			name: "Record full debug logs for my chats",
 		});
 		await user.click(toggle);
 
