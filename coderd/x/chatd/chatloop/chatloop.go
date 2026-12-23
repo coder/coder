@@ -450,7 +450,7 @@ func GenerateAssistant(ctx context.Context, opts GenerateAssistantOptions) (_ As
 		return AssistantOutcome{}, contentFilterError(errorProvider, result.providerMetadata)
 	}
 	// Treat discarded responses as retryable so an empty turn is not persisted.
-	if silentNoOutputFinish(result.finishReason) && !hasUserVisibleContent(result.content) && len(result.toolCalls) == 0 {
+	if noOutputFinish(result.finishReason, result.content) && !hasUserVisibleContent(result.content) && len(result.toolCalls) == 0 {
 		noOutputErr := noModelOutputError(errorProvider, result.finishReason)
 		opts.Metrics.RecordStreamRetry(provider, modelName, chaterror.Classify(noOutputErr))
 		return AssistantOutcome{}, noOutputErr
@@ -560,6 +560,22 @@ func hasUserVisibleContent(content []fantasy.Content) bool {
 				return true
 			}
 		default:
+			return true
+		}
+	}
+	return false
+}
+
+// noOutputFinish also catches a stop that carried only reasoning: the model
+// thought and quit mid-task. A stop with no content at all stays a normal end.
+func noOutputFinish(reason fantasy.FinishReason, content []fantasy.Content) bool {
+	return silentNoOutputFinish(reason) || (reason == fantasy.FinishReasonStop && hasReasoning(content))
+}
+
+func hasReasoning(content []fantasy.Content) bool {
+	for _, part := range content {
+		switch part.(type) {
+		case fantasy.ReasoningContent, *fantasy.ReasoningContent:
 			return true
 		}
 	}
