@@ -1,4 +1,4 @@
-import { screen, waitFor } from "@testing-library/react";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Terminal } from "@xterm/xterm";
 import { HttpResponse, http, ws } from "msw";
@@ -244,6 +244,26 @@ describe("TerminalPage", () => {
 		expect(req.data).toBe("\x1b\r");
 	});
 
+	it("lets Tab leave the terminal only without a live session", async () => {
+		const ws = createWorkspaceTerminalWebSocket();
+		const initialResizeMessage = ws.nextMessage();
+		await renderTerminal();
+		await initialResizeMessage;
+		const input = screen.getByRole("textbox", { name: "Terminal input" });
+		// Returns false when the terminal prevents the browser's focus move.
+		const pressTab = () =>
+			fireEvent.keyDown(input, { key: "Tab", code: "Tab", keyCode: 9 });
+
+		const msg = ws.nextMessage();
+		expect(pressTab()).toBe(false);
+		const req = JSON.parse(new TextDecoder().decode((await msg) as Uint8Array));
+		expect(req.data).toBe("\t");
+
+		(await ws.connection()).close(4000, "0");
+		await screen.findByRole("button", { name: "Restart" });
+		expect(pressTab()).toBe(true);
+	});
+
 	it("rebuilds the glyph cache when a font finishes loading", async () => {
 		createWorkspaceTerminalWebSocket();
 		const { unmount } = await renderTerminal();
@@ -345,7 +365,7 @@ describe("TerminalPage", () => {
 		expect(closeSpy).toHaveBeenCalled();
 	});
 
-	describe("OSC 52 clipboard", () => {
+	describe("clipboard", () => {
 		let writeTextMock: ReturnType<typeof vi.fn>;
 		let originalClipboard: PropertyDescriptor | undefined;
 
@@ -415,6 +435,24 @@ describe("TerminalPage", () => {
 
 			await new Promise((r) => setTimeout(r, 100));
 			expect(writeTextMock).not.toHaveBeenCalled();
+		});
+
+		it("copies the selection when it changes and on ctrl+shift+c", async () => {
+			const open = vi.spyOn(Terminal.prototype, "open");
+			const ws = createWorkspaceTerminalWebSocket();
+			await renderTerminal();
+			await ws.nextMessage();
+			const [terminal] = open.mock.contexts as Terminal[];
+
+			sendOutput(ws, "selected output");
+			await screen.findByText("selected output");
+			terminal.select(0, 0, "selected output".length);
+			expect(writeTextMock).toHaveBeenLastCalledWith("selected output");
+
+			writeTextMock.mockClear();
+			screen.getByRole("textbox", { name: "Terminal input" }).focus();
+			await userEvent.keyboard("{Control>}{Shift>}C{/Shift}{/Control}");
+			expect(writeTextMock).toHaveBeenCalledExactlyOnceWith("selected output");
 		});
 	});
 
