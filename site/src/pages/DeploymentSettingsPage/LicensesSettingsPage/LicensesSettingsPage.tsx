@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import { useMutation, useQuery, useQueryClient } from "react-query";
 import { useSearchParams } from "react-router";
 import { API } from "#/api/api";
@@ -16,7 +16,7 @@ const LicensesSettingsPage: React.FC = () => {
 	const queryClient = useQueryClient();
 	const [searchParams, setSearchParams] = useSearchParams();
 	const success = searchParams.get("success");
-	const [confettiOn, setConfettiOn] = useState(false);
+	const showConfetti = Boolean(success);
 
 	const { metadata } = useEmbeddedMetadata();
 	const { permissions } = useAuthenticated();
@@ -69,9 +69,7 @@ const LicensesSettingsPage: React.FC = () => {
 			return;
 		}
 
-		setConfettiOn(true);
 		const timeout = setTimeout(() => {
-			setConfettiOn(false);
 			setSearchParams();
 		}, 2000);
 
@@ -85,7 +83,7 @@ const LicensesSettingsPage: React.FC = () => {
 			<title>{pageTitle("License settings")}</title>
 
 			<LicensesSettingsPageView
-				showConfetti={confettiOn}
+				showConfetti={showConfetti}
 				isLoading={isLoading}
 				isRefreshing={refreshEntitlementsMutation.isPending}
 				hasUserLimitEntitlementData={

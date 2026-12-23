@@ -17,26 +17,26 @@ type ReconnectingStatus = Extract<LiveStatusModel, { phase: "reconnecting" }>;
  * invalid or has passed.
  */
 const useDeadlineCountdown = (deadline: string): number => {
-	const [secondsLeft, setSecondsLeft] = useState(0);
+	const [now, setNow] = useState(() => Date.now());
+	const targetMs = new Date(deadline).getTime();
 
 	useEffect(() => {
-		const targetMs = new Date(deadline).getTime();
 		if (!Number.isFinite(targetMs)) {
-			setSecondsLeft(0);
 			return;
 		}
 
-		const update = () => {
-			const remaining = Math.max(0, targetMs - Date.now());
-			setSecondsLeft(Math.ceil(remaining / 1000));
-		};
-
-		update();
-		const interval = setInterval(update, 100);
+		const interval = setInterval(() => {
+			setNow(Date.now());
+		}, 100);
 		return () => clearInterval(interval);
-	}, [deadline]);
+	}, [targetMs]);
 
-	return secondsLeft;
+	if (!Number.isFinite(targetMs)) {
+		return 0;
+	}
+
+	const remaining = Math.max(0, targetMs - now);
+	return Math.ceil(remaining / 1000);
 };
 
 /**
