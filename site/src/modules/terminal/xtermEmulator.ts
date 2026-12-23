@@ -5,9 +5,10 @@ import { Unicode11Addon } from "@xterm/addon-unicode11";
 import { WebLinksAddon } from "@xterm/addon-web-links";
 import { WebglAddon } from "@xterm/addon-webgl";
 import { Terminal } from "@xterm/xterm";
-import type {
-	TerminalEmulator,
-	TerminalEmulatorOptions,
+import {
+	bindTerminalOperations,
+	type TerminalEmulator,
+	type TerminalEmulatorOptions,
 } from "./terminalEmulator";
 
 /** Opens the default terminal with xterm's configured renderer and addons. */
@@ -101,13 +102,7 @@ export const createXtermEmulator = (
 		},
 		write: (data) => terminal.write(data),
 		writeln: (text) => terminal.writeln(text),
-		clear: () => terminal.clear(),
-		paste: (text) => terminal.paste(text),
-		focus: () => terminal.focus(),
-		getSelection: () => terminal.getSelection(),
-		hasSelection: () => terminal.hasSelection(),
-		onData: (listener) => terminal.onData(listener),
-		onResize: (listener) => terminal.onResize(listener),
+		...bindTerminalOperations(terminal),
 		onFirstContentPainted: (listener) => {
 			let hasParsedOutput = false;
 			const writeParsed = terminal.onWriteParsed(() => {

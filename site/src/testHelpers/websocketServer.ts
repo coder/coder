@@ -31,6 +31,14 @@ type MockWebSocketServer = Readonly<{
 	send: (data: WebSocketData) => void;
 }>;
 
+/** Parses a binary client message whose bytes are UTF-8 JSON, like a PTY request. */
+export function parseJSONMessage(message: WebSocketData): unknown {
+	if (!(message instanceof ArrayBuffer || ArrayBuffer.isView(message))) {
+		throw new Error("Expected a binary WebSocket message");
+	}
+	return JSON.parse(new TextDecoder().decode(message));
+}
+
 /**
  * Mocks a WebSocket server at `path` on the page's origin, which is where the
  * API client opens its WebSockets. The path is matched like an MSW HTTP

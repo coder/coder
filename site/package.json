@@ -82,6 +82,7 @@
 		"file-saver": "2.0.5",
 		"formik": "2.4.9",
 		"front-matter": "4.0.2",
+		"ghostty-web": "0.4.0-next.56.g781e939",
 		"humanize-duration": "3.35.0",
 		"jszip": "3.10.2",
 		"lexical": "0.44.0",

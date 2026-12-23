@@ -16,6 +16,7 @@ describe("WorkspaceTerminal", () => {
 		const onContentReady = vi.fn();
 		render(
 			<WorkspaceTerminal
+				emulator="xterm"
 				agentId={MockWorkspaceAgent.id}
 				reconnectionToken="workspace-terminal-test-reconnect-token"
 				sessionId="0123456789abcdef0123456789abcdef"

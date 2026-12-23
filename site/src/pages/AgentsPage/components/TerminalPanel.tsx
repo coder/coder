@@ -1,12 +1,9 @@
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { useQuery } from "react-query";
-import { deploymentConfig } from "#/api/queries/deployment";
-import { appearanceSettings } from "#/api/queries/users";
 import { workspaceUsage } from "#/api/queries/workspaces";
 import type * as TypesGen from "#/api/typesGenerated";
 import { useProxy } from "#/contexts/ProxyContext";
-import { useEmbeddedMetadata } from "#/hooks/useEmbeddedMetadata";
-import { getTerminalConfig } from "#/modules/terminal/terminalConfig";
+import { useTerminalConfig } from "#/modules/terminal/terminalConfig";
 import type { ConnectionStatus } from "#/modules/terminal/types";
 import {
 	WorkspaceTerminal,
@@ -66,7 +63,7 @@ export const TerminalPanel: React.FC<TerminalPanelProps> = ({
 	const isHot = isPanelOpen && (isActive || isPending);
 
 	const { proxy } = useProxy();
-	const { metadata } = useEmbeddedMetadata();
+	const terminalConfig = useTerminalConfig(proxy.preferredPathAppURL);
 	const terminalRef = useRef<WorkspaceTerminalHandle>(null);
 	const panelRef = useRef<HTMLDivElement>(null);
 	// Shared by every terminal in this chat and stable across remounts, so
@@ -126,15 +123,6 @@ export const TerminalPanel: React.FC<TerminalPanelProps> = ({
 		const timer = setTimeout(signalReadyFallback, READY_FALLBACK_MS);
 		return () => clearTimeout(timer);
 	}, [shouldMountTerminal]);
-	const config = useQuery(deploymentConfig());
-	const appearanceSettingsQuery = useQuery(
-		appearanceSettings(metadata.userAppearance),
-	);
-	const terminalConfig = getTerminalConfig(
-		config.data,
-		appearanceSettingsQuery.data,
-		proxy.preferredPathAppURL,
-	);
 
 	useQuery(
 		workspaceUsage({
@@ -171,7 +159,7 @@ export const TerminalPanel: React.FC<TerminalPanelProps> = ({
 						ref={terminalRef}
 						agentId={workspaceAgent.id}
 						operatingSystem={workspaceAgent.operating_system}
-						isVisible={shouldMountTerminal}
+						canOpen={terminalConfig.isReady}
 						// Gate on active-tab status, not just connect, so a tab
 						// connecting off screen does not steal focus from the user.
 						// oxlint-disable-next-line jsx-a11y/no-autofocus -- The visible terminal takes keyboard input when its tab becomes active.
@@ -187,8 +175,8 @@ export const TerminalPanel: React.FC<TerminalPanelProps> = ({
 						terminalFontFamily={terminalConfig.fontFamily}
 						terminalFontSize={terminalConfig.fontSize}
 						renderer={terminalConfig.renderer}
+						emulator={terminalConfig.emulator}
 						onOpenLink={handleOpenLink}
-						loading={config.isLoading || appearanceSettingsQuery.isLoading}
 						testId="agents-sidebar-terminal"
 					/>
 				)}

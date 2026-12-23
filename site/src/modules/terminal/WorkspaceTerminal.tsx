@@ -25,8 +25,10 @@ import { useClipboard } from "#/hooks/useClipboard";
 import { DEFAULT_TERMINAL_FONT_SIZE } from "#/theme/constants";
 import { isMac, isPrimaryModifierPressed } from "#/utils/platform";
 import { terminalWebsocketUrl } from "#/utils/terminal";
+import { createGhosttyEmulator, loadGhostty } from "./ghosttyEmulator";
 import type {
 	TerminalEmulator,
+	TerminalEmulatorKind,
 	TerminalEmulatorOptions,
 } from "./terminalEmulator";
 import type { ConnectionStatus } from "./types";
@@ -42,7 +44,7 @@ type WorkspaceTerminalProps = {
 	operatingSystem?: string;
 	className?: string;
 	autoFocus?: boolean;
-	isVisible?: boolean;
+	canOpen?: boolean;
 	initialCommand?: string;
 	containerName?: string;
 	containerUser?: string;
@@ -65,6 +67,8 @@ type WorkspaceTerminalProps = {
 	terminalFontFamily?: string;
 	terminalFontSize?: number;
 	renderer?: string;
+	/** Ghostty loads on demand and falls back to xterm when it fails to start. */
+	emulator: TerminalEmulatorKind;
 	backgroundColor?: string;
 	onOpenLink?: (uri: string) => void;
 	loading?: boolean;
@@ -82,13 +86,109 @@ const encodeTerminalPayload = (payload: Record<string, number | string>) => {
 	return new TextEncoder().encode(JSON.stringify(payload));
 };
 
+// Only publish an emulator after it opens. A cancelled load must not attach
+// either the requested terminal or its fallback to a reused mount node.
+function mountTerminal(
+	kind: TerminalEmulatorKind,
+	mountNode: HTMLElement,
+	options: TerminalEmulatorOptions,
+	{
+		onChange,
+		onFallback,
+		onError,
+	}: {
+		onChange: (terminal: TerminalEmulator | undefined) => void;
+		onFallback: (error: unknown) => void;
+		onError: (error: Error) => void;
+	},
+) {
+	let cancelled = false;
+	let instance: TerminalEmulator | undefined;
+	const open = async () => {
+		if (kind === "ghostty") {
+			try {
+				const runtime = await loadGhostty();
+				if (cancelled) {
+					return;
+				}
+				instance = createGhosttyEmulator(runtime, mountNode, options);
+			} catch (error) {
+				if (cancelled) {
+					return;
+				}
+				onFallback(error);
+			}
+		}
+		instance ??= createXtermEmulator(mountNode, options);
+		onChange(instance);
+	};
+	open().catch((error: unknown) => {
+		if (!cancelled) {
+			onError(error instanceof Error ? error : new Error(String(error)));
+		}
+	});
+	return () => {
+		cancelled = true;
+		if (instance) {
+			onChange(undefined);
+			instance.dispose();
+		}
+	};
+}
+
+function useTerminalClipboard(
+	terminalRef: React.RefObject<TerminalEmulator | undefined>,
+) {
+	const { copyToClipboard, readFromClipboard } = useClipboard();
+	// Changing this callback would remount the emulator and reconnect the PTY.
+	const copySelection = useCallback(() => {
+		const selection = terminalRef.current?.getSelection();
+		if (selection) {
+			void copyToClipboard(selection);
+		}
+	}, [terminalRef, copyToClipboard]);
+
+	const pasteIntoTerminal = async () => {
+		const terminal = terminalRef.current;
+		if (!terminal) {
+			return;
+		}
+		try {
+			const text = await readFromClipboard();
+			if (text && terminalRef.current === terminal) {
+				terminal.paste(text);
+			}
+		} catch (error) {
+			toast.error("Failed to paste from clipboard");
+			console.error(error);
+		} finally {
+			if (terminalRef.current === terminal) {
+				terminal.focus();
+			}
+		}
+	};
+	const [hasSelection, setHasSelection] = useState(false);
+	const handleContextMenuOpenChange = (open: boolean) => {
+		if (open) {
+			setHasSelection(Boolean(terminalRef.current?.hasSelection()));
+		}
+	};
+	return {
+		copyToClipboard,
+		copySelection,
+		pasteIntoTerminal,
+		hasSelection,
+		handleContextMenuOpenChange,
+	};
+}
+
 export const WorkspaceTerminal: React.FC<WorkspaceTerminalProps> = ({
 	ref,
 	agentId,
 	operatingSystem,
 	className,
 	autoFocus = true,
-	isVisible = true,
+	canOpen = true,
 	initialCommand,
 	containerName,
 	containerUser,
@@ -102,6 +202,7 @@ export const WorkspaceTerminal: React.FC<WorkspaceTerminalProps> = ({
 	terminalFontFamily = DEFAULT_TERMINAL_FONT_FAMILY,
 	terminalFontSize = DEFAULT_TERMINAL_FONT_SIZE,
 	renderer,
+	emulator,
 	backgroundColor,
 	onOpenLink,
 	loading = false,
@@ -130,40 +231,23 @@ export const WorkspaceTerminal: React.FC<WorkspaceTerminalProps> = ({
 		onContentReady?.();
 	});
 	const [terminal, setTerminal] = useState<TerminalEmulator>();
-	const { copyToClipboard, readFromClipboard } = useClipboard();
-
-	const [hasSelection, setHasSelection] = useState(false);
-	const handleContextMenuOpenChange = (open: boolean) => {
-		if (open) {
-			setHasSelection(Boolean(terminal?.hasSelection()));
-		}
-	};
-	const copyTerminalSelection = () => {
-		const selection = terminal?.getSelection();
-		if (selection) {
-			void copyToClipboard(selection);
-		}
-	};
-	const pasteIntoTerminal = async () => {
-		if (!terminal) {
-			return;
-		}
-		try {
-			const text = await readFromClipboard();
-			if (text) {
-				terminal.paste(text);
-			}
-		} catch (error) {
-			toast.error("Failed to paste from clipboard");
-			console.error(error);
-		} finally {
-			terminal.focus();
-		}
-	};
+	const {
+		copyToClipboard,
+		copySelection,
+		pasteIntoTerminal,
+		hasSelection,
+		handleContextMenuOpenChange,
+	} = useTerminalClipboard(terminalRef);
 
 	const reportTerminalError = useEffectEvent((error: Error) => {
 		console.error(error);
 		onError?.(error);
+	});
+	const reportGhosttyFallback = useEffectEvent((error: unknown) => {
+		console.error("Ghostty failed to start, falling back to xterm:", {
+			client_session_id: sessionId,
+			error,
+		});
 	});
 
 	const getTerminalDimensions = useEffectEvent(
@@ -216,7 +300,7 @@ export const WorkspaceTerminal: React.FC<WorkspaceTerminalProps> = ({
 	);
 
 	useEffect(() => {
-		if (!isVisible) {
+		if (!canOpen) {
 			return;
 		}
 
@@ -225,13 +309,6 @@ export const WorkspaceTerminal: React.FC<WorkspaceTerminalProps> = ({
 			reportTerminalError(new Error("Terminal mount container is unavailable"));
 			return;
 		}
-
-		const copySelection = () => {
-			const selection = nextTerminal.getSelection();
-			if (selection) {
-				copyToClipboard(selection);
-			}
-		};
 
 		const emulatorOptions: TerminalEmulatorOptions = {
 			fontFamily: terminalFontFamily,
@@ -284,29 +361,28 @@ export const WorkspaceTerminal: React.FC<WorkspaceTerminalProps> = ({
 			onSelectionChange: copySelection,
 		};
 
-		const nextTerminal = createXtermEmulator(mountNode, emulatorOptions);
-		terminalRef.current = nextTerminal;
-		refit();
-
-		window.addEventListener("resize", refit);
-
-		const resizeObserver = new ResizeObserver(() => {
-			refit();
-		});
+		const resizeObserver = new ResizeObserver(refit);
 		resizeObserver.observe(mountNode);
-
-		setTerminal(nextTerminal);
-
+		window.addEventListener("resize", refit);
+		const detach = mountTerminal(emulator, mountNode, emulatorOptions, {
+			onChange: (instance) => {
+				terminalRef.current = instance;
+				refit();
+				setTerminal(instance);
+			},
+			onFallback: (error) => reportGhosttyFallback(error),
+			onError: (error) => reportTerminalError(error),
+		});
 		return () => {
 			window.removeEventListener("resize", refit);
 			resizeObserver.disconnect();
-			terminalRef.current = undefined;
-			setTerminal(undefined);
-			nextTerminal.dispose();
+			detach();
 		};
 	}, [
-		isVisible,
+		canOpen,
+		emulator,
 		copyToClipboard,
+		copySelection,
 		refit,
 		renderer,
 		terminalFontFamily,
@@ -315,30 +391,24 @@ export const WorkspaceTerminal: React.FC<WorkspaceTerminalProps> = ({
 	]);
 
 	useEffect(() => {
-		if (!isVisible) {
-			return;
-		}
-
-		refit();
-	}, [isVisible, refit]);
-
-	useEffect(() => {
-		if (!terminal || !isVisible || !autoFocus || loading) {
+		if (!terminal || !canOpen || !autoFocus || loading) {
 			return;
 		}
 
 		const frame = requestAnimationFrame(() => {
-			terminal.focus();
+			if (terminalRef.current === terminal) {
+				terminal.focus();
+			}
 		});
 
 		return () => {
 			cancelAnimationFrame(frame);
 		};
-	}, [terminal, isVisible, autoFocus, loading]);
+	}, [terminal, canOpen, autoFocus, loading]);
 
 	// Notify after first output paints so consumers can hide connection latency.
 	useEffect(() => {
-		if (!terminal) {
+		if (!terminal || terminalRef.current !== terminal) {
 			return;
 		}
 		const painted = terminal.onFirstContentPainted(() => {
@@ -350,7 +420,9 @@ export const WorkspaceTerminal: React.FC<WorkspaceTerminalProps> = ({
 	}, [terminal]);
 
 	useEffect(() => {
-		if (!terminal || !isVisible) {
+		// Settings can replace the emulator in this commit. State still points
+		// to the disposed instance until the next render.
+		if (!terminal || terminalRef.current !== terminal || !canOpen) {
 			return;
 		}
 
@@ -406,6 +478,7 @@ export const WorkspaceTerminal: React.FC<WorkspaceTerminalProps> = ({
 		];
 
 		let disposed = false;
+		const isDetached = () => disposed || terminalRef.current !== terminal;
 		terminalWebsocketUrl(
 			baseUrl,
 			reconnectionToken,
@@ -418,7 +491,7 @@ export const WorkspaceTerminal: React.FC<WorkspaceTerminalProps> = ({
 			sessionId,
 		)
 			.then((url) => {
-				if (disposed) {
+				if (isDetached()) {
 					return;
 				}
 
@@ -427,7 +500,7 @@ export const WorkspaceTerminal: React.FC<WorkspaceTerminalProps> = ({
 					.build();
 				const scheduleTerminalResize = () => {
 					window.setTimeout(() => {
-						if (disposed) {
+						if (isDetached()) {
 							return;
 						}
 
@@ -447,7 +520,7 @@ export const WorkspaceTerminal: React.FC<WorkspaceTerminalProps> = ({
 				websocket.binaryType = "arraybuffer";
 				websocketRef.current = websocket;
 				websocket.addEventListener(WebsocketEvent.open, () => {
-					if (disposed) {
+					if (isDetached()) {
 						return;
 					}
 					terminal.setInputEnabled(true);
@@ -457,7 +530,7 @@ export const WorkspaceTerminal: React.FC<WorkspaceTerminalProps> = ({
 					handleStatusChange("connected");
 				});
 				websocket.addEventListener(WebsocketEvent.error, (_, event) => {
-					if (disposed) {
+					if (isDetached()) {
 						return;
 					}
 					console.error("WebSocket error:", {
@@ -468,7 +541,7 @@ export const WorkspaceTerminal: React.FC<WorkspaceTerminalProps> = ({
 					handleStatusChange("disconnected");
 				});
 				websocket.addEventListener(WebsocketEvent.close, (ws, event) => {
-					if (disposed) {
+					if (isDetached()) {
 						return;
 					}
 					terminal.setInputEnabled(false);
@@ -482,13 +555,13 @@ export const WorkspaceTerminal: React.FC<WorkspaceTerminalProps> = ({
 					handleStatusChange("disconnected");
 				});
 				websocket.addEventListener(WebsocketEvent.message, (_, event) => {
-					if (disposed) {
+					if (isDetached()) {
 						return;
 					}
 					terminal.write(new Uint8Array(event.data));
 				});
 				websocket.addEventListener(WebsocketEvent.reconnect, () => {
-					if (disposed || !websocket) {
+					if (isDetached() || !websocket) {
 						return;
 					}
 
@@ -507,7 +580,7 @@ export const WorkspaceTerminal: React.FC<WorkspaceTerminalProps> = ({
 				});
 			})
 			.catch((error) => {
-				if (disposed) {
+				if (isDetached()) {
 					return;
 				}
 				console.error("WebSocket connection failed:", {
@@ -529,7 +602,7 @@ export const WorkspaceTerminal: React.FC<WorkspaceTerminalProps> = ({
 			websocketRef.current = undefined;
 		};
 	}, [
-		isVisible,
+		canOpen,
 		agentId,
 		baseUrl,
 		containerName,
@@ -589,13 +662,10 @@ export const WorkspaceTerminal: React.FC<WorkspaceTerminalProps> = ({
 				<ContextMenuContent
 					onCloseAutoFocus={(event) => {
 						event.preventDefault();
-						terminal?.focus();
+						terminalRef.current?.focus();
 					}}
 				>
-					<ContextMenuItem
-						disabled={!hasSelection}
-						onSelect={copyTerminalSelection}
-					>
+					<ContextMenuItem disabled={!hasSelection} onSelect={copySelection}>
 						Copy
 					</ContextMenuItem>
 					<ContextMenuItem onSelect={() => void pasteIntoTerminal()}>

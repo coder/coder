@@ -1,8 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "react-query";
 import { useNavigate, useParams, useSearchParams } from "react-router";
-import { deploymentConfig } from "#/api/queries/deployment";
-import { appearanceSettings } from "#/api/queries/users";
 import {
 	workspaceByOwnerAndName,
 	workspaceUsage,
@@ -10,8 +8,7 @@ import {
 import { useProxy } from "#/contexts/ProxyContext";
 import { ThemeOverride } from "#/contexts/ThemeProvider";
 import { useAuthenticated } from "#/hooks/useAuthenticated";
-import { useEmbeddedMetadata } from "#/hooks/useEmbeddedMetadata";
-import { getTerminalConfig } from "#/modules/terminal/terminalConfig";
+import { useTerminalConfig } from "#/modules/terminal/terminalConfig";
 import type { ConnectionStatus } from "#/modules/terminal/types";
 import {
 	WorkspaceTerminal,
@@ -39,6 +36,7 @@ const TerminalPage: React.FC = () => {
 	const navigate = useNavigate();
 	const { proxy, proxyLatencies } = useProxy();
 	const { user } = useAuthenticated();
+	const terminalConfig = useTerminalConfig(proxy.preferredPathAppURL);
 	const params = useParams() as { username: string; workspace: string };
 	const username = params.username.replace("@", "");
 	const terminalRef = useRef<WorkspaceTerminalHandle>(null);
@@ -102,8 +100,6 @@ const TerminalPage: React.FC = () => {
 	const selectedProxy = proxy.proxy;
 	const latency = selectedProxy ? proxyLatencies[selectedProxy.id] : undefined;
 
-	const config = useQuery(deploymentConfig());
-
 	// Periodically report workspace usage.
 	useQuery(
 		workspaceUsage({
@@ -136,15 +132,6 @@ const TerminalPage: React.FC = () => {
 		[sessionId],
 	);
 
-	const { metadata } = useEmbeddedMetadata();
-	const appearanceSettingsQuery = useQuery(
-		appearanceSettings(metadata.userAppearance),
-	);
-	const terminalConfig = getTerminalConfig(
-		config.data,
-		appearanceSettingsQuery.data,
-		proxy.preferredPathAppURL,
-	);
 	const terminalErrorMessage =
 		workspace.error instanceof Error
 			? `Unable to fetch workspace: ${workspace.error.message}`
@@ -230,13 +217,10 @@ const TerminalPage: React.FC = () => {
 					terminalFontFamily={terminalConfig.fontFamily}
 					terminalFontSize={terminalConfig.fontSize}
 					renderer={terminalConfig.renderer}
+					emulator={terminalConfig.emulator}
 					onOpenLink={handleWebLink}
-					loading={
-						workspace.isLoading ||
-						config.isLoading ||
-						appearanceSettingsQuery.isLoading ||
-						commandPendingConfirmation
-					}
+					canOpen={terminalConfig.isReady}
+					loading={workspace.isLoading || commandPendingConfirmation}
 					errorMessage={terminalErrorMessage}
 					testId="terminal"
 				/>

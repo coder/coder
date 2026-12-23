@@ -3,9 +3,11 @@ import userEvent from "@testing-library/user-event";
 import { Terminal } from "@xterm/xterm";
 import { HttpResponse, http, ws } from "msw";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { API } from "#/api/api";
+import { API, type DeploymentConfig } from "#/api/api";
 import type { Workspace, WorkspaceApp } from "#/api/typesGenerated";
+import { createDeferred } from "#/testHelpers/deferred";
 import {
+	MockDeploymentConfig,
 	MockUserOwner,
 	MockWorkspace,
 	MockWorkspaceAgent,
@@ -13,7 +15,10 @@ import {
 } from "#/testHelpers/entities";
 import { renderWithAuth } from "#/testHelpers/renderHelpers";
 import { server } from "#/testHelpers/server";
-import { mockWebSocketServer } from "#/testHelpers/websocketServer";
+import {
+	mockWebSocketServer,
+	parseJSONMessage,
+} from "#/testHelpers/websocketServer";
 import { isFramed } from "#/utils/frame";
 import { generateUUID } from "#/utils/random";
 import TerminalPage from "./TerminalPage";
@@ -142,6 +147,22 @@ describe("TerminalPage", () => {
 		vi.useRealTimers();
 		vi.restoreAllMocks();
 		vi.mocked(isFramed).mockReturnValue(false);
+	});
+
+	it("opens only once after deployment settings arrive", async () => {
+		const config = createDeferred<DeploymentConfig>();
+		const load = vi
+			.spyOn(API, "getDeploymentConfig")
+			.mockReturnValue(config.promise);
+		const open = vi.spyOn(Terminal.prototype, "open");
+		const initialResize = createWorkspaceTerminalWebSocket().nextMessage();
+		renderTerminalRaw();
+		await waitFor(() => expect(load).toHaveBeenCalled());
+		expect(open).not.toHaveBeenCalled();
+
+		config.resolve(MockDeploymentConfig);
+		await initialResize;
+		expect(open).toHaveBeenCalledOnce();
 	});
 
 	it("loads the right workspace data", async () => {
@@ -280,6 +301,35 @@ describe("TerminalPage", () => {
 		unmount();
 		document.fonts.dispatchEvent(new Event("loadingdone"));
 		expect(clearTextureAtlas).toHaveBeenCalledOnce();
+	});
+
+	it("falls back to xterm when the ghostty-web experiment cannot load Ghostty", async () => {
+		vi.spyOn(console, "error").mockImplementation(() => {});
+		// A CSP without 'wasm-unsafe-eval' rejects compilation like this.
+		const compile = vi
+			.spyOn(WebAssembly, "compile")
+			.mockRejectedValue(new WebAssembly.CompileError("blocked by CSP"));
+		const openXterm = vi.spyOn(Terminal.prototype, "open");
+		server.use(
+			http.get("/api/v2/experiments", () => HttpResponse.json(["ghostty-web"])),
+		);
+		const ws = createWorkspaceTerminalWebSocket();
+		const initialResize = ws.nextMessage();
+
+		await renderTerminal();
+
+		expect(parseJSONMessage(await initialResize)).toEqual({
+			height: expect.any(Number),
+			width: expect.any(Number),
+		});
+		const input = ws.nextMessage();
+		await userEvent.type(
+			screen.getByRole("textbox", { name: "Terminal input" }),
+			"a",
+		);
+		expect(parseJSONMessage(await input)).toEqual({ data: "a" });
+		expect(compile).toHaveBeenCalled();
+		expect(openXterm).toHaveBeenCalledOnce();
 	});
 
 	it("shows confirmation dialog when command param is present", async () => {
