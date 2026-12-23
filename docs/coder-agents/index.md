@@ -183,6 +183,8 @@ A running workspace reads **Preparing** while its agent connects or runs its sta
 A running workspace shows the time left, such as **Stops in 58m**, when it stops within the hour or its [required stop](../workspaces/workspace-scheduling.md#autostop-requirement) is less than two hours away.
 Select the workspace name to open the workspace in a new tab.
 **Repositories** counts lines you added and deleted in the workspace but haven't committed.
+While Coder reconnects, **Last known repository** marks repositories from the previous connection.
+You can't select these rows, and they don't show line counts.
 You cannot select a repository when both counts are zero.
 The card lists up to five sub-agents: the ones that need your action, then the other active ones, then the rest.
 Each group lists the newest sub-agents first.

@@ -70,13 +70,18 @@ export type OverviewTarget = { tabId: "git"; view: GitView };
 
 type OverviewSubagent = Pick<Chat, "id" | "title" | "status">;
 
-type OverviewRepo = DiffStats & {
+type OverviewRepo = {
 	root: string;
 	/** The row label. `root` stays the row's key, so names may repeat. */
 	name: string;
-	/** Empty when HEAD is on no branch, such as a detached HEAD. */
-	branch: string;
-};
+} & (
+	| { lastKnown: true }
+	| (DiffStats & {
+			lastKnown?: false;
+			/** Empty for a detached HEAD. */
+			branch: string;
+	  })
+);
 
 /**
  * Card data. Empty lists hide their sections, and an absent cost or
@@ -177,26 +182,7 @@ export const ChatOverviewCardView: React.FC<ChatOverviewCardViewProps> = ({
 				{...getSectionProps("repositories")}
 				items={overview.repos}
 				render={(repo) => (
-					<OverviewRow
-						key={repo.root}
-						icon={FolderGit2Icon}
-						label={repo.name}
-						subtitle={repo.branch || "No branch"}
-						detail={
-							<span className="shrink-0 tabular-nums">
-								<RepoDiffStat {...repo} />
-							</span>
-						}
-						onClick={
-							hasChanges(repo)
-								? () =>
-										onOpenTarget({
-											tabId: "git",
-											view: { type: "local", repoRoot: repo.root },
-										})
-								: undefined
-						}
-					/>
+					<RepoRow key={repo.root} repo={repo} onOpenTarget={onOpenTarget} />
 				)}
 			/>
 		),
@@ -284,6 +270,37 @@ export const ChatOverviewCardView: React.FC<ChatOverviewCardViewProps> = ({
 		</ChatOverviewCardShell>
 	);
 };
+
+type RepoRowProps = {
+	repo: OverviewRepo;
+	onOpenTarget: ChatOverviewCardViewProps["onOpenTarget"];
+};
+
+const RepoRow: React.FC<RepoRowProps> = ({ repo, onOpenTarget }) => (
+	<OverviewRow
+		icon={FolderGit2Icon}
+		label={repo.name}
+		subtitle={
+			repo.lastKnown ? "Last known repository" : repo.branch || "No branch"
+		}
+		detail={
+			!repo.lastKnown && (
+				<span className="shrink-0 tabular-nums">
+					<RepoDiffStat {...repo} />
+				</span>
+			)
+		}
+		onClick={
+			!repo.lastKnown && hasChanges(repo)
+				? () =>
+						onOpenTarget({
+							tabId: "git",
+							view: { type: "local", repoRoot: repo.root },
+						})
+				: undefined
+		}
+	/>
+);
 
 type BranchRowProps = {
 	row: OverviewBranch;

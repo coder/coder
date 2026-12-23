@@ -60,6 +60,7 @@ import { ChatWorkspaceContext } from "../context/ChatWorkspaceContext";
 import { TerminalClientSessionContext } from "../context/TerminalClientSessionContext";
 import { chatWidthClass, useChatFullWidth } from "../hooks/useChatFullWidth";
 import { useChatOverview } from "../hooks/useChatOverview";
+import type { UseGitWatcherResult } from "../hooks/useGitWatcher";
 import {
 	getPersistedDefaultTerminalHidden,
 	getPersistedDefaultTerminalReconnectionToken,
@@ -151,13 +152,14 @@ type AgentChatPageViewProps = {
 	// Sidebar content data.
 	debugLoggingEnabled: boolean;
 	openPreviewEnabled: boolean;
-	gitWatcher: {
-		repositories: ReadonlyMap<string, TypesGen.WorkspaceAgentRepoChanges>;
-		everDirty: ReadonlySet<string>;
-		hasReceivedChanges: boolean;
-
-		refresh: () => boolean;
-	};
+	gitWatcher: Pick<
+		UseGitWatcherResult,
+		| "repositories"
+		| "staleRepoRoots"
+		| "everDirty"
+		| "hasReceivedChanges"
+		| "refresh"
+	>;
 
 	// Chat action handlers.
 	turnActions: Pick<
@@ -754,7 +756,7 @@ export const AgentChatPageView: React.FC<AgentChatPageViewProps> = ({
 									workspace={workspace}
 									workspaceAgent={workspaceAgent}
 									isWorkspaceUnavailable={isWorkspaceUnavailable}
-									repositories={gitWatcher.repositories}
+									gitWatcher={gitWatcher}
 									hasMoreMessages={hasMoreMessages}
 									onOpenTarget={openOverviewTarget}
 								/>
