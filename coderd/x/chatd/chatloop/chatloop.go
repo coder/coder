@@ -55,7 +55,8 @@ var (
 	// content, e.g. Anthropic's stop_reason "refusal".
 	ErrContentFiltered = xerrors.New("response blocked by provider content filter")
 	// ErrNoModelOutput is returned when a stream ends without visible content or
-	// tool calls and its finish reason indicates an incomplete response.
+	// tool calls and its finish reason indicates an incomplete response, or it
+	// stopped after producing only reasoning.
 	ErrNoModelOutput = xerrors.New("model stream finished without output")
 
 	errStreamSilenceTimeout = xerrors.New(
