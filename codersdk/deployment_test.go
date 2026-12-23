@@ -323,6 +323,17 @@ func TestValidateWorkspaceHostnameSuffix(t *testing.T) {
 	}
 }
 
+func TestValidateWorkspaceHostnameCharacters(t *testing.T) {
+	t.Parallel()
+
+	for _, value := range []string{"", "coder", "coder.", "my-corp", "my_corp", "coder.example.com"} {
+		require.NoError(t, codersdk.ValidateWorkspaceHostnameCharacters(value), value)
+	}
+	for _, value := range []string{"-corp", "a,b", "!a", "$a", "`a", "a'", "a\"", "a;", "a|", "a&", "a\\", "a%h", "a*", "a b", "a\n", "cöder"} {
+		require.Error(t, codersdk.ValidateWorkspaceHostnameCharacters(value), value)
+	}
+}
+
 func TestValidateWorkspaceHostnamePrefix(t *testing.T) {
 	t.Parallel()
 
