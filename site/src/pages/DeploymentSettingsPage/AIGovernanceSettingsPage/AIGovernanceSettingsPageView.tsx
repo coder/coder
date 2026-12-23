@@ -41,20 +41,24 @@ export const AIGovernanceSettingsPageView: React.FC<
 				{featureAIBridgeEntitled ? (
 					<>
 						{!featureAIBridgeEnabled && (
-							<Alert className="mb-12" severity="warning" prominent>
-								<AlertTitle>
-									AI Gateway is included in your license, but not set up yet.
-								</AlertTitle>
-								<AlertDescription>
-									You have access to AI Governance, but it still needs to be
-									setup. Check out the{" "}
+							<Alert
+								className="mb-12"
+								severity="info"
+								actions={
 									<Link
 										href={docs("/ai-governance/connect/ai-gateway")}
 										target="_blank"
+										rel="noreferrer"
 									>
-										AI Gateway
-									</Link>{" "}
-									documentation to get started.
+										Go to setup guide
+									</Link>
+								}
+							>
+								<AlertTitle>AI Gateway isn't set up yet</AlertTitle>
+								<AlertDescription>
+									Your license includes it, but it isn't turned on for this
+									deployment. Follow the setup guide to start monitoring and
+									managing AI requests.
 								</AlertDescription>
 							</Alert>
 						)}
