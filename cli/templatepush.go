@@ -329,7 +329,7 @@ func (r *RootCmd) templatePush() *serpent.Command {
 		},
 		{
 			Flag:        "agents-allowed",
-			Description: "Allow Coder Agents to create workspaces using this template. For existing templates, this only applies when activating the new version.",
+			Description: "Allow Coder Agents to create workspaces using this template. Has no effect on existing templates when --activate=false.",
 			Value:       serpent.BoolOf(&agentsAllowed),
 		},
 		{

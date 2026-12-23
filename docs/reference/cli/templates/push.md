@@ -79,7 +79,7 @@ Whether the new template will be marked active.
 |----------|-------------------|
 | Type     | <code>bool</code> |
 
-Allow Coder Agents to create workspaces using this template. For existing templates, this only applies when activating the new version.
+Allow Coder Agents to create workspaces using this template. Has no effect on existing templates when --activate=false.
 
 ### --display-name
 
