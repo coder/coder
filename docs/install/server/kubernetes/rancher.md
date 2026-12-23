@@ -137,9 +137,9 @@ kubectl create secret generic coder-db-url -n coder \
 1. Select a Coder version:
 
    - **Mainline**:
-     `2.40.3`
+     `2.40.4`
    - **Stable**:
-     `2.39.8`
+     `2.39.9`
 
    Learn more about release channels in the [Releases documentation](../../../reference/releases.md).
 

@@ -168,8 +168,8 @@ You can find best practices for installing Coder in the [Install](../install/ind
 | [2.36](https://coder.com/changelog/coder-2-36)                                                  | August 04, 2026    | Not Supported            | [v2.36.12](https://github.com/coder/coder/releases/tag/v2.36.12) |
 | [2.37](https://coder.com/changelog/coder-2-37)                                                  | September 01, 2026 | Not Supported            | [v2.37.14](https://github.com/coder/coder/releases/tag/v2.37.14) |
 | [2.38](https://coder.com/changelog/broader-model-access-and-tighter-governance-controls-in-238) | October 06, 2026   | Security Support         | [v2.38.14](https://github.com/coder/coder/releases/tag/v2.38.14) |
-| [2.39](https://coder.com/changelog/project-level-memory-for-coder-agents-in-239)                | November 03, 2026  | Stable                   | [v2.39.8](https://github.com/coder/coder/releases/tag/v2.39.8)   |
-| [2.40](https://coder.com/changelog/coder-2-40)                                                  | December 01, 2026  | Mainline (ESR)           | [v2.40.3](https://github.com/coder/coder/releases/tag/v2.40.3)   |
+| [2.39](https://coder.com/changelog/project-level-memory-for-coder-agents-in-239)                | November 03, 2026  | Stable                   | [v2.39.9](https://github.com/coder/coder/releases/tag/v2.39.9)   |
+| [2.40](https://coder.com/changelog/coder-2-40)                                                  | December 01, 2026  | Mainline (ESR)           | [v2.40.4](https://github.com/coder/coder/releases/tag/v2.40.4)   |
 | 2.41                                                                                            |                    | Not Released             | N/A                                                              |
 <!-- RELEASE_CALENDAR_END -->
 
