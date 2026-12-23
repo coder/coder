@@ -4,6 +4,9 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
+	"encoding/json"
+	"io"
+	"net/http"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -79,6 +82,57 @@ func TestTemplatePush(t *testing.T) {
 		assert.Len(t, templateVersions, 2)
 		assert.NotEqual(t, template.ActiveVersionID, templateVersions[1].ID)
 		require.Equal(t, "example", templateVersions[1].Name)
+	})
+
+	t.Run("AgentsAllowed", func(t *testing.T) {
+		t.Parallel()
+
+		// The server defaults to true, so only the request distinguishes
+		// omission from an explicit opt-in on creation.
+		creates := make(chan map[string]any, 2)
+		client := coderdtest.New(t, &coderdtest.Options{
+			IncludeProvisionerDaemon: true,
+			APIMiddleware: func(next http.Handler) http.Handler {
+				return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					if r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/templates") {
+						body, err := io.ReadAll(r.Body)
+						assert.NoError(t, err)
+						r.Body = io.NopCloser(bytes.NewReader(body))
+						var req map[string]any
+						assert.NoError(t, json.Unmarshal(body, &req))
+						creates <- req
+					}
+					next.ServeHTTP(w, r)
+				})
+			},
+		})
+		owner := coderdtest.CreateFirstUser(t, client)
+		source := clitest.CreateTemplateVersionSource(t, &echo.Responses{
+			Parse:          echo.ParseComplete,
+			ProvisionApply: echo.ApplyComplete,
+		})
+		push := func(name string, flags ...string) bool {
+			t.Helper()
+			args := []string{"templates", "push", name, "--directory", source, "--test.provisioner", string(database.ProvisionerTypeEcho), "--yes"}
+			inv, root := clitest.New(t, append(args, flags...)...)
+			clitest.SetupConfig(t, client, root)
+			ctx := testutil.Context(t, testutil.WaitLong)
+			require.NoError(t, inv.WithContext(ctx).Run())
+			template, err := client.TemplateByName(ctx, owner.OrganizationID, name)
+			require.NoError(t, err)
+			return template.AgentsAllowed
+		}
+
+		require.True(t, push(testutil.GetRandomNameHyphenated(t)))
+		create := testutil.RequireReceive(testutil.Context(t, testutil.WaitShort), t, creates)
+		require.NotContains(t, create, "agents_allowed")
+
+		name := testutil.GetRandomNameHyphenated(t)
+		require.False(t, push(name, "--agents-allowed=false"))
+		require.False(t, push(name, "--display-name", "Updated"))
+		require.False(t, push(name, "--activate=false", "--agents-allowed=true"))
+		require.True(t, push(name, "--agents-allowed=true"))
+		require.False(t, push(name, "--agents-allowed=false"))
 	})
 
 	t.Run("CreateWithFrontMatter", func(t *testing.T) {

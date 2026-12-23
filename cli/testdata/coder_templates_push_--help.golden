@@ -12,6 +12,10 @@ OPTIONS:
       --activate bool (default: true)
           Whether the new template will be marked active.
 
+      --agents-allowed bool
+          Allow Coder Agents to create workspaces using this template. For
+          existing templates, this only applies when activating the new version.
+
       --always-prompt bool
           Always prompt all parameters. Does not pull parameter values from
           active template version.
