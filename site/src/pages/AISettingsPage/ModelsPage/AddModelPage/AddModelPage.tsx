@@ -2,11 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "react-query";
 import { useNavigate, useSearchParams } from "react-router";
 import { getErrorDetail, getErrorMessage } from "#/api/errors";
 import { createAIModel } from "#/api/queries/aiProviders";
-import {
-	chatModels,
-	createChatModel,
-	createChatModelWithAIModel,
-} from "#/api/queries/chats";
+import { chatModels, createChatModel } from "#/api/queries/chats";
 import type * as TypesGen from "#/api/typesGenerated";
 import { toast } from "#/components/Toaster/toast";
 import {
@@ -28,9 +24,10 @@ import AddModelPageView from "./AddModelPageView";
 
 /**
  * Saves the Coder Agents form, toasts the outcome and opens the new model.
- * With the aibridge feature and the AI model config create permission, the
- * save also creates the AI Governance model. A failure to set the default
- * keeps the model and shows a warning.
+ * The Coder Agents endpoint links the configuration to its AI Governance
+ * model, so the form never creates one itself. createsAIModel says whether
+ * the user gets the new model form instead: it needs the aibridge feature and
+ * the AI model config create permission.
  */
 const useChatModelSave = (
 	organization: TypesGen.Organization,
@@ -39,27 +36,17 @@ const useChatModelSave = (
 	const navigate = useNavigate();
 	const queryClient = useQueryClient();
 	const createMutation = useMutation(createChatModel(queryClient));
-	const createWithAIModelMutation = useMutation(
-		createChatModelWithAIModel(queryClient),
-	);
 	const createsAIModel =
 		Boolean(useFeatureVisibility().aibridge) &&
 		(permissions?.createAIModelConfigs ?? false);
 
 	const save = async (req: TypesGen.CreateChatModelRequest) => {
-		const args = { organizationId: organization.id, req };
 		try {
-			const { model: created, setDefaultError } = createsAIModel
-				? await createWithAIModelMutation.mutateAsync(args)
-				: { model: await createMutation.mutateAsync(args) };
-			const name = created.display_name || created.model;
-			if (setDefaultError === undefined) {
-				toast.success(`Model "${name}" added.`);
-			} else {
-				toast.warning(`Model "${name}" added, but not set as the default.`, {
-					description: getErrorDetail(setDefaultError),
-				});
-			}
+			const created = await createMutation.mutateAsync({
+				organizationId: organization.id,
+				req,
+			});
+			toast.success(`Model "${created.display_name || created.model}" added.`);
 			await navigate(organizationModelPath(organization, created.id));
 		} catch (error) {
 			toast.error(getErrorMessage(error, "Failed to add model."), {
@@ -71,7 +58,7 @@ const useChatModelSave = (
 	return {
 		save,
 		createsAIModel,
-		isSaving: createMutation.isPending || createWithAIModelMutation.isPending,
+		isSaving: createMutation.isPending,
 	};
 };
 

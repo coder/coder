@@ -25,7 +25,7 @@ import {
 	MockChatQueuedMessageNotFoundError,
 	MockMCPServerConfig,
 } from "#/testHelpers/chatEntities";
-import { MockAIModel, MockChatModel } from "#/testHelpers/chatModels";
+import { MockChatModel } from "#/testHelpers/chatModels";
 import { createDeferred } from "#/testHelpers/deferred";
 import {
 	MockChatModelACL,
@@ -35,7 +35,6 @@ import {
 	MockWorkspaceBuildDelete,
 	MockWorkspaceQuota,
 	mockApiError,
-	mockAxiosError,
 } from "#/testHelpers/entities";
 import {
 	ArchiveAndDeleteError,
@@ -78,7 +77,6 @@ import {
 	chatsByWorkspace,
 	createChat,
 	createChatMessage,
-	createChatModelWithAIModel,
 	deleteChatModel,
 	deleteChatQueuedMessage,
 	editChatMessage,
@@ -180,8 +178,6 @@ vi.mock("#/api/api", () => ({
 			deleteChatModel: vi.fn(),
 			updateUserChatCompactionThreshold: vi.fn(),
 			deleteUserChatCompactionThreshold: vi.fn(),
-			createChatModel: vi.fn(),
-			createAIModel: vi.fn(),
 		},
 	},
 }));
@@ -561,99 +557,6 @@ describe("chat model query factories", () => {
 		expect(API.experimental.deleteChatModel).toHaveBeenCalledWith(
 			organizationId,
 			modelId,
-		);
-	});
-});
-
-describe("createChatModelWithAIModel", () => {
-	const organizationId = "organization-1";
-	const req: TypesGen.CreateChatModelRequest = {
-		ai_provider_id: "provider-1",
-		model: MockChatModel.model,
-		display_name: "Claude",
-		enabled: true,
-		is_default: true,
-		context_limit: 200_000,
-	};
-	it("creates the AI Governance model, then sets the requested default", async () => {
-		const mockPromotedModel = { ...MockChatModel, is_default: true };
-		vi.mocked(API.experimental.createAIModel).mockResolvedValue(MockAIModel);
-		vi.mocked(API.experimental.updateChatModel).mockResolvedValue(
-			mockPromotedModel,
-		);
-		const mutation = createChatModelWithAIModel(createTestQueryClient());
-
-		await expect(mutation.mutationFn({ organizationId, req })).resolves.toEqual(
-			{ model: mockPromotedModel },
-		);
-		expect(API.experimental.createAIModel).toHaveBeenCalledWith(
-			organizationId,
-			{
-				provider_id: "provider-1",
-				model: req.model,
-				display_name: "Claude",
-				coder_agents_configurations: [
-					{ enabled: true, context_limit: 200_000 },
-				],
-			},
-		);
-		expect(API.experimental.updateChatModel).toHaveBeenCalledWith(
-			organizationId,
-			MockChatModel.id,
-			{ is_default: true },
-		);
-		expect(API.experimental.createChatModel).not.toHaveBeenCalled();
-	});
-
-	it("adds a Coder Agents model when the AI Governance model exists", async () => {
-		vi.mocked(API.experimental.createAIModel).mockRejectedValue(
-			mockAxiosError({
-				status: 409,
-				message: "AI model already exists.",
-				validations: [{ field: "model", detail: "Already exists." }],
-			}),
-		);
-		vi.mocked(API.experimental.createChatModel).mockResolvedValue(
-			MockChatModel,
-		);
-		const mutation = createChatModelWithAIModel(createTestQueryClient());
-
-		await expect(mutation.mutationFn({ organizationId, req })).resolves.toEqual(
-			{ model: MockChatModel },
-		);
-		expect(API.experimental.createChatModel).toHaveBeenCalledWith(
-			organizationId,
-			req,
-		);
-	});
-
-	it("reports a conflict in the Coder Agents configuration", async () => {
-		const conflict = mockAxiosError({
-			status: 409,
-			message: "Failed to create Coder Agents configuration.",
-			validations: [
-				{ field: "coder_agents_configurations[0]", detail: "Conflict." },
-			],
-		});
-		vi.mocked(API.experimental.createAIModel).mockRejectedValue(conflict);
-		const mutation = createChatModelWithAIModel(createTestQueryClient());
-
-		await expect(mutation.mutationFn({ organizationId, req })).rejects.toBe(
-			conflict,
-		);
-		expect(API.experimental.createChatModel).not.toHaveBeenCalled();
-	});
-
-	it("keeps the created model when setting the default fails", async () => {
-		const setDefaultError = new Error("default failed");
-		vi.mocked(API.experimental.createAIModel).mockResolvedValue(MockAIModel);
-		vi.mocked(API.experimental.updateChatModel).mockRejectedValue(
-			setDefaultError,
-		);
-		const mutation = createChatModelWithAIModel(createTestQueryClient());
-
-		await expect(mutation.mutationFn({ organizationId, req })).resolves.toEqual(
-			{ model: MockChatModel, setDefaultError },
 		);
 	});
 });

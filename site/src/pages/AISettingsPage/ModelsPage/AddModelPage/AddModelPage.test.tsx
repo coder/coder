@@ -4,7 +4,6 @@ import { createMemoryRouter } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { API, withDefaultFeatures } from "#/api/api";
 import type * as TypesGen from "#/api/typesGenerated";
-import { toast } from "#/components/Toaster/toast";
 import { getKnownModelsForProvider } from "#/modules/aiModels/knownModels/catalog";
 import type { OrganizationPermissions } from "#/modules/permissions/organizations";
 import {
@@ -216,31 +215,22 @@ describe("AddModelPage", () => {
 			await waitFor(() => expect(getAIModels).toHaveBeenCalledTimes(2));
 		});
 
-		it("warns when a duplicate can't be set as the default", async () => {
-			vi.spyOn(API.experimental, "createAIModel").mockResolvedValue(
-				MockAIModel,
-			);
-			vi.spyOn(API.experimental, "updateChatModel").mockRejectedValue(
-				new Error("default failed"),
-			);
-			const warning = vi.spyOn(toast, "warning");
-			const success = vi.spyOn(toast, "success");
+		it("saves a duplicate as a Coder Agents configuration", async () => {
+			const createAIModel = vi.spyOn(API.experimental, "createAIModel");
+			const createChatModel = vi
+				.spyOn(API.experimental, "createChatModel")
+				.mockResolvedValue(MockChatModel);
 			const { user } = renderPage(MockOrganizationPermissions, {
 				models: [MockChatModel],
 				search: `?duplicate=${MockChatModel.id}`,
 			});
 
 			await user.click(
-				await screen.findByRole("checkbox", {
-					name: /set as coder agents default model/i,
-				}),
-			);
-			await user.click(
-				screen.getByRole("button", { name: /create duplicate/i }),
+				await screen.findByRole("button", { name: /create duplicate/i }),
 			);
 
-			await waitFor(() => expect(warning).toHaveBeenCalled());
-			expect(success).not.toHaveBeenCalled();
+			await waitFor(() => expect(createChatModel).toHaveBeenCalled());
+			expect(createAIModel).not.toHaveBeenCalled();
 		});
 	});
 
