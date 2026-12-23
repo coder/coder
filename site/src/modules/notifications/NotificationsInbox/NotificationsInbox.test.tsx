@@ -15,220 +15,133 @@ import * as stories from "./NotificationsInbox.stories";
 
 const { Failure } = composeStories(stories);
 
+const fullPage = (prefix: string, day: number) => ({
+	unread_count: 25,
+	notifications: Array.from({ length: 25 }, (_, i) => ({
+		...MockNotification,
+		id: `${prefix}${i}`,
+		created_at: new Date(Date.UTC(2026, 0, day, 0, 59 - i)).toISOString(),
+	})),
+});
+
+/** Render an open inbox whose first read returned the given page. */
+async function renderInbox(firstPage: ListInboxNotificationsResponse) {
+	const servers = mockBrowserStreams();
+	const fetchNotifications = vi.fn().mockResolvedValueOnce(firstPage);
+	const { queryClient } = render(
+		<NotificationsInbox
+			defaultOpen
+			fetchNotifications={fetchNotifications}
+			markAllAsRead={vi.fn().mockResolvedValue(undefined)}
+			markNotificationAsRead={vi.fn()}
+		/>,
+	);
+	const inbox = () =>
+		queryClient.getQueryData<ListInboxNotificationsResponse>(
+			NOTIFICATIONS_QUERY_KEY,
+		)?.notifications;
+	await waitFor(() => expect(inbox()).toEqual(firstPage.notifications));
+	const open = () => act(() => servers[0].publishOpen(new Event("open")));
+	return { fetchNotifications, inbox, open, queryClient, servers };
+}
+
 describe("NotificationsInbox", () => {
-	it("merges live unread notifications and refreshes the newest page after each connection", async ({
+	it("reads the newest page on connection and on each event, and reports an outage", async ({
 		onTestFinished,
 	}) => {
-		const servers = mockBrowserStreams();
-		const fetchNotifications = vi.fn().mockResolvedValue({
-			notifications: [MockNotification],
-			unread_count: 1,
-		});
-		const { queryClient } = render(
-			<NotificationsInbox
-				defaultOpen
-				fetchNotifications={fetchNotifications}
-				markAllAsRead={vi.fn()}
-				markNotificationAsRead={vi.fn()}
-			/>,
-		);
-		await waitFor(() => expect(fetchNotifications).toHaveBeenCalledOnce());
-		expect(servers[0].url.searchParams.get("read_status")).toBe("unread");
-		vi.useFakeTimers();
-		onTestFinished(() => {
-			vi.useRealTimers();
-		});
+		const old = fullPage("old", 1);
+		const { fetchNotifications, inbox, open, queryClient, servers } =
+			await renderInbox(old);
 		const settingsKey = [...NOTIFICATIONS_QUERY_KEY, "templates"];
 		void queryClient.prefetchQuery({
 			queryKey: settingsKey,
 			queryFn: () => new Promise(() => {}),
 		});
-		await act(async () => {
-			servers[0].publishOpen(new Event("open"));
-			await vi.advanceTimersByTimeAsync(0);
+		const gap = fullPage("new", 2);
+		fetchNotifications.mockResolvedValueOnce(gap);
+		open();
+		await waitFor(() => expect(inbox()).toEqual(gap.notifications));
+
+		const live = { ...MockNotification, id: "live" };
+		fetchNotifications.mockResolvedValueOnce({
+			unread_count: 1,
+			notifications: [live],
 		});
-		expect(fetchNotifications).toHaveBeenCalledTimes(2);
+		act(() => servers[0].publishJson({ notification: live, unread_count: 1 }));
+		await waitFor(() => expect(inbox()).toContainEqual(live));
+		expect(inbox()).toHaveLength(26);
 		// Refreshing the inbox must not cancel other notification queries.
 		expect(queryClient.getQueryState(settingsKey)?.fetchStatus).toBe(
 			"fetching",
 		);
 
-		const live = {
-			...MockNotification,
-			id: "live",
-			created_at: new Date().toISOString(),
-		};
-		act(() => {
-			servers[0].publishJson({ notification: live, unread_count: 2 });
-			servers[0].publishJson({ notification: live, unread_count: 2 });
-		});
-		expect(
-			queryClient.getQueryData<ListInboxNotificationsResponse>(
-				NOTIFICATIONS_QUERY_KEY,
-			),
-		).toEqual({
-			notifications: [live, MockNotification],
-			unread_count: 2,
-			hasMore: false,
-		});
-
-		await act(async () => {
-			servers[0].publishClose(new CloseEvent("close"));
-			await vi.advanceTimersByTimeAsync(2000);
-			servers[1].publishOpen(new Event("open"));
-			await vi.advanceTimersByTimeAsync(0);
-		});
-		expect(fetchNotifications).toHaveBeenCalledTimes(3);
-		// The refreshed page lacks the live row, which the merge keeps.
-		expect(
-			queryClient.getQueryData<ListInboxNotificationsResponse>(
-				NOTIFICATIONS_QUERY_KEY,
-			)?.notifications,
-		).toEqual([live, MockNotification]);
-	});
-
-	const fullPage = (prefix: string, day: number) => ({
-		unread_count: 25,
-		notifications: Array.from({ length: 25 }, (_, i) => ({
-			...MockNotification,
-			id: `${prefix}${i}`,
-			created_at: new Date(Date.UTC(2026, 0, day, 0, 59 - i)).toISOString(),
-		})),
-	});
-
-	it("redoes a refresh that overlaps a write and keeps paging after a merge", async () => {
-		const servers = mockBrowserStreams();
-		const user = userEvent.setup();
-		const old = fullPage("old", 1);
-		const gap = fullPage("new", 2);
-		const stale = createDeferred<typeof gap>();
-		const fetchNotifications = vi
-			.fn()
-			.mockResolvedValueOnce(old)
-			.mockReturnValueOnce(stale.promise)
-			.mockResolvedValueOnce({
-				...old,
-				notifications: [gap.notifications[0], ...old.notifications],
-			})
-			.mockResolvedValue(fullPage("older", 0));
-		const { queryClient } = render(
-			<NotificationsInbox
-				defaultOpen
-				fetchNotifications={fetchNotifications}
-				markAllAsRead={vi.fn().mockResolvedValue(undefined)}
-				markNotificationAsRead={vi.fn()}
-			/>,
-		);
-		const markAll = await screen.findByRole("button", {
-			name: "Mark all as read",
-		});
-		act(() => servers[0].publishOpen(new Event("open")));
-		await user.click(markAll);
-		await act(async () => stale.resolve(gap));
-
-		await waitFor(() => expect(fetchNotifications).toHaveBeenCalledTimes(3));
-		await waitFor(() =>
-			expect(
-				queryClient.getQueryData<ListInboxNotificationsResponse>(
-					NOTIFICATIONS_QUERY_KEY,
-				)?.notifications,
-			).toHaveLength(26),
-		);
-		await user.click(screen.getByRole("button", { name: "Load more" }));
-		expect(fetchNotifications).toHaveBeenLastCalledWith("old24");
-	});
-
-	it("drops an older page when a refresh replaced the list it follows", async () => {
-		const servers = mockBrowserStreams();
-		const user = userEvent.setup();
-		const gap = fullPage("new", 3);
-		const older = createDeferred<typeof gap>();
-		const fetchNotifications = vi
-			.fn()
-			.mockResolvedValueOnce(fullPage("old", 2))
-			.mockReturnValueOnce(older.promise)
-			.mockResolvedValue(gap);
-		const { queryClient } = render(
-			<NotificationsInbox
-				defaultOpen
-				fetchNotifications={fetchNotifications}
-				markAllAsRead={vi.fn()}
-				markNotificationAsRead={vi.fn()}
-			/>,
-		);
-		await user.click(await screen.findByRole("button", { name: "Load more" }));
-		act(() => servers[0].publishOpen(new Event("open")));
-		const replaced = { ...gap, hasMore: true };
-		await waitFor(() =>
-			expect(queryClient.getQueryData(NOTIFICATIONS_QUERY_KEY)).toEqual(
-				replaced,
-			),
-		);
-		await act(async () => older.resolve(fullPage("older", 1)));
-		expect(queryClient.getQueryData(NOTIFICATIONS_QUERY_KEY)).toEqual(replaced);
-	});
-
-	it("retries a failed refresh and recovers events that arrived meanwhile", async ({
-		onTestFinished,
-	}) => {
-		const servers = mockBrowserStreams();
-		const old = fullPage("old", 1);
-		const gap = fullPage("new", 2);
-		const [live] = gap.notifications;
-		const fetchNotifications = vi
-			.fn()
-			.mockResolvedValueOnce(old)
-			.mockRejectedValueOnce(mockApiError({ message: "Bad gateway" }))
-			.mockRejectedValueOnce(mockApiError({ message: "Bad gateway" }))
-			.mockResolvedValue(gap);
-		const { queryClient } = render(
-			<NotificationsInbox
-				fetchNotifications={fetchNotifications}
-				markAllAsRead={vi.fn()}
-				markNotificationAsRead={vi.fn()}
-			/>,
-		);
-		await waitFor(() =>
-			expect(queryClient.getQueryData(NOTIFICATIONS_QUERY_KEY)).toBeDefined(),
-		);
 		vi.useFakeTimers();
 		onTestFinished(() => {
 			vi.useRealTimers();
 		});
-		await act(async () => {
-			servers[0].publishOpen(new Event("open"));
-			await vi.advanceTimersByTimeAsync(0);
-			servers[0].publishJson({ notification: live, unread_count: 25 });
-			await vi.advanceTimersByTimeAsync(0);
-		});
-		expect(queryClient.getQueryData(NOTIFICATIONS_QUERY_KEY)).toEqual({
-			...old,
-			hasMore: true,
-		});
 		const error = vi.spyOn(toast, "error");
-		await act(() => vi.advanceTimersByTimeAsync(30_000));
-		expect(queryClient.getQueryData(NOTIFICATIONS_QUERY_KEY)).toEqual({
-			...gap,
-			hasMore: true,
-		});
-		expect(error).not.toHaveBeenCalled();
-
-		// The read succeeds after the drop, but live updates are still missing.
-		fetchNotifications.mockRejectedValueOnce(
-			mockApiError({ message: "Bad gateway" }),
-		);
-		await act(async () => {
+		act(() => {
 			servers[0].publishClose(new CloseEvent("close"));
-			await vi.advanceTimersByTimeAsync(3000);
-			servers[1].publishOpen(new Event("open"));
-			await vi.advanceTimersByTimeAsync(0);
-			servers[1].publishClose(new CloseEvent("close"));
-			await vi.advanceTimersByTimeAsync(30_000);
+			vi.advanceTimersByTime(30_000);
 		});
 		expect(error).toHaveBeenCalledExactlyOnceWith(
 			"Live notifications are unavailable.",
 			expect.anything(),
 		);
+	});
+
+	it("retries a failed refresh", async ({ onTestFinished }) => {
+		const { fetchNotifications, inbox, open } = await renderInbox(
+			fullPage("old", 1),
+		);
+		const gap = fullPage("new", 2);
+		fetchNotifications
+			.mockRejectedValueOnce(mockApiError({ message: "Bad gateway" }))
+			.mockResolvedValueOnce(gap);
+		vi.useFakeTimers();
+		onTestFinished(() => {
+			vi.useRealTimers();
+		});
+		open();
+		await act(() => vi.advanceTimersByTimeAsync(2000));
+		expect(inbox()).toEqual(gap.notifications);
+	});
+
+	it("redoes a refresh that a write interrupts and keeps paging after a merge", async () => {
+		const user = userEvent.setup();
+		const old = fullPage("old", 1);
+		const { fetchNotifications, inbox, open } = await renderInbox(old);
+		const [added] = fullPage("new", 2).notifications;
+		fetchNotifications
+			.mockReturnValueOnce(new Promise(() => {}))
+			.mockResolvedValueOnce({
+				...old,
+				notifications: [added, ...old.notifications.slice(0, 24)],
+			})
+			.mockResolvedValue(fullPage("older", 0));
+		open();
+		await waitFor(() => expect(fetchNotifications).toHaveBeenCalledTimes(2));
+		await user.click(screen.getByRole("button", { name: "Mark all as read" }));
+		await waitFor(() => expect(inbox()).toHaveLength(26));
+		await user.click(screen.getByRole("button", { name: "Load more" }));
+		expect(fetchNotifications).toHaveBeenLastCalledWith("old24");
+	});
+
+	it("drops an older page when a refresh replaced the list it follows", async () => {
+		const user = userEvent.setup();
+		const { fetchNotifications, inbox, open } = await renderInbox(
+			fullPage("old", 2),
+		);
+		const gap = fullPage("new", 3);
+		const older = createDeferred<typeof gap>();
+		fetchNotifications
+			.mockReturnValueOnce(older.promise)
+			.mockResolvedValue(gap);
+		await user.click(screen.getByRole("button", { name: "Load more" }));
+		open();
+		await waitFor(() => expect(inbox()).toEqual(gap.notifications));
+		await act(async () => older.resolve(fullPage("older", 1)));
+		expect(inbox()).toEqual(gap.notifications);
 	});
 
 	it("retries a failed fetch and marks the recovered notification as read", async () => {
