@@ -66,6 +66,22 @@ func RecordChatStatusChanged(ctx context.Context, db database.Store, chat databa
 	}, true)
 }
 
+// RecordChatAutomationRunCompleted records the outcome of a chat automation
+// run. reason is empty for an accepted run, and chatID is the chat that the
+// run sent to or created.
+func RecordChatAutomationRunCompleted(ctx context.Context, db database.Store, automation database.ChatAutomation, trigger mcp.ChatAutomationRunTrigger, outcome database.ChatAutomationRunOutcome, reason string, chatID uuid.NullUUID) error {
+	data := mcp.ChatAutomationRunCompletedData{
+		AutomationID: automation.ID,
+		Trigger:      trigger,
+		Outcome:      string(outcome),
+		Reason:       reason,
+	}
+	if chatID.Valid {
+		data.ChatID = &chatID.UUID
+	}
+	return insert(ctx, db, mcp.EventChatAutomationRunCompleted, automation.OrganizationID, automation.OwnerID, automation.ID, data, false)
+}
+
 // chatStatusStore records chat.status_changed for every query that
 // writes chats.status, in the transaction of the write.
 //

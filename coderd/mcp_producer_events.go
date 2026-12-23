@@ -60,6 +60,8 @@ func parseEventFilter(name string, args map[string]any) (eventFilter, error) {
 		allowed = map[string]bool{"workspace_id": true, "template_id": true, "status": true}
 	case mcp.EventChatStatusChanged:
 		allowed = map[string]bool{"chat_id": true, "status": true}
+	case mcp.EventChatAutomationRunCompleted:
+		allowed = map[string]bool{"automation_id": true, "trigger": true, "outcome": true}
 	}
 	var f eventFilter
 	match := map[string]string{}
@@ -71,8 +73,9 @@ func parseEventFilter(name string, args map[string]any) (eventFilter, error) {
 		if !ok {
 			return f, mcp.InvalidEventArguments("argument %q must be a string", key)
 		}
-		if key == "status" {
-			if !validStatus(name, str) {
+		switch key {
+		case "status", "trigger", "outcome":
+			if !validEnum(name, key, str) {
 				return f, mcp.InvalidEventArguments("argument %q has an unknown value", key)
 			}
 			match[key] = str
@@ -82,8 +85,10 @@ func parseEventFilter(name string, args map[string]any) (eventFilter, error) {
 		if err != nil {
 			return f, mcp.InvalidEventArguments("argument %q must be a UUID", key)
 		}
-		if key == "workspace_id" || key == "chat_id" {
-			// The resource of an event is the workspace or chat it names.
+		switch key {
+		case "workspace_id", "chat_id", "automation_id":
+			// The resource of an event is the workspace, chat or automation
+			// it names.
 			f.resourceID = id
 			continue
 		}
@@ -97,15 +102,24 @@ func parseEventFilter(name string, args map[string]any) (eventFilter, error) {
 	return f, nil
 }
 
-func validStatus(name, status string) bool {
-	switch name {
-	case mcp.EventWorkspaceBuildCompleted:
-		switch mcp.WorkspaceBuildStatus(status) {
+// validEnum reports whether value is one of the values of the enum argument
+// key of the event type name.
+func validEnum(name, key, value string) bool {
+	switch {
+	case name == mcp.EventWorkspaceBuildCompleted && key == "status":
+		switch mcp.WorkspaceBuildStatus(value) {
 		case mcp.WorkspaceBuildStatusSucceeded, mcp.WorkspaceBuildStatusFailed, mcp.WorkspaceBuildStatusCanceled:
 			return true
 		}
-	case mcp.EventChatStatusChanged:
-		return database.ChatStatus(status).Valid()
+	case name == mcp.EventChatStatusChanged && key == "status":
+		return database.ChatStatus(value).Valid()
+	case name == mcp.EventChatAutomationRunCompleted && key == "trigger":
+		switch mcp.ChatAutomationRunTrigger(value) {
+		case mcp.ChatAutomationRunTriggerSchedule, mcp.ChatAutomationRunTriggerRunNow, mcp.ChatAutomationRunTriggerMCPEvent:
+			return true
+		}
+	case name == mcp.EventChatAutomationRunCompleted && key == "outcome":
+		return database.ChatAutomationRunOutcome(value).Valid()
 	}
 	return false
 }
@@ -118,6 +132,16 @@ func (s *mcpProducerEventSource) readPage(ctx context.Context, p database.GetMCP
 		return s.db.GetMCPServerProducerWorkspaceEventsAfter(ctx, p)
 	case mcp.EventChatStatusChanged:
 		rows, err := s.db.GetMCPServerProducerChatEventsAfter(ctx, database.GetMCPServerProducerChatEventsAfterParams(p))
+		if err != nil {
+			return nil, err
+		}
+		out := make([]database.GetMCPServerProducerWorkspaceEventsAfterRow, len(rows))
+		for i, row := range rows {
+			out[i] = database.GetMCPServerProducerWorkspaceEventsAfterRow(row)
+		}
+		return out, nil
+	case mcp.EventChatAutomationRunCompleted:
+		rows, err := s.db.GetMCPServerProducerChatAutomationEventsAfter(ctx, database.GetMCPServerProducerChatAutomationEventsAfterParams(p))
 		if err != nil {
 			return nil, err
 		}

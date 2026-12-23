@@ -4989,6 +4989,17 @@ func (q *querier) GetMCPServerConfigsByOrganization(ctx context.Context, organiz
 	return q.db.GetAuthorizedMCPServerConfigs(ctx, organizationID, prepared)
 }
 
+// GetMCPServerProducerChatAutomationEventsAfter returns only the events whose
+// chat automation the caller can read, with the chat automation read filter
+// in SQL.
+func (q *querier) GetMCPServerProducerChatAutomationEventsAfter(ctx context.Context, arg database.GetMCPServerProducerChatAutomationEventsAfterParams) ([]database.GetMCPServerProducerChatAutomationEventsAfterRow, error) {
+	prep, err := prepareSQLFilter(ctx, q.auth, policy.ActionRead, rbac.ResourceChatAutomation.Type)
+	if err != nil {
+		return nil, xerrors.Errorf("(dev error) prepare sql filter: %w", err)
+	}
+	return q.db.GetAuthorizedMCPServerProducerChatAutomationEventsAfter(ctx, arg, prep)
+}
+
 // GetMCPServerProducerChatEventsAfter returns only the events whose chat the
 // caller can read, with the chat read filter in SQL.
 func (q *querier) GetMCPServerProducerChatEventsAfter(ctx context.Context, arg database.GetMCPServerProducerChatEventsAfterParams) ([]database.GetMCPServerProducerChatEventsAfterRow, error) {
@@ -10849,6 +10860,10 @@ func (q *querier) GetAuthorizedMCPServerConfigs(ctx context.Context, organizatio
 
 func (q *querier) GetAuthorizedOrganizationSkillMetadata(ctx context.Context, organizationID uuid.UUID, prepared rbac.PreparedAuthorized) ([]database.ListOrganizationSkillMetadataByOrganizationIDRow, error) {
 	return q.db.GetAuthorizedOrganizationSkillMetadata(ctx, organizationID, prepared)
+}
+
+func (q *querier) GetAuthorizedMCPServerProducerChatAutomationEventsAfter(ctx context.Context, arg database.GetMCPServerProducerChatAutomationEventsAfterParams, _ rbac.PreparedAuthorized) ([]database.GetMCPServerProducerChatAutomationEventsAfterRow, error) {
+	return q.GetMCPServerProducerChatAutomationEventsAfter(ctx, arg)
 }
 
 func (q *querier) GetAuthorizedMCPServerProducerChatEventsAfter(ctx context.Context, arg database.GetMCPServerProducerChatEventsAfterParams, _ rbac.PreparedAuthorized) ([]database.GetMCPServerProducerChatEventsAfterRow, error) {
