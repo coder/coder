@@ -515,7 +515,12 @@ const ChatRowIndicators: React.FC<ChatRowIndicatorsProps> = ({
 			</div>
 			{(isShared || showsDraftBelowDot) && (
 				<div className="mt-auto flex items-center gap-1">
-					{showsDraftBelowDot && draftIcon}
+					{showsDraftBelowDot && (
+						// The dot's 14px slot, so the pencil shares its center.
+						<span className="flex w-3.5 shrink-0 justify-center">
+							{draftIcon}
+						</span>
+					)}
 					{isShared && (
 						<UsersIcon
 							className="size-3.5 text-content-secondary"

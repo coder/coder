@@ -860,7 +860,9 @@ const NewChatNavItem: React.FC<NewChatNavItemProps> = ({
 			trailing={
 				showsUnsentDraft && (
 					<PencilLineIcon
-						className="size-3 shrink-0 text-content-secondary/70"
+						// Reaches 3px into the link's padding to center on the column the
+						// chat rows' unread dots and actions menus share.
+						className="-mr-0.75 size-3 shrink-0 text-content-secondary/70"
 						strokeWidth={1.5}
 						aria-hidden="true"
 					/>
