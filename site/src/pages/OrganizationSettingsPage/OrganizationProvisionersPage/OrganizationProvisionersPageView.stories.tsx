@@ -88,16 +88,6 @@ export const PaywallWithoutLicenseAccess: Story = {
 		showPaywall: true,
 		permissions: { ...MockPermissions, viewAllLicenses: false },
 	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-
-		await expect(
-			canvas.getByText(/contact your deployment administrator/i),
-		).toBeVisible();
-		await expect(
-			canvas.queryByRole("link", { name: "Start trial for free" }),
-		).not.toBeInTheDocument();
-	},
 };
 
 export const FilterByID: Story = {

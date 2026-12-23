@@ -303,6 +303,32 @@ describe("ToolCall in a MessageScroller", () => {
 	});
 });
 
+describe("ToolCall.PolicyProvider", () => {
+	it("names a policy-modified call's toggle with the policy note", async () => {
+		const user = userEvent.setup();
+		const onExpandedChange = vi.fn();
+		render(
+			<ToolCall.PolicyProvider hookRewritten>
+				<ToolCall.Root
+					status="completed"
+					hasContent
+					onExpandedChange={onExpandedChange}
+					ariaLabel="Ran echo"
+				>
+					<ToolCall.Header iconName="execute" label="Ran echo" />
+					<ToolCall.Content>Output</ToolCall.Content>
+				</ToolCall.Root>
+			</ToolCall.PolicyProvider>,
+		);
+
+		await user.click(
+			screen.getByRole("button", { name: "Ran echo, modified by policy" }),
+		);
+
+		expect(onExpandedChange).toHaveBeenCalledWith(true);
+	});
+});
+
 describe("ToolCall.Scrollable", () => {
 	// A 100px box over content that starts 300px tall.
 	let scrollHeight = 300;
@@ -396,5 +422,38 @@ describe("ToolCall.Root disclosure", () => {
 		expect(
 			screen.getByRole("button", { name: "Expand read file" }),
 		).toHaveAttribute("aria-expanded", "false");
+	});
+});
+
+describe("ToolCall.OneLine", () => {
+	it("leaves nothing focusable and mounts no actions, detail or body", async () => {
+		const user = userEvent.setup();
+		const mounted = vi.fn();
+		const Part: React.FC<{ name: string }> = ({ name }) => {
+			mounted(name);
+			return null;
+		};
+		render(
+			<ToolCall.OneLine>
+				<ToolCall.Root status="completed" hasContent expanded>
+					<ToolCall.HeaderButton alwaysButton>
+						<ToolCall.Label>Ran tests</ToolCall.Label>
+					</ToolCall.HeaderButton>
+					<ToolCall.HeaderActions>
+						<Part name="actions" />
+					</ToolCall.HeaderActions>
+					<ToolCall.FullOnly>
+						<Part name="detail" />
+					</ToolCall.FullOnly>
+					<ToolCall.Content>
+						<Part name="body" />
+					</ToolCall.Content>
+				</ToolCall.Root>
+			</ToolCall.OneLine>,
+		);
+
+		await user.tab();
+		expect(document.body).toHaveFocus();
+		expect(mounted).not.toHaveBeenCalled();
 	});
 });

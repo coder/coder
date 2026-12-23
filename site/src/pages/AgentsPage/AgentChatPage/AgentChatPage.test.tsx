@@ -18,8 +18,8 @@ import {
 	onTestFinished,
 	vi,
 } from "vitest";
-import * as apiModule from "#/api/api";
 import { API } from "#/api/api";
+import * as browserStreamsModule from "#/api/browserStreams";
 import { chatProjectSkillsKey } from "#/api/queries/chatProjectSkills";
 import { chatEntityKey, chatStoreKey } from "#/api/queries/chats";
 import type * as TypesGen from "#/api/typesGenerated";
@@ -75,7 +75,6 @@ import {
 } from "../components/ChatConversation/chatStore";
 import {
 	buildLongConversation,
-	MockCollapsedStepsPreferences,
 	MockWorkingMessages,
 } from "../components/ChatConversation/storyFixtures";
 import { RIGHT_PANEL_OPEN_KEY } from "../components/RightPanel/RightPanel";
@@ -109,7 +108,7 @@ const outletContext = {
 
 const mockChatStream = (chat: Chat) => {
 	let server: MockWebSocketServer | undefined;
-	vi.spyOn(apiModule, "watchChat").mockImplementation(
+	vi.spyOn(browserStreamsModule, "watchChat").mockImplementation(
 		() =>
 			new OneWayWebSocket({
 				apiRoute: `/api/experimental/chats/${chat.id}/stream`,
@@ -392,11 +391,6 @@ describe("AgentChatPage", () => {
 					: buildLongConversation(MockChat.id, 12).slice(2),
 				queuedMessages: [],
 			});
-			if (withWorkingBlock) {
-				vi.mocked(API.getUserPreferenceSettings).mockResolvedValue(
-					MockCollapsedStepsPreferences,
-				);
-			}
 			const send = createDeferred<TypesGen.CreateChatMessageResponse>();
 			const createMessage = vi
 				.spyOn(API.experimental, "createChatMessage")
@@ -1198,6 +1192,9 @@ describe("AgentChatPage", () => {
 		const card = await screen.findByRole("complementary", {
 			name: "Overview",
 		});
+		await user.click(
+			within(card).getByRole("button", { name: "1 branch", expanded: false }),
+		);
 		await user.click(within(card).getByRole("button", { name: /#123/ }));
 		expect(screen.getByRole("tab", { name: "Git" })).toHaveFocus();
 		screen.getByRole("button", { name: "Toggle panel", expanded: true });
@@ -1296,7 +1293,9 @@ describe("AgentChatPage", () => {
 		await waitFor(() => expect(filter).toHaveFocus());
 		expect(filter).toHaveAccessibleName("Filter attachments: Agent");
 
-		const thumbnail = screen.getByRole("button", { name: "View chart.png" });
+		const thumbnail = screen.getByRole("button", {
+			name: "View chart.png, Agent",
+		});
 		await user.click(thumbnail);
 		await user.click(
 			await screen.findByRole("img", { name: "Attachment preview" }),
@@ -1319,7 +1318,7 @@ describe("AgentChatPage", () => {
 		await findOverviewToggle({ expanded: true });
 
 		within(screen.getByRole("complementary", { name: "Overview" }))
-			.getByRole("button", { name: /#123/ })
+			.getByRole("button", { name: "1 branch" })
 			.focus();
 		await user.keyboard("{Escape}");
 		expect(await findOverviewToggle({ expanded: false })).toHaveFocus();
@@ -1338,6 +1337,7 @@ describe("AgentChatPage", () => {
 			);
 
 		await user.click(await findOverviewToggle({ expanded: false }));
+		await user.click(await screen.findByRole("button", { name: "1 branch" }));
 		await clickPullRequestRow();
 		expect(screen.getByRole("tab", { name: "Git" })).toHaveFocus();
 		await findOverviewToggle({ expanded: false });
@@ -1388,6 +1388,7 @@ describe("AgentChatPage", () => {
 		const card = await screen.findByRole("complementary", {
 			name: "Overview",
 		});
+		await user.click(within(card).getByRole("button", { name: "2 branches" }));
 		await user.click(within(card).getByRole("button", { name: /#23020/ }));
 
 		await waitFor(() =>
@@ -1414,6 +1415,9 @@ describe("AgentChatPage", () => {
 		await waitForLoadedChat();
 		await user.click(await findOverviewToggle({ expanded: false }));
 		const card = await screen.findByRole("complementary", { name: "Overview" });
+		await user.click(
+			within(card).getByRole("button", { name: "1 branch", expanded: false }),
+		);
 		await user.pointer({
 			keys: "[MouseRight]",
 			target: within(card).getByRole("button", { name: /#123/ }),
@@ -1447,7 +1451,8 @@ describe("AgentChatPage", () => {
 		const card = await screen.findByRole("complementary", {
 			name: "Overview",
 		});
-		await user.click(within(card).getByText(/#23019/));
+		await user.click(within(card).getByRole("button", { name: "2 branches" }));
+		await user.click(within(card).getByText(/^#23019/));
 
 		expect(screen.getByRole("tab", { name: "Git" })).not.toHaveFocus();
 		screen.getByRole("button", { name: "Toggle panel", expanded: false });
@@ -2020,23 +2025,17 @@ describe("AgentChatPage", () => {
 			chat = mockPreviewChat,
 			workspace = MockWorkspace,
 			experiments = ["open-preview"],
-			collapseAssistantSteps = false,
 		}: {
 			messages?: readonly TypesGen.ChatMessage[];
 			showTerminal?: boolean;
 			chat?: Chat;
 			workspace?: TypesGen.Workspace;
 			experiments?: readonly string[];
-			collapseAssistantSteps?: boolean;
 		}) => {
 			server.use(
 				http.get("/api/v2/experiments", () => HttpResponse.json(experiments)),
 			);
 			const publish = mockChatPageApi(chat);
-			vi.spyOn(API, "getUserPreferenceSettings").mockResolvedValue({
-				...MockUserPreferenceSettings,
-				collapse_assistant_steps: collapseAssistantSteps,
-			});
 			vi.spyOn(API.experimental, "getChatMessages").mockResolvedValue({
 				messages: [...messages],
 				queued_messages: [],
@@ -2044,14 +2043,12 @@ describe("AgentChatPage", () => {
 				snapshot_version: 1,
 			});
 			vi.spyOn(API, "getWorkspace").mockResolvedValue(workspace);
-			vi.spyOn(apiModule, "watchWorkspace").mockImplementation(
-				() =>
-					new OneWayWebSocket({
-						apiRoute: `/api/v2/workspaces/${MockWorkspace.id}/watch-ws`,
-						websocketInit: (url, protocol) =>
-							createMockWebSocket(url, protocol)[0],
-					}),
-			);
+			vi.spyOn(API.streams, "watchWorkspace").mockReturnValue({
+				state: "disconnected",
+				disconnect() {},
+				reconnect() {},
+				dispose() {},
+			});
 			const getAddress = vi
 				.spyOn(API.experimental, "getPreviewAddress")
 				.mockResolvedValue(MockPreviewAddressResponse);
@@ -2298,7 +2295,6 @@ describe("AgentChatPage", () => {
 			});
 			const build = { tool_call_id: "call-6", tool_name: "execute" };
 			const page = renderPreviewChat({
-				collapseAssistantSteps: true,
 				messages: [
 					{ ...MockChatMessage, chat_id: mockPreviewChat.id },
 					message(6, { type: "tool-call", ...build, args: { command: "ls" } }),
@@ -2307,9 +2303,6 @@ describe("AgentChatPage", () => {
 					message(12, { type: "text", text: "The docs are up." }),
 				],
 			});
-			// The build step folds into a summary once the setting applies.
-			await screen.findByRole("button", { name: /^Completed/ });
-
 			await page.user.click(
 				await screen.findByRole("button", { name: "Open preview" }),
 			);

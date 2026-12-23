@@ -482,6 +482,56 @@ func TestUpdateChatModelConfigACLByIDAuthorization(t *testing.T) {
 	}
 }
 
+func TestUpdateRoles(t *testing.T) {
+	t.Parallel()
+
+	db, _ := dbtestutil.NewDB(t)
+	q := dbauthz.New(db, rbac.NewAuthorizer(prometheus.NewRegistry()), slog.Make(), rbactest.AccessControlStorePointer())
+	org := dbgen.Organization(t, db, database.Organization{})
+	ownerID := uuid.New()
+	owner := rbac.Subject{
+		ID:    ownerID.String(),
+		Roles: rbac.RoleIdentifiers{rbac.RoleOwner()},
+		Scope: rbac.ScopeAll,
+	}
+	ctx := dbauthz.As(t.Context(), owner)
+	for _, tc := range []struct {
+		name   string
+		ctx    context.Context
+		userID uuid.UUID
+		deny   bool
+	}{
+		{"OwnerSelf", ctx, ownerID, true},
+		{"OwnerOther", ctx, uuid.New(), false},
+		{"System", dbauthz.AsSystemRestricted(ctx), uuid.New(), false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			user := dbgen.User(t, db, database.User{ID: tc.userID})
+			dbgen.OrganizationMember(t, db, database.OrganizationMember{OrganizationID: org.ID, UserID: user.ID})
+			updated, siteErr := q.UpdateUserRoles(tc.ctx, database.UpdateUserRolesParams{
+				ID:           user.ID,
+				GrantedRoles: []string{codersdk.RoleUserAdmin},
+			})
+			member, orgErr := q.UpdateMemberRoles(tc.ctx, database.UpdateMemberRolesParams{
+				OrgID:        org.ID,
+				UserID:       user.ID,
+				GrantedRoles: []string{codersdk.RoleOrganizationAdmin},
+			})
+			if tc.deny {
+				require.ErrorAs(t, siteErr, &dbauthz.NotAuthorizedError{})
+				require.ErrorAs(t, orgErr, &dbauthz.NotAuthorizedError{})
+				return
+			}
+			require.NoError(t, siteErr)
+			require.Contains(t, updated.RBACRoles, codersdk.RoleUserAdmin)
+			require.NoError(t, orgErr)
+			require.Contains(t, member.Roles, codersdk.RoleOrganizationAdmin)
+		})
+	}
+}
+
 // TestDBAuthzRecursive is a simple test to search for infinite recursion
 // bugs. It isn't perfect, and only catches a subset of the possible bugs
 // as only the first db call will be made. But it is better than nothing.
@@ -1459,6 +1509,18 @@ func (s *MethodTestSuite) TestChats() {
 		dbm.EXPECT().UpdateChatAutomationLastRun(gomock.Any(), arg).Return(int64(1), nil).AnyTimes()
 		check.Args(arg).Asserts(rbac.ResourceChatAutomation, policy.ActionUpdate).Returns(int64(1))
 	}))
+	s.Run("UpdateChatAutomationSettings", s.Mocked(func(dbm *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
+		automation := testutil.Fake(s.T(), faker, database.ChatAutomation{OwnerID: testActorID})
+		target := testutil.Fake(s.T(), faker, database.Chat{OwnerID: testActorID, OrganizationID: automation.OrganizationID})
+		arg := database.UpdateChatAutomationSettingsParams{
+			ID: automation.ID, ReplaceTarget: true, TargetMode: database.ChatAutomationTargetModeExistingChat,
+			TargetChatID: uuid.NullUUID{UUID: target.ID, Valid: true},
+		}
+		dbm.EXPECT().GetChatAutomationByID(gomock.Any(), automation.ID).Return(automation, nil).AnyTimes()
+		dbm.EXPECT().GetChatByID(gomock.Any(), target.ID).Return(target, nil).AnyTimes()
+		dbm.EXPECT().UpdateChatAutomationSettings(gomock.Any(), arg).Return(automation, nil).AnyTimes()
+		check.Args(arg).Asserts(automation, policy.ActionUpdate, target, policy.ActionUpdate).Returns(automation)
+	}))
 	s.Run("UpdateChatAutomationEnabled", s.Mocked(func(dbm *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
 		automation := testutil.Fake(s.T(), faker, database.ChatAutomation{})
 		arg := database.UpdateChatAutomationEnabledParams{ID: automation.ID, Enabled: true}
@@ -1595,6 +1657,18 @@ func (s *MethodTestSuite) TestChats() {
 		ids := []uuid.UUID{chatA.ID, chatB.ID}
 		dbm.EXPECT().GetReadableChatsByIDs(gomock.Any(), ids).Return([]database.Chat{chatA, chatB}, nil).AnyTimes()
 		check.Args(ids).Asserts(chatA, policy.ActionRead, chatB, policy.ActionRead).Returns([]database.Chat{chatA, chatB})
+	}))
+	s.Run("GetChatModelConfigsByAIModelID", s.Mocked(func(dbm *dbmock.MockStore, _ *gofakeit.Faker, check *expects) {
+		aiModelID := uuid.New()
+		dbm.EXPECT().GetAuthorizedChatModelConfigsByAIModelID(gomock.Any(), aiModelID, gomock.Any()).Return([]database.ChatModelConfig{}, nil).AnyTimes()
+		// No asserts here because SQLFilter.
+		check.Args(aiModelID).Asserts()
+	}))
+	s.Run("GetAuthorizedChatModelConfigsByAIModelID", s.Mocked(func(dbm *dbmock.MockStore, _ *gofakeit.Faker, check *expects) {
+		aiModelID := uuid.New()
+		dbm.EXPECT().GetAuthorizedChatModelConfigsByAIModelID(gomock.Any(), aiModelID, gomock.Any()).Return([]database.ChatModelConfig{}, nil).AnyTimes()
+		// No asserts here because callers provide the SQL filter.
+		check.Args(aiModelID, emptyPreparedAuthorized{}).Asserts()
 	}))
 	s.Run("CountChatProjectsByOwnerID", s.Mocked(func(dbm *dbmock.MockStore, _ *gofakeit.Faker, check *expects) {
 		ownerID := uuid.New()
@@ -2433,6 +2507,54 @@ func (s *MethodTestSuite) TestChats() {
 		config := testutil.Fake(s.T(), faker, database.MCPServerConfig{OrganizationID: arg.OrganizationID, Slug: arg.Slug})
 		dbm.EXPECT().GetMCPServerConfigByOrganizationAndSlug(gomock.Any(), arg).Return(config, nil).AnyTimes()
 		check.Args(arg).Asserts(config, policy.ActionRead).Returns(config)
+	}))
+	s.Run("GetMCPServerProducerEventsHead", s.Mocked(func(dbm *dbmock.MockStore, _ *gofakeit.Faker, check *expects) {
+		row := database.GetMCPServerProducerEventsHeadRow{Xmin: 42, Xmax: 43}
+		dbm.EXPECT().GetMCPServerProducerEventsHead(gomock.Any()).Return(row, nil).AnyTimes()
+		check.Args().Asserts(rbac.ResourceSystem, policy.ActionRead).Returns(row)
+	}))
+	s.Run("GetMCPServerProducerEventsPendingAge", s.Mocked(func(dbm *dbmock.MockStore, _ *gofakeit.Faker, check *expects) {
+		dbm.EXPECT().GetMCPServerProducerEventsPendingAge(gomock.Any(), "workspace.build.completed").Return(float64(3), nil).AnyTimes()
+		check.Args("workspace.build.completed").Asserts(rbac.ResourceSystem, policy.ActionRead).Returns(float64(3))
+	}))
+	s.Run("GetMCPServerProducerEventsAfter", s.Mocked(func(dbm *dbmock.MockStore, _ *gofakeit.Faker, check *expects) {
+		arg := database.GetMCPServerProducerEventsAfterParams{EventType: "workspace.build.completed", LimitCount: 10}
+		dbm.EXPECT().GetMCPServerProducerEventsAfter(gomock.Any(), arg).Return([]database.MCPServerProducerEvent{}, nil).AnyTimes()
+		check.Args(arg).Asserts(rbac.ResourceSystem, policy.ActionRead).Returns([]database.MCPServerProducerEvent{})
+	}))
+	s.Run("GetMCPServerProducerChatEventsAfter", s.Mocked(func(dbm *dbmock.MockStore, _ *gofakeit.Faker, check *expects) {
+		arg := database.GetMCPServerProducerChatEventsAfterParams{EventType: "chat.status_changed", LimitCount: 10}
+		dbm.EXPECT().GetAuthorizedMCPServerProducerChatEventsAfter(gomock.Any(), arg, gomock.Any()).Return([]database.GetMCPServerProducerChatEventsAfterRow{}, nil).AnyTimes()
+		// No asserts here because SQLFilter.
+		check.Args(arg).Asserts()
+	}))
+	s.Run("GetAuthorizedMCPServerProducerChatEventsAfter", s.Mocked(func(dbm *dbmock.MockStore, _ *gofakeit.Faker, check *expects) {
+		arg := database.GetMCPServerProducerChatEventsAfterParams{EventType: "chat.status_changed", LimitCount: 10}
+		dbm.EXPECT().GetAuthorizedMCPServerProducerChatEventsAfter(gomock.Any(), arg, gomock.Any()).Return([]database.GetMCPServerProducerChatEventsAfterRow{}, nil).AnyTimes()
+		// No asserts here because it re-routes through the SQLFilter method.
+		check.Args(arg, emptyPreparedAuthorized{}).Asserts()
+	}))
+	s.Run("GetMCPServerProducerWorkspaceEventsAfter", s.Mocked(func(dbm *dbmock.MockStore, _ *gofakeit.Faker, check *expects) {
+		arg := database.GetMCPServerProducerWorkspaceEventsAfterParams{EventType: "workspace.build.completed", LimitCount: 10}
+		dbm.EXPECT().GetAuthorizedMCPServerProducerWorkspaceEventsAfter(gomock.Any(), arg, gomock.Any()).Return([]database.GetMCPServerProducerWorkspaceEventsAfterRow{}, nil).AnyTimes()
+		// No asserts here because SQLFilter.
+		check.Args(arg).Asserts()
+	}))
+	s.Run("GetAuthorizedMCPServerProducerWorkspaceEventsAfter", s.Mocked(func(dbm *dbmock.MockStore, _ *gofakeit.Faker, check *expects) {
+		arg := database.GetMCPServerProducerWorkspaceEventsAfterParams{EventType: "workspace.build.completed", LimitCount: 10}
+		dbm.EXPECT().GetAuthorizedMCPServerProducerWorkspaceEventsAfter(gomock.Any(), arg, gomock.Any()).Return([]database.GetMCPServerProducerWorkspaceEventsAfterRow{}, nil).AnyTimes()
+		// No asserts here because it re-routes through the SQLFilter method.
+		check.Args(arg, emptyPreparedAuthorized{}).Asserts()
+	}))
+	s.Run("DeleteOldMCPServerProducerEvents", s.Mocked(func(dbm *dbmock.MockStore, _ *gofakeit.Faker, check *expects) {
+		arg := database.DeleteOldMCPServerProducerEventsParams{BeforeTime: dbtime.Now(), LimitCount: 10}
+		dbm.EXPECT().DeleteOldMCPServerProducerEvents(gomock.Any(), arg).Return(int64(1), nil).AnyTimes()
+		check.Args(arg).Asserts(rbac.ResourceSystem, policy.ActionDelete).Returns(int64(1))
+	}))
+	s.Run("InsertMCPServerProducerEvent", s.Mocked(func(dbm *dbmock.MockStore, _ *gofakeit.Faker, check *expects) {
+		arg := database.InsertMCPServerProducerEventParams{EventType: "workspace.build.completed", Data: []byte("{}")}
+		dbm.EXPECT().InsertMCPServerProducerEvent(gomock.Any(), arg).Return(nil).AnyTimes()
+		check.Args(arg).Asserts(rbac.ResourceSystem, policy.ActionCreate).Returns()
 	}))
 	s.Run("GetMCPServerConfigsByOrganization", s.Mocked(func(dbm *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
 		orgID := uuid.New()
@@ -3974,19 +4096,6 @@ func (s *MethodTestSuite) TestUser() {
 		dbm.EXPECT().UpdateUserCodeDiffDisplayMode(gomock.Any(), arg).Return("always_collapsed", nil).AnyTimes()
 		check.Args(arg).Asserts(u, policy.ActionUpdatePersonal).Returns("always_collapsed")
 	}))
-	s.Run("GetUserCollapseAssistantSteps", s.Mocked(func(dbm *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
-		u := testutil.Fake(s.T(), faker, database.User{})
-		dbm.EXPECT().GetUserByID(gomock.Any(), u.ID).Return(u, nil).AnyTimes()
-		dbm.EXPECT().GetUserCollapseAssistantSteps(gomock.Any(), u.ID).Return(false, nil).AnyTimes()
-		check.Args(u.ID).Asserts(u, policy.ActionReadPersonal).Returns(false)
-	}))
-	s.Run("UpdateUserCollapseAssistantSteps", s.Mocked(func(dbm *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
-		u := testutil.Fake(s.T(), faker, database.User{})
-		arg := database.UpdateUserCollapseAssistantStepsParams{UserID: u.ID, CollapseAssistantSteps: true}
-		dbm.EXPECT().GetUserByID(gomock.Any(), u.ID).Return(u, nil).AnyTimes()
-		dbm.EXPECT().UpdateUserCollapseAssistantSteps(gomock.Any(), arg).Return(true, nil).AnyTimes()
-		check.Args(arg).Asserts(u, policy.ActionUpdatePersonal).Returns(true)
-	}))
 	s.Run("GetUserAgentChatOverviewOpen", s.Mocked(func(dbm *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
 		u := testutil.Fake(s.T(), faker, database.User{})
 		dbm.EXPECT().GetUserByID(gomock.Any(), u.ID).Return(u, nil).AnyTimes()
@@ -4025,6 +4134,19 @@ func (s *MethodTestSuite) TestUser() {
 		dbm.EXPECT().GetUserByID(gomock.Any(), u.ID).Return(u, nil).AnyTimes()
 		dbm.EXPECT().UpdateUserChatOverviewSectionOrder(gomock.Any(), arg).Return(`["subagents"]`, nil).AnyTimes()
 		check.Args(arg).Asserts(u, policy.ActionUpdatePersonal).Returns(`["subagents"]`)
+	}))
+	s.Run("GetUserFavoriteModelIDs", s.Mocked(func(dbm *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
+		u := testutil.Fake(s.T(), faker, database.User{})
+		dbm.EXPECT().GetUserByID(gomock.Any(), u.ID).Return(u, nil).AnyTimes()
+		dbm.EXPECT().GetUserFavoriteModelIDs(gomock.Any(), u.ID).Return(`["model"]`, nil).AnyTimes()
+		check.Args(u.ID).Asserts(u, policy.ActionReadPersonal).Returns(`["model"]`)
+	}))
+	s.Run("UpdateUserFavoriteModelIDs", s.Mocked(func(dbm *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
+		u := testutil.Fake(s.T(), faker, database.User{})
+		arg := database.UpdateUserFavoriteModelIDsParams{UserID: u.ID, FavoriteModelIDs: `["model"]`}
+		dbm.EXPECT().GetUserByID(gomock.Any(), u.ID).Return(u, nil).AnyTimes()
+		dbm.EXPECT().UpdateUserFavoriteModelIDs(gomock.Any(), arg).Return(`["model"]`, nil).AnyTimes()
+		check.Args(arg).Asserts(u, policy.ActionUpdatePersonal).Returns(`["model"]`)
 	}))
 	s.Run("ListUserChatCompactionThresholds", s.Mocked(func(dbm *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
 		u := testutil.Fake(s.T(), faker, database.User{})
@@ -5246,8 +5368,8 @@ func (s *MethodTestSuite) TestWorkspacePortSharing() {
 			Port:        ps.Port,
 		}
 		dbm.EXPECT().GetWorkspaceByID(gomock.Any(), ws.ID).Return(ws, nil).AnyTimes()
-		dbm.EXPECT().DeleteWorkspaceAgentPortShare(gomock.Any(), arg).Return(nil).AnyTimes()
-		check.Args(arg).Asserts(ws, policy.ActionUpdate).Returns()
+		dbm.EXPECT().DeleteWorkspaceAgentPortShare(gomock.Any(), arg).Return(ps, nil).AnyTimes()
+		check.Args(arg).Asserts(ws, policy.ActionUpdate).Returns(ps)
 	}))
 	s.Run("DeleteWorkspaceAgentPortSharesByTemplate", s.Mocked(func(dbm *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
 		tpl := testutil.Fake(s.T(), faker, database.Template{})
@@ -7757,6 +7879,15 @@ func TestGetTotalChatMessageRuntimeMsInRange_HumanRolesDenied(t *testing.T) {
 	}
 }
 
+// denySiteWideAIBridgeInterceptionRead allows every check except reading
+// interceptions site-wide, as for a viewer with only an organization role.
+func denySiteWideAIBridgeInterceptionRead(_ context.Context, _ rbac.Subject, _ policy.Action, obj rbac.Object) error {
+	if obj.Type == rbac.ResourceAibridgeInterception.Type && obj.OrgID == "" && obj.Owner == "" {
+		return xerrors.New("site-wide interception read denied")
+	}
+	return nil
+}
+
 func (s *MethodTestSuite) TestAIBridge() {
 	s.Run("InsertAIBridgeInterception", s.Mocked(func(db *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
 		initID := uuid.UUID{3}
@@ -7768,7 +7899,7 @@ func (s *MethodTestSuite) TestAIBridge() {
 		intID := uuid.UUID{2}
 		intc := testutil.Fake(s.T(), faker, database.AIBridgeInterception{ID: intID, InitiatorID: initID})
 
-		params := database.InsertAIBridgeInterceptionParams{ID: intc.ID, InitiatorID: intc.InitiatorID, Provider: intc.Provider, Model: intc.Model}
+		params := database.InsertAIBridgeInterceptionParams{ID: intc.ID, InitiatorID: intc.InitiatorID, OrganizationID: intc.OrganizationID, Provider: intc.Provider, Model: intc.Model}
 		db.EXPECT().GetUserByID(gomock.Any(), initID).Return(user, nil).AnyTimes() // Validation.
 		db.EXPECT().InsertAIBridgeInterception(gomock.Any(), params).Return(intc, nil).AnyTimes()
 		check.Args(params).Asserts(intc, policy.ActionCreate)
@@ -7840,6 +7971,14 @@ func (s *MethodTestSuite) TestAIBridge() {
 		b := testutil.Fake(s.T(), faker, database.AIBridgeInterception{})
 		db.EXPECT().GetAIBridgeInterceptions(gomock.Any()).Return([]database.AIBridgeInterception{a, b}, nil).AnyTimes()
 		check.Args().Asserts(a, policy.ActionRead, b, policy.ActionRead).Returns([]database.AIBridgeInterception{a, b})
+	}))
+
+	s.Run("GetAIBridgeInterceptionOwnersByIDs", s.Mocked(func(db *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
+		a := testutil.Fake(s.T(), faker, database.GetAIBridgeInterceptionOwnersByIDsRow{})
+		b := testutil.Fake(s.T(), faker, database.GetAIBridgeInterceptionOwnersByIDsRow{})
+		ids := []uuid.UUID{a.ID, b.ID}
+		db.EXPECT().GetAIBridgeInterceptionOwnersByIDs(gomock.Any(), ids).Return([]database.GetAIBridgeInterceptionOwnersByIDsRow{a, b}, nil).AnyTimes()
+		check.Args(ids).Asserts(a, policy.ActionRead, b, policy.ActionRead).Returns([]database.GetAIBridgeInterceptionOwnersByIDsRow{a, b})
 	}))
 
 	s.Run("GetAIBridgeTokenUsagesByInterceptionID", s.Mocked(func(db *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
@@ -7930,37 +8069,92 @@ func (s *MethodTestSuite) TestAIBridge() {
 
 	s.Run("GetAIBridgeSessionTopDomains", s.Mocked(func(db *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
 		params := database.GetAIBridgeSessionTopDomainsParams{SessionID: "sess", Limit: 5}
-		db.EXPECT().GetAIBridgeSessionTopDomains(gomock.Any(), params).Return([]database.GetAIBridgeSessionTopDomainsRow{}, nil).AnyTimes()
-		check.Args(params).Asserts(rbac.ResourceAibridgeInterception, policy.ActionRead).Returns([]database.GetAIBridgeSessionTopDomainsRow{})
+		db.EXPECT().GetAuthorizedAIBridgeSessionTopDomains(gomock.Any(), params, gomock.Any()).Return([]database.GetAIBridgeSessionTopDomainsRow{}, nil).AnyTimes()
+		// No asserts here because SQLFilter.
+		check.Args(params).Asserts().Returns([]database.GetAIBridgeSessionTopDomainsRow{})
+	}))
+
+	s.Run("GetAuthorizedAIBridgeSessionTopDomains", s.Mocked(func(db *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
+		params := database.GetAIBridgeSessionTopDomainsParams{SessionID: "sess", Limit: 5}
+		db.EXPECT().GetAuthorizedAIBridgeSessionTopDomains(gomock.Any(), params, gomock.Any()).Return([]database.GetAIBridgeSessionTopDomainsRow{}, nil).AnyTimes()
+		// No asserts here because SQLFilter.
+		check.Args(params, emptyPreparedAuthorized{}).Asserts()
 	}))
 
 	s.Run("ListAIBridgeSessionNetworkCalls", s.Mocked(func(db *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
 		params := database.ListAIBridgeSessionNetworkCallsParams{SessionID: "sess", Limit: 1000}
-		db.EXPECT().ListAIBridgeSessionNetworkCalls(gomock.Any(), params).Return([]database.BoundaryLog{}, nil).AnyTimes()
-		check.Args(params).Asserts(rbac.ResourceAibridgeInterception, policy.ActionRead).Returns([]database.BoundaryLog{})
+		db.EXPECT().ListAuthorizedAIBridgeSessionNetworkCalls(gomock.Any(), params, gomock.Any()).Return([]database.BoundaryLog{}, nil).AnyTimes()
+		// No asserts here because SQLFilter.
+		check.Args(params).Asserts().Returns([]database.BoundaryLog{})
+	}))
+
+	s.Run("ListAuthorizedAIBridgeSessionNetworkCalls", s.Mocked(func(db *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
+		params := database.ListAIBridgeSessionNetworkCallsParams{SessionID: "sess", Limit: 1000}
+		db.EXPECT().ListAuthorizedAIBridgeSessionNetworkCalls(gomock.Any(), params, gomock.Any()).Return([]database.BoundaryLog{}, nil).AnyTimes()
+		// No asserts here because SQLFilter.
+		check.Args(params, emptyPreparedAuthorized{}).Asserts()
 	}))
 
 	s.Run("ListAIBridgeTokenUsagesByInterceptionIDs", s.Mocked(func(db *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
-		ids := []uuid.UUID{{1}}
+		intc := testutil.Fake(s.T(), faker, database.GetAIBridgeInterceptionOwnersByIDsRow{})
+		ids := []uuid.UUID{intc.ID}
+		db.EXPECT().GetAIBridgeInterceptionOwnersByIDs(gomock.Any(), ids).Return([]database.GetAIBridgeInterceptionOwnersByIDsRow{intc}, nil).AnyTimes()
 		db.EXPECT().ListAIBridgeTokenUsagesByInterceptionIDs(gomock.Any(), ids).Return([]database.AIBridgeTokenUsage{}, nil).AnyTimes()
+		// A site-wide reader passes the first check, so no row is read.
 		check.Args(ids).Asserts(rbac.ResourceAibridgeInterception, policy.ActionRead).Returns([]database.AIBridgeTokenUsage{})
 	}))
 
 	s.Run("ListAIBridgeUserPromptsByInterceptionIDs", s.Mocked(func(db *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
-		ids := []uuid.UUID{{1}}
+		intc := testutil.Fake(s.T(), faker, database.GetAIBridgeInterceptionOwnersByIDsRow{})
+		ids := []uuid.UUID{intc.ID}
+		db.EXPECT().GetAIBridgeInterceptionOwnersByIDs(gomock.Any(), ids).Return([]database.GetAIBridgeInterceptionOwnersByIDsRow{intc}, nil).AnyTimes()
 		db.EXPECT().ListAIBridgeUserPromptsByInterceptionIDs(gomock.Any(), ids).Return([]database.AIBridgeUserPrompt{}, nil).AnyTimes()
+		// A site-wide reader passes the first check, so no row is read.
 		check.Args(ids).Asserts(rbac.ResourceAibridgeInterception, policy.ActionRead).Returns([]database.AIBridgeUserPrompt{})
 	}))
 
+	// A viewer without site-wide read is authorized per interception.
+	s.Run("ListAIBridgeUserPromptsByInterceptionIDs", s.Mocked(func(db *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
+		intc := testutil.Fake(s.T(), faker, database.GetAIBridgeInterceptionOwnersByIDsRow{})
+		ids := []uuid.UUID{intc.ID}
+		db.EXPECT().GetAIBridgeInterceptionOwnersByIDs(gomock.Any(), ids).Return([]database.GetAIBridgeInterceptionOwnersByIDsRow{intc}, nil).AnyTimes()
+		db.EXPECT().ListAIBridgeUserPromptsByInterceptionIDs(gomock.Any(), ids).Return([]database.AIBridgeUserPrompt{}, nil).AnyTimes()
+		check.Args(ids).
+			WithSuccessAuthorizer(denySiteWideAIBridgeInterceptionRead).
+			Asserts(rbac.ResourceAibridgeInterception, policy.ActionRead, intc, policy.ActionRead).
+			Returns([]database.AIBridgeUserPrompt{})
+	}))
+
+	// The child tables have no foreign key to their interception, so an ID
+	// with no interception must be refused, not skipped.
+	s.Run("ListAIBridgeUserPromptsByInterceptionIDs", s.Mocked(func(db *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
+		intc := testutil.Fake(s.T(), faker, database.GetAIBridgeInterceptionOwnersByIDsRow{})
+		missing := uuid.New()
+		ids := []uuid.UUID{intc.ID, missing}
+		db.EXPECT().GetAIBridgeInterceptionOwnersByIDs(gomock.Any(), ids).Return([]database.GetAIBridgeInterceptionOwnersByIDsRow{intc}, nil).AnyTimes()
+		check.Args(ids).
+			WithSuccessAuthorizer(denySiteWideAIBridgeInterceptionRead).
+			Asserts(rbac.ResourceAibridgeInterception, policy.ActionRead).
+			Errors(dbauthz.NotAuthorizedError{
+				Err: xerrors.Errorf("aibridge interception %q not found", missing),
+			})
+	}))
+
 	s.Run("ListAIBridgeToolUsagesByInterceptionIDs", s.Mocked(func(db *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
-		ids := []uuid.UUID{{1}}
+		intc := testutil.Fake(s.T(), faker, database.GetAIBridgeInterceptionOwnersByIDsRow{})
+		ids := []uuid.UUID{intc.ID}
+		db.EXPECT().GetAIBridgeInterceptionOwnersByIDs(gomock.Any(), ids).Return([]database.GetAIBridgeInterceptionOwnersByIDsRow{intc}, nil).AnyTimes()
 		db.EXPECT().ListAIBridgeToolUsagesByInterceptionIDs(gomock.Any(), ids).Return([]database.AIBridgeToolUsage{}, nil).AnyTimes()
+		// A site-wide reader passes the first check, so no row is read.
 		check.Args(ids).Asserts(rbac.ResourceAibridgeInterception, policy.ActionRead).Returns([]database.AIBridgeToolUsage{})
 	}))
 
 	s.Run("ListAIBridgeModelThoughtsByInterceptionIDs", s.Mocked(func(db *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
-		ids := []uuid.UUID{{1}}
+		intc := testutil.Fake(s.T(), faker, database.GetAIBridgeInterceptionOwnersByIDsRow{})
+		ids := []uuid.UUID{intc.ID}
+		db.EXPECT().GetAIBridgeInterceptionOwnersByIDs(gomock.Any(), ids).Return([]database.GetAIBridgeInterceptionOwnersByIDsRow{intc}, nil).AnyTimes()
 		db.EXPECT().ListAIBridgeModelThoughtsByInterceptionIDs(gomock.Any(), ids).Return([]database.AIBridgeModelThought{}, nil).AnyTimes()
+		// A site-wide reader passes the first check, so no row is read.
 		check.Args(ids).Asserts(rbac.ResourceAibridgeInterception, policy.ActionRead).Returns([]database.AIBridgeModelThought{})
 	}))
 
@@ -8016,35 +8210,82 @@ func (s *MethodTestSuite) TestAIBridge() {
 		}).Asserts(rbac.ResourceAIModelConfig.InOrg(orgID), policy.ActionRead)
 	}))
 
-	s.Run("GetOrganizationAIProviderModelConfig", s.Mocked(func(db *dbmock.MockStore, _ *gofakeit.Faker, check *expects) {
-		orgID := uuid.New()
-		price := database.AIModelConfig{OrganizationID: orgID, ProviderID: uuid.New(), Model: "claude-sonnet-4-5"}
-		db.EXPECT().GetOrganizationAIProviderModelConfig(gomock.Any(), gomock.Any()).Return(price, nil).AnyTimes()
-		check.Args(database.GetOrganizationAIProviderModelConfigParams{
-			OrganizationID: orgID,
-			ProviderID:     price.ProviderID,
-			Model:          price.Model,
-		}).Asserts(rbac.ResourceAIModelConfig.InOrg(orgID), policy.ActionRead).Returns(price)
+	s.Run("GetAIModelByID", s.Mocked(func(db *dbmock.MockStore, _ *gofakeit.Faker, check *expects) {
+		model := database.AIModel{ID: uuid.New(), OrganizationID: uuid.New(), ProviderID: uuid.New(), Model: "claude-sonnet-4-5", State: "active"}
+		db.EXPECT().GetAIModelByID(gomock.Any(), model.ID).Return(model, nil).AnyTimes()
+		check.Args(model.ID).Asserts(model, policy.ActionRead).Returns(model)
 	}))
 
-	s.Run("UpsertOrganizationAIProviderModelConfig", s.Mocked(func(db *dbmock.MockStore, _ *gofakeit.Faker, check *expects) {
-		orgID := uuid.New()
-		db.EXPECT().UpsertOrganizationAIProviderModelConfig(gomock.Any(), gomock.Any()).Return(nil).AnyTimes()
-		check.Args(database.UpsertOrganizationAIProviderModelConfigParams{
-			OrganizationID: orgID,
-			ProviderID:     uuid.New(),
-			Model:          "claude-sonnet-4-5",
-		}).Asserts(rbac.ResourceAIModelConfig.InOrg(orgID), policy.ActionUpdate)
+	s.Run("GetActiveAIModelByKey", s.Mocked(func(db *dbmock.MockStore, _ *gofakeit.Faker, check *expects) {
+		model := database.AIModel{ID: uuid.New(), OrganizationID: uuid.New(), ProviderID: uuid.New(), Model: "claude-sonnet-4-5", State: "active"}
+		db.EXPECT().GetActiveAIModelByKey(gomock.Any(), gomock.Any()).Return(model, nil).AnyTimes()
+		check.Args(database.GetActiveAIModelByKeyParams{
+			OrganizationID: model.OrganizationID,
+			ProviderID:     model.ProviderID,
+			Model:          model.Model,
+		}).Asserts(rbac.ResourceAIModelConfig.InOrg(model.OrganizationID), policy.ActionRead).Returns(model)
 	}))
 
-	s.Run("DeleteOrganizationAIProviderModelConfig", s.Mocked(func(db *dbmock.MockStore, _ *gofakeit.Faker, check *expects) {
+	s.Run("GetAIModels", s.Mocked(func(db *dbmock.MockStore, _ *gofakeit.Faker, check *expects) {
 		orgID := uuid.New()
-		db.EXPECT().DeleteOrganizationAIProviderModelConfig(gomock.Any(), gomock.Any()).Return(int64(1), nil).AnyTimes()
-		check.Args(database.DeleteOrganizationAIProviderModelConfigParams{
+		rows := []database.GetAIModelsRow{{AIModel: database.AIModel{ID: uuid.New(), OrganizationID: orgID}}}
+		db.EXPECT().GetAIModels(gomock.Any(), gomock.Any()).Return(rows, nil).AnyTimes()
+		check.Args(database.GetAIModelsParams{
 			OrganizationID: orgID,
-			ProviderID:     uuid.New(),
-			Model:          "claude-sonnet-4-5",
-		}).Asserts(rbac.ResourceAIModelConfig.InOrg(orgID), policy.ActionDelete).Returns(int64(1))
+			States:         []string{"active"},
+		}).Asserts(rbac.ResourceAIModelConfig.InOrg(orgID), policy.ActionRead).Returns(rows)
+	}))
+
+	s.Run("InsertAIModel", s.Mocked(func(db *dbmock.MockStore, _ *gofakeit.Faker, check *expects) {
+		model := database.AIModel{ID: uuid.New(), OrganizationID: uuid.New(), ProviderID: uuid.New(), Model: "claude-sonnet-4-5", State: "active"}
+		db.EXPECT().InsertAIModel(gomock.Any(), gomock.Any()).Return(model, nil).AnyTimes()
+		check.Args(database.InsertAIModelParams{
+			OrganizationID: model.OrganizationID,
+			ProviderID:     model.ProviderID,
+			Model:          model.Model,
+		}).Asserts(rbac.ResourceAIModelConfig.InOrg(model.OrganizationID), policy.ActionCreate).Returns(model)
+	}))
+
+	s.Run("EnsureActiveAIModel", s.Mocked(func(db *dbmock.MockStore, _ *gofakeit.Faker, check *expects) {
+		model := database.AIModel{ID: uuid.New(), OrganizationID: uuid.New(), ProviderID: uuid.New(), Model: "claude-sonnet-4-5", State: "active"}
+		db.EXPECT().EnsureActiveAIModel(gomock.Any(), gomock.Any()).Return(model, nil).AnyTimes()
+		check.Args(database.EnsureActiveAIModelParams{
+			OrganizationID: model.OrganizationID,
+			ProviderID:     model.ProviderID,
+			Model:          model.Model,
+		}).Asserts(rbac.ResourceAIModelConfig.InOrg(model.OrganizationID), policy.ActionCreate).Returns(model)
+	}))
+
+	s.Run("RetireAIModel", s.Mocked(func(db *dbmock.MockStore, _ *gofakeit.Faker, check *expects) {
+		model := database.AIModel{ID: uuid.New(), OrganizationID: uuid.New(), ProviderID: uuid.New(), Model: "claude-sonnet-4-5", State: "active"}
+		retired := model
+		retired.State = "retired"
+		db.EXPECT().GetAIModelByID(gomock.Any(), model.ID).Return(model, nil).AnyTimes()
+		db.EXPECT().RetireAIModel(gomock.Any(), model.ID).Return(retired, nil).AnyTimes()
+		check.Args(model.ID).Asserts(model, policy.ActionDelete).Returns(retired)
+	}))
+
+	s.Run("InsertAIModelOrgPrice", s.Mocked(func(db *dbmock.MockStore, _ *gofakeit.Faker, check *expects) {
+		model := database.AIModel{ID: uuid.New(), OrganizationID: uuid.New(), ProviderID: uuid.New(), Model: "claude-sonnet-4-5", State: "active"}
+		price := database.AIModelOrgPrice{ID: uuid.New(), AIModelID: model.ID, InputPrice: sql.NullInt64{Int64: 1, Valid: true}}
+		db.EXPECT().GetAIModelByID(gomock.Any(), model.ID).Return(model, nil).AnyTimes()
+		db.EXPECT().InsertAIModelOrgPrice(gomock.Any(), gomock.Any()).Return(price, nil).AnyTimes()
+		check.Args(database.InsertAIModelOrgPriceParams{
+			AIModelID:  model.ID,
+			InputPrice: price.InputPrice,
+		}).Asserts(model, policy.ActionUpdate).Returns(price)
+	}))
+
+	s.Run("InsertActiveAIModelOrgPrice", s.Mocked(func(db *dbmock.MockStore, _ *gofakeit.Faker, check *expects) {
+		model := database.AIModel{ID: uuid.New(), OrganizationID: uuid.New(), ProviderID: uuid.New(), Model: "claude-sonnet-4-5", State: "active"}
+		price := database.AIModelOrgPrice{ID: uuid.New(), AIModelID: model.ID, InputPrice: sql.NullInt64{Int64: 1, Valid: true}}
+		db.EXPECT().GetAIModelByID(gomock.Any(), model.ID).Return(model, nil).AnyTimes()
+		db.EXPECT().InsertActiveAIModelOrgPrice(gomock.Any(), gomock.Any()).Return(price, nil).AnyTimes()
+		check.Args(database.InsertActiveAIModelOrgPriceParams{
+			AIModelID:      model.ID,
+			OrganizationID: model.OrganizationID,
+			InputPrice:     price.InputPrice,
+		}).Asserts(model, policy.ActionUpdate).Returns(price)
 	}))
 
 	s.Run("GetAIModelPrices", s.Mocked(func(db *dbmock.MockStore, _ *gofakeit.Faker, check *expects) {
@@ -8970,5 +9211,275 @@ func TestAsExternalAuthChecker(t *testing.T) {
 			err := auth.Authorize(ctx, actor, policy.ActionRead, res)
 			require.Error(t, err, "%s read should be denied", res.Type)
 		}
+	})
+}
+
+func TestChatAuthorization_TxCachedRBAC(t *testing.T) {
+	t.Parallel()
+
+	ownerID := uuid.New()
+	orgID := uuid.New()
+	chat := database.Chat{ID: uuid.New(), OwnerID: ownerID, OrganizationID: orgID}
+
+	actor := rbac.Subject{
+		ID:     ownerID.String(),
+		Roles:  rbac.RoleIdentifiers{rbac.RoleOwner()},
+		Groups: []string{orgID.String()},
+		Scope:  rbac.ScopeAll,
+	}
+	allowAll := &rbactest.RecordingAuthorizer{
+		Wrapped: (&rbactest.FakeAuthorizer{}).AlwaysReturn(nil),
+	}
+	snapshotOpts := &database.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true}
+
+	// newStore returns a dbauthz store over a mock whose InTx runs the
+	// callback on the mock itself.
+	newStore := func(t *testing.T, auth rbac.Authorizer) (database.Store, *dbmock.MockStore) {
+		dbm := dbmock.NewMockStore(gomock.NewController(t))
+		dbm.EXPECT().Wrappers().AnyTimes().Return([]string{})
+		dbm.EXPECT().InTx(gomock.Any(), gomock.Any()).AnyTimes().DoAndReturn(
+			func(f func(database.Store) error, _ *database.TxOptions) error {
+				return f(dbm)
+			},
+		)
+		return dbauthz.New(dbm, auth, slogtest.Make(t, &slogtest.Options{IgnoreErrors: true}), rbactest.AccessControlStorePointer()), dbm
+	}
+
+	t.Run("LockedSkipsReads", func(t *testing.T) {
+		t.Parallel()
+
+		ctx := dbauthz.As(context.Background(), actor)
+		q, dbm := newStore(t, allowAll)
+		// One GetChatByID for the lock's own authorization; every later
+		// chat-scoped call must use the remembered chat.
+		dbm.EXPECT().GetChatByID(gomock.Any(), chat.ID).Return(chat, nil)
+		dbm.EXPECT().LockChatAndBumpSnapshotVersion(gomock.Any(), chat.ID).Return(chat, nil)
+		dbm.EXPECT().UpdateChatExecutionState(gomock.Any(), gomock.Any()).Return(chat, nil)
+		dbm.EXPECT().UpdateChatRetryState(gomock.Any(), gomock.Any()).Return(chat, nil)
+		dbm.EXPECT().IncrementChatGenerationAttempt(gomock.Any(), chat.ID).Return(int64(1), nil)
+		dbm.EXPECT().InsertChatMessages(gomock.Any(), gomock.Any()).Return(nil, nil)
+		dbm.EXPECT().CountChatQueuedMessages(gomock.Any(), chat.ID).Return(int64(0), nil)
+		dbm.EXPECT().IsChatHeartbeatStale(gomock.Any(), gomock.Any()).Return(false, nil)
+		dbm.EXPECT().UpsertChatHeartbeat(gomock.Any(), gomock.Any()).Return(nil)
+		dbm.EXPECT().GetLastChatMessageByRole(gomock.Any(), gomock.Any()).Return(database.ChatMessage{}, nil)
+		dbm.EXPECT().GetChatMessagesByChatID(gomock.Any(), gomock.Any()).Return(nil, nil)
+		dbm.EXPECT().GetChatMessagesForPromptByChatID(gomock.Any(), chat.ID).Return(nil, nil)
+		dbm.EXPECT().UpdateChatLastTurnSummary(gomock.Any(), gomock.Any()).Return(int64(1), nil)
+		dbm.EXPECT().UpdateChatSummary(gomock.Any(), gomock.Any()).Return(int64(1), nil)
+		dbm.EXPECT().GetChatTurnStartID(gomock.Any(), gomock.Any()).Return(int64(1), nil)
+
+		err := q.InTx(func(tx database.Store) error {
+			_, err := tx.LockChatAndBumpSnapshotVersion(ctx, chat.ID)
+			require.NoError(t, err)
+			_, err = tx.UpdateChatExecutionState(ctx, database.UpdateChatExecutionStateParams{ID: chat.ID})
+			require.NoError(t, err)
+			_, err = tx.UpdateChatRetryState(ctx, database.UpdateChatRetryStateParams{ID: chat.ID})
+			require.NoError(t, err)
+			_, err = tx.IncrementChatGenerationAttempt(ctx, chat.ID)
+			require.NoError(t, err)
+			_, err = tx.InsertChatMessages(ctx, database.InsertChatMessagesParams{ChatID: chat.ID})
+			require.NoError(t, err)
+			_, err = tx.CountChatQueuedMessages(ctx, chat.ID)
+			require.NoError(t, err)
+			_, err = tx.IsChatHeartbeatStale(ctx, database.IsChatHeartbeatStaleParams{ChatID: chat.ID})
+			require.NoError(t, err)
+			require.NoError(t, tx.UpsertChatHeartbeat(ctx, database.UpsertChatHeartbeatParams{ChatID: chat.ID}))
+			_, err = tx.GetLastChatMessageByRole(ctx, database.GetLastChatMessageByRoleParams{ChatID: chat.ID})
+			require.NoError(t, err)
+			_, err = tx.GetChatMessagesByChatID(ctx, database.GetChatMessagesByChatIDParams{ChatID: chat.ID})
+			require.NoError(t, err)
+			_, err = tx.GetChatMessagesForPromptByChatID(ctx, chat.ID)
+			require.NoError(t, err)
+			_, err = tx.UpdateChatLastTurnSummary(ctx, database.UpdateChatLastTurnSummaryParams{ID: chat.ID})
+			require.NoError(t, err)
+			_, err = tx.UpdateChatSummary(ctx, database.UpdateChatSummaryParams{ID: chat.ID})
+			require.NoError(t, err)
+			_, err = tx.GetChatTurnStartID(ctx, database.GetChatTurnStartIDParams{ChatID: chat.ID})
+			require.NoError(t, err)
+			return nil
+		}, nil)
+		require.NoError(t, err)
+	})
+
+	// Each case calls GetChatQueuedMessageHead twice after an optional
+	// GetChatByID and expects the given number of underlying GetChatByID
+	// calls.
+	for _, tc := range []struct {
+		name      string
+		run       func(q database.Store, body func(database.Store) error) error
+		readFirst bool
+		reads     int
+	}{
+		{
+			name:  "NoTx",
+			run:   func(q database.Store, body func(database.Store) error) error { return body(q) },
+			reads: 2,
+		},
+		{
+			name: "ReadCommitted",
+			run: func(q database.Store, body func(database.Store) error) error {
+				return q.InTx(body, nil)
+			},
+			readFirst: true,
+			reads:     3,
+		},
+		{
+			name: "Snapshot",
+			run: func(q database.Store, body func(database.Store) error) error {
+				return q.InTx(body, snapshotOpts)
+			},
+			readFirst: true,
+			reads:     1,
+		},
+		{
+			name: "SnapshotNestedInReadCommitted",
+			run: func(q database.Store, body func(database.Store) error) error {
+				return q.InTx(func(tx database.Store) error {
+					return tx.InTx(body, snapshotOpts)
+				}, nil)
+			},
+			reads: 2,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			ctx := dbauthz.As(context.Background(), actor)
+			q, dbm := newStore(t, allowAll)
+			dbm.EXPECT().GetChatByID(gomock.Any(), chat.ID).Times(tc.reads).Return(chat, nil)
+			dbm.EXPECT().GetChatQueuedMessageHead(gomock.Any(), chat.ID).Times(2).Return(database.ChatQueuedMessage{}, nil)
+
+			err := tc.run(q, func(tx database.Store) error {
+				if tc.readFirst {
+					_, err := tx.GetChatByID(ctx, chat.ID)
+					require.NoError(t, err)
+				}
+				for range 2 {
+					_, err := tx.GetChatQueuedMessageHead(ctx, chat.ID)
+					require.NoError(t, err)
+				}
+				return nil
+			})
+			require.NoError(t, err)
+		})
+	}
+
+	t.Run("RealAuthorizer", func(t *testing.T) {
+		t.Parallel()
+
+		auth := rbac.NewStrictCachingAuthorizer(prometheus.NewRegistry())
+		memberRole, err := rbac.RoleByName(rbac.RoleMember())
+		require.NoError(t, err)
+		agentsAccessRole, err := rbac.RoleByName(rbac.ScopedRoleAgentsAccess(orgID))
+		require.NoError(t, err)
+		member := func(id uuid.UUID) context.Context {
+			return dbauthz.As(context.Background(), rbac.Subject{
+				ID:    id.String(),
+				Roles: rbac.Roles{memberRole, agentsAccessRole},
+				Scope: rbac.ScopeAll,
+			}.WithCachedASTValue())
+		}
+		sharedUserID := uuid.New()
+		shared := chat
+		shared.UserACL = database.ChatACL{sharedUserID.String(): {Permissions: []policy.Action{policy.ActionRead}}}
+
+		q, dbm := newStore(t, auth)
+		dbm.EXPECT().GetChatByIDForUpdate(gomock.Any(), chat.ID).Return(shared, nil)
+		// Only the stranger and the shared user fall back to a read: the
+		// remembered chat has no ACLs and the actor is never cached.
+		dbm.EXPECT().GetChatByID(gomock.Any(), chat.ID).Times(3).Return(shared, nil)
+		dbm.EXPECT().GetChatQueuedMessageHead(gomock.Any(), chat.ID).Times(2).Return(database.ChatQueuedMessage{}, nil)
+		dbm.EXPECT().UpdateChatStatus(gomock.Any(), gomock.Any()).Return(chat, nil)
+
+		err = q.InTx(func(tx database.Store) error {
+			_, err := tx.GetChatByIDForUpdate(member(ownerID), chat.ID)
+			require.NoError(t, err)
+
+			_, err = tx.GetChatQueuedMessageHead(member(ownerID), chat.ID)
+			require.NoError(t, err)
+
+			_, err = tx.GetChatQueuedMessageHead(member(uuid.New()), chat.ID)
+			require.True(t, dbauthz.IsNotAuthorizedError(err), "want not authorized, got %v", err)
+
+			_, err = tx.GetChatQueuedMessageHead(member(sharedUserID), chat.ID)
+			require.NoError(t, err)
+
+			_, err = tx.UpdateChatStatus(member(ownerID), database.UpdateChatStatusParams{ID: chat.ID})
+			require.NoError(t, err)
+
+			// A read-only share must not grant update.
+			_, err = tx.UpdateChatStatus(member(sharedUserID), database.UpdateChatStatusParams{ID: chat.ID})
+			require.True(t, dbauthz.IsNotAuthorizedError(err), "want not authorized, got %v", err)
+			return nil
+		}, nil)
+		require.NoError(t, err)
+	})
+
+	t.Run("DeleteOldChatsDisablesCache", func(t *testing.T) {
+		t.Parallel()
+
+		ctx := dbauthz.As(context.Background(), actor)
+		q, dbm := newStore(t, allowAll)
+		// The lock's pre-read, then one read per call after the delete,
+		// including the call after a second lock.
+		dbm.EXPECT().GetChatByID(gomock.Any(), chat.ID).Times(4).Return(chat, nil)
+		dbm.EXPECT().LockChatAndBumpSnapshotVersion(gomock.Any(), chat.ID).Times(2).Return(chat, nil)
+		dbm.EXPECT().DeleteOldChats(gomock.Any(), gomock.Any()).Return(int64(0), nil)
+		dbm.EXPECT().GetChatQueuedMessageHead(gomock.Any(), chat.ID).Times(2).Return(database.ChatQueuedMessage{}, nil)
+
+		err := q.InTx(func(tx database.Store) error {
+			_, err := tx.LockChatAndBumpSnapshotVersion(ctx, chat.ID)
+			require.NoError(t, err)
+			_, err = tx.DeleteOldChats(ctx, database.DeleteOldChatsParams{})
+			require.NoError(t, err)
+			_, err = tx.GetChatQueuedMessageHead(ctx, chat.ID)
+			require.NoError(t, err)
+			_, err = tx.LockChatAndBumpSnapshotVersion(ctx, chat.ID)
+			require.NoError(t, err)
+			_, err = tx.GetChatQueuedMessageHead(ctx, chat.ID)
+			require.NoError(t, err)
+			return nil
+		}, nil)
+		require.NoError(t, err)
+	})
+
+	t.Run("NoActorSkipsRead", func(t *testing.T) {
+		t.Parallel()
+
+		// No GetChatByID expectation: a missing actor must fail before the
+		// chat is read, so a missing chat cannot mask ErrNoActor.
+		q, _ := newStore(t, allowAll)
+		_, err := q.GetChatQueuedMessageHead(context.Background(), chat.ID)
+		require.ErrorIs(t, err, dbauthz.ErrNoActor)
+	})
+
+	t.Run("IdentityMatchesChatRBACObject", func(t *testing.T) {
+		t.Parallel()
+
+		// A fully populated chat fails this test if Chat.RBACObject starts
+		// depending on a field the cached identity drops.
+		var full database.Chat
+		require.NoError(t, gofakeit.New(0).Struct(&full))
+		full.UserACL, full.GroupACL = nil, nil
+
+		rec := &rbactest.RecordingAuthorizer{Wrapped: (&rbactest.FakeAuthorizer{}).AlwaysReturn(nil)}
+		q, dbm := newStore(t, rec)
+		ctx := dbauthz.As(context.Background(), actor)
+		dbm.EXPECT().GetChatByID(gomock.Any(), full.ID).Return(full, nil)
+		dbm.EXPECT().LockChatAndBumpSnapshotVersion(gomock.Any(), full.ID).Return(full, nil)
+		dbm.EXPECT().GetChatQueuedMessageHead(gomock.Any(), full.ID).Return(database.ChatQueuedMessage{}, nil)
+
+		err := q.InTx(func(tx database.Store) error {
+			if _, err := tx.LockChatAndBumpSnapshotVersion(ctx, full.ID); err != nil {
+				return err
+			}
+			_, err := tx.GetChatQueuedMessageHead(ctx, full.ID)
+			return err
+		}, nil)
+		require.NoError(t, err)
+
+		calls := rec.AllCalls(nil)
+		require.NotEmpty(t, calls)
+		require.Equal(t, full.RBACObject(), calls[len(calls)-1].Object)
 	})
 }

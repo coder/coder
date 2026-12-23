@@ -186,6 +186,7 @@ export const MobileActionsExcludeAnalytics: Story = {
 	render: () => <HeaderStateHarness />,
 	parameters: {
 		layout: "fullscreen",
+		experiments: ["chat-automations"],
 		viewport: { defaultViewport: "mobile1" },
 		pixel: { matrix: pixelWithPhone },
 		reactRouter: {

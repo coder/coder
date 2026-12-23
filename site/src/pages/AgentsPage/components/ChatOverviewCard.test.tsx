@@ -36,8 +36,8 @@ const renderOverviewCard = (
 			workspace={undefined}
 			workspaceAgent={undefined}
 			isWorkspaceUnavailable={false}
-			repositories={
-				new Map([
+			gitWatcher={{
+				repositories: new Map([
 					[
 						"/home/coder/coder",
 						{
@@ -46,8 +46,8 @@ const renderOverviewCard = (
 							unified_diff: "+added\n",
 						},
 					],
-				])
-			}
+				]),
+			}}
 			hasMoreMessages={hasMoreMessages}
 			onOpenTarget={vi.fn()}
 		/>,
@@ -154,6 +154,38 @@ describe("ChatOverviewCard live attachments", () => {
 			await waitFor(() => expect(opener).toHaveFocus());
 		},
 	);
+
+	it("moves between the previews of its images and files with the arrow keys", async () => {
+		const user = userEvent.setup();
+		vi.spyOn(API.experimental, "getChatFileText").mockResolvedValue("Notes");
+		await renderWithAttachments([
+			{
+				...MockChatMessage,
+				content: [
+					{ ...MockChatAttachment.file, file_id: "notes", name: "notes.txt" },
+					{
+						...MockChatAttachment.file,
+						file_id: "chart",
+						media_type: "image/png",
+						name: "chart.png",
+					},
+				],
+			},
+		]);
+		await user.click(screen.getByRole("button", { name: "notes.txt" }));
+		await screen.findByRole("dialog", { name: "notes.txt" });
+
+		// The images come before the files, so the last file wraps to the image.
+		await user.keyboard("{ArrowRight}");
+		await screen.findByRole("dialog", { name: "Image preview" });
+		await user.keyboard("{Escape}");
+
+		await waitFor(() =>
+			expect(
+				screen.getByRole("button", { name: "View chart.png" }),
+			).toHaveFocus(),
+		);
+	});
 
 	it("stays on All when a source disappears and later returns", async () => {
 		const user = userEvent.setup();
@@ -303,10 +335,13 @@ describe("ChatOverviewCard collapsed sections", () => {
 		);
 		expect(getPersistedCollapsedSections(MockChat.id)).toEqual([
 			"repositories",
+			"pull_requests",
 		]);
 
 		await user.click(screen.getByRole("button", { name: "Repositories" }));
-		expect(getPersistedCollapsedSections(MockChat.id)).toEqual([]);
+		expect(getPersistedCollapsedSections(MockChat.id)).toEqual([
+			"pull_requests",
+		]);
 	});
 
 	it("collapses the section it shows expanded after another tab collapsed it", async () => {
@@ -322,6 +357,7 @@ describe("ChatOverviewCard collapsed sections", () => {
 
 		expect(getPersistedCollapsedSections(MockChat.id)).toEqual([
 			"repositories",
+			"pull_requests",
 			"attachments",
 		]);
 	});

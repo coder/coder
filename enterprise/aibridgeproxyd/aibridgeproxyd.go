@@ -94,6 +94,7 @@ var blockedIPRanges = func() []net.IPNet {
 		"192.168.0.0/16", // RFC 1918: Private-Use
 		"198.18.0.0/15",  // RFC 2544: Benchmarking
 		"240.0.0.0/4",    // RFC 1112: Reserved for Future Use
+		"::/128",         // RFC 4291: Unspecified
 		"::1/128",        // RFC 4291: Loopback
 		"64:ff9b::/96",   // RFC 6052: NAT64 well-known prefix
 		"64:ff9b:1::/48", // RFC 8215: NAT64 local-use prefix

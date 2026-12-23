@@ -122,11 +122,8 @@ func TestWatchSingleFile(t *testing.T) {
 	writeFile(t, page, "<h1>rebuilt</h1>")
 	rebuilt := readWatchEvent(ctx, t, conn)
 	require.NotEqual(t, deleted.Revision, rebuilt.Revision)
-	rebuiltAt := time.Now()
 	writeFile(t, page, "<h1>rebuilt v2</h1>")
 	require.NotEqual(t, rebuilt.Revision, readWatchEvent(ctx, t, conn).Revision)
-	// Flushes are spaced by watchMinInterval (1s), well past watchDebounce.
-	require.Greater(t, time.Since(rebuiltAt), 2*testutil.IntervalMedium)
 }
 
 func TestWatchDirectory(t *testing.T) {

@@ -23,10 +23,7 @@ import { MockSkill } from "#/testHelpers/skills";
 import { MessageScroller } from "#/vendor/message-scroller";
 import type { ChatMessageInputRef } from "./AgentChatInput";
 import { createChatStore } from "./ChatConversation/chatStore";
-import {
-	MockCollapsedStepsPreferences,
-	MockWorkingMessages,
-} from "./ChatConversation/storyFixtures";
+import { MockWorkingMessages } from "./ChatConversation/storyFixtures";
 import type { EditingTarget } from "./ChatConversation/types";
 import {
 	ChatPageInput,
@@ -247,7 +244,7 @@ afterEach(() => {
 describe("ChatPageTimeline", () => {
 	it("renders the chat record's status until the stream reports one", async () => {
 		vi.spyOn(API, "getUserPreferenceSettings").mockResolvedValue(
-			MockCollapsedStepsPreferences,
+			MockUserPreferenceSettings,
 		);
 		const store = createChatStore();
 		store.seed({
@@ -504,6 +501,31 @@ describe("ChatPageInput", () => {
 		renderChatPageInput(store, { onInterrupt });
 
 		await user.click(await screen.findByRole("button", { name: "Stop" }));
+		expect(onInterrupt).toHaveBeenCalledTimes(1);
+	});
+
+	it("announces a pending interrupt and ignores repeated Escape and Stop requests", async () => {
+		const user = userEvent.setup();
+		const onInterrupt = vi.fn();
+		const store = createChatStore();
+		store.applyServerChatStatus("running");
+
+		renderChatPageInput(store, { onInterrupt });
+		const textbox = await screen.findByRole("textbox", {
+			name: "Chat message",
+		});
+		await user.click(textbox);
+		await user.keyboard("{Escape}");
+		expect(onInterrupt).toHaveBeenCalledTimes(1);
+
+		act(() => store.applyServerChatStatus("interrupting"));
+		expect(screen.getByRole("status")).toHaveTextContent(
+			"Interrupting. Waiting for the agent to stop.",
+		);
+		await user.click(textbox);
+		expect(textbox).toHaveFocus();
+		await user.keyboard("{Escape}");
+		await user.click(screen.getByRole("button", { name: "Stop" }));
 		expect(onInterrupt).toHaveBeenCalledTimes(1);
 	});
 

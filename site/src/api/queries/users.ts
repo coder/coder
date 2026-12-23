@@ -417,6 +417,41 @@ export const updatePreferenceSettings = (
 	};
 };
 
+/** A single star change, independent of the other models in the catalog. */
+export type FavoriteModelChange = { id: string; favorite: boolean };
+
+/** Applies a pending star change to a working copy of the preference. */
+export const applyFavoriteModelChange = (
+	ids: Set<string>,
+	{ id, favorite }: FavoriteModelChange,
+) => {
+	if (favorite) ids.add(id);
+	else ids.delete(id);
+};
+
+/** Serializes edits across composers because the API replaces the entire list. */
+export const updateFavoriteModels = (client: QueryClient) => ({
+	mutationKey: [...preferenceSettingsKey, "favorite-models"],
+	scope: { id: "favorite-models" },
+	mutationFn: async (change: FavoriteModelChange) => {
+		// Another device may have changed the list since the picker opened.
+		const settings = await client.fetchQuery({
+			...preferenceSettings(),
+			staleTime: 0,
+		});
+		const ids = new Set(settings.favorite_model_ids);
+		applyFavoriteModelChange(ids, change);
+		return API.updateUserPreferenceSettings({ favorite_model_ids: [...ids] });
+	},
+	onSuccess: async ({ favorite_model_ids }: UserPreferenceSettings) => {
+		client.setQueryData<UserPreferenceSettings>(
+			preferenceSettingsKey,
+			(current) => current && { ...current, favorite_model_ids },
+		);
+		await client.invalidateQueries({ queryKey: preferenceSettingsKey });
+	},
+});
+
 export const requestOneTimePassword = () => {
 	return {
 		mutationFn: (req: RequestOneTimePasscodeRequest) =>

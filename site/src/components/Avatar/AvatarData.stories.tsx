@@ -17,7 +17,7 @@ export const WithTitleAndSubtitle: Story = {};
 
 export const WithImage: Story = {
 	args: {
-		src: "https://avatars.githubusercontent.com/u/95932066?s=200&v=4",
+		src: "/pwa-icon-192.png",
 	},
 };
 

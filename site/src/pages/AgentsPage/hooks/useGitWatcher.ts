@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { watchChatGit } from "#/api/api";
+import { watchChatGit } from "#/api/browserStreams";
 import type {
 	WorkspaceAgentGitClientMessage,
 	WorkspaceAgentGitServerMessage,
@@ -26,7 +26,13 @@ type UseGitWatcherOptions = {
 	agentStatus: WorkspaceAgentStatus | undefined;
 };
 
-type UseGitWatcherResult = {
+const emptyRepositories: ReadonlyMap<string, WorkspaceAgentRepoChanges> =
+	new Map();
+
+/** Repository snapshots and connection state for one chat. */
+export type UseGitWatcherResult = {
+	/** Last known roots while the agent or Git socket reconnects, even if a diff is cached. */
+	staleRepoRoots?: readonly string[];
 	/** Current repo state, keyed by repo root path. */
 	repositories: ReadonlyMap<string, WorkspaceAgentRepoChanges>;
 	/**
@@ -47,9 +53,8 @@ export function useGitWatcher({
 	chatId,
 	agentStatus,
 }: UseGitWatcherOptions): UseGitWatcherResult {
-	const [repositories, setRepositories] = useState<
-		ReadonlyMap<string, WorkspaceAgentRepoChanges>
-	>(new Map());
+	const [repositories, setRepositories] = useState(emptyRepositories);
+	const [lastRoots, setLastRoots] = useState<readonly string[]>();
 	const [everDirty, setEverDirty] = useState<ReadonlySet<string>>(
 		() => new Set(),
 	);
@@ -57,13 +62,18 @@ export function useGitWatcher({
 	const [hasReceivedChanges, setHasReceivedChanges] = useState(false);
 
 	const socketRef = useRef<WebSocket | null>(null);
-	// Chat-scoped state (everDirty) resets on chatId change but
-	// must survive agentStatus flaps on the same chat.
+	// Keep only roots, not diffs, when the agent goes away. A socket-only
+	// reconnect keeps the open Git panel on the same diff until the next snapshot.
 	// https://react.dev/reference/react/useState#storing-information-from-previous-renders
 	const [lastChatId, setLastChatId] = useState(chatId);
 	if (lastChatId !== chatId) {
 		setLastChatId(chatId);
+		setRepositories(emptyRepositories);
+		setLastRoots(undefined);
 		setEverDirty((prev) => (prev.size === 0 ? prev : new Set()));
+	} else if (agentStatus !== "connected" && repositories.size > 0) {
+		setLastRoots([...repositories.keys()]);
+		setRepositories(emptyRepositories);
 	}
 
 	const sendMessage = (msg: WorkspaceAgentGitClientMessage): boolean => {
@@ -112,6 +122,7 @@ export function useGitWatcher({
 						setHasReceivedChanges(true);
 						if (isFirstChanges) {
 							isFirstChanges = false;
+							setLastRoots(undefined);
 							setRepositories((prev) => (prev.size === 0 ? prev : new Map()));
 						}
 						if (data.repositories) {
@@ -179,15 +190,22 @@ export function useGitWatcher({
 		});
 
 		return () => {
-			// Reset connection-scoped state only. `everDirty` is
-			// chat-scoped and persists across reconnects.
 			dispose();
 			setIsConnected(false);
 			setHasReceivedChanges(false);
-			setRepositories(new Map());
 			socketRef.current = null;
 		};
 	}, [chatId, agentStatus]);
 
-	return { repositories, everDirty, isConnected, hasReceivedChanges, refresh };
+	return {
+		repositories,
+		staleRepoRoots:
+			!hasReceivedChanges && repositories.size > 0
+				? [...repositories.keys()]
+				: lastRoots,
+		everDirty,
+		isConnected,
+		hasReceivedChanges,
+		refresh,
+	};
 }

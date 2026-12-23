@@ -57,26 +57,39 @@ type customQuerier interface {
 	chatModelConfigQuerier
 	mcpServerConfigQuerier
 	organizationSkillQuerier
+	mcpServerProducerEventQuerier
 }
 
 type chatModelConfigQuerier interface {
 	GetAuthorizedChatModelConfigs(ctx context.Context, organizationID uuid.UUID, prepared rbac.PreparedAuthorized) ([]ChatModelConfig, error)
+	GetAuthorizedChatModelConfigsByAIModelID(ctx context.Context, aiModelID uuid.UUID, prepared rbac.PreparedAuthorized) ([]ChatModelConfig, error)
 }
 
 func (q *sqlQuerier) GetAuthorizedChatModelConfigs(ctx context.Context, organizationID uuid.UUID, prepared rbac.PreparedAuthorized) ([]ChatModelConfig, error) {
+	return q.queryAuthorizedChatModelConfigs(ctx, "GetAuthorizedChatModelConfigs", getChatModelConfigs, prepared, organizationID)
+}
+
+func (q *sqlQuerier) GetAuthorizedChatModelConfigsByAIModelID(ctx context.Context, aiModelID uuid.UUID, prepared rbac.PreparedAuthorized) ([]ChatModelConfig, error) {
+	return q.queryAuthorizedChatModelConfigs(ctx, "GetAuthorizedChatModelConfigsByAIModelID", getChatModelConfigsByAIModelID, prepared, aiModelID)
+}
+
+// queryAuthorizedChatModelConfigs runs a chat model config query that selects
+// cmc.* and contains the authorize filter marker, with the caller's filter
+// inserted. name labels the query for metrics.
+func (q *sqlQuerier) queryAuthorizedChatModelConfigs(ctx context.Context, name string, baseQuery string, prepared rbac.PreparedAuthorized, args ...any) ([]ChatModelConfig, error) {
 	authorizedFilter, err := prepared.CompileToSQL(ctx, rbac.ConfigChatModelConfigs())
 	if err != nil {
 		return nil, xerrors.Errorf("compile authorized filter: %w", err)
 	}
 
-	filtered, err := insertAuthorizedFilter(getChatModelConfigs, fmt.Sprintf(" AND %s", authorizedFilter))
+	filtered, err := insertAuthorizedFilter(baseQuery, fmt.Sprintf(" AND %s", authorizedFilter))
 	if err != nil {
 		return nil, xerrors.Errorf("insert authorized filter: %w", err)
 	}
 
 	// The name comment is for metric tracking
-	query := fmt.Sprintf("-- name: GetAuthorizedChatModelConfigs :many\n%s", filtered)
-	rows, err := q.db.QueryContext(ctx, query, organizationID)
+	query := fmt.Sprintf("-- name: %s :many\n%s", name, filtered)
+	rows, err := q.db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -103,6 +116,7 @@ func (q *sqlQuerier) GetAuthorizedChatModelConfigs(ctx context.Context, organiza
 			&i.OrganizationID,
 			&i.GroupACL,
 			&i.UserACL,
+			&i.AIModelID,
 		); err != nil {
 			return nil, err
 		}
@@ -1037,6 +1051,8 @@ type aibridgeQuerier interface {
 	ListAuthorizedAIBridgeSessions(ctx context.Context, arg ListAIBridgeSessionsParams, prepared rbac.PreparedAuthorized) ([]ListAIBridgeSessionsRow, error)
 	CountAuthorizedAIBridgeSessions(ctx context.Context, arg CountAIBridgeSessionsParams, prepared rbac.PreparedAuthorized) (int64, error)
 	ListAuthorizedAIBridgeSessionThreads(ctx context.Context, arg ListAIBridgeSessionThreadsParams, prepared rbac.PreparedAuthorized) ([]ListAIBridgeSessionThreadsRow, error)
+	GetAuthorizedAIBridgeSessionTopDomains(ctx context.Context, arg GetAIBridgeSessionTopDomainsParams, prepared rbac.PreparedAuthorized) ([]GetAIBridgeSessionTopDomainsRow, error)
+	ListAuthorizedAIBridgeSessionNetworkCalls(ctx context.Context, arg ListAIBridgeSessionNetworkCallsParams, prepared rbac.PreparedAuthorized) ([]BoundaryLog, error)
 }
 
 func (q *sqlQuerier) ListAuthorizedAIBridgeModels(ctx context.Context, arg ListAIBridgeModelsParams, prepared rbac.PreparedAuthorized) ([]string, error) {
@@ -1281,6 +1297,87 @@ func (q *sqlQuerier) ListAuthorizedAIBridgeSessionThreads(ctx context.Context, a
 	return items, nil
 }
 
+func (q *sqlQuerier) GetAuthorizedAIBridgeSessionTopDomains(ctx context.Context, arg GetAIBridgeSessionTopDomainsParams, prepared rbac.PreparedAuthorized) ([]GetAIBridgeSessionTopDomainsRow, error) {
+	authorizedFilter, err := prepared.CompileToSQL(ctx, regosql.ConvertConfig{
+		VariableConverter: regosql.AIBridgeInterceptionConverter(),
+	})
+	if err != nil {
+		return nil, xerrors.Errorf("compile authorized filter: %w", err)
+	}
+	filtered, err := insertAuthorizedFilter(getAIBridgeSessionTopDomains, fmt.Sprintf(" AND %s", authorizedFilter))
+	if err != nil {
+		return nil, xerrors.Errorf("insert authorized filter: %w", err)
+	}
+
+	query := fmt.Sprintf("-- name: GetAuthorizedAIBridgeSessionTopDomains :many\n%s", filtered)
+	rows, err := q.db.QueryContext(ctx, query, arg.Limit, arg.SessionID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []GetAIBridgeSessionTopDomainsRow
+	for rows.Next() {
+		var i GetAIBridgeSessionTopDomainsRow
+		if err := rows.Scan(&i.Domain, &i.Count, &i.TotalDomains); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+func (q *sqlQuerier) ListAuthorizedAIBridgeSessionNetworkCalls(ctx context.Context, arg ListAIBridgeSessionNetworkCallsParams, prepared rbac.PreparedAuthorized) ([]BoundaryLog, error) {
+	authorizedFilter, err := prepared.CompileToSQL(ctx, regosql.ConvertConfig{
+		VariableConverter: regosql.AIBridgeInterceptionConverter(),
+	})
+	if err != nil {
+		return nil, xerrors.Errorf("compile authorized filter: %w", err)
+	}
+	filtered, err := insertAuthorizedFilter(listAIBridgeSessionNetworkCalls, fmt.Sprintf(" AND %s", authorizedFilter))
+	if err != nil {
+		return nil, xerrors.Errorf("insert authorized filter: %w", err)
+	}
+
+	query := fmt.Sprintf("-- name: ListAuthorizedAIBridgeSessionNetworkCalls :many\n%s", filtered)
+	rows, err := q.db.QueryContext(ctx, query, arg.SessionID, arg.Limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []BoundaryLog
+	for rows.Next() {
+		var i BoundaryLog
+		if err := rows.Scan(
+			&i.ID,
+			&i.SessionID,
+			&i.SequenceNumber,
+			&i.CapturedAt,
+			&i.CreatedAt,
+			&i.Proto,
+			&i.Method,
+			&i.Detail,
+			&i.MatchedRule,
+			&i.OwnerID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 func insertAuthorizedFilter(query string, replaceWith string) (string, error) {
 	if !strings.Contains(query, authorizedQueryPlaceholder) {
 		return "", xerrors.Errorf("query does not contain authorized replace string, this is not an authorized query")
@@ -1314,7 +1411,7 @@ func (q *sqlQuerier) GetAuthorizedChatAutomationsByOrganizationID(ctx context.Co
 
 	// The name comment is for metric tracking
 	query := fmt.Sprintf("-- name: GetAuthorizedChatAutomationsByOrganizationID :many\n%s", filtered)
-	rows, err := q.db.QueryContext(ctx, query, arg.OrganizationID, arg.OwnerID)
+	rows, err := q.db.QueryContext(ctx, query, arg.OrganizationID, arg.OwnerID, arg.Enabled)
 	if err != nil {
 		return nil, err
 	}
@@ -1477,6 +1574,111 @@ func (q *sqlQuerier) GetAuthorizedOrganizationSkillMetadata(ctx context.Context,
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+type mcpServerProducerEventQuerier interface {
+	GetAuthorizedMCPServerProducerChatEventsAfter(ctx context.Context, arg GetMCPServerProducerChatEventsAfterParams, prepared rbac.PreparedAuthorized) ([]GetMCPServerProducerChatEventsAfterRow, error)
+	GetAuthorizedMCPServerProducerWorkspaceEventsAfter(ctx context.Context, arg GetMCPServerProducerWorkspaceEventsAfterParams, prepared rbac.PreparedAuthorized) ([]GetMCPServerProducerWorkspaceEventsAfterRow, error)
+}
+
+// GetAuthorizedMCPServerProducerWorkspaceEventsAfter is
+// GetMCPServerProducerWorkspaceEventsAfter with the authorized filter on the
+// joined workspace.
+func (q *sqlQuerier) GetAuthorizedMCPServerProducerWorkspaceEventsAfter(ctx context.Context, arg GetMCPServerProducerWorkspaceEventsAfterParams, prepared rbac.PreparedAuthorized) ([]GetMCPServerProducerWorkspaceEventsAfterRow, error) {
+	authorizedFilter, err := prepared.CompileToSQL(ctx, rbac.ConfigWorkspaces())
+	if err != nil {
+		return nil, xerrors.Errorf("compile authorized filter: %w", err)
+	}
+	filtered, err := insertAuthorizedFilter(getMCPServerProducerWorkspaceEventsAfter, fmt.Sprintf(" AND %s", authorizedFilter))
+	if err != nil {
+		return nil, xerrors.Errorf("insert authorized filter: %w", err)
+	}
+	query := fmt.Sprintf("-- name: GetAuthorizedMCPServerProducerWorkspaceEventsAfter :many\n%s", filtered)
+	rows, err := q.db.QueryContext(ctx, query,
+		arg.EventType,
+		arg.AfterXid,
+		arg.AfterID,
+		arg.CreatedAfter,
+		arg.ResourceID,
+		arg.DataMatch,
+		arg.LimitCount,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []GetMCPServerProducerWorkspaceEventsAfterRow
+	for rows.Next() {
+		var i GetMCPServerProducerWorkspaceEventsAfterRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Xid,
+			&i.EventType,
+			&i.ResourceID,
+			&i.Data,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+// GetAuthorizedMCPServerProducerChatEventsAfter is
+// GetMCPServerProducerChatEventsAfter with the authorized filter on the
+// joined chat.
+func (q *sqlQuerier) GetAuthorizedMCPServerProducerChatEventsAfter(ctx context.Context, arg GetMCPServerProducerChatEventsAfterParams, prepared rbac.PreparedAuthorized) ([]GetMCPServerProducerChatEventsAfterRow, error) {
+	authorizedFilter, err := prepared.CompileToSQL(ctx, rbac.ConfigChats())
+	if err != nil {
+		return nil, xerrors.Errorf("compile authorized filter: %w", err)
+	}
+	filtered, err := insertAuthorizedFilter(getMCPServerProducerChatEventsAfter, fmt.Sprintf(" AND %s", authorizedFilter))
+	if err != nil {
+		return nil, xerrors.Errorf("insert authorized filter: %w", err)
+	}
+	query := fmt.Sprintf("-- name: GetAuthorizedMCPServerProducerChatEventsAfter :many\n%s", filtered)
+	rows, err := q.db.QueryContext(ctx, query,
+		arg.EventType,
+		arg.AfterXid,
+		arg.AfterID,
+		arg.CreatedAfter,
+		arg.ResourceID,
+		arg.DataMatch,
+		arg.LimitCount,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []GetMCPServerProducerChatEventsAfterRow
+	for rows.Next() {
+		var i GetMCPServerProducerChatEventsAfterRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Xid,
+			&i.EventType,
+			&i.ResourceID,
+			&i.Data,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err

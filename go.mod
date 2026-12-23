@@ -210,7 +210,7 @@ require (
 	github.com/coder/retry v1.5.1
 	github.com/coder/serpent v0.16.0
 	github.com/coder/terraform-provider-coder/v2 v2.20.0
-	github.com/coder/websocket v1.8.16
+	github.com/coder/websocket v1.8.18-0.20261222024102-5bd62f711394
 	github.com/coder/wgtunnel v0.2.1
 	github.com/coreos/go-oidc/v3 v3.21.0
 	github.com/coreos/go-systemd v0.0.0-20191104093116-d3cd4ed1dbcf
@@ -543,7 +543,7 @@ require (
 	sigs.k8s.io/yaml v1.6.0 // indirect
 )
 
-require github.com/coder/clistat v1.2.1
+require github.com/coder/clistat v1.3.0
 
 require github.com/SherClockHolmes/webpush-go v1.4.0
 

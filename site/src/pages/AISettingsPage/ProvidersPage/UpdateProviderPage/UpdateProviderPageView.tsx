@@ -19,8 +19,8 @@ import { Loader } from "#/components/Loader/Loader";
 import { SettingsHeaderTitle } from "#/components/SettingsHeader/SettingsHeader";
 import { Switch } from "#/components/Switch/Switch";
 import { toast } from "#/components/Toaster/toast";
+import { PROVIDER_FILTER_KEY } from "#/modules/aiModels/ModelsFilter";
 import { getProviderIcon } from "#/modules/aiModels/ProviderIcon";
-import { PROVIDER_FILTER_KEY } from "#/pages/AISettingsPage/ModelsPage/components/ModelsFilter";
 import { pageTitle } from "#/utils/page";
 import { ProviderForm } from "../components/ProviderForm";
 import {

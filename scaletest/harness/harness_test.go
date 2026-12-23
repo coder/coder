@@ -1,8 +1,10 @@
 package harness_test
 
 import (
+	"bytes"
 	"context"
 	"io"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -58,6 +60,30 @@ func Test_TestHarness(t *testing.T) {
 
 		err = h.Cleanup(context.Background())
 		require.NoError(t, err)
+	})
+
+	t.Run("ProgressWriter", func(t *testing.T) {
+		t.Parallel()
+
+		var out bytes.Buffer
+		h := harness.NewTestHarness(harness.LinearExecutionStrategy{}, harness.LinearExecutionStrategy{})
+		h.SetProgressWriter(&out)
+		_ = h.AddRun("test", "1", fakeTestFns(nil, nil))
+		_ = h.AddRun("test", "2", testFns{
+			RunFn: func(_ context.Context, _ string, logs io.Writer) error {
+				_, _ = logs.Write(bytes.Repeat([]byte("x"), 40<<10))
+				return xerrors.New("expected error")
+			},
+		})
+
+		err := h.Run(context.Background())
+		require.NoError(t, err)
+
+		lines := strings.Split(strings.TrimSuffix(out.String(), "\n"), "\n")
+		require.GreaterOrEqual(t, len(lines), 3, out.String())
+		assert.Equal(t, "harness: starting 2 runs", lines[0])
+		assert.Regexp(t, `^harness: FAIL test/2 after \S+: expected error$`, lines[1])
+		assert.Regexp(t, `^harness: finished: 2/2 done \(1 pass, 1 fail\), 0 running, elapsed \S+, logs 32 KiB retained, 8\.0 KiB dropped$`, lines[len(lines)-1])
 	})
 
 	t.Run("CatchesExecutionError", func(t *testing.T) {
@@ -176,6 +202,17 @@ func Test_TestHarness(t *testing.T) {
 
 			require.Panics(t, func() {
 				_ = h.AddRun("test", "1", fakeTestFns(nil, nil))
+			})
+		})
+
+		t.Run("SetProgressWriterAfterStart", func(t *testing.T) {
+			t.Parallel()
+
+			h := harness.NewTestHarness(harness.LinearExecutionStrategy{}, harness.LinearExecutionStrategy{})
+			_ = h.Run(context.Background())
+
+			require.Panics(t, func() {
+				h.SetProgressWriter(io.Discard)
 			})
 		})
 

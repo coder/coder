@@ -3,6 +3,7 @@ import type {
 	CodeViewHandle,
 	CodeViewItem,
 	DiffLineAnnotation,
+	FileDiffContentsLoader,
 	FileDiffMetadata,
 	SelectedLineRange,
 	VirtualFileMetrics,
@@ -52,6 +53,8 @@ type DiffViewerProps = {
 	) => React.ReactNode;
 	scrollToFile?: string | null;
 	onScrollToFileComplete?: () => void;
+	/** Loads both sides of a file. Enables expanding unchanged lines. */
+	loadDiffFiles?: FileDiffContentsLoader;
 };
 
 export type DiffStyle = "unified" | "split";
@@ -420,6 +423,7 @@ export const DiffViewer: React.FC<DiffViewerProps> = ({
 	renderAnnotation,
 	scrollToFile,
 	onScrollToFileComplete,
+	loadDiffFiles,
 }) => {
 	const theme = useTheme();
 	const codeViewRef = useRef<CodeViewHandle<string, undefined>>(null);
@@ -456,10 +460,11 @@ export const DiffViewer: React.FC<DiffViewerProps> = ({
 		hunkSeparators: "line-info",
 		itemMetrics: diffViewerMetrics,
 		unsafeCSS: [SEPARATOR_CSS, DIFFS_GIT_COLOR_CSS, DIFF_CARD_CSS].join(" "),
-		themeType: isDark ? "dark" : "light",
+		themeType: theme.mode,
 		theme: isDark ? "github-dark-high-contrast" : "github-light",
 		enableLineSelection: true,
 		enableGutterUtility: true,
+		loadDiffFiles,
 		onLineNumberClick: (props, item) => {
 			if (item.type === "diff" && props.type === "diff-line") {
 				onLineNumberClick(item.item.id, props);

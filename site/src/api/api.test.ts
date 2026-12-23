@@ -10,17 +10,44 @@ import {
 	MockWorkspace,
 	MockWorkspaceBuild,
 } from "#/testHelpers/entities";
+import { createMockWebSocket } from "#/testHelpers/websockets";
 import {
 	API,
+	Api,
 	getURLWithSearchParams,
 	ParameterValidationError,
-	watchChat,
 } from "./api";
+import { watchChat } from "./browserStreams";
 import type * as TypesGen from "./typesGenerated";
+import type { WebSocketRequest } from "./webSocketApi";
 
 const axiosInstance = API.getAxiosInstance();
 
 describe("api.ts", () => {
+	it("opens and restarts every stream through a subclass", () => {
+		const routes: string[] = [];
+		class NodeApi extends Api {
+			protected override openWebSocket(request: WebSocketRequest) {
+				routes.push(request.apiRoute);
+				return createMockWebSocket("ws://test")[0];
+			}
+		}
+		const api = new NodeApi();
+		const watch = api.streams.watchWorkspace(MockWorkspace.id, {
+			onMessage() {},
+			onError() {},
+		});
+		api.setHost("https://other.example.com");
+		api.setSessionToken("rotated");
+		api.setHost("https://other.example.com");
+		api.setSessionToken("rotated");
+		watch.dispose();
+		api.setHost("https://third.example.com");
+
+		const route = `/api/v2/workspaces/${MockWorkspace.id}/watch-ws`;
+		expect(routes).toEqual([route, route, route]);
+	});
+
 	describe("login", () => {
 		it("should return LoginResponse", async () => {
 			// given

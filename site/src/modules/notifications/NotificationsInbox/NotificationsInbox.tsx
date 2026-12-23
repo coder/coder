@@ -1,16 +1,49 @@
-import { useCallback, useEffect } from "react";
+import { useEffect } from "react";
 import { useMutation, useQuery, useQueryClient } from "react-query";
-import { watchInboxNotifications } from "#/api/api";
+import { API } from "#/api/api";
 import { getErrorDetail, getErrorMessage } from "#/api/errors";
 import type {
 	ListInboxNotificationsResponse,
 	UpdateInboxNotificationReadStatusResponse,
 } from "#/api/typesGenerated";
 import { toast } from "#/components/Toaster/toast";
+import { createStreamNotice } from "#/utils/streamNotice";
 import { InboxPopover } from "./InboxPopover";
 
-const NOTIFICATIONS_QUERY_KEY = ["notifications"];
+/** Query key for loaded inbox rows, including live rows and "load more" pages. */
+export const NOTIFICATIONS_QUERY_KEY = ["notifications"];
 const NOTIFICATIONS_LIMIT = 25; // This is hard set in the API
+
+/** Loaded rows, plus whether older pages remain on the server. */
+type InboxData = ListInboxNotificationsResponse & { hasMore: boolean };
+
+/** Matches only the inbox list, not other queries under the same prefix. */
+const inboxFilter = { queryKey: NOTIFICATIONS_QUERY_KEY, exact: true };
+
+const withHasMore = (page: ListInboxNotificationsResponse): InboxData => ({
+	...page,
+	hasMore: page.notifications.length === NOTIFICATIONS_LIMIT,
+});
+
+/**
+ * Keep "load more" pages when the newest page connects to them. A full page
+ * that shares no row may follow a gap, so it replaces the list.
+ */
+function mergeNewestPage(
+	prev: InboxData | undefined,
+	page: ListInboxNotificationsResponse,
+): InboxData {
+	const fresh = new Set(page.notifications.map((n) => n.id));
+	const connected = prev?.notifications.some((n) => fresh.has(n.id));
+	if (!prev || (!connected && fresh.size === NOTIFICATIONS_LIMIT)) {
+		return withHasMore(page);
+	}
+	const notifications = [
+		...page.notifications,
+		...prev.notifications.filter((n) => !fresh.has(n.id)),
+	].sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
+	return { ...prev, unread_count: page.unread_count, notifications };
+}
 
 type NotificationsInboxProps = {
 	defaultOpen?: boolean;
@@ -30,63 +63,59 @@ export const NotificationsInbox: React.FC<NotificationsInboxProps> = ({
 	markNotificationAsRead,
 }) => {
 	const queryClient = useQueryClient();
-
 	const {
 		data: inboxRes,
 		error,
 		refetch,
 	} = useQuery({
 		queryKey: NOTIFICATIONS_QUERY_KEY,
-		queryFn: () => fetchNotifications(),
-	});
-
-	const updateNotificationsCache = useCallback(
-		async (
-			callback: (
-				res: ListInboxNotificationsResponse,
-			) => ListInboxNotificationsResponse,
-		) => {
-			await queryClient.cancelQueries({ queryKey: NOTIFICATIONS_QUERY_KEY });
-			queryClient.setQueryData<ListInboxNotificationsResponse>(
-				NOTIFICATIONS_QUERY_KEY,
-				(prev) => {
-					if (!prev) {
-						return { notifications: [], unread_count: 0 };
-					}
-					return callback(prev);
-				},
+		queryFn: async () => {
+			const page = await fetchNotifications();
+			return mergeNewestPage(
+				queryClient.getQueryData(NOTIFICATIONS_QUERY_KEY),
+				page,
 			);
 		},
-		[queryClient],
-	);
+		// A failed first load shows a Retry button. Later reads retry on their own.
+		retry: () =>
+			queryClient.getQueryData(NOTIFICATIONS_QUERY_KEY) !== undefined,
+	});
+
+	const updateNotificationsCache = async (
+		callback: (res: InboxData) => InboxData,
+	) => {
+		const interrupted = queryClient.isFetching(inboxFilter) > 0;
+		await queryClient.cancelQueries(inboxFilter);
+		queryClient.setQueryData<InboxData>(
+			NOTIFICATIONS_QUERY_KEY,
+			(prev) => prev && callback(prev),
+		);
+		if (interrupted) await queryClient.invalidateQueries(inboxFilter);
+	};
 
 	useEffect(() => {
-		const socket = watchInboxNotifications({ read_status: "unread" });
-
-		socket.addEventListener("message", (e) => {
-			if (e.parseError) {
-				console.warn("Error parsing inbox notification: ", e.parseError);
-				return;
-			}
-
-			const msg = e.parsedMessage;
-			updateNotificationsCache((current) => {
-				return {
-					unread_count: msg.unread_count,
-					notifications: [msg.notification, ...current.notifications],
-				};
-			});
-		});
-
-		socket.addEventListener("error", () => {
-			toast.error("Unable to retrieve latest inbox notifications.", {
-				description: "Please try refreshing the browser.",
-			});
-			socket.close();
-		});
-
-		return () => socket.close();
-	}, [updateNotificationsCache]);
+		const notice = createStreamNotice("Live notifications are unavailable.");
+		// Missed events are not replayed, so opens and events both read the newest
+		// page. Cancel first because a read already in flight may predate them.
+		const refresh = async () => {
+			await queryClient.cancelQueries(inboxFilter);
+			await queryClient.invalidateQueries(inboxFilter);
+		};
+		return API.streams.watchInboxNotifications({
+			read_status: "unread",
+			onStateChange(state) {
+				notice.onStateChange(state);
+				if (state === "open") {
+					notice.clear();
+					void refresh();
+				}
+			},
+			onMessage: () => void refresh(),
+			onError(error) {
+				console.warn("Ignored an invalid inbox event:", error);
+			},
+		}).dispose;
+	}, [queryClient]);
 
 	const {
 		mutate: loadMoreNotifications,
@@ -100,9 +129,12 @@ export const NotificationsInbox: React.FC<NotificationsInboxProps> = ({
 				inboxRes.notifications[inboxRes.notifications.length - 1];
 			const newRes = await fetchNotifications(lastNotification.id);
 			updateNotificationsCache((prev) => {
+				// A refresh replaced the list, so this page no longer follows it.
+				if (prev.notifications.at(-1)?.id !== lastNotification.id) return prev;
 				return {
 					unread_count: newRes.unread_count,
 					notifications: [...prev.notifications, ...newRes.notifications],
+					hasMore: withHasMore(newRes).hasMore,
 				};
 			});
 		},
@@ -118,6 +150,7 @@ export const NotificationsInbox: React.FC<NotificationsInboxProps> = ({
 		onSuccess: () => {
 			updateNotificationsCache((prev) => {
 				return {
+					...prev,
 					unread_count: 0,
 					notifications: prev.notifications.map((n) => ({
 						...n,
@@ -139,6 +172,7 @@ export const NotificationsInbox: React.FC<NotificationsInboxProps> = ({
 		onSuccess: (res) => {
 			updateNotificationsCache((prev) => {
 				return {
+					...prev,
 					unread_count: res.unread_count,
 					notifications: prev.notifications.map((n) => {
 						if (n.id !== res.notification.id) {
@@ -164,9 +198,7 @@ export const NotificationsInbox: React.FC<NotificationsInboxProps> = ({
 			unreadCount={inboxRes?.unread_count ?? 0}
 			error={error}
 			isLoadingMoreNotifications={isLoadingMoreNotifications}
-			hasMoreNotifications={Boolean(
-				inboxRes && inboxRes.notifications.length % NOTIFICATIONS_LIMIT === 0,
-			)}
+			hasMoreNotifications={inboxRes?.hasMore ?? false}
 			onRetry={refetch}
 			onMarkAllAsRead={markAllAsReadMutation.mutate}
 			onMarkNotificationAsRead={markNotificationAsReadMutation.mutate}

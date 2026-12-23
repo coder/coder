@@ -10,6 +10,8 @@ import (
 	"cdr.dev/slog/v3"
 )
 
+const errCommandSize = syscall.E2BIG
+
 func cmdSysProcAttr() *syscall.SysProcAttr {
 	return &syscall.SysProcAttr{
 		Setsid: true,

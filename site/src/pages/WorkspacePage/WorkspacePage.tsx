@@ -1,18 +1,19 @@
-import { useEffect, useEffectEvent } from "react";
+import { useEffect } from "react";
 import { useQuery, useQueryClient } from "react-query";
 import { useParams } from "react-router";
-import { watchWorkspace } from "#/api/api";
+import { API } from "#/api/api";
 import { template as templateQueryOptions } from "#/api/queries/templates";
 import { workspaceBuildsKey } from "#/api/queries/workspaceBuilds";
 import {
 	workspaceByOwnerAndName,
+	workspaceByOwnerAndNameKey,
 	workspacePermissions,
 } from "#/api/queries/workspaces";
 import type { Workspace } from "#/api/typesGenerated";
 import { ErrorAlert } from "#/components/Alert/ErrorAlert";
 import { Loader } from "#/components/Loader/Loader";
 import { Margins } from "#/components/Margins/Margins";
-import { toast } from "#/components/Toaster/toast";
+import { createStreamNotice } from "#/utils/streamNotice";
 import { WorkspaceReadyPage } from "./WorkspaceReadyPage";
 
 const WorkspacePage: React.FC = () => {
@@ -44,61 +45,43 @@ const WorkspacePage: React.FC = () => {
 	const permissions = permissionsQuery.data;
 
 	// Watch workspace changes
-	const updateWorkspaceData = useEffectEvent(
-		async (newWorkspaceData: Workspace) => {
-			if (!workspace) {
-				throw new Error(
-					"Applying an update for a workspace that is undefined.",
-				);
-			}
-
-			queryClient.setQueryData(
-				workspaceQueryOptions.queryKey,
-				newWorkspaceData,
-			);
-
-			const hasNewBuild =
-				newWorkspaceData.latest_build.id !== workspace.latest_build.id;
-			const lastBuildHasChanged =
-				newWorkspaceData.latest_build.status !== workspace.latest_build.status;
-
-			if (hasNewBuild || lastBuildHasChanged) {
-				await queryClient.invalidateQueries({
-					queryKey: workspaceBuildsKey(newWorkspaceData.id),
-				});
-			}
-		},
-	);
 	const workspaceId = workspace?.id;
 	useEffect(() => {
 		if (!workspaceId) {
 			return;
 		}
 
-		const socket = watchWorkspace(workspaceId);
-		socket.addEventListener("message", (event) => {
-			if (event.parseError) {
-				toast.error(
-					`Unable to process latest data for workspace "${workspaceName}".`,
-					{
-						description: "Please try refreshing the page.",
-					},
-				);
-				return;
-			}
-
-			if (event.parsedMessage.type === "data") {
-				updateWorkspaceData(event.parsedMessage.data as Workspace);
-			}
-		});
-		socket.addEventListener("error", () => {
-			toast.error(`Unable to get changes for workspace "${workspaceName}".`, {
-				description: "Connection has been closed.",
-			});
-		});
-
-		return () => socket.close();
-	}, [workspaceId, workspaceName]);
+		const queryKey = workspaceByOwnerAndNameKey(username, workspaceName);
+		const notice = createStreamNotice(
+			"Live workspace updates are unavailable.",
+		);
+		return API.streams.watchWorkspace(workspaceId, {
+			onError: (error) =>
+				notice.showError(error, "Unable to load workspace updates."),
+			onStateChange: notice.onStateChange,
+			onMessage(next) {
+				notice.clear();
+				const previous = queryClient.getQueryData<Workspace>(queryKey);
+				if (previous?.id !== workspaceId) return;
+				// After a rename, the URL's name may belong to another workspace or none.
+				if (next.name.toLowerCase() !== workspaceName.toLowerCase()) {
+					void queryClient.invalidateQueries({ queryKey, exact: true });
+					return;
+				}
+				// A full snapshot; an older HTTP refetch must not overwrite it.
+				void queryClient.cancelQueries({ queryKey, exact: true });
+				queryClient.setQueryData(queryKey, next);
+				if (
+					previous.latest_build.id !== next.latest_build.id ||
+					previous.latest_build.status !== next.latest_build.status
+				) {
+					void queryClient.invalidateQueries({
+						queryKey: workspaceBuildsKey(workspaceId),
+					});
+				}
+			},
+		}).dispose;
+	}, [workspaceId, username, workspaceName, queryClient]);
 
 	// Page statuses
 	const pageError =

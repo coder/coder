@@ -1,10 +1,11 @@
 import { renderHook } from "@testing-library/react";
 import { act } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { watchChatDesktop } from "#/api/browserStreams";
 import { MockResizeObserver } from "#/testHelpers/resizeObserver";
 import { useDesktopConnection } from "./useDesktopConnection";
 
-vi.mock("#/api/api", () => ({
+vi.mock("#/api/browserStreams", () => ({
 	watchChatDesktop: vi.fn(),
 }));
 
@@ -67,8 +68,6 @@ const { FakeRFB, lastInstance } = vi.hoisted(() => {
 vi.mock("@novnc/novnc/lib/rfb", () => ({
 	default: FakeRFB,
 }));
-
-import { watchChatDesktop } from "#/api/api";
 
 const mockWatchChatDesktop = vi.mocked(watchChatDesktop);
 const mockClipboardReadText = vi.fn<() => Promise<string>>();

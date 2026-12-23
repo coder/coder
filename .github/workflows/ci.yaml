@@ -41,6 +41,12 @@ jobs:
       docs-gen: ${{ steps.filter.outputs.docs-gen }}
       go: ${{ steps.filter.outputs.go }}
       site: ${{ steps.filter.outputs.site }}
+      pixel-inputs: ${{ steps.filter.outputs.pixel-inputs }}
+      # Only the main route grants OIDC permission for Pixel publication.
+      storybook: >-
+        ${{ (github.repository == 'coder/coder' && github.event_name == 'push' && github.ref == 'refs/heads/main') && 'main' ||
+            (github.event_name == 'pull_request' && steps.filter.outputs.pixel-inputs == 'false') && 'skip' ||
+            'standard' }}
       k8s: ${{ steps.filter.outputs.k8s }}
       ci: ${{ steps.filter.outputs.ci }}
       db: ${{ steps.filter.outputs.db }}
@@ -124,6 +130,21 @@ jobs:
               - "go.sum"
             site:
               - "site/**"
+            # Compare the full PR diff or, on main, the push since event.before.
+            # Only this workflow and its local Storybook action drive captures.
+            pixel-inputs:
+              - "site/**"
+              - ".github/workflows/ci.yaml"
+              - ".github/actions/storybook/**"
+              - "package.json"
+              - "pnpm-*"
+              - ".npmrc"
+              - ".pnpmfile.*"
+              - "patches/**"
+              - "mise.*"
+              - ".node-version"
+              - ".nvmrc"
+              - ".tool-versions"
             k8s:
               - "helm/**"
               - "scripts/Dockerfile"
@@ -1301,60 +1322,47 @@ jobs:
           path: ./site/test-results/**/debug-pprof-*.txt
           retention-days: 7
 
+  storybook-main:
+    name: Storybook (main)
+    needs: changes
+    if: needs.changes.outputs.storybook == 'main'
+    runs-on: ${{ github.repository_owner == 'coder' && 'depot-ubuntu-24.04-16' || 'ubuntu-latest' }}
+    permissions:
+      contents: read
+      id-token: write
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/storybook
+        env:
+          PIXEL_DISABLE_INHERITANCE: ${{ vars.PIXEL_DISABLE_INHERITANCE }}
+        with:
+          pixel-key: ${{ secrets.PIXEL_KEY }}
+          cache-mode: reuse
+          inputs-changed: ${{ needs.changes.outputs.pixel-inputs }}
+
   storybook:
     permissions:
       contents: read
       actions: read
     name: Storybook
     needs: changes
-    # Pull requests only snapshot Storybook when the frontend or CI changes.
-    # Every push to main and release branches still snapshots, which keeps
-    # the Pixel baseline current.
-    if: needs.changes.outputs.site == 'true' || needs.changes.outputs.ci == 'true' || github.event_name != 'pull_request'
-
+    if: needs.changes.outputs.storybook == 'standard'
     runs-on: ${{ github.repository_owner == 'coder' && 'depot-ubuntu-24.04-16' || 'ubuntu-latest' }}
-
-    # Forks and Dependabot receive no secrets, so they only build Storybook;
-    # trusted runs snapshot it against Pixel instead.
-    env:
-      PIXEL_ENABLED: ${{ github.event_name != 'pull_request' || (!github.event.pull_request.head.repo.fork && github.actor != 'dependabot[bot]') }}
-
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         name: Checkout
         with:
           persist-credentials: false
 
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-        name: Install dependencies
+      - uses: ./.github/actions/storybook
         with:
-          run_install: true
-          # Depot caches are shared across branches, so trusted runs, which
-          # hold PIXEL_KEY, must not restore a store a pull request wrote.
-          cache: ${{ github.event_name == 'pull_request' }}
-
-      - name: Set up Chromium
-        if: env.PIXEL_ENABLED == 'true'
-        uses: ./.github/actions/setup-chromium
-
-      - run: pnpm storybook:build
-        working-directory: site/
-        name: Build
-        if: env.PIXEL_ENABLED != 'true'
-
-      - run: pnpm pixel-storybook:ci
-        working-directory: site/
-        name: Snapshot
-        if: env.PIXEL_ENABLED == 'true'
-        env:
-          PIXEL_KEY: ${{ secrets.PIXEL_KEY }}
-          PIXEL_AUTO_REVIEW: ${{ github.repository_owner == 'coder' && github.ref_name == 'main' }}
-          # Compare pull requests against the base branch build at the PR's
-          # base commit. Every push to main snapshots, so that build exists.
-          # pixel-storybook 0.3.0 does not derive this itself, and without it
-          # Pixel falls back to the newest approval on any branch. Empty on
-          # push events, which the engine treats as unset.
-          PIXEL_BASELINE_COMMIT: ${{ github.event.pull_request.base.sha }}
+          pixel-key: ${{ secrets.PIXEL_KEY }}
+          # Fork and Dependabot PRs build without reporting.
+          pixel-enabled: ${{ github.event_name != 'pull_request' || (!github.event.pull_request.head.repo.fork && github.actor != 'dependabot[bot]') }}
+          cache-mode: ${{ github.repository == 'coder/coder' && github.event_name == 'pull_request' && 'reuse' || 'off' }}
 
   offlinedocs:
     name: offlinedocs

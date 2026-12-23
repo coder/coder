@@ -17,7 +17,6 @@ import type {
 	ChatCost,
 	Workspace,
 	WorkspaceAgent,
-	WorkspaceAgentRepoChanges,
 } from "#/api/typesGenerated";
 import { toast } from "#/components/Toaster/toast";
 import { useAuthenticated } from "#/hooks/useAuthenticated";
@@ -25,6 +24,7 @@ import { useTime } from "#/hooks/useTime";
 import { useFeatureVisibility } from "#/modules/dashboard/useFeatureVisibility";
 import type { AgentsPageOutletContext } from "../AgentsPageLayout";
 import { useChatAttachments } from "../hooks/useChatAttachments";
+import type { UseGitWatcherResult } from "../hooks/useGitWatcher";
 import { getOverviewAttachments } from "../utils/overviewAttachments";
 import {
 	getPersistedCollapsedSections,
@@ -35,7 +35,6 @@ import {
 	resolveOverviewSectionOrder,
 } from "../utils/overviewSections";
 import { getOverviewWorkspaceStatus } from "../utils/overviewWorkspace";
-import { prNumber } from "../utils/pullRequest";
 import { getChatCostTreeID } from "./ChatConversation/chatHelpers";
 import {
 	type ChatStore,
@@ -48,12 +47,7 @@ import {
 	ChatOverviewCardView,
 	type OverviewTarget,
 } from "./ChatOverviewCardView";
-import {
-	countRepoChanges,
-	isSelectableRef,
-	primaryRefIdFor,
-	repoLabel,
-} from "./GitPanel/gitViews";
+import { countRepoChanges, repoLabel } from "./GitPanel/gitViews";
 
 type ChatOverviewCardProps = {
 	ref?: React.Ref<HTMLElement>;
@@ -64,7 +58,7 @@ type ChatOverviewCardProps = {
 	workspaceAgent: WorkspaceAgent | undefined;
 	/** The chat has a workspace, but it could not be loaded. */
 	isWorkspaceUnavailable: boolean;
-	repositories: ReadonlyMap<string, WorkspaceAgentRepoChanges>;
+	gitWatcher: Pick<UseGitWatcherResult, "repositories" | "staleRepoRoots">;
 	hasMoreMessages: boolean;
 	onOpenTarget: (target: OverviewTarget) => void;
 };
@@ -81,7 +75,7 @@ export const ChatOverviewCard: React.FC<ChatOverviewCardProps> = ({
 	workspace,
 	workspaceAgent,
 	isWorkspaceUnavailable,
-	repositories,
+	gitWatcher,
 	hasMoreMessages,
 	onOpenTarget,
 }) => {
@@ -137,8 +131,6 @@ export const ChatOverviewCard: React.FC<ChatOverviewCardProps> = ({
 	const isWorkspaceLoading =
 		Boolean(chat.workspace_id) && !workspace && !isWorkspaceUnavailable;
 
-	const primaryRefId = primaryRefIdFor(chat.diff_status);
-
 	const overview: ChatOverview = {
 		cost: getOverviewCost(showCost, costQuery),
 		isSubagent: Boolean(chat.parent_chat_id),
@@ -148,27 +140,9 @@ export const ChatOverviewCard: React.FC<ChatOverviewCardProps> = ({
 			isWorkspaceUnavailable,
 			now,
 		),
-		repos: [...repositories]
-			.map(([root, repo]) => ({
-				root,
-				name: repoLabel(root),
-				branch: repo.branch.trim(),
-				...countRepoChanges(repo),
-			}))
-			.sort((a, b) => a.root.localeCompare(b.root)),
-		// Branch rows have no number, so they stay out.
-		pullRequests: (chat.diff_statuses ?? []).flatMap((status) => {
-			const number = prNumber(status);
-			return number
-				? [
-						{
-							number,
-							status,
-							isSelectable: isSelectableRef(status, primaryRefId),
-						},
-					]
-				: [];
-		}),
+		repos: getOverviewRepos(gitWatcher),
+		branches: chat.diff_statuses ?? [],
+		primaryBranch: chat.diff_status,
 		subagents: (activeChatChildren ?? chat.children).map((child) => ({
 			id: child.id,
 			title: child.title,
@@ -222,6 +196,24 @@ export const getOverviewCost = (
 	// zero rather than nothing.
 	return data.request_count === 0 ? undefined : data;
 };
+
+const getOverviewRepos = ({
+	repositories,
+	staleRepoRoots,
+}: ChatOverviewCardProps["gitWatcher"]): ChatOverview["repos"] =>
+	(staleRepoRoots ?? [...repositories.keys()])
+		.toSorted((a, b) => a.localeCompare(b))
+		.map((root) => {
+			const repo = staleRepoRoots ? undefined : repositories.get(root);
+			const name = repoLabel(root);
+			if (!repo) return { root, name, lastKnown: true };
+			return {
+				root,
+				name,
+				branch: repo.branch.trim(),
+				...countRepoChanges(repo),
+			};
+		});
 
 const getOverviewWorkspace = (
 	workspace: Workspace | undefined,

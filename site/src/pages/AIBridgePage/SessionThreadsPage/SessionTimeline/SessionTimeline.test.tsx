@@ -1,8 +1,13 @@
+import { composeStories } from "@storybook/react-vite";
 import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MockAIBridgeThread, MockSession } from "#/testHelpers/entities";
 import { renderComponent } from "#/testHelpers/renderHelpers";
 import { SessionTimeline } from "./SessionTimeline";
+import * as stories from "./SessionTimeline.stories";
+
+const { SecondThreadLoopOpen, SearchNoMatchesWithNextPage } =
+	composeStories(stories);
 
 describe("SessionTimeline", () => {
 	it("exposes threads as an ordered list", () => {
@@ -99,5 +104,56 @@ describe("SessionTimeline", () => {
 		expect(
 			screen.getByRole("region", { name: "list_directory input" }),
 		).toHaveFocus();
+	});
+
+	it("lets keyboard users reach a matching tool input without opening the loop or tool", async () => {
+		const user = userEvent.setup();
+		renderComponent(<SecondThreadLoopOpen searchQuery="read_file" />);
+
+		screen.getByRole("button", { name: /Agentic loop/ }).focus();
+		await user.tab();
+		expect(
+			screen.getByRole("button", { name: /Tool call read_file/ }),
+		).toHaveFocus();
+		await user.tab();
+		await user.tab();
+		expect(
+			screen.getByRole("region", { name: "read_file input" }),
+		).toHaveFocus();
+	});
+
+	it("does not paginate via IntersectionObserver while a search query is active", () => {
+		class MockIntersectionObserver {
+			constructor(
+				private callback: (
+					entries: Pick<IntersectionObserverEntry, "isIntersecting">[],
+				) => void,
+			) {}
+			observe() {
+				this.callback([{ isIntersecting: true }]);
+			}
+			disconnect() {}
+		}
+
+		vi.stubGlobal("IntersectionObserver", MockIntersectionObserver);
+		try {
+			const onFetchNextPage = vi.fn();
+			const { rerender } = renderComponent(
+				<SearchNoMatchesWithNextPage onFetchNextPage={onFetchNextPage} />,
+			);
+
+			expect(onFetchNextPage).not.toHaveBeenCalled();
+
+			rerender(
+				<SearchNoMatchesWithNextPage
+					searchQuery=""
+					onFetchNextPage={onFetchNextPage}
+				/>,
+			);
+
+			expect(onFetchNextPage).toHaveBeenCalledTimes(1);
+		} finally {
+			vi.unstubAllGlobals();
+		}
 	});
 });

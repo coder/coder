@@ -1,8 +1,8 @@
 import { cn } from "cn";
 
 export type EmptyStateProps = React.ComponentProps<"div"> & {
-	/** Text Message to display, placed inside Typography component */
 	message: string;
+	heading?: "h2" | "h3" | "h4" | "h5" | "h6";
 	/** Longer optional description to display below the message */
 	description?: string | React.ReactNode;
 	cta?: React.ReactNode;
@@ -17,6 +17,7 @@ export type EmptyStateProps = React.ComponentProps<"div"> & {
  */
 export const EmptyState: React.FC<EmptyStateProps> = ({
 	message,
+	heading: Heading = "h5",
 	description,
 	cta,
 	image,
@@ -33,9 +34,9 @@ export const EmptyState: React.FC<EmptyStateProps> = ({
 			)}
 			{...attrs}
 		>
-			<h5 className="m-0 font-medium text-content-primary text-lg">
+			<Heading className="m-0 font-medium text-content-primary text-lg">
 				{message}
-			</h5>
+			</Heading>
 			{description && (
 				<p className="mt-4 max-w-md text-content-secondary text-sm">
 					{description}

@@ -2,9 +2,12 @@ package coderd
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
+	"strings"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
@@ -123,6 +126,8 @@ func (api *API) postChatAutomation(rw http.ResponseWriter, r *http.Request) {
 // @Produce json
 // @Param organization path string true "Organization ID" format(uuid)
 // @Param owner query string false "Owner: me, a user ID or a username"
+// @Param enabled query boolean false "Filter by enabled state"
+// @Param q query string false "Search names, prompts, owners and events"
 // @Success 200 {array} codersdk.ChatAutomation
 // @Router /api/experimental/organizations/{organization}/chats/automations [get]
 // @x-apidocgen {"skip": true}
@@ -131,7 +136,19 @@ func (api *API) listChatAutomations(rw http.ResponseWriter, r *http.Request) {
 	organization := httpmw.OrganizationParam(r)
 	callerID := httpmw.APIKey(r).UserID
 
-	ownerID, found, err := api.chatAutomationOwnerFilter(ctx, callerID, r.URL.Query().Get("owner"))
+	params := r.URL.Query()
+	parser := httpapi.NewQueryParamParser()
+	enabled := parser.NullableBoolean(params, sql.NullBool{}, "enabled")
+	search := strings.ToLower(strings.TrimSpace(parser.String(params, "", "q")))
+	owner := parser.String(params, "", "owner")
+	if len(parser.Errors) > 0 {
+		httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{
+			Message:     "Invalid query parameters.",
+			Validations: parser.Errors,
+		})
+		return
+	}
+	ownerID, found, err := api.chatAutomationOwnerFilter(ctx, callerID, owner)
 	if err != nil {
 		httpapi.InternalServerError(rw, err)
 		return
@@ -151,12 +168,13 @@ func (api *API) listChatAutomations(rw http.ResponseWriter, r *http.Request) {
 	automations, err := api.Database.GetChatAutomationsByOrganizationID(ctx, database.GetChatAutomationsByOrganizationIDParams{
 		OrganizationID: organization.ID,
 		OwnerID:        ownerID,
+		Enabled:        enabled,
 	})
 	if err != nil {
 		httpapi.InternalServerError(rw, xerrors.Errorf("list chat automations: %w", err))
 		return
 	}
-	out, err := api.convertChatAutomations(ctx, automations)
+	out, err := api.convertChatAutomations(ctx, automations, search)
 	if err != nil {
 		httpapi.InternalServerError(rw, err)
 		return
@@ -218,7 +236,7 @@ func (api *API) getChatAutomation(rw http.ResponseWriter, r *http.Request) {
 		httpapi.InternalServerError(rw, xerrors.Errorf("get chat automation: %w", err))
 		return
 	}
-	out, err := api.convertChatAutomations(ctx, []database.ChatAutomation{automation})
+	out, err := api.convertChatAutomations(ctx, []database.ChatAutomation{automation}, "")
 	if err != nil {
 		httpapi.InternalServerError(rw, err)
 		return
@@ -295,17 +313,30 @@ func (api *API) patchChatAutomation(rw http.ResponseWriter, r *http.Request) {
 	})
 	defer commitAudit()
 
-	// Decoding into the SDK type would read a missing or null enabled as
-	// false and turn the automation off.
-	var body struct {
-		Enabled *bool `json:"enabled" validate:"required"`
-	}
-	if !httpapi.Read(ctx, rw, r, &body) {
+	var req codersdk.UpdateChatAutomationRequest
+	if !httpapi.Read(ctx, rw, r, &req) {
 		return
 	}
-	req := codersdk.UpdateChatAutomationRequest{Enabled: *body.Enabled}
+	if req == (codersdk.UpdateChatAutomationRequest{}) {
+		httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{Message: "Specify at least one automation setting."})
+		return
+	}
 	before, after, err := chatautomation.Update(ctx, api.Database, organization.ID, id, req, dbtime.Now(), api.unsubscribeChatAutomationWebhook)
+	var invalid *chatautomation.InvalidRequestError
 	switch {
+	case errors.As(err, &invalid):
+		httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{
+			Message: "Validation failed.", Validations: invalid.Validations,
+		})
+		return
+	case errors.Is(err, chatautomation.ErrTargetChatForbidden):
+		httpapi.Write(ctx, rw, http.StatusForbidden, codersdk.Response{
+			Message: "Only the owner of a chat can make it the target of an automation.",
+		})
+		return
+	case errors.Is(err, chatautomation.ErrReferenceUnavailable):
+		httpapi.Write(ctx, rw, http.StatusConflict, codersdk.Response{Message: "The selected target is no longer available."})
+		return
 	case errors.Is(err, chatautomation.ErrUpdateForbidden):
 		httpapi.Forbidden(rw)
 		return
@@ -411,15 +442,33 @@ func parseChatAutomationID(rw http.ResponseWriter, r *http.Request) (uuid.UUID, 
 	return id, true
 }
 
-// convertChatAutomations converts rows to their API shape, with the chats
-// that the caller can read.
-func (api *API) convertChatAutomations(ctx context.Context, automations []database.ChatAutomation) ([]codersdk.ChatAutomation, error) {
+// convertChatAutomations converts matching rows with the chats the caller can read.
+func (api *API) convertChatAutomations(ctx context.Context, automations []database.ChatAutomation, search string) ([]codersdk.ChatAutomation, error) {
 	refs, err := chatautomation.LoadRefs(ctx, api.Database, automations)
 	if err != nil {
 		return nil, err
+	}
+	// Owner and event names require the authorized rows' references. Filter
+	// before computing the next five run times for each matching schedule.
+	if search != "" {
+		automations = slices.DeleteFunc(automations, func(a database.ChatAutomation) bool {
+			return !matchesChatAutomation(a, refs, search)
+		})
 	}
 	now := dbtime.Now()
 	return slice.List(automations, func(a database.ChatAutomation) codersdk.ChatAutomation {
 		return db2sdk.ChatAutomation(a, refs, now)
 	}), nil
+}
+
+func matchesChatAutomation(a database.ChatAutomation, refs db2sdk.ChatAutomationRefs, search string) bool {
+	contains := func(value string) bool {
+		return strings.Contains(strings.ToLower(value), search)
+	}
+	owner := refs.Owners[a.OwnerID]
+	if contains(a.Name) || contains(a.Prompt) || contains(owner.Name) || contains(owner.Username) {
+		return true
+	}
+	return a.Kind == database.ChatAutomationKindMcpEvent &&
+		(contains("MCP event") || contains(refs.Subscriptions[a.ID].EventName))
 }

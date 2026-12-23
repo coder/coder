@@ -17,7 +17,7 @@ export const WebAuthenticated = {
 			display_name: "BitBucket",
 			user: {
 				id: 0,
-				avatar_url: "https://avatars.githubusercontent.com/u/7122116?v=4",
+				avatar_url: "/emojis/1f436.png",
 				login: "kylecarbs",
 				name: "Kyle Carberry",
 				profile_url: "",
@@ -107,7 +107,7 @@ export const DeviceAuthenticatedNotInstalled = {
 			app_installable: true,
 			user: {
 				id: 0,
-				avatar_url: "https://avatars.githubusercontent.com/u/7122116?v=4",
+				avatar_url: "/emojis/1f436.png",
 				login: "kylecarbs",
 				name: "Kyle Carberry",
 				profile_url: "",
@@ -128,7 +128,7 @@ export const DeviceAuthenticatedInstalled = {
 					id: 1,
 					account: {
 						id: 0,
-						avatar_url: "https://github.com/coder.png",
+						avatar_url: "/pwa-icon-192.png",
 						login: "coder",
 						name: "Coder",
 						profile_url: "https://github.com/coder",
@@ -139,7 +139,7 @@ export const DeviceAuthenticatedInstalled = {
 			app_installable: true,
 			user: {
 				id: 0,
-				avatar_url: "https://avatars.githubusercontent.com/u/7122116?v=4",
+				avatar_url: "/emojis/1f436.png",
 				login: "kylecarbs",
 				name: "Kyle Carberry",
 				profile_url: "",

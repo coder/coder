@@ -50,6 +50,11 @@ func TestStartBuiltinPostgresReopen(t *testing.T) {
 		_, err := db.ExecContext(ctx, `CREATE TABLE sentinel AS SELECT 'preserved'::text AS value`)
 		require.NoError(t, err)
 	})
+	// Another parallel test process can take the persisted port after the
+	// first server stops, and reopening an existing data dir does not retry.
+	// Drop the port so the reopen picks a free one just before starting; the
+	// data dir does not depend on it.
+	require.NoError(t, cfg.PostgresPort().Delete())
 	withPostgres(func(db *sql.DB) {
 		var value string
 		err := db.QueryRowContext(ctx, `SELECT value FROM sentinel`).Scan(&value)

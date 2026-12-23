@@ -1370,6 +1370,22 @@ func TestRolePermissions(t *testing.T) {
 			},
 		},
 		{
+			// An interception attributed to an organization is readable by
+			// that organization's admins, and still not by its initiator.
+			Name:     "AIBridgeInterceptionsReadInOrg",
+			Actions:  []policy.Action{policy.ActionRead},
+			Resource: rbac.ResourceAibridgeInterception.WithOwner(currentUser.String()).InOrg(orgID),
+			AuthorizeMap: map[bool][]hasAuthSubjects{
+				true: {owner, auditor, orgAdmin},
+				false: {
+					orgMemberMe, orgWorkspaceAccessUser, memberMe, otherOrgAdmin,
+					orgAuditor, otherOrgAuditor,
+					templateAdmin, orgTemplateAdmin, otherOrgTemplateAdmin,
+					userAdmin, orgUserAdmin, otherOrgUserAdmin,
+				},
+			},
+		},
+		{
 			// Only owners can manage AI providers. Provider
 			// configuration is deployment-wide and includes secret
 			// material (api_key, settings) so it is not exposed to

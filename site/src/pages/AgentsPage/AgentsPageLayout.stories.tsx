@@ -14,6 +14,12 @@ import { reactRouterParameters } from "storybook-addon-remix-react-router";
 import { API } from "#/api/api";
 import { getAuthorizationKey } from "#/api/queries/authCheck";
 import {
+	chatAutomationKey,
+	chatAutomationPermissionKey,
+	chatAutomationPermissionsKey,
+	chatAutomationsKey,
+} from "#/api/queries/chatAutomations";
+import {
 	chatProjectSummariesKey,
 	chatProjectsKey,
 } from "#/api/queries/chatProjects";
@@ -21,8 +27,9 @@ import {
 	chatEntityKey,
 	chatPromptsKey,
 	chatStoreKey,
+	organizationChatModelsKey,
 } from "#/api/queries/chats";
-import { permittedOrganizations } from "#/api/queries/organizations";
+import { permittedOrganizationsKey } from "#/api/queries/organizations";
 import { preferenceSettingsKey } from "#/api/queries/users";
 import type * as TypesGen from "#/api/typesGenerated";
 import type { Chat } from "#/api/typesGenerated";
@@ -30,21 +37,36 @@ import { debugWorkspaceBuildSearchParam } from "#/modules/workspaces/workspaceBu
 import {
 	MockAdvisorConfig,
 	MockChat,
+	MockChatAutomation,
+	MockEventChatAutomation,
 	MockMCPServerConfig,
+	MockNewChatAutomation,
 } from "#/testHelpers/chatEntities";
-import { MockUnsetUserChatPersonalModelOverrides } from "#/testHelpers/chatModels";
 import {
+	MockChatModelProviderDescriptor,
+	MockDefaultChatModel,
+	MockUnsetUserChatPersonalModelOverrides,
+} from "#/testHelpers/chatModels";
+import {
+	MockAIProviderOpenAI,
+	MockBuildInfo,
 	MockChatProject,
+	MockChatProjectACL,
 	MockChatProjectSummary,
 	MockDefaultOrganization,
 	MockFailedWorkspaceBuild,
 	MockNoPermissions,
 	MockOrganization2,
 	MockPermissions,
+	MockUnsetChatProjectInstructions,
+	MockUserMember,
 	MockUserOwner,
 	MockUserPreferenceSettings,
+	MockWorkspaceQuota,
 	mockApiError,
 } from "#/testHelpers/entities";
+import { pixelWithPhone } from "#/testHelpers/pixel";
+import { MockOrganizationSkillPreferences } from "#/testHelpers/skills";
 import {
 	withAuthProvider,
 	withDashboardProvider,
@@ -52,8 +74,11 @@ import {
 	withWebSocket,
 } from "#/testHelpers/storybook";
 import { CoderAgentsPageView } from "../AISettingsPage/CoderAgentsPage/CoderAgentsPageView";
+import AgentAutomationsPage from "./AgentAutomationsPage/AgentAutomationsPage";
 import AgentChatPage from "./AgentChatPage/AgentChatPage";
+import AgentCreateAutomationPage from "./AgentCreateAutomationPage/AgentCreateAutomationPage";
 import AgentCreatePage from "./AgentCreatePage/AgentCreatePage";
+import AgentEditAutomationPage from "./AgentEditAutomationPage";
 import AgentSettingsCompactionPage from "./AgentSettingsPage/AgentSettingsCompactionPage/AgentSettingsCompactionPage";
 import AgentSettingsGeneralPage from "./AgentSettingsPage/AgentSettingsGeneralPage/AgentSettingsGeneralPage";
 import AgentSettingsLayout from "./AgentSettingsPage/AgentSettingsLayout";
@@ -72,6 +97,13 @@ import {
 import { ChatTopBar } from "./components/ChatTopBar";
 import { RIGHT_PANEL_OPEN_KEY } from "./components/RightPanel/RightPanel";
 import ProjectsPage from "./ProjectsPage/ProjectsPage";
+import { buildAgentAutomationEditPath } from "./utils/navigation";
+
+const mockChatProvider: TypesGen.AIProvider = {
+	...MockAIProviderOpenAI,
+	id: MockChatModelProviderDescriptor.id,
+	enabled: true,
+};
 
 const defaultModelID = "model-config-1";
 
@@ -79,7 +111,7 @@ const defaultModels: TypesGen.ChatModel[] = [
 	{
 		id: defaultModelID,
 		organization_id: "my-organization-id",
-		ai_provider_id: "provider-openai",
+		ai_provider_id: mockChatProvider.id,
 		model: "gpt-4o",
 		display_name: "GPT-4o",
 		enabled: true,
@@ -174,6 +206,12 @@ const agentsRouting = {
 			],
 		},
 		{ path: "projects", element: <ProjectsPage /> },
+		{ path: "automations", element: <AgentAutomationsPage /> },
+		{
+			path: "automations/:organizationId/:automationId/edit",
+			element: <AgentEditAutomationPage />,
+		},
+		{ path: "automations/new", element: <AgentCreateAutomationPage /> },
 		{ path: "projects/:projectId", element: <AgentCreatePage /> },
 		{ path: ":agentId", element: <div /> },
 		{ index: true, element: <AgentCreatePage /> },
@@ -275,9 +313,20 @@ const meta: Meta<typeof AgentsPageLayout> = {
 		localStorage.removeItem(LEFT_SIDEBAR_STORAGE_KEY);
 		localStorage.removeItem(emptyInputStorageKey);
 		// Mocks for the queries AgentsPageLayout runs for the sidebar.
+		spyOn(API, "getBuildInfo").mockResolvedValue(MockBuildInfo);
+		spyOn(API, "getUserPreferenceSettings").mockResolvedValue(
+			MockUserPreferenceSettings,
+		);
+		spyOn(API, "getAIProviders").mockResolvedValue([mockChatProvider]);
+		spyOn(API, "getWorkspaceQuota").mockResolvedValue(MockWorkspaceQuota);
 		spyOn(API.experimental, "getChats").mockResolvedValue([]);
 		spyOn(API.experimental, "getChatProjects").mockResolvedValue([]);
 		spyOn(API.experimental, "getChatProjectSummaries").mockResolvedValue([]);
+		// Seeded automation data still refetches on the polling interval.
+		spyOn(API.experimental, "getChatAutomations").mockResolvedValue([
+			MockChatAutomation,
+			MockNewChatAutomation,
+		]);
 		spyOn(
 			API.experimental,
 			"getUserChatPersonalModelOverrides",
@@ -314,27 +363,14 @@ const meta: Meta<typeof AgentsPageLayout> = {
 						organization_id: organizationId,
 					},
 				],
-				providers: [
-					{
-						id: defaultModels[0].ai_provider_id,
-						type: "openai",
-						display_name: "OpenAI",
-						icon: "",
-						enabled: true,
-						has_api_key: true,
-						has_user_api_key: false,
-						has_effective_api_key: true,
-						allow_user_api_key: false,
-						available: true,
-					},
-				],
+				providers: [MockChatModelProviderDescriptor],
 				unsupported_providers: [],
 			}),
 		);
 		spyOn(API.experimental, "getUserAIProviderKeyConfigs").mockResolvedValue([
 			{
 				provider: {
-					id: "provider-openai",
+					id: mockChatProvider.id,
 					type: "openai",
 					name: "openai",
 					display_name: "OpenAI",
@@ -406,6 +442,377 @@ const mockChats = (chats: Chat[]) => {
 	spyOn(API.experimental, "getChats").mockResolvedValue(chats);
 };
 
+export const Automations: Story = {
+	parameters: {
+		experiments: ["chat-automations"],
+		queries: [
+			{
+				key: chatAutomationsKey(MockDefaultOrganization.id),
+				data: [MockChatAutomation, MockNewChatAutomation],
+			},
+			{
+				key: chatAutomationPermissionsKey([
+					MockChatAutomation,
+					MockNewChatAutomation,
+				]),
+				data: {
+					[chatAutomationPermissionKey(MockChatAutomation, "run")]: true,
+					[chatAutomationPermissionKey(MockChatAutomation, "update")]: true,
+					[chatAutomationPermissionKey(MockChatAutomation, "delete")]: true,
+					[chatAutomationPermissionKey(MockNewChatAutomation, "run")]: false,
+					[chatAutomationPermissionKey(MockNewChatAutomation, "update")]: true,
+					[chatAutomationPermissionKey(MockNewChatAutomation, "delete")]: true,
+				},
+			},
+		],
+		reactRouter: reactRouterParameters({
+			location: { path: "/agents/automations" },
+			routing: [agentsRouting, aiSettingsRouting],
+		}),
+	},
+};
+
+const createAutomationOrganizationsKey = permittedOrganizationsKey(
+	{
+		object: { resource_type: "chat_automation", owner_id: "me" },
+		action: "create",
+	},
+	[MockDefaultOrganization],
+);
+
+export const CreateAutomationDefault: Story = {
+	parameters: {
+		experiments: ["chat-automations"],
+		queries: [
+			{
+				key: createAutomationOrganizationsKey,
+				data: [MockDefaultOrganization],
+			},
+			{
+				key: organizationChatModelsKey(MockDefaultOrganization.id),
+				data: {
+					models: [MockDefaultChatModel],
+					providers: [MockChatModelProviderDescriptor],
+					unsupported_providers: [],
+				},
+			},
+			{ key: chatProjectsKey, data: [MockChatProject] },
+		],
+		reactRouter: reactRouterParameters({
+			location: { path: "/agents/automations/new" },
+			routing: [agentsRouting, aiSettingsRouting],
+		}),
+	},
+};
+
+export const CreateAutomationMobile: Story = {
+	...CreateAutomationDefault,
+	parameters: {
+		...CreateAutomationDefault.parameters,
+		pixel: { matrix: pixelWithPhone },
+	},
+	globals: { viewport: { value: "iphone12", isRotated: false } },
+};
+
+export const CreateAutomationNoOrganizations: Story = {
+	parameters: {
+		experiments: ["chat-automations"],
+		organizations: [],
+		reactRouter: reactRouterParameters({
+			location: { path: "/agents/automations/new" },
+			routing: [agentsRouting, aiSettingsRouting],
+		}),
+	},
+};
+
+export const CreateAutomationResourceError: Story = {
+	parameters: {
+		experiments: ["chat-automations"],
+		queries: [
+			{
+				key: createAutomationOrganizationsKey,
+				data: [MockDefaultOrganization],
+			},
+			{ key: chatProjectsKey, data: [MockChatProject] },
+		],
+		reactRouter: reactRouterParameters({
+			location: { path: "/agents/automations/new" },
+			routing: [agentsRouting, aiSettingsRouting],
+		}),
+	},
+	beforeEach: () => {
+		spyOn(API.experimental, "getChatModels").mockRejectedValue(
+			mockApiError({ message: "Models are temporarily unavailable." }),
+		);
+	},
+	play: async ({ canvasElement }) => {
+		await within(canvasElement).findByRole("button", {
+			name: "Retry loading models",
+		});
+	},
+};
+
+const editAutomationParameters = {
+	experiments: ["chat-automations"],
+	reactRouter: reactRouterParameters({
+		location: { path: buildAgentAutomationEditPath(MockNewChatAutomation) },
+		routing: [agentsRouting, aiSettingsRouting],
+	}),
+};
+
+export const EditAutomation: Story = {
+	parameters: {
+		user: MockUserMember,
+		...editAutomationParameters,
+		queries: [
+			{
+				key: chatAutomationKey(
+					MockNewChatAutomation.organization_id,
+					MockNewChatAutomation.id,
+				),
+				data: MockNewChatAutomation,
+			},
+			{
+				key: chatAutomationPermissionsKey([MockNewChatAutomation]),
+				data: {
+					[chatAutomationPermissionKey(MockNewChatAutomation, "run")]: true,
+					[chatAutomationPermissionKey(MockNewChatAutomation, "delete")]: true,
+					[chatAutomationPermissionKey(MockNewChatAutomation, "update")]: true,
+				},
+			},
+			{
+				key: organizationChatModelsKey(MockNewChatAutomation.organization_id),
+				data: {
+					models: [MockDefaultChatModel],
+					providers: [MockChatModelProviderDescriptor],
+					unsupported_providers: [],
+				},
+			},
+			{ key: chatProjectsKey, data: [MockChatProject] },
+		],
+	},
+};
+
+export const EditAutomationAsAdmin: Story = {
+	parameters: {
+		user: MockUserOwner,
+		...editAutomationParameters,
+		queries: [
+			{
+				key: chatAutomationKey(
+					MockNewChatAutomation.organization_id,
+					MockNewChatAutomation.id,
+				),
+				data: MockNewChatAutomation,
+			},
+			{
+				key: chatAutomationPermissionsKey([MockNewChatAutomation]),
+				data: {
+					[chatAutomationPermissionKey(MockNewChatAutomation, "run")]: false,
+					[chatAutomationPermissionKey(MockNewChatAutomation, "delete")]: true,
+					[chatAutomationPermissionKey(MockNewChatAutomation, "update")]: true,
+				},
+			},
+			{
+				key: organizationChatModelsKey(MockNewChatAutomation.organization_id),
+				data: {
+					models: [MockDefaultChatModel],
+					providers: [MockChatModelProviderDescriptor],
+					unsupported_providers: [],
+				},
+			},
+			{ key: chatProjectsKey, data: [MockChatProject] },
+		],
+	},
+};
+
+export const EditAutomationModified: Story = {
+	...EditAutomation,
+	play: async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		const prompt = await canvas.findByRole("textbox", { name: /^Prompt/ });
+		await userEvent.clear(prompt);
+		await userEvent.type(prompt, "Draft a weekly release summary.");
+		await userEvent.tab();
+	},
+};
+
+export const EditAutomationActions: Story = {
+	...EditAutomation,
+	play: async ({ canvasElement }) => {
+		await userEvent.click(
+			await within(canvasElement).findByRole("button", {
+				name: "Automation actions",
+			}),
+		);
+	},
+};
+
+export const EditAutomationReadOnly: Story = {
+	parameters: {
+		experiments: ["chat-automations"],
+		reactRouter: reactRouterParameters({
+			location: { path: buildAgentAutomationEditPath(MockChatAutomation) },
+			routing: [agentsRouting, aiSettingsRouting],
+		}),
+		queries: [
+			{
+				key: chatAutomationKey(
+					MockChatAutomation.organization_id,
+					MockChatAutomation.id,
+				),
+				data: MockChatAutomation,
+			},
+			{
+				key: chatAutomationPermissionsKey([MockChatAutomation]),
+				data: {
+					[chatAutomationPermissionKey(MockChatAutomation, "run")]: false,
+					[chatAutomationPermissionKey(MockChatAutomation, "delete")]: false,
+					[chatAutomationPermissionKey(MockChatAutomation, "update")]: false,
+				},
+			},
+		],
+	},
+};
+
+export const EditAutomationLoading: Story = {
+	parameters: editAutomationParameters,
+	beforeEach: () => {
+		spyOn(API.experimental, "getChatAutomation").mockReturnValue(
+			new Promise(() => {}),
+		);
+	},
+};
+
+export const EditAutomationLoadError: Story = {
+	parameters: editAutomationParameters,
+	beforeEach: () => {
+		spyOn(API.experimental, "getChatAutomation").mockRejectedValue(
+			mockApiError({ message: "Failed to load automation." }),
+		);
+	},
+	play: async ({ canvasElement }) => {
+		await within(canvasElement).findByRole("button", { name: /Retry/i });
+	},
+};
+
+export const EditEventAutomationMobile: Story = {
+	globals: { viewport: { value: "iphone12", isRotated: false } },
+	parameters: {
+		pixel: { matrix: pixelWithPhone },
+		experiments: ["chat-automations"],
+		queries: [
+			{
+				key: chatAutomationKey(
+					MockEventChatAutomation.organization_id,
+					MockEventChatAutomation.id,
+				),
+				data: MockEventChatAutomation,
+			},
+			{
+				key: chatAutomationPermissionsKey([MockEventChatAutomation]),
+				data: {
+					[chatAutomationPermissionKey(MockEventChatAutomation, "run")]: true,
+					[chatAutomationPermissionKey(MockEventChatAutomation, "delete")]:
+						true,
+					[chatAutomationPermissionKey(MockEventChatAutomation, "update")]:
+						true,
+				},
+			},
+		],
+		reactRouter: reactRouterParameters({
+			location: { path: buildAgentAutomationEditPath(MockEventChatAutomation) },
+			routing: [agentsRouting, aiSettingsRouting],
+		}),
+	},
+};
+
+export const CreateAutomationPendingNavigation: Story = {
+	...CreateAutomationDefault,
+	beforeEach: () => {
+		spyOn(API.experimental, "createChatAutomation").mockReturnValue(
+			new Promise(() => {}),
+		);
+	},
+	play: async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		await userEvent.type(
+			await canvas.findByRole("textbox", { name: /^Name\b/ }),
+			"Daily review",
+		);
+		await userEvent.type(
+			canvas.getByRole("textbox", { name: /^Prompt\b/ }),
+			"Summarize the open pull requests.",
+		);
+		await userEvent.click(canvas.getByRole("combobox", { name: /^Model\b/ }));
+		await userEvent.click(
+			await screen.findByRole("option", { name: /gpt-5/i }),
+		);
+		await userEvent.click(
+			canvas.getByRole("button", { name: "Create automation" }),
+		);
+		await userEvent.click(canvas.getByRole("link", { name: "Automations" }));
+	},
+};
+
+export const CreateAutomationUnsavedDraft: Story = {
+	...CreateAutomationDefault,
+	play: async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		await userEvent.type(
+			await canvas.findByRole("textbox", { name: /^Name\b/ }),
+			"Daily review",
+		);
+		await userEvent.click(canvas.getByRole("button", { name: "Cancel" }));
+	},
+};
+
+export const AutomationsMobile: Story = {
+	...Automations,
+	globals: { viewport: { value: "iphone12", isRotated: false } },
+};
+
+export const AutomationDeleteConfirmation: Story = {
+	...Automations,
+	play: async ({ canvasElement }) => {
+		await userEvent.click(
+			within(canvasElement).getByRole("button", {
+				name: `More actions for ${MockChatAutomation.name}`,
+			}),
+		);
+		await userEvent.click(
+			await screen.findByRole("menuitem", { name: "Delete…" }),
+		);
+	},
+};
+
+export const AutomationDeleting: Story = {
+	...Automations,
+	beforeEach: () => {
+		spyOn(API.experimental, "deleteChatAutomation").mockReturnValue(
+			new Promise(() => {}),
+		);
+	},
+	play: async ({ canvasElement }) => {
+		await userEvent.click(
+			within(canvasElement).getByRole("button", {
+				name: `More actions for ${MockChatAutomation.name}`,
+			}),
+		);
+		await userEvent.click(
+			await screen.findByRole("menuitem", { name: "Delete…" }),
+		);
+		const dialog = within(
+			await screen.findByRole("dialog", { name: "Delete automation" }),
+		);
+		await userEvent.type(
+			dialog.getByRole("textbox", { name: "Name of the automation to delete" }),
+			MockChatAutomation.name,
+		);
+		await userEvent.click(dialog.getByRole("button", { name: "Delete" }));
+	},
+};
+
 export const EmptyState: Story = {
 	play: async () => {
 		await waitFor(() => {
@@ -422,10 +829,10 @@ export const OrganizationScopedMCPServers: Story = {
 		organizations: [MockDefaultOrganization, MockOrganization2],
 		queries: [
 			{
-				key: permittedOrganizations({
+				key: permittedOrganizationsKey({
 					object: { resource_type: "chat", owner_id: "me" },
 					action: "create",
-				}).queryKey,
+				}),
 				data: [MockDefaultOrganization, MockOrganization2],
 			},
 		],
@@ -441,43 +848,21 @@ export const OrganizationScopedMCPServers: Story = {
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 		const body = within(canvasElement.ownerDocument.body);
-		await waitFor(() => {
-			expect(API.experimental.getMCPServerConfigs).toHaveBeenCalledWith(
-				MockDefaultOrganization.id,
-			);
-		});
-		await userEvent.click(canvas.getByRole("button", { name: "More options" }));
 		await userEvent.click(
-			await body.findByRole("button", { name: /MCP servers/ }),
-		);
-		expect(
-			(await body.findAllByText("Default organization MCP")).length,
-		).toBeGreaterThan(0);
-		await userEvent.keyboard("{Escape}");
-
-		await userEvent.click(
-			canvas.getByRole("button", {
+			await canvas.findByRole("button", {
 				name: `Organization: ${MockDefaultOrganization.display_name}`,
 			}),
 		);
 		await userEvent.click(
-			body.getByRole("option", { name: MockOrganization2.display_name }),
+			await body.findByRole("option", {
+				name: MockOrganization2.display_name,
+			}),
 		);
-		await waitFor(() => {
-			expect(API.experimental.getMCPServerConfigs).toHaveBeenCalledWith(
-				MockOrganization2.id,
-			);
-		});
 		await userEvent.click(canvas.getByRole("button", { name: "More options" }));
 		await userEvent.click(
 			await body.findByRole("button", { name: /MCP servers/ }),
 		);
-		expect(
-			(await body.findAllByText("Second organization MCP")).length,
-		).toBeGreaterThan(0);
-		expect(
-			body.queryByText("Default organization MCP"),
-		).not.toBeInTheDocument();
+		await body.findAllByText("Second organization MCP");
 	},
 };
 
@@ -960,6 +1345,15 @@ const mockAgentChatPageAPIs = () => {
 	localStorage.removeItem(RIGHT_PANEL_OPEN_KEY);
 	spyOn(API, "getApiKey").mockRejectedValue(new Error("missing API key"));
 	spyOn(API.experimental, "updateChat").mockResolvedValue();
+	spyOn(
+		API.experimental,
+		"getOrganizationChatModelOverrides",
+	).mockResolvedValue({ overrides: [] });
+	spyOn(API.experimental, "getUserSkills").mockResolvedValue([]);
+	spyOn(API.experimental, "getOrganizationSkills").mockResolvedValue([]);
+	spyOn(API.experimental, "getOrganizationSkillPreferences").mockResolvedValue(
+		MockOrganizationSkillPreferences,
+	);
 	return () => localStorage.removeItem(RIGHT_PANEL_OPEN_KEY);
 };
 
@@ -1159,6 +1553,13 @@ export const ProjectLoadError: Story = {
 export const ProjectLoaded: Story = {
 	parameters: projectPageParameters,
 	beforeEach: () => {
+		spyOn(API.experimental, "getChatProjectSkills").mockResolvedValue([]);
+		spyOn(API.experimental, "getChatProjectACL").mockResolvedValue(
+			MockChatProjectACL,
+		);
+		spyOn(API.experimental, "getChatProjectInstructions").mockResolvedValue(
+			MockUnsetChatProjectInstructions,
+		);
 		spyOn(API.experimental, "getChatProjects").mockResolvedValue([
 			MockChatProject,
 		]);

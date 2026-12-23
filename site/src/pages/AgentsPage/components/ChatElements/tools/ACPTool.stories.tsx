@@ -1,8 +1,11 @@
 import { preloadHighlighter } from "@pierre/diffs";
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { userEvent, within } from "storybook/test";
+import { spyOn, userEvent, within } from "storybook/test";
+import { API } from "#/api/api";
 import {
+	MockACPCompletionText,
 	MockACPExpiredLoginResult,
+	MockACPProgressText,
 	MockACPSession,
 	MockACPSessionArgs,
 	MockACPSpawnArgs,
@@ -11,6 +14,7 @@ import {
 	MockACPWaitResult,
 } from "#/testHelpers/acp";
 import { MockChatModel } from "#/testHelpers/chatModels";
+import { MockUserPreferenceSettings } from "#/testHelpers/entities";
 import { ACPContext, buildACPSessionDescriptors } from "./ACPContext";
 import { ACPToolNames } from "./acpToolNames";
 import { mergeACPTranscriptDelta } from "./acpTranscript";
@@ -38,6 +42,9 @@ const mockLongWaitResult = {
 const mockLongCommand =
 	"git log --since=2024-01-01 --format='%H %an %s' -- site/src/pages/AgentsPage/components/ChatElements/tools/ACPTool.tsx | grep --extended-regexp 'scroll|overflow|truncate'";
 
+const mockLongParagraph =
+	"Checking the history of the activity card before changing its layout, so long commands, wide tool input, and this paragraph all stay inside the card instead of running past its right edge.";
+
 const mockLongContentWaitResult = {
 	...MockACPWaitingResult,
 	messages: [
@@ -46,7 +53,7 @@ const mockLongContentWaitResult = {
 			content: [
 				{
 					type: "text",
-					text: "Checking the history of the activity card before changing its layout, so long commands, wide tool input, and this paragraph all stay inside the card instead of running past its right edge.",
+					text: mockLongParagraph,
 				},
 				{
 					type: "tool-call",
@@ -144,6 +151,11 @@ const mockCodexClaudeNamedSession = {
 const meta: Meta<typeof Tool> = {
 	title: "pages/AgentsPage/ChatElements/tools/ACPTool",
 	component: Tool,
+	beforeEach: () => {
+		spyOn(API, "getUserPreferenceSettings").mockResolvedValue(
+			MockUserPreferenceSettings,
+		);
+	},
 	// Preload the fallback highlighter so StrictMode remounts preserve output.
 	loaders: [
 		async () => {
@@ -219,6 +231,9 @@ export const WaitingWithTools: Story = {
 			MockACPTranscriptDeltas.slice(0, 3).join(""),
 		).value,
 	},
+	play: async ({ canvas }) => {
+		await canvas.findByText(MockACPProgressText, {}, { timeout: 5_000 });
+	},
 };
 export const WaitingWithCompletedTools: Story = {
 	args: {
@@ -228,6 +243,10 @@ export const WaitingWithCompletedTools: Story = {
 			undefined,
 			MockACPTranscriptDeltas.join(""),
 		).value,
+	},
+	play: async ({ canvas }) => {
+		await canvas.findByText(MockACPProgressText, {}, { timeout: 5_000 });
+		await canvas.findByText(MockACPCompletionText, {}, { timeout: 5_000 });
 	},
 };
 export const WaitingWithLongContent: Story = {
@@ -240,6 +259,7 @@ export const WaitingWithLongContent: Story = {
 		await userEvent.click(
 			canvas.getByRole("button", { name: /--extended-regexp/ }),
 		);
+		await canvas.findByText(mockLongParagraph, {}, { timeout: 5_000 });
 	},
 };
 export const Completed: Story = {

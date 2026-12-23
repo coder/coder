@@ -1141,6 +1141,12 @@ export const toolRenderers: Record<string, React.FC<ToolRendererProps>> = {
 // registered renderer instead of a hand-picked subset.
 export const toolRendererNames: readonly string[] = Object.keys(toolRenderers);
 
+const toolRowClassNames: Partial<Record<string, string>> = {
+	propose_plan:
+		"w-full not-first:mt-6 in-[[data-message-id]:not(:has([data-role=user]))+[data-message-id]]:first:mt-5",
+	advisor: "w-full",
+};
+
 // ---------------------------------------------------------------------------
 // Public Tool component with a single wrapper div and map dispatch.
 // ---------------------------------------------------------------------------
@@ -1192,9 +1198,8 @@ export const Tool = memo(
 				ref={ref}
 				data-transcript-row=""
 				className={cn(
-					isShellTool || name === "propose_plan" || name === "advisor"
-						? "w-full"
-						: undefined,
+					isShellTool && "w-full",
+					toolRowClassNames[name],
 					className,
 				)}
 				{...props}

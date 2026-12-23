@@ -1373,6 +1373,7 @@ const (
 	AuditActionDisconnect           AuditAction = "disconnect"
 	AuditActionOpen                 AuditAction = "open"
 	AuditActionClose                AuditAction = "close"
+	AuditActionCancel               AuditAction = "cancel"
 )
 
 func (e *AuditAction) Scan(src interface{}) error {
@@ -1424,7 +1425,8 @@ func (e AuditAction) Valid() bool {
 		AuditActionConnect,
 		AuditActionDisconnect,
 		AuditActionOpen,
-		AuditActionClose:
+		AuditActionClose,
+		AuditActionCancel:
 		return true
 	}
 	return false
@@ -1445,6 +1447,7 @@ func AllAuditActionValues() []AuditAction {
 		AuditActionDisconnect,
 		AuditActionOpen,
 		AuditActionClose,
+		AuditActionCancel,
 	}
 }
 
@@ -4320,6 +4323,8 @@ const (
 	ResourceTypeChatProjectSkill              ResourceType = "chat_project_skill"
 	ResourceTypeChatOrganizationModelOverride ResourceType = "chat_organization_model_override"
 	ResourceTypeChatUserModelOverride         ResourceType = "chat_user_model_override"
+	ResourceTypeAIModel                       ResourceType = "ai_model"
+	ResourceTypeWorkspaceAgentPortShare       ResourceType = "workspace_agent_port_share"
 )
 
 func (e *ResourceType) Scan(src interface{}) error {
@@ -4408,7 +4413,9 @@ func (e ResourceType) Valid() bool {
 		ResourceTypeOrganizationSkill,
 		ResourceTypeChatProjectSkill,
 		ResourceTypeChatOrganizationModelOverride,
-		ResourceTypeChatUserModelOverride:
+		ResourceTypeChatUserModelOverride,
+		ResourceTypeAIModel,
+		ResourceTypeWorkspaceAgentPortShare:
 		return true
 	}
 	return false
@@ -4466,6 +4473,8 @@ func AllResourceTypeValues() []ResourceType {
 		ResourceTypeChatProjectSkill,
 		ResourceTypeChatOrganizationModelOverride,
 		ResourceTypeChatUserModelOverride,
+		ResourceTypeAIModel,
+		ResourceTypeWorkspaceAgentPortShare,
 	}
 }
 
@@ -5680,20 +5689,42 @@ type AIGatewayKey struct {
 	LastHeartbeatAt sql.NullTime `db:"last_heartbeat_at" json:"last_heartbeat_at"`
 }
 
-// AI Governance configuration for one model on one configured AI provider within one organization. The token prices override site-wide prices in ai_model_prices.
-type AIModelConfig struct {
+// AI Governance model: one model on one configured AI provider within one organization. Models are retired, never deleted, so anything that references one keeps its meaning.
+type AIModel struct {
+	ID             uuid.UUID `db:"id" json:"id"`
+	OrganizationID uuid.UUID `db:"organization_id" json:"organization_id"`
+	ProviderID     uuid.UUID `db:"provider_id" json:"provider_id"`
+	Model          string    `db:"model" json:"model"`
+	CreatedAt      time.Time `db:"created_at" json:"created_at"`
+	UpdatedAt      time.Time `db:"updated_at" json:"updated_at"`
+	// Display name of the AI Governance model. Empty when the model has none.
+	DisplayName string `db:"display_name" json:"display_name"`
+	// Lifecycle state of the model: active or retired. A retired model is kept for history and does not block a new active model for the same key.
+	State string `db:"state" json:"state"`
+}
+
+// The latest ai_model_org_prices row of each AI Governance model, which is its organization price. A row with every price NULL means the model has no organization price.
+type AIModelLatestOrgPrice struct {
 	ID              uuid.UUID     `db:"id" json:"id"`
-	OrganizationID  uuid.UUID     `db:"organization_id" json:"organization_id"`
-	ProviderID      uuid.UUID     `db:"provider_id" json:"provider_id"`
-	Model           string        `db:"model" json:"model"`
+	AIModelID       uuid.UUID     `db:"ai_model_id" json:"ai_model_id"`
 	InputPrice      sql.NullInt64 `db:"input_price" json:"input_price"`
 	OutputPrice     sql.NullInt64 `db:"output_price" json:"output_price"`
 	CacheReadPrice  sql.NullInt64 `db:"cache_read_price" json:"cache_read_price"`
 	CacheWritePrice sql.NullInt64 `db:"cache_write_price" json:"cache_write_price"`
+	CreatedBy       uuid.NullUUID `db:"created_by" json:"created_by"`
 	CreatedAt       time.Time     `db:"created_at" json:"created_at"`
-	UpdatedAt       time.Time     `db:"updated_at" json:"updated_at"`
-	// Soft delete flag. Soft-deleted rows are kept for history and do not block a new live row for the same model.
-	Deleted bool `db:"deleted" json:"deleted"`
+}
+
+// Organization token prices of an AI Governance model. Insert-only: the latest row per model is its price, and a row with every price NULL means the model has no organization price.
+type AIModelOrgPrice struct {
+	ID              uuid.UUID     `db:"id" json:"id"`
+	AIModelID       uuid.UUID     `db:"ai_model_id" json:"ai_model_id"`
+	InputPrice      sql.NullInt64 `db:"input_price" json:"input_price"`
+	OutputPrice     sql.NullInt64 `db:"output_price" json:"output_price"`
+	CacheReadPrice  sql.NullInt64 `db:"cache_read_price" json:"cache_read_price"`
+	CacheWritePrice sql.NullInt64 `db:"cache_write_price" json:"cache_write_price"`
+	CreatedBy       uuid.NullUUID `db:"created_by" json:"created_by"`
+	CreatedAt       time.Time     `db:"created_at" json:"created_at"`
 }
 
 // Per-model token prices used by AI Bridge to compute interception cost.
@@ -6194,6 +6225,8 @@ type ChatModelConfig struct {
 	OrganizationID       uuid.UUID       `db:"organization_id" json:"organization_id"`
 	GroupACL             ChatACL         `db:"group_acl" json:"group_acl"`
 	UserACL              ChatACL         `db:"user_acl" json:"user_acl"`
+	// AI Governance model this configuration serves. Matches the configuration's organization, provider and model.
+	AIModelID uuid.NullUUID `db:"ai_model_id" json:"ai_model_id"`
 }
 
 type ChatOrganizationModelOverride struct {
@@ -6642,6 +6675,18 @@ type MCPServerConfig struct {
 	SigningSecretKeyID       sql.NullString `db:"signing_secret_key_id" json:"signing_secret_key_id"`
 	OAuth2Resource           string         `db:"oauth2_resource" json:"oauth2_resource"`
 	OAuth2ClientRegistration string         `db:"oauth2_client_registration" json:"oauth2_client_registration"`
+}
+
+// Outbox of MCP Events that the Coder MCP server produces.
+type MCPServerProducerEvent struct {
+	ID             int64           `db:"id" json:"id"`
+	Xid            int64           `db:"xid" json:"xid"`
+	EventType      string          `db:"event_type" json:"event_type"`
+	OrganizationID uuid.UUID       `db:"organization_id" json:"organization_id"`
+	OwnerID        uuid.UUID       `db:"owner_id" json:"owner_id"`
+	ResourceID     uuid.UUID       `db:"resource_id" json:"resource_id"`
+	Data           json.RawMessage `db:"data" json:"data"`
+	CreatedAt      time.Time       `db:"created_at" json:"created_at"`
 }
 
 type MCPServerUserToken struct {
