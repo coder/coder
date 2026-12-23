@@ -279,9 +279,18 @@ Header name for the authenticated user's username. Empty disables this header. R
 - YAML key: `ai_gateway.actor_header_username`
 - Default value: `X-AI-Bridge-Actor-Metadata-Username`
 
+### Allow any OAuth2 audience
+
+Let OAuth2 provider app tokens that were issued for a resource other than this deployment's access URL use AI Gateway. Use this only while replacing tokens that are rejected. This option will be removed in a future release.
+
+- Environment variable: `CODER_AI_GATEWAY_ALLOW_ANY_OAUTH2_AUDIENCE`
+- CLI flag: [`--ai-gateway-allow-any-oauth2-audience`](../../reference/cli/server/index.md#--ai-gateway-allow-any-oauth2-audience)
+- YAML key: `ai_gateway.allow_any_oauth2_audience`
+- Default value: `false`
+
 ### Allow any scope
 
-Let API keys without the coder:all, user:* or user:read_personal scope use AI Gateway. Keys with the coder:application_connect scope are still rejected. Use this only while replacing keys that are rejected.
+Let API keys without the coder:all, user:* or user:read_personal scope use AI Gateway, including keys with the coder:application_connect scope. Use this only while replacing keys that are rejected. This option will be removed in a future release.
 
 - Environment variable: `CODER_AI_GATEWAY_ALLOW_ANY_SCOPE`
 - CLI flag: [`--ai-gateway-allow-any-scope`](../../reference/cli/server/index.md#--ai-gateway-allow-any-scope)
