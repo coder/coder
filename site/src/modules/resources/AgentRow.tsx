@@ -54,6 +54,7 @@ import { useProxy } from "#/contexts/ProxyContext";
 import { useClipboard } from "#/hooks/useClipboard";
 import { useFeatureVisibility } from "#/modules/dashboard/useFeatureVisibility";
 import {
+	agentConnectionMessages,
 	getAgentConnectivityIssues,
 	getAgentScriptIssues,
 } from "#/modules/workspaces/health";
@@ -85,6 +86,8 @@ type AgentRowProps = {
 	initialMetadata?: WorkspaceAgentMetadata[];
 	agentScriptTimings?: readonly AgentScriptTiming[];
 	onUpdateAgent: () => void;
+	/** Omit when the user cannot restart the workspace. */
+	onRestartWorkspace?: () => void;
 };
 
 const statusBorderClassByStatus: Partial<
@@ -180,6 +183,7 @@ export const AgentRow: React.FC<AgentRowProps> = ({
 	workspace,
 	template,
 	onUpdateAgent,
+	onRestartWorkspace,
 	initialMetadata,
 }) => {
 	const features = useFeatureVisibility();
@@ -585,6 +589,12 @@ export const AgentRow: React.FC<AgentRowProps> = ({
 											key={`${issue.title}-${issue.detail}`}
 											{...issue}
 											troubleshootingURL={agent.troubleshooting_url}
+											onRestart={
+												issue.title ===
+												agentConnectionMessages.disconnected.title
+													? onRestartWorkspace
+													: undefined
+											}
 										/>
 									))}
 								</div>

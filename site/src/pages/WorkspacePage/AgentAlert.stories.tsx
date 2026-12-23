@@ -1,4 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
+import { fn } from "storybook/test";
 import { AgentAlert } from "./AgentAlert";
 
 const meta: Meta<typeof AgentAlert> = {
@@ -47,6 +48,24 @@ export const WithoutTroubleshootingURL: Story = {
 	args: {
 		severity: "warning",
 		prominent: true,
+		troubleshootingURL: undefined,
+	},
+};
+
+export const WithRestart: Story = {
+	args: {
+		title: "Workspace agent has disconnected",
+		detail:
+			"Check the log output for errors. If agents do not reconnect, try restarting the workspace.",
+		severity: "warning",
+		prominent: false,
+		onRestart: fn(),
+	},
+};
+
+export const WithRestartWithoutTroubleshootingURL: Story = {
+	args: {
+		...WithRestart.args,
 		troubleshootingURL: undefined,
 	},
 };
