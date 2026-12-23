@@ -22,6 +22,18 @@ export const retrieveRedirect = (search: string): string => {
 	return redirect ? redirect : defaultRedirect;
 };
 
+/** Only include template heading fragments in return URLs sent to the server. */
+export const loginReturnPath = ({
+	pathname,
+	search,
+	hash,
+}: Pick<URL, "pathname" | "search" | "hash">): string => {
+	const isTemplateDocs = /^\/templates\/(?:[^/]+\/)?[^/]+\/docs\/?$/i.test(
+		pathname,
+	);
+	return pathname + search + (isTemplateDocs ? hash : "");
+};
+
 /**
  * Ensures the redirect is not an open redirect, aka it's relative.
  *
@@ -36,7 +48,7 @@ export const sanitizeRedirect = (redirectTo: string): string => {
 	const fallbackRedirect = "/";
 	try {
 		const url = new URL(redirectTo, location.origin);
-		const candidate = url.pathname + url.search;
+		const candidate = loginReturnPath(url);
 		const resolved = new URL(candidate, location.origin);
 		if (resolved.origin !== location.origin) {
 			return fallbackRedirect;

@@ -63,6 +63,7 @@ Additional IDEs, documentation, or services can be associated to your workspace 
 
 Note that some apps are associated to the agent by default as [`display_apps`](https://registry.terraform.io/providers/coder/coder/latest/docs/resources/agent#nested-schema-for-display_apps) and can be hidden directly in the [`coder_agent`](https://registry.terraform.io/providers/coder/coder/latest/docs/resources/agent) resource.
 You can arrange the display orientation of Coder apps in your template using [resource ordering](./resource-ordering.md).
+To add an app that opens a section of the template's README, refer to [Link workspaces to template docs](./template-docs.md).
 
 ### Coder app examples
 
