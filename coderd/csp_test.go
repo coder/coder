@@ -96,3 +96,58 @@ func TestCSPFrameSrcAdmitsPrimaryRegion(t *testing.T) {
 	}
 	require.Contains(t, frameSrc, "*.test.coder.com:"+client.URL.Port())
 }
+
+// TestCSPScriptSrcWasm checks that dashboard pages may compile WebAssembly
+// only when the ghostty-web experiment is named explicitly, and that the
+// policy never allows JavaScript eval.
+func TestCSPScriptSrcWasm(t *testing.T) {
+	t.Parallel()
+
+	const embedPath = "/agents/3f2b8c1e-0000-4000-8000-000000000001/embed"
+
+	cases := []struct {
+		name        string
+		experiments []string
+		wantWasm    bool
+	}{
+		{name: "Default", experiments: nil, wantWasm: false},
+		{name: "SafeWildcard", experiments: []string{"*"}, wantWasm: false},
+		{name: "GhosttyWeb", experiments: []string{string(codersdk.ExperimentGhosttyWeb)}, wantWasm: true},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			client := coderdtest.New(t, &coderdtest.Options{
+				DeploymentValues: coderdtest.DeploymentValues(t, func(dv *codersdk.DeploymentValues) {
+					dv.Experiments = tc.experiments
+				}),
+			})
+
+			for _, path := range []string{"/login", embedPath} {
+				ctx := testutil.Context(t, testutil.WaitShort)
+				req, err := http.NewRequestWithContext(ctx, http.MethodGet, client.URL.String()+path, nil)
+				require.NoError(t, err)
+				res, err := client.HTTPClient.Do(req)
+				require.NoError(t, err)
+				_ = res.Body.Close()
+
+				var scriptSrc []string
+				for directive := range strings.SplitSeq(res.Header.Get("Content-Security-Policy"), ";") {
+					fields := strings.Fields(directive)
+					if len(fields) > 0 && fields[0] == "script-src" {
+						scriptSrc = fields[1:]
+					}
+				}
+				require.Contains(t, scriptSrc, "'self'", path)
+				require.NotContains(t, scriptSrc, "'unsafe-eval'", path)
+				if tc.wantWasm {
+					require.Contains(t, scriptSrc, "'wasm-unsafe-eval'", path)
+				} else {
+					require.NotContains(t, scriptSrc, "'wasm-unsafe-eval'", path)
+				}
+			}
+		})
+	}
+}

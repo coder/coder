@@ -5790,6 +5790,7 @@ const (
 	ExperimentAgentPlugins              Experiment = "agent-plugins"               // Enables skills and MCP servers from Agent Plugins (agent-plugins.org) in workspaces.
 	ExperimentOpenPreview               Experiment = "open-preview"                // Enables workspace previews in Coder Agents.
 	ExperimentMCPServerProducerEvents   Experiment = "mcp-server-producer-events"  // Enables MCP Events produced by the Coder MCP server.
+	ExperimentGhosttyWeb                Experiment = "ghostty-web"                 // Renders the web terminal with ghostty-web and lets the dashboard compile WebAssembly.
 )
 
 func (e Experiment) DisplayName() string {
@@ -5832,6 +5833,8 @@ func (e Experiment) DisplayName() string {
 		return "Open Preview"
 	case ExperimentMCPServerProducerEvents:
 		return "MCP Server Producer Events"
+	case ExperimentGhosttyWeb:
+		return "Ghostty Web Terminal"
 	default:
 		// Split on hyphen and convert to title case
 		// e.g. "mcp-server-http" -> "Mcp Server Http"
@@ -5862,6 +5865,7 @@ var ExperimentsKnown = Experiments{
 	ExperimentAgentPlugins,
 	ExperimentOpenPreview,
 	ExperimentMCPServerProducerEvents,
+	ExperimentGhosttyWeb,
 }
 
 // ExperimentsSafe should include all experiments that are safe for
