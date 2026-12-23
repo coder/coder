@@ -1634,6 +1634,12 @@ func New(options *Options) *API {
 				api.registerOrganizationChatRoutes(r)
 				r.Get("/", api.organization)
 				r.Post("/templateversions", api.postTemplateVersionsByOrganization)
+				r.Route("/templateversions/{templateversion}", func(r chi.Router) {
+					r.Use(
+						httpmw.ExtractTemplateVersionParam(options.Database),
+					)
+					r.Get("/docs", api.templateVersionDocuments)
+				})
 				r.Route("/templates", func(r chi.Router) {
 					r.Post("/", api.postTemplateByOrganization)
 					r.Get("/", api.templatesByOrganization())

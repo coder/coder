@@ -177,6 +177,19 @@ func WorkspaceBuildParameters(params []database.WorkspaceBuildParameter) []coder
 	return slice.List(params, WorkspaceBuildParameter)
 }
 
+func TemplateVersionDocument(document database.TemplateVersionDocument) codersdk.TemplateVersionDocument {
+	return codersdk.TemplateVersionDocument{
+		Name:    document.Name,
+		Content: document.Content,
+	}
+}
+
+// TemplateVersionDocuments converts documents to their SDK form, returning an
+// empty, non-nil slice when there are none.
+func TemplateVersionDocuments(documents []database.TemplateVersionDocument) []codersdk.TemplateVersionDocument {
+	return slice.List(documents, TemplateVersionDocument)
+}
+
 func TemplateVersionParameters(params []database.TemplateVersionParameter) ([]codersdk.TemplateVersionParameter, error) {
 	out := make([]codersdk.TemplateVersionParameter, 0, len(params))
 	for _, p := range params {

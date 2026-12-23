@@ -17793,6 +17793,22 @@ Restarts will only happen on weekdays in this list on weeks which line up with `
 | `updated_at`           | string                                                                      | false    |              |             |
 | `warnings`             | array of [codersdk.TemplateVersionWarning](#codersdktemplateversionwarning) | false    |              |             |
 
+## codersdk.TemplateVersionDocument
+
+```json
+{
+  "content": "string",
+  "name": "string"
+}
+```
+
+### Properties
+
+| Name      | Type   | Required | Restrictions | Description                                              |
+|-----------|--------|----------|--------------|----------------------------------------------------------|
+| `content` | string | false    |              | Content is the raw Markdown content of the document.     |
+| `name`    | string | false    |              | Name is the file name of the document, such as `RDP.md`. |
+
 ## codersdk.TemplateVersionExternalAuth
 
 ```json

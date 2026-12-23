@@ -158,6 +158,16 @@ export const templateVersion = (versionId: string) => {
 	};
 };
 
+/** Published documents are immutable for a particular template version. */
+export const templateVersionDocuments = (
+	organizationId: string,
+	versionId: string,
+) => ({
+	queryKey: [templateVersionRoot, versionId, "docs", organizationId],
+	staleTime: Number.POSITIVE_INFINITY,
+	queryFn: () => API.getTemplateVersionDocuments(organizationId, versionId),
+});
+
 export const templateVersionByName = (
 	organizationId: string,
 	templateName: string,
