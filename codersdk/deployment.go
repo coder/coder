@@ -1263,6 +1263,7 @@ type OIDCConfig struct {
 	IconURL                   serpent.URL                            `json:"icon_url" typescript:",notnull"`
 	SignupsDisabledText       serpent.String                         `json:"signups_disabled_text" typescript:",notnull"`
 	SkipIssuerChecks          serpent.Bool                           `json:"skip_issuer_checks" typescript:",notnull"`
+	PublicClient              serpent.Bool                           `json:"public_client" typescript:",notnull"`
 
 	// Optional, defaulting to 'ACCESS_URL'. Only useful in niche situations where
 	// the OIDC callback domain is different from the ACCESS_URL domain. The path
@@ -3348,6 +3349,17 @@ communicating directly.`,
 			Value: &c.OIDC.SkipIssuerChecks,
 			Group: &deploymentGroupOIDC,
 			YAML:  "dangerousSkipIssuerChecks",
+		},
+		{
+			Name: "OIDC Public Client",
+			Description: "Sign in to the OIDC provider as a public client: always use S256 PKCE, even if the provider's " +
+				"discovery document does not list code_challenge_methods_supported, and redeem codes with no client secret. " +
+				"Cannot be used with oidc-client-secret or oidc-client-key-file.",
+			Flag:  "oidc-public-client",
+			Env:   "CODER_OIDC_PUBLIC_CLIENT",
+			Value: &c.OIDC.PublicClient,
+			Group: &deploymentGroupOIDC,
+			YAML:  "publicClient",
 		},
 		{
 			Name: "OIDC Redirect URL",

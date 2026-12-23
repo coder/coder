@@ -445,6 +445,12 @@ oidc:
   # an insecure OIDC configuration. It is not recommended to use this flag.
   # (default: <unset>, type: bool)
   dangerousSkipIssuerChecks: false
+  # Sign in to the OIDC provider as a public client: always use S256 PKCE, even if
+  # the provider's discovery document does not list
+  # code_challenge_methods_supported, and redeem codes with no client secret. Cannot
+  # be used with oidc-client-secret or oidc-client-key-file.
+  # (default: <unset>, type: bool)
+  publicClient: false
   # Optional override of the default redirect url which uses the deployment's access
   # url. Useful in situations where a deployment has more than 1 domain. Using this
   # setting can also break OIDC, so use with caution.

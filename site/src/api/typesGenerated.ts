@@ -8827,6 +8827,7 @@ export interface OIDCConfig {
 	readonly icon_url: string;
 	readonly signups_disabled_text: string;
 	readonly skip_issuer_checks: boolean;
+	readonly public_client: boolean;
 	/**
 	 * Optional, defaulting to 'ACCESS_URL'. Only useful in niche situations where
 	 * the OIDC callback domain is different from the ACCESS_URL domain. The path
