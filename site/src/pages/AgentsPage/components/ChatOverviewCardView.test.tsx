@@ -491,8 +491,9 @@ describe("ChatOverviewCardView", () => {
 		expect(onOpenTarget).not.toHaveBeenCalled();
 	});
 
-	it("lists at most 5 subagents: the ones that need the user first, the idle ones last", () => {
-		renderCard(
+	it("lists active subagents first and fills the five slots with recent history", async () => {
+		const user = userEvent.setup();
+		const { router } = renderCard(
 			withSubagentStatuses([
 				"waiting",
 				"running",
@@ -500,17 +501,26 @@ describe("ChatOverviewCardView", () => {
 				"waiting",
 				"requires_action",
 				"waiting",
-				"waiting",
+				"error",
 			]),
 		);
 
 		const section = screen.getByRole("region", {
-			name: "Subagents · 3 of 7 active",
+			name: "Subagents · 2 of 7 active",
 		});
-		const links = within(section).getAllByRole("link");
-		expect(links.map((link) => link.textContent)).toEqual(
-			[2, 4, 1, 0, 3].map((index) => `Subagent ${index}`),
-		);
+		const children = within(section);
+		expect(
+			children.getAllByRole("link").map((link) => link.textContent),
+		).toEqual([4, 1, 0, 2, 3].map((index) => `Subagent ${index}`));
+		children.getByRole("link", { name: /Subagent 4/ }).focus();
+		for (const index of [1, 0, 2, 3]) {
+			await user.tab();
+			expect(
+				children.getByRole("link", { name: new RegExp(`Subagent ${index}$`) }),
+			).toHaveFocus();
+		}
+		await user.keyboard("{Enter}");
+		expect(router.state.location.pathname).toBe("/agents/child-3");
 	});
 
 	it("shows a truncated row's full label in a tooltip on hover", async () => {

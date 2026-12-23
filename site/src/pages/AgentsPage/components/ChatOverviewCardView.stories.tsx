@@ -604,8 +604,7 @@ const mockBusyStatuses: Partial<Record<number, ChatStatus>> = {
 };
 
 /**
- * A large chat lists 5 of its 112 subagents, the ones that need the user
- * first, and counts all of them.
+ * A large chat lists 5 of its 112 subagents, active ones first, and counts all of them.
  */
 export const ManySubagents: Story = {
 	args: {
@@ -616,6 +615,19 @@ export const ManySubagents: Story = {
 				title: `Subagent ${index + 1}`,
 				status: mockBusyStatuses[index] ?? "waiting",
 			})),
+		},
+	},
+};
+
+/** An error counts toward the total but prevents an all-idle heading. */
+export const SubagentHistory: Story = {
+	args: {
+		overview: {
+			...mockEmptyChatOverview,
+			subagents: [
+				{ id: "sub-1", title: "Check the new build", status: "waiting" },
+				{ id: "sub-2", title: "Run the failing test", status: "error" },
+			],
 		},
 	},
 };

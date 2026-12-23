@@ -184,7 +184,9 @@ A running workspace shows the time left, such as **Stops in 58m**, when it stops
 Select the workspace name to open the workspace in a new tab.
 **Repositories** counts lines you added and deleted in the workspace but haven't committed.
 You cannot select a repository when both counts are zero.
-The card lists up to five sub-agents and shows the ones that are not idle first.
+The card lists up to five sub-agents: the ones that need your action, then the other active ones, then the rest.
+Each group lists the newest sub-agents first.
+The heading doesn't count idle sub-agents or those that stopped with an error as active.
 
 To show or hide the card, select **Toggle overview** (the list icon) in the chat top bar.
 Where the card appears depends on the room the chat has:
