@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"path"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -87,20 +88,22 @@ func TestTemplatePush(t *testing.T) {
 	t.Run("AgentsAllowed", func(t *testing.T) {
 		t.Parallel()
 
-		// The server defaults to true, so only the request distinguishes
-		// omission from an explicit opt-in on creation.
-		creates := make(chan map[string]any, 2)
+		// The saved value cannot distinguish omission from explicitly
+		// sending the server default or the template's current value.
+		requests := make(chan map[string]any, 1)
 		client := coderdtest.New(t, &coderdtest.Options{
 			IncludeProvisionerDaemon: true,
 			APIMiddleware: func(next http.Handler) http.Handler {
 				return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-					if r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/templates") {
+					create, _ := path.Match("/api/v2/organizations/*/templates", r.URL.Path)
+					update, _ := path.Match("/api/v2/templates/*", r.URL.Path)
+					if (r.Method == http.MethodPost && create) || (r.Method == http.MethodPatch && update) {
 						body, err := io.ReadAll(r.Body)
 						assert.NoError(t, err)
 						r.Body = io.NopCloser(bytes.NewReader(body))
 						var req map[string]any
 						assert.NoError(t, json.Unmarshal(body, &req))
-						creates <- req
+						testutil.AssertSend(r.Context(), t, requests, req)
 					}
 					next.ServeHTTP(w, r)
 				})
@@ -111,7 +114,7 @@ func TestTemplatePush(t *testing.T) {
 			Parse:          echo.ParseComplete,
 			ProvisionApply: echo.ApplyComplete,
 		})
-		push := func(name string, flags ...string) bool {
+		push := func(name string, wantAllowed bool, flags ...string) map[string]any {
 			t.Helper()
 			args := []string{"templates", "push", name, "--directory", source, "--test.provisioner", string(database.ProvisionerTypeEcho), "--yes"}
 			inv, root := clitest.New(t, append(args, flags...)...)
@@ -120,19 +123,29 @@ func TestTemplatePush(t *testing.T) {
 			require.NoError(t, inv.WithContext(ctx).Run())
 			template, err := client.TemplateByName(ctx, owner.OrganizationID, name)
 			require.NoError(t, err)
-			return template.AgentsAllowed
+			require.Equal(t, wantAllowed, template.AgentsAllowed)
+			select {
+			case req := <-requests:
+				return req
+			default:
+				return nil
+			}
 		}
 
-		require.True(t, push(testutil.GetRandomNameHyphenated(t)))
-		create := testutil.RequireReceive(testutil.Context(t, testutil.WaitShort), t, creates)
+		create := push(testutil.GetRandomNameHyphenated(t), true)
+		require.NotNil(t, create)
 		require.NotContains(t, create, "agents_allowed")
+		optIn := push(testutil.GetRandomNameHyphenated(t), true, "--agents-allowed=true")
+		require.Equal(t, true, optIn["agents_allowed"])
 
 		name := testutil.GetRandomNameHyphenated(t)
-		require.False(t, push(name, "--agents-allowed=false"))
-		require.False(t, push(name, "--display-name", "Updated"))
-		require.False(t, push(name, "--activate=false", "--agents-allowed=true"))
-		require.True(t, push(name, "--agents-allowed=true"))
-		require.False(t, push(name, "--agents-allowed=false"))
+		push(name, false, "--agents-allowed=false")
+		update := push(name, false, "--display-name", "Updated")
+		require.Equal(t, "Updated", update["display_name"])
+		require.NotContains(t, update, "agents_allowed")
+		require.Nil(t, push(name, false, "--activate=false", "--agents-allowed=true"))
+		push(name, true, "--agents-allowed=true")
+		push(name, false, "--agents-allowed=false")
 	})
 
 	t.Run("CreateWithFrontMatter", func(t *testing.T) {
