@@ -1017,6 +1017,38 @@ describe("CreateWorkspacePage", () => {
 		});
 	});
 
+	it("selects a preset with the keyboard", async () => {
+		const user = userEvent.setup();
+		vi.spyOn(API, "getTemplateVersionPresets").mockResolvedValue([
+			{ ...mockGpuPreset, Parameters: [] },
+		]);
+		const { mockPublisher } = await renderPageWithSocket({
+			route: `/templates/${MockTemplate.name}/workspace?name=preset-workspace`,
+		});
+		await expectSocketHandshake({
+			mockPublisher,
+			parameters: [MockDropdownParameter],
+		});
+		await waitForLoaderToBeRemoved();
+
+		screen.getByRole("button", { name: "None" }).focus();
+		await user.keyboard("{Enter}");
+		expect(
+			await screen.findByRole("listbox", { name: "Presets" }),
+		).toHaveFocus();
+		await user.keyboard("{ArrowDown}{Enter}");
+
+		await user.click(screen.getByRole("button", { name: /create workspace/i }));
+		await waitFor(() => {
+			expect(API.createWorkspace).toHaveBeenCalledWith(
+				MockUserOwner.id,
+				expect.objectContaining({
+					template_version_preset_id: mockGpuPreset.ID,
+				}),
+			);
+		});
+	});
+
 	describe("URL Presets", () => {
 		const parameters = [MockDropdownParameter];
 		it("resolves a preset from the URL and selects it in the form", async () => {

@@ -9,6 +9,8 @@ import (
 	"cdr.dev/slog/v3"
 )
 
+const errCommandSize syscall.Errno = 206
+
 func cmdSysProcAttr() *syscall.SysProcAttr {
 	return &syscall.SysProcAttr{}
 }

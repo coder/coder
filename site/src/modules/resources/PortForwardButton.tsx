@@ -99,6 +99,7 @@ export const PortForwardButton: React.FC<PortForwardButtonProps> = ({
 			</PopoverTrigger>
 			<PopoverContent
 				align="end"
+				aria-label="Open ports"
 				className="p-0 w-101 mt-1 text-content-secondary bg-surface-secondary border-surface-quaternary"
 			>
 				<PortForwardPopoverView

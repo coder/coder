@@ -28,10 +28,14 @@ import {
 	MockChatQueuedMessageUnderEdit,
 } from "#/testHelpers/chatEntities";
 import {
+	MockBuildInfo,
 	MockDefaultOrganization,
+	MockDeploymentConfig,
+	MockDeploymentSSH,
 	MockGroup,
 	MockOrganizationMember,
 	MockOrganizationMember2,
+	MockUserAppearanceSettings,
 	MockUserChatCompactionThresholds,
 	MockUserOwner,
 	MockUserPreferenceSettings,
@@ -158,6 +162,24 @@ const meta: Meta<typeof AgentChatPageView> = {
 	title: "pages/AgentsPage/AgentChatPageView",
 	component: AgentChatPageView,
 	beforeEach: () => {
+		spyOn(API, "getBuildInfo").mockResolvedValue(MockBuildInfo);
+		spyOn(API, "getAppearanceSettings").mockResolvedValue(
+			MockUserAppearanceSettings,
+		);
+		spyOn(API, "getDeploymentConfig").mockResolvedValue(MockDeploymentConfig);
+		spyOn(API, "getDeploymentSSHConfig").mockResolvedValue(MockDeploymentSSH);
+		spyOn(API, "getWorkspaces").mockResolvedValue({ workspaces: [], count: 0 });
+		spyOn(API.experimental, "getChatPrompts").mockResolvedValue({
+			prompts: [],
+		});
+		spyOn(
+			API.experimental,
+			"getOrganizationChatModelOverrides",
+		).mockResolvedValue({ overrides: [] });
+		spyOn(API.experimental, "getChatDebugRuns").mockResolvedValue([]);
+		spyOn(API.experimental, "getChatDiffContents").mockResolvedValue({
+			chat_id: AGENT_ID,
+		});
 		spyOn(API, "checkAuthorization").mockResolvedValue({
 			canShareChat: false,
 		});
@@ -1115,9 +1137,6 @@ const OverviewCardWithRightPanel: React.FC = () => {
 export const OverviewCardOpensPullRequest: Story = {
 	decorators: [overviewCardFrame(1920 - LEFT_SIDEBAR_DEFAULT_WIDTH)],
 	beforeEach: () => {
-		spyOn(API.experimental, "getChatDiffContents").mockResolvedValue({
-			chat_id: AGENT_ID,
-		});
 		const reset = resetChatFullWidthStorage();
 		localStorage.removeItem(collapsedSectionsStorageKey);
 		localStorage.removeItem(sidebarTabStorageKey);

@@ -51,7 +51,7 @@ describe("built-in image catalog", () => {
 		"/icon/not-in-the-catalog.svg",
 		"/emojis/0000.png",
 		"/emojis/1fae9.png",
-		"/emojis/sheet-15.1.2.png",
+		"/emojis/sheet-google-15.1.2.png",
 		"/emojis/spritesheet.png",
 		"https://example.com/icon/k8s.svg",
 		"//example.com/emojis/1f34c.png",

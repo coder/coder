@@ -2,9 +2,12 @@ package agentscripts_test
 
 import (
 	"context"
+	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -47,6 +50,60 @@ func TestExecuteBasic(t *testing.T) {
 	require.NoError(t, runner.Execute(context.Background(), agentscripts.ExecuteAllScripts))
 	log := testutil.TryReceive(ctx, t, fLogger.logs)
 	require.Equal(t, "hello", log.Output)
+}
+
+func TestScriptStartErrors(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS != "linux" {
+		t.Skip("Linux limits individual arguments to 32 pages")
+	}
+	const scriptFileHint = "Run the script from a file instead."
+	for _, tc := range []struct {
+		name           string
+		script         string
+		cause          error
+		errContains    string
+		errNotContains string
+		logContains    string
+	}{
+		{
+			name:        "Oversized",
+			script:      strings.Repeat("x", 32*os.Getpagesize()),
+			cause:       syscall.E2BIG,
+			errContains: "linux/" + runtime.GOARCH,
+			logContains: scriptFileHint,
+		},
+		{
+			name:           "MissingInterpreter",
+			script:         "#!/missing-" + uuid.NewString() + "\nexit 0",
+			cause:          syscall.ENOENT,
+			errNotContains: scriptFileHint,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := testutil.Context(t, testutil.WaitShort)
+			logger := newFakeScriptLogger()
+			runner := setup(t, func(uuid.UUID) agentscripts.ScriptLogger { return logger })
+			defer runner.Close()
+			api := agenttest.NewFakeAgentAPI(t, testutil.Logger(t), nil, nil)
+			require.NoError(t, runner.Init([]codersdk.WorkspaceAgentScript{{
+				LogSourceID: uuid.New(),
+				Script:      tc.script,
+			}}, api.ScriptCompleted))
+			err := runner.Execute(ctx, agentscripts.ExecuteAllScripts)
+			require.ErrorIs(t, err, tc.cause)
+			if tc.errContains != "" {
+				require.ErrorContains(t, err, tc.errContains)
+			}
+			if tc.errNotContains != "" {
+				require.NotContains(t, err.Error(), tc.errNotContains)
+			}
+			if tc.logContains != "" {
+				require.Contains(t, testutil.TryReceive(ctx, t, logger.logs).Output, tc.logContains)
+			}
+		})
+	}
 }
 
 func TestExecuteCreatesMissingLogDir(t *testing.T) {
