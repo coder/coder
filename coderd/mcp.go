@@ -1443,6 +1443,11 @@ func (api *API) mcpServerOAuth2Callback(rw http.ResponseWriter, r *http.Request)
 		scopes = strings.Split(config.OAuth2Scopes, " ")
 	}
 	oauth2Config.Scopes = scopes
+	// A public client authenticates with client_id alone (method "none"),
+	// so do not probe with an empty Basic password first.
+	if config.OAuth2ClientSecret == "" {
+		oauth2Config.Endpoint.AuthStyle = oauth2.AuthStyleInParams
+	}
 
 	exchangeClient := *api.mcpHTTPClient
 	exchangeClient.CheckRedirect = safedial.CheckSameOriginRedirect
