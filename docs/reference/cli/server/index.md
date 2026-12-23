@@ -2024,7 +2024,7 @@ Let API keys without the coder:all, user:* or user:read_personal scope use AI Ga
 | YAML        | <code>ai_gateway.allow_any_oauth2_audience</code>        |
 | Default     | <code>false</code>                                       |
 
-Let OAuth2 provider app tokens issued for a resource other than this deployment's access URL use AI Gateway. Use this only while replacing tokens that are rejected. This option will be removed in a future release.
+Let OAuth2 provider app tokens that were issued for a resource other than this deployment's access URL use AI Gateway. Use this only while replacing tokens that are rejected. This option will be removed in a future release.
 
 ### --ai-gateway-send-actor-headers
 

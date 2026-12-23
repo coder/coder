@@ -362,7 +362,7 @@ Requires AI Gateway actor headers to be enabled.
 
 ### Allow any OAuth2 audience
 
-Let OAuth2 provider app tokens issued for a resource other than this deployment's access URL use AI Gateway.
+Let OAuth2 provider app tokens that were issued for a resource other than this deployment's access URL use AI Gateway.
 Use this only while replacing tokens that are rejected.
 This option will be removed in a future release.
 

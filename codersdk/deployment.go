@@ -2253,7 +2253,7 @@ communicating directly.`,
 	}
 	aiGatewayAllowAnyOAuth2Audience := serpent.Option{
 		Name:        "AI Gateway Allow Any OAuth2 Audience",
-		Description: "Let OAuth2 provider app tokens issued for a resource other than this deployment's access URL use AI Gateway. Use this only while replacing tokens that are rejected. This option will be removed in a future release.",
+		Description: "Let OAuth2 provider app tokens that were issued for a resource other than this deployment's access URL use AI Gateway. Use this only while replacing tokens that are rejected. This option will be removed in a future release.",
 		Flag:        "ai-gateway-allow-any-oauth2-audience",
 		Env:         "CODER_AI_GATEWAY_ALLOW_ANY_OAUTH2_AUDIENCE",
 		Value:       &c.AI.BridgeConfig.AllowAnyOAuth2Audience,
