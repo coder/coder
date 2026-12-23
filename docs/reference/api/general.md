@@ -180,6 +180,7 @@ curl -X GET http://coder-server:8080/api/v2/deployment/config \
         "upstream_proxy_ca": "string"
       },
       "bridge": {
+        "allow_any_oauth2_audience": true,
         "allow_any_scope": true,
         "allow_byok": true,
         "anthropic": {

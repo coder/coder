@@ -437,6 +437,7 @@
 
 ```json
 {
+  "allow_any_oauth2_audience": true,
   "allow_any_scope": true,
   "allow_byok": true,
   "anthropic": {
@@ -487,7 +488,8 @@
 
 | Name                                | Type                                                                 | Required | Restrictions | Description                                                                                                                                                                   |
 |-------------------------------------|----------------------------------------------------------------------|----------|--------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `allow_any_scope`                   | boolean                                                              | false    |              | Lets API keys without the coder:all, user:* or user:read_personal scope use AI Gateway. Keys with the coder:application_connect scope are still rejected.                     |
+| `allow_any_oauth2_audience`         | boolean                                                              | false    |              | Lets OAuth2 provider app tokens whose audience is not the deployment's access URL use AI Gateway.                                                                             |
+| `allow_any_scope`                   | boolean                                                              | false    |              | Lets API keys without the coder:all, user:* or user:read_personal scope use AI Gateway, including keys with the coder:application_connect scope.                              |
 | `allow_byok`                        | boolean                                                              | false    |              |                                                                                                                                                                               |
 | `anthropic`                         | [codersdk.AIBridgeAnthropicConfig](#codersdkaibridgeanthropicconfig) | false    |              | Deprecated: Use Providers with indexed CODER_AI_GATEWAY_PROVIDER_<N>_* env vars instead.                                                                                      |
 | `api_dump_dir`                      | string                                                               | false    |              | Api dump dir is the base directory under which each provider's request/response dumps are written, in a subdirectory named after the provider. Empty disables dumping.        |
@@ -1243,6 +1245,7 @@
     "upstream_proxy_ca": "string"
   },
   "bridge": {
+    "allow_any_oauth2_audience": true,
     "allow_any_scope": true,
     "allow_byok": true,
     "anthropic": {
@@ -5711,6 +5714,7 @@ CreateWorkspaceRequest provides options for creating a new workspace. Only one o
         "upstream_proxy_ca": "string"
       },
       "bridge": {
+        "allow_any_oauth2_audience": true,
         "allow_any_scope": true,
         "allow_byok": true,
         "anthropic": {
@@ -6319,6 +6323,7 @@ CreateWorkspaceRequest provides options for creating a new workspace. Only one o
       "upstream_proxy_ca": "string"
     },
     "bridge": {
+      "allow_any_oauth2_audience": true,
       "allow_any_scope": true,
       "allow_byok": true,
       "anthropic": {
