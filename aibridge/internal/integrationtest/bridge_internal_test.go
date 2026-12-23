@@ -615,7 +615,7 @@ func TestAWSBedrockIntegration(t *testing.T) {
 			SmallFastModel:  "test-haiku",
 		}
 
-		_, err := provider.NewAnthropic(ctx, anthropicCfg("http://unused", apiKey), bedrockCfg, nil)
+		_, err := provider.NewAnthropic(ctx, anthropicCfg("http://unused", nil, apiKey), bedrockCfg, nil)
 		require.ErrorContains(t, err, "region or base url required")
 	})
 
@@ -641,7 +641,7 @@ func TestAWSBedrockIntegration(t *testing.T) {
 				}
 
 				bridgeServer := newBridgeTestServer(ctx, t, upstream.URL,
-					withCustomProvider(aibridgetest.NewAnthropicProvider(t, anthropicCfg(upstream.URL, apiKey), bedrockCfg)),
+					withCustomProvider(aibridgetest.NewAnthropicProvider(t, anthropicCfg(upstream.URL, upstream.Client(), apiKey), bedrockCfg)),
 				)
 
 				// Make API call to aibridge for Anthropic /v1/messages, which will be routed via AWS Bedrock.
@@ -711,7 +711,7 @@ func TestAWSBedrockIntegration(t *testing.T) {
 		require.NotEmpty(t, wantModel)
 
 		bridgeServer := newBridgeTestServer(ctx, t, upstream.URL,
-			withCustomProvider(aibridgetest.NewAnthropicProvider(t, anthropicCfg(upstream.URL, apiKey), bedrockCfg)),
+			withCustomProvider(aibridgetest.NewAnthropicProvider(t, anthropicCfg(upstream.URL, upstream.Client(), apiKey), bedrockCfg)),
 		)
 
 		resp, err := bridgeServer.makeRequest(t, http.MethodPost, pathAnthropicMessages, fix.Request())
@@ -786,8 +786,9 @@ func TestAWSBedrockIntegration(t *testing.T) {
 				}
 				bridgeServer := newBridgeTestServer(ctx, t, upstream.URL,
 					withCustomProvider(aibridgetest.NewBedrockProvider(t, config.Anthropic{
-						Name:    config.ProviderBedrock,
-						BaseURL: upstream.URL,
+						Name:       config.ProviderBedrock,
+						BaseURL:    upstream.URL,
+						HTTPClient: upstream.Client(),
 					}, bedrockCfg)),
 				)
 
@@ -846,7 +847,7 @@ func TestAWSBedrockIntegration(t *testing.T) {
 				}
 
 				bridgeServer := newBridgeTestServer(ctx, t, upstream.URL,
-					withCustomProvider(aibridgetest.NewAnthropicProvider(t, anthropicCfg(upstream.URL, apiKey), bedrockCfg)),
+					withCustomProvider(aibridgetest.NewAnthropicProvider(t, anthropicCfg(upstream.URL, upstream.Client(), apiKey), bedrockCfg)),
 				)
 
 				reqBody, err := sjson.SetBytes(fix.Request(), "stream", streaming)
@@ -918,7 +919,7 @@ func TestAWSBedrockIntegration(t *testing.T) {
 		}
 
 		bridgeServer := newBridgeTestServer(ctx, t, upstream.URL,
-			withCustomProvider(aibridgetest.NewAnthropicProvider(t, anthropicCfg(upstream.URL, apiKey), bedrockCfg)),
+			withCustomProvider(aibridgetest.NewAnthropicProvider(t, anthropicCfg(upstream.URL, upstream.Client(), apiKey), bedrockCfg)),
 		)
 
 		reqBody, err := sjson.SetBytes(fixtures.Parse(t, fixtures.AntSingleBuiltinTool).Request(), "stream", true)
@@ -960,7 +961,7 @@ func TestAWSBedrockIntegration(t *testing.T) {
 		require.NotEmpty(t, wantModel)
 
 		bridgeServer := newBridgeTestServer(ctx, t, upstream.URL,
-			withCustomProvider(aibridgetest.NewAnthropicProvider(t, anthropicCfg(upstream.URL, apiKey), bedrockCfg)),
+			withCustomProvider(aibridgetest.NewAnthropicProvider(t, anthropicCfg(upstream.URL, upstream.Client(), apiKey), bedrockCfg)),
 		)
 
 		resp, err := bridgeServer.makeRequest(t, http.MethodPost, pathAnthropicMessages, fix.Request(),
@@ -1042,8 +1043,9 @@ func TestAWSBedrockIntegration(t *testing.T) {
 				}
 				bridgeServer := newBridgeTestServer(ctx, t, upstream.URL,
 					withCustomProvider(aibridgetest.NewBedrockProvider(t, config.Anthropic{
-						Name:    config.ProviderBedrock,
-						BaseURL: upstream.URL,
+						Name:       config.ProviderBedrock,
+						BaseURL:    upstream.URL,
+						HTTPClient: upstream.Client(),
 					}, bedrockCfg)),
 				)
 
@@ -1178,7 +1180,7 @@ func TestAWSBedrockIntegration(t *testing.T) {
 					}
 
 					bridgeServer := newBridgeTestServer(ctx, t, upstream.URL,
-						withCustomProvider(aibridgetest.NewAnthropicProvider(t, anthropicCfg(upstream.URL, apiKey), bCfg)),
+						withCustomProvider(aibridgetest.NewAnthropicProvider(t, anthropicCfg(upstream.URL, upstream.Client(), apiKey), bCfg)),
 					)
 
 					reqBody, err := sjson.SetBytes(fix.Request(), "stream", streaming)
@@ -1320,7 +1322,7 @@ func TestAWSBedrockIntegration(t *testing.T) {
 			proxyReq.Header = r.Header.Clone()
 			proxyReq.Host = r.Host // preserve signed Host
 
-			resp, err := http.DefaultClient.Do(proxyReq)
+			resp, err := mockBedrock.Client().Do(proxyReq)
 			require.NoError(t, err)
 			defer resp.Body.Close()
 
@@ -1340,7 +1342,7 @@ func TestAWSBedrockIntegration(t *testing.T) {
 		bCfg.Region = region
 
 		bridgeServer := newBridgeTestServer(ctx, t, mockEgressProxy.URL,
-			withCustomProvider(aibridgetest.NewAnthropicProvider(t, anthropicCfg(mockEgressProxy.URL, apiKey), bCfg)),
+			withCustomProvider(aibridgetest.NewAnthropicProvider(t, anthropicCfg(mockEgressProxy.URL, mockEgressProxy.Client(), apiKey), bCfg)),
 		)
 
 		// Sends a bridge request through a mock egress proxy that
@@ -3547,7 +3549,7 @@ func TestCompressedRequestBody(t *testing.T) {
 			fix := fixtures.Parse(t, tc.fixture)
 			upstream := testutil.NewMockUpstream(ctx, t, testutil.NewFixtureResponse(fix))
 			bridgeServer := newBridgeTestServer(ctx, t, upstream.URL,
-				withCustomProvider(provider.NewCopilot(config.Copilot{BaseURL: upstream.URL})),
+				withCustomProvider(provider.NewCopilot(config.Copilot{BaseURL: upstream.URL, HTTPClient: upstream.Client()})),
 			)
 
 			enc, err := zstd.NewWriter(nil)
@@ -3618,7 +3620,7 @@ func TestCompressedRequestBodyRejected(t *testing.T) {
 			}))
 			t.Cleanup(upstream.Close)
 			bridgeServer := newBridgeTestServer(ctx, t, upstream.URL,
-				withCustomProvider(provider.NewCopilot(config.Copilot{BaseURL: upstream.URL})),
+				withCustomProvider(provider.NewCopilot(config.Copilot{BaseURL: upstream.URL, HTTPClient: upstream.Client()})),
 			)
 
 			resp, err := bridgeServer.makeRequest(t, http.MethodPost, "/copilot/v1/messages", tc.body, http.Header{
@@ -3640,15 +3642,15 @@ func TestActorHeaders(t *testing.T) {
 	cases := []struct {
 		name             string
 		path             string
-		createProviderFn func(url, key string, sendHeaders bool) aibridge.Provider
+		createProviderFn func(upstream *testutil.MockUpstream, sendHeaders bool) aibridge.Provider
 		fixture          []byte
 		streaming        bool
 	}{
 		{
 			name: "openai/v1/chat/completions",
 			path: pathOpenAIChatCompletions,
-			createProviderFn: func(url, key string, sendHeaders bool) aibridge.Provider {
-				cfg := openAICfg(url, key)
+			createProviderFn: func(upstream *testutil.MockUpstream, sendHeaders bool) aibridge.Provider {
+				cfg := openAICfg(upstream.URL, upstream.Client(), apiKey)
 				if sendHeaders {
 					cfg.ActorHeaderNames = map[string]string{
 						"id":       aibheaders.ActorIDHeader,
@@ -3663,8 +3665,8 @@ func TestActorHeaders(t *testing.T) {
 		{
 			name: "openai/v1/chat/completions",
 			path: pathOpenAIChatCompletions,
-			createProviderFn: func(url, key string, sendHeaders bool) aibridge.Provider {
-				cfg := openAICfg(url, key)
+			createProviderFn: func(upstream *testutil.MockUpstream, sendHeaders bool) aibridge.Provider {
+				cfg := openAICfg(upstream.URL, upstream.Client(), apiKey)
 				if sendHeaders {
 					cfg.ActorHeaderNames = map[string]string{
 						"id":       aibheaders.ActorIDHeader,
@@ -3679,8 +3681,8 @@ func TestActorHeaders(t *testing.T) {
 		{
 			name: "openai/v1/responses",
 			path: pathOpenAIResponses,
-			createProviderFn: func(url, key string, sendHeaders bool) aibridge.Provider {
-				cfg := openAICfg(url, key)
+			createProviderFn: func(upstream *testutil.MockUpstream, sendHeaders bool) aibridge.Provider {
+				cfg := openAICfg(upstream.URL, upstream.Client(), apiKey)
 				if sendHeaders {
 					cfg.ActorHeaderNames = map[string]string{
 						"id":       aibheaders.ActorIDHeader,
@@ -3695,8 +3697,8 @@ func TestActorHeaders(t *testing.T) {
 		{
 			name: "openai/v1/responses",
 			path: pathOpenAIResponses,
-			createProviderFn: func(url, key string, sendHeaders bool) aibridge.Provider {
-				cfg := openAICfg(url, key)
+			createProviderFn: func(upstream *testutil.MockUpstream, sendHeaders bool) aibridge.Provider {
+				cfg := openAICfg(upstream.URL, upstream.Client(), apiKey)
 				if sendHeaders {
 					cfg.ActorHeaderNames = map[string]string{
 						"id":       aibheaders.ActorIDHeader,
@@ -3711,8 +3713,8 @@ func TestActorHeaders(t *testing.T) {
 		{
 			name: "anthropic/v1/messages",
 			path: pathAnthropicMessages,
-			createProviderFn: func(url, key string, sendHeaders bool) aibridge.Provider {
-				cfg := anthropicCfg(url, key)
+			createProviderFn: func(upstream *testutil.MockUpstream, sendHeaders bool) aibridge.Provider {
+				cfg := anthropicCfg(upstream.URL, upstream.Client(), apiKey)
 				if sendHeaders {
 					cfg.ActorHeaderNames = map[string]string{
 						"id":       aibheaders.ActorIDHeader,
@@ -3727,8 +3729,8 @@ func TestActorHeaders(t *testing.T) {
 		{
 			name: "anthropic/v1/messages",
 			path: pathAnthropicMessages,
-			createProviderFn: func(url, key string, sendHeaders bool) aibridge.Provider {
-				cfg := anthropicCfg(url, key)
+			createProviderFn: func(upstream *testutil.MockUpstream, sendHeaders bool) aibridge.Provider {
+				cfg := anthropicCfg(upstream.URL, upstream.Client(), apiKey)
 				if sendHeaders {
 					cfg.ActorHeaderNames = map[string]string{
 						"id":       aibheaders.ActorIDHeader,
@@ -3755,7 +3757,7 @@ func TestActorHeaders(t *testing.T) {
 
 				metadataKey := "Username"
 				bridgeServer := newBridgeTestServer(ctx, t, upstream.URL,
-					withCustomProvider(tc.createProviderFn(upstream.URL, apiKey, send)),
+					withCustomProvider(tc.createProviderFn(upstream, send)),
 					withActor(defaultActorUUID, actorUsername),
 				)
 
