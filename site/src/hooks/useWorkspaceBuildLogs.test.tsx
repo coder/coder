@@ -22,7 +22,7 @@ function mountLogs() {
 	return { ...view, servers };
 }
 
-it("resumes a running build with a fresh token and fills the tail in ID order", async () => {
+it("resumes a running build with a fresh token and reads the rest once it finishes", async () => {
 	vi.useFakeTimers();
 	vi.spyOn(API, "getWorkspaceBuild")
 		.mockResolvedValueOnce({
@@ -31,11 +31,9 @@ it("resumes a running build with a fresh token and fills the tail in ID order", 
 		})
 		.mockResolvedValue(MockWorkspaceBuild);
 	const [first, second, third] = MockWorkspaceBuildLogs;
-	vi.spyOn(API, "getWorkspaceBuildLogs").mockResolvedValue([
-		first,
-		second,
-		third,
-	]);
+	const finalRead = vi
+		.spyOn(API, "getWorkspaceBuildLogs")
+		.mockResolvedValue([third]);
 	const token = vi
 		.spyOn(API, "getSessionToken")
 		.mockReturnValue("test-session");
@@ -54,12 +52,13 @@ it("resumes a running build with a fresh token and fills the tail in ID order", 
 	expect(servers[1].url.searchParams.get(SessionTokenCookie)).toBe(
 		"refreshed-session",
 	);
-	act(() => servers[1].publishJson(third));
-	expect(result.current).toEqual([first, third]);
+	act(() => servers[1].publishJson(second));
+	expect(result.current).toEqual([first, second]);
 	await act(async () => {
 		servers[1].publishClose(new CloseEvent("close", { code: 1006 }));
 		await vi.advanceTimersByTimeAsync(20000);
 	});
+	expect(finalRead).toHaveBeenCalledWith(MockWorkspaceBuild.id, second.id);
 	expect(result.current).toEqual([first, second, third]);
 });
 

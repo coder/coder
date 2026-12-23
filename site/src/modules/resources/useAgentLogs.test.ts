@@ -59,10 +59,8 @@ it("sorts by timestamp and merges the final logs once the agent leaves the lates
 		latest_build: { ...MockWorkspace.latest_build, resources: [] },
 	});
 	vi.spyOn(API, "getWorkspaceAgentLogs").mockResolvedValue([
-		mockEarlyLog,
-		first,
-		middle,
 		last,
+		mockEarlyLog,
 	]);
 	const error = vi.spyOn(toast, "error");
 	vi.spyOn(API, "getSessionToken").mockReturnValue("test-session");
@@ -73,11 +71,8 @@ it("sorts by timestamp and merges the final logs once the agent leaves the lates
 	const { searchParams } = servers[0].url;
 	expect(searchParams.get(SessionTokenCookie)).toBe("test-session");
 	expect(searchParams.has("no_compression")).toBe(true);
-	act(() => {
-		servers[0].publishJson([middle]);
-		servers[0].publishJson([mockEarlyLog, first]);
-	});
-	expect(result.current).toEqual([mockEarlyLog, first, middle]);
+	act(() => servers[0].publishJson([first, middle]));
+	expect(result.current).toEqual([first, middle]);
 	await act(async () => {
 		servers[0].publishClose(new CloseEvent("close", { code: 1000 }));
 		await vi.advanceTimersByTimeAsync(20000);

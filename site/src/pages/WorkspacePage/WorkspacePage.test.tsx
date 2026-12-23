@@ -7,6 +7,7 @@ import * as apiModule from "#/api/api";
 import { workspaceBuildsKey } from "#/api/queries/workspaceBuilds";
 import { workspaceByOwnerAndNameKey } from "#/api/queries/workspaces";
 import type { Workspace } from "#/api/typesGenerated";
+import { toast } from "#/components/Toaster/toast";
 import {
 	DashboardContext,
 	type DashboardProvider,
@@ -91,7 +92,7 @@ const testButton = async (
 };
 
 describe("WorkspacePage", () => {
-	it("applies a watched snapshot over a pending refetch and invalidates builds", async ({
+	it("applies a watched snapshot over a pending refetch and reports a later outage", async ({
 		onTestFinished,
 	}) => {
 		const streams = mockBrowserStreams();
@@ -125,9 +126,19 @@ describe("WorkspacePage", () => {
 		});
 		expect(queryClient.getQueryData(key)).toEqual(mockUpdatedWorkspace);
 		expect(queryClient.getQueryState(builds)?.isInvalidated).toBe(true);
+
+		const error = vi.spyOn(toast, "error");
+		await act(async () => {
+			watch.publishClose(new CloseEvent("close", { code: 1006 }));
+			await vi.advanceTimersByTimeAsync(30_000);
+		});
+		expect(error).toHaveBeenCalledWith(
+			"Live workspace updates are unavailable.",
+			expect.anything(),
+		);
 	});
 
-	it("lets the lookup finish when the watched workspace was renamed", async () => {
+	it("looks the name up again when the watched workspace was renamed", async () => {
 		const streams = mockBrowserStreams();
 		const { queryClient } = await renderWorkspacePage(MockWorkspace);
 		const watch = streams.find(({ url }) => url.pathname.endsWith("/watch-ws"));
@@ -137,18 +148,16 @@ describe("WorkspacePage", () => {
 			MockWorkspace.name,
 		);
 		const replacement = { ...MockWorkspace, id: "replacement" };
-		vi.mocked(API.getWorkspaceByOwnerAndName).mockResolvedValueOnce(
-			replacement,
-		);
-		const refetch = queryClient.refetchQueries({ queryKey: key });
-		await act(async () => {
+		vi.mocked(API.getWorkspaceByOwnerAndName).mockResolvedValue(replacement);
+		act(() =>
 			watch.publishJson({
 				type: "data",
 				data: { ...MockWorkspace, name: `${MockWorkspace.name}-old` },
-			});
-			await refetch;
-		});
-		expect(queryClient.getQueryData(key)).toEqual(replacement);
+			}),
+		);
+		await waitFor(() =>
+			expect(queryClient.getQueryData(key)).toEqual(replacement),
+		);
 	});
 
 	it("requests a delete job when the user presses Delete and confirms", async () => {

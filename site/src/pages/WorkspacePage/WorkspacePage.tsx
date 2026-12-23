@@ -2,7 +2,6 @@ import { useEffect } from "react";
 import { useQuery, useQueryClient } from "react-query";
 import { useParams } from "react-router";
 import { browserStreams } from "#/api/api";
-import { getErrorMessage } from "#/api/errors";
 import { template as templateQueryOptions } from "#/api/queries/templates";
 import { workspaceBuildsKey } from "#/api/queries/workspaceBuilds";
 import {
@@ -14,7 +13,7 @@ import type { Workspace } from "#/api/typesGenerated";
 import { ErrorAlert } from "#/components/Alert/ErrorAlert";
 import { Loader } from "#/components/Loader/Loader";
 import { Margins } from "#/components/Margins/Margins";
-import { toast } from "#/components/Toaster/toast";
+import { createStreamNotice } from "#/utils/streamNotice";
 import { WorkspaceReadyPage } from "./WorkspaceReadyPage";
 
 const WorkspacePage: React.FC = () => {
@@ -53,18 +52,20 @@ const WorkspacePage: React.FC = () => {
 		}
 
 		const queryKey = workspaceByOwnerAndNameKey(username, workspaceName);
+		const notice = createStreamNotice(
+			"Live workspace updates are unavailable.",
+		);
 		return browserStreams.watchWorkspace(workspaceId, {
 			onError: (error) =>
-				toast.error(
-					getErrorMessage(error, "Unable to load workspace updates."),
-				),
+				notice.showError(error, "Unable to load workspace updates."),
+			onStateChange: notice.onStateChange,
 			onMessage(next) {
+				notice.clear();
 				const previous = queryClient.getQueryData<Workspace>(queryKey);
-				// After a rename, the URL's name may now belong to another workspace.
-				if (
-					previous?.id !== workspaceId ||
-					next.name.toLowerCase() !== workspaceName.toLowerCase()
-				) {
+				if (previous?.id !== workspaceId) return;
+				// After a rename, the URL's name may belong to another workspace or none.
+				if (next.name.toLowerCase() !== workspaceName.toLowerCase()) {
+					void queryClient.invalidateQueries({ queryKey, exact: true });
 					return;
 				}
 				// A full snapshot; an older HTTP refetch must not overwrite it.

@@ -12,13 +12,13 @@ export type FollowLogsOptions<T> = SubscriptionOptions & {
 	after?: number;
 	/** Whether the source can still produce logs. False ends the stream. */
 	isActive: (id: string, signal: AbortSignal) => Promise<boolean>;
-	/** Read entries after the given ID once the source finishes, to fill what the stream missed. */
+	/** Read entries after the given ID once the source finishes, to complete the tail. */
 	fetchFinalLogs: (
 		id: string,
 		after: number,
 		signal: AbortSignal,
 	) => Promise<readonly T[]>;
-	/** New entries, each once. A final read can fill earlier gaps, so callers own the order. */
+	/** New entries in ascending ID order, each once. */
 	onLogs: (logs: T[]) => void;
 	/** A rejected frame (stream continues) or a permanent request failure (stream stops). */
 	onError: (error: unknown) => void;
@@ -58,7 +58,6 @@ export function followLogs<T extends { id: number }>(
 		options;
 	let lastSeenId = initialAfter;
 	let done = false;
-	const seen = new Set<number>();
 
 	function appendUnseenLogs(batch: unknown) {
 		// Validate the whole batch before committing any IDs to the resume cursor.
@@ -67,9 +66,8 @@ export function followLogs<T extends { id: number }>(
 			return;
 		}
 		const fresh = batch.filter(({ id }) => {
-			if (id <= initialAfter || seen.has(id)) return false;
-			seen.add(id);
-			lastSeenId = Math.max(lastSeenId, id);
+			if (id <= lastSeenId) return false;
+			lastSeenId = id;
 			return true;
 		});
 		if (fresh.length) onLogs(fresh);

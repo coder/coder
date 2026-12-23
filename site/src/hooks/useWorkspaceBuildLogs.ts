@@ -35,13 +35,7 @@ export const useWorkspaceBuildLogs = (
 			},
 			fetchFinalLogs: (id, after) => API.getWorkspaceBuildLogs(id, after),
 			onLogs: (batch) =>
-				setLogs((previousLogs) => {
-					const logs = [...(previousLogs ?? []), ...batch];
-					// A final REST read can fill a gap before the last streamed entry.
-					const last = previousLogs?.at(-1);
-					if (last && batch[0].id < last.id) logs.sort((a, b) => a.id - b.id);
-					return logs;
-				}),
+				setLogs((previousLogs) => [...(previousLogs ?? []), ...batch]),
 			onError: (error) =>
 				toast.error(getErrorMessage(error, "Unable to load build logs.")),
 		}).dispose;

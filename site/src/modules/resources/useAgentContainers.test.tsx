@@ -78,3 +78,30 @@ it("keeps watching after a failed refetch and replaces the cache with each snaps
 	unmount();
 	expect(servers[0].isConnectionOpen).toBe(false);
 });
+
+it("reports a stream that stays down until the next snapshot", async () => {
+	const error = vi.spyOn(toast, "error").mockReturnValue("outage");
+	const dismiss = vi.spyOn(toast, "dismiss");
+	vi.spyOn(API, "getAgentContainers").mockResolvedValue({
+		devcontainers: [],
+		containers: [],
+	});
+	vi.useFakeTimers();
+	const { servers } = mountContainers();
+	await act(() => vi.advanceTimersByTimeAsync(0));
+	const failLatest = () =>
+		act(async () => {
+			servers.at(-1)?.publishOpen(new Event("open"));
+			servers.at(-1)?.publishClose(new CloseEvent("close", { code: 1006 }));
+			await vi.advanceTimersByTimeAsync(15_000);
+		});
+	act(() => servers[0].publishJson({ containers: [], devcontainers: [] }));
+	await failLatest();
+	expect(error).not.toHaveBeenCalled();
+	await failLatest();
+	await failLatest();
+	expect(error).toHaveBeenCalledOnce();
+	expect(dismiss).not.toHaveBeenCalled();
+	act(() => servers.at(-1)?.publishJson({ containers: [], devcontainers: [] }));
+	expect(dismiss).toHaveBeenCalledExactlyOnceWith("outage");
+});

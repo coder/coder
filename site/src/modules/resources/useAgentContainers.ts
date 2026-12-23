@@ -1,7 +1,6 @@
 import { useEffect } from "react";
 import { useQuery, useQueryClient } from "react-query";
 import { browserStreams } from "#/api/api";
-import { getErrorMessage } from "#/api/errors";
 import {
 	workspaceAgentContainers,
 	workspaceAgentContainersKey,
@@ -10,7 +9,7 @@ import type {
 	WorkspaceAgent,
 	WorkspaceAgentDevcontainer,
 } from "#/api/typesGenerated";
-import { toast } from "#/components/Toaster/toast";
+import { createStreamNotice } from "#/utils/streamNotice";
 
 export function useAgentContainers(
 	agent: WorkspaceAgent,
@@ -32,15 +31,26 @@ export function useAgentContainers(
 		}
 
 		const queryKey = workspaceAgentContainersKey(agent.id);
+		const notice = createStreamNotice(
+			`Live container updates for "${agent.name}" are unavailable.`,
+		);
 		return browserStreams.watchAgentContainers(agent.id, {
-			onError: (error) =>
-				toast.error(getErrorMessage(error, "Unable to load containers.")),
+			onError: (error) => notice.showError(error, "Unable to load containers."),
+			onStateChange: notice.onStateChange,
 			onMessage(data) {
+				notice.clear();
 				void queryClient.cancelQueries({ queryKey, exact: true });
 				queryClient.setQueryData(queryKey, data);
 			},
 		}).dispose;
-	}, [agent.id, agent.status, isPending, isLoadingError, queryClient]);
+	}, [
+		agent.id,
+		agent.name,
+		agent.status,
+		isPending,
+		isLoadingError,
+		queryClient,
+	]);
 
 	return devcontainers;
 }

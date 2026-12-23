@@ -4,7 +4,7 @@ import { MockWorkspaceAgent } from "#/testHelpers/entities";
 import { mockBrowserStreams } from "#/testHelpers/websockets";
 import { AgentMetadata } from "./AgentMetadata";
 
-it("reconnects silently, follows the new agent and toasts stream errors", ({
+it("reconnects silently, follows the new agent and toasts once per outage", ({
 	onTestFinished,
 }) => {
 	vi.useFakeTimers();
@@ -39,12 +39,26 @@ it("reconnects silently, follows the new agent and toasts stream errors", ({
 			data: { message: "Metadata unavailable" },
 		});
 	});
-	expect(error).toHaveBeenNthCalledWith(1, "Received an invalid snapshot.");
-	expect(error).toHaveBeenNthCalledWith(2, "Metadata unavailable");
+	expect(error).toHaveBeenCalledExactlyOnceWith(
+		"Received an invalid snapshot.",
+	);
 	// A server error reconnects for a new snapshot.
 	expect(next.isConnectionOpen).toBe(false);
 	act(() => vi.advanceTimersByTime(2000));
 	expect(servers).toHaveLength(4);
+	const unavailable = {
+		type: "error",
+		data: { message: "Metadata unavailable" },
+	};
+	act(() => {
+		servers[3].publishJson({ type: "data", data: [] });
+		servers[3].publishJson(unavailable);
+		vi.advanceTimersByTime(5000);
+		servers[4].publishJson(unavailable);
+	});
+	// The snapshot ended the first outage, so only the next one's first error toasts.
+	expect(error).toHaveBeenCalledTimes(2);
+	expect(error).toHaveBeenLastCalledWith("Metadata unavailable");
 	unmount();
-	expect(servers[3].isConnectionOpen).toBe(false);
+	expect(servers.at(-1)?.isConnectionOpen).toBe(false);
 });

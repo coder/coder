@@ -2,18 +2,17 @@ import { cn } from "cn";
 import dayjs from "dayjs";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { browserStreams } from "#/api/api";
-import { getErrorMessage } from "#/api/errors";
 import type {
 	WorkspaceAgent,
 	WorkspaceAgentMetadata,
 } from "#/api/typesGenerated";
 import { Skeleton } from "#/components/Skeleton/Skeleton";
-import { toast } from "#/components/Toaster/toast";
 import {
 	Tooltip,
 	TooltipContent,
 	TooltipTrigger,
 } from "#/components/Tooltip/Tooltip";
+import { createStreamNotice } from "#/utils/streamNotice";
 
 type ItemStatus = "stale" | "valid" | "loading";
 
@@ -52,20 +51,25 @@ export const AgentMetadata: React.FC<AgentMetadataProps> = ({
 		if (initialMetadata !== undefined) {
 			return;
 		}
+		const notice = createStreamNotice(
+			`Live metadata for "${agent.name}" is unavailable.`,
+		);
 		return browserStreams.watchAgentMetadata(agent.id, {
 			onStateChange(state) {
+				notice.onStateChange(state);
 				if (state !== "open") setCurrent(false);
 				// A new agent's subscription must not show the old agent's readings.
 				if (state === "disposed") setActiveMetadata(undefined);
 			},
 			onMessage(metadata) {
+				notice.clear();
 				setActiveMetadata(metadata);
 				setCurrent(true);
 			},
 			onError: (error) =>
-				toast.error(getErrorMessage(error, "Unable to load agent metadata.")),
+				notice.showError(error, "Unable to load agent metadata."),
 		}).dispose;
-	}, [agent.id, initialMetadata]);
+	}, [agent.id, agent.name, initialMetadata]);
 
 	if (activeMetadata === undefined) {
 		return (
