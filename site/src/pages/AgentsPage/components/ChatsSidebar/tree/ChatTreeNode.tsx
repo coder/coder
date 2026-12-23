@@ -423,12 +423,14 @@ export const ChatTreeNode: React.FC<ChatTreeNodeProps> = ({
 									variant="subtle"
 									className={cn(
 										"absolute inset-0 flex h-6 w-7 min-w-0 justify-end rounded-none px-0 opacity-0 text-content-secondary hover:text-content-primary [@media(hover:hover)]:group-hover:opacity-100 group-has-focus-visible:opacity-100 data-[state=open]:opacity-100 group-data-[state=open]:opacity-100",
+										// Matches the unread dot's 14px slot so both share a center.
+										"[&>svg]:size-3.5! [&>svg]:p-0",
 										isActiveChat && "opacity-100",
 									)}
 									aria-label={`Open actions for ${chat.title}`}
 									{...preventRowContextMenuProps}
 								>
-									<EllipsisVerticalIcon className="size-3.5" />
+									<EllipsisVerticalIcon />
 								</Button>
 							</ChatActionsMenu>
 						)}
