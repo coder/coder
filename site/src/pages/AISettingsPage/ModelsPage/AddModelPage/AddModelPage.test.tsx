@@ -51,6 +51,23 @@ const [otherKnownModel] = getKnownModelsForProvider("openai").filter(
 		m.contextLimit !== undefined && m.contextLimit !== knownModel.contextLimit,
 );
 
+const anthropicKnownModel = getKnownModelsForProvider("anthropic")[0];
+
+const anthropicProvider: TypesGen.ChatModelProviderDescriptor = {
+	...MockChatModelProviderDescriptor,
+	id: "provider-2",
+	type: "anthropic",
+	display_name: "Anthropic",
+};
+
+const withoutAPIKey = (
+	provider: TypesGen.ChatModelProviderDescriptor,
+): TypesGen.ChatModelProviderDescriptor => ({
+	...provider,
+	has_api_key: false,
+	has_effective_api_key: false,
+});
+
 const renderPage = (
 	permissions: OrganizationPermissions,
 	{
@@ -108,8 +125,7 @@ const selectKnownModel = async (
 	const field = await screen.findByRole("combobox", {
 		name: /model identifier/i,
 	});
-	await user.click(field);
-	await user.clear(field);
+	await user.tripleClick(field);
 	await user.keyboard(model.modelIdentifier);
 	await user.click(
 		await screen.findByRole("option", {
@@ -201,19 +217,71 @@ describe("AddModelPage", () => {
 			);
 		});
 
+		it("clears a known model's defaults when a custom identifier replaces it", async () => {
+			vi.spyOn(API.experimental, "getAIModels").mockResolvedValue([]);
+			const { user } = renderPage(MockOrganizationPermissions);
+
+			await selectKnownModel(user);
+			await user.click(
+				screen.getByRole("button", { name: /add configuration/i }),
+			);
+			await user.tripleClick(
+				screen.getByRole("combobox", { name: /model identifier/i }),
+			);
+			await user.keyboard("my-custom-model");
+			await user.click(document.body);
+
+			await waitFor(() =>
+				expect(screen.getAllByLabelText(/display name/i)[0]).toHaveValue(""),
+			);
+			expect(screen.getByLabelText(/context limit/i)).toHaveValue("");
+		});
+
+		it("names the model after a known model picked after a provider switch", async () => {
+			vi.spyOn(API.experimental, "getAIModels").mockResolvedValue([]);
+			const { user } = renderPage(MockOrganizationPermissions, {
+				providers: [MockChatModelProviderDescriptor, anthropicProvider],
+				search: `?provider=${anthropicProvider.id}`,
+			});
+
+			await selectKnownModel(user, anthropicKnownModel);
+			await user.click(screen.getByRole("combobox", { name: /provider/i }));
+			await user.click(await screen.findByRole("option", { name: /openai/i }));
+			await screen.findByRole("heading", { name: /add an openai model/i });
+			await selectKnownModel(user);
+
+			await waitFor(() =>
+				expect(screen.getByLabelText(/display name/i)).toHaveValue(
+					knownModel.displayName,
+				),
+			);
+		});
+
+		it("creates a model without configurations on a provider without an API key", async () => {
+			vi.spyOn(API.experimental, "getAIModels").mockResolvedValue([]);
+			const createAIModel = vi
+				.spyOn(API.experimental, "createAIModel")
+				.mockResolvedValue(MockAIModel);
+			const { user } = renderPage(MockOrganizationPermissions, {
+				providers: [withoutAPIKey(MockChatModelProviderDescriptor)],
+				search: `?provider=${MockChatModelProviderDescriptor.id}`,
+			});
+
+			await selectKnownModel(user);
+			await user.click(screen.getByRole("button", { name: /create model/i }));
+
+			await waitFor(() => expect(createAIModel).toHaveBeenCalled());
+			expect(
+				createAIModel.mock.calls[0][1].coder_agents_configurations,
+			).toBeUndefined();
+		});
+
 		it("blocks saving cards after a switch to a provider without an API key", async () => {
 			vi.spyOn(API.experimental, "getAIModels").mockResolvedValue([]);
 			const { user } = renderPage(MockOrganizationPermissions, {
 				providers: [
 					MockChatModelProviderDescriptor,
-					{
-						...MockChatModelProviderDescriptor,
-						id: "provider-2",
-						type: "anthropic",
-						display_name: "Anthropic",
-						has_api_key: false,
-						has_effective_api_key: false,
-					},
+					withoutAPIKey(anthropicProvider),
 				],
 			});
 

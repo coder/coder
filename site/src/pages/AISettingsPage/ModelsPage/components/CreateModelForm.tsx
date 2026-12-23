@@ -15,7 +15,10 @@ import {
 	canManageProviderModels,
 	type ProviderState,
 } from "#/modules/aiModels/providerStates";
-import type { KnownModelDefaultsForm } from "#/modules/aiModels/useKnownModelSearch";
+import type {
+	KnownModelDefaultsForm,
+	ModelIdentifierForm,
+} from "#/modules/aiModels/useKnownModelSearch";
 import {
 	organizationAIModelPath,
 	useOrganizationModels,
@@ -75,6 +78,27 @@ const knownModelDefaultsFormFor = (
 		},
 	};
 };
+
+/**
+ * Lets the identifier field commit an identifier outside the catalog, and
+ * clears the defaults an earlier known model wrote when it does.
+ */
+const identifierFormFor = (
+	form: FormikContextType<CreateModelFormValues>,
+	providerType: string,
+): ModelIdentifierForm => ({
+	values: form.values,
+	setFieldTouched: form.setFieldTouched,
+	setFieldValue: async (field, value) => {
+		if (field !== "model") {
+			await form.setFieldValue(field, value);
+			return;
+		}
+		await form.setValues(
+			applyModelDefaults(form.values, providerType, String(value)),
+		);
+	},
+});
 
 /**
  * Refills the display name and every card for the provider the admin
@@ -218,6 +242,7 @@ export const CreateModelForm: React.FC<CreateModelFormProps> = ({
 							applyProviderDefaults(form, providerStates, providerKey);
 							onProviderChange(providerKey);
 						}}
+						identifierForm={identifierFormFor(form, providerType)}
 						knownModelDefaultsForm={knownModelDefaultsFormFor(
 							form,
 							providerType,
