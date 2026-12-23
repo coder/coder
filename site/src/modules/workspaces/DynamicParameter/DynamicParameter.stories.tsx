@@ -38,6 +38,17 @@ export const Checkbox: Story = {
 	},
 };
 
+export const CheckboxWithLabel: Story = {
+	args: {
+		parameter: {
+			...MockPreviewParameter,
+			form_type: "checkbox",
+			type: "bool",
+			styling: { label: "Enable hardware acceleration" },
+		},
+	},
+};
+
 export const Switch: Story = {
 	args: {
 		parameter: {
