@@ -6,6 +6,7 @@ import {
 	coderPort,
 	e2eFakeExperiment1,
 	e2eFakeExperiment2,
+	ghosttyWebTests,
 	gitAuth,
 	requireTerraformTests,
 } from "./constants";
@@ -147,7 +148,11 @@ export default defineConfig({
 				gitAuth.validatePath,
 			),
 			CODER_PPROF_ADDRESS: `127.0.0.1:${coderdPProfPort}`,
-			CODER_EXPERIMENTS: `${e2eFakeExperiment1},${e2eFakeExperiment2}`,
+			CODER_EXPERIMENTS: [
+				e2eFakeExperiment1,
+				e2eFakeExperiment2,
+				...(ghosttyWebTests ? ["ghostty-web"] : []),
+			].join(","),
 
 			// Tests for Deployment / User Authentication / OIDC
 			CODER_OIDC_ISSUER_URL: "https://accounts.google.com",
