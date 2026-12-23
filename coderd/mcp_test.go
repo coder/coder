@@ -3488,6 +3488,8 @@ func TestMCPServerOAuth2ResourceIndicator(t *testing.T) {
 			redirect.RawQuery = q.Encode()
 			http.Redirect(w, r, redirect.String(), http.StatusFound)
 		case "/token":
+			// A public client sends client_id in the body, not Basic auth.
+			assert.Empty(t, r.Header.Get("Authorization"))
 			if err := r.ParseForm(); err != nil {
 				invalidTarget(w)
 				return
