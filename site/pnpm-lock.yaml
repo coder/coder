@@ -420,6 +420,9 @@ importers:
       '@coder/pixel-storybook':
         specifier: 0.4.0-canary.20261222.76fc0b6
         version: 0.4.0-canary.20261222.76fc0b6(debug@4.4.3(supports-color@7.2.0))(playwright-core@1.66.0)(storybook@10.6.10(@types/react@19.3.0)(prettier@3.4.1)(react@19.3.1))(supports-color@7.2.0)
+      '@nkzw/oxlint-config':
+        specifier: 4.2.1
+        version: 4.2.1(oxlint@1.89.0)
       '@octokit/types':
         specifier: 12.6.0
         version: 12.6.0
@@ -1391,6 +1394,31 @@ packages:
     peerDependencies:
       '@emnapi/core': ^1.7.1 || 2.0.0-beta.2
       '@emnapi/runtime': ^1.7.1 || 2.0.0-beta.2
+
+  '@nkzw/eslint-plugin@3.0.0':
+    resolution: {integrity: sha512-J6Ms/OzUxx7BNBggCKOqFWbESgAJYjvXvekCjjpxVJA2fBv5xOsC5P+2WDYqQUMCvDOU3GxBgG/jrmbqf+/wQA==, tarball: https://registry.npmjs.org/@nkzw/eslint-plugin/-/eslint-plugin-3.0.0.tgz}
+    peerDependencies:
+      eslint: '>= 9'
+    peerDependenciesMeta:
+      eslint:
+        optional: true
+
+  '@nkzw/oxlint-config@4.2.1':
+    resolution: {integrity: sha512-I3AV7Bq8Ix4VoOj/u4BdBQOVcpEaKQe/jl/8djZXG5KYLG6/P9/eSQADKinj5NyAL6Eo9DRvU7frJi8jx47t6w==, tarball: https://registry.npmjs.org/@nkzw/oxlint-config/-/oxlint-config-4.2.1.tgz}
+    peerDependencies:
+      eslint-plugin-perfectionist: ^5.14.0
+      oxlint: '>=1.94.0'
+      tsrs: '>=0.25.0-ts7.1.0-beta || ^7.1.0-beta.tsrs2'
+      vite-plus: '>=1.7.0'
+    peerDependenciesMeta:
+      eslint-plugin-perfectionist:
+        optional: true
+      oxlint:
+        optional: true
+      tsrs:
+        optional: true
+      vite-plus:
+        optional: true
 
   '@nodelib/fs.scandir@2.1.5':
     resolution: {integrity: sha512-vq24Bq3ym5HEQm2NKCr3yXDwjc7vTsEThRDnkp2DK9p1uqLR+DHurm/NOTo0KG7HYHU7eppKZj3MyqYuMBf62g==, tarball: https://registry.npmjs.org/@nodelib/fs.scandir/-/fs.scandir-2.1.5.tgz}
@@ -4694,6 +4722,10 @@ packages:
   escape-string-regexp@5.0.0:
     resolution: {integrity: sha512-/veY75JbMK4j1yjvuUxuVsiS/hr/4iHs9FTT6cgTexxdE0Ly/glccBAkloH/DofkjRbZU3bnoj38mOmhkZ0lHw==, tarball: https://registry.npmjs.org/escape-string-regexp/-/escape-string-regexp-5.0.0.tgz}
     engines: {node: '>=12'}
+
+  eslint-plugin-no-only-tests@3.4.0:
+    resolution: {integrity: sha512-4S3/9Nb7A2tiMcpzEQE9bQSlpeOz6WJkgryBuou/SA8W2x2c8Zf4j0NvTKBjv6qNhF9T79tmkecm/0CHqV0UGg==, tarball: https://registry.npmjs.org/eslint-plugin-no-only-tests/-/eslint-plugin-no-only-tests-3.4.0.tgz}
+    engines: {node: '>=5.0.0'}
 
   eslint-plugin-react-you-might-not-need-an-effect@1.3.3:
     resolution: {integrity: sha512-Rzr7Q+IW9Xi28XqK/pIc4w2Qf2My46ZLPz9LKRl6vHwvceoz3xcOEDylnqZL1tIqvZtp4/ZLn+g4jzJaUXUE0w==, tarball: https://registry.npmjs.org/eslint-plugin-react-you-might-not-need-an-effect/-/eslint-plugin-react-you-might-not-need-an-effect-1.3.3.tgz}
@@ -8082,6 +8114,17 @@ snapshots:
       '@tybys/wasm-util': 0.10.4
     optional: true
 
+  '@nkzw/eslint-plugin@3.0.0': {}
+
+  '@nkzw/oxlint-config@4.2.1(oxlint@1.89.0)':
+    dependencies:
+      '@nkzw/eslint-plugin': 3.0.0
+      eslint-plugin-no-only-tests: 3.4.0
+    optionalDependencies:
+      oxlint: 1.89.0
+    transitivePeerDependencies:
+      - eslint
+
   '@nodelib/fs.scandir@2.1.5':
     dependencies:
       '@nodelib/fs.stat': 2.0.5
@@ -11075,6 +11118,8 @@ snapshots:
   escape-html@1.0.3: {}
 
   escape-string-regexp@5.0.0: {}
+
+  eslint-plugin-no-only-tests@3.4.0: {}
 
   eslint-plugin-react-you-might-not-need-an-effect@1.3.3: {}
 

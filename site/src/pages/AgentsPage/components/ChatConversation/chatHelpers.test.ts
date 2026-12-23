@@ -6,6 +6,11 @@ import {
 	MockChatMessage,
 } from "#/testHelpers/chatEntities";
 import {
+	MockWorkspace,
+	MockWorkspaceAgent,
+	MockWorkspaceResource,
+} from "#/testHelpers/entities";
+import {
 	extractContextUsageFromMessage,
 	getCompactDisabledReason,
 	getLatestContextUsage,
@@ -437,17 +442,24 @@ describe("resolveModelFromChatConfig", () => {
 // ---------------------------------------------------------------------------
 
 describe("getWorkspaceAgent", () => {
-	const buildAgent = (id: string): TypesGen.WorkspaceAgent =>
-		({ id, name: `agent-${id}` }) as TypesGen.WorkspaceAgent;
+	const buildAgent = (id: string): TypesGen.WorkspaceAgent => ({
+		...MockWorkspaceAgent,
+		id,
+		name: `agent-${id}`,
+	});
 
 	const buildWorkspace = (
-		agents: TypesGen.WorkspaceAgent[],
-	): TypesGen.Workspace =>
-		({
-			latest_build: {
-				resources: [{ agents }],
-			},
-		}) as unknown as TypesGen.Workspace;
+		...agentsByResource: TypesGen.WorkspaceResource["agents"][]
+	): TypesGen.Workspace => ({
+		...MockWorkspace,
+		latest_build: {
+			...MockWorkspace.latest_build,
+			resources: agentsByResource.map((agents) => ({
+				...MockWorkspaceResource,
+				agents,
+			})),
+		},
+	});
 
 	it("returns undefined when workspace is undefined", () => {
 		expect(getWorkspaceAgent(undefined, "agent-1")).toBeUndefined();
@@ -476,25 +488,14 @@ describe("getWorkspaceAgent", () => {
 	});
 
 	it("collects agents from multiple resources", () => {
-		const ws = {
-			latest_build: {
-				resources: [
-					{ agents: [buildAgent("r1-a1")] },
-					{ agents: [buildAgent("r2-a1")] },
-				],
-			},
-		} as unknown as TypesGen.Workspace;
+		const ws = buildWorkspace([buildAgent("r1-a1")], [buildAgent("r2-a1")]);
 		expect(getWorkspaceAgent(ws, "r2-a1")).toEqual(
 			expect.objectContaining({ id: "r2-a1" }),
 		);
 	});
 
 	it("handles resources with no agents array", () => {
-		const ws = {
-			latest_build: {
-				resources: [{ agents: undefined }, { agents: [buildAgent("a1")] }],
-			},
-		} as unknown as TypesGen.Workspace;
+		const ws = buildWorkspace(undefined, [buildAgent("a1")]);
 		expect(getWorkspaceAgent(ws, "a1")).toEqual(
 			expect.objectContaining({ id: "a1" }),
 		);

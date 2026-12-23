@@ -348,7 +348,7 @@ describe("openAppInNewWindow", () => {
 			opener: window,
 			location: { href: "" },
 		};
-		vi.spyOn(window, "open").mockReturnValue(popup as unknown as Window);
+		vi.spyOn(window, "open").mockReturnValue(popup as Window);
 
 		openAppInNewWindow("https://app.example.com");
 
@@ -368,7 +368,7 @@ describe("openAppInNewWindow", () => {
 				return window;
 			},
 		});
-		vi.spyOn(window, "open").mockReturnValue(popup as unknown as Window);
+		vi.spyOn(window, "open").mockReturnValue(popup as Window);
 
 		openAppInNewWindow("https://app.example.com");
 

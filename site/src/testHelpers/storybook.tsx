@@ -126,6 +126,7 @@ export const withWebSocket = (
 	const broadcastEvents = isRouted ? [] : param;
 	const routedEvents = isRouted ? param : {};
 
+	// oxlint-disable-next-line quality/no-chained-type-assertions -- Partial fake; stories only use the members below.
 	window.WebSocket = class WebSocket {
 		public readyState = 1;
 		public binaryType = "blob";

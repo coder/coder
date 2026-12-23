@@ -11,7 +11,7 @@ import {
 } from "#/testHelpers/entities";
 import { createTestQueryClient } from "#/testHelpers/renderHelpers";
 import { server } from "#/testHelpers/server";
-import type { OneWayWebSocket } from "#/utils/OneWayWebSocket";
+import { createMockOneWayWebSocket } from "#/testHelpers/websockets";
 import { useAgentContainers } from "./useAgentContainers";
 
 const createWrapper = (): React.FC<React.PropsWithChildren> => {
@@ -86,13 +86,9 @@ describe("useAgentContainers", () => {
 		const toastErrorSpy = vi.spyOn(toast, "error");
 		const watchAgentContainersSpy = vi.spyOn(API, "watchAgentContainers");
 
-		const mockSocket = {
-			addEventListener: vi.fn(),
-			close: vi.fn(),
-		};
-		watchAgentContainersSpy.mockReturnValue(
-			mockSocket as unknown as OneWayWebSocket<WorkspaceAgentListContainersResponse>,
-		);
+		const [socket, mockServer] =
+			createMockOneWayWebSocket<WorkspaceAgentListContainersResponse>();
+		watchAgentContainersSpy.mockReturnValue(socket);
 
 		server.use(
 			http.get(
@@ -119,18 +115,11 @@ describe("useAgentContainers", () => {
 		});
 
 		// Now simulate message event with parsing error
-		const messageHandler = mockSocket.addEventListener.mock.calls.find(
-			(call) => call[0] === "message",
-		)?.[1];
-
-		if (messageHandler) {
-			act(() => {
-				messageHandler({
-					parseError: new Error("Parse error"),
-					parsedMessage: null,
-				});
-			});
-		}
+		act(() => {
+			mockServer.publishMessage(
+				new MessageEvent("message", { data: "not json" }),
+			);
+		});
 
 		await waitFor(() => {
 			expect(toastErrorSpy).toHaveBeenCalledWith(
@@ -148,13 +137,9 @@ describe("useAgentContainers", () => {
 		const toastErrorSpy = vi.spyOn(toast, "error");
 		const watchAgentContainersSpy = vi.spyOn(API, "watchAgentContainers");
 
-		const mockSocket = {
-			addEventListener: vi.fn(),
-			close: vi.fn(),
-		};
-		watchAgentContainersSpy.mockReturnValue(
-			mockSocket as unknown as OneWayWebSocket<WorkspaceAgentListContainersResponse>,
-		);
+		const [socket, mockServer] =
+			createMockOneWayWebSocket<WorkspaceAgentListContainersResponse>();
+		watchAgentContainersSpy.mockReturnValue(socket);
 
 		server.use(
 			http.get(
@@ -181,15 +166,9 @@ describe("useAgentContainers", () => {
 		});
 
 		// Now simulate error event
-		const errorHandler = mockSocket.addEventListener.mock.calls.find(
-			(call) => call[0] === "error",
-		)?.[1];
-
-		if (errorHandler) {
-			act(() => {
-				errorHandler(new Error("WebSocket error"));
-			});
-		}
+		act(() => {
+			mockServer.publishError(new Event("error"));
+		});
 
 		await waitFor(() => {
 			expect(toastErrorSpy).toHaveBeenCalledWith("Failed to load containers.", {

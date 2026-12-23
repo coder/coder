@@ -79,6 +79,7 @@ func TSMutations(ts *guts.Typescript) {
 		config.NotNullMaps,
 		FixSerpentStruct,
 		DiscriminatedChatMessagePart,
+		DiscriminatedAIProviderSettings,
 		AgentHookRawMessages,
 		// Prefer enums as types
 		config.EnumAsTypes,
@@ -283,6 +284,64 @@ func DiscriminatedChatMessagePart(ts *guts.Typescript) {
 
 	// Replace the original flat interface with a union alias.
 	ts.ReplaceNode("ChatMessagePart", &bindings.Alias{
+		Name:            iface.Name,
+		Modifiers:       iface.Modifiers,
+		Type:            bindings.Union(unionMembers...),
+		SupportComments: iface.SupportComments,
+		Source:          iface.Source,
+	})
+}
+
+// DiscriminatedAIProviderSettings replaces the empty AIProviderSettings
+// interface with the union that its custom MarshalJSON emits: one of the
+// settings variants, tagged with `_type` and `_version`, or null.
+func DiscriminatedAIProviderSettings(ts *guts.Typescript) {
+	node, ok := ts.Node("AIProviderSettings")
+	if !ok {
+		return
+	}
+	iface, ok := node.(*bindings.Interface)
+	if !ok {
+		panic("AIProviderSettings is not an interface")
+	}
+
+	variants := []struct {
+		typeName      string
+		discriminator string
+		version       int64
+	}{
+		{
+			typeName:      "AIProviderBedrockSettings",
+			discriminator: codersdk.AIProviderSettingsTypeBedrock,
+			version:       codersdk.AIProviderBedrockSettingsVersion,
+		},
+		{
+			typeName:      "AIProviderClaudePlatformAWSSettings",
+			discriminator: codersdk.AIProviderSettingsTypeClaudePlatformAWS,
+			version:       codersdk.AIProviderClaudePlatformAWSSettingsVersion,
+		},
+	}
+
+	unionMembers := make([]bindings.ExpressionType, 0, len(variants)+1)
+	for _, v := range variants {
+		variantNode, ok := ts.Node(v.typeName)
+		if !ok {
+			panic(fmt.Sprintf("AI provider settings type %q was not generated", v.typeName))
+		}
+		variant, ok := variantNode.(*bindings.Interface)
+		if !ok {
+			panic(fmt.Sprintf("AI provider settings type %q is not an interface", v.typeName))
+		}
+
+		variant.Fields = append([]*bindings.PropertySignature{
+			{Name: "_type", Type: &bindings.LiteralType{Value: v.discriminator}},
+			{Name: "_version", Type: &bindings.LiteralType{Value: v.version}},
+		}, variant.Fields...)
+		unionMembers = append(unionMembers, bindings.Reference(variant.Name))
+	}
+	unionMembers = append(unionMembers, &bindings.Null{})
+
+	ts.ReplaceNode("AIProviderSettings", &bindings.Alias{
 		Name:            iface.Name,
 		Modifiers:       iface.Modifiers,
 		Type:            bindings.Union(unionMembers...),

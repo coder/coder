@@ -652,6 +652,8 @@ export const AIProviderBedrockProtocols: AIProviderBedrockProtocol[] = [
  * IAM role-based authentication.
  */
 export interface AIProviderBedrockSettings {
+	readonly _type: "bedrock";
+	readonly _version: 1;
 	/**
 	 * The AWS region used to construct the Bedrock endpoint URL when BaseURL is
 	 * not set on the parent provider.
@@ -722,6 +724,8 @@ export const AIProviderBedrockSettingsVersion = 1;
  * gateway signs with its ambient AWS credentials.
  */
 export interface AIProviderClaudePlatformAWSSettings {
+	readonly _type: "claude_platform_aws";
+	readonly _version: 1;
 	/**
 	 * Selects the default regional endpoint and SigV4 signing scope. Required even
 	 * when BaseURL points at a proxy.
@@ -789,7 +793,10 @@ export interface AIProviderKeyMutation {
  * settings variants on AIProviderTypeAnthropic, which is why
  * ClaudePlatformAWS has no matching AIProviderType.
  */
-export interface AIProviderSettings {}
+export type AIProviderSettings =
+	| AIProviderBedrockSettings
+	| AIProviderClaudePlatformAWSSettings
+	| null;
 
 // From codersdk/aiproviders_bedrock.go
 /**

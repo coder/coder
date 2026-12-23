@@ -16,6 +16,7 @@ import {
 	type WorkspaceBuild,
 } from "#/api/typesGenerated";
 import { toast } from "#/components/Toaster/toast";
+import { MockWorkspaceBuildDelete } from "#/testHelpers/entities";
 import {
 	isWorkspaceAutoCreated,
 	notifyArchiveAndDeleteFailed,
@@ -485,18 +486,17 @@ const makeWorkspace = (overrides: Partial<Workspace> = {}): Workspace =>
 const makeDeleteBuild = (matched?: {
 	count: number;
 	available?: number;
-}): WorkspaceBuild =>
-	({
-		job: { queue_position: 0, queue_size: 0 },
-		matched_provisioners: matched
-			? { count: matched.count, available: matched.available ?? matched.count }
-			: undefined,
-	}) as unknown as WorkspaceBuild;
+}): WorkspaceBuild => ({
+	...MockWorkspaceBuildDelete,
+	matched_provisioners: matched
+		? { count: matched.count, available: matched.available ?? matched.count }
+		: undefined,
+});
 
 describe("notifyDeleteQueueState", () => {
-	const toastWarning = toast.warning as unknown as ReturnType<typeof vi.fn>;
-	const toastInfo = toast.info as unknown as ReturnType<typeof vi.fn>;
-	const toastSuccess = toast.success as unknown as ReturnType<typeof vi.fn>;
+	const toastWarning = vi.mocked(toast.warning);
+	const toastInfo = vi.mocked(toast.info);
+	const toastSuccess = vi.mocked(toast.success);
 
 	beforeEach(() => {
 		toastWarning.mockClear();
@@ -539,7 +539,7 @@ describe("notifyDeleteQueueState", () => {
 });
 
 describe("notifyArchiveAndDeleteFailed", () => {
-	const toastError = toast.error as unknown as ReturnType<typeof vi.fn>;
+	const toastError = vi.mocked(toast.error);
 
 	beforeEach(() => {
 		toastError.mockClear();

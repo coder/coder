@@ -58,6 +58,7 @@ class MockWebSocket {
 
 function createMockSocket(): MockWebSocket {
 	const socket = new MockWebSocket();
+	// oxlint-disable-next-line quality/no-chained-type-assertions -- Partial fake that still delivers events after close(), which the shared WebSocket mock drops.
 	mockWatchChatGit.mockReturnValue(socket as unknown as WebSocket);
 	return socket;
 }

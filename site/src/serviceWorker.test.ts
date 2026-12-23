@@ -1,3 +1,4 @@
+import type { Mock } from "vitest";
 import type { WebpushMessage } from "#/api/typesGenerated";
 import { notificationLaunchParam } from "./pages/AgentsPage/utils/notificationWindow";
 
@@ -384,13 +385,13 @@ function makePushSubscriptionChangeEvent(
 
 describe("serviceWorker pushsubscriptionchange handler", () => {
 	const originalFetch = globalThis.fetch;
-	let mockFetch: ReturnType<typeof vi.fn>;
+	let mockFetch: Mock<typeof fetch>;
 
 	beforeEach(() => {
-		mockFetch = vi.fn(() =>
-			Promise.resolve({ ok: true, status: 204 } as Response),
+		mockFetch = vi.fn<typeof fetch>(() =>
+			Promise.resolve(new Response(null, { status: 204 })),
 		);
-		globalThis.fetch = mockFetch as unknown as typeof fetch;
+		globalThis.fetch = mockFetch;
 	});
 
 	afterEach(() => {

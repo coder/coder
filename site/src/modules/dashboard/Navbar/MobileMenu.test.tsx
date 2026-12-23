@@ -3,10 +3,12 @@ import { includeOrigin } from "./MobileMenu";
 const mockOrigin = "https://example.com";
 
 describe("support link", () => {
+	afterEach(() => {
+		vi.unstubAllGlobals();
+	});
+
 	it("should include origin if target starts with '/'", () => {
-		(window as unknown as { location: Partial<Location> }).location = {
-			origin: mockOrigin,
-		}; // Mock the location origin
+		vi.stubGlobal("location", { origin: mockOrigin });
 
 		expect(includeOrigin("/test")).toBe(`${mockOrigin}/test`);
 		expect(includeOrigin("/path/to/resource")).toBe(

@@ -1,7 +1,13 @@
 {
 	"$schema": "./node_modules/oxlint/configuration_schema.json",
 	"plugins": ["typescript", "unicorn", "oxc", "react", "jsx-a11y", "vitest"],
-	"jsPlugins": ["eslint-plugin-react-you-might-not-need-an-effect"],
+	"jsPlugins": [
+		"eslint-plugin-react-you-might-not-need-an-effect",
+		{
+			"name": "quality",
+			"specifier": "@nkzw/oxlint-config/quality/index.js"
+		}
+	],
 	"rules": {
 		// --- a11y (jsx-a11y) ---
 		"no-access-key": "error",
@@ -221,6 +227,9 @@
 		"react-you-might-not-need-an-effect/no-reset-all-state-on-prop-change": "error",
 		"react-you-might-not-need-an-effect/no-chain-state-updates": "error",
 		"react-you-might-not-need-an-effect/no-initialize-state": "error",
+
+		// --- quality (@nkzw/oxlint-config) ---
+		"quality/no-chained-type-assertions": "error",
 
 		// Optional correctness rules with existing violations.
 		// Effort labels estimate the work required before enabling each rule.

@@ -4,13 +4,14 @@ import type {
 	AIProviderBedrockSettings,
 	AIProviderClaudePlatformAWSSettings,
 	AIProviderKeyMutation,
-	AIProviderSettings,
 	AIProviderType,
 	CreateAIProviderRequest,
 	UpdateAIProviderRequest,
 } from "#/api/typesGenerated";
 import {
+	AIProviderBedrockSettingsVersion,
 	AIProviderClaudePlatformAWSSettingsVersion,
+	AIProviderSettingsTypeBedrock,
 	AIProviderSettingsTypeClaudePlatformAWS,
 } from "#/api/typesGenerated";
 import { getProviderIcon } from "#/modules/aiModels/ProviderIcon";
@@ -36,54 +37,28 @@ const sanitizeCredential = (
 	return trimmed;
 };
 
-// The generated `AIProviderSettings` interface is empty (the Go side uses
-// a custom marshaler), so we redeclare the structural wire shape here.
-const BEDROCK_SETTINGS_TYPE = "bedrock";
-const BEDROCK_SETTINGS_VERSION = 1;
-
 type ProviderDisplayType = AIProviderType | typeof CLAUDE_PLATFORM_DISPLAY_TYPE;
 
-type BedrockSettingsWire = AIProviderBedrockSettings & {
-	_type: typeof BEDROCK_SETTINGS_TYPE;
-	_version: typeof BEDROCK_SETTINGS_VERSION;
-};
-
-type ClaudePlatformSettingsWire = AIProviderClaudePlatformAWSSettings & {
-	_type: typeof AIProviderSettingsTypeClaudePlatformAWS;
-	_version: typeof AIProviderClaudePlatformAWSSettingsVersion;
-};
-
-type SettingsWire = AIProviderSettings &
-	Partial<AIProviderBedrockSettings> &
-	Partial<AIProviderClaudePlatformAWSSettings> & {
-		_type?: string;
-		_version?: number;
-	};
-
-// Bedrock providers are identified by the settings discriminator. The
-// generated type marks settings as non-null, but Go serializes zero settings
-// as JSON `null`.
-export const isBedrockProvider = (provider: AIProvider): boolean => {
+/** Legacy rows store Bedrock settings under type "anthropic", so both types qualify. */
+export const isBedrockProvider = (
+	provider: AIProvider,
+): provider is AIProvider & { settings: AIProviderBedrockSettings } => {
 	if (provider.type !== "anthropic" && provider.type !== "bedrock") {
 		return false;
 	}
-	const s = provider.settings as SettingsWire | null;
-	return s !== null && s._type === BEDROCK_SETTINGS_TYPE;
+	return provider.settings?._type === AIProviderSettingsTypeBedrock;
 };
 
 export const isClaudePlatformProvider = (
 	provider: AIProvider,
 ): provider is AIProvider & {
 	type: "anthropic";
-	settings: SettingsWire & {
-		_type: typeof AIProviderSettingsTypeClaudePlatformAWS;
-	};
+	settings: AIProviderClaudePlatformAWSSettings;
 } => {
 	if (provider.type !== "anthropic") {
 		return false;
 	}
-	const s = provider.settings as SettingsWire | null;
-	return s !== null && s._type === AIProviderSettingsTypeClaudePlatformAWS;
+	return provider.settings?._type === AIProviderSettingsTypeClaudePlatformAWS;
 };
 
 // Server-generated STS external ID; read-only for Bedrock providers.
@@ -91,8 +66,7 @@ export const bedrockExternalId = (provider: AIProvider): string | undefined => {
 	if (!isBedrockProvider(provider)) {
 		return undefined;
 	}
-	const s = provider.settings as SettingsWire | null;
-	return s?.external_id || undefined;
+	return provider.settings.external_id || undefined;
 };
 
 export const hasBedrockStoredCredentials = (provider: AIProvider): boolean => {
@@ -154,15 +128,15 @@ const buildBedrockSettings = (
 	accessKey: string,
 	accessKeySecret: string,
 	roleArn: string,
-): BedrockSettingsWire => {
+): AIProviderBedrockSettings => {
 	// Mantle is a passthrough protocol: the client sends the model, so the
 	// provider omits the model fields. The protocol is always emitted so the
 	// stored settings state it explicitly instead of relying on an absent
 	// value resolving to InvokeModel server-side.
 	const isMantle = protocol === "mantle";
 	return {
-		_type: BEDROCK_SETTINGS_TYPE,
-		_version: BEDROCK_SETTINGS_VERSION,
+		_type: AIProviderSettingsTypeBedrock,
+		_version: AIProviderBedrockSettingsVersion,
 		...(region ? { region } : {}),
 		protocol,
 		...(isMantle ? {} : { model, small_fast_model: smallFastModel }),
@@ -174,7 +148,7 @@ const buildBedrockSettings = (
 
 const claudePlatformSettingsFromValues = (
 	values: ProviderFormValues,
-): ClaudePlatformSettingsWire => ({
+): AIProviderClaudePlatformAWSSettings => ({
 	_type: AIProviderSettingsTypeClaudePlatformAWS,
 	_version: AIProviderClaudePlatformAWSSettingsVersion,
 	region: values.claudePlatformRegion.trim(),
@@ -211,7 +185,7 @@ export const providerFormValuesToCreate = (
 		return {
 			type: "bedrock",
 			...base,
-			settings: settings as AIProviderSettings,
+			settings,
 		};
 	}
 
@@ -299,7 +273,7 @@ export const providerFormValuesToUpdate = (
 		values.roleArn.trim(),
 	);
 
-	return { ...base, settings: settings as AIProviderSettings };
+	return { ...base, settings };
 };
 
 // `name` is immutable on the server and the edit form hides it; we seed
@@ -310,8 +284,8 @@ export const aiProviderToFormValues = (
 ): Partial<ProviderFormValues> => {
 	const displayName = provider.display_name || provider.name;
 	if (isBedrockProvider(provider)) {
-		const s = (provider.settings as SettingsWire | null) ?? {};
-		// An empty or missing protocol resolves to InvokeModel (legacy rows),
+		const s = provider.settings;
+		// A missing protocol resolves to InvokeModel (legacy rows),
 		// mirroring the backend. Any other stored value passes through unchanged
 		// rather than being collapsed to InvokeModel.
 		const protocol: AIProviderBedrockProtocol = s.protocol || "invoke-model";
@@ -353,8 +327,8 @@ export const aiProviderToFormValues = (
 			icon:
 				provider.icon || (getProviderIcon(CLAUDE_PLATFORM_DISPLAY_TYPE) ?? ""),
 			baseUrl: provider.base_url,
-			claudePlatformRegion: s.region ?? "",
-			claudePlatformWorkspaceId: s.workspace_id ?? "",
+			claudePlatformRegion: s.region,
+			claudePlatformWorkspaceId: s.workspace_id,
 			accessKey: "",
 			accessKeySecret: "",
 			roleArn: "",

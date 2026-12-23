@@ -165,7 +165,7 @@ describe("resizeImageToMaxBytes with stubbed decoders", () => {
 						width: w,
 						height: h,
 						close: vi.fn(),
-					} as unknown as ImageBitmap;
+					} satisfies ImageBitmap;
 				},
 			),
 		);
@@ -351,17 +351,9 @@ describe("resizeImageToMaxBytes with stubbed decoders", () => {
 		state.srcWidth = 4000;
 		state.srcHeight = 1000;
 		const blob = new Blob([new Uint8Array(8)], { type: "image/png" });
-		const createBitmap = (
-			globalThis as unknown as {
-				createImageBitmap: (
-					blob: Blob,
-					opts?: { resizeWidth?: number; resizeHeight?: number },
-				) => Promise<ImageBitmap>;
-			}
-		).createImageBitmap;
 
 		// Stretch.
-		const stretched = await createBitmap(blob, {
+		const stretched = await createImageBitmap(blob, {
 			resizeWidth: 800,
 			resizeHeight: 800,
 		});
@@ -369,23 +361,23 @@ describe("resizeImageToMaxBytes with stubbed decoders", () => {
 		expect(stretched.height).toBe(800);
 
 		// Downscale by width.
-		const downWidth = await createBitmap(blob, { resizeWidth: 800 });
+		const downWidth = await createImageBitmap(blob, { resizeWidth: 800 });
 		expect(downWidth.width).toBe(800);
 		expect(downWidth.height).toBe(200);
 
 		// Downscale by height.
-		const downHeight = await createBitmap(blob, { resizeHeight: 200 });
+		const downHeight = await createImageBitmap(blob, { resizeHeight: 200 });
 		expect(downHeight.height).toBe(200);
 		expect(downHeight.width).toBe(800);
 
 		// Upscale by width: spec allows; a capped fake would
 		// report (4000, 1000) and mask production decoder bugs.
-		const upWidth = await createBitmap(blob, { resizeWidth: 8000 });
+		const upWidth = await createImageBitmap(blob, { resizeWidth: 8000 });
 		expect(upWidth.width).toBe(8000);
 		expect(upWidth.height).toBe(2000);
 
 		// Natural.
-		const natural = await createBitmap(blob);
+		const natural = await createImageBitmap(blob);
 		expect(natural.width).toBe(4000);
 		expect(natural.height).toBe(1000);
 	});
