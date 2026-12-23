@@ -138,6 +138,8 @@ func (api *API) watchInboxNotifications(rw http.ResponseWriter, r *http.Request)
 		format     = p.String(vals, notificationFormatMarkdown, "format")
 		logger     = api.Logger.Named("inbox_notifications_watcher")
 	)
+	// Browser WebSockets without cookies authenticate via the query token.
+	vals.Del(codersdk.SessionTokenCookie)
 	p.ErrorExcessParams(vals)
 	if len(p.Errors) > 0 {
 		httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{

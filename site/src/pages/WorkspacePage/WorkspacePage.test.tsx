@@ -1,15 +1,19 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { useSearchParams } from "react-router";
 import type { MockInstance } from "vitest";
 import * as apiModule from "#/api/api";
+import { workspaceBuildsKey } from "#/api/queries/workspaceBuilds";
+import { workspaceByOwnerAndNameKey } from "#/api/queries/workspaces";
 import type { Workspace } from "#/api/typesGenerated";
+import { toast } from "#/components/Toaster/toast";
 import {
 	DashboardContext,
 	type DashboardProvider,
 } from "#/modules/dashboard/DashboardProvider";
 import type { WorkspacePermissions } from "#/modules/workspaces/permissions";
+import { createDeferred } from "#/testHelpers/deferred";
 import {
 	MockAppearanceConfig,
 	MockBuildInfo,
@@ -36,6 +40,7 @@ import {
 	renderWithAuth,
 } from "#/testHelpers/renderHelpers";
 import { server } from "#/testHelpers/server";
+import { mockBrowserStreams } from "#/testHelpers/websockets";
 import WorkspacePage from "./WorkspacePage";
 
 const { API } = apiModule;
@@ -52,7 +57,6 @@ const renderWorkspacePage = async (
 	vi.spyOn(API, "getDeploymentConfig").mockResolvedValueOnce(
 		MockDeploymentConfig,
 	);
-	vi.spyOn(apiModule, "watchWorkspaceAgentLogs");
 
 	const result = renderWithAuth(<WorkspacePage />, {
 		...options,
@@ -88,6 +92,74 @@ const testButton = async (
 };
 
 describe("WorkspacePage", () => {
+	it("applies a watched snapshot over a pending refetch and reports a later outage", async ({
+		onTestFinished,
+	}) => {
+		const streams = mockBrowserStreams();
+		const { queryClient } = await renderWorkspacePage(MockWorkspace);
+		// Hold timers so gcTime 0 cannot collect the unobserved builds query.
+		vi.useFakeTimers();
+		onTestFinished(() => {
+			vi.useRealTimers();
+		});
+		const watch = streams.find(({ url }) => url.pathname.endsWith("/watch-ws"));
+		assert.isDefined(watch);
+		const key = workspaceByOwnerAndNameKey(
+			MockWorkspace.owner_name,
+			MockWorkspace.name,
+		);
+		const builds = workspaceBuildsKey(MockWorkspace.id);
+		const pending = createDeferred<Workspace>();
+		vi.mocked(API.getWorkspaceByOwnerAndName).mockReturnValueOnce(
+			pending.promise,
+		);
+		const refetch = queryClient.refetchQueries({ queryKey: key });
+		const mockUpdatedWorkspace = {
+			...MockWorkspace,
+			latest_build: { ...MockWorkspace.latest_build, id: "new-build" },
+		};
+		await act(async () => {
+			queryClient.setQueryData(builds, [MockWorkspace.latest_build]);
+			watch.publishJson({ type: "data", data: mockUpdatedWorkspace });
+			pending.resolve(MockWorkspace);
+			await refetch;
+		});
+		expect(queryClient.getQueryData(key)).toEqual(mockUpdatedWorkspace);
+		expect(queryClient.getQueryState(builds)?.isInvalidated).toBe(true);
+
+		const error = vi.spyOn(toast, "error");
+		await act(async () => {
+			watch.publishClose(new CloseEvent("close", { code: 1006 }));
+			await vi.advanceTimersByTimeAsync(30_000);
+		});
+		expect(error).toHaveBeenCalledWith(
+			"Live workspace updates are unavailable.",
+			expect.anything(),
+		);
+	});
+
+	it("looks the name up again when the watched workspace was renamed", async () => {
+		const streams = mockBrowserStreams();
+		const { queryClient } = await renderWorkspacePage(MockWorkspace);
+		const watch = streams.find(({ url }) => url.pathname.endsWith("/watch-ws"));
+		assert.isDefined(watch);
+		const key = workspaceByOwnerAndNameKey(
+			MockWorkspace.owner_name,
+			MockWorkspace.name,
+		);
+		const replacement = { ...MockWorkspace, id: "replacement" };
+		vi.mocked(API.getWorkspaceByOwnerAndName).mockResolvedValue(replacement);
+		act(() =>
+			watch.publishJson({
+				type: "data",
+				data: { ...MockWorkspace, name: `${MockWorkspace.name}-old` },
+			}),
+		);
+		await waitFor(() =>
+			expect(queryClient.getQueryData(key)).toEqual(replacement),
+		);
+	});
+
 	it("requests a delete job when the user presses Delete and confirms", async () => {
 		const user = userEvent.setup({ delay: 0 });
 		const deleteWorkspaceMock = vi

@@ -37,7 +37,7 @@
 		"test:ci": "vitest run --project=unit",
 		"test:watch": "vitest --project=unit",
 		"stats": "STATS=true pnpm build && npx http-server ./stats -p 8081 -c-1",
-		"update-emojis": "cp -rf ./node_modules/emoji-datasource-apple/img/apple/64/* ./static/emojis && node scripts/generate-emoji-sheet.mjs"
+		"update-emojis": "node scripts/generate-emoji-sheet.mjs"
 	},
 	"imports": {
 		"#/*": "./src/*"
@@ -58,7 +58,7 @@
 		"@lexical/utils": "0.49.0",
 		"@monaco-editor/react": "4.7.0",
 		"@novnc/novnc": "^1.5.0",
-		"@pierre/diffs": "1.6.4",
+		"@pierre/diffs": "1.7.3",
 		"@pierre/trees": "1.0.0-beta.6",
 		"@tanstack/react-query-devtools": "5.82.0",
 		"@xterm/addon-canvas": "0.7.0",
@@ -123,7 +123,7 @@
 		"@babel/core": "7.29.7",
 		"@babel/plugin-syntax-typescript": "7.29.7",
 		"@biomejs/biome": "2.6.7",
-		"@coder/pixel-storybook": "0.4.0-canary.20261219.3b7f1d8",
+		"@coder/pixel-storybook": "0.4.0-canary.20261223.bad7608",
 		"@octokit/types": "12.6.0",
 		"@playwright/test": "1.66.0",
 		"@rolldown/plugin-babel": "0.2.3",
@@ -161,7 +161,7 @@
 		"babel-plugin-react-compiler": "1.0.0",
 		"dpdm": "3.15.1",
 		"emojibase": "17.0.0",
-		"eslint-plugin-react-you-might-not-need-an-effect": "1.2.0",
+		"eslint-plugin-react-you-might-not-need-an-effect": "1.3.3",
 		"express": "4.22.3",
 		"fallow": "3.55.0",
 		"fallow-type-aware": "3.55.0",

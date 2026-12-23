@@ -150,20 +150,97 @@ func sendApply(sess proto.DRPCProvisioner_SessionClient, transition proto.Worksp
 	}}})
 }
 
-func sendGraph(sess proto.DRPCProvisioner_SessionClient, source proto.GraphSource) error {
+func sendGraph(sess proto.DRPCProvisioner_SessionClient, source proto.GraphSource, metadata *proto.Metadata) error {
 	return sess.Send(&proto.Request{Type: &proto.Request_Graph{Graph: &proto.GraphRequest{
-		Source: source,
+		Source:   source,
+		Metadata: metadata,
 	}}})
 }
 
-//nolint:paralleltest // Avoid "text file busy"; see explanation below.
-func TestGraphProcessesScriptOrdersOnlyForStart(t *testing.T) {
-	// This test and its subtests must run serially. Each subtest writes and
-	// immediately executes a temporary shell script that mocks Terraform.
-	// Another test forking while the script is open for writing can leave a
-	// writable file descriptor in its child even after os.WriteFile returns,
-	// causing execution to fail with "text file busy".
+type graphTestFixture struct {
+	planJSON  string
+	stateJSON string
+	graphDOT  string
+}
 
+type graphTestSession struct {
+	session       proto.DRPCProvisioner_SessionClient
+	showArgsPath  string
+	graphArgsPath string
+}
+
+// Tests using this helper run serially. A concurrent fork can inherit the
+// shim's writable file descriptor and cause execution to fail with ETXTBSY.
+func setupGraphTest(t *testing.T, fixture graphTestFixture) graphTestSession {
+	t.Helper()
+
+	dir := t.TempDir()
+	planPath := filepath.Join(dir, "plan.json")
+	statePath := filepath.Join(dir, "state.json")
+	graphPath := filepath.Join(dir, "graph.dot")
+	showArgsPath := filepath.Join(dir, "show-args")
+	graphArgsPath := filepath.Join(dir, "graph-args")
+	if fixture.planJSON != "" {
+		require.NoError(t, os.WriteFile(planPath, []byte(fixture.planJSON), 0o600))
+	}
+	if fixture.stateJSON != "" {
+		require.NoError(t, os.WriteFile(statePath, []byte(fixture.stateJSON), 0o600))
+	}
+	if fixture.graphDOT != "" {
+		require.NoError(t, os.WriteFile(graphPath, []byte(fixture.graphDOT), 0o600))
+	}
+
+	binaryPath := filepath.Join(dir, "terraform")
+	binary := fmt.Sprintf(`#!/bin/sh
+case "$1" in
+version)
+	printf '%%s\n' '{"terraform_version":"1.15.0","platform":"linux_amd64","provider_selections":{}}'
+	;;
+show)
+	printf '%%s\n' "$*" >> %q
+	if [ "$#" -eq 3 ]; then
+		cat %q
+	else
+		cat %q
+	fi
+	;;
+graph)
+	printf '%%s\n' "$*" >> %q
+	cat %q
+	;;
+plan|init)
+	exit 0
+	;;
+*)
+	exit 1
+	;;
+esac
+`, showArgsPath, statePath, planPath, graphArgsPath, graphPath)
+	// #nosec G306 - The test Terraform shim must be executable.
+	require.NoError(t, os.WriteFile(binaryPath, []byte(binary), 0o700))
+
+	ctx, api := setupProvisioner(t, &provisionerServeOptions{binaryPath: binaryPath})
+	sess := configure(ctx, t, api, &proto.Config{})
+	require.Empty(t, sendInitAndGetResp(t, sess, testutil.CreateTar(t, nil)).Error)
+	return graphTestSession{
+		session:       sess,
+		showArgsPath:  showArgsPath,
+		graphArgsPath: graphArgsPath,
+	}
+}
+
+func (s graphTestSession) graph(t *testing.T, source proto.GraphSource, transition proto.WorkspaceTransition) (string, *proto.GraphComplete) {
+	t.Helper()
+
+	require.NoError(t, sendGraph(s.session, source, &proto.Metadata{WorkspaceTransition: transition}))
+	logs, response := readProvisionLog(t, s.session)
+	graph := response.GetGraph()
+	require.NotNil(t, graph)
+	return logs, graph
+}
+
+//nolint:paralleltest // Avoid the Terraform shim descriptor race described in setupGraphTest.
+func TestGraphProcessesScriptOrdersOnlyForStart(t *testing.T) {
 	const selfDependencyPlanJSON = `{
 		"format_version":"1.2",
 		"terraform_version":"1.15.0",
@@ -286,54 +363,13 @@ func TestGraphProcessesScriptOrdersOnlyForStart(t *testing.T) {
 		},
 	}
 	for _, test := range tests {
-		//nolint:paralleltest // Avoid the script descriptor race above.
+		//nolint:paralleltest // Avoid the Terraform shim descriptor race described in setupGraphTest.
 		t.Run(test.name, func(t *testing.T) {
-			dir := t.TempDir()
-			planPath := filepath.Join(dir, "plan.json")
-			graphPath := filepath.Join(dir, "graph.dot")
-			graphArgsPath := filepath.Join(dir, "graph-args")
-			require.NoError(t, os.WriteFile(planPath, []byte(test.planJSON), 0o600))
-			require.NoError(t, os.WriteFile(graphPath, []byte(graphDOT), 0o600))
-
-			binaryPath := filepath.Join(dir, "terraform")
-			binary := fmt.Sprintf(`#!/bin/sh
-case "$1" in
-version)
-	printf '%%s\n' '{"terraform_version":"1.15.0","platform":"linux_amd64","provider_selections":{}}'
-	;;
-show)
-	cat %q
-	;;
-graph)
-	printf '%%s\n' "$*" >> %q
-	cat %q
-	;;
-init)
-	exit 0
-	;;
-*)
-	exit 1
-	;;
-esac
-`, planPath, graphArgsPath, graphPath)
-			// #nosec G306 - The test Terraform shim must be executable.
-			require.NoError(t, os.WriteFile(binaryPath, []byte(binary), 0o700))
-
-			ctx, api := setupProvisioner(t, &provisionerServeOptions{
-				binaryPath: binaryPath,
+			provisioner := setupGraphTest(t, graphTestFixture{
+				planJSON: test.planJSON,
+				graphDOT: graphDOT,
 			})
-			sess := configure(ctx, t, api, &proto.Config{})
-			init := sendInitAndGetResp(t, sess, testutil.CreateTar(t, nil))
-			require.Empty(t, init.Error)
-			require.NoError(t, sess.Send(&proto.Request{
-				Type: &proto.Request_Graph{Graph: &proto.GraphRequest{
-					Metadata: &proto.Metadata{WorkspaceTransition: test.transition},
-					Source:   proto.GraphSource_SOURCE_PLAN,
-				}},
-			}))
-			logs, response := readProvisionLog(t, sess)
-			graph := response.GetGraph()
-			require.NotNil(t, graph)
+			logs, graph := provisioner.graph(t, proto.GraphSource_SOURCE_PLAN, test.transition)
 			if test.errorContains == "" {
 				require.Empty(t, graph.Error)
 			} else {
@@ -344,21 +380,15 @@ esac
 				require.Contains(t, logs, "module.bootstrap")
 			}
 
-			graphArgs, err := os.ReadFile(graphArgsPath)
+			graphArgs, err := os.ReadFile(provisioner.graphArgsPath)
 			require.NoError(t, err)
 			require.Equal(t, "graph -type=plan\n", string(graphArgs))
 		})
 	}
 }
 
-//nolint:paralleltest // Avoid "text file busy"; see explanation below.
+//nolint:paralleltest // Avoid the Terraform shim descriptor race described in setupGraphTest.
 func TestGraphResolvesAppliedScriptOrders(t *testing.T) {
-	// This test and its subtests must run serially. Each subtest writes and
-	// immediately executes a temporary shell script that mocks Terraform.
-	// Another test forking while the script is open for writing can leave a
-	// writable file descriptor in its child even after os.WriteFile returns,
-	// causing execution to fail with "text file busy".
-
 	// Terraform records the script order data source in prior state when it is
 	// read during planning. The plan fixture reproduces that shape so this test
 	// can verify that the plan configuration is cached for state graph
@@ -429,78 +459,31 @@ func TestGraphResolvesAppliedScriptOrders(t *testing.T) {
 		},
 	}
 	for _, test := range tests {
-		//nolint:paralleltest // Avoid the script descriptor race above.
+		//nolint:paralleltest // Avoid the Terraform shim descriptor race described in setupGraphTest.
 		t.Run(test.name, func(t *testing.T) {
-			dir := t.TempDir()
-			planPath := filepath.Join(dir, "plan.json")
-			statePath := filepath.Join(dir, "state.json")
-			graphPath := filepath.Join(dir, "graph.dot")
-			showArgsPath := filepath.Join(dir, "show-args")
-			graphArgsPath := filepath.Join(dir, "graph-args")
-			require.NoError(t, os.WriteFile(planPath, planJSON, 0o600))
-			require.NoError(t, os.WriteFile(statePath, []byte(test.stateJSON), 0o600))
-			require.NoError(t, os.WriteFile(graphPath, []byte(graphDOT), 0o600))
-
-			binaryPath := filepath.Join(dir, "terraform")
-			binary := fmt.Sprintf(`#!/bin/sh
-case "$1" in
-version)
-	printf '%%s\n' '{"terraform_version":"1.15.0","platform":"linux_amd64","provider_selections":{}}'
-	;;
-show)
-	printf '%%s\n' "$*" >> %q
-	if [ "$#" -eq 3 ]; then
-		cat %q
-	else
-		cat %q
-	fi
-	;;
-graph)
-	printf '%%s\n' "$*" >> %q
-	cat %q
-	;;
-plan|init)
-	exit 0
-	;;
-*)
-	exit 1
-	;;
-esac
-`, showArgsPath, statePath, planPath, graphArgsPath, graphPath)
-			// #nosec G306 - The test Terraform shim must be executable.
-			require.NoError(t, os.WriteFile(binaryPath, []byte(binary), 0o700))
-
-			ctx, api := setupProvisioner(t, &provisionerServeOptions{
-				binaryPath: binaryPath,
-			})
-			sess := configure(ctx, t, api, &proto.Config{})
-			init := sendInitAndGetResp(t, sess, testutil.CreateTar(t, nil))
-			require.Empty(t, init.Error)
+			fixture := graphTestFixture{
+				stateJSON: test.stateJSON,
+				graphDOT:  graphDOT,
+			}
 			if test.planFirst {
-				require.NoError(t, sendPlan(sess, test.transition))
-				_, response := readProvisionLog(t, sess)
+				fixture.planJSON = string(planJSON)
+			}
+			provisioner := setupGraphTest(t, fixture)
+			if test.planFirst {
+				require.NoError(t, sendPlan(provisioner.session, test.transition))
+				_, response := readProvisionLog(t, provisioner.session)
 				plan := response.GetPlan()
 				require.NotNil(t, plan)
 				require.Empty(t, plan.Error)
 			}
 
-			require.NoError(t, sess.Send(&proto.Request{
-				Type: &proto.Request_Graph{Graph: &proto.GraphRequest{
-					Metadata: &proto.Metadata{
-						WorkspaceTransition: test.transition,
-					},
-					Source: proto.GraphSource_SOURCE_STATE,
-				}},
-			}))
-			_, response := readProvisionLog(t, sess)
-			graph := response.GetGraph()
-			require.NotNil(t, graph)
+			_, graph := provisioner.graph(t, proto.GraphSource_SOURCE_STATE, test.transition)
 			if test.errorContains == "" {
 				require.Empty(t, graph.Error)
 			} else {
 				require.Contains(t, graph.Error, test.errorContains)
 			}
-			showArgs, err := os.ReadFile(showArgsPath)
+			showArgs, err := os.ReadFile(provisioner.showArgsPath)
 			require.NoError(t, err)
 			commands := strings.Split(strings.TrimSpace(string(showArgs)), "\n")
 			if test.planFirst {
@@ -512,11 +495,11 @@ esac
 			}
 
 			if test.wantGraphCall {
-				graphArgs, err := os.ReadFile(graphArgsPath)
+				graphArgs, err := os.ReadFile(provisioner.graphArgsPath)
 				require.NoError(t, err)
 				require.Equal(t, "graph -type=plan\n", string(graphArgs))
 			} else {
-				_, err := os.Stat(graphArgsPath)
+				_, err := os.Stat(provisioner.graphArgsPath)
 				require.ErrorIs(t, err, os.ErrNotExist)
 			}
 		})
@@ -782,6 +765,56 @@ func TestProvision_TextFileBusy(t *testing.T) {
 			}
 			require.True(t, found)
 			require.EqualValues(t, 1, handlerCalled)
+		})
+	}
+}
+
+//nolint:paralleltest // Avoid the Terraform shim descriptor race described in setupGraphTest.
+func TestGraphValidatesScriptLengths(t *testing.T) {
+	const resources = `{"root_module":{"resources":[
+		{"address":"terraform_data.workspace","mode":"managed","type":"terraform_data","name":"workspace","values":{}},
+		{"address":"coder_agent.arm","mode":"managed","type":"coder_agent","name":"arm","values":{"arch":"arm64","os":"linux","id":"arm-id"}},
+        {"address":"coder_script.arm","mode":"managed","type":"coder_script","name":"arm","values":{"agent_id":"arm-id","run_on_start":true%s}},
+        {"address":"coder_agent.main","mode":"managed","type":"coder_agent","name":"main","values":{"arch":"amd64","os":"linux","id":"agent-id"}},
+		{"address":"coder_script.setup","mode":"managed","type":"coder_script","name":"setup","values":{"agent_id":"agent-id","run_on_start":true%s}}
+	]}}`
+	const graphDOT = `digraph {
+		"terraform_data.workspace" [label = "terraform_data.workspace"]
+		"coder_agent.arm" [label = "coder_agent.arm"]
+        "terraform_data.workspace" -> "coder_agent.arm"
+        "coder_agent.main" [label = "coder_agent.main"]
+		"terraform_data.workspace" -> "coder_agent.main"
+	}`
+	const lengthError = `script "coder_script.setup" for agent "main" is 131072 bytes`
+	oversized := fmt.Sprintf(`,"script":%q`, strings.Repeat("x", 128<<10))
+	for _, test := range []struct {
+		name      string
+		source    proto.GraphSource
+		script    string
+		wantError bool
+	}{
+		{"KnownInPlan", proto.GraphSource_SOURCE_PLAN, oversized, true},
+		{"UnknownInPlan", proto.GraphSource_SOURCE_PLAN, "", false},
+		{"ResolvedByApply", proto.GraphSource_SOURCE_STATE, oversized, false},
+	} {
+		//nolint:paralleltest // Avoid the Terraform shim descriptor race described in setupGraphTest.
+		t.Run(test.name, func(t *testing.T) {
+			values := fmt.Sprintf(resources, oversized, test.script)
+			fixture := graphTestFixture{graphDOT: graphDOT}
+			if test.source == proto.GraphSource_SOURCE_STATE {
+				fixture.stateJSON = fmt.Sprintf(`{"format_version":"1.0","values":%s}`, values)
+			} else {
+				fixture.planJSON = fmt.Sprintf(`{"format_version":"1.2","planned_values":%s}`, values)
+			}
+
+			provisioner := setupGraphTest(t, fixture)
+			_, graph := provisioner.graph(t, test.source, proto.WorkspaceTransition_START)
+			if test.wantError {
+				require.Contains(t, graph.Error, lengthError)
+				require.Contains(t, graph.Error, "Run the script from a file instead.")
+				return
+			}
+			require.Empty(t, graph.Error)
 		})
 	}
 }

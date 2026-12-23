@@ -148,6 +148,7 @@ func (p *Copilot) CreateInterceptor(_ http.ResponseWriter, r *http.Request, trac
 	cfg := intercept.Config{
 		ProviderName: p.Name(),
 		BaseURL:      p.cfg.BaseURL,
+		HTTPClient:   p.cfg.HTTPClient,
 		APIDumpDir:   p.cfg.APIDumpDir,
 	}
 	var interceptor intercept.Interceptor

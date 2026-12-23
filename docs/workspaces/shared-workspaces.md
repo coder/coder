@@ -98,7 +98,9 @@ For full command details, see [`coder sharing`](../reference/cli/sharing/index.m
 
 #### Use a shared workspace
 
-Once a workspace is shared, you can find the shared workspace by filtering for "Shared" in the Workspaces page.
+The **Workspaces** page lists only the workspaces you own by default.
+To also list workspaces shared with you, select the search field, select **Owner**, then turn on the switch to include workspaces shared with you.
+You can also enter `user:me` in the search field.
 
 ![Sharing with a user or group](../images/user-guides/workspace-sharing-shared-view.png)
 

@@ -18,8 +18,8 @@ import {
 	onTestFinished,
 	vi,
 } from "vitest";
-import * as apiModule from "#/api/api";
 import { API } from "#/api/api";
+import * as browserStreamsModule from "#/api/browserStreams";
 import { chatProjectSkillsKey } from "#/api/queries/chatProjectSkills";
 import { chatEntityKey, chatStoreKey } from "#/api/queries/chats";
 import type * as TypesGen from "#/api/typesGenerated";
@@ -108,7 +108,7 @@ const outletContext = {
 
 const mockChatStream = (chat: Chat) => {
 	let server: MockWebSocketServer | undefined;
-	vi.spyOn(apiModule, "watchChat").mockImplementation(
+	vi.spyOn(browserStreamsModule, "watchChat").mockImplementation(
 		() =>
 			new OneWayWebSocket({
 				apiRoute: `/api/experimental/chats/${chat.id}/stream`,
@@ -1293,7 +1293,9 @@ describe("AgentChatPage", () => {
 		await waitFor(() => expect(filter).toHaveFocus());
 		expect(filter).toHaveAccessibleName("Filter attachments: Agent");
 
-		const thumbnail = screen.getByRole("button", { name: "View chart.png" });
+		const thumbnail = screen.getByRole("button", {
+			name: "View chart.png, Agent",
+		});
 		await user.click(thumbnail);
 		await user.click(
 			await screen.findByRole("img", { name: "Attachment preview" }),
@@ -2041,14 +2043,12 @@ describe("AgentChatPage", () => {
 				snapshot_version: 1,
 			});
 			vi.spyOn(API, "getWorkspace").mockResolvedValue(workspace);
-			vi.spyOn(apiModule, "watchWorkspace").mockImplementation(
-				() =>
-					new OneWayWebSocket({
-						apiRoute: `/api/v2/workspaces/${MockWorkspace.id}/watch-ws`,
-						websocketInit: (url, protocol) =>
-							createMockWebSocket(url, protocol)[0],
-					}),
-			);
+			vi.spyOn(API.streams, "watchWorkspace").mockReturnValue({
+				state: "disconnected",
+				disconnect() {},
+				reconnect() {},
+				dispose() {},
+			});
 			const getAddress = vi
 				.spyOn(API.experimental, "getPreviewAddress")
 				.mockResolvedValue(MockPreviewAddressResponse);

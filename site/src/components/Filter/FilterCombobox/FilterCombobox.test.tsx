@@ -1518,6 +1518,20 @@ describe("FilterCombobox", () => {
 		expect(filtersButton).toHaveAttribute("aria-expanded", "false");
 	});
 
+	it("leaves the input without an active descendant when typed text highlights no suggestion", async () => {
+		const { user, input } = setup([ownerCategory]);
+
+		await user.click(input);
+		await screen.findByRole("option", { name: "Owner" });
+		await user.paste("ali");
+		const option = await screen.findByRole("option", { name: "alice" });
+		await waitFor(() =>
+			expect(option).toHaveAttribute("data-selected", "false"),
+		);
+
+		expect(input).not.toHaveAttribute("aria-activedescendant");
+	});
+
 	it("completes the first match for free-typed text with Tab", async () => {
 		const { user, onChange, input } = setup([ownerCategory]);
 

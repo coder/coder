@@ -19,6 +19,11 @@ export const MockACPSessionArgs = {
 	working_directory: MockACPSpawnArgs.working_directory,
 };
 
+export const MockACPProgressText =
+	"I found a mismatch in the expected response.";
+export const MockACPCompletionText =
+	"Updated the response expectation. All affected tests pass.";
+
 export const MockACPTranscript = [
 	{
 		role: "assistant",
@@ -27,7 +32,7 @@ export const MockACPTranscript = [
 				type: "reasoning",
 				text: "I will compare the response with the expected value.",
 			},
-			{ type: "text", text: "I found a mismatch in the expected response." },
+			{ type: "text", text: MockACPProgressText },
 			{
 				type: "tool-call",
 				tool_call_id: "run-tests",
@@ -63,7 +68,7 @@ export const MockACPTranscript = [
 		content: [
 			{
 				type: "text",
-				text: "Updated the response expectation. All affected tests pass.",
+				text: MockACPCompletionText,
 			},
 		],
 	},

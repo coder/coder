@@ -18,7 +18,6 @@ import type {
 	ChatCost,
 	Workspace,
 	WorkspaceAgent,
-	WorkspaceAgentRepoChanges,
 } from "#/api/typesGenerated";
 import { toast } from "#/components/Toaster/toast";
 import { useAuthenticated } from "#/hooks/useAuthenticated";
@@ -27,6 +26,7 @@ import { useDashboard } from "#/modules/dashboard/useDashboard";
 import { useFeatureVisibility } from "#/modules/dashboard/useFeatureVisibility";
 import type { AgentsPageOutletContext } from "../AgentsPageLayout";
 import { useChatAttachments } from "../hooks/useChatAttachments";
+import type { UseGitWatcherResult } from "../hooks/useGitWatcher";
 import { getOverviewAttachments } from "../utils/overviewAttachments";
 import {
 	getPersistedCollapsedSections,
@@ -60,7 +60,7 @@ type ChatOverviewCardProps = {
 	workspaceAgent: WorkspaceAgent | undefined;
 	/** The chat has a workspace, but it could not be loaded. */
 	isWorkspaceUnavailable: boolean;
-	repositories: ReadonlyMap<string, WorkspaceAgentRepoChanges>;
+	gitWatcher: Pick<UseGitWatcherResult, "repositories" | "staleRepoRoots">;
 	hasMoreMessages: boolean;
 	onOpenTarget: (target: OverviewTarget) => void;
 };
@@ -77,7 +77,7 @@ export const ChatOverviewCard: React.FC<ChatOverviewCardProps> = ({
 	workspace,
 	workspaceAgent,
 	isWorkspaceUnavailable,
-	repositories,
+	gitWatcher,
 	hasMoreMessages,
 	onOpenTarget,
 }) => {
@@ -144,14 +144,7 @@ export const ChatOverviewCard: React.FC<ChatOverviewCardProps> = ({
 			isWorkspaceUnavailable,
 			now,
 		),
-		repos: [...repositories]
-			.map(([root, repo]) => ({
-				root,
-				name: repoLabel(root),
-				branch: repo.branch.trim(),
-				...countRepoChanges(repo),
-			}))
-			.sort((a, b) => a.root.localeCompare(b.root)),
+		repos: getOverviewRepos(gitWatcher),
 		branches: chat.diff_statuses ?? [],
 		primaryBranch: chat.diff_status,
 		subagents: (activeChatChildren ?? chat.children).map((child) => ({
@@ -241,6 +234,24 @@ export const getOverviewCost = (
 	// zero rather than nothing.
 	return data.request_count === 0 ? undefined : data;
 };
+
+const getOverviewRepos = ({
+	repositories,
+	staleRepoRoots,
+}: ChatOverviewCardProps["gitWatcher"]): ChatOverview["repos"] =>
+	(staleRepoRoots ?? [...repositories.keys()])
+		.toSorted((a, b) => a.localeCompare(b))
+		.map((root) => {
+			const repo = staleRepoRoots ? undefined : repositories.get(root);
+			const name = repoLabel(root);
+			if (!repo) return { root, name, lastKnown: true };
+			return {
+				root,
+				name,
+				branch: repo.branch.trim(),
+				...countRepoChanges(repo),
+			};
+		});
 
 const getOverviewWorkspace = (
 	workspace: Workspace | undefined,

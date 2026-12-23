@@ -4,6 +4,7 @@ import { DragDropProvider } from "@dnd-kit/react";
 import { isSortable } from "@dnd-kit/react/sortable";
 import { cn } from "cn";
 import {
+	CircleCheckIcon,
 	ClockIcon,
 	FolderGit2Icon,
 	GitBranchIcon,
@@ -80,13 +81,18 @@ export type OverviewTarget = { tabId: "git"; view: GitView };
 
 type OverviewSubagent = Pick<Chat, "id" | "title" | "status">;
 
-type OverviewRepo = DiffStats & {
+type OverviewRepo = {
 	root: string;
 	/** The row label. `root` stays the row's key, so names may repeat. */
 	name: string;
-	/** Empty when HEAD is on no branch, such as a detached HEAD. */
-	branch: string;
-};
+} & (
+	| { lastKnown: true }
+	| (DiffStats & {
+			lastKnown?: false;
+			/** Empty for a detached HEAD. */
+			branch: string;
+	  })
+);
 
 /**
  * Card data. Empty lists hide their sections, and an absent cost or
@@ -204,26 +210,7 @@ export const ChatOverviewCardView: React.FC<ChatOverviewCardViewProps> = ({
 				{...getSectionProps("repositories")}
 				items={overview.repos}
 				render={(repo) => (
-					<OverviewRow
-						key={repo.root}
-						icon={FolderGit2Icon}
-						label={repo.name}
-						subtitle={repo.branch || "No branch"}
-						detail={
-							<span className="shrink-0 tabular-nums">
-								<RepoDiffStat {...repo} />
-							</span>
-						}
-						onClick={
-							hasChanges(repo)
-								? () =>
-										onOpenTarget({
-											tabId: "git",
-											view: { type: "local", repoRoot: repo.root },
-										})
-								: undefined
-						}
-					/>
+					<RepoRow key={repo.root} repo={repo} onOpenTarget={onOpenTarget} />
 				)}
 			/>
 		),
@@ -237,13 +224,14 @@ export const ChatOverviewCardView: React.FC<ChatOverviewCardViewProps> = ({
 					</span>
 				}
 				items={branchSection.rows}
-				groupByRepo={
-					branchSection.showRepoNames
-						? (row) => row.repo ?? { id: "", label: "Unknown repository" }
-						: undefined
-				}
-				render={(row) => (
-					<BranchRow key={row.id} row={row} onOpenTarget={onOpenTarget} />
+				render={(row, index) => (
+					<BranchRow
+						key={row.id}
+						row={row}
+						showRepoNames={branchSection.showRepoNames}
+						previous={branchSection.rows[index - 1]}
+						onOpenTarget={onOpenTarget}
+					/>
 				)}
 			/>
 		),
@@ -311,35 +299,126 @@ export const ChatOverviewCardView: React.FC<ChatOverviewCardViewProps> = ({
 	);
 };
 
-type BranchRowProps = {
-	row: OverviewBranch;
+type RepoRowProps = {
+	repo: OverviewRepo;
 	onOpenTarget: ChatOverviewCardViewProps["onOpenTarget"];
 };
 
-const BranchRow: React.FC<BranchRowProps> = ({ row, onOpenTarget }) => {
+const RepoRow: React.FC<RepoRowProps> = ({ repo, onOpenTarget }) => (
+	<OverviewRow
+		icon={FolderGit2Icon}
+		label={repo.name}
+		subtitle={
+			repo.lastKnown ? "Last known repository" : repo.branch || "No branch"
+		}
+		detail={
+			!repo.lastKnown && (
+				<span className="shrink-0 tabular-nums">
+					<RepoDiffStat {...repo} />
+				</span>
+			)
+		}
+		onClick={
+			!repo.lastKnown && hasChanges(repo)
+				? () =>
+						onOpenTarget({
+							tabId: "git",
+							view: { type: "local", repoRoot: repo.root },
+						})
+				: undefined
+		}
+	/>
+);
+
+type BranchRowProps = {
+	row: OverviewBranch;
+	previous: OverviewBranch | undefined;
+	showRepoNames: boolean;
+	onOpenTarget: ChatOverviewCardViewProps["onOpenTarget"];
+};
+
+// Keep the repository label beside its first row rather than wrapping a
+// group. A live reorder can split or join groups without remounting rows.
+const BranchRow: React.FC<BranchRowProps> = ({
+	row,
+	previous,
+	showRepoNames,
+	onOpenTarget,
+}) => {
+	const repoLabel = showRepoNames
+		? (row.repo?.label ?? "Unknown repository")
+		: undefined;
+	const startsGroup = !previous || previous.repo?.id !== row.repo?.id;
+	return (
+		<>
+			{repoLabel && startsGroup && (
+				<span
+					aria-hidden
+					className={cn(
+						"mx-1.5 my-1 flex items-center gap-1 self-start rounded-md px-2 py-1",
+						"bg-surface-tertiary text-xs text-content-secondary",
+					)}
+				>
+					<FolderGit2Icon className="size-3 shrink-0" />
+					<span className="wrap-anywhere">{repoLabel}</span>
+				</span>
+			)}
+			<BranchAction
+				row={row}
+				repoLabel={repoLabel}
+				onOpenTarget={onOpenTarget}
+			/>
+		</>
+	);
+};
+
+type BranchActionProps = Pick<BranchRowProps, "row" | "onOpenTarget"> & {
+	repoLabel: string | undefined;
+};
+
+const BranchAction: React.FC<BranchActionProps> = ({
+	row,
+	repoLabel,
+	onOpenTarget,
+}) => {
 	const { state, status } = row;
-	const icon = getPRIconConfig(status);
-	const isPullRequest = state !== "branch" && state !== "detached";
+	const baseIconConfig = getPRIconConfig(status) ?? {
+		icon: GitBranchIcon,
+		className: undefined,
+		label: undefined,
+	};
+	const iconConfig =
+		state === "approved"
+			? {
+					...baseIconConfig,
+					icon: CircleCheckIcon,
+					label: "Pull request approved",
+				}
+			: baseIconConfig;
+	const isPullRequest = !["branch", "detached"].includes(state);
 	const showStats = isPullRequest && hasChanges(status);
 	return (
 		<OverviewPullRequestMenu
 			url={isPullRequest && row.isSelectable ? status.url : undefined}
 		>
 			<OverviewRow
-				icon={icon?.icon ?? GitBranchIcon}
-				iconClassName={icon?.className}
-				iconLabel={icon?.label}
+				icon={iconConfig.icon}
+				iconClassName={iconConfig.className}
+				iconLabel={iconConfig.label}
 				label={row.label}
 				subtitle={row.subtitle}
 				detail={
-					showStats && (
-						<span className="flex h-lh shrink-0 items-center self-start tabular-nums">
-							<DiffStatsText
-								additions={status.additions}
-								deletions={status.deletions}
-							/>
-						</span>
-					)
+					<>
+						{repoLabel && <span className="sr-only">{repoLabel}</span>}
+						{showStats && (
+							<span className="flex h-lh shrink-0 items-center self-start tabular-nums">
+								<DiffStatsText
+									additions={status.additions}
+									deletions={status.deletions}
+								/>
+							</span>
+						)}
+					</>
 				}
 				onClick={
 					row.isSelectable
@@ -407,23 +486,19 @@ type SubagentsSectionProps = Omit<
 	"detail" | "children"
 > & { subagents: readonly OverviewSubagent[] };
 
-/**
- * Up to five subagents: the ones that need the user first, then the others
- * that are not idle, then the idle ones, so the cap hides idle ones first.
- * The heading counts every subagent.
- */
 const SubagentsSection: React.FC<SubagentsSectionProps> = ({
 	subagents,
 	...sectionProps
 }) => {
-	const activeCount = subagents.filter(({ status }) => !isIdle(status)).length;
+	// Children arrive newest first. A stable sort lets old errors roll off
+	// with the rest of the history without hiding active work.
 	const mostUrgentFirst = subagents.toSorted(
 		(a, b) => getSubagentRank(a.status) - getSubagentRank(b.status),
 	);
 	return (
 		<ChatOverviewCardSection
 			{...sectionProps}
-			detail={getSubagentsDetail(activeCount, subagents.length)}
+			detail={getSubagentsDetail(subagents)}
 		>
 			{mostUrgentFirst.slice(0, OVERVIEW_MAX_SUBAGENT_ROWS).map((subagent) => {
 				const display = getChatStatusDisplay(subagent.status);
@@ -442,27 +517,21 @@ const SubagentsSection: React.FC<SubagentsSectionProps> = ({
 	);
 };
 
-/**
- * Counts the active (not idle) subagents, or says that all of them are idle,
- * so the heading never reads as a double negative like "0 of 4 not idle".
- */
-const getSubagentsDetail = (activeCount: number, total: number): string => {
-	if (activeCount > 0) {
-		return `${activeCount} of ${total} active`;
+const getSubagentsDetail = (subagents: readonly OverviewSubagent[]): string => {
+	const activeCount = subagents.filter(({ status }) => isActive(status)).length;
+	// An error is neither active nor idle.
+	if (activeCount > 0 || subagents.some(({ status }) => status === "error")) {
+		return `${activeCount} of ${subagents.length} active`;
 	}
-	return total === 1 ? "Idle" : `All ${total} idle`;
+	return subagents.length === 1 ? "Idle" : `All ${subagents.length} idle`;
 };
 
-const isIdle = (status: ChatStatus): boolean => status === "waiting";
-
-const needsUser = (status: ChatStatus): boolean =>
-	status === "error" || status === "requires_action";
+const isActive = (status: ChatStatus) =>
+	status !== "waiting" && status !== "error";
 
 const getSubagentRank = (status: ChatStatus): number => {
-	if (needsUser(status)) {
-		return 0;
-	}
-	return isIdle(status) ? 2 : 1;
+	if (status === "requires_action") return 0;
+	return isActive(status) ? 1 : 2;
 };
 
 const hasChanges = ({ additions, deletions }: DiffStats) =>

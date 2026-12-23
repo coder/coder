@@ -99,10 +99,14 @@ export interface AIBridgeConfig {
 	readonly disable_content_recording: boolean;
 	/**
 	 * Lets API keys without the coder:all, user:* or user:read_personal scope
-	 * use AI Gateway. Keys with the coder:application_connect scope are still
-	 * rejected.
+	 * use AI Gateway, including keys with the coder:application_connect scope.
 	 */
 	readonly allow_any_scope: boolean;
+	/**
+	 * Lets OAuth2 provider app tokens whose audience is not the deployment's
+	 * access URL use AI Gateway.
+	 */
+	readonly allow_any_oauth2_audience: boolean;
 }
 
 // From codersdk/aibridge.go
@@ -5119,6 +5123,41 @@ export interface CreateAIGatewayKeyResponse {
 	readonly key: string;
 	readonly key_prefix: string;
 	readonly created_at: string;
+}
+
+// From codersdk/aimodels.go
+/**
+ * CreateAIModelCoderAgentsConfiguration is one Coder Agents configuration to
+ * create with an AI Governance model. It takes the provider and model from the
+ * AI Governance model.
+ */
+export interface CreateAIModelCoderAgentsConfiguration {
+	/**
+	 * DisplayName falls back to the AI Governance model's display name.
+	 */
+	readonly display_name?: string;
+	readonly enabled?: boolean;
+	readonly context_limit?: number;
+	readonly compression_threshold?: number;
+	readonly model_config?: ChatModelCallConfig;
+}
+
+// From codersdk/aimodels.go
+/**
+ * CreateAIModelRequest creates an AI Governance model, its organization price
+ * and its Coder Agents configurations in one save. Nothing is saved if any
+ * part fails.
+ */
+export interface CreateAIModelRequest {
+	readonly provider_id: string;
+	readonly model: string;
+	readonly display_name?: string;
+	/**
+	 * Price is optional. Omit it, or leave every price nil, to use the
+	 * site-wide price.
+	 */
+	readonly price?: AIModelTokenPrices;
+	readonly coder_agents_configurations?: readonly CreateAIModelCoderAgentsConfiguration[];
 }
 
 // From codersdk/aiproviders.go

@@ -4,9 +4,9 @@ engineStrict: true
 # Needed for nix builds of the site; see: https://github.com/nzbr/pnpm2nix-nzbr/issues/33#issuecomment-2381628294
 lockfileIncludeTarballUrl: true
 
-# Allow the canary from coder/pixel-storybook commit 3b7f1d8.
+# Allow the canary from coder/pixel-storybook commit bad7608.
 minimumReleaseAgeExclude:
-  - "@coder/pixel-storybook@0.4.0-canary.20261219.3b7f1d8"
+  - "@coder/pixel-storybook@0.4.0-canary.20261223.bad7608"
 
 overrides:
   optionator: 0.9.3

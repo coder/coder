@@ -64,8 +64,9 @@ var (
 	ErrUnknownWorkspace             = rejectionError("unknown workspace")
 	ErrUnknownOrganizationMember    = rejectionError("user is not a member of the request organization")
 	ErrNoOrganization               = rejectionError("no organization could be resolved for the user")
-	ErrKeyScopeNotAllowed           = rejectionError("key scope not allowed")
-	ErrInvalidTokenAudience         = rejectionError("invalid token audience")
+	ErrKeyScopeNotAllowed           = rejectionError("key scope not allowed; use a key with the coder:all, user:* or user:read_personal scope, or set --ai-gateway-allow-any-scope (CODER_AI_GATEWAY_ALLOW_ANY_SCOPE) on the Coder server while you replace keys")
+	ErrInvalidTokenAudience         = rejectionError("invalid token audience; use an OAuth2 token issued for the deployment's access URL, or set --ai-gateway-allow-any-oauth2-audience (CODER_AI_GATEWAY_ALLOW_ANY_OAUTH2_AUDIENCE) on the Coder server while you replace tokens")
+	ErrMissingOAuth2Token           = rejectionError("OAuth2 key has no provider app token; re-authorize the OAuth2 client")
 
 	ErrNoExternalAuthLinkFound = xerrors.New("no external auth link found")
 )
@@ -130,8 +131,12 @@ type Server struct {
 	externalAuthConfigs map[string]*externalauth.Config
 	// accessURL is the OAuth2 audience expected on provider app tokens.
 	accessURL string
-	// allowAnyScope turns off the API key scope check.
+	// allowAnyScope skips the scope allowlist and the
+	// coder:application_connect rejection.
 	allowAnyScope bool
+	// allowAnyOAuth2Audience accepts OAuth2 provider app tokens whose audience
+	// is not the access URL. The token row must still exist.
+	allowAnyOAuth2Audience bool
 
 	coderMCPConfig    *proto.MCPServerConfig // may be nil if not available
 	structuredLogging bool
@@ -188,21 +193,22 @@ func NewServer(lifecycleCtx context.Context, opts Options) (*Server, error) {
 	}
 
 	srv := &Server{
-		lifecycleCtx:        lifecycleCtx,
-		store:               opts.Store,
-		pubsub:              opts.Pubsub,
-		logger:              opts.Logger,
-		externalAuthConfigs: eac,
-		accessURL:           opts.AccessURL,
-		allowAnyScope:       opts.GatewayCfg.AllowAnyScope.Value(),
-		structuredLogging:   opts.GatewayCfg.EmitsStructuredLogs(codersdk.AIStructuredLoggingSourceCoderd),
-		aiSeatTracker:       opts.AISeatTracker,
-		experiments:         opts.Experiments,
-		budgetPolicy:        codersdk.NewAIBudgetPolicyFromString(opts.GatewayCfg.BudgetPolicy),
-		budgetPeriod:        codersdk.NewAIBudgetPeriodFromString(opts.GatewayCfg.BudgetPeriod),
-		clock:               opts.Clock,
-		notifEnqueuer:       enqueuer,
-		metrics:             opts.Metrics,
+		lifecycleCtx:           lifecycleCtx,
+		store:                  opts.Store,
+		pubsub:                 opts.Pubsub,
+		logger:                 opts.Logger,
+		externalAuthConfigs:    eac,
+		accessURL:              opts.AccessURL,
+		allowAnyScope:          opts.GatewayCfg.AllowAnyScope.Value(),
+		allowAnyOAuth2Audience: opts.GatewayCfg.AllowAnyOAuth2Audience.Value(),
+		structuredLogging:      opts.GatewayCfg.EmitsStructuredLogs(codersdk.AIStructuredLoggingSourceCoderd),
+		aiSeatTracker:          opts.AISeatTracker,
+		experiments:            opts.Experiments,
+		budgetPolicy:           codersdk.NewAIBudgetPolicyFromString(opts.GatewayCfg.BudgetPolicy),
+		budgetPeriod:           codersdk.NewAIBudgetPeriodFromString(opts.GatewayCfg.BudgetPeriod),
+		clock:                  opts.Clock,
+		notifEnqueuer:          enqueuer,
+		metrics:                opts.Metrics,
 	}
 
 	if opts.GatewayCfg.InjectCoderMCPTools {
@@ -264,7 +270,7 @@ func (s *Server) RecordInterception(ctx context.Context, in *proto.RecordInterce
 
 	out, err := json.Marshal(metadata)
 	if err != nil {
-		s.logger.Warn(ctx, "failed to marshal ai gateway metadata from proto to JSON", slog.F("metadata", in), slog.Error(err))
+		s.logger.Warn(ctx, "failed to marshal ai gateway metadata from proto to JSON", slog.F("interception_id", intcID), slog.Error(err))
 	}
 
 	providerName := strings.TrimSpace(in.ProviderName)
@@ -280,7 +286,8 @@ func (s *Server) RecordInterception(ctx context.Context, in *proto.RecordInterce
 
 	workspaceID, err := interceptionAttribution(in)
 	if err != nil {
-		s.logger.Warn(ctx, "failed to parse interception attribution", slog.F("metadata", in), slog.Error(err))
+		s.logger.Warn(ctx, "failed to parse interception attribution",
+			slog.F("interception_id", intcID), slog.F("workspace_id", in.GetWorkspaceId()), slog.Error(err))
 	}
 
 	organizationID, organizationSource, err := interceptionOrganization(in)
@@ -429,7 +436,7 @@ func (s *Server) RecordTokenUsage(ctx context.Context, in *proto.RecordTokenUsag
 
 	out, err := json.Marshal(metadata)
 	if err != nil {
-		s.logger.Warn(ctx, "failed to marshal aibridge metadata from proto to JSON", slog.F("metadata", in), slog.Error(err))
+		s.logger.Warn(ctx, "failed to marshal aibridge metadata from proto to JSON", slog.F("interception_id", intcID), slog.Error(err))
 	}
 
 	// The interception is always recorded before any of its token usages,
@@ -557,7 +564,7 @@ func (s *Server) RecordPromptUsage(ctx context.Context, in *proto.RecordPromptUs
 
 	out, err := json.Marshal(metadata)
 	if err != nil {
-		s.logger.Warn(ctx, "failed to marshal aibridge metadata from proto to JSON", slog.F("metadata", in), slog.Error(err))
+		s.logger.Warn(ctx, "failed to marshal aibridge metadata from proto to JSON", slog.F("interception_id", intcID), slog.Error(err))
 	}
 
 	_, err = s.store.InsertAIBridgeUserPrompt(ctx, database.InsertAIBridgeUserPromptParams{
@@ -605,7 +612,7 @@ func (s *Server) RecordToolUsage(ctx context.Context, in *proto.RecordToolUsageR
 
 	out, err := json.Marshal(metadata)
 	if err != nil {
-		s.logger.Warn(ctx, "failed to marshal aibridge metadata from proto to JSON", slog.F("metadata", in), slog.Error(err))
+		s.logger.Warn(ctx, "failed to marshal aibridge metadata from proto to JSON", slog.F("interception_id", intcID), slog.Error(err))
 	}
 
 	_, err = s.store.InsertAIBridgeToolUsage(ctx, database.InsertAIBridgeToolUsageParams{
@@ -652,7 +659,7 @@ func (s *Server) RecordModelThought(ctx context.Context, in *proto.RecordModelTh
 
 	out, err := json.Marshal(metadata)
 	if err != nil {
-		s.logger.Warn(ctx, "failed to marshal aibridge metadata from proto to JSON", slog.F("metadata", in), slog.Error(err))
+		s.logger.Warn(ctx, "failed to marshal aibridge metadata from proto to JSON", slog.F("interception_id", intcID), slog.Error(err))
 	}
 
 	_, err = s.store.InsertAIBridgeModelThought(ctx, database.InsertAIBridgeModelThoughtParams{
@@ -896,7 +903,9 @@ func (s *Server) authorize(ctx context.Context, in *proto.IsAuthorizedRequest) (
 	}
 
 	// Key is allowed at AI Gateway. Run after the secret check.
-	if key.Scopes.Has(database.ApiKeyScopeCoderApplicationConnect) {
+	if !s.allowAnyScope && key.Scopes.Has(database.ApiKeyScopeCoderApplicationConnect) {
+		s.logger.Warn(ctx, "rejected API key at AI Gateway: it has the coder:application_connect scope",
+			slog.F("key_id", keyID), slog.F("user_id", key.UserID), slog.Error(ErrKeyScopeNotAllowed))
 		return nil, ErrKeyScopeNotAllowed
 	}
 	if !delegated && !s.allowAnyScope && !slices.ContainsFunc(key.Scopes, isAIGatewayScope) {
@@ -907,8 +916,16 @@ func (s *Server) authorize(ctx context.Context, in *proto.IsAuthorizedRequest) (
 	if key.LoginType == database.LoginTypeOAuth2ProviderApp {
 		err := httpmw.ValidateOAuth2ProviderAppTokenAudience(ctx, s.store, key, s.accessURL)
 		switch {
-		case errors.Is(err, httpmw.ErrOAuth2TokenAudienceMismatch), errors.Is(err, sql.ErrNoRows):
-			return nil, ErrInvalidTokenAudience
+		case errors.Is(err, httpmw.ErrOAuth2TokenAudienceMismatch):
+			if !s.allowAnyOAuth2Audience {
+				s.logger.Warn(ctx, "rejected OAuth2 token at AI Gateway: its audience is not this deployment's access URL",
+					slog.F("key_id", keyID), slog.F("user_id", key.UserID), slog.Error(err))
+				return nil, ErrInvalidTokenAudience
+			}
+		case errors.Is(err, sql.ErrNoRows):
+			s.logger.Warn(ctx, "rejected OAuth2 key at AI Gateway: no OAuth2 provider app token exists for this API key",
+				slog.F("key_id", keyID), slog.F("user_id", key.UserID), slog.Error(ErrMissingOAuth2Token))
+			return nil, ErrMissingOAuth2Token
 		case err != nil:
 			s.logger.Warn(ctx, "failed to validate OAuth2 token audience", slog.F("key_id", keyID), slog.Error(err))
 			return nil, xerrors.Errorf("validate OAuth2 token audience for key %s: %w", keyID, err)

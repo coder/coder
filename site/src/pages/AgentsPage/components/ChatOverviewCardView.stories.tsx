@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { fn, screen, spyOn, userEvent, within } from "storybook/test";
 import { API } from "#/api/api";
-import type { ChatStatus } from "#/api/typesGenerated";
+import type { ChatDiffStatus, ChatStatus } from "#/api/typesGenerated";
 import { MockChatDiffStatus } from "#/testHelpers/chatEntities";
 import { mockApiError, mockAxiosError } from "#/testHelpers/entities";
 import type {
@@ -226,6 +226,68 @@ const mockMultiRepoOverview: ChatOverview = {
 		},
 		{ ...MockChatDiffStatus, approved: true, additions: 52, deletions: 7 },
 	],
+};
+
+const mockCurrentDraft: ChatDiffStatus = {
+	...MockChatDiffStatus,
+	pull_request_draft: true,
+	pull_request_title: "Update the cache key",
+};
+
+/** The chat returned to an older draft after tracking newer branches. */
+export const OpenPullRequestsFirst: Story = {
+	args: {
+		overview: {
+			...mockEmptyChatOverview,
+			primaryBranch: mockCurrentDraft,
+			branches: [
+				mockCurrentDraft,
+				{
+					...MockChatDiffStatus,
+					git_branch: "fix/queue",
+					pr_number: 124,
+					url: "https://github.example.com/coder/coder/pull/124",
+					pull_request_title: "Fix queue timing",
+					approved: true,
+				},
+				{
+					...MockChatDiffStatus,
+					git_branch: "fix/retry",
+					pr_number: 125,
+					url: "https://github.example.com/coder/coder/pull/125",
+					pull_request_title: "Retry failed jobs",
+					changes_requested: true,
+				},
+				{
+					...MockChatDiffStatus,
+					git_branch: "fix/logs",
+					pr_number: 126,
+					url: "https://github.example.com/coder/coder/pull/126",
+					pull_request_title: "Log the job ID",
+				},
+				{
+					...MockChatDiffStatus,
+					git_branch: "fix/build",
+					pr_number: 127,
+					url: "https://github.example.com/coder/coder/pull/127",
+					pull_request_title: "Fix the build",
+					pull_request_state: "merged",
+				},
+			],
+		},
+	},
+};
+
+/** Expanding reveals the in-review and merged rows below the three-row preview. */
+export const OpenPullRequestsFirstExpanded: Story = {
+	...OpenPullRequestsFirst,
+	play: async ({ canvasElement }) => {
+		await userEvent.click(
+			within(canvasElement).getByRole("button", {
+				name: "Show 2 more branches",
+			}),
+		);
+	},
 };
 
 export const MultipleRepos: Story = {
@@ -629,8 +691,7 @@ const mockBusyStatuses: Partial<Record<number, ChatStatus>> = {
 };
 
 /**
- * A large chat lists 5 of its 112 subagents, the ones that need the user
- * first, and counts all of them.
+ * A large chat lists 5 of its 112 subagents, active ones first, and counts all of them.
  */
 export const ManySubagents: Story = {
 	args: {
@@ -641,6 +702,19 @@ export const ManySubagents: Story = {
 				title: `Subagent ${index + 1}`,
 				status: mockBusyStatuses[index] ?? "waiting",
 			})),
+		},
+	},
+};
+
+/** An error counts toward the total but prevents an all-idle heading. */
+export const SubagentHistory: Story = {
+	args: {
+		overview: {
+			...mockEmptyChatOverview,
+			subagents: [
+				{ id: "sub-1", title: "Check the new build", status: "waiting" },
+				{ id: "sub-2", title: "Run the failing test", status: "error" },
+			],
 		},
 	},
 };
@@ -769,11 +843,12 @@ export const ManyAttachmentsExpanded: Story = {
 	},
 };
 
-/** Focus shows a thumbnail's download and the image's name. */
+/** Focus reveals the teammate's name behind the Team badge. */
 export const AttachmentThumbnailFocused: Story = {
+	...MixedAttachmentSources,
 	play: async ({ canvasElement }) => {
 		within(getAttachmentsSection(canvasElement))
-			.getByRole("button", { name: "View queue-1440.png" })
+			.getByRole("button", { name: "View schema-before.png, Team" })
 			.focus();
 	},
 };

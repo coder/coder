@@ -254,7 +254,10 @@ export const WorkspaceBuildPageView: React.FC<WorkspaceBuildPageViewProps> = ({
 											</a>
 										</Button>
 									</div>
-									<AgentLogsContent agent={agent} />
+									<AgentLogsContent
+										agent={agent}
+										workspaceId={build.workspace_id}
+									/>
 								</TabsContent>
 							))}
 						</Tabs>
@@ -346,10 +349,14 @@ const BuildLogsContent: React.FC<{
 
 type AgentLogsContentProps = {
 	agent: WorkspaceAgent;
+	workspaceId: string;
 };
 
-const AgentLogsContent: React.FC<AgentLogsContentProps> = ({ agent }) => {
-	const logs = useAgentLogs({ agentId: agent.id });
+const AgentLogsContent: React.FC<AgentLogsContentProps> = ({
+	agent,
+	workspaceId,
+}) => {
+	const logs = useAgentLogs({ agentId: agent.id, workspaceId });
 	return (
 		<AgentLogs
 			overflowed={agent.logs_overflowed}

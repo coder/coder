@@ -7,8 +7,9 @@ import userEvent from "@testing-library/user-event";
 import { QueryClientProvider } from "react-query";
 import { MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type * as ApiModule from "#/api/api";
-import { API, watchChatDesktop } from "#/api/api";
+import { API } from "#/api/api";
+import type * as BrowserStreamsModule from "#/api/browserStreams";
+import { watchChatDesktop } from "#/api/browserStreams";
 import {
 	MockFailedWorkspace,
 	MockOutdatedStoppedWorkspaceRequireActiveVersion,
@@ -22,8 +23,8 @@ import { createTestQueryClient } from "#/testHelpers/renderHelpers";
 import { MockResizeObserver } from "#/testHelpers/resizeObserver";
 import { DesktopPanel } from "./DesktopPanel";
 
-vi.mock("#/api/api", async (importOriginal) => ({
-	...(await importOriginal<typeof ApiModule>()),
+vi.mock("#/api/browserStreams", async (importOriginal) => ({
+	...(await importOriginal<typeof BrowserStreamsModule>()),
 	watchChatDesktop: vi.fn(),
 }));
 

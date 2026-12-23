@@ -1,7 +1,7 @@
 import type * as TypesGen from "#/api/typesGenerated";
 import { CONTEXT_BOUNDARY_TOOLS } from "./chatHelpers";
 import {
-	getMessageFileAttachments,
+	getMessageAttachments,
 	getVisibleContent,
 	type MessageAttachment,
 } from "./messageHelpers";
@@ -410,8 +410,8 @@ export const getTurnPillsByRow = (
 			continue;
 		}
 
-		const attachments = turnRows.flatMap((row) =>
-			getMessageFileAttachments(row.entry.message),
+		const attachments = getMessageAttachments(
+			turnRows.map((row) => row.entry.message),
 		);
 		const sources = dedupeTurnSources(turnRows);
 

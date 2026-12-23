@@ -2243,6 +2243,8 @@ export const RecoversSidebarAfterWorkspaceRebuild: Story = {
 	},
 };
 
+const streamedReasoningText = "Streaming reasoning body";
+
 /**
  * Streaming reasoning part via WebSocket, renders inline text.
  */
@@ -2269,7 +2271,7 @@ export const StreamedReasoning: Story = {
 							message_part: {
 								part: {
 									type: "reasoning",
-									text: "Streaming reasoning body",
+									text: streamedReasoningText,
 								},
 							},
 						},
@@ -2277,6 +2279,9 @@ export const StreamedReasoning: Story = {
 				},
 			],
 		},
+	},
+	play: async ({ canvas }) => {
+		await canvas.findByText(streamedReasoningText);
 	},
 };
 
