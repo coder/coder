@@ -119,7 +119,7 @@ func TestCopilot_CreateInterceptor(t *testing.T) {
 
 		receivedHeadersCh := make(chan http.Header, 1)
 
-		// Mock upstream that captures headers
+		// Use TLS to verify the provider uses the injected HTTPClient.
 		mockUpstream := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			receivedHeadersCh <- r.Header.Clone()
 			w.Header().Set("Content-Type", "application/json")
@@ -217,7 +217,7 @@ func TestCopilot_CreateInterceptor(t *testing.T) {
 
 		var receivedHeaders http.Header
 
-		// Mock upstream that captures headers
+		// Use TLS to verify the provider uses the injected HTTPClient.
 		mockUpstream := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			receivedHeaders = r.Header.Clone()
 			w.Header().Set("Content-Type", "application/json")
@@ -309,7 +309,7 @@ func TestCopilot_CreateInterceptor(t *testing.T) {
 
 		var receivedHeaders http.Header
 
-		// Mock upstream that captures headers.
+		// Use TLS to verify the provider uses the injected HTTPClient.
 		mockUpstream := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			receivedHeaders = r.Header.Clone()
 			w.Header().Set("Content-Type", "application/json")

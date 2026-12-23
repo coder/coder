@@ -294,6 +294,7 @@ func TestOpenAI_CreateInterceptor_Credential(t *testing.T) {
 
 			var receivedHeaders http.Header
 
+			// Use TLS to verify the provider uses the injected HTTPClient.
 			mockUpstream := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				receivedHeaders = r.Header.Clone()
 				w.Header().Set("Content-Type", "application/json")
