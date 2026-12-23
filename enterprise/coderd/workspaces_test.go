@@ -70,6 +70,25 @@ func agplUserQuietHoursScheduleStore() *atomic.Pointer[agplschedule.UserQuietHou
 	return p
 }
 
+// setClockAfterWSWatchersStop sets clock to next once no timers or tickers
+// are pending on it. Server-side WebSockets opened by helpers such as
+// coderdtest.AwaitWorkspaceBuildJobCompleted register WSWatcher tickers on
+// the coderd clock and stop them asynchronously after the client
+// disconnects. The mock clock refuses to Set past a pending ticker, so
+// callers must only use this when WSWatcher tickers are the only timers on
+// clock.
+func setClockAfterWSWatchersStop(t *testing.T, clock *quartz.Mock, next time.Time) {
+	t.Helper()
+
+	ctx := testutil.Context(t, testutil.WaitShort)
+	testutil.Eventually(ctx, t, func(context.Context) bool {
+		_, pending := clock.Peek()
+		return !pending
+	}, testutil.IntervalFast, "WSWatcher tickers were not stopped")
+	clock.Set(next)
+	require.Equal(t, next, clock.Now())
+}
+
 func TestCreateWorkspace(t *testing.T) {
 	t.Parallel()
 
@@ -1754,18 +1773,7 @@ func TestWorkspaceAutobuild(t *testing.T) {
 		for range 7 {
 			next = sched.Next(next)
 
-			// Server-side WebSockets opened by the previous iteration's
-			// build helpers register WSWatcher tickers on this clock and
-			// stop them asynchronously after the client disconnects. The
-			// mock clock refuses to Set past a pending ticker, so wait for
-			// them to stop before jumping ahead.
-			ctx := testutil.Context(t, testutil.WaitShort)
-			testutil.Eventually(ctx, t, func(context.Context) bool {
-				_, pending := clock.Peek()
-				return !pending
-			}, testutil.IntervalFast, "WSWatcher tickers were not stopped")
-			clock.Set(next)
-			require.Equal(t, next, clock.Now())
+			setClockAfterWSWatchersStop(t, clock, next)
 			p, err := coderdtest.GetProvisionerForTags(db, time.Now(), ws.OrganizationID, nil)
 			require.NoError(t, err)
 			coderdtest.UpdateProvisionerLastSeenAt(t, db, p.ID, next)
@@ -2745,7 +2753,7 @@ func TestPrebuildsAutobuild(t *testing.T) {
 
 		// When: the autobuild executor ticks *after* the dormant TTL (10:00 AM UTC)
 		next := clock.Now().Add(dormantTTL).Add(time.Minute)
-		clock.Set(next) // 10:01 AM UTC
+		setClockAfterWSWatchersStop(t, clock, next) // 10:01 AM UTC
 		go func() {
 			tickCh <- next
 		}()
@@ -2761,7 +2769,7 @@ func TestPrebuildsAutobuild(t *testing.T) {
 		require.Nil(t, prebuild.DeletingAt)
 
 		// Given: a user claims the prebuilt workspace sometime later
-		clock.Set(clock.Now().Add(1 * time.Hour)) // 11:01 AM UTC
+		setClockAfterWSWatchersStop(t, clock, clock.Now().Add(1*time.Hour)) // 11:01 AM UTC
 		workspace := claimPrebuild(t, ctx, client, userClient, user.Username, version, presets[0].ID)
 		require.Equal(t, prebuild.ID, workspace.ID)
 		// Then: the claimed workspace should have DormantAt and DeletingAt unset (nil),
@@ -2772,7 +2780,7 @@ func TestPrebuildsAutobuild(t *testing.T) {
 
 		// When: the autobuild executor ticks *after* the dormant TTL (1:01 PM UTC)
 		next = clock.Now().Add(dormantTTL).Add(time.Minute)
-		clock.Set(next) // 1:02 PM UTC
+		setClockAfterWSWatchersStop(t, clock, next) // 1:02 PM UTC
 		go func() {
 			tickCh <- next
 		}()
