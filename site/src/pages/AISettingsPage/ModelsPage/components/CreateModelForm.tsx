@@ -1,3 +1,4 @@
+import type { FormikContextType } from "formik";
 import { useFormik } from "formik";
 import { useQuery } from "react-query";
 import { Link as RouterLink } from "react-router";
@@ -9,10 +10,14 @@ import { Separator } from "#/components/Separator/Separator";
 import { Spinner } from "#/components/Spinner/Spinner";
 import { useDebouncedValue } from "#/hooks/debounce";
 import { useUnsavedChangesPrompt } from "#/hooks/useUnsavedChangesPrompt";
-import type { ProviderState } from "#/modules/aiModels/providerStates";
+import { buildInitialModelFormValues } from "#/modules/aiModels/modelConfigFormLogic";
+import {
+	canManageProviderModels,
+	type ProviderState,
+} from "#/modules/aiModels/providerStates";
+import type { KnownModelDefaultsForm } from "#/modules/aiModels/useKnownModelSearch";
 import {
 	organizationAIModelPath,
-	organizationModelPath,
 	useOrganizationModels,
 	useOrganizationModelsPath,
 } from "../organizationModels";
@@ -22,6 +27,7 @@ import {
 	type ExistingModelNotice,
 } from "./CreateModelDetailsFields";
 import {
+	applyConfigurationDefaults,
 	buildCreateAIModelRequest,
 	type CreateModelFormValues,
 	configurationFieldErrors,
@@ -35,26 +41,47 @@ import { OrgPriceFields } from "./OrgPriceFields";
 
 const lookupDebounceMs = 300;
 
+const blankModelFormValues = buildInitialModelFormValues();
+
 /** Says where the model already exists, or returns undefined when it's new. */
 const existingModelNoticeFor = (
 	organization: TypesGen.Organization,
 	aiModel: TypesGen.AIModel | undefined,
-	chatModel: TypesGen.ChatModel | undefined,
-): ExistingModelNotice | undefined => {
-	if (aiModel) {
-		return {
-			message: `This model already exists in ${organization.display_name || organization.name}.`,
-			href: organizationAIModelPath(organization, aiModel.id),
-		};
-	}
-	if (chatModel) {
-		return {
-			message:
-				"Coder Agents already uses this model. Configure it on the model page.",
-			href: organizationModelPath(organization, chatModel.id),
-		};
-	}
-	return undefined;
+): ExistingModelNotice | undefined =>
+	aiModel && {
+		message: `This model already exists in ${organization.display_name || organization.name}.`,
+		href: organizationAIModelPath(organization, aiModel.id),
+	};
+
+/**
+ * Lets the identifier field fill the model's display name and every card
+ * with a known model's defaults when the admin picks one, as `ModelForm` does.
+ */
+const knownModelDefaultsFormFor = (
+	form: FormikContextType<CreateModelFormValues>,
+	providerType: string,
+): KnownModelDefaultsForm => {
+	const values = {
+		...blankModelFormValues,
+		model: form.values.model,
+		displayName: form.values.displayName,
+	};
+	return {
+		values,
+		initialValues: blankModelFormValues,
+		setValues: async (update) => {
+			const { model, displayName } =
+				typeof update === "function" ? update(values) : update;
+			await form.setValues({
+				...form.values,
+				model,
+				displayName,
+				configurations: form.values.configurations.map((configuration) =>
+					applyConfigurationDefaults(configuration, providerType, model),
+				),
+			});
+		},
+	};
 };
 
 type CreateModelFormProps = {
@@ -63,7 +90,6 @@ type CreateModelFormProps = {
 	onProviderChange: (providerKey: string) => void;
 	/** The organization's Coder Agents configurations. */
 	chatModels: readonly TypesGen.ChatModel[];
-	canAddConfigurations: boolean;
 	isSaving: boolean;
 	onCreate: (req: TypesGen.CreateAIModelRequest) => Promise<void>;
 };
@@ -77,7 +103,6 @@ export const CreateModelForm: React.FC<CreateModelFormProps> = ({
 	selectedProviderState,
 	onProviderChange,
 	chatModels,
-	canAddConfigurations,
 	isSaving,
 	onCreate,
 }) => {
@@ -112,13 +137,18 @@ export const CreateModelForm: React.FC<CreateModelFormProps> = ({
 	const existingModelNotice = existingModelNoticeFor(
 		organization,
 		debouncedModel === model ? lookupQuery.data?.at(0) : undefined,
-		chatModels.find(
+	);
+	// A Coder Agents configuration always has an AI Governance model, so a
+	// match means the lookup will find it. Wait for the lookup before saving.
+	const awaitingLookup =
+		chatModels.some(
 			(chatModel) =>
 				model !== "" &&
 				chatModel.ai_provider_id === providerId &&
 				chatModel.model === model,
-		),
-	);
+		) &&
+		(debouncedModel !== model || !lookupQuery.isSuccess);
+	const providerHasKey = canManageProviderModels(selectedProviderState);
 	const fieldErrors = configurationFieldErrors(
 		providerType,
 		form.values.configurations,
@@ -145,7 +175,28 @@ export const CreateModelForm: React.FC<CreateModelFormProps> = ({
 						form={form}
 						providerStates={providerStates}
 						selectedProviderState={selectedProviderState}
-						onProviderChange={onProviderChange}
+						onProviderChange={(providerKey) => {
+							const nextProvider = providerStates.find(
+								(ps) => ps.key === providerKey,
+							)?.provider;
+							if (nextProvider !== undefined) {
+								void form.setFieldValue(
+									"configurations",
+									form.values.configurations.map((configuration) =>
+										applyConfigurationDefaults(
+											configuration,
+											nextProvider,
+											form.values.model,
+										),
+									),
+								);
+							}
+							onProviderChange(providerKey);
+						}}
+						knownModelDefaultsForm={knownModelDefaultsFormFor(
+							form,
+							providerType,
+						)}
 						existingModelNotice={existingModelNotice}
 						disabled={isSaving}
 					/>
@@ -156,7 +207,11 @@ export const CreateModelForm: React.FC<CreateModelFormProps> = ({
 						provider={providerType}
 						fieldErrors={fieldErrors}
 						disabled={isSaving}
-						canAdd={canAddConfigurations}
+						cannotAddReason={
+							providerHasKey
+								? undefined
+								: "Set an API key for this provider before adding Coder Agents configurations."
+						}
 						onAdd={() =>
 							void form.setFieldValue("configurations", [
 								...form.values.configurations,
@@ -170,7 +225,12 @@ export const CreateModelForm: React.FC<CreateModelFormProps> = ({
 						</Button>
 						<Button
 							type="submit"
-							disabled={isSaving || existingModelNotice !== undefined}
+							disabled={
+								isSaving ||
+								existingModelNotice !== undefined ||
+								awaitingLookup ||
+								(!providerHasKey && form.values.configurations.length > 0)
+							}
 						>
 							{isSaving && <Spinner loading />}
 							Create model

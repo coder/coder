@@ -146,15 +146,15 @@ type CoderAgentsConfigurationListProps = {
 	provider: string;
 	fieldErrors: readonly Record<string, string>[];
 	disabled: boolean;
-	/** Hides "Add configuration" when the user can't create configurations. */
-	canAdd: boolean;
+	/** When set, hides "Add configuration" and says why. */
+	cannotAddReason?: string;
 	onAdd: () => void;
 };
 
 /** The Coder Agents configurations created with the model. */
 export const CoderAgentsConfigurationList: React.FC<
 	CoderAgentsConfigurationListProps
-> = ({ form, provider, fieldErrors, disabled, canAdd, onAdd }) => {
+> = ({ form, provider, fieldErrors, disabled, cannotAddReason, onAdd }) => {
 	const { configurations } = form.values;
 	return (
 		<section className="flex flex-col gap-3">
@@ -162,7 +162,7 @@ export const CoderAgentsConfigurationList: React.FC<
 				<h3 className="m-0 text-sm font-medium text-content-primary">
 					Coder Agents configurations
 				</h3>
-				{canAdd && (
+				{!cannotAddReason && (
 					<Button
 						variant="outline"
 						type="button"
@@ -174,6 +174,9 @@ export const CoderAgentsConfigurationList: React.FC<
 					</Button>
 				)}
 			</div>
+			{cannotAddReason && (
+				<p className="m-0 text-sm text-content-secondary">{cannotAddReason}</p>
+			)}
 			{configurations.length === 0 && (
 				<p className="m-0 text-sm text-content-secondary">
 					No Coder Agents configurations. This model won't be available in Coder

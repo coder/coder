@@ -5,6 +5,7 @@ import { Label } from "#/components/Label/Label";
 import { Link } from "#/components/Link/Link";
 import { ModelIdentifierField } from "#/modules/aiModels/ModelIdentifierField";
 import type { ProviderState } from "#/modules/aiModels/providerStates";
+import type { KnownModelDefaultsForm } from "#/modules/aiModels/useKnownModelSearch";
 import { getFormHelpers } from "#/utils/formUtils";
 import type { CreateModelFormValues } from "./createModelFormLogic";
 import { ModelFormOrganizationField } from "./ModelFormFields";
@@ -19,6 +20,7 @@ export const CreateModelDetailsFields: React.FC<{
 	providerStates: readonly ProviderState[];
 	selectedProviderState: ProviderState;
 	onProviderChange: (providerKey: string) => void;
+	knownModelDefaultsForm: KnownModelDefaultsForm;
 	existingModelNotice?: ExistingModelNotice;
 	disabled: boolean;
 }> = ({
@@ -26,6 +28,7 @@ export const CreateModelDetailsFields: React.FC<{
 	providerStates,
 	selectedProviderState,
 	onProviderChange,
+	knownModelDefaultsForm,
 	existingModelNotice,
 	disabled,
 }) => {
@@ -51,6 +54,7 @@ export const CreateModelDetailsFields: React.FC<{
 				<div className="flex flex-col gap-1">
 					<ModelIdentifierField
 						form={form}
+						knownModelDefaultsForm={knownModelDefaultsForm}
 						modelField={getFieldHelpers("model")}
 						mode="add"
 						selectedProvider={selectedProviderState.provider}

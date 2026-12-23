@@ -1,11 +1,15 @@
 import * as Yup from "yup";
 import type * as TypesGen from "#/api/typesGenerated";
 import { normalizeProvider } from "#/modules/aiModels/helpers";
-import { applyKnownModelDefaults } from "#/modules/aiModels/knownModels/applyKnownModelDefaults";
+import { reapplyKnownModelDefaults } from "#/modules/aiModels/knownModels/applyKnownModelDefaults";
 import { findKnownModelByCanonicalId } from "#/modules/aiModels/knownModels/catalog";
 import {
 	buildInitialModelFormValues,
 	buildModelConfigFromForm,
+	deepGet,
+	deepSet,
+	emptyModelConfigFormState,
+	type ModelFormValues,
 } from "#/modules/aiModels/modelConfigFormLogic";
 import { generateUUID } from "#/utils/random";
 import {
@@ -21,8 +25,15 @@ import {
 	priceToInputs,
 } from "../ModelPage/modelPricing";
 
-/** One Coder Agents configuration card. `id` keys the card in the list. */
-export type ConfigurationValues = { id: string } & ConfigurationFormValues;
+/**
+ * One Coder Agents configuration card. `id` keys the card in the list.
+ * `appliedDefaults` maps each field path that a known model filled to the
+ * value it wrote, so a later identifier can replace it.
+ */
+export type ConfigurationValues = {
+	id: string;
+	appliedDefaults: Record<string, unknown>;
+} & ConfigurationFormValues;
 
 /** Values of the create model form. */
 export type CreateModelFormValues = {
@@ -113,34 +124,94 @@ export const buildCreateAIModelRequest = (
 	};
 };
 
+/** Blanks the fields that still hold a default, for an unknown model. */
+const clearAppliedDefaults = (
+	values: ModelFormValues,
+	initialValues: ModelFormValues,
+	appliedDefaults: Readonly<Record<string, unknown>>,
+): ModelFormValues => {
+	const next = structuredClone(values);
+	for (const [path, value] of Object.entries(appliedDefaults)) {
+		const segments = path.split(".");
+		if (deepGet(next, segments) === value) {
+			deepSet(
+				next as Record<string, unknown>,
+				segments,
+				deepGet(initialValues, segments),
+			);
+		}
+	}
+	return next;
+};
+
 /**
- * A new card, filled with the known model's defaults when the provider and
- * identifier name one. The display name stays blank so the card inherits the
+ * Fills a card with the defaults of the known model that the provider and
+ * identifier name. Fields that still hold an earlier model's defaults take
+ * the new ones, or go blank when the model isn't known. Fields the admin
+ * edited stay. The display name stays as it is, so a blank one inherits the
  * model's display name.
  */
-export const newConfiguration = (
+export const applyConfigurationDefaults = (
+	configuration: ConfigurationValues,
 	providerType: string,
 	model: string,
 ): ConfigurationValues => {
 	const provider = normalizeProvider(providerType);
-	const initial = buildInitialModelFormValues();
+	const initialValues = buildInitialModelFormValues();
+	const values: ModelFormValues = {
+		...initialValues,
+		model: model.trim(),
+		contextLimit: configuration.contextLimit,
+		compressionThreshold: configuration.compressionThreshold,
+		config: configuration.config,
+	};
 	const knownModel = findKnownModelByCanonicalId(provider, model.trim());
-	const values = knownModel
-		? applyKnownModelDefaults({
-				values: initial,
-				initialValues: initial,
+	const result: {
+		values: ModelFormValues;
+		appliedDefaults: Record<string, unknown>;
+	} = knownModel
+		? reapplyKnownModelDefaults({
+				values,
+				initialValues,
 				provider,
 				knownModel,
-			}).values
-		: initial;
+				appliedDefaults: configuration.appliedDefaults,
+			})
+		: {
+				values: clearAppliedDefaults(
+					values,
+					initialValues,
+					configuration.appliedDefaults,
+				),
+				appliedDefaults: {},
+			};
+	const { displayName: _, ...appliedDefaults } = result.appliedDefaults;
 	return {
-		id: generateUUID(),
-		displayName: "",
-		contextLimit: values.contextLimit,
-		compressionThreshold: values.compressionThreshold,
-		config: values.config,
+		...configuration,
+		contextLimit: result.values.contextLimit,
+		compressionThreshold: result.values.compressionThreshold,
+		config: result.values.config,
+		appliedDefaults,
 	};
 };
+
+/** A new card, filled with the defaults of the model it is added to. */
+export const newConfiguration = (
+	providerType: string,
+	model: string,
+): ConfigurationValues =>
+	applyConfigurationDefaults(
+		{
+			id: generateUUID(),
+			appliedDefaults: {},
+			displayName: "",
+			contextLimit: "",
+			compressionThreshold: "",
+			config: structuredClone(emptyModelConfigFormState),
+		},
+		providerType,
+		model,
+	);
 
 /** The name a card shows when its own display name is blank. */
 export const inheritedDisplayName = (values: CreateModelFormValues): string =>

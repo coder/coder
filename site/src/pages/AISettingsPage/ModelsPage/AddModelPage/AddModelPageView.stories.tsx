@@ -5,7 +5,6 @@ import { getKnownModelsForProvider } from "#/modules/aiModels/knownModels/catalo
 import { deriveProviderStates } from "#/modules/aiModels/providerStates";
 import {
 	MockAIModel,
-	MockChatModel,
 	MockChatModelProviderDescriptor,
 } from "#/testHelpers/chatModels";
 import {
@@ -173,17 +172,10 @@ export const Loading: Story = {
 
 const aiModelCreation = {
 	chatModels: [],
-	canAddConfigurations: true,
 	onCreate: fn(async () => undefined),
 };
 
 const knownOpenAIModel = getKnownModelsForProvider("openai")[0];
-
-const mockKnownOpenAIChatModel = {
-	...MockChatModel,
-	ai_provider_id: MockOpenAIProviderState.providerDescriptor.id,
-	model: knownOpenAIModel.modelIdentifier,
-};
 
 const selectKnownOpenAIModel = async (canvasElement: HTMLElement) => {
 	await userEvent.click(
@@ -201,9 +193,17 @@ export const CreateModel: Story = {
 	args: { aiModelCreation },
 };
 
-export const CreateModelWithoutConfigurationPermission: Story = {
+const providerWithoutAPIKey = {
+	...MockOpenAIProviderState,
+	hasEffectiveAPIKey: false,
+	allowUserAPIKey: false,
+};
+
+export const CreateModelProviderWithoutAPIKey: Story = {
 	args: {
-		aiModelCreation: { ...aiModelCreation, canAddConfigurations: false },
+		aiModelCreation,
+		providerStates: [providerWithoutAPIKey],
+		selectedProviderState: providerWithoutAPIKey,
 	},
 };
 
@@ -236,10 +236,37 @@ export const CreateModelValidationErrors: Story = {
 		await userEvent.click(
 			canvas.getByRole("button", { name: /add configuration/i }),
 		);
+		// A collapsed card opens again when it holds an error.
+		await userEvent.click(
+			canvas.getByRole("button", { name: "New configuration" }),
+		);
 		await userEvent.click(
 			canvas.getByRole("button", { name: /create model/i }),
 		);
-		await canvas.findByText(/context limit is required/i);
+		await expect(
+			await canvas.findByText(/context limit is required/i),
+		).toBeVisible();
+	},
+};
+
+export const CreateModelProviderOptionError: Story = {
+	args: { aiModelCreation },
+	play: async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		await userEvent.click(
+			canvas.getByRole("button", { name: /add configuration/i }),
+		);
+		const advanced = canvas.getByRole("button", { name: /advanced/i });
+		await userEvent.click(advanced);
+		const temperature = canvas.getByLabelText(/temperature/i);
+		await userEvent.type(temperature, "abc");
+		// Collapsing the section and the card keeps the invalid field in view.
+		await userEvent.click(advanced);
+		await userEvent.click(
+			canvas.getByRole("button", { name: "New configuration" }),
+		);
+		await expect(temperature).toBeVisible();
+		await expect(temperature).toHaveAttribute("aria-invalid", "true");
 	},
 };
 
@@ -254,31 +281,6 @@ export const CreateModelAlreadyExists: Story = {
 					knownOpenAIModel.modelIdentifier,
 				),
 				data: [MockAIModel],
-			},
-		],
-	},
-	play: async ({ canvasElement }) => {
-		await selectKnownOpenAIModel(canvasElement);
-		await within(canvasElement).findByRole("alert");
-	},
-};
-
-export const CreateModelUsedByCoderAgents: Story = {
-	args: {
-		aiModelCreation: {
-			...aiModelCreation,
-			chatModels: [mockKnownOpenAIChatModel],
-		},
-	},
-	parameters: {
-		queries: [
-			{
-				key: aiModelLookupKey(
-					MockDefaultOrganization.id,
-					MockOpenAIProviderState.providerDescriptor.id,
-					knownOpenAIModel.modelIdentifier,
-				),
-				data: [],
 			},
 		],
 	},

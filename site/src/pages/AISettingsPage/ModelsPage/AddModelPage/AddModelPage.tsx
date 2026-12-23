@@ -65,7 +65,6 @@ const useChatModelSave = (
 type AIModelSaveOptions = {
 	/** From useChatModelSave: the user can create AI Governance models. */
 	createsAIModel: boolean;
-	permissions: OrganizationPermissions | undefined;
 	organization: TypesGen.Organization;
 	chatModels: readonly TypesGen.ChatModel[];
 };
@@ -74,16 +73,15 @@ type AIModelSaveOptions = {
  * Saves the new model form, which creates the AI Governance model, its price
  * and its Coder Agents configurations. formProps is undefined when the user
  * lacks the aibridge feature or the AI model config create permission, so the
- * page keeps the Coder Agents form. canAddModels says whether the user can
- * add a model with either form.
+ * page keeps the Coder Agents form. Both forms need the Coder Agents
+ * configuration create permission: it is what shows "Add model" and lists
+ * organizations in the picker.
  */
 const useAIModelSave = ({
 	createsAIModel,
-	permissions,
 	organization,
 	chatModels,
 }: AIModelSaveOptions) => {
-	const canAddConfigurations = permissions?.createChatModelConfigs ?? false;
 	const navigate = useNavigate();
 	const queryClient = useQueryClient();
 	const createMutation = useMutation(createAIModel(queryClient));
@@ -105,10 +103,7 @@ const useAIModelSave = ({
 	};
 	return {
 		isSaving: createMutation.isPending,
-		canAddModels: canAddConfigurations || createsAIModel,
-		formProps: createsAIModel
-			? { chatModels, canAddConfigurations, onCreate }
-			: undefined,
+		formProps: createsAIModel ? { chatModels, onCreate } : undefined,
 	};
 };
 
@@ -125,7 +120,6 @@ const AddModelPage: React.FC = () => {
 	const models = organizationModelsQuery.data?.models ?? [];
 	const aiModelSave = useAIModelSave({
 		createsAIModel: chatModelSave.createsAIModel,
-		permissions,
 		organization,
 		chatModels: models,
 	});
@@ -158,7 +152,9 @@ const AddModelPage: React.FC = () => {
 		<>
 			<title>{pageTitle("Add model", "AI settings")}</title>
 
-			<RequirePermission isFeatureVisible={aiModelSave.canAddModels}>
+			<RequirePermission
+				isFeatureVisible={permissions?.createChatModelConfigs ?? false}
+			>
 				<AddModelPageView
 					isLoading={organizationModelsQuery.isLoading}
 					loadError={loadError}

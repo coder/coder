@@ -33,7 +33,7 @@ export const OrgPriceFields: React.FC<{
 					Add prices to estimate costs for this model.{" "}
 					<Link
 						href={docs(
-							"/ai-governance/ai-gateway/cost-controls#configure-model-prices",
+							"/ai-governance/control/cost-controls#configure-model-prices",
 						)}
 						size="sm"
 						target="_blank"

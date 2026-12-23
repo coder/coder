@@ -28,7 +28,6 @@ type AddModelPageViewProps = {
 	/** When set, and not duplicating, renders `CreateModelForm` instead of `ModelForm`. */
 	aiModelCreation?: {
 		chatModels: readonly TypesGen.ChatModel[];
-		canAddConfigurations: boolean;
 		onCreate: (req: TypesGen.CreateAIModelRequest) => Promise<void>;
 	};
 };
@@ -64,7 +63,6 @@ const AddModelForm: React.FC<AddModelFormProps> = ({
 				selectedProviderState={selectedProviderState}
 				onProviderChange={onProviderChange}
 				chatModels={aiModelCreation.chatModels}
-				canAddConfigurations={aiModelCreation.canAddConfigurations}
 				isSaving={isSaving}
 				onCreate={aiModelCreation.onCreate}
 			/>

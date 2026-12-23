@@ -20,7 +20,6 @@ import { renderWithRouter } from "#/testHelpers/renderHelpers";
 import {
 	OrganizationModelsContext,
 	organizationAIModelPath,
-	organizationModelPath,
 } from "../organizationModels";
 import AddModelPage from "./AddModelPage";
 
@@ -47,6 +46,10 @@ afterEach(() => {
 });
 
 const knownModel = getKnownModelsForProvider("openai")[0];
+const [otherKnownModel] = getKnownModelsForProvider("openai").filter(
+	(m) =>
+		m.contextLimit !== undefined && m.contextLimit !== knownModel.contextLimit,
+);
 
 const renderPage = (
 	permissions: OrganizationPermissions,
@@ -93,14 +96,19 @@ const renderPage = (
 	return { user: userEvent.setup(), router };
 };
 
-const selectKnownModel = async (user: ReturnType<typeof userEvent.setup>) => {
-	await user.click(
-		await screen.findByRole("combobox", { name: /model identifier/i }),
-	);
-	await user.keyboard(knownModel.modelIdentifier);
+const selectKnownModel = async (
+	user: ReturnType<typeof userEvent.setup>,
+	model = knownModel,
+) => {
+	const field = await screen.findByRole("combobox", {
+		name: /model identifier/i,
+	});
+	await user.click(field);
+	await user.clear(field);
+	await user.keyboard(model.modelIdentifier);
 	await user.click(
 		await screen.findByRole("option", {
-			name: (name) => name.includes(knownModel.modelIdentifier),
+			name: (name) => name.includes(model.modelIdentifier),
 		}),
 	);
 };
@@ -140,6 +148,32 @@ describe("AddModelPage", () => {
 		});
 
 		it("creates a model without configurations", async () => {
+			const getAIModels = vi
+				.spyOn(API.experimental, "getAIModels")
+				.mockResolvedValue([]);
+			const createAIModel = vi
+				.spyOn(API.experimental, "createAIModel")
+				.mockResolvedValue(MockAIModel);
+			const { user } = renderPage(MockOrganizationPermissions);
+
+			await selectKnownModel(user);
+			await waitFor(() =>
+				expect(getAIModels).toHaveBeenCalledWith(MockDefaultOrganization.id, {
+					provider_id: MockChatModelProviderDescriptor.id,
+					model: knownModel.modelIdentifier,
+				}),
+			);
+			await user.click(screen.getByRole("button", { name: /create model/i }));
+
+			await waitFor(() => expect(createAIModel).toHaveBeenCalled());
+			expect(createAIModel.mock.calls[0][1]).toEqual({
+				provider_id: MockChatModelProviderDescriptor.id,
+				model: knownModel.modelIdentifier,
+				display_name: knownModel.displayName,
+			});
+		});
+
+		it("replaces a card's defaults when another known model is picked", async () => {
 			vi.spyOn(API.experimental, "getAIModels").mockResolvedValue([]);
 			const createAIModel = vi
 				.spyOn(API.experimental, "createAIModel")
@@ -147,57 +181,41 @@ describe("AddModelPage", () => {
 			const { user } = renderPage(MockOrganizationPermissions);
 
 			await selectKnownModel(user);
+			await user.click(
+				screen.getByRole("button", { name: /add configuration/i }),
+			);
+			await selectKnownModel(user, otherKnownModel);
 			await user.click(screen.getByRole("button", { name: /create model/i }));
 
 			await waitFor(() => expect(createAIModel).toHaveBeenCalled());
-			expect(createAIModel.mock.calls[0][1]).toEqual({
-				provider_id: MockChatModelProviderDescriptor.id,
-				model: knownModel.modelIdentifier,
-			});
+			const req = createAIModel.mock.calls[0][1];
+			expect(req.model).toBe(otherKnownModel.modelIdentifier);
+			expect(req.display_name).toBe(otherKnownModel.displayName);
+			expect(req.coder_agents_configurations?.[0].context_limit).toBe(
+				otherKnownModel.contextLimit,
+			);
 		});
 
-		it.each([
-			{
-				name: "an AI Governance model",
-				aiModels: [MockAIModel],
-				models: [],
-				message: /already exists in/i,
-				modelPath: organizationAIModelPath(
-					MockDefaultOrganization,
-					MockAIModel.id,
-				),
-			},
-			{
-				name: "a Coder Agents configuration",
-				aiModels: [],
-				models: [{ ...MockChatModel, model: knownModel.modelIdentifier }],
-				message: /coder agents already uses this model/i,
-				modelPath: organizationModelPath(
-					MockDefaultOrganization,
-					MockChatModel.id,
-				),
-			},
-		])(
-			"blocks creating a model that has $name and links to it",
-			async ({ aiModels, models, message, modelPath }) => {
-				vi.spyOn(API.experimental, "getAIModels").mockResolvedValue(aiModels);
-				const createAIModel = vi.spyOn(API.experimental, "createAIModel");
-				const { user, router } = renderPage(MockOrganizationPermissions, {
-					models,
-				});
+		it("blocks creating a model that already exists and links to it", async () => {
+			vi.spyOn(API.experimental, "getAIModels").mockResolvedValue([
+				MockAIModel,
+			]);
+			const createAIModel = vi.spyOn(API.experimental, "createAIModel");
+			const { user, router } = renderPage(MockOrganizationPermissions);
 
-				await selectKnownModel(user);
-				await screen.findByText(message);
-				await user.click(screen.getByRole("button", { name: /create model/i }));
-				expect(createAIModel).not.toHaveBeenCalled();
+			await selectKnownModel(user);
+			await screen.findByText(/already exists in/i);
+			await user.click(screen.getByRole("button", { name: /create model/i }));
+			expect(createAIModel).not.toHaveBeenCalled();
 
-				// The typed identifier is unsaved, so leaving asks first.
-				await user.click(screen.getByRole("link", { name: /view model/i }));
-				await user.click(await screen.findByRole("button", { name: "Leave" }));
-				const { pathname, search } = router.state.location;
-				expect(`${pathname}${search}`).toBe(modelPath);
-			},
-		);
+			// The typed identifier is unsaved, so leaving asks first.
+			await user.click(screen.getByRole("link", { name: /view model/i }));
+			await user.click(await screen.findByRole("button", { name: "Leave" }));
+			const { pathname, search } = router.state.location;
+			expect(`${pathname}${search}`).toBe(
+				organizationAIModelPath(MockDefaultOrganization, MockAIModel.id),
+			);
+		});
 
 		it("refreshes the lookup after the server rejects the model", async () => {
 			const getAIModels = vi
