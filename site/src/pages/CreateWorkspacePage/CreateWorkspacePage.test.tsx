@@ -147,7 +147,6 @@ describe("CreateWorkspacePage", () => {
 			);
 		});
 
-		// Open and and send the initial message.
 		await act(async () => {
 			opts.mockPublisher.publishOpen(new Event("open"));
 			// The initial message always has the default values.
