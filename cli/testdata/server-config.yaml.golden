@@ -1023,10 +1023,16 @@ ai_gateway:
   # (default: false, type: bool)
   disable_content_recording: false
   # Let API keys without the coder:all, user:* or user:read_personal scope use AI
-  # Gateway. Keys with the coder:application_connect scope are still rejected. Use
-  # this only while replacing keys that are rejected.
+  # Gateway, including keys with the coder:application_connect scope. Use this only
+  # while replacing keys that are rejected. This option will be removed in a future
+  # release.
   # (default: false, type: bool)
   allow_any_scope: false
+  # Let OAuth2 provider app tokens that were issued for a resource other than this
+  # deployment's access URL use AI Gateway. Use this only while replacing tokens
+  # that are rejected. This option will be removed in a future release.
+  # (default: false, type: bool)
+  allow_any_oauth2_audience: false
   # Add configured headers identifying the authenticated user to intercepted
   # upstream requests. Use this when a proxy between AI Gateway and an upstream AI
   # provider needs user identity. When enabled, removes client-supplied headers at
