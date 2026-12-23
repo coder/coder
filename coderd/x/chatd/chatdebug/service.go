@@ -197,6 +197,24 @@ func (s *Service) IsEnabled(
 	return false
 }
 
+// IsErrorCaptureEnabled returns whether unexpected model errors are
+// recorded for chat turns that run without full debug logging. It
+// returns false when the setting cannot be read, so a read failure never
+// records data an administrator turned off.
+func (s *Service) IsErrorCaptureEnabled(ctx context.Context) bool {
+	if s == nil || s.db == nil {
+		return false
+	}
+	enabled, err := s.db.GetChatDebugErrorCaptureEnabled(chatdContext(ctx))
+	if err != nil {
+		s.log.Warn(ctx, "failed to load chat debug error capture setting",
+			slog.Error(err),
+		)
+		return false
+	}
+	return enabled
+}
+
 // CreateRun inserts a new debug run and emits a run update event.
 func (s *Service) CreateRun(
 	ctx context.Context,

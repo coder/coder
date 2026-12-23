@@ -4512,6 +4512,64 @@ const docTemplate = `{
                 ]
             }
         },
+        "/api/v2/chats/config/debug-error-capture": {
+            "get": {
+                "description": "Returns whether Coder records unexpected model errors in chat turns that run without full debug logging.\nRequires permission to read deployment configuration.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Chats"
+                ],
+                "summary": "Get chat debug error capture setting",
+                "operationId": "get-chat-debug-error-capture-setting",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/codersdk.ChatDebugErrorCaptureSettings"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "CoderSessionToken": []
+                    }
+                ]
+            },
+            "put": {
+                "description": "Turns recording of unexpected model errors on or off for chat turns that run without full debug logging. It is on by default.\nRequires permission to update deployment configuration. Full debug logging is not affected.",
+                "consumes": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Chats"
+                ],
+                "summary": "Update chat debug error capture setting",
+                "operationId": "update-chat-debug-error-capture-setting",
+                "parameters": [
+                    {
+                        "description": "Error capture setting. ` + "`" + `enabled` + "`" + ` is ` + "`" + `true` + "`" + ` to record unexpected model errors.",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/codersdk.UpdateChatDebugErrorCaptureRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "No Content"
+                    }
+                },
+                "security": [
+                    {
+                        "CoderSessionToken": []
+                    }
+                ]
+            }
+        },
         "/api/v2/chats/config/debug-logging": {
             "get": {
                 "description": "Returns whether users can turn on chat debug logging for their own chats, and whether the deployment forces it on.\nRequires permission to read deployment configuration.",
@@ -24699,6 +24757,14 @@ const docTemplate = `{
                 }
             }
         },
+        "codersdk.ChatDebugErrorCaptureSettings": {
+            "type": "object",
+            "properties": {
+                "enabled": {
+                    "type": "boolean"
+                }
+            }
+        },
         "codersdk.ChatDebugLoggingAdminSettings": {
             "type": "object",
             "properties": {
@@ -35927,6 +35993,14 @@ const docTemplate = `{
                             "$ref": "#/definitions/codersdk.ChatAutomationTargetMode"
                         }
                     ]
+                }
+            }
+        },
+        "codersdk.UpdateChatDebugErrorCaptureRequest": {
+            "type": "object",
+            "properties": {
+                "enabled": {
+                    "type": "boolean"
                 }
             }
         },

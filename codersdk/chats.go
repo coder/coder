@@ -1526,6 +1526,19 @@ type UpdateChatDebugLoggingAllowUsersRequest struct {
 	AllowUsers bool `json:"allow_users"`
 }
 
+// ChatDebugErrorCaptureSettings describes whether Coder records
+// unexpected model errors in chat turns that run without full debug
+// logging.
+type ChatDebugErrorCaptureSettings struct {
+	Enabled bool `json:"enabled"`
+}
+
+// UpdateChatDebugErrorCaptureRequest turns recording of unexpected
+// chat model errors on or off for the deployment.
+type UpdateChatDebugErrorCaptureRequest struct {
+	Enabled bool `json:"enabled"`
+}
+
 // UpdateUserChatDebugLoggingRequest is the per-user request to
 // opt into or out of chat debug logging.
 type UpdateUserChatDebugLoggingRequest struct {
@@ -3310,6 +3323,18 @@ func (c *Client) GetChatDebugLogging(ctx context.Context) (ChatDebugLoggingAdmin
 // users to opt into chat debug logging.
 func (c *Client) UpdateChatDebugLogging(ctx context.Context, req UpdateChatDebugLoggingAllowUsersRequest) error {
 	return requestNoContent(ctx, c, http.MethodPut, "/api/v2/chats/config/debug-logging", req)
+}
+
+// GetChatDebugErrorCapture returns whether Coder records unexpected
+// chat model errors without full debug logging.
+func (c *Client) GetChatDebugErrorCapture(ctx context.Context) (ChatDebugErrorCaptureSettings, error) {
+	return requestJSON[ChatDebugErrorCaptureSettings](ctx, c, http.MethodGet, "/api/v2/chats/config/debug-error-capture", http.StatusOK, nil)
+}
+
+// UpdateChatDebugErrorCapture turns recording of unexpected chat model
+// errors on or off for the deployment.
+func (c *Client) UpdateChatDebugErrorCapture(ctx context.Context, req UpdateChatDebugErrorCaptureRequest) error {
+	return requestNoContent(ctx, c, http.MethodPut, "/api/v2/chats/config/debug-error-capture", req)
 }
 
 // GetUserChatDebugLogging returns whether chat debug logging is active

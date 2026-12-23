@@ -3848,6 +3848,20 @@ AuthorizationObject can represent a "set" of objects, such as: all workspaces in
 | `total_cost_micros`      | integer | false    |              |             |
 | `unpriced_request_count` | integer | false    |              |             |
 
+## codersdk.ChatDebugErrorCaptureSettings
+
+```json
+{
+  "enabled": true
+}
+```
+
+### Properties
+
+| Name      | Type    | Required | Restrictions | Description |
+|-----------|---------|----------|--------------|-------------|
+| `enabled` | boolean | false    |              |             |
+
 ## codersdk.ChatDebugLoggingAdminSettings
 
 ```json
@@ -18302,6 +18316,20 @@ Restarts will only happen on weekdays in this list on weeks which line up with `
 | Property      | Value(s)                    |
 |---------------|-----------------------------|
 | `target_mode` | `existing_chat`, `new_chat` |
+
+## codersdk.UpdateChatDebugErrorCaptureRequest
+
+```json
+{
+  "enabled": true
+}
+```
+
+### Properties
+
+| Name      | Type    | Required | Restrictions | Description |
+|-----------|---------|----------|--------------|-------------|
+| `enabled` | boolean | false    |              |             |
 
 ## codersdk.UpdateChatDebugLoggingAllowUsersRequest
 

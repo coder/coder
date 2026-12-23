@@ -35,6 +35,11 @@ const baseArgs: LifecyclePageViewProps = {
 	onSaveDebugLogging: fn(),
 	isSavingDebugLogging: false,
 	isSaveDebugLoggingError: false,
+	debugErrorCaptureData: { enabled: true },
+	isDebugErrorCaptureLoadError: false,
+	onSaveDebugErrorCapture: fn(),
+	isSavingDebugErrorCapture: false,
+	isSaveDebugErrorCaptureError: false,
 };
 
 const pixelCapture = { pixel: { exclude: false } };
@@ -458,7 +463,7 @@ export const DirtyDebugLoggingToggle: Story = {
 	play: async ({ canvasElement, args }) => {
 		const canvas = within(canvasElement);
 		const toggle = await canvas.findByRole("switch", {
-			name: "Allow users to enable chat debug logging",
+			name: "Let users record full chat debug logs",
 		});
 
 		await userEvent.click(toggle);
@@ -483,5 +488,30 @@ export const DebugLoggingSaveError: Story = {
 	args: {
 		debugLoggingData: { allow_users: false, forced_by_deployment: false },
 		isSaveDebugLoggingError: true,
+	},
+};
+
+export const DebugErrorCaptureOff: Story = {
+	parameters: pixelCapture,
+	args: {
+		debugLoggingData: { allow_users: false, forced_by_deployment: false },
+		debugErrorCaptureData: { enabled: false },
+	},
+};
+
+export const DebugErrorCaptureSaveError: Story = {
+	parameters: pixelCapture,
+	args: {
+		debugLoggingData: { allow_users: false, forced_by_deployment: false },
+		isSaveDebugErrorCaptureError: true,
+	},
+};
+
+export const DebugErrorCaptureLoadError: Story = {
+	parameters: pixelCapture,
+	args: {
+		debugLoggingData: { allow_users: false, forced_by_deployment: false },
+		debugErrorCaptureData: undefined,
+		isDebugErrorCaptureLoadError: true,
 	},
 };

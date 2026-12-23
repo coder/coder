@@ -3824,6 +3824,15 @@ func (q *querier) GetChatDebugLoggingAdminOverrides(ctx context.Context, arg dat
 	return q.db.GetChatDebugLoggingAdminOverrides(ctx, arg)
 }
 
+func (q *querier) GetChatDebugErrorCaptureEnabled(ctx context.Context) (bool, error) {
+	// Deployment-wide flag read by chatd for every chat turn. Like the
+	// allow-users flag, it only requires an explicit actor.
+	if _, ok := ActorFromContext(ctx); !ok {
+		return false, ErrNoActor
+	}
+	return q.db.GetChatDebugErrorCaptureEnabled(ctx)
+}
+
 func (q *querier) GetChatDebugLoggingAllowUsers(ctx context.Context) (bool, error) {
 	// The allow-users flag is a deployment-wide setting read by any
 	// authenticated chat user. We only require that an explicit actor
@@ -10336,6 +10345,13 @@ func (q *querier) UpsertChatAutoArchiveDays(ctx context.Context, autoArchiveDays
 		return err
 	}
 	return q.db.UpsertChatAutoArchiveDays(ctx, autoArchiveDays)
+}
+
+func (q *querier) UpsertChatDebugErrorCaptureEnabled(ctx context.Context, enabled bool) error {
+	if err := q.authorizeContext(ctx, policy.ActionUpdate, rbac.ResourceDeploymentConfig); err != nil {
+		return err
+	}
+	return q.db.UpsertChatDebugErrorCaptureEnabled(ctx, enabled)
 }
 
 func (q *querier) UpsertChatDebugLoggingAllowUsers(ctx context.Context, allowUsers bool) error {

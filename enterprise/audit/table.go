@@ -752,6 +752,7 @@ var auditableResourcesTypes = map[any]map[string]Action{
 		"chat_auto_archive_days":           ActionTrack,
 		"workspace_ttl":                    ActionTrack,
 		"debug_logging_allow_users":        ActionTrack,
+		"debug_error_capture_enabled":      ActionTrack,
 		"personal_model_overrides_enabled": ActionTrack,
 		"advisor_max_uses_per_run":         ActionTrack,
 		"advisor_max_output_tokens":        ActionTrack,

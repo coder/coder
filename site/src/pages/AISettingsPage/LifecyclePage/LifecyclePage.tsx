@@ -1,11 +1,13 @@
 import { useMutation, useQuery, useQueryClient } from "react-query";
 import {
 	chatAutoArchiveDays,
+	chatDebugErrorCapture,
 	chatDebugLogging,
 	chatDebugRetentionDays,
 	chatRetentionDays,
 	chatWorkspaceTTL,
 	updateChatAutoArchiveDays,
+	updateChatDebugErrorCapture,
 	updateChatDebugLogging,
 	updateChatDebugRetentionDays,
 	updateChatRetentionDays,
@@ -39,6 +41,10 @@ const LifecyclePage: React.FC = () => {
 		...chatDebugLogging(),
 		enabled: permissions.editDeploymentConfig,
 	});
+	const debugErrorCaptureQuery = useQuery({
+		...chatDebugErrorCapture(),
+		enabled: permissions.editDeploymentConfig,
+	});
 	const saveWorkspaceTTLMutation = useMutation(
 		updateChatWorkspaceTTL(queryClient),
 	);
@@ -53,6 +59,9 @@ const LifecyclePage: React.FC = () => {
 	);
 	const saveDebugLoggingMutation = useMutation(
 		updateChatDebugLogging(queryClient),
+	);
+	const saveDebugErrorCaptureMutation = useMutation(
+		updateChatDebugErrorCapture(queryClient),
 	);
 
 	return (
@@ -88,6 +97,11 @@ const LifecyclePage: React.FC = () => {
 				onSaveDebugLogging={saveDebugLoggingMutation.mutate}
 				isSavingDebugLogging={saveDebugLoggingMutation.isPending}
 				isSaveDebugLoggingError={saveDebugLoggingMutation.isError}
+				debugErrorCaptureData={debugErrorCaptureQuery.data}
+				isDebugErrorCaptureLoadError={debugErrorCaptureQuery.isError}
+				onSaveDebugErrorCapture={saveDebugErrorCaptureMutation.mutate}
+				isSavingDebugErrorCapture={saveDebugErrorCaptureMutation.isPending}
+				isSaveDebugErrorCaptureError={saveDebugErrorCaptureMutation.isError}
 			/>
 		</RequirePermission>
 	);

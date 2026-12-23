@@ -4,8 +4,12 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import * as stories from "./LifecyclePageView.stories";
 
-const { Default, DebugLoggingForcedByDeployment, DirtyDebugLoggingToggle } =
-	composeStories(stories);
+const {
+	Default,
+	DebugErrorCaptureLoadError,
+	DebugLoggingForcedByDeployment,
+	DirtyDebugLoggingToggle,
+} = composeStories(stories);
 
 describe("LifecyclePageView", () => {
 	it("blocks per-user changes when the deployment forces debug logging", async () => {
@@ -13,7 +17,7 @@ describe("LifecyclePageView", () => {
 		const onSave = vi.fn();
 		render(<DebugLoggingForcedByDeployment onSaveDebugLogging={onSave} />);
 		const toggle = screen.getByRole("switch", {
-			name: "Allow users to enable chat debug logging",
+			name: "Let users record full chat debug logs",
 		});
 		await user.click(toggle);
 		expect(toggle).toBeDisabled();
@@ -26,10 +30,30 @@ describe("LifecyclePageView", () => {
 		render(<DirtyDebugLoggingToggle onSaveDebugLogging={onSave} />);
 		await user.click(
 			screen.getByRole("switch", {
-				name: "Allow users to enable chat debug logging",
+				name: "Let users record full chat debug logs",
 			}),
 		);
 		expect(onSave).toHaveBeenCalledExactlyOnceWith({ allow_users: true });
+	});
+
+	it("saves the error capture setting when toggled off", async () => {
+		const user = userEvent.setup();
+		const onSave = vi.fn();
+		render(<Default onSaveDebugErrorCapture={onSave} />);
+		await user.click(
+			screen.getByRole("switch", { name: "Record unexpected chat errors" }),
+		);
+		expect(onSave).toHaveBeenCalledExactlyOnceWith({ enabled: false });
+	});
+
+	it("does not save the error capture setting when it failed to load", async () => {
+		const user = userEvent.setup();
+		const onSave = vi.fn();
+		render(<DebugErrorCaptureLoadError onSaveDebugErrorCapture={onSave} />);
+		await user.click(
+			screen.getByRole("switch", { name: "Record unexpected chat errors" }),
+		);
+		expect(onSave).not.toHaveBeenCalled();
 	});
 
 	it.each([

@@ -8168,6 +8168,8 @@ func TestActiveServer_ChatTurnDebugRunRecordsErrorsWithLoggingOff(t *testing.T) 
 		// streamResponse answers the nth streamed model call, starting at 1.
 		streamResponse func(n int32) chattest.OpenAIResponse
 		wantStatus     database.ChatStatus
+		// errorCaptureOff turns the deployment error capture setting off.
+		errorCaptureOff bool
 		// wantRunStatus is empty when no run should be recorded.
 		wantRunStatus codersdk.ChatDebugStatus
 	}{
@@ -8179,6 +8181,14 @@ func TestActiveServer_ChatTurnDebugRunRecordsErrorsWithLoggingOff(t *testing.T) 
 			},
 			wantStatus:    database.ChatStatusError,
 			wantRunStatus: codersdk.ChatDebugStatusError,
+		},
+		{
+			name: "FailedTurnWithErrorCaptureOff",
+			streamResponse: func(int32) chattest.OpenAIResponse {
+				return chattest.OpenAIErrorResponse(http.StatusBadRequest, "invalid_request_error", "synthetic failure")
+			},
+			wantStatus:      database.ChatStatusError,
+			errorCaptureOff: true,
 		},
 		{
 			name: "RecoveredTurn",
@@ -8214,6 +8224,9 @@ func TestActiveServer_ChatTurnDebugRunRecordsErrorsWithLoggingOff(t *testing.T) 
 				return tc.streamResponse(streamCalls.Add(1))
 			})
 			user, org, model := seedChatDependenciesWithProvider(t, db, "openai", openAIURL)
+			if tc.errorCaptureOff {
+				require.NoError(t, db.UpsertChatDebugErrorCaptureEnabled(ctx, false))
+			}
 			server := newActiveTestServer(t, db, ps, func(cfg *chatd.Config) {
 				cfg.AIBridgeTransportFactory = chatAIGatewayTransportFactoryPointer(chattest.NewMockAIBridgeTransport(t, openAIURL))
 			})

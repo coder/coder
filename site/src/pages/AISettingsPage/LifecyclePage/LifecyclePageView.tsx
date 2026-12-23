@@ -5,7 +5,10 @@ import {
 	SettingsHeaderDescription,
 	SettingsHeaderTitle,
 } from "#/components/SettingsHeader/SettingsHeader";
-import { AdminChatDebugLoggingSettings } from "#/pages/AgentsPage/components/AdminChatDebugLoggingSettings";
+import {
+	AdminChatDebugErrorCaptureSettings,
+	AdminChatDebugLoggingSettings,
+} from "#/pages/AgentsPage/components/AdminChatDebugLoggingSettings";
 import { AutoArchiveSettings } from "./components/AutoArchiveSettings";
 import { DebugRetentionSettings } from "./components/DebugRetentionSettings";
 import { RetentionPeriodSettings } from "./components/RetentionPeriodSettings";
@@ -66,6 +69,16 @@ export type LifecyclePageViewProps = {
 	>;
 	isSavingDebugLogging: boolean;
 	isSaveDebugLoggingError: boolean;
+	debugErrorCaptureData: TypesGen.ChatDebugErrorCaptureSettings | undefined;
+	isDebugErrorCaptureLoadError: boolean;
+	onSaveDebugErrorCapture: UseMutateFunction<
+		void,
+		Error,
+		TypesGen.UpdateChatDebugErrorCaptureRequest,
+		unknown
+	>;
+	isSavingDebugErrorCapture: boolean;
+	isSaveDebugErrorCaptureError: boolean;
 };
 
 export const LifecyclePageView: React.FC<LifecyclePageViewProps> = ({
@@ -98,6 +111,11 @@ export const LifecyclePageView: React.FC<LifecyclePageViewProps> = ({
 	onSaveDebugLogging,
 	isSavingDebugLogging,
 	isSaveDebugLoggingError,
+	debugErrorCaptureData,
+	isDebugErrorCaptureLoadError,
+	onSaveDebugErrorCapture,
+	isSavingDebugErrorCapture,
+	isSaveDebugErrorCaptureError,
 }) => {
 	return (
 		<div className="flex max-w-275 flex-col gap-4">
@@ -146,6 +164,16 @@ export const LifecyclePageView: React.FC<LifecyclePageViewProps> = ({
 					onSaveAdminSetting={onSaveDebugLogging}
 					isSavingAdminSetting={isSavingDebugLogging}
 					isSaveAdminSettingError={isSaveDebugLoggingError}
+				/>
+				<AdminChatDebugErrorCaptureSettings
+					errorCaptureSettings={debugErrorCaptureData}
+					isLoadErrorCaptureSettingError={isDebugErrorCaptureLoadError}
+					fullLoggingForcedByDeployment={
+						debugLoggingData?.forced_by_deployment ?? false
+					}
+					onSaveErrorCaptureSetting={onSaveDebugErrorCapture}
+					isSavingErrorCaptureSetting={isSavingDebugErrorCapture}
+					isSaveErrorCaptureSettingError={isSaveDebugErrorCaptureError}
 				/>
 			</div>
 		</div>

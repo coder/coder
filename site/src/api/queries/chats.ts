@@ -2754,6 +2754,31 @@ export const updateUserChatDebugLogging = (queryClient: QueryClient) => ({
 		});
 	},
 });
+
+const chatDebugErrorCaptureKey = [
+	...chatConfigKey,
+	"debug-error-capture",
+] as const;
+
+/**
+ * Deployment-wide setting for recording unexpected model errors in chat turns
+ * that run without full debug logging.
+ */
+export const chatDebugErrorCapture = () => ({
+	queryKey: chatDebugErrorCaptureKey,
+	queryFn: () => API.experimental.getChatDebugErrorCapture(),
+});
+
+/** Turns recording of unexpected chat model errors on or off. */
+export const updateChatDebugErrorCapture = (queryClient: QueryClient) => ({
+	mutationFn: API.experimental.updateChatDebugErrorCapture,
+	onSuccess: async () => {
+		await queryClient.invalidateQueries({
+			queryKey: chatDebugErrorCaptureKey,
+		});
+	},
+});
+
 export const chatAdvisorConfigKey = [...chatConfigKey, "advisor"] as const;
 
 export const chatAdvisorConfig = () => ({
