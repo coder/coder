@@ -3,6 +3,7 @@ package coderd_test
 import (
 	"context"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -20,6 +21,7 @@ import (
 	"golang.org/x/sync/singleflight"
 	"golang.org/x/xerrors"
 
+	"github.com/coder/coder/v2/coderd"
 	"github.com/coder/coder/v2/coderd/coderdtest"
 	"github.com/coder/coder/v2/coderd/coderdtest/oidctest"
 	"github.com/coder/coder/v2/coderd/database"
@@ -27,6 +29,7 @@ import (
 	"github.com/coder/coder/v2/coderd/database/dbtime"
 	"github.com/coder/coder/v2/coderd/externalauth"
 	"github.com/coder/coder/v2/coderd/httpapi"
+	"github.com/coder/coder/v2/coderd/httpmw"
 	"github.com/coder/coder/v2/coderd/promoauth"
 	"github.com/coder/coder/v2/codersdk"
 	"github.com/coder/coder/v2/codersdk/agentsdk"
@@ -579,6 +582,41 @@ func TestExternalAuthCallback(t *testing.T) {
 		// Callback again to simulate updating the token.
 		resp = coderdtest.RequestExternalAuthCallback(t, "github", client)
 		require.Equal(t, http.StatusTemporaryRedirect, resp.StatusCode)
+	})
+
+	// Login routes accept merge states and share the state cookie with
+	// external auth callbacks, which do not.
+	t.Run("RejectsMergeStateFromLogin", func(t *testing.T) {
+		t.Parallel()
+		client := coderdtest.New(t, &coderdtest.Options{
+			GithubOAuth2Config: &coderd.GithubOAuth2Config{
+				OAuth2Config: &testutil.OAuth2Config{},
+			},
+			ExternalAuthConfigs: []*externalauth.Config{{
+				InstrumentedOAuth2Config: &testutil.OAuth2Config{},
+				ID:                       "github",
+				Regex:                    regexp.MustCompile(`github\.com`),
+				Type:                     codersdk.EnhancedExternalAuthProviderGitHub.String(),
+				RefreshGroup:             new(singleflight.Group),
+			}},
+		})
+		_ = coderdtest.CreateFirstUser(t, client)
+
+		state := httpmw.OAuth2MergeStatePrefix + uuid.NewString()
+		browser := newOAuth2Browser(t)
+		res := oauth2BrowserGet(t, browser, client, "/api/v2/users/oauth2/github/callback", url.Values{"oidc_merge_state": {state}}, "")
+		require.Equal(t, http.StatusTemporaryRedirect, res.StatusCode)
+
+		res = oauth2BrowserGet(t, browser, client, "/external-auth/github/callback", url.Values{"code": {"code"}, "state": {state}}, client.SessionToken())
+		require.Equal(t, http.StatusUnauthorized, res.StatusCode)
+		body, err := io.ReadAll(res.Body)
+		require.NoError(t, err)
+		require.Contains(t, string(body), "State is not valid for this callback.")
+
+		ctx := testutil.Context(t, testutil.WaitShort)
+		auth, err := client.ExternalAuthByID(ctx, "github")
+		require.NoError(t, err)
+		require.False(t, auth.Authenticated, "external auth must not be linked")
 	})
 
 	t.Run("CustomRedirect", func(t *testing.T) {
