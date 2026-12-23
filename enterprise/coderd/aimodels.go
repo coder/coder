@@ -244,7 +244,7 @@ func createAIModelInTx(
 	organizationID uuid.UUID,
 	userID uuid.UUID,
 	req codersdk.CreateAIModelRequest,
-	configParams []database.InsertChatModelConfigParams,
+	configParams []agplcoderd.ChatModelConfigInsert,
 ) (aiModelCreateResult, error) {
 	var result aiModelCreateResult
 	provider, err := lockAIModelProvider(ctx, tx, req.ProviderID)
@@ -281,7 +281,7 @@ func createAIModelInTx(
 	// EnsureActiveAIModel, so it links to it.
 	result.configs = make([]agplcoderd.CreatedChatModelConfig, 0, len(configParams))
 	for i, params := range configParams {
-		config, err := agplcoderd.CreateChatModelConfigInTx(ctx, tx, params, req.CoderAgentsConfigurations[i].ModelConfig)
+		config, err := agplcoderd.CreateChatModelConfigInTx(ctx, tx, params)
 		if err != nil {
 			return result, &aiModelConfigurationError{index: i, err: err}
 		}
@@ -362,7 +362,7 @@ func validateCreateAIModel(
 	organizationID uuid.UUID,
 	userID uuid.UUID,
 	req codersdk.CreateAIModelRequest,
-) ([]database.InsertChatModelConfigParams, []codersdk.ValidationError) {
+) ([]agplcoderd.ChatModelConfigInsert, []codersdk.ValidationError) {
 	var validations []codersdk.ValidationError
 	if req.ProviderID == uuid.Nil {
 		validations = append(validations, codersdk.ValidationError{
@@ -420,9 +420,9 @@ func prepareAIModelConfigurations(
 	organizationID uuid.UUID,
 	userID uuid.UUID,
 	req codersdk.CreateAIModelRequest,
-) ([]database.InsertChatModelConfigParams, []codersdk.ValidationError) {
+) ([]agplcoderd.ChatModelConfigInsert, []codersdk.ValidationError) {
 	var validations []codersdk.ValidationError
-	configParams := make([]database.InsertChatModelConfigParams, 0, len(req.CoderAgentsConfigurations))
+	configParams := make([]agplcoderd.ChatModelConfigInsert, 0, len(req.CoderAgentsConfigurations))
 	for i, config := range req.CoderAgentsConfigurations {
 		params, invalid := agplcoderd.PrepareChatModelConfigInsert(organizationID, userID, codersdk.CreateChatModelRequest{
 			AIProviderID:         &req.ProviderID,
