@@ -69,11 +69,11 @@ func NewRequestBridge(ctx context.Context, providers []provider.Provider, rec re
 		return nil, err
 	}
 
-	mux := routing.NewProviderMux(providers, logger)
+	mux := routing.NewProviderMux(logger)
 
 	for _, prov := range providers {
-		// The shared mux already returns 503 for disabled providers.
 		if !prov.Enabled() {
+			routing.RegisterDisabledProvider(mux, prov.Name(), logger)
 			continue
 		}
 

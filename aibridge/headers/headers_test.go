@@ -446,7 +446,7 @@ func TestBuildUpstreamHeaders(t *testing.T) {
 		assert.Equal(t, "prompt-caching-2024-07-31", result.Get("Anthropic-Beta"))
 	})
 
-	t.Run("strips hop-by-hop and transport headers", func(t *testing.T) {
+	t.Run("strips hop-by-hop headers, transport headers and client body digests", func(t *testing.T) {
 		t.Parallel()
 
 		sdkHeader := http.Header{
@@ -456,6 +456,10 @@ func TestBuildUpstreamHeaders(t *testing.T) {
 			"Connection":        {"keep-alive"},
 			"Host":              {"bridge.example.com"},
 			"Content-Length":    {"99"},
+			"Content-Digest":    {"client-content"},
+			"Repr-Digest":       {"client-representation"},
+			"Digest":            {"client-digest"},
+			"Content-Md5":       {"client-md5"},
 			"Accept-Encoding":   {"gzip"},
 			"Transfer-Encoding": {"chunked"},
 			"User-Agent":        {"claude-code/1.0"},
@@ -466,6 +470,10 @@ func TestBuildUpstreamHeaders(t *testing.T) {
 		assert.Empty(t, result.Get("Connection"))
 		assert.Empty(t, result.Get("Host"))
 		assert.Empty(t, result.Get("Content-Length"))
+		assert.Empty(t, result.Get("Content-Digest"))
+		assert.Empty(t, result.Get("Repr-Digest"))
+		assert.Empty(t, result.Get("Digest"))
+		assert.Empty(t, result.Get("Content-MD5"))
 		assert.Empty(t, result.Get("Accept-Encoding"))
 		assert.Empty(t, result.Get("Transfer-Encoding"))
 		assert.Equal(t, "claude-code/1.0", result.Get("User-Agent"))

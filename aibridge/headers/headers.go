@@ -220,6 +220,14 @@ func PrepareClientHeaders(clientHeaders http.Header) http.Header {
 	return prepared
 }
 
+// RemoveBodyDigests removes client digests that no longer describe the outbound body.
+func RemoveBodyDigests(h http.Header) {
+	h.Del("Content-Digest")
+	h.Del("Repr-Digest")
+	h.Del("Digest")
+	h.Del("Content-MD5")
+}
+
 // BuildUpstreamHeaders produces the header set for an upstream SDK request.
 // It starts from the prepared client headers, preserves provider auth, then
 // applies identity from the authenticated request actor.
@@ -231,6 +239,9 @@ func BuildUpstreamHeaders(sdkHeader http.Header, clientHeaders http.Header, auth
 	if headers == nil {
 		headers = make(http.Header)
 	}
+
+	// The SDK may serialize the body differently from the client.
+	RemoveBodyDigests(headers)
 
 	// Preserve the auth header set by the SDK from the provider configuration.
 	if v := sdkHeader.Get(authHeaderName); v != "" {

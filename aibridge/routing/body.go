@@ -20,63 +20,86 @@ var ErrUnsupportedContentEncoding = xerrors.New("unsupported content encoding")
 // DecodeRequestBody replaces r.Body with its decoded form when the request
 // has a Content-Encoding, and removes the Content-Encoding header.
 func DecodeRequestBody(r *http.Request) error {
-	// Stacked encodings are rejected: repeated header lines here, and
-	// comma-separated values by the default branch of the switch below.
-	if len(r.Header.Values("Content-Encoding")) > 1 {
-		return ErrUnsupportedContentEncoding
-	}
-	enc := strings.ToLower(strings.TrimSpace(r.Header.Get("Content-Encoding")))
-	if enc == "" || enc == "identity" {
+	enc := contentEncoding(r.Header)
+	if enc == "" {
 		return nil
 	}
-
-	var dec io.Reader
-	var closeDecoder func()
-	switch enc {
-	case "zstd":
-		zstdDec, err := zstd.NewReader(r.Body,
-			zstd.WithDecoderConcurrency(1),
-			zstd.WithDecoderMaxMemory(uint64(MaxRequestBodyBytes)),
-		)
-		if err != nil {
-			return xerrors.Errorf("decode %s request body: %w", enc, err)
-		}
-		dec = zstdDec
-		closeDecoder = zstdDec.Close
-	case "gzip":
-		gzipDec, err := gzip.NewReader(r.Body)
-		if err != nil {
-			return xerrors.Errorf("decode %s request body: %w", enc, err)
-		}
-		dec = gzipDec
-		closeDecoder = func() { _ = gzipDec.Close() }
-	case "br":
-		dec = brotli.NewReader(r.Body)
-	case "deflate":
-		zlibDec, err := zlib.NewReader(r.Body)
-		if err != nil {
-			return xerrors.Errorf("decode %s request body: %w", enc, err)
-		}
-		dec = zlibDec
-		closeDecoder = func() { _ = zlibDec.Close() }
-	default:
-		return ErrUnsupportedContentEncoding
-	}
-	if closeDecoder != nil {
-		defer closeDecoder()
-	}
-
-	decoded, err := io.ReadAll(io.LimitReader(dec, MaxRequestBodyBytes+1))
+	decoded, err := decodeBody(enc, r.Body)
 	if err != nil {
-		return xerrors.Errorf("decode %s request body: %w", enc, err)
+		return err
 	}
-	if int64(len(decoded)) > MaxRequestBodyBytes {
-		return &http.MaxBytesError{Limit: MaxRequestBodyBytes}
-	}
-
 	r.Body = io.NopCloser(bytes.NewReader(decoded))
 	r.ContentLength = int64(len(decoded))
 	r.Header.Del("Content-Encoding")
 	r.Header.Del("Content-Length")
 	return nil
+}
+
+// DecodePayload decodes a captured request without modifying the headers or
+// wire bytes. Uncompressed requests reuse the caller's size-limited buffer and
+// report decoded as false.
+func DecodePayload(header http.Header, wire []byte) (payload []byte, decoded bool, err error) {
+	enc := contentEncoding(header)
+	if enc == "" {
+		return wire, false, nil
+	}
+	payload, err = decodeBody(enc, bytes.NewReader(wire))
+	if err != nil {
+		return nil, false, err
+	}
+	return payload, true, nil
+}
+
+func contentEncoding(header http.Header) string {
+	// Treat repeated header lines like comma-separated values.
+	value := strings.Join(header.Values("Content-Encoding"), ",")
+	enc := strings.ToLower(strings.TrimSpace(value))
+	if enc == "identity" {
+		return ""
+	}
+	return enc
+}
+
+func decodeBody(enc string, body io.Reader) ([]byte, error) {
+	var dec io.Reader
+	switch enc {
+	case "zstd":
+		zstdDec, err := zstd.NewReader(body,
+			zstd.WithDecoderConcurrency(1),
+			zstd.WithDecoderMaxMemory(uint64(MaxRequestBodyBytes)),
+		)
+		if err != nil {
+			return nil, xerrors.Errorf("decode %s request body: %w", enc, err)
+		}
+		defer zstdDec.Close()
+		dec = zstdDec
+	case "gzip":
+		gzipDec, err := gzip.NewReader(body)
+		if err != nil {
+			return nil, xerrors.Errorf("decode %s request body: %w", enc, err)
+		}
+		defer gzipDec.Close()
+		dec = gzipDec
+	case "br":
+		dec = brotli.NewReader(body)
+	case "deflate":
+		zlibDec, err := zlib.NewReader(body)
+		if err != nil {
+			return nil, xerrors.Errorf("decode %s request body: %w", enc, err)
+		}
+		defer zlibDec.Close()
+		dec = zlibDec
+	default:
+		// Reject unknown or stacked encodings, including repeated header lines.
+		return nil, ErrUnsupportedContentEncoding
+	}
+
+	decoded, err := io.ReadAll(io.LimitReader(dec, MaxRequestBodyBytes+1))
+	if err != nil {
+		return nil, xerrors.Errorf("decode %s request body: %w", enc, err)
+	}
+	if int64(len(decoded)) > MaxRequestBodyBytes {
+		return nil, &http.MaxBytesError{Limit: MaxRequestBodyBytes}
+	}
+	return decoded, nil
 }

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"cmp"
 	"compress/gzip"
+	"compress/zlib"
 	"context"
 	"fmt"
 	"io"
@@ -17,7 +18,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/andybalholm/brotli"
 	"github.com/google/uuid"
+	"github.com/klauspost/compress/zstd"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel/trace"
@@ -178,7 +181,7 @@ func prepareAndProxy(t *testing.T, h *forwardingHandler, w http.ResponseWriter, 
 	fr.logger, record, fr.cred = h.checkRequest(w, r)
 	require.NotNil(t, record, "request must pass validation")
 	require.True(t, fr.readRequest(r.Context(), w, r), "request body must be readable")
-	t.Cleanup(func() { _ = fr.requestBody.Close() })
+	t.Cleanup(func() { _ = fr.request.Close() })
 	_ = fr.forward(w)
 }
 
@@ -945,6 +948,11 @@ func TestForwardingExtraction(t *testing.T) {
 				payload, err := io.ReadAll(r.Body)
 				assert.NoError(t, err)
 				assert.EqualValues(t, len(payload), r.ContentLength)
+				if tc.wantForwarded != "" {
+					assert.Empty(t, r.Header.Get("Content-Digest"))
+				} else {
+					assert.Equal(t, "original", r.Header.Get("Content-Digest"))
+				}
 				forwarded = append(forwarded, string(payload))
 				header := http.Header{}
 				if tc.contentType != "" {
@@ -957,10 +965,12 @@ func TestForwardingExtraction(t *testing.T) {
 				return &http.Response{StatusCode: tc.status, Header: header, Body: io.NopCloser(upstream)}, nil
 			})
 			req := newRequest(t, prov, tc.route, strings.NewReader(tc.body))
+			req.Header.Set("Content-Digest", "original")
 			response := httptest.NewRecorder()
 			h.ServeHTTP(response, req)
 			require.NoError(t, h.inflight.Shutdown(codertestutil.Context(t, codertestutil.WaitLong)))
 
+			require.Equal(t, "original", req.Header.Get("Content-Digest"))
 			require.Equal(t, tc.status, response.Code)
 			require.Equal(t, tc.response, response.Body.String(), "extraction must not alter the forwarded response")
 			require.Equal(t, []string{cmp.Or(tc.wantForwarded, tc.body)}, forwarded, "extraction must not alter the forwarded bytes beyond the rewrite")
@@ -991,6 +1001,128 @@ func TestForwardingExtraction(t *testing.T) {
 				tokens = append(tokens, *usage)
 			}
 			require.Equal(t, tc.wantTokens, tokens)
+		})
+	}
+}
+
+func gzipRequestBody(t *testing.T, body string) []byte {
+	t.Helper()
+	var buf bytes.Buffer
+	w := gzip.NewWriter(&buf)
+	_, err := io.WriteString(w, body)
+	require.NoError(t, err)
+	require.NoError(t, w.Close())
+	return buf.Bytes()
+}
+
+func TestForwardingEncodedRequest(t *testing.T) {
+	t.Parallel()
+	const streaming = `{"model":"gpt-test", "stream":true,"extra":42,"messages":[{"role":"user","content":"hi"}]}`
+	const withUsage = `{"model":"gpt-test", "stream":true,"extra":42,"messages":[{"role":"user","content":"hi"}],"stream_options":{"include_usage":true}}`
+	const blocking = `{"model":"gpt-test","metadata":{"user_id":"user_abc_session_body"},"messages":[{"role":"user","content":"hi"}]}`
+	const invalidStreamOptions = `{"model":"gpt-test","stream":true,"stream_options":"usage","messages":[{"role":"user","content":"hi"}]}`
+	var zstdBody, brBody, deflateBody bytes.Buffer
+	zw, err := zstd.NewWriter(&zstdBody)
+	require.NoError(t, err)
+	for _, w := range []io.WriteCloser{zw, brotli.NewWriter(&brBody), zlib.NewWriter(&deflateBody)} {
+		_, err := io.WriteString(w, streaming)
+		require.NoError(t, err)
+		require.NoError(t, w.Close())
+	}
+
+	for _, tc := range []struct {
+		name          string
+		encodings     []string
+		wire          []byte
+		sessionHeader string
+		wantSession   *string
+		wantModel     string
+		// wantForwarded is nil when decoding fails and the original wire bytes
+		// and Content-Encoding headers must be forwarded unchanged.
+		wantForwarded []byte
+	}{
+		{name: "Blocking", encodings: []string{"GZip"}, wire: gzipRequestBody(t, blocking), wantModel: "gpt-test", wantSession: new("body"), wantForwarded: []byte(blocking)},
+		{name: "AlreadyIncludesUsage", encodings: []string{"gzip"}, wire: gzipRequestBody(t, withUsage), wantModel: "gpt-test", wantForwarded: []byte(withUsage)},
+		{name: "RewriteGzip", encodings: []string{"GZip"}, wire: gzipRequestBody(t, streaming), wantModel: "gpt-test", wantForwarded: []byte(withUsage)},
+		{name: "RewriteZstd", encodings: []string{"zstd"}, wire: zstdBody.Bytes(), wantModel: "gpt-test", wantForwarded: []byte(withUsage)},
+		{name: "RewriteBrotli", encodings: []string{"br"}, wire: brBody.Bytes(), wantModel: "gpt-test", wantForwarded: []byte(withUsage)},
+		{name: "RewriteDeflate", encodings: []string{"deflate"}, wire: deflateBody.Bytes(), wantModel: "gpt-test", wantForwarded: []byte(withUsage)},
+		// The model and rewrite still apply even when prompt extraction fails.
+		{
+			name:          "MissingMessages",
+			encodings:     []string{"gzip"},
+			wire:          gzipRequestBody(t, `{"model":"gpt-test","stream":true}`),
+			wantModel:     "gpt-test",
+			wantForwarded: []byte(`{"model":"gpt-test","stream":true,"stream_options":{"include_usage":true}}`),
+		},
+		{
+			name:          "InvalidStreamOptions",
+			encodings:     []string{"gzip"},
+			wire:          gzipRequestBody(t, invalidStreamOptions),
+			wantModel:     "gpt-test",
+			wantForwarded: []byte(invalidStreamOptions),
+		},
+		// Even valid-looking JSON is opaque if decoding fails.
+		{name: "Unsupported", encodings: []string{"compress"}, wire: []byte(streaming)},
+		{name: "Corrupt", encodings: []string{"gzip"}, wire: []byte(streaming), sessionHeader: "header", wantSession: new("header")},
+		{name: "Stacked", encodings: []string{"gzip", "br"}, wire: gzipRequestBody(t, streaming)},
+		{name: "DecodedTooLarge", encodings: []string{"gzip"}, wire: gzipRequestBody(t, streaming+strings.Repeat(" ", routing.MaxRequestBodyBytes))},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			h := newTestForwardingHandler(t, provider.NewOpenAI(config.OpenAI{BaseURL: "https://upstream.example.test"}), nil)
+			rec := &testutil.MockRecorder{}
+			h.recorder = rec
+			const reply = `{"id":"msg_1","model":"upstream-model","usage":{"completion_tokens":5}}`
+			h.transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
+				defer r.Body.Close()
+				body, err := io.ReadAll(r.Body)
+				assert.NoError(t, err)
+				if tc.wantForwarded != nil {
+					assert.Empty(t, r.Header.Values("Content-Encoding"))
+					assert.Empty(t, r.Header.Get("Repr-Digest"))
+					assert.NotContains(t, r.Trailer, "Content-Digest")
+					assert.Equal(t, tc.wantForwarded, body)
+				} else {
+					assert.Equal(t, tc.encodings, r.Header.Values("Content-Encoding"))
+					assert.Equal(t, "original", r.Header.Get("Repr-Digest"))
+					assert.Equal(t, "original", r.Trailer.Get("Content-Digest"))
+					assert.Equal(t, tc.wire, body)
+				}
+				assert.Equal(t, "keep", r.Trailer.Get("X-Trailer"))
+				assert.EqualValues(t, len(body), r.ContentLength)
+				require.NotNil(t, r.GetBody)
+				replay, err := r.GetBody()
+				require.NoError(t, err)
+				defer replay.Close()
+				replayed, err := io.ReadAll(replay)
+				assert.NoError(t, err)
+				assert.Equal(t, body, replayed)
+				return &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": {"application/json"}}, Body: io.NopCloser(strings.NewReader(reply))}, nil
+			})
+			req := requestWithAuth(t, bytes.NewReader(tc.wire))
+			req.Header["Content-Encoding"] = slices.Clone(tc.encodings)
+			req.Header.Set("Repr-Digest", "original")
+			req.Trailer = http.Header{"Content-Digest": {"original"}, "X-Trailer": {"keep"}}
+			req.Header.Set("User-Agent", "claude-cli/2.0.67")
+			if tc.sessionHeader != "" {
+				req.Header.Set("X-Claude-Code-Session-Id", tc.sessionHeader)
+			}
+			response := httptest.NewRecorder()
+			h.ServeHTTP(response, req)
+			require.NoError(t, h.inflight.Shutdown(codertestutil.Context(t, codertestutil.WaitLong)))
+
+			require.Equal(t, http.StatusOK, response.Code)
+			require.Equal(t, reply, response.Body.String())
+			require.Equal(t, tc.encodings, req.Header.Values("Content-Encoding"))
+			require.Equal(t, "original", req.Trailer.Get("Content-Digest"))
+			starts := rec.RecordedInterceptions()
+			require.Len(t, starts, 1)
+			require.Equal(t, tc.wantModel, starts[0].Model)
+			require.Equal(t, tc.wantSession, starts[0].ClientSessionID)
+			tokens := rec.RecordedTokenUsages()
+			require.Len(t, tokens, 1, "request decoding failures must not prevent response extraction")
+			require.EqualValues(t, 5, tokens[0].Output)
 		})
 	}
 }

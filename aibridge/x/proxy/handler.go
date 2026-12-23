@@ -1,11 +1,9 @@
 package proxy
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"log"
 	"net/http"
 	"net/http/httputil"
@@ -73,12 +71,8 @@ type forwardedRequest struct {
 	// the route has no extractor yet.
 	extractor extractors.Extractor
 
-	// outbound is the request passed to the reverse proxy, set by start once
-	// the request body has been read. Nil otherwise.
-	outbound *http.Request
-	// requestBody captures the outbound request body for replay. Set with
-	// outbound.
-	requestBody *replaybody.TeeBuffer
+	// request is set only after the entire request body has been captured.
+	request *capturedRequest
 
 	// status is the final upstream response status, set by forward.
 	// Zero when no upstream response was accepted.
@@ -176,8 +170,8 @@ func (fr *forwardedRequest) serve(w http.ResponseWriter, r *http.Request) {
 	// runs, so it sees the interception ID that start adds.
 	defer func() { fr.finish(ctx, release) }()
 	defer func() {
-		if fr.requestBody != nil {
-			_ = fr.requestBody.Close()
+		if fr.request != nil {
+			_ = fr.request.Close()
 		}
 	}()
 	r = r.WithContext(ctx)
@@ -186,10 +180,9 @@ func (fr *forwardedRequest) serve(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	fr.outbound = fr.outbound.WithContext(ctx)
 
 	route := strings.TrimPrefix(r.URL.Path, "/"+fr.handler.provider.Name())
-	fr.err = fr.handler.breaker.Execute(route, "", w, fr.forward)
+	fr.err = fr.handler.breaker.Execute(route, fr.startRecord.Model, w, fr.forward)
 	if fr.err != nil {
 		span.SetStatus(codes.Error, "forwarding failed")
 	}
@@ -218,22 +211,8 @@ func (fr *forwardedRequest) start(ctx context.Context, w http.ResponseWriter, r 
 	if !fr.readRequest(ctx, w, r) {
 		return ctx, false
 	}
-	record.ClientSessionID = aibclient.GuessSessionIDFromPayload(aibclient.Type(record.Client), r, fr.requestBody.Bytes())
-	// Routes without an extractor yet are forwarded and recorded without the
-	// facts it would add.
-	if extractor := fr.handler.provider.CreateExtractor(r.URL.Path, logger); extractor != nil {
-		// Extraction failures only lose recording facts, the request is still
-		// forwarded.
-		if err := extractor.ExtractRequest(ctx, fr.requestBody.Bytes(), record); err != nil {
-			logger.Warn(ctx, "failed to extract request facts", slog.Error(err))
-		}
-		if body, err := extractor.RewriteRequest(fr.requestBody.Bytes()); err != nil {
-			logger.Warn(ctx, "failed to rewrite request", slog.Error(err))
-		} else {
-			fr.setOutboundBody(body)
-		}
-		fr.extractor = extractor
-	}
+	fr.extractor = fr.handler.provider.CreateExtractor(r.URL.Path, logger)
+	fr.extractRequest(ctx, record)
 
 	// The start record must exist before forwarding or recording its end.
 	if err := fr.handler.recorder.RecordInterception(ctx, record); err != nil {
@@ -248,24 +227,11 @@ func (fr *forwardedRequest) start(ctx context.Context, w http.ResponseWriter, r 
 	return ctx, true
 }
 
-// readRequest reads the complete request body through a replay capture, then
-// rewinds the outbound request so forwarding sends the same bytes. It sets
-// fr.outbound and fr.requestBody. On failure it writes the rejection and
-// reports false.
+// readRequest captures r for forwarding. On failure it writes the rejection
+// response and reports false.
 func (fr *forwardedRequest) readRequest(ctx context.Context, w http.ResponseWriter, r *http.Request) bool {
-	outbound, capture := replaybody.NewRequest(r)
-	// Closing the capture unblocks a stalled body read, so cancellation,
-	// including inflight gate shutdown, releases the request.
-	stop := context.AfterFunc(ctx, func() { _ = capture.Close() })
-	_, err := io.Copy(io.Discard, outbound.Body)
-	stop()
-	var replay io.ReadCloser
-	if err == nil {
-		// Rewind so forwarding sends the captured bytes.
-		replay, err = outbound.GetBody()
-	}
+	req, err := captureRequest(ctx, r)
 	if err != nil {
-		_ = capture.Close()
 		trace.SpanFromContext(ctx).SetStatus(codes.Error, "failed to read request body")
 		if ctx.Err() != nil {
 			fr.logger.Debug(ctx, "request canceled while reading its body", slog.Error(context.Cause(ctx)))
@@ -284,31 +250,37 @@ func (fr *forwardedRequest) readRequest(ctx context.Context, w http.ResponseWrit
 		http.Error(w, "failed to read request body", http.StatusBadRequest)
 		return false
 	}
-	_ = outbound.Body.Close()
-	outbound.Body = replay
-	fr.outbound = outbound
-	fr.requestBody = capture
+	fr.request = req
 	return true
 }
 
-// setOutboundBody replaces the body forwarded upstream. GetBody replays it for
-// key failover retries.
-func (fr *forwardedRequest) setOutboundBody(body []byte) {
-	_ = fr.outbound.Body.Close()
-	// An empty body stays http.NoBody, so it is not sent chunked.
-	if len(body) == 0 {
-		fr.outbound.Body = http.NoBody
-		fr.outbound.GetBody = func() (io.ReadCloser, error) { return http.NoBody, nil }
-		fr.outbound.ContentLength = 0
+// extractRequest decodes the captured body for session and fact extraction and
+// replaces the outbound body when decoded or rewritten. Failures only lose
+// recording facts or skip rewriting; on decode failure the original wire bytes
+// are forwarded unchanged.
+func (fr *forwardedRequest) extractRequest(ctx context.Context, record *recorder.InterceptionRecord) {
+	payload, decoded, err := fr.request.Decode()
+	record.ClientSessionID = aibclient.GuessSessionIDFromPayload(aibclient.Type(record.Client), fr.request.outbound, payload)
+	if err != nil {
+		fr.logger.Warn(ctx, "failed to decode request body, forwarding original body", slog.Error(err))
 		return
 	}
-	fr.outbound.Body = io.NopCloser(bytes.NewReader(body))
-	fr.outbound.GetBody = func() (io.ReadCloser, error) {
-		return io.NopCloser(bytes.NewReader(body)), nil
+
+	changed := decoded
+	if fr.extractor != nil {
+		if err := fr.extractor.ExtractRequest(ctx, payload, record); err != nil {
+			fr.logger.Warn(ctx, "failed to extract request facts", slog.Error(err))
+		}
+		if rewritten, err := fr.extractor.RewriteRequest(payload); err != nil {
+			fr.logger.Warn(ctx, "failed to rewrite request", slog.Error(err))
+		} else if rewritten != nil {
+			payload = rewritten
+			changed = true
+		}
 	}
-	// prepareForwardingHeaders drops the client's Content-Length header, so the
-	// transport sends this length.
-	fr.outbound.ContentLength = int64(len(body))
+	if changed {
+		fr.request.SetOutboundBody(payload)
+	}
 }
 
 // finish records the response facts and how the interception ended, then
@@ -549,13 +521,13 @@ func (h *forwardingHandler) checkRequest(w http.ResponseWriter, r *http.Request)
 		AgentFirewallSequenceNumber: firewallSequence,
 		CredentialKind:              cred.Kind(),
 		CredentialHint:              cred.Hint(),
-		// forwardedRequest.start sets ClientSessionID, Model and CorrelatingToolCallID.
+		// forwardedRequest.extractRequest sets ClientSessionID, Model and CorrelatingToolCallID.
 	}
 
 	return logger, ir, cred
 }
 
-// forward proxies fr.outbound upstream and writes the final response after key
+// forward proxies the captured request and writes the final response after key
 // failover to w. When no upstream response is accepted, it writes an error
 // response and returns the cause.
 func (fr *forwardedRequest) forward(w http.ResponseWriter) (err error) {
@@ -604,6 +576,6 @@ func (fr *forwardedRequest) forward(w http.ResponseWriter) (err error) {
 		},
 		ErrorLog: fr.handler.errorLog,
 	}
-	proxy.ServeHTTP(w, fr.outbound)
+	proxy.ServeHTTP(w, fr.request.outbound)
 	return err
 }

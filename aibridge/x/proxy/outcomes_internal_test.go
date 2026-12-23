@@ -1,6 +1,7 @@
 package proxy
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io"
@@ -158,8 +159,8 @@ func TestForwardingTransportOutcomes(t *testing.T) {
 			require.Equal(t, 1, calls)
 			require.Zero(t, reqBody.closes.Load(), "the server closes the request body after the handler returns")
 			require.EqualValues(t, 1, reqBody.eofs.Load())
-			require.NotNil(t, call.requestBody, "forwarding must prepare the request body")
-			replayed, err := call.requestBody.Wait(codertestutil.Context(t, codertestutil.WaitLong))
+			require.NotNil(t, call.request, "forwarding must prepare the request body")
+			replayed, err := call.request.body.Wait(codertestutil.Context(t, codertestutil.WaitLong))
 			require.NoError(t, err)
 			require.Equal(t, "not JSON", string(replayed))
 			require.EqualValues(t, 1, reqBody.eofs.Load(), "replay must not read completed input again")
@@ -241,7 +242,7 @@ func TestForwardingBodyFailures(t *testing.T) {
 
 			require.Equal(t, tc.wantStatus, response.Code)
 			require.Empty(t, rec.RecordedInterceptions(), "rejected requests must not record a start")
-			require.Nil(t, call.requestBody, "rejected requests must not keep the capture")
+			require.Nil(t, call.request, "rejected requests must not keep the capture")
 			require.LessOrEqual(t, read.Load(), tc.maxRead, "failure must stop reading input")
 		})
 	}
@@ -437,8 +438,8 @@ func TestForwardingCircuitBreaker(t *testing.T) {
 	tripped.serve(httptest.NewRecorder(), requestWithAuth(t, nil))
 	require.Equal(t, http.StatusServiceUnavailable, tripped.status)
 	require.NoError(t, tripped.err)
-	require.NotNil(t, tripped.requestBody)
-	replay, err := tripped.outbound.GetBody()
+	require.NotNil(t, tripped.request)
+	replay, err := tripped.request.outbound.GetBody()
 	require.NoError(t, err)
 	require.Equal(t, http.NoBody, replay, "known empty bodies must not become chunked requests")
 
@@ -450,6 +451,19 @@ func TestForwardingCircuitBreaker(t *testing.T) {
 	require.Nil(t, rejected.responseBody)
 
 	require.EqualValues(t, 1, calls.Load(), "the 503 must trip the breaker")
+
+	// A compressed request trips the same breaker as a plain request for
+	// that model, independently of the empty model and other models.
+	const modelA = `{"model":"a","messages":[{"role":"user","content":"hi"}]}`
+	const modelB = `{"model":"b","messages":[{"role":"user","content":"hi"}]}`
+	compressed := requestWithAuth(t, bytes.NewReader(gzipRequestBody(t, modelA)))
+	compressed.Header.Set("Content-Encoding", "gzip")
+	h.ServeHTTP(httptest.NewRecorder(), compressed)
+	require.EqualValues(t, 2, calls.Load(), "model A must have its own breaker")
+	h.ServeHTTP(httptest.NewRecorder(), requestWithAuth(t, strings.NewReader(modelA)))
+	require.EqualValues(t, 2, calls.Load(), "model A's breaker must be open")
+	h.ServeHTTP(httptest.NewRecorder(), requestWithAuth(t, strings.NewReader(modelB)))
+	require.EqualValues(t, 3, calls.Load(), "model B must still reach upstream")
 }
 
 // A client that aborts a healthy stream must not count as an upstream failure.

@@ -144,10 +144,10 @@ func (e *messagesExtractor) ExtractRequest(_ context.Context, reqBody []byte, st
 	return nil
 }
 
-// RewriteRequest returns reqBody unchanged: Messages responses carry every
-// recorded fact by default.
-func (*messagesExtractor) RewriteRequest(reqBody []byte) ([]byte, error) {
-	return reqBody, nil
+// RewriteRequest returns nil: Messages responses carry every recorded fact by
+// default.
+func (*messagesExtractor) RewriteRequest([]byte) ([]byte, error) {
+	return nil, nil
 }
 
 func (e *messagesExtractor) ExtractResponse(ctx context.Context, statusCode int, header http.Header, body []byte) (ResponseResult, error) {
