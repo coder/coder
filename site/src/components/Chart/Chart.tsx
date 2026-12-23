@@ -108,6 +108,7 @@ export const ChartContainer: React.FC<ChartContainerProps> = ({
 					"[&_.recharts-sector[stroke='#fff']]:stroke-transparent",
 					"[&_.recharts-sector]:outline-hidden",
 					"[&_.recharts-surface]:outline-hidden",
+					"[&_.recharts-surface:focus-visible]:outline-2 [&_.recharts-surface:focus-visible]:outline-solid [&_.recharts-surface:focus-visible]:outline-content-link",
 					"[&_.recharts-text]:fill-content-secondary [&_.recharts-text]:font-medium",
 					"[&_.recharts-cartesian-axis-line]:stroke-[hsl(var(--border-default))]",
 					className,
