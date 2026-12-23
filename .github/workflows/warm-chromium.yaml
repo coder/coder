@@ -15,8 +15,12 @@ jobs:
     if: github.ref == 'refs/heads/main'
     strategy:
       matrix:
-        os: [ubuntu-22.04, ubuntu-24.04]
-    runs-on: ${{ matrix.os }}
+        include:
+          - os: ubuntu-22.04
+            depot: depot-ubuntu-22.04-8
+          - os: ubuntu-24.04
+            depot: depot-ubuntu-24.04-16
+    runs-on: ${{ github.repository_owner == 'coder' && matrix.depot || matrix.os }}
     permissions:
       contents: read
     steps:
@@ -24,25 +28,15 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Package Chromium
-        id: bundle
-        shell: bash
-        env:
-          VERSION: ${{ inputs.version }}
-          PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/browsers
-        run: |
-          version=${VERSION:-$(node -p "require('./site/package.json').devDependencies['@playwright/test']")}
-          name=$(bash .github/actions/setup-chromium/bundle-name.sh "$version")
-          cd "$RUNNER_TEMP"
-          npm exec --yes --ignore-scripts --package="playwright-core@$version" -- playwright-core install chromium
-          tar --zstd --exclude=./.links -cf chromium.tar.zst -C "$PLAYWRIGHT_BROWSERS_PATH" .
-          echo "name=$name" >> "$GITHUB_OUTPUT"
-
-      - name: Publish Chromium
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      - uses: ./.github/actions/setup-chromium
+        id: chromium
         with:
-          name: ${{ steps.bundle.outputs.name }}
-          path: ${{ runner.temp }}/chromium.tar.zst
-          compression-level: 0
-          if-no-files-found: error
-          retention-days: 90
+          warm: "true"
+          version: ${{ inputs.version }}
+
+      - name: Save Chromium
+        if: steps.chromium.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ steps.chromium.outputs.key }}

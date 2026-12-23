@@ -1,16 +1,50 @@
 name: Set up Chromium
-description: Restore Chromium from the manual warmer or install it from Playwright.
+description: Restore the Playwright browser or install it on a cache miss.
+inputs:
+  warm:
+    description: Install without site dependencies for the manual warmer.
+    default: "false"
+  version:
+    description: Exact Playwright version to warm instead of the site pin.
+    default: ""
+outputs:
+  key:
+    description: Cache key for this browser installation.
+    value: ${{ steps.browser.outputs.key }}
+  cache-hit:
+    description: Whether the browser cache was restored.
+    value: ${{ steps.restore.outputs.cache-hit }}
 runs:
   using: composite
   steps:
-    - name: Restore Chromium
+    - id: browser
       shell: bash
-      working-directory: site
       env:
-        GH_TOKEN: ${{ github.token }}
-      run: bash "$GITHUB_ACTION_PATH/restore.sh"
+        PLAYWRIGHT_VERSION: ${{ inputs.version }}
+      run: |
+        source /etc/os-release
+        version=${PLAYWRIGHT_VERSION:-$(node -p "require('./site/package.json').devDependencies['@playwright/test']")}
+        [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo 'Expected an exact Playwright version.' >&2; exit 1; }
+        echo "version=$version" >> "$GITHUB_OUTPUT"
+        echo "key=playwright-chromium-v1-$ID-$VERSION_ID-$RUNNER_ARCH-$version" >> "$GITHUB_OUTPUT"
+
+    - id: restore
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      continue-on-error: true
+      with:
+        path: ~/.cache/ms-playwright
+        key: ${{ steps.browser.outputs.key }}
 
     - name: Install Chromium
+      if: inputs.warm != 'true'
       shell: bash
       working-directory: site
       run: pnpm exec playwright install chromium
+
+    - name: Install Chromium for the cache
+      if: inputs.warm == 'true' && steps.restore.outputs.cache-hit != 'true'
+      shell: bash
+      working-directory: ${{ runner.temp }}
+      env:
+        VERSION: ${{ steps.browser.outputs.version }}
+      run: npm exec --yes --ignore-scripts --package="playwright-core@$VERSION" -- playwright-core install chromium

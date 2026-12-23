@@ -1192,9 +1192,6 @@ jobs:
         working-directory: site
 
   test-e2e:
-    permissions:
-      contents: read
-      actions: read
     runs-on: ${{ github.repository_owner == 'coder' && 'depot-ubuntu-22.04-8' || 'ubuntu-latest' }}
     needs: changes
     strategy:
@@ -1330,7 +1327,6 @@ jobs:
     permissions:
       contents: read
       id-token: write
-      actions: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -1344,9 +1340,6 @@ jobs:
           inputs-changed: ${{ needs.changes.outputs.pixel-inputs }}
 
   storybook:
-    permissions:
-      contents: read
-      actions: read
     name: Storybook
     needs: changes
     if: needs.changes.outputs.storybook == 'standard'
