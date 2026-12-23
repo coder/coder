@@ -5,11 +5,7 @@ import {
 	type SubscriptionOptions,
 } from "../utils/webSocketReconnectController";
 import { encodePathSegment } from "./encodePathSegment";
-import {
-	type FollowLogsOptions,
-	followLogs,
-	type LogRecovery,
-} from "./followLogs";
+import { type FollowLogsOptions, followLogs } from "./followLogs";
 import {
 	isAgentLog,
 	isBuildLog,
@@ -37,8 +33,11 @@ type WebSocketRequest = {
 /** Install onText before returning the connecting socket. Async transports own errors until handoff. */
 export type WebSocketTransport = (request: WebSocketRequest) => SocketResult;
 
+/** Watchers retry every drop until disposed. Observe onStateChange for "retrying". */
 type WatchOptions<T> = SubscriptionOptions & {
+	/** A validated value. Snapshot streams send a complete value on each connection. */
 	onMessage: (value: T) => void;
+	/** A frame was rejected, or the server sent an error event and the stream reconnects. */
 	onError: (error: unknown) => void;
 };
 
@@ -50,13 +49,15 @@ export type InboxFilters = {
 	targets?: readonly string[];
 };
 
-/** Construct a request to follow agent or build logs after an exclusive ID. */
-export function buildLogStreamRequest(
+function logStreamRequest(
 	apiRoute: string,
-	{ after, noCompression }: { after?: number; noCompression?: boolean },
+	after: number,
+	noCompression = false,
 ) {
-	const searchParams: Record<string, string> = { follow: "true" };
-	if (after !== undefined) searchParams.after = String(after);
+	const searchParams: Record<string, string> = {
+		follow: "true",
+		after: String(after),
+	};
 	if (noCompression) searchParams.no_compression = "";
 	return { apiRoute, searchParams };
 }
@@ -64,16 +65,6 @@ export function buildLogStreamRequest(
 /** Request workspace snapshots as WebSocket event envelopes. */
 export const workspaceWatchRequest = (id: string) => ({
 	apiRoute: `/api/v2/workspaces/${encodePathSegment(id)}/watch-ws`,
-});
-
-/** Request agent metadata as WebSocket event envelopes. */
-export const agentMetadataWatchRequest = (id: string) => ({
-	apiRoute: `/api/v2/workspaceagents/${encodePathSegment(id)}/watch-metadata-ws`,
-});
-
-/** Request complete container lists for a connected agent. */
-export const agentContainersWatchRequest = (id: string) => ({
-	apiRoute: `/api/v2/workspaceagents/${encodePathSegment(id)}/containers/watch`,
 });
 
 /** Request new inbox notifications matching the supplied filters. */
@@ -91,33 +82,11 @@ export function inboxWatchRequest({
 	return { apiRoute: "/api/v2/notifications/inbox/watch", searchParams };
 }
 
-/** API path for batches of workspace agent logs. */
-export const agentLogsPath = (id: string) =>
-	`/api/v2/workspaceagents/${encodePathSegment(id)}/logs`;
-
-/** API path for the provisioner logs of a workspace build. */
-export const buildLogsPath = (id: string) =>
-	`/api/v2/workspacebuilds/${encodePathSegment(id)}/logs`;
-
 type Route = Pick<WebSocketRequest, "apiRoute" | "searchParams">;
 
-function requireLogRecovery<T>(recovery: LogRecovery<T> | undefined) {
-	if (!recovery)
-		throw new Error("Configure log recovery before following logs");
-	return recovery;
-}
-
-type LogRecoveryOptions = {
-	buildLogs?: LogRecovery<ProvisionerJobLog>;
-	agentLogs?: LogRecovery<WorkspaceAgentLog>;
-};
-
-/** Watch live data with automatic recovery. Only log followers need status and final-read callbacks. */
+/** Watch live data with automatic recovery. */
 export class WebSocketApi {
-	constructor(
-		private readonly open: WebSocketTransport,
-		private readonly recovery: LogRecoveryOptions = {},
-	) {}
+	constructor(private readonly open: WebSocketTransport) {}
 
 	private connect(
 		route: Route,
@@ -127,7 +96,9 @@ export class WebSocketApi {
 	) {
 		const messages = new OneWayMessages<unknown>(signal);
 		messages.add(({ parsedMessage, parseError }) => {
-			if (parseError) onError(parseError);
+			// JSON.parse errors may quote the payload in a user-facing message.
+			if (parseError)
+				onError(new Error("Received a malformed stream message."));
 			else receive(parsedMessage);
 		});
 		return this.open({ ...route, signal, onText: messages.receive });
@@ -136,15 +107,15 @@ export class WebSocketApi {
 	private watch<T>(
 		route: Route,
 		options: WatchOptions<T>,
-		decode: (data: unknown) => T | undefined,
+		decode: (frame: unknown, fail: (error: unknown) => void) => T | undefined,
 	) {
 		const { onMessage, onError, retryPolicy, onStateChange } = options;
 		return createWebSocketReconnectController({
 			...retryPolicy,
 			onStateChange,
-			connect: (signal) =>
+			connect: (signal, fail) =>
 				this.connect(route, signal, onError, (frame) => {
-					const value = decode(frame);
+					const value = decode(frame, fail);
 					if (value !== undefined) onMessage(value);
 				}),
 		});
@@ -167,7 +138,9 @@ export class WebSocketApi {
 		options: WatchOptions<WorkspaceAgentMetadata[]>,
 	) {
 		return this.watch(
-			agentMetadataWatchRequest(id),
+			{
+				apiRoute: `/api/v2/workspaceagents/${encodePathSegment(id)}/watch-metadata-ws`,
+			},
 			options,
 			eventData(options.onError, (data) =>
 				isMetadataSnapshot(data) ? data : undefined,
@@ -180,18 +153,24 @@ export class WebSocketApi {
 		id: string,
 		options: WatchOptions<WorkspaceAgentListContainersResponse>,
 	) {
-		return this.watch(agentContainersWatchRequest(id), options, (data) => {
-			if (isRecord(data)) {
-				// Go encodes nil slices as null when the last container disappears.
-				const containers = data.containers === null ? [] : data.containers;
-				const devcontainers =
-					data.devcontainers === null ? [] : data.devcontainers;
-				if (Array.isArray(containers) && Array.isArray(devcontainers)) {
-					return { ...data, containers, devcontainers };
+		return this.watch(
+			{
+				apiRoute: `/api/v2/workspaceagents/${encodePathSegment(id)}/containers/watch`,
+			},
+			options,
+			(data) => {
+				if (isRecord(data)) {
+					// Go encodes nil slices as null when the last container disappears.
+					const containers = data.containers === null ? [] : data.containers;
+					const devcontainers =
+						data.devcontainers === null ? [] : data.devcontainers;
+					if (Array.isArray(containers) && Array.isArray(devcontainers)) {
+						return { ...data, containers, devcontainers };
+					}
 				}
-			}
-			options.onError(new Error("Invalid container list"));
-		});
+				options.onError(new Error("Received an invalid container list."));
+			},
+		);
 	}
 
 	/** Resubscribe to inbox events. Notifications missed during an outage are not replayed. */
@@ -200,48 +179,48 @@ export class WebSocketApi {
 	) {
 		return this.watch(inboxWatchRequest(options), options, (data) => {
 			if (isNotification(data)) return data;
-			options.onError(new Error("Invalid notification payload"));
+			options.onError(new Error("Received an invalid notification."));
 		});
 	}
 
 	/** Resume agent log batches by ID until the agent leaves the latest build. */
-	followWorkspaceAgentLogs(
+	followAgentLogs(
 		id: string,
 		options: FollowLogsOptions<WorkspaceAgentLog> & {
+			/** Ask the server not to compress frames, for clients that mishandle large ones. */
 			noCompression?: boolean;
 		},
 	) {
-		const path = agentLogsPath(id);
-		const { noCompression, onError } = options;
 		return followLogs(options, {
 			id,
 			isLog: isAgentLog,
-			recovery: requireLogRecovery(this.recovery.agentLogs),
 			initialAfter: options.after ?? 0,
 			connect: (signal, after, onBatch) =>
 				this.connect(
-					buildLogStreamRequest(path, { after, noCompression }),
+					logStreamRequest(
+						`/api/v2/workspaceagents/${encodePathSegment(id)}/logs`,
+						after,
+						options.noCompression,
+					),
 					signal,
-					onError,
+					options.onError,
 					onBatch,
 				),
 		});
 	}
 
 	/** Deliver build logs once per ID, reconciling the tail after completion. */
-	followWorkspaceBuildLogs(
-		id: string,
-		options: FollowLogsOptions<ProvisionerJobLog>,
-	) {
-		const path = buildLogsPath(id);
+	followBuildLogs(id: string, options: FollowLogsOptions<ProvisionerJobLog>) {
 		return followLogs(options, {
 			id,
 			isLog: isBuildLog,
-			recovery: requireLogRecovery(this.recovery.buildLogs),
 			initialAfter: options.after ?? -1,
 			connect: (signal, after, onBatch) =>
 				this.connect(
-					buildLogStreamRequest(path, { after }),
+					logStreamRequest(
+						`/api/v2/workspacebuilds/${encodePathSegment(id)}/logs`,
+						after,
+					),
 					signal,
 					options.onError,
 					(log) => onBatch([log]),
@@ -254,11 +233,13 @@ function eventData<T>(
 	onError: (error: unknown) => void,
 	decode: (data: unknown) => T | undefined,
 ) {
-	return (event: unknown) => {
+	return (event: unknown, fail: (error: unknown) => void) => {
 		if (isRecord(event)) {
 			if (event.type === "ping") return;
 			if (event.type === "error") {
+				// An error means a missed or stalled update; reconnecting sends a new snapshot.
 				onError(event.data);
+				fail(event.data);
 				return;
 			}
 			if (event.type === "data") {
@@ -266,7 +247,7 @@ function eventData<T>(
 				if (data !== undefined) return data;
 			}
 		}
-		onError(new Error("Invalid snapshot payload"));
+		onError(new Error("Received an invalid snapshot."));
 	};
 }
 

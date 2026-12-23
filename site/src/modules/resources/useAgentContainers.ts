@@ -1,6 +1,6 @@
-import { useEffect, useEffectEvent } from "react";
+import { useEffect } from "react";
 import { useQuery, useQueryClient } from "react-query";
-import { watchAgentContainers } from "#/api/api";
+import { browserStreams } from "#/api/api";
 import {
 	workspaceAgentContainers,
 	workspaceAgentContainersKey,
@@ -8,57 +8,49 @@ import {
 import type {
 	WorkspaceAgent,
 	WorkspaceAgentDevcontainer,
-	WorkspaceAgentListContainersResponse,
 } from "#/api/typesGenerated";
-import { toast } from "#/components/Toaster/toast";
+import { createStreamNotice } from "#/utils/streamNotice";
 
 export function useAgentContainers(
 	agent: WorkspaceAgent,
 ): readonly WorkspaceAgentDevcontainer[] | undefined {
 	const queryClient = useQueryClient();
-	const queryKey = workspaceAgentContainersKey(agent.id);
 
 	const {
 		data: devcontainers,
-		error: queryError,
-		isLoading: queryIsLoading,
+		isLoadingError,
+		isPending,
 	} = useQuery({
 		...workspaceAgentContainers(agent),
 		select: (res) => res.devcontainers,
 	});
 
-	const updateDevcontainersCache = useEffectEvent(
-		async (data: WorkspaceAgentListContainersResponse) => {
-			queryClient.setQueryData(queryKey, data);
-		},
-	);
-
 	useEffect(() => {
-		if (agent.status !== "connected" || queryIsLoading || queryError) {
+		if (agent.status !== "connected" || isPending || isLoadingError) {
 			return;
 		}
 
-		const socket = watchAgentContainers(agent.id);
-
-		socket.addEventListener("message", (event) => {
-			if (event.parseError) {
-				toast.error("Failed to update containers.", {
-					description: "Please try refreshing the page.",
-				});
-				return;
-			}
-
-			updateDevcontainersCache(event.parsedMessage);
-		});
-
-		socket.addEventListener("error", () => {
-			toast.error("Failed to load containers.", {
-				description: "Please try refreshing the page.",
-			});
-		});
-
-		return () => socket.close();
-	}, [agent.id, agent.status, queryIsLoading, queryError]);
+		const queryKey = workspaceAgentContainersKey(agent.id);
+		const notice = createStreamNotice(
+			`Live container updates for "${agent.name}" are unavailable.`,
+		);
+		return browserStreams.watchAgentContainers(agent.id, {
+			onError: (error) => notice.showError(error, "Unable to load containers."),
+			onStateChange: notice.onStateChange,
+			onMessage(data) {
+				notice.clear();
+				void queryClient.cancelQueries({ queryKey, exact: true });
+				queryClient.setQueryData(queryKey, data);
+			},
+		}).dispose;
+	}, [
+		agent.id,
+		agent.name,
+		agent.status,
+		isPending,
+		isLoadingError,
+		queryClient,
+	]);
 
 	return devcontainers;
 }

@@ -21,7 +21,6 @@
  */
 import globalAxios, { type AxiosInstance, isAxiosError } from "axios";
 import type dayjs from "dayjs";
-import userAgentParser from "ua-parser-js";
 import { openBrowserWebSocket } from "../utils/browserWebSocket";
 import { delay } from "../utils/delay";
 import {
@@ -40,13 +39,9 @@ import type {
 } from "./typesGenerated";
 import * as TypesGen from "./typesGenerated";
 import {
-	agentContainersWatchRequest,
-	agentLogsPath,
-	agentMetadataWatchRequest,
-	buildLogStreamRequest,
-	buildLogsPath,
 	type InboxFilters,
 	inboxWatchRequest,
+	WebSocketApi,
 	workspaceWatchRequest,
 } from "./webSocketApi";
 
@@ -62,29 +57,16 @@ export const SessionTokenCookie = "coder_session_token";
 export const watchWorkspace = (id: string) =>
 	new OneWayWebSocket<TypesGen.ServerSentEvent>(workspaceWatchRequest(id));
 
-/** Each data event contains the agent's complete metadata list. */
-export const watchAgentMetadata = (id: string) =>
-	new OneWayWebSocket<TypesGen.ServerSentEvent>(agentMetadataWatchRequest(id));
-
-/** Each frame contains the connected agent's complete container list. */
-export const watchAgentContainers = (id: string) =>
-	new OneWayWebSocket<TypesGen.WorkspaceAgentListContainersResponse>(
-		agentContainersWatchRequest(id),
-	);
-
-/** Follow batches of agent logs after the supplied log ID. */
-export const watchWorkspaceAgentLogs = (
-	agentId: string,
-	options?: { after?: number },
-) =>
-	new OneWayWebSocket<TypesGen.WorkspaceAgentLog[]>(
-		// Safari 16.5 can drop large compressed agent log batches.
-		buildLogStreamRequest(agentLogsPath(agentId), {
-			after: options?.after,
-			noCompression:
-				userAgentParser(navigator.userAgent).browser.name === "Safari",
-		}),
-	);
+/** Managed dashboard streams. Each attempt rereads the embedded session token. */
+export const browserStreams = new WebSocketApi(({ searchParams, ...request }) =>
+	openBrowserWebSocket({
+		...request,
+		searchParams: withSessionToken(
+			new URLSearchParams(searchParams),
+			API.getSessionToken(),
+		),
+	}),
+);
 
 export const watchChat = (
 	chatId: string,
@@ -227,47 +209,6 @@ export const watchBuildLogsByTemplateVersionId = (
 		// When the socket closes, logs have finished streaming!
 		onDone?.();
 	});
-
-	return socket;
-};
-
-type WatchBuildLogsByBuildIdOptions = {
-	after?: number;
-	onMessage: (log: TypesGen.ProvisionerJobLog) => void;
-	onDone?: () => void;
-	onError?: (error: Error) => void;
-};
-
-/** Open a single build log connection. onDone signals socket closure, not job completion. */
-export const watchBuildLogsByBuildId = (
-	buildId: string,
-	{ onMessage, onDone, onError, after }: WatchBuildLogsByBuildIdOptions,
-) => {
-	const { apiRoute, searchParams } = buildLogStreamRequest(
-		buildLogsPath(buildId),
-		{ after },
-	);
-	const socket = createWebSocket(
-		apiRoute,
-		API.getSessionToken(),
-		new URLSearchParams(searchParams),
-	);
-	const logs = new OneWayWebSocket<TypesGen.ProvisionerJobLog>(socket);
-	logs.addEventListener("message", (frame) => {
-		if (!frame.parseError) onMessage(frame.parsedMessage);
-		else if (onError) onError(frame.parseError);
-		else console.warn("Unable to parse a build log message.");
-	});
-
-	socket.addEventListener("error", () => {
-		if (socket.readyState === socket.CLOSED) {
-			return;
-		}
-		onError?.(new Error("Connection for logs failed."));
-		socket.close();
-	});
-
-	socket.addEventListener("close", () => onDone?.());
 
 	return socket;
 };
@@ -1919,9 +1860,11 @@ class ApiMethods {
 
 	getWorkspaceBuildLogs = async (
 		buildId: string,
+		after?: number,
 	): Promise<TypesGen.ProvisionerJobLog[]> => {
 		const response = await this.axios.get<TypesGen.ProvisionerJobLog[]>(
 			`/api/v2/workspacebuilds/${encodePathSegment(buildId)}/logs`,
+			{ params: { after } },
 		);
 
 		return response.data;
@@ -1929,9 +1872,11 @@ class ApiMethods {
 
 	getWorkspaceAgentLogs = async (
 		agentID: string,
+		after?: number,
 	): Promise<TypesGen.WorkspaceAgentLog[]> => {
 		const response = await this.axios.get<TypesGen.WorkspaceAgentLog[]>(
 			`/api/v2/workspaceagents/${encodePathSegment(agentID)}/logs`,
+			{ params: { after } },
 		);
 
 		return response.data;
@@ -4752,11 +4697,16 @@ function createWebSocket(
 	token: string | undefined,
 	params = new URLSearchParams(),
 ) {
+	return openBrowserWebSocket({
+		apiRoute: path,
+		searchParams: withSessionToken(params, token),
+	});
+}
+
+function withSessionToken(params: URLSearchParams, token: string | undefined) {
 	// Browser WebSockets cannot send the embedded session header.
-	if (token) {
-		params.set(SessionTokenCookie, token);
-	}
-	return openBrowserWebSocket({ apiRoute: path, searchParams: params });
+	if (token) params.set(SessionTokenCookie, token);
+	return params;
 }
 
 // Other non-API methods defined here to make it a little easier to find them.
