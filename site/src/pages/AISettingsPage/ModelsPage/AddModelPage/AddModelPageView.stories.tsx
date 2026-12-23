@@ -205,6 +205,11 @@ export const CreateModelProviderWithoutAPIKey: Story = {
 		providerStates: [providerWithoutAPIKey],
 		selectedProviderState: providerWithoutAPIKey,
 	},
+	play: async ({ canvasElement }) => {
+		await expect(
+			within(canvasElement).getByText(/set an api key for this provider/i),
+		).toBeVisible();
+	},
 };
 
 export const CreateModelWithConfiguration: Story = {

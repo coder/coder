@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { getKnownModelsForProvider } from "#/modules/aiModels/knownModels/catalog";
 import {
+	applyConfigurationDefaults,
+	applyModelDefaults,
 	buildCreateAIModelRequest,
 	type CreateModelFormValues,
 	countUnpricedFields,
@@ -141,5 +143,66 @@ describe("newConfiguration", () => {
 
 	it("leaves the context limit blank for an unknown model", () => {
 		expect(newConfiguration("openai", "unknown-model").contextLimit).toBe("");
+	});
+});
+
+const openAIModel = getKnownModelsForProvider("openai")[0];
+const anthropicModel = getKnownModelsForProvider("anthropic")[0];
+
+describe("applyConfigurationDefaults", () => {
+	it("clears the defaults of a model the new provider doesn't know", () => {
+		const card = newConfiguration("openai", openAIModel.modelIdentifier);
+		const next = applyConfigurationDefaults(
+			card,
+			"anthropic",
+			openAIModel.modelIdentifier,
+		);
+		expect(next.contextLimit).toBe("");
+		expect(next.appliedDefaults).toEqual({});
+	});
+
+	it("keeps a value the admin edited", () => {
+		const card = {
+			...newConfiguration("openai", openAIModel.modelIdentifier),
+			contextLimit: "1234",
+		};
+		const next = applyConfigurationDefaults(
+			card,
+			"anthropic",
+			openAIModel.modelIdentifier,
+		);
+		expect(next.contextLimit).toBe("1234");
+	});
+});
+
+describe("applyModelDefaults", () => {
+	it("names the model after the known model picked after a provider switch", () => {
+		const picked = applyModelDefaults(
+			initialCreateModelFormValues,
+			"openai",
+			openAIModel.modelIdentifier,
+		);
+		expect(picked.displayName).toBe(openAIModel.displayName);
+		const switched = applyModelDefaults(
+			picked,
+			"anthropic",
+			openAIModel.modelIdentifier,
+		);
+		expect(switched.displayName).toBe("");
+		const repicked = applyModelDefaults(
+			switched,
+			"anthropic",
+			anthropicModel.modelIdentifier,
+		);
+		expect(repicked.displayName).toBe(anthropicModel.displayName);
+	});
+
+	it("keeps a display name the admin typed", () => {
+		const next = applyModelDefaults(
+			{ ...initialCreateModelFormValues, displayName: "Mine" },
+			"openai",
+			openAIModel.modelIdentifier,
+		);
+		expect(next.displayName).toBe("Mine");
 	});
 });

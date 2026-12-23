@@ -27,7 +27,7 @@ import {
 	type ExistingModelNotice,
 } from "./CreateModelDetailsFields";
 import {
-	applyConfigurationDefaults,
+	applyModelDefaults,
 	buildCreateAIModelRequest,
 	type CreateModelFormValues,
 	configurationFieldErrors,
@@ -56,37 +56,29 @@ const existingModelNoticeFor = (
 /**
  * Lets the identifier field fill the model's display name and every card
  * with a known model's defaults when the admin picks one, as `ModelForm` does.
+ * The form tracks which values still hold defaults itself, because the field
+ * forgets them when a provider switch remounts it.
  */
 const knownModelDefaultsFormFor = (
 	form: FormikContextType<CreateModelFormValues>,
 	providerType: string,
 ): KnownModelDefaultsForm => {
-	const values = {
-		...blankModelFormValues,
-		model: form.values.model,
-		displayName: form.values.displayName,
-	};
+	const values = { ...blankModelFormValues, model: form.values.model };
 	return {
 		values,
 		initialValues: blankModelFormValues,
 		setValues: async (update) => {
-			const { model, displayName } =
-				typeof update === "function" ? update(values) : update;
-			await form.setValues({
-				...form.values,
-				model,
-				displayName,
-				configurations: form.values.configurations.map((configuration) =>
-					applyConfigurationDefaults(configuration, providerType, model),
-				),
-			});
+			const { model } = typeof update === "function" ? update(values) : update;
+			await form.setValues(
+				applyModelDefaults(form.values, providerType, model),
+			);
 		},
 	};
 };
 
 /**
- * Refills every card for the provider the admin switched to, so no card keeps
- * the previous provider's known-model defaults.
+ * Refills the display name and every card for the provider the admin
+ * switched to, so nothing keeps the previous provider's known-model defaults.
  */
 const applyProviderDefaults = (
 	form: FormikContextType<CreateModelFormValues>,
@@ -99,11 +91,8 @@ const applyProviderDefaults = (
 	if (provider === undefined) {
 		return;
 	}
-	void form.setFieldValue(
-		"configurations",
-		form.values.configurations.map((configuration) =>
-			applyConfigurationDefaults(configuration, provider, form.values.model),
-		),
+	void form.setValues(
+		applyModelDefaults(form.values, provider, form.values.model),
 	);
 };
 

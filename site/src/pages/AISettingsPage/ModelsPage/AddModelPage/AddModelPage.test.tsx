@@ -55,12 +55,17 @@ const renderPage = (
 	permissions: OrganizationPermissions,
 	{
 		models = [],
+		providers = [MockChatModelProviderDescriptor],
 		search = "",
-	}: { models?: TypesGen.ChatModel[]; search?: string } = {},
+	}: {
+		models?: TypesGen.ChatModel[];
+		providers?: TypesGen.ChatModelProviderDescriptor[];
+		search?: string;
+	} = {},
 ) => {
 	vi.spyOn(API.experimental, "getChatModels").mockResolvedValue({
 		models,
-		providers: [MockChatModelProviderDescriptor],
+		providers,
 		unsupported_providers: [],
 	});
 	vi.spyOn(API.experimental, "getAIModelPrices").mockResolvedValue([]);
@@ -194,6 +199,42 @@ describe("AddModelPage", () => {
 			expect(req.coder_agents_configurations?.[0].context_limit).toBe(
 				otherKnownModel.contextLimit,
 			);
+		});
+
+		it("blocks saving cards after a switch to a provider without an API key", async () => {
+			vi.spyOn(API.experimental, "getAIModels").mockResolvedValue([]);
+			const { user } = renderPage(MockOrganizationPermissions, {
+				providers: [
+					MockChatModelProviderDescriptor,
+					{
+						...MockChatModelProviderDescriptor,
+						id: "provider-2",
+						type: "anthropic",
+						display_name: "Anthropic",
+						has_api_key: false,
+						has_effective_api_key: false,
+					},
+				],
+			});
+
+			await selectKnownModel(user);
+			await user.click(
+				screen.getByRole("button", { name: /add configuration/i }),
+			);
+			expect(screen.getByLabelText(/context limit/i)).not.toHaveValue("");
+			await user.click(screen.getByRole("combobox", { name: /provider/i }));
+			await user.click(
+				await screen.findByRole("option", { name: /anthropic/i }),
+			);
+
+			await screen.findByText(/set an api key for this provider/i);
+			expect(screen.getByLabelText(/context limit/i)).toHaveValue("");
+			expect(
+				screen.queryByRole("button", { name: /add configuration/i }),
+			).not.toBeInTheDocument();
+			expect(
+				screen.getByRole("button", { name: /create model/i }),
+			).toBeDisabled();
 		});
 
 		it("blocks creating a model that already exists and links to it", async () => {
