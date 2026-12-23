@@ -36,8 +36,8 @@ const renderOverviewCard = (
 			workspace={undefined}
 			workspaceAgent={undefined}
 			isWorkspaceUnavailable={false}
-			repositories={
-				new Map([
+			gitWatcher={{
+				repositories: new Map([
 					[
 						"/home/coder/coder",
 						{
@@ -46,8 +46,8 @@ const renderOverviewCard = (
 							unified_diff: "+added\n",
 						},
 					],
-				])
-			}
+				]),
+			}}
 			hasMoreMessages={hasMoreMessages}
 			onOpenTarget={vi.fn()}
 		/>,

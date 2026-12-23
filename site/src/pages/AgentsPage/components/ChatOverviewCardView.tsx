@@ -70,13 +70,18 @@ export type OverviewTarget = { tabId: "git"; view: GitView };
 
 type OverviewSubagent = Pick<Chat, "id" | "title" | "status">;
 
-type OverviewRepo = DiffStats & {
+type OverviewRepo = {
 	root: string;
 	/** The row label. `root` stays the row's key, so names may repeat. */
 	name: string;
-	/** Empty when HEAD is on no branch, such as a detached HEAD. */
-	branch: string;
-};
+} & (
+	| { lastKnown: true }
+	| (DiffStats & {
+			lastKnown?: false;
+			/** Empty for a detached HEAD. */
+			branch: string;
+	  })
+);
 
 /**
  * Card data. Empty lists hide their sections, and an absent cost or
@@ -177,26 +182,7 @@ export const ChatOverviewCardView: React.FC<ChatOverviewCardViewProps> = ({
 				{...getSectionProps("repositories")}
 				items={overview.repos}
 				render={(repo) => (
-					<OverviewRow
-						key={repo.root}
-						icon={FolderGit2Icon}
-						label={repo.name}
-						subtitle={repo.branch || "No branch"}
-						detail={
-							<span className="shrink-0 tabular-nums">
-								<RepoDiffStat {...repo} />
-							</span>
-						}
-						onClick={
-							hasChanges(repo)
-								? () =>
-										onOpenTarget({
-											tabId: "git",
-											view: { type: "local", repoRoot: repo.root },
-										})
-								: undefined
-						}
-					/>
+					<RepoRow key={repo.root} repo={repo} onOpenTarget={onOpenTarget} />
 				)}
 			/>
 		),
@@ -284,6 +270,37 @@ export const ChatOverviewCardView: React.FC<ChatOverviewCardViewProps> = ({
 		</ChatOverviewCardShell>
 	);
 };
+
+type RepoRowProps = {
+	repo: OverviewRepo;
+	onOpenTarget: ChatOverviewCardViewProps["onOpenTarget"];
+};
+
+const RepoRow: React.FC<RepoRowProps> = ({ repo, onOpenTarget }) => (
+	<OverviewRow
+		icon={FolderGit2Icon}
+		label={repo.name}
+		subtitle={
+			repo.lastKnown ? "Last known repository" : repo.branch || "No branch"
+		}
+		detail={
+			!repo.lastKnown && (
+				<span className="shrink-0 tabular-nums">
+					<RepoDiffStat {...repo} />
+				</span>
+			)
+		}
+		onClick={
+			!repo.lastKnown && hasChanges(repo)
+				? () =>
+						onOpenTarget({
+							tabId: "git",
+							view: { type: "local", repoRoot: repo.root },
+						})
+				: undefined
+		}
+	/>
+);
 
 type BranchRowProps = {
 	row: OverviewBranch;
@@ -394,23 +411,19 @@ type SubagentsSectionProps = Omit<
 	"detail" | "children"
 > & { subagents: readonly OverviewSubagent[] };
 
-/**
- * Up to five subagents: the ones that need the user first, then the others
- * that are not idle, then the idle ones, so the cap hides idle ones first.
- * The heading counts every subagent.
- */
 const SubagentsSection: React.FC<SubagentsSectionProps> = ({
 	subagents,
 	...sectionProps
 }) => {
-	const activeCount = subagents.filter(({ status }) => !isIdle(status)).length;
+	// Children arrive newest first. A stable sort lets old errors roll off
+	// with the rest of the history without hiding active work.
 	const mostUrgentFirst = subagents.toSorted(
 		(a, b) => getSubagentRank(a.status) - getSubagentRank(b.status),
 	);
 	return (
 		<ChatOverviewCardSection
 			{...sectionProps}
-			detail={getSubagentsDetail(activeCount, subagents.length)}
+			detail={getSubagentsDetail(subagents)}
 		>
 			{mostUrgentFirst.slice(0, OVERVIEW_MAX_SUBAGENT_ROWS).map((subagent) => {
 				const display = getChatStatusDisplay(subagent.status);
@@ -429,27 +442,21 @@ const SubagentsSection: React.FC<SubagentsSectionProps> = ({
 	);
 };
 
-/**
- * Counts the active (not idle) subagents, or says that all of them are idle,
- * so the heading never reads as a double negative like "0 of 4 not idle".
- */
-const getSubagentsDetail = (activeCount: number, total: number): string => {
-	if (activeCount > 0) {
-		return `${activeCount} of ${total} active`;
+const getSubagentsDetail = (subagents: readonly OverviewSubagent[]): string => {
+	const activeCount = subagents.filter(({ status }) => isActive(status)).length;
+	// An error is neither active nor idle.
+	if (activeCount > 0 || subagents.some(({ status }) => status === "error")) {
+		return `${activeCount} of ${subagents.length} active`;
 	}
-	return total === 1 ? "Idle" : `All ${total} idle`;
+	return subagents.length === 1 ? "Idle" : `All ${subagents.length} idle`;
 };
 
-const isIdle = (status: ChatStatus): boolean => status === "waiting";
-
-const needsUser = (status: ChatStatus): boolean =>
-	status === "error" || status === "requires_action";
+const isActive = (status: ChatStatus) =>
+	status !== "waiting" && status !== "error";
 
 const getSubagentRank = (status: ChatStatus): number => {
-	if (needsUser(status)) {
-		return 0;
-	}
-	return isIdle(status) ? 2 : 1;
+	if (status === "requires_action") return 0;
+	return isActive(status) ? 1 : 2;
 };
 
 const hasChanges = ({ additions, deletions }: DiffStats) =>
