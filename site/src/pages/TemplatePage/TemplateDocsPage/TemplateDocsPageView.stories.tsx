@@ -15,12 +15,10 @@ type Story = StoryObj<typeof meta>;
 export const Readme: Story = {};
 
 export const HeadingLink: Story = {
-	play: async ({ canvasElement }) => {
-		await userEvent.hover(
-			within(canvasElement).getByRole("heading", {
-				name: /Remote Desktop Access/,
-			}),
-		);
+	play: ({ canvasElement }) => {
+		within(canvasElement)
+			.getByRole("link", { name: "Link to Remote Desktop Access" })
+			.focus();
 	},
 };
 

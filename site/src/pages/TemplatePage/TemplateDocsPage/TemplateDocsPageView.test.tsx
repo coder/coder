@@ -29,7 +29,6 @@ const renderView = (route = "/docs") =>
 	);
 
 it("focuses the README heading rather than the page wrapper on load", () => {
-	vi.mocked(HTMLElement.prototype.scrollIntoView).mockClear();
 	renderView("/docs#readme");
 	expect(screen.getByRole("heading", { level: 1 })).toHaveFocus();
 	expect(HTMLElement.prototype.scrollIntoView).toHaveBeenCalled();

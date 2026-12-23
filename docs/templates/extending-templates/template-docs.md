@@ -17,14 +17,18 @@ You add a [`coder_app`](https://registry.terraform.io/providers/coder/coder/late
 Coder builds the link for each heading from the heading's text, the same way GitHub does.
 Letters become lowercase, spaces become hyphens, and most punctuation is removed, so `## Remote desktop` links to `#remote-desktop`.
 When two headings have the same text, the link for the second heading ends in `-1`, the link for the third ends in `-2`, and so on.
+To link from one section of the README to another, use the heading's link, such as `[Remote desktop](#remote-desktop)`.
 
 To copy the exact link for a heading:
 
 1. Open the template, then select **Docs**.
-1. Select the link icon next to the heading.
+1. Open the table of contents, which is the list icon above the document.
+1. Select the heading.
 
-   The icon appears when you point to the heading or move focus to it.
-   The browser's address bar then shows the URL of the section.
+   The page scrolls to the heading, and the browser's address bar shows the URL of the section.
+
+You can also select the link icon next to a heading.
+If the icon is hidden, point to the heading or move focus to it.
 
 ## Add a link to the workspace
 

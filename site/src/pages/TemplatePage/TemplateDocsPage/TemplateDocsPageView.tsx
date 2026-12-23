@@ -5,7 +5,6 @@ import type { Components, ExtraProps } from "react-markdown";
 import { Link, useLocation } from "react-router";
 import rehypeSlug from "rehype-slug";
 import { Button } from "#/components/Button/Button";
-import { Link as StyledLink } from "#/components/Link/Link";
 import { MarkdownLink, MemoizedMarkdown } from "#/components/Markdown/Markdown";
 import {
 	Popover,
@@ -30,7 +29,7 @@ const MarkdownHeading: Components["h1"] = ({ node, children, id }) => {
 	const text = node ? nodeText(node).trim() : "";
 	// Headings without text have nothing to link to or list.
 	if (!id || !text) {
-		return createElement(tagName, { className: "scroll-mt-24" }, children);
+		return createElement(tagName, null, children);
 	}
 	return createElement(
 		tagName,
@@ -44,7 +43,7 @@ const MarkdownHeading: Components["h1"] = ({ node, children, id }) => {
 		<Link
 			to={{ search, hash: `#${id}` }}
 			aria-label={`Link to ${text}`}
-			className="absolute -left-6 top-1/2 -translate-y-1/2 p-1 text-content-secondary hover:text-content-primary focus-visible:outline focus-visible:outline-2"
+			className="absolute -left-6 top-1/2 -translate-y-1/2 rounded-sm p-1 text-content-secondary hover:text-content-primary focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-content-link"
 		>
 			<LinkIcon
 				aria-hidden="true"
@@ -67,21 +66,20 @@ const components: Components = {
 		if (!href?.startsWith("#"))
 			return <MarkdownLink href={href}>{children}</MarkdownLink>;
 		return (
-			<StyledLink asChild className="text-[length:inherit] pl-0">
+			<MarkdownLink asChild>
 				<Link to={{ search, hash: href }}>{children}</Link>
-			</StyledLink>
+			</MarkdownLink>
 		);
 	},
 };
-const plugins = [rehypeSlug];
 
 // Tailwind needs literal class names, so each heading level maps to one.
-const tocIndent: Record<number, string> = {
+const tocIndent: Partial<Record<number, string>> = {
 	2: "pl-3",
 	3: "pl-6",
 	4: "pl-9",
 	5: "pl-12",
-	6: "pl-[60px]",
+	6: "pl-15",
 };
 
 type TemplateDocsPageViewProps = {
@@ -129,10 +127,7 @@ export const TemplateDocsPageView: React.FC<TemplateDocsPageViewProps> = ({
 	}, [headings, location]);
 
 	return (
-		<div
-			className="rounded-lg border border-solid bg-surface-primary"
-			id="readme"
-		>
+		<div className="rounded-lg border bg-surface-primary" id="readme">
 			<div className="flex items-center gap-4 border-b py-2 pr-4 pl-6">
 				<span className="flex-1 font-semibold text-content-secondary">
 					README.md
@@ -150,7 +145,8 @@ export const TemplateDocsPageView: React.FC<TemplateDocsPageViewProps> = ({
 						</PopoverTrigger>
 						<PopoverContent
 							align="end"
-							className="max-h-[var(--radix-popover-content-available-height)] overflow-y-auto wrap-anywhere p-3"
+							aria-label="Table of contents"
+							className="wrap-anywhere p-3"
 							onCloseAutoFocus={(event) => {
 								if (navigatingFromToc.current) {
 									event.preventDefault();
@@ -166,7 +162,7 @@ export const TemplateDocsPageView: React.FC<TemplateDocsPageViewProps> = ({
 											className={tocIndent[Number(item.tagName.slice(1))]}
 										>
 											<Link
-												className="block py-1 text-sm text-content-primary"
+												className="block py-1 text-sm text-content-primary hover:underline"
 												to={{
 													search: location.search,
 													hash: `#${item.dataset.slug}`,
@@ -188,7 +184,10 @@ export const TemplateDocsPageView: React.FC<TemplateDocsPageViewProps> = ({
 			</div>
 			<div ref={contentRef} className="max-w-215 px-8 pt-2 pb-12">
 				{body.trim() ? (
-					<MemoizedMarkdown rehypePlugins={plugins} components={components}>
+					<MemoizedMarkdown
+						rehypePlugins={[rehypeSlug]}
+						components={components}
+					>
 						{body}
 					</MemoizedMarkdown>
 				) : (
