@@ -355,14 +355,9 @@ const withoutQuery = (
 // every tool renderer registered in Tool.tsx, plus the SubagentRenderer
 // variants and the generic MCP fallback. Used by WithEveryTool
 // so the page demonstrates every tool card type at once.
-//
-// The generated `ChatToolCallPart`/`ChatToolResultPart` types declare
-// `args`/`result` as `Record<string, string>`, but the runtime accepts
-// arbitrary JSON. We cast through `unknown` here so the showcase can
-// use realistic numbers, booleans, arrays, and nested objects without
-// stringifying every field.
 // ---------------------------------------------------------------------------
 
+// oxlint-disable-next-line quality/no-chained-type-assertions -- The generated tool call args type only allows string values, but the runtime accepts any JSON.
 const EVERY_TOOL_ASSISTANT_TURN = {
 	id: 4,
 	chat_id: CHAT_ID,

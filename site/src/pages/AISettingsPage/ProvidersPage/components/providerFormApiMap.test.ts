@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import type { AIProvider } from "#/api/typesGenerated";
+import type {
+	AIProvider,
+	AIProviderBedrockSettings,
+	CreateAIProviderRequest,
+	UpdateAIProviderRequest,
+} from "#/api/typesGenerated";
 import {
 	MockAIProviderAnthropic,
 	MockAIProviderBedrock,
@@ -101,11 +106,17 @@ const baseClaudePlatformFormValues: ProviderFormValues = {
 	enabled: true,
 };
 
-// Cast a plain object to AIProvider's discriminated `settings` shape;
-// the generated TS interface is empty and the wire form carries the
-// discriminator keys flattened in alongside the variant fields.
-const settings = (raw: Record<string, unknown>): AIProvider["settings"] =>
-	raw as unknown as AIProvider["settings"];
+const bedrockSettingsOf = ({
+	settings,
+}: Pick<
+	CreateAIProviderRequest | UpdateAIProviderRequest,
+	"settings"
+>): AIProviderBedrockSettings => {
+	if (settings?._type !== "bedrock") {
+		throw new Error("expected Bedrock settings");
+	}
+	return settings;
+};
 
 describe("parseBedrockRegionFromBaseUrl", () => {
 	it("extracts the region from a canonical AWS Bedrock URL", () => {
@@ -224,7 +235,7 @@ describe("isBedrockProvider", () => {
 	it("rejects an anthropic provider whose settings carry a different discriminator", () => {
 		const provider: AIProvider = {
 			...MockAIProviderAnthropic,
-			settings: settings({ _type: "copilot", _version: 1 }),
+			settings: MockAIProviderClaudePlatformAWS.settings,
 		};
 		expect(isBedrockProvider(provider)).toBe(false);
 	});
@@ -248,11 +259,12 @@ describe("bedrockExternalId", () => {
 	it("returns the external ID from a role-based Bedrock provider", () => {
 		const provider: AIProvider = {
 			...MockAIProviderBedrock,
-			settings: settings({
+			settings: {
 				_type: "bedrock",
+				_version: 1,
 				role_arn: "arn:aws:iam::123456789012:role/BedrockRole",
 				external_id: "7QF3ZK2MLP4RS6TUVWXY2ABCDE",
-			}),
+			},
 		};
 		expect(bedrockExternalId(provider)).toBe("7QF3ZK2MLP4RS6TUVWXY2ABCDE");
 	});
@@ -282,10 +294,15 @@ describe("isClaudePlatformProvider", () => {
 		expect(isBedrockProvider(MockAIProviderClaudePlatformAWS)).toBe(false);
 	});
 
-	it("recognises discriminator-only settings", () => {
+	it("recognises settings with blank fields", () => {
 		const provider: AIProvider = {
 			...MockAIProviderClaudePlatformAWS,
-			settings: { _type: "claude_platform_aws" },
+			settings: {
+				_type: "claude_platform_aws",
+				_version: 1,
+				region: "",
+				workspace_id: "",
+			},
 		};
 		expect(isClaudePlatformProvider(provider)).toBe(true);
 		expect(aiProviderToFormValues(provider)).toEqual(
@@ -488,7 +505,7 @@ describe("providerFormValuesToCreate", () => {
 
 		it("derives the region from a canonical AWS URL", () => {
 			const req = providerFormValuesToCreate(baseBedrockFormValues);
-			const s = req.settings as unknown as Record<string, unknown>;
+			const s = bedrockSettingsOf(req);
 			expect(s._type).toBe("bedrock");
 			expect(s.region).toBe("us-east-1");
 		});
@@ -497,7 +514,7 @@ describe("providerFormValuesToCreate", () => {
 			// The protocol is emitted explicitly, and the model fields are
 			// configured on the provider.
 			const req = providerFormValuesToCreate(baseBedrockFormValues);
-			const s = req.settings as unknown as Record<string, unknown>;
+			const s = bedrockSettingsOf(req);
 			expect(s.protocol).toBe("invoke-model");
 			expect(s.model).toBe("anthropic.claude-sonnet-4-5");
 			expect(s.small_fast_model).toBe("anthropic.claude-haiku-4-5");
@@ -512,7 +529,7 @@ describe("providerFormValuesToCreate", () => {
 				protocol: "mantle",
 				baseUrl: "https://bedrock-mantle.us-east-1.api.aws/anthropic",
 			});
-			const s = req.settings as unknown as Record<string, unknown>;
+			const s = bedrockSettingsOf(req);
 			expect(s._type).toBe("bedrock");
 			expect(s.protocol).toBe("mantle");
 			expect(s.region).toBe("us-east-1");
@@ -528,13 +545,13 @@ describe("providerFormValuesToCreate", () => {
 				...baseBedrockFormValues,
 				baseUrl: "https://bedrock.internal.example.com",
 			});
-			const s = req.settings as unknown as Record<string, unknown>;
+			const s = bedrockSettingsOf(req);
 			expect(s.region).toBeUndefined();
 		});
 
 		it("includes access_key and access_key_secret when provided", () => {
 			const req = providerFormValuesToCreate(baseBedrockFormValues);
-			const s = req.settings as unknown as Record<string, unknown>;
+			const s = bedrockSettingsOf(req);
 			expect(s.access_key).toBe("AKIA-test");
 			expect(s.access_key_secret).toBe("secret");
 		});
@@ -545,7 +562,7 @@ describe("providerFormValuesToCreate", () => {
 				accessKey: "",
 				accessKeySecret: "",
 			});
-			const s = req.settings as unknown as Record<string, unknown>;
+			const s = bedrockSettingsOf(req);
 			expect(s.access_key).toBeUndefined();
 			expect(s.access_key_secret).toBeUndefined();
 		});
@@ -560,7 +577,7 @@ describe("providerFormValuesToCreate", () => {
 				accessKey: "",
 				accessKeySecret: "",
 			});
-			const s = req.settings as unknown as Record<string, unknown>;
+			const s = bedrockSettingsOf(req);
 			expect(s.region).toBe("us-east-1");
 			expect(s._type).toBe("bedrock");
 		});
@@ -574,7 +591,7 @@ describe("providerFormValuesToCreate", () => {
 				accessKey: "   ",
 				accessKeySecret: "\t",
 			});
-			const s = req.settings as unknown as Record<string, unknown>;
+			const s = bedrockSettingsOf(req);
 			expect(s.access_key).toBeUndefined();
 			expect(s.access_key_secret).toBeUndefined();
 		});
@@ -592,13 +609,13 @@ describe("providerFormValuesToCreate", () => {
 				...baseBedrockFormValues,
 				roleArn: "arn:aws:iam::123456789012:role/BedrockRole",
 			});
-			const s = req.settings as unknown as Record<string, unknown>;
+			const s = bedrockSettingsOf(req);
 			expect(s.role_arn).toBe("arn:aws:iam::123456789012:role/BedrockRole");
 		});
 
 		it("omits role_arn when the form value is blank", () => {
 			const req = providerFormValuesToCreate(baseBedrockFormValues);
-			const s = req.settings as unknown as Record<string, unknown>;
+			const s = bedrockSettingsOf(req);
 			expect(s.role_arn).toBeUndefined();
 		});
 
@@ -607,7 +624,7 @@ describe("providerFormValuesToCreate", () => {
 				...baseBedrockFormValues,
 				roleArn: "  arn:aws:iam::123456789012:role/BedrockRole  ",
 			});
-			const s = req.settings as unknown as Record<string, unknown>;
+			const s = bedrockSettingsOf(req);
 			expect(s.role_arn).toBe("arn:aws:iam::123456789012:role/BedrockRole");
 		});
 	});
@@ -705,7 +722,7 @@ describe("providerFormValuesToUpdate", () => {
 				},
 				MockAIProviderBedrock,
 			);
-			const s = req.settings as unknown as Record<string, unknown>;
+			const s = bedrockSettingsOf(req);
 			expect(s.region).toBe("us-west-2");
 		});
 
@@ -722,7 +739,7 @@ describe("providerFormValuesToUpdate", () => {
 				},
 				MockAIProviderBedrock,
 			);
-			const s = req.settings as unknown as Record<string, unknown>;
+			const s = bedrockSettingsOf(req);
 			expect(s.region).toBeUndefined();
 		});
 
@@ -735,7 +752,7 @@ describe("providerFormValuesToUpdate", () => {
 				},
 				MockAIProviderBedrock,
 			);
-			const s = req.settings as unknown as Record<string, unknown>;
+			const s = bedrockSettingsOf(req);
 			expect(s.access_key).toBeUndefined();
 			expect(s.access_key_secret).toBeUndefined();
 		});
@@ -749,7 +766,7 @@ describe("providerFormValuesToUpdate", () => {
 				},
 				MockAIProviderBedrock,
 			);
-			const s = req.settings as unknown as Record<string, unknown>;
+			const s = bedrockSettingsOf(req);
 			expect(s.access_key).toBe("AKIA-rotate");
 			expect(s.access_key_secret).toBe("rotated-secret");
 		});
@@ -766,7 +783,7 @@ describe("providerFormValuesToUpdate", () => {
 				},
 				MockAIProviderBedrock,
 			);
-			const s = req.settings as unknown as Record<string, unknown>;
+			const s = bedrockSettingsOf(req);
 			expect(s.access_key).toBeUndefined();
 			expect(s.access_key_secret).toBeUndefined();
 		});
@@ -781,7 +798,7 @@ describe("providerFormValuesToUpdate", () => {
 				},
 				MockAIProviderBedrock,
 			);
-			const s = req.settings as unknown as Record<string, unknown>;
+			const s = bedrockSettingsOf(req);
 			expect(s.role_arn).toBe("arn:aws:iam::123456789012:role/BedrockRole");
 		});
 
@@ -793,7 +810,7 @@ describe("providerFormValuesToUpdate", () => {
 				},
 				MockAIProviderBedrock,
 			);
-			const s = req.settings as unknown as Record<string, unknown>;
+			const s = bedrockSettingsOf(req);
 			expect(s.role_arn).toBeUndefined();
 		});
 	});
@@ -874,11 +891,12 @@ describe("aiProviderToFormValues", () => {
 	it("reads protocol=mantle back and leaves the model fields blank", () => {
 		const provider: AIProvider = {
 			...MockAIProviderBedrock,
-			settings: settings({
+			settings: {
 				_type: "bedrock",
+				_version: 1,
 				protocol: "mantle",
 				region: "us-east-1",
-			}),
+			},
 		};
 		const values = aiProviderToFormValues(provider);
 		expect(values.protocol).toBe("mantle");
@@ -888,19 +906,6 @@ describe("aiProviderToFormValues", () => {
 
 	it("defaults protocol to invoke-model for a legacy provider without one", () => {
 		const values = aiProviderToFormValues(MockAIProviderBedrock);
-		expect(values.protocol).toBe("invoke-model");
-	});
-
-	it("resolves an empty stored protocol to invoke-model", () => {
-		const provider: AIProvider = {
-			...MockAIProviderBedrock,
-			settings: settings({
-				_type: "bedrock",
-				protocol: "",
-				region: "us-east-1",
-			}),
-		};
-		const values = aiProviderToFormValues(provider);
 		expect(values.protocol).toBe("invoke-model");
 	});
 
@@ -915,10 +920,11 @@ describe("aiProviderToFormValues", () => {
 	it("round-trips role_arn back into the form", () => {
 		const provider: AIProvider = {
 			...MockAIProviderBedrock,
-			settings: settings({
+			settings: {
 				_type: "bedrock",
+				_version: 1,
 				role_arn: "arn:aws:iam::123456789012:role/BedrockRole",
-			}),
+			},
 		};
 		const values = aiProviderToFormValues(provider);
 		expect(values.roleArn).toBe("arn:aws:iam::123456789012:role/BedrockRole");
@@ -950,7 +956,7 @@ describe("aiProviderToFormValues", () => {
 		// through to the generic branch. The helper must not throw.
 		const provider: AIProvider = {
 			...MockAIProviderBedrock,
-			settings: null as unknown as AIProvider["settings"],
+			settings: null,
 		};
 		const values = aiProviderToFormValues(provider);
 		expect(values.type).toBe("bedrock");

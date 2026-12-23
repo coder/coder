@@ -5851,7 +5851,7 @@ export const MockAIProviderOpenAI: TypesGen.AIProvider = {
 			created_at: "2026-05-14T10:00:00Z",
 		},
 	],
-	settings: null as unknown as TypesGen.AIProviderSettings,
+	settings: null,
 	created_at: "2026-05-14T10:00:00Z",
 	updated_at: "2026-05-14T10:00:00Z",
 };
@@ -5866,7 +5866,7 @@ export const MockAIProviderAnthropic: TypesGen.AIProvider = {
 	enabled: false,
 	deleted: false,
 	api_keys: [],
-	settings: null as unknown as TypesGen.AIProviderSettings,
+	settings: null,
 	created_at: "2026-05-14T10:00:00Z",
 	updated_at: "2026-05-14T10:00:00Z",
 };
@@ -5893,7 +5893,7 @@ export const MockAIProviderBedrock: TypesGen.AIProvider = {
 		region: "us-east-2",
 		model: "anthropic.claude-opus-4-7",
 		small_fast_model: "anthropic.claude-haiku-4-5",
-	} as unknown as TypesGen.AIProviderSettings,
+	},
 	created_at: "2026-05-14T10:00:00Z",
 	updated_at: "2026-05-14T10:00:00Z",
 };
@@ -5949,7 +5949,7 @@ export const MockAIProviderCopilot: TypesGen.AIProvider = {
 	enabled: true,
 	deleted: false,
 	api_keys: [],
-	settings: null as unknown as TypesGen.AIProviderSettings,
+	settings: null,
 	created_at: "2026-05-14T10:00:00Z",
 	updated_at: "2026-05-14T10:00:00Z",
 };

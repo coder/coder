@@ -15,6 +15,7 @@ type TestType = {
 
 const mockHandleChange = vi.fn();
 
+// oxlint-disable-next-line quality/no-chained-type-assertions -- Partial form with only the members these helpers read.
 const form = {
 	errors: {
 		untouchedGoodField: undefined,
