@@ -193,7 +193,7 @@ export const LastCheckFailed: Story = {
 			last_check: {
 				id: "check-1",
 				status: "failed",
-				error: 'Unsupported argument "defualt"',
+				error: 'Unsupported argument "size_gb"',
 			},
 		},
 	},
