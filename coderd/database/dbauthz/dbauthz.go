@@ -2024,6 +2024,9 @@ func (q *querier) authorizeProvisionerJob(ctx context.Context, job database.Prov
 	}
 	switch job.Type {
 	case database.ProvisionerJobTypeWorkspaceBuild:
+		if q.provisionerdCanReadWorkspacesInJobOrg(ctx, job) {
+			return nil
+		}
 		// Authorized call to get workspace build. If we can read the build, we can
 		// read the job.
 		_, err := q.GetWorkspaceBuildByJobID(ctx, job.ID)
@@ -2040,6 +2043,34 @@ func (q *querier) authorizeProvisionerJob(ctx context.Context, job database.Prov
 		return xerrors.Errorf("unknown job type: %q", job.Type)
 	}
 	return nil
+}
+
+// provisionerdCanReadWorkspacesInJobOrg reports whether a provisioner daemon
+// actor may read every workspace, active or dormant, in the organization of
+// a workspace build job. A subject that can read an owner-less workspace
+// object in an organization can read every workspace in it, and a workspace
+// build job has the organization of its workspace because both are taken
+// from the template. Such a subject passes the per-workspace check, so the
+// build and workspace lookups are skipped.
+//
+// This runs a real RBAC check and does not trust the subject type: the type
+// only limits the extra authorization calls to the provisioner daemon, whose
+// heartbeats read the job once per update interval. A denial falls back to
+// the per-workspace check.
+func (q *querier) provisionerdCanReadWorkspacesInJobOrg(ctx context.Context, job database.ProvisionerJob) bool {
+	act, ok := ActorFromContext(ctx)
+	if !ok || act.Type != rbac.SubjectTypeProvisionerd {
+		return false
+	}
+	for _, object := range []rbac.Object{
+		rbac.ResourceWorkspace.InOrg(job.OrganizationID),
+		rbac.ResourceWorkspaceDormant.InOrg(job.OrganizationID),
+	} {
+		if err := q.auth.Authorize(ctx, act, policy.ActionRead, object); err != nil {
+			return false
+		}
+	}
+	return true
 }
 
 // scopedOrgRoleIdentifiers wraps each role name as a RoleIdentifier scoped

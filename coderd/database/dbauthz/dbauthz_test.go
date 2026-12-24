@@ -8981,6 +8981,181 @@ func TestAuthorizeProvisionerJob_SystemFastPath(t *testing.T) {
 	})
 }
 
+// TestAuthorizeProvisionerJob_ProvisionerdWorkspaceBuild verifies that a
+// provisioner daemon skips the build and workspace lookups for a workspace
+// build job only when RBAC lets it read every active and dormant workspace
+// in the job's organization. Any other actor, or a provisioner daemon
+// without that permission, still authorizes against the job's workspace.
+func TestAuthorizeProvisionerJob_ProvisionerdWorkspaceBuild(t *testing.T) {
+	t.Parallel()
+
+	orgID := uuid.New()
+	workspace := database.Workspace{
+		ID:             uuid.New(),
+		OwnerID:        uuid.New(),
+		OrganizationID: orgID,
+	}
+	job := database.ProvisionerJob{
+		ID:             uuid.New(),
+		OrganizationID: orgID,
+		Type:           database.ProvisionerJobTypeWorkspaceBuild,
+	}
+	build := database.WorkspaceBuild{
+		ID:          uuid.New(),
+		WorkspaceID: workspace.ID,
+		JobID:       job.ID,
+	}
+
+	read := []policy.Action{policy.ActionRead}
+	// provisionerdWith returns a provisioner daemon subject with only the
+	// given permissions, to prove the skip depends on RBAC and not on the
+	// subject type.
+	provisionerdWith := func(site map[string][]policy.Action, byOrg map[string]rbac.OrgPermissions) rbac.Subject {
+		return rbac.Subject{
+			Type: rbac.SubjectTypeProvisionerd,
+			ID:   uuid.Nil.String(),
+			Roles: rbac.Roles([]rbac.Role{{
+				Identifier: rbac.RoleIdentifier{Name: "test-provisionerd"},
+				Site:       rbac.Permissions(site),
+				ByOrgID:    byOrg,
+			}}),
+			Scope: rbac.ScopeAll,
+		}
+	}
+
+	tests := []struct {
+		name string
+		ctx  func(context.Context) context.Context
+		// cascade is true when the build and workspace must be loaded.
+		cascade bool
+		allowed bool
+	}{
+		{
+			name:    "Provisionerd/SkipsCascade",
+			ctx:     dbauthz.AsProvisionerd,
+			cascade: false,
+			allowed: true,
+		},
+		{
+			name: "ProvisionerdOrgWorkspaceRead/SkipsCascade",
+			ctx: func(ctx context.Context) context.Context {
+				return dbauthz.As(ctx, provisionerdWith(nil, map[string]rbac.OrgPermissions{
+					orgID.String(): {Org: rbac.Permissions(map[string][]policy.Action{
+						rbac.ResourceWorkspace.Type:        read,
+						rbac.ResourceWorkspaceDormant.Type: read,
+					})},
+				}))
+			},
+			cascade: false,
+			allowed: true,
+		},
+		{
+			name: "ProvisionerdNoWorkspaceRead/CascadeDenies",
+			ctx: func(ctx context.Context) context.Context {
+				return dbauthz.As(ctx, provisionerdWith(map[string][]policy.Action{
+					rbac.ResourceProvisionerJobs.Type: read,
+				}, nil))
+			},
+			cascade: true,
+			allowed: false,
+		},
+		{
+			name: "ProvisionerdOtherOrgWorkspaceRead/CascadeDenies",
+			ctx: func(ctx context.Context) context.Context {
+				return dbauthz.As(ctx, provisionerdWith(nil, map[string]rbac.OrgPermissions{
+					uuid.NewString(): {Org: rbac.Permissions(map[string][]policy.Action{
+						rbac.ResourceWorkspace.Type:        read,
+						rbac.ResourceWorkspaceDormant.Type: read,
+					})},
+				}))
+			},
+			cascade: true,
+			allowed: false,
+		},
+		{
+			// Without dormant read the subject might not be able to read the
+			// job's workspace, so the active workspace is loaded and checked.
+			name: "ProvisionerdNoDormantRead/CascadeAllows",
+			ctx: func(ctx context.Context) context.Context {
+				return dbauthz.As(ctx, provisionerdWith(map[string][]policy.Action{
+					rbac.ResourceWorkspace.Type: read,
+				}, nil))
+			},
+			cascade: true,
+			allowed: true,
+		},
+		{
+			// An org admin can read every workspace in the org, but only the
+			// provisioner daemon skips the lookups.
+			name: "OrgAdminUser/CascadeAllows",
+			ctx: func(ctx context.Context) context.Context {
+				return dbauthz.As(ctx, rbac.Subject{
+					ID:    uuid.NewString(),
+					Roles: rbac.RoleIdentifiers{rbac.RoleMember(), rbac.ScopedRoleOrgAdmin(orgID)},
+					Scope: rbac.ScopeAll,
+				})
+			},
+			cascade: true,
+			allowed: true,
+		},
+	}
+
+	authorizer := rbac.NewAuthorizer(prometheus.NewRegistry())
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			// The strict mock fails the test on any unexpected lookup.
+			ctrl := gomock.NewController(t)
+			mockDB := dbmock.NewMockStore(ctrl)
+			mockDB.EXPECT().Wrappers().Return([]string{})
+			mockDB.EXPECT().GetProvisionerJobByID(gomock.Any(), job.ID).Return(job, nil)
+			if tc.cascade {
+				mockDB.EXPECT().GetWorkspaceBuildByJobID(gomock.Any(), job.ID).Return(build, nil)
+				mockDB.EXPECT().GetWorkspaceByID(gomock.Any(), workspace.ID).Return(workspace, nil)
+			}
+
+			q := dbauthz.New(mockDB, authorizer, slogtest.Make(t, &slogtest.Options{IgnoreErrors: true}), rbactest.AccessControlStorePointer())
+			got, err := q.GetProvisionerJobByID(tc.ctx(context.Background()), job.ID)
+			if !tc.allowed {
+				require.True(t, dbauthz.IsNotAuthorizedError(err), "want NotAuthorized, got %v", err)
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, job, got)
+		})
+	}
+
+	t.Run("Provisionerd/TemplateVersionImport/StillCascades", func(t *testing.T) {
+		t.Parallel()
+
+		template := database.Template{ID: uuid.New(), OrganizationID: orgID}
+		importJob := database.ProvisionerJob{
+			ID:             uuid.New(),
+			OrganizationID: orgID,
+			Type:           database.ProvisionerJobTypeTemplateVersionImport,
+		}
+		version := database.TemplateVersion{
+			ID:             uuid.New(),
+			OrganizationID: orgID,
+			TemplateID:     uuid.NullUUID{UUID: template.ID, Valid: true},
+			JobID:          importJob.ID,
+		}
+
+		ctrl := gomock.NewController(t)
+		mockDB := dbmock.NewMockStore(ctrl)
+		mockDB.EXPECT().Wrappers().Return([]string{})
+		mockDB.EXPECT().GetProvisionerJobByID(gomock.Any(), importJob.ID).Return(importJob, nil)
+		mockDB.EXPECT().GetTemplateVersionByJobID(gomock.Any(), importJob.ID).Return(version, nil)
+		mockDB.EXPECT().GetTemplateByID(gomock.Any(), template.ID).Return(template, nil)
+
+		q := dbauthz.New(mockDB, authorizer, slogtest.Make(t, nil), rbactest.AccessControlStorePointer())
+		got, err := q.GetProvisionerJobByID(dbauthz.AsProvisionerd(context.Background()), importJob.ID)
+		require.NoError(t, err)
+		require.Equal(t, importJob, got)
+	})
+}
+
 func TestAsAPIKeyRevoker(t *testing.T) {
 	t.Parallel()
 
