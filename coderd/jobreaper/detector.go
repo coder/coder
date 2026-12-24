@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt" //#nosec // this is only used for shuffling an array to pick random jobs to unhang
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -396,11 +397,14 @@ func reapJob(ctx context.Context, log slog.Logger, db database.Store, pub pubsub
 			insertParams.Source = append(insertParams.Source, database.LogSourceProvisionerDaemon)
 			insertParams.Output = append(insertParams.Output, msg)
 		}
-		newLogs, err := db.InsertProvisionerJobLogs(ctx, insertParams)
+		newLogIDs, err := db.InsertProvisionerJobLogs(ctx, insertParams)
 		if err != nil {
 			return xerrors.Errorf("insert logs for %s job: %w", job.JobStatus, err)
 		}
-		lowestLogID = newLogs[0].ID
+		if len(newLogIDs) == 0 {
+			return xerrors.Errorf("insert logs for %s job: no log IDs returned", job.JobStatus)
+		}
+		lowestLogID = slices.Min(newLogIDs)
 
 		// Mark the job as failed.
 		now = dbtime.Now()

@@ -10,6 +10,8 @@ WHERE
 	) ORDER BY id ASC;
 
 -- name: InsertProvisionerJobLogs :many
+-- Returns only the inserted IDs. Callers that need a lower bound for log
+-- streaming must take the minimum, since RETURNING order is not guaranteed.
 INSERT INTO
 	provisioner_job_logs
 SELECT
@@ -18,7 +20,7 @@ SELECT
 	unnest(@source :: log_source [ ]) AS source,
 	unnest(@level :: log_level [ ]) AS LEVEL,
 	unnest(@stage :: VARCHAR(128) [ ]) AS stage,
-	unnest(@output :: VARCHAR(1024) [ ]) AS output RETURNING *;
+	unnest(@output :: VARCHAR(1024) [ ]) AS output RETURNING id;
 
 -- name: UpdateProvisionerJobLogsOverflowed :exec
 UPDATE

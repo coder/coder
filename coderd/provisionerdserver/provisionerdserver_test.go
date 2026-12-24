@@ -1198,11 +1198,19 @@ func TestUpdateJob(t *testing.T) {
 		t.Parallel()
 		srv, db, ps, pd := setup(t, false, &overrides{})
 		_, job := setupJob(t, db, pd.ID, pd.OrganizationID, pd.Tags)
+		previousLog := dbgen.ProvisionerJobLog(t, db, database.ProvisionerJobLog{
+			JobID:  job,
+			Output: "previous",
+		})
+		require.Equal(t, job, previousLog.JobID)
+		require.Equal(t, "previous", previousLog.Output)
 
-		published := make(chan struct{})
+		published := make(chan provisionersdk.ProvisionerJobLogsNotifyMessage, 1)
 
-		closeListener, err := ps.Subscribe(provisionersdk.ProvisionerJobLogsNotifyChannel(job), func(_ context.Context, _ []byte) {
-			close(published)
+		closeListener, err := ps.Subscribe(provisionersdk.ProvisionerJobLogsNotifyChannel(job), func(_ context.Context, message []byte) {
+			var event provisionersdk.ProvisionerJobLogsNotifyMessage
+			assert.NoError(t, json.Unmarshal(message, &event))
+			published <- event
 		})
 		require.NoError(t, err)
 		defer closeListener()
@@ -1213,11 +1221,23 @@ func TestUpdateJob(t *testing.T) {
 				Source: proto.LogSource_PROVISIONER,
 				Level:  sdkproto.LogLevel_INFO,
 				Output: "hi",
+			}, {
+				Source: proto.LogSource_PROVISIONER,
+				Level:  sdkproto.LogLevel_INFO,
+				Output: "there",
 			}},
 		})
 		require.NoError(t, err)
 
-		<-published
+		event := testutil.RequireReceive(testutil.Context(t, testutil.WaitShort), t, published)
+		logs, err := db.GetProvisionerLogsAfterID(ctx, database.GetProvisionerLogsAfterIDParams{
+			JobID:        job,
+			CreatedAfter: event.CreatedAfter,
+		})
+		require.NoError(t, err)
+		require.Len(t, logs, 2)
+		assert.Equal(t, "hi", logs[0].Output)
+		assert.Equal(t, "there", logs[1].Output)
 	})
 	t.Run("Readme", func(t *testing.T) {
 		t.Parallel()

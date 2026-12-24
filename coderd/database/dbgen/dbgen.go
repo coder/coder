@@ -1557,8 +1557,9 @@ func ProvisionerJob(t testing.TB, db database.Store, ps pubsub.Pubsub, orig data
 }
 
 func ProvisionerJobLog(t testing.TB, db database.Store, orig database.ProvisionerJobLog) database.ProvisionerJobLog {
-	logs, err := db.InsertProvisionerJobLogs(genCtx, database.InsertProvisionerJobLogsParams{
-		JobID:     takeFirst(orig.JobID, uuid.New()),
+	jobID := takeFirst(orig.JobID, uuid.New())
+	ids, err := db.InsertProvisionerJobLogs(genCtx, database.InsertProvisionerJobLogsParams{
+		JobID:     jobID,
 		CreatedAt: []time.Time{takeFirst(orig.CreatedAt, dbtime.Now())},
 		Source:    []database.LogSource{takeFirst(orig.Source, database.LogSourceProvisioner)},
 		Level:     []database.LogLevel{takeFirst(orig.Level, database.LogLevelInfo)},
@@ -1566,8 +1567,20 @@ func ProvisionerJobLog(t testing.TB, db database.Store, orig database.Provisione
 		Output:    []string{takeFirst(orig.Output, "Provisioner job log")},
 	})
 	require.NoError(t, err, "insert provisioner job log")
-	require.Len(t, logs, 1, "insert provisioner job log returned incorrect number of logs")
-	return logs[0]
+	require.Len(t, ids, 1, "insert provisioner job log returned incorrect number of logs")
+
+	logs, err := db.GetProvisionerLogsAfterID(genCtx, database.GetProvisionerLogsAfterIDParams{
+		JobID:        jobID,
+		CreatedAfter: ids[0] - 1,
+	})
+	require.NoError(t, err, "get inserted provisioner job log")
+	for _, log := range logs {
+		if log.ID == ids[0] {
+			return log
+		}
+	}
+	require.FailNow(t, "inserted provisioner job log not found", "id %d", ids[0])
+	return database.ProvisionerJobLog{}
 }
 
 func ProvisionerKey(t testing.TB, db database.Store, orig database.ProvisionerKey) database.ProvisionerKey {

@@ -6074,7 +6074,7 @@ func (s *MethodTestSuite) TestSystemFunctions() {
 	s.Run("InsertProvisionerJobLogs", s.Mocked(func(dbm *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
 		j := testutil.Fake(s.T(), faker, database.ProvisionerJob{})
 		arg := database.InsertProvisionerJobLogsParams{JobID: j.ID}
-		dbm.EXPECT().InsertProvisionerJobLogs(gomock.Any(), arg).Return([]database.ProvisionerJobLog{}, nil).AnyTimes()
+		dbm.EXPECT().InsertProvisionerJobLogs(gomock.Any(), arg).Return([]int64{}, nil).AnyTimes()
 		check.Args(arg).Asserts( /* rbac.ResourceProvisionerJobs, policy.ActionUpdate */ )
 	}))
 	s.Run("InsertProvisionerJobTimings", s.Mocked(func(dbm *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {

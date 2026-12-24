@@ -1323,15 +1323,18 @@ func (s *server) UpdateJob(ctx context.Context, request *proto.UpdateJobRequest)
 			return nil, xerrors.Errorf("update logs length: %w", err)
 		}
 
-		logs, err := s.Database.InsertProvisionerJobLogs(ctx, insertParams)
+		logIDs, err := s.Database.InsertProvisionerJobLogs(ctx, insertParams)
 		if err != nil {
 			s.Logger.Error(ctx, "failed to insert job logs", slog.F("job_id", parsedID), slog.Error(err))
 			return nil, xerrors.Errorf("insert job logs: %w", err)
 		}
+		if len(logIDs) == 0 {
+			return nil, xerrors.New("insert job logs: no log IDs returned")
+		}
 
 		// Publish by the lowest log ID inserted so the log stream will fetch
 		// everything from that point.
-		lowestID := logs[0].ID
+		lowestID := slices.Min(logIDs)
 		s.Logger.Debug(ctx, "inserted job logs", slog.F("job_id", parsedID))
 		data, err := json.Marshal(provisionersdk.ProvisionerJobLogsNotifyMessage{
 			CreatedAfter: lowestID - 1,

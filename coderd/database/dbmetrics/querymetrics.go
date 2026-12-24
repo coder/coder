@@ -5184,7 +5184,7 @@ func (m queryMetricsStore) InsertProvisionerJob(ctx context.Context, arg databas
 	return r0, r1
 }
 
-func (m queryMetricsStore) InsertProvisionerJobLogs(ctx context.Context, arg database.InsertProvisionerJobLogsParams) ([]database.ProvisionerJobLog, error) {
+func (m queryMetricsStore) InsertProvisionerJobLogs(ctx context.Context, arg database.InsertProvisionerJobLogsParams) ([]int64, error) {
 	start := time.Now()
 	r0, r1 := m.s.InsertProvisionerJobLogs(ctx, arg)
 	m.queryLatencies.WithLabelValues("InsertProvisionerJobLogs").Observe(time.Since(start).Seconds())

@@ -29353,7 +29353,7 @@ SELECT
 	unnest($3 :: log_source [ ]) AS source,
 	unnest($4 :: log_level [ ]) AS LEVEL,
 	unnest($5 :: VARCHAR(128) [ ]) AS stage,
-	unnest($6 :: VARCHAR(1024) [ ]) AS output RETURNING job_id, created_at, source, level, stage, output, id
+	unnest($6 :: VARCHAR(1024) [ ]) AS output RETURNING id
 `
 
 type InsertProvisionerJobLogsParams struct {
@@ -29365,7 +29365,9 @@ type InsertProvisionerJobLogsParams struct {
 	Output    []string    `db:"output" json:"output"`
 }
 
-func (q *sqlQuerier) InsertProvisionerJobLogs(ctx context.Context, arg InsertProvisionerJobLogsParams) ([]ProvisionerJobLog, error) {
+// Returns only the inserted IDs. Callers that need a lower bound for log
+// streaming must take the minimum, since RETURNING order is not guaranteed.
+func (q *sqlQuerier) InsertProvisionerJobLogs(ctx context.Context, arg InsertProvisionerJobLogsParams) ([]int64, error) {
 	rows, err := q.db.QueryContext(ctx, insertProvisionerJobLogs,
 		arg.JobID,
 		pq.Array(arg.CreatedAt),
@@ -29378,21 +29380,13 @@ func (q *sqlQuerier) InsertProvisionerJobLogs(ctx context.Context, arg InsertPro
 		return nil, err
 	}
 	defer rows.Close()
-	var items []ProvisionerJobLog
+	var items []int64
 	for rows.Next() {
-		var i ProvisionerJobLog
-		if err := rows.Scan(
-			&i.JobID,
-			&i.CreatedAt,
-			&i.Source,
-			&i.Level,
-			&i.Stage,
-			&i.Output,
-			&i.ID,
-		); err != nil {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
 			return nil, err
 		}
-		items = append(items, i)
+		items = append(items, id)
 	}
 	if err := rows.Close(); err != nil {
 		return nil, err

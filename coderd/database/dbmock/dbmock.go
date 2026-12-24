@@ -9841,10 +9841,10 @@ func (mr *MockStoreMockRecorder) InsertProvisionerJob(ctx, arg any) *gomock.Call
 }
 
 // InsertProvisionerJobLogs mocks base method.
-func (m *MockStore) InsertProvisionerJobLogs(ctx context.Context, arg database.InsertProvisionerJobLogsParams) ([]database.ProvisionerJobLog, error) {
+func (m *MockStore) InsertProvisionerJobLogs(ctx context.Context, arg database.InsertProvisionerJobLogsParams) ([]int64, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "InsertProvisionerJobLogs", ctx, arg)
-	ret0, _ := ret[0].([]database.ProvisionerJobLog)
+	ret0, _ := ret[0].([]int64)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
