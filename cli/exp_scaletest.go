@@ -452,7 +452,7 @@ func (f *workspaceTargetFlags) getTargetedWorkspaces(ctx context.Context, client
 	}
 
 	// Get workspaces
-	workspaces, numSkipped, err := getScaletestWorkspaces(ctx, client, owner, f.template)
+	workspaces, numSkipped, err := getScaletestWorkspaces(ctx, client, owner, f.template, targetEnd)
 	if err != nil {
 		return nil, err
 	}
@@ -728,7 +728,7 @@ func (r *RootCmd) scaletestCleanup() *serpent.Command {
 			}
 
 			cliui.Infof(inv.Stdout, "Fetching scaletest workspaces...")
-			workspaces, _, err := getScaletestWorkspaces(ctx, client, "", template)
+			workspaces, _, err := getScaletestWorkspaces(ctx, client, "", template, 0)
 			if err != nil {
 				return err
 			}
@@ -2329,7 +2329,9 @@ func (r *runnableTraceWrapper) GetMetrics() map[string]any {
 	return c.GetMetrics()
 }
 
-func getScaletestWorkspaces(ctx context.Context, client *codersdk.Client, owner, template string) ([]codersdk.Workspace, int, error) {
+// getScaletestWorkspaces lists through the exclusive end of the eligible
+// range. A zero end requests the full list, including for cleanup.
+func getScaletestWorkspaces(ctx context.Context, client *codersdk.Client, owner, template string, end int) ([]codersdk.Workspace, int, error) {
 	var (
 		pageNumber = 0
 		limit      = 100
@@ -2365,7 +2367,6 @@ func getScaletestWorkspaces(ctx context.Context, client *codersdk.Client, owner,
 			break
 		}
 
-		pageWorkspaces := make([]codersdk.Workspace, 0, len(page.Workspaces))
 		for _, w := range page.Workspaces {
 			if !loadtestutil.IsScaleTestWorkspace(w.Name, w.OwnerName) {
 				continue
@@ -2374,9 +2375,13 @@ func getScaletestWorkspaces(ctx context.Context, client *codersdk.Client, owner,
 				skipped++
 				continue
 			}
-			pageWorkspaces = append(pageWorkspaces, w)
+			workspaces = append(workspaces, w)
+			// Shard boundaries count matches, not API rows. Only scan past
+			// this shard if we need a complete ownership warning count.
+			if len(workspaces) == end && !noOwnerAccess {
+				return workspaces, skipped, nil
+			}
 		}
-		workspaces = append(workspaces, pageWorkspaces...)
 	}
 	return workspaces, skipped, nil
 }

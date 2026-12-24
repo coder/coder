@@ -2,9 +2,11 @@ package cli
 
 import (
 	"context"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -27,6 +29,38 @@ import (
 	"github.com/coder/coder/v2/scaletest/workspacetraffic"
 	"github.com/coder/coder/v2/testutil"
 )
+
+func TestWorkspaceTargetRangeStopsAfterMatchingPage(t *testing.T) {
+	t.Parallel()
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/api/v2/users/me", "/api/v2/deployment/config":
+			_, _ = w.Write([]byte(`{}`))
+		case "/api/v2/workspaces":
+			switch r.URL.Query().Get("offset") {
+			case "", "0":
+				// Name search can match a substring. Only 99 rows qualify.
+				_, _ = w.Write([]byte(`{"workspaces":[` + strings.Repeat(`{"name":"scaletest-first"},`, 99) + `{"name":"not-scaletest-first"}],"count":300}`))
+			case "100":
+				_, _ = w.Write([]byte(`{"workspaces":[{"name":"scaletest-next"},{"name":"scaletest-extra"}],"count":300}`))
+			default:
+				http.Error(w, "read beyond target", http.StatusInternalServerError)
+			}
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(server.Close)
+	u, err := url.Parse(server.URL)
+	require.NoError(t, err)
+	flags := workspaceTargetFlags{targetWorkspaces: "99:100"}
+	workspaces, err := flags.getTargetedWorkspaces(testutil.Context(t, testutil.WaitShort), codersdk.New(u), nil, io.Discard)
+	require.NoError(t, err)
+	require.Len(t, workspaces, 1)
+	require.Equal(t, "scaletest-next", workspaces[0].Name)
+}
 
 func TestScaleTestWorkspaceTrafficMetrics(t *testing.T) {
 	t.Parallel()
