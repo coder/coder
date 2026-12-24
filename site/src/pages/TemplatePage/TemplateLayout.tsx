@@ -3,14 +3,12 @@ import { useQuery } from "react-query";
 import { Outlet, useLocation, useNavigate, useParams } from "react-router";
 import { API } from "#/api/api";
 import { checkAuthorization } from "#/api/queries/authCheck";
-import { templateWritingReadiness } from "#/api/queries/templateDrafts";
 import { templateByNameKey } from "#/api/queries/templates";
 import { ErrorAlert } from "#/components/Alert/ErrorAlert";
 import { Loader } from "#/components/Loader/Loader";
 import { Margins } from "#/components/Margins/Margins";
 import { LinkTabs, LinkTabsList, TabLink } from "#/components/Tabs/Tabs";
 import { useAuthenticated } from "#/hooks/useAuthenticated";
-import { useDashboard } from "#/modules/dashboard/useDashboard";
 import { useFeatureVisibility } from "#/modules/dashboard/useFeatureVisibility";
 import {
 	type TemplatePermissions,
@@ -20,7 +18,7 @@ import {
 	type WorkspacePermissions,
 	workspacePermissionChecks,
 } from "#/modules/permissions/workspaces";
-import { TemplatePageHeader } from "./TemplatePageHeader";
+import { TemplateHeader } from "./TemplateHeader";
 
 const fetchTemplate = async (organizationId: string, templateName: string) => {
 	const template = await API.getTemplateByName(organizationId, templateName);
@@ -60,7 +58,6 @@ export const TemplateLayout: React.FC<React.PropsWithChildren> = ({
 }) => {
 	const navigate = useNavigate();
 	const { user: me, permissions: authPermissions } = useAuthenticated();
-	const { experiments } = useDashboard();
 	const { organization: organizationName = "default", template: templateName } =
 		useParams() as { organization?: string; template: string };
 	const { data, error, isLoading } = useQuery({
@@ -75,16 +72,6 @@ export const TemplateLayout: React.FC<React.PropsWithChildren> = ({
 			),
 		}),
 		enabled: Boolean(data),
-	});
-	const canStartTemplateWriting =
-		experiments.includes("ai-template-writing") &&
-		data?.permissions.canUpdateTemplate === true;
-	// The entry point is left out only when template writing is turned off.
-	// Every other reason, and a failed request, is explained on the page it
-	// opens.
-	const readinessQuery = useQuery({
-		...templateWritingReadiness(data?.template.id ?? ""),
-		enabled: canStartTemplateWriting,
 	});
 
 	const location = useLocation();
@@ -115,11 +102,8 @@ export const TemplateLayout: React.FC<React.PropsWithChildren> = ({
 
 	return (
 		<div className="pb-12">
-			<TemplatePageHeader
+			<TemplateHeader
 				canCreateTemplates={authPermissions.createTemplates}
-				canEditWithAI={
-					canStartTemplateWriting && readinessQuery.data?.reason !== "disabled"
-				}
 				template={data.template}
 				activeVersion={data.activeVersion}
 				permissions={data.permissions}

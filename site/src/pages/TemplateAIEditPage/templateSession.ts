@@ -70,20 +70,15 @@ const readCheckResult = (result: unknown): CheckResult | undefined => {
 	};
 };
 
-const toolResultText = (
-	part: ChatToolResultPart,
-): Pick<TranscriptEntry, "kind" | "text"> => {
-	const name = part.tool_name ?? "Unknown tool";
-	const labels = toolLabels[name];
-	if (part.is_error) {
-		return {
-			kind: "tool-error",
-			text: labels?.failed ?? `A call to ${name} was refused`,
-		};
-	}
-	if (name !== CHECK_TOOL) {
-		return { kind: "tool", text: labels?.done ?? name };
-	}
+type ToolResultLine = Pick<TranscriptEntry, "kind" | "text">;
+
+const labelsFor = (name: string) =>
+	toolLabels[name] ?? {
+		done: name,
+		failed: `A call to ${name} was refused`,
+	};
+
+const checkResultText = (part: ChatToolResultPart): ToolResultLine => {
 	const check = readCheckResult(part.result);
 	if (check?.status === "passed") {
 		return { kind: "tool", text: "Check passed" };
@@ -92,6 +87,17 @@ const toolResultText = (
 		kind: "tool-error",
 		text: check?.error ? `Check failed: ${check.error}` : "Check failed",
 	};
+};
+
+const toolResultText = (part: ChatToolResultPart): ToolResultLine => {
+	const name = part.tool_name ?? "Unknown tool";
+	if (part.is_error) {
+		return { kind: "tool-error", text: labelsFor(name).failed };
+	}
+	if (name === CHECK_TOOL) {
+		return checkResultText(part);
+	}
+	return { kind: "tool", text: labelsFor(name).done };
 };
 
 /** Turns chat messages, oldest first, into the lines the page shows. */
