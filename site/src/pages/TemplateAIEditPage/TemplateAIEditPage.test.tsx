@@ -2,7 +2,11 @@ import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { API } from "#/api/api";
 import type { ChatMessage } from "#/api/typesGenerated";
-import { MockChat, MockChatMessage } from "#/testHelpers/chatEntities";
+import {
+	MockChat,
+	MockChatMessage,
+	MockTemplateDraft,
+} from "#/testHelpers/chatEntities";
 import { MockTemplate } from "#/testHelpers/entities";
 import { renderWithAuth } from "#/testHelpers/renderHelpers";
 import TemplateAIEditPage from "./TemplateAIEditPage";
@@ -88,14 +92,9 @@ describe("TemplateAIEditPage", () => {
 			queued_messages: [],
 			has_more: false,
 		});
-		vi.spyOn(API.experimental, "getChatTemplateDraft").mockResolvedValue({
-			chat_id: MockChat.id,
-			template_id: MockTemplate.id,
-			base_version_id: MockTemplate.active_version_id,
-			has_proposal: false,
-			created_at: MockChat.created_at,
-			updated_at: MockChat.updated_at,
-		});
+		vi.spyOn(API.experimental, "getChatTemplateDraft").mockResolvedValue(
+			MockTemplateDraft,
+		);
 		renderPage(`?chat=${MockChat.id}`);
 
 		const banner = await screen.findByRole("alert");
