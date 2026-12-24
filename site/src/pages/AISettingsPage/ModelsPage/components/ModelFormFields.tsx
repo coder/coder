@@ -41,7 +41,9 @@ import { ModelFormProviderSelect } from "./ModelFormProviderSelect";
 export const ModelFormOrganizationField: React.FC<{
 	isEditing: boolean;
 	className?: string;
-}> = ({ isEditing, className }) => {
+	/** Runs before the page switches to the chosen organization. */
+	onChange?: (organization: TypesGen.Organization) => void;
+}> = ({ isEditing, className, onChange }) => {
 	const {
 		organization,
 		accessibleOrganizations,
@@ -78,6 +80,7 @@ export const ModelFormOrganizationField: React.FC<{
 			organizations={creatableOrganizations}
 			optionsTabbable
 			onChange={(nextOrganization) => {
+				onChange?.(nextOrganization);
 				void navigate(
 					selectModelOrganizationPath(
 						location.pathname,

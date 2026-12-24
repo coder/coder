@@ -377,7 +377,7 @@ describe("AddModelPage", () => {
 			expect(screen.queryByText(/cost estimate/i)).not.toBeInTheDocument();
 		});
 
-		it("drops a typed price after a switch to an organization where the user can only create AI Governance models", async () => {
+		it("keeps the model but drops the price and cards after a switch to an organization where the user can only create AI Governance models", async () => {
 			const permissionsByOrganization: Record<string, OrganizationPermissions> =
 				{
 					[MockDefaultOrganization.id]: MockOrganizationPermissions,
@@ -452,20 +452,27 @@ describe("AddModelPage", () => {
 				);
 			};
 
-			// Coming back to a loaded organization keeps the page mounted, so
-			// only the form itself can drop the hidden price.
+			// Coming back to a loaded organization keeps the form mounted, so
+			// the switch itself must drop the values the organization hides.
 			await switchOrganization(MockDefaultOrganization);
-			await user.type(await screen.findByLabelText(/^input$/i), "1");
+			await screen.findByText(/cost estimate/i);
+			await selectKnownModel(user);
+			await user.type(screen.getByLabelText(/^input$/i), "1");
+			await user.click(
+				screen.getByRole("button", { name: /add configuration/i }),
+			);
 			await switchOrganization(MockOrganization2);
 			await waitFor(() =>
 				expect(screen.queryByText(/cost estimate/i)).not.toBeInTheDocument(),
 			);
-			await selectKnownModel(user);
 			await user.click(screen.getByRole("button", { name: /create model/i }));
 
 			await waitFor(() => expect(createAIModel).toHaveBeenCalled());
-			expect(createAIModel.mock.calls[0][0]).toBe(MockOrganization2.id);
-			expect(createAIModel.mock.calls[0][1].price).toBeUndefined();
+			const [organizationId, req] = createAIModel.mock.calls[0];
+			expect(organizationId).toBe(MockOrganization2.id);
+			expect(req.model).toBe(knownModel.modelIdentifier);
+			expect(req.price).toBeUndefined();
+			expect(req.coder_agents_configurations).toBeUndefined();
 		});
 
 		it("saves a duplicate as a Coder Agents configuration", async () => {

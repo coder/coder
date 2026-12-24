@@ -10,7 +10,11 @@ import type {
 	ModelIdentifierForm,
 } from "#/modules/aiModels/useKnownModelSearch";
 import { getFormHelpers } from "#/utils/formUtils";
-import type { CreateModelFormValues } from "./createModelFormLogic";
+import { useOrganizationModels } from "../organizationModels";
+import {
+	type CreateModelFormValues,
+	withoutHiddenValues,
+} from "./createModelFormLogic";
 import { ModelFormOrganizationField } from "./ModelFormFields";
 import { ModelFormProviderSelect } from "./ModelFormProviderSelect";
 
@@ -39,6 +43,7 @@ export const CreateModelDetailsFields: React.FC<{
 	disabled,
 }) => {
 	const getFieldHelpers = getFormHelpers(form);
+	const { permissionsByOrganization } = useOrganizationModels();
 	const displayNameField = getFieldHelpers("displayName");
 	const displayNameDescriptionId = `${displayNameField.id}-description`;
 	return (
@@ -47,7 +52,18 @@ export const CreateModelDetailsFields: React.FC<{
 				Model details
 			</h2>
 			<div className="grid items-start gap-4 sm:grid-cols-2">
-				<ModelFormOrganizationField isEditing={false} className="w-full" />
+				<ModelFormOrganizationField
+					isEditing={false}
+					className="w-full"
+					onChange={(organization) =>
+						void form.setValues(
+							withoutHiddenValues(
+								form.values,
+								permissionsByOrganization?.[organization.id],
+							),
+						)
+					}
+				/>
 				<ModelFormProviderSelect
 					providerStates={providerStates}
 					selectedProviderKey={selectedProviderState.key}
