@@ -693,6 +693,54 @@ func TestSummaryRetryDropsEncryptedReplay(t *testing.T) {
 	require.IsType(t, fantasy.ReasoningPart{}, history[1].Content[0])
 }
 
+func TestSummaryRetryResumesReductions(t *testing.T) {
+	t.Parallel()
+
+	messages := toolResultHistory(strings.Repeat("x", 10000))
+	encrypted := "replay"
+	messages[1].Content = append(messages[1].Content, fantasy.ReasoningPart{ProviderOptions: fantasy.ProviderOptions{
+		fantasyopenai.Name: &fantasyopenai.ResponsesReasoningMetadata{ItemID: "rs_previous", Finalized: true, EncryptedContent: &encrypted},
+	}})
+	opts := GenerateCompactionOptions{SummaryPrompt: "summarize", RetryState: &SummaryRetryState{}, HistoryVersion: 1}
+	var attempts int
+	model := &chattest.FakeModel{ProviderName: "fake", ModelName: "fake-model", StreamFn: func(_ context.Context, call fantasy.Call) (fantasy.StreamResponse, error) {
+		attempts++
+		texts := toolResultTexts(call.Prompt)
+		require.Len(t, texts, 1)
+		switch attempts {
+		case 1, 6:
+			require.Len(t, call.Prompt[1].Content, 2)
+			require.Len(t, texts[0], 10000)
+		case 2, 3:
+			require.Len(t, call.Prompt[1].Content, 1)
+			require.Len(t, texts[0], 10000)
+		case 4, 5:
+			require.Len(t, call.Prompt[1].Content, 1)
+			require.LessOrEqual(t, len(texts[0]), 4<<10)
+		}
+		switch attempts {
+		case 1, 3:
+			return nil, &fantasy.ProviderError{StatusCode: http.StatusRequestEntityTooLarge}
+		case 2, 4:
+			return nil, &fantasy.ProviderError{StatusCode: http.StatusTooManyRequests}
+		default:
+			return summaryTextStream(), nil
+		}
+	}}
+	for range 2 {
+		_, _, err := generateCompactionSummary(t.Context(), model, messages, opts)
+		require.Error(t, err)
+		require.Equal(t, http.StatusTooManyRequests, chaterror.Classify(err).StatusCode)
+	}
+	for range 2 {
+		summary, _, err := generateCompactionSummary(t.Context(), model, messages, opts)
+		require.NoError(t, err)
+		require.Equal(t, "summary", summary)
+		opts.HistoryVersion++
+	}
+	require.Equal(t, 6, attempts)
+}
+
 func TestSummaryRetryOmitsLargeHistoricalUploads(t *testing.T) {
 	t.Parallel()
 

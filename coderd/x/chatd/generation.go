@@ -300,19 +300,20 @@ func decideGenerationAction(input generationDecisionInput) (generationDecision, 
 // A provider's byte limit can bind before the token threshold. Require
 // fresh assistant history so a rejected continuation cannot compact the
 // same summary and pending user messages forever.
-func canCompactOversizedRequest(prepared turnEnvironment) bool {
+func hasCompactableHistory(prepared turnEnvironment) bool {
 	if prepared.Compaction == nil {
 		return false
 	}
+	_, fresh := firstUncompressedAssistantAfter(prepared.Messages, latestContextBoundaryIndex(prepared.Messages))
+	return fresh && !pendingPromptDominates(prepared)
+}
+
+func automaticCompactionEnabled(compaction *generationCompaction) bool {
 	trigger := compactionTrigger{
-		thresholdPercent: generationCompactionThreshold(prepared.Compaction),
-		contextLimit:     generationCompactionContextLimit(prepared.Compaction),
+		thresholdPercent: generationCompactionThreshold(compaction),
+		contextLimit:     generationCompactionContextLimit(compaction),
 	}
-	if !trigger.enabled() {
-		return false
-	}
-	_, ok := firstUncompressedAssistantAfter(prepared.Messages, latestContextBoundaryIndex(prepared.Messages))
-	return ok
+	return trigger.enabled()
 }
 
 // Compaction replays the pending tail unchanged. Avoid a lossy summary
@@ -754,7 +755,7 @@ func (s *taskStarter) runGenerationStep(
 	// Retry a transient summary failure without resending the rejected
 	// assistant request. Recheck eligibility after reloading the turn.
 	if decision.kind == generationActionGenerateAssistant && input.oversizedHistoryVersion != 0 &&
-		input.oversizedHistoryVersion == input.HistoryVersion && canCompactOversizedRequest(prepared) && !pendingPromptDominates(prepared) {
+		input.oversizedHistoryVersion == input.HistoryVersion && hasCompactableHistory(prepared) && automaticCompactionEnabled(prepared.Compaction) {
 		decision.kind = generationActionCompact
 		prepared.Compaction.Options.Force = true
 	}
@@ -773,10 +774,13 @@ func (s *taskStarter) runGenerationStep(
 		if !ok || providerErr.StatusCode != http.StatusRequestEntityTooLarge {
 			break
 		}
-		if !canCompactOversizedRequest(prepared) || pendingPromptDominates(prepared) {
+		compactable := hasCompactableHistory(prepared)
+		if !compactable || !automaticCompactionEnabled(prepared.Compaction) {
 			classified := chaterror.Classify(actionErr)
 			classified.Message = "The request is too large. Send /clear to keep the transcript and start with fresh context, or start a new conversation."
-			if n := len(prepared.Messages); n > 0 && prepared.Messages[n-1].Role == database.ChatMessageRoleUser {
+			if compactable {
+				classified.Message = "The request is too large. Try /compact to summarize earlier messages, or send /clear to keep the transcript and start with fresh context."
+			} else if n := len(prepared.Messages); n > 0 && prepared.Messages[n-1].Role == database.ChatMessageRoleUser {
 				classified.Message = "The request is too large. Sending another message still includes unanswered messages and their attachments. " +
 					"Edit the oversized message to shorten it or remove attachments. Editing deletes later messages. " +
 					"To keep the transcript and start with fresh context, send /clear."

@@ -95,7 +95,8 @@ Edit the rejected message to shorten it or remove attachments.
 Editing deletes later messages.
 To keep the transcript and start with fresh context, send `/clear` instead.
 
-If the summary request is also too large, Coder can retry it without the model's encrypted reasoning.
+If automatic compaction is off and you have earlier agent replies, try `/compact` to summarize them.
+If the summary request is too large and the model uses the OpenAI Responses API, Coder can retry without encrypted reasoning.
 If the request still exceeds the limit, Coder can omit large earlier attachments and tool results such as screenshots.
 That content stays in the conversation, and Coder doesn't delete it.
 

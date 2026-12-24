@@ -5468,6 +5468,9 @@ func TestActiveServer_Compaction(t *testing.T) {
 			if tc.want == database.ChatStatusError {
 				assert.Contains(t, chatLastErrorMessage(chat.LastError), "/clear")
 			}
+			if tc.threshold == 100 {
+				assert.Contains(t, chatLastErrorMessage(chat.LastError), "/compact")
+			}
 			if tc.pendingUpload {
 				message := chatLastErrorMessage(chat.LastError)
 				assert.Contains(t, message, "Edit")
