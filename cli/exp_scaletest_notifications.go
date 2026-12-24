@@ -21,6 +21,7 @@ import (
 	"cdr.dev/slog/v3"
 	notificationsLib "github.com/coder/coder/v2/coderd/notifications"
 	"github.com/coder/coder/v2/codersdk"
+	"github.com/coder/coder/v2/cryptorand"
 	"github.com/coder/coder/v2/scaletest/harness"
 	"github.com/coder/coder/v2/scaletest/loadtestutil"
 	"github.com/coder/coder/v2/scaletest/notifications"
@@ -98,6 +99,16 @@ func (r *RootCmd) scaletestNotifications() *serpent.Command {
 			_, _ = fmt.Fprintf(inv.Stderr, "  Notifications per template admin: %d\n", templateDeletionCount)
 			_, _ = fmt.Fprintf(inv.Stderr, "  Total expected notifications: %d\n", totalExpectedNotifications)
 
+			templates, err := newNotificationTemplates(int(templateDeletionCount))
+			if err != nil {
+				return xerrors.Errorf("generate template names: %w", err)
+			}
+			templateNames := make([]string, 0, len(templates))
+			for _, tmpl := range templates {
+				templateNames = append(templateNames, tmpl.DisplayName)
+			}
+			_, _ = fmt.Fprintf(inv.Stderr, "  Templates: %+v\n", templates)
+
 			outputs, err := output.parse()
 			if err != nil {
 				return xerrors.Errorf("could not parse --output flags")
@@ -160,7 +171,7 @@ func (r *RootCmd) scaletestNotifications() *serpent.Command {
 					DialBarrier:           dialBarrier,
 					ReceivingWatchBarrier: templateAdminWatchBarrier,
 					IsTemplateAdmin:       true,
-					ExpectedDeletions:     int(templateDeletionCount),
+					ExpectedTemplateNames: templateNames,
 					Metrics:               metrics,
 					SMTPApiURL:            smtpAPIURL,
 					SMTPRequestTimeout:    smtpRequestTimeout,
@@ -196,7 +207,7 @@ func (r *RootCmd) scaletestNotifications() *serpent.Command {
 				me.OrganizationIDs[0],
 				dialBarrier,
 				dialTimeout,
-				int(templateDeletionCount),
+				templates,
 				triggerCh,
 			)
 
@@ -402,34 +413,47 @@ func computeNotificationLatencies(
 	return nil
 }
 
-const notificationsTemplatePrefix = "scaletest-test-template-"
+// notificationTemplate names one template the generator creates and deletes.
+type notificationTemplate struct {
+	Name        string
+	DisplayName string
+}
 
-// deleteScaletestNotificationTemplates best-effort deletes this generator's
-// templates by name prefix, logging failures instead of returning them.
-func deleteScaletestNotificationTemplates(ctx context.Context, logger slog.Logger, client *codersdk.Client, orgID uuid.UUID) {
-	templates, err := client.Templates(ctx, codersdk.TemplateFilter{
-		OrganizationID: orgID,
-		FuzzyName:      notificationsTemplatePrefix,
-	})
+// newNotificationTemplates returns the templates for one run. A random run
+// token keeps machine names unique across runs, including templates an aborted
+// run left behind, and lets receivers ignore deletion notifications for other
+// templates, which carry the display name. Machine names stay within the
+// 32-character name limit. Display names use only letters, digits and spaces so
+// that Markdown escaping of notification labels leaves them unchanged.
+func newNotificationTemplates(count int) ([]notificationTemplate, error) {
+	token, err := cryptorand.HexString(8)
 	if err != nil {
-		logger.Error(ctx, "list scaletest templates for cleanup", slog.Error(err))
-		return
+		return nil, xerrors.Errorf("generate run token: %w", err)
 	}
-	for _, tmpl := range templates {
-		// FuzzyName is a substring match, so guard against unrelated templates.
-		if !strings.HasPrefix(tmpl.Name, notificationsTemplatePrefix) {
+	templates := make([]notificationTemplate, 0, count)
+	for i := range count {
+		templates = append(templates, notificationTemplate{
+			Name:        fmt.Sprintf("scaletest-notif-%s-%d", token, i),
+			DisplayName: fmt.Sprintf("Scaletest notifications %s %d", token, i),
+		})
+	}
+	return templates, nil
+}
+
+// deleteNotificationTemplates best-effort deletes the given templates, logging
+// failures instead of returning them.
+func deleteNotificationTemplates(ctx context.Context, logger slog.Logger, client *codersdk.Client, templateIDs []uuid.UUID) {
+	for _, templateID := range templateIDs {
+		if err := client.DeleteTemplate(ctx, templateID); err != nil {
+			logger.Error(ctx, "delete scaletest template", slog.Error(err), slog.F("template_id", templateID))
 			continue
 		}
-		if err := client.DeleteTemplate(ctx, tmpl.ID); err != nil {
-			logger.Error(ctx, "delete scaletest template", slog.Error(err), slog.F("template_id", tmpl.ID), slog.F("name", tmpl.Name))
-			continue
-		}
-		logger.Info(ctx, "deleted scaletest template", slog.F("template_id", tmpl.ID), slog.F("name", tmpl.Name))
+		logger.Info(ctx, "deleted scaletest template", slog.F("template_id", templateID))
 	}
 }
 
 // triggerNotifications waits for all users to connect, then creates and deletes
-// deletionCount templates. Each deletion notifies every template admin.
+// the given templates. Each deletion notifies every template admin.
 func triggerNotifications(
 	ctx context.Context,
 	logger slog.Logger,
@@ -437,7 +461,7 @@ func triggerNotifications(
 	orgID uuid.UUID,
 	dialBarrier *sync.WaitGroup,
 	dialTimeout time.Duration,
-	deletionCount int,
+	templates []notificationTemplate,
 	triggerCh chan<- time.Time,
 ) {
 	// Always send exactly one batch-start time so the caller can block for it; a
@@ -445,13 +469,20 @@ func triggerNotifications(
 	var batchStart time.Time
 	defer func() { triggerCh <- batchStart }()
 
+	// pending holds the templates this invocation created and has not deleted
+	// yet, in deletion order. Only these are cleaned up, so templates from other
+	// runs are never touched.
+	var pending []uuid.UUID
 	// Clean up on any exit. These deletes also fire notifications, but the test
 	// is done by now so they are harmless.
 	defer func() {
+		if len(pending) == 0 {
+			return
+		}
 		// Fresh context so cleanup runs even if ctx was canceled (e.g. interrupt).
 		cleanupCtx, cancel := context.WithTimeout(context.Background(), time.Minute)
 		defer cancel()
-		deleteScaletestNotificationTemplates(cleanupCtx, logger, client, orgID)
+		deleteNotificationTemplates(cleanupCtx, logger, client, pending)
 	}()
 
 	logger.Info(ctx, "waiting for all users to connect")
@@ -478,7 +509,7 @@ func triggerNotifications(
 		return
 	}
 
-	logger.Info(ctx, "creating test templates to trigger notifications", slog.F("count", deletionCount))
+	logger.Info(ctx, "creating test templates to trigger notifications", slog.F("count", len(templates)))
 
 	// The echo provisioner ignores contents, so reuse one empty archive.
 	file, err := client.Upload(ctx, codersdk.ContentTypeTar, bytes.NewReader([]byte{}))
@@ -489,8 +520,7 @@ func triggerNotifications(
 	logger.Info(ctx, "test template uploaded", slog.F("file_id", file.ID))
 
 	// Create all templates first so the deletions happen back to back.
-	templateIDs := make([]uuid.UUID, 0, deletionCount)
-	for i := range deletionCount {
+	for i, tmpl := range templates {
 		version, err := client.CreateTemplateVersion(ctx, orgID, codersdk.CreateTemplateVersionRequest{
 			StorageMethod: codersdk.ProvisionerStorageMethodFile,
 			FileID:        file.ID,
@@ -501,29 +531,31 @@ func triggerNotifications(
 			return
 		}
 
-		templateName := fmt.Sprintf("%s%d", notificationsTemplatePrefix, i)
 		testTemplate, err := client.CreateTemplate(ctx, orgID, codersdk.CreateTemplateRequest{
-			Name:        templateName,
+			Name:        tmpl.Name,
+			DisplayName: tmpl.DisplayName,
 			Description: "scaletest-test-template",
 			VersionID:   version.ID,
 		})
 		if err != nil {
-			logger.Error(ctx, "create test template", slog.Error(err), slog.F("index", i), slog.F("name", templateName))
+			logger.Error(ctx, "create test template", slog.Error(err), slog.F("index", i), slog.F("name", tmpl.Name))
 			return
 		}
-		templateIDs = append(templateIDs, testTemplate.ID)
+		pending = append(pending, testTemplate.ID)
 	}
-	logger.Info(ctx, "test templates created", slog.F("count", len(templateIDs)))
+	logger.Info(ctx, "test templates created", slog.F("count", len(pending)))
 
 	// Capture batchStart once, just before the deletions; every receipt is
 	// measured against it. The ms-scale drift is fine because delivery takes
 	// minutes at scale.
 	batchStart = time.Now()
-	for _, templateID := range templateIDs {
+	for len(pending) > 0 {
+		templateID := pending[0]
 		if err := client.DeleteTemplate(ctx, templateID); err != nil {
 			logger.Error(ctx, "delete test template", slog.Error(err), slog.F("template_id", templateID))
 			return
 		}
+		pending = pending[1:]
 		logger.Info(ctx, "test template deleted", slog.F("template_id", templateID))
 	}
 }

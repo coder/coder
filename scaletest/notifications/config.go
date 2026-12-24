@@ -30,10 +30,12 @@ type Config struct {
 	// Regular users leave it false and only hold a websocket connection open.
 	IsTemplateAdmin bool `json:"-"`
 
-	// ExpectedDeletions is how many TemplateTemplateDeleted notifications a
-	// template admin waits for (one per template deletion). It is ignored unless
-	// IsTemplateAdmin is set, in which case it must be at least 1.
-	ExpectedDeletions int `json:"-"`
+	// ExpectedTemplateNames are the display names of the templates this run
+	// deletes. A template admin waits for one TemplateTemplateDeleted
+	// notification per name on each watched channel and ignores deletions of any
+	// other template. It is ignored unless IsTemplateAdmin is set, in which case
+	// it must hold at least one name and no duplicates.
+	ExpectedTemplateNames []string `json:"-"`
 
 	Metrics *Metrics `json:"-"`
 
@@ -74,8 +76,20 @@ func (c Config) Validate() error {
 		return xerrors.New("notification_timeout must be greater than 0")
 	}
 
-	if c.IsTemplateAdmin && c.ExpectedDeletions < 1 {
-		return xerrors.New("expected_deletions must be at least 1 for a template admin")
+	if c.IsTemplateAdmin {
+		if len(c.ExpectedTemplateNames) == 0 {
+			return xerrors.New("expected_template_names must not be empty for a template admin")
+		}
+		seen := make(map[string]struct{}, len(c.ExpectedTemplateNames))
+		for _, name := range c.ExpectedTemplateNames {
+			if name == "" {
+				return xerrors.New("expected_template_names must not contain an empty name")
+			}
+			if _, ok := seen[name]; ok {
+				return xerrors.Errorf("expected_template_names contains duplicate name %q", name)
+			}
+			seen[name] = struct{}{}
+		}
 	}
 
 	if c.SMTPApiURL != "" && c.SMTPRequestTimeout <= 0 {

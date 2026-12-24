@@ -14,9 +14,9 @@ import (
 )
 
 // TestConfigValidate covers Config.Validate, focusing on the template-admin
-// deletion-count guard: a template admin that expects fewer than one deletion
-// would treat itself as already satisfied, so it must be rejected. A regular
-// user's ExpectedDeletions is ignored and must never cause a validation error.
+// expected names: a template admin with no names would treat itself as already
+// satisfied, and duplicate names would let fewer deletions satisfy it, so both
+// must be rejected. A regular user ignores the names.
 func TestConfigValidate(t *testing.T) {
 	t.Parallel()
 
@@ -41,20 +41,29 @@ func TestConfigValidate(t *testing.T) {
 
 		cfg := baseConfig()
 		cfg.IsTemplateAdmin = true
-		cfg.ExpectedDeletions = 1
+		cfg.ExpectedTemplateNames = []string{"a", "b"}
 		require.NoError(t, cfg.Validate())
 	})
 
-	t.Run("TemplateAdminZeroDeletions", func(t *testing.T) {
+	t.Run("TemplateAdminNoNames", func(t *testing.T) {
 		t.Parallel()
 
 		cfg := baseConfig()
 		cfg.IsTemplateAdmin = true
-		cfg.ExpectedDeletions = 0
 
 		err := cfg.Validate()
-		require.Error(t, err)
-		require.Contains(t, err.Error(), "expected_deletions must be at least 1")
+		require.ErrorContains(t, err, "expected_template_names must not be empty")
+	})
+
+	t.Run("TemplateAdminDuplicateNames", func(t *testing.T) {
+		t.Parallel()
+
+		cfg := baseConfig()
+		cfg.IsTemplateAdmin = true
+		cfg.ExpectedTemplateNames = []string{"a", "a"}
+
+		err := cfg.Validate()
+		require.ErrorContains(t, err, "duplicate name")
 	})
 
 	t.Run("ValidRegularUser", func(t *testing.T) {
@@ -62,18 +71,6 @@ func TestConfigValidate(t *testing.T) {
 
 		cfg := baseConfig()
 		cfg.IsTemplateAdmin = false
-		cfg.ExpectedDeletions = 0
-		require.NoError(t, cfg.Validate())
-	})
-
-	t.Run("RegularUserDeletionsIgnored", func(t *testing.T) {
-		t.Parallel()
-
-		// A regular user's ExpectedDeletions is ignored, so a nonzero value must
-		// not be rejected or otherwise mishandled.
-		cfg := baseConfig()
-		cfg.IsTemplateAdmin = false
-		cfg.ExpectedDeletions = 5
 		require.NoError(t, cfg.Validate())
 	})
 }

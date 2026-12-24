@@ -9,10 +9,10 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
-	"github.com/google/uuid"
 	"golang.org/x/sync/errgroup"
 	"golang.org/x/xerrors"
 
@@ -137,13 +137,13 @@ func (r *Runner) Run(ctx context.Context, _ string, logs io.Writer) error {
 	eg, egCtx := errgroup.WithContext(watchCtx)
 
 	eg.Go(func() error {
-		return r.watchNotifications(egCtx, conn, newUser, logger, r.cfg.ExpectedDeletions)
+		return r.watchNotifications(egCtx, conn, newUser, logger)
 	})
 
 	if r.cfg.SMTPApiURL != "" {
 		logger.Info(ctx, "running SMTP notification watcher")
 		eg.Go(func() error {
-			return r.watchNotificationsSMTP(egCtx, newUser, logger, r.cfg.ExpectedDeletions)
+			return r.watchNotificationsSMTP(egCtx, newUser, logger)
 		})
 	}
 
@@ -211,20 +211,77 @@ func (r *Runner) dialNotificationWebsocket(ctx context.Context, client *codersdk
 	return conn, nil
 }
 
-// watchNotifications reads notifications from the websocket and returns once
-// expectedDeletions distinct TemplateTemplateDeleted notifications have been
-// received. Deduplication is by notification instance ID so repeated deliveries
-// of the same notification are counted once; any other notification type is
-// ignored.
-func (r *Runner) watchNotifications(ctx context.Context, conn *websocket.Conn, user codersdk.User, logger slog.Logger, expectedDeletions int) error {
+// deletedTemplateName extracts the template name from the inbox title or email
+// subject of a TemplateTemplateDeleted notification, both rendered as
+// `Template "<name>" deleted`.
+func deletedTemplateName(title string) (string, bool) {
+	start := strings.IndexByte(title, '"')
+	end := strings.LastIndexByte(title, '"')
+	if start < 0 || end <= start {
+		return "", false
+	}
+	return title[start+1 : end], true
+}
+
+type receipt int
+
+const (
+	// receiptUnrelated is a deletion of a template outside this run.
+	receiptUnrelated receipt = iota
+	// receiptRepeat is another delivery for a template already received.
+	receiptRepeat
+	// receiptExpected is the first delivery for one of this run's templates.
+	receiptExpected
+)
+
+// deletionReceipts tracks which of this run's template deletions one channel
+// has delivered, so that unrelated deletions and repeat deliveries are never
+// counted.
+type deletionReceipts struct {
+	// received is keyed by every expected template name.
+	received  map[string]bool
+	remaining int
+}
+
+func newDeletionReceipts(names []string) *deletionReceipts {
+	received := make(map[string]bool, len(names))
+	for _, name := range names {
+		received[name] = false
+	}
+	return &deletionReceipts{received: received, remaining: len(received)}
+}
+
+// record classifies the deletion notification with the given title and marks
+// its template as received when it is expected.
+func (d *deletionReceipts) record(title string) receipt {
+	name, ok := deletedTemplateName(title)
+	if !ok {
+		return receiptUnrelated
+	}
+	received, expected := d.received[name]
+	switch {
+	case !expected:
+		return receiptUnrelated
+	case received:
+		return receiptRepeat
+	}
+	d.received[name] = true
+	d.remaining--
+	return receiptExpected
+}
+
+// watchNotifications reads notifications from the websocket and returns once a
+// TemplateTemplateDeleted notification has arrived for every expected template
+// name. Each template is counted once, and deletions of other templates and
+// other notification types are ignored.
+func (r *Runner) watchNotifications(ctx context.Context, conn *websocket.Conn, user codersdk.User, logger slog.Logger) error {
 	logger.Info(ctx, "waiting for notifications",
 		slog.F("username", user.Username),
-		slog.F("expected_deletions", expectedDeletions))
+		slog.F("expected_templates", r.cfg.ExpectedTemplateNames))
 
-	// Dedupe repeated deliveries by instance ID; len(seen) is the count so far.
-	seen := make(map[uuid.UUID]bool)
+	receipts := newDeletionReceipts(r.cfg.ExpectedTemplateNames)
 
-	for len(seen) < expectedDeletions {
+	for receipts.remaining > 0 {
 		select {
 		case <-ctx.Done():
 			return xerrors.Errorf("context canceled while waiting for notifications: %w", ctx.Err())
@@ -247,10 +304,19 @@ func (r *Runner) watchNotifications(ctx context.Context, conn *websocket.Conn, u
 			continue
 		}
 
-		if seen[notif.Notification.ID] {
+		switch receipts.record(notif.Notification.Title) {
+		case receiptUnrelated:
+			logger.Info(ctx, "ignoring deletion of a template outside this run",
+				slog.F("notification_id", notif.Notification.ID),
+				slog.F("title", notif.Notification.Title))
 			continue
+		case receiptRepeat:
+			logger.Warn(ctx, "ignoring repeat deletion notification",
+				slog.F("notification_id", notif.Notification.ID),
+				slog.F("title", notif.Notification.Title))
+			continue
+		case receiptExpected:
 		}
-		seen[notif.Notification.ID] = true
 
 		receiptTime := time.Now()
 		r.websocketDeletionReceiptTimesMu.Lock()
@@ -259,8 +325,7 @@ func (r *Runner) watchNotifications(ctx context.Context, conn *websocket.Conn, u
 
 		logger.Info(ctx, "received expected notification",
 			slog.F("notification_id", notif.Notification.ID),
-			slog.F("count", len(seen)),
-			slog.F("want", expectedDeletions),
+			slog.F("remaining", receipts.remaining),
 			slog.F("title", notif.Notification.Title),
 			slog.F("receipt_time", receiptTime))
 	}
@@ -269,17 +334,18 @@ func (r *Runner) watchNotifications(ctx context.Context, conn *websocket.Conn, u
 	return nil
 }
 
-// watchNotificationsSMTP polls the SMTP HTTP API and returns once
-// expectedDeletions distinct TemplateTemplateDeleted emails have been received.
-// Deduplication is by message ID so repeated polls of the same email are counted
-// once; any other notification type is ignored.
-func (r *Runner) watchNotificationsSMTP(ctx context.Context, user codersdk.User, logger slog.Logger, expectedDeletions int) error {
+// watchNotificationsSMTP polls the SMTP HTTP API and returns once a
+// TemplateTemplateDeleted email has arrived for every expected template name.
+// Each poll returns every email to the user, so messages already seen are
+// skipped by message ID. Each template is counted once, and deletions of other
+// templates and other notification types are ignored.
+func (r *Runner) watchNotificationsSMTP(ctx context.Context, user codersdk.User, logger slog.Logger) error {
 	logger.Info(ctx, "polling SMTP API for notifications",
 		slog.F("email", user.Email),
-		slog.F("expected_deletions", expectedDeletions))
+		slog.F("expected_templates", r.cfg.ExpectedTemplateNames))
 
-	// Dedupe repeated polls by message ID; len(seen) is the count so far.
 	seen := make(map[string]bool)
+	receipts := newDeletionReceipts(r.cfg.ExpectedTemplateNames)
 
 	apiURL := fmt.Sprintf("%s/messages?%s", r.cfg.SMTPApiURL, url.Values{"email": {user.Email}}.Encode())
 	httpClient := r.cfg.SMTPHttpClient
@@ -324,15 +390,30 @@ func (r *Runner) watchNotificationsSMTP(ctx context.Context, user codersdk.User,
 		_ = resp.Body.Close()
 
 		for _, summary := range summaries {
+			if seen[summary.MessageID] {
+				continue
+			}
+			seen[summary.MessageID] = true
+
 			// This load generator only triggers template deletions, so ignore any
 			// other notification type.
 			if summary.NotificationTemplateID != notificationsLib.TemplateTemplateDeleted {
 				continue
 			}
-			if seen[summary.MessageID] {
+
+			switch receipts.record(summary.Subject) {
+			case receiptUnrelated:
+				logger.Info(ctx, "ignoring deletion email for a template outside this run",
+					slog.F("message_id", summary.MessageID),
+					slog.F("subject", summary.Subject))
 				continue
+			case receiptRepeat:
+				logger.Warn(ctx, "ignoring repeat deletion email",
+					slog.F("message_id", summary.MessageID),
+					slog.F("subject", summary.Subject))
+				continue
+			case receiptExpected:
 			}
-			seen[summary.MessageID] = true
 
 			receiptTime := summary.Date
 			if receiptTime.IsZero() {
@@ -346,12 +427,11 @@ func (r *Runner) watchNotificationsSMTP(ctx context.Context, user codersdk.User,
 			logger.Info(ctx, "received expected notification via SMTP",
 				slog.F("message_id", summary.MessageID),
 				slog.F("subject", summary.Subject),
-				slog.F("count", len(seen)),
-				slog.F("want", expectedDeletions),
+				slog.F("remaining", receipts.remaining),
 				slog.F("receipt_time", receiptTime))
 		}
 
-		if len(seen) >= expectedDeletions {
+		if receipts.remaining == 0 {
 			logger.Info(ctx, "received all expected notifications via SMTP")
 			return done
 		}

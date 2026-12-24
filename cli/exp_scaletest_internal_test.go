@@ -1,17 +1,25 @@
 package cli
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"sync"
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/stretchr/testify/require"
 	"golang.org/x/xerrors"
 
+	"cdr.dev/slog/v3/sloggers/slogtest"
+	"github.com/coder/coder/v2/coderd/coderdtest"
 	"github.com/coder/coder/v2/coderd/coderdtest/promhelp"
+	notificationsLib "github.com/coder/coder/v2/coderd/notifications"
+	"github.com/coder/coder/v2/coderd/notifications/notificationstest"
+	"github.com/coder/coder/v2/coderd/rbac"
 	"github.com/coder/coder/v2/codersdk"
 	"github.com/coder/coder/v2/scaletest/harness"
 	"github.com/coder/coder/v2/scaletest/loadtestutil"
@@ -166,6 +174,98 @@ func latencySampleCount(t *testing.T, reg *prometheus.Registry, notificationType
 		}
 	}
 	return total
+}
+
+// TestTriggerNotificationsUsesDisplayNames verifies that each template the
+// generator deletes notifies template admins with the display name that
+// receivers wait for, so receipts can be tied to this run, and that templates
+// from other runs survive even when their names share the generator's prefix.
+func TestTriggerNotificationsUsesDisplayNames(t *testing.T) {
+	t.Parallel()
+
+	ctx := testutil.Context(t, testutil.WaitLong)
+	logger := testutil.Logger(t)
+
+	enqueuer := notificationstest.NewFakeEnqueuer()
+	client := coderdtest.New(t, &coderdtest.Options{NotificationsEnqueuer: enqueuer})
+	first := coderdtest.CreateFirstUser(t, client)
+	_, admin := coderdtest.CreateAnotherUser(t, client, first.OrganizationID, rbac.RoleTemplateAdmin())
+	unrelated := createUnrelatedNotificationTemplates(t, client, first.OrganizationID)
+
+	templates, err := newNotificationTemplates(2)
+	require.NoError(t, err)
+
+	triggerCh := make(chan time.Time, 1)
+	triggerNotifications(ctx, logger, client, first.OrganizationID, new(sync.WaitGroup), testutil.WaitShort, templates, triggerCh)
+	require.False(t, testutil.RequireReceive(ctx, t, triggerCh).IsZero(), "templates should have been deleted")
+
+	var want, notified []string
+	for _, tmpl := range templates {
+		want = append(want, tmpl.DisplayName)
+	}
+	for _, sent := range enqueuer.Sent(notificationstest.WithTemplateID(notificationsLib.TemplateTemplateDeleted)) {
+		if sent.UserID == admin.ID {
+			notified = append(notified, sent.Labels["name"])
+		}
+	}
+	require.ElementsMatch(t, want, notified)
+	requireTemplateNames(ctx, t, client, first.OrganizationID, unrelated)
+}
+
+// TestTriggerNotificationsCleansUpOnFailure verifies that when the run aborts
+// part way, cleanup deletes only the templates this run created.
+func TestTriggerNotificationsCleansUpOnFailure(t *testing.T) {
+	t.Parallel()
+
+	ctx := testutil.Context(t, testutil.WaitLong)
+	// The aborted run logs the failed creation.
+	logger := slogtest.Make(t, &slogtest.Options{IgnoreErrors: true})
+
+	client := coderdtest.New(t, nil)
+	first := coderdtest.CreateFirstUser(t, client)
+	unrelated := createUnrelatedNotificationTemplates(t, client, first.OrganizationID)
+
+	templates, err := newNotificationTemplates(2)
+	require.NoError(t, err)
+	// The server rejects a display name with trailing whitespace, so the run
+	// aborts after creating the first template.
+	templates[1].DisplayName += " "
+
+	triggerCh := make(chan time.Time, 1)
+	triggerNotifications(ctx, logger, client, first.OrganizationID, new(sync.WaitGroup), testutil.WaitShort, templates, triggerCh)
+	require.True(t, testutil.RequireReceive(ctx, t, triggerCh).IsZero(), "no deletion batch should have started")
+
+	requireTemplateNames(ctx, t, client, first.OrganizationID, unrelated)
+}
+
+// createUnrelatedNotificationTemplates creates templates that another run, or
+// an earlier version of the generator, could have left behind, and returns
+// their names.
+func createUnrelatedNotificationTemplates(t *testing.T, client *codersdk.Client, orgID uuid.UUID) []string {
+	t.Helper()
+
+	names := []string{"scaletest-test-template-0", "scaletest-notif-00000000-0"}
+	for _, name := range names {
+		version := coderdtest.CreateTemplateVersion(t, client, orgID, nil)
+		coderdtest.CreateTemplate(t, client, orgID, version.ID, func(r *codersdk.CreateTemplateRequest) {
+			r.Name = name
+		})
+	}
+	return names
+}
+
+// requireTemplateNames requires the organization's templates to be exactly the
+// named ones.
+func requireTemplateNames(ctx context.Context, t *testing.T, client *codersdk.Client, orgID uuid.UUID, want []string) {
+	t.Helper()
+
+	remaining, err := client.Templates(ctx, codersdk.TemplateFilter{OrganizationID: orgID})
+	require.NoError(t, err)
+	got := make([]string, 0, len(remaining))
+	for _, tmpl := range remaining {
+		got = append(got, tmpl.Name)
+	}
+	require.ElementsMatch(t, want, got)
 }
 
 // TestFilterScaletestUsersByPrefix covers the pure user-selection logic behind

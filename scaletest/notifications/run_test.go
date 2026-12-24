@@ -2,25 +2,26 @@ package notifications_test
 
 import (
 	"context"
-	"encoding/json"
 	"io"
 	"net/http"
-	"net/http/httptest"
 	"strconv"
 	"sync"
 	"testing"
+	"text/template"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/stretchr/testify/require"
 	"golang.org/x/sync/errgroup"
+	"golang.org/x/xerrors"
 
 	"github.com/coder/coder/v2/coderd/coderdtest"
 	"github.com/coder/coder/v2/coderd/database"
 	"github.com/coder/coder/v2/coderd/database/dbtestutil"
 	notificationsLib "github.com/coder/coder/v2/coderd/notifications"
 	"github.com/coder/coder/v2/coderd/notifications/dispatch"
+	"github.com/coder/coder/v2/coderd/notifications/render"
 	"github.com/coder/coder/v2/coderd/notifications/types"
 	"github.com/coder/coder/v2/coderd/rbac"
 	"github.com/coder/coder/v2/codersdk"
@@ -28,6 +29,7 @@ import (
 	"github.com/coder/coder/v2/scaletest/smtpmock"
 	"github.com/coder/coder/v2/testutil"
 	"github.com/coder/quartz"
+	"github.com/coder/serpent"
 )
 
 func TestRun(t *testing.T) {
@@ -55,14 +57,14 @@ func TestRun(t *testing.T) {
 
 	eg, runCtx := errgroup.WithContext(ctx)
 
-	const numDeletions = 2
+	templateNames := []string{"Scaletest notifications 0a1b2c3d 0", "Scaletest notifications 0a1b2c3d 1"}
 
 	// Start receiving runners who will receive notifications
 	receivingRunners := make([]*notifications.Runner, 0, numReceivingUsers)
-	receivingUsernames := make([]string, 0, numReceivingUsers)
+	receivingUsers := make([]codersdk.User, 0, numReceivingUsers)
 	for i := range numReceivingUsers {
 		userClient, user := coderdtest.CreateAnotherUser(t, client, firstUser.OrganizationID, rbac.RoleOwner())
-		receivingUsernames = append(receivingUsernames, user.Username)
+		receivingUsers = append(receivingUsers, user)
 		runnerCfg := notifications.Config{
 			SessionToken:          userClient.SessionToken(),
 			PreCreatedUser:        user,
@@ -72,7 +74,7 @@ func TestRun(t *testing.T) {
 			DialBarrier:           dialBarrier,
 			ReceivingWatchBarrier: receivingWatchBarrier,
 			IsTemplateAdmin:       true,
-			ExpectedDeletions:     numDeletions,
+			ExpectedTemplateNames: templateNames,
 		}
 		err := runnerCfg.Validate()
 		require.NoError(t, err)
@@ -107,15 +109,16 @@ func TestRun(t *testing.T) {
 		})
 	}
 
-	// Trigger notifications by creating and deleting a user
+	// Deliver one deletion notification per template to each receiving user.
 	eg.Go(func() error {
 		// Wait for all runners to connect
 		dialBarrier.Wait()
 
-		for i := 0; i < numReceivingUsers; i++ {
-			for range numDeletions {
-				err := sendInboxNotification(runCtx, t, db, inboxHandler, receivingUsernames[i], notificationsLib.TemplateTemplateDeleted)
-				require.NoError(t, err)
+		for _, user := range receivingUsers {
+			for _, name := range templateNames {
+				if err := deliverTemplateDeleted(runCtx, db, inboxHandler, user, name); err != nil {
+					return err
+				}
 			}
 		}
 
@@ -149,7 +152,7 @@ func TestRun(t *testing.T) {
 		metrics := runner.GetMetrics()
 		websocketDeletionReceiptTimes := metrics[notifications.WebsocketNotificationReceiptTimeMetric].([]time.Time)
 
-		require.Len(t, websocketDeletionReceiptTimes, numDeletions)
+		require.Len(t, websocketDeletionReceiptTimes, len(templateNames))
 	}
 }
 
@@ -168,38 +171,22 @@ func TestRunWithSMTP(t *testing.T) {
 	})
 	firstUser := coderdtest.CreateFirstUser(t, client)
 
-	const numDeletions = 2
+	templateNames := []string{"Scaletest notifications 0a1b2c3d 0", "Scaletest notifications 0a1b2c3d 1"}
 
-	// The mock filters by recipient like the real SMTP mock, so a runner only
-	// completes if its email survives the query string intact.
-	var receivingEmailsMu sync.Mutex
-	receivingEmails := make(map[string]bool)
-
-	smtpAPIMux := http.NewServeMux()
-	smtpAPIMux.HandleFunc("/messages", func(w http.ResponseWriter, r *http.Request) {
-		receivingEmailsMu.Lock()
-		deliveries := 0
-		if receivingEmails[r.URL.Query().Get("email")] {
-			deliveries = numDeletions
-		}
-		receivingEmailsMu.Unlock()
-
-		summaries := make([]smtpmock.EmailSummary, 0, deliveries)
-		for i := range deliveries {
-			summaries = append(summaries, smtpmock.EmailSummary{
-				Subject:                "TemplateTemplateDeleted",
-				Date:                   time.Now(),
-				MessageID:              strconv.Itoa(i),
-				NotificationTemplateID: notificationsLib.TemplateTemplateDeleted,
-			})
-		}
-
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(summaries)
-	})
-
-	smtpAPIServer := httptest.NewServer(smtpAPIMux)
-	defer smtpAPIServer.Close()
+	// Emails travel through the real SMTP dispatcher to the SMTP mock, so the
+	// runner parses the subject the deployment actually sends. The mock filters
+	// by recipient, so each runner sees only its own emails.
+	smtpServer := new(smtpmock.Server)
+	require.NoError(t, smtpServer.Start(ctx, smtpmock.Config{
+		HostAddress: "127.0.0.1",
+		Logger:      logger.Named("smtpmock"),
+	}))
+	defer smtpServer.Stop()
+	smtpHandler := dispatch.NewSMTPHandler(codersdk.NotificationsEmailConfig{
+		From:      "system@coder.com",
+		Smarthost: serpent.String(smtpServer.SMTPAddress()),
+		Hello:     "localhost",
+	}, logger.Named("smtp"))
 
 	const numReceivingUsers = 2
 	const numRegularUsers = 2
@@ -219,16 +206,14 @@ func TestRunWithSMTP(t *testing.T) {
 
 	// Start receiving runners who will receive notifications
 	receivingRunners := make([]*notifications.Runner, 0, numReceivingUsers)
-	receivingUsernames := make([]string, 0, numReceivingUsers)
+	receivingUsers := make([]codersdk.User, 0, numReceivingUsers)
 	for i := range numReceivingUsers {
-		// A "+" decodes to a space if the runner does not escape the query.
+		// The SMTP mock rejects recipients with underscores, which generated
+		// test emails contain.
 		userClient, user := coderdtest.CreateAnotherUserMutators(t, client, firstUser.OrganizationID, []rbac.RoleIdentifier{rbac.RoleOwner()}, func(r *codersdk.CreateUserRequestWithOrgs) {
-			r.Email = "receiver+" + strconv.Itoa(i) + "@coder.com"
+			r.Email = "receiver-" + strconv.Itoa(i) + "@coder.com"
 		})
-		receivingEmailsMu.Lock()
-		receivingEmails[user.Email] = true
-		receivingEmailsMu.Unlock()
-		receivingUsernames = append(receivingUsernames, user.Username)
+		receivingUsers = append(receivingUsers, user)
 		runnerCfg := notifications.Config{
 			SessionToken:          userClient.SessionToken(),
 			PreCreatedUser:        user,
@@ -238,8 +223,8 @@ func TestRunWithSMTP(t *testing.T) {
 			DialBarrier:           dialBarrier,
 			ReceivingWatchBarrier: receivingWatchBarrier,
 			IsTemplateAdmin:       true,
-			ExpectedDeletions:     numDeletions,
-			SMTPApiURL:            smtpAPIServer.URL,
+			ExpectedTemplateNames: templateNames,
+			SMTPApiURL:            smtpServer.APIAddress(),
 			SMTPRequestTimeout:    testutil.WaitLong,
 			SMTPHttpClient:        httpClient,
 		}
@@ -276,7 +261,8 @@ func TestRunWithSMTP(t *testing.T) {
 		})
 	}
 
-	// Trigger notifications by creating and deleting a user
+	// Deliver one deletion notification per template to each receiving user,
+	// through both the inbox and SMTP.
 	eg.Go(func() error {
 		// Wait for all runners to connect
 		dialBarrier.Wait()
@@ -285,11 +271,24 @@ func TestRunWithSMTP(t *testing.T) {
 			smtpTrap.MustWait(runCtx).MustRelease(runCtx)
 		}
 
-		for i := 0; i < numReceivingUsers; i++ {
-			for range numDeletions {
-				err := sendInboxNotification(runCtx, t, db, inboxHandler, receivingUsernames[i], notificationsLib.TemplateTemplateDeleted)
-				require.NoError(t, err)
+		for _, user := range receivingUsers {
+			for _, name := range templateNames {
+				if err := deliverTemplateDeleted(runCtx, db, inboxHandler, user, name); err != nil {
+					return err
+				}
+				if err := deliverTemplateDeleted(runCtx, db, smtpHandler, user, name); err != nil {
+					return err
+				}
 			}
+		}
+
+		// Poll only once every email is indexed so a single tick completes the
+		// SMTP watchers.
+		wantEmails := numReceivingUsers * len(templateNames)
+		if !testutil.Eventually(runCtx, t, func(context.Context) bool {
+			return smtpServer.MessageCount() == wantEmails
+		}, testutil.IntervalFast) {
+			return xerrors.Errorf("SMTP mock received %d emails, want %d", smtpServer.MessageCount(), wantEmails)
 		}
 
 		_, w := mClock.AdvanceNext()
@@ -327,29 +326,55 @@ func TestRunWithSMTP(t *testing.T) {
 		websocketDeletionReceiptTimes := metrics[notifications.WebsocketNotificationReceiptTimeMetric].([]time.Time)
 		smtpReceiptTimes := metrics[notifications.SMTPNotificationReceiptTimeMetric].([]time.Time)
 
-		require.Len(t, websocketDeletionReceiptTimes, numDeletions)
-		require.Len(t, smtpReceiptTimes, numDeletions)
+		require.Len(t, websocketDeletionReceiptTimes, len(templateNames))
+		require.Len(t, smtpReceiptTimes, len(templateNames))
 	}
 }
 
-func sendInboxNotification(ctx context.Context, t *testing.T, db database.Store, inboxHandler *dispatch.InboxHandler, username string, templateID uuid.UUID) error {
-	user, err := db.GetUserByEmailOrUsername(ctx, database.GetUserByEmailOrUsernameParams{
-		Username: username,
-	})
-	require.NoError(t, err)
+// deliverTemplateDeleted renders the stored TemplateTemplateDeleted title and
+// body for templateName the way the notifier does, then delivers the message to
+// user through handler. This keeps the runner's matching tied to the payloads
+// the deployment sends.
+func deliverTemplateDeleted(ctx context.Context, db database.Store, handler notificationsLib.Handler, user codersdk.User, templateName string) error {
+	tmpl, err := db.GetNotificationTemplateByID(ctx, notificationsLib.TemplateTemplateDeleted)
+	if err != nil {
+		return xerrors.Errorf("get notification template: %w", err)
+	}
 
-	dispatchFunc, err := inboxHandler.Dispatcher(types.MessagePayload{
+	helpers := template.FuncMap{
+		"base_url":     func() string { return "http://test.com" },
+		"current_year": func() string { return "2024" },
+		"logo_url":     func() string { return "https://coder.com/coder-logo-horizontal.png" },
+		"app_name":     func() string { return "Coder" },
+	}
+	payload := types.MessagePayload{
+		NotificationName:       tmpl.Name,
+		NotificationTemplateID: tmpl.ID.String(),
 		UserID:                 user.ID.String(),
-		NotificationTemplateID: templateID.String(),
-	}, "", "", nil)
+		UserEmail:              user.Email,
+		UserName:               user.Name,
+		UserUsername:           user.Username,
+		Labels: map[string]string{
+			"name":      templateName,
+			"initiator": "admin",
+		},
+	}
+	escaped := payload.EscapedForMarkdown()
+	title, err := render.GoTemplate(tmpl.TitleTemplate, escaped, helpers)
 	if err != nil {
-		return err
+		return xerrors.Errorf("render title: %w", err)
+	}
+	body, err := render.GoTemplate(tmpl.BodyTemplate, escaped, helpers)
+	if err != nil {
+		return xerrors.Errorf("render body: %w", err)
 	}
 
-	_, err = dispatchFunc(ctx, uuid.New())
+	deliver, err := handler.Dispatcher(payload, title, body, helpers)
 	if err != nil {
-		return err
+		return xerrors.Errorf("create dispatcher: %w", err)
 	}
-
+	if _, err := deliver(ctx, uuid.New()); err != nil {
+		return xerrors.Errorf("deliver notification: %w", err)
+	}
 	return nil
 }
