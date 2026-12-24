@@ -9,7 +9,6 @@ import { Loader } from "#/components/Loader/Loader";
 import { Margins } from "#/components/Margins/Margins";
 import { LinkTabs, LinkTabsList, TabLink } from "#/components/Tabs/Tabs";
 import { useAuthenticated } from "#/hooks/useAuthenticated";
-import { useDashboard } from "#/modules/dashboard/useDashboard";
 import { useFeatureVisibility } from "#/modules/dashboard/useFeatureVisibility";
 import {
 	type TemplatePermissions,
@@ -19,7 +18,7 @@ import {
 	type WorkspacePermissions,
 	workspacePermissionChecks,
 } from "#/modules/permissions/workspaces";
-import { TemplatePageHeader } from "./TemplatePageHeader";
+import { TemplateHeader } from "./TemplateHeader";
 
 const fetchTemplate = async (organizationId: string, templateName: string) => {
 	const template = await API.getTemplateByName(organizationId, templateName);
@@ -59,7 +58,6 @@ export const TemplateLayout: React.FC<React.PropsWithChildren> = ({
 }) => {
 	const navigate = useNavigate();
 	const { user: me, permissions: authPermissions } = useAuthenticated();
-	const { experiments } = useDashboard();
 	const { organization: organizationName = "default", template: templateName } =
 		useParams() as { organization?: string; template: string };
 	const { data, error, isLoading } = useQuery({
@@ -104,12 +102,8 @@ export const TemplateLayout: React.FC<React.PropsWithChildren> = ({
 
 	return (
 		<div className="pb-12">
-			<TemplatePageHeader
+			<TemplateHeader
 				canCreateTemplates={authPermissions.createTemplates}
-				canEditWithAI={
-					experiments.includes("ai-template-writing") &&
-					data.permissions.canUpdateTemplate
-				}
 				template={data.template}
 				activeVersion={data.activeVersion}
 				permissions={data.permissions}
