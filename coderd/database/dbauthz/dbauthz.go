@@ -252,6 +252,25 @@ func (c *chatIdentityCache) Disable() {
 // slow path and an ACL grant is never missed.
 //
 // Slow path: fetch the chat and authorize against it.
+// authorizeTemplateDraft checks the chat, and that the caller can still update
+// the template the chat's draft belongs to. A user's roles can change while
+// a session is open, so the template is checked on every draft call and not
+// only when the session is created.
+func (q *querier) authorizeTemplateDraft(ctx context.Context, chatID uuid.UUID, action policy.Action) error {
+	if err := q.authorizeChatByID(ctx, chatID, action); err != nil {
+		return err
+	}
+	draft, err := q.db.GetTemplateDraftByChatID(ctx, chatID)
+	if err != nil {
+		return err
+	}
+	tpl, err := q.db.GetTemplateByID(ctx, draft.TemplateID)
+	if err != nil {
+		return err
+	}
+	return q.authorizeContext(ctx, policy.ActionUpdate, tpl)
+}
+
 func (q *querier) authorizeChatByID(ctx context.Context, chatID uuid.UUID, action policy.Action) error {
 	if _, ok := ActorFromContext(ctx); !ok {
 		return ErrNoActor
@@ -2420,7 +2439,7 @@ func (q *querier) ClearChatDiffStatusPR(ctx context.Context, arg database.ClearC
 }
 
 func (q *querier) ClearTemplateDraftHandEdited(ctx context.Context, chatID uuid.UUID) error {
-	if err := q.authorizeChatByID(ctx, chatID, policy.ActionUpdate); err != nil {
+	if err := q.authorizeTemplateDraft(ctx, chatID, policy.ActionUpdate); err != nil {
 		return err
 	}
 	return q.db.ClearTemplateDraftHandEdited(ctx, chatID)
@@ -2449,7 +2468,7 @@ func (q *querier) ClearWorkspaceSecretsByWorkspaceID(ctx context.Context, worksp
 }
 
 func (q *querier) CloseTemplateDraft(ctx context.Context, arg database.CloseTemplateDraftParams) (database.TemplateDraft, error) {
-	if err := q.authorizeChatByID(ctx, arg.ChatID, policy.ActionUpdate); err != nil {
+	if err := q.authorizeTemplateDraft(ctx, arg.ChatID, policy.ActionUpdate); err != nil {
 		return database.TemplateDraft{}, err
 	}
 	return q.db.CloseTemplateDraft(ctx, arg)
@@ -5711,10 +5730,17 @@ func (q *querier) GetTemplateByOrganizationAndName(ctx context.Context, arg data
 }
 
 func (q *querier) GetTemplateDraftByChatID(ctx context.Context, chatID uuid.UUID) (database.TemplateDraft, error) {
-	if err := q.authorizeChatByID(ctx, chatID, policy.ActionRead); err != nil {
+	if err := q.authorizeTemplateDraft(ctx, chatID, policy.ActionRead); err != nil {
 		return database.TemplateDraft{}, err
 	}
 	return q.db.GetTemplateDraftByChatID(ctx, chatID)
+}
+
+func (q *querier) GetTemplateDraftCheckJobIDsCreatedAfter(ctx context.Context, createdAfter time.Time) ([]uuid.UUID, error) {
+	if err := q.authorizeContext(ctx, policy.ActionRead, rbac.ResourceSystem); err != nil {
+		return nil, err
+	}
+	return q.db.GetTemplateDraftCheckJobIDsCreatedAfter(ctx, createdAfter)
 }
 
 func (q *querier) GetTemplateInsights(ctx context.Context, arg database.GetTemplateInsightsParams) (database.GetTemplateInsightsRow, error) {
@@ -5963,6 +5989,13 @@ func (q *querier) GetTemplateVersionsCreatedAfter(ctx context.Context, createdAt
 		return nil, err
 	}
 	return q.db.GetTemplateVersionsCreatedAfter(ctx, createdAt)
+}
+
+func (q *querier) GetTemplateWritingSessionsForTelemetry(ctx context.Context, createdAfter time.Time) ([]database.GetTemplateWritingSessionsForTelemetryRow, error) {
+	if err := q.authorizeContext(ctx, policy.ActionRead, rbac.ResourceSystem); err != nil {
+		return nil, err
+	}
+	return q.db.GetTemplateWritingSessionsForTelemetry(ctx, createdAfter)
 }
 
 func (q *querier) GetTemplates(ctx context.Context) ([]database.Template, error) {
@@ -7615,6 +7648,13 @@ func (q *querier) InsertTemplateDraft(ctx context.Context, arg database.InsertTe
 	return q.db.InsertTemplateDraft(ctx, arg)
 }
 
+func (q *querier) InsertTemplateDraftCheck(ctx context.Context, arg database.InsertTemplateDraftCheckParams) error {
+	if err := q.authorizeTemplateDraft(ctx, arg.ChatID, policy.ActionUpdate); err != nil {
+		return err
+	}
+	return q.db.InsertTemplateDraftCheck(ctx, arg)
+}
+
 func (q *querier) InsertTemplateVersion(ctx context.Context, arg database.InsertTemplateVersionParams) error {
 	if !arg.TemplateID.Valid {
 		// Making a new template version is the same permission as creating a new template.
@@ -8448,7 +8488,7 @@ func (q *querier) ResetChatAutomationMCPSubscriptions(ctx context.Context, mcpSe
 }
 
 func (q *querier) ResolveTemplateDraftProposal(ctx context.Context, arg database.ResolveTemplateDraftProposalParams) (database.TemplateDraft, error) {
-	if err := q.authorizeChatByID(ctx, arg.ChatID, policy.ActionUpdate); err != nil {
+	if err := q.authorizeTemplateDraft(ctx, arg.ChatID, policy.ActionUpdate); err != nil {
 		return database.TemplateDraft{}, err
 	}
 	return q.db.ResolveTemplateDraftProposal(ctx, arg)
@@ -8499,24 +8539,39 @@ func (q *querier) SetQuotaCommitTimeouts(ctx context.Context, arg database.SetQu
 }
 
 func (q *querier) SetTemplateDraftAcceptedFiles(ctx context.Context, arg database.SetTemplateDraftAcceptedFilesParams) (database.TemplateDraft, error) {
-	if err := q.authorizeChatByID(ctx, arg.ChatID, policy.ActionUpdate); err != nil {
+	if err := q.authorizeTemplateDraft(ctx, arg.ChatID, policy.ActionUpdate); err != nil {
 		return database.TemplateDraft{}, err
 	}
 	return q.db.SetTemplateDraftAcceptedFiles(ctx, arg)
 }
 
 func (q *querier) SetTemplateDraftCheck(ctx context.Context, arg database.SetTemplateDraftCheckParams) error {
-	if err := q.authorizeChatByID(ctx, arg.ChatID, policy.ActionUpdate); err != nil {
+	if err := q.authorizeTemplateDraft(ctx, arg.ChatID, policy.ActionUpdate); err != nil {
 		return err
 	}
 	return q.db.SetTemplateDraftCheck(ctx, arg)
 }
 
 func (q *querier) SetTemplateDraftProposal(ctx context.Context, arg database.SetTemplateDraftProposalParams) (database.TemplateDraft, error) {
-	if err := q.authorizeChatByID(ctx, arg.ChatID, policy.ActionUpdate); err != nil {
+	if err := q.authorizeTemplateDraft(ctx, arg.ChatID, policy.ActionUpdate); err != nil {
 		return database.TemplateDraft{}, err
 	}
 	return q.db.SetTemplateDraftProposal(ctx, arg)
+}
+
+func (q *querier) SetTemplateVersionWrittenWith(ctx context.Context, arg database.SetTemplateVersionWrittenWithParams) error {
+	v, err := q.db.GetTemplateVersionByID(ctx, arg.ID)
+	if err != nil {
+		return err
+	}
+	tpl, err := q.db.GetTemplateByID(ctx, v.TemplateID.UUID)
+	if err != nil {
+		return err
+	}
+	if err := q.authorizeContext(ctx, policy.ActionUpdate, tpl); err != nil {
+		return err
+	}
+	return q.db.SetTemplateVersionWrittenWith(ctx, arg)
 }
 
 // SetTransactionIdleTimeout changes a session setting of the current

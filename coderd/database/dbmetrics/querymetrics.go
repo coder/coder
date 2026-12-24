@@ -3608,6 +3608,14 @@ func (m queryMetricsStore) GetTemplateDraftByChatID(ctx context.Context, chatID 
 	return r0, r1
 }
 
+func (m queryMetricsStore) GetTemplateDraftCheckJobIDsCreatedAfter(ctx context.Context, createdAfter time.Time) ([]uuid.UUID, error) {
+	start := time.Now()
+	r0, r1 := m.s.GetTemplateDraftCheckJobIDsCreatedAfter(ctx, createdAfter)
+	m.queryLatencies.WithLabelValues("GetTemplateDraftCheckJobIDsCreatedAfter").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "GetTemplateDraftCheckJobIDsCreatedAfter").Inc()
+	return r0, r1
+}
+
 func (m queryMetricsStore) GetTemplateInsights(ctx context.Context, arg database.GetTemplateInsightsParams) (database.GetTemplateInsightsRow, error) {
 	start := time.Now()
 	r0, r1 := m.s.GetTemplateInsights(ctx, arg)
@@ -3741,6 +3749,14 @@ func (m queryMetricsStore) GetTemplateVersionsCreatedAfter(ctx context.Context, 
 	r0, r1 := m.s.GetTemplateVersionsCreatedAfter(ctx, createdAt)
 	m.queryLatencies.WithLabelValues("GetTemplateVersionsCreatedAfter").Observe(time.Since(start).Seconds())
 	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "GetTemplateVersionsCreatedAfter").Inc()
+	return r0, r1
+}
+
+func (m queryMetricsStore) GetTemplateWritingSessionsForTelemetry(ctx context.Context, createdAfter time.Time) ([]database.GetTemplateWritingSessionsForTelemetryRow, error) {
+	start := time.Now()
+	r0, r1 := m.s.GetTemplateWritingSessionsForTelemetry(ctx, createdAfter)
+	m.queryLatencies.WithLabelValues("GetTemplateWritingSessionsForTelemetry").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "GetTemplateWritingSessionsForTelemetry").Inc()
 	return r0, r1
 }
 
@@ -5264,6 +5280,14 @@ func (m queryMetricsStore) InsertTemplateDraft(ctx context.Context, arg database
 	return r0, r1
 }
 
+func (m queryMetricsStore) InsertTemplateDraftCheck(ctx context.Context, arg database.InsertTemplateDraftCheckParams) error {
+	start := time.Now()
+	r0 := m.s.InsertTemplateDraftCheck(ctx, arg)
+	m.queryLatencies.WithLabelValues("InsertTemplateDraftCheck").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "InsertTemplateDraftCheck").Inc()
+	return r0
+}
+
 func (m queryMetricsStore) InsertTemplateVersion(ctx context.Context, arg database.InsertTemplateVersionParams) error {
 	start := time.Now()
 	r0 := m.s.InsertTemplateVersion(ctx, arg)
@@ -6038,6 +6062,14 @@ func (m queryMetricsStore) SetTemplateDraftProposal(ctx context.Context, arg dat
 	m.queryLatencies.WithLabelValues("SetTemplateDraftProposal").Observe(time.Since(start).Seconds())
 	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "SetTemplateDraftProposal").Inc()
 	return r0, r1
+}
+
+func (m queryMetricsStore) SetTemplateVersionWrittenWith(ctx context.Context, arg database.SetTemplateVersionWrittenWithParams) error {
+	start := time.Now()
+	r0 := m.s.SetTemplateVersionWrittenWith(ctx, arg)
+	m.queryLatencies.WithLabelValues("SetTemplateVersionWrittenWith").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "SetTemplateVersionWrittenWith").Inc()
+	return r0
 }
 
 func (m queryMetricsStore) SetTransactionIdleTimeout(ctx context.Context, idleTimeoutMs int64) error {

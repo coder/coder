@@ -5471,7 +5471,8 @@ Makes the checked files of a draft a version of the template. It is refused unle
   "updated_at": "2019-08-24T14:15:22Z",
   "warnings": [
     "UNSUPPORTED_WORKSPACES"
-  ]
+  ],
+  "written_with": "coder_agents"
 }
 ```
 

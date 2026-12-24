@@ -6849,6 +6849,21 @@ func (mr *MockStoreMockRecorder) GetTemplateDraftByChatID(ctx, chatID any) *gomo
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetTemplateDraftByChatID", reflect.TypeOf((*MockStore)(nil).GetTemplateDraftByChatID), ctx, chatID)
 }
 
+// GetTemplateDraftCheckJobIDsCreatedAfter mocks base method.
+func (m *MockStore) GetTemplateDraftCheckJobIDsCreatedAfter(ctx context.Context, createdAfter time.Time) ([]uuid.UUID, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetTemplateDraftCheckJobIDsCreatedAfter", ctx, createdAfter)
+	ret0, _ := ret[0].([]uuid.UUID)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetTemplateDraftCheckJobIDsCreatedAfter indicates an expected call of GetTemplateDraftCheckJobIDsCreatedAfter.
+func (mr *MockStoreMockRecorder) GetTemplateDraftCheckJobIDsCreatedAfter(ctx, createdAfter any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetTemplateDraftCheckJobIDsCreatedAfter", reflect.TypeOf((*MockStore)(nil).GetTemplateDraftCheckJobIDsCreatedAfter), ctx, createdAfter)
+}
+
 // GetTemplateGroupRoles mocks base method.
 func (m *MockStore) GetTemplateGroupRoles(ctx context.Context, id uuid.UUID) ([]database.TemplateGroup, error) {
 	m.ctrl.T.Helper()
@@ -7132,6 +7147,21 @@ func (m *MockStore) GetTemplateVersionsCreatedAfter(ctx context.Context, created
 func (mr *MockStoreMockRecorder) GetTemplateVersionsCreatedAfter(ctx, createdAt any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetTemplateVersionsCreatedAfter", reflect.TypeOf((*MockStore)(nil).GetTemplateVersionsCreatedAfter), ctx, createdAt)
+}
+
+// GetTemplateWritingSessionsForTelemetry mocks base method.
+func (m *MockStore) GetTemplateWritingSessionsForTelemetry(ctx context.Context, updatedAfter time.Time) ([]database.GetTemplateWritingSessionsForTelemetryRow, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetTemplateWritingSessionsForTelemetry", ctx, updatedAfter)
+	ret0, _ := ret[0].([]database.GetTemplateWritingSessionsForTelemetryRow)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetTemplateWritingSessionsForTelemetry indicates an expected call of GetTemplateWritingSessionsForTelemetry.
+func (mr *MockStoreMockRecorder) GetTemplateWritingSessionsForTelemetry(ctx, updatedAfter any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetTemplateWritingSessionsForTelemetry", reflect.TypeOf((*MockStore)(nil).GetTemplateWritingSessionsForTelemetry), ctx, updatedAfter)
 }
 
 // GetTemplates mocks base method.
@@ -9985,6 +10015,20 @@ func (mr *MockStoreMockRecorder) InsertTemplateDraft(ctx, arg any) *gomock.Call 
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "InsertTemplateDraft", reflect.TypeOf((*MockStore)(nil).InsertTemplateDraft), ctx, arg)
 }
 
+// InsertTemplateDraftCheck mocks base method.
+func (m *MockStore) InsertTemplateDraftCheck(ctx context.Context, arg database.InsertTemplateDraftCheckParams) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "InsertTemplateDraftCheck", ctx, arg)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// InsertTemplateDraftCheck indicates an expected call of InsertTemplateDraftCheck.
+func (mr *MockStoreMockRecorder) InsertTemplateDraftCheck(ctx, arg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "InsertTemplateDraftCheck", reflect.TypeOf((*MockStore)(nil).InsertTemplateDraftCheck), ctx, arg)
+}
+
 // InsertTemplateVersion mocks base method.
 func (m *MockStore) InsertTemplateVersion(ctx context.Context, arg database.InsertTemplateVersionParams) error {
 	m.ctrl.T.Helper()
@@ -11536,6 +11580,20 @@ func (m *MockStore) SetTemplateDraftProposal(ctx context.Context, arg database.S
 func (mr *MockStoreMockRecorder) SetTemplateDraftProposal(ctx, arg any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SetTemplateDraftProposal", reflect.TypeOf((*MockStore)(nil).SetTemplateDraftProposal), ctx, arg)
+}
+
+// SetTemplateVersionWrittenWith mocks base method.
+func (m *MockStore) SetTemplateVersionWrittenWith(ctx context.Context, arg database.SetTemplateVersionWrittenWithParams) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "SetTemplateVersionWrittenWith", ctx, arg)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// SetTemplateVersionWrittenWith indicates an expected call of SetTemplateVersionWrittenWith.
+func (mr *MockStoreMockRecorder) SetTemplateVersionWrittenWith(ctx, arg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SetTemplateVersionWrittenWith", reflect.TypeOf((*MockStore)(nil).SetTemplateVersionWrittenWith), ctx, arg)
 }
 
 // SetTransactionIdleTimeout mocks base method.

@@ -49,7 +49,7 @@ WHERE
 	job_id = $1;
 
 -- name: GetTemplateVersionsCreatedAfter :many
-SELECT * FROM template_version_with_user AS template_versions WHERE created_at > $1;
+SELECT * FROM template_version_with_user AS template_versions WHERE created_at > $1 AND NOT hidden;
 
 -- name: GetTemplateVersionByTemplateIDAndName :one
 SELECT
@@ -101,6 +101,16 @@ UPDATE
 	template_versions
 SET
 	hidden = true
+WHERE
+	id = @id;
+
+-- name: SetTemplateVersionWrittenWith :exec
+-- Marks what wrote a version. It is a separate statement so that inserting
+-- a version stays the same for every caller.
+UPDATE
+	template_versions
+SET
+	written_with = @written_with
 WHERE
 	id = @id;
 

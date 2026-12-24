@@ -18,6 +18,14 @@ const (
 )
 
 // TemplateVersion represents a single version of a template.
+// TemplateVersionWriter names what wrote a template version. It is a
+// named value so that other writers can be added without a new field.
+type TemplateVersionWriter string
+
+// TemplateVersionWriterCoderAgents marks a version published from a
+// template writing chat in which the user accepted at least one proposal.
+const TemplateVersionWriterCoderAgents TemplateVersionWriter = "coder_agents"
+
 type TemplateVersion struct {
 	ID             uuid.UUID      `json:"id" format:"uuid"`
 	TemplateID     *uuid.UUID     `json:"template_id,omitempty" format:"uuid"`
@@ -35,6 +43,9 @@ type TemplateVersion struct {
 	MatchedProvisioners *MatchedProvisioners     `json:"matched_provisioners,omitempty"`
 
 	HasExternalAgent bool `json:"has_external_agent"`
+	// WrittenWith names what wrote the version when a person did not write
+	// all of it. It is empty for a version written by hand.
+	WrittenWith TemplateVersionWriter `json:"written_with,omitempty"`
 }
 
 type TemplateVersionExternalAuth struct {

@@ -495,9 +495,35 @@ func (r *remoteReporter) createSnapshot() (*Snapshot, error) {
 		if err != nil {
 			return xerrors.Errorf("get provisioner jobs: %w", err)
 		}
+		checkJobIDs, err := r.options.Database.GetTemplateDraftCheckJobIDsCreatedAfter(ctx, createdAfter)
+		if err != nil {
+			return xerrors.Errorf("get template draft check jobs: %w", err)
+		}
+		isCheck := make(map[uuid.UUID]struct{}, len(checkJobIDs))
+		for _, id := range checkJobIDs {
+			isCheck[id] = struct{}{}
+		}
 		snapshot.ProvisionerJobs = make([]ProvisionerJob, 0, len(jobs))
 		for _, job := range jobs {
-			snapshot.ProvisionerJobs = append(snapshot.ProvisionerJobs, ConvertProvisionerJob(job))
+			converted := ConvertProvisionerJob(job)
+			if _, ok := isCheck[job.ID]; ok {
+				// The error of a draft check can quote the files a model
+				// wrote from the user's prompt. The error code still says
+				// what kind of failure it was.
+				converted.Error = ""
+			}
+			snapshot.ProvisionerJobs = append(snapshot.ProvisionerJobs, converted)
+		}
+		return nil
+	})
+	eg.Go(func() error {
+		sessions, err := r.options.Database.GetTemplateWritingSessionsForTelemetry(ctx, createdAfter)
+		if err != nil {
+			return xerrors.Errorf("get template writing sessions: %w", err)
+		}
+		snapshot.TemplateWritingSessions = make([]TemplateWritingSession, 0, len(sessions))
+		for _, session := range sessions {
+			snapshot.TemplateWritingSessions = append(snapshot.TemplateWritingSessions, ConvertTemplateWritingSession(session))
 		}
 		return nil
 	})
@@ -1500,6 +1526,7 @@ func ConvertTemplateVersion(version database.TemplateVersion) TemplateVersion {
 	if version.SourceExampleID.Valid {
 		snapVersion.SourceExampleID = &version.SourceExampleID.String
 	}
+	snapVersion.WrittenWith = version.WrittenWith
 	return snapVersion
 }
 
@@ -1613,6 +1640,7 @@ type Snapshot struct {
 	Licenses                             []License                             `json:"licenses"`
 	ProvisionerJobs                      []ProvisionerJob                      `json:"provisioner_jobs"`
 	TemplateVersions                     []TemplateVersion                     `json:"template_versions"`
+	TemplateWritingSessions              []TemplateWritingSession              `json:"template_writing_sessions"`
 	ScriptOrderSummary                   *ScriptOrderSummary                   `json:"script_order_summary"`
 	Templates                            []Template                            `json:"templates"`
 	Users                                []User                                `json:"users"`
@@ -1881,6 +1909,39 @@ type TemplateVersion struct {
 	OrganizationID  uuid.UUID  `json:"organization_id"`
 	JobID           uuid.UUID  `json:"job_id"`
 	SourceExampleID *string    `json:"source_example_id,omitempty"`
+	WrittenWith     string     `json:"written_with,omitempty"`
+}
+
+// TemplateWritingSession reports one template writing chat as counts. It
+// holds no prompt, reply, file content or error text.
+type TemplateWritingSession struct {
+	ChatID            uuid.UUID  `json:"chat_id"`
+	TemplateID        uuid.UUID  `json:"template_id"`
+	CreatedAt         time.Time  `json:"created_at"`
+	Prompts           int64      `json:"prompts"`
+	AcceptedProposals int64      `json:"accepted_proposals"`
+	ChecksPassed      int64      `json:"checks_passed"`
+	ChecksFailed      int64      `json:"checks_failed"`
+	CheckErrorKinds   []string   `json:"check_error_kinds"`
+	PublishedVersion  *uuid.UUID `json:"published_version_id,omitempty"`
+}
+
+// ConvertTemplateWritingSession anonymizes a template writing session.
+func ConvertTemplateWritingSession(row database.GetTemplateWritingSessionsForTelemetryRow) TemplateWritingSession {
+	session := TemplateWritingSession{
+		ChatID:            row.ChatID,
+		TemplateID:        row.TemplateID,
+		CreatedAt:         row.CreatedAt,
+		Prompts:           row.Prompts,
+		AcceptedProposals: int64(row.AcceptedProposals),
+		ChecksPassed:      row.ChecksPassed,
+		ChecksFailed:      row.ChecksFailed,
+		CheckErrorKinds:   row.CheckErrorKinds,
+	}
+	if row.PublishedVersionID.Valid {
+		session.PublishedVersion = &row.PublishedVersionID.UUID
+	}
+	return session
 }
 
 type ProvisionerJob struct {

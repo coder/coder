@@ -2091,6 +2091,7 @@ func convertTemplateVersion(version database.TemplateVersion, job codersdk.Provi
 		Warnings:            warnings,
 		MatchedProvisioners: matchedProvisioners,
 		HasExternalAgent:    version.HasExternalAgent.Bool,
+		WrittenWith:         codersdk.TemplateVersionWriter(version.WrittenWith),
 	}
 }
 
