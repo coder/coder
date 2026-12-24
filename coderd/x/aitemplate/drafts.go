@@ -29,6 +29,7 @@ import (
 	"github.com/coder/coder/v2/coderd/provisionerdserver"
 	"github.com/coder/coder/v2/coderd/tracing"
 	"github.com/coder/coder/v2/codersdk"
+	"github.com/coder/coder/v2/provisionersdk"
 )
 
 // CheckVersionNamePrefix starts the name of every hidden version made for a
@@ -308,9 +309,7 @@ func (d *Drafts) StartCheck(ctx context.Context, chatID, actorID uuid.UUID) (Che
 			FileID:         fileID(draft, FileStateCurrent),
 			Type:           database.ProvisionerJobTypeTemplateVersionImport,
 			Input:          jobInput,
-			// The active version's job already reached a provisioner, so
-			// its tags route the check to the same ones.
-			Tags:           activeJob.Tags,
+			Tags:           checkJobTags(actorID, activeJob.Tags),
 			TraceMetadata:  pqtype.NullRawMessage{Valid: true, RawMessage: traceMetadata},
 			LogsOverflowed: false,
 		})
@@ -381,6 +380,14 @@ func (d *Drafts) Check(ctx context.Context, chatID, checkID uuid.UUID) (Check, e
 		check.Status = codersdk.TemplateDraftCheckRunning
 	}
 	return check, nil
+}
+
+// checkJobTags routes a check to the provisioners that imported the active
+// version. The owner tag is set again for the actor, as it is when a user
+// creates a version. Otherwise a check on a version that another user
+// imported with user-scoped tags would carry that user's owner tag.
+func checkJobTags(actorID uuid.UUID, activeVersionTags map[string]string) map[string]string {
+	return provisionersdk.MutateTags(actorID, activeVersionTags)
 }
 
 func fileID(draft database.TemplateDraft, state FileState) uuid.UUID {
