@@ -13,6 +13,7 @@ import type {
 	ChatMessage,
 	ChatQueuedMessage,
 	MCPServerConfig,
+	TemplateDraft,
 	TemplateDraftFileDiff,
 } from "#/api/typesGenerated";
 import {
@@ -433,6 +434,17 @@ export const MockChatDiffExternalAuth: ChatDiffExternalAuth = {
 export const MockChatQueuedMessageUnderEdit: ChatQueuedMessage = {
 	...MockChatQueuedMessage,
 	editing_since: MOCK_TIMESTAMP,
+};
+
+export const MockTemplateDraft: TemplateDraft = {
+	chat_id: MockChat.id,
+	template_id: "template-1",
+	base_version_id: "version-1",
+	has_proposal: false,
+	files_checked: false,
+	hand_edited: false,
+	created_at: MockChat.created_at,
+	updated_at: MockChat.updated_at,
 };
 
 export const MockTemplateDraftProposal: TemplateDraftFileDiff[] = [
