@@ -116,6 +116,7 @@ For headless scenarios, first [create a service account](../../../admin/users/he
 
 <details>
 <summary>Example</summary>
+
 For clients supporting [base URL](#base-urls), for example, [Claude Code](./claude-code.md):
 
 ```sh
