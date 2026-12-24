@@ -386,10 +386,14 @@ describe("AddModelPage", () => {
 				createAIModelConfigs: false,
 			};
 
-			/** Renders the page under the real layout, which reads `?org=`. */
+			/**
+			 * Renders the page under the real layout, which reads `?org=`. A
+			 * duplicate's source model is in the starting organization only.
+			 */
 			const renderInLayout = (
 				permissionsByOrganization: Record<string, OrganizationPermissions>,
 				organization: TypesGen.Organization,
+				duplicate?: TypesGen.ChatModel,
 			) => {
 				vi.spyOn(API, "checkAuthorization").mockImplementation(
 					async ({ checks }) =>
@@ -407,11 +411,16 @@ describe("AddModelPage", () => {
 							}),
 						),
 				);
-				vi.spyOn(API.experimental, "getChatModels").mockResolvedValue({
-					models: [],
-					providers: [MockChatModelProviderDescriptor],
-					unsupported_providers: [],
-				});
+				vi.spyOn(API.experimental, "getChatModels").mockImplementation(
+					async (organizationId) => ({
+						models:
+							duplicate && organizationId === organization.id
+								? [duplicate]
+								: [],
+						providers: [MockChatModelProviderDescriptor],
+						unsupported_providers: [],
+					}),
+				);
 				vi.spyOn(API.experimental, "getAIModelPrices").mockResolvedValue([]);
 				vi.spyOn(API.experimental, "getAIModels").mockResolvedValue([]);
 				const { router } = renderWithRouter(
@@ -425,7 +434,9 @@ describe("AddModelPage", () => {
 						],
 						{
 							initialEntries: [
-								`/ai/settings/models/add?org=${organization.name}`,
+								`/ai/settings/models/add?org=${organization.name}${
+									duplicate ? `&duplicate=${duplicate.id}` : ""
+								}`,
 							],
 						},
 					),
@@ -570,6 +581,81 @@ describe("AddModelPage", () => {
 				expect(router.state.location.search).toBe(
 					`?org=${MockDefaultOrganization.name}`,
 				);
+			});
+
+			it("asks before the Coder Agents form goes back to an organization that shows the new form", async () => {
+				const { user, router } = renderInLayout(
+					{
+						[MockDefaultOrganization.id]: MockOrganizationPermissions,
+						[MockOrganization2.id]: coderAgentsOnly,
+					},
+					MockDefaultOrganization,
+				);
+				await screen.findByText(/cost estimate/i);
+				await router.navigate(
+					`/ai/settings/models/add?org=${MockOrganization2.name}`,
+				);
+				await screen.findByRole("button", { name: /add model/i });
+				await waitFor(() =>
+					expect(
+						screen.queryByRole("button", { name: /create model/i }),
+					).not.toBeInTheDocument(),
+				);
+				await selectKnownModel(user);
+
+				await router.navigate(-1);
+
+				expect(await screen.findByText("Unsaved changes")).toBeInTheDocument();
+				expect(router.state.location.search).toBe(
+					`?org=${MockOrganization2.name}`,
+				);
+			});
+
+			it("asks before leaving the organization of the model being duplicated", async () => {
+				const { user, router } = renderInLayout(
+					{
+						[MockDefaultOrganization.id]: MockOrganizationPermissions,
+						[MockOrganization2.id]: MockOrganizationPermissions,
+					},
+					MockDefaultOrganization,
+					MockChatModel,
+				);
+				await user.type(await screen.findByLabelText(/display name/i), " copy");
+				expect(
+					screen.queryByTestId("organization-autocomplete"),
+				).not.toBeInTheDocument();
+
+				await router.navigate(
+					`/ai/settings/models/add?org=${MockOrganization2.name}&duplicate=${MockChatModel.id}`,
+				);
+
+				expect(await screen.findByText("Unsaved changes")).toBeInTheDocument();
+			});
+
+			it("saves without a card that an organization switch hid, even an invalid one", async () => {
+				const createAIModel = vi
+					.spyOn(API.experimental, "createAIModel")
+					.mockResolvedValue(MockAIModel);
+				const { user } = renderInLayout(
+					{
+						[MockDefaultOrganization.id]: MockOrganizationPermissions,
+						[MockOrganization2.id]: aiGovernanceOnly,
+					},
+					MockDefaultOrganization,
+				);
+
+				await fillForm(user);
+				await user.clear(screen.getByLabelText(/context limit/i));
+				await switchOrganization(user, MockOrganization2);
+				await waitFor(() =>
+					expect(screen.queryByText(/cost estimate/i)).not.toBeInTheDocument(),
+				);
+				await user.click(screen.getByRole("button", { name: /create model/i }));
+
+				await waitFor(() => expect(createAIModel).toHaveBeenCalled());
+				expect(
+					createAIModel.mock.calls[0][1].coder_agents_configurations,
+				).toBeUndefined();
 			});
 		});
 		it("saves a duplicate as a Coder Agents configuration", async () => {
