@@ -2,6 +2,7 @@ import isEqual from "lodash/isEqual";
 import * as Yup from "yup";
 import type {
 	AIModel,
+	AIProviderType,
 	ChatModel,
 	CreateChatModelRequest,
 	UpdateChatModelRequest,
@@ -75,7 +76,7 @@ export const configurationFormValues = (
  * while a provider option is invalid.
  */
 export const parseConfigurationValues = (
-	providerType: string,
+	providerType: AIProviderType,
 	values: ConfigurationFormValues,
 ) => {
 	const { modelConfig, fieldErrors } = buildModelConfigFromForm(
