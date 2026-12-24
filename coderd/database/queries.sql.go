@@ -40607,26 +40607,37 @@ func (q *sqlQuerier) InsertVolumeResourceMonitor(ctx context.Context, arg Insert
 const updateMemoryResourceMonitor = `-- name: UpdateMemoryResourceMonitor :exec
 UPDATE workspace_agent_memory_resource_monitors
 SET
-	updated_at = $2,
-	state = $3,
-	debounced_until = $4
+	updated_at = $1,
+	state = $2,
+	debounced_until = $3
 WHERE
-	agent_id = $1
+	agent_id = $4
+	AND (
+		state != $2
+		OR debounced_until != $3
+		OR updated_at <= $5
+	)
 `
 
 type UpdateMemoryResourceMonitorParams struct {
-	AgentID        uuid.UUID                  `db:"agent_id" json:"agent_id"`
-	UpdatedAt      time.Time                  `db:"updated_at" json:"updated_at"`
-	State          WorkspaceAgentMonitorState `db:"state" json:"state"`
-	DebouncedUntil time.Time                  `db:"debounced_until" json:"debounced_until"`
+	UpdatedAt       time.Time                  `db:"updated_at" json:"updated_at"`
+	State           WorkspaceAgentMonitorState `db:"state" json:"state"`
+	DebouncedUntil  time.Time                  `db:"debounced_until" json:"debounced_until"`
+	AgentID         uuid.UUID                  `db:"agent_id" json:"agent_id"`
+	HeartbeatBefore time.Time                  `db:"heartbeat_before" json:"heartbeat_before"`
 }
 
+// Skips the row write when state and debounced_until already match and
+// updated_at is newer than heartbeat_before. The comparison runs against the
+// stored row, so the outcome matches an unconditional update for every field
+// except how often updated_at advances.
 func (q *sqlQuerier) UpdateMemoryResourceMonitor(ctx context.Context, arg UpdateMemoryResourceMonitorParams) error {
 	_, err := q.db.ExecContext(ctx, updateMemoryResourceMonitor,
-		arg.AgentID,
 		arg.UpdatedAt,
 		arg.State,
 		arg.DebouncedUntil,
+		arg.AgentID,
+		arg.HeartbeatBefore,
 	)
 	return err
 }
@@ -40634,28 +40645,37 @@ func (q *sqlQuerier) UpdateMemoryResourceMonitor(ctx context.Context, arg Update
 const updateVolumeResourceMonitor = `-- name: UpdateVolumeResourceMonitor :exec
 UPDATE workspace_agent_volume_resource_monitors
 SET
-		updated_at = $3,
-		state = $4,
-		debounced_until = $5
+	updated_at = $1,
+	state = $2,
+	debounced_until = $3
 WHERE
-		agent_id = $1 AND path = $2
+	agent_id = $4
+	AND path = $5
+	AND (
+		state != $2
+		OR debounced_until != $3
+		OR updated_at <= $6
+	)
 `
 
 type UpdateVolumeResourceMonitorParams struct {
-	AgentID        uuid.UUID                  `db:"agent_id" json:"agent_id"`
-	Path           string                     `db:"path" json:"path"`
-	UpdatedAt      time.Time                  `db:"updated_at" json:"updated_at"`
-	State          WorkspaceAgentMonitorState `db:"state" json:"state"`
-	DebouncedUntil time.Time                  `db:"debounced_until" json:"debounced_until"`
+	UpdatedAt       time.Time                  `db:"updated_at" json:"updated_at"`
+	State           WorkspaceAgentMonitorState `db:"state" json:"state"`
+	DebouncedUntil  time.Time                  `db:"debounced_until" json:"debounced_until"`
+	AgentID         uuid.UUID                  `db:"agent_id" json:"agent_id"`
+	Path            string                     `db:"path" json:"path"`
+	HeartbeatBefore time.Time                  `db:"heartbeat_before" json:"heartbeat_before"`
 }
 
+// See UpdateMemoryResourceMonitor for the write guard semantics.
 func (q *sqlQuerier) UpdateVolumeResourceMonitor(ctx context.Context, arg UpdateVolumeResourceMonitorParams) error {
 	_, err := q.db.ExecContext(ctx, updateVolumeResourceMonitor,
-		arg.AgentID,
-		arg.Path,
 		arg.UpdatedAt,
 		arg.State,
 		arg.DebouncedUntil,
+		arg.AgentID,
+		arg.Path,
+		arg.HeartbeatBefore,
 	)
 	return err
 }

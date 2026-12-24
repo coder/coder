@@ -15,8 +15,10 @@ import (
 	"github.com/coder/coder/v2/coderd/database"
 	"github.com/coder/coder/v2/coderd/database/dbgen"
 	"github.com/coder/coder/v2/coderd/database/dbtestutil"
+	"github.com/coder/coder/v2/coderd/database/dbtime"
 	"github.com/coder/coder/v2/coderd/notifications"
 	"github.com/coder/coder/v2/coderd/notifications/notificationstest"
+	"github.com/coder/coder/v2/testutil"
 	"github.com/coder/quartz"
 )
 
@@ -963,4 +965,160 @@ func requireVolumeData(t *testing.T, notif *notificationstest.FakeNotification) 
 	require.IsType(t, []map[string]any{}, volumesData)
 
 	return volumesData.([]map[string]any)
+}
+
+const monitorTestVolumePath = "/home/coder"
+
+// seedResourceMonitors inserts an OK memory monitor and an OK volume monitor
+// whose updated_at matches the mock clock.
+func seedResourceMonitors(t *testing.T, api *agentapi.ResourcesMonitoringAPI, clock *quartz.Mock) {
+	t.Helper()
+
+	now := dbtime.Time(clock.Now())
+	dbgen.WorkspaceAgentMemoryResourceMonitor(t, api.Database, database.WorkspaceAgentMemoryResourceMonitor{
+		AgentID:   api.AgentID,
+		State:     database.WorkspaceAgentMonitorStateOK,
+		Threshold: 80,
+		UpdatedAt: now,
+	})
+	dbgen.WorkspaceAgentVolumeResourceMonitor(t, api.Database, database.WorkspaceAgentVolumeResourceMonitor{
+		AgentID:   api.AgentID,
+		Path:      monitorTestVolumePath,
+		State:     database.WorkspaceAgentMonitorStateOK,
+		Threshold: 80,
+		UpdatedAt: now,
+	})
+}
+
+// newMonitorConnection returns a ResourcesMonitoringAPI for the same agent,
+// initialized from the database the way a new agent RPC connection is.
+func newMonitorConnection(ctx context.Context, t *testing.T, api *agentapi.ResourcesMonitoringAPI) *agentapi.ResourcesMonitoringAPI {
+	t.Helper()
+
+	conn := &agentapi.ResourcesMonitoringAPI{
+		AgentID:               api.AgentID,
+		WorkspaceID:           api.WorkspaceID,
+		Clock:                 api.Clock,
+		Database:              api.Database,
+		NotificationsEnqueuer: api.NotificationsEnqueuer,
+		Config:                api.Config,
+		Debounce:              api.Debounce,
+	}
+	require.NoError(t, conn.InitMonitors(ctx))
+	return conn
+}
+
+// pushUsage pushes a single datapoint with the same usage for memory and the
+// test volume. Used 10 of 10 is NOK and 1 of 10 is OK at an 80% threshold.
+func pushUsage(ctx context.Context, t *testing.T, api *agentapi.ResourcesMonitoringAPI, clock *quartz.Mock, used int64) {
+	t.Helper()
+
+	_, err := api.PushResourcesMonitoringUsage(ctx, &agentproto.PushResourcesMonitoringUsageRequest{
+		Datapoints: []*agentproto.PushResourcesMonitoringUsageRequest_Datapoint{
+			{
+				CollectedAt: timestamppb.New(clock.Now()),
+				Memory: &agentproto.PushResourcesMonitoringUsageRequest_Datapoint_MemoryUsage{
+					Used:  used,
+					Total: 10,
+				},
+				Volumes: []*agentproto.PushResourcesMonitoringUsageRequest_Datapoint_VolumeUsage{
+					{Volume: monitorTestVolumePath, Used: used, Total: 10},
+				},
+			},
+		},
+	})
+	require.NoError(t, err)
+}
+
+// requireStoredMonitors asserts the persisted state and updated_at of both
+// test monitors.
+func requireStoredMonitors(ctx context.Context, t *testing.T, api *agentapi.ResourcesMonitoringAPI, state database.WorkspaceAgentMonitorState, updatedAt time.Time) {
+	t.Helper()
+
+	memory, err := api.Database.FetchMemoryResourceMonitorsByAgentID(ctx, api.AgentID)
+	require.NoError(t, err)
+	require.Equal(t, state, memory.State, "memory state")
+	require.True(t, dbtime.Time(updatedAt).Equal(memory.UpdatedAt), "memory updated_at: want %s, got %s", updatedAt, memory.UpdatedAt)
+
+	volumes, err := api.Database.FetchVolumesResourceMonitorsByAgentID(ctx, api.AgentID)
+	require.NoError(t, err)
+	require.Len(t, volumes, 1)
+	require.Equal(t, state, volumes[0].State, "volume state")
+	require.True(t, dbtime.Time(updatedAt).Equal(volumes[0].UpdatedAt), "volume updated_at: want %s, got %s", updatedAt, volumes[0].UpdatedAt)
+}
+
+func TestResourceMonitorSkipsUnchangedWrites(t *testing.T) {
+	t.Parallel()
+
+	ctx := testutil.Context(t, testutil.WaitMedium)
+	api, _, clock, _ := resourceMonitorAPI(t)
+	api.Config.Alert.ConsecutiveNOKsPercent = 100
+	seedResourceMonitors(t, api, clock)
+	require.NoError(t, api.InitMonitors(ctx))
+	seededAt := clock.Now()
+
+	// An unchanged push inside the heartbeat window leaves the row untouched.
+	clock.Advance(10 * time.Second)
+	pushUsage(ctx, t, api, clock, 1)
+	requireStoredMonitors(ctx, t, api, database.WorkspaceAgentMonitorStateOK, seededAt)
+
+	// Once updated_at is a heartbeat old, an unchanged push refreshes it.
+	clock.Advance(50 * time.Second)
+	pushUsage(ctx, t, api, clock, 1)
+	heartbeatAt := clock.Now()
+	requireStoredMonitors(ctx, t, api, database.WorkspaceAgentMonitorStateOK, heartbeatAt)
+
+	// A state change is written immediately, inside the heartbeat window.
+	clock.Advance(10 * time.Second)
+	pushUsage(ctx, t, api, clock, 10)
+	requireStoredMonitors(ctx, t, api, database.WorkspaceAgentMonitorStateNOK, clock.Now())
+}
+
+func TestResourceMonitorStateAcrossConnections(t *testing.T) {
+	t.Parallel()
+
+	ctx := testutil.Context(t, testutil.WaitMedium)
+	api, _, clock, notifyEnq := resourceMonitorAPI(t)
+	api.Config.Alert.ConsecutiveNOKsPercent = 100
+	seedResourceMonitors(t, api, clock)
+	require.NoError(t, api.InitMonitors(ctx))
+
+	requireNotified := func(count int) {
+		t.Helper()
+		require.Len(t, notifyEnq.Sent(notificationstest.WithTemplateID(notifications.TemplateWorkspaceOutOfMemory)), count)
+		require.Len(t, notifyEnq.Sent(notificationstest.WithTemplateID(notifications.TemplateWorkspaceOutOfDisk)), count)
+		notifyEnq.Clear()
+	}
+
+	// The first connection goes NOK and notifies.
+	clock.Advance(10 * time.Second)
+	pushUsage(ctx, t, api, clock, 10)
+	requireNotified(1)
+
+	// The agent reconnects while the first connection is still open, so
+	// the second connection caches NOK.
+	second := newMonitorConnection(ctx, t, api)
+
+	// The first connection records recovery.
+	clock.Advance(10 * time.Second)
+	pushUsage(ctx, t, api, clock, 1)
+	requireStoredMonitors(ctx, t, api, database.WorkspaceAgentMonitorStateOK, clock.Now())
+	requireNotified(0)
+
+	// The second connection still caches NOK and computes NOK again. The
+	// stored row says OK, so the write must not be skipped.
+	clock.Advance(10 * time.Second)
+	pushUsage(ctx, t, second, clock, 10)
+	requireStoredMonitors(ctx, t, api, database.WorkspaceAgentMonitorStateNOK, clock.Now())
+	requireNotified(0)
+
+	// A later reconnect loads the persisted debounce, so going NOK again
+	// inside the debounce period does not notify.
+	third := newMonitorConnection(ctx, t, api)
+	clock.Advance(10 * time.Second)
+	pushUsage(ctx, t, third, clock, 1)
+	clock.Advance(10 * time.Second)
+	pushUsage(ctx, t, third, clock, 10)
+	requireStoredMonitors(ctx, t, api, database.WorkspaceAgentMonitorStateNOK, clock.Now())
+	requireNotified(0)
 }

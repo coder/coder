@@ -21,6 +21,13 @@ import (
 	"github.com/coder/quartz"
 )
 
+// resourceMonitorHeartbeat bounds how long an unchanged monitor row may go
+// without an updated_at refresh. Pushes that leave state and debounced_until
+// unchanged skip the row write until updated_at is at least this old, so
+// FetchMemoryResourceMonitorsUpdatedAfter and
+// FetchVolumesResourceMonitorsUpdatedAfter still see every active monitor.
+const resourceMonitorHeartbeat = time.Minute
+
 type ResourcesMonitoringAPI struct {
 	AgentID     uuid.UUID
 	WorkspaceID uuid.UUID
@@ -124,23 +131,25 @@ func (a *ResourcesMonitoringAPI) monitorMemory(ctx context.Context, datapoints [
 	oldState := a.memoryMonitor.State
 	newState := resourcesmonitor.NextState(a.Config, oldState, usageStates)
 
-	debouncedUntil, shouldNotify := a.memoryMonitor.Debounce(a.Debounce, a.Clock.Now(), oldState, newState)
+	now := a.Clock.Now()
+	debouncedUntil, shouldNotify := a.memoryMonitor.Debounce(a.Debounce, now, oldState, newState)
 
 	//nolint:gocritic // We need to be able to update the resource monitor here.
 	err := a.Database.UpdateMemoryResourceMonitor(dbauthz.AsResourceMonitor(ctx), database.UpdateMemoryResourceMonitorParams{
-		AgentID:        a.AgentID,
-		State:          newState,
-		UpdatedAt:      dbtime.Time(a.Clock.Now()),
-		DebouncedUntil: dbtime.Time(debouncedUntil),
+		AgentID:         a.AgentID,
+		State:           newState,
+		UpdatedAt:       dbtime.Time(now),
+		DebouncedUntil:  dbtime.Time(debouncedUntil),
+		HeartbeatBefore: dbtime.Time(now.Add(-resourceMonitorHeartbeat)),
 	})
 	if err != nil {
 		return xerrors.Errorf("update workspace monitor: %w", err)
 	}
 
-	// Update cached state
+	// Update cached state. UpdatedAt is not cached because the query may
+	// skip the write.
 	a.memoryMonitor.State = newState
 	a.memoryMonitor.DebouncedUntil = dbtime.Time(debouncedUntil)
-	a.memoryMonitor.UpdatedAt = dbtime.Time(a.Clock.Now())
 
 	if !shouldNotify {
 		return nil
@@ -185,6 +194,7 @@ func (a *ResourcesMonitoringAPI) monitorMemory(ctx context.Context, datapoints [
 
 func (a *ResourcesMonitoringAPI) monitorVolumes(ctx context.Context, datapoints []*proto.PushResourcesMonitoringUsageRequest_Datapoint) error {
 	outOfDiskVolumes := make([]map[string]any, 0)
+	now := a.Clock.Now()
 
 	for i, monitor := range a.volumeMonitors {
 		if !monitor.Enabled {
@@ -210,7 +220,7 @@ func (a *ResourcesMonitoringAPI) monitorVolumes(ctx context.Context, datapoints 
 		oldState := monitor.State
 		newState := resourcesmonitor.NextState(a.Config, oldState, usageStates)
 
-		debouncedUntil, shouldNotify := monitor.Debounce(a.Debounce, a.Clock.Now(), oldState, newState)
+		debouncedUntil, shouldNotify := monitor.Debounce(a.Debounce, now, oldState, newState)
 
 		if shouldNotify {
 			outOfDiskVolumes = append(outOfDiskVolumes, map[string]any{
@@ -221,19 +231,20 @@ func (a *ResourcesMonitoringAPI) monitorVolumes(ctx context.Context, datapoints 
 
 		//nolint:gocritic // We need to be able to update the resource monitor here.
 		if err := a.Database.UpdateVolumeResourceMonitor(dbauthz.AsResourceMonitor(ctx), database.UpdateVolumeResourceMonitorParams{
-			AgentID:        a.AgentID,
-			Path:           monitor.Path,
-			State:          newState,
-			UpdatedAt:      dbtime.Time(a.Clock.Now()),
-			DebouncedUntil: dbtime.Time(debouncedUntil),
+			AgentID:         a.AgentID,
+			Path:            monitor.Path,
+			State:           newState,
+			UpdatedAt:       dbtime.Time(now),
+			DebouncedUntil:  dbtime.Time(debouncedUntil),
+			HeartbeatBefore: dbtime.Time(now.Add(-resourceMonitorHeartbeat)),
 		}); err != nil {
 			return xerrors.Errorf("update workspace monitor: %w", err)
 		}
 
-		// Update cached state
+		// Update cached state. UpdatedAt is not cached because the query may
+		// skip the write.
 		a.volumeMonitors[i].State = newState
 		a.volumeMonitors[i].DebouncedUntil = dbtime.Time(debouncedUntil)
-		a.volumeMonitors[i].UpdatedAt = dbtime.Time(a.Clock.Now())
 	}
 
 	if len(outOfDiskVolumes) == 0 {

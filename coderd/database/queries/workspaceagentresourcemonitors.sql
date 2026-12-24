@@ -60,19 +60,35 @@ VALUES
 	($1, $2, $3, $4, $5, $6, $7, $8) RETURNING *;
 
 -- name: UpdateMemoryResourceMonitor :exec
+-- Skips the row write when state and debounced_until already match and
+-- updated_at is newer than heartbeat_before. The comparison runs against the
+-- stored row, so the outcome matches an unconditional update for every field
+-- except how often updated_at advances.
 UPDATE workspace_agent_memory_resource_monitors
 SET
-	updated_at = $2,
-	state = $3,
-	debounced_until = $4
+	updated_at = @updated_at,
+	state = @state,
+	debounced_until = @debounced_until
 WHERE
-	agent_id = $1;
+	agent_id = @agent_id
+	AND (
+		state != @state
+		OR debounced_until != @debounced_until
+		OR updated_at <= @heartbeat_before
+	);
 
 -- name: UpdateVolumeResourceMonitor :exec
+-- See UpdateMemoryResourceMonitor for the write guard semantics.
 UPDATE workspace_agent_volume_resource_monitors
 SET
-		updated_at = $3,
-		state = $4,
-		debounced_until = $5
+	updated_at = @updated_at,
+	state = @state,
+	debounced_until = @debounced_until
 WHERE
-		agent_id = $1 AND path = $2;
+	agent_id = @agent_id
+	AND path = @path
+	AND (
+		state != @state
+		OR debounced_until != @debounced_until
+		OR updated_at <= @heartbeat_before
+	);
