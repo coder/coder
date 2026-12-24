@@ -25,6 +25,7 @@ import (
 	"github.com/coder/coder/v2/coderd/x/chatd/chatloop"
 	"github.com/coder/coder/v2/coderd/x/chatd/chatprompt"
 	"github.com/coder/coder/v2/coderd/x/chatd/chatretry"
+	"github.com/coder/coder/v2/coderd/x/chatd/chatsanitize"
 	"github.com/coder/coder/v2/coderd/x/chatd/chatstate"
 	"github.com/coder/coder/v2/coderd/x/chatd/chattool"
 	"github.com/coder/coder/v2/coderd/x/chatd/mcpclient"
@@ -339,7 +340,7 @@ func estimatedConversationBytes(messages []fantasy.Message) int {
 			if file, ok := fantasy.AsMessagePart[fantasy.FilePart](part); ok {
 				size += base64.StdEncoding.EncodedLen(len(file.Data))
 			} else {
-				size += chatloop.ContentPartSize(part)
+				size += chatloop.ContentPartSize(part) + chatsanitize.EncryptedReasoningBytes(part)
 			}
 		}
 	}

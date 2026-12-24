@@ -95,7 +95,8 @@ Edit the rejected message to shorten it or remove attachments.
 Editing deletes later messages.
 To keep the transcript and start with fresh context, send `/clear` instead.
 
-If the summary request is also too large, Coder retries it and can leave large earlier attachments and tool result media, such as screenshots, out of the request.
+If the summary request is also too large, Coder can retry it without the model's encrypted reasoning.
+If the request still exceeds the limit, Coder can omit large earlier attachments and tool results such as screenshots.
 That content stays in the conversation, and Coder doesn't delete it.
 
 In **Agents** > **Settings** > **Compaction**, you can set a personal threshold for each enabled chat model.

@@ -17,6 +17,7 @@ import (
 	"cdr.dev/slog/v3"
 	"github.com/coder/coder/v2/coderd/x/chatd/chatdebug"
 	"github.com/coder/coder/v2/coderd/x/chatd/chaterror"
+	"github.com/coder/coder/v2/coderd/x/chatd/chatsanitize"
 	"github.com/coder/coder/v2/codersdk"
 	"github.com/coder/quartz"
 )
@@ -424,8 +425,8 @@ var errEmptyCompactionSummary = xerrors.New("compaction produced an empty summar
 //
 // Compaction is the recovery path for an over-limit conversation, so each
 // request the model rejects for its size is followed by a thinner one:
-// first without tool definitions, then with results and uploads cut to each
-// of summaryToolResultCaps.
+// first without tool definitions, then without encrypted reasoning replay,
+// then with results and uploads cut to each of summaryToolResultCaps.
 func generateCompactionSummary(
 	ctx context.Context,
 	model fantasy.LanguageModel,
@@ -592,12 +593,36 @@ func generateCompactionSummary(
 		if !isContextTooLargeError(err) {
 			return summary, responseID, err
 		}
+		var replayBytes, uploadBytes, toolBytes int
+		for _, msg := range request.history {
+			for _, part := range msg.Content {
+				switch part.(type) {
+				case fantasy.FilePart:
+					uploadBytes += ContentPartSize(part)
+				case fantasy.ToolResultPart:
+					toolBytes += ContentPartSize(part)
+				default:
+					replayBytes += chatsanitize.EncryptedReasoningBytes(part)
+				}
+			}
+		}
 		options.Logger.Warn(ctx, "compaction summary request rejected for its size",
+			slog.F("encrypted_reasoning_bytes", replayBytes),
+			slog.F("raw_file_bytes", uploadBytes),
+			slog.F("tool_result_bytes", toolBytes),
+			slog.F("estimated_prompt_content_bytes", EstimatePromptSize(request.history)),
 			slog.F("summary_tool_count", len(request.tools)),
 			slog.F("summary_tool_result_max_bytes", request.toolResultMaxBytes),
 			slog.F("summary_elided_bytes", request.elidedBytes),
 			slog.Error(err),
 		)
+		// Responses replays opaque reasoning inline. Strip it only from the
+		// summary copy, before sacrificing tool results or user uploads.
+		if len(request.tools) == 0 && replayBytes > 0 {
+			messages, _ = chatsanitize.FilterReasoning(messages, chatsanitize.HasOpenAIReasoningOptions)
+			request.history = messages
+			continue
+		}
 		next, ok := request.thinner(messages)
 		if !ok {
 			break

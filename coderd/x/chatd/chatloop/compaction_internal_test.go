@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -638,6 +639,58 @@ func TestGenerateCompactionSummaryCutsToolResultsWhenStillTooLarge(t *testing.T)
 			require.Equal(t, toolResultHistory(tc.results...), messages, "the caller's messages must not change")
 		})
 	}
+}
+
+func TestSummaryRetryDropsEncryptedReplay(t *testing.T) {
+	t.Parallel()
+
+	// Scale the limit down so the test exercises real serialization without
+	// allocating a production-sized request.
+	const limit = 32 << 10
+	encrypted := strings.Repeat("x", 18<<10)
+	history := []fantasy.Message{textMessage(fantasy.MessageRoleUser, "original question")}
+	for i := range 2 {
+		history = append(history, fantasy.Message{Role: fantasy.MessageRoleAssistant, Content: []fantasy.MessagePart{
+			fantasy.ReasoningPart{ProviderOptions: fantasy.ProviderOptions{
+				fantasyopenai.Name: &fantasyopenai.ResponsesReasoningMetadata{
+					ItemID: fmt.Sprintf("rs_%d", i), Finalized: true, EncryptedContent: &encrypted,
+				},
+			}},
+		}})
+	}
+	history = append(history, toolResultHistory(strings.Repeat("z", 10000))...)
+	var requests atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body json.RawMessage
+		if !assert.NoError(t, json.NewDecoder(r.Body).Decode(&body)) {
+			http.Error(w, "bad input", http.StatusBadRequest)
+			return
+		}
+		if requests.Add(1) == 1 {
+			assert.Greater(t, len(body), limit)
+			assert.Contains(t, string(body), "encrypted_content")
+		}
+		if len(body) > limit {
+			http.Error(w, `{"error":{"message":"request body too large"}}`, http.StatusRequestEntityTooLarge)
+			return
+		}
+		assert.NotContains(t, string(body), "encrypted_content")
+		assert.Contains(t, string(body), "original question")
+		assert.Contains(t, string(body), strings.Repeat("z", 10000))
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, err := fmt.Fprint(w, `data: {"type":"response.output_text.delta","item_id":"msg_1","delta":"summary"}`+"\n\n"+`data: {"type":"response.completed","response":{"id":"resp_1","status":"completed","output":[]}}`+"\n\n")
+		assert.NoError(t, err)
+	}))
+	t.Cleanup(server.Close)
+	client, err := fantasyopenai.New(fantasyopenai.WithAPIKey("test-key"), fantasyopenai.WithBaseURL(server.URL), fantasyopenai.WithUseResponsesAPI())
+	require.NoError(t, err)
+	model, err := client.LanguageModel(t.Context(), "gpt-4.1")
+	require.NoError(t, err)
+	summary, _, err := generateCompactionSummary(t.Context(), model, history, GenerateCompactionOptions{SummaryPrompt: "summarize", ResolvedProvider: "bedrock"})
+	require.NoError(t, err)
+	require.Equal(t, "summary", summary)
+	require.EqualValues(t, 2, requests.Load())
+	require.IsType(t, fantasy.ReasoningPart{}, history[1].Content[0])
 }
 
 func TestSummaryRetryOmitsLargeHistoricalUploads(t *testing.T) {

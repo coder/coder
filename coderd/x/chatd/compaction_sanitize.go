@@ -134,23 +134,7 @@ func dropOpenAIReasoningParts(
 	logger slog.Logger,
 	messages []fantasy.Message,
 ) []fantasy.Message {
-	dropped := 0
-	out := make([]fantasy.Message, 0, len(messages))
-	for _, msg := range messages {
-		parts := make([]fantasy.MessagePart, 0, len(msg.Content))
-		for _, part := range msg.Content {
-			if reasoning, ok := part.(fantasy.ReasoningPart); ok && chatsanitize.HasOpenAIReasoningState(reasoning.ProviderOptions) {
-				dropped++
-				continue
-			}
-			parts = append(parts, part)
-		}
-		if len(parts) == 0 && len(msg.Content) > 0 {
-			continue
-		}
-		msg.Content = parts
-		out = append(out, msg)
-	}
+	out, dropped := chatsanitize.FilterReasoning(messages, chatsanitize.HasOpenAIReasoningState)
 	if dropped > 0 {
 		logger.Debug(ctx, "dropped OpenAI reasoning from prompt",
 			slog.F("dropped_parts", dropped),

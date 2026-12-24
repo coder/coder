@@ -1320,7 +1320,7 @@ The model editor scopes the field to openai-typed providers with a `providers` s
 
 #### Compaction model selection
 
-TODO: Document automatic recovery from provider HTTP 413, the fresh assistant history and pending message size guards, and how summary retries omit oversized user uploads and tool media.
+TODO: Document automatic recovery from provider HTTP 413, the fresh assistant history and pending message size guards, and how summary retries omit encrypted reasoning replay, oversized user uploads, and tool media.
 
 Compaction is an auxiliary LLM call: when the conversation approaches the context limit, the generation goroutine asks a model to summarize the history, commits the summary as a compressed boundary, and continues the turn on the chat model.
 
