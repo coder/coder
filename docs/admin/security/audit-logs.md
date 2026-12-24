@@ -119,7 +119,7 @@ Actions: `login`, `logout`, `register`, `create`, `write`, `delete`
 <tr><td><code>created_at</code></td><td>Yes</td></tr>
 <tr><td><code>expires_at</code></td><td>Yes</td></tr>
 <tr><td><code>hashed_secret</code></td><td>No</td></tr>
-<tr><td><code>id</code></td><td>No</td></tr>
+<tr><td><code>id</code></td><td>Yes</td></tr>
 <tr><td><code>ip_address</code></td><td>No</td></tr>
 <tr><td><code>last_used</code></td><td>Yes</td></tr>
 <tr><td><code>lifetime_seconds</code></td><td>No</td></tr>

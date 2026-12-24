@@ -49,6 +49,7 @@ func TestTokenCRUD(t *testing.T) {
 	require.NoError(t, err)
 	require.EqualValues(t, len(keys), 1)
 	require.Contains(t, res.Key, keys[0].ID)
+	keyID := keys[0].ID
 	// expires_at should default to 30 days
 	require.Greater(t, keys[0].ExpiresAt, dbtime.Now().Add(time.Hour*24*6))
 	require.Less(t, keys[0].ExpiresAt, dbtime.Now().Add(time.Hour*24*8))
@@ -68,7 +69,20 @@ func TestTokenCRUD(t *testing.T) {
 	// ensure audit log count is correct
 	require.Len(t, auditor.AuditLogs(), numLogs)
 	require.Equal(t, database.AuditActionCreate, auditor.AuditLogs()[numLogs-2].Action)
+	requireAuditAPIKeyID(t, auditor.AuditLogs()[numLogs-2], keyID)
 	require.Equal(t, database.AuditActionDelete, auditor.AuditLogs()[numLogs-1].Action)
+	requireAuditAPIKeyID(t, auditor.AuditLogs()[numLogs-1], keyID)
+}
+
+// requireAuditAPIKeyID requires that an API key audit log records the ID of
+// the key it's about, since the resource ID is the key owner's user ID.
+func requireAuditAPIKeyID(t *testing.T, alog database.AuditLog, keyID string) {
+	t.Helper()
+
+	var fields map[string]any
+	err := json.Unmarshal(alog.AdditionalFields, &fields)
+	require.NoError(t, err)
+	require.Equal(t, keyID, fields[audit.APIKeyIDField])
 }
 
 func TestTokensFilterExpired(t *testing.T) {
@@ -720,6 +734,7 @@ func TestAPIKey_OK(t *testing.T) {
 	assert.Equal(t, owner.UserID, al.UserID)
 	assert.Equal(t, database.AuditActionCreate, al.Action)
 	assert.Equal(t, database.ResourceTypeApiKey, al.ResourceType)
+	requireAuditAPIKeyID(t, al, strings.Split(res.Key, "-")[0])
 
 	// Then: the diff MUST NOT contain the generated key.
 	raw, err := json.Marshal(al)
@@ -840,6 +855,7 @@ func TestExpireAPIKey(t *testing.T) {
 		require.Equal(t, database.AuditActionWrite, als[0].Action)
 		require.Equal(t, database.ResourceTypeApiKey, als[0].ResourceType)
 		require.Equal(t, admin.UserID.String(), als[0].UserID.String())
+		requireAuditAPIKeyID(t, als[0], keyID)
 	})
 
 	t.Run("AdminCanExpireOtherUsersToken", func(t *testing.T) {

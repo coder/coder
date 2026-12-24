@@ -219,6 +219,37 @@ func Test_diff(t *testing.T) {
 	runDiffTests(t, []diffTest{
 		{
 			name: "Create",
+			left: audit.Empty[database.APIKey](),
+			right: database.APIKey{
+				ID:           "abcdef1234",
+				HashedSecret: []byte("hashed secret"),
+				UserID:       uuid.UUID{1},
+				TokenName:    "my-token",
+			},
+			exp: audit.Map{
+				"id":      audit.OldNew{Old: "", New: "abcdef1234"},
+				"user_id": audit.OldNew{Old: "", New: uuid.UUID{1}.String()},
+			},
+		},
+		{
+			name: "Delete",
+			left: database.APIKey{
+				ID:           "abcdef1234",
+				HashedSecret: []byte("hashed secret"),
+				UserID:       uuid.UUID{1},
+				TokenName:    "my-token",
+			},
+			right: audit.Empty[database.APIKey](),
+			exp: audit.Map{
+				"id":      audit.OldNew{Old: "abcdef1234", New: ""},
+				"user_id": audit.OldNew{Old: uuid.UUID{1}.String(), New: ""},
+			},
+		},
+	})
+
+	runDiffTests(t, []diffTest{
+		{
+			name: "Create",
 			left: audit.Empty[database.Template](),
 			right: database.Template{
 				ID:              uuid.UUID{1},

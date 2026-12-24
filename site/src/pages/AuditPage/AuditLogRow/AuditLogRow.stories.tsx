@@ -6,6 +6,7 @@ import {
 	MockAuditLog2,
 	MockAuditLogGitSSH,
 	MockAuditLogRequestPasswordReset,
+	MockAuditLogSuccessfulLogin,
 	MockAuditLogWithDeletedResource,
 	MockAuditLogWithWorkspaceBuild,
 	MockUserOwner,
@@ -112,6 +113,15 @@ export const WithOrganization: Story = {
 export const WithDateDiffValue: Story = {
 	args: {
 		auditLog: MockAuditLogRequestPasswordReset,
+	},
+};
+
+export const WithAPIKeyID: Story = {
+	args: {
+		auditLog: {
+			...MockAuditLogSuccessfulLogin,
+			additional_fields: { api_key_id: "abcdef1234" },
+		},
 	},
 };
 
