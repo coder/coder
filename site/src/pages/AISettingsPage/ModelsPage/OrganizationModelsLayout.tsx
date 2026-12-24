@@ -1,6 +1,4 @@
-import { useQuery } from "react-query";
 import { Outlet, useSearchParams } from "react-router";
-import { organizationsPermissions } from "#/api/queries/organizations";
 import { ErrorAlert } from "#/components/Alert/ErrorAlert";
 import { Loader } from "#/components/Loader/Loader";
 import { useDashboard } from "#/modules/dashboard/useDashboard";
@@ -9,6 +7,7 @@ import {
 	modelOrganizationSearchParam,
 	OrganizationModelsContext,
 	selectModelOrganization,
+	useActiveOrganizationPermissions,
 	useModelsPageOrganizations,
 } from "./organizationModels";
 
@@ -22,12 +21,10 @@ const OrganizationModelsLayout: React.FC = () => {
 		searchParams.get(modelOrganizationSearchParam),
 	);
 	const activeOrganization = organizationSelection.organization;
-	const permissionsQuery = useQuery({
-		...organizationsPermissions(
-			activeOrganization ? [activeOrganization.id] : undefined,
-		),
-		enabled: activeOrganization !== undefined,
-	});
+	const permissionsQuery = useActiveOrganizationPermissions(
+		activeOrganization,
+		accessibleOrganizationsQuery.permissionsByOrganization,
+	);
 	const activePermissions = activeOrganization
 		? permissionsQuery.data?.[activeOrganization.id]
 		: undefined;

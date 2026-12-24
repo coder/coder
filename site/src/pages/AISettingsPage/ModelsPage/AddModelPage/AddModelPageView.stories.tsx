@@ -172,8 +172,7 @@ export const Loading: Story = {
 
 const aiModelCreation = {
 	chatModels: [],
-	canAddConfigurations: true,
-	canSetPrice: true,
+	access: { canAddConfigurations: true, canSetPrice: true },
 	onCreate: fn(async () => undefined),
 };
 
@@ -197,7 +196,10 @@ export const CreateModel: Story = {
 
 export const CreateModelWithoutCoderAgentsPermission: Story = {
 	args: {
-		aiModelCreation: { ...aiModelCreation, canAddConfigurations: false },
+		aiModelCreation: {
+			...aiModelCreation,
+			access: { canAddConfigurations: false, canSetPrice: true },
+		},
 	},
 };
 

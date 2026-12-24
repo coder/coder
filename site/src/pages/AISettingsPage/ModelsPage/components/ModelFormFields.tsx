@@ -41,9 +41,12 @@ import { ModelFormProviderSelect } from "./ModelFormProviderSelect";
 export const ModelFormOrganizationField: React.FC<{
 	isEditing: boolean;
 	className?: string;
-	/** Runs before the page switches to the chosen organization. */
-	onChange?: (organization: TypesGen.Organization) => void;
-}> = ({ isEditing, className, onChange }) => {
+	/**
+	 * The organizations to offer. Defaults to those where the user can add a
+	 * model with either form.
+	 */
+	creatableOrganizations?: readonly TypesGen.Organization[];
+}> = ({ isEditing, className, creatableOrganizations: offered }) => {
 	const {
 		organization,
 		accessibleOrganizations,
@@ -64,11 +67,13 @@ export const ModelFormOrganizationField: React.FC<{
 			/>
 		);
 	}
-	const creatableOrganizations = creatableModelOrganizations(
-		accessibleOrganizations,
-		permissionsByOrganization,
-		aiGovernanceEnabled,
-	);
+	const creatableOrganizations =
+		offered ??
+		creatableModelOrganizations(
+			accessibleOrganizations,
+			permissionsByOrganization,
+			aiGovernanceEnabled,
+		);
 	if (creatableOrganizations.length <= 1) {
 		return null;
 	}
@@ -80,7 +85,6 @@ export const ModelFormOrganizationField: React.FC<{
 			organizations={creatableOrganizations}
 			optionsTabbable
 			onChange={(nextOrganization) => {
-				onChange?.(nextOrganization);
 				void navigate(
 					selectModelOrganizationPath(
 						location.pathname,

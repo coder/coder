@@ -18,10 +18,7 @@ import {
 	MockOrganization2,
 	MockOrganizationPermissions,
 } from "#/testHelpers/entities";
-import {
-	createTestQueryClient,
-	renderWithRouter,
-} from "#/testHelpers/renderHelpers";
+import { renderWithRouter } from "#/testHelpers/renderHelpers";
 import OrganizationModelsLayout from "../OrganizationModelsLayout";
 import {
 	OrganizationModelsContext,
@@ -377,69 +374,62 @@ describe("AddModelPage", () => {
 			expect(screen.queryByText(/cost estimate/i)).not.toBeInTheDocument();
 		});
 
-		it("keeps the model but drops the price and cards after a switch to an organization where the user can only create AI Governance models", async () => {
-			const permissionsByOrganization: Record<string, OrganizationPermissions> =
-				{
-					[MockDefaultOrganization.id]: MockOrganizationPermissions,
-					[MockOrganization2.id]: {
-						...MockNoOrganizationPermissions,
-						viewAIModelConfigs: true,
-						createAIModelConfigs: true,
-					},
-				};
-			vi.spyOn(API, "checkAuthorization").mockImplementation(
-				async ({ checks }) =>
-					Object.fromEntries(
-						Object.keys(checks).map((key) => {
-							const [organizationId, permission] = key.split(".");
-							return [
-								key,
-								Boolean(
-									permissionsByOrganization[organizationId]?.[
-										permission as keyof OrganizationPermissions
-									],
-								),
-							];
-						}),
-					),
-			);
-			vi.spyOn(API.experimental, "getChatModels").mockResolvedValue({
-				models: [],
-				providers: [MockChatModelProviderDescriptor],
-				unsupported_providers: [],
-			});
-			vi.spyOn(API.experimental, "getAIModelPrices").mockResolvedValue([]);
-			vi.spyOn(API.experimental, "getAIModels").mockResolvedValue([]);
-			const createAIModel = vi
-				.spyOn(API.experimental, "createAIModel")
-				.mockResolvedValue(MockAIModel);
-			// Keep inactive queries as production does, so coming back to a loaded
-			// organization skips the layout's loader and keeps the form mounted.
-			const queryClient = createTestQueryClient();
-			queryClient.setQueryDefaults([], { gcTime: Number.POSITIVE_INFINITY });
-			renderWithRouter(
-				createMemoryRouter(
-					[
-						{
-							path: "/ai/settings/models",
-							element: <OrganizationModelsLayout />,
-							children: [{ path: "add", element: <AddModelPage /> }],
-						},
-						{
-							path: "/ai/settings/models/governance/:aiModelId",
-							element: null,
-						},
-					],
-					{
-						initialEntries: [
-							`/ai/settings/models/add?org=${MockOrganization2.name}`,
+		describe("after an organization switch", () => {
+			const aiGovernanceOnly: OrganizationPermissions = {
+				...MockNoOrganizationPermissions,
+				viewAIModelConfigs: true,
+				createAIModelConfigs: true,
+			};
+
+			/** Renders the page under the real layout, which reads `?org=`. */
+			const renderInLayout = (
+				permissionsByOrganization: Record<string, OrganizationPermissions>,
+				organization: TypesGen.Organization,
+			) => {
+				vi.spyOn(API, "checkAuthorization").mockImplementation(
+					async ({ checks }) =>
+						Object.fromEntries(
+							Object.keys(checks).map((key) => {
+								const [organizationId, permission] = key.split(".");
+								return [
+									key,
+									Boolean(
+										permissionsByOrganization[organizationId]?.[
+											permission as keyof OrganizationPermissions
+										],
+									),
+								];
+							}),
+						),
+				);
+				vi.spyOn(API.experimental, "getChatModels").mockResolvedValue({
+					models: [],
+					providers: [MockChatModelProviderDescriptor],
+					unsupported_providers: [],
+				});
+				vi.spyOn(API.experimental, "getAIModelPrices").mockResolvedValue([]);
+				vi.spyOn(API.experimental, "getAIModels").mockResolvedValue([]);
+				const { router } = renderWithRouter(
+					createMemoryRouter(
+						[
+							{
+								path: "/ai/settings/models",
+								element: <OrganizationModelsLayout />,
+								children: [{ path: "add", element: <AddModelPage /> }],
+							},
 						],
-					},
-				),
-				queryClient,
-			);
-			const user = userEvent.setup();
+						{
+							initialEntries: [
+								`/ai/settings/models/add?org=${organization.name}`,
+							],
+						},
+					),
+				);
+				return { user: userEvent.setup(), router };
+			};
+
 			const switchOrganization = async (
+				user: ReturnType<typeof userEvent.setup>,
 				organization: TypesGen.Organization,
 			) => {
 				await user.click(
@@ -452,29 +442,86 @@ describe("AddModelPage", () => {
 				);
 			};
 
-			// Coming back to a loaded organization keeps the form mounted, so
-			// the switch itself must drop the values the organization hides.
-			await switchOrganization(MockDefaultOrganization);
-			await screen.findByText(/cost estimate/i);
-			await selectKnownModel(user);
-			await user.type(screen.getByLabelText(/^input$/i), "1");
-			await user.click(
-				screen.getByRole("button", { name: /add configuration/i }),
-			);
-			await switchOrganization(MockOrganization2);
-			await waitFor(() =>
-				expect(screen.queryByText(/cost estimate/i)).not.toBeInTheDocument(),
-			);
-			await user.click(screen.getByRole("button", { name: /create model/i }));
+			/** Picks the model, types an input price and adds a card. */
+			const fillForm = async (user: ReturnType<typeof userEvent.setup>) => {
+				await selectKnownModel(user);
+				await user.type(screen.getByLabelText(/^input$/i), "1");
+				await user.click(
+					screen.getByRole("button", { name: /add configuration/i }),
+				);
+			};
 
-			await waitFor(() => expect(createAIModel).toHaveBeenCalled());
-			const [organizationId, req] = createAIModel.mock.calls[0];
-			expect(organizationId).toBe(MockOrganization2.id);
-			expect(req.model).toBe(knownModel.modelIdentifier);
-			expect(req.price).toBeUndefined();
-			expect(req.coder_agents_configurations).toBeUndefined();
+			it("keeps everything the admin typed when both organizations allow it", async () => {
+				const createAIModel = vi
+					.spyOn(API.experimental, "createAIModel")
+					.mockResolvedValue(MockAIModel);
+				const { user } = renderInLayout(
+					{
+						[MockDefaultOrganization.id]: MockOrganizationPermissions,
+						[MockOrganization2.id]: MockOrganizationPermissions,
+					},
+					MockDefaultOrganization,
+				);
+
+				await fillForm(user);
+				await switchOrganization(user, MockOrganization2);
+				await user.click(screen.getByRole("button", { name: /create model/i }));
+
+				await waitFor(() => expect(createAIModel).toHaveBeenCalled());
+				const [organizationId, req] = createAIModel.mock.calls[0];
+				expect(organizationId).toBe(MockOrganization2.id);
+				expect(req.model).toBe(knownModel.modelIdentifier);
+				expect(req.price?.input_price).toBeDefined();
+				expect(req.coder_agents_configurations).toHaveLength(1);
+			});
+
+			it("leaves out the price and cards after going back to an organization that hides them", async () => {
+				const createAIModel = vi
+					.spyOn(API.experimental, "createAIModel")
+					.mockResolvedValue(MockAIModel);
+				const { user, router } = renderInLayout(
+					{
+						[MockDefaultOrganization.id]: MockOrganizationPermissions,
+						[MockOrganization2.id]: aiGovernanceOnly,
+					},
+					MockOrganization2,
+				);
+
+				await switchOrganization(user, MockDefaultOrganization);
+				await screen.findByText(/cost estimate/i);
+				await fillForm(user);
+				await router.navigate(-1);
+				await waitFor(() =>
+					expect(screen.queryByText(/cost estimate/i)).not.toBeInTheDocument(),
+				);
+				await user.click(screen.getByRole("button", { name: /create model/i }));
+
+				await waitFor(() => expect(createAIModel).toHaveBeenCalled());
+				const [organizationId, req] = createAIModel.mock.calls[0];
+				expect(organizationId).toBe(MockOrganization2.id);
+				expect(req.model).toBe(knownModel.modelIdentifier);
+				expect(req.price).toBeUndefined();
+				expect(req.coder_agents_configurations).toBeUndefined();
+			});
+
+			it("doesn't offer an organization where only the other form can save", async () => {
+				renderInLayout(
+					{
+						[MockDefaultOrganization.id]: MockOrganizationPermissions,
+						[MockOrganization2.id]: {
+							...MockOrganizationPermissions,
+							createAIModelConfigs: false,
+						},
+					},
+					MockDefaultOrganization,
+				);
+
+				await screen.findByRole("button", { name: /create model/i });
+				expect(
+					screen.queryByTestId("organization-autocomplete"),
+				).not.toBeInTheDocument();
+			});
 		});
-
 		it("saves a duplicate as a Coder Agents configuration", async () => {
 			const createAIModel = vi.spyOn(API.experimental, "createAIModel");
 			const createChatModel = vi
