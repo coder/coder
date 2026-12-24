@@ -10,11 +10,11 @@ import type {
 	ModelIdentifierForm,
 } from "#/modules/aiModels/useKnownModelSearch";
 import { getFormHelpers } from "#/utils/formUtils";
-import { useOrganizationModels } from "../organizationModels";
 import {
-	type CreateModelFormValues,
-	withoutHiddenValues,
-} from "./createModelFormLogic";
+	aiModelCreatorOrganizations,
+	useOrganizationModels,
+} from "../organizationModels";
+import type { CreateModelFormValues } from "./createModelFormLogic";
 import { ModelFormOrganizationField } from "./ModelFormFields";
 import { ModelFormProviderSelect } from "./ModelFormProviderSelect";
 
@@ -43,7 +43,11 @@ export const CreateModelDetailsFields: React.FC<{
 	disabled,
 }) => {
 	const getFieldHelpers = getFormHelpers(form);
-	const { permissionsByOrganization } = useOrganizationModels();
+	const {
+		accessibleOrganizations,
+		permissionsByOrganization,
+		aiGovernanceEnabled,
+	} = useOrganizationModels();
 	const displayNameField = getFieldHelpers("displayName");
 	const displayNameDescriptionId = `${displayNameField.id}-description`;
 	return (
@@ -55,14 +59,13 @@ export const CreateModelDetailsFields: React.FC<{
 				<ModelFormOrganizationField
 					isEditing={false}
 					className="w-full"
-					onChange={(organization) =>
-						void form.setValues(
-							withoutHiddenValues(
-								form.values,
-								permissionsByOrganization?.[organization.id],
-							),
-						)
-					}
+					// This form saves only where the user can create AI Governance
+					// models, so it doesn't offer the other organizations.
+					creatableOrganizations={aiModelCreatorOrganizations(
+						accessibleOrganizations,
+						permissionsByOrganization,
+						Boolean(aiGovernanceEnabled),
+					)}
 				/>
 				<ModelFormProviderSelect
 					providerStates={providerStates}

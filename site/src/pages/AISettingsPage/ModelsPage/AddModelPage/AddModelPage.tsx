@@ -110,8 +110,10 @@ const useAIModelSave = ({
 		formProps: createsAIModel
 			? {
 					chatModels,
-					canAddConfigurations,
-					canSetPrice: Boolean(permissions?.editAIModelConfigs),
+					access: {
+						canAddConfigurations,
+						canSetPrice: Boolean(permissions?.editAIModelConfigs),
+					},
 					onCreate,
 				}
 			: undefined,

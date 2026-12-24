@@ -143,6 +143,8 @@ const CoderAgentsConfigurationCard: React.FC<
 
 type CoderAgentsConfigurationListProps = {
 	form: FormikContextType<CreateModelFormValues>;
+	/** The cards to show: the form's, or none when the user can't add any. */
+	configurations: CreateModelFormValues["configurations"];
 	provider: string;
 	fieldErrors: readonly Record<string, string>[];
 	disabled: boolean;
@@ -154,8 +156,15 @@ type CoderAgentsConfigurationListProps = {
 /** The Coder Agents configurations created with the model. */
 export const CoderAgentsConfigurationList: React.FC<
 	CoderAgentsConfigurationListProps
-> = ({ form, provider, fieldErrors, disabled, cannotAddReason, onAdd }) => {
-	const { configurations } = form.values;
+> = ({
+	form,
+	configurations,
+	provider,
+	fieldErrors,
+	disabled,
+	cannotAddReason,
+	onAdd,
+}) => {
 	return (
 		<section className="flex flex-col gap-3">
 			<div className="flex items-center justify-between gap-2">

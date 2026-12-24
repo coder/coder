@@ -32,11 +32,13 @@ import {
 import {
 	applyModelDefaults,
 	buildCreateAIModelRequest,
+	type CreateModelFormAccess,
 	type CreateModelFormValues,
 	configurationFieldErrors,
 	createModelValidationSchema,
 	initialCreateModelFormValues,
 	newConfiguration,
+	withoutHiddenValues,
 } from "./createModelFormLogic";
 import { addModelTitle } from "./ModelForm";
 import { ModelFormHeader } from "./ModelFormHeader";
@@ -202,10 +204,8 @@ type CreateModelFormProps = {
 	onProviderChange: (providerKey: string) => void;
 	/** The organization's Coder Agents configurations. */
 	chatModels: readonly TypesGen.ChatModel[];
-	/** The user can create Coder Agents configurations. */
-	canAddConfigurations: boolean;
-	/** The user can set the model's organization price. */
-	canSetPrice: boolean;
+	/** The sections that the user's permissions show. */
+	access: CreateModelFormAccess;
 	isSaving: boolean;
 	onCreate: (req: TypesGen.CreateAIModelRequest) => Promise<void>;
 };
@@ -219,8 +219,7 @@ export const CreateModelForm: React.FC<CreateModelFormProps> = ({
 	selectedProviderState,
 	onProviderChange,
 	chatModels,
-	canAddConfigurations,
-	canSetPrice,
+	access,
 	isSaving,
 	onCreate,
 }) => {
@@ -231,12 +230,17 @@ export const CreateModelForm: React.FC<CreateModelFormProps> = ({
 
 	const form = useFormik<CreateModelFormValues>({
 		initialValues: initialCreateModelFormValues,
-		validationSchema: createModelValidationSchema,
+		validationSchema: createModelValidationSchema(access),
 		onSubmit: async (values) => {
-			const req = buildCreateAIModelRequest(values, {
-				providerId,
-				providerType,
-			});
+			// A switch to an organization that hides a section keeps its values,
+			// so leave them out here.
+			const req = buildCreateAIModelRequest(
+				withoutHiddenValues(values, access),
+				{
+					providerId,
+					providerType,
+				},
+			);
 			if (req) {
 				await onCreate(req);
 			}
@@ -254,15 +258,13 @@ export const CreateModelForm: React.FC<CreateModelFormProps> = ({
 		chatModels,
 	);
 	const providerHasKey = canManageProviderModels(selectedProviderState);
-	const fieldErrors = configurationFieldErrors(
-		providerType,
-		form.values.configurations,
-	);
+	const { configurations } = withoutHiddenValues(form.values, access);
+	const fieldErrors = configurationFieldErrors(providerType, configurations);
 	const cannotAddReason = cannotAddConfigurationReason(
-		canAddConfigurations,
+		access.canAddConfigurations,
 		providerHasKey,
 	);
-	const priceFields = canSetPrice && (
+	const priceFields = access.canSetPrice && (
 		<OrgPriceFields form={form} disabled={isSaving} />
 	);
 
@@ -303,6 +305,7 @@ export const CreateModelForm: React.FC<CreateModelFormProps> = ({
 					<Separator />
 					<CoderAgentsConfigurationList
 						form={form}
+						configurations={configurations}
 						provider={providerType}
 						fieldErrors={fieldErrors}
 						disabled={isSaving}
@@ -326,7 +329,7 @@ export const CreateModelForm: React.FC<CreateModelFormProps> = ({
 									existingModelNotice,
 									awaitingLookup,
 									providerHasKey,
-									configurationCount: form.values.configurations.length,
+									configurationCount: configurations.length,
 								})
 							}
 						>

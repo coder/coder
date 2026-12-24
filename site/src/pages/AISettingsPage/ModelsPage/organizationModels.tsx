@@ -75,6 +75,26 @@ export const useModelsPageOrganizations = () => {
 };
 
 /**
+ * Loads the permissions of the organization the models pages show. Until they
+ * load, it returns the same checks from the organization list, so a switch to
+ * an organization doesn't swap the page for a loader and lose a form's values.
+ */
+export const useActiveOrganizationPermissions = (
+	organization: Organization | undefined,
+	permissionsByOrganization:
+		| Readonly<Record<string, OrganizationPermissions | undefined>>
+		| undefined,
+) => {
+	const listed = organization && permissionsByOrganization?.[organization.id];
+	return useQuery({
+		...organizationsPermissions(organization ? [organization.id] : undefined),
+		enabled: organization !== undefined,
+		placeholderData:
+			organization && listed ? { [organization.id]: listed } : undefined,
+	});
+};
+
+/**
  * Says whether the user can read AI Governance models in any organization,
  * which opens the models pages to them. It shares the permissions query of
  * `useAccessibleModelOrganizations`, and skips it when `enabled` is false.
@@ -197,6 +217,24 @@ const canAddModel = (
 ): boolean =>
 	Boolean(permissions?.createChatModelConfigs) ||
 	canCreateAIModels(permissions, aiGovernanceEnabled);
+
+/**
+ * Lists the organizations where the user can create AI Governance models,
+ * which are the ones where the create model form can save.
+ */
+export const aiModelCreatorOrganizations = (
+	organizations: readonly Organization[],
+	permissionsByOrganization:
+		| Readonly<Record<string, OrganizationPermissions | undefined>>
+		| undefined,
+	aiGovernanceEnabled: boolean,
+): readonly Organization[] =>
+	organizations.filter((organization) =>
+		canCreateAIModels(
+			permissionsByOrganization?.[organization.id],
+			aiGovernanceEnabled,
+		),
+	);
 
 export const creatableModelOrganizations = (
 	organizations: readonly Organization[],

@@ -94,11 +94,26 @@ describe("buildCreateAIModelRequest", () => {
 describe("createModelValidationSchema", () => {
 	it.each(["1e3", "-1", "0.0000001"])("rejects the price %s", (price) => {
 		expect(
-			createModelValidationSchema.isValidSync({
+			createModelValidationSchema({
+				canSetPrice: true,
+				canAddConfigurations: true,
+			}).isValidSync({
 				...gpt5,
 				prices: { ...blankPrices, input_price: price },
 			}),
 		).toBe(false);
+	});
+
+	it("skips a price that the user can't set", () => {
+		expect(
+			createModelValidationSchema({
+				canSetPrice: false,
+				canAddConfigurations: true,
+			}).isValidSync({
+				...gpt5,
+				prices: { ...blankPrices, input_price: "abc" },
+			}),
+		).toBe(true);
 	});
 });
 

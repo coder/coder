@@ -6,6 +6,7 @@ import { Loader } from "#/components/Loader/Loader";
 import { OrganizationField } from "#/components/OrganizationAutocomplete/OrganizationAutocomplete";
 import type { ProviderState } from "#/modules/aiModels/providerStates";
 import { CreateModelForm } from "../components/CreateModelForm";
+import type { CreateModelFormAccess } from "../components/createModelFormLogic";
 import { ModelForm } from "../components/ModelForm";
 import { ModelFormBackLink } from "../components/ModelFormHeader";
 import {
@@ -31,8 +32,7 @@ type AddModelPageViewProps = {
 	 */
 	aiModelCreation?: {
 		chatModels: readonly TypesGen.ChatModel[];
-		canAddConfigurations: boolean;
-		canSetPrice: boolean;
+		access: CreateModelFormAccess;
 		onCreate: (req: TypesGen.CreateAIModelRequest) => Promise<void>;
 	};
 };
@@ -63,7 +63,7 @@ const AddModelForm: React.FC<AddModelFormProps> = ({
 }) => {
 	if (
 		aiModelCreation &&
-		!(duplicateSourceModel && aiModelCreation.canAddConfigurations)
+		!(duplicateSourceModel && aiModelCreation.access.canAddConfigurations)
 	) {
 		return (
 			<CreateModelForm
@@ -71,8 +71,7 @@ const AddModelForm: React.FC<AddModelFormProps> = ({
 				selectedProviderState={selectedProviderState}
 				onProviderChange={onProviderChange}
 				chatModels={aiModelCreation.chatModels}
-				canAddConfigurations={aiModelCreation.canAddConfigurations}
-				canSetPrice={aiModelCreation.canSetPrice}
+				access={aiModelCreation.access}
 				isSaving={isSaving}
 				onCreate={aiModelCreation.onCreate}
 			/>

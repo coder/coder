@@ -4,7 +4,6 @@ import { AIProviderTypes } from "#/api/typesGenerated";
 import { normalizeProvider } from "#/modules/aiModels/helpers";
 import { reapplyKnownModelDefaults } from "#/modules/aiModels/knownModels/applyKnownModelDefaults";
 import { findKnownModelByCanonicalId } from "#/modules/aiModels/knownModels/catalog";
-import type { OrganizationPermissions } from "#/modules/permissions/organizations";
 import {
 	buildInitialModelFormValues,
 	buildModelConfigFromForm,
@@ -59,15 +58,29 @@ export const initialCreateModelFormValues: CreateModelFormValues = {
 	configurations: [],
 };
 
+/** Which optional sections of the form the user's permissions show. */
+export type CreateModelFormAccess = {
+	/** The server needs `ai_model_config` update to set a price. */
+	canSetPrice: boolean;
+	/** The server needs `chat_model_config` create to add a configuration. */
+	canAddConfigurations: boolean;
+};
+
 /**
- * Validates the form. Provider config fields are validated separately by
- * `configurationFieldErrors`.
+ * Validates the form, skipping the sections that `access` hides. Provider
+ * config fields are validated separately by `configurationFieldErrors`.
  */
-export const createModelValidationSchema = Yup.object({
-	model: Yup.string().trim().required("Model identifier is required."),
-	prices: priceInputsSchema,
-	configurations: Yup.array().of(configurationValidationSchema(undefined)),
-});
+export const createModelValidationSchema = ({
+	canSetPrice,
+	canAddConfigurations,
+}: CreateModelFormAccess) =>
+	Yup.object({
+		model: Yup.string().trim().required("Model identifier is required."),
+		...(canSetPrice && { prices: priceInputsSchema }),
+		...(canAddConfigurations && {
+			configurations: Yup.array().of(configurationValidationSchema(undefined)),
+		}),
+	});
 
 /**
  * How many price fields are blank while others are set. Blank fields of a
@@ -79,22 +92,17 @@ export const countUnpricedFields = (prices: PriceInputs): number => {
 };
 
 /**
- * Drops the price and the configurations when the organization's permissions
- * hide them, so a switch to that organization can't send them. The server
- * needs `ai_model_config` update to set a price, and `chat_model_config`
- * create to add a configuration.
+ * Leaves out the price and the configurations that `access` hides. The form
+ * keeps them, so they come back when the admin switches to an organization
+ * that shows them again.
  */
 export const withoutHiddenValues = (
 	values: CreateModelFormValues,
-	permissions: OrganizationPermissions | undefined,
+	{ canSetPrice, canAddConfigurations }: CreateModelFormAccess,
 ): CreateModelFormValues => ({
 	...values,
-	prices: permissions?.editAIModelConfigs
-		? values.prices
-		: initialCreateModelFormValues.prices,
-	configurations: permissions?.createChatModelConfigs
-		? values.configurations
-		: [],
+	prices: canSetPrice ? values.prices : initialCreateModelFormValues.prices,
+	configurations: canAddConfigurations ? values.configurations : [],
 });
 
 /** Provider config errors for each card, keyed by card index. */
