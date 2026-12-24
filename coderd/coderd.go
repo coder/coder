@@ -343,6 +343,11 @@ type Options struct {
 	// rotator is the sole creator of nats_ca rows, so this cache is read-only.
 	NATSCACache cryptokeys.SigningKeycache
 	Clock       quartz.Clock
+	// ChatClock is the clock of the chat daemon. It defaults to real time.
+	// It is separate from Clock because the daemon's tickers would
+	// otherwise run on the mock clock of every test that sets Clock, and
+	// those tests move that clock without waiting for other tickers.
+	ChatClock quartz.Clock
 	// Acquirer acquires provisioner jobs. Defaults to provisionerdserver.Acquirer
 	// backed by Database and Pubsub.
 	Acquirer *provisionerdserver.Acquirer
@@ -980,7 +985,7 @@ func New(options *Options) *API {
 			api.chatDaemon, err = chatd.New(options.Pubsub, chatd.Config{
 				Logger:                         options.Logger.Named("chatd"),
 				Database:                       chatDB,
-				Clock:                          options.Clock,
+				Clock:                          options.ChatClock,
 				ReplicaID:                      api.ID,
 				StreamPartsDialer:              options.ChatStreamPartsDialer,
 				MaxChatsPerAcquire:             int32(maxChatsPerAcquire), //nolint:gosec // maxChatsPerAcquire is clamped to int32 range above.

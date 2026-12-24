@@ -6454,6 +6454,7 @@ const docTemplate = `{
         },
         "/api/v2/chats/{chat}/template-draft": {
             "get": {
+                "description": "Returns the draft of a template writing chat. Use it to see whether a change waits for a decision.",
                 "produces": [
                     "application/json"
                 ],
@@ -6489,13 +6490,14 @@ const docTemplate = `{
         },
         "/api/v2/chats/{chat}/template-draft/checks": {
             "post": {
+                "description": "Runs a template import on the files of the draft in a hidden template version, to find out whether they are valid.",
                 "produces": [
                     "application/json"
                 ],
                 "tags": [
                     "Chats"
                 ],
-                "summary": "Start a check of a template draft",
+                "summary": "Start template draft check",
                 "operationId": "start-template-draft-check",
                 "parameters": [
                     {
@@ -6524,13 +6526,14 @@ const docTemplate = `{
         },
         "/api/v2/chats/{chat}/template-draft/checks/{check}": {
             "get": {
+                "description": "Returns the status of a check, and the provisioner's error when it failed.",
                 "produces": [
                     "application/json"
                 ],
                 "tags": [
                     "Chats"
                 ],
-                "summary": "Get a check of a template draft",
+                "summary": "Get template draft check",
                 "operationId": "get-template-draft-check",
                 "parameters": [
                     {
@@ -6567,6 +6570,7 @@ const docTemplate = `{
         },
         "/api/v2/chats/{chat}/template-draft/files": {
             "get": {
+                "description": "Returns the files of a draft, either the accepted files or the files with the waiting proposal applied.",
                 "produces": [
                     "application/json"
                 ],
@@ -6610,6 +6614,7 @@ const docTemplate = `{
                 ]
             },
             "patch": {
+                "description": "Changes the accepted files of a draft by hand. The draft is marked as edited by hand so that the agent reads the files again.",
                 "consumes": [
                     "application/json"
                 ],
@@ -6657,13 +6662,14 @@ const docTemplate = `{
         },
         "/api/v2/chats/{chat}/template-draft/proposal": {
             "get": {
+                "description": "Returns each file the waiting proposal changes, with its content before and after. Use it to show the change for review.",
                 "produces": [
                     "application/json"
                 ],
                 "tags": [
                     "Chats"
                 ],
-                "summary": "Get the waiting proposal of a template draft",
+                "summary": "Get template draft proposal",
                 "operationId": "get-template-draft-proposal",
                 "parameters": [
                     {
@@ -6690,6 +6696,7 @@ const docTemplate = `{
                 ]
             },
             "put": {
+                "description": "Stores a change to the accepted files as the waiting proposal. The accepted files stay as they are until the proposal is accepted.",
                 "consumes": [
                     "application/json"
                 ],
@@ -6699,7 +6706,7 @@ const docTemplate = `{
                 "tags": [
                     "Chats"
                 ],
-                "summary": "Propose a change to a template draft",
+                "summary": "Propose template draft",
                 "operationId": "propose-template-draft",
                 "parameters": [
                     {
@@ -6737,13 +6744,14 @@ const docTemplate = `{
         },
         "/api/v2/chats/{chat}/template-draft/proposal/accept": {
             "post": {
+                "description": "Makes the waiting proposal the accepted files of the draft. The template itself does not change.",
                 "produces": [
                     "application/json"
                 ],
                 "tags": [
                     "Chats"
                 ],
-                "summary": "Accept the waiting proposal of a template draft",
+                "summary": "Accept template draft proposal",
                 "operationId": "accept-template-draft-proposal",
                 "parameters": [
                     {
@@ -6772,13 +6780,14 @@ const docTemplate = `{
         },
         "/api/v2/chats/{chat}/template-draft/proposal/reject": {
             "post": {
+                "description": "Drops the waiting proposal. The accepted files of the draft stay as they are.",
                 "produces": [
                     "application/json"
                 ],
                 "tags": [
                     "Chats"
                 ],
-                "summary": "Reject the waiting proposal of a template draft",
+                "summary": "Reject template draft proposal",
                 "operationId": "reject-template-draft-proposal",
                 "parameters": [
                     {
@@ -6807,6 +6816,7 @@ const docTemplate = `{
         },
         "/api/v2/chats/{chat}/template-draft/publish": {
             "post": {
+                "description": "Makes the checked files of a draft a version of the template. It is refused unless the accepted files are the files of the newest check and that check passed.",
                 "consumes": [
                     "application/json"
                 ],
@@ -14249,6 +14259,7 @@ const docTemplate = `{
         },
         "/api/v2/templates/{template}/template-writing": {
             "get": {
+                "description": "Says whether the caller can start a template writing chat on a template, and names the first thing that is missing when they cannot.",
                 "produces": [
                     "application/json"
                 ],

@@ -4906,6 +4906,8 @@ curl -X GET http://coder-server:8080/api/v2/chats/{chat}/template-draft \
 
 `GET /api/v2/chats/{chat}/template-draft`
 
+Returns the draft of a template writing chat. Use it to see whether a change waits for a decision.
+
 ### Parameters
 
 | Name   | In   | Type         | Required | Description |
@@ -4943,7 +4945,7 @@ curl -X GET http://coder-server:8080/api/v2/chats/{chat}/template-draft \
 
 To perform this operation, you must be authenticated. [Learn more](authentication.md).
 
-## Start a check of a template draft
+## Start template draft check
 
 ### Code samples
 
@@ -4955,6 +4957,8 @@ curl -X POST http://coder-server:8080/api/v2/chats/{chat}/template-draft/checks 
 ```
 
 `POST /api/v2/chats/{chat}/template-draft/checks`
+
+Runs a template import on the files of the draft in a hidden template version, to find out whether they are valid.
 
 ### Parameters
 
@@ -4982,7 +4986,7 @@ curl -X POST http://coder-server:8080/api/v2/chats/{chat}/template-draft/checks 
 
 To perform this operation, you must be authenticated. [Learn more](authentication.md).
 
-## Get a check of a template draft
+## Get template draft check
 
 ### Code samples
 
@@ -4994,6 +4998,8 @@ curl -X GET http://coder-server:8080/api/v2/chats/{chat}/template-draft/checks/{
 ```
 
 `GET /api/v2/chats/{chat}/template-draft/checks/{check}`
+
+Returns the status of a check, and the provisioner's error when it failed.
 
 ### Parameters
 
@@ -5034,6 +5040,8 @@ curl -X GET http://coder-server:8080/api/v2/chats/{chat}/template-draft/files \
 ```
 
 `GET /api/v2/chats/{chat}/template-draft/files`
+
+Returns the files of a draft, either the accepted files or the files with the waiting proposal applied.
 
 ### Parameters
 
@@ -5082,6 +5090,8 @@ curl -X PATCH http://coder-server:8080/api/v2/chats/{chat}/template-draft/files 
 ```
 
 `PATCH /api/v2/chats/{chat}/template-draft/files`
+
+Changes the accepted files of a draft by hand. The draft is marked as edited by hand so that the agent reads the files again.
 
 > Body parameter
 
@@ -5134,7 +5144,7 @@ curl -X PATCH http://coder-server:8080/api/v2/chats/{chat}/template-draft/files 
 
 To perform this operation, you must be authenticated. [Learn more](authentication.md).
 
-## Get the waiting proposal of a template draft
+## Get template draft proposal
 
 ### Code samples
 
@@ -5146,6 +5156,8 @@ curl -X GET http://coder-server:8080/api/v2/chats/{chat}/template-draft/proposal
 ```
 
 `GET /api/v2/chats/{chat}/template-draft/proposal`
+
+Returns each file the waiting proposal changes, with its content before and after. Use it to show the change for review.
 
 ### Parameters
 
@@ -5178,7 +5190,7 @@ curl -X GET http://coder-server:8080/api/v2/chats/{chat}/template-draft/proposal
 
 To perform this operation, you must be authenticated. [Learn more](authentication.md).
 
-## Propose a change to a template draft
+## Propose template draft
 
 ### Code samples
 
@@ -5191,6 +5203,8 @@ curl -X PUT http://coder-server:8080/api/v2/chats/{chat}/template-draft/proposal
 ```
 
 `PUT /api/v2/chats/{chat}/template-draft/proposal`
+
+Stores a change to the accepted files as the waiting proposal. The accepted files stay as they are until the proposal is accepted.
 
 > Body parameter
 
@@ -5243,7 +5257,7 @@ curl -X PUT http://coder-server:8080/api/v2/chats/{chat}/template-draft/proposal
 
 To perform this operation, you must be authenticated. [Learn more](authentication.md).
 
-## Accept the waiting proposal of a template draft
+## Accept template draft proposal
 
 ### Code samples
 
@@ -5255,6 +5269,8 @@ curl -X POST http://coder-server:8080/api/v2/chats/{chat}/template-draft/proposa
 ```
 
 `POST /api/v2/chats/{chat}/template-draft/proposal/accept`
+
+Makes the waiting proposal the accepted files of the draft. The template itself does not change.
 
 ### Parameters
 
@@ -5293,7 +5309,7 @@ curl -X POST http://coder-server:8080/api/v2/chats/{chat}/template-draft/proposa
 
 To perform this operation, you must be authenticated. [Learn more](authentication.md).
 
-## Reject the waiting proposal of a template draft
+## Reject template draft proposal
 
 ### Code samples
 
@@ -5305,6 +5321,8 @@ curl -X POST http://coder-server:8080/api/v2/chats/{chat}/template-draft/proposa
 ```
 
 `POST /api/v2/chats/{chat}/template-draft/proposal/reject`
+
+Drops the waiting proposal. The accepted files of the draft stay as they are.
 
 ### Parameters
 
@@ -5356,6 +5374,8 @@ curl -X POST http://coder-server:8080/api/v2/chats/{chat}/template-draft/publish
 ```
 
 `POST /api/v2/chats/{chat}/template-draft/publish`
+
+Makes the checked files of a draft a version of the template. It is refused unless the accepted files are the files of the newest check and that check passed.
 
 > Body parameter
 
