@@ -1,6 +1,7 @@
 package tailnet
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -254,6 +255,11 @@ func (c *configMaps) peerConfigLocked() []*tailcfg.Node {
 		}
 		out = append(out, n)
 	}
+	// Tailscale hashes the WireGuard config in slice order. Map iteration
+	// must not trigger a device reconfiguration for endpoint-only changes.
+	slices.SortFunc(out, func(a, b *tailcfg.Node) int {
+		return cmp.Compare(a.ID, b.ID)
+	})
 	return out
 }
 

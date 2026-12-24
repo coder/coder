@@ -870,6 +870,40 @@ func TestConfigMaps_setBlockEndpoints_different(t *testing.T) {
 	_ = testutil.TryReceive(ctx, t, done)
 }
 
+func TestConfigMaps_EndpointOnlyUpdatePreservesWireGuardPeers(t *testing.T) {
+	t.Parallel()
+	ctx := testutil.Context(t, testutil.WaitShort)
+	engine := newFakeEngineConfigurable()
+	cm := newConfigMaps(testutil.Logger(t), engine, 1, key.NewNode(), key.NewDisco().Public(), CoderDNSSuffixFQDN)
+	defer cm.close()
+
+	var updates []*proto.CoordinateResponse_PeerUpdate
+	for i := range 32 {
+		update, err := SingleNodeUpdate(uuid.New(), newTestNode(i+2), "initial")
+		require.NoError(t, err)
+		updates = append(updates, update.PeerUpdates...)
+	}
+	apply := func(batch []*proto.CoordinateResponse_PeerUpdate) *wgcfg.Config {
+		t.Helper()
+		go func() {
+			<-engine.status
+			engine.statusDone <- struct{}{}
+		}()
+		cm.updatePeers(batch)
+		nm := testutil.TryReceive(ctx, t, engine.setNetworkMap)
+		r := testutil.TryReceive(ctx, t, engine.reconfig)
+		for i, peer := range nm.Peers {
+			require.Equal(t, tailcfg.NodeID(i+2), peer.ID)
+		}
+		require.Equal(t, batch[0].Node.Endpoints, getNodeWithID(t, nm.Peers, 2).Endpoints)
+		return r.wg
+	}
+	initial := apply(updates)
+	require.Len(t, initial.Peers, len(updates))
+	updates[0].Node.Endpoints = []string{"192.0.2.1:2345"}
+	require.Equal(t, initial.Peers, apply(updates[:1]).Peers)
+}
+
 func TestConfigMaps_setBlockEndpoints_same(t *testing.T) {
 	t.Parallel()
 	ctx := testutil.Context(t, testutil.WaitShort)
