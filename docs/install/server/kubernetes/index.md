@@ -129,7 +129,7 @@ We support two release channels: mainline and stable - read the [Releases](../..
     helm install coder coder-v2/coder \
         --namespace coder \
         --values values.yaml \
-        --version 2.39.0
+        --version 2.40.4
     ```
 
   - **Open Container Initiative (OCI) Registry**
@@ -140,7 +140,7 @@ We support two release channels: mainline and stable - read the [Releases](../..
     helm install coder oci://ghcr.io/coder/chart/coder \
         --namespace coder \
         --values values.yaml \
-        --version 2.39.0
+        --version 2.40.4
     ```
 
 - **Stable** Coder release:
@@ -153,7 +153,7 @@ We support two release channels: mainline and stable - read the [Releases](../..
     helm install coder coder-v2/coder \
         --namespace coder \
         --values values.yaml \
-        --version 2.38.6
+        --version 2.39.9
     ```
 
   - **OCI Registry**
@@ -164,7 +164,7 @@ We support two release channels: mainline and stable - read the [Releases](../..
     helm install coder oci://ghcr.io/coder/chart/coder \
         --namespace coder \
         --values values.yaml \
-        --version 2.38.6
+        --version 2.39.9
     ```
 
 You can watch Coder start up by running `kubectl get pods -n coder`.
