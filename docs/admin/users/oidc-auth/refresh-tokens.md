@@ -112,7 +112,7 @@ CODER_OIDC_AUTH_URL_PARAMS='{"access_type":"offline"}'
 Users must log out and log in once to store their new refresh tokens.
 After that, sessions should last until the Ping Federate refresh token expires.
 
-Learn more in the [PingFederate documentation](https://docs.pingidentity.com/pingfederate/12.2/administrators_reference_guide/pf_configuring_oauth_clients.html).
+Learn more in the [PingFederate documentation](https://docs.pingidentity.com/pingfederate/13.2/administrators_reference_guide/pf_configuring_oauth_clients.html).
 
 </div>
 
