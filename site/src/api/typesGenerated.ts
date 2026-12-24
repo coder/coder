@@ -6628,6 +6628,7 @@ export type Experiment =
 	| "chat-virtual-desktop"
 	| "enable-ai-workspace-debug"
 	| "example"
+	| "ghostty-web"
 	| "mcp-server-http"
 	| "mcp-server-producer-events"
 	| "no_nats_pubsub"
@@ -6710,6 +6711,7 @@ export const Experiments: Experiment[] = [
 	"chat-virtual-desktop",
 	"enable-ai-workspace-debug",
 	"example",
+	"ghostty-web",
 	"mcp-server-http",
 	"mcp-server-producer-events",
 	"no_nats_pubsub",
