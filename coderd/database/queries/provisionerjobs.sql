@@ -85,7 +85,7 @@ ORDER BY
 WITH filtered_provisioner_jobs AS (
 	-- Step 1: Filter provisioner_jobs
 	SELECT
-		id, created_at, tags
+		id, created_at, tags, job_status
 	FROM
 		provisioner_jobs
 	WHERE
@@ -106,11 +106,14 @@ unique_daemon_tags AS (
 	  AND pd.last_seen_at >= (NOW() - (@stale_interval_ms::bigint || ' ms')::interval)
 ),
 relevant_daemon_tags AS (
+	-- Only daemon tags matching a requested pending job can produce a rank
+	-- for a requested job; other tags only add work.
 	SELECT udt.tags
 	FROM unique_daemon_tags udt
 	WHERE EXISTS (
 		SELECT 1 FROM filtered_provisioner_jobs fpj
-		WHERE provisioner_tagset_contains(udt.tags, fpj.tags)
+		WHERE fpj.job_status = 'pending'
+		  AND provisioner_tagset_contains(udt.tags, fpj.tags)
 	)
 ),
 ranked_jobs AS (
@@ -126,6 +129,13 @@ ranked_jobs AS (
 		relevant_daemon_tags rdt
 	ON
 		provisioner_tagset_contains(rdt.tags, pj.tags)
+	-- Non-pending jobs always get queue position and size 0. This uncorrelated
+	-- check runs once, so when no requested job is pending, execution skips
+	-- the pending job and provisioner daemon scans.
+	WHERE EXISTS (
+		SELECT 1 FROM filtered_provisioner_jobs fpj
+		WHERE fpj.job_status = 'pending'
+	)
 ),
 final_jobs AS (
 	-- Step 4: Compute best queue position and max queue size per job
