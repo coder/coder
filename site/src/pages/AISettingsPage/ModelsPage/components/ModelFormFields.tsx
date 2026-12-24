@@ -21,8 +21,9 @@ import type { ProviderState } from "#/modules/aiModels/providerStates";
 import { docs } from "#/utils/docs";
 import type { FormHelpers } from "#/utils/formUtils";
 import {
-	creatableModelOrganizations,
+	type AddModelFormKind,
 	selectModelOrganizationPath,
+	useAddModelFormOrganizations,
 	useOrganizationModels,
 	useOrganizationModelsPath,
 } from "../organizationModels";
@@ -41,18 +42,11 @@ import { ModelFormProviderSelect } from "./ModelFormProviderSelect";
 export const ModelFormOrganizationField: React.FC<{
 	isEditing: boolean;
 	className?: string;
-	/**
-	 * The organizations to offer. Defaults to those where the user can add a
-	 * model with either form.
-	 */
-	creatableOrganizations?: readonly TypesGen.Organization[];
-}> = ({ isEditing, className, creatableOrganizations: offered }) => {
-	const {
-		organization,
-		accessibleOrganizations,
-		permissionsByOrganization,
-		aiGovernanceEnabled,
-	} = useOrganizationModels();
+	/** The form the field belongs to. It offers only organizations that show it. */
+	kind?: AddModelFormKind;
+}> = ({ isEditing, className, kind = "coder-agents" }) => {
+	const { organization, accessibleOrganizations } = useOrganizationModels();
+	const creatableOrganizations = useAddModelFormOrganizations(kind);
 	const location = useLocation();
 	const navigate = useNavigate();
 	const [searchParams] = useSearchParams();
@@ -67,13 +61,6 @@ export const ModelFormOrganizationField: React.FC<{
 			/>
 		);
 	}
-	const creatableOrganizations =
-		offered ??
-		creatableModelOrganizations(
-			accessibleOrganizations,
-			permissionsByOrganization,
-			aiGovernanceEnabled,
-		);
 	if (creatableOrganizations.length <= 1) {
 		return null;
 	}

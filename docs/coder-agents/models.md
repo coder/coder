@@ -248,8 +248,9 @@ Picking a known model fills in its display name and the context limit and option
 **Add configuration** appears only when you can create Coder Agents models and the provider has an API key or lets users bring their own.
 A model without a Coder Agents configuration isn't available in Coder Agents.
 If the organization already has the model, the form says so and links to the model instead of creating it.
-Switching to another organization keeps what you entered.
-The form offers only organizations where you can create AI Governance models, and it doesn't save prices or configurations that you can't set in the selected organization.
+The organization picker offers only organizations where you can create AI Governance models, and switching between them keeps what you entered.
+The form doesn't save prices or configurations that you can't set in the selected organization.
+If going back or forward would open the other add model form, Coder asks before it discards your changes.
 
 ### Set a default model
 

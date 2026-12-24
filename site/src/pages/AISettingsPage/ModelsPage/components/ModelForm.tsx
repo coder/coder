@@ -3,7 +3,6 @@ import { useRef, useState } from "react";
 import * as Yup from "yup";
 import type * as TypesGen from "#/api/typesGenerated";
 import { SettingsHeaderTitle } from "#/components/SettingsHeader/SettingsHeader";
-import { useUnsavedChangesPrompt } from "#/hooks/useUnsavedChangesPrompt";
 import {
 	buildInitialModelFormValues,
 	buildModelConfigFromForm,
@@ -18,7 +17,10 @@ import {
 	type ProviderState,
 } from "#/modules/aiModels/providerStates";
 import { getFormHelpers } from "#/utils/formUtils";
-import { useOrganizationModels } from "../organizationModels";
+import {
+	useAddModelFormPrompt,
+	useOrganizationModels,
+} from "../organizationModels";
 import { ChatModelSharingDialog } from "./ChatModelSharingDialog";
 import { ModelFormDialogs } from "./ModelFormDialogs";
 import { ModelFormFields, ModelFormOrganizationField } from "./ModelFormFields";
@@ -206,8 +208,10 @@ export const ModelForm: React.FC<ModelFormProps> = ({
 
 	const getFieldHelpers = getFormHelpers(form);
 
-	const unsavedChanges = useUnsavedChangesPrompt(
+	const unsavedChanges = useAddModelFormPrompt(
 		form.dirty && !form.isSubmitting,
+		"coder-agents",
+		isEditing,
 	);
 
 	const modelConfigFormBuildResult = buildModelConfigFromForm(

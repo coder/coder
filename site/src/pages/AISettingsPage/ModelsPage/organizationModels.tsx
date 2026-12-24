@@ -1,10 +1,11 @@
 import { isAxiosError } from "axios";
 import { createContext, useContext } from "react";
 import { useQueries, useQuery } from "react-query";
-import { useSearchParams } from "react-router";
+import { type Location, useSearchParams } from "react-router";
 import { chatModels } from "#/api/queries/chats";
 import { organizationsPermissions } from "#/api/queries/organizations";
 import type { Organization } from "#/api/typesGenerated";
+import { useUnsavedChangesPrompt } from "#/hooks/useUnsavedChangesPrompt";
 import { useDashboard } from "#/modules/dashboard/useDashboard";
 import {
 	canAccessOrganizationChatModelConfig,
@@ -219,22 +220,87 @@ const canAddModel = (
 	canCreateAIModels(permissions, aiGovernanceEnabled);
 
 /**
- * Lists the organizations where the user can create AI Governance models,
- * which are the ones where the create model form can save.
+ * The add model page's two forms: one creates an AI Governance model with its
+ * configurations, and the other creates a Coder Agents configuration.
  */
-export const aiModelCreatorOrganizations = (
-	organizations: readonly Organization[],
-	permissionsByOrganization:
-		| Readonly<Record<string, OrganizationPermissions | undefined>>
-		| undefined,
+export type AddModelFormKind = "ai-governance" | "coder-agents";
+
+/**
+ * Says which form the add model page shows in an organization. A duplicate
+ * stays a Coder Agents configuration when the user can create one.
+ */
+const addModelFormFor = (
+	permissions: OrganizationPermissions | undefined,
 	aiGovernanceEnabled: boolean,
-): readonly Organization[] =>
-	organizations.filter((organization) =>
-		canCreateAIModels(
-			permissionsByOrganization?.[organization.id],
-			aiGovernanceEnabled,
-		),
+	duplicating: boolean,
+): AddModelFormKind =>
+	canCreateAIModels(permissions, aiGovernanceEnabled) &&
+	!(duplicating && permissions?.createChatModelConfigs)
+		? "ai-governance"
+		: "coder-agents";
+
+/**
+ * Lists the organizations where the add model page shows the `kind` form and
+ * the user can save it, so a switch between them keeps the form's values.
+ */
+export const useAddModelFormOrganizations = (
+	kind: AddModelFormKind,
+): readonly Organization[] => {
+	const {
+		accessibleOrganizations,
+		permissionsByOrganization,
+		aiGovernanceEnabled = false,
+	} = useOrganizationModels();
+	const [searchParams] = useSearchParams();
+	const duplicating = searchParams.has("duplicate");
+	return accessibleOrganizations.filter((organization) => {
+		const permissions = permissionsByOrganization?.[organization.id];
+		return (
+			canAddModel(permissions, aiGovernanceEnabled) &&
+			addModelFormFor(permissions, aiGovernanceEnabled, duplicating) === kind
+		);
+	});
+};
+
+const organizationNameIn = (location: Location): string | null =>
+	new URLSearchParams(location.search).get(modelOrganizationSearchParam);
+
+/**
+ * Asks before the user leaves an add model form with unsaved changes. Besides
+ * leaving the page, a switch to an organization that shows the other form
+ * counts, because the switch replaces the form. On the edit page, only
+ * leaving the page counts.
+ */
+export const useAddModelFormPrompt = (
+	enabled: boolean,
+	kind: AddModelFormKind,
+	editing = false,
+) => {
+	const { accessibleOrganizations } = useOrganizationModels();
+	const sameFormOrganizations = useAddModelFormOrganizations(kind);
+	return useUnsavedChangesPrompt(
+		enabled,
+		({ currentLocation, nextLocation }) => {
+			if (currentLocation.pathname !== nextLocation.pathname) {
+				return true;
+			}
+			const [current, next] = [currentLocation, nextLocation].map(
+				(location) =>
+					selectModelOrganization(
+						accessibleOrganizations,
+						organizationNameIn(location),
+					).organization,
+			);
+			return (
+				!editing &&
+				current?.id !== next?.id &&
+				!sameFormOrganizations.some(
+					(organization) => organization.id === next?.id,
+				)
+			);
+		},
 	);
+};
 
 export const creatableModelOrganizations = (
 	organizations: readonly Organization[],

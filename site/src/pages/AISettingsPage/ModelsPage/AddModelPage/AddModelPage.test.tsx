@@ -380,6 +380,11 @@ describe("AddModelPage", () => {
 				viewAIModelConfigs: true,
 				createAIModelConfigs: true,
 			};
+			/** The page shows the Coder Agents form in this organization. */
+			const coderAgentsOnly: OrganizationPermissions = {
+				...MockOrganizationPermissions,
+				createAIModelConfigs: false,
+			};
 
 			/** Renders the page under the real layout, which reads `?org=`. */
 			const renderInLayout = (
@@ -439,6 +444,11 @@ describe("AddModelPage", () => {
 					await screen.findByRole("option", {
 						name: new RegExp(`${organization.display_name}$`),
 					}),
+				);
+				await waitFor(() =>
+					expect(
+						screen.getByTestId("organization-autocomplete"),
+					).toHaveTextContent(new RegExp(`${organization.display_name}$`)),
 				);
 			};
 
@@ -508,10 +518,7 @@ describe("AddModelPage", () => {
 				renderInLayout(
 					{
 						[MockDefaultOrganization.id]: MockOrganizationPermissions,
-						[MockOrganization2.id]: {
-							...MockOrganizationPermissions,
-							createAIModelConfigs: false,
-						},
+						[MockOrganization2.id]: coderAgentsOnly,
 					},
 					MockDefaultOrganization,
 				);
@@ -520,6 +527,49 @@ describe("AddModelPage", () => {
 				expect(
 					screen.queryByTestId("organization-autocomplete"),
 				).not.toBeInTheDocument();
+			});
+
+			it("doesn't offer the Coder Agents form an organization that shows the new form", async () => {
+				renderInLayout(
+					{
+						[MockDefaultOrganization.id]: coderAgentsOnly,
+						[MockOrganization2.id]: MockOrganizationPermissions,
+					},
+					MockDefaultOrganization,
+				);
+
+				await screen.findByRole("button", { name: /add model/i });
+				expect(
+					screen.queryByTestId("organization-autocomplete"),
+				).not.toBeInTheDocument();
+			});
+
+			it("asks before going back to an organization that shows the other form", async () => {
+				const { user, router } = renderInLayout(
+					{
+						[MockDefaultOrganization.id]: MockOrganizationPermissions,
+						[MockOrganization2.id]: coderAgentsOnly,
+					},
+					MockOrganization2,
+				);
+				await screen.findByRole("button", { name: /add model/i });
+				await router.navigate(
+					`/ai/settings/models/add?org=${MockDefaultOrganization.name}`,
+				);
+				await screen.findByText(/cost estimate/i);
+				await waitFor(() =>
+					expect(
+						screen.queryByRole("button", { name: /add model/i }),
+					).not.toBeInTheDocument(),
+				);
+				await fillForm(user);
+
+				await router.navigate(-1);
+
+				expect(await screen.findByText("Unsaved changes")).toBeInTheDocument();
+				expect(router.state.location.search).toBe(
+					`?org=${MockDefaultOrganization.name}`,
+				);
 			});
 		});
 		it("saves a duplicate as a Coder Agents configuration", async () => {

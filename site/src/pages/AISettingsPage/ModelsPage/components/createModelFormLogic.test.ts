@@ -115,6 +115,19 @@ describe("createModelValidationSchema", () => {
 			}),
 		).toBe(true);
 	});
+
+	it("skips the configurations when the user can't add them", () => {
+		const schema = (canAddConfigurations: boolean) =>
+			createModelValidationSchema({ canSetPrice: true, canAddConfigurations });
+		const values = {
+			...gpt5,
+			configurations: [
+				{ ...newConfiguration("openai", "custom"), contextLimit: "" },
+			],
+		};
+		expect(schema(true).isValidSync(values)).toBe(false);
+		expect(schema(false).isValidSync(values)).toBe(true);
+	});
 });
 
 describe("countUnpricedFields", () => {
