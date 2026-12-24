@@ -25,9 +25,14 @@ type AddModelPageViewProps = {
 	isSaving: boolean;
 	onProviderChange: (providerKey: string) => void;
 	onCreateModel: (req: TypesGen.CreateChatModelRequest) => Promise<unknown>;
-	/** When set, and not duplicating, renders `CreateModelForm` instead of `ModelForm`. */
+	/**
+	 * When set, renders `CreateModelForm` instead of `ModelForm`, unless the
+	 * user duplicates a model and can create Coder Agents configurations.
+	 */
 	aiModelCreation?: {
 		chatModels: readonly TypesGen.ChatModel[];
+		canAddConfigurations: boolean;
+		canSetPrice: boolean;
 		onCreate: (req: TypesGen.CreateAIModelRequest) => Promise<void>;
 	};
 };
@@ -56,13 +61,18 @@ const AddModelForm: React.FC<AddModelFormProps> = ({
 	onCreateModel,
 	aiModelCreation,
 }) => {
-	if (aiModelCreation && !duplicateSourceModel) {
+	if (
+		aiModelCreation &&
+		!(duplicateSourceModel && aiModelCreation.canAddConfigurations)
+	) {
 		return (
 			<CreateModelForm
 				providerStates={providerStates}
 				selectedProviderState={selectedProviderState}
 				onProviderChange={onProviderChange}
 				chatModels={aiModelCreation.chatModels}
+				canAddConfigurations={aiModelCreation.canAddConfigurations}
+				canSetPrice={aiModelCreation.canSetPrice}
 				isSaving={isSaving}
 				onCreate={aiModelCreation.onCreate}
 			/>
@@ -90,14 +100,19 @@ const AddModelPageView: React.FC<AddModelPageViewProps> = ({
 	selectedProviderState,
 	...formProps
 }) => {
-	const { organization, accessibleOrganizations, permissionsByOrganization } =
-		useOrganizationModels();
+	const {
+		organization,
+		accessibleOrganizations,
+		permissionsByOrganization,
+		aiGovernanceEnabled,
+	} = useOrganizationModels();
 	const location = useLocation();
 	const navigate = useNavigate();
 	const [searchParams] = useSearchParams();
 	const creatableOrganizations = creatableModelOrganizations(
 		accessibleOrganizations,
 		permissionsByOrganization,
+		aiGovernanceEnabled,
 	);
 	const organizationPicker = creatableOrganizations.length > 1 && (
 		<OrganizationField

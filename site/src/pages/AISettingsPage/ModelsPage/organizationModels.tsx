@@ -5,6 +5,7 @@ import { useSearchParams } from "react-router";
 import { chatModels } from "#/api/queries/chats";
 import { organizationsPermissions } from "#/api/queries/organizations";
 import type { Organization } from "#/api/typesGenerated";
+import { useDashboard } from "#/modules/dashboard/useDashboard";
 import {
 	canAccessOrganizationChatModelConfig,
 	type OrganizationPermissions,
@@ -19,6 +20,11 @@ export const isForbiddenOrNotFoundError = (error: unknown): boolean =>
 
 export const useAccessibleModelOrganizations = (
 	organizations: readonly Organization[],
+	/**
+	 * Also lists organizations where the user can only read AI Governance
+	 * models. Pass it where the models pages are reached, not elsewhere.
+	 */
+	aiGovernanceEnabled = false,
 ) => {
 	const queries = useQueries({
 		queries: organizations.map((organization) => chatModels(organization.id)),
@@ -33,7 +39,9 @@ export const useAccessibleModelOrganizations = (
 			(queries[index]?.data?.models?.length ?? 0) > 0 ||
 			canAccessOrganizationChatModelConfig(
 				permissionsQuery.data?.[organization.id],
-			),
+			) ||
+			(aiGovernanceEnabled &&
+				Boolean(permissionsQuery.data?.[organization.id]?.viewAIModelConfigs)),
 	);
 	const requestError =
 		queries.find(
@@ -52,6 +60,18 @@ export const useAccessibleModelOrganizations = (
 		error: hasData ? null : (requestError ?? null),
 		partialError: hasData ? (requestError ?? null) : null,
 	};
+};
+
+/**
+ * Lists the organizations that the AI settings models pages show. These pages
+ * also show organizations where the user can only read AI Governance models.
+ */
+export const useModelsPageOrganizations = () => {
+	const { entitlements, organizations } = useDashboard();
+	return useAccessibleModelOrganizations(
+		organizations,
+		entitlements.features.aibridge.enabled,
+	);
 };
 
 type ModelOrganizationSelection = {
@@ -107,6 +127,8 @@ type OrganizationModelsContextValue = {
 		Record<string, OrganizationPermissions | undefined>
 	>;
 	requestedOrganizationDenied: boolean;
+	/** The deployment has the aibridge feature, which AI Governance models need. */
+	aiGovernanceEnabled?: boolean;
 };
 
 export const OrganizationModelsContext =
@@ -132,15 +154,40 @@ export const selectModelOrganizationPath = (
 	return `${pathname}?${next.toString()}`;
 };
 
+/**
+ * Says whether the user can create AI Governance models. The create endpoint
+ * needs the aibridge feature, and reads the model back after saving it.
+ */
+export const canCreateAIModels = (
+	permissions: OrganizationPermissions | undefined,
+	aiGovernanceEnabled: boolean,
+): boolean =>
+	aiGovernanceEnabled &&
+	Boolean(permissions?.createAIModelConfigs && permissions.viewAIModelConfigs);
+
+/**
+ * Says whether the user can add a model: as an AI Governance model, or as a
+ * Coder Agents configuration.
+ */
+const canAddModel = (
+	permissions: OrganizationPermissions | undefined,
+	aiGovernanceEnabled: boolean,
+): boolean =>
+	Boolean(permissions?.createChatModelConfigs) ||
+	canCreateAIModels(permissions, aiGovernanceEnabled);
+
 export const creatableModelOrganizations = (
 	organizations: readonly Organization[],
-	permissionsByOrganization?: Readonly<
+	permissionsByOrganization: Readonly<
 		Record<string, OrganizationPermissions | undefined>
-	>,
+	> = {},
+	aiGovernanceEnabled = false,
 ): readonly Organization[] =>
-	organizations.filter(
-		(organization) =>
-			permissionsByOrganization?.[organization.id]?.createChatModelConfigs,
+	organizations.filter((organization) =>
+		canAddModel(
+			permissionsByOrganization[organization.id],
+			aiGovernanceEnabled,
+		),
 	);
 
 /**
@@ -154,13 +201,15 @@ export const addModelOrganizationFor = (
 	permissionsByOrganization?: Readonly<
 		Record<string, OrganizationPermissions | undefined>
 	>,
+	aiGovernanceEnabled = false,
 ): Organization | undefined =>
-	activePermissions?.createChatModelConfigs &&
+	canAddModel(activePermissions, aiGovernanceEnabled) &&
 	listedOrganizations.some((org) => org.id === activeOrganization.id)
 		? activeOrganization
 		: creatableModelOrganizations(
 				listedOrganizations,
 				permissionsByOrganization,
+				aiGovernanceEnabled,
 			)[0];
 
 const organizationModelSettingsPath = (
