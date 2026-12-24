@@ -1,6 +1,7 @@
-import type { Mock } from "vitest";
-import { API } from "#/api/api";
+import { type Mock, onTestFinished } from "vitest";
+import * as browserStreamsModule from "#/api/browserStreams";
 import type { WebSocketTransport } from "#/api/webSocketApi";
+import * as browser from "#/utils/browserWebSocket";
 import {
 	OneWayWebSocket,
 	type WebSocketEventType,
@@ -9,6 +10,7 @@ import {
 type SocketSendData = Parameters<WebSocket["send"]>[0];
 
 export type MockWebSocketServer = Readonly<{
+	url: URL;
 	publishMessage: (event: MessageEvent<string>) => void;
 	publishJson: (data: unknown) => void;
 	publishError: (event: Event) => void;
@@ -123,6 +125,7 @@ export function createMockWebSocket(
 	};
 
 	const publisher: MockWebSocketServer = {
+		url: new URL(url),
 		get isConnectionOpen() {
 			return isOpen;
 		},
@@ -198,29 +201,51 @@ export function createMockOneWayWebSocket<T>() {
 	return [new OneWayWebSocket<T>(socket), server] as const;
 }
 
+/**
+ * Capture app sockets and drive them synchronously, unlike MSW's
+ * mockWebSocketServer, so reconnect tests can step through fake-timer backoff.
+ */
+export function mockBrowserStreams() {
+	const servers: MockWebSocketServer[] = [];
+	const open = browser.openBrowserWebSocket;
+	const spy = vi
+		.spyOn(browser, "openBrowserWebSocket")
+		.mockImplementation((request) =>
+			open({
+				...request,
+				websocketInit(url, protocols) {
+					const [socket, server] = createMockWebSocket(url, protocols);
+					servers.push(server);
+					return socket;
+				},
+			}),
+		);
+	onTestFinished(() => spy.mockRestore());
+	return servers;
+}
+
 export function mockDynamicParameterWebSocket(): readonly [
 	MockWebSocket,
 	MockWebSocketServer,
 ] {
 	const [mockWebSocket, mockPublisher] = createMockWebSocket("ws://test");
-	vi.spyOn(API, "templateVersionDynamicParameters").mockImplementation(
-		(_versionId, _ownerId, callbacks) => {
-			mockWebSocket.addEventListener("open", () => {
-				callbacks.onOpen?.();
-			});
-			mockWebSocket.addEventListener("message", (event) => {
-				callbacks.onMessage(JSON.parse(event.data));
-			});
-			mockWebSocket.addEventListener("error", () => {
-				callbacks.onError(
-					new Error("Connection for dynamic parameters failed."),
-				);
-			});
-			mockWebSocket.addEventListener("close", () => {
-				callbacks.onClose();
-			});
-			return mockWebSocket;
-		},
-	);
+	vi.spyOn(
+		browserStreamsModule,
+		"templateVersionDynamicParameters",
+	).mockImplementation((_versionId, _ownerId, callbacks) => {
+		mockWebSocket.addEventListener("open", () => {
+			callbacks.onOpen?.();
+		});
+		mockWebSocket.addEventListener("message", (event) => {
+			callbacks.onMessage(JSON.parse(event.data));
+		});
+		mockWebSocket.addEventListener("error", () => {
+			callbacks.onError(new Error("Connection for dynamic parameters failed."));
+		});
+		mockWebSocket.addEventListener("close", () => {
+			callbacks.onClose();
+		});
+		return mockWebSocket;
+	});
 	return [mockWebSocket, mockPublisher];
 }

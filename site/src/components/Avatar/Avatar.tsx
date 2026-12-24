@@ -13,6 +13,7 @@ import { cva, type VariantProps } from "class-variance-authority";
 import { cn } from "cn";
 import { Avatar as AvatarPrimitive } from "radix-ui";
 import { useAppearance } from "#/theme/appearance";
+import { getBuiltinImageRenderSrc } from "#/theme/builtinImages";
 import { getExternalImageStylesFromUrl } from "#/theme/externalImages";
 
 const graphemeSegmenter =
@@ -119,7 +120,7 @@ export const Avatar: React.FC<AvatarProps> = ({
 			{...props}
 		>
 			<AvatarPrimitive.Image
-				src={src}
+				src={getBuiltinImageRenderSrc(src)}
 				alt={alt}
 				className="aspect-square size-full object-contain"
 				style={getExternalImageStylesFromUrl(externalImages, src)}

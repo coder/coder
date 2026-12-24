@@ -1,4 +1,4 @@
-import type { QueryClient } from "react-query";
+import { isCancelledError, type QueryClient } from "react-query";
 import { API } from "#/api/api";
 import { getErrorMessage, isWorkspaceNotFound } from "#/api/errors";
 import { ArchiveAndDeleteError } from "#/api/queries/chats";
@@ -169,7 +169,14 @@ export function fetchArchiveAndDeleteAction(
 	chatCreatedAt: string | undefined,
 ) {
 	return resolveArchiveAndDeleteAction(
-		() => queryClient.fetchQuery(workspaceById(workspaceId)),
+		() =>
+			queryClient
+				.fetchQuery(workspaceById(workspaceId))
+				// A live workspace snapshot cancels in-flight reads of this key.
+				.catch((error) => {
+					if (!isCancelledError(error)) throw error;
+					return queryClient.fetchQuery(workspaceById(workspaceId));
+				}),
 		// Only builds 1 and 2 matter for recognising a prebuild claim. The
 		// default page is newest-first; the resolver degrades safely
 		// ("confirm") if those builds are not in the returned slice.

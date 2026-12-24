@@ -7,12 +7,8 @@ import {
 } from "#/testHelpers/entities";
 import { mockWebSocketServer } from "#/testHelpers/websocketServer";
 import { mockTransport } from "#/testHelpers/websockets";
-import {
-	API,
-	SessionTokenCookie,
-	watchBuildLogsByBuildId,
-	watchWorkspaceAgentLogs,
-} from "./api";
+import type { SubscriptionOptions } from "#/utils/webSocketReconnectController";
+import { API, SessionTokenCookie } from "./api";
 import { WebSocketApi } from "./webSocketApi";
 
 afterEach(() => {
@@ -74,6 +70,32 @@ it("delivers the first snapshot from an asynchronous transport on every connecti
 	]);
 });
 
+it("reconnects with growing backoff while the server sends errors", async ({
+	onTestFinished,
+}) => {
+	vi.useFakeTimers();
+	const { open, servers } = mockTransport();
+	const delays: number[] = [];
+	const watch = new WebSocketApi(open).watchWorkspace(MockWorkspace.id, {
+		onMessage: vi.fn(),
+		onError: vi.fn(),
+		retryPolicy: {
+			jitter: 0,
+			onRetryScheduled: ({ delayMs }) => delays.push(delayMs),
+		},
+	});
+	onTestFinished(watch.dispose);
+	for (const delay of [1000, 2000]) {
+		const server = servers[servers.length - 1];
+		server.publishOpen(new Event("open"));
+		server.publishJson({ type: "error", data: "subscribe failed" });
+		expect(server.isConnectionOpen).toBe(false);
+		await vi.advanceTimersByTimeAsync(delay);
+	}
+	expect(servers).toHaveLength(3);
+	expect(delays).toEqual([1000, 2000]);
+});
+
 const uuid = "4aa23000-526a-481f-a007-0f20b98b1e12";
 it.each([
 	uuid.toUpperCase(),
@@ -95,6 +117,70 @@ it.each([
 	});
 	watch.dispose();
 	expect(onMessage).toHaveBeenCalledExactlyOnceWith(mockWorkspace);
+});
+
+it("runs client defaults before caller hooks and tracks undisposed subscriptions", async () => {
+	vi.useFakeTimers();
+	const { open, servers } = mockTransport();
+	const calls: string[] = [];
+	const defaults = vi.fn(
+		(): SubscriptionOptions => ({
+			onStateChange: (state) => calls.push(`client ${state}`),
+			retryPolicy: {
+				shouldRetry({ type }) {
+					calls.push(`client check ${type}`);
+					return type !== "error";
+				},
+			},
+		}),
+	);
+	const api = new WebSocketApi(open, defaults);
+	const watch = api.watchWorkspace(MockWorkspace.id, {
+		onMessage() {},
+		onError() {},
+		onStateChange: (state) => calls.push(`caller ${state}`),
+		retryPolicy: {
+			shouldRetry() {
+				calls.push("caller check");
+				return true;
+			},
+		},
+	});
+
+	servers[0].publishClose(new CloseEvent("close", { code: 1001 }));
+	await vi.advanceTimersByTimeAsync(2000);
+	servers[1].publishError(new Event("error"));
+	await vi.advanceTimersByTimeAsync(0);
+	expect(calls).toEqual([
+		"client connecting",
+		"caller connecting",
+		"client retrying",
+		"caller retrying",
+		"client check close",
+		"caller check",
+		"client connecting",
+		"caller connecting",
+		"client retrying",
+		"caller retrying",
+		"client check error",
+		"client disconnected",
+		"caller disconnected",
+	]);
+
+	const logs = api.followBuildLogs("build", {
+		isActive: async () => true,
+		fetchFinalLogs: async () => [],
+		onLogs() {},
+		onError() {},
+	});
+	expect(defaults.mock.calls).toEqual([
+		[`/api/v2/workspaces/${MockWorkspace.id}/watch-ws`],
+		["/api/v2/workspacebuilds/build/logs"],
+	]);
+	expect([...api.subscriptions]).toEqual([watch, logs]);
+	watch.dispose();
+	logs.dispose();
+	expect(api.subscriptions.size).toBe(0);
 });
 
 it("unwraps agent metadata events but keeps bare container lists intact", ({
@@ -131,7 +217,7 @@ it("unwraps agent metadata events but keeps bare container lists intact", ({
 	expect(onError).toHaveBeenCalledTimes(2);
 });
 
-it("resubscribes to filtered inbox events without replaying old connections", async ({
+it("reconnects to filtered inbox events without replaying old connections", async ({
 	onTestFinished,
 }) => {
 	vi.useFakeTimers();
@@ -147,8 +233,14 @@ it("resubscribes to filtered inbox events without replaying old connections", as
 		onError,
 	});
 	onTestFinished(watch.dispose);
-	servers[0].publishJson({ notification: null, unread_count: 0 });
-	expect(onError).toHaveBeenCalledOnce();
+	for (const notification of [
+		null,
+		{ id: "partial", title: "partial" },
+		{ ...MockNotification, actions: [null] },
+	]) {
+		servers[0].publishJson({ notification, unread_count: 0 });
+	}
+	expect(onError).toHaveBeenCalledTimes(3);
 	servers[0].publishClose(new CloseEvent("close"));
 	await vi.advanceTimersByTimeAsync(2000);
 	const mockInboxNotification = {
@@ -158,6 +250,14 @@ it("resubscribes to filtered inbox events without replaying old connections", as
 	servers[0].publishJson({ ...mockInboxNotification, unread_count: 2 });
 	servers[1].publishJson(mockInboxNotification);
 	expect(onMessage).toHaveBeenCalledExactlyOnceWith(mockInboxNotification);
+	servers[1].publishJson({
+		notification: { ...MockNotification, actions: null, targets: null },
+		unread_count: 4,
+	});
+	expect(onMessage).toHaveBeenLastCalledWith({
+		notification: { ...MockNotification, actions: [], targets: [] },
+		unread_count: 4,
+	});
 	expect(open.mock.calls[1][0].searchParams).toEqual({
 		format: "plaintext",
 		templates: "one,two",
@@ -171,23 +271,21 @@ it("normalizes log frames and checks the correct resource before fetching the fi
 	vi.useFakeTimers();
 	const { open, servers } = mockTransport();
 	const isActive = vi.fn(async (id: string) => id === "agent");
-	const client = new WebSocketApi(open, {
-		buildLogs: {
-			isActive,
-			fetchFinalLogs: async () => MockWorkspaceBuildLogs.slice(0, 2),
-		},
-		agentLogs: { isActive, fetchFinalLogs: async () => MockWorkspaceAgentLogs },
-	});
+	const client = new WebSocketApi(open);
 	const builds: typeof MockWorkspaceBuildLogs = [];
 	const agents: typeof MockWorkspaceAgentLogs = [];
 	const onError = vi.fn();
 	const onDone = vi.fn();
-	const buildWatch = client.followWorkspaceBuildLogs("build", {
+	const buildWatch = client.followBuildLogs("build", {
+		isActive,
+		fetchFinalLogs: async () => MockWorkspaceBuildLogs.slice(0, 2),
 		onLogs: (logs) => builds.push(...logs),
 		onError,
 		onDone,
 	});
-	const agentWatch = client.followWorkspaceAgentLogs("agent", {
+	const agentWatch = client.followAgentLogs("agent", {
+		isActive,
+		fetchFinalLogs: async () => MockWorkspaceAgentLogs,
 		noCompression: true,
 		onLogs: (logs) => agents.push(...logs),
 		onError,
@@ -241,45 +339,39 @@ it("normalizes log frames and checks the correct resource before fetching the fi
 	expect(onError).not.toHaveBeenCalled();
 });
 
-it("uses the current embedded token only for build logs and recovers from malformed frames", async ({
+it("reads the current embedded token on each attempt and hides malformed frames", async ({
 	onTestFinished,
 }) => {
-	const agents = mockWebSocketServer("/api/v2/workspaceagents/agent/logs");
 	const builds = mockWebSocketServer("/api/v2/workspacebuilds/build/logs");
 	const token = vi
 		.spyOn(API, "getSessionToken")
 		.mockReturnValue("test-session");
-	vi.spyOn(navigator, "userAgent", "get").mockReturnValue(
-		"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/16.5 Safari/605.1.15",
-	);
-	const agent = watchWorkspaceAgentLogs("agent", { after: 0 });
-	onTestFinished(() => agent.close());
-	const params = (await agents.connection()).url.searchParams;
-	expect(params.has(SessionTokenCookie)).toBe(false);
-	expect(params.has("no_compression")).toBe(true);
-	const onMessage = vi.fn();
+	const onLogs = vi.fn();
 	const onError = vi.fn();
-	function openBuildLogs() {
-		const socket = watchBuildLogsByBuildId("build", { onMessage, onError });
-		onTestFinished(() => socket.close());
-	}
-	openBuildLogs();
+	onTestFinished(
+		API.streams.followBuildLogs("build", {
+			retryPolicy: { baseMs: 0 },
+			isActive: async () => true,
+			fetchFinalLogs: async () => [],
+			onLogs,
+			onError,
+		}).dispose,
+	);
 	const server = await builds.connection();
 	expect(server.url.searchParams.get(SessionTokenCookie)).toBe("test-session");
-	server.send("{");
+	server.send("private-log-data");
 	server.send(JSON.stringify(MockWorkspaceBuildLogs[0]));
 	await vi.waitFor(() =>
-		expect(onMessage).toHaveBeenCalledExactlyOnceWith(
-			MockWorkspaceBuildLogs[0],
-		),
+		expect(onLogs).toHaveBeenCalledExactlyOnceWith([MockWorkspaceBuildLogs[0]]),
 	);
 	expect(onError).toHaveBeenCalledOnce();
+	expect(String(onError.mock.calls[0][0])).not.toContain("private-log-data");
+
 	token.mockReturnValue("refreshed-session");
-	openBuildLogs();
-	const refreshed = await builds.connection(1);
-	expect(refreshed.url.searchParams.get(SessionTokenCookie)).toBe(
-		"refreshed-session",
-	);
+	server.close(1000, "done");
+	const { searchParams } = (await builds.connection(1)).url;
+	expect(searchParams.get(SessionTokenCookie)).toBe("refreshed-session");
+	expect(searchParams.get("after")).toBe(String(MockWorkspaceBuildLogs[0].id));
 });
 
 it("rejects invalid IDs before retrying and encodes workspace paths", ({

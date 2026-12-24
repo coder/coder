@@ -356,7 +356,7 @@ func TestStreamingInterceptionRecordsClientToolCalls(t *testing.T) {
 			interceptor := NewStreamingInterceptor(
 				uuid.New(),
 				req,
-				intercept.Config{BaseURL: upstream.URL},
+				intercept.Config{BaseURL: upstream.URL, HTTPClient: upstream.Client()},
 				credential.BYOK{Secret: "test-key", Header: aibheaders.AuthHeaderAuthorization},
 				httpReq.Header,
 				otel.Tracer("test"),
@@ -410,7 +410,7 @@ func TestStreamingInterceptionRecordsCutShortToolCallsAfterClientDisconnect(t *t
 	interceptor := NewStreamingInterceptor(
 		uuid.New(),
 		req,
-		intercept.Config{BaseURL: upstream.URL},
+		intercept.Config{BaseURL: upstream.URL, HTTPClient: upstream.Client()},
 		credential.BYOK{Secret: "test-key", Header: aibheaders.AuthHeaderAuthorization},
 		httpReq.Header,
 		otel.Tracer("test"),
@@ -470,7 +470,7 @@ func TestStreamingInterceptionRecordsLatestUsageWithZeroCompletionTokens(t *test
 	interceptor := NewStreamingInterceptor(
 		uuid.New(),
 		req,
-		intercept.Config{BaseURL: upstream.URL},
+		intercept.Config{BaseURL: upstream.URL, HTTPClient: upstream.Client()},
 		credential.BYOK{Secret: "test-key", Header: aibheaders.AuthHeaderAuthorization},
 		httpReq.Header,
 		otel.Tracer("test"),
@@ -552,7 +552,8 @@ func TestStreamingInterception_RelaysUpstreamErrorToClient(t *testing.T) {
 
 			// Create interceptor with mock server URL
 			cfg := intercept.Config{
-				BaseURL: mockServer.URL,
+				BaseURL:    mockServer.URL,
+				HTTPClient: mockServer.Client(),
 			}
 			cred := credential.BYOK{Secret: "test-key", Header: aibheaders.AuthHeaderAuthorization}
 

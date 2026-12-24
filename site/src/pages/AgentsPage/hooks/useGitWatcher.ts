@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { watchChatGit } from "#/api/api";
+import { watchChatGit } from "#/api/browserStreams";
 import type {
 	WorkspaceAgentGitClientMessage,
 	WorkspaceAgentGitServerMessage,

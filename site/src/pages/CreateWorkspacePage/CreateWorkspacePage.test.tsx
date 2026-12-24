@@ -2,6 +2,7 @@ import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { act } from "react";
 import { API } from "#/api/api";
+import * as browserStreamsModule from "#/api/browserStreams";
 import type { Preset, PreviewParameter } from "#/api/typesGenerated";
 import {
 	MockDropdownParameter,
@@ -133,7 +134,9 @@ describe("CreateWorkspacePage", () => {
 		// Wait for the web socket connection.
 		const version = opts.version || MockTemplate.active_version_id;
 		await waitFor(() => {
-			expect(API.templateVersionDynamicParameters).toHaveBeenCalledWith(
+			expect(
+				browserStreamsModule.templateVersionDynamicParameters,
+			).toHaveBeenCalledWith(
 				version,
 				MockUserOwner.id,
 				expect.objectContaining({
@@ -290,7 +293,9 @@ describe("CreateWorkspacePage", () => {
 
 			// Wait for the client to open the web socket.
 			await waitFor(() => {
-				expect(API.templateVersionDynamicParameters).toHaveBeenCalled();
+				expect(
+					browserStreamsModule.templateVersionDynamicParameters,
+				).toHaveBeenCalled();
 			});
 
 			// Then error the web socket.
@@ -638,7 +643,9 @@ describe("CreateWorkspacePage", () => {
 			renderCreateWorkspacePage();
 
 			await waitFor(() => {
-				expect(API.templateVersionDynamicParameters).toHaveBeenCalled();
+				expect(
+					browserStreamsModule.templateVersionDynamicParameters,
+				).toHaveBeenCalled();
 			});
 			await act(async () => {
 				mockPublisher.publishOpen(new Event("open"));

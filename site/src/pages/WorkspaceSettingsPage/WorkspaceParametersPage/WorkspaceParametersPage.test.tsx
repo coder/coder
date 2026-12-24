@@ -2,6 +2,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { act } from "react";
 import { API } from "#/api/api";
+import * as browserStreamsModule from "#/api/browserStreams";
 import type * as TypesGen from "#/api/typesGenerated";
 import { createDeferred } from "#/testHelpers/deferred";
 import {
@@ -41,7 +42,9 @@ async function connectWithInitialParameters(
 	parameters: readonly TypesGen.PreviewParameter[],
 ): Promise<void> {
 	await waitFor(() => {
-		expect(API.templateVersionDynamicParameters).toHaveBeenCalled();
+		expect(
+			browserStreamsModule.templateVersionDynamicParameters,
+		).toHaveBeenCalled();
 	});
 	await act(async () => {
 		mockPublisher.publishOpen(new Event("open"));
@@ -92,34 +95,37 @@ describe("WorkspaceParametersPage", () => {
 			form_type: "checkbox",
 			value: { valid: true, value: "false" },
 		};
+		vi.mocked(API.getWorkspaceByOwnerAndName)
+			.mockReset()
+			.mockResolvedValue(MockStoppedWorkspace);
 		vi.spyOn(API, "getWorkspaceBuildParameters").mockResolvedValueOnce([]);
 		const [, mockPublisher] = mockDynamicParameterWebSocket();
-		renderWorkspaceParametersPage();
+		renderWorkspaceParametersPage(
+			`/@${MockStoppedWorkspace.owner_name}/${MockStoppedWorkspace.name}/settings`,
+		);
 		await connectWithInitialParameters(mockPublisher, [mockAdvanced]);
 		await waitForLoaderToBeRemoved();
 
 		await act(async () => {
-			await userEvent.click(screen.getByRole("checkbox"));
+			await userEvent.click(
+				screen.getByRole("checkbox", { name: mockAdvanced.display_name }),
+			);
 		});
 		await waitFor(() => {
 			expect(mockPublisher.clientSentData).toHaveLength(1);
 		});
 		await act(async () => {
-			mockPublisher.publishMessage(
-				new MessageEvent("message", {
-					data: JSON.stringify({
-						id: 0,
-						parameters: [
-							{ ...mockAdvanced, value: { valid: true, value: "true" } },
-							{
-								...MockDropdownParameter,
-								value: MockDropdownParameter.default_value,
-							},
-						],
-						diagnostics: [],
-					}),
-				}),
-			);
+			mockPublisher.publishJson({
+				id: 0,
+				parameters: [
+					{ ...mockAdvanced, value: { valid: true, value: "true" } },
+					{
+						...MockDropdownParameter,
+						value: MockDropdownParameter.default_value,
+					},
+				],
+				diagnostics: [],
+			});
 		});
 
 		expect(
@@ -129,6 +135,24 @@ describe("WorkspaceParametersPage", () => {
 		).toEqual([
 			expect.objectContaining({ inputs: { [mockAdvanced.name]: "true" } }),
 		]);
+
+		await userEvent.click(
+			screen.getByRole("button", { name: "Update and start" }),
+		);
+		await waitFor(() =>
+			expect(API.postWorkspaceBuild).toHaveBeenCalledWith(
+				MockStoppedWorkspace.id,
+				expect.objectContaining({
+					rich_parameter_values: [
+						{ name: mockAdvanced.name, value: "true" },
+						{
+							name: MockDropdownParameter.name,
+							value: MockDropdownParameter.default_value.value,
+						},
+					],
+				}),
+			),
+		);
 	});
 
 	it("waits for and sends initial build parameters", async () => {
@@ -399,8 +423,12 @@ describe("WorkspaceParametersPage", () => {
 				MockPreviewParameter4,
 				MockPreviewParameter7,
 			]);
-			expect(API.templateVersionDynamicParameters).toHaveBeenCalledTimes(1);
-			expect(API.templateVersionDynamicParameters).toHaveBeenCalledWith(
+			expect(
+				browserStreamsModule.templateVersionDynamicParameters,
+			).toHaveBeenCalledTimes(1);
+			expect(
+				browserStreamsModule.templateVersionDynamicParameters,
+			).toHaveBeenCalledWith(
 				expectedVersionId,
 				workspace.owner_id,
 				expect.anything(),

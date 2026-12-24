@@ -418,8 +418,8 @@ importers:
         specifier: 2.6.7
         version: 2.6.7
       '@coder/pixel-storybook':
-        specifier: 0.4.0-canary.20261222.76fc0b6
-        version: 0.4.0-canary.20261222.76fc0b6(debug@4.4.3(supports-color@7.2.0))(playwright-core@1.66.0)(storybook@10.6.10(@types/react@19.3.0)(prettier@3.4.1)(react@19.3.1))(supports-color@7.2.0)
+        specifier: 0.4.0-canary.20261223.bad7608
+        version: 0.4.0-canary.20261223.bad7608(debug@4.4.3(supports-color@7.2.0))(playwright-core@1.66.0)(storybook@10.6.10(@types/react@19.3.0)(prettier@3.4.1)(react@19.3.1))(supports-color@7.2.0)
       '@octokit/types':
         specifier: 12.6.0
         version: 12.6.0
@@ -814,8 +814,8 @@ packages:
       typescript:
         optional: true
 
-  '@coder/pixel-storybook@0.4.0-canary.20261222.76fc0b6':
-    resolution: {integrity: sha512-/lkulnBaRPU+JlPH6PJ80aQu+DHuXCad8oOS5/nL0bF/Qy10RUj2Ywe70QaSEIcJkUfslaD3w6m45TawKyvWqw==, tarball: https://registry.npmjs.org/@coder/pixel-storybook/-/pixel-storybook-0.4.0-canary.20261222.76fc0b6.tgz}
+  '@coder/pixel-storybook@0.4.0-canary.20261223.bad7608':
+    resolution: {integrity: sha512-nCar5oerylqjs/Kqtp6AT90/rkUUoUWxxNb/B2Gpl6tU0x8gbKbdWNv8aRb+RO1SEQ9cBuAwWygTbUaWsciDRg==, tarball: https://registry.npmjs.org/@coder/pixel-storybook/-/pixel-storybook-0.4.0-canary.20261223.bad7608.tgz}
     engines: {node: '>=22.18'}
     hasBin: true
     peerDependencies:
@@ -7456,7 +7456,7 @@ snapshots:
     optionalDependencies:
       typescript: 6.0.2
 
-  '@coder/pixel-storybook@0.4.0-canary.20261222.76fc0b6(debug@4.4.3(supports-color@7.2.0))(playwright-core@1.66.0)(storybook@10.6.10(@types/react@19.3.0)(prettier@3.4.1)(react@19.3.1))(supports-color@7.2.0)':
+  '@coder/pixel-storybook@0.4.0-canary.20261223.bad7608(debug@4.4.3(supports-color@7.2.0))(playwright-core@1.66.0)(storybook@10.6.10(@types/react@19.3.0)(prettier@3.4.1)(react@19.3.1))(supports-color@7.2.0)':
     dependencies:
       '@babel/parser': 8.1.8
       '@babel/types': 8.1.8

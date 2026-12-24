@@ -6,8 +6,10 @@ import { toast } from "#/components/Toaster/toast";
 import {
 	MockChat,
 	MockChatAttachment,
+	MockChatAutomation,
 	MockChatDiffStatus,
 	MockChatMessage,
+	MockNewChatAutomation,
 	mockChatCost,
 } from "#/testHelpers/chatEntities";
 import { mockDragLayout, stubDragDom } from "#/testHelpers/dragDrop";
@@ -321,28 +323,155 @@ describe("ChatOverviewCard earlier attachments", () => {
 	});
 });
 
+describe("ChatOverviewCard automations", () => {
+	beforeEach(() => {
+		vi.spyOn(API, "getUserPreferenceSettings").mockResolvedValue(
+			MockUserPreferenceSettings,
+		);
+		vi.spyOn(API, "getExperiments").mockResolvedValue(["chat-automations"]);
+	});
+
+	afterEach(() => {
+		vi.restoreAllMocks();
+	});
+
+	it("keeps the failed lookup retryable for a chat with no known creator automation", async () => {
+		const user = userEvent.setup();
+		const getChatAutomations = vi
+			.spyOn(API.experimental, "getChatAutomations")
+			.mockRejectedValueOnce(new Error("automations unavailable"))
+			.mockReturnValue(new Promise(() => {}));
+
+		renderOverviewCard();
+		await screen.findByRole("button", { name: "Reorder Automations" });
+		await user.click(await screen.findByRole("button", { name: "Retry" }));
+		// A retry keeps its control visible, but another click must not refetch.
+		await user.click(screen.getByRole("button", { name: /Retry/ }));
+
+		expect(getChatAutomations.mock.calls).toEqual([
+			[MockChat.organization_id, {}, expect.any(AbortSignal)],
+			[MockChat.organization_id, {}, expect.any(AbortSignal)],
+		]);
+	});
+
+	it.each([
+		{
+			name: "targeting this chat",
+			tabs: 2,
+			id: MockChatAutomation.id,
+			expand: false,
+		},
+		{
+			name: "that created this chat",
+			tabs: 3,
+			id: MockNewChatAutomation.id,
+			expand: false,
+		},
+		{
+			name: "beyond the initial three rows",
+			tabs: 5,
+			id: "fourth",
+			expand: true,
+		},
+	])(
+		"opens settings for the automation $name while skipping unrelated ones",
+		async ({ tabs, id, expand }) => {
+			vi.spyOn(API.experimental, "getChatAutomations").mockResolvedValue([
+				{
+					...MockChatAutomation,
+					id: "unrelated",
+					target_chat_id: "another-chat",
+				},
+				MockChatAutomation,
+				MockNewChatAutomation,
+				{ ...MockChatAutomation, id: "third" },
+				{ ...MockChatAutomation, id: "fourth" },
+			]);
+			const user = userEvent.setup();
+			const { router } = renderWithAuth(
+				<ChatOverviewCard
+					id="overview"
+					chat={{
+						...MockChat,
+						organization_id: MockChatAutomation.organization_id,
+						automation_id: MockNewChatAutomation.id,
+					}}
+					store={createChatStore()}
+					workspace={undefined}
+					workspaceAgent={undefined}
+					isWorkspaceUnavailable={false}
+					gitWatcher={{ repositories: new Map() }}
+					hasMoreMessages={false}
+					onOpenTarget={vi.fn()}
+				/>,
+				{
+					extraRoutes: [
+						{
+							path: "/agents/automations/:organization/:automation/edit",
+							element: <div />,
+						},
+					],
+				},
+			);
+			await screen.findByRole("button", { name: "Reorder Automations" });
+			if (expand) {
+				await user.click(
+					screen.getByRole("button", { name: "Show 1 more automation" }),
+				);
+			}
+			if (id === MockNewChatAutomation.id) {
+				await user.click(
+					screen.getByRole("link", {
+						name: /Release notes.*Created this chat/,
+					}),
+				);
+			} else {
+				act(() => screen.getByRole("button", { name: "Automations" }).focus());
+				// Tab past the reorder handle into the filtered automation links.
+				await user.keyboard(`{Tab>${tabs}}{Enter}`);
+			}
+			expect(router.state.location.pathname).toBe(
+				`/agents/automations/${MockChatAutomation.organization_id}/${id}/edit`,
+			);
+		},
+	);
+});
+
 describe("ChatOverviewCard collapsed sections", () => {
 	afterEach(() => {
 		localStorage.clear();
+		vi.restoreAllMocks();
 	});
 
-	it("remembers a section collapsed from its heading for this chat", async () => {
-		const user = userEvent.setup();
-		renderOverviewCard();
+	it.each([
+		{ name: "Repositories", section: "repositories" },
+		{ name: "Automations", section: "automations" },
+	])(
+		"remembers $name collapsed from its heading for this chat",
+		async ({ name, section }) => {
+			vi.spyOn(API, "getUserPreferenceSettings").mockResolvedValue(
+				MockUserPreferenceSettings,
+			);
+			vi.spyOn(API, "getExperiments").mockResolvedValue(["chat-automations"]);
+			vi.spyOn(API.experimental, "getChatAutomations").mockResolvedValue([
+				{ ...MockChatAutomation, organization_id: MockChat.organization_id },
+			]);
+			const user = userEvent.setup();
+			renderOverviewCard();
+			await screen.findByRole("button", { name: `Reorder ${name}` });
 
-		await user.click(
-			await screen.findByRole("button", { name: "Repositories" }),
-		);
-		expect(getPersistedCollapsedSections(MockChat.id)).toEqual([
-			"repositories",
-			"pull_requests",
-		]);
+			await user.click(screen.getByRole("button", { name }));
+			expect(getPersistedCollapsedSections(MockChat.id)).toEqual([
+				section,
+				"pull_requests",
+			]);
 
-		await user.click(screen.getByRole("button", { name: "Repositories" }));
-		expect(getPersistedCollapsedSections(MockChat.id)).toEqual([
-			"pull_requests",
-		]);
-	});
+			await user.click(screen.getByRole("button", { name }));
+			expect(getPersistedCollapsedSections(MockChat.id)).toEqual([
+				"pull_requests",
+			]);
+		},
+	);
 
 	it("collapses the section it shows expanded after another tab collapsed it", async () => {
 		const user = userEvent.setup();
@@ -428,6 +557,7 @@ describe("ChatOverviewCard section order", () => {
 			await waitFor(() =>
 				expect(update).toHaveBeenCalledExactlyOnceWith({
 					chat_overview_section_order: [
+						"automations",
 						"pull_requests",
 						"repositories",
 						"subagents",

@@ -185,6 +185,7 @@ func (p *OpenAI) CreateInterceptor(_ http.ResponseWriter, r *http.Request, trace
 	cfg := intercept.Config{
 		ProviderName:     p.Name(),
 		BaseURL:          p.cfg.BaseURL,
+		HTTPClient:       p.cfg.HTTPClient,
 		APIDumpDir:       p.cfg.APIDumpDir,
 		ActorHeaderNames: p.cfg.ActorHeaderNames,
 	}
