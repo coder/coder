@@ -1,0 +1,106 @@
+package chatd
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+
+	"charm.land/fantasy"
+	"golang.org/x/xerrors"
+
+	"github.com/coder/coder/v2/coderd/database"
+	"github.com/coder/coder/v2/coderd/database/dbauthz"
+	"github.com/coder/coder/v2/coderd/rbac"
+	"github.com/coder/coder/v2/coderd/x/aitemplate"
+	"github.com/coder/coder/v2/coderd/x/chatd/chatprompt"
+	"github.com/coder/coder/v2/coderd/x/chatd/chattool"
+	"github.com/coder/coder/v2/codersdk"
+)
+
+// templateSession is what a turn needs when the chat edits a template
+// through a draft.
+type templateSession struct {
+	// active is false for a chat with no template draft, which is every
+	// normal chat.
+	active bool
+	tools  []fantasy.AgentTool
+	// failedChecks is how many checks have failed for the current prompt.
+	failedChecks int
+}
+
+// loadTemplateSession reports whether the chat edits a template and, when it
+// does, builds its tools.
+func (p *Server) loadTemplateSession(
+	ctx context.Context,
+	owner rbac.Subject,
+	chat database.Chat,
+	promptRows []database.ChatMessage,
+) (templateSession, error) {
+	drafts := &aitemplate.Drafts{
+		DB:     p.db,
+		Pubsub: p.pubsub,
+		Logger: p.logger.Named("aitemplate"),
+	}
+	_, err := drafts.Get(dbauthz.As(ctx, owner), chat.ID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return templateSession{}, nil
+	}
+	if err != nil {
+		return templateSession{}, xerrors.Errorf("load template draft: %w", err)
+	}
+	failedChecks, err := failedTemplateChecks(promptRows)
+	if err != nil {
+		return templateSession{}, err
+	}
+	return templateSession{
+		active: true,
+		tools: chattool.TemplateDraftTools(chattool.TemplateDraftToolsOptions{
+			Drafts:       drafts,
+			ChatID:       chat.ID,
+			Owner:        owner,
+			FailedChecks: failedChecks,
+			Clock:        p.clock,
+		}),
+		failedChecks: failedChecks,
+	}, nil
+}
+
+// stopAfterTools ends the turn after the check that reached the limit. A
+// failed check is a normal tool result, so the existing rule that finishes
+// a turn after a named tool applies to it.
+func (s templateSession) stopAfterTools() map[string]struct{} {
+	if s.failedChecks < chattool.MaxFailedTemplateChecks {
+		return nil
+	}
+	return map[string]struct{}{chattool.CheckTemplateToolName: {}}
+}
+
+// failedTemplateChecks counts the failed checks in the current turn. The
+// count is read from the stored tool results, so it survives a restart and
+// a move of the chat to another replica.
+func failedTemplateChecks(messages []database.ChatMessage) (int, error) {
+	failed := 0
+	for _, msg := range messages[currentTurnStartIndex(messages):] {
+		if msg.Deleted || msg.Compressed || msg.Role != database.ChatMessageRoleTool {
+			continue
+		}
+		parts, err := chatprompt.ParseContent(msg)
+		if err != nil {
+			return 0, xerrors.Errorf("parse tool message: %w", err)
+		}
+		for _, part := range parts {
+			if part.Type != codersdk.ChatMessagePartTypeToolResult || part.IsError || part.ToolName != chattool.CheckTemplateToolName {
+				continue
+			}
+			var result chattool.TemplateCheckResult
+			if err := json.Unmarshal(part.Result, &result); err != nil {
+				continue
+			}
+			if result.Status == codersdk.TemplateDraftCheckFailed {
+				failed++
+			}
+		}
+	}
+	return failed, nil
+}

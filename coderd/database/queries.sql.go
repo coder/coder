@@ -34423,20 +34423,27 @@ SET
 	updated_at = $2
 WHERE
 	chat_id = $3
-	AND proposal_file_id IS NULL
+	AND proposal_file_id IS NOT DISTINCT FROM $4 :: uuid
 RETURNING chat_id, template_id, base_version_id, accepted_file_id, proposal_file_id, created_at, updated_at
 `
 
 type SetTemplateDraftProposalParams struct {
-	ProposalFileID uuid.UUID `db:"proposal_file_id" json:"proposal_file_id"`
-	UpdatedAt      time.Time `db:"updated_at" json:"updated_at"`
-	ChatID         uuid.UUID `db:"chat_id" json:"chat_id"`
+	ProposalFileID         uuid.UUID     `db:"proposal_file_id" json:"proposal_file_id"`
+	UpdatedAt              time.Time     `db:"updated_at" json:"updated_at"`
+	ChatID                 uuid.UUID     `db:"chat_id" json:"chat_id"`
+	ExpectedProposalFileID uuid.NullUUID `db:"expected_proposal_file_id" json:"expected_proposal_file_id"`
 }
 
-// Stores a proposal only when none waits. No row is returned when one
-// already waits.
+// Stores a proposal only when the draft still holds the proposal the caller
+// read, which is NULL when the caller expects none to wait. No row is
+// returned when another writer changed it first.
 func (q *sqlQuerier) SetTemplateDraftProposal(ctx context.Context, arg SetTemplateDraftProposalParams) (TemplateDraft, error) {
-	row := q.db.QueryRowContext(ctx, setTemplateDraftProposal, arg.ProposalFileID, arg.UpdatedAt, arg.ChatID)
+	row := q.db.QueryRowContext(ctx, setTemplateDraftProposal,
+		arg.ProposalFileID,
+		arg.UpdatedAt,
+		arg.ChatID,
+		arg.ExpectedProposalFileID,
+	)
 	var i TemplateDraft
 	err := row.Scan(
 		&i.ChatID,

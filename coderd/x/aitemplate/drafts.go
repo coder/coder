@@ -132,7 +132,22 @@ func (d *Drafts) Propose(ctx context.Context, chatID, actorID uuid.UUID, changes
 	if draft.ProposalFileID.Valid {
 		return database.TemplateDraft{}, ErrProposalWaiting
 	}
-	files, err := d.readFiles(ctx, draft.AcceptedFileID)
+	return d.writeProposal(ctx, draft, actorID, changes)
+}
+
+// Edit applies the changes to the draft's current files and stores the
+// result as the proposal. Unlike Propose it changes a proposal that already
+// waits, so an agent can edit, check and edit again before the user decides.
+func (d *Drafts) Edit(ctx context.Context, chatID, actorID uuid.UUID, changes []FileChange) (database.TemplateDraft, error) {
+	draft, err := d.Get(ctx, chatID)
+	if err != nil {
+		return database.TemplateDraft{}, err
+	}
+	return d.writeProposal(ctx, draft, actorID, changes)
+}
+
+func (d *Drafts) writeProposal(ctx context.Context, draft database.TemplateDraft, actorID uuid.UUID, changes []FileChange) (database.TemplateDraft, error) {
+	files, err := d.readFiles(ctx, fileID(draft, FileStateCurrent))
 	if err != nil {
 		return database.TemplateDraft{}, err
 	}
@@ -164,19 +179,20 @@ func (d *Drafts) Propose(ctx context.Context, chatID, actorID uuid.UUID, changes
 	if err != nil {
 		return database.TemplateDraft{}, err
 	}
-	draft, err = d.DB.SetTemplateDraftProposal(ctx, database.SetTemplateDraftProposalParams{
-		ChatID:         chatID,
-		ProposalFileID: proposalFileID,
-		UpdatedAt:      dbtime.Now(),
+	updated, err := d.DB.SetTemplateDraftProposal(ctx, database.SetTemplateDraftProposalParams{
+		ChatID:                 draft.ChatID,
+		ProposalFileID:         proposalFileID,
+		ExpectedProposalFileID: draft.ProposalFileID,
+		UpdatedAt:              dbtime.Now(),
 	})
 	if errors.Is(err, sql.ErrNoRows) {
-		// Another writer stored a proposal after the read above.
+		// Another writer changed the proposal after the read above.
 		return database.TemplateDraft{}, ErrProposalWaiting
 	}
 	if err != nil {
 		return database.TemplateDraft{}, xerrors.Errorf("store proposal: %w", err)
 	}
-	return draft, nil
+	return updated, nil
 }
 
 // FileDiff is one file that the proposal adds, changes or deletes.
