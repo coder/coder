@@ -259,7 +259,7 @@ func (y *yamuxPingerCloser) Ping(ctx context.Context) error {
 func (api *API) startAgentYamuxMonitor(ctx context.Context,
 	workspace database.Workspace,
 	workspaceAgent database.WorkspaceAgent,
-	workspaceBuild database.WorkspaceBuild,
+	workspaceBuild database.WorkspaceBuildTable,
 	mux *yamux.Session,
 ) *agentConnectionMonitor {
 	monitor := &agentConnectionMonitor{
@@ -301,7 +301,7 @@ type agentConnectionMonitor struct {
 	wg             sync.WaitGroup
 	workspace      database.Workspace
 	workspaceAgent database.WorkspaceAgent
-	workspaceBuild database.WorkspaceBuild
+	workspaceBuild database.WorkspaceBuildTable
 	conn           pingerCloser
 	db             database.Store
 	replicaID      uuid.UUID
@@ -512,7 +512,7 @@ func (m *agentConnectionMonitor) close() {
 	m.wg.Wait()
 }
 
-func checkBuildIsLatest(ctx context.Context, db database.Store, build database.WorkspaceBuild) error {
+func checkBuildIsLatest(ctx context.Context, db database.Store, build database.WorkspaceBuildTable) error {
 	latestBuild, err := db.GetLatestWorkspaceBuildByWorkspaceID(ctx, build.WorkspaceID)
 	if err != nil {
 		return err

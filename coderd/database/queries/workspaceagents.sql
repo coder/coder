@@ -437,12 +437,15 @@ WHERE
 -- the latest build. During shutdown, this may be the previous START build while
 -- the STOP or DELETE build is executing, allowing shutdown scripts and final
 -- connection reports to authenticate (see issue #19467). The agent connection
--- monitor in coderd/workspaceagentsrpc.go applies the same rule.
+-- monitor in coderd/workspaceagentsrpc.go applies the same rule. It reads
+-- workspace_builds rather than workspace_build_with_user because callers do not
+-- use the user columns, and the view's users joins add relation and index locks
+-- to every agent request.
 -- name: GetAuthenticatedWorkspaceAgentAndBuildByAuthToken :one
 SELECT
 	sqlc.embed(workspaces),
 	sqlc.embed(workspace_agents),
-	sqlc.embed(workspace_build_with_user)
+	sqlc.embed(workspace_builds)
 FROM
 	workspace_agents
 JOIN
@@ -450,13 +453,13 @@ JOIN
 ON
 	workspace_agents.resource_id = workspace_resources.id
 JOIN
-	workspace_build_with_user
+	workspace_builds
 ON
-	workspace_resources.job_id = workspace_build_with_user.job_id
+	workspace_resources.job_id = workspace_builds.job_id
 JOIN
 	workspaces
 ON
-	workspace_build_with_user.workspace_id = workspaces.id
+	workspace_builds.workspace_id = workspaces.id
 WHERE
 	-- This should only match 1 agent, so 1 returned row or 0.
 	workspace_agents.auth_token = @auth_token::uuid
@@ -467,27 +470,27 @@ WHERE
 	-- Use CASE for short-circuiting: check normal case first (most common), then shutdown case.
 	AND CASE
 		-- Normal case: Agent's build is the latest build.
-		WHEN workspace_build_with_user.build_number = (
+		WHEN workspace_builds.build_number = (
 			SELECT
-				MAX(build_number)
+				MAX(max_build.build_number)
 			FROM
-				workspace_builds
+				workspace_builds max_build
 			WHERE
-				workspace_id = workspace_build_with_user.workspace_id
+				max_build.workspace_id = workspace_builds.workspace_id
 		) THEN TRUE
 		-- Shutdown case: Agent from previous START build during STOP or DELETE
 		-- build execution.
-		WHEN workspace_build_with_user.transition = 'start'
+		WHEN workspace_builds.transition = 'start'
 			-- Agent's START build job succeeded.
-			AND (SELECT job_status FROM provisioner_jobs WHERE id = workspace_build_with_user.job_id) = 'succeeded'
+			AND (SELECT job_status FROM provisioner_jobs WHERE id = workspace_builds.job_id) = 'succeeded'
 			-- Latest build is a STOP or DELETE build whose job is still active,
 			-- and agent's build is immediately previous.
 			AND EXISTS (
 				SELECT 1
 				FROM workspace_builds latest
 				JOIN provisioner_jobs pj ON pj.id = latest.job_id
-				WHERE latest.workspace_id = workspace_build_with_user.workspace_id
-				AND latest.build_number = workspace_build_with_user.build_number + 1
+				WHERE latest.workspace_id = workspace_builds.workspace_id
+				AND latest.build_number = workspace_builds.build_number + 1
 				AND latest.build_number = (
 					SELECT MAX(build_number)
 					FROM workspace_builds l2

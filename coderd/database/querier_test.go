@@ -13200,7 +13200,7 @@ func TestGetAuthenticatedWorkspaceAgentAndBuildByAuthToken_ShutdownScripts(t *te
 			row, err := db.GetAuthenticatedWorkspaceAgentAndBuildByAuthToken(ctx, agent.AuthToken)
 			require.NoError(t, err, "agent should authenticate during %s build execution", transition)
 			require.Equal(t, agent.ID, row.WorkspaceAgent.ID)
-			require.Equal(t, startBuild.ID, row.WorkspaceBuild.ID, "should return start build, not %s build", transition)
+			require.Equal(t, startBuild.ID, row.WorkspaceBuildTable.ID, "should return start build, not %s build", transition)
 		})
 	}
 
@@ -13368,7 +13368,7 @@ func TestGetAuthenticatedWorkspaceAgentAndBuildByAuthToken_ShutdownScripts(t *te
 		row, err := db.GetAuthenticatedWorkspaceAgentAndBuildByAuthToken(ctx, agent.AuthToken)
 		require.NoError(t, err, "agent should authenticate during pending stop build")
 		require.Equal(t, agent.ID, row.WorkspaceAgent.ID)
-		require.Equal(t, startBuild.ID, row.WorkspaceBuild.ID, "should return start build")
+		require.Equal(t, startBuild.ID, row.WorkspaceBuildTable.ID, "should return start build")
 	})
 
 	t.Run("MultipleStartStopCycles", func(t *testing.T) {
@@ -13465,7 +13465,7 @@ func TestGetAuthenticatedWorkspaceAgentAndBuildByAuthToken_ShutdownScripts(t *te
 		row, err := db.GetAuthenticatedWorkspaceAgentAndBuildByAuthToken(ctx, agent2.AuthToken)
 		require.NoError(t, err, "agent from most recent start should authenticate during stop")
 		require.Equal(t, agent2.ID, row.WorkspaceAgent.ID)
-		require.Equal(t, startBuild2.ID, row.WorkspaceBuild.ID)
+		require.Equal(t, startBuild2.ID, row.WorkspaceBuildTable.ID)
 
 		// Agent from build 1 should NOT authenticate.
 		_, err = db.GetAuthenticatedWorkspaceAgentAndBuildByAuthToken(ctx, agent1.AuthToken)

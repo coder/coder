@@ -34,13 +34,13 @@ func WorkspaceAgent(r *http.Request) database.WorkspaceAgent {
 
 type latestBuildContextKey struct{}
 
-func latestBuildOptional(r *http.Request) (database.WorkspaceBuild, bool) {
-	wb, ok := r.Context().Value(latestBuildContextKey{}).(database.WorkspaceBuild)
+func latestBuildOptional(r *http.Request) (database.WorkspaceBuildTable, bool) {
+	wb, ok := r.Context().Value(latestBuildContextKey{}).(database.WorkspaceBuildTable)
 	return wb, ok
 }
 
 // LatestBuild returns the Latest Build from the ExtractLatestBuild handler.
-func LatestBuild(r *http.Request) database.WorkspaceBuild {
+func LatestBuild(r *http.Request) database.WorkspaceBuildTable {
 	wb, ok := latestBuildOptional(r)
 	if !ok {
 		panic("developer error: agent middleware not provided or was made optional")
@@ -117,7 +117,7 @@ func ExtractWorkspaceAgentAndLatestBuild(opts ExtractWorkspaceAgentAndLatestBuil
 					WorkspaceID:   row.WorkspaceTable.ID,
 					OwnerID:       row.WorkspaceTable.OwnerID,
 					TemplateID:    row.WorkspaceTable.TemplateID,
-					VersionID:     row.WorkspaceBuild.TemplateVersionID,
+					VersionID:     row.WorkspaceBuildTable.TemplateVersionID,
 					BlockUserData: row.WorkspaceAgent.APIKeyScope == database.AgentKeyScopeEnumNoUserData,
 				}),
 			)
@@ -136,7 +136,7 @@ func ExtractWorkspaceAgentAndLatestBuild(opts ExtractWorkspaceAgentAndLatestBuil
 			}
 
 			ctx = context.WithValue(ctx, workspaceAgentContextKey{}, row.WorkspaceAgent)
-			ctx = context.WithValue(ctx, latestBuildContextKey{}, row.WorkspaceBuild)
+			ctx = context.WithValue(ctx, latestBuildContextKey{}, row.WorkspaceBuildTable)
 			// Also set the dbauthz actor for the request.
 			ctx = dbauthz.As(ctx, subject)
 			next.ServeHTTP(rw, r.WithContext(ctx))

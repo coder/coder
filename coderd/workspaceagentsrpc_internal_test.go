@@ -50,7 +50,7 @@ func TestCheckBuildIsLatestDuringShutdown(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			db := dbmock.NewMockStore(gomock.NewController(t))
-			build := database.WorkspaceBuild{ID: uuid.New(), WorkspaceID: uuid.New(), BuildNumber: 1, Transition: database.WorkspaceTransitionStart, JobID: uuid.New()}
+			build := database.WorkspaceBuildTable{ID: uuid.New(), WorkspaceID: uuid.New(), BuildNumber: 1, Transition: database.WorkspaceTransitionStart, JobID: uuid.New()}
 			latest := database.WorkspaceBuild{ID: uuid.New(), WorkspaceID: build.WorkspaceID, BuildNumber: 2, Transition: tc.transition, JobID: uuid.New()}
 			db.EXPECT().GetLatestWorkspaceBuildByWorkspaceID(gomock.Any(), build.WorkspaceID).Return(latest, nil)
 			if tc.transition != database.WorkspaceTransitionStart {
@@ -115,7 +115,7 @@ func TestAgentConnectionMonitor_ContextCancel(t *testing.T) {
 			mDB := dbmock.NewMockStore(ctrl)
 			fUpdater := &fakeUpdater{}
 			logger := testutil.Logger(t)
-			build := database.WorkspaceBuild{
+			build := database.WorkspaceBuildTable{
 				ID:          uuid.New(),
 				WorkspaceID: uuid.New(),
 			}
@@ -190,7 +190,7 @@ func TestAgentConnectionMonitor_PingTimeout(t *testing.T) {
 			Valid: true,
 		},
 	}
-	build := database.WorkspaceBuild{
+	build := database.WorkspaceBuildTable{
 		ID:          uuid.New(),
 		WorkspaceID: uuid.New(),
 	}
@@ -255,7 +255,7 @@ func TestAgentConnectionMonitor_BuildOutdated(t *testing.T) {
 			Valid: true,
 		},
 	}
-	build := database.WorkspaceBuild{
+	build := database.WorkspaceBuildTable{
 		ID:          uuid.New(),
 		WorkspaceID: uuid.New(),
 	}
@@ -342,7 +342,7 @@ func TestAgentConnectionMonitor_StartClose(t *testing.T) {
 			Valid: true,
 		},
 	}
-	build := database.WorkspaceBuild{
+	build := database.WorkspaceBuildTable{
 		ID:          uuid.New(),
 		WorkspaceID: uuid.New(),
 	}

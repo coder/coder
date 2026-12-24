@@ -504,7 +504,10 @@ type sqlcQuerier interface {
 	// the latest build. During shutdown, this may be the previous START build while
 	// the STOP or DELETE build is executing, allowing shutdown scripts and final
 	// connection reports to authenticate (see issue #19467). The agent connection
-	// monitor in coderd/workspaceagentsrpc.go applies the same rule.
+	// monitor in coderd/workspaceagentsrpc.go applies the same rule. It reads
+	// workspace_builds rather than workspace_build_with_user because callers do not
+	// use the user columns, and the view's users joins add relation and index locks
+	// to every agent request.
 	GetAuthenticatedWorkspaceAgentAndBuildByAuthToken(ctx context.Context, authToken uuid.UUID) (GetAuthenticatedWorkspaceAgentAndBuildByAuthTokenRow, error)
 	// This function returns roles for authorization purposes. Implied member roles
 	// are included.

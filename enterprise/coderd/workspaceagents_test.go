@@ -350,7 +350,7 @@ func TestReinitializeAgent(t *testing.T) {
 				if err != nil {
 					return false
 				}
-				prebuildID = agentAndBuild.WorkspaceBuild.ID
+				prebuildID = agentAndBuild.WorkspaceBuildTable.ID
 				return true
 			}, testutil.WaitLong, testutil.IntervalFast)
 

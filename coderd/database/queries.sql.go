@@ -40786,7 +40786,7 @@ const getAuthenticatedWorkspaceAgentAndBuildByAuthToken = `-- name: GetAuthentic
 SELECT
 	workspaces.id, workspaces.created_at, workspaces.updated_at, workspaces.owner_id, workspaces.organization_id, workspaces.template_id, workspaces.deleted, workspaces.name, workspaces.autostart_schedule, workspaces.ttl, workspaces.last_used_at, workspaces.dormant_at, workspaces.deleting_at, workspaces.automatic_updates, workspaces.favorite, workspaces.next_start_at, workspaces.group_acl, workspaces.user_acl,
 	workspace_agents.id, workspace_agents.created_at, workspace_agents.updated_at, workspace_agents.name, workspace_agents.first_connected_at, workspace_agents.last_connected_at, workspace_agents.disconnected_at, workspace_agents.resource_id, workspace_agents.auth_token, workspace_agents.auth_instance_id, workspace_agents.architecture, workspace_agents.environment_variables, workspace_agents.operating_system, workspace_agents.instance_metadata, workspace_agents.resource_metadata, workspace_agents.directory, workspace_agents.version, workspace_agents.last_connected_replica_id, workspace_agents.connection_timeout_seconds, workspace_agents.troubleshooting_url, workspace_agents.motd_file, workspace_agents.lifecycle_state, workspace_agents.expanded_directory, workspace_agents.logs_length, workspace_agents.logs_overflowed, workspace_agents.started_at, workspace_agents.ready_at, workspace_agents.subsystems, workspace_agents.display_apps, workspace_agents.api_version, workspace_agents.display_order, workspace_agents.parent_id, workspace_agents.api_key_scope, workspace_agents.deleted,
-	workspace_build_with_user.id, workspace_build_with_user.created_at, workspace_build_with_user.updated_at, workspace_build_with_user.workspace_id, workspace_build_with_user.template_version_id, workspace_build_with_user.build_number, workspace_build_with_user.transition, workspace_build_with_user.initiator_id, workspace_build_with_user.job_id, workspace_build_with_user.deadline, workspace_build_with_user.reason, workspace_build_with_user.daily_cost, workspace_build_with_user.max_deadline, workspace_build_with_user.template_version_preset_id, workspace_build_with_user.has_external_agent, workspace_build_with_user.notified_autostop_deadline, workspace_build_with_user.deadline_reason, workspace_build_with_user.deadline_changed_at, workspace_build_with_user.deadline_changed_by, workspace_build_with_user.deadline_sources, workspace_build_with_user.initiator_by_avatar_url, workspace_build_with_user.initiator_by_username, workspace_build_with_user.initiator_by_name, workspace_build_with_user.deadline_changed_by_avatar_url, workspace_build_with_user.deadline_changed_by_username, workspace_build_with_user.deadline_changed_by_name
+	workspace_builds.id, workspace_builds.created_at, workspace_builds.updated_at, workspace_builds.workspace_id, workspace_builds.template_version_id, workspace_builds.build_number, workspace_builds.transition, workspace_builds.initiator_id, workspace_builds.provisioner_state, workspace_builds.job_id, workspace_builds.deadline, workspace_builds.reason, workspace_builds.daily_cost, workspace_builds.max_deadline, workspace_builds.template_version_preset_id, workspace_builds.has_external_agent, workspace_builds.notified_autostop_deadline, workspace_builds.deadline_reason, workspace_builds.deadline_changed_at, workspace_builds.deadline_changed_by, workspace_builds.deadline_sources
 FROM
 	workspace_agents
 JOIN
@@ -40794,13 +40794,13 @@ JOIN
 ON
 	workspace_agents.resource_id = workspace_resources.id
 JOIN
-	workspace_build_with_user
+	workspace_builds
 ON
-	workspace_resources.job_id = workspace_build_with_user.job_id
+	workspace_resources.job_id = workspace_builds.job_id
 JOIN
 	workspaces
 ON
-	workspace_build_with_user.workspace_id = workspaces.id
+	workspace_builds.workspace_id = workspaces.id
 WHERE
 	-- This should only match 1 agent, so 1 returned row or 0.
 	workspace_agents.auth_token = $1::uuid
@@ -40811,27 +40811,27 @@ WHERE
 	-- Use CASE for short-circuiting: check normal case first (most common), then shutdown case.
 	AND CASE
 		-- Normal case: Agent's build is the latest build.
-		WHEN workspace_build_with_user.build_number = (
+		WHEN workspace_builds.build_number = (
 			SELECT
-				MAX(build_number)
+				MAX(max_build.build_number)
 			FROM
-				workspace_builds
+				workspace_builds max_build
 			WHERE
-				workspace_id = workspace_build_with_user.workspace_id
+				max_build.workspace_id = workspace_builds.workspace_id
 		) THEN TRUE
 		-- Shutdown case: Agent from previous START build during STOP or DELETE
 		-- build execution.
-		WHEN workspace_build_with_user.transition = 'start'
+		WHEN workspace_builds.transition = 'start'
 			-- Agent's START build job succeeded.
-			AND (SELECT job_status FROM provisioner_jobs WHERE id = workspace_build_with_user.job_id) = 'succeeded'
+			AND (SELECT job_status FROM provisioner_jobs WHERE id = workspace_builds.job_id) = 'succeeded'
 			-- Latest build is a STOP or DELETE build whose job is still active,
 			-- and agent's build is immediately previous.
 			AND EXISTS (
 				SELECT 1
 				FROM workspace_builds latest
 				JOIN provisioner_jobs pj ON pj.id = latest.job_id
-				WHERE latest.workspace_id = workspace_build_with_user.workspace_id
-				AND latest.build_number = workspace_build_with_user.build_number + 1
+				WHERE latest.workspace_id = workspace_builds.workspace_id
+				AND latest.build_number = workspace_builds.build_number + 1
 				AND latest.build_number = (
 					SELECT MAX(build_number)
 					FROM workspace_builds l2
@@ -40845,9 +40845,9 @@ WHERE
 `
 
 type GetAuthenticatedWorkspaceAgentAndBuildByAuthTokenRow struct {
-	WorkspaceTable WorkspaceTable `db:"workspace_table" json:"workspace_table"`
-	WorkspaceAgent WorkspaceAgent `db:"workspace_agent" json:"workspace_agent"`
-	WorkspaceBuild WorkspaceBuild `db:"workspace_build" json:"workspace_build"`
+	WorkspaceTable      WorkspaceTable      `db:"workspace_table" json:"workspace_table"`
+	WorkspaceAgent      WorkspaceAgent      `db:"workspace_agent" json:"workspace_agent"`
+	WorkspaceBuildTable WorkspaceBuildTable `db:"workspace_build_table" json:"workspace_build_table"`
 }
 
 // GetAuthenticatedWorkspaceAgentAndBuildByAuthToken returns an authenticated
@@ -40855,7 +40855,10 @@ type GetAuthenticatedWorkspaceAgentAndBuildByAuthTokenRow struct {
 // the latest build. During shutdown, this may be the previous START build while
 // the STOP or DELETE build is executing, allowing shutdown scripts and final
 // connection reports to authenticate (see issue #19467). The agent connection
-// monitor in coderd/workspaceagentsrpc.go applies the same rule.
+// monitor in coderd/workspaceagentsrpc.go applies the same rule. It reads
+// workspace_builds rather than workspace_build_with_user because callers do not
+// use the user columns, and the view's users joins add relation and index locks
+// to every agent request.
 func (q *sqlQuerier) GetAuthenticatedWorkspaceAgentAndBuildByAuthToken(ctx context.Context, authToken uuid.UUID) (GetAuthenticatedWorkspaceAgentAndBuildByAuthTokenRow, error) {
 	row := q.db.QueryRowContext(ctx, getAuthenticatedWorkspaceAgentAndBuildByAuthToken, authToken)
 	var i GetAuthenticatedWorkspaceAgentAndBuildByAuthTokenRow
@@ -40912,32 +40915,27 @@ func (q *sqlQuerier) GetAuthenticatedWorkspaceAgentAndBuildByAuthToken(ctx conte
 		&i.WorkspaceAgent.ParentID,
 		&i.WorkspaceAgent.APIKeyScope,
 		&i.WorkspaceAgent.Deleted,
-		&i.WorkspaceBuild.ID,
-		&i.WorkspaceBuild.CreatedAt,
-		&i.WorkspaceBuild.UpdatedAt,
-		&i.WorkspaceBuild.WorkspaceID,
-		&i.WorkspaceBuild.TemplateVersionID,
-		&i.WorkspaceBuild.BuildNumber,
-		&i.WorkspaceBuild.Transition,
-		&i.WorkspaceBuild.InitiatorID,
-		&i.WorkspaceBuild.JobID,
-		&i.WorkspaceBuild.Deadline,
-		&i.WorkspaceBuild.Reason,
-		&i.WorkspaceBuild.DailyCost,
-		&i.WorkspaceBuild.MaxDeadline,
-		&i.WorkspaceBuild.TemplateVersionPresetID,
-		&i.WorkspaceBuild.HasExternalAgent,
-		&i.WorkspaceBuild.NotifiedAutostopDeadline,
-		&i.WorkspaceBuild.DeadlineReason,
-		&i.WorkspaceBuild.DeadlineChangedAt,
-		&i.WorkspaceBuild.DeadlineChangedBy,
-		&i.WorkspaceBuild.DeadlineSources,
-		&i.WorkspaceBuild.InitiatorByAvatarUrl,
-		&i.WorkspaceBuild.InitiatorByUsername,
-		&i.WorkspaceBuild.InitiatorByName,
-		&i.WorkspaceBuild.DeadlineChangedByAvatarUrl,
-		&i.WorkspaceBuild.DeadlineChangedByUsername,
-		&i.WorkspaceBuild.DeadlineChangedByName,
+		&i.WorkspaceBuildTable.ID,
+		&i.WorkspaceBuildTable.CreatedAt,
+		&i.WorkspaceBuildTable.UpdatedAt,
+		&i.WorkspaceBuildTable.WorkspaceID,
+		&i.WorkspaceBuildTable.TemplateVersionID,
+		&i.WorkspaceBuildTable.BuildNumber,
+		&i.WorkspaceBuildTable.Transition,
+		&i.WorkspaceBuildTable.InitiatorID,
+		&i.WorkspaceBuildTable.ProvisionerState,
+		&i.WorkspaceBuildTable.JobID,
+		&i.WorkspaceBuildTable.Deadline,
+		&i.WorkspaceBuildTable.Reason,
+		&i.WorkspaceBuildTable.DailyCost,
+		&i.WorkspaceBuildTable.MaxDeadline,
+		&i.WorkspaceBuildTable.TemplateVersionPresetID,
+		&i.WorkspaceBuildTable.HasExternalAgent,
+		&i.WorkspaceBuildTable.NotifiedAutostopDeadline,
+		&i.WorkspaceBuildTable.DeadlineReason,
+		&i.WorkspaceBuildTable.DeadlineChangedAt,
+		&i.WorkspaceBuildTable.DeadlineChangedBy,
+		&i.WorkspaceBuildTable.DeadlineSources,
 	)
 	return i, err
 }
