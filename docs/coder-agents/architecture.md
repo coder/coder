@@ -90,7 +90,7 @@ Replies before the last compaction or `/clear` don't count.
 Coder skips compaction when it estimates that your pending messages are at least as large as the history that compaction can summarize.
 In that case, Coder shows an error.
 
-Sending a shorter follow-up still includes the unanswered message and its attachments.
+If Coder can't recover from HTTP 413, sending a shorter follow-up still includes any unanswered messages and their attachments.
 Edit the rejected message to shorten it or remove attachments.
 Editing deletes later messages.
 To keep the transcript and start with fresh context, send `/clear` instead.

@@ -417,6 +417,16 @@ var summaryToolResultCaps = []int{32 << 10, 4 << 10}
 
 var errEmptyCompactionSummary = xerrors.New("compaction produced an empty summary")
 
+// SummaryRetryState remembers how to rebuild a smaller prompt without
+// retaining messages or tool definitions across generation attempts.
+type SummaryRetryState struct {
+	historyVersion int64
+	modelConfigID  uuid.UUID
+	withoutTools   bool
+	withoutReplay  bool
+	maxBytes       int
+}
+
 // generateCompactionSummary asks the model to summarize the
 // conversation so far. The provided messages should contain the
 // complete history (system prompt, user/assistant turns, tool
@@ -582,7 +592,24 @@ func generateCompactionSummary(
 		}
 		return joined, nil
 	}
+	retry := options.RetryState
+	if retry == nil {
+		retry = &SummaryRetryState{}
+	}
+	if retry.historyVersion != options.HistoryVersion || retry.modelConfigID != options.ModelConfigID {
+		*retry = SummaryRetryState{historyVersion: options.HistoryVersion, modelConfigID: options.ModelConfigID}
+	}
+	if retry.withoutReplay {
+		messages, _ = chatsanitize.FilterReasoning(messages, chatsanitize.HasOpenAIReasoningOptions)
+	}
 	request := summaryRequest{history: messages, tools: options.ToolDefinitions}
+	if retry.withoutTools {
+		request.tools = nil
+	}
+	if retry.maxBytes > 0 {
+		request.history, request.elidedBytes = cutSummaryHistory(messages, retry.maxBytes)
+		request.toolResultMaxBytes = retry.maxBytes
+	}
 	for {
 		call := options.SummaryCall
 		call.Prompt = summaryPromptFor(request.history)
@@ -618,7 +645,9 @@ func generateCompactionSummary(
 		)
 		// Responses replays opaque reasoning inline. Strip it only from the
 		// summary copy, before sacrificing tool results or user uploads.
+		retry.withoutTools = true
 		if len(request.tools) == 0 && replayBytes > 0 {
+			retry.withoutReplay = true
 			messages, _ = chatsanitize.FilterReasoning(messages, chatsanitize.HasOpenAIReasoningOptions)
 			request.history = messages
 			continue
@@ -628,6 +657,7 @@ func generateCompactionSummary(
 			break
 		}
 		request = next
+		retry.maxBytes = request.toolResultMaxBytes
 	}
 	classified := chaterror.Classify(err)
 	classified.Kind = codersdk.ChatErrorKindConfig

@@ -5385,7 +5385,7 @@ func TestActiveServer_Compaction(t *testing.T) {
 		{"recovers from HTTP 413 below the token threshold", thresholdPercent, database.ChatStatusWaiting, 1, 3, false},
 		{"stops if the compacted request still returns HTTP 413", thresholdPercent, database.ChatStatusError, 1, 3, false},
 		{"respects disabled compaction on HTTP 413", 100, database.ChatStatusError, 0, 2, false},
-		{"retries the summary after HTTP 413", thresholdPercent, database.ChatStatusWaiting, 2, 3, false},
+		{"resumes the smaller summary after HTTP 413 and a rate limit", thresholdPercent, database.ChatStatusWaiting, 3, 3, false},
 		{"preserves history when the pending upload dominates HTTP 413", thresholdPercent, database.ChatStatusError, 0, 3, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -5397,7 +5397,17 @@ func TestActiveServer_Compaction(t *testing.T) {
 			anthropicURL := chattest.NewAnthropic(t, func(req *chattest.AnthropicRequest) chattest.AnthropicResponse {
 				body := anthropicRequestBody(t, *req)
 				if strings.Contains(body, "You are performing a context compaction") {
-					if summaries.Add(1) == 1 && tc.wantSummaries == 2 {
+					attempt := summaries.Add(1)
+					if tc.wantSummaries == 3 {
+						if attempt == 1 {
+							assert.NotEmpty(t, req.Tools)
+							return chattest.AnthropicResponse{Error: &chattest.ErrorResponse{
+								StatusCode: http.StatusRequestEntityTooLarge, Type: "request_too_large", Message: "Request body too large",
+							}}
+						}
+						assert.Empty(t, req.Tools, "do not resend rejected tools after a rate limit")
+					}
+					if attempt == 2 && tc.wantSummaries == 3 {
 						return chattest.AnthropicResponse{Error: &chattest.ErrorResponse{
 							StatusCode: http.StatusTooManyRequests, Type: "rate_limit_error", Message: "rate limited",
 						}}
@@ -5455,6 +5465,9 @@ func TestActiveServer_Compaction(t *testing.T) {
 			})
 			require.NoError(t, err)
 			chat = waitForChatStatus(ctx, t, db, chat.ID, tc.want)
+			if tc.want == database.ChatStatusError {
+				assert.Contains(t, chatLastErrorMessage(chat.LastError), "/clear")
+			}
 			if tc.pendingUpload {
 				message := chatLastErrorMessage(chat.LastError)
 				assert.Contains(t, message, "Edit")

@@ -579,6 +579,7 @@ func (s *taskStarter) StartGeneration(ctx context.Context, input chatWorkerTaskS
 		input.TurnID = uuid.New()
 	}
 	machine := chatstate.NewChatMachine(s.opts.Store, s.opts.Pubsub, input.ChatID)
+	input.summaryRetry = &chatloop.SummaryRetryState{}
 	deletedToolCallsChecked := false
 	for {
 		chat, messages, err := loadGenerationState(ctx, machine, input)
@@ -769,14 +770,17 @@ func (s *taskStarter) runGenerationStep(
 	case generationActionGenerateAssistant:
 		actionErr = s.generateAssistant(ctx, machine, input, prepared)
 		providerErr, ok := errors.AsType[*fantasy.ProviderError](actionErr)
-		if !ok || providerErr.StatusCode != http.StatusRequestEntityTooLarge || !canCompactOversizedRequest(prepared) {
+		if !ok || providerErr.StatusCode != http.StatusRequestEntityTooLarge {
 			break
 		}
-		if pendingPromptDominates(prepared) {
+		if !canCompactOversizedRequest(prepared) || pendingPromptDominates(prepared) {
 			classified := chaterror.Classify(actionErr)
-			classified.Message = "The request is too large. Sending another message still includes unanswered messages and their attachments. " +
-				"Edit the oversized message to shorten it or remove attachments. Editing deletes later messages. " +
-				"To keep the transcript and start with fresh context, send /clear."
+			classified.Message = "The request is too large. Send /clear to keep the transcript and start with fresh context, or start a new conversation."
+			if n := len(prepared.Messages); n > 0 && prepared.Messages[n-1].Role == database.ChatMessageRoleUser {
+				classified.Message = "The request is too large. Sending another message still includes unanswered messages and their attachments. " +
+					"Edit the oversized message to shorten it or remove attachments. Editing deletes later messages. " +
+					"To keep the transcript and start with fresh context, send /clear."
+			}
 			actionErr = chaterror.WithClassification(actionErr, classified)
 			break
 		}
@@ -1396,6 +1400,8 @@ func (s *taskStarter) generateCompaction(
 	compactionOpts.PublishMessagePart = attempt.publish
 	compactionOpts.OnModelStreamStart = attempt.startModelInvocation
 	compactionOpts.Source = source
+	compactionOpts.RetryState = input.summaryRetry
+	compactionOpts.HistoryVersion = input.HistoryVersion
 	compactionOpts.Force = compactionOpts.Force || source == chatloop.CompactionSourceManual
 	compactionOpts.Clock = s.opts.Clock
 	compactionOpts.Logger = logger

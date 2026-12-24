@@ -16,6 +16,7 @@ import (
 	"github.com/coder/coder/v2/coderd/database"
 	dbpubsub "github.com/coder/coder/v2/coderd/database/pubsub"
 	"github.com/coder/coder/v2/coderd/notifications"
+	"github.com/coder/coder/v2/coderd/x/chatd/chatloop"
 	"github.com/coder/coder/v2/coderd/x/chatd/messagepartbuffer"
 	"github.com/coder/quartz"
 )
@@ -71,6 +72,7 @@ type chatWorkerTaskStartInput struct {
 	StopNudges               *stopNudgeTracker
 	// Only applies to retries within the current generation task.
 	oversizedHistoryVersion int64
+	summaryRetry            *chatloop.SummaryRetryState
 }
 
 func (i chatWorkerTaskStartInput) hookTurnID() *uuid.UUID {
