@@ -472,6 +472,7 @@ func (m *agentConnectionMonitor) monitor(ctx context.Context) {
 		AgentID:     &m.workspaceAgent.ID,
 	})
 
+	lastPersisted := m.lastConnectedAt.Time
 	ticker := time.NewTicker(m.pingPeriod)
 	defer ticker.Stop()
 	for {
@@ -500,11 +501,18 @@ func (m *agentConnectionMonitor) monitor(ctx context.Context) {
 			// disconnect writes stay synchronous and per agent, because they
 			// change the agent status.
 			err = m.heartbeats.Heartbeat(ctx, m.workspaceAgent.ID, m.lastConnectedAt.Time)
-			if err != nil {
-				if ctx.Err() != nil || xerrors.Is(err, agentheartbeat.ErrClosed) {
-					reason = "canceled"
-					return
-				}
+			// A slow batch can exhaust the fallback slots. While the last
+			// write is still fresh, keep checking build validity and retry
+			// on the next tick instead of forcing a wave of reconnects.
+			switch {
+			case err == nil:
+				lastPersisted = m.lastConnectedAt.Time
+			case ctx.Err() != nil || xerrors.Is(err, agentheartbeat.ErrClosed):
+				reason = "canceled"
+				return
+			case database.IsQueryCanceledError(err) && time.Since(lastPersisted) < m.disconnectTimeout:
+				m.logger.Debug(ctx, "delayed agent heartbeat", slog.Error(err))
+			default:
 				// The close reason reaches the agent, so database details
 				// stay in the server log.
 				reason = "failed to update agent connection times"

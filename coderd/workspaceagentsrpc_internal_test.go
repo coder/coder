@@ -319,6 +319,9 @@ func TestAgentConnectionMonitor_BatchedHeartbeat(t *testing.T) {
 		// Steady-state writes go only to the batcher and the connection
 		// stays open until it is canceled.
 		{name: "Success", wantReason: "canceled"},
+		// A timed-out heartbeat must not disconnect every healthy agent
+		// or skip the check for a newer build.
+		{name: "HeartbeatDeadline", err: context.DeadlineExceeded, wantReason: "canceled"},
 		// The close reason reaches the agent, so it must not carry
 		// database details.
 		{
@@ -388,9 +391,12 @@ func TestAgentConnectionMonitor_BatchedHeartbeat(t *testing.T) {
 				After(connected).
 				Times(1).
 				Return(nil)
-			mDB.EXPECT().GetLatestWorkspaceBuildByWorkspaceID(gomock.Any(), build.WorkspaceID).
+			latest := mDB.EXPECT().GetLatestWorkspaceBuildByWorkspaceID(gomock.Any(), build.WorkspaceID).
 				AnyTimes().
 				Return(database.WorkspaceBuild{ID: build.ID}, nil)
+			if xerrors.Is(tc.err, context.DeadlineExceeded) {
+				latest.MinTimes(1)
+			}
 
 			closeCtx, cancel := context.WithCancel(ctx)
 			defer cancel()
@@ -399,7 +405,7 @@ func TestAgentConnectionMonitor_BatchedHeartbeat(t *testing.T) {
 				uut.monitor(closeCtx)
 				close(done)
 			}()
-			if tc.err == nil {
+			if tc.err == nil || xerrors.Is(tc.err, context.DeadlineExceeded) {
 				require.Eventually(t, func() bool {
 					return fHeartbeats.calls.Load() >= 2
 				}, testutil.WaitShort, testutil.IntervalFast)
