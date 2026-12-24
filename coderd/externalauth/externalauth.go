@@ -1104,6 +1104,13 @@ func ConvertConfig(ctx context.Context, logger slog.Logger, instrument *promoaut
 			RedirectURL: authRedirect.String(),
 			Scopes:      entry.Scopes,
 		}
+		// A public client authenticates with client_id alone (method "none"),
+		// so send it in the body instead of letting x/oauth2 probe. The probe
+		// result is cached per config: a refresh that accepts an empty Basic
+		// password would make every later code exchange omit client_id.
+		if entry.ClientSecret == "" {
+			oc.Endpoint.AuthStyle = oauth2.AuthStyleInParams
+		}
 
 		var oauthConfig promoauth.OAuth2Config = oc
 		// Azure DevOps uses JWT token authentication!
