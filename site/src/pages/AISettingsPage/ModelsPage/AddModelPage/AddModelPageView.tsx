@@ -61,12 +61,16 @@ const AddModelForm: React.FC<AddModelFormProps> = ({
 	onCreateModel,
 	aiModelCreation,
 }) => {
+	const { organization } = useOrganizationModels();
 	if (
 		aiModelCreation &&
 		!(duplicateSourceModel && aiModelCreation.canAddConfigurations)
 	) {
+		// Permissions differ per organization, so a switch starts a new form
+		// instead of keeping values that the new organization hides.
 		return (
 			<CreateModelForm
+				key={organization.id}
 				providerStates={providerStates}
 				selectedProviderState={selectedProviderState}
 				onProviderChange={onProviderChange}

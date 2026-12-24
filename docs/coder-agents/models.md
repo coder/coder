@@ -248,6 +248,7 @@ Picking a known model fills in its display name and the context limit and option
 **Add configuration** appears only when you can create Coder Agents models and the provider has an API key or lets users bring their own.
 A model without a Coder Agents configuration isn't available in Coder Agents.
 If the organization already has the model, the form says so and links to the model instead of creating it.
+Switching to another organization clears the form, because your permissions can differ between organizations.
 
 ### Set a default model
 
