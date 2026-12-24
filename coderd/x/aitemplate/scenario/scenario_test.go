@@ -86,7 +86,7 @@ func TestScenario_HeldImportStaysRunningUntilReleased(t *testing.T) {
 	s.Await(s.VersionJobIs(version.ID, codersdk.ProvisionerJobSucceeded))
 }
 
-func TestScenario_ChatDaemonUsesServerClock(t *testing.T) {
+func TestScenario_ChatDaemonUsesTheChatClock(t *testing.T) {
 	t.Parallel()
 
 	clock := quartz.NewMock(t)
@@ -94,7 +94,7 @@ func TestScenario_ChatDaemonUsesServerClock(t *testing.T) {
 	defer trap.Close()
 
 	scenario.New(t, func(opts *coderdtest.Options) {
-		opts.Clock = clock
+		opts.ChatClock = clock
 	})
 
 	ctx := testutil.Context(t, testutil.WaitLong)
