@@ -70,6 +70,27 @@ func TestMigrate(t *testing.T) {
 		require.NoError(t, eg.Wait())
 	})
 
+	t.Run("VersionVisibleToExistingSnapshot", func(t *testing.T) {
+		t.Parallel()
+
+		db := testSQLDB(t)
+		require.NoError(t, migrations.Up(db, migrations.WithFS(migrationFS(`SELECT 1;`))))
+
+		// Take a snapshot without locking the version table. A reader that
+		// started before the upgrade must still see the old committed version.
+		ctx := t.Context()
+		tx, err := db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
+		require.NoError(t, err)
+		defer func() { _ = tx.Rollback() }()
+		_, err = tx.ExecContext(ctx, `SELECT pg_current_snapshot()`)
+		require.NoError(t, err)
+
+		require.NoError(t, migrations.Up(db, migrations.WithFS(migrationFS(`SELECT 1;`, `SELECT 2;`))))
+		var version int
+		require.NoError(t, tx.QueryRowContext(ctx, `SELECT version FROM schema_migrations`).Scan(&version))
+		require.Equal(t, 1, version)
+	})
+
 	t.Run("UpDownUp", func(t *testing.T) {
 		t.Parallel()
 

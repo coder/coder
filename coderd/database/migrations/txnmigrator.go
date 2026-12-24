@@ -119,7 +119,11 @@ func (d *pgTxnDriver) runStatement(statement []byte) error {
 
 //nolint:revive
 func (d *pgTxnDriver) SetVersion(version int, dirty bool) error {
-	query := `TRUNCATE ` + migrationsTableName
+	// SetVersion runs twice per migration. TRUNCATE replaces the table's
+	// storage each time and makes it appear empty to older snapshots.
+	// Keep the same lock until commit, but delete the single row in place.
+	query := `LOCK TABLE ` + migrationsTableName + ` IN ACCESS EXCLUSIVE MODE;
+		DELETE FROM ` + migrationsTableName
 	if _, err := d.tx.Exec(query); err != nil {
 		return &database.Error{OrigErr: err, Query: []byte(query)}
 	}
