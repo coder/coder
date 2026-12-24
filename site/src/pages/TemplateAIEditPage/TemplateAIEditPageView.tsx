@@ -25,6 +25,7 @@ import { Textarea } from "#/components/Textarea/Textarea";
 import { DraftPanel } from "./DraftPanel";
 import { PublishDraftDialog } from "./PublishDraftDialog";
 import {
+	type ChatFailure,
 	type CheckProgress,
 	describeNotReady,
 	MAX_FAILED_CHECKS,
@@ -41,13 +42,17 @@ type TemplateAIEditPageViewProps = {
 	isUnavailable: boolean;
 	/** Why a session cannot start here. Undefined when it can. */
 	notReady: NotReady | undefined;
+	/** The user may no longer update the template, so the draft is closed to them. */
+	accessLost: boolean;
+	/** The template's active version is no longer the one the draft started from. */
+	baseChanged: boolean;
 	/** Undefined until the first prompt opens the session. */
 	draft: TemplateDraft | undefined;
 	transcript: readonly TranscriptEntry[];
 	hasOlderMessages: boolean;
 	isBusy: boolean;
 	checkProgress: CheckProgress;
-	chatError: string | undefined;
+	chatError: ChatFailure | undefined;
 	proposal: readonly TemplateDraftFileDiff[];
 	isSending: boolean;
 	isResolving: boolean;
@@ -111,6 +116,14 @@ const SessionBody: React.FC<TemplateAIEditPageViewProps> = (props) => {
 	if (props.notReady) {
 		return <NotReadyNotice notReady={props.notReady} />;
 	}
+	if (props.accessLost) {
+		return (
+			<ClosedSession
+				transcript={props.transcript}
+				hasOlderMessages={props.hasOlderMessages}
+			/>
+		);
+	}
 	return (
 		<div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
 			<section aria-label="Conversation" className="flex flex-col gap-4">
@@ -122,6 +135,7 @@ const SessionBody: React.FC<TemplateAIEditPageViewProps> = (props) => {
 					isBusy={props.isBusy}
 					checkProgress={props.checkProgress}
 					chatError={props.chatError}
+					hasProposal={props.draft?.has_proposal ?? false}
 				/>
 				<PromptForm
 					templateLink={props.templateLink}
@@ -149,6 +163,23 @@ type TranscriptProps = Pick<
 	TemplateAIEditPageViewProps,
 	"transcript" | "hasOlderMessages"
 >;
+
+/** What is left of a session for a user who lost access to the template. */
+const ClosedSession: React.FC<TranscriptProps> = (props) => (
+	<div className="flex flex-col gap-4">
+		<Alert severity="warning">
+			<AlertTitle>You can no longer edit this template</AlertTitle>
+			<AlertDescription>
+				Your permission to change this template was removed. The conversation is
+				kept below. The draft and its changes are closed to you, and nothing
+				more can be published from this session.
+			</AlertDescription>
+		</Alert>
+		<section aria-label="Conversation" className="flex flex-col gap-4">
+			<Transcript {...props} />
+		</section>
+	</div>
+);
 
 const Transcript: React.FC<TranscriptProps> = ({
 	transcript,
@@ -218,6 +249,7 @@ const NotReadyNotice: React.FC<NotReadyNoticeProps> = ({ notReady }) => {
 type DraftSectionProps = Pick<
 	TemplateAIEditPageViewProps,
 	| "templateLink"
+	| "baseChanged"
 	| "isBusy"
 	| "isStartingCheck"
 	| "isPublishing"
@@ -231,6 +263,7 @@ type DraftSectionProps = Pick<
 const DraftSection: React.FC<DraftSectionProps> = ({
 	draft,
 	templateLink,
+	baseChanged,
 	isBusy,
 	isStartingCheck,
 	isPublishing,
@@ -260,6 +293,7 @@ const DraftSection: React.FC<DraftSectionProps> = ({
 			{isPublishOpen && (
 				<PublishDraftDialog
 					suggestedMessage={draft.suggested_version_message}
+					baseChanged={baseChanged}
 					isPublishing={isPublishing}
 					error={publishError}
 					onClose={closePublish}
@@ -388,21 +422,42 @@ const Proposal: React.FC<ProposalProps> = ({
 type SessionStatusProps = {
 	isBusy: boolean;
 	checkProgress: CheckProgress;
-	chatError: string | undefined;
+	chatError: ChatFailure | undefined;
+	/** A change the model made before it stopped still waits for a decision. */
+	hasProposal: boolean;
 };
+
+type ChatStoppedProps = {
+	chatError: ChatFailure;
+	hasProposal: boolean;
+};
+
+const ChatStopped: React.FC<ChatStoppedProps> = ({
+	chatError,
+	hasProposal,
+}) => (
+	<Alert severity="error">
+		<AlertTitle>The model stopped before it finished</AlertTitle>
+		<AlertDescription>
+			<span className="block">{chatError.message}</span>
+			{chatError.detail && <span className="block">{chatError.detail}</span>}
+			<span className="block">
+				{hasProposal
+					? "The change it made before it stopped is kept. It has not passed a check. You can accept or reject it, or send another prompt."
+					: "No change was lost. You can send another prompt."}
+			</span>
+		</AlertDescription>
+	</Alert>
+);
 
 const SessionStatus: React.FC<SessionStatusProps> = ({
 	isBusy,
 	checkProgress,
 	chatError,
+	hasProposal,
 }) => {
 	if (chatError !== undefined) {
-		return (
-			<Alert severity="error">
-				<AlertTitle>The chat stopped with an error</AlertTitle>
-				<AlertDescription>{chatError}</AlertDescription>
-			</Alert>
-		);
+		return <ChatStopped chatError={chatError} hasProposal={hasProposal} />;
 	}
 	if (checkProgress.stopped) {
 		return (

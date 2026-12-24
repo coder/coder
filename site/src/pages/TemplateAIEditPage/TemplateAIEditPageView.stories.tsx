@@ -1,4 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
+import { fn } from "storybook/test";
 import {
 	MockTemplateDraft,
 	MockTemplateDraftProposal,
@@ -23,6 +24,8 @@ const meta: Meta<typeof TemplateAIEditPageView> = {
 		loadError: undefined,
 		isUnavailable: false,
 		notReady: undefined,
+		accessLost: false,
+		baseChanged: false,
 		draft: undefined,
 		transcript: [],
 		hasOlderMessages: false,
@@ -36,6 +39,12 @@ const meta: Meta<typeof TemplateAIEditPageView> = {
 		isPublishing: false,
 		actionError: undefined,
 		publishError: undefined,
+		onSend: fn(),
+		onAccept: fn(),
+		onReject: fn(),
+		onCheck: fn(),
+		onOpenPublish: fn(),
+		onPublish: fn(),
 	},
 };
 
@@ -135,7 +144,26 @@ export const StoppedAfterFailedChecks: Story = {
 export const ChatError: Story = {
 	args: {
 		transcript: [mockPrompt],
-		chatError: "The model provider returned an error.",
+		chatError: {
+			message: "Authentication with Anthropic failed.",
+			detail: "Check the API key and permissions.",
+		},
+	},
+};
+
+export const ChatErrorWithProposal: Story = {
+	args: {
+		transcript: [mockPrompt],
+		draft: { ...MockTemplateDraft, has_proposal: true },
+		proposal: MockTemplateDraftProposal,
+		chatError: { message: "The model provider is not responding." },
+	},
+};
+
+export const AccessLost: Story = {
+	args: {
+		transcript: [mockPrompt],
+		accessLost: true,
 	},
 };
 
@@ -245,6 +273,15 @@ export const PublishError: Story = {
 			message: "A version with this name already exists.",
 			validations: [{ field: "name", detail: "This name is taken." }],
 		}),
+	},
+	play: openPublishDialog,
+};
+
+export const PublishDialogBaseChanged: Story = {
+	args: {
+		transcript: [mockPrompt],
+		draft: mockCheckedDraft,
+		baseChanged: true,
 	},
 	play: openPublishDialog,
 };

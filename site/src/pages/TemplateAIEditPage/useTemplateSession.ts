@@ -6,6 +6,7 @@ import {
 } from "react-query";
 import { chat, createChatMessage } from "#/api/queries/chats";
 import {
+	draftAccessLost,
 	publishTemplateDraft,
 	resolveTemplateDraftProposal,
 	startTemplateDraftCheck,
@@ -13,6 +14,7 @@ import {
 	templateDraftProposal,
 	templateSessionMessages,
 } from "#/api/queries/templateDrafts";
+import { templateByNameKey } from "#/api/queries/templates";
 import type {
 	Chat,
 	PublishTemplateDraftRequest,
@@ -23,6 +25,7 @@ import type {
 } from "#/api/typesGenerated";
 import {
 	buildTranscript,
+	type ChatFailure,
 	isChatBusy,
 	readCheckProgress,
 } from "./templateSession";
@@ -38,15 +41,26 @@ const firstError = (...errors: unknown[]): unknown =>
 const pollWhileBusy = (query: { state: { data?: Chat } }) =>
 	isChatBusy(query.state.data?.status) ? POLL_INTERVAL_MS : false;
 
-const pollDraft = (isBusy: boolean, draft: TemplateDraft | undefined) =>
-	isBusy || draft?.last_check?.status === "running" ? POLL_INTERVAL_MS : false;
+type DraftAnswer = TemplateDraft | typeof draftAccessLost | undefined;
 
-const readChatError = (current: Chat | undefined): string | undefined => {
+const pollDraft = (isBusy: boolean, draft: DraftAnswer) => {
+	if (draft === draftAccessLost) {
+		return false;
+	}
+	return isBusy || draft?.last_check?.status === "running"
+		? POLL_INTERVAL_MS
+		: false;
+};
+
+const readChatError = (current: Chat | undefined): ChatFailure | undefined => {
 	if (current?.status !== "error") {
 		return undefined;
 	}
 	const error = current.last_error;
-	return error?.detail ?? error?.message ?? "Unknown error";
+	return {
+		message: error?.message || "Unknown error",
+		detail: error?.detail,
+	};
 };
 
 const readProposal = (
@@ -83,18 +97,36 @@ const useSessionQueries = (chatId: string) => {
 		// A check the user started runs with no turn, so it is polled as well.
 		refetchInterval: (query) => pollDraft(isBusy, query.state.data),
 	});
+	const accessLost = draftQuery.data === draftAccessLost;
+	const draft =
+		draftQuery.data === draftAccessLost ? undefined : draftQuery.data;
 	const proposalQuery = useQuery({
 		...templateDraftProposal(chatId, revision),
 		...live,
-		enabled: draftQuery.data?.has_proposal === true,
+		enabled: draft?.has_proposal === true,
 	});
-	return { chatQuery, messagesQuery, draftQuery, proposalQuery, isBusy };
+	return {
+		chatQuery,
+		messagesQuery,
+		draftQuery,
+		proposalQuery,
+		isBusy,
+		accessLost,
+		draft,
+	};
 };
 
 /** What the server knows about a template session, as the page shows it. */
 export const useSessionState = (chatId: string) => {
-	const { chatQuery, messagesQuery, draftQuery, proposalQuery, isBusy } =
-		useSessionQueries(chatId);
+	const {
+		chatQuery,
+		messagesQuery,
+		draftQuery,
+		proposalQuery,
+		isBusy,
+		accessLost,
+		draft,
+	} = useSessionQueries(chatId);
 	const page = messagesQuery.data;
 	const messages = page?.messages ?? [];
 	const sessionError = firstError(
@@ -108,13 +140,14 @@ export const useSessionState = (chatId: string) => {
 		loadError: firstError(sessionError, proposalQuery.error),
 		isUnavailable: page === undefined && Boolean(sessionError),
 		notReady: undefined,
-		draft: draftQuery.data,
+		accessLost,
+		draft,
 		transcript: buildTranscript(messages),
 		hasOlderMessages: page?.hasMore ?? false,
 		isBusy,
 		checkProgress: readCheckProgress(messages),
 		chatError: readChatError(chatQuery.data),
-		proposal: readProposal(draftQuery.data, proposalQuery.data),
+		proposal: readProposal(draft, proposalQuery.data),
 	};
 };
 
@@ -157,7 +190,14 @@ export const useSessionActions = (chatId: string, template: Template) => {
 			resetActionErrors();
 			checkMutation.mutate();
 		},
-		onOpenPublish: () => publishMutation.reset(),
+		onOpenPublish: () => {
+			publishMutation.reset();
+			// Another user may have made a different version active since this
+			// page read the template, which the dialog warns about.
+			void queryClient.invalidateQueries({
+				queryKey: templateByNameKey(template.organization_name, template.name),
+			});
+		},
 		onPublish: (request: PublishTemplateDraftRequest, published: () => void) =>
 			publishMutation.mutate(request, { onSuccess: published }),
 		onSend: (text: string, sent: () => void) => {

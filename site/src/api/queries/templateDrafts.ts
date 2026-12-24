@@ -1,9 +1,11 @@
 import type { QueryClient } from "react-query";
 import { API } from "#/api/api";
+import { isApiError } from "#/api/errors";
 import type {
 	ChatMessagesResponse,
 	PublishTemplateDraftRequest,
 	Template,
+	TemplateDraft,
 } from "#/api/typesGenerated";
 import { chatEntityKey } from "./chats";
 import { templateByNameKey, templateVersionsQueryKey } from "./templates";
@@ -35,11 +37,33 @@ export const templateSessionMessages = (chatId: string, revision: string) => ({
 	}),
 });
 
-/** The draft of a template session. */
+/** What the draft query holds when the user may no longer update the template. */
+export const draftAccessLost = "access_lost";
+
+/**
+ * The draft of a template session.
+ *
+ * The server refuses every draft call with 403 once the user may no longer
+ * update the template, while the chat stays readable. That answer is kept as
+ * data and not as an error, because an error is cleared on each refetch and
+ * the page would show the draft again in between.
+ */
 export const templateDraft = (chatId: string, revision: string) => ({
 	queryKey: [...templateSessionKey(chatId), "draft", revision] as const,
-	queryFn: ({ signal }: { signal: AbortSignal }) =>
-		API.experimental.getChatTemplateDraft(chatId, signal),
+	queryFn: async ({
+		signal,
+	}: {
+		signal: AbortSignal;
+	}): Promise<TemplateDraft | typeof draftAccessLost> => {
+		try {
+			return await API.experimental.getChatTemplateDraft(chatId, signal);
+		} catch (error) {
+			if (isApiError(error) && error.response.status === 403) {
+				return draftAccessLost;
+			}
+			throw error;
+		}
+	},
 });
 
 /** The files that the waiting proposal of a draft changes. */
@@ -58,7 +82,9 @@ export const resolveTemplateDraftProposal = (
 		decision === "accept"
 			? API.experimental.acceptChatTemplateDraftProposal(chatId)
 			: API.experimental.rejectChatTemplateDraftProposal(chatId),
-	onSuccess: () =>
+	// A refused action reads the draft again as well, so a session whose
+	// access was lost closes without a reload.
+	onSettled: () =>
 		queryClient.invalidateQueries({ queryKey: templateSessionKey(chatId) }),
 });
 
@@ -68,7 +94,7 @@ export const startTemplateDraftCheck = (
 	chatId: string,
 ) => ({
 	mutationFn: () => API.experimental.startChatTemplateDraftCheck(chatId),
-	onSuccess: () =>
+	onSettled: () =>
 		queryClient.invalidateQueries({ queryKey: templateSessionKey(chatId) }),
 });
 
@@ -80,7 +106,7 @@ export const publishTemplateDraft = (
 ) => ({
 	mutationFn: (req: PublishTemplateDraftRequest) =>
 		API.experimental.publishChatTemplateDraft(chatId, req),
-	onSuccess: () =>
+	onSettled: () =>
 		Promise.all([
 			queryClient.invalidateQueries({ queryKey: templateSessionKey(chatId) }),
 			queryClient.invalidateQueries({

@@ -79,6 +79,8 @@ const NewTemplateSession: React.FC<SessionProps> = ({
 			loadError={readinessQuery.error}
 			isUnavailable={readinessQuery.isLoadingError}
 			notReady={readNotReady(readinessQuery.data)}
+			accessLost={false}
+			baseChanged={false}
 			draft={undefined}
 			transcript={[]}
 			hasOlderMessages={false}
@@ -127,11 +129,16 @@ const TemplateSession: React.FC<TemplateSessionProps> = ({
 }) => {
 	const state = useSessionState(chatId);
 	const actions = useSessionActions(chatId, template);
+	// The draft was opened from the version that was active then.
+	const baseChanged =
+		state.draft !== undefined &&
+		state.draft.base_version_id !== template.active_version_id;
 
 	return (
 		<TemplateAIEditPageView
 			templateName={template.display_name || template.name}
 			templateLink={templateLink}
+			baseChanged={baseChanged}
 			{...state}
 			{...actions}
 		/>

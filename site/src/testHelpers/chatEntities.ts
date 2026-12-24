@@ -19,6 +19,7 @@ import type {
 import {
 	MockDefaultOrganization,
 	MockOrganization2,
+	MockTemplateVersion,
 	MockUserMember,
 	MockUserOwner,
 	MockWorkspace,
@@ -439,7 +440,7 @@ export const MockChatQueuedMessageUnderEdit: ChatQueuedMessage = {
 export const MockTemplateDraft: TemplateDraft = {
 	chat_id: MockChat.id,
 	template_id: "template-1",
-	base_version_id: "version-1",
+	base_version_id: MockTemplateVersion.id,
 	has_proposal: false,
 	files_checked: false,
 	hand_edited: false,

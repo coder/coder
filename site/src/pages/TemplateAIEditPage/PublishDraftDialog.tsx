@@ -1,6 +1,7 @@
 import { useFormik } from "formik";
 import { useId } from "react";
 import type { PublishTemplateDraftRequest } from "#/api/typesGenerated";
+import { Alert, AlertDescription, AlertTitle } from "#/components/Alert/Alert";
 import { ErrorAlert } from "#/components/Alert/ErrorAlert";
 import { Checkbox } from "#/components/Checkbox/Checkbox";
 import { ConfirmDialog } from "#/components/Dialog/ConfirmDialog/ConfirmDialog";
@@ -13,6 +14,8 @@ import { getFormHelpers } from "#/utils/formUtils";
 type PublishDraftDialogProps = {
 	/** Built by the server from the summaries of the accepted changes. */
 	suggestedMessage: string;
+	/** The template's active version is no longer the one the draft started from. */
+	baseChanged: boolean;
 	isPublishing: boolean;
 	error: unknown;
 	onClose: () => void;
@@ -27,6 +30,7 @@ type PublishDraftDialogProps = {
  */
 export const PublishDraftDialog: React.FC<PublishDraftDialogProps> = ({
 	suggestedMessage,
+	baseChanged,
 	isPublishing,
 	error,
 	onClose,
@@ -64,7 +68,7 @@ export const PublishDraftDialog: React.FC<PublishDraftDialogProps> = ({
 			open
 			type="success"
 			title="Publish template version"
-			confirmText="Publish"
+			confirmText={baseChanged ? "Publish anyway" : "Publish"}
 			confirmLoading={isPublishing}
 			hideCancel={false}
 			onClose={handleClose}
@@ -79,6 +83,17 @@ export const PublishDraftDialog: React.FC<PublishDraftDialogProps> = ({
 						The checked files of this draft become a new version of the
 						template.
 					</p>
+					{baseChanged && (
+						<Alert severity="warning">
+							<AlertTitle>
+								The template changed since this draft started
+							</AlertTitle>
+							<AlertDescription>
+								Another version became active after you opened this session.
+								This draft does not include its changes.
+							</AlertDescription>
+						</Alert>
+					)}
 					{Boolean(error) && <ErrorAlert error={error} />}
 					<FormFields>
 						<FormField
