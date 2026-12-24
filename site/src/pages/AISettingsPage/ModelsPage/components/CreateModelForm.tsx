@@ -9,7 +9,6 @@ import { UnsavedChangesDialog } from "#/components/Dialog/UnsavedChangesDialog/U
 import { Separator } from "#/components/Separator/Separator";
 import { Spinner } from "#/components/Spinner/Spinner";
 import { useDebouncedValue } from "#/hooks/debounce";
-import { useUnsavedChangesPrompt } from "#/hooks/useUnsavedChangesPrompt";
 import { buildInitialModelFormValues } from "#/modules/aiModels/modelConfigFormLogic";
 import {
 	canManageProviderModels,
@@ -21,6 +20,7 @@ import type {
 } from "#/modules/aiModels/useKnownModelSearch";
 import {
 	organizationAIModelPath,
+	useAddModelFormPrompt,
 	useOrganizationModels,
 	useOrganizationModelsPath,
 } from "../organizationModels";
@@ -246,8 +246,9 @@ export const CreateModelForm: React.FC<CreateModelFormProps> = ({
 			}
 		},
 	});
-	const unsavedChanges = useUnsavedChangesPrompt(
+	const unsavedChanges = useAddModelFormPrompt(
 		form.dirty && !form.isSubmitting,
+		"ai-governance",
 	);
 
 	const model = form.values.model.trim();
