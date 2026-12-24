@@ -4930,6 +4930,7 @@ curl -X GET http://coder-server:8080/api/v2/chats/{chat}/template-draft \
     "status": "running"
   },
   "published_version_id": "9e5718f5-1907-42cb-bf81-9b6854b603b7",
+  "suggested_version_message": "string",
   "template_id": "c6d67e98-83ea-49f0-8812-e4abae2b68bc",
   "updated_at": "2019-08-24T14:15:22Z"
 }
@@ -5121,6 +5122,7 @@ curl -X PATCH http://coder-server:8080/api/v2/chats/{chat}/template-draft/files 
     "status": "running"
   },
   "published_version_id": "9e5718f5-1907-42cb-bf81-9b6854b603b7",
+  "suggested_version_message": "string",
   "template_id": "c6d67e98-83ea-49f0-8812-e4abae2b68bc",
   "updated_at": "2019-08-24T14:15:22Z"
 }
@@ -5201,7 +5203,8 @@ curl -X PUT http://coder-server:8080/api/v2/chats/{chat}/template-draft/proposal
       "content": "string",
       "path": "string"
     }
-  ]
+  ],
+  "summary": "string"
 }
 ```
 
@@ -5230,6 +5233,7 @@ curl -X PUT http://coder-server:8080/api/v2/chats/{chat}/template-draft/proposal
     "status": "running"
   },
   "published_version_id": "9e5718f5-1907-42cb-bf81-9b6854b603b7",
+  "suggested_version_message": "string",
   "template_id": "c6d67e98-83ea-49f0-8812-e4abae2b68bc",
   "updated_at": "2019-08-24T14:15:22Z"
 }
@@ -5280,6 +5284,7 @@ curl -X POST http://coder-server:8080/api/v2/chats/{chat}/template-draft/proposa
     "status": "running"
   },
   "published_version_id": "9e5718f5-1907-42cb-bf81-9b6854b603b7",
+  "suggested_version_message": "string",
   "template_id": "c6d67e98-83ea-49f0-8812-e4abae2b68bc",
   "updated_at": "2019-08-24T14:15:22Z"
 }
@@ -5330,6 +5335,7 @@ curl -X POST http://coder-server:8080/api/v2/chats/{chat}/template-draft/proposa
     "status": "running"
   },
   "published_version_id": "9e5718f5-1907-42cb-bf81-9b6854b603b7",
+  "suggested_version_message": "string",
   "template_id": "c6d67e98-83ea-49f0-8812-e4abae2b68bc",
   "updated_at": "2019-08-24T14:15:22Z"
 }

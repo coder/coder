@@ -22,7 +22,8 @@ var templateTools = []string{
 func editCall(t *testing.T, path, oldText, newText string) scenario.ModelStep {
 	t.Helper()
 	args, err := json.Marshal(map[string]any{
-		"edits": []map[string]any{{"path": path, "old_text": oldText, "new_text": newText}},
+		"edits":   []map[string]any{{"path": path, "old_text": oldText, "new_text": newText}},
+		"summary": "Change " + path + ".",
 	})
 	require.NoError(t, err)
 	return scenario.CallTool(chattool.EditTemplateFilesToolName, string(args))

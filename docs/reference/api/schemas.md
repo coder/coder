@@ -15655,15 +15655,17 @@ Deprecated: Use `mapping` instead.|
       "content": "string",
       "path": "string"
     }
-  ]
+  ],
+  "summary": "string"
 }
 ```
 
 ### Properties
 
-| Name      | Type                                                                          | Required | Restrictions | Description |
-|-----------|-------------------------------------------------------------------------------|----------|--------------|-------------|
-| `changes` | array of [codersdk.TemplateDraftFileChange](#codersdktemplatedraftfilechange) | false    |              |             |
+| Name      | Type                                                                          | Required | Restrictions | Description                                                                                                                           |
+|-----------|-------------------------------------------------------------------------------|----------|--------------|---------------------------------------------------------------------------------------------------------------------------------------|
+| `changes` | array of [codersdk.TemplateDraftFileChange](#codersdktemplatedraftfilechange) | false    |              |                                                                                                                                       |
+| `summary` | string                                                                        | false    |              | Summary is one sentence that says what the proposal does. It is used for the suggested version message when the proposal is accepted. |
 
 ## codersdk.ProvisionerConfig
 
@@ -17796,6 +17798,7 @@ Restarts will only happen on weekdays in this list on weeks which line up with `
     "status": "running"
   },
   "published_version_id": "9e5718f5-1907-42cb-bf81-9b6854b603b7",
+  "suggested_version_message": "string",
   "template_id": "c6d67e98-83ea-49f0-8812-e4abae2b68bc",
   "updated_at": "2019-08-24T14:15:22Z"
 }
@@ -17803,18 +17806,19 @@ Restarts will only happen on weekdays in this list on weeks which line up with `
 
 ### Properties
 
-| Name                   | Type                                                       | Required | Restrictions | Description                                                                                                                         |
-|------------------------|------------------------------------------------------------|----------|--------------|-------------------------------------------------------------------------------------------------------------------------------------|
-| `base_version_id`      | string                                                     | false    |              | The template version the draft was opened from.                                                                                     |
-| `chat_id`              | string                                                     | false    |              |                                                                                                                                     |
-| `created_at`           | string                                                     | false    |              |                                                                                                                                     |
-| `files_checked`        | boolean                                                    | false    |              | True when the accepted files are exactly the files of the newest check and that check passed. Only then can the draft be published. |
-| `hand_edited`          | boolean                                                    | false    |              | True after the user changed files by hand, until the agent has read the files again.                                                |
-| `has_proposal`         | boolean                                                    | false    |              | True while a change waits for the user to accept or reject it.                                                                      |
-| `last_check`           | [codersdk.TemplateDraftCheck](#codersdktemplatedraftcheck) | false    |              | The newest check on the draft.                                                                                                      |
-| `published_version_id` | string                                                     | false    |              | Set once the draft is published. A published draft cannot change.                                                                   |
-| `template_id`          | string                                                     | false    |              |                                                                                                                                     |
-| `updated_at`           | string                                                     | false    |              |                                                                                                                                     |
+| Name                        | Type                                                       | Required | Restrictions | Description                                                                                                                         |
+|-----------------------------|------------------------------------------------------------|----------|--------------|-------------------------------------------------------------------------------------------------------------------------------------|
+| `base_version_id`           | string                                                     | false    |              | The template version the draft was opened from.                                                                                     |
+| `chat_id`                   | string                                                     | false    |              |                                                                                                                                     |
+| `created_at`                | string                                                     | false    |              |                                                                                                                                     |
+| `files_checked`             | boolean                                                    | false    |              | True when the accepted files are exactly the files of the newest check and that check passed. Only then can the draft be published. |
+| `hand_edited`               | boolean                                                    | false    |              | True after the user changed files by hand, until the agent has read the files again.                                                |
+| `has_proposal`              | boolean                                                    | false    |              | True while a change waits for the user to accept or reject it.                                                                      |
+| `last_check`                | [codersdk.TemplateDraftCheck](#codersdktemplatedraftcheck) | false    |              | The newest check on the draft.                                                                                                      |
+| `published_version_id`      | string                                                     | false    |              | Set once the draft is published. A published draft cannot change.                                                                   |
+| `suggested_version_message` | string                                                     | false    |              | A version message built from the summaries of the accepted proposals.                                                               |
+| `template_id`               | string                                                     | false    |              |                                                                                                                                     |
+| `updated_at`                | string                                                     | false    |              |                                                                                                                                     |
 
 ## codersdk.TemplateDraftCheck
 

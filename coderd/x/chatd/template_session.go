@@ -27,7 +27,17 @@ type templateSession struct {
 	tools  []fantasy.AgentTool
 	// failedChecks is how many checks have failed for the current prompt.
 	failedChecks int
+	// handEdited is true when the user changed files by hand and the agent
+	// has not read the files since.
+	handEdited bool
 }
+
+// ErrTemplateWritingDisabled ends a turn of a template writing chat when the
+// deployment has turned template writing off.
+var ErrTemplateWritingDisabled = xerrors.New("AI template writing is turned off on this deployment")
+
+const templateHandEditNote = "The user has changed the template files by hand since you last read them. " +
+	"Call " + chattool.ReadTemplateFilesToolName + " before you edit, and keep the user's changes."
 
 // loadTemplateSession reports whether the chat edits a template and, when it
 // does, builds its tools.
@@ -42,12 +52,18 @@ func (p *Server) loadTemplateSession(
 		Pubsub: p.pubsub,
 		Logger: p.logger.Named("aitemplate"),
 	}
-	_, err := drafts.Get(dbauthz.As(ctx, owner), chat.ID)
+	draft, err := drafts.Get(dbauthz.As(ctx, owner), chat.ID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return templateSession{}, nil
 	}
 	if err != nil {
 		return templateSession{}, xerrors.Errorf("load template draft: %w", err)
+	}
+	if p.templateWritingDisabled {
+		// The switch is read on every turn, so a chat that was opened before
+		// the deployment turned the feature off stops here, before the
+		// provider is called. Trying again cannot help.
+		return templateSession{}, errors.Join(errTerminalGeneration, ErrTemplateWritingDisabled)
 	}
 	failedChecks, err := failedTemplateChecks(promptRows)
 	if err != nil {
@@ -63,6 +79,7 @@ func (p *Server) loadTemplateSession(
 			Clock:        p.clock,
 		}),
 		failedChecks: failedChecks,
+		handEdited:   draft.HandEdited,
 	}, nil
 }
 

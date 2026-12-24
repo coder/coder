@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"sort"
+	"strings"
 
 	"github.com/google/uuid"
 	"golang.org/x/xerrors"
@@ -249,4 +250,27 @@ func (d *Drafts) Publish(ctx context.Context, chatID, actorID uuid.UUID, opts Pu
 		d.postJob(ctx, *newJob)
 	}
 	return d.DB.GetTemplateVersionByID(ctx, versionID)
+}
+
+// VersionMessage builds the suggested message of the published version
+// from the summaries of the accepted proposals. It uses no model, so
+// publishing does not depend on the provider.
+func VersionMessage(summaries []string) string {
+	switch len(summaries) {
+	case 0:
+		return ""
+	case 1:
+		return summaries[0]
+	}
+	var message strings.Builder
+	for _, summary := range summaries {
+		_, _ = message.WriteString("- " + summary + "\n")
+	}
+	return strings.TrimSuffix(message.String(), "\n")
+}
+
+// MarkFilesRead records that the agent has read the files after a hand
+// edit, so it is not told about the same hand edit again.
+func (d *Drafts) MarkFilesRead(ctx context.Context, chatID uuid.UUID) error {
+	return d.DB.ClearTemplateDraftHandEdited(ctx, chatID)
 }

@@ -21,6 +21,7 @@ import (
 	"github.com/coder/coder/v2/coderd/aibridgedtest"
 	"github.com/coder/coder/v2/coderd/audit"
 	"github.com/coder/coder/v2/coderd/coderdtest"
+	"github.com/coder/coder/v2/coderd/database"
 	"github.com/coder/coder/v2/coderd/database/dbauthz"
 	"github.com/coder/coder/v2/coderd/rbac"
 	"github.com/coder/coder/v2/coderd/x/aitemplate"
@@ -260,6 +261,58 @@ func (s *Scenario) StartSession(u *User, templateID uuid.UUID, prompt string) co
 	require.NoError(s.t, err)
 	s.Recorder.Record(recordTest, "%s started session %s on template %s: %q", u.Username, chat.ID, templateID, shorten(prompt))
 	return chat
+}
+
+// Prompt sends another prompt to a chat.
+func (s *Scenario) Prompt(u *User, chatID uuid.UUID, prompt string) {
+	s.t.Helper()
+	ctx := testutil.Context(s.t, testutil.WaitLong)
+	_, err := u.Chats.CreateChatMessage(ctx, chatID, codersdk.CreateChatMessageRequest{
+		Content: []codersdk.ChatInputPart{{
+			Type: codersdk.ChatInputPartTypeText,
+			Text: prompt,
+		}},
+	})
+	require.NoError(s.t, err)
+	s.Recorder.Record(recordTest, "%s prompted chat %s: %q", u.Username, chatID, shorten(prompt))
+}
+
+// StoreVariableValue stores a value for a template variable on a version,
+// as pushing a version with a variable does.
+func (s *Scenario) StoreVariableValue(versionID uuid.UUID, name, value string) {
+	s.t.Helper()
+	ctx := testutil.Context(s.t, testutil.WaitLong)
+	//nolint:gocritic // Only the provisioner daemon writes these rows.
+	_, err := s.API.Database.InsertTemplateVersionVariable(dbauthz.AsSystemRestricted(ctx), database.InsertTemplateVersionVariableParams{
+		TemplateVersionID: versionID,
+		Name:              name,
+		Description:       "",
+		Type:              "string",
+		Value:             value,
+		DefaultValue:      "",
+		Required:          true,
+		Sensitive:         true,
+	})
+	require.NoError(s.t, err)
+	s.Recorder.Record(recordTest, "stored a value for variable %s on version %s", name, versionID)
+}
+
+// ChatFailedWith holds when the chat stopped with an error that contains
+// the text.
+func (*Scenario) ChatFailedWith(u *User, chatID uuid.UUID, text string) Condition {
+	return func(ctx context.Context) error {
+		chat, err := u.Chats.GetChat(ctx, chatID)
+		if err != nil {
+			return err
+		}
+		if chat.Status != codersdk.ChatStatusError {
+			return xerrors.Errorf("chat %s is %q, want %q", chatID, chat.Status, codersdk.ChatStatusError)
+		}
+		if chat.LastError == nil || !strings.Contains(chat.LastError.Message+" "+chat.LastError.Detail, text) {
+			return xerrors.Errorf("chat %s failed with %+v, want %q", chatID, chat.LastError, text)
+		}
+		return nil
+	}
 }
 
 // ToolResults returns the results of every call to the named tool in the

@@ -9902,6 +9902,11 @@ export interface ProposeChatTitleResponse {
 // From codersdk/templatedrafts.go
 export interface ProposeTemplateDraftRequest {
 	readonly changes: readonly TemplateDraftFileChange[];
+	/**
+	 * Summary is one sentence that says what the proposal does. It is used
+	 * for the suggested version message when the proposal is accepted.
+	 */
+	readonly summary?: string;
 }
 
 // From codersdk/deployment.go
@@ -11831,6 +11836,11 @@ export interface TemplateDraft {
 	 * the files again.
 	 */
 	readonly hand_edited: boolean;
+	/**
+	 * A version message built from the summaries of the accepted
+	 * proposals.
+	 */
+	readonly suggested_version_message: string;
 	/**
 	 * Set once the draft is published. A published draft cannot change.
 	 */

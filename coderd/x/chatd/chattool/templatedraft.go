@@ -91,6 +91,9 @@ func readTemplateFilesTool(opts TemplateDraftToolsOptions) fantasy.AgentTool {
 			if err != nil {
 				return fantasy.NewTextErrorResponse(xerrors.Errorf("read template files: %w", err).Error()), nil
 			}
+			if err := opts.Drafts.MarkFilesRead(ctx, opts.ChatID); err != nil {
+				return fantasy.NewTextErrorResponse(xerrors.Errorf("read template files: %w", err).Error()), nil
+			}
 			return toolResponse(map[string]any{"files": files}), nil
 		},
 	)
@@ -104,7 +107,8 @@ type templateFileEdit struct {
 }
 
 type editTemplateFilesArgs struct {
-	Edits []templateFileEdit `json:"edits" description:"Edits to apply, in order."`
+	Edits   []templateFileEdit `json:"edits" description:"Edits to apply, in order."`
+	Summary string             `json:"summary" description:"One short sentence that says what the whole proposed change does. The user sees it as the message of the published version."`
 }
 
 func editTemplateFilesTool(opts TemplateDraftToolsOptions) fantasy.AgentTool {
@@ -122,6 +126,9 @@ func editTemplateFilesTool(opts TemplateDraftToolsOptions) fantasy.AgentTool {
 			if len(args.Edits) == 0 {
 				return fantasy.NewTextErrorResponse("edits is required."), nil
 			}
+			if strings.TrimSpace(args.Summary) == "" {
+				return fantasy.NewTextErrorResponse("summary is required."), nil
+			}
 			files, err := opts.Drafts.Files(ctx, opts.ChatID, aitemplate.FileStateCurrent)
 			if err != nil {
 				return fantasy.NewTextErrorResponse(xerrors.Errorf("read template files: %w", err).Error()), nil
@@ -130,7 +137,7 @@ func editTemplateFilesTool(opts TemplateDraftToolsOptions) fantasy.AgentTool {
 			if err != nil {
 				return fantasy.NewTextErrorResponse(err.Error()), nil
 			}
-			if _, err := opts.Drafts.Edit(ctx, opts.ChatID, ownerID, changes); err != nil {
+			if _, err := opts.Drafts.Edit(ctx, opts.ChatID, ownerID, changes, args.Summary); err != nil {
 				return fantasy.NewTextErrorResponse(xerrors.Errorf("edit template files: %w", err).Error()), nil
 			}
 			changed := make([]string, 0, len(changes))

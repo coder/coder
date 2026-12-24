@@ -27,6 +27,9 @@ type TemplateDraft struct {
 	// True after the user changed files by hand, until the agent has read
 	// the files again.
 	HandEdited bool `json:"hand_edited"`
+	// A version message built from the summaries of the accepted
+	// proposals.
+	SuggestedVersionMessage string `json:"suggested_version_message"`
 	// Set once the draft is published. A published draft cannot change.
 	PublishedVersionID *uuid.UUID `json:"published_version_id,omitempty" format:"uuid"`
 	CreatedAt          time.Time  `json:"created_at" format:"date-time"`
@@ -57,6 +60,9 @@ type TemplateDraftFileChange struct {
 
 type ProposeTemplateDraftRequest struct {
 	Changes []TemplateDraftFileChange `json:"changes"`
+	// Summary is one sentence that says what the proposal does. It is used
+	// for the suggested version message when the proposal is accepted.
+	Summary string `json:"summary,omitempty"`
 }
 
 type TemplateDraftFileStatus string

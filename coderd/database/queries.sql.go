@@ -34332,7 +34332,7 @@ SET
 WHERE
 	chat_id = $3
 	AND closed_at IS NULL
-RETURNING chat_id, template_id, base_version_id, accepted_file_id, proposal_file_id, created_at, updated_at, check_job_id, check_fingerprint, hand_edited, published_version_id, closed_at
+RETURNING chat_id, template_id, base_version_id, accepted_file_id, proposal_file_id, created_at, updated_at, check_job_id, check_fingerprint, hand_edited, published_version_id, closed_at, proposal_summary, accepted_summaries
 `
 
 type CloseTemplateDraftParams struct {
@@ -34359,13 +34359,15 @@ func (q *sqlQuerier) CloseTemplateDraft(ctx context.Context, arg CloseTemplateDr
 		&i.HandEdited,
 		&i.PublishedVersionID,
 		&i.ClosedAt,
+		&i.ProposalSummary,
+		pq.Array(&i.AcceptedSummaries),
 	)
 	return i, err
 }
 
 const getTemplateDraftByChatID = `-- name: GetTemplateDraftByChatID :one
 SELECT
-	chat_id, template_id, base_version_id, accepted_file_id, proposal_file_id, created_at, updated_at, check_job_id, check_fingerprint, hand_edited, published_version_id, closed_at
+	chat_id, template_id, base_version_id, accepted_file_id, proposal_file_id, created_at, updated_at, check_job_id, check_fingerprint, hand_edited, published_version_id, closed_at, proposal_summary, accepted_summaries
 FROM
 	template_drafts
 WHERE
@@ -34388,6 +34390,8 @@ func (q *sqlQuerier) GetTemplateDraftByChatID(ctx context.Context, chatID uuid.U
 		&i.HandEdited,
 		&i.PublishedVersionID,
 		&i.ClosedAt,
+		&i.ProposalSummary,
+		pq.Array(&i.AcceptedSummaries),
 	)
 	return i, err
 }
@@ -34404,7 +34408,7 @@ INSERT INTO
 	)
 VALUES
 	($1, $2, $3, $4, $5, $5)
-RETURNING chat_id, template_id, base_version_id, accepted_file_id, proposal_file_id, created_at, updated_at, check_job_id, check_fingerprint, hand_edited, published_version_id, closed_at
+RETURNING chat_id, template_id, base_version_id, accepted_file_id, proposal_file_id, created_at, updated_at, check_job_id, check_fingerprint, hand_edited, published_version_id, closed_at, proposal_summary, accepted_summaries
 `
 
 type InsertTemplateDraftParams struct {
@@ -34437,6 +34441,8 @@ func (q *sqlQuerier) InsertTemplateDraft(ctx context.Context, arg InsertTemplate
 		&i.HandEdited,
 		&i.PublishedVersionID,
 		&i.ClosedAt,
+		&i.ProposalSummary,
+		pq.Array(&i.AcceptedSummaries),
 	)
 	return i, err
 }
@@ -34450,12 +34456,17 @@ SET
 		ELSE accepted_file_id
 	END,
 	proposal_file_id = NULL,
+	accepted_summaries = CASE
+		WHEN $1 :: boolean AND proposal_summary <> '' THEN array_append(accepted_summaries, proposal_summary)
+		ELSE accepted_summaries
+	END,
+	proposal_summary = '',
 	updated_at = $2
 WHERE
 	chat_id = $3
 	AND proposal_file_id IS NOT NULL
 	AND closed_at IS NULL
-RETURNING chat_id, template_id, base_version_id, accepted_file_id, proposal_file_id, created_at, updated_at, check_job_id, check_fingerprint, hand_edited, published_version_id, closed_at
+RETURNING chat_id, template_id, base_version_id, accepted_file_id, proposal_file_id, created_at, updated_at, check_job_id, check_fingerprint, hand_edited, published_version_id, closed_at, proposal_summary, accepted_summaries
 `
 
 type ResolveTemplateDraftProposalParams struct {
@@ -34482,6 +34493,8 @@ func (q *sqlQuerier) ResolveTemplateDraftProposal(ctx context.Context, arg Resol
 		&i.HandEdited,
 		&i.PublishedVersionID,
 		&i.ClosedAt,
+		&i.ProposalSummary,
+		pq.Array(&i.AcceptedSummaries),
 	)
 	return i, err
 }
@@ -34498,7 +34511,7 @@ WHERE
 	AND accepted_file_id = $4 :: uuid
 	AND proposal_file_id IS NULL
 	AND closed_at IS NULL
-RETURNING chat_id, template_id, base_version_id, accepted_file_id, proposal_file_id, created_at, updated_at, check_job_id, check_fingerprint, hand_edited, published_version_id, closed_at
+RETURNING chat_id, template_id, base_version_id, accepted_file_id, proposal_file_id, created_at, updated_at, check_job_id, check_fingerprint, hand_edited, published_version_id, closed_at, proposal_summary, accepted_summaries
 `
 
 type SetTemplateDraftAcceptedFilesParams struct {
@@ -34532,6 +34545,8 @@ func (q *sqlQuerier) SetTemplateDraftAcceptedFiles(ctx context.Context, arg SetT
 		&i.HandEdited,
 		&i.PublishedVersionID,
 		&i.ClosedAt,
+		&i.ProposalSummary,
+		pq.Array(&i.AcceptedSummaries),
 	)
 	return i, err
 }
@@ -34570,16 +34585,18 @@ UPDATE
 	template_drafts
 SET
 	proposal_file_id = $1 :: uuid,
-	updated_at = $2
+	proposal_summary = $2,
+	updated_at = $3
 WHERE
-	chat_id = $3
-	AND proposal_file_id IS NOT DISTINCT FROM $4 :: uuid
+	chat_id = $4
+	AND proposal_file_id IS NOT DISTINCT FROM $5 :: uuid
 	AND closed_at IS NULL
-RETURNING chat_id, template_id, base_version_id, accepted_file_id, proposal_file_id, created_at, updated_at, check_job_id, check_fingerprint, hand_edited, published_version_id, closed_at
+RETURNING chat_id, template_id, base_version_id, accepted_file_id, proposal_file_id, created_at, updated_at, check_job_id, check_fingerprint, hand_edited, published_version_id, closed_at, proposal_summary, accepted_summaries
 `
 
 type SetTemplateDraftProposalParams struct {
 	ProposalFileID         uuid.UUID     `db:"proposal_file_id" json:"proposal_file_id"`
+	ProposalSummary        string        `db:"proposal_summary" json:"proposal_summary"`
 	UpdatedAt              time.Time     `db:"updated_at" json:"updated_at"`
 	ChatID                 uuid.UUID     `db:"chat_id" json:"chat_id"`
 	ExpectedProposalFileID uuid.NullUUID `db:"expected_proposal_file_id" json:"expected_proposal_file_id"`
@@ -34591,6 +34608,7 @@ type SetTemplateDraftProposalParams struct {
 func (q *sqlQuerier) SetTemplateDraftProposal(ctx context.Context, arg SetTemplateDraftProposalParams) (TemplateDraft, error) {
 	row := q.db.QueryRowContext(ctx, setTemplateDraftProposal,
 		arg.ProposalFileID,
+		arg.ProposalSummary,
 		arg.UpdatedAt,
 		arg.ChatID,
 		arg.ExpectedProposalFileID,
@@ -34609,6 +34627,8 @@ func (q *sqlQuerier) SetTemplateDraftProposal(ctx context.Context, arg SetTempla
 		&i.HandEdited,
 		&i.PublishedVersionID,
 		&i.ClosedAt,
+		&i.ProposalSummary,
+		pq.Array(&i.AcceptedSummaries),
 	)
 	return i, err
 }
