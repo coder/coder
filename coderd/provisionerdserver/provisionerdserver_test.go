@@ -1432,6 +1432,47 @@ func TestUpdateJob(t *testing.T) {
 		require.False(t, jobResult.LogsOverflowed)
 	})
 
+	t.Run("LogsRecordHeartbeat", func(t *testing.T) {
+		t.Parallel()
+		for _, tc := range []struct {
+			name       string
+			level      sdkproto.LogLevel
+			wantErr    string
+			wantLength int32
+		}{
+			{name: "Valid", level: sdkproto.LogLevel_INFO, wantLength: 2},
+			{name: "Malformed", level: sdkproto.LogLevel(-1), wantErr: "convert log level"},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				clock := quartz.NewMock(t)
+				heartbeatAt := dbtime.Now().Add(time.Hour)
+				clock.Set(heartbeatAt)
+				srv, db, _, pd := setup(t, false, &overrides{clock: clock})
+				_, job := setupJob(t, db, pd.ID, pd.OrganizationID, pd.Tags)
+
+				_, err := srv.UpdateJob(ctx, &proto.UpdateJobRequest{
+					JobId: job.String(),
+					Logs: []*proto.Log{{
+						Source: proto.LogSource_PROVISIONER,
+						Level:  tc.level,
+						Output: "hi",
+					}},
+				})
+				if tc.wantErr != "" {
+					require.ErrorContains(t, err, tc.wantErr)
+				} else {
+					require.NoError(t, err)
+				}
+
+				jobResult, err := db.GetProvisionerJobByID(ctx, job)
+				require.NoError(t, err)
+				require.WithinDuration(t, heartbeatAt, jobResult.UpdatedAt, time.Millisecond)
+				require.Equal(t, tc.wantLength, jobResult.LogsLength)
+			})
+		}
+	})
+
 	t.Run("LogOverflowStopsProcessing", func(t *testing.T) {
 		t.Parallel()
 		srv, db, _, pd := setup(t, false, &overrides{})

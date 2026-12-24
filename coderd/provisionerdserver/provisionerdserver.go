@@ -1199,15 +1199,37 @@ func (s *server) UpdateJob(ctx context.Context, request *proto.UpdateJobRequest)
 	if job.WorkerID.UUID.String() != s.ID.String() {
 		return nil, xerrors.New("you don't own this job")
 	}
-	err = s.Database.UpdateProvisionerJobByID(ctx, database.UpdateProvisionerJobByIDParams{
-		ID:        parsedID,
-		UpdatedAt: s.timeNow(),
-	})
-	if err != nil {
-		return nil, xerrors.Errorf("update job: %w", err)
+	updatedAt := s.timeNow()
+	heartbeat := func() error {
+		err := s.Database.UpdateProvisionerJobByID(ctx, database.UpdateProvisionerJobByIDParams{
+			ID:        parsedID,
+			UpdatedAt: updatedAt,
+		})
+		if err != nil {
+			return xerrors.Errorf("update job: %w", err)
+		}
+		return nil
+	}
+	// heartbeatThenFail records the heartbeat for log-branch failures that
+	// happen before the combined update succeeds, then returns cause.
+	heartbeatThenFail := func(cause error) error {
+		if err := heartbeat(); err != nil {
+			return err
+		}
+		return cause
 	}
 
-	if len(request.Logs) > 0 && !job.LogsOverflowed {
+	// When logs are written, the heartbeat is recorded by the same row update
+	// that increments logs_length. Every other path, including early returns
+	// from the log branch, must call heartbeat explicitly.
+	writesLogs := len(request.Logs) > 0 && !job.LogsOverflowed
+	if !writesLogs {
+		if err := heartbeat(); err != nil {
+			return nil, err
+		}
+	}
+
+	if writesLogs {
 		//nolint:exhaustruct // We append to the additional fields below.
 		insertParams := database.InsertProvisionerJobLogsParams{
 			JobID: parsedID,
@@ -1229,11 +1251,11 @@ func (s *server) UpdateJob(ctx context.Context, request *proto.UpdateJobRequest)
 			// Build our log params
 			level, err = convertLogLevel(log.Level)
 			if err != nil {
-				return nil, xerrors.Errorf("convert log level: %w", err)
+				return nil, heartbeatThenFail(xerrors.Errorf("convert log level: %w", err))
 			}
 			source, err = convertLogSource(log.Source)
 			if err != nil {
-				return nil, xerrors.Errorf("convert log source: %w", err)
+				return nil, heartbeatThenFail(xerrors.Errorf("convert log source: %w", err))
 			}
 			createdAt = time.UnixMilli(log.CreatedAt)
 			stage = log.Stage
@@ -1276,8 +1298,13 @@ func (s *server) UpdateJob(ctx context.Context, request *proto.UpdateJobRequest)
 		err = s.Database.UpdateProvisionerJobLogsLength(ctx, database.UpdateProvisionerJobLogsLengthParams{
 			ID:         parsedID,
 			LogsLength: int32(newLogSize), // #nosec G115 - Log output length is limited to 1MB (2^20) which fits in an int32.
+			UpdatedAt:  updatedAt,
 		})
 		if err != nil {
+			// The failed update did not record the heartbeat.
+			if hbErr := heartbeat(); hbErr != nil {
+				return nil, hbErr
+			}
 			// Even though we do the runtime check for the overflow, we still check for the database error
 			// as well.
 			if database.IsProvisionerJobLogsLimitError(err) {

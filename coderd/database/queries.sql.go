@@ -29407,7 +29407,8 @@ const updateProvisionerJobLogsLength = `-- name: UpdateProvisionerJobLogsLength 
 UPDATE
 	provisioner_jobs
 SET
-	logs_length = logs_length + $2
+	logs_length = logs_length + $2,
+	updated_at = $3
 WHERE
 	id = $1
 `
@@ -29415,10 +29416,12 @@ WHERE
 type UpdateProvisionerJobLogsLengthParams struct {
 	ID         uuid.UUID `db:"id" json:"id"`
 	LogsLength int32     `db:"logs_length" json:"logs_length"`
+	UpdatedAt  time.Time `db:"updated_at" json:"updated_at"`
 }
 
+// Increments logs_length and records a job heartbeat in a single row update.
 func (q *sqlQuerier) UpdateProvisionerJobLogsLength(ctx context.Context, arg UpdateProvisionerJobLogsLengthParams) error {
-	_, err := q.db.ExecContext(ctx, updateProvisionerJobLogsLength, arg.ID, arg.LogsLength)
+	_, err := q.db.ExecContext(ctx, updateProvisionerJobLogsLength, arg.ID, arg.LogsLength, arg.UpdatedAt)
 	return err
 }
 

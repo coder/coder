@@ -29,9 +29,11 @@ WHERE
 	id = $1;
 
 -- name: UpdateProvisionerJobLogsLength :exec
+-- Increments logs_length and records a job heartbeat in a single row update.
 UPDATE
 	provisioner_jobs
 SET
-	logs_length = logs_length + $2
+	logs_length = logs_length + $2,
+	updated_at = $3
 WHERE
 	id = $1;

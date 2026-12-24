@@ -6039,7 +6039,7 @@ func (s *MethodTestSuite) TestSystemFunctions() {
 	}))
 	s.Run("UpdateProvisionerJobLogsLength", s.Mocked(func(dbm *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
 		j := testutil.Fake(s.T(), faker, database.ProvisionerJob{})
-		arg := database.UpdateProvisionerJobLogsLengthParams{ID: j.ID, LogsLength: 100}
+		arg := database.UpdateProvisionerJobLogsLengthParams{ID: j.ID, LogsLength: 100, UpdatedAt: dbtime.Now()}
 		dbm.EXPECT().UpdateProvisionerJobLogsLength(gomock.Any(), arg).Return(nil).AnyTimes()
 		check.Args(arg).Asserts(rbac.ResourceProvisionerJobs, policy.ActionUpdate)
 	}))
