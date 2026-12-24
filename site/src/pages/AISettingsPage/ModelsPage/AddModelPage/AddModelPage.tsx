@@ -14,6 +14,7 @@ import type { OrganizationPermissions } from "#/modules/permissions/organization
 import { RequirePermission } from "#/modules/permissions/RequirePermission";
 import { pageTitle } from "#/utils/page";
 import {
+	canCreateAIModels,
 	organizationAddModelPath,
 	organizationModelPath,
 	organizationModelsPath,
@@ -26,8 +27,7 @@ import AddModelPageView from "./AddModelPageView";
  * Saves the Coder Agents form, toasts the outcome and opens the new model.
  * The Coder Agents endpoint links the configuration to its AI Governance
  * model, so the form never creates one itself. createsAIModel says whether
- * the user gets the new model form instead: it needs the aibridge feature and
- * the AI model config create permission.
+ * the user gets the new model form instead.
  */
 const useChatModelSave = (
 	organization: TypesGen.Organization,
@@ -36,9 +36,10 @@ const useChatModelSave = (
 	const navigate = useNavigate();
 	const queryClient = useQueryClient();
 	const createMutation = useMutation(createChatModel(queryClient));
-	const createsAIModel =
-		Boolean(useFeatureVisibility().aibridge) &&
-		(permissions?.createAIModelConfigs ?? false);
+	const createsAIModel = canCreateAIModels(
+		permissions,
+		Boolean(useFeatureVisibility().aibridge),
+	);
 
 	const save = async (req: TypesGen.CreateChatModelRequest) => {
 		try {
@@ -73,11 +74,9 @@ type AIModelSaveOptions = {
 /**
  * Saves the new model form, which creates the AI Governance model, its price
  * and its Coder Agents configurations. formProps is undefined when the user
- * lacks the aibridge feature or the AI model config create permission, so the
- * page keeps the Coder Agents form. canAddModels says whether the user can
- * add a model: both forms need the Coder Agents configuration create
- * permission, which also shows "Add model" and lists organizations in the
- * picker.
+ * can't create AI Governance models, so the page keeps the Coder Agents form.
+ * canAddModels says whether the user can add a model with either form. Inside
+ * the new form, each part follows its own permission.
  */
 const useAIModelSave = ({
 	createsAIModel,
@@ -104,10 +103,18 @@ const useAIModelSave = ({
 			});
 		}
 	};
+	const canAddConfigurations = Boolean(permissions?.createChatModelConfigs);
 	return {
 		isSaving: createMutation.isPending,
-		canAddModels: permissions?.createChatModelConfigs ?? false,
-		formProps: createsAIModel ? { chatModels, onCreate } : undefined,
+		canAddModels: canAddConfigurations || createsAIModel,
+		formProps: createsAIModel
+			? {
+					chatModels,
+					canAddConfigurations,
+					canSetPrice: Boolean(permissions?.editAIModelConfigs),
+					onCreate,
+				}
+			: undefined,
 	};
 };
 

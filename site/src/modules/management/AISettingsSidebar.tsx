@@ -6,7 +6,7 @@ import AISettingsSidebarView from "#/modules/management/AISettingsSidebarView";
 import { canViewAISpend } from "#/pages/AISettingsPage/AISpendPage/spendAccess";
 import { readableInstructionsOrganizations } from "#/pages/AISettingsPage/InstructionsPage/readableInstructionsOrganizations";
 import { useCanShareOrganizationMCPServers } from "#/pages/AISettingsPage/MCPServersPage/organizationSharing";
-import { useAccessibleModelOrganizations } from "#/pages/AISettingsPage/ModelsPage/organizationModels";
+import { useModelsPageOrganizations } from "#/pages/AISettingsPage/ModelsPage/organizationModels";
 import { readableSkillsOrganizations } from "#/pages/AISettingsPage/SkillsPage/readableSkillsOrganizations";
 
 /**
@@ -15,7 +15,7 @@ import { readableSkillsOrganizations } from "#/pages/AISettingsPage/SkillsPage/r
 export const AISettingsSidebar: React.FC = () => {
 	const { permissions } = useAuthenticated();
 	const { entitlements, organizations } = useDashboard();
-	const accessibleOrgsQuery = useAccessibleModelOrganizations(organizations);
+	const accessibleOrgsQuery = useModelsPageOrganizations();
 	const organizationMCPSharing = useCanShareOrganizationMCPServers(
 		organizations,
 		{ enabled: !permissions.editDeploymentConfig },

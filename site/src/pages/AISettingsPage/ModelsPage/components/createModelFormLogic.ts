@@ -1,5 +1,6 @@
 import * as Yup from "yup";
 import type * as TypesGen from "#/api/typesGenerated";
+import { AIProviderTypes } from "#/api/typesGenerated";
 import { normalizeProvider } from "#/modules/aiModels/helpers";
 import { reapplyKnownModelDefaults } from "#/modules/aiModels/knownModels/applyKnownModelDefaults";
 import { findKnownModelByCanonicalId } from "#/modules/aiModels/knownModels/catalog";
@@ -87,18 +88,27 @@ export const configurationFieldErrors = (
 	);
 
 /**
+ * Narrows a provider type from the Coder Agents API, which types it as a
+ * string, to an AI Governance provider type.
+ */
+const asAIProviderType = (value: string): TypesGen.AIProviderType | undefined =>
+	AIProviderTypes.find((type) => type === value);
+
+/**
  * Builds the request that creates the model, its price and its
  * configurations, or returns undefined while a configuration's provider
- * option is invalid. A price with every field blank is left out, so the
- * site-wide price applies.
+ * option is invalid or the provider type is unknown. A price with every
+ * field blank is left out, so the site-wide price applies.
  */
 export const buildCreateAIModelRequest = (
 	values: CreateModelFormValues,
 	{ providerId, providerType }: { providerId: string; providerType: string },
 ): TypesGen.CreateAIModelRequest | undefined => {
+	const aiProviderType = asAIProviderType(providerType);
 	const configurations: TypesGen.CreateAIModelCoderAgentsConfiguration[] = [];
 	for (const configuration of values.configurations) {
-		const parsed = parseConfigurationValues(providerType, configuration);
+		const parsed =
+			aiProviderType && parseConfigurationValues(aiProviderType, configuration);
 		if (!parsed) {
 			return undefined;
 		}

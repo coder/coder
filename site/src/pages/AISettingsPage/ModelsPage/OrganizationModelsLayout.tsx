@@ -9,14 +9,13 @@ import {
 	modelOrganizationSearchParam,
 	OrganizationModelsContext,
 	selectModelOrganization,
-	useAccessibleModelOrganizations,
+	useModelsPageOrganizations,
 } from "./organizationModels";
 
 const OrganizationModelsLayout: React.FC = () => {
-	const { organizations } = useDashboard();
+	const { entitlements } = useDashboard();
 	const [searchParams] = useSearchParams();
-	const accessibleOrganizationsQuery =
-		useAccessibleModelOrganizations(organizations);
+	const accessibleOrganizationsQuery = useModelsPageOrganizations();
 	const accessibleOrganizations = accessibleOrganizationsQuery.organizations;
 	const organizationSelection = selectModelOrganization(
 		accessibleOrganizations,
@@ -67,6 +66,7 @@ const OrganizationModelsLayout: React.FC = () => {
 					accessibleOrganizationsQuery.permissionsByOrganization,
 				requestedOrganizationDenied:
 					organizationSelection.requestedOrganizationDenied,
+				aiGovernanceEnabled: entitlements.features.aibridge.enabled,
 			}}
 		>
 			<div className="flex flex-col gap-6">

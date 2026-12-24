@@ -42,8 +42,12 @@ export const ModelFormOrganizationField: React.FC<{
 	isEditing: boolean;
 	className?: string;
 }> = ({ isEditing, className }) => {
-	const { organization, accessibleOrganizations, permissionsByOrganization } =
-		useOrganizationModels();
+	const {
+		organization,
+		accessibleOrganizations,
+		permissionsByOrganization,
+		aiGovernanceEnabled,
+	} = useOrganizationModels();
 	const location = useLocation();
 	const navigate = useNavigate();
 	const [searchParams] = useSearchParams();
@@ -61,6 +65,7 @@ export const ModelFormOrganizationField: React.FC<{
 	const creatableOrganizations = creatableModelOrganizations(
 		accessibleOrganizations,
 		permissionsByOrganization,
+		aiGovernanceEnabled,
 	);
 	if (creatableOrganizations.length <= 1) {
 		return null;

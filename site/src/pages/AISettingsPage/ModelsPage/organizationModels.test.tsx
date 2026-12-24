@@ -5,9 +5,11 @@ import { API } from "#/api/api";
 import { MockChatModel } from "#/testHelpers/chatModels";
 import {
 	MockDefaultOrganization,
+	MockNoOrganizationPermissions,
 	MockOrganization2,
 } from "#/testHelpers/entities";
 import {
+	addModelOrganizationFor,
 	organizationAddModelPath,
 	organizationModelsPath,
 	selectModelOrganization,
@@ -85,6 +87,52 @@ describe("selectModelOrganization", () => {
 	});
 });
 
+describe("addModelOrganizationFor", () => {
+	const aiGovernanceOnly = {
+		...MockNoOrganizationPermissions,
+		viewAIModelConfigs: true,
+		createAIModelConfigs: true,
+	};
+	const coderAgentsOnly = {
+		...MockNoOrganizationPermissions,
+		createChatModelConfigs: true,
+	};
+
+	it.each([
+		{
+			name: "AI Governance create with aibridge",
+			permissions: aiGovernanceOnly,
+			aiGovernanceEnabled: true,
+			expected: MockDefaultOrganization,
+		},
+		{
+			name: "AI Governance create without aibridge",
+			permissions: aiGovernanceOnly,
+			aiGovernanceEnabled: false,
+			expected: undefined,
+		},
+		{
+			name: "Coder Agents create without aibridge",
+			permissions: coderAgentsOnly,
+			aiGovernanceEnabled: false,
+			expected: MockDefaultOrganization,
+		},
+	])(
+		"offers Add model for $name",
+		({ permissions, aiGovernanceEnabled, expected }) => {
+			expect(
+				addModelOrganizationFor(
+					MockDefaultOrganization,
+					permissions,
+					[MockDefaultOrganization],
+					{ [MockDefaultOrganization.id]: permissions },
+					aiGovernanceEnabled,
+				),
+			).toBe(expected);
+		},
+	);
+});
+
 describe("useAccessibleModelOrganizations", () => {
 	it("excludes successful empty collection reads without model permissions", async () => {
 		vi.spyOn(API, "checkAuthorization").mockResolvedValue({});
@@ -138,6 +186,38 @@ describe("useAccessibleModelOrganizations", () => {
 		unmount();
 		queryClient.clear();
 	});
+
+	it.each([
+		{ aiGovernanceEnabled: true, expected: [MockDefaultOrganization] },
+		{ aiGovernanceEnabled: false, expected: [] },
+	])(
+		"lists AI Governance read access when aibridge is $aiGovernanceEnabled",
+		async ({ aiGovernanceEnabled, expected }) => {
+			vi.spyOn(API, "checkAuthorization").mockResolvedValue({
+				[`${MockDefaultOrganization.id}.viewAIModelConfigs`]: true,
+			});
+			vi.spyOn(API.experimental, "getChatModels").mockResolvedValue({
+				models: [],
+				providers: [],
+				unsupported_providers: [],
+			});
+			const { queryClient, wrapper } = createQueryWrapper();
+			const { result, unmount } = renderHook(
+				() =>
+					useAccessibleModelOrganizations(
+						[MockDefaultOrganization, MockOrganization2],
+						aiGovernanceEnabled,
+					),
+				{ wrapper },
+			);
+
+			await waitFor(() => expect(result.current.isLoading).toBe(false));
+			expect(result.current.organizations).toEqual(expected);
+
+			unmount();
+			queryClient.clear();
+		},
+	);
 
 	it("includes ACL-filtered readable model rows without collection access", async () => {
 		vi.spyOn(API, "checkAuthorization").mockResolvedValue({});

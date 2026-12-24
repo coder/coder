@@ -342,6 +342,34 @@ describe("AddModelPage", () => {
 			await waitFor(() => expect(getAIModels).toHaveBeenCalledTimes(2));
 		});
 
+		it("creates a model without the Coder Agents permission", async () => {
+			vi.spyOn(API.experimental, "getAIModels").mockResolvedValue([]);
+			const createAIModel = vi
+				.spyOn(API.experimental, "createAIModel")
+				.mockResolvedValue(MockAIModel);
+			const { user } = renderPage({
+				...MockOrganizationPermissions,
+				createChatModelConfigs: false,
+			});
+
+			await selectKnownModel(user);
+			await screen.findByText(/can't create coder agents configurations/i);
+			expect(
+				screen.queryByRole("button", { name: /add configuration/i }),
+			).not.toBeInTheDocument();
+			await user.click(screen.getByRole("button", { name: /create model/i }));
+
+			await waitFor(() => expect(createAIModel).toHaveBeenCalled());
+		});
+
+		it("hides the price without the permission to set it", async () => {
+			vi.spyOn(API.experimental, "getAIModels").mockResolvedValue([]);
+			renderPage({ ...MockOrganizationPermissions, editAIModelConfigs: false });
+
+			await screen.findByRole("button", { name: /create model/i });
+			expect(screen.queryByText(/cost estimate/i)).not.toBeInTheDocument();
+		});
+
 		it("saves a duplicate as a Coder Agents configuration", async () => {
 			const createAIModel = vi.spyOn(API.experimental, "createAIModel");
 			const createChatModel = vi

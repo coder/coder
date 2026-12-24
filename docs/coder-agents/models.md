@@ -230,12 +230,12 @@ Provider-specific options appear dynamically based on the selected provider.</sm
 
 #### Add a model with AI Governance
 
-When your deployment has AI Governance and you can create both AI Governance models and Coder Agents models, **Add model** opens a form that creates the model, its organization price, and its Coder Agents configurations in one save:
+When your deployment has AI Governance and you can create AI Governance models, **Add model** opens a form that creates the model, its organization price, and its Coder Agents configurations in one save:
 
 1. Navigate to **Admin settings** > **AI** > **Models**.
 1. Select **Add model** and select the provider for the new model.
 1. Enter the **Model identifier** and, optionally, a **Display name**.
-1. Optionally, enter prices under **Cost estimate**.
+1. Optionally, enter prices under **Cost estimate**. This section appears only when you can change AI Governance models.
 1. Select **Add configuration** for each Coder Agents configuration you want, and set its **Context limit**.
 1. Select **Create model**.
 
@@ -245,7 +245,7 @@ A price of `0` makes those tokens free, and a blank field in a partly set price 
 
 A configuration without a display name uses the model's display name.
 Picking a known model fills in its display name and the context limit and options of each configuration.
-**Add configuration** appears only when the provider has an API key or lets users bring their own.
+**Add configuration** appears only when you can create Coder Agents models and the provider has an API key or lets users bring their own.
 A model without a Coder Agents configuration isn't available in Coder Agents.
 If the organization already has the model, the form says so and links to the model instead of creating it.
 
