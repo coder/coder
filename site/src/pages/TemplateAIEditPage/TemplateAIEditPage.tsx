@@ -1,30 +1,14 @@
-import {
-	keepPreviousData,
-	useMutation,
-	useQuery,
-	useQueryClient,
-} from "react-query";
+import { useMutation, useQuery, useQueryClient } from "react-query";
 import { useParams, useSearchParams } from "react-router";
-import { chat, createChat, createChatMessage } from "#/api/queries/chats";
-import {
-	resolveTemplateDraftProposal,
-	templateDraft,
-	templateDraftProposal,
-	templateSessionMessages,
-} from "#/api/queries/templateDrafts";
+import { createChat } from "#/api/queries/chats";
 import { templateByName } from "#/api/queries/templates";
 import type { Template } from "#/api/typesGenerated";
 import { ErrorAlert } from "#/components/Alert/ErrorAlert";
 import { Loader } from "#/components/Loader/Loader";
 import { linkToTemplate, useLinks } from "#/modules/navigation";
 import { TemplateAIEditPageView } from "./TemplateAIEditPageView";
-import {
-	buildTranscript,
-	isChatBusy,
-	readCheckProgress,
-} from "./templateSession";
+import { useSessionActions, useSessionState } from "./useTemplateSession";
 
-const POLL_INTERVAL_MS = 1500;
 const CHAT_PARAM = "chat";
 
 type SessionProps = {
@@ -121,87 +105,15 @@ const TemplateSession: React.FC<TemplateSessionProps> = ({
 	templateLink,
 	chatId,
 }) => {
-	const queryClient = useQueryClient();
-	const chatQuery = useQuery({
-		...chat(chatId),
-		refetchInterval: (query) =>
-			isChatBusy(query.state.data?.status) ? POLL_INTERVAL_MS : false,
-	});
-	const isBusy = isChatBusy(chatQuery.data?.status);
-	const revision = chatQuery.data?.updated_at ?? "";
-	// Messages do not change the chat's updated_at, so these poll while a turn
-	// runs. The revision in their keys fetches them once more when it ends.
-	const refetchInterval = isBusy ? POLL_INTERVAL_MS : false;
-	const messagesQuery = useQuery({
-		...templateSessionMessages(chatId, revision),
-		enabled: chatQuery.isSuccess,
-		refetchInterval,
-		placeholderData: keepPreviousData,
-	});
-	const draftQuery = useQuery({
-		...templateDraft(chatId, revision),
-		enabled: chatQuery.isSuccess,
-		refetchInterval,
-		placeholderData: keepPreviousData,
-	});
-	const proposalQuery = useQuery({
-		...templateDraftProposal(chatId, revision),
-		enabled: draftQuery.data?.has_proposal === true,
-		refetchInterval,
-		placeholderData: keepPreviousData,
-	});
-
-	const sendMutation = useMutation(createChatMessage(queryClient, chatId));
-	const resolveMutation = useMutation(
-		resolveTemplateDraftProposal(queryClient, chatId),
-	);
-	const resolve = (decision: "accept" | "reject") => {
-		sendMutation.reset();
-		resolveMutation.mutate(decision);
-	};
-
-	const messages = messagesQuery.data?.messages ?? [];
-	const lastError = chatQuery.data?.last_error;
-	const loadError =
-		chatQuery.error ??
-		messagesQuery.error ??
-		draftQuery.error ??
-		proposalQuery.error;
+	const state = useSessionState(chatId);
+	const actions = useSessionActions(chatId);
 
 	return (
 		<TemplateAIEditPageView
 			templateName={template.display_name || template.name}
 			templateLink={templateLink}
-			isLoading={!messagesQuery.data}
-			loadError={loadError}
-			isUnavailable={
-				!messagesQuery.data &&
-				Boolean(chatQuery.error ?? messagesQuery.error ?? draftQuery.error)
-			}
-			transcript={buildTranscript(messages)}
-			hasOlderMessages={messagesQuery.data?.hasMore ?? false}
-			isBusy={isBusy}
-			checkProgress={readCheckProgress(messages)}
-			chatError={
-				chatQuery.data?.status === "error"
-					? (lastError?.detail ?? lastError?.message ?? "Unknown error")
-					: undefined
-			}
-			proposal={
-				draftQuery.data?.has_proposal ? (proposalQuery.data?.files ?? []) : []
-			}
-			isSending={sendMutation.isPending}
-			isResolving={resolveMutation.isPending}
-			actionError={sendMutation.error ?? resolveMutation.error}
-			onSend={(text, sent) => {
-				resolveMutation.reset();
-				sendMutation.mutate(
-					{ content: [{ type: "text", text }] },
-					{ onSuccess: sent },
-				);
-			}}
-			onAccept={() => resolve("accept")}
-			onReject={() => resolve("reject")}
+			{...state}
+			{...actions}
 		/>
 	);
 };
