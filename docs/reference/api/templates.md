@@ -1383,6 +1383,8 @@ curl -X GET http://coder-server:8080/api/v2/templates/{template}/template-writin
 
 `GET /api/v2/templates/{template}/template-writing`
 
+Says whether the caller can start a template writing chat on a template, and names the first thing that is missing when they cannot.
+
 ### Parameters
 
 | Name       | In   | Type         | Required | Description |
