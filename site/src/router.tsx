@@ -12,6 +12,7 @@ import { encodePathSegment } from "./api/api";
 import { GlobalErrorBoundary } from "./components/ErrorBoundary/GlobalErrorBoundary";
 import { Loader } from "./components/Loader/Loader";
 import { RequireAuth } from "./contexts/auth/RequireAuth";
+import { AnnouncementBanners } from "./modules/dashboard/AnnouncementBanners/AnnouncementBanners";
 import { DashboardLayout } from "./modules/dashboard/DashboardLayout";
 import { openChatListFirst } from "./pages/AgentsPage/utils/notificationWindow";
 import { AISettingsIndexRedirect } from "./pages/AISettingsPage/AISettingsIndexRedirect";
@@ -901,9 +902,14 @@ export const router = createBrowserRouter(
 				<Route
 					path="/agents"
 					element={
-						<Suspense fallback={<AgentsPageLayoutSkeleton />}>
-							<AgentsPageLayout />
-						</Suspense>
+						<div className="flex h-full flex-col">
+							<AnnouncementBanners />
+							<div className="flex min-h-0 flex-1 flex-col">
+								<Suspense fallback={<AgentsPageLayoutSkeleton />}>
+									<AgentsPageLayout />
+								</Suspense>
+							</div>
+						</div>
 					}
 				>
 					<Route index element={<AgentCreatePage />} />
