@@ -4,6 +4,7 @@ import { AIProviderTypes } from "#/api/typesGenerated";
 import { normalizeProvider } from "#/modules/aiModels/helpers";
 import { reapplyKnownModelDefaults } from "#/modules/aiModels/knownModels/applyKnownModelDefaults";
 import { findKnownModelByCanonicalId } from "#/modules/aiModels/knownModels/catalog";
+import type { OrganizationPermissions } from "#/modules/permissions/organizations";
 import {
 	buildInitialModelFormValues,
 	buildModelConfigFromForm,
@@ -76,6 +77,25 @@ export const countUnpricedFields = (prices: PriceInputs): number => {
 	const blank = priceFields.filter(([, key]) => prices[key].trim() === "");
 	return blank.length === priceFields.length ? 0 : blank.length;
 };
+
+/**
+ * Drops the price and the configurations when the organization's permissions
+ * hide them, so a switch to that organization can't send them. The server
+ * needs `ai_model_config` update to set a price, and `chat_model_config`
+ * create to add a configuration.
+ */
+export const withoutHiddenValues = (
+	values: CreateModelFormValues,
+	permissions: OrganizationPermissions | undefined,
+): CreateModelFormValues => ({
+	...values,
+	prices: permissions?.editAIModelConfigs
+		? values.prices
+		: initialCreateModelFormValues.prices,
+	configurations: permissions?.createChatModelConfigs
+		? values.configurations
+		: [],
+});
 
 /** Provider config errors for each card, keyed by card index. */
 export const configurationFieldErrors = (
