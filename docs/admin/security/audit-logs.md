@@ -919,6 +919,7 @@ Actions: `create`, `write`
 <tr><td><code>created_by_username</code></td><td>No</td></tr>
 <tr><td><code>external_auth_providers</code></td><td>No</td></tr>
 <tr><td><code>has_external_agent</code></td><td>No</td></tr>
+<tr><td><code>hidden</code></td><td>No</td></tr>
 <tr><td><code>id</code></td><td>Yes</td></tr>
 <tr><td><code>job_id</code></td><td>No</td></tr>
 <tr><td><code>message</code></td><td>No</td></tr>
