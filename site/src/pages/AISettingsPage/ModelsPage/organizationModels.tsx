@@ -241,12 +241,15 @@ const addModelFormFor = (
 
 /**
  * Lists the organizations where the add model page shows the `kind` form and
- * the user can save it, so a switch between them keeps the form's values.
+ * the user can save it, so a switch between them keeps the form's values. A
+ * duplicate's source model belongs to one organization, so a duplicate lists
+ * only the current organization.
  */
 export const useAddModelFormOrganizations = (
 	kind: AddModelFormKind,
 ): readonly Organization[] => {
 	const {
+		organization: current,
 		accessibleOrganizations,
 		permissionsByOrganization,
 		aiGovernanceEnabled = false,
@@ -256,6 +259,7 @@ export const useAddModelFormOrganizations = (
 	return accessibleOrganizations.filter((organization) => {
 		const permissions = permissionsByOrganization?.[organization.id];
 		return (
+			!(duplicating && organization.id !== current.id) &&
 			canAddModel(permissions, aiGovernanceEnabled) &&
 			addModelFormFor(permissions, aiGovernanceEnabled, duplicating) === kind
 		);
