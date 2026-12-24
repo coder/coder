@@ -101,6 +101,41 @@ func TestGenerateAssistant_SilentNoOutputFinish(t *testing.T) {
 		require.Equal(t, float64(0), retries)
 	})
 
+	t.Run("ReasoningOnlyContentWithStopFinishErrors", func(t *testing.T) {
+		t.Parallel()
+
+		outcome, metrics, err := generate(t, []fantasy.StreamPart{
+			{Type: fantasy.StreamPartTypeReasoningStart, ID: "reasoning-1"},
+			{Type: fantasy.StreamPartTypeReasoningDelta, ID: "reasoning-1", Delta: "planning"},
+			{Type: fantasy.StreamPartTypeReasoningEnd, ID: "reasoning-1"},
+			{Type: fantasy.StreamPartTypeFinish, FinishReason: fantasy.FinishReasonStop},
+		})
+		require.ErrorIs(t, err, ErrNoModelOutput)
+		require.Empty(t, outcome.Step.Content)
+		require.Equal(t, "finish reason: stop", chaterror.Classify(err).Detail)
+
+		retries := promtestutil.ToFloat64(metrics.StreamRetriesTotal.WithLabelValues(
+			"google", "test-model", string(codersdk.ChatErrorKindGeneric),
+		))
+		require.Equal(t, float64(1), retries)
+	})
+
+	t.Run("StopFinishWithReasoningAndTextCompletes", func(t *testing.T) {
+		t.Parallel()
+
+		outcome, _, err := generate(t, []fantasy.StreamPart{
+			{Type: fantasy.StreamPartTypeReasoningStart, ID: "reasoning-1"},
+			{Type: fantasy.StreamPartTypeReasoningDelta, ID: "reasoning-1", Delta: "planning"},
+			{Type: fantasy.StreamPartTypeReasoningEnd, ID: "reasoning-1"},
+			{Type: fantasy.StreamPartTypeTextStart, ID: "text-1"},
+			{Type: fantasy.StreamPartTypeTextDelta, ID: "text-1", Delta: "answer"},
+			{Type: fantasy.StreamPartTypeTextEnd, ID: "text-1"},
+			{Type: fantasy.StreamPartTypeFinish, FinishReason: fantasy.FinishReasonStop},
+		})
+		require.NoError(t, err)
+		require.Len(t, outcome.Step.Content, 2)
+	})
+
 	t.Run("LengthFinishWithoutOutputCompletes", func(t *testing.T) {
 		t.Parallel()
 
