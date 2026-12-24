@@ -128,21 +128,21 @@ func (api *API) debugDeploymentHealth(rw http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func formatHealthcheck(ctx context.Context, rw http.ResponseWriter, r *http.Request, hc healthsdk.HealthcheckReport, dismissed ...healthsdk.HealthSection) {
+func formatHealthcheck(ctx context.Context, rw http.ResponseWriter, r *http.Request, hc healthsdk.HealthcheckReport, dismissed ...codersdk.HealthSection) {
 	// Mark any sections previously marked as dismissed.
 	for _, d := range dismissed {
 		switch d {
-		case healthsdk.HealthSectionAccessURL:
+		case codersdk.HealthSectionAccessURL:
 			hc.AccessURL.Dismissed = true
-		case healthsdk.HealthSectionDERP:
+		case codersdk.HealthSectionDERP:
 			hc.DERP.Dismissed = true
-		case healthsdk.HealthSectionDatabase:
+		case codersdk.HealthSectionDatabase:
 			hc.Database.Dismissed = true
-		case healthsdk.HealthSectionWebsocket:
+		case codersdk.HealthSectionWebsocket:
 			hc.Websocket.Dismissed = true
-		case healthsdk.HealthSectionWorkspaceProxy:
+		case codersdk.HealthSectionWorkspaceProxy:
 			hc.WorkspaceProxy.Dismissed = true
-		case healthsdk.HealthSectionPubsub:
+		case codersdk.HealthSectionPubsub:
 			hc.Pubsub.Dismissed = true
 		}
 	}
@@ -178,7 +178,7 @@ func formatHealthcheck(ctx context.Context, rw http.ResponseWriter, r *http.Requ
 // @Security CoderSessionToken
 // @Produce json
 // @Tags Debug
-// @Success 200 {object} healthsdk.HealthSettings
+// @Success 200 {object} codersdk.HealthSettings
 // @Router /api/v2/debug/health/settings [get]
 func (api *API) deploymentHealthSettings(rw http.ResponseWriter, r *http.Request) {
 	settingsJSON, err := api.Database.GetHealthSettings(r.Context())
@@ -190,7 +190,7 @@ func (api *API) deploymentHealthSettings(rw http.ResponseWriter, r *http.Request
 		return
 	}
 
-	var settings healthsdk.HealthSettings
+	var settings codersdk.HealthSettings
 	err = json.Unmarshal([]byte(settingsJSON), &settings)
 	if err != nil {
 		httpapi.Write(r.Context(), rw, http.StatusInternalServerError, codersdk.Response{
@@ -201,7 +201,7 @@ func (api *API) deploymentHealthSettings(rw http.ResponseWriter, r *http.Request
 	}
 
 	if len(settings.DismissedHealthchecks) == 0 {
-		settings.DismissedHealthchecks = []healthsdk.HealthSection{}
+		settings.DismissedHealthchecks = []codersdk.HealthSection{}
 	}
 
 	httpapi.Write(r.Context(), rw, http.StatusOK, settings)
@@ -215,8 +215,8 @@ func (api *API) deploymentHealthSettings(rw http.ResponseWriter, r *http.Request
 // @Accept json
 // @Produce json
 // @Tags Debug
-// @Param request body healthsdk.UpdateHealthSettings true "Health settings to save. `dismissed_healthchecks` lists the health sections to dismiss, from `DERP`, `AccessURL`, `Websocket`, `Database`, `WorkspaceProxy`, and `ProvisionerDaemons`."
-// @Success 200 {object} healthsdk.UpdateHealthSettings
+// @Param request body codersdk.UpdateHealthSettings true "Health settings to save. `dismissed_healthchecks` lists the health sections to dismiss, from `DERP`, `AccessURL`, `Websocket`, `Database`, `WorkspaceProxy`, and `ProvisionerDaemons`."
+// @Success 200 {object} codersdk.UpdateHealthSettings
 // @Router /api/v2/debug/health/settings [put]
 func (api *API) putDeploymentHealthSettings(rw http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
@@ -228,7 +228,7 @@ func (api *API) putDeploymentHealthSettings(rw http.ResponseWriter, r *http.Requ
 		return
 	}
 
-	var settings healthsdk.HealthSettings
+	var settings codersdk.HealthSettings
 	if !httpapi.Read(ctx, rw, r, &settings) {
 		return
 	}
@@ -292,9 +292,9 @@ func (api *API) putDeploymentHealthSettings(rw http.ResponseWriter, r *http.Requ
 	httpapi.Write(r.Context(), rw, http.StatusOK, settings)
 }
 
-func validateHealthSettings(settings healthsdk.HealthSettings) error {
+func validateHealthSettings(settings codersdk.HealthSettings) error {
 	for _, dismissed := range settings.DismissedHealthchecks {
-		ok := slices.Contains(healthsdk.HealthSections, dismissed)
+		ok := slices.Contains(codersdk.HealthSections, dismissed)
 		if !ok {
 			return xerrors.Errorf("unknown healthcheck section: %s", dismissed)
 		}
@@ -334,11 +334,11 @@ func _debugDERPTraffic(http.ResponseWriter, *http.Request) {} //nolint:unused
 // @x-apidocgen {"skip": true}
 func _debugExpVar(http.ResponseWriter, *http.Request) {} //nolint:unused
 
-func loadDismissedHealthchecks(ctx context.Context, db database.Store, logger slog.Logger) []healthsdk.HealthSection {
-	dismissedHealthchecks := []healthsdk.HealthSection{}
+func loadDismissedHealthchecks(ctx context.Context, db database.Store, logger slog.Logger) []codersdk.HealthSection {
+	dismissedHealthchecks := []codersdk.HealthSection{}
 	settingsJSON, err := db.GetHealthSettings(ctx)
 	if err == nil {
-		var settings healthsdk.HealthSettings
+		var settings codersdk.HealthSettings
 		err = json.Unmarshal([]byte(settingsJSON), &settings)
 		if len(settings.DismissedHealthchecks) > 0 {
 			dismissedHealthchecks = settings.DismissedHealthchecks

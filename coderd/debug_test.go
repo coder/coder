@@ -259,11 +259,11 @@ func TestHealthSettings(t *testing.T) {
 		_ = coderdtest.CreateFirstUser(t, adminClient)
 
 		// when
-		settings, err := healthsdk.New(adminClient).HealthSettings(ctx)
+		settings, err := adminClient.HealthSettings(ctx)
 		require.NoError(t, err)
 
 		// then
-		require.Equal(t, healthsdk.HealthSettings{DismissedHealthchecks: []healthsdk.HealthSection{}}, settings)
+		require.Equal(t, codersdk.HealthSettings{DismissedHealthchecks: []codersdk.HealthSection{}}, settings)
 	})
 
 	t.Run("DismissSection", func(t *testing.T) {
@@ -280,16 +280,16 @@ func TestHealthSettings(t *testing.T) {
 		})
 		_ = coderdtest.CreateFirstUser(t, adminClient)
 
-		expected := healthsdk.HealthSettings{
-			DismissedHealthchecks: []healthsdk.HealthSection{healthsdk.HealthSectionDERP, healthsdk.HealthSectionWebsocket, healthsdk.HealthSectionPubsub},
+		expected := codersdk.HealthSettings{
+			DismissedHealthchecks: []codersdk.HealthSection{codersdk.HealthSectionDERP, codersdk.HealthSectionWebsocket, codersdk.HealthSectionPubsub},
 		}
 
 		// when: dismiss "derp", "websocket" and "pubsub"
-		err := healthsdk.New(adminClient).PutHealthSettings(ctx, expected)
+		err := adminClient.PutHealthSettings(ctx, expected)
 		require.NoError(t, err)
 
 		// then
-		settings, err := healthsdk.New(adminClient).HealthSettings(ctx)
+		settings, err := adminClient.HealthSettings(ctx)
 		require.NoError(t, err)
 		require.Equal(t, expected, settings)
 
@@ -320,23 +320,23 @@ func TestHealthSettings(t *testing.T) {
 		})
 		_ = coderdtest.CreateFirstUser(t, adminClient)
 
-		initial := healthsdk.HealthSettings{
-			DismissedHealthchecks: []healthsdk.HealthSection{healthsdk.HealthSectionDERP, healthsdk.HealthSectionWebsocket},
+		initial := codersdk.HealthSettings{
+			DismissedHealthchecks: []codersdk.HealthSection{codersdk.HealthSectionDERP, codersdk.HealthSectionWebsocket},
 		}
 
-		err := healthsdk.New(adminClient).PutHealthSettings(ctx, initial)
+		err := adminClient.PutHealthSettings(ctx, initial)
 		require.NoError(t, err)
 
-		expected := healthsdk.HealthSettings{
-			DismissedHealthchecks: []healthsdk.HealthSection{healthsdk.HealthSectionDERP},
+		expected := codersdk.HealthSettings{
+			DismissedHealthchecks: []codersdk.HealthSection{codersdk.HealthSectionDERP},
 		}
 
 		// when: undismiss "websocket"
-		err = healthsdk.New(adminClient).PutHealthSettings(ctx, expected)
+		err = adminClient.PutHealthSettings(ctx, expected)
 		require.NoError(t, err)
 
 		// then
-		settings, err := healthsdk.New(adminClient).HealthSettings(ctx)
+		settings, err := adminClient.HealthSettings(ctx)
 		require.NoError(t, err)
 		require.Equal(t, expected, settings)
 
@@ -362,15 +362,15 @@ func TestHealthSettings(t *testing.T) {
 		adminClient := coderdtest.New(t, nil)
 		_ = coderdtest.CreateFirstUser(t, adminClient)
 
-		expected := healthsdk.HealthSettings{
-			DismissedHealthchecks: []healthsdk.HealthSection{healthsdk.HealthSectionDERP, healthsdk.HealthSectionWebsocket},
+		expected := codersdk.HealthSettings{
+			DismissedHealthchecks: []codersdk.HealthSection{codersdk.HealthSectionDERP, codersdk.HealthSectionWebsocket},
 		}
 
-		err := healthsdk.New(adminClient).PutHealthSettings(ctx, expected)
+		err := adminClient.PutHealthSettings(ctx, expected)
 		require.NoError(t, err)
 
 		// when
-		err = healthsdk.New(adminClient).PutHealthSettings(ctx, expected)
+		err = adminClient.PutHealthSettings(ctx, expected)
 
 		// then
 		require.Error(t, err)

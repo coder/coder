@@ -6837,7 +6837,7 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/healthsdk.HealthSettings"
+                            "$ref": "#/definitions/codersdk.HealthSettings"
                         }
                     }
                 },
@@ -6867,7 +6867,7 @@ const docTemplate = `{
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/healthsdk.UpdateHealthSettings"
+                            "$ref": "#/definitions/codersdk.UpdateHealthSettings"
                         }
                     }
                 ],
@@ -6875,7 +6875,7 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {
-                            "$ref": "#/definitions/healthsdk.UpdateHealthSettings"
+                            "$ref": "#/definitions/codersdk.UpdateHealthSettings"
                         }
                     }
                 },
@@ -29841,6 +29841,38 @@ const docTemplate = `{
                 }
             }
         },
+        "codersdk.HealthSection": {
+            "type": "string",
+            "enum": [
+                "DERP",
+                "AccessURL",
+                "Websocket",
+                "Database",
+                "WorkspaceProxy",
+                "ProvisionerDaemons",
+                "Pubsub"
+            ],
+            "x-enum-varnames": [
+                "HealthSectionDERP",
+                "HealthSectionAccessURL",
+                "HealthSectionWebsocket",
+                "HealthSectionDatabase",
+                "HealthSectionWorkspaceProxy",
+                "HealthSectionProvisionerDaemons",
+                "HealthSectionPubsub"
+            ]
+        },
+        "codersdk.HealthSettings": {
+            "type": "object",
+            "properties": {
+                "dismissed_healthchecks": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/codersdk.HealthSection"
+                    }
+                }
+            }
+        },
         "codersdk.Healthcheck": {
             "type": "object",
             "properties": {
@@ -36100,6 +36132,17 @@ const docTemplate = `{
                 }
             }
         },
+        "codersdk.UpdateHealthSettings": {
+            "type": "object",
+            "properties": {
+                "dismissed_healthchecks": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/codersdk.HealthSection"
+                    }
+                }
+            }
+        },
         "codersdk.UpdateMCPServerConfigACLRequest": {
             "type": "object",
             "properties": {
@@ -39658,38 +39701,6 @@ const docTemplate = `{
                 }
             }
         },
-        "healthsdk.HealthSection": {
-            "type": "string",
-            "enum": [
-                "DERP",
-                "AccessURL",
-                "Websocket",
-                "Database",
-                "WorkspaceProxy",
-                "ProvisionerDaemons",
-                "Pubsub"
-            ],
-            "x-enum-varnames": [
-                "HealthSectionDERP",
-                "HealthSectionAccessURL",
-                "HealthSectionWebsocket",
-                "HealthSectionDatabase",
-                "HealthSectionWorkspaceProxy",
-                "HealthSectionProvisionerDaemons",
-                "HealthSectionPubsub"
-            ]
-        },
-        "healthsdk.HealthSettings": {
-            "type": "object",
-            "properties": {
-                "dismissed_healthchecks": {
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/healthsdk.HealthSection"
-                    }
-                }
-            }
-        },
         "healthsdk.HealthcheckReport": {
             "type": "object",
             "properties": {
@@ -39812,17 +39823,6 @@ const docTemplate = `{
                 },
                 "error": {
                     "type": "string"
-                }
-            }
-        },
-        "healthsdk.UpdateHealthSettings": {
-            "type": "object",
-            "properties": {
-                "dismissed_healthchecks": {
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/healthsdk.HealthSection"
-                    }
                 }
             }
         },

@@ -7310,7 +7310,7 @@ export interface HealthMessage {
 	readonly message: string;
 }
 
-// From healthsdk/healthsdk.go
+// From codersdk/debug.go
 export type HealthSection =
 	| "AccessURL"
 	| "DERP"
@@ -7330,7 +7330,7 @@ export const HealthSections: HealthSection[] = [
 	"WorkspaceProxy",
 ];
 
-// From healthsdk/healthsdk.go
+// From codersdk/debug.go
 export interface HealthSettings {
 	readonly dismissed_healthchecks: readonly HealthSection[];
 }
@@ -12417,7 +12417,7 @@ export interface UpdateCheckResponse {
 	readonly url: string;
 }
 
-// From healthsdk/healthsdk.go
+// From codersdk/debug.go
 export interface UpdateHealthSettings {
 	readonly dismissed_healthchecks: readonly HealthSection[];
 }

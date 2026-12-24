@@ -54,3 +54,68 @@ func (c *Client) DebugCollectProfile(ctx context.Context, opts DebugProfileOptio
 
 	return resp.Body, nil
 }
+
+// HealthSection is a section of the deployment health report.
+type HealthSection string
+
+// If you add another const below, make sure to add it to HealthSections!
+const (
+	HealthSectionDERP               HealthSection = "DERP"
+	HealthSectionAccessURL          HealthSection = "AccessURL"
+	HealthSectionWebsocket          HealthSection = "Websocket"
+	HealthSectionDatabase           HealthSection = "Database"
+	HealthSectionWorkspaceProxy     HealthSection = "WorkspaceProxy"
+	HealthSectionProvisionerDaemons HealthSection = "ProvisionerDaemons"
+	HealthSectionPubsub             HealthSection = "Pubsub"
+)
+
+// HealthSections lists every section that can be dismissed.
+var HealthSections = []HealthSection{
+	HealthSectionDERP,
+	HealthSectionAccessURL,
+	HealthSectionWebsocket,
+	HealthSectionDatabase,
+	HealthSectionWorkspaceProxy,
+	HealthSectionProvisionerDaemons,
+	HealthSectionPubsub,
+}
+
+type HealthSettings struct {
+	DismissedHealthchecks []HealthSection `json:"dismissed_healthchecks"`
+}
+
+type UpdateHealthSettings struct {
+	DismissedHealthchecks []HealthSection `json:"dismissed_healthchecks"`
+}
+
+// HealthSettings returns the health sections that administrators dismissed.
+func (c *Client) HealthSettings(ctx context.Context) (HealthSettings, error) {
+	res, err := c.Request(ctx, http.MethodGet, "/api/v2/debug/health/settings", nil)
+	if err != nil {
+		return HealthSettings{}, err
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		return HealthSettings{}, ReadBodyAsError(res)
+	}
+	var settings HealthSettings
+	return settings, ReadBodyAsJSON(res, &settings)
+}
+
+// PutHealthSettings replaces the dismissed health sections. It returns an error
+// if settings equal the current ones.
+func (c *Client) PutHealthSettings(ctx context.Context, settings HealthSettings) error {
+	res, err := c.Request(ctx, http.MethodPut, "/api/v2/debug/health/settings", settings)
+	if err != nil {
+		return err
+	}
+	defer res.Body.Close()
+
+	if res.StatusCode == http.StatusNoContent {
+		return xerrors.New("health settings not modified")
+	}
+	if res.StatusCode != http.StatusOK {
+		return ReadBodyAsError(res)
+	}
+	return nil
+}

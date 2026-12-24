@@ -12146,6 +12146,36 @@ Deprecated: Use `mapping` instead.|
 | `same_site`          | string  | false    |              |             |
 | `secure_auth_cookie` | boolean | false    |              |             |
 
+## codersdk.HealthSection
+
+```json
+"DERP"
+```
+
+### Properties
+
+#### Enumerated Values
+
+| Value(s)                                                                                       |
+|------------------------------------------------------------------------------------------------|
+| `AccessURL`, `DERP`, `Database`, `ProvisionerDaemons`, `Pubsub`, `Websocket`, `WorkspaceProxy` |
+
+## codersdk.HealthSettings
+
+```json
+{
+  "dismissed_healthchecks": [
+    "DERP"
+  ]
+}
+```
+
+### Properties
+
+| Name                     | Type                                                      | Required | Restrictions | Description |
+|--------------------------|-----------------------------------------------------------|----------|--------------|-------------|
+| `dismissed_healthchecks` | array of [codersdk.HealthSection](#codersdkhealthsection) | false    |              |             |
+
 ## codersdk.Healthcheck
 
 ```json
@@ -19115,6 +19145,22 @@ The cursor is owner-scoped, so only the chat owner may set this. Opening a chat'
 | `url`     | string  | false    |              | The `url` to download the latest release of Coder.    |
 | `version` | string  | false    |              | The semantic version for the latest release of Coder. |
 
+## codersdk.UpdateHealthSettings
+
+```json
+{
+  "dismissed_healthchecks": [
+    "DERP"
+  ]
+}
+```
+
+### Properties
+
+| Name                     | Type                                                      | Required | Restrictions | Description |
+|--------------------------|-----------------------------------------------------------|----------|--------------|-------------|
+| `dismissed_healthchecks` | array of [codersdk.HealthSection](#codersdkhealthsection) | false    |              |             |
+
 ## codersdk.UpdateMCPServerConfigACLRequest
 
 ```json
@@ -24036,36 +24082,6 @@ Zero means unspecified. There might be a limit, but the client need not try to r
 | `threshold_ms` | integer                                   | false    |              |                                                                                  |
 | `warnings`     | array of [health.Message](#healthmessage) | false    |              |                                                                                  |
 
-## healthsdk.HealthSection
-
-```json
-"DERP"
-```
-
-### Properties
-
-#### Enumerated Values
-
-| Value(s)                                                                                       |
-|------------------------------------------------------------------------------------------------|
-| `AccessURL`, `DERP`, `Database`, `ProvisionerDaemons`, `Pubsub`, `Websocket`, `WorkspaceProxy` |
-
-## healthsdk.HealthSettings
-
-```json
-{
-  "dismissed_healthchecks": [
-    "DERP"
-  ]
-}
-```
-
-### Properties
-
-| Name                     | Type                                                        | Required | Restrictions | Description |
-|--------------------------|-------------------------------------------------------------|----------|--------------|-------------|
-| `dismissed_healthchecks` | array of [healthsdk.HealthSection](#healthsdkhealthsection) | false    |              |             |
-
 ## healthsdk.HealthcheckReport
 
 ```json
@@ -24634,22 +24650,6 @@ Deprecated: use `severity` instead|
 | `canSTUN` | boolean | false    |              |             |
 | `enabled` | boolean | false    |              |             |
 | `error`   | string  | false    |              |             |
-
-## healthsdk.UpdateHealthSettings
-
-```json
-{
-  "dismissed_healthchecks": [
-    "DERP"
-  ]
-}
-```
-
-### Properties
-
-| Name                     | Type                                                        | Required | Restrictions | Description |
-|--------------------------|-------------------------------------------------------------|----------|--------------|-------------|
-| `dismissed_healthchecks` | array of [healthsdk.HealthSection](#healthsdkhealthsection) | false    |              |             |
 
 ## healthsdk.WebsocketReport
 
