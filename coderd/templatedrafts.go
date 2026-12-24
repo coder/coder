@@ -174,6 +174,7 @@ func convertTemplateDraftCheck(check aitemplate.Check) codersdk.TemplateDraftChe
 }
 
 // @Summary Get template draft
+// @Description Returns the draft of a template writing chat. Use it to see whether a change waits for a decision.
 // @ID get-template-draft
 // @Security CoderSessionToken
 // @Tags Chats
@@ -192,6 +193,7 @@ func (api *API) chatTemplateDraft(rw http.ResponseWriter, r *http.Request) {
 }
 
 // @Summary Get template draft files
+// @Description Returns the files of a draft, either the accepted files or the files with the waiting proposal applied.
 // @ID get-template-draft-files
 // @Security CoderSessionToken
 // @Tags Chats
@@ -221,7 +223,8 @@ func (api *API) templateDraftFiles(rw http.ResponseWriter, r *http.Request) {
 	httpapi.Write(ctx, rw, http.StatusOK, codersdk.TemplateDraftFiles{Files: files})
 }
 
-// @Summary Propose a change to a template draft
+// @Summary Propose template draft
+// @Description Stores a change to the accepted files as the waiting proposal. The accepted files stay as they are until the proposal is accepted.
 // @ID propose-template-draft
 // @Security CoderSessionToken
 // @Tags Chats
@@ -249,7 +252,8 @@ func (api *API) putTemplateDraftProposal(rw http.ResponseWriter, r *http.Request
 	api.writeTemplateDraft(ctx, rw, draft)
 }
 
-// @Summary Get the waiting proposal of a template draft
+// @Summary Get template draft proposal
+// @Description Returns each file the waiting proposal changes, with its content before and after. Use it to show the change for review.
 // @ID get-template-draft-proposal
 // @Security CoderSessionToken
 // @Tags Chats
@@ -276,7 +280,8 @@ func (api *API) templateDraftProposal(rw http.ResponseWriter, r *http.Request) {
 	httpapi.Write(ctx, rw, http.StatusOK, resp)
 }
 
-// @Summary Accept the waiting proposal of a template draft
+// @Summary Accept template draft proposal
+// @Description Makes the waiting proposal the accepted files of the draft. The template itself does not change.
 // @ID accept-template-draft-proposal
 // @Security CoderSessionToken
 // @Tags Chats
@@ -294,7 +299,8 @@ func (api *API) postTemplateDraftProposalAccept(rw http.ResponseWriter, r *http.
 	api.writeTemplateDraft(ctx, rw, draft)
 }
 
-// @Summary Reject the waiting proposal of a template draft
+// @Summary Reject template draft proposal
+// @Description Drops the waiting proposal. The accepted files of the draft stay as they are.
 // @ID reject-template-draft-proposal
 // @Security CoderSessionToken
 // @Tags Chats
@@ -312,7 +318,8 @@ func (api *API) postTemplateDraftProposalReject(rw http.ResponseWriter, r *http.
 	api.writeTemplateDraft(ctx, rw, draft)
 }
 
-// @Summary Start a check of a template draft
+// @Summary Start template draft check
+// @Description Runs a template import on the files of the draft in a hidden template version, to find out whether they are valid.
 // @ID start-template-draft-check
 // @Security CoderSessionToken
 // @Tags Chats
@@ -330,7 +337,8 @@ func (api *API) postTemplateDraftCheck(rw http.ResponseWriter, r *http.Request) 
 	httpapi.Write(ctx, rw, http.StatusCreated, convertTemplateDraftCheck(check))
 }
 
-// @Summary Get a check of a template draft
+// @Summary Get template draft check
+// @Description Returns the status of a check, and the provisioner's error when it failed.
 // @ID get-template-draft-check
 // @Security CoderSessionToken
 // @Tags Chats
@@ -357,6 +365,7 @@ func (api *API) templateDraftCheck(rw http.ResponseWriter, r *http.Request) {
 }
 
 // @Summary Edit template draft files
+// @Description Changes the accepted files of a draft by hand. The draft is marked as edited by hand so that the agent reads the files again.
 // @ID edit-template-draft-files
 // @Security CoderSessionToken
 // @Tags Chats
@@ -385,6 +394,7 @@ func (api *API) patchTemplateDraftFiles(rw http.ResponseWriter, r *http.Request)
 }
 
 // @Summary Publish template draft
+// @Description Makes the checked files of a draft a version of the template. It is refused unless the accepted files are the files of the newest check and that check passed.
 // @ID publish-template-draft
 // @Security CoderSessionToken
 // @Tags Chats
@@ -457,6 +467,7 @@ func (api *API) postTemplateDraftPublish(rw http.ResponseWriter, r *http.Request
 }
 
 // @Summary Get template writing readiness
+// @Description Says whether the caller can start a template writing chat on a template, and names the first thing that is missing when they cannot.
 // @ID get-template-writing-readiness
 // @Security CoderSessionToken
 // @Tags Templates
