@@ -1347,6 +1347,15 @@ type sqlcQuerier interface {
 	// are never selected. The workspace owner and organization are included for
 	// authorization. A non-nil workspace_build_id limits the rows to that build.
 	GetWorkspaceSecretsHistory(ctx context.Context, arg GetWorkspaceSecretsHistoryParams) ([]GetWorkspaceSecretsHistoryRow, error)
+	// GetWorkspaceTableByAgentID is GetWorkspaceByAgentID without the joins of
+	// workspaces_expanded. See GetWorkspaceTableByID.
+	GetWorkspaceTableByAgentID(ctx context.Context, agentID uuid.UUID) (WorkspaceTable, error)
+	// GetWorkspaceTableByID reads only the workspaces base table. Use it for
+	// authorization checks that need no display fields, since it avoids the
+	// joins of workspaces_expanded. Every workspace has an owner, organization,
+	// and template (non-null restricted foreign keys), so the expanded view's
+	// inner joins never drop a row this query returns.
+	GetWorkspaceTableByID(ctx context.Context, id uuid.UUID) (WorkspaceTable, error)
 	GetWorkspaceUniqueOwnerCountByTemplateIDs(ctx context.Context, templateIds []uuid.UUID) ([]GetWorkspaceUniqueOwnerCountByTemplateIDsRow, error)
 	// build_params is used to filter by build parameters if present.
 	// It has to be a CTE because the set returning function 'unnest' cannot

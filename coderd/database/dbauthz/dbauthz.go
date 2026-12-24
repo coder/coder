@@ -175,7 +175,7 @@ func (q *querier) authorizeWorkspaceByAgentID(ctx context.Context, agentID uuid.
 			slog.F("agent_id", agentID))
 	}
 
-	workspace, err := q.db.GetWorkspaceByAgentID(ctx, agentID)
+	workspace, err := q.db.GetWorkspaceTableByAgentID(ctx, agentID)
 	if err != nil {
 		return err
 	}
@@ -3314,7 +3314,7 @@ func (q *querier) FavoriteWorkspace(ctx context.Context, id uuid.UUID) error {
 }
 
 func (q *querier) FetchMemoryResourceMonitorsByAgentID(ctx context.Context, agentID uuid.UUID) (database.WorkspaceAgentMemoryResourceMonitor, error) {
-	workspace, err := q.db.GetWorkspaceByAgentID(ctx, agentID)
+	workspace, err := q.db.GetWorkspaceTableByAgentID(ctx, agentID)
 	if err != nil {
 		return database.WorkspaceAgentMemoryResourceMonitor{}, err
 	}
@@ -3346,7 +3346,7 @@ func (q *querier) FetchNewMessageMetadata(ctx context.Context, arg database.Fetc
 }
 
 func (q *querier) FetchVolumesResourceMonitorsByAgentID(ctx context.Context, agentID uuid.UUID) ([]database.WorkspaceAgentVolumeResourceMonitor, error) {
-	workspace, err := q.db.GetWorkspaceByAgentID(ctx, agentID)
+	workspace, err := q.db.GetWorkspaceTableByAgentID(ctx, agentID)
 	if err != nil {
 		return nil, err
 	}
@@ -4938,7 +4938,7 @@ func (q *querier) GetLatestWorkspaceBuildByWorkspaceID(ctx context.Context, work
 			slog.F("workspace_id", workspaceID))
 	}
 
-	if _, err := q.GetWorkspaceByID(ctx, workspaceID); err != nil {
+	if _, err := q.GetWorkspaceTableByID(ctx, workspaceID); err != nil {
 		return database.WorkspaceBuild{}, err
 	}
 	return q.db.GetLatestWorkspaceBuildByWorkspaceID(ctx, workspaceID)
@@ -6423,7 +6423,7 @@ func (q *querier) GetWorkspaceAgentByID(ctx context.Context, id uuid.UUID) (data
 	}
 
 	// Slow path: Fallback to fetching the workspace for authorization
-	if _, err := q.GetWorkspaceByAgentID(ctx, id); err != nil {
+	if _, err := q.GetWorkspaceTableByAgentID(ctx, id); err != nil {
 		return database.WorkspaceAgent{}, err
 	}
 	return q.db.GetWorkspaceAgentByID(ctx, id)
@@ -6461,7 +6461,7 @@ func (q *querier) GetWorkspaceAgentLogsAfter(ctx context.Context, arg database.G
 }
 
 func (q *querier) GetWorkspaceAgentMetadata(ctx context.Context, arg database.GetWorkspaceAgentMetadataParams) ([]database.WorkspaceAgentMetadatum, error) {
-	workspace, err := q.db.GetWorkspaceByAgentID(ctx, arg.WorkspaceAgentID)
+	workspace, err := q.db.GetWorkspaceTableByAgentID(ctx, arg.WorkspaceAgentID)
 	if err != nil {
 		return nil, err
 	}
@@ -6546,7 +6546,7 @@ func (q *querier) GetWorkspaceAgentsByInstanceID(ctx context.Context, authInstan
 }
 
 func (q *querier) GetWorkspaceAgentsByParentID(ctx context.Context, parentID uuid.UUID) ([]database.WorkspaceAgent, error) {
-	workspace, err := q.db.GetWorkspaceByAgentID(ctx, parentID)
+	workspace, err := q.db.GetWorkspaceTableByAgentID(ctx, parentID)
 	if err != nil {
 		return nil, err
 	}
@@ -6568,7 +6568,7 @@ func (q *querier) GetWorkspaceAgentsByResourceIDs(ctx context.Context, ids []uui
 }
 
 func (q *querier) GetWorkspaceAgentsByWorkspaceAndBuildNumber(ctx context.Context, arg database.GetWorkspaceAgentsByWorkspaceAndBuildNumberParams) ([]database.WorkspaceAgent, error) {
-	_, err := q.GetWorkspaceByID(ctx, arg.WorkspaceID)
+	_, err := q.GetWorkspaceTableByID(ctx, arg.WorkspaceID)
 	if err != nil {
 		return nil, err
 	}
@@ -6591,7 +6591,7 @@ func (q *querier) GetWorkspaceAgentsForMetrics(ctx context.Context) ([]database.
 }
 
 func (q *querier) GetWorkspaceAgentsInLatestBuildByWorkspaceID(ctx context.Context, workspaceID uuid.UUID) ([]database.WorkspaceAgent, error) {
-	workspace, err := q.GetWorkspaceByID(ctx, workspaceID)
+	workspace, err := q.GetWorkspaceTableByID(ctx, workspaceID)
 	if err != nil {
 		return nil, err
 	}
@@ -6601,7 +6601,7 @@ func (q *querier) GetWorkspaceAgentsInLatestBuildByWorkspaceID(ctx context.Conte
 
 func (q *querier) GetWorkspaceAgentsInLatestBuildByWorkspaceIDs(ctx context.Context, workspaceIDs []uuid.UUID) ([]database.GetWorkspaceAgentsInLatestBuildByWorkspaceIDsRow, error) {
 	for _, workspaceID := range workspaceIDs {
-		if _, err := q.GetWorkspaceByID(ctx, workspaceID); err != nil {
+		if _, err := q.GetWorkspaceTableByID(ctx, workspaceID); err != nil {
 			return nil, err
 		}
 	}
@@ -6611,7 +6611,7 @@ func (q *querier) GetWorkspaceAgentsInLatestBuildByWorkspaceIDs(ctx context.Cont
 
 func (q *querier) GetWorkspaceAppByAgentIDAndSlug(ctx context.Context, arg database.GetWorkspaceAppByAgentIDAndSlugParams) (database.WorkspaceApp, error) {
 	// If we can fetch the workspace, we can fetch the apps. Use the authorized call.
-	if _, err := q.GetWorkspaceByAgentID(ctx, arg.AgentID); err != nil {
+	if _, err := q.GetWorkspaceTableByAgentID(ctx, arg.AgentID); err != nil {
 		return database.WorkspaceApp{}, err
 	}
 
@@ -6626,7 +6626,7 @@ func (q *querier) GetWorkspaceAppStatusesByAppIDs(ctx context.Context, ids []uui
 }
 
 func (q *querier) GetWorkspaceAppsByAgentID(ctx context.Context, agentID uuid.UUID) ([]database.WorkspaceApp, error) {
-	if _, err := q.GetWorkspaceByAgentID(ctx, agentID); err != nil {
+	if _, err := q.GetWorkspaceTableByAgentID(ctx, agentID); err != nil {
 		return nil, err
 	}
 	return q.db.GetWorkspaceAppsByAgentID(ctx, agentID)
@@ -6661,7 +6661,7 @@ func (q *querier) GetWorkspaceBuildByID(ctx context.Context, buildID uuid.UUID) 
 	if err != nil {
 		return database.WorkspaceBuild{}, err
 	}
-	if _, err := q.GetWorkspaceByID(ctx, build.WorkspaceID); err != nil {
+	if _, err := q.GetWorkspaceTableByID(ctx, build.WorkspaceID); err != nil {
 		return database.WorkspaceBuild{}, err
 	}
 	return build, nil
@@ -6673,7 +6673,7 @@ func (q *querier) GetWorkspaceBuildByJobID(ctx context.Context, jobID uuid.UUID)
 		return database.WorkspaceBuild{}, err
 	}
 	// Authorized fetch
-	_, err = q.GetWorkspaceByID(ctx, build.WorkspaceID)
+	_, err = q.GetWorkspaceTableByID(ctx, build.WorkspaceID)
 	if err != nil {
 		return database.WorkspaceBuild{}, err
 	}
@@ -6681,7 +6681,7 @@ func (q *querier) GetWorkspaceBuildByJobID(ctx context.Context, jobID uuid.UUID)
 }
 
 func (q *querier) GetWorkspaceBuildByWorkspaceIDAndBuildNumber(ctx context.Context, arg database.GetWorkspaceBuildByWorkspaceIDAndBuildNumberParams) (database.WorkspaceBuild, error) {
-	if _, err := q.GetWorkspaceByID(ctx, arg.WorkspaceID); err != nil {
+	if _, err := q.GetWorkspaceTableByID(ctx, arg.WorkspaceID); err != nil {
 		return database.WorkspaceBuild{}, err
 	}
 	return q.db.GetWorkspaceBuildByWorkspaceIDAndBuildNumber(ctx, arg)
@@ -6727,7 +6727,7 @@ func (q *querier) GetWorkspaceBuildStatsByTemplates(ctx context.Context, since t
 }
 
 func (q *querier) GetWorkspaceBuildsByWorkspaceID(ctx context.Context, arg database.GetWorkspaceBuildsByWorkspaceIDParams) ([]database.WorkspaceBuild, error) {
-	if _, err := q.GetWorkspaceByID(ctx, arg.WorkspaceID); err != nil {
+	if _, err := q.GetWorkspaceTableByID(ctx, arg.WorkspaceID); err != nil {
 		return nil, err
 	}
 	return q.db.GetWorkspaceBuildsByWorkspaceID(ctx, arg)
@@ -6910,6 +6910,20 @@ func (q *querier) GetWorkspaceSecrets(ctx context.Context, arg database.GetWorks
 func (q *querier) GetWorkspaceSecretsHistory(ctx context.Context, arg database.GetWorkspaceSecretsHistoryParams) ([]database.GetWorkspaceSecretsHistoryRow, error) {
 	// Metadata only; values are never selected.
 	return fetchWithPostFilter(q.auth, policy.ActionRead, q.db.GetWorkspaceSecretsHistory)(ctx, arg)
+}
+
+// GetWorkspaceTableByAgentID is the agent ID counterpart of
+// GetWorkspaceTableByID.
+func (q *querier) GetWorkspaceTableByAgentID(ctx context.Context, agentID uuid.UUID) (database.WorkspaceTable, error) {
+	return fetch(q.log, q.auth, q.db.GetWorkspaceTableByAgentID)(ctx, agentID)
+}
+
+// GetWorkspaceTableByID is an authorized read of a workspace from the base
+// table. Authorization checks that discard the workspace use it instead of
+// GetWorkspaceByID: the RBAC object is the same, including dormancy and
+// ACLs, but the query skips the display joins of workspaces_expanded.
+func (q *querier) GetWorkspaceTableByID(ctx context.Context, id uuid.UUID) (database.WorkspaceTable, error) {
+	return fetch(q.log, q.auth, q.db.GetWorkspaceTableByID)(ctx, id)
 }
 
 func (q *querier) GetWorkspaceUniqueOwnerCountByTemplateIDs(ctx context.Context, templateIDs []uuid.UUID) ([]database.GetWorkspaceUniqueOwnerCountByTemplateIDsRow, error) {
@@ -9936,7 +9950,7 @@ func (q *querier) UpdateWorkspaceAgentConnectionByID(ctx context.Context, arg da
 }
 
 func (q *querier) UpdateWorkspaceAgentDirectoryByID(ctx context.Context, arg database.UpdateWorkspaceAgentDirectoryByIDParams) error {
-	workspace, err := q.db.GetWorkspaceByAgentID(ctx, arg.ID)
+	workspace, err := q.db.GetWorkspaceTableByAgentID(ctx, arg.ID)
 	if err != nil {
 		return err
 	}
@@ -9949,7 +9963,7 @@ func (q *querier) UpdateWorkspaceAgentDirectoryByID(ctx context.Context, arg dat
 }
 
 func (q *querier) UpdateWorkspaceAgentDisplayAppsByID(ctx context.Context, arg database.UpdateWorkspaceAgentDisplayAppsByIDParams) error {
-	workspace, err := q.db.GetWorkspaceByAgentID(ctx, arg.ID)
+	workspace, err := q.db.GetWorkspaceTableByAgentID(ctx, arg.ID)
 	if err != nil {
 		return err
 	}
@@ -9962,7 +9976,7 @@ func (q *querier) UpdateWorkspaceAgentDisplayAppsByID(ctx context.Context, arg d
 }
 
 func (q *querier) UpdateWorkspaceAgentLifecycleStateByID(ctx context.Context, arg database.UpdateWorkspaceAgentLifecycleStateByIDParams) error {
-	workspace, err := q.db.GetWorkspaceByAgentID(ctx, arg.ID)
+	workspace, err := q.db.GetWorkspaceTableByAgentID(ctx, arg.ID)
 	if err != nil {
 		return err
 	}
@@ -9980,7 +9994,7 @@ func (q *querier) UpdateWorkspaceAgentLogOverflowByID(ctx context.Context, arg d
 		return err
 	}
 
-	workspace, err := q.db.GetWorkspaceByAgentID(ctx, agent.ID)
+	workspace, err := q.db.GetWorkspaceTableByAgentID(ctx, agent.ID)
 	if err != nil {
 		return err
 	}
@@ -10009,7 +10023,7 @@ func (q *querier) UpdateWorkspaceAgentMetadata(ctx context.Context, arg database
 
 	// Slow path: Fallback to fetching the workspace for authorization if the RBAC object is not present (or is invalid)
 	// in the request context.
-	workspace, err := q.db.GetWorkspaceByAgentID(ctx, arg.WorkspaceAgentID)
+	workspace, err := q.db.GetWorkspaceTableByAgentID(ctx, arg.WorkspaceAgentID)
 	if err != nil {
 		return err
 	}
@@ -10028,7 +10042,7 @@ func (q *querier) UpdateWorkspaceAgentStartupByID(ctx context.Context, arg datab
 		return err
 	}
 
-	workspace, err := q.db.GetWorkspaceByAgentID(ctx, agent.ID)
+	workspace, err := q.db.GetWorkspaceTableByAgentID(ctx, agent.ID)
 	if err != nil {
 		return err
 	}
@@ -10088,7 +10102,7 @@ func (q *querier) UpdateWorkspaceBuildDeadlineByID(ctx context.Context, arg data
 		return err
 	}
 
-	workspace, err := q.db.GetWorkspaceByID(ctx, build.WorkspaceID)
+	workspace, err := q.db.GetWorkspaceTableByID(ctx, build.WorkspaceID)
 	if err != nil {
 		return err
 	}
@@ -10106,7 +10120,7 @@ func (q *querier) UpdateWorkspaceBuildFlagsByID(ctx context.Context, arg databas
 		return err
 	}
 
-	workspace, err := q.db.GetWorkspaceByID(ctx, build.WorkspaceID)
+	workspace, err := q.db.GetWorkspaceTableByID(ctx, build.WorkspaceID)
 	if err != nil {
 		return err
 	}
@@ -10664,7 +10678,7 @@ func (q *querier) UpsertWorkspaceApp(ctx context.Context, arg database.UpsertWor
 	// It is possible for there to exist an agent without a workspace.
 	// This means that we want to allow execution to continue if
 	// there isn't a workspace found to allow this behavior to continue.
-	workspace, err := q.db.GetWorkspaceByAgentID(ctx, arg.AgentID)
+	workspace, err := q.db.GetWorkspaceTableByAgentID(ctx, arg.AgentID)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return database.WorkspaceApp{}, err
 	}

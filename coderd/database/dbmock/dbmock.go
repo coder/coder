@@ -8710,6 +8710,36 @@ func (mr *MockStoreMockRecorder) GetWorkspaceSecretsHistory(ctx, arg any) *gomoc
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetWorkspaceSecretsHistory", reflect.TypeOf((*MockStore)(nil).GetWorkspaceSecretsHistory), ctx, arg)
 }
 
+// GetWorkspaceTableByAgentID mocks base method.
+func (m *MockStore) GetWorkspaceTableByAgentID(ctx context.Context, agentID uuid.UUID) (database.WorkspaceTable, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetWorkspaceTableByAgentID", ctx, agentID)
+	ret0, _ := ret[0].(database.WorkspaceTable)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetWorkspaceTableByAgentID indicates an expected call of GetWorkspaceTableByAgentID.
+func (mr *MockStoreMockRecorder) GetWorkspaceTableByAgentID(ctx, agentID any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetWorkspaceTableByAgentID", reflect.TypeOf((*MockStore)(nil).GetWorkspaceTableByAgentID), ctx, agentID)
+}
+
+// GetWorkspaceTableByID mocks base method.
+func (m *MockStore) GetWorkspaceTableByID(ctx context.Context, id uuid.UUID) (database.WorkspaceTable, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetWorkspaceTableByID", ctx, id)
+	ret0, _ := ret[0].(database.WorkspaceTable)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetWorkspaceTableByID indicates an expected call of GetWorkspaceTableByID.
+func (mr *MockStoreMockRecorder) GetWorkspaceTableByID(ctx, id any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetWorkspaceTableByID", reflect.TypeOf((*MockStore)(nil).GetWorkspaceTableByID), ctx, id)
+}
+
 // GetWorkspaceUniqueOwnerCountByTemplateIDs mocks base method.
 func (m *MockStore) GetWorkspaceUniqueOwnerCountByTemplateIDs(ctx context.Context, templateIds []uuid.UUID) ([]database.GetWorkspaceUniqueOwnerCountByTemplateIDsRow, error) {
 	m.ctrl.T.Helper()

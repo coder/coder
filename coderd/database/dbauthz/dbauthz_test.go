@@ -2918,7 +2918,7 @@ func (s *MethodTestSuite) TestProvisionerJob() {
 		build := testutil.Fake(s.T(), faker, database.WorkspaceBuild{WorkspaceID: ws.ID, JobID: j.ID})
 		dbm.EXPECT().GetProvisionerJobByID(gomock.Any(), j.ID).Return(j, nil).AnyTimes()
 		dbm.EXPECT().GetWorkspaceBuildByJobID(gomock.Any(), j.ID).Return(build, nil).AnyTimes()
-		dbm.EXPECT().GetWorkspaceByID(gomock.Any(), build.WorkspaceID).Return(ws, nil).AnyTimes()
+		dbm.EXPECT().GetWorkspaceTableByID(gomock.Any(), build.WorkspaceID).Return(ws.WorkspaceTable(), nil).AnyTimes()
 		check.Args(j.ID).Asserts(ws, policy.ActionRead).Returns(j)
 	}))
 	s.Run("TemplateVersion/GetProvisionerJobByID", s.Mocked(func(dbm *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
@@ -3026,7 +3026,7 @@ func (s *MethodTestSuite) TestProvisionerJob() {
 		arg := database.GetProvisionerLogsAfterIDParams{JobID: j.ID}
 		dbm.EXPECT().GetProvisionerJobByID(gomock.Any(), j.ID).Return(j, nil).AnyTimes()
 		dbm.EXPECT().GetWorkspaceBuildByJobID(gomock.Any(), j.ID).Return(build, nil).AnyTimes()
-		dbm.EXPECT().GetWorkspaceByID(gomock.Any(), ws.ID).Return(ws, nil).AnyTimes()
+		dbm.EXPECT().GetWorkspaceTableByID(gomock.Any(), ws.ID).Return(ws.WorkspaceTable(), nil).AnyTimes()
 		dbm.EXPECT().GetProvisionerLogsAfterID(gomock.Any(), arg).Return([]database.ProvisionerJobLog{}, nil).AnyTimes()
 		check.Args(arg).Asserts(ws, policy.ActionRead).Returns([]database.ProvisionerJobLog{})
 	}))
@@ -3036,7 +3036,7 @@ func (s *MethodTestSuite) TestProvisionerJob() {
 		build := testutil.Fake(s.T(), faker, database.WorkspaceBuild{WorkspaceID: ws.ID, JobID: j.ID})
 		dbm.EXPECT().GetProvisionerJobByIDWithLock(gomock.Any(), j.ID).Return(j, nil).AnyTimes()
 		dbm.EXPECT().GetWorkspaceBuildByJobID(gomock.Any(), j.ID).Return(build, nil).AnyTimes()
-		dbm.EXPECT().GetWorkspaceByID(gomock.Any(), build.WorkspaceID).Return(ws, nil).AnyTimes()
+		dbm.EXPECT().GetWorkspaceTableByID(gomock.Any(), build.WorkspaceID).Return(ws.WorkspaceTable(), nil).AnyTimes()
 		check.Args(j.ID).Asserts(ws, policy.ActionRead).Returns(j)
 	}))
 	s.Run("TemplateVersion/GetProvisionerJobByIDWithLock", s.Mocked(func(dbm *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
@@ -4525,7 +4525,7 @@ func (s *MethodTestSuite) TestWorkspace() {
 	s.Run("GetLatestWorkspaceBuildByWorkspaceID", s.Mocked(func(dbm *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
 		w := testutil.Fake(s.T(), faker, database.Workspace{})
 		b := testutil.Fake(s.T(), faker, database.WorkspaceBuild{WorkspaceID: w.ID})
-		dbm.EXPECT().GetWorkspaceByID(gomock.Any(), w.ID).Return(w, nil).AnyTimes()
+		dbm.EXPECT().GetWorkspaceTableByID(gomock.Any(), w.ID).Return(w.WorkspaceTable(), nil).AnyTimes()
 		dbm.EXPECT().GetLatestWorkspaceBuildByWorkspaceID(gomock.Any(), w.ID).Return(b, nil).AnyTimes()
 		check.Args(w.ID).Asserts(w, policy.ActionRead).Returns(b)
 	}))
@@ -4537,7 +4537,7 @@ func (s *MethodTestSuite) TestWorkspace() {
 	s.Run("GetWorkspaceAgentByID", s.Mocked(func(dbm *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
 		w := testutil.Fake(s.T(), faker, database.Workspace{})
 		agt := testutil.Fake(s.T(), faker, database.WorkspaceAgent{})
-		dbm.EXPECT().GetWorkspaceByAgentID(gomock.Any(), agt.ID).Return(w, nil).AnyTimes()
+		dbm.EXPECT().GetWorkspaceTableByAgentID(gomock.Any(), agt.ID).Return(w.WorkspaceTable(), nil).AnyTimes()
 		dbm.EXPECT().GetWorkspaceAgentByID(gomock.Any(), agt.ID).Return(agt, nil).AnyTimes()
 		check.Args(agt.ID).Asserts(w, policy.ActionRead).Returns(agt)
 	}))
@@ -4550,7 +4550,7 @@ func (s *MethodTestSuite) TestWorkspace() {
 		w := testutil.Fake(s.T(), faker, database.Workspace{})
 		agt := testutil.Fake(s.T(), faker, database.WorkspaceAgent{})
 		arg := database.GetWorkspaceAgentsByWorkspaceAndBuildNumberParams{WorkspaceID: w.ID, BuildNumber: 1}
-		dbm.EXPECT().GetWorkspaceByID(gomock.Any(), w.ID).Return(w, nil).AnyTimes()
+		dbm.EXPECT().GetWorkspaceTableByID(gomock.Any(), w.ID).Return(w.WorkspaceTable(), nil).AnyTimes()
 		dbm.EXPECT().GetWorkspaceAgentsByWorkspaceAndBuildNumber(gomock.Any(), arg).Return([]database.WorkspaceAgent{agt}, nil).AnyTimes()
 		check.Args(arg).Asserts(w, policy.ActionRead).Returns([]database.WorkspaceAgent{agt})
 	}))
@@ -4558,7 +4558,7 @@ func (s *MethodTestSuite) TestWorkspace() {
 		w := testutil.Fake(s.T(), faker, database.Workspace{})
 		agt := testutil.Fake(s.T(), faker, database.WorkspaceAgent{})
 		row := testutil.Fake(s.T(), faker, database.GetWorkspaceAgentLifecycleStateByIDRow{})
-		dbm.EXPECT().GetWorkspaceByAgentID(gomock.Any(), agt.ID).Return(w, nil).AnyTimes()
+		dbm.EXPECT().GetWorkspaceTableByAgentID(gomock.Any(), agt.ID).Return(w.WorkspaceTable(), nil).AnyTimes()
 		dbm.EXPECT().GetWorkspaceAgentByID(gomock.Any(), agt.ID).Return(agt, nil).AnyTimes()
 		dbm.EXPECT().GetWorkspaceAgentLifecycleStateByID(gomock.Any(), agt.ID).Return(row, nil).AnyTimes()
 		check.Args(agt.ID).Asserts(w, policy.ActionRead)
@@ -4571,7 +4571,7 @@ func (s *MethodTestSuite) TestWorkspace() {
 			Keys:             []string{"test"},
 		}
 		dt := testutil.Fake(s.T(), faker, database.WorkspaceAgentMetadatum{})
-		dbm.EXPECT().GetWorkspaceByAgentID(gomock.Any(), agt.ID).Return(w, nil).AnyTimes()
+		dbm.EXPECT().GetWorkspaceTableByAgentID(gomock.Any(), agt.ID).Return(w.WorkspaceTable(), nil).AnyTimes()
 		dbm.EXPECT().GetWorkspaceAgentMetadata(gomock.Any(), arg).Return([]database.WorkspaceAgentMetadatum{dt}, nil).AnyTimes()
 		check.Args(arg).Asserts(w, policy.ActionRead).Returns([]database.WorkspaceAgentMetadatum{dt})
 	}))
@@ -4615,7 +4615,7 @@ func (s *MethodTestSuite) TestWorkspace() {
 		w := testutil.Fake(s.T(), faker, database.Workspace{})
 		agt := testutil.Fake(s.T(), faker, database.WorkspaceAgent{})
 		arg := database.UpdateWorkspaceAgentLifecycleStateByIDParams{ID: agt.ID, LifecycleState: database.WorkspaceAgentLifecycleStateCreated}
-		dbm.EXPECT().GetWorkspaceByAgentID(gomock.Any(), agt.ID).Return(w, nil).AnyTimes()
+		dbm.EXPECT().GetWorkspaceTableByAgentID(gomock.Any(), agt.ID).Return(w.WorkspaceTable(), nil).AnyTimes()
 		dbm.EXPECT().UpdateWorkspaceAgentLifecycleStateByID(gomock.Any(), arg).Return(nil).AnyTimes()
 		check.Args(arg).Asserts(w, policy.ActionUpdate).Returns()
 	}))
@@ -4623,7 +4623,7 @@ func (s *MethodTestSuite) TestWorkspace() {
 		w := testutil.Fake(s.T(), faker, database.Workspace{})
 		agt := testutil.Fake(s.T(), faker, database.WorkspaceAgent{})
 		arg := database.UpdateWorkspaceAgentMetadataParams{WorkspaceAgentID: agt.ID}
-		dbm.EXPECT().GetWorkspaceByAgentID(gomock.Any(), agt.ID).Return(w, nil).AnyTimes()
+		dbm.EXPECT().GetWorkspaceTableByAgentID(gomock.Any(), agt.ID).Return(w.WorkspaceTable(), nil).AnyTimes()
 		dbm.EXPECT().UpdateWorkspaceAgentMetadata(gomock.Any(), arg).Return(nil).AnyTimes()
 		check.Args(arg).Asserts(w, policy.ActionUpdate).Returns()
 	}))
@@ -4632,7 +4632,7 @@ func (s *MethodTestSuite) TestWorkspace() {
 		agt := testutil.Fake(s.T(), faker, database.WorkspaceAgent{})
 		arg := database.UpdateWorkspaceAgentLogOverflowByIDParams{ID: agt.ID, LogsOverflowed: true}
 		dbm.EXPECT().GetWorkspaceAgentByID(gomock.Any(), agt.ID).Return(agt, nil).AnyTimes()
-		dbm.EXPECT().GetWorkspaceByAgentID(gomock.Any(), agt.ID).Return(w, nil).AnyTimes()
+		dbm.EXPECT().GetWorkspaceTableByAgentID(gomock.Any(), agt.ID).Return(w.WorkspaceTable(), nil).AnyTimes()
 		dbm.EXPECT().UpdateWorkspaceAgentLogOverflowByID(gomock.Any(), arg).Return(nil).AnyTimes()
 		check.Args(arg).Asserts(w, policy.ActionUpdate).Returns()
 	}))
@@ -4646,7 +4646,7 @@ func (s *MethodTestSuite) TestWorkspace() {
 			},
 		}
 		dbm.EXPECT().GetWorkspaceAgentByID(gomock.Any(), agt.ID).Return(agt, nil).AnyTimes()
-		dbm.EXPECT().GetWorkspaceByAgentID(gomock.Any(), agt.ID).Return(w, nil).AnyTimes()
+		dbm.EXPECT().GetWorkspaceTableByAgentID(gomock.Any(), agt.ID).Return(w.WorkspaceTable(), nil).AnyTimes()
 		dbm.EXPECT().UpdateWorkspaceAgentStartupByID(gomock.Any(), arg).Return(nil).AnyTimes()
 		check.Args(arg).Asserts(w, policy.ActionUpdate).Returns()
 	}))
@@ -4657,7 +4657,7 @@ func (s *MethodTestSuite) TestWorkspace() {
 			ID:        agt.ID,
 			Directory: "/workspaces/project",
 		}
-		dbm.EXPECT().GetWorkspaceByAgentID(gomock.Any(), agt.ID).Return(w, nil).AnyTimes()
+		dbm.EXPECT().GetWorkspaceTableByAgentID(gomock.Any(), agt.ID).Return(w.WorkspaceTable(), nil).AnyTimes()
 		dbm.EXPECT().UpdateWorkspaceAgentDirectoryByID(gomock.Any(), arg).Return(nil).AnyTimes()
 		check.Args(arg).Asserts(w, policy.ActionUpdateAgent).Returns()
 	}))
@@ -4668,7 +4668,7 @@ func (s *MethodTestSuite) TestWorkspace() {
 			ID:          agt.ID,
 			DisplayApps: []database.DisplayApp{database.DisplayAppVscode},
 		}
-		dbm.EXPECT().GetWorkspaceByAgentID(gomock.Any(), agt.ID).Return(w, nil).AnyTimes()
+		dbm.EXPECT().GetWorkspaceTableByAgentID(gomock.Any(), agt.ID).Return(w.WorkspaceTable(), nil).AnyTimes()
 		dbm.EXPECT().UpdateWorkspaceAgentDisplayAppsByID(gomock.Any(), arg).Return(nil).AnyTimes()
 		check.Args(arg).Asserts(w, policy.ActionUpdateAgent).Returns()
 	}))
@@ -4677,7 +4677,7 @@ func (s *MethodTestSuite) TestWorkspace() {
 		agt := testutil.Fake(s.T(), faker, database.WorkspaceAgent{})
 		log := testutil.Fake(s.T(), faker, database.WorkspaceAgentLog{})
 		arg := database.GetWorkspaceAgentLogsAfterParams{AgentID: agt.ID}
-		dbm.EXPECT().GetWorkspaceByAgentID(gomock.Any(), agt.ID).Return(ws, nil).AnyTimes()
+		dbm.EXPECT().GetWorkspaceTableByAgentID(gomock.Any(), agt.ID).Return(ws.WorkspaceTable(), nil).AnyTimes()
 		dbm.EXPECT().GetWorkspaceAgentByID(gomock.Any(), agt.ID).Return(agt, nil).AnyTimes()
 		dbm.EXPECT().GetWorkspaceAgentLogsAfter(gomock.Any(), arg).Return([]database.WorkspaceAgentLog{log}, nil).AnyTimes()
 		check.Args(arg).Asserts(ws, policy.ActionRead).Returns([]database.WorkspaceAgentLog{log})
@@ -4687,7 +4687,7 @@ func (s *MethodTestSuite) TestWorkspace() {
 		agt := testutil.Fake(s.T(), faker, database.WorkspaceAgent{})
 		app := testutil.Fake(s.T(), faker, database.WorkspaceApp{AgentID: agt.ID})
 		arg := database.GetWorkspaceAppByAgentIDAndSlugParams{AgentID: agt.ID, Slug: app.Slug}
-		dbm.EXPECT().GetWorkspaceByAgentID(gomock.Any(), agt.ID).Return(ws, nil).AnyTimes()
+		dbm.EXPECT().GetWorkspaceTableByAgentID(gomock.Any(), agt.ID).Return(ws.WorkspaceTable(), nil).AnyTimes()
 		dbm.EXPECT().GetWorkspaceAppByAgentIDAndSlug(gomock.Any(), arg).Return(app, nil).AnyTimes()
 		check.Args(arg).Asserts(ws, policy.ActionRead).Returns(app)
 	}))
@@ -4695,7 +4695,7 @@ func (s *MethodTestSuite) TestWorkspace() {
 		ws := testutil.Fake(s.T(), faker, database.Workspace{})
 		appA := testutil.Fake(s.T(), faker, database.WorkspaceApp{})
 		appB := testutil.Fake(s.T(), faker, database.WorkspaceApp{AgentID: appA.AgentID})
-		dbm.EXPECT().GetWorkspaceByAgentID(gomock.Any(), appA.AgentID).Return(ws, nil).AnyTimes()
+		dbm.EXPECT().GetWorkspaceTableByAgentID(gomock.Any(), appA.AgentID).Return(ws.WorkspaceTable(), nil).AnyTimes()
 		dbm.EXPECT().GetWorkspaceAppsByAgentID(gomock.Any(), appA.AgentID).Return([]database.WorkspaceApp{appA, appB}, nil).AnyTimes()
 		check.Args(appA.AgentID).Asserts(ws, policy.ActionRead).Returns(slice.New(appA, appB))
 	}))
@@ -4703,7 +4703,7 @@ func (s *MethodTestSuite) TestWorkspace() {
 		ws := testutil.Fake(s.T(), faker, database.Workspace{})
 		build := testutil.Fake(s.T(), faker, database.WorkspaceBuild{WorkspaceID: ws.ID})
 		dbm.EXPECT().GetWorkspaceBuildByID(gomock.Any(), build.ID).Return(build, nil).AnyTimes()
-		dbm.EXPECT().GetWorkspaceByID(gomock.Any(), ws.ID).Return(ws, nil).AnyTimes()
+		dbm.EXPECT().GetWorkspaceTableByID(gomock.Any(), ws.ID).Return(ws.WorkspaceTable(), nil).AnyTimes()
 		check.Args(build.ID).Asserts(ws, policy.ActionRead).Returns(build)
 	}))
 	s.Run("GetWorkspaceBuildProvisionerStateByID", s.Mocked(func(dbm *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
@@ -4719,14 +4719,14 @@ func (s *MethodTestSuite) TestWorkspace() {
 		ws := testutil.Fake(s.T(), faker, database.Workspace{})
 		build := testutil.Fake(s.T(), faker, database.WorkspaceBuild{WorkspaceID: ws.ID})
 		dbm.EXPECT().GetWorkspaceBuildByJobID(gomock.Any(), build.JobID).Return(build, nil).AnyTimes()
-		dbm.EXPECT().GetWorkspaceByID(gomock.Any(), ws.ID).Return(ws, nil).AnyTimes()
+		dbm.EXPECT().GetWorkspaceTableByID(gomock.Any(), ws.ID).Return(ws.WorkspaceTable(), nil).AnyTimes()
 		check.Args(build.JobID).Asserts(ws, policy.ActionRead).Returns(build)
 	}))
 	s.Run("GetWorkspaceBuildByWorkspaceIDAndBuildNumber", s.Mocked(func(dbm *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
 		ws := testutil.Fake(s.T(), faker, database.Workspace{})
 		build := testutil.Fake(s.T(), faker, database.WorkspaceBuild{WorkspaceID: ws.ID})
 		arg := database.GetWorkspaceBuildByWorkspaceIDAndBuildNumberParams{WorkspaceID: ws.ID, BuildNumber: build.BuildNumber}
-		dbm.EXPECT().GetWorkspaceByID(gomock.Any(), ws.ID).Return(ws, nil).AnyTimes()
+		dbm.EXPECT().GetWorkspaceTableByID(gomock.Any(), ws.ID).Return(ws.WorkspaceTable(), nil).AnyTimes()
 		dbm.EXPECT().GetWorkspaceBuildByWorkspaceIDAndBuildNumber(gomock.Any(), arg).Return(build, nil).AnyTimes()
 		check.Args(arg).Asserts(ws, policy.ActionRead).Returns(build)
 	}))
@@ -4736,7 +4736,7 @@ func (s *MethodTestSuite) TestWorkspace() {
 		p1 := testutil.Fake(s.T(), faker, database.WorkspaceBuildParameter{})
 		p2 := testutil.Fake(s.T(), faker, database.WorkspaceBuildParameter{})
 		dbm.EXPECT().GetWorkspaceBuildByID(gomock.Any(), build.ID).Return(build, nil).AnyTimes()
-		dbm.EXPECT().GetWorkspaceByID(gomock.Any(), ws.ID).Return(ws, nil).AnyTimes()
+		dbm.EXPECT().GetWorkspaceTableByID(gomock.Any(), ws.ID).Return(ws.WorkspaceTable(), nil).AnyTimes()
 		dbm.EXPECT().GetWorkspaceBuildParameters(gomock.Any(), build.ID).Return([]database.WorkspaceBuildParameter{p1, p2}, nil).AnyTimes()
 		check.Args(build.ID).Asserts(ws, policy.ActionRead).Returns([]database.WorkspaceBuildParameter{p1, p2})
 	}))
@@ -4744,7 +4744,7 @@ func (s *MethodTestSuite) TestWorkspace() {
 		ws := testutil.Fake(s.T(), faker, database.Workspace{})
 		b1 := testutil.Fake(s.T(), faker, database.WorkspaceBuild{})
 		arg := database.GetWorkspaceBuildsByWorkspaceIDParams{WorkspaceID: ws.ID}
-		dbm.EXPECT().GetWorkspaceByID(gomock.Any(), ws.ID).Return(ws, nil).AnyTimes()
+		dbm.EXPECT().GetWorkspaceTableByID(gomock.Any(), ws.ID).Return(ws.WorkspaceTable(), nil).AnyTimes()
 		dbm.EXPECT().GetWorkspaceBuildsByWorkspaceID(gomock.Any(), arg).Return([]database.WorkspaceBuild{b1}, nil).AnyTimes()
 		check.Args(arg).Asserts(ws, policy.ActionRead).Returns([]database.WorkspaceBuild{b1})
 	}))
@@ -4754,10 +4754,21 @@ func (s *MethodTestSuite) TestWorkspace() {
 		dbm.EXPECT().GetWorkspaceByAgentID(gomock.Any(), agt.ID).Return(ws, nil).AnyTimes()
 		check.Args(agt.ID).Asserts(ws, policy.ActionRead).Returns(ws)
 	}))
+	s.Run("GetWorkspaceTableByAgentID", s.Mocked(func(dbm *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
+		ws := testutil.Fake(s.T(), faker, database.WorkspaceTable{})
+		agt := testutil.Fake(s.T(), faker, database.WorkspaceAgent{})
+		dbm.EXPECT().GetWorkspaceTableByAgentID(gomock.Any(), agt.ID).Return(ws, nil).AnyTimes()
+		check.Args(agt.ID).Asserts(ws, policy.ActionRead).Returns(ws)
+	}))
+	s.Run("GetWorkspaceTableByID", s.Mocked(func(dbm *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
+		ws := testutil.Fake(s.T(), faker, database.WorkspaceTable{})
+		dbm.EXPECT().GetWorkspaceTableByID(gomock.Any(), ws.ID).Return(ws, nil).AnyTimes()
+		check.Args(ws.ID).Asserts(ws, policy.ActionRead).Returns(ws)
+	}))
 	s.Run("GetWorkspaceAgentsInLatestBuildByWorkspaceID", s.Mocked(func(dbm *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
 		ws := testutil.Fake(s.T(), faker, database.Workspace{})
 		agt := testutil.Fake(s.T(), faker, database.WorkspaceAgent{})
-		dbm.EXPECT().GetWorkspaceByID(gomock.Any(), ws.ID).Return(ws, nil).AnyTimes()
+		dbm.EXPECT().GetWorkspaceTableByID(gomock.Any(), ws.ID).Return(ws.WorkspaceTable(), nil).AnyTimes()
 		dbm.EXPECT().GetWorkspaceAgentsInLatestBuildByWorkspaceID(gomock.Any(), ws.ID).Return([]database.WorkspaceAgent{agt}, nil).AnyTimes()
 		check.Args(ws.ID).Asserts(ws, policy.ActionRead).Returns([]database.WorkspaceAgent{agt})
 	}))
@@ -4765,8 +4776,8 @@ func (s *MethodTestSuite) TestWorkspace() {
 		ws := testutil.Fake(s.T(), faker, database.Workspace{})
 		unauthorizedWorkspaceID := uuid.New()
 		ids := []uuid.UUID{ws.ID, unauthorizedWorkspaceID}
-		dbm.EXPECT().GetWorkspaceByID(gomock.Any(), ws.ID).Return(ws, nil).AnyTimes()
-		dbm.EXPECT().GetWorkspaceByID(gomock.Any(), unauthorizedWorkspaceID).Return(database.Workspace{}, sql.ErrNoRows).AnyTimes()
+		dbm.EXPECT().GetWorkspaceTableByID(gomock.Any(), ws.ID).Return(ws.WorkspaceTable(), nil).AnyTimes()
+		dbm.EXPECT().GetWorkspaceTableByID(gomock.Any(), unauthorizedWorkspaceID).Return(database.WorkspaceTable{}, sql.ErrNoRows).AnyTimes()
 		check.Args(ids).Asserts(ws, policy.ActionRead).Errors(xerrors.Errorf("fetch object: %w", sql.ErrNoRows))
 	}))
 	s.Run("GetWorkspaceByOwnerIDAndName", s.Mocked(func(dbm *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
@@ -4787,7 +4798,7 @@ func (s *MethodTestSuite) TestWorkspace() {
 		dbm.EXPECT().GetWorkspaceResourceByID(gomock.Any(), res.ID).Return(res, nil).AnyTimes()
 		dbm.EXPECT().GetProvisionerJobByID(gomock.Any(), res.JobID).Return(job, nil).AnyTimes()
 		dbm.EXPECT().GetWorkspaceBuildByJobID(gomock.Any(), res.JobID).Return(build, nil).AnyTimes()
-		dbm.EXPECT().GetWorkspaceByID(gomock.Any(), build.WorkspaceID).Return(ws, nil).AnyTimes()
+		dbm.EXPECT().GetWorkspaceTableByID(gomock.Any(), build.WorkspaceID).Return(ws.WorkspaceTable(), nil).AnyTimes()
 		check.Args(res.ID).Asserts(ws, policy.ActionRead).Returns(res)
 	}))
 	s.Run("GetWorkspaceBuildMetricsByResourceID", s.Mocked(func(dbm *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
@@ -4798,7 +4809,7 @@ func (s *MethodTestSuite) TestWorkspace() {
 		dbm.EXPECT().GetWorkspaceResourceByID(gomock.Any(), res.ID).Return(res, nil).AnyTimes()
 		dbm.EXPECT().GetProvisionerJobByID(gomock.Any(), res.JobID).Return(job, nil).AnyTimes()
 		dbm.EXPECT().GetWorkspaceBuildByJobID(gomock.Any(), res.JobID).Return(build, nil).AnyTimes()
-		dbm.EXPECT().GetWorkspaceByID(gomock.Any(), build.WorkspaceID).Return(ws, nil).AnyTimes()
+		dbm.EXPECT().GetWorkspaceTableByID(gomock.Any(), build.WorkspaceID).Return(ws.WorkspaceTable(), nil).AnyTimes()
 		dbm.EXPECT().GetWorkspaceBuildMetricsByResourceID(gomock.Any(), res.ID).Return(database.GetWorkspaceBuildMetricsByResourceIDRow{}, nil).AnyTimes()
 		check.Args(res.ID).Asserts(ws, policy.ActionRead).Returns(database.GetWorkspaceBuildMetricsByResourceIDRow{})
 	}))
@@ -5177,7 +5188,7 @@ func (s *MethodTestSuite) TestWorkspace() {
 		b := testutil.Fake(s.T(), faker, database.WorkspaceBuild{WorkspaceID: w.ID})
 		arg := database.UpdateWorkspaceBuildDeadlineByIDParams{ID: b.ID, UpdatedAt: b.UpdatedAt, Deadline: b.Deadline}
 		dbm.EXPECT().GetWorkspaceBuildByID(gomock.Any(), b.ID).Return(b, nil).AnyTimes()
-		dbm.EXPECT().GetWorkspaceByID(gomock.Any(), w.ID).Return(w, nil).AnyTimes()
+		dbm.EXPECT().GetWorkspaceTableByID(gomock.Any(), w.ID).Return(w.WorkspaceTable(), nil).AnyTimes()
 		dbm.EXPECT().UpdateWorkspaceBuildDeadlineByID(gomock.Any(), arg).Return(nil).AnyTimes()
 		check.Args(arg).Asserts(w, policy.ActionUpdate)
 	}))
@@ -5219,7 +5230,7 @@ func (s *MethodTestSuite) TestWorkspace() {
 		agt := testutil.Fake(s.T(), faker, database.WorkspaceAgent{ResourceID: res.ID})
 		_ = testutil.Fake(s.T(), faker, database.WorkspaceApp{AgentID: agt.ID})
 
-		dbm.EXPECT().GetWorkspaceByID(gomock.Any(), w.ID).Return(w, nil).AnyTimes()
+		dbm.EXPECT().GetWorkspaceTableByID(gomock.Any(), w.ID).Return(w.WorkspaceTable(), nil).AnyTimes()
 		dbm.EXPECT().GetWorkspaceBuildByID(gomock.Any(), b.ID).Return(b, nil).AnyTimes()
 		dbm.EXPECT().UpdateWorkspaceBuildFlagsByID(gomock.Any(), gomock.Any()).Return(nil).AnyTimes()
 		check.Args(database.UpdateWorkspaceBuildFlagsByIDParams{
@@ -5304,7 +5315,7 @@ func (s *MethodTestSuite) TestWorkspace() {
 		w := testutil.Fake(s.T(), faker, database.Workspace{})
 		agt := testutil.Fake(s.T(), faker, database.WorkspaceAgent{})
 		d := testutil.Fake(s.T(), faker, database.WorkspaceAgentDevcontainer{WorkspaceAgentID: agt.ID})
-		dbm.EXPECT().GetWorkspaceByAgentID(gomock.Any(), agt.ID).Return(w, nil).AnyTimes()
+		dbm.EXPECT().GetWorkspaceTableByAgentID(gomock.Any(), agt.ID).Return(w.WorkspaceTable(), nil).AnyTimes()
 		dbm.EXPECT().GetWorkspaceAgentByID(gomock.Any(), agt.ID).Return(agt, nil).AnyTimes()
 		dbm.EXPECT().GetWorkspaceAgentDevcontainersByAgentID(gomock.Any(), agt.ID).Return([]database.WorkspaceAgentDevcontainer{d}, nil).AnyTimes()
 		check.Args(agt.ID).Asserts(w, policy.ActionRead).Returns([]database.WorkspaceAgentDevcontainer{d})
@@ -5970,7 +5981,7 @@ func (s *MethodTestSuite) TestSystemFunctions() {
 		ws := testutil.Fake(s.T(), faker, database.Workspace{})
 		parent := testutil.Fake(s.T(), faker, database.WorkspaceAgent{})
 		child := testutil.Fake(s.T(), faker, database.WorkspaceAgent{ParentID: uuid.NullUUID{Valid: true, UUID: parent.ID}})
-		dbm.EXPECT().GetWorkspaceByAgentID(gomock.Any(), parent.ID).Return(ws, nil).AnyTimes()
+		dbm.EXPECT().GetWorkspaceTableByAgentID(gomock.Any(), parent.ID).Return(ws.WorkspaceTable(), nil).AnyTimes()
 		dbm.EXPECT().GetWorkspaceAgentsByParentID(gomock.Any(), parent.ID).Return([]database.WorkspaceAgent{child}, nil).AnyTimes()
 		check.Args(parent.ID).Asserts(ws, policy.ActionRead)
 	}))
@@ -5986,7 +5997,7 @@ func (s *MethodTestSuite) TestSystemFunctions() {
 		ws := testutil.Fake(s.T(), faker, database.Workspace{})
 		agent := testutil.Fake(s.T(), faker, database.WorkspaceAgent{})
 		arg := database.UpsertWorkspaceAppParams{ID: uuid.New(), AgentID: agent.ID, Health: database.WorkspaceAppHealthDisabled, SharingLevel: database.AppSharingLevelOwner, OpenIn: database.WorkspaceAppOpenInSlimWindow}
-		dbm.EXPECT().GetWorkspaceByAgentID(gomock.Any(), agent.ID).Return(ws, nil).AnyTimes()
+		dbm.EXPECT().GetWorkspaceTableByAgentID(gomock.Any(), agent.ID).Return(ws.WorkspaceTable(), nil).AnyTimes()
 		dbm.EXPECT().UpsertWorkspaceApp(gomock.Any(), arg).Return(testutil.Fake(s.T(), faker, database.WorkspaceApp{AgentID: agent.ID}), nil).AnyTimes()
 		check.Args(arg).Asserts(ws, policy.ActionUpdate)
 	}))
@@ -6394,7 +6405,7 @@ func (s *MethodTestSuite) TestSystemFunctions() {
 		ws := testutil.Fake(s.T(), faker, database.Workspace{ID: b.WorkspaceID})
 		dbm.EXPECT().GetProvisionerJobByID(gomock.Any(), j.ID).Return(j, nil).AnyTimes()
 		dbm.EXPECT().GetWorkspaceBuildByJobID(gomock.Any(), j.ID).Return(b, nil).AnyTimes()
-		dbm.EXPECT().GetWorkspaceByID(gomock.Any(), b.WorkspaceID).Return(ws, nil).AnyTimes()
+		dbm.EXPECT().GetWorkspaceTableByID(gomock.Any(), b.WorkspaceID).Return(ws.WorkspaceTable(), nil).AnyTimes()
 		dbm.EXPECT().GetProvisionerJobTimingsByJobID(gomock.Any(), j.ID).Return([]database.ProvisionerJobTiming{}, nil).AnyTimes()
 		check.Args(j.ID).Asserts(ws, policy.ActionRead)
 	}))
@@ -6481,7 +6492,7 @@ func (s *MethodTestSuite) TestSystemFunctions() {
 		b := testutil.Fake(s.T(), faker, database.WorkspaceBuild{JobID: j.ID})
 		w := testutil.Fake(s.T(), faker, database.Workspace{ID: b.WorkspaceID})
 		dbm.EXPECT().GetWorkspaceBuildByJobID(gomock.Any(), j.ID).Return(b, nil).AnyTimes()
-		dbm.EXPECT().GetWorkspaceByID(gomock.Any(), b.WorkspaceID).Return(w, nil).AnyTimes()
+		dbm.EXPECT().GetWorkspaceTableByID(gomock.Any(), b.WorkspaceID).Return(w.WorkspaceTable(), nil).AnyTimes()
 		check.Args(j.ID).Asserts(w, policy.ActionRead).Returns(j)
 	}))
 	s.Run("TemplateVersion/GetProvisionerJobByIDForUpdate", s.Mocked(func(dbm *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
@@ -7169,7 +7180,7 @@ func (s *MethodTestSuite) TestResourcesMonitor() {
 		w := testutil.Fake(s.T(), faker, database.Workspace{})
 		agt := testutil.Fake(s.T(), faker, database.WorkspaceAgent{})
 		monitor := testutil.Fake(s.T(), faker, database.WorkspaceAgentMemoryResourceMonitor{})
-		dbm.EXPECT().GetWorkspaceByAgentID(gomock.Any(), agt.ID).Return(w, nil).AnyTimes()
+		dbm.EXPECT().GetWorkspaceTableByAgentID(gomock.Any(), agt.ID).Return(w.WorkspaceTable(), nil).AnyTimes()
 		dbm.EXPECT().FetchMemoryResourceMonitorsByAgentID(gomock.Any(), agt.ID).Return(monitor, nil).AnyTimes()
 		check.Args(agt.ID).Asserts(w, policy.ActionRead).Returns(monitor)
 	}))
@@ -7180,7 +7191,7 @@ func (s *MethodTestSuite) TestResourcesMonitor() {
 		monitors := []database.WorkspaceAgentVolumeResourceMonitor{
 			testutil.Fake(s.T(), faker, database.WorkspaceAgentVolumeResourceMonitor{}),
 		}
-		dbm.EXPECT().GetWorkspaceByAgentID(gomock.Any(), agt.ID).Return(w, nil).AnyTimes()
+		dbm.EXPECT().GetWorkspaceTableByAgentID(gomock.Any(), agt.ID).Return(w.WorkspaceTable(), nil).AnyTimes()
 		dbm.EXPECT().FetchVolumesResourceMonitorsByAgentID(gomock.Any(), agt.ID).Return(monitors, nil).AnyTimes()
 		check.Args(agt.ID).Asserts(w, policy.ActionRead).Returns(monitors)
 	}))
@@ -7193,7 +7204,7 @@ func (s *MethodTestSuite) TestWorkspaceAgentContext() {
 		arg := database.UpsertWorkspaceAgentContextSnapshotParams{
 			WorkspaceAgentID: agt.ID,
 		}
-		dbm.EXPECT().GetWorkspaceByAgentID(gomock.Any(), agt.ID).Return(w, nil).AnyTimes()
+		dbm.EXPECT().GetWorkspaceTableByAgentID(gomock.Any(), agt.ID).Return(w.WorkspaceTable(), nil).AnyTimes()
 		dbm.EXPECT().UpsertWorkspaceAgentContextSnapshot(gomock.Any(), arg).Return(database.WorkspaceAgentContextSnapshot{}, nil).AnyTimes()
 		check.Args(arg).Asserts(w, policy.ActionUpdate)
 	}))
@@ -7207,7 +7218,7 @@ func (s *MethodTestSuite) TestWorkspaceAgentContext() {
 			Body:             []byte(`{}`),
 			Status:           database.WorkspaceAgentContextResourceStatusOk,
 		}
-		dbm.EXPECT().GetWorkspaceByAgentID(gomock.Any(), agt.ID).Return(w, nil).AnyTimes()
+		dbm.EXPECT().GetWorkspaceTableByAgentID(gomock.Any(), agt.ID).Return(w.WorkspaceTable(), nil).AnyTimes()
 		dbm.EXPECT().UpsertWorkspaceAgentContextResource(gomock.Any(), arg).Return(database.WorkspaceAgentContextResource{}, nil).AnyTimes()
 		check.Args(arg).Asserts(w, policy.ActionUpdate)
 	}))
@@ -7218,7 +7229,7 @@ func (s *MethodTestSuite) TestWorkspaceAgentContext() {
 			WorkspaceAgentID: agt.ID,
 			ActiveSources:    []string{"/workspace/AGENTS.md"},
 		}
-		dbm.EXPECT().GetWorkspaceByAgentID(gomock.Any(), agt.ID).Return(w, nil).AnyTimes()
+		dbm.EXPECT().GetWorkspaceTableByAgentID(gomock.Any(), agt.ID).Return(w.WorkspaceTable(), nil).AnyTimes()
 		dbm.EXPECT().DeleteStaleWorkspaceAgentContextResources(gomock.Any(), arg).Return(nil).AnyTimes()
 		// Stale-resource deletion is part of updating the agent's
 		// context state, so it asserts ActionUpdate on the workspace.
@@ -7227,14 +7238,14 @@ func (s *MethodTestSuite) TestWorkspaceAgentContext() {
 	s.Run("GetLatestWorkspaceAgentContextSnapshot", s.Mocked(func(dbm *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
 		w := testutil.Fake(s.T(), faker, database.Workspace{})
 		agt := testutil.Fake(s.T(), faker, database.WorkspaceAgent{})
-		dbm.EXPECT().GetWorkspaceByAgentID(gomock.Any(), agt.ID).Return(w, nil).AnyTimes()
+		dbm.EXPECT().GetWorkspaceTableByAgentID(gomock.Any(), agt.ID).Return(w.WorkspaceTable(), nil).AnyTimes()
 		dbm.EXPECT().GetLatestWorkspaceAgentContextSnapshot(gomock.Any(), agt.ID).Return(database.WorkspaceAgentContextSnapshot{}, nil).AnyTimes()
 		check.Args(agt.ID).Asserts(w, policy.ActionRead)
 	}))
 	s.Run("ListWorkspaceAgentContextResources", s.Mocked(func(dbm *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
 		w := testutil.Fake(s.T(), faker, database.Workspace{})
 		agt := testutil.Fake(s.T(), faker, database.WorkspaceAgent{})
-		dbm.EXPECT().GetWorkspaceByAgentID(gomock.Any(), agt.ID).Return(w, nil).AnyTimes()
+		dbm.EXPECT().GetWorkspaceTableByAgentID(gomock.Any(), agt.ID).Return(w.WorkspaceTable(), nil).AnyTimes()
 		dbm.EXPECT().ListWorkspaceAgentContextResources(gomock.Any(), agt.ID).Return(nil, nil).AnyTimes()
 		check.Args(agt.ID).Asserts(w, policy.ActionRead)
 	}))
@@ -8783,7 +8794,7 @@ func TestGetLatestWorkspaceBuildByWorkspaceID_FastPath(t *testing.T) {
 		ctrl := gomock.NewController(t)
 		dbm := dbmock.NewMockStore(ctrl)
 
-		dbm.EXPECT().GetWorkspaceByID(gomock.Any(), wsID).Return(workspace, nil).AnyTimes()
+		dbm.EXPECT().GetWorkspaceTableByID(gomock.Any(), wsID).Return(workspace.WorkspaceTable(), nil).AnyTimes()
 		dbm.EXPECT().GetLatestWorkspaceBuildByWorkspaceID(gomock.Any(), workspace.ID).Return(build, nil).AnyTimes()
 		dbm.EXPECT().Wrappers().Return([]string{})
 
@@ -8862,7 +8873,7 @@ func TestGetWorkspaceAgentByID_FastPath(t *testing.T) {
 
 		mockDB.EXPECT().Wrappers().Return([]string{})
 		// GetWorkspaceByAgentID SHOULD be called
-		mockDB.EXPECT().GetWorkspaceByAgentID(gomock.Any(), agentID).Return(workspace, nil)
+		mockDB.EXPECT().GetWorkspaceTableByAgentID(gomock.Any(), agentID).Return(workspace.WorkspaceTable(), nil)
 		mockDB.EXPECT().GetWorkspaceAgentByID(gomock.Any(), agentID).Return(agent, nil)
 
 		q := dbauthz.New(mockDB, authorizer, slogtest.Make(t, nil), rbactest.AccessControlStorePointer())
@@ -8969,7 +8980,7 @@ func TestAuthorizeProvisionerJob_SystemFastPath(t *testing.T) {
 		mockDB.EXPECT().Wrappers().Return([]string{})
 		mockDB.EXPECT().GetProvisionerJobByID(gomock.Any(), jobID).Return(job, nil)
 		mockDB.EXPECT().GetWorkspaceBuildByJobID(gomock.Any(), jobID).Return(build, nil)
-		mockDB.EXPECT().GetWorkspaceByID(gomock.Any(), wsID).Return(workspace, nil)
+		mockDB.EXPECT().GetWorkspaceTableByID(gomock.Any(), wsID).Return(workspace.WorkspaceTable(), nil)
 
 		q := dbauthz.New(mockDB, authorizer, slogtest.Make(t, nil), rbactest.AccessControlStorePointer())
 		ctx := dbauthz.As(context.Background(), auditor)
@@ -9112,7 +9123,7 @@ func TestAuthorizeProvisionerJob_ProvisionerdWorkspaceBuild(t *testing.T) {
 			mockDB.EXPECT().GetProvisionerJobByID(gomock.Any(), job.ID).Return(job, nil)
 			if tc.cascade {
 				mockDB.EXPECT().GetWorkspaceBuildByJobID(gomock.Any(), job.ID).Return(build, nil)
-				mockDB.EXPECT().GetWorkspaceByID(gomock.Any(), workspace.ID).Return(workspace, nil)
+				mockDB.EXPECT().GetWorkspaceTableByID(gomock.Any(), workspace.ID).Return(workspace.WorkspaceTable(), nil)
 			}
 
 			q := dbauthz.New(mockDB, authorizer, slogtest.Make(t, &slogtest.Options{IgnoreErrors: true}), rbactest.AccessControlStorePointer())

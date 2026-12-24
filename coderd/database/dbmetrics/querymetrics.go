@@ -4584,6 +4584,22 @@ func (m queryMetricsStore) GetWorkspaceSecretsHistory(ctx context.Context, arg d
 	return r0, r1
 }
 
+func (m queryMetricsStore) GetWorkspaceTableByAgentID(ctx context.Context, agentID uuid.UUID) (database.WorkspaceTable, error) {
+	start := time.Now()
+	r0, r1 := m.s.GetWorkspaceTableByAgentID(ctx, agentID)
+	m.queryLatencies.WithLabelValues("GetWorkspaceTableByAgentID").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "GetWorkspaceTableByAgentID").Inc()
+	return r0, r1
+}
+
+func (m queryMetricsStore) GetWorkspaceTableByID(ctx context.Context, id uuid.UUID) (database.WorkspaceTable, error) {
+	start := time.Now()
+	r0, r1 := m.s.GetWorkspaceTableByID(ctx, id)
+	m.queryLatencies.WithLabelValues("GetWorkspaceTableByID").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "GetWorkspaceTableByID").Inc()
+	return r0, r1
+}
+
 func (m queryMetricsStore) GetWorkspaceUniqueOwnerCountByTemplateIDs(ctx context.Context, templateIds []uuid.UUID) ([]database.GetWorkspaceUniqueOwnerCountByTemplateIDsRow, error) {
 	start := time.Now()
 	r0, r1 := m.s.GetWorkspaceUniqueOwnerCountByTemplateIDs(ctx, templateIds)

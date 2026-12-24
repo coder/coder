@@ -23343,3 +23343,59 @@ func TestGetWorkspaceBuildParametersByBuildIDsAndNames(t *testing.T) {
 		"agent_relay_cursor_pool_name": "pool",
 	}, got)
 }
+
+// TestGetWorkspaceTable verifies that the base table lookups used for
+// authorization return the same workspace, and so the same RBAC object, as
+// the workspaces_expanded lookups they replace, including dormancy and ACLs.
+func TestGetWorkspaceTable(t *testing.T) {
+	t.Parallel()
+
+	db, _ := dbtestutil.NewDB(t)
+	ctx := testutil.Context(t, testutil.WaitLong)
+	org := dbgen.Organization(t, db, database.Organization{})
+	owner := dbgen.User(t, db, database.User{})
+	group := dbgen.Group(t, db, database.Group{OrganizationID: org.ID})
+	resp := dbfake.WorkspaceBuild(t, db, database.WorkspaceTable{
+		OrganizationID: org.ID,
+		OwnerID:        owner.ID,
+	}).WithAgent().Do()
+	ws := resp.Workspace
+	agentID := resp.Agents[0].ID
+
+	err := db.UpdateWorkspaceACLByID(ctx, database.UpdateWorkspaceACLByIDParams{
+		ID: ws.ID,
+		GroupACL: database.WorkspaceACL{
+			group.ID.String(): {Permissions: []policy.Action{policy.ActionRead}},
+		},
+		UserACL: database.WorkspaceACL{
+			uuid.NewString(): {Permissions: []policy.Action{policy.ActionUpdate}},
+		},
+	})
+	require.NoError(t, err)
+	_, err = db.UpdateWorkspaceDormantDeletingAt(ctx, database.UpdateWorkspaceDormantDeletingAtParams{
+		ID:        ws.ID,
+		DormantAt: sql.NullTime{Time: dbtime.Now(), Valid: true},
+	})
+	require.NoError(t, err)
+
+	expanded, err := db.GetWorkspaceByID(ctx, ws.ID)
+	require.NoError(t, err)
+	expandedByAgent, err := db.GetWorkspaceByAgentID(ctx, agentID)
+	require.NoError(t, err)
+	require.Equal(t, rbac.ResourceWorkspaceDormant.Type, expanded.RBACObject().Type)
+
+	byID, err := db.GetWorkspaceTableByID(ctx, ws.ID)
+	require.NoError(t, err)
+	require.Equal(t, expanded.WorkspaceTable(), byID)
+	require.Equal(t, expanded.RBACObject(), byID.RBACObject())
+
+	byAgent, err := db.GetWorkspaceTableByAgentID(ctx, agentID)
+	require.NoError(t, err)
+	require.Equal(t, expandedByAgent.WorkspaceTable(), byAgent)
+	require.Equal(t, expandedByAgent.RBACObject(), byAgent.RBACObject())
+
+	_, err = db.GetWorkspaceTableByID(ctx, uuid.New())
+	require.ErrorIs(t, err, sql.ErrNoRows)
+	_, err = db.GetWorkspaceTableByAgentID(ctx, uuid.New())
+	require.ErrorIs(t, err, sql.ErrNoRows)
+}

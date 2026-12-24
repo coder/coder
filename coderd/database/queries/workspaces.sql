@@ -97,6 +97,50 @@ WHERE
 			)
 	);
 
+-- name: GetWorkspaceTableByID :one
+-- GetWorkspaceTableByID reads only the workspaces base table. Use it for
+-- authorization checks that need no display fields, since it avoids the
+-- joins of workspaces_expanded. Every workspace has an owner, organization,
+-- and template (non-null restricted foreign keys), so the expanded view's
+-- inner joins never drop a row this query returns.
+SELECT
+	*
+FROM
+	workspaces
+WHERE
+	id = @id;
+
+-- name: GetWorkspaceTableByAgentID :one
+-- GetWorkspaceTableByAgentID is GetWorkspaceByAgentID without the joins of
+-- workspaces_expanded. See GetWorkspaceTableByID.
+SELECT
+	*
+FROM
+	workspaces
+WHERE
+	workspaces.id = (
+		SELECT
+			workspace_id
+		FROM
+			workspace_builds
+		WHERE
+			workspace_builds.job_id = (
+				SELECT
+					job_id
+				FROM
+					workspace_resources
+				WHERE
+					workspace_resources.id = (
+						SELECT
+							resource_id
+						FROM
+							workspace_agents
+						WHERE
+							workspace_agents.id = @agent_id
+					)
+			)
+	);
+
 -- name: GetWorkspaces :many
 WITH
 -- build_params is used to filter by build parameters if present.

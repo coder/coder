@@ -46658,6 +46658,104 @@ func (q *sqlQuerier) GetWorkspaceLastUsedForMetrics(ctx context.Context) ([]GetW
 	return items, nil
 }
 
+const getWorkspaceTableByAgentID = `-- name: GetWorkspaceTableByAgentID :one
+SELECT
+	id, created_at, updated_at, owner_id, organization_id, template_id, deleted, name, autostart_schedule, ttl, last_used_at, dormant_at, deleting_at, automatic_updates, favorite, next_start_at, group_acl, user_acl
+FROM
+	workspaces
+WHERE
+	workspaces.id = (
+		SELECT
+			workspace_id
+		FROM
+			workspace_builds
+		WHERE
+			workspace_builds.job_id = (
+				SELECT
+					job_id
+				FROM
+					workspace_resources
+				WHERE
+					workspace_resources.id = (
+						SELECT
+							resource_id
+						FROM
+							workspace_agents
+						WHERE
+							workspace_agents.id = $1
+					)
+			)
+	)
+`
+
+// GetWorkspaceTableByAgentID is GetWorkspaceByAgentID without the joins of
+// workspaces_expanded. See GetWorkspaceTableByID.
+func (q *sqlQuerier) GetWorkspaceTableByAgentID(ctx context.Context, agentID uuid.UUID) (WorkspaceTable, error) {
+	row := q.db.QueryRowContext(ctx, getWorkspaceTableByAgentID, agentID)
+	var i WorkspaceTable
+	err := row.Scan(
+		&i.ID,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.OwnerID,
+		&i.OrganizationID,
+		&i.TemplateID,
+		&i.Deleted,
+		&i.Name,
+		&i.AutostartSchedule,
+		&i.TTL,
+		&i.LastUsedAt,
+		&i.DormantAt,
+		&i.DeletingAt,
+		&i.AutomaticUpdates,
+		&i.Favorite,
+		&i.NextStartAt,
+		&i.GroupACL,
+		&i.UserACL,
+	)
+	return i, err
+}
+
+const getWorkspaceTableByID = `-- name: GetWorkspaceTableByID :one
+SELECT
+	id, created_at, updated_at, owner_id, organization_id, template_id, deleted, name, autostart_schedule, ttl, last_used_at, dormant_at, deleting_at, automatic_updates, favorite, next_start_at, group_acl, user_acl
+FROM
+	workspaces
+WHERE
+	id = $1
+`
+
+// GetWorkspaceTableByID reads only the workspaces base table. Use it for
+// authorization checks that need no display fields, since it avoids the
+// joins of workspaces_expanded. Every workspace has an owner, organization,
+// and template (non-null restricted foreign keys), so the expanded view's
+// inner joins never drop a row this query returns.
+func (q *sqlQuerier) GetWorkspaceTableByID(ctx context.Context, id uuid.UUID) (WorkspaceTable, error) {
+	row := q.db.QueryRowContext(ctx, getWorkspaceTableByID, id)
+	var i WorkspaceTable
+	err := row.Scan(
+		&i.ID,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.OwnerID,
+		&i.OrganizationID,
+		&i.TemplateID,
+		&i.Deleted,
+		&i.Name,
+		&i.AutostartSchedule,
+		&i.TTL,
+		&i.LastUsedAt,
+		&i.DormantAt,
+		&i.DeletingAt,
+		&i.AutomaticUpdates,
+		&i.Favorite,
+		&i.NextStartAt,
+		&i.GroupACL,
+		&i.UserACL,
+	)
+	return i, err
+}
+
 const getWorkspaceUniqueOwnerCountByTemplateIDs = `-- name: GetWorkspaceUniqueOwnerCountByTemplateIDs :many
 SELECT templates.id AS template_id, COUNT(DISTINCT workspaces.owner_id) AS unique_owners_sum
 FROM templates
