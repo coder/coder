@@ -32,6 +32,7 @@ SET
 WHERE
 	chat_id = @chat_id
 	AND proposal_file_id IS NOT DISTINCT FROM sqlc.narg('expected_proposal_file_id') :: uuid
+	AND closed_at IS NULL
 RETURNING *;
 
 -- name: ResolveTemplateDraftProposal :one
@@ -49,4 +50,55 @@ SET
 WHERE
 	chat_id = @chat_id
 	AND proposal_file_id IS NOT NULL
+	AND closed_at IS NULL
+RETURNING *;
+
+-- name: SetTemplateDraftAcceptedFiles :one
+-- Stores files the user edited by hand as the accepted files. It applies
+-- only when the draft still holds the accepted files the caller read and no
+-- proposal waits. No row is returned otherwise.
+UPDATE
+	template_drafts
+SET
+	accepted_file_id = @accepted_file_id :: uuid,
+	hand_edited = true,
+	updated_at = @updated_at
+WHERE
+	chat_id = @chat_id
+	AND accepted_file_id = @expected_accepted_file_id :: uuid
+	AND proposal_file_id IS NULL
+	AND closed_at IS NULL
+RETURNING *;
+
+-- name: SetTemplateDraftCheck :exec
+-- Records the newest check and the fingerprint of the files it runs on.
+UPDATE
+	template_drafts
+SET
+	check_job_id = @check_job_id :: uuid,
+	check_fingerprint = @check_fingerprint,
+	updated_at = @updated_at
+WHERE
+	chat_id = @chat_id;
+
+-- name: ClearTemplateDraftHandEdited :exec
+UPDATE
+	template_drafts
+SET
+	hand_edited = false
+WHERE
+	chat_id = @chat_id;
+
+-- name: CloseTemplateDraft :one
+-- Closes the draft once it is published. No row is returned when it was
+-- already closed.
+UPDATE
+	template_drafts
+SET
+	published_version_id = @published_version_id :: uuid,
+	closed_at = @closed_at :: timestamptz,
+	updated_at = @closed_at :: timestamptz
+WHERE
+	chat_id = @chat_id
+	AND closed_at IS NULL
 RETURNING *;

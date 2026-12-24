@@ -2419,6 +2419,13 @@ func (q *querier) ClearChatDiffStatusPR(ctx context.Context, arg database.ClearC
 	return q.db.ClearChatDiffStatusPR(ctx, arg)
 }
 
+func (q *querier) ClearTemplateDraftHandEdited(ctx context.Context, chatID uuid.UUID) error {
+	if err := q.authorizeChatByID(ctx, chatID, policy.ActionUpdate); err != nil {
+		return err
+	}
+	return q.db.ClearTemplateDraftHandEdited(ctx, chatID)
+}
+
 func (q *querier) ClearWorkspaceSecretsBeforeBuild(ctx context.Context, arg database.ClearWorkspaceSecretsBeforeBuildParams) error {
 	workspace, err := q.db.GetWorkspaceByID(ctx, arg.WorkspaceID)
 	if err != nil {
@@ -2439,6 +2446,13 @@ func (q *querier) ClearWorkspaceSecretsByWorkspaceID(ctx context.Context, worksp
 		return err
 	}
 	return q.db.ClearWorkspaceSecretsByWorkspaceID(ctx, workspaceID)
+}
+
+func (q *querier) CloseTemplateDraft(ctx context.Context, arg database.CloseTemplateDraftParams) (database.TemplateDraft, error) {
+	if err := q.authorizeChatByID(ctx, arg.ChatID, policy.ActionUpdate); err != nil {
+		return database.TemplateDraft{}, err
+	}
+	return q.db.CloseTemplateDraft(ctx, arg)
 }
 
 func (q *querier) CountAIBridgeSessions(ctx context.Context, arg database.CountAIBridgeSessionsParams) (int64, error) {
@@ -8341,6 +8355,21 @@ func (q *querier) PinChatProject(ctx context.Context, arg database.PinChatProjec
 	return q.db.PinChatProject(ctx, arg)
 }
 
+func (q *querier) PublishHiddenTemplateVersion(ctx context.Context, arg database.PublishHiddenTemplateVersionParams) (uuid.UUID, error) {
+	v, err := q.db.GetTemplateVersionByID(ctx, arg.ID)
+	if err != nil {
+		return uuid.Nil, err
+	}
+	tpl, err := q.db.GetTemplateByID(ctx, v.TemplateID.UUID)
+	if err != nil {
+		return uuid.Nil, err
+	}
+	if err := q.authorizeContext(ctx, policy.ActionUpdate, tpl); err != nil {
+		return uuid.Nil, err
+	}
+	return q.db.PublishHiddenTemplateVersion(ctx, arg)
+}
+
 func (q *querier) ReduceWorkspaceAgentShareLevelToAuthenticatedByTemplate(ctx context.Context, templateID uuid.UUID) error {
 	template, err := q.db.GetTemplateByID(ctx, templateID)
 	if err != nil {
@@ -8467,6 +8496,20 @@ func (q *querier) SetChatContextSnapshot(ctx context.Context, arg database.SetCh
 // and reads no data, like SetTransactionLockTimeout.
 func (q *querier) SetQuotaCommitTimeouts(ctx context.Context, arg database.SetQuotaCommitTimeoutsParams) (database.SetQuotaCommitTimeoutsRow, error) {
 	return q.db.SetQuotaCommitTimeouts(ctx, arg)
+}
+
+func (q *querier) SetTemplateDraftAcceptedFiles(ctx context.Context, arg database.SetTemplateDraftAcceptedFilesParams) (database.TemplateDraft, error) {
+	if err := q.authorizeChatByID(ctx, arg.ChatID, policy.ActionUpdate); err != nil {
+		return database.TemplateDraft{}, err
+	}
+	return q.db.SetTemplateDraftAcceptedFiles(ctx, arg)
+}
+
+func (q *querier) SetTemplateDraftCheck(ctx context.Context, arg database.SetTemplateDraftCheckParams) error {
+	if err := q.authorizeChatByID(ctx, arg.ChatID, policy.ActionUpdate); err != nil {
+		return err
+	}
+	return q.db.SetTemplateDraftCheck(ctx, arg)
 }
 
 func (q *querier) SetTemplateDraftProposal(ctx context.Context, arg database.SetTemplateDraftProposalParams) (database.TemplateDraft, error) {

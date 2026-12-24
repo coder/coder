@@ -1285,7 +1285,8 @@ title: Schemas
     "max_prompt_bytes": 0,
     "max_queued_messages_per_chat": 0,
     "max_steps_per_turn": 0,
-    "stream_silence_timeout": 0
+    "stream_silence_timeout": 0,
+    "template_writing_disabled": true
   }
 }
 ```
@@ -3692,7 +3693,8 @@ AuthorizationObject can represent a "set" of objects, such as: all workspaces in
   "max_prompt_bytes": 0,
   "max_queued_messages_per_chat": 0,
   "max_steps_per_turn": 0,
-  "stream_silence_timeout": 0
+  "stream_silence_timeout": 0,
+  "template_writing_disabled": true
 }
 ```
 
@@ -3714,6 +3716,7 @@ AuthorizationObject can represent a "set" of objects, such as: all workspaces in
 | `max_queued_messages_per_chat`     | integer                    | false    |              | The maximum number of messages that can be queued in a chat.                                                          |
 | `max_steps_per_turn`               | integer                    | false    |              | The maximum number of steps in a chat turn.                                                                           |
 | `stream_silence_timeout`           | integer                    | false    |              |                                                                                                                       |
+| `template_writing_disabled`        | boolean                    | false    |              | Turns AI template writing off. Existing drafts can still be edited by hand, checked and published.                    |
 
 ## codersdk.ChatContext
 
@@ -9702,7 +9705,8 @@ CreateWorkspaceRequest provides options for creating a new workspace. Only one o
         "max_prompt_bytes": 0,
         "max_queued_messages_per_chat": 0,
         "max_steps_per_turn": 0,
-        "stream_silence_timeout": 0
+        "stream_silence_timeout": 0,
+        "template_writing_disabled": true
       }
     },
     "allow_workspace_renames": true,
@@ -10348,7 +10352,8 @@ CreateWorkspaceRequest provides options for creating a new workspace. Only one o
       "max_prompt_bytes": 0,
       "max_queued_messages_per_chat": 0,
       "max_steps_per_turn": 0,
-      "stream_silence_timeout": 0
+      "stream_silence_timeout": 0,
+      "template_writing_disabled": true
     }
   },
   "allow_workspace_renames": true,
@@ -11304,6 +11309,25 @@ CreateWorkspaceRequest provides options for creating a new workspace. Only one o
 | `editing`          | boolean                                                   | false    |              | Editing begins (true) or ends (false) an edit of the message. A chat has at most one message under edit; beginning another ends the first. While the chat is paused, beginning an edit on another message returns 409. Ending the edit of a paused chat's head sends it. |
 | `model_config_id`  | string                                                    | false    |              | Model config ID and ReasoningEffort require Content; sending either without it returns 400. Omitted values keep the stored ones.                                                                                                                                         |
 | `reasoning_effort` | string                                                    | false    |              |                                                                                                                                                                                                                                                                          |
+
+## codersdk.EditTemplateDraftFilesRequest
+
+```json
+{
+  "changes": [
+    {
+      "content": "string",
+      "path": "string"
+    }
+  ]
+}
+```
+
+### Properties
+
+| Name      | Type                                                                          | Required | Restrictions | Description |
+|-----------|-------------------------------------------------------------------------------|----------|--------------|-------------|
+| `changes` | array of [codersdk.TemplateDraftFileChange](#codersdktemplatedraftfilechange) | false    |              |             |
 
 ## codersdk.Entitlement
 
@@ -16121,6 +16145,32 @@ Deprecated: Use `mapping` instead.|
 |--------------------------------------------------|
 | `ok`, `unhealthy`, `unreachable`, `unregistered` |
 
+## codersdk.PublishTemplateDraftRequest
+
+```json
+{
+  "make_active": true,
+  "message": "string",
+  "mode": "checked_version",
+  "name": "string"
+}
+```
+
+### Properties
+
+| Name          | Type                                                                   | Required | Restrictions | Description                                                           |
+|---------------|------------------------------------------------------------------------|----------|--------------|-----------------------------------------------------------------------|
+| `make_active` | boolean                                                                | false    |              | Make active also makes the new version the template's active version. |
+| `message`     | string                                                                 | false    |              |                                                                       |
+| `mode`        | [codersdk.TemplateDraftPublishMode](#codersdktemplatedraftpublishmode) | false    |              | Mode defaults to checked_version.                                     |
+| `name`        | string                                                                 | false    |              | Name of the new version. A name is generated when it is empty.        |
+
+#### Enumerated Values
+
+| Property | Value(s)                         |
+|----------|----------------------------------|
+| `mode`   | `checked_version`, `new_version` |
+
 ## codersdk.PutExperimentRuleRequest
 
 ```json
@@ -17737,7 +17787,15 @@ Restarts will only happen on weekdays in this list on weeks which line up with `
   "base_version_id": "330601a7-a4c3-4e92-beac-4d56d32a4b5d",
   "chat_id": "efc9fe20-a1e5-4a8c-9c48-f1b30c1e4f86",
   "created_at": "2019-08-24T14:15:22Z",
+  "files_checked": true,
+  "hand_edited": true,
   "has_proposal": true,
+  "last_check": {
+    "error": "string",
+    "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+    "status": "running"
+  },
+  "published_version_id": "9e5718f5-1907-42cb-bf81-9b6854b603b7",
   "template_id": "c6d67e98-83ea-49f0-8812-e4abae2b68bc",
   "updated_at": "2019-08-24T14:15:22Z"
 }
@@ -17745,14 +17803,18 @@ Restarts will only happen on weekdays in this list on weeks which line up with `
 
 ### Properties
 
-| Name              | Type    | Required | Restrictions | Description                                                    |
-|-------------------|---------|----------|--------------|----------------------------------------------------------------|
-| `base_version_id` | string  | false    |              | The template version the draft was opened from.                |
-| `chat_id`         | string  | false    |              |                                                                |
-| `created_at`      | string  | false    |              |                                                                |
-| `has_proposal`    | boolean | false    |              | True while a change waits for the user to accept or reject it. |
-| `template_id`     | string  | false    |              |                                                                |
-| `updated_at`      | string  | false    |              |                                                                |
+| Name                   | Type                                                       | Required | Restrictions | Description                                                                                                                         |
+|------------------------|------------------------------------------------------------|----------|--------------|-------------------------------------------------------------------------------------------------------------------------------------|
+| `base_version_id`      | string                                                     | false    |              | The template version the draft was opened from.                                                                                     |
+| `chat_id`              | string                                                     | false    |              |                                                                                                                                     |
+| `created_at`           | string                                                     | false    |              |                                                                                                                                     |
+| `files_checked`        | boolean                                                    | false    |              | True when the accepted files are exactly the files of the newest check and that check passed. Only then can the draft be published. |
+| `hand_edited`          | boolean                                                    | false    |              | True after the user changed files by hand, until the agent has read the files again.                                                |
+| `has_proposal`         | boolean                                                    | false    |              | True while a change waits for the user to accept or reject it.                                                                      |
+| `last_check`           | [codersdk.TemplateDraftCheck](#codersdktemplatedraftcheck) | false    |              | The newest check on the draft.                                                                                                      |
+| `published_version_id` | string                                                     | false    |              | Set once the draft is published. A published draft cannot change.                                                                   |
+| `template_id`          | string                                                     | false    |              |                                                                                                                                     |
+| `updated_at`           | string                                                     | false    |              |                                                                                                                                     |
 
 ## codersdk.TemplateDraftCheck
 
@@ -17874,6 +17936,20 @@ Restarts will only happen on weekdays in this list on weeks which line up with `
 |--------------------|--------|----------|--------------|-------------|
 | `files`            | object | false    |              |             |
 | » `[any property]` | string | false    |              |             |
+
+## codersdk.TemplateDraftPublishMode
+
+```json
+"checked_version"
+```
+
+### Properties
+
+#### Enumerated Values
+
+| Value(s)                         |
+|----------------------------------|
+| `checked_version`, `new_version` |
 
 ## codersdk.TemplateExample
 
@@ -18492,6 +18568,38 @@ Restarts will only happen on weekdays in this list on weeks which line up with `
 | Value(s)                 |
 |--------------------------|
 | `UNSUPPORTED_WORKSPACES` |
+
+## codersdk.TemplateWritingNotReadyReason
+
+```json
+"disabled"
+```
+
+### Properties
+
+#### Enumerated Values
+
+| Value(s)                                                  |
+|-----------------------------------------------------------|
+| `disabled`, `no_agents_access`, `no_model`, `no_provider` |
+
+## codersdk.TemplateWritingReadiness
+
+```json
+{
+  "can_fix": true,
+  "ready": true,
+  "reason": "disabled"
+}
+```
+
+### Properties
+
+| Name      | Type                                                                             | Required | Restrictions | Description                                                       |
+|-----------|----------------------------------------------------------------------------------|----------|--------------|-------------------------------------------------------------------|
+| `can_fix` | boolean                                                                          | false    |              | Can fix is true when the caller is able to fix the missing piece. |
+| `ready`   | boolean                                                                          | false    |              |                                                                   |
+| `reason`  | [codersdk.TemplateWritingNotReadyReason](#codersdktemplatewritingnotreadyreason) | false    |              | Reason is the first thing that is missing. Empty when ready.      |
 
 ## codersdk.TerminalFontName
 

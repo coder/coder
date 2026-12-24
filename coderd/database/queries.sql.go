@@ -34308,9 +34308,64 @@ func (q *sqlQuerier) InsertTelemetryLock(ctx context.Context, arg InsertTelemetr
 	return err
 }
 
+const clearTemplateDraftHandEdited = `-- name: ClearTemplateDraftHandEdited :exec
+UPDATE
+	template_drafts
+SET
+	hand_edited = false
+WHERE
+	chat_id = $1
+`
+
+func (q *sqlQuerier) ClearTemplateDraftHandEdited(ctx context.Context, chatID uuid.UUID) error {
+	_, err := q.db.ExecContext(ctx, clearTemplateDraftHandEdited, chatID)
+	return err
+}
+
+const closeTemplateDraft = `-- name: CloseTemplateDraft :one
+UPDATE
+	template_drafts
+SET
+	published_version_id = $1 :: uuid,
+	closed_at = $2 :: timestamptz,
+	updated_at = $2 :: timestamptz
+WHERE
+	chat_id = $3
+	AND closed_at IS NULL
+RETURNING chat_id, template_id, base_version_id, accepted_file_id, proposal_file_id, created_at, updated_at, check_job_id, check_fingerprint, hand_edited, published_version_id, closed_at
+`
+
+type CloseTemplateDraftParams struct {
+	PublishedVersionID uuid.UUID `db:"published_version_id" json:"published_version_id"`
+	ClosedAt           time.Time `db:"closed_at" json:"closed_at"`
+	ChatID             uuid.UUID `db:"chat_id" json:"chat_id"`
+}
+
+// Closes the draft once it is published. No row is returned when it was
+// already closed.
+func (q *sqlQuerier) CloseTemplateDraft(ctx context.Context, arg CloseTemplateDraftParams) (TemplateDraft, error) {
+	row := q.db.QueryRowContext(ctx, closeTemplateDraft, arg.PublishedVersionID, arg.ClosedAt, arg.ChatID)
+	var i TemplateDraft
+	err := row.Scan(
+		&i.ChatID,
+		&i.TemplateID,
+		&i.BaseVersionID,
+		&i.AcceptedFileID,
+		&i.ProposalFileID,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.CheckJobID,
+		&i.CheckFingerprint,
+		&i.HandEdited,
+		&i.PublishedVersionID,
+		&i.ClosedAt,
+	)
+	return i, err
+}
+
 const getTemplateDraftByChatID = `-- name: GetTemplateDraftByChatID :one
 SELECT
-	chat_id, template_id, base_version_id, accepted_file_id, proposal_file_id, created_at, updated_at
+	chat_id, template_id, base_version_id, accepted_file_id, proposal_file_id, created_at, updated_at, check_job_id, check_fingerprint, hand_edited, published_version_id, closed_at
 FROM
 	template_drafts
 WHERE
@@ -34328,6 +34383,11 @@ func (q *sqlQuerier) GetTemplateDraftByChatID(ctx context.Context, chatID uuid.U
 		&i.ProposalFileID,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.CheckJobID,
+		&i.CheckFingerprint,
+		&i.HandEdited,
+		&i.PublishedVersionID,
+		&i.ClosedAt,
 	)
 	return i, err
 }
@@ -34344,7 +34404,7 @@ INSERT INTO
 	)
 VALUES
 	($1, $2, $3, $4, $5, $5)
-RETURNING chat_id, template_id, base_version_id, accepted_file_id, proposal_file_id, created_at, updated_at
+RETURNING chat_id, template_id, base_version_id, accepted_file_id, proposal_file_id, created_at, updated_at, check_job_id, check_fingerprint, hand_edited, published_version_id, closed_at
 `
 
 type InsertTemplateDraftParams struct {
@@ -34372,6 +34432,11 @@ func (q *sqlQuerier) InsertTemplateDraft(ctx context.Context, arg InsertTemplate
 		&i.ProposalFileID,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.CheckJobID,
+		&i.CheckFingerprint,
+		&i.HandEdited,
+		&i.PublishedVersionID,
+		&i.ClosedAt,
 	)
 	return i, err
 }
@@ -34389,7 +34454,8 @@ SET
 WHERE
 	chat_id = $3
 	AND proposal_file_id IS NOT NULL
-RETURNING chat_id, template_id, base_version_id, accepted_file_id, proposal_file_id, created_at, updated_at
+	AND closed_at IS NULL
+RETURNING chat_id, template_id, base_version_id, accepted_file_id, proposal_file_id, created_at, updated_at, check_job_id, check_fingerprint, hand_edited, published_version_id, closed_at
 `
 
 type ResolveTemplateDraftProposalParams struct {
@@ -34411,8 +34477,92 @@ func (q *sqlQuerier) ResolveTemplateDraftProposal(ctx context.Context, arg Resol
 		&i.ProposalFileID,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.CheckJobID,
+		&i.CheckFingerprint,
+		&i.HandEdited,
+		&i.PublishedVersionID,
+		&i.ClosedAt,
 	)
 	return i, err
+}
+
+const setTemplateDraftAcceptedFiles = `-- name: SetTemplateDraftAcceptedFiles :one
+UPDATE
+	template_drafts
+SET
+	accepted_file_id = $1 :: uuid,
+	hand_edited = true,
+	updated_at = $2
+WHERE
+	chat_id = $3
+	AND accepted_file_id = $4 :: uuid
+	AND proposal_file_id IS NULL
+	AND closed_at IS NULL
+RETURNING chat_id, template_id, base_version_id, accepted_file_id, proposal_file_id, created_at, updated_at, check_job_id, check_fingerprint, hand_edited, published_version_id, closed_at
+`
+
+type SetTemplateDraftAcceptedFilesParams struct {
+	AcceptedFileID         uuid.UUID `db:"accepted_file_id" json:"accepted_file_id"`
+	UpdatedAt              time.Time `db:"updated_at" json:"updated_at"`
+	ChatID                 uuid.UUID `db:"chat_id" json:"chat_id"`
+	ExpectedAcceptedFileID uuid.UUID `db:"expected_accepted_file_id" json:"expected_accepted_file_id"`
+}
+
+// Stores files the user edited by hand as the accepted files. It applies
+// only when the draft still holds the accepted files the caller read and no
+// proposal waits. No row is returned otherwise.
+func (q *sqlQuerier) SetTemplateDraftAcceptedFiles(ctx context.Context, arg SetTemplateDraftAcceptedFilesParams) (TemplateDraft, error) {
+	row := q.db.QueryRowContext(ctx, setTemplateDraftAcceptedFiles,
+		arg.AcceptedFileID,
+		arg.UpdatedAt,
+		arg.ChatID,
+		arg.ExpectedAcceptedFileID,
+	)
+	var i TemplateDraft
+	err := row.Scan(
+		&i.ChatID,
+		&i.TemplateID,
+		&i.BaseVersionID,
+		&i.AcceptedFileID,
+		&i.ProposalFileID,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.CheckJobID,
+		&i.CheckFingerprint,
+		&i.HandEdited,
+		&i.PublishedVersionID,
+		&i.ClosedAt,
+	)
+	return i, err
+}
+
+const setTemplateDraftCheck = `-- name: SetTemplateDraftCheck :exec
+UPDATE
+	template_drafts
+SET
+	check_job_id = $1 :: uuid,
+	check_fingerprint = $2,
+	updated_at = $3
+WHERE
+	chat_id = $4
+`
+
+type SetTemplateDraftCheckParams struct {
+	CheckJobID       uuid.UUID `db:"check_job_id" json:"check_job_id"`
+	CheckFingerprint string    `db:"check_fingerprint" json:"check_fingerprint"`
+	UpdatedAt        time.Time `db:"updated_at" json:"updated_at"`
+	ChatID           uuid.UUID `db:"chat_id" json:"chat_id"`
+}
+
+// Records the newest check and the fingerprint of the files it runs on.
+func (q *sqlQuerier) SetTemplateDraftCheck(ctx context.Context, arg SetTemplateDraftCheckParams) error {
+	_, err := q.db.ExecContext(ctx, setTemplateDraftCheck,
+		arg.CheckJobID,
+		arg.CheckFingerprint,
+		arg.UpdatedAt,
+		arg.ChatID,
+	)
+	return err
 }
 
 const setTemplateDraftProposal = `-- name: SetTemplateDraftProposal :one
@@ -34424,7 +34574,8 @@ SET
 WHERE
 	chat_id = $3
 	AND proposal_file_id IS NOT DISTINCT FROM $4 :: uuid
-RETURNING chat_id, template_id, base_version_id, accepted_file_id, proposal_file_id, created_at, updated_at
+	AND closed_at IS NULL
+RETURNING chat_id, template_id, base_version_id, accepted_file_id, proposal_file_id, created_at, updated_at, check_job_id, check_fingerprint, hand_edited, published_version_id, closed_at
 `
 
 type SetTemplateDraftProposalParams struct {
@@ -34453,6 +34604,11 @@ func (q *sqlQuerier) SetTemplateDraftProposal(ctx context.Context, arg SetTempla
 		&i.ProposalFileID,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.CheckJobID,
+		&i.CheckFingerprint,
+		&i.HandEdited,
+		&i.PublishedVersionID,
+		&i.ClosedAt,
 	)
 	return i, err
 }
@@ -35917,6 +36073,41 @@ func (q *sqlQuerier) InsertTemplateVersion(ctx context.Context, arg InsertTempla
 		arg.SourceExampleID,
 	)
 	return err
+}
+
+const publishHiddenTemplateVersion = `-- name: PublishHiddenTemplateVersion :one
+UPDATE
+	template_versions
+SET
+	hidden = false,
+	name = $1,
+	message = $2,
+	updated_at = $3
+WHERE
+	id = $4
+	AND hidden
+RETURNING id
+`
+
+type PublishHiddenTemplateVersionParams struct {
+	Name      string    `db:"name" json:"name"`
+	Message   string    `db:"message" json:"message"`
+	UpdatedAt time.Time `db:"updated_at" json:"updated_at"`
+	ID        uuid.UUID `db:"id" json:"id"`
+}
+
+// Turns the hidden version of a passed check into a normal version. No row
+// is returned when the version is not hidden.
+func (q *sqlQuerier) PublishHiddenTemplateVersion(ctx context.Context, arg PublishHiddenTemplateVersionParams) (uuid.UUID, error) {
+	row := q.db.QueryRowContext(ctx, publishHiddenTemplateVersion,
+		arg.Name,
+		arg.Message,
+		arg.UpdatedAt,
+		arg.ID,
+	)
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
 }
 
 const unarchiveTemplateVersion = `-- name: UnarchiveTemplateVersion :exec

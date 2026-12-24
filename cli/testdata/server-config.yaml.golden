@@ -895,6 +895,11 @@ chat:
   # the limit is rejected with HTTP 400. Must be at least 1.
   # (default: 50, type: int)
   maxAttachmentsPerChat: 50
+  # Turn AI template writing off. No new template writing chat can be created and
+  # open ones refuse new prompts. Drafts are kept and can still be edited by hand,
+  # checked and published.
+  # (default: false, type: bool)
+  templateWritingDisabled: false
   # Maximum size in bytes of the deployment system prompt, the plan mode
   # instructions, and each user's custom prompt. Saving a longer prompt fails with
   # HTTP 400. Lowering the limit does not affect prompts that are already saved.

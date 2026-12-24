@@ -6608,6 +6608,51 @@ const docTemplate = `{
                         "CoderSessionToken": []
                     }
                 ]
+            },
+            "patch": {
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Chats"
+                ],
+                "summary": "Edit template draft files",
+                "operationId": "edit-template-draft-files",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Chat ID",
+                        "name": "chat",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "File changes",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/codersdk.EditTemplateDraftFilesRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/codersdk.TemplateDraft"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "CoderSessionToken": []
+                    }
+                ]
             }
         },
         "/api/v2/chats/{chat}/template-draft/proposal": {
@@ -6750,6 +6795,53 @@ const docTemplate = `{
                         "description": "OK",
                         "schema": {
                             "$ref": "#/definitions/codersdk.TemplateDraft"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "CoderSessionToken": []
+                    }
+                ]
+            }
+        },
+        "/api/v2/chats/{chat}/template-draft/publish": {
+            "post": {
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Chats"
+                ],
+                "summary": "Publish template draft",
+                "operationId": "publish-template-draft",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Chat ID",
+                        "name": "chat",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Publish options",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/codersdk.PublishTemplateDraftRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "description": "Created",
+                        "schema": {
+                            "$ref": "#/definitions/codersdk.TemplateVersion"
                         }
                     }
                 },
@@ -14145,6 +14237,41 @@ const docTemplate = `{
                         "description": "OK",
                         "schema": {
                             "$ref": "#/definitions/codersdk.InvalidatePresetsResponse"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "CoderSessionToken": []
+                    }
+                ]
+            }
+        },
+        "/api/v2/templates/{template}/template-writing": {
+            "get": {
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Templates"
+                ],
+                "summary": "Get template writing readiness",
+                "operationId": "get-template-writing-readiness",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Template ID",
+                        "name": "template",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/codersdk.TemplateWritingReadiness"
                         }
                     }
                 },
@@ -24771,6 +24898,10 @@ const docTemplate = `{
                 },
                 "stream_silence_timeout": {
                     "type": "integer"
+                },
+                "template_writing_disabled": {
+                    "description": "Turns AI template writing off. Existing drafts can still be edited by\nhand, checked and published.",
+                    "type": "boolean"
                 }
             }
         },
@@ -29353,6 +29484,17 @@ const docTemplate = `{
                 }
             }
         },
+        "codersdk.EditTemplateDraftFilesRequest": {
+            "type": "object",
+            "properties": {
+                "changes": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/codersdk.TemplateDraftFileChange"
+                    }
+                }
+            }
+        },
         "codersdk.Entitlement": {
             "type": "string",
             "enum": [
@@ -33749,6 +33891,34 @@ const docTemplate = `{
                 "ProxyUnregistered"
             ]
         },
+        "codersdk.PublishTemplateDraftRequest": {
+            "type": "object",
+            "properties": {
+                "make_active": {
+                    "description": "MakeActive also makes the new version the template's active version.",
+                    "type": "boolean"
+                },
+                "message": {
+                    "type": "string"
+                },
+                "mode": {
+                    "description": "Mode defaults to checked_version.",
+                    "enum": [
+                        "checked_version",
+                        "new_version"
+                    ],
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/codersdk.TemplateDraftPublishMode"
+                        }
+                    ]
+                },
+                "name": {
+                    "description": "Name of the new version. A name is generated when it is empty.",
+                    "type": "string"
+                }
+            }
+        },
         "codersdk.PutExperimentRuleRequest": {
             "type": "object",
             "properties": {
@@ -35357,9 +35527,30 @@ const docTemplate = `{
                     "type": "string",
                     "format": "date-time"
                 },
+                "files_checked": {
+                    "description": "True when the accepted files are exactly the files of the newest\ncheck and that check passed. Only then can the draft be published.",
+                    "type": "boolean"
+                },
+                "hand_edited": {
+                    "description": "True after the user changed files by hand, until the agent has read\nthe files again.",
+                    "type": "boolean"
+                },
                 "has_proposal": {
                     "description": "True while a change waits for the user to accept or reject it.",
                     "type": "boolean"
+                },
+                "last_check": {
+                    "description": "The newest check on the draft.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/codersdk.TemplateDraftCheck"
+                        }
+                    ]
+                },
+                "published_version_id": {
+                    "description": "Set once the draft is published. A published draft cannot change.",
+                    "type": "string",
+                    "format": "uuid"
                 },
                 "template_id": {
                     "type": "string",
@@ -35462,6 +35653,17 @@ const docTemplate = `{
                     }
                 }
             }
+        },
+        "codersdk.TemplateDraftPublishMode": {
+            "type": "string",
+            "enum": [
+                "checked_version",
+                "new_version"
+            ],
+            "x-enum-varnames": [
+                "TemplateDraftPublishCheckedVersion",
+                "TemplateDraftPublishNewVersion"
+            ]
         },
         "codersdk.TemplateExample": {
             "type": "object",
@@ -35994,6 +36196,41 @@ const docTemplate = `{
             "x-enum-varnames": [
                 "TemplateVersionWarningUnsupportedWorkspaces"
             ]
+        },
+        "codersdk.TemplateWritingNotReadyReason": {
+            "type": "string",
+            "enum": [
+                "disabled",
+                "no_provider",
+                "no_model",
+                "no_agents_access"
+            ],
+            "x-enum-varnames": [
+                "TemplateWritingDisabled",
+                "TemplateWritingNoProvider",
+                "TemplateWritingNoModel",
+                "TemplateWritingNoAgentsAccess"
+            ]
+        },
+        "codersdk.TemplateWritingReadiness": {
+            "type": "object",
+            "properties": {
+                "can_fix": {
+                    "description": "CanFix is true when the caller is able to fix the missing piece.",
+                    "type": "boolean"
+                },
+                "ready": {
+                    "type": "boolean"
+                },
+                "reason": {
+                    "description": "Reason is the first thing that is missing. Empty when ready.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/codersdk.TemplateWritingNotReadyReason"
+                        }
+                    ]
+                }
+            }
         },
         "codersdk.TerminalFontName": {
             "type": "string",

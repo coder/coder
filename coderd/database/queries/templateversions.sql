@@ -104,6 +104,21 @@ SET
 WHERE
 	id = @id;
 
+-- name: PublishHiddenTemplateVersion :one
+-- Turns the hidden version of a passed check into a normal version. No row
+-- is returned when the version is not hidden.
+UPDATE
+	template_versions
+SET
+	hidden = false,
+	name = @name,
+	message = @message,
+	updated_at = @updated_at
+WHERE
+	id = @id
+	AND hidden
+RETURNING id;
+
 -- name: UpdateTemplateVersionByID :exec
 UPDATE
 	template_versions

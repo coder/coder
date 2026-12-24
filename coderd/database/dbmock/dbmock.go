@@ -526,6 +526,20 @@ func (mr *MockStoreMockRecorder) ClearChatDiffStatusPR(ctx, arg any) *gomock.Cal
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ClearChatDiffStatusPR", reflect.TypeOf((*MockStore)(nil).ClearChatDiffStatusPR), ctx, arg)
 }
 
+// ClearTemplateDraftHandEdited mocks base method.
+func (m *MockStore) ClearTemplateDraftHandEdited(ctx context.Context, chatID uuid.UUID) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ClearTemplateDraftHandEdited", ctx, chatID)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// ClearTemplateDraftHandEdited indicates an expected call of ClearTemplateDraftHandEdited.
+func (mr *MockStoreMockRecorder) ClearTemplateDraftHandEdited(ctx, chatID any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ClearTemplateDraftHandEdited", reflect.TypeOf((*MockStore)(nil).ClearTemplateDraftHandEdited), ctx, chatID)
+}
+
 // ClearWorkspaceSecretsBeforeBuild mocks base method.
 func (m *MockStore) ClearWorkspaceSecretsBeforeBuild(ctx context.Context, arg database.ClearWorkspaceSecretsBeforeBuildParams) error {
 	m.ctrl.T.Helper()
@@ -552,6 +566,21 @@ func (m *MockStore) ClearWorkspaceSecretsByWorkspaceID(ctx context.Context, work
 func (mr *MockStoreMockRecorder) ClearWorkspaceSecretsByWorkspaceID(ctx, workspaceID any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ClearWorkspaceSecretsByWorkspaceID", reflect.TypeOf((*MockStore)(nil).ClearWorkspaceSecretsByWorkspaceID), ctx, workspaceID)
+}
+
+// CloseTemplateDraft mocks base method.
+func (m *MockStore) CloseTemplateDraft(ctx context.Context, arg database.CloseTemplateDraftParams) (database.TemplateDraft, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "CloseTemplateDraft", ctx, arg)
+	ret0, _ := ret[0].(database.TemplateDraft)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// CloseTemplateDraft indicates an expected call of CloseTemplateDraft.
+func (mr *MockStoreMockRecorder) CloseTemplateDraft(ctx, arg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CloseTemplateDraft", reflect.TypeOf((*MockStore)(nil).CloseTemplateDraft), ctx, arg)
 }
 
 // CountAIBridgeSessions mocks base method.
@@ -11204,6 +11233,21 @@ func (mr *MockStoreMockRecorder) Ping(ctx any) *gomock.Call {
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Ping", reflect.TypeOf((*MockStore)(nil).Ping), ctx)
 }
 
+// PublishHiddenTemplateVersion mocks base method.
+func (m *MockStore) PublishHiddenTemplateVersion(ctx context.Context, arg database.PublishHiddenTemplateVersionParams) (uuid.UUID, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "PublishHiddenTemplateVersion", ctx, arg)
+	ret0, _ := ret[0].(uuid.UUID)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// PublishHiddenTemplateVersion indicates an expected call of PublishHiddenTemplateVersion.
+func (mr *MockStoreMockRecorder) PublishHiddenTemplateVersion(ctx, arg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "PublishHiddenTemplateVersion", reflect.TypeOf((*MockStore)(nil).PublishHiddenTemplateVersion), ctx, arg)
+}
+
 // ReduceWorkspaceAgentShareLevelToAuthenticatedByTemplate mocks base method.
 func (m *MockStore) ReduceWorkspaceAgentShareLevelToAuthenticatedByTemplate(ctx context.Context, templateID uuid.UUID) error {
 	m.ctrl.T.Helper()
@@ -11448,6 +11492,35 @@ func (m *MockStore) SetQuotaCommitTimeouts(ctx context.Context, arg database.Set
 func (mr *MockStoreMockRecorder) SetQuotaCommitTimeouts(ctx, arg any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SetQuotaCommitTimeouts", reflect.TypeOf((*MockStore)(nil).SetQuotaCommitTimeouts), ctx, arg)
+}
+
+// SetTemplateDraftAcceptedFiles mocks base method.
+func (m *MockStore) SetTemplateDraftAcceptedFiles(ctx context.Context, arg database.SetTemplateDraftAcceptedFilesParams) (database.TemplateDraft, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "SetTemplateDraftAcceptedFiles", ctx, arg)
+	ret0, _ := ret[0].(database.TemplateDraft)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// SetTemplateDraftAcceptedFiles indicates an expected call of SetTemplateDraftAcceptedFiles.
+func (mr *MockStoreMockRecorder) SetTemplateDraftAcceptedFiles(ctx, arg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SetTemplateDraftAcceptedFiles", reflect.TypeOf((*MockStore)(nil).SetTemplateDraftAcceptedFiles), ctx, arg)
+}
+
+// SetTemplateDraftCheck mocks base method.
+func (m *MockStore) SetTemplateDraftCheck(ctx context.Context, arg database.SetTemplateDraftCheckParams) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "SetTemplateDraftCheck", ctx, arg)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// SetTemplateDraftCheck indicates an expected call of SetTemplateDraftCheck.
+func (mr *MockStoreMockRecorder) SetTemplateDraftCheck(ctx, arg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SetTemplateDraftCheck", reflect.TypeOf((*MockStore)(nil).SetTemplateDraftCheck), ctx, arg)
 }
 
 // SetTemplateDraftProposal mocks base method.

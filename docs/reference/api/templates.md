@@ -1370,6 +1370,45 @@ Requires permission to view the template's insights.
 
 To perform this operation, you must be authenticated. [Learn more](authentication.md).
 
+## Get template writing readiness
+
+### Code samples
+
+```sh
+# Example request using curl
+curl -X GET http://coder-server:8080/api/v2/templates/{template}/template-writing \
+  -H 'Accept: application/json' \
+  -H 'Coder-Session-Token: API_KEY'
+```
+
+`GET /api/v2/templates/{template}/template-writing`
+
+### Parameters
+
+| Name       | In   | Type         | Required | Description |
+|------------|------|--------------|----------|-------------|
+| `template` | path | string(uuid) | true     | Template ID |
+
+### Example responses
+
+> 200 Response
+
+```json
+{
+  "can_fix": true,
+  "ready": true,
+  "reason": "disabled"
+}
+```
+
+### Responses
+
+| Status | Meaning                                                 | Description | Schema                                                                           |
+|--------|---------------------------------------------------------|-------------|----------------------------------------------------------------------------------|
+| 200    | [OK](https://tools.ietf.org/html/rfc7231#section-6.3.1) | OK          | [codersdk.TemplateWritingReadiness](schemas.md#codersdktemplatewritingreadiness) |
+
+To perform this operation, you must be authenticated. [Learn more](authentication.md).
+
 ## List template versions by template ID
 
 ### Code samples

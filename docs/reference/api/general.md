@@ -254,7 +254,8 @@ Requires permission to read deployment configuration.
         "max_prompt_bytes": 0,
         "max_queued_messages_per_chat": 0,
         "max_steps_per_turn": 0,
-        "stream_silence_timeout": 0
+        "stream_silence_timeout": 0,
+        "template_writing_disabled": true
       }
     },
     "allow_workspace_renames": true,

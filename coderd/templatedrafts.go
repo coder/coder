@@ -9,15 +9,20 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 
+	"github.com/coder/coder/v2/coderd/audit"
 	"github.com/coder/coder/v2/coderd/database"
+	"github.com/coder/coder/v2/coderd/database/dbauthz"
 	"github.com/coder/coder/v2/coderd/httpapi"
 	"github.com/coder/coder/v2/coderd/httpapi/httperror"
 	"github.com/coder/coder/v2/coderd/httpmw"
+	"github.com/coder/coder/v2/coderd/rbac"
 	"github.com/coder/coder/v2/coderd/rbac/policy"
 	"github.com/coder/coder/v2/coderd/x/aitemplate"
 	"github.com/coder/coder/v2/coderd/x/chatd"
 	"github.com/coder/coder/v2/codersdk"
 )
+
+const templateWritingDisabledMessage = "AI template writing is turned off on this deployment."
 
 func (api *API) templateDrafts() *aitemplate.Drafts {
 	return &aitemplate.Drafts{
@@ -35,6 +40,11 @@ func (api *API) openTemplateDraftOnCreate(ctx context.Context, req codersdk.Crea
 	if !api.Experiments.Enabled(codersdk.ExperimentAITemplateWriting) {
 		return httperror.NewResponseError(http.StatusBadRequest, codersdk.Response{
 			Message: "template_id requires the ai-template-writing experiment.",
+		})
+	}
+	if api.DeploymentValues.AI.Chat.TemplateWritingDisabled.Value() {
+		return httperror.NewResponseError(http.StatusForbidden, codersdk.Response{
+			Message: templateWritingDisabledMessage,
 		})
 	}
 	template, err := api.Database.GetTemplateByID(ctx, *req.TemplateID)
@@ -96,6 +106,26 @@ func writeTemplateDraftError(ctx context.Context, rw http.ResponseWriter, err er
 			Message: "Invalid file path.",
 			Detail:  err.Error(),
 		})
+	case errors.Is(err, aitemplate.ErrDraftClosed):
+		httpapi.Write(ctx, rw, http.StatusConflict, codersdk.Response{
+			Message: "This draft was published and can no longer change.",
+		})
+	case errors.Is(err, aitemplate.ErrFilesNotChecked):
+		httpapi.Write(ctx, rw, http.StatusConflict, codersdk.Response{
+			Message: "The files need a check that passes before they can be published.",
+		})
+	case errors.Is(err, aitemplate.ErrVersionNameTaken):
+		httpapi.Write(ctx, rw, http.StatusConflict, codersdk.Response{
+			Message: "This template already has a version with that name.",
+			Validations: []codersdk.ValidationError{{
+				Field:  "name",
+				Detail: "This value is already in use and should be unique.",
+			}},
+		})
+	case errors.Is(err, aitemplate.ErrActivateNeedsCheckedVersion):
+		httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{
+			Message: "A newly imported version cannot be made active in the same call. Make it active after its import has finished.",
+		})
 	case httpapi.IsUnauthorizedError(err):
 		httpapi.Forbidden(rw)
 	default:
@@ -106,15 +136,32 @@ func writeTemplateDraftError(ctx context.Context, rw http.ResponseWriter, err er
 	}
 }
 
-func convertTemplateDraft(draft database.TemplateDraft) codersdk.TemplateDraft {
-	return codersdk.TemplateDraft{
+// writeTemplateDraft answers with the draft and what can be done with it
+// now.
+func (api *API) writeTemplateDraft(ctx context.Context, rw http.ResponseWriter, draft database.TemplateDraft) {
+	state, err := api.templateDrafts().State(ctx, draft)
+	if err != nil {
+		writeTemplateDraftError(ctx, rw, err)
+		return
+	}
+	out := codersdk.TemplateDraft{
 		ChatID:        draft.ChatID,
 		TemplateID:    draft.TemplateID,
 		BaseVersionID: draft.BaseVersionID,
 		HasProposal:   draft.ProposalFileID.Valid,
+		FilesChecked:  state.FilesChecked,
+		HandEdited:    draft.HandEdited,
 		CreatedAt:     draft.CreatedAt,
 		UpdatedAt:     draft.UpdatedAt,
 	}
+	if state.LastCheck != nil {
+		check := convertTemplateDraftCheck(*state.LastCheck)
+		out.LastCheck = &check
+	}
+	if draft.PublishedVersionID.Valid {
+		out.PublishedVersionID = &draft.PublishedVersionID.UUID
+	}
+	httpapi.Write(ctx, rw, http.StatusOK, out)
 }
 
 func convertTemplateDraftCheck(check aitemplate.Check) codersdk.TemplateDraftCheck {
@@ -140,7 +187,7 @@ func (api *API) chatTemplateDraft(rw http.ResponseWriter, r *http.Request) {
 		writeTemplateDraftError(ctx, rw, err)
 		return
 	}
-	httpapi.Write(ctx, rw, http.StatusOK, convertTemplateDraft(draft))
+	api.writeTemplateDraft(ctx, rw, draft)
 }
 
 // @Summary Get template draft files
@@ -198,7 +245,7 @@ func (api *API) putTemplateDraftProposal(rw http.ResponseWriter, r *http.Request
 		writeTemplateDraftError(ctx, rw, err)
 		return
 	}
-	httpapi.Write(ctx, rw, http.StatusOK, convertTemplateDraft(draft))
+	api.writeTemplateDraft(ctx, rw, draft)
 }
 
 // @Summary Get the waiting proposal of a template draft
@@ -243,7 +290,7 @@ func (api *API) postTemplateDraftProposalAccept(rw http.ResponseWriter, r *http.
 		writeTemplateDraftError(ctx, rw, err)
 		return
 	}
-	httpapi.Write(ctx, rw, http.StatusOK, convertTemplateDraft(draft))
+	api.writeTemplateDraft(ctx, rw, draft)
 }
 
 // @Summary Reject the waiting proposal of a template draft
@@ -261,7 +308,7 @@ func (api *API) postTemplateDraftProposalReject(rw http.ResponseWriter, r *http.
 		writeTemplateDraftError(ctx, rw, err)
 		return
 	}
-	httpapi.Write(ctx, rw, http.StatusOK, convertTemplateDraft(draft))
+	api.writeTemplateDraft(ctx, rw, draft)
 }
 
 // @Summary Start a check of a template draft
@@ -306,4 +353,161 @@ func (api *API) templateDraftCheck(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 	httpapi.Write(ctx, rw, http.StatusOK, convertTemplateDraftCheck(check))
+}
+
+// @Summary Edit template draft files
+// @ID edit-template-draft-files
+// @Security CoderSessionToken
+// @Tags Chats
+// @Param chat path string true "Chat ID" format(uuid)
+// @Accept json
+// @Produce json
+// @Param request body codersdk.EditTemplateDraftFilesRequest true "File changes"
+// @Success 200 {object} codersdk.TemplateDraft
+// @Router /api/v2/chats/{chat}/template-draft/files [patch]
+func (api *API) patchTemplateDraftFiles(rw http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	var req codersdk.EditTemplateDraftFilesRequest
+	if !httpapi.Read(ctx, rw, r, &req) {
+		return
+	}
+	changes := make([]aitemplate.FileChange, 0, len(req.Changes))
+	for _, change := range req.Changes {
+		changes = append(changes, aitemplate.FileChange{Path: change.Path, Content: change.Content})
+	}
+	draft, err := api.templateDrafts().HandEdit(ctx, httpmw.ChatParam(r).ID, httpmw.APIKey(r).UserID, changes)
+	if err != nil {
+		writeTemplateDraftError(ctx, rw, err)
+		return
+	}
+	api.writeTemplateDraft(ctx, rw, draft)
+}
+
+// @Summary Publish template draft
+// @ID publish-template-draft
+// @Security CoderSessionToken
+// @Tags Chats
+// @Param chat path string true "Chat ID" format(uuid)
+// @Accept json
+// @Produce json
+// @Param request body codersdk.PublishTemplateDraftRequest true "Publish options"
+// @Success 201 {object} codersdk.TemplateVersion
+// @Router /api/v2/chats/{chat}/template-draft/publish [post]
+func (api *API) postTemplateDraftPublish(rw http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	chat := httpmw.ChatParam(r)
+	aReq, commitAudit := audit.InitRequest[database.TemplateVersion](rw, &audit.RequestParams{
+		Audit:          *api.Auditor.Load(),
+		Log:            api.Logger,
+		Request:        r,
+		Action:         database.AuditActionCreate,
+		OrganizationID: chat.OrganizationID,
+	})
+	defer commitAudit()
+
+	var req codersdk.PublishTemplateDraftRequest
+	if !httpapi.Read(ctx, rw, r, &req) {
+		return
+	}
+	mode := aitemplate.PublishCheckedVersion
+	switch req.Mode {
+	case "", codersdk.TemplateDraftPublishCheckedVersion:
+	case codersdk.TemplateDraftPublishNewVersion:
+		mode = aitemplate.PublishNewVersion
+	default:
+		httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{
+			Message: "Unknown publish mode.",
+			Validations: []codersdk.ValidationError{{
+				Field:  "mode",
+				Detail: "Must be checked_version or new_version.",
+			}},
+		})
+		return
+	}
+
+	version, err := api.templateDrafts().Publish(ctx, chat.ID, httpmw.APIKey(r).UserID, aitemplate.PublishOptions{
+		Name:       req.Name,
+		Message:    req.Message,
+		MakeActive: req.MakeActive,
+		Mode:       mode,
+	})
+	if err != nil {
+		writeTemplateDraftError(ctx, rw, err)
+		return
+	}
+	// The version was inserted without an audit entry when it was a hidden
+	// check, so publishing is where its creation is recorded.
+	aReq.New = version
+	if req.MakeActive {
+		api.publishTemplateUpdate(ctx, version.TemplateID.UUID)
+	}
+
+	job, err := api.Database.GetProvisionerJobByID(ctx, version.JobID)
+	if err != nil {
+		httpapi.Write(ctx, rw, http.StatusInternalServerError, codersdk.Response{
+			Message: "Internal error fetching the version's import job.",
+			Detail:  err.Error(),
+		})
+		return
+	}
+	httpapi.Write(ctx, rw, http.StatusCreated, convertTemplateVersion(version, convertProvisionerJob(database.GetProvisionerJobsByIDsWithQueuePositionRow{
+		ProvisionerJob: job,
+	}), nil, nil))
+}
+
+// @Summary Get template writing readiness
+// @ID get-template-writing-readiness
+// @Security CoderSessionToken
+// @Tags Templates
+// @Param template path string true "Template ID" format(uuid)
+// @Produce json
+// @Success 200 {object} codersdk.TemplateWritingReadiness
+// @Router /api/v2/templates/{template}/template-writing [get]
+func (api *API) templateWritingReadiness(rw http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	template := httpmw.TemplateParam(r)
+	if !api.Authorize(r, policy.ActionUpdate, template) {
+		httpapi.Forbidden(rw)
+		return
+	}
+
+	notReady := func(reason codersdk.TemplateWritingNotReadyReason, canFix bool) {
+		httpapi.Write(ctx, rw, http.StatusOK, codersdk.TemplateWritingReadiness{
+			Reason: reason,
+			CanFix: canFix,
+		})
+	}
+	if api.DeploymentValues.AI.Chat.TemplateWritingDisabled.Value() {
+		notReady(codersdk.TemplateWritingDisabled, false)
+		return
+	}
+
+	// The caller may not be allowed to list providers or models. The answer
+	// only says whether any exist.
+	systemCtx := dbauthz.AsSystemRestricted(ctx) //nolint:gocritic // Existence check only, nothing is returned.
+	providers, err := api.Database.GetAIProviders(systemCtx, database.GetAIProvidersParams{})
+	if err != nil {
+		httpapi.InternalServerError(rw, err)
+		return
+	}
+	if len(providers) == 0 {
+		notReady(codersdk.TemplateWritingNoProvider, api.Authorize(r, policy.ActionCreate, rbac.ResourceAIProvider))
+		return
+	}
+	models, err := api.Database.GetEnabledChatModelConfigsByOrganization(systemCtx, template.OrganizationID)
+	if err != nil {
+		httpapi.InternalServerError(rw, err)
+		return
+	}
+	if len(models) == 0 {
+		notReady(codersdk.TemplateWritingNoModel,
+			api.Authorize(r, policy.ActionUpdate, rbac.ResourceChatModelConfig.InOrg(template.OrganizationID)))
+		return
+	}
+	chatObject := rbac.ResourceChat.WithOwner(httpmw.APIKey(r).UserID.String()).InOrg(template.OrganizationID)
+	if !api.Authorize(r, policy.ActionCreate, chatObject) {
+		notReady(codersdk.TemplateWritingNoAgentsAccess, false)
+		return
+	}
+	httpapi.Write(ctx, rw, http.StatusOK, codersdk.TemplateWritingReadiness{Ready: true})
 }
