@@ -5317,11 +5317,11 @@ func (q *querier) GetParameterSchemasByJobID(ctx context.Context, jobID uuid.UUI
 	}
 	object := version.RBACObjectNoTemplate()
 	if version.TemplateID.Valid {
-		tpl, err := q.db.GetTemplateByID(ctx, version.TemplateID.UUID)
+		tpl, err := q.db.GetTemplateTableByID(ctx, version.TemplateID.UUID)
 		if err != nil {
 			return nil, err
 		}
-		object = version.RBACObject(tpl)
+		object = tpl.RBACObject()
 	}
 
 	err = q.authorizeContext(ctx, policy.ActionRead, object)
@@ -5784,6 +5784,11 @@ func (q *querier) GetTemplateRankingSignalsByOwnerID(ctx context.Context, arg da
 	return q.db.GetTemplateRankingSignalsByOwnerID(ctx, arg)
 }
 
+// GetTemplateTableByID checks read access using the current template ACLs.
+func (q *querier) GetTemplateTableByID(ctx context.Context, id uuid.UUID) (database.TemplateTable, error) {
+	return fetch(q.log, q.auth, q.db.GetTemplateTableByID)(ctx, id)
+}
+
 func (q *querier) GetTemplateUsageStats(ctx context.Context, arg database.GetTemplateUsageStatsParams) ([]database.TemplateUsageStat, error) {
 	if err := q.authorizeTemplateInsights(ctx, arg.TemplateIDs); err != nil {
 		return nil, err
@@ -5801,7 +5806,7 @@ func (q *querier) GetTemplateVersionByID(ctx context.Context, tvid uuid.UUID) (d
 		if err := q.authorizeContext(ctx, policy.ActionRead, rbac.ResourceTemplate.InOrg(tv.OrganizationID)); err != nil {
 			return database.TemplateVersion{}, err
 		}
-	} else if _, err := q.GetTemplateByID(ctx, tv.TemplateID.UUID); err != nil {
+	} else if _, err := q.GetTemplateTableByID(ctx, tv.TemplateID.UUID); err != nil {
 		// An actor can read the template version if they can read the related template.
 		return database.TemplateVersion{}, err
 	}
@@ -5818,7 +5823,7 @@ func (q *querier) GetTemplateVersionByJobID(ctx context.Context, jobID uuid.UUID
 		if err := q.authorizeContext(ctx, policy.ActionRead, rbac.ResourceTemplate.InOrg(tv.OrganizationID)); err != nil {
 			return database.TemplateVersion{}, err
 		}
-	} else if _, err := q.GetTemplateByID(ctx, tv.TemplateID.UUID); err != nil {
+	} else if _, err := q.GetTemplateTableByID(ctx, tv.TemplateID.UUID); err != nil {
 		// An actor can read the template version if they can read the related template.
 		return database.TemplateVersion{}, err
 	}
@@ -5835,7 +5840,7 @@ func (q *querier) GetTemplateVersionByTemplateIDAndName(ctx context.Context, arg
 		if err := q.authorizeContext(ctx, policy.ActionRead, rbac.ResourceTemplate.InOrg(tv.OrganizationID)); err != nil {
 			return database.TemplateVersion{}, err
 		}
-	} else if _, err := q.GetTemplateByID(ctx, tv.TemplateID.UUID); err != nil {
+	} else if _, err := q.GetTemplateTableByID(ctx, tv.TemplateID.UUID); err != nil {
 		// An actor can read the template version if they can read the related template.
 		return database.TemplateVersion{}, err
 	}
@@ -5850,14 +5855,14 @@ func (q *querier) GetTemplateVersionParameters(ctx context.Context, templateVers
 	}
 
 	var object rbac.Objecter
-	template, err := q.db.GetTemplateByID(ctx, tv.TemplateID.UUID)
+	template, err := q.db.GetTemplateTableByID(ctx, tv.TemplateID.UUID)
 	if err != nil {
 		if !errors.Is(err, sql.ErrNoRows) {
 			return nil, err
 		}
 		object = rbac.ResourceTemplate.InOrg(tv.OrganizationID)
 	} else {
-		object = tv.RBACObject(template)
+		object = template.RBACObject()
 	}
 
 	if err := q.authorizeContext(ctx, policy.ActionRead, object); err != nil {
@@ -5885,14 +5890,14 @@ func (q *querier) GetTemplateVersionVariables(ctx context.Context, templateVersi
 	}
 
 	var object rbac.Objecter
-	template, err := q.db.GetTemplateByID(ctx, tv.TemplateID.UUID)
+	template, err := q.db.GetTemplateTableByID(ctx, tv.TemplateID.UUID)
 	if err != nil {
 		if !errors.Is(err, sql.ErrNoRows) {
 			return nil, err
 		}
 		object = rbac.ResourceTemplate.InOrg(tv.OrganizationID)
 	} else {
-		object = tv.RBACObject(template)
+		object = template.RBACObject()
 	}
 
 	if err := q.authorizeContext(ctx, policy.ActionRead, object); err != nil {
@@ -5908,14 +5913,14 @@ func (q *querier) GetTemplateVersionWorkspaceTags(ctx context.Context, templateV
 	}
 
 	var object rbac.Objecter
-	template, err := q.db.GetTemplateByID(ctx, tv.TemplateID.UUID)
+	template, err := q.db.GetTemplateTableByID(ctx, tv.TemplateID.UUID)
 	if err != nil {
 		if !errors.Is(err, sql.ErrNoRows) {
 			return nil, err
 		}
 		object = rbac.ResourceTemplate.InOrg(tv.OrganizationID)
 	} else {
-		object = tv.RBACObject(template)
+		object = template.RBACObject()
 	}
 
 	if err := q.authorizeContext(ctx, policy.ActionRead, object); err != nil {

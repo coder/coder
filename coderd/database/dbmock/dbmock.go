@@ -6924,6 +6924,21 @@ func (mr *MockStoreMockRecorder) GetTemplateRankingSignalsByOwnerID(ctx, arg any
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetTemplateRankingSignalsByOwnerID", reflect.TypeOf((*MockStore)(nil).GetTemplateRankingSignalsByOwnerID), ctx, arg)
 }
 
+// GetTemplateTableByID mocks base method.
+func (m *MockStore) GetTemplateTableByID(ctx context.Context, id uuid.UUID) (database.TemplateTable, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetTemplateTableByID", ctx, id)
+	ret0, _ := ret[0].(database.TemplateTable)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetTemplateTableByID indicates an expected call of GetTemplateTableByID.
+func (mr *MockStoreMockRecorder) GetTemplateTableByID(ctx, id any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetTemplateTableByID", reflect.TypeOf((*MockStore)(nil).GetTemplateTableByID), ctx, id)
+}
+
 // GetTemplateUsageStats mocks base method.
 func (m *MockStore) GetTemplateUsageStats(ctx context.Context, arg database.GetTemplateUsageStatsParams) ([]database.TemplateUsageStat, error) {
 	m.ctrl.T.Helper()

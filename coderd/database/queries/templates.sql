@@ -8,6 +8,19 @@ WHERE
 LIMIT
 	1;
 
+-- name: GetTemplateTableByID :one
+-- Reads the base templates row without the display-name joins in
+-- template_with_names. Authorization checks only need the ID,
+-- organization, and ACL columns.
+SELECT
+	*
+FROM
+	templates
+WHERE
+	id = $1
+LIMIT
+	1;
+
 -- name: GetTemplatesWithFilter :many
 SELECT
 	t.*

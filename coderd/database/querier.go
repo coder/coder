@@ -1112,6 +1112,10 @@ type sqlcQuerier interface {
 	// score is computed in Go (see listtemplates.go) so the ranking policy and
 	// its confidence thresholds live in one place.
 	GetTemplateRankingSignalsByOwnerID(ctx context.Context, arg GetTemplateRankingSignalsByOwnerIDParams) ([]GetTemplateRankingSignalsByOwnerIDRow, error)
+	// Reads the base templates row without the display-name joins in
+	// template_with_names. Authorization checks only need the ID,
+	// organization, and ACL columns.
+	GetTemplateTableByID(ctx context.Context, id uuid.UUID) (TemplateTable, error)
 	GetTemplateUsageStats(ctx context.Context, arg GetTemplateUsageStatsParams) ([]TemplateUsageStat, error)
 	GetTemplateVersionByID(ctx context.Context, id uuid.UUID) (TemplateVersion, error)
 	GetTemplateVersionByJobID(ctx context.Context, jobID uuid.UUID) (TemplateVersion, error)

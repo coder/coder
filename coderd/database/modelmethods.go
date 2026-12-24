@@ -532,6 +532,16 @@ func (t Template) RBACObject() rbac.Object {
 		WithGroupACL(t.GroupACL)
 }
 
+// RBACObject uses the same template permissions without requiring display fields.
+func (t TemplateTable) RBACObject() rbac.Object {
+	return Template{
+		ID:             t.ID,
+		OrganizationID: t.OrganizationID,
+		UserACL:        t.UserACL,
+		GroupACL:       t.GroupACL,
+	}.RBACObject()
+}
+
 func (t GetFileTemplatesRow) RBACObject() rbac.Object {
 	return rbac.ResourceTemplate.WithID(t.TemplateID).
 		InOrg(t.TemplateOrganizationID).

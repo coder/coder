@@ -3640,6 +3640,14 @@ func (m queryMetricsStore) GetTemplateRankingSignalsByOwnerID(ctx context.Contex
 	return r0, r1
 }
 
+func (m queryMetricsStore) GetTemplateTableByID(ctx context.Context, id uuid.UUID) (database.TemplateTable, error) {
+	start := time.Now()
+	r0, r1 := m.s.GetTemplateTableByID(ctx, id)
+	m.queryLatencies.WithLabelValues("GetTemplateTableByID").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "GetTemplateTableByID").Inc()
+	return r0, r1
+}
+
 func (m queryMetricsStore) GetTemplateUsageStats(ctx context.Context, arg database.GetTemplateUsageStatsParams) ([]database.TemplateUsageStat, error) {
 	start := time.Now()
 	r0, r1 := m.s.GetTemplateUsageStats(ctx, arg)
