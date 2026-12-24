@@ -88,13 +88,13 @@ export const CheckFailedTryingAgain: Story = {
 			{
 				key: "3-0",
 				kind: "tool-error",
-				text: 'Check failed: Unsupported argument "defualt"',
+				text: 'Check failed: Unsupported argument "size_gb"',
 			},
 		],
 		checkProgress: {
 			failedChecks: 1,
 			stopped: false,
-			lastError: 'Unsupported argument "defualt"',
+			lastError: 'Unsupported argument "size_gb"',
 		},
 		proposal: MockTemplateDraftProposal,
 	},
