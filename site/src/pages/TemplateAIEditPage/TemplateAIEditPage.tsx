@@ -7,10 +7,13 @@ import {
 import { useParams, useSearchParams } from "react-router";
 import { chat, createChat, createChatMessage } from "#/api/queries/chats";
 import {
+	publishTemplateDraft,
 	resolveTemplateDraftProposal,
+	startTemplateDraftCheck,
 	templateDraft,
 	templateDraftProposal,
 	templateSessionMessages,
+	templateWritingReadiness,
 } from "#/api/queries/templateDrafts";
 import { templateByName } from "#/api/queries/templates";
 import type { Template } from "#/api/typesGenerated";
@@ -74,14 +77,22 @@ const NewTemplateSession: React.FC<SessionProps> = ({
 	const queryClient = useQueryClient();
 	const [, setSearchParams] = useSearchParams();
 	const createMutation = useMutation(createChat(queryClient));
+	const readinessQuery = useQuery(templateWritingReadiness(template.id));
+	const readiness = readinessQuery.data;
 
 	return (
 		<TemplateAIEditPageView
 			templateName={template.display_name || template.name}
 			templateLink={templateLink}
-			isLoading={false}
-			loadError={undefined}
-			isUnavailable={false}
+			isLoading={readinessQuery.isLoading}
+			loadError={readinessQuery.error}
+			isUnavailable={readinessQuery.isLoadingError}
+			notReady={
+				readiness && !readiness.ready && readiness.reason
+					? { reason: readiness.reason, canFix: readiness.can_fix }
+					: undefined
+			}
+			draft={undefined}
 			transcript={[]}
 			hasOlderMessages={false}
 			isBusy={false}
@@ -90,7 +101,10 @@ const NewTemplateSession: React.FC<SessionProps> = ({
 			proposal={[]}
 			isSending={createMutation.isPending}
 			isResolving={false}
+			isStartingCheck={false}
+			isPublishing={false}
 			actionError={createMutation.error}
+			publishError={undefined}
 			onSend={(text, sent) =>
 				createMutation.mutate(
 					{
@@ -108,6 +122,9 @@ const NewTemplateSession: React.FC<SessionProps> = ({
 			}
 			onAccept={() => {}}
 			onReject={() => {}}
+			onCheck={() => {}}
+			onOpenPublish={() => {}}
+			onPublish={() => {}}
 		/>
 	);
 };
@@ -141,7 +158,11 @@ const TemplateSession: React.FC<TemplateSessionProps> = ({
 	const draftQuery = useQuery({
 		...templateDraft(chatId, revision),
 		enabled: chatQuery.isSuccess,
-		refetchInterval,
+		// A check the user started runs with no turn, so it is polled as well.
+		refetchInterval: (query) =>
+			isBusy || query.state.data?.last_check?.status === "running"
+				? POLL_INTERVAL_MS
+				: false,
 		placeholderData: keepPreviousData,
 	});
 	const proposalQuery = useQuery({
@@ -155,8 +176,20 @@ const TemplateSession: React.FC<TemplateSessionProps> = ({
 	const resolveMutation = useMutation(
 		resolveTemplateDraftProposal(queryClient, chatId),
 	);
-	const resolve = (decision: "accept" | "reject") => {
+	const checkMutation = useMutation(
+		startTemplateDraftCheck(queryClient, chatId),
+	);
+	const publishMutation = useMutation(
+		publishTemplateDraft(queryClient, chatId, template),
+	);
+	// Only the error of the newest action is shown.
+	const resetActionErrors = () => {
 		sendMutation.reset();
+		resolveMutation.reset();
+		checkMutation.reset();
+	};
+	const resolve = (decision: "accept" | "reject") => {
+		resetActionErrors();
 		resolveMutation.mutate(decision);
 	};
 
@@ -178,6 +211,8 @@ const TemplateSession: React.FC<TemplateSessionProps> = ({
 				!messagesQuery.data &&
 				Boolean(chatQuery.error ?? messagesQuery.error ?? draftQuery.error)
 			}
+			notReady={undefined}
+			draft={draftQuery.data}
 			transcript={buildTranscript(messages)}
 			hasOlderMessages={messagesQuery.data?.hasMore ?? false}
 			isBusy={isBusy}
@@ -192,9 +227,14 @@ const TemplateSession: React.FC<TemplateSessionProps> = ({
 			}
 			isSending={sendMutation.isPending}
 			isResolving={resolveMutation.isPending}
-			actionError={sendMutation.error ?? resolveMutation.error}
+			isStartingCheck={checkMutation.isPending}
+			isPublishing={publishMutation.isPending}
+			actionError={
+				sendMutation.error ?? resolveMutation.error ?? checkMutation.error
+			}
+			publishError={publishMutation.error}
 			onSend={(text, sent) => {
-				resolveMutation.reset();
+				resetActionErrors();
 				sendMutation.mutate(
 					{ content: [{ type: "text", text }] },
 					{ onSuccess: sent },
@@ -202,6 +242,14 @@ const TemplateSession: React.FC<TemplateSessionProps> = ({
 			}}
 			onAccept={() => resolve("accept")}
 			onReject={() => resolve("reject")}
+			onCheck={() => {
+				resetActionErrors();
+				checkMutation.mutate();
+			}}
+			onOpenPublish={() => publishMutation.reset()}
+			onPublish={(request, published) =>
+				publishMutation.mutate(request, { onSuccess: published })
+			}
 		/>
 	);
 };

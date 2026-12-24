@@ -1,13 +1,17 @@
-import { screen, waitFor } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { API } from "#/api/api";
-import type { ChatMessage } from "#/api/typesGenerated";
+import type { ChatMessage, TemplateDraft } from "#/api/typesGenerated";
 import {
 	MockChat,
 	MockChatMessage,
 	MockTemplateDraft,
 } from "#/testHelpers/chatEntities";
-import { MockTemplate } from "#/testHelpers/entities";
+import {
+	MockTemplate,
+	MockTemplateVersion,
+	mockApiError,
+} from "#/testHelpers/entities";
 import { renderWithAuth } from "#/testHelpers/renderHelpers";
 import TemplateAIEditPage from "./TemplateAIEditPage";
 
@@ -43,6 +47,9 @@ const failedCheck = (id: number, failedChecks: number): ChatMessage => ({
 describe("TemplateAIEditPage", () => {
 	beforeEach(() => {
 		vi.spyOn(API, "getTemplateByName").mockResolvedValue(MockTemplate);
+		vi.spyOn(API.experimental, "getTemplateWritingReadiness").mockResolvedValue(
+			{ ready: true, can_fix: false },
+		);
 	});
 
 	it("creates the chat for the template on the first prompt", async () => {
@@ -100,5 +107,126 @@ describe("TemplateAIEditPage", () => {
 		const banner = await screen.findByRole("alert");
 
 		expect(banner).toHaveTextContent("Check failed, trying again (2 of 3)");
+	});
+
+	it("asks whether a session can start on this template and offers no prompt when it cannot", async () => {
+		const readiness = vi
+			.spyOn(API.experimental, "getTemplateWritingReadiness")
+			.mockResolvedValue({ ready: false, reason: "no_model", can_fix: false });
+		const createChat = vi.spyOn(API.experimental, "createChat");
+		renderPage();
+
+		await screen.findByText("No model is available");
+
+		expect(readiness).toHaveBeenCalledWith(MockTemplate.id, expect.anything());
+		expect(
+			screen.queryByRole("textbox", { name: "Describe the change" }),
+		).not.toBeInTheDocument();
+		expect(createChat).not.toHaveBeenCalled();
+	});
+
+	const mockIdleSession = (draft: TemplateDraft) => {
+		vi.spyOn(API.experimental, "getChat").mockResolvedValue(MockChat);
+		vi.spyOn(API.experimental, "getChatMessages").mockResolvedValue({
+			messages: [],
+			queued_messages: [],
+			has_more: false,
+		});
+		return vi
+			.spyOn(API.experimental, "getChatTemplateDraft")
+			.mockResolvedValue(draft);
+	};
+
+	it("starts a check on the draft and reads the draft again", async () => {
+		const getDraft = mockIdleSession(MockTemplateDraft);
+		const startCheck = vi
+			.spyOn(API.experimental, "startChatTemplateDraftCheck")
+			.mockResolvedValue({ id: "check-1", status: "running" });
+		renderPage(`?chat=${MockChat.id}`);
+		const user = userEvent.setup();
+
+		await user.click(
+			await screen.findByRole("button", { name: "Check files" }),
+		);
+
+		await waitFor(() =>
+			expect(startCheck).toHaveBeenCalledExactlyOnceWith(MockChat.id),
+		);
+		await waitFor(() => expect(getDraft).toHaveBeenCalledTimes(2));
+	});
+
+	it("publishes the checked draft of the chat", async () => {
+		mockIdleSession({ ...MockTemplateDraft, files_checked: true });
+		const publish = vi
+			.spyOn(API.experimental, "publishChatTemplateDraft")
+			.mockResolvedValue(MockTemplateVersion);
+		renderPage(`?chat=${MockChat.id}`);
+		const user = userEvent.setup();
+
+		await user.click(await screen.findByRole("button", { name: "Publish" }));
+		const dialog = await screen.findByRole("dialog");
+		await user.click(within(dialog).getByRole("button", { name: "Publish" }));
+
+		await waitFor(() =>
+			expect(publish).toHaveBeenCalledExactlyOnceWith(MockChat.id, {
+				name: "",
+				message: "",
+				make_active: false,
+			}),
+		);
+		await waitFor(() =>
+			expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
+		);
+	});
+
+	it("keeps reading the draft while a check the user started runs", async () => {
+		const getDraft = mockIdleSession({
+			...MockTemplateDraft,
+			last_check: { id: "check-1", status: "running" },
+		});
+		renderPage(`?chat=${MockChat.id}`);
+
+		await waitFor(() => expect(getDraft.mock.calls.length).toBeGreaterThan(1), {
+			timeout: 5000,
+		});
+	});
+
+	it("keeps the publish dialog open with the error when the publish is refused", async () => {
+		mockIdleSession({ ...MockTemplateDraft, files_checked: true });
+		const publish = vi
+			.spyOn(API.experimental, "publishChatTemplateDraft")
+			.mockRejectedValue(
+				mockApiError({ message: "The template already has this version." }),
+			);
+		renderPage(`?chat=${MockChat.id}`);
+		const user = userEvent.setup();
+
+		await user.click(await screen.findByRole("button", { name: "Publish" }));
+		const dialog = await screen.findByRole("dialog");
+		await user.click(within(dialog).getByRole("button", { name: "Publish" }));
+
+		await within(dialog).findByText("The template already has this version.");
+		expect(publish).toHaveBeenCalledOnce();
+	});
+
+	it("opens the publish dialog again without the error of the last attempt", async () => {
+		mockIdleSession({ ...MockTemplateDraft, files_checked: true });
+		vi.spyOn(API.experimental, "publishChatTemplateDraft").mockRejectedValue(
+			mockApiError({ message: "The template already has this version." }),
+		);
+		renderPage(`?chat=${MockChat.id}`);
+		const user = userEvent.setup();
+
+		await user.click(await screen.findByRole("button", { name: "Publish" }));
+		let dialog = await screen.findByRole("dialog");
+		await user.click(within(dialog).getByRole("button", { name: "Publish" }));
+		await within(dialog).findByText("The template already has this version.");
+		await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+		await user.click(await screen.findByRole("button", { name: "Publish" }));
+		dialog = await screen.findByRole("dialog");
+
+		expect(
+			within(dialog).queryByText("The template already has this version."),
+		).not.toBeInTheDocument();
 	});
 });

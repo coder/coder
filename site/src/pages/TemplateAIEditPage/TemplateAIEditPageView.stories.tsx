@@ -1,5 +1,8 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { MockTemplateDraftProposal } from "#/testHelpers/chatEntities";
+import {
+	MockTemplateDraft,
+	MockTemplateDraftProposal,
+} from "#/testHelpers/chatEntities";
 import { mockApiError } from "#/testHelpers/entities";
 import { TemplateAIEditPageView } from "./TemplateAIEditPageView";
 import type { TranscriptEntry } from "./templateSession";
@@ -19,6 +22,8 @@ const meta: Meta<typeof TemplateAIEditPageView> = {
 		isLoading: false,
 		loadError: undefined,
 		isUnavailable: false,
+		notReady: undefined,
+		draft: undefined,
 		transcript: [],
 		hasOlderMessages: false,
 		isBusy: false,
@@ -27,7 +32,10 @@ const meta: Meta<typeof TemplateAIEditPageView> = {
 		proposal: [],
 		isSending: false,
 		isResolving: false,
+		isStartingCheck: false,
+		isPublishing: false,
 		actionError: undefined,
+		publishError: undefined,
 	},
 };
 
@@ -136,5 +144,140 @@ export const ActionError: Story = {
 		transcript: [mockPrompt],
 		proposal: MockTemplateDraftProposal,
 		actionError: mockApiError({ message: "Draft has no proposal." }),
+	},
+};
+
+export const NoProviderAdmin: Story = {
+	args: { notReady: { reason: "no_provider", canFix: true } },
+};
+
+export const NoProviderMember: Story = {
+	args: { notReady: { reason: "no_provider", canFix: false } },
+};
+
+export const NoModelAdmin: Story = {
+	args: { notReady: { reason: "no_model", canFix: true } },
+};
+
+export const NoModelMember: Story = {
+	args: { notReady: { reason: "no_model", canFix: false } },
+};
+
+export const NoAgentsAccess: Story = {
+	args: { notReady: { reason: "no_agents_access", canFix: false } },
+};
+
+export const TurnedOff: Story = {
+	args: { notReady: { reason: "disabled", canFix: false } },
+};
+
+export const NeedsCheck: Story = {
+	args: { transcript: [mockPrompt], draft: MockTemplateDraft },
+};
+
+export const Checking: Story = {
+	args: {
+		transcript: [mockPrompt],
+		draft: {
+			...MockTemplateDraft,
+			last_check: { id: "check-1", status: "running" },
+		},
+	},
+};
+
+export const LastCheckFailed: Story = {
+	args: {
+		transcript: [mockPrompt],
+		draft: {
+			...MockTemplateDraft,
+			last_check: {
+				id: "check-1",
+				status: "failed",
+				error: 'Unsupported argument "defualt"',
+			},
+		},
+	},
+};
+
+export const ProposalBlocksPublish: Story = {
+	args: {
+		transcript: [mockPrompt],
+		draft: { ...MockTemplateDraft, has_proposal: true },
+		proposal: MockTemplateDraftProposal,
+	},
+};
+
+const mockCheckedDraft = {
+	...MockTemplateDraft,
+	files_checked: true,
+	last_check: { id: "check-1", status: "passed" },
+	suggested_version_message:
+		"- Add a disk size parameter\n- Raise the default memory",
+} as const;
+
+export const ReadyToPublish: Story = {
+	args: { transcript: [mockPrompt], draft: mockCheckedDraft },
+};
+
+const openPublishDialog: Story["play"] = async ({ canvas, userEvent }) => {
+	await userEvent.click(canvas.getByRole("button", { name: "Publish" }));
+};
+
+export const PublishDialog: Story = {
+	args: { transcript: [mockPrompt], draft: mockCheckedDraft },
+	play: openPublishDialog,
+};
+
+export const Publishing: Story = {
+	args: {
+		transcript: [mockPrompt],
+		draft: mockCheckedDraft,
+		isPublishing: true,
+	},
+	play: openPublishDialog,
+};
+
+export const PublishError: Story = {
+	args: {
+		transcript: [mockPrompt],
+		draft: mockCheckedDraft,
+		publishError: mockApiError({
+			message: "A version with this name already exists.",
+			validations: [{ field: "name", detail: "This name is taken." }],
+		}),
+	},
+	play: openPublishDialog,
+};
+
+export const Published: Story = {
+	args: {
+		transcript: [mockPrompt],
+		draft: { ...mockCheckedDraft, published_version_id: "version-2" },
+	},
+};
+
+export const StartingCheck: Story = {
+	args: {
+		transcript: [mockPrompt],
+		draft: MockTemplateDraft,
+		isStartingCheck: true,
+	},
+};
+
+export const WorkingWithDraft: Story = {
+	args: {
+		transcript: [mockPrompt],
+		draft: mockCheckedDraft,
+		isBusy: true,
+	},
+};
+
+export const LastCheckFailedWithoutDetail: Story = {
+	args: {
+		transcript: [mockPrompt],
+		draft: {
+			...MockTemplateDraft,
+			last_check: { id: "check-1", status: "failed" },
+		},
 	},
 };

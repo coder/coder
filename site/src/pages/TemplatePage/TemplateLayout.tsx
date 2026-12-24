@@ -3,6 +3,7 @@ import { useQuery } from "react-query";
 import { Outlet, useLocation, useNavigate, useParams } from "react-router";
 import { API } from "#/api/api";
 import { checkAuthorization } from "#/api/queries/authCheck";
+import { templateWritingReadiness } from "#/api/queries/templateDrafts";
 import { templateByNameKey } from "#/api/queries/templates";
 import { ErrorAlert } from "#/components/Alert/ErrorAlert";
 import { Loader } from "#/components/Loader/Loader";
@@ -75,6 +76,16 @@ export const TemplateLayout: React.FC<React.PropsWithChildren> = ({
 		}),
 		enabled: Boolean(data),
 	});
+	const canStartTemplateWriting =
+		experiments.includes("ai-template-writing") &&
+		data?.permissions.canUpdateTemplate === true;
+	// The entry point is left out only when template writing is turned off.
+	// Every other reason, and a failed request, is explained on the page it
+	// opens.
+	const readinessQuery = useQuery({
+		...templateWritingReadiness(data?.template.id ?? ""),
+		enabled: canStartTemplateWriting,
+	});
 
 	const location = useLocation();
 	const paths = location.pathname.split("/");
@@ -107,8 +118,7 @@ export const TemplateLayout: React.FC<React.PropsWithChildren> = ({
 			<TemplatePageHeader
 				canCreateTemplates={authPermissions.createTemplates}
 				canEditWithAI={
-					experiments.includes("ai-template-writing") &&
-					data.permissions.canUpdateTemplate
+					canStartTemplateWriting && readinessQuery.data?.reason !== "disabled"
 				}
 				template={data.template}
 				activeVersion={data.activeVersion}

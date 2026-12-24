@@ -1,7 +1,10 @@
-import { act, screen } from "@testing-library/react";
+import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
-import { MockTemplateDraftProposal } from "#/testHelpers/chatEntities";
+import {
+	MockTemplateDraft,
+	MockTemplateDraftProposal,
+} from "#/testHelpers/chatEntities";
 import { render } from "#/testHelpers/renderHelpers";
 import { TemplateAIEditPageView } from "./TemplateAIEditPageView";
 
@@ -19,6 +22,8 @@ const renderView = (overrides: Partial<Props> = {}) => {
 		isLoading: false,
 		loadError: undefined,
 		isUnavailable: false,
+		notReady: undefined,
+		draft: undefined,
 		transcript: [],
 		hasOlderMessages: false,
 		isBusy: false,
@@ -27,10 +32,16 @@ const renderView = (overrides: Partial<Props> = {}) => {
 		proposal: [],
 		isSending: false,
 		isResolving: false,
+		isStartingCheck: false,
+		isPublishing: false,
 		actionError: undefined,
+		publishError: undefined,
 		onSend: vi.fn(),
 		onAccept: vi.fn(),
 		onReject: vi.fn(),
+		onCheck: vi.fn(),
+		onOpenPublish: vi.fn(),
+		onPublish: vi.fn(),
 		...overrides,
 	};
 	render(<TemplateAIEditPageView {...props} />);
@@ -106,5 +117,148 @@ describe("TemplateAIEditPageView", () => {
 		await user.click(screen.getByRole("button", { name: "Accept" }));
 
 		expect(props.onAccept).not.toHaveBeenCalled();
+	});
+
+	it("does not publish files that have not passed a check", async () => {
+		const props = renderView({ draft: MockTemplateDraft });
+		const user = userEvent.setup();
+
+		await user.click(screen.getByRole("button", { name: "Publish" }));
+		await user.click(screen.getByRole("button", { name: "Check files" }));
+
+		expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+		expect(props.onCheck).toHaveBeenCalledOnce();
+	});
+
+	it("does not publish while a proposal waits for a decision", async () => {
+		renderView({
+			draft: { ...MockTemplateDraft, files_checked: true, has_proposal: true },
+			proposal: MockTemplateDraftProposal,
+		});
+		const user = userEvent.setup();
+
+		await user.click(screen.getByRole("button", { name: "Publish" }));
+
+		expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+	});
+
+	it("publishes with the suggested message and without making the version active", async () => {
+		const props = renderView({
+			draft: {
+				...MockTemplateDraft,
+				files_checked: true,
+				suggested_version_message: "Add a disk size parameter",
+			},
+		});
+		const user = userEvent.setup();
+
+		await user.click(screen.getByRole("button", { name: "Publish" }));
+		const dialog = await screen.findByRole("dialog");
+		await user.click(within(dialog).getByRole("button", { name: "Publish" }));
+
+		await waitFor(() =>
+			expect(props.onPublish).toHaveBeenCalledExactlyOnceWith(
+				{
+					name: "",
+					message: "Add a disk size parameter",
+					make_active: false,
+				},
+				expect.any(Function),
+			),
+		);
+	});
+
+	it("sends the version name, message and active choice the user entered", async () => {
+		const props = renderView({
+			draft: { ...MockTemplateDraft, files_checked: true },
+		});
+		const user = userEvent.setup();
+
+		await user.click(screen.getByRole("button", { name: "Publish" }));
+		const dialog = await screen.findByRole("dialog");
+		await user.type(
+			within(dialog).getByRole("textbox", { name: "Version name" }),
+			"bigger-disk",
+		);
+		await user.type(
+			within(dialog).getByRole("textbox", { name: "Message" }),
+			"Raise the disk size",
+		);
+		await user.click(
+			within(dialog).getByRole("checkbox", {
+				name: "Make this the active version",
+			}),
+		);
+		await user.click(within(dialog).getByRole("button", { name: "Publish" }));
+
+		await waitFor(() =>
+			expect(props.onPublish).toHaveBeenCalledExactlyOnceWith(
+				{
+					name: "bigger-disk",
+					message: "Raise the disk size",
+					make_active: true,
+				},
+				expect.any(Function),
+			),
+		);
+	});
+
+	it("keeps the publish dialog open until the publish succeeds", async () => {
+		const onPublish = vi.fn<Props["onPublish"]>();
+		renderView({
+			draft: { ...MockTemplateDraft, files_checked: true },
+			onPublish,
+		});
+		const user = userEvent.setup();
+
+		await user.click(screen.getByRole("button", { name: "Publish" }));
+		const dialog = await screen.findByRole("dialog");
+		await user.click(within(dialog).getByRole("button", { name: "Publish" }));
+		await waitFor(() => expect(onPublish).toHaveBeenCalledOnce());
+		expect(screen.getByRole("dialog")).toBeInTheDocument();
+
+		const published = onPublish.mock.calls[0][1];
+		act(() => published());
+		await waitFor(() =>
+			expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
+		);
+	});
+
+	it("returns focus to the publish button when the dialog is cancelled", async () => {
+		const props = renderView({
+			draft: { ...MockTemplateDraft, files_checked: true },
+		});
+		const user = userEvent.setup();
+
+		await user.click(screen.getByRole("button", { name: "Publish" }));
+		const dialog = await screen.findByRole("dialog");
+		await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+
+		await waitFor(() =>
+			expect(screen.getByRole("button", { name: "Publish" })).toHaveFocus(),
+		);
+		expect(props.onOpenPublish).toHaveBeenCalledOnce();
+		expect(props.onPublish).not.toHaveBeenCalled();
+	});
+
+	it("does not close the publish dialog while the publish runs", async () => {
+		renderView({
+			draft: { ...MockTemplateDraft, files_checked: true },
+			isPublishing: false,
+		});
+		const user = userEvent.setup();
+		await user.click(screen.getByRole("button", { name: "Publish" }));
+		await screen.findByRole("dialog");
+		cleanup();
+
+		renderView({
+			draft: { ...MockTemplateDraft, files_checked: true },
+			isPublishing: true,
+		});
+		await user.click(screen.getByRole("button", { name: "Publish" }));
+		await screen.findByRole("dialog");
+		await user.keyboard("{Escape}");
+
+		expect(screen.getByRole("dialog")).toBeInTheDocument();
 	});
 });

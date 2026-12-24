@@ -1,12 +1,17 @@
 import { cn } from "cn";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Link as RouterLink } from "react-router";
-import type { TemplateDraftFileDiff } from "#/api/typesGenerated";
+import type {
+	PublishTemplateDraftRequest,
+	TemplateDraft,
+	TemplateDraftFileDiff,
+} from "#/api/typesGenerated";
 import { Alert, AlertDescription, AlertTitle } from "#/components/Alert/Alert";
 import { ErrorAlert } from "#/components/Alert/ErrorAlert";
 import { Badge } from "#/components/Badge/Badge";
 import { Button } from "#/components/Button/Button";
 import { EmptyState } from "#/components/EmptyState/EmptyState";
+import { Link } from "#/components/Link/Link";
 import { Loader } from "#/components/Loader/Loader";
 import { Margins } from "#/components/Margins/Margins";
 import {
@@ -17,9 +22,13 @@ import {
 import { Spinner } from "#/components/Spinner/Spinner";
 import { SyntaxHighlighter } from "#/components/SyntaxHighlighter/SyntaxHighlighter";
 import { Textarea } from "#/components/Textarea/Textarea";
+import { DraftPanel } from "./DraftPanel";
+import { PublishDraftDialog } from "./PublishDraftDialog";
 import {
 	type CheckProgress,
+	describeNotReady,
 	MAX_FAILED_CHECKS,
+	type NotReady,
 	type TranscriptEntry,
 } from "./templateSession";
 
@@ -30,6 +39,10 @@ type TemplateAIEditPageViewProps = {
 	loadError: unknown;
 	/** The session could not be loaded at all, so there is nothing to act on. */
 	isUnavailable: boolean;
+	/** Why a session cannot start here. Undefined when it can. */
+	notReady: NotReady | undefined;
+	/** Undefined until the first prompt opens the session. */
+	draft: TemplateDraft | undefined;
 	transcript: readonly TranscriptEntry[];
 	hasOlderMessages: boolean;
 	isBusy: boolean;
@@ -38,11 +51,22 @@ type TemplateAIEditPageViewProps = {
 	proposal: readonly TemplateDraftFileDiff[];
 	isSending: boolean;
 	isResolving: boolean;
+	isStartingCheck: boolean;
+	isPublishing: boolean;
 	actionError: unknown;
+	publishError: unknown;
 	/** Calls sent once the server has the prompt, so a failed send keeps the text. */
 	onSend: (prompt: string, sent: () => void) => void;
 	onAccept: () => void;
 	onReject: () => void;
+	onCheck: () => void;
+	/** Called when the publish dialog opens, so it starts without an old error. */
+	onOpenPublish: () => void;
+	/** Calls published once the server has made the version. */
+	onPublish: (
+		request: PublishTemplateDraftRequest,
+		published: () => void,
+	) => void;
 };
 
 /** The template writing session: conversation on one side, proposal on the other. */
@@ -52,6 +76,8 @@ export const TemplateAIEditPageView: React.FC<TemplateAIEditPageViewProps> = ({
 	isLoading,
 	loadError,
 	isUnavailable,
+	notReady,
+	draft,
 	transcript,
 	hasOlderMessages,
 	isBusy,
@@ -60,13 +86,23 @@ export const TemplateAIEditPageView: React.FC<TemplateAIEditPageViewProps> = ({
 	proposal,
 	isSending,
 	isResolving,
+	isStartingCheck,
+	isPublishing,
 	actionError,
+	publishError,
 	onSend,
 	onAccept,
 	onReject,
+	onCheck,
+	onOpenPublish,
+	onPublish,
 }) => {
+	const publishButtonRef = useRef<HTMLButtonElement>(null);
+	const closePublish = () => setIsPublishOpen(false);
 	const [prompt, setPrompt] = useState("");
-	const canSend = prompt.trim() !== "" && !isBusy && !isSending;
+	const [isPublishOpen, setIsPublishOpen] = useState(false);
+	const isPublished = draft?.published_version_id !== undefined;
+	const canSend = prompt.trim() !== "" && !isBusy && !isSending && !isPublished;
 
 	const handleSubmit = (event: React.FormEvent) => {
 		event.preventDefault();
@@ -99,6 +135,8 @@ export const TemplateAIEditPageView: React.FC<TemplateAIEditPageViewProps> = ({
 
 			{isUnavailable ? null : isLoading ? (
 				<Loader />
+			) : notReady ? (
+				<NotReadyNotice notReady={notReady} />
 			) : (
 				<div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
 					<section aria-label="Conversation" className="flex flex-col gap-4">
@@ -146,6 +184,7 @@ export const TemplateAIEditPageView: React.FC<TemplateAIEditPageViewProps> = ({
 								aria-label="Describe the change"
 								placeholder="For example: add a parameter for the disk size"
 								rows={3}
+								disabled={isPublished}
 								value={prompt}
 								onChange={(event) => setPrompt(event.target.value)}
 							/>
@@ -155,6 +194,17 @@ export const TemplateAIEditPageView: React.FC<TemplateAIEditPageViewProps> = ({
 									Send
 								</Button>
 							</div>
+							{isPublished && (
+								<p className="m-0 text-sm text-content-secondary">
+									This session is finished.{" "}
+									<Link asChild>
+										<RouterLink to={`${templateLink}/ai-edit`}>
+											Start a new session
+										</RouterLink>
+									</Link>{" "}
+									to make more changes.
+								</p>
+							)}
 						</form>
 					</section>
 
@@ -162,6 +212,20 @@ export const TemplateAIEditPageView: React.FC<TemplateAIEditPageViewProps> = ({
 						aria-label="Proposed changes"
 						className="flex flex-col gap-4"
 					>
+						{draft && (
+							<DraftPanel
+								draft={draft}
+								templateLink={templateLink}
+								isBusy={isBusy}
+								isStartingCheck={isStartingCheck}
+								onCheck={onCheck}
+								onOpenPublish={() => {
+									onOpenPublish();
+									setIsPublishOpen(true);
+								}}
+								publishButtonRef={publishButtonRef}
+							/>
+						)}
 						{proposal.length === 0 ? (
 							<EmptyState
 								isCompact
@@ -209,7 +273,39 @@ export const TemplateAIEditPageView: React.FC<TemplateAIEditPageViewProps> = ({
 					</section>
 				</div>
 			)}
+
+			{draft && isPublishOpen && (
+				<PublishDraftDialog
+					suggestedMessage={draft.suggested_version_message}
+					isPublishing={isPublishing}
+					error={publishError}
+					onClose={closePublish}
+					returnFocusTo={publishButtonRef}
+					onConfirm={(request) => onPublish(request, closePublish)}
+				/>
+			)}
 		</Margins>
+	);
+};
+
+type NotReadyNoticeProps = {
+	notReady: NotReady;
+};
+
+const NotReadyNotice: React.FC<NotReadyNoticeProps> = ({ notReady }) => {
+	const message = describeNotReady(notReady);
+	return (
+		<EmptyState
+			message={message.title}
+			description={message.detail}
+			cta={
+				message.fix && (
+					<Button asChild>
+						<RouterLink to={message.fix.to}>{message.fix.label}</RouterLink>
+					</Button>
+				)
+			}
+		/>
 	);
 };
 
