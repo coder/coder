@@ -1,13 +1,12 @@
 package bridge
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
-	"fmt"
 	"io"
 	"net/http"
-	"strings"
 	"time"
 
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
@@ -143,6 +142,7 @@ func (r *Runner) Run(ctx context.Context, id string, logs io.Writer) error {
 	)
 
 	for i := 0; i < requestCount; i++ {
+		r.requestCount++
 		if err := r.makeRequest(ctx, logger, requestURL, token, model, i); err != nil {
 			logger.Warn(ctx, "bridge request failed",
 				slog.F("request_num", i+1),
@@ -158,7 +158,6 @@ func (r *Runner) Run(ctx context.Context, id string, logs io.Writer) error {
 		}
 		r.successCount++
 		r.cfg.Metrics.AddRequest("success")
-		r.requestCount++
 	}
 
 	logger.Info(ctx, "bridge runner completed",
@@ -176,7 +175,14 @@ func (r *Runner) Run(ctx context.Context, id string, logs io.Writer) error {
 }
 
 func (r *Runner) makeRequest(ctx context.Context, logger slog.Logger, url, token, model string, requestNum int) error {
+	// Measure the whole attempt, including failures and reading the full
+	// response body. This runs after the deferred body close below.
 	start := r.clock.Now()
+	defer func() {
+		duration := r.clock.Since(start)
+		r.totalDuration += duration
+		r.cfg.Metrics.ObserveDuration(duration.Seconds())
+	}()
 
 	ctx = context.WithValue(ctx, tracingContextKey{}, tracingContext{
 		provider:   r.cfg.Provider,
@@ -226,16 +232,10 @@ func (r *Runner) makeRequest(ctx context.Context, logger slog.Logger, url, token
 		span.SetStatus(httpconv.ClientStatus(resp.StatusCode))
 	}
 
-	duration := r.clock.Since(start)
-	r.totalDuration += duration
-	r.cfg.Metrics.ObserveDuration(duration.Seconds())
-
+	// Errors and logs never include response content: bodies from providers
+	// or the gateway may echo secrets or attacker-controlled text.
 	if resp.StatusCode != http.StatusOK {
-		body, readErr := io.ReadAll(resp.Body)
-		if readErr != nil {
-			body = []byte(fmt.Sprintf("<failed to read response body: %s>", readErr))
-		}
-		err := xerrors.Errorf("request failed with status %d: %s", resp.StatusCode, string(body))
+		err := xerrors.Errorf("request failed with status %d", resp.StatusCode)
 		span.RecordError(err)
 		return err
 	}
@@ -265,12 +265,52 @@ func (r *Runner) handleNonStreamingResponse(ctx context.Context, logger slog.Log
 	}
 }
 
+// hasJSONValue reports whether an optional JSON field is present and not null.
+func hasJSONValue(raw json.RawMessage) bool {
+	return len(raw) > 0 && !bytes.Equal(bytes.TrimSpace(raw), []byte("null"))
+}
+
+// maxResponseBodyBytes bounds non-streaming response bodies, matching the
+// per-event limit for streams.
+const maxResponseBodyBytes = maxStreamEventBytes
+
+// decodeResponse decodes a single JSON value from a bounded body and rejects
+// trailing data.
+func decodeResponse(body io.Reader, v any) error {
+	dec := json.NewDecoder(http.MaxBytesReader(nil, io.NopCloser(body), maxResponseBodyBytes))
+	if err := dec.Decode(v); err != nil {
+		return decodeError(err)
+	}
+	if _, err := dec.Token(); !xerrors.Is(err, io.EOF) {
+		if err != nil {
+			return decodeError(err)
+		}
+		return xerrors.New("decode response: trailing data after JSON value")
+	}
+	return nil
+}
+
+// decodeError describes a JSON decode failure without echoing input bytes.
+func decodeError(err error) error {
+	var syntaxErr *json.SyntaxError
+	var typeErr *json.UnmarshalTypeError
+	var sizeErr *http.MaxBytesError
+	switch {
+	case xerrors.As(err, &sizeErr):
+		return xerrors.Errorf("decode response: body exceeds %d bytes", sizeErr.Limit)
+	case xerrors.As(err, &syntaxErr):
+		return xerrors.Errorf("decode response: invalid JSON at offset %d", syntaxErr.Offset)
+	case xerrors.As(err, &typeErr):
+		return xerrors.Errorf("decode response: unexpected JSON type for field %q", typeErr.Field)
+	default:
+		return xerrors.Errorf("decode response: %w", err)
+	}
+}
+
 func (r *Runner) handleCompletionsResponse(ctx context.Context, logger slog.Logger, resp *http.Response) error {
 	var response struct {
-		ID      string `json:"id"`
-		Model   string `json:"model"`
 		Choices []struct {
-			Message struct {
+			Message *struct {
 				Content string `json:"content"`
 			} `json:"message"`
 		} `json:"choices"`
@@ -279,19 +319,27 @@ func (r *Runner) handleCompletionsResponse(ctx context.Context, logger slog.Logg
 			CompletionTokens int `json:"completion_tokens"`
 			TotalTokens      int `json:"total_tokens"`
 		} `json:"usage"`
+		Error json.RawMessage `json:"error"`
 	}
 
-	if err := json.NewDecoder(resp.Body).Decode(&response); err != nil {
-		return xerrors.Errorf("decode response: %w", err)
+	if err := decodeResponse(resp.Body, &response); err != nil {
+		return err
+	}
+	if hasJSONValue(response.Error) {
+		return xerrors.New("response contains an error")
+	}
+	if len(response.Choices) == 0 {
+		return xerrors.New("invalid response: no choices")
+	}
+	for _, choice := range response.Choices {
+		if choice.Message == nil {
+			return xerrors.New("invalid response: choice has no message")
+		}
 	}
 
-	if len(response.Choices) > 0 {
-		assistantContent := response.Choices[0].Message.Content
-		logger.Debug(ctx, "received response",
-			slog.F("response_id", response.ID),
-			slog.F("content_length", len(assistantContent)),
-		)
-	}
+	logger.Debug(ctx, "received response",
+		slog.F("content_length", len(response.Choices[0].Message.Content)),
+	)
 
 	if response.Usage.TotalTokens > 0 {
 		r.totalTokens += int64(response.Usage.TotalTokens)
@@ -304,10 +352,8 @@ func (r *Runner) handleCompletionsResponse(ctx context.Context, logger slog.Logg
 
 func (r *Runner) handleResponsesResponse(ctx context.Context, logger slog.Logger, resp *http.Response) error {
 	var response struct {
-		ID     string `json:"id"`
-		Model  string `json:"model"`
+		Status string `json:"status"`
 		Output []struct {
-			Type    string `json:"type"`
 			Role    string `json:"role"`
 			Content []struct {
 				Type string `json:"type"`
@@ -319,32 +365,35 @@ func (r *Runner) handleResponsesResponse(ctx context.Context, logger slog.Logger
 			OutputTokens int `json:"output_tokens"`
 			TotalTokens  int `json:"total_tokens"`
 		} `json:"usage"`
+		Error json.RawMessage `json:"error"`
 	}
 
-	if err := json.NewDecoder(resp.Body).Decode(&response); err != nil {
-		return xerrors.Errorf("decode response: %w", err)
+	if err := decodeResponse(resp.Body, &response); err != nil {
+		return err
+	}
+	if hasJSONValue(response.Error) {
+		return xerrors.New("response contains an error")
+	}
+	// OpenAI always sets status; the mock omits it.
+	if response.Status != "" && response.Status != "completed" {
+		return xerrors.New("invalid response: status is not completed")
+	}
+	if len(response.Output) == 0 {
+		return xerrors.New("invalid response: no output")
 	}
 
-	var assistantContent string
-	var contentBuilder strings.Builder
+	contentLength := 0
 	for _, item := range response.Output {
 		if item.Role != "assistant" {
 			continue
 		}
 		for _, content := range item.Content {
-			if content.Type != "output_text" {
-				continue
+			if content.Type == "output_text" {
+				contentLength += len(content.Text)
 			}
-			_, _ = contentBuilder.WriteString(content.Text)
 		}
 	}
-	assistantContent = contentBuilder.String()
-	if assistantContent != "" {
-		logger.Debug(ctx, "received response",
-			slog.F("response_id", response.ID),
-			slog.F("content_length", len(assistantContent)),
-		)
-	}
+	logger.Debug(ctx, "received response", slog.F("content_length", contentLength))
 
 	if response.Usage.TotalTokens > 0 {
 		r.totalTokens += int64(response.Usage.TotalTokens)
@@ -357,10 +406,8 @@ func (r *Runner) handleResponsesResponse(ctx context.Context, logger slog.Logger
 
 func (r *Runner) handleMessagesResponse(ctx context.Context, logger slog.Logger, resp *http.Response) error {
 	var response struct {
-		ID      string `json:"id"`
-		Model   string `json:"model"`
+		Type    string `json:"type"`
 		Content []struct {
-			Type string `json:"type"`
 			Text string `json:"text"`
 		} `json:"content"`
 		Usage struct {
@@ -369,18 +416,23 @@ func (r *Runner) handleMessagesResponse(ctx context.Context, logger slog.Logger,
 		} `json:"usage"`
 	}
 
-	if err := json.NewDecoder(resp.Body).Decode(&response); err != nil {
-		return xerrors.Errorf("decode response: %w", err)
+	if err := decodeResponse(resp.Body, &response); err != nil {
+		return err
+	}
+	// Anthropic error bodies have type "error".
+	if response.Type != "message" {
+		return xerrors.New("invalid response: not a message")
+	}
+	if len(response.Content) == 0 {
+		return xerrors.New("invalid response: message has no content")
 	}
 
-	var assistantContent string
-	if len(response.Content) > 0 {
-		assistantContent = response.Content[0].Text
-		logger.Debug(ctx, "received response",
-			slog.F("response_id", response.ID),
-			slog.F("content_length", len(assistantContent)),
-		)
+	// Tool-use-only messages are valid and have no text blocks.
+	contentLength := 0
+	for _, block := range response.Content {
+		contentLength += len(block.Text)
 	}
+	logger.Debug(ctx, "received response", slog.F("content_length", contentLength))
 
 	totalTokens := response.Usage.InputTokens + response.Usage.OutputTokens
 	if totalTokens > 0 {
@@ -392,8 +444,15 @@ func (r *Runner) handleMessagesResponse(ctx context.Context, logger slog.Logger,
 	return nil
 }
 
-func (*Runner) handleStreamingResponse(ctx context.Context, logger slog.Logger, resp *http.Response) error {
-	buf := make([]byte, 4096)
+// maxStreamEventBytes bounds the memory used to parse one server-sent event
+// line or event. The largest supported event is the mock's
+// response.completed event, which repeats the whole response payload.
+const maxStreamEventBytes = 16 << 20
+
+func (r *Runner) handleStreamingResponse(ctx context.Context, logger slog.Logger, resp *http.Response) error {
+	reader := bufio.NewReaderSize(resp.Body, 64<<10)
+	validator := streamValidator{provider: r.cfg.Provider}
+	var line []byte
 	totalRead := 0
 	for {
 		// Check for context cancellation before each read
@@ -405,9 +464,20 @@ func (*Runner) handleStreamingResponse(ctx context.Context, logger slog.Logger, 
 			return xerrors.Errorf("stream canceled: %w", ctx.Err())
 		}
 
-		n, err := resp.Body.Read(buf)
-		if n > 0 {
-			totalRead += n
+		fragment, err := reader.ReadSlice('\n')
+		totalRead += len(fragment)
+		if len(line)+len(fragment) > maxStreamEventBytes {
+			return xerrors.Errorf("invalid stream: line exceeds %d bytes", maxStreamEventBytes)
+		}
+		line = append(line, fragment...)
+		if xerrors.Is(err, bufio.ErrBufferFull) {
+			continue
+		}
+		if len(line) > 0 {
+			if lineErr := validator.processLine(line); lineErr != nil {
+				return xerrors.Errorf("invalid stream: %w", lineErr)
+			}
+			line = line[:0]
 		}
 		if err == io.EOF {
 			break
@@ -429,7 +499,114 @@ func (*Runner) handleStreamingResponse(ctx context.Context, logger slog.Logger, 
 		}
 	}
 
+	if err := validator.finish(); err != nil {
+		return xerrors.Errorf("invalid stream: %w", err)
+	}
+
 	logger.Debug(ctx, "received streaming response", slog.F("bytes_read", totalRead))
+	return nil
+}
+
+// streamValidator parses a server-sent event stream and checks that it
+// completed successfully for the provider: no error events, at least one
+// content event, and the provider's terminal event before the body ended.
+// Its errors never include event content.
+type streamValidator struct {
+	provider string
+
+	event      string
+	data       []byte
+	hasData    bool
+	sawContent bool
+	completed  bool
+}
+
+func (v *streamValidator) processLine(line []byte) error {
+	line = bytes.TrimRight(line, "\r\n")
+	if len(line) == 0 {
+		return v.dispatch()
+	}
+	if line[0] == ':' {
+		// Comment, used for keepalives.
+		return nil
+	}
+	field, value, _ := bytes.Cut(line, []byte(":"))
+	value = bytes.TrimPrefix(value, []byte(" "))
+	switch string(field) {
+	case "event":
+		v.event = string(value)
+	case "data":
+		if v.hasData {
+			v.data = append(v.data, '\n')
+		}
+		if len(v.data)+len(value) > maxStreamEventBytes {
+			return xerrors.Errorf("event exceeds %d bytes", maxStreamEventBytes)
+		}
+		v.data = append(v.data, value...)
+		v.hasData = true
+	}
+	return nil
+}
+
+func (v *streamValidator) finish() error {
+	// The final event may not be followed by a blank line.
+	if err := v.dispatch(); err != nil {
+		return err
+	}
+	if !v.completed {
+		return xerrors.Errorf("%s stream ended without a terminal event", v.provider)
+	}
+	return nil
+}
+
+func (v *streamValidator) dispatch() error {
+	event, data, hasData := v.event, v.data, v.hasData
+	v.event, v.data, v.hasData = "", v.data[:0], false
+
+	if event == "error" {
+		return xerrors.New("error event")
+	}
+	if !hasData || v.completed {
+		return nil
+	}
+	if string(data) == "[DONE]" {
+		if v.provider == "completions" {
+			return v.complete()
+		}
+		return nil
+	}
+
+	var payload struct {
+		Type   string          `json:"type"`
+		Object string          `json:"object"`
+		Error  json.RawMessage `json:"error"`
+	}
+	if err := json.Unmarshal(data, &payload); err != nil {
+		return xerrors.New("event data is not valid JSON")
+	}
+	if payload.Type == "error" || hasJSONValue(payload.Error) {
+		return xerrors.New("error event")
+	}
+
+	switch {
+	case v.provider == "messages" && payload.Type == "message_stop":
+		return v.complete()
+	case v.provider == "responses" && (payload.Type == "response.failed" || payload.Type == "response.incomplete"):
+		return xerrors.Errorf("%s event", payload.Type)
+	// The mock names the event in "object" rather than "type".
+	case v.provider == "responses" && (payload.Type == "response.completed" || payload.Object == "response.completed"):
+		return v.complete()
+	case payload.Type != "ping":
+		v.sawContent = true
+	}
+	return nil
+}
+
+func (v *streamValidator) complete() error {
+	if !v.sawContent {
+		return xerrors.Errorf("%s stream has no events before its terminal event", v.provider)
+	}
+	v.completed = true
 	return nil
 }
 

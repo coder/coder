@@ -34,7 +34,7 @@ func NewMetrics(reg prometheus.Registerer) *Metrics {
 		Namespace: "coderd",
 		Subsystem: "scaletest",
 		Name:      "ai_gateway_request_duration_seconds",
-		Help:      "Duration of AI Gateway requests in seconds",
+		Help:      "End-to-end duration of AI Gateway request attempts in seconds, including failed attempts and reading the full response body",
 		Buckets:   prometheus.DefBuckets,
 	})
 

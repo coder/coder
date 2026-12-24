@@ -11,6 +11,7 @@ import (
 	"cdr.dev/slog/v3/sloggers/sloghuman"
 	"github.com/coder/coder/v2/codersdk"
 	"github.com/coder/coder/v2/scaletest/createusers"
+	"github.com/coder/coder/v2/scaletest/loadtestutil"
 )
 
 type requestModeStrategy interface {
@@ -47,10 +48,16 @@ func newBridgeStrategy(cfg bridgeStrategyConfig) *bridgeStrategy {
 func (s *bridgeStrategy) Setup(ctx context.Context, id string, logs io.Writer) (requestURL string, token string, err error) {
 	logger := slog.Make(sloghuman.Sink(logs)).Leveled(slog.LevelDebug)
 
-	s.client.SetLogger(logger)
-	s.client.SetLogBodies(true)
+	// Runners share the caller's client. Use a per-run copy so setting this
+	// run's logger and log-body options cannot redirect or expose another
+	// run's traffic, such as the password in its create-user request.
+	client, err := loadtestutil.DupClientCopyingHeaders(s.client, nil)
+	if err != nil {
+		return "", "", xerrors.Errorf("duplicate client: %w", err)
+	}
+	client.SetLogger(logger)
 
-	s.createUserRunner = createusers.NewRunner(s.client, s.userConfig)
+	s.createUserRunner = createusers.NewRunner(client, s.userConfig)
 	newUserAndToken, err := s.createUserRunner.RunReturningUser(ctx, id, logs)
 	if err != nil {
 		s.metrics.AddError("create_user")
