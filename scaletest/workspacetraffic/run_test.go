@@ -531,6 +531,73 @@ func TestRun_ConnectionFailures(t *testing.T) {
 	}
 }
 
+// TestRun_EarlyDisconnect covers a server that ends an established app
+// connection mid-test. Run fails on the read side as soon as the read ends,
+// instead of waiting for the next write or the deadline.
+func TestRun_EarlyDisconnect(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name  string
+		close func(c *websocket.Conn)
+		// errContains is a substring of the read error.
+		errContains string
+	}{
+		// A clean close, such as coderd shutting down, reads as io.EOF.
+		{name: "GoingAway", close: func(c *websocket.Conn) {
+			_ = c.Close(websocket.StatusGoingAway, "shutting down")
+		}, errContains: "connection closed before test duration elapsed"},
+		// An abnormal close status is also reported as an early close; the
+		// read loop treats every close frame as the end of the stream.
+		{name: "InternalError", close: func(c *websocket.Conn) {
+			_ = c.Close(websocket.StatusInternalError, "boom")
+		}, errContains: "connection closed before test duration elapsed"},
+		// Dropping TCP without a close frame, such as a proxy reset.
+		{name: "DropTCP", close: func(c *websocket.Conn) {
+			_ = c.CloseNow()
+		}, errContains: "read from agent"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				c, err := websocket.Accept(w, r, nil)
+				if err != nil {
+					return
+				}
+				// Send data so the failure is not the zero bytes check.
+				if err := c.Write(r.Context(), websocket.MessageBinary, []byte("hello\n")); err != nil {
+					return
+				}
+				tt.close(c)
+			}))
+			t.Cleanup(srv.Close)
+
+			readMetrics := &testMetrics{}
+			runner := workspacetraffic.NewRunner(codersdk.New(&url.URL{}), workspacetraffic.Config{
+				BytesPerTick: 1024,
+				// No write happens before the read ends, so only the read
+				// side can detect the disconnect.
+				TickInterval:      time.Hour,
+				Duration:          time.Hour,
+				ReadMetrics:       readMetrics,
+				WriteMetrics:      &testMetrics{},
+				ConnectionMetrics: workspacetraffic.NewMetrics(prometheus.NewRegistry()),
+				App:               workspacetraffic.AppConfig{Name: "app", URL: srv.URL},
+			})
+
+			ctx := testutil.Context(t, testutil.WaitLong)
+			errCh := make(chan error, 1)
+			go func() { errCh <- runner.Run(ctx, "", io.Discard) }()
+			err := testutil.RequireReceive(ctx, t, errCh)
+			require.ErrorContains(t, err, "read from agent")
+			require.ErrorContains(t, err, tt.errContains)
+			require.Positive(t, readMetrics.GetTotalBytes())
+		})
+	}
+}
+
 // connectionCounts holds the connection series for one method. failures
 // holds only non-zero reasons and is nil when there are none.
 type connectionCounts struct {

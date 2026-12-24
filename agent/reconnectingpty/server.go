@@ -229,6 +229,8 @@ func (s *Server) handleConn(ctx context.Context, logger slog.Logger, conn net.Co
 	connectionID := uuid.NewString()
 	connLogger := logger.With(slog.F("message_id", msg.ID), slog.F("connection_id", connectionID), slog.F("container", msg.Container), slog.F("container_user", msg.ContainerUser))
 	connLogger.Debug(ctx, "starting handler")
+	stopTrace := watchTCP(ctx, conn, connLogger)
+	defer stopTrace()
 
 	defer func() {
 		if err := retErr; err != nil {

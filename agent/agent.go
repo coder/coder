@@ -1835,8 +1835,12 @@ func (a *agent) createTailnet(
 			_ = reconnectingPTYListener.Close()
 		}
 	}()
+	ptyCtx := a.gracefulCtx
+	if os.Getenv("CODER_SCALETEST_PTY_TCP") == "1" {
+		ptyCtx = reconnectingpty.WithTCPDiagnostics(ptyCtx, network)
+	}
 	if err = a.trackGoroutine(func() {
-		rPTYServeErr := a.reconnectingPTYServer.Serve(a.gracefulCtx, a.hardCtx, reconnectingPTYListener)
+		rPTYServeErr := a.reconnectingPTYServer.Serve(ptyCtx, a.hardCtx, reconnectingPTYListener)
 		if rPTYServeErr != nil &&
 			a.gracefulCtx.Err() == nil &&
 			!strings.Contains(rPTYServeErr.Error(), "use of closed network connection") {
@@ -1941,7 +1945,7 @@ func (a *agent) createTailnet(
 			}
 			_ = ptyUpgradeListener.Close()
 		}()
-		_ = a.reconnectingPTYServer.Serve(a.gracefulCtx, a.hardCtx, ptyUpgradeListener)
+		_ = a.reconnectingPTYServer.Serve(ptyCtx, a.hardCtx, ptyUpgradeListener)
 	}); err != nil {
 		return nil, err
 	}

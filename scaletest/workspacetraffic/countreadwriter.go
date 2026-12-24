@@ -50,8 +50,8 @@ func (w *countReadWriteCloser) Write(p []byte) (int, error) {
 	return n, err
 }
 
-// some errors we want to report in metrics; others we want to ignore
-// such as websocket.StatusNormalClosure or context.Canceled
+// Count transport failures as well as abnormal WebSocket close frames.
+// EOF, cancellation and a closed pipe are expected during local shutdown.
 func reportableErr(err error) bool {
 	if err == nil {
 		return false
@@ -59,12 +59,12 @@ func reportableErr(err error) bool {
 	if xerrors.Is(err, io.EOF) {
 		return false
 	}
-	if xerrors.Is(err, context.Canceled) {
+	if xerrors.Is(err, context.Canceled) || xerrors.Is(err, io.ErrClosedPipe) {
 		return false
 	}
 	var wsErr websocket.CloseError
 	if errors.As(err, &wsErr) {
 		return wsErr.Code != websocket.StatusNormalClosure
 	}
-	return false
+	return true
 }

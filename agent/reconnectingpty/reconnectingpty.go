@@ -335,6 +335,9 @@ func (s *ptyState) waitForStateOrContext(ctx context.Context, state State) (Stat
 // until EOF or an error writing to ptty or reading from conn.
 func readConnLoop(ctx context.Context, conn net.Conn, ptty pty.PTYCmd, metrics *prometheus.CounterVec, logger slog.Logger) {
 	decoder := json.NewDecoder(conn)
+	started := time.Now()
+	lastInput := started
+	var messages int64
 	for {
 		var req workspacesdk.ReconnectingPTYRequest
 		err := decoder.Decode(&req)
@@ -342,9 +345,24 @@ func readConnLoop(ctx context.Context, conn net.Conn, ptty pty.PTYCmd, metrics *
 			return
 		}
 		if err != nil {
-			logger.Warn(ctx, "reconnecting pty failed with read error", slog.Error(err))
+			// gonet wraps the TCP timeout as a plain string in net.OpError,
+			// so Timeout alone misses the agent's userspace TCP stack.
+			kind := "read_error"
+			if op, ok := errors.AsType[*net.OpError](err); ok && (op.Timeout() || op.Err.Error() == "operation timed out") {
+				kind = "read_timeout"
+			}
+			if metrics != nil {
+				metrics.WithLabelValues(kind).Inc()
+			}
+			now := time.Now()
+			logger.Warn(ctx, "reconnecting pty failed with read error", slog.Error(err),
+				slog.F("error_type", kind), slog.F("messages", messages),
+				slog.F("attached_ms", now.Sub(started).Milliseconds()),
+				slog.F("input_gap_ms", now.Sub(lastInput).Milliseconds()))
 			return
 		}
+		messages++
+		lastInput = time.Now()
 		_, err = ptty.InputWriter().Write([]byte(req.Data))
 		if err != nil {
 			logger.Warn(ctx, "reconnecting pty failed with write error", slog.Error(err))

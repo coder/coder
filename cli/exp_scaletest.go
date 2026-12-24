@@ -1521,6 +1521,7 @@ func (r *RootCmd) scaletestWorkspaceTraffic() *serpent.Command {
 		app                 string
 		workspaceProxyURL   string
 		perWorkspaceMetrics bool
+		failureReport       bool
 		pprofPort           int64
 
 		targetFlags     = &workspaceTargetFlags{}
@@ -1602,6 +1603,10 @@ func (r *RootCmd) scaletestWorkspaceTraffic() *serpent.Command {
 				return xerrors.Errorf("could not parse --output flags")
 			}
 
+			var runners []*workspacetraffic.Runner
+			if failureReport {
+				runners = make([]*workspacetraffic.Runner, len(workspaces))
+			}
 			for idx, ws := range workspaces {
 				var (
 					agent codersdk.WorkspaceAgent
@@ -1672,7 +1677,11 @@ func (r *RootCmd) scaletestWorkspaceTraffic() *serpent.Command {
 				if err != nil {
 					return xerrors.Errorf("create runner client: %w", err)
 				}
-				var runner harness.Runnable = workspacetraffic.NewRunner(runnerClient, config)
+				trafficRunner := workspacetraffic.NewRunner(runnerClient, config)
+				if failureReport {
+					runners[idx] = trafficRunner
+				}
+				var runner harness.Runnable = trafficRunner
 				if tracingEnabled {
 					runner = &runnableTraceWrapper{
 						tracer:   tracer,
@@ -1699,6 +1708,11 @@ func (r *RootCmd) scaletestWorkspaceTraffic() *serpent.Command {
 			}
 
 			res := th.Results()
+			if failureReport {
+				if err := workspacetraffic.WriteFailureReport(inv.Stderr, res, runners); err != nil {
+					return xerrors.Errorf("write traffic failure report: %w", err)
+				}
+			}
 			for _, o := range outputs {
 				err = o.write(res, inv.Stdout)
 				if err != nil {
@@ -1715,6 +1729,11 @@ func (r *RootCmd) scaletestWorkspaceTraffic() *serpent.Command {
 	}
 
 	cmd.Options = []serpent.Option{
+		{
+			Flag:        "failure-report",
+			Description: "Write a sanitized JSON line per failed case and a final count to stderr after the traffic test. Includes workspace and agent IDs.",
+			Value:       serpent.BoolOf(&failureReport),
+		},
 		{
 			Flag:        "per-workspace-metrics",
 			Env:         "CODER_SCALETEST_WORKSPACE_TRAFFIC_PER_WORKSPACE_METRICS",

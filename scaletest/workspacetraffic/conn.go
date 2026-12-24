@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
@@ -82,8 +83,8 @@ type rptyConn struct {
 	readOnce sync.Once
 	readErr  chan error
 
-	mu     sync.Mutex // Protects following.
-	closed bool
+	closeStarted atomic.Bool
+	mu           sync.Mutex // Serializes data and Ctrl+C writes.
 }
 
 // newPTYConn wraps conn for reconnecting PTY traffic. The caller must keep
@@ -116,9 +117,7 @@ func (c *rptyConn) Write(p []byte) (int, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
-	// Early exit in case we're closing, this is to let call write Ctrl+C
-	// without a flood of other writes.
-	if c.closed {
+	if c.closeStarted.Load() {
 		return 0, io.EOF
 	}
 
@@ -143,42 +142,54 @@ func (c *rptyConn) writeNoLock(p []byte) (n int, err error) {
 }
 
 func (c *rptyConn) Close() (err error) {
-	c.mu.Lock()
-	if c.closed {
-		c.mu.Unlock()
+	if !c.closeStarted.CompareAndSwap(false, true) {
 		return nil
 	}
-	c.closed = true
-	c.mu.Unlock()
+
+	// The timer covers the Ctrl+C write too: a stalled connection blocks a
+	// pending Write, which holds mu, and would block the Ctrl+C write.
+	t := time.NewTimer(c.closeTimeout)
+	defer t.Stop()
 
 	// Send Ctrl+C to interrupt the command, giving the server a chance to
-	// flush remaining output and close the connection gracefully.
-	if _, err = c.writeNoLock([]byte("\u0003")); err != nil {
-		// We couldn't interrupt the command, force close the connection to
-		// unblock the read before returning.
-		if cerr := c.forceClose(); cerr != nil {
-			cerr = xerrors.Errorf("force close: %w", cerr)
-			return errors.Join(xerrors.Errorf("write ctrl+c: %w", err), cerr)
-		}
-		return xerrors.Errorf("write ctrl+c: %w", err)
-	}
+	// flush remaining output and close the connection gracefully. Holding
+	// mu keeps later writes from interleaving with Ctrl+C.
+	interrupted := make(chan error, 1)
+	go func() {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		_, err := c.writeNoLock([]byte("\u0003"))
+		interrupted <- err
+	}()
 
 	// Wait for the server to close the connection, which unblocks the read. If
 	// the server doesn't close in time, force close the connection ourselves.
-	t := time.NewTimer(c.closeTimeout)
-	defer t.Stop()
-	select {
-	case err = <-c.readErr:
-		_ = c.conn.Close()
-		if errors.Is(err, io.EOF) {
-			return nil
+	for {
+		select {
+		case err = <-interrupted:
+			if err == nil {
+				interrupted = nil
+				continue
+			}
+			// We couldn't interrupt the command, force close the connection
+			// to unblock the read before returning.
+			if cerr := c.forceClose(); cerr != nil {
+				cerr = xerrors.Errorf("force close: %w", cerr)
+				return errors.Join(xerrors.Errorf("write ctrl+c: %w", err), cerr)
+			}
+			return xerrors.Errorf("write ctrl+c: %w", err)
+		case err = <-c.readErr:
+			_ = c.conn.Close()
+			if errors.Is(err, io.EOF) {
+				return nil
+			}
+			return err
+		case <-t.C:
+			if err := c.forceClose(); err != nil {
+				return xerrors.Errorf("force close: %w", err)
+			}
+			return errRPTYGracefulCloseTimeout
 		}
-		return err
-	case <-t.C:
-		if err := c.forceClose(); err != nil {
-			return xerrors.Errorf("force close: %w", err)
-		}
-		return errRPTYGracefulCloseTimeout
 	}
 }
 

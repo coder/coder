@@ -4,19 +4,27 @@ import (
 	"context"
 	"encoding/binary"
 	"encoding/json"
+	"io"
 	"net"
+	"net/netip"
 	"os"
 	"os/exec"
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/prometheus/client_golang/prometheus"
+	promtest "github.com/prometheus/client_golang/prometheus/testutil"
 	"github.com/spf13/afero"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/goleak"
+	"golang.org/x/xerrors"
+	"tailscale.com/net/packet"
+	"tailscale.com/wgengine/capture"
 
+	"cdr.dev/slog/v3"
 	"github.com/coder/coder/v2/agent/agentexec"
 	"github.com/coder/coder/v2/agent/agentssh"
 	"github.com/coder/coder/v2/codersdk/workspacesdk"
@@ -25,6 +33,85 @@ import (
 
 func TestMain(m *testing.M) {
 	goleak.VerifyTestMain(m, testutil.GoleakOptions...)
+}
+
+type failedReadConn struct {
+	net.Conn
+	err error
+}
+
+func (c failedReadConn) Read([]byte) (int, error) { return 0, c.err }
+
+func TestReadConnLoopTimeout(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name            string
+		err             error
+		timeouts, other float64
+	}{
+		{"EOF", io.EOF, 0, 0},
+		{"Deadline", &net.OpError{Op: "read", Err: os.ErrDeadlineExceeded}, 1, 0},
+		{"Gonet", &net.OpError{Op: "read", Net: "tcp", Err: xerrors.New("operation timed out")}, 1, 0},
+		{"Reset", &net.OpError{Op: "read", Err: xerrors.New("connection reset")}, 0, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			metrics := prometheus.NewCounterVec(prometheus.CounterOpts{Name: "test_pty_errors"}, []string{"error_type"})
+			readConnLoop(t.Context(), failedReadConn{err: tc.err}, nil, metrics, slog.Make())
+			require.Equal(t, tc.timeouts, promtest.ToFloat64(metrics.WithLabelValues("read_timeout")))
+			require.Equal(t, tc.other, promtest.ToFloat64(metrics.WithLabelValues("read_error")))
+		})
+	}
+}
+
+func TestPTYTCPDiagnostics(t *testing.T) {
+	t.Parallel()
+
+	// An upgraded PTY uses port 4. Flowing input can carry duplicate ACKs
+	// while the agent retransmits the same unacknowledged output.
+	key := socketPair{netip.MustParseAddrPort("[fd00::1]:4"), netip.MustParseAddrPort("[fd00::2]:12345")}
+	var d tcpDiagnostics
+	var f tcpFlow
+	d.flows.Store(key, &f)
+	start := time.Now()
+	observe := func(path capture.Path, seq, ack uint32, size uint16, at time.Duration) {
+		p := make([]byte, 60+int(size))
+		p[0], p[6], p[52], p[53] = 0x60, 6, 5<<4, 0x10
+		binary.BigEndian.PutUint16(p[4:], 20+size)
+		src, dst := key.local, key.remote
+		if path == capture.FromPeer {
+			src, dst = dst, src
+		}
+		copy(p[8:], src.Addr().AsSlice())
+		copy(p[24:], dst.Addr().AsSlice())
+		binary.BigEndian.PutUint16(p[40:], src.Port())
+		binary.BigEndian.PutUint16(p[42:], dst.Port())
+		binary.BigEndian.PutUint32(p[44:], seq)
+		binary.BigEndian.PutUint32(p[48:], ack)
+		d.observe(path, start.Add(at), p, packet.CaptureMeta{})
+	}
+	f.sample(start, "direct")
+	f.endpoints(start, []string{"a", "b"})
+	f.endpoints(start.Add(time.Second), []string{"b", "a"})
+	f.endpoints(start.Add(2*time.Second), []string{"b"})
+	observe(capture.SynthesizedToPeer, 0xfffffff0, 0, 32, 0)
+	observe(capture.FromPeer, 10, 0xfffffff8, 10, time.Second)
+	observe(capture.SynthesizedToPeer, 0xfffffff8, 0, 24, 2*time.Second)
+	f.sample(start.Add(2500*time.Millisecond), "relay_or_mixed")
+	observe(capture.FromPeer, 20, 0xfffffff8, 10, 3*time.Second)
+	fields := map[string]any{}
+	for _, field := range f.fields(start.Add(4 * time.Second)) {
+		fields[field.Name] = field.Value
+	}
+	require.Equal(t, int64(24), fields["unacked_bytes"])
+	require.Equal(t, 1, fields["tx_overlap_segments"])
+	require.Equal(t, int64(3000), fields["ack_progress_ms_ago"])
+	require.Equal(t, int64(1000), fields["ack_seen_ms_ago"])
+	require.Equal(t, 1, fields["endpoint_removals"])
+	require.Equal(t, int64(2000), fields["endpoint_removal_ms_ago"])
+	require.Equal(t, "direct", fields["previous_route"])
+	require.Equal(t, int64(1500), fields["route_change_ms_ago"])
 }
 
 func TestWithTerminalEnv(t *testing.T) {

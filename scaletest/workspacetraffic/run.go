@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"math/rand"
-	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -26,6 +25,13 @@ type Runner struct {
 	client    *codersdk.Client
 	webClient *codersdk.Client
 	cfg       Config
+
+	// phase is the last stage Run reached: connect, stream or close. It is
+	// written only by Run and must be read only after Run returns.
+	phase string
+	// reconnect is the reconnecting PTY session ID, set only for web
+	// terminal traffic. Like phase, read it only after Run returns.
+	reconnect uuid.UUID
 }
 
 var (
@@ -91,7 +97,7 @@ func (r *Runner) Run(ctx context.Context, _ string, logs io.Writer) (err error) 
 		slog.F("bytes_per_tick", bytesPerTick),
 	)
 
-	// Set a deadline for stopping the text.
+	// Set a deadline for stopping the test.
 	start := time.Now()
 	deadlineCtx, cancel := context.WithDeadline(ctx, start.Add(r.cfg.Duration))
 	defer cancel()
@@ -103,17 +109,12 @@ func (r *Runner) Run(ctx context.Context, _ string, logs io.Writer) (err error) 
 	}
 	command := fmt.Sprintf("dd if=/dev/stdin of=%s bs=%d status=none", output, bytesPerTick)
 
-	method := connectionMethodWebTerminal
-	switch {
-	case r.cfg.App.Name != "":
-		method = connectionMethodApp
-	case r.cfg.SSH:
-		method = connectionMethodSSH
-	}
+	method := r.cfg.method()
 	connectionMetrics := r.cfg.ConnectionMetrics
 	connectionMetrics.initConnection(method)
 	connectionMetrics.connectionAttempted(method)
 	connectStart := time.Now()
+	r.phase = "connect"
 
 	var conn *countReadWriteCloser
 	switch method {
@@ -140,6 +141,7 @@ func (r *Runner) Run(ctx context.Context, _ string, logs io.Writer) (err error) 
 
 	default:
 		logger.Info(ctx, "connecting to workspace agent", slog.F("method", "reconnectingpty"))
+		r.reconnect = reconnect
 		conn, err = connectRPTY(ctx, r.webClient, agentID, reconnect, command)
 		if err != nil {
 			connectionMetrics.connectionFailed(method, err)
@@ -148,36 +150,9 @@ func (r *Runner) Run(ctx context.Context, _ string, logs io.Writer) (err error) 
 		}
 	}
 	connectionMetrics.connectionEstablished(method, time.Since(connectStart).Seconds())
+	r.phase = "stream"
 
-	var closeErr error
-	closeOnce := sync.Once{}
-	closeConn := func() error {
-		closeOnce.Do(func() {
-			closeErr = conn.Close()
-			connectionMetrics.connectionClosed(method)
-			switch {
-			case errors.Is(closeErr, io.EOF):
-				closeErr = nil
-			case errors.Is(closeErr, errRPTYGracefulCloseTimeout):
-				// The connection was closed, just not gracefully. Surface it
-				// in the logs but don't fail the run.
-				logger.Warn(ctx, "close agent connection", slog.Error(closeErr))
-				closeErr = nil
-			case closeErr != nil:
-				logger.Error(ctx, "close agent connection", slog.Error(closeErr))
-				closeErr = xerrors.Errorf("close agent connection: %w", closeErr)
-			}
-		})
-		return closeErr
-	}
-	defer func() {
-		if err2 := closeConn(); err2 != nil {
-			// Allow close error to fail the test.
-			if err == nil {
-				err = err2
-			}
-		}
-	}()
+	defer connectionMetrics.connectionClosed(method)
 
 	conn.readMetrics = r.cfg.ReadMetrics
 	conn.writeMetrics = r.cfg.WriteMetrics
@@ -201,68 +176,92 @@ func (r *Runner) Run(ctx context.Context, _ string, logs io.Writer) (err error) 
 	// Read until connection is closed.
 	go func() {
 		logger.Debug(ctx, "reading from agent")
-		rch <- drain(conn)
+		readErr := drain(conn)
 		logger.Debug(ctx, "done reading from agent")
+		rch <- readErr
 		close(rch)
 	}()
 
 	// Write random data to the conn every tick.
 	go func() {
 		logger.Debug(ctx, "writing to agent")
-		wch <- writeRandomData(conn, bytesPerTick, tick.C)
+		writeErr := writeRandomData(deadlineCtx, conn, bytesPerTick, tick.C)
 		logger.Debug(ctx, "done writing to agent")
+		wch <- writeErr
 		close(wch)
 	}()
 
-	var waitCloseTimeoutCh <-chan struct{}
-	deadlineCtxCh := deadlineCtx.Done()
-	deadlineReached := false
-	wchRef, rchRef := wch, rch
-	for {
-		if wchRef == nil && rchRef == nil {
-			logTrafficSummary()
-			if !deadlineReached {
-				return xerrors.Errorf("test did not complete: context canceled after %s of %s",
-					time.Since(start).Truncate(time.Second), r.cfg.Duration)
-			}
-			if r.cfg.ReadMetrics.GetTotalBytes() == 0 {
-				return xerrors.Errorf("zero bytes read from agent")
-			}
-			return nil
+	// Preserve the first failure. A remote EOF must not be hidden by the
+	// next write or by a later, locally initiated shutdown.
+	defer logTrafficSummary()
+	select {
+	case <-deadlineCtx.Done():
+		r.phase = "close"
+	case readErr := <-rch:
+		if readErr == nil {
+			readErr = closedEarlyError(start, r.cfg.Duration)
 		}
-
-		select {
-		case <-waitCloseTimeoutCh:
-			logger.Warn(ctx, "timed out waiting for read/write to complete",
-				slog.F("write_done", wchRef == nil),
-				slog.F("read_done", rchRef == nil),
-			)
-			logTrafficSummary()
-			return xerrors.Errorf("timed out waiting for read/write to complete: %w", ctx.Err())
-		case <-deadlineCtxCh:
-			go func() {
-				_ = closeConn()
-			}()
-			deadlineCtxCh = nil // Only trigger once.
-			deadlineReached = true
-			// Wait at most closeTimeout for the connection to close cleanly.
-			waitCtx, cancel := context.WithTimeout(context.Background(), waitCloseTimeout)
-			defer cancel() //nolint:revive // Only called once.
-			waitCloseTimeoutCh = waitCtx.Done()
-		case err = <-wchRef:
-			if err != nil {
-				logTrafficSummary()
-				return xerrors.Errorf("write to agent: %w", err)
-			}
-			wchRef = nil
-		case err = <-rchRef:
-			if err != nil {
-				logTrafficSummary()
-				return xerrors.Errorf("read from agent: %w", err)
-			}
-			rchRef = nil
+		err = xerrors.Errorf("read from agent: %w", readErr)
+	case writeErr := <-wch:
+		if writeErr == nil && deadlineCtx.Err() == nil {
+			writeErr = closedEarlyError(start, r.cfg.Duration)
+		}
+		if writeErr != nil {
+			err = xerrors.Errorf("write to agent: %w", writeErr)
+		} else {
+			r.phase = "close"
 		}
 	}
+	cancel()
+
+	// Bound the entire shutdown, including Close itself. The buffered
+	// channels let a late completion return even if the timer has fired.
+	closed := make(chan error, 1)
+	go func() { closed <- conn.Close() }()
+	timer := time.NewTimer(waitCloseTimeout)
+	defer timer.Stop()
+	readDone, writeDone, closeDone := rch, wch, closed
+	for readDone != nil || writeDone != nil || closeDone != nil {
+		select {
+		case <-timer.C:
+			return errors.Join(err, xerrors.Errorf("timed out waiting for traffic shutdown: %w", context.DeadlineExceeded))
+		case readErr := <-readDone:
+			readDone = nil
+			if err == nil && readErr != nil {
+				err = xerrors.Errorf("read from agent: %w", readErr)
+			}
+		case writeErr := <-writeDone:
+			writeDone = nil
+			if err == nil && writeErr != nil {
+				err = xerrors.Errorf("write to agent: %w", writeErr)
+			}
+		case closeErr := <-closeDone:
+			closeDone = nil
+			switch {
+			case errors.Is(closeErr, errRPTYGracefulCloseTimeout):
+				logger.Warn(ctx, "close agent connection", slog.Error(closeErr))
+			case err == nil && closeErr != nil && !errors.Is(closeErr, io.EOF):
+				err = xerrors.Errorf("close agent connection: %w", closeErr)
+			}
+		}
+	}
+	if err == nil && r.cfg.ReadMetrics.GetTotalBytes() == 0 {
+		return errNoData
+	}
+	return err
+}
+
+// errConnectionClosedEarly reports that the read or write loop ended cleanly
+// before the test duration elapsed. Reads and writes end cleanly only once
+// the connection is closed, and Run closes it only at the deadline, so an
+// earlier end means the remote side closed the connection.
+var errConnectionClosedEarly = xerrors.New("connection closed before test duration elapsed")
+
+var errNoData = xerrors.New("zero bytes read from agent")
+
+func closedEarlyError(start time.Time, duration time.Duration) error {
+	return xerrors.Errorf("after %s of %s: %w",
+		time.Since(start).Truncate(time.Millisecond), duration, errConnectionClosedEarly)
 }
 
 const (
@@ -308,10 +307,15 @@ func drain(src io.Reader) error {
 // Allowed characters for random strings, exclude most of the 0x00 - 0x1F range.
 var allowedChars = []byte("\t !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}")
 
-func writeRandomData(dst io.Writer, size int64, tick <-chan time.Time) error {
+func writeRandomData(ctx context.Context, dst io.Writer, size int64, tick <-chan time.Time) error {
 	var b bytes.Buffer
 	p := make([]byte, size-1)
-	for range tick {
+	for {
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-tick:
+		}
 		b.Reset()
 
 		p := mustRandom(p)
@@ -338,7 +342,6 @@ func writeRandomData(dst io.Writer, size int64, tick <-chan time.Time) error {
 			return err
 		}
 	}
-	return nil
 }
 
 // mustRandom writes pseudo random bytes to p and panics if it fails.

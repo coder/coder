@@ -5,6 +5,8 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/prometheus/client_golang/prometheus"
+	promtest "github.com/prometheus/client_golang/prometheus/testutil"
 	"github.com/stretchr/testify/require"
 	"golang.org/x/xerrors"
 
@@ -22,6 +24,12 @@ type stubConn struct {
 	// readIgnoresClose prevents reads from unblocking when the connection is
 	// closed, simulating a misbehaving connection.
 	readIgnoresClose bool
+	// blockWrites makes every write block until the connection is closed,
+	// simulating a stalled peer whose send buffer is full.
+	blockWrites bool
+	// writeBlocked is closed when a write starts blocking.
+	writeBlocked     chan struct{}
+	writeBlockedOnce sync.Once
 
 	closeOnce sync.Once
 	closedCh  chan struct{}
@@ -32,8 +40,9 @@ type stubConn struct {
 
 func newStubConn() *stubConn {
 	return &stubConn{
-		closedCh:  make(chan struct{}),
-		releaseCh: make(chan struct{}),
+		closedCh:     make(chan struct{}),
+		releaseCh:    make(chan struct{}),
+		writeBlocked: make(chan struct{}),
 	}
 }
 
@@ -49,6 +58,11 @@ func (s *stubConn) Read(_ []byte) (int, error) {
 func (s *stubConn) Write(p []byte) (int, error) {
 	if s.failWrites {
 		return 0, xerrors.New("write failed")
+	}
+	if s.blockWrites {
+		s.writeBlockedOnce.Do(func() { close(s.writeBlocked) })
+		<-s.closedCh
+		return 0, io.ErrClosedPipe
 	}
 	if s.closeOnWrite {
 		_ = s.Close()
@@ -79,6 +93,22 @@ func waitDone(t *testing.T, done <-chan struct{}) {
 	t.Helper()
 	ctx := testutil.Context(t, testutil.WaitShort)
 	_ = testutil.TryReceive(ctx, t, done)
+}
+
+func TestTrafficIOErrors(t *testing.T) {
+	t.Parallel()
+
+	m := NewMetrics(prometheus.NewRegistry())
+	stub := newStubConn()
+	stub.failWrites = true
+	conn := countReadWriteCloser{rwc: stub, readMetrics: m.ReadMetrics(), writeMetrics: m.WriteMetrics()}
+	_, err := conn.Write([]byte("test"))
+	require.Error(t, err)
+	require.NoError(t, conn.Close())
+	_, err = conn.Read(make([]byte, 1))
+	require.ErrorIs(t, err, io.EOF)
+	require.Equal(t, 1.0, promtest.ToFloat64(m.WriteErrorsTotal.WithLabelValues()))
+	require.Zero(t, promtest.ToFloat64(m.ReadErrorsTotal.WithLabelValues()))
 }
 
 func TestRPTYConn_Close(t *testing.T) {
@@ -154,6 +184,32 @@ func TestRPTYConn_Close(t *testing.T) {
 		require.Error(t, err)
 		require.NotErrorIs(t, err, errRPTYGracefulCloseTimeout)
 		require.ErrorContains(t, err, "timeout waiting for read to finish after close")
+	})
+
+	t.Run("StalledWrite", func(t *testing.T) {
+		t.Parallel()
+
+		// A traffic write is stuck on a stalled connection, holding the
+		// write lock, so Ctrl+C cannot be sent. Close still force closes
+		// within closeTimeout, which unblocks the stuck write.
+		stub := newStubConn()
+		stub.blockWrites = true
+		rc := newPTYConn(stub)
+		rc.closeTimeout = testutil.IntervalFast
+		done := startDrain(t, rc)
+		writeDone := make(chan error, 1)
+		go func() {
+			_, err := rc.Write([]byte("data"))
+			writeDone <- err
+		}()
+		ctx := testutil.Context(t, testutil.WaitShort)
+		_ = testutil.TryReceive(ctx, t, stub.writeBlocked)
+
+		closeDone := make(chan error, 1)
+		go func() { closeDone <- rc.Close() }()
+		require.ErrorIs(t, testutil.RequireReceive(ctx, t, closeDone), errRPTYGracefulCloseTimeout)
+		require.Error(t, testutil.RequireReceive(ctx, t, writeDone))
+		waitDone(t, done)
 	})
 
 	t.Run("CloseTwice", func(t *testing.T) {
