@@ -8370,6 +8370,8 @@ type claimTestBuild struct {
 	agents     []database.WorkspaceAgentLifecycleState
 	// agentsDeleted marks all of the build's agents deleted.
 	agentsDeleted bool
+	// subAgents are children of the build's first agent.
+	subAgents []database.WorkspaceAgentLifecycleState
 }
 
 // readyBuild returns a succeeded start of the active version with one ready agent.
@@ -8403,6 +8405,7 @@ func (p claimTestPreset) addWorkspace(ctx context.Context, t *testing.T, ws data
 		}
 		if len(b.agents) > 0 {
 			resource := dbgen.WorkspaceResource(t, p.db, database.WorkspaceResource{JobID: job.ID})
+			var parentID uuid.UUID
 			for _, state := range b.agents {
 				agent := dbgen.WorkspaceAgent(t, p.db, database.WorkspaceAgent{ResourceID: resource.ID})
 				require.NoError(t, p.db.UpdateWorkspaceAgentLifecycleStateByID(ctx, database.UpdateWorkspaceAgentLifecycleStateByIDParams{
@@ -8413,6 +8416,19 @@ func (p claimTestPreset) addWorkspace(ctx context.Context, t *testing.T, ws data
 					_, err := p.sqlDB.ExecContext(ctx, "UPDATE workspace_agents SET deleted = true WHERE id = $1", agent.ID)
 					require.NoError(t, err)
 				}
+				if parentID == uuid.Nil {
+					parentID = agent.ID
+				}
+			}
+			for _, state := range b.subAgents {
+				subAgent := dbgen.WorkspaceAgent(t, p.db, database.WorkspaceAgent{
+					ResourceID: resource.ID,
+					ParentID:   uuid.NullUUID{UUID: parentID, Valid: true},
+				})
+				require.NoError(t, p.db.UpdateWorkspaceAgentLifecycleStateByID(ctx, database.UpdateWorkspaceAgentLifecycleStateByIDParams{
+					ID:             subAgent.ID,
+					LifecycleState: state,
+				}))
 			}
 		}
 		dbgen.WorkspaceBuild(t, p.db, database.WorkspaceBuild{
@@ -10333,6 +10349,77 @@ func TestGetRunningPrebuiltWorkspaces(t *testing.T) {
 	// Then: only the running prebuild workspace should be returned.
 	require.Len(t, runningPrebuilds, 1, "expected only one running prebuilt workspace")
 	require.Equal(t, runningPrebuild.ID, runningPrebuilds[0].ID, "expected the running prebuilt workspace to be returned")
+}
+
+// TestGetRunningPrebuiltWorkspacesState checks which build each reported field
+// of GetRunningPrebuiltWorkspaces comes from when a prebuild has several builds.
+func TestGetRunningPrebuiltWorkspacesState(t *testing.T) {
+	t.Parallel()
+	ctx := testutil.Context(t, testutil.WaitLong)
+	p := newClaimTestPreset(t)
+	active, preset := p.version.ID, p.version.preset.ID
+	otherPreset := dbgen.Preset(t, p.db, database.InsertPresetParams{TemplateVersionID: active, Name: "other"})
+	inactive := createTmplVersionAndPreset(t, p.db, p.tmpl, uuid.New(), dbtime.Now(), nil)
+
+	ready := p.readyBuild()
+	build := func(modify func(*claimTestBuild)) claimTestBuild {
+		b := p.readyBuild()
+		modify(&b)
+		return b
+	}
+	type state struct {
+		versionID uuid.UUID
+		presetID  uuid.UUID
+		ready     bool
+	}
+	cases := []struct {
+		name   string
+		builds []claimTestBuild
+		// want is nil when the prebuild is not running.
+		want *state
+	}{
+		{name: "Ready", builds: []claimTestBuild{ready}, want: &state{active, preset, true}},
+		{name: "AgentStarting", builds: []claimTestBuild{build(func(b *claimTestBuild) {
+			b.agents = append(b.agents, database.WorkspaceAgentLifecycleStateStarting)
+		})}, want: &state{active, preset, false}},
+		{name: "NoAgents", builds: []claimTestBuild{build(func(b *claimTestBuild) { b.agents = nil })}, want: &state{active, preset, false}},
+		{name: "OnlyDeletedAgents", builds: []claimTestBuild{build(func(b *claimTestBuild) { b.agentsDeleted = true })}, want: &state{active, preset, false}},
+		{name: "SubAgentStarting", builds: []claimTestBuild{build(func(b *claimTestBuild) {
+			b.subAgents = []database.WorkspaceAgentLifecycleState{database.WorkspaceAgentLifecycleStateStarting}
+		})}, want: &state{active, preset, true}},
+		{name: "PreviousBuildNotReady", builds: []claimTestBuild{build(func(b *claimTestBuild) { b.agents = nil }), ready}, want: &state{active, preset, true}},
+		{name: "LatestBuildStop", builds: []claimTestBuild{ready, build(func(b *claimTestBuild) { b.transition = database.WorkspaceTransitionStop })}},
+		{name: "LatestBuildPending", builds: []claimTestBuild{ready, build(func(b *claimTestBuild) { b.succeeded = false })}},
+		{name: "InactiveTemplateVersion", builds: []claimTestBuild{build(func(b *claimTestBuild) {
+			b.versionID, b.presetID = inactive.ID, inactive.preset.ID
+		})}, want: &state{inactive.ID, inactive.preset.ID, true}},
+		{name: "PresetChanged", builds: []claimTestBuild{ready, build(func(b *claimTestBuild) { b.presetID = otherPreset.ID })}, want: &state{active, otherPreset.ID, true}},
+		{name: "LatestBuildNoPreset", builds: []claimTestBuild{ready, build(func(b *claimTestBuild) { b.presetID = uuid.Nil })}, want: &state{active, preset, true}},
+		// Only start builds set the current preset.
+		{name: "StopBuildPresetIgnored", builds: []claimTestBuild{
+			ready,
+			build(func(b *claimTestBuild) { b.transition, b.presetID = database.WorkspaceTransitionStop, otherPreset.ID }),
+			build(func(b *claimTestBuild) { b.presetID = uuid.Nil }),
+		}, want: &state{active, preset, true}},
+		{name: "NeverHadPreset", builds: []claimTestBuild{build(func(b *claimTestBuild) { b.presetID = uuid.Nil })}, want: &state{active, uuid.Nil, true}},
+	}
+	want := make(map[string]state)
+	names := make(map[uuid.UUID]string, len(cases))
+	for _, tc := range cases {
+		names[p.addWorkspace(ctx, t, database.WorkspaceTable{}, tc.builds...)] = tc.name
+		if tc.want != nil {
+			want[tc.name] = *tc.want
+		}
+	}
+
+	rows, err := p.db.GetRunningPrebuiltWorkspaces(ctx)
+	require.NoError(t, err)
+	got := make(map[string]state, len(rows))
+	for _, row := range rows {
+		require.Equal(t, row.CurrentPresetID.UUID != uuid.Nil, row.CurrentPresetID.Valid, names[row.ID])
+		got[names[row.ID]] = state{row.TemplateVersionID, row.CurrentPresetID.UUID, row.Ready}
+	}
+	require.Equal(t, want, got)
 }
 
 func TestUserSecretsCRUDOperations(t *testing.T) {

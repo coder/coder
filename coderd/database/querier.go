@@ -1047,6 +1047,10 @@ type sqlcQuerier interface {
 	GetRegularWorkspaceCreateMetrics(ctx context.Context) ([]GetRegularWorkspaceCreateMetricsRow, error)
 	GetReplicaByID(ctx context.Context, id uuid.UUID) (Replica, error)
 	GetReplicasUpdatedAfter(ctx context.Context, updatedAt time.Time) ([]Replica, error)
+	// GetRunningPrebuiltWorkspaces returns prebuilds whose latest build was a successful start.
+	// Filter by owner before looking up the latest build. Joining the full
+	// workspace_latest_builds view can probe every workspace in the deployment,
+	// even when statistics underestimate the number of prebuilds.
 	GetRunningPrebuiltWorkspaces(ctx context.Context) ([]GetRunningPrebuiltWorkspacesRow, error)
 	GetRuntimeConfig(ctx context.Context, key string) (string, error)
 	// Count only the active, successfully imported version of each non-deleted

@@ -28114,62 +28114,49 @@ func (q *sqlQuerier) GetPresetsBackoff(ctx context.Context, lookback time.Time) 
 }
 
 const getRunningPrebuiltWorkspaces = `-- name: GetRunningPrebuiltWorkspaces :many
-WITH latest_prebuilds AS (
-	-- All workspaces that match the following criteria:
-	-- 1. Owned by prebuilds user
-	-- 2. Not deleted
-	-- 3. Latest build is a 'start' transition
-	-- 4. Latest build was successful
-	SELECT
-		workspaces.id,
-		workspaces.name,
-		workspaces.template_id,
-		workspace_latest_builds.template_version_id,
-		workspace_latest_builds.job_id,
-		workspaces.created_at
-	FROM workspace_latest_builds
-	JOIN workspaces ON workspaces.id = workspace_latest_builds.workspace_id
-	WHERE workspace_latest_builds.transition = 'start'::workspace_transition
-	AND workspace_latest_builds.job_status = 'succeeded'::provisioner_job_status
-	AND workspaces.owner_id = 'c42fdf75-3097-471c-8c33-fb52454d81c0'::UUID
-	AND NOT workspaces.deleted
-),
-workspace_latest_presets AS (
-	-- For each of the above workspaces, the preset_id of the most recent
-	-- successful start transition.
-	SELECT DISTINCT ON (latest_prebuilds.id)
-		latest_prebuilds.id AS workspace_id,
-		workspace_builds.template_version_preset_id AS current_preset_id
-	FROM latest_prebuilds
-	JOIN workspace_builds ON workspace_builds.workspace_id = latest_prebuilds.id
-	WHERE workspace_builds.transition = 'start'::workspace_transition
-	AND   workspace_builds.template_version_preset_id IS NOT NULL
-	ORDER BY latest_prebuilds.id, workspace_builds.build_number DESC
-),
-ready_agents AS (
-	-- For each of the above workspaces, check if all agents are ready.
-	SELECT
-		latest_prebuilds.job_id,
-		BOOL_AND(workspace_agents.lifecycle_state = 'ready'::workspace_agent_lifecycle_state)::boolean AS ready
-	FROM latest_prebuilds
-	JOIN workspace_resources ON workspace_resources.job_id = latest_prebuilds.job_id
-	JOIN workspace_agents ON workspace_agents.resource_id = workspace_resources.id
-	WHERE workspace_agents.deleted = false
-	AND workspace_agents.parent_id IS NULL
-	GROUP BY latest_prebuilds.job_id
-)
 SELECT
-	latest_prebuilds.id,
-	latest_prebuilds.name,
-	latest_prebuilds.template_id,
-	latest_prebuilds.template_version_id,
-	workspace_latest_presets.current_preset_id,
-	COALESCE(ready_agents.ready, false)::boolean AS ready,
-	latest_prebuilds.created_at
-FROM latest_prebuilds
-LEFT JOIN ready_agents ON ready_agents.job_id = latest_prebuilds.job_id
-LEFT JOIN workspace_latest_presets ON workspace_latest_presets.workspace_id = latest_prebuilds.id
-ORDER BY latest_prebuilds.id
+	w.id,
+	w.name,
+	w.template_id,
+	lb.template_version_id,
+	cp.current_preset_id,
+	COALESCE(ra.ready, false)::boolean AS ready,
+	w.created_at
+FROM workspaces w
+	INNER JOIN LATERAL (
+		SELECT wb.template_version_id, wb.job_id, wb.transition, pj.job_status
+		FROM workspace_builds wb
+			INNER JOIN provisioner_jobs pj ON pj.id = wb.job_id
+		WHERE wb.workspace_id = w.id
+		ORDER BY wb.build_number DESC
+		LIMIT 1
+	) lb ON true
+	-- The current preset is the preset of the latest start build that has one, which can be
+	-- older than the latest build.
+	LEFT JOIN LATERAL (
+		SELECT wbp.template_version_preset_id AS current_preset_id
+		FROM workspace_builds wbp
+		WHERE wbp.workspace_id = w.id
+			AND wbp.transition = 'start'::workspace_transition
+			AND wbp.template_version_preset_id IS NOT NULL
+		ORDER BY wbp.build_number DESC
+		LIMIT 1
+	) cp ON true
+	-- Ready: the latest build has at least one top-level agent, and all of them are ready.
+	-- Sub-agents, such as devcontainer agents, do not affect readiness.
+	LEFT JOIN LATERAL (
+		SELECT BOOL_AND(wa.lifecycle_state = 'ready'::workspace_agent_lifecycle_state) AS ready
+		FROM workspace_resources wr
+			INNER JOIN workspace_agents wa ON wa.resource_id = wr.id
+		WHERE wr.job_id = lb.job_id
+			AND NOT wa.deleted
+			AND wa.parent_id IS NULL
+	) ra ON true
+WHERE w.owner_id = 'c42fdf75-3097-471c-8c33-fb52454d81c0'::uuid -- The system user responsible for prebuilds.
+	AND NOT w.deleted
+	AND lb.transition = 'start'::workspace_transition
+	AND lb.job_status = 'succeeded'::provisioner_job_status
+ORDER BY w.id
 `
 
 type GetRunningPrebuiltWorkspacesRow struct {
@@ -28182,6 +28169,10 @@ type GetRunningPrebuiltWorkspacesRow struct {
 	CreatedAt         time.Time     `db:"created_at" json:"created_at"`
 }
 
+// GetRunningPrebuiltWorkspaces returns prebuilds whose latest build was a successful start.
+// Filter by owner before looking up the latest build. Joining the full
+// workspace_latest_builds view can probe every workspace in the deployment,
+// even when statistics underestimate the number of prebuilds.
 func (q *sqlQuerier) GetRunningPrebuiltWorkspaces(ctx context.Context) ([]GetRunningPrebuiltWorkspacesRow, error) {
 	rows, err := q.db.QueryContext(ctx, getRunningPrebuiltWorkspaces)
 	if err != nil {
