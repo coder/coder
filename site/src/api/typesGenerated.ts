@@ -7331,6 +7331,9 @@ export const HealthSections: HealthSection[] = [
 ];
 
 // From codersdk/debug.go
+/**
+ * HealthSettings holds the health sections that administrators dismissed.
+ */
 export interface HealthSettings {
 	readonly dismissed_healthchecks: readonly HealthSection[];
 }
@@ -12418,6 +12421,9 @@ export interface UpdateCheckResponse {
 }
 
 // From codersdk/debug.go
+/**
+ * UpdateHealthSettings is the request to replace the dismissed health sections.
+ */
 export interface UpdateHealthSettings {
 	readonly dismissed_healthchecks: readonly HealthSection[];
 }

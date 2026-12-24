@@ -80,10 +80,12 @@ var HealthSections = []HealthSection{
 	HealthSectionPubsub,
 }
 
+// HealthSettings holds the health sections that administrators dismissed.
 type HealthSettings struct {
 	DismissedHealthchecks []HealthSection `json:"dismissed_healthchecks"`
 }
 
+// UpdateHealthSettings is the request to replace the dismissed health sections.
 type UpdateHealthSettings struct {
 	DismissedHealthchecks []HealthSection `json:"dismissed_healthchecks"`
 }
