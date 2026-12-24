@@ -241,6 +241,7 @@ test("a delete-only template administrator can confirm deletion", async () => {
 	renderWithAuth(
 		<TemplatePageHeader
 			canCreateTemplates={false}
+			canEditWithAI={false}
 			template={MockTemplate}
 			activeVersion={MockTemplateVersion}
 			permissions={{ canUpdateTemplate: false, canDeleteTemplate: true }}

@@ -5,6 +5,7 @@ import {
 	EllipsisVerticalIcon,
 	PlusIcon,
 	SettingsIcon,
+	SparklesIcon,
 	TrashIcon,
 } from "lucide-react";
 import { useQuery } from "react-query";
@@ -218,6 +219,7 @@ const TemplateMenu: React.FC<TemplateMenuProps> = ({
 
 type TemplatePageHeaderProps = {
 	canCreateTemplates: boolean;
+	canEditWithAI: boolean;
 	template: Template;
 	activeVersion: TemplateVersion;
 	permissions: AuthorizationResponse;
@@ -227,6 +229,7 @@ type TemplatePageHeaderProps = {
 
 export const TemplatePageHeader: React.FC<TemplatePageHeaderProps> = ({
 	canCreateTemplates,
+	canEditWithAI,
 	template,
 	activeVersion,
 	permissions,
@@ -252,6 +255,15 @@ export const TemplatePageHeader: React.FC<TemplatePageHeaderProps> = ({
 									</RouterLink>
 								</Button>
 							)}
+
+						{canEditWithAI && (
+							<Button asChild variant="outline">
+								<RouterLink to={`${templateLink}/ai-edit`}>
+									<SparklesIcon />
+									Edit with AI
+								</RouterLink>
+							</Button>
+						)}
 
 						{(permissions.canUpdateTemplate ||
 							permissions.canDeleteTemplate) && (

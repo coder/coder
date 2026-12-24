@@ -9,6 +9,7 @@ import { Loader } from "#/components/Loader/Loader";
 import { Margins } from "#/components/Margins/Margins";
 import { LinkTabs, LinkTabsList, TabLink } from "#/components/Tabs/Tabs";
 import { useAuthenticated } from "#/hooks/useAuthenticated";
+import { useDashboard } from "#/modules/dashboard/useDashboard";
 import { useFeatureVisibility } from "#/modules/dashboard/useFeatureVisibility";
 import {
 	type TemplatePermissions,
@@ -58,6 +59,7 @@ export const TemplateLayout: React.FC<React.PropsWithChildren> = ({
 }) => {
 	const navigate = useNavigate();
 	const { user: me, permissions: authPermissions } = useAuthenticated();
+	const { experiments } = useDashboard();
 	const { organization: organizationName = "default", template: templateName } =
 		useParams() as { organization?: string; template: string };
 	const { data, error, isLoading } = useQuery({
@@ -104,6 +106,10 @@ export const TemplateLayout: React.FC<React.PropsWithChildren> = ({
 		<div className="pb-12">
 			<TemplatePageHeader
 				canCreateTemplates={authPermissions.createTemplates}
+				canEditWithAI={
+					experiments.includes("ai-template-writing") &&
+					data.permissions.canUpdateTemplate
+				}
 				template={data.template}
 				activeVersion={data.activeVersion}
 				permissions={data.permissions}

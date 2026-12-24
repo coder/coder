@@ -28,6 +28,7 @@ const meta: Meta<typeof TemplatePageHeader> = {
 	},
 	args: {
 		canCreateTemplates: true,
+		canEditWithAI: false,
 		template: MockTemplate,
 		activeVersion: MockTemplateVersion,
 		permissions: {
@@ -48,6 +49,10 @@ export const Example: Story = {
 		const canvas = within(canvasElement);
 		await userEvent.click(canvas.getByRole("button", { name: "Open menu" }));
 	},
+};
+
+export const EditWithAI: Story = {
+	args: { canEditWithAI: true },
 };
 
 export const CanNotUpdate: Story = {

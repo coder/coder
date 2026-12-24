@@ -228,6 +228,9 @@ const CreateTokenPage = lazy(
 const TemplateDocsPage = lazy(
 	() => import("./pages/TemplatePage/TemplateDocsPage/TemplateDocsPage"),
 );
+const TemplateAIEditPage = lazy(
+	() => import("./pages/TemplateAIEditPage/TemplateAIEditPage"),
+);
 const TemplateFilesPage = lazy(
 	() => import("./pages/TemplatePage/TemplateFilesPage/TemplateFilesPage"),
 );
@@ -557,6 +560,7 @@ const templateRouter = () => {
 				</Route>
 
 				<Route path="workspace" element={<CreateWorkspacePage />} />
+				<Route path="ai-edit" element={<TemplateAIEditPage />} />
 
 				<Route path="settings" element={<TemplateSettingsLayout />}>
 					<Route index element={<TemplateSettingsPage />} />

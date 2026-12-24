@@ -13,6 +13,7 @@ import type {
 	ChatMessage,
 	ChatQueuedMessage,
 	MCPServerConfig,
+	TemplateDraftFileDiff,
 } from "#/api/typesGenerated";
 import {
 	MockDefaultOrganization,
@@ -433,3 +434,19 @@ export const MockChatQueuedMessageUnderEdit: ChatQueuedMessage = {
 	...MockChatQueuedMessage,
 	editing_since: MOCK_TIMESTAMP,
 };
+
+export const MockTemplateDraftProposal: TemplateDraftFileDiff[] = [
+	{
+		path: "main.tf",
+		status: "modified",
+		before: 'resource "docker_volume" "home" {\n  name = "home"\n}\n',
+		after:
+			'data "coder_parameter" "disk_size" {\n  name    = "disk_size"\n  type    = "number"\n  default = 10\n}\n\nresource "docker_volume" "home" {\n  name = "home"\n}\n',
+	},
+	{
+		path: "README.md",
+		status: "added",
+		before: "",
+		after: "# Docker template\n",
+	},
+];
