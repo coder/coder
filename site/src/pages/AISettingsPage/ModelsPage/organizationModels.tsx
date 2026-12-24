@@ -74,6 +74,28 @@ export const useModelsPageOrganizations = () => {
 	);
 };
 
+/**
+ * Says whether the user can read AI Governance models in any organization,
+ * which opens the models pages to them. It shares the permissions query of
+ * `useAccessibleModelOrganizations`, and skips it when `enabled` is false.
+ */
+export const useCanReadAnyOrganizationAIModels = (enabled: boolean) => {
+	const { entitlements, organizations } = useDashboard();
+	const aiGovernanceEnabled = entitlements.features.aibridge.enabled;
+	const permissionsQuery = useQuery({
+		...organizationsPermissions(
+			organizations.map((organization) => organization.id),
+		),
+		enabled: enabled && aiGovernanceEnabled,
+	});
+	return (
+		aiGovernanceEnabled &&
+		Object.values(permissionsQuery.data ?? {}).some(
+			(permissions) => permissions?.viewAIModelConfigs,
+		)
+	);
+};
+
 type ModelOrganizationSelection = {
 	organization: Organization | undefined;
 	requestedOrganizationDenied: boolean;

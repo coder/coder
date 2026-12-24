@@ -24,6 +24,8 @@ type AISettingsSidebarViewProps = {
 	permissions: Permissions;
 	canViewAISpend?: boolean;
 	canAccessOrganizationModels?: boolean;
+	/** The user has Coder Agents access in an organization. */
+	canAccessCoderAgents?: boolean;
 	canShareOrganizationMCPServers?: boolean;
 	canViewOrganizationInstructions: boolean;
 	/** Organizations whose skills the user can read. */
@@ -88,6 +90,41 @@ const ModelsSidebarNavItem: React.FC<{ href: To }> = ({ href }) => {
 	);
 };
 
+/**
+ * The Models and Coder Agents items. The models pages also open to users
+ * who can only read AI Governance models, and the Coder Agents page doesn't.
+ */
+const ModelNavItems: React.FC<{
+	permissions: Permissions;
+	organizationName: string | null;
+	canAccessOrganizationModels: boolean;
+	canAccessCoderAgents?: boolean;
+}> = ({
+	permissions,
+	organizationName,
+	canAccessOrganizationModels,
+	canAccessCoderAgents,
+}) => (
+	<>
+		{(canAccessAnyChatModelConfig(permissions) ||
+			canAccessOrganizationModels) && (
+			<ModelsSidebarNavItem
+				href={organizationScopedPath("/ai/settings/models", organizationName)}
+			/>
+		)}
+		{(permissions.editDeploymentConfig || canAccessCoderAgents) && (
+			<SidebarNavItem
+				href={organizationScopedPath(
+					"/ai/settings/coder-agents",
+					organizationName,
+				)}
+			>
+				Coder Agents
+			</SidebarNavItem>
+		)}
+	</>
+);
+
 const SidebarSkeleton: React.FC = () => (
 	<BaseSidebar>
 		<div className="flex flex-col gap-1">
@@ -105,6 +142,7 @@ const AISettingsSidebarView: React.FC<AISettingsSidebarViewProps> = ({
 	permissions,
 	canViewAISpend = false,
 	canAccessOrganizationModels = false,
+	canAccessCoderAgents,
 	canShareOrganizationMCPServers = false,
 	canViewOrganizationInstructions,
 	skillOrganizations = [],
@@ -113,14 +151,6 @@ const AISettingsSidebarView: React.FC<AISettingsSidebarViewProps> = ({
 	const organizationName = searchParams.get(modelOrganizationSearchParam);
 	const spendPath = organizationScopedPath(
 		"/ai/settings/spend",
-		organizationName,
-	);
-	const modelsPath = organizationScopedPath(
-		"/ai/settings/models",
-		organizationName,
-	);
-	const coderAgentsPath = organizationScopedPath(
-		"/ai/settings/coder-agents",
 		organizationName,
 	);
 	const mcpServersPath = organizationScopedPath(
@@ -171,13 +201,12 @@ const AISettingsSidebarView: React.FC<AISettingsSidebarViewProps> = ({
 						Providers
 					</SidebarNavItem>
 				)}
-				{(canAccessAnyChatModelConfig(permissions) ||
-					canAccessOrganizationModels) && (
-					<ModelsSidebarNavItem href={modelsPath} />
-				)}
-				{(permissions.editDeploymentConfig || canAccessOrganizationModels) && (
-					<SidebarNavItem href={coderAgentsPath}>Coder Agents</SidebarNavItem>
-				)}
+				<ModelNavItems
+					permissions={permissions}
+					organizationName={organizationName}
+					canAccessOrganizationModels={canAccessOrganizationModels}
+					canAccessCoderAgents={canAccessCoderAgents}
+				/>
 				{permissions.editDeploymentConfig && (
 					<SubNavGroup>
 						<SubNavItem href={mcpServersPath}>MCP servers</SubNavItem>

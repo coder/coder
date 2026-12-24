@@ -14,9 +14,15 @@ import {
 import {
 	MockDefaultOrganization,
 	MockEntitlements,
+	MockNoOrganizationPermissions,
+	MockOrganization2,
 	MockOrganizationPermissions,
 } from "#/testHelpers/entities";
-import { renderWithRouter } from "#/testHelpers/renderHelpers";
+import {
+	createTestQueryClient,
+	renderWithRouter,
+} from "#/testHelpers/renderHelpers";
+import OrganizationModelsLayout from "../OrganizationModelsLayout";
 import {
 	OrganizationModelsContext,
 	organizationAIModelPath,
@@ -37,6 +43,7 @@ vi.mock("#/modules/dashboard/useDashboard", () => ({
 				},
 			}),
 		},
+		organizations: [MockDefaultOrganization, MockOrganization2],
 	}),
 }));
 
@@ -368,6 +375,97 @@ describe("AddModelPage", () => {
 
 			await screen.findByRole("button", { name: /create model/i });
 			expect(screen.queryByText(/cost estimate/i)).not.toBeInTheDocument();
+		});
+
+		it("drops a typed price after a switch to an organization where the user can only create AI Governance models", async () => {
+			const permissionsByOrganization: Record<string, OrganizationPermissions> =
+				{
+					[MockDefaultOrganization.id]: MockOrganizationPermissions,
+					[MockOrganization2.id]: {
+						...MockNoOrganizationPermissions,
+						viewAIModelConfigs: true,
+						createAIModelConfigs: true,
+					},
+				};
+			vi.spyOn(API, "checkAuthorization").mockImplementation(
+				async ({ checks }) =>
+					Object.fromEntries(
+						Object.keys(checks).map((key) => {
+							const [organizationId, permission] = key.split(".");
+							return [
+								key,
+								Boolean(
+									permissionsByOrganization[organizationId]?.[
+										permission as keyof OrganizationPermissions
+									],
+								),
+							];
+						}),
+					),
+			);
+			vi.spyOn(API.experimental, "getChatModels").mockResolvedValue({
+				models: [],
+				providers: [MockChatModelProviderDescriptor],
+				unsupported_providers: [],
+			});
+			vi.spyOn(API.experimental, "getAIModelPrices").mockResolvedValue([]);
+			vi.spyOn(API.experimental, "getAIModels").mockResolvedValue([]);
+			const createAIModel = vi
+				.spyOn(API.experimental, "createAIModel")
+				.mockResolvedValue(MockAIModel);
+			// Keep inactive queries as production does, so coming back to a loaded
+			// organization skips the layout's loader and keeps the form mounted.
+			const queryClient = createTestQueryClient();
+			queryClient.setQueryDefaults([], { gcTime: Number.POSITIVE_INFINITY });
+			renderWithRouter(
+				createMemoryRouter(
+					[
+						{
+							path: "/ai/settings/models",
+							element: <OrganizationModelsLayout />,
+							children: [{ path: "add", element: <AddModelPage /> }],
+						},
+						{
+							path: "/ai/settings/models/governance/:aiModelId",
+							element: null,
+						},
+					],
+					{
+						initialEntries: [
+							`/ai/settings/models/add?org=${MockOrganization2.name}`,
+						],
+					},
+				),
+				queryClient,
+			);
+			const user = userEvent.setup();
+			const switchOrganization = async (
+				organization: TypesGen.Organization,
+			) => {
+				await user.click(
+					await screen.findByTestId("organization-autocomplete"),
+				);
+				await user.click(
+					await screen.findByRole("option", {
+						name: new RegExp(`${organization.display_name}$`),
+					}),
+				);
+			};
+
+			// Coming back to a loaded organization keeps the page mounted, so
+			// only the form itself can drop the hidden price.
+			await switchOrganization(MockDefaultOrganization);
+			await user.type(await screen.findByLabelText(/^input$/i), "1");
+			await switchOrganization(MockOrganization2);
+			await waitFor(() =>
+				expect(screen.queryByText(/cost estimate/i)).not.toBeInTheDocument(),
+			);
+			await selectKnownModel(user);
+			await user.click(screen.getByRole("button", { name: /create model/i }));
+
+			await waitFor(() => expect(createAIModel).toHaveBeenCalled());
+			expect(createAIModel.mock.calls[0][0]).toBe(MockOrganization2.id);
+			expect(createAIModel.mock.calls[0][1].price).toBeUndefined();
 		});
 
 		it("saves a duplicate as a Coder Agents configuration", async () => {
