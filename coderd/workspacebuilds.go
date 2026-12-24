@@ -1255,6 +1255,9 @@ type workspaceBuildsData struct {
 // are comparatively expensive. Otherwise, it uses the cheaper
 // GetProvisionerJobsByIDs and leaves QueuePosition and QueueSize zero.
 func (api *API) provisionerJobsByIDs(ctx context.Context, jobIDs []uuid.UUID, cfg wsrelated.Job) ([]database.GetProvisionerJobsByIDsWithQueuePositionRow, error) {
+	if len(jobIDs) == 0 {
+		return nil, nil
+	}
 	if cfg.QueuePosition {
 		return api.Database.GetProvisionerJobsByIDsWithQueuePosition(ctx, database.GetProvisionerJobsByIDsWithQueuePositionParams{
 			IDs:             jobIDs,
@@ -1300,9 +1303,13 @@ func (api *API) workspaceBuildsData(ctx context.Context, workspaceBuilds []datab
 			}
 		}
 
-		pendingJobProvisioners, err = api.Database.GetEligibleProvisionerDaemonsByProvisionerJobIDs(ctx, pendingJobIDs)
-		if err != nil && !errors.Is(err, sql.ErrNoRows) {
-			return workspaceBuildsData{}, xerrors.Errorf("get provisioner daemons: %w", err)
+		// Eligible daemons are only reported for pending jobs, and most
+		// builds have finished, so skip the query when nothing is pending.
+		if len(pendingJobIDs) > 0 {
+			pendingJobProvisioners, err = api.Database.GetEligibleProvisionerDaemonsByProvisionerJobIDs(ctx, pendingJobIDs)
+			if err != nil && !errors.Is(err, sql.ErrNoRows) {
+				return workspaceBuildsData{}, xerrors.Errorf("get provisioner daemons: %w", err)
+			}
 		}
 	}
 
@@ -1427,8 +1434,8 @@ func (api *API) workspaceBuildsData(ctx context.Context, workspaceBuilds []datab
 	}
 
 	var statuses []database.WorkspaceAppStatus
-	if cfg.AppStatuses() {
-		appIDs := make([]uuid.UUID, 0)
+	if cfg.AppStatuses() && len(apps) > 0 {
+		appIDs := make([]uuid.UUID, 0, len(apps))
 		for _, app := range apps {
 			appIDs = append(appIDs, app.ID)
 		}

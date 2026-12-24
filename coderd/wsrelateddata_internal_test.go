@@ -46,14 +46,10 @@ func TestWorkspaceBuildsDataQueryGating(t *testing.T) {
 	expectJob := func(db *dbmock.MockStore) {
 		db.EXPECT().GetProvisionerJobsByIDs(gomock.Any(), gomock.Any()).
 			Return([]database.ProvisionerJob{}, nil)
-		db.EXPECT().GetEligibleProvisionerDaemonsByProvisionerJobIDs(gomock.Any(), gomock.Any()).
-			Return([]database.GetEligibleProvisionerDaemonsByProvisionerJobIDsRow{}, nil)
 	}
 	expectJobWithQueuePosition := func(db *dbmock.MockStore) {
 		db.EXPECT().GetProvisionerJobsByIDsWithQueuePosition(gomock.Any(), gomock.Any()).
 			Return([]database.GetProvisionerJobsByIDsWithQueuePositionRow{}, nil)
-		db.EXPECT().GetEligibleProvisionerDaemonsByProvisionerJobIDs(gomock.Any(), gomock.Any()).
-			Return([]database.GetEligibleProvisionerDaemonsByProvisionerJobIDsRow{}, nil)
 	}
 	expectTemplateVersion := func(db *dbmock.MockStore) {
 		db.EXPECT().GetTemplateVersionsByIDs(gomock.Any(), gomock.Any()).
@@ -73,14 +69,32 @@ func TestWorkspaceBuildsDataQueryGating(t *testing.T) {
 	}
 
 	cases := []struct {
-		name  string
-		cfg   wsrelated.LatestBuild
-		setup func(*dbmock.MockStore)
+		name string
+		cfg  wsrelated.LatestBuild
+		// builds defaults to a single build when nil.
+		builds []database.WorkspaceBuild
+		setup  func(*dbmock.MockStore)
 	}{
 		{
 			name:  "BuildOnly",
 			cfg:   wsrelated.LatestBuild{},
 			setup: func(*dbmock.MockStore) {},
+		},
+		{
+			name:   "JobNoBuilds",
+			cfg:    wsrelated.LatestBuild{Job: &wsrelated.Job{QueuePosition: true}},
+			builds: []database.WorkspaceBuild{},
+			setup:  func(*dbmock.MockStore) {},
+		},
+		{
+			name: "JobPending",
+			cfg:  wsrelated.LatestBuild{Job: &wsrelated.Job{}},
+			setup: func(db *dbmock.MockStore) {
+				db.EXPECT().GetProvisionerJobsByIDs(gomock.Any(), gomock.Any()).
+					Return([]database.ProvisionerJob{{ID: build.JobID, JobStatus: database.ProvisionerJobStatusPending}}, nil)
+				db.EXPECT().GetEligibleProvisionerDaemonsByProvisionerJobIDs(gomock.Any(), []uuid.UUID{build.JobID}).
+					Return([]database.GetEligibleProvisionerDaemonsByProvisionerJobIDsRow{}, nil)
+			},
 		},
 		{
 			name:  "Job",
@@ -140,6 +154,16 @@ func TestWorkspaceBuildsDataQueryGating(t *testing.T) {
 			},
 		},
 		{
+			name: "AppStatusesNoApps",
+			cfg:  wsrelated.LatestBuild{Resources: &wsrelated.Resources{Agents: &wsrelated.Agents{Apps: &wsrelated.Apps{Statuses: true}}}},
+			setup: func(db *dbmock.MockStore) {
+				expectResources(db)
+				expectAgents(db)
+				db.EXPECT().GetWorkspaceAppsByAgentIDs(gomock.Any(), gomock.Any()).
+					Return([]database.WorkspaceApp{}, nil)
+			},
+		},
+		{
 			name: "Scripts",
 			cfg:  wsrelated.LatestBuild{Resources: &wsrelated.Resources{Agents: &wsrelated.Agents{Scripts: true}}},
 			setup: func(db *dbmock.MockStore) {
@@ -188,8 +212,12 @@ func TestWorkspaceBuildsDataQueryGating(t *testing.T) {
 			db := dbmock.NewMockStore(ctrl)
 			tc.setup(db)
 
+			builds := tc.builds
+			if builds == nil {
+				builds = []database.WorkspaceBuild{build}
+			}
 			api := &API{Options: &Options{Database: db}}
-			_, err := api.workspaceBuildsData(ctx, []database.WorkspaceBuild{build}, tc.cfg)
+			_, err := api.workspaceBuildsData(ctx, builds, tc.cfg)
 			require.NoError(t, err)
 		})
 	}
