@@ -3,7 +3,11 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { restoreAllMocks as restoreStoryMocks } from "storybook/test";
 import { API } from "#/api/api";
-import type { Workspace, WorkspaceBuild } from "#/api/typesGenerated";
+import type {
+	Workspace,
+	WorkspaceAgent,
+	WorkspaceBuild,
+} from "#/api/typesGenerated";
 import { createDeferred } from "#/testHelpers/deferred";
 import {
 	MockDefaultOrganization,
@@ -12,7 +16,11 @@ import {
 	MockTemplate,
 	MockTemplateVersion,
 	MockUserOwner,
+	MockWorkspace,
+	MockWorkspaceAgent,
+	MockWorkspaceApp,
 	MockWorkspaceBuild,
+	MockWorkspaceResource,
 	MockWorkspacesResponse,
 } from "#/testHelpers/entities";
 import { renderWithAuth } from "#/testHelpers/renderHelpers";
@@ -64,6 +72,49 @@ describe("workspace app shortcuts", () => {
 		expect(popups.map((popup) => popup.location.href)).toEqual(
 			slugs.map((slug) => expect.stringContaining(`/apps/${slug}/`)),
 		);
+	});
+
+	it("targets a new tab without a referrer only for tab shortcuts", async () => {
+		const agent = {
+			...MockWorkspaceAgent,
+			display_apps: [],
+			apps: [
+				{ ...MockWorkspaceApp, open_in: "tab" },
+				{
+					...MockWorkspaceApp,
+					id: "popup",
+					slug: "popup",
+					display_name: "Popup",
+					open_in: "slim-window",
+				},
+			],
+		} satisfies WorkspaceAgent;
+		const workspace = {
+			...MockWorkspace,
+			latest_build: {
+				...MockWorkspace.latest_build,
+				resources: [{ ...MockWorkspaceResource, agents: [agent] }],
+			},
+		};
+		renderWithAuth(
+			<MultipleAppsFromDifferentAgents workspaces={[workspace]} />,
+			{
+				route: "/workspaces",
+				path: "/workspaces",
+			},
+		);
+
+		const tab = await screen.findByRole<HTMLAnchorElement>("link", {
+			name: "Open Test App",
+		});
+		expect(tab.href).toContain("/apps/test-app/");
+		expect(tab.target).toBe("_blank");
+		expect(tab.rel).toBe("noreferrer");
+		const popup = screen.getByRole<HTMLAnchorElement>("link", {
+			name: "Open Popup",
+		});
+		expect(popup.target).toBe("");
+		expect(popup.rel).toBe("");
 	});
 
 	it("stays on the workspace list when clicking an invalid app shortcut", async () => {
