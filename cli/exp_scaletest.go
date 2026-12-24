@@ -5,6 +5,7 @@ package cli
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"math/rand"
@@ -2181,18 +2182,22 @@ func (r *RootCmd) scaletestAutostart() *serpent.Command {
 				runResults = append(runResults, r)
 			}
 
+			// Failed runs still own users and workspaces, so record the
+			// outcome and return it only after cleanup.
+			var runErr error
 			res := th.Results()
 			if res.TotalFail > 0 {
-				return xerrors.New("load test failed, see above for more details")
-			}
+				runErr = xerrors.New("load test failed, see above for more details")
+			} else {
+				_, _ = fmt.Fprintf(inv.Stderr, "\nAll %d autostart builds completed successfully (elapsed: %s)\n", res.TotalRuns, time.Duration(res.Elapsed).Round(time.Millisecond))
 
-			_, _ = fmt.Fprintf(inv.Stderr, "\nAll %d autostart builds completed successfully (elapsed: %s)\n", res.TotalRuns, time.Duration(res.Elapsed).Round(time.Millisecond))
-
-			if len(runResults) > 0 {
-				results := autostart.NewRunResults(runResults)
-				for _, out := range outputs {
-					if err := out.write(results.ToHarnessResults(), inv.Stdout); err != nil {
-						return xerrors.Errorf("write output: %w", err)
+				if len(runResults) > 0 {
+					results := autostart.NewRunResults(runResults)
+					for _, out := range outputs {
+						if err := out.write(results.ToHarnessResults(), inv.Stdout); err != nil {
+							runErr = xerrors.Errorf("write output: %w", err)
+							break
+						}
 					}
 				}
 			}
@@ -2203,14 +2208,14 @@ func (r *RootCmd) scaletestAutostart() *serpent.Command {
 				defer cleanupCancel()
 				err = th.Cleanup(cleanupCtx)
 				if err != nil {
-					return xerrors.Errorf("cleanup tests: %w", err)
+					return errors.Join(runErr, xerrors.Errorf("cleanup tests: %w", err))
 				}
 				_, _ = fmt.Fprintln(inv.Stderr, "Cleanup complete")
 			} else {
 				_, _ = fmt.Fprintln(inv.Stderr, "\nSkipping cleanup (--no-cleanup specified). Resources left running.")
 			}
 
-			return nil
+			return runErr
 		},
 	}
 

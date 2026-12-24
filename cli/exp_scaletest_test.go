@@ -19,6 +19,8 @@ import (
 	"github.com/coder/coder/v2/cli/clitest"
 	"github.com/coder/coder/v2/coderd/coderdtest"
 	"github.com/coder/coder/v2/codersdk"
+	"github.com/coder/coder/v2/provisioner/echo"
+	"github.com/coder/coder/v2/provisionersdk/proto"
 	"github.com/coder/coder/v2/scaletest/loadtestutil"
 	"github.com/coder/coder/v2/testutil"
 )
@@ -122,6 +124,67 @@ func TestScaleTestCreateUsers(t *testing.T) {
 	}
 	require.Equal(t, 3, created)
 	require.Equal(t, 1, templateAdmins)
+}
+
+// TestScaleTestAutostart_FailedRunsCleanup verifies that runs failing before
+// the autostart schedule is set still fail the command, and that the command
+// deletes their workspaces unless --no-cleanup is set.
+func TestScaleTestAutostart_FailedRunsCleanup(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name           string
+		extraArgs      []string
+		wantWorkspaces int
+	}{
+		{name: "Cleanup", wantWorkspaces: 0},
+		{name: "NoCleanup", extraArgs: []string{"--no-cleanup"}, wantWorkspaces: 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			ctx := testutil.Context(t, testutil.WaitLong)
+			log := slogtest.Make(t, &slogtest.Options{IgnoreErrors: true})
+			client := coderdtest.New(t, &coderdtest.Options{
+				Logger:                   &log,
+				IncludeProvisionerDaemon: true,
+				DeploymentValues: coderdtest.DeploymentValues(t, func(dv *codersdk.DeploymentValues) {
+					dv.Experiments = []string{string(codersdk.ExperimentWorkspaceBuildUpdates)}
+				}),
+			})
+			user := coderdtest.CreateFirstUser(t, client)
+
+			// The initial start build fails, so every run fails before its
+			// autostart schedule is set. Delete builds succeed.
+			version := coderdtest.CreateTemplateVersion(t, client, user.OrganizationID, &echo.Responses{
+				Parse:         echo.ParseComplete,
+				ProvisionPlan: echo.PlanComplete,
+				ProvisionApplyMap: map[proto.WorkspaceTransition][]*proto.Response{
+					proto.WorkspaceTransition_START:   echo.ApplyFailed,
+					proto.WorkspaceTransition_DESTROY: echo.ApplyComplete,
+				},
+			})
+			coderdtest.AwaitTemplateVersionJobCompleted(t, client, version.ID)
+			template := coderdtest.CreateTemplate(t, client, user.OrganizationID, version.ID)
+
+			args := append([]string{
+				"exp", "scaletest", "autostart",
+				"--workspace-count", "2",
+				"--template", template.Name,
+				"--workspace-job-timeout", testutil.WaitMedium.String(),
+				"--cleanup-timeout", testutil.WaitMedium.String(),
+			}, tc.extraArgs...)
+			inv, root := clitest.New(t, args...)
+			//nolint:gocritic // The scaletest autostart command requires an admin client.
+			clitest.SetupConfig(t, client, root)
+			err := inv.WithContext(ctx).Run()
+			require.ErrorContains(t, err, "load test failed")
+
+			workspaces, err := client.Workspaces(ctx, codersdk.WorkspaceFilter{})
+			require.NoError(t, err)
+			require.Len(t, workspaces.Workspaces, tc.wantWorkspaces)
+		})
+	}
 }
 
 func TestScaleTestNotifications_TemplateDeletionCountValidation(t *testing.T) {
