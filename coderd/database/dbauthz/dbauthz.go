@@ -2256,6 +2256,13 @@ func (q *querier) BatchDeleteChatHeartbeats(ctx context.Context, arg database.Ba
 	return q.db.BatchDeleteChatHeartbeats(ctx, arg)
 }
 
+func (q *querier) BatchUpdateWorkspaceAgentHeartbeats(ctx context.Context, arg database.BatchUpdateWorkspaceAgentHeartbeatsParams) error {
+	if err := q.authorizeContext(ctx, policy.ActionUpdate, rbac.ResourceSystem); err != nil {
+		return err
+	}
+	return q.db.BatchUpdateWorkspaceAgentHeartbeats(ctx, arg)
+}
+
 func (q *querier) BatchUpdateWorkspaceAgentMetadata(ctx context.Context, arg database.BatchUpdateWorkspaceAgentMetadataParams) error {
 	// Could be any workspace agent and checking auth to each workspace agent is overkill for
 	// the purpose of this function.

@@ -40674,6 +40674,46 @@ func (q *sqlQuerier) UpdateVolumeResourceMonitor(ctx context.Context, arg Update
 	return err
 }
 
+const batchUpdateWorkspaceAgentHeartbeats = `-- name: BatchUpdateWorkspaceAgentHeartbeats :exec
+WITH heartbeats AS (
+	SELECT
+		unnest($3::uuid[]) AS id,
+		unnest($4::timestamptz[]) AS last_connected_at
+)
+UPDATE
+	workspace_agents wa
+SET
+	last_connected_at = h.last_connected_at,
+	last_connected_replica_id = $1::uuid,
+	updated_at = $2::timestamptz
+FROM
+	heartbeats h
+WHERE
+	wa.id = h.id
+	AND (wa.last_connected_at IS NULL OR wa.last_connected_at < h.last_connected_at)
+`
+
+type BatchUpdateWorkspaceAgentHeartbeatsParams struct {
+	LastConnectedReplicaID uuid.UUID   `db:"last_connected_replica_id" json:"last_connected_replica_id"`
+	UpdatedAt              time.Time   `db:"updated_at" json:"updated_at"`
+	ID                     []uuid.UUID `db:"id" json:"id"`
+	LastConnectedAt        []time.Time `db:"last_connected_at" json:"last_connected_at"`
+}
+
+// Steady-state heartbeats only advance last_connected_at. They never write
+// first_connected_at or disconnected_at, and the guard skips a heartbeat
+// that is not newer than the stored value, so a delayed batch cannot move
+// last_connected_at backwards or replace the replica ID of a newer write.
+func (q *sqlQuerier) BatchUpdateWorkspaceAgentHeartbeats(ctx context.Context, arg BatchUpdateWorkspaceAgentHeartbeatsParams) error {
+	_, err := q.db.ExecContext(ctx, batchUpdateWorkspaceAgentHeartbeats,
+		arg.LastConnectedReplicaID,
+		arg.UpdatedAt,
+		pq.Array(arg.ID),
+		pq.Array(arg.LastConnectedAt),
+	)
+	return err
+}
+
 const batchUpdateWorkspaceAgentMetadata = `-- name: BatchUpdateWorkspaceAgentMetadata :exec
 WITH metadata AS (
 	SELECT

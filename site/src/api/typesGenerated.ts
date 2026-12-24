@@ -6569,6 +6569,7 @@ export const EntitlementsWarningHeader = "X-Coder-Entitlements-Warning";
 export type Experiment =
 	| "ai-gateway-reverse-proxy"
 	| "ai-gateway-seat-exclusion"
+	| "agent-heartbeat-batching"
 	| "agent-lifecycle-hooks"
 	| "agent-plugins"
 	| "chat-acp-subagents"
@@ -6651,6 +6652,7 @@ export const ExperimentRuleModes: ExperimentRuleMode[] = [
 export const Experiments: Experiment[] = [
 	"ai-gateway-reverse-proxy",
 	"ai-gateway-seat-exclusion",
+	"agent-heartbeat-batching",
 	"agent-lifecycle-hooks",
 	"agent-plugins",
 	"chat-acp-subagents",

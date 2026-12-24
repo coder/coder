@@ -250,6 +250,20 @@ func (mr *MockStoreMockRecorder) BatchDeleteChatHeartbeats(ctx, arg any) *gomock
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "BatchDeleteChatHeartbeats", reflect.TypeOf((*MockStore)(nil).BatchDeleteChatHeartbeats), ctx, arg)
 }
 
+// BatchUpdateWorkspaceAgentHeartbeats mocks base method.
+func (m *MockStore) BatchUpdateWorkspaceAgentHeartbeats(ctx context.Context, arg database.BatchUpdateWorkspaceAgentHeartbeatsParams) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "BatchUpdateWorkspaceAgentHeartbeats", ctx, arg)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// BatchUpdateWorkspaceAgentHeartbeats indicates an expected call of BatchUpdateWorkspaceAgentHeartbeats.
+func (mr *MockStoreMockRecorder) BatchUpdateWorkspaceAgentHeartbeats(ctx, arg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "BatchUpdateWorkspaceAgentHeartbeats", reflect.TypeOf((*MockStore)(nil).BatchUpdateWorkspaceAgentHeartbeats), ctx, arg)
+}
+
 // BatchUpdateWorkspaceAgentMetadata mocks base method.
 func (m *MockStore) BatchUpdateWorkspaceAgentMetadata(ctx context.Context, arg database.BatchUpdateWorkspaceAgentMetadataParams) error {
 	m.ctrl.T.Helper()

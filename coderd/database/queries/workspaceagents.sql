@@ -110,6 +110,28 @@ SET
 WHERE
 	id = $1;
 
+-- name: BatchUpdateWorkspaceAgentHeartbeats :exec
+-- Steady-state heartbeats only advance last_connected_at. They never write
+-- first_connected_at or disconnected_at, and the guard skips a heartbeat
+-- that is not newer than the stored value, so a delayed batch cannot move
+-- last_connected_at backwards or replace the replica ID of a newer write.
+WITH heartbeats AS (
+	SELECT
+		unnest(@id::uuid[]) AS id,
+		unnest(@last_connected_at::timestamptz[]) AS last_connected_at
+)
+UPDATE
+	workspace_agents wa
+SET
+	last_connected_at = h.last_connected_at,
+	last_connected_replica_id = @last_connected_replica_id::uuid,
+	updated_at = @updated_at::timestamptz
+FROM
+	heartbeats h
+WHERE
+	wa.id = h.id
+	AND (wa.last_connected_at IS NULL OR wa.last_connected_at < h.last_connected_at);
+
 -- name: UpdateWorkspaceAgentStartupByID :exec
 UPDATE
 	workspace_agents

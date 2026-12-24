@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"fmt"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -14,8 +15,11 @@ import (
 	dto "github.com/prometheus/client_model/go"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
+	"golang.org/x/xerrors"
 
 	"cdr.dev/slog/v3"
+	"cdr.dev/slog/v3/sloggers/slogtest"
+	"github.com/coder/coder/v2/coderd/agentheartbeat"
 	"github.com/coder/coder/v2/coderd/database"
 	"github.com/coder/coder/v2/coderd/database/dbmock"
 	"github.com/coder/coder/v2/coderd/database/dbtime"
@@ -304,6 +308,110 @@ func TestAgentConnectionMonitor_BuildOutdated(t *testing.T) {
 	_ = testutil.TryReceive(ctx, t, done) // ensure monitor() exits before mDB assertions are checked.
 }
 
+func TestAgentConnectionMonitor_BatchedHeartbeat(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name         string
+		err          error
+		ignoreErrors bool
+		wantReason   string
+	}{
+		// Steady-state writes go only to the batcher and the connection
+		// stays open until it is canceled.
+		{name: "Success", wantReason: "canceled"},
+		// The close reason reaches the agent, so it must not carry
+		// database details.
+		{
+			name:         "WriteError",
+			err:          xerrors.New("batch update workspace agent heartbeats: pq: secret detail"),
+			ignoreErrors: true,
+			wantReason:   "failed to update agent connection times",
+		},
+		// Shutdown is not a write failure, so it is not logged as one.
+		{
+			name:       "BatcherClosed",
+			err:        fmt.Errorf("%w: %w", agentheartbeat.ErrClosed, context.Canceled), //nolint:gocritic // xerrors cannot wrap two errors.
+			wantReason: "canceled",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := testutil.Context(t, testutil.WaitShort)
+			now := dbtime.Now()
+			fConn := &fakePingerCloser{}
+			mDB := dbmock.NewMockStore(gomock.NewController(t))
+			fHeartbeats := &fakeHeartbeats{err: tc.err}
+			agent := database.WorkspaceAgent{
+				ID: uuid.New(),
+				FirstConnectedAt: sql.NullTime{
+					Time:  now.Add(-time.Minute),
+					Valid: true,
+				},
+			}
+			build := database.WorkspaceBuildTable{
+				ID:          uuid.New(),
+				WorkspaceID: uuid.New(),
+			}
+			replicaID := uuid.New()
+			logger := testutil.Logger(t)
+			if tc.ignoreErrors {
+				logger = slogtest.Make(t, &slogtest.Options{IgnoreErrors: true})
+			}
+
+			uut := &agentConnectionMonitor{
+				apiCtx:            ctx,
+				workspaceAgent:    agent,
+				workspaceBuild:    build,
+				conn:              fConn,
+				db:                mDB,
+				heartbeats:        fHeartbeats,
+				replicaID:         replicaID,
+				updater:           &fakeUpdater{},
+				logger:            logger,
+				pingPeriod:        testutil.IntervalFast,
+				disconnectTimeout: testutil.WaitShort,
+			}
+			uut.init()
+
+			// Connect and disconnect stay direct, synchronous writes, and
+			// the disconnect write still follows the heartbeat outcome.
+			connected := mDB.EXPECT().UpdateWorkspaceAgentConnectionByID(
+				gomock.Any(),
+				connectionUpdate(agent.ID, replicaID),
+			).
+				Times(1).
+				Return(nil)
+			mDB.EXPECT().UpdateWorkspaceAgentConnectionByID(
+				gomock.Any(),
+				connectionUpdate(agent.ID, replicaID, withDisconnectedNotBefore(now)),
+			).
+				After(connected).
+				Times(1).
+				Return(nil)
+			mDB.EXPECT().GetLatestWorkspaceBuildByWorkspaceID(gomock.Any(), build.WorkspaceID).
+				AnyTimes().
+				Return(database.WorkspaceBuild{ID: build.ID}, nil)
+
+			closeCtx, cancel := context.WithCancel(ctx)
+			defer cancel()
+			done := make(chan struct{})
+			go func() {
+				uut.monitor(closeCtx)
+				close(done)
+			}()
+			if tc.err == nil {
+				require.Eventually(t, func() bool {
+					return fHeartbeats.calls.Load() >= 2
+				}, testutil.WaitShort, testutil.IntervalFast)
+				fConn.requireNotClosed(t)
+				cancel()
+			}
+			fConn.requireEventuallyClosed(t, websocket.StatusGoingAway, tc.wantReason)
+			_ = testutil.TryReceive(ctx, t, done) // ensure monitor() exits before mDB assertions are checked.
+		})
+	}
+}
+
 func TestAgentConnectionMonitor_SendPings(t *testing.T) {
 	t.Parallel()
 	testCtx := testutil.Context(t, testutil.WaitShort)
@@ -510,6 +618,16 @@ func (f *fakePingerCloser) requireEventuallyHasPing(t *testing.T) {
 		defer f.Unlock()
 		return len(f.pings) > 0
 	}, testutil.WaitShort, testutil.IntervalFast)
+}
+
+type fakeHeartbeats struct {
+	err   error
+	calls atomic.Int64
+}
+
+func (f *fakeHeartbeats) Heartbeat(context.Context, uuid.UUID, time.Time) error {
+	f.calls.Add(1)
+	return f.err
 }
 
 type fakeUpdater struct {

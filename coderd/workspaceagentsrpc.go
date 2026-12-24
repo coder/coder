@@ -18,6 +18,7 @@ import (
 	"cdr.dev/slog/v3"
 	"github.com/coder/coder/v2/agent/proto"
 	"github.com/coder/coder/v2/coderd/agentapi"
+	"github.com/coder/coder/v2/coderd/agentheartbeat"
 	"github.com/coder/coder/v2/coderd/database"
 	"github.com/coder/coder/v2/coderd/database/dbauthz"
 	"github.com/coder/coder/v2/coderd/database/dbtime"
@@ -280,6 +281,11 @@ func (api *API) startAgentYamuxMonitor(ctx context.Context,
 			slog.F("agent_id", workspaceAgent.ID),
 		),
 	}
+	// Assign only a non-nil batcher so a disabled experiment leaves the
+	// interface nil and the monitor uses the direct write.
+	if api.agentHeartbeatBatcher != nil {
+		monitor.heartbeats = api.agentHeartbeatBatcher
+	}
 	monitor.init()
 	monitor.start(ctx)
 
@@ -295,6 +301,13 @@ type pingerCloser interface {
 	Close(code websocket.StatusCode, reason string) error
 }
 
+// heartbeatWriter records steady-state connection heartbeats. Heartbeat
+// blocks until the heartbeat is written or ctx is done. It is nil unless the
+// agent-heartbeat-batching experiment is enabled.
+type heartbeatWriter interface {
+	Heartbeat(ctx context.Context, agentID uuid.UUID, connectedAt time.Time) error
+}
+
 type agentConnectionMonitor struct {
 	apiCtx         context.Context
 	cancel         context.CancelFunc
@@ -304,6 +317,7 @@ type agentConnectionMonitor struct {
 	workspaceBuild database.WorkspaceBuildTable
 	conn           pingerCloser
 	db             database.Store
+	heartbeats     heartbeatWriter
 	replicaID      uuid.UUID
 	updater        workspaceUpdater
 	logger         slog.Logger
@@ -480,13 +494,32 @@ func (m *agentConnectionMonitor) monitor(ctx context.Context) {
 			Valid: true,
 		}
 
-		err = m.updateConnectionTimes(ctx)
-		if err != nil {
-			reason = err.Error()
-			if !database.IsQueryCanceledError(err) {
+		if m.heartbeats != nil {
+			// With the agent-heartbeat-batching experiment, steady-state
+			// heartbeats are batched across connections. The connect and
+			// disconnect writes stay synchronous and per agent, because they
+			// change the agent status.
+			err = m.heartbeats.Heartbeat(ctx, m.workspaceAgent.ID, m.lastConnectedAt.Time)
+			if err != nil {
+				if ctx.Err() != nil || xerrors.Is(err, agentheartbeat.ErrClosed) {
+					reason = "canceled"
+					return
+				}
+				// The close reason reaches the agent, so database details
+				// stay in the server log.
+				reason = "failed to update agent connection times"
 				m.logger.Error(ctx, "failed to update agent connection times", slog.Error(err))
+				return
 			}
-			return
+		} else {
+			err = m.updateConnectionTimes(ctx)
+			if err != nil {
+				reason = err.Error()
+				if !database.IsQueryCanceledError(err) {
+					m.logger.Error(ctx, "failed to update agent connection times", slog.Error(err))
+				}
+				return
+			}
 		}
 		// we don't need to publish a workspace update here because we published an update when the workspace first
 		// connected. Since all we've done is updated lastConnectedAt, the workspace is still connected and hasn't

@@ -6012,6 +6012,17 @@ func (s *MethodTestSuite) TestSystemFunctions() {
 		dbm.EXPECT().UpdateWorkspaceAgentConnectionByID(gomock.Any(), arg).Return(nil).AnyTimes()
 		check.Args(arg).Asserts(rbac.ResourceSystem, policy.ActionUpdate).Returns()
 	}))
+	s.Run("BatchUpdateWorkspaceAgentHeartbeats", s.Mocked(func(dbm *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
+		agt := testutil.Fake(s.T(), faker, database.WorkspaceAgent{})
+		arg := database.BatchUpdateWorkspaceAgentHeartbeatsParams{
+			ID:                     []uuid.UUID{agt.ID},
+			LastConnectedAt:        []time.Time{dbtime.Now()},
+			LastConnectedReplicaID: uuid.New(),
+			UpdatedAt:              dbtime.Now(),
+		}
+		dbm.EXPECT().BatchUpdateWorkspaceAgentHeartbeats(gomock.Any(), arg).Return(nil).AnyTimes()
+		check.Args(arg).Asserts(rbac.ResourceSystem, policy.ActionUpdate).Returns()
+	}))
 	s.Run("SoftDeletePriorWorkspaceAgents", s.Mocked(func(dbm *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
 		arg := database.SoftDeletePriorWorkspaceAgentsParams{
 			WorkspaceID:    uuid.New(),

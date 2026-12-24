@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -411,6 +412,86 @@ func TestWorkspaceAgentRPCRole(t *testing.T) {
 	// existing tests like TestWorkspaceAgentReportStats which use
 	// ConnectRPC() (no role). The server defaults to monitoring when
 	// the role query parameter is omitted.
+}
+
+// heartbeatCountingStore counts batched heartbeat writes so a test can tell
+// which write path the connection monitor took.
+type heartbeatCountingStore struct {
+	database.Store
+	batched atomic.Int64
+}
+
+func (s *heartbeatCountingStore) BatchUpdateWorkspaceAgentHeartbeats(ctx context.Context, arg database.BatchUpdateWorkspaceAgentHeartbeatsParams) error {
+	s.batched.Add(1)
+	return s.Store.BatchUpdateWorkspaceAgentHeartbeats(ctx, arg)
+}
+
+// TestWorkspaceAgentRPCHeartbeatBatching covers the experiment gate end to
+// end. Heartbeats advance last_connected_at on either path, only the enabled
+// experiment uses the batch query, and the final disconnect still wins over
+// any heartbeat that was in flight.
+func TestWorkspaceAgentRPCHeartbeatBatching(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name    string
+		enabled bool
+	}{
+		{name: "Enabled", enabled: true},
+		{name: "Disabled", enabled: false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := testutil.Context(t, testutil.WaitLong)
+			dv := coderdtest.DeploymentValues(t)
+			if tc.enabled {
+				dv.Experiments = []string{string(codersdk.ExperimentAgentHeartbeatBatching)}
+			}
+			rawDB, _ := dbtestutil.NewDB(t)
+			db := &heartbeatCountingStore{Store: rawDB}
+			client := coderdtest.New(t, &coderdtest.Options{Database: db, DeploymentValues: dv})
+			user := coderdtest.CreateFirstUser(t, client)
+			r := dbfake.WorkspaceBuild(t, rawDB, database.WorkspaceTable{
+				OrganizationID: user.OrganizationID,
+				OwnerID:        user.UserID,
+			}).WithAgent().Do()
+			getAgent := func() database.WorkspaceAgent {
+				agent, err := rawDB.GetWorkspaceAgentByID(dbauthz.AsSystemRestricted(ctx), r.Agents[0].ID)
+				require.NoError(t, err)
+				return agent
+			}
+
+			ac := agentsdk.New(client.URL, agentsdk.WithFixedToken(r.AgentToken))
+			conn, err := ac.ConnectRPCWithRole(ctx, "agent")
+			require.NoError(t, err)
+
+			var connected database.WorkspaceAgent
+			require.Eventually(t, func() bool {
+				connected = getAgent()
+				return connected.LastConnectedAt.Valid
+			}, testutil.WaitShort, testutil.IntervalFast)
+			require.True(t, connected.LastConnectedReplicaID.Valid)
+			require.Eventually(t, func() bool {
+				return getAgent().LastConnectedAt.Time.After(connected.LastConnectedAt.Time)
+			}, testutil.WaitShort, testutil.IntervalFast, "heartbeat should advance last_connected_at")
+			agent := getAgent()
+			require.Equal(t, connected.LastConnectedReplicaID, agent.LastConnectedReplicaID)
+			require.Equal(t, connected.FirstConnectedAt.Time.UTC(), agent.FirstConnectedAt.Time.UTC())
+			if tc.enabled {
+				require.Positive(t, db.batched.Load())
+			} else {
+				require.Zero(t, db.batched.Load())
+			}
+
+			_ = conn.Close()
+			disconnected := func() bool {
+				return getAgent().Status(dbtime.Now(), time.Hour).Status == database.WorkspaceAgentStatusDisconnected
+			}
+			require.Eventually(t, disconnected, testutil.WaitShort, testutil.IntervalFast, "disconnect should be recorded")
+			// A heartbeat still in flight at disconnect must not reconnect
+			// the agent.
+			require.Never(t, func() bool { return !disconnected() }, testutil.IntervalMedium, testutil.IntervalFast)
+		})
+	}
 }
 
 func TestWorkspaceAgentRPCConnectionLog(t *testing.T) {

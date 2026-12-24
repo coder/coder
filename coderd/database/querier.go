@@ -81,6 +81,11 @@ type sqlcQuerier interface {
 	BackoffChatDiffStatus(ctx context.Context, arg BackoffChatDiffStatusParams) error
 	// Deletes heartbeat rows for the supplied (chat_id, runner_id) pairs.
 	BatchDeleteChatHeartbeats(ctx context.Context, arg BatchDeleteChatHeartbeatsParams) (int64, error)
+	// Steady-state heartbeats only advance last_connected_at. They never write
+	// first_connected_at or disconnected_at, and the guard skips a heartbeat
+	// that is not newer than the stored value, so a delayed batch cannot move
+	// last_connected_at backwards or replace the replica ID of a newer write.
+	BatchUpdateWorkspaceAgentHeartbeats(ctx context.Context, arg BatchUpdateWorkspaceAgentHeartbeatsParams) error
 	BatchUpdateWorkspaceAgentMetadata(ctx context.Context, arg BatchUpdateWorkspaceAgentMetadataParams) error
 	BatchUpdateWorkspaceLastUsedAt(ctx context.Context, arg BatchUpdateWorkspaceLastUsedAtParams) error
 	BatchUpdateWorkspaceNextStartAt(ctx context.Context, arg BatchUpdateWorkspaceNextStartAtParams) error

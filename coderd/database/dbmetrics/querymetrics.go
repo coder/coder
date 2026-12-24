@@ -216,6 +216,14 @@ func (m queryMetricsStore) BatchDeleteChatHeartbeats(ctx context.Context, arg da
 	return r0, r1
 }
 
+func (m queryMetricsStore) BatchUpdateWorkspaceAgentHeartbeats(ctx context.Context, arg database.BatchUpdateWorkspaceAgentHeartbeatsParams) error {
+	start := time.Now()
+	r0 := m.s.BatchUpdateWorkspaceAgentHeartbeats(ctx, arg)
+	m.queryLatencies.WithLabelValues("BatchUpdateWorkspaceAgentHeartbeats").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "BatchUpdateWorkspaceAgentHeartbeats").Inc()
+	return r0
+}
+
 func (m queryMetricsStore) BatchUpdateWorkspaceAgentMetadata(ctx context.Context, arg database.BatchUpdateWorkspaceAgentMetadataParams) error {
 	start := time.Now()
 	r0 := m.s.BatchUpdateWorkspaceAgentMetadata(ctx, arg)

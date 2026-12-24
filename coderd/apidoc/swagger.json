@@ -26515,11 +26515,13 @@
 				"chat-automations",
 				"agent-plugins",
 				"open-preview",
-				"mcp-server-producer-events"
+				"mcp-server-producer-events",
+				"agent-heartbeat-batching"
 			],
 			"x-enum-comments": {
 				"ExperimentAIGatewayReverseProxy": "Uses stateless reverse proxy routing when MCP injection is not configured.",
 				"ExperimentAIGatewaySeatExclusion": "Excludes AI Gateway (AI Bridge) usage from AI Governance seat consumption.",
+				"ExperimentAgentHeartbeatBatching": "Batches steady-state workspace agent connection heartbeats into fewer database writes.",
 				"ExperimentAgentLifecycleHooks": "Enables chat lifecycle hook webhooks for agent chats.",
 				"ExperimentAgentPlugins": "Enables skills and MCP servers from Agent Plugins (agent-plugins.org) in workspaces.",
 				"ExperimentChatACPSubagents": "Enables workspace-local ACP subagent tools in root chats.",
@@ -26559,7 +26561,8 @@
 				"Enables webhook and scheduled automations that deliver prompts to agent chats.",
 				"Enables skills and MCP servers from Agent Plugins (agent-plugins.org) in workspaces.",
 				"Enables workspace previews in Coder Agents.",
-				"Enables MCP Events produced by the Coder MCP server."
+				"Enables MCP Events produced by the Coder MCP server.",
+				"Batches steady-state workspace agent connection heartbeats into fewer database writes."
 			],
 			"x-enum-varnames": [
 				"ExperimentExample",
@@ -26581,7 +26584,8 @@
 				"ExperimentChatAutomations",
 				"ExperimentAgentPlugins",
 				"ExperimentOpenPreview",
-				"ExperimentMCPServerProducerEvents"
+				"ExperimentMCPServerProducerEvents",
+				"ExperimentAgentHeartbeatBatching"
 			]
 		},
 		"codersdk.ExperimentRule": {

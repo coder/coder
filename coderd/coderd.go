@@ -47,6 +47,7 @@ import (
 	"github.com/coder/coder/v2/buildinfo"
 	"github.com/coder/coder/v2/coderd/agentapi"
 	"github.com/coder/coder/v2/coderd/agentapi/metadatabatcher"
+	"github.com/coder/coder/v2/coderd/agentheartbeat"
 	agplaibridge "github.com/coder/coder/v2/coderd/aibridge"
 	"github.com/coder/coder/v2/coderd/aibridge/prices"
 	"github.com/coder/coder/v2/coderd/aibridgedserver"
@@ -1089,6 +1090,19 @@ func New(options *Options) *API {
 	)
 	if err != nil {
 		api.Logger.Fatal(context.Background(), "failed to initialize metadata batcher", slog.Error(err))
+	}
+
+	if api.Experiments.Enabled(codersdk.ExperimentAgentHeartbeatBatching) {
+		// Keep the batching delay under half the update period so
+		// last_connected_at stays well inside the inactive disconnect
+		// timeout.
+		api.agentHeartbeatBatcher = agentheartbeat.New(
+			api.ctx,
+			options.Database,
+			api.ID,
+			agentheartbeat.WithLogger(options.Logger.Named("agent_heartbeat_batcher")),
+			agentheartbeat.WithInterval(min(agentheartbeat.DefaultFlushInterval, options.AgentConnectionUpdateFrequency/2)),
+		)
 	}
 
 	workspaceAppsLogger := options.Logger.Named("workspaceapps")
@@ -2438,6 +2452,7 @@ type API struct {
 
 	statsReporter            *workspacestats.Reporter
 	metadataBatcher          *metadatabatcher.Batcher
+	agentHeartbeatBatcher    *agentheartbeat.Batcher
 	lifecycleMetrics         *agentapi.LifecycleMetrics
 	workspaceAgentRPCMetrics *WorkspaceAgentRPCMetrics
 	wsWatcher                *httpapi.WSWatcher
@@ -2570,6 +2585,9 @@ func (api *API) Close() error {
 	_ = api.statsReporter.Close()
 	if api.metadataBatcher != nil {
 		api.metadataBatcher.Close()
+	}
+	if api.agentHeartbeatBatcher != nil {
+		api.agentHeartbeatBatcher.Close()
 	}
 	_ = api.NetworkTelemetryBatcher.Close()
 	_ = api.OIDCConvertKeyCache.Close()
