@@ -1584,6 +1584,10 @@ func (api *API) createChat(
 		return database.Chat{}, codersdk.Chat{}, api.createChatError(err)
 	}
 
+	if req.TemplateID != nil {
+		api.templateWritingMetrics.SessionOpened()
+	}
+
 	if chat.ParentChatID.Valid {
 		// Should not be possible. If we get here, something is very wrong. Bail.
 		return chat, codersdk.Chat{}, httperror.NewResponseError(http.StatusInternalServerError, codersdk.Response{
