@@ -1,0 +1,3 @@
+# Greeting
+
+Bonjour, café. こんにちは。

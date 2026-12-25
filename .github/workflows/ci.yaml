@@ -419,6 +419,7 @@ jobs:
           # the base branch tip (kept by fetch-depth: 2). Other events compare
           # HEAD with itself, so the pass reports nothing.
           GO_LINT_NEW_CODE_BASE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || 'HEAD' }}
+          AGENTFILECHECK_BASE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || 'HEAD' }}
 
       - name: Save golangci-lint cache
         # Only the default branch is trusted to write the cache, so PR
