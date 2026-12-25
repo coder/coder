@@ -221,9 +221,13 @@ type GenerateCompactionOptions struct {
 	StepUsage            fantasy.Usage
 
 	// Force skips the threshold gate (including the threshold=100
-	// disable and the zero-usage early return). Set for manual,
-	// user-requested compactions.
+	// disable and the zero-usage early return). Used for manual
+	// compaction and recovery from oversized requests.
 	Force bool
+	// RetryState carries only size reductions across transient failures
+	// of the same history and summary model within a generation task.
+	RetryState     *SummaryRetryState
+	HistoryVersion int64
 	// Source labels what triggered the compaction. Defaults to
 	// CompactionSourceAutomatic when empty.
 	Source CompactionSource

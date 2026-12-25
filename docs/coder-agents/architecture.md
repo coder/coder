@@ -83,6 +83,23 @@ When token usage exceeds a threshold, the agent generates a compressed summary a
 Earlier messages remain in the database and are still visible to users, but are excluded from the model's context window.
 This happens transparently and keeps long-running sessions productive.
 
+If the model provider rejects a request as too large with HTTP 413, Coder can run automatic compaction before usage reaches the threshold.
+Either the chat model's settings or an organization override must allow automatic compaction.
+Coder also needs at least one agent reply to summarize.
+Replies before the last compaction or `/clear` don't count.
+Coder skips compaction when it estimates that your pending messages are at least as large as the history that compaction can summarize.
+In that case, Coder shows an error.
+
+If Coder can't recover from HTTP 413, sending a shorter follow-up still includes any unanswered messages and their attachments.
+Edit the rejected message to shorten it or remove attachments.
+Editing deletes later messages.
+To keep the transcript and start with fresh context, send `/clear` instead.
+
+If automatic compaction is off and you have earlier agent replies, try `/compact` to summarize them.
+If the summary request is too large and the model uses the OpenAI Responses API, Coder can retry without encrypted reasoning.
+If the request still exceeds the limit, Coder can omit large earlier attachments and tool results such as screenshots.
+That content stays in the conversation, and Coder doesn't delete it.
+
 In **Agents** > **Settings** > **Compaction**, you can set a personal threshold for each enabled chat model.
 Use the slider or enter a whole-number percentage from 0 to 100 for the model's context window.
 

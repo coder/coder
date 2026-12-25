@@ -10,12 +10,14 @@ import (
 	"time"
 
 	"charm.land/fantasy"
+	fantasyopenai "charm.land/fantasy/providers/openai"
 	"github.com/google/uuid"
 	"golang.org/x/xerrors"
 
 	"cdr.dev/slog/v3"
 	"github.com/coder/coder/v2/coderd/x/chatd/chatdebug"
 	"github.com/coder/coder/v2/coderd/x/chatd/chaterror"
+	"github.com/coder/coder/v2/coderd/x/chatd/chatsanitize"
 	"github.com/coder/coder/v2/codersdk"
 	"github.com/coder/quartz"
 )
@@ -409,11 +411,21 @@ func startCompactionDebugRun(
 }
 
 // summaryToolResultCaps are the sizes, in bytes, that successive summary
-// requests cut large tool results to after the model rejects the request
+// requests use for tool results and uploads after the model rejects the request
 // without tool definitions for its size.
 var summaryToolResultCaps = []int{32 << 10, 4 << 10}
 
 var errEmptyCompactionSummary = xerrors.New("compaction produced an empty summary")
+
+// SummaryRetryState remembers how to rebuild a smaller prompt without
+// retaining messages or tool definitions across generation attempts.
+type SummaryRetryState struct {
+	historyVersion int64
+	modelConfigID  uuid.UUID
+	withoutTools   bool
+	withoutReplay  bool
+	maxBytes       int
+}
 
 // generateCompactionSummary asks the model to summarize the
 // conversation so far. The provided messages should contain the
@@ -423,8 +435,8 @@ var errEmptyCompactionSummary = xerrors.New("compaction produced an empty summar
 //
 // Compaction is the recovery path for an over-limit conversation, so each
 // request the model rejects for its size is followed by a thinner one:
-// first without tool definitions, then with large tool results cut to each
-// of summaryToolResultCaps.
+// first without tool definitions, then without encrypted reasoning replay,
+// then with results and uploads cut to each of summaryToolResultCaps.
 func generateCompactionSummary(
 	ctx context.Context,
 	model fantasy.LanguageModel,
@@ -580,7 +592,24 @@ func generateCompactionSummary(
 		}
 		return joined, nil
 	}
+	retry := options.RetryState
+	if retry == nil {
+		retry = &SummaryRetryState{}
+	}
+	if retry.historyVersion != options.HistoryVersion || retry.modelConfigID != options.ModelConfigID {
+		*retry = SummaryRetryState{historyVersion: options.HistoryVersion, modelConfigID: options.ModelConfigID}
+	}
+	if retry.withoutReplay {
+		messages, _ = chatsanitize.FilterReasoning(messages, chatsanitize.HasOpenAIReasoningOptions)
+	}
 	request := summaryRequest{history: messages, tools: options.ToolDefinitions}
+	if retry.withoutTools {
+		request.tools = nil
+	}
+	if retry.maxBytes > 0 {
+		request.history, request.elidedBytes = cutSummaryHistory(messages, retry.maxBytes)
+		request.toolResultMaxBytes = retry.maxBytes
+	}
 	for {
 		call := options.SummaryCall
 		call.Prompt = summaryPromptFor(request.history)
@@ -591,17 +620,44 @@ func generateCompactionSummary(
 		if !isContextTooLargeError(err) {
 			return summary, responseID, err
 		}
+		var replayBytes, uploadBytes, toolBytes int
+		for _, msg := range request.history {
+			for _, part := range msg.Content {
+				switch part.(type) {
+				case fantasy.FilePart:
+					uploadBytes += ContentPartSize(part)
+				case fantasy.ToolResultPart:
+					toolBytes += ContentPartSize(part)
+				default:
+					replayBytes += chatsanitize.EncryptedReasoningBytes(part)
+				}
+			}
+		}
 		options.Logger.Warn(ctx, "compaction summary request rejected for its size",
+			slog.F("encrypted_reasoning_bytes", replayBytes),
+			slog.F("raw_file_bytes", uploadBytes),
+			slog.F("tool_result_bytes", toolBytes),
+			slog.F("estimated_prompt_content_bytes", EstimatePromptSize(request.history)),
 			slog.F("summary_tool_count", len(request.tools)),
 			slog.F("summary_tool_result_max_bytes", request.toolResultMaxBytes),
 			slog.F("summary_elided_bytes", request.elidedBytes),
 			slog.Error(err),
 		)
+		// Responses replays opaque reasoning inline. Strip it only from the
+		// summary copy, before sacrificing tool results or user uploads.
+		retry.withoutTools = true
+		if len(request.tools) == 0 && replayBytes > 0 {
+			retry.withoutReplay = true
+			messages, _ = chatsanitize.FilterReasoning(messages, chatsanitize.HasOpenAIReasoningOptions)
+			request.history = messages
+			continue
+		}
 		next, ok := request.thinner(messages)
 		if !ok {
 			break
 		}
 		request = next
+		retry.maxBytes = request.toolResultMaxBytes
 	}
 	classified := chaterror.Classify(err)
 	classified.Kind = codersdk.ChatErrorKindConfig
@@ -612,7 +668,7 @@ func generateCompactionSummary(
 }
 
 // summaryRequest is the history and tool definitions of one summary
-// request, and how much of the history's tool results it cut.
+// request, and how many bytes it removed from the history.
 type summaryRequest struct {
 	history            []fantasy.Message
 	tools              []fantasy.Tool
@@ -621,7 +677,7 @@ type summaryRequest struct {
 }
 
 // thinner returns the request to send after the model rejects r for its
-// size: r without tool definitions, then messages with their tool results
+// size: r without tool definitions, then tool results and user uploads
 // cut to the first size in summaryToolResultCaps that cuts more than r did.
 // It reports false when no request is smaller than r.
 func (r summaryRequest) thinner(messages []fantasy.Message) (summaryRequest, bool) {
@@ -630,7 +686,7 @@ func (r summaryRequest) thinner(messages []fantasy.Message) (summaryRequest, boo
 		return r, true
 	}
 	for _, maxBytes := range summaryToolResultCaps {
-		history, elidedBytes := cutToolResults(messages, maxBytes)
+		history, elidedBytes := cutSummaryHistory(messages, maxBytes)
 		if elidedBytes > r.elidedBytes {
 			return summaryRequest{history: history, toolResultMaxBytes: maxBytes, elidedBytes: elidedBytes}, true
 		}
@@ -638,17 +694,22 @@ func (r summaryRequest) thinner(messages []fantasy.Message) (summaryRequest, boo
 	return summaryRequest{}, false
 }
 
-// cutToolResults returns messages with every locally executed text or error
-// tool result longer than maxBytes cut to its head and tail, and the number
-// of bytes removed. It copies what it changes, so the caller's messages
-// stay intact.
-func cutToolResults(messages []fantasy.Message, maxBytes int) ([]fantasy.Message, int) {
+// cutSummaryHistory bounds local tool results and historical user uploads
+// and reports the bytes removed. It copies only the parts it changes.
+func cutSummaryHistory(messages []fantasy.Message, maxBytes int) ([]fantasy.Message, int) {
 	var cut []fantasy.Message
+	computerCalls := make(map[string]bool)
 	removed := 0
 	for i, msg := range messages {
 		var content []fantasy.MessagePart
 		for j, part := range msg.Content {
-			cutPart, partRemoved := cutToolResult(part, maxBytes)
+			if call, ok := fantasy.AsMessagePart[fantasy.ToolCallPart](part); ok {
+				if meta := fantasyopenai.GetComputerUseMetadata(call.ProviderOptions); meta != nil && meta.RawJSON != "" {
+					computerCalls[call.ToolCallID] = true
+				}
+				continue
+			}
+			cutPart, partRemoved := cutSummaryPart(msg.Role, part, maxBytes, computerCalls)
 			if partRemoved == 0 {
 				continue
 			}
@@ -672,13 +733,35 @@ func cutToolResults(messages []fantasy.Message, maxBytes int) ([]fantasy.Message
 	return cut, removed
 }
 
-// cutToolResult returns part cut to maxBytes when it is a locally executed
-// text or error tool result longer than that, and the number of bytes
-// removed. An error result stays an error.
-func cutToolResult(part fantasy.MessagePart, maxBytes int) (fantasy.MessagePart, int) {
+// cutSummaryPart keeps the head and tail of long text and error results.
+// Oversized media cannot be sliced, so replace it with a placeholder.
+func cutSummaryPart(role fantasy.MessageRole, part fantasy.MessagePart, maxBytes int, computerCalls map[string]bool) (fantasy.MessagePart, int) {
+	if file, ok := fantasy.AsMessagePart[fantasy.FilePart](part); ok && role == fantasy.MessageRoleUser && len(file.Data) > maxBytes {
+		note := "[attachment omitted from summary: " + file.MediaType + "]"
+		if len(note) > maxBytes {
+			note = "[attachment omitted from summary]"
+		}
+		return fantasy.TextPart{Text: note, ProviderOptions: file.ProviderOptions}, len(file.Data) - len(note)
+	}
 	result, ok := fantasy.AsMessagePart[fantasy.ToolResultPart](part)
 	if !ok || result.ProviderExecuted {
 		return part, 0
+	}
+	if output, ok := fantasy.AsToolResultOutputType[fantasy.ToolResultOutputContentMedia](result.Output); ok {
+		size := len(output.Data) + len(output.Text)
+		if size <= maxBytes {
+			return part, 0
+		}
+		// Responses drops non-image computer_call_output items, leaving
+		// the call unpaired. Use a 1x1 PNG only in the summary prompt.
+		if computerCalls[result.ToolCallID] || fantasyopenai.GetComputerCallOutputOptions(result.ProviderOptions) != nil {
+			const pixel = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4n539HwAHFwLVF8kc1wAAAABJRU5ErkJggg=="
+			result.Output = fantasy.ToolResultOutputContentMedia{MediaType: "image/png", Data: pixel}
+			return result, size - len(pixel)
+		}
+		text, _ := TruncateToolResultText(strings.TrimSpace(output.Text+" [media "+output.MediaType+" omitted]"), maxBytes)
+		result.Output = fantasy.ToolResultOutputContentText{Text: text}
+		return result, size - len(text)
 	}
 	if output, ok := fantasy.AsToolResultOutputType[fantasy.ToolResultOutputContentText](result.Output); ok {
 		text, truncated := TruncateToolResultText(output.Text, maxBytes)

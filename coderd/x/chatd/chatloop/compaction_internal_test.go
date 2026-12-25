@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -640,6 +641,140 @@ func TestGenerateCompactionSummaryCutsToolResultsWhenStillTooLarge(t *testing.T)
 	}
 }
 
+func TestSummaryRetryDropsEncryptedReplay(t *testing.T) {
+	t.Parallel()
+
+	// Scale the limit down so the test exercises real serialization without
+	// allocating a production-sized request.
+	const limit = 32 << 10
+	encrypted := strings.Repeat("x", 18<<10)
+	history := []fantasy.Message{textMessage(fantasy.MessageRoleUser, "original question")}
+	for i := range 2 {
+		history = append(history, fantasy.Message{Role: fantasy.MessageRoleAssistant, Content: []fantasy.MessagePart{
+			fantasy.ReasoningPart{ProviderOptions: fantasy.ProviderOptions{
+				fantasyopenai.Name: &fantasyopenai.ResponsesReasoningMetadata{
+					ItemID: fmt.Sprintf("rs_%d", i), Finalized: true, EncryptedContent: &encrypted,
+				},
+			}},
+		}})
+	}
+	history = append(history, toolResultHistory(strings.Repeat("z", 10000))...)
+	var requests atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body json.RawMessage
+		if !assert.NoError(t, json.NewDecoder(r.Body).Decode(&body)) {
+			http.Error(w, "bad input", http.StatusBadRequest)
+			return
+		}
+		if requests.Add(1) == 1 {
+			assert.Greater(t, len(body), limit)
+			assert.Contains(t, string(body), "encrypted_content")
+		}
+		if len(body) > limit {
+			http.Error(w, `{"error":{"message":"request body too large"}}`, http.StatusRequestEntityTooLarge)
+			return
+		}
+		assert.NotContains(t, string(body), "encrypted_content")
+		assert.Contains(t, string(body), "original question")
+		assert.Contains(t, string(body), strings.Repeat("z", 10000))
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, err := fmt.Fprint(w, `data: {"type":"response.output_text.delta","item_id":"msg_1","delta":"summary"}`+"\n\n"+`data: {"type":"response.completed","response":{"id":"resp_1","status":"completed","output":[]}}`+"\n\n")
+		assert.NoError(t, err)
+	}))
+	t.Cleanup(server.Close)
+	client, err := fantasyopenai.New(fantasyopenai.WithAPIKey("test-key"), fantasyopenai.WithBaseURL(server.URL), fantasyopenai.WithUseResponsesAPI())
+	require.NoError(t, err)
+	model, err := client.LanguageModel(t.Context(), "gpt-4.1")
+	require.NoError(t, err)
+	summary, _, err := generateCompactionSummary(t.Context(), model, history, GenerateCompactionOptions{SummaryPrompt: "summarize", ResolvedProvider: "bedrock"})
+	require.NoError(t, err)
+	require.Equal(t, "summary", summary)
+	require.EqualValues(t, 2, requests.Load())
+	require.IsType(t, fantasy.ReasoningPart{}, history[1].Content[0])
+}
+
+func TestSummaryRetryResumesReductions(t *testing.T) {
+	t.Parallel()
+
+	messages := toolResultHistory(strings.Repeat("x", 10000))
+	encrypted := "replay"
+	messages[1].Content = append(messages[1].Content, fantasy.ReasoningPart{ProviderOptions: fantasy.ProviderOptions{
+		fantasyopenai.Name: &fantasyopenai.ResponsesReasoningMetadata{ItemID: "rs_previous", Finalized: true, EncryptedContent: &encrypted},
+	}})
+	opts := GenerateCompactionOptions{SummaryPrompt: "summarize", RetryState: &SummaryRetryState{}, HistoryVersion: 1}
+	var attempts int
+	model := &chattest.FakeModel{ProviderName: "fake", ModelName: "fake-model", StreamFn: func(_ context.Context, call fantasy.Call) (fantasy.StreamResponse, error) {
+		attempts++
+		texts := toolResultTexts(call.Prompt)
+		require.Len(t, texts, 1)
+		switch attempts {
+		case 1, 6:
+			require.Len(t, call.Prompt[1].Content, 2)
+			require.Len(t, texts[0], 10000)
+		case 2, 3:
+			require.Len(t, call.Prompt[1].Content, 1)
+			require.Len(t, texts[0], 10000)
+		case 4, 5:
+			require.Len(t, call.Prompt[1].Content, 1)
+			require.LessOrEqual(t, len(texts[0]), 4<<10)
+		}
+		switch attempts {
+		case 1, 3:
+			return nil, &fantasy.ProviderError{StatusCode: http.StatusRequestEntityTooLarge}
+		case 2, 4:
+			return nil, &fantasy.ProviderError{StatusCode: http.StatusTooManyRequests}
+		default:
+			return summaryTextStream(), nil
+		}
+	}}
+	for range 2 {
+		_, _, err := generateCompactionSummary(t.Context(), model, messages, opts)
+		require.Error(t, err)
+		require.Equal(t, http.StatusTooManyRequests, chaterror.Classify(err).StatusCode)
+	}
+	for range 2 {
+		summary, _, err := generateCompactionSummary(t.Context(), model, messages, opts)
+		require.NoError(t, err)
+		require.Equal(t, "summary", summary)
+		opts.HistoryVersion++
+	}
+	require.Equal(t, 6, attempts)
+}
+
+func TestSummaryRetryOmitsLargeHistoricalUploads(t *testing.T) {
+	t.Parallel()
+
+	large := fantasy.FilePart{MediaType: "application/pdf", Data: make([]byte, 64<<10)}
+	small := fantasy.FilePart{MediaType: "image/png", Data: []byte("small")}
+	messages := []fantasy.Message{{Role: fantasy.MessageRoleUser, Content: []fantasy.MessagePart{
+		fantasy.TextPart{Text: "review this"}, large, small,
+	}}}
+	var calls int
+	model := &chattest.FakeModel{
+		ProviderName: "fake", ModelName: "fake-model",
+		StreamFn: func(_ context.Context, call fantasy.Call) (fantasy.StreamResponse, error) {
+			calls++
+			parts := call.Prompt[0].Content
+			require.Len(t, parts, 3)
+			require.Equal(t, small, parts[2])
+			if calls == 1 {
+				require.Equal(t, large, parts[1])
+				return nil, &fantasy.ProviderError{StatusCode: http.StatusRequestEntityTooLarge}
+			}
+			note, ok := fantasy.AsMessagePart[fantasy.TextPart](parts[1])
+			require.True(t, ok)
+			require.Contains(t, note.Text, "application/pdf")
+			require.Contains(t, note.Text, "omitted")
+			return summaryTextStream(), nil
+		},
+	}
+	summary, _, err := generateCompactionSummary(t.Context(), model, messages, GenerateCompactionOptions{SummaryPrompt: "summarize"})
+	require.NoError(t, err)
+	require.Equal(t, "summary", summary)
+	require.Equal(t, 2, calls)
+	require.Equal(t, large, messages[0].Content[1], "the original upload must remain intact")
+}
+
 // TestGenerateCompactionSummaryReportsConversationTooLarge covers a history
 // no request fits: every thinner request is tried, and the rejection is
 // classified as a non-retryable configuration error that tells the user how
@@ -699,27 +834,78 @@ func TestCutToolResults(t *testing.T) {
 			Role: fantasy.MessageRoleTool,
 			Content: []fantasy.MessagePart{
 				fantasy.ToolResultPart{ToolCallID: "read", Output: fantasy.ToolResultOutputContentError{Error: xerrors.New(large)}},
-				fantasy.ToolResultPart{ToolCallID: "screenshot", Output: fantasy.ToolResultOutputContentMedia{Data: large, MediaType: "image/png"}},
+				fantasy.ToolResultPart{ToolCallID: "screenshot", Output: fantasy.ToolResultOutputContentMedia{Data: large, MediaType: "image/png", Text: "browser view"}},
 			},
 		},
 	}
 
-	cut, removed := cutToolResults(messages, 4<<10)
+	cut, removed := cutSummaryHistory(messages, 4<<10)
 	require.Equal(t, messages[:2], cut[:2], "user text and provider-executed results stay whole")
-	require.Equal(t, messages[2].Content[1], cut[2].Content[1], "media results stay whole")
+	screenshot, ok := fantasy.AsMessagePart[fantasy.ToolResultPart](cut[2].Content[1])
+	require.True(t, ok)
+	require.Equal(t, "screenshot", screenshot.ToolCallID)
+	note, ok := fantasy.AsToolResultOutputType[fantasy.ToolResultOutputContentText](screenshot.Output)
+	require.True(t, ok, "oversized media must be replaced, not sliced")
+	require.Contains(t, note.Text, "browser view")
+	require.Contains(t, note.Text, "image/png omitted")
 	result, ok := fantasy.AsMessagePart[fantasy.ToolResultPart](cut[2].Content[0])
 	require.True(t, ok)
 	output, ok := fantasy.AsToolResultOutputType[fantasy.ToolResultOutputContentError](result.Output)
 	require.True(t, ok, "an error result must stay an error")
 	require.Contains(t, output.Error.Error(), "Coder truncated")
 	require.LessOrEqual(t, len(output.Error.Error()), 4<<10)
-	require.Equal(t, len(large)-len(output.Error.Error()), removed)
+	require.Equal(t, len(large)-len(output.Error.Error())+len(large)+len("browser view")-len(note.Text), removed)
 
 	original, ok := fantasy.AsMessagePart[fantasy.ToolResultPart](messages[2].Content[0])
 	require.True(t, ok)
 	originalOutput, ok := fantasy.AsToolResultOutputType[fantasy.ToolResultOutputContentError](original.Output)
 	require.True(t, ok)
 	require.Equal(t, large, originalOutput.Error.Error(), "the caller's messages must not change")
+}
+
+func TestCutComputerScreenshotResponses(t *testing.T) {
+	t.Parallel()
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Input []struct {
+				Type   string `json:"type"`
+				CallID string `json:"call_id"`
+				Output struct {
+					ImageURL string `json:"image_url"`
+				} `json:"output"`
+			} `json:"input"`
+		}
+		assert.NoError(t, json.NewDecoder(r.Body).Decode(&body))
+		if assert.Len(t, body.Input, 2) {
+			assert.Equal(t, "computer_call", body.Input[0].Type)
+			assert.Equal(t, "computer_call_output", body.Input[1].Type)
+			assert.Equal(t, "screen", body.Input[1].CallID)
+			assert.True(t, strings.HasPrefix(body.Input[1].Output.ImageURL, "data:image/png;base64,"))
+			assert.Less(t, len(body.Input[1].Output.ImageURL), 4096)
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, err := fmt.Fprint(w, `data: {"type":"response.completed","response":{"id":"resp_1","status":"completed","output":[]}}`+"\n\n")
+		assert.NoError(t, err)
+	}))
+	t.Cleanup(server.Close)
+	client, err := fantasyopenai.New(fantasyopenai.WithAPIKey("test-key"), fantasyopenai.WithBaseURL(server.URL), fantasyopenai.WithUseResponsesAPI())
+	require.NoError(t, err)
+	model, err := client.LanguageModel(t.Context(), "gpt-4.1")
+	require.NoError(t, err)
+	call := fantasy.ToolCallPart{ToolCallID: "screen", ToolName: "computer", ProviderOptions: fantasy.ProviderOptions{
+		fantasyopenai.Name: &fantasyopenai.ComputerUseMetadata{RawJSON: `{"type":"computer_call","id":"cu_1","call_id":"screen","action":{"type":"screenshot"},"status":"completed"}`},
+	}}
+	result := fantasy.ToolResultPart{ToolCallID: "screen", Output: fantasy.ToolResultOutputContentMedia{MediaType: "image/png", Data: strings.Repeat("a", 10000)}}
+	cut, _ := cutSummaryHistory([]fantasy.Message{
+		{Role: fantasy.MessageRoleAssistant, Content: []fantasy.MessagePart{call}},
+		{Role: fantasy.MessageRoleTool, Content: []fantasy.MessagePart{result}},
+	}, 4096)
+	stream, err := model.Stream(t.Context(), fantasy.Call{Prompt: cut})
+	require.NoError(t, err)
+	for part := range stream {
+		assert.NoError(t, part.Error)
+	}
 }
 
 // TestGenerateCompactionSummaryRetriesInStreamOverflow drives the OpenAI
