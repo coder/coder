@@ -505,6 +505,7 @@ Requires permission to read deployment configuration.
       "organization_assign_default": true,
       "organization_field": "string",
       "organization_mapping": {},
+      "public_client": true,
       "redirect_allowed_hosts": [
         "string"
       ],

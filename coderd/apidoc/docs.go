@@ -31552,6 +31552,9 @@ const docTemplate = `{
                 "organization_mapping": {
                     "type": "object"
                 },
+                "public_client": {
+                    "type": "boolean"
+                },
                 "redirect_allowed_hosts": {
                     "description": "An allowlist of hostnames that may be used as the host of the OIDC\nredirect_uri. When non-empty, the redirect_uri is constructed from the\nincoming request's Host header (validated against this list) instead of from\nAccessURL. Every listed host must also be registered as a valid redirect URI\nin the OIDC provider. This setting is mutually exclusive with\n` + "`" + `redirect_url` + "`" + `: if ` + "`" + `redirect_url` + "`" + ` is set, this allowlist is ignored.",
                     "type": "array",
