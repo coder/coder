@@ -162,6 +162,7 @@ For a script that keeps extending the deadline while a job runs, refer to [Manua
 
 A template admin can make a workspace stay running while a coding agent works, with no user action.
 The examples in this section do this for Claude Code and Herdr with the [Claude Code](https://registry.coder.com/modules/coder/claude-code) and [Herdr](https://registry.coder.com/modules/gojnimer6553/herdr) registry modules.
+Each module's README has the same example: [Keep the workspace running while Claude works](https://registry.coder.com/modules/coder/claude-code#keep-the-workspace-running-while-claude-works) and [Keep the workspace running while agents work](https://registry.coder.com/modules/gojnimer6553/herdr#keep-the-workspace-running-while-agents-work).
 
 Both examples use a startup script that creates a [scoped token](../admin/users/sessions-tokens.md#api-key-scopes) for the workspace.
 The script uses the owner's session token from the workspace build once, to create a token that can read and update only this workspace.
@@ -248,7 +249,7 @@ To extend the deadline while Claude Code works, add hooks that run the helper wi
 ```tf
 module "claude-code" {
   source            = "registry.coder.com/coder/claude-code/coder"
-  version           = "5.5.2"
+  version           = "5.5.3"
   agent_id          = coder_agent.main.id
   anthropic_api_key = "xxxx-xxxxx-xxxx"
 
@@ -271,7 +272,7 @@ To extend the deadline while any agent in Herdr works, start a loop that checks 
 module "herdr" {
   count    = data.coder_workspace.me.start_count
   source   = "registry.coder.com/gojnimer6553/herdr/coder"
-  version  = "1.0.0"
+  version  = "1.0.1"
   agent_id = coder_agent.main.id
 
   post_start_script = <<-EOT
