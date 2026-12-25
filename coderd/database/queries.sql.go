@@ -46023,6 +46023,26 @@ func (q *sqlQuerier) BatchUpdateWorkspaceNextStartAt(ctx context.Context, arg Ba
 	return err
 }
 
+const countWorkspaceTimedShares = `-- name: CountWorkspaceTimedShares :one
+SELECT
+	COUNT(*)
+FROM
+	workspaces,
+	jsonb_each(workspaces.user_acl) AS entry
+WHERE
+	workspaces.deleted = false
+	AND entry.value ? 'expires_at'
+`
+
+// Counts the user entries in workspace share lists that have an end time,
+// ended or not.
+func (q *sqlQuerier) CountWorkspaceTimedShares(ctx context.Context) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countWorkspaceTimedShares)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const deleteWorkspaceACLByID = `-- name: DeleteWorkspaceACLByID :exec
 UPDATE
 	workspaces
@@ -47746,6 +47766,67 @@ func (q *sqlQuerier) GetWorkspacesForWorkspaceMetrics(ctx context.Context) ([]Ge
 			&i.TemplateVersionName,
 			&i.LatestBuildStatus,
 			&i.LatestBuildTransition,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const getWorkspacesWithEndedShares = `-- name: GetWorkspacesWithEndedShares :many
+SELECT
+	id, created_at, updated_at, owner_id, organization_id, template_id, deleted, name, autostart_schedule, ttl, last_used_at, dormant_at, deleting_at, automatic_updates, favorite, next_start_at, group_acl, user_acl
+FROM
+	workspaces
+WHERE
+	deleted = false
+	AND EXISTS (
+		SELECT
+			1
+		FROM
+			jsonb_each(workspaces.user_acl) AS entry
+		WHERE
+			(entry.value ->> 'expires_at')::timestamptz <= $1::timestamptz
+	)
+`
+
+// Returns the workspaces whose share list holds at least one user entry
+// with an end time at or before the given time.
+func (q *sqlQuerier) GetWorkspacesWithEndedShares(ctx context.Context, now time.Time) ([]WorkspaceTable, error) {
+	rows, err := q.db.QueryContext(ctx, getWorkspacesWithEndedShares, now)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []WorkspaceTable
+	for rows.Next() {
+		var i WorkspaceTable
+		if err := rows.Scan(
+			&i.ID,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.OwnerID,
+			&i.OrganizationID,
+			&i.TemplateID,
+			&i.Deleted,
+			&i.Name,
+			&i.AutostartSchedule,
+			&i.TTL,
+			&i.LastUsedAt,
+			&i.DormantAt,
+			&i.DeletingAt,
+			&i.AutomaticUpdates,
+			&i.Favorite,
+			&i.NextStartAt,
+			&i.GroupACL,
+			&i.UserACL,
 		); err != nil {
 			return nil, err
 		}
