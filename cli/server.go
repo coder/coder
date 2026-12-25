@@ -94,6 +94,7 @@ import (
 	"github.com/coder/coder/v2/coderd/provisionerdserver"
 	"github.com/coder/coder/v2/coderd/runtimeconfig"
 	"github.com/coder/coder/v2/coderd/schedule"
+	"github.com/coder/coder/v2/coderd/shareexpiry"
 	"github.com/coder/coder/v2/coderd/telemetry"
 	"github.com/coder/coder/v2/coderd/tracing"
 	"github.com/coder/coder/v2/coderd/updatecheck"
@@ -1327,6 +1328,12 @@ func (r *RootCmd) Server(newAPI func(context.Context, *coderd.Options) (*coderd.
 			// Ensures that old database entries are cleaned up over time!
 			purger := dbpurge.New(ctx, logger.Named("dbpurge"), options.Database, options.DeploymentValues, options.PrometheusRegistry)
 			defer purger.Close()
+
+			if coderAPI.Experiments.Enabled(codersdk.ExperimentWorkspaceAccessRequests) {
+				shareCleaner := shareexpiry.New(logger.Named("workspace_share_expiry"), options.Database, &coderAPI.Auditor, options.PrometheusRegistry)
+				shareCleaner.Start(ctx)
+				defer shareCleaner.Close()
+			}
 
 			// Updates workspace usage
 			tracker := workspacestats.NewTracker(options.Database,

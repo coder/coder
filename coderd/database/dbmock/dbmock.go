@@ -824,6 +824,21 @@ func (mr *MockStoreMockRecorder) CountUnreadInboxNotificationsByUserID(ctx, user
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CountUnreadInboxNotificationsByUserID", reflect.TypeOf((*MockStore)(nil).CountUnreadInboxNotificationsByUserID), ctx, userID)
 }
 
+// CountWorkspaceTimedShares mocks base method.
+func (m *MockStore) CountWorkspaceTimedShares(ctx context.Context) (int64, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "CountWorkspaceTimedShares", ctx)
+	ret0, _ := ret[0].(int64)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// CountWorkspaceTimedShares indicates an expected call of CountWorkspaceTimedShares.
+func (mr *MockStoreMockRecorder) CountWorkspaceTimedShares(ctx any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CountWorkspaceTimedShares", reflect.TypeOf((*MockStore)(nil).CountWorkspaceTimedShares), ctx)
+}
+
 // CreateUserSecret mocks base method.
 func (m *MockStore) CreateUserSecret(ctx context.Context, arg database.CreateUserSecretParams) (database.UserSecret, error) {
 	m.ctrl.T.Helper()
@@ -8798,6 +8813,21 @@ func (m *MockStore) GetWorkspacesForWorkspaceMetrics(ctx context.Context) ([]dat
 func (mr *MockStoreMockRecorder) GetWorkspacesForWorkspaceMetrics(ctx any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetWorkspacesForWorkspaceMetrics", reflect.TypeOf((*MockStore)(nil).GetWorkspacesForWorkspaceMetrics), ctx)
+}
+
+// GetWorkspacesWithEndedShares mocks base method.
+func (m *MockStore) GetWorkspacesWithEndedShares(ctx context.Context, now time.Time) ([]database.WorkspaceTable, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetWorkspacesWithEndedShares", ctx, now)
+	ret0, _ := ret[0].([]database.WorkspaceTable)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetWorkspacesWithEndedShares indicates an expected call of GetWorkspacesWithEndedShares.
+func (mr *MockStoreMockRecorder) GetWorkspacesWithEndedShares(ctx, now any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetWorkspacesWithEndedShares", reflect.TypeOf((*MockStore)(nil).GetWorkspacesWithEndedShares), ctx, now)
 }
 
 // HasChatAutomationMCPSubscriptions mocks base method.

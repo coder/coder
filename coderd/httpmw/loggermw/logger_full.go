@@ -54,6 +54,7 @@ var actorLogOrder = []rbac.SubjectType{
 	rbac.SubjectTypeCryptoKeyReader,
 	rbac.SubjectTypeCryptoKeyRotator,
 	rbac.SubjectTypeDBPurge,
+	rbac.SubjectTypeWorkspaceShareExpiry,
 	rbac.SubjectTypeJobReaper,
 	rbac.SubjectTypeNotifier,
 	rbac.SubjectTypePrebuildsOrchestrator,

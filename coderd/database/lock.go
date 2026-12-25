@@ -26,6 +26,7 @@ const (
 	LockIDChatModelConfigWrites
 	LockIDChatCapacityAdmission
 	LockIDNotifyUnpricedAIModels
+	LockIDWorkspaceShareExpiry
 )
 
 // Per-setting advisory lock IDs for the chat instruction settings. These

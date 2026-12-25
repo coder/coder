@@ -92,6 +92,7 @@ const (
 	SubjectTypeSCIMProvisioner              SubjectType = "scim_provisioner"
 	SubjectTypeExternalAuthCoordinator      SubjectType = "external_auth_coordinator"
 	SubjectTypeWorkspaceSecretManager       SubjectType = "workspace_secret_manager"
+	SubjectTypeWorkspaceShareExpiry         SubjectType = "workspace_share_expiry"
 )
 
 const (

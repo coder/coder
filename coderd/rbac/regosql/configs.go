@@ -48,7 +48,9 @@ func WorkspaceConverter() *sqltypes.VariableConverter {
 	)
 	matcher.RegisterMatcher(
 		ACLMappingMatcher(matcher, "workspaces.group_acl", []string{"input", "object", "acl_group_list"}).UsingSubfield("permissions"),
-		ACLMappingMatcher(matcher, "workspaces.user_acl", []string{"input", "object", "acl_user_list"}).UsingSubfield("permissions"),
+		// A workspace share can have an end time. The Go type that reads
+		// this column skips an ended entry, and the filter must agree.
+		ACLMappingMatcher(matcher, "workspaces.user_acl", []string{"input", "object", "acl_user_list"}).UsingSubfield("permissions").UsingEndTime("expires_at"),
 	)
 
 	return matcher

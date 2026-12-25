@@ -655,3 +655,15 @@ coderd_workspace_quota_lock_wait_timeouts_total 0
 # HELP coderd_workspace_quota_lock_waiters Workspace quota commits on this replica that are waiting for the quota lock of their owner and organization, by where they wait: in the database, holding a database connection, or polling for the lock without one.
 # TYPE coderd_workspace_quota_lock_waiters gauge
 coderd_workspace_quota_lock_waiters{wait=""} 0
+# HELP coderd_workspace_share_expiry_pass_duration_seconds Duration of each pass that removes ended workspace shares, in seconds.
+# TYPE coderd_workspace_share_expiry_pass_duration_seconds histogram
+coderd_workspace_share_expiry_pass_duration_seconds{success=""} 0
+# HELP coderd_workspace_share_expiry_removal_delay_seconds Time between a workspace share's end time and its removal, in seconds.
+# TYPE coderd_workspace_share_expiry_removal_delay_seconds histogram
+coderd_workspace_share_expiry_removal_delay_seconds 0
+# HELP coderd_workspace_share_expiry_shares_ended_total Total number of workspace shares removed because they ended, by cause.
+# TYPE coderd_workspace_share_expiry_shares_ended_total counter
+coderd_workspace_share_expiry_shares_ended_total{cause=""} 0
+# HELP coderd_workspace_share_expiry_timed_shares Number of workspace shares that have an end time, as of the last pass.
+# TYPE coderd_workspace_share_expiry_timed_shares gauge
+coderd_workspace_share_expiry_timed_shares 0

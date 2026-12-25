@@ -973,6 +973,27 @@ var (
 		Scope: rbac.ScopeAll,
 	}.WithCachedASTValue()
 
+	// Used by the job that removes workspace share entries whose end time
+	// has passed.
+	subjectWorkspaceShareExpiry = rbac.Subject{
+		Type:         rbac.SubjectTypeWorkspaceShareExpiry,
+		FriendlyName: "Workspace Share Expiry",
+		ID:           uuid.Nil.String(),
+		Roles: rbac.Roles([]rbac.Role{
+			{
+				Identifier:  rbac.RoleIdentifier{Name: "workspace-share-expiry"},
+				DisplayName: "Workspace Share Expiry",
+				Site: rbac.Permissions(map[string][]policy.Action{
+					rbac.ResourceSystem.Type:    {policy.ActionRead},
+					rbac.ResourceWorkspace.Type: {policy.ActionRead, policy.ActionShare},
+				}),
+				User:    []rbac.Permission{},
+				ByOrgID: map[string]rbac.OrgPermissions{},
+			},
+		}),
+		Scope: rbac.ScopeAll,
+	}.WithCachedASTValue()
+
 	// Used by the boundary usage tracker to record telemetry statistics.
 	subjectBoundaryUsageTracker = rbac.Subject{
 		Type:         rbac.SubjectTypeBoundaryUsageTracker,
@@ -1263,6 +1284,13 @@ func AsAIBridged(ctx context.Context) context.Context {
 // for dbpurge to delete old database records.
 func AsDBPurge(ctx context.Context) context.Context {
 	return As(ctx, subjectDBPurge)
+}
+
+// AsWorkspaceShareExpiry returns a context with an actor that can read
+// workspaces and change their share lists, which is what removing ended
+// share entries needs.
+func AsWorkspaceShareExpiry(ctx context.Context) context.Context {
+	return As(ctx, subjectWorkspaceShareExpiry)
 }
 
 // AsBoundaryUsageTracker returns a context with an actor that has permissions
@@ -2565,6 +2593,13 @@ func (q *querier) CountUnreadInboxNotificationsByUserID(ctx context.Context, use
 		return 0, err
 	}
 	return q.db.CountUnreadInboxNotificationsByUserID(ctx, userID)
+}
+
+func (q *querier) CountWorkspaceTimedShares(ctx context.Context) (int64, error) {
+	if err := q.authorizeContext(ctx, policy.ActionRead, rbac.ResourceSystem); err != nil {
+		return 0, err
+	}
+	return q.db.CountWorkspaceTimedShares(ctx)
 }
 
 func (q *querier) CreateUserSecret(ctx context.Context, arg database.CreateUserSecretParams) (database.UserSecret, error) {
@@ -6947,6 +6982,13 @@ func (q *querier) GetWorkspacesForWorkspaceMetrics(ctx context.Context) ([]datab
 		return nil, err
 	}
 	return q.db.GetWorkspacesForWorkspaceMetrics(ctx)
+}
+
+func (q *querier) GetWorkspacesWithEndedShares(ctx context.Context, now time.Time) ([]database.WorkspaceTable, error) {
+	if err := q.authorizeContext(ctx, policy.ActionRead, rbac.ResourceSystem); err != nil {
+		return nil, err
+	}
+	return q.db.GetWorkspacesWithEndedShares(ctx, now)
 }
 
 func (q *querier) HasChatAutomationMCPSubscriptions(ctx context.Context) (bool, error) {
