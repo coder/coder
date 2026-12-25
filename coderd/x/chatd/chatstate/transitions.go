@@ -1627,6 +1627,7 @@ type AcquireResult struct{}
 // Callers that need to coordinate takeovers with the previous owner
 // must arrange that out-of-band before calling Acquire.
 func (tx *Tx) Acquire(input AcquireInput) (AcquireResult, error) {
+	tx.enter(TransitionAcquire)
 	chat, _, err := tx.loadState(input.Snapshot)
 	if err != nil {
 		return AcquireResult{}, err
@@ -1670,6 +1671,7 @@ type AbandonResult struct{}
 // compare the snapshot's worker_id and runner_id, then pass the snapshot
 // in [AbandonInput].
 func (tx *Tx) Abandon(input AbandonInput) (AbandonResult, error) {
+	tx.enter(TransitionAbandon)
 	chat, from, err := tx.loadState(input.Snapshot)
 	if err != nil {
 		return AbandonResult{}, err
@@ -2100,6 +2102,7 @@ type ReconcileInvalidStateResult struct {
 // into a valid error state. Queued messages are preserved; pending
 // dynamic-tool calls are closed with synthetic cancellation results.
 func (tx *Tx) ReconcileInvalidState(input ReconcileInvalidStateInput) (ReconcileInvalidStateResult, error) {
+	tx.enter(TransitionReconcileInvalidState)
 	chat, from, err := tx.loadState(input.Snapshot)
 	if err != nil {
 		return ReconcileInvalidStateResult{}, err
