@@ -145,6 +145,9 @@ Common scope examples include:
 - `api_key:read` - View API keys (useful for automation)
 - `coder:application_connect` - Connect to workspace applications
 
+AI Gateway accepts only tokens with the `coder:all`, `user:*`, or `user:read_personal` scope.
+Refer to [AI Gateway token scopes](../../ai-governance/connect/auth.md#token-scopes).
+
 For every scope a token can request, including the composite `coder:` scopes and the permissions each one grants, refer to the [API key scopes reference](../../reference/api-key-scopes.md).
 Coder rejects any other scope name with a `400` response.
 

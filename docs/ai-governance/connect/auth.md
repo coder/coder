@@ -50,6 +50,45 @@ coder tokens create --lifetime 30d -n my-ai-token
 
 Use short lifetimes for automation and continuous integration (CI) to limit the blast radius if a token leaks.
 
+### Token scopes
+
+AI Gateway accepts a Coder API token only if it has the `coder:all`, `user:*`, or `user:read_personal` [scope](../../reference/api-key-scopes.md).
+A token created without a scope uses `coder:all`, and so do the token that `coder login token` prints and the workspace session token that templates inject with `data.coder_workspace_owner.me.session_token`.
+These tokens work without changes.
+
+To give an AI client a token with less access to the rest of the Coder API, create it with only the `user:read_personal` scope:
+
+```sh
+coder tokens create --lifetime 30d -n my-ai-token --scope user:read_personal
+```
+
+AI Gateway also rejects these tokens, even when they have an accepted scope:
+
+- Tokens with the `coder:application_connect` scope, which Coder creates for workspace apps.
+- OAuth2 provider app tokens issued for a resource other than the deployment's access URL, such as Coder's Model Context Protocol (MCP) endpoint.
+  Authorize the client again for the access URL.
+
+AI Gateway returns `403 Forbidden` for a rejected token and logs the reason with the message `key authorization check failed`.
+
+These checks arrived in patch releases:
+
+| Check                                                                           | Coder versions                              |
+|---------------------------------------------------------------------------------|---------------------------------------------|
+| Reject `coder:application_connect` tokens and OAuth2 tokens for other resources | 2.34.24, 2.38.13, 2.39.7, 2.40.2, and later |
+| Require `coder:all`, `user:*`, or `user:read_personal`                          | 2.34.25, 2.38.14, 2.39.8, 2.40.3, and later |
+
+If clients break after an upgrade, replace their tokens.
+While you do, you can set these options on `coderd` to turn the checks off:
+
+- [`--ai-gateway-allow-any-scope`](../../reference/cli/server/index.md#--ai-gateway-allow-any-scope) (`CODER_AI_GATEWAY_ALLOW_ANY_SCOPE`) accepts tokens without an accepted scope.
+  In Coder v2.41 and later, it also accepts `coder:application_connect` tokens.
+- [`--ai-gateway-allow-any-oauth2-audience`](../../reference/cli/server/index.md#--ai-gateway-allow-any-oauth2-audience) (`CODER_AI_GATEWAY_ALLOW_ANY_OAUTH2_AUDIENCE`) accepts OAuth2 provider app tokens issued for another resource.
+  It's available in Coder v2.41 and later.
+
+`coderd` checks every token, so these options also cover [standalone gateways](./standalone.md).
+Both options are off by default and will be removed in a future release.
+They weaken security, as [Settings that weaken defaults](../../admin/security/security-best-practices.md#settings-that-weaken-defaults) describes.
+
 ### Retrieve your session token
 
 If you're logged in with the Coder CLI, retrieve your current session token with [`coder login token`](../../reference/cli/login/token.md):
