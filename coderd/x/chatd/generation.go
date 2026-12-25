@@ -862,8 +862,8 @@ func generationPhaseBackoff(attempt int) time.Duration {
 }
 
 // retryGenerationPhase runs fn up to generationPhaseMaxAttempts times. It
-// returns early on success or on a terminal error (see terminalGeneration).
-// Non-terminal errors are retried with exponential backoff. Context
+// returns early on success, terminal errors and loss of task ownership
+// or history. Other errors are retried with exponential backoff. Context
 // cancellation returns errTaskExpectedExit so shutdown does not write an
 // error state. Task timeouts return a retryable task error so the runner can
 // start a fresh attempt. When every attempt fails, the last error is returned.
@@ -874,6 +874,9 @@ func retryGenerationPhase[T any](ctx context.Context, starter *taskStarter, phas
 		result, err := fn()
 		if err == nil {
 			return result, nil
+		}
+		if errors.Is(err, errTaskExpectedExit) {
+			return zero, err
 		}
 		if isTerminalGeneration(err) {
 			return zero, xerrors.Errorf("retryGenerationPhase terminal error: %w", err)

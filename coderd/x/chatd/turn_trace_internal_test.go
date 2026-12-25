@@ -371,44 +371,44 @@ func TestTurnTriggerTime(t *testing.T) {
 
 	t.Run("PromptOnly", func(t *testing.T) {
 		t.Parallel()
-		require.Equal(t, promptAt, turnTriggerTime(database.Chat{}, messages))
+		require.Equal(t, promptAt, triggerMessageTime(messages, nil))
 	})
 	t.Run("CompactionLater", func(t *testing.T) {
 		t.Parallel()
 		compactionAt := promptAt.Add(30 * time.Second)
 		chat := database.Chat{CompactionRequestedAt: sql.NullTime{Time: compactionAt, Valid: true}}
-		require.Equal(t, compactionAt, turnTriggerTime(chat, messages))
+		require.Equal(t, compactionAt, turnTriggerTime(chat, promptAt))
 	})
 	t.Run("CompactionEarlier", func(t *testing.T) {
 		t.Parallel()
 		chat := database.Chat{CompactionRequestedAt: sql.NullTime{Time: promptAt.Add(-30 * time.Second), Valid: true}}
-		require.Equal(t, promptAt, turnTriggerTime(chat, messages))
+		require.Equal(t, promptAt, turnTriggerTime(chat, promptAt))
 	})
 	t.Run("CompactionWithoutPrompt", func(t *testing.T) {
 		t.Parallel()
 		compactionAt := time.Now()
 		chat := database.Chat{CompactionRequestedAt: sql.NullTime{Time: compactionAt, Valid: true}}
-		require.Equal(t, compactionAt, turnTriggerTime(chat, nil))
+		require.Equal(t, compactionAt, turnTriggerTime(chat, time.Time{}))
 	})
 	t.Run("Neither", func(t *testing.T) {
 		t.Parallel()
-		require.True(t, turnTriggerTime(database.Chat{}, nil).IsZero())
+		require.True(t, turnTriggerTime(database.Chat{}, time.Time{}).IsZero())
 	})
 	t.Run("DynamicToolResultAfterPrompt", func(t *testing.T) {
 		t.Parallel()
 		submittedAt := promptAt.Add(time.Minute)
 		history := []database.ChatMessage{prompt, toolResult(t, "approve", submittedAt)}
-		require.Equal(t, submittedAt, turnTriggerTime(dynamicChat, history))
+		require.Equal(t, submittedAt, triggerMessageTime(history, dynamicToolNamesFromChat(dynamicChat)))
 	})
 	t.Run("LocalToolResultAfterPrompt", func(t *testing.T) {
 		t.Parallel()
 		history := []database.ChatMessage{prompt, toolResult(t, "read_file", promptAt.Add(time.Minute))}
-		require.Equal(t, promptAt, turnTriggerTime(dynamicChat, history))
+		require.Equal(t, promptAt, triggerMessageTime(history, dynamicToolNamesFromChat(dynamicChat)))
 	})
 	t.Run("DynamicToolResultBeforePrompt", func(t *testing.T) {
 		t.Parallel()
 		history := []database.ChatMessage{toolResult(t, "approve", promptAt.Add(-time.Minute)), prompt}
-		require.Equal(t, promptAt, turnTriggerTime(dynamicChat, history))
+		require.Equal(t, promptAt, triggerMessageTime(history, dynamicToolNamesFromChat(dynamicChat)))
 	})
 }
 

@@ -63,9 +63,6 @@ func readGenerationHistory(ctx context.Context, store database.Store, logger slo
 	if h.promptID != 0 {
 		h.triggerAt = state.LatestPromptTime
 	}
-	if chat.CompactionRequestedAt.Valid && chat.CompactionRequestedAt.Time.After(h.triggerAt) {
-		h.triggerAt = chat.CompactionRequestedAt.Time
-	}
 	if state.LatestAssistantID != 0 {
 		assistant := database.ChatMessage{
 			ID: state.LatestAssistantID, Role: database.ChatMessageRoleAssistant,
@@ -78,6 +75,7 @@ func readGenerationHistory(ctx context.Context, store database.Store, logger slo
 	if err := h.readToolResults(ctx, store, logger, chat); err != nil {
 		return generationHistory{}, err
 	}
+	h.triggerAt = turnTriggerTime(chat, h.triggerAt)
 	return h, nil
 }
 
@@ -95,7 +93,14 @@ func (h *generationHistory) readToolResults(ctx context.Context, store database.
 	if advisor || len(stopTools) > 0 || len(dynamic) > 0 {
 		after = min(after, h.promptID)
 	}
-	const pageSize = 64
+	// Start small for short turns. Grow only for compact projections, not
+	// pages containing large advisor payloads. Skipping older rows by tool
+	// name would suppress decoding errors in the turn-wide guards.
+	const (
+		initialPageSize int32 = 64
+		maxPageSize     int32 = 512
+	)
+	pageSize := initialPageSize
 	for after < h.latestID {
 		rows, err := store.GetChatGenerationToolResults(ctx, database.GetChatGenerationToolResultsParams{
 			ChatID: chat.ID, AfterID: after, PageSize: pageSize,
@@ -104,8 +109,9 @@ func (h *generationHistory) readToolResults(ctx context.Context, store database.
 			return xerrors.Errorf("load generation tool results: %w", err)
 		}
 		page := make([]database.ChatMessage, len(rows))
-		var stepStart, turnStart int
+		var stepStart, turnStart, pageBytes int
 		for i, row := range rows {
+			pageBytes += len(row.Content)
 			page[i] = database.ChatMessage{
 				ID: row.ID, Role: database.ChatMessageRoleTool, CreatedAt: row.CreatedAt,
 				ContentVersion: row.ContentVersion,
@@ -144,10 +150,15 @@ func (h *generationHistory) readToolResults(ctx context.Context, store database.
 		if at := triggerMessageTime(turn, dynamic); at.After(h.triggerAt) {
 			h.triggerAt = at
 		}
-		if len(rows) < pageSize {
+		if len(rows) < int(pageSize) {
 			break
 		}
 		after = rows[len(rows)-1].ID
+		if pageBytes <= int(pageSize)*1024 {
+			pageSize = min(maxPageSize, pageSize*4)
+		} else {
+			pageSize = initialPageSize
+		}
 	}
 	return nil
 }
@@ -161,6 +172,16 @@ type compactionHistory struct {
 }
 
 func loadCompactionHistory(ctx context.Context, machine *chatstate.ChatMachine, input chatWorkerTaskStartInput, history generationHistory) (compactionHistory, error) {
+	// Tool errors and pending calls take precedence even over manual
+	// compaction. A failed snapshot must not mask either decision.
+	if history.toolErr != nil {
+		return compactionHistory{}, nil
+	}
+	for _, call := range history.calls {
+		if !history.answered[call.ToolCallID] {
+			return compactionHistory{}, nil
+		}
+	}
 	var result compactionHistory
 	err := machine.ReadSnapshot(func(store database.Store) error {
 		// The prompt is prepared outside the original transaction. Don't
@@ -201,7 +222,9 @@ func loadCompactionHistory(ctx context.Context, machine *chatstate.ChatMachine, 
 
 // A zero message ID means the visible history contains no summary or clear.
 func readGenerationBoundary(ctx context.Context, store database.Store, chatID uuid.UUID) (database.ChatMessage, error) {
-	const pageSize = 4
+	// Normally the first row is the marker. Asking for more can walk
+	// the entire chat looking for a previous compaction that doesn't exist.
+	var pageSize int32 = 1
 	var before int64
 	for {
 		rows, err := store.GetChatGenerationBoundaries(ctx, database.GetChatGenerationBoundariesParams{
@@ -216,9 +239,10 @@ func readGenerationBoundary(ctx context.Context, store database.Store, chatID uu
 				return msg, nil
 			}
 		}
-		if len(rows) < pageSize {
+		if len(rows) < int(pageSize) {
 			return database.ChatMessage{}, nil
 		}
 		before = rows[len(rows)-1].ID
+		pageSize = 4
 	}
 }

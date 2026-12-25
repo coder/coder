@@ -699,16 +699,6 @@ func firstUncompressedAssistantAfter(messages []database.ChatMessage, index int)
 	return database.ChatMessage{}, false
 }
 
-func hasUncompressedMessageAfter(messages []database.ChatMessage, index int) bool {
-	for i := index + 1; i < len(messages); i++ {
-		msg := messages[i]
-		if !msg.Deleted && !msg.Compressed {
-			return true
-		}
-	}
-	return false
-}
-
 func (h compactionHistory) overLimit(thresholdPercent int32, triggerContextLimit int64) bool {
 	// Zero means "always compact." Excluding it from this check prevents a
 	// terminal over-limit error after every compaction.
