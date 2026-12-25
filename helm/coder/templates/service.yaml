@@ -17,7 +17,7 @@ spec:
       port: 80
       targetPort: "http"
       protocol: TCP
-      {{- if or (eq .Values.coder.service.type "NodePort") (eq .Values.coder.service.type "LoadBalancer") }}
+      {{- if and (or (eq .Values.coder.service.type "NodePort") (eq .Values.coder.service.type "LoadBalancer")) .Values.coder.service.httpNodePort }}
       nodePort: {{ .Values.coder.service.httpNodePort }}
       {{- end }}
     {{- if eq (include "coder.tlsEnabled" .) "true" }}
@@ -25,7 +25,7 @@ spec:
       port: 443
       targetPort: "https"
       protocol: TCP
-      {{- if or (eq .Values.coder.service.type "NodePort") (eq .Values.coder.service.type "LoadBalancer") }}
+      {{- if and (or (eq .Values.coder.service.type "NodePort") (eq .Values.coder.service.type "LoadBalancer")) .Values.coder.service.httpsNodePort }}
       nodePort: {{ .Values.coder.service.httpsNodePort }}
       {{- end }}
     {{- end }}
