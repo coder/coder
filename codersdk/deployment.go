@@ -724,6 +724,7 @@ type DeploymentValues struct {
 	HTTPAddress                             serpent.String                       `json:"http_address,omitempty" typescript:",notnull"`
 	AutobuildPollInterval                   serpent.Duration                     `json:"autobuild_poll_interval,omitempty"`
 	JobReaperDetectorInterval               serpent.Duration                     `json:"job_hang_detector_interval,omitempty"`
+	ShutdownDrainPeriod                     serpent.Duration                     `json:"shutdown_drain_period,omitempty"`
 	Cluster                                 ClusterConfig                        `json:"cluster,omitempty" typescript:",notnull"`
 	DERP                                    DERP                                 `json:"derp,omitempty" typescript:",notnull"`
 	Prometheus                              PrometheusConfig                     `json:"prometheus,omitempty" typescript:",notnull"`
@@ -2599,6 +2600,16 @@ communicating directly.`,
 			Default:     time.Minute.String(),
 			Value:       &c.JobReaperDetectorInterval,
 			YAML:        "jobHangDetectorInterval",
+			Annotations: serpent.Annotations{}.Mark(annotationFormatDuration, "true"),
+		},
+		{
+			Name:        "Shutdown Drain Period",
+			Description: "How long to keep serving after a stop signal before the server shuts down. During this period, the server refuses new agent RPC, client coordinate, tailnet RPC, and DERP map websockets with a 503 response, and closes the existing ones one at a time with an equal delay between them. Agents and clients then reconnect to other replicas, spread out over time. Other long-lived connections, such as embedded DERP and workspace app websockets, close when the shutdown ends. Readiness (/healthz) does not change. Set the termination grace period of the process above this value plus the time the shutdown takes. The Helm chart sets it to 60 seconds and does not expose it. The drain runs only on SIGTERM and SIGHUP, not on SIGINT or on Windows. Zero turns off the drain.",
+			Flag:        "shutdown-drain-period",
+			Env:         "CODER_SHUTDOWN_DRAIN_PERIOD",
+			Default:     time.Duration(0).String(),
+			Value:       &c.ShutdownDrainPeriod,
+			YAML:        "shutdownDrainPeriod",
 			Annotations: serpent.Annotations{}.Mark(annotationFormatDuration, "true"),
 		},
 		httpAddress,
