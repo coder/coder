@@ -2783,10 +2783,14 @@ func TestServer_TelemetryDisabled_FinalReport(t *testing.T) {
 
 		errChan := make(chan error, 1)
 		stdout := expecter.NewAttachedToInvocation(t, inv)
+		output, ok := inv.Stdout.(io.Closer)
+		require.True(t, ok, "invocation stdout must be closable")
 		go func() {
 			errChan <- inv.WithContext(ctx).Run()
-			// close the pty here so that we can start tearing down resources. This test creates multiple servers with
-			// associated ptys. There is a `t.Cleanup()` that does this, but it waits until the whole test is complete.
+			// Close the output here so that we can start tearing down resources. This test creates multiple servers,
+			// each with its own output stream. The expecter's cleanup also closes the stream, but only at test end,
+			// and stdout.Close waits for the stream to be closed.
+			_ = output.Close()
 			stdout.Close("invocation complete")
 		}()
 
