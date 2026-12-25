@@ -3160,5 +3160,10 @@
     {"kind":"CREATE INDEX","table":"mcp_server_producer_events"},
     {"kind":"CREATE INDEX","table":"mcp_server_producer_events"},
     {"kind":"CREATE INDEX","table":"mcp_server_producer_events"}
+  ],
+  "000665": [
+    {"kind":"CREATE TABLE","table":"template_version_documents"},
+    {"kind":"CREATE INDEX","table":"template_version_documents"},
+    {"kind":"ALTER TABLE","table":"template_version_documents"}
   ]
 }

@@ -850,6 +850,16 @@ class ApiMethods {
 		return response.data;
 	};
 
+	getTemplateVersionDocuments = async (
+		organizationId: string,
+		versionId: string,
+	): Promise<TypesGen.TemplateVersionDocument[]> => {
+		const response = await this.axios.get<TypesGen.TemplateVersionDocument[]>(
+			`/api/v2/organizations/${encodePathSegment(organizationId)}/templateversions/${encodePathSegment(versionId)}/docs`,
+		);
+		return response.data;
+	};
+
 	getTemplateVersionResources = async (
 		versionId: string,
 	): Promise<TypesGen.WorkspaceResource[]> => {

@@ -35032,6 +35032,63 @@ func (q *sqlQuerier) UpdateTemplateScheduleByID(ctx context.Context, arg UpdateT
 	return err
 }
 
+const getTemplateVersionDocumentsByTemplateVersionID = `-- name: GetTemplateVersionDocumentsByTemplateVersionID :many
+SELECT
+	template_version_id, name, content
+FROM
+	template_version_documents
+WHERE
+	template_version_id = $1
+ORDER BY
+	name COLLATE "C" ASC
+`
+
+// Returns the documents published by a template version, ordered by name
+// using byte order so that the order does not depend on the database
+// collation.
+func (q *sqlQuerier) GetTemplateVersionDocumentsByTemplateVersionID(ctx context.Context, templateVersionID uuid.UUID) ([]TemplateVersionDocument, error) {
+	rows, err := q.db.QueryContext(ctx, getTemplateVersionDocumentsByTemplateVersionID, templateVersionID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []TemplateVersionDocument
+	for rows.Next() {
+		var i TemplateVersionDocument
+		if err := rows.Scan(&i.TemplateVersionID, &i.Name, &i.Content); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const insertTemplateVersionDocuments = `-- name: InsertTemplateVersionDocuments :exec
+INSERT INTO
+	template_version_documents (template_version_id, name, content)
+SELECT
+	$1 :: uuid,
+	unnest($2 :: text[]),
+	unnest($3 :: text[])
+`
+
+type InsertTemplateVersionDocumentsParams struct {
+	TemplateVersionID uuid.UUID `db:"template_version_id" json:"template_version_id"`
+	Names             []string  `db:"names" json:"names"`
+	Contents          []string  `db:"contents" json:"contents"`
+}
+
+func (q *sqlQuerier) InsertTemplateVersionDocuments(ctx context.Context, arg InsertTemplateVersionDocumentsParams) error {
+	_, err := q.db.ExecContext(ctx, insertTemplateVersionDocuments, arg.TemplateVersionID, pq.Array(arg.Names), pq.Array(arg.Contents))
+	return err
+}
+
 const getTemplateVersionParameters = `-- name: GetTemplateVersionParameters :many
 SELECT template_version_id, name, description, type, mutable, default_value, icon, options, validation_regex, validation_min, validation_max, validation_error, validation_monotonic, required, display_name, display_order, ephemeral, form_type FROM template_version_parameters WHERE template_version_id = $1 ORDER BY display_order ASC, LOWER(name) ASC
 `
