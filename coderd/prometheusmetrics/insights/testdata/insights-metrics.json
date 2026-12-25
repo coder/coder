@@ -1,5 +1,5 @@
 {
-  "coderd_insights_applications_usage_seconds[connection_method=ssh,display_name=Cursor,organization_name=coder,slug=cursor,template_name=golden-template]": 60,
+  "coderd_insights_applications_usage_seconds[connection_method=ssh,display_name=Grok Build,organization_name=coder,slug=cursor,template_name=golden-template]": 60,
   "coderd_insights_applications_usage_seconds[connection_method=ssh,display_name=future_ide,organization_name=coder,slug=future_ide,template_name=golden-template]": 60,
   "coderd_insights_applications_usage_seconds[connection_method=ssh,display_name=JetBrains,organization_name=coder,slug=jetbrains,template_name=golden-template]": 60,
   "coderd_insights_applications_usage_seconds[connection_method=port_forwarding,display_name=Port Forwarding,organization_name=coder,slug=port_forwarding,template_name=golden-template]": 60,

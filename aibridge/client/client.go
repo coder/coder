@@ -22,7 +22,7 @@ const (
 	Crush       Type = "Charm Crush"
 	Xum         Type = "Xum"
 	Roo         Type = "Roo Code"
-	Cursor      Type = "Cursor"
+	GrokBuild   Type = "Grok Build"
 	OpenCode    Type = "OpenCode"
 	Junie       Type = "Junie"
 	Unknown     Type = "Unknown"
@@ -59,7 +59,8 @@ func GuessClient(r *http.Request) Type {
 	case strings.HasPrefix(userAgent, "charm crush/") || strings.HasPrefix(userAgent, "charm-crush/"):
 		return Crush
 	case r.Header.Get("x-cursor-client-version") != "":
-		return Cursor
+		// Grok Build, formerly Cursor. Detected by the header Cursor sent.
+		return GrokBuild
 	case strings.HasPrefix(userAgent, "opencode/"):
 		return OpenCode
 	case strings.HasPrefix(userAgent, "junie:"):

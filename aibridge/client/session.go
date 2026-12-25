@@ -104,8 +104,8 @@ func GuessSessionIDFromPayload(client Type, r *http.Request, payload []byte) *st
 		return nil // Crush does not send a session ID header.
 	case Roo:
 		return nil // RooCode doesn't send a session ID.
-	case Cursor:
-		return nil // Cursor is not currently supported.
+	case GrokBuild:
+		return nil // Grok Build (formerly Cursor) is not currently supported.
 	default:
 		return nil
 	}

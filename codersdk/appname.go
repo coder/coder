@@ -83,7 +83,7 @@ var sessionApps = map[string]sessionApp{
 	"vscode_web":      {AppFamilyVSCode, "VS Code Web", "/icon/code.svg"},
 	"code_server":     {AppFamilyVSCode, "code-server", "/icon/code.svg"},
 	"code_oss":        {AppFamilyVSCode, "Code - OSS", ""},
-	"cursor":          {AppFamilyVSCode, "Cursor", "/icon/cursor.svg"},
+	"cursor":          {AppFamilyVSCode, "Grok Build", "/icon/cursor.svg"}, // Formerly Cursor; the URI scheme is unchanged.
 	// Reported by Windsurf builds from before the Devin Desktop rename.
 	"windsurf":          {AppFamilyVSCode, "Windsurf", "/icon/windsurf.svg"},
 	"positron":          {AppFamilyVSCode, "Positron", "/icon/positron.svg"},

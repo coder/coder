@@ -232,10 +232,10 @@ func TestGuessSessionID(t *testing.T) {
 			name:   "roo_returns_empty",
 			client: client.Roo,
 		},
-		// Cursor.
+		// Grok Build (formerly Cursor).
 		{
 			name:   "cursor_returns_empty",
-			client: client.Cursor,
+			client: client.GrokBuild,
 		},
 		// Other cases.
 		{

@@ -71,6 +71,8 @@ export const AIBridgeClientIcon = ({
 					className={cn(iconClassName, className)}
 				/>
 			);
+		case "Grok Build":
+		// Legacy label for interceptions recorded before the Cursor -> Grok Build rename.
 		case "Cursor":
 			return (
 				<ExternalImage

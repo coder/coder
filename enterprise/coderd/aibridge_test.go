@@ -1660,7 +1660,7 @@ func TestAIBridgeListClients(t *testing.T) {
 	dbgen.AIBridgeInterception(t, db, database.InsertAIBridgeInterceptionParams{
 		InitiatorID: firstUser.UserID,
 		StartedAt:   now,
-		Client:      sql.NullString{String: string(aibclient.Cursor), Valid: true},
+		Client:      sql.NullString{String: string(aibclient.GrokBuild), Valid: true},
 	}, &endedAt)
 
 	// Completed interception with a different client.
@@ -1688,7 +1688,7 @@ func TestAIBridgeListClients(t *testing.T) {
 	dbgen.AIBridgeInterception(t, db, database.InsertAIBridgeInterceptionParams{
 		InitiatorID: firstUser.UserID,
 		StartedAt:   now,
-		Client:      sql.NullString{String: string(aibclient.Cursor), Valid: true},
+		Client:      sql.NullString{String: string(aibclient.GrokBuild), Valid: true},
 	}, &endedAt)
 
 	// In-flight interception (no ended_at). Must NOT appear in results.
@@ -1709,7 +1709,7 @@ func TestAIBridgeListClients(t *testing.T) {
 			name:     "AllClients",
 			rawQuery: "",
 			want: []string{
-				string(aibclient.Cursor),
+				string(aibclient.GrokBuild),
 				string(aibclient.ClaudeCode),
 				"Unknown",
 			},

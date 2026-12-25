@@ -112,7 +112,7 @@ func TestIDEAppNamesAreRegistered(t *testing.T) {
 		{"vscodium", "vscodium", codersdk.AppFamilyVSCode, "VSCodium"},
 		{"vscodium-insiders", "vscodium_insiders", codersdk.AppFamilyVSCode, "VSCodium Insiders"},
 		{"positron", "positron", codersdk.AppFamilyVSCode, "Positron"},
-		{"cursor", "cursor", codersdk.AppFamilyVSCode, "Cursor"},
+		{"cursor", "cursor", codersdk.AppFamilyVSCode, "Grok Build"},
 		{"devin", "devin", codersdk.AppFamilyVSCode, "Devin Desktop"},
 		{"devin-next", "devin_next", codersdk.AppFamilyVSCode, "Devin Desktop Next"},
 		{"windsurf", "windsurf", codersdk.AppFamilyVSCode, "Windsurf"},
@@ -335,7 +335,7 @@ func TestSessionCountApps(t *testing.T) {
 
 	apps := codersdk.SessionCountApps(map[string]int64{"cursor": 2, "vscodium": 1, "future_ide": 3, "overflow": 4, "unknown": 5})
 	require.Equal(t, map[string]codersdk.SessionCountApp{
-		"cursor":   {Count: 2, DisplayName: "Cursor", Icon: "/icon/cursor.svg", Family: codersdk.AppFamilyVSCode},
+		"cursor":   {Count: 2, DisplayName: "Grok Build", Icon: "/icon/cursor.svg", Family: codersdk.AppFamilyVSCode},
 		"vscodium": {Count: 1, DisplayName: "VSCodium", Family: codersdk.AppFamilyVSCode},
 		// An app the registry does not know shows its own name.
 		"future_ide": {Count: 3, DisplayName: "future_ide", Family: codersdk.AppFamilyUnknown},
@@ -351,7 +351,7 @@ func TestSessionCountApps(t *testing.T) {
 		icon        string
 		family      codersdk.AppFamilyName
 	}{
-		{" Cursor ", "Cursor", "/icon/cursor.svg", codersdk.AppFamilyVSCode},
+		{" Cursor ", "Grok Build", "/icon/cursor.svg", codersdk.AppFamilyVSCode},
 		{"VSCodium", "VSCodium", "", codersdk.AppFamilyVSCode},
 		{"Future-IDE", "future_ide", "", codersdk.AppFamilyUnknown},
 		{"", "Unknown", "", codersdk.AppFamilyUnknown},

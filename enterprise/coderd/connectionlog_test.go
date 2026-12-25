@@ -368,7 +368,7 @@ func TestConnectionLogs(t *testing.T) {
 		require.Equal(t, string(codersdk.ConnectionTypeVSCode), logs.ConnectionLogs[0].Type)
 		require.Equal(t, codersdk.ConnectionLogMethodSSH, logs.ConnectionLogs[0].ConnectionMethod)
 		require.Equal(t, "cursor", logs.ConnectionLogs[0].AppName)
-		require.Equal(t, "Cursor", logs.ConnectionLogs[0].AppDisplayName)
+		require.Equal(t, "Grok Build", logs.ConnectionLogs[0].AppDisplayName)
 		require.Equal(t, clog.ConnectionID.UUID, logs.ConnectionLogs[0].SSHInfo.ConnectionID)
 		require.True(t, logs.ConnectionLogs[0].SSHInfo.DisconnectTime.Equal(now))
 		require.Equal(t, updatedClog.DisconnectReason.String, logs.ConnectionLogs[0].SSHInfo.DisconnectReason)
