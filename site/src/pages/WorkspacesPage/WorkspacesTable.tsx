@@ -1007,6 +1007,8 @@ const IconAppLink: React.FC<IconAppLinkProps> = ({
 			key={app.id}
 			label={`Open ${name}`}
 			href={link.href}
+			target={app.open_in === "tab" ? "_blank" : undefined}
+			rel={app.open_in === "tab" ? "noreferrer" : undefined}
 			onClick={link.onClick}
 		>
 			<ExternalImage src={app.icon ?? "/icon/widgets.svg"} />
@@ -1078,6 +1080,7 @@ type BaseIconLinkAnchorProps = BaseIconLinkCommonProps & {
 	href: string;
 	onClick?: (e: React.MouseEvent<HTMLAnchorElement>) => void;
 	target?: string;
+	rel?: string;
 };
 
 type BaseIconLinkButtonProps = BaseIconLinkCommonProps & {
@@ -1102,6 +1105,7 @@ const BaseIconLink: React.FC<BaseIconLinkProps> = ({
 					<Button variant="outline" size="icon-lg" asChild disabled={isLoading}>
 						<a
 							target={rest.target}
+							rel={rest.rel}
 							className={loadingClass}
 							href={rest.href}
 							onClick={(e) => {
