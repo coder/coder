@@ -145,13 +145,46 @@ When you invoke a workspace skill, the agent also gets the skill's directory, as
 For a personal, organization, or project skill, the key turns off a stored setting instead.
 For details, refer to [Turn off automatic use](#turn-off-automatic-use).
 
+### Verify supporting Markdown files
+
+Use `metadata.coder-markdown-sha256` in a workspace skill's `SKILL.md` to verify supporting Markdown files read through `read_skill_file`.
+Calculate a SHA-256 digest for each file, for example with `sha256sum roles/reviewer.md`.
+Add each lowercase digest, a space, and the exact relative path on its own line.
+Paths are case-sensitive, use forward slashes, and have a `.md` or `.markdown` extension.
+
+The following example uses a `roles/reviewer.md` file containing `# Greeting`, a blank line, and `Bonjour.`, with LF line endings and a final newline.
+
+```md
+---
+name: greeting
+description: A greeting
+metadata:
+  coder-markdown-sha256: |-
+    bc79184f6afca38e37914f9119fd7edb851d55dd6b2c0fdfdd7d5493713a2909 roles/reviewer.md
+---
+
+# Greeting
+
+Bonjour.
+```
+
+With this metadata in the pinned skill, `read_skill_file` returns a supporting Markdown file only if its bytes match the listed digest.
+Files larger than 512&nbsp;KiB, missing files, malformed manifests, and unlisted Markdown paths produce an error.
+Use `read_skill` for the pinned `SKILL.md` body.
+
+After intentionally editing a reference, update its digest in `SKILL.md` and refresh the chat's workspace context.
+To turn off verification, remove the metadata key and refresh.
+File listings, non-Markdown paths, and reads through other tools stay live.
+Verification checks consistency with the selected skill.
+Review changes to that skill and its digests before refreshing.
+
 ### Naming and size constraints
 
 - Names must be kebab-case (`^[a-z0-9]+(-[a-z0-9]+)*$`) and match the directory name exactly.
 - `SKILL.md` has a maximum size of 64&nbsp;KB.
   A larger file is reported with an oversize status and contributes no content to the chat.
 - Supporting files have a maximum size of 512&nbsp;KB.
-  Files exceeding the limit are silently truncated.
+  Files exceeding the limit are silently truncated unless the skill verifies their digests.
 
 A skill with its frontmatter missing, unparsable, not kebab-case, or not matching its directory name is reported as invalid and contributes no instructions.
 
