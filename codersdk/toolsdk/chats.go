@@ -473,9 +473,10 @@ var AwaitChat = Tool[AwaitChatArgs, AwaitChatResponse]{
 }
 
 type ListChatsArgs struct {
-	Labels map[string]string `json:"labels,omitempty"`
-	Query  string            `json:"query"`
-	Limit  int               `json:"limit"`
+	Labels    map[string]string `json:"labels,omitempty"`
+	Query     string            `json:"query"`
+	ProjectID string            `json:"project_id"`
+	Limit     int               `json:"limit"`
 }
 
 type ListChatsResponse struct {
@@ -485,7 +486,7 @@ type ListChatsResponse struct {
 var ListChats = Tool[ListChatsArgs, ListChatsResponse]{
 	Tool: tooldef.Tool{
 		Name:        ToolNameListChats,
-		Description: `List Coder Agents chats, optionally filtered by labels or a search query.`,
+		Description: `List Coder Agents chats, optionally filtered by labels, project, or a search query.`,
 		Schema: tooldef.Schema{
 			Properties: map[string]any{
 				"labels": map[string]any{
@@ -496,6 +497,10 @@ var ListChats = Tool[ListChatsArgs, ListChatsResponse]{
 				"query": map[string]any{
 					"type":        "string",
 					"description": "Optional chat search query using fielded terms; bare text is rejected. Supported fields: search:<text> (full-text, cannot combine with title, pr_title, or pr), title:<text>, repo:<owner/name>, pr:<number>, pr_title:<text>, pr_status:<draft|open|merged|closed|none>, diff_url:<url>, archived:<true|false>, has_unread:<true|false>, status:<waiting|running|error|requires_action|interrupting|paused>, source:<created_by_me|shared_with_me>. Quote values containing spaces or colons (URLs always need quoting), e.g. search:\"failed deployment\" or diff_url:\"https://github.com/org/repo/pull/1\".",
+				},
+				"project_id": map[string]any{
+					"type":        "string",
+					"description": "Optional UUID of a Coder Agents project. Only chats in this project are returned.",
 				},
 				"limit": map[string]any{
 					"type":        "integer",
@@ -514,9 +519,21 @@ var ListChats = Tool[ListChatsArgs, ListChatsResponse]{
 		if limit == 0 {
 			limit = 25
 		}
+		var projectID *uuid.UUID
+		if args.ProjectID != "" {
+			id, err := uuid.Parse(args.ProjectID)
+			if err != nil {
+				return ListChatsResponse{}, xerrors.New("project_id must be a valid UUID")
+			}
+			if id == uuid.Nil {
+				return ListChatsResponse{}, xerrors.New("project_id must be a valid nonzero UUID")
+			}
+			projectID = &id
+		}
 		chats, err := codersdk.NewExperimentalClient(deps.coderClient).ListChats(ctx, &codersdk.ListChatsOptions{
-			Query:  args.Query,
-			Labels: args.Labels,
+			Query:     args.Query,
+			Labels:    args.Labels,
+			ProjectID: projectID,
 			Pagination: codersdk.Pagination{
 				Limit: limit,
 			},
