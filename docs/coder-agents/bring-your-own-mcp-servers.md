@@ -74,10 +74,8 @@ echo -n "$TOKEN" | coder secret create github-mcp-token \
   --env GITHUB_PERSONAL_ACCESS_TOKEN
 ```
 
-Set the secret's `--env` target to the variable your server expects.
-The `env` block in `.mcp.json` can't map one name to another here.
-Coder expands `${VAR}` in `env` values from the agent's own process environment, which doesn't include user secrets.
-An `env` entry that references a user secret, such as `"GITHUB_PERSONAL_ACCESS_TOKEN": "${GITHUB_PERSONAL_ACCESS_TOKEN}"`, expands to an empty string and replaces the secret's value, so remove it.
+Set the secret's `--env` target to the variable your server expects, or map it to another variable in the `env` block (for example, `"GH_TOKEN": "${GITHUB_PERSONAL_ACCESS_TOKEN}"`).
+Coder expands `$VAR` and `${VAR}` in `env` values from the environment stdio servers inherit (including user secrets and template `coder_env` values) before applying the `env` block itself, so an entry can't reference another key set in the same block.
 Coder doesn't expand variables in `command`, `args`, `url`, or `headers`.
 
 HTTP servers take credentials in `headers`, which Coder reads literally.

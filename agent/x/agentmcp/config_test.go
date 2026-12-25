@@ -195,7 +195,7 @@ func TestParseConfig(t *testing.T) {
 			err := os.WriteFile(path, []byte(tt.content), 0o600)
 			require.NoError(t, err)
 
-			got, err := agentmcp.ParseConfig(path)
+			got, err := agentmcp.ParseConfig(path, nil)
 			if tt.expectError {
 				require.Error(t, err)
 				return
@@ -206,11 +206,8 @@ func TestParseConfig(t *testing.T) {
 	}
 }
 
-// TestParseConfig_EnvVarInterpolation verifies that ${VAR} references
-// in env values are resolved from the process environment. This test
-// cannot be parallel because t.Setenv is incompatible with t.Parallel.
 func TestParseConfig_EnvVarInterpolation(t *testing.T) {
-	t.Setenv("TEST_MCP_TOKEN", "secret123")
+	t.Parallel()
 
 	content := mustJSON(t, map[string]any{
 		"mcpServers": map[string]any{
@@ -226,7 +223,7 @@ func TestParseConfig_EnvVarInterpolation(t *testing.T) {
 	err := os.WriteFile(path, []byte(content), 0o600)
 	require.NoError(t, err)
 
-	got, err := agentmcp.ParseConfig(path)
+	got, err := agentmcp.ParseConfig(path, []string{"TEST_MCP_TOKEN=secret123"})
 	require.NoError(t, err)
 	require.Equal(t, []agentmcp.ServerConfig{
 		{
@@ -241,7 +238,7 @@ func TestParseConfig_EnvVarInterpolation(t *testing.T) {
 func TestParseConfig_FileNotFound(t *testing.T) {
 	t.Parallel()
 
-	_, err := agentmcp.ParseConfig(filepath.Join(t.TempDir(), "nonexistent.json"))
+	_, err := agentmcp.ParseConfig(filepath.Join(t.TempDir(), "nonexistent.json"), nil)
 	require.Error(t, err)
 }
 

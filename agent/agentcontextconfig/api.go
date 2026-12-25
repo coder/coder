@@ -90,6 +90,8 @@ func (c Config) applyDefaults() Config {
 
 // ReadEnvConfig reads the CODER_AGENT_EXP_* environment
 // variables, falling back to defaults for unset values.
+//
+//nolint:gocritic // Agent process configuration, not the user's environment.
 func ReadEnvConfig() Config {
 	return Config{
 		InstructionsDirs: strings.TrimSpace(os.Getenv(EnvInstructionsDirs)),

@@ -137,25 +137,27 @@ func TestResolveWorkingDirectory(t *testing.T) {
 func TestExpandEnv(t *testing.T) {
 	t.Parallel()
 
-	ei := &usershelltest.EnvInfo{
-		Env: []string{
-			"MALFORMED",
-			"=empty-key",
-			"FOO=bar=baz",
-			"DUP=first",
-			"DUP=second",
-			"UserProfile=C:\\Users\\coder",
-		},
+	env := []string{
+		"MALFORMED",
+		"=empty-key",
+		"FOO=bar=baz",
+		"DUP=first",
+		"DUP=second",
+		"UserProfile=C:\\Users\\coder",
 	}
 
-	require.Equal(t, "bar=baz/second/", usershell.ExpandEnv(ei, "$FOO/${DUP}/$MISSING"))
-	require.Equal(t, "", usershell.ExpandEnv(ei, "$MALFORMED"))
-	require.Equal(t, "C:\\Users\\coder", usershell.ExpandEnv(ei, "$UserProfile"))
+	require.Equal(t, "bar=baz/second/", usershell.ExpandEnvSlice(env, "$FOO/${DUP}/$MISSING"))
+	require.Equal(t, "", usershell.ExpandEnvSlice(env, "$MALFORMED"))
+	require.Equal(t, "C:\\Users\\coder", usershell.ExpandEnvSlice(env, "$UserProfile"))
 	if runtime.GOOS == "windows" {
-		require.Equal(t, "C:\\Users\\coder", usershell.ExpandEnv(ei, "$USERPROFILE"))
+		require.Equal(t, "C:\\Users\\coder", usershell.ExpandEnvSlice(env, "$USERPROFILE"))
 	} else {
-		require.Equal(t, "", usershell.ExpandEnv(ei, "$USERPROFILE"))
+		require.Equal(t, "", usershell.ExpandEnvSlice(env, "$USERPROFILE"))
 	}
-	// Host env vars not in ei.Environ() must not leak.
-	require.Equal(t, "", usershell.ExpandEnv(ei, "$PATH"))
+	// Host env vars not in env must not leak.
+	require.Equal(t, "", usershell.ExpandEnvSlice(env, "$PATH"))
+
+	// ExpandEnv delegates to ei.Environ(), and nil defaults to SystemEnvInfo{}.
+	require.Equal(t, "bar=baz/second/", usershell.ExpandEnv(&usershelltest.EnvInfo{Env: env}, "$FOO/${DUP}/$MISSING"))
+	require.Equal(t, os.Getenv("PATH"), usershell.ExpandEnv(nil, "$PATH"))
 }
