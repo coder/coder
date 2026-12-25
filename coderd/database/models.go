@@ -4717,6 +4717,73 @@ func AllUserStatusValues() []UserStatus {
 	}
 }
 
+type WorkspaceAccessRequestStatus string
+
+const (
+	WorkspaceAccessRequestStatusWaiting   WorkspaceAccessRequestStatus = "waiting"
+	WorkspaceAccessRequestStatusAccepted  WorkspaceAccessRequestStatus = "accepted"
+	WorkspaceAccessRequestStatusDeclined  WorkspaceAccessRequestStatus = "declined"
+	WorkspaceAccessRequestStatusWithdrawn WorkspaceAccessRequestStatus = "withdrawn"
+	WorkspaceAccessRequestStatusTimedOut  WorkspaceAccessRequestStatus = "timed_out"
+)
+
+func (e *WorkspaceAccessRequestStatus) Scan(src interface{}) error {
+	switch s := src.(type) {
+	case []byte:
+		*e = WorkspaceAccessRequestStatus(s)
+	case string:
+		*e = WorkspaceAccessRequestStatus(s)
+	default:
+		return fmt.Errorf("unsupported scan type for WorkspaceAccessRequestStatus: %T", src)
+	}
+	return nil
+}
+
+type NullWorkspaceAccessRequestStatus struct {
+	WorkspaceAccessRequestStatus WorkspaceAccessRequestStatus `json:"workspace_access_request_status"`
+	Valid                        bool                         `json:"valid"` // Valid is true if WorkspaceAccessRequestStatus is not NULL
+}
+
+// Scan implements the Scanner interface.
+func (ns *NullWorkspaceAccessRequestStatus) Scan(value interface{}) error {
+	if value == nil {
+		ns.WorkspaceAccessRequestStatus, ns.Valid = "", false
+		return nil
+	}
+	ns.Valid = true
+	return ns.WorkspaceAccessRequestStatus.Scan(value)
+}
+
+// Value implements the driver Valuer interface.
+func (ns NullWorkspaceAccessRequestStatus) Value() (driver.Value, error) {
+	if !ns.Valid {
+		return nil, nil
+	}
+	return string(ns.WorkspaceAccessRequestStatus), nil
+}
+
+func (e WorkspaceAccessRequestStatus) Valid() bool {
+	switch e {
+	case WorkspaceAccessRequestStatusWaiting,
+		WorkspaceAccessRequestStatusAccepted,
+		WorkspaceAccessRequestStatusDeclined,
+		WorkspaceAccessRequestStatusWithdrawn,
+		WorkspaceAccessRequestStatusTimedOut:
+		return true
+	}
+	return false
+}
+
+func AllWorkspaceAccessRequestStatusValues() []WorkspaceAccessRequestStatus {
+	return []WorkspaceAccessRequestStatus{
+		WorkspaceAccessRequestStatusWaiting,
+		WorkspaceAccessRequestStatusAccepted,
+		WorkspaceAccessRequestStatusDeclined,
+		WorkspaceAccessRequestStatusWithdrawn,
+		WorkspaceAccessRequestStatusTimedOut,
+	}
+}
+
 type WorkspaceAgentContextBodyKind string
 
 const (
@@ -5508,6 +5575,64 @@ func AllWorkspaceSecretSourceValues() []WorkspaceSecretSource {
 	return []WorkspaceSecretSource{
 		WorkspaceSecretSourceRequest,
 		WorkspaceSecretSourceCarryForward,
+	}
+}
+
+type WorkspaceShareEndCause string
+
+const (
+	WorkspaceShareEndCauseExpired WorkspaceShareEndCause = "expired"
+	WorkspaceShareEndCauseRevoked WorkspaceShareEndCause = "revoked"
+)
+
+func (e *WorkspaceShareEndCause) Scan(src interface{}) error {
+	switch s := src.(type) {
+	case []byte:
+		*e = WorkspaceShareEndCause(s)
+	case string:
+		*e = WorkspaceShareEndCause(s)
+	default:
+		return fmt.Errorf("unsupported scan type for WorkspaceShareEndCause: %T", src)
+	}
+	return nil
+}
+
+type NullWorkspaceShareEndCause struct {
+	WorkspaceShareEndCause WorkspaceShareEndCause `json:"workspace_share_end_cause"`
+	Valid                  bool                   `json:"valid"` // Valid is true if WorkspaceShareEndCause is not NULL
+}
+
+// Scan implements the Scanner interface.
+func (ns *NullWorkspaceShareEndCause) Scan(value interface{}) error {
+	if value == nil {
+		ns.WorkspaceShareEndCause, ns.Valid = "", false
+		return nil
+	}
+	ns.Valid = true
+	return ns.WorkspaceShareEndCause.Scan(value)
+}
+
+// Value implements the driver Valuer interface.
+func (ns NullWorkspaceShareEndCause) Value() (driver.Value, error) {
+	if !ns.Valid {
+		return nil, nil
+	}
+	return string(ns.WorkspaceShareEndCause), nil
+}
+
+func (e WorkspaceShareEndCause) Valid() bool {
+	switch e {
+	case WorkspaceShareEndCauseExpired,
+		WorkspaceShareEndCauseRevoked:
+		return true
+	}
+	return false
+}
+
+func AllWorkspaceShareEndCauseValues() []WorkspaceShareEndCause {
+	return []WorkspaceShareEndCause{
+		WorkspaceShareEndCauseExpired,
+		WorkspaceShareEndCauseRevoked,
 	}
 }
 
@@ -7548,6 +7673,26 @@ type Workspace struct {
 	TemplateDescription     string                  `db:"template_description" json:"template_description"`
 	GroupACLDisplayInfo     WorkspaceACLDisplayInfo `db:"group_acl_display_info" json:"group_acl_display_info"`
 	UserACLDisplayInfo      WorkspaceACLDisplayInfo `db:"user_acl_display_info" json:"user_acl_display_info"`
+}
+
+// A request by one user for time-limited access to another user's workspace, answered by the workspace owner.
+type WorkspaceAccessRequest struct {
+	ID             uuid.UUID `db:"id" json:"id"`
+	WorkspaceID    uuid.UUID `db:"workspace_id" json:"workspace_id"`
+	OrganizationID uuid.UUID `db:"organization_id" json:"organization_id"`
+	RequesterID    uuid.UUID `db:"requester_id" json:"requester_id"`
+	Reason         string    `db:"reason" json:"reason"`
+	// How long the access lasts once the request is accepted, in nanoseconds.
+	Duration   int64                        `db:"duration" json:"duration"`
+	Status     WorkspaceAccessRequestStatus `db:"status" json:"status"`
+	CreatedAt  time.Time                    `db:"created_at" json:"created_at"`
+	AnsweredAt sql.NullTime                 `db:"answered_at" json:"answered_at"`
+	AnsweredBy uuid.NullUUID                `db:"answered_by" json:"answered_by"`
+	// When the access given by an accepted request ends. Set on accept.
+	ShareExpiresAt sql.NullTime `db:"share_expires_at" json:"share_expires_at"`
+	// When the access given by an accepted request was removed, at its end time or earlier.
+	ShareEndedAt  sql.NullTime               `db:"share_ended_at" json:"share_ended_at"`
+	ShareEndCause NullWorkspaceShareEndCause `db:"share_end_cause" json:"share_end_cause"`
 }
 
 type WorkspaceAgent struct {

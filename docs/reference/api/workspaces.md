@@ -5,6 +5,239 @@ title: Workspaces
 
 <!-- DO NOT EDIT | GENERATED CONTENT -->
 
+## List my workspace access requests
+
+### Code samples
+
+```sh
+# Example request using curl
+curl -X GET http://coder-server:8080/api/experimental/workspace-access-requests \
+  -H 'Accept: application/json' \
+  -H 'Coder-Session-Token: API_KEY'
+```
+
+`GET /api/experimental/workspace-access-requests`
+
+Lists the access requests the caller made and the requests made for
+workspaces the caller owns, newest first.
+
+### Example responses
+
+> 200 Response
+
+```json
+[
+  {
+    "answered_at": "2019-08-24T14:15:22Z",
+    "created_at": "2019-08-24T14:15:22Z",
+    "duration_seconds": 0,
+    "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+    "organization_id": "7c60d51f-b44e-4682-87d6-449835ea4de6",
+    "reason": "string",
+    "requester_id": "5fe88a55-c92f-4e12-bd25-87bf15036ce9",
+    "requester_name": "string",
+    "share_end_cause": "expired",
+    "share_ended_at": "2019-08-24T14:15:22Z",
+    "share_expires_at": "2019-08-24T14:15:22Z",
+    "status": "waiting",
+    "workspace_id": "0967198e-ec7b-4c6b-b4d3-f71244cadbe9",
+    "workspace_name": "string",
+    "workspace_owner_id": "e7078695-5279-4c86-8774-3ac2367a2fc7"
+  }
+]
+```
+
+### Responses
+
+| Status | Meaning                                                 | Description | Schema                                                                                |
+|--------|---------------------------------------------------------|-------------|---------------------------------------------------------------------------------------|
+| 200    | [OK](https://tools.ietf.org/html/rfc7231#section-6.3.1) | OK          | array of [codersdk.WorkspaceAccessRequest](schemas.md#codersdkworkspaceaccessrequest) |
+
+<h3 id="list-my-workspace-access-requests-responseschema">Response Schema</h3>
+
+Status Code **200**
+
+| Name                   | Type                                                                                     | Required | Restrictions | Description                                                                                     |
+|------------------------|------------------------------------------------------------------------------------------|----------|--------------|-------------------------------------------------------------------------------------------------|
+| `[array item]`         | array                                                                                    | false    |              |                                                                                                 |
+| `» answered_at`        | string(date-time)                                                                        | false    |              |                                                                                                 |
+| `» created_at`         | string(date-time)                                                                        | false    |              |                                                                                                 |
+| `» duration_seconds`   | integer                                                                                  | false    |              | Duration seconds is how long the access lasts, counted from the moment the request is accepted. |
+| `» id`                 | string(uuid)                                                                             | false    |              |                                                                                                 |
+| `» organization_id`    | string(uuid)                                                                             | false    |              |                                                                                                 |
+| `» reason`             | string                                                                                   | false    |              |                                                                                                 |
+| `» requester_id`       | string(uuid)                                                                             | false    |              |                                                                                                 |
+| `» requester_name`     | string                                                                                   | false    |              |                                                                                                 |
+| `» share_end_cause`    | [codersdk.WorkspaceShareEndCause](schemas.md#codersdkworkspaceshareendcause)             | false    |              |                                                                                                 |
+| `» share_ended_at`     | string(date-time)                                                                        | false    |              | Share ended at is when that access was removed, at its end time or earlier.                     |
+| `» share_expires_at`   | string(date-time)                                                                        | false    |              | Share expires at is when the access given by an accepted request ends.                          |
+| `» status`             | [codersdk.WorkspaceAccessRequestStatus](schemas.md#codersdkworkspaceaccessrequeststatus) | false    |              |                                                                                                 |
+| `» workspace_id`       | string(uuid)                                                                             | false    |              |                                                                                                 |
+| `» workspace_name`     | string                                                                                   | false    |              |                                                                                                 |
+| `» workspace_owner_id` | string(uuid)                                                                             | false    |              |                                                                                                 |
+
+#### Enumerated Values
+
+| Property          | Value(s)                                                    |
+|-------------------|-------------------------------------------------------------|
+| `share_end_cause` | `expired`, `revoked`                                        |
+| `status`          | `accepted`, `declined`, `timed_out`, `waiting`, `withdrawn` |
+
+To perform this operation, you must be authenticated. [Learn more](authentication.md).
+
+## List access requests for a workspace
+
+### Code samples
+
+```sh
+# Example request using curl
+curl -X GET http://coder-server:8080/api/experimental/workspaces/{workspace}/access-requests \
+  -H 'Accept: application/json' \
+  -H 'Coder-Session-Token: API_KEY'
+```
+
+`GET /api/experimental/workspaces/{workspace}/access-requests`
+
+Lists every access request made for one workspace, newest first.
+Use it to show the workspace owner who asked for access and why.
+
+### Parameters
+
+| Name        | In   | Type         | Required | Description  |
+|-------------|------|--------------|----------|--------------|
+| `workspace` | path | string(uuid) | true     | Workspace ID |
+
+### Example responses
+
+> 200 Response
+
+```json
+[
+  {
+    "answered_at": "2019-08-24T14:15:22Z",
+    "created_at": "2019-08-24T14:15:22Z",
+    "duration_seconds": 0,
+    "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+    "organization_id": "7c60d51f-b44e-4682-87d6-449835ea4de6",
+    "reason": "string",
+    "requester_id": "5fe88a55-c92f-4e12-bd25-87bf15036ce9",
+    "requester_name": "string",
+    "share_end_cause": "expired",
+    "share_ended_at": "2019-08-24T14:15:22Z",
+    "share_expires_at": "2019-08-24T14:15:22Z",
+    "status": "waiting",
+    "workspace_id": "0967198e-ec7b-4c6b-b4d3-f71244cadbe9",
+    "workspace_name": "string",
+    "workspace_owner_id": "e7078695-5279-4c86-8774-3ac2367a2fc7"
+  }
+]
+```
+
+### Responses
+
+| Status | Meaning                                                 | Description | Schema                                                                                |
+|--------|---------------------------------------------------------|-------------|---------------------------------------------------------------------------------------|
+| 200    | [OK](https://tools.ietf.org/html/rfc7231#section-6.3.1) | OK          | array of [codersdk.WorkspaceAccessRequest](schemas.md#codersdkworkspaceaccessrequest) |
+
+<h3 id="list-access-requests-for-a-workspace-responseschema">Response Schema</h3>
+
+Status Code **200**
+
+| Name                   | Type                                                                                     | Required | Restrictions | Description                                                                                     |
+|------------------------|------------------------------------------------------------------------------------------|----------|--------------|-------------------------------------------------------------------------------------------------|
+| `[array item]`         | array                                                                                    | false    |              |                                                                                                 |
+| `» answered_at`        | string(date-time)                                                                        | false    |              |                                                                                                 |
+| `» created_at`         | string(date-time)                                                                        | false    |              |                                                                                                 |
+| `» duration_seconds`   | integer                                                                                  | false    |              | Duration seconds is how long the access lasts, counted from the moment the request is accepted. |
+| `» id`                 | string(uuid)                                                                             | false    |              |                                                                                                 |
+| `» organization_id`    | string(uuid)                                                                             | false    |              |                                                                                                 |
+| `» reason`             | string                                                                                   | false    |              |                                                                                                 |
+| `» requester_id`       | string(uuid)                                                                             | false    |              |                                                                                                 |
+| `» requester_name`     | string                                                                                   | false    |              |                                                                                                 |
+| `» share_end_cause`    | [codersdk.WorkspaceShareEndCause](schemas.md#codersdkworkspaceshareendcause)             | false    |              |                                                                                                 |
+| `» share_ended_at`     | string(date-time)                                                                        | false    |              | Share ended at is when that access was removed, at its end time or earlier.                     |
+| `» share_expires_at`   | string(date-time)                                                                        | false    |              | Share expires at is when the access given by an accepted request ends.                          |
+| `» status`             | [codersdk.WorkspaceAccessRequestStatus](schemas.md#codersdkworkspaceaccessrequeststatus) | false    |              |                                                                                                 |
+| `» workspace_id`       | string(uuid)                                                                             | false    |              |                                                                                                 |
+| `» workspace_name`     | string                                                                                   | false    |              |                                                                                                 |
+| `» workspace_owner_id` | string(uuid)                                                                             | false    |              |                                                                                                 |
+
+#### Enumerated Values
+
+| Property          | Value(s)                                                    |
+|-------------------|-------------------------------------------------------------|
+| `share_end_cause` | `expired`, `revoked`                                        |
+| `status`          | `accepted`, `declined`, `timed_out`, `waiting`, `withdrawn` |
+
+To perform this operation, you must be authenticated. [Learn more](authentication.md).
+
+## Ask for access to a workspace
+
+### Code samples
+
+```sh
+# Example request using curl
+curl -X POST http://coder-server:8080/api/experimental/workspaces/{workspace}/access-requests \
+  -H 'Content-Type: application/json' \
+  -H 'Accept: application/json' \
+  -H 'Coder-Session-Token: API_KEY'
+```
+
+`POST /api/experimental/workspaces/{workspace}/access-requests`
+
+Asks the owner of a workspace for access to it for a limited time.
+Use it when owner workspace access is disabled and an admin needs to
+connect to a workspace they do not own. The request gives no access
+until the workspace owner accepts it.
+
+> Body parameter
+
+```json
+{
+  "duration_seconds": 0,
+  "reason": "string"
+}
+```
+
+### Parameters
+
+| Name        | In   | Type                                                                                     | Required | Description    |
+|-------------|------|------------------------------------------------------------------------------------------|----------|----------------|
+| `workspace` | path | string(uuid)                                                                             | true     | Workspace ID   |
+| `body`      | body | [codersdk.CreateWorkspaceAccessRequest](schemas.md#codersdkcreateworkspaceaccessrequest) | true     | Access request |
+
+### Example responses
+
+> 201 Response
+
+```json
+{
+  "answered_at": "2019-08-24T14:15:22Z",
+  "created_at": "2019-08-24T14:15:22Z",
+  "duration_seconds": 0,
+  "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+  "organization_id": "7c60d51f-b44e-4682-87d6-449835ea4de6",
+  "reason": "string",
+  "requester_id": "5fe88a55-c92f-4e12-bd25-87bf15036ce9",
+  "requester_name": "string",
+  "share_end_cause": "expired",
+  "share_ended_at": "2019-08-24T14:15:22Z",
+  "share_expires_at": "2019-08-24T14:15:22Z",
+  "status": "waiting",
+  "workspace_id": "0967198e-ec7b-4c6b-b4d3-f71244cadbe9",
+  "workspace_name": "string",
+  "workspace_owner_id": "e7078695-5279-4c86-8774-3ac2367a2fc7"
+}
+```
+
+### Responses
+
+| Status | Meaning                                                      | Description | Schema                                                                       |
+|--------|--------------------------------------------------------------|-------------|------------------------------------------------------------------------------|
+| 201    | [Created](https://tools.ietf.org/html/rfc7231#section-6.3.2) | Created     | [codersdk.WorkspaceAccessRequest](schemas.md#codersdkworkspaceaccessrequest) |
+
+To perform this operation, you must be authenticated. [Learn more](authentication.md).
+
 ## Create user workspace by organization
 
 ### Code samples

@@ -1,0 +1,73 @@
+package sharescenario
+
+import (
+	"context"
+	"time"
+
+	"golang.org/x/xerrors"
+
+	"github.com/coder/coder/v2/codersdk"
+	"github.com/coder/coder/v2/testutil"
+)
+
+// Request asks for access to the workspace for d, acting as u.
+func (s *Scenario) Request(u *User, ws *Workspace, reason string, d time.Duration) (codersdk.WorkspaceAccessRequest, error) {
+	ctx := testutil.Context(s.t, testutil.WaitLong)
+	request, err := codersdk.NewExperimentalClient(u.Client).CreateWorkspaceAccessRequest(ctx, ws.ID, codersdk.CreateWorkspaceAccessRequest{
+		Reason:          reason,
+		DurationSeconds: int64(d.Seconds()),
+	})
+	s.Recorder.Record(recordTest, "%s asks for %s on %s: %s", u.Username, d, ws.Name, outcome(err))
+	return request, err
+}
+
+// Requested is Request for a test that only needs to know whether asking
+// worked.
+func (s *Scenario) Requested(u *User, ws *Workspace, reason string, d time.Duration) error {
+	_, err := s.Request(u, ws, reason, d)
+	return err
+}
+
+func findRequest(requests []codersdk.WorkspaceAccessRequest, ws *Workspace, requester *User) (codersdk.WorkspaceAccessRequest, bool) {
+	// Lists are newest first, so this is the requester's latest request.
+	for _, request := range requests {
+		if request.WorkspaceID == ws.ID && request.RequesterID == requester.ID {
+			return request, true
+		}
+	}
+	return codersdk.WorkspaceAccessRequest{}, false
+}
+
+// RequestIs passes when the viewer's own list shows the requester's latest
+// request for the workspace with the given status.
+func (*Scenario) RequestIs(viewer *User, ws *Workspace, requester *User, status codersdk.WorkspaceAccessRequestStatus) Condition {
+	return func(ctx context.Context) error {
+		requests, err := codersdk.NewExperimentalClient(viewer.Client).WorkspaceAccessRequests(ctx)
+		if err != nil {
+			return xerrors.Errorf("%s lists requests: %w", viewer.Username, err)
+		}
+		request, ok := findRequest(requests, ws, requester)
+		if !ok {
+			return xerrors.Errorf("%s sees no request by %s for %s", viewer.Username, requester.Username, ws.Name)
+		}
+		if request.Status != status {
+			return xerrors.Errorf("%s sees the request by %s for %s as %q, want %q", viewer.Username, requester.Username, ws.Name, request.Status, status)
+		}
+		return nil
+	}
+}
+
+// SeesNoRequest passes when the viewer's own list has no request by the
+// requester for the workspace.
+func (*Scenario) SeesNoRequest(viewer *User, ws *Workspace, requester *User) Condition {
+	return func(ctx context.Context) error {
+		requests, err := codersdk.NewExperimentalClient(viewer.Client).WorkspaceAccessRequests(ctx)
+		if err != nil {
+			return xerrors.Errorf("%s lists requests: %w", viewer.Username, err)
+		}
+		if request, ok := findRequest(requests, ws, requester); ok {
+			return xerrors.Errorf("%s sees a %q request by %s for %s", viewer.Username, request.Status, requester.Username, ws.Name)
+		}
+		return nil
+	}
+}

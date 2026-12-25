@@ -4128,6 +4128,30 @@ func (m queryMetricsStore) GetWorkspaceACLByID(ctx context.Context, id uuid.UUID
 	return r0, r1
 }
 
+func (m queryMetricsStore) GetWorkspaceAccessRequestByID(ctx context.Context, id uuid.UUID) (database.WorkspaceAccessRequest, error) {
+	start := time.Now()
+	r0, r1 := m.s.GetWorkspaceAccessRequestByID(ctx, id)
+	m.queryLatencies.WithLabelValues("GetWorkspaceAccessRequestByID").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "GetWorkspaceAccessRequestByID").Inc()
+	return r0, r1
+}
+
+func (m queryMetricsStore) GetWorkspaceAccessRequestsByWorkspaceID(ctx context.Context, workspaceID uuid.UUID) ([]database.WorkspaceAccessRequest, error) {
+	start := time.Now()
+	r0, r1 := m.s.GetWorkspaceAccessRequestsByWorkspaceID(ctx, workspaceID)
+	m.queryLatencies.WithLabelValues("GetWorkspaceAccessRequestsByWorkspaceID").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "GetWorkspaceAccessRequestsByWorkspaceID").Inc()
+	return r0, r1
+}
+
+func (m queryMetricsStore) GetWorkspaceAccessRequestsForUser(ctx context.Context, userID uuid.UUID) ([]database.WorkspaceAccessRequest, error) {
+	start := time.Now()
+	r0, r1 := m.s.GetWorkspaceAccessRequestsForUser(ctx, userID)
+	m.queryLatencies.WithLabelValues("GetWorkspaceAccessRequestsForUser").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "GetWorkspaceAccessRequestsForUser").Inc()
+	return r0, r1
+}
+
 func (m queryMetricsStore) GetWorkspaceAgentAndWorkspaceByID(ctx context.Context, id uuid.UUID) (database.GetWorkspaceAgentAndWorkspaceByIDRow, error) {
 	start := time.Now()
 	r0, r1 := m.s.GetWorkspaceAgentAndWorkspaceByID(ctx, id)
@@ -5341,6 +5365,14 @@ func (m queryMetricsStore) InsertWorkspace(ctx context.Context, arg database.Ins
 	r0, r1 := m.s.InsertWorkspace(ctx, arg)
 	m.queryLatencies.WithLabelValues("InsertWorkspace").Observe(time.Since(start).Seconds())
 	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "InsertWorkspace").Inc()
+	return r0, r1
+}
+
+func (m queryMetricsStore) InsertWorkspaceAccessRequest(ctx context.Context, arg database.InsertWorkspaceAccessRequestParams) (database.WorkspaceAccessRequest, error) {
+	start := time.Now()
+	r0, r1 := m.s.InsertWorkspaceAccessRequest(ctx, arg)
+	m.queryLatencies.WithLabelValues("InsertWorkspaceAccessRequest").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "InsertWorkspaceAccessRequest").Inc()
 	return r0, r1
 }
 

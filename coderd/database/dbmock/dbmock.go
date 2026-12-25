@@ -7855,6 +7855,51 @@ func (mr *MockStoreMockRecorder) GetWorkspaceACLByID(ctx, id any) *gomock.Call {
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetWorkspaceACLByID", reflect.TypeOf((*MockStore)(nil).GetWorkspaceACLByID), ctx, id)
 }
 
+// GetWorkspaceAccessRequestByID mocks base method.
+func (m *MockStore) GetWorkspaceAccessRequestByID(ctx context.Context, id uuid.UUID) (database.WorkspaceAccessRequest, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetWorkspaceAccessRequestByID", ctx, id)
+	ret0, _ := ret[0].(database.WorkspaceAccessRequest)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetWorkspaceAccessRequestByID indicates an expected call of GetWorkspaceAccessRequestByID.
+func (mr *MockStoreMockRecorder) GetWorkspaceAccessRequestByID(ctx, id any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetWorkspaceAccessRequestByID", reflect.TypeOf((*MockStore)(nil).GetWorkspaceAccessRequestByID), ctx, id)
+}
+
+// GetWorkspaceAccessRequestsByWorkspaceID mocks base method.
+func (m *MockStore) GetWorkspaceAccessRequestsByWorkspaceID(ctx context.Context, workspaceID uuid.UUID) ([]database.WorkspaceAccessRequest, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetWorkspaceAccessRequestsByWorkspaceID", ctx, workspaceID)
+	ret0, _ := ret[0].([]database.WorkspaceAccessRequest)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetWorkspaceAccessRequestsByWorkspaceID indicates an expected call of GetWorkspaceAccessRequestsByWorkspaceID.
+func (mr *MockStoreMockRecorder) GetWorkspaceAccessRequestsByWorkspaceID(ctx, workspaceID any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetWorkspaceAccessRequestsByWorkspaceID", reflect.TypeOf((*MockStore)(nil).GetWorkspaceAccessRequestsByWorkspaceID), ctx, workspaceID)
+}
+
+// GetWorkspaceAccessRequestsForUser mocks base method.
+func (m *MockStore) GetWorkspaceAccessRequestsForUser(ctx context.Context, userID uuid.UUID) ([]database.WorkspaceAccessRequest, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetWorkspaceAccessRequestsForUser", ctx, userID)
+	ret0, _ := ret[0].([]database.WorkspaceAccessRequest)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetWorkspaceAccessRequestsForUser indicates an expected call of GetWorkspaceAccessRequestsForUser.
+func (mr *MockStoreMockRecorder) GetWorkspaceAccessRequestsForUser(ctx, userID any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetWorkspaceAccessRequestsForUser", reflect.TypeOf((*MockStore)(nil).GetWorkspaceAccessRequestsForUser), ctx, userID)
+}
+
 // GetWorkspaceAgentAndWorkspaceByID mocks base method.
 func (m *MockStore) GetWorkspaceAgentAndWorkspaceByID(ctx context.Context, id uuid.UUID) (database.GetWorkspaceAgentAndWorkspaceByIDRow, error) {
 	m.ctrl.T.Helper()
@@ -10132,6 +10177,21 @@ func (m *MockStore) InsertWorkspace(ctx context.Context, arg database.InsertWork
 func (mr *MockStoreMockRecorder) InsertWorkspace(ctx, arg any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "InsertWorkspace", reflect.TypeOf((*MockStore)(nil).InsertWorkspace), ctx, arg)
+}
+
+// InsertWorkspaceAccessRequest mocks base method.
+func (m *MockStore) InsertWorkspaceAccessRequest(ctx context.Context, arg database.InsertWorkspaceAccessRequestParams) (database.WorkspaceAccessRequest, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "InsertWorkspaceAccessRequest", ctx, arg)
+	ret0, _ := ret[0].(database.WorkspaceAccessRequest)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// InsertWorkspaceAccessRequest indicates an expected call of InsertWorkspaceAccessRequest.
+func (mr *MockStoreMockRecorder) InsertWorkspaceAccessRequest(ctx, arg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "InsertWorkspaceAccessRequest", reflect.TypeOf((*MockStore)(nil).InsertWorkspaceAccessRequest), ctx, arg)
 }
 
 // InsertWorkspaceAgent mocks base method.

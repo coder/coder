@@ -9079,6 +9079,22 @@ This is required on creation to enable a user-flow of validating a template work
 | `name`        | string  | false    |              |             |
 | `value`       | string  | false    |              |             |
 
+## codersdk.CreateWorkspaceAccessRequest
+
+```json
+{
+  "duration_seconds": 0,
+  "reason": "string"
+}
+```
+
+### Properties
+
+| Name               | Type    | Required | Restrictions | Description                                            |
+|--------------------|---------|----------|--------------|--------------------------------------------------------|
+| `duration_seconds` | integer | false    |              |                                                        |
+| `reason`           | string  | false    |              | Reason tells the workspace owner why access is needed. |
+
 ## codersdk.CreateWorkspaceBuildOnSuccessRequest
 
 ```json
@@ -21169,6 +21185,69 @@ Deprecated: use `shareable_workspace_owners` instead|
 | `group` | array of [codersdk.WorkspaceGroup](#codersdkworkspacegroup) | false    |              |             |
 | `users` | array of [codersdk.WorkspaceUser](#codersdkworkspaceuser)   | false    |              |             |
 
+## codersdk.WorkspaceAccessRequest
+
+```json
+{
+  "answered_at": "2019-08-24T14:15:22Z",
+  "created_at": "2019-08-24T14:15:22Z",
+  "duration_seconds": 0,
+  "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+  "organization_id": "7c60d51f-b44e-4682-87d6-449835ea4de6",
+  "reason": "string",
+  "requester_id": "5fe88a55-c92f-4e12-bd25-87bf15036ce9",
+  "requester_name": "string",
+  "share_end_cause": "expired",
+  "share_ended_at": "2019-08-24T14:15:22Z",
+  "share_expires_at": "2019-08-24T14:15:22Z",
+  "status": "waiting",
+  "workspace_id": "0967198e-ec7b-4c6b-b4d3-f71244cadbe9",
+  "workspace_name": "string",
+  "workspace_owner_id": "e7078695-5279-4c86-8774-3ac2367a2fc7"
+}
+```
+
+### Properties
+
+| Name                 | Type                                                                           | Required | Restrictions | Description                                                                                     |
+|----------------------|--------------------------------------------------------------------------------|----------|--------------|-------------------------------------------------------------------------------------------------|
+| `answered_at`        | string                                                                         | false    |              |                                                                                                 |
+| `created_at`         | string                                                                         | false    |              |                                                                                                 |
+| `duration_seconds`   | integer                                                                        | false    |              | Duration seconds is how long the access lasts, counted from the moment the request is accepted. |
+| `id`                 | string                                                                         | false    |              |                                                                                                 |
+| `organization_id`    | string                                                                         | false    |              |                                                                                                 |
+| `reason`             | string                                                                         | false    |              |                                                                                                 |
+| `requester_id`       | string                                                                         | false    |              |                                                                                                 |
+| `requester_name`     | string                                                                         | false    |              |                                                                                                 |
+| `share_end_cause`    | [codersdk.WorkspaceShareEndCause](#codersdkworkspaceshareendcause)             | false    |              |                                                                                                 |
+| `share_ended_at`     | string                                                                         | false    |              | Share ended at is when that access was removed, at its end time or earlier.                     |
+| `share_expires_at`   | string                                                                         | false    |              | Share expires at is when the access given by an accepted request ends.                          |
+| `status`             | [codersdk.WorkspaceAccessRequestStatus](#codersdkworkspaceaccessrequeststatus) | false    |              |                                                                                                 |
+| `workspace_id`       | string                                                                         | false    |              |                                                                                                 |
+| `workspace_name`     | string                                                                         | false    |              |                                                                                                 |
+| `workspace_owner_id` | string                                                                         | false    |              |                                                                                                 |
+
+#### Enumerated Values
+
+| Property          | Value(s)                                                    |
+|-------------------|-------------------------------------------------------------|
+| `share_end_cause` | `expired`, `revoked`                                        |
+| `status`          | `accepted`, `declined`, `timed_out`, `waiting`, `withdrawn` |
+
+## codersdk.WorkspaceAccessRequestStatus
+
+```json
+"waiting"
+```
+
+### Properties
+
+#### Enumerated Values
+
+| Value(s)                                                    |
+|-------------------------------------------------------------|
+| `accepted`, `declined`, `timed_out`, `waiting`, `withdrawn` |
+
 ## codersdk.WorkspaceAgent
 
 ```json
@@ -23111,6 +23190,20 @@ Deprecated: Remove in the future!|
 | `file_path` | string  | false    |              | The path to write the secret to inside the workspace. Empty means no file is written. Deployments may disable file path delivery.  |
 | `name`      | string  | false    |              |                                                                                                                                    |
 | `value`     | string  | false    |              | The plaintext secret. A null value removes the secret. An empty string sets an empty secret.                                       |
+
+## codersdk.WorkspaceShareEndCause
+
+```json
+"expired"
+```
+
+### Properties
+
+#### Enumerated Values
+
+| Value(s)             |
+|----------------------|
+| `expired`, `revoked` |
 
 ## codersdk.WorkspaceSharingSettings
 
