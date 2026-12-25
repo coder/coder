@@ -42,7 +42,6 @@ import {
 import { useDashboard } from "#/modules/dashboard/useDashboard";
 import { getOSKey, isMac } from "#/utils/platform";
 import {
-	AGENT_CHAT_STATUS_GROUP_ORDER,
 	AGENT_CHAT_STATUS_ORDER,
 	type AgentSidebarFilters,
 	DEFAULT_AGENT_SIDEBAR_FILTERS,
@@ -54,7 +53,6 @@ import {
 	clickableHandleDragSensors,
 	refocusKeyboardSortableDrag,
 } from "../../../utils/sortableDrag";
-import { getTimeGroup, TIME_GROUPS } from "../../../utils/timeGroups";
 import { canManageChat } from "../../ChatActionsMenuItems";
 import { useMoveChatToProject } from "../../MoveToProjectMenuItems";
 import { FilterPopover } from "../filters/FilterPopover";
@@ -75,7 +73,6 @@ import {
 	ChatDragPreview,
 	DraggableChatTreeNode,
 } from "../tree/DraggableChatTreeNode";
-import { getChatStatusDisplay } from "../tree/statusConfig";
 import { ChatDragAnnouncer } from "./ChatDragAnnouncer";
 import { ChatDropArea } from "./ChatDropArea";
 import {
@@ -83,6 +80,7 @@ import {
 	getSectionToggleTestId,
 	PINNED_SECTION_KEY,
 } from "./ChatSectionHeader";
+import { SHARED_WITH_YOU_SECTION_KEY } from "./chatSections";
 import { LoadMoreSentinel } from "./LoadMoreSentinel";
 import { PinnedSection } from "./PinnedSection";
 import { type ProjectAction, projectLabelOf } from "./ProjectFolders";
@@ -99,8 +97,7 @@ import { getOrganizationLabels, groupChatsByProject } from "./projectGrouping";
 import { SectionSwitcher } from "./SectionSwitcher";
 import { SidebarSectionHeader } from "./SidebarSectionHeader";
 import { UserSidebarFooter } from "./UserSidebarFooter";
-
-const SHARED_WITH_YOU_SECTION_KEY = "Shared with you";
+import { useStableChatSections } from "./useStableChatSections";
 
 type ChatsPanelProps = {
 	readonly chatProjectsEnabled: boolean;
@@ -223,6 +220,20 @@ export const ChatsPanel: React.FC<ChatsPanelProps> = ({
 	const sharedWithYouChats = unfiledChats.filter(
 		(chat) => !canManageChat(chat, currentUserId),
 	);
+	const {
+		chatSections,
+		sharedWithYouChats: stableSharedWithYouChats,
+		isOrderFrozen,
+		listProps: listInteractionProps,
+		onDragStart: startChatDrag,
+		onDragEnd: endChatDrag,
+	} = useStableChatSections({
+		ownChats: unfiledOwnedChats,
+		sharedChats: sharedWithYouChats,
+		sidebarFilters,
+		chatById,
+		activeChatId,
+	});
 	const { chatsByProjectId: pinnedChatsByProjectId } = groupChatsByProject(
 		pinnedChats,
 		projectSummaries,
@@ -290,6 +301,7 @@ export const ChatsPanel: React.FC<ChatsPanelProps> = ({
 	};
 
 	const handleDragEnd = (event: DragEndEvent) => {
+		endChatDrag();
 		const { source, target } = event.operation;
 		if (event.canceled) {
 			return;
@@ -429,26 +441,9 @@ export const ChatsPanel: React.FC<ChatsPanelProps> = ({
 		onOpenRenameDialog,
 		dragInstructionsId,
 		projectLabelById,
+		isOrderFrozen,
 	};
 
-	const chatSections = (
-		sidebarFilters.groupBy === "chat_status"
-			? AGENT_CHAT_STATUS_GROUP_ORDER.map((status) => {
-					const label = getChatStatusDisplay(status).label;
-					return {
-						key: label,
-						label,
-						chats: unfiledOwnedChats.filter((chat) => chat.status === status),
-					};
-				})
-			: TIME_GROUPS.map((group) => ({
-					key: group,
-					label: group,
-					chats: unfiledOwnedChats.filter(
-						(chat) => getTimeGroup(chat.updated_at) === group,
-					),
-				}))
-	).filter((section) => section.chats.length > 0);
 	// Project chats live only in their folders, so a Chats section whose
 	// chats are all filed is empty. While projects load, chats with a project
 	// are held back, so the section is not known to be empty yet.
@@ -614,6 +609,7 @@ export const ChatsPanel: React.FC<ChatsPanelProps> = ({
 					// scrollbar, onto the row controls (actions menu, timestamp,
 					// indicators). Disable it so those controls stay clickable.
 					scrollThumbClassName="before:hidden"
+					{...listInteractionProps}
 					viewportClassName={cn(
 						"mask-[linear-gradient(to_bottom,transparent_0,black_20px,black_calc(100%-20px),transparent_100%)]",
 						"[-webkit-mask-image:linear-gradient(to_bottom,transparent_0,black_20px,black_calc(100%-20px),transparent_100%)]",
@@ -632,6 +628,7 @@ export const ChatsPanel: React.FC<ChatsPanelProps> = ({
 							SyncDragTargetOnScroll,
 						]}
 						modifiers={[RestrictToVerticalAxis]}
+						onDragStart={startChatDrag}
 						onDragOver={(_event, manager) =>
 							refocusKeyboardSortableDrag(manager)
 						}
@@ -734,11 +731,11 @@ export const ChatsPanel: React.FC<ChatsPanelProps> = ({
 												</div>
 											) : (
 												<>
-													{sharedWithYouChats.length > 0 && (
+													{stableSharedWithYouChats.length > 0 && (
 														<div className="not-first:mt-3">
 															<ChatSectionHeader
 																label={SHARED_WITH_YOU_SECTION_KEY}
-																count={sharedWithYouChats.length}
+																count={stableSharedWithYouChats.length}
 																expanded={
 																	!collapsedSections[
 																		SHARED_WITH_YOU_SECTION_KEY
@@ -755,7 +752,7 @@ export const ChatsPanel: React.FC<ChatsPanelProps> = ({
 																SHARED_WITH_YOU_SECTION_KEY
 															] && (
 																<div className="flex flex-col gap-0.5">
-																	{sharedWithYouChats.map((chat) => (
+																	{stableSharedWithYouChats.map((chat) => (
 																		<ChatTreeNode key={chat.id} chat={chat} />
 																	))}
 																</div>
