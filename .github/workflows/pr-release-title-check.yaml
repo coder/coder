@@ -1,0 +1,106 @@
+# Ensures that only bug fixes are cherry-picked to release branches.
+# PRs targeting release/* must have a title starting with "fix:" or "fix(scope):".
+#
+# Every 15 minutes, and on demand, it looks at every open PR into a release/*
+# branch and comments on the ones whose title is not a fix. It runs on a
+# schedule and not on pull request events, so it always runs the default
+# branch's copy and can comment on PRs from forks, without
+# pull_request_target. Nothing is checked out and no PR content runs.
+name: PR Release Title Check
+
+on:
+  schedule:
+    - cron: "5,20,35,50 * * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+jobs:
+  check-titles:
+    permissions:
+      pull-requests: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Harden Runner
+        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
+        with:
+          egress-policy: audit
+
+      - name: Check release branch PR titles for bug fixes
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const repo = { owner: context.repo.owner, repo: context.repo.repo };
+            const marker = "<!-- cherry-pick-check -->";
+
+            const open = await github.paginate(github.rest.pulls.list, {
+              ...repo,
+              state: "open",
+              per_page: 100,
+            });
+            const releasePRs = open.filter((pr) => pr.base.ref.startsWith("release/"));
+            console.log(`${releasePRs.length} open PR(s) target a release branch.`);
+
+            for (const pr of releasePRs) {
+              const title = pr.title;
+              const prNumber = pr.number;
+              const baseBranch = pr.base.ref;
+              const author = pr.user.login;
+
+              // Match conventional commit "fix:" or "fix(scope):" prefix.
+              if (/^fix(\(.+\))?:/.test(title)) {
+                continue;
+              }
+
+              const body = [
+                marker,
+                `👋 Hey @${author}!`,
+                "",
+                `This PR is targeting the \`${baseBranch}\` release branch, but its title does not start with \`fix:\` or \`fix(scope):\`.`,
+                "",
+                "Only **bug fixes** should be cherry-picked to release branches. If this is a bug fix, please update the PR title to match the conventional commit format:",
+                "",
+                "```",
+                "fix: description of the bug fix",
+                "fix(scope): description of the bug fix",
+                "```",
+                "",
+                "If this is **not** a bug fix, it likely should not target a release branch.",
+              ].join("\n");
+
+              const comments = await github.paginate(github.rest.issues.listComments, {
+                ...repo,
+                issue_number: prNumber,
+                per_page: 100,
+              });
+              const existingComment = comments.find(
+                (c) => c.body && c.body.includes(marker),
+              );
+
+              // The comment is rewritten only when its text changes (the PR
+              // was retargeted), so a PR isn't edited every run.
+              if (!existingComment) {
+                console.log(`PR #${prNumber}: commenting.`);
+                await github.rest.issues.createComment({
+                  ...repo,
+                  issue_number: prNumber,
+                  body,
+                });
+              } else if (existingComment.body !== body) {
+                console.log(`PR #${prNumber}: updating comment ${existingComment.id}.`);
+                await github.rest.issues.updateComment({
+                  ...repo,
+                  comment_id: existingComment.id,
+                  body,
+                });
+              }
+
+              core.warning(
+                `PR #${prNumber} targets ${baseBranch} but is not a bug fix. Title must start with "fix:" or "fix(scope):".`,
+              );
+            }
