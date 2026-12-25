@@ -14,6 +14,7 @@ import {
 	menuItemClass,
 	menuSeparatorClass,
 	menuSubContentOffsets,
+	withMenuInputTracking,
 } from "../DropdownMenu/menuClasses";
 
 export const ContextMenu = ContextMenuPrimitive.Root;
@@ -48,11 +49,12 @@ export const ContextMenuRadioGroup = ContextMenuPrimitive.RadioGroup;
 
 export const ContextMenuContent: React.FC<
 	React.ComponentProps<typeof ContextMenuPrimitive.Content>
-> = ({ className, ...props }) => {
+> = ({ className, onPointerMove, onKeyDown, ...props }) => {
 	return (
 		<ContextMenuPrimitive.Portal>
 			<ContextMenuPrimitive.Content
 				className={cn(menuContentClass, className)}
+				{...withMenuInputTracking({ onPointerMove, onKeyDown })}
 				{...props}
 			/>
 		</ContextMenuPrimitive.Portal>
@@ -98,12 +100,13 @@ export const ContextMenuSubTrigger: React.FC<
 
 export const ContextMenuSubContent: React.FC<
 	React.ComponentProps<typeof ContextMenuPrimitive.SubContent>
-> = ({ className, ...props }) => {
+> = ({ className, onPointerMove, onKeyDown, ...props }) => {
 	return (
 		<ContextMenuPrimitive.Portal>
 			<ContextMenuPrimitive.SubContent
 				className={cn(menuContentClass, className)}
 				{...menuSubContentOffsets}
+				{...withMenuInputTracking({ onPointerMove, onKeyDown })}
 				{...props}
 			/>
 		</ContextMenuPrimitive.Portal>

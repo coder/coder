@@ -51,6 +51,22 @@ describe("DropdownMenu", () => {
 		expect(onOpenChange).toHaveBeenLastCalledWith(false);
 	});
 
+	// The item focus ring is hidden only while the menu carries this marker.
+	it("marks pointer-driven focus until a key is pressed", async () => {
+		const user = userEvent.setup();
+		renderMenu();
+
+		await user.click(screen.getByRole("button", { name: "Actions" }));
+		const item = await screen.findByRole("menuitem", { name: "Settings" });
+		const menu = screen.getByRole("menu");
+
+		await user.hover(item);
+		expect(menu).toHaveAttribute("data-pointer-input");
+
+		await user.keyboard("{ArrowDown}");
+		expect(menu).not.toHaveAttribute("data-pointer-input");
+	});
+
 	it("closes without activating the element clicked outside", async () => {
 		const user = userEvent.setup();
 		const { onOpenChange, onPageAction } = renderMenu();
