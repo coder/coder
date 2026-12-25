@@ -1707,6 +1707,10 @@ RACE_PARALLEL_TESTS := $(or $(TEST_NUM_PARALLEL_TESTS),4)
 GOTEST_TIMEOUT := $(or $(TEST_TIMEOUT),25m)
 GOTEST_FLAGS = -tags=testsmallbatch -v -timeout $(GOTEST_TIMEOUT) -p $(TEST_PARALLEL_PACKAGES) -parallel=$(TEST_PARALLEL_TESTS)
 
+ifdef CACHE_PROFILE_GRAPH
+GOTEST_FLAGS += -debug-actiongraph=$(CACHE_PROFILE_GRAPH)
+endif
+
 # The most common use is to set TEST_COUNT=1 to avoid Go's test cache.
 ifdef TEST_COUNT
 GOTEST_FLAGS += -count=$(TEST_COUNT)
@@ -1737,6 +1741,11 @@ GOTEST_FLAGS += -memprofile=$(TEST_MEMPROFILE)
 endif
 
 TEST_PACKAGES ?= ./...
+
+.PHONY: profile-test-driver
+profile-test-driver:
+	$(GIT_FLAGS) gotestsum --format standard-quiet --raw-command -- \
+		"$${PROFILE_DRIVER}" test -json $(GOTEST_FLAGS) $(TEST_PACKAGES)
 
 test:
 ifdef TEST_PG_SHARDS

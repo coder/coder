@@ -721,12 +721,43 @@ jobs:
         with:
           api-key: ${{ secrets.DATADOG_API_KEY }}
 
+  # PR-only experiment: a single build, never restored from a branch cache.
+  cache-driver:
+    runs-on: ${{ github.repository_owner == 'coder' && 'depot-ubuntu-22.04-16' || 'ubuntu-latest' }}
+    if: github.event_name == 'pull_request'
+    outputs:
+      digest: ${{ steps.build.outputs.digest }}
+      artifact: ${{ steps.upload.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-go-paths
+      - uses: ./.github/actions/setup-mise
+        with:
+          install-args: go
+      - id: build
+        shell: bash
+        run: |
+          python3 .github/scripts/profile-test-cache.py --build
+          echo "digest=$(sha256sum "$RUNNER_TEMP/go-probe" | cut -d ' ' -f1)" >> "$GITHUB_OUTPUT"
+      - id: upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: go-probe-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/go-probe
+          retention-days: 1
+          if-no-files-found: error
+
   test-go-pg:
     # make sure to adjust NUM_PARALLEL_PACKAGES and NUM_PARALLEL_TESTS below
     # when changing runner sizes
     runs-on: ${{ matrix.os == 'ubuntu-latest' && github.repository_owner == 'coder' && 'depot-ubuntu-22.04-16' || matrix.os == 'windows-2022' && github.repository_owner == 'coder' && 'depot-windows-2022-16' || matrix.os }}
-    needs: changes
-    if: needs.changes.outputs.go == 'true' || needs.changes.outputs.ci == 'true' || github.ref == 'refs/heads/main'
+    needs: [changes, cache-driver]
+    if: >-
+      !cancelled() && needs.changes.result == 'success' &&
+      (needs.cache-driver.result == 'success' || needs.cache-driver.result == 'skipped') &&
+      (needs.changes.outputs.go == 'true' || needs.changes.outputs.ci == 'true' || github.ref == 'refs/heads/main')
     # This timeout must be greater than the timeout set by `go test` in
     # `make test` to ensure we receive a trace of running goroutines.
     # Leave at least 5 minutes after the Go timeout fires, counting the
@@ -735,9 +766,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os:
-          - ubuntu-latest
-          - windows-2022
+        include:
+          - { os: ubuntu-latest, trial: stock1 }
+          - { os: ubuntu-latest, trial: probe1 }
+          - { os: ubuntu-latest, trial: probe2 }
+          - { os: ubuntu-latest, trial: probe3 }
+          - { os: ubuntu-latest, trial: probe4 }
+          - { os: windows-2022, trial: windows }
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -809,9 +844,34 @@ jobs:
         # https://github.com/actions/runner-images/issues/8755
         run: mkdir -p "R:/temp/embedded-pg"
 
+      - name: Fetch same-run Go probe
+        if: startsWith(matrix.trial, 'probe') && needs.cache-driver.result == 'success'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.cache-driver.outputs.artifact }}
+          merge-multiple: true
+          path: ${{ runner.temp }}/driver
+      - name: Verify Go probe
+        if: startsWith(matrix.trial, 'probe') && needs.cache-driver.result == 'success'
+        shell: bash
+        env:
+          EXPECTED: ${{ needs.cache-driver.outputs.digest }}
+        run: |
+          probe="$RUNNER_TEMP/driver/go-probe"
+          [[ -f "$probe" ]] || { echo '::error::Missing driver'; exit 1; }
+          [[ "$(sha256sum "$probe" | cut -d ' ' -f1)" == "$EXPECTED" ]] || { echo '::error::Driver checksum mismatch'; exit 1; }
+          chmod 700 "$probe"
+          GOROOT=$(go env GOROOT)
+          export GOROOT
+          version=$(go version)
+          actual=$("$probe" version) || { echo '::error::Driver did not start'; exit 1; }
+          [[ "$actual" == "$version" ]] || { echo '::error::Go version mismatch'; exit 1; }
+
       - name: Test with PostgreSQL Database (Linux)
         if: runner.os == 'Linux'
         uses: ./.github/actions/test-go-pg
+        env:
+          CACHE_TRIAL: ${{ matrix.trial }}
         with:
           fastclone: "true"
           postgres-version: "13"
@@ -854,7 +914,7 @@ jobs:
       - name: Upload failed test db dumps
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: failed-test-db-dump-${{matrix.os}}
+          name: failed-test-db-dump-${{matrix.os}}-${{ matrix.trial }}
           path: "**/*.test.sql"
 
       - name: Upload Test Cache
@@ -874,7 +934,7 @@ jobs:
         timeout-minutes: 1
         continue-on-error: true
         uses: ./.github/actions/upload-datadog
-        if: success() || failure()
+        if: (success() || failure()) && (matrix.trial == 'stock1' || matrix.trial == 'windows')
         with:
           api-key: ${{ secrets.DATADOG_API_KEY }}
 
@@ -1415,6 +1475,7 @@ jobs:
       - lint-docs
       - lint-actions
       - gen
+      - cache-driver
       - test-go-pg
       - test-go-pg-17
       - test-go-race-pg
@@ -1437,6 +1498,7 @@ jobs:
           echo "- lint-docs: ${{ needs.lint-docs.result }}"
           echo "- lint-actions: ${{ needs.lint-actions.result }}"
           echo "- gen: ${{ needs.gen.result }}"
+          echo "- cache-driver: ${{ needs.cache-driver.result }}"
           echo "- test-go-pg: ${{ needs.test-go-pg.result }}"
           echo "- test-go-pg-17: ${{ needs.test-go-pg-17.result }}"
           echo "- test-go-race-pg: ${{ needs.test-go-race-pg.result }}"
