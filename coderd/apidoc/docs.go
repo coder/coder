@@ -3208,6 +3208,7 @@ const docTemplate = `{
         },
         "/api/experimental/workspace-access-requests": {
             "get": {
+                "description": "Lists the access requests the caller made and the requests made for\nworkspaces the caller owns, newest first.",
                 "produces": [
                     "application/json"
                 ],
@@ -3341,6 +3342,7 @@ const docTemplate = `{
         },
         "/api/experimental/workspaces/{workspace}/access-requests": {
             "get": {
+                "description": "Lists every access request made for one workspace, newest first.\nUse it to show the workspace owner who asked for access and why.",
                 "produces": [
                     "application/json"
                 ],
@@ -3377,6 +3379,7 @@ const docTemplate = `{
                 ]
             },
             "post": {
+                "description": "Asks the owner of a workspace for access to it for a limited time.\nUse it when owner workspace access is disabled and an admin needs to\nconnect to a workspace they do not own. The request gives no access\nuntil the workspace owner accepts it.",
                 "consumes": [
                     "application/json"
                 ],
