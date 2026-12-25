@@ -10,6 +10,7 @@ import {
 	TooltipContent,
 	TooltipTrigger,
 } from "#/components/Tooltip/Tooltip";
+import { isForcedOn } from "../utils/mcpSelection";
 import {
 	countMCPServersNeedingSignIn,
 	getMCPMenuServers,
@@ -30,7 +31,9 @@ const MCPServerMenuRow: React.FC<MCPServerMenuRowProps> = ({
 	isDisabled,
 	onToggle,
 }) => {
-	const isForceOn = server.availability === "force_on";
+	// Read-only menus show the chat's recorded selection, so the viewer's
+	// own Force On grants must not add locks.
+	const isForceOn = onToggle !== undefined && isForcedOn(server);
 	let switchLabel = `Enable ${server.display_name}`;
 	if (isForceOn) {
 		switchLabel = `${server.display_name} always on`;
@@ -93,8 +96,8 @@ type MCPServersMenuContentProps = {
 };
 
 /**
- * Without `onToggle` the switches are read-only; without
- * `onManageConnections` the link is hidden.
+ * Without `onToggle` the switches are read-only and show only
+ * `selectedServerIds`; without `onManageConnections` the link is hidden.
  */
 export const MCPServersMenuContent: React.FC<MCPServersMenuContentProps> = ({
 	servers,
@@ -103,7 +106,7 @@ export const MCPServersMenuContent: React.FC<MCPServersMenuContentProps> = ({
 	onToggle,
 	onManageConnections,
 }) => {
-	const rows = getMCPMenuServers(servers, selectedServerIds);
+	const rows = getMCPMenuServers(servers, selectedServerIds, !onToggle);
 	const disconnectedCount = countMCPServersNeedingSignIn(servers);
 
 	return (

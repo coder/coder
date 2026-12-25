@@ -253,7 +253,7 @@ const AgentChatPage: React.FC = () => {
 	const handleMCPSelectionChange = (ids: string[]) => {
 		setSelectedMCPServerIds(ids);
 		if (chatOrganizationId) {
-			saveMCPSelection(chatOrganizationId, ids);
+			saveMCPSelection(chatOrganizationId, ids, mcpServers);
 		}
 	};
 

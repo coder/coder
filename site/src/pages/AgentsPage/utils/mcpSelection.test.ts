@@ -19,54 +19,83 @@ const buildServer = (
 });
 
 const organizationId = "organization-1";
+const legacyKey = "agents.selected-mcp-server-ids";
+
+const stored = (orgId = organizationId): unknown => {
+	const raw = localStorage.getItem(mcpSelectionStorageKey(orgId));
+	return raw === null ? null : JSON.parse(raw);
+};
+
+const overrides = (optIn: string[], optOut: string[]) => ({
+	version: 2,
+	optIn,
+	optOut,
+});
 
 describe("MCP selection persistence", () => {
+	const servers = [
+		buildServer({ id: "s1", availability: "force_on" }),
+		buildServer({ id: "s2", availability: "default_on" }),
+		buildServer({ id: "s3", availability: "default_off" }),
+	];
+
 	beforeEach(() => {
 		localStorage.clear();
 	});
 
 	describe("saveMCPSelection", () => {
-		it("writes a JSON array to localStorage", () => {
-			saveMCPSelection(organizationId, ["a", "b"]);
-			expect(localStorage.getItem(mcpSelectionStorageKey(organizationId))).toBe(
-				JSON.stringify(["a", "b"]),
-			);
+		it("stores only choices that differ from the defaults", () => {
+			saveMCPSelection(organizationId, ["s1", "s2", "s3"], servers);
+			expect(stored()).toEqual(overrides(["s3"], []));
 		});
 
-		it("writes an empty array when no servers are selected", () => {
-			saveMCPSelection(organizationId, []);
-			expect(localStorage.getItem(mcpSelectionStorageKey(organizationId))).toBe(
-				"[]",
+		it("stores an opt-out for a deselected default-on server", () => {
+			saveMCPSelection(organizationId, ["s1"], servers);
+			expect(stored()).toEqual(overrides([], ["s2"]));
+		});
+
+		it("never stores force_on servers", () => {
+			saveMCPSelection(organizationId, [], servers);
+			expect(stored()).toEqual(overrides([], ["s2"]));
+		});
+
+		it("stores an unshared force_on server as an explicit opt-in", () => {
+			const unshared = buildServer({
+				id: "s4",
+				availability: "force_on",
+				acl_granted: false,
+			});
+			saveMCPSelection(
+				organizationId,
+				["s1", "s2", "s4"],
+				[...servers, unshared],
 			);
+			expect(stored()).toEqual(overrides(["s4"], []));
+		});
+
+		it("keeps overrides for servers that are not currently listed", () => {
+			saveMCPSelection(organizationId, ["s1", "s2", "s3"], servers);
+			saveMCPSelection(organizationId, ["s1"], [servers[0], servers[1]]);
+			expect(stored()).toEqual(overrides(["s3"], ["s2"]));
 		});
 
 		it("keeps selections separate by organization", () => {
 			const otherOrganizationId = "organization-2";
-			saveMCPSelection(organizationId, ["a"]);
-			saveMCPSelection(otherOrganizationId, ["b"]);
+			saveMCPSelection(organizationId, ["s1", "s2", "s3"], servers);
+			saveMCPSelection(otherOrganizationId, ["s1"], servers);
 
-			expect(localStorage.getItem(mcpSelectionStorageKey(organizationId))).toBe(
-				JSON.stringify(["a"]),
-			);
-			expect(
-				localStorage.getItem(mcpSelectionStorageKey(otherOrganizationId)),
-			).toBe(JSON.stringify(["b"]));
+			expect(stored()).toEqual(overrides(["s3"], []));
+			expect(stored(otherOrganizationId)).toEqual(overrides([], ["s2"]));
 		});
 	});
 
 	describe("getSavedMCPSelection", () => {
-		const servers = [
-			buildServer({ id: "s1", availability: "force_on" }),
-			buildServer({ id: "s2", availability: "default_on" }),
-			buildServer({ id: "s3", availability: "default_off" }),
-		];
-
 		it("returns null when nothing is stored", () => {
 			expect(getSavedMCPSelection(organizationId, servers)).toBeNull();
 		});
 
 		it("returns null when the server list is empty", () => {
-			saveMCPSelection(organizationId, ["s1", "s2"]);
+			saveMCPSelection(organizationId, ["s1", "s2"], servers);
 			expect(getSavedMCPSelection(organizationId, [])).toBeNull();
 		});
 
@@ -75,7 +104,7 @@ describe("MCP selection persistence", () => {
 			expect(getSavedMCPSelection(organizationId, servers)).toBeNull();
 		});
 
-		it("returns null when stored value is not an array", () => {
+		it("returns null when the stored value is neither overrides nor an array", () => {
 			localStorage.setItem(
 				mcpSelectionStorageKey(organizationId),
 				'"a string"',
@@ -83,150 +112,175 @@ describe("MCP selection persistence", () => {
 			expect(getSavedMCPSelection(organizationId, servers)).toBeNull();
 		});
 
-		it("heals a legacy selection into the organization-scoped key on read", () => {
-			localStorage.setItem(
-				"agents.selected-mcp-server-ids",
-				JSON.stringify(["s3"]),
-			);
-
-			expect(getSavedMCPSelection(organizationId, servers, true)).toEqual([
-				"s3",
-				"s1",
-			]);
-			expect(localStorage.getItem(mcpSelectionStorageKey(organizationId))).toBe(
-				JSON.stringify(["s3", "s1"]),
-			);
-			expect(localStorage.getItem("agents.selected-mcp-server-ids")).toBeNull();
-			// Subsequent reads come from the scoped key.
+		it("round-trips a selection", () => {
+			saveMCPSelection(organizationId, ["s1", "s3"], servers);
 			expect(getSavedMCPSelection(organizationId, servers)).toEqual([
+				"s1",
 				"s3",
-				"s1",
 			]);
 		});
 
-		it("heals an empty legacy selection without enabling default-on servers", () => {
-			localStorage.setItem("agents.selected-mcp-server-ids", "[]");
-
-			expect(getSavedMCPSelection(organizationId, servers, true)).toEqual([
-				"s1",
-			]);
-
-			expect(localStorage.getItem(mcpSelectionStorageKey(organizationId))).toBe(
-				JSON.stringify(["s1"]),
+		it("filters out servers that no longer exist or are disabled", () => {
+			saveMCPSelection(
+				organizationId,
+				["s1", "s2", "s3", "s4"],
+				[...servers, buildServer({ id: "s4", availability: "default_off" })],
 			);
-			expect(localStorage.getItem("agents.selected-mcp-server-ids")).toBeNull();
-		});
-
-		it("leaves the legacy selection alone while the server list is empty", () => {
-			localStorage.setItem(
-				"agents.selected-mcp-server-ids",
-				JSON.stringify(["s3"]),
-			);
-
-			expect(getSavedMCPSelection(organizationId, [], true)).toBeNull();
-
 			expect(
-				localStorage.getItem(mcpSelectionStorageKey(organizationId)),
-			).toBeNull();
-			expect(localStorage.getItem("agents.selected-mcp-server-ids")).toBe(
-				JSON.stringify(["s3"]),
-			);
+				getSavedMCPSelection(organizationId, [
+					...servers,
+					buildServer({ id: "s4", enabled: false }),
+				]),
+			).toEqual(["s1", "s2", "s3"]);
 		});
 
-		it("does not read or heal the legacy selection for non-default organizations", () => {
-			localStorage.setItem(
-				"agents.selected-mcp-server-ids",
-				JSON.stringify(["s3"]),
-			);
-
-			expect(getSavedMCPSelection(organizationId, servers)).toBeNull();
-
-			expect(
-				localStorage.getItem(mcpSelectionStorageKey(organizationId)),
-			).toBeNull();
-			expect(localStorage.getItem("agents.selected-mcp-server-ids")).toBe(
-				JSON.stringify(["s3"]),
-			);
+		it("always includes force_on servers", () => {
+			saveMCPSelection(organizationId, [], servers);
+			expect(getSavedMCPSelection(organizationId, servers)).toEqual(["s1"]);
 		});
 
-		it("prefers the scoped key over a lingering legacy selection", () => {
-			saveMCPSelection(organizationId, ["s2"]);
-			localStorage.setItem(
-				"agents.selected-mcp-server-ids",
-				JSON.stringify(["s3"]),
-			);
-
-			expect(getSavedMCPSelection(organizationId, servers, true)).toEqual([
-				"s2",
-				"s1",
-			]);
-			expect(localStorage.getItem("agents.selected-mcp-server-ids")).toBe(
-				JSON.stringify(["s3"]),
-			);
-		});
-
-		it("restores saved IDs that still exist as enabled servers", () => {
-			saveMCPSelection(organizationId, ["s2", "s3"]);
-			const result = getSavedMCPSelection(organizationId, servers);
-			expect(result).toContain("s2");
-			expect(result).toContain("s3");
-		});
-
-		it("filters out IDs for servers that no longer exist", () => {
-			saveMCPSelection(organizationId, ["s2", "deleted-server"]);
-			const result = getSavedMCPSelection(organizationId, servers);
-			expect(result).toContain("s2");
-			expect(result).not.toContain("deleted-server");
-		});
-
-		it("filters out IDs for disabled servers", () => {
-			const withDisabled = [
+		it("picks up a server that became default_on after the selection was saved", () => {
+			saveMCPSelection(organizationId, ["s1", "s2"], servers);
+			const result = getSavedMCPSelection(organizationId, [
 				...servers,
-				buildServer({ id: "s4", enabled: false }),
+				buildServer({ id: "s5", availability: "default_on" }),
+			]);
+			expect(result).toEqual(["s1", "s2", "s5"]);
+		});
+
+		it("drops a default server once its ACL stops sharing it with the caller", () => {
+			// An admin toggles s3 on while s1 (force_on) and s2 (default_on)
+			// are shared with them, which saves the selection.
+			saveMCPSelection(organizationId, ["s1", "s2", "s3"], servers);
+
+			// Both are later unshared from the admin, who can still list them.
+			const unshared = [
+				buildServer({ id: "s1", availability: "force_on", acl_granted: false }),
+				buildServer({
+					id: "s2",
+					availability: "default_on",
+					acl_granted: false,
+				}),
+				servers[2],
 			];
-			saveMCPSelection(organizationId, ["s2", "s4"]);
-			const result = getSavedMCPSelection(organizationId, withDisabled);
-			expect(result).toContain("s2");
-			expect(result).not.toContain("s4");
+			expect(getSavedMCPSelection(organizationId, unshared)).toEqual(["s3"]);
 		});
 
-		it("always includes force_on servers even if not in saved list", () => {
-			saveMCPSelection(organizationId, ["s3"]);
-			const result = getSavedMCPSelection(organizationId, servers);
-			expect(result).toContain("s1");
-			expect(result).toContain("s3");
+		it("keeps a deliberate opt-in to an unshared server", () => {
+			const unshared = [
+				...servers,
+				buildServer({
+					id: "s4",
+					availability: "default_on",
+					acl_granted: false,
+				}),
+			];
+			saveMCPSelection(organizationId, ["s1", "s2", "s4"], unshared);
+			expect(getSavedMCPSelection(organizationId, unshared)).toEqual([
+				"s1",
+				"s2",
+				"s4",
+			]);
 		});
 
-		it("does not duplicate force_on servers already in saved list", () => {
-			saveMCPSelection(organizationId, ["s1", "s3"]);
-			const result = getSavedMCPSelection(organizationId, servers) ?? [];
-			const s1Count = result.filter((id) => id === "s1").length;
-			expect(s1Count).toBe(1);
-		});
+		describe("legacy array selections", () => {
+			it("migrates to overrides, dropping default servers the caller is no longer shared", () => {
+				localStorage.setItem(
+					mcpSelectionStorageKey(organizationId),
+					JSON.stringify(["s1", "s2", "s3", "s4"]),
+				);
+				const withUnshared = [
+					...servers,
+					buildServer({
+						id: "s4",
+						availability: "force_on",
+						acl_granted: false,
+					}),
+				];
 
-		it("returns an empty selection (plus force_on) when user opted out", () => {
-			saveMCPSelection(organizationId, []);
-			const result = getSavedMCPSelection(organizationId, servers);
-			// Only force_on should be present.
-			expect(result).toEqual(["s1"]);
+				expect(getSavedMCPSelection(organizationId, withUnshared)).toEqual([
+					"s1",
+					"s2",
+					"s3",
+				]);
+				expect(stored()).toEqual(overrides(["s3"], []));
+			});
+
+			it("treats a missing default_on server as an opt-out", () => {
+				localStorage.setItem(
+					mcpSelectionStorageKey(organizationId),
+					JSON.stringify([]),
+				);
+				expect(getSavedMCPSelection(organizationId, servers)).toEqual(["s1"]);
+				expect(stored()).toEqual(overrides([], ["s2"]));
+			});
+
+			it("heals a legacy unscoped selection into the organization-scoped key", () => {
+				localStorage.setItem(legacyKey, JSON.stringify(["s3"]));
+
+				expect(getSavedMCPSelection(organizationId, servers, true)).toEqual([
+					"s1",
+					"s3",
+				]);
+				expect(stored()).toEqual(overrides(["s3"], ["s2"]));
+				expect(localStorage.getItem(legacyKey)).toBeNull();
+				// Subsequent reads come from the scoped key.
+				expect(getSavedMCPSelection(organizationId, servers)).toEqual([
+					"s1",
+					"s3",
+				]);
+			});
+
+			it("leaves the legacy selection alone while the server list is empty", () => {
+				localStorage.setItem(legacyKey, JSON.stringify(["s3"]));
+
+				expect(getSavedMCPSelection(organizationId, [], true)).toBeNull();
+				expect(stored()).toBeNull();
+				expect(localStorage.getItem(legacyKey)).toBe(JSON.stringify(["s3"]));
+			});
+
+			it("does not read the legacy key for non-default organizations", () => {
+				localStorage.setItem(legacyKey, JSON.stringify(["s3"]));
+
+				expect(getSavedMCPSelection(organizationId, servers)).toBeNull();
+				expect(stored()).toBeNull();
+				expect(localStorage.getItem(legacyKey)).toBe(JSON.stringify(["s3"]));
+			});
+
+			it("prefers the scoped key over a lingering legacy selection", () => {
+				saveMCPSelection(organizationId, ["s1"], servers);
+				localStorage.setItem(legacyKey, JSON.stringify(["s3"]));
+
+				expect(getSavedMCPSelection(organizationId, servers, true)).toEqual([
+					"s1",
+				]);
+				expect(localStorage.getItem(legacyKey)).toBe(JSON.stringify(["s3"]));
+			});
 		});
 	});
 
 	describe("getDefaultMCPSelection", () => {
 		it("includes force_on and default_on, excludes default_off", () => {
-			const servers = [
-				buildServer({ id: "a", availability: "force_on" }),
-				buildServer({ id: "b", availability: "default_on" }),
-				buildServer({ id: "c", availability: "default_off" }),
+			expect(getDefaultMCPSelection(servers)).toEqual(["s1", "s2"]);
+		});
+
+		it("excludes servers whose ACL excludes the caller", () => {
+			const unshared = [
+				buildServer({ id: "a", availability: "force_on", acl_granted: false }),
+				buildServer({
+					id: "b",
+					availability: "default_on",
+					acl_granted: false,
+				}),
 			];
-			expect(getDefaultMCPSelection(servers)).toEqual(["a", "b"]);
+			expect(getDefaultMCPSelection(unshared)).toEqual([]);
 		});
 
 		it("excludes disabled servers", () => {
-			const servers = [
+			const disabled = [
 				buildServer({ id: "a", availability: "default_on", enabled: false }),
 			];
-			expect(getDefaultMCPSelection(servers)).toEqual([]);
+			expect(getDefaultMCPSelection(disabled)).toEqual([]);
 		});
 	});
 });

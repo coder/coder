@@ -37,6 +37,12 @@ describe("getMCPMenuServers", () => {
 		auth_type: "oauth2",
 		auth_connected: false,
 	};
+	const mockUnsharedForcedServer: MCPServerConfig = {
+		...MockMCPServerConfig,
+		id: "jira",
+		availability: "force_on",
+		acl_granted: false,
+	};
 	const mockServers = [
 		mockAPIKeyServer,
 		mockConnectedServer,
@@ -64,6 +70,26 @@ describe("getMCPMenuServers", () => {
 				isSelected: true,
 				isDisconnected: true,
 			},
+		]);
+	});
+
+	it("leaves force_on servers whose ACL excludes the caller unselected", () => {
+		expect(getMCPMenuServers([mockUnsharedForcedServer], [])).toEqual([
+			{
+				server: mockUnsharedForcedServer,
+				isSelected: false,
+				isDisconnected: false,
+			},
+		]);
+	});
+
+	it("uses only the recorded selection when recordedOnly is set", () => {
+		const forced = { ...mockUnsharedForcedServer, acl_granted: true };
+		expect(getMCPMenuServers([forced], [], true)).toEqual([
+			{ server: forced, isSelected: false, isDisconnected: false },
+		]);
+		expect(getMCPMenuServers([forced], [forced.id], true)).toEqual([
+			{ server: forced, isSelected: true, isDisconnected: false },
 		]);
 	});
 

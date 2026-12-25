@@ -252,11 +252,10 @@ func (api *API) listMCPServerConfigs(rw http.ResponseWriter, r *http.Request) {
 
 	resp := make([]codersdk.MCPServerConfig, 0, len(configs))
 	for _, config := range configs {
-		var sdkConfig codersdk.MCPServerConfig
-		if hasFullView {
-			sdkConfig = convertMCPServerConfig(config)
-		} else {
-			sdkConfig = convertMCPServerConfigRedacted(config)
+		sdkConfig, err := convertMCPServerConfigForCaller(httpmw.UserAuthorization(ctx), config, hasFullView)
+		if err != nil {
+			httpapi.InternalServerError(rw, err)
+			return
 		}
 		if config.AuthType == "oauth2" {
 			sdkConfig.AuthConnected = tokenMap[config.ID]
@@ -458,7 +457,12 @@ func (api *API) createMCPServerConfig(rw http.ResponseWriter, r *http.Request) {
 
 	aReq.New = inserted
 
-	httpapi.Write(ctx, rw, http.StatusCreated, convertMCPServerConfig(inserted))
+	sdkConfig, err := convertMCPServerConfigForCaller(httpmw.UserAuthorization(ctx), inserted, true)
+	if err != nil {
+		httpapi.InternalServerError(rw, err)
+		return
+	}
+	httpapi.Write(ctx, rw, http.StatusCreated, sdkConfig)
 }
 
 // @Summary Get MCP server config
@@ -492,11 +496,10 @@ func (api *API) getMCPServerConfig(rw http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var sdkConfig codersdk.MCPServerConfig
-	if hasFullView {
-		sdkConfig = convertMCPServerConfig(config)
-	} else {
-		sdkConfig = convertMCPServerConfigRedacted(config)
+	sdkConfig, err := convertMCPServerConfigForCaller(httpmw.UserAuthorization(ctx), config, hasFullView)
+	if err != nil {
+		httpapi.InternalServerError(rw, err)
+		return
 	}
 
 	// Refresh readable token state so AuthConnected reflects the current
@@ -784,7 +787,12 @@ func (api *API) updateMCPServerConfig(rw http.ResponseWriter, r *http.Request) {
 
 	aReq.New = updated
 
-	httpapi.Write(ctx, rw, http.StatusOK, convertMCPServerConfig(updated))
+	sdkConfig, err := convertMCPServerConfigForCaller(httpmw.UserAuthorization(ctx), updated, true)
+	if err != nil {
+		httpapi.InternalServerError(rw, err)
+		return
+	}
+	httpapi.Write(ctx, rw, http.StatusOK, sdkConfig)
 }
 
 // applyMCPServerConfigChange returns prev with every field that req sets
@@ -1775,6 +1783,24 @@ func parseMCPServerConfigID(rw http.ResponseWriter, r *http.Request) (uuid.UUID,
 // convertMCPServerConfig converts a database MCP server config to the
 // SDK type. Secrets are never returned; only has_* booleans are set.
 // Admin-only fields (OAuth2 client ID, auth URLs, etc.) are included.
+// convertMCPServerConfigForCaller converts config for an API response to
+// subject. It redacts admin-only fields unless fullView is set, and sets
+// ACLGranted from the config's own ACL, so role-wide read does not count.
+func convertMCPServerConfigForCaller(subject rbac.Subject, config database.MCPServerConfig, fullView bool) (codersdk.MCPServerConfig, error) {
+	var sdkConfig codersdk.MCPServerConfig
+	if fullView {
+		sdkConfig = convertMCPServerConfig(config)
+	} else {
+		sdkConfig = convertMCPServerConfigRedacted(config)
+	}
+	granted, err := config.ACLGrants(subject, policy.ActionRead)
+	if err != nil {
+		return codersdk.MCPServerConfig{}, xerrors.Errorf("check MCP server config ACL: %w", err)
+	}
+	sdkConfig.ACLGranted = granted
+	return sdkConfig, nil
+}
+
 func convertMCPServerConfig(config database.MCPServerConfig) codersdk.MCPServerConfig {
 	return codersdk.MCPServerConfig{
 		ID:             config.ID,

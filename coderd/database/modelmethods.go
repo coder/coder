@@ -361,6 +361,38 @@ func (m MCPServerConfig) RBACObject() rbac.Object {
 		WithACLUserList(m.UserACL.RBACACL())
 }
 
+// ACLGrants reports whether the config's own ACL grants the subject the
+// action, ignoring any permission the subject's roles carry. Availability
+// policies such as Force On use it so that role-wide read access, like a
+// site Owner's, does not count as being shared the config.
+//
+// Matching mirrors the acl_allow rules in policy.rego: the subject must
+// belong to the config's organization, and a user entry, a group entry,
+// or the organization's Everyone group entry (keyed by the organization
+// ID) must hold the action or "*".
+func (m MCPServerConfig) ACLGrants(subject rbac.Subject, action policy.Action) (bool, error) {
+	member, err := subject.HasOrganizationMembership(m.OrganizationID)
+	if err != nil {
+		return false, err
+	}
+	if !member {
+		return false, nil
+	}
+	// A missing map entry is a zero ChatACLEntry, which grants nothing.
+	if chatACLGrants(m.UserACL[subject.ID], action) {
+		return true, nil
+	}
+	if chatACLGrants(m.GroupACL[m.OrganizationID.String()], action) {
+		return true, nil
+	}
+	for _, group := range subject.Groups {
+		if chatACLGrants(m.GroupACL[group], action) {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
 func (c Chat) IsSubChat() bool {
 	return c.RootChatID.Valid || c.ParentChatID.Valid
 }

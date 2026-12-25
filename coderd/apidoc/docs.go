@@ -30256,6 +30256,10 @@ const docTemplate = `{
         "codersdk.MCPServerConfig": {
             "type": "object",
             "properties": {
+                "acl_granted": {
+                    "description": "Whether the config's ACL shares it with the caller directly,\nthrough one of their groups, or through the organization's\nEveryone group. Role-wide read access, such as an Owner's, does\nnot count. Force On and Default On apply only to configs where\nthis is true.",
+                    "type": "boolean"
+                },
                 "allow_in_plan_mode": {
                     "type": "boolean"
                 },
