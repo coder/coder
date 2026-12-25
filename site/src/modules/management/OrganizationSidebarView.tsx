@@ -1,6 +1,6 @@
 import { CheckIcon, PlusIcon } from "lucide-react";
 import { useState } from "react";
-import { useNavigate } from "react-router";
+import { type To, useNavigate } from "react-router";
 import type { Organization } from "#/api/typesGenerated";
 import { ChevronDownIcon } from "#/components/AnimatedIcons/ChevronDown";
 import { Avatar } from "#/components/Avatar/Avatar";
@@ -34,6 +34,82 @@ type OrganizationsSettingsNavigationProps = {
 	permissions: Permissions;
 };
 
+type OrganizationSettingsNavigationItem = Readonly<{
+	label: string;
+	to: To;
+	end?: boolean;
+}>;
+
+/** Sorts the active organization first, followed by other organizations by name. */
+export const sortOrganizations = (
+	organizations: readonly Organization[],
+	activeOrganization: Organization | undefined,
+): Organization[] =>
+	[...organizations].sort((a, b) => {
+		if (a.id === activeOrganization?.id) return -1;
+		if (b.id === activeOrganization?.id) return 1;
+
+		return a.display_name
+			.toLowerCase()
+			.localeCompare(b.display_name.toLowerCase());
+	});
+
+/** Returns organization settings links using the sidebar's permission gates. */
+export const getOrganizationSettingsNavigationItems = (
+	organization: Organization | undefined,
+	orgPermissions: OrganizationPermissions | undefined,
+): OrganizationSettingsNavigationItem[] => {
+	if (!organization || !orgPermissions) {
+		return [];
+	}
+
+	return [
+		{
+			label: "Members",
+			to: urlForSubpage(organization.name),
+			end: true,
+		},
+		...(orgPermissions.viewGroups
+			? [{ label: "Groups", to: urlForSubpage(organization.name, "groups") }]
+			: []),
+		...(orgPermissions.viewOrgRoles
+			? [{ label: "Roles", to: urlForSubpage(organization.name, "roles") }]
+			: []),
+		...(orgPermissions.viewProvisioners && orgPermissions.viewProvisionerJobs
+			? [
+					{
+						label: "Provisioners",
+						to: urlForSubpage(organization.name, "provisioners"),
+					},
+					{
+						label: "Provisioner keys",
+						to: urlForSubpage(organization.name, "provisioner-keys"),
+					},
+					{
+						label: "Provisioner jobs",
+						to: urlForSubpage(organization.name, "provisioner-jobs"),
+					},
+				]
+			: []),
+		...(orgPermissions.viewIdpSyncSettings
+			? [
+					{
+						label: "IdP sync",
+						to: urlForSubpage(organization.name, "idp-sync"),
+					},
+				]
+			: []),
+		...(orgPermissions.editSettings
+			? [
+					{
+						label: "Settings",
+						to: urlForSubpage(organization.name, "settings"),
+					},
+				]
+			: []),
+	];
+};
+
 /**
  * Displays navigation items for the active organization and a combobox to
  * switch between organizations.
@@ -43,15 +119,10 @@ type OrganizationsSettingsNavigationProps = {
 export const OrganizationSidebarView: React.FC<
 	OrganizationsSettingsNavigationProps
 > = ({ activeOrganization, orgPermissions, organizations, permissions }) => {
-	const sortedOrganizations = [...organizations].sort((a, b) => {
-		// active org first
-		if (a.id === activeOrganization?.id) return -1;
-		if (b.id === activeOrganization?.id) return 1;
-
-		return a.display_name
-			.toLowerCase()
-			.localeCompare(b.display_name.toLowerCase());
-	});
+	const sortedOrganizations = sortOrganizations(
+		organizations,
+		activeOrganization,
+	);
 
 	const [isPopoverOpen, setIsPopoverOpen] = useState(false);
 	const navigate = useNavigate();
@@ -169,56 +240,16 @@ const OrganizationSettingsNavigation: React.FC<
 > = ({ organization, orgPermissions }) => {
 	return (
 		<div className="flex flex-col gap-1 my-2">
-			<SettingsSidebarNavItem end href={urlForSubpage(organization.name)}>
-				Members
-			</SettingsSidebarNavItem>
-			{orgPermissions.viewGroups && (
-				<SettingsSidebarNavItem
-					href={urlForSubpage(organization.name, "groups")}
-				>
-					Groups
-				</SettingsSidebarNavItem>
-			)}
-			{orgPermissions.viewOrgRoles && (
-				<SettingsSidebarNavItem
-					href={urlForSubpage(organization.name, "roles")}
-				>
-					Roles
-				</SettingsSidebarNavItem>
-			)}
-			{orgPermissions.viewProvisioners &&
-				orgPermissions.viewProvisionerJobs && (
-					<>
-						<SettingsSidebarNavItem
-							href={urlForSubpage(organization.name, "provisioners")}
-						>
-							Provisioners
-						</SettingsSidebarNavItem>
-						<SettingsSidebarNavItem
-							href={urlForSubpage(organization.name, "provisioner-keys")}
-						>
-							Provisioner keys
-						</SettingsSidebarNavItem>
-						<SettingsSidebarNavItem
-							href={urlForSubpage(organization.name, "provisioner-jobs")}
-						>
-							Provisioner jobs
-						</SettingsSidebarNavItem>
-					</>
-				)}
-			{orgPermissions.viewIdpSyncSettings && (
-				<SettingsSidebarNavItem
-					href={urlForSubpage(organization.name, "idp-sync")}
-				>
-					IdP sync
-				</SettingsSidebarNavItem>
-			)}
-			{orgPermissions.editSettings && (
-				<SettingsSidebarNavItem
-					href={urlForSubpage(organization.name, "settings")}
-				>
-					Settings
-				</SettingsSidebarNavItem>
+			{getOrganizationSettingsNavigationItems(organization, orgPermissions).map(
+				(item) => (
+					<SettingsSidebarNavItem
+						end={item.end}
+						href={item.to}
+						key={item.label}
+					>
+						{item.label}
+					</SettingsSidebarNavItem>
+				),
 			)}
 		</div>
 	);

@@ -1,6 +1,7 @@
+import { PlusIcon } from "lucide-react";
 import { createContext, Suspense, useContext } from "react";
 import { useQuery } from "react-query";
-import { Outlet, useParams } from "react-router";
+import { Outlet, useLocation, useParams } from "react-router";
 import { organizationsPermissions } from "#/api/queries/organizations";
 import type { Organization } from "#/api/typesGenerated";
 import { ErrorAlert } from "#/components/Alert/ErrorAlert";
@@ -13,12 +14,24 @@ import {
 	BreadcrumbSeparator,
 } from "#/components/Breadcrumb/Breadcrumb";
 import { Loader } from "#/components/Loader/Loader";
+import {
+	MobileSettingsBreadcrumb,
+	type MobileSettingsBreadcrumbMenuItem,
+	markCurrentMobileSettingsBreadcrumbItem,
+	SettingsBreadcrumbDivider,
+} from "#/components/MobileSettingsBreadcrumb/MobileSettingsBreadcrumb";
+import { useAuthenticated } from "#/hooks/useAuthenticated";
 import { useDashboard } from "#/modules/dashboard/useDashboard";
 import {
 	canViewOrganization,
 	type OrganizationPermissions,
 } from "#/modules/permissions/organizations";
 import NotFoundPage from "#/pages/NotFoundPage/NotFoundPage";
+import {
+	getOrganizationSettingsNavigationItems,
+	sortOrganizations,
+} from "./OrganizationSidebarView";
+import { useAdminSettingsBreadcrumbItems } from "./useAdminSettingsBreadcrumbItems";
 
 export const OrganizationSettingsContext = createContext<
 	OrganizationSettingsValue | undefined
@@ -48,9 +61,12 @@ export const useOrganizationSettings = (): OrganizationSettingsValue => {
 
 const OrganizationSettingsLayout: React.FC = () => {
 	const { organizations } = useDashboard();
+	const { permissions } = useAuthenticated();
+	const location = useLocation();
 	const { organization: orgName } = useParams() as {
 		organization?: string;
 	};
+	const adminItems = useAdminSettingsBreadcrumbItems("Organizations");
 
 	const organization = orgName
 		? organizations.find((org) => org.name === orgName)
@@ -82,6 +98,42 @@ const OrganizationSettingsLayout: React.FC = () => {
 		return <NotFoundPage />;
 	}
 
+	const organizationPickerItems: (
+		| MobileSettingsBreadcrumbMenuItem
+		| "separator"
+	)[] = [
+		...sortOrganizations(viewableOrganizations, organization).map((org) => ({
+			label: org.display_name || org.name,
+			to: `/organizations/${org.name}`,
+			current: org.id === organization?.id,
+			leadingIcon: (
+				<Avatar size="sm" src={org.icon} fallback={org.display_name} />
+			),
+		})),
+		...(permissions.createOrganization
+			? [
+					...(viewableOrganizations.length > 1 ? (["separator"] as const) : []),
+					{
+						label: "Create organization",
+						to: "/organizations/new",
+						leadingIcon: <PlusIcon />,
+					},
+				]
+			: []),
+	];
+	const organizationPages = getOrganizationSettingsNavigationItems(
+		organization,
+		organizationPermissions,
+	);
+	const currentOrganizationPages = markCurrentMobileSettingsBreadcrumbItem(
+		organizationPages,
+		location.pathname,
+	);
+	const currentPage = currentOrganizationPages.find(
+		(item): item is MobileSettingsBreadcrumbMenuItem =>
+			item !== "separator" && item.current === true,
+	);
+
 	return (
 		<OrganizationSettingsContext.Provider
 			value={{
@@ -92,36 +144,57 @@ const OrganizationSettingsLayout: React.FC = () => {
 			}}
 		>
 			<div>
-				<Breadcrumb>
-					<BreadcrumbList>
-						<BreadcrumbItem>
-							<BreadcrumbPage>Admin settings</BreadcrumbPage>
-						</BreadcrumbItem>
-						<BreadcrumbSeparator />
-						<BreadcrumbItem>
-							<BreadcrumbPage className="flex items-center gap-2">
-								Organizations
-							</BreadcrumbPage>
-						</BreadcrumbItem>
-						{organization && (
-							<>
-								<BreadcrumbSeparator />
-								<BreadcrumbItem>
-									<BreadcrumbPage className="text-content-primary">
-										<Avatar
-											key={organization.id}
-											size="sm"
-											fallback={organization.display_name}
-											src={organization.icon}
-										/>
-										{organization.display_name}
-									</BreadcrumbPage>
-								</BreadcrumbItem>
-							</>
-						)}
-					</BreadcrumbList>
-				</Breadcrumb>
-				<div className="h-px border-none bg-border" />
+				<div className="hidden lg:block">
+					<Breadcrumb>
+						<BreadcrumbList>
+							<BreadcrumbItem>
+								<BreadcrumbPage>Admin settings</BreadcrumbPage>
+							</BreadcrumbItem>
+							<BreadcrumbSeparator />
+							<BreadcrumbItem>
+								<BreadcrumbPage className="flex items-center gap-2">
+									Organizations
+								</BreadcrumbPage>
+							</BreadcrumbItem>
+							{organization && (
+								<>
+									<BreadcrumbSeparator />
+									<BreadcrumbItem>
+										<BreadcrumbPage className="text-content-primary">
+											<Avatar
+												key={organization.id}
+												size="sm"
+												fallback={organization.display_name}
+												src={organization.icon}
+											/>
+											{organization.display_name}
+										</BreadcrumbPage>
+									</BreadcrumbItem>
+								</>
+							)}
+						</BreadcrumbList>
+					</Breadcrumb>
+				</div>
+				<MobileSettingsBreadcrumb
+					className="lg:hidden"
+					items={[
+						{ label: "Organizations", menu: adminItems },
+						...(organization
+							? [
+									{
+										label: organization.display_name || organization.name,
+										menu: organizationPickerItems,
+									},
+									{
+										label: currentPage?.label ?? "Members",
+										current: true,
+										menu: currentOrganizationPages,
+									},
+								]
+							: []),
+					]}
+				/>
+				<SettingsBreadcrumbDivider className="hidden lg:block" />
 
 				<Suspense fallback={<Loader />}>
 					<Outlet />
