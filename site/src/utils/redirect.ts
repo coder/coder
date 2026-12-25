@@ -1,3 +1,5 @@
+import { matchPath } from "react-router";
+
 /**
  * Creates a url containing a page to navigate to now, and embedding another
  * URL in the query string so you can return to it later.
@@ -22,6 +24,28 @@ export const retrieveRedirect = (search: string): string => {
 	return redirect ? redirect : defaultRedirect;
 };
 
+const templateDocsRoutes = [
+	"/templates/:template/docs",
+	"/templates/:organization/:template/docs",
+];
+
+/**
+ * Builds the path to return to after logging in. The result travels in the
+ * `redirect` query parameter, through the server and any OAuth or OIDC
+ * provider, so fragments are dropped by default. Template docs keep theirs
+ * because there the fragment only names the heading to scroll to.
+ */
+export const loginReturnPath = ({
+	pathname,
+	search,
+	hash,
+}: Pick<URL, "pathname" | "search" | "hash">): string => {
+	const isTemplateDocs = templateDocsRoutes.some((path) =>
+		matchPath(path, pathname),
+	);
+	return pathname + search + (isTemplateDocs ? hash : "");
+};
+
 /**
  * Ensures the redirect is not an open redirect, aka it's relative.
  *
@@ -36,7 +60,7 @@ export const sanitizeRedirect = (redirectTo: string): string => {
 	const fallbackRedirect = "/";
 	try {
 		const url = new URL(redirectTo, location.origin);
-		const candidate = url.pathname + url.search;
+		const candidate = loginReturnPath(url);
 		const resolved = new URL(candidate, location.origin);
 		if (resolved.origin !== location.origin) {
 			return fallbackRedirect;

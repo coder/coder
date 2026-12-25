@@ -32,7 +32,11 @@ describe("redirect helper functions", () => {
 				sanitizeRedirect("https://www.example.com/bar?baz=1&quux=2"),
 			).toEqual("/bar?baz=1&quux=2");
 		});
-		it("drops the hash", () => {
+		it("keeps template documentation anchors", () => {
+			const path = "/templates/acme/windows/docs?doc=RDP.md#caf%C3%A9";
+			expect(sanitizeRedirect(path)).toEqual(path);
+		});
+		it("drops the hash elsewhere", () => {
 			expect(sanitizeRedirect("/foo?a=1#bar")).toEqual("/foo?a=1");
 		});
 		it("strips the authority of a protocol-relative url", () => {

@@ -5,7 +5,7 @@ import { isApiError } from "#/api/errors";
 import { Loader } from "#/components/Loader/Loader";
 import { ProxyProvider as ProductionProxyProvider } from "#/contexts/ProxyContext";
 import { DashboardProvider as ProductionDashboardProvider } from "#/modules/dashboard/DashboardProvider";
-import { embedRedirect } from "#/utils/redirect";
+import { embedRedirect, loginReturnPath } from "#/utils/redirect";
 import { useAuthContext } from "./AuthProvider";
 
 type RequireAuthProps = Readonly<{
@@ -64,7 +64,7 @@ export const RequireAuth: React.FC<RequireAuthProps> = ({
 		const isHomePage = location.pathname === "/";
 		const navigateTo = isHomePage
 			? "/login"
-			: embedRedirect(`${location.pathname}${location.search}`);
+			: embedRedirect(loginReturnPath(location));
 
 		return (
 			<Navigate to={navigateTo} state={{ isRedirect: !isHomePage }} replace />
