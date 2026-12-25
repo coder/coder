@@ -90,9 +90,8 @@ func toolAuditor[T audit.Auditable](p *Server, chat database.Chat) func(ctx cont
 // A root chat outside a project has an empty index, so a chat that left its
 // project, or whose project was deleted, has the memories it saw removed at
 // its next turn start. That removal is all that can be due for such a chat,
-// so it reads the prompt only at a turn start, which history (the chat's
-// user-visible messages) shows without a query.
-func (p *Server) memoryIndexMessage(ctx context.Context, chat database.Chat, history []database.ChatMessage) (chatstate.Message, bool, error) {
+// so it reads the prompt only at a turn start, when the visible step count is zero.
+func (p *Server) memoryIndexMessage(ctx context.Context, chat database.Chat, steps int) (chatstate.Message, bool, error) {
 	if chat.ParentChatID.Valid {
 		return chatstate.Message{}, false, nil
 	}
@@ -103,7 +102,7 @@ func (p *Server) memoryIndexMessage(ctx context.Context, chat database.Chat, his
 		if !ok {
 			return chatstate.Message{}, false, nil
 		}
-	} else if currentTurnStepCount(history) > 0 {
+	} else if steps > 0 {
 		return chatstate.Message{}, false, nil
 	}
 	// Prompt rows include the model-only rows this sends, and exclude rows

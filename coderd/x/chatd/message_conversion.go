@@ -582,33 +582,25 @@ const (
 	compactionRequirementNeeded
 )
 
-func compactionStatusFromHistory(
-	messages []database.ChatMessage,
+func (h compactionHistory) status(
 	requirement compactionRequirement,
 	thresholdPercent int32,
 	triggerContextLimit int64,
 ) compactionStatus {
-	boundaryIndex := latestContextBoundaryIndex(messages)
 	if requirement == compactionRequirementNeeded {
-		if boundaryIndex == -1 {
+		if h.boundary == nil {
 			return compactionStatusNeeded
 		}
-		// The first assistant response after the previously compacted summary.
-		// Messages with role ChatMessageRoleAssistant carry context usage.
-		// Looking at ChatMessageRoleAssistant is enough - ChatMessageRoleTool
-		// does not carry context usage, and is always preceded by an assistant
-		// message.
-		if assistant, ok := firstUncompressedAssistantAfter(messages, boundaryIndex); ok &&
-			postCompactionAssistantOverLimit(assistant, thresholdPercent, triggerContextLimit) &&
-			!summaryRecordedUnderOtherTrigger(messages[boundaryIndex], thresholdPercent, triggerContextLimit) {
+		if h.overLimit(thresholdPercent, triggerContextLimit) &&
+			!summaryRecordedUnderOtherTrigger(*h.boundary, thresholdPercent, triggerContextLimit) {
 			return compactionStatusStillOverLimit
 		}
-		if hasUncompressedMessageAfter(messages, boundaryIndex) {
+		if h.hasNewer {
 			return compactionStatusNeeded
 		}
 		return compactionStatusAfterCompaction
 	}
-	if boundaryIndex != -1 && !hasUncompressedMessageAfter(messages, boundaryIndex) {
+	if h.boundary != nil && !h.hasNewer {
 		return compactionStatusAfterCompaction
 	}
 	return compactionStatusNotNeeded
@@ -717,20 +709,13 @@ func hasUncompressedMessageAfter(messages []database.ChatMessage, index int) boo
 	return false
 }
 
-// postCompactionOverLimit reports whether the first assistant usage after the
-// latest boundary reaches trigger's point. A disabled trigger never does.
-func postCompactionOverLimit(messages []database.ChatMessage, trigger compactionTrigger) bool {
-	assistant, ok := firstUncompressedAssistantAfter(messages, latestContextBoundaryIndex(messages))
-	return ok && postCompactionAssistantOverLimit(assistant, trigger.thresholdPercent, trigger.contextLimit)
-}
-
-func postCompactionAssistantOverLimit(msg database.ChatMessage, thresholdPercent int32, triggerContextLimit int64) bool {
+func (h compactionHistory) overLimit(thresholdPercent int32, triggerContextLimit int64) bool {
 	// Zero means "always compact." Excluding it from this check prevents a
 	// terminal over-limit error after every compaction.
-	if thresholdPercent <= 0 {
+	if h.firstAssistant == nil || thresholdPercent <= 0 {
 		return false
 	}
-	return shouldCompactPromptUsage(usageFromMessage(msg), triggerContextLimit, thresholdPercent)
+	return shouldCompactPromptUsage(*h.firstAssistant, triggerContextLimit, thresholdPercent)
 }
 
 func usageFromMessage(msg database.ChatMessage) fantasy.Usage {
@@ -778,23 +763,6 @@ func historyHasStopAfterToolResult(messages []database.ChatMessage, stopAfterToo
 		}
 	}
 	return false, nil
-}
-
-func currentHistoryComplete(messages []database.ChatMessage) (bool, error) {
-	idx := lastMessageIndex(messages, func(database.ChatMessage) bool { return true })
-	if idx == -1 || messages[idx].Role != database.ChatMessageRoleAssistant {
-		return false, nil
-	}
-	parts, err := chatprompt.ParseContent(messages[idx])
-	if err != nil {
-		return false, xerrors.Errorf("parse latest assistant message: %w", err)
-	}
-	for _, part := range parts {
-		if part.Type == codersdk.ChatMessagePartTypeToolCall && !part.ProviderExecuted {
-			return false, nil
-		}
-	}
-	return true, nil
 }
 
 func lastMessageIndex(messages []database.ChatMessage, accept func(database.ChatMessage) bool) int {

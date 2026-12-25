@@ -333,7 +333,7 @@ func TestBuildTurnEnvironmentManageAutomations(t *testing.T) {
 				chat.AutomationID = uuid.NullUUID{UUID: uuid.New(), Valid: true}
 			}
 
-			prepared, err := server.buildTurnEnvironment(ctx, generationPrepareInput{Chat: chat, Messages: created.InitialMessages})
+			prepared, err := server.buildTurnEnvironment(ctx, generationPrepareInput{Chat: chat})
 			require.NoError(t, err)
 			t.Cleanup(prepared.Close)
 			offered := false
