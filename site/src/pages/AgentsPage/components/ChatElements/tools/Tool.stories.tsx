@@ -13,7 +13,11 @@ import {
 	MockACPSpawnArgs,
 	MockACPWaitResult,
 } from "#/testHelpers/acp";
-import { MockOpenPreviewResult } from "#/testHelpers/chatEntities";
+import {
+	MockMemory,
+	MockOpenPreviewResult,
+	MockReadMemoryResult,
+} from "#/testHelpers/chatEntities";
 import { MockChatModel } from "#/testHelpers/chatModels";
 import {
 	MockStartingWorkspace,
@@ -261,6 +265,31 @@ const allToolShowcaseItems: ToolShowcaseItem[] = [
 		name: "read_skill_file",
 		args: { name: "deep-review", path: "roles/security-reviewer.md" },
 		result: { content: "# Security Reviewer Role\nCheck auth boundaries." },
+	},
+	{
+		name: "read_memory",
+		args: { name: MockMemory.name },
+		result: MockReadMemoryResult,
+	},
+	{
+		name: "save_memory",
+		args: MockMemory,
+		result: { saved: MockMemory.name, count: 1 },
+	},
+	{
+		name: "delete_memory",
+		args: { name: MockMemory.name },
+		result: {
+			deleted: { name: MockMemory.name, description: MockMemory.description },
+		},
+	},
+	{
+		name: "consolidate_memory",
+		args: { delete: [MockMemory.name], save: [MockMemory] },
+		result: {
+			deleted: [{ name: MockMemory.name, description: MockMemory.description }],
+			saved: [MockMemory.name],
+		},
 	},
 	{
 		name: "spawn_agent",
