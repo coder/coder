@@ -134,7 +134,7 @@ func (api *API) postWorkspaceAccessRequest(rw http.ResponseWriter, r *http.Reque
 	api.notifyWorkspaceAccess(ctx, workspace.OwnerID, notifications.TemplateWorkspaceAccessRequested, workspace, map[string]string{
 		"requester": converted[0].RequesterName,
 		"duration":  humanDuration(duration),
-		"reason":    request.Reason,
+		"reason":    notificationReason(request.Reason),
 	})
 
 	httpapi.Write(ctx, rw, http.StatusCreated, converted[0])
@@ -349,6 +349,15 @@ func (api *API) notifyWorkspaceAccess(ctx context.Context, userID, template uuid
 	if err != nil {
 		api.Logger.Warn(ctx, "notify about a workspace access request", slog.F("workspace_id", workspace.ID), slog.Error(err))
 	}
+}
+
+// notificationReason makes a reason safe to put in a notification body.
+// The body is rendered as Markdown and the reason is typed by the
+// requester, so it is shown as one line of code, where a link or an image
+// stays plain text.
+func notificationReason(reason string) string {
+	reason = strings.ReplaceAll(reason, "`", "'")
+	return "`" + strings.Join(strings.Fields(reason), " ") + "`"
 }
 
 // humanDuration writes a duration the way a notification should read.
