@@ -41,3 +41,11 @@ A comma separated list of users to share the workspace with.
 | Type     | <code>string-array</code> |
 
 A comma separated list of groups to share the workspace with.
+
+### --expires-in
+
+| Property | Value                 |
+|----------|-----------------------|
+| Type     | <code>duration</code> |
+
+End the access of the given users by itself after this long. Does not apply to groups. Needs the workspace-access-requests experiment.

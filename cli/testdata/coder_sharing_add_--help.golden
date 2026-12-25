@@ -14,6 +14,10 @@ USAGE:
   policies.
 
 OPTIONS:
+      --expires-in duration
+          End the access of the given users by itself after this long. Does not
+          apply to groups. Needs the workspace-access-requests experiment.
+
       --group string-array
           A comma separated list of groups to share the workspace with.
 

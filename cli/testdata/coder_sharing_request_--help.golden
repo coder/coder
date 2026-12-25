@@ -1,0 +1,20 @@
+coder v0.0.0-devel
+
+USAGE:
+  coder sharing request [flags] <workspace> --reason <reason> --duration
+  <duration>
+
+  Ask the owner of a workspace for access to it for a limited time.
+
+  The workspace owner accepts or declines the request. Nobody gets access unless
+  the owner accepts. Needs the workspace-access-requests experiment.
+
+OPTIONS:
+      --duration duration (default: 1h)
+          How long the access lasts, counted from the moment the owner accepts.
+
+      --reason string
+          Why you need access. The workspace owner sees this.
+
+———
+Run `coder --help` for a list of global options.

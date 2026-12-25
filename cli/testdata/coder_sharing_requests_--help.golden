@@ -1,0 +1,9 @@
+coder v0.0.0-devel
+
+USAGE:
+  coder sharing requests
+
+  List the access requests you made and the ones for your workspaces.
+
+———
+Run `coder --help` for a list of global options.

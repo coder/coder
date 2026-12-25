@@ -378,15 +378,30 @@
   description: Commands for managing shared workspaces.
   path: sharing/index.md
   children:
+    - title: "`accept`"
+      description: Accept a request for access to one of your workspaces.
+      path: sharing/accept.md
     - title: "`add`"
       description: Share a workspace with a user or group.
       path: sharing/add.md
+    - title: "`decline`"
+      description: Decline a request for access to one of your workspaces.
+      path: sharing/decline.md
     - title: "`remove`"
       description: Remove shared access for users or groups from a workspace.
       path: sharing/remove.md
+    - title: "`request`"
+      description: Ask the owner of a workspace for access to it for a limited time.
+      path: sharing/request.md
+    - title: "`requests`"
+      description: List the access requests you made and the ones for your workspaces.
+      path: sharing/requests.md
     - title: "`status`"
       description: List all users and groups the given Workspace is shared with.
       path: sharing/status.md
+    - title: "`withdraw`"
+      description: Withdraw an access request you made that is still waiting.
+      path: sharing/withdraw.md
 - title: "`show`"
   description: Display details of a workspace's resources and agents.
   path: show.md

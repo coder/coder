@@ -20,8 +20,13 @@ coder sharing [subcommand]
 
 ## Subcommands
 
-| Name                               | Purpose                                                       |
-|------------------------------------|---------------------------------------------------------------|
-| [<code>add</code>](./add.md)       | Share a workspace with a user or group.                       |
-| [<code>remove</code>](./remove.md) | Remove shared access for users or groups from a workspace.    |
-| [<code>status</code>](./status.md) | List all users and groups the given Workspace is shared with. |
+| Name                                   | Purpose                                                             |
+|----------------------------------------|---------------------------------------------------------------------|
+| [<code>add</code>](./add.md)           | Share a workspace with a user or group.                             |
+| [<code>remove</code>](./remove.md)     | Remove shared access for users or groups from a workspace.          |
+| [<code>status</code>](./status.md)     | List all users and groups the given Workspace is shared with.       |
+| [<code>request</code>](./request.md)   | Ask the owner of a workspace for access to it for a limited time.   |
+| [<code>requests</code>](./requests.md) | List the access requests you made and the ones for your workspaces. |
+| [<code>accept</code>](./accept.md)     | Accept a request for access to one of your workspaces.              |
+| [<code>decline</code>](./decline.md)   | Decline a request for access to one of your workspaces.             |
+| [<code>withdraw</code>](./withdraw.md) | Withdraw an access request you made that is still waiting.          |
