@@ -4,7 +4,11 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
+	"encoding/json"
+	"io"
+	"net/http"
 	"os"
+	"path"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -79,6 +83,68 @@ func TestTemplatePush(t *testing.T) {
 		assert.Len(t, templateVersions, 2)
 		assert.NotEqual(t, template.ActiveVersionID, templateVersions[1].ID)
 		require.Equal(t, "example", templateVersions[1].Name)
+	})
+
+	t.Run("AgentsAllowed", func(t *testing.T) {
+		t.Parallel()
+
+		// Only the request shows whether the CLI sent agents_allowed.
+		requests := make(chan map[string]any, 1)
+		client := coderdtest.New(t, &coderdtest.Options{
+			IncludeProvisionerDaemon: true,
+			APIMiddleware: func(next http.Handler) http.Handler {
+				return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					create, _ := path.Match("/api/v2/organizations/*/templates", r.URL.Path)
+					update, _ := path.Match("/api/v2/templates/*", r.URL.Path)
+					if (r.Method == http.MethodPost && create) || (r.Method == http.MethodPatch && update) {
+						body, err := io.ReadAll(r.Body)
+						assert.NoError(t, err)
+						r.Body = io.NopCloser(bytes.NewReader(body))
+						var req map[string]any
+						assert.NoError(t, json.Unmarshal(body, &req))
+						testutil.AssertSend(r.Context(), t, requests, req)
+					}
+					next.ServeHTTP(w, r)
+				})
+			},
+		})
+		owner := coderdtest.CreateFirstUser(t, client)
+		source := clitest.CreateTemplateVersionSource(t, &echo.Responses{
+			Parse:          echo.ParseComplete,
+			ProvisionApply: echo.ApplyComplete,
+		})
+		push := func(name string, wantAllowed bool, flags ...string) map[string]any {
+			t.Helper()
+			args := []string{"templates", "push", name, "--directory", source, "--test.provisioner", string(database.ProvisionerTypeEcho), "--yes"}
+			inv, root := clitest.New(t, append(args, flags...)...)
+			clitest.SetupConfig(t, client, root)
+			ctx := testutil.Context(t, testutil.WaitLong)
+			require.NoError(t, inv.WithContext(ctx).Run())
+			template, err := client.TemplateByName(ctx, owner.OrganizationID, name)
+			require.NoError(t, err)
+			require.Equal(t, wantAllowed, template.AgentsAllowed)
+			select {
+			case req := <-requests:
+				return req
+			default:
+				return nil
+			}
+		}
+
+		create := push(testutil.GetRandomNameHyphenated(t), true)
+		require.NotNil(t, create)
+		require.NotContains(t, create, "agents_allowed")
+		optIn := push(testutil.GetRandomNameHyphenated(t), true, "--agents-allowed=true")
+		require.Equal(t, true, optIn["agents_allowed"])
+
+		name := testutil.GetRandomNameHyphenated(t)
+		push(name, false, "--agents-allowed=false")
+		update := push(name, false, "--display-name", "Updated")
+		require.Equal(t, "Updated", update["display_name"])
+		require.NotContains(t, update, "agents_allowed")
+		require.Nil(t, push(name, false, "--activate=false", "--agents-allowed=true"))
+		push(name, true, "--agents-allowed=true")
+		push(name, false, "--agents-allowed=false")
 	})
 
 	t.Run("CreateWithFrontMatter", func(t *testing.T) {

@@ -39,6 +39,7 @@ func (r *RootCmd) templatePush() *serpent.Command {
 		provisionerTags      []string
 		uploadFlags          templateUploadFlags
 		activate             bool
+		agentsAllowed        bool
 		displayName          string
 		icon                 string
 		orgContext           = NewOrganizationContext()
@@ -207,15 +208,21 @@ func (r *RootCmd) templatePush() *serpent.Command {
 				return xerrors.Errorf("job failed: %s", job.Job.Status)
 			}
 
+			var agentsAllowedOverride *bool
+			if userSetOption(inv, "agents-allowed") {
+				agentsAllowedOverride = &agentsAllowed
+			}
+
 			switch {
 			// Create the template now that an initial template version exists
 			case createTemplate:
 				_, err := client.CreateTemplate(inv.Context(), organization.ID, codersdk.CreateTemplateRequest{
-					Name:        name,
-					VersionID:   job.ID,
-					DisplayName: displayName,
-					Description: description,
-					Icon:        icon,
+					Name:          name,
+					VersionID:     job.ID,
+					DisplayName:   displayName,
+					Description:   description,
+					Icon:          icon,
+					AgentsAllowed: agentsAllowedOverride,
 				})
 				if err != nil {
 					return err
@@ -228,8 +235,8 @@ func (r *RootCmd) templatePush() *serpent.Command {
 
 			// Set the new template version as the active version for an existing template
 			case activate:
-				meta := codersdk.UpdateTemplateMeta{}
-				shouldUpdateMeta := false
+				meta := codersdk.UpdateTemplateMeta{AgentsAllowed: agentsAllowedOverride}
+				shouldUpdateMeta := agentsAllowedOverride != nil
 
 				if displayName != "" {
 					meta.DisplayName = &displayName
@@ -250,7 +257,7 @@ func (r *RootCmd) templatePush() *serpent.Command {
 				if shouldUpdateMeta {
 					_, err := client.UpdateTemplateMeta(inv.Context(), template.ID, meta)
 					if err != nil {
-						return xerrors.Errorf("update template metadata from README.md front matter: %w", err)
+						return xerrors.Errorf("update template metadata: %w", err)
 					}
 				}
 
@@ -319,6 +326,11 @@ func (r *RootCmd) templatePush() *serpent.Command {
 			Description: "Whether the new template will be marked active.",
 			Default:     "true",
 			Value:       serpent.BoolOf(&activate),
+		},
+		{
+			Flag:        "agents-allowed",
+			Description: "Allow Coder Agents to create workspaces using this template. Has no effect on existing templates when --activate=false.",
+			Value:       serpent.BoolOf(&agentsAllowed),
 		},
 		{
 			Flag:        "display-name",
