@@ -6,7 +6,10 @@ import AISettingsSidebarView from "#/modules/management/AISettingsSidebarView";
 import { canViewAISpend } from "#/pages/AISettingsPage/AISpendPage/spendAccess";
 import { readableInstructionsOrganizations } from "#/pages/AISettingsPage/InstructionsPage/readableInstructionsOrganizations";
 import { useCanShareOrganizationMCPServers } from "#/pages/AISettingsPage/MCPServersPage/organizationSharing";
-import { useAccessibleModelOrganizations } from "#/pages/AISettingsPage/ModelsPage/organizationModels";
+import {
+	useAccessibleModelOrganizations,
+	useModelsPageOrganizations,
+} from "#/pages/AISettingsPage/ModelsPage/organizationModels";
 import { readableSkillsOrganizations } from "#/pages/AISettingsPage/SkillsPage/readableSkillsOrganizations";
 
 /**
@@ -15,7 +18,9 @@ import { readableSkillsOrganizations } from "#/pages/AISettingsPage/SkillsPage/r
 export const AISettingsSidebar: React.FC = () => {
 	const { permissions } = useAuthenticated();
 	const { entitlements, organizations } = useDashboard();
-	const accessibleOrgsQuery = useAccessibleModelOrganizations(organizations);
+	const accessibleOrgsQuery = useModelsPageOrganizations();
+	// The Coder Agents page lists only organizations with Coder Agents access.
+	const coderAgentsOrgsQuery = useAccessibleModelOrganizations(organizations);
 	const organizationMCPSharing = useCanShareOrganizationMCPServers(
 		organizations,
 		{ enabled: !permissions.editDeploymentConfig },
@@ -44,6 +49,7 @@ export const AISettingsSidebar: React.FC = () => {
 			canAccessOrganizationModels={
 				(accessibleOrgsQuery.organizations.length ?? 0) > 0
 			}
+			canAccessCoderAgents={coderAgentsOrgsQuery.organizations.length > 0}
 			canShareOrganizationMCPServers={organizationMCPSharing.canShare}
 			canViewOrganizationInstructions={
 				readableInstructionsOrganizations(

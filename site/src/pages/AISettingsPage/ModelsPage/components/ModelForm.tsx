@@ -3,7 +3,6 @@ import { useRef, useState } from "react";
 import * as Yup from "yup";
 import type * as TypesGen from "#/api/typesGenerated";
 import { SettingsHeaderTitle } from "#/components/SettingsHeader/SettingsHeader";
-import { useUnsavedChangesPrompt } from "#/hooks/useUnsavedChangesPrompt";
 import {
 	buildInitialModelFormValues,
 	buildModelConfigFromForm,
@@ -18,15 +17,19 @@ import {
 	type ProviderState,
 } from "#/modules/aiModels/providerStates";
 import { getFormHelpers } from "#/utils/formUtils";
-import { useOrganizationModels } from "../organizationModels";
+import {
+	useAddModelFormPrompt,
+	useOrganizationModels,
+} from "../organizationModels";
 import { ChatModelSharingDialog } from "./ChatModelSharingDialog";
 import { ModelFormDialogs } from "./ModelFormDialogs";
 import { ModelFormFields, ModelFormOrganizationField } from "./ModelFormFields";
 import { ModelFormBackLink, ModelFormHeader } from "./ModelFormHeader";
 import { ModelFormProviderSelect } from "./ModelFormProviderSelect";
 
-const indefiniteArticle = (word: string): string =>
-	/^[aeiou]/i.test(word) ? "an" : "a";
+/** The add page title for a provider, such as "Add an OpenAI model". */
+export const addModelTitle = (providerLabel: string): string =>
+	`Add ${/^[aeiou]/i.test(providerLabel) ? "an" : "a"} ${providerLabel} model`;
 
 const validationSchema = Yup.object({
 	model: Yup.string().trim().required("Model ID is required."),
@@ -205,8 +208,10 @@ export const ModelForm: React.FC<ModelFormProps> = ({
 
 	const getFieldHelpers = getFormHelpers(form);
 
-	const unsavedChanges = useUnsavedChangesPrompt(
+	const unsavedChanges = useAddModelFormPrompt(
 		form.dirty && !form.isSubmitting,
+		"coder-agents",
+		isEditing,
 	);
 
 	const modelConfigFormBuildResult = buildModelConfigFromForm(
@@ -295,7 +300,7 @@ export const ModelForm: React.FC<ModelFormProps> = ({
 			: "Edit model"
 		: isDuplicating
 			? `Duplicate ${providerLabel} model`
-			: `Add ${indefiniteArticle(providerLabel)} ${providerLabel} model`;
+			: addModelTitle(providerLabel);
 
 	return (
 		<>

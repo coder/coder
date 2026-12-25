@@ -228,6 +228,30 @@ The collection response also includes provider descriptors and unsupported provi
 <small>Adding a model requires a model identifier, display name, and context limit.
 Provider-specific options appear dynamically based on the selected provider.</small>
 
+#### Add a model with AI Governance
+
+When your deployment has AI Governance and you can create AI Governance models, **Add model** opens a form that creates the model, its organization price, and its Coder Agents configurations in one save:
+
+1. Navigate to **Admin settings** > **AI** > **Models**.
+1. Select **Add model** and select the provider for the new model.
+1. Enter the **Model identifier** and, optionally, a **Display name**.
+1. Optionally, enter prices under **Cost estimate**. This section appears only when you can change AI Governance models.
+1. Select **Add configuration** for each Coder Agents configuration you want, and set its **Context limit**.
+1. Select **Create model**.
+
+Prices are in United States dollars per 1 million tokens, with up to six decimal places.
+Leave every price blank to use the site-wide price.
+A price of `0` makes those tokens free, and a blank field in a partly set price leaves those tokens unpriced.
+
+A configuration without a display name uses the model's display name.
+Picking a known model fills in its display name and the context limit and options of each configuration.
+**Add configuration** appears only when you can create Coder Agents models and the provider has an API key or lets users bring their own.
+A model without a Coder Agents configuration isn't available in Coder Agents.
+If the organization already has the model, the form says so and links to the model instead of creating it.
+The organization picker offers only organizations where you can create AI Governance models, and switching between them keeps what you entered.
+The form doesn't save prices or configurations that you can't set in the selected organization.
+If going back or forward would open the other add model form, Coder asks before it discards your changes.
+
 ### Set a default model
 
 Each organization has one default model.
