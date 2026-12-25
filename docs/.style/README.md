@@ -41,7 +41,7 @@ Net result: not adding anything from `docs/.style/` to `docs/manifest.json` keep
 
 ## What does not run against this directory
 
-- `linkspector`: excluded via `excludedDirs` in `.github/.linkspector.yml`.
+- `linkspector`: excluded via `excludedDirs` in `docs/.linkspector.yml`.
   External-link checking is overkill for contributor tooling.
 - The `docs-preview` workflow: its `paths:` filter negates `docs/.style/**`, so `.style`-only PRs produce no preview comment.
   The selection logic also skips `.style` files when picking the preview target on mixed PRs.
