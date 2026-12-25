@@ -21,6 +21,14 @@ var (
 	TemplateWorkspaceOutOfDisk         = uuid.MustParse("f047f6a3-5713-40f7-85aa-0394cce9fa3a")
 )
 
+// Workspace access request events.
+var (
+	TemplateWorkspaceAccessRequested       = uuid.MustParse("be775898-4772-4495-9edd-ef2d06e74e3d")
+	TemplateWorkspaceAccessRequestAccepted = uuid.MustParse("b8281e98-c3a1-4fc7-9588-568a9705f77d")
+	TemplateWorkspaceAccessRequestDeclined = uuid.MustParse("63355b79-3dd1-4d0c-9505-f00a890f1cdc")
+	TemplateWorkspaceAccessRequestTimedOut = uuid.MustParse("77feed8a-ebb9-4084-8779-d383b253f271")
+)
+
 // Account-related events.
 var (
 	TemplateUserAccountCreated = uuid.MustParse("4e19c0ac-94e1-4532-9515-d1801aa283b2")

@@ -1545,6 +1545,62 @@ func TestNotificationTemplates_Golden(t *testing.T) {
 				},
 			},
 		},
+		{
+			name: "TemplateWorkspaceAccessRequested",
+			id:   notifications.TemplateWorkspaceAccessRequested,
+			payload: types.MessagePayload{
+				UserName:     "Bobby",
+				UserEmail:    "bobby@coder.com",
+				UserUsername: "bobby",
+				Labels: map[string]string{
+					"requester":       "ana",
+					"workspace":       "bobby-workspace",
+					"workspace_owner": "bobby",
+					"duration":        "1 hour",
+					"reason":          "Build 42 is stuck.",
+				},
+			},
+		},
+		{
+			name: "TemplateWorkspaceAccessRequestAccepted",
+			id:   notifications.TemplateWorkspaceAccessRequestAccepted,
+			payload: types.MessagePayload{
+				UserName:     "Ana",
+				UserEmail:    "ana@coder.com",
+				UserUsername: "ana",
+				Labels: map[string]string{
+					"workspace":       "bobby-workspace",
+					"workspace_owner": "bobby",
+					"duration":        "1 hour",
+				},
+			},
+		},
+		{
+			name: "TemplateWorkspaceAccessRequestDeclined",
+			id:   notifications.TemplateWorkspaceAccessRequestDeclined,
+			payload: types.MessagePayload{
+				UserName:     "Ana",
+				UserEmail:    "ana@coder.com",
+				UserUsername: "ana",
+				Labels: map[string]string{
+					"workspace":       "bobby-workspace",
+					"workspace_owner": "bobby",
+				},
+			},
+		},
+		{
+			name: "TemplateWorkspaceAccessRequestTimedOut",
+			id:   notifications.TemplateWorkspaceAccessRequestTimedOut,
+			payload: types.MessagePayload{
+				UserName:     "Ana",
+				UserEmail:    "ana@coder.com",
+				UserUsername: "ana",
+				Labels: map[string]string{
+					"workspace":       "bobby-workspace",
+					"workspace_owner": "bobby",
+				},
+			},
+		},
 	}
 
 	// We must have a test case for every notification_template. This is enforced below:

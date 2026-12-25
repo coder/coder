@@ -22,4 +22,4 @@
 #
 # After a rebase finishes, run fix_migration_numbers.sh once and commit
 # the result.
-000665_workspace_access_requests
+000666_workspace_access_request_notifications

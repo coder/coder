@@ -24,6 +24,7 @@ import (
 	"github.com/coder/coder/v2/coderd/database"
 	"github.com/coder/coder/v2/coderd/database/dbauthz"
 	"github.com/coder/coder/v2/coderd/database/dbtime"
+	"github.com/coder/coder/v2/coderd/notifications"
 	"github.com/coder/quartz"
 )
 
@@ -41,14 +42,28 @@ const CauseExpired = "expired"
 // AuditFields is what an audit entry about workspace access carries in its
 // additional fields, under the key "workspace_access".
 type AuditFields struct {
-	// Event names what happened, for example "share_ended".
+	// Event is one of the Event constants.
 	Event string `json:"event"`
 	// Cause says why, where an event can have more than one reason.
 	Cause string `json:"cause,omitempty"`
 	// UserID is the user whose access the event is about.
 	UserID    uuid.UUID `json:"user_id"`
 	ExpiresAt time.Time `json:"expires_at,omitzero"`
+	// RequestID is set when the event belongs to an access request.
+	RequestID       uuid.UUID `json:"request_id,omitzero"`
+	Reason          string    `json:"reason,omitempty"`
+	DurationSeconds int64     `json:"duration_seconds,omitempty"`
 }
+
+// The events an audit entry about workspace access can name.
+const (
+	EventRequested  = "requested"
+	EventAccepted   = "accepted"
+	EventDeclined   = "declined"
+	EventWithdrawn  = "withdrawn"
+	EventTimedOut   = "timed_out"
+	EventShareEnded = "share_ended"
+)
 
 // MarshalAuditFields wraps the fields the way audit entries store them.
 func MarshalAuditFields(fields AuditFields) json.RawMessage {
@@ -94,6 +109,16 @@ type Cleaner struct {
 	sharesEnded  *prometheus.CounterVec
 	lateness     prometheus.Histogram
 	timedShares  prometheus.Gauge
+	timedOut     prometheus.Counter
+	enqueuer     notifications.Enqueuer
+}
+
+// WithEnqueuer makes the cleaner tell a requester when their request got
+// no answer. Without it the cleaner sends nothing.
+func WithEnqueuer(enqueuer notifications.Enqueuer) Option {
+	return func(c *Cleaner) {
+		c.enqueuer = enqueuer
+	}
 }
 
 // New creates a cleaner. It does nothing until Start or RunOnce.
@@ -129,6 +154,13 @@ func New(logger slog.Logger, db database.Store, auditor *atomic.Pointer[audit.Au
 			Name:      "timed_shares",
 			Help:      "Number of workspace shares that have an end time, as of the last pass.",
 		}),
+		timedOut: prometheus.NewCounter(prometheus.CounterOpts{
+			Namespace: "coderd",
+			Subsystem: "workspace_share_expiry",
+			Name:      "requests_timed_out_total",
+			Help:      "Total number of workspace access requests closed because nobody answered them in time.",
+		}),
+		enqueuer: notifications.NewNoopEnqueuer(),
 	}
 	for _, opt := range opts {
 		opt(c)
@@ -175,6 +207,8 @@ type endedShare struct {
 	before    database.WorkspaceTable
 	userID    uuid.UUID
 	expiresAt time.Time
+	// requestID is set when the entry came from an accepted request.
+	requestID uuid.UUID
 }
 
 // RunOnce runs one pass. Two replicas can call it at the same time: the
@@ -237,7 +271,7 @@ func (c *Cleaner) RunOnce(ctx context.Context) (Result, error) {
 			}
 			// An entry that came from an accepted request is found by its
 			// workspace and user. The entry itself does not name the request.
-			_, err = tx.EndWorkspaceAccessRequestShares(ctx, database.EndWorkspaceAccessRequestSharesParams{
+			endedRequests, err := tx.EndWorkspaceAccessRequestShares(ctx, database.EndWorkspaceAccessRequestSharesParams{
 				WorkspaceID:   workspace.ID,
 				AllRequesters: false,
 				RequesterIds:  endedUsers,
@@ -246,6 +280,13 @@ func (c *Cleaner) RunOnce(ctx context.Context) (Result, error) {
 			})
 			if err != nil {
 				return xerrors.Errorf("end requested shares of workspace %s: %w", workspace.ID, err)
+			}
+			for _, request := range endedRequests {
+				for i := range ended {
+					if ended[i].workspace.ID == request.WorkspaceID && ended[i].userID == request.RequesterID {
+						ended[i].requestID = request.ID
+					}
+				}
 			}
 		}
 
@@ -277,13 +318,7 @@ func (c *Cleaner) RunOnce(ctx context.Context) (Result, error) {
 		c.record(ctx, share, now)
 	}
 	for _, request := range timedOut {
-		c.logger.Info(ctx, "workspace access request timed out",
-			slog.F("request_id", request.ID),
-			slog.F("workspace_id", request.WorkspaceID),
-			slog.F("organization_id", request.OrganizationID),
-			slog.F("requester_id", request.RequesterID),
-			slog.F("created_at", request.CreatedAt),
-		)
+		c.recordTimedOut(ctx, request, now)
 	}
 	result.SharesEnded = len(ended)
 	result.RequestsTimedOut = len(timedOut)
@@ -313,12 +348,57 @@ func (c *Cleaner) record(ctx context.Context, share endedShare, now time.Time) {
 		Action:         database.AuditActionWrite,
 		OrganizationID: share.workspace.OrganizationID,
 		AdditionalFields: MarshalAuditFields(AuditFields{
-			Event:     "share_ended",
+			Event:     EventShareEnded,
 			Cause:     CauseExpired,
 			UserID:    share.userID,
 			ExpiresAt: share.expiresAt,
+			RequestID: share.requestID,
 		}),
 		Old: share.before,
 		New: share.workspace,
 	})
+}
+
+func (c *Cleaner) recordTimedOut(ctx context.Context, request database.WorkspaceAccessRequest, now time.Time) {
+	c.timedOut.Inc()
+	c.logger.Info(ctx, "workspace access request timed out",
+		slog.F("request_id", request.ID),
+		slog.F("workspace_id", request.WorkspaceID),
+		slog.F("organization_id", request.OrganizationID),
+		slog.F("requester_id", request.RequesterID),
+		slog.F("created_at", request.CreatedAt),
+	)
+	workspace, err := c.db.GetWorkspaceByID(ctx, request.WorkspaceID)
+	if err != nil {
+		c.logger.Warn(ctx, "read the workspace of a timed out access request", slog.F("request_id", request.ID), slog.Error(err))
+		return
+	}
+	audit.BackgroundAudit(ctx, &audit.BackgroundAuditParams[database.WorkspaceTable]{
+		Audit:          *c.auditor.Load(),
+		Log:            c.logger,
+		UserID:         uuid.Nil,
+		Time:           now,
+		Status:         http.StatusOK,
+		Action:         database.AuditActionWrite,
+		OrganizationID: workspace.OrganizationID,
+		AdditionalFields: MarshalAuditFields(AuditFields{
+			Event:     EventTimedOut,
+			UserID:    request.RequesterID,
+			RequestID: request.ID,
+		}),
+		Old: workspace.WorkspaceTable(),
+		New: workspace.WorkspaceTable(),
+	})
+	//nolint:gocritic // Only the notifier may create notification messages.
+	_, err = c.enqueuer.Enqueue(dbauthz.AsNotifier(ctx), request.RequesterID, notifications.TemplateWorkspaceAccessRequestTimedOut,
+		map[string]string{
+			"workspace":       workspace.Name,
+			"workspace_owner": workspace.OwnerUsername,
+		},
+		"workspace-share-expiry",
+		workspace.ID, workspace.OwnerID, workspace.OrganizationID,
+	)
+	if err != nil {
+		c.logger.Warn(ctx, "notify the requester of a timed out access request", slog.F("request_id", request.ID), slog.Error(err))
+	}
 }
