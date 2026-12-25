@@ -103,23 +103,19 @@ func TestChatCompletionsRewriteRequest(t *testing.T) {
 		{
 			name: "UsageEnabled",
 			body: `{"stream":true,"stream_options":{"include_usage":true}}`,
-			want: `{"stream":true,"stream_options":{"include_usage":true}}`,
 		},
 		{
 			name: "Blocking",
 			body: `{"stream":false}`,
-			want: `{"stream":false}`,
 		},
 		{
 			name: "InvalidJSON",
 			body: `{"stream":true,`,
-			want: `{"stream":true,`,
 		},
 		{
 			// An invalid stream_options is left for upstream to reject.
 			name:    "InvalidStreamOptions",
 			body:    `{"stream":true,"stream_options":"usage"}`,
-			want:    `{"stream":true,"stream_options":"usage"}`,
 			wantErr: "unexpected stream_options type",
 		},
 	} {
@@ -131,7 +127,11 @@ func TestChatCompletionsRewriteRequest(t *testing.T) {
 			} else {
 				require.NoError(t, err)
 			}
-			require.Equal(t, tc.want, string(got))
+			if tc.want == "" {
+				require.Nil(t, got)
+			} else {
+				require.Equal(t, tc.want, string(got))
+			}
 		})
 	}
 }
