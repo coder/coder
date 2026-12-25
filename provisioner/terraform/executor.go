@@ -304,8 +304,8 @@ func (e *executor) init(ctx, killCtx context.Context, logr logSink) error {
 	// Check if lock file was modified
 	postInitChecksum := checksumFileCRC32(ctx, e.logger, lockFilePath)
 	if preInitChecksum != 0 && postInitChecksum != 0 && preInitChecksum != postInitChecksum {
-		e.logger.Warn(ctx, fmt.Sprintf(".terraform.lock.hcl was modified during init. This means provider hashes "+
-			"are missing for the current platform (%s_%s). Update the lock file with:\n\n"+
+		e.logger.Warn(ctx, fmt.Sprintf(".terraform.lock.hcl changed during init. Terraform may have added providers "+
+			"required by state or missing hashes for the current platform (%s_%s). To add platform hashes, run:\n\n"+
 			"  terraform providers lock -platform=linux_amd64 -platform=linux_arm64 "+
 			"-platform=darwin_amd64 -platform=darwin_arm64 -platform=windows_amd64\n",
 			runtime.GOOS, runtime.GOARCH),
@@ -370,6 +370,8 @@ func (e *executor) plan(ctx, killCtx context.Context, env, vars []string, sensit
 		return nil, nil, xerrors.Errorf("show terraform plan file: %w", err)
 	}
 
+	warnOnMissingStateProviderConfig(req.GetState(), plan.Config, logr)
+
 	planJSON, err := json.Marshal(plan)
 	if err != nil {
 		return nil, nil, xerrors.Errorf("marshal plan: %w", err)
@@ -419,6 +421,50 @@ func (e *executor) plan(ctx, killCtx context.Context, env, vars []string, sensit
 		planConfig = plan.Config
 	}
 	return msg, planConfig, nil
+}
+
+// A provider installed from state can use a different default endpoint if
+// the template removed its configuration. Refresh may then report a resource
+// as already deleted even though it still exists at the original endpoint.
+// Check the original state, not plan.ResourceDrift: Terraform can omit
+// missing resources entirely from a destroy plan.
+func warnOnMissingStateProviderConfig(state []byte, config *tfjson.Config, logr logSink) {
+	if len(state) == 0 || config == nil {
+		return
+	}
+	var prior struct {
+		Resources []struct {
+			Mode     string `json:"mode"`
+			Provider string `json:"provider"`
+		} `json:"resources"`
+	}
+	// This warning is best-effort. Only Terraform should validate state.
+	if json.Unmarshal(state, &prior) != nil {
+		return
+	}
+	seen := make(map[string]bool)
+	for _, provider := range config.ProviderConfigs {
+		if provider != nil {
+			seen[provider.FullName] = true
+		}
+	}
+	for _, resource := range prior.Resources {
+		if resource.Mode != "managed" {
+			continue
+		}
+		_, rest, ok := strings.Cut(resource.Provider, `provider["`)
+		if !ok {
+			continue
+		}
+		name, _, ok := strings.Cut(rest, `"]`)
+		if !ok || seen[name] || strings.HasPrefix(name, "terraform.io/builtin/") {
+			continue
+		}
+		logr.ProvisionLog(proto.LogLevel_WARN, fmt.Sprintf(
+			"Workspace state references provider %q, which the template no longer configures. "+
+				"Terraform may use provider defaults. Check the original account, region, or endpoint for resources left behind.", name))
+		seen[name] = true
+	}
 }
 
 func onlyDataResources(sm tfjson.StateModule) tfjson.StateModule {

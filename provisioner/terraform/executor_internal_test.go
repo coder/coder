@@ -49,6 +49,28 @@ From standing in the English rain`))
 	require.Equal(t, expected, logr.logs)
 }
 
+func TestMissingStateProviderWarning(t *testing.T) {
+	t.Parallel()
+
+	const provider = "example.com/coder/old"
+	log := &mockLogger{}
+	config := &tfjson.Config{ProviderConfigs: map[string]*tfjson.ProviderConfig{
+		"old": {FullName: provider},
+	}}
+	state := []byte(`{"resources":[
+		{"mode":"data","provider":"provider[\"example.com/coder/data\"]"},
+		{"mode":"managed","provider":"module.child.provider[\"example.com/coder/old\"]"}
+	]}`)
+	warnOnMissingStateProviderConfig(state, config, log)
+	require.Empty(t, log.logs)
+
+	delete(config.ProviderConfigs, "old")
+	warnOnMissingStateProviderConfig(state, config, log)
+	require.Len(t, log.logs, 1)
+	require.Equal(t, proto.LogLevel_WARN, log.logs[0].Level)
+	require.Contains(t, log.logs[0].Output, provider)
+}
+
 func TestOnlyDataResources(t *testing.T) {
 	t.Parallel()
 
