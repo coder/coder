@@ -350,6 +350,7 @@ export const updateAppearanceSettings = (
 	AppearanceMutationContext
 > => {
 	return {
+		scope: { id: "appearance-settings" },
 		mutationFn: (req) => API.updateAppearanceSettings(req),
 		onMutate: async (patch) => {
 			await queryClient.cancelQueries({ queryKey: myAppearanceKey });

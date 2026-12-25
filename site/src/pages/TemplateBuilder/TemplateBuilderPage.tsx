@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo } from "react";
 import { useMutation, useQuery } from "react-query";
 import { Navigate, useNavigate, useSearchParams } from "react-router";
 import { isApiError } from "#/api/errors";
@@ -80,18 +80,21 @@ const TemplateBuilderPage: React.FC = () => {
 		reportEntry();
 	}, [wizardReady, reportEntry]);
 
-	// ?base= is the only search param accepted on entry. It is consumed
-	// here: resolved against the available bases, stored in local state,
-	// and removed from the URL before the wizard mounts.
+	// ?base= is the only search param accepted on entry. It is resolved
+	// against the available bases once loaded, passed to the wizard on
+	// mount, and stripped from the URL so refreshing does not re-apply it.
 	const baseParam = searchParams.get("base");
-	const [preselectedBase, setPreselectedBase] = useState<SelectedBaseMeta>();
+	let preselectedBase: SelectedBaseMeta | undefined;
+	if (baseParam && basesQuery.data) {
+		const matchedBase = basesQuery.data.bases?.find((b) => b.id === baseParam);
+		if (matchedBase) {
+			preselectedBase = toSelectedBaseMeta(matchedBase);
+		}
+	}
+
 	useEffect(() => {
 		if (!baseParam || !basesQuery.data) {
 			return;
-		}
-		const match = basesQuery.data.bases?.find((b) => b.id === baseParam);
-		if (match) {
-			setPreselectedBase(toSelectedBaseMeta(match));
 		}
 		const next = new URLSearchParams(searchParams);
 		next.delete("base");
@@ -113,8 +116,7 @@ const TemplateBuilderPage: React.FC = () => {
 		return <ErrorAlert error={basesQuery.error} />;
 	}
 
-	// Consume ?base= before mounting the wizard with its initial selection.
-	if (basesQuery.isPending || baseParam) {
+	if (basesQuery.isPending) {
 		return <Loader />;
 	}
 
