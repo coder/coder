@@ -646,7 +646,12 @@ func (api *API) workspaceProxyRegister(rw http.ResponseWriter, r *http.Request) 
 	// #nosec G115 - Safe conversion as DERP region IDs are small integers expected to be within int32 range
 	regionID := int32(startingRegionID) + proxy.RegionID
 
+	// refreshOnly is true when the stored replica already holds every value
+	// this request writes and has not expired, so the update below changes
+	// only updated_at.
+	var refreshOnly bool
 	err := api.Database.InTx(func(db database.Store) error {
+		refreshOnly = false
 		// First, update the proxy's values in the database.
 		_, err := db.RegisterWorkspaceProxy(ctx, database.RegisterWorkspaceProxyParams{
 			ID:               proxy.ID,
@@ -673,6 +678,8 @@ func (api *API) workspaceProxyRegister(rw http.ResponseWriter, r *http.Request) 
 				// TODO: sadly this results in 500 when it should be 400
 				return xerrors.Errorf("replica %s is marked stopped", replica.ID)
 			}
+			refreshOnly = proxyReplicaMatchesRequest(replica, req, regionID) &&
+				now.Sub(replica.UpdatedAt) < api.replicaExpiryAge()
 
 			replica, err = db.UpdateReplica(ctx, database.UpdateReplicaParams{
 				ID:              replica.ID,
@@ -726,23 +733,35 @@ func (api *API) workspaceProxyRegister(rw http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	// Update replica sync and notify all other replicas to update their
-	// replica list.
-	err = api.replicaManager.PublishUpdate()
-	if err != nil {
-		httpapi.InternalServerError(rw, err)
-		return
-	}
-	replicaUpdateCtx, replicaUpdateCancel := context.WithTimeout(ctx, 5*time.Second)
-	defer replicaUpdateCancel()
-	err = api.replicaManager.UpdateNow(replicaUpdateCtx)
-	if err != nil {
-		httpapi.InternalServerError(rw, err)
-		return
+	// A refresh of a replica that this server already caches with identical
+	// values does not change what any server's replica sync observes. Every
+	// server polls the replicas table once per update interval and keeps a
+	// replica until it expires, so skipping the broadcast for proxy
+	// heartbeats avoids a sync on every server per heartbeat without
+	// delaying convergence past that poll.
+	siblings := api.replicaManager.DERPReplicasInRegion(regionID)
+	cached := slices.ContainsFunc(siblings, func(replica database.Replica) bool {
+		return replica.ID == req.ReplicaID && proxyReplicaMatchesRequest(replica, req, regionID)
+	})
+	if !refreshOnly || !cached {
+		// Update replica sync and notify all other replicas to update their
+		// replica list.
+		err = api.replicaManager.PublishUpdate()
+		if err != nil {
+			httpapi.InternalServerError(rw, err)
+			return
+		}
+		replicaUpdateCtx, replicaUpdateCancel := context.WithTimeout(ctx, 5*time.Second)
+		defer replicaUpdateCancel()
+		err = api.replicaManager.UpdateNow(replicaUpdateCtx)
+		if err != nil {
+			httpapi.InternalServerError(rw, err)
+			return
+		}
+		siblings = api.replicaManager.DERPReplicasInRegion(regionID)
 	}
 
 	// Find sibling regions to respond with for derpmesh.
-	siblings := api.replicaManager.DERPReplicasInRegion(regionID)
 	siblingsRes := make([]codersdk.Replica, 0, len(siblings))
 	for _, replica := range siblings {
 		if replica.ID == req.ReplicaID {
@@ -760,6 +779,32 @@ func (api *API) workspaceProxyRegister(rw http.ResponseWriter, r *http.Request) 
 	})
 
 	go api.forceWorkspaceProxyHealthUpdate(api.ctx)
+}
+
+// proxyReplicaMatchesRequest reports whether replica already holds every
+// value that workspaceProxyRegister writes for req.
+func proxyReplicaMatchesRequest(replica database.Replica, req wsproxysdk.RegisterWorkspaceProxyRequest, regionID int32) bool {
+	return !replica.StoppedAt.Valid &&
+		!replica.Primary &&
+		replica.RelayAddress == req.ReplicaRelayAddress &&
+		replica.RegionID == regionID &&
+		replica.Hostname == req.ReplicaHostname &&
+		replica.Version == req.Version &&
+		replica.Error == req.ReplicaError &&
+		replica.DatabaseLatency == 0 &&
+		replica.ClusterHost == "" &&
+		replica.NATSPort == 0
+}
+
+// replicaExpiryAge returns how long a replica can go without an update
+// before replica sync stops returning it, which is three update intervals.
+func (api *API) replicaExpiryAge() time.Duration {
+	interval := api.ReplicaSyncUpdateInterval
+	if interval == 0 {
+		// The default that replicasync.New applies.
+		interval = 5 * time.Second
+	}
+	return 3 * interval
 }
 
 // workspaceProxyCryptoKeys is used to fetch signing keys for the workspace proxy.

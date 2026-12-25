@@ -39,6 +39,14 @@ const (
 	// DefaultBatchSize simultaneous queries.
 	DefaultFallbackConcurrency = 16
 
+	// limitFallbackAfter is the number of consecutive failed batches after
+	// which fallback writes run one at a time. Each agent heartbeats once per
+	// connection update period while batches flush about every second, so
+	// one bad row or held lock fails only the batches that contain that
+	// agent. Consecutive failures instead point at the database, where
+	// per-agent retries add one commit per agent to the overloaded server.
+	limitFallbackAfter = 3
+
 	finalFlushTimeout = 5 * time.Second
 )
 
@@ -59,7 +67,10 @@ func closedError(cause error) error {
 // If a batch fails outside of shutdown, each caller retries its own heartbeat
 // as a single-agent write in its own goroutine, bounded by
 // DefaultFallbackTimeout and DefaultFallbackConcurrency. One bad row or lock
-// therefore fails only its own agent rather than the whole batch.
+// therefore fails only its own agent rather than the whole batch. After
+// several consecutive failed batches, fallback writes run one at a time until
+// a batch succeeds, so a database outage or overload does not turn every
+// failed batch into a burst of single-agent writes.
 type Batcher struct {
 	store           database.Store
 	log             slog.Logger
@@ -70,6 +81,11 @@ type Batcher struct {
 	flushTimeout    time.Duration
 	fallbackTimeout time.Duration
 	fallbackSem     chan struct{}
+	// limitedSem allows one fallback write at a time while batches keep
+	// failing.
+	limitedSem chan struct{}
+	// failedBatches counts consecutive failed batches. Only run uses it.
+	failedBatches int
 
 	// reqCh is unbuffered so that a request is either received by run,
 	// which then guarantees a result, or never accepted at all.
@@ -92,6 +108,9 @@ type flushResult struct {
 	// fallback is set when the batch failed outside of shutdown and the
 	// caller should retry its heartbeat on its own.
 	fallback bool
+	// limited is set when consecutive batches failed, so the retry must
+	// also hold limitedSem.
+	limited bool
 }
 
 type pendingHeartbeat struct {
@@ -155,12 +174,13 @@ func WithClock(clock quartz.Clock) Option {
 // or calling Close flushes pending heartbeats and stops the batcher.
 func New(ctx context.Context, store database.Store, replicaID uuid.UUID, opts ...Option) *Batcher {
 	b := &Batcher{
-		store:     store,
-		clock:     quartz.NewReal(),
-		replicaID: replicaID,
-		reqCh:     make(chan request),
-		pending:   make(map[uuid.UUID]*pendingHeartbeat),
-		done:      make(chan struct{}),
+		store:      store,
+		clock:      quartz.NewReal(),
+		replicaID:  replicaID,
+		limitedSem: make(chan struct{}, 1),
+		reqCh:      make(chan request),
+		pending:    make(map[uuid.UUID]*pendingHeartbeat),
+		done:       make(chan struct{}),
 	}
 	for _, opt := range opts {
 		opt(b)
@@ -218,13 +238,19 @@ func (b *Batcher) Heartbeat(ctx context.Context, agentID uuid.UUID, connectedAt 
 	if res.err == nil || !res.fallback {
 		return res.err
 	}
-	return b.fallback(ctx, req.agentID, req.connectedAt)
+	slots := []chan struct{}{b.fallbackSem}
+	if res.limited {
+		// Take the limited slot first so that waiting callers do not
+		// hold fallback slots.
+		slots = []chan struct{}{b.limitedSem, b.fallbackSem}
+	}
+	return b.fallback(ctx, req.agentID, req.connectedAt, slots)
 }
 
 // fallback writes a single agent's heartbeat after its batch failed. It runs
-// in the caller's goroutine and is bounded by the caller's context, the
-// fallback timeout, and the fallback concurrency limit.
-func (b *Batcher) fallback(ctx context.Context, agentID uuid.UUID, connectedAt time.Time) error {
+// in the caller's goroutine and is bounded by the caller's context and the
+// fallback timeout, and it first takes a slot from each of slots in order.
+func (b *Batcher) fallback(ctx context.Context, agentID uuid.UUID, connectedAt time.Time, slots []chan struct{}) error {
 	// Shutdown can begin between a failed batch and this retry. Do not turn
 	// it into a burst of writes against a closing database.
 	if err := b.ctx.Err(); err != nil {
@@ -232,14 +258,18 @@ func (b *Batcher) fallback(ctx context.Context, agentID uuid.UUID, connectedAt t
 	}
 	ctx, cancel := context.WithTimeout(ctx, b.fallbackTimeout)
 	defer cancel()
-	select {
-	case b.fallbackSem <- struct{}{}:
-	case <-b.ctx.Done():
-		return closedError(b.ctx.Err())
-	case <-ctx.Done():
-		return xerrors.Errorf("wait for agent heartbeat fallback slot: %w", ctx.Err())
+	acquired := 0
+	defer func() {
+		for _, sem := range slots[:acquired] {
+			<-sem
+		}
+	}()
+	for _, sem := range slots {
+		if err := b.acquire(ctx, sem); err != nil {
+			return err
+		}
+		acquired++
 	}
-	defer func() { <-b.fallbackSem }()
 
 	//nolint:gocritic // The batcher only updates connection times for agents connected to this replica.
 	err := b.store.BatchUpdateWorkspaceAgentHeartbeats(dbauthz.AsSystemRestricted(ctx), database.BatchUpdateWorkspaceAgentHeartbeatsParams{
@@ -252,6 +282,19 @@ func (b *Batcher) fallback(ctx context.Context, agentID uuid.UUID, connectedAt t
 		return xerrors.Errorf("update agent heartbeat after batch failure: %w", err)
 	}
 	return nil
+}
+
+// acquire takes a slot from sem, or returns an error when ctx or the batcher
+// is done first.
+func (b *Batcher) acquire(ctx context.Context, sem chan struct{}) error {
+	select {
+	case sem <- struct{}{}:
+		return nil
+	case <-b.ctx.Done():
+		return closedError(b.ctx.Err())
+	case <-ctx.Done():
+		return xerrors.Errorf("wait for agent heartbeat fallback slot: %w", ctx.Err())
+	}
 }
 
 func (b *Batcher) run(ticker *quartz.Ticker) {
@@ -319,7 +362,10 @@ func (b *Batcher) flush(parent context.Context) {
 		UpdatedAt:              dbtime.Time(start),
 	})
 	var res flushResult
-	if err != nil {
+	if err == nil {
+		b.failedBatches = 0
+	} else {
+		b.failedBatches++
 		res.err = xerrors.Errorf("batch update workspace agent heartbeats: %w", err)
 		// Retrying per agent during shutdown would turn one failed batch
 		// into a burst of writes against a closing database.
@@ -328,10 +374,13 @@ func (b *Batcher) flush(parent context.Context) {
 			res.err = closedError(res.err)
 		}
 		res.fallback = !shutdown
+		res.limited = b.failedBatches >= limitFallbackAfter
 		b.log.Warn(ctx, "failed to write agent heartbeat batch",
 			slog.F("count", len(ids)),
 			slog.F("elapsed", b.clock.Since(start)),
 			slog.F("fallback", res.fallback),
+			slog.F("limited_fallback", res.limited),
+			slog.F("consecutive_failures", b.failedBatches),
 			slog.Error(err),
 		)
 	}

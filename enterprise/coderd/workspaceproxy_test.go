@@ -1,6 +1,7 @@
 package coderd_test
 
 import (
+	"context"
 	"database/sql"
 	"fmt"
 	"net"
@@ -9,6 +10,7 @@ import (
 	"net/http/httputil"
 	"net/url"
 	"runtime"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -27,10 +29,12 @@ import (
 	"github.com/coder/coder/v2/coderd/database/dbgen"
 	"github.com/coder/coder/v2/coderd/database/dbtestutil"
 	"github.com/coder/coder/v2/coderd/database/dbtime"
+	dbpubsub "github.com/coder/coder/v2/coderd/database/pubsub"
 	"github.com/coder/coder/v2/coderd/workspaceapps"
 	"github.com/coder/coder/v2/codersdk"
 	"github.com/coder/coder/v2/enterprise/coderd/coderdenttest"
 	"github.com/coder/coder/v2/enterprise/coderd/license"
+	"github.com/coder/coder/v2/enterprise/replicasync"
 	"github.com/coder/coder/v2/enterprise/wsproxy/wsproxysdk"
 	"github.com/coder/coder/v2/provisioner/echo"
 	"github.com/coder/coder/v2/testutil"
@@ -599,6 +603,132 @@ func TestProxyRegisterDeregister(t *testing.T) {
 				return len(registerRes.SiblingReplicas) == i
 			}, testutil.WaitShort, testutil.IntervalMedium, "expected to register replica %d with %d siblings", i, i)
 		}
+	})
+
+	// ReplicaSyncFanout checks which re-registrations broadcast a replica
+	// sync event to other servers and refresh this server's replica cache.
+	t.Run("ReplicaSyncFanout", func(t *testing.T) {
+		t.Parallel()
+
+		const updateInterval = time.Hour
+		db, ps := dbtestutil.NewDB(t)
+		replicaPubsub := dbpubsub.NewInMemory()
+		client, _ := coderdenttest.New(t, &coderdenttest.Options{
+			Options: &coderdtest.Options{
+				Database:          db,
+				Pubsub:            ps,
+				ReplicaSyncPubsub: replicaPubsub,
+			},
+			// Keep the periodic sync from refreshing the cache mid-test.
+			ReplicaSyncUpdateInterval: updateInterval,
+			LicenseOptions: &coderdenttest.LicenseOptions{
+				Features: license.Features{
+					codersdk.FeatureWorkspaceProxy: 1,
+				},
+			},
+		})
+
+		// The in-memory pubsub delivers to every listener before Publish
+		// returns, and the handler publishes before it responds, so the
+		// count is final once a registration returns.
+		var published atomic.Int64
+		cancel, err := replicaPubsub.Subscribe(replicasync.PubsubEvent, func(context.Context, []byte) {
+			published.Add(1)
+		})
+		require.NoError(t, err)
+		t.Cleanup(cancel)
+
+		ctx := testutil.Context(t, testutil.WaitLong)
+		createRes, err := client.CreateWorkspaceProxy(ctx, codersdk.CreateWorkspaceProxyRequest{
+			Name: "fanout",
+		})
+		require.NoError(t, err)
+		proxyClient := wsproxysdk.New(client.URL, createRes.ProxyToken)
+
+		newReq := func(hostname, relayAddress string) wsproxysdk.RegisterWorkspaceProxyRequest {
+			return wsproxysdk.RegisterWorkspaceProxyRequest{
+				AccessURL:           "https://fanout.proxy.coder.test",
+				WildcardHostname:    "*.fanout.proxy.coder.test",
+				DerpEnabled:         true,
+				ReplicaID:           uuid.New(),
+				ReplicaHostname:     hostname,
+				ReplicaRelayAddress: relayAddress,
+				Version:             buildinfo.Version(),
+			}
+		}
+		register := func(t *testing.T, req wsproxysdk.RegisterWorkspaceProxyRequest, wantPublish bool) {
+			t.Helper()
+			before := published.Load()
+			_, err := proxyClient.RegisterWorkspaceProxy(ctx, req)
+			require.NoError(t, err)
+			if wantPublish {
+				require.Equal(t, before+1, published.Load(), "expected a replica sync event")
+			} else {
+				require.Equal(t, before, published.Load(), "expected no replica sync event")
+			}
+		}
+		// updateStored rewrites a stored replica the way another server's
+		// handler would, without touching this server's cache.
+		updateStored := func(t *testing.T, id uuid.UUID, mutate func(*database.UpdateReplicaParams)) {
+			t.Helper()
+			replica, err := db.GetReplicaByID(ctx, id)
+			require.NoError(t, err)
+			params := database.UpdateReplicaParams{
+				ID:           replica.ID,
+				UpdatedAt:    replica.UpdatedAt,
+				StartedAt:    replica.StartedAt,
+				StoppedAt:    replica.StoppedAt,
+				RelayAddress: replica.RelayAddress,
+				RegionID:     replica.RegionID,
+				Hostname:     replica.Hostname,
+				Version:      replica.Version,
+				Error:        replica.Error,
+			}
+			mutate(&params)
+			_, err = db.UpdateReplica(ctx, params)
+			require.NoError(t, err)
+		}
+
+		req1 := newReq("fanout-1", "http://127.0.0.1:8081")
+		register(t, req1, true)
+
+		// A heartbeat that changes nothing answers from the cache.
+		register(t, req1, false)
+
+		// A new DERP relay address must reach other servers.
+		req1.ReplicaRelayAddress = "http://127.0.0.1:9091"
+		register(t, req1, true)
+
+		// Another server stored a different error, so other caches hold that
+		// value even though this server's cache matches the request.
+		updateStored(t, req1.ReplicaID, func(p *database.UpdateReplicaParams) {
+			p.Error = "recorded by another server"
+		})
+		register(t, req1, true)
+
+		// Other servers have dropped an expired replica, so its recovery must
+		// be broadcast even though this server's cache still holds it.
+		updateStored(t, req1.ReplicaID, func(p *database.UpdateReplicaParams) {
+			p.UpdatedAt = dbtime.Now().Add(-4 * updateInterval)
+		})
+		register(t, req1, true)
+
+		// A replica registered through another server that this server has
+		// not synced yet must refresh this server's cache.
+		req2 := newReq("fanout-2", "http://127.0.0.1:8082")
+		now := dbtime.Now()
+		_, err = db.InsertReplica(ctx, database.InsertReplicaParams{
+			ID:           req2.ReplicaID,
+			CreatedAt:    now,
+			StartedAt:    now,
+			UpdatedAt:    now,
+			Hostname:     req2.ReplicaHostname,
+			RegionID:     10001,
+			RelayAddress: req2.ReplicaRelayAddress,
+			Version:      req2.Version,
+		})
+		require.NoError(t, err)
+		register(t, req2, true)
 	})
 
 	t.Run("RegisterWithDisabledBuiltInDERP/DerpEnabled", func(t *testing.T) {

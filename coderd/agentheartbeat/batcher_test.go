@@ -3,6 +3,7 @@ package agentheartbeat_test
 import (
 	"context"
 	"database/sql"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -226,6 +227,98 @@ func TestBatcher_FallbackConcurrencyBound(t *testing.T) {
 	}
 	close(release)
 	require.NoError(t, testutil.RequireReceive(ctx, t, errs))
+}
+
+func TestBatcher_FallbackLimitedWhileBatchesFail(t *testing.T) {
+	t.Parallel()
+
+	ctx := testutil.Context(t, testutil.WaitShort)
+	store := dbmock.NewMockStore(gomock.NewController(t))
+	agents := []uuid.UUID{uuid.New(), uuid.New()}
+
+	var batchFails atomic.Bool
+	store.EXPECT().BatchUpdateWorkspaceAgentHeartbeats(gomock.Any(), batchOf(len(agents))).
+		DoAndReturn(func(context.Context, database.BatchUpdateWorkspaceAgentHeartbeatsParams) error {
+			if batchFails.Load() {
+				return xerrors.New("database overloaded")
+			}
+			return nil
+		}).Times(5)
+	type writeFunc func(context.Context) error
+	var fallbackWrite atomic.Pointer[writeFunc]
+	setFallback := func(f writeFunc) { fallbackWrite.Store(&f) }
+	store.EXPECT().BatchUpdateWorkspaceAgentHeartbeats(gomock.Any(), batchOf(1)).
+		DoAndReturn(func(ctx context.Context, _ database.BatchUpdateWorkspaceAgentHeartbeatsParams) error {
+			return (*fallbackWrite.Load())(ctx)
+		}).AnyTimes()
+
+	b := agentheartbeat.New(ctx, store, uuid.New(),
+		agentheartbeat.WithInterval(time.Hour),
+		agentheartbeat.WithBatchSize(len(agents)),
+		agentheartbeat.WithFallback(len(agents), testutil.IntervalMedium),
+		agentheartbeat.WithLogger(testutil.Logger(t)),
+	)
+	t.Cleanup(b.Close)
+
+	// The first failed batches still retry every agent, as one bad row
+	// would.
+	batchFails.Store(true)
+	setFallback(func(context.Context) error { return nil })
+	for range 2 {
+		for _, err := range heartbeatAll(ctx, t, b, agents) {
+			require.NoError(t, err)
+		}
+	}
+
+	// Batches keep failing, so the retries run one at a time even though
+	// two fallback slots are free. The caller that holds the only slot
+	// blocks, and the other gives up waiting.
+	release := make(chan struct{})
+	setFallback(func(context.Context) error {
+		<-release
+		return nil
+	})
+	errs := make(chan error, len(agents))
+	for _, id := range agents {
+		go func() {
+			errs <- b.Heartbeat(ctx, id, dbtime.Now())
+		}()
+	}
+	err := testutil.RequireReceive(ctx, t, errs)
+	require.ErrorIs(t, err, context.DeadlineExceeded)
+	require.ErrorContains(t, err, "fallback slot")
+	close(release)
+	require.NoError(t, testutil.RequireReceive(ctx, t, errs))
+
+	// A successful batch restores concurrent retries for the next failure.
+	batchFails.Store(false)
+	for _, err := range heartbeatAll(ctx, t, b, agents) {
+		require.NoError(t, err)
+	}
+	batchFails.Store(true)
+	started := make(chan struct{}, len(agents))
+	allStarted := make(chan struct{})
+	setFallback(func(ctx context.Context) error {
+		started <- struct{}{}
+		select {
+		case <-allStarted:
+			return nil
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	})
+	for _, id := range agents {
+		go func() {
+			errs <- b.Heartbeat(ctx, id, dbtime.Now())
+		}()
+	}
+	for range agents {
+		_ = testutil.RequireReceive(ctx, t, started)
+	}
+	close(allStarted)
+	for range agents {
+		require.NoError(t, testutil.RequireReceive(ctx, t, errs))
+	}
 }
 
 func TestBatcher_NoFallbackOnShutdown(t *testing.T) {
