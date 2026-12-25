@@ -248,25 +248,29 @@ describe("GitPanel per-ref views", () => {
 		);
 	});
 
-	it("fetches and links the selected ref, not the primary", async () => {
+	it("fetches and links the selected legacy Gitea PR", async () => {
 		const user = userEvent.setup();
 		const getDiff = vi
 			.spyOn(API.experimental, "getChatDiffContents")
 			.mockResolvedValue(mockDiffContents);
 
+		const repoUrl = "https://git.example.com/team/project/src/tag/org/repo";
+		const remoteOrigin = `${repoUrl}.git`;
 		const mockFirstRef = {
 			...MockChatDiffStatus,
+			remote_origin: remoteOrigin,
 			pull_request_title: "feat: first change",
 			git_branch: "feat/first",
-			pr_number: 23020,
-			url: "https://github.com/coder/coder/pull/23020",
+			pr_number: undefined,
+			url: `${repoUrl}/pulls/23020`,
 		};
 		const mockPrimaryRef = {
 			...MockChatDiffStatus,
+			remote_origin: remoteOrigin,
 			pull_request_title: "fix: second change",
 			git_branch: "fix/second",
 			pr_number: 23021,
-			url: "https://github.com/coder/coder/pull/23021",
+			url: `${repoUrl}/pulls/23021`,
 			pull_request_state: "merged",
 		};
 
@@ -279,7 +283,7 @@ describe("GitPanel per-ref views", () => {
 			expect(getDiff).toHaveBeenCalledWith(
 				"test-chat",
 				expect.objectContaining({
-					remote_origin: "https://github.com/coder/coder",
+					remote_origin: remoteOrigin,
 					git_branch: "fix/second",
 				}),
 				expect.any(AbortSignal),
@@ -288,13 +292,13 @@ describe("GitPanel per-ref views", () => {
 
 		await user.click(screen.getByRole("button", { name: "Switch git view" }));
 		const menu = await screen.findByRole("menu");
-		await user.click(within(menu).getByText("PR #23020"));
+		await user.click(within(menu).getByRole("menuitem", { name: /PR #23020/ }));
 
 		await waitFor(() =>
 			expect(getDiff).toHaveBeenLastCalledWith(
 				"test-chat",
 				expect.objectContaining({
-					remote_origin: "https://github.com/coder/coder",
+					remote_origin: remoteOrigin,
 					git_branch: "feat/first",
 				}),
 				expect.any(AbortSignal),

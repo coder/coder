@@ -148,6 +148,31 @@ export const PullRequestAndWorkingChanges: Story = {
 	},
 };
 
+/** The compact diff header identifies a legacy PR without branch metadata. */
+export const LegacyGiteaPullRequest: Story = {
+	args: {
+		chatId: "test-chat",
+		...singlePrArgs({
+			remote_origin:
+				"https://git.example.com/team/project/src/tag/org/repo.git",
+			url: "https://git.example.com/team/project/src/tag/org/repo/pulls/42",
+			pr_number: undefined,
+			additions: 1,
+			deletions: 1,
+			changed_files: 1,
+			base_branch: undefined,
+			head_branch: undefined,
+			git_branch: undefined,
+		}),
+	},
+	beforeEach: () => {
+		spyOn(API.experimental, "getChatDiffContents").mockResolvedValue({
+			...mockDiffContents,
+			diff: generateLargeDiff(1, 10),
+		});
+	},
+};
+
 const mockFirstPullRequest = makePrStatus({
 	pull_request_title: "feat: first change",
 	head_branch: "feat/first",
