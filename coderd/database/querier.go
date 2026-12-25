@@ -57,6 +57,9 @@ type sqlcQuerier interface {
 	AdvanceChatAutomationNextRunAt(ctx context.Context, arg AdvanceChatAutomationNextRunAtParams) error
 	// AllUserIDs returns all UserIDs regardless of user status or deletion.
 	AllUserIDs(ctx context.Context, includeSystem bool) ([]uuid.UUID, error)
+	// Moves a waiting request to its answered status. It returns no row when
+	// the request is no longer waiting, so two answers cannot both succeed.
+	AnswerWorkspaceAccessRequest(ctx context.Context, arg AnswerWorkspaceAccessRequestParams) (WorkspaceAccessRequest, error)
 	ArchiveChatByID(ctx context.Context, id uuid.UUID) ([]Chat, error)
 	// Archiving templates is a soft delete action, so is reversible.
 	// Archiving prevents the version from being used and discovered
@@ -338,6 +341,9 @@ type sqlcQuerier interface {
 	// Deprecated: disable foreign keys was created to aid in migrating off
 	// of the test-only in-memory database. Do not use this in new code.
 	DisableForeignKeysAndTriggers(ctx context.Context) error
+	// Records that the access given by accepted requests for one workspace was
+	// removed, for the given requesters or for all of them.
+	EndWorkspaceAccessRequestShares(ctx context.Context, arg EndWorkspaceAccessRequestSharesParams) ([]WorkspaceAccessRequest, error)
 	EnqueueNotificationMessage(ctx context.Context, arg EnqueueNotificationMessageParams) error
 	// Returns the active model for the key, creating it when there is none.
 	// Coder Agents configuration writes use it to find or create their model.
@@ -1835,6 +1841,7 @@ type sqlcQuerier interface {
 	// Ends a pending or active subscription. A poll or a webhook renewal passes
 	// its lease, and ends nothing once the subscription no longer holds it.
 	TerminateChatAutomationMCPSubscription(ctx context.Context, arg TerminateChatAutomationMCPSubscriptionParams) (int64, error)
+	TimeOutWorkspaceAccessRequests(ctx context.Context, arg TimeOutWorkspaceAccessRequestsParams) ([]WorkspaceAccessRequest, error)
 	// Non blocking lock. Returns true if the lock was acquired, false otherwise.
 	//
 	// This must be called from within a transaction. The lock will be automatically

@@ -161,6 +161,21 @@ func (mr *MockStoreMockRecorder) AllUserIDs(ctx, includeSystem any) *gomock.Call
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "AllUserIDs", reflect.TypeOf((*MockStore)(nil).AllUserIDs), ctx, includeSystem)
 }
 
+// AnswerWorkspaceAccessRequest mocks base method.
+func (m *MockStore) AnswerWorkspaceAccessRequest(ctx context.Context, arg database.AnswerWorkspaceAccessRequestParams) (database.WorkspaceAccessRequest, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "AnswerWorkspaceAccessRequest", ctx, arg)
+	ret0, _ := ret[0].(database.WorkspaceAccessRequest)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// AnswerWorkspaceAccessRequest indicates an expected call of AnswerWorkspaceAccessRequest.
+func (mr *MockStoreMockRecorder) AnswerWorkspaceAccessRequest(ctx, arg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "AnswerWorkspaceAccessRequest", reflect.TypeOf((*MockStore)(nil).AnswerWorkspaceAccessRequest), ctx, arg)
+}
+
 // ArchiveChatByID mocks base method.
 func (m *MockStore) ArchiveChatByID(ctx context.Context, id uuid.UUID) ([]database.Chat, error) {
 	m.ctrl.T.Helper()
@@ -2081,6 +2096,21 @@ func (m *MockStore) DisableForeignKeysAndTriggers(ctx context.Context) error {
 func (mr *MockStoreMockRecorder) DisableForeignKeysAndTriggers(ctx any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "DisableForeignKeysAndTriggers", reflect.TypeOf((*MockStore)(nil).DisableForeignKeysAndTriggers), ctx)
+}
+
+// EndWorkspaceAccessRequestShares mocks base method.
+func (m *MockStore) EndWorkspaceAccessRequestShares(ctx context.Context, arg database.EndWorkspaceAccessRequestSharesParams) ([]database.WorkspaceAccessRequest, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "EndWorkspaceAccessRequestShares", ctx, arg)
+	ret0, _ := ret[0].([]database.WorkspaceAccessRequest)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// EndWorkspaceAccessRequestShares indicates an expected call of EndWorkspaceAccessRequestShares.
+func (mr *MockStoreMockRecorder) EndWorkspaceAccessRequestShares(ctx, arg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "EndWorkspaceAccessRequestShares", reflect.TypeOf((*MockStore)(nil).EndWorkspaceAccessRequestShares), ctx, arg)
 }
 
 // EnqueueNotificationMessage mocks base method.
@@ -11594,6 +11624,21 @@ func (m *MockStore) TerminateChatAutomationMCPSubscription(ctx context.Context, 
 func (mr *MockStoreMockRecorder) TerminateChatAutomationMCPSubscription(ctx, arg any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "TerminateChatAutomationMCPSubscription", reflect.TypeOf((*MockStore)(nil).TerminateChatAutomationMCPSubscription), ctx, arg)
+}
+
+// TimeOutWorkspaceAccessRequests mocks base method.
+func (m *MockStore) TimeOutWorkspaceAccessRequests(ctx context.Context, arg database.TimeOutWorkspaceAccessRequestsParams) ([]database.WorkspaceAccessRequest, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "TimeOutWorkspaceAccessRequests", ctx, arg)
+	ret0, _ := ret[0].([]database.WorkspaceAccessRequest)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// TimeOutWorkspaceAccessRequests indicates an expected call of TimeOutWorkspaceAccessRequests.
+func (mr *MockStoreMockRecorder) TimeOutWorkspaceAccessRequests(ctx, arg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "TimeOutWorkspaceAccessRequests", reflect.TypeOf((*MockStore)(nil).TimeOutWorkspaceAccessRequests), ctx, arg)
 }
 
 // TryAcquireLock mocks base method.

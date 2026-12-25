@@ -82,6 +82,159 @@ Status Code **200**
 
 To perform this operation, you must be authenticated. [Learn more](authentication.md).
 
+## Accept a workspace access request
+
+### Code samples
+
+```sh
+# Example request using curl
+curl -X POST http://coder-server:8080/api/experimental/workspace-access-requests/{request}/accept \
+  -H 'Accept: application/json' \
+  -H 'Coder-Session-Token: API_KEY'
+```
+
+`POST /api/experimental/workspace-access-requests/{request}/accept`
+
+### Parameters
+
+| Name      | In   | Type         | Required | Description       |
+|-----------|------|--------------|----------|-------------------|
+| `request` | path | string(uuid) | true     | Access request ID |
+
+### Example responses
+
+> 200 Response
+
+```json
+{
+  "answered_at": "2019-08-24T14:15:22Z",
+  "created_at": "2019-08-24T14:15:22Z",
+  "duration_seconds": 0,
+  "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+  "organization_id": "7c60d51f-b44e-4682-87d6-449835ea4de6",
+  "reason": "string",
+  "requester_id": "5fe88a55-c92f-4e12-bd25-87bf15036ce9",
+  "requester_name": "string",
+  "share_end_cause": "expired",
+  "share_ended_at": "2019-08-24T14:15:22Z",
+  "share_expires_at": "2019-08-24T14:15:22Z",
+  "status": "waiting",
+  "workspace_id": "0967198e-ec7b-4c6b-b4d3-f71244cadbe9",
+  "workspace_name": "string",
+  "workspace_owner_id": "e7078695-5279-4c86-8774-3ac2367a2fc7"
+}
+```
+
+### Responses
+
+| Status | Meaning                                                 | Description | Schema                                                                       |
+|--------|---------------------------------------------------------|-------------|------------------------------------------------------------------------------|
+| 200    | [OK](https://tools.ietf.org/html/rfc7231#section-6.3.1) | OK          | [codersdk.WorkspaceAccessRequest](schemas.md#codersdkworkspaceaccessrequest) |
+
+To perform this operation, you must be authenticated. [Learn more](authentication.md).
+
+## Decline a workspace access request
+
+### Code samples
+
+```sh
+# Example request using curl
+curl -X POST http://coder-server:8080/api/experimental/workspace-access-requests/{request}/decline \
+  -H 'Accept: application/json' \
+  -H 'Coder-Session-Token: API_KEY'
+```
+
+`POST /api/experimental/workspace-access-requests/{request}/decline`
+
+### Parameters
+
+| Name      | In   | Type         | Required | Description       |
+|-----------|------|--------------|----------|-------------------|
+| `request` | path | string(uuid) | true     | Access request ID |
+
+### Example responses
+
+> 200 Response
+
+```json
+{
+  "answered_at": "2019-08-24T14:15:22Z",
+  "created_at": "2019-08-24T14:15:22Z",
+  "duration_seconds": 0,
+  "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+  "organization_id": "7c60d51f-b44e-4682-87d6-449835ea4de6",
+  "reason": "string",
+  "requester_id": "5fe88a55-c92f-4e12-bd25-87bf15036ce9",
+  "requester_name": "string",
+  "share_end_cause": "expired",
+  "share_ended_at": "2019-08-24T14:15:22Z",
+  "share_expires_at": "2019-08-24T14:15:22Z",
+  "status": "waiting",
+  "workspace_id": "0967198e-ec7b-4c6b-b4d3-f71244cadbe9",
+  "workspace_name": "string",
+  "workspace_owner_id": "e7078695-5279-4c86-8774-3ac2367a2fc7"
+}
+```
+
+### Responses
+
+| Status | Meaning                                                 | Description | Schema                                                                       |
+|--------|---------------------------------------------------------|-------------|------------------------------------------------------------------------------|
+| 200    | [OK](https://tools.ietf.org/html/rfc7231#section-6.3.1) | OK          | [codersdk.WorkspaceAccessRequest](schemas.md#codersdkworkspaceaccessrequest) |
+
+To perform this operation, you must be authenticated. [Learn more](authentication.md).
+
+## Withdraw a workspace access request
+
+### Code samples
+
+```sh
+# Example request using curl
+curl -X POST http://coder-server:8080/api/experimental/workspace-access-requests/{request}/withdraw \
+  -H 'Accept: application/json' \
+  -H 'Coder-Session-Token: API_KEY'
+```
+
+`POST /api/experimental/workspace-access-requests/{request}/withdraw`
+
+### Parameters
+
+| Name      | In   | Type         | Required | Description       |
+|-----------|------|--------------|----------|-------------------|
+| `request` | path | string(uuid) | true     | Access request ID |
+
+### Example responses
+
+> 200 Response
+
+```json
+{
+  "answered_at": "2019-08-24T14:15:22Z",
+  "created_at": "2019-08-24T14:15:22Z",
+  "duration_seconds": 0,
+  "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+  "organization_id": "7c60d51f-b44e-4682-87d6-449835ea4de6",
+  "reason": "string",
+  "requester_id": "5fe88a55-c92f-4e12-bd25-87bf15036ce9",
+  "requester_name": "string",
+  "share_end_cause": "expired",
+  "share_ended_at": "2019-08-24T14:15:22Z",
+  "share_expires_at": "2019-08-24T14:15:22Z",
+  "status": "waiting",
+  "workspace_id": "0967198e-ec7b-4c6b-b4d3-f71244cadbe9",
+  "workspace_name": "string",
+  "workspace_owner_id": "e7078695-5279-4c86-8774-3ac2367a2fc7"
+}
+```
+
+### Responses
+
+| Status | Meaning                                                 | Description | Schema                                                                       |
+|--------|---------------------------------------------------------|-------------|------------------------------------------------------------------------------|
+| 200    | [OK](https://tools.ietf.org/html/rfc7231#section-6.3.1) | OK          | [codersdk.WorkspaceAccessRequest](schemas.md#codersdkworkspaceaccessrequest) |
+
+To perform this operation, you must be authenticated. [Learn more](authentication.md).
+
 ## List access requests for a workspace
 
 ### Code samples

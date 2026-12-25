@@ -168,6 +168,14 @@ func (m queryMetricsStore) AllUserIDs(ctx context.Context, includeSystem bool) (
 	return r0, r1
 }
 
+func (m queryMetricsStore) AnswerWorkspaceAccessRequest(ctx context.Context, arg database.AnswerWorkspaceAccessRequestParams) (database.WorkspaceAccessRequest, error) {
+	start := time.Now()
+	r0, r1 := m.s.AnswerWorkspaceAccessRequest(ctx, arg)
+	m.queryLatencies.WithLabelValues("AnswerWorkspaceAccessRequest").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "AnswerWorkspaceAccessRequest").Inc()
+	return r0, r1
+}
+
 func (m queryMetricsStore) ArchiveChatByID(ctx context.Context, id uuid.UUID) ([]database.Chat, error) {
 	start := time.Now()
 	r0, r1 := m.s.ArchiveChatByID(ctx, id)
@@ -1190,6 +1198,14 @@ func (m queryMetricsStore) DisableForeignKeysAndTriggers(ctx context.Context) er
 	m.queryLatencies.WithLabelValues("DisableForeignKeysAndTriggers").Observe(time.Since(start).Seconds())
 	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "DisableForeignKeysAndTriggers").Inc()
 	return r0
+}
+
+func (m queryMetricsStore) EndWorkspaceAccessRequestShares(ctx context.Context, arg database.EndWorkspaceAccessRequestSharesParams) ([]database.WorkspaceAccessRequest, error) {
+	start := time.Now()
+	r0, r1 := m.s.EndWorkspaceAccessRequestShares(ctx, arg)
+	m.queryLatencies.WithLabelValues("EndWorkspaceAccessRequestShares").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "EndWorkspaceAccessRequestShares").Inc()
+	return r0, r1
 }
 
 func (m queryMetricsStore) EnqueueNotificationMessage(ctx context.Context, arg database.EnqueueNotificationMessageParams) error {
@@ -6069,6 +6085,14 @@ func (m queryMetricsStore) TerminateChatAutomationMCPSubscription(ctx context.Co
 	r0, r1 := m.s.TerminateChatAutomationMCPSubscription(ctx, arg)
 	m.queryLatencies.WithLabelValues("TerminateChatAutomationMCPSubscription").Observe(time.Since(start).Seconds())
 	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "TerminateChatAutomationMCPSubscription").Inc()
+	return r0, r1
+}
+
+func (m queryMetricsStore) TimeOutWorkspaceAccessRequests(ctx context.Context, arg database.TimeOutWorkspaceAccessRequestsParams) ([]database.WorkspaceAccessRequest, error) {
+	start := time.Now()
+	r0, r1 := m.s.TimeOutWorkspaceAccessRequests(ctx, arg)
+	m.queryLatencies.WithLabelValues("TimeOutWorkspaceAccessRequests").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "TimeOutWorkspaceAccessRequests").Inc()
 	return r0, r1
 }
 
