@@ -3,6 +3,7 @@ package messages
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -1644,6 +1645,62 @@ func TestAWSMantleOptionsValidation(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestUnrecordedUsage(t *testing.T) {
+	t.Parallel()
+
+	delta := func(t *testing.T, raw string) anthropic.MessageDeltaUsage {
+		t.Helper()
+		var u anthropic.MessageDeltaUsage
+		require.NoError(t, json.Unmarshal([]byte(raw), &u))
+		return u
+	}
+
+	t.Run("output only", func(t *testing.T) {
+		t.Parallel()
+
+		// message_start reported output_tokens 5, message_delta reports the
+		// cumulative 61: 56 are left to record.
+		recorded := anthropic.Usage{InputTokens: 2, OutputTokens: 5}
+		got := unrecordedUsage(&recorded, delta(t, `{"output_tokens":61}`))
+		require.Equal(t, anthropic.Usage{OutputTokens: 56}, got)
+		require.EqualValues(t, 61, recorded.OutputTokens)
+		require.EqualValues(t, 2, recorded.InputTokens, "absent fields are left alone")
+	})
+
+	t.Run("server tool turn", func(t *testing.T) {
+		t.Parallel()
+
+		// Values from the web search example in Anthropic's streaming docs.
+		recorded := anthropic.Usage{InputTokens: 2679, OutputTokens: 3}
+		got := unrecordedUsage(&recorded, delta(t, `{"input_tokens":10682,"cache_creation_input_tokens":0,"cache_read_input_tokens":0,"output_tokens":510,"server_tool_use":{"web_search_requests":1}}`))
+		require.EqualValues(t, 10682-2679, got.InputTokens)
+		require.EqualValues(t, 510-3, got.OutputTokens)
+		require.EqualValues(t, 1, got.ServerToolUse.WebSearchRequests)
+	})
+
+	t.Run("repeated deltas are not summed", func(t *testing.T) {
+		t.Parallel()
+
+		var recorded anthropic.Usage
+		first := unrecordedUsage(&recorded, delta(t, `{"output_tokens":10}`))
+		second := unrecordedUsage(&recorded, delta(t, `{"output_tokens":25}`))
+		third := unrecordedUsage(&recorded, delta(t, `{"output_tokens":25}`))
+		require.EqualValues(t, 10, first.OutputTokens)
+		require.EqualValues(t, 15, second.OutputTokens)
+		require.EqualValues(t, 0, third.OutputTokens)
+		require.EqualValues(t, 25, recorded.OutputTokens)
+	})
+
+	t.Run("a lower cumulative value is ignored", func(t *testing.T) {
+		t.Parallel()
+
+		recorded := anthropic.Usage{InputTokens: 100}
+		got := unrecordedUsage(&recorded, delta(t, `{"input_tokens":40}`))
+		require.EqualValues(t, 0, got.InputTokens)
+		require.EqualValues(t, 100, recorded.InputTokens)
+	})
 }
 
 func TestRecordTokenUsage(t *testing.T) {

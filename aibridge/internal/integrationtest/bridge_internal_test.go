@@ -75,7 +75,7 @@ func TestAnthropicMessages(t *testing.T) {
 				name:                          "streaming",
 				streaming:                     true,
 				expectedInputTokens:           2,
-				expectedOutputTokens:          66,
+				expectedOutputTokens:          61,
 				expectedCacheReadInputTokens:  13993,
 				expectedCacheWriteInputTokens: 22,
 				expectedToolCallID:            "toolu_01RX68weRSquLx6HUTj65iBo",
@@ -2280,11 +2280,13 @@ func TestAnthropicInjectedTools(t *testing.T) {
 	tests := []struct {
 		name              string
 		streaming         bool
+		expectOutput      int64
 		expectTokenUsages []*recorder.TokenUsageRecord
 	}{
 		{
-			name:      "streaming",
-			streaming: true,
+			name:         "streaming",
+			streaming:    true,
+			expectOutput: 202, // The output_tokens of each message_delta (74 and 128) are cumulative and include the 1 of its message_start.
 			expectTokenUsages: []*recorder.TokenUsageRecord{
 				{
 					MsgID:         "msg_01JWGa2JHsKBHL28Cjr2dvPK",
@@ -2296,7 +2298,7 @@ func TestAnthropicInjectedTools(t *testing.T) {
 				{
 					MsgID:         "msg_01JWGa2JHsKBHL28Cjr2dvPK",
 					ProviderModel: "claude-sonnet-4-20250514",
-					Output:        74,
+					Output:        73,
 					Metadata:      recorder.Metadata{recorder.MetadataKeyServiceTier: "standard"},
 				},
 				{
@@ -2309,13 +2311,14 @@ func TestAnthropicInjectedTools(t *testing.T) {
 				{
 					MsgID:         "msg_01LZSVzMCLivzXrp6ZnTcmeG",
 					ProviderModel: "claude-sonnet-4-20250514",
-					Output:        128,
+					Output:        127,
 					Metadata:      recorder.Metadata{recorder.MetadataKeyServiceTier: "priority"},
 				},
 			},
 		},
 		{
-			name: "blocking",
+			name:         "blocking",
+			expectOutput: 204,
 			expectTokenUsages: []*recorder.TokenUsageRecord{
 				{
 					MsgID:         "msg_01FwkWU26guw9EwkL8zeacPL",
@@ -2403,11 +2406,11 @@ func TestAnthropicInjectedTools(t *testing.T) {
 			if !tc.streaming {
 				assert.EqualValues(t, 15308, message.Usage.InputTokens)
 			}
-			assert.EqualValues(t, 204, message.Usage.OutputTokens)
+			assert.EqualValues(t, tc.expectOutput, message.Usage.OutputTokens)
 
 			// Ensure tokens used during injected tool invocation are accounted for.
 			assert.EqualValues(t, 15308, bridgeServer.Recorder.TotalInputTokens())
-			assert.EqualValues(t, 204, bridgeServer.Recorder.TotalOutputTokens())
+			assert.EqualValues(t, tc.expectOutput, bridgeServer.Recorder.TotalOutputTokens())
 
 			tokenUsages := bridgeServer.Recorder.RecordedTokenUsages()
 			for _, usage := range tokenUsages {
@@ -3836,7 +3839,7 @@ func TestTokenUsageRecordedWithoutMCPProxier(t *testing.T) {
 			fixture:              fixtures.AntSimple,
 			path:                 pathAnthropicMessages,
 			expectedInputTokens:  18,
-			expectedOutputTokens: 241,
+			expectedOutputTokens: 240,
 		},
 	}
 
@@ -3869,6 +3872,52 @@ func TestTokenUsageRecordedWithoutMCPProxier(t *testing.T) {
 			require.NotEmpty(t, bridgeServer.Recorder.RecordedTokenUsages(), "token usage must be recorded without an MCP proxier")
 			assert.EqualValues(t, tc.expectedInputTokens, bridgeServer.Recorder.TotalInputTokens()-inputBefore, "input tokens miscalculated")
 			assert.EqualValues(t, tc.expectedOutputTokens, bridgeServer.Recorder.TotalOutputTokens()-outputBefore, "output tokens miscalculated")
+		})
+	}
+}
+
+// TestAnthropicMessagesUsageOfServerToolTurn asserts that the usage recorded
+// for a turn matches the final usage Anthropic reports for it. When the turn
+// runs a server tool (web search), the final message_delta carries cumulative
+// usage that differs from message_start: the search results are read as input,
+// and the search itself is billed per request. The fixture uses the values in
+// Anthropic's streaming docs.
+func TestAnthropicMessagesUsageOfServerToolTurn(t *testing.T) {
+	t.Parallel()
+
+	for _, streaming := range []bool{true, false} {
+		name := "non-streaming"
+		if streaming {
+			name = "streaming"
+		}
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			ctx, cancel := context.WithTimeout(t.Context(), testutil.WaitLong)
+			t.Cleanup(cancel)
+
+			fix := fixtures.Parse(t, fixtures.AntServerToolUsage)
+			upstream := testutil.NewMockUpstream(ctx, t, testutil.NewFixtureResponse(fix))
+			bridgeServer := newBridgeTestServer(ctx, t, upstream.URL)
+
+			reqBody, err := sjson.SetBytes(fix.Request(), "stream", streaming)
+			require.NoError(t, err)
+			resp, err := bridgeServer.makeRequest(t, http.MethodPost, pathAnthropicMessages, reqBody)
+			require.NoError(t, err)
+			defer resp.Body.Close()
+			require.Equal(t, http.StatusOK, resp.StatusCode)
+			_, err = io.ReadAll(resp.Body)
+			require.NoError(t, err)
+			bridgeServer.awaitRecordings(t)
+
+			var webSearchRequests int64
+			for _, u := range bridgeServer.Recorder.RecordedTokenUsages() {
+				webSearchRequests += u.ExtraTokenTypes["web_search_requests"]
+			}
+
+			assert.EqualValues(t, 10682, bridgeServer.Recorder.TotalInputTokens(), "input tokens miscalculated")
+			assert.EqualValues(t, 510, bridgeServer.Recorder.TotalOutputTokens(), "output tokens miscalculated")
+			assert.EqualValues(t, 1, webSearchRequests, "web search requests miscalculated")
 		})
 	}
 }
