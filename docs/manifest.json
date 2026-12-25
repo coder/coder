@@ -2425,9 +2425,19 @@
 							"path": "reference/cli/sharing/index.md",
 							"children": [
 								{
+									"title": "`accept`",
+									"description": "Accept a request for access to one of your workspaces.",
+									"path": "reference/cli/sharing/accept.md"
+								},
+								{
 									"title": "`add`",
 									"description": "Share a workspace with a user or group.",
 									"path": "reference/cli/sharing/add.md"
+								},
+								{
+									"title": "`decline`",
+									"description": "Decline a request for access to one of your workspaces.",
+									"path": "reference/cli/sharing/decline.md"
 								},
 								{
 									"title": "`remove`",
@@ -2435,9 +2445,24 @@
 									"path": "reference/cli/sharing/remove.md"
 								},
 								{
+									"title": "`request`",
+									"description": "Ask the owner of a workspace for access to it for a limited time.",
+									"path": "reference/cli/sharing/request.md"
+								},
+								{
+									"title": "`requests`",
+									"description": "List the access requests you made and the ones for your workspaces.",
+									"path": "reference/cli/sharing/requests.md"
+								},
+								{
 									"title": "`status`",
 									"description": "List all users and groups the given Workspace is shared with.",
 									"path": "reference/cli/sharing/status.md"
+								},
+								{
+									"title": "`withdraw`",
+									"description": "Withdraw an access request you made that is still waiting.",
+									"path": "reference/cli/sharing/withdraw.md"
 								}
 							]
 						},
