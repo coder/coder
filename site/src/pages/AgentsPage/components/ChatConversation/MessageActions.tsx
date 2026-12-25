@@ -13,7 +13,18 @@ import { DATE_FORMAT } from "#/utils/time";
 import WebSearchSources from "../ChatElements/tools/WebSearchSources";
 import type { MessageAttachment } from "./messageHelpers";
 import { TurnAttachments } from "./TurnAttachments";
+import { getMarkdownPreview } from "./thinkingTitle";
 import type { SourceLink } from "./types";
+
+const MESSAGE_PREVIEW_MAX_GRAPHEMES = 40;
+
+// Every message repeats the same actions, so each action's name ends with a
+// plain-text preview of the message it acts on.
+const nameForMessage = (label: string, preview: string) =>
+	preview ? `${label}: ${preview}` : label;
+
+const getMessagePreview = (copyText: string | undefined) =>
+	copyText ? getMarkdownPreview(copyText, MESSAGE_PREVIEW_MAX_GRAPHEMES) : "";
 
 type MessageActionBarProps = {
 	className?: string;
@@ -35,6 +46,7 @@ export const MessageActionBar: React.FC<MessageActionBarProps> = ({
 
 type MessageActionButtonProps = {
 	label: string;
+	name: string;
 	icon: React.ReactNode;
 	onClick: () => void;
 	disabled?: boolean;
@@ -42,6 +54,7 @@ type MessageActionButtonProps = {
 
 const MessageActionButton: React.FC<MessageActionButtonProps> = ({
 	label,
+	name,
 	icon,
 	onClick,
 	disabled,
@@ -52,7 +65,7 @@ const MessageActionButton: React.FC<MessageActionButtonProps> = ({
 				size="icon"
 				variant="subtle"
 				className="size-6"
-				aria-label={label}
+				aria-label={name}
 				disabled={disabled}
 				onClick={onClick}
 			>
@@ -88,6 +101,7 @@ export const UserMessageActions: React.FC<UserMessageActionsProps> = ({
 	if (!hasHoverActions && copyText === undefined) {
 		return null;
 	}
+	const preview = getMessagePreview(copyText);
 
 	return (
 		<MessageActionBar className="w-full justify-end">
@@ -96,6 +110,7 @@ export const UserMessageActions: React.FC<UserMessageActionsProps> = ({
 					{onEditUserMessage && (
 						<MessageActionButton
 							label="Edit message"
+							name={nameForMessage("Edit message", preview)}
 							icon={<PencilIcon />}
 							onClick={() => onEditUserMessage(message.id)}
 						/>
@@ -104,6 +119,10 @@ export const UserMessageActions: React.FC<UserMessageActionsProps> = ({
 						<>
 							<MessageActionButton
 								label="Jump to previous user message"
+								name={nameForMessage(
+									"Jump to previous user message from",
+									preview,
+								)}
 								icon={<ChevronLeftIcon />}
 								disabled={prevUserMessageKey === undefined}
 								onClick={() => {
@@ -114,6 +133,7 @@ export const UserMessageActions: React.FC<UserMessageActionsProps> = ({
 							/>
 							<MessageActionButton
 								label="Jump to next user message"
+								name={nameForMessage("Jump to next user message from", preview)}
 								icon={<ChevronRightIcon />}
 								disabled={nextUserMessageKey === undefined}
 								onClick={() => {
@@ -130,6 +150,7 @@ export const UserMessageActions: React.FC<UserMessageActionsProps> = ({
 				<CopyButton
 					text={copyText}
 					label="Copy message"
+					aria-label={nameForMessage("Copy message", preview)}
 					className="size-6"
 					tooltipSide="bottom"
 				/>
@@ -230,6 +251,10 @@ export const AssistantMessageActions: React.FC<
 				<CopyButton
 					text={copyText}
 					label="Copy message"
+					aria-label={nameForMessage(
+						"Copy message",
+						getMessagePreview(copyText),
+					)}
 					className="size-6"
 					tooltipSide="bottom"
 				/>

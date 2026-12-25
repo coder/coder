@@ -211,7 +211,7 @@ describe("ConversationTimeline working blocks", () => {
 		await user.click(
 			within(screen.getByTestId("chat-message-message:6:1")).getByRole(
 				"button",
-				{ name: "Copy message" },
+				{ name: /^Copy message/ },
 			),
 		);
 
@@ -230,7 +230,7 @@ describe("ConversationTimeline working blocks", () => {
 		await user.click(
 			within(screen.getByTestId("chat-message-message:23")).getByRole(
 				"button",
-				{ name: "Copy message" },
+				{ name: "Copy message: The dashboard matches the spec." },
 			),
 		);
 
@@ -1968,7 +1968,42 @@ describe("ConversationTimeline attachment targets", () => {
 	});
 });
 
+const mockDeployLogsMessage: ChatMessage = {
+	...MockChatMessage,
+	id: 1,
+	role: "user",
+	created_at: workingFixtureTime(1),
+	content: [{ type: "text", text: "Check the deploy logs" }],
+};
+
+const mockLoginBugMessage: ChatMessage = {
+	...MockChatMessage,
+	id: 2,
+	role: "user",
+	created_at: workingFixtureTime(2),
+	content: [
+		{ type: "text", text: "Fix the [login](https://example.com) bug\nnow" },
+	],
+};
+
 describe("ConversationTimeline user message actions", () => {
+	it("names each Edit button after its message", async () => {
+		const user = userEvent.setup();
+		const onEditUserMessage = vi.fn();
+		renderTimeline({
+			messages: [mockDeployLogsMessage, mockLoginBugMessage],
+			onEditUserMessage,
+		});
+
+		await user.click(
+			screen.getByRole("button", {
+				name: "Edit message: Fix the login bug now",
+			}),
+		);
+
+		expect(onEditUserMessage).toHaveBeenCalledWith(2);
+	});
+
 	it("offers no edit for a row a pending action shows", async () => {
 		const user = userEvent.setup();
 		const userMessage = (id: number, text: string): ChatMessage => ({
@@ -1987,7 +2022,7 @@ describe("ConversationTimeline user message actions", () => {
 		});
 
 		for (const edit of screen.getAllByRole("button", {
-			name: "Edit message",
+			name: /^Edit message/,
 		})) {
 			await user.click(edit);
 		}
@@ -2006,7 +2041,7 @@ describe("ConversationTimeline user message actions", () => {
 			</QueryClientProvider>,
 		);
 
-		await user.click(screen.getByRole("button", { name: "Copy message" }));
+		await user.click(screen.getByRole("button", { name: /^Copy message/ }));
 
 		expect(writeText).toHaveBeenCalledWith("Can you fix this bug?");
 	});

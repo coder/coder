@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { getThinkingDisclosureDisplay } from "./thinkingTitle";
+import {
+	getMarkdownPreview,
+	getThinkingDisclosureDisplay,
+} from "./thinkingTitle";
 
 describe("getThinkingDisclosureDisplay", () => {
 	it("returns the default title for empty text", () => {
@@ -349,5 +352,17 @@ describe("getThinkingDisclosureDisplay", () => {
 			getThinkingDisclosureDisplay("### GitHub Actions", { isStreaming: false })
 				.title,
 		).toBe("Thinking about GitHub Actions");
+	});
+});
+
+describe("getMarkdownPreview", () => {
+	it("drops a code fence's language tag", () => {
+		expect(getMarkdownPreview("```ts\nconst x = 1;\n```", 40)).toBe(
+			"const x = 1;",
+		);
+	});
+
+	it("cuts long text to the limit with an ellipsis", () => {
+		expect(getMarkdownPreview("a".repeat(5000), 40)).toBe(`${"a".repeat(40)}…`);
 	});
 });

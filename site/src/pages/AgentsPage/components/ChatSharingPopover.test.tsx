@@ -73,7 +73,9 @@ describe("ChatSharingPopover", () => {
 		);
 
 		const row = await screen.findByRole("row", { name: /banana emoji Design/ });
-		await user.click(within(row).getByRole("button", { name: "Open menu" }));
+		await user.click(
+			within(row).getByRole("button", { name: "Open menu for Design" }),
+		);
 		await user.click(await screen.findByRole("menuitem", { name: "Remove" }));
 		await waitFor(() =>
 			expect(updateACL).toHaveBeenLastCalledWith(chatId, {
