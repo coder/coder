@@ -2659,6 +2659,116 @@ Use it when `context.dirty` is `true` and you want the chat to pick up changed i
 
 To perform this operation, you must be authenticated. [Learn more](authentication.md).
 
+## Review workspace context changes
+
+### Code samples
+
+```sh
+# Example request using curl
+curl -X GET http://coder-server:8080/api/v2/chats/{chat}/context/review \
+  -H 'Accept: application/json' \
+  -H 'Coder-Session-Token: API_KEY'
+```
+
+`GET /api/v2/chats/{chat}/context/review`
+
+Previews changes to workspace instructions and skills between the chat pin and the workspace agent's latest snapshot.
+
+### Parameters
+
+| Name   | In   | Type         | Required | Description |
+|--------|------|--------------|----------|-------------|
+| `chat` | path | string(uuid) | true     | Chat ID     |
+
+### Example responses
+
+> 200 Response
+
+```json
+{
+  "changes": [
+    {
+      "after": {
+        "content": "string",
+        "kind": "instruction_file",
+        "plugin_name": "string",
+        "size_bytes": 0,
+        "skill_description": "string",
+        "skill_name": "string",
+        "source": "string",
+        "source_path": "string",
+        "status": "ok"
+      },
+      "before": {
+        "content": "string",
+        "kind": "instruction_file",
+        "plugin_name": "string",
+        "size_bytes": 0,
+        "skill_description": "string",
+        "skill_name": "string",
+        "source": "string",
+        "source_path": "string",
+        "status": "ok"
+      }
+    }
+  ],
+  "token": "string",
+  "unavailable_reason": "string"
+}
+```
+
+### Responses
+
+| Status | Meaning                                                 | Description | Schema                                                             |
+|--------|---------------------------------------------------------|-------------|--------------------------------------------------------------------|
+| 200    | [OK](https://tools.ietf.org/html/rfc7231#section-6.3.1) | OK          | [codersdk.ChatContextReview](schemas.md#codersdkchatcontextreview) |
+
+To perform this operation, you must be authenticated. [Learn more](authentication.md).
+
+## Apply reviewed workspace context changes
+
+### Code samples
+
+```sh
+# Example request using curl
+curl -X PUT http://coder-server:8080/api/v2/chats/{chat}/context/review \
+  -H 'Content-Type: application/json' \
+  -H 'Accept: */*' \
+  -H 'Coder-Session-Token: API_KEY'
+```
+
+`PUT /api/v2/chats/{chat}/context/review`
+
+Refreshes the chat only if the comparison token still matches the pinned and candidate workspace instructions and skills.
+
+> Body parameter
+
+```json
+{
+  "token": "string"
+}
+```
+
+### Parameters
+
+| Name   | In   | Type                                                                                       | Required | Description      |
+|--------|------|--------------------------------------------------------------------------------------------|----------|------------------|
+| `chat` | path | string(uuid)                                                                               | true     | Chat ID          |
+| `body` | body | [codersdk.ApplyChatContextReviewRequest](schemas.md#codersdkapplychatcontextreviewrequest) | true     | Comparison token |
+
+### Example responses
+
+> 409 Response
+
+### Responses
+
+| Status | Meaning                                                         | Description | Schema                                           |
+|--------|-----------------------------------------------------------------|-------------|--------------------------------------------------|
+| 204    | [No Content](https://tools.ietf.org/html/rfc7231#section-6.3.5) | No Content  |                                                  |
+| 409    | [Conflict](https://tools.ietf.org/html/rfc7231#section-6.5.8)   | Conflict    | [codersdk.Response](schemas.md#codersdkresponse) |
+
+To perform this operation, you must be authenticated. [Learn more](authentication.md).
+
 ## Get chat cost
 
 ### Code samples

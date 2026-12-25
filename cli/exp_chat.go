@@ -50,6 +50,7 @@ func (r *RootCmd) chatContextCommand() *serpent.Command {
 			r.chatContextAddCommand(&socketPath),
 			r.chatContextRemoveCommand(&socketPath),
 			r.chatContextRefreshCommand(&socketPath),
+			r.chatContextReviewCommand(),
 		},
 		Options: serpent.OptionSet{{
 			Flag:        "socket-path",

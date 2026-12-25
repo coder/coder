@@ -2113,6 +2113,15 @@ export interface AppearanceConfig {
 	readonly codernauts_enabled: boolean;
 }
 
+// From codersdk/chats.go
+/**
+ * ApplyChatContextReviewRequest supplies the comparison token returned by a
+ * complete review.
+ */
+export interface ApplyChatContextReviewRequest {
+	readonly token: string;
+}
+
 // From codersdk/templates.go
 export interface ArchiveTemplateVersionsRequest {
 	/**
@@ -3050,6 +3059,46 @@ export const ChatContextResourceStatuses: ChatContextResourceStatus[] = [
 	"oversize",
 	"unreadable",
 ];
+
+// From codersdk/chats.go
+/**
+ * ChatContextReview contains changes between a chat's pinned workspace
+ * instructions and skills and the agent's latest snapshot.
+ */
+export interface ChatContextReview {
+	readonly changes: readonly ChatContextReviewChange[];
+	readonly token?: string;
+	readonly unavailable_reason?: string;
+}
+
+// From codersdk/chats.go
+/**
+ * ChatContextReviewChange contains the original and candidate versions of one
+ * resource. Additions omit before and removals omit after.
+ */
+export interface ChatContextReviewChange {
+	readonly before?: ChatContextReviewResource;
+	readonly after?: ChatContextReviewResource;
+}
+
+// From codersdk/chats.go
+/**
+ * ChatContextReviewResource contains review-only metadata and original file bytes.
+ */
+export interface ChatContextReviewResource {
+	readonly source: string;
+	readonly source_path?: string;
+	readonly plugin_name?: string;
+	readonly kind: ChatContextResourceKind;
+	readonly status: ChatContextResourceStatus;
+	readonly size_bytes: number;
+	readonly skill_name?: string;
+	readonly skill_description?: string;
+	/**
+	 * Content is the original file encoded as base64 in JSON.
+	 */
+	readonly content?: string;
+}
 
 // From codersdk/chats.go
 /**

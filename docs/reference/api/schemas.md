@@ -2266,6 +2266,20 @@ None
 | `service_banner`       | [codersdk.BannerConfig](#codersdkbannerconfig)          | false    |              | Deprecated: ServiceBanner has been replaced by AnnouncementBanners. |
 | `support_links`        | array of [codersdk.LinkConfig](#codersdklinkconfig)     | false    |              |                                                                     |
 
+## codersdk.ApplyChatContextReviewRequest
+
+```json
+{
+  "token": "string"
+}
+```
+
+### Properties
+
+| Name    | Type   | Required | Restrictions | Description |
+|---------|--------|----------|--------------|-------------|
+| `token` | string | false    |              |             |
+
 ## codersdk.ArchiveTemplateVersionsRequest
 
 ```json
@@ -3814,6 +3828,115 @@ AuthorizationObject can represent a "set" of objects, such as: all workspaces in
 | Value(s)                                              |
 |-------------------------------------------------------|
 | `excluded`, `invalid`, `ok`, `oversize`, `unreadable` |
+
+## codersdk.ChatContextReview
+
+```json
+{
+  "changes": [
+    {
+      "after": {
+        "content": "string",
+        "kind": "instruction_file",
+        "plugin_name": "string",
+        "size_bytes": 0,
+        "skill_description": "string",
+        "skill_name": "string",
+        "source": "string",
+        "source_path": "string",
+        "status": "ok"
+      },
+      "before": {
+        "content": "string",
+        "kind": "instruction_file",
+        "plugin_name": "string",
+        "size_bytes": 0,
+        "skill_description": "string",
+        "skill_name": "string",
+        "source": "string",
+        "source_path": "string",
+        "status": "ok"
+      }
+    }
+  ],
+  "token": "string",
+  "unavailable_reason": "string"
+}
+```
+
+### Properties
+
+| Name                 | Type                                                                          | Required | Restrictions | Description |
+|----------------------|-------------------------------------------------------------------------------|----------|--------------|-------------|
+| `changes`            | array of [codersdk.ChatContextReviewChange](#codersdkchatcontextreviewchange) | false    |              |             |
+| `token`              | string                                                                        | false    |              |             |
+| `unavailable_reason` | string                                                                        | false    |              |             |
+
+## codersdk.ChatContextReviewChange
+
+```json
+{
+  "after": {
+    "content": "string",
+    "kind": "instruction_file",
+    "plugin_name": "string",
+    "size_bytes": 0,
+    "skill_description": "string",
+    "skill_name": "string",
+    "source": "string",
+    "source_path": "string",
+    "status": "ok"
+  },
+  "before": {
+    "content": "string",
+    "kind": "instruction_file",
+    "plugin_name": "string",
+    "size_bytes": 0,
+    "skill_description": "string",
+    "skill_name": "string",
+    "source": "string",
+    "source_path": "string",
+    "status": "ok"
+  }
+}
+```
+
+### Properties
+
+| Name     | Type                                                                     | Required | Restrictions | Description |
+|----------|--------------------------------------------------------------------------|----------|--------------|-------------|
+| `after`  | [codersdk.ChatContextReviewResource](#codersdkchatcontextreviewresource) | false    |              |             |
+| `before` | [codersdk.ChatContextReviewResource](#codersdkchatcontextreviewresource) | false    |              |             |
+
+## codersdk.ChatContextReviewResource
+
+```json
+{
+  "content": "string",
+  "kind": "instruction_file",
+  "plugin_name": "string",
+  "size_bytes": 0,
+  "skill_description": "string",
+  "skill_name": "string",
+  "source": "string",
+  "source_path": "string",
+  "status": "ok"
+}
+```
+
+### Properties
+
+| Name                | Type                                                                     | Required | Restrictions | Description                                             |
+|---------------------|--------------------------------------------------------------------------|----------|--------------|---------------------------------------------------------|
+| `content`           | string                                                                   | false    |              | Content is the original file encoded as base64 in JSON. |
+| `kind`              | [codersdk.ChatContextResourceKind](#codersdkchatcontextresourcekind)     | false    |              |                                                         |
+| `plugin_name`       | string                                                                   | false    |              |                                                         |
+| `size_bytes`        | integer                                                                  | false    |              |                                                         |
+| `skill_description` | string                                                                   | false    |              |                                                         |
+| `skill_name`        | string                                                                   | false    |              |                                                         |
+| `source`            | string                                                                   | false    |              |                                                         |
+| `source_path`       | string                                                                   | false    |              |                                                         |
+| `status`            | [codersdk.ChatContextResourceStatus](#codersdkchatcontextresourcestatus) | false    |              |                                                         |
 
 ## codersdk.ChatContextTool
 
