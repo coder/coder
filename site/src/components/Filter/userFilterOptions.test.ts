@@ -1,9 +1,15 @@
 import { describe, expect, it, vi } from "vitest";
+import { rolesQueryKey } from "#/api/queries/roles";
 import type { Role } from "#/api/typesGenerated";
 import type { FilterOption } from "#/components/Filter/FilterCombobox/types";
-import { MockOwnerRole } from "#/testHelpers/entities";
+import {
+	MockOrganizationAdminRole,
+	MockOwnerRole,
+	mockAxiosError,
+} from "#/testHelpers/entities";
 import type { OptionsQueryClient } from "#/utils/filters";
 import {
+	getMemberRoleFilterOptions,
 	getRoleFilterOptions,
 	getStatusFilterOptions,
 	getUserTypeFilterOptions,
@@ -58,6 +64,90 @@ describe("getRoleFilterOptions", () => {
 		expect(await getRoleFilterOptions("admin", queryClient)).toEqual([
 			{ label: "Templates", value: "template-admin" },
 		]);
+	});
+});
+
+describe("getMemberRoleFilterOptions", () => {
+	it("keeps organization roles when site-role access is forbidden", async () => {
+		const queryClient: OptionsQueryClient = {
+			fetchQuery: vi
+				.fn()
+				.mockImplementation(
+					async ({ queryKey }: { queryKey: readonly unknown[] }) => {
+						if (queryKey[0] === rolesQueryKey[0]) {
+							throw mockAxiosError({ status: 403 });
+						}
+						return [MockOrganizationAdminRole];
+					},
+				),
+		};
+
+		const options = await getMemberRoleFilterOptions(
+			"",
+			queryClient,
+			"friends",
+		);
+
+		expect(options.map((option) => option.token)).toEqual([
+			"org_role:organization-admin",
+		]);
+	});
+
+	it.each([
+		{ scope: "site", error: mockAxiosError({ status: 500 }) },
+		{ scope: "site", error: new Error("Network unavailable") },
+		{ scope: "organization", error: mockAxiosError({ status: 404 }) },
+	])(
+		"reports a $scope role lookup failure: $error",
+		async ({ scope, error }) => {
+			const queryClient: OptionsQueryClient = {
+				fetchQuery: vi
+					.fn()
+					.mockImplementation(
+						async ({ queryKey }: { queryKey: readonly unknown[] }) => {
+							const isSiteRole = queryKey[0] === rolesQueryKey[0];
+							if ((isSiteRole ? "site" : "organization") === scope) {
+								throw error;
+							}
+							return isSiteRole ? [MockOwnerRole] : [MockOrganizationAdminRole];
+						},
+					),
+			};
+
+			await expect(
+				getMemberRoleFilterOptions("", queryClient, "friends"),
+			).rejects.toBe(error);
+		},
+	);
+
+	it("reports forbidden site-role access when there is no organization", async () => {
+		const error = mockAxiosError({ status: 403 });
+		const queryClient: OptionsQueryClient = {
+			fetchQuery: vi.fn().mockRejectedValue(error),
+		};
+
+		await expect(getMemberRoleFilterOptions("", queryClient)).rejects.toBe(
+			error,
+		);
+	});
+
+	it("reports an organization lookup failure when site-role access is forbidden", async () => {
+		const error = new Error("Organization role lookup failed");
+		const queryClient: OptionsQueryClient = {
+			fetchQuery: vi
+				.fn()
+				.mockImplementation(
+					async ({ queryKey }: { queryKey: readonly unknown[] }) => {
+						throw queryKey[0] === rolesQueryKey[0]
+							? mockAxiosError({ status: 403 })
+							: error;
+					},
+				),
+		};
+
+		await expect(
+			getMemberRoleFilterOptions("", queryClient, "friends"),
+		).rejects.toBe(error);
 	});
 });
 

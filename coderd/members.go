@@ -282,7 +282,7 @@ func (api *API) listMembers(rw http.ResponseWriter, r *http.Request) {
 // @Produce json
 // @Tags Members
 // @Param organization path string true "Organization ID, name, or `default` for the default organization."
-// @Param q query string false "Search query in the format `key:value`. Available keys are: `name`, `username`, `email`, `status`, `service_account`, `role`, `last_seen_after`, `last_seen_before`, `created_after`, `created_before`, `github_com_user_id`, `login_type`, and `search`. Text without a key, or with the `search` key, matches the username, name, or email. Other keys return `400`."
+// @Param q query string false "Search query in the format `key:value`. Available keys are: `name`, `username`, `email`, `status`, `service_account`, `role`, `org_role`, `last_seen_after`, `last_seen_before`, `created_after`, `created_before`, `github_com_user_id`, `login_type`, and `search`. Text without a key, or with the `search` key, matches the username, name, or email. Other keys return `400`."
 // @Param after_id query string false "ID of the last result on the previous page. Returns the results after it, which pages faster than `offset`." format(uuid)
 // @Param limit query int false "Maximum number of results to return. The default, `0`, returns all results."
 // @Param offset query int false "Number of results to skip, for paging through results with `limit`."
@@ -295,7 +295,7 @@ func (api *API) paginatedMembers(rw http.ResponseWriter, r *http.Request) {
 	)
 
 	filterQuery := r.URL.Query().Get("q")
-	userFilterParams, filterErrs := searchquery.Users(filterQuery)
+	userFilterParams, orgRoles, filterErrs := searchquery.OrganizationMemberUsers(filterQuery)
 	if len(filterErrs) > 0 {
 		httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{
 			Message:     "Invalid member search query.",
@@ -320,6 +320,7 @@ func (api *API) paginatedMembers(rw http.ResponseWriter, r *http.Request) {
 		Status:           userFilterParams.Status,
 		IsServiceAccount: userFilterParams.IsServiceAccount,
 		RbacRole:         userFilterParams.RbacRole,
+		OrgRole:          orgRoles,
 		LastSeenBefore:   userFilterParams.LastSeenBefore,
 		LastSeenAfter:    userFilterParams.LastSeenAfter,
 		CreatedAfter:     userFilterParams.CreatedAfter,
