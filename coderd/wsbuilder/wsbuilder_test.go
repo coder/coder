@@ -256,12 +256,11 @@ func TestBuilder_ActiveVersion(t *testing.T) {
 		// Inputs
 		withTemplate,
 		withActiveVersion(nil),
-		withLastBuildNotFound,
 		withTemplateVersionVariables(activeVersionID, nil),
 		withParameterSchemas(activeJobID, nil),
 		withWorkspaceTags(activeVersionID, nil),
 		withProvisionerDaemons([]database.GetEligibleProvisionerDaemonsByProvisionerJobIDsRow{}),
-		// previous rich parameters are not queried because there is no previous build.
+		// A newly inserted workspace has no build or parameter history.
 
 		// Outputs
 		expectProvisionerJob(func(job database.InsertProvisionerJobParams) {
@@ -284,6 +283,7 @@ func TestBuilder_ActiveVersion(t *testing.T) {
 
 	ws := database.Workspace{ID: workspaceID, TemplateID: templateID, OwnerID: userID}
 	uut := wsbuilder.New(ws, database.WorkspaceTransitionStart, wsbuilder.NoopUsageChecker{}).
+		NewWorkspaceInTx().
 		ActiveVersion()
 	// nolint: dogsled
 	_, _, _, err := uut.Build(ctx, mDB, fc, nil, audit.WorkspaceBuildBaggage{})

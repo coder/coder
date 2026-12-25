@@ -641,6 +641,18 @@ type createWorkspaceOptions struct {
 	remoteAddr string
 }
 
+// Wait before borrowing a database connection. Release the slot on commit
+// or rollback, before publishing the job or sending notifications.
+func (api *API) workspaceCreateTx(ctx context.Context, fn func(database.Store) error) error {
+	if slots := api.workspaceCreateSlots; slots != nil {
+		if err := slots.Acquire(ctx, 1); err != nil {
+			return xerrors.Errorf("wait for workspace creation slot: %w", err)
+		}
+		defer slots.Release(1)
+	}
+	return api.Database.InTx(fn, nil)
+}
+
 func createWorkspace(
 	ctx context.Context,
 	auditReq *audit.Request[database.WorkspaceTable],
@@ -785,7 +797,7 @@ func createWorkspace(
 	// transaction. Workspace quota counts the latest build of each workspace,
 	// so an owner change committed on its own would move the prebuild's cost
 	// to the new owner without a quota commit. TestClaimPrebuild checks this.
-	err = api.Database.InTx(func(db database.Store) error {
+	err = api.workspaceCreateTx(ctx, func(db database.Store) error {
 		var (
 			prebuildsClaimer = *api.PrebuildsClaimer.Load()
 			workspaceID      uuid.UUID
@@ -912,6 +924,8 @@ func createWorkspace(
 		}
 		if claimedWorkspace != nil {
 			builder = builder.MarkPrebuiltWorkspaceClaim()
+		} else {
+			builder = builder.NewWorkspaceInTx()
 		}
 
 		workspaceBuild, provisionerJob, provisionerDaemons, err = builder.Build(
@@ -933,7 +947,7 @@ func createWorkspace(
 			}
 		}
 		return nil
-	}, nil)
+	})
 	if err != nil {
 		return codersdk.Workspace{}, err
 	}

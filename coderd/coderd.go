@@ -31,6 +31,7 @@ import (
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 	httpSwagger "github.com/swaggo/http-swagger/v2"
 	"go.opentelemetry.io/otel/trace"
+	"golang.org/x/sync/semaphore"
 	"golang.org/x/xerrors"
 	"google.golang.org/api/idtoken"
 	"storj.io/drpc/drpcmux"
@@ -1090,6 +1091,12 @@ func New(options *Options) *API {
 	)
 	if err != nil {
 		api.Logger.Fatal(context.Background(), "failed to initialize metadata batcher", slog.Error(err))
+	}
+
+	if api.Experiments.Enabled(codersdk.ExperimentWorkspaceCreateLimit) {
+		// Reserve pool capacity for agent and proxy traffic. Keep the limit
+		// small even on replicas with very large connection pools.
+		api.workspaceCreateSlots = semaphore.NewWeighted(max(1, min(8, api.DeploymentValues.PostgresConnMaxOpen.Value()/4)))
 	}
 
 	if api.Experiments.Enabled(codersdk.ExperimentAgentHeartbeatBatching) {
@@ -2452,6 +2459,7 @@ type API struct {
 
 	statsReporter            *workspacestats.Reporter
 	metadataBatcher          *metadatabatcher.Batcher
+	workspaceCreateSlots     *semaphore.Weighted
 	agentHeartbeatBatcher    *agentheartbeat.Batcher
 	lifecycleMetrics         *agentapi.LifecycleMetrics
 	workspaceAgentRPCMetrics *WorkspaceAgentRPCMetrics

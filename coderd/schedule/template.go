@@ -174,7 +174,7 @@ func (*agplTemplateScheduleStore) Get(ctx context.Context, db database.Store, te
 	ctx, span := tracing.StartSpan(ctx)
 	defer span.End()
 
-	tpl, err := db.GetTemplateByID(ctx, templateID)
+	tpl, err := db.GetTemplateTableByID(ctx, templateID)
 	if err != nil {
 		return TemplateScheduleOptions{}, err
 	}

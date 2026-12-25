@@ -7725,7 +7725,7 @@ func (q *querier) InsertWebpushSubscription(ctx context.Context, arg database.In
 
 func (q *querier) InsertWorkspace(ctx context.Context, arg database.InsertWorkspaceParams) (database.WorkspaceTable, error) {
 	obj := rbac.ResourceWorkspace.WithOwner(arg.OwnerID.String()).InOrg(arg.OrganizationID)
-	tpl, err := q.GetTemplateByID(ctx, arg.TemplateID)
+	tpl, err := q.GetTemplateTableByID(ctx, arg.TemplateID)
 	if err != nil {
 		return database.WorkspaceTable{}, xerrors.Errorf("verify template by id: %w", err)
 	}

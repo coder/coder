@@ -59,6 +59,7 @@ func TestExperimentDisplayNames(t *testing.T) {
 		codersdk.ExperimentOpenPreview:               "Open Preview",
 		codersdk.ExperimentMCPServerProducerEvents:   "MCP Server Producer Events",
 		codersdk.ExperimentAgentHeartbeatBatching:    "Agent Heartbeat Batching",
+		codersdk.ExperimentWorkspaceCreateLimit:      "Workspace Create Limit",
 	}
 
 	require.Len(t, expected, len(codersdk.ExperimentsKnown))

@@ -5776,6 +5776,7 @@ const (
 	ExperimentAgentPlugins              Experiment = "agent-plugins"               // Enables skills and MCP servers from Agent Plugins (agent-plugins.org) in workspaces.
 	ExperimentOpenPreview               Experiment = "open-preview"                // Enables workspace previews in Coder Agents.
 	ExperimentMCPServerProducerEvents   Experiment = "mcp-server-producer-events"  // Enables MCP Events produced by the Coder MCP server.
+	ExperimentWorkspaceCreateLimit      Experiment = "workspace-create-limit"      // Bounds concurrent workspace creation transactions per replica.
 	ExperimentAgentHeartbeatBatching    Experiment = "agent-heartbeat-batching"    // Batches steady-state workspace agent connection heartbeats into fewer database writes.
 )
 
@@ -5852,6 +5853,7 @@ var ExperimentsKnown = Experiments{
 	ExperimentOpenPreview,
 	ExperimentMCPServerProducerEvents,
 	ExperimentAgentHeartbeatBatching,
+	ExperimentWorkspaceCreateLimit,
 }
 
 // ExperimentsSafe should include all experiments that are safe for

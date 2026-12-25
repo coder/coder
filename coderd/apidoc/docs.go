@@ -28997,6 +28997,7 @@ const docTemplate = `{
                 "agent-plugins",
                 "open-preview",
                 "mcp-server-producer-events",
+                "workspace-create-limit",
                 "agent-heartbeat-batching"
             ],
             "x-enum-comments": {
@@ -29020,6 +29021,7 @@ const docTemplate = `{
                 "ExperimentOpenPreview": "Enables workspace previews in Coder Agents.",
                 "ExperimentWorkspaceBuildUpdates": "Enables publishing workspace build updates to the all builds pubsub channel.",
                 "ExperimentWorkspaceCapableLicensing": "Counts only users holding the workspace-create permission toward the license seat limit.",
+                "ExperimentWorkspaceCreateLimit": "Bounds concurrent workspace creation transactions per replica.",
                 "ExperimentWorkspaceUsage": "Enables the new workspace usage tracking."
             },
             "x-enum-descriptions": [
@@ -29043,6 +29045,7 @@ const docTemplate = `{
                 "Enables skills and MCP servers from Agent Plugins (agent-plugins.org) in workspaces.",
                 "Enables workspace previews in Coder Agents.",
                 "Enables MCP Events produced by the Coder MCP server.",
+                "Bounds concurrent workspace creation transactions per replica.",
                 "Batches steady-state workspace agent connection heartbeats into fewer database writes."
             ],
             "x-enum-varnames": [
@@ -29066,6 +29069,7 @@ const docTemplate = `{
                 "ExperimentAgentPlugins",
                 "ExperimentOpenPreview",
                 "ExperimentMCPServerProducerEvents",
+                "ExperimentWorkspaceCreateLimit",
                 "ExperimentAgentHeartbeatBatching"
             ]
         },

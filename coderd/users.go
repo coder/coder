@@ -2319,8 +2319,24 @@ func (api *API) CreateUser(ctx context.Context, store database.Store, req Create
 		rbacRoles = req.RBACRoles
 	}
 
+	// Avoid occupying a database connection during credential generation.
+	// OAuth users have an empty, non-NULL password hash.
+	hashedPassword := []byte{}
+	if req.Password != "" {
+		hash, err := userpassword.Hash(req.Password)
+		if err != nil {
+			return database.User{}, xerrors.Errorf("hash password: %w", err)
+		}
+		hashedPassword = []byte(hash)
+	}
+
+	privateKey, publicKey, err := gitsshkey.Generate(api.SSHKeygenAlgorithm)
+	if err != nil {
+		return database.User{}, xerrors.Errorf("generate user gitsshkey: %w", err)
+	}
+
 	var user database.User
-	err := store.InTx(func(tx database.Store) error {
+	err = store.InTx(func(tx database.Store) error {
 		orgRoles := make([]string, 0)
 
 		status := ""
@@ -2334,19 +2350,11 @@ func (api *API) CreateUser(ctx context.Context, store database.Store, req Create
 			Name:             codersdk.NormalizeRealUsername(req.Name),
 			CreatedAt:        dbtime.Now(),
 			UpdatedAt:        dbtime.Now(),
-			HashedPassword:   []byte{},
+			HashedPassword:   hashedPassword,
 			RBACRoles:        rbacRoles,
 			LoginType:        req.LoginType,
 			Status:           status,
 			IsServiceAccount: req.ServiceAccount,
-		}
-		// If a user signs up with OAuth, they can have no password!
-		if req.Password != "" {
-			hashedPassword, err := userpassword.Hash(req.Password)
-			if err != nil {
-				return xerrors.Errorf("hash password: %w", err)
-			}
-			params.HashedPassword = []byte(hashedPassword)
 		}
 
 		var err error
@@ -2355,10 +2363,6 @@ func (api *API) CreateUser(ctx context.Context, store database.Store, req Create
 			return xerrors.Errorf("create user: %w", err)
 		}
 
-		privateKey, publicKey, err := gitsshkey.Generate(api.SSHKeygenAlgorithm)
-		if err != nil {
-			return xerrors.Errorf("generate user gitsshkey: %w", err)
-		}
 		_, err = tx.InsertGitSSHKey(ctx, database.InsertGitSSHKeyParams{
 			UserID:          user.ID,
 			CreatedAt:       dbtime.Now(),

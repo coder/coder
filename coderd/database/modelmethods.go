@@ -564,6 +564,11 @@ func (t Template) DeepCopy() Template {
 	return cpy
 }
 
+// AutostartAllowedDays returns the allowed days without display fields.
+func (t TemplateTable) AutostartAllowedDays() uint8 {
+	return Template{AutostartBlockDaysOfWeek: t.AutostartBlockDaysOfWeek}.AutostartAllowedDays()
+}
+
 // AutostartAllowedDays returns the inverse of 'AutostartBlockDaysOfWeek'.
 // It is more useful to have the days that are allowed to autostart from a UX
 // POV. The database prefers the 0 value being 'all days allowed'.

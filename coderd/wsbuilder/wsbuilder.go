@@ -237,6 +237,16 @@ func (b Builder) MarkPrebuiltWorkspaceClaim() Builder {
 	return b
 }
 
+// NewWorkspaceInTx skips the history lookup for a workspace just inserted
+// in the transaction passed to Build. A claimed prebuild has prior builds
+// and must not use this option.
+func (b Builder) NewWorkspaceInTx() Builder {
+	noBuild := sql.ErrNoRows
+	//nolint:revive // Builder options return a modified copy.
+	b.lastBuildErr = &noBuild
+	return b
+}
+
 // SetLastWorkspaceBuildInTx prepopulates the Builder's cache with the last workspace build.  This allows us
 // to avoid a repeated database query when the Builder's caller also needs the workspace build, e.g. auto-start &
 // auto-stop.

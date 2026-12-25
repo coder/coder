@@ -1016,6 +1016,67 @@ func TestPostUsers(t *testing.T) {
 		assert.Equal(t, firstUser.OrganizationID, user.OrganizationIDs[0])
 	})
 
+	t.Run("PasswordAndSSHKey", func(t *testing.T) {
+		t.Parallel()
+		client := coderdtest.New(t, nil)
+		firstUser := coderdtest.CreateFirstUser(t, client)
+
+		ctx, cancel := context.WithTimeout(context.Background(), testutil.WaitLong)
+		defer cancel()
+
+		const password = "SomeSecurePassword!"
+		user, err := client.CreateUserWithOrgs(ctx, codersdk.CreateUserRequestWithOrgs{
+			OrganizationIDs: []uuid.UUID{firstUser.OrganizationID},
+			Email:           "precompute@test.org",
+			Username:        "precompute-user",
+			Password:        password,
+		})
+		require.NoError(t, err)
+
+		// Password authentication works with pre-computed hash.
+		userClient := codersdk.New(client.URL)
+		loginRes, err := userClient.LoginWithPassword(ctx, codersdk.LoginWithPasswordRequest{
+			Email:    "precompute@test.org",
+			Password: password,
+		})
+		require.NoError(t, err)
+		require.NotEmpty(t, loginRes.SessionToken)
+
+		userClient.SetSessionToken(loginRes.SessionToken)
+		sshKey, err := userClient.GitSSHKey(ctx, "me")
+		require.NoError(t, err)
+		require.NotEmpty(t, sshKey.PublicKey, "SSH public key should be set")
+
+		// Organization membership preserved.
+		require.Len(t, user.OrganizationIDs, 1)
+		assert.Equal(t, firstUser.OrganizationID, user.OrganizationIDs[0])
+	})
+
+	t.Run("OAuthSSHKey", func(t *testing.T) {
+		t.Parallel()
+		client := coderdtest.New(t, nil)
+		firstUser := coderdtest.CreateFirstUser(t, client)
+
+		ctx, cancel := context.WithTimeout(context.Background(), testutil.WaitLong)
+		defer cancel()
+
+		user, err := client.CreateUserWithOrgs(ctx, codersdk.CreateUserRequestWithOrgs{
+			OrganizationIDs: []uuid.UUID{firstUser.OrganizationID},
+			Email:           "nopass@test.org",
+			Username:        "nopass-user",
+			Password:        "",
+			UserLoginType:   codersdk.LoginTypeGithub,
+		})
+		require.NoError(t, err)
+		require.Equal(t, codersdk.LoginTypeGithub, user.LoginType)
+
+		// SSH key still generated.
+		// Use admin client since user has no password to log in.
+		sshKey, err := client.GitSSHKey(ctx, user.ID.String())
+		require.NoError(t, err)
+		require.NotEmpty(t, sshKey.PublicKey, "SSH public key should be set")
+	})
+
 	t.Run("CreateWithStatus", func(t *testing.T) {
 		t.Parallel()
 		auditor := audit.NewMock()

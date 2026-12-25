@@ -6587,6 +6587,7 @@ export type Experiment =
 	| "open-preview"
 	| "workspace-build-updates"
 	| "workspace-capable-licensing"
+	| "workspace-create-limit"
 	| "workspace-usage";
 
 // From codersdk/experimentrules.go
@@ -6670,6 +6671,7 @@ export const Experiments: Experiment[] = [
 	"open-preview",
 	"workspace-build-updates",
 	"workspace-capable-licensing",
+	"workspace-create-limit",
 	"workspace-usage",
 ];
 
