@@ -107,7 +107,8 @@ func TestGenerationHistoryAcrossToolPages(t *testing.T) {
 	require.NoError(t, got.advisorErr)
 	require.Equal(t, 1, got.advisorUses)
 	// A pending batch must not require a second snapshot to decide.
-	compaction, err := loadCompactionHistory(t.Context(), machine, input, got)
+	prepared := turnEnvironment{Chat: chat, MaxSteps: 10, Compaction: &generationCompaction{Required: true}}
+	compaction, err := loadCompactionHistory(t.Context(), machine, input, got, &prepared)
 	require.NoError(t, err)
 	require.Empty(t, compaction)
 	decision, err := decideGenerationAction(generationDecisionInput{chat: chat, history: got, maxSteps: 1})
@@ -255,7 +256,14 @@ func TestGenerationHistoryAcrossCompaction(t *testing.T) {
 	want := generationHistoryFromMessages(ctx, slog.Make(), chat, rows)
 	got, err := readGenerationHistory(ctx, f.db, slog.Make(), chat)
 	require.NoError(t, err)
-	got.compaction, err = loadCompactionHistory(ctx, machine, input, got)
+	// Finishing the turn takes precedence over automatic compaction, but
+	// a manual request must still check for a compactable response.
+	prepared := turnEnvironment{Chat: chat, MaxSteps: 10, Compaction: &generationCompaction{Required: true}}
+	got.compaction, err = loadCompactionHistory(ctx, machine, input, got, &prepared)
+	require.NoError(t, err)
+	require.Empty(t, got.compaction)
+	prepared.Chat.CompactionRequestedAt.Valid = true
+	got.compaction, err = loadCompactionHistory(ctx, machine, input, got, &prepared)
 	require.NoError(t, err)
 	nudgeID, err := f.db.GetChatGenerationPromptID(ctx, chat.ID)
 	require.NoError(t, err)
@@ -272,7 +280,7 @@ func TestGenerationHistoryAcrossCompaction(t *testing.T) {
 	require.Equal(t, compactionStatusStillOverLimit, got.compaction.status(compactionRequirementNeeded, 70, 100))
 	require.Equal(t, compactionStatusNeeded, got.compaction.status(compactionRequirementNeeded, 40, 100))
 	insert(dbMessage(t, 0, database.ChatMessageRoleUser, false, codersdk.ChatMessageText("edited")))
-	_, err = loadCompactionHistory(ctx, machine, input, got)
+	_, err = loadCompactionHistory(ctx, machine, input, got, &prepared)
 	require.ErrorIs(t, err, errTaskExpectedExit)
 }
 
@@ -292,8 +300,8 @@ func BenchmarkGenerationHistory(b *testing.B) {
 	org, err := db.GetDefaultOrganization(b.Context())
 	require.NoError(b, err)
 	model := dbgen.ChatModelConfig(b, db, database.ChatModelConfig{OrganizationID: org.ID})
-	for _, tc := range []struct{ old, tools int }{{}, {old: 1000}, {tools: 1200}} {
-		b.Run(fmt.Sprintf("OldRows=%d/TurnTools=%d", tc.old, tc.tools), func(b *testing.B) {
+	for _, tc := range []struct{ old, tools, advisorKiB int }{{}, {old: 1000}, {tools: 1200}, {tools: 1200, advisorKiB: 512}} {
+		b.Run(fmt.Sprintf("OldRows=%d/TurnTools=%d/AdvisorKiB=%d", tc.old, tc.tools, tc.advisorKiB), func(b *testing.B) {
 			chat := dbgen.Chat(b, db, database.Chat{OwnerID: user.ID, OrganizationID: org.ID, LastModelConfigID: model.ID})
 			payload, err := chatprompt.MarshalParts([]codersdk.ChatMessagePart{codersdk.ChatMessageText(strings.Repeat("x", 20480))})
 			require.NoError(b, err)
@@ -304,8 +312,15 @@ func BenchmarkGenerationHistory(b *testing.B) {
 			dbgen.ChatMessage(b, db, database.ChatMessage{ChatID: chat.ID, Role: database.ChatMessageRoleAssistant, Content: payload})
 			result, err := chatprompt.MarshalParts([]codersdk.ChatMessagePart{codersdk.ChatMessageToolResult("read", "read_file", json.RawMessage(`"`+strings.Repeat("x", 20480)+`"`), false, false)})
 			require.NoError(b, err)
-			for range tc.tools {
-				dbgen.ChatMessage(b, db, database.ChatMessage{ChatID: chat.ID, Role: database.ChatMessageRoleTool, Content: result})
+			for i := range tc.tools {
+				content := result
+				if tc.advisorKiB > 0 && i == tc.tools/4 {
+					// A large retained result interrupts a run of small projections.
+					body := json.RawMessage(`{"type":"advice","advice":"` + strings.Repeat("x", tc.advisorKiB*1024) + `"}`)
+					content, err = chatprompt.MarshalParts([]codersdk.ChatMessagePart{codersdk.ChatMessageToolResult("advice", "advisor", body, false, false)})
+					require.NoError(b, err)
+				}
+				dbgen.ChatMessage(b, db, database.ChatMessage{ChatID: chat.ID, Role: database.ChatMessageRoleTool, Content: content})
 				dbgen.ChatMessage(b, db, database.ChatMessage{ChatID: chat.ID, Role: database.ChatMessageRoleAssistant})
 			}
 			machine := chatstate.NewChatMachine(db, nil, chat.ID)

@@ -254,14 +254,8 @@ func decideGenerationAction(input generationDecisionInput) (generationDecision, 
 	if h.stopErr != nil {
 		return generationDecision{}, h.stopErr
 	}
-	if h.stopAfter {
-		return generationDecision{kind: generationActionFinishTurn, finishReason: generationFinishReasonStopAfterTool}, nil
-	}
-	if h.complete {
-		return generationDecision{kind: generationActionFinishTurn, finishReason: generationFinishReasonComplete}, nil
-	}
-	if h.steps >= input.maxSteps {
-		return generationDecision{kind: generationActionFinishTurn, finishReason: generationFinishReasonMaxSteps}, nil
+	if reason := h.finishReason(input.maxSteps); reason != "" {
+		return generationDecision{kind: generationActionFinishTurn, finishReason: reason}, nil
 	}
 	compactionRequirement := compactionRequirementNotNeeded
 	if input.compactionEnabled && input.compactionNeeded {
@@ -651,14 +645,11 @@ func (s *taskStarter) runGenerationStep(
 	} else {
 		decision, err = retryGenerationPhase(ctx, s, "decide", func() (generationDecision, error) {
 			// The effective trigger is only known after prompt preparation.
-			// Don't scan for old compactions on ordinary steps.
-			if prepared.Chat.CompactionRequestedAt.Valid || (prepared.Compaction != nil && prepared.Compaction.Required) {
-				compaction, err := loadCompactionHistory(ctx, machine, input, history)
-				if err != nil {
-					return generationDecision{}, err
-				}
-				history.compaction = compaction
+			compaction, err := loadCompactionHistory(ctx, machine, input, history, &prepared)
+			if err != nil {
+				return generationDecision{}, err
 			}
+			history.compaction = compaction
 			return decideGenerationAction(generationDecisionInput{
 				chat:                       prepared.Chat,
 				history:                    history,

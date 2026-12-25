@@ -171,7 +171,35 @@ type compactionHistory struct {
 	hasNewer       bool
 }
 
-func loadCompactionHistory(ctx context.Context, machine *chatstate.ChatMachine, input chatWorkerTaskStartInput, history generationHistory) (compactionHistory, error) {
+func (h generationHistory) finishReason(maxSteps int) generationFinishReason {
+	switch {
+	case h.stopAfter:
+		return generationFinishReasonStopAfterTool
+	case h.complete:
+		return generationFinishReasonComplete
+	case h.steps >= maxSteps:
+		return generationFinishReasonMaxSteps
+	default:
+		return ""
+	}
+}
+
+func loadCompactionHistory(
+	ctx context.Context,
+	machine *chatstate.ChatMachine,
+	input chatWorkerTaskStartInput,
+	history generationHistory,
+	prepared *turnEnvironment,
+) (compactionHistory, error) {
+	// Only a manual request can take precedence over finishing the turn.
+	if !prepared.Chat.CompactionRequestedAt.Valid {
+		if prepared.Compaction == nil || !prepared.Compaction.Required {
+			return compactionHistory{}, nil
+		}
+		if history.stopErr != nil || history.finishReason(prepared.MaxSteps) != "" {
+			return compactionHistory{}, nil
+		}
+	}
 	// Tool errors and pending calls take precedence even over manual
 	// compaction. A failed snapshot must not mask either decision.
 	if history.toolErr != nil {
