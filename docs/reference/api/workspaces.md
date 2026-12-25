@@ -2008,6 +2008,7 @@ curl -X PATCH http://coder-server:8080/api/v2/workspaces/{workspace}/acl \
 Grants, changes, or removes access to a workspace for users and groups, as maps of user or group ID to role in `user_roles` and `group_roles`.
 The role is `admin` or `use`, and an empty string removes the entry.
 Returns `403` if workspace sharing is turned off for the organization, and `400` if you change your own role without permission to share any workspace in the organization.
+With owner workspace access disabled and the `workspace-access-requests` experiment on, only the workspace owner can add an entry: adding yourself returns `400` and adding anyone else to a workspace you do not own returns `403`.
 Requires permission to share the workspace.
 
 > Body parameter

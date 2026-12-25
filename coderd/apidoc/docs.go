@@ -19618,7 +19618,7 @@ const docTemplate = `{
                 ]
             },
             "patch": {
-                "description": "Grants, changes, or removes access to a workspace for users and groups, as maps of user or group ID to role in ` + "`" + `user_roles` + "`" + ` and ` + "`" + `group_roles` + "`" + `.\nThe role is ` + "`" + `admin` + "`" + ` or ` + "`" + `use` + "`" + `, and an empty string removes the entry.\nReturns ` + "`" + `403` + "`" + ` if workspace sharing is turned off for the organization, and ` + "`" + `400` + "`" + ` if you change your own role without permission to share any workspace in the organization.\nRequires permission to share the workspace.",
+                "description": "Grants, changes, or removes access to a workspace for users and groups, as maps of user or group ID to role in ` + "`" + `user_roles` + "`" + ` and ` + "`" + `group_roles` + "`" + `.\nThe role is ` + "`" + `admin` + "`" + ` or ` + "`" + `use` + "`" + `, and an empty string removes the entry.\nReturns ` + "`" + `403` + "`" + ` if workspace sharing is turned off for the organization, and ` + "`" + `400` + "`" + ` if you change your own role without permission to share any workspace in the organization.\nWith owner workspace access disabled and the ` + "`" + `workspace-access-requests` + "`" + ` experiment on, only the workspace owner can add an entry: adding yourself returns ` + "`" + `400` + "`" + ` and adding anyone else to a workspace you do not own returns ` + "`" + `403` + "`" + `.\nRequires permission to share the workspace.",
                 "consumes": [
                     "application/json"
                 ],
@@ -29111,7 +29111,8 @@ const docTemplate = `{
                 "chat-automations",
                 "agent-plugins",
                 "open-preview",
-                "mcp-server-producer-events"
+                "mcp-server-producer-events",
+                "workspace-access-requests"
             ],
             "x-enum-comments": {
                 "ExperimentAIGatewayReverseProxy": "Uses stateless reverse proxy routing when MCP injection is not configured.",
@@ -29131,6 +29132,7 @@ const docTemplate = `{
                 "ExperimentNoNATSPubsub": "Disables the embedded NATS pubsub, falling back to PostgreSQL pubsub.",
                 "ExperimentNotifications": "Sends notifications via SMTP and webhooks following certain events.",
                 "ExperimentOpenPreview": "Enables workspace previews in Coder Agents.",
+                "ExperimentWorkspaceAccessRequests": "Enables consented, time-boxed workspace sharing when owner workspace access is disabled.",
                 "ExperimentWorkspaceBuildUpdates": "Enables publishing workspace build updates to the all builds pubsub channel.",
                 "ExperimentWorkspaceCapableLicensing": "Counts only users holding the workspace-create permission toward the license seat limit.",
                 "ExperimentWorkspaceUsage": "Enables the new workspace usage tracking."
@@ -29155,7 +29157,8 @@ const docTemplate = `{
                 "Enables webhook and scheduled automations that deliver prompts to agent chats.",
                 "Enables skills and MCP servers from Agent Plugins (agent-plugins.org) in workspaces.",
                 "Enables workspace previews in Coder Agents.",
-                "Enables MCP Events produced by the Coder MCP server."
+                "Enables MCP Events produced by the Coder MCP server.",
+                "Enables consented, time-boxed workspace sharing when owner workspace access is disabled."
             ],
             "x-enum-varnames": [
                 "ExperimentExample",
@@ -29177,7 +29180,8 @@ const docTemplate = `{
                 "ExperimentChatAutomations",
                 "ExperimentAgentPlugins",
                 "ExperimentOpenPreview",
-                "ExperimentMCPServerProducerEvents"
+                "ExperimentMCPServerProducerEvents",
+                "ExperimentWorkspaceAccessRequests"
             ]
         },
         "codersdk.ExperimentRule": {
