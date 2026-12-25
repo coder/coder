@@ -14,6 +14,7 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
+	"github.com/prometheus/client_golang/prometheus"
 	"github.com/stretchr/testify/require"
 
 	"github.com/coder/coder/v2/coderd/audit"
@@ -21,6 +22,7 @@ import (
 	"github.com/coder/coder/v2/coderd/database"
 	"github.com/coder/coder/v2/coderd/database/dbfake"
 	"github.com/coder/coder/v2/coderd/rbac"
+	"github.com/coder/coder/v2/coderd/shareexpiry"
 	"github.com/coder/coder/v2/codersdk"
 	"github.com/coder/coder/v2/enterprise/coderd/coderdenttest"
 	"github.com/coder/coder/v2/testutil"
@@ -34,6 +36,8 @@ type Scenario struct {
 
 	Recorder *Recorder
 	Auditor  *audit.MockAuditor
+	Cleaner  *shareexpiry.Cleaner
+	Metrics  *prometheus.Registry
 	DB       database.Store
 	OrgID    uuid.UUID
 
@@ -98,16 +102,23 @@ func New(t *testing.T, opts ...Option) *Scenario {
 	}
 
 	auditor := audit.NewMock()
-	client, db, first := coderdenttest.NewWithDatabase(t, &coderdenttest.Options{
+	client, _, api, first := coderdenttest.NewWithAPI(t, &coderdenttest.Options{
 		Options: &coderdtest.Options{
 			DeploymentValues: cfg.deploymentValues,
 			Auditor:          auditor,
 		},
 	})
+	db := api.Database
+	// The cleaner is not started. A scenario runs a pass when it wants
+	// one, so nothing happens behind the test's back.
+	metrics := prometheus.NewRegistry()
+	cleaner := shareexpiry.New(testutil.Logger(t).Named("shareexpiry"), db, &api.AGPL.Auditor, metrics)
 	return &Scenario{
 		t:        t,
 		Recorder: rec,
 		Auditor:  auditor,
+		Cleaner:  cleaner,
+		Metrics:  metrics,
 		DB:       db,
 		OrgID:    first.OrganizationID,
 		first:    client,

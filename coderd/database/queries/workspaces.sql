@@ -1090,6 +1090,36 @@ FROM
 WHERE
 	id = @id;
 
+-- name: GetWorkspacesWithEndedShares :many
+-- Returns the workspaces whose share list holds at least one user entry
+-- with an end time at or before the given time.
+SELECT
+	*
+FROM
+	workspaces
+WHERE
+	deleted = false
+	AND EXISTS (
+		SELECT
+			1
+		FROM
+			jsonb_each(workspaces.user_acl) AS entry
+		WHERE
+			(entry.value ->> 'expires_at')::timestamptz <= @now::timestamptz
+	);
+
+-- name: CountWorkspaceTimedShares :one
+-- Counts the user entries in workspace share lists that have an end time,
+-- ended or not.
+SELECT
+	COUNT(*)
+FROM
+	workspaces,
+	jsonb_each(workspaces.user_acl) AS entry
+WHERE
+	workspaces.deleted = false
+	AND entry.value ? 'expires_at';
+
 -- name: UpdateWorkspaceACLByID :exec
 UPDATE
 	workspaces
