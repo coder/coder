@@ -18,6 +18,9 @@ curl -X GET http://coder-server:8080/api/experimental/workspace-access-requests 
 
 `GET /api/experimental/workspace-access-requests`
 
+Lists the access requests the caller made and the requests made for
+workspaces the caller owns, newest first.
+
 ### Example responses
 
 > 200 Response
@@ -94,6 +97,9 @@ curl -X GET http://coder-server:8080/api/experimental/workspaces/{workspace}/acc
 ```
 
 `GET /api/experimental/workspaces/{workspace}/access-requests`
+
+Lists every access request made for one workspace, newest first.
+Use it to show the workspace owner who asked for access and why.
 
 ### Parameters
 
@@ -178,6 +184,11 @@ curl -X POST http://coder-server:8080/api/experimental/workspaces/{workspace}/ac
 ```
 
 `POST /api/experimental/workspaces/{workspace}/access-requests`
+
+Asks the owner of a workspace for access to it for a limited time.
+Use it when owner workspace access is disabled and an admin needs to
+connect to a workspace they do not own. The request gives no access
+until the workspace owner accepts it.
 
 > Body parameter
 

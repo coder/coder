@@ -24,6 +24,10 @@ import (
 const workspaceAccessRequestReasonMaxLength = 500
 
 // @Summary Ask for access to a workspace
+// @Description Asks the owner of a workspace for access to it for a limited time.
+// @Description Use it when owner workspace access is disabled and an admin needs to
+// @Description connect to a workspace they do not own. The request gives no access
+// @Description until the workspace owner accepts it.
 // @ID ask-for-access-to-a-workspace
 // @Security CoderSessionToken
 // @Accept json
@@ -117,6 +121,8 @@ func (api *API) postWorkspaceAccessRequest(rw http.ResponseWriter, r *http.Reque
 }
 
 // @Summary List access requests for a workspace
+// @Description Lists every access request made for one workspace, newest first.
+// @Description Use it to show the workspace owner who asked for access and why.
 // @ID list-access-requests-for-a-workspace
 // @Security CoderSessionToken
 // @Produce json
@@ -143,6 +149,8 @@ func (api *API) workspaceAccessRequestsByWorkspace(rw http.ResponseWriter, r *ht
 }
 
 // @Summary List my workspace access requests
+// @Description Lists the access requests the caller made and the requests made for
+// @Description workspaces the caller owns, newest first.
 // @ID list-my-workspace-access-requests
 // @Security CoderSessionToken
 // @Produce json
