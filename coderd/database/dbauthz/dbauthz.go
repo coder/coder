@@ -4019,6 +4019,41 @@ func (q *querier) GetChatGatewayAPIKey(ctx context.Context, arg database.GetChat
 	return fetch(q.log, q.auth, q.db.GetChatGatewayAPIKey)(ctx, arg)
 }
 
+func (q *querier) GetChatGenerationBoundaries(ctx context.Context, arg database.GetChatGenerationBoundariesParams) ([]database.GetChatGenerationBoundariesRow, error) {
+	if err := q.authorizeChatByID(ctx, arg.ChatID, policy.ActionRead); err != nil {
+		return nil, err
+	}
+	return q.db.GetChatGenerationBoundaries(ctx, arg)
+}
+
+func (q *querier) GetChatGenerationFirstAssistant(ctx context.Context, arg database.GetChatGenerationFirstAssistantParams) (database.GetChatGenerationFirstAssistantRow, error) {
+	if err := q.authorizeChatByID(ctx, arg.ChatID, policy.ActionRead); err != nil {
+		return database.GetChatGenerationFirstAssistantRow{}, err
+	}
+	return q.db.GetChatGenerationFirstAssistant(ctx, arg)
+}
+
+func (q *querier) GetChatGenerationPromptID(ctx context.Context, chatID uuid.UUID) (int64, error) {
+	if err := q.authorizeChatByID(ctx, chatID, policy.ActionRead); err != nil {
+		return 0, err
+	}
+	return q.db.GetChatGenerationPromptID(ctx, chatID)
+}
+
+func (q *querier) GetChatGenerationState(ctx context.Context, chatID uuid.UUID) (database.GetChatGenerationStateRow, error) {
+	if err := q.authorizeChatByID(ctx, chatID, policy.ActionRead); err != nil {
+		return database.GetChatGenerationStateRow{}, err
+	}
+	return q.db.GetChatGenerationState(ctx, chatID)
+}
+
+func (q *querier) GetChatGenerationToolResults(ctx context.Context, arg database.GetChatGenerationToolResultsParams) ([]database.GetChatGenerationToolResultsRow, error) {
+	if err := q.authorizeChatByID(ctx, arg.ChatID, policy.ActionRead); err != nil {
+		return nil, err
+	}
+	return q.db.GetChatGenerationToolResults(ctx, arg)
+}
+
 func (q *querier) GetChatHeartbeat(ctx context.Context, arg database.GetChatHeartbeatParams) (database.ChatHeartbeat, error) {
 	if err := q.authorizeChatByID(ctx, arg.ChatID, policy.ActionRead); err != nil {
 		return database.ChatHeartbeat{}, err

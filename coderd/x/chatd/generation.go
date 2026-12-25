@@ -254,14 +254,8 @@ func decideGenerationAction(input generationDecisionInput) (generationDecision, 
 	if h.stopErr != nil {
 		return generationDecision{}, h.stopErr
 	}
-	if h.stopAfter {
-		return generationDecision{kind: generationActionFinishTurn, finishReason: generationFinishReasonStopAfterTool}, nil
-	}
-	if h.complete {
-		return generationDecision{kind: generationActionFinishTurn, finishReason: generationFinishReasonComplete}, nil
-	}
-	if h.steps >= input.maxSteps {
-		return generationDecision{kind: generationActionFinishTurn, finishReason: generationFinishReasonMaxSteps}, nil
+	if reason := h.finishReason(input.maxSteps); reason != "" {
+		return generationDecision{kind: generationActionFinishTurn, finishReason: reason}, nil
 	}
 	compactionRequirement := compactionRequirementNotNeeded
 	if input.compactionEnabled && input.compactionNeeded {
@@ -650,6 +644,12 @@ func (s *taskStarter) runGenerationStep(
 		decision = generationDecision{kind: generationActionGenerateAssistant}
 	} else {
 		decision, err = retryGenerationPhase(ctx, s, "decide", func() (generationDecision, error) {
+			// The effective trigger is only known after prompt preparation.
+			compaction, err := loadCompactionHistory(ctx, machine, input, history, &prepared)
+			if err != nil {
+				return generationDecision{}, err
+			}
+			history.compaction = compaction
 			return decideGenerationAction(generationDecisionInput{
 				chat:                       prepared.Chat,
 				history:                    history,
@@ -747,28 +747,21 @@ func loadGenerationState(
 	logger slog.Logger,
 ) (database.Chat, generationHistory, error) {
 	var chat database.Chat
-	var messages []database.ChatMessage
+	var history generationHistory
 	err := machine.ReadSnapshot(func(store database.Store) error {
 		loadedChat, err := loadChatForTask(ctx, store, input, database.ChatStatusRunning, taskFenceOptions{requireHistory: true})
 		if err != nil {
 			return xerrors.Errorf("load chat for task: %w", err)
 		}
-		loadedMessages, err := store.GetChatMessagesByChatID(ctx, database.GetChatMessagesByChatIDParams{
-			ChatID:  input.ChatID,
-			AfterID: 0,
-		})
-		if err != nil {
-			return xerrors.Errorf("load chat messages: %w", err)
-		}
 		chat = loadedChat
-		messages = loadedMessages
-		return nil
+		chatLogger := logger.With(slog.F("chat_id", chat.ID), slog.F("owner_id", chat.OwnerID))
+		history, err = readGenerationHistory(ctx, store, chatLogger, chat)
+		return err
 	})
 	if err != nil {
 		return database.Chat{}, generationHistory{}, normalizeTaskInfrastructureError(err, "lock chat for generation")
 	}
-	logger = logger.With(slog.F("chat_id", chat.ID), slog.F("owner_id", chat.OwnerID))
-	return chat, generationHistoryFromMessages(ctx, logger, chat, messages), nil
+	return chat, history, nil
 }
 
 func (s *taskStarter) recordGenerationRetry(
@@ -860,8 +853,8 @@ func generationPhaseBackoff(attempt int) time.Duration {
 }
 
 // retryGenerationPhase runs fn up to generationPhaseMaxAttempts times. It
-// returns early on success or on a terminal error (see terminalGeneration).
-// Non-terminal errors are retried with exponential backoff. Context
+// returns early on success, terminal errors and loss of task ownership
+// or history. Other errors are retried with exponential backoff. Context
 // cancellation returns errTaskExpectedExit so shutdown does not write an
 // error state. Task timeouts return a retryable task error so the runner can
 // start a fresh attempt. When every attempt fails, the last error is returned.
@@ -872,6 +865,9 @@ func retryGenerationPhase[T any](ctx context.Context, starter *taskStarter, phas
 		result, err := fn()
 		if err == nil {
 			return result, nil
+		}
+		if errors.Is(err, errTaskExpectedExit) {
+			return zero, err
 		}
 		if isTerminalGeneration(err) {
 			return zero, xerrors.Errorf("retryGenerationPhase terminal error: %w", err)
@@ -1752,21 +1748,17 @@ func (s *taskStarter) finishGenerationTurn(
 		return s.finishGenerationTurnWithoutHook(ctx, machine, input, fence)
 	}
 	var chat database.Chat
-	var messages []database.ChatMessage
+	var nudgeKey int64
 	err := machine.ReadSnapshot(func(store database.Store) error {
 		loadedChat, err := loadChatForGeneration(ctx, store, input, fence)
 		if err != nil {
 			return xerrors.Errorf("load chat for stop hook: %w", err)
 		}
-		loadedMessages, err := store.GetChatMessagesByChatID(ctx, database.GetChatMessagesByChatIDParams{
-			ChatID:  input.ChatID,
-			AfterID: 0,
-		})
+		nudgeKey, err = store.GetChatGenerationPromptID(ctx, input.ChatID)
 		if err != nil {
-			return xerrors.Errorf("load messages for stop hook: %w", err)
+			return xerrors.Errorf("load prompt ID for stop hook: %w", err)
 		}
 		chat = loadedChat
-		messages = loadedMessages
 		return nil
 	})
 	if err != nil {
@@ -1780,7 +1772,6 @@ func (s *taskStarter) finishGenerationTurn(
 	if err != nil {
 		return s.finishGenerationError(ctx, machine, input, err, fence)
 	}
-	nudgeKey := stopNudgeKey(messages)
 	// Prompt conversion drops whitespace-only text parts, so a blank
 	// model context would buy a continuation that nudges nothing.
 	continueTurn := strings.TrimSpace(response.GetModelContext()) != "" && input.StopNudges.claim(nudgeKey)
