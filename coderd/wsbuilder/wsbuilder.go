@@ -74,7 +74,7 @@ type Builder struct {
 	fileCache *files.CacheCloser
 
 	// cache of objects, so we only fetch once
-	template                             *database.Template
+	template                             *database.TemplateTable
 	templateVersion                      *database.TemplateVersion
 	templateVersionJob                   *database.ProvisionerJob
 	terraformValues                      *database.TemplateVersionTerraformValue
@@ -747,11 +747,11 @@ func (b *Builder) insertSecret(ctx context.Context, store database.Store, worksp
 	return BuildError{http.StatusInternalServerError, fmt.Sprintf("set workspace secret %q", secret.Name), err}
 }
 
-func (b *Builder) getTemplate() (*database.Template, error) {
+func (b *Builder) getTemplate() (*database.TemplateTable, error) {
 	if b.template != nil {
 		return b.template, nil
 	}
-	t, err := b.store.GetTemplateByID(b.ctx, b.workspace.TemplateID)
+	t, err := b.store.GetTemplateTableByID(b.ctx, b.workspace.TemplateID)
 	if err != nil {
 		return nil, xerrors.Errorf("get template %s: %w", b.workspace.TemplateID, err)
 	}

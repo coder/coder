@@ -4870,7 +4870,7 @@ func (s *MethodTestSuite) TestWorkspace() {
 			Reason:            database.BuildReasonInitiator,
 			JobID:             pj.ID,
 		}
-		dbm.EXPECT().GetWorkspaceByID(gomock.Any(), w.ID).Return(w, nil).AnyTimes()
+		dbm.EXPECT().GetWorkspaceTableByID(gomock.Any(), w.ID).Return(w.WorkspaceTable(), nil).AnyTimes()
 		dbm.EXPECT().GetTemplateByID(gomock.Any(), t.ID).Return(t, nil).AnyTimes()
 		dbm.EXPECT().InsertWorkspaceBuild(gomock.Any(), arg).Return(nil).AnyTimes()
 		check.Args(arg).Asserts(w, policy.ActionWorkspaceStart)
@@ -4887,7 +4887,7 @@ func (s *MethodTestSuite) TestWorkspace() {
 			Reason:            database.BuildReasonInitiator,
 			JobID:             pj.ID,
 		}
-		dbm.EXPECT().GetWorkspaceByID(gomock.Any(), w.ID).Return(w, nil).AnyTimes()
+		dbm.EXPECT().GetWorkspaceTableByID(gomock.Any(), w.ID).Return(w.WorkspaceTable(), nil).AnyTimes()
 		dbm.EXPECT().InsertWorkspaceBuild(gomock.Any(), arg).Return(nil).AnyTimes()
 		check.Args(arg).Asserts(w, policy.ActionWorkspaceStop)
 	}))
@@ -4905,7 +4905,7 @@ func (s *MethodTestSuite) TestWorkspace() {
 			TemplateVersionID: v.ID,
 			JobID:             pj.ID,
 		}
-		dbm.EXPECT().GetWorkspaceByID(gomock.Any(), w.ID).Return(w, nil).AnyTimes()
+		dbm.EXPECT().GetWorkspaceTableByID(gomock.Any(), w.ID).Return(w.WorkspaceTable(), nil).AnyTimes()
 		dbm.EXPECT().GetTemplateByID(gomock.Any(), t.ID).Return(t, nil).AnyTimes()
 		dbm.EXPECT().InsertWorkspaceBuild(gomock.Any(), arg).Return(nil).AnyTimes()
 		check.Args(arg).Asserts(
@@ -4926,7 +4926,7 @@ func (s *MethodTestSuite) TestWorkspace() {
 			TemplateVersionID: v.ID,
 			JobID:             pj.ID,
 		}
-		dbm.EXPECT().GetWorkspaceByID(gomock.Any(), w.ID).Return(w, nil).AnyTimes()
+		dbm.EXPECT().GetWorkspaceTableByID(gomock.Any(), w.ID).Return(w.WorkspaceTable(), nil).AnyTimes()
 		dbm.EXPECT().GetTemplateByID(gomock.Any(), t.ID).Return(t, nil).AnyTimes()
 		dbm.EXPECT().InsertWorkspaceBuild(gomock.Any(), arg).Return(nil).AnyTimes()
 		check.Args(arg).Asserts(
@@ -4945,7 +4945,7 @@ func (s *MethodTestSuite) TestWorkspace() {
 			TemplateVersionID: tv.ID,
 			JobID:             pj.ID,
 		}
-		dbm.EXPECT().GetWorkspaceByID(gomock.Any(), w.ID).Return(w, nil).AnyTimes()
+		dbm.EXPECT().GetWorkspaceTableByID(gomock.Any(), w.ID).Return(w.WorkspaceTable(), nil).AnyTimes()
 		dbm.EXPECT().InsertWorkspaceBuild(gomock.Any(), arg).Return(nil).AnyTimes()
 		check.Args(arg).Asserts(w, policy.ActionDelete)
 	}))
@@ -5117,7 +5117,7 @@ func (s *MethodTestSuite) TestWorkspace() {
 			Value:            []string{"baz", "qux"},
 		}
 		dbm.EXPECT().GetWorkspaceBuildByID(gomock.Any(), b.ID).Return(b, nil).AnyTimes()
-		dbm.EXPECT().GetWorkspaceByID(gomock.Any(), w.ID).Return(w, nil).AnyTimes()
+		dbm.EXPECT().GetWorkspaceTableByID(gomock.Any(), w.ID).Return(w.WorkspaceTable(), nil).AnyTimes()
 		dbm.EXPECT().InsertWorkspaceBuildParameters(gomock.Any(), arg).Return(nil).AnyTimes()
 		check.Args(arg).Asserts(w, policy.ActionWorkspaceStart)
 	}))
@@ -5133,7 +5133,7 @@ func (s *MethodTestSuite) TestWorkspace() {
 			Value:            []string{"baz", "qux"},
 		}
 		dbm.EXPECT().GetWorkspaceBuildByID(gomock.Any(), b.ID).Return(b, nil).AnyTimes()
-		dbm.EXPECT().GetWorkspaceByID(gomock.Any(), w.ID).Return(w, nil).AnyTimes()
+		dbm.EXPECT().GetWorkspaceTableByID(gomock.Any(), w.ID).Return(w.WorkspaceTable(), nil).AnyTimes()
 		dbm.EXPECT().InsertWorkspaceBuildParameters(gomock.Any(), arg).Return(nil).AnyTimes()
 		check.Args(arg).Asserts(w, policy.ActionWorkspaceStop)
 	}))
@@ -5149,7 +5149,7 @@ func (s *MethodTestSuite) TestWorkspace() {
 			Value:            []string{"baz", "qux"},
 		}
 		dbm.EXPECT().GetWorkspaceBuildByID(gomock.Any(), b.ID).Return(b, nil).AnyTimes()
-		dbm.EXPECT().GetWorkspaceByID(gomock.Any(), w.ID).Return(w, nil).AnyTimes()
+		dbm.EXPECT().GetWorkspaceTableByID(gomock.Any(), w.ID).Return(w.WorkspaceTable(), nil).AnyTimes()
 		dbm.EXPECT().InsertWorkspaceBuildParameters(gomock.Any(), arg).Return(nil).AnyTimes()
 		check.Args(arg).Asserts(w, policy.ActionDelete)
 	}))

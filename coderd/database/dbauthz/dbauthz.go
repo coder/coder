@@ -296,7 +296,7 @@ func (q *querier) rememberSnapshotChat(chat database.Chat) {
 // is a prebuild, a prebuilt-specific authorization is attempted.
 // Note: Delete operations of workspaces requires both update and delete
 // permissions.
-func (q *querier) authorizePrebuiltWorkspace(ctx context.Context, action policy.Action, workspace database.Workspace) error {
+func (q *querier) authorizePrebuiltWorkspace(ctx context.Context, action policy.Action, workspace database.WorkspaceTable) error {
 	// Try default workspace authorization first
 	var workspaceErr error
 	if workspaceErr = q.authorizeContext(ctx, action, workspace); workspaceErr == nil {
@@ -7822,7 +7822,7 @@ func (q *querier) InsertWorkspaceAppStatus(ctx context.Context, arg database.Ins
 }
 
 func (q *querier) InsertWorkspaceBuild(ctx context.Context, arg database.InsertWorkspaceBuildParams) error {
-	w, err := q.db.GetWorkspaceByID(ctx, arg.WorkspaceID)
+	w, err := q.db.GetWorkspaceTableByID(ctx, arg.WorkspaceID)
 	if err != nil {
 		return xerrors.Errorf("get workspace by id: %w", err)
 	}
@@ -7928,7 +7928,7 @@ func (q *querier) InsertWorkspaceBuildParameters(ctx context.Context, arg databa
 		return err
 	}
 
-	workspace, err := q.db.GetWorkspaceByID(ctx, build.WorkspaceID)
+	workspace, err := q.db.GetWorkspaceTableByID(ctx, build.WorkspaceID)
 	if err != nil {
 		return err
 	}

@@ -1243,9 +1243,9 @@ func expectDB(t *testing.T, opts ...txExpect) *dbmock.MockStore {
 }
 
 func withTemplate(mTx *dbmock.MockStore) {
-	mTx.EXPECT().GetTemplateByID(gomock.Any(), templateID).
+	mTx.EXPECT().GetTemplateTableByID(gomock.Any(), templateID).
 		Times(1).
-		Return(database.Template{
+		Return(database.TemplateTable{
 			ID:                      templateID,
 			OrganizationID:          orgID,
 			Provisioner:             database.ProvisionerTypeTerraform,
