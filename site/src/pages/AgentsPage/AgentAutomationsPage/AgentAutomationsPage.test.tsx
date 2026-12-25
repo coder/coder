@@ -13,6 +13,7 @@ import {
 	chatAutomationKey,
 	chatAutomationPermissionKey,
 	chatAutomationPermissionsKey,
+	chatAutomationsForChatKey,
 	chatAutomationsKey,
 } from "#/api/queries/chatAutomations";
 import { chatListFamilyKey, chatPromptsKey } from "#/api/queries/chats";
@@ -728,6 +729,20 @@ it("keeps cached state until PATCH succeeds, then uses its response before the r
 		enabled: true,
 		q: "review",
 	});
+	const chatKey = chatAutomationsForChatKey(
+		MockDefaultOrganization.id,
+		"chat-one",
+	);
+	const otherChatKey = chatAutomationsForChatKey(
+		MockDefaultOrganization.id,
+		"chat-two",
+	);
+	queryClient.setQueryDefaults(chatKey, { gcTime: Number.POSITIVE_INFINITY });
+	queryClient.setQueryDefaults(otherChatKey, {
+		gcTime: Number.POSITIVE_INFINITY,
+	});
+	queryClient.setQueryData(chatKey, [MockChatAutomation]);
+	queryClient.setQueryData(otherChatKey, [MockNewChatAutomation]);
 	queryClient.setQueryDefaults(enabledKey, {
 		gcTime: Number.POSITIVE_INFINITY,
 	});
@@ -753,6 +768,12 @@ it("keeps cached state until PATCH succeeds, then uses its response before the r
 		);
 		expect(queryClient.getQueryData(key)).toEqual([mockUpdatedAutomation]);
 		expect(queryClient.getQueryData(enabledKey)).toEqual([]);
+		expect(queryClient.getQueryData(chatKey)).toEqual([mockUpdatedAutomation]);
+		expect(queryClient.getQueryData(otherChatKey)).toEqual([
+			MockNewChatAutomation,
+		]);
+		expect(queryClient.getQueryState(chatKey)?.isInvalidated).toBe(true);
+		expect(queryClient.getQueryState(otherChatKey)?.isInvalidated).toBe(true);
 	} finally {
 		finishPatch();
 		finishRefresh();

@@ -7,7 +7,7 @@ import {
 } from "react-query";
 import { useOutletContext } from "react-router";
 import { getErrorMessage } from "#/api/errors";
-import { chatAutomations } from "#/api/queries/chatAutomations";
+import { chatAutomationsForChat } from "#/api/queries/chatAutomations";
 import { chatCost } from "#/api/queries/chats";
 import {
 	preferenceSettings,
@@ -185,8 +185,9 @@ export const ChatOverviewCard: React.FC<ChatOverviewCardProps> = ({
 const useOverviewAutomations = (chat: Chat) => {
 	const enabled = useDashboard().experiments.includes("chat-automations");
 	const query = useQuery({
-		...chatAutomations(chat.organization_id, {}),
+		...chatAutomationsForChat(chat.organization_id, chat.id),
 		enabled,
+		// A mutation can retarget a cached row before its refresh succeeds.
 		select: (items) =>
 			items
 				.filter(
