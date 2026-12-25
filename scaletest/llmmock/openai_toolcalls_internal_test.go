@@ -108,7 +108,7 @@ func TestSendOpenAIStreamIncludesToolCalls(t *testing.T) {
 	}
 
 	ctx := testutil.Context(t, testutil.WaitShort)
-	srv.sendOpenAIStream(ctx, writer, resp)
+	srv.sendOpenAIStream(ctx, writer, resp, false)
 	events := sseDataEvents(t, writer.Body.String())
 	require.Len(t, events, 3)
 

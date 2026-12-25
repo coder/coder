@@ -111,6 +111,11 @@ func TestRunnerValidatesResponses(t *testing.T) {
 		{name: "StreamJSONBody", provider: "messages", stream: true, body: nonStreaming(fixtures.AntSimple), wantErr: "without a terminal event"},
 		{name: "StreamInvalidData", provider: "responses", stream: true, body: "data: {\"type\":\"" + canary + "\n\n", wantErr: "not valid JSON"},
 		{name: "CompletionsTerminalOnly", provider: "completions", stream: true, body: sse("data: [DONE]"), wantErr: "no events before"},
+		{name: "CompletionsUsageOnly", provider: "completions", stream: true, body: sse(`data: {"choices":[],"usage":{"prompt_tokens":1,"completion_tokens":1,"total_tokens":2}}`, "data: [DONE]"), wantErr: "no events before"},
+		// The runner requests stream_options.include_usage on completions streams.
+		{name: "CompletionsStreamNoUsage", provider: "completions", stream: true, body: sse(`data: {"choices":[{"index":0,"delta":{"content":"hi"},"finish_reason":"stop"}],"usage":null}`, "data: [DONE]"), wantErr: "without usage"},
+		{name: "CompletionsStreamZeroUsage", provider: "completions", stream: true, body: sse(`data: {"choices":[{"index":0,"delta":{"content":"hi"}}]}`, `data: {"choices":[],"usage":{"prompt_tokens":0,"completion_tokens":0,"total_tokens":0}}`, "data: [DONE]"), wantErr: "usage has no tokens"},
+		{name: "CompletionsStreamInvalidUsage", provider: "completions", stream: true, body: sse(`data: {"choices":[{"index":0,"delta":{"content":"hi"}}]}`, `data: {"choices":[],"usage":"`+canary+`"}`, "data: [DONE]"), wantErr: "invalid completions usage"},
 		{name: "MessagesTerminalOnly", provider: "messages", stream: true, body: sse("event: ping\ndata: {\"type\":\"ping\"}", "event: message_stop\ndata: {\"type\":\"message_stop\"}"), wantErr: "no events before"},
 		{name: "ResponsesTerminalOnly", provider: "responses", stream: true, body: sse("data: {\"type\":\"response.completed\",\"response\":{}}"), wantErr: "no events before"},
 		{name: "StreamLineTooLong", provider: "completions", stream: true, body: "data: " + strings.Repeat("x", maxEventBytes), wantErr: "line exceeds"},
@@ -227,8 +232,14 @@ func TestRunnerAcceptsLLMMock(t *testing.T) {
 				cfg.UpstreamURL = mock.APIAddress() + path
 				cfg.RequestCount = 2
 				var logs bytes.Buffer
-				err := bridge.NewRunner(nil, cfg).Run(ctx, "1", &logs)
+				runner := bridge.NewRunner(nil, cfg)
+				err := runner.Run(ctx, "1", &logs)
 				require.NoError(t, err, "provider=%s stream=%t payload=%d logs:\n%s", provider, stream, payloadSize, logs.String())
+				if provider == "completions" {
+					// The mock reports 15 tokens per completion, in streams
+					// only when the request asks for usage.
+					require.Equal(t, int64(30), runner.GetMetrics()["total_tokens"], "stream=%t", stream)
+				}
 			}
 		}
 	}

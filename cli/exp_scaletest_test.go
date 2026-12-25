@@ -10,6 +10,8 @@ import (
 	"net/url"
 	"path/filepath"
 	"strconv"
+	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/google/uuid"
@@ -458,7 +460,41 @@ func TestScaleTestCleanup_ReportsProgress(t *testing.T) {
 	}
 }
 
-// This test just validates that the CLI command accepts its known arguments.
+func TestDashboardPartialSetupRevokesTokens(t *testing.T) {
+	t.Parallel()
+	ctx := testutil.Context(t, testutil.WaitLong)
+	client := coderdtest.New(t, nil)
+	first := coderdtest.CreateFirstUser(t, client)
+	for i := range 2 {
+		username, email, err := loadtestutil.GenerateUserIdentifier(strconv.Itoa(i))
+		require.NoError(t, err)
+		_, err = client.CreateUserWithOrgs(ctx, codersdk.CreateUserRequestWithOrgs{
+			Email: email, Username: username, Password: "SomeSecurePassword!",
+			OrganizationIDs: []uuid.UUID{first.OrganizationID},
+		})
+		require.NoError(t, err)
+	}
+	proxy := httputil.NewSingleHostReverseProxy(client.URL)
+	var requests atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/keys/tokens") && requests.Add(1) == 2 {
+			http.Error(w, "second token rejected", http.StatusForbidden)
+			return
+		}
+		proxy.ServeHTTP(w, r)
+	}))
+	t.Cleanup(srv.Close)
+	u, err := url.Parse(srv.URL)
+	require.NoError(t, err)
+	inv, root := clitest.New(t, "exp", "scaletest", "dashboard", "--scaletest-prometheus-address", "127.0.0.1:0", "--scaletest-prometheus-wait", "0s")
+	clitest.SetupConfig(t, codersdk.New(u, codersdk.WithSessionToken(client.SessionToken())), root)
+	require.ErrorContains(t, inv.WithContext(ctx).Run(), "create token for user")
+	require.EqualValues(t, 2, requests.Load())
+	tokens, err := client.Tokens(ctx, codersdk.Me, codersdk.TokensFilter{IncludeAll: true})
+	require.NoError(t, err)
+	require.Empty(t, tokens)
+}
+
 func TestScaleTestDashboard(t *testing.T) {
 	t.Parallel()
 	if testutil.RaceEnabled() {
@@ -504,7 +540,7 @@ func TestScaleTestDashboard(t *testing.T) {
 		require.ErrorContains(t, err, "--jitter must be less than --interval")
 	})
 
-	t.Run("OK", func(t *testing.T) {
+	t.Run("NoUsers", func(t *testing.T) {
 		t.Parallel()
 		ctx, cancelFunc := context.WithTimeout(context.Background(), testutil.WaitMedium)
 		defer cancelFunc()
@@ -525,7 +561,7 @@ func TestScaleTestDashboard(t *testing.T) {
 		)
 		clitest.SetupConfig(t, client, root)
 		err := inv.WithContext(ctx).Run()
-		require.NoError(t, err, "")
+		require.ErrorContains(t, err, "insufficient dashboard users")
 	})
 
 	t.Run("TargetUsers", func(t *testing.T) {

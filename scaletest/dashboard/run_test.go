@@ -102,6 +102,44 @@ func Test_Run(t *testing.T) {
 	assert.NotZero(t, m.Errors["fails"])
 }
 
+func TestRunnerRequiresSuccessfulAction(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name      string
+		loadErr   error
+		actionErr error
+	}{
+		{name: "PageTimeout", loadErr: context.DeadlineExceeded},
+		{name: "ActionFailed", actionErr: assert.AnError},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			client := coderdtest.New(t, nil)
+			_ = coderdtest.CreateFirstUser(t, client)
+			ctx, cancel := context.WithCancel(testutil.Context(t, testutil.WaitLong))
+			defer cancel()
+			r := dashboard.NewRunner(client, &testMetrics{}, dashboard.Config{
+				Logger:   slogtest.Make(t, &slogtest.Options{IgnoreErrors: true}),
+				Interval: time.Hour,
+				InitChromeDPCtx: func(ctx context.Context, _ slog.Logger, _ *url.URL, _ string, _ bool) (context.Context, context.CancelFunc, error) {
+					return ctx, cancel, nil
+				},
+				WaitLoaded: func(context.Context, time.Time) error { return tc.loadErr },
+				ActionFunc: func(context.Context, slog.Logger, func(int) int, time.Time) (dashboard.Label, dashboard.Action, error) {
+					return "test", func(context.Context) error { cancel(); return tc.actionErr }, nil
+				},
+				Screenshot: func(context.Context, string) (string, error) { return "", nil },
+			})
+			err := r.Run(ctx, "", nil)
+			if tc.loadErr != nil {
+				require.ErrorIs(t, err, tc.loadErr)
+			} else {
+				require.ErrorContains(t, err, "no successful dashboard actions")
+			}
+		})
+	}
+}
+
 type testMetrics struct {
 	sync.RWMutex
 	ObservedDurations map[string][]float64

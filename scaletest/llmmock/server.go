@@ -78,6 +78,10 @@ type llmRequest struct {
 	Messages []llmRequestMessage `json:"messages,omitempty"`
 	Tools    []openAITool        `json:"tools,omitempty"`
 	Stream   bool                `json:"stream,omitempty"`
+	// StreamOptions is read only by the chat completions handler.
+	StreamOptions *struct {
+		IncludeUsage bool `json:"include_usage"`
+	} `json:"stream_options,omitempty"`
 }
 
 // llmRequestMessage decodes only the request message fields the mock
@@ -119,17 +123,19 @@ type openAIResponseChoice struct {
 	FinishReason string        `json:"finish_reason"`
 }
 
+type openAIUsage struct {
+	PromptTokens     int `json:"prompt_tokens"`
+	CompletionTokens int `json:"completion_tokens"`
+	TotalTokens      int `json:"total_tokens"`
+}
+
 type openAIResponse struct {
 	ID      string                 `json:"id"`
 	Object  string                 `json:"object"`
 	Created int64                  `json:"created"`
 	Model   string                 `json:"model"`
 	Choices []openAIResponseChoice `json:"choices"`
-	Usage   struct {
-		PromptTokens     int `json:"prompt_tokens"`
-		CompletionTokens int `json:"completion_tokens"`
-		TotalTokens      int `json:"total_tokens"`
-	} `json:"usage"`
+	Usage   openAIUsage            `json:"usage"`
 }
 
 type responsesResponse struct {
@@ -403,7 +409,8 @@ func (s *Server) handleOpenAIWithLabels(w http.ResponseWriter, r *http.Request) 
 	resp.Usage.TotalTokens = mockInputTokens + mockOutputTokens
 
 	if req.Stream {
-		s.sendOpenAIStream(ctx, w, resp)
+		includeUsage := req.StreamOptions != nil && req.StreamOptions.IncludeUsage
+		s.sendOpenAIStream(ctx, w, resp, includeUsage)
 		return
 	}
 

@@ -2,7 +2,6 @@ package dashboard
 
 import (
 	"context"
-	"errors"
 	"io"
 	"math/rand"
 	"time"
@@ -50,16 +49,6 @@ func NewRunner(client *codersdk.Client, metrics Metrics, cfg Config) *Runner {
 }
 
 func (r *Runner) Run(ctx context.Context, _ string, _ io.Writer) error {
-	err := r.runUntilDeadlineExceeded(ctx)
-	// If the context deadline exceeded, don't return an error.
-	// This just means the test finished.
-	if err == nil || errors.Is(err, context.DeadlineExceeded) {
-		return nil
-	}
-	return err
-}
-
-func (r *Runner) runUntilDeadlineExceeded(ctx context.Context) error {
 	if r.client == nil {
 		return xerrors.Errorf("client is nil")
 	}
@@ -85,9 +74,16 @@ func (r *Runner) runUntilDeadlineExceeded(ctx context.Context) error {
 	if err := r.cfg.WaitLoaded(cdpCtx, loadWorkspacePageDeadline); err != nil {
 		return xerrors.Errorf("wait for workspaces page to load: %w", err)
 	}
+	var succeeded bool
 	for {
 		select {
 		case <-cdpCtx.Done():
+			if !succeeded {
+				return xerrors.New("no successful dashboard actions")
+			}
+			if ctx.Err() == nil {
+				return xerrors.Errorf("browser stopped before test ended: %w", cdpCtx.Err())
+			}
 			return nil
 		case <-t.C:
 			var offset time.Duration
@@ -121,6 +117,7 @@ func (r *Runner) runUntilDeadlineExceeded(ctx context.Context) error {
 				}
 				r.cfg.Logger.Info(ctx, "screenshot saved", slog.F("path", sPath))
 			} else {
+				succeeded = true
 				//nolint:gocritic
 				r.cfg.Logger.Info(ctx, "action success", slog.F("label", l))
 			}

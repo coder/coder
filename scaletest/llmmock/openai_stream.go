@@ -34,6 +34,7 @@ type openAIStreamChunk struct {
 	Created int64                `json:"created"`
 	Model   string               `json:"model"`
 	Choices []openAIStreamChoice `json:"choices"`
+	Usage   *openAIUsage         `json:"usage,omitempty"`
 }
 
 type openAIStreamWriter struct {
@@ -81,6 +82,21 @@ func (sw openAIStreamWriter) writeDelta(ctx context.Context, delta openAIStreamD
 	return sw.writeData(ctx, data)
 }
 
+// writeUsage writes the usage-only chunk OpenAI sends before [DONE] when the
+// request sets stream_options.include_usage. Its choices list is empty.
+func (sw openAIStreamWriter) writeUsage(ctx context.Context) bool {
+	chunk := openAIStreamChunk{
+		ID:      sw.response.ID,
+		Object:  "chat.completion.chunk",
+		Created: sw.response.Created,
+		Model:   sw.response.Model,
+		Choices: []openAIStreamChoice{},
+		Usage:   &sw.response.Usage,
+	}
+	data, _ := json.Marshal(chunk)
+	return sw.writeData(ctx, data)
+}
+
 func (sw openAIStreamWriter) writeDone(ctx context.Context) bool {
 	return sw.writeData(ctx, []byte("[DONE]"))
 }
@@ -109,7 +125,8 @@ func (sw openAIStreamWriter) logWriteError(ctx context.Context, err error) bool 
 	return false
 }
 
-func (s *Server) sendOpenAIStream(ctx context.Context, w http.ResponseWriter, resp openAIResponse) {
+//nolint:revive // includeUsage mirrors the request's stream_options.include_usage.
+func (s *Server) sendOpenAIStream(ctx context.Context, w http.ResponseWriter, resp openAIResponse, includeUsage bool) {
 	writer, ok := s.newOpenAIStreamWriter(ctx, w, resp)
 	if !ok {
 		return
@@ -128,6 +145,9 @@ func (s *Server) sendOpenAIStream(ctx context.Context, w http.ResponseWriter, re
 	}
 
 	if !writer.writeDelta(ctx, openAIStreamDelta{}, &choice.FinishReason) {
+		return
+	}
+	if includeUsage && !writer.writeUsage(ctx) {
 		return
 	}
 	_ = writer.writeDone(ctx)

@@ -2,6 +2,7 @@ package llmmock
 
 import (
 	"context"
+	"net/http"
 	"net/http/httptest"
 	"slices"
 	"strings"
@@ -149,7 +150,7 @@ func TestSendOpenAIStreamTextContent(t *testing.T) {
 	}
 
 	ctx := testutil.Context(t, testutil.WaitShort)
-	srv.sendOpenAIStream(ctx, writer, resp)
+	srv.sendOpenAIStream(ctx, writer, resp, false)
 	events := sseDataEvents(t, writer.Body.String())
 	require.Len(t, events, 5) // 3 word chunks + finish + [DONE]
 
@@ -175,4 +176,52 @@ func TestSendOpenAIStreamTextContent(t *testing.T) {
 	require.Nil(t, finish.Choices[0].Delta.Content)
 
 	require.Equal(t, "[DONE]", events[4])
+}
+
+// The usage-only chunk is opt-in so clients that do not request it see the
+// same stream as before.
+func TestHandleOpenAIStreamUsage(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name      string
+		body      string
+		wantUsage bool
+	}{
+		{name: "Requested", body: `{"model":"m","stream":true,"stream_options":{"include_usage":true}}`, wantUsage: true},
+		{name: "Disabled", body: `{"model":"m","stream":true,"stream_options":{"include_usage":false}}`},
+		{name: "Omitted", body: `{"model":"m","stream":true}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			srv := &Server{}
+			writer := httptest.NewRecorder()
+			ctx := testutil.Context(t, testutil.WaitShort)
+			req := httptest.NewRequestWithContext(ctx, http.MethodPost, "/v1/chat/completions", strings.NewReader(tc.body))
+			srv.handleOpenAI(writer, req)
+			require.Equal(t, http.StatusOK, writer.Code)
+
+			events := sseDataEvents(t, writer.Body.String())
+			require.Equal(t, "[DONE]", events[len(events)-1])
+			if !tc.wantUsage {
+				require.NotContains(t, writer.Body.String(), `"usage"`)
+				return
+			}
+
+			// The usage chunk follows the finish chunk and has no choices.
+			require.Contains(t, events[len(events)-2], `"choices":[]`)
+			usage := decodeStreamChunk(t, events[len(events)-2])
+			require.Empty(t, usage.Choices)
+			require.Equal(t, &openAIUsage{
+				PromptTokens:     mockInputTokens,
+				CompletionTokens: mockOutputTokens,
+				TotalTokens:      mockInputTokens + mockOutputTokens,
+			}, usage.Usage)
+			finish := decodeStreamChunk(t, events[len(events)-3])
+			require.Len(t, finish.Choices, 1)
+			require.NotNil(t, finish.Choices[0].FinishReason)
+			require.Nil(t, finish.Usage)
+		})
+	}
 }

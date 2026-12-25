@@ -75,12 +75,19 @@ func (*chatCompletionsProvider) formatMessages(messages []message) []any {
 	return formatted
 }
 
+//nolint:revive // stream mirrors the request's stream field.
 func (*chatCompletionsProvider) buildRequestBody(model string, messages []any, stream bool) map[string]any {
-	return map[string]any{
+	body := map[string]any{
 		"model":    model,
 		"messages": messages,
 		"stream":   stream,
 	}
+	// Streams omit token usage unless requested. The runner requires the
+	// usage chunk, see streamValidator.
+	if stream {
+		body["stream_options"] = map[string]any{"include_usage": true}
+	}
+	return body
 }
 
 type messagesProvider struct{}

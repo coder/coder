@@ -503,6 +503,12 @@ func (r *Runner) handleStreamingResponse(ctx context.Context, logger slog.Logger
 		return xerrors.Errorf("invalid stream: %w", err)
 	}
 
+	if usage := validator.usage; usage.TotalTokens > 0 {
+		r.totalTokens += int64(usage.TotalTokens)
+		r.cfg.Metrics.AddTokens("input", int64(usage.PromptTokens))
+		r.cfg.Metrics.AddTokens("output", int64(usage.CompletionTokens))
+	}
+
 	logger.Debug(ctx, "received streaming response", slog.F("bytes_read", totalRead))
 	return nil
 }
@@ -510,7 +516,8 @@ func (r *Runner) handleStreamingResponse(ctx context.Context, logger slog.Logger
 // streamValidator parses a server-sent event stream and checks that it
 // completed successfully for the provider: no error events, at least one
 // content event, and the provider's terminal event before the body ended.
-// Its errors never include event content.
+// Completions streams must also carry the usage the runner requests with
+// stream_options.include_usage. Its errors never include event content.
 type streamValidator struct {
 	provider string
 
@@ -519,6 +526,17 @@ type streamValidator struct {
 	hasData    bool
 	sawContent bool
 	completed  bool
+
+	hasUsage bool
+	// usage is the latest completions usage. Some providers send cumulative
+	// snapshots on several chunks, so the last one is authoritative.
+	usage completionsUsage
+}
+
+type completionsUsage struct {
+	PromptTokens     int `json:"prompt_tokens"`
+	CompletionTokens int `json:"completion_tokens"`
+	TotalTokens      int `json:"total_tokens"`
 }
 
 func (v *streamValidator) processLine(line []byte) error {
@@ -571,15 +589,25 @@ func (v *streamValidator) dispatch() error {
 	}
 	if string(data) == "[DONE]" {
 		if v.provider == "completions" {
-			return v.complete()
+			if err := v.complete(); err != nil {
+				return err
+			}
+			if !v.hasUsage {
+				return xerrors.New("completions stream ended without usage")
+			}
+			if v.usage.TotalTokens <= 0 {
+				return xerrors.New("completions stream usage has no tokens")
+			}
 		}
 		return nil
 	}
 
 	var payload struct {
-		Type   string          `json:"type"`
-		Object string          `json:"object"`
-		Error  json.RawMessage `json:"error"`
+		Type    string            `json:"type"`
+		Object  string            `json:"object"`
+		Error   json.RawMessage   `json:"error"`
+		Choices []json.RawMessage `json:"choices"`
+		Usage   json.RawMessage   `json:"usage"`
 	}
 	if err := json.Unmarshal(data, &payload); err != nil {
 		return xerrors.New("event data is not valid JSON")
@@ -589,6 +617,19 @@ func (v *streamValidator) dispatch() error {
 	}
 
 	switch {
+	case v.provider == "completions" && hasJSONValue(payload.Usage):
+		var usage completionsUsage
+		if err := json.Unmarshal(payload.Usage, &usage); err != nil {
+			return xerrors.New("invalid completions usage")
+		}
+		if usage.PromptTokens < 0 || usage.CompletionTokens < 0 || usage.TotalTokens < 0 {
+			return xerrors.New("invalid completions usage: negative token count")
+		}
+		v.usage, v.hasUsage = usage, true
+		// The usage-only chunk has no choices and is not content.
+		if len(payload.Choices) > 0 {
+			v.sawContent = true
+		}
 	case v.provider == "messages" && payload.Type == "message_stop":
 		return v.complete()
 	case v.provider == "responses" && (payload.Type == "response.failed" || payload.Type == "response.incomplete"):

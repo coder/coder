@@ -1819,7 +1819,7 @@ func (r *RootCmd) scaletestDashboard() *serpent.Command {
 	cmd := &serpent.Command{
 		Use:   "dashboard",
 		Short: "Generate traffic to the HTTP API to simulate use of the dashboard.",
-		Handler: func(inv *serpent.Invocation) error {
+		Handler: func(inv *serpent.Invocation) (retErr error) {
 			client, err := r.InitClient(inv)
 			if err != nil {
 				return err
@@ -1876,6 +1876,22 @@ func (r *RootCmd) scaletestDashboard() *serpent.Command {
 			if targetUserEnd == 0 {
 				targetUserEnd = len(users)
 			}
+			if targetUserStart < 0 || targetUserEnd <= targetUserStart || targetUserEnd > len(users) {
+				return xerrors.Errorf("insufficient dashboard users for range %d:%d (found %d)", targetUserStart, targetUserEnd, len(users))
+			}
+
+			// Setup can fail before the harness starts, so retain the IDs here.
+			type runnerToken struct{ userID, keyID string }
+			var tokens []runnerToken
+			defer func() {
+				cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
+				defer cancel()
+				for _, token := range tokens {
+					if err := client.DeleteAPIKey(cleanupCtx, token.userID, token.keyID); err != nil {
+						retErr = errors.Join(retErr, xerrors.Errorf("delete dashboard token: %w", err))
+					}
+				}
+			}()
 
 			for idx, usr := range users {
 				if idx < targetUserStart || idx >= targetUserEnd {
@@ -1893,6 +1909,11 @@ func (r *RootCmd) scaletestDashboard() *serpent.Command {
 				if err != nil {
 					return xerrors.Errorf("create token for user: %w", err)
 				}
+				keyID, _, ok := strings.Cut(userTokResp.Key, "-")
+				if !ok || keyID == "" {
+					return xerrors.New("invalid dashboard token format")
+				}
+				tokens = append(tokens, runnerToken{userID: usr.ID.String(), keyID: keyID})
 
 				// use an independent client for each Runner, so they don't reuse TCP connections. This can lead to
 				// requests being unbalanced among Coder instances.
@@ -1923,8 +1944,7 @@ func (r *RootCmd) scaletestDashboard() *serpent.Command {
 				//nolint:gocritic
 				logger.Info(ctx, "runner config", slog.F("interval", interval), slog.F("jitter", jitter), slog.F("headless", headless), slog.F("trace", tracingEnabled))
 				if err := config.Validate(); err != nil {
-					logger.Fatal(ctx, "validate config", slog.Error(err))
-					return err
+					return xerrors.Errorf("validate dashboard config: %w", err)
 				}
 				var runner harness.Runnable = dashboard.NewRunner(userClient, metrics, config)
 				if tracingEnabled {
