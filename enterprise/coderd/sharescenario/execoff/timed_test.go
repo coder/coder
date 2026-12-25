@@ -70,3 +70,20 @@ func TestDurationIsChecked(t *testing.T) {
 	// first condition is checked.
 	s.Assert(s.Allowed(s.ShareFor(uma, ws, ana, codersdk.WorkspaceRoleUse, coderd.WorkspaceShareMaxDuration)))
 }
+
+// The workspace list is filtered in SQL, apart from the permission check
+// that guards a connection. Both must stop counting the entry at its end
+// time.
+//
+//nolint:paralleltest // Owner access off changes the built-in roles for the process.
+func TestEndedShareLeavesTheWorkspaceList(t *testing.T) {
+	s := sharescenario.New(t, sharescenario.OwnerAccessOff(), sharescenario.AccessRequests())
+	ben, uma := s.Member("ben"), s.Member("uma")
+	ws := s.Workspace(uma, "uma-dev")
+
+	require.NoError(t, s.ShareFor(uma, ws, ben, codersdk.WorkspaceRoleUse, 10*time.Minute))
+	s.Assert(s.InList(ben, ws))
+
+	s.Advance(11 * time.Minute)
+	s.Assert(s.NotInList(ben, ws), s.InList(uma, ws))
+}

@@ -40,6 +40,10 @@ type ACLMappingVar struct {
 	// the `workspaces.group_acl` and `workspaces.user_acl` columns they're stored
 	// under a `"permissions"` key.
 	Subfield string
+	// EndTimeField names a key of the ACL entry that holds the time the
+	// entry stops counting. An entry without the key has no end. Empty
+	// means entries of this mapping never end.
+	EndTimeField string
 
 	// StructPath represents the path of the value in rego
 	// ie. input.object.group_acl -> ["input", "object", "group_acl"]
@@ -56,6 +60,11 @@ func ACLMappingMatcher(indexMatcher sqltypes.VariableMatcher, selectSQL string, 
 
 func (g ACLMappingVar) UsingSubfield(subfield string) ACLMappingVar {
 	g.Subfield = subfield
+	return g
+}
+
+func (g ACLMappingVar) UsingEndTime(field string) ACLMappingVar {
+	g.EndTimeField = field
 	return g
 }
 
@@ -76,6 +85,7 @@ func (g ACLMappingVar) ConvertVariable(rego ast.Ref) (sqltypes.Node, bool) {
 		SelectSQL:    g.SelectSQL,
 		IndexMatcher: g.IndexMatcher,
 		Subfield:     g.Subfield,
+		EndTimeField: g.EndTimeField,
 
 		StructPath: g.StructPath,
 
@@ -123,7 +133,12 @@ func (g ACLMappingVar) ContainsSQL(cfg *sqltypes.SQLGenerator, other sqltypes.No
 	switch other.UseAs().(type) {
 	// Only supports containing other strings.
 	case sqltypes.AstString:
-		return fmt.Sprintf("%s ? %s", g.SQLString(cfg), other.SQLString(cfg)), nil
+		contains := fmt.Sprintf("%s ? %s", g.SQLString(cfg), other.SQLString(cfg))
+		if g.EndTimeField == "" {
+			return contains, nil
+		}
+		return fmt.Sprintf("(%s AND COALESCE((%s#>>array[%s, '%s'])::timestamptz > NOW(), TRUE))",
+			contains, g.SelectSQL, g.GroupNode.SQLString(cfg), g.EndTimeField), nil
 	default:
 		return "", xerrors.Errorf("unsupported acl group contains %T", other)
 	}

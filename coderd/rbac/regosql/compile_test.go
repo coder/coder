@@ -203,8 +203,10 @@ func TestRegoQueries(t *testing.T) {
 				`"read" in input.object.acl_user_list["d5389ccc-57a4-4b13-8c3f-31747bcdc9f1"]`,
 				`"*" in input.object.acl_user_list["d5389ccc-57a4-4b13-8c3f-31747bcdc9f1"]`,
 			},
-			ExpectedSQL: "((workspaces.user_acl#>array['d5389ccc-57a4-4b13-8c3f-31747bcdc9f1', 'permissions'] ? 'read')" +
-				" OR (workspaces.user_acl#>array['d5389ccc-57a4-4b13-8c3f-31747bcdc9f1', 'permissions'] ? '*'))",
+			ExpectedSQL: "(((workspaces.user_acl#>array['d5389ccc-57a4-4b13-8c3f-31747bcdc9f1', 'permissions'] ? 'read'" +
+				" AND COALESCE((workspaces.user_acl#>>array['d5389ccc-57a4-4b13-8c3f-31747bcdc9f1', 'expires_at'])::timestamptz > NOW(), TRUE)))" +
+				" OR ((workspaces.user_acl#>array['d5389ccc-57a4-4b13-8c3f-31747bcdc9f1', 'permissions'] ? '*'" +
+				" AND COALESCE((workspaces.user_acl#>>array['d5389ccc-57a4-4b13-8c3f-31747bcdc9f1', 'expires_at'])::timestamptz > NOW(), TRUE))))",
 			VariableConverter: regosql.WorkspaceConverter(),
 		},
 		{

@@ -217,3 +217,39 @@ func (s *Scenario) NoEntry(ws *Workspace, u *User) Condition {
 		return nil
 	}
 }
+
+func (*Scenario) listed(ctx context.Context, u *User, ws *Workspace) (bool, error) {
+	list, err := u.Client.Workspaces(ctx, codersdk.WorkspaceFilter{})
+	if err != nil {
+		return false, err
+	}
+	for _, listed := range list.Workspaces {
+		if listed.ID == ws.ID {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+// InList holds when the user's workspace list has the workspace.
+func (s *Scenario) InList(u *User, ws *Workspace) Condition {
+	return func(ctx context.Context) error {
+		ok, err := s.listed(ctx, u, ws)
+		if err == nil && !ok {
+			err = xerrors.Errorf("%s is not in the workspace list of %s", ws.Name, u.Username)
+		}
+		return err
+	}
+}
+
+// NotInList holds when the user's workspace list does not have the
+// workspace.
+func (s *Scenario) NotInList(u *User, ws *Workspace) Condition {
+	return func(ctx context.Context) error {
+		ok, err := s.listed(ctx, u, ws)
+		if err == nil && ok {
+			err = xerrors.Errorf("%s is in the workspace list of %s", ws.Name, u.Username)
+		}
+		return err
+	}
+}
