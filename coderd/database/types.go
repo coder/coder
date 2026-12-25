@@ -13,6 +13,7 @@ import (
 	"github.com/sqlc-dev/pqtype"
 	"golang.org/x/xerrors"
 
+	"github.com/coder/coder/v2/coderd/database/dbtime"
 	"github.com/coder/coder/v2/coderd/rbac"
 	"github.com/coder/coder/v2/coderd/rbac/policy"
 	"github.com/coder/coder/v2/codersdk"
@@ -311,12 +312,24 @@ func (t *WorkspaceACL) Scan(src interface{}) error {
 	return xerrors.Errorf("unexpected type %T", src)
 }
 
+// RBACACL returns the share list in the form a permission check reads. An
+// entry whose end time has passed gives no permissions, so access stops at
+// the end time even if nothing has removed the entry yet.
+//
 //nolint:revive,staticcheck // Receiver name matches the other WorkspaceACL methods in this file.
 func (w WorkspaceACL) RBACACL() map[string][]policy.Action {
-	// Convert WorkspaceACL to a map of string to []policy.Action.
-	// This is used for RBAC checks.
+	return w.RBACACLAt(dbtime.Now())
+}
+
+// RBACACLAt is RBACACL as it would answer at the given time.
+//
+//nolint:revive,staticcheck // Receiver name matches the other WorkspaceACL methods in this file.
+func (w WorkspaceACL) RBACACLAt(now time.Time) map[string][]policy.Action {
 	rbacACL := make(map[string][]policy.Action, len(w))
 	for id, entry := range w {
+		if entry.Ended(now) {
+			continue
+		}
 		rbacACL[id] = entry.Permissions
 	}
 	return rbacACL
@@ -328,6 +341,14 @@ func (t WorkspaceACL) Value() (driver.Value, error) {
 
 type WorkspaceACLEntry struct {
 	Permissions []policy.Action `json:"permissions"`
+	// ExpiresAt is when the entry stops giving access. The zero time means
+	// it has no end.
+	ExpiresAt time.Time `json:"expires_at,omitzero"`
+}
+
+// Ended reports whether the entry's end time has been reached.
+func (e WorkspaceACLEntry) Ended(now time.Time) bool {
+	return !e.ExpiresAt.IsZero() && !now.Before(e.ExpiresAt)
 }
 
 // WorkspaceACLDisplayInfo supplements workspace ACLs with the actors'

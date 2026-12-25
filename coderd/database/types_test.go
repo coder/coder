@@ -2,11 +2,13 @@ package database_test
 
 import (
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
 	"github.com/coder/coder/v2/coderd/database"
+	"github.com/coder/coder/v2/coderd/rbac/policy"
 	"github.com/coder/coder/v2/codersdk"
 )
 
@@ -87,4 +89,46 @@ func TestWorkspaceBuildDeadlineSourcesValue(t *testing.T) {
 			require.Equal(t, tc.in, roundTrip)
 		})
 	}
+}
+
+func TestWorkspaceACLEndTime(t *testing.T) {
+	t.Parallel()
+
+	end := time.Date(2030, 1, 1, 12, 0, 0, 0, time.UTC)
+	perms := []policy.Action{policy.ActionRead, policy.ActionSSH}
+	acl := database.WorkspaceACL{
+		"timed":  {Permissions: perms, ExpiresAt: end},
+		"no-end": {Permissions: perms},
+	}
+
+	// The entry gives access up to its end time and none from that
+	// instant on.
+	for _, tc := range []struct {
+		name  string
+		now   time.Time
+		timed bool
+	}{
+		{"Before", end.Add(-time.Nanosecond), true},
+		{"AtTheEndTime", end, false},
+		{"After", end.Add(time.Nanosecond), false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			got := acl.RBACACLAt(tc.now)
+			require.Equal(t, perms, got["no-end"])
+			_, ok := got["timed"]
+			require.Equal(t, tc.timed, ok)
+		})
+	}
+
+	// An entry stored before end times existed reads back with no end.
+	var old database.WorkspaceACL
+	require.NoError(t, old.Scan([]byte(`{"u":{"permissions":["read"]}}`)))
+	require.True(t, old["u"].ExpiresAt.IsZero())
+	require.False(t, old["u"].Ended(end))
+
+	// An entry with no end is stored without the field, as before.
+	stored, err := database.WorkspaceACL{"u": {Permissions: []policy.Action{policy.ActionRead}}}.Value()
+	require.NoError(t, err)
+	require.JSONEq(t, `{"u":{"permissions":["read"]}}`, string(stored.([]byte)))
 }
