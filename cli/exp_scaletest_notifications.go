@@ -472,17 +472,29 @@ func triggerNotifications(
 	// pending holds the templates this invocation created and has not deleted
 	// yet, in deletion order. Only these are cleaned up, so templates from other
 	// runs are never touched.
-	var pending []uuid.UUID
+	var pending, imports []uuid.UUID
 	// Clean up on any exit. These deletes also fire notifications, but the test
 	// is done by now so they are harmless.
 	defer func() {
-		if len(pending) == 0 {
+		if len(pending) == 0 && len(imports) == 0 {
 			return
 		}
 		// Fresh context so cleanup runs even if ctx was canceled (e.g. interrupt).
 		cleanupCtx, cancel := context.WithTimeout(context.Background(), time.Minute)
 		defer cancel()
 		deleteNotificationTemplates(cleanupCtx, logger, client, pending)
+		// A Terraform-only deployment never picks up echo jobs. Deleting a
+		// template does not cancel its import, and creation can fail after
+		// the version has already been queued.
+		for _, id := range imports {
+			if err := client.CancelTemplateVersion(cleanupCtx, id); err != nil {
+				// An echo provisioner may already have finished the job.
+				version, readErr := client.TemplateVersion(cleanupCtx, id)
+				if readErr != nil || version.Job.Status.Active() {
+					logger.Warn(cleanupCtx, "cancel notification template import", slog.F("version_id", id), slog.Error(err))
+				}
+			}
+		}
 	}()
 
 	logger.Info(ctx, "waiting for all users to connect")
@@ -529,6 +541,10 @@ func triggerNotifications(
 		if err != nil {
 			logger.Error(ctx, "create test template version", slog.Error(err), slog.F("index", i))
 			return
+		}
+
+		if version.Job.Status.Active() {
+			imports = append(imports, version.ID)
 		}
 
 		testTemplate, err := client.CreateTemplate(ctx, orgID, codersdk.CreateTemplateRequest{

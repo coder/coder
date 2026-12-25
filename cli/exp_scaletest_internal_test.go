@@ -226,6 +226,7 @@ func TestTriggerNotificationsUsesDisplayNames(t *testing.T) {
 	_, admin := coderdtest.CreateAnotherUser(t, client, first.OrganizationID, rbac.RoleTemplateAdmin())
 	unrelated := createUnrelatedNotificationTemplates(t, client, first.OrganizationID)
 
+	pending := pendingNotificationImports(t, client, first.OrganizationID)
 	templates, err := newNotificationTemplates(2)
 	require.NoError(t, err)
 
@@ -244,6 +245,7 @@ func TestTriggerNotificationsUsesDisplayNames(t *testing.T) {
 	}
 	require.ElementsMatch(t, want, notified)
 	requireTemplateNames(ctx, t, client, first.OrganizationID, unrelated)
+	require.ElementsMatch(t, pending, pendingNotificationImports(t, client, first.OrganizationID))
 }
 
 // TestTriggerNotificationsCleansUpOnFailure verifies that when the run aborts
@@ -259,6 +261,7 @@ func TestTriggerNotificationsCleansUpOnFailure(t *testing.T) {
 	first := coderdtest.CreateFirstUser(t, client)
 	unrelated := createUnrelatedNotificationTemplates(t, client, first.OrganizationID)
 
+	pending := pendingNotificationImports(t, client, first.OrganizationID)
 	templates, err := newNotificationTemplates(2)
 	require.NoError(t, err)
 	// The server rejects a display name with trailing whitespace, so the run
@@ -270,6 +273,20 @@ func TestTriggerNotificationsCleansUpOnFailure(t *testing.T) {
 	require.True(t, testutil.RequireReceive(ctx, t, triggerCh).IsZero(), "no deletion batch should have started")
 
 	requireTemplateNames(ctx, t, client, first.OrganizationID, unrelated)
+	require.ElementsMatch(t, pending, pendingNotificationImports(t, client, first.OrganizationID))
+}
+
+func pendingNotificationImports(t *testing.T, client *codersdk.Client, orgID uuid.UUID) []uuid.UUID {
+	t.Helper()
+	jobs, err := client.OrganizationProvisionerJobs(t.Context(), orgID, &codersdk.OrganizationProvisionerJobsOptions{
+		Status: []codersdk.ProvisionerJobStatus{codersdk.ProvisionerJobPending},
+	})
+	require.NoError(t, err)
+	var ids []uuid.UUID
+	for _, job := range jobs {
+		ids = append(ids, job.ID)
+	}
+	return ids
 }
 
 // createUnrelatedNotificationTemplates creates templates that another run, or
