@@ -5232,6 +5232,105 @@
 				]
 			}
 		},
+		"/api/v2/chats/{chat}/diff/file": {
+			"get": {
+				"description": "Returns the text of a file version in the repository of the pull request or branch a chat is tracking. Reads it with the caller's git provider account, not the chat owner's. Supports GitHub only.",
+				"produces": ["application/json"],
+				"tags": ["Chats"],
+				"summary": "Get a file from a chat's remote diff",
+				"operationId": "get-a-file-from-a-chats-remote-diff",
+				"parameters": [
+					{
+						"type": "string",
+						"format": "uuid",
+						"description": "Chat ID",
+						"name": "chat",
+						"in": "path",
+						"required": true
+					},
+					{
+						"type": "string",
+						"description": "Git remote origin of the tracked ref. Set it together with `branch`, or omit both to use the primary ref.",
+						"name": "origin",
+						"in": "query"
+					},
+					{
+						"type": "string",
+						"description": "Git branch of the tracked ref. Set it together with `origin`, or omit both to use the primary ref.",
+						"name": "branch",
+						"in": "query"
+					},
+					{
+						"type": "string",
+						"description": "Git blob ID of the file version, which can be abbreviated. Diffs contain it in their index lines.",
+						"name": "blob_id",
+						"in": "query",
+						"required": true
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "OK",
+						"schema": {
+							"$ref": "#/definitions/codersdk.ChatDiffFileContents"
+						}
+					},
+					"400": {
+						"description": "Bad Request",
+						"schema": {
+							"$ref": "#/definitions/codersdk.Response"
+						}
+					},
+					"403": {
+						"description": "The caller has not linked the git provider, or it denied access",
+						"schema": {
+							"$ref": "#/definitions/codersdk.Response"
+						}
+					},
+					"404": {
+						"description": "Not Found",
+						"schema": {
+							"$ref": "#/definitions/codersdk.Response"
+						}
+					},
+					"413": {
+						"description": "Request Entity Too Large",
+						"schema": {
+							"$ref": "#/definitions/codersdk.Response"
+						}
+					},
+					"422": {
+						"description": "The git provider is not supported",
+						"schema": {
+							"$ref": "#/definitions/codersdk.Response"
+						}
+					},
+					"429": {
+						"description": "The git provider rate limited the caller",
+						"schema": {
+							"$ref": "#/definitions/codersdk.Response"
+						}
+					},
+					"500": {
+						"description": "Internal Server Error",
+						"schema": {
+							"$ref": "#/definitions/codersdk.Response"
+						}
+					},
+					"502": {
+						"description": "Bad Gateway",
+						"schema": {
+							"$ref": "#/definitions/codersdk.Response"
+						}
+					}
+				},
+				"security": [
+					{
+						"CoderSessionToken": []
+					}
+				]
+			}
+		},
 		"/api/v2/chats/{chat}/diff/local-file": {
 			"get": {
 				"description": "Returns the current file contents without changing line endings. Requires workspace SSH access. Paths and symlinks that leave the caller-selected repo_root are refused.",
