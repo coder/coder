@@ -1415,6 +1415,19 @@ func New(options *Options) *API {
 			r.Get("/watch", api.watchAppPreview)
 		})
 
+		r.Group(func(r chi.Router) {
+			r.Use(
+				apiKeyMiddleware,
+				httpmw.RequireExperiment(api.Experiments, codersdk.ExperimentWorkspaceAccessRequests),
+			)
+			r.Get("/workspace-access-requests", api.workspaceAccessRequests)
+			r.Route("/workspaces/{workspace}/access-requests", func(r chi.Router) {
+				r.Use(httpmw.ExtractWorkspaceParam(options.Database))
+				r.Post("/", api.postWorkspaceAccessRequest)
+				r.Get("/", api.workspaceAccessRequestsByWorkspace)
+			})
+		})
+
 		// NOTE(DanielleMaywood):
 		r.Route("/users/{user}/skills", func(r chi.Router) {
 			r.Use(
