@@ -6633,6 +6633,7 @@ export type Experiment =
 	| "no_nats_pubsub"
 	| "notifications"
 	| "open-preview"
+	| "workspace-access-requests"
 	| "workspace-build-updates"
 	| "workspace-capable-licensing"
 	| "workspace-usage";
@@ -6715,6 +6716,7 @@ export const Experiments: Experiment[] = [
 	"no_nats_pubsub",
 	"notifications",
 	"open-preview",
+	"workspace-access-requests",
 	"workspace-build-updates",
 	"workspace-capable-licensing",
 	"workspace-usage",
