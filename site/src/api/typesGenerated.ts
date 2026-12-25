@@ -5790,6 +5790,15 @@ export interface CreateUserSecretRequest {
 	readonly enabled?: boolean;
 }
 
+// From codersdk/workspaceaccessrequests.go
+export interface CreateWorkspaceAccessRequest {
+	/**
+	 * Reason tells the workspace owner why access is needed.
+	 */
+	readonly reason: string;
+	readonly duration_seconds: number;
+}
+
 // From codersdk/workspaces.go
 /**
  * CreateWorkspaceBuildOnSuccessRequest queues a follow-up build that
@@ -13703,6 +13712,56 @@ export interface WorkspaceACL {
 	readonly group: readonly WorkspaceGroup[];
 }
 
+// From codersdk/workspaceaccessrequests.go
+/**
+ * WorkspaceAccessRequest is a request by one user for time-limited access
+ * to another user's workspace. The workspace owner answers it.
+ */
+export interface WorkspaceAccessRequest {
+	readonly id: string;
+	readonly organization_id: string;
+	readonly workspace_id: string;
+	readonly workspace_name: string;
+	readonly workspace_owner_id: string;
+	readonly requester_id: string;
+	readonly requester_name: string;
+	readonly reason: string;
+	/**
+	 * DurationSeconds is how long the access lasts, counted from the
+	 * moment the request is accepted.
+	 */
+	readonly duration_seconds: number;
+	readonly status: WorkspaceAccessRequestStatus;
+	readonly created_at: string;
+	readonly answered_at?: string;
+	/**
+	 * ShareExpiresAt is when the access given by an accepted request ends.
+	 */
+	readonly share_expires_at?: string;
+	/**
+	 * ShareEndedAt is when that access was removed, at its end time or
+	 * earlier.
+	 */
+	readonly share_ended_at?: string;
+	readonly share_end_cause?: WorkspaceShareEndCause;
+}
+
+// From codersdk/workspaceaccessrequests.go
+export type WorkspaceAccessRequestStatus =
+	| "accepted"
+	| "declined"
+	| "timed_out"
+	| "waiting"
+	| "withdrawn";
+
+export const WorkspaceAccessRequestStatuses: WorkspaceAccessRequestStatus[] = [
+	"accepted",
+	"declined",
+	"timed_out",
+	"waiting",
+	"withdrawn",
+];
+
 // From codersdk/workspaceagents.go
 export interface WorkspaceAgent {
 	readonly id: string;
@@ -14691,6 +14750,14 @@ export interface WorkspaceSecretInput {
  */
 export const WorkspaceSecretRemovalWithFieldsDetail =
 	"A null value removes the secret, so env_name, file_path, and ephemeral must not be set. Set value to set the secret."; //nolint:gosec // G101: message text, not a hardcoded credential.
+
+// From codersdk/workspaceaccessrequests.go
+export type WorkspaceShareEndCause = "expired" | "revoked";
+
+export const WorkspaceShareEndCauses: WorkspaceShareEndCause[] = [
+	"expired",
+	"revoked",
+];
 
 // From codersdk/workspacesharing.go
 /**

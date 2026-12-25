@@ -3206,6 +3206,117 @@ const docTemplate = `{
                 }
             }
         },
+        "/api/experimental/workspace-access-requests": {
+            "get": {
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Workspaces"
+                ],
+                "summary": "List my workspace access requests",
+                "operationId": "list-my-workspace-access-requests",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/codersdk.WorkspaceAccessRequest"
+                            }
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "CoderSessionToken": []
+                    }
+                ]
+            }
+        },
+        "/api/experimental/workspaces/{workspace}/access-requests": {
+            "get": {
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Workspaces"
+                ],
+                "summary": "List access requests for a workspace",
+                "operationId": "list-access-requests-for-a-workspace",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Workspace ID",
+                        "name": "workspace",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/codersdk.WorkspaceAccessRequest"
+                            }
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "CoderSessionToken": []
+                    }
+                ]
+            },
+            "post": {
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Workspaces"
+                ],
+                "summary": "Ask for access to a workspace",
+                "operationId": "ask-for-access-to-a-workspace",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Workspace ID",
+                        "name": "workspace",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Access request",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/codersdk.CreateWorkspaceAccessRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "description": "Created",
+                        "schema": {
+                            "$ref": "#/definitions/codersdk.WorkspaceAccessRequest"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "CoderSessionToken": []
+                    }
+                ]
+            }
+        },
         "/api/experimental/workspaces/{workspace}/app-previews/address": {
             "post": {
                 "consumes": [
@@ -28096,6 +28207,18 @@ const docTemplate = `{
                 }
             }
         },
+        "codersdk.CreateWorkspaceAccessRequest": {
+            "type": "object",
+            "properties": {
+                "duration_seconds": {
+                    "type": "integer"
+                },
+                "reason": {
+                    "description": "Reason tells the workspace owner why access is needed.",
+                    "type": "string"
+                }
+            }
+        },
         "codersdk.CreateWorkspaceBuildOnSuccessRequest": {
             "type": "object",
             "required": [
@@ -37747,6 +37870,104 @@ const docTemplate = `{
                 }
             }
         },
+        "codersdk.WorkspaceAccessRequest": {
+            "type": "object",
+            "properties": {
+                "answered_at": {
+                    "type": "string",
+                    "format": "date-time"
+                },
+                "created_at": {
+                    "type": "string",
+                    "format": "date-time"
+                },
+                "duration_seconds": {
+                    "description": "DurationSeconds is how long the access lasts, counted from the\nmoment the request is accepted.",
+                    "type": "integer"
+                },
+                "id": {
+                    "type": "string",
+                    "format": "uuid"
+                },
+                "organization_id": {
+                    "type": "string",
+                    "format": "uuid"
+                },
+                "reason": {
+                    "type": "string"
+                },
+                "requester_id": {
+                    "type": "string",
+                    "format": "uuid"
+                },
+                "requester_name": {
+                    "type": "string"
+                },
+                "share_end_cause": {
+                    "enum": [
+                        "expired",
+                        "revoked"
+                    ],
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/codersdk.WorkspaceShareEndCause"
+                        }
+                    ]
+                },
+                "share_ended_at": {
+                    "description": "ShareEndedAt is when that access was removed, at its end time or\nearlier.",
+                    "type": "string",
+                    "format": "date-time"
+                },
+                "share_expires_at": {
+                    "description": "ShareExpiresAt is when the access given by an accepted request ends.",
+                    "type": "string",
+                    "format": "date-time"
+                },
+                "status": {
+                    "enum": [
+                        "waiting",
+                        "accepted",
+                        "declined",
+                        "withdrawn",
+                        "timed_out"
+                    ],
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/codersdk.WorkspaceAccessRequestStatus"
+                        }
+                    ]
+                },
+                "workspace_id": {
+                    "type": "string",
+                    "format": "uuid"
+                },
+                "workspace_name": {
+                    "type": "string"
+                },
+                "workspace_owner_id": {
+                    "type": "string",
+                    "format": "uuid"
+                }
+            }
+        },
+        "codersdk.WorkspaceAccessRequestStatus": {
+            "type": "string",
+            "enum": [
+                "waiting",
+                "accepted",
+                "declined",
+                "withdrawn",
+                "timed_out"
+            ],
+            "x-enum-varnames": [
+                "WorkspaceAccessRequestStatusWaiting",
+                "WorkspaceAccessRequestStatusAccepted",
+                "WorkspaceAccessRequestStatusDeclined",
+                "WorkspaceAccessRequestStatusWithdrawn",
+                "WorkspaceAccessRequestStatusTimedOut"
+            ]
+        },
         "codersdk.WorkspaceAgent": {
             "type": "object",
             "properties": {
@@ -39249,6 +39470,17 @@ const docTemplate = `{
                     "type": "string"
                 }
             }
+        },
+        "codersdk.WorkspaceShareEndCause": {
+            "type": "string",
+            "enum": [
+                "expired",
+                "revoked"
+            ],
+            "x-enum-varnames": [
+                "WorkspaceShareEndCauseExpired",
+                "WorkspaceShareEndCauseRevoked"
+            ]
         },
         "codersdk.WorkspaceSharingSettings": {
             "type": "object",

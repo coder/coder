@@ -1266,6 +1266,11 @@ type sqlcQuerier interface {
 	GetWebpushSubscriptionsByUserID(ctx context.Context, userID uuid.UUID) ([]WebpushSubscription, error)
 	GetWebpushVAPIDKeys(ctx context.Context) (GetWebpushVAPIDKeysRow, error)
 	GetWorkspaceACLByID(ctx context.Context, id uuid.UUID) (GetWorkspaceACLByIDRow, error)
+	GetWorkspaceAccessRequestByID(ctx context.Context, id uuid.UUID) (WorkspaceAccessRequest, error)
+	GetWorkspaceAccessRequestsByWorkspaceID(ctx context.Context, workspaceID uuid.UUID) ([]WorkspaceAccessRequest, error)
+	// Returns the requests the user made and the requests for workspaces the
+	// user owns, newest first.
+	GetWorkspaceAccessRequestsForUser(ctx context.Context, userID uuid.UUID) ([]WorkspaceAccessRequest, error)
 	GetWorkspaceAgentAndWorkspaceByID(ctx context.Context, id uuid.UUID) (GetWorkspaceAgentAndWorkspaceByIDRow, error)
 	GetWorkspaceAgentByID(ctx context.Context, id uuid.UUID) (WorkspaceAgent, error)
 	GetWorkspaceAgentDevcontainersByAgentID(ctx context.Context, workspaceAgentID uuid.UUID) ([]WorkspaceAgentDevcontainer, error)
@@ -1551,6 +1556,7 @@ type sqlcQuerier interface {
 	// on iOS, where the browser may keep the same endpoint with rotated keys.
 	InsertWebpushSubscription(ctx context.Context, arg InsertWebpushSubscriptionParams) (WebpushSubscription, error)
 	InsertWorkspace(ctx context.Context, arg InsertWorkspaceParams) (WorkspaceTable, error)
+	InsertWorkspaceAccessRequest(ctx context.Context, arg InsertWorkspaceAccessRequestParams) (WorkspaceAccessRequest, error)
 	InsertWorkspaceAgent(ctx context.Context, arg InsertWorkspaceAgentParams) (WorkspaceAgent, error)
 	InsertWorkspaceAgentDevcontainers(ctx context.Context, arg InsertWorkspaceAgentDevcontainersParams) ([]WorkspaceAgentDevcontainer, error)
 	InsertWorkspaceAgentLogSources(ctx context.Context, arg InsertWorkspaceAgentLogSourcesParams) ([]WorkspaceAgentLogSource, error)

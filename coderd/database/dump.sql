@@ -747,6 +747,14 @@ CREATE TYPE user_status AS ENUM (
 
 COMMENT ON TYPE user_status IS 'Defines the users status: active, dormant, or suspended.';
 
+CREATE TYPE workspace_access_request_status AS ENUM (
+    'waiting',
+    'accepted',
+    'declined',
+    'withdrawn',
+    'timed_out'
+);
+
 CREATE TYPE workspace_agent_context_body_kind AS ENUM (
     'instruction_file',
     'skill',
@@ -841,6 +849,11 @@ CREATE TYPE workspace_build_deadline_reason AS ENUM (
 CREATE TYPE workspace_secret_source AS ENUM (
     'request',
     'carry_forward'
+);
+
+CREATE TYPE workspace_share_end_cause AS ENUM (
+    'expired',
+    'revoked'
 );
 
 CREATE TYPE workspace_transition AS ENUM (
@@ -4329,6 +4342,30 @@ CREATE TABLE webpush_subscriptions (
     endpoint_auth_key text NOT NULL
 );
 
+CREATE TABLE workspace_access_requests (
+    id uuid NOT NULL,
+    workspace_id uuid NOT NULL,
+    organization_id uuid NOT NULL,
+    requester_id uuid NOT NULL,
+    reason text NOT NULL,
+    duration bigint NOT NULL,
+    status workspace_access_request_status DEFAULT 'waiting'::workspace_access_request_status NOT NULL,
+    created_at timestamp with time zone NOT NULL,
+    answered_at timestamp with time zone,
+    answered_by uuid,
+    share_expires_at timestamp with time zone,
+    share_ended_at timestamp with time zone,
+    share_end_cause workspace_share_end_cause
+);
+
+COMMENT ON TABLE workspace_access_requests IS 'A request by one user for time-limited access to another user''s workspace, answered by the workspace owner.';
+
+COMMENT ON COLUMN workspace_access_requests.duration IS 'How long the access lasts once the request is accepted, in nanoseconds.';
+
+COMMENT ON COLUMN workspace_access_requests.share_expires_at IS 'When the access given by an accepted request ends. Set on accept.';
+
+COMMENT ON COLUMN workspace_access_requests.share_ended_at IS 'When the access given by an accepted request was removed, at its end time or earlier.';
+
 CREATE TABLE workspace_agent_context_resources (
     workspace_agent_id uuid NOT NULL,
     source text NOT NULL,
@@ -5490,6 +5527,9 @@ ALTER TABLE ONLY users
 ALTER TABLE ONLY webpush_subscriptions
     ADD CONSTRAINT webpush_subscriptions_pkey PRIMARY KEY (id);
 
+ALTER TABLE ONLY workspace_access_requests
+    ADD CONSTRAINT workspace_access_requests_pkey PRIMARY KEY (id);
+
 ALTER TABLE ONLY workspace_agent_context_resources
     ADD CONSTRAINT workspace_agent_context_resources_pkey PRIMARY KEY (workspace_agent_id, source);
 
@@ -5940,6 +5980,12 @@ CREATE UNIQUE INDEX users_email_lower_idx ON users USING btree (lower(email)) WH
 CREATE UNIQUE INDEX users_username_lower_idx ON users USING btree (lower(username)) WHERE (deleted = false);
 
 CREATE UNIQUE INDEX webpush_subscriptions_user_id_endpoint_idx ON webpush_subscriptions USING btree (user_id, endpoint);
+
+CREATE UNIQUE INDEX workspace_access_requests_one_open ON workspace_access_requests USING btree (workspace_id, requester_id) WHERE ((status = 'waiting'::workspace_access_request_status) OR ((status = 'accepted'::workspace_access_request_status) AND (share_ended_at IS NULL)));
+
+CREATE INDEX workspace_access_requests_requester ON workspace_access_requests USING btree (requester_id);
+
+CREATE INDEX workspace_access_requests_waiting ON workspace_access_requests USING btree (created_at) WHERE (status = 'waiting'::workspace_access_request_status);
 
 CREATE INDEX workspace_agent_devcontainers_workspace_agent_id ON workspace_agent_devcontainers USING btree (workspace_agent_id);
 
@@ -6604,6 +6650,18 @@ ALTER TABLE ONLY user_status_changes
 
 ALTER TABLE ONLY webpush_subscriptions
     ADD CONSTRAINT webpush_subscriptions_user_id_fkey FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY workspace_access_requests
+    ADD CONSTRAINT workspace_access_requests_answered_by_fkey FOREIGN KEY (answered_by) REFERENCES users(id) ON DELETE SET NULL;
+
+ALTER TABLE ONLY workspace_access_requests
+    ADD CONSTRAINT workspace_access_requests_organization_id_fkey FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY workspace_access_requests
+    ADD CONSTRAINT workspace_access_requests_requester_id_fkey FOREIGN KEY (requester_id) REFERENCES users(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY workspace_access_requests
+    ADD CONSTRAINT workspace_access_requests_workspace_id_fkey FOREIGN KEY (workspace_id) REFERENCES workspaces(id) ON DELETE CASCADE;
 
 ALTER TABLE ONLY workspace_agent_context_resources
     ADD CONSTRAINT workspace_agent_context_resources_workspace_agent_id_fkey FOREIGN KEY (workspace_agent_id) REFERENCES workspace_agents(id) ON DELETE CASCADE;

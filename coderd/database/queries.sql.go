@@ -39915,6 +39915,200 @@ func (q *sqlQuerier) UpdateEncryptedWorkspaceSecretValue(ctx context.Context, ar
 	return i, err
 }
 
+const getWorkspaceAccessRequestByID = `-- name: GetWorkspaceAccessRequestByID :one
+SELECT
+	id, workspace_id, organization_id, requester_id, reason, duration, status, created_at, answered_at, answered_by, share_expires_at, share_ended_at, share_end_cause
+FROM
+	workspace_access_requests
+WHERE
+	id = $1
+`
+
+func (q *sqlQuerier) GetWorkspaceAccessRequestByID(ctx context.Context, id uuid.UUID) (WorkspaceAccessRequest, error) {
+	row := q.db.QueryRowContext(ctx, getWorkspaceAccessRequestByID, id)
+	var i WorkspaceAccessRequest
+	err := row.Scan(
+		&i.ID,
+		&i.WorkspaceID,
+		&i.OrganizationID,
+		&i.RequesterID,
+		&i.Reason,
+		&i.Duration,
+		&i.Status,
+		&i.CreatedAt,
+		&i.AnsweredAt,
+		&i.AnsweredBy,
+		&i.ShareExpiresAt,
+		&i.ShareEndedAt,
+		&i.ShareEndCause,
+	)
+	return i, err
+}
+
+const getWorkspaceAccessRequestsByWorkspaceID = `-- name: GetWorkspaceAccessRequestsByWorkspaceID :many
+SELECT
+	id, workspace_id, organization_id, requester_id, reason, duration, status, created_at, answered_at, answered_by, share_expires_at, share_ended_at, share_end_cause
+FROM
+	workspace_access_requests
+WHERE
+	workspace_id = $1
+ORDER BY
+	created_at DESC,
+	id
+`
+
+func (q *sqlQuerier) GetWorkspaceAccessRequestsByWorkspaceID(ctx context.Context, workspaceID uuid.UUID) ([]WorkspaceAccessRequest, error) {
+	rows, err := q.db.QueryContext(ctx, getWorkspaceAccessRequestsByWorkspaceID, workspaceID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []WorkspaceAccessRequest
+	for rows.Next() {
+		var i WorkspaceAccessRequest
+		if err := rows.Scan(
+			&i.ID,
+			&i.WorkspaceID,
+			&i.OrganizationID,
+			&i.RequesterID,
+			&i.Reason,
+			&i.Duration,
+			&i.Status,
+			&i.CreatedAt,
+			&i.AnsweredAt,
+			&i.AnsweredBy,
+			&i.ShareExpiresAt,
+			&i.ShareEndedAt,
+			&i.ShareEndCause,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const getWorkspaceAccessRequestsForUser = `-- name: GetWorkspaceAccessRequestsForUser :many
+SELECT
+	workspace_access_requests.id, workspace_access_requests.workspace_id, workspace_access_requests.organization_id, workspace_access_requests.requester_id, workspace_access_requests.reason, workspace_access_requests.duration, workspace_access_requests.status, workspace_access_requests.created_at, workspace_access_requests.answered_at, workspace_access_requests.answered_by, workspace_access_requests.share_expires_at, workspace_access_requests.share_ended_at, workspace_access_requests.share_end_cause
+FROM
+	workspace_access_requests
+	JOIN workspaces ON workspaces.id = workspace_access_requests.workspace_id
+WHERE
+	workspace_access_requests.requester_id = $1
+	OR workspaces.owner_id = $1
+ORDER BY
+	workspace_access_requests.created_at DESC,
+	workspace_access_requests.id
+`
+
+// Returns the requests the user made and the requests for workspaces the
+// user owns, newest first.
+func (q *sqlQuerier) GetWorkspaceAccessRequestsForUser(ctx context.Context, userID uuid.UUID) ([]WorkspaceAccessRequest, error) {
+	rows, err := q.db.QueryContext(ctx, getWorkspaceAccessRequestsForUser, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []WorkspaceAccessRequest
+	for rows.Next() {
+		var i WorkspaceAccessRequest
+		if err := rows.Scan(
+			&i.ID,
+			&i.WorkspaceID,
+			&i.OrganizationID,
+			&i.RequesterID,
+			&i.Reason,
+			&i.Duration,
+			&i.Status,
+			&i.CreatedAt,
+			&i.AnsweredAt,
+			&i.AnsweredBy,
+			&i.ShareExpiresAt,
+			&i.ShareEndedAt,
+			&i.ShareEndCause,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const insertWorkspaceAccessRequest = `-- name: InsertWorkspaceAccessRequest :one
+INSERT INTO workspace_access_requests (
+	id,
+	workspace_id,
+	organization_id,
+	requester_id,
+	reason,
+	duration,
+	created_at
+)
+VALUES (
+	$1,
+	$2,
+	$3,
+	$4,
+	$5,
+	$6,
+	$7
+)
+RETURNING
+	id, workspace_id, organization_id, requester_id, reason, duration, status, created_at, answered_at, answered_by, share_expires_at, share_ended_at, share_end_cause
+`
+
+type InsertWorkspaceAccessRequestParams struct {
+	ID             uuid.UUID `db:"id" json:"id"`
+	WorkspaceID    uuid.UUID `db:"workspace_id" json:"workspace_id"`
+	OrganizationID uuid.UUID `db:"organization_id" json:"organization_id"`
+	RequesterID    uuid.UUID `db:"requester_id" json:"requester_id"`
+	Reason         string    `db:"reason" json:"reason"`
+	Duration       int64     `db:"duration" json:"duration"`
+	CreatedAt      time.Time `db:"created_at" json:"created_at"`
+}
+
+func (q *sqlQuerier) InsertWorkspaceAccessRequest(ctx context.Context, arg InsertWorkspaceAccessRequestParams) (WorkspaceAccessRequest, error) {
+	row := q.db.QueryRowContext(ctx, insertWorkspaceAccessRequest,
+		arg.ID,
+		arg.WorkspaceID,
+		arg.OrganizationID,
+		arg.RequesterID,
+		arg.Reason,
+		arg.Duration,
+		arg.CreatedAt,
+	)
+	var i WorkspaceAccessRequest
+	err := row.Scan(
+		&i.ID,
+		&i.WorkspaceID,
+		&i.OrganizationID,
+		&i.RequesterID,
+		&i.Reason,
+		&i.Duration,
+		&i.Status,
+		&i.CreatedAt,
+		&i.AnsweredAt,
+		&i.AnsweredBy,
+		&i.ShareExpiresAt,
+		&i.ShareEndedAt,
+		&i.ShareEndCause,
+	)
+	return i, err
+}
+
 const deleteStaleWorkspaceAgentContextResources = `-- name: DeleteStaleWorkspaceAgentContextResources :exec
 DELETE FROM workspace_agent_context_resources
 WHERE workspace_agent_id = $1
