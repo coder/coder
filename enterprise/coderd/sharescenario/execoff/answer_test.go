@@ -5,8 +5,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/prometheus/client_golang/prometheus"
 	"github.com/stretchr/testify/require"
 
+	"github.com/coder/coder/v2/coderd/coderdtest/promhelp"
 	"github.com/coder/coder/v2/coderd/shareexpiry"
 	"github.com/coder/coder/v2/codersdk"
 	"github.com/coder/coder/v2/enterprise/coderd/sharescenario"
@@ -109,6 +111,8 @@ func TestNobodyAnswers(t *testing.T) {
 
 	s.Advance(2 * time.Hour)
 	require.Equal(t, 1, s.Cleanup().RequestsTimedOut)
+	require.Equal(t, 1, promhelp.CounterValue(t, s.Metrics,
+		"coderd_workspace_share_expiry_requests_timed_out_total", prometheus.Labels{}))
 	s.Assert(s.RequestIs(uma, ws, ana, timedOut))
 	s.Assert(s.Refused(s.Accept(uma, request), http.StatusConflict))
 	s.Assert(s.NoEntry(ws, ana))
@@ -199,4 +203,19 @@ func TestOwnerSharesAgainOverRequestedAccess(t *testing.T) {
 
 	require.NoError(t, s.Unshare(uma, ws, ana))
 	s.Assert(s.RequestedShareEnded(uma, ws, ana, codersdk.WorkspaceShareEndCauseRevoked))
+}
+
+//nolint:paralleltest // Owner access off changes the built-in roles for the process.
+func TestDeletedWorkspaceCannotBeShared(t *testing.T) {
+	s := sharescenario.New(t, sharescenario.OwnerAccessOff(), sharescenario.AccessRequests())
+	ana, uma := s.Admin("ana"), s.Member("uma")
+	ws := s.Workspace(uma, "uma-dev")
+
+	request, err := s.Request(ana, ws, "Build 42 is stuck.", time.Hour)
+	require.NoError(t, err)
+	s.DeleteWorkspace(ws)
+
+	s.Assert(s.Refused(s.Accept(uma, request), http.StatusConflict, "This workspace was deleted, so the request cannot be accepted."))
+	// The requester can still close the request.
+	s.Assert(s.Allowed(s.Withdraw(ana, request)))
 }

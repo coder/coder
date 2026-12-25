@@ -166,7 +166,7 @@ func New(logger slog.Logger, db database.Store, auditor *atomic.Pointer[audit.Au
 		opt(c)
 	}
 	if reg != nil {
-		reg.MustRegister(c.passDuration, c.sharesEnded, c.lateness, c.timedShares)
+		reg.MustRegister(c.passDuration, c.sharesEnded, c.lateness, c.timedShares, c.timedOut)
 	}
 	return c
 }
@@ -362,7 +362,7 @@ func (c *Cleaner) record(ctx context.Context, share endedShare, now time.Time) {
 func (c *Cleaner) recordTimedOut(ctx context.Context, request database.WorkspaceAccessRequest, now time.Time) {
 	c.timedOut.Inc()
 	c.logger.Info(ctx, "workspace access request timed out",
-		slog.F("request_id", request.ID),
+		slog.F("access_request_id", request.ID),
 		slog.F("workspace_id", request.WorkspaceID),
 		slog.F("organization_id", request.OrganizationID),
 		slog.F("requester_id", request.RequesterID),
@@ -370,7 +370,7 @@ func (c *Cleaner) recordTimedOut(ctx context.Context, request database.Workspace
 	)
 	workspace, err := c.db.GetWorkspaceByID(ctx, request.WorkspaceID)
 	if err != nil {
-		c.logger.Warn(ctx, "read the workspace of a timed out access request", slog.F("request_id", request.ID), slog.Error(err))
+		c.logger.Warn(ctx, "read the workspace of a timed out access request", slog.F("access_request_id", request.ID), slog.Error(err))
 		return
 	}
 	audit.BackgroundAudit(ctx, &audit.BackgroundAuditParams[database.WorkspaceTable]{
@@ -399,6 +399,6 @@ func (c *Cleaner) recordTimedOut(ctx context.Context, request database.Workspace
 		workspace.ID, workspace.OwnerID, workspace.OrganizationID,
 	)
 	if err != nil {
-		c.logger.Warn(ctx, "notify the requester of a timed out access request", slog.F("request_id", request.ID), slog.Error(err))
+		c.logger.Warn(ctx, "notify the requester of a timed out access request", slog.F("access_request_id", request.ID), slog.Error(err))
 	}
 }

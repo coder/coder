@@ -134,7 +134,7 @@ func (api *API) postWorkspaceAccessRequest(rw http.ResponseWriter, r *http.Reque
 	api.notifyWorkspaceAccess(ctx, workspace.OwnerID, notifications.TemplateWorkspaceAccessRequested, workspace, map[string]string{
 		"requester": converted[0].RequesterName,
 		"duration":  humanDuration(duration),
-		"reason":    notificationReason(request.Reason),
+		"reason":    request.Reason,
 	})
 
 	httpapi.Write(ctx, rw, http.StatusCreated, converted[0])
@@ -316,7 +316,8 @@ func (api *API) auditWorkspaceAccess(ctx context.Context, r *http.Request, old, 
 		slog.F("organization_id", updated.OrganizationID),
 		slog.F("workspace_owner_id", updated.OwnerID),
 		slog.F("user_id", fields.UserID),
-		slog.F("request_id", fields.RequestID),
+		// The request logger already uses request_id for the HTTP request.
+		slog.F("access_request_id", fields.RequestID),
 	)
 	audit.BackgroundAudit(ctx, &audit.BackgroundAuditParams[database.WorkspaceTable]{
 		Audit:            *api.Auditor.Load(),
@@ -349,15 +350,6 @@ func (api *API) notifyWorkspaceAccess(ctx context.Context, userID, template uuid
 	if err != nil {
 		api.Logger.Warn(ctx, "notify about a workspace access request", slog.F("workspace_id", workspace.ID), slog.Error(err))
 	}
-}
-
-// notificationReason makes a reason safe to put in a notification body.
-// The body is rendered as Markdown and the reason is typed by the
-// requester, so it is shown as one line of code, where a link or an image
-// stays plain text.
-func notificationReason(reason string) string {
-	reason = strings.ReplaceAll(reason, "`", "'")
-	return "`" + strings.Join(strings.Fields(reason), " ") + "`"
 }
 
 // humanDuration writes a duration the way a notification should read.
@@ -460,6 +452,12 @@ func (api *API) answerWorkspaceAccessRequest(rw http.ResponseWriter, r *http.Req
 	}
 
 	accept := status == database.WorkspaceAccessRequestStatusAccepted
+	if accept && workspace.Deleted {
+		httpapi.Write(ctx, rw, http.StatusConflict, codersdk.Response{
+			Message: "This workspace was deleted, so the request cannot be accepted.",
+		})
+		return
+	}
 	if accept && !api.allowWorkspaceSharing(ctx, rw, workspace.OrganizationID) {
 		return
 	}
