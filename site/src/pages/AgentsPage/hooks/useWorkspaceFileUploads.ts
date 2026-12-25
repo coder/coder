@@ -6,6 +6,7 @@ import { API } from "#/api/api";
 import type { UploadChatWorkspaceFileResponse } from "#/api/typesGenerated";
 import { toast } from "#/components/Toaster/toast";
 import { renameChatFileForUpload } from "../utils/chatAttachments";
+import { removeDraftItem, setDraftItem } from "../utils/draftStorage";
 import { formatAgentAttachmentUploadError } from "../utils/fileAttachmentLimits";
 
 type WorkspaceFileUploadStatus =
@@ -28,6 +29,12 @@ export type WorkspaceFileUpload = {
 export const isWorkspaceUploadInProgress = (
 	upload: WorkspaceFileUpload,
 ): boolean => upload.status === "queued" || upload.status === "uploading";
+
+/** The localStorage key of a chat's saved workspace uploads. */
+export const workspaceUploadDraftStorageKey = (
+	chatId: string,
+	workspaceId: string,
+) => `agents.workspace-upload-draft.${chatId}.${workspaceId}`;
 
 type UseWorkspaceFileUploadsReturn = {
 	uploads: readonly WorkspaceFileUpload[];
@@ -113,9 +120,9 @@ const persistWorkspaceUploadDraft = (
 	);
 	try {
 		if (responses.length === 0) {
-			localStorage.removeItem(storageKey);
+			removeDraftItem(storageKey);
 		} else {
-			localStorage.setItem(storageKey, JSON.stringify(responses));
+			setDraftItem(storageKey, JSON.stringify(responses));
 		}
 		return;
 	} catch {
@@ -138,7 +145,7 @@ const persistWorkspaceUploadDraft = (
 	}
 
 	try {
-		localStorage.removeItem(storageKey);
+		removeDraftItem(storageKey);
 	} catch {
 		// The in-memory draft remains usable if storage is unavailable.
 	}
@@ -173,7 +180,7 @@ export function useWorkspaceFileUploads(
 ): UseWorkspaceFileUploadsReturn {
 	const storageKey =
 		options?.persist && chatId && workspaceId
-			? `agents.workspace-upload-draft.${chatId}.${workspaceId}`
+			? workspaceUploadDraftStorageKey(chatId, workspaceId)
 			: undefined;
 	const [uploads, setUploads] = useState<readonly WorkspaceFileUpload[]>(() =>
 		restoreWorkspaceUploadDraft(storageKey, workspaceId),

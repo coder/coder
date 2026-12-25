@@ -48,6 +48,8 @@ import {
 	DEFAULT_AGENT_SIDEBAR_FILTERS as defaultSidebarFilters,
 	getSidebarChatListInput,
 } from "../../utils/agentSidebarFilters";
+import { draftInputStorageKey } from "../../utils/draftStorage";
+import { draftStorageKeys } from "../AgentCreateForm";
 import { ChatsSidebar } from "./ChatsSidebar";
 
 // Probe element used by the archived-filter preservation story to surface the
@@ -1667,6 +1669,70 @@ export const WithUnreadChats: Story = {
 			location: {
 				path: "/agents/unread-active",
 				pathParams: { agentId: "unread-active" },
+			},
+			routing: agentsRouting,
+		}),
+	},
+};
+
+// Rows mark a draft in the unread dot's slot, or on the second line when the
+// chat is unread. The open chat has no mark, and New chat has one because its
+// composer is not open.
+export const WithUnsentDrafts: Story = {
+	beforeEach: () => {
+		const keys = [
+			draftStorageKeys(undefined).text,
+			...["draft", "unread-draft", "shared-unread-draft", "open-draft"].map(
+				draftInputStorageKey,
+			),
+		];
+		for (const key of keys) {
+			localStorage.setItem(key, "Half-written message");
+		}
+		return () => {
+			for (const key of keys) {
+				localStorage.removeItem(key);
+			}
+		};
+	},
+	args: {
+		chats: [
+			buildChat({
+				id: "draft",
+				title: "Chat with an unsent draft",
+				updated_at: recentTimestamp,
+			}),
+			buildChat({
+				id: "unread-draft",
+				title: "Unread chat with an unsent draft",
+				has_unread: true,
+				status: "running",
+				updated_at: recentTimestamp,
+			}),
+			buildChat({
+				id: "shared-unread-draft",
+				title: "Shared unread chat with an unsent draft",
+				has_unread: true,
+				shared: true,
+				updated_at: recentTimestamp,
+			}),
+			buildChat({
+				id: "no-draft",
+				title: "Chat without a draft",
+				updated_at: recentTimestamp,
+			}),
+			buildChat({
+				id: "open-draft",
+				title: "Open chat with a draft",
+				updated_at: recentTimestamp,
+			}),
+		],
+	},
+	parameters: {
+		reactRouter: reactRouterParameters({
+			location: {
+				path: "/agents/open-draft",
+				pathParams: { agentId: "open-draft" },
 			},
 			routing: agentsRouting,
 		}),

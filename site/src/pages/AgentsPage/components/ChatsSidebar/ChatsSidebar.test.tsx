@@ -52,10 +52,17 @@ import {
 import { createTestQueryClient } from "#/testHelpers/renderHelpers";
 import { server } from "#/testHelpers/server";
 import themes, { DEFAULT_THEME } from "#/theme";
+import { workspaceUploadDraftStorageKey } from "../../hooks/useWorkspaceFileUploads";
 import {
 	AGENT_CHAT_STATUS_ORDER,
 	type AgentSidebarFilters,
 } from "../../utils/agentSidebarFilters";
+import { chatDraftAttachmentStorageKey } from "../../utils/chatDraftAttachmentStorage";
+import {
+	draftInputStorageKey,
+	removeDraftItem,
+	setDraftItem,
+} from "../../utils/draftStorage";
 import { NIL_UUID } from "../../utils/modelOptions";
 import { draftStorageKeys } from "../AgentCreateForm";
 import { ChatsSidebar } from "./ChatsSidebar";
@@ -3256,6 +3263,120 @@ describe("ChatsSidebar subtitles", () => {
 		);
 
 		expect(screen.getByText(freshSummary).textContent).toBe(freshSummary);
+	});
+});
+
+describe("ChatsSidebar unsent drafts", () => {
+	const storeDraft = (key: string, value: string) => {
+		localStorage.setItem(key, value);
+		onTestFinished(() => localStorage.removeItem(key));
+	};
+	const chatLink = (title: string) =>
+		screen.getByRole("link", { name: new RegExp(`^${title}`) });
+
+	it("announces each chat's unsent draft except the open chat's", () => {
+		storeDraft(draftInputStorageKey("text-draft"), "half-written");
+		storeDraft(
+			chatDraftAttachmentStorageKey(
+				MockChat.organization_id,
+				"attachment-draft",
+			),
+			"[{}]",
+		);
+		storeDraft(
+			workspaceUploadDraftStorageKey("upload-draft", MockWorkspace.id),
+			"[{}]",
+		);
+		storeDraft(draftInputStorageKey("open-chat"), "in the composer");
+
+		render(
+			<Wrapper initialEntry="/agents/open-chat">
+				<Routes>
+					<Route
+						path="/agents/:agentId"
+						element={
+							<ChatsSidebar
+								{...defaultProps}
+								chats={[
+									buildChat({ id: "text-draft", title: "Text draft" }),
+									buildChat({
+										id: "attachment-draft",
+										title: "Attachment draft",
+									}),
+									buildChat({
+										id: "upload-draft",
+										title: "Upload draft",
+										workspace_id: MockWorkspace.id,
+									}),
+									buildChat({ id: "no-draft", title: "No draft" }),
+									buildChat({ id: "open-chat", title: "Open chat" }),
+								]}
+							/>
+						}
+					/>
+				</Routes>
+			</Wrapper>,
+		);
+
+		for (const title of ["Text draft", "Attachment draft", "Upload draft"]) {
+			expect(chatLink(title)).toHaveAccessibleName(/\(unsent draft\)/);
+		}
+		for (const title of ["No draft", "Open chat"]) {
+			expect(chatLink(title)).not.toHaveAccessibleName(/\(unsent draft\)/);
+		}
+	});
+
+	it("does not mark a chat whose attachment draft has expired", async () => {
+		storeDraft(
+			chatDraftAttachmentStorageKey(MockChat.organization_id, "expired-draft"),
+			JSON.stringify([{ clientId: "expired", updatedAt: 0 }]),
+		);
+
+		render(
+			<Wrapper>
+				<ChatsSidebar
+					{...defaultProps}
+					chats={[buildChat({ id: "expired-draft", title: "Expired draft" })]}
+				/>
+			</Wrapper>,
+		);
+
+		await waitFor(() =>
+			expect(chatLink("Expired draft")).not.toHaveAccessibleName(
+				/\(unsent draft\)/,
+			),
+		);
+	});
+
+	it("follows drafts saved and cleared in this tab and in other tabs", async () => {
+		const key = draftInputStorageKey("draft-chat");
+		onTestFinished(() => localStorage.removeItem(key));
+		render(
+			<Wrapper>
+				<ChatsSidebar
+					{...defaultProps}
+					chats={[buildChat({ id: "draft-chat", title: "Draft chat" })]}
+				/>
+			</Wrapper>,
+		);
+
+		await act(async () => setDraftItem(key, "half-written"));
+		expect(chatLink("Draft chat")).toHaveAccessibleName(/\(unsent draft\)/);
+
+		await act(async () => removeDraftItem(key));
+		expect(chatLink("Draft chat")).not.toHaveAccessibleName(/\(unsent draft\)/);
+
+		localStorage.setItem(key, "typed in another tab");
+		await act(async () =>
+			window.dispatchEvent(
+				new StorageEvent("storage", {
+					key,
+					oldValue: null,
+					newValue: "typed in another tab",
+				}),
+			),
+		);
+		expect(chatLink("Draft chat")).toHaveAccessibleName(/\(unsent draft\)/);
 	});
 });
 

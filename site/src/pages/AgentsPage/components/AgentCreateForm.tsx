@@ -29,7 +29,11 @@ import {
 	type WorkspaceFileUpload,
 } from "../hooks/useWorkspaceFileUploads";
 import type { ChatComposerContentPart } from "../utils/chatInputContent";
-import { parseStoredDraft } from "../utils/draftStorage";
+import {
+	parseStoredDraft,
+	removeDraftItem,
+	setDraftItem,
+} from "../utils/draftStorage";
 import {
 	getDefaultMCPSelection,
 	getSavedMCPSelection,
@@ -159,12 +163,12 @@ export function useEmptyStateDraft(
 			const shouldPersist = content.trim() || hasFileReferences;
 			if (shouldPersist) {
 				try {
-					localStorage.setItem(storageKey, serializedEditorState);
+					setDraftItem(storageKey, serializedEditorState);
 				} catch {
 					// QuotaExceededError, silently discard the draft.
 				}
 			} else {
-				localStorage.removeItem(storageKey);
+				removeDraftItem(storageKey);
 			}
 		}
 	};
@@ -174,7 +178,7 @@ export function useEmptyStateDraft(
 		// the async gap cannot re-persist the draft.
 		sentRef.current = true;
 		if (persists) {
-			localStorage.removeItem(storageKey);
+			removeDraftItem(storageKey);
 		}
 	};
 

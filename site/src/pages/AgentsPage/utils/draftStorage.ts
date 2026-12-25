@@ -7,8 +7,99 @@
  * and handled transparently on read.
  */
 
+import { useSyncExternalStore } from "react";
+
+const draftPresenceListeners = new Set<() => void>();
+let isDraftPresenceNotifyScheduled = false;
+
+// Some writers run during render, such as state initializers that prune
+// stale attachments, and updating subscribers there is a render-phase update.
+const notifyDraftPresenceChanged = () => {
+	if (isDraftPresenceNotifyScheduled) {
+		return;
+	}
+	isDraftPresenceNotifyScheduled = true;
+	queueMicrotask(() => {
+		isDraftPresenceNotifyScheduled = false;
+		for (const listener of draftPresenceListeners) {
+			listener();
+		}
+	});
+};
+
+const handleDraftStorageEvent = (event: StorageEvent) => {
+	if (
+		event.key === null ||
+		(event.oldValue === null) !== (event.newValue === null)
+	) {
+		notifyDraftPresenceChanged();
+	}
+};
+
+const subscribeToDraftPresence = (listener: () => void) => {
+	if (draftPresenceListeners.size === 0) {
+		window.addEventListener("storage", handleDraftStorageEvent);
+	}
+	draftPresenceListeners.add(listener);
+	return () => {
+		draftPresenceListeners.delete(listener);
+		if (draftPresenceListeners.size === 0) {
+			window.removeEventListener("storage", handleDraftStorageEvent);
+		}
+	};
+};
+
+const isDraftStored = (key: string): boolean => {
+	try {
+		return localStorage.getItem(key) !== null;
+	} catch {
+		return false;
+	}
+};
+
+/**
+ * Use instead of `localStorage.setItem` for draft keys so `useHasStoredDraft`
+ * subscribers update. Remove the key rather than store content the composer
+ * would not show, because any stored key counts as a draft. Throws whatever
+ * `localStorage.setItem` throws.
+ */
+export function setDraftItem(key: string, value: string) {
+	const wasStored = isDraftStored(key);
+	localStorage.setItem(key, value);
+	if (!wasStored) {
+		notifyDraftPresenceChanged();
+	}
+}
+
+/**
+ * Use instead of `localStorage.removeItem` for draft keys so
+ * `useHasStoredDraft` subscribers update.
+ */
+export function removeDraftItem(key: string) {
+	const wasStored = isDraftStored(key);
+	localStorage.removeItem(key);
+	if (wasStored) {
+		notifyDraftPresenceChanged();
+	}
+}
+
+/**
+ * Whether any of `keys` holds a stored draft, in this tab or another.
+ * Subscribers update only when a key gains or loses its draft, not when a
+ * stored draft is edited.
+ */
+export function useHasStoredDraft(keys: readonly string[]): boolean {
+	return useSyncExternalStore(subscribeToDraftPresence, () =>
+		keys.some(isDraftStored),
+	);
+}
+
 /** @internal Exported for testing. */
 export const draftInputStorageKeyPrefix = "agents.draft-input.";
+
+/** The localStorage key of a chat's composer draft. */
+export const draftInputStorageKey = (chatID: string) =>
+	`${draftInputStorageKeyPrefix}${chatID}`;
 
 /**
  * Read the persisted plain-text draft for a given chat ID.
@@ -21,9 +112,8 @@ export function getPersistedDraftInputValue(
 	if (!chatID) {
 		return "";
 	}
-	return parseStoredDraft(
-		localStorage.getItem(`${draftInputStorageKeyPrefix}${chatID}`),
-	).text;
+	return parseStoredDraft(localStorage.getItem(draftInputStorageKey(chatID)))
+		.text;
 }
 
 export type ParsedDraft = {
