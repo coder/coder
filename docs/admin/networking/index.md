@@ -52,10 +52,10 @@ In order for clients to be able to establish direct connections:
 ## Control plane
 
 Workspaces connect to the control plane via its external address, set by [`ACCESS_URL`](../../admin/setup/index.md#access-url).
-There must not be a NAT between workspaces and the control plane.
+They may be behind a NAT, as long as they can reach `ACCESS_URL`.
 
 Users connect to the control plane's dashboard and API through its `ACCESS_URL` as well.
-There must not be a NAT between users and the control plane.
+They may be behind a NAT, as long as they can reach `ACCESS_URL`.
 
 Template admins can overwrite the site-wide access URL at the template level by leveraging the `url` argument when [defining the Coder provider](https://registry.terraform.io/providers/coder/coder/latest/docs#url-1):
 
