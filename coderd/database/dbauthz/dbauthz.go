@@ -2171,6 +2171,21 @@ func (q *querier) authorizeAutomationReferences(ctx context.Context, target, cre
 	return nil
 }
 
+// authorizeWorkspaceAccessRequest lets the requester through, and anyone who
+// may do the action on the workspace the request is for.
+func (q *querier) authorizeWorkspaceAccessRequest(ctx context.Context, action policy.Action, request database.WorkspaceAccessRequest) error {
+	// The requester is checked through the authorizer, not by comparing
+	// IDs, so that the scope of an API token still applies.
+	if err := q.authorizeContext(ctx, policy.ActionReadPersonal, rbac.ResourceUserObject(request.RequesterID)); err == nil {
+		return nil
+	}
+	workspace, err := q.db.GetWorkspaceByID(ctx, request.WorkspaceID)
+	if err != nil {
+		return err
+	}
+	return q.authorizeContext(ctx, action, workspace)
+}
+
 func (q *querier) AcquireExternalAuthLinkRefreshLease(ctx context.Context, arg database.AcquireExternalAuthLinkRefreshLeaseParams) (database.ExternalAuthLink, error) {
 	fetch := func(ctx context.Context, arg database.AcquireExternalAuthLinkRefreshLeaseParams) (database.ExternalAuthLink, error) {
 		return q.db.GetExternalAuthLink(ctx, database.GetExternalAuthLinkParams{UserID: arg.UserID, ProviderID: arg.ProviderID})
@@ -6434,6 +6449,37 @@ func (q *querier) GetWorkspaceACLByID(ctx context.Context, id uuid.UUID) (databa
 	return q.db.GetWorkspaceACLByID(ctx, id)
 }
 
+func (q *querier) GetWorkspaceAccessRequestByID(ctx context.Context, id uuid.UUID) (database.WorkspaceAccessRequest, error) {
+	request, err := q.db.GetWorkspaceAccessRequestByID(ctx, id)
+	if err != nil {
+		return database.WorkspaceAccessRequest{}, err
+	}
+	// The workspace owner and admins hold share on the workspace. A user
+	// the workspace is only shared with does not, so cannot see requests.
+	if err := q.authorizeWorkspaceAccessRequest(ctx, policy.ActionShare, request); err != nil {
+		return database.WorkspaceAccessRequest{}, err
+	}
+	return request, nil
+}
+
+func (q *querier) GetWorkspaceAccessRequestsByWorkspaceID(ctx context.Context, workspaceID uuid.UUID) ([]database.WorkspaceAccessRequest, error) {
+	workspace, err := q.db.GetWorkspaceByID(ctx, workspaceID)
+	if err != nil {
+		return nil, err
+	}
+	if err := q.authorizeContext(ctx, policy.ActionShare, workspace); err != nil {
+		return nil, err
+	}
+	return q.db.GetWorkspaceAccessRequestsByWorkspaceID(ctx, workspaceID)
+}
+
+func (q *querier) GetWorkspaceAccessRequestsForUser(ctx context.Context, userID uuid.UUID) ([]database.WorkspaceAccessRequest, error) {
+	if err := q.authorizeContext(ctx, policy.ActionReadPersonal, rbac.ResourceUserObject(userID)); err != nil {
+		return nil, err
+	}
+	return q.db.GetWorkspaceAccessRequestsForUser(ctx, userID)
+}
+
 func (q *querier) GetWorkspaceAgentAndWorkspaceByID(ctx context.Context, id uuid.UUID) (database.GetWorkspaceAgentAndWorkspaceByIDRow, error) {
 	return fetch(q.log, q.auth, q.db.GetWorkspaceAgentAndWorkspaceByID)(ctx, id)
 }
@@ -7726,6 +7772,15 @@ func (q *querier) InsertWorkspace(ctx context.Context, arg database.InsertWorksp
 	}
 
 	return insert(q.log, q.auth, obj, q.db.InsertWorkspace)(ctx, arg)
+}
+
+func (q *querier) InsertWorkspaceAccessRequest(ctx context.Context, arg database.InsertWorkspaceAccessRequestParams) (database.WorkspaceAccessRequest, error) {
+	// Asking for access is for users who can share any workspace in the
+	// organization, which a role gives and owning a workspace does not.
+	if err := q.authorizeContext(ctx, policy.ActionShare, rbac.ResourceWorkspace.InOrg(arg.OrganizationID)); err != nil {
+		return database.WorkspaceAccessRequest{}, err
+	}
+	return q.db.InsertWorkspaceAccessRequest(ctx, arg)
 }
 
 func (q *querier) InsertWorkspaceAgent(ctx context.Context, arg database.InsertWorkspaceAgentParams) (database.WorkspaceAgent, error) {
