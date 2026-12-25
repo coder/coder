@@ -5,6 +5,8 @@ extend-ignore-re = [
 	# A version of a build between two releases ends in a commit hash,
 	# such as v0.17.0-266-g2abd884, and a hash is not a word.
 	"v\\d+\\.\\d+\\.\\d+-\\d+-g[0-9a-f]+",
+	# So does a canary version, such as 0.4.0-canary.20261223.65ba728.
+	"\\d+\\.\\d+\\.\\d+-canary\\.\\d+\\.[0-9a-f]+",
 ]
 
 [default.extend-identifiers]
