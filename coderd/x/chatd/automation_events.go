@@ -311,7 +311,7 @@ func (p *Server) recordEventRefusal(ctx context.Context, automationID uuid.UUID,
 	if err != nil || automation.LastRunReason.String == string(reason) {
 		return
 	}
-	p.recordAutomationRun(ctx, automation, AutomationRunResult{
+	p.recordAutomationRun(ctx, automation, automationRun{trigger: automationTriggerMCPEvent}, AutomationRunResult{
 		Outcome: runReasonOutcome[reason],
 		Reason:  string(reason),
 		ChatID:  automation.TargetChatID,

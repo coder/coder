@@ -127,6 +127,22 @@ func ChatModelConfigConverter() *sqltypes.VariableConverter {
 	return matcher
 }
 
+// ChatAutomationConverter qualifies columns against chat_automations, so the
+// filter can apply to a query that joins the table. Chat automations have no
+// ACLs.
+func ChatAutomationConverter() *sqltypes.VariableConverter {
+	matcher := sqltypes.NewVariableConverter().RegisterMatcher(
+		sqltypes.StringVarMatcher("chat_automations.id :: text", []string{"input", "object", "id"}),
+		sqltypes.StringVarMatcher("chat_automations.organization_id :: text", []string{"input", "object", "org_owner"}),
+		sqltypes.StringVarMatcher("chat_automations.owner_id :: text", []string{"input", "object", "owner"}),
+	)
+	matcher.RegisterMatcher(
+		sqltypes.AlwaysFalse(groupACLMatcher(matcher)),
+		sqltypes.AlwaysFalse(userACLMatcher(matcher)),
+	)
+	return matcher
+}
+
 func AuditLogConverter() *sqltypes.VariableConverter {
 	matcher := sqltypes.NewVariableConverter().RegisterMatcher(
 		sqltypes.StringVarMatcher("audit_logs.id :: text", []string{"input", "object", "id"}),

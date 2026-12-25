@@ -26,8 +26,9 @@ const EventsExtensionID = "io.modelcontextprotocol/events"
 
 // Event types that the Coder MCP server produces.
 const (
-	EventWorkspaceBuildCompleted = "workspace.build.completed"
-	EventChatStatusChanged       = "chat.status_changed"
+	EventWorkspaceBuildCompleted    = "workspace.build.completed"
+	EventChatStatusChanged          = "chat.status_changed"
+	EventChatAutomationRunCompleted = "chat_automation.run.completed"
 )
 
 // WorkspaceBuildStatus is the outcome of a completed workspace build.
@@ -57,6 +58,27 @@ type WorkspaceBuildCompletedData struct {
 type ChatStatusChangedData struct {
 	ChatID uuid.UUID `json:"chat_id"`
 	Status string    `json:"status"`
+}
+
+// ChatAutomationRunTrigger is what started a chat automation run.
+type ChatAutomationRunTrigger string
+
+const (
+	ChatAutomationRunTriggerSchedule ChatAutomationRunTrigger = "schedule"
+	ChatAutomationRunTriggerRunNow   ChatAutomationRunTrigger = "run_now"
+	ChatAutomationRunTriggerMCPEvent ChatAutomationRunTrigger = "mcp_event"
+)
+
+// ChatAutomationRunCompletedData is the payload of
+// EventChatAutomationRunCompleted. Outcome is accepted, skipped or refused.
+// Reason is a fixed code, such as chat_busy, that says why a run was not
+// accepted. ChatID is the chat that the run sent to or created.
+type ChatAutomationRunCompletedData struct {
+	AutomationID uuid.UUID                `json:"automation_id"`
+	Trigger      ChatAutomationRunTrigger `json:"trigger"`
+	Outcome      string                   `json:"outcome"`
+	Reason       string                   `json:"reason,omitempty"`
+	ChatID       *uuid.UUID               `json:"chat_id,omitempty"`
 }
 
 const (
@@ -128,10 +150,34 @@ var EventCatalog = []EventType{
 			`"status":{"type":"string","enum":` + chatStatusEnum + `}` +
 			`},"required":["chat_id","status"]}`),
 	},
+	{
+		Name:        EventChatAutomationRunCompleted,
+		Description: "A run of a chat automation that you can read was accepted, skipped or refused.",
+		Delivery:    []string{"poll"},
+		InputSchema: json.RawMessage(`{"type":"object","properties":{` +
+			`"automation_id":{"type":"string","format":"uuid","description":"Only runs of this automation."},` +
+			`"trigger":{"type":"string","enum":` + chatAutomationRunTriggerEnum + `,"description":"Only runs that this started."},` +
+			`"outcome":{"type":"string","enum":` + chatAutomationRunOutcomeEnum + `,"description":"Only runs with this outcome."}` +
+			`},"additionalProperties":false}`),
+		PayloadSchema: json.RawMessage(`{"type":"object","properties":{` +
+			`"automation_id":{"type":"string","format":"uuid"},` +
+			`"trigger":{"type":"string","enum":` + chatAutomationRunTriggerEnum + `},` +
+			`"outcome":{"type":"string","enum":` + chatAutomationRunOutcomeEnum + `},` +
+			`"reason":{"type":"string","description":"Why a run was skipped or refused, for example chat_busy or owner_inactive."},` +
+			`"chat_id":{"type":"string","format":"uuid","description":"The chat that the run sent to or created."}` +
+			`},"required":["automation_id","trigger","outcome"]}`),
+	},
 }
 
 // chatStatusEnum lists the chat statuses as a JSON array.
 const chatStatusEnum = `["waiting","running","error","requires_action","interrupting","paused"]`
+
+// chatAutomationRunTriggerEnum and chatAutomationRunOutcomeEnum list the
+// triggers and outcomes of chat automation runs as JSON arrays.
+const (
+	chatAutomationRunTriggerEnum = `["schedule","run_now","mcp_event"]`
+	chatAutomationRunOutcomeEnum = `["accepted","skipped","refused"]`
+)
 
 func knownEventType(name string) bool {
 	for _, et := range EventCatalog {
