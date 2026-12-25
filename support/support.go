@@ -57,7 +57,7 @@ type Deployment struct {
 	Licenses       []codersdk.License           `json:"licenses"`
 	Stats          *codersdk.DeploymentStats    `json:"stats"`
 	Entitlements   *codersdk.Entitlements       `json:"entitlements"`
-	HealthSettings *healthsdk.HealthSettings    `json:"health_settings"`
+	HealthSettings *codersdk.HealthSettings     `json:"health_settings"`
 	Workspaces     *codersdk.WorkspacesResponse `json:"workspaces"`
 	Prometheus     []byte                       `json:"prometheus"`
 }
@@ -261,7 +261,7 @@ func DeploymentInfo(ctx context.Context, client *codersdk.Client, log slog.Logge
 
 	// Health settings
 	eg.Go(func() error {
-		settings, err := healthsdk.New(client).HealthSettings(ctx)
+		settings, err := client.HealthSettings(ctx)
 		if err != nil {
 			// If not accessible, log and continue
 			if cerr, ok := codersdk.AsError(err); ok && (cerr.StatusCode() == http.StatusForbidden || cerr.StatusCode() == http.StatusUnauthorized) {

@@ -475,7 +475,7 @@ func assertBundleContents(t *testing.T, path string, wantWorkspace bool, wantAge
 			decodeJSONFromZip(t, f, &v)
 			require.NotEmpty(t, v, "health report should not be empty")
 		case "deployment/health_settings.json":
-			var v healthsdk.HealthSettings
+			var v codersdk.HealthSettings
 			decodeJSONFromZip(t, f, &v)
 			require.NotEmpty(t, v, "health settings should not be empty")
 		case "deployment/stats.json":

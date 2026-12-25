@@ -6144,7 +6144,7 @@
 					"200": {
 						"description": "OK",
 						"schema": {
-							"$ref": "#/definitions/healthsdk.HealthSettings"
+							"$ref": "#/definitions/codersdk.HealthSettings"
 						}
 					}
 				},
@@ -6168,7 +6168,7 @@
 						"in": "body",
 						"required": true,
 						"schema": {
-							"$ref": "#/definitions/healthsdk.UpdateHealthSettings"
+							"$ref": "#/definitions/codersdk.UpdateHealthSettings"
 						}
 					}
 				],
@@ -6176,7 +6176,7 @@
 					"200": {
 						"description": "OK",
 						"schema": {
-							"$ref": "#/definitions/healthsdk.UpdateHealthSettings"
+							"$ref": "#/definitions/codersdk.UpdateHealthSettings"
 						}
 					}
 				},
@@ -27343,6 +27343,38 @@
 				}
 			}
 		},
+		"codersdk.HealthSection": {
+			"type": "string",
+			"enum": [
+				"DERP",
+				"AccessURL",
+				"Websocket",
+				"Database",
+				"WorkspaceProxy",
+				"ProvisionerDaemons",
+				"Pubsub"
+			],
+			"x-enum-varnames": [
+				"HealthSectionDERP",
+				"HealthSectionAccessURL",
+				"HealthSectionWebsocket",
+				"HealthSectionDatabase",
+				"HealthSectionWorkspaceProxy",
+				"HealthSectionProvisionerDaemons",
+				"HealthSectionPubsub"
+			]
+		},
+		"codersdk.HealthSettings": {
+			"type": "object",
+			"properties": {
+				"dismissed_healthchecks": {
+					"type": "array",
+					"items": {
+						"$ref": "#/definitions/codersdk.HealthSection"
+					}
+				}
+			}
+		},
 		"codersdk.Healthcheck": {
 			"type": "object",
 			"properties": {
@@ -33388,6 +33420,17 @@
 				}
 			}
 		},
+		"codersdk.UpdateHealthSettings": {
+			"type": "object",
+			"properties": {
+				"dismissed_healthchecks": {
+					"type": "array",
+					"items": {
+						"$ref": "#/definitions/codersdk.HealthSection"
+					}
+				}
+			}
+		},
 		"codersdk.UpdateMCPServerConfigACLRequest": {
 			"type": "object",
 			"properties": {
@@ -36823,38 +36866,6 @@
 				}
 			}
 		},
-		"healthsdk.HealthSection": {
-			"type": "string",
-			"enum": [
-				"DERP",
-				"AccessURL",
-				"Websocket",
-				"Database",
-				"WorkspaceProxy",
-				"ProvisionerDaemons",
-				"Pubsub"
-			],
-			"x-enum-varnames": [
-				"HealthSectionDERP",
-				"HealthSectionAccessURL",
-				"HealthSectionWebsocket",
-				"HealthSectionDatabase",
-				"HealthSectionWorkspaceProxy",
-				"HealthSectionProvisionerDaemons",
-				"HealthSectionPubsub"
-			]
-		},
-		"healthsdk.HealthSettings": {
-			"type": "object",
-			"properties": {
-				"dismissed_healthchecks": {
-					"type": "array",
-					"items": {
-						"$ref": "#/definitions/healthsdk.HealthSection"
-					}
-				}
-			}
-		},
 		"healthsdk.HealthcheckReport": {
 			"type": "object",
 			"properties": {
@@ -36977,17 +36988,6 @@
 				},
 				"error": {
 					"type": "string"
-				}
-			}
-		},
-		"healthsdk.UpdateHealthSettings": {
-			"type": "object",
-			"properties": {
-				"dismissed_healthchecks": {
-					"type": "array",
-					"items": {
-						"$ref": "#/definitions/healthsdk.HealthSection"
-					}
 				}
 			}
 		},
