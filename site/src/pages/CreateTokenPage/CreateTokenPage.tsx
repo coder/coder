@@ -1,14 +1,20 @@
 import { useFormik } from "formik";
+import { ArrowLeftIcon } from "lucide-react";
 import { useState } from "react";
 import { useMutation, useQuery } from "react-query";
-import { useNavigate } from "react-router";
+import { Link, useNavigate } from "react-router";
 import { API } from "#/api/api";
 import { getErrorDetail } from "#/api/errors";
 import { ErrorAlert } from "#/components/Alert/ErrorAlert";
+import { Button } from "#/components/Button/Button";
 import { CodeExample } from "#/components/CodeExample/CodeExample";
 import { ConfirmDialog } from "#/components/Dialog/ConfirmDialog/ConfirmDialog";
-import { FullPageHorizontalForm } from "#/components/FullPageForm/FullPageHorizontalForm";
 import { Loader } from "#/components/Loader/Loader";
+import {
+	SettingsHeader,
+	SettingsHeaderDescription,
+	SettingsHeaderTitle,
+} from "#/components/SettingsHeader/SettingsHeader";
 import { toast } from "#/components/Toaster/toast";
 import { pageTitle } from "#/utils/page";
 import { CreateTokenForm } from "./CreateTokenForm";
@@ -87,40 +93,51 @@ const CreateTokenPage: React.FC<CreateTokenPageProps> = ({ now }) => {
 		</>
 	);
 
-	if (fetchingTokenConfig) {
-		return <Loader />;
-	}
-
 	return (
 		<>
-			<title>{pageTitle("Create token", "Settings")}</title>
+			<title>{pageTitle("New token", "Settings")}</title>
 
-			{tokenFetchFailed && <ErrorAlert error={tokenFetchError} />}
-			<FullPageHorizontalForm
-				title="Create token"
-				detail="All tokens are unscoped and therefore have full resource access."
-			>
-				<CreateTokenForm
-					form={form}
-					maxTokenLifetime={tokenConfig?.max_token_lifetime}
-					formError={formError}
-					setFormError={setFormError}
-					isCreating={isCreating}
-					creationFailed={creationFailed}
-					now={now}
-				/>
+			<Button variant="subtle" asChild className="-ml-3">
+				<Link to="/settings/tokens">
+					<ArrowLeftIcon />
+					Back to tokens
+				</Link>
+			</Button>
 
-				<ConfirmDialog
-					type="info"
-					hideCancel
-					title="Creation successful"
-					description={tokenDescription}
-					open={creationSuccessful && Boolean(newToken.key)}
-					confirmLoading={isCreating}
-					onConfirm={onCreateSuccess}
-					onClose={onCreateSuccess}
-				/>
-			</FullPageHorizontalForm>
+			<div className="pt-6">
+				<SettingsHeader>
+					<SettingsHeaderTitle>New token</SettingsHeaderTitle>
+					<SettingsHeaderDescription>
+						All tokens are unscoped and therefore have full resource access.
+					</SettingsHeaderDescription>
+				</SettingsHeader>
+
+				{tokenFetchFailed && <ErrorAlert error={tokenFetchError} />}
+				{fetchingTokenConfig ? (
+					<Loader />
+				) : (
+					<CreateTokenForm
+						form={form}
+						maxTokenLifetime={tokenConfig?.max_token_lifetime}
+						formError={formError}
+						setFormError={setFormError}
+						isCreating={isCreating}
+						creationFailed={creationFailed}
+						now={now}
+					/>
+				)}
+			</div>
+
+			<ConfirmDialog
+				type="info"
+				hideCancel
+				title="Creation successful"
+				description={tokenDescription}
+				open={creationSuccessful && Boolean(newToken.key)}
+				confirmLoading={isCreating}
+				onConfirm={onCreateSuccess}
+				onClose={onCreateSuccess}
+			/>
 		</>
 	);
 };
