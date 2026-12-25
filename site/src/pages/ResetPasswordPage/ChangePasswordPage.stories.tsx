@@ -21,7 +21,13 @@ export const EmptySubmission: Story = {
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 		const user = userEvent.setup();
-		await user.click(canvas.getByRole("button", { name: /reset password/i }));
+		for (const label of ["Password *", "Confirm password *"]) {
+			const field = canvas.getByLabelText(label);
+			await user.type(field, "x");
+			await user.clear(field);
+			await user.tab();
+		}
+		await canvas.findByText("Confirm password is required");
 	},
 };
 
