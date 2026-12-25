@@ -84,6 +84,16 @@ func (s *Scenario) Advance(d time.Duration) {
 			s.t.Fatalf("advance: write workspace %s: %v", ws.Name, err)
 		}
 	}
+	_, err := s.sqlDB.ExecContext(ctx, `
+		UPDATE workspace_access_requests
+		SET
+			created_at = created_at - $1 * interval '1 microsecond',
+			answered_at = answered_at - $1 * interval '1 microsecond',
+			share_expires_at = share_expires_at - $1 * interval '1 microsecond'
+	`, d.Microseconds())
+	if err != nil {
+		s.t.Fatalf("advance: move access request times: %v", err)
+	}
 	s.Recorder.Record(recordClock, "%s passed", d)
 }
 

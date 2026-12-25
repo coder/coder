@@ -39915,6 +39915,126 @@ func (q *sqlQuerier) UpdateEncryptedWorkspaceSecretValue(ctx context.Context, ar
 	return i, err
 }
 
+const answerWorkspaceAccessRequest = `-- name: AnswerWorkspaceAccessRequest :one
+UPDATE
+	workspace_access_requests
+SET
+	status = $1,
+	answered_at = $2,
+	answered_by = $3,
+	share_expires_at = $4
+WHERE
+	id = $5
+	AND status = 'waiting'
+RETURNING
+	id, workspace_id, organization_id, requester_id, reason, duration, status, created_at, answered_at, answered_by, share_expires_at, share_ended_at, share_end_cause
+`
+
+type AnswerWorkspaceAccessRequestParams struct {
+	Status         WorkspaceAccessRequestStatus `db:"status" json:"status"`
+	AnsweredAt     sql.NullTime                 `db:"answered_at" json:"answered_at"`
+	AnsweredBy     uuid.NullUUID                `db:"answered_by" json:"answered_by"`
+	ShareExpiresAt sql.NullTime                 `db:"share_expires_at" json:"share_expires_at"`
+	ID             uuid.UUID                    `db:"id" json:"id"`
+}
+
+// Moves a waiting request to its answered status. It returns no row when
+// the request is no longer waiting, so two answers cannot both succeed.
+func (q *sqlQuerier) AnswerWorkspaceAccessRequest(ctx context.Context, arg AnswerWorkspaceAccessRequestParams) (WorkspaceAccessRequest, error) {
+	row := q.db.QueryRowContext(ctx, answerWorkspaceAccessRequest,
+		arg.Status,
+		arg.AnsweredAt,
+		arg.AnsweredBy,
+		arg.ShareExpiresAt,
+		arg.ID,
+	)
+	var i WorkspaceAccessRequest
+	err := row.Scan(
+		&i.ID,
+		&i.WorkspaceID,
+		&i.OrganizationID,
+		&i.RequesterID,
+		&i.Reason,
+		&i.Duration,
+		&i.Status,
+		&i.CreatedAt,
+		&i.AnsweredAt,
+		&i.AnsweredBy,
+		&i.ShareExpiresAt,
+		&i.ShareEndedAt,
+		&i.ShareEndCause,
+	)
+	return i, err
+}
+
+const endWorkspaceAccessRequestShares = `-- name: EndWorkspaceAccessRequestShares :many
+UPDATE
+	workspace_access_requests
+SET
+	share_ended_at = $1,
+	share_end_cause = $2
+WHERE
+	workspace_id = $3
+	AND status = 'accepted'
+	AND share_ended_at IS NULL
+	AND ($4 :: boolean OR requester_id = ANY($5 :: uuid[]))
+RETURNING
+	id, workspace_id, organization_id, requester_id, reason, duration, status, created_at, answered_at, answered_by, share_expires_at, share_ended_at, share_end_cause
+`
+
+type EndWorkspaceAccessRequestSharesParams struct {
+	EndedAt       sql.NullTime               `db:"ended_at" json:"ended_at"`
+	Cause         NullWorkspaceShareEndCause `db:"cause" json:"cause"`
+	WorkspaceID   uuid.UUID                  `db:"workspace_id" json:"workspace_id"`
+	AllRequesters bool                       `db:"all_requesters" json:"all_requesters"`
+	RequesterIds  []uuid.UUID                `db:"requester_ids" json:"requester_ids"`
+}
+
+// Records that the access given by accepted requests for one workspace was
+// removed, for the given requesters or for all of them.
+func (q *sqlQuerier) EndWorkspaceAccessRequestShares(ctx context.Context, arg EndWorkspaceAccessRequestSharesParams) ([]WorkspaceAccessRequest, error) {
+	rows, err := q.db.QueryContext(ctx, endWorkspaceAccessRequestShares,
+		arg.EndedAt,
+		arg.Cause,
+		arg.WorkspaceID,
+		arg.AllRequesters,
+		pq.Array(arg.RequesterIds),
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []WorkspaceAccessRequest
+	for rows.Next() {
+		var i WorkspaceAccessRequest
+		if err := rows.Scan(
+			&i.ID,
+			&i.WorkspaceID,
+			&i.OrganizationID,
+			&i.RequesterID,
+			&i.Reason,
+			&i.Duration,
+			&i.Status,
+			&i.CreatedAt,
+			&i.AnsweredAt,
+			&i.AnsweredBy,
+			&i.ShareExpiresAt,
+			&i.ShareEndedAt,
+			&i.ShareEndCause,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const getWorkspaceAccessRequestByID = `-- name: GetWorkspaceAccessRequestByID :one
 SELECT
 	id, workspace_id, organization_id, requester_id, reason, duration, status, created_at, answered_at, answered_by, share_expires_at, share_ended_at, share_end_cause
@@ -40107,6 +40227,61 @@ func (q *sqlQuerier) InsertWorkspaceAccessRequest(ctx context.Context, arg Inser
 		&i.ShareEndCause,
 	)
 	return i, err
+}
+
+const timeOutWorkspaceAccessRequests = `-- name: TimeOutWorkspaceAccessRequests :many
+UPDATE
+	workspace_access_requests
+SET
+	status = 'timed_out',
+	answered_at = $1
+WHERE
+	status = 'waiting'
+	AND created_at <= $2
+RETURNING
+	id, workspace_id, organization_id, requester_id, reason, duration, status, created_at, answered_at, answered_by, share_expires_at, share_ended_at, share_end_cause
+`
+
+type TimeOutWorkspaceAccessRequestsParams struct {
+	Now           sql.NullTime `db:"now" json:"now"`
+	CreatedBefore time.Time    `db:"created_before" json:"created_before"`
+}
+
+func (q *sqlQuerier) TimeOutWorkspaceAccessRequests(ctx context.Context, arg TimeOutWorkspaceAccessRequestsParams) ([]WorkspaceAccessRequest, error) {
+	rows, err := q.db.QueryContext(ctx, timeOutWorkspaceAccessRequests, arg.Now, arg.CreatedBefore)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []WorkspaceAccessRequest
+	for rows.Next() {
+		var i WorkspaceAccessRequest
+		if err := rows.Scan(
+			&i.ID,
+			&i.WorkspaceID,
+			&i.OrganizationID,
+			&i.RequesterID,
+			&i.Reason,
+			&i.Duration,
+			&i.Status,
+			&i.CreatedAt,
+			&i.AnsweredAt,
+			&i.AnsweredBy,
+			&i.ShareExpiresAt,
+			&i.ShareEndedAt,
+			&i.ShareEndCause,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const deleteStaleWorkspaceAgentContextResources = `-- name: DeleteStaleWorkspaceAgentContextResources :exec

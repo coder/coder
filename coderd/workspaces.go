@@ -2823,6 +2823,9 @@ func (api *API) patchWorkspaceACL(rw http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return xerrors.Errorf("update workspace ACL by ID: %w", err)
 		}
+		if err := api.endRequestedShares(ctx, tx, workspace.ID, removedShareUsers(req)); err != nil {
+			return err
+		}
 		workspace, err = tx.GetWorkspaceByID(ctx, workspace.ID)
 		if err != nil {
 			return xerrors.Errorf("get updated workspace by ID: %w", err)
@@ -2887,6 +2890,9 @@ func (api *API) deleteWorkspaceACL(rw http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return xerrors.Errorf("delete workspace by ID: %w", err)
 		}
+		if err := api.endRequestedShares(ctx, tx, workspace.ID, nil); err != nil {
+			return err
+		}
 
 		workspace, err = tx.GetWorkspaceByID(ctx, workspace.ID)
 		if err != nil {
@@ -2905,10 +2911,6 @@ func (api *API) deleteWorkspaceACL(rw http.ResponseWriter, r *http.Request) {
 	httpapi.Write(ctx, rw, http.StatusNoContent, nil)
 }
 
-// allowWorkspaceSharing enforces the workspace-sharing gate for an
-// organization. It writes an HTTP error response and returns false if
-// sharing is disabled or the org lookup fails; otherwise it returns
-// true.
 // WorkspaceShareMaxDuration is the longest time a share with an end time can
 // last.
 const WorkspaceShareMaxDuration = 2 * time.Hour
@@ -2982,6 +2984,10 @@ func addsShareEntry(req codersdk.UpdateWorkspaceACL) bool {
 	return false
 }
 
+// allowWorkspaceSharing enforces the workspace-sharing gate for an
+// organization. It writes an HTTP error response and returns false if
+// sharing is disabled or the org lookup fails; otherwise it returns
+// true.
 func (api *API) allowWorkspaceSharing(ctx context.Context, rw http.ResponseWriter, organizationID uuid.UUID) bool {
 	//nolint:gocritic // Use system context so this check doesn’t
 	// depend on the caller having organization:read.

@@ -11,6 +11,7 @@ package sharescenario
 
 import (
 	"context"
+	"database/sql"
 	"testing"
 
 	"github.com/google/uuid"
@@ -21,6 +22,7 @@ import (
 	"github.com/coder/coder/v2/coderd/coderdtest"
 	"github.com/coder/coder/v2/coderd/database"
 	"github.com/coder/coder/v2/coderd/database/dbfake"
+	"github.com/coder/coder/v2/coderd/database/dbtestutil"
 	"github.com/coder/coder/v2/coderd/rbac"
 	"github.com/coder/coder/v2/coderd/shareexpiry"
 	"github.com/coder/coder/v2/codersdk"
@@ -39,6 +41,7 @@ type Scenario struct {
 	Cleaner  *shareexpiry.Cleaner
 	Metrics  *prometheus.Registry
 	DB       database.Store
+	sqlDB    *sql.DB
 	OrgID    uuid.UUID
 
 	// first is the first user of the deployment. It sets the scenario up
@@ -102,10 +105,15 @@ func New(t *testing.T, opts ...Option) *Scenario {
 	}
 
 	auditor := audit.NewMock()
+	// The harness keeps the SQL connection so Advance can move the stored
+	// times of access requests, which no query does.
+	store, ps, sqlDB := dbtestutil.NewDBWithSQLDB(t)
 	client, _, api, first := coderdenttest.NewWithAPI(t, &coderdenttest.Options{
 		Options: &coderdtest.Options{
 			DeploymentValues: cfg.deploymentValues,
 			Auditor:          auditor,
+			Database:         store,
+			Pubsub:           ps,
 		},
 	})
 	db := api.Database
@@ -120,6 +128,7 @@ func New(t *testing.T, opts ...Option) *Scenario {
 		Cleaner:  cleaner,
 		Metrics:  metrics,
 		DB:       db,
+		sqlDB:    sqlDB,
 		OrgID:    first.OrganizationID,
 		first:    client,
 	}

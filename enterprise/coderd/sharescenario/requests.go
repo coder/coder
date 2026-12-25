@@ -4,6 +4,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/google/uuid"
 	"golang.org/x/xerrors"
 
 	"github.com/coder/coder/v2/codersdk"
@@ -70,4 +71,62 @@ func (*Scenario) SeesNoRequest(viewer *User, ws *Workspace, requester *User) Con
 		}
 		return nil
 	}
+}
+
+func (s *Scenario) answer(u *User, request codersdk.WorkspaceAccessRequest, verb string, call func(context.Context, uuid.UUID) (codersdk.WorkspaceAccessRequest, error)) error {
+	ctx := testutil.Context(s.t, testutil.WaitLong)
+	_, err := call(ctx, request.ID)
+	s.Recorder.Record(recordTest, "%s %s the request by %s for %s: %s", u.Username, verb, request.RequesterName, request.WorkspaceName, outcome(err))
+	return err
+}
+
+// Accept accepts the request, acting as u.
+func (s *Scenario) Accept(u *User, request codersdk.WorkspaceAccessRequest) error {
+	return s.answer(u, request, "accepts", codersdk.NewExperimentalClient(u.Client).AcceptWorkspaceAccessRequest)
+}
+
+// Decline declines the request, acting as u.
+func (s *Scenario) Decline(u *User, request codersdk.WorkspaceAccessRequest) error {
+	return s.answer(u, request, "declines", codersdk.NewExperimentalClient(u.Client).DeclineWorkspaceAccessRequest)
+}
+
+// Withdraw withdraws the request, acting as u.
+func (s *Scenario) Withdraw(u *User, request codersdk.WorkspaceAccessRequest) error {
+	return s.answer(u, request, "withdraws", codersdk.NewExperimentalClient(u.Client).WithdrawWorkspaceAccessRequest)
+}
+
+// RequestedShareEnded passes when the requester's latest request for the
+// workspace was accepted and its access has since ended for the given
+// cause.
+func (*Scenario) RequestedShareEnded(viewer *User, ws *Workspace, requester *User, cause codersdk.WorkspaceShareEndCause) Condition {
+	return func(ctx context.Context) error {
+		requests, err := codersdk.NewExperimentalClient(viewer.Client).WorkspaceAccessRequests(ctx)
+		if err != nil {
+			return xerrors.Errorf("%s lists requests: %w", viewer.Username, err)
+		}
+		request, ok := findRequest(requests, ws, requester)
+		if !ok {
+			return xerrors.Errorf("%s sees no request by %s for %s", viewer.Username, requester.Username, ws.Name)
+		}
+		if request.ShareEndedAt == nil {
+			return xerrors.Errorf("the access from the request by %s for %s has not ended, want it ended as %q", requester.Username, ws.Name, cause)
+		}
+		if request.ShareEndCause != cause {
+			return xerrors.Errorf("the access from the request by %s for %s ended as %q, want %q", requester.Username, ws.Name, request.ShareEndCause, cause)
+		}
+		return nil
+	}
+}
+
+// DisableSharing turns workspace sharing off for the organization.
+func (s *Scenario) DisableSharing() {
+	s.t.Helper()
+	ctx := testutil.Context(s.t, testutil.WaitLong)
+	_, err := s.first.PatchWorkspaceSharingSettings(ctx, s.OrgID.String(), codersdk.UpdateWorkspaceSharingSettingsRequest{
+		ShareableWorkspaceOwners: codersdk.ShareableWorkspaceOwnersNone,
+	})
+	if err != nil {
+		s.t.Fatalf("disable sharing: %v", err)
+	}
+	s.Recorder.Record(recordTest, "workspace sharing disabled for the organization")
 }

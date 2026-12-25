@@ -9,6 +9,7 @@ package shareexpiry
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"net/http"
 	"sync/atomic"
@@ -28,6 +29,10 @@ import (
 
 // Interval is how often the cleaner looks for ended entries.
 const Interval = time.Minute
+
+// RequestTimeout is how long an access request waits for an answer before
+// the cleaner closes it.
+const RequestTimeout = 24 * time.Hour
 
 // CauseExpired is the cause recorded for an entry that reached its end
 // time.
@@ -61,6 +66,9 @@ type Result struct {
 	Skipped      bool
 	SharesEnded  int
 	TimedSharing int64
+	// RequestsTimedOut counts the access requests that nobody answered in
+	// time.
+	RequestsTimedOut int
 }
 
 type Option func(*Cleaner)
@@ -178,8 +186,9 @@ func (c *Cleaner) RunOnce(ctx context.Context) (Result, error) {
 	now := dbtime.Time(start).UTC()
 
 	var (
-		result Result
-		ended  []endedShare
+		result   Result
+		ended    []endedShare
+		timedOut []database.WorkspaceAccessRequest
 	)
 	err := c.db.InTx(func(tx database.Store) error {
 		ok, err := tx.TryAcquireLock(ctx, database.LockIDWorkspaceShareExpiry)
@@ -201,6 +210,7 @@ func (c *Cleaner) RunOnce(ctx context.Context) (Result, error) {
 			for id, entry := range workspace.UserACL {
 				before.UserACL[id] = entry
 			}
+			var endedUsers []uuid.UUID
 			for id, entry := range before.UserACL {
 				if !entry.Ended(now) {
 					continue
@@ -209,6 +219,8 @@ func (c *Cleaner) RunOnce(ctx context.Context) (Result, error) {
 				userID, err := uuid.Parse(id)
 				if err != nil {
 					c.logger.Warn(ctx, "ended share entry has an invalid user id", slog.F("workspace_id", workspace.ID), slog.Error(err))
+				} else {
+					endedUsers = append(endedUsers, userID)
 				}
 				ended = append(ended, endedShare{workspace: workspace, before: before, userID: userID, expiresAt: entry.ExpiresAt})
 			}
@@ -220,6 +232,29 @@ func (c *Cleaner) RunOnce(ctx context.Context) (Result, error) {
 			if err != nil {
 				return xerrors.Errorf("update share list of workspace %s: %w", workspace.ID, err)
 			}
+			if len(endedUsers) == 0 {
+				continue
+			}
+			// An entry that came from an accepted request is found by its
+			// workspace and user. The entry itself does not name the request.
+			_, err = tx.EndWorkspaceAccessRequestShares(ctx, database.EndWorkspaceAccessRequestSharesParams{
+				WorkspaceID:   workspace.ID,
+				AllRequesters: false,
+				RequesterIds:  endedUsers,
+				EndedAt:       sql.NullTime{Time: now, Valid: true},
+				Cause:         database.NullWorkspaceShareEndCause{WorkspaceShareEndCause: database.WorkspaceShareEndCauseExpired, Valid: true},
+			})
+			if err != nil {
+				return xerrors.Errorf("end requested shares of workspace %s: %w", workspace.ID, err)
+			}
+		}
+
+		timedOut, err = tx.TimeOutWorkspaceAccessRequests(ctx, database.TimeOutWorkspaceAccessRequestsParams{
+			Now:           sql.NullTime{Time: now, Valid: true},
+			CreatedBefore: now.Add(-RequestTimeout),
+		})
+		if err != nil {
+			return xerrors.Errorf("time out access requests: %w", err)
 		}
 
 		result.TimedSharing, err = tx.CountWorkspaceTimedShares(ctx)
@@ -241,7 +276,17 @@ func (c *Cleaner) RunOnce(ctx context.Context) (Result, error) {
 	for _, share := range ended {
 		c.record(ctx, share, now)
 	}
+	for _, request := range timedOut {
+		c.logger.Info(ctx, "workspace access request timed out",
+			slog.F("request_id", request.ID),
+			slog.F("workspace_id", request.WorkspaceID),
+			slog.F("organization_id", request.OrganizationID),
+			slog.F("requester_id", request.RequesterID),
+			slog.F("created_at", request.CreatedAt),
+		)
+	}
 	result.SharesEnded = len(ended)
+	result.RequestsTimedOut = len(timedOut)
 	c.timedShares.Set(float64(result.TimedSharing))
 	c.passDuration.WithLabelValues("true").Observe(c.clk.Since(start).Seconds())
 	return result, nil

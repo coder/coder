@@ -2,14 +2,19 @@ package coderd
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
 	"time"
 
+	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
+	"golang.org/x/xerrors"
 
 	"github.com/coder/coder/v2/coderd/database"
+	"github.com/coder/coder/v2/coderd/database/db2sdk"
 	"github.com/coder/coder/v2/coderd/database/dbauthz"
 	"github.com/coder/coder/v2/coderd/database/dbtime"
 	"github.com/coder/coder/v2/coderd/httpapi"
@@ -236,4 +241,198 @@ func (api *API) convertWorkspaceAccessRequests(ctx context.Context, requests []d
 		converted = append(converted, out)
 	}
 	return converted, nil
+}
+
+// removedShareUsers returns the users the update removes from the share
+// list.
+func removedShareUsers(req codersdk.UpdateWorkspaceACL) []uuid.UUID {
+	removed := []uuid.UUID{}
+	for id, role := range req.UserRoles {
+		if role != codersdk.WorkspaceRoleDeleted {
+			continue
+		}
+		if userID, err := uuid.Parse(id); err == nil {
+			removed = append(removed, userID)
+		}
+	}
+	return removed
+}
+
+// endRequestedShares records on accepted requests that their access was
+// removed before its end time. A nil list of requesters means all of them.
+func (api *API) endRequestedShares(ctx context.Context, tx database.Store, workspaceID uuid.UUID, requesters []uuid.UUID) error {
+	if !api.Experiments.Enabled(codersdk.ExperimentWorkspaceAccessRequests) {
+		return nil
+	}
+	if requesters != nil && len(requesters) == 0 {
+		return nil
+	}
+	_, err := tx.EndWorkspaceAccessRequestShares(ctx, database.EndWorkspaceAccessRequestSharesParams{
+		WorkspaceID:   workspaceID,
+		AllRequesters: requesters == nil,
+		RequesterIds:  requesters,
+		EndedAt:       sql.NullTime{Time: dbtime.Now(), Valid: true},
+		Cause:         database.NullWorkspaceShareEndCause{WorkspaceShareEndCause: database.WorkspaceShareEndCauseRevoked, Valid: true},
+	})
+	if err != nil {
+		return xerrors.Errorf("end requested shares: %w", err)
+	}
+	return nil
+}
+
+// @Summary Accept a workspace access request
+// @Description Gives the requester access to the workspace for the time they asked
+// @Description for, counted from this call. Only the workspace owner can accept, and
+// @Description only while the request is waiting.
+// @ID accept-a-workspace-access-request
+// @Security CoderSessionToken
+// @Produce json
+// @Tags Workspaces
+// @Param request path string true "Access request ID" format(uuid)
+// @Success 200 {object} codersdk.WorkspaceAccessRequest
+// @Router /api/experimental/workspace-access-requests/{request}/accept [post]
+func (api *API) acceptWorkspaceAccessRequest(rw http.ResponseWriter, r *http.Request) {
+	api.answerWorkspaceAccessRequest(rw, r, database.WorkspaceAccessRequestStatusAccepted)
+}
+
+// @Summary Decline a workspace access request
+// @Description Refuses a waiting access request. Only the workspace owner can
+// @Description decline. The requester gets no access and can ask again.
+// @ID decline-a-workspace-access-request
+// @Security CoderSessionToken
+// @Produce json
+// @Tags Workspaces
+// @Param request path string true "Access request ID" format(uuid)
+// @Success 200 {object} codersdk.WorkspaceAccessRequest
+// @Router /api/experimental/workspace-access-requests/{request}/decline [post]
+func (api *API) declineWorkspaceAccessRequest(rw http.ResponseWriter, r *http.Request) {
+	api.answerWorkspaceAccessRequest(rw, r, database.WorkspaceAccessRequestStatusDeclined)
+}
+
+// @Summary Withdraw a workspace access request
+// @Description Takes back an access request that is still waiting. Only the user who
+// @Description made the request can withdraw it.
+// @ID withdraw-a-workspace-access-request
+// @Security CoderSessionToken
+// @Produce json
+// @Tags Workspaces
+// @Param request path string true "Access request ID" format(uuid)
+// @Success 200 {object} codersdk.WorkspaceAccessRequest
+// @Router /api/experimental/workspace-access-requests/{request}/withdraw [post]
+func (api *API) withdrawWorkspaceAccessRequest(rw http.ResponseWriter, r *http.Request) {
+	api.answerWorkspaceAccessRequest(rw, r, database.WorkspaceAccessRequestStatusWithdrawn)
+}
+
+func (api *API) answerWorkspaceAccessRequest(rw http.ResponseWriter, r *http.Request, status database.WorkspaceAccessRequestStatus) {
+	var (
+		ctx    = r.Context()
+		apiKey = httpmw.APIKey(r)
+	)
+
+	id, err := uuid.Parse(chi.URLParam(r, "request"))
+	if err != nil {
+		httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{
+			Message: "Invalid access request ID.",
+			Detail:  err.Error(),
+		})
+		return
+	}
+	request, err := api.Database.GetWorkspaceAccessRequestByID(ctx, id)
+	if httpapi.Is404Error(err) {
+		httpapi.ResourceNotFound(rw)
+		return
+	}
+	if err != nil {
+		httpapi.InternalServerError(rw, err)
+		return
+	}
+	workspace, err := api.Database.GetWorkspaceByID(ctx, request.WorkspaceID)
+	if httpapi.Is404Error(err) {
+		httpapi.ResourceNotFound(rw)
+		return
+	}
+	if err != nil {
+		httpapi.InternalServerError(rw, err)
+		return
+	}
+
+	// An admin can share any workspace, so the permission check alone
+	// would let the admin accept their own request.
+	if status == database.WorkspaceAccessRequestStatusWithdrawn {
+		if request.RequesterID != apiKey.UserID {
+			httpapi.Write(ctx, rw, http.StatusForbidden, codersdk.Response{
+				Message: "Only the user who made this request can withdraw it.",
+			})
+			return
+		}
+	} else if workspace.OwnerID != apiKey.UserID {
+		httpapi.Write(ctx, rw, http.StatusForbidden, codersdk.Response{
+			Message: "Only the owner of this workspace can answer this request.",
+		})
+		return
+	}
+
+	accept := status == database.WorkspaceAccessRequestStatusAccepted
+	if accept && !api.allowWorkspaceSharing(ctx, rw, workspace.OrganizationID) {
+		return
+	}
+
+	now := dbtime.Now()
+	// The time counts from the answer, not from the request, so the
+	// requester gets all of it however long the owner took.
+	arg := database.AnswerWorkspaceAccessRequestParams{
+		ID:             request.ID,
+		Status:         status,
+		AnsweredAt:     sql.NullTime{Time: now, Valid: true},
+		AnsweredBy:     uuid.NullUUID{UUID: apiKey.UserID, Valid: true},
+		ShareExpiresAt: sql.NullTime{Time: now.Add(time.Duration(request.Duration)), Valid: accept},
+	}
+
+	err = api.Database.InTx(func(tx database.Store) error {
+		var err error
+		request, err = tx.AnswerWorkspaceAccessRequest(ctx, arg)
+		if err != nil {
+			return err
+		}
+		if !accept {
+			return nil
+		}
+		workspace, err := tx.GetWorkspaceByID(ctx, request.WorkspaceID)
+		if err != nil {
+			return xerrors.Errorf("get workspace: %w", err)
+		}
+		if workspace.UserACL == nil {
+			workspace.UserACL = database.WorkspaceACL{}
+		}
+		workspace.UserACL[request.RequesterID.String()] = database.WorkspaceACLEntry{
+			Permissions: db2sdk.WorkspaceRoleActions(codersdk.WorkspaceRoleUse),
+			ExpiresAt:   arg.ShareExpiresAt.Time,
+		}
+		err = tx.UpdateWorkspaceACLByID(ctx, database.UpdateWorkspaceACLByIDParams{
+			ID:       workspace.ID,
+			UserACL:  workspace.UserACL,
+			GroupACL: workspace.GroupACL,
+		})
+		if err != nil {
+			return xerrors.Errorf("update share list: %w", err)
+		}
+		return nil
+	}, nil)
+	if errors.Is(err, sql.ErrNoRows) {
+		httpapi.Write(ctx, rw, http.StatusConflict, codersdk.Response{
+			Message: "This request is no longer waiting for an answer.",
+		})
+		return
+	}
+	if err != nil {
+		httpapi.InternalServerError(rw, err)
+		return
+	}
+
+	converted, err := api.convertWorkspaceAccessRequests(ctx, []database.WorkspaceAccessRequest{request})
+	if err != nil {
+		httpapi.InternalServerError(rw, err)
+		return
+	}
+	httpapi.Write(ctx, rw, http.StatusOK, converted[0])
 }
