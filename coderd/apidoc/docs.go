@@ -19618,7 +19618,7 @@ const docTemplate = `{
                 ]
             },
             "patch": {
-                "description": "Grants, changes, or removes access to a workspace for users and groups, as maps of user or group ID to role in ` + "`" + `user_roles` + "`" + ` and ` + "`" + `group_roles` + "`" + `.\nThe role is ` + "`" + `admin` + "`" + ` or ` + "`" + `use` + "`" + `, and an empty string removes the entry.\nReturns ` + "`" + `403` + "`" + ` if workspace sharing is turned off for the organization, and ` + "`" + `400` + "`" + ` if you change your own role without permission to share any workspace in the organization.\nWith owner workspace access disabled and the ` + "`" + `workspace-access-requests` + "`" + ` experiment on, only the workspace owner can add an entry: adding yourself returns ` + "`" + `400` + "`" + ` and adding anyone else to a workspace you do not own returns ` + "`" + `403` + "`" + `.\nRequires permission to share the workspace.",
+                "description": "Grants, changes, or removes access to a workspace for users and groups, as maps of user or group ID to role in ` + "`" + `user_roles` + "`" + ` and ` + "`" + `group_roles` + "`" + `.\nThe role is ` + "`" + `admin` + "`" + ` or ` + "`" + `use` + "`" + `, and an empty string removes the entry.\nReturns ` + "`" + `403` + "`" + ` if workspace sharing is turned off for the organization, and ` + "`" + `400` + "`" + ` if you change your own role without permission to share any workspace in the organization.\nWith owner workspace access disabled and the ` + "`" + `workspace-access-requests` + "`" + ` experiment on, only the workspace owner can add an entry: adding yourself returns ` + "`" + `400` + "`" + ` and adding anyone else to a workspace you do not own returns ` + "`" + `403` + "`" + `.\nWith that experiment on, ` + "`" + `user_durations_seconds` + "`" + ` gives a user access that ends by itself. Returns ` + "`" + `400` + "`" + ` if a duration is not more than zero, is longer than the maximum, or names a user who is not given a role.\nRequires permission to share the workspace.",
                 "consumes": [
                     "application/json"
                 ],
@@ -36730,6 +36730,14 @@ const docTemplate = `{
                         "$ref": "#/definitions/codersdk.WorkspaceRole"
                     }
                 },
+                "user_durations_seconds": {
+                    "description": "A mapping from user UUIDs to the number of seconds their access\nlasts. Each user must also be given a role in UserRoles. A user who\nis not named here gets access with no end.",
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "integer",
+                        "format": "int64"
+                    }
+                },
                 "user_roles": {
                     "description": "A mapping from valid user UUIDs to the workspace role they should be\ngranted. To remove a user from the workspace, use \"\" as the role (available\nas a constant named codersdk.WorkspaceRoleDeleted)",
                     "type": "object",
@@ -39313,6 +39321,11 @@ const docTemplate = `{
                 "avatar_url": {
                     "type": "string",
                     "format": "uri"
+                },
+                "expires_at": {
+                    "description": "ExpiresAt is when this user's access ends by itself. It is not set\nfor access that has no end.",
+                    "type": "string",
+                    "format": "date-time"
                 },
                 "id": {
                     "type": "string",

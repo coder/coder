@@ -835,6 +835,9 @@ type WorkspaceGroup struct {
 type WorkspaceUser struct {
 	MinimalUser
 	Role WorkspaceRole `json:"role" enums:"admin,use"`
+	// ExpiresAt is when this user's access ends by itself. It is not set
+	// for access that has no end.
+	ExpiresAt *time.Time `json:"expires_at,omitempty" format:"date-time"`
 }
 
 type SharedWorkspaceActor struct {
@@ -882,6 +885,10 @@ type UpdateWorkspaceACL struct {
 	// granted. To remove a group from the workspace, use "" as the role (available
 	// as a constant named codersdk.WorkspaceRoleDeleted)
 	GroupRoles map[string]WorkspaceRole `json:"group_roles,omitempty"`
+	// A mapping from user UUIDs to the number of seconds their access
+	// lasts. Each user must also be given a role in UserRoles. A user who
+	// is not named here gets access with no end.
+	UserDurationsSeconds map[string]int64 `json:"user_durations_seconds,omitempty"`
 }
 
 func (c *Client) UpdateWorkspaceACL(ctx context.Context, workspaceID uuid.UUID, req UpdateWorkspaceACL) error {

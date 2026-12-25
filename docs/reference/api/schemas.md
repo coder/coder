@@ -19697,6 +19697,10 @@ If the schedule is empty, the user will be updated to use the default schedule.|
     "property1": "admin",
     "property2": "admin"
   },
+  "user_durations_seconds": {
+    "property1": 0,
+    "property2": 0
+  },
   "user_roles": {
     "property1": "admin",
     "property2": "admin"
@@ -19706,12 +19710,14 @@ If the schedule is empty, the user will be updated to use the default schedule.|
 
 ### Properties
 
-| Name               | Type                                             | Required | Restrictions | Description                                                                                                                                                                                           |
-|--------------------|--------------------------------------------------|----------|--------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `group_roles`      | object                                           | false    |              | A mapping from valid group UUIDs to the workspace role they should be granted. To remove a group from the workspace, use "" as the role (available as a constant named codersdk.WorkspaceRoleDeleted) |
-| » `[any property]` | [codersdk.WorkspaceRole](#codersdkworkspacerole) | false    |              |                                                                                                                                                                                                       |
-| `user_roles`       | object                                           | false    |              | A mapping from valid user UUIDs to the workspace role they should be granted. To remove a user from the workspace, use "" as the role (available as a constant named codersdk.WorkspaceRoleDeleted)   |
-| » `[any property]` | [codersdk.WorkspaceRole](#codersdkworkspacerole) | false    |              |                                                                                                                                                                                                       |
+| Name                     | Type                                             | Required | Restrictions | Description                                                                                                                                                                                           |
+|--------------------------|--------------------------------------------------|----------|--------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `group_roles`            | object                                           | false    |              | A mapping from valid group UUIDs to the workspace role they should be granted. To remove a group from the workspace, use "" as the role (available as a constant named codersdk.WorkspaceRoleDeleted) |
+| » `[any property]`       | [codersdk.WorkspaceRole](#codersdkworkspacerole) | false    |              |                                                                                                                                                                                                       |
+| `user_durations_seconds` | object                                           | false    |              | A mapping from user UUIDs to the number of seconds their access lasts. Each user must also be given a role in UserRoles. A user who is not named here gets access with no end.                        |
+| » `[any property]`       | integer                                          | false    |              |                                                                                                                                                                                                       |
+| `user_roles`             | object                                           | false    |              | A mapping from valid user UUIDs to the workspace role they should be granted. To remove a user from the workspace, use "" as the role (available as a constant named codersdk.WorkspaceRoleDeleted)   |
+| » `[any property]`       | [codersdk.WorkspaceRole](#codersdkworkspacerole) | false    |              |                                                                                                                                                                                                       |
 
 ## codersdk.UpdateWorkspaceAutomaticUpdatesRequest
 
@@ -21146,6 +21152,7 @@ Deprecated: use `shareable_workspace_owners` instead|
   "users": [
     {
       "avatar_url": "http://example.com",
+      "expires_at": "2019-08-24T14:15:22Z",
       "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
       "name": "string",
       "role": "admin",
@@ -23157,6 +23164,7 @@ Deprecated: use `shareable_workspace_owners` instead|
 ```json
 {
   "avatar_url": "http://example.com",
+  "expires_at": "2019-08-24T14:15:22Z",
   "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
   "name": "string",
   "role": "admin",
@@ -23166,13 +23174,14 @@ Deprecated: use `shareable_workspace_owners` instead|
 
 ### Properties
 
-| Name         | Type                                             | Required | Restrictions | Description |
-|--------------|--------------------------------------------------|----------|--------------|-------------|
-| `avatar_url` | string                                           | false    |              |             |
-| `id`         | string                                           | true     |              |             |
-| `name`       | string                                           | false    |              |             |
-| `role`       | [codersdk.WorkspaceRole](#codersdkworkspacerole) | false    |              |             |
-| `username`   | string                                           | true     |              |             |
+| Name         | Type                                             | Required | Restrictions | Description                                                                                     |
+|--------------|--------------------------------------------------|----------|--------------|-------------------------------------------------------------------------------------------------|
+| `avatar_url` | string                                           | false    |              |                                                                                                 |
+| `expires_at` | string                                           | false    |              | Expires at is when this user's access ends by itself. It is not set for access that has no end. |
+| `id`         | string                                           | true     |              |                                                                                                 |
+| `name`       | string                                           | false    |              |                                                                                                 |
+| `role`       | [codersdk.WorkspaceRole](#codersdkworkspacerole) | false    |              |                                                                                                 |
+| `username`   | string                                           | true     |              |                                                                                                 |
 
 #### Enumerated Values
 

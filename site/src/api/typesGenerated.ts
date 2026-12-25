@@ -12890,6 +12890,12 @@ export interface UpdateWorkspaceACL {
 	 * as a constant named codersdk.WorkspaceRoleDeleted)
 	 */
 	readonly group_roles?: Record<string, WorkspaceRole>;
+	/**
+	 * A mapping from user UUIDs to the number of seconds their access
+	 * lasts. Each user must also be given a role in UserRoles. A user who
+	 * is not named here gets access with no end.
+	 */
+	readonly user_durations_seconds?: Record<string, number>;
 }
 
 // From codersdk/workspaces.go
@@ -14747,6 +14753,11 @@ export const WorkspaceTransitions: WorkspaceTransition[] = [
 // From codersdk/workspaces.go
 export interface WorkspaceUser extends MinimalUser {
 	readonly role: WorkspaceRole;
+	/**
+	 * ExpiresAt is when this user's access ends by itself. It is not set
+	 * for access that has no end.
+	 */
+	readonly expires_at?: string;
 }
 
 // From codersdk/workspaces.go
