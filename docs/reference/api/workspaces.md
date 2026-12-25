@@ -1945,6 +1945,7 @@ Users appear with only their ID, username, name, and avatar, and groups with onl
   "users": [
     {
       "avatar_url": "http://example.com",
+      "expires_at": "2019-08-24T14:15:22Z",
       "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
       "name": "string",
       "role": "admin",
@@ -2009,6 +2010,7 @@ Grants, changes, or removes access to a workspace for users and groups, as maps 
 The role is `admin` or `use`, and an empty string removes the entry.
 Returns `403` if workspace sharing is turned off for the organization, and `400` if you change your own role without permission to share any workspace in the organization.
 With owner workspace access disabled and the `workspace-access-requests` experiment on, only the workspace owner can add an entry: adding yourself returns `400` and adding anyone else to a workspace you do not own returns `403`.
+With that experiment on, `user_durations_seconds` gives a user access that ends by itself. Returns `400` if a duration is not more than zero, is longer than the maximum, or names a user who is not given a role.
 Requires permission to share the workspace.
 
 > Body parameter
@@ -2018,6 +2020,10 @@ Requires permission to share the workspace.
   "group_roles": {
     "property1": "admin",
     "property2": "admin"
+  },
+  "user_durations_seconds": {
+    "property1": 0,
+    "property2": 0
   },
   "user_roles": {
     "property1": "admin",
