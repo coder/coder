@@ -6626,7 +6626,6 @@ export type Experiment =
 	| "chat-project-sharing"
 	| "chat-stage-metrics"
 	| "chat-virtual-desktop"
-	| "enable-ai-workspace-debug"
 	| "example"
 	| "mcp-server-http"
 	| "mcp-server-producer-events"
@@ -6708,7 +6707,6 @@ export const Experiments: Experiment[] = [
 	"chat-project-sharing",
 	"chat-stage-metrics",
 	"chat-virtual-desktop",
-	"enable-ai-workspace-debug",
 	"example",
 	"mcp-server-http",
 	"mcp-server-producer-events",
@@ -14404,18 +14402,6 @@ export type WorkspaceBuildDeadlineSourceType =
 
 export const WorkspaceBuildDeadlineSourceTypes: WorkspaceBuildDeadlineSourceType[] =
 	["app", "chat_heartbeat", "chat_workspace_upload", "connection"];
-
-// From codersdk/workspacebuilds.go
-/**
- * WorkspaceBuildDebugEventRequest is the request body for
- * POST /api/v2/workspacebuilds/{workspacebuild}/debug-events.
- */
-export interface WorkspaceBuildDebugEventRequest {
-	/**
-	 * Identifies this click so a later step of the funnel can be attributed to it.
-	 */
-	readonly id: string;
-}
 
 // From codersdk/workspacebuilds.go
 /**
