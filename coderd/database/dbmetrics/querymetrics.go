@@ -1872,6 +1872,46 @@ func (m queryMetricsStore) GetChatGatewayAPIKey(ctx context.Context, arg databas
 	return r0, r1
 }
 
+func (m queryMetricsStore) GetChatGenerationBoundaries(ctx context.Context, arg database.GetChatGenerationBoundariesParams) ([]database.GetChatGenerationBoundariesRow, error) {
+	start := time.Now()
+	r0, r1 := m.s.GetChatGenerationBoundaries(ctx, arg)
+	m.queryLatencies.WithLabelValues("GetChatGenerationBoundaries").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "GetChatGenerationBoundaries").Inc()
+	return r0, r1
+}
+
+func (m queryMetricsStore) GetChatGenerationFirstAssistant(ctx context.Context, arg database.GetChatGenerationFirstAssistantParams) (database.GetChatGenerationFirstAssistantRow, error) {
+	start := time.Now()
+	r0, r1 := m.s.GetChatGenerationFirstAssistant(ctx, arg)
+	m.queryLatencies.WithLabelValues("GetChatGenerationFirstAssistant").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "GetChatGenerationFirstAssistant").Inc()
+	return r0, r1
+}
+
+func (m queryMetricsStore) GetChatGenerationPromptID(ctx context.Context, chatID uuid.UUID) (int64, error) {
+	start := time.Now()
+	r0, r1 := m.s.GetChatGenerationPromptID(ctx, chatID)
+	m.queryLatencies.WithLabelValues("GetChatGenerationPromptID").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "GetChatGenerationPromptID").Inc()
+	return r0, r1
+}
+
+func (m queryMetricsStore) GetChatGenerationState(ctx context.Context, chatID uuid.UUID) (database.GetChatGenerationStateRow, error) {
+	start := time.Now()
+	r0, r1 := m.s.GetChatGenerationState(ctx, chatID)
+	m.queryLatencies.WithLabelValues("GetChatGenerationState").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "GetChatGenerationState").Inc()
+	return r0, r1
+}
+
+func (m queryMetricsStore) GetChatGenerationToolResults(ctx context.Context, arg database.GetChatGenerationToolResultsParams) ([]database.GetChatGenerationToolResultsRow, error) {
+	start := time.Now()
+	r0, r1 := m.s.GetChatGenerationToolResults(ctx, arg)
+	m.queryLatencies.WithLabelValues("GetChatGenerationToolResults").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "GetChatGenerationToolResults").Inc()
+	return r0, r1
+}
+
 func (m queryMetricsStore) GetChatHeartbeat(ctx context.Context, arg database.GetChatHeartbeatParams) (database.ChatHeartbeat, error) {
 	start := time.Now()
 	r0, r1 := m.s.GetChatHeartbeat(ctx, arg)

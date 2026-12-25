@@ -12725,6 +12725,301 @@ func (q *sqlQuerier) GetChatFamilyIDsByRootID(ctx context.Context, id uuid.UUID)
 	return items, nil
 }
 
+const getChatGenerationBoundaries = `-- name: GetChatGenerationBoundaries :many
+SELECT
+    id,
+    role,
+    content_version,
+    content
+FROM chat_messages
+WHERE chat_id = (SELECT $1::uuid)
+  AND compressed
+  AND NOT deleted
+  AND visibility IN ('user', 'both')
+  AND CASE WHEN $2::bigint > 0 THEN id < $2::bigint ELSE true END
+ORDER BY id DESC
+LIMIT $3::int
+`
+
+type GetChatGenerationBoundariesParams struct {
+	ChatID   uuid.UUID `db:"chat_id" json:"chat_id"`
+	BeforeID int64     `db:"before_id" json:"before_id"`
+	PageSize int32     `db:"page_size" json:"page_size"`
+}
+
+type GetChatGenerationBoundariesRow struct {
+	ID             int64                 `db:"id" json:"id"`
+	Role           ChatMessageRole       `db:"role" json:"role"`
+	ContentVersion int16                 `db:"content_version" json:"content_version"`
+	Content        pqtype.NullRawMessage `db:"content" json:"content"`
+}
+
+// Returns the latest visible compressed rows strictly before @before_id
+// (pass 0 for no upper bound), newest first. Used by the generation loop
+// to locate the compaction context boundary.
+func (q *sqlQuerier) GetChatGenerationBoundaries(ctx context.Context, arg GetChatGenerationBoundariesParams) ([]GetChatGenerationBoundariesRow, error) {
+	rows, err := q.db.QueryContext(ctx, getChatGenerationBoundaries, arg.ChatID, arg.BeforeID, arg.PageSize)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []GetChatGenerationBoundariesRow
+	for rows.Next() {
+		var i GetChatGenerationBoundariesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Role,
+			&i.ContentVersion,
+			&i.Content,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const getChatGenerationFirstAssistant = `-- name: GetChatGenerationFirstAssistant :one
+SELECT
+    id,
+    input_tokens,
+    output_tokens,
+    total_tokens,
+    reasoning_tokens,
+    cache_creation_tokens,
+    cache_read_tokens
+FROM chat_messages
+WHERE chat_id = (SELECT $1::uuid)
+  AND role = 'assistant'
+  AND NOT compressed
+  AND NOT deleted
+  AND visibility IN ('user', 'both')
+  AND id > $2::bigint
+ORDER BY id ASC
+LIMIT 1
+`
+
+type GetChatGenerationFirstAssistantParams struct {
+	ChatID  uuid.UUID `db:"chat_id" json:"chat_id"`
+	AfterID int64     `db:"after_id" json:"after_id"`
+}
+
+type GetChatGenerationFirstAssistantRow struct {
+	ID                  int64         `db:"id" json:"id"`
+	InputTokens         sql.NullInt64 `db:"input_tokens" json:"input_tokens"`
+	OutputTokens        sql.NullInt64 `db:"output_tokens" json:"output_tokens"`
+	TotalTokens         sql.NullInt64 `db:"total_tokens" json:"total_tokens"`
+	ReasoningTokens     sql.NullInt64 `db:"reasoning_tokens" json:"reasoning_tokens"`
+	CacheCreationTokens sql.NullInt64 `db:"cache_creation_tokens" json:"cache_creation_tokens"`
+	CacheReadTokens     sql.NullInt64 `db:"cache_read_tokens" json:"cache_read_tokens"`
+}
+
+// Returns the earliest uncompressed visible assistant message after @after_id.
+// Only the token-count fields are needed (usage accounting).
+func (q *sqlQuerier) GetChatGenerationFirstAssistant(ctx context.Context, arg GetChatGenerationFirstAssistantParams) (GetChatGenerationFirstAssistantRow, error) {
+	row := q.db.QueryRowContext(ctx, getChatGenerationFirstAssistant, arg.ChatID, arg.AfterID)
+	var i GetChatGenerationFirstAssistantRow
+	err := row.Scan(
+		&i.ID,
+		&i.InputTokens,
+		&i.OutputTokens,
+		&i.TotalTokens,
+		&i.ReasoningTokens,
+		&i.CacheCreationTokens,
+		&i.CacheReadTokens,
+	)
+	return i, err
+}
+
+const getChatGenerationPromptID = `-- name: GetChatGenerationPromptID :one
+SELECT COALESCE(
+    (SELECT id
+     FROM chat_messages
+     WHERE chat_id = (SELECT $1::uuid)
+       AND role = 'user'
+       AND NOT compressed
+       AND NOT deleted
+       AND visibility IN ('user', 'both')
+     ORDER BY id DESC
+     LIMIT 1),
+    0
+)::bigint AS id
+`
+
+// Returns the ID of the last real (non-compressed, visible, role=user)
+// prompt message. Returns 0 when no such message exists.
+func (q *sqlQuerier) GetChatGenerationPromptID(ctx context.Context, chatID uuid.UUID) (int64, error) {
+	row := q.db.QueryRowContext(ctx, getChatGenerationPromptID, chatID)
+	var id int64
+	err := row.Scan(&id)
+	return id, err
+}
+
+const getChatGenerationState = `-- name: GetChatGenerationState :one
+WITH visible AS NOT MATERIALIZED (
+    SELECT id, chat_id, model_config_id, created_at, role, content, visibility, input_tokens, output_tokens, total_tokens, reasoning_tokens, cache_creation_tokens, cache_read_tokens, context_limit, compressed, created_by, content_version, total_cost_micros, runtime_ms, deleted, provider_response_id, revision, reasoning_effort, search_tsv, search_tsv_config, queued_message_id, automation_id
+    FROM chat_messages
+    WHERE chat_id = (SELECT $1::uuid)
+      AND NOT deleted
+      AND visibility IN ('user', 'both')
+), prompts AS MATERIALIZED (
+    SELECT id, created_at
+    FROM visible
+    WHERE NOT compressed AND role = 'user'
+    ORDER BY id DESC
+    LIMIT 2
+), assistant AS MATERIALIZED (
+    SELECT
+        id,
+        CASE WHEN content IS NULL THEN 1::smallint ELSE content_version END AS content_version,
+        (CASE
+            WHEN content_version = 1 AND jsonb_typeof(content) = 'array'
+            THEN COALESCE(
+                (SELECT jsonb_agg(
+                    CASE WHEN item->>'type' = 'tool-result' AND item->>'tool_name' <> 'advisor'
+                         THEN item - 'result'
+                         ELSE item
+                    END ORDER BY ord)
+                 FROM jsonb_array_elements(content) WITH ORDINALITY x(item, ord)),
+                '[]'::jsonb)
+            ELSE content
+        END)::jsonb AS content
+    FROM visible
+    WHERE NOT compressed AND role = 'assistant'
+    ORDER BY id DESC
+    LIMIT 1
+), turn AS (
+    SELECT
+        COALESCE(MAX(id), 0)::bigint AS latest_user_id,
+        (CASE WHEN COUNT(*) > 1 THEN MIN(id) ELSE 0 END)::bigint AS prior_user_id
+    FROM prompts
+)
+SELECT
+    turn.latest_user_id,
+    turn.prior_user_id,
+    COALESCE((SELECT created_at FROM prompts ORDER BY id DESC LIMIT 1), 'epoch')::timestamptz AS latest_prompt_time,
+    EXISTS(SELECT 1 FROM visible WHERE role = 'assistant') AS any_assistant_exists,
+    COALESCE((SELECT id FROM visible WHERE NOT compressed ORDER BY id DESC LIMIT 1), 0)::bigint AS latest_visible_id,
+    COALESCE(assistant.id, 0)::bigint AS latest_assistant_id,
+    COALESCE(assistant.content_version, 1)::smallint AS latest_assistant_content_version,
+    COALESCE(assistant.content, '[]'::jsonb)::jsonb AS latest_assistant_content,
+    (SELECT COUNT(*)::bigint FROM visible WHERE NOT compressed AND role = 'assistant' AND id > turn.latest_user_id) AS step_count
+FROM turn
+LEFT JOIN assistant ON true
+`
+
+type GetChatGenerationStateRow struct {
+	LatestUserID                  int64           `db:"latest_user_id" json:"latest_user_id"`
+	PriorUserID                   int64           `db:"prior_user_id" json:"prior_user_id"`
+	LatestPromptTime              time.Time       `db:"latest_prompt_time" json:"latest_prompt_time"`
+	AnyAssistantExists            bool            `db:"any_assistant_exists" json:"any_assistant_exists"`
+	LatestVisibleID               int64           `db:"latest_visible_id" json:"latest_visible_id"`
+	LatestAssistantID             int64           `db:"latest_assistant_id" json:"latest_assistant_id"`
+	LatestAssistantContentVersion int16           `db:"latest_assistant_content_version" json:"latest_assistant_content_version"`
+	LatestAssistantContent        json.RawMessage `db:"latest_assistant_content" json:"latest_assistant_content"`
+	StepCount                     int64           `db:"step_count" json:"step_count"`
+}
+
+// The real prompt, last assistant, and compaction marker can all belong
+// to different revisions. Only the most recent assistant needs a body.
+// Bind the chat ID as a subquery to favor per-chat indexes over walking
+// the global primary key backwards for large chats with no recent rows.
+func (q *sqlQuerier) GetChatGenerationState(ctx context.Context, chatID uuid.UUID) (GetChatGenerationStateRow, error) {
+	row := q.db.QueryRowContext(ctx, getChatGenerationState, chatID)
+	var i GetChatGenerationStateRow
+	err := row.Scan(
+		&i.LatestUserID,
+		&i.PriorUserID,
+		&i.LatestPromptTime,
+		&i.AnyAssistantExists,
+		&i.LatestVisibleID,
+		&i.LatestAssistantID,
+		&i.LatestAssistantContentVersion,
+		&i.LatestAssistantContent,
+		&i.StepCount,
+	)
+	return i, err
+}
+
+const getChatGenerationToolResults = `-- name: GetChatGenerationToolResults :many
+SELECT
+    id,
+    created_at,
+    (CASE WHEN content IS NULL THEN 1 ELSE content_version END)::smallint AS content_version,
+    (CASE
+        WHEN content IS NULL THEN '[]'::jsonb
+        WHEN content_version = 1 AND jsonb_typeof(content) = 'array'
+        THEN COALESCE(
+            (SELECT jsonb_agg(
+                CASE WHEN item->>'type' = 'tool-result' AND item->>'tool_name' <> 'advisor'
+                     THEN item - 'result'
+                     ELSE item
+                END ORDER BY ord)
+             FROM jsonb_array_elements(content) WITH ORDINALITY x(item, ord)),
+            '[]'::jsonb)
+        ELSE content
+    END)::jsonb AS content
+FROM chat_messages
+WHERE chat_id = (SELECT $1::uuid)
+  AND NOT deleted
+  AND NOT compressed
+  AND role = 'tool'
+  AND visibility IN ('user', 'both')
+  AND id > $2::bigint
+ORDER BY id ASC
+LIMIT $3::int
+`
+
+type GetChatGenerationToolResultsParams struct {
+	ChatID   uuid.UUID `db:"chat_id" json:"chat_id"`
+	AfterID  int64     `db:"after_id" json:"after_id"`
+	PageSize int32     `db:"page_size" json:"page_size"`
+}
+
+type GetChatGenerationToolResultsRow struct {
+	ID             int64           `db:"id" json:"id"`
+	CreatedAt      time.Time       `db:"created_at" json:"created_at"`
+	ContentVersion int16           `db:"content_version" json:"content_version"`
+	Content        json.RawMessage `db:"content" json:"content"`
+}
+
+// Only advisor accounting inspects the result body. Keep call IDs, errors,
+// and part order for every tool, including calls rejected by hooks. This
+// projection must never be used to build the provider prompt.
+func (q *sqlQuerier) GetChatGenerationToolResults(ctx context.Context, arg GetChatGenerationToolResultsParams) ([]GetChatGenerationToolResultsRow, error) {
+	rows, err := q.db.QueryContext(ctx, getChatGenerationToolResults, arg.ChatID, arg.AfterID, arg.PageSize)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []GetChatGenerationToolResultsRow
+	for rows.Next() {
+		var i GetChatGenerationToolResultsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.CreatedAt,
+			&i.ContentVersion,
+			&i.Content,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const getChatHeartbeat = `-- name: GetChatHeartbeat :one
 SELECT chat_id, runner_id, heartbeat_at FROM chat_heartbeats
 WHERE chat_id = $1::uuid AND runner_id = $2::uuid
