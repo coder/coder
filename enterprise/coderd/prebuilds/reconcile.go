@@ -354,7 +354,8 @@ func (c *StoreReconciler) Stop(ctx context.Context, cause error) {
 // acquires the lock, potentially causing temporary under/over-provisioning. Since the reconciliation
 // loop is eventually consistent, subsequent cycles will converge to the desired state.
 //
-// NOTE: Read operations must use db (the lock transaction) while write operations must use c.store.
+// The state snapshot uses a separate repeatable-read transaction so it can
+// release its vacuum horizon before the first provisioning action.
 func (c *StoreReconciler) ReconcileAll(ctx context.Context) (stats prebuilds.ReconcileStats, err error) {
 	ctx, span := c.tracer.Start(ctx, "prebuilds.ReconcileAll")
 	defer span.End()
@@ -407,8 +408,11 @@ func (c *StoreReconciler) ReconcileAll(ctx context.Context) (stats prebuilds.Rec
 			return xerrors.Errorf("reconcile prebuild membership: %w", err)
 		}
 
-		// Use db (lock tx) for read-only operations
-		snapshot, err := c.SnapshotState(ctx, db)
+		// A stalled snapshot blocks vacuum on unrelated high-churn tables.
+		// Fail this cycle before submitting actions and retry on the next tick.
+		snapshotCtx, cancel := context.WithTimeout(ctx, time.Minute)
+		snapshot, err := c.SnapshotState(snapshotCtx, c.store)
+		cancel()
 		if err != nil {
 			return xerrors.Errorf("determine current snapshot: %w", err)
 		}
@@ -709,7 +713,8 @@ func (c *StoreReconciler) WithReconciliationLock(
 	//
 	// The lock MUST be held until ALL modifications have been effected.
 	//
-	// It is run with RepeatableRead isolation, so it's effectively snapshotting the data at the start of the tx.
+	// Read committed releases each statement's snapshot while the lock
+	// stays held, allowing vacuum to reclaim rows during long reconciliations.
 	//
 	// This is a read-only tx, so returning an error (i.e. causing a rollback) has no impact.
 	return c.store.InTx(func(db database.Store) error {
@@ -736,7 +741,7 @@ func (c *StoreReconciler) WithReconciliationLock(
 
 		return fn(ctx, db)
 	}, &database.TxOptions{
-		Isolation:    sql.LevelRepeatableRead,
+		Isolation:    sql.LevelReadCommitted,
 		ReadOnly:     true,
 		TxIdentifier: "prebuilds.WithReconciliationLock",
 	})

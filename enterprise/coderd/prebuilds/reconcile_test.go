@@ -2017,6 +2017,36 @@ func TestFailedBuildBackoff(t *testing.T) {
 	require.EqualValues(t, backoffInterval*time.Duration(presetState.Backoff.NumFailed), clock.Until(actions[0].BackoffUntil).Truncate(backoffInterval))
 }
 
+func TestReconciliationLockDoesNotPinVacuum(t *testing.T) {
+	t.Parallel()
+
+	ctx := testutil.Context(t, testutil.WaitLong)
+	logger := slogtest.Make(t, nil)
+	db, ps, sqlDB := dbtestutil.NewDBWithSQLDB(t)
+	cache := files.New(prometheus.NewRegistry(), &coderdtest.FakeAuthorizer{})
+	reconciler := prebuilds.NewStoreReconciler(
+		db, ps, cache, codersdk.PrebuildsConfig{}, logger, quartz.NewMock(t),
+		prometheus.NewRegistry(), newNoopEnqueuer(), newNoopUsageCheckerPtr(),
+		noop.NewTracerProvider(), 10, nil,
+	)
+
+	var released bool
+	err := reconciler.WithReconciliationLock(ctx, logger, func(ctx context.Context, tx database.Store) error {
+		if _, err := tx.GetPrebuildsSettings(ctx); err != nil {
+			return err
+		}
+		// Inspect the lock holder from another connection, as a provisioner
+		// would while the reconciler is submitting jobs.
+		return sqlDB.QueryRowContext(ctx, `
+			SELECT a.backend_xmin IS NULL
+			FROM pg_stat_activity a JOIN pg_locks l ON l.pid = a.pid
+			WHERE a.datname = current_database() AND l.locktype = 'advisory'
+			AND l.granted AND l.objid = $1`, database.LockIDReconcilePrebuilds).Scan(&released)
+	})
+	require.NoError(t, err)
+	require.True(t, released, "the advisory lock holder must not retain a snapshot between statements")
+}
+
 func TestReconciliationLock(t *testing.T) {
 	t.Parallel()
 
