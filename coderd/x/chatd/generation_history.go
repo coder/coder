@@ -56,7 +56,7 @@ func generationHistoryFromMessages(ctx context.Context, logger slog.Logger, chat
 }
 
 func usesAdvisor(chat database.Chat) bool {
-	return !chat.ParentChatID.Valid && !isExploreSubagentMode(chat.Mode) && !(chat.PlanMode.Valid && chat.PlanMode.ChatPlanMode == database.ChatPlanModePlan)
+	return !chat.ParentChatID.Valid && !isExploreSubagentMode(chat.Mode) && (!chat.PlanMode.Valid || chat.PlanMode.ChatPlanMode != database.ChatPlanModePlan)
 }
 
 // Compaction uses the first assistant usage after the latest visible

@@ -767,6 +767,7 @@ func loadGenerationState(
 	if err != nil {
 		return database.Chat{}, generationHistory{}, normalizeTaskInfrastructureError(err, "lock chat for generation")
 	}
+	logger = logger.With(slog.F("chat_id", chat.ID), slog.F("owner_id", chat.OwnerID))
 	return chat, generationHistoryFromMessages(ctx, logger, chat, messages), nil
 }
 
