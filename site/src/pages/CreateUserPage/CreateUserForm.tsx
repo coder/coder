@@ -2,7 +2,7 @@ import { useFormik } from "formik";
 import { ArrowLeftIcon, CheckIcon } from "lucide-react";
 import { Select as SelectPrimitive } from "radix-ui";
 import { useId, useState } from "react";
-import { useQuery } from "react-query";
+import { type UseQueryResult, useQuery } from "react-query";
 import { Link } from "react-router";
 import * as Yup from "yup";
 import { hasApiFieldErrors, isApiError } from "#/api/errors";
@@ -14,6 +14,7 @@ import { Button } from "#/components/Button/Button";
 import { FormFields, FormFooter } from "#/components/Form/Form";
 import { FormField } from "#/components/FormField/FormField";
 import { OrganizationAutocomplete } from "#/components/OrganizationAutocomplete/OrganizationAutocomplete";
+import { RetryButton } from "#/components/RetryButton/RetryButton";
 import { SelectField } from "#/components/SelectField/SelectField";
 import {
 	SettingsHeader,
@@ -24,6 +25,7 @@ import { Spinner } from "#/components/Spinner/Spinner";
 import { RoleSelector } from "#/modules/roles/RoleSelector";
 import {
 	displayNameValidator,
+	type FormHelpers,
 	getFormHelpers,
 	nameValidator,
 	onChangeTrimmed,
@@ -149,6 +151,61 @@ export const CreateUserForm: React.FC<CreateUserFormProps> = (props) => {
 
 type AvailableLoginType = keyof typeof loginTypeOptions;
 
+type OrganizationFormFieldProps = {
+	field: FormHelpers;
+	query: UseQueryResult<TypesGen.Organization[]>;
+	value: TypesGen.Organization | null;
+	options: readonly TypesGen.Organization[];
+	onChange: (organization: TypesGen.Organization | null) => void;
+};
+
+const OrganizationFormField: React.FC<OrganizationFormFieldProps> = ({
+	field,
+	query,
+	value,
+	options,
+	onChange,
+}) => {
+	if (query.isError && !query.data) {
+		return (
+			<ErrorAlert
+				error={query.error}
+				showDebugDetail={false}
+				actions={
+					<RetryButton
+						size="sm"
+						variant="outline"
+						isRetrying={query.isFetching}
+						onRetry={() => void query.refetch()}
+					/>
+				}
+			/>
+		);
+	}
+
+	return (
+		<FormField
+			field={field}
+			label="Organization"
+			required
+			control={(controlProps) => (
+				<OrganizationAutocomplete
+					{...controlProps}
+					required
+					disabled={query.isPending}
+					placeholder={query.isPending ? "Loading organizations…" : undefined}
+					triggerClassName={
+						field.error ? "border-border-destructive" : undefined
+					}
+					value={value}
+					options={options}
+					onChange={onChange}
+				/>
+			)}
+		/>
+	);
+};
+
 type CreateUserFormFieldsProps = CreateUserFormProps & {
 	availableLoginTypes: readonly AvailableLoginType[];
 	defaultLoginType: AvailableLoginType;
@@ -251,30 +308,15 @@ const CreateUserFormFields: React.FC<CreateUserFormFieldsProps> = ({
 						)}
 						<FormFields>
 							{showOrganizations && (
-								<FormField
+								<OrganizationFormField
 									field={organizationField}
-									label="Organization"
-									required
-									control={(controlProps) => (
-										<OrganizationAutocomplete
-											{...controlProps}
-											required
-											triggerClassName={
-												organizationField.error
-													? "border-border-destructive"
-													: undefined
-											}
-											value={selectedOrg}
-											options={orgOptions}
-											onChange={(newValue) => {
-												setSelectedOrg(newValue);
-												void form.setFieldValue(
-													"organization",
-													newValue?.id ?? "",
-												);
-											}}
-										/>
-									)}
+									query={permittedOrgsQuery}
+									value={selectedOrg}
+									options={orgOptions}
+									onChange={(newValue) => {
+										setSelectedOrg(newValue);
+										void form.setFieldValue("organization", newValue?.id ?? "");
+									}}
 								/>
 							)}
 
