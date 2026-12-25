@@ -3788,6 +3788,7 @@ export const MockDeploymentConfig: DeploymentConfig = {
 export const MockAppearanceConfig: TypesGen.AppearanceConfig = {
 	application_name: "",
 	logo_url: "",
+	square_logo_url: "",
 	service_banner: {
 		enabled: false,
 	},

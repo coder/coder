@@ -8,9 +8,12 @@ export const getApplicationName = (): string => {
 	return c && !c.startsWith("{{ .") ? c : "Coder";
 };
 
-export const getLogoURL = (): string => {
+export const getLogoURL = (
+	shape: "horizontal" | "square" = "horizontal",
+): string => {
+	const property = shape === "square" ? "square-logo-url" : "logo-url";
 	const c = document.head
-		.querySelector("meta[property=logo-url]")
+		.querySelector(`meta[property=${property}]`)
 		?.getAttribute("content");
 	return c && !c.startsWith("{{ .") ? c : "";
 };

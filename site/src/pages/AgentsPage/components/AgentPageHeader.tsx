@@ -123,7 +123,7 @@ export const AgentPageHeader: React.FC<AgentPageHeaderProps> = ({
 			) : (
 				<div className="pointer-events-auto inline-flex shrink-0 items-center gap-2 sm:hidden">
 					<NavLink to="/workspaces" className="inline-flex">
-						<ProductLogo className="size-6" />
+						<ProductLogo compact />
 					</NavLink>
 				</div>
 			)}

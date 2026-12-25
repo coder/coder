@@ -68,6 +68,7 @@ func (f *appearanceFetcher) Fetch(ctx context.Context) (codersdk.AppearanceConfi
 	var (
 		applicationName         string
 		logoURL                 string
+		squareLogoURL           string
 		announcementBannersJSON string
 		codernautsEnabled       bool
 	)
@@ -82,6 +83,13 @@ func (f *appearanceFetcher) Fetch(ctx context.Context) (codersdk.AppearanceConfi
 		logoURL, err = f.database.GetLogoURL(ctx)
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return xerrors.Errorf("get logo url: %w", err)
+		}
+		return nil
+	})
+	eg.Go(func() (err error) {
+		squareLogoURL, err = f.database.GetSquareLogoURL(ctx)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return xerrors.Errorf("get square logo URL: %w", err)
 		}
 		return nil
 	})
@@ -107,6 +115,7 @@ func (f *appearanceFetcher) Fetch(ctx context.Context) (codersdk.AppearanceConfi
 	cfg := codersdk.AppearanceConfig{
 		ApplicationName:     applicationName,
 		LogoURL:             logoURL,
+		SquareLogoURL:       squareLogoURL,
 		AnnouncementBanners: []codersdk.BannerConfig{},
 		SupportLinks:        codersdk.DefaultSupportLinks(f.docsURL),
 		DocsURL:             f.docsURL,
@@ -216,6 +225,15 @@ func (api *API) putAppearance(rw http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		httpapi.Write(ctx, rw, http.StatusInternalServerError, codersdk.Response{
 			Message: "Unable to set logo URL",
+			Detail:  err.Error(),
+		})
+		return
+	}
+
+	err = api.Database.UpsertSquareLogoURL(ctx, appearance.SquareLogoURL)
+	if err != nil {
+		httpapi.Write(ctx, rw, http.StatusInternalServerError, codersdk.Response{
+			Message: "Unable to set square logo URL",
 			Detail:  err.Error(),
 		})
 		return

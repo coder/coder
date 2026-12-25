@@ -5622,6 +5622,10 @@ func (q *querier) GetScriptOrderTelemetrySummary(ctx context.Context) (database.
 	return q.db.GetScriptOrderTelemetrySummary(ctx)
 }
 
+func (q *querier) GetSquareLogoURL(ctx context.Context) (string, error) {
+	return q.db.GetSquareLogoURL(ctx)
+}
+
 func (q *querier) GetStaleChats(ctx context.Context, staleThreshold time.Time) ([]database.Chat, error) {
 	// GetStaleChats is a system-level operation used by the chat processor for recovery.
 	if err := q.authorizeContext(ctx, policy.ActionRead, rbac.ResourceChat); err != nil {
@@ -10548,6 +10552,13 @@ func (q *querier) UpsertRuntimeConfig(ctx context.Context, arg database.UpsertRu
 		return err
 	}
 	return q.db.UpsertRuntimeConfig(ctx, arg)
+}
+
+func (q *querier) UpsertSquareLogoURL(ctx context.Context, value string) error {
+	if err := q.authorizeContext(ctx, policy.ActionUpdate, rbac.ResourceDeploymentConfig); err != nil {
+		return err
+	}
+	return q.db.UpsertSquareLogoURL(ctx, value)
 }
 
 func (q *querier) UpsertTailnetCoordinator(ctx context.Context, id uuid.UUID) (database.TailnetCoordinator, error) {

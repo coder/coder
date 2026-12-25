@@ -37,10 +37,12 @@ export const AppearanceSettingsPageView: React.FC<
 	const form = useFormik<{
 		application_name: string;
 		logo_url: string;
+		square_logo_url: string;
 	}>({
 		initialValues: {
 			application_name: appearance.application_name,
 			logo_url: appearance.logo_url,
+			square_logo_url: appearance.square_logo_url,
 		},
 		onSubmit: (values) => onSaveAppearance(values),
 		enableReinitialize: true,
@@ -101,6 +103,19 @@ export const AppearanceSettingsPageView: React.FC<
 										disabled={form.isSubmitting}
 										onPickEmoji={(value) => {
 											void form.setFieldValue("logo_url", value);
+										}}
+									/>
+
+									<IconField
+										{...getFieldHelpers("square_logo_url", {
+											helperText:
+												"Use a square image for the Coder Agents sidebar and mobile header. Leave empty to use the main logo.",
+										})}
+										label="Square logo URL"
+										placeholder="/icon/coder.svg"
+										disabled={form.isSubmitting}
+										onPickEmoji={(value) => {
+											void form.setFieldValue("square_logo_url", value);
 										}}
 									/>
 								</FormFields>

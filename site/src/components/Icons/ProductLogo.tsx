@@ -5,12 +5,17 @@ import { ExternalImage } from "../ExternalImage/ExternalImage";
 /**
  * Enterprise customers can set a custom logo for their Coder application. Use
  * the custom logo wherever the Coder logo is used, if a custom one is provided.
+ * Compact layouts prefer the square logo. If only one logo is set, it is used
+ * everywhere.
  */
-export const ProductLogo: React.FC<{ className?: string }> = ({
-	className,
-}) => {
+export const ProductLogo: React.FC<{
+	compact?: boolean;
+	className?: string;
+}> = ({ compact, className }) => {
 	const applicationName = getApplicationName();
-	const logoURL = getLogoURL();
+	const horizontal = getLogoURL();
+	const square = getLogoURL("square");
+	const logoURL = compact ? square || horizontal : horizontal || square;
 
 	return logoURL ? (
 		<ExternalImage
@@ -24,10 +29,15 @@ export const ProductLogo: React.FC<{ className?: string }> = ({
 			onLoad={(e) => {
 				e.currentTarget.style.display = "inline";
 			}}
-			className={cn("h-12 max-w-50 application-logo", className)}
+			className={cn(
+				"application-logo",
+				compact ? "h-6 object-contain" : "h-12 max-w-50",
+				compact && (square ? "w-6" : "w-auto max-w-32"),
+				className,
+			)}
 		/>
 	) : (
-		<CoderLogo className={cn("h-12", className)} />
+		<CoderLogo className={cn(compact ? "size-6" : "h-12", className)} />
 	);
 };
 
