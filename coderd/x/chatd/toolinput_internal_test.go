@@ -348,8 +348,7 @@ func TestBuiltinToolSchemasDescribeTheirInputs(t *testing.T) {
 		withInternalTestServerTransportFactory(&aibridgeTestFactory{}),
 	)
 	prepared, err := server.buildTurnEnvironment(ctx, generationPrepareInput{
-		Chat:     created.Chat,
-		Messages: created.InitialMessages,
+		Chat: created.Chat,
 	})
 	require.NoError(t, err)
 	t.Cleanup(prepared.Close)

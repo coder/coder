@@ -43,8 +43,7 @@ import (
 // turnEnvironment is everything one generation step needs: the chat
 // snapshot, model call, prompt, toolset, and compaction inputs.
 type turnEnvironment struct {
-	Chat     database.Chat
-	Messages []database.ChatMessage
+	Chat database.Chat
 
 	Model              chatprovider.Model
 	Prompt             []fantasy.Message
@@ -69,7 +68,6 @@ type turnEnvironment struct {
 	ContextLimitFallback int64
 
 	DynamicToolNames   map[string]bool
-	StopAfterTools     map[string]struct{}
 	ExclusiveToolNames map[string]bool
 	BuiltinToolNames   map[string]bool
 	ToolNameToConfigID map[string]uuid.UUID
@@ -294,21 +292,21 @@ func (p *Server) buildTurnEnvironment(
 	}
 
 	var advisorRuntime *chatadvisor.Runtime
-	if isRootChat && !isPlanModeTurn && !isExploreSubagent {
+	if usesAdvisor(chat) {
 		advisorCfg, cfgErr := p.configCache.AdvisorConfig(ctx)
 		if cfgErr != nil {
 			return turnEnvironment{}, xerrors.Errorf("load advisor config: %w", cfgErr)
 		}
-		advisorUses, advisorErr := currentTurnAdvisorUses(ctx, logger, input.Messages)
-		if advisorErr != nil {
-			return turnEnvironment{}, xerrors.Errorf("count advisor uses: %w", advisorErr)
+		if input.History.advisorErr != nil {
+			return turnEnvironment{}, xerrors.Errorf("count advisor uses: %w", input.History.advisorErr)
 		}
+		var advisorErr error
 		advisorRuntime, advisorErr = p.newAdvisorRuntime(
 			ctx,
 			chat,
 			resolved.modelCallSource,
 			advisorCfg,
-			advisorUses,
+			input.History.advisorUses,
 			modelOpts,
 			logger,
 		)
@@ -1055,7 +1053,6 @@ func (p *Server) buildTurnEnvironment(
 
 	return turnEnvironment{
 		Chat:                 refreshedChat,
-		Messages:             input.Messages,
 		Model:                model,
 		Prompt:               prompt,
 		Tools:                tools,
@@ -1071,7 +1068,6 @@ func (p *Server) buildTurnEnvironment(
 		CallTemplate:         resolved.newCall(),
 		ContextLimitFallback: modelConfig.ContextLimit,
 		DynamicToolNames:     dynamicToolNames,
-		StopAfterTools:       stopAfterBehaviorTools(currentPlanMode, chat.Mode, chat.ParentChatID),
 		ExclusiveToolNames:   exclusiveToolNames,
 		BuiltinToolNames:     builtinToolNames,
 		ToolNameToConfigID:   toolNameToConfigID,

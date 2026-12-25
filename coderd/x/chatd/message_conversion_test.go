@@ -458,7 +458,7 @@ func TestDecisionCompactsAgainAfterPostCompactionTurn(t *testing.T) {
 
 	decision, err := decideGenerationAction(generationDecisionInput{
 		maxSteps:                   codersdk.DefaultChatMaxStepsPerTurn,
-		messages:                   messages,
+		history:                    decisionHistory(t, messages),
 		compactionEnabled:          true,
 		compactionNeeded:           true,
 		compactionThresholdPercent: 70,
@@ -495,14 +495,14 @@ func TestDecideGenerationActionMaxSteps(t *testing.T) {
 			t.Parallel()
 
 			below, err := decideGenerationAction(generationDecisionInput{
-				messages: historyWithSteps(t, maxSteps-1),
+				history:  decisionHistory(t, historyWithSteps(t, maxSteps-1)),
 				maxSteps: maxSteps,
 			})
 			require.NoError(t, err)
 			require.Equal(t, generationActionGenerateAssistant, below.kind)
 
 			atLimit, err := decideGenerationAction(generationDecisionInput{
-				messages: historyWithSteps(t, maxSteps),
+				history:  decisionHistory(t, historyWithSteps(t, maxSteps)),
 				maxSteps: maxSteps,
 			})
 			require.NoError(t, err)
@@ -516,7 +516,7 @@ func TestDecideGenerationActionMaxSteps(t *testing.T) {
 			t.Parallel()
 
 			_, err := decideGenerationAction(generationDecisionInput{
-				messages: historyWithSteps(t, 1),
+				history:  decisionHistory(t, historyWithSteps(t, 1)),
 				maxSteps: maxSteps,
 			})
 			require.Error(t, err)
@@ -576,7 +576,7 @@ func TestDecisionForcedCompaction(t *testing.T) {
 		decision, err := decideGenerationAction(generationDecisionInput{
 			maxSteps: codersdk.DefaultChatMaxStepsPerTurn,
 			chat:     requestedChat,
-			messages: messages,
+			history:  decisionHistory(t, messages),
 		})
 		require.NoError(t, err)
 		require.Equal(t, generationActionCompact, decision.kind)
@@ -593,7 +593,7 @@ func TestDecisionForcedCompaction(t *testing.T) {
 		decision, err := decideGenerationAction(generationDecisionInput{
 			maxSteps: codersdk.DefaultChatMaxStepsPerTurn,
 			chat:     requestedChat,
-			messages: messages,
+			history:  decisionHistory(t, messages),
 		})
 		require.NoError(t, err)
 		require.Equal(t, generationActionExecuteLocalTools, decision.kind)
@@ -619,13 +619,13 @@ func TestDecisionForcedCompaction(t *testing.T) {
 		requested, err := decideGenerationAction(generationDecisionInput{
 			maxSteps: codersdk.DefaultChatMaxStepsPerTurn,
 			chat:     requestedChat,
-			messages: messages[:3],
+			history:  decisionHistory(t, messages[:3]),
 		})
 		require.NoError(t, err)
 		unrequested, err := decideGenerationAction(generationDecisionInput{
 			maxSteps: codersdk.DefaultChatMaxStepsPerTurn,
 			chat:     database.Chat{},
-			messages: messages[:3],
+			history:  decisionHistory(t, messages[:3]),
 		})
 		require.NoError(t, err)
 		require.Equal(t, unrequested.kind, requested.kind,
@@ -637,7 +637,7 @@ func TestDecisionForcedCompaction(t *testing.T) {
 		decision, err := decideGenerationAction(generationDecisionInput{
 			maxSteps: codersdk.DefaultChatMaxStepsPerTurn,
 			chat:     requestedChat,
-			messages: messages,
+			history:  decisionHistory(t, messages),
 		})
 		require.NoError(t, err)
 		require.Equal(t, generationActionCompact, decision.kind)
@@ -654,7 +654,7 @@ func TestDecisionForcedCompaction(t *testing.T) {
 		decision, err := decideGenerationAction(generationDecisionInput{
 			maxSteps: codersdk.DefaultChatMaxStepsPerTurn,
 			chat:     database.Chat{},
-			messages: messages,
+			history:  decisionHistory(t, messages),
 		})
 		require.NoError(t, err)
 		require.Equal(t, generationActionFinishTurn, decision.kind)
@@ -767,7 +767,7 @@ func TestDecisionForcedCompactionRespectsClearBoundary(t *testing.T) {
 	decision, err := decideGenerationAction(generationDecisionInput{
 		maxSteps: codersdk.DefaultChatMaxStepsPerTurn,
 		chat:     requestedChat,
-		messages: messages,
+		history:  decisionHistory(t, messages),
 	})
 	require.NoError(t, err)
 	require.NotEqual(t, generationActionCompact, decision.kind,
@@ -788,7 +788,7 @@ func TestCompactionStatusFromHistory(t *testing.T) {
 			dbMessage(t, 2, database.ChatMessageRoleAssistant, false, codersdk.ChatMessageToolCall("read-1", "read_file", json.RawMessage(`{}`))),
 		}
 
-		got := compactionStatusFromHistory(messages, compactionRequirementNeeded, thresholdPercent, 100)
+		got := compactionFromMessages(messages).status(compactionRequirementNeeded, thresholdPercent, 100)
 		require.Equal(t, compactionStatusNeeded, got)
 	})
 
@@ -801,7 +801,7 @@ func TestCompactionStatusFromHistory(t *testing.T) {
 			dbMessage(t, 3, database.ChatMessageRoleTool, true, codersdk.ChatMessageToolResult("summary-1", "chat_summarized", json.RawMessage(`{}`), false, false)),
 		}
 
-		got := compactionStatusFromHistory(messages, compactionRequirementNeeded, thresholdPercent, 100)
+		got := compactionFromMessages(messages).status(compactionRequirementNeeded, thresholdPercent, 100)
 		require.Equal(t, compactionStatusAfterCompaction, got)
 	})
 
@@ -816,7 +816,7 @@ func TestCompactionStatusFromHistory(t *testing.T) {
 			dbMessage(t, 5, database.ChatMessageRoleUser, false, codersdk.ChatMessageText("next")),
 		}
 
-		got := compactionStatusFromHistory(messages, compactionRequirementNeeded, thresholdPercent, 100)
+		got := compactionFromMessages(messages).status(compactionRequirementNeeded, thresholdPercent, 100)
 		require.Equal(t, compactionStatusNeeded, got)
 	})
 
@@ -830,7 +830,7 @@ func TestCompactionStatusFromHistory(t *testing.T) {
 			withUsage(dbMessage(t, 4, database.ChatMessageRoleAssistant, false, codersdk.ChatMessageToolCall("read-1", "read_file", json.RawMessage(`{}`))), 80, 100),
 		}
 
-		got := compactionStatusFromHistory(messages, compactionRequirementNeeded, thresholdPercent, 100)
+		got := compactionFromMessages(messages).status(compactionRequirementNeeded, thresholdPercent, 100)
 		require.Equal(t, compactionStatusStillOverLimit, got)
 	})
 
@@ -844,7 +844,7 @@ func TestCompactionStatusFromHistory(t *testing.T) {
 			withUsage(dbMessage(t, 4, database.ChatMessageRoleAssistant, false, codersdk.ChatMessageToolCall("read-1", "read_file", json.RawMessage(`{}`))), 80, 100),
 		}
 
-		got := compactionStatusFromHistory(messages, compactionRequirementNeeded, 0, 100)
+		got := compactionFromMessages(messages).status(compactionRequirementNeeded, 0, 100)
 		require.Equal(t, compactionStatusNeeded, got)
 	})
 
@@ -858,7 +858,7 @@ func TestCompactionStatusFromHistory(t *testing.T) {
 			withUsageTokens(dbMessage(t, 4, database.ChatMessageRoleAssistant, false, codersdk.ChatMessageToolCall("read-1", "read_file", json.RawMessage(`{}`))), fantasy.Usage{CacheReadTokens: 80}, 100),
 		}
 
-		got := compactionStatusFromHistory(messages, compactionRequirementNeeded, thresholdPercent, 100)
+		got := compactionFromMessages(messages).status(compactionRequirementNeeded, thresholdPercent, 100)
 		require.Equal(t, compactionStatusStillOverLimit, got)
 	})
 
@@ -872,10 +872,10 @@ func TestCompactionStatusFromHistory(t *testing.T) {
 			withUsage(dbMessage(t, 4, database.ChatMessageRoleAssistant, false, codersdk.ChatMessageToolCall("read-1", "read_file", json.RawMessage(`{}`))), 80, 200),
 		}
 
-		got := compactionStatusFromHistory(messages, compactionRequirementNeeded, thresholdPercent, 100)
+		got := compactionFromMessages(messages).status(compactionRequirementNeeded, thresholdPercent, 100)
 		require.Equal(t, compactionStatusStillOverLimit, got)
 
-		got = compactionStatusFromHistory(messages, compactionRequirementNeeded, thresholdPercent, 200)
+		got = compactionFromMessages(messages).status(compactionRequirementNeeded, thresholdPercent, 200)
 		require.Equal(t, compactionStatusNeeded, got)
 	})
 
@@ -889,9 +889,9 @@ func TestCompactionStatusFromHistory(t *testing.T) {
 			withUsage(dbMessage(t, 4, database.ChatMessageRoleAssistant, false, codersdk.ChatMessageToolCall("read-1", "read_file", json.RawMessage(`{}`))), 80, 100),
 		}
 
-		require.Equal(t, compactionStatusStillOverLimit, compactionStatusFromHistory(messages, compactionRequirementNeeded, 70, 100))
-		require.Equal(t, compactionStatusNeeded, compactionStatusFromHistory(messages, compactionRequirementNeeded, 40, 100))
-		require.Equal(t, compactionStatusNeeded, compactionStatusFromHistory(messages, compactionRequirementNeeded, 70, 90))
+		require.Equal(t, compactionStatusStillOverLimit, compactionFromMessages(messages).status(compactionRequirementNeeded, 70, 100))
+		require.Equal(t, compactionStatusNeeded, compactionFromMessages(messages).status(compactionRequirementNeeded, 40, 100))
+		require.Equal(t, compactionStatusNeeded, compactionFromMessages(messages).status(compactionRequirementNeeded, 70, 90))
 	})
 
 	t.Run("summary without trigger limit compares context limit", func(t *testing.T) {
@@ -904,8 +904,8 @@ func TestCompactionStatusFromHistory(t *testing.T) {
 			withUsage(dbMessage(t, 4, database.ChatMessageRoleAssistant, false, codersdk.ChatMessageToolCall("read-1", "read_file", json.RawMessage(`{}`))), 800, 1000),
 		}
 
-		require.Equal(t, compactionStatusStillOverLimit, compactionStatusFromHistory(messages, compactionRequirementNeeded, 70, 1000))
-		require.Equal(t, compactionStatusNeeded, compactionStatusFromHistory(messages, compactionRequirementNeeded, 70, 500))
+		require.Equal(t, compactionStatusStillOverLimit, compactionFromMessages(messages).status(compactionRequirementNeeded, 70, 1000))
+		require.Equal(t, compactionStatusNeeded, compactionFromMessages(messages).status(compactionRequirementNeeded, 70, 500))
 	})
 
 	t.Run("still over limit includes exact threshold boundary", func(t *testing.T) {
@@ -918,7 +918,7 @@ func TestCompactionStatusFromHistory(t *testing.T) {
 			withUsage(dbMessage(t, 4, database.ChatMessageRoleAssistant, false, codersdk.ChatMessageToolCall("read-1", "read_file", json.RawMessage(`{}`))), 70, 100),
 		}
 
-		got := compactionStatusFromHistory(messages, compactionRequirementNeeded, thresholdPercent, 100)
+		got := compactionFromMessages(messages).status(compactionRequirementNeeded, thresholdPercent, 100)
 		require.Equal(t, compactionStatusStillOverLimit, got)
 	})
 }
@@ -939,6 +939,34 @@ func TestDecisionDetectsStopAfterToolFromCommittedHistory(t *testing.T) {
 	got, err = historyHasStopAfterToolResult(messages, map[string]struct{}{"propose_plan": {}})
 	require.NoError(t, err)
 	require.False(t, got)
+}
+
+func TestDecisionDefersStopAfterDecodeErrorUntilToolsComplete(t *testing.T) {
+	t.Parallel()
+
+	chat := database.Chat{PlanMode: database.NullChatPlanMode{ChatPlanMode: database.ChatPlanModePlan, Valid: true}}
+	bad := dbMessage(t, 3, database.ChatMessageRoleTool, false, codersdk.ChatMessageToolResult("first", "read_file", json.RawMessage(`{}`), false, false))
+	bad.ContentVersion = -1
+	messages := []database.ChatMessage{
+		dbMessage(t, 1, database.ChatMessageRoleUser, false, codersdk.ChatMessageText("plan")),
+		dbMessage(t, 2, database.ChatMessageRoleAssistant, false, codersdk.ChatMessageToolCall("first", "read_file", json.RawMessage(`{}`))),
+		bad,
+		dbMessage(t, 4, database.ChatMessageRoleAssistant, false, codersdk.ChatMessageToolCall("next", "read_file", json.RawMessage(`{}`))),
+	}
+	decide := func() (generationDecision, error) {
+		return decideGenerationAction(generationDecisionInput{
+			chat: chat, maxSteps: 10,
+			history: generationHistoryFromMessages(t.Context(), slog.Make(), chat, messages),
+		})
+	}
+	decision, err := decide()
+	require.NoError(t, err)
+	require.Equal(t, generationActionExecuteLocalTools, decision.kind)
+	require.Equal(t, int64(4), decision.toolCallMessageID)
+
+	messages = append(messages, dbMessage(t, 5, database.ChatMessageRoleTool, false, codersdk.ChatMessageToolResult("next", "read_file", json.RawMessage(`{}`), false, false)))
+	_, err = decide()
+	require.ErrorContains(t, err, "unsupported content version")
 }
 
 func TestDecisionDetectsStopAfterToolAcrossHookContext(t *testing.T) {
@@ -989,30 +1017,35 @@ func TestCurrentTurnAdvisorUses(t *testing.T) {
 	require.Equal(t, 1, got, "truncated advice consumed a use; an interrupted call did not")
 }
 
+func decisionHistory(t *testing.T, messages []database.ChatMessage) generationHistory {
+	t.Helper()
+	return generationHistoryFromMessages(t.Context(), slogtest.Make(t, nil), database.Chat{}, messages)
+}
+
 func TestDecisionDetectsCurrentHistoryCompletion(t *testing.T) {
 	t.Parallel()
 
-	complete, err := currentHistoryComplete([]database.ChatMessage{
+	history := decisionHistory(t, []database.ChatMessage{
 		dbMessage(t, 1, database.ChatMessageRoleUser, false, codersdk.ChatMessageText("hello")),
 		dbMessage(t, 2, database.ChatMessageRoleAssistant, false, codersdk.ChatMessageText("done")),
 	})
-	require.NoError(t, err)
-	require.True(t, complete)
+	require.NoError(t, history.toolErr)
+	require.True(t, history.complete)
 
-	complete, err = currentHistoryComplete([]database.ChatMessage{
+	history = decisionHistory(t, []database.ChatMessage{
 		dbMessage(t, 1, database.ChatMessageRoleUser, false, codersdk.ChatMessageText("hello")),
 		dbMessage(t, 2, database.ChatMessageRoleAssistant, false, codersdk.ChatMessageToolCall("call-1", "execute", json.RawMessage(`{}`))),
 	})
-	require.NoError(t, err)
-	require.False(t, complete)
+	require.NoError(t, history.toolErr)
+	require.False(t, history.complete)
 
-	complete, err = currentHistoryComplete([]database.ChatMessage{
+	history = decisionHistory(t, []database.ChatMessage{
 		dbMessage(t, 1, database.ChatMessageRoleUser, false, codersdk.ChatMessageText("hello")),
 		dbMessage(t, 2, database.ChatMessageRoleAssistant, false, codersdk.ChatMessageToolCall("call-1", "execute", json.RawMessage(`{}`))),
 		dbMessage(t, 3, database.ChatMessageRoleTool, false, codersdk.ChatMessageToolResult("call-1", "execute", json.RawMessage(`{"ok":true}`), false, false)),
 	})
-	require.NoError(t, err)
-	require.False(t, complete)
+	require.NoError(t, history.toolErr)
+	require.False(t, history.complete)
 }
 
 func TestDecisionObservesToolCallsAnsweredBeforeExecution(t *testing.T) {
@@ -1035,7 +1068,7 @@ func TestDecisionObservesToolCallsAnsweredBeforeExecution(t *testing.T) {
 	}
 	decision, err := decideGenerationAction(generationDecisionInput{
 		maxSteps:         codersdk.DefaultChatMaxStepsPerTurn,
-		messages:         messages,
+		history:          decisionHistory(t, messages),
 		dynamicToolNames: map[string]bool{"client_tool": true},
 	})
 	require.NoError(t, err)
@@ -1784,7 +1817,7 @@ func TestDecisionGeneratesAfterCompactionWithReplayedPendingUser(t *testing.T) {
 
 	decision, err := decideGenerationAction(generationDecisionInput{
 		maxSteps:                   codersdk.DefaultChatMaxStepsPerTurn,
-		messages:                   messages,
+		history:                    decisionHistory(t, messages),
 		compactionEnabled:          true,
 		compactionNeeded:           false,
 		compactionThresholdPercent: 70,
@@ -1796,7 +1829,7 @@ func TestDecisionGeneratesAfterCompactionWithReplayedPendingUser(t *testing.T) {
 	decision, err = decideGenerationAction(generationDecisionInput{
 		maxSteps:                   codersdk.DefaultChatMaxStepsPerTurn,
 		chat:                       database.Chat{CompactionRequestedAt: sql.NullTime{Time: time.Now(), Valid: true}},
-		messages:                   messages,
+		history:                    decisionHistory(t, messages),
 		compactionEnabled:          true,
 		compactionNeeded:           false,
 		compactionThresholdPercent: 70,

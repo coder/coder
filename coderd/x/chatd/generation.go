@@ -35,8 +35,8 @@ import (
 // generationPrepareInput contains the committed state used to prepare one
 // generation action.
 type generationPrepareInput struct {
-	Chat     database.Chat
-	Messages []database.ChatMessage
+	Chat    database.Chat
+	History generationHistory
 	// RecordMCPConnectSummaries receives the preparation's per-server
 	// MCP connect outcomes as soon as the connect phase completes,
 	// with the debug context needed to create the run when no action
@@ -184,10 +184,9 @@ func isTerminalGeneration(err error) bool {
 
 type generationDecisionInput struct {
 	chat                       database.Chat
-	messages                   []database.ChatMessage
+	history                    generationHistory
 	dynamicToolNames           map[string]bool
 	exclusiveToolNames         map[string]bool
-	stopAfterTools             map[string]struct{}
 	maxSteps                   int
 	compactionEnabled          bool
 	compactionNeeded           bool
@@ -201,10 +200,11 @@ func decideGenerationAction(input generationDecisionInput) (generationDecision, 
 	if input.maxSteps < 1 {
 		return generationDecision{}, terminalGeneration(xerrors.Errorf("max steps must be positive, got %d", input.maxSteps))
 	}
-	stepCalls, answered, messageID, err := lastStepToolCalls(input.messages)
-	if err != nil {
-		return generationDecision{}, err
+	h := input.history
+	if h.toolErr != nil {
+		return generationDecision{}, h.toolErr
 	}
+	stepCalls, answered := h.calls, h.answered
 	localCalls, dynamicCalls := unansweredToolCalls(stepCalls, answered, input.dynamicToolNames)
 	if len(localCalls) > 0 {
 		runsDynamic := len(dynamicCalls) > 0 && hasExclusiveToolCall(localCalls, input.exclusiveToolNames)
@@ -233,7 +233,7 @@ func decideGenerationAction(input generationDecisionInput) (generationDecision, 
 			kind:              generationActionExecuteLocalTools,
 			localToolCalls:    localCalls,
 			observedToolCalls: observedCalls,
-			toolCallMessageID: messageID,
+			toolCallMessageID: h.assistantID,
 		}, nil
 	}
 	if len(dynamicCalls) > 0 {
@@ -247,35 +247,27 @@ func decideGenerationAction(input generationDecisionInput) (generationDecision, 
 	// (for example the history was edited between request and
 	// execution); the stale marker is then cleared by the terminal
 	// transition of this turn.
-	if input.chat.CompactionRequestedAt.Valid {
-		boundary := latestContextBoundaryIndex(input.messages)
-		if _, ok := firstUncompressedAssistantAfter(input.messages, boundary); ok {
-			return generationDecision{kind: generationActionCompact, forced: true}, nil
-		}
+	if input.chat.CompactionRequestedAt.Valid && h.compaction.firstAssistant != nil {
+		return generationDecision{kind: generationActionCompact, forced: true}, nil
 	}
 
-	stopAfter, err := historyHasStopAfterToolResult(input.messages, input.stopAfterTools)
-	if err != nil {
-		return generationDecision{}, err
+	if h.stopErr != nil {
+		return generationDecision{}, h.stopErr
 	}
-	if stopAfter {
+	if h.stopAfter {
 		return generationDecision{kind: generationActionFinishTurn, finishReason: generationFinishReasonStopAfterTool}, nil
 	}
-	complete, err := currentHistoryComplete(input.messages)
-	if err != nil {
-		return generationDecision{}, err
-	}
-	if complete {
+	if h.complete {
 		return generationDecision{kind: generationActionFinishTurn, finishReason: generationFinishReasonComplete}, nil
 	}
-	if currentTurnStepCount(input.messages) >= input.maxSteps {
+	if h.steps >= input.maxSteps {
 		return generationDecision{kind: generationActionFinishTurn, finishReason: generationFinishReasonMaxSteps}, nil
 	}
 	compactionRequirement := compactionRequirementNotNeeded
 	if input.compactionEnabled && input.compactionNeeded {
 		compactionRequirement = compactionRequirementNeeded
 	}
-	switch compactionStatusFromHistory(input.messages, compactionRequirement, input.compactionThresholdPercent, input.compactionContextLimit) {
+	switch h.compaction.status(compactionRequirement, input.compactionThresholdPercent, input.compactionContextLimit) {
 	case compactionStatusNeeded:
 		return generationDecision{kind: generationActionCompact}, nil
 	case compactionStatusAfterCompaction:
@@ -283,7 +275,7 @@ func decideGenerationAction(input generationDecisionInput) (generationDecision, 
 	case compactionStatusStillOverLimit:
 		return generationDecision{}, terminalGeneration(compactionStillOverLimitError(
 			input.compactionTriggerSource,
-			postCompactionOverLimit(input.messages, input.compactionOtherTrigger),
+			h.compaction.overLimit(input.compactionOtherTrigger.thresholdPercent, input.compactionOtherTrigger.contextLimit),
 			input.compactionThresholdPercent,
 			input.compactionContextLimit,
 		))
@@ -461,9 +453,9 @@ func (s *taskStarter) syncMemoryIndex(
 	machine *chatstate.ChatMachine,
 	input chatWorkerTaskStartInput,
 	chat database.Chat,
-	history []database.ChatMessage,
+	steps int,
 ) (sessionStartResult, error) {
-	message, ok, err := s.server.memoryIndexMessage(ctx, chat, history)
+	message, ok, err := s.server.memoryIndexMessage(ctx, chat, steps)
 	if err != nil {
 		// Memory is optional context; a lookup failure must not fail the turn.
 		s.server.logger.Warn(ctx, "failed to sync project memory index", slog.F("chat_id", chat.ID), slog.Error(err))
@@ -492,7 +484,7 @@ func (s *taskStarter) startGenerationSession(
 	machine *chatstate.ChatMachine,
 	input chatWorkerTaskStartInput,
 	chat database.Chat,
-	messages []database.ChatMessage,
+	source string,
 ) (result sessionStartResult, dispatched bool, err error) {
 	dispatched, complete, err := input.SessionStart.claim(ctx)
 	if err != nil {
@@ -506,7 +498,7 @@ func (s *taskStarter) startGenerationSession(
 	// Re-arm the claim until its response is applied so a replacement task
 	// can replay session_start effects.
 	defer func() { complete(completed) }()
-	response, err := s.server.hooks.Trigger(ctx, chathooks.ChatFor(chat, input.hookTurnID()), chathooks.Message{Source: chathooks.SessionStartSource(messages)}, agenthooks.EventSessionStart, dispatch.CapacityClassGeneration)
+	response, err := s.server.hooks.Trigger(ctx, chathooks.ChatFor(chat, input.hookTurnID()), chathooks.Message{Source: source}, agenthooks.EventSessionStart, dispatch.CapacityClassGeneration)
 	if err != nil {
 		return sessionStartResult{}, true, chathooks.GenerationDispatchError(agenthooks.EventSessionStart, err)
 	}
@@ -528,22 +520,22 @@ func (s *taskStarter) StartGeneration(ctx context.Context, input chatWorkerTaskS
 	machine := chatstate.NewChatMachine(s.opts.Store, s.opts.Pubsub, input.ChatID)
 	deletedToolCallsChecked := false
 	for {
-		chat, messages, err := loadGenerationState(ctx, machine, input)
+		chat, history, err := loadGenerationState(ctx, machine, input, s.opts.Logger)
 		if err != nil {
 			return xerrors.Errorf("load generation state: %w", err)
 		}
 		if !deletedToolCallsChecked {
 			deletedToolCallsChecked = true
-			if currentTurnStepCount(messages) == 0 {
-				if err := s.cancelDeletedToolCalls(ctx, machine, input, chat, messages); err != nil {
+			if history.steps == 0 {
+				if err := s.cancelDeletedToolCalls(ctx, machine, input, chat, history); err != nil {
 					return err
 				}
 			}
 		}
 		var turnCtx context.Context
-		turnCtx, input.TurnToken = input.TurnSpan.Ensure(ctx, input.TaskID, chat, turnTriggerTime(chat, messages))
+		turnCtx, input.TurnToken = input.TurnSpan.Ensure(ctx, input.TaskID, chat, history.triggerAt)
 		var again bool
-		input, again, err = s.runGenerationStep(turnCtx, machine, input, chat, messages)
+		input, again, err = s.runGenerationStep(turnCtx, machine, input, chat, history)
 		if again {
 			continue
 		}
@@ -563,23 +555,17 @@ func (s *taskStarter) cancelDeletedToolCalls(
 	machine *chatstate.ChatMachine,
 	input chatWorkerTaskStartInput,
 	chat database.Chat,
-	messages []database.ChatMessage,
+	history generationHistory,
 ) error {
-	if s.server.agentConnFn == nil || !chat.AgentID.Valid {
-		return nil
-	}
-	userMessageIndex := lastUserPromptIndex(messages)
-	if userMessageIndex == -1 {
+	if s.server.agentConnFn == nil || !chat.AgentID.Valid || history.promptID == 0 {
 		return nil
 	}
 	// EditMessage marks the edited user message and every later message as
 	// deleted, so they lie between the previous user message and this one.
 	params := database.GetDeletedChatMessagesFromLastAssistantParams{
-		ChatID:        chat.ID,
-		UserMessageID: messages[userMessageIndex].ID,
-	}
-	if previous := lastUserPromptIndex(messages[:userMessageIndex]); previous != -1 {
-		params.PreviousUserMessageID = messages[previous].ID
+		ChatID:                chat.ID,
+		UserMessageID:         history.promptID,
+		PreviousUserMessageID: history.previousPromptID,
 	}
 	var deleted []database.ChatMessage
 	err := machine.ReadSnapshot(func(store database.Store) error {
@@ -609,7 +595,7 @@ func (s *taskStarter) runGenerationStep(
 	machine *chatstate.ChatMachine,
 	input chatWorkerTaskStartInput,
 	chat database.Chat,
-	messages []database.ChatMessage,
+	history generationHistory,
 ) (next chatWorkerTaskStartInput, again bool, err error) {
 	ctx, stepSpan := s.server.stages.Start(ctx, chatloop.StageGenerationStep,
 		attribute.String(chatloop.AttrChatID, input.ChatID.String()),
@@ -617,7 +603,7 @@ func (s *taskStarter) runGenerationStep(
 	defer func() { stepSpan.End(err) }()
 
 	if s.server.hooks.Enabled() {
-		result, dispatched, err := s.startGenerationSession(ctx, machine, input, chat, messages)
+		result, dispatched, err := s.startGenerationSession(ctx, machine, input, chat, history.sessionSource)
 		if err != nil {
 			if errors.Is(err, errTaskExpectedExit) {
 				return input, false, err
@@ -629,7 +615,7 @@ func (s *taskStarter) runGenerationStep(
 			return input, true, nil
 		}
 	}
-	if synced, err := s.syncMemoryIndex(ctx, machine, input, chat, messages); err != nil {
+	if synced, err := s.syncMemoryIndex(ctx, machine, input, chat, history.steps); err != nil {
 		return input, false, err
 	} else if synced.Chat.ID != uuid.Nil {
 		input.HistoryVersion = synced.Chat.HistoryVersion
@@ -637,7 +623,7 @@ func (s *taskStarter) runGenerationStep(
 	}
 	prepareInput := generationPrepareInput{
 		Chat:                      chat,
-		Messages:                  messages,
+		History:                   history,
 		RecordMCPConnectSummaries: input.DebugTurn.RecordMCPConnectSummaries,
 		RecordStageModel: func(model chatloop.StageModel) {
 			input.TurnSpan.SetProvider(input.TurnToken, model)
@@ -660,16 +646,15 @@ func (s *taskStarter) runGenerationStep(
 	}
 	cleanup := prepared.Close
 	var decision generationDecision
-	if input.StopNudges.consume(stopNudgeKey(prepared.Messages)) {
+	if input.StopNudges.consume(history.promptID) {
 		decision = generationDecision{kind: generationActionGenerateAssistant}
 	} else {
 		decision, err = retryGenerationPhase(ctx, s, "decide", func() (generationDecision, error) {
 			return decideGenerationAction(generationDecisionInput{
 				chat:                       prepared.Chat,
-				messages:                   prepared.Messages,
+				history:                    history,
 				dynamicToolNames:           prepared.DynamicToolNames,
 				exclusiveToolNames:         prepared.ExclusiveToolNames,
-				stopAfterTools:             prepared.StopAfterTools,
 				maxSteps:                   prepared.MaxSteps,
 				compactionEnabled:          prepared.Compaction != nil,
 				compactionNeeded:           prepared.Compaction != nil && prepared.Compaction.Required,
@@ -759,7 +744,8 @@ func loadGenerationState(
 	ctx context.Context,
 	machine *chatstate.ChatMachine,
 	input chatWorkerTaskStartInput,
-) (database.Chat, []database.ChatMessage, error) {
+	logger slog.Logger,
+) (database.Chat, generationHistory, error) {
 	var chat database.Chat
 	var messages []database.ChatMessage
 	err := machine.ReadSnapshot(func(store database.Store) error {
@@ -779,9 +765,9 @@ func loadGenerationState(
 		return nil
 	})
 	if err != nil {
-		return database.Chat{}, nil, normalizeTaskInfrastructureError(err, "lock chat for generation")
+		return database.Chat{}, generationHistory{}, normalizeTaskInfrastructureError(err, "lock chat for generation")
 	}
-	return chat, messages, nil
+	return chat, generationHistoryFromMessages(ctx, logger, chat, messages), nil
 }
 
 func (s *taskStarter) recordGenerationRetry(
