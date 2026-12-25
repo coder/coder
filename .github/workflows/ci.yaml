@@ -154,6 +154,7 @@ jobs:
               - ".github/scripts/pg-test-shards/**"
               - ".github/scripts/start-postgres.sh"
               - ".github/scripts/*fastclone*"
+              - ".github/scripts/*postgres-diagnostics*"
               - ".github/actions/**"
               - ".github/workflows/**"
             offlinedocs:
@@ -724,7 +725,12 @@ jobs:
   test-go-pg:
     # make sure to adjust NUM_PARALLEL_PACKAGES and NUM_PARALLEL_TESTS below
     # when changing runner sizes
-    runs-on: ${{ matrix.os == 'ubuntu-latest' && github.repository_owner == 'coder' && 'depot-ubuntu-22.04-16' || matrix.os == 'windows-2022' && github.repository_owner == 'coder' && 'depot-windows-2022-16' || matrix.os }}
+    #
+    # Windows uses 32 vCPUs for wall-clock time. About half of a Windows
+    # job is VM boot and serial setup that more cores do not speed up, so
+    # 32 vCPUs with -p 16 finished about 10s sooner than 16 vCPUs and 64
+    # vCPUs were no faster than 32.
+    runs-on: ${{ matrix.os == 'ubuntu-latest' && github.repository_owner == 'coder' && 'depot-ubuntu-22.04-16' || matrix.os == 'windows-2022' && github.repository_owner == 'coder' && 'depot-windows-2022-32' || matrix.os }}
     needs: changes
     if: needs.changes.outputs.go == 'true' || needs.changes.outputs.ci == 'true' || github.ref == 'refs/heads/main'
     # This timeout must be greater than the timeout set by `go test` in
@@ -830,12 +836,11 @@ jobs:
         with:
           fastclone: "true"
           postgres-version: "16"
-          # Our Windows runners have 16 cores.
-          # On Windows Postgres chokes up when we have 16x16=256 tests
-          # running in parallel, and dbtestutil.NewDB starts to take more than
-          # 10s to complete sometimes causing test timeouts. With 16x8=128 tests
-          # Postgres tends not to choke.
-          test-parallelism-packages: "8"
+          # Our Windows runners have 32 cores. On 16 cores Postgres choked
+          # at 16x16=256 parallel tests and dbtestutil.NewDB sometimes took
+          # more than 10s. On 32 cores 16x16 passed every run and was about
+          # 10s faster than 8x16; -parallel 32 was no faster.
+          test-parallelism-packages: "16"
           test-parallelism-tests: "16"
           # By default, run tests with cache for improved speed (possibly at the expense of correctness).
           # On main, run tests without cache for the inverse.
@@ -844,6 +849,10 @@ jobs:
           test-packages: "./cli/... ./enterprise/cli/... ./agent/..."
           embedded-pg-path: "R:/temp/embedded-pg"
           embedded-pg-cache: ${{ steps.embedded-pg-cache.outputs.embedded-pg-cache }}
+          # The diagnostics self-test only needs to run when the scripts it
+          # tests can change. The ci filter covers them, and main and the
+          # nightly gauntlet keep running it to catch runner image changes.
+          verify-postgres-diagnostics: ${{ needs.changes.outputs.ci == 'true' || github.ref == 'refs/heads/main' }}
 
       - name: Publish Go test failure report
         if: failure() && github.actor != 'dependabot[bot]' && runner.os == 'Linux' && (github.event_name != 'pull_request' || !github.event.pull_request.head.repo.fork)

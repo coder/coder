@@ -66,6 +66,13 @@ inputs:
     description: "Path for embedded postgres cache (Windows/macOS only)"
     required: false
     default: ""
+  verify-postgres-diagnostics:
+    # The self-test starts a pwsh sampler against the live cluster and takes
+    # about 10s of every Windows run. Callers can limit it to runs that can
+    # change the diagnostics scripts.
+    description: "Self-test the Windows PostgreSQL diagnostics scripts before running tests (Windows only)"
+    required: false
+    default: "true"
 
 runs:
   using: "composite"
@@ -174,7 +181,7 @@ runs:
         go run scripts/embedded-pg/main.go -path "${EMBEDDED_PG_PATH}" -cache "${EMBEDDED_PG_CACHE_DIR}"
 
     - name: Verify PostgreSQL diagnostics (Windows)
-      if: runner.os == 'Windows'
+      if: runner.os == 'Windows' && inputs.verify-postgres-diagnostics == 'true'
       shell: pwsh
       env:
         EMBEDDED_PG_PATH: ${{ steps.postgres-path.outputs.path }}
