@@ -72,10 +72,10 @@ func OwnerAccessOff() Option {
 	}
 }
 
-// Experiments turns the named experiments on.
-func Experiments(names ...string) Option {
+// AccessRequests turns on the experiment for consented, time-boxed sharing.
+func AccessRequests() Option {
 	return func(c *config) {
-		c.deploymentValues.Experiments = names
+		c.deploymentValues.Experiments = []string{string(codersdk.ExperimentWorkspaceAccessRequests)}
 	}
 }
 

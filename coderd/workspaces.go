@@ -2696,6 +2696,7 @@ func (api *API) workspaceACL(rw http.ResponseWriter, r *http.Request) {
 // @Description Grants, changes, or removes access to a workspace for users and groups, as maps of user or group ID to role in `user_roles` and `group_roles`.
 // @Description The role is `admin` or `use`, and an empty string removes the entry.
 // @Description Returns `403` if workspace sharing is turned off for the organization, and `400` if you change your own role without permission to share any workspace in the organization.
+// @Description With owner workspace access disabled and the `workspace-access-requests` experiment on, only the workspace owner can add an entry: adding yourself returns `400` and adding anyone else to a workspace you do not own returns `403`.
 // @Description Requires permission to share the workspace.
 // @ID update-workspace-acl
 // @Security CoderSessionToken
@@ -2742,6 +2743,21 @@ func (api *API) patchWorkspaceACL(rw http.ResponseWriter, r *http.Request) {
 	}
 
 	apiKey := httpmw.APIKey(r)
+	if api.workspaceShareGuard() {
+		if role, ok := req.UserRoles[apiKey.UserID.String()]; ok && role != codersdk.WorkspaceRoleDeleted {
+			httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{
+				Message: "You cannot change your own workspace sharing role.",
+				Detail:  "Owner workspace access is disabled, so access to this workspace must be given by its owner.",
+			})
+			return
+		}
+		if apiKey.UserID != workspace.OwnerID && addsShareEntry(req) {
+			httpapi.Write(ctx, rw, http.StatusForbidden, codersdk.Response{
+				Message: "Only the owner of this workspace can add to its share list.",
+			})
+			return
+		}
+	}
 	if _, ok := req.UserRoles[apiKey.UserID.String()]; ok {
 		// Block changing your own sharing role unless you can share any
 		// workspace in the organization. This keeps a user whose only access is
@@ -2866,6 +2882,31 @@ func (api *API) deleteWorkspaceACL(rw http.ResponseWriter, r *http.Request) {
 // organization. It writes an HTTP error response and returns false if
 // sharing is disabled or the org lookup fails; otherwise it returns
 // true.
+// workspaceShareGuard reports whether access to a workspace must come from
+// its owner. An admin who can no longer connect to every workspace could
+// otherwise add themselves, a group or another admin to a share list and
+// connect that way.
+func (api *API) workspaceShareGuard() bool {
+	return api.DeploymentValues.DisableOwnerWorkspaceExec.Value() &&
+		api.Experiments.Enabled(codersdk.ExperimentWorkspaceAccessRequests)
+}
+
+// addsShareEntry reports whether the update gives any user or group a role.
+// Removing entries is not adding.
+func addsShareEntry(req codersdk.UpdateWorkspaceACL) bool {
+	for _, role := range req.UserRoles {
+		if role != codersdk.WorkspaceRoleDeleted {
+			return true
+		}
+	}
+	for _, role := range req.GroupRoles {
+		if role != codersdk.WorkspaceRoleDeleted {
+			return true
+		}
+	}
+	return false
+}
+
 func (api *API) allowWorkspaceSharing(ctx context.Context, rw http.ResponseWriter, organizationID uuid.UUID) bool {
 	//nolint:gocritic // Use system context so this check doesn’t
 	// depend on the caller having organization:read.
