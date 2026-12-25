@@ -8,9 +8,16 @@ USAGE:
   Aliases: share
 
 SUBCOMMANDS:
-    add       Share a workspace with a user or group.
-    remove    Remove shared access for users or groups from a workspace.
-    status    List all users and groups the given Workspace is shared with.
+    accept      Accept a request for access to one of your workspaces.
+    add         Share a workspace with a user or group.
+    decline     Decline a request for access to one of your workspaces.
+    remove      Remove shared access for users or groups from a workspace.
+    request     Ask the owner of a workspace for access to it for a limited
+                time.
+    requests    List the access requests you made and the ones for your
+                workspaces.
+    status      List all users and groups the given Workspace is shared with.
+    withdraw    Withdraw an access request you made that is still waiting.
 
 ———
 Run `coder --help` for a list of global options.

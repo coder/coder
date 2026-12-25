@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"regexp"
+	"time"
 
 	"github.com/google/uuid"
 	"golang.org/x/xerrors"
@@ -27,6 +28,11 @@ func (r *RootCmd) sharing() *serpent.Command {
 			r.shareWorkspace(),
 			r.unshareWorkspace(),
 			r.statusWorkspaceSharing(),
+			r.requestWorkspaceAccess(),
+			r.listWorkspaceAccessRequests(),
+			r.acceptWorkspaceAccessRequest(),
+			r.declineWorkspaceAccessRequest(),
+			r.withdrawWorkspaceAccessRequest(),
 		},
 	}
 
@@ -72,8 +78,9 @@ func (r *RootCmd) statusWorkspaceSharing() *serpent.Command {
 
 func (r *RootCmd) shareWorkspace() *serpent.Command {
 	var (
-		users  []string
-		groups []string
+		users     []string
+		groups    []string
+		expiresIn time.Duration
 
 		// Username regex taken from codersdk/name.go
 		nameRoleRegex = regexp.MustCompile(`(^[a-zA-Z0-9]+(?:-[a-zA-Z0-9]+)*)+(?::([A-Za-z0-9-]+))?`)
@@ -97,6 +104,12 @@ func (r *RootCmd) shareWorkspace() *serpent.Command {
 				Description: "A comma separated list of groups to share the workspace with.",
 				Flag:        "group",
 				Value:       serpent.StringArrayOf(&groups),
+			}, {
+				Name: "expires-in",
+				Description: "End the access of the given users by itself after this long. " +
+					"Does not apply to groups. Needs the workspace-access-requests experiment.",
+				Flag:  "expires-in",
+				Value: serpent.DurationOf(&expiresIn),
 			},
 		},
 		Middleware: serpent.Chain(
@@ -110,6 +123,9 @@ func (r *RootCmd) shareWorkspace() *serpent.Command {
 
 			if len(users) == 0 && len(groups) == 0 {
 				return xerrors.New("at least one user or group must be provided")
+			}
+			if expiresIn != 0 && len(groups) > 0 {
+				return xerrors.New("--expires-in cannot be used with --group")
 			}
 
 			workspace, err := client.ResolveWorkspace(inv.Context(), inv.Args[0])
@@ -149,10 +165,17 @@ func (r *RootCmd) shareWorkspace() *serpent.Command {
 				return err
 			}
 
-			err = client.UpdateWorkspaceACL(inv.Context(), workspace.ID, codersdk.UpdateWorkspaceACL{
+			update := codersdk.UpdateWorkspaceACL{
 				UserRoles:  userRoles,
 				GroupRoles: groupRoles,
-			})
+			}
+			if expiresIn != 0 {
+				update.UserDurationsSeconds = make(map[string]int64, len(userRoles))
+				for id := range userRoles {
+					update.UserDurationsSeconds[id] = int64(expiresIn.Seconds())
+				}
+			}
+			err = client.UpdateWorkspaceACL(inv.Context(), workspace.ID, update)
 			if err != nil {
 				return err
 			}
@@ -290,14 +313,23 @@ func stringToWorkspaceRole(role string) (codersdk.WorkspaceRole, error) {
 
 func workspaceACLToTable(ctx context.Context, acl *codersdk.WorkspaceACL) (string, error) {
 	type workspaceShareRow struct {
-		User  string                 `table:"user"`
-		Group string                 `table:"group,default_sort"`
-		Role  codersdk.WorkspaceRole `table:"role"`
+		User    string                 `table:"user"`
+		Group   string                 `table:"group,default_sort"`
+		Role    codersdk.WorkspaceRole `table:"role"`
+		Expires string                 `table:"expires"`
 	}
 
+	// The expires column is shown only when a share has an end time, so
+	// the output is unchanged for everyone else.
+	columns := []string{"User", "Group", "Role"}
+	for _, user := range acl.Users {
+		if user.Role != codersdk.WorkspaceRoleDeleted && user.ExpiresAt != nil {
+			columns = append(columns, "Expires")
+			break
+		}
+	}
 	formatter := cliui.NewOutputFormatter(
-		cliui.TableFormat(
-			[]workspaceShareRow{}, []string{"User", "Group", "Role"}),
+		cliui.TableFormat([]workspaceShareRow{}, columns),
 		cliui.JSONFormat())
 
 	outputRows := make([]workspaceShareRow, 0)
@@ -306,10 +338,15 @@ func workspaceACLToTable(ctx context.Context, acl *codersdk.WorkspaceACL) (strin
 			continue
 		}
 
+		expires := "-"
+		if user.ExpiresAt != nil {
+			expires = user.ExpiresAt.Local().Format(time.RFC3339)
+		}
 		outputRows = append(outputRows, workspaceShareRow{
-			User:  user.Username,
-			Group: defaultGroupDisplay,
-			Role:  user.Role,
+			User:    user.Username,
+			Group:   defaultGroupDisplay,
+			Role:    user.Role,
+			Expires: expires,
 		})
 	}
 	for _, group := range acl.Groups {
@@ -321,9 +358,10 @@ func workspaceACLToTable(ctx context.Context, acl *codersdk.WorkspaceACL) (strin
 		// avoid leaking member PII, so we display one row per group rather
 		// than one row per member.
 		outputRows = append(outputRows, workspaceShareRow{
-			User:  defaultGroupDisplay,
-			Group: group.Name,
-			Role:  group.Role,
+			User:    defaultGroupDisplay,
+			Group:   group.Name,
+			Role:    group.Role,
+			Expires: "-",
 		})
 	}
 	out, err := formatter.Format(ctx, outputRows)
