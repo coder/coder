@@ -19,7 +19,7 @@ func (s *Scenario) Cleanup() shareexpiry.Result {
 	s.t.Helper()
 	result, err := s.Cleaner.RunOnce(testutil.Context(s.t, testutil.WaitLong))
 	require.NoError(s.t, err)
-	s.Recorder.Record(recordCleanup, "%d shares ended, %d timed shares left", result.SharesEnded, result.TimedSharing)
+	s.Recorder.Record(recordCleanup, "%d shares ended, %d timed shares left, %d requests timed out", result.SharesEnded, result.TimedSharing, result.RequestsTimedOut)
 	return result
 }
 

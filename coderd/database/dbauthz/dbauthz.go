@@ -2172,11 +2172,12 @@ func (q *querier) authorizeAutomationReferences(ctx context.Context, target, cre
 }
 
 // authorizeWorkspaceAccessRequest lets the requester through, and anyone who
-// may do the action on the workspace the request is for.
-func (q *querier) authorizeWorkspaceAccessRequest(ctx context.Context, action policy.Action, request database.WorkspaceAccessRequest) error {
+// may do the action on the workspace the request is for. The personal action
+// is the one the requester needs on their own user.
+func (q *querier) authorizeWorkspaceAccessRequest(ctx context.Context, personal, action policy.Action, request database.WorkspaceAccessRequest) error {
 	// The requester is checked through the authorizer, not by comparing
 	// IDs, so that the scope of an API token still applies.
-	if err := q.authorizeContext(ctx, policy.ActionReadPersonal, rbac.ResourceUserObject(request.RequesterID)); err == nil {
+	if err := q.authorizeContext(ctx, personal, rbac.ResourceUserObject(request.RequesterID)); err == nil {
 		return nil
 	}
 	workspace, err := q.db.GetWorkspaceByID(ctx, request.WorkspaceID)
@@ -2244,6 +2245,21 @@ func (q *querier) AllUserIDs(ctx context.Context, includeSystem bool) ([]uuid.UU
 		return nil, err
 	}
 	return q.db.AllUserIDs(ctx, includeSystem)
+}
+
+func (q *querier) AnswerWorkspaceAccessRequest(ctx context.Context, arg database.AnswerWorkspaceAccessRequestParams) (database.WorkspaceAccessRequest, error) {
+	request, err := q.db.GetWorkspaceAccessRequestByID(ctx, arg.ID)
+	if err != nil {
+		return database.WorkspaceAccessRequest{}, err
+	}
+	// This lets the requester and anyone who can share the workspace
+	// change the request. Which of them may give which answer is decided
+	// by the caller, because no permission tells the workspace owner
+	// apart from an admin.
+	if err := q.authorizeWorkspaceAccessRequest(ctx, policy.ActionUpdatePersonal, policy.ActionShare, request); err != nil {
+		return database.WorkspaceAccessRequest{}, err
+	}
+	return q.db.AnswerWorkspaceAccessRequest(ctx, arg)
 }
 
 func (q *querier) ArchiveChatByID(ctx context.Context, id uuid.UUID) ([]database.Chat, error) {
@@ -3322,6 +3338,17 @@ func (q *querier) DisableForeignKeysAndTriggers(ctx context.Context) error {
 		return xerrors.Errorf("DisableForeignKeysAndTriggers is only allowed in tests")
 	}
 	return q.db.DisableForeignKeysAndTriggers(ctx)
+}
+
+func (q *querier) EndWorkspaceAccessRequestShares(ctx context.Context, arg database.EndWorkspaceAccessRequestSharesParams) ([]database.WorkspaceAccessRequest, error) {
+	workspace, err := q.db.GetWorkspaceByID(ctx, arg.WorkspaceID)
+	if err != nil {
+		return nil, err
+	}
+	if err := q.authorizeContext(ctx, policy.ActionShare, workspace); err != nil {
+		return nil, err
+	}
+	return q.db.EndWorkspaceAccessRequestShares(ctx, arg)
 }
 
 func (q *querier) EnqueueNotificationMessage(ctx context.Context, arg database.EnqueueNotificationMessageParams) error {
@@ -6456,7 +6483,7 @@ func (q *querier) GetWorkspaceAccessRequestByID(ctx context.Context, id uuid.UUI
 	}
 	// The workspace owner and admins hold share on the workspace. A user
 	// the workspace is only shared with does not, so cannot see requests.
-	if err := q.authorizeWorkspaceAccessRequest(ctx, policy.ActionShare, request); err != nil {
+	if err := q.authorizeWorkspaceAccessRequest(ctx, policy.ActionReadPersonal, policy.ActionShare, request); err != nil {
 		return database.WorkspaceAccessRequest{}, err
 	}
 	return request, nil
@@ -8584,6 +8611,15 @@ func (q *querier) TerminateChatAutomationMCPSubscription(ctx context.Context, ar
 		return 0, err
 	}
 	return q.db.TerminateChatAutomationMCPSubscription(ctx, arg)
+}
+
+func (q *querier) TimeOutWorkspaceAccessRequests(ctx context.Context, arg database.TimeOutWorkspaceAccessRequestsParams) ([]database.WorkspaceAccessRequest, error) {
+	// The requests can be for any workspace, so this needs share on all of
+	// them.
+	if err := q.authorizeContext(ctx, policy.ActionShare, rbac.ResourceWorkspace); err != nil {
+		return nil, err
+	}
+	return q.db.TimeOutWorkspaceAccessRequests(ctx, arg)
 }
 
 func (q *querier) TryAcquireLock(ctx context.Context, id int64) (bool, error) {

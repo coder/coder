@@ -96,3 +96,34 @@ func (c *ExperimentalClient) listWorkspaceAccessRequests(ctx context.Context, pa
 	var requests []WorkspaceAccessRequest
 	return requests, ReadBodyAsJSON(res, &requests)
 }
+
+// AcceptWorkspaceAccessRequest gives the requester access to the workspace
+// for the duration they asked for. Only the workspace owner can accept.
+func (c *ExperimentalClient) AcceptWorkspaceAccessRequest(ctx context.Context, id uuid.UUID) (WorkspaceAccessRequest, error) {
+	return c.answerWorkspaceAccessRequest(ctx, id, "accept")
+}
+
+// DeclineWorkspaceAccessRequest refuses the request. Only the workspace
+// owner can decline.
+func (c *ExperimentalClient) DeclineWorkspaceAccessRequest(ctx context.Context, id uuid.UUID) (WorkspaceAccessRequest, error) {
+	return c.answerWorkspaceAccessRequest(ctx, id, "decline")
+}
+
+// WithdrawWorkspaceAccessRequest takes back a request that is still
+// waiting. Only the user who made it can withdraw it.
+func (c *ExperimentalClient) WithdrawWorkspaceAccessRequest(ctx context.Context, id uuid.UUID) (WorkspaceAccessRequest, error) {
+	return c.answerWorkspaceAccessRequest(ctx, id, "withdraw")
+}
+
+func (c *ExperimentalClient) answerWorkspaceAccessRequest(ctx context.Context, id uuid.UUID, answer string) (WorkspaceAccessRequest, error) {
+	res, err := c.Request(ctx, http.MethodPost, fmt.Sprintf("/api/experimental/workspace-access-requests/%s/%s", id, answer), nil)
+	if err != nil {
+		return WorkspaceAccessRequest{}, err
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		return WorkspaceAccessRequest{}, ReadBodyAsError(res)
+	}
+	var request WorkspaceAccessRequest
+	return request, ReadBodyAsJSON(res, &request)
+}

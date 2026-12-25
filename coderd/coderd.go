@@ -1421,6 +1421,11 @@ func New(options *Options) *API {
 				httpmw.RequireExperiment(api.Experiments, codersdk.ExperimentWorkspaceAccessRequests),
 			)
 			r.Get("/workspace-access-requests", api.workspaceAccessRequests)
+			r.Route("/workspace-access-requests/{request}", func(r chi.Router) {
+				r.Post("/accept", api.acceptWorkspaceAccessRequest)
+				r.Post("/decline", api.declineWorkspaceAccessRequest)
+				r.Post("/withdraw", api.withdrawWorkspaceAccessRequest)
+			})
 			r.Route("/workspaces/{workspace}/access-requests", func(r chi.Router) {
 				r.Use(httpmw.ExtractWorkspaceParam(options.Database))
 				r.Post("/", api.postWorkspaceAccessRequest)

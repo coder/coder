@@ -4536,6 +4536,27 @@ func (s *MethodTestSuite) TestWorkspace() {
 		dbm.EXPECT().GetWorkspaceAccessRequestsForUser(gomock.Any(), userID).Return([]database.WorkspaceAccessRequest{}, nil).AnyTimes()
 		check.Args(userID).Asserts(rbac.ResourceUserObject(userID), policy.ActionReadPersonal)
 	}))
+	s.Run("AnswerWorkspaceAccessRequest", s.Mocked(func(dbm *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
+		ws := testutil.Fake(s.T(), faker, database.Workspace{})
+		request := database.WorkspaceAccessRequest{ID: uuid.New(), WorkspaceID: ws.ID, RequesterID: uuid.New()}
+		arg := database.AnswerWorkspaceAccessRequestParams{ID: request.ID, Status: database.WorkspaceAccessRequestStatusWithdrawn}
+		dbm.EXPECT().GetWorkspaceAccessRequestByID(gomock.Any(), request.ID).Return(request, nil).AnyTimes()
+		dbm.EXPECT().GetWorkspaceByID(gomock.Any(), ws.ID).Return(ws, nil).AnyTimes()
+		dbm.EXPECT().AnswerWorkspaceAccessRequest(gomock.Any(), arg).Return(request, nil).AnyTimes()
+		check.Args(arg).Asserts(rbac.ResourceUserObject(request.RequesterID), policy.ActionUpdatePersonal).Returns(request)
+	}))
+	s.Run("EndWorkspaceAccessRequestShares", s.Mocked(func(dbm *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
+		ws := testutil.Fake(s.T(), faker, database.Workspace{})
+		arg := database.EndWorkspaceAccessRequestSharesParams{WorkspaceID: ws.ID, AllRequesters: true}
+		dbm.EXPECT().GetWorkspaceByID(gomock.Any(), ws.ID).Return(ws, nil).AnyTimes()
+		dbm.EXPECT().EndWorkspaceAccessRequestShares(gomock.Any(), arg).Return([]database.WorkspaceAccessRequest{}, nil).AnyTimes()
+		check.Args(arg).Asserts(ws, policy.ActionShare)
+	}))
+	s.Run("TimeOutWorkspaceAccessRequests", s.Mocked(func(dbm *dbmock.MockStore, _ *gofakeit.Faker, check *expects) {
+		arg := database.TimeOutWorkspaceAccessRequestsParams{}
+		dbm.EXPECT().TimeOutWorkspaceAccessRequests(gomock.Any(), arg).Return([]database.WorkspaceAccessRequest{}, nil).AnyTimes()
+		check.Args(arg).Asserts(rbac.ResourceWorkspace, policy.ActionShare)
+	}))
 	s.Run("UpdateWorkspaceACLByID", s.Mocked(func(dbm *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
 		w := testutil.Fake(s.T(), faker, database.Workspace{})
 		arg := database.UpdateWorkspaceACLByIDParams{ID: w.ID}
