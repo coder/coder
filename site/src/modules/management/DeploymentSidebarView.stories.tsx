@@ -12,9 +12,9 @@ const meta: Meta<typeof DeploymentSidebarView> = {
 	title: "modules/management/DeploymentSidebarView",
 	component: DeploymentSidebarView,
 	decorators: [withDashboardProvider],
-	parameters: { showOrganizations: true },
 	args: {
 		permissions: MockPermissions,
+		showOrganizations: true,
 		hidePremiumTab: false,
 		buildInfo: MockBuildInfo,
 	},
