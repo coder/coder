@@ -23,6 +23,7 @@ import (
 	"github.com/coder/coder/v2/coderd/database"
 	"github.com/coder/coder/v2/coderd/database/dbfake"
 	"github.com/coder/coder/v2/coderd/database/dbtestutil"
+	"github.com/coder/coder/v2/coderd/notifications/notificationstest"
 	"github.com/coder/coder/v2/coderd/rbac"
 	"github.com/coder/coder/v2/coderd/shareexpiry"
 	"github.com/coder/coder/v2/codersdk"
@@ -42,6 +43,7 @@ type Scenario struct {
 	Metrics  *prometheus.Registry
 	DB       database.Store
 	sqlDB    *sql.DB
+	Enqueuer *notificationstest.FakeEnqueuer
 	OrgID    uuid.UUID
 
 	// first is the first user of the deployment. It sets the scenario up
@@ -105,22 +107,25 @@ func New(t *testing.T, opts ...Option) *Scenario {
 	}
 
 	auditor := audit.NewMock()
+	enqueuer := notificationstest.NewFakeEnqueuer()
 	// The harness keeps the SQL connection so Advance can move the stored
 	// times of access requests, which no query does.
 	store, ps, sqlDB := dbtestutil.NewDBWithSQLDB(t)
 	client, _, api, first := coderdenttest.NewWithAPI(t, &coderdenttest.Options{
 		Options: &coderdtest.Options{
-			DeploymentValues: cfg.deploymentValues,
-			Auditor:          auditor,
-			Database:         store,
-			Pubsub:           ps,
+			DeploymentValues:      cfg.deploymentValues,
+			Auditor:               auditor,
+			NotificationsEnqueuer: enqueuer,
+			Database:              store,
+			Pubsub:                ps,
 		},
 	})
 	db := api.Database
 	// The cleaner is not started. A scenario runs a pass when it wants
 	// one, so nothing happens behind the test's back.
 	metrics := prometheus.NewRegistry()
-	cleaner := shareexpiry.New(testutil.Logger(t).Named("shareexpiry"), db, &api.AGPL.Auditor, metrics)
+	cleaner := shareexpiry.New(testutil.Logger(t).Named("shareexpiry"), db, &api.AGPL.Auditor, metrics,
+		shareexpiry.WithEnqueuer(enqueuer))
 	return &Scenario{
 		t:        t,
 		Recorder: rec,
@@ -129,6 +134,7 @@ func New(t *testing.T, opts ...Option) *Scenario {
 		Metrics:  metrics,
 		DB:       db,
 		sqlDB:    sqlDB,
+		Enqueuer: enqueuer,
 		OrgID:    first.OrganizationID,
 		first:    client,
 	}

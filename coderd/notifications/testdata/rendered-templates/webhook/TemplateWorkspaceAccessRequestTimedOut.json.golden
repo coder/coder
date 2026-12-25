@@ -1,0 +1,24 @@
+{
+  "_version": "1.1",
+  "msg_id": "00000000-0000-0000-0000-000000000000",
+  "payload": {
+    "_version": "1.2",
+    "notification_name": "Workspace Access Request Timed Out",
+    "notification_template_id": "00000000-0000-0000-0000-000000000000",
+    "user_id": "00000000-0000-0000-0000-000000000000",
+    "user_email": "ana@coder.com",
+    "user_name": "Ana",
+    "user_username": "ana",
+    "actions": [],
+    "labels": {
+      "workspace": "bobby-workspace",
+      "workspace_owner": "bobby"
+    },
+    "data": null,
+    "targets": null
+  },
+  "title": "Your request for \"bobby-workspace\" got no answer",
+  "title_markdown": "Your request for \"bobby-workspace\" got no answer",
+  "body": "bobby did not answer your request for access to the workspace bobby-workspace, so it was closed. You can ask again.",
+  "body_markdown": "**bobby** did not answer your request for access to the workspace **bobby-workspace**, so it was closed. You can ask again."
+}

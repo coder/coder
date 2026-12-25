@@ -1,0 +1,30 @@
+{
+  "_version": "1.1",
+  "msg_id": "00000000-0000-0000-0000-000000000000",
+  "payload": {
+    "_version": "1.2",
+    "notification_name": "Workspace Access Request Accepted",
+    "notification_template_id": "00000000-0000-0000-0000-000000000000",
+    "user_id": "00000000-0000-0000-0000-000000000000",
+    "user_email": "ana@coder.com",
+    "user_name": "Ana",
+    "user_username": "ana",
+    "actions": [
+      {
+        "label": "Open workspace",
+        "url": "http://test.com/@bobby/bobby-workspace"
+      }
+    ],
+    "labels": {
+      "duration": "1 hour",
+      "workspace": "bobby-workspace",
+      "workspace_owner": "bobby"
+    },
+    "data": null,
+    "targets": null
+  },
+  "title": "Your request for \"bobby-workspace\" was accepted",
+  "title_markdown": "Your request for \"bobby-workspace\" was accepted",
+  "body": "bobby accepted your request for access to the workspace bobby-workspace.\n\nYour access ends by itself in 1 hour.",
+  "body_markdown": "**bobby** accepted your request for access to the workspace **bobby-workspace**.\n\nYour access ends by itself in 1 hour."
+}

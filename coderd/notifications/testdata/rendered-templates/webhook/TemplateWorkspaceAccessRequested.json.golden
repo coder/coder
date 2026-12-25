@@ -1,0 +1,32 @@
+{
+  "_version": "1.1",
+  "msg_id": "00000000-0000-0000-0000-000000000000",
+  "payload": {
+    "_version": "1.2",
+    "notification_name": "Workspace Access Requested",
+    "notification_template_id": "00000000-0000-0000-0000-000000000000",
+    "user_id": "00000000-0000-0000-0000-000000000000",
+    "user_email": "bobby@coder.com",
+    "user_name": "Bobby",
+    "user_username": "bobby",
+    "actions": [
+      {
+        "label": "View workspace",
+        "url": "http://test.com/@bobby/bobby-workspace"
+      }
+    ],
+    "labels": {
+      "duration": "1 hour",
+      "reason": "Build 42 is stuck.",
+      "requester": "ana",
+      "workspace": "bobby-workspace",
+      "workspace_owner": "bobby"
+    },
+    "data": null,
+    "targets": null
+  },
+  "title": "ana asks for access to \"bobby-workspace\"",
+  "title_markdown": "ana asks for access to \"bobby-workspace\"",
+  "body": "ana asks for access to your workspace bobby-workspace for 1 hour.\n\nReason: Build 42 is stuck.\n\nNobody gets access unless you accept. If you do not answer, the request closes by itself.",
+  "body_markdown": "**ana** asks for access to your workspace **bobby-workspace** for 1 hour.\n\nReason: Build 42 is stuck.\n\nNobody gets access unless you accept. If you do not answer, the request closes by itself."
+}

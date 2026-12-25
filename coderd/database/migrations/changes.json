@@ -3168,5 +3168,8 @@
     {"kind":"CREATE INDEX","table":"workspace_access_requests"},
     {"kind":"CREATE INDEX","table":"workspace_access_requests"},
     {"kind":"CREATE INDEX","table":"workspace_access_requests"}
+  ],
+  "000666": [
+    {"kind":"INSERT","table":"notification_templates"}
   ]
 }

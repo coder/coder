@@ -4,10 +4,12 @@ import (
 	"context"
 	"encoding/json"
 
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 	"golang.org/x/xerrors"
 
 	"github.com/coder/coder/v2/coderd/database"
+	"github.com/coder/coder/v2/coderd/notifications/notificationstest"
 	"github.com/coder/coder/v2/coderd/shareexpiry"
 	"github.com/coder/coder/v2/testutil"
 )
@@ -40,6 +42,34 @@ func (s *Scenario) accessEvents(ws *Workspace) []shareexpiry.AuditFields {
 		events = append(events, *fields.WorkspaceAccess)
 	}
 	return events
+}
+
+// Story returns the workspace access events in the workspace's audit
+// entries as "event" or "event cause", oldest first.
+func (s *Scenario) Story(ws *Workspace) []string {
+	var story []string
+	for _, e := range s.accessEvents(ws) {
+		line := e.Event
+		if e.Cause != "" {
+			line += " " + e.Cause
+		}
+		story = append(story, line)
+	}
+	return story
+}
+
+// Notified holds when exactly n notifications from the template were sent
+// to the user.
+func (s *Scenario) Notified(u *User, template uuid.UUID, n int) Condition {
+	return func(context.Context) error {
+		sent := s.Enqueuer.Sent(func(notification *notificationstest.FakeNotification) bool {
+			return notification.UserID == u.ID && notification.TemplateID == template
+		})
+		if len(sent) != n {
+			return xerrors.Errorf("%s got %d notifications from template %s, want %d", u.Username, len(sent), template, n)
+		}
+		return nil
+	}
 }
 
 // Audited holds when the workspace has exactly n audit entries for the

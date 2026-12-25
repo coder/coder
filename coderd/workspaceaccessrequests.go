@@ -13,14 +13,18 @@ import (
 	"github.com/google/uuid"
 	"golang.org/x/xerrors"
 
+	"cdr.dev/slog/v3"
+	"github.com/coder/coder/v2/coderd/audit"
 	"github.com/coder/coder/v2/coderd/database"
 	"github.com/coder/coder/v2/coderd/database/db2sdk"
 	"github.com/coder/coder/v2/coderd/database/dbauthz"
 	"github.com/coder/coder/v2/coderd/database/dbtime"
 	"github.com/coder/coder/v2/coderd/httpapi"
 	"github.com/coder/coder/v2/coderd/httpmw"
+	"github.com/coder/coder/v2/coderd/notifications"
 	"github.com/coder/coder/v2/coderd/rbac"
 	"github.com/coder/coder/v2/coderd/rbac/policy"
+	"github.com/coder/coder/v2/coderd/shareexpiry"
 	"github.com/coder/coder/v2/codersdk"
 )
 
@@ -122,6 +126,20 @@ func (api *API) postWorkspaceAccessRequest(rw http.ResponseWriter, r *http.Reque
 		httpapi.InternalServerError(rw, err)
 		return
 	}
+
+	api.auditWorkspaceAccess(ctx, r, workspace.WorkspaceTable(), workspace.WorkspaceTable(), shareexpiry.AuditFields{
+		Event:           shareexpiry.EventRequested,
+		UserID:          request.RequesterID,
+		RequestID:       request.ID,
+		Reason:          request.Reason,
+		DurationSeconds: converted[0].DurationSeconds,
+	})
+	api.notifyWorkspaceAccess(ctx, workspace.OwnerID, notifications.TemplateWorkspaceAccessRequested, workspace, map[string]string{
+		"requester": converted[0].RequesterName,
+		"duration":  humanDuration(duration),
+		"reason":    notificationReason(request.Reason),
+	})
+
 	httpapi.Write(ctx, rw, http.StatusCreated, converted[0])
 }
 
@@ -260,14 +278,14 @@ func removedShareUsers(req codersdk.UpdateWorkspaceACL) []uuid.UUID {
 
 // endRequestedShares records on accepted requests that their access was
 // removed before its end time. A nil list of requesters means all of them.
-func (api *API) endRequestedShares(ctx context.Context, tx database.Store, workspaceID uuid.UUID, requesters []uuid.UUID) error {
+func (api *API) endRequestedShares(ctx context.Context, tx database.Store, workspaceID uuid.UUID, requesters []uuid.UUID) ([]database.WorkspaceAccessRequest, error) {
 	if !api.Experiments.Enabled(codersdk.ExperimentWorkspaceAccessRequests) {
-		return nil
+		return nil, nil
 	}
 	if requesters != nil && len(requesters) == 0 {
-		return nil
+		return nil, nil
 	}
-	_, err := tx.EndWorkspaceAccessRequestShares(ctx, database.EndWorkspaceAccessRequestSharesParams{
+	ended, err := tx.EndWorkspaceAccessRequestShares(ctx, database.EndWorkspaceAccessRequestSharesParams{
 		WorkspaceID:   workspaceID,
 		AllRequesters: requesters == nil,
 		RequesterIds:  requesters,
@@ -275,9 +293,92 @@ func (api *API) endRequestedShares(ctx context.Context, tx database.Store, works
 		Cause:         database.NullWorkspaceShareEndCause{WorkspaceShareEndCause: database.WorkspaceShareEndCauseRevoked, Valid: true},
 	})
 	if err != nil {
-		return xerrors.Errorf("end requested shares: %w", err)
+		return nil, xerrors.Errorf("end requested shares: %w", err)
 	}
-	return nil
+	return ended, nil
+}
+
+// auditRevokedShares records that requested access was taken back early.
+// The share list change itself is already in the audit entry of the call
+// that removed the entry.
+func (api *API) auditRevokedShares(ctx context.Context, r *http.Request, workspace database.WorkspaceTable, ended []database.WorkspaceAccessRequest) {
+	for _, request := range ended {
+		api.auditWorkspaceAccess(ctx, r, workspace, workspace, shareexpiry.AuditFields{
+			Event:     shareexpiry.EventShareEnded,
+			Cause:     string(database.WorkspaceShareEndCauseRevoked),
+			UserID:    request.RequesterID,
+			RequestID: request.ID,
+			ExpiresAt: request.ShareExpiresAt.Time,
+		})
+	}
+}
+
+// auditWorkspaceAccess writes one audit entry on the workspace for an
+// access event, with the caller as the user.
+func (api *API) auditWorkspaceAccess(ctx context.Context, r *http.Request, old, updated database.WorkspaceTable, fields shareexpiry.AuditFields) {
+	api.Logger.Info(ctx, "workspace access event",
+		slog.F("event", fields.Event),
+		slog.F("cause", fields.Cause),
+		slog.F("workspace_id", updated.ID),
+		slog.F("organization_id", updated.OrganizationID),
+		slog.F("workspace_owner_id", updated.OwnerID),
+		slog.F("user_id", fields.UserID),
+		slog.F("request_id", fields.RequestID),
+	)
+	audit.BackgroundAudit(ctx, &audit.BackgroundAuditParams[database.WorkspaceTable]{
+		Audit:            *api.Auditor.Load(),
+		Log:              api.Logger,
+		UserID:           httpmw.APIKey(r).UserID,
+		RequestID:        httpmw.RequestID(r),
+		Time:             dbtime.Now(),
+		Status:           http.StatusOK,
+		Action:           database.AuditActionWrite,
+		OrganizationID:   updated.OrganizationID,
+		IP:               r.RemoteAddr,
+		UserAgent:        r.UserAgent(),
+		AdditionalFields: shareexpiry.MarshalAuditFields(fields),
+		Old:              old,
+		New:              updated,
+	})
+}
+
+// notifyWorkspaceAccess tells one user about a request. A failure is
+// logged and does not fail the call, because the request itself is stored.
+func (api *API) notifyWorkspaceAccess(ctx context.Context, userID, template uuid.UUID, workspace database.Workspace, labels map[string]string) {
+	labels["workspace"] = workspace.Name
+	labels["workspace_owner"] = workspace.OwnerUsername
+	_, err := api.NotificationsEnqueuer.Enqueue(
+		//nolint:gocritic // Only the notifier may create notification messages.
+		dbauthz.AsNotifier(ctx),
+		userID, template, labels, "api-workspace-access-requests",
+		workspace.ID, workspace.OwnerID, workspace.OrganizationID,
+	)
+	if err != nil {
+		api.Logger.Warn(ctx, "notify about a workspace access request", slog.F("workspace_id", workspace.ID), slog.Error(err))
+	}
+}
+
+// notificationReason makes a reason safe to put in a notification body.
+// The body is rendered as Markdown and the reason is typed by the
+// requester, so it is shown as one line of code, where a link or an image
+// stays plain text.
+func notificationReason(reason string) string {
+	reason = strings.ReplaceAll(reason, "`", "'")
+	return "`" + strings.Join(strings.Fields(reason), " ") + "`"
+}
+
+// humanDuration writes a duration the way a notification should read.
+func humanDuration(d time.Duration) string {
+	plural := func(n int64, unit string) string {
+		if n == 1 {
+			return fmt.Sprintf("1 %s", unit)
+		}
+		return fmt.Sprintf("%d %ss", n, unit)
+	}
+	if d >= time.Hour && d%time.Hour == 0 {
+		return plural(int64(d/time.Hour), "hour")
+	}
+	return plural(int64(d.Round(time.Minute)/time.Minute), "minute")
 }
 
 // @Summary Accept a workspace access request
@@ -388,6 +489,7 @@ func (api *API) answerWorkspaceAccessRequest(rw http.ResponseWriter, r *http.Req
 		ShareExpiresAt: sql.NullTime{Time: now.Add(time.Duration(request.Duration)), Valid: accept},
 	}
 
+	before := workspace.WorkspaceTable()
 	err = api.Database.InTx(func(tx database.Store) error {
 		var err error
 		request, err = tx.AnswerWorkspaceAccessRequest(ctx, arg)
@@ -397,17 +499,22 @@ func (api *API) answerWorkspaceAccessRequest(rw http.ResponseWriter, r *http.Req
 		if !accept {
 			return nil
 		}
-		workspace, err := tx.GetWorkspaceByID(ctx, request.WorkspaceID)
+		workspace, err = tx.GetWorkspaceByID(ctx, request.WorkspaceID)
 		if err != nil {
 			return xerrors.Errorf("get workspace: %w", err)
 		}
-		if workspace.UserACL == nil {
-			workspace.UserACL = database.WorkspaceACL{}
+		before = workspace.WorkspaceTable()
+		// The map is copied so the audit entry can show the list before
+		// and after.
+		acl := make(database.WorkspaceACL, len(workspace.UserACL)+1)
+		for id, entry := range workspace.UserACL {
+			acl[id] = entry
 		}
-		workspace.UserACL[request.RequesterID.String()] = database.WorkspaceACLEntry{
+		acl[request.RequesterID.String()] = database.WorkspaceACLEntry{
 			Permissions: db2sdk.WorkspaceRoleActions(codersdk.WorkspaceRoleUse),
 			ExpiresAt:   arg.ShareExpiresAt.Time,
 		}
+		workspace.UserACL = acl
 		err = tx.UpdateWorkspaceACLByID(ctx, database.UpdateWorkspaceACLByIDParams{
 			ID:       workspace.ID,
 			UserACL:  workspace.UserACL,
@@ -428,6 +535,27 @@ func (api *API) answerWorkspaceAccessRequest(rw http.ResponseWriter, r *http.Req
 		httpapi.InternalServerError(rw, err)
 		return
 	}
+
+	fields := shareexpiry.AuditFields{
+		UserID:    request.RequesterID,
+		RequestID: request.ID,
+	}
+	switch status {
+	case database.WorkspaceAccessRequestStatusAccepted:
+		fields.Event = shareexpiry.EventAccepted
+		fields.ExpiresAt = request.ShareExpiresAt.Time
+		api.notifyWorkspaceAccess(ctx, request.RequesterID, notifications.TemplateWorkspaceAccessRequestAccepted, workspace, map[string]string{
+			"duration": humanDuration(time.Duration(request.Duration)),
+		})
+	case database.WorkspaceAccessRequestStatusDeclined:
+		fields.Event = shareexpiry.EventDeclined
+		api.notifyWorkspaceAccess(ctx, request.RequesterID, notifications.TemplateWorkspaceAccessRequestDeclined, workspace, map[string]string{})
+	default:
+		// The owner is not told about a withdrawal. The request leaves
+		// their list.
+		fields.Event = shareexpiry.EventWithdrawn
+	}
+	api.auditWorkspaceAccess(ctx, r, before, workspace.WorkspaceTable(), fields)
 
 	converted, err := api.convertWorkspaceAccessRequests(ctx, []database.WorkspaceAccessRequest{request})
 	if err != nil {

@@ -661,6 +661,9 @@ coderd_workspace_share_expiry_pass_duration_seconds{success=""} 0
 # HELP coderd_workspace_share_expiry_removal_delay_seconds Time between a workspace share's end time and its removal, in seconds.
 # TYPE coderd_workspace_share_expiry_removal_delay_seconds histogram
 coderd_workspace_share_expiry_removal_delay_seconds 0
+# HELP coderd_workspace_share_expiry_requests_timed_out_total Total number of workspace access requests closed because nobody answered them in time.
+# TYPE coderd_workspace_share_expiry_requests_timed_out_total counter
+coderd_workspace_share_expiry_requests_timed_out_total 0
 # HELP coderd_workspace_share_expiry_shares_ended_total Total number of workspace shares removed because they ended, by cause.
 # TYPE coderd_workspace_share_expiry_shares_ended_total counter
 coderd_workspace_share_expiry_shares_ended_total{cause=""} 0

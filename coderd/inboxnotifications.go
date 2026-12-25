@@ -45,6 +45,11 @@ var fallbackIcons = map[uuid.UUID]string{
 	notifications.TemplateWorkspaceOutOfMemory:       codersdk.InboxNotificationFallbackIconWorkspace,
 	notifications.TemplateWorkspaceOutOfDisk:         codersdk.InboxNotificationFallbackIconWorkspace,
 
+	notifications.TemplateWorkspaceAccessRequested:       codersdk.InboxNotificationFallbackIconWorkspace,
+	notifications.TemplateWorkspaceAccessRequestAccepted: codersdk.InboxNotificationFallbackIconWorkspace,
+	notifications.TemplateWorkspaceAccessRequestDeclined: codersdk.InboxNotificationFallbackIconWorkspace,
+	notifications.TemplateWorkspaceAccessRequestTimedOut: codersdk.InboxNotificationFallbackIconWorkspace,
+
 	// account related notifications
 	notifications.TemplateUserAccountCreated:           codersdk.InboxNotificationFallbackIconAccount,
 	notifications.TemplateUserAccountDeleted:           codersdk.InboxNotificationFallbackIconAccount,
