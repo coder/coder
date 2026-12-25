@@ -763,7 +763,8 @@ func loadGenerationState(
 			return xerrors.Errorf("load chat for task: %w", err)
 		}
 		chat = loadedChat
-		history, err = readGenerationHistory(ctx, store, logger, chat)
+		chatLogger := logger.With(slog.F("chat_id", chat.ID), slog.F("owner_id", chat.OwnerID))
+		history, err = readGenerationHistory(ctx, store, chatLogger, chat)
 		return err
 	})
 	if err != nil {
