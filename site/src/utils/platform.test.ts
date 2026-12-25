@@ -1,6 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
 	isMac,
+	isMacCopyShortcut,
+	isMacCutShortcut,
+	isPasteShortcut,
 	isPrimaryModifierPressed,
 	isWindows,
 	supportsCoderDesktop,
@@ -65,5 +68,70 @@ describe("platform", () => {
 		expect(isPrimaryModifierPressed({ metaKey: true, ctrlKey: false })).toBe(
 			false,
 		);
+	});
+});
+
+const keyEvent = (
+	key: string,
+	modifiers: Partial<
+		Pick<KeyboardEvent, "ctrlKey" | "metaKey" | "altKey" | "shiftKey">
+	> = {},
+) => ({
+	key,
+	ctrlKey: false,
+	metaKey: false,
+	altKey: false,
+	shiftKey: false,
+	...modifiers,
+});
+
+describe("isPasteShortcut", () => {
+	it.each([
+		["Ctrl+V", keyEvent("v", { ctrlKey: true })],
+		["Cmd+V", keyEvent("v", { metaKey: true })],
+		["Ctrl+Shift+V", keyEvent("V", { ctrlKey: true, shiftKey: true })],
+		["Shift+Insert", keyEvent("Insert", { shiftKey: true })],
+	])("matches %s", (_, event) => {
+		expect(isPasteShortcut(event)).toBe(true);
+	});
+
+	it.each([
+		["plain V", keyEvent("v")],
+		["Ctrl+Alt+V", keyEvent("v", { ctrlKey: true, altKey: true })],
+		["plain Insert", keyEvent("Insert")],
+		[
+			"Ctrl+Shift+Insert",
+			keyEvent("Insert", { ctrlKey: true, shiftKey: true }),
+		],
+		["Ctrl+C", keyEvent("c", { ctrlKey: true })],
+	])("ignores %s", (_, event) => {
+		expect(isPasteShortcut(event)).toBe(false);
+	});
+});
+
+describe.each([
+	["isMacCopyShortcut", isMacCopyShortcut, "c", "x"],
+	["isMacCutShortcut", isMacCutShortcut, "x", "c"],
+])("%s", (_, isShortcut, key, otherKey) => {
+	it("matches Cmd with the key in either case", () => {
+		expect(isShortcut(keyEvent(key, { metaKey: true }))).toBe(true);
+		expect(
+			isShortcut(
+				keyEvent(key.toUpperCase(), { metaKey: true, shiftKey: true }),
+			),
+		).toBe(true);
+	});
+
+	it.each([
+		["Ctrl", { ctrlKey: true }],
+		["Cmd+Ctrl", { metaKey: true, ctrlKey: true }],
+		["Cmd+Alt", { metaKey: true, altKey: true }],
+		["no modifier", {}],
+	])("ignores %s", (_, modifiers) => {
+		expect(isShortcut(keyEvent(key, modifiers))).toBe(false);
+	});
+
+	it("ignores Cmd with a different key", () => {
+		expect(isShortcut(keyEvent(otherKey, { metaKey: true }))).toBe(false);
 	});
 });
