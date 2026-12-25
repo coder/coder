@@ -34,6 +34,10 @@ import (
 const workspaceAccessRequestReasonMaxLength = 500
 
 // @Summary Ask for access to a workspace
+// @Description Asks the owner of a workspace for access to it for a limited time.
+// @Description Use it when owner workspace access is disabled and an admin needs to
+// @Description connect to a workspace they do not own. The request gives no access
+// @Description until the workspace owner accepts it.
 // @ID ask-for-access-to-a-workspace
 // @Security CoderSessionToken
 // @Accept json
@@ -141,6 +145,8 @@ func (api *API) postWorkspaceAccessRequest(rw http.ResponseWriter, r *http.Reque
 }
 
 // @Summary List access requests for a workspace
+// @Description Lists every access request made for one workspace, newest first.
+// @Description Use it to show the workspace owner who asked for access and why.
 // @ID list-access-requests-for-a-workspace
 // @Security CoderSessionToken
 // @Produce json
@@ -167,6 +173,8 @@ func (api *API) workspaceAccessRequestsByWorkspace(rw http.ResponseWriter, r *ht
 }
 
 // @Summary List my workspace access requests
+// @Description Lists the access requests the caller made and the requests made for
+// @Description workspaces the caller owns, newest first.
 // @ID list-my-workspace-access-requests
 // @Security CoderSessionToken
 // @Produce json
@@ -375,6 +383,9 @@ func humanDuration(d time.Duration) string {
 }
 
 // @Summary Accept a workspace access request
+// @Description Gives the requester access to the workspace for the time they asked
+// @Description for, counted from this call. Only the workspace owner can accept, and
+// @Description only while the request is waiting.
 // @ID accept-a-workspace-access-request
 // @Security CoderSessionToken
 // @Produce json
@@ -387,6 +398,8 @@ func (api *API) acceptWorkspaceAccessRequest(rw http.ResponseWriter, r *http.Req
 }
 
 // @Summary Decline a workspace access request
+// @Description Refuses a waiting access request. Only the workspace owner can
+// @Description decline. The requester gets no access and can ask again.
 // @ID decline-a-workspace-access-request
 // @Security CoderSessionToken
 // @Produce json
@@ -399,6 +412,8 @@ func (api *API) declineWorkspaceAccessRequest(rw http.ResponseWriter, r *http.Re
 }
 
 // @Summary Withdraw a workspace access request
+// @Description Takes back an access request that is still waiting. Only the user who
+// @Description made the request can withdraw it.
 // @ID withdraw-a-workspace-access-request
 // @Security CoderSessionToken
 // @Produce json

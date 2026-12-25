@@ -18,6 +18,9 @@ curl -X GET http://coder-server:8080/api/experimental/workspace-access-requests 
 
 `GET /api/experimental/workspace-access-requests`
 
+Lists the access requests the caller made and the requests made for
+workspaces the caller owns, newest first.
+
 ### Example responses
 
 > 200 Response
@@ -95,6 +98,10 @@ curl -X POST http://coder-server:8080/api/experimental/workspace-access-requests
 
 `POST /api/experimental/workspace-access-requests/{request}/accept`
 
+Gives the requester access to the workspace for the time they asked
+for, counted from this call. Only the workspace owner can accept, and
+only while the request is waiting.
+
 ### Parameters
 
 | Name      | In   | Type         | Required | Description       |
@@ -145,6 +152,9 @@ curl -X POST http://coder-server:8080/api/experimental/workspace-access-requests
 ```
 
 `POST /api/experimental/workspace-access-requests/{request}/decline`
+
+Refuses a waiting access request. Only the workspace owner can
+decline. The requester gets no access and can ask again.
 
 ### Parameters
 
@@ -197,6 +207,9 @@ curl -X POST http://coder-server:8080/api/experimental/workspace-access-requests
 
 `POST /api/experimental/workspace-access-requests/{request}/withdraw`
 
+Takes back an access request that is still waiting. Only the user who
+made the request can withdraw it.
+
 ### Parameters
 
 | Name      | In   | Type         | Required | Description       |
@@ -247,6 +260,9 @@ curl -X GET http://coder-server:8080/api/experimental/workspaces/{workspace}/acc
 ```
 
 `GET /api/experimental/workspaces/{workspace}/access-requests`
+
+Lists every access request made for one workspace, newest first.
+Use it to show the workspace owner who asked for access and why.
 
 ### Parameters
 
@@ -331,6 +347,11 @@ curl -X POST http://coder-server:8080/api/experimental/workspaces/{workspace}/ac
 ```
 
 `POST /api/experimental/workspaces/{workspace}/access-requests`
+
+Asks the owner of a workspace for access to it for a limited time.
+Use it when owner workspace access is disabled and an admin needs to
+connect to a workspace they do not own. The request gives no access
+until the workspace owner accepts it.
 
 > Body parameter
 
