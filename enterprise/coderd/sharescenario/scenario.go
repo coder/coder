@@ -39,7 +39,8 @@ type Scenario struct {
 
 	// first is the first user of the deployment. It sets the scenario up
 	// and does not act in it.
-	first *codersdk.Client
+	first      *codersdk.Client
+	workspaces []*Workspace
 }
 
 // User is a signed-in user of the scenario's coderd.
@@ -149,11 +150,13 @@ func (s *Scenario) Workspace(owner *User, name string) *Workspace {
 		OwnerID:        owner.ID,
 	}).WithAgent().Do()
 	s.Recorder.Record(recordTest, "workspace %s created for %s", name, owner.Username)
-	return &Workspace{
+	ws := &Workspace{
 		WorkspaceTable: r.Workspace,
 		AgentID:        r.Agents[0].ID,
 		agentToken:     r.AgentToken,
 	}
+	s.workspaces = append(s.workspaces, ws)
+	return ws
 }
 
 // Condition is one check on the state of the scenario. It returns nil when

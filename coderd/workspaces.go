@@ -2626,12 +2626,23 @@ func (api *API) workspaceACL(rw http.ResponseWriter, r *http.Request) {
 	}
 
 	// Convert the db types to the codersdk.WorkspaceUser type
+	now := dbtime.Now()
 	users := make([]codersdk.WorkspaceUser, 0, len(dbUsers))
 	for _, it := range dbUsers {
-		users = append(users, codersdk.WorkspaceUser{
+		entry := workspaceACL.Users[it.ID.String()]
+		// An ended entry gives no access, so it is not listed while it
+		// waits to be removed.
+		if entry.Ended(now) {
+			continue
+		}
+		user := codersdk.WorkspaceUser{
 			MinimalUser: db2sdk.MinimalUser(it),
-			Role:        convertToWorkspaceRole(workspaceACL.Users[it.ID.String()].Permissions),
-		})
+			Role:        convertToWorkspaceRole(entry.Permissions),
+		}
+		if !entry.ExpiresAt.IsZero() {
+			user.ExpiresAt = &entry.ExpiresAt
+		}
+		users = append(users, user)
 	}
 
 	// Fetch all of the groups
@@ -2697,6 +2708,7 @@ func (api *API) workspaceACL(rw http.ResponseWriter, r *http.Request) {
 // @Description The role is `admin` or `use`, and an empty string removes the entry.
 // @Description Returns `403` if workspace sharing is turned off for the organization, and `400` if you change your own role without permission to share any workspace in the organization.
 // @Description With owner workspace access disabled and the `workspace-access-requests` experiment on, only the workspace owner can add an entry: adding yourself returns `400` and adding anyone else to a workspace you do not own returns `403`.
+// @Description With that experiment on, `user_durations_seconds` gives a user access that ends by itself. Returns `400` if a duration is not more than zero, is longer than the maximum, or names a user who is not given a role.
 // @Description Requires permission to share the workspace.
 // @ID update-workspace-acl
 // @Security CoderSessionToken
@@ -2734,6 +2746,15 @@ func (api *API) patchWorkspaceACL(rw http.ResponseWriter, r *http.Request) {
 
 	var validErrs []codersdk.ValidationError
 	req.UserRoles, req.GroupRoles, validErrs = acl.ValidateUpdate(ctx, api.Database, WorkspaceACLUpdateValidator(req))
+	if len(validErrs) > 0 {
+		httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{
+			Message:     "Invalid request to update workspace ACL",
+			Validations: validErrs,
+		})
+		return
+	}
+
+	durations, validErrs := api.workspaceShareDurations(req)
 	if len(validErrs) > 0 {
 		httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{
 			Message:     "Invalid request to update workspace ACL",
@@ -2786,6 +2807,12 @@ func (api *API) patchWorkspaceACL(rw http.ResponseWriter, r *http.Request) {
 		}
 		if err := acl.ApplyRoles(workspace.GroupACL, req.GroupRoles, entry); err != nil {
 			return xerrors.Errorf("apply group roles: %w", err)
+		}
+		now := dbtime.Now()
+		for id, duration := range durations {
+			timed := workspace.UserACL[id]
+			timed.ExpiresAt = now.Add(duration)
+			workspace.UserACL[id] = timed
 		}
 
 		err = tx.UpdateWorkspaceACLByID(ctx, database.UpdateWorkspaceACLByIDParams{
@@ -2882,6 +2909,54 @@ func (api *API) deleteWorkspaceACL(rw http.ResponseWriter, r *http.Request) {
 // organization. It writes an HTTP error response and returns false if
 // sharing is disabled or the org lookup fails; otherwise it returns
 // true.
+// WorkspaceShareMaxDuration is the longest time a share with an end time can
+// last.
+const WorkspaceShareMaxDuration = 2 * time.Hour
+
+// workspaceShareDurations checks the durations of a share update and returns
+// them keyed by canonical user ID.
+func (api *API) workspaceShareDurations(req codersdk.UpdateWorkspaceACL) (map[string]time.Duration, []codersdk.ValidationError) {
+	if len(req.UserDurationsSeconds) == 0 {
+		return nil, nil
+	}
+	const field = "user_durations_seconds"
+	if !api.Experiments.Enabled(codersdk.ExperimentWorkspaceAccessRequests) {
+		return nil, []codersdk.ValidationError{{
+			Field:  field,
+			Detail: fmt.Sprintf("A share with an end time requires the %q experiment.", codersdk.ExperimentWorkspaceAccessRequests),
+		}}
+	}
+
+	roles := make(map[string]codersdk.WorkspaceRole, len(req.UserRoles))
+	for id, role := range req.UserRoles {
+		if parsed, err := uuid.Parse(id); err == nil {
+			roles[parsed.String()] = role
+		}
+	}
+
+	var validErrs []codersdk.ValidationError
+	durations := make(map[string]time.Duration, len(req.UserDurationsSeconds))
+	for id, seconds := range req.UserDurationsSeconds {
+		parsed, err := uuid.Parse(id)
+		if err != nil {
+			validErrs = append(validErrs, codersdk.ValidationError{Field: field, Detail: fmt.Sprintf("%q is not a user ID.", id)})
+			continue
+		}
+		duration := time.Duration(seconds) * time.Second
+		switch {
+		case roles[parsed.String()] == codersdk.WorkspaceRoleDeleted:
+			validErrs = append(validErrs, codersdk.ValidationError{Field: field, Detail: fmt.Sprintf("User %s has a duration but is not given a role in user_roles.", parsed)})
+		case seconds <= 0:
+			validErrs = append(validErrs, codersdk.ValidationError{Field: field, Detail: fmt.Sprintf("The duration for user %s must be more than zero.", parsed)})
+		case duration > WorkspaceShareMaxDuration:
+			validErrs = append(validErrs, codersdk.ValidationError{Field: field, Detail: fmt.Sprintf("The duration for user %s is longer than the maximum of %s.", parsed, WorkspaceShareMaxDuration)})
+		default:
+			durations[parsed.String()] = duration
+		}
+	}
+	return durations, validErrs
+}
+
 // workspaceShareGuard reports whether access to a workspace must come from
 // its owner. An admin who can no longer connect to every workspace could
 // otherwise add themselves, a group or another admin to a share list and
@@ -3266,7 +3341,11 @@ func sharedWorkspaceActors(
 	out := make([]codersdk.SharedWorkspaceActor, 0, len(workspace.UserACL)+len(workspace.GroupACL))
 
 	// Users
+	now := dbtime.Now()
 	for id, aclEntry := range workspace.UserACL {
+		if aclEntry.Ended(now) {
+			continue
+		}
 		userID, err := uuid.Parse(id)
 		if err != nil {
 			logger.Warn(ctx, "found invalid user uuid in workspace acl", slog.Error(err), slog.F("workspace_id", workspace.ID))

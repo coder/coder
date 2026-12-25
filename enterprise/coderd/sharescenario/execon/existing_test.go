@@ -3,7 +3,9 @@
 package execon_test
 
 import (
+	"net/http"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -33,4 +35,17 @@ func TestAdminSharesWithSelfAsToday(t *testing.T) {
 			)
 		})
 	}
+}
+
+func TestTimedShareNeedsTheExperiment(t *testing.T) {
+	t.Parallel()
+
+	s := sharescenario.New(t)
+	uma, ben := s.Member("uma"), s.Member("ben")
+	ws := s.Workspace(uma, "uma-dev")
+
+	s.Assert(
+		s.Refused(s.ShareFor(uma, ws, ben, codersdk.WorkspaceRoleUse, time.Minute), http.StatusBadRequest),
+		s.NoEntry(ws, ben),
+	)
 }
