@@ -5,6 +5,7 @@ description: Configure Git providers so Coder Agents can show pull request diffs
 
 Coder Agents leverages your existing [external authentication](../../admin/external-auth.md) configuration to power the in-chat diff viewer.
 Self-hosted GitHub Enterprise deployments require one additional setting (`API_BASE_URL`) for this feature to work.
+The diff viewer supports GitHub, GitLab, Gitea, and Forgejo.
 
 ## GitHub Enterprise configuration
 
@@ -70,6 +71,29 @@ CODER_EXTERNAL_AUTH_0_REGEX=gitlab\.example\.com
 > [!NOTE]
 > You can also set `API_BASE_URL` explicitly if needed (for example, `https://gitlab.example.com/api/v4`), but this is usually unnecessary.
 
+## Gitea and Forgejo configuration
+
+Forgejo uses the `gitea` external auth type.
+Register an OAuth application on your Git server with the [Gitea callback URL](../../admin/external-auth.md#gitea) for your Coder deployment.
+For a self-hosted instance, set `AUTH_URL` to your instance’s OAuth authorization URL.
+Coder derives the default token, validation, and API URLs from its scheme and host.
+For Forgejo, set `DISPLAY_NAME` to show Forgejo on the link button.
+
+```dotenv
+CODER_EXTERNAL_AUTH_0_ID="gitea"
+CODER_EXTERNAL_AUTH_0_TYPE=gitea
+CODER_EXTERNAL_AUTH_0_CLIENT_ID=xxxxxx
+CODER_EXTERNAL_AUTH_0_CLIENT_SECRET=xxxxxxx
+CODER_EXTERNAL_AUTH_0_AUTH_URL="https://git.example.com/login/oauth/authorize"
+CODER_EXTERNAL_AUTH_0_DISPLAY_NAME="Forgejo"
+```
+
+The default scopes (`read:repository write:repository read:user`) cover clone, push, and the pull request data the diff viewer reads.
+
+If you serve the instance under a subpath, set `TOKEN_URL`, `VALIDATE_URL`, and `API_BASE_URL` to their full URLs.
+For example, use `https://example.com/git/login/oauth/access_token`, `https://example.com/git/login/oauth/userinfo`, and `https://example.com/git/api/v1`.
+Coder uses `API_BASE_URL` to build the pull request and repository links.
+
 ## Known limitations
 
 ### GitLab
@@ -82,6 +106,24 @@ The GitLab provider has some semantic differences compared to the GitHub provide
 - **Reviewer count** only counts users who have approved, not all assigned reviewers.
 
 These gaps are tracked internally and might be refined in future releases.
+
+### Gitea and Forgejo
+
+- **Branch diffs** before a pull request exists require Gitea 1.27 or later.
+  Forgejo and earlier Gitea releases can't return a branch diff through the API.
+  On those servers, the diff viewer shows an error until you open a pull request.
+- **Branch to pull request lookup** uses a server-side branch filter on Forgejo.
+  Gitea ignores that filter, so Coder checks up to 10 pages of open pull requests and requests 50 entries per page.
+  If your server caps pages below 50 entries, Coder checks fewer than 500 pull requests.
+  Coder can miss a matching pull request beyond the first 10 pages.
+- **Approved** and **Changes requested** use each reviewer's latest decisive review from the first page of reviews.
+  Approvals that Gitea marks as stale after new commits still count unless the review was dismissed.
+- **Refresh cost** depends on whether Coder has found a pull request.
+  Before that, each refresh makes up to 10 requests to search the open pull requests on Gitea.
+  Afterward, each refresh makes three API requests (pull request, commit count, and reviews).
+  Unlike the GitHub provider, responses aren't cached with conditional requests.
+- **Token revocation** requires revoking the token on the Git server after unlinking the external auth account in Coder.
+  Revoke it from the user's **Settings** > **Applications** page on the Gitea or Forgejo instance.
 
 ## Troubleshooting
 
