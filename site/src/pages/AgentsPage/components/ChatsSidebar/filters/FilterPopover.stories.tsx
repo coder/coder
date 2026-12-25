@@ -54,6 +54,7 @@ const activeFilters = {
 	chatStatuses: ["running"],
 	unread: true,
 	sources: ["shared_with_me"],
+	hasWorkspace: true,
 } satisfies AgentSidebarFilters;
 
 export const ActiveFilters: Story = {

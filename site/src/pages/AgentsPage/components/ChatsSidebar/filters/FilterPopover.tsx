@@ -195,6 +195,7 @@ export const FilterPopover: React.FC<FilterPopoverProps> = ({
 		chatSummary,
 		sourceSummary,
 		filters.unread,
+		filters.hasWorkspace,
 		filters.archiveStatus !== DEFAULT_AGENT_SIDEBAR_FILTERS.archiveStatus,
 	].filter(Boolean).length;
 
@@ -311,6 +312,16 @@ export const FilterPopover: React.FC<FilterPopoverProps> = ({
 					className="[&>span]:right-3.5"
 				>
 					Unread
+				</DropdownMenuCheckboxItem>
+				<DropdownMenuCheckboxItem
+					checked={filters.hasWorkspace}
+					onCheckedChange={(checked) =>
+						onFiltersChange({ ...filters, hasWorkspace: checked === true })
+					}
+					onSelect={keepMenuOpen}
+					className="[&>span]:right-3.5"
+				>
+					Has workspace
 				</DropdownMenuCheckboxItem>
 				<DropdownMenuRadioGroup
 					aria-label="Chat archive status"

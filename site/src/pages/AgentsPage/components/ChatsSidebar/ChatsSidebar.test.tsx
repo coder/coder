@@ -154,6 +154,7 @@ const defaultSidebarFilters: AgentSidebarFilters = {
 	chatStatuses: AGENT_CHAT_STATUS_ORDER,
 	unread: false,
 	sources: ["created_by_me"],
+	hasWorkspace: false,
 };
 
 const {
@@ -2429,6 +2430,7 @@ describe("ChatsSidebar filters", () => {
 			prStatuses: ["draft"],
 			chatStatuses: ["running"],
 			sources: ["shared_with_me"],
+			hasWorkspace: true,
 		};
 
 		render(
@@ -2456,7 +2458,28 @@ describe("ChatsSidebar filters", () => {
 			prStatuses: [],
 			chatStatuses: defaultSidebarFilters.chatStatuses,
 			sources: ["created_by_me"],
+			hasWorkspace: false,
 		});
+	});
+
+	it("offers Clear filters when only the has-workspace filter hides every chat", async () => {
+		const user = userEvent.setup();
+		const onSidebarFiltersChange = vi.fn();
+
+		render(
+			<Wrapper>
+				<ChatsSidebar
+					{...defaultProps}
+					chats={[]}
+					sidebarFilters={{ ...defaultSidebarFilters, hasWorkspace: true }}
+					onSidebarFiltersChange={onSidebarFiltersChange}
+				/>
+			</Wrapper>,
+		);
+
+		await user.click(screen.getByRole("button", { name: "Clear filters" }));
+
+		expect(onSidebarFiltersChange).toHaveBeenCalledWith(defaultSidebarFilters);
 	});
 
 	it("applies source filters", async () => {
@@ -2533,7 +2556,10 @@ describe("ChatsSidebar filters", () => {
 		});
 	});
 
-	it("applies the unread checkbox", async () => {
+	it.each<{ name: string; change: Partial<AgentSidebarFilters> }>([
+		{ name: "Unread", change: { unread: true } },
+		{ name: "Has workspace", change: { hasWorkspace: true } },
+	])("applies the $name checkbox", async ({ name, change }) => {
 		const user = userEvent.setup();
 		const onSidebarFiltersChange = vi.fn();
 
@@ -2548,13 +2574,11 @@ describe("ChatsSidebar filters", () => {
 		);
 
 		await user.click(screen.getByRole("button", { name: "Filter agents" }));
-		await user.click(
-			await screen.findByRole("menuitemcheckbox", { name: "Unread" }),
-		);
+		await user.click(await screen.findByRole("menuitemcheckbox", { name }));
 
 		expect(onSidebarFiltersChange).toHaveBeenCalledWith({
 			...defaultSidebarFilters,
-			unread: true,
+			...change,
 		});
 	});
 

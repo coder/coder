@@ -19409,6 +19409,26 @@ func TestGetChatsFilter(t *testing.T) {
 	})
 	require.NoError(t, err)
 
+	// Workspace bindings. Deleting a workspace only marks it deleted and
+	// keeps the chat's workspace_id, so betaProject has no usable workspace.
+	tpl := dbgen.Template(t, store, database.Template{OrganizationID: org.ID, CreatedBy: user.ID})
+	bindWorkspace := func(chat database.Chat, deleted bool) {
+		t.Helper()
+		ws := dbgen.Workspace(t, store, database.WorkspaceTable{
+			OwnerID:        user.ID,
+			OrganizationID: org.ID,
+			TemplateID:     tpl.ID,
+			Deleted:        deleted,
+		})
+		_, err := store.UpdateChatWorkspaceBinding(ctx, database.UpdateChatWorkspaceBindingParams{
+			ID:          chat.ID,
+			WorkspaceID: uuid.NullUUID{UUID: ws.ID, Valid: true},
+		})
+		require.NoError(t, err)
+	}
+	bindWorkspace(alphaProject, false)
+	bindWorkspace(betaProject, true)
+
 	// All root chat IDs (for "returns everything" baseline).
 	allRootIDs := []uuid.UUID{
 		alphaProject.ID, betaProject.ID, gammaUnrelated.ID,
@@ -19428,6 +19448,9 @@ func TestGetChatsFilter(t *testing.T) {
 	}
 	noPROrOpenRootIDs := append(append([]uuid.UUID{}, noPRRootIDs...),
 		openPR.ID, prNumberChat.ID, prTitleChat.ID)
+	noWorkspaceRootIDs := slices.DeleteFunc(slices.Clone(allRootIDs), func(id uuid.UUID) bool {
+		return id == alphaProject.ID
+	})
 
 	// --- test cases ---
 
@@ -19461,6 +19484,10 @@ func TestGetChatsFilter(t *testing.T) {
 		{"Unread/MatchesUnread", database.GetChatsParams{HasUnread: sql.NullBool{Bool: true, Valid: true}}, []uuid.UUID{draftPR.ID, unreadNoPR.ID, workingUnread.ID}},
 		// HasUnread=false returns chats without unread messages.
 		{"Unread/ExcludesRead", database.GetChatsParams{HasUnread: sql.NullBool{Bool: false, Valid: true}}, []uuid.UUID{alphaProject.ID, betaProject.ID, gammaUnrelated.ID, percentComplete.ID, thousandOne.ID, underscoreConfig.ID, hyphenConfig.ID, openPR.ID, mergedPR.ID, closedPR.ID, readChat.ID, childParent.ID, prNumberChat.ID, repoChat.ID, prTitleChat.ID, clearedPR.ID, needsAttention.ID, failedChat.ID, interruptingChat.ID, pausedChat.ID}},
+
+		// Workspace filter.
+		{"Workspace/Attached", database.GetChatsParams{HasWorkspace: sql.NullBool{Bool: true, Valid: true}}, []uuid.UUID{alphaProject.ID}},
+		{"Workspace/NoneIncludesDeletedWorkspace", database.GetChatsParams{HasWorkspace: sql.NullBool{Bool: false, Valid: true}}, noWorkspaceRootIDs},
 
 		// chat_status enum, the same value the sidebar row icon uses.
 		{"Status/Running", database.GetChatsParams{ChatStatuses: []string{"running"}}, []uuid.UUID{workingUnread.ID}},

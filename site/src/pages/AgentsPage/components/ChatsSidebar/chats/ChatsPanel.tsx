@@ -47,6 +47,7 @@ import {
 	type AgentSidebarFilters,
 	DEFAULT_AGENT_SIDEBAR_FILTERS,
 	getSidebarChatListInput,
+	hasSidebarResultFilters,
 } from "../../../utils/agentSidebarFilters";
 import { focusFirstVisible } from "../../../utils/focus";
 import { getOwnPinnedChats, isOwnPinnedChat } from "../../../utils/pinnedChats";
@@ -228,15 +229,7 @@ export const ChatsPanel: React.FC<ChatsPanelProps> = ({
 		projectSummaries,
 		currentUserId,
 	);
-	const hasAppliedResultFilters =
-		sidebarFilters.prStatuses.length > 0 ||
-		sidebarFilters.chatStatuses.length !== AGENT_CHAT_STATUS_ORDER.length ||
-		sidebarFilters.unread ||
-		sidebarFilters.sources.length !==
-			DEFAULT_AGENT_SIDEBAR_FILTERS.sources.length ||
-		sidebarFilters.sources.some(
-			(source) => !DEFAULT_AGENT_SIDEBAR_FILTERS.sources.includes(source),
-		);
+	const hasAppliedResultFilters = hasSidebarResultFilters(sidebarFilters);
 	const disablePinnedReordering = hasAppliedResultFilters;
 
 	// Local override for pinned order during drag. Applied
@@ -507,6 +500,7 @@ export const ChatsPanel: React.FC<ChatsPanelProps> = ({
 			chatStatuses: AGENT_CHAT_STATUS_ORDER,
 			unread: false,
 			sources: DEFAULT_AGENT_SIDEBAR_FILTERS.sources,
+			hasWorkspace: false,
 		});
 	};
 

@@ -59,6 +59,11 @@ describe("ChatSearchDialog", () => {
 		await expectSearch("has_unread:false");
 	});
 
+	it("applies the Has workspace dropdown filter in one click", async () => {
+		await openSearch(BooleanFilterPill, "Has workspace");
+		await expectSearch("has_workspace:true");
+	});
+
 	it("commits a parameterized filter with a trailing space", async () => {
 		const { user, input } = await openSearch(
 			ParameterizedFilterPill,
