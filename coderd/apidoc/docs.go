@@ -3237,6 +3237,7 @@ const docTemplate = `{
         },
         "/api/experimental/workspace-access-requests/{request}/accept": {
             "post": {
+                "description": "Gives the requester access to the workspace for the time they asked\nfor, counted from this call. Only the workspace owner can accept, and\nonly while the request is waiting.",
                 "produces": [
                     "application/json"
                 ],
@@ -3272,6 +3273,7 @@ const docTemplate = `{
         },
         "/api/experimental/workspace-access-requests/{request}/decline": {
             "post": {
+                "description": "Refuses a waiting access request. Only the workspace owner can\ndecline. The requester gets no access and can ask again.",
                 "produces": [
                     "application/json"
                 ],
@@ -3307,6 +3309,7 @@ const docTemplate = `{
         },
         "/api/experimental/workspace-access-requests/{request}/withdraw": {
             "post": {
+                "description": "Takes back an access request that is still waiting. Only the user who\nmade the request can withdraw it.",
                 "produces": [
                     "application/json"
                 ],

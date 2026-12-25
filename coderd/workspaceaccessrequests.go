@@ -281,6 +281,9 @@ func (api *API) endRequestedShares(ctx context.Context, tx database.Store, works
 }
 
 // @Summary Accept a workspace access request
+// @Description Gives the requester access to the workspace for the time they asked
+// @Description for, counted from this call. Only the workspace owner can accept, and
+// @Description only while the request is waiting.
 // @ID accept-a-workspace-access-request
 // @Security CoderSessionToken
 // @Produce json
@@ -293,6 +296,8 @@ func (api *API) acceptWorkspaceAccessRequest(rw http.ResponseWriter, r *http.Req
 }
 
 // @Summary Decline a workspace access request
+// @Description Refuses a waiting access request. Only the workspace owner can
+// @Description decline. The requester gets no access and can ask again.
 // @ID decline-a-workspace-access-request
 // @Security CoderSessionToken
 // @Produce json
@@ -305,6 +310,8 @@ func (api *API) declineWorkspaceAccessRequest(rw http.ResponseWriter, r *http.Re
 }
 
 // @Summary Withdraw a workspace access request
+// @Description Takes back an access request that is still waiting. Only the user who
+// @Description made the request can withdraw it.
 // @ID withdraw-a-workspace-access-request
 // @Security CoderSessionToken
 // @Produce json
