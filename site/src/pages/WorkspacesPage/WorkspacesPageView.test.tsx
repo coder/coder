@@ -210,6 +210,21 @@ describe("WorkspacesPageView", () => {
 		expect(onCheckChange).not.toHaveBeenCalled();
 	});
 
+	it("toggles select all from its visible label", async () => {
+		const user = userEvent.setup();
+		const onCheckChange = renderSelection([stoppedWorkspace, runningWorkspace]);
+		const label = await screen.findByText("Select all");
+
+		await user.click(label);
+		expect(onCheckChange).toHaveBeenLastCalledWith([
+			stoppedWorkspace,
+			runningWorkspace,
+		]);
+		await user.click(label);
+		expect(onCheckChange).toHaveBeenLastCalledWith([]);
+		expect(onCheckChange).toHaveBeenCalledTimes(2);
+	});
+
 	it("keeps selection checkboxes out of header cells", async () => {
 		renderSelection([stoppedWorkspace]);
 
