@@ -37,12 +37,10 @@ runs:
       env:
         PIXEL_KEY: ${{ inputs.pixel-key }}
 
-    - name: Install Chromium
+    - name: Set up Chromium
       id: chromium
-      if: steps.inherit.outcome != 'success' || steps.inherit.outputs.inherited != 'true'
-      shell: bash
-      working-directory: site/
-      run: pnpm exec playwright install chromium
+      if: inputs.pixel-enabled == 'true' && (steps.inherit.outcome != 'success' || steps.inherit.outputs.inherited != 'true')
+      uses: ./.github/actions/setup-chromium
 
     - name: Build
       if: inputs.pixel-enabled != 'true'

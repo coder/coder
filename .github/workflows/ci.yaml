@@ -1236,8 +1236,8 @@ jobs:
       - run: make site/e2e/bin/coder
         name: make coder
 
-      - run: pnpm exec playwright install chromium
-        working-directory: site
+      - name: Set up Chromium
+        uses: ./.github/actions/setup-chromium
 
       # Cache the Coder release binaries downloaded by the outdatedCLI /
       # outdatedAgent e2e tests so most runs skip the flaky GitHub release
