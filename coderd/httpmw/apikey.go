@@ -588,7 +588,11 @@ func apiKeyFromRequestValidate(ctx context.Context, db database.Store, logger sl
 			}
 		}
 
-		logger.Error(ctx, "fetch api key by id", slog.Error(err))
+		if ctx.Err() != nil && database.IsQueryCanceledError(err) {
+			logger.Debug(ctx, "fetch api key by id canceled", slog.Error(err))
+		} else {
+			logger.Error(ctx, "fetch api key by id", slog.Error(err))
+		}
 		return nil, &ValidateAPIKeyError{
 			Code: http.StatusInternalServerError,
 			Response: codersdk.Response{
