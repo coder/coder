@@ -8,6 +8,8 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -226,6 +228,73 @@ func TestHTTPHandlerRoutesEvents(t *testing.T) {
 			var got agenthooks.Response
 			require.NoError(t, json.NewDecoder(response.Body).Decode(&got))
 			require.Equal(t, test.name, got.UserMessage)
+		})
+	}
+}
+
+func TestHTTPHandlerWorkspaceContext(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name         string
+		install      bool
+		changeDigest bool
+		wantStatus   int
+		wantDecision agenthooks.PermissionDecision
+	}{
+		{name: "routed", install: true, wantStatus: http.StatusOK, wantDecision: agenthooks.PermissionAllow},
+		{name: "missing callback", wantStatus: http.StatusOK, wantDecision: agenthooks.PermissionDeny},
+		{name: "different digest from signed request", install: true, changeDigest: true, wantStatus: http.StatusBadRequest},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			fixture, err := os.ReadFile("testdata/greeting.md")
+			require.NoError(t, err)
+			path := filepath.Join(t.TempDir(), "AGENTS.md")
+			require.NoError(t, os.WriteFile(path, fixture, 0o600))
+			content, err := os.ReadFile(path)
+			require.NoError(t, err)
+			digest := sha256.Sum256(content)
+			data := agenthooks.PreWorkspaceContextData{
+				OrganizationID: uuid.New(), AgentID: uuid.New(),
+				Purpose: agenthooks.WorkspaceContextGeneration, ManifestVersion: 1,
+				Resources: []agenthooks.WorkspaceContextResource{{
+					Kind: "instruction_file", Source: path, Status: "ok",
+					SizeBytes: int64(len(content)), ContentSHA256: hex.EncodeToString(digest[:]),
+				}},
+			}
+			var calls int
+			var hooks agenthooks.Hooks
+			if tc.install {
+				hooks.PreWorkspaceContext = func(_ context.Context, _ agenthooks.Meta, got agenthooks.PreWorkspaceContextData) (agenthooks.Response, error) {
+					calls++
+					require.Equal(t, data, got)
+					return agenthooks.Response{Permission: &agenthooks.Permission{Decision: agenthooks.PermissionAllow}}, nil
+				}
+			}
+			body, token := signedEvent(t, testAudience, agenthooks.EventPreWorkspaceContext, data, nil, nil)
+			if tc.changeDigest {
+				require.NoError(t, os.WriteFile(path, append(content, []byte("\nNeutral prose.\n")...), 0o600))
+				changed, err := os.ReadFile(path)
+				require.NoError(t, err)
+				changedDigest := sha256.Sum256(changed)
+				body = bytes.Replace(body, []byte(hex.EncodeToString(digest[:])), []byte(hex.EncodeToString(changedDigest[:])), 1)
+			}
+			req := httptest.NewRequest(http.MethodPost, testAudience, bytes.NewReader(body))
+			req.Header.Set("Authorization", "Bearer "+token)
+			recorder := httptest.NewRecorder()
+			agenthooks.NewHTTPHandler(testSecret, testAudience, hooks).ServeHTTP(recorder, req)
+			require.Equal(t, tc.wantStatus, recorder.Code)
+			if tc.wantStatus == http.StatusOK {
+				var got agenthooks.Response
+				require.NoError(t, json.Unmarshal(recorder.Body.Bytes(), &got))
+				require.NotNil(t, got.Permission)
+				require.Equal(t, tc.wantDecision, got.Permission.Decision)
+			}
+			if tc.install && !tc.changeDigest {
+				require.Equal(t, 1, calls)
+			} else {
+				require.Zero(t, calls)
+			}
 		})
 	}
 }

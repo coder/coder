@@ -179,6 +179,7 @@ type Server struct {
 	pubsub                         pubsub.Pubsub
 	webpushDispatcher              webpush.Dispatcher
 	hooks                          *chathooks.Trigger
+	workspaceContextApproval       bool
 	allowBYOK                      bool
 	disableCallerSuppliedTools     bool
 	previewsUnavailable            error
@@ -1283,6 +1284,7 @@ type Config struct {
 	DisableCallerSuppliedTools     bool
 	WebpushDispatcher              webpush.Dispatcher
 	HookDispatcher                 *dispatch.Dispatcher
+	WorkspaceContextApproval       bool
 	UsageTracker                   *workspacestats.UsageTracker
 	Clock                          quartz.Clock
 	AIBridgeTransportFactory       *atomic.Pointer[aibridge.TransportFactory]
@@ -1328,6 +1330,16 @@ type Config struct {
 func New(ps pubsub.Pubsub, cfg Config) (*Server, error) {
 	if err := validateInternalMCPServers(cfg.InternalMCPServers); err != nil {
 		return nil, xerrors.Errorf("chatd: %w", err)
+	}
+	// Require the experiment even for injected dispatchers to
+	// preserve explicit opt-in.
+	hookDispatcher := cfg.HookDispatcher
+	if hookDispatcher != nil && !cfg.Experiments.Enabled(codersdk.ExperimentAgentLifecycleHooks) {
+		cfg.Logger.Warn(context.Background(), "ignoring chat lifecycle hook dispatcher; the agent-lifecycle-hooks experiment is not enabled")
+		hookDispatcher = nil
+	}
+	if cfg.WorkspaceContextApproval && !hookDispatcher.Enabled() {
+		return nil, xerrors.New("workspace context approval requires enabled lifecycle hooks")
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 
@@ -1383,13 +1395,6 @@ func New(ps pubsub.Pubsub, cfg Config) (*Server, error) {
 		allowBYOK = cfg.AllowBYOK
 	}
 
-	// Require the experiment even for injected dispatchers to
-	// preserve explicit opt-in.
-	hookDispatcher := cfg.HookDispatcher
-	if hookDispatcher != nil && !cfg.Experiments.Enabled(codersdk.ExperimentAgentLifecycleHooks) {
-		cfg.Logger.Warn(ctx, "ignoring chat lifecycle hook dispatcher; the agent-lifecycle-hooks experiment is not enabled")
-		hookDispatcher = nil
-	}
 	p := &Server{
 		cancel: cancel,
 		db:     cfg.Database,
@@ -1406,6 +1411,7 @@ func New(ps pubsub.Pubsub, cfg Config) (*Server, error) {
 		pubsub:                         ps,
 		webpushDispatcher:              cfg.WebpushDispatcher,
 		hooks:                          chathooks.NewTrigger(hookDispatcher),
+		workspaceContextApproval:       cfg.WorkspaceContextApproval,
 		allowBYOK:                      allowBYOK,
 		disableCallerSuppliedTools:     cfg.DisableCallerSuppliedTools,
 		previewsUnavailable:            cfg.PreviewsUnavailable,

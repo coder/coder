@@ -1001,6 +1001,7 @@ func New(options *Options) *API {
 				RenderTemplateParameters:       api.chatRenderTemplateParameters,
 				WebpushDispatcher:              options.WebPushDispatcher,
 				HookDispatcher:                 hookDispatcher,
+				WorkspaceContextApproval:       chatConfig.RequireWorkspaceContextApproval.Value(),
 				UsageTracker:                   options.WorkspaceUsageTracker,
 				PrometheusRegistry:             options.PrometheusRegistry,
 				TracerProvider:                 options.TracerProvider,

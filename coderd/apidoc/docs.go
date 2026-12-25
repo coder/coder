@@ -24461,6 +24461,9 @@ const docTemplate = `{
                     "description": "The maximum number of steps in a chat turn.",
                     "type": "integer"
                 },
+                "require_workspace_context_approval": {
+                    "type": "boolean"
+                },
                 "stream_silence_timeout": {
                     "type": "integer"
                 }

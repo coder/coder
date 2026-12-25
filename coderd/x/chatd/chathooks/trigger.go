@@ -98,6 +98,8 @@ type Message struct {
 	ToolInput    json.RawMessage
 	ToolResponse json.RawMessage
 	ToolError    string
+
+	WorkspaceContext agenthooks.PreWorkspaceContextData
 }
 
 // UserPromptMessage builds the user_prompt_submit payload for parts.
@@ -122,8 +124,8 @@ func UserPromptMessage(parts []codersdk.ChatMessagePart) (Message, error) {
 }
 
 // Result is a consumer response normalized for callers: a non-empty
-// InputOverride means the permission decision was allow with a
-// replacement input (the wire contract rejects allow without one).
+// InputOverride means the permission decision allowed a
+// replacement input.
 // Denials surface as *deniedError instead.
 type Result struct {
 	InputOverride json.RawMessage
@@ -155,6 +157,9 @@ func (t *Trigger) Trigger(
 	capacity dispatch.CapacityClass,
 ) (*Result, error) {
 	if !t.Enabled() {
+		if event == agenthooks.EventPreWorkspaceContext {
+			return nil, xerrors.New("workspace context approval hook is disabled")
+		}
 		return emptyResult, nil
 	}
 	var data any
@@ -165,6 +170,8 @@ func (t *Trigger) Trigger(
 		data = agenthooks.UserPromptSubmitData{Prompt: msg.Prompt, Parts: msg.Parts}
 	case agenthooks.EventPreToolUse:
 		data = agenthooks.PreToolUseData{ToolUseID: msg.ToolUseID, ToolName: msg.ToolName, ToolInput: msg.ToolInput}
+	case agenthooks.EventPreWorkspaceContext:
+		data = msg.WorkspaceContext
 	case agenthooks.EventPostToolUse:
 		data = agenthooks.PostToolUseData{ToolUseID: msg.ToolUseID, ToolName: msg.ToolName, ToolResponse: msg.ToolResponse, ToolError: msg.ToolError}
 	case agenthooks.EventPreCompact:

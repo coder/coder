@@ -12,7 +12,7 @@ This guide is for Coder deployment administrators who need to apply an external 
 Work through it to configure the deployment, handle events in a consumer, recover from dispatch failures, and roll out enforcement.
 
 Chat lifecycle hooks send events from the agent loop to 1 deployment-wide webhook endpoint.
-The configured consumer can observe all 7 lifecycle events, add model or user context, replace mutable input, or deny selected actions.
+The configured consumer can observe lifecycle events, add model or user context, replace mutable input, or deny selected actions.
 Coder keeps no record of dispatched events or consumer decisions: any policy state, audit trail, or decision history lives in the consumer.
 
 > [!IMPORTANT]
@@ -29,25 +29,28 @@ CODER_EXPERIMENTS=agent-lifecycle-hooks
 
 Without the experiment, an enabled hook configuration is inactive: `coder server` logs a warning at startup and dispatches no hook events.
 Enabled hook settings are still validated at startup when a hook URL is set.
-Leaving the URL unset, or setting `CODER_CHAT_HOOK_ENABLED=false`, makes the hook settings inert and skips their validation.
+With workspace context approval disabled, leaving the URL unset or setting `CODER_CHAT_HOOK_ENABLED=false` makes the hook settings inert and skips their validation.
 The experiment list is read at startup, so enabling or disabling it requires a `coder server` restart.
 
 Set the following deployment options on `coder server`.
 
-| Environment variable             | CLI flag                     | Default | Requirement                                                                                                                                                      |
-|----------------------------------|------------------------------|---------|------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `CODER_CHAT_HOOK_URL`            | `--chat-hook-url`            | Empty   | Use an `https` URL, or an `http` URL with `CODER_CHAT_HOOK_ALLOW_INSECURE`. Hooks are inactive when this value is empty.                                         |
-| `CODER_CHAT_HOOK_SECRET`         | `--chat-hook-secret`         | Empty   | Required when the hook URL is set, at least 32 bytes of cryptographically random data. Coder uses this shared secret to sign HS256 JWTs.                         |
-| `CODER_CHAT_HOOK_TIMEOUT`        | `--chat-hook-timeout`        | `1.5s`  | Must be greater than `0` and no more than `5s`. The timeout applies to each request.                                                                             |
-| `CODER_CHAT_HOOK_ENABLED`        | `--chat-hook-enabled`        | `true`  | Set to `false` to stop dispatching without removing the URL or secret.                                                                                           |
-| `CODER_CHAT_HOOK_ALLOW_INSECURE` | `--chat-hook-allow-insecure` | `false` | Set to `true` to allow a plain `http` hook URL. Plain HTTP lets an attacker on the network forge hook responses, so only enable it on a network you fully trust. |
+| Environment variable                            | CLI flag                                    | Default | Requirement                                                                                                                                                      |
+|-------------------------------------------------|---------------------------------------------|---------|------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `CODER_CHAT_HOOK_URL`                           | `--chat-hook-url`                           | Empty   | Use an `https` URL, or an `http` URL with `CODER_CHAT_HOOK_ALLOW_INSECURE`. Hooks are inactive when this value is empty.                                         |
+| `CODER_CHAT_HOOK_SECRET`                        | `--chat-hook-secret`                        | Empty   | Required when the hook URL is set, at least 32 bytes of cryptographically random data. Coder uses this shared secret to sign HS256 JWTs.                         |
+| `CODER_CHAT_HOOK_TIMEOUT`                       | `--chat-hook-timeout`                       | `1.5s`  | Must be greater than `0` and no more than `5s`. The timeout applies to each request.                                                                             |
+| `CODER_CHAT_HOOK_ENABLED`                       | `--chat-hook-enabled`                       | `true`  | Set to `false` to stop dispatching without removing the URL or secret.                                                                                           |
+| `CODER_CHAT_REQUIRE_WORKSPACE_CONTEXT_APPROVAL` | `--chat-require-workspace-context-approval` | `false` | Require an explicit policy decision before loading workspace instructions and skills. Requires AI Gateway, the experiment, and enabled, valid hook settings.     |
+| `CODER_CHAT_HOOK_ALLOW_INSECURE`                | `--chat-hook-allow-insecure`                | `false` | Set to `true` to allow a plain `http` hook URL. Plain HTTP lets an attacker on the network forge hook responses, so only enable it on a network you fully trust. |
 
 Treat `CODER_CHAT_HOOK_ENABLED=false` as the break-glass control.
+If workspace context approval is enabled, set `CODER_CHAT_REQUIRE_WORKSPACE_CONTEXT_APPROVAL=false` before disabling hooks, or change both settings in the same rollout.
+Coder rejects startup with approval enabled and hooks disabled.
 Changing deployment options requires the normal `coder server` configuration rollout for your installation.
 
 Use a dedicated secret and rotate it through your existing secret-management process.
 Rotation is a hard cutover: Coder signs with exactly one secret, so dispatches fail until the consumer accepts the new value.
-Rotate during a maintenance window, or temporarily set `CODER_CHAT_HOOK_ENABLED=false` for the cutover if blocked chats are worse than unreviewed ones for your deployment.
+Rotate during a maintenance window, or temporarily use the break-glass procedure for the cutover if blocked chats are worse than unreviewed ones for your deployment.
 Coder requires the configured URL to use HTTPS unless `CODER_CHAT_HOOK_ALLOW_INSECURE` is set.
 Plain HTTP removes more than transport privacy: hook responses are what allow or deny tool calls and can rewrite prompts and tool inputs, so anyone on the network path can forge them.
 Coder logs a warning at startup when hooks run over plain HTTP.
@@ -66,15 +69,16 @@ The current `schema_version` is `1`.
 
 Handle the events your policy needs, using the data Coder sends with each one:
 
-| Event                | When Coder sends it                                                 | Decision-relevant data                                                 |
-|----------------------|---------------------------------------------------------------------|------------------------------------------------------------------------|
-| `session_start`      | A chat session starts, resumes, or clears                           | `source` (`startup`, `resume`, or `clear`)                             |
-| `user_prompt_submit` | A user submits a prompt, or `spawn_agent` submits a subagent prompt | `prompt` and `parts`                                                   |
-| `pre_tool_use`       | Before a non-provider-executed tool runs                            | `tool_use_id`, `tool_name`, and `tool_input`                           |
-| `post_tool_use`      | After a non-provider-executed tool returns                          | `tool_use_id`, `tool_name`, and either `tool_response` or `tool_error` |
-| `pre_compact`        | Before Coder compacts chat context                                  | No event-specific fields                                               |
-| `post_compact`       | After Coder compacts chat context                                   | No event-specific fields                                               |
-| `stop`               | The model stops a turn                                              | No event-specific fields                                               |
+| Event                   | When Coder sends it                                                                                      | Decision-relevant data                                                 |
+|-------------------------|----------------------------------------------------------------------------------------------------------|------------------------------------------------------------------------|
+| `session_start`         | A chat session starts, resumes, or clears                                                                | `source` (`startup`, `resume`, or `clear`)                             |
+| `user_prompt_submit`    | A user submits a prompt, or `spawn_agent` submits a subagent prompt                                      | `prompt` and `parts`                                                   |
+| `pre_workspace_context` | Before Coder loads a workspace pin for generation or a manual skill invocation, when approval is enabled | Organization, agent, purpose, manifest version, and resource digests   |
+| `pre_tool_use`          | Before a non-provider-executed tool runs                                                                 | `tool_use_id`, `tool_name`, and `tool_input`                           |
+| `post_tool_use`         | After a non-provider-executed tool returns                                                               | `tool_use_id`, `tool_name`, and either `tool_response` or `tool_error` |
+| `pre_compact`           | Before Coder compacts chat context                                                                       | No event-specific fields                                               |
+| `post_compact`          | After Coder compacts chat context                                                                        | No event-specific fields                                               |
+| `stop`                  | The model stops a turn                                                                                   | No event-specific fields                                               |
 
 Provider-executed tools don't produce `pre_tool_use` or `post_tool_use` events because the provider executes them outside Coder's tool runtime.
 
@@ -114,12 +118,13 @@ Without it, `NewHTTPHandler` accepts any non-empty `iss` signed with the shared 
 
 Return any `2xx` status with an empty body for a no-op response.
 An empty JSON object has the same effect.
+The `pre_workspace_context` event requires an explicit decision even for an empty manifest.
 If the response has a body, return a JSON object with these optional fields.
 Coder rejects a response body with unknown fields, duplicate JSON keys, or trailing data as malformed, so the dispatch fails closed instead of misreading the decision.
 
 | Field           | Effect                                                                                                                                                                           |
 |-----------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `permission`    | Allows or denies mutable input for `user_prompt_submit` and `pre_tool_use` only.                                                                                                 |
+| `permission`    | Allows or denies input for `user_prompt_submit`, `pre_tool_use`, or `pre_workspace_context`.                                                                                     |
 | `model_context` | Adds text visible to the model. The value is limited to 16&nbsp;KiB. The text is absent from the user-visible transcript, but users might infer its effects from model behavior. |
 | `user_message`  | Adds a message visible to the user.                                                                                                                                              |
 
@@ -141,6 +146,8 @@ Permission rules depend on the event:
 - For either event, `deny` blocks the input and must not include `input_override`.
   A denied prompt isn't persisted: Coder rejects the submission and surfaces any returned `user_message` in the rejection, ignoring `model_context`.
   A denied tool call becomes a synthetic error result, and any returned `model_context` reaches the model separately, so the model can choose another action.
+- For `pre_workspace_context`, return an explicit `allow` or `deny`.
+  Omit `input_override`, `model_context`, and `user_message`.
 - For all other events, omit `permission`.
 
 For `user_prompt_submit`, `model_context` and `user_message` are stored as typed parts of the prompt message itself: the model-context part goes to the model but never to clients, and the user-message part is shown to the user attached to the prompt but never sent to the model.
@@ -211,7 +218,7 @@ Return the same decision whenever the payload identifies the same logical event.
 
 After the consumer is healthy, send another message to an existing errored chat to resume it.
 Coder emits `session_start` when the agent loop starts again, with `source` set to `resume` when the chat already contains an assistant reply and `startup` otherwise.
-If the consumer continues blocking chat activity, set `CODER_CHAT_HOOK_ENABLED=false` and roll out the Coder deployment configuration before users retry.
+If the consumer continues blocking chat activity, use the break-glass procedure before users retry.
 
 ## Roll out enforcement in stages
 
@@ -226,10 +233,81 @@ Use the following rollout sequence:
 
 Keep the break-glass procedure available throughout the rollout.
 
+## Require approval for workspace instructions and skills
+
+The optional `pre_workspace_context` event covers workspace instruction files and `SKILL.md` files, including plugin skills and skills users can invoke manually.
+Coder reads the chat's pin before building the model prompt or storing the body of a manually invoked workspace skill.
+With approval enabled, denied or failed policy checks stop that generation or reject the skill invocation.
+For a manual skill invocation, the API returns HTTP 403 for an explicit denial or HTTP 502 when the hook check fails.
+A pending snapshot or one with unreadable, invalid, or oversized Markdown is blocked until the user resolves the issue and refreshes workspace context.
+Chats without a workspace can proceed without this decision.
+
+Approval applies to the pinned snapshot for that load.
+When the latest workspace snapshot changes, an existing chat can keep using its earlier approved pin until it refreshes.
+A refresh, new binding, or child chat can have a different pin and requires its own decision.
+Coder dispatches a fresh decision on each load, including for an empty workspace manifest.
+Earlier chat messages, Coder-stored skills, and files read separately by tools remain outside this policy.
+
+### Compare the complete manifest
+
+Use the verified issuer, `data.organization_id`, and `meta.workspace_id` to select an approval set in an operator-controlled store.
+Each event also identifies the agent in `data.agent_id`, and the operation in `data.purpose` (`generation` or `skill_invocation`).
+A policy can scope records further using those fields.
+Require the identity fields and a supported `data.manifest_version` before looking up an approval.
+
+Manifest version `1` uses a JSON array of `data.resources`, ordered by `kind` and then `source` in ascending Unicode Transformation Format (UTF-8) byte order.
+Compare the whole array and every decoded field, regardless of JSON object key order or character escaping.
+Each record has `kind` (`instruction_file` or `skill`), `source` (file path for instructions, directory for skills), `plugin` (empty for ordinary resources), `status`, and integer `size_bytes`.
+For `ok` records, Coder computes `content_sha256` over the complete original file bytes, before prompt sanitization.
+OK skill records also have `skill_name_sha256` and `skill_description_sha256`, computed over the UTF-8 bytes of the independently supplied name and description.
+All digests are lowercase hexadecimal SHA-256.
+An `excluded` record has no digest because Coder consumes no bytes from that resource.
+File bodies and skill names and descriptions are absent from this event.
+Treat source paths and plugin names as sensitive, and handle the payloads of other hook events according to their own data requirements.
+
+For example, a reviewer independently reads the known-good file at `/workspace/AGENTS.md`.
+The bytes `# Workspace notes\n` (with a final line feed) give this single-record approval set:
+
+```json
+[
+  {
+    "kind": "instruction_file",
+    "source": "/workspace/AGENTS.md",
+    "plugin": "",
+    "status": "ok",
+    "size_bytes": 18,
+    "content_sha256": "7795cd7053833a7703452457dcbd33fbd231e5f53f2f65d5ee10592235039f7c"
+  }
+]
+```
+
+In a standalone consumer, register a `PreWorkspaceContext` callback with `agenthooks.NewHTTPHandler` and require the expected issuer.
+Compare the request with independently reviewed files and source metadata.
+
+1. Load the approved manifest for the verified deployment, organization, and workspace.
+2. Deny any mismatch by returning `{"permission":{"decision":"deny"}}`.
+3. If the complete manifest matches, return `{"permission":{"decision":"allow"}}`.
+4. Deduplicate by dispatch ID and return the original decision.
+
+Treat additions, deletions, and changes to source paths or metadata as mismatches.
+Keep only the decision, dispatch and scope identifiers, approved manifest digest, and a reason code in the audit log.
+Review files before enrolling them.
+For a change, review the new files outside Coder, replace the approved set atomically, refresh the chat's workspace context, and retry.
+To revoke approval, remove the set.
+The next load requires a fresh decision, and removing approval leaves existing chat history intact.
+
+### Roll out workspace context approval
+
+Upgrade the consumer and every Coder replica before enabling `CODER_CHAT_REQUIRE_WORKSPACE_CONTEXT_APPROVAL=true`.
+Test both an approved pin and an unknown pin before enabling approval in production.
+If the policy service is down, restore service and retry the chat or skill invocation.
+To roll back only this policy while keeping the other events, set `CODER_CHAT_REQUIRE_WORKSPACE_CONTEXT_APPROVAL=false` and roll out the server configuration.
+
 ## Start from the reference consumer
 
 The reference consumer at `scripts/agenthooks-server` uses `agenthooks.NewHTTPHandler` and logs 1 JSON object for each event.
-Log-only mode returns an empty response for every verified event.
+Log-only mode returns an empty response for the standard events.
+The reference consumer has no workspace-context approval callback, so the SDK denies that event.
 With log-only mode disabled, the optional example flags can deny tool names by regular expression or replace matching prompt text before the agent loop uses it.
 It also demonstrates consumer-owned state: it remembers `pre_tool_use` decisions in memory keyed by chat and tool-use ID, replays them for duplicate deliveries, and marks the duplicates in its log output.
 

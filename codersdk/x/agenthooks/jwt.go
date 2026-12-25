@@ -123,7 +123,7 @@ func validateClaims(claims Claims, now time.Time) error {
 
 func validEventType(eventType EventType) bool {
 	switch eventType {
-	case EventSessionStart, EventUserPromptSubmit, EventPreToolUse,
+	case EventSessionStart, EventUserPromptSubmit, EventPreToolUse, EventPreWorkspaceContext,
 		EventPostToolUse, EventPreCompact, EventPostCompact, EventStop:
 		return true
 	default:
