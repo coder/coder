@@ -279,12 +279,27 @@ connectLoop:
 	}
 }
 
-func (p *Server) client() (proto.DRPCProvisionerDaemonClient, bool) {
+// acquireClient waits for a client to acquire a job with. It gives up once
+// graceful shutdown starts, so the acquire loop exits even if coderd is
+// unreachable.
+func (p *Server) acquireClient() (proto.DRPCProvisionerDaemonClient, bool) {
 	select {
 	case <-p.closeContext.Done():
 		return nil, false
 	case <-p.shuttingDownCh:
-		// Shutting down should return a nil client and unblock
+		return nil, false
+	case client := <-p.clientCh:
+		return client, true
+	}
+}
+
+// jobClient waits for a client to send job RPCs with. It ignores graceful
+// shutdown, because the active job must still report its result to coderd.
+func (p *Server) jobClient(ctx context.Context) (proto.DRPCProvisionerDaemonClient, bool) {
+	select {
+	case <-ctx.Done():
+		return nil, false
+	case <-p.closeContext.Done():
 		return nil, false
 	case client := <-p.clientCh:
 		return client, true
@@ -300,7 +315,7 @@ func (p *Server) acquireLoop() {
 		if p.acquireExit() {
 			return
 		}
-		client, ok := p.client()
+		client, ok := p.acquireClient()
 		if !ok {
 			p.opts.Logger.Debug(ctx, "shut down before client (re) connected")
 			return
@@ -480,11 +495,11 @@ func retryable(err error) bool {
 // backoff until either the error returned is not retryable() or the context
 // expires.
 func clientDoWithRetries[T any](ctx context.Context,
-	getClient func() (proto.DRPCProvisionerDaemonClient, bool),
+	getClient func(context.Context) (proto.DRPCProvisionerDaemonClient, bool),
 	f func(context.Context, proto.DRPCProvisionerDaemonClient) (T, error),
 ) (ret T, _ error) {
 	for retrier := retry.New(25*time.Millisecond, 5*time.Second); retrier.Wait(ctx); {
-		client, ok := getClient()
+		client, ok := getClient(ctx)
 		if !ok {
 			continue
 		}
@@ -498,7 +513,7 @@ func clientDoWithRetries[T any](ctx context.Context,
 }
 
 func (p *Server) CommitQuota(ctx context.Context, in *proto.CommitQuotaRequest) (*proto.CommitQuotaResponse, error) {
-	out, err := clientDoWithRetries(ctx, p.client, func(ctx context.Context, client proto.DRPCProvisionerDaemonClient) (*proto.CommitQuotaResponse, error) {
+	out, err := clientDoWithRetries(ctx, p.jobClient, func(ctx context.Context, client proto.DRPCProvisionerDaemonClient) (*proto.CommitQuotaResponse, error) {
 		return client.CommitQuota(ctx, in)
 	})
 	if err != nil {
@@ -508,7 +523,7 @@ func (p *Server) CommitQuota(ctx context.Context, in *proto.CommitQuotaRequest) 
 }
 
 func (p *Server) UpdateJob(ctx context.Context, in *proto.UpdateJobRequest) (*proto.UpdateJobResponse, error) {
-	out, err := clientDoWithRetries(ctx, p.client, func(ctx context.Context, client proto.DRPCProvisionerDaemonClient) (*proto.UpdateJobResponse, error) {
+	out, err := clientDoWithRetries(ctx, p.jobClient, func(ctx context.Context, client proto.DRPCProvisionerDaemonClient) (*proto.UpdateJobResponse, error) {
 		return client.UpdateJob(ctx, in)
 	})
 	if err != nil {
@@ -518,7 +533,7 @@ func (p *Server) UpdateJob(ctx context.Context, in *proto.UpdateJobRequest) (*pr
 }
 
 func (p *Server) FailJob(ctx context.Context, in *proto.FailedJob) error {
-	_, err := clientDoWithRetries(ctx, p.client, func(ctx context.Context, client proto.DRPCProvisionerDaemonClient) (*proto.Empty, error) {
+	_, err := clientDoWithRetries(ctx, p.jobClient, func(ctx context.Context, client proto.DRPCProvisionerDaemonClient) (*proto.Empty, error) {
 		return client.FailJob(ctx, in)
 	})
 	return err
@@ -527,7 +542,7 @@ func (p *Server) FailJob(ctx context.Context, in *proto.FailedJob) error {
 // UploadModuleFiles will insert a file into the database of coderd.
 func (p *Server) UploadModuleFiles(ctx context.Context, moduleFiles []byte) error {
 	// Send the files separately if the message size is too large.
-	_, err := clientDoWithRetries(ctx, p.client, func(ctx context.Context, client proto.DRPCProvisionerDaemonClient) (*proto.Empty, error) {
+	_, err := clientDoWithRetries(ctx, p.jobClient, func(ctx context.Context, client proto.DRPCProvisionerDaemonClient) (*proto.Empty, error) {
 		// Add some timeout to prevent the stream from hanging indefinitely.
 		ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
 		defer cancel()
@@ -579,7 +594,7 @@ func (p *Server) UploadModuleFiles(ctx context.Context, moduleFiles []byte) erro
 
 // DownloadFile will download a module file from coderd.
 func (p *Server) DownloadFile(ctx context.Context, request *proto.FileRequest) ([]byte, error) {
-	data, err := clientDoWithRetries(ctx, p.client, func(ctx context.Context, client proto.DRPCProvisionerDaemonClient) ([]byte, error) {
+	data, err := clientDoWithRetries(ctx, p.jobClient, func(ctx context.Context, client proto.DRPCProvisionerDaemonClient) ([]byte, error) {
 		// Add some timeout to prevent the stream from hanging indefinitely if something goes wrong.
 		ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
 		defer cancel()
@@ -626,7 +641,7 @@ func (p *Server) CompleteJob(ctx context.Context, in *proto.CompletedJob) error 
 		}
 	}
 
-	_, err := clientDoWithRetries(ctx, p.client, func(ctx context.Context, client proto.DRPCProvisionerDaemonClient) (*proto.Empty, error) {
+	_, err := clientDoWithRetries(ctx, p.jobClient, func(ctx context.Context, client proto.DRPCProvisionerDaemonClient) (*proto.Empty, error) {
 		return client.CompleteJob(ctx, in)
 	})
 	return err

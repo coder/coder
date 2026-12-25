@@ -855,6 +855,63 @@ func TestProvisionerd(t *testing.T) {
 		require.Contains(t, job.Error, "canceled during init")
 	})
 
+	// Close must not hang on failing the active job when coderd goes away
+	// after graceful shutdown started.
+	t.Run("CloseAfterShutdownDisconnected", func(t *testing.T) {
+		t.Parallel()
+		done := make(chan struct{})
+		t.Cleanup(func() { close(done) })
+		running := make(chan struct{})
+		var runningOnce sync.Once
+		var dialed atomic.Bool
+		clientCh := make(chan proto.DRPCProvisionerDaemonClient, 1)
+		server := createProvisionerd(t, func(context.Context) (proto.DRPCProvisionerDaemonClient, error) {
+			if dialed.Swap(true) {
+				return nil, xerrors.New("coderd is gone")
+			}
+			client := createProvisionerDaemonClient(t, done, provisionerDaemonTestServer{
+				acquireJobWithCancel: newAcquireOne(t, &proto.AcquiredJob{
+					JobId:                 "test",
+					Provisioner:           "someprovisioner",
+					TemplateSourceArchive: testutil.CreateTar(t, map[string]string{"test.txt": "content"}),
+					Type: &proto.AcquiredJob_WorkspaceBuild_{
+						WorkspaceBuild: &proto.AcquiredJob_WorkspaceBuild{Metadata: &sdkproto.Metadata{}},
+					},
+				}).acquireWithCancel,
+				updateJob: func(context.Context, *proto.UpdateJobRequest) (*proto.UpdateJobResponse, error) {
+					return &proto.UpdateJobResponse{}, nil
+				},
+				failJob: func(context.Context, *proto.FailedJob) (*proto.Empty, error) {
+					return &proto.Empty{}, nil
+				},
+			})
+			clientCh <- client
+			return client, nil
+		}, provisionerd.LocalProvisioners{
+			"someprovisioner": createProvisionerClient(t, done, provisionerTestServer{
+				init: func(_ *provisionersdk.Session, _ *provisionersdk.InitRequest, canceled <-chan struct{}) *sdkproto.InitComplete {
+					runningOnce.Do(func() { close(running) })
+					<-canceled
+					return &sdkproto.InitComplete{Error: "canceled during init"}
+				},
+			}),
+		})
+		ctx := testutil.Context(t, testutil.WaitShort)
+		client := testutil.TryReceive(ctx, t, clientCh)
+		testutil.TryReceive(ctx, t, running)
+
+		// Start graceful shutdown without waiting for the job to finish.
+		shutdownCtx, cancel := context.WithCancel(ctx)
+		cancel()
+		require.ErrorIs(t, server.Shutdown(shutdownCtx, false), context.Canceled)
+		require.NoError(t, client.DRPCConn().Close())
+
+		closed := make(chan error, 1)
+		go func() { closed <- server.Close() }()
+		// Failing the job cannot reach coderd, so only returning matters.
+		_ = testutil.TryReceive(ctx, t, closed)
+	})
+
 	t.Run("ShutdownFromJob", func(t *testing.T) {
 		t.Parallel()
 		done := make(chan struct{})
