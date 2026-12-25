@@ -1322,13 +1322,16 @@ type HTTPCookieConfig struct {
 	EnableHostPrefix bool         `json:"host_prefix,omitempty" typescript:",notnull"`
 }
 
-// cookiesToPrefix names the cookies that get the host prefix when EnableHostPrefix is true. It is read-only after init.
+// HostPrefixedCookies returns the names of the cookies that get the __Host-
+// prefix when EnableHostPrefix is true.
+func HostPrefixedCookies() []string {
+	return append([]string{SessionTokenCookie, OAuthConvertCookie}, OAuth2FlowCookies()...)
+}
+
+// cookiesToPrefix is the set form of HostPrefixedCookies. It is read-only after init.
 var cookiesToPrefix = func() map[string]struct{} {
-	m := map[string]struct{}{
-		SessionTokenCookie: {},
-		OAuthConvertCookie: {},
-	}
-	for _, name := range OAuth2FlowCookies() {
+	m := map[string]struct{}{}
+	for _, name := range HostPrefixedCookies() {
 		m[name] = struct{}{}
 	}
 	return m
@@ -1346,9 +1349,10 @@ func (cfg *HTTPCookieConfig) Middleware(next http.Handler) http.Handler {
 	}
 	return http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
 		if !cfg.EnableHostPrefix {
-			// If a deployment has this config on, then turned it off. Then some old __Host-
-			// cookies could exist on the browsers of the clients. These cookies have no
-			// impact, so we are going to ignore them if they exist (niche scenario)
+			// If a deployment turns this setting off after having it on, browsers can
+			// still send old __Host- cookies. coderd ignores them for authentication,
+			// and httpapi.StripCoderCookies removes them before requests are proxied
+			// to workspace apps.
 			next.ServeHTTP(rw, r)
 			return
 		}

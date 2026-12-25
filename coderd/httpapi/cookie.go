@@ -7,12 +7,12 @@ import (
 	"github.com/coder/coder/v2/codersdk"
 )
 
-// Names in strippedFlowCookies are matched with and without the __Host- prefix.
-var strippedFlowCookies = func() map[string]struct{} {
-	m := map[string]struct{}{
-		codersdk.OAuthConvertCookie: {},
-	}
-	for _, name := range codersdk.OAuth2FlowCookies() {
+// hostPrefixedCookies is matched with and without the __Host- prefix, because
+// a browser can still send __Host- cookies after the host prefix setting is
+// turned off.
+var hostPrefixedCookies = func() map[string]struct{} {
+	m := map[string]struct{}{}
+	for _, name := range codersdk.HostPrefixedCookies() {
 		m[name] = struct{}{}
 	}
 	return m
@@ -31,9 +31,9 @@ func StripCoderCookies(header string) string {
 			continue
 		}
 		name, _, _ := strings.Cut(part, "=")
-		_, isFlowCookie := strippedFlowCookies[strings.TrimPrefix(name, "__Host-")]
-		if name == codersdk.SessionTokenCookie ||
-			isFlowCookie ||
+		unprefixed := strings.TrimPrefix(name, "__Host-")
+		_, isHostPrefixed := hostPrefixedCookies[unprefixed]
+		if isHostPrefixed ||
 			name == codersdk.PathAppSessionTokenCookie ||
 			// This uses a prefix check because the subdomain cookie is unique
 			// per workspace proxy and is based on a hash of the workspace proxy
@@ -42,7 +42,7 @@ func StripCoderCookies(header string) string {
 			strings.HasPrefix(name, codersdk.SubdomainAppSessionTokenCookie) ||
 			// Preview hosts use the __Host- name over HTTPS and the plain
 			// name over HTTP, so strip both.
-			strings.TrimPrefix(name, "__Host-") == codersdk.PreviewSessionTokenCookie ||
+			unprefixed == codersdk.PreviewSessionTokenCookie ||
 			name == codersdk.SignedAppTokenCookie {
 			continue
 		}
