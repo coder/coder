@@ -37910,7 +37910,8 @@ SELECT
 FROM
 	users
 WHERE
-	(LOWER(username) = LOWER($1) OR ($2 != '' AND LOWER(email) = LOWER($2))) AND
+	-- Match the partial index on LOWER(email) even for parameterized lookups.
+	(LOWER(username) = LOWER($1) OR ($2 != '' AND email != '' AND LOWER(email) = LOWER($2))) AND
 	deleted = false
 LIMIT
 	1

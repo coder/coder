@@ -57,7 +57,8 @@ SELECT
 FROM
 	users
 WHERE
-	(LOWER(username) = LOWER(@username) OR (@email != '' AND LOWER(email) = LOWER(@email))) AND
+	-- Match the partial index on LOWER(email) even for parameterized lookups.
+	(LOWER(username) = LOWER(@username) OR (@email != '' AND email != '' AND LOWER(email) = LOWER(@email))) AND
 	deleted = false
 LIMIT
 	1;
