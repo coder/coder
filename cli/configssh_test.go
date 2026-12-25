@@ -540,6 +540,43 @@ func TestConfigSSH_YesDeploymentSettings(t *testing.T) {
 	}
 }
 
+// Without a ProxyCommand, individual hosts do not show which prefix or suffix
+// the user approved, so a later run must find the approval elsewhere.
+func TestConfigSSH_SkipProxyCommandRemembersApproval(t *testing.T) {
+	t.Parallel()
+
+	client, db := coderdtest.NewWithDatabase(t, &coderdtest.Options{
+		ConfigSSH: codersdk.SSHConfigResponse{HostnamePrefix: "corp-", HostnameSuffix: "com"},
+	})
+	user := coderdtest.CreateFirstUser(t, client)
+	path := sshConfigFileName(t)
+	run := func(answers string, args ...string) error {
+		inv, root := clitest.New(t, append([]string{"config-ssh", "--ssh-config-file", path, "--no-wildcard", "--skip-proxy-command"}, args...)...)
+		clitest.SetupConfig(t, client, root)
+		inv.Stdin = strings.NewReader(answers)
+		return inv.Run()
+	}
+
+	// Without workspaces there is nothing to ask about, so nothing is approved.
+	require.NoError(t, run("", "--yes"))
+	_ = dbfake.WorkspaceBuild(t, db, database.WorkspaceTable{
+		OrganizationID: user.OrganizationID,
+		OwnerID:        user.UserID,
+		Name:           "dev",
+	}).WithAgent().Do()
+	require.ErrorContains(t, run("", "--yes"), "--ssh-host-prefix corp-")
+
+	// Approve the prefix, the suffix and the write.
+	require.NoError(t, run("yes\nyes\nyes\n"))
+	approved := sshConfigFileRead(t, path)
+	require.Contains(t, approved, "Host corp-dev\n")
+	require.Contains(t, approved, "Host dev.com\n")
+
+	// --yes fails if either value still needs approval.
+	require.NoError(t, run("", "--yes"))
+	require.Equal(t, approved, sshConfigFileRead(t, path))
+}
+
 func TestConfigSSH_MissingDirectory(t *testing.T) {
 	t.Parallel()
 
