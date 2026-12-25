@@ -5008,18 +5008,11 @@ func (q *querier) GetMCPServerProducerEventsAfter(ctx context.Context, arg datab
 	return q.db.GetMCPServerProducerEventsAfter(ctx, arg)
 }
 
-func (q *querier) GetMCPServerProducerEventsHead(ctx context.Context) (database.GetMCPServerProducerEventsHeadRow, error) {
+func (q *querier) GetMCPServerProducerEventsHead(ctx context.Context, upToID int64) (database.GetMCPServerProducerEventsHeadRow, error) {
 	if err := q.authorizeContext(ctx, policy.ActionRead, rbac.ResourceSystem); err != nil {
 		return database.GetMCPServerProducerEventsHeadRow{}, err
 	}
-	return q.db.GetMCPServerProducerEventsHead(ctx)
-}
-
-func (q *querier) GetMCPServerProducerEventsPendingAge(ctx context.Context, eventType string) (float64, error) {
-	if err := q.authorizeContext(ctx, policy.ActionRead, rbac.ResourceSystem); err != nil {
-		return 0, err
-	}
-	return q.db.GetMCPServerProducerEventsPendingAge(ctx, eventType)
+	return q.db.GetMCPServerProducerEventsHead(ctx, upToID)
 }
 
 // GetMCPServerProducerWorkspaceEventsAfter returns only the events whose
@@ -8256,6 +8249,13 @@ func (q *querier) MarkMCPServerUserTokenRefreshFailure(ctx context.Context, arg 
 	return fetchAndQuery(q.log, q.auth, policy.ActionUpdatePersonal, fetch, q.db.MarkMCPServerUserTokenRefreshFailure)(ctx, arg)
 }
 
+func (q *querier) NumberMCPServerProducerEvents(ctx context.Context, limitCount int32) (database.NumberMCPServerProducerEventsRow, error) {
+	if err := q.authorizeContext(ctx, policy.ActionUpdate, rbac.ResourceSystem); err != nil {
+		return database.NumberMCPServerProducerEventsRow{}, err
+	}
+	return q.db.NumberMCPServerProducerEvents(ctx, limitCount)
+}
+
 func (q *querier) OIDCClaimFieldValues(ctx context.Context, args database.OIDCClaimFieldValuesParams) ([]string, error) {
 	resource := rbac.ResourceIdpsyncSettings
 	if args.OrganizationID != uuid.Nil {
@@ -8491,6 +8491,13 @@ func (q *querier) TerminateChatAutomationMCPSubscription(ctx context.Context, ar
 
 func (q *querier) TryAcquireLock(ctx context.Context, id int64) (bool, error) {
 	return q.db.TryAcquireLock(ctx, id)
+}
+
+func (q *querier) TryLockMCPServerProducerEventCounter(ctx context.Context) (bool, error) {
+	if err := q.authorizeContext(ctx, policy.ActionUpdate, rbac.ResourceSystem); err != nil {
+		return false, err
+	}
+	return q.db.TryLockMCPServerProducerEventCounter(ctx)
 }
 
 func (q *querier) UnarchiveChatByID(ctx context.Context, id uuid.UUID) ([]database.Chat, error) {

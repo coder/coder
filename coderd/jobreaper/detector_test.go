@@ -23,12 +23,14 @@ import (
 	"github.com/coder/coder/v2/coderd/database/pubsub"
 	"github.com/coder/coder/v2/coderd/jobreaper"
 	"github.com/coder/coder/v2/coderd/mcp"
+	"github.com/coder/coder/v2/coderd/mcp/producerevents"
 	"github.com/coder/coder/v2/coderd/provisionerdserver"
 	"github.com/coder/coder/v2/coderd/rbac"
 	"github.com/coder/coder/v2/coderd/rbac/rbactest"
 	"github.com/coder/coder/v2/codersdk"
 	"github.com/coder/coder/v2/provisionersdk"
 	"github.com/coder/coder/v2/testutil"
+	"github.com/coder/quartz"
 )
 
 func TestMain(m *testing.M) {
@@ -855,17 +857,16 @@ func TestDetectorHungWorkspaceBuildRecordsMCPProducerEvent(t *testing.T) {
 				return
 			}
 
-			var rows []database.MCPServerProducerEvent
-			testutil.Eventually(ctx, t, func(context.Context) bool {
-				var err error
-				rows, err = db.GetMCPServerProducerEventsAfter(ctx, database.GetMCPServerProducerEventsAfterParams{
-					EventType:    mcp.EventWorkspaceBuildCompleted,
-					CreatedAfter: now.Add(-time.Hour),
-					LimitCount:   10,
-				})
-				require.NoError(t, err)
-				return len(rows) > 0
-			}, testutil.IntervalFast)
+			numberer := producerevents.NewNumberer(testutil.Logger(t), db, quartz.NewReal())
+			t.Cleanup(numberer.Close)
+			_, err := numberer.NumberCommitted(ctx)
+			require.NoError(t, err)
+			rows, err := db.GetMCPServerProducerEventsAfter(ctx, database.GetMCPServerProducerEventsAfterParams{
+				EventType:    mcp.EventWorkspaceBuildCompleted,
+				CreatedAfter: now.Add(-time.Hour),
+				LimitCount:   10,
+			})
+			require.NoError(t, err)
 			require.Len(t, rows, 1)
 			var data mcp.WorkspaceBuildCompletedData
 			require.NoError(t, json.Unmarshal(rows[0].Data, &data))

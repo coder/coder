@@ -1,9 +1,8 @@
 -- name: InsertMCPServerProducerEvent :exec
 -- Writes one event. With skip_repeat, the row is not written when the latest
 -- event of the same type for the same resource has the same data, so a status
--- that is set again does not produce a second event. Latest is in the order
--- that readers deliver, (xid, id), so the check compares with the event that
--- a reader saw last.
+-- that is set again does not produce a second event. Callers that use it hold
+-- a lock on the resource, so the latest event is the one with the highest id.
 INSERT INTO mcp_server_producer_events (
     event_type,
     organization_id,
@@ -25,7 +24,7 @@ WHERE NOT (
             FROM mcp_server_producer_events AS latest
             WHERE latest.event_type = @event_type
                 AND latest.resource_id = @resource_id
-            ORDER BY latest.xid DESC, latest.id DESC
+            ORDER BY latest.id DESC
             LIMIT 1
         ) AS latest
         WHERE latest.data = @data::jsonb
@@ -33,31 +32,78 @@ WHERE NOT (
 );
 
 -- name: GetMCPServerProducerEventsHead :one
--- xmin is the oldest transaction that may still commit. Every row with a
--- smaller xid is visible or will never exist, so (xmin, 0) is a cursor for
--- "now". xmax is the next xid to be assigned. A cursor past xmax comes from
--- another cluster, for example before a restore from a dump.
+-- last_seq is the last number given to an event. pending reports whether a
+-- committed event with an id at or below up_to_id has no number yet. When
+-- none has, every such event is at or before last_seq. One statement reads
+-- both, so a numbering that commits in between cannot make last_seq stale.
+-- max_id is the highest id of a committed event: every event that committed
+-- before the statement has an id at or below it.
 SELECT
-    pg_snapshot_xmin(snapshot)::text::bigint AS xmin,
-    pg_snapshot_xmax(snapshot)::text::bigint AS xmax
+    counter.last_seq,
+    EXISTS (
+        SELECT 1 FROM mcp_server_producer_events
+        WHERE seq IS NULL AND id <= @up_to_id::bigint
+    )::boolean AS pending,
+    COALESCE((SELECT MAX(id) FROM mcp_server_producer_events), 0)::bigint AS max_id
 FROM
-    pg_current_snapshot() AS snapshot;
+    mcp_server_producer_event_counter AS counter;
+
+-- name: TryLockMCPServerProducerEventCounter :one
+-- Makes numbering transactions run one at a time. Returns false without
+-- waiting when another transaction holds the lock, so readers never queue for
+-- it. It must be a statement of its own, before NumberMCPServerProducerEvents
+-- in a READ COMMITTED transaction: the next statement then takes its snapshot
+-- after the lock and sees what the previous holder numbered.
+SELECT EXISTS (
+    SELECT 1
+    FROM mcp_server_producer_event_counter
+    FOR UPDATE SKIP LOCKED
+)::boolean AS locked;
+
+-- name: NumberMCPServerProducerEvents :one
+-- Numbers up to limit_count committed events that have no number yet, in id
+-- order. The caller holds TryLockMCPServerProducerEventCounter. An event of a
+-- transaction that is still open is not visible here: it gets a later number
+-- once it commits. SKIP LOCKED leaves out rows that the retention purge is
+-- deleting, so the two never wait for each other in a cycle. No other
+-- statement may lock event rows: readers treat a batch below limit_count as
+-- having numbered every committed event, which holds only for rows that are
+-- older than any reader reads.
+WITH pending AS (
+    SELECT
+        locked.id,
+        ROW_NUMBER() OVER (ORDER BY locked.id) AS position
+    FROM (
+        SELECT id
+        FROM mcp_server_producer_events
+        WHERE seq IS NULL
+        ORDER BY id
+        LIMIT @limit_count::int
+        FOR UPDATE SKIP LOCKED
+    ) AS locked
+), numbered AS (
+    UPDATE mcp_server_producer_events AS e
+    SET seq = counter.last_seq + pending.position
+    FROM pending, mcp_server_producer_event_counter AS counter
+    WHERE e.id = pending.id
+    RETURNING e.seq
+)
+UPDATE mcp_server_producer_event_counter
+SET last_seq = last_seq + (SELECT COUNT(*) FROM numbered)
+RETURNING last_seq, (SELECT COUNT(*) FROM numbered)::bigint AS numbered;
 
 -- name: GetMCPServerProducerEventsAfter :many
--- Rows after the cursor whose writing transaction is older than every
--- transaction still in progress. A row of a transaction that is still open
--- waits for the next read instead of being skipped.
+-- Numbered events after the cursor, in delivery order.
 SELECT
     *
 FROM
     mcp_server_producer_events
 WHERE
     event_type = @event_type
-    AND (xid, id) > (@after_xid::bigint, @after_id::bigint)
-    AND xid < pg_snapshot_xmin(pg_current_snapshot())::text::bigint
+    AND seq > @after_seq::bigint
     AND created_at >= @created_after::timestamptz
 ORDER BY
-    xid, id
+    seq
 LIMIT
     @limit_count::int;
 
@@ -71,18 +117,17 @@ LIMIT
 -- injected filter names owner_id without a table.
 SELECT
     e.id,
-    e.xid,
+    e.seq::bigint AS seq,
     e.event_type,
     e.resource_id,
     e.data,
     e.created_at
 FROM (
-    SELECT id, xid, event_type, resource_id, data, created_at
+    SELECT id, seq, event_type, resource_id, data, created_at
     FROM mcp_server_producer_events
     WHERE
         event_type = @event_type
-        AND (xid, id) > (@after_xid::bigint, @after_id::bigint)
-        AND xid < pg_snapshot_xmin(pg_current_snapshot())::text::bigint
+        AND seq > @after_seq::bigint
         AND created_at >= @created_after::timestamptz
         AND (@resource_id::uuid = '00000000-0000-0000-0000-000000000000'::uuid OR resource_id = @resource_id::uuid)
         AND data @> @data_match::jsonb
@@ -94,7 +139,7 @@ WHERE
     -- GetAuthorizedMCPServerProducerWorkspaceEventsAfter.
     -- @authorize_filter
 ORDER BY
-    e.xid, e.id
+    e.seq
 LIMIT
     @limit_count::int;
 
@@ -103,18 +148,17 @@ LIMIT
 -- injects the chat read filter, and a removed chat hides its events.
 SELECT
     e.id,
-    e.xid,
+    e.seq::bigint AS seq,
     e.event_type,
     e.resource_id,
     e.data,
     e.created_at
 FROM (
-    SELECT id, xid, event_type, resource_id, data, created_at
+    SELECT id, seq, event_type, resource_id, data, created_at
     FROM mcp_server_producer_events
     WHERE
         event_type = @event_type
-        AND (xid, id) > (@after_xid::bigint, @after_id::bigint)
-        AND xid < pg_snapshot_xmin(pg_current_snapshot())::text::bigint
+        AND seq > @after_seq::bigint
         AND created_at >= @created_after::timestamptz
         AND (@resource_id::uuid = '00000000-0000-0000-0000-000000000000'::uuid OR resource_id = @resource_id::uuid)
         AND data @> @data_match::jsonb
@@ -126,7 +170,7 @@ WHERE
     -- GetAuthorizedMCPServerProducerChatEventsAfter.
     -- @authorize_filter
 ORDER BY
-    e.xid, e.id
+    e.seq
 LIMIT
     @limit_count::int;
 
@@ -142,16 +186,3 @@ WHERE id IN (
     ORDER BY id
     LIMIT @limit_count::int
 );
-
--- name: GetMCPServerProducerEventsPendingAge :one
--- The age in seconds of the oldest committed event of a type that readers
--- cannot see yet, because a transaction older than its own is still open.
--- 0 when no event waits. A value that grows means a long transaction
--- holds back delivery.
-SELECT
-    COALESCE(EXTRACT(EPOCH FROM (now() - MIN(created_at))), 0)::float8 AS pending_age_seconds
-FROM
-    mcp_server_producer_events
-WHERE
-    event_type = @event_type
-    AND xid >= pg_snapshot_xmin(pg_current_snapshot())::text::bigint;

@@ -447,9 +447,9 @@ func (i *instance) purgeTick(ctx context.Context, db database.Store, start time.
 		return err
 	}
 	if lockHeld {
-		// MCP producer event readers wait for every transaction older than
-		// a row, so this delete runs in its own short statement instead of
-		// the purge transaction above.
+		// MCP producer event readers skip the rows that this delete locks
+		// while they number events, so it runs in its own short statement
+		// instead of the purge transaction above.
 		if _, err := db.DeleteOldMCPServerProducerEvents(ctx, database.DeleteOldMCPServerProducerEventsParams{
 			BeforeTime: start.Add(-database.MCPServerProducerEventsRetention),
 			LimitCount: mcpServerProducerEventsBatchSize,

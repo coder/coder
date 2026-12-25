@@ -24243,21 +24243,20 @@ func (q *sqlQuerier) DeleteOldMCPServerProducerEvents(ctx context.Context, arg D
 const getMCPServerProducerChatEventsAfter = `-- name: GetMCPServerProducerChatEventsAfter :many
 SELECT
     e.id,
-    e.xid,
+    e.seq::bigint AS seq,
     e.event_type,
     e.resource_id,
     e.data,
     e.created_at
 FROM (
-    SELECT id, xid, event_type, resource_id, data, created_at
+    SELECT id, seq, event_type, resource_id, data, created_at
     FROM mcp_server_producer_events
     WHERE
         event_type = $1
-        AND (xid, id) > ($2::bigint, $3::bigint)
-        AND xid < pg_snapshot_xmin(pg_current_snapshot())::text::bigint
-        AND created_at >= $4::timestamptz
-        AND ($5::uuid = '00000000-0000-0000-0000-000000000000'::uuid OR resource_id = $5::uuid)
-        AND data @> $6::jsonb
+        AND seq > $2::bigint
+        AND created_at >= $3::timestamptz
+        AND ($4::uuid = '00000000-0000-0000-0000-000000000000'::uuid OR resource_id = $4::uuid)
+        AND data @> $5::jsonb
 ) AS e
 JOIN chats_expanded ON chats_expanded.id = e.resource_id
 WHERE
@@ -24266,15 +24265,14 @@ WHERE
     -- GetAuthorizedMCPServerProducerChatEventsAfter.
     -- @authorize_filter
 ORDER BY
-    e.xid, e.id
+    e.seq
 LIMIT
-    $7::int
+    $6::int
 `
 
 type GetMCPServerProducerChatEventsAfterParams struct {
 	EventType    string          `db:"event_type" json:"event_type"`
-	AfterXid     int64           `db:"after_xid" json:"after_xid"`
-	AfterID      int64           `db:"after_id" json:"after_id"`
+	AfterSeq     int64           `db:"after_seq" json:"after_seq"`
 	CreatedAfter time.Time       `db:"created_after" json:"created_after"`
 	ResourceID   uuid.UUID       `db:"resource_id" json:"resource_id"`
 	DataMatch    json.RawMessage `db:"data_match" json:"data_match"`
@@ -24283,7 +24281,7 @@ type GetMCPServerProducerChatEventsAfterParams struct {
 
 type GetMCPServerProducerChatEventsAfterRow struct {
 	ID         int64           `db:"id" json:"id"`
-	Xid        int64           `db:"xid" json:"xid"`
+	Seq        int64           `db:"seq" json:"seq"`
 	EventType  string          `db:"event_type" json:"event_type"`
 	ResourceID uuid.UUID       `db:"resource_id" json:"resource_id"`
 	Data       json.RawMessage `db:"data" json:"data"`
@@ -24295,8 +24293,7 @@ type GetMCPServerProducerChatEventsAfterRow struct {
 func (q *sqlQuerier) GetMCPServerProducerChatEventsAfter(ctx context.Context, arg GetMCPServerProducerChatEventsAfterParams) ([]GetMCPServerProducerChatEventsAfterRow, error) {
 	rows, err := q.db.QueryContext(ctx, getMCPServerProducerChatEventsAfter,
 		arg.EventType,
-		arg.AfterXid,
-		arg.AfterID,
+		arg.AfterSeq,
 		arg.CreatedAfter,
 		arg.ResourceID,
 		arg.DataMatch,
@@ -24311,7 +24308,7 @@ func (q *sqlQuerier) GetMCPServerProducerChatEventsAfter(ctx context.Context, ar
 		var i GetMCPServerProducerChatEventsAfterRow
 		if err := rows.Scan(
 			&i.ID,
-			&i.Xid,
+			&i.Seq,
 			&i.EventType,
 			&i.ResourceID,
 			&i.Data,
@@ -24332,36 +24329,31 @@ func (q *sqlQuerier) GetMCPServerProducerChatEventsAfter(ctx context.Context, ar
 
 const getMCPServerProducerEventsAfter = `-- name: GetMCPServerProducerEventsAfter :many
 SELECT
-    id, xid, event_type, organization_id, owner_id, resource_id, data, created_at
+    id, event_type, organization_id, owner_id, resource_id, data, created_at, seq
 FROM
     mcp_server_producer_events
 WHERE
     event_type = $1
-    AND (xid, id) > ($2::bigint, $3::bigint)
-    AND xid < pg_snapshot_xmin(pg_current_snapshot())::text::bigint
-    AND created_at >= $4::timestamptz
+    AND seq > $2::bigint
+    AND created_at >= $3::timestamptz
 ORDER BY
-    xid, id
+    seq
 LIMIT
-    $5::int
+    $4::int
 `
 
 type GetMCPServerProducerEventsAfterParams struct {
 	EventType    string    `db:"event_type" json:"event_type"`
-	AfterXid     int64     `db:"after_xid" json:"after_xid"`
-	AfterID      int64     `db:"after_id" json:"after_id"`
+	AfterSeq     int64     `db:"after_seq" json:"after_seq"`
 	CreatedAfter time.Time `db:"created_after" json:"created_after"`
 	LimitCount   int32     `db:"limit_count" json:"limit_count"`
 }
 
-// Rows after the cursor whose writing transaction is older than every
-// transaction still in progress. A row of a transaction that is still open
-// waits for the next read instead of being skipped.
+// Numbered events after the cursor, in delivery order.
 func (q *sqlQuerier) GetMCPServerProducerEventsAfter(ctx context.Context, arg GetMCPServerProducerEventsAfterParams) ([]MCPServerProducerEvent, error) {
 	rows, err := q.db.QueryContext(ctx, getMCPServerProducerEventsAfter,
 		arg.EventType,
-		arg.AfterXid,
-		arg.AfterID,
+		arg.AfterSeq,
 		arg.CreatedAfter,
 		arg.LimitCount,
 	)
@@ -24374,13 +24366,13 @@ func (q *sqlQuerier) GetMCPServerProducerEventsAfter(ctx context.Context, arg Ge
 		var i MCPServerProducerEvent
 		if err := rows.Scan(
 			&i.ID,
-			&i.Xid,
 			&i.EventType,
 			&i.OrganizationID,
 			&i.OwnerID,
 			&i.ResourceID,
 			&i.Data,
 			&i.CreatedAt,
+			&i.Seq,
 		); err != nil {
 			return nil, err
 		}
@@ -24397,67 +24389,52 @@ func (q *sqlQuerier) GetMCPServerProducerEventsAfter(ctx context.Context, arg Ge
 
 const getMCPServerProducerEventsHead = `-- name: GetMCPServerProducerEventsHead :one
 SELECT
-    pg_snapshot_xmin(snapshot)::text::bigint AS xmin,
-    pg_snapshot_xmax(snapshot)::text::bigint AS xmax
+    counter.last_seq,
+    EXISTS (
+        SELECT 1 FROM mcp_server_producer_events
+        WHERE seq IS NULL AND id <= $1::bigint
+    )::boolean AS pending,
+    COALESCE((SELECT MAX(id) FROM mcp_server_producer_events), 0)::bigint AS max_id
 FROM
-    pg_current_snapshot() AS snapshot
+    mcp_server_producer_event_counter AS counter
 `
 
 type GetMCPServerProducerEventsHeadRow struct {
-	Xmin int64 `db:"xmin" json:"xmin"`
-	Xmax int64 `db:"xmax" json:"xmax"`
+	LastSeq int64 `db:"last_seq" json:"last_seq"`
+	Pending bool  `db:"pending" json:"pending"`
+	MaxID   int64 `db:"max_id" json:"max_id"`
 }
 
-// xmin is the oldest transaction that may still commit. Every row with a
-// smaller xid is visible or will never exist, so (xmin, 0) is a cursor for
-// "now". xmax is the next xid to be assigned. A cursor past xmax comes from
-// another cluster, for example before a restore from a dump.
-func (q *sqlQuerier) GetMCPServerProducerEventsHead(ctx context.Context) (GetMCPServerProducerEventsHeadRow, error) {
-	row := q.db.QueryRowContext(ctx, getMCPServerProducerEventsHead)
+// last_seq is the last number given to an event. pending reports whether a
+// committed event with an id at or below up_to_id has no number yet. When
+// none has, every such event is at or before last_seq. One statement reads
+// both, so a numbering that commits in between cannot make last_seq stale.
+// max_id is the highest id of a committed event: every event that committed
+// before the statement has an id at or below it.
+func (q *sqlQuerier) GetMCPServerProducerEventsHead(ctx context.Context, upToID int64) (GetMCPServerProducerEventsHeadRow, error) {
+	row := q.db.QueryRowContext(ctx, getMCPServerProducerEventsHead, upToID)
 	var i GetMCPServerProducerEventsHeadRow
-	err := row.Scan(&i.Xmin, &i.Xmax)
+	err := row.Scan(&i.LastSeq, &i.Pending, &i.MaxID)
 	return i, err
-}
-
-const getMCPServerProducerEventsPendingAge = `-- name: GetMCPServerProducerEventsPendingAge :one
-SELECT
-    COALESCE(EXTRACT(EPOCH FROM (now() - MIN(created_at))), 0)::float8 AS pending_age_seconds
-FROM
-    mcp_server_producer_events
-WHERE
-    event_type = $1
-    AND xid >= pg_snapshot_xmin(pg_current_snapshot())::text::bigint
-`
-
-// The age in seconds of the oldest committed event of a type that readers
-// cannot see yet, because a transaction older than its own is still open.
-// 0 when no event waits. A value that grows means a long transaction
-// holds back delivery.
-func (q *sqlQuerier) GetMCPServerProducerEventsPendingAge(ctx context.Context, eventType string) (float64, error) {
-	row := q.db.QueryRowContext(ctx, getMCPServerProducerEventsPendingAge, eventType)
-	var pending_age_seconds float64
-	err := row.Scan(&pending_age_seconds)
-	return pending_age_seconds, err
 }
 
 const getMCPServerProducerWorkspaceEventsAfter = `-- name: GetMCPServerProducerWorkspaceEventsAfter :many
 SELECT
     e.id,
-    e.xid,
+    e.seq::bigint AS seq,
     e.event_type,
     e.resource_id,
     e.data,
     e.created_at
 FROM (
-    SELECT id, xid, event_type, resource_id, data, created_at
+    SELECT id, seq, event_type, resource_id, data, created_at
     FROM mcp_server_producer_events
     WHERE
         event_type = $1
-        AND (xid, id) > ($2::bigint, $3::bigint)
-        AND xid < pg_snapshot_xmin(pg_current_snapshot())::text::bigint
-        AND created_at >= $4::timestamptz
-        AND ($5::uuid = '00000000-0000-0000-0000-000000000000'::uuid OR resource_id = $5::uuid)
-        AND data @> $6::jsonb
+        AND seq > $2::bigint
+        AND created_at >= $3::timestamptz
+        AND ($4::uuid = '00000000-0000-0000-0000-000000000000'::uuid OR resource_id = $4::uuid)
+        AND data @> $5::jsonb
 ) AS e
 JOIN workspaces_expanded AS workspaces ON workspaces.id = e.resource_id
 WHERE
@@ -24466,15 +24443,14 @@ WHERE
     -- GetAuthorizedMCPServerProducerWorkspaceEventsAfter.
     -- @authorize_filter
 ORDER BY
-    e.xid, e.id
+    e.seq
 LIMIT
-    $7::int
+    $6::int
 `
 
 type GetMCPServerProducerWorkspaceEventsAfterParams struct {
 	EventType    string          `db:"event_type" json:"event_type"`
-	AfterXid     int64           `db:"after_xid" json:"after_xid"`
-	AfterID      int64           `db:"after_id" json:"after_id"`
+	AfterSeq     int64           `db:"after_seq" json:"after_seq"`
 	CreatedAfter time.Time       `db:"created_after" json:"created_after"`
 	ResourceID   uuid.UUID       `db:"resource_id" json:"resource_id"`
 	DataMatch    json.RawMessage `db:"data_match" json:"data_match"`
@@ -24483,7 +24459,7 @@ type GetMCPServerProducerWorkspaceEventsAfterParams struct {
 
 type GetMCPServerProducerWorkspaceEventsAfterRow struct {
 	ID         int64           `db:"id" json:"id"`
-	Xid        int64           `db:"xid" json:"xid"`
+	Seq        int64           `db:"seq" json:"seq"`
 	EventType  string          `db:"event_type" json:"event_type"`
 	ResourceID uuid.UUID       `db:"resource_id" json:"resource_id"`
 	Data       json.RawMessage `db:"data" json:"data"`
@@ -24500,8 +24476,7 @@ type GetMCPServerProducerWorkspaceEventsAfterRow struct {
 func (q *sqlQuerier) GetMCPServerProducerWorkspaceEventsAfter(ctx context.Context, arg GetMCPServerProducerWorkspaceEventsAfterParams) ([]GetMCPServerProducerWorkspaceEventsAfterRow, error) {
 	rows, err := q.db.QueryContext(ctx, getMCPServerProducerWorkspaceEventsAfter,
 		arg.EventType,
-		arg.AfterXid,
-		arg.AfterID,
+		arg.AfterSeq,
 		arg.CreatedAfter,
 		arg.ResourceID,
 		arg.DataMatch,
@@ -24516,7 +24491,7 @@ func (q *sqlQuerier) GetMCPServerProducerWorkspaceEventsAfter(ctx context.Contex
 		var i GetMCPServerProducerWorkspaceEventsAfterRow
 		if err := rows.Scan(
 			&i.ID,
-			&i.Xid,
+			&i.Seq,
 			&i.EventType,
 			&i.ResourceID,
 			&i.Data,
@@ -24557,7 +24532,7 @@ WHERE NOT (
             FROM mcp_server_producer_events AS latest
             WHERE latest.event_type = $1
                 AND latest.resource_id = $4
-            ORDER BY latest.xid DESC, latest.id DESC
+            ORDER BY latest.id DESC
             LIMIT 1
         ) AS latest
         WHERE latest.data = $5::jsonb
@@ -24576,9 +24551,8 @@ type InsertMCPServerProducerEventParams struct {
 
 // Writes one event. With skip_repeat, the row is not written when the latest
 // event of the same type for the same resource has the same data, so a status
-// that is set again does not produce a second event. Latest is in the order
-// that readers deliver, (xid, id), so the check compares with the event that
-// a reader saw last.
+// that is set again does not produce a second event. Callers that use it hold
+// a lock on the resource, so the latest event is the one with the highest id.
 func (q *sqlQuerier) InsertMCPServerProducerEvent(ctx context.Context, arg InsertMCPServerProducerEventParams) error {
 	_, err := q.db.ExecContext(ctx, insertMCPServerProducerEvent,
 		arg.EventType,
@@ -24589,6 +24563,71 @@ func (q *sqlQuerier) InsertMCPServerProducerEvent(ctx context.Context, arg Inser
 		arg.SkipRepeat,
 	)
 	return err
+}
+
+const numberMCPServerProducerEvents = `-- name: NumberMCPServerProducerEvents :one
+WITH pending AS (
+    SELECT
+        locked.id,
+        ROW_NUMBER() OVER (ORDER BY locked.id) AS position
+    FROM (
+        SELECT id
+        FROM mcp_server_producer_events
+        WHERE seq IS NULL
+        ORDER BY id
+        LIMIT $1::int
+        FOR UPDATE SKIP LOCKED
+    ) AS locked
+), numbered AS (
+    UPDATE mcp_server_producer_events AS e
+    SET seq = counter.last_seq + pending.position
+    FROM pending, mcp_server_producer_event_counter AS counter
+    WHERE e.id = pending.id
+    RETURNING e.seq
+)
+UPDATE mcp_server_producer_event_counter
+SET last_seq = last_seq + (SELECT COUNT(*) FROM numbered)
+RETURNING last_seq, (SELECT COUNT(*) FROM numbered)::bigint AS numbered
+`
+
+type NumberMCPServerProducerEventsRow struct {
+	LastSeq  int64 `db:"last_seq" json:"last_seq"`
+	Numbered int64 `db:"numbered" json:"numbered"`
+}
+
+// Numbers up to limit_count committed events that have no number yet, in id
+// order. The caller holds TryLockMCPServerProducerEventCounter. An event of a
+// transaction that is still open is not visible here: it gets a later number
+// once it commits. SKIP LOCKED leaves out rows that the retention purge is
+// deleting, so the two never wait for each other in a cycle. No other
+// statement may lock event rows: readers treat a batch below limit_count as
+// having numbered every committed event, which holds only for rows that are
+// older than any reader reads.
+func (q *sqlQuerier) NumberMCPServerProducerEvents(ctx context.Context, limitCount int32) (NumberMCPServerProducerEventsRow, error) {
+	row := q.db.QueryRowContext(ctx, numberMCPServerProducerEvents, limitCount)
+	var i NumberMCPServerProducerEventsRow
+	err := row.Scan(&i.LastSeq, &i.Numbered)
+	return i, err
+}
+
+const tryLockMCPServerProducerEventCounter = `-- name: TryLockMCPServerProducerEventCounter :one
+SELECT EXISTS (
+    SELECT 1
+    FROM mcp_server_producer_event_counter
+    FOR UPDATE SKIP LOCKED
+)::boolean AS locked
+`
+
+// Makes numbering transactions run one at a time. Returns false without
+// waiting when another transaction holds the lock, so readers never queue for
+// it. It must be a statement of its own, before NumberMCPServerProducerEvents
+// in a READ COMMITTED transaction: the next statement then takes its snapshot
+// after the lock and sees what the previous holder numbered.
+func (q *sqlQuerier) TryLockMCPServerProducerEventCounter(ctx context.Context) (bool, error) {
+	row := q.db.QueryRowContext(ctx, tryLockMCPServerProducerEventCounter)
+	var locked bool
+	err := row.Scan(&locked)
+	return locked, err
 }
 
 const acquireNotificationMessages = `-- name: AcquireNotificationMessages :many

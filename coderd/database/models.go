@@ -6680,13 +6680,20 @@ type MCPServerConfig struct {
 // Outbox of MCP Events that the Coder MCP server produces.
 type MCPServerProducerEvent struct {
 	ID             int64           `db:"id" json:"id"`
-	Xid            int64           `db:"xid" json:"xid"`
 	EventType      string          `db:"event_type" json:"event_type"`
 	OrganizationID uuid.UUID       `db:"organization_id" json:"organization_id"`
 	OwnerID        uuid.UUID       `db:"owner_id" json:"owner_id"`
 	ResourceID     uuid.UUID       `db:"resource_id" json:"resource_id"`
 	Data           json.RawMessage `db:"data" json:"data"`
 	CreatedAt      time.Time       `db:"created_at" json:"created_at"`
+	// Position in the delivery order. NULL until a reader numbers the event after it commits.
+	Seq sql.NullInt64 `db:"seq" json:"seq"`
+}
+
+// Holds one row: the last seq given to a row of mcp_server_producer_events.
+type MCPServerProducerEventCounter struct {
+	ID      bool  `db:"id" json:"id"`
+	LastSeq int64 `db:"last_seq" json:"last_seq"`
 }
 
 type MCPServerUserToken struct {

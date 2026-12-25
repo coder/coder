@@ -2856,19 +2856,11 @@ func (m queryMetricsStore) GetMCPServerProducerEventsAfter(ctx context.Context, 
 	return r0, r1
 }
 
-func (m queryMetricsStore) GetMCPServerProducerEventsHead(ctx context.Context) (database.GetMCPServerProducerEventsHeadRow, error) {
+func (m queryMetricsStore) GetMCPServerProducerEventsHead(ctx context.Context, upToID int64) (database.GetMCPServerProducerEventsHeadRow, error) {
 	start := time.Now()
-	r0, r1 := m.s.GetMCPServerProducerEventsHead(ctx)
+	r0, r1 := m.s.GetMCPServerProducerEventsHead(ctx, upToID)
 	m.queryLatencies.WithLabelValues("GetMCPServerProducerEventsHead").Observe(time.Since(start).Seconds())
 	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "GetMCPServerProducerEventsHead").Inc()
-	return r0, r1
-}
-
-func (m queryMetricsStore) GetMCPServerProducerEventsPendingAge(ctx context.Context, eventType string) (float64, error) {
-	start := time.Now()
-	r0, r1 := m.s.GetMCPServerProducerEventsPendingAge(ctx, eventType)
-	m.queryLatencies.WithLabelValues("GetMCPServerProducerEventsPendingAge").Observe(time.Since(start).Seconds())
-	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "GetMCPServerProducerEventsPendingAge").Inc()
 	return r0, r1
 }
 
@@ -5784,6 +5776,14 @@ func (m queryMetricsStore) MarkMCPServerUserTokenRefreshFailure(ctx context.Cont
 	return r0, r1
 }
 
+func (m queryMetricsStore) NumberMCPServerProducerEvents(ctx context.Context, limitCount int32) (database.NumberMCPServerProducerEventsRow, error) {
+	start := time.Now()
+	r0, r1 := m.s.NumberMCPServerProducerEvents(ctx, limitCount)
+	m.queryLatencies.WithLabelValues("NumberMCPServerProducerEvents").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "NumberMCPServerProducerEvents").Inc()
+	return r0, r1
+}
+
 func (m queryMetricsStore) OIDCClaimFieldValues(ctx context.Context, arg database.OIDCClaimFieldValuesParams) ([]string, error) {
 	start := time.Now()
 	r0, r1 := m.s.OIDCClaimFieldValues(ctx, arg)
@@ -6029,6 +6029,14 @@ func (m queryMetricsStore) TryAcquireLock(ctx context.Context, pgTryAdvisoryXact
 	r0, r1 := m.s.TryAcquireLock(ctx, pgTryAdvisoryXactLock)
 	m.queryLatencies.WithLabelValues("TryAcquireLock").Observe(time.Since(start).Seconds())
 	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "TryAcquireLock").Inc()
+	return r0, r1
+}
+
+func (m queryMetricsStore) TryLockMCPServerProducerEventCounter(ctx context.Context) (bool, error) {
+	start := time.Now()
+	r0, r1 := m.s.TryLockMCPServerProducerEventCounter(ctx)
+	m.queryLatencies.WithLabelValues("TryLockMCPServerProducerEventCounter").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "TryLockMCPServerProducerEventCounter").Inc()
 	return r0, r1
 }
 

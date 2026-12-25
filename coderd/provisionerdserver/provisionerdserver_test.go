@@ -5835,36 +5835,28 @@ func TestFailJobMCPProducerEvent(t *testing.T) {
 				require.NoError(t, err)
 			}
 
-			// Rows become readable once every older transaction ends. A
-			// sentinel recorded after FailJob returned proves that the
-			// FailJob transaction is readable too.
-			sentinel := database.WorkspaceBuild{ID: uuid.New()}
-			require.NoError(t, producerevents.RecordWorkspaceBuildCompleted(ctx, db, database.Workspace{ID: ws.ID, OrganizationID: org.ID, OwnerID: u.ID}, sentinel, mcp.WorkspaceBuildStatusSucceeded, ""))
-			var builds []uuid.UUID
-			var statuses []mcp.WorkspaceBuildStatus
-			testutil.Eventually(ctx, t, func(context.Context) bool {
-				rows, err := db.GetMCPServerProducerEventsAfter(ctx, database.GetMCPServerProducerEventsAfterParams{
-					EventType:    mcp.EventWorkspaceBuildCompleted,
-					CreatedAfter: time.Now().Add(-time.Hour),
-					LimitCount:   10,
-				})
-				require.NoError(t, err)
-				builds, statuses = builds[:0], statuses[:0]
-				for _, row := range rows {
-					var data mcp.WorkspaceBuildCompletedData
-					require.NoError(t, json.Unmarshal(row.Data, &data))
-					builds = append(builds, data.BuildID)
-					statuses = append(statuses, data.Status)
-				}
-				return slices.Contains(builds, sentinel.ID)
-			}, testutil.IntervalFast)
-
-			if enabled {
-				require.Equal(t, []uuid.UUID{buildID, buildID, sentinel.ID}, builds)
-				require.Equal(t, []mcp.WorkspaceBuildStatus{mcp.WorkspaceBuildStatusFailed, mcp.WorkspaceBuildStatusSucceeded}, statuses[:2])
-			} else {
-				require.Equal(t, []uuid.UUID{sentinel.ID}, builds)
+			numberer := producerevents.NewNumberer(testutil.Logger(t), db, quartz.NewReal())
+			t.Cleanup(numberer.Close)
+			_, err = numberer.NumberCommitted(ctx)
+			require.NoError(t, err)
+			rows, err := db.GetMCPServerProducerEventsAfter(ctx, database.GetMCPServerProducerEventsAfterParams{
+				EventType:    mcp.EventWorkspaceBuildCompleted,
+				CreatedAfter: time.Now().Add(-time.Hour),
+				LimitCount:   10,
+			})
+			require.NoError(t, err)
+			if !enabled {
+				require.Empty(t, rows)
+				return
 			}
+			var statuses []mcp.WorkspaceBuildStatus
+			for _, row := range rows {
+				var data mcp.WorkspaceBuildCompletedData
+				require.NoError(t, json.Unmarshal(row.Data, &data))
+				require.Equal(t, buildID, data.BuildID)
+				statuses = append(statuses, data.Status)
+			}
+			require.Equal(t, []mcp.WorkspaceBuildStatus{mcp.WorkspaceBuildStatusFailed, mcp.WorkspaceBuildStatusSucceeded}, statuses)
 		})
 	}
 }

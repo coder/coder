@@ -9,8 +9,8 @@ import (
 	"golang.org/x/xerrors"
 
 	"github.com/coder/coder/v2/coderd/database"
-	"github.com/coder/coder/v2/coderd/database/dbauthz"
 	"github.com/coder/coder/v2/coderd/mcp"
+	"github.com/coder/coder/v2/coderd/mcp/producerevents"
 )
 
 // mcpProducerEventSource reads the MCP Events outbox for the caller whose
@@ -19,30 +19,29 @@ import (
 // result follows the same rules as listing that resource through the REST
 // API, including ACLs and lost roles.
 type mcpProducerEventSource struct {
-	db  database.Store
-	now func() time.Time
+	db       database.Store
+	numberer *producerevents.Numberer
+	now      func() time.Time
 }
 
 var _ mcp.EventSource = (*mcpProducerEventSource)(nil)
 
-func (s *mcpProducerEventSource) Head(ctx context.Context) (mcp.EventHead, error) {
-	//nolint:gocritic // The head is a snapshot of the cluster; it reveals no event.
-	row, err := s.db.GetMCPServerProducerEventsHead(dbauthz.AsSystemRestricted(ctx))
+func (s *mcpProducerEventSource) Head(ctx context.Context) (mcp.EventCursor, error) {
+	now := s.now()
+	seq, err := s.numberer.Number(ctx)
 	if err != nil {
-		return mcp.EventHead{}, err
+		return mcp.EventCursor{}, err
 	}
-	return mcp.EventHead{Cursor: mcp.EventCursor{Xid: row.Xmin, At: s.now()}, NextXid: row.Xmax}, nil
+	return mcp.EventCursor{Seq: seq, At: now}, nil
 }
 
-var _ mcp.EventLagSource = (*mcpProducerEventSource)(nil)
-
-func (s *mcpProducerEventSource) PendingAge(ctx context.Context, eventType string) (time.Duration, error) {
-	//nolint:gocritic // The stall monitor reads one row time of the cluster; it reveals no event.
-	secs, err := s.db.GetMCPServerProducerEventsPendingAge(dbauthz.AsSystemRestricted(ctx), eventType)
+func (s *mcpProducerEventSource) Start(ctx context.Context) (mcp.EventCursor, error) {
+	now := s.now()
+	seq, err := s.numberer.NumberCommitted(ctx)
 	if err != nil {
-		return 0, err
+		return mcp.EventCursor{}, err
 	}
-	return time.Duration(secs * float64(time.Second)), nil
+	return mcp.EventCursor{Seq: seq, At: now}, nil
 }
 
 // eventFilter holds the optional arguments of one event type, in the form
@@ -139,16 +138,15 @@ func (s *mcpProducerEventSource) Read(ctx context.Context, p mcp.EventReadParams
 	createdAfter := s.now().Add(-p.MaxAge)
 	params := database.GetMCPServerProducerWorkspaceEventsAfterParams{
 		EventType:  p.Name,
-		AfterXid:   p.After.Xid,
-		AfterID:    p.After.ID,
+		AfterSeq:   p.After.Seq,
 		ResourceID: filter.resourceID,
 		DataMatch:  filter.dataMatch,
 	}
 	// The first row after the cursor that the caller could get, without the
 	// age bound, shows whether the page skips rows older than MaxAge. It goes
-	// through the same read filter, argument filters and watermark as the
-	// page, so hidden or invisible rows never set truncated. Rows are close
-	// to creation order in (xid, id) order, so one row is enough.
+	// through the same read filter and argument filters as the page, so
+	// hidden rows never set truncated. Rows are numbered close to creation
+	// order, so one row is enough.
 	next := params
 	next.CreatedAfter = time.Time{}
 	next.LimitCount = 1
@@ -173,7 +171,7 @@ func (s *mcpProducerEventSource) Read(ctx context.Context, p mcp.EventReadParams
 	// cursor to the head.
 	page := mcp.EventPage{Next: p.After, HasMore: len(rows) == p.MaxEvents, Truncated: truncated}
 	for _, row := range rows {
-		page.Next = mcp.EventCursor{Xid: row.Xid, ID: row.ID, At: row.CreatedAt}
+		page.Next = mcp.EventCursor{Seq: row.Seq, At: row.CreatedAt}
 		page.Events = append(page.Events, mcp.ProducedEvent{
 			ID:        row.ID,
 			Name:      row.EventType,

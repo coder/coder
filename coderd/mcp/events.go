@@ -142,27 +142,29 @@ func knownEventType(name string) bool {
 	return false
 }
 
-// EventCursor is a position in the event outbox: the writing
-// transaction's ID and the row ID. Rows are read in (Xid, ID) order. At is
-// the time up to which a reader at this position has seen every event.
+// EventCursor is a position in the event outbox: the number of the last
+// event before it. At is the time up to which a reader at this position has
+// seen every event.
 type EventCursor struct {
-	Xid int64
-	ID  int64
+	Seq int64
 	At  time.Time
 }
 
-// After reports whether c is a later position than o.
-func (c EventCursor) After(o EventCursor) bool {
-	return c.Xid > o.Xid || (c.Xid == o.Xid && c.ID > o.ID)
-}
+const (
+	cursorPrefix = "v2:"
+	// oldCursorPrefix marks cursors that hold a transaction ID instead of
+	// an event number.
+	oldCursorPrefix = "v1:"
+)
 
-const cursorPrefix = "v1:"
+// errOldCursor reports a cursor that an earlier version issued. It names no
+// position in the current order.
+var errOldCursor = xerrors.New("old cursor version")
 
 // Encode returns the opaque cursor string sent to clients.
 func (c EventCursor) Encode() string {
 	return base64.RawURLEncoding.EncodeToString(
-		[]byte(cursorPrefix + strconv.FormatInt(c.Xid, 10) + ":" + strconv.FormatInt(c.ID, 10) +
-			":" + strconv.FormatInt(c.At.UnixMilli(), 10)))
+		[]byte(cursorPrefix + strconv.FormatInt(c.Seq, 10) + ":" + strconv.FormatInt(c.At.UnixMilli(), 10)))
 }
 
 // DecodeEventCursor parses a cursor from Encode.
@@ -171,28 +173,26 @@ func DecodeEventCursor(s string) (EventCursor, error) {
 	if err != nil {
 		return EventCursor{}, xerrors.Errorf("decode cursor: %w", err)
 	}
+	if strings.HasPrefix(string(raw), oldCursorPrefix) {
+		return EventCursor{}, errOldCursor
+	}
 	rest, ok := strings.CutPrefix(string(raw), cursorPrefix)
 	if !ok {
 		return EventCursor{}, xerrors.New("unknown cursor version")
 	}
-	parts := strings.Split(rest, ":")
-	if len(parts) != 3 {
+	seqStr, atStr, ok := strings.Cut(rest, ":")
+	if !ok {
 		return EventCursor{}, xerrors.New("malformed cursor")
 	}
-	xidStr, idStr, atStr := parts[0], parts[1], parts[2]
-	xid, err := strconv.ParseInt(xidStr, 10, 64)
+	seq, err := strconv.ParseInt(seqStr, 10, 64)
 	if err != nil {
-		return EventCursor{}, xerrors.Errorf("parse cursor xid: %w", err)
-	}
-	id, err := strconv.ParseInt(idStr, 10, 64)
-	if err != nil {
-		return EventCursor{}, xerrors.Errorf("parse cursor id: %w", err)
+		return EventCursor{}, xerrors.Errorf("parse cursor seq: %w", err)
 	}
 	at, err := strconv.ParseInt(atStr, 10, 64)
 	if err != nil {
 		return EventCursor{}, xerrors.Errorf("parse cursor time: %w", err)
 	}
-	return EventCursor{Xid: xid, ID: id, At: time.UnixMilli(at)}, nil
+	return EventCursor{Seq: seq, At: time.UnixMilli(at)}, nil
 }
 
 // ProducedEvent is one event as the source hands it to the server.
@@ -224,22 +224,22 @@ type EventPage struct {
 	Truncated bool
 }
 
-// EventHead is the reader's view of the outbox at the start of a poll.
-type EventHead struct {
-	// Cursor is a position before which every row is visible or will
-	// never exist.
-	Cursor EventCursor
-	// NextXid is the next transaction ID of the cluster. No cursor that
-	// this cluster issued is past it.
-	NextXid int64
-}
-
 // EventSource reads produced events visible to the caller of the request
 // whose context it receives.
 type EventSource interface {
-	// Head returns the current EventHead. Its cursor's At is the current
-	// time.
-	Head(ctx context.Context) (EventHead, error)
+	// Head returns the cursor for now, for a reader that already holds a
+	// cursor. Every event at or before it is visible to a later Read, and
+	// every other event will be after it, so moving a cursor to the head
+	// skips no event. Events that committed before the call can be after
+	// it, for example while another reader numbers a backlog; a later Head
+	// gets past them. Every cursor that the source returned before is at or
+	// before it. Head does not wait for other readers.
+	Head(ctx context.Context) (EventCursor, error)
+	// Start returns the cursor for a reader that starts from now. It is a
+	// Head that is also at or after every event that committed before the
+	// call, so the reader gets no event from before it started. It can wait
+	// for other readers, and returns an error rather than an earlier cursor.
+	Start(ctx context.Context) (EventCursor, error)
 	// Read returns events after p.After that the caller may read.
 	Read(ctx context.Context, p EventReadParams) (EventPage, error)
 }
@@ -360,18 +360,14 @@ func pollEvents(ctx context.Context, src EventSource, p *eventsPollParams) (*eve
 		maxAge = time.Duration(min(*p.MaxAgeMs, maxMaxAge.Milliseconds())) * time.Millisecond
 	}
 
-	// Read the head before the page. Every row before the head is visible
-	// to the page's read, so when the page holds every remaining row the
-	// cursor can move to the head without skipping a row.
-	h, err := src.Head(ctx)
-	if err != nil {
-		return nil, xerrors.Errorf("read event head: %w", err)
-	}
-	head := h.Cursor
 	if p.Cursor == nil {
 		// A null cursor starts from now: return no events, only the
 		// cursor to poll from.
-		cursor := head.Encode()
+		start, err := src.Start(ctx)
+		if err != nil {
+			return nil, xerrors.Errorf("read event start: %w", err)
+		}
+		cursor := start.Encode()
 		return &eventsPollResult{
 			ResultType: resultTypeComplete,
 			Events:     []eventOccurrence{},
@@ -380,13 +376,31 @@ func pollEvents(ctx context.Context, src EventSource, p *eventsPollParams) (*eve
 		}, nil
 	}
 	after, err := DecodeEventCursor(*p.Cursor)
-	if err != nil {
+	oldCursor := errors.Is(err, errOldCursor)
+	if err != nil && !oldCursor {
 		return nil, invalidParams("bad cursor")
 	}
-	if after.Xid > h.NextXid {
-		// The cursor comes from another cluster, for example from before
-		// a restore from a dump. Start again from now.
-		cursor := head.Encode()
+	var head EventCursor
+	if !oldCursor {
+		// Read the head before the page. Every row up to the head is
+		// visible to the page's read, so when the page holds every
+		// remaining row the cursor can move to the head without skipping a
+		// row.
+		head, err = src.Head(ctx)
+		if err != nil {
+			return nil, xerrors.Errorf("read event head: %w", err)
+		}
+	}
+	if oldCursor || after.Seq > head.Seq {
+		// The cursor comes from an earlier version or from another
+		// database, for example from before a restore from a backup.
+		// Start again from now: an error would end the subscription of
+		// clients that treat invalid params as final.
+		start, err := src.Start(ctx)
+		if err != nil {
+			return nil, xerrors.Errorf("read event start: %w", err)
+		}
+		cursor := start.Encode()
 		return &eventsPollResult{
 			ResultType: resultTypeComplete,
 			Events:     []eventOccurrence{},
@@ -406,7 +420,7 @@ func pollEvents(ctx context.Context, src EventSource, p *eventsPollParams) (*eve
 	if err != nil {
 		return nil, xerrors.Errorf("read events: %w", err)
 	}
-	if !page.HasMore && !page.Next.After(head) {
+	if !page.HasMore && page.Next.Seq <= head.Seq {
 		page.Next = head
 	}
 	events := make([]eventOccurrence, 0, len(page.Events))
