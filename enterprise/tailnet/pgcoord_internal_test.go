@@ -631,4 +631,76 @@ func Test_storeBinding(t *testing.T) {
 		bnd3 := binding{bKey: key, node: node, kind: proto.CoordinateResponse_PeerUpdate_NODE}
 		assert.True(t, b.storeBinding(bnd3))
 	})
+
+	// The peer reconnected and the new connection (gen 2) sent its node before
+	// the old connection's (gen 1) late binding arrived.
+	for _, oldBnd := range []binding{
+		{node: &proto.Node{PreferredDerp: 2}, kind: proto.CoordinateResponse_PeerUpdate_NODE},
+		{kind: proto.CoordinateResponse_PeerUpdate_LOST},
+		{kind: proto.CoordinateResponse_PeerUpdate_DISCONNECTED},
+	} {
+		t.Run("IgnoresReplacedConnection"+oldBnd.kind.String(), func(t *testing.T) {
+			t.Parallel()
+
+			key := bKey(uuid.New())
+			b := &binder{
+				ctx:    testutil.Context(t, testutil.WaitShort),
+				logger: testutil.Logger(t),
+				latest: make(map[bKey]binding),
+			}
+
+			node := &proto.Node{PreferredDerp: 1}
+			assert.True(t, b.storeBinding(binding{bKey: key, gen: 1, node: node, kind: proto.CoordinateResponse_PeerUpdate_NODE}))
+			// An unchanged node from the new connection is stored, since it
+			// records the new connection.
+			newBnd := binding{
+				bKey: key,
+				gen:  2,
+				node: &proto.Node{PreferredDerp: 1, AsOf: timestamppb.Now()},
+				kind: proto.CoordinateResponse_PeerUpdate_NODE,
+			}
+			assert.True(t, b.storeBinding(newBnd))
+
+			oldBnd.bKey = key
+			oldBnd.gen = 1
+			assert.False(t, b.storeBinding(oldBnd))
+			assert.Equal(t, newBnd, b.retrieveBinding(key))
+		})
+	}
+}
+
+// TestQuerier_NewConnKeepsNewestGeneration covers two connections for the same
+// peer that reach the querier out of generation order, which concurrent
+// Coordinate calls allow. The querier must keep the newer connection, because
+// the binder ignores bindings from the older one.
+func TestQuerier_NewConnKeepsNewestGeneration(t *testing.T) {
+	t.Parallel()
+
+	ctx := testutil.Context(t, testutil.WaitShort)
+	logger := testutil.Logger(t)
+	q := &querier{
+		ctx:        ctx,
+		logger:     logger,
+		mappers:    make(map[mKey]*mapper),
+		mappingQ:   newWorkQ[mKey](ctx),
+		heartbeats: &heartbeats{self: uuid.New()},
+		healthy:    true,
+	}
+	peerID := uuid.New()
+	newConn := func(gen uint64) *connIO {
+		c := newConnIO(ctx, ctx, logger, make(chan binding, 1), make(chan tunnel, 1), nil,
+			make(chan *proto.CoordinateRequest), make(chan *proto.CoordinateResponse, 1),
+			peerID, gen, t.Name(), agpl.SingleTailnetCoordinateeAuth{})
+		t.Cleanup(func() { require.NoError(t, c.Close()) })
+		return c
+	}
+
+	newer := newConn(2)
+	older := newConn(1)
+	q.newConn(newer)
+	q.newConn(older)
+
+	require.Same(t, newer, q.mappers[mKey(peerID)].c, "querier did not keep the newer connection")
+	require.NoError(t, newer.peerCtx.Err(), "newer connection was closed")
+	testutil.TryReceive(ctx, t, older.Done())
 }
