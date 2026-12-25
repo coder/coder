@@ -2633,6 +2633,25 @@ export const chatDiffContents = (
 			API.experimental.getChatDiffContents(chatId, ref, signal),
 	});
 
+/** Reads the file version that a diff identifies by git blob ID. */
+export const chatDiffFile = (
+	chatId: string,
+	blobId: string,
+	ref?: TypesGen.DiffStatusRef,
+) =>
+	queryOptions({
+		queryKey: [
+			...chatEntityKey(chatId),
+			"diff-file",
+			ref?.remote_origin ?? "",
+			ref?.git_branch ?? "",
+			blobId,
+		],
+		queryFn: ({ signal }) =>
+			API.experimental.getChatDiffFile(chatId, blobId, ref, signal),
+		gcTime: 0,
+	});
+
 /** Reads a file from the chat's workspace as it is now. */
 export const chatDiffLocalFile = (
 	chatId: string,

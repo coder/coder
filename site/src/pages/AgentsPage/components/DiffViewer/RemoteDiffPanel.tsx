@@ -1,9 +1,17 @@
+import type { FileDiffLoadedFiles, FileDiffMetadata } from "@pierre/diffs";
 import { ArrowLeftIcon, CopyIcon, GitBranchIcon } from "lucide-react";
 import { useEffect, useEffectEvent, useState } from "react";
-import { type UseQueryResult, useQuery, useQueryClient } from "react-query";
+import {
+	type QueryClient,
+	type UseQueryResult,
+	useQuery,
+	useQueryClient,
+} from "react-query";
+import { getErrorDetail, getErrorMessage, getErrorStatus } from "#/api/errors";
 import {
 	cachedChat,
 	chatDiffContents,
+	chatDiffFile,
 	invalidateChatDiffContents,
 } from "#/api/queries/chats";
 import type * as TypesGen from "#/api/typesGenerated";
@@ -12,6 +20,7 @@ import { ErrorAlert } from "#/components/Alert/ErrorAlert";
 import { CheckIcon } from "#/components/AnimatedIcons/Check";
 import { Button } from "#/components/Button/Button";
 import { CopiedStatus } from "#/components/CopyButton/CopyButton";
+import { toast } from "#/components/Toaster/toast";
 import {
 	Tooltip,
 	TooltipContent,
@@ -25,6 +34,7 @@ import { CommentableDiffViewer } from "../DiffViewer/CommentableDiffViewer";
 import { DiffStatBadge } from "../DiffViewer/DiffStats";
 import type { DiffStyle } from "../DiffViewer/DiffViewer";
 import { parseDiffString } from "../DiffViewer/parseDiff";
+import { reconstructDiffSides } from "./reconstructDiffSides";
 
 export { InlinePromptInput } from "../DiffViewer/CommentableDiffViewer";
 
@@ -59,6 +69,23 @@ const BranchCopyButton: React.FC<{ branch: string }> = ({ branch }) => {
 		</>
 	);
 };
+
+const BranchNames: React.FC<{ base?: string; head?: string }> = ({
+	base,
+	head,
+}) => (
+	<>
+		<GitBranchIcon className="size-3.5 shrink-0" />
+		{base && <span className="truncate">{base}</span>}
+		{head && base && <ArrowLeftIcon className="size-3 shrink-0 opacity-50" />}
+		{head && (
+			<>
+				<span className="truncate"> {head}</span>
+				<BranchCopyButton branch={head} />
+			</>
+		)}
+	</>
+);
 
 // -------------------------------------------------------------------
 // External auth prompt
@@ -171,6 +198,7 @@ export const RemoteDiffPanel: React.FC<RemoteDiffPanelProps> = ({
 	// ---------------------------------------------------------------
 	// Data fetching
 	// ---------------------------------------------------------------
+	const queryClient = useQueryClient();
 	// A ref without a PR URL still has a fetchable branch diff.
 	const hasPrUrl = Boolean(diffStatus?.url);
 	const hasRefSelector = remoteRef !== undefined;
@@ -181,7 +209,10 @@ export const RemoteDiffPanel: React.FC<RemoteDiffPanelProps> = ({
 
 	const diffContent = diffContentsQuery.data?.diff;
 
-	const parsedFiles = parseDiffString(diffContent);
+	const canExpand = diffContentsQuery.data?.provider === "github";
+	const parsedFiles = parseDiffString(diffContent, {
+		cacheHighlighting: !canExpand,
+	});
 
 	// ---------------------------------------------------------------
 	// Scroll-to-file from chat input chip clicks
@@ -221,19 +252,7 @@ export const RemoteDiffPanel: React.FC<RemoteDiffPanelProps> = ({
 				<div className="flex shrink-0 items-center gap-2 px-3 py-1.5">
 					<div className="flex min-w-0 items-center gap-1.5 text-[13px] text-content-secondary">
 						{baseBranch || headBranch ? (
-							<>
-								<GitBranchIcon className="size-3.5 shrink-0" />
-								{baseBranch && <span className="truncate">{baseBranch}</span>}
-								{headBranch && baseBranch && (
-									<ArrowLeftIcon className="size-3 shrink-0 opacity-50" />
-								)}
-								{headBranch && (
-									<>
-										<span className="truncate"> {headBranch}</span>
-										<BranchCopyButton branch={headBranch} />
-									</>
-								)}
-							</>
+							<BranchNames base={baseBranch} head={headBranch} />
 						) : parsedPr ? (
 							<span className="truncate">
 								{parsedPr.owner}/{parsedPr.repo}#{parsedPr.number}
@@ -262,8 +281,49 @@ export const RemoteDiffPanel: React.FC<RemoteDiffPanelProps> = ({
 					chatInputRef={chatInputRef}
 					scrollToFile={scrollTarget}
 					onScrollToFileComplete={handleScrollComplete}
+					loadDiffFiles={
+						canExpand
+							? (file) =>
+									loadRemoteDiffSides(queryClient, chatId, remoteRef, file)
+							: undefined
+					}
 				/>
 			</ExternalAuthGate>
 		</div>
 	);
+};
+
+const loadRemoteDiffSides = async (
+	queryClient: QueryClient,
+	chatId: string,
+	ref: TypesGen.DiffStatusRef | undefined,
+	file: FileDiffMetadata,
+): Promise<FileDiffLoadedFiles> => {
+	try {
+		// Expandable files always have an object ID in their diff.
+		const { contents } = await queryClient.fetchQuery(
+			chatDiffFile(chatId, file.newObjectId ?? "", ref),
+		);
+		const files = reconstructDiffSides(file, contents);
+		if (!files) {
+			throw new Error("The file does not match this diff.");
+		}
+
+		return files;
+	} catch (error) {
+		toast.error(getErrorMessage(error, "Failed to load the file."), {
+			description: getErrorDetail(error),
+			// The viewer must link their own account, even if the owner has one.
+			action: getErrorStatus(error) === 403 && {
+				label: "Open settings",
+				onClick: () =>
+					window.open(
+						"/settings/external-auth",
+						"_blank",
+						"noopener,noreferrer",
+					),
+			},
+		});
+		throw error;
+	}
 };
