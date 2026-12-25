@@ -32,6 +32,15 @@ jobs:
         with:
           egress-policy: audit
 
+      # Fails open: if Wiz or its registry is down, the job runs unmonitored with a warning.
+      - name: Start Wiz sensor
+        uses: wiz-sec-public/wiz-sensor-github-action@2f72488477988739561233bbc10ceff0c53273fd # v0.9.6 + 2 commits
+        continue-on-error: true
+        with:
+          token: ${{ secrets.WIZ_SENSOR_TOKEN }}
+          # Depot runners report as self-hosted, but each job gets a fresh VM.
+          allow-self-hosted: true
+
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -79,6 +88,15 @@ jobs:
         uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
         with:
           egress-policy: audit
+
+      # Fails open: if Wiz or its registry is down, the job runs unmonitored with a warning.
+      - name: Start Wiz sensor
+        uses: wiz-sec-public/wiz-sensor-github-action@2f72488477988739561233bbc10ceff0c53273fd # v0.9.6 + 2 commits
+        continue-on-error: true
+        with:
+          token: ${{ secrets.WIZ_SENSOR_TOKEN }}
+          # Depot runners report as self-hosted, but each job gets a fresh VM.
+          allow-self-hosted: true
 
       - name: Install OSV-Scanner
         run: |
