@@ -8013,6 +8013,15 @@ func (q *sqlQuerier) DeleteChatDebugDataByChatID(ctx context.Context, arg Delete
 	return result.RowsAffected()
 }
 
+const deleteChatDebugLoggingOverride = `-- name: DeleteChatDebugLoggingOverride :exec
+DELETE FROM chat_debug_logging_overrides WHERE chat_id = $1::uuid
+`
+
+func (q *sqlQuerier) DeleteChatDebugLoggingOverride(ctx context.Context, chatID uuid.UUID) error {
+	_, err := q.db.ExecContext(ctx, deleteChatDebugLoggingOverride, chatID)
+	return err
+}
+
 const deleteOldChatDebugRuns = `-- name: DeleteOldChatDebugRuns :execrows
 WITH deletable AS (
     SELECT id, chat_id
@@ -8042,6 +8051,52 @@ func (q *sqlQuerier) DeleteOldChatDebugRuns(ctx context.Context, arg DeleteOldCh
 		return 0, err
 	}
 	return result.RowsAffected()
+}
+
+const getChatDebugLoggingAdminOverrides = `-- name: GetChatDebugLoggingAdminOverrides :one
+SELECT
+	EXISTS (
+		SELECT 1 FROM chat_debug_logging_overrides WHERE chat_id = $1::uuid
+	) :: boolean AS chat_override,
+	COALESCE((
+		SELECT value = 'true'
+		FROM user_configs
+		WHERE user_id = $2::uuid
+			AND key = 'chat_debug_logging_admin_enabled'
+	), false) :: boolean AS user_override
+`
+
+type GetChatDebugLoggingAdminOverridesParams struct {
+	ChatID  uuid.UUID `db:"chat_id" json:"chat_id"`
+	OwnerID uuid.UUID `db:"owner_id" json:"owner_id"`
+}
+
+type GetChatDebugLoggingAdminOverridesRow struct {
+	ChatOverride bool `db:"chat_override" json:"chat_override"`
+	UserOverride bool `db:"user_override" json:"user_override"`
+}
+
+// GetChatDebugLoggingAdminOverrides reports whether an administrator
+// turned full debug logging on for the chat or for its owner. Both
+// overrides bypass the runtime admin gate.
+func (q *sqlQuerier) GetChatDebugLoggingAdminOverrides(ctx context.Context, arg GetChatDebugLoggingAdminOverridesParams) (GetChatDebugLoggingAdminOverridesRow, error) {
+	row := q.db.QueryRowContext(ctx, getChatDebugLoggingAdminOverrides, arg.ChatID, arg.OwnerID)
+	var i GetChatDebugLoggingAdminOverridesRow
+	err := row.Scan(&i.ChatOverride, &i.UserOverride)
+	return i, err
+}
+
+const getChatDebugLoggingOverride = `-- name: GetChatDebugLoggingOverride :one
+SELECT EXISTS (
+	SELECT 1 FROM chat_debug_logging_overrides WHERE chat_id = $1::uuid
+) :: boolean AS enabled
+`
+
+func (q *sqlQuerier) GetChatDebugLoggingOverride(ctx context.Context, chatID uuid.UUID) (bool, error) {
+	row := q.db.QueryRowContext(ctx, getChatDebugLoggingOverride, chatID)
+	var enabled bool
+	err := row.Scan(&enabled)
+	return enabled, err
 }
 
 const getChatDebugRunByID = `-- name: GetChatDebugRunByID :one
@@ -8173,6 +8228,17 @@ func (q *sqlQuerier) GetChatDebugStepsByRunID(ctx context.Context, runID uuid.UU
 		return nil, err
 	}
 	return items, nil
+}
+
+const insertChatDebugLoggingOverride = `-- name: InsertChatDebugLoggingOverride :exec
+INSERT INTO chat_debug_logging_overrides (chat_id)
+VALUES ($1::uuid)
+ON CONFLICT (chat_id) DO NOTHING
+`
+
+func (q *sqlQuerier) InsertChatDebugLoggingOverride(ctx context.Context, chatID uuid.UUID) error {
+	_, err := q.db.ExecContext(ctx, insertChatDebugLoggingOverride, chatID)
+	return err
 }
 
 const insertChatDebugRun = `-- name: InsertChatDebugRun :one
@@ -38050,6 +38116,26 @@ func (q *sqlQuerier) GetUserChatCustomPrompt(ctx context.Context, userID uuid.UU
 	return chat_custom_prompt, err
 }
 
+const getUserChatDebugLoggingAdminEnabled = `-- name: GetUserChatDebugLoggingAdminEnabled :one
+SELECT
+	COALESCE((
+		SELECT value = 'true'
+		FROM user_configs
+		WHERE user_id = $1
+			AND key = 'chat_debug_logging_admin_enabled'
+	), false) :: boolean AS debug_logging_enabled
+`
+
+// GetUserChatDebugLoggingAdminEnabled returns whether an administrator
+// turned full chat debug logging on for the user. It is separate from
+// the user's own chat_debug_logging_enabled setting.
+func (q *sqlQuerier) GetUserChatDebugLoggingAdminEnabled(ctx context.Context, userID uuid.UUID) (bool, error) {
+	row := q.db.QueryRowContext(ctx, getUserChatDebugLoggingAdminEnabled, userID)
+	var debug_logging_enabled bool
+	err := row.Scan(&debug_logging_enabled)
+	return debug_logging_enabled, err
+}
+
 const getUserChatDebugLoggingEnabled = `-- name: GetUserChatDebugLoggingEnabled :one
 SELECT
 	COALESCE((
@@ -39511,6 +39597,35 @@ func (q *sqlQuerier) UpdateUserThinkingDisplayMode(ctx context.Context, arg Upda
 	var thinking_display_mode string
 	err := row.Scan(&thinking_display_mode)
 	return thinking_display_mode, err
+}
+
+const upsertUserChatDebugLoggingAdminEnabled = `-- name: UpsertUserChatDebugLoggingAdminEnabled :exec
+INSERT INTO user_configs (user_id, key, value)
+VALUES (
+	$1,
+	'chat_debug_logging_admin_enabled',
+	CASE
+		WHEN $2::bool THEN 'true'
+		ELSE 'false'
+	END
+)
+ON CONFLICT ON CONSTRAINT user_configs_pkey
+DO UPDATE SET value = CASE
+	WHEN $2::bool THEN 'true'
+	ELSE 'false'
+END
+WHERE user_configs.user_id = $1
+	AND user_configs.key = 'chat_debug_logging_admin_enabled'
+`
+
+type UpsertUserChatDebugLoggingAdminEnabledParams struct {
+	UserID              uuid.UUID `db:"user_id" json:"user_id"`
+	DebugLoggingEnabled bool      `db:"debug_logging_enabled" json:"debug_logging_enabled"`
+}
+
+func (q *sqlQuerier) UpsertUserChatDebugLoggingAdminEnabled(ctx context.Context, arg UpsertUserChatDebugLoggingAdminEnabledParams) error {
+	_, err := q.db.ExecContext(ctx, upsertUserChatDebugLoggingAdminEnabled, arg.UserID, arg.DebugLoggingEnabled)
+	return err
 }
 
 const upsertUserChatDebugLoggingEnabled = `-- name: UpsertUserChatDebugLoggingEnabled :exec

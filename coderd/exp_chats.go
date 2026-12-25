@@ -6687,6 +6687,165 @@ func (api *API) putUserChatDebugLogging(rw http.ResponseWriter, r *http.Request)
 	rw.WriteHeader(http.StatusNoContent)
 }
 
+// @Summary Get user chat debug logging override
+// @Description Returns whether an administrator turned full chat debug logging on for the user's chats.
+// @Description Requires permission to read deployment configuration.
+// @ID get-user-chat-debug-logging-override
+// @Security CoderSessionToken
+// @Tags Chats
+// @Produce json
+// @Param user path string true "User ID, username, or me"
+// @Success 200 {object} codersdk.ChatDebugLoggingOverride
+// @Router /api/v2/users/{user}/chat-debug-logging [get]
+//
+//nolint:revive // get-return: revive assumes get* must be a getter, but this is an HTTP handler.
+func (api *API) getUserChatDebugLoggingOverride(rw http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	user := httpmw.UserParam(r)
+	if !api.Authorize(r, policy.ActionRead, rbac.ResourceDeploymentConfig) {
+		httpapi.ResourceNotFound(rw)
+		return
+	}
+
+	enabled, err := api.Database.GetUserChatDebugLoggingAdminEnabled(ctx, user.ID)
+	if err != nil {
+		httpapi.Write(ctx, rw, http.StatusInternalServerError, codersdk.Response{
+			Message: "Internal error fetching user chat debug logging override.",
+			Detail:  err.Error(),
+		})
+		return
+	}
+	httpapi.Write(ctx, rw, http.StatusOK, codersdk.ChatDebugLoggingOverride{
+		Enabled:            enabled,
+		ForcedByDeployment: api.deploymentChatDebugLoggingEnabled(),
+	})
+}
+
+// @Summary Update user chat debug logging override
+// @Description Turns full chat debug logging on or off for all of the user's chats, regardless of the user's own setting and whether users may opt in.
+// @Description Requires permission to update deployment configuration. It returns `409` while `--chat-debug-logging-enabled` forces debug logging on.
+// @ID update-user-chat-debug-logging-override
+// @Security CoderSessionToken
+// @Tags Chats
+// @Accept json
+// @Param user path string true "User ID, username, or me"
+// @Param request body codersdk.UpdateChatDebugLoggingOverrideRequest true "Override. `enabled` is `true` to record debug logs for the user's chats."
+// @Success 204
+// @Router /api/v2/users/{user}/chat-debug-logging [put]
+func (api *API) putUserChatDebugLoggingOverride(rw http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	user := httpmw.UserParam(r)
+	if !api.authorizeChatDebugLoggingOverrideUpdate(rw, r) {
+		return
+	}
+
+	var req codersdk.UpdateChatDebugLoggingOverrideRequest
+	if !httpapi.Read(ctx, rw, r, &req) {
+		return
+	}
+	if err := api.Database.UpsertUserChatDebugLoggingAdminEnabled(ctx, database.UpsertUserChatDebugLoggingAdminEnabledParams{
+		UserID:              user.ID,
+		DebugLoggingEnabled: req.Enabled,
+	}); err != nil {
+		httpapi.Write(ctx, rw, http.StatusInternalServerError, codersdk.Response{
+			Message: "Internal error updating user chat debug logging override.",
+			Detail:  err.Error(),
+		})
+		return
+	}
+	rw.WriteHeader(http.StatusNoContent)
+}
+
+// @Summary Get chat debug logging override
+// @Description Returns whether an administrator turned full debug logging on for the chat.
+// @Description Requires permission to read deployment configuration.
+// @ID get-chat-debug-logging-override
+// @Security CoderSessionToken
+// @Tags Chats
+// @Produce json
+// @Param chat path string true "Chat ID" format(uuid)
+// @Success 200 {object} codersdk.ChatDebugLoggingOverride
+// @Router /api/v2/chats/{chat}/debug-logging [get]
+//
+//nolint:revive // get-return: revive assumes get* must be a getter, but this is an HTTP handler.
+func (api *API) getChatDebugLoggingOverride(rw http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	chat := httpmw.ChatParam(r)
+	if !api.Authorize(r, policy.ActionRead, rbac.ResourceDeploymentConfig) {
+		httpapi.ResourceNotFound(rw)
+		return
+	}
+
+	enabled, err := api.Database.GetChatDebugLoggingOverride(ctx, chat.ID)
+	if err != nil {
+		httpapi.Write(ctx, rw, http.StatusInternalServerError, codersdk.Response{
+			Message: "Internal error fetching chat debug logging override.",
+			Detail:  err.Error(),
+		})
+		return
+	}
+	httpapi.Write(ctx, rw, http.StatusOK, codersdk.ChatDebugLoggingOverride{
+		Enabled:            enabled,
+		ForcedByDeployment: api.deploymentChatDebugLoggingEnabled(),
+	})
+}
+
+// @Summary Update chat debug logging override
+// @Description Turns full debug logging on or off for one chat, regardless of the chat owner's setting and whether users may opt in.
+// @Description Requires permission to update deployment configuration. It returns `409` while `--chat-debug-logging-enabled` forces debug logging on.
+// @ID update-chat-debug-logging-override
+// @Security CoderSessionToken
+// @Tags Chats
+// @Accept json
+// @Param chat path string true "Chat ID" format(uuid)
+// @Param request body codersdk.UpdateChatDebugLoggingOverrideRequest true "Override. `enabled` is `true` to record debug logs for the chat."
+// @Success 204
+// @Router /api/v2/chats/{chat}/debug-logging [put]
+func (api *API) putChatDebugLoggingOverride(rw http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	chat := httpmw.ChatParam(r)
+	if !api.authorizeChatDebugLoggingOverrideUpdate(rw, r) {
+		return
+	}
+
+	var req codersdk.UpdateChatDebugLoggingOverrideRequest
+	if !httpapi.Read(ctx, rw, r, &req) {
+		return
+	}
+	var err error
+	if req.Enabled {
+		err = api.Database.InsertChatDebugLoggingOverride(ctx, chat.ID)
+	} else {
+		err = api.Database.DeleteChatDebugLoggingOverride(ctx, chat.ID)
+	}
+	if err != nil {
+		httpapi.Write(ctx, rw, http.StatusInternalServerError, codersdk.Response{
+			Message: "Internal error updating chat debug logging override.",
+			Detail:  err.Error(),
+		})
+		return
+	}
+	rw.WriteHeader(http.StatusNoContent)
+}
+
+// authorizeChatDebugLoggingOverrideUpdate writes the error response and
+// returns false unless the caller may change debug logging overrides
+// and the deployment does not already force debug logging on.
+func (api *API) authorizeChatDebugLoggingOverrideUpdate(rw http.ResponseWriter, r *http.Request) bool {
+	ctx := r.Context()
+	if !api.Authorize(r, policy.ActionUpdate, rbac.ResourceDeploymentConfig) {
+		httpapi.Forbidden(rw)
+		return false
+	}
+	if api.deploymentChatDebugLoggingEnabled() {
+		httpapi.Write(ctx, rw, http.StatusConflict, codersdk.Response{
+			Message: "Chat debug logging is already forced on by deployment configuration.",
+		})
+		return false
+	}
+	return true
+}
+
 // @Summary Get chat advisor config
 // @Description Returns the deployment-wide limits on the advisor, a separate model call without tools that a Coder Agents root agent can make for guidance during a chat turn.
 // @Description For `max_uses_per_run`, `0` means no cap other than the per-turn step limit.

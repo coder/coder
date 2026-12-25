@@ -150,7 +150,6 @@ type AgentChatPageViewProps = {
 	onSetShowSidebarPanel: (next: boolean) => void;
 
 	// Sidebar content data.
-	debugLoggingEnabled: boolean;
 	openPreviewEnabled: boolean;
 	gitWatcher: Pick<
 		UseGitWatcherResult,
@@ -239,7 +238,6 @@ export const AgentChatPageView: React.FC<AgentChatPageViewProps> = ({
 	isWorkspaceLoading,
 	showSidebarPanel,
 	onSetShowSidebarPanel,
-	debugLoggingEnabled,
 	openPreviewEnabled,
 	gitWatcher,
 	turnActions,
@@ -404,13 +402,15 @@ export const AgentChatPageView: React.FC<AgentChatPageViewProps> = ({
 	const singletonTabSupport: Record<SingletonRightPanelTabId, boolean> = {
 		browser: availableBrowserApp !== undefined,
 		desktop: availableDesktopChatId !== undefined,
-		debug: debugLoggingEnabled === true,
+		// Any chat can have debug runs: the owner's setting, an administrator
+		// override, or the deployment flag decides recording, not the viewer.
+		debug: true,
 	};
 	const supportedSingletonTabs = singletonRightPanelTabIds.filter(
 		(tabId) => singletonTabSupport[tabId],
 	);
 	// A saved choice survives a panel losing support, so the tab returns
-	// once the workspace, app, or debug setting is available again.
+	// once the workspace or app is available again.
 	const shownSingletonTabs = supportedSingletonTabs.filter((tabId) =>
 		visibleSingletonTabs.includes(tabId),
 	);

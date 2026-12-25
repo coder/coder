@@ -6,7 +6,7 @@ description: Record detailed traces of each Coder Agents chat turn to troublesho
 Records a detailed trace of each chat turn for troubleshooting: the normalized request sent to the large language model (LLM) provider, the full response, token usage, retry attempts, and errors.
 
 Off by default.
-Three layers control whether it runs for a given chat:
+Four layers control whether it runs for a given chat:
 
 1. **Deployment override.**
 
@@ -20,15 +20,21 @@ Three layers control whether it runs for a given chat:
 
    Users with the admin gate enabled can turn debug logging on for their own chats from **Agents** > **Settings** > **General** under *Record debug logs for my chats*.
    The endpoint `PUT /api/v2/chats/config/user-debug-logging` returns `409 Conflict` if the deployment override is active and `403 Forbidden` if the admin has not enabled user opt-in.
+1. **Administrator overrides.**
+
+   Owners can turn debug logging on for every chat of one user, or for a single chat, regardless of the runtime admin gate and the user's own toggle.
+   Use `PUT /api/v2/users/{user}/chat-debug-logging` or `PUT /api/v2/chats/{chat}/debug-logging` with `{"enabled": true}`, and the same request with `false` to turn it off.
+   `{user}` accepts a username or user ID.
+   Both endpoints return `409 Conflict` if the deployment override is active.
 
 > [!IMPORTANT]
 > Debug logs can contain sensitive content from prompts, responses, tool calls, and errors.
 > Treat them with the same care as conversation history.
 > Anyone who can read a chat can fetch its debug runs through the API: the user who created it, users and groups the chat is [shared](../chat-sharing.md) with, Owners anywhere in the deployment, and Organization Admins in the chat's organization.
 
-When debug logging is on for you, through the deployment override or your own toggle, you can add a **Debug** tab to the right panel of any chat you can open.
+You can add a **Debug** tab to the right panel of any chat you can open.
 The tab starts hidden: open the **Add panel** menu (the arrow next to **+** at the end of the right panel's tabs) and select **Debug**.
-Coder records runs only when debug logging is on for the user who created the chat, so the tab can be empty for other users' chats.
+Coder records runs only for chats where one of the layers above turns debug logging on, so the tab can be empty.
 The tab lists recent debug runs and lets you expand a run into its per-step request, response, token usage, retry attempts, errors, and policy metadata.
 
 ## Export debug logs

@@ -17743,6 +17743,78 @@ func TestChatDebugLoggingSettings(t *testing.T) {
 // seedChatDebugRun inserts a debug run for a chat, bypassing the chatd
 // service so HTTP handlers can be exercised in isolation. Steps are
 // inserted separately via seedChatDebugStep.
+func TestChatDebugLoggingOverrides(t *testing.T) {
+	t.Parallel()
+
+	setup := func(t *testing.T, overrides ...func(*coderdtest.Options)) (adminClient, memberClient *codersdk.ExperimentalClient, member codersdk.User, chat database.Chat) {
+		t.Helper()
+		adminClient, db := newChatClientWithDatabase(t, overrides...)
+		firstUser := coderdtest.CreateFirstUser(t, adminClient.Client)
+		modelConfig := createChatModel(t, adminClient)
+		memberClientRaw, member := coderdtest.CreateAnotherUser(t, adminClient.Client, firstUser.OrganizationID)
+		chat = dbgen.Chat(t, db, database.Chat{
+			OrganizationID:    firstUser.OrganizationID,
+			OwnerID:           member.ID,
+			LastModelConfigID: modelConfig.ID,
+		})
+		return adminClient, codersdk.NewExperimentalClient(memberClientRaw), member, chat
+	}
+
+	t.Run("OwnerManagesOverrides", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+		adminClient, _, member, chat := setup(t)
+
+		for _, enabled := range []bool{true, false} {
+			err := adminClient.UpdateUserChatDebugLoggingOverride(ctx, member.Username, codersdk.UpdateChatDebugLoggingOverrideRequest{Enabled: enabled})
+			require.NoError(t, err)
+			userResp, err := adminClient.UserChatDebugLoggingOverride(ctx, member.ID.String())
+			require.NoError(t, err)
+			require.Equal(t, codersdk.ChatDebugLoggingOverride{Enabled: enabled}, userResp)
+
+			err = adminClient.UpdateChatDebugLoggingOverride(ctx, chat.ID, codersdk.UpdateChatDebugLoggingOverrideRequest{Enabled: enabled})
+			require.NoError(t, err)
+			chatResp, err := adminClient.ChatDebugLoggingOverride(ctx, chat.ID)
+			require.NoError(t, err)
+			require.Equal(t, codersdk.ChatDebugLoggingOverride{Enabled: enabled}, chatResp)
+		}
+	})
+
+	t.Run("MemberCannotManageOverrides", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+		_, memberClient, _, chat := setup(t)
+
+		_, err := memberClient.UserChatDebugLoggingOverride(ctx, codersdk.Me)
+		requireSDKError(t, err, http.StatusNotFound)
+		err = memberClient.UpdateUserChatDebugLoggingOverride(ctx, codersdk.Me, codersdk.UpdateChatDebugLoggingOverrideRequest{Enabled: true})
+		requireSDKError(t, err, http.StatusForbidden)
+
+		// The member owns the chat but still cannot override its debug logging.
+		_, err = memberClient.ChatDebugLoggingOverride(ctx, chat.ID)
+		requireSDKError(t, err, http.StatusNotFound)
+		err = memberClient.UpdateChatDebugLoggingOverride(ctx, chat.ID, codersdk.UpdateChatDebugLoggingOverrideRequest{Enabled: true})
+		requireSDKError(t, err, http.StatusForbidden)
+	})
+
+	t.Run("DeploymentForceRejectsUpdates", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+		adminClient, _, member, chat := setup(t, func(o *coderdtest.Options) {
+			o.DeploymentValues.AI.Chat.DebugLoggingEnabled = serpent.Bool(true)
+		})
+
+		err := adminClient.UpdateUserChatDebugLoggingOverride(ctx, member.Username, codersdk.UpdateChatDebugLoggingOverrideRequest{Enabled: true})
+		requireSDKError(t, err, http.StatusConflict)
+		err = adminClient.UpdateChatDebugLoggingOverride(ctx, chat.ID, codersdk.UpdateChatDebugLoggingOverrideRequest{Enabled: true})
+		requireSDKError(t, err, http.StatusConflict)
+
+		chatResp, err := adminClient.ChatDebugLoggingOverride(ctx, chat.ID)
+		require.NoError(t, err)
+		require.Equal(t, codersdk.ChatDebugLoggingOverride{ForcedByDeployment: true}, chatResp)
+	})
+}
+
 func seedChatDebugRun(
 	ctx context.Context,
 	t *testing.T,

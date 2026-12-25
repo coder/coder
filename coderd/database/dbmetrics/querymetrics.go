@@ -640,6 +640,14 @@ func (m queryMetricsStore) DeleteChatDebugDataByChatID(ctx context.Context, chat
 	return r0, r1
 }
 
+func (m queryMetricsStore) DeleteChatDebugLoggingOverride(ctx context.Context, chatID uuid.UUID) error {
+	start := time.Now()
+	r0 := m.s.DeleteChatDebugLoggingOverride(ctx, chatID)
+	m.queryLatencies.WithLabelValues("DeleteChatDebugLoggingOverride").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "DeleteChatDebugLoggingOverride").Inc()
+	return r0
+}
+
 func (m queryMetricsStore) DeleteChatMCPServersByChatIDExcludingSlugs(ctx context.Context, arg database.DeleteChatMCPServersByChatIDExcludingSlugsParams) error {
 	start := time.Now()
 	r0 := m.s.DeleteChatMCPServersByChatIDExcludingSlugs(ctx, arg)
@@ -1752,11 +1760,27 @@ func (m queryMetricsStore) GetChatByIDForUpdate(ctx context.Context, id uuid.UUI
 	return r0, r1
 }
 
+func (m queryMetricsStore) GetChatDebugLoggingAdminOverrides(ctx context.Context, arg database.GetChatDebugLoggingAdminOverridesParams) (database.GetChatDebugLoggingAdminOverridesRow, error) {
+	start := time.Now()
+	r0, r1 := m.s.GetChatDebugLoggingAdminOverrides(ctx, arg)
+	m.queryLatencies.WithLabelValues("GetChatDebugLoggingAdminOverrides").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "GetChatDebugLoggingAdminOverrides").Inc()
+	return r0, r1
+}
+
 func (m queryMetricsStore) GetChatDebugLoggingAllowUsers(ctx context.Context) (bool, error) {
 	start := time.Now()
 	r0, r1 := m.s.GetChatDebugLoggingAllowUsers(ctx)
 	m.queryLatencies.WithLabelValues("GetChatDebugLoggingAllowUsers").Observe(time.Since(start).Seconds())
 	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "GetChatDebugLoggingAllowUsers").Inc()
+	return r0, r1
+}
+
+func (m queryMetricsStore) GetChatDebugLoggingOverride(ctx context.Context, chatID uuid.UUID) (bool, error) {
+	start := time.Now()
+	r0, r1 := m.s.GetChatDebugLoggingOverride(ctx, chatID)
+	m.queryLatencies.WithLabelValues("GetChatDebugLoggingOverride").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "GetChatDebugLoggingOverride").Inc()
 	return r0, r1
 }
 
@@ -3912,6 +3936,14 @@ func (m queryMetricsStore) GetUserChatCustomPrompt(ctx context.Context, userID u
 	return r0, r1
 }
 
+func (m queryMetricsStore) GetUserChatDebugLoggingAdminEnabled(ctx context.Context, userID uuid.UUID) (bool, error) {
+	start := time.Now()
+	r0, r1 := m.s.GetUserChatDebugLoggingAdminEnabled(ctx, userID)
+	m.queryLatencies.WithLabelValues("GetUserChatDebugLoggingAdminEnabled").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "GetUserChatDebugLoggingAdminEnabled").Inc()
+	return r0, r1
+}
+
 func (m queryMetricsStore) GetUserChatDebugLoggingEnabled(ctx context.Context, userID uuid.UUID) (bool, error) {
 	start := time.Now()
 	r0, r1 := m.s.GetUserChatDebugLoggingEnabled(ctx, userID)
@@ -4861,6 +4893,14 @@ func (m queryMetricsStore) InsertChatAutomationWebhookSecret(ctx context.Context
 	r0 := m.s.InsertChatAutomationWebhookSecret(ctx, arg)
 	m.queryLatencies.WithLabelValues("InsertChatAutomationWebhookSecret").Observe(time.Since(start).Seconds())
 	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "InsertChatAutomationWebhookSecret").Inc()
+	return r0
+}
+
+func (m queryMetricsStore) InsertChatDebugLoggingOverride(ctx context.Context, chatID uuid.UUID) error {
+	start := time.Now()
+	r0 := m.s.InsertChatDebugLoggingOverride(ctx, chatID)
+	m.queryLatencies.WithLabelValues("InsertChatDebugLoggingOverride").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "InsertChatDebugLoggingOverride").Inc()
 	return r0
 }
 
@@ -7695,6 +7735,14 @@ func (m queryMetricsStore) UpsertUserAIProviderKey(ctx context.Context, arg data
 	m.queryLatencies.WithLabelValues("UpsertUserAIProviderKey").Observe(time.Since(start).Seconds())
 	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "UpsertUserAIProviderKey").Inc()
 	return r0, r1
+}
+
+func (m queryMetricsStore) UpsertUserChatDebugLoggingAdminEnabled(ctx context.Context, arg database.UpsertUserChatDebugLoggingAdminEnabledParams) error {
+	start := time.Now()
+	r0 := m.s.UpsertUserChatDebugLoggingAdminEnabled(ctx, arg)
+	m.queryLatencies.WithLabelValues("UpsertUserChatDebugLoggingAdminEnabled").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "UpsertUserChatDebugLoggingAdminEnabled").Inc()
+	return r0
 }
 
 func (m queryMetricsStore) UpsertUserChatDebugLoggingEnabled(ctx context.Context, arg database.UpsertUserChatDebugLoggingEnabledParams) error {

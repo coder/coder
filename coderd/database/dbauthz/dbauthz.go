@@ -2690,6 +2690,13 @@ func (q *querier) DeleteChatDebugDataByChatID(ctx context.Context, arg database.
 	return q.db.DeleteChatDebugDataByChatID(ctx, arg)
 }
 
+func (q *querier) DeleteChatDebugLoggingOverride(ctx context.Context, chatID uuid.UUID) error {
+	if err := q.authorizeContext(ctx, policy.ActionUpdate, rbac.ResourceDeploymentConfig); err != nil {
+		return err
+	}
+	return q.db.DeleteChatDebugLoggingOverride(ctx, chatID)
+}
+
 func (q *querier) DeleteChatMCPServersByChatIDExcludingSlugs(ctx context.Context, arg database.DeleteChatMCPServersByChatIDExcludingSlugsParams) error {
 	if err := q.authorizeChatByID(ctx, arg.ChatID, policy.ActionUpdate); err != nil {
 		return err
@@ -3808,6 +3815,15 @@ func (q *querier) GetChatByIDForUpdate(ctx context.Context, id uuid.UUID) (datab
 	return chat, nil
 }
 
+func (q *querier) GetChatDebugLoggingAdminOverrides(ctx context.Context, arg database.GetChatDebugLoggingAdminOverridesParams) (database.GetChatDebugLoggingAdminOverridesRow, error) {
+	// Same boundary as the other override readers. The query takes an
+	// arbitrary owner ID, so authorizing on the chat would not cover it.
+	if err := q.authorizeContext(ctx, policy.ActionRead, rbac.ResourceDeploymentConfig); err != nil {
+		return database.GetChatDebugLoggingAdminOverridesRow{}, err
+	}
+	return q.db.GetChatDebugLoggingAdminOverrides(ctx, arg)
+}
+
 func (q *querier) GetChatDebugLoggingAllowUsers(ctx context.Context) (bool, error) {
 	// The allow-users flag is a deployment-wide setting read by any
 	// authenticated chat user. We only require that an explicit actor
@@ -3816,6 +3832,13 @@ func (q *querier) GetChatDebugLoggingAllowUsers(ctx context.Context) (bool, erro
 		return false, ErrNoActor
 	}
 	return q.db.GetChatDebugLoggingAllowUsers(ctx)
+}
+
+func (q *querier) GetChatDebugLoggingOverride(ctx context.Context, chatID uuid.UUID) (bool, error) {
+	if err := q.authorizeContext(ctx, policy.ActionRead, rbac.ResourceDeploymentConfig); err != nil {
+		return false, err
+	}
+	return q.db.GetChatDebugLoggingOverride(ctx, chatID)
 }
 
 func (q *querier) GetChatDebugRetentionDays(ctx context.Context, defaultDebugRetentionDays int32) (int32, error) {
@@ -6159,6 +6182,13 @@ func (q *querier) GetUserChatCustomPrompt(ctx context.Context, userID uuid.UUID)
 	return q.db.GetUserChatCustomPrompt(ctx, userID)
 }
 
+func (q *querier) GetUserChatDebugLoggingAdminEnabled(ctx context.Context, userID uuid.UUID) (bool, error) {
+	if err := q.authorizeContext(ctx, policy.ActionRead, rbac.ResourceDeploymentConfig); err != nil {
+		return false, err
+	}
+	return q.db.GetUserChatDebugLoggingAdminEnabled(ctx, userID)
+}
+
 func (q *querier) GetUserChatDebugLoggingEnabled(ctx context.Context, userID uuid.UUID) (bool, error) {
 	u, err := q.db.GetUserByID(ctx, userID)
 	if err != nil {
@@ -7197,6 +7227,13 @@ func (q *querier) InsertChatAutomationMCPSubscription(ctx context.Context, arg d
 
 func (q *querier) InsertChatAutomationWebhookSecret(ctx context.Context, arg database.InsertChatAutomationWebhookSecretParams) error {
 	return q.authorizeAutomationUpdate(ctx, arg.AutomationID, func() error { return q.db.InsertChatAutomationWebhookSecret(ctx, arg) })
+}
+
+func (q *querier) InsertChatDebugLoggingOverride(ctx context.Context, chatID uuid.UUID) error {
+	if err := q.authorizeContext(ctx, policy.ActionUpdate, rbac.ResourceDeploymentConfig); err != nil {
+		return err
+	}
+	return q.db.InsertChatDebugLoggingOverride(ctx, chatID)
 }
 
 func (q *querier) InsertChatDebugRun(ctx context.Context, arg database.InsertChatDebugRunParams) (database.ChatDebugRun, error) {
@@ -10614,6 +10651,13 @@ func (q *querier) UpsertUserAIProviderKey(ctx context.Context, arg database.Upse
 		return database.UserAIProviderKey{}, err
 	}
 	return q.db.UpsertUserAIProviderKey(ctx, arg)
+}
+
+func (q *querier) UpsertUserChatDebugLoggingAdminEnabled(ctx context.Context, arg database.UpsertUserChatDebugLoggingAdminEnabledParams) error {
+	if err := q.authorizeContext(ctx, policy.ActionUpdate, rbac.ResourceDeploymentConfig); err != nil {
+		return err
+	}
+	return q.db.UpsertUserChatDebugLoggingAdminEnabled(ctx, arg)
 }
 
 func (q *querier) UpsertUserChatDebugLoggingEnabled(ctx context.Context, arg database.UpsertUserChatDebugLoggingEnabledParams) error {

@@ -1532,6 +1532,19 @@ type UpdateUserChatDebugLoggingRequest struct {
 	DebugLoggingEnabled bool `json:"debug_logging_enabled"`
 }
 
+// ChatDebugLoggingOverride describes an administrator override that
+// turns full chat debug logging on for one user or one chat.
+type ChatDebugLoggingOverride struct {
+	Enabled            bool `json:"enabled"`
+	ForcedByDeployment bool `json:"forced_by_deployment"`
+}
+
+// UpdateChatDebugLoggingOverrideRequest turns an administrator debug
+// logging override for one user or one chat on or off.
+type UpdateChatDebugLoggingOverrideRequest struct {
+	Enabled bool `json:"enabled"`
+}
+
 // ChatDebugStatus enumerates the lifecycle states shared by debug
 // runs and steps. These values must match the literals used in
 // insert/update callers.
@@ -3309,6 +3322,31 @@ func (c *Client) GetUserChatDebugLogging(ctx context.Context) (UserChatDebugLogg
 // logging preference.
 func (c *Client) UpdateUserChatDebugLogging(ctx context.Context, req UpdateUserChatDebugLoggingRequest) error {
 	return requestNoContent(ctx, c, http.MethodPut, "/api/v2/chats/config/user-debug-logging", req)
+}
+
+// UserChatDebugLoggingOverride returns the administrator debug logging
+// override for a user. user accepts a username, a user ID, or "me".
+func (c *Client) UserChatDebugLoggingOverride(ctx context.Context, user string) (ChatDebugLoggingOverride, error) {
+	return requestJSON[ChatDebugLoggingOverride](ctx, c, http.MethodGet, fmt.Sprintf("/api/v2/users/%s/chat-debug-logging", user), http.StatusOK, nil)
+}
+
+// UpdateUserChatDebugLoggingOverride turns the administrator debug
+// logging override for a user on or off. user accepts a username, a
+// user ID, or "me".
+func (c *Client) UpdateUserChatDebugLoggingOverride(ctx context.Context, user string, req UpdateChatDebugLoggingOverrideRequest) error {
+	return requestNoContent(ctx, c, http.MethodPut, fmt.Sprintf("/api/v2/users/%s/chat-debug-logging", user), req)
+}
+
+// ChatDebugLoggingOverride returns the administrator debug logging
+// override for a chat.
+func (c *Client) ChatDebugLoggingOverride(ctx context.Context, chatID uuid.UUID) (ChatDebugLoggingOverride, error) {
+	return requestJSON[ChatDebugLoggingOverride](ctx, c, http.MethodGet, fmt.Sprintf("/api/v2/chats/%s/debug-logging", chatID), http.StatusOK, nil)
+}
+
+// UpdateChatDebugLoggingOverride turns the administrator debug logging
+// override for a chat on or off.
+func (c *Client) UpdateChatDebugLoggingOverride(ctx context.Context, chatID uuid.UUID, req UpdateChatDebugLoggingOverrideRequest) error {
+	return requestNoContent(ctx, c, http.MethodPut, fmt.Sprintf("/api/v2/chats/%s/debug-logging", chatID), req)
 }
 
 // GetChatDebugRuns returns the debug runs for a chat.

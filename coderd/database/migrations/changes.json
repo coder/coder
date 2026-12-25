@@ -3160,5 +3160,10 @@
     {"kind":"CREATE INDEX","table":"mcp_server_producer_events"},
     {"kind":"CREATE INDEX","table":"mcp_server_producer_events"},
     {"kind":"CREATE INDEX","table":"mcp_server_producer_events"}
+  ],
+  "000665": [
+    {"kind":"CREATE TABLE","table":"chat_debug_logging_overrides"},
+    {"kind":"CREATE INDEX","table":"chat_debug_logging_overrides"},
+    {"kind":"ALTER TABLE","table":"chat_debug_logging_overrides"}
   ]
 }

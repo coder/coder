@@ -3867,6 +3867,22 @@ AuthorizationObject can represent a "set" of objects, such as: all workspaces in
 | `allow_users`          | boolean | false    |              |             |
 | `forced_by_deployment` | boolean | false    |              |             |
 
+## codersdk.ChatDebugLoggingOverride
+
+```json
+{
+  "enabled": true,
+  "forced_by_deployment": true
+}
+```
+
+### Properties
+
+| Name                   | Type    | Required | Restrictions | Description |
+|------------------------|---------|----------|--------------|-------------|
+| `enabled`              | boolean | false    |              |             |
+| `forced_by_deployment` | boolean | false    |              |             |
+
 ## codersdk.ChatDebugRetentionDaysResponse
 
 ```json
@@ -18682,6 +18698,20 @@ Restarts will only happen on weekdays in this list on weeks which line up with `
 | Name          | Type    | Required | Restrictions | Description |
 |---------------|---------|----------|--------------|-------------|
 | `allow_users` | boolean | false    |              |             |
+
+## codersdk.UpdateChatDebugLoggingOverrideRequest
+
+```json
+{
+  "enabled": true
+}
+```
+
+### Properties
+
+| Name      | Type    | Required | Restrictions | Description |
+|-----------|---------|----------|--------------|-------------|
+| `enabled` | boolean | false    |              |             |
 
 ## codersdk.UpdateChatDebugRetentionDaysRequest
 

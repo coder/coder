@@ -79,6 +79,8 @@ func (api *API) registerChatAPIRoutes(r chi.Router, apiKeyMiddleware func(http.H
 			r.Get("/", api.getChat)
 			r.Patch("/", api.patchChat)
 			r.Get("/cost", api.getChatCost)
+			r.Get("/debug-logging", api.getChatDebugLoggingOverride)
+			r.Put("/debug-logging", api.putChatDebugLoggingOverride)
 			r.Get("/messages", api.getChatMessages)
 			r.Post("/messages", api.postChatMessages)
 			r.Patch("/messages/{message}", api.patchChatMessage)

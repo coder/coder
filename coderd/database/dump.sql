@@ -2470,6 +2470,12 @@ COMMENT ON COLUMN chat_context_resources.source_path IS 'User-declared scan root
 
 COMMENT ON COLUMN chat_context_resources.plugin_name IS 'Agent Plugin name: the plugin''s own name on an OK plugin row, the owning plugin''s name on a skill or mcp_server row the plugin ships, and empty otherwise.';
 
+CREATE TABLE chat_debug_logging_overrides (
+    chat_id uuid NOT NULL
+);
+
+COMMENT ON TABLE chat_debug_logging_overrides IS 'Chats an administrator turned full debug logging on for. A row turns debug logging on for that chat, regardless of the runtime admin gate and the owner''s own setting.';
+
 CREATE TABLE chat_debug_runs (
     id uuid DEFAULT gen_random_uuid() NOT NULL,
     chat_id uuid NOT NULL,
@@ -5169,6 +5175,9 @@ ALTER TABLE ONLY chat_automations
 ALTER TABLE ONLY chat_context_resources
     ADD CONSTRAINT chat_context_resources_pkey PRIMARY KEY (chat_id, source);
 
+ALTER TABLE ONLY chat_debug_logging_overrides
+    ADD CONSTRAINT chat_debug_logging_overrides_pkey PRIMARY KEY (chat_id);
+
 ALTER TABLE ONLY chat_debug_runs
     ADD CONSTRAINT chat_debug_runs_pkey PRIMARY KEY (id);
 
@@ -6202,6 +6211,9 @@ ALTER TABLE ONLY chat_automations
 
 ALTER TABLE ONLY chat_context_resources
     ADD CONSTRAINT chat_context_resources_chat_id_fkey FOREIGN KEY (chat_id) REFERENCES chats(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY chat_debug_logging_overrides
+    ADD CONSTRAINT chat_debug_logging_overrides_chat_id_fkey FOREIGN KEY (chat_id) REFERENCES chats(id) ON DELETE CASCADE;
 
 ALTER TABLE ONLY chat_debug_runs
     ADD CONSTRAINT chat_debug_runs_chat_id_fkey FOREIGN KEY (chat_id) REFERENCES chats(id) ON DELETE CASCADE;

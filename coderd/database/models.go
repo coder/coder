@@ -6067,6 +6067,11 @@ type ChatContextResource struct {
 	PluginName string `db:"plugin_name" json:"plugin_name"`
 }
 
+// Chats an administrator turned full debug logging on for. A row turns debug logging on for that chat, regardless of the runtime admin gate and the owner's own setting.
+type ChatDebugLoggingOverride struct {
+	ChatID uuid.UUID `db:"chat_id" json:"chat_id"`
+}
+
 type ChatDebugRun struct {
 	ID                  uuid.UUID       `db:"id" json:"id"`
 	ChatID              uuid.UUID       `db:"chat_id" json:"chat_id"`

@@ -1827,6 +1827,8 @@ func New(options *Options) *API {
 						r.Use(httpmw.ExtractUserParam(options.Database))
 
 						r.Route("/ai-provider-keys", api.registerUserAIProviderKeyRoutes)
+						r.Get("/chat-debug-logging", api.getUserChatDebugLoggingOverride)
+						r.Put("/chat-debug-logging", api.putUserChatDebugLoggingOverride)
 						r.Post("/convert-login", api.postConvertLoginType)
 						r.Delete("/", api.deleteUser)
 						r.Get("/", api.userByName)
