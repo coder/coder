@@ -5010,6 +5010,49 @@ func TestWorkspaceDormant(t *testing.T) {
 				})
 		}, testutil.WaitShort, testutil.IntervalFast)
 	})
+
+	// The workspace admin sharing role excludes delete. Marking a workspace
+	// dormant can lead to template auto-delete, so it requires delete.
+	t.Run("SharedAdminCannotMarkDormant", func(t *testing.T) {
+		t.Parallel()
+
+		var (
+			client                   = coderdtest.New(t, &coderdtest.Options{IncludeProvisionerDaemon: true})
+			user                     = coderdtest.CreateFirstUser(t, client)
+			ownerClient, _           = coderdtest.CreateAnotherUser(t, client, user.OrganizationID)
+			sharedClient, sharedUser = coderdtest.CreateAnotherUser(t, client, user.OrganizationID)
+			version                  = coderdtest.CreateTemplateVersion(t, client, user.OrganizationID, nil)
+			_                        = coderdtest.AwaitTemplateVersionJobCompleted(t, client, version.ID)
+			template                 = coderdtest.CreateTemplate(t, client, user.OrganizationID, version.ID)
+			workspace                = coderdtest.CreateWorkspace(t, ownerClient, template.ID)
+			_                        = coderdtest.AwaitWorkspaceBuildJobCompleted(t, ownerClient, workspace.LatestBuild.ID)
+		)
+
+		ctx := testutil.Context(t, testutil.WaitMedium)
+
+		err := ownerClient.UpdateWorkspaceACL(ctx, workspace.ID, codersdk.UpdateWorkspaceACL{
+			UserRoles: map[string]codersdk.WorkspaceRole{
+				sharedUser.ID.String(): codersdk.WorkspaceRoleAdmin,
+			},
+		})
+		require.NoError(t, err)
+
+		err = sharedClient.UpdateWorkspaceDormancy(ctx, workspace.ID, codersdk.UpdateWorkspaceDormancy{
+			Dormant: true,
+		})
+		var apiErr *codersdk.Error
+		require.ErrorAs(t, err, &apiErr)
+		require.Equal(t, http.StatusForbidden, apiErr.StatusCode())
+
+		workspace = coderdtest.MustWorkspace(t, ownerClient, workspace.ID)
+		require.Nil(t, workspace.DormantAt)
+
+		// The owner holds delete, so they can still mark it dormant.
+		err = ownerClient.UpdateWorkspaceDormancy(ctx, workspace.ID, codersdk.UpdateWorkspaceDormancy{
+			Dormant: true,
+		})
+		require.NoError(t, err)
+	})
 }
 
 func TestWorkspaceFavoriteUnfavorite(t *testing.T) {

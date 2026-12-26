@@ -1638,6 +1638,7 @@ func (api *API) putWorkspaceTTL(rw http.ResponseWriter, r *http.Request) {
 // @Description Returns `304` if the workspace is already in that state, and `409` for prebuilt workspaces.
 // @Description When you mark another user's workspace dormant, Coder notifies its owner.
 // @Description Requires permission to update the workspace.
+// @Description Marking it dormant also requires permission to delete it, because the template can auto-delete dormant workspaces.
 // @ID update-workspace-dormancy-status-by-id
 // @Security CoderSessionToken
 // @Accept json
@@ -1676,6 +1677,13 @@ func (api *API) putWorkspaceDormant(rw http.ResponseWriter, r *http.Request) {
 			Message: "Dormancy updates are not supported for prebuilt workspaces",
 			Detail:  "Prebuilt workspaces are not subject to dormancy. Dormancy behavior is only applicable to regular workspaces",
 		})
+		return
+	}
+
+	// A dormant workspace can be auto-deleted by its template, so marking it
+	// dormant requires delete as well as the update enforced by dbauthz.
+	if req.Dormant && !api.Authorize(r, policy.ActionDelete, oldWorkspace) {
+		httpapi.Forbidden(rw)
 		return
 	}
 
