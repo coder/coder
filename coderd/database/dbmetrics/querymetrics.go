@@ -2904,6 +2904,14 @@ func (m queryMetricsStore) GetMCPServerUserTokensByUserID(ctx context.Context, u
 	return r0, r1
 }
 
+func (m queryMetricsStore) GetNewestTemplateDraftCheckJobID(ctx context.Context, arg database.GetNewestTemplateDraftCheckJobIDParams) (uuid.UUID, error) {
+	start := time.Now()
+	r0, r1 := m.s.GetNewestTemplateDraftCheckJobID(ctx, arg)
+	m.queryLatencies.WithLabelValues("GetNewestTemplateDraftCheckJobID").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "GetNewestTemplateDraftCheckJobID").Inc()
+	return r0, r1
+}
+
 func (m queryMetricsStore) GetNextPendingWorkspaceBuildOrchestrationForUpdate(ctx context.Context) (database.WorkspaceBuildOrchestration, error) {
 	start := time.Now()
 	r0, r1 := m.s.GetNextPendingWorkspaceBuildOrchestrationForUpdate(ctx)

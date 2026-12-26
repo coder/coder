@@ -3590,6 +3590,14 @@ func (s *MethodTestSuite) TestTemplate() {
 		dbm.EXPECT().GetTemplateDraftByChatID(gomock.Any(), chat.ID).Return(draft, nil).AnyTimes()
 		check.Args(chat.ID).Asserts(chat, policy.ActionRead).Returns(draft)
 	}))
+	s.Run("GetNewestTemplateDraftCheckJobID", s.Mocked(func(dbm *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
+		tpl := testutil.Fake(s.T(), faker, database.Template{})
+		arg := database.GetNewestTemplateDraftCheckJobIDParams{TemplateID: tpl.ID, FileID: uuid.New()}
+		jobID := uuid.New()
+		dbm.EXPECT().GetTemplateByID(gomock.Any(), tpl.ID).Return(tpl, nil).AnyTimes()
+		dbm.EXPECT().GetNewestTemplateDraftCheckJobID(gomock.Any(), arg).Return(jobID, nil).AnyTimes()
+		check.Args(arg).Asserts(tpl, policy.ActionRead).Returns(jobID)
+	}))
 	s.Run("SetTemplateDraftProposal", s.Mocked(func(dbm *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
 		chat := testutil.Fake(s.T(), faker, database.Chat{})
 		arg := database.SetTemplateDraftProposalParams{ChatID: chat.ID, ProposalFileID: uuid.New()}
