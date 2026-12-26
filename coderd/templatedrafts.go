@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
@@ -98,6 +99,31 @@ func (api *API) openTemplateDraftOnCreate(ctx context.Context, req codersdk.Crea
 	return nil
 }
 
+// checkTemplateWritingEnabled refuses a prompt to a template writing chat
+// while the experiment is off. A chat that was opened while the experiment
+// was on keeps its draft, so the draft routes alone do not stop it: a prompt
+// would still reach the model with the template tools. ctx must carry the
+// caller's RBAC actor.
+func (api *API) checkTemplateWritingEnabled(ctx context.Context, chat database.Chat) error {
+	if api.Experiments.Enabled(codersdk.ExperimentAITemplateWriting) {
+		return nil
+	}
+	_, err := api.Database.GetTemplateDraftByChatID(ctx, chat.ID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return httperror.NewResponseError(http.StatusInternalServerError, codersdk.Response{
+			Message: "Internal error fetching template draft.",
+			Detail:  err.Error(),
+		})
+	}
+	return httperror.NewResponseError(http.StatusForbidden, codersdk.Response{
+		Message: fmt.Sprintf("%s functionality requires enabling the '%s' experiment.",
+			codersdk.ExperimentAITemplateWriting.DisplayName(), codersdk.ExperimentAITemplateWriting),
+	})
+}
+
 func writeTemplateDraftError(ctx context.Context, rw http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
@@ -115,6 +141,10 @@ func writeTemplateDraftError(ctx context.Context, rw http.ResponseWriter, err er
 	case errors.Is(err, aitemplate.ErrNoProposal):
 		httpapi.Write(ctx, rw, http.StatusConflict, codersdk.Response{
 			Message: "No proposal is waiting on this draft.",
+		})
+	case errors.Is(err, aitemplate.ErrProposalCheckFailed):
+		httpapi.Write(ctx, rw, http.StatusConflict, codersdk.Response{
+			Message: "The last check of this proposal failed. Reject it, or ask for a fix.",
 		})
 	case errors.Is(err, aitemplate.ErrNoChanges):
 		httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{
@@ -159,8 +189,9 @@ func writeTemplateDraftError(ctx context.Context, rw http.ResponseWriter, err er
 	}
 }
 
-// writeTemplateDraft answers with the draft and what can be done with it
-// now.
+// writeTemplateDraft answers with the draft, what can be done with it now,
+// and the newest check of its waiting proposal, so a client can tell a
+// proposal that failed its check from one that passed.
 func (api *API) writeTemplateDraft(ctx context.Context, rw http.ResponseWriter, draft database.TemplateDraft) {
 	state, err := api.templateDrafts().State(ctx, draft)
 	if err != nil {
@@ -185,14 +216,24 @@ func (api *API) writeTemplateDraft(ctx context.Context, rw http.ResponseWriter, 
 	if draft.PublishedVersionID.Valid {
 		out.PublishedVersionID = &draft.PublishedVersionID.UUID
 	}
+	proposalCheck, err := api.templateDrafts().ProposalCheck(ctx, draft)
+	if err != nil {
+		writeTemplateDraftError(ctx, rw, err)
+		return
+	}
+	if proposalCheck != nil {
+		converted := convertTemplateDraftCheck(*proposalCheck)
+		out.ProposalCheck = &converted
+	}
 	httpapi.Write(ctx, rw, http.StatusOK, out)
 }
 
 func convertTemplateDraftCheck(check aitemplate.Check) codersdk.TemplateDraftCheck {
 	return codersdk.TemplateDraftCheck{
-		ID:     check.ID,
-		Status: check.Status,
-		Error:  check.Error,
+		ID:        check.ID,
+		Status:    check.Status,
+		Error:     check.Error,
+		ErrorLogs: check.ErrorLogs,
 	}
 }
 

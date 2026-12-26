@@ -464,3 +464,16 @@ export const MockTemplateDraftProposal: TemplateDraftFileDiff[] = [
 		after: "# Docker template\n",
 	},
 ];
+
+/** The files of a draft with MockTemplateDraftProposal applied. */
+export const MockTemplateDraftFiles: Record<string, string> = {
+	"main.tf": MockTemplateDraftProposal[0].after,
+	"README.md": MockTemplateDraftProposal[1].after,
+	"variables.tf": 'variable "region" {\n  type = string\n}\n',
+};
+
+/** The files of a draft with no proposal waiting. */
+export const MockTemplateDraftAcceptedFiles: Record<string, string> = {
+	"main.tf": MockTemplateDraftProposal[0].before,
+	"variables.tf": 'variable "region" {\n  type = string\n}\n',
+};
