@@ -1,4 +1,5 @@
 import { useId, useRef, useState } from "react";
+import { groupSummariesByOrganization } from "#/api/queries/groups";
 import type {
 	Group,
 	User,
@@ -71,6 +72,7 @@ export const AddWorkspaceUserOrGroup: React.FC<
 					id={autocompleteId}
 					triggerAriaLabelledBy={`${autocompleteLabelId} ${autocompleteId}`}
 					organizationId={organizationID}
+					groupQueryOptions={groupSummariesByOrganization(organizationID)}
 					value={selectedOption}
 					exclude={excludeFromAutocomplete}
 					triggerRef={autocompleteTriggerRef}

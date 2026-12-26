@@ -6,7 +6,10 @@ import { render } from "#/testHelpers/renderHelpers";
 import { AddWorkspaceUserOrGroup } from "./AddWorkspaceUserOrGroup";
 
 const renderAndSelectMember = async (isLoading: boolean) => {
-	vi.spyOn(API, "getGroupsByOrganization").mockResolvedValue([]);
+	vi.spyOn(API, "getOrganizationPaginatedGroups").mockResolvedValue({
+		groups: [],
+		count: 0,
+	});
 	vi.spyOn(API, "getOrganizationPaginatedMembers").mockResolvedValue({
 		members: [MockOrganizationMember],
 		count: 1,

@@ -2724,7 +2724,8 @@ curl -X GET http://coder-server:8080/api/v2/organizations/{organization}/paginat
 Returns the groups in an organization, ordered by name and paged with `limit`, with each group's `total_member_count` instead of its members.
 To list a group's members, use `GET /api/v2/groups/{group}/members`.
 Quote a `q` value that contains a colon, as in `search:"team: frontend"`.
-Requires permission to read every group in the organization, and returns `500` instead of a partial list without it.
+An unpaged request returns all groups you can read, and `count` is the number of those groups.
+A positive `limit`, a positive `offset`, or an `after_id` cursor requires permission to read every group in the organization.
 Requires a Premium license.
 
 ### Parameters
