@@ -9,6 +9,7 @@ import { Markdown } from "#/components/Markdown/Markdown";
 import { Spinner } from "#/components/Spinner/Spinner";
 import { Textarea } from "#/components/Textarea/Textarea";
 import {
+	type ChatFailure,
 	type CheckProgress,
 	MAX_FAILED_CHECKS,
 	type TranscriptEntry,
@@ -23,7 +24,9 @@ type ChatPanelProps = {
 	hasOlderMessages: boolean;
 	isBusy: boolean;
 	checkProgress: CheckProgress;
-	chatError: string | undefined;
+	chatError: ChatFailure | undefined;
+	/** A change the model made before it stopped still waits for a decision. */
+	hasProposal: boolean;
 	isSending: boolean;
 	/** Calls sent once the server has the prompt, so a failed send keeps the text. */
 	onSend: (prompt: string, sent: () => void) => void;
@@ -39,6 +42,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
 	isBusy,
 	checkProgress,
 	chatError,
+	hasProposal,
 	isSending,
 	onSend,
 }) => {
@@ -63,7 +67,11 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
 				<SessionStatus
 					isBusy={isBusy}
 					checkProgress={checkProgress}
-					chatError={chatError}
+					stopped={
+						chatError && (
+							<ChatStopped chatError={chatError} hasProposal={hasProposal} />
+						)
+					}
 				/>
 			</div>
 
@@ -80,7 +88,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
 
 type TranscriptProps = Pick<ChatPanelProps, "transcript" | "hasOlderMessages">;
 
-const Transcript: React.FC<TranscriptProps> = ({
+export const Transcript: React.FC<TranscriptProps> = ({
 	transcript,
 	hasOlderMessages,
 }) => {
@@ -226,23 +234,41 @@ const PromptForm: React.FC<PromptFormProps> = ({
 	);
 };
 
-type SessionStatusProps = Pick<
-	ChatPanelProps,
-	"isBusy" | "checkProgress" | "chatError"
->;
+type SessionStatusProps = Pick<ChatPanelProps, "isBusy" | "checkProgress"> & {
+	/** The notice to show when the chat stopped with an error. */
+	stopped: React.ReactNode;
+};
+
+type ChatStoppedProps = {
+	chatError: ChatFailure;
+	hasProposal: boolean;
+};
+
+const ChatStopped: React.FC<ChatStoppedProps> = ({
+	chatError,
+	hasProposal,
+}) => (
+	<Alert severity="error">
+		<AlertTitle>The model stopped before it finished</AlertTitle>
+		<AlertDescription>
+			<span className="block">{chatError.message}</span>
+			{chatError.detail && <span className="block">{chatError.detail}</span>}
+			<span className="block">
+				{hasProposal
+					? "The change it made before it stopped is kept. It has not passed a check. You can accept or reject it, or send another prompt."
+					: "No change was lost. You can send another prompt."}
+			</span>
+		</AlertDescription>
+	</Alert>
+);
 
 const SessionStatus: React.FC<SessionStatusProps> = ({
 	isBusy,
 	checkProgress,
-	chatError,
+	stopped,
 }) => {
-	if (chatError !== undefined) {
-		return (
-			<Alert severity="error">
-				<AlertTitle>The chat stopped with an error</AlertTitle>
-				<AlertDescription>{chatError}</AlertDescription>
-			</Alert>
-		);
+	if (stopped) {
+		return stopped;
 	}
 	if (checkProgress.stopped) {
 		return (

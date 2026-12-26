@@ -32,6 +32,8 @@ const renderView = (overrides: Partial<Props> = {}) => {
 		loadError: undefined,
 		isUnavailable: false,
 		notReady: undefined,
+		accessLost: false,
+		baseChanged: false,
 		draft: undefined,
 		transcript: [],
 		hasOlderMessages: false,
@@ -321,6 +323,39 @@ describe("TemplateAIEditPageView", () => {
 		await user.keyboard("{Escape}");
 
 		expect(screen.getByRole("dialog")).toBeInTheDocument();
+	});
+
+	it("still lets the user decide on a proposal after the model stopped with an error", async () => {
+		const props = renderView({
+			draft: { ...MockTemplateDraft, has_proposal: true },
+			proposal: MockTemplateDraftProposal,
+			chatError: { message: "The model provider is not responding." },
+		});
+		const user = userEvent.setup();
+
+		await user.click(screen.getByRole("button", { name: "Accept change" }));
+
+		expect(props.onAccept).toHaveBeenCalledOnce();
+	});
+
+	it("publishes a draft whose base changed only through the publish anyway button", async () => {
+		const props = renderView({
+			draft: { ...MockTemplateDraft, files_checked: true },
+			baseChanged: true,
+		});
+		const user = userEvent.setup();
+
+		await user.click(screen.getByRole("button", { name: "Publish" }));
+		const dialog = await screen.findByRole("dialog");
+		expect(
+			within(dialog).queryByRole("button", { name: "Publish" }),
+		).not.toBeInTheDocument();
+		expect(props.onPublish).not.toHaveBeenCalled();
+		await user.click(
+			within(dialog).getByRole("button", { name: "Publish anyway" }),
+		);
+
+		await waitFor(() => expect(props.onPublish).toHaveBeenCalledOnce());
 	});
 
 	it("reports the check of the accepted files when no proposal waits", () => {

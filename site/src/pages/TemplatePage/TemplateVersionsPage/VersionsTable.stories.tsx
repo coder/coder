@@ -52,6 +52,22 @@ export const Example: Story = {
 	},
 };
 
+export const WrittenWithCoderAgents: Story = {
+	args: {
+		activeVersionId: MockTemplateVersion.id,
+		versions: [
+			{
+				...MockTemplateVersion,
+				id: "2",
+				name: "test-template-version-2",
+				created_at: "2022-05-18T18:39:01.382927298Z",
+				written_with: "coder_agents",
+			},
+			MockTemplateVersion,
+		],
+	},
+};
+
 export const NoUpdatePermission: Story = {
 	args: { ...Example.args },
 	parameters: {

@@ -13,6 +13,7 @@ import {
 	MockTemplate,
 	MockTemplateVersion,
 	mockApiError,
+	mockAxiosError,
 } from "#/testHelpers/entities";
 import { renderWithAuth } from "#/testHelpers/renderHelpers";
 import type * as TemplateVersionUtils from "#/utils/templateVersion";
@@ -306,5 +307,78 @@ describe("TemplateAIEditPage", () => {
 		expect(
 			within(dialog).queryByText("The template already has this version."),
 		).not.toBeInTheDocument();
+	});
+
+	it("stops reading the draft once the server says the template can no longer be edited", async () => {
+		vi.spyOn(API.experimental, "getChat").mockResolvedValue(MockChat);
+		vi.spyOn(API.experimental, "getChatMessages").mockResolvedValue({
+			messages: [],
+			queued_messages: [],
+			has_more: false,
+		});
+		const getDraft = vi
+			.spyOn(API.experimental, "getChatTemplateDraft")
+			.mockRejectedValue(
+				mockAxiosError({
+					status: 403,
+					message: "You can no longer edit this template.",
+				}),
+			);
+		const getProposal = vi.spyOn(
+			API.experimental,
+			"getChatTemplateDraftProposal",
+		);
+		renderPage(`?chat=${MockChat.id}`);
+
+		await screen.findByText("You can no longer edit this template");
+
+		expect(getDraft).toHaveBeenCalledOnce();
+		expect(getProposal).not.toHaveBeenCalled();
+	});
+
+	it("reads the draft again after a refused action, so lost access closes the session", async () => {
+		const getDraft = mockIdleSession({
+			...MockTemplateDraft,
+			files_checked: false,
+		});
+		const refused = mockAxiosError({
+			status: 403,
+			message: "You can no longer edit this template.",
+		});
+		vi.spyOn(API.experimental, "startChatTemplateDraftCheck").mockRejectedValue(
+			refused,
+		);
+		renderPage(`?chat=${MockChat.id}`);
+		const user = userEvent.setup();
+
+		const check = await screen.findByRole("button", { name: "Check files" });
+		getDraft.mockRejectedValue(refused);
+		await user.click(check);
+
+		await waitFor(() => expect(getDraft).toHaveBeenCalledTimes(2));
+	});
+
+	it("reads the template again when the publish dialog opens and publishes a stale draft only through publish anyway", async () => {
+		mockIdleSession({ ...MockTemplateDraft, files_checked: true });
+		const getTemplate = vi.spyOn(API, "getTemplateByName");
+		const publish = vi
+			.spyOn(API.experimental, "publishChatTemplateDraft")
+			.mockResolvedValue(MockTemplateVersion);
+		renderPage(`?chat=${MockChat.id}`);
+		const user = userEvent.setup();
+
+		const open = await screen.findByRole("button", { name: "Publish" });
+		// Another user makes a different version active while the page is open.
+		getTemplate.mockResolvedValue({
+			...MockTemplate,
+			active_version_id: "a-newer-version",
+		});
+		await user.click(open);
+		const dialog = await screen.findByRole("dialog");
+		await user.click(
+			await within(dialog).findByRole("button", { name: "Publish anyway" }),
+		);
+
+		await waitFor(() => expect(publish).toHaveBeenCalledOnce());
 	});
 });

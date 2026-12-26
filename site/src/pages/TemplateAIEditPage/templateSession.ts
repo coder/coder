@@ -1,4 +1,5 @@
 import {
+	type ChatError,
 	type ChatMessage,
 	type ChatStatus,
 	type ChatToolResultPart,
@@ -235,3 +236,6 @@ export const describeNotReady = ({
 			};
 	}
 };
+
+/** Why a chat stopped, in the server's words for the user. */
+export type ChatFailure = Pick<ChatError, "message" | "detail">;

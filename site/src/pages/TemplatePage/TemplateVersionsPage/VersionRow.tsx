@@ -9,6 +9,7 @@ import { TimelineEntry } from "#/components/Timeline/TimelineEntry";
 import { TooltipMessage, TooltipTitle } from "#/components/Tooltip/Tooltip";
 import { useAuthenticated } from "#/hooks/useAuthenticated";
 import { useClickableTableRow } from "#/hooks/useClickableTableRow";
+import { WrittenWithBadge } from "./WrittenWithBadge";
 
 type VersionRowProps = {
 	version: TemplateVersion;
@@ -68,6 +69,7 @@ export const VersionRow: React.FC<VersionRowProps> = ({
 						</div>
 					</div>
 					<div className="flex items-center gap-4">
+						<WrittenWithBadge writer={version.written_with} />
 						{isActive && (
 							<Badge role="status" variant="green">
 								Active
