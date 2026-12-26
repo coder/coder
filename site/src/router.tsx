@@ -228,6 +228,9 @@ const CreateTokenPage = lazy(
 const TemplateDocsPage = lazy(
 	() => import("./pages/TemplatePage/TemplateDocsPage/TemplateDocsPage"),
 );
+const TemplateAIEditPage = lazy(
+	() => import("./pages/TemplateAIEditPage/TemplateAIEditPage"),
+);
 const TemplateFilesPage = lazy(
 	() => import("./pages/TemplatePage/TemplateFilesPage/TemplateFilesPage"),
 );
@@ -883,6 +886,17 @@ export const router = createBrowserRouter(
 				</Route>
 
 				{/* Pages that don't have the dashboard layout */}
+				{/* The template writing session uses the editor's full page
+				    layout, so it sits beside the editor and not in the
+				    dashboard. */}
+				<Route
+					path="/templates/:template/ai-edit"
+					element={<TemplateAIEditPage />}
+				/>
+				<Route
+					path="/templates/:organization/:template/ai-edit"
+					element={<TemplateAIEditPage />}
+				/>
 				<Route
 					path="/templates/:template/versions/:version/edit"
 					element={<TemplateVersionEditorPage />}

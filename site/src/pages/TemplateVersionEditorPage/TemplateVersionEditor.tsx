@@ -1,6 +1,5 @@
 import { cn } from "cn";
 import {
-	ChevronLeftIcon,
 	ExternalLinkIcon,
 	PlayIcon,
 	PlusIcon,
@@ -31,8 +30,8 @@ import {
 	TopbarButton,
 	TopbarData,
 	TopbarDivider,
-	TopbarIconButton,
 } from "#/components/FullPageLayout/Topbar";
+import { TopbarBackLink } from "#/components/FullPageLayout/TopbarBackLink";
 import { Loader } from "#/components/Loader/Loader";
 import { toast } from "#/components/Toaster/toast";
 import {
@@ -63,6 +62,7 @@ import {
 	updateFile,
 } from "#/utils/filetree";
 import { getOSKey, isPrimaryModifierPressed } from "#/utils/platform";
+import { EditWithAILink } from "./EditWithAILink";
 import {
 	CreateFileDialog,
 	DeleteFileDialog,
@@ -221,21 +221,7 @@ export const TemplateVersionEditor: React.FC<TemplateVersionEditorProps> = ({
 			<div className="h-full flex flex-col">
 				<Topbar className="grid grid-cols-[1fr_2fr_1fr]" data-testid="topbar">
 					<div>
-						<Tooltip>
-							<TooltipTrigger asChild>
-								<TopbarIconButton asChild>
-									<RouterLink
-										to={templateLink}
-										aria-label="Back to the template"
-									>
-										<ChevronLeftIcon />
-									</RouterLink>
-								</TopbarIconButton>
-							</TooltipTrigger>
-							<TooltipContent side="bottom">
-								Back to the template
-							</TooltipContent>
-						</Tooltip>
+						<TopbarBackLink to={templateLink} label="Back to the template" />
 					</div>
 
 					<TopbarData>
@@ -269,6 +255,8 @@ export const TemplateVersionEditor: React.FC<TemplateVersionEditorProps> = ({
 								</a>
 							</Button>
 						</span>
+
+						<EditWithAILink templateLink={templateLink} />
 
 						<TemplateVersionStatusBadge version={templateVersion} />
 

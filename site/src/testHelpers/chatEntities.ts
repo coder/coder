@@ -13,6 +13,7 @@ import type {
 	ChatMessage,
 	ChatQueuedMessage,
 	MCPServerConfig,
+	TemplateDraftFileDiff,
 } from "#/api/typesGenerated";
 import {
 	MockDefaultOrganization,
@@ -432,4 +433,33 @@ export const MockChatDiffExternalAuth: ChatDiffExternalAuth = {
 export const MockChatQueuedMessageUnderEdit: ChatQueuedMessage = {
 	...MockChatQueuedMessage,
 	editing_since: MOCK_TIMESTAMP,
+};
+
+export const MockTemplateDraftProposal: TemplateDraftFileDiff[] = [
+	{
+		path: "main.tf",
+		status: "modified",
+		before: 'resource "docker_volume" "home" {\n  name = "home"\n}\n',
+		after:
+			'data "coder_parameter" "disk_size" {\n  name    = "disk_size"\n  type    = "number"\n  default = 10\n}\n\nresource "docker_volume" "home" {\n  name = "home"\n}\n',
+	},
+	{
+		path: "README.md",
+		status: "added",
+		before: "",
+		after: "# Docker template\n",
+	},
+];
+
+/** The files of a draft with MockTemplateDraftProposal applied. */
+export const MockTemplateDraftFiles: Record<string, string> = {
+	"main.tf": MockTemplateDraftProposal[0].after,
+	"README.md": MockTemplateDraftProposal[1].after,
+	"variables.tf": 'variable "region" {\n  type = string\n}\n',
+};
+
+/** The files of a draft with no proposal waiting. */
+export const MockTemplateDraftAcceptedFiles: Record<string, string> = {
+	"main.tf": MockTemplateDraftProposal[0].before,
+	"variables.tf": 'variable "region" {\n  type = string\n}\n',
 };

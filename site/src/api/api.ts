@@ -3508,6 +3508,58 @@ class ExperimentalApiMethods {
 		return response.data;
 	};
 
+	getChatTemplateDraft = async (
+		chatId: string,
+		signal?: AbortSignal,
+	): Promise<TypesGen.TemplateDraft> => {
+		const response = await this.axios.get<TypesGen.TemplateDraft>(
+			`/api/v2/chats/${encodePathSegment(chatId)}/template-draft`,
+			{ signal },
+		);
+		return response.data;
+	};
+
+	getChatTemplateDraftFiles = async (
+		chatId: string,
+		state: TypesGen.TemplateDraftFileState,
+		signal?: AbortSignal,
+	): Promise<TypesGen.TemplateDraftFiles> => {
+		const response = await this.axios.get<TypesGen.TemplateDraftFiles>(
+			`/api/v2/chats/${encodePathSegment(chatId)}/template-draft/files`,
+			{ params: { state }, signal },
+		);
+		return response.data;
+	};
+
+	getChatTemplateDraftProposal = async (
+		chatId: string,
+		signal?: AbortSignal,
+	): Promise<TypesGen.TemplateDraftDiff> => {
+		const response = await this.axios.get<TypesGen.TemplateDraftDiff>(
+			`/api/v2/chats/${encodePathSegment(chatId)}/template-draft/proposal`,
+			{ signal },
+		);
+		return response.data;
+	};
+
+	acceptChatTemplateDraftProposal = async (
+		chatId: string,
+	): Promise<TypesGen.TemplateDraft> => {
+		const response = await this.axios.post<TypesGen.TemplateDraft>(
+			`/api/v2/chats/${encodePathSegment(chatId)}/template-draft/proposal/accept`,
+		);
+		return response.data;
+	};
+
+	rejectChatTemplateDraftProposal = async (
+		chatId: string,
+	): Promise<TypesGen.TemplateDraft> => {
+		const response = await this.axios.post<TypesGen.TemplateDraft>(
+			`/api/v2/chats/${encodePathSegment(chatId)}/template-draft/proposal/reject`,
+		);
+		return response.data;
+	};
+
 	createChat = async (
 		req: TypesGen.CreateChatRequest,
 	): Promise<TypesGen.Chat> => {

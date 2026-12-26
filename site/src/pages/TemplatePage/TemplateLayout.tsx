@@ -18,7 +18,7 @@ import {
 	type WorkspacePermissions,
 	workspacePermissionChecks,
 } from "#/modules/permissions/workspaces";
-import { TemplatePageHeader } from "./TemplatePageHeader";
+import { TemplateHeader } from "./TemplateHeader";
 
 const fetchTemplate = async (organizationId: string, templateName: string) => {
 	const template = await API.getTemplateByName(organizationId, templateName);
@@ -102,7 +102,7 @@ export const TemplateLayout: React.FC<React.PropsWithChildren> = ({
 
 	return (
 		<div className="pb-12">
-			<TemplatePageHeader
+			<TemplateHeader
 				canCreateTemplates={authPermissions.createTemplates}
 				template={data.template}
 				activeVersion={data.activeVersion}
