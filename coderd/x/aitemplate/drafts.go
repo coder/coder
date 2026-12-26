@@ -52,6 +52,18 @@ var (
 	ErrInvalidPath = xerrors.New("invalid file path")
 	// ErrCheckNotFound means the ID is not a check of this draft's template.
 	ErrCheckNotFound = xerrors.New("check not found")
+	// ErrDraftClosed means the draft was published and cannot change.
+	ErrDraftClosed = xerrors.New("the draft was published and is closed")
+	// ErrFilesNotChecked means the accepted files are not the files of a
+	// check that passed.
+	ErrFilesNotChecked = xerrors.New("the files have not passed a check")
+	// ErrVersionNameTaken means the template already has a version with
+	// the name chosen for the published version.
+	ErrVersionNameTaken = xerrors.New("a version with this name already exists")
+	// ErrActivateNeedsCheckedVersion means a publish asked for a new import
+	// and for the version to become active. A version cannot be active
+	// before its import has finished.
+	ErrActivateNeedsCheckedVersion = xerrors.New("a newly imported version cannot be made active in the same call")
 	// ErrProposalCheckFailed means the newest check of the waiting proposal
 	// failed, so the proposal cannot be accepted.
 	ErrProposalCheckFailed = xerrors.New("the last check of the waiting proposal failed")
@@ -150,28 +162,15 @@ func (d *Drafts) Edit(ctx context.Context, chatID, actorID uuid.UUID, changes []
 }
 
 func (d *Drafts) writeProposal(ctx context.Context, draft database.TemplateDraft, actorID uuid.UUID, changes []FileChange) (database.TemplateDraft, error) {
+	if draft.ClosedAt.Valid {
+		return database.TemplateDraft{}, ErrDraftClosed
+	}
 	files, err := d.readFiles(ctx, fileID(draft, FileStateCurrent))
 	if err != nil {
 		return database.TemplateDraft{}, err
 	}
-
-	changed := false
-	for _, change := range changes {
-		name, err := cleanPath(change.Path)
-		if err != nil {
-			return database.TemplateDraft{}, err
-		}
-		before, existed := files[name]
-		if change.Content == nil {
-			delete(files, name)
-			changed = changed || existed
-			continue
-		}
-		files[name] = *change.Content
-		changed = changed || !existed || before != *change.Content
-	}
-	if !changed {
-		return database.TemplateDraft{}, ErrNoChanges
+	if err := applyChanges(files, changes); err != nil {
+		return database.TemplateDraft{}, err
 	}
 
 	archive, err := writeTar(files)
@@ -196,6 +195,30 @@ func (d *Drafts) writeProposal(ctx context.Context, draft database.TemplateDraft
 		return database.TemplateDraft{}, xerrors.Errorf("store proposal: %w", err)
 	}
 	return updated, nil
+}
+
+// applyChanges changes files in place. It fails with ErrNoChanges when every
+// file stays as it is.
+func applyChanges(files map[string]string, changes []FileChange) error {
+	changed := false
+	for _, change := range changes {
+		name, err := cleanPath(change.Path)
+		if err != nil {
+			return err
+		}
+		before, existed := files[name]
+		if change.Content == nil {
+			delete(files, name)
+			changed = changed || existed
+			continue
+		}
+		files[name] = *change.Content
+		changed = changed || !existed || before != *change.Content
+	}
+	if !changed {
+		return ErrNoChanges
+	}
+	return nil
 }
 
 // FileDiff is one file that the proposal adds, changes or deletes.
@@ -276,8 +299,12 @@ func (d *Drafts) resolve(ctx context.Context, chatID uuid.UUID, accept bool) (da
 	if errors.Is(err, sql.ErrNoRows) {
 		// The update matches no row both when the chat has no draft and
 		// when the draft has no proposal. Get tells the two apart.
-		if _, getErr := d.Get(ctx, chatID); getErr != nil {
+		existing, getErr := d.Get(ctx, chatID)
+		if getErr != nil {
 			return database.TemplateDraft{}, getErr
+		}
+		if existing.ClosedAt.Valid {
+			return database.TemplateDraft{}, ErrDraftClosed
 		}
 		return database.TemplateDraft{}, ErrNoProposal
 	}
@@ -309,84 +336,133 @@ func (d *Drafts) StartCheck(ctx context.Context, chatID, actorID uuid.UUID) (Che
 	if err != nil {
 		return Check{}, err
 	}
+	if draft.ClosedAt.Valid {
+		return Check{}, ErrDraftClosed
+	}
 	template, err := d.DB.GetTemplateByID(ctx, draft.TemplateID)
 	if err != nil {
 		return Check{}, xerrors.Errorf("get template: %w", err)
 	}
-	activeVersion, err := d.DB.GetTemplateVersionByID(ctx, template.ActiveVersionID)
+	checkedFileID := fileID(draft, FileStateCurrent)
+	files, err := d.readFiles(ctx, checkedFileID)
 	if err != nil {
-		return Check{}, xerrors.Errorf("get active version: %w", err)
-	}
-	activeJob, err := d.DB.GetProvisionerJobByID(ctx, activeVersion.JobID)
-	if err != nil {
-		return Check{}, xerrors.Errorf("get active version job: %w", err)
+		return Check{}, err
 	}
 
-	jobID := uuid.New()
 	versionID := uuid.New()
-	jobInput, err := json.Marshal(provisionerdserver.TemplateVersionImportJob{
-		TemplateID:        uuid.NullUUID{UUID: template.ID, Valid: true},
-		TemplateVersionID: versionID,
-	})
-	if err != nil {
-		return Check{}, xerrors.Errorf("marshal job input: %w", err)
-	}
-	traceMetadata, err := json.Marshal(tracing.MetadataFromContext(ctx))
-	if err != nil {
-		return Check{}, xerrors.Errorf("marshal job metadata: %w", err)
-	}
-
 	var job database.ProvisionerJob
 	err = d.DB.InTx(func(tx database.Store) error {
-		now := dbtime.Now()
-		job, err = tx.InsertProvisionerJob(ctx, database.InsertProvisionerJobParams{
-			ID:             jobID,
-			CreatedAt:      now,
-			UpdatedAt:      now,
-			OrganizationID: template.OrganizationID,
-			InitiatorID:    actorID,
-			Provisioner:    template.Provisioner,
-			StorageMethod:  database.ProvisionerStorageMethodFile,
-			FileID:         fileID(draft, FileStateCurrent),
-			Type:           database.ProvisionerJobTypeTemplateVersionImport,
-			Input:          jobInput,
-			Tags:           checkJobTags(actorID, activeJob.Tags),
-			TraceMetadata:  pqtype.NullRawMessage{Valid: true, RawMessage: traceMetadata},
-			LogsOverflowed: false,
+		job, err = d.insertImport(ctx, tx, importParams{
+			template:  template,
+			actorID:   actorID,
+			fileID:    checkedFileID,
+			versionID: versionID,
+			name:      CheckVersionNamePrefix + versionID.String(),
+			hidden:    true,
 		})
 		if err != nil {
-			return xerrors.Errorf("insert provisioner job: %w", err)
+			return err
 		}
-		err = tx.InsertTemplateVersion(ctx, database.InsertTemplateVersionParams{
-			ID:              versionID,
-			TemplateID:      uuid.NullUUID{UUID: template.ID, Valid: true},
-			OrganizationID:  template.OrganizationID,
-			CreatedAt:       now,
-			UpdatedAt:       now,
-			Name:            CheckVersionNamePrefix + versionID.String(),
-			Message:         "",
-			Readme:          "",
-			JobID:           jobID,
-			CreatedBy:       actorID,
-			SourceExampleID: sql.NullString{},
+		return tx.SetTemplateDraftCheck(ctx, database.SetTemplateDraftCheckParams{
+			ChatID:           chatID,
+			CheckJobID:       job.ID,
+			CheckFingerprint: Fingerprint(files),
+			UpdatedAt:        dbtime.Now(),
 		})
-		if err != nil {
-			return xerrors.Errorf("insert check version: %w", err)
-		}
-		if err := tx.HideTemplateVersion(ctx, versionID); err != nil {
-			return xerrors.Errorf("hide check version: %w", err)
-		}
-		return nil
 	}, nil)
 	if err != nil {
 		return Check{}, err
 	}
 
-	if err := provisionerjobs.PostJob(d.Pubsub, job); err != nil {
-		// Provisioner daemons also poll for jobs, so the check still runs.
-		d.Logger.Warn(ctx, "failed to post check job to pubsub", slog.F("job_id", job.ID), slog.Error(err))
-	}
+	d.postJob(ctx, job)
 	return Check{ID: job.ID, Status: codersdk.TemplateDraftCheckRunning}, nil
+}
+
+type importParams struct {
+	template  database.Template
+	actorID   uuid.UUID
+	fileID    uuid.UUID
+	versionID uuid.UUID
+	name      string
+	message   string
+	hidden    bool
+}
+
+// insertImport queues a template import of an archive and creates the
+// version the import belongs to. It inserts the rows directly, so no audit
+// entry is written here.
+func (*Drafts) insertImport(ctx context.Context, tx database.Store, p importParams) (database.ProvisionerJob, error) {
+	activeVersion, err := tx.GetTemplateVersionByID(ctx, p.template.ActiveVersionID)
+	if err != nil {
+		return database.ProvisionerJob{}, xerrors.Errorf("get active version: %w", err)
+	}
+	activeJob, err := tx.GetProvisionerJobByID(ctx, activeVersion.JobID)
+	if err != nil {
+		return database.ProvisionerJob{}, xerrors.Errorf("get active version job: %w", err)
+	}
+	jobInput, err := json.Marshal(provisionerdserver.TemplateVersionImportJob{
+		TemplateID:        uuid.NullUUID{UUID: p.template.ID, Valid: true},
+		TemplateVersionID: p.versionID,
+	})
+	if err != nil {
+		return database.ProvisionerJob{}, xerrors.Errorf("marshal job input: %w", err)
+	}
+	traceMetadata, err := json.Marshal(tracing.MetadataFromContext(ctx))
+	if err != nil {
+		return database.ProvisionerJob{}, xerrors.Errorf("marshal job metadata: %w", err)
+	}
+
+	now := dbtime.Now()
+	job, err := tx.InsertProvisionerJob(ctx, database.InsertProvisionerJobParams{
+		ID:             uuid.New(),
+		CreatedAt:      now,
+		UpdatedAt:      now,
+		OrganizationID: p.template.OrganizationID,
+		InitiatorID:    p.actorID,
+		Provisioner:    p.template.Provisioner,
+		StorageMethod:  database.ProvisionerStorageMethodFile,
+		FileID:         p.fileID,
+		Type:           database.ProvisionerJobTypeTemplateVersionImport,
+		Input:          jobInput,
+		Tags:           checkJobTags(p.actorID, activeJob.Tags),
+		TraceMetadata:  pqtype.NullRawMessage{Valid: true, RawMessage: traceMetadata},
+		LogsOverflowed: false,
+	})
+	if err != nil {
+		return database.ProvisionerJob{}, xerrors.Errorf("insert provisioner job: %w", err)
+	}
+	err = tx.InsertTemplateVersion(ctx, database.InsertTemplateVersionParams{
+		ID:              p.versionID,
+		TemplateID:      uuid.NullUUID{UUID: p.template.ID, Valid: true},
+		OrganizationID:  p.template.OrganizationID,
+		CreatedAt:       now,
+		UpdatedAt:       now,
+		Name:            p.name,
+		Message:         p.message,
+		Readme:          "",
+		JobID:           job.ID,
+		CreatedBy:       p.actorID,
+		SourceExampleID: sql.NullString{},
+	})
+	if database.IsUniqueViolation(err, database.UniqueTemplateVersionsTemplateIDNameKey) {
+		return database.ProvisionerJob{}, ErrVersionNameTaken
+	}
+	if err != nil {
+		return database.ProvisionerJob{}, xerrors.Errorf("insert version: %w", err)
+	}
+	if p.hidden {
+		if err := tx.HideTemplateVersion(ctx, p.versionID); err != nil {
+			return database.ProvisionerJob{}, xerrors.Errorf("hide check version: %w", err)
+		}
+	}
+	return job, nil
+}
+
+func (d *Drafts) postJob(ctx context.Context, job database.ProvisionerJob) {
+	if err := provisionerjobs.PostJob(d.Pubsub, job); err != nil {
+		// Provisioner daemons also poll for jobs, so the import still runs.
+		d.Logger.Warn(ctx, "failed to post import job to pubsub", slog.F("job_id", job.ID), slog.Error(err))
+	}
 }
 
 // Check returns the state of a check that StartCheck created.
@@ -540,6 +616,18 @@ func (d *Drafts) storeArchive(ctx context.Context, actorID uuid.UUID, archive []
 		Mimetype:  tarMimeType,
 		Data:      archive,
 	})
+	if database.IsUniqueViolation(err, database.UniqueFilesHashCreatedByKey) {
+		// Another request of the same user stored the same content between
+		// the lookup and the insert.
+		existing, err := d.DB.GetFileByHashAndCreator(ctx, database.GetFileByHashAndCreatorParams{
+			Hash:      hash,
+			CreatedBy: actorID,
+		})
+		if err != nil {
+			return uuid.Nil, xerrors.Errorf("look up archive: %w", err)
+		}
+		return existing.ID, nil
+	}
 	if err != nil {
 		return uuid.Nil, xerrors.Errorf("store archive: %w", err)
 	}

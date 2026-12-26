@@ -2907,6 +2907,11 @@ export interface ChatConfig {
 	 */
 	readonly max_attachments_per_chat: number;
 	/**
+	 * Turns AI template writing off. Existing drafts can still be edited by
+	 * hand, checked and published.
+	 */
+	readonly template_writing_disabled: boolean;
+	/**
 	 * The maximum size in bytes of the deployment system prompt, the plan mode
 	 * instructions, and each user's custom prompt.
 	 */
@@ -6576,6 +6581,15 @@ export interface EditChatQueuedMessageRequest {
 	readonly editing?: boolean;
 }
 
+// From codersdk/templatedrafts.go
+/**
+ * EditTemplateDraftFilesRequest changes the accepted files of a draft
+ * directly, without a proposal.
+ */
+export interface EditTemplateDraftFilesRequest {
+	readonly changes: readonly TemplateDraftFileChange[];
+}
+
 // From codersdk/externalauth.go
 export type EnhancedExternalAuthProvider =
 	| "azure-devops"
@@ -10164,6 +10178,27 @@ export const ProxyHealthStatuses: ProxyHealthStatus[] = [
 	"unregistered",
 ];
 
+// From codersdk/templatedrafts.go
+/**
+ * PublishTemplateDraftRequest publishes the accepted files of a draft as a
+ * template version.
+ */
+export interface PublishTemplateDraftRequest {
+	/**
+	 * Name of the new version. A name is generated when it is empty.
+	 */
+	readonly name?: string;
+	readonly message?: string;
+	/**
+	 * MakeActive also makes the new version the template's active version.
+	 */
+	readonly make_active?: boolean;
+	/**
+	 * Mode defaults to checked_version.
+	 */
+	readonly mode?: TemplateDraftPublishMode;
+}
+
 // From healthsdk/healthsdk.go
 /**
  * PubsubReport shows the health of the pubsub backend.
@@ -11783,11 +11818,29 @@ export interface TemplateDraft {
 	 */
 	readonly has_proposal: boolean;
 	/**
+	 * True when the accepted files are exactly the files of the newest
+	 * check and that check passed. Only then can the draft be published.
+	 */
+	readonly files_checked: boolean;
+	/**
+	 * The newest check on the draft.
+	 */
+	readonly last_check?: TemplateDraftCheck;
+	/**
 	 * The newest check that ran on the files of the waiting proposal. It is
 	 * not set when no proposal waits or when its files were not checked. A
 	 * proposal whose check failed cannot be accepted.
 	 */
 	readonly proposal_check?: TemplateDraftCheck;
+	/**
+	 * True after the user changed files by hand, until the agent has read
+	 * the files again.
+	 */
+	readonly hand_edited: boolean;
+	/**
+	 * Set once the draft is published. A published draft cannot change.
+	 */
+	readonly published_version_id?: string;
 	readonly created_at: string;
 	readonly updated_at: string;
 }
@@ -11870,6 +11923,14 @@ export const TemplateDraftFileStatuses: TemplateDraftFileStatus[] = [
 export interface TemplateDraftFiles {
 	readonly files: Record<string, string>;
 }
+
+// From codersdk/templatedrafts.go
+export type TemplateDraftPublishMode = "checked_version" | "new_version";
+
+export const TemplateDraftPublishModes: TemplateDraftPublishMode[] = [
+	"checked_version",
+	"new_version",
+];
 
 // From codersdk/templates.go
 export interface TemplateExample {
@@ -12092,6 +12153,37 @@ export const TemplateVersionWarnings: TemplateVersionWarning[] = [
 export interface TemplateVersionsByTemplateRequest extends Pagination {
 	readonly template_id: string;
 	readonly include_archived: boolean;
+}
+
+// From codersdk/templatedrafts.go
+export type TemplateWritingNotReadyReason =
+	| "disabled"
+	| "no_agents_access"
+	| "no_model"
+	| "no_provider";
+
+export const TemplateWritingNotReadyReasons: TemplateWritingNotReadyReason[] = [
+	"disabled",
+	"no_agents_access",
+	"no_model",
+	"no_provider",
+];
+
+// From codersdk/templatedrafts.go
+/**
+ * TemplateWritingReadiness says whether the caller can start a template
+ * writing chat on a template, and what is missing when they cannot.
+ */
+export interface TemplateWritingReadiness {
+	readonly ready: boolean;
+	/**
+	 * Reason is the first thing that is missing. Empty when ready.
+	 */
+	readonly reason?: TemplateWritingNotReadyReason;
+	/**
+	 * CanFix is true when the caller is able to fix the missing piece.
+	 */
+	readonly can_fix: boolean;
 }
 
 // From codersdk/users.go

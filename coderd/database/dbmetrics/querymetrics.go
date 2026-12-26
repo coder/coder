@@ -368,6 +368,14 @@ func (m queryMetricsStore) ClearChatDiffStatusPR(ctx context.Context, arg databa
 	return r0
 }
 
+func (m queryMetricsStore) ClearTemplateDraftHandEdited(ctx context.Context, chatID uuid.UUID) error {
+	start := time.Now()
+	r0 := m.s.ClearTemplateDraftHandEdited(ctx, chatID)
+	m.queryLatencies.WithLabelValues("ClearTemplateDraftHandEdited").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "ClearTemplateDraftHandEdited").Inc()
+	return r0
+}
+
 func (m queryMetricsStore) ClearWorkspaceSecretsBeforeBuild(ctx context.Context, arg database.ClearWorkspaceSecretsBeforeBuildParams) error {
 	start := time.Now()
 	r0 := m.s.ClearWorkspaceSecretsBeforeBuild(ctx, arg)
@@ -382,6 +390,14 @@ func (m queryMetricsStore) ClearWorkspaceSecretsByWorkspaceID(ctx context.Contex
 	m.queryLatencies.WithLabelValues("ClearWorkspaceSecretsByWorkspaceID").Observe(time.Since(start).Seconds())
 	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "ClearWorkspaceSecretsByWorkspaceID").Inc()
 	return r0
+}
+
+func (m queryMetricsStore) CloseTemplateDraft(ctx context.Context, arg database.CloseTemplateDraftParams) (database.TemplateDraft, error) {
+	start := time.Now()
+	r0, r1 := m.s.CloseTemplateDraft(ctx, arg)
+	m.queryLatencies.WithLabelValues("CloseTemplateDraft").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "CloseTemplateDraft").Inc()
+	return r0, r1
 }
 
 func (m queryMetricsStore) CountAIBridgeSessions(ctx context.Context, arg database.CountAIBridgeSessionsParams) (int64, error) {
@@ -5864,6 +5880,14 @@ func (m queryMetricsStore) PinChatProject(ctx context.Context, arg database.PinC
 	return r0
 }
 
+func (m queryMetricsStore) PublishHiddenTemplateVersion(ctx context.Context, arg database.PublishHiddenTemplateVersionParams) (uuid.UUID, error) {
+	start := time.Now()
+	r0, r1 := m.s.PublishHiddenTemplateVersion(ctx, arg)
+	m.queryLatencies.WithLabelValues("PublishHiddenTemplateVersion").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "PublishHiddenTemplateVersion").Inc()
+	return r0, r1
+}
+
 func (m queryMetricsStore) ReduceWorkspaceAgentShareLevelToAuthenticatedByTemplate(ctx context.Context, templateID uuid.UUID) error {
 	start := time.Now()
 	r0 := m.s.ReduceWorkspaceAgentShareLevelToAuthenticatedByTemplate(ctx, templateID)
@@ -5998,6 +6022,22 @@ func (m queryMetricsStore) SetQuotaCommitTimeouts(ctx context.Context, arg datab
 	m.queryLatencies.WithLabelValues("SetQuotaCommitTimeouts").Observe(time.Since(start).Seconds())
 	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "SetQuotaCommitTimeouts").Inc()
 	return r0, r1
+}
+
+func (m queryMetricsStore) SetTemplateDraftAcceptedFiles(ctx context.Context, arg database.SetTemplateDraftAcceptedFilesParams) (database.TemplateDraft, error) {
+	start := time.Now()
+	r0, r1 := m.s.SetTemplateDraftAcceptedFiles(ctx, arg)
+	m.queryLatencies.WithLabelValues("SetTemplateDraftAcceptedFiles").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "SetTemplateDraftAcceptedFiles").Inc()
+	return r0, r1
+}
+
+func (m queryMetricsStore) SetTemplateDraftCheck(ctx context.Context, arg database.SetTemplateDraftCheckParams) error {
+	start := time.Now()
+	r0 := m.s.SetTemplateDraftCheck(ctx, arg)
+	m.queryLatencies.WithLabelValues("SetTemplateDraftCheck").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "SetTemplateDraftCheck").Inc()
+	return r0
 }
 
 func (m queryMetricsStore) SetTemplateDraftProposal(ctx context.Context, arg database.SetTemplateDraftProposalParams) (database.TemplateDraft, error) {

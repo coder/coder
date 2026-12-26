@@ -2923,6 +2923,15 @@ func (s *MethodTestSuite) TestProvisionerJob() {
 		dbm.EXPECT().HideTemplateVersion(gomock.Any(), v.ID).Return(nil).AnyTimes()
 		check.Args(v.ID).Asserts(tpl.RBACObject(), policy.ActionUpdate)
 	}))
+	s.Run("PublishHiddenTemplateVersion", s.Mocked(func(dbm *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
+		tpl := testutil.Fake(s.T(), faker, database.Template{})
+		v := testutil.Fake(s.T(), faker, database.TemplateVersion{TemplateID: uuid.NullUUID{UUID: tpl.ID, Valid: true}})
+		arg := database.PublishHiddenTemplateVersionParams{ID: v.ID, Name: "v2"}
+		dbm.EXPECT().GetTemplateVersionByID(gomock.Any(), v.ID).Return(v, nil).AnyTimes()
+		dbm.EXPECT().GetTemplateByID(gomock.Any(), tpl.ID).Return(tpl, nil).AnyTimes()
+		dbm.EXPECT().PublishHiddenTemplateVersion(gomock.Any(), arg).Return(v.ID, nil).AnyTimes()
+		check.Args(arg).Asserts(tpl.RBACObject(), policy.ActionUpdate).Returns(v.ID)
+	}))
 	s.Run("UnarchiveTemplateVersion", s.Mocked(func(dbm *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
 		tpl := testutil.Fake(s.T(), faker, database.Template{})
 		v := testutil.Fake(s.T(), faker, database.TemplateVersion{TemplateID: uuid.NullUUID{UUID: tpl.ID, Valid: true}, Archived: true})
@@ -3612,6 +3621,35 @@ func (s *MethodTestSuite) TestTemplate() {
 		draft := testutil.Fake(s.T(), faker, database.TemplateDraft{ChatID: chat.ID})
 		dbm.EXPECT().GetChatByID(gomock.Any(), chat.ID).Return(chat, nil).AnyTimes()
 		dbm.EXPECT().ResolveTemplateDraftProposal(gomock.Any(), arg).Return(draft, nil).AnyTimes()
+		check.Args(arg).Asserts(chat, policy.ActionUpdate).Returns(draft)
+	}))
+	s.Run("SetTemplateDraftAcceptedFiles", s.Mocked(func(dbm *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
+		chat := testutil.Fake(s.T(), faker, database.Chat{})
+		arg := database.SetTemplateDraftAcceptedFilesParams{ChatID: chat.ID, AcceptedFileID: uuid.New()}
+		draft := testutil.Fake(s.T(), faker, database.TemplateDraft{ChatID: chat.ID})
+		dbm.EXPECT().GetChatByID(gomock.Any(), chat.ID).Return(chat, nil).AnyTimes()
+		dbm.EXPECT().SetTemplateDraftAcceptedFiles(gomock.Any(), arg).Return(draft, nil).AnyTimes()
+		check.Args(arg).Asserts(chat, policy.ActionUpdate).Returns(draft)
+	}))
+	s.Run("SetTemplateDraftCheck", s.Mocked(func(dbm *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
+		chat := testutil.Fake(s.T(), faker, database.Chat{})
+		arg := database.SetTemplateDraftCheckParams{ChatID: chat.ID, CheckJobID: uuid.New()}
+		dbm.EXPECT().GetChatByID(gomock.Any(), chat.ID).Return(chat, nil).AnyTimes()
+		dbm.EXPECT().SetTemplateDraftCheck(gomock.Any(), arg).Return(nil).AnyTimes()
+		check.Args(arg).Asserts(chat, policy.ActionUpdate)
+	}))
+	s.Run("ClearTemplateDraftHandEdited", s.Mocked(func(dbm *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
+		chat := testutil.Fake(s.T(), faker, database.Chat{})
+		dbm.EXPECT().GetChatByID(gomock.Any(), chat.ID).Return(chat, nil).AnyTimes()
+		dbm.EXPECT().ClearTemplateDraftHandEdited(gomock.Any(), chat.ID).Return(nil).AnyTimes()
+		check.Args(chat.ID).Asserts(chat, policy.ActionUpdate)
+	}))
+	s.Run("CloseTemplateDraft", s.Mocked(func(dbm *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
+		chat := testutil.Fake(s.T(), faker, database.Chat{})
+		arg := database.CloseTemplateDraftParams{ChatID: chat.ID, PublishedVersionID: uuid.New()}
+		draft := testutil.Fake(s.T(), faker, database.TemplateDraft{ChatID: chat.ID})
+		dbm.EXPECT().GetChatByID(gomock.Any(), chat.ID).Return(chat, nil).AnyTimes()
+		dbm.EXPECT().CloseTemplateDraft(gomock.Any(), arg).Return(draft, nil).AnyTimes()
 		check.Args(arg).Asserts(chat, policy.ActionUpdate).Returns(draft)
 	}))
 	s.Run("InsertTemplateVersionTerraformValuesByJobID", s.Mocked(func(dbm *dbmock.MockStore, _ *gofakeit.Faker, check *expects) {

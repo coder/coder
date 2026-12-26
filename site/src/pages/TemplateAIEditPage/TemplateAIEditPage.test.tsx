@@ -5,6 +5,7 @@ import type { ChatMessage, TemplateDraft } from "#/api/typesGenerated";
 import {
 	MockChat,
 	MockChatMessage,
+	MockTemplateDraft,
 	MockTemplateDraftFiles,
 	MockTemplateDraftProposal,
 } from "#/testHelpers/chatEntities";
@@ -30,12 +31,9 @@ vi.mock("#/utils/templateVersion", async (importOriginal) => ({
 }));
 
 const mockDraft: TemplateDraft = {
-	chat_id: MockChat.id,
+	...MockTemplateDraft,
 	template_id: MockTemplate.id,
 	base_version_id: MockTemplate.active_version_id,
-	has_proposal: false,
-	created_at: MockChat.created_at,
-	updated_at: MockChat.updated_at,
 };
 
 const renderPage = (search = "") =>

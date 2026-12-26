@@ -4923,7 +4923,17 @@ Returns the draft of a template writing chat. Use it to see whether a change wai
   "base_version_id": "330601a7-a4c3-4e92-beac-4d56d32a4b5d",
   "chat_id": "efc9fe20-a1e5-4a8c-9c48-f1b30c1e4f86",
   "created_at": "2019-08-24T14:15:22Z",
+  "files_checked": true,
+  "hand_edited": true,
   "has_proposal": true,
+  "last_check": {
+    "error": "string",
+    "error_logs": [
+      "string"
+    ],
+    "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+    "status": "running"
+  },
   "proposal_check": {
     "error": "string",
     "error_logs": [
@@ -4932,6 +4942,7 @@ Returns the draft of a template writing chat. Use it to see whether a change wai
     "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
     "status": "running"
   },
+  "published_version_id": "9e5718f5-1907-42cb-bf81-9b6854b603b7",
   "template_id": "c6d67e98-83ea-49f0-8812-e4abae2b68bc",
   "updated_at": "2019-08-24T14:15:22Z"
 }
@@ -5083,6 +5094,84 @@ Returns the files of a draft, either the accepted files or the files with the wa
 
 To perform this operation, you must be authenticated. [Learn more](authentication.md).
 
+## Edit template draft files
+
+### Code samples
+
+```sh
+# Example request using curl
+curl -X PATCH http://coder-server:8080/api/v2/chats/{chat}/template-draft/files \
+  -H 'Content-Type: application/json' \
+  -H 'Accept: application/json' \
+  -H 'Coder-Session-Token: API_KEY'
+```
+
+`PATCH /api/v2/chats/{chat}/template-draft/files`
+
+Changes the accepted files of a draft by hand. The draft is marked as edited by hand so that the agent reads the files again.
+
+> Body parameter
+
+```json
+{
+  "changes": [
+    {
+      "content": "string",
+      "path": "string"
+    }
+  ]
+}
+```
+
+### Parameters
+
+| Name   | In   | Type                                                                                       | Required | Description  |
+|--------|------|--------------------------------------------------------------------------------------------|----------|--------------|
+| `chat` | path | string(uuid)                                                                               | true     | Chat ID      |
+| `body` | body | [codersdk.EditTemplateDraftFilesRequest](schemas.md#codersdkedittemplatedraftfilesrequest) | true     | File changes |
+
+### Example responses
+
+> 200 Response
+
+```json
+{
+  "base_version_id": "330601a7-a4c3-4e92-beac-4d56d32a4b5d",
+  "chat_id": "efc9fe20-a1e5-4a8c-9c48-f1b30c1e4f86",
+  "created_at": "2019-08-24T14:15:22Z",
+  "files_checked": true,
+  "hand_edited": true,
+  "has_proposal": true,
+  "last_check": {
+    "error": "string",
+    "error_logs": [
+      "string"
+    ],
+    "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+    "status": "running"
+  },
+  "proposal_check": {
+    "error": "string",
+    "error_logs": [
+      "string"
+    ],
+    "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+    "status": "running"
+  },
+  "published_version_id": "9e5718f5-1907-42cb-bf81-9b6854b603b7",
+  "template_id": "c6d67e98-83ea-49f0-8812-e4abae2b68bc",
+  "updated_at": "2019-08-24T14:15:22Z"
+}
+```
+
+### Responses
+
+| Status | Meaning                                                 | Description | Schema                                                     |
+|--------|---------------------------------------------------------|-------------|------------------------------------------------------------|
+| 200    | [OK](https://tools.ietf.org/html/rfc7231#section-6.3.1) | OK          | [codersdk.TemplateDraft](schemas.md#codersdktemplatedraft) |
+
+To perform this operation, you must be authenticated. [Learn more](authentication.md).
+
 ## Get template draft proposal
 
 ### Code samples
@@ -5174,7 +5263,17 @@ Stores a change to the accepted files as the waiting proposal. The accepted file
   "base_version_id": "330601a7-a4c3-4e92-beac-4d56d32a4b5d",
   "chat_id": "efc9fe20-a1e5-4a8c-9c48-f1b30c1e4f86",
   "created_at": "2019-08-24T14:15:22Z",
+  "files_checked": true,
+  "hand_edited": true,
   "has_proposal": true,
+  "last_check": {
+    "error": "string",
+    "error_logs": [
+      "string"
+    ],
+    "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+    "status": "running"
+  },
   "proposal_check": {
     "error": "string",
     "error_logs": [
@@ -5183,6 +5282,7 @@ Stores a change to the accepted files as the waiting proposal. The accepted file
     "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
     "status": "running"
   },
+  "published_version_id": "9e5718f5-1907-42cb-bf81-9b6854b603b7",
   "template_id": "c6d67e98-83ea-49f0-8812-e4abae2b68bc",
   "updated_at": "2019-08-24T14:15:22Z"
 }
@@ -5226,7 +5326,17 @@ Makes the waiting proposal the accepted files of the draft. The template itself 
   "base_version_id": "330601a7-a4c3-4e92-beac-4d56d32a4b5d",
   "chat_id": "efc9fe20-a1e5-4a8c-9c48-f1b30c1e4f86",
   "created_at": "2019-08-24T14:15:22Z",
+  "files_checked": true,
+  "hand_edited": true,
   "has_proposal": true,
+  "last_check": {
+    "error": "string",
+    "error_logs": [
+      "string"
+    ],
+    "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+    "status": "running"
+  },
   "proposal_check": {
     "error": "string",
     "error_logs": [
@@ -5235,6 +5345,7 @@ Makes the waiting proposal the accepted files of the draft. The template itself 
     "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
     "status": "running"
   },
+  "published_version_id": "9e5718f5-1907-42cb-bf81-9b6854b603b7",
   "template_id": "c6d67e98-83ea-49f0-8812-e4abae2b68bc",
   "updated_at": "2019-08-24T14:15:22Z"
 }
@@ -5278,7 +5389,17 @@ Drops the waiting proposal. The accepted files of the draft stay as they are.
   "base_version_id": "330601a7-a4c3-4e92-beac-4d56d32a4b5d",
   "chat_id": "efc9fe20-a1e5-4a8c-9c48-f1b30c1e4f86",
   "created_at": "2019-08-24T14:15:22Z",
+  "files_checked": true,
+  "hand_edited": true,
   "has_proposal": true,
+  "last_check": {
+    "error": "string",
+    "error_logs": [
+      "string"
+    ],
+    "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+    "status": "running"
+  },
   "proposal_check": {
     "error": "string",
     "error_logs": [
@@ -5287,6 +5408,7 @@ Drops the waiting proposal. The accepted files of the draft stay as they are.
     "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
     "status": "running"
   },
+  "published_version_id": "9e5718f5-1907-42cb-bf81-9b6854b603b7",
   "template_id": "c6d67e98-83ea-49f0-8812-e4abae2b68bc",
   "updated_at": "2019-08-24T14:15:22Z"
 }
@@ -5297,6 +5419,122 @@ Drops the waiting proposal. The accepted files of the draft stay as they are.
 | Status | Meaning                                                 | Description | Schema                                                     |
 |--------|---------------------------------------------------------|-------------|------------------------------------------------------------|
 | 200    | [OK](https://tools.ietf.org/html/rfc7231#section-6.3.1) | OK          | [codersdk.TemplateDraft](schemas.md#codersdktemplatedraft) |
+
+To perform this operation, you must be authenticated. [Learn more](authentication.md).
+
+## Publish template draft
+
+### Code samples
+
+```sh
+# Example request using curl
+curl -X POST http://coder-server:8080/api/v2/chats/{chat}/template-draft/publish \
+  -H 'Content-Type: application/json' \
+  -H 'Accept: application/json' \
+  -H 'Coder-Session-Token: API_KEY'
+```
+
+`POST /api/v2/chats/{chat}/template-draft/publish`
+
+Makes the checked files of a draft a version of the template. It is refused unless the accepted files are the files of the newest check and that check passed.
+
+> Body parameter
+
+```json
+{
+  "make_active": true,
+  "message": "string",
+  "mode": "checked_version",
+  "name": "string"
+}
+```
+
+### Parameters
+
+| Name   | In   | Type                                                                                   | Required | Description     |
+|--------|------|----------------------------------------------------------------------------------------|----------|-----------------|
+| `chat` | path | string(uuid)                                                                           | true     | Chat ID         |
+| `body` | body | [codersdk.PublishTemplateDraftRequest](schemas.md#codersdkpublishtemplatedraftrequest) | true     | Publish options |
+
+### Example responses
+
+> 201 Response
+
+```json
+{
+  "archived": true,
+  "created_at": "2019-08-24T14:15:22Z",
+  "created_by": {
+    "avatar_url": "http://example.com",
+    "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+    "name": "string",
+    "username": "string"
+  },
+  "has_external_agent": true,
+  "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+  "job": {
+    "available_workers": [
+      "497f6eca-6276-4993-bfeb-53cbbbba6f08"
+    ],
+    "canceled_at": "2019-08-24T14:15:22Z",
+    "completed_at": "2019-08-24T14:15:22Z",
+    "created_at": "2019-08-24T14:15:22Z",
+    "error": "string",
+    "error_code": "REQUIRED_TEMPLATE_VARIABLES",
+    "file_id": "8a0cfb4f-ddc9-436d-91bb-75133c583767",
+    "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+    "initiator_id": "06588898-9a84-4b35-ba8f-f9cbd64946f3",
+    "input": {
+      "error": "string",
+      "template_version_id": "0ba39c92-1f1b-4c32-aa3e-9925d7713eb1",
+      "workspace_build_id": "badaf2eb-96c5-4050-9f1d-db2d39ca5478"
+    },
+    "logs_overflowed": true,
+    "metadata": {
+      "template_display_name": "string",
+      "template_icon": "string",
+      "template_id": "c6d67e98-83ea-49f0-8812-e4abae2b68bc",
+      "template_name": "string",
+      "template_version_name": "string",
+      "workspace_build_transition": "start",
+      "workspace_id": "0967198e-ec7b-4c6b-b4d3-f71244cadbe9",
+      "workspace_name": "string"
+    },
+    "organization_id": "7c60d51f-b44e-4682-87d6-449835ea4de6",
+    "queue_position": 0,
+    "queue_size": 0,
+    "started_at": "2019-08-24T14:15:22Z",
+    "status": "pending",
+    "tags": {
+      "property1": "string",
+      "property2": "string"
+    },
+    "type": "template_version_import",
+    "worker_id": "ae5fa6f7-c55b-40c1-b40a-b36ac467652b",
+    "worker_name": "string"
+  },
+  "matched_provisioners": {
+    "available": 0,
+    "count": 0,
+    "most_recently_seen": "2019-08-24T14:15:22Z"
+  },
+  "message": "string",
+  "name": "string",
+  "organization_id": "7c60d51f-b44e-4682-87d6-449835ea4de6",
+  "readme": "string",
+  "template_id": "c6d67e98-83ea-49f0-8812-e4abae2b68bc",
+  "updated_at": "2019-08-24T14:15:22Z",
+  "warnings": [
+    "UNSUPPORTED_WORKSPACES"
+  ]
+}
+```
+
+### Responses
+
+| Status | Meaning                                                      | Description | Schema                                                         |
+|--------|--------------------------------------------------------------|-------------|----------------------------------------------------------------|
+| 201    | [Created](https://tools.ietf.org/html/rfc7231#section-6.3.2) | Created     | [codersdk.TemplateVersion](schemas.md#codersdktemplateversion) |
 
 To perform this operation, you must be authenticated. [Learn more](authentication.md).
 
