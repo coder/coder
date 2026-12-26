@@ -108,3 +108,21 @@ WHERE
 	chat_id = @chat_id
 	AND closed_at IS NULL
 RETURNING *;
+
+-- name: GetNewestTemplateDraftCheckJobID :one
+-- Returns the import job of the newest check that ran on the given files of
+-- a template. A check runs in a hidden version, and its job holds the
+-- archive it ran on.
+SELECT
+	provisioner_jobs.id
+FROM
+	template_versions
+JOIN
+	provisioner_jobs ON provisioner_jobs.id = template_versions.job_id
+WHERE
+	template_versions.template_id = @template_id :: uuid
+	AND template_versions.hidden
+	AND provisioner_jobs.file_id = @file_id :: uuid
+ORDER BY
+	provisioner_jobs.created_at DESC
+LIMIT 1;

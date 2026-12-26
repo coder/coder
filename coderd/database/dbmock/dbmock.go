@@ -5559,6 +5559,21 @@ func (mr *MockStoreMockRecorder) GetMCPServerUserTokensByUserID(ctx, userID any)
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetMCPServerUserTokensByUserID", reflect.TypeOf((*MockStore)(nil).GetMCPServerUserTokensByUserID), ctx, userID)
 }
 
+// GetNewestTemplateDraftCheckJobID mocks base method.
+func (m *MockStore) GetNewestTemplateDraftCheckJobID(ctx context.Context, arg database.GetNewestTemplateDraftCheckJobIDParams) (uuid.UUID, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetNewestTemplateDraftCheckJobID", ctx, arg)
+	ret0, _ := ret[0].(uuid.UUID)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetNewestTemplateDraftCheckJobID indicates an expected call of GetNewestTemplateDraftCheckJobID.
+func (mr *MockStoreMockRecorder) GetNewestTemplateDraftCheckJobID(ctx, arg any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetNewestTemplateDraftCheckJobID", reflect.TypeOf((*MockStore)(nil).GetNewestTemplateDraftCheckJobID), ctx, arg)
+}
+
 // GetNextPendingWorkspaceBuildOrchestrationForUpdate mocks base method.
 func (m *MockStore) GetNextPendingWorkspaceBuildOrchestrationForUpdate(ctx context.Context) (database.WorkspaceBuildOrchestration, error) {
 	m.ctrl.T.Helper()

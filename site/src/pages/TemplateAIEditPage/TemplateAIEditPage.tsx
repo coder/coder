@@ -1,12 +1,17 @@
 import { useMutation, useQuery, useQueryClient } from "react-query";
 import { useParams, useSearchParams } from "react-router";
 import { createChat } from "#/api/queries/chats";
-import { templateByName } from "#/api/queries/templates";
+import {
+	templateByName,
+	templateFiles,
+	templateVersion,
+} from "#/api/queries/templates";
 import type { Template } from "#/api/typesGenerated";
 import { ErrorAlert } from "#/components/Alert/ErrorAlert";
 import { Loader } from "#/components/Loader/Loader";
 import { linkToTemplate, useLinks } from "#/modules/navigation";
 import { TemplateAIEditPageView } from "./TemplateAIEditPageView";
+import { NO_CHECK_PROGRESS } from "./templateSession";
 import { useSessionActions, useSessionState } from "./useTemplateSession";
 
 const CHAT_PARAM = "chat";
@@ -58,20 +63,30 @@ const NewTemplateSession: React.FC<SessionProps> = ({
 	const queryClient = useQueryClient();
 	const [, setSearchParams] = useSearchParams();
 	const createMutation = useMutation(createChat(queryClient));
+	// A session opens from the template's active version, so those are the
+	// files to show before the first prompt creates the session.
+	const versionQuery = useQuery(templateVersion(template.active_version_id));
+	const fileId = versionQuery.data?.job.file_id;
+	const filesQuery = useQuery({
+		...templateFiles(fileId ?? ""),
+		enabled: fileId !== undefined,
+	});
 
 	return (
 		<TemplateAIEditPageView
 			templateName={template.display_name || template.name}
 			templateLink={templateLink}
 			isLoading={false}
-			loadError={undefined}
+			loadError={versionQuery.error ?? filesQuery.error ?? undefined}
 			isUnavailable={false}
 			transcript={[]}
 			hasOlderMessages={false}
 			isBusy={false}
-			checkProgress={{ failedChecks: 0, stopped: false, lastError: "" }}
+			checkProgress={NO_CHECK_PROGRESS}
 			chatError={undefined}
+			files={filesQuery.data ?? {}}
 			proposal={[]}
+			proposalCheck={undefined}
 			isSending={createMutation.isPending}
 			isResolving={false}
 			actionError={createMutation.error}
