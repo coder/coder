@@ -1174,6 +1174,18 @@ func requestTemplate(ctx context.Context, req codersdk.CreateWorkspaceRequest, d
 			})
 		}
 
+		if templateVersion.Hidden {
+			return database.Template{}, httperror.NewResponseError(http.StatusBadRequest, codersdk.Response{
+				Message: "This template version only checks draft files and cannot be used to make a workspace.",
+				Validations: []codersdk.ValidationError{
+					{
+						Field:  "template_version_id",
+						Detail: "template version is hidden",
+					},
+				},
+			})
+		}
+
 		templateID = templateVersion.TemplateID.UUID
 	}
 
