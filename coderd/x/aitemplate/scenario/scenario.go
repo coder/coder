@@ -217,6 +217,20 @@ func (s *Scenario) StartSession(u *User, templateID uuid.UUID, prompt string) co
 	return chat
 }
 
+// Prompt sends another prompt to a chat.
+func (s *Scenario) Prompt(u *User, chatID uuid.UUID, prompt string) {
+	s.t.Helper()
+	ctx := testutil.Context(s.t, testutil.WaitLong)
+	_, err := u.Chats.CreateChatMessage(ctx, chatID, codersdk.CreateChatMessageRequest{
+		Content: []codersdk.ChatInputPart{{
+			Type: codersdk.ChatInputPartTypeText,
+			Text: prompt,
+		}},
+	})
+	require.NoError(s.t, err)
+	s.Recorder.Record(recordTest, "%s prompted chat %s: %q", u.Username, chatID, shorten(prompt))
+}
+
 // ToolResults returns the results of every call to the named tool in the
 // chat, oldest first.
 func (s *Scenario) ToolResults(u *User, chatID uuid.UUID, tool string) []codersdk.ChatMessagePart {

@@ -197,6 +197,98 @@ func TestAgent(t *testing.T) {
 		require.Equal(t, codersdk.ChatStatusWaiting, got.Status, "the turn ends cleanly, not with an error")
 	})
 
+	t.Run("FailedCheckGivesTheModelTerraformsErrorLines", func(t *testing.T) {
+		s := base.For(t)
+		s.Model.Reset()
+		s.Provisioner.Reset()
+		template := s.Template(admin, templateFiles())
+		s.Provisioner.Reset()
+
+		// Terraform fails this way: the job's error names no file and no
+		// argument, and the log says what is wrong.
+		s.Provisioner.Next(
+			scenario.ImportFailsWithLogs(
+				"terraform plan: exit status 1",
+				"Error: Unsupported argument",
+				`on main.tf line 2: An argument named "colour" is not expected here.`,
+			),
+			scenario.ImportPasses(),
+		)
+		s.Model.Next(
+			editCall(t, "main.tf", "", mainTF+"colour = \"blue\"\n"),
+			scenario.CallTool(chattool.CheckTemplateToolName, `{}`),
+			editCall(t, "main.tf", "colour = \"blue\"\n", ""),
+			scenario.CallTool(chattool.CheckTemplateToolName, `{}`),
+			scenario.Reply("I removed the argument that Terraform refused."),
+		)
+		chat := s.StartSession(admin, template.ID, "Make it blue")
+		s.AwaitTurnEnded(chat.ID)
+
+		requests := s.Model.Requests()
+		require.Len(t, requests, 5)
+		require.Contains(t, requests[2].LastMessage(), `An argument named \"colour\" is not expected here.`,
+			"the model receives what Terraform said is wrong, not only that it failed")
+
+		checks := checkResults(t, s, admin, chat)
+		require.Len(t, checks, 2)
+		require.Equal(t, []string{
+			"Error: Unsupported argument",
+			`on main.tf line 2: An argument named "colour" is not expected here.`,
+		}, checks[0].ErrorLogs)
+		require.Empty(t, checks[1].ErrorLogs)
+	})
+
+	t.Run("ModelIsToldWhatTheUserDecided", func(t *testing.T) {
+		s := base.For(t)
+		s.Model.Reset()
+		s.Provisioner.Reset()
+		template := s.Template(admin, templateFiles())
+		s.Provisioner.Reset()
+		ctx := testutil.Context(t, testutil.WaitSuperLong)
+		lastRequest := func() string {
+			requests := s.Model.Requests()
+			require.NotEmpty(t, requests)
+			return string(requests[len(requests)-1].Body)
+		}
+		const rejected = "The user rejected your last proposal."
+		const accepted = "The user accepted your last proposal."
+
+		s.Model.Next(
+			editCall(t, "main.tf", "", mainTF+"# first\n"),
+			scenario.CallTool(chattool.CheckTemplateToolName, `{}`),
+			scenario.Reply("I added a comment."),
+		)
+		chat := s.StartSession(admin, template.ID, "Add a comment")
+		s.AwaitTurnEnded(chat.ID)
+		require.NotContains(t, lastRequest(), rejected, "nothing is decided while the proposal waits")
+		require.NotContains(t, lastRequest(), accepted)
+
+		_, err := admin.Client.RejectTemplateDraftProposal(ctx, chat.ID)
+		require.NoError(t, err)
+		s.Model.Next(scenario.Reply("The draft has no comment."))
+		s.Prompt(admin, chat.ID, "What does the draft hold now?")
+		s.AwaitTurnEnded(chat.ID)
+		require.Contains(t, lastRequest(), rejected)
+		require.NotContains(t, lastRequest(), accepted)
+
+		s.Model.Next(
+			editCall(t, "main.tf", "", mainTF+"# second\n"),
+			scenario.CallTool(chattool.CheckTemplateToolName, `{}`),
+			scenario.Reply("I added another comment."),
+		)
+		s.Prompt(admin, chat.ID, "Add a different comment")
+		s.AwaitTurnEnded(chat.ID)
+		require.NotContains(t, lastRequest(), rejected, "the new proposal waits, so the old decision is no longer the news")
+
+		_, err = admin.Client.AcceptTemplateDraftProposal(ctx, chat.ID)
+		require.NoError(t, err)
+		s.Model.Next(scenario.Reply("The draft has the second comment."))
+		s.Prompt(admin, chat.ID, "And now?")
+		s.AwaitTurnEnded(chat.ID)
+		require.Contains(t, lastRequest(), accepted)
+		require.NotContains(t, lastRequest(), rejected)
+	})
+
 	t.Run("ToolOutsideTheListIsRefused", func(t *testing.T) {
 		s := base.For(t)
 		s.Model.Reset()
