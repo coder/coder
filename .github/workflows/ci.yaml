@@ -819,7 +819,7 @@ jobs:
           # smaller GitHub-hosted runners.
           test-parallelism-packages: ${{ github.repository_owner == 'coder' && '16' || '8' }}
           # With 16 tests at once per package the cores are full either way,
-          # so each test only waits longer and more of them miss a time limit.
+          # so each test only takes longer and gets closer to its time limit.
           test-parallelism-tests: "8"
           # By default, run tests with cache for improved speed (possibly at the expense of correctness).
           # On main, run tests without cache for the inverse.
