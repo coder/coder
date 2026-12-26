@@ -1,4 +1,3 @@
-import { ChevronLeftIcon } from "lucide-react";
 import { createContext, useContext, useRef, useState } from "react";
 import { Link as RouterLink } from "react-router";
 import type {
@@ -15,14 +14,9 @@ import {
 	Topbar,
 	TopbarData,
 	TopbarDivider,
-	TopbarIconButton,
 } from "#/components/FullPageLayout/Topbar";
+import { TopbarBackLink } from "#/components/FullPageLayout/TopbarBackLink";
 import { Loader } from "#/components/Loader/Loader";
-import {
-	Tooltip,
-	TooltipContent,
-	TooltipTrigger,
-} from "#/components/Tooltip/Tooltip";
 import { TemplateFileTree } from "#/modules/templates/TemplateFiles/TemplateFileTree";
 import { ChatPanel } from "./ChatPanel";
 import { CheckBadge, CodePanel } from "./CodePanel";
@@ -99,16 +93,7 @@ export const TemplateAIEditPageView: React.FC<TemplateAIEditPageViewProps> = (
 		<div className="flex h-screen flex-col">
 			<Topbar className="grid grid-cols-[1fr_2fr_1fr]">
 				<div>
-					<Tooltip>
-						<TooltipTrigger asChild>
-							<TopbarIconButton asChild>
-								<RouterLink to={templateLink} aria-label="Back to the template">
-									<ChevronLeftIcon />
-								</RouterLink>
-							</TopbarIconButton>
-						</TooltipTrigger>
-						<TooltipContent side="bottom">Back to the template</TooltipContent>
-					</Tooltip>
+					<TopbarBackLink to={templateLink} label="Back to the template" />
 				</div>
 				<TopbarData>
 					<RouterLink
