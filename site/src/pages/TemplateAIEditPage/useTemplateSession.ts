@@ -10,6 +10,7 @@ import {
 	resolveTemplateDraftProposal,
 	startTemplateDraftCheck,
 	templateDraft,
+	templateDraftFiles,
 	templateDraftProposal,
 	templateSessionMessages,
 } from "#/api/queries/templateDrafts";
@@ -29,7 +30,8 @@ import {
 
 const POLL_INTERVAL_MS = 1500;
 
-const NO_FILES: readonly TemplateDraftFileDiff[] = [];
+const NO_CHANGES: readonly TemplateDraftFileDiff[] = [];
+const NO_FILES: Readonly<Record<string, string>> = {};
 
 /** The first error of several queries or mutations, in the order given. */
 const firstError = (...errors: unknown[]): unknown =>
@@ -54,9 +56,9 @@ const readProposal = (
 	diff: TemplateDraftDiff | undefined,
 ): readonly TemplateDraftFileDiff[] => {
 	if (!draft?.has_proposal) {
-		return NO_FILES;
+		return NO_CHANGES;
 	}
-	return diff?.files ?? NO_FILES;
+	return diff?.files ?? NO_CHANGES;
 };
 
 const useSessionQueries = (chatId: string) => {
@@ -83,29 +85,54 @@ const useSessionQueries = (chatId: string) => {
 		// A check the user started runs with no turn, so it is polled as well.
 		refetchInterval: (query) => pollDraft(isBusy, query.state.data),
 	});
+	const filesQuery = useQuery({
+		...templateDraftFiles(chatId, revision),
+		...live,
+	});
 	const proposalQuery = useQuery({
 		...templateDraftProposal(chatId, revision),
 		...live,
 		enabled: draftQuery.data?.has_proposal === true,
 	});
-	return { chatQuery, messagesQuery, draftQuery, proposalQuery, isBusy };
+	return {
+		chatQuery,
+		messagesQuery,
+		draftQuery,
+		filesQuery,
+		proposalQuery,
+		isBusy,
+	};
 };
 
 /** What the server knows about a template session, as the page shows it. */
 export const useSessionState = (chatId: string) => {
-	const { chatQuery, messagesQuery, draftQuery, proposalQuery, isBusy } =
-		useSessionQueries(chatId);
+	const {
+		chatQuery,
+		messagesQuery,
+		draftQuery,
+		filesQuery,
+		proposalQuery,
+		isBusy,
+	} = useSessionQueries(chatId);
+	const hasProposal = draftQuery.data?.has_proposal === true;
 	const page = messagesQuery.data;
 	const messages = page?.messages ?? [];
 	const sessionError = firstError(
 		chatQuery.error,
 		messagesQuery.error,
 		draftQuery.error,
+		filesQuery.error,
 	);
 
 	return {
 		isLoading: page === undefined,
-		loadError: firstError(sessionError, proposalQuery.error),
+		// The proposal query stops when the proposal is accepted or rejected,
+		// and react-query keeps the error of its last fetch. That error is
+		// about a proposal that no longer waits, so it is not shown.
+		loadError: firstError(
+			sessionError,
+			hasProposal ? proposalQuery.error : undefined,
+		),
 		isUnavailable: page === undefined && Boolean(sessionError),
 		notReady: undefined,
 		draft: draftQuery.data,
@@ -114,7 +141,9 @@ export const useSessionState = (chatId: string) => {
 		isBusy,
 		checkProgress: readCheckProgress(messages),
 		chatError: readChatError(chatQuery.data),
+		files: filesQuery.data?.files ?? NO_FILES,
 		proposal: readProposal(draftQuery.data, proposalQuery.data),
+		proposalCheck: hasProposal ? draftQuery.data?.proposal_check : undefined,
 	};
 };
 

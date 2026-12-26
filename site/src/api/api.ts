@@ -3519,6 +3519,18 @@ class ExperimentalApiMethods {
 		return response.data;
 	};
 
+	getChatTemplateDraftFiles = async (
+		chatId: string,
+		state: TypesGen.TemplateDraftFileState,
+		signal?: AbortSignal,
+	): Promise<TypesGen.TemplateDraftFiles> => {
+		const response = await this.axios.get<TypesGen.TemplateDraftFiles>(
+			`/api/v2/chats/${encodePathSegment(chatId)}/template-draft/files`,
+			{ params: { state }, signal },
+		);
+		return response.data;
+	};
+
 	getChatTemplateDraftProposal = async (
 		chatId: string,
 		signal?: AbortSignal,
