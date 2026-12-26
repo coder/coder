@@ -25,7 +25,6 @@ import type {
 import { ErrorAlert } from "#/components/Alert/ErrorAlert";
 import { Loader } from "#/components/Loader/Loader";
 import { toast } from "#/components/Toaster/toast";
-import { useDashboard } from "#/modules/dashboard/useDashboard";
 import { linkToTemplate, useLinks } from "#/modules/navigation";
 import { RequirePermission } from "#/modules/permissions/RequirePermission";
 import {
@@ -41,7 +40,6 @@ import { TemplateVersionEditor } from "./TemplateVersionEditor";
 
 const TemplateVersionEditorPage: React.FC = () => {
 	const getLink = useLinks();
-	const { experiments } = useDashboard();
 	const queryClient = useQueryClient();
 	const navigate = useNavigate();
 	const {
@@ -177,7 +175,6 @@ const TemplateVersionEditorPage: React.FC = () => {
 				<Loader fullscreen />
 			) : (
 				<TemplateVersionEditor
-					canEditWithAI={experiments.includes("ai-template-writing")}
 					activePath={activePath}
 					onActivePathChange={onActivePathChange}
 					template={templateQuery.data}
