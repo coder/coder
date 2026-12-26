@@ -79,8 +79,8 @@ func NewRouter(ctx context.Context, providers []provider.Provider, logger slog.L
 		}
 
 		passthrough := inflight.Middleware(http.StripPrefix(prov.RoutePrefix(), aibridge.NewPassthroughHandler(prov, logger.Named(fmt.Sprintf("passthrough.%s", prov.Name())), m, tracer)))
-		for _, path := range prov.PassthroughRoutes() {
-			pattern, err := url.JoinPath(prov.RoutePrefix(), path)
+		for _, route := range prov.PassthroughRoutes() {
+			pattern, err := route.MountPattern(prov.RoutePrefix())
 			if err != nil {
 				return nil, xerrors.Errorf("configure provider %q passthrough route: %w", prov.Name(), err)
 			}

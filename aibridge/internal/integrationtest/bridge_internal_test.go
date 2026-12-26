@@ -1077,6 +1077,160 @@ func TestAWSBedrockIntegration(t *testing.T) {
 		}
 	})
 
+	t.Run("mantle passthrough", func(t *testing.T) {
+		t.Parallel()
+
+		const (
+			userKey = "user-bedrock-api-key-passthrough"
+			catalog = `{"object":"list","data":[{"id":"openai.gpt-5.6-luna"},{"id":"anthropic.claude-sonnet-5"}]}`
+		)
+		for _, tc := range []struct {
+			name       string
+			basePath   string
+			route      string
+			wantURI    string
+			body       string
+			response   string
+			clientAuth http.Header
+			wantBearer bool
+		}{
+			{
+				name: "list models", basePath: "/anthropic",
+				route: "/v1/models", wantURI: "/v1/models", response: catalog,
+			},
+			{
+				name: "get model through proxy", basePath: "/tenant%2Fone/openai/v1/",
+				route: "/v1/models/openai.gpt-5.6-luna", wantURI: "/tenant%2Fone/v1/models/openai.gpt-5.6-luna",
+				response: `{"id":"openai.gpt-5.6-luna"}`,
+			},
+			{
+				name: "vendor-named prefix", basePath: "/openai/anthropic",
+				route: "/v1/models?limit=2", wantURI: "/openai/v1/models?limit=2", response: catalog,
+			},
+			{
+				name: "x-api-key takes precedence", basePath: "/anthropic",
+				route: "/v1/models", wantURI: "/v1/models", response: catalog,
+				clientAuth: http.Header{"X-Api-Key": {userKey}, "Authorization": {"Bearer other"}}, wantBearer: true,
+			},
+			{
+				name: "bearer", basePath: "/anthropic",
+				route: "/v1/models", wantURI: "/v1/models", response: catalog,
+				clientAuth: http.Header{"Authorization": {"Bearer " + userKey}}, wantBearer: true,
+			},
+			{
+				name:  "non-bearer authorization",
+				route: "/v1/models", wantURI: "/v1/models", response: catalog,
+				clientAuth: http.Header{"Authorization": {"Basic dXNlcjpwYXNz"}},
+			},
+			{
+				name: "count tokens", basePath: "/anthropic",
+				route: "/v1/messages/count_tokens", wantURI: "/anthropic/v1/messages/count_tokens",
+				body:     `{"model":"anthropic.claude-sonnet-5","messages":[{"role":"user","content":"hi"}]}`,
+				response: `{"input_tokens":1}`,
+			},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+
+				ctx, cancel := context.WithTimeout(t.Context(), testutil.WaitLong)
+				t.Cleanup(cancel)
+
+				method := http.MethodGet
+				if tc.body != "" {
+					method = http.MethodPost
+				}
+				upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					if r.Method != method || r.RequestURI != tc.wantURI {
+						http.Error(w, "no Mantle route for "+r.Method+" "+r.RequestURI, http.StatusNotFound)
+						return
+					}
+					body, err := io.ReadAll(r.Body)
+					assert.NoError(t, err)
+					assert.Equal(t, tc.body, string(body))
+					assert.Contains(t, r.UserAgent(), awssig.PRMUserAgent)
+					assert.Empty(t, r.Header.Get("X-Api-Key"))
+					// An egress proxy can change forwarding headers after signing.
+					r.Header.Add("X-Forwarded-For", "10.255.0.1")
+					if tc.wantBearer {
+						assert.Equal(t, "Bearer "+userKey, r.Header.Get("Authorization"))
+						assert.Empty(t, r.Header.Get("X-Amz-Date"))
+					} else if !validBedrockSignature(r, body, "bedrock-mantle") {
+						http.Error(w, "invalid Mantle signature", http.StatusForbidden)
+						return
+					}
+					_, _ = io.WriteString(w, tc.response)
+				}))
+				t.Cleanup(upstream.Close)
+
+				cfg := bedrockCfg(upstream.URL + tc.basePath)
+				cfg.Protocol = config.BedrockProtocolMantle
+				bridge := newBridgeTestServer(ctx, t, upstream.URL,
+					withCustomProvider(aibridgetest.NewBedrockProvider(t, config.Anthropic{}, *cfg)))
+				resp, err := bridge.makeRequest(t, method, "/bedrock"+tc.route, []byte(tc.body), tc.clientAuth)
+				require.NoError(t, err)
+				defer resp.Body.Close()
+				body, err := io.ReadAll(resp.Body)
+				require.NoError(t, err)
+				require.Equal(t, http.StatusOK, resp.StatusCode, "%s", body)
+				require.JSONEq(t, tc.response, string(body))
+			})
+		}
+	})
+
+	// Mantle passthrough requests carry the provider's AWS credentials, so
+	// only the method each documented operation needs may reach the upstream.
+	t.Run("mantle passthrough methods", func(t *testing.T) {
+		t.Parallel()
+
+		for _, tc := range []struct {
+			name   string
+			method string
+			route  string
+			body   string
+			served bool
+		}{
+			// Shows the rejections below are due to the method or route.
+			{name: "list models", method: http.MethodGet, route: "/v1/models", served: true},
+			{name: "delete model", method: http.MethodDelete, route: "/v1/models/some-model"},
+			{name: "create model", method: http.MethodPost, route: "/v1/models", body: `{}`},
+			{name: "get count tokens", method: http.MethodGet, route: "/v1/messages/count_tokens"},
+			{name: "event logging", method: http.MethodPost, route: "/api/event_logging/batch", body: `{}`},
+		} {
+			for _, proxy := range []bool{false, true} {
+				t.Run(fmt.Sprintf("%s/proxy=%t", tc.name, proxy), func(t *testing.T) {
+					t.Parallel()
+
+					ctx, cancel := context.WithTimeout(t.Context(), testutil.WaitLong)
+					t.Cleanup(cancel)
+
+					var upstreamCalls atomic.Int32
+					upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+						upstreamCalls.Add(1)
+						_, _ = io.WriteString(w, `{}`)
+					}))
+					t.Cleanup(upstream.Close)
+
+					cfg := bedrockCfg(upstream.URL + "/anthropic")
+					cfg.Protocol = config.BedrockProtocolMantle
+					bridge := newBridgeTestServer(ctx, t, upstream.URL,
+						withCustomProvider(aibridgetest.NewBedrockProvider(t, config.Anthropic{}, *cfg)),
+						withProxyMode(proxy))
+					resp, err := bridge.makeRequest(t, tc.method, "/bedrock"+tc.route, []byte(tc.body))
+					require.NoError(t, err)
+					defer resp.Body.Close()
+
+					if tc.served {
+						require.Equal(t, http.StatusOK, resp.StatusCode)
+						require.EqualValues(t, 1, upstreamCalls.Load())
+						return
+					}
+					require.Equal(t, http.StatusNotFound, resp.StatusCode)
+					require.Zero(t, upstreamCalls.Load(), "request must not reach the upstream")
+				})
+			}
+		}
+	})
+
 	// Tests that Bedrock-incompatible fields are stripped and adaptive thinking
 	// is handled correctly per model. Different Bedrock model names trigger
 	// different behavior for beta flag filtering and field stripping.
@@ -1255,57 +1409,10 @@ func TestAWSBedrockIntegration(t *testing.T) {
 			"X-Forwarded-Proto": {"https"},
 		}
 
-		// Credentials used for both the Bedrock config and the mock's
-		// signature re-verification.
-		accessKey := "test-access-key"
-		secretKey := "test-secret-key"
-		region := "us-west-2"
-
 		var signatureValid atomic.Bool
-
-		// Mock Bedrock endpoint (simulates AWS). The OnRequest callback
-		// re-signs the received request using only the declared
-		// SignedHeaders and stores whether the signatures match.
 		fixResp := testutil.NewFixtureResponse(fix)
 		fixResp.OnRequest = func(r *http.Request, body []byte) {
-			authHeader := r.Header.Get("Authorization")
-			// Passthrough requests have no SigV4 auth; skip verification.
-			if !strings.HasPrefix(authHeader, "AWS4-HMAC-SHA256") {
-				return
-			}
-			originalSig := extractSigV4Field(authHeader, "Signature=")
-
-			// Rebuild the request the way AWS would: keep only
-			// the declared SignedHeaders.
-			signedHeaders := strings.Split(extractSigV4Field(authHeader, "SignedHeaders="), ";")
-			verifyReq := r.Clone(r.Context())
-			verifyReq.Header.Del("Authorization")
-			for h := range verifyReq.Header {
-				if !slices.Contains(signedHeaders, strings.ToLower(h)) {
-					verifyReq.Header.Del(h)
-				}
-			}
-			// Restore ContentLength: Go's HTTP server parses it
-			// from the request but does not put it in r.Header;
-			// the SigV4 signer reads the struct field.
-			verifyReq.ContentLength = int64(len(body))
-
-			// Re-sign with the same credentials, body hash, and
-			// timestamp. SigV4 derives the signature from all three,
-			// so any difference means a header was altered in transit.
-			signingTime, err := time.Parse("20060102T150405Z", verifyReq.Header.Get("X-Amz-Date"))
-			require.NoError(t, err)
-			bodyHash := sha256.Sum256(body)
-			err = v4signer.NewSigner().SignHTTP(
-				ctx,
-				aws.Credentials{AccessKeyID: accessKey, SecretAccessKey: secretKey},
-				verifyReq, hex.EncodeToString(bodyHash[:]),
-				"bedrock", region, signingTime,
-			)
-			require.NoError(t, err)
-
-			recomputedSig := extractSigV4Field(verifyReq.Header.Get("Authorization"), "Signature=")
-			signatureValid.Store(originalSig == recomputedSig)
+			signatureValid.Store(validBedrockSignature(r, body, "bedrock"))
 		}
 		mockBedrock := testutil.NewMockUpstream(ctx, t, fixResp)
 		mockBedrock.AllowOverflow = true
@@ -1337,9 +1444,6 @@ func TestAWSBedrockIntegration(t *testing.T) {
 		t.Cleanup(mockEgressProxy.Close)
 
 		bCfg := bedrockCfg(mockEgressProxy.URL)
-		bCfg.AccessKey = accessKey
-		bCfg.AccessKeySecret = secretKey
-		bCfg.Region = region
 
 		bridgeServer := newBridgeTestServer(ctx, t, mockEgressProxy.URL,
 			withCustomProvider(aibridgetest.NewAnthropicProvider(t, anthropicCfg(mockEgressProxy.URL, mockEgressProxy.Client(), apiKey), bCfg)),
@@ -1361,10 +1465,8 @@ func TestAWSBedrockIntegration(t *testing.T) {
 					"was included in the signed-headers set")
 		})
 
-		// Passthrough routes use httputil.ReverseProxy, which forwards
-		// the request as-is without SigV4 signing, so proxy headers
-		// are safe to include. ReverseProxy sets its own X-Forwarded-*
-		// headers via SetXForwarded. This verifies they arrive upstream.
+		// Unlike Mantle, InvokeModel leaves passthrough requests unsigned,
+		// so ReverseProxy's own X-Forwarded-* headers arrive upstream.
 		t.Run("passthrough proxy sets own forwarded headers", func(t *testing.T) {
 			resp, err := bridgeServer.makeRequest(t, http.MethodGet, "/anthropic/v1/models", nil, proxyHeaders)
 			require.NoError(t, err)
@@ -3795,6 +3897,29 @@ func TestActorHeaders(t *testing.T) {
 			})
 		}
 	}
+}
+
+// validBedrockSignature re-signs the wire request, including the final path,
+// query and body. Ignore headers added in transit that the caller didn't sign.
+func validBedrockSignature(r *http.Request, body []byte, service string) bool {
+	auth := r.Header.Get("Authorization")
+	signedHeaders := strings.Split(extractSigV4Field(auth, "SignedHeaders="), ";")
+	verify := r.Clone(r.Context())
+	for h := range verify.Header {
+		if !slices.Contains(signedHeaders, strings.ToLower(h)) {
+			verify.Header.Del(h)
+		}
+	}
+	verify.ContentLength = int64(len(body))
+	signingTime, err := time.Parse("20060102T150405Z", r.Header.Get("X-Amz-Date"))
+	if err != nil {
+		return false
+	}
+	hash := sha256.Sum256(body)
+	cfg := bedrockCfg("")
+	creds := aws.Credentials{AccessKeyID: cfg.AccessKey, SecretAccessKey: cfg.AccessKeySecret}
+	err = v4signer.NewSigner().SignHTTP(r.Context(), creds, verify, hex.EncodeToString(hash[:]), service, cfg.Region, signingTime)
+	return err == nil && auth == verify.Header.Get("Authorization")
 }
 
 // extractSigV4Field extracts a named field from an AWS SigV4

@@ -104,14 +104,14 @@ func NewRequestBridge(ctx context.Context, providers []provider.Provider, rec re
 		// We have to whitelist the known-safe routes because an API key with elevated privileges (i.e. admin) might be
 		// configured, so we should just reverse-proxy known-safe routes.
 		ftr := NewPassthroughHandler(prov, logger.Named(fmt.Sprintf("passthrough.%s", prov.Name())), m, tracer)
-		for _, path := range prov.PassthroughRoutes() {
-			route, err := url.JoinPath(prov.RoutePrefix(), path)
+		for _, passthrough := range prov.PassthroughRoutes() {
+			route, err := passthrough.MountPattern(prov.RoutePrefix())
 			if err != nil {
 				logger.Error(ctx, "failed to join path",
 					slog.Error(err),
 					slog.F("provider", providerName),
 					slog.F("prefix", prov.RoutePrefix()),
-					slog.F("path", path),
+					slog.F("path", passthrough.Path),
 				)
 				return nil, xerrors.Errorf("failed to configure provider '%v': failed to join passed through path: %w", providerName, err)
 			}
