@@ -352,7 +352,7 @@ func TestCheck_FailedProposalCannotBeAccepted(t *testing.T) {
 	chat := s.OpenSession(admin, template.ID)
 	ctx := testutil.Context(t, testutil.WaitSuperLong)
 
-	brokenTF := mainTF + `resource "docker_container" "dev" { colour = "blue" }
+	brokenTF := mainTF + `resource "docker_container" "dev" { color = "blue" }
 `
 	draft, err := admin.Client.ProposeTemplateDraft(ctx, chat.ID, codersdk.ProposeTemplateDraftRequest{
 		Changes: []codersdk.TemplateDraftFileChange{{Path: "main.tf", Content: ptr(brokenTF)}},
@@ -363,7 +363,7 @@ func TestCheck_FailedProposalCannotBeAccepted(t *testing.T) {
 	s.Provisioner.Next(scenario.ImportFailsWithLogs(
 		"terraform plan: exit status 1",
 		"Error: Unsupported argument",
-		`on main.tf line 2: An argument named "colour" is not expected here.`,
+		`on main.tf line 2: An argument named "color" is not expected here.`,
 	))
 	check, err := admin.Client.StartTemplateDraftCheck(ctx, chat.ID)
 	require.NoError(t, err)
@@ -374,7 +374,7 @@ func TestCheck_FailedProposalCannotBeAccepted(t *testing.T) {
 	require.Contains(t, check.Error, "terraform plan: exit status 1")
 	require.Equal(t, []string{
 		"Error: Unsupported argument",
-		`on main.tf line 2: An argument named "colour" is not expected here.`,
+		`on main.tf line 2: An argument named "color" is not expected here.`,
 	}, check.ErrorLogs, "the check reports what Terraform said is wrong")
 
 	draft, err = admin.Client.TemplateDraft(ctx, chat.ID)

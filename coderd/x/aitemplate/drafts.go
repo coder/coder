@@ -413,14 +413,14 @@ func (d *Drafts) Check(ctx context.Context, chatID, checkID uuid.UUID) (Check, e
 // have not been checked.
 func (d *Drafts) ProposalCheck(ctx context.Context, draft database.TemplateDraft) (*Check, error) {
 	if !draft.ProposalFileID.Valid {
-		return nil, nil
+		return nil, nil //nolint:nilnil // No proposal waits, so no check exists.
 	}
 	jobID, err := d.DB.GetNewestTemplateDraftCheckJobID(ctx, database.GetNewestTemplateDraftCheckJobIDParams{
 		TemplateID: draft.TemplateID,
 		FileID:     draft.ProposalFileID.UUID,
 	})
 	if errors.Is(err, sql.ErrNoRows) {
-		return nil, nil
+		return nil, nil //nolint:nilnil // The proposal has not been checked.
 	}
 	if err != nil {
 		return nil, xerrors.Errorf("get newest check of the proposal: %w", err)
