@@ -210,14 +210,14 @@ func TestAgent(t *testing.T) {
 			scenario.ImportFailsWithLogs(
 				"terraform plan: exit status 1",
 				"Error: Unsupported argument",
-				`on main.tf line 2: An argument named "colour" is not expected here.`,
+				`on main.tf line 2: An argument named "color" is not expected here.`,
 			),
 			scenario.ImportPasses(),
 		)
 		s.Model.Next(
-			editCall(t, "main.tf", "", mainTF+"colour = \"blue\"\n"),
+			editCall(t, "main.tf", "", mainTF+"color = \"blue\"\n"),
 			scenario.CallTool(chattool.CheckTemplateToolName, `{}`),
-			editCall(t, "main.tf", "colour = \"blue\"\n", ""),
+			editCall(t, "main.tf", "color = \"blue\"\n", ""),
 			scenario.CallTool(chattool.CheckTemplateToolName, `{}`),
 			scenario.Reply("I removed the argument that Terraform refused."),
 		)
@@ -226,14 +226,14 @@ func TestAgent(t *testing.T) {
 
 		requests := s.Model.Requests()
 		require.Len(t, requests, 5)
-		require.Contains(t, requests[2].LastMessage(), `An argument named \"colour\" is not expected here.`,
+		require.Contains(t, requests[2].LastMessage(), `An argument named \"color\" is not expected here.`,
 			"the model receives what Terraform said is wrong, not only that it failed")
 
 		checks := checkResults(t, s, admin, chat)
 		require.Len(t, checks, 2)
 		require.Equal(t, []string{
 			"Error: Unsupported argument",
-			`on main.tf line 2: An argument named "colour" is not expected here.`,
+			`on main.tf line 2: An argument named "color" is not expected here.`,
 		}, checks[0].ErrorLogs)
 		require.Empty(t, checks[1].ErrorLogs)
 	})
