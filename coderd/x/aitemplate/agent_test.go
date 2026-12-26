@@ -288,6 +288,17 @@ func TestAgent(t *testing.T) {
 		s.AwaitTurnEnded(chat.ID)
 		require.Contains(t, lastRequest(), accepted)
 		require.NotContains(t, lastRequest(), rejected)
+
+		_, err = admin.Client.EditTemplateDraftFiles(ctx, chat.ID, codersdk.EditTemplateDraftFilesRequest{
+			Changes: []codersdk.TemplateDraftFileChange{{Path: "main.tf", Content: ptr(mainTF + "# by hand\n")}},
+		})
+		require.NoError(t, err)
+		s.Model.Next(scenario.Reply("You changed the comment."))
+		s.Prompt(admin, chat.ID, "And after my edit?")
+		s.AwaitTurnEnded(chat.ID)
+		require.NotContains(t, lastRequest(), rejected,
+			"a hand edit after an accept is not a rejection of the proposal")
+		require.NotContains(t, lastRequest(), accepted)
 	})
 
 	t.Run("ToolOutsideTheListIsRefused", func(t *testing.T) {

@@ -56,6 +56,10 @@ type TemplateEditResult struct {
 	// ProposalID names the files of the proposal as they are after this
 	// edit.
 	ProposalID uuid.UUID `json:"proposal_id"`
+	// AcceptedID names the accepted files the proposal was made on. A
+	// later turn compares both IDs with the draft to tell an accepted
+	// proposal from a rejected one.
+	AcceptedID uuid.UUID `json:"accepted_id"`
 }
 
 // TemplateDraftToolsOptions configures the tools of a template writing
@@ -164,6 +168,7 @@ func editTemplateFilesTool(opts TemplateDraftToolsOptions) fantasy.AgentTool {
 				ChangedFiles: changed,
 				Proposal:     "waiting for the user to accept or reject",
 				ProposalID:   draft.ProposalFileID.UUID,
+				AcceptedID:   draft.AcceptedFileID,
 			}), nil
 		},
 	)

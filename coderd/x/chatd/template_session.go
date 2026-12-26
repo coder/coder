@@ -114,7 +114,7 @@ func (p *Server) loadTemplateSession(
 // The answer is read from the stored tool results and the draft, so it
 // survives a restart and is the same on every turn until the next edit.
 func templateDecisionNote(messages []database.ChatMessage, draft database.TemplateDraft) string {
-	var proposalID uuid.UUID
+	var proposalID, acceptedID uuid.UUID
 	for _, msg := range messages {
 		if msg.Deleted || msg.Compressed || msg.Role != database.ChatMessageRoleTool {
 			continue
@@ -132,6 +132,7 @@ func templateDecisionNote(messages []database.ChatMessage, draft database.Templa
 				var result chattool.TemplateEditResult
 				if err := json.Unmarshal(part.Result, &result); err == nil {
 					proposalID = result.ProposalID
+					acceptedID = result.AcceptedID
 				}
 			case chattool.CheckTemplateToolName:
 				var result chattool.TemplateCheckResult
@@ -152,8 +153,13 @@ func templateDecisionNote(messages []database.ChatMessage, draft database.Templa
 		return ""
 	case draft.AcceptedFileID == proposalID:
 		return templateProposalAcceptedNote
-	default:
+	case draft.AcceptedFileID == acceptedID:
 		return templateProposalRejectedNote
+	default:
+		// The user has changed the accepted files by hand since. The
+		// draft no longer shows what they decided, so say nothing rather
+		// than guess. The hand edit note makes the model read the files.
+		return ""
 	}
 }
 
