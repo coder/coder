@@ -28,6 +28,7 @@ UPDATE
 	template_drafts
 SET
 	proposal_file_id = @proposal_file_id :: uuid,
+	proposal_summary = @proposal_summary,
 	updated_at = @updated_at
 WHERE
 	chat_id = @chat_id
@@ -46,6 +47,11 @@ SET
 		ELSE accepted_file_id
 	END,
 	proposal_file_id = NULL,
+	accepted_summaries = CASE
+		WHEN @accept :: boolean AND proposal_summary <> '' THEN array_append(accepted_summaries, proposal_summary)
+		ELSE accepted_summaries
+	END,
+	proposal_summary = '',
 	updated_at = @updated_at
 WHERE
 	chat_id = @chat_id

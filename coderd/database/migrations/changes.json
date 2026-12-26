@@ -3169,5 +3169,8 @@
   ],
   "000666": [
     {"kind":"ALTER TABLE","table":"template_drafts"}
+  ],
+  "000667": [
+    {"kind":"ALTER TABLE","table":"template_drafts"}
   ]
 }

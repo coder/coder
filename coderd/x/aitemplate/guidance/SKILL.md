@@ -26,6 +26,13 @@ How to work:
 4. When the check passes, tell the user in a few sentences what you changed
    and why. Name every file you changed.
 
+Every edit needs a `summary`: one short sentence that says what the whole
+proposed change does. The user sees it as the message of the published
+version, so write it for them, not for yourself.
+
+The user can also edit the files by hand. You are told when they did. Read
+the files again before you edit, and keep their changes.
+
 The user cannot accept a proposal whose last check failed. If you cannot
 fix a failed check, say so, say what the error is, and tell the user to
 reject the proposal. Do not tell them to accept it.

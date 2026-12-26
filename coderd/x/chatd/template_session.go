@@ -28,15 +28,25 @@ type templateSession struct {
 	tools  []fantasy.AgentTool
 	// failedChecks is how many checks have failed for the current prompt.
 	failedChecks int
+	// handEdited is true when the user changed files by hand and the agent
+	// has not read the files since.
+	handEdited bool
 	// decisionNote tells the model what the user decided about its last
 	// proposal. It is empty when the proposal still waits or when the chat
 	// has made none.
 	decisionNote string
 }
 
+// ErrTemplateWritingDisabled ends a turn of a template writing chat when the
+// deployment has turned template writing off.
+var ErrTemplateWritingDisabled = xerrors.New("AI template writing is turned off on this deployment")
+
 // ErrTemplateWritingExperimentOff ends a turn of a template writing chat
 // while the experiment is off.
 var ErrTemplateWritingExperimentOff = xerrors.New("AI template writing needs the ai-template-writing experiment, which is off on this deployment")
+
+const templateHandEditNote = "The user has changed the template files by hand since you last read them. " +
+	"Call " + chattool.ReadTemplateFilesToolName + " before you edit, and keep the user's changes."
 
 const (
 	templateProposalAcceptedNote = "The user accepted your last proposal. Its changes are now part of the draft."
@@ -71,6 +81,12 @@ func (p *Server) loadTemplateSession(
 		// here, before the provider is called. Trying again cannot help.
 		return templateSession{}, errors.Join(errTerminalGeneration, ErrTemplateWritingExperimentOff)
 	}
+	if p.templateWritingDisabled {
+		// The switch is read on every turn, so a chat that was opened before
+		// the deployment turned the feature off stops here, before the
+		// provider is called. Trying again cannot help.
+		return templateSession{}, errors.Join(errTerminalGeneration, ErrTemplateWritingDisabled)
+	}
 	failedChecks, err := failedTemplateChecks(promptRows)
 	if err != nil {
 		return templateSession{}, err
@@ -85,6 +101,7 @@ func (p *Server) loadTemplateSession(
 			Clock:        p.clock,
 		}),
 		failedChecks: failedChecks,
+		handEdited:   draft.HandEdited,
 		decisionNote: templateDecisionNote(promptRows, draft),
 	}, nil
 }
@@ -97,7 +114,7 @@ func (p *Server) loadTemplateSession(
 // The answer is read from the stored tool results and the draft, so it
 // survives a restart and is the same on every turn until the next edit.
 func templateDecisionNote(messages []database.ChatMessage, draft database.TemplateDraft) string {
-	var proposalID uuid.UUID
+	var proposalID, acceptedID uuid.UUID
 	for _, msg := range messages {
 		if msg.Deleted || msg.Compressed || msg.Role != database.ChatMessageRoleTool {
 			continue
@@ -115,6 +132,7 @@ func templateDecisionNote(messages []database.ChatMessage, draft database.Templa
 				var result chattool.TemplateEditResult
 				if err := json.Unmarshal(part.Result, &result); err == nil {
 					proposalID = result.ProposalID
+					acceptedID = result.AcceptedID
 				}
 			case chattool.CheckTemplateToolName:
 				var result chattool.TemplateCheckResult
@@ -135,8 +153,13 @@ func templateDecisionNote(messages []database.ChatMessage, draft database.Templa
 		return ""
 	case draft.AcceptedFileID == proposalID:
 		return templateProposalAcceptedNote
-	default:
+	case draft.AcceptedFileID == acceptedID:
 		return templateProposalRejectedNote
+	default:
+		// The user has changed the accepted files by hand since. The
+		// draft no longer shows what they decided, so say nothing rather
+		// than guess. The hand edit note makes the model read the files.
+		return ""
 	}
 }
 

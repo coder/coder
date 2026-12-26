@@ -218,9 +218,10 @@ type Server struct {
 	quickgenParamRejections sync.Map
 
 	// Configuration
-	inFlightChatStaleAfter time.Duration
-	streamSilenceTimeout   time.Duration
-	chatLimits             Limits
+	inFlightChatStaleAfter  time.Duration
+	streamSilenceTimeout    time.Duration
+	chatLimits              Limits
+	templateWritingDisabled bool
 }
 
 // stripAdvisorGuidanceBlock removes any system message whose text content
@@ -1327,6 +1328,9 @@ type Config struct {
 	Auditor               *atomic.Pointer[audit.Auditor]
 	// Limits are the deployment chat limits.
 	Limits Limits
+	// TemplateWritingDisabled makes every turn of a template writing chat
+	// end with ErrTemplateWritingDisabled.
+	TemplateWritingDisabled bool
 }
 
 // New creates a new chat processor with the required pubsub dependency.
@@ -1438,6 +1442,7 @@ func New(ps pubsub.Pubsub, cfg Config) (*Server, error) {
 		clock:                    clk,
 		recordingSem:             make(chan struct{}, limits.MaxConcurrentRecordingUploads),
 		chatLimits:               limits,
+		templateWritingDisabled:  cfg.TemplateWritingDisabled,
 	}
 	var chatAutoArchiveRecords prometheus.Counter
 	if cfg.PrometheusRegistry != nil {

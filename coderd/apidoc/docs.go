@@ -33462,6 +33462,10 @@ const docTemplate = `{
                     "items": {
                         "$ref": "#/definitions/codersdk.TemplateDraftFileChange"
                     }
+                },
+                "summary": {
+                    "description": "Summary is one sentence that says what the proposal does. It is used\nfor the suggested version message when the proposal is accepted.",
+                    "type": "string"
                 }
             }
         },
@@ -35570,6 +35574,10 @@ const docTemplate = `{
                     "description": "Set once the draft is published. A published draft cannot change.",
                     "type": "string",
                     "format": "uuid"
+                },
+                "suggested_version_message": {
+                    "description": "A version message built from the summaries of the accepted\nproposals.",
+                    "type": "string"
                 },
                 "template_id": {
                     "type": "string",

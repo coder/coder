@@ -176,14 +176,15 @@ func (api *API) writeTemplateDraft(ctx context.Context, rw http.ResponseWriter, 
 		return
 	}
 	out := codersdk.TemplateDraft{
-		ChatID:        draft.ChatID,
-		TemplateID:    draft.TemplateID,
-		BaseVersionID: draft.BaseVersionID,
-		HasProposal:   draft.ProposalFileID.Valid,
-		FilesChecked:  state.FilesChecked,
-		HandEdited:    draft.HandEdited,
-		CreatedAt:     draft.CreatedAt,
-		UpdatedAt:     draft.UpdatedAt,
+		ChatID:                  draft.ChatID,
+		TemplateID:              draft.TemplateID,
+		BaseVersionID:           draft.BaseVersionID,
+		HasProposal:             draft.ProposalFileID.Valid,
+		FilesChecked:            state.FilesChecked,
+		HandEdited:              draft.HandEdited,
+		SuggestedVersionMessage: aitemplate.VersionMessage(draft.AcceptedSummaries),
+		CreatedAt:               draft.CreatedAt,
+		UpdatedAt:               draft.UpdatedAt,
 	}
 	if state.LastCheck != nil {
 		check := convertTemplateDraftCheck(*state.LastCheck)
@@ -284,7 +285,7 @@ func (api *API) putTemplateDraftProposal(rw http.ResponseWriter, r *http.Request
 	for _, change := range req.Changes {
 		changes = append(changes, aitemplate.FileChange{Path: change.Path, Content: change.Content})
 	}
-	draft, err := api.templateDrafts().Propose(ctx, httpmw.ChatParam(r).ID, httpmw.APIKey(r).UserID, changes)
+	draft, err := api.templateDrafts().Propose(ctx, httpmw.ChatParam(r).ID, httpmw.APIKey(r).UserID, changes, req.Summary)
 	if err != nil {
 		writeTemplateDraftError(ctx, rw, err)
 		return

@@ -137,9 +137,10 @@ func (d *Drafts) Files(ctx context.Context, chatID uuid.UUID, state FileState) (
 }
 
 // Propose applies the changes to the accepted files and stores the result as
-// the draft's proposal. It fails with ErrProposalWaiting when a proposal
+// the draft's proposal. The summary is one sentence that says what the
+// proposal does. It is kept for the version message when the user accepts. It fails with ErrProposalWaiting when a proposal
 // already waits.
-func (d *Drafts) Propose(ctx context.Context, chatID, actorID uuid.UUID, changes []FileChange) (database.TemplateDraft, error) {
+func (d *Drafts) Propose(ctx context.Context, chatID, actorID uuid.UUID, changes []FileChange, summary string) (database.TemplateDraft, error) {
 	draft, err := d.Get(ctx, chatID)
 	if err != nil {
 		return database.TemplateDraft{}, err
@@ -147,21 +148,21 @@ func (d *Drafts) Propose(ctx context.Context, chatID, actorID uuid.UUID, changes
 	if draft.ProposalFileID.Valid {
 		return database.TemplateDraft{}, ErrProposalWaiting
 	}
-	return d.writeProposal(ctx, draft, actorID, changes)
+	return d.writeProposal(ctx, draft, actorID, changes, summary)
 }
 
 // Edit applies the changes to the draft's current files and stores the
 // result as the proposal. Unlike Propose it changes a proposal that already
 // waits, so an agent can edit, check and edit again before the user decides.
-func (d *Drafts) Edit(ctx context.Context, chatID, actorID uuid.UUID, changes []FileChange) (database.TemplateDraft, error) {
+func (d *Drafts) Edit(ctx context.Context, chatID, actorID uuid.UUID, changes []FileChange, summary string) (database.TemplateDraft, error) {
 	draft, err := d.Get(ctx, chatID)
 	if err != nil {
 		return database.TemplateDraft{}, err
 	}
-	return d.writeProposal(ctx, draft, actorID, changes)
+	return d.writeProposal(ctx, draft, actorID, changes, summary)
 }
 
-func (d *Drafts) writeProposal(ctx context.Context, draft database.TemplateDraft, actorID uuid.UUID, changes []FileChange) (database.TemplateDraft, error) {
+func (d *Drafts) writeProposal(ctx context.Context, draft database.TemplateDraft, actorID uuid.UUID, changes []FileChange, summary string) (database.TemplateDraft, error) {
 	if draft.ClosedAt.Valid {
 		return database.TemplateDraft{}, ErrDraftClosed
 	}
@@ -184,6 +185,7 @@ func (d *Drafts) writeProposal(ctx context.Context, draft database.TemplateDraft
 	updated, err := d.DB.SetTemplateDraftProposal(ctx, database.SetTemplateDraftProposalParams{
 		ChatID:                 draft.ChatID,
 		ProposalFileID:         proposalFileID,
+		ProposalSummary:        strings.TrimSpace(summary),
 		ExpectedProposalFileID: draft.ProposalFileID,
 		UpdatedAt:              dbtime.Now(),
 	})
