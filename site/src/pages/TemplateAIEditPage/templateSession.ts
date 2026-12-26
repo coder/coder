@@ -4,6 +4,7 @@ import {
 	type ChatToolResultPart,
 	type TemplateDraftCheckStatus,
 	TemplateDraftCheckStatuses,
+	type TemplateWritingNotReadyReason,
 } from "#/api/typesGenerated";
 
 /** Mirrors the limit the check tool enforces on the server. */
@@ -177,4 +178,60 @@ export const readCheckProgress = (
 		}
 	}
 	return progress;
+};
+
+export type NotReady = {
+	reason: TemplateWritingNotReadyReason;
+	/** The user is able to fix what is missing. */
+	canFix: boolean;
+};
+
+type NotReadyMessage = {
+	title: string;
+	detail: string;
+	/** Where the user can fix it. Absent when someone else has to. */
+	fix?: { to: string; label: string };
+};
+
+const ASK_ADMIN = "Ask an administrator to set this up.";
+
+/** What to tell a user who cannot start a template writing session. */
+export const describeNotReady = ({
+	reason,
+	canFix,
+}: NotReady): NotReadyMessage => {
+	switch (reason) {
+		case "disabled":
+			return {
+				title: "Template writing is turned off",
+				detail:
+					"An administrator turned off AI template writing for this deployment.",
+			};
+		case "no_provider":
+			return {
+				title: "No AI provider is set up",
+				detail: canFix
+					? "Add an AI provider to start writing templates with AI."
+					: `Template writing needs an AI provider. ${ASK_ADMIN}`,
+				fix: canFix
+					? { to: "/ai/settings/providers", label: "Add a provider" }
+					: undefined,
+			};
+		case "no_model":
+			return {
+				title: "No model is available",
+				detail: canFix
+					? "Enable a model to start writing templates with AI."
+					: `Template writing needs a model you can use. ${ASK_ADMIN}`,
+				fix: canFix
+					? { to: "/ai/settings/models", label: "Manage models" }
+					: undefined,
+			};
+		case "no_agents_access":
+			return {
+				title: "You do not have access to Coder Agents",
+				detail:
+					"Template writing uses Coder Agents. Ask an administrator for access.",
+			};
+	}
 };

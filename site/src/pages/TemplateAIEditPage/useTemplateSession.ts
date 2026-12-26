@@ -6,7 +6,9 @@ import {
 } from "react-query";
 import { chat, createChatMessage } from "#/api/queries/chats";
 import {
+	publishTemplateDraft,
 	resolveTemplateDraftProposal,
+	startTemplateDraftCheck,
 	templateDraft,
 	templateDraftFiles,
 	templateDraftProposal,
@@ -14,6 +16,8 @@ import {
 } from "#/api/queries/templateDrafts";
 import type {
 	Chat,
+	PublishTemplateDraftRequest,
+	Template,
 	TemplateDraft,
 	TemplateDraftDiff,
 	TemplateDraftFileDiff,
@@ -35,6 +39,9 @@ const firstError = (...errors: unknown[]): unknown =>
 
 const pollWhileBusy = (query: { state: { data?: Chat } }) =>
 	isChatBusy(query.state.data?.status) ? POLL_INTERVAL_MS : false;
+
+const pollDraft = (isBusy: boolean, draft: TemplateDraft | undefined) =>
+	isBusy || draft?.last_check?.status === "running" ? POLL_INTERVAL_MS : false;
 
 const readChatError = (current: Chat | undefined): string | undefined => {
 	if (current?.status !== "error") {
@@ -72,7 +79,12 @@ const useSessionQueries = (chatId: string) => {
 		...templateSessionMessages(chatId, revision),
 		...live,
 	});
-	const draftQuery = useQuery({ ...templateDraft(chatId, revision), ...live });
+	const draftQuery = useQuery({
+		...templateDraft(chatId, revision),
+		...live,
+		// A check the user started runs with no turn, so it is polled as well.
+		refetchInterval: (query) => pollDraft(isBusy, query.state.data),
+	});
 	const filesQuery = useQuery({
 		...templateDraftFiles(chatId, revision),
 		...live,
@@ -122,6 +134,8 @@ export const useSessionState = (chatId: string) => {
 			hasProposal ? proposalQuery.error : undefined,
 		),
 		isUnavailable: page === undefined && Boolean(sessionError),
+		notReady: undefined,
+		draft: draftQuery.data,
 		transcript: buildTranscript(messages),
 		hasOlderMessages: page?.hasMore ?? false,
 		isBusy,
@@ -134,23 +148,49 @@ export const useSessionState = (chatId: string) => {
 };
 
 /** What the user can do in a template session. */
-export const useSessionActions = (chatId: string) => {
+export const useSessionActions = (chatId: string, template: Template) => {
 	const queryClient = useQueryClient();
 	const sendMutation = useMutation(createChatMessage(queryClient, chatId));
 	const resolveMutation = useMutation(
 		resolveTemplateDraftProposal(queryClient, chatId),
 	);
-	const resolve = (decision: "accept" | "reject") => {
+	const checkMutation = useMutation(
+		startTemplateDraftCheck(queryClient, chatId),
+	);
+	const publishMutation = useMutation(
+		publishTemplateDraft(queryClient, chatId, template),
+	);
+	// Only the error of the newest action is shown.
+	const resetActionErrors = () => {
 		sendMutation.reset();
+		resolveMutation.reset();
+		checkMutation.reset();
+	};
+	const resolve = (decision: "accept" | "reject") => {
+		resetActionErrors();
 		resolveMutation.mutate(decision);
 	};
 
 	return {
 		isSending: sendMutation.isPending,
 		isResolving: resolveMutation.isPending,
-		actionError: firstError(sendMutation.error, resolveMutation.error),
+		isStartingCheck: checkMutation.isPending,
+		isPublishing: publishMutation.isPending,
+		actionError: firstError(
+			sendMutation.error,
+			resolveMutation.error,
+			checkMutation.error,
+		),
+		publishError: publishMutation.error,
+		onCheck: () => {
+			resetActionErrors();
+			checkMutation.mutate();
+		},
+		onOpenPublish: () => publishMutation.reset(),
+		onPublish: (request: PublishTemplateDraftRequest, published: () => void) =>
+			publishMutation.mutate(request, { onSuccess: published }),
 		onSend: (text: string, sent: () => void) => {
-			resolveMutation.reset();
+			resetActionErrors();
 			sendMutation.mutate(
 				{ content: [{ type: "text", text }] },
 				{ onSuccess: sent },

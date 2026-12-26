@@ -1,6 +1,14 @@
-import type { ChatMessage, ChatMessagePart } from "#/api/typesGenerated";
+import {
+	type ChatMessage,
+	type ChatMessagePart,
+	TemplateWritingNotReadyReasons,
+} from "#/api/typesGenerated";
 import { MockChatMessage } from "#/testHelpers/chatEntities";
-import { buildTranscript, readCheckProgress } from "./templateSession";
+import {
+	buildTranscript,
+	describeNotReady,
+	readCheckProgress,
+} from "./templateSession";
 
 let nextId = 1;
 const message = (
@@ -139,5 +147,30 @@ describe("buildTranscript", () => {
 			["tool", "Check passed"],
 			["assistant", "Done."],
 		]);
+	});
+});
+
+describe("describeNotReady", () => {
+	it.each(["no_provider", "no_model"] as const)(
+		"sends a user who can fix %s to the settings",
+		(reason) => {
+			expect(describeNotReady({ reason, canFix: true }).fix).toBeDefined();
+			expect(describeNotReady({ reason, canFix: false }).fix).toBeUndefined();
+		},
+	);
+
+	it.each(["disabled", "no_agents_access"] as const)(
+		"offers no fix for %s, which only an administrator can change",
+		(reason) => {
+			expect(describeNotReady({ reason, canFix: true }).fix).toBeUndefined();
+		},
+	);
+
+	it("gives each reason its own message", () => {
+		const titles = TemplateWritingNotReadyReasons.map(
+			(reason) => describeNotReady({ reason, canFix: false }).title,
+		);
+
+		expect(new Set(titles).size).toBe(TemplateWritingNotReadyReasons.length);
 	});
 });

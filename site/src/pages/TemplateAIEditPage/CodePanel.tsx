@@ -20,6 +20,8 @@ type CodePanelProps = {
 	isResolving: boolean;
 	onAccept: () => void;
 	onReject: () => void;
+	/** What can be done with the accepted files, shown above the output. */
+	children?: React.ReactNode;
 };
 
 /** The open file, the decision on the waiting proposal and the check output. */
@@ -31,6 +33,7 @@ export const CodePanel: React.FC<CodePanelProps> = ({
 	isResolving,
 	onAccept,
 	onReject,
+	children,
 }) => {
 	return (
 		<section
@@ -65,6 +68,11 @@ export const CodePanel: React.FC<CodePanelProps> = ({
 					/>
 				)}
 			</div>
+			{children && (
+				<div className="shrink-0 border-0 border-t border-solid border-border p-3">
+					{children}
+				</div>
+			)}
 			<CheckOutput check={check} />
 		</section>
 	);

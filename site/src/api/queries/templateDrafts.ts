@@ -1,7 +1,12 @@
 import type { QueryClient } from "react-query";
 import { API } from "#/api/api";
-import type { ChatMessagesResponse } from "#/api/typesGenerated";
+import type {
+	ChatMessagesResponse,
+	PublishTemplateDraftRequest,
+	Template,
+} from "#/api/typesGenerated";
 import { chatEntityKey } from "./chats";
+import { templateByNameKey, templateVersionsQueryKey } from "./templates";
 
 const templateSessionKey = (chatId: string) =>
 	[...chatEntityKey(chatId), "templateSession"] as const;
@@ -62,4 +67,42 @@ export const resolveTemplateDraftProposal = (
 			: API.experimental.rejectChatTemplateDraftProposal(chatId),
 	onSuccess: () =>
 		queryClient.invalidateQueries({ queryKey: templateSessionKey(chatId) }),
+});
+
+/** Starts a check on the accepted files of a draft. */
+export const startTemplateDraftCheck = (
+	queryClient: QueryClient,
+	chatId: string,
+) => ({
+	mutationFn: () => API.experimental.startChatTemplateDraftCheck(chatId),
+	onSuccess: () =>
+		queryClient.invalidateQueries({ queryKey: templateSessionKey(chatId) }),
+});
+
+/** Publishes the checked files of a draft as a template version. */
+export const publishTemplateDraft = (
+	queryClient: QueryClient,
+	chatId: string,
+	template: Template,
+) => ({
+	mutationFn: (req: PublishTemplateDraftRequest) =>
+		API.experimental.publishChatTemplateDraft(chatId, req),
+	onSuccess: () =>
+		Promise.all([
+			queryClient.invalidateQueries({ queryKey: templateSessionKey(chatId) }),
+			queryClient.invalidateQueries({
+				queryKey: templateVersionsQueryKey(template.id),
+			}),
+			// Publishing can change the template's active version.
+			queryClient.invalidateQueries({
+				queryKey: templateByNameKey(template.organization_name, template.name),
+			}),
+		]),
+});
+
+/** Whether the user can start a template writing session on a template. */
+export const templateWritingReadiness = (templateId: string) => ({
+	queryKey: ["templateWritingReadiness", templateId] as const,
+	queryFn: ({ signal }: { signal: AbortSignal }) =>
+		API.experimental.getTemplateWritingReadiness(templateId, signal),
 });

@@ -1,10 +1,14 @@
-import { createContext, useContext, useState } from "react";
+import { createContext, useContext, useRef, useState } from "react";
 import { Link as RouterLink } from "react-router";
 import type {
+	PublishTemplateDraftRequest,
+	TemplateDraft,
 	TemplateDraftCheck,
 	TemplateDraftFileDiff,
 } from "#/api/typesGenerated";
 import { ErrorAlert } from "#/components/Alert/ErrorAlert";
+import { Button } from "#/components/Button/Button";
+import { EmptyState } from "#/components/EmptyState/EmptyState";
 import { Sidebar } from "#/components/FullPageLayout/Sidebar";
 import {
 	Topbar,
@@ -16,6 +20,8 @@ import { Loader } from "#/components/Loader/Loader";
 import { TemplateFileTree } from "#/modules/templates/TemplateFiles/TemplateFileTree";
 import { ChatPanel } from "./ChatPanel";
 import { CheckBadge, CodePanel } from "./CodePanel";
+import { DraftPanel } from "./DraftPanel";
+import { PublishDraftDialog } from "./PublishDraftDialog";
 import {
 	buildFileTree,
 	type CheckSummary,
@@ -24,7 +30,12 @@ import {
 	proposalKey,
 	summarizeCheck,
 } from "./sessionFiles";
-import type { CheckProgress, TranscriptEntry } from "./templateSession";
+import {
+	type CheckProgress,
+	describeNotReady,
+	type NotReady,
+	type TranscriptEntry,
+} from "./templateSession";
 
 type TemplateAIEditPageViewProps = {
 	templateName: string;
@@ -33,6 +44,10 @@ type TemplateAIEditPageViewProps = {
 	loadError: unknown;
 	/** The session could not be loaded at all, so there is nothing to act on. */
 	isUnavailable: boolean;
+	/** Why a session cannot start here. Undefined when it can. */
+	notReady: NotReady | undefined;
+	/** Undefined until the first prompt opens the session. */
+	draft: TemplateDraft | undefined;
 	transcript: readonly TranscriptEntry[];
 	hasOlderMessages: boolean;
 	isBusy: boolean;
@@ -45,11 +60,22 @@ type TemplateAIEditPageViewProps = {
 	proposalCheck: TemplateDraftCheck | undefined;
 	isSending: boolean;
 	isResolving: boolean;
+	isStartingCheck: boolean;
+	isPublishing: boolean;
 	actionError: unknown;
+	publishError: unknown;
 	/** Calls sent once the server has the prompt, so a failed send keeps the text. */
 	onSend: (prompt: string, sent: () => void) => void;
 	onAccept: () => void;
 	onReject: () => void;
+	onCheck: () => void;
+	/** Called when the publish dialog opens, so it starts without an old error. */
+	onOpenPublish: () => void;
+	/** Calls published once the server has made the version. */
+	onPublish: (
+		request: PublishTemplateDraftRequest,
+		published: () => void,
+	) => void;
 };
 
 /**
@@ -61,7 +87,7 @@ export const TemplateAIEditPageView: React.FC<TemplateAIEditPageViewProps> = (
 	props,
 ) => {
 	const { templateName, templateLink, loadError, actionError } = props;
-	const check = summarizeCheck(props.proposalCheck, props.checkProgress);
+	const check = summarizeCheck(shownCheck(props), props.checkProgress);
 
 	return (
 		<div className="flex h-screen flex-col">
@@ -96,6 +122,26 @@ export const TemplateAIEditPageView: React.FC<TemplateAIEditPageViewProps> = (
 	);
 };
 
+/**
+ * The check the page reports. A waiting proposal shows its own check. With
+ * no proposal the page shows the newest check of the accepted files, unless
+ * it passed on files that have changed since.
+ */
+const shownCheck = ({
+	proposal,
+	proposalCheck,
+	draft,
+}: TemplateAIEditPageViewProps): TemplateDraftCheck | undefined => {
+	if (proposal.length > 0 || draft === undefined) {
+		return proposalCheck;
+	}
+	const last = draft.last_check;
+	if (last?.status === "passed" && !draft.files_checked) {
+		return undefined;
+	}
+	return last;
+};
+
 type SessionBodyProps = TemplateAIEditPageViewProps & {
 	check: CheckSummary;
 };
@@ -118,6 +164,9 @@ const SessionBody: React.FC<SessionBodyProps> = (props) => {
 	}
 	if (props.isLoading) {
 		return <Loader />;
+	}
+	if (props.notReady) {
+		return <NotReadyNotice notReady={props.notReady} />;
 	}
 	return (
 		<div className="flex flex-1 basis-0 overflow-hidden">
@@ -155,10 +204,14 @@ const SessionBody: React.FC<SessionBodyProps> = (props) => {
 				isResolving={props.isResolving}
 				onAccept={props.onAccept}
 				onReject={props.onReject}
-			/>
+			>
+				{props.draft && <DraftSection {...props} draft={props.draft} />}
+			</CodePanel>
 
 			<ChatPanel
 				templateName={props.templateName}
+				templateLink={props.templateLink}
+				isPublished={props.draft?.published_version_id !== undefined}
 				transcript={props.transcript}
 				hasOlderMessages={props.hasOlderMessages}
 				isBusy={props.isBusy}
@@ -168,6 +221,83 @@ const SessionBody: React.FC<SessionBodyProps> = (props) => {
 				onSend={props.onSend}
 			/>
 		</div>
+	);
+};
+
+type NotReadyNoticeProps = {
+	notReady: NotReady;
+};
+
+const NotReadyNotice: React.FC<NotReadyNoticeProps> = ({ notReady }) => {
+	const message = describeNotReady(notReady);
+	return (
+		<EmptyState
+			message={message.title}
+			description={message.detail}
+			cta={
+				message.fix && (
+					<Button asChild>
+						<RouterLink to={message.fix.to}>{message.fix.label}</RouterLink>
+					</Button>
+				)
+			}
+		/>
+	);
+};
+
+type DraftSectionProps = Pick<
+	TemplateAIEditPageViewProps,
+	| "templateLink"
+	| "isBusy"
+	| "isStartingCheck"
+	| "isPublishing"
+	| "publishError"
+	| "onCheck"
+	| "onOpenPublish"
+	| "onPublish"
+> & { draft: TemplateDraft };
+
+/** The draft's state, with the dialog its Publish button opens. */
+const DraftSection: React.FC<DraftSectionProps> = ({
+	draft,
+	templateLink,
+	isBusy,
+	isStartingCheck,
+	isPublishing,
+	publishError,
+	onCheck,
+	onOpenPublish,
+	onPublish,
+}) => {
+	const [isPublishOpen, setIsPublishOpen] = useState(false);
+	const publishButtonRef = useRef<HTMLButtonElement>(null);
+	const closePublish = () => setIsPublishOpen(false);
+
+	return (
+		<>
+			<DraftPanel
+				draft={draft}
+				templateLink={templateLink}
+				isBusy={isBusy}
+				isStartingCheck={isStartingCheck}
+				onCheck={onCheck}
+				onOpenPublish={() => {
+					onOpenPublish();
+					setIsPublishOpen(true);
+				}}
+				publishButtonRef={publishButtonRef}
+			/>
+			{isPublishOpen && (
+				<PublishDraftDialog
+					suggestedMessage={draft.suggested_version_message}
+					isPublishing={isPublishing}
+					error={publishError}
+					onClose={closePublish}
+					returnFocusTo={publishButtonRef}
+					onConfirm={(request) => onPublish(request, closePublish)}
+				/>
+			)}
+		</>
 	);
 };
 

@@ -1,8 +1,10 @@
 import { cn } from "cn";
 import { CheckIcon, SendIcon, SparklesIcon, XIcon } from "lucide-react";
 import { useState } from "react";
+import { Link as RouterLink } from "react-router";
 import { Alert, AlertDescription, AlertTitle } from "#/components/Alert/Alert";
 import { Button } from "#/components/Button/Button";
+import { Link } from "#/components/Link/Link";
 import { Markdown } from "#/components/Markdown/Markdown";
 import { Spinner } from "#/components/Spinner/Spinner";
 import { Textarea } from "#/components/Textarea/Textarea";
@@ -14,6 +16,9 @@ import {
 
 type ChatPanelProps = {
 	templateName: string;
+	templateLink: string;
+	/** A published draft cannot change, so it takes no more prompts. */
+	isPublished: boolean;
 	transcript: readonly TranscriptEntry[];
 	hasOlderMessages: boolean;
 	isBusy: boolean;
@@ -27,6 +32,8 @@ type ChatPanelProps = {
 /** The conversation with the model and the box for the next prompt. */
 export const ChatPanel: React.FC<ChatPanelProps> = ({
 	templateName,
+	templateLink,
+	isPublished,
 	transcript,
 	hasOlderMessages,
 	isBusy,
@@ -60,7 +67,13 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
 				/>
 			</div>
 
-			<PromptForm isBusy={isBusy} isSending={isSending} onSend={onSend} />
+			<PromptForm
+				templateLink={templateLink}
+				isPublished={isPublished}
+				isBusy={isBusy}
+				isSending={isSending}
+				onSend={onSend}
+			/>
 		</aside>
 	);
 };
@@ -155,15 +168,20 @@ export const ErrorLines: React.FC<ErrorLinesProps> = ({ lines, className }) => (
 	</pre>
 );
 
-type PromptFormProps = Pick<ChatPanelProps, "isBusy" | "isSending" | "onSend">;
+type PromptFormProps = Pick<
+	ChatPanelProps,
+	"templateLink" | "isPublished" | "isBusy" | "isSending" | "onSend"
+>;
 
 const PromptForm: React.FC<PromptFormProps> = ({
+	templateLink,
+	isPublished,
 	isBusy,
 	isSending,
 	onSend,
 }) => {
 	const [prompt, setPrompt] = useState("");
-	const canSend = prompt.trim() !== "" && !isBusy && !isSending;
+	const canSend = prompt.trim() !== "" && !isBusy && !isSending && !isPublished;
 
 	const handleSubmit = (event: React.FormEvent) => {
 		event.preventDefault();
@@ -181,6 +199,7 @@ const PromptForm: React.FC<PromptFormProps> = ({
 				aria-label="Describe the change"
 				placeholder="Describe a change to this template…"
 				rows={3}
+				disabled={isPublished}
 				value={prompt}
 				onChange={(event) => setPrompt(event.target.value)}
 			/>
@@ -192,6 +211,17 @@ const PromptForm: React.FC<PromptFormProps> = ({
 					Send
 				</Button>
 			</div>
+			{isPublished && (
+				<p className="m-0 text-sm text-content-secondary">
+					This session is finished.{" "}
+					<Link asChild>
+						<RouterLink to={`${templateLink}/ai-edit`}>
+							Start a new session
+						</RouterLink>
+					</Link>{" "}
+					to make more changes.
+				</p>
+			)}
 		</form>
 	);
 };
