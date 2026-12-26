@@ -146,6 +146,9 @@ WHERE
 	)
 	AND organization_id = $1
 	AND template_id = $3
+	-- A hidden version only checks draft files. It is not part of the
+	-- template's history.
+	AND NOT template_versions.hidden
 ORDER BY created_at DESC
 LIMIT 1;
 

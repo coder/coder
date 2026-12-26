@@ -17738,6 +17738,14 @@ Restarts will only happen on weekdays in this list on weeks which line up with `
   "chat_id": "efc9fe20-a1e5-4a8c-9c48-f1b30c1e4f86",
   "created_at": "2019-08-24T14:15:22Z",
   "has_proposal": true,
+  "proposal_check": {
+    "error": "string",
+    "error_logs": [
+      "string"
+    ],
+    "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+    "status": "running"
+  },
   "template_id": "c6d67e98-83ea-49f0-8812-e4abae2b68bc",
   "updated_at": "2019-08-24T14:15:22Z"
 }
@@ -17745,20 +17753,24 @@ Restarts will only happen on weekdays in this list on weeks which line up with `
 
 ### Properties
 
-| Name              | Type    | Required | Restrictions | Description                                                    |
-|-------------------|---------|----------|--------------|----------------------------------------------------------------|
-| `base_version_id` | string  | false    |              | The template version the draft was opened from.                |
-| `chat_id`         | string  | false    |              |                                                                |
-| `created_at`      | string  | false    |              |                                                                |
-| `has_proposal`    | boolean | false    |              | True while a change waits for the user to accept or reject it. |
-| `template_id`     | string  | false    |              |                                                                |
-| `updated_at`      | string  | false    |              |                                                                |
+| Name              | Type                                                       | Required | Restrictions | Description                                                                                                                                                                                |
+|-------------------|------------------------------------------------------------|----------|--------------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `base_version_id` | string                                                     | false    |              | The template version the draft was opened from.                                                                                                                                            |
+| `chat_id`         | string                                                     | false    |              |                                                                                                                                                                                            |
+| `created_at`      | string                                                     | false    |              |                                                                                                                                                                                            |
+| `has_proposal`    | boolean                                                    | false    |              | True while a change waits for the user to accept or reject it.                                                                                                                             |
+| `proposal_check`  | [codersdk.TemplateDraftCheck](#codersdktemplatedraftcheck) | false    |              | The newest check that ran on the files of the waiting proposal. It is not set when no proposal waits or when its files were not checked. A proposal whose check failed cannot be accepted. |
+| `template_id`     | string                                                     | false    |              |                                                                                                                                                                                            |
+| `updated_at`      | string                                                     | false    |              |                                                                                                                                                                                            |
 
 ## codersdk.TemplateDraftCheck
 
 ```json
 {
   "error": "string",
+  "error_logs": [
+    "string"
+  ],
   "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
   "status": "running"
 }
@@ -17766,11 +17778,12 @@ Restarts will only happen on weekdays in this list on weeks which line up with `
 
 ### Properties
 
-| Name     | Type                                                                   | Required | Restrictions | Description                                         |
-|----------|------------------------------------------------------------------------|----------|--------------|-----------------------------------------------------|
-| `error`  | string                                                                 | false    |              | The provisioner's error text when the check failed. |
-| `id`     | string                                                                 | false    |              |                                                     |
-| `status` | [codersdk.TemplateDraftCheckStatus](#codersdktemplatedraftcheckstatus) | false    |              |                                                     |
+| Name         | Type                                                                   | Required | Restrictions | Description                                                                                     |
+|--------------|------------------------------------------------------------------------|----------|--------------|-------------------------------------------------------------------------------------------------|
+| `error`      | string                                                                 | false    |              | The provisioner's error text when the check failed.                                             |
+| `error_logs` | array of string                                                        | false    |              | The error lines of the import log when the check failed. They say what is wrong with the files. |
+| `id`         | string                                                                 | false    |              |                                                                                                 |
+| `status`     | [codersdk.TemplateDraftCheckStatus](#codersdktemplatedraftcheckstatus) | false    |              |                                                                                                 |
 
 ## codersdk.TemplateDraftCheckStatus
 

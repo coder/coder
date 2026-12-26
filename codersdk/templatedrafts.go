@@ -18,9 +18,13 @@ type TemplateDraft struct {
 	// The template version the draft was opened from.
 	BaseVersionID uuid.UUID `json:"base_version_id" format:"uuid"`
 	// True while a change waits for the user to accept or reject it.
-	HasProposal bool      `json:"has_proposal"`
-	CreatedAt   time.Time `json:"created_at" format:"date-time"`
-	UpdatedAt   time.Time `json:"updated_at" format:"date-time"`
+	HasProposal bool `json:"has_proposal"`
+	// The newest check that ran on the files of the waiting proposal. It is
+	// not set when no proposal waits or when its files were not checked. A
+	// proposal whose check failed cannot be accepted.
+	ProposalCheck *TemplateDraftCheck `json:"proposal_check,omitempty"`
+	CreatedAt     time.Time           `json:"created_at" format:"date-time"`
+	UpdatedAt     time.Time           `json:"updated_at" format:"date-time"`
 }
 
 type TemplateDraftFileState string
@@ -84,6 +88,9 @@ type TemplateDraftCheck struct {
 	Status TemplateDraftCheckStatus `json:"status"`
 	// The provisioner's error text when the check failed.
 	Error string `json:"error,omitempty"`
+	// The error lines of the import log when the check failed. They say
+	// what is wrong with the files.
+	ErrorLogs []string `json:"error_logs,omitempty"`
 }
 
 func templateDraftRequest[T any](ctx context.Context, c *Client, method, path string, body any) (T, error) {

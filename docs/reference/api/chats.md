@@ -4924,6 +4924,14 @@ Returns the draft of a template writing chat. Use it to see whether a change wai
   "chat_id": "efc9fe20-a1e5-4a8c-9c48-f1b30c1e4f86",
   "created_at": "2019-08-24T14:15:22Z",
   "has_proposal": true,
+  "proposal_check": {
+    "error": "string",
+    "error_logs": [
+      "string"
+    ],
+    "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+    "status": "running"
+  },
   "template_id": "c6d67e98-83ea-49f0-8812-e4abae2b68bc",
   "updated_at": "2019-08-24T14:15:22Z"
 }
@@ -4965,6 +4973,9 @@ Runs a template import on the files of the draft in a hidden template version, t
 ```json
 {
   "error": "string",
+  "error_logs": [
+    "string"
+  ],
   "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
   "status": "running"
 }
@@ -5007,6 +5018,9 @@ Returns the status of a check, and the provisioner's error when it failed.
 ```json
 {
   "error": "string",
+  "error_logs": [
+    "string"
+  ],
   "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
   "status": "running"
 }
@@ -5161,6 +5175,14 @@ Stores a change to the accepted files as the waiting proposal. The accepted file
   "chat_id": "efc9fe20-a1e5-4a8c-9c48-f1b30c1e4f86",
   "created_at": "2019-08-24T14:15:22Z",
   "has_proposal": true,
+  "proposal_check": {
+    "error": "string",
+    "error_logs": [
+      "string"
+    ],
+    "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+    "status": "running"
+  },
   "template_id": "c6d67e98-83ea-49f0-8812-e4abae2b68bc",
   "updated_at": "2019-08-24T14:15:22Z"
 }
@@ -5205,6 +5227,14 @@ Makes the waiting proposal the accepted files of the draft. The template itself 
   "chat_id": "efc9fe20-a1e5-4a8c-9c48-f1b30c1e4f86",
   "created_at": "2019-08-24T14:15:22Z",
   "has_proposal": true,
+  "proposal_check": {
+    "error": "string",
+    "error_logs": [
+      "string"
+    ],
+    "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+    "status": "running"
+  },
   "template_id": "c6d67e98-83ea-49f0-8812-e4abae2b68bc",
   "updated_at": "2019-08-24T14:15:22Z"
 }
@@ -5249,6 +5279,14 @@ Drops the waiting proposal. The accepted files of the draft stay as they are.
   "chat_id": "efc9fe20-a1e5-4a8c-9c48-f1b30c1e4f86",
   "created_at": "2019-08-24T14:15:22Z",
   "has_proposal": true,
+  "proposal_check": {
+    "error": "string",
+    "error_logs": [
+      "string"
+    ],
+    "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+    "status": "running"
+  },
   "template_id": "c6d67e98-83ea-49f0-8812-e4abae2b68bc",
   "updated_at": "2019-08-24T14:15:22Z"
 }
