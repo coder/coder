@@ -271,3 +271,46 @@ func TestExtractPreferredDERPName(t *testing.T) {
 		require.Equal(t, "Unnamed 99", result)
 	})
 }
+
+func TestCompareDERPMaps(t *testing.T) {
+	t.Parallel()
+
+	newMap := func(mutate func(*tailcfg.DERPMap)) *tailcfg.DERPMap {
+		dm := &tailcfg.DERPMap{
+			Regions: map[int]*tailcfg.DERPRegion{
+				1: {
+					RegionID:   1,
+					RegionCode: "one",
+					RegionName: "One",
+					Nodes: []*tailcfg.DERPNode{{
+						Name:     "1a",
+						RegionID: 1,
+						HostName: "derp1.example.com",
+					}},
+				},
+			},
+		}
+		if mutate != nil {
+			mutate(dm)
+		}
+		return dm
+	}
+
+	t.Run("Equal", func(t *testing.T) {
+		t.Parallel()
+		require.True(t, tailnet.CompareDERPMaps(newMap(nil), newMap(nil)))
+	})
+
+	t.Run("CanPort80", func(t *testing.T) {
+		t.Parallel()
+		// Regression: CanPort80 was omitted from the node comparison, so a
+		// DERP map that only changed this field was treated as unchanged and
+		// never pushed to the engine.
+		a := newMap(nil)
+		b := newMap(func(dm *tailcfg.DERPMap) {
+			dm.Regions[1].Nodes[0].CanPort80 = true
+		})
+		require.False(t, tailnet.CompareDERPMaps(a, b))
+		require.False(t, tailnet.CompareDERPMaps(b, a))
+	})
+}
