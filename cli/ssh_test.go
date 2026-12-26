@@ -889,13 +889,22 @@ func TestSSH(t *testing.T) {
 	})
 
 	// Each request before the dial delays every connection that OpenSSH opens
-	// through `coder ssh --stdio`.
+	// through `coder ssh --stdio`, unless it runs alongside another one.
 	t.Run("Stdio_RequestsBeforeDial", func(t *testing.T) {
 		t.Parallel()
 
+		const (
+			lookupPrefix = "/api/v2/users/me/workspace/"
+			connInfoPath = "/api/v2/workspaceagents/connection"
+		)
 		var (
 			mu       sync.Mutex
 			requests []string
+
+			lookupRequested       = make(chan struct{})
+			lookupRequestedOnce   sync.Once
+			connInfoRequested     = make(chan struct{})
+			connInfoRequestedOnce sync.Once
 		)
 		client, store := coderdtest.NewWithDatabase(t, &coderdtest.Options{
 			APIMiddleware: func(next http.Handler) http.Handler {
@@ -906,6 +915,24 @@ func TestSSH(t *testing.T) {
 						mu.Lock()
 						requests = append(requests, r.Method+" "+r.URL.Path)
 						mu.Unlock()
+
+						// Neither request gets a response until the other one
+						// has arrived, so a CLI that sends them one after the
+						// other never dials.
+						switch {
+						case strings.HasPrefix(r.URL.Path, lookupPrefix):
+							lookupRequestedOnce.Do(func() { close(lookupRequested) })
+							select {
+							case <-connInfoRequested:
+							case <-r.Context().Done():
+							}
+						case r.URL.Path == connInfoPath:
+							connInfoRequestedOnce.Do(func() { close(connInfoRequested) })
+							select {
+							case <-lookupRequested:
+							case <-r.Context().Done():
+							}
+						}
 					}
 					next.ServeHTTP(rw, r)
 				})
@@ -952,15 +979,14 @@ func TestSSH(t *testing.T) {
 		require.NoError(t, err)
 		defer conn.Close()
 
-		agentPath := "/api/v2/workspaceagents/" + r.Agents[0].ID.String()
 		mu.Lock()
 		got := slices.Clone(requests)
 		mu.Unlock()
-		dial := slices.Index(got, "GET "+agentPath+"/coordinate")
+		dial := slices.Index(got, "GET /api/v2/workspaceagents/"+r.Agents[0].ID.String()+"/coordinate")
 		require.NotEqual(t, -1, dial, "no coordinate request in %v", got)
-		require.Equal(t, []string{
-			"GET /api/v2/users/me/workspace/" + r.Workspace.Name,
-			"GET " + agentPath + "/connection",
+		require.ElementsMatch(t, []string{
+			"GET " + lookupPrefix + r.Workspace.Name,
+			"GET " + connInfoPath,
 		}, got[:dial])
 
 		err = ssh.NewClient(conn, channels, sshRequests).Close()
