@@ -1,10 +1,8 @@
 import { cn } from "cn";
 import {
-	ChevronLeftIcon,
 	ExternalLinkIcon,
 	PlayIcon,
 	PlusIcon,
-	SparklesIcon,
 	TriangleAlertIcon,
 	XIcon,
 } from "lucide-react";
@@ -32,8 +30,8 @@ import {
 	TopbarButton,
 	TopbarData,
 	TopbarDivider,
-	TopbarIconButton,
 } from "#/components/FullPageLayout/Topbar";
+import { TopbarBackLink } from "#/components/FullPageLayout/TopbarBackLink";
 import { Loader } from "#/components/Loader/Loader";
 import { toast } from "#/components/Toaster/toast";
 import {
@@ -64,6 +62,7 @@ import {
 	updateFile,
 } from "#/utils/filetree";
 import { getOSKey, isPrimaryModifierPressed } from "#/utils/platform";
+import { EditWithAILink } from "./EditWithAILink";
 import {
 	CreateFileDialog,
 	DeleteFileDialog,
@@ -104,8 +103,6 @@ type TemplateVersionEditorProps = {
 	onUpdateProvisionerTags: (tags: Record<string, string>) => void;
 	activePath: string | undefined;
 	onActivePathChange: (path: string | undefined) => void;
-	/** Shows the way into a template writing session for this template. */
-	canEditWithAI?: boolean;
 };
 
 export const TemplateVersionEditor: React.FC<TemplateVersionEditorProps> = ({
@@ -135,7 +132,6 @@ export const TemplateVersionEditor: React.FC<TemplateVersionEditorProps> = ({
 	onUpdateProvisionerTags,
 	activePath,
 	onActivePathChange,
-	canEditWithAI = false,
 }) => {
 	const navigate = useNavigate();
 	const getLink = useLinks();
@@ -225,21 +221,7 @@ export const TemplateVersionEditor: React.FC<TemplateVersionEditorProps> = ({
 			<div className="h-full flex flex-col">
 				<Topbar className="grid grid-cols-[1fr_2fr_1fr]" data-testid="topbar">
 					<div>
-						<Tooltip>
-							<TooltipTrigger asChild>
-								<TopbarIconButton asChild>
-									<RouterLink
-										to={templateLink}
-										aria-label="Back to the template"
-									>
-										<ChevronLeftIcon />
-									</RouterLink>
-								</TopbarIconButton>
-							</TooltipTrigger>
-							<TooltipContent side="bottom">
-								Back to the template
-							</TooltipContent>
-						</Tooltip>
+						<TopbarBackLink to={templateLink} label="Back to the template" />
 					</div>
 
 					<TopbarData>
@@ -274,14 +256,7 @@ export const TemplateVersionEditor: React.FC<TemplateVersionEditorProps> = ({
 							</Button>
 						</span>
 
-						{canEditWithAI && (
-							<TopbarButton asChild>
-								<RouterLink to={`${templateLink}/ai-edit`}>
-									<SparklesIcon />
-									Edit with AI
-								</RouterLink>
-							</TopbarButton>
-						)}
+						<EditWithAILink templateLink={templateLink} />
 
 						<TemplateVersionStatusBadge version={templateVersion} />
 
