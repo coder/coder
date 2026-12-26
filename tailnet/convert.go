@@ -215,9 +215,11 @@ func DERPMapFromProto(derpMap *proto.DERPMap) *tailcfg.DERPMap {
 		return nil
 	}
 
-	regionScore := make(map[int]float64, len(derpMap.HomeParams.RegionScore))
-	for k, v := range derpMap.HomeParams.RegionScore {
-		regionScore[int(k)] = v
+	regionScore := make(map[int]float64)
+	if derpMap.HomeParams != nil {
+		for k, v := range derpMap.HomeParams.RegionScore {
+			regionScore[int(k)] = v
+		}
 	}
 
 	regions := make(map[int]*tailcfg.DERPRegion, len(derpMap.Regions))
