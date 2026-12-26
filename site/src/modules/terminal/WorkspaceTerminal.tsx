@@ -32,6 +32,7 @@ import { useClipboard } from "#/hooks/useClipboard";
 import { DEFAULT_TERMINAL_FONT_SIZE } from "#/theme/constants";
 import { isMac, isPrimaryModifierPressed } from "#/utils/platform";
 import { terminalWebsocketUrl } from "#/utils/terminal";
+import { attachTouchScroll } from "./touchScroll";
 import type { ConnectionStatus } from "./types";
 
 export type WorkspaceTerminalHandle = {
@@ -347,6 +348,7 @@ export const WorkspaceTerminal: React.FC<WorkspaceTerminalProps> = ({
 
 		nextTerminal.open(mountNode);
 		refit();
+		const detachTouchScroll = attachTouchScroll(nextTerminal);
 
 		// The canvas and WebGL renderers keep reusing the fallback glyph drawn
 		// before a lazily loaded font arrives, so rebuild their glyph cache.
@@ -365,6 +367,7 @@ export const WorkspaceTerminal: React.FC<WorkspaceTerminalProps> = ({
 		setTerminal(nextTerminal);
 
 		return () => {
+			detachTouchScroll();
 			document.fonts.removeEventListener("loadingdone", redrawWithLoadedFonts);
 			window.removeEventListener("resize", refit);
 			resizeObserver.disconnect();
