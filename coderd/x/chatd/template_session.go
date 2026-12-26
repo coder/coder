@@ -68,9 +68,10 @@ func (p *Server) loadTemplateSession(
 	promptRows []database.ChatMessage,
 ) (templateSession, error) {
 	drafts := &aitemplate.Drafts{
-		DB:     p.db,
-		Pubsub: p.pubsub,
-		Logger: p.logger.Named("aitemplate"),
+		DB:      p.db,
+		Pubsub:  p.pubsub,
+		Logger:  p.logger.Named("aitemplate"),
+		Metrics: p.templateWritingMetrics,
 	}
 	draft, err := drafts.Get(dbauthz.As(ctx, owner), chat.ID)
 	if errors.Is(err, sql.ErrNoRows) {

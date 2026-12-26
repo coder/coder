@@ -45,9 +45,10 @@ func (api *API) isTemplateWritingChat(ctx context.Context, chatID uuid.UUID) (bo
 
 func (api *API) templateDrafts() *aitemplate.Drafts {
 	return &aitemplate.Drafts{
-		DB:     api.Database,
-		Pubsub: api.Pubsub,
-		Logger: api.Logger.Named("aitemplate"),
+		DB:      api.Database,
+		Pubsub:  api.Pubsub,
+		Logger:  api.Logger.Named("aitemplate"),
+		Metrics: api.templateWritingMetrics,
 	}
 }
 
@@ -397,6 +398,7 @@ func (api *API) postTemplateDraftCheck(rw http.ResponseWriter, r *http.Request) 
 		writeTemplateDraftError(ctx, rw, err)
 		return
 	}
+	api.templateWritingMetrics.CheckStarted(aitemplate.CheckSourceUser)
 	httpapi.Write(ctx, rw, http.StatusCreated, convertTemplateDraftCheck(check))
 }
 
@@ -547,6 +549,7 @@ func (api *API) templateWritingReadiness(rw http.ResponseWriter, r *http.Request
 	}
 
 	notReady := func(reason codersdk.TemplateWritingNotReadyReason, canFix bool) {
+		api.templateWritingMetrics.ReadinessAnswered(reason)
 		httpapi.Write(ctx, rw, http.StatusOK, codersdk.TemplateWritingReadiness{
 			Reason: reason,
 			CanFix: canFix,
@@ -584,5 +587,6 @@ func (api *API) templateWritingReadiness(rw http.ResponseWriter, r *http.Request
 		notReady(codersdk.TemplateWritingNoAgentsAccess, false)
 		return
 	}
+	api.templateWritingMetrics.ReadinessAnswered("")
 	httpapi.Write(ctx, rw, http.StatusOK, codersdk.TemplateWritingReadiness{Ready: true})
 }

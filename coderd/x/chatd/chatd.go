@@ -41,6 +41,7 @@ import (
 	"github.com/coder/coder/v2/coderd/webpush"
 	"github.com/coder/coder/v2/coderd/workspacestats"
 	"github.com/coder/coder/v2/coderd/x/agenthooks/dispatch"
+	"github.com/coder/coder/v2/coderd/x/aitemplate"
 	"github.com/coder/coder/v2/coderd/x/chatd/chatadvisor"
 	"github.com/coder/coder/v2/coderd/x/chatd/chatdebug"
 	"github.com/coder/coder/v2/coderd/x/chatd/chaterror"
@@ -222,6 +223,7 @@ type Server struct {
 	streamSilenceTimeout    time.Duration
 	chatLimits              Limits
 	templateWritingDisabled bool
+	templateWritingMetrics  *aitemplate.Metrics
 }
 
 // stripAdvisorGuidanceBlock removes any system message whose text content
@@ -1331,6 +1333,9 @@ type Config struct {
 	// TemplateWritingDisabled makes every turn of a template writing chat
 	// end with ErrTemplateWritingDisabled.
 	TemplateWritingDisabled bool
+	// TemplateWritingMetrics counts what the template writing tools do. It
+	// may be nil.
+	TemplateWritingMetrics *aitemplate.Metrics
 }
 
 // New creates a new chat processor with the required pubsub dependency.
@@ -1443,6 +1448,7 @@ func New(ps pubsub.Pubsub, cfg Config) (*Server, error) {
 		recordingSem:             make(chan struct{}, limits.MaxConcurrentRecordingUploads),
 		chatLimits:               limits,
 		templateWritingDisabled:  cfg.TemplateWritingDisabled,
+		templateWritingMetrics:   cfg.TemplateWritingMetrics,
 	}
 	var chatAutoArchiveRecords prometheus.Counter
 	if cfg.PrometheusRegistry != nil {

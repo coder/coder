@@ -151,6 +151,16 @@ type PublishOptions struct {
 // closes the draft. It fails with ErrFilesNotChecked unless the accepted
 // files are exactly the files of the newest check and that check passed.
 func (d *Drafts) Publish(ctx context.Context, chatID, actorID uuid.UUID, opts PublishOptions) (database.TemplateVersion, error) {
+	version, err := d.publishDraft(ctx, chatID, actorID, opts)
+	if err != nil {
+		d.Metrics.publishRefused(err)
+		return database.TemplateVersion{}, err
+	}
+	d.Metrics.published(opts, version.WrittenWith == WrittenWithCoderAgents)
+	return version, nil
+}
+
+func (d *Drafts) publishDraft(ctx context.Context, chatID, actorID uuid.UUID, opts PublishOptions) (database.TemplateVersion, error) {
 	draft, err := d.Get(ctx, chatID)
 	if err != nil {
 		return database.TemplateVersion{}, err

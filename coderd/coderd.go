@@ -104,6 +104,7 @@ import (
 	"github.com/coder/coder/v2/coderd/wsbuilder"
 	"github.com/coder/coder/v2/coderd/wsbuildorchestrator"
 	"github.com/coder/coder/v2/coderd/x/agenthooks/dispatch"
+	"github.com/coder/coder/v2/coderd/x/aitemplate"
 	"github.com/coder/coder/v2/coderd/x/chatd"
 	"github.com/coder/coder/v2/coderd/x/chatd/chatloop"
 	"github.com/coder/coder/v2/coderd/x/chatd/mcpclient"
@@ -926,6 +927,7 @@ func New(options *Options) *API {
 
 	{ // Chat daemon and git sync worker initialization.
 		api.chatLimits = chatd.LimitsFromConfig(options.DeploymentValues.AI.Chat)
+		api.templateWritingMetrics = aitemplate.NewMetrics(options.PrometheusRegistry)
 		maxChatsPerAcquire := options.DeploymentValues.AI.Chat.AcquireBatchSize.Value()
 		if maxChatsPerAcquire > math.MaxInt32 {
 			maxChatsPerAcquire = math.MaxInt32
@@ -1018,6 +1020,7 @@ func New(options *Options) *API {
 				Auditor:                        &api.Auditor,
 				Limits:                         api.chatLimits,
 				TemplateWritingDisabled:        options.DeploymentValues.AI.Chat.TemplateWritingDisabled.Value(),
+				TemplateWritingMetrics:         api.templateWritingMetrics,
 			})
 			if err != nil {
 				panic(xerrors.Errorf("create chat daemon: %w", err))
@@ -2468,6 +2471,9 @@ type API struct {
 	// chatLimits are the deployment chat limits shared by the chat daemon
 	// and the chat HTTP handlers.
 	chatLimits chatd.Limits
+	// templateWritingMetrics is shared by the draft routes and the chat
+	// daemon's template tools.
+	templateWritingMetrics *aitemplate.Metrics
 	// gitSyncWorker refreshes stale chat diff statuses in the background.
 	gitSyncWorker *gitsync.Worker
 	// AISeatTracker records AI seat usage.
