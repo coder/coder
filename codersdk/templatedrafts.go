@@ -24,6 +24,10 @@ type TemplateDraft struct {
 	FilesChecked bool `json:"files_checked"`
 	// The newest check on the draft.
 	LastCheck *TemplateDraftCheck `json:"last_check,omitempty"`
+	// The newest check that ran on the files of the waiting proposal. It is
+	// not set when no proposal waits or when its files were not checked. A
+	// proposal whose check failed cannot be accepted.
+	ProposalCheck *TemplateDraftCheck `json:"proposal_check,omitempty"`
 	// True after the user changed files by hand, until the agent has read
 	// the files again.
 	HandEdited bool `json:"hand_edited"`
@@ -94,6 +98,9 @@ type TemplateDraftCheck struct {
 	Status TemplateDraftCheckStatus `json:"status"`
 	// The provisioner's error text when the check failed.
 	Error string `json:"error,omitempty"`
+	// The error lines of the import log when the check failed. They say
+	// what is wrong with the files.
+	ErrorLogs []string `json:"error_logs,omitempty"`
 }
 
 func templateDraftRequest[T any](ctx context.Context, c *Client, method, path string, body any) (T, error) {

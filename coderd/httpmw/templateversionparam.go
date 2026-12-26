@@ -46,6 +46,11 @@ func ExtractTemplateVersionParam(db database.Store) func(http.Handler) http.Hand
 				return
 			}
 
+			if !HiddenTemplateVersionVisible(r, templateVersion) {
+				httpapi.ResourceNotFound(rw)
+				return
+			}
+
 			template, err := db.GetTemplateByID(r.Context(), templateVersion.TemplateID.UUID)
 			if err != nil && !xerrors.Is(err, sql.ErrNoRows) {
 				httpapi.Write(ctx, rw, http.StatusInternalServerError, codersdk.Response{
@@ -63,4 +68,16 @@ func ExtractTemplateVersionParam(db database.Store) func(http.Handler) http.Hand
 			next.ServeHTTP(rw, r.WithContext(ctx))
 		})
 	}
+}
+
+// HiddenTemplateVersionVisible reports whether the caller may fetch the
+// version. A hidden version holds draft files that a template writing chat
+// is checking, so only the user who started the check may fetch it. Every
+// other version is left to the usual permission checks.
+func HiddenTemplateVersionVisible(r *http.Request, version database.TemplateVersion) bool {
+	if !version.Hidden {
+		return true
+	}
+	key, ok := APIKeyOptional(r)
+	return ok && key.UserID == version.CreatedBy
 }

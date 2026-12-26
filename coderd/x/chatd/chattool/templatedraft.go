@@ -35,6 +35,9 @@ const (
 type TemplateCheckResult struct {
 	Status codersdk.TemplateDraftCheckStatus `json:"status"`
 	Error  string                            `json:"error,omitempty"`
+	// ErrorLogs holds the error lines of the import log. They say what is
+	// wrong with the files, which the job's error often does not.
+	ErrorLogs []string `json:"error_logs,omitempty"`
 	// FailedChecks is how many checks have failed for this prompt, this
 	// one included.
 	FailedChecks int `json:"failed_checks"`
@@ -42,6 +45,17 @@ type TemplateCheckResult struct {
 	// put back at the last accepted files and the turn ends.
 	Stopped bool   `json:"stopped"`
 	Message string `json:"message,omitempty"`
+}
+
+// TemplateEditResult is the result of the edit tool. The chat reads the
+// proposal ID back from history to find out what the user decided about the
+// proposal, so it is part of the contract between the tool and the chat.
+type TemplateEditResult struct {
+	ChangedFiles []string `json:"changed_files"`
+	Proposal     string   `json:"proposal"`
+	// ProposalID names the files of the proposal as they are after this
+	// edit.
+	ProposalID uuid.UUID `json:"proposal_id"`
 }
 
 // TemplateDraftToolsOptions configures the tools of a template writing
@@ -130,7 +144,8 @@ func editTemplateFilesTool(opts TemplateDraftToolsOptions) fantasy.AgentTool {
 			if err != nil {
 				return fantasy.NewTextErrorResponse(err.Error()), nil
 			}
-			if _, err := opts.Drafts.Edit(ctx, opts.ChatID, ownerID, changes); err != nil {
+			draft, err := opts.Drafts.Edit(ctx, opts.ChatID, ownerID, changes)
+			if err != nil {
 				return fantasy.NewTextErrorResponse(xerrors.Errorf("edit template files: %w", err).Error()), nil
 			}
 			changed := make([]string, 0, len(changes))
@@ -138,9 +153,10 @@ func editTemplateFilesTool(opts TemplateDraftToolsOptions) fantasy.AgentTool {
 				changed = append(changed, change.Path)
 			}
 			sort.Strings(changed)
-			return toolResponse(map[string]any{
-				"changed_files": changed,
-				"proposal":      "waiting for the user to accept or reject",
+			return marshalToolResponse(TemplateEditResult{
+				ChangedFiles: changed,
+				Proposal:     "waiting for the user to accept or reject",
+				ProposalID:   draft.ProposalFileID.UUID,
 			}), nil
 		},
 	)
@@ -195,7 +211,8 @@ func checkTemplateTool(opts TemplateDraftToolsOptions) fantasy.AgentTool {
 		CheckTemplateToolName,
 		"Run a template import on the draft, including your edits, and wait "+
 			"for the result. When it fails the result holds the provisioner's "+
-			"error. Fix the error and check again.",
+			"error and the error lines of the import log. Fix the error and "+
+			"check again.",
 		func(ctx context.Context, _ checkTemplateArgs, _ fantasy.ToolCall) (fantasy.ToolResponse, error) {
 			ctx = dbauthz.As(ctx, opts.Owner)
 			ownerID, err := opts.ownerID()
@@ -218,6 +235,7 @@ func checkTemplateTool(opts TemplateDraftToolsOptions) fantasy.AgentTool {
 			result := TemplateCheckResult{
 				Status:       check.Status,
 				Error:        check.Error,
+				ErrorLogs:    check.ErrorLogs,
 				FailedChecks: opts.FailedChecks,
 			}
 			if check.Status != codersdk.TemplateDraftCheckFailed {

@@ -11827,6 +11827,12 @@ export interface TemplateDraft {
 	 */
 	readonly last_check?: TemplateDraftCheck;
 	/**
+	 * The newest check that ran on the files of the waiting proposal. It is
+	 * not set when no proposal waits or when its files were not checked. A
+	 * proposal whose check failed cannot be accepted.
+	 */
+	readonly proposal_check?: TemplateDraftCheck;
+	/**
 	 * True after the user changed files by hand, until the agent has read
 	 * the files again.
 	 */
@@ -11851,6 +11857,11 @@ export interface TemplateDraftCheck {
 	 * The provisioner's error text when the check failed.
 	 */
 	readonly error?: string;
+	/**
+	 * The error lines of the import log when the check failed. They say
+	 * what is wrong with the files.
+	 */
+	readonly error_logs?: readonly string[];
 }
 
 // From codersdk/templatedrafts.go

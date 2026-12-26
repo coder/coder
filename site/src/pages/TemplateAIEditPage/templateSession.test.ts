@@ -42,6 +42,7 @@ describe("readCheckProgress", () => {
 			failedChecks: 2,
 			stopped: false,
 			lastError: "unknown provider",
+			lastErrorLogs: [],
 		});
 	});
 
@@ -66,6 +67,40 @@ describe("readCheckProgress", () => {
 		]);
 
 		expect(progress.failedChecks).toBe(0);
+	});
+});
+
+describe("error lines of a failed check", () => {
+	const failedWithLogs = checkResult({
+		status: "failed",
+		error: "terraform plan: exit status 1",
+		error_logs: ["Error: Unsupported argument", "on main.tf line 26"],
+		failed_checks: 1,
+		stopped: false,
+	});
+
+	it("keeps what Terraform said is wrong beside the failed check", () => {
+		const transcript = buildTranscript([message("tool", failedWithLogs)]);
+
+		expect(transcript).toEqual([
+			expect.objectContaining({
+				kind: "tool-error",
+				text: "Check failed: terraform plan: exit status 1",
+				details: ["Error: Unsupported argument", "on main.tf line 26"],
+			}),
+		]);
+	});
+
+	it("reports the lines of the last failed check", () => {
+		const progress = readCheckProgress([
+			message("user", text("go")),
+			message("tool", failedWithLogs),
+		]);
+
+		expect(progress.lastErrorLogs).toEqual([
+			"Error: Unsupported argument",
+			"on main.tf line 26",
+		]);
 	});
 });
 

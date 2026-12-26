@@ -4,6 +4,7 @@ import {
 	ExternalLinkIcon,
 	PlayIcon,
 	PlusIcon,
+	SparklesIcon,
 	TriangleAlertIcon,
 	XIcon,
 } from "lucide-react";
@@ -103,6 +104,8 @@ type TemplateVersionEditorProps = {
 	onUpdateProvisionerTags: (tags: Record<string, string>) => void;
 	activePath: string | undefined;
 	onActivePathChange: (path: string | undefined) => void;
+	/** Shows the way into a template writing session for this template. */
+	canEditWithAI?: boolean;
 };
 
 export const TemplateVersionEditor: React.FC<TemplateVersionEditorProps> = ({
@@ -132,6 +135,7 @@ export const TemplateVersionEditor: React.FC<TemplateVersionEditorProps> = ({
 	onUpdateProvisionerTags,
 	activePath,
 	onActivePathChange,
+	canEditWithAI = false,
 }) => {
 	const navigate = useNavigate();
 	const getLink = useLinks();
@@ -269,6 +273,15 @@ export const TemplateVersionEditor: React.FC<TemplateVersionEditorProps> = ({
 								</a>
 							</Button>
 						</span>
+
+						{canEditWithAI && (
+							<TopbarButton asChild>
+								<RouterLink to={`${templateLink}/ai-edit`}>
+									<SparklesIcon />
+									Edit with AI
+								</RouterLink>
+							</TopbarButton>
+						)}
 
 						<TemplateVersionStatusBadge version={templateVersion} />
 

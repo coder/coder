@@ -17792,6 +17792,17 @@ Restarts will only happen on weekdays in this list on weeks which line up with `
   "has_proposal": true,
   "last_check": {
     "error": "string",
+    "error_logs": [
+      "string"
+    ],
+    "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+    "status": "running"
+  },
+  "proposal_check": {
+    "error": "string",
+    "error_logs": [
+      "string"
+    ],
     "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
     "status": "running"
   },
@@ -17803,24 +17814,28 @@ Restarts will only happen on weekdays in this list on weeks which line up with `
 
 ### Properties
 
-| Name                   | Type                                                       | Required | Restrictions | Description                                                                                                                         |
-|------------------------|------------------------------------------------------------|----------|--------------|-------------------------------------------------------------------------------------------------------------------------------------|
-| `base_version_id`      | string                                                     | false    |              | The template version the draft was opened from.                                                                                     |
-| `chat_id`              | string                                                     | false    |              |                                                                                                                                     |
-| `created_at`           | string                                                     | false    |              |                                                                                                                                     |
-| `files_checked`        | boolean                                                    | false    |              | True when the accepted files are exactly the files of the newest check and that check passed. Only then can the draft be published. |
-| `hand_edited`          | boolean                                                    | false    |              | True after the user changed files by hand, until the agent has read the files again.                                                |
-| `has_proposal`         | boolean                                                    | false    |              | True while a change waits for the user to accept or reject it.                                                                      |
-| `last_check`           | [codersdk.TemplateDraftCheck](#codersdktemplatedraftcheck) | false    |              | The newest check on the draft.                                                                                                      |
-| `published_version_id` | string                                                     | false    |              | Set once the draft is published. A published draft cannot change.                                                                   |
-| `template_id`          | string                                                     | false    |              |                                                                                                                                     |
-| `updated_at`           | string                                                     | false    |              |                                                                                                                                     |
+| Name                   | Type                                                       | Required | Restrictions | Description                                                                                                                                                                                |
+|------------------------|------------------------------------------------------------|----------|--------------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `base_version_id`      | string                                                     | false    |              | The template version the draft was opened from.                                                                                                                                            |
+| `chat_id`              | string                                                     | false    |              |                                                                                                                                                                                            |
+| `created_at`           | string                                                     | false    |              |                                                                                                                                                                                            |
+| `files_checked`        | boolean                                                    | false    |              | True when the accepted files are exactly the files of the newest check and that check passed. Only then can the draft be published.                                                        |
+| `hand_edited`          | boolean                                                    | false    |              | True after the user changed files by hand, until the agent has read the files again.                                                                                                       |
+| `has_proposal`         | boolean                                                    | false    |              | True while a change waits for the user to accept or reject it.                                                                                                                             |
+| `last_check`           | [codersdk.TemplateDraftCheck](#codersdktemplatedraftcheck) | false    |              | The newest check on the draft.                                                                                                                                                             |
+| `proposal_check`       | [codersdk.TemplateDraftCheck](#codersdktemplatedraftcheck) | false    |              | The newest check that ran on the files of the waiting proposal. It is not set when no proposal waits or when its files were not checked. A proposal whose check failed cannot be accepted. |
+| `published_version_id` | string                                                     | false    |              | Set once the draft is published. A published draft cannot change.                                                                                                                          |
+| `template_id`          | string                                                     | false    |              |                                                                                                                                                                                            |
+| `updated_at`           | string                                                     | false    |              |                                                                                                                                                                                            |
 
 ## codersdk.TemplateDraftCheck
 
 ```json
 {
   "error": "string",
+  "error_logs": [
+    "string"
+  ],
   "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
   "status": "running"
 }
@@ -17828,11 +17843,12 @@ Restarts will only happen on weekdays in this list on weeks which line up with `
 
 ### Properties
 
-| Name     | Type                                                                   | Required | Restrictions | Description                                         |
-|----------|------------------------------------------------------------------------|----------|--------------|-----------------------------------------------------|
-| `error`  | string                                                                 | false    |              | The provisioner's error text when the check failed. |
-| `id`     | string                                                                 | false    |              |                                                     |
-| `status` | [codersdk.TemplateDraftCheckStatus](#codersdktemplatedraftcheckstatus) | false    |              |                                                     |
+| Name         | Type                                                                   | Required | Restrictions | Description                                                                                     |
+|--------------|------------------------------------------------------------------------|----------|--------------|-------------------------------------------------------------------------------------------------|
+| `error`      | string                                                                 | false    |              | The provisioner's error text when the check failed.                                             |
+| `error_logs` | array of string                                                        | false    |              | The error lines of the import log when the check failed. They say what is wrong with the files. |
+| `id`         | string                                                                 | false    |              |                                                                                                 |
+| `status`     | [codersdk.TemplateDraftCheckStatus](#codersdktemplatedraftcheckstatus) | false    |              |                                                                                                 |
 
 ## codersdk.TemplateDraftCheckStatus
 

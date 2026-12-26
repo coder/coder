@@ -1025,6 +1025,13 @@ func (api *API) templateVersionByName(rw http.ResponseWriter, r *http.Request) {
 		})
 		return
 	}
+	if !httpmw.HiddenTemplateVersionVisible(r, templateVersion) {
+		httpapi.Write(ctx, rw, http.StatusNotFound, codersdk.Response{
+			Message: fmt.Sprintf("No template version found by name %q.", templateVersionName),
+		})
+		return
+	}
+
 	jobs, err := api.Database.GetProvisionerJobsByIDsWithQueuePosition(ctx, database.GetProvisionerJobsByIDsWithQueuePositionParams{
 		IDs:             []uuid.UUID{templateVersion.JobID},
 		StaleIntervalMS: provisionerdserver.StaleInterval.Milliseconds(),
@@ -1110,6 +1117,13 @@ func (api *API) templateVersionByOrganizationTemplateAndName(rw http.ResponseWri
 		})
 		return
 	}
+	if !httpmw.HiddenTemplateVersionVisible(r, templateVersion) {
+		httpapi.Write(ctx, rw, http.StatusNotFound, codersdk.Response{
+			Message: fmt.Sprintf("No template version found by name %q.", templateVersionName),
+		})
+		return
+	}
+
 	jobs, err := api.Database.GetProvisionerJobsByIDsWithQueuePosition(ctx, database.GetProvisionerJobsByIDsWithQueuePositionParams{
 		IDs:             []uuid.UUID{templateVersion.JobID},
 		StaleIntervalMS: provisionerdserver.StaleInterval.Milliseconds(),
@@ -1193,6 +1207,12 @@ func (api *API) previousTemplateVersionByOrganizationTemplateAndName(rw http.Res
 		httpapi.Write(ctx, rw, http.StatusInternalServerError, codersdk.Response{
 			Message: "Internal error fetching template version.",
 			Detail:  err.Error(),
+		})
+		return
+	}
+	if !httpmw.HiddenTemplateVersionVisible(r, templateVersion) {
+		httpapi.Write(ctx, rw, http.StatusNotFound, codersdk.Response{
+			Message: fmt.Sprintf("No template version found by name %q.", templateVersionName),
 		})
 		return
 	}
@@ -1493,6 +1513,14 @@ func (api *API) patchActiveTemplateVersion(rw http.ResponseWriter, r *http.Reque
 	if version.Archived {
 		httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{
 			Message: "The provided template version is archived.",
+		})
+		return
+	}
+	if version.Hidden {
+		// A hidden version holds draft files that a template writing chat
+		// is checking. Nobody has accepted or published them.
+		httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{
+			Message: "The provided template version only checks draft files and cannot be made active.",
 		})
 		return
 	}
