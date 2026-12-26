@@ -152,19 +152,8 @@ type SessionBodyProps = TemplateAIEditPageViewProps & {
 	check: CheckSummary;
 };
 
+/** Shows why there is no session to work in, or the session itself. */
 const SessionBody: React.FC<SessionBodyProps> = (props) => {
-	const files = listSessionFiles(props.files, props.proposal);
-	// The file the user picked is kept only for the proposal it was picked
-	// in, so a new proposal opens on the first file it changes.
-	const currentProposal = proposalKey(props.proposal);
-	const [picked, setPicked] = useState<{ path: string; proposal: string }>();
-	const pickedFile =
-		picked?.proposal === currentProposal
-			? files.find((file) => file.path === picked.path)
-			: undefined;
-	const activePath = pickedFile?.path ?? defaultPath(files);
-	const activeFile = files.find((file) => file.path === activePath);
-
 	if (props.isUnavailable) {
 		return null;
 	}
@@ -182,6 +171,23 @@ const SessionBody: React.FC<SessionBodyProps> = (props) => {
 			/>
 		);
 	}
+	return <SessionEditor {...props} />;
+};
+
+/** The files, the open file with its check, and the conversation. */
+const SessionEditor: React.FC<SessionBodyProps> = (props) => {
+	const files = listSessionFiles(props.files, props.proposal);
+	// The file the user picked is kept only for the proposal it was picked
+	// in, so a new proposal opens on the first file it changes.
+	const currentProposal = proposalKey(props.proposal);
+	const [picked, setPicked] = useState<{ path: string; proposal: string }>();
+	const pickedFile =
+		picked?.proposal === currentProposal
+			? files.find((file) => file.path === picked.path)
+			: undefined;
+	const activePath = pickedFile?.path ?? defaultPath(files);
+	const activeFile = files.find((file) => file.path === activePath);
+
 	return (
 		<div className="flex flex-1 basis-0 overflow-hidden">
 			<Sidebar>

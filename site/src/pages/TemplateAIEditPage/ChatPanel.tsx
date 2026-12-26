@@ -67,8 +67,11 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
 				<SessionStatus
 					isBusy={isBusy}
 					checkProgress={checkProgress}
-					chatError={chatError}
-					hasProposal={hasProposal}
+					stopped={
+						chatError && (
+							<ChatStopped chatError={chatError} hasProposal={hasProposal} />
+						)
+					}
 				/>
 			</div>
 
@@ -231,10 +234,10 @@ const PromptForm: React.FC<PromptFormProps> = ({
 	);
 };
 
-type SessionStatusProps = Pick<
-	ChatPanelProps,
-	"isBusy" | "checkProgress" | "chatError" | "hasProposal"
->;
+type SessionStatusProps = Pick<ChatPanelProps, "isBusy" | "checkProgress"> & {
+	/** The notice to show when the chat stopped with an error. */
+	stopped: React.ReactNode;
+};
 
 type ChatStoppedProps = {
 	chatError: ChatFailure;
@@ -262,11 +265,10 @@ const ChatStopped: React.FC<ChatStoppedProps> = ({
 const SessionStatus: React.FC<SessionStatusProps> = ({
 	isBusy,
 	checkProgress,
-	chatError,
-	hasProposal,
+	stopped,
 }) => {
-	if (chatError !== undefined) {
-		return <ChatStopped chatError={chatError} hasProposal={hasProposal} />;
+	if (stopped) {
+		return stopped;
 	}
 	if (checkProgress.stopped) {
 		return (
