@@ -30,6 +30,8 @@ export type TranscriptEntry = {
 	key: string;
 	kind: "user" | "assistant" | "tool" | "tool-error";
 	text: string;
+	/** Lines that explain a failure, such as what Terraform said is wrong. */
+	details?: readonly string[];
 };
 
 /** How the checks went for the newest prompt. */
@@ -37,14 +39,30 @@ export type CheckProgress = {
 	failedChecks: number;
 	stopped: boolean;
 	lastError: string;
+	/** The error lines of the import log of the last failed check. */
+	lastErrorLogs: readonly string[];
+};
+
+/** Check progress of a session in which no check has failed. */
+export const NO_CHECK_PROGRESS: CheckProgress = {
+	failedChecks: 0,
+	stopped: false,
+	lastError: "",
+	lastErrorLogs: [],
 };
 
 type CheckResult = {
 	status: TemplateDraftCheckStatus;
 	error: string;
+	errorLogs: readonly string[];
 	failedChecks: number;
 	stopped: boolean;
 };
+
+const readLines = (value: unknown): readonly string[] =>
+	Array.isArray(value)
+		? value.filter((line): line is string => typeof line === "string")
+		: [];
 
 /** Whether the model is working on the chat. */
 export const isChatBusy = (status: ChatStatus | undefined): boolean =>
@@ -62,6 +80,7 @@ const readCheckResult = (result: unknown): CheckResult | undefined => {
 	return {
 		status,
 		error: typeof fields.error === "string" ? fields.error : "",
+		errorLogs: readLines(fields.error_logs),
 		failedChecks:
 			typeof fields.failed_checks === "number" &&
 			Number.isFinite(fields.failed_checks)
@@ -71,7 +90,7 @@ const readCheckResult = (result: unknown): CheckResult | undefined => {
 	};
 };
 
-type ToolResultLine = Pick<TranscriptEntry, "kind" | "text">;
+type ToolResultLine = Pick<TranscriptEntry, "kind" | "text" | "details">;
 
 const labelsFor = (name: string) =>
 	toolLabels[name] ?? {
@@ -87,6 +106,7 @@ const checkResultText = (part: ChatToolResultPart): ToolResultLine => {
 	return {
 		kind: "tool-error",
 		text: check?.error ? `Check failed: ${check.error}` : "Check failed",
+		details: check?.errorLogs,
 	};
 };
 
@@ -134,11 +154,7 @@ export const buildTranscript = (
 export const readCheckProgress = (
 	messages: readonly ChatMessage[],
 ): CheckProgress => {
-	const progress: CheckProgress = {
-		failedChecks: 0,
-		stopped: false,
-		lastError: "",
-	};
+	const progress: CheckProgress = { ...NO_CHECK_PROGRESS };
 	const lastPrompt = messages.findLastIndex((m) => m.role === "user");
 	for (const message of messages.slice(lastPrompt + 1)) {
 		for (const part of message.content ?? []) {
@@ -159,6 +175,7 @@ export const readCheckProgress = (
 			);
 			progress.stopped = progress.stopped || check.stopped;
 			progress.lastError = check.error;
+			progress.lastErrorLogs = check.errorLogs;
 		}
 	}
 	return progress;

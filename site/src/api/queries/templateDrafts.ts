@@ -66,6 +66,13 @@ export const templateDraft = (chatId: string, revision: string) => ({
 	},
 });
 
+/** Every file of a draft, with the waiting proposal applied. */
+export const templateDraftFiles = (chatId: string, revision: string) => ({
+	queryKey: [...templateSessionKey(chatId), "files", revision] as const,
+	queryFn: ({ signal }: { signal: AbortSignal }) =>
+		API.experimental.getChatTemplateDraftFiles(chatId, "current", signal),
+});
+
 /** The files that the waiting proposal of a draft changes. */
 export const templateDraftProposal = (chatId: string, revision: string) => ({
 	queryKey: [...templateSessionKey(chatId), "proposal", revision] as const,

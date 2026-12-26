@@ -3,14 +3,23 @@ import userEvent from "@testing-library/user-event";
 
 import {
 	MockTemplateDraft,
+	MockTemplateDraftAcceptedFiles,
+	MockTemplateDraftFiles,
 	MockTemplateDraftProposal,
 } from "#/testHelpers/chatEntities";
 import { render } from "#/testHelpers/renderHelpers";
 import { TemplateAIEditPageView } from "./TemplateAIEditPageView";
+import { NO_CHECK_PROGRESS } from "./templateSession";
 
-// The diff viewer needs browser APIs that jsdom lacks.
+// The diff viewer needs browser APIs that jsdom lacks. The stand-in says
+// which file it shows and whether it shows it as a diff.
 vi.mock("#/components/SyntaxHighlighter/SyntaxHighlighter", () => ({
-	SyntaxHighlighter: () => null,
+	SyntaxHighlighter: (props: { filename: string; compareWith?: string }) => (
+		<div data-testid="code">
+			{props.filename}
+			{props.compareWith === undefined ? "" : " (diff)"}
+		</div>
+	),
 }));
 
 type Props = React.ComponentProps<typeof TemplateAIEditPageView>;
@@ -29,9 +38,11 @@ const renderView = (overrides: Partial<Props> = {}) => {
 		transcript: [],
 		hasOlderMessages: false,
 		isBusy: false,
-		checkProgress: { failedChecks: 0, stopped: false, lastError: "" },
+		checkProgress: NO_CHECK_PROGRESS,
 		chatError: undefined,
+		files: MockTemplateDraftAcceptedFiles,
 		proposal: [],
+		proposalCheck: undefined,
 		isSending: false,
 		isResolving: false,
 		isStartingCheck: false,
@@ -48,6 +59,12 @@ const renderView = (overrides: Partial<Props> = {}) => {
 	};
 	render(<TemplateAIEditPageView {...props} />);
 	return props;
+};
+
+const waitingProposal: Partial<Props> = {
+	files: MockTemplateDraftFiles,
+	proposal: MockTemplateDraftProposal,
+	proposalCheck: { id: "check-1", status: "passed" },
 };
 
 describe("TemplateAIEditPageView", () => {
@@ -99,10 +116,10 @@ describe("TemplateAIEditPageView", () => {
 	});
 
 	it("accepts and rejects the proposal", async () => {
-		const props = renderView({ proposal: MockTemplateDraftProposal });
+		const props = renderView(waitingProposal);
 		const user = userEvent.setup();
 
-		await user.click(screen.getByRole("button", { name: "Accept" }));
+		await user.click(screen.getByRole("button", { name: "Accept change" }));
 		await user.click(screen.getByRole("button", { name: "Reject" }));
 
 		expect(props.onAccept).toHaveBeenCalledOnce();
@@ -110,15 +127,59 @@ describe("TemplateAIEditPageView", () => {
 	});
 
 	it("does not accept while the model is still changing the proposal", async () => {
+		const props = renderView({ ...waitingProposal, isBusy: true });
+		const user = userEvent.setup();
+
+		await user.click(screen.getByRole("button", { name: "Accept change" }));
+
+		expect(props.onAccept).not.toHaveBeenCalled();
+	});
+
+	it("does not offer to accept a proposal whose check failed", async () => {
 		const props = renderView({
-			proposal: MockTemplateDraftProposal,
-			isBusy: true,
+			...waitingProposal,
+			proposalCheck: {
+				id: "check-1",
+				status: "failed",
+				error: "terraform plan: exit status 1",
+				error_logs: ['An argument named "colour" is not expected here.'],
+			},
 		});
 		const user = userEvent.setup();
 
-		await user.click(screen.getByRole("button", { name: "Accept" }));
+		expect(
+			screen.getByRole("button", { name: "Accept change" }),
+		).toBeDisabled();
+		// What Terraform said is wrong is on the page, not only that it failed.
+		expect(screen.getByRole("region", { name: "Output" })).toHaveTextContent(
+			'An argument named "colour" is not expected here.',
+		);
 
-		expect(props.onAccept).not.toHaveBeenCalled();
+		await user.click(screen.getByRole("button", { name: "Reject" }));
+		expect(props.onReject).toHaveBeenCalledOnce();
+	});
+
+	it("opens the first changed file as a diff and other files as they are", async () => {
+		renderView(waitingProposal);
+		const user = userEvent.setup();
+
+		// README.md sorts first among the files the proposal changes.
+		expect(screen.getByTestId("code")).toHaveTextContent("README.md (diff)");
+
+		await user.click(screen.getByRole("button", { name: /variables\.tf/ }));
+		expect(screen.getByTestId("code")).toHaveTextContent(/^variables\.tf$/);
+	});
+
+	it("shows the files with no decision to make when no proposal waits", () => {
+		renderView();
+
+		expect(screen.getByTestId("code")).toHaveTextContent(/^main\.tf$/);
+		expect(
+			screen.queryByRole("button", { name: "Accept change" }),
+		).not.toBeInTheDocument();
+		expect(screen.getByRole("region", { name: "Output" })).toHaveTextContent(
+			"No import check has run on these files.",
+		);
 	});
 
 	it("does not publish files that have not passed a check", async () => {
@@ -272,7 +333,7 @@ describe("TemplateAIEditPageView", () => {
 		});
 		const user = userEvent.setup();
 
-		await user.click(screen.getByRole("button", { name: "Accept" }));
+		await user.click(screen.getByRole("button", { name: "Accept change" }));
 
 		expect(props.onAccept).toHaveBeenCalledOnce();
 	});
@@ -295,5 +356,34 @@ describe("TemplateAIEditPageView", () => {
 		);
 
 		await waitFor(() => expect(props.onPublish).toHaveBeenCalledOnce());
+	});
+
+	it("reports the check of the accepted files when no proposal waits", () => {
+		renderView({
+			draft: {
+				...MockTemplateDraft,
+				files_checked: true,
+				last_check: { id: "check-1", status: "passed" },
+			},
+		});
+
+		expect(screen.getByRole("region", { name: "Output" })).toHaveTextContent(
+			"Import check passed",
+		);
+		cleanup();
+
+		// A check that passed on files the user has since changed says
+		// nothing about the files on the page.
+		renderView({
+			draft: {
+				...MockTemplateDraft,
+				files_checked: false,
+				last_check: { id: "check-1", status: "passed" },
+			},
+		});
+
+		expect(screen.getByRole("region", { name: "Output" })).toHaveTextContent(
+			"No import check has run on these files.",
+		);
 	});
 });

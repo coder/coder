@@ -412,6 +412,23 @@ func (b *Builder) buildTx(authFunc func(action policy.Action, object rbac.Object
 		}
 	}
 
+	templateVersion, err := b.getTemplateVersion()
+	if err != nil {
+		return nil, nil, nil, BuildError{
+			http.StatusInternalServerError, "failed to fetch template version", err,
+		}
+	}
+	if templateVersion.Hidden {
+		// A hidden version holds draft files that a template writing chat
+		// is checking. Nobody has accepted or published them, so no
+		// workspace may run them.
+		return nil, nil, nil, BuildError{
+			http.StatusBadRequest,
+			"This template version only checks draft files and cannot be used for a workspace.",
+			xerrors.New("template version is hidden"),
+		}
+	}
+
 	// if we haven't been told specifically who initiated, default to owner
 	if b.initiator == uuid.Nil {
 		b.initiator = b.workspace.OwnerID
