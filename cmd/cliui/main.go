@@ -215,18 +215,14 @@ func main() {
 	root.Children = append(root.Children, &serpent.Command{
 		Use: "agent",
 		Handler: func(inv *serpent.Invocation) error {
-			var agent codersdk.WorkspaceAgent
+			agent := codersdk.WorkspaceAgent{
+				CreatedAt:      time.Now().Add(-time.Minute),
+				Status:         codersdk.WorkspaceAgentConnecting,
+				LifecycleState: codersdk.WorkspaceAgentLifecycleCreated,
+			}
 			var logs []codersdk.WorkspaceAgentLog
 
 			fetchSteps := []func(){
-				func() {
-					createdAt := time.Now().Add(-time.Minute)
-					agent = codersdk.WorkspaceAgent{
-						CreatedAt:      createdAt,
-						Status:         codersdk.WorkspaceAgentConnecting,
-						LifecycleState: codersdk.WorkspaceAgentLifecycleCreated,
-					}
-				},
 				func() {
 					time.Sleep(time.Second)
 					agent.Status = codersdk.WorkspaceAgentTimeout
@@ -263,7 +259,7 @@ func main() {
 					agent.LastConnectedAt = &lastConnectedAt
 				},
 			}
-			err := cliui.Agent(inv.Context(), inv.Stdout, uuid.Nil, cliui.AgentOptions{
+			err := cliui.Agent(inv.Context(), inv.Stdout, agent, cliui.AgentOptions{
 				FetchInterval: 100 * time.Millisecond,
 				Wait:          true,
 				Fetch: func(_ context.Context, _ uuid.UUID) (codersdk.WorkspaceAgent, error) {

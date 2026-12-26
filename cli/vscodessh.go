@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"io"
-	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -125,20 +124,11 @@ func (r *RootCmd) vscodeSSH() *serpent.Command {
 				return xerrors.Errorf("unknown wait value %q", waitEnum)
 			}
 
-			appearanceCfg, err := client.Appearance(ctx)
-			if err != nil {
-				var sdkErr *codersdk.Error
-				if !xerrors.As(err, &sdkErr) || sdkErr.StatusCode() != http.StatusNotFound {
-					return xerrors.Errorf("get appearance config: %w", err)
-				}
-				appearanceCfg.DocsURL = codersdk.DefaultDocsURL()
-			}
-
-			err = cliui.Agent(ctx, inv.Stderr, workspaceAgent.ID, cliui.AgentOptions{
-				Fetch:     client.WorkspaceAgent,
-				FetchLogs: client.WorkspaceAgentLogsAfter,
-				Wait:      wait,
-				DocsURL:   appearanceCfg.DocsURL,
+			err = cliui.Agent(ctx, inv.Stderr, workspaceAgent, cliui.AgentOptions{
+				Fetch:           client.WorkspaceAgent,
+				FetchLogs:       client.WorkspaceAgentLogsAfter,
+				Wait:            wait,
+				FetchAppearance: client.Appearance,
 			})
 			if err != nil {
 				if xerrors.Is(err, context.Canceled) {
@@ -173,8 +163,6 @@ func (r *RootCmd) vscodeSSH() *serpent.Command {
 				return xerrors.Errorf("dial workspace agent: %w", err)
 			}
 			defer agentConn.Close()
-
-			agentConn.AwaitReachable(ctx)
 
 			closeUsage := client.UpdateWorkspaceUsageWithBodyContext(ctx, workspace.ID, codersdk.PostWorkspaceUsageRequest{
 				AgentID: workspaceAgent.ID,

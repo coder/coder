@@ -221,7 +221,6 @@ func (r *RootCmd) ssh() *serpent.Command {
 			if err != nil {
 				return err
 			}
-			appearanceConfig := initAppearance(inv.Context(), client)
 			wsClient := workspacesdk.New(client)
 
 			command := strings.Join(inv.Args[1:], " ")
@@ -392,28 +391,6 @@ func (r *RootCmd) ssh() *serpent.Command {
 				wait = false
 			}
 
-			var templateVersion codersdk.TemplateVersion
-			fetchVersion := func() error {
-				var err error
-				templateVersion, err = client.TemplateVersion(ctx, workspace.LatestBuild.TemplateVersionID)
-				return err
-			}
-			if err := retryWithInterval(ctx, logger, sshRetryInterval, sshMaxAttempts, fetchVersion); err != nil {
-				return err
-			}
-
-			var unsupportedWorkspace bool
-			for _, warning := range templateVersion.Warnings {
-				if warning == codersdk.TemplateVersionWarningUnsupportedWorkspaces {
-					unsupportedWorkspace = true
-					break
-				}
-			}
-
-			if unsupportedWorkspace && isTTYErr(inv) {
-				_, _ = fmt.Fprintln(inv.Stderr, "👋 Your workspace uses legacy parameters which are not supported anymore. Contact your administrator for assistance.")
-			}
-
 			updateWorkspaceBanner, outdated := verifyWorkspaceOutdated(client, workspace)
 			if outdated && isTTYErr(inv) {
 				_, _ = fmt.Fprintln(inv.Stderr, updateWorkspaceBanner)
@@ -421,12 +398,12 @@ func (r *RootCmd) ssh() *serpent.Command {
 
 			// OpenSSH passes stderr directly to the calling TTY.
 			// This is required in "stdio" mode so a connecting indicator can be displayed.
-			err = cliui.Agent(ctx, inv.Stderr, workspaceAgent.ID, cliui.AgentOptions{
-				FetchInterval: 0,
-				Fetch:         client.WorkspaceAgent,
-				FetchLogs:     client.WorkspaceAgentLogsAfter,
-				Wait:          wait,
-				DocsURL:       appearanceConfig.DocsURL,
+			err = cliui.Agent(ctx, inv.Stderr, workspaceAgent, cliui.AgentOptions{
+				FetchInterval:   0,
+				Fetch:           client.WorkspaceAgent,
+				FetchLogs:       client.WorkspaceAgentLogsAfter,
+				Wait:            wait,
+				FetchAppearance: client.Appearance,
 			})
 			if err != nil {
 				if xerrors.Is(err, context.Canceled) {
@@ -435,17 +412,18 @@ func (r *RootCmd) ssh() *serpent.Command {
 				return err
 			}
 
+			var connInfo workspacesdk.AgentConnectionInfo
+			if err := retryWithInterval(ctx, logger, sshRetryInterval, sshMaxAttempts, func() error {
+				var err error
+				connInfo, err = wsClient.AgentConnectionInfo(ctx, workspaceAgent.ID)
+				return err
+			}); err != nil {
+				return xerrors.Errorf("get agent connection info: %w", err)
+			}
+
 			// If we're in stdio mode, check to see if we can use Coder Connect.
 			// We don't support Coder Connect over non-stdio coder ssh yet.
 			if stdio && !forceNewTunnel {
-				var connInfo workspacesdk.AgentConnectionInfo
-				if err := retryWithInterval(ctx, logger, sshRetryInterval, sshMaxAttempts, func() error {
-					var err error
-					connInfo, err = wsClient.AgentConnectionInfoGeneric(ctx)
-					return err
-				}); err != nil {
-					return xerrors.Errorf("get agent connection info: %w", err)
-				}
 				coderConnectHost := fmt.Sprintf("%s.%s.%s.%s",
 					workspaceAgent.Name, workspace.Name, workspace.OwnerName, connInfo.HostnameSuffix)
 				// Use trailing dot to indicate FQDN and prevent DNS
@@ -504,6 +482,7 @@ func (r *RootCmd) ssh() *serpent.Command {
 				var err error
 				conn, err = wsClient.DialAgent(ctx, workspaceAgent.ID, &workspacesdk.DialAgentOptions{
 					Logger:          logger,
+					ConnectionInfo:  &connInfo,
 					BlockEndpoints:  r.disableDirect,
 					EnableTelemetry: !r.disableNetworkTelemetry,
 					ClientSessionID: sessionID,
@@ -516,7 +495,6 @@ func (r *RootCmd) ssh() *serpent.Command {
 				_ = conn.Close()
 				return err
 			}
-			conn.AwaitReachable(ctx)
 
 			if containerName != "" {
 				cts, err := client.WorkspaceAgentListContainers(ctx, workspaceAgent.ID, nil)
