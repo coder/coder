@@ -34365,6 +34365,37 @@ func (q *sqlQuerier) CloseTemplateDraft(ctx context.Context, arg CloseTemplateDr
 	return i, err
 }
 
+const getNewestTemplateDraftCheckJobID = `-- name: GetNewestTemplateDraftCheckJobID :one
+SELECT
+	provisioner_jobs.id
+FROM
+	template_versions
+JOIN
+	provisioner_jobs ON provisioner_jobs.id = template_versions.job_id
+WHERE
+	template_versions.template_id = $1 :: uuid
+	AND template_versions.hidden
+	AND provisioner_jobs.file_id = $2 :: uuid
+ORDER BY
+	provisioner_jobs.created_at DESC
+LIMIT 1
+`
+
+type GetNewestTemplateDraftCheckJobIDParams struct {
+	TemplateID uuid.UUID `db:"template_id" json:"template_id"`
+	FileID     uuid.UUID `db:"file_id" json:"file_id"`
+}
+
+// Returns the import job of the newest check that ran on the given files of
+// a template. A check runs in a hidden version, and its job holds the
+// archive it ran on.
+func (q *sqlQuerier) GetNewestTemplateDraftCheckJobID(ctx context.Context, arg GetNewestTemplateDraftCheckJobIDParams) (uuid.UUID, error) {
+	row := q.db.QueryRowContext(ctx, getNewestTemplateDraftCheckJobID, arg.TemplateID, arg.FileID)
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
+}
+
 const getTemplateDraftByChatID = `-- name: GetTemplateDraftByChatID :one
 SELECT
 	chat_id, template_id, base_version_id, accepted_file_id, proposal_file_id, created_at, updated_at, check_job_id, check_fingerprint, hand_edited, published_version_id, closed_at, proposal_summary, accepted_summaries
@@ -35641,6 +35672,9 @@ WHERE
 	)
 	AND organization_id = $1
 	AND template_id = $3
+	-- A hidden version only checks draft files. It is not part of the
+	-- template's history.
+	AND NOT template_versions.hidden
 ORDER BY created_at DESC
 LIMIT 1
 `

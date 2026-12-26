@@ -1,33 +1,44 @@
-import { cn } from "cn";
-import { useRef, useState } from "react";
+import { ChevronLeftIcon } from "lucide-react";
+import { createContext, useContext, useRef, useState } from "react";
 import { Link as RouterLink } from "react-router";
 import type {
 	PublishTemplateDraftRequest,
 	TemplateDraft,
+	TemplateDraftCheck,
 	TemplateDraftFileDiff,
 } from "#/api/typesGenerated";
-import { Alert, AlertDescription, AlertTitle } from "#/components/Alert/Alert";
 import { ErrorAlert } from "#/components/Alert/ErrorAlert";
-import { Badge } from "#/components/Badge/Badge";
 import { Button } from "#/components/Button/Button";
 import { EmptyState } from "#/components/EmptyState/EmptyState";
-import { Link } from "#/components/Link/Link";
-import { Loader } from "#/components/Loader/Loader";
-import { Margins } from "#/components/Margins/Margins";
+import { Sidebar } from "#/components/FullPageLayout/Sidebar";
 import {
-	PageHeader,
-	PageHeaderSubtitle,
-	PageHeaderTitle,
-} from "#/components/PageHeader/PageHeader";
-import { Spinner } from "#/components/Spinner/Spinner";
-import { SyntaxHighlighter } from "#/components/SyntaxHighlighter/SyntaxHighlighter";
-import { Textarea } from "#/components/Textarea/Textarea";
+	Topbar,
+	TopbarData,
+	TopbarDivider,
+	TopbarIconButton,
+} from "#/components/FullPageLayout/Topbar";
+import { Loader } from "#/components/Loader/Loader";
+import {
+	Tooltip,
+	TooltipContent,
+	TooltipTrigger,
+} from "#/components/Tooltip/Tooltip";
+import { TemplateFileTree } from "#/modules/templates/TemplateFiles/TemplateFileTree";
+import { ChatPanel } from "./ChatPanel";
+import { CheckBadge, CodePanel } from "./CodePanel";
 import { DraftPanel } from "./DraftPanel";
 import { PublishDraftDialog } from "./PublishDraftDialog";
 import {
+	buildFileTree,
+	type CheckSummary,
+	defaultPath,
+	listSessionFiles,
+	proposalKey,
+	summarizeCheck,
+} from "./sessionFiles";
+import {
 	type CheckProgress,
 	describeNotReady,
-	MAX_FAILED_CHECKS,
 	type NotReady,
 	type TranscriptEntry,
 } from "./templateSession";
@@ -48,7 +59,11 @@ type TemplateAIEditPageViewProps = {
 	isBusy: boolean;
 	checkProgress: CheckProgress;
 	chatError: string | undefined;
+	/** Every file of the draft, with the waiting proposal applied. */
+	files: Readonly<Record<string, string>>;
 	proposal: readonly TemplateDraftFileDiff[];
+	/** The newest check of the waiting proposal, when it was checked. */
+	proposalCheck: TemplateDraftCheck | undefined;
 	isSending: boolean;
 	isResolving: boolean;
 	isStartingCheck: boolean;
@@ -69,39 +84,96 @@ type TemplateAIEditPageViewProps = {
 	) => void;
 };
 
-/** The template writing session: conversation on one side, proposal on the other. */
+/**
+ * The template writing session, laid out as the template editor is: the
+ * files on the left, the open file and the check output in the middle, and
+ * the conversation with the model on the right.
+ */
 export const TemplateAIEditPageView: React.FC<TemplateAIEditPageViewProps> = (
 	props,
 ) => {
 	const { templateName, templateLink, loadError, actionError } = props;
+	const check = summarizeCheck(shownCheck(props), props.checkProgress);
 
 	return (
-		<Margins className="pb-12">
-			<PageHeader
-				actions={
-					<Button asChild variant="outline">
-						<RouterLink to={templateLink}>Back to template</RouterLink>
-					</Button>
-				}
-			>
-				<PageHeaderTitle>Edit {templateName} with AI</PageHeaderTitle>
-				<PageHeaderSubtitle>
-					Describe a change. Accepting keeps it in this draft. The template
-					itself is not changed.
-				</PageHeaderSubtitle>
-			</PageHeader>
+		<div className="flex h-screen flex-col">
+			<Topbar className="grid grid-cols-[1fr_2fr_1fr]">
+				<div>
+					<Tooltip>
+						<TooltipTrigger asChild>
+							<TopbarIconButton asChild>
+								<RouterLink to={templateLink} aria-label="Back to the template">
+									<ChevronLeftIcon />
+								</RouterLink>
+							</TopbarIconButton>
+						</TooltipTrigger>
+						<TooltipContent side="bottom">Back to the template</TooltipContent>
+					</Tooltip>
+				</div>
+				<TopbarData>
+					<RouterLink
+						to={templateLink}
+						className="text-content-primary no-underline hover:underline"
+					>
+						{templateName}
+					</RouterLink>
+					<TopbarDivider />
+					<span className="text-content-secondary">draft, not published</span>
+				</TopbarData>
+				<div className="flex items-center justify-end gap-2 pr-4">
+					<CheckBadge check={check} />
+				</div>
+			</Topbar>
 
-			{Boolean(loadError) && <ErrorAlert error={loadError} className="mb-4" />}
-			{Boolean(actionError) && (
-				<ErrorAlert error={actionError} className="mb-4" />
+			{(Boolean(loadError) || Boolean(actionError)) && (
+				<div className="flex flex-col gap-2 p-3">
+					{Boolean(loadError) && <ErrorAlert error={loadError} />}
+					{Boolean(actionError) && <ErrorAlert error={actionError} />}
+				</div>
 			)}
 
-			<SessionBody {...props} />
-		</Margins>
+			<SessionBody {...props} check={check} />
+		</div>
 	);
 };
 
-const SessionBody: React.FC<TemplateAIEditPageViewProps> = (props) => {
+/**
+ * The check the page reports. A waiting proposal shows its own check. With
+ * no proposal the page shows the newest check of the accepted files, unless
+ * it passed on files that have changed since.
+ */
+const shownCheck = ({
+	proposal,
+	proposalCheck,
+	draft,
+}: TemplateAIEditPageViewProps): TemplateDraftCheck | undefined => {
+	if (proposal.length > 0 || draft === undefined) {
+		return proposalCheck;
+	}
+	const last = draft.last_check;
+	if (last?.status === "passed" && !draft.files_checked) {
+		return undefined;
+	}
+	return last;
+};
+
+type SessionBodyProps = TemplateAIEditPageViewProps & {
+	check: CheckSummary;
+};
+
+const SessionBody: React.FC<SessionBodyProps> = (props) => {
+	const files = listSessionFiles(props.files, props.proposal);
+	// The file the user picked is kept only for the proposal it was picked
+	// in, so a new proposal opens on the first file it changes.
+	const currentProposal = proposalKey(props.proposal);
+	const [picked, setPicked] = useState<{ path: string; proposal: string }>();
+	const pickedFile =
+		picked?.proposal === currentProposal
+			? files.find((file) => file.path === picked.path)
+			: undefined;
+	const activePath = pickedFile?.path ?? defaultPath(files);
+	const activeFile = files.find((file) => file.path === activePath);
+
 	if (props.isUnavailable) {
 		return null;
 	}
@@ -112,86 +184,59 @@ const SessionBody: React.FC<TemplateAIEditPageViewProps> = (props) => {
 		return <NotReadyNotice notReady={props.notReady} />;
 	}
 	return (
-		<div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-			<section aria-label="Conversation" className="flex flex-col gap-4">
-				<Transcript
-					transcript={props.transcript}
-					hasOlderMessages={props.hasOlderMessages}
-				/>
-				<SessionStatus
-					isBusy={props.isBusy}
-					checkProgress={props.checkProgress}
-					chatError={props.chatError}
-				/>
-				<PromptForm
-					templateLink={props.templateLink}
-					isPublished={props.draft?.published_version_id !== undefined}
-					isBusy={props.isBusy}
-					isSending={props.isSending}
-					onSend={props.onSend}
-				/>
-			</section>
-			<section aria-label="Proposed changes" className="flex flex-col gap-4">
+		<div className="flex flex-1 basis-0 overflow-hidden">
+			<Sidebar>
+				<div className="flex h-10.5 items-center py-0 pl-4 pr-2">
+					<span className="text-sm text-content-primary">Files</span>
+				</div>
+				<ChangedPathsContext
+					value={
+						new Set(
+							files
+								.filter((file) => file.change !== undefined)
+								.map((file) => file.path),
+						)
+					}
+				>
+					<TemplateFileTree
+						fileTree={buildFileTree(files)}
+						activePath={activePath}
+						Label={FileLabel}
+						onSelect={(path) => {
+							if (files.some((file) => file.path === path)) {
+								setPicked({ path, proposal: currentProposal });
+							}
+						}}
+					/>
+				</ChangedPathsContext>
+			</Sidebar>
+
+			<CodePanel
+				file={activeFile}
+				changedFiles={props.proposal.length}
+				check={props.check}
+				isBusy={props.isBusy}
+				isResolving={props.isResolving}
+				onAccept={props.onAccept}
+				onReject={props.onReject}
+			>
 				{props.draft && <DraftSection {...props} draft={props.draft} />}
-				<Proposal
-					proposal={props.proposal}
-					isBusy={props.isBusy}
-					isResolving={props.isResolving}
-					onAccept={props.onAccept}
-					onReject={props.onReject}
-				/>
-			</section>
+			</CodePanel>
+
+			<ChatPanel
+				templateName={props.templateName}
+				templateLink={props.templateLink}
+				isPublished={props.draft?.published_version_id !== undefined}
+				transcript={props.transcript}
+				hasOlderMessages={props.hasOlderMessages}
+				isBusy={props.isBusy}
+				checkProgress={props.checkProgress}
+				chatError={props.chatError}
+				isSending={props.isSending}
+				onSend={props.onSend}
+			/>
 		</div>
 	);
-};
-
-type TranscriptProps = Pick<
-	TemplateAIEditPageViewProps,
-	"transcript" | "hasOlderMessages"
->;
-
-const Transcript: React.FC<TranscriptProps> = ({
-	transcript,
-	hasOlderMessages,
-}) => {
-	if (transcript.length === 0) {
-		return (
-			<EmptyState
-				isCompact
-				message="No messages yet"
-				description="Ask for a change to this template to start."
-			/>
-		);
-	}
-	return (
-		<>
-			{hasOlderMessages && (
-				<p className="m-0 text-sm text-content-secondary">
-					Showing the latest messages only.
-				</p>
-			)}
-			<ol className="m-0 flex list-none flex-col gap-2 p-0">
-				{transcript.map((entry) => (
-					<li
-						key={entry.key}
-						className={cn(
-							"whitespace-pre-wrap rounded-md border border-solid border-border px-3 py-2 text-sm",
-							entryClassNames[entry.kind],
-						)}
-					>
-						{entry.text}
-					</li>
-				))}
-			</ol>
-		</>
-	);
-};
-
-const entryClassNames: Record<TranscriptEntry["kind"], string> = {
-	user: "bg-surface-secondary",
-	assistant: "",
-	tool: "border-none py-0 text-content-secondary",
-	"tool-error": "border-none py-0 text-content-destructive",
 };
 
 type NotReadyNoticeProps = {
@@ -271,173 +316,27 @@ const DraftSection: React.FC<DraftSectionProps> = ({
 	);
 };
 
-type PromptFormProps = Pick<
-	TemplateAIEditPageViewProps,
-	"templateLink" | "isBusy" | "isSending" | "onSend"
-> & {
-	/** A published draft cannot change, so it takes no more prompts. */
-	isPublished: boolean;
+/** The paths the waiting proposal changes, for the labels of the file tree. */
+const ChangedPathsContext = createContext<ReadonlySet<string>>(new Set());
+
+type FileLabelProps = {
+	path: string;
+	label: string;
 };
 
-const PromptForm: React.FC<PromptFormProps> = ({
-	templateLink,
-	isPublished,
-	isBusy,
-	isSending,
-	onSend,
-}) => {
-	const [prompt, setPrompt] = useState("");
-	const canSend = prompt.trim() !== "" && !isBusy && !isSending && !isPublished;
-
-	const handleSubmit = (event: React.FormEvent) => {
-		event.preventDefault();
-		if (canSend) {
-			onSend(prompt.trim(), () => setPrompt(""));
-		}
-	};
-
+/** Marks a file the waiting proposal changes, as an editor marks an unsaved file. */
+const FileLabel: React.FC<FileLabelProps> = ({ path, label }) => {
+	const changed = useContext(ChangedPathsContext).has(path);
 	return (
-		<form onSubmit={handleSubmit} className="flex flex-col gap-2">
-			<Textarea
-				aria-label="Describe the change"
-				placeholder="For example: add a parameter for the disk size"
-				rows={3}
-				disabled={isPublished}
-				value={prompt}
-				onChange={(event) => setPrompt(event.target.value)}
-			/>
-			<div>
-				<Button type="submit" disabled={!canSend}>
-					<Spinner loading={isSending} />
-					Send
-				</Button>
-			</div>
-			{isPublished && (
-				<p className="m-0 text-sm text-content-secondary">
-					This session is finished.{" "}
-					<Link asChild>
-						<RouterLink to={`${templateLink}/ai-edit`}>
-							Start a new session
-						</RouterLink>
-					</Link>{" "}
-					to make more changes.
-				</p>
+		<span className="flex grow items-center gap-2">
+			<span className="grow">{label}</span>
+			{changed && (
+				<span
+					role="img"
+					aria-label="changed by AI"
+					className="size-1.5 rounded-full bg-content-warning"
+				/>
 			)}
-		</form>
-	);
-};
-
-type ProposalProps = Pick<
-	TemplateAIEditPageViewProps,
-	"proposal" | "isBusy" | "isResolving" | "onAccept" | "onReject"
->;
-
-const Proposal: React.FC<ProposalProps> = ({
-	proposal,
-	isBusy,
-	isResolving,
-	onAccept,
-	onReject,
-}) => {
-	if (proposal.length === 0) {
-		return (
-			<EmptyState
-				isCompact
-				message="No proposed changes"
-				description="A change the model proposes shows up here for you to accept or reject."
-			/>
-		);
-	}
-	const cannotDecide = isBusy || isResolving;
-	return (
-		<>
-			<div className="flex items-center gap-2">
-				<Button onClick={onAccept} disabled={cannotDecide}>
-					Accept
-				</Button>
-				<Button variant="outline" onClick={onReject} disabled={cannotDecide}>
-					Reject
-				</Button>
-				{isBusy && (
-					<span className="text-sm text-content-secondary">
-						You can decide when the model is done.
-					</span>
-				)}
-			</div>
-			{proposal.map((file) => (
-				<article
-					key={file.path}
-					aria-label={file.path}
-					className="overflow-hidden rounded-md border border-solid border-border"
-				>
-					<header className="flex items-center gap-2 border-0 border-b border-solid border-border px-3 py-2">
-						<span className="font-mono text-sm">{file.path}</span>
-						<Badge size="sm">{file.status}</Badge>
-					</header>
-					<SyntaxHighlighter
-						filename={file.path}
-						value={file.after}
-						compareWith={file.before}
-					/>
-				</article>
-			))}
-		</>
-	);
-};
-
-type SessionStatusProps = {
-	isBusy: boolean;
-	checkProgress: CheckProgress;
-	chatError: string | undefined;
-};
-
-const SessionStatus: React.FC<SessionStatusProps> = ({
-	isBusy,
-	checkProgress,
-	chatError,
-}) => {
-	if (chatError !== undefined) {
-		return (
-			<Alert severity="error">
-				<AlertTitle>The chat stopped with an error</AlertTitle>
-				<AlertDescription>{chatError}</AlertDescription>
-			</Alert>
-		);
-	}
-	if (checkProgress.stopped) {
-		return (
-			<Alert severity="warning">
-				<AlertTitle>Stopped after {MAX_FAILED_CHECKS} failed checks</AlertTitle>
-				<AlertDescription>
-					The proposed change was discarded. Last error:{" "}
-					{checkProgress.lastError || "Unknown"}
-				</AlertDescription>
-			</Alert>
-		);
-	}
-	if (!isBusy) {
-		return null;
-	}
-	if (checkProgress.failedChecks > 0) {
-		return (
-			<Alert severity="info">
-				<AlertTitle>
-					Check failed, trying again ({checkProgress.failedChecks} of{" "}
-					{MAX_FAILED_CHECKS})
-				</AlertTitle>
-				<AlertDescription>
-					{checkProgress.lastError || "Unknown"}
-				</AlertDescription>
-			</Alert>
-		);
-	}
-	return (
-		<div
-			role="status"
-			className="flex items-center gap-2 text-sm text-content-secondary"
-		>
-			<Spinner loading size="sm" />
-			Working on it
-		</div>
+		</span>
 	);
 };

@@ -4928,6 +4928,17 @@ Returns the draft of a template writing chat. Use it to see whether a change wai
   "has_proposal": true,
   "last_check": {
     "error": "string",
+    "error_logs": [
+      "string"
+    ],
+    "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+    "status": "running"
+  },
+  "proposal_check": {
+    "error": "string",
+    "error_logs": [
+      "string"
+    ],
     "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
     "status": "running"
   },
@@ -4974,6 +4985,9 @@ Runs a template import on the files of the draft in a hidden template version, t
 ```json
 {
   "error": "string",
+  "error_logs": [
+    "string"
+  ],
   "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
   "status": "running"
 }
@@ -5016,6 +5030,9 @@ Returns the status of a check, and the provisioner's error when it failed.
 ```json
 {
   "error": "string",
+  "error_logs": [
+    "string"
+  ],
   "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
   "status": "running"
 }
@@ -5128,6 +5145,17 @@ Changes the accepted files of a draft by hand. The draft is marked as edited by 
   "has_proposal": true,
   "last_check": {
     "error": "string",
+    "error_logs": [
+      "string"
+    ],
+    "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+    "status": "running"
+  },
+  "proposal_check": {
+    "error": "string",
+    "error_logs": [
+      "string"
+    ],
     "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
     "status": "running"
   },
@@ -5243,6 +5271,17 @@ Stores a change to the accepted files as the waiting proposal. The accepted file
   "has_proposal": true,
   "last_check": {
     "error": "string",
+    "error_logs": [
+      "string"
+    ],
+    "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+    "status": "running"
+  },
+  "proposal_check": {
+    "error": "string",
+    "error_logs": [
+      "string"
+    ],
     "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
     "status": "running"
   },
@@ -5296,6 +5335,17 @@ Makes the waiting proposal the accepted files of the draft. The template itself 
   "has_proposal": true,
   "last_check": {
     "error": "string",
+    "error_logs": [
+      "string"
+    ],
+    "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+    "status": "running"
+  },
+  "proposal_check": {
+    "error": "string",
+    "error_logs": [
+      "string"
+    ],
     "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
     "status": "running"
   },
@@ -5349,6 +5399,17 @@ Drops the waiting proposal. The accepted files of the draft stay as they are.
   "has_proposal": true,
   "last_check": {
     "error": "string",
+    "error_logs": [
+      "string"
+    ],
+    "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+    "status": "running"
+  },
+  "proposal_check": {
+    "error": "string",
+    "error_logs": [
+      "string"
+    ],
     "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
     "status": "running"
   },
