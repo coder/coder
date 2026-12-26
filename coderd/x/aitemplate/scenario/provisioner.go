@@ -128,6 +128,14 @@ func (p *Provisioner) HoldNext() *HeldImport {
 	return held
 }
 
+// Reset forgets the recorded jobs and any outcomes left in the queue.
+func (p *Provisioner) Reset() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.queue = nil
+	p.jobs = nil
+}
+
 // Jobs returns every import job received so far.
 func (p *Provisioner) Jobs() []ImportJob {
 	p.mu.Lock()

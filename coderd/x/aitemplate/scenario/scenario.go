@@ -8,8 +8,10 @@ package scenario
 import (
 	"bytes"
 	"context"
+	"sort"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
@@ -26,6 +28,12 @@ import (
 )
 
 const recordTest = "test"
+
+// turnTimeout is how long a scripted turn may take. Under the race detector
+// one model step takes several seconds, and a turn has several steps, so the
+// usual test timeouts are too short. The limit only matters when a turn
+// never ends.
+const turnTimeout = 3 * time.Minute
 
 // Scenario is one running coderd with its fakes.
 type Scenario struct {
@@ -191,13 +199,63 @@ func (s *Scenario) OpenSession(u *User, templateID uuid.UUID) codersdk.Chat {
 	return chat
 }
 
+// StartSession creates a template writing chat with a first prompt.
+func (s *Scenario) StartSession(u *User, templateID uuid.UUID, prompt string) codersdk.Chat {
+	s.t.Helper()
+	ctx := testutil.Context(s.t, testutil.WaitLong)
+	chat, err := u.Chats.CreateChat(ctx, codersdk.CreateChatRequest{
+		OrganizationID: s.OrgID,
+		ModelConfigID:  &s.chatModel.ID,
+		TemplateID:     &templateID,
+		Content: []codersdk.ChatInputPart{{
+			Type: codersdk.ChatInputPartTypeText,
+			Text: prompt,
+		}},
+	})
+	require.NoError(s.t, err)
+	s.Recorder.Record(recordTest, "%s started session %s on template %s: %q", u.Username, chat.ID, templateID, shorten(prompt))
+	return chat
+}
+
+// Prompt sends another prompt to a chat.
+func (s *Scenario) Prompt(u *User, chatID uuid.UUID, prompt string) {
+	s.t.Helper()
+	ctx := testutil.Context(s.t, testutil.WaitLong)
+	_, err := u.Chats.CreateChatMessage(ctx, chatID, codersdk.CreateChatMessageRequest{
+		Content: []codersdk.ChatInputPart{{
+			Type: codersdk.ChatInputPartTypeText,
+			Text: prompt,
+		}},
+	})
+	require.NoError(s.t, err)
+	s.Recorder.Record(recordTest, "%s prompted chat %s: %q", u.Username, chatID, shorten(prompt))
+}
+
+// ToolResults returns the results of every call to the named tool in the
+// chat, oldest first.
+func (s *Scenario) ToolResults(u *User, chatID uuid.UUID, tool string) []codersdk.ChatMessagePart {
+	s.t.Helper()
+	ctx := testutil.Context(s.t, testutil.WaitLong)
+	messages, err := u.Chats.GetChatMessages(ctx, chatID, nil)
+	require.NoError(s.t, err)
+	sorted := append([]codersdk.ChatMessage(nil), messages.Messages...)
+	sort.Slice(sorted, func(i, j int) bool { return sorted[i].ID < sorted[j].ID })
+	var results []codersdk.ChatMessagePart
+	for _, message := range sorted {
+		for _, part := range message.Content {
+			if part.Type == codersdk.ChatMessagePartTypeToolResult && part.ToolName == tool {
+				results = append(results, part)
+			}
+		}
+	}
+	return results
+}
+
 // AwaitTurnEnded waits until the chat has answered the newest prompt and
 // stopped working.
 func (s *Scenario) AwaitTurnEnded(chatID uuid.UUID) {
 	s.t.Helper()
-	// Several scenarios run in parallel, each with its own server. Under the
-	// race detector one turn can take longer than the usual test timeout.
-	ctx := testutil.Context(s.t, testutil.WaitSuperLong)
+	ctx := testutil.Context(s.t, turnTimeout)
 	var status codersdk.ChatStatus
 	ok := testutil.Eventually(ctx, s.t, func(ctx context.Context) bool {
 		chat, err := s.Owner.Chats.GetChat(ctx, chatID)

@@ -84,6 +84,15 @@ func (m *Model) Next(steps ...ModelStep) {
 	m.steps = append(m.steps, steps...)
 }
 
+// Reset forgets the recorded requests and any steps left in the script, so
+// scenarios that run one after another on one server start clean.
+func (m *Model) Reset() {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.steps = nil
+	m.requests = nil
+}
+
 // Requests returns every streaming request received so far.
 func (m *Model) Requests() []ModelRequest {
 	m.mu.Lock()

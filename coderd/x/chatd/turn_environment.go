@@ -26,6 +26,7 @@ import (
 	"github.com/coder/coder/v2/coderd/database"
 	"github.com/coder/coder/v2/coderd/database/dbauthz"
 	"github.com/coder/coder/v2/coderd/rbac"
+	"github.com/coder/coder/v2/coderd/x/aitemplate"
 	"github.com/coder/coder/v2/coderd/x/chatd/agentselect"
 	"github.com/coder/coder/v2/coderd/x/chatd/chatadvisor"
 	"github.com/coder/coder/v2/coderd/x/chatd/chatloop"
@@ -736,6 +737,11 @@ func (p *Server) buildTurnEnvironment(
 		}
 	}
 
+	templateSession, err := p.loadTemplateSession(ctx, owner, chat, promptRows)
+	if err != nil {
+		return turnEnvironment{}, err
+	}
+
 	acpSubagentsAvailable := !isExploreSubagent && slices.ContainsFunc(tools, func(tool fantasy.AgentTool) bool {
 		_, ok := tool.(acpSpawnTool)
 		return ok
@@ -756,6 +762,10 @@ func (p *Server) buildTurnEnvironment(
 			acpSubagentsAvailable: acpSubagentsAvailable,
 		},
 	)
+	if templateSession.active {
+		prompt = chatprompt.InsertSystem(prompt, aitemplate.Guidance())
+		prompt = chatprompt.InsertSystem(prompt, templateSession.decisionNote)
+	}
 	if advisorRuntime != nil {
 		prompt = chatprompt.InsertSystem(prompt, chatadvisor.ParentGuidanceBlock)
 	}
@@ -925,6 +935,21 @@ func (p *Server) buildTurnEnvironment(
 		}
 	}
 
+	// A template writing chat gets its own tools and nothing else. The
+	// replacement happens after every other source has added its tools, so
+	// a source added later cannot reach these chats by accident.
+	if templateSession.active {
+		tools = templateSession.tools
+		providerTools = nil
+		dynamicToolNames = nil
+		deferredCandidates = nil
+		exclusiveToolNames = nil
+		builtinToolNames = make(map[string]bool, len(tools))
+		for _, tool := range tools {
+			builtinToolNames[tool.Info().Name] = true
+		}
+	}
+
 	activeToolNames := activeToolNamesForTurn(tools, currentPlanMode, chat.ParentChatID, approvedPlanMCPConfigIDs)
 	if isExploreSubagent {
 		activeToolNames = allowedExploreToolNames(tools)
@@ -1053,6 +1078,11 @@ func (p *Server) buildTurnEnvironment(
 		refreshedChat = chat
 	}
 
+	stopAfterTools := stopAfterBehaviorTools(currentPlanMode, chat.Mode, chat.ParentChatID)
+	if templateSession.active {
+		stopAfterTools = templateSession.stopAfterTools()
+	}
+
 	return turnEnvironment{
 		Chat:                 refreshedChat,
 		Messages:             input.Messages,
@@ -1071,7 +1101,7 @@ func (p *Server) buildTurnEnvironment(
 		CallTemplate:         resolved.newCall(),
 		ContextLimitFallback: modelConfig.ContextLimit,
 		DynamicToolNames:     dynamicToolNames,
-		StopAfterTools:       stopAfterBehaviorTools(currentPlanMode, chat.Mode, chat.ParentChatID),
+		StopAfterTools:       stopAfterTools,
 		ExclusiveToolNames:   exclusiveToolNames,
 		BuiltinToolNames:     builtinToolNames,
 		ToolNameToConfigID:   toolNameToConfigID,

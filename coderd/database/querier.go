@@ -1795,8 +1795,9 @@ type sqlcQuerier interface {
 	// unchanged, and a stricter non-zero idle timeout is kept. The CTE reads the
 	// settings before set_config changes them.
 	SetQuotaCommitTimeouts(ctx context.Context, arg SetQuotaCommitTimeoutsParams) (SetQuotaCommitTimeoutsRow, error)
-	// Stores a proposal only when none waits. No row is returned when one
-	// already waits.
+	// Stores a proposal only when the draft still holds the proposal the caller
+	// read, which is NULL when the caller expects none to wait. No row is
+	// returned when another writer changed it first.
 	SetTemplateDraftProposal(ctx context.Context, arg SetTemplateDraftProposalParams) (TemplateDraft, error)
 	// Bounds how long the current transaction may sit idle between statements.
 	// After idle_timeout_ms of idleness the server ends the session, which
