@@ -34,7 +34,7 @@ You can generate a token from the Coder dashboard or the CLI.
 
 From the dashboard, go to **Account settings** > **Tokens** and create a new token.
 For long-lived tokens, refer to [Sessions and API tokens](../../admin/users/sessions-tokens.md#generate-a-long-lived-api-token-on-behalf-of-yourself).
-For headless or service-account use, refer to [Headless authentication](../../admin/users/headless-auth.md).
+For service-account use, refer to [Service accounts](../../admin/users/service-accounts.md).
 
 From the CLI, print your current session token with [`coder login token`](../../reference/cli/login/token.md):
 

@@ -266,7 +266,7 @@ To limit what an agent can read:
 |-----------------------------------------------------------------------|-------------------------------------------------------------------------------------------------------------------------------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | [API key scopes](../../admin/users/sessions-tokens.md#api-key-scopes) | Give the agent a token with only the scopes it needs, instead of the owner's session token.                                         | Available in Coder. You pick the scopes for each task, and a scope that's too narrow fails the task.                                                                            |
 | [AI Gateway](../connect/ai-gateway.md)                                | The agent calls model providers through Coder with a Coder token, so the provider API keys stay on the server.                      | Coder Premium. The agent still needs a Coder token to authenticate, so pair it with a scoped token or a service account.                                                        |
-| [Service accounts](../../admin/users/headless-auth.md)                | Run autonomous agents as a headless user with no linked external auth, no personal secrets, and only the template access they need. | Coder Premium. Work isn't tied to the person who asked for it, so set a [Git identity](../../coder-agents/platform-controls/template-optimization.md#git-identity) for commits. |
+| [Service accounts](../../admin/users/service-accounts.md)             | Run autonomous agents as a headless user with no linked external auth, no personal secrets, and only the template access they need. | Coder Premium. Work isn't tied to the person who asked for it, so set a [Git identity](../../coder-agents/platform-controls/template-optimization.md#git-identity) for commits. |
 | [Dynamic secrets](../../admin/security/secrets.md#dynamic-secrets)    | Create a short-lived credential or cloud identity for each workspace in the template, tied to the workspace lifecycle.              | A leaked credential expires on its own. Needs a secrets manager or cloud identity setup for each provider.                                                                      |
 
 ### Scope the workspace agent token
@@ -283,7 +283,7 @@ resource "coder_agent" "main" {
 
 The tradeoff is that Git over SSH and Git credentials from external auth stop working in the workspace, so give the agent its own Git credential, such as a [dynamic secret](../../admin/security/secrets.md#dynamic-secrets).
 The scope doesn't affect user secrets and workspace secrets, which Coder still injects.
-To keep those out, run the agent as a [service account](../../admin/users/headless-auth.md) that has none.
+To keep those out, run the agent as a [service account](../../admin/users/service-accounts.md) that has none.
 
 ### Scope the AI Gateway token
 
