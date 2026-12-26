@@ -5077,6 +5077,19 @@ func (q *querier) GetMCPServerUserTokensByUserID(ctx context.Context, userID uui
 	return fetchWithPostFilter(q.auth, policy.ActionReadPersonal, q.db.GetMCPServerUserTokensByUserID)(ctx, userID)
 }
 
+func (q *querier) GetNewestTemplateDraftCheckJobID(ctx context.Context, arg database.GetNewestTemplateDraftCheckJobIDParams) (uuid.UUID, error) {
+	// A check belongs to the template it ran on, so reading the template
+	// lets the actor learn which job checked a set of its files.
+	tpl, err := q.db.GetTemplateByID(ctx, arg.TemplateID)
+	if err != nil {
+		return uuid.Nil, err
+	}
+	if err := q.authorizeContext(ctx, policy.ActionRead, tpl); err != nil {
+		return uuid.Nil, err
+	}
+	return q.db.GetNewestTemplateDraftCheckJobID(ctx, arg)
+}
+
 func (q *querier) GetNextPendingWorkspaceBuildOrchestrationForUpdate(ctx context.Context) (database.WorkspaceBuildOrchestration, error) {
 	if err := q.authorizeContext(ctx, policy.ActionRead, rbac.ResourceWorkspaceBuildOrchestration.AnyOrganization()); err != nil {
 		return database.WorkspaceBuildOrchestration{}, err

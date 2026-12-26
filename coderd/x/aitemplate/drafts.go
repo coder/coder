@@ -64,6 +64,9 @@ var (
 	// and for the version to become active. A version cannot be active
 	// before its import has finished.
 	ErrActivateNeedsCheckedVersion = xerrors.New("a newly imported version cannot be made active in the same call")
+	// ErrProposalCheckFailed means the newest check of the waiting proposal
+	// failed, so the proposal cannot be accepted.
+	ErrProposalCheckFailed = xerrors.New("the last check of the waiting proposal failed")
 )
 
 // FileChange sets the content of one file, or deletes the file when Content
@@ -265,8 +268,21 @@ func (d *Drafts) Diff(ctx context.Context, chatID uuid.UUID) ([]FileDiff, error)
 	return diffs, nil
 }
 
-// Accept makes the waiting proposal the accepted files.
+// Accept makes the waiting proposal the accepted files. It fails with
+// ErrProposalCheckFailed when the newest check of the proposal failed, so
+// files that are known to be broken do not become the accepted files.
 func (d *Drafts) Accept(ctx context.Context, chatID uuid.UUID) (database.TemplateDraft, error) {
+	draft, err := d.Get(ctx, chatID)
+	if err != nil {
+		return database.TemplateDraft{}, err
+	}
+	check, err := d.ProposalCheck(ctx, draft)
+	if err != nil {
+		return database.TemplateDraft{}, err
+	}
+	if check != nil && check.Status == codersdk.TemplateDraftCheckFailed {
+		return database.TemplateDraft{}, ErrProposalCheckFailed
+	}
 	return d.resolve(ctx, chatID, true)
 }
 
@@ -303,7 +319,16 @@ type Check struct {
 	Status codersdk.TemplateDraftCheckStatus
 	// Error is the provisioner's error text when the check failed.
 	Error string
+	// ErrorLogs holds the error lines of the import log when the check
+	// failed. Terraform writes what is wrong with the files there, and the
+	// job's error often says only that Terraform failed.
+	ErrorLogs []string
 }
+
+const (
+	maxCheckErrorLogLines = 40
+	maxCheckErrorLogBytes = 4096
+)
 
 // StartCheck runs a template import on the draft's current files. The import
 // needs a template version to belong to, so it creates one that is hidden
@@ -469,6 +494,30 @@ func (d *Drafts) Check(ctx context.Context, chatID, checkID uuid.UUID) (Check, e
 	return d.checkOfJob(ctx, checkID)
 }
 
+// ProposalCheck returns the newest check that ran on the files of the
+// waiting proposal. It returns nil when no proposal waits or when its files
+// have not been checked.
+func (d *Drafts) ProposalCheck(ctx context.Context, draft database.TemplateDraft) (*Check, error) {
+	if !draft.ProposalFileID.Valid {
+		return nil, nil //nolint:nilnil // No proposal waits, so no check exists.
+	}
+	jobID, err := d.DB.GetNewestTemplateDraftCheckJobID(ctx, database.GetNewestTemplateDraftCheckJobIDParams{
+		TemplateID: draft.TemplateID,
+		FileID:     draft.ProposalFileID.UUID,
+	})
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil //nolint:nilnil // The proposal has not been checked.
+	}
+	if err != nil {
+		return nil, xerrors.Errorf("get newest check of the proposal: %w", err)
+	}
+	check, err := d.checkOfJob(ctx, jobID)
+	if err != nil {
+		return nil, err
+	}
+	return &check, nil
+}
+
 func (d *Drafts) checkOfJob(ctx context.Context, jobID uuid.UUID) (Check, error) {
 	job, err := d.DB.GetProvisionerJobByID(ctx, jobID)
 	if err != nil {
@@ -482,10 +531,50 @@ func (d *Drafts) checkOfJob(ctx context.Context, jobID uuid.UUID) (Check, error)
 	case database.ProvisionerJobStatusFailed, database.ProvisionerJobStatusCanceled:
 		check.Status = codersdk.TemplateDraftCheckFailed
 		check.Error = job.Error.String
+		check.ErrorLogs = d.checkErrorLogs(ctx, jobID)
 	default:
 		check.Status = codersdk.TemplateDraftCheckRunning
 	}
 	return check, nil
+}
+
+// checkErrorLogs returns the newest error lines of a failed import, within
+// a size limit so that a long log cannot fill the model's context. A check
+// still reports its failure when the log cannot be read.
+func (d *Drafts) checkErrorLogs(ctx context.Context, jobID uuid.UUID) []string {
+	logs, err := d.DB.GetProvisionerLogsAfterID(ctx, database.GetProvisionerLogsAfterIDParams{JobID: jobID})
+	if err != nil {
+		d.Logger.Warn(ctx, "failed to read the log of a failed check", slog.F("job_id", jobID), slog.Error(err))
+		return nil
+	}
+	var lines []string
+	for _, log := range logs {
+		if log.Level != database.LogLevelError || strings.TrimSpace(log.Output) == "" {
+			continue
+		}
+		lines = append(lines, log.Output)
+	}
+	return newestLines(lines, maxCheckErrorLogLines, maxCheckErrorLogBytes)
+}
+
+// newestLines keeps the lines at the end that fit in both limits. A single
+// line that is longer than the byte limit is cut, so a failed check always
+// reports something when the log has an error line.
+func newestLines(lines []string, maxLines, maxBytes int) []string {
+	start := len(lines)
+	size := 0
+	for start > 0 && len(lines)-start < maxLines {
+		size += len(lines[start-1])
+		if size > maxBytes {
+			break
+		}
+		start--
+	}
+	if start == len(lines) && len(lines) > 0 {
+		last := lines[len(lines)-1]
+		return []string{last[:maxBytes]}
+	}
+	return lines[start:]
 }
 
 // checkJobTags routes a check to the provisioners that imported the active

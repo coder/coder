@@ -767,6 +767,7 @@ func (p *Server) buildTurnEnvironment(
 		if templateSession.handEdited {
 			prompt = chatprompt.InsertSystem(prompt, templateHandEditNote)
 		}
+		prompt = chatprompt.InsertSystem(prompt, templateSession.decisionNote)
 	}
 	if advisorRuntime != nil {
 		prompt = chatprompt.InsertSystem(prompt, chatadvisor.ParentGuidanceBlock)
