@@ -46,6 +46,7 @@ func (r *RootCmd) templateVersionsList() *serpent.Command {
 		"created by",
 		"status",
 		"active",
+		"written with",
 	}
 	formatter := cliui.NewOutputFormatter(
 		cliui.TableFormat([]templateVersionRow{}, defaultColumns),
@@ -149,6 +150,18 @@ type templateVersionRow struct {
 	Status    string    `json:"-" table:"status"`
 	Active    string    `json:"-" table:"active"`
 	Archived  string    `json:"-" table:"archived"`
+	// WrittenWith is empty for a version a person wrote.
+	WrittenWith string `json:"-" table:"written with"`
+}
+
+// writtenWithLabel is the display name of what wrote a version. A value
+// this CLI does not know is shown as it is, so that a newer server can add
+// writers.
+func writtenWithLabel(writer codersdk.TemplateVersionWriter) string {
+	if writer == codersdk.TemplateVersionWriterCoderAgents {
+		return "Coder Agents"
+	}
+	return string(writer)
 }
 
 // templateVersionsToRows converts a list of template versions to a list of rows
@@ -176,6 +189,7 @@ func templateVersionsToRows(activeVersionID uuid.UUID, templateVersions ...coder
 			Status:          strings.Title(string(templateVersion.Job.Status)),
 			Active:          activeStatus,
 			Archived:        archivedStatus,
+			WrittenWith:     writtenWithLabel(templateVersion.WrittenWith),
 		}
 	}
 

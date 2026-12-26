@@ -35,10 +35,10 @@ Select which organization (uuid or name) to use.
 
 ### -c, --column
 
-| Property | Value                                                                     |
-|----------|---------------------------------------------------------------------------|
-| Type     | <code>[id\|name\|created at\|created by\|status\|active\|archived]</code> |
-| Default  | <code>name,created at,created by,status,active</code>                     |
+| Property | Value                                                                                   |
+|----------|-----------------------------------------------------------------------------------------|
+| Type     | <code>[id\|name\|created at\|created by\|status\|active\|archived\|written with]</code> |
+| Default  | <code>name,created at,created by,status,active,written with</code>                      |
 
 Columns to display in table output.
 
