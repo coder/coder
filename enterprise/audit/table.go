@@ -172,6 +172,7 @@ var auditableResourcesTypes = map[any]map[string]Action{
 		"has_external_agent":             ActionIgnore, // Never changes.
 		"script_order_data_source_count": ActionIgnore, // Telemetry-only metadata.
 		"script_order_rule_count":        ActionIgnore, // Telemetry-only metadata.
+		"hidden":                         ActionIgnore, // Never changes.
 	},
 	&database.User{}: {
 		"id":                           ActionTrack,

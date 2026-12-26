@@ -965,6 +965,10 @@ type CreateChatRequest struct {
 	// idle with no initial user message and generation starts with the first
 	// message POSTed to `/chats/{chat}/messages`.
 	Content []ChatInputPart `json:"content"`
+	// Makes the chat a template writing chat for this template. The chat gets
+	// a draft of the template's active version. The caller must be able to
+	// update the template, and the ai-template-writing experiment must be on.
+	TemplateID *uuid.UUID `json:"template_id,omitempty" format:"uuid"`
 	// When set, the title is stored as the user title and automatic title
 	// generation does not run. It is trimmed and must then be non-empty and at
 	// most 200 Unicode code points (MaxChatTitleRunes), else the request fails

@@ -1,10 +1,6 @@
 package scenario_test
 
 import (
-	"archive/tar"
-	"bytes"
-	"errors"
-	"io"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -68,7 +64,7 @@ func TestScenario_ImportPassesThenFails(t *testing.T) {
 	require.Equal(t, passed.ID.String(), jobs[1].VersionID)
 	require.Equal(t, template.ID.String(), jobs[1].TemplateID)
 	require.Equal(t, failed.ID.String(), jobs[2].VersionID)
-	require.Equal(t, templateFiles, tarFiles(t, jobs[2].Archive),
+	require.Equal(t, templateFiles, scenario.TarFiles(t, jobs[2].Archive),
 		"the provisioner receives the files that were uploaded")
 }
 
@@ -122,23 +118,4 @@ func TestRecorder_TimelineKeepsOrderAndSource(t *testing.T) {
 	timeline := rec.String()
 	require.Regexp(t, `(?m)^\s+\d+\.\d{3}s  test\s+started chat 1$`, timeline)
 	require.Regexp(t, `(?m)^\s+\d+\.\d{3}s  model\s+answer: reply done$`, timeline)
-}
-
-func tarFiles(t *testing.T, archive []byte) map[string]string {
-	t.Helper()
-	files := map[string]string{}
-	reader := tar.NewReader(bytes.NewReader(archive))
-	for {
-		header, err := reader.Next()
-		if errors.Is(err, io.EOF) {
-			return files
-		}
-		require.NoError(t, err)
-		if header.Typeflag != tar.TypeReg {
-			continue
-		}
-		content, err := io.ReadAll(reader)
-		require.NoError(t, err)
-		files[header.Name] = string(content)
-	}
 }

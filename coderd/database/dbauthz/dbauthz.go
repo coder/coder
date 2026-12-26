@@ -5044,6 +5044,19 @@ func (q *querier) GetMCPServerUserTokensByUserID(ctx context.Context, userID uui
 	return fetchWithPostFilter(q.auth, policy.ActionReadPersonal, q.db.GetMCPServerUserTokensByUserID)(ctx, userID)
 }
 
+func (q *querier) GetNewestTemplateDraftCheckJobID(ctx context.Context, arg database.GetNewestTemplateDraftCheckJobIDParams) (uuid.UUID, error) {
+	// A check belongs to the template it ran on, so reading the template
+	// lets the actor learn which job checked a set of its files.
+	tpl, err := q.db.GetTemplateByID(ctx, arg.TemplateID)
+	if err != nil {
+		return uuid.Nil, err
+	}
+	if err := q.authorizeContext(ctx, policy.ActionRead, tpl); err != nil {
+		return uuid.Nil, err
+	}
+	return q.db.GetNewestTemplateDraftCheckJobID(ctx, arg)
+}
+
 func (q *querier) GetNextPendingWorkspaceBuildOrchestrationForUpdate(ctx context.Context) (database.WorkspaceBuildOrchestration, error) {
 	if err := q.authorizeContext(ctx, policy.ActionRead, rbac.ResourceWorkspaceBuildOrchestration.AnyOrganization()); err != nil {
 		return database.WorkspaceBuildOrchestration{}, err
@@ -5694,6 +5707,13 @@ func (q *querier) GetTemplateByID(ctx context.Context, id uuid.UUID) (database.T
 
 func (q *querier) GetTemplateByOrganizationAndName(ctx context.Context, arg database.GetTemplateByOrganizationAndNameParams) (database.Template, error) {
 	return fetch(q.log, q.auth, q.db.GetTemplateByOrganizationAndName)(ctx, arg)
+}
+
+func (q *querier) GetTemplateDraftByChatID(ctx context.Context, chatID uuid.UUID) (database.TemplateDraft, error) {
+	if err := q.authorizeChatByID(ctx, chatID, policy.ActionRead); err != nil {
+		return database.TemplateDraft{}, err
+	}
+	return q.db.GetTemplateDraftByChatID(ctx, chatID)
 }
 
 func (q *querier) GetTemplateInsights(ctx context.Context, arg database.GetTemplateInsightsParams) (database.GetTemplateInsightsRow, error) {
@@ -6977,6 +6997,21 @@ func (q *querier) HasTemplateVersionsUsingCachedModuleFileInOrg(ctx context.Cont
 	return q.db.HasTemplateVersionsUsingCachedModuleFileInOrg(ctx, arg)
 }
 
+func (q *querier) HideTemplateVersion(ctx context.Context, id uuid.UUID) error {
+	v, err := q.db.GetTemplateVersionByID(ctx, id)
+	if err != nil {
+		return err
+	}
+	tpl, err := q.db.GetTemplateByID(ctx, v.TemplateID.UUID)
+	if err != nil {
+		return err
+	}
+	if err := q.authorizeContext(ctx, policy.ActionUpdate, tpl); err != nil {
+		return err
+	}
+	return q.db.HideTemplateVersion(ctx, id)
+}
+
 func (q *querier) HydrateAgentChatsContext(ctx context.Context, arg database.HydrateAgentChatsContextParams) ([]uuid.UUID, error) {
 	// System-level operation: an agent context push fans hydration out
 	// across every not-yet-pinned chat for the agent, so it authorizes at
@@ -7563,6 +7598,20 @@ func (q *querier) InsertTemplate(ctx context.Context, arg database.InsertTemplat
 		return err
 	}
 	return q.db.InsertTemplate(ctx, arg)
+}
+
+func (q *querier) InsertTemplateDraft(ctx context.Context, arg database.InsertTemplateDraftParams) (database.TemplateDraft, error) {
+	// The draft is written before its chat row exists, so the chat cannot be
+	// the object checked here. A draft leads to a new version of the
+	// template, so the caller must be able to update the template.
+	tpl, err := q.GetTemplateByID(ctx, arg.TemplateID)
+	if err != nil {
+		return database.TemplateDraft{}, err
+	}
+	if err := q.authorizeContext(ctx, policy.ActionUpdate, tpl); err != nil {
+		return database.TemplateDraft{}, err
+	}
+	return q.db.InsertTemplateDraft(ctx, arg)
 }
 
 func (q *querier) InsertTemplateVersion(ctx context.Context, arg database.InsertTemplateVersionParams) error {
@@ -8382,6 +8431,13 @@ func (q *querier) ResetChatAutomationMCPSubscriptions(ctx context.Context, mcpSe
 	return q.db.ResetChatAutomationMCPSubscriptions(ctx, mcpServerConfigID)
 }
 
+func (q *querier) ResolveTemplateDraftProposal(ctx context.Context, arg database.ResolveTemplateDraftProposalParams) (database.TemplateDraft, error) {
+	if err := q.authorizeChatByID(ctx, arg.ChatID, policy.ActionUpdate); err != nil {
+		return database.TemplateDraft{}, err
+	}
+	return q.db.ResolveTemplateDraftProposal(ctx, arg)
+}
+
 // RetireAIModel replaces deleting a model, so it is authorized as a delete.
 func (q *querier) RetireAIModel(ctx context.Context, id uuid.UUID) (database.AIModel, error) {
 	return fetchAndQuery(q.log, q.auth, policy.ActionDelete, q.db.GetAIModelByID, q.db.RetireAIModel)(ctx, id)
@@ -8424,6 +8480,13 @@ func (q *querier) SetChatContextSnapshot(ctx context.Context, arg database.SetCh
 // and reads no data, like SetTransactionLockTimeout.
 func (q *querier) SetQuotaCommitTimeouts(ctx context.Context, arg database.SetQuotaCommitTimeoutsParams) (database.SetQuotaCommitTimeoutsRow, error) {
 	return q.db.SetQuotaCommitTimeouts(ctx, arg)
+}
+
+func (q *querier) SetTemplateDraftProposal(ctx context.Context, arg database.SetTemplateDraftProposalParams) (database.TemplateDraft, error) {
+	if err := q.authorizeChatByID(ctx, arg.ChatID, policy.ActionUpdate); err != nil {
+		return database.TemplateDraft{}, err
+	}
+	return q.db.SetTemplateDraftProposal(ctx, arg)
 }
 
 // SetTransactionIdleTimeout changes a session setting of the current

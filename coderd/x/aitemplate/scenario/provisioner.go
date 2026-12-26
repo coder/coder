@@ -1,12 +1,17 @@
 package scenario
 
 import (
+	"archive/tar"
+	"bytes"
 	"context"
+	"errors"
+	"io"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"cdr.dev/slog/v3"
 	"github.com/coder/coder/v2/coderd"
@@ -30,9 +35,32 @@ type ImportJob struct {
 	Archive    []byte
 }
 
+// TarFiles returns the regular files of a job's archive, by path.
+func TarFiles(t testing.TB, archive []byte) map[string]string {
+	t.Helper()
+	files := map[string]string{}
+	reader := tar.NewReader(bytes.NewReader(archive))
+	for {
+		header, err := reader.Next()
+		if errors.Is(err, io.EOF) {
+			return files
+		}
+		require.NoError(t, err)
+		if header.Typeflag != tar.TypeReg {
+			continue
+		}
+		content, err := io.ReadAll(reader)
+		require.NoError(t, err)
+		files[header.Name] = string(content)
+	}
+}
+
 // ImportOutcome says how the fake provisioner ends one import job.
 type ImportOutcome struct {
 	errText string
+	// errLogs are written to the job's log at the error level before the
+	// job fails, as Terraform does with its diagnostics.
+	errLogs []string
 	held    *HeldImport
 }
 
@@ -45,6 +73,13 @@ func ImportPasses() ImportOutcome {
 // error text.
 func ImportFails(text string) ImportOutcome {
 	return ImportOutcome{errText: text}
+}
+
+// ImportFailsWithLogs makes the next import job fail the way Terraform
+// does: the job's error says only that it failed, and the log lines say
+// what is wrong with the files.
+func ImportFailsWithLogs(text string, logLines ...string) ImportOutcome {
+	return ImportOutcome{errText: text, errLogs: logLines}
 }
 
 // HeldImport is an import job the fake provisioner takes and does not finish
@@ -140,6 +175,9 @@ func (p *Provisioner) Init(sess *provisionersdk.Session, req *provisionersdk.Ini
 		}
 	}
 	if out.errText != "" {
+		for _, line := range out.errLogs {
+			sess.ProvisionLog(sdkproto.LogLevel_ERROR, line)
+		}
 		p.rec.Record(recordProvisioner, "import job fails: version=%s error=%q", job.VersionID, out.errText)
 		return &sdkproto.InitComplete{Error: out.errText}
 	}

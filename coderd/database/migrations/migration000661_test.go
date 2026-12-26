@@ -21,11 +21,20 @@ func testMigration000661WorkspaceBuildDeadlineReason(t *testing.T, sqlDB *sql.DB
 	require.NoError(t, err)
 	user := dbgen.User(t, db, database.User{})
 	template := dbgen.Template(t, db, database.Template{OrganizationID: org.ID, CreatedBy: user.ID})
-	version := dbgen.TemplateVersion(t, db, database.TemplateVersion{
+	// (Avoid dbgen.TemplateVersion: its view query expects columns that
+	// later migrations add.)
+	versionID := uuid.New()
+	err = db.InsertTemplateVersion(ctx, database.InsertTemplateVersionParams{
+		ID:             versionID,
 		OrganizationID: org.ID,
 		TemplateID:     uuid.NullUUID{UUID: template.ID, Valid: true},
 		CreatedBy:      user.ID,
+		JobID:          uuid.New(),
+		Name:           testutil.GetRandomName(t),
+		CreatedAt:      dbtime.Now(),
+		UpdatedAt:      dbtime.Now(),
 	})
+	require.NoError(t, err)
 	workspace := dbgen.Workspace(t, db, database.WorkspaceTable{
 		OrganizationID: org.ID,
 		OwnerID:        user.ID,
@@ -40,7 +49,7 @@ func testMigration000661WorkspaceBuildDeadlineReason(t *testing.T, sqlDB *sql.DB
 	_, err = sqlDB.ExecContext(ctx, `INSERT INTO workspace_builds
 		(id, created_at, updated_at, workspace_id, template_version_id, build_number, transition, initiator_id, job_id, deadline)
 		VALUES ($1, NOW(), NOW(), $2, $3, 1, 'start', $4, $5, $6)`,
-		buildID, workspace.ID, version.ID, user.ID, job.ID, deadline)
+		buildID, workspace.ID, versionID, user.ID, job.ID, deadline)
 	require.NoError(t, err)
 
 	v, _, err := next()

@@ -2904,6 +2904,14 @@ func (m queryMetricsStore) GetMCPServerUserTokensByUserID(ctx context.Context, u
 	return r0, r1
 }
 
+func (m queryMetricsStore) GetNewestTemplateDraftCheckJobID(ctx context.Context, arg database.GetNewestTemplateDraftCheckJobIDParams) (uuid.UUID, error) {
+	start := time.Now()
+	r0, r1 := m.s.GetNewestTemplateDraftCheckJobID(ctx, arg)
+	m.queryLatencies.WithLabelValues("GetNewestTemplateDraftCheckJobID").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "GetNewestTemplateDraftCheckJobID").Inc()
+	return r0, r1
+}
+
 func (m queryMetricsStore) GetNextPendingWorkspaceBuildOrchestrationForUpdate(ctx context.Context) (database.WorkspaceBuildOrchestration, error) {
 	start := time.Now()
 	r0, r1 := m.s.GetNextPendingWorkspaceBuildOrchestrationForUpdate(ctx)
@@ -3581,6 +3589,14 @@ func (m queryMetricsStore) GetTemplateByOrganizationAndName(ctx context.Context,
 	r0, r1 := m.s.GetTemplateByOrganizationAndName(ctx, arg)
 	m.queryLatencies.WithLabelValues("GetTemplateByOrganizationAndName").Observe(time.Since(start).Seconds())
 	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "GetTemplateByOrganizationAndName").Inc()
+	return r0, r1
+}
+
+func (m queryMetricsStore) GetTemplateDraftByChatID(ctx context.Context, chatID uuid.UUID) (database.TemplateDraft, error) {
+	start := time.Now()
+	r0, r1 := m.s.GetTemplateDraftByChatID(ctx, chatID)
+	m.queryLatencies.WithLabelValues("GetTemplateDraftByChatID").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "GetTemplateDraftByChatID").Inc()
 	return r0, r1
 }
 
@@ -4656,6 +4672,14 @@ func (m queryMetricsStore) HasTemplateVersionsUsingCachedModuleFileInOrg(ctx con
 	return r0, r1
 }
 
+func (m queryMetricsStore) HideTemplateVersion(ctx context.Context, id uuid.UUID) error {
+	start := time.Now()
+	r0 := m.s.HideTemplateVersion(ctx, id)
+	m.queryLatencies.WithLabelValues("HideTemplateVersion").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "HideTemplateVersion").Inc()
+	return r0
+}
+
 func (m queryMetricsStore) HydrateAgentChatsContext(ctx context.Context, arg database.HydrateAgentChatsContextParams) ([]uuid.UUID, error) {
 	start := time.Now()
 	r0, r1 := m.s.HydrateAgentChatsContext(ctx, arg)
@@ -5222,6 +5246,14 @@ func (m queryMetricsStore) InsertTemplate(ctx context.Context, arg database.Inse
 	m.queryLatencies.WithLabelValues("InsertTemplate").Observe(time.Since(start).Seconds())
 	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "InsertTemplate").Inc()
 	return r0
+}
+
+func (m queryMetricsStore) InsertTemplateDraft(ctx context.Context, arg database.InsertTemplateDraftParams) (database.TemplateDraft, error) {
+	start := time.Now()
+	r0, r1 := m.s.InsertTemplateDraft(ctx, arg)
+	m.queryLatencies.WithLabelValues("InsertTemplateDraft").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "InsertTemplateDraft").Inc()
+	return r0, r1
 }
 
 func (m queryMetricsStore) InsertTemplateVersion(ctx context.Context, arg database.InsertTemplateVersionParams) error {
@@ -5904,6 +5936,14 @@ func (m queryMetricsStore) ResetChatAutomationMCPSubscriptions(ctx context.Conte
 	return r0
 }
 
+func (m queryMetricsStore) ResolveTemplateDraftProposal(ctx context.Context, arg database.ResolveTemplateDraftProposalParams) (database.TemplateDraft, error) {
+	start := time.Now()
+	r0, r1 := m.s.ResolveTemplateDraftProposal(ctx, arg)
+	m.queryLatencies.WithLabelValues("ResolveTemplateDraftProposal").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "ResolveTemplateDraftProposal").Inc()
+	return r0, r1
+}
+
 func (m queryMetricsStore) RetireAIModel(ctx context.Context, id uuid.UUID) (database.AIModel, error) {
 	start := time.Now()
 	r0, r1 := m.s.RetireAIModel(ctx, id)
@@ -5957,6 +5997,14 @@ func (m queryMetricsStore) SetQuotaCommitTimeouts(ctx context.Context, arg datab
 	r0, r1 := m.s.SetQuotaCommitTimeouts(ctx, arg)
 	m.queryLatencies.WithLabelValues("SetQuotaCommitTimeouts").Observe(time.Since(start).Seconds())
 	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "SetQuotaCommitTimeouts").Inc()
+	return r0, r1
+}
+
+func (m queryMetricsStore) SetTemplateDraftProposal(ctx context.Context, arg database.SetTemplateDraftProposalParams) (database.TemplateDraft, error) {
+	start := time.Now()
+	r0, r1 := m.s.SetTemplateDraftProposal(ctx, arg)
+	m.queryLatencies.WithLabelValues("SetTemplateDraftProposal").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "SetTemplateDraftProposal").Inc()
 	return r0, r1
 }
 

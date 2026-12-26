@@ -6452,6 +6452,322 @@ const docTemplate = `{
                 }
             }
         },
+        "/api/v2/chats/{chat}/template-draft": {
+            "get": {
+                "description": "Returns the draft of a template writing chat. Use it to see whether a change waits for a decision.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Chats"
+                ],
+                "summary": "Get template draft",
+                "operationId": "get-template-draft",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Chat ID",
+                        "name": "chat",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/codersdk.TemplateDraft"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "CoderSessionToken": []
+                    }
+                ]
+            }
+        },
+        "/api/v2/chats/{chat}/template-draft/checks": {
+            "post": {
+                "description": "Runs a template import on the files of the draft in a hidden template version, to find out whether they are valid.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Chats"
+                ],
+                "summary": "Start template draft check",
+                "operationId": "start-template-draft-check",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Chat ID",
+                        "name": "chat",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "description": "Created",
+                        "schema": {
+                            "$ref": "#/definitions/codersdk.TemplateDraftCheck"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "CoderSessionToken": []
+                    }
+                ]
+            }
+        },
+        "/api/v2/chats/{chat}/template-draft/checks/{check}": {
+            "get": {
+                "description": "Returns the status of a check, and the provisioner's error when it failed.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Chats"
+                ],
+                "summary": "Get template draft check",
+                "operationId": "get-template-draft-check",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Chat ID",
+                        "name": "chat",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Check ID",
+                        "name": "check",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/codersdk.TemplateDraftCheck"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "CoderSessionToken": []
+                    }
+                ]
+            }
+        },
+        "/api/v2/chats/{chat}/template-draft/files": {
+            "get": {
+                "description": "Returns the files of a draft, either the accepted files or the files with the waiting proposal applied.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Chats"
+                ],
+                "summary": "Get template draft files",
+                "operationId": "get-template-draft-files",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Chat ID",
+                        "name": "chat",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "enum": [
+                            "accepted",
+                            "current"
+                        ],
+                        "type": "string",
+                        "description": "Which files to return",
+                        "name": "state",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/codersdk.TemplateDraftFiles"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "CoderSessionToken": []
+                    }
+                ]
+            }
+        },
+        "/api/v2/chats/{chat}/template-draft/proposal": {
+            "get": {
+                "description": "Returns each file the waiting proposal changes, with its content before and after. Use it to show the change for review.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Chats"
+                ],
+                "summary": "Get template draft proposal",
+                "operationId": "get-template-draft-proposal",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Chat ID",
+                        "name": "chat",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/codersdk.TemplateDraftDiff"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "CoderSessionToken": []
+                    }
+                ]
+            },
+            "put": {
+                "description": "Stores a change to the accepted files as the waiting proposal. The accepted files stay as they are until the proposal is accepted.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Chats"
+                ],
+                "summary": "Propose template draft",
+                "operationId": "propose-template-draft",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Chat ID",
+                        "name": "chat",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "File changes",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/codersdk.ProposeTemplateDraftRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/codersdk.TemplateDraft"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "CoderSessionToken": []
+                    }
+                ]
+            }
+        },
+        "/api/v2/chats/{chat}/template-draft/proposal/accept": {
+            "post": {
+                "description": "Makes the waiting proposal the accepted files of the draft. The template itself does not change.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Chats"
+                ],
+                "summary": "Accept template draft proposal",
+                "operationId": "accept-template-draft-proposal",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Chat ID",
+                        "name": "chat",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/codersdk.TemplateDraft"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "CoderSessionToken": []
+                    }
+                ]
+            }
+        },
+        "/api/v2/chats/{chat}/template-draft/proposal/reject": {
+            "post": {
+                "description": "Drops the waiting proposal. The accepted files of the draft stay as they are.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Chats"
+                ],
+                "summary": "Reject template draft proposal",
+                "operationId": "reject-template-draft-proposal",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Chat ID",
+                        "name": "chat",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/codersdk.TemplateDraft"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "CoderSessionToken": []
+                    }
+                ]
+            }
+        },
         "/api/v2/chats/{chat}/title/propose": {
             "post": {
                 "description": "Generates a suggested title for a chat from its visible messages, without saving it.\nUse ` + "`" + `PATCH /api/v2/chats/{chat}` + "`" + ` with ` + "`" + `title` + "`" + ` to save the one you choose. Only the chat owner can call this.",
@@ -27373,6 +27689,11 @@ const docTemplate = `{
                 "system_prompt": {
                     "type": "string"
                 },
+                "template_id": {
+                    "description": "Makes the chat a template writing chat for this template. The chat gets\na draft of the template's active version. The caller must be able to\nupdate the template, and the ai-template-writing experiment must be on.",
+                    "type": "string",
+                    "format": "uuid"
+                },
                 "title": {
                     "description": "When set, the title is stored as the user title and automatic title\ngeneration does not run. It is trimmed and must then be non-empty and at\nmost 200 Unicode code points (MaxChatTitleRunes), else the request fails\nwith 400. When omitted, the title is derived from the first prompt and may\nlater be replaced by a generated title.",
                     "type": "string"
@@ -29111,11 +29432,13 @@ const docTemplate = `{
                 "chat-automations",
                 "agent-plugins",
                 "open-preview",
-                "mcp-server-producer-events"
+                "mcp-server-producer-events",
+                "ai-template-writing"
             ],
             "x-enum-comments": {
                 "ExperimentAIGatewayReverseProxy": "Uses stateless reverse proxy routing when MCP injection is not configured.",
                 "ExperimentAIGatewaySeatExclusion": "Excludes AI Gateway (AI Bridge) usage from AI Governance seat consumption.",
+                "ExperimentAITemplateWriting": "Enables chats that edit a template through a draft.",
                 "ExperimentAgentLifecycleHooks": "Enables chat lifecycle hook webhooks for agent chats.",
                 "ExperimentAgentPlugins": "Enables skills and MCP servers from Agent Plugins (agent-plugins.org) in workspaces.",
                 "ExperimentChatACPSubagents": "Enables workspace-local ACP subagent tools in root chats.",
@@ -29155,7 +29478,8 @@ const docTemplate = `{
                 "Enables webhook and scheduled automations that deliver prompts to agent chats.",
                 "Enables skills and MCP servers from Agent Plugins (agent-plugins.org) in workspaces.",
                 "Enables workspace previews in Coder Agents.",
-                "Enables MCP Events produced by the Coder MCP server."
+                "Enables MCP Events produced by the Coder MCP server.",
+                "Enables chats that edit a template through a draft."
             ],
             "x-enum-varnames": [
                 "ExperimentExample",
@@ -29177,7 +29501,8 @@ const docTemplate = `{
                 "ExperimentChatAutomations",
                 "ExperimentAgentPlugins",
                 "ExperimentOpenPreview",
-                "ExperimentMCPServerProducerEvents"
+                "ExperimentMCPServerProducerEvents",
+                "ExperimentAITemplateWriting"
             ]
         },
         "codersdk.ExperimentRule": {
@@ -32984,6 +33309,17 @@ const docTemplate = `{
                 }
             }
         },
+        "codersdk.ProposeTemplateDraftRequest": {
+            "type": "object",
+            "properties": {
+                "changes": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/codersdk.TemplateDraftFileChange"
+                    }
+                }
+            }
+        },
         "codersdk.ProvisionerConfig": {
             "type": "object",
             "properties": {
@@ -35012,6 +35348,143 @@ const docTemplate = `{
                 "TemplateBuilderVariableTypeNumber",
                 "TemplateBuilderVariableTypeBool"
             ]
+        },
+        "codersdk.TemplateDraft": {
+            "type": "object",
+            "properties": {
+                "base_version_id": {
+                    "description": "The template version the draft was opened from.",
+                    "type": "string",
+                    "format": "uuid"
+                },
+                "chat_id": {
+                    "type": "string",
+                    "format": "uuid"
+                },
+                "created_at": {
+                    "type": "string",
+                    "format": "date-time"
+                },
+                "has_proposal": {
+                    "description": "True while a change waits for the user to accept or reject it.",
+                    "type": "boolean"
+                },
+                "proposal_check": {
+                    "description": "The newest check that ran on the files of the waiting proposal. It is\nnot set when no proposal waits or when its files were not checked. A\nproposal whose check failed cannot be accepted.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/codersdk.TemplateDraftCheck"
+                        }
+                    ]
+                },
+                "template_id": {
+                    "type": "string",
+                    "format": "uuid"
+                },
+                "updated_at": {
+                    "type": "string",
+                    "format": "date-time"
+                }
+            }
+        },
+        "codersdk.TemplateDraftCheck": {
+            "type": "object",
+            "properties": {
+                "error": {
+                    "description": "The provisioner's error text when the check failed.",
+                    "type": "string"
+                },
+                "error_logs": {
+                    "description": "The error lines of the import log when the check failed. They say\nwhat is wrong with the files.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "id": {
+                    "type": "string",
+                    "format": "uuid"
+                },
+                "status": {
+                    "$ref": "#/definitions/codersdk.TemplateDraftCheckStatus"
+                }
+            }
+        },
+        "codersdk.TemplateDraftCheckStatus": {
+            "type": "string",
+            "enum": [
+                "running",
+                "passed",
+                "failed"
+            ],
+            "x-enum-varnames": [
+                "TemplateDraftCheckRunning",
+                "TemplateDraftCheckPassed",
+                "TemplateDraftCheckFailed"
+            ]
+        },
+        "codersdk.TemplateDraftDiff": {
+            "type": "object",
+            "properties": {
+                "files": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/codersdk.TemplateDraftFileDiff"
+                    }
+                }
+            }
+        },
+        "codersdk.TemplateDraftFileChange": {
+            "type": "object",
+            "properties": {
+                "content": {
+                    "type": "string"
+                },
+                "path": {
+                    "type": "string"
+                }
+            }
+        },
+        "codersdk.TemplateDraftFileDiff": {
+            "type": "object",
+            "properties": {
+                "after": {
+                    "type": "string"
+                },
+                "before": {
+                    "type": "string"
+                },
+                "path": {
+                    "type": "string"
+                },
+                "status": {
+                    "$ref": "#/definitions/codersdk.TemplateDraftFileStatus"
+                }
+            }
+        },
+        "codersdk.TemplateDraftFileStatus": {
+            "type": "string",
+            "enum": [
+                "added",
+                "modified",
+                "deleted"
+            ],
+            "x-enum-varnames": [
+                "TemplateDraftFileAdded",
+                "TemplateDraftFileModified",
+                "TemplateDraftFileDeleted"
+            ]
+        },
+        "codersdk.TemplateDraftFiles": {
+            "type": "object",
+            "properties": {
+                "files": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "string"
+                    }
+                }
+            }
         },
         "codersdk.TemplateExample": {
             "type": "object",
