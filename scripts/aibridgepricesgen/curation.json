@@ -456,6 +456,9 @@
 		},
 		{
 			"modelIdentifier": "minimax/minimax-m3"
+		},
+		{
+			"modelIdentifier": "minimax/minimax-m3.1-flash"
 		}
 	],
 	"vercel": [
@@ -606,6 +609,9 @@
 		},
 		{
 			"modelIdentifier": "minimax/minimax-m3"
+		},
+		{
+			"modelIdentifier": "minimax/minimax-m3.1-flash"
 		}
 	]
 }
