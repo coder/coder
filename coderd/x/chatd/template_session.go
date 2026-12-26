@@ -41,6 +41,10 @@ type templateSession struct {
 // deployment has turned template writing off.
 var ErrTemplateWritingDisabled = xerrors.New("AI template writing is turned off on this deployment")
 
+// ErrTemplateAccessLost ends a turn of a template writing chat when its
+// owner may no longer update the template.
+var ErrTemplateAccessLost = xerrors.New("You can no longer edit this template")
+
 // ErrTemplateWritingExperimentOff ends a turn of a template writing chat
 // while the experiment is off.
 var ErrTemplateWritingExperimentOff = xerrors.New("AI template writing needs the ai-template-writing experiment, which is off on this deployment")
@@ -71,6 +75,12 @@ func (p *Server) loadTemplateSession(
 	draft, err := drafts.Get(dbauthz.As(ctx, owner), chat.ID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return templateSession{}, nil
+	}
+	if dbauthz.IsNotAuthorizedError(err) {
+		// The owner's permissions are read again for every step, so this
+		// also stops a turn that is already running, before the provider is
+		// called again. Trying again cannot help.
+		return templateSession{}, errors.Join(errTerminalGeneration, ErrTemplateAccessLost)
 	}
 	if err != nil {
 		return templateSession{}, xerrors.Errorf("load template draft: %w", err)

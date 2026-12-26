@@ -1,6 +1,7 @@
 package scenario
 
 import (
+	"fmt"
 	"strings"
 	"sync"
 	"testing"
@@ -52,6 +53,21 @@ func Reply(text string) ModelStep {
 		label: "reply " + text,
 		respond: func() chattest.OpenAIResponse {
 			return chattest.OpenAIStreamingResponse(chattest.OpenAITextChunks(text)...)
+		},
+	}
+}
+
+// ProviderFails makes the provider answer the request with an HTTP error
+// in place of a model answer.
+func ProviderFails(status int, message string) ModelStep {
+	return ModelStep{
+		label: fmt.Sprintf("provider error %d %s", status, message),
+		respond: func() chattest.OpenAIResponse {
+			return chattest.OpenAIResponse{Error: &chattest.ErrorResponse{
+				StatusCode: status,
+				Type:       "invalid_request_error",
+				Message:    message,
+			}}
 		},
 	}
 }
