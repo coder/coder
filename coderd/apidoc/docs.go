@@ -35369,6 +35369,14 @@ const docTemplate = `{
                     "description": "True while a change waits for the user to accept or reject it.",
                     "type": "boolean"
                 },
+                "proposal_check": {
+                    "description": "The newest check that ran on the files of the waiting proposal. It is\nnot set when no proposal waits or when its files were not checked. A\nproposal whose check failed cannot be accepted.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/codersdk.TemplateDraftCheck"
+                        }
+                    ]
+                },
                 "template_id": {
                     "type": "string",
                     "format": "uuid"
@@ -35385,6 +35393,13 @@ const docTemplate = `{
                 "error": {
                     "description": "The provisioner's error text when the check failed.",
                     "type": "string"
+                },
+                "error_logs": {
+                    "description": "The error lines of the import log when the check failed. They say\nwhat is wrong with the files.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
                 },
                 "id": {
                     "type": "string",
