@@ -10,6 +10,13 @@ import (
 	"time"
 )
 
+// SDKMiddlewareNext calls the next middleware or the underlying transport.
+type SDKMiddlewareNext = func(*http.Request) (*http.Response, error)
+
+// SDKMiddleware is the HTTP middleware accepted by both the Anthropic and
+// OpenAI SDKs' WithMiddleware options.
+type SDKMiddleware = func(*http.Request, SDKMiddlewareNext) (*http.Response, error)
+
 // NewStreamingTransport returns an HTTP transport for long-lived provider
 // responses. It intentionally omits both dial and response-header timeouts so
 // slow connection establishment and first-token latency are not cut off here.

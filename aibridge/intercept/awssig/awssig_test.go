@@ -9,9 +9,12 @@ import (
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"golang.org/x/xerrors"
 
 	"github.com/coder/coder/v2/aibridge/intercept/awssig"
+	"github.com/coder/coder/v2/aibridge/utils"
 )
 
 var testCreds = aws.CredentialsProviderFunc(func(context.Context) (aws.Credentials, error) {
@@ -110,6 +113,101 @@ func TestSignMiddlewareRestoresBody(t *testing.T) {
 	require.EqualValues(t, len(payload), gotLength)
 }
 
+type closeCountingBody struct {
+	io.Reader
+	closes int
+}
+
+func (b *closeCountingBody) Close() error {
+	b.closes++
+	return nil
+}
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(req *http.Request) (*http.Response, error) {
+	return f(req)
+}
+
+// TestRoundTrip verifies the transport contract shared by the provider
+// transports: the body is closed exactly once whether or not the middleware
+// forwards the request, and the caller's request is left unchanged.
+func TestRoundTrip(t *testing.T) {
+	t.Parallel()
+
+	innerErr := xerrors.New("inner transport failed")
+	outerErr := xerrors.New("middleware failed")
+
+	cases := []struct {
+		name            string
+		innerErr        error
+		mw              utils.SDKMiddleware
+		wantErr         error
+		wantInnerCalled bool
+	}{
+		{
+			name:     "middleware_fails",
+			innerErr: innerErr,
+			mw: func(req *http.Request, _ utils.SDKMiddlewareNext) (*http.Response, error) {
+				req.Header.Set("Authorization", "secret")
+				return nil, outerErr
+			},
+			wantErr:         outerErr,
+			wantInnerCalled: false,
+		},
+		{
+			name:     "inner_fails",
+			innerErr: innerErr,
+			mw: func(req *http.Request, next utils.SDKMiddlewareNext) (*http.Response, error) {
+				req.Header.Set("Authorization", "secret")
+				return next(req)
+			},
+			wantErr:         innerErr,
+			wantInnerCalled: true,
+		},
+		{
+			name: "success",
+			mw: func(req *http.Request, next utils.SDKMiddlewareNext) (*http.Response, error) {
+				req.Header.Set("Authorization", "secret")
+				return next(req)
+			},
+			wantInnerCalled: true,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			innerCalled := false
+			inner := roundTripFunc(func(req *http.Request) (*http.Response, error) {
+				innerCalled = true
+				assert.Equal(t, "secret", req.Header.Get("Authorization"))
+				assert.NoError(t, req.Body.Close())
+				if tc.innerErr != nil {
+					return nil, tc.innerErr
+				}
+				return &http.Response{StatusCode: http.StatusOK, Body: http.NoBody}, nil
+			})
+			body := &closeCountingBody{Reader: strings.NewReader("request")}
+			req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "https://aws.example.com", body)
+
+			resp, err := awssig.RoundTrip(inner, req, tc.mw)
+			if resp != nil {
+				defer resp.Body.Close()
+			}
+			require.ErrorIs(t, err, tc.wantErr)
+			if tc.wantErr == nil {
+				require.NotNil(t, resp)
+				require.Equal(t, http.StatusOK, resp.StatusCode)
+			}
+			require.Equal(t, tc.wantInnerCalled, innerCalled)
+			require.Equal(t, 1, body.closes)
+			require.Empty(t, req.Header.Get("Authorization"), "caller's request must not be modified")
+		})
+	}
+}
+
 // TestAppendPRMUserAgent verifies the Bedrock attribution marker is appended to
 // an existing user-agent and never sets one on a request that has none.
 func TestAppendPRMUserAgent(t *testing.T) {
@@ -166,6 +264,31 @@ func TestBearerMiddleware(t *testing.T) {
 	require.Empty(t, captured.Header.Get("X-Amz-Date"))
 	require.Equal(t, "/anthropic/v1/messages", captured.URL.Path)
 	require.JSONEq(t, body, capturedBody)
+}
+
+// TestMantleAuthMiddlewareBearerSkipsAWSCredentials verifies a user token
+// authenticates a Mantle request without resolving deployment AWS credentials,
+// which a BYOK request must not depend on.
+func TestMantleAuthMiddlewareBearerSkipsAWSCredentials(t *testing.T) {
+	t.Parallel()
+
+	const token = "user-bedrock-api-key" //nolint:gosec // G101: test-only fake credential.
+
+	creds := aws.CredentialsProviderFunc(func(context.Context) (aws.Credentials, error) {
+		return aws.Credentials{}, xerrors.New("AWS credentials must not be resolved for a bearer token")
+	})
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost,
+		"https://bedrock-mantle.us-east-1.api.aws/anthropic/v1/messages", nil)
+
+	var gotAuth string
+	resp, err := awssig.MantleAuthMiddleware(creds, "us-east-1", token)(req, func(r *http.Request) (*http.Response, error) {
+		gotAuth = r.Header.Get("Authorization")
+		return &http.Response{StatusCode: http.StatusOK, Body: http.NoBody}, nil
+	})
+	require.NoError(t, err)
+	defer resp.Body.Close()
+
+	require.Equal(t, "Bearer "+token, gotAuth)
 }
 
 func TestBaseURLForModel(t *testing.T) {

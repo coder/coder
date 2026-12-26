@@ -28,6 +28,7 @@ import (
 	"github.com/coder/coder/v2/aibridge/keypool"
 	"github.com/coder/coder/v2/aibridge/recorder"
 	"github.com/coder/coder/v2/aibridge/tracing"
+	"github.com/coder/coder/v2/aibridge/utils"
 )
 
 // Bedrock Mantle OpenAI protocol routes. The Bedrock provider bridges these
@@ -57,7 +58,7 @@ var (
 // mantle only. A user Bedrock API key takes precedence over AWS signing.
 type Bedrock struct {
 	cfg     config.Anthropic
-	runtime messages.BedrockRuntime
+	runtime *messages.BedrockRuntime
 }
 
 // NewBedrock constructs a Bedrock provider. cfg supplies the shared
@@ -76,24 +77,11 @@ func NewBedrock(ctx context.Context, cfg config.Anthropic, bedrockCfg config.AWS
 		cfg.CircuitBreaker.OpenErrorResponse = bedrockOpenErrorResponse
 	}
 
-	awsCfg, err := buildBedrockCredentials(ctx, bedrockCfg)
+	runtime, err := buildBedrockRuntime(ctx, bedrockCfg)
 	if err != nil {
-		return nil, xerrors.Errorf("build bedrock credentials: %w", err)
+		return nil, err
 	}
-	runtimeCfg := bedrockCfg
-	// awsCfg.Region is bedrockCfg.Region if provided; otherwise, it is
-	// resolved from the environment via awsconfig.LoadDefaultConfig.
-	if runtimeCfg.Region == "" {
-		runtimeCfg.Region = awsCfg.Region
-	}
-	if err := runtimeCfg.Validate(); err != nil {
-		return nil, xerrors.Errorf("bedrock config: %w", err)
-	}
-
-	return &Bedrock{
-		cfg:     cfg,
-		runtime: messages.BedrockRuntime{Cfg: runtimeCfg, Creds: awsCfg.Credentials},
-	}, nil
+	return &Bedrock{cfg: cfg, runtime: runtime}, nil
 }
 
 func (*Bedrock) Type() string {
@@ -199,9 +187,9 @@ func (p *Bedrock) createMessagesInterceptor(id uuid.UUID, r *http.Request, trace
 
 	var interceptor intercept.Interceptor
 	if reqPayload.Stream() {
-		interceptor = messages.NewStreamingInterceptor(id, reqPayload, cfg, cred, &p.runtime, r.Header, tracer)
+		interceptor = messages.NewStreamingInterceptor(id, reqPayload, cfg, cred, p.runtime, r.Header, tracer)
 	} else {
-		interceptor = messages.NewBlockingInterceptor(id, reqPayload, cfg, cred, &p.runtime, r.Header, tracer)
+		interceptor = messages.NewBlockingInterceptor(id, reqPayload, cfg, cred, p.runtime, r.Header, tracer)
 	}
 	return interceptor, nil
 }
@@ -327,23 +315,10 @@ type mantleTransport struct {
 }
 
 func (t *mantleTransport) RoundTrip(req *http.Request) (*http.Response, error) {
-	req = req.Clone(req.Context())
-
-	// The inner transport owns the body once the request reaches it.
-	forwarded := false
-	defer func() {
-		if !forwarded && req.Body != nil {
-			_ = req.Body.Close()
-		}
-	}()
-
-	return t.authenticate(req, func(req *http.Request) (*http.Response, error) {
-		forwarded = true
-		return t.inner.RoundTrip(req)
-	})
+	return awssig.RoundTrip(t.inner, req, t.authenticate)
 }
 
-func (t *mantleTransport) authenticate(req *http.Request, next func(*http.Request) (*http.Response, error)) (*http.Response, error) {
+func (t *mantleTransport) authenticate(req *http.Request, next utils.SDKMiddlewareNext) (*http.Response, error) {
 	// Discovery uses the Mantle root, not the vendor endpoint. Preserve any
 	// escaped proxy prefix and finish rewriting before signing the request.
 	route, ok := strings.CutPrefix(req.URL.EscapedPath(), t.basePath)
@@ -364,12 +339,8 @@ func (t *mantleTransport) authenticate(req *http.Request, next func(*http.Reques
 	byok, _ := credential.AsBYOK(cred)
 	// Strip client auth and forwarding headers that proxies may change after signing.
 	req.Header = aibheaders.PrepareClientHeaders(req.Header)
-	awssig.AppendPRMUserAgent(req)
-	if byok.Secret != "" {
-		return awssig.BearerMiddleware(byok.Secret)(req, next)
-	}
 	runtime := t.provider.runtime
-	return awssig.SignMiddleware(runtime.Creds, runtime.Cfg.Region, awssig.ServiceBedrockMantle)(req, next)
+	return awssig.MantleAuthMiddleware(runtime.Creds, runtime.Cfg.Region, byok.Secret)(req, next)
 }
 
 func (*Bedrock) AuthHeader() string {
