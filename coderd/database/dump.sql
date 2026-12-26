@@ -3860,6 +3860,14 @@ COMMENT ON COLUMN telemetry_locks.event_type IS 'The type of event that was sent
 
 COMMENT ON COLUMN telemetry_locks.period_ending_at IS 'The heartbeat period end timestamp.';
 
+CREATE TABLE template_draft_checks (
+    job_id uuid NOT NULL,
+    chat_id uuid NOT NULL,
+    created_at timestamp with time zone NOT NULL
+);
+
+COMMENT ON TABLE template_draft_checks IS 'One row per check a draft ran. The result of a check is the result of its import job. The rows exist so that checks can be counted per draft.';
+
 CREATE TABLE template_drafts (
     chat_id uuid NOT NULL,
     template_id uuid NOT NULL,
@@ -3874,7 +3882,8 @@ CREATE TABLE template_drafts (
     published_version_id uuid,
     closed_at timestamp with time zone,
     proposal_summary text DEFAULT ''::text NOT NULL,
-    accepted_summaries text[] DEFAULT '{}'::text[] NOT NULL
+    accepted_summaries text[] DEFAULT '{}'::text[] NOT NULL,
+    accepted_proposals integer DEFAULT 0 NOT NULL
 );
 
 COMMENT ON TABLE template_drafts IS 'The working copy of a template that a chat edits before a new version is published.';
@@ -3898,6 +3907,8 @@ COMMENT ON COLUMN template_drafts.closed_at IS 'Set when the draft is published.
 COMMENT ON COLUMN template_drafts.proposal_summary IS 'One sentence from the agent that says what the waiting proposal does.';
 
 COMMENT ON COLUMN template_drafts.accepted_summaries IS 'The summaries of the proposals the user accepted, oldest first. The suggested version message is built from them.';
+
+COMMENT ON COLUMN template_drafts.accepted_proposals IS 'How many proposals the user accepted. A version published from the draft is marked as written with Coder Agents when this is above zero.';
 
 CREATE TABLE template_usage_stats (
     start_time timestamp with time zone NOT NULL,
@@ -4081,6 +4092,7 @@ CREATE TABLE template_versions (
     script_order_data_source_count integer DEFAULT 0 NOT NULL,
     script_order_rule_count integer DEFAULT 0 NOT NULL,
     hidden boolean DEFAULT false NOT NULL,
+    written_with text DEFAULT ''::text NOT NULL,
     CONSTRAINT template_versions_script_order_data_source_count_check CHECK ((script_order_data_source_count >= 0)),
     CONSTRAINT template_versions_script_order_rule_count_check CHECK ((script_order_rule_count >= 0))
 );
@@ -4094,6 +4106,8 @@ COMMENT ON COLUMN template_versions.script_order_data_source_count IS 'Number of
 COMMENT ON COLUMN template_versions.script_order_rule_count IS 'Number of rule blocks across coder_script_order declarations in the template configuration.';
 
 COMMENT ON COLUMN template_versions.hidden IS 'A hidden version exists only to check draft files with an import job. It is left out of the version list.';
+
+COMMENT ON COLUMN template_versions.written_with IS 'Names what wrote the version when it was not written by hand. Empty for a version a person wrote. It is text and not a boolean so that other writers can be added later.';
 
 CREATE VIEW template_version_with_user AS
  SELECT template_versions.id,
@@ -4113,6 +4127,7 @@ CREATE VIEW template_version_with_user AS
     template_versions.script_order_data_source_count,
     template_versions.script_order_rule_count,
     template_versions.hidden,
+    template_versions.written_with,
     COALESCE(visible_users.avatar_url, ''::text) AS created_by_avatar_url,
     COALESCE(visible_users.username, ''::text) AS created_by_username,
     COALESCE(visible_users.name, ''::text) AS created_by_name
@@ -5458,6 +5473,9 @@ ALTER TABLE ONLY telemetry_items
 ALTER TABLE ONLY telemetry_locks
     ADD CONSTRAINT telemetry_locks_pkey PRIMARY KEY (event_type, period_ending_at);
 
+ALTER TABLE ONLY template_draft_checks
+    ADD CONSTRAINT template_draft_checks_pkey PRIMARY KEY (job_id);
+
 ALTER TABLE ONLY template_drafts
     ADD CONSTRAINT template_drafts_pkey PRIMARY KEY (chat_id);
 
@@ -5962,6 +5980,8 @@ CREATE UNIQUE INDEX skills_organization_id_name_idx ON skills USING btree (organ
 CREATE UNIQUE INDEX skills_project_id_name_idx ON skills USING btree (project_id, name) WHERE (project_id IS NOT NULL);
 
 CREATE UNIQUE INDEX skills_user_id_name_idx ON skills USING btree (user_id, name);
+
+CREATE INDEX template_draft_checks_chat_id_idx ON template_draft_checks USING btree (chat_id);
 
 CREATE INDEX template_usage_stats_start_time_idx ON template_usage_stats USING btree (start_time DESC);
 
@@ -6566,6 +6586,12 @@ ALTER TABLE ONLY tailnet_peers
 
 ALTER TABLE ONLY tailnet_tunnels
     ADD CONSTRAINT tailnet_tunnels_coordinator_id_fkey FOREIGN KEY (coordinator_id) REFERENCES tailnet_coordinators(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY template_draft_checks
+    ADD CONSTRAINT template_draft_checks_chat_id_fkey FOREIGN KEY (chat_id) REFERENCES template_drafts(chat_id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY template_draft_checks
+    ADD CONSTRAINT template_draft_checks_job_id_fkey FOREIGN KEY (job_id) REFERENCES provisioner_jobs(id) ON DELETE CASCADE;
 
 ALTER TABLE ONLY template_drafts
     ADD CONSTRAINT template_drafts_accepted_file_id_fkey FOREIGN KEY (accepted_file_id) REFERENCES files(id);

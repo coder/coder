@@ -121,6 +121,11 @@ func (d *Drafts) HandEdit(ctx context.Context, chatID, actorID uuid.UUID, change
 	return updated, nil
 }
 
+// WrittenWithCoderAgents marks a version published from a draft in which the
+// user accepted at least one proposal. A draft the user changed only by
+// hand publishes an unmarked version.
+const WrittenWithCoderAgents = "coder_agents"
+
 // PublishMode selects how a publish makes its template version.
 type PublishMode string
 
@@ -228,6 +233,15 @@ func (d *Drafts) Publish(ctx context.Context, chatID, actorID uuid.UUID, opts Pu
 				if err != nil {
 					return xerrors.Errorf("make version active: %w", err)
 				}
+			}
+		}
+		if draft.AcceptedProposals > 0 {
+			err := tx.SetTemplateVersionWrittenWith(ctx, database.SetTemplateVersionWrittenWithParams{
+				ID:          versionID,
+				WrittenWith: WrittenWithCoderAgents,
+			})
+			if err != nil {
+				return xerrors.Errorf("mark version: %w", err)
 			}
 		}
 		_, err := tx.CloseTemplateDraft(ctx, database.CloseTemplateDraftParams{

@@ -25,6 +25,24 @@ import (
 
 const templateWritingDisabledMessage = "AI template writing is turned off on this deployment."
 
+const templateAccessLostMessage = "You can no longer edit this template."
+
+// isTemplateWritingChat reports whether the chat has a template draft. The
+// caller must already be allowed to read the chat. A draft that the caller
+// may no longer read still counts, because that refusal is about the
+// template and only happens when the draft exists.
+func (api *API) isTemplateWritingChat(ctx context.Context, chatID uuid.UUID) (bool, error) {
+	_, err := api.Database.GetTemplateDraftByChatID(ctx, chatID)
+	switch {
+	case err == nil, httpapi.IsUnauthorizedError(err):
+		return true, nil
+	case errors.Is(err, sql.ErrNoRows):
+		return false, nil
+	default:
+		return false, err
+	}
+}
+
 func (api *API) templateDrafts() *aitemplate.Drafts {
 	return &aitemplate.Drafts{
 		DB:     api.Database,
@@ -157,7 +175,11 @@ func writeTemplateDraftError(ctx context.Context, rw http.ResponseWriter, err er
 			Message: "A newly imported version cannot be made active in the same call. Make it active after its import has finished.",
 		})
 	case httpapi.IsUnauthorizedError(err):
-		httpapi.Forbidden(rw)
+		// The chat was already read by the route, so what the caller lacks
+		// here is permission to update the template.
+		httpapi.Write(ctx, rw, http.StatusForbidden, codersdk.Response{
+			Message: templateAccessLostMessage,
+		})
 	default:
 		httpapi.Write(ctx, rw, http.StatusInternalServerError, codersdk.Response{
 			Message: "Internal error handling template draft.",

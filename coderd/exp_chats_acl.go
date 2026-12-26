@@ -118,6 +118,19 @@ func (api *API) patchChatACL(rw http.ResponseWriter, r *http.Request) {
 		httpapi.Forbidden(rw)
 		return
 	}
+	// A shared chat would show template files to people who cannot open
+	// the template.
+	isTemplateWriting, draftErr := api.isTemplateWritingChat(ctx, chat.ID)
+	if draftErr != nil {
+		httpapi.InternalServerError(rw, draftErr)
+		return
+	}
+	if isTemplateWriting {
+		httpapi.Write(ctx, rw, http.StatusBadRequest, codersdk.Response{
+			Message: "A template writing chat cannot be shared.",
+		})
+		return
+	}
 
 	var req codersdk.UpdateChatACL
 	if !httpapi.Read(ctx, rw, r, &req) {

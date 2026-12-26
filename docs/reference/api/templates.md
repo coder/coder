@@ -567,7 +567,8 @@ While the version's import job is pending, the response includes `matched_provis
   "updated_at": "2019-08-24T14:15:22Z",
   "warnings": [
     "UNSUPPORTED_WORKSPACES"
-  ]
+  ],
+  "written_with": "coder_agents"
 }
 ```
 
@@ -672,7 +673,8 @@ Returns the template version that precedes the named version.
   "updated_at": "2019-08-24T14:15:22Z",
   "warnings": [
     "UNSUPPORTED_WORKSPACES"
-  ]
+  ],
+  "written_with": "coder_agents"
 }
 ```
 
@@ -805,7 +807,8 @@ Requires permission to create templates in the organization.
   "updated_at": "2019-08-24T14:15:22Z",
   "warnings": [
     "UNSUPPORTED_WORKSPACES"
-  ]
+  ],
+  "written_with": "coder_agents"
 }
 ```
 
@@ -1508,7 +1511,8 @@ Archived versions are excluded unless you set `include_archived` to `true`.
     "updated_at": "2019-08-24T14:15:22Z",
     "warnings": [
       "UNSUPPORTED_WORKSPACES"
-    ]
+    ],
+    "written_with": "coder_agents"
   }
 ]
 ```
@@ -1580,6 +1584,7 @@ Status Code **200**
 | `» template_id`                  | string(uuid)                                                                 | false    |              |                                                                                                                                                      |
 | `» updated_at`                   | string(date-time)                                                            | false    |              |                                                                                                                                                      |
 | `» warnings`                     | array                                                                        | false    |              |                                                                                                                                                      |
+| `» written_with`                 | [codersdk.TemplateVersionWriter](schemas.md#codersdktemplateversionwriter)   | false    |              | Written with names what wrote the version when a person did not write all of it. It is empty for a version written by hand.                          |
 
 #### Enumerated Values
 
@@ -1589,6 +1594,7 @@ Status Code **200**
 | `workspace_build_transition` | `delete`, `start`, `stop`                                                         |
 | `status`                     | `canceled`, `canceling`, `failed`, `pending`, `running`, `succeeded`, `unknown`   |
 | `type`                       | `template_version_dry_run`, `template_version_import`, `workspace_build`          |
+| `written_with`               | `coder_agents`                                                                    |
 
 To perform this operation, you must be authenticated. [Learn more](authentication.md).
 
@@ -1803,7 +1809,8 @@ While the version's import job is pending, the response includes `matched_provis
     "updated_at": "2019-08-24T14:15:22Z",
     "warnings": [
       "UNSUPPORTED_WORKSPACES"
-    ]
+    ],
+    "written_with": "coder_agents"
   }
 ]
 ```
@@ -1875,6 +1882,7 @@ Status Code **200**
 | `» template_id`                  | string(uuid)                                                                 | false    |              |                                                                                                                                                      |
 | `» updated_at`                   | string(date-time)                                                            | false    |              |                                                                                                                                                      |
 | `» warnings`                     | array                                                                        | false    |              |                                                                                                                                                      |
+| `» written_with`                 | [codersdk.TemplateVersionWriter](schemas.md#codersdktemplateversionwriter)   | false    |              | Written with names what wrote the version when a person did not write all of it. It is empty for a version written by hand.                          |
 
 #### Enumerated Values
 
@@ -1884,6 +1892,7 @@ Status Code **200**
 | `workspace_build_transition` | `delete`, `start`, `stop`                                                         |
 | `status`                     | `canceled`, `canceling`, `failed`, `pending`, `running`, `succeeded`, `unknown`   |
 | `type`                       | `template_version_dry_run`, `template_version_import`, `workspace_build`          |
+| `written_with`               | `coder_agents`                                                                    |
 
 To perform this operation, you must be authenticated. [Learn more](authentication.md).
 
@@ -1979,7 +1988,8 @@ While the import job is pending, the response includes `matched_provisioners`, w
   "updated_at": "2019-08-24T14:15:22Z",
   "warnings": [
     "UNSUPPORTED_WORKSPACES"
-  ]
+  ],
+  "written_with": "coder_agents"
 }
 ```
 
@@ -2095,7 +2105,8 @@ Requires permission to update the template.
   "updated_at": "2019-08-24T14:15:22Z",
   "warnings": [
     "UNSUPPORTED_WORKSPACES"
-  ]
+  ],
+  "written_with": "coder_agents"
 }
 ```
 

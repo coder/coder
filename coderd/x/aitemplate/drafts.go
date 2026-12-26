@@ -365,11 +365,19 @@ func (d *Drafts) StartCheck(ctx context.Context, chatID, actorID uuid.UUID) (Che
 		if err != nil {
 			return err
 		}
+		now := dbtime.Now()
+		if err := tx.InsertTemplateDraftCheck(ctx, database.InsertTemplateDraftCheckParams{
+			JobID:     job.ID,
+			ChatID:    chatID,
+			CreatedAt: now,
+		}); err != nil {
+			return xerrors.Errorf("record check: %w", err)
+		}
 		return tx.SetTemplateDraftCheck(ctx, database.SetTemplateDraftCheckParams{
 			ChatID:           chatID,
 			CheckJobID:       job.ID,
 			CheckFingerprint: Fingerprint(files),
-			UpdatedAt:        dbtime.Now(),
+			UpdatedAt:        now,
 		})
 	}, nil)
 	if err != nil {

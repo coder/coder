@@ -18414,28 +18414,30 @@ Restarts will only happen on weekdays in this list on weeks which line up with `
   "updated_at": "2019-08-24T14:15:22Z",
   "warnings": [
     "UNSUPPORTED_WORKSPACES"
-  ]
+  ],
+  "written_with": "coder_agents"
 }
 ```
 
 ### Properties
 
-| Name                   | Type                                                                        | Required | Restrictions | Description |
-|------------------------|-----------------------------------------------------------------------------|----------|--------------|-------------|
-| `archived`             | boolean                                                                     | false    |              |             |
-| `created_at`           | string                                                                      | false    |              |             |
-| `created_by`           | [codersdk.MinimalUser](#codersdkminimaluser)                                | false    |              |             |
-| `has_external_agent`   | boolean                                                                     | false    |              |             |
-| `id`                   | string                                                                      | false    |              |             |
-| `job`                  | [codersdk.ProvisionerJob](#codersdkprovisionerjob)                          | false    |              |             |
-| `matched_provisioners` | [codersdk.MatchedProvisioners](#codersdkmatchedprovisioners)                | false    |              |             |
-| `message`              | string                                                                      | false    |              |             |
-| `name`                 | string                                                                      | false    |              |             |
-| `organization_id`      | string                                                                      | false    |              |             |
-| `readme`               | string                                                                      | false    |              |             |
-| `template_id`          | string                                                                      | false    |              |             |
-| `updated_at`           | string                                                                      | false    |              |             |
-| `warnings`             | array of [codersdk.TemplateVersionWarning](#codersdktemplateversionwarning) | false    |              |             |
+| Name                   | Type                                                                        | Required | Restrictions | Description                                                                                                                 |
+|------------------------|-----------------------------------------------------------------------------|----------|--------------|-----------------------------------------------------------------------------------------------------------------------------|
+| `archived`             | boolean                                                                     | false    |              |                                                                                                                             |
+| `created_at`           | string                                                                      | false    |              |                                                                                                                             |
+| `created_by`           | [codersdk.MinimalUser](#codersdkminimaluser)                                | false    |              |                                                                                                                             |
+| `has_external_agent`   | boolean                                                                     | false    |              |                                                                                                                             |
+| `id`                   | string                                                                      | false    |              |                                                                                                                             |
+| `job`                  | [codersdk.ProvisionerJob](#codersdkprovisionerjob)                          | false    |              |                                                                                                                             |
+| `matched_provisioners` | [codersdk.MatchedProvisioners](#codersdkmatchedprovisioners)                | false    |              |                                                                                                                             |
+| `message`              | string                                                                      | false    |              |                                                                                                                             |
+| `name`                 | string                                                                      | false    |              |                                                                                                                             |
+| `organization_id`      | string                                                                      | false    |              |                                                                                                                             |
+| `readme`               | string                                                                      | false    |              |                                                                                                                             |
+| `template_id`          | string                                                                      | false    |              |                                                                                                                             |
+| `updated_at`           | string                                                                      | false    |              |                                                                                                                             |
+| `warnings`             | array of [codersdk.TemplateVersionWarning](#codersdktemplateversionwarning) | false    |              |                                                                                                                             |
+| `written_with`         | [codersdk.TemplateVersionWriter](#codersdktemplateversionwriter)            | false    |              | Written with names what wrote the version when a person did not write all of it. It is empty for a version written by hand. |
 
 ## codersdk.TemplateVersionExternalAuth
 
@@ -18588,6 +18590,20 @@ Restarts will only happen on weekdays in this list on weeks which line up with `
 | Value(s)                 |
 |--------------------------|
 | `UNSUPPORTED_WORKSPACES` |
+
+## codersdk.TemplateVersionWriter
+
+```json
+"coder_agents"
+```
+
+### Properties
+
+#### Enumerated Values
+
+| Value(s)       |
+|----------------|
+| `coder_agents` |
 
 ## codersdk.TemplateWritingNotReadyReason
 

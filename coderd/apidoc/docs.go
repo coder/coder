@@ -36066,6 +36066,14 @@ const docTemplate = `{
                     "items": {
                         "$ref": "#/definitions/codersdk.TemplateVersionWarning"
                     }
+                },
+                "written_with": {
+                    "description": "WrittenWith names what wrote the version when a person did not write\nall of it. It is empty for a version written by hand.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/codersdk.TemplateVersionWriter"
+                        }
+                    ]
                 }
             }
         },
@@ -36229,6 +36237,15 @@ const docTemplate = `{
             ],
             "x-enum-varnames": [
                 "TemplateVersionWarningUnsupportedWorkspaces"
+            ]
+        },
+        "codersdk.TemplateVersionWriter": {
+            "type": "string",
+            "enum": [
+                "coder_agents"
+            ],
+            "x-enum-varnames": [
+                "TemplateVersionWriterCoderAgents"
             ]
         },
         "codersdk.TemplateWritingNotReadyReason": {

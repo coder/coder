@@ -3172,5 +3172,13 @@
   ],
   "000667": [
     {"kind":"ALTER TABLE","table":"template_drafts"}
+  ],
+  "000668": [
+    {"kind":"ALTER TABLE","table":"template_versions"},
+    {"kind":"ALTER TABLE","table":"template_drafts"},
+    {"kind":"CREATE TABLE","table":"template_draft_checks"},
+    {"kind":"CREATE INDEX","table":"template_draft_checks"},
+    {"kind":"ALTER TABLE","table":"template_draft_checks"},
+    {"kind":"CREATE INDEX","table":"template_draft_checks"}
   ]
 }

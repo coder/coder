@@ -1076,6 +1076,7 @@ type sqlcQuerier interface {
 	GetTemplateByID(ctx context.Context, id uuid.UUID) (Template, error)
 	GetTemplateByOrganizationAndName(ctx context.Context, arg GetTemplateByOrganizationAndNameParams) (Template, error)
 	GetTemplateDraftByChatID(ctx context.Context, chatID uuid.UUID) (TemplateDraft, error)
+	GetTemplateDraftCheckJobIDsCreatedAfter(ctx context.Context, createdAfter time.Time) ([]uuid.UUID, error)
 	// GetTemplateInsights aggregates workspace usage, including apps.
 	// Session apps are reported individually; excess unregistered apps fold into
 	// overflow. Registered apps and accounting rows do not count toward the limit.
@@ -1120,6 +1121,10 @@ type sqlcQuerier interface {
 	GetTemplateVersionsByIDs(ctx context.Context, ids []uuid.UUID) ([]TemplateVersion, error)
 	GetTemplateVersionsByTemplateID(ctx context.Context, arg GetTemplateVersionsByTemplateIDParams) ([]TemplateVersion, error)
 	GetTemplateVersionsCreatedAfter(ctx context.Context, createdAt time.Time) ([]TemplateVersion, error)
+	// One row per template writing session, with counts only. Error text is
+	// left out because it can quote the template. The error code of a failed
+	// check says what kind of failure it was.
+	GetTemplateWritingSessionsForTelemetry(ctx context.Context, updatedAfter time.Time) ([]GetTemplateWritingSessionsForTelemetryRow, error)
 	GetTemplates(ctx context.Context) ([]Template, error)
 	GetTemplatesWithFilter(ctx context.Context, arg GetTemplatesWithFilterParams) ([]Template, error)
 	// Computes hb_agent_runtime_v1 usage event payloads. Deliberately includes
@@ -1537,6 +1542,7 @@ type sqlcQuerier interface {
 	InsertTelemetryLock(ctx context.Context, arg InsertTelemetryLockParams) error
 	InsertTemplate(ctx context.Context, arg InsertTemplateParams) error
 	InsertTemplateDraft(ctx context.Context, arg InsertTemplateDraftParams) (TemplateDraft, error)
+	InsertTemplateDraftCheck(ctx context.Context, arg InsertTemplateDraftCheckParams) error
 	InsertTemplateVersion(ctx context.Context, arg InsertTemplateVersionParams) error
 	InsertTemplateVersionParameter(ctx context.Context, arg InsertTemplateVersionParameterParams) (TemplateVersionParameter, error)
 	InsertTemplateVersionTerraformValuesByJobID(ctx context.Context, arg InsertTemplateVersionTerraformValuesByJobIDParams) error
@@ -1812,6 +1818,9 @@ type sqlcQuerier interface {
 	// read, which is NULL when the caller expects none to wait. No row is
 	// returned when another writer changed it first.
 	SetTemplateDraftProposal(ctx context.Context, arg SetTemplateDraftProposalParams) (TemplateDraft, error)
+	// Marks what wrote a version. It is a separate statement so that inserting
+	// a version stays the same for every caller.
+	SetTemplateVersionWrittenWith(ctx context.Context, arg SetTemplateVersionWrittenWithParams) error
 	// Bounds how long the current transaction may sit idle between statements.
 	// After idle_timeout_ms of idleness the server ends the session, which
 	// rolls back the transaction and releases its locks. The setting only

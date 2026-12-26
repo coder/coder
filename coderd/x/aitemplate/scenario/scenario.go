@@ -8,6 +8,11 @@ package scenario
 import (
 	"bytes"
 	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
 	"sort"
 	"strings"
 	"testing"
@@ -23,7 +28,9 @@ import (
 	"github.com/coder/coder/v2/coderd/coderdtest"
 	"github.com/coder/coder/v2/coderd/database"
 	"github.com/coder/coder/v2/coderd/database/dbauthz"
+	"github.com/coder/coder/v2/coderd/database/dbtestutil"
 	"github.com/coder/coder/v2/coderd/rbac"
+	"github.com/coder/coder/v2/coderd/telemetry"
 	"github.com/coder/coder/v2/coderd/x/aitemplate"
 	"github.com/coder/coder/v2/coderd/x/chatd"
 	"github.com/coder/coder/v2/codersdk"
@@ -52,6 +59,9 @@ type Scenario struct {
 	OrgID uuid.UUID
 
 	chatModel codersdk.ChatModel
+	// db is the store without permission checks, as the telemetry reporter
+	// of a real server receives it.
+	db database.Store
 }
 
 // User is a signed-in user of the scenario's coderd.
@@ -88,6 +98,11 @@ func New(t testing.TB, mutators ...func(*coderdtest.Options)) *Scenario {
 	// The built-in test daemon serves the echo provisioner. The scenario
 	// registers its own daemon for Terraform jobs instead.
 	opts.IncludeProvisionerDaemon = false
+	if opts.Database == nil {
+		opts.Database, opts.ReplicaSyncPubsub = dbtestutil.NewDB(t, dbtestutil.WithLazyPubsub())
+	}
+	// The server puts its permission checks around the store it is given.
+	rawDB := opts.Database
 
 	client, _, api := coderdtest.NewWithAPI(t, opts)
 	aibridgedtest.StartTestAIBridgeDaemon(t.Context(), t, api, nil)
@@ -101,6 +116,7 @@ func New(t testing.TB, mutators ...func(*coderdtest.Options)) *Scenario {
 		Recorder: rec,
 		Auditor:  auditor,
 		API:      api,
+		db:       rawDB,
 		OrgID:    first.OrganizationID,
 		Owner: &User{
 			User:   ownerUser,
@@ -138,6 +154,67 @@ func (s *Scenario) User(roles ...rbac.RoleIdentifier) *User {
 func (s *Scenario) TemplateAdmin() *User {
 	s.t.Helper()
 	return s.User(rbac.RoleTemplateAdmin())
+}
+
+// RemoveRoles takes every site-wide role away from the user. The user stays
+// a member of the organization and keeps the same session.
+func (s *Scenario) RemoveRoles(u *User) {
+	s.t.Helper()
+	ctx := testutil.Context(s.t, testutil.WaitLong)
+	_, err := s.Owner.Client.UpdateUserRoles(ctx, u.ID.String(), codersdk.UpdateRoles{Roles: []string{}})
+	require.NoError(s.t, err)
+	s.Recorder.Record(recordTest, "%s lost every site-wide role", u.Username)
+}
+
+// TelemetryReport is one usage report as the telemetry server receives it.
+type TelemetryReport struct {
+	// Raw is the request body, for checks on what the report must not hold.
+	Raw      []byte
+	Snapshot telemetry.Snapshot
+}
+
+// TelemetryReport starts a telemetry reporter on the scenario's database and
+// returns the first report it sends. The scenario's coderd itself runs with
+// telemetry off, as every test server does.
+func (s *Scenario) TelemetryReport() TelemetryReport {
+	s.t.Helper()
+	ctx := testutil.Context(s.t, testutil.WaitLong)
+
+	bodies := make(chan []byte, 1)
+	mux := http.NewServeMux()
+	mux.HandleFunc("/deployment", func(rw http.ResponseWriter, _ *http.Request) {
+		rw.WriteHeader(http.StatusAccepted)
+	})
+	mux.HandleFunc("/snapshot", func(rw http.ResponseWriter, r *http.Request) {
+		body, err := io.ReadAll(r.Body)
+		if err != nil {
+			rw.WriteHeader(http.StatusInternalServerError)
+			return
+		}
+		select {
+		case bodies <- body:
+		default:
+		}
+		rw.WriteHeader(http.StatusAccepted)
+	})
+	server := httptest.NewServer(mux)
+	s.t.Cleanup(server.Close)
+	serverURL, err := url.Parse(server.URL)
+	require.NoError(s.t, err)
+
+	reporter, err := telemetry.New(telemetry.Options{
+		Database:     s.db,
+		Logger:       testutil.Logger(s.t),
+		URL:          serverURL,
+		DeploymentID: uuid.NewString(),
+	})
+	require.NoError(s.t, err)
+	s.t.Cleanup(reporter.Close)
+
+	report := TelemetryReport{Raw: testutil.RequireReceive(ctx, s.t, bodies)}
+	require.NoError(s.t, json.Unmarshal(report.Raw, &report.Snapshot))
+	s.Recorder.Record(recordTest, "telemetry report read, %d bytes", len(report.Raw))
+	return report
 }
 
 // ImportVersion uploads the files and starts a Terraform import job for

@@ -7167,6 +7167,15 @@ type TemplateDraft struct {
 	ProposalSummary string `db:"proposal_summary" json:"proposal_summary"`
 	// The summaries of the proposals the user accepted, oldest first. The suggested version message is built from them.
 	AcceptedSummaries []string `db:"accepted_summaries" json:"accepted_summaries"`
+	// How many proposals the user accepted. A version published from the draft is marked as written with Coder Agents when this is above zero.
+	AcceptedProposals int32 `db:"accepted_proposals" json:"accepted_proposals"`
+}
+
+// One row per check a draft ran. The result of a check is the result of its import job. The rows exist so that checks can be counted per draft.
+type TemplateDraftCheck struct {
+	JobID     uuid.UUID `db:"job_id" json:"job_id"`
+	ChatID    uuid.UUID `db:"chat_id" json:"chat_id"`
+	CreatedAt time.Time `db:"created_at" json:"created_at"`
 }
 
 type TemplateTable struct {
@@ -7269,6 +7278,7 @@ type TemplateVersion struct {
 	ScriptOrderDataSourceCount int32           `db:"script_order_data_source_count" json:"script_order_data_source_count"`
 	ScriptOrderRuleCount       int32           `db:"script_order_rule_count" json:"script_order_rule_count"`
 	Hidden                     bool            `db:"hidden" json:"hidden"`
+	WrittenWith                string          `db:"written_with" json:"written_with"`
 	CreatedByAvatarURL         string          `db:"created_by_avatar_url" json:"created_by_avatar_url"`
 	CreatedByUsername          string          `db:"created_by_username" json:"created_by_username"`
 	CreatedByName              string          `db:"created_by_name" json:"created_by_name"`
@@ -7366,6 +7376,8 @@ type TemplateVersionTable struct {
 	ScriptOrderRuleCount int32 `db:"script_order_rule_count" json:"script_order_rule_count"`
 	// A hidden version exists only to check draft files with an import job. It is left out of the version list.
 	Hidden bool `db:"hidden" json:"hidden"`
+	// Names what wrote the version when it was not written by hand. Empty for a version a person wrote. It is text and not a boolean so that other writers can be added later.
+	WrittenWith string `db:"written_with" json:"written_with"`
 }
 
 type TemplateVersionTerraformValue struct {

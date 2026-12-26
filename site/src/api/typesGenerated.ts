@@ -12064,9 +12064,6 @@ export interface TemplateUser extends User {
 }
 
 // From codersdk/templateversions.go
-/**
- * TemplateVersion represents a single version of a template.
- */
 export interface TemplateVersion {
 	readonly id: string;
 	readonly template_id?: string;
@@ -12082,6 +12079,11 @@ export interface TemplateVersion {
 	readonly warnings?: readonly TemplateVersionWarning[];
 	readonly matched_provisioners?: MatchedProvisioners;
 	readonly has_external_agent: boolean;
+	/**
+	 * WrittenWith names what wrote the version when a person did not write
+	 * all of it. It is empty for a version written by hand.
+	 */
+	readonly written_with?: TemplateVersionWriter;
 }
 
 // From codersdk/templateversions.go
@@ -12154,6 +12156,11 @@ export type TemplateVersionWarning = "UNSUPPORTED_WORKSPACES";
 export const TemplateVersionWarnings: TemplateVersionWarning[] = [
 	"UNSUPPORTED_WORKSPACES",
 ];
+
+// From codersdk/templateversions.go
+export type TemplateVersionWriter = "coder_agents";
+
+export const TemplateVersionWriters: TemplateVersionWriter[] = ["coder_agents"];
 
 // From codersdk/templates.go
 /**
