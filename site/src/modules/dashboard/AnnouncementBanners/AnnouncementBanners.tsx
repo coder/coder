@@ -29,7 +29,14 @@ export const AnnouncementBanners: React.FC = () => {
 	const banner = banners[index];
 
 	return (
-		<section aria-label="Announcements">
+		// A carousel landmark with the count tells screen reader users how many
+		// banners exist, because only the current one is in the DOM.
+		<section
+			aria-label={
+				banners.length > 1 ? `${banners.length} announcements` : "Announcements"
+			}
+			aria-roledescription={banners.length > 1 ? "carousel" : undefined}
+		>
 			<AnnouncementBannerView
 				message={banner.message}
 				backgroundColor={banner.background_color}
