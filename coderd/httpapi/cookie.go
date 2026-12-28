@@ -19,10 +19,11 @@ var strippedFlowCookies = func() map[string]struct{} {
 }()
 
 // IsCoderCookie reports whether a workspace app is forbidden from setting name.
-// Callers must remove any __Host- prefix first.
+// Unlike request filtering, responses reserve the entire coder_ namespace.
 func IsCoderCookie(name string) bool {
-	return strings.HasPrefix(name, "coder_") ||
-		name == codersdk.OAuth2StateCookie || name == codersdk.OAuth2RedirectCookie
+	name = strings.TrimPrefix(name, "__Host-")
+	_, isFlowCookie := strippedFlowCookies[name]
+	return strings.HasPrefix(name, "coder_") || name == codersdk.SessionTokenCookie || isFlowCookie
 }
 
 // StripCoderCookies removes Coder authentication cookies from a request Cookie header.

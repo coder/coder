@@ -1162,8 +1162,7 @@ func stripCoderSetCookies(h http.Header) {
 		if strings.TrimSpace(name) == "" {
 			name, _, _ = strings.Cut(value, "=")
 		}
-		name = strings.TrimPrefix(strings.TrimSpace(name), "__Host-")
-		if !httpapi.IsCoderCookie(name) {
+		if !httpapi.IsCoderCookie(strings.TrimSpace(name)) {
 			h.Add("Set-Cookie", line)
 		}
 	}

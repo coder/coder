@@ -6,6 +6,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/coder/coder/v2/coderd/httpapi"
+	"github.com/coder/coder/v2/codersdk"
 )
 
 func TestIsCoderCookie(t *testing.T) {
@@ -15,13 +16,13 @@ func TestIsCoderCookie(t *testing.T) {
 		want bool
 	}{
 		{"coder_custom", true},
-		{"coder_subdomain_app_session_token_123", true},
+		{codersdk.SessionTokenCookie, true},
 		{"oauth_state", true},
 		{"oauth_redirect", true},
 		{"oauth_other", false},
-		{"oauth_redirect_uri", false},
-		{"oauth_pkce_verifier", false},
-		{"__Host-oauth_state", false},
+		{"oauth_redirect_uri", true},
+		{"oauth_pkce_verifier", true},
+		{"__Host-oauth_state", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
