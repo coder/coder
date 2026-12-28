@@ -18,7 +18,14 @@ var strippedFlowCookies = func() map[string]struct{} {
 	return m
 }()
 
-// StripCoderCookies removes the session token from the cookie header provided.
+// IsCoderCookie reports whether a workspace app is forbidden from setting name.
+// Callers must remove any __Host- prefix first.
+func IsCoderCookie(name string) bool {
+	return strings.HasPrefix(name, "coder_") ||
+		name == codersdk.OAuth2StateCookie || name == codersdk.OAuth2RedirectCookie
+}
+
+// StripCoderCookies removes Coder authentication cookies from a request Cookie header.
 func StripCoderCookies(header string) string {
 	header = textproto.TrimString(header)
 	cookies := []string{}

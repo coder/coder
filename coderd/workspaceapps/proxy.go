@@ -1079,6 +1079,9 @@ func (s *Server) proxyWorkspaceApp(rw http.ResponseWriter, r *http.Request, appT
 		// script, whoever it was served to.
 		r.Header.Add("Vary", "Service-Worker")
 
+		// Apps cannot set Coder cookies, even when they manage their own CORS headers.
+		stripCoderSetCookies(r.Header)
+
 		// If passthru behavior is set, disable our CORS header stripping.
 		if cors.HasBehavior(r.Request.Context(), codersdk.CORSBehaviorPassthru) {
 			return nil
@@ -1147,6 +1150,23 @@ func removeCoderdAgentHeaders(h http.Header) {
 	h.Del(workspacesdk.CoderChatIDHeader)
 	h.Del(workspacesdk.CoderToolCallIDHeader)
 	h.Del(workspacesdk.CoderAncestorChatIDsHeader)
+}
+
+func stripCoderSetCookies(h http.Header) {
+	cookies := h.Values("Set-Cookie")
+	h.Del("Set-Cookie")
+	for _, line := range cookies {
+		pair, _, _ := strings.Cut(line, ";")
+		name, value, _ := strings.Cut(pair, "=")
+		// Clients may send a nameless cookie's value as the entire cookie pair.
+		if strings.TrimSpace(name) == "" {
+			name, _, _ = strings.Cut(value, "=")
+		}
+		name = strings.TrimPrefix(strings.TrimSpace(name), "__Host-")
+		if !httpapi.IsCoderCookie(name) {
+			h.Add("Set-Cookie", line)
+		}
+	}
 }
 
 // workspaceAgentPTY spawns a PTY and pipes it over a WebSocket.

@@ -8,6 +8,28 @@ import (
 	"github.com/coder/coder/v2/coderd/httpapi"
 )
 
+func TestIsCoderCookie(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name string
+		want bool
+	}{
+		{"coder_custom", true},
+		{"coder_subdomain_app_session_token_123", true},
+		{"oauth_state", true},
+		{"oauth_redirect", true},
+		{"oauth_other", false},
+		{"oauth_redirect_uri", false},
+		{"oauth_pkce_verifier", false},
+		{"__Host-oauth_state", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			require.Equal(t, tc.want, httpapi.IsCoderCookie(tc.name))
+		})
+	}
+}
+
 func TestStripCoderCookies(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -31,6 +53,9 @@ func TestStripCoderCookies(t *testing.T) {
 	}, {
 		"__Host-oauth_state=x; wow=test",
 		"wow=test",
+	}, {
+		"coder_custom=app; oauth_other=app",
+		"coder_custom=app; oauth_other=app",
 	}, {
 		"coder_path_app_session_token=ok; wow=test",
 		"wow=test",

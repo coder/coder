@@ -553,6 +553,56 @@ func Run(t *testing.T, appHostIsPrimary bool, factory DeploymentFactory) {
 		})
 	})
 
+	t.Run("WorkspaceApplicationSetCookie", func(t *testing.T) {
+		t.Parallel()
+
+		const theme = "theme=from-app; Path=/; SameSite=Lax"
+		const prefixed = "__Host-app=from-app; Secure; Path=/; HttpOnly"
+		subdomain := workspaceapps.SubdomainAppSessionTokenCookie(proxyTestSubdomainRaw)
+		details := setupProxyTest(t, &DeploymentOptions{
+			handler: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Add("Set-Cookie", theme)
+				for _, name := range []string{
+					codersdk.SessionTokenCookie, subdomain, "coder_custom",
+					codersdk.OAuth2StateCookie, codersdk.OAuth2RedirectCookie,
+				} {
+					w.Header().Add("Set-Cookie", name+"=from-app; Path=/")
+					w.Header().Add("Set-Cookie", "__Host-"+name+"=from-app; Secure; Path=/")
+				}
+				w.Header().Add("Set-Cookie", "=coder_custom=from-app; Path=/")
+				w.Header().Add("Set-Cookie", prefixed)
+			}),
+		})
+
+		ctx := testutil.Context(t, testutil.WaitLong)
+		check := func(u *url.URL) {
+			t.Helper()
+			resp, err := requestWithRetries(ctx, t, details.AppClient(t), http.MethodGet, u.String(), nil)
+			require.NoError(t, err)
+			defer resp.Body.Close()
+			require.Equal(t, http.StatusOK, resp.StatusCode)
+
+			// The proxy's own signed ticket must survive alongside the app cookies.
+			mustFindCookie(t, resp.Cookies(), codersdk.SignedAppTokenCookie)
+			var appCookies []string
+			for _, line := range resp.Header.Values("Set-Cookie") {
+				if strings.Contains(line, "=from-app;") {
+					appCookies = append(appCookies, line)
+				}
+			}
+			assert.Equal(t, []string{theme, prefixed}, appCookies)
+		}
+		check(details.PathAppURL(details.Apps.Owner))
+		check(details.SubdomainAppURL(details.Apps.Owner))
+
+		behavior := codersdk.CORSBehaviorPassthru
+		_, err := details.SDKClient.UpdateTemplateMeta(ctx, details.Workspace.TemplateID, codersdk.UpdateTemplateMeta{
+			CORSBehavior: &behavior,
+		})
+		require.NoError(t, err)
+		check(details.SubdomainAppURL(details.Apps.PublicCORSPassthru))
+	})
+
 	t.Run("WorkspaceApplicationCORS", func(t *testing.T) {
 		t.Parallel()
 
