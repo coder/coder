@@ -9,7 +9,6 @@ import { UnsavedChangesDialog } from "#/components/Dialog/UnsavedChangesDialog/U
 import { Separator } from "#/components/Separator/Separator";
 import { Spinner } from "#/components/Spinner/Spinner";
 import { useDebouncedValue } from "#/hooks/debounce";
-import { useUnsavedChangesPrompt } from "#/hooks/useUnsavedChangesPrompt";
 import { buildInitialModelFormValues } from "#/modules/aiModels/modelConfigFormLogic";
 import {
 	canManageProviderModels,
@@ -21,6 +20,7 @@ import type {
 } from "#/modules/aiModels/useKnownModelSearch";
 import {
 	organizationAIModelPath,
+	useAddModelFormPrompt,
 	useOrganizationModels,
 	useOrganizationModelsPath,
 } from "../organizationModels";
@@ -32,11 +32,13 @@ import {
 import {
 	applyModelDefaults,
 	buildCreateAIModelRequest,
+	type CreateModelFormAccess,
 	type CreateModelFormValues,
 	configurationFieldErrors,
 	createModelValidationSchema,
 	initialCreateModelFormValues,
 	newConfiguration,
+	withoutHiddenValues,
 } from "./createModelFormLogic";
 import { addModelTitle } from "./ModelForm";
 import { ModelFormHeader } from "./ModelFormHeader";
@@ -133,6 +135,34 @@ const matchesChatModel = (
 	);
 
 /**
+ * Looks up the model in the organization after the admin stops typing. A
+ * Coder Agents configuration always has an AI Governance model, so a match
+ * means the lookup will find it, and saving waits for the lookup.
+ */
+const useExistingModelLookup = (
+	organization: TypesGen.Organization,
+	providerId: string,
+	model: string,
+	chatModels: readonly TypesGen.ChatModel[],
+) => {
+	const debouncedModel = useDebouncedValue(model, lookupDebounceMs);
+	const lookupQuery = useQuery({
+		...aiModelLookup(organization.id, providerId, debouncedModel),
+		enabled: debouncedModel !== "",
+	});
+	const settled = debouncedModel === model;
+	return {
+		existingModelNotice: existingModelNoticeFor(
+			organization,
+			settled ? lookupQuery.data?.at(0) : undefined,
+		),
+		awaitingLookup:
+			matchesChatModel(chatModels, providerId, model) &&
+			(!settled || !lookupQuery.isSuccess),
+	};
+};
+
+/**
  * Says whether saving must wait: the model exists, the lookup for a model
  * Coder Agents already uses hasn't returned, or a card sits on a provider
  * without a usable API key.
@@ -152,12 +182,30 @@ const saveBlocked = ({
 	awaitingLookup ||
 	(!providerHasKey && configurationCount > 0);
 
+/**
+ * Says why "Add configuration" is hidden, or returns undefined when it shows.
+ */
+const cannotAddConfigurationReason = (
+	canAddConfigurations: boolean,
+	providerHasKey: boolean,
+): string | undefined => {
+	if (!canAddConfigurations) {
+		return "You can't create Coder Agents configurations in this organization.";
+	}
+	if (!providerHasKey) {
+		return "Set an API key for this provider before adding Coder Agents configurations.";
+	}
+	return undefined;
+};
+
 type CreateModelFormProps = {
 	providerStates: readonly ProviderState[];
 	selectedProviderState: ProviderState;
 	onProviderChange: (providerKey: string) => void;
 	/** The organization's Coder Agents configurations. */
 	chatModels: readonly TypesGen.ChatModel[];
+	/** The sections that the user's permissions show. */
+	access: CreateModelFormAccess;
 	isSaving: boolean;
 	onCreate: (req: TypesGen.CreateAIModelRequest) => Promise<void>;
 };
@@ -171,6 +219,7 @@ export const CreateModelForm: React.FC<CreateModelFormProps> = ({
 	selectedProviderState,
 	onProviderChange,
 	chatModels,
+	access,
 	isSaving,
 	onCreate,
 }) => {
@@ -181,40 +230,43 @@ export const CreateModelForm: React.FC<CreateModelFormProps> = ({
 
 	const form = useFormik<CreateModelFormValues>({
 		initialValues: initialCreateModelFormValues,
-		validationSchema: createModelValidationSchema,
+		validationSchema: createModelValidationSchema(access),
 		onSubmit: async (values) => {
-			const req = buildCreateAIModelRequest(values, {
-				providerId,
-				providerType,
-			});
+			// A switch to an organization that hides a section keeps its values,
+			// so leave them out here.
+			const req = buildCreateAIModelRequest(
+				withoutHiddenValues(values, access),
+				{
+					providerId,
+					providerType,
+				},
+			);
 			if (req) {
 				await onCreate(req);
 			}
 		},
 	});
-	const unsavedChanges = useUnsavedChangesPrompt(
+	const unsavedChanges = useAddModelFormPrompt(
 		form.dirty && !form.isSubmitting,
+		"ai-governance",
 	);
 
 	const model = form.values.model.trim();
-	const debouncedModel = useDebouncedValue(model, lookupDebounceMs);
-	const lookupQuery = useQuery({
-		...aiModelLookup(organization.id, providerId, debouncedModel),
-		enabled: debouncedModel !== "",
-	});
-	const existingModelNotice = existingModelNoticeFor(
+	const { existingModelNotice, awaitingLookup } = useExistingModelLookup(
 		organization,
-		debouncedModel === model ? lookupQuery.data?.at(0) : undefined,
+		providerId,
+		model,
+		chatModels,
 	);
-	// A Coder Agents configuration always has an AI Governance model, so a
-	// match means the lookup will find it. Wait for the lookup before saving.
-	const awaitingLookup =
-		matchesChatModel(chatModels, providerId, model) &&
-		(debouncedModel !== model || !lookupQuery.isSuccess);
 	const providerHasKey = canManageProviderModels(selectedProviderState);
-	const fieldErrors = configurationFieldErrors(
-		providerType,
-		form.values.configurations,
+	const { configurations } = withoutHiddenValues(form.values, access);
+	const fieldErrors = configurationFieldErrors(providerType, configurations);
+	const cannotAddReason = cannotAddConfigurationReason(
+		access.canAddConfigurations,
+		providerHasKey,
+	);
+	const priceFields = access.canSetPrice && (
+		<OrgPriceFields form={form} disabled={isSaving} />
 	);
 
 	return (
@@ -250,18 +302,15 @@ export const CreateModelForm: React.FC<CreateModelFormProps> = ({
 						existingModelNotice={existingModelNotice}
 						disabled={isSaving}
 					/>
-					<OrgPriceFields form={form} disabled={isSaving} />
+					{priceFields}
 					<Separator />
 					<CoderAgentsConfigurationList
 						form={form}
+						configurations={configurations}
 						provider={providerType}
 						fieldErrors={fieldErrors}
 						disabled={isSaving}
-						cannotAddReason={
-							providerHasKey
-								? undefined
-								: "Set an API key for this provider before adding Coder Agents configurations."
-						}
+						cannotAddReason={cannotAddReason}
 						onAdd={() =>
 							void form.setFieldValue("configurations", [
 								...form.values.configurations,
@@ -281,7 +330,7 @@ export const CreateModelForm: React.FC<CreateModelFormProps> = ({
 									existingModelNotice,
 									awaitingLookup,
 									providerHasKey,
-									configurationCount: form.values.configurations.length,
+									configurationCount: configurations.length,
 								})
 							}
 						>

@@ -172,6 +172,7 @@ export const Loading: Story = {
 
 const aiModelCreation = {
 	chatModels: [],
+	access: { canAddConfigurations: true, canSetPrice: true },
 	onCreate: fn(async () => undefined),
 };
 
@@ -191,6 +192,15 @@ const selectKnownOpenAIModel = async (canvasElement: HTMLElement) => {
 
 export const CreateModel: Story = {
 	args: { aiModelCreation },
+};
+
+export const CreateModelWithoutCoderAgentsPermission: Story = {
+	args: {
+		aiModelCreation: {
+			...aiModelCreation,
+			access: { canAddConfigurations: false, canSetPrice: true },
+		},
+	},
 };
 
 const providerWithoutAPIKey = {

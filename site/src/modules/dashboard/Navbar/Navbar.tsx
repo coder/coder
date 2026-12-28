@@ -12,18 +12,36 @@ import {
 } from "#/modules/permissions";
 import { canViewAISpend } from "#/pages/AISettingsPage/AISpendPage/spendAccess";
 import { useCanShareOrganizationMCPServers } from "#/pages/AISettingsPage/MCPServersPage/organizationSharing";
+import { useCanReadAnyOrganizationAIModels } from "#/pages/AISettingsPage/ModelsPage/organizationModels";
 import { useFeatureVisibility } from "../useFeatureVisibility";
 import { NavbarView } from "./NavbarView";
+
+/**
+ * Says whether organization-level access opens AI settings to the user. It
+ * skips its queries when `enabled` is false.
+ */
+const useCanViewOrganizationAISettings = (enabled: boolean): boolean => {
+	const { entitlements, organizations } = useDashboard();
+	const organizationMCPSharing = useCanShareOrganizationMCPServers(
+		organizations,
+		{ enabled },
+	);
+	const spendOrganizationsQuery = useQuery({
+		...aiSpendOrganizations(organizations),
+		enabled: entitlements.features.aibridge.enabled && enabled,
+	});
+	const canReadAIModels = useCanReadAnyOrganizationAIModels(enabled);
+	return (
+		organizationMCPSharing.canShare ||
+		canReadAIModels ||
+		canViewAISpend(entitlements, spendOrganizationsQuery.data)
+	);
+};
 
 export const Navbar: React.FC = () => {
 	const { metadata } = useEmbeddedMetadata();
 	const buildInfoQuery = useQuery(buildInfo(metadata["build-info"]));
-	const {
-		appearance,
-		canViewOrganizationSettings,
-		entitlements,
-		organizations,
-	} = useDashboard();
+	const { appearance, canViewOrganizationSettings } = useDashboard();
 	const { user: me, permissions, signOut } = useAuthenticated();
 	const featureVisibility = useFeatureVisibility();
 	const proxyContextValue = useProxy();
@@ -49,19 +67,11 @@ export const Navbar: React.FC = () => {
 		permissions.viewAnyOrganizationSkills ||
 		permissions.updateAnyTemplate ||
 		canAccessAnyModel;
-	const organizationMCPSharing = useCanShareOrganizationMCPServers(
-		organizations,
-		{ enabled: !canViewSiteWideAISettings },
+	const canViewOrganizationAISettings = useCanViewOrganizationAISettings(
+		!canViewSiteWideAISettings,
 	);
-	const spendOrganizationsQuery = useQuery({
-		...aiSpendOrganizations(organizations),
-		enabled:
-			entitlements.features.aibridge.enabled && !canViewSiteWideAISettings,
-	});
 	const canViewAISettings =
-		canViewSiteWideAISettings ||
-		organizationMCPSharing.canShare ||
-		canViewAISpend(entitlements, spendOrganizationsQuery.data);
+		canViewSiteWideAISettings || canViewOrganizationAISettings;
 	const canCreateChat = permissions.createChat;
 
 	const uniqueLinks = new Map<string, LinkConfig>();

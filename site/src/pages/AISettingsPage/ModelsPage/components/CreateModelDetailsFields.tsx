@@ -47,7 +47,11 @@ export const CreateModelDetailsFields: React.FC<{
 				Model details
 			</h2>
 			<div className="grid items-start gap-4 sm:grid-cols-2">
-				<ModelFormOrganizationField isEditing={false} className="w-full" />
+				<ModelFormOrganizationField
+					isEditing={false}
+					className="w-full"
+					kind="ai-governance"
+				/>
 				<ModelFormProviderSelect
 					providerStates={providerStates}
 					selectedProviderKey={selectedProviderState.key}

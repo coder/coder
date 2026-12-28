@@ -58,15 +58,29 @@ export const initialCreateModelFormValues: CreateModelFormValues = {
 	configurations: [],
 };
 
+/** Which optional sections of the form the user's permissions show. */
+export type CreateModelFormAccess = {
+	/** The server needs `ai_model_config` update to set a price. */
+	canSetPrice: boolean;
+	/** The server needs `chat_model_config` create to add a configuration. */
+	canAddConfigurations: boolean;
+};
+
 /**
- * Validates the form. Provider config fields are validated separately by
- * `configurationFieldErrors`.
+ * Validates the form, skipping the sections that `access` hides. Provider
+ * config fields are validated separately by `configurationFieldErrors`.
  */
-export const createModelValidationSchema = Yup.object({
-	model: Yup.string().trim().required("Model identifier is required."),
-	prices: priceInputsSchema,
-	configurations: Yup.array().of(configurationValidationSchema(undefined)),
-});
+export const createModelValidationSchema = ({
+	canSetPrice,
+	canAddConfigurations,
+}: CreateModelFormAccess) =>
+	Yup.object({
+		model: Yup.string().trim().required("Model identifier is required."),
+		...(canSetPrice && { prices: priceInputsSchema }),
+		...(canAddConfigurations && {
+			configurations: Yup.array().of(configurationValidationSchema(undefined)),
+		}),
+	});
 
 /**
  * How many price fields are blank while others are set. Blank fields of a
@@ -76,6 +90,20 @@ export const countUnpricedFields = (prices: PriceInputs): number => {
 	const blank = priceFields.filter(([, key]) => prices[key].trim() === "");
 	return blank.length === priceFields.length ? 0 : blank.length;
 };
+
+/**
+ * Leaves out the price and the configurations that `access` hides. The form
+ * keeps them, so they come back when the admin switches to an organization
+ * that shows them again.
+ */
+export const withoutHiddenValues = (
+	values: CreateModelFormValues,
+	{ canSetPrice, canAddConfigurations }: CreateModelFormAccess,
+): CreateModelFormValues => ({
+	...values,
+	prices: canSetPrice ? values.prices : initialCreateModelFormValues.prices,
+	configurations: canAddConfigurations ? values.configurations : [],
+});
 
 /** Provider config errors for each card, keyed by card index. */
 export const configurationFieldErrors = (
