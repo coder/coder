@@ -120,9 +120,7 @@ const ErrorStack: React.FC<ErrorStackProps> = ({ error }) => {
 					</p>
 					{error.stack && (
 						<pre className="py-2 px-0 overflow-x-auto text-xs">
-							<code data-testid="code" data-pixel="ignore">
-								{error.stack}
-							</code>
+							<code data-testid="code">{error.stack}</code>
 						</pre>
 					)}
 				</>

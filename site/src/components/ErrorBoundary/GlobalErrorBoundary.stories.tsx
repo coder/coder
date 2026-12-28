@@ -23,9 +23,20 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
+/**
+ * A real stack trace has the server's port and hashed file names in it, so
+ * every Pixel capture would look different.
+ */
+const errorWithFixedStack = Object.assign(new Error("Something blew up :("), {
+	stack: `Error: Something blew up :(
+    at WorkspacePage (https://coder.example.com/assets/WorkspacePage.js:11:2530)
+    at renderWithHooks (https://coder.example.com/assets/react.js:1:215)
+    at performWork (https://coder.example.com/assets/react.js:11:3268)`,
+});
+
 export const VanillaJavascriptError: Story = {
 	args: {
-		error: new Error("Something blew up :("),
+		error: errorWithFixedStack,
 	},
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
