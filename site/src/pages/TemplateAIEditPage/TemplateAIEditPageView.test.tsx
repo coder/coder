@@ -1,4 +1,11 @@
-import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
+import {
+	act,
+	cleanup,
+	fireEvent,
+	screen,
+	waitFor,
+	within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import {
@@ -8,6 +15,7 @@ import {
 	MockTemplateDraftProposal,
 } from "#/testHelpers/chatEntities";
 import { render } from "#/testHelpers/renderHelpers";
+import { MockResizeObserver } from "#/testHelpers/resizeObserver";
 import { TemplateAIEditPageView } from "./TemplateAIEditPageView";
 import { NO_CHECK_PROGRESS } from "./templateSession";
 
@@ -32,6 +40,7 @@ const renderView = (overrides: Partial<Props> = {}) => {
 		loadError: undefined,
 		isUnavailable: false,
 		notReady: undefined,
+		isWritingTurnedOff: false,
 		draft: undefined,
 		transcript: [],
 		hasOlderMessages: false,
@@ -45,6 +54,7 @@ const renderView = (overrides: Partial<Props> = {}) => {
 		isResolving: false,
 		isStartingCheck: false,
 		isPublishing: false,
+		sendError: undefined,
 		actionError: undefined,
 		publishError: undefined,
 		onSend: vi.fn(),
@@ -323,32 +333,75 @@ describe("TemplateAIEditPageView", () => {
 		expect(screen.getByRole("dialog")).toBeInTheDocument();
 	});
 
-	it("reports the check of the accepted files when no proposal waits", () => {
-		renderView({
-			draft: {
-				...MockTemplateDraft,
-				files_checked: true,
-				last_check: { id: "check-1", status: "passed" },
-			},
+	it("takes no prompt while template writing is turned off", async () => {
+		const props = renderView({
+			draft: MockTemplateDraft,
+			isWritingTurnedOff: true,
+		});
+		const user = userEvent.setup();
+
+		await user.type(
+			screen.getByRole("textbox", { name: "Describe the change" }),
+			"another change",
+		);
+		await user.click(screen.getByRole("button", { name: "Send" }));
+
+		expect(props.onSend).not.toHaveBeenCalled();
+	});
+
+	describe("conversation scrolling", () => {
+		const messagesHeight = vi.fn<() => number>();
+
+		beforeEach(() => {
+			messagesHeight.mockReturnValue(900);
+			MockResizeObserver.reset();
+			vi.stubGlobal("ResizeObserver", MockResizeObserver);
+			vi.spyOn(Element.prototype, "scrollHeight", "get").mockImplementation(
+				messagesHeight,
+			);
+			vi.spyOn(Element.prototype, "clientHeight", "get").mockReturnValue(300);
 		});
 
-		expect(screen.getByRole("region", { name: "Output" })).toHaveTextContent(
-			"Import check passed",
-		);
-		cleanup();
-
-		// A check that passed on files the user has since changed says
-		// nothing about the files on the page.
-		renderView({
-			draft: {
-				...MockTemplateDraft,
-				files_checked: false,
-				last_check: { id: "check-1", status: "passed" },
-			},
+		afterEach(() => {
+			vi.unstubAllGlobals();
+			vi.restoreAllMocks();
 		});
 
-		expect(screen.getByRole("region", { name: "Output" })).toHaveTextContent(
-			"No import check has run on these files.",
-		);
+		const scrollMessagesTo = (top: number) => {
+			const messages = screen.getByRole("region", { name: "Messages" });
+			messages.scrollTop = top;
+			fireEvent.scroll(messages);
+			return messages;
+		};
+
+		const messagesGrowTo = (height: number) => {
+			messagesHeight.mockReturnValue(height);
+			act(() => MockResizeObserver.getLast().simulateResize(0, height));
+		};
+
+		it("shows the newest message when the user sends a prompt from further up", async () => {
+			renderView();
+			const user = userEvent.setup();
+			const messages = scrollMessagesTo(0);
+
+			await user.type(
+				screen.getByRole("textbox", { name: "Describe the change" }),
+				"add a disk size parameter",
+			);
+			await user.click(screen.getByRole("button", { name: "Send" }));
+			expect(messages.scrollTop).toBe(900);
+
+			messagesGrowTo(1200);
+			expect(messages.scrollTop).toBe(1200);
+		});
+
+		it("stays where the user scrolled to while the turn goes on", () => {
+			renderView({ isBusy: true });
+			const messages = scrollMessagesTo(100);
+
+			messagesGrowTo(1200);
+
+			expect(messages.scrollTop).toBe(100);
+		});
 	});
 });

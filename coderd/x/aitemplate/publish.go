@@ -47,32 +47,42 @@ func Fingerprint(files map[string]string) string {
 
 // State says what can be done with a draft now.
 type State struct {
-	// FilesChecked is true when the accepted files are the files of the
-	// newest check and that check passed.
+	// FilesChecked is true when no proposal waits and the newest check of
+	// the accepted files passed.
 	FilesChecked bool
-	// LastCheck is the newest check on the draft, if there was one.
+	// LastCheck is the newest check that ran on the accepted files, if
+	// there was one. For a published draft it is the check that was
+	// published.
 	LastCheck *Check
 }
 
 // State reads whether the draft's accepted files have passed a check.
+//
+// The check is looked up by the accepted files and not by the last check
+// the draft started. A check of a proposal that the user then rejects says
+// nothing about the accepted files, and it must not hide a check those
+// files passed earlier.
 func (d *Drafts) State(ctx context.Context, draft database.TemplateDraft) (State, error) {
-	if !draft.CheckJobID.Valid {
-		return State{}, nil
+	if draft.ClosedAt.Valid {
+		// Publishing made the check's version visible, so the lookup by
+		// files no longer finds it.
+		if !draft.CheckJobID.Valid {
+			return State{}, nil
+		}
+		check, err := d.checkOfJob(ctx, draft.CheckJobID.UUID)
+		if err != nil {
+			return State{}, err
+		}
+		return State{LastCheck: &check, FilesChecked: check.Status == codersdk.TemplateDraftCheckPassed}, nil
 	}
-	check, err := d.checkOfJob(ctx, draft.CheckJobID.UUID)
-	if err != nil {
+	check, err := d.newestCheckOfFiles(ctx, draft, draft.AcceptedFileID)
+	if err != nil || check == nil {
 		return State{}, err
 	}
-	state := State{LastCheck: &check}
-	if check.Status != codersdk.TemplateDraftCheckPassed || draft.ProposalFileID.Valid {
-		return state, nil
-	}
-	files, err := d.readFiles(ctx, draft.AcceptedFileID)
-	if err != nil {
-		return State{}, err
-	}
-	state.FilesChecked = Fingerprint(files) == draft.CheckFingerprint
-	return state, nil
+	return State{
+		LastCheck:    check,
+		FilesChecked: check.Status == codersdk.TemplateDraftCheckPassed && !draft.ProposalFileID.Valid,
+	}, nil
 }
 
 // HandEdit applies changes the user made directly to the accepted files. It
@@ -148,8 +158,8 @@ type PublishOptions struct {
 }
 
 // Publish turns the draft's accepted files into a template version and
-// closes the draft. It fails with ErrFilesNotChecked unless the accepted
-// files are exactly the files of the newest check and that check passed.
+// closes the draft. It fails with ErrFilesNotChecked unless the newest check
+// of the accepted files passed.
 func (d *Drafts) Publish(ctx context.Context, chatID, actorID uuid.UUID, opts PublishOptions) (database.TemplateVersion, error) {
 	draft, err := d.Get(ctx, chatID)
 	if err != nil {
@@ -174,6 +184,10 @@ func (d *Drafts) Publish(ctx context.Context, chatID, actorID uuid.UUID, opts Pu
 	template, err := d.DB.GetTemplateByID(ctx, draft.TemplateID)
 	if err != nil {
 		return database.TemplateVersion{}, xerrors.Errorf("get template: %w", err)
+	}
+	files, err := d.readFiles(ctx, draft.AcceptedFileID)
+	if err != nil {
+		return database.TemplateVersion{}, err
 	}
 	name := opts.Name
 	if name == "" {
@@ -202,7 +216,7 @@ func (d *Drafts) Publish(ctx context.Context, chatID, actorID uuid.UUID, opts Pu
 			}
 			newJob = &job
 		default:
-			checked, err := tx.GetTemplateVersionByJobID(ctx, draft.CheckJobID.UUID)
+			checked, err := tx.GetTemplateVersionByJobID(ctx, state.LastCheck.ID)
 			if err != nil {
 				return xerrors.Errorf("get checked version: %w", err)
 			}
@@ -216,9 +230,8 @@ func (d *Drafts) Publish(ctx context.Context, chatID, actorID uuid.UUID, opts Pu
 				return ErrVersionNameTaken
 			}
 			if errors.Is(err, sql.ErrNoRows) {
-				// Another draft of this template was checked on the same
-				// job and published it first. That cannot happen today,
-				// because each check has its own job.
+				// Another draft of the same user held the same files and
+				// published this check's version first.
 				return ErrFilesNotChecked
 			}
 			if err != nil {
@@ -244,7 +257,19 @@ func (d *Drafts) Publish(ctx context.Context, chatID, actorID uuid.UUID, opts Pu
 				return xerrors.Errorf("mark version: %w", err)
 			}
 		}
-		_, err := tx.CloseTemplateDraft(ctx, database.CloseTemplateDraftParams{
+		// The draft may have started a later check, of a proposal the user
+		// rejected. Record the check that was published, which is the one
+		// a closed draft shows.
+		err := tx.SetTemplateDraftCheck(ctx, database.SetTemplateDraftCheckParams{
+			ChatID:           chatID,
+			CheckJobID:       state.LastCheck.ID,
+			CheckFingerprint: Fingerprint(files),
+			UpdatedAt:        now,
+		})
+		if err != nil {
+			return xerrors.Errorf("record published check: %w", err)
+		}
+		_, err = tx.CloseTemplateDraft(ctx, database.CloseTemplateDraftParams{
 			ChatID:             chatID,
 			PublishedVersionID: versionID,
 			ClosedAt:           now,

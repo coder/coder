@@ -251,6 +251,11 @@ func TestAgent(t *testing.T) {
 			require.NotEmpty(t, requests)
 			return string(requests[len(requests)-1].Body)
 		}
+		lastPrompt := func() string {
+			requests := s.Model.Requests()
+			require.NotEmpty(t, requests)
+			return newestUserMessage(t, requests[len(requests)-1])
+		}
 		const rejected = "The user rejected your last proposal."
 		const accepted = "The user accepted your last proposal."
 
@@ -269,7 +274,7 @@ func TestAgent(t *testing.T) {
 		s.Model.Next(scenario.Reply("The draft has no comment."))
 		s.Prompt(admin, chat.ID, "What does the draft hold now?")
 		s.AwaitTurnEnded(chat.ID)
-		require.Contains(t, lastRequest(), rejected)
+		require.Contains(t, lastPrompt(), rejected, "the note comes with the new prompt, after the model's own last message")
 		require.NotContains(t, lastRequest(), accepted)
 
 		s.Model.Next(
@@ -283,10 +288,17 @@ func TestAgent(t *testing.T) {
 
 		_, err = admin.Client.AcceptTemplateDraftProposal(ctx, chat.ID)
 		require.NoError(t, err)
-		s.Model.Next(scenario.Reply("The draft has the second comment."))
+		s.Model.Next(
+			scenario.CallTool(chattool.ReadTemplateFilesToolName, `{}`),
+			scenario.Reply("The draft has the second comment."),
+		)
 		s.Prompt(admin, chat.ID, "And now?")
 		s.AwaitTurnEnded(chat.ID)
-		require.Contains(t, lastRequest(), accepted)
+		require.Contains(t, lastPrompt(), accepted)
+		reads := s.ToolResults(admin, chat.ID, chattool.ReadTemplateFilesToolName)
+		require.NotEmpty(t, reads)
+		require.Contains(t, string(reads[len(reads)-1].Result), "none waits",
+			"reading the files also tells the model that no proposal waits")
 		require.NotContains(t, lastRequest(), rejected)
 
 		_, err = admin.Client.EditTemplateDraftFiles(ctx, chat.ID, codersdk.EditTemplateDraftFilesRequest{

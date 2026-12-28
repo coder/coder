@@ -3327,7 +3327,7 @@ func (api *API) checkSendChatMessage(ctx context.Context, callerID uuid.UUID, ch
 			Message: "Cannot send messages to an archived chat.",
 		})
 	}
-	return api.checkTemplateWritingEnabled(ctx, chat)
+	return api.checkTemplateSessionPrompt(ctx, chat)
 }
 
 // The caller must first pass checkSendChatMessage. ctx must carry callerID's
