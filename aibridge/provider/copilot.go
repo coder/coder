@@ -94,8 +94,8 @@ func (*Copilot) BridgedRoutes() []string {
 // PassthroughRoutes allows all non-bridged routes because Copilot is always
 // BYOK. The upstream enforces the user's permissions, so an allowlist is not
 // needed to prevent access to privileged operations using shared credentials.
-func (*Copilot) PassthroughRoutes() []string {
-	return []string{"/"}
+func (*Copilot) PassthroughRoutes() []Route {
+	return []Route{{Path: "/"}}
 }
 
 func (*Copilot) AuthHeader() string {
