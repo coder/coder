@@ -59,7 +59,9 @@ import {
 	MockOrganization2,
 	MockPermissions,
 	MockUnsetChatProjectInstructions,
+	MockUserAISpendStatus,
 	MockUserMember,
+	MockUserOrganizationsAISpendStatus,
 	MockUserOwner,
 	MockUserPreferenceSettings,
 	MockWorkspaceQuota,
@@ -319,6 +321,10 @@ const meta: Meta<typeof AgentsPageLayout> = {
 		);
 		spyOn(API, "getAIProviders").mockResolvedValue([mockChatProvider]);
 		spyOn(API, "getWorkspaceQuota").mockResolvedValue(MockWorkspaceQuota);
+		spyOn(API, "getUserAISpend").mockResolvedValue(MockUserAISpendStatus);
+		spyOn(API, "getUserOrganizationsAISpend").mockResolvedValue(
+			MockUserOrganizationsAISpendStatus,
+		);
 		spyOn(API.experimental, "getChats").mockResolvedValue([]);
 		spyOn(API.experimental, "getChatProjects").mockResolvedValue([]);
 		spyOn(API.experimental, "getChatProjectSummaries").mockResolvedValue([]);
@@ -928,6 +934,21 @@ export const ShortMobileViewport: Story = {
 	parameters: {
 		viewport: { defaultViewport: "mobile1" },
 		pixel: { matrix: { viewports: ["phone"] } },
+	},
+};
+
+export const ShortMobileViewportUserMenu: Story = {
+	...ShortMobileViewport,
+	parameters: {
+		...ShortMobileViewport.parameters,
+		features: ["aibridge"],
+	},
+	play: async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		const userMenu = await canvas.findByRole("button", { name: /^User menu/ });
+		// The header sits at the top of the scrolling page on a short screen.
+		userMenu.scrollIntoView();
+		await userEvent.click(userMenu);
 	},
 };
 
