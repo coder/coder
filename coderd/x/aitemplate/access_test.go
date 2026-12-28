@@ -53,6 +53,7 @@ func TestAccess(t *testing.T) {
 		requireAccessLost(t, err)
 
 		require.Len(t, visibleVersions(t, s.Owner, template.ID), 1, "the checked files were not published")
+		requirePromptRefused(t, user, chat.ID, http.StatusForbidden, accessLostMessage)
 
 		// The chat is still the user's own, so its history stays readable.
 		_, err = user.Chats.GetChat(ctx, chat.ID)

@@ -891,9 +891,10 @@ type sqlcQuerier interface {
 	GetMCPServerUserToken(ctx context.Context, arg GetMCPServerUserTokenParams) (MCPServerUserToken, error)
 	GetMCPServerUserTokenByID(ctx context.Context, id uuid.UUID) (MCPServerUserToken, error)
 	GetMCPServerUserTokensByUserID(ctx context.Context, userID uuid.UUID) ([]MCPServerUserToken, error)
-	// Returns the import job of the newest check that ran on the given files of
-	// a template. A check runs in a hidden version, and its job holds the
-	// archive it ran on.
+	// Returns the import job of the newest check that the owner of a chat ran
+	// on the given files of a template. A check runs in a hidden version, and
+	// its job holds the archive it ran on. Hidden versions can only be read by
+	// the user who made them, so a check of another user is left out.
 	GetNewestTemplateDraftCheckJobID(ctx context.Context, arg GetNewestTemplateDraftCheckJobIDParams) (uuid.UUID, error)
 	// Must be called from within a transaction. The row lock is released
 	// when the transaction ends.
@@ -1784,7 +1785,8 @@ type sqlcQuerier interface {
 	// again. Rows lock in automation_id order.
 	ResetChatAutomationMCPSubscriptions(ctx context.Context, mcpServerConfigID uuid.UUID) error
 	// Accepts or rejects the waiting proposal. No row is returned when no
-	// proposal waits.
+	// proposal waits. A proposal holds one summary on each line, one for every
+	// edit that was made to it.
 	ResolveTemplateDraftProposal(ctx context.Context, arg ResolveTemplateDraftProposalParams) (TemplateDraft, error)
 	// Retires an active model. Returns no rows when the model is not active.
 	RetireAIModel(ctx context.Context, id uuid.UUID) (AIModel, error)

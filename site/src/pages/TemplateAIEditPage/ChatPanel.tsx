@@ -2,6 +2,7 @@ import { cn } from "cn";
 import { CheckIcon, SendIcon, SparklesIcon, XIcon } from "lucide-react";
 import { useState } from "react";
 import { Link as RouterLink } from "react-router";
+import { getErrorMessage } from "#/api/errors";
 import { Alert, AlertDescription, AlertTitle } from "#/components/Alert/Alert";
 import { Button } from "#/components/Button/Button";
 import { Link } from "#/components/Link/Link";
@@ -14,12 +15,15 @@ import {
 	MAX_FAILED_CHECKS,
 	type TranscriptEntry,
 } from "./templateSession";
+import { useFollowNewest } from "./useFollowNewest";
 
 type ChatPanelProps = {
 	templateName: string;
 	templateLink: string;
 	/** A published draft cannot change, so it takes no more prompts. */
 	isPublished: boolean;
+	/** The deployment takes no prompts, but the draft can still be published. */
+	isWritingTurnedOff: boolean;
 	transcript: readonly TranscriptEntry[];
 	hasOlderMessages: boolean;
 	isBusy: boolean;
@@ -28,6 +32,7 @@ type ChatPanelProps = {
 	/** A change the model made before it stopped still waits for a decision. */
 	hasProposal: boolean;
 	isSending: boolean;
+	sendError: unknown;
 	/** Calls sent once the server has the prompt, so a failed send keeps the text. */
 	onSend: (prompt: string, sent: () => void) => void;
 };
@@ -37,6 +42,7 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
 	templateName,
 	templateLink,
 	isPublished,
+	isWritingTurnedOff,
 	transcript,
 	hasOlderMessages,
 	isBusy,
@@ -44,8 +50,11 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
 	chatError,
 	hasProposal,
 	isSending,
+	sendError,
 	onSend,
 }) => {
+	const { viewportRef, contentRef, onScroll, follow } = useFollowNewest();
+
 	return (
 		<aside
 			aria-label="Conversation"
@@ -59,28 +68,42 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
 				</span>
 			</header>
 
-			<div className="flex flex-1 flex-col gap-3 overflow-y-auto p-4">
-				<Transcript
-					transcript={transcript}
-					hasOlderMessages={hasOlderMessages}
-				/>
-				<SessionStatus
-					isBusy={isBusy}
-					checkProgress={checkProgress}
-					stopped={
-						chatError && (
-							<ChatStopped chatError={chatError} hasProposal={hasProposal} />
-						)
-					}
-				/>
+			<div
+				ref={viewportRef}
+				onScroll={onScroll}
+				role="region"
+				aria-label="Messages"
+				className="flex-1 overflow-y-auto"
+			>
+				<div ref={contentRef} className="flex flex-col gap-3 p-4">
+					<Transcript
+						transcript={transcript}
+						hasOlderMessages={hasOlderMessages}
+					/>
+					<SessionStatus
+						isBusy={isBusy}
+						checkProgress={checkProgress}
+						stopped={
+							chatError && (
+								<ChatStopped chatError={chatError} hasProposal={hasProposal} />
+							)
+						}
+					/>
+				</div>
 			</div>
 
 			<PromptForm
 				templateLink={templateLink}
 				isPublished={isPublished}
+				isWritingTurnedOff={isWritingTurnedOff}
 				isBusy={isBusy}
 				isSending={isSending}
-				onSend={onSend}
+				sendError={sendError}
+				onSend={(prompt, sent) => {
+					// The user's own prompt is always brought into view.
+					follow();
+					onSend(prompt, sent);
+				}}
 			/>
 		</aside>
 	);
@@ -178,18 +201,28 @@ export const ErrorLines: React.FC<ErrorLinesProps> = ({ lines, className }) => (
 
 type PromptFormProps = Pick<
 	ChatPanelProps,
-	"templateLink" | "isPublished" | "isBusy" | "isSending" | "onSend"
+	| "templateLink"
+	| "isPublished"
+	| "isWritingTurnedOff"
+	| "isBusy"
+	| "isSending"
+	| "sendError"
+	| "onSend"
 >;
 
 const PromptForm: React.FC<PromptFormProps> = ({
 	templateLink,
 	isPublished,
+	isWritingTurnedOff,
 	isBusy,
 	isSending,
+	sendError,
 	onSend,
 }) => {
 	const [prompt, setPrompt] = useState("");
-	const canSend = prompt.trim() !== "" && !isBusy && !isSending && !isPublished;
+	const takesNoPrompts = isPublished || isWritingTurnedOff;
+	const canSend =
+		prompt.trim() !== "" && !isBusy && !isSending && !takesNoPrompts;
 
 	const handleSubmit = (event: React.FormEvent) => {
 		event.preventDefault();
@@ -207,7 +240,7 @@ const PromptForm: React.FC<PromptFormProps> = ({
 				aria-label="Describe the change"
 				placeholder="Describe a change to this template…"
 				rows={3}
-				disabled={isPublished}
+				disabled={takesNoPrompts}
 				value={prompt}
 				onChange={(event) => setPrompt(event.target.value)}
 			/>
@@ -219,19 +252,59 @@ const PromptForm: React.FC<PromptFormProps> = ({
 					Send
 				</Button>
 			</div>
-			{isPublished && (
-				<p className="m-0 text-sm text-content-secondary">
-					This session is finished.{" "}
-					<Link asChild>
-						<RouterLink to={`${templateLink}/ai-edit`}>
-							Start a new session
-						</RouterLink>
-					</Link>{" "}
-					to make more changes.
+			{Boolean(sendError) && (
+				<p role="alert" className="m-0 text-sm text-content-destructive">
+					{getErrorMessage(sendError, "The prompt could not be sent.")}
 				</p>
 			)}
+			<NoPromptsNote
+				templateLink={templateLink}
+				isPublished={isPublished}
+				isWritingTurnedOff={isWritingTurnedOff}
+			/>
 		</form>
 	);
+};
+
+type NoPromptsNoteProps = Pick<
+	ChatPanelProps,
+	"templateLink" | "isPublished" | "isWritingTurnedOff"
+>;
+
+/** Why the prompt box is off, and what the user can do instead. */
+const NoPromptsNote: React.FC<NoPromptsNoteProps> = ({
+	templateLink,
+	isPublished,
+	isWritingTurnedOff,
+}) => {
+	if (isPublished) {
+		return (
+			<p className="m-0 text-sm text-content-secondary">
+				This session is finished.
+				{/* A new session cannot start while the feature is turned off. */}
+				{!isWritingTurnedOff && (
+					<>
+						{" "}
+						<Link asChild>
+							<RouterLink to={`${templateLink}/ai-edit`}>
+								Start a new session
+							</RouterLink>
+						</Link>{" "}
+						to make more changes.
+					</>
+				)}
+			</p>
+		);
+	}
+	if (isWritingTurnedOff) {
+		return (
+			<p className="m-0 text-sm text-content-secondary">
+				AI template writing is turned off. You can still check and publish this
+				draft.
+			</p>
+		);
+	}
+	return null;
 };
 
 type SessionStatusProps = Pick<ChatPanelProps, "isBusy" | "checkProgress"> & {

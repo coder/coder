@@ -14,6 +14,7 @@ import {
 	templateDraftFiles,
 	templateDraftProposal,
 	templateSessionMessages,
+	templateWritingReadiness,
 } from "#/api/queries/templateDrafts";
 import { templateByNameKey } from "#/api/queries/templates";
 import type {
@@ -200,11 +201,8 @@ export const useSessionActions = (chatId: string, template: Template) => {
 		isResolving: resolveMutation.isPending,
 		isStartingCheck: checkMutation.isPending,
 		isPublishing: publishMutation.isPending,
-		actionError: firstError(
-			sendMutation.error,
-			resolveMutation.error,
-			checkMutation.error,
-		),
+		sendError: sendMutation.error,
+		actionError: firstError(resolveMutation.error, checkMutation.error),
 		publishError: publishMutation.error,
 		onCheck: () => {
 			resetActionErrors();
@@ -224,7 +222,15 @@ export const useSessionActions = (chatId: string, template: Template) => {
 			resetActionErrors();
 			sendMutation.mutate(
 				{ content: [{ type: "text", text }] },
-				{ onSuccess: sent },
+				{
+					onSuccess: sent,
+					// A refusal can mean the feature was turned off since the
+					// page loaded, so the page asks again whether it is.
+					onError: () =>
+						queryClient.invalidateQueries({
+							queryKey: templateWritingReadiness(template.id).queryKey,
+						}),
+				},
 			);
 		},
 		onAccept: () => resolve("accept"),
