@@ -112,15 +112,25 @@ func (o TemplateDraftToolsOptions) refused(tool string, err error) fantasy.ToolR
 	return fantasy.NewTextErrorResponse(err.Error())
 }
 
+const (
+	templateProposalWaiting = "waiting for the user to accept or reject"
+	templateNoProposal      = "none waits, the files are what the user has accepted"
+)
+
 type readTemplateFilesArgs struct{}
 
 func readTemplateFilesTool(opts TemplateDraftToolsOptions) fantasy.AgentTool {
 	return fantasy.NewAgentTool(
 		ReadTemplateFilesToolName,
 		"Read every file of the template draft you are editing. The result "+
-			"includes your own edits that wait for the user to accept.",
+			"includes your own edits that wait for the user to accept, and says "+
+			"whether a proposal waits.",
 		func(ctx context.Context, _ readTemplateFilesArgs, _ fantasy.ToolCall) (fantasy.ToolResponse, error) {
 			ctx = dbauthz.As(ctx, opts.Owner)
+			draft, err := opts.Drafts.Get(ctx, opts.ChatID)
+			if err != nil {
+				return opts.refused(ReadTemplateFilesToolName, xerrors.Errorf("read template files: %w", err)), nil
+			}
 			files, err := opts.Drafts.Files(ctx, opts.ChatID, aitemplate.FileStateCurrent)
 			if err != nil {
 				return opts.refused(ReadTemplateFilesToolName, xerrors.Errorf("read template files: %w", err)), nil
@@ -128,7 +138,13 @@ func readTemplateFilesTool(opts TemplateDraftToolsOptions) fantasy.AgentTool {
 			if err := opts.Drafts.MarkFilesRead(ctx, opts.ChatID); err != nil {
 				return opts.refused(ReadTemplateFilesToolName, xerrors.Errorf("read template files: %w", err)), nil
 			}
-			return toolResponse(map[string]any{"files": files}), nil
+			// The model is not part of an accept or a reject, so the
+			// files alone do not tell it whether its change still waits.
+			proposal := templateNoProposal
+			if draft.ProposalFileID.Valid {
+				proposal = templateProposalWaiting
+			}
+			return toolResponse(map[string]any{"files": files, "proposal": proposal}), nil
 		},
 	)
 }
@@ -142,7 +158,7 @@ type templateFileEdit struct {
 
 type editTemplateFilesArgs struct {
 	Edits   []templateFileEdit `json:"edits" description:"Edits to apply, in order."`
-	Summary string             `json:"summary" description:"One short sentence that says what the whole proposed change does. The user sees it as the message of the published version."`
+	Summary string             `json:"summary" description:"One short sentence that says what this edit does. The user sees it as one line of the message of the published version."`
 }
 
 func editTemplateFilesTool(opts TemplateDraftToolsOptions) fantasy.AgentTool {
@@ -182,7 +198,7 @@ func editTemplateFilesTool(opts TemplateDraftToolsOptions) fantasy.AgentTool {
 			sort.Strings(changed)
 			return marshalToolResponse(TemplateEditResult{
 				ChangedFiles: changed,
-				Proposal:     "waiting for the user to accept or reject",
+				Proposal:     templateProposalWaiting,
 				ProposalID:   draft.ProposalFileID.UUID,
 				AcceptedID:   draft.AcceptedFileID,
 			}), nil

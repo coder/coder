@@ -29,6 +29,7 @@ import {
 	defaultPath,
 	listSessionFiles,
 	proposalKey,
+	type SessionFile,
 	summarizeCheck,
 } from "./sessionFiles";
 import {
@@ -52,6 +53,8 @@ type TemplateAIEditPageViewProps = {
 	accessLost: boolean;
 	/** The template's active version is no longer the one the draft started from. */
 	baseChanged: boolean;
+	/** The deployment takes no prompts. A session that is open stays open. */
+	isWritingTurnedOff: boolean;
 	/** Undefined until the first prompt opens the session. */
 	draft: TemplateDraft | undefined;
 	transcript: readonly TranscriptEntry[];
@@ -68,6 +71,8 @@ type TemplateAIEditPageViewProps = {
 	isResolving: boolean;
 	isStartingCheck: boolean;
 	isPublishing: boolean;
+	/** The error of the last send, shown beside the prompt box. */
+	sendError: unknown;
 	actionError: unknown;
 	publishError: unknown;
 	/** Calls sent once the server has the prompt, so a failed send keeps the text. */
@@ -92,30 +97,16 @@ type TemplateAIEditPageViewProps = {
 export const TemplateAIEditPageView: React.FC<TemplateAIEditPageViewProps> = (
 	props,
 ) => {
-	const { templateName, templateLink, loadError, actionError } = props;
+	const { loadError, actionError } = props;
 	const check = summarizeCheck(shownCheck(props), props.checkProgress);
 
 	return (
-		<div className="flex h-screen flex-col">
-			<Topbar className="grid grid-cols-[1fr_2fr_1fr]">
-				<div>
-					<TopbarBackLink to={templateLink} label="Back to the template" />
-				</div>
-				<TopbarData>
-					<RouterLink
-						to={templateLink}
-						className="text-content-primary no-underline hover:underline"
-					>
-						{templateName}
-					</RouterLink>
-					<TopbarDivider />
-					<span className="text-content-secondary">draft, not published</span>
-				</TopbarData>
-				<div className="flex items-center justify-end gap-2 pr-4">
-					<CheckBadge check={check} />
-				</div>
-			</Topbar>
-
+		<PageFrame
+			templateName={props.templateName}
+			templateLink={props.templateLink}
+			draft={props.draft}
+			check={check}
+		>
 			{(Boolean(loadError) || Boolean(actionError)) && (
 				<div className="flex flex-col gap-2 p-3">
 					{Boolean(loadError) && <ErrorAlert error={loadError} />}
@@ -124,29 +115,86 @@ export const TemplateAIEditPageView: React.FC<TemplateAIEditPageViewProps> = (
 			)}
 
 			<SessionBody {...props} check={check} />
-		</div>
+		</PageFrame>
 	);
 };
 
-/**
- * The check the page reports. A waiting proposal shows its own check. With
- * no proposal the page shows the newest check of the accepted files, unless
- * it passed on files that have changed since.
- */
+type TemplateAIEditNoticeProps = Pick<
+	TemplateAIEditPageViewProps,
+	"templateName" | "templateLink"
+> & { notReady: NotReady };
+
+/** The page when there is no session to show, only the reason why. */
+export const TemplateAIEditNotice: React.FC<TemplateAIEditNoticeProps> = ({
+	templateName,
+	templateLink,
+	notReady,
+}) => (
+	<PageFrame
+		templateName={templateName}
+		templateLink={templateLink}
+		draft={undefined}
+		check={undefined}
+	>
+		<NotReadyNotice notReady={notReady} />
+	</PageFrame>
+);
+
+type PageFrameProps = Pick<
+	TemplateAIEditPageViewProps,
+	"templateName" | "templateLink" | "draft"
+> & {
+	check: CheckSummary | undefined;
+	children: React.ReactNode;
+};
+
+const PageFrame: React.FC<PageFrameProps> = ({
+	templateName,
+	templateLink,
+	draft,
+	check,
+	children,
+}) => (
+	<div className="flex h-screen flex-col">
+		<Topbar className="grid grid-cols-[1fr_2fr_1fr]">
+			<div>
+				<TopbarBackLink to={templateLink} label="Back to the template" />
+			</div>
+			<TopbarData>
+				<RouterLink
+					to={templateLink}
+					className="text-content-primary no-underline hover:underline"
+				>
+					{templateName}
+				</RouterLink>
+				{draft && (
+					<>
+						<TopbarDivider />
+						<span className="text-content-secondary">
+							{draft.published_version_id === undefined
+								? "draft, not published"
+								: "published"}
+						</span>
+					</>
+				)}
+			</TopbarData>
+			<div className="flex items-center justify-end gap-2 pr-4">
+				{check && <CheckBadge check={check} />}
+			</div>
+		</Topbar>
+		{children}
+	</div>
+);
+
+/** The one check the page reports, in the badge, the draft panel and Output. */
 const shownCheck = ({
 	proposal,
 	proposalCheck,
 	draft,
-}: TemplateAIEditPageViewProps): TemplateDraftCheck | undefined => {
-	if (proposal.length > 0 || draft === undefined) {
-		return proposalCheck;
-	}
-	const last = draft.last_check;
-	if (last?.status === "passed" && !draft.files_checked) {
-		return undefined;
-	}
-	return last;
-};
+}: TemplateAIEditPageViewProps): TemplateDraftCheck | undefined =>
+	proposal.length > 0 || draft?.has_proposal
+		? proposalCheck
+		: draft?.last_check;
 
 type SessionBodyProps = TemplateAIEditPageViewProps & {
 	check: CheckSummary;
@@ -190,31 +238,11 @@ const SessionEditor: React.FC<SessionBodyProps> = (props) => {
 
 	return (
 		<div className="flex flex-1 basis-0 overflow-hidden">
-			<Sidebar>
-				<div className="flex h-10.5 items-center py-0 pl-4 pr-2">
-					<span className="text-sm text-content-primary">Files</span>
-				</div>
-				<ChangedPathsContext
-					value={
-						new Set(
-							files
-								.filter((file) => file.change !== undefined)
-								.map((file) => file.path),
-						)
-					}
-				>
-					<TemplateFileTree
-						fileTree={buildFileTree(files)}
-						activePath={activePath}
-						Label={FileLabel}
-						onSelect={(path) => {
-							if (files.some((file) => file.path === path)) {
-								setPicked({ path, proposal: currentProposal });
-							}
-						}}
-					/>
-				</ChangedPathsContext>
-			</Sidebar>
+			<FilesSidebar
+				files={files}
+				activePath={activePath}
+				onSelect={(path) => setPicked({ path, proposal: currentProposal })}
+			/>
 
 			<CodePanel
 				file={activeFile}
@@ -232,6 +260,7 @@ const SessionEditor: React.FC<SessionBodyProps> = (props) => {
 				templateName={props.templateName}
 				templateLink={props.templateLink}
 				isPublished={props.draft?.published_version_id !== undefined}
+				isWritingTurnedOff={props.isWritingTurnedOff}
 				transcript={props.transcript}
 				hasOlderMessages={props.hasOlderMessages}
 				isBusy={props.isBusy}
@@ -239,6 +268,7 @@ const SessionEditor: React.FC<SessionBodyProps> = (props) => {
 				chatError={props.chatError}
 				hasProposal={props.draft?.has_proposal ?? false}
 				isSending={props.isSending}
+				sendError={props.sendError}
 				onSend={props.onSend}
 			/>
 		</div>
@@ -265,6 +295,44 @@ const ClosedSession: React.FC<ClosedSessionProps> = (props) => (
 			<Transcript {...props} />
 		</section>
 	</div>
+);
+
+type FilesSidebarProps = {
+	files: readonly SessionFile[];
+	activePath: string | undefined;
+	onSelect: (path: string) => void;
+};
+
+const FilesSidebar: React.FC<FilesSidebarProps> = ({
+	files,
+	activePath,
+	onSelect,
+}) => (
+	<Sidebar>
+		<div className="flex h-10.5 items-center py-0 pl-4 pr-2">
+			<span className="text-sm text-content-primary">Files</span>
+		</div>
+		<ChangedPathsContext
+			value={
+				new Set(
+					files
+						.filter((file) => file.change !== undefined)
+						.map((file) => file.path),
+				)
+			}
+		>
+			<TemplateFileTree
+				fileTree={buildFileTree(files)}
+				activePath={activePath}
+				Label={FileLabel}
+				onSelect={(path) => {
+					if (files.some((file) => file.path === path)) {
+						onSelect(path);
+					}
+				}}
+			/>
+		</ChangedPathsContext>
+	</Sidebar>
 );
 
 type NotReadyNoticeProps = {
@@ -299,11 +367,12 @@ type DraftSectionProps = Pick<
 	| "onCheck"
 	| "onOpenPublish"
 	| "onPublish"
-> & { draft: TemplateDraft };
+> & { draft: TemplateDraft; check: CheckSummary };
 
 /** The draft's state, with the dialog its Publish button opens. */
 const DraftSection: React.FC<DraftSectionProps> = ({
 	draft,
+	check,
 	templateLink,
 	baseChanged,
 	isBusy,
@@ -322,6 +391,7 @@ const DraftSection: React.FC<DraftSectionProps> = ({
 		<>
 			<DraftPanel
 				draft={draft}
+				check={check}
 				templateLink={templateLink}
 				isBusy={isBusy}
 				isStartingCheck={isStartingCheck}

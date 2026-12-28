@@ -63,6 +63,7 @@ const failedCheck = (id: number, failedChecks: number): ChatMessage => ({
 
 describe("TemplateAIEditPage", () => {
 	beforeEach(() => {
+		vi.spyOn(API, "getExperiments").mockResolvedValue(["ai-template-writing"]);
 		vi.spyOn(API, "getTemplateByName").mockResolvedValue(MockTemplate);
 		vi.spyOn(API.experimental, "getTemplateWritingReadiness").mockResolvedValue(
 			{ ready: true, can_fix: false },
@@ -203,6 +204,29 @@ describe("TemplateAIEditPage", () => {
 		).not.toBeInTheDocument();
 		expect(createChat).not.toHaveBeenCalled();
 	});
+
+	it.each([
+		["a new session", ""],
+		["an old session", `?chat=${MockChat.id}`],
+	])(
+		"starts no session for %s when the feature is not enabled",
+		async (_, search) => {
+			vi.spyOn(API, "getExperiments").mockResolvedValue([]);
+			const readiness = vi.spyOn(
+				API.experimental,
+				"getTemplateWritingReadiness",
+			);
+			const getChat = vi.spyOn(API.experimental, "getChat");
+			const getDraft = vi.spyOn(API.experimental, "getChatTemplateDraft");
+			renderPage(search);
+
+			await screen.findByText("Template writing is not enabled");
+
+			expect(readiness).not.toHaveBeenCalled();
+			expect(getChat).not.toHaveBeenCalled();
+			expect(getDraft).not.toHaveBeenCalled();
+		},
+	);
 
 	const mockIdleSession = (draft: TemplateDraft) => {
 		vi.spyOn(API.experimental, "getChat").mockResolvedValue(MockChat);
@@ -358,6 +382,26 @@ describe("TemplateAIEditPage", () => {
 		await waitFor(() => expect(getDraft).toHaveBeenCalledTimes(2));
 	});
 
+	it("reads the draft again after a refused prompt, so lost access closes the session", async () => {
+		const getDraft = mockIdleSession(MockTemplateDraft);
+		const refused = mockAxiosError({
+			status: 403,
+			message: "You can no longer edit this template.",
+		});
+		vi.spyOn(API.experimental, "createChatMessage").mockRejectedValue(refused);
+		renderPage(`?chat=${MockChat.id}`);
+		const user = userEvent.setup();
+
+		await user.type(
+			await screen.findByRole("textbox", { name: "Describe the change" }),
+			"add a disk size parameter",
+		);
+		getDraft.mockRejectedValue(refused);
+		await user.click(screen.getByRole("button", { name: "Send" }));
+
+		await waitFor(() => expect(getDraft).toHaveBeenCalledTimes(2));
+	});
+
 	it("reads the template again when the publish dialog opens and publishes a stale draft only through publish anyway", async () => {
 		mockIdleSession({ ...MockTemplateDraft, files_checked: true });
 		const getTemplate = vi.spyOn(API, "getTemplateByName");
@@ -380,5 +424,57 @@ describe("TemplateAIEditPage", () => {
 		);
 
 		await waitFor(() => expect(publish).toHaveBeenCalledOnce());
+	});
+
+	it("takes no prompt in an old session while template writing is turned off, and still checks the draft", async () => {
+		vi.spyOn(API.experimental, "getTemplateWritingReadiness").mockResolvedValue(
+			{ ready: false, reason: "disabled", can_fix: false },
+		);
+		mockIdleSession(MockTemplateDraft);
+		const startCheck = vi
+			.spyOn(API.experimental, "startChatTemplateDraftCheck")
+			.mockResolvedValue({ id: "check-1", status: "running" });
+		renderPage(`?chat=${MockChat.id}`);
+		const user = userEvent.setup();
+
+		const input = await screen.findByRole("textbox", {
+			name: "Describe the change",
+		});
+		await waitFor(() => expect(input).toBeDisabled());
+		await user.click(screen.getByRole("button", { name: "Check files" }));
+
+		await waitFor(() =>
+			expect(startCheck).toHaveBeenCalledExactlyOnceWith(MockChat.id),
+		);
+	});
+
+	it("keeps the text of a refused prompt, asks again whether the feature is on, and sends nothing more once it is off", async () => {
+		mockIdleSession(MockTemplateDraft);
+		// The feature is turned off after the page has loaded.
+		const readiness = vi
+			.spyOn(API.experimental, "getTemplateWritingReadiness")
+			.mockResolvedValueOnce({ ready: true, can_fix: false })
+			.mockResolvedValue({ ready: false, reason: "disabled", can_fix: false });
+		const send = vi
+			.spyOn(API.experimental, "createChatMessage")
+			.mockRejectedValue(
+				mockApiError({
+					message: "AI template writing is turned off on this deployment.",
+				}),
+			);
+		renderPage(`?chat=${MockChat.id}`);
+		const user = userEvent.setup();
+		const input = await screen.findByRole("textbox", {
+			name: "Describe the change",
+		});
+
+		await user.type(input, "add a disk size parameter");
+		await user.click(screen.getByRole("button", { name: "Send" }));
+
+		await waitFor(() => expect(readiness).toHaveBeenCalledTimes(2));
+		expect(input).toHaveValue("add a disk size parameter");
+		await waitFor(() => expect(input).toBeDisabled());
+		await user.click(screen.getByRole("button", { name: "Send" }));
+		expect(send).toHaveBeenCalledOnce();
 	});
 });

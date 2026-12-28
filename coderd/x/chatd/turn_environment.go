@@ -764,10 +764,6 @@ func (p *Server) buildTurnEnvironment(
 	)
 	if templateSession.active {
 		prompt = chatprompt.InsertSystem(prompt, aitemplate.Guidance())
-		if templateSession.handEdited {
-			prompt = chatprompt.InsertSystem(prompt, templateHandEditNote)
-		}
-		prompt = chatprompt.InsertSystem(prompt, templateSession.decisionNote)
 	}
 	if advisorRuntime != nil {
 		prompt = chatprompt.InsertSystem(prompt, chatadvisor.ParentGuidanceBlock)
@@ -781,6 +777,11 @@ func (p *Server) buildTurnEnvironment(
 	// Full slice expression: appending the tail must not share the
 	// head's backing array with the summarizer input.
 	prompt = append(prompt[:len(prompt):len(prompt)], pendingPrompt...)
+	if templateSession.active {
+		// The notes go into the newest user message, which is only in the
+		// prompt once the waiting user messages are added.
+		prompt = templateSession.withNotes(prompt)
+	}
 	if pendingUserRows == nil {
 		compactionPromptMessages = prompt
 	}
