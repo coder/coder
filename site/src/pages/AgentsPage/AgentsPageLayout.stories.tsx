@@ -30,7 +30,11 @@ import {
 	organizationChatModelsKey,
 } from "#/api/queries/chats";
 import { permittedOrganizationsKey } from "#/api/queries/organizations";
-import { preferenceSettingsKey } from "#/api/queries/users";
+import {
+	meAISpendKey,
+	meOrganizationsAISpendKey,
+	preferenceSettingsKey,
+} from "#/api/queries/users";
 import type * as TypesGen from "#/api/typesGenerated";
 import type { Chat } from "#/api/typesGenerated";
 import { debugWorkspaceBuildSearchParam } from "#/modules/workspaces/workspaceBuildDebugLink";
@@ -321,10 +325,6 @@ const meta: Meta<typeof AgentsPageLayout> = {
 		);
 		spyOn(API, "getAIProviders").mockResolvedValue([mockChatProvider]);
 		spyOn(API, "getWorkspaceQuota").mockResolvedValue(MockWorkspaceQuota);
-		spyOn(API, "getUserAISpend").mockResolvedValue(MockUserAISpendStatus);
-		spyOn(API, "getUserOrganizationsAISpend").mockResolvedValue(
-			MockUserOrganizationsAISpendStatus,
-		);
 		spyOn(API.experimental, "getChats").mockResolvedValue([]);
 		spyOn(API.experimental, "getChatProjects").mockResolvedValue([]);
 		spyOn(API.experimental, "getChatProjectSummaries").mockResolvedValue([]);
@@ -942,6 +942,13 @@ export const ShortMobileViewportUserMenu: Story = {
 	parameters: {
 		...ShortMobileViewport.parameters,
 		features: ["aibridge"],
+		queries: [
+			{ key: meAISpendKey, data: MockUserAISpendStatus },
+			{
+				key: meOrganizationsAISpendKey,
+				data: MockUserOrganizationsAISpendStatus,
+			},
+		],
 	},
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
