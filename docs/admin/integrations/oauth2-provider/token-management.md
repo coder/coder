@@ -11,7 +11,10 @@ It covers how to refresh an access token, revoke a token, revoke your own author
 
 ## Refresh tokens
 
-Refresh an expired access token.
+The `expires_in` field in the token response gives the access token's lifetime in seconds.
+API requests don't extend that lifetime.
+To continue after the access token expires, use your refresh token to request a new access token.
+Choose the authentication method you registered for your client.
 
 **Option A: HTTP Basic authentication (`client_secret_basic`)**
 

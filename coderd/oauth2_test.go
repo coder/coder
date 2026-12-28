@@ -1092,13 +1092,13 @@ func TestOAuth2ProviderTokenCannotCreateAPIKeys(t *testing.T) {
 	owner := coderdtest.CreateFirstUser(t, client)
 	userClient, user := coderdtest.CreateAnotherUser(t, client, owner.OrganizationID)
 
-	//nolint:gocritic // OAauth2 app management requires owner permission.
+	//nolint:gocritic // OAuth2 app management requires owner permission.
 	app, err := client.PostOAuth2ProviderApp(ctx, codersdk.PostOAuth2ProviderAppRequest{
 		Name:        "no-key-minting",
 		CallbackURL: "http://localhost",
 	})
 	require.NoError(t, err)
-	//nolint:gocritic // OAauth2 app management requires owner permission.
+	//nolint:gocritic // OAuth2 app management requires owner permission.
 	secret, err := client.PostOAuth2ProviderAppSecret(ctx, app.ID)
 	require.NoError(t, err)
 
@@ -1137,20 +1137,14 @@ func TestOAuth2ProviderTokenCannotCreateAPIKeys(t *testing.T) {
 	}
 	before := userKeyIDs()
 
+	const wantMessage = "OAuth2 provider app tokens cannot create API keys."
 	_, err = appClient.CreateAPIKey(ctx, codersdk.Me)
-	requireForbidden(t, err)
+	require.Equal(t, wantMessage, requireStatus(t, err, http.StatusForbidden).Message)
 
 	_, err = appClient.CreateToken(ctx, codersdk.Me, codersdk.CreateTokenRequest{})
-	requireForbidden(t, err)
+	require.Equal(t, wantMessage, requireStatus(t, err, http.StatusForbidden).Message)
 
 	require.ElementsMatch(t, before, userKeyIDs(), "no API key may be written")
-}
-
-func requireForbidden(t *testing.T, err error) {
-	t.Helper()
-	var sdkErr *codersdk.Error
-	require.ErrorAs(t, err, &sdkErr)
-	require.Equal(t, http.StatusForbidden, sdkErr.StatusCode())
 }
 
 func TestOAuth2ProviderRevokeInvalidToken(t *testing.T) {
