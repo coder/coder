@@ -1,5 +1,4 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { fn } from "storybook/test";
 import { AnnouncementBannerView } from "./AnnouncementBannerView";
 
 const meta: Meta<typeof AnnouncementBannerView> = {
@@ -27,21 +26,7 @@ export const Preview: Story = {
 export const WithLink: Story = {
 	args: {
 		message:
-			"Scheduled maintenance **Saturday 02:00 to 04:00 UTC**. [Status page](https://status.coder.com)",
+			"Scheduled maintenance **Saturday 02:00 to 04:00 UTC**. [Status page](https://status.example.com)",
 		backgroundColor: "#004852",
-	},
-};
-
-export const WithPagination: Story = {
-	args: {
-		message:
-			"Scheduled maintenance **Saturday 02:00 to 04:00 UTC**. [Status page](https://status.coder.com)",
-		backgroundColor: "#facc15",
-		pagination: {
-			index: 0,
-			total: 3,
-			onPrevious: fn(),
-			onNext: fn(),
-		},
 	},
 };
