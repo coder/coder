@@ -63,9 +63,8 @@ export const AnnouncementBannerView: React.FC<AnnouncementBannerViewProps> = ({
 					"mx-auto min-w-0 text-center font-normal text-sm",
 					"text-[color-mix(in_srgb,var(--banner-fg)_var(--banner-body-mix),transparent)]",
 					"[&_a]:text-(--banner-fg) [&_a:visited]:text-(--banner-fg)",
-					"[&_a]:ml-1 [&_a]:rounded-sm [&_a]:px-1 [&_a]:py-0 [&_a]:my-0 [&_a]:leading-5",
-					"[&_a]:underline [&_a]:underline-offset-2 [&_a]:decoration-[color-mix(in_srgb,var(--banner-fg)_40%,transparent)]",
-					"[&_a:hover]:bg-[color-mix(in_srgb,var(--banner-fg)_12%,transparent)] [&_a:hover]:after:hidden",
+					"[&_a]:ml-1 [&_a]:font-semibold [&_a]:no-underline [&_a]:after:hidden",
+					"[&_a:hover]:underline [&_a:hover]:underline-offset-2 [&_a:focus-visible]:underline [&_a:focus-visible]:underline-offset-2",
 				)}
 				role={pagination ? "group" : undefined}
 				aria-roledescription={pagination ? "slide" : undefined}
