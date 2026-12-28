@@ -51,6 +51,23 @@ func writeExceedsCaller(ctx context.Context, rw http.ResponseWriter, err error) 
 	})
 }
 
+// callerCanMintAPIKeys writes 403 and returns false when the request is
+// authenticated with an OAuth2 provider app access token. Keys minted from
+// such a token are not tied to the app, so revoking the app would not revoke
+// them.
+func (api *API) callerCanMintAPIKeys(ctx context.Context, rw http.ResponseWriter, r *http.Request) bool {
+	caller := httpmw.APIKey(r)
+	if caller.LoginType != database.LoginTypeOAuth2ProviderApp {
+		return true
+	}
+	api.Logger.Warn(ctx, "disallowed creating api key with oauth2 provider app token",
+		slog.F("user_id", caller.UserID), slog.F("api_key_id", caller.ID))
+	httpapi.Write(ctx, rw, http.StatusForbidden, codersdk.Response{
+		Message: "OAuth2 provider app tokens cannot create API keys.",
+	})
+	return false
+}
+
 // Creates a new token API key with the given scope and lifetime.
 //
 // @Summary Create token API key
@@ -91,6 +108,9 @@ func (api *API) postToken(rw http.ResponseWriter, r *http.Request) {
 	if user.IsSystem {
 		api.Logger.Warn(ctx, "disallowed creating api key for system user", slog.F("user_id", user.ID))
 		httpapi.Forbidden(rw)
+		return
+	}
+	if !api.callerCanMintAPIKeys(ctx, rw, r) {
 		return
 	}
 
@@ -244,6 +264,9 @@ func (api *API) postAPIKey(rw http.ResponseWriter, r *http.Request) {
 	if user.IsSystem {
 		api.Logger.Warn(ctx, "disallowed creating api key for system user", slog.F("user_id", user.ID))
 		httpapi.Forbidden(rw)
+		return
+	}
+	if !api.callerCanMintAPIKeys(ctx, rw, r) {
 		return
 	}
 

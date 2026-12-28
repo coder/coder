@@ -1081,6 +1081,78 @@ func TestOAuth2ProviderRevoke(t *testing.T) {
 	}
 }
 
+// OAuth2 provider app tokens must not mint API keys, because those keys are
+// not tied to the app and would survive revoking it.
+func TestOAuth2ProviderTokenCannotCreateAPIKeys(t *testing.T) {
+	t.Parallel()
+
+	ctx := testutil.Context(t, testutil.WaitLong)
+	db, pubsub := dbtestutil.NewDB(t)
+	client := coderdtest.New(t, &coderdtest.Options{Database: db, Pubsub: pubsub})
+	owner := coderdtest.CreateFirstUser(t, client)
+	userClient, user := coderdtest.CreateAnotherUser(t, client, owner.OrganizationID)
+
+	//nolint:gocritic // OAauth2 app management requires owner permission.
+	app, err := client.PostOAuth2ProviderApp(ctx, codersdk.PostOAuth2ProviderAppRequest{
+		Name:        "no-key-minting",
+		CallbackURL: "http://localhost",
+	})
+	require.NoError(t, err)
+	//nolint:gocritic // OAauth2 app management requires owner permission.
+	secret, err := client.PostOAuth2ProviderAppSecret(ctx, app.ID)
+	require.NoError(t, err)
+
+	cfg := &oauth2.Config{
+		ClientID:     app.ID.String(),
+		ClientSecret: secret.ClientSecretFull,
+		Endpoint: oauth2.Endpoint{
+			AuthURL:   app.Endpoints.Authorization,
+			TokenURL:  app.Endpoints.Token,
+			AuthStyle: oauth2.AuthStyleInParams,
+		},
+		RedirectURL: app.CallbackURL,
+	}
+	code, verifier, err := authorizationFlow(ctx, userClient, cfg)
+	require.NoError(t, err)
+	token, err := cfg.Exchange(ctx, code, oauth2.SetAuthURLParam("code_verifier", verifier))
+	require.NoError(t, err)
+
+	appClient := codersdk.New(client.URL)
+	appClient.SetSessionToken(token.AccessToken)
+
+	// userKeyIDs lists the user's password and token keys, the login types
+	// the two endpoints mint.
+	userKeyIDs := func() []string {
+		var ids []string
+		for _, lt := range []database.LoginType{database.LoginTypePassword, database.LoginTypeToken} {
+			keys, err := db.GetAPIKeysByUserID(ctx, database.GetAPIKeysByUserIDParams{
+				LoginType: lt, UserID: user.ID, IncludeExpired: true,
+			})
+			require.NoError(t, err)
+			for _, k := range keys {
+				ids = append(ids, k.ID)
+			}
+		}
+		return ids
+	}
+	before := userKeyIDs()
+
+	_, err = appClient.CreateAPIKey(ctx, codersdk.Me)
+	requireForbidden(t, err)
+
+	_, err = appClient.CreateToken(ctx, codersdk.Me, codersdk.CreateTokenRequest{})
+	requireForbidden(t, err)
+
+	require.ElementsMatch(t, before, userKeyIDs(), "no API key may be written")
+}
+
+func requireForbidden(t *testing.T, err error) {
+	t.Helper()
+	var sdkErr *codersdk.Error
+	require.ErrorAs(t, err, &sdkErr)
+	require.Equal(t, http.StatusForbidden, sdkErr.StatusCode())
+}
+
 func TestOAuth2ProviderRevokeInvalidToken(t *testing.T) {
 	t.Parallel()
 
