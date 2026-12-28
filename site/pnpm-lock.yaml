@@ -418,8 +418,8 @@ importers:
         specifier: 2.6.7
         version: 2.6.7
       '@coder/pixel-storybook':
-        specifier: 0.4.0-canary.20261223.bad7608
-        version: 0.4.0-canary.20261223.bad7608(debug@4.4.3(supports-color@7.2.0))(playwright-core@1.66.0)(storybook@10.6.10(@types/react@19.3.0)(prettier@3.4.1)(react@19.3.1))(supports-color@7.2.0)
+        specifier: 0.4.0-canary.20261228.3510b58
+        version: 0.4.0-canary.20261228.3510b58(debug@4.4.3(supports-color@7.2.0))(playwright-core@1.66.0)(storybook@10.6.10(@types/react@19.3.0)(prettier@3.4.1)(react@19.3.1))(supports-color@7.2.0)
       '@octokit/types':
         specifier: 12.6.0
         version: 12.6.0
@@ -692,8 +692,8 @@ packages:
     engines: {node: '>=6.0.0'}
     hasBin: true
 
-  '@babel/parser@8.1.8':
-    resolution: {integrity: sha512-vkFZwndN5f1M+pAPAYVqZo8G00Sc4UA3YnHfPbv5yKAgyPq6PwmDnX/W16/7cW3/p52EF1S6aoh+Ex8oSEGo3w==, tarball: https://registry.npmjs.org/@babel/parser/-/parser-8.1.8.tgz}
+  '@babel/parser@8.1.9':
+    resolution: {integrity: sha512-TzWdWYNtpmAFzJ/CVivK0FpOSUuh0DpYrPYFPp7jFv3TzNEmPJwLDtPXLx/4owCcQPQTdvIFJDRIl6Xpf5fmXw==, tarball: https://registry.npmjs.org/@babel/parser/-/parser-8.1.9.tgz}
     engines: {node: ^22.18.0 || >=24.11.0}
     hasBin: true
 
@@ -814,8 +814,8 @@ packages:
       typescript:
         optional: true
 
-  '@coder/pixel-storybook@0.4.0-canary.20261223.bad7608':
-    resolution: {integrity: sha512-nCar5oerylqjs/Kqtp6AT90/rkUUoUWxxNb/B2Gpl6tU0x8gbKbdWNv8aRb+RO1SEQ9cBuAwWygTbUaWsciDRg==, tarball: https://registry.npmjs.org/@coder/pixel-storybook/-/pixel-storybook-0.4.0-canary.20261223.bad7608.tgz}
+  '@coder/pixel-storybook@0.4.0-canary.20261228.3510b58':
+    resolution: {integrity: sha512-Peg8RW/8ZWNOhSxHae0vP52Kidx4f8hyn8cN/xlBNV0TxTO+tH7Lq/OHVqGm3AoJy7GFSDcfwn+sC67EmELM4g==, tarball: https://registry.npmjs.org/@coder/pixel-storybook/-/pixel-storybook-0.4.0-canary.20261228.3510b58.tgz}
     engines: {node: '>=22.18'}
     hasBin: true
     peerDependencies:
@@ -6016,8 +6016,16 @@ packages:
     resolution: {integrity: sha512-TEHFzb5KRDKaOgJ4TYE+0jyJtFbjLvkdVOu0fZ2b6MTWzoqZd4Le+61aEppWkvTlYePgOX4ATL1wsAIPMLTw6Q==, tarball: https://registry.npmjs.org/postcss-selector-parser/-/postcss-selector-parser-6.1.5.tgz}
     engines: {node: '>=4'}
 
+  postcss-selector-parser@7.2.1:
+    resolution: {integrity: sha512-GwxlMgTTXwIom+ebC7an3k6RaJDwklRQQnfiXsLPGicu8FYV/k/+1/9YY2OU2+r938H2t4X0TDxoif+HP2rjzQ==, tarball: https://registry.npmjs.org/postcss-selector-parser/-/postcss-selector-parser-7.2.1.tgz}
+    engines: {node: '>=4'}
+
   postcss@8.5.32:
     resolution: {integrity: sha512-LJlKCCAUFKOuZxipUdYw1NzIITEsPcgyOG9LkvRJvuKj/bRzbuRY0ARXvL0pWGpsZvn8jku+LMep2eU0seHp8g==, tarball: https://registry.npmjs.org/postcss/-/postcss-8.5.32.tgz}
+    engines: {node: ^10 || ^12 || >=14}
+
+  postcss@8.5.35:
+    resolution: {integrity: sha512-BcO2AITrmcLMT9E6ePMePF2b8zIO3bDQrwcojnCZFncJ0V5cdITS09TOST7mj1wm/lCCMPmwkYUX3kY5zdLifA==, tarball: https://registry.npmjs.org/postcss/-/postcss-8.5.35.tgz}
     engines: {node: ^10 || ^12 || >=14}
 
   powershell-utils@0.1.0:
@@ -6511,6 +6519,10 @@ packages:
   source-map-js@1.2.2:
     resolution: {integrity: sha512-KGj/8Y43x35aZVDtt+J4mK1hoLGHULMYfSkODJNQjNDC3oW1PqPoxMwo0pLUsWM/UEGzON/NxeHywEfNXNP3Vw==, tarball: https://registry.npmjs.org/source-map-js/-/source-map-js-1.2.2.tgz}
     engines: {node: '>=0.10.0'}
+
+  source-map-js@1.3.0:
+    resolution: {integrity: sha512-pdUVfIWcK0kCgK831ibqkZDcL7I9zljjOu0TQFnA+fiQ6y1CYqYB7RkTOHHO45FGMg5P/Mvk/+4ToQ7gAYAL5Q==, tarball: https://registry.npmjs.org/source-map-js/-/source-map-js-1.3.0.tgz}
+    engines: {node: '>=6.0.0'}
 
   source-map@0.6.1:
     resolution: {integrity: sha512-UjgapumWlbMhkBgzT7Ykc5YXUT46F0iKu8SGXq0bcwP5dz/h0Plj6enJqjz1Zbq2l5WaqYnrVbwWOWMyF3F47g==, tarball: https://registry.npmjs.org/source-map/-/source-map-0.6.1.tgz}
@@ -7360,7 +7372,7 @@ snapshots:
     dependencies:
       '@babel/types': 7.29.7
 
-  '@babel/parser@8.1.8':
+  '@babel/parser@8.1.9':
     dependencies:
       '@babel/types': 8.1.8
 
@@ -7456,9 +7468,9 @@ snapshots:
     optionalDependencies:
       typescript: 6.0.2
 
-  '@coder/pixel-storybook@0.4.0-canary.20261223.bad7608(debug@4.4.3(supports-color@7.2.0))(playwright-core@1.66.0)(storybook@10.6.10(@types/react@19.3.0)(prettier@3.4.1)(react@19.3.1))(supports-color@7.2.0)':
+  '@coder/pixel-storybook@0.4.0-canary.20261228.3510b58(debug@4.4.3(supports-color@7.2.0))(playwright-core@1.66.0)(storybook@10.6.10(@types/react@19.3.0)(prettier@3.4.1)(react@19.3.1))(supports-color@7.2.0)':
     dependencies:
-      '@babel/parser': 8.1.8
+      '@babel/parser': 8.1.9
       '@babel/types': 8.1.8
       '@hono/node-server': 2.1.13(hono@5.0.3)
       axios: 1.22.0(debug@4.4.3(supports-color@7.2.0))(supports-color@7.2.0)
@@ -7467,6 +7479,8 @@ snapshots:
       hono: 5.0.3
       jsonc-parser: 3.3.1
       playwright-core: 1.66.0
+      postcss: 8.5.35
+      postcss-selector-parser: 7.2.1
       storybook: 10.6.10(@types/react@19.3.0)(prettier@3.4.1)(react@19.3.1)
       succulent: 1.0.0
     transitivePeerDependencies:
@@ -12736,11 +12750,21 @@ snapshots:
       cssesc: 3.0.0
       util-deprecate: 1.0.2
 
+  postcss-selector-parser@7.2.1:
+    dependencies:
+      util-deprecate: 1.0.2
+
   postcss@8.5.32:
     dependencies:
       nanoid: 3.3.20
       picocolors: 1.1.1
       source-map-js: 1.2.2
+
+  postcss@8.5.35:
+    dependencies:
+      nanoid: 3.3.20
+      picocolors: 1.1.1
+      source-map-js: 1.3.0
 
   powershell-utils@0.1.0: {}
 
@@ -13393,6 +13417,8 @@ snapshots:
       '@types/react': 19.3.0
 
   source-map-js@1.2.2: {}
+
+  source-map-js@1.3.0: {}
 
   source-map@0.6.1: {}
 
