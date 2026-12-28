@@ -32,6 +32,7 @@ import { toast } from "#/components/Toaster/toast";
 import { useWebpushNotifications } from "#/contexts/useWebpushNotifications";
 import { useAuthenticated } from "#/hooks/useAuthenticated";
 import { useMediaQuery } from "#/hooks/useMediaQuery";
+import { isNavbarLink } from "#/modules/dashboard/Navbar/NavbarView";
 import { UserDropdown } from "#/modules/dashboard/Navbar/UserDropdown/UserDropdown";
 import { useDashboard } from "#/modules/dashboard/useDashboard";
 import type { AgentsPageOutletContext } from "../AgentsPageLayout";
@@ -206,9 +207,8 @@ export const AgentPageHeader: React.FC<AgentPageHeaderProps> = ({
 						user={user}
 						buildInfo={buildInfo}
 						supportLinks={
-							appearance.support_links?.filter(
-								(link) => link.location !== "navbar",
-							) ?? []
+							appearance.support_links?.filter((link) => !isNavbarLink(link)) ??
+							[]
 						}
 						codernautsEnabled={appearance.codernauts_enabled}
 						onSignOut={signOut}
