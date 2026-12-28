@@ -62,18 +62,12 @@ export const useOrganizationSettings = (): OrganizationSettingsValue => {
 const OrganizationSettingsLayout: React.FC = () => {
 	const { organizations } = useDashboard();
 	const { permissions } = useAuthenticated();
-	const location = useLocation();
-	const { organization: orgName } = useParams() as {
-		organization?: string;
-	};
+	const { organization: orgName } = useParams<{ organization?: string }>();
 	const adminItems = useAdminSettingsBreadcrumbItems("Organizations");
-
-	const organization = orgName
-		? organizations.find((org) => org.name === orgName)
-		: undefined;
-
 	const orgPermissionsQuery = useQuery(
-		organizationsPermissions(organizations?.map((o) => o.id)),
+		organizationsPermissions(
+			organizations?.map((organization) => organization.id),
+		),
 	);
 
 	if (orgPermissionsQuery.isError) {
@@ -84,50 +78,138 @@ const OrganizationSettingsLayout: React.FC = () => {
 		return <Loader />;
 	}
 
-	const viewableOrganizations = organizations.filter((org) =>
-		canViewOrganization(orgPermissionsQuery.data?.[org.id]),
+	const viewableOrganizations = organizations.filter((organization) =>
+		canViewOrganization(orgPermissionsQuery.data[organization.id]),
 	);
+	const organization = orgName
+		? organizations.find((candidate) => candidate.name === orgName)
+		: undefined;
+	const organizationPermissions =
+		organization && orgPermissionsQuery.data[organization.id];
 
 	// It's currently up to each individual page to show an empty state if there
 	// is no matching organization. This is weird and we should probably fix it
 	// eventually, but if we handled it here it would break the /new route, and
 	// refactoring to fix _that_ is a non-trivial amount of work.
-	const organizationPermissions =
-		organization && orgPermissionsQuery.data?.[organization.id];
 	if (organization && !canViewOrganization(organizationPermissions)) {
 		return <NotFoundPage />;
 	}
 
-	const organizationPickerItems: (
-		| MobileSettingsBreadcrumbMenuItem
-		| "separator"
-	)[] = [
-		...sortOrganizations(viewableOrganizations, organization).map((org) => ({
-			label: org.display_name || org.name,
-			to: `/organizations/${org.name}`,
-			current: org.id === organization?.id,
-			leadingIcon: (
-				<Avatar size="sm" src={org.icon} fallback={org.display_name} />
-			),
-		})),
-		...(permissions.createOrganization
-			? [
-					...(viewableOrganizations.length > 1 ? (["separator"] as const) : []),
-					{
-						label: "Create organization",
-						to: "/organizations/new",
-						leadingIcon: <PlusIcon />,
-					},
-				]
-			: []),
-	];
+	return (
+		<OrganizationSettingsContent
+			organizations={viewableOrganizations}
+			organizationPermissionsByOrganizationId={orgPermissionsQuery.data}
+			organization={organization}
+			organizationPermissions={organizationPermissions}
+			canCreateOrganization={permissions.createOrganization}
+			adminItems={adminItems}
+		/>
+	);
+};
+
+export default OrganizationSettingsLayout;
+
+type OrganizationSettingsContentProps = {
+	organizations: readonly Organization[];
+	organizationPermissionsByOrganizationId: Record<
+		string,
+		OrganizationPermissions
+	>;
+	organization?: Organization;
+	organizationPermissions?: OrganizationPermissions;
+	canCreateOrganization: boolean;
+	adminItems: readonly MobileSettingsBreadcrumbMenuItem[];
+};
+
+const OrganizationSettingsContent: React.FC<
+	OrganizationSettingsContentProps
+> = ({
+	organizations,
+	organizationPermissionsByOrganizationId,
+	organization,
+	organizationPermissions,
+	canCreateOrganization,
+	adminItems,
+}) => (
+	<OrganizationSettingsContext.Provider
+		value={{
+			organizations,
+			organizationPermissionsByOrganizationId,
+			organization,
+			organizationPermissions,
+		}}
+	>
+		<div>
+			<OrganizationSettingsBreadcrumbs
+				organizations={organizations}
+				organization={organization}
+				organizationPermissions={organizationPermissions}
+				canCreateOrganization={canCreateOrganization}
+				adminItems={adminItems}
+			/>
+			<Suspense fallback={<Loader />}>
+				<Outlet />
+			</Suspense>
+		</div>
+	</OrganizationSettingsContext.Provider>
+);
+
+const getOrganizationPickerItems = (
+	organizations: readonly Organization[],
+	selectedOrganization: Organization | undefined,
+	canCreateOrganization: boolean,
+): (MobileSettingsBreadcrumbMenuItem | "separator")[] => [
+	...sortOrganizations(organizations, selectedOrganization).map((org) => ({
+		label: org.display_name || org.name,
+		to: `/organizations/${org.name}`,
+		current: org.id === selectedOrganization?.id,
+		leadingIcon: (
+			<Avatar size="sm" src={org.icon} fallback={org.display_name} />
+		),
+	})),
+	...(canCreateOrganization
+		? [
+				...(organizations.length > 1 ? (["separator"] as const) : []),
+				{
+					label: "Create organization",
+					to: "/organizations/new",
+					leadingIcon: <PlusIcon />,
+				},
+			]
+		: []),
+];
+
+type OrganizationSettingsBreadcrumbsProps = Pick<
+	OrganizationSettingsContentProps,
+	| "organizations"
+	| "organization"
+	| "organizationPermissions"
+	| "canCreateOrganization"
+	| "adminItems"
+>;
+
+const OrganizationSettingsBreadcrumbs: React.FC<
+	OrganizationSettingsBreadcrumbsProps
+> = ({
+	organizations,
+	organization,
+	organizationPermissions,
+	canCreateOrganization,
+	adminItems,
+}) => {
+	const { pathname } = useLocation();
+	const organizationPickerItems = getOrganizationPickerItems(
+		organizations,
+		organization,
+		canCreateOrganization,
+	);
 	const organizationPages = getOrganizationSettingsNavigationItems(
 		organization,
 		organizationPermissions,
 	);
 	const currentOrganizationPages = markCurrentMobileSettingsBreadcrumbItem(
 		organizationPages,
-		location.pathname,
+		pathname,
 	);
 	const currentPage = currentOrganizationPages.find(
 		(item): item is MobileSettingsBreadcrumbMenuItem =>
@@ -135,73 +217,68 @@ const OrganizationSettingsLayout: React.FC = () => {
 	);
 
 	return (
-		<OrganizationSettingsContext.Provider
-			value={{
-				organizations: viewableOrganizations,
-				organizationPermissionsByOrganizationId: orgPermissionsQuery.data,
-				organization,
-				organizationPermissions,
-			}}
-		>
-			<div>
-				<div className="hidden lg:block">
-					<Breadcrumb>
-						<BreadcrumbList>
-							<BreadcrumbItem>
-								<BreadcrumbPage>Admin settings</BreadcrumbPage>
-							</BreadcrumbItem>
-							<BreadcrumbSeparator />
-							<BreadcrumbItem>
-								<BreadcrumbPage className="flex items-center gap-2">
-									Organizations
-								</BreadcrumbPage>
-							</BreadcrumbItem>
-							{organization && (
-								<>
-									<BreadcrumbSeparator />
-									<BreadcrumbItem>
-										<BreadcrumbPage className="text-content-primary">
-											<Avatar
-												key={organization.id}
-												size="sm"
-												fallback={organization.display_name}
-												src={organization.icon}
-											/>
-											{organization.display_name}
-										</BreadcrumbPage>
-									</BreadcrumbItem>
-								</>
-							)}
-						</BreadcrumbList>
-					</Breadcrumb>
-				</div>
-				<MobileSettingsBreadcrumb
-					className="lg:hidden"
-					items={[
-						{ label: "Organizations", menu: adminItems },
-						...(organization
-							? [
-									{
-										label: organization.display_name || organization.name,
-										menu: organizationPickerItems,
-									},
-									{
-										label: currentPage?.label ?? "Members",
-										current: true,
-										menu: currentOrganizationPages,
-									},
-								]
-							: []),
-					]}
-				/>
-				<SettingsBreadcrumbDivider className="hidden lg:block" />
-
-				<Suspense fallback={<Loader />}>
-					<Outlet />
-				</Suspense>
-			</div>
-		</OrganizationSettingsContext.Provider>
+		<>
+			<DesktopOrganizationBreadcrumb organization={organization} />
+			<MobileSettingsBreadcrumb
+				className="lg:hidden"
+				items={[
+					{ label: "Organizations", menu: adminItems },
+					...(organization
+						? [
+								{
+									label: organization.display_name || organization.name,
+									menu: organizationPickerItems,
+								},
+								{
+									label: currentPage?.label ?? "Members",
+									current: true,
+									menu: currentOrganizationPages,
+								},
+							]
+						: []),
+				]}
+			/>
+			<SettingsBreadcrumbDivider className="hidden lg:block" />
+		</>
 	);
 };
 
-export default OrganizationSettingsLayout;
+type DesktopOrganizationBreadcrumbProps = {
+	organization?: Organization;
+};
+
+const DesktopOrganizationBreadcrumb: React.FC<
+	DesktopOrganizationBreadcrumbProps
+> = ({ organization }) => (
+	<div className="hidden lg:block">
+		<Breadcrumb>
+			<BreadcrumbList>
+				<BreadcrumbItem>
+					<BreadcrumbPage>Admin settings</BreadcrumbPage>
+				</BreadcrumbItem>
+				<BreadcrumbSeparator />
+				<BreadcrumbItem>
+					<BreadcrumbPage className="flex items-center gap-2">
+						Organizations
+					</BreadcrumbPage>
+				</BreadcrumbItem>
+				{organization && (
+					<>
+						<BreadcrumbSeparator />
+						<BreadcrumbItem>
+							<BreadcrumbPage className="text-content-primary">
+								<Avatar
+									key={organization.id}
+									size="sm"
+									fallback={organization.display_name}
+									src={organization.icon}
+								/>
+								{organization.display_name}
+							</BreadcrumbPage>
+						</BreadcrumbItem>
+					</>
+				)}
+			</BreadcrumbList>
+		</Breadcrumb>
+	</div>
+);

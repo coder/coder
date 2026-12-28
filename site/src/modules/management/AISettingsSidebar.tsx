@@ -8,8 +8,14 @@ import { useCanShareOrganizationMCPServers } from "#/pages/AISettingsPage/MCPSer
 import { useAccessibleModelOrganizations } from "#/pages/AISettingsPage/ModelsPage/organizationModels";
 import { readableSkillsOrganizations } from "#/pages/AISettingsPage/SkillsPage/readableSkillsOrganizations";
 
-/** Returns the data used by the AI settings sidebar and mobile navigation. */
-export const useAISettingsSidebarProps = () => {
+type AISettingsQueriesOptions = {
+	spendForDeploymentAdmins?: boolean;
+};
+
+/** Runs the queries used by AI settings navigation surfaces. */
+export const useAISettingsQueries = ({
+	spendForDeploymentAdmins = false,
+}: AISettingsQueriesOptions = {}) => {
 	const { permissions } = useAuthenticated();
 	const { entitlements, organizations } = useDashboard();
 	const accessibleOrgsQuery = useAccessibleModelOrganizations(organizations);
@@ -19,9 +25,31 @@ export const useAISettingsSidebarProps = () => {
 	);
 	const spendOrganizationsQuery = useQuery({
 		...aiSpendOrganizations(organizations),
-		enabled: entitlements.features.aibridge.enabled,
+		enabled:
+			entitlements.features.aibridge.enabled &&
+			(spendForDeploymentAdmins || !permissions.editDeploymentConfig),
 	});
 
+	return {
+		permissions,
+		entitlements,
+		organizations,
+		accessibleOrgsQuery,
+		organizationMCPSharing,
+		spendOrganizationsQuery,
+	};
+};
+
+/** Returns the data used by the AI settings sidebar and mobile navigation. */
+export const useAISettingsSidebarProps = () => {
+	const {
+		permissions,
+		entitlements,
+		organizations,
+		accessibleOrgsQuery,
+		organizationMCPSharing,
+		spendOrganizationsQuery,
+	} = useAISettingsQueries({ spendForDeploymentAdmins: true });
 	const isLoading = [
 		accessibleOrgsQuery,
 		organizationMCPSharing,

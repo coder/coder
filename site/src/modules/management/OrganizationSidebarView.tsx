@@ -110,119 +110,161 @@ export const getOrganizationSettingsNavigationItems = (
 	];
 };
 
-/**
- * Displays navigation items for the active organization and a combobox to
- * switch between organizations.
- *
- * If organizations or their permissions are still loading, show a loader.
- */
-export const OrganizationSidebarView: React.FC<
-	OrganizationsSettingsNavigationProps
-> = ({ activeOrganization, orgPermissions, organizations, permissions }) => {
-	const sortedOrganizations = sortOrganizations(
-		organizations,
-		activeOrganization,
-	);
+type OrganizationPickerProps = Pick<
+	OrganizationsSettingsNavigationProps,
+	"activeOrganization" | "organizations" | "permissions"
+>;
 
+type OrganizationPickerOptionsProps = OrganizationPickerProps & {
+	onSelectOrganization: (organization: Organization) => void;
+	onCreateOrganization: () => void;
+};
+
+// There is currently an issue with the cmdk component for keyboard navigation.
+// https://github.com/pacocoursey/cmdk/issues/322
+const OrganizationOption: React.FC<{
+	organization: Organization;
+	isSelected: boolean;
+	onSelect: () => void;
+}> = ({ organization, isSelected, onSelect }) => (
+	<CommandItem
+		value={`${organization.display_name} ${organization.name}`}
+		aria-selected={isSelected}
+		onSelect={onSelect}
+		tabIndex={0}
+	>
+		<Avatar
+			size="sm"
+			src={organization.icon}
+			fallback={organization.display_name}
+		/>
+		<span className="truncate">
+			{organization.display_name || organization.name}
+		</span>
+		{isSelected && <CheckIcon className="ml-auto" />}
+	</CommandItem>
+);
+
+const OrganizationPickerOptions: React.FC<OrganizationPickerOptionsProps> = ({
+	activeOrganization,
+	organizations,
+	permissions,
+	onSelectOrganization,
+	onCreateOrganization,
+}) => (
+	<Command loop label="Find organization">
+		<CommandInput placeholder="Find organization" />
+		<CommandList>
+			<CommandEmpty>No organization found.</CommandEmpty>
+			<CommandGroup className="pb-2">
+				<div className="flex flex-col max-h-65 overflow-y-auto">
+					{organizations.map((organization) => (
+						<OrganizationOption
+							key={organization.id}
+							organization={organization}
+							isSelected={activeOrganization?.name === organization.name}
+							onSelect={() => onSelectOrganization(organization)}
+						/>
+					))}
+				</div>
+			</CommandGroup>
+			{permissions.createOrganization && (
+				<>
+					{organizations.length > 1 && <CommandSeparator aria-hidden="true" />}
+					<CommandGroup>
+						<CommandItem
+							className="flex justify-center data-[selected=true]:bg-transparent"
+							aria-selected={false}
+							onSelect={onCreateOrganization}
+						>
+							<PlusIcon /> Create organization
+						</CommandItem>
+					</CommandGroup>
+				</>
+			)}
+		</CommandList>
+	</Command>
+);
+
+const OrganizationPicker: React.FC<OrganizationPickerProps> = ({
+	activeOrganization,
+	organizations,
+	permissions,
+}) => {
 	const [isPopoverOpen, setIsPopoverOpen] = useState(false);
 	const navigate = useNavigate();
 
+	const onSelectOrganization = (organization: Organization) => {
+		setIsPopoverOpen(false);
+		navigate(urlForSubpage(organization.name));
+	};
+
+	const onCreateOrganization = () => {
+		setIsPopoverOpen(false);
+		setTimeout(() => navigate("/organizations/new"), 200);
+	};
+
 	return (
-		<>
-			<Popover open={isPopoverOpen} onOpenChange={setIsPopoverOpen}>
-				<PopoverTrigger asChild>
-					<Button
-						variant="outline"
-						aria-expanded={isPopoverOpen}
-						className="w-60 gap-2 justify-start"
-					>
-						{activeOrganization ? (
-							<>
-								<Avatar
-									size="sm"
-									src={activeOrganization.icon}
-									fallback={activeOrganization.display_name}
-								/>
-								<span className="truncate">
-									{activeOrganization.display_name || activeOrganization.name}
-								</span>
-							</>
-						) : (
-							<span className="truncate">No organization selected</span>
-						)}
-						<ChevronDownIcon className="ml-auto size-icon-sm!" />
-					</Button>
-				</PopoverTrigger>
-				<PopoverContent align="start" className="w-60">
-					<Command loop label="Find organization">
-						<CommandInput placeholder="Find organization" />
-						<CommandList>
-							<CommandEmpty>No organization found.</CommandEmpty>
-							<CommandGroup className="pb-2">
-								<div className="flex flex-col max-h-65 overflow-y-auto">
-									{sortedOrganizations.map((organization) => (
-										<CommandItem
-											key={organization.id}
-											value={`${organization.display_name} ${organization.name}`}
-											aria-selected={
-												activeOrganization?.name === organization.name
-											}
-											onSelect={() => {
-												setIsPopoverOpen(false);
-												navigate(urlForSubpage(organization.name));
-											}}
-											// There is currently an issue with the cmdk component for keyboard navigation
-											// https://github.com/pacocoursey/cmdk/issues/322
-											tabIndex={0}
-										>
-											<Avatar
-												size="sm"
-												src={organization.icon}
-												fallback={organization.display_name}
-											/>
-											<span className="truncate">
-												{organization?.display_name || organization?.name}
-											</span>
-											{activeOrganization?.name === organization.name && (
-												<CheckIcon className="ml-auto" />
-											)}
-										</CommandItem>
-									))}
-								</div>
-							</CommandGroup>
-							{permissions.createOrganization && (
-								<>
-									{organizations.length > 1 && <CommandSeparator />}
-									<CommandGroup>
-										<CommandItem
-											className="flex justify-center data-[selected=true]:bg-transparent"
-											aria-selected={false}
-											onSelect={() => {
-												setIsPopoverOpen(false);
-												setTimeout(() => {
-													navigate("/organizations/new");
-												}, 200);
-											}}
-										>
-											<PlusIcon /> Create organization
-										</CommandItem>
-									</CommandGroup>
-								</>
-							)}
-						</CommandList>
-					</Command>
-				</PopoverContent>
-			</Popover>
-			{activeOrganization && orgPermissions && (
-				<OrganizationSettingsNavigation
-					key={activeOrganization.id}
-					organization={activeOrganization}
-					orgPermissions={orgPermissions}
+		<Popover open={isPopoverOpen} onOpenChange={setIsPopoverOpen}>
+			<PopoverTrigger asChild>
+				<Button
+					variant="outline"
+					aria-expanded={isPopoverOpen}
+					className="w-60 gap-2 justify-start"
+				>
+					{activeOrganization ? (
+						<>
+							<Avatar
+								size="sm"
+								src={activeOrganization.icon}
+								fallback={activeOrganization.display_name}
+							/>
+							<span className="truncate">
+								{activeOrganization.display_name || activeOrganization.name}
+							</span>
+						</>
+					) : (
+						<span className="truncate">No organization selected</span>
+					)}
+					<ChevronDownIcon className="ml-auto size-icon-sm!" />
+				</Button>
+			</PopoverTrigger>
+			<PopoverContent
+				align="start"
+				aria-label="Find organization"
+				className="w-60"
+			>
+				<OrganizationPickerOptions
+					activeOrganization={activeOrganization}
+					organizations={sortOrganizations(organizations, activeOrganization)}
+					permissions={permissions}
+					onSelectOrganization={onSelectOrganization}
+					onCreateOrganization={onCreateOrganization}
 				/>
-			)}
-		</>
+			</PopoverContent>
+		</Popover>
 	);
 };
+
+/** Displays organization selection and organization-scoped settings navigation. */
+export const OrganizationSidebarView: React.FC<
+	OrganizationsSettingsNavigationProps
+> = ({ activeOrganization, orgPermissions, organizations, permissions }) => (
+	<>
+		<OrganizationPicker
+			activeOrganization={activeOrganization}
+			organizations={organizations}
+			permissions={permissions}
+		/>
+		{activeOrganization && orgPermissions && (
+			<OrganizationSettingsNavigation
+				key={activeOrganization.id}
+				organization={activeOrganization}
+				orgPermissions={orgPermissions}
+			/>
+		)}
+	</>
+);
 
 function urlForSubpage(organizationName: string, subpage = ""): string {
 	return [`/organizations/${organizationName}`, subpage]

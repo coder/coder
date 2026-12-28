@@ -16,13 +16,10 @@ type DeploymentSidebarViewProps = {
 	buildInfo: BuildInfoResponse;
 };
 
-/** Returns deployment settings links using the sidebar's permission gates. */
-export const getDeploymentSettingsNavigationItems = ({
-	permissions,
-	showOrganizations,
-	hidePremiumTab,
-	buildInfo,
-}: DeploymentSidebarViewProps): MobileSettingsBreadcrumbMenuItem[] => [
+const getDeploymentGeneralNavigationItems = (
+	permissions: Permissions,
+	buildInfo: BuildInfoResponse,
+): MobileSettingsBreadcrumbMenuItem[] => [
 	...(permissions.viewDeploymentConfig
 		? [{ label: "Overview", to: "/deployment/overview" }]
 		: []),
@@ -41,6 +38,11 @@ export const getDeploymentSettingsNavigationItems = ({
 	...(permissions.viewDeploymentConfig && buildInfo.oauth2_provider
 		? [{ label: "OAuth2 applications", to: "/deployment/oauth2-provider/apps" }]
 		: []),
+];
+
+const getDeploymentInfrastructureNavigationItems = (
+	permissions: Permissions,
+): MobileSettingsBreadcrumbMenuItem[] => [
 	...(permissions.viewDeploymentConfig
 		? [{ label: "Network", to: "/deployment/network" }]
 		: []),
@@ -53,6 +55,12 @@ export const getDeploymentSettingsNavigationItems = ({
 				{ label: "Observability", to: "/deployment/observability" },
 			]
 		: []),
+];
+
+const getDeploymentOrganizationNavigationItems = (
+	permissions: Permissions,
+	showOrganizations: boolean,
+): MobileSettingsBreadcrumbMenuItem[] => [
 	...(permissions.viewAllUsers
 		? [{ label: "Users", to: "/deployment/users" }]
 		: []),
@@ -76,6 +84,18 @@ export const getDeploymentSettingsNavigationItems = ({
 	...(permissions.viewNotificationTemplate
 		? [{ label: "Notifications", to: "/deployment/notifications" }]
 		: []),
+];
+
+/** Returns deployment settings links using the sidebar's permission gates. */
+export const getDeploymentSettingsNavigationItems = ({
+	permissions,
+	showOrganizations,
+	hidePremiumTab,
+	buildInfo,
+}: DeploymentSidebarViewProps): MobileSettingsBreadcrumbMenuItem[] => [
+	...getDeploymentGeneralNavigationItems(permissions, buildInfo),
+	...getDeploymentInfrastructureNavigationItems(permissions),
+	...getDeploymentOrganizationNavigationItems(permissions, showOrganizations),
 	...(!hidePremiumTab
 		? [{ label: "Trial upgrade", to: PREMIUM_PAGE_PATH }]
 		: []),
