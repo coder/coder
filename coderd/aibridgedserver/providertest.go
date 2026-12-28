@@ -1,0 +1,98 @@
+package aibridgedserver
+
+import (
+	"context"
+	"sync"
+
+	"github.com/google/uuid"
+	"golang.org/x/xerrors"
+
+	"github.com/coder/coder/v2/coderd/aibridged/proto"
+)
+
+// ErrNoGatewayConnected is returned by [ProviderTestDispatcher.Dispatch] when
+// no AI Gateway is watching for provider tests on this coderd replica.
+var ErrNoGatewayConnected = xerrors.New("no AI Gateway connected")
+
+// providerTestBuffer bounds the tests queued for one gateway. A gateway that
+// falls this far behind is skipped.
+const providerTestBuffer = 8
+
+// ProviderTestDispatcher hands AI provider connection tests to the AI Gateways
+// connected to this coderd replica and collects their results. Tests are held
+// in memory only, so they do not reach gateways connected to another replica.
+type ProviderTestDispatcher struct {
+	mu       sync.Mutex
+	watchers map[chan *proto.AIProviderTest]struct{}
+	results  map[string]chan *proto.AIProviderTestResult
+}
+
+func NewProviderTestDispatcher() *ProviderTestDispatcher {
+	return &ProviderTestDispatcher{
+		watchers: make(map[chan *proto.AIProviderTest]struct{}),
+		results:  make(map[string]chan *proto.AIProviderTestResult),
+	}
+}
+
+// Dispatch sends provider to every watching gateway and returns the first
+// result reported. It returns [ErrNoGatewayConnected] when no gateway received
+// the test, and the context error when none reports before ctx ends.
+//
+// SECURITY: provider carries plaintext API keys. Do not log it.
+func (d *ProviderTestDispatcher) Dispatch(ctx context.Context, provider *proto.AIProvider) (*proto.AIProviderTestResult, error) {
+	test := &proto.AIProviderTest{Id: uuid.NewString(), Provider: provider}
+	result := make(chan *proto.AIProviderTestResult, 1)
+
+	d.mu.Lock()
+	sent := false
+	for watcher := range d.watchers {
+		select {
+		case watcher <- test:
+			sent = true
+		default:
+		}
+	}
+	if sent {
+		d.results[test.Id] = result
+	}
+	d.mu.Unlock()
+	if !sent {
+		return nil, ErrNoGatewayConnected
+	}
+	defer func() {
+		d.mu.Lock()
+		delete(d.results, test.Id)
+		d.mu.Unlock()
+	}()
+
+	select {
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case res := <-result:
+		return res, nil
+	}
+}
+
+// watch registers a gateway for tests until the returned function is called.
+func (d *ProviderTestDispatcher) watch() (<-chan *proto.AIProviderTest, func()) {
+	tests := make(chan *proto.AIProviderTest, providerTestBuffer)
+	d.mu.Lock()
+	d.watchers[tests] = struct{}{}
+	d.mu.Unlock()
+	return tests, func() {
+		d.mu.Lock()
+		delete(d.watchers, tests)
+		d.mu.Unlock()
+	}
+}
+
+// report completes the test with the given ID. Only the first result counts;
+// later results and results for unknown tests are dropped.
+func (d *ProviderTestDispatcher) report(id string, result *proto.AIProviderTestResult) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	select {
+	case d.results[id] <- result:
+	default:
+	}
+}

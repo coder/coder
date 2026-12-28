@@ -51,6 +51,12 @@ service ProviderConfigurator {
   // server emits one signal immediately on subscribe so a client that
   // connected after the last change still converges.
   rpc WatchAIProviders(WatchAIProvidersRequest) returns (stream WatchAIProvidersResponse);
+  // WatchAIProviderTests streams provider connection tests for the gateway
+  // to run. The gateway reports each outcome with ReportAIProviderTestResult.
+  rpc WatchAIProviderTests(WatchAIProviderTestsRequest) returns (stream AIProviderTest);
+  // ReportAIProviderTestResult reports the outcome of a test received from
+  // WatchAIProviderTests.
+  rpc ReportAIProviderTestResult(ReportAIProviderTestResultRequest) returns (ReportAIProviderTestResultResponse);
 }
 
 message RecordInterceptionRequest {
@@ -240,6 +246,42 @@ message WatchAIProvidersRequest {}
 
 // WatchAIProvidersResponse is an intentionally empty change signal.
 message WatchAIProvidersResponse {}
+
+message WatchAIProviderTestsRequest {}
+
+// AIProviderTest asks the gateway to check that a provider reaches its
+// upstream, without adding it to the gateway's provider set.
+message AIProviderTest {
+  string id = 1; // UUID.
+  // provider may be unsaved. It carries plaintext keys.
+  AIProvider provider = 2;
+}
+
+message AIProviderTestResult {
+  enum Status {
+    STATUS_UNSPECIFIED = 0;
+    OK = 1;
+    // UNREACHABLE means the upstream did not answer.
+    UNREACHABLE = 2;
+    CREDENTIALS_REJECTED = 3;
+    // PROVIDER_ERROR means the provider could not be built, or the upstream
+    // answered with any other error.
+    PROVIDER_ERROR = 4;
+  }
+  Status status = 1;
+  // upstream_status_code is 0 when the upstream did not answer.
+  int32 upstream_status_code = 2;
+  // message is a short description for an admin. It never carries the
+  // upstream response body.
+  string message = 3;
+}
+
+message ReportAIProviderTestResultRequest {
+  string id = 1; // AIProviderTest.id.
+  AIProviderTestResult result = 2;
+}
+
+message ReportAIProviderTestResultResponse {}
 
 message AIProvider {
   string name = 1;
