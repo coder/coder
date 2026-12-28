@@ -66,32 +66,11 @@ export const UserDropdown: React.FC<UserDropdownProps> = ({
 
 	return (
 		<DropdownMenu>
-			<DropdownMenuTrigger asChild>
-				<button
-					type="button"
-					className={cn(
-						"relative bg-transparent cursor-pointer p-0",
-						avatarSize === "sm" &&
-							"size-6 rounded-sm focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-content-link",
-					)}
-				>
-					<Avatar
-						fallback={user.username}
-						src={user.avatar_url}
-						size={avatarSize}
-						className={avatarSize === "sm" ? "rounded-sm" : undefined}
-					/>
-					<span className="sr-only">
-						{indicator ? `User menu. ${indicator.label}` : "User menu"}
-					</span>
-					{indicator && (
-						<SeverityBadge
-							indicator={indicator}
-							className="absolute -top-2 -right-2"
-						/>
-					)}
-				</button>
-			</DropdownMenuTrigger>
+			<UserDropdownTrigger
+				user={user}
+				avatarSize={avatarSize}
+				indicator={indicator}
+			/>
 
 			<DropdownMenuContent align="end" className="w-65">
 				<UserDropdownContent
@@ -141,3 +120,44 @@ export const UserDropdown: React.FC<UserDropdownProps> = ({
 		</DropdownMenu>
 	);
 };
+
+type UserDropdownTriggerProps = {
+	user: TypesGen.User;
+	avatarSize: "sm" | "lg";
+	indicator:
+		| React.ComponentProps<typeof SeverityBadge>["indicator"]
+		| undefined;
+};
+
+const UserDropdownTrigger: React.FC<UserDropdownTriggerProps> = ({
+	user,
+	avatarSize,
+	indicator,
+}) => (
+	<DropdownMenuTrigger asChild>
+		<button
+			type="button"
+			className={cn(
+				"relative bg-transparent cursor-pointer p-0",
+				avatarSize === "sm" &&
+					"size-6 rounded-sm focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-content-link",
+			)}
+		>
+			<Avatar
+				fallback={user.username}
+				src={user.avatar_url}
+				size={avatarSize}
+				className={avatarSize === "sm" ? "rounded-sm" : undefined}
+			/>
+			<span className="sr-only">
+				{indicator ? `User menu. ${indicator.label}` : "User menu"}
+			</span>
+			{indicator && (
+				<SeverityBadge
+					indicator={indicator}
+					className="absolute -top-2 -right-2"
+				/>
+			)}
+		</button>
+	</DropdownMenuTrigger>
+);

@@ -7,8 +7,8 @@ import type {
 	UpdateInboxNotificationReadStatusResponse,
 } from "#/api/typesGenerated";
 import { toast } from "#/components/Toaster/toast";
-import type { InboxButtonVariant } from "./InboxButton";
 import { createStreamNotice } from "#/utils/streamNotice";
+import type { InboxButtonVariant } from "./InboxButton";
 import { InboxPopover } from "./InboxPopover";
 
 /** Query key for loaded inbox rows, including live rows and "load more" pages. */
