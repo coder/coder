@@ -1779,7 +1779,8 @@ type sqlcQuerier interface {
 	// again. Rows lock in automation_id order.
 	ResetChatAutomationMCPSubscriptions(ctx context.Context, mcpServerConfigID uuid.UUID) error
 	// Accepts or rejects the waiting proposal. No row is returned when no
-	// proposal waits.
+	// proposal waits. A proposal holds one summary on each line, one for every
+	// edit that was made to it.
 	ResolveTemplateDraftProposal(ctx context.Context, arg ResolveTemplateDraftProposalParams) (TemplateDraft, error)
 	// Retires an active model. Returns no rows when the model is not active.
 	RetireAIModel(ctx context.Context, id uuid.UUID) (AIModel, error)

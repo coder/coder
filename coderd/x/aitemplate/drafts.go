@@ -14,6 +14,7 @@ import (
 	"errors"
 	"io"
 	"path"
+	"slices"
 	"sort"
 	"strings"
 
@@ -185,7 +186,7 @@ func (d *Drafts) writeProposal(ctx context.Context, draft database.TemplateDraft
 	updated, err := d.DB.SetTemplateDraftProposal(ctx, database.SetTemplateDraftProposalParams{
 		ChatID:                 draft.ChatID,
 		ProposalFileID:         proposalFileID,
-		ProposalSummary:        strings.TrimSpace(summary),
+		ProposalSummary:        addSummary(draft, summary),
 		ExpectedProposalFileID: draft.ProposalFileID,
 		UpdatedAt:              dbtime.Now(),
 	})
@@ -266,6 +267,22 @@ func (d *Drafts) Diff(ctx context.Context, chatID uuid.UUID) ([]FileDiff, error)
 	}
 	sort.Slice(diffs, func(i, j int) bool { return diffs[i].Path < diffs[j].Path })
 	return diffs, nil
+}
+
+// addSummary returns the summaries of the proposal after one more edit, one
+// on each line. An edit on a proposal that already waits adds to it, so its
+// summary is kept beside the earlier ones. Replacing them would leave
+// changes out of the version message.
+func addSummary(draft database.TemplateDraft, summary string) string {
+	summary = strings.Join(strings.Fields(summary), " ")
+	if !draft.ProposalFileID.Valid || draft.ProposalSummary == "" {
+		return summary
+	}
+	earlier := strings.Split(draft.ProposalSummary, "\n")
+	if summary == "" || slices.Contains(earlier, summary) {
+		return draft.ProposalSummary
+	}
+	return draft.ProposalSummary + "\n" + summary
 }
 
 // Accept makes the waiting proposal the accepted files. It fails with

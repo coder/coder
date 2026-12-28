@@ -34493,7 +34493,7 @@ SET
 	END,
 	proposal_file_id = NULL,
 	accepted_summaries = CASE
-		WHEN $1 :: boolean AND proposal_summary <> '' THEN array_append(accepted_summaries, proposal_summary)
+		WHEN $1 :: boolean AND proposal_summary <> '' THEN accepted_summaries || string_to_array(proposal_summary, E'\n')
 		ELSE accepted_summaries
 	END,
 	proposal_summary = '',
@@ -34512,7 +34512,8 @@ type ResolveTemplateDraftProposalParams struct {
 }
 
 // Accepts or rejects the waiting proposal. No row is returned when no
-// proposal waits.
+// proposal waits. A proposal holds one summary on each line, one for every
+// edit that was made to it.
 func (q *sqlQuerier) ResolveTemplateDraftProposal(ctx context.Context, arg ResolveTemplateDraftProposalParams) (TemplateDraft, error) {
 	row := q.db.QueryRowContext(ctx, resolveTemplateDraftProposal, arg.Accept, arg.UpdatedAt, arg.ChatID)
 	var i TemplateDraft
