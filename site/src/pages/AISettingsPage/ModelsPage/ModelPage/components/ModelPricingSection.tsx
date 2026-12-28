@@ -55,8 +55,8 @@ export const ModelPricingSection: React.FC<ModelPricingSectionProps> = ({
 				<PriceTable
 					label={
 						pricing.source === "custom"
-							? "Inherited site-wide price (custom)"
-							: "Inherited site-wide price (default)"
+							? "Inherited deployment price (custom)"
+							: "Inherited deployment price (default)"
 					}
 					price={pricing.price}
 				/>
@@ -66,10 +66,13 @@ export const ModelPricingSection: React.FC<ModelPricingSectionProps> = ({
 				<>
 					<p className="m-0 text-sm text-content-secondary">
 						The organization price is used as a whole. Prices it leaves unset
-						aren't filled in from the site-wide price.
+						aren't filled in from the deployment price.
 					</p>
 					{pricing.siteWidePrice && (
-						<PriceTable label="Site-wide price" price={pricing.siteWidePrice} />
+						<PriceTable
+							label="Deployment price"
+							price={pricing.siteWidePrice}
+						/>
 					)}
 				</>
 			)}
@@ -98,7 +101,7 @@ const OrganizationPriceEditor: React.FC<OrganizationPriceEditorProps> = ({
 			{!orgPrice && (
 				<p className="m-0 text-sm text-content-secondary">
 					{siteWidePrice
-						? "Set a price to use for this model in this organization instead of the site-wide price."
+						? "Set a price to use for this model in this organization instead of the deployment price."
 						: "Set a price to use for this model in this organization."}
 				</p>
 			)}

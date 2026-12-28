@@ -76,7 +76,7 @@ export const OrgPriceFields: React.FC<{
 				<Alert severity="warning">
 					<AlertDescription>
 						{unpriced === 1 ? "1 field" : `${unpriced} fields`} will be
-						unpriced. Leave all blank to use the site-wide price.
+						unpriced. Leave all blank to use the deployment price.
 					</AlertDescription>
 				</Alert>
 			)}
