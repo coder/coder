@@ -9,13 +9,21 @@ import { isSortable } from "@dnd-kit/react/sortable";
 import { cn } from "cn";
 import {
 	FoldersIcon,
+	RotateCwFadingClockIcon,
 	SearchIcon,
 	SettingsIcon,
 	SquarePenIcon,
 } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "react-query";
-import { Link, type Location, NavLink, useNavigate } from "react-router";
+import {
+	Link,
+	type Location,
+	NavLink,
+	useLocation,
+	useMatch,
+	useNavigate,
+} from "react-router";
 import { getErrorMessage } from "#/api/errors";
 import type { ChatProjectWithSummary } from "#/api/queries/chatProjects";
 import { cachedChat, reorderPinnedChat } from "#/api/queries/chats";
@@ -32,6 +40,7 @@ import {
 	TooltipContent,
 	TooltipTrigger,
 } from "#/components/Tooltip/Tooltip";
+import { useDashboard } from "#/modules/dashboard/useDashboard";
 import { getOSKey, isMac } from "#/utils/platform";
 import {
 	AGENT_CHAT_STATUS_GROUP_ORDER,
@@ -580,6 +589,7 @@ export const ChatsPanel: React.FC<ChatsPanelProps> = ({
 						to={{ pathname: "/agents/projects", search: locationSearch }}
 					/>
 				)}
+				<AutomationsNavItem />
 				{onOpenSearchDialog && (
 					<SettingsNavItem
 						icon={SearchIcon}
@@ -845,5 +855,27 @@ export const ChatsPanel: React.FC<ChatsPanelProps> = ({
 			</div>
 			<UserSidebarFooter />
 		</div>
+	);
+};
+
+const AutomationsNavItem: React.FC = () => {
+	const { experiments } = useDashboard();
+	const location = useLocation();
+	const isActive = useMatch("/agents/automations/*") !== null;
+
+	if (!experiments.includes("chat-automations")) {
+		return null;
+	}
+
+	return (
+		<SettingsNavItem
+			icon={RotateCwFadingClockIcon}
+			label="Automations"
+			active={isActive}
+			to={{
+				pathname: "/agents/automations",
+				search: normalizeLocationSearch(location.search),
+			}}
+		/>
 	);
 };

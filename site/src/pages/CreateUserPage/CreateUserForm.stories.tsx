@@ -1,6 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { action } from "storybook/actions";
-import { expect, screen, userEvent, within } from "storybook/test";
+import { expect, screen, spyOn, userEvent, within } from "storybook/test";
+import { API } from "#/api/api";
 import { permittedOrganizationsKey } from "#/api/queries/organizations";
 import {
 	assignableRole,
@@ -51,14 +52,16 @@ export const ServiceAccountRequiresPremium: Story = {
 	},
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
-		await userEvent.click(canvas.getByRole("combobox", { name: "Login type" }));
+		await userEvent.click(
+			canvas.getByRole("combobox", { name: "Login type *" }),
+		);
 	},
 };
 
 export const LoginTypeKeyboardFocus: Story = {
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
-		canvas.getByRole("combobox", { name: "Login type" }).focus();
+		canvas.getByRole("combobox", { name: "Login type *" }).focus();
 		await userEvent.keyboard("{Enter}");
 		await screen.findByRole("listbox");
 		await userEvent.keyboard("{ArrowDown}");
@@ -73,7 +76,9 @@ export const KeepsEmailForExternalLogin: Story = {
 		const canvas = within(canvasElement);
 		const email = canvas.getByLabelText(/email/i);
 		await userEvent.type(email, "someone@coder.com");
-		await userEvent.click(canvas.getByRole("combobox", { name: "Login type" }));
+		await userEvent.click(
+			canvas.getByRole("combobox", { name: "Login type *" }),
+		);
 		await userEvent.click(
 			await within(document.body).findByRole("option", {
 				name: /openID connect/i,
@@ -106,6 +111,30 @@ export const WithOrganizations: Story = {
 		await expect(organization).toHaveAttribute("aria-expanded", "false");
 		await userEvent.click(organization);
 		await expect(organization).toHaveAttribute("aria-expanded", "true");
+	},
+};
+
+export const OrganizationsLoading: Story = {
+	args: {
+		showOrganizations: true,
+	},
+	beforeEach: () => {
+		spyOn(API, "getOrganizations").mockReturnValue(new Promise(() => {}));
+	},
+};
+
+export const OrganizationsLoadError: Story = {
+	args: {
+		showOrganizations: true,
+	},
+	beforeEach: () => {
+		spyOn(API, "getOrganizations").mockRejectedValue(
+			mockApiError({ message: "Unable to fetch organizations." }),
+		);
+	},
+	play: async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		await canvas.findByRole("button", { name: "Retry" });
 	},
 };
 

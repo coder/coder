@@ -56,20 +56,27 @@ export const WorkspaceAgentLogSection: React.FC<
 	}
 
 	return (
-		<AgentStartupLogs key={agent.id} agent={agent} isCallRunning={isRunning} />
+		<AgentStartupLogs
+			key={agent.id}
+			agent={agent}
+			workspaceId={workspace.id}
+			isCallRunning={isRunning}
+		/>
 	);
 };
 
 type AgentStartupLogsProps = {
 	agent: WorkspaceAgent;
+	workspaceId: string;
 	isCallRunning: boolean;
 };
 
 const AgentStartupLogs: React.FC<AgentStartupLogsProps> = ({
 	agent,
+	workspaceId,
 	isCallRunning,
 }) => {
-	const logs = useAgentLogs({ agentId: agent.id });
+	const logs = useAgentLogs({ agentId: agent.id, workspaceId });
 
 	const lines = logs.map<Line>((log) => ({
 		id: log.id,

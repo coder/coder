@@ -3,7 +3,6 @@ import { useQuery } from "react-query";
 import type { UrlTransform } from "streamdown";
 import { preferenceSettings } from "#/api/queries/users";
 import type * as TypesGen from "#/api/typesGenerated";
-import type { ThinkingDisplayMode } from "#/api/typesGenerated";
 import { ReadFilesTool } from "../ChatElements/tools/ReadFilesTool";
 import {
 	getReadFileToolData,
@@ -16,7 +15,11 @@ import {
 	AttachmentBlock,
 	type PreviewTextAttachment,
 } from "./AttachmentBlocks";
-import { type BlockRow, prepareBlockRows } from "./blockRows";
+import {
+	type BlockRow,
+	prepareBlockRows,
+	type StepBlockRow,
+} from "./blockRows";
 import { ReasoningDisclosure, ResponseBlock } from "./MessageText";
 import type { MergedTool, RenderBlock } from "./types";
 
@@ -50,49 +53,46 @@ const ReadFileTimelineBlock = memo<{
 	);
 });
 
-type BlockRowEnvironment = {
+/** Rendering context shared by transcript and preview steps, without action handlers. */
+export type StepListEnvironment = {
 	organizationId: string;
 	subagentTitles: Map<string, string>;
 	subagentVariants: Map<string, SubagentVariant>;
 	showDesktopPreviews?: boolean;
 	subagentStatusOverrides?: Map<string, TypesGen.ChatStatus>;
 	mcpServers: readonly TypesGen.MCPServerConfig[];
-	onImageClick: (src: string, trigger: HTMLButtonElement) => void;
-	onTextFileClick: (
-		attachment: PreviewTextAttachment,
-		trigger: HTMLButtonElement,
-	) => void;
+	urlTransform: UrlTransform;
+};
+
+type StepRowEnvironment = StepListEnvironment & {
+	isStreaming: boolean;
+	preferences?: TypesGen.UserPreferenceSettings;
 	onImplementPlan?: () => Promise<void> | void;
 	onSendAskUserQuestionResponse?: (message: string) => Promise<void> | void;
 	isChatCompleted?: boolean;
 	latestAskUserQuestionToolId?: string;
 	askUserQuestionResponseTextByToolId?: ReadonlyMap<string, string>;
+	hasUserResponseAfterAskQuestion?: boolean;
+};
+
+type BlockRowEnvironment = StepRowEnvironment & {
 	hasUserResponseAfterAskQuestion: boolean;
-	urlTransform: UrlTransform;
-	thinkingDisplayMode: ThinkingDisplayMode;
-	shellToolDisplayMode: TypesGen.AgentDisplayMode;
-	codeDiffDisplayMode: TypesGen.AgentDisplayMode;
+	onImageClick: (src: string, trigger: HTMLButtonElement) => void;
+	onTextFileClick: (
+		attachment: PreviewTextAttachment,
+		trigger: HTMLButtonElement,
+	) => void;
 };
 
-type MessageBlockRowProps = {
-	row: BlockRow;
-	environment: BlockRowEnvironment;
+type StepRowProps = {
+	row: StepBlockRow;
+	environment: StepRowEnvironment;
 };
 
-const MessageBlockRow: React.FC<MessageBlockRowProps> = ({
-	row,
-	environment,
-}) => {
+/** Renders a reasoning, read, or tool step in the transcript or its preview. */
+export const StepRow: React.FC<StepRowProps> = ({ row, environment }) => {
+	const { preferences } = environment;
 	switch (row.type) {
-		case "response":
-			return (
-				<ResponseBlock
-					text={row.text}
-					isStreaming={row.isStreaming}
-					streamKey={row.key}
-					urlTransform={environment.urlTransform}
-				/>
-			);
 		case "thinking":
 			return (
 				<ReasoningDisclosure
@@ -100,27 +100,7 @@ const MessageBlockRow: React.FC<MessageBlockRowProps> = ({
 					text={row.text}
 					isStreaming={row.isStreaming}
 					urlTransform={environment.urlTransform}
-					thinkingDisplayMode={environment.thinkingDisplayMode}
-				/>
-			);
-		case "file-reference":
-			return (
-				<div className="my-1 flex items-start gap-2 rounded-md border border-content-link/20 bg-content-link/5 px-2.5 py-1.5">
-					<span className="shrink-0 text-xs text-content-link">
-						{row.block.file_name}:
-						{row.block.start_line === row.block.end_line
-							? row.block.start_line
-							: `${row.block.start_line}\u2013${row.block.end_line}`}
-					</span>
-				</div>
-			);
-		case "file":
-			return (
-				<AttachmentBlock
-					block={row.block}
-					onImageClick={environment.onImageClick}
-					onTextFileClick={environment.onTextFileClick}
-					framePreview
+					thinkingDisplayMode={preferences?.thinking_display_mode || "auto"}
 				/>
 			);
 		case "reads":
@@ -138,12 +118,18 @@ const MessageBlockRow: React.FC<MessageBlockRowProps> = ({
 					isError={tool.isError}
 					isMedia={tool.isMedia}
 					killedBySignal={tool.killedBySignal}
-					shellToolDisplayMode={environment.shellToolDisplayMode}
-					codeDiffDisplayMode={environment.codeDiffDisplayMode}
+					shellToolDisplayMode={
+						preferences?.shell_tool_display_mode || "always_collapsed"
+					}
+					codeDiffDisplayMode={preferences?.code_diff_display_mode || "auto"}
 					subagentTitles={environment.subagentTitles}
 					subagentVariants={environment.subagentVariants}
 					showDesktopPreviews={environment.showDesktopPreviews}
-					subagentStatusOverrides={environment.subagentStatusOverrides}
+					subagentStatusOverrides={
+						environment.isStreaming
+							? environment.subagentStatusOverrides
+							: undefined
+					}
 					mcpServerConfigId={tool.mcpServerConfigId}
 					mcpServers={environment.mcpServers}
 					onImplementPlan={environment.onImplementPlan}
@@ -174,14 +160,54 @@ const MessageBlockRow: React.FC<MessageBlockRowProps> = ({
 	}
 };
 
+type MessageBlockRowProps = {
+	row: BlockRow;
+	environment: BlockRowEnvironment;
+};
+
+const MessageBlockRow: React.FC<MessageBlockRowProps> = ({
+	row,
+	environment,
+}) => {
+	switch (row.type) {
+		case "response":
+			return (
+				<ResponseBlock
+					text={row.text}
+					isStreaming={row.isStreaming}
+					streamKey={row.key}
+					urlTransform={environment.urlTransform}
+				/>
+			);
+		case "file-reference":
+			return (
+				<div className="my-1 flex items-start gap-2 rounded-md border border-content-link/20 bg-content-link/5 px-2.5 py-1.5">
+					<span className="shrink-0 text-xs text-content-link">
+						{row.block.file_name}:
+						{row.block.start_line === row.block.end_line
+							? row.block.start_line
+							: `${row.block.start_line}\u2013${row.block.end_line}`}
+					</span>
+				</div>
+			);
+		case "file":
+			return (
+				<AttachmentBlock
+					block={row.block}
+					onImageClick={environment.onImageClick}
+					onTextFileClick={environment.onTextFileClick}
+					framePreview
+				/>
+			);
+		default:
+			return <StepRow row={row} environment={environment} />;
+	}
+};
+
 /** A message's blocks and tools, with what their rows render with. */
-export type BlockListProps = Omit<
-	BlockRowEnvironment,
-	"thinkingDisplayMode" | "shellToolDisplayMode" | "codeDiffDisplayMode"
-> & {
+export type BlockListProps = Omit<BlockRowEnvironment, "preferences"> & {
 	blocks: readonly RenderBlock[];
 	tools: readonly MergedTool[];
-	isStreaming: boolean;
 };
 
 /**
@@ -192,18 +218,10 @@ export const BlockList: React.FC<BlockListProps> = ({
 	blocks,
 	tools,
 	isStreaming,
-	subagentStatusOverrides,
 	...environment
 }) => {
-	const prefQuery = useQuery(preferenceSettings());
-	const rowEnvironment: BlockRowEnvironment = {
-		...environment,
-		subagentStatusOverrides: isStreaming ? subagentStatusOverrides : undefined,
-		thinkingDisplayMode: prefQuery.data?.thinking_display_mode || "auto",
-		shellToolDisplayMode:
-			prefQuery.data?.shell_tool_display_mode || "always_collapsed",
-		codeDiffDisplayMode: prefQuery.data?.code_diff_display_mode || "auto",
-	};
+	const preferences = useQuery(preferenceSettings()).data;
+	const rowEnvironment = { ...environment, isStreaming, preferences };
 
 	return (
 		<>

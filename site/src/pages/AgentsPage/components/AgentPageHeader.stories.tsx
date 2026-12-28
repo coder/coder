@@ -192,6 +192,7 @@ export const MobileSectionSwitcher: Story = {
 	render: () => <HeaderStateHarness />,
 	parameters: {
 		layout: "fullscreen",
+		experiments: ["chat-automations"],
 		viewport: { defaultViewport: "shortMobile256" },
 		pixel: { matrix: pixelWithPhone },
 		reactRouter: {

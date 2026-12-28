@@ -7,6 +7,7 @@ import {
 } from "react-query";
 import { useOutletContext } from "react-router";
 import { getErrorMessage } from "#/api/errors";
+import { chatAutomations } from "#/api/queries/chatAutomations";
 import { chatCost } from "#/api/queries/chats";
 import {
 	preferenceSettings,
@@ -17,14 +18,15 @@ import type {
 	ChatCost,
 	Workspace,
 	WorkspaceAgent,
-	WorkspaceAgentRepoChanges,
 } from "#/api/typesGenerated";
 import { toast } from "#/components/Toaster/toast";
 import { useAuthenticated } from "#/hooks/useAuthenticated";
 import { useTime } from "#/hooks/useTime";
+import { useDashboard } from "#/modules/dashboard/useDashboard";
 import { useFeatureVisibility } from "#/modules/dashboard/useFeatureVisibility";
 import type { AgentsPageOutletContext } from "../AgentsPageLayout";
 import { useChatAttachments } from "../hooks/useChatAttachments";
+import type { UseGitWatcherResult } from "../hooks/useGitWatcher";
 import { getOverviewAttachments } from "../utils/overviewAttachments";
 import {
 	getPersistedCollapsedSections,
@@ -58,7 +60,7 @@ type ChatOverviewCardProps = {
 	workspaceAgent: WorkspaceAgent | undefined;
 	/** The chat has a workspace, but it could not be loaded. */
 	isWorkspaceUnavailable: boolean;
-	repositories: ReadonlyMap<string, WorkspaceAgentRepoChanges>;
+	gitWatcher: Pick<UseGitWatcherResult, "repositories" | "staleRepoRoots">;
 	hasMoreMessages: boolean;
 	onOpenTarget: (target: OverviewTarget) => void;
 };
@@ -75,10 +77,11 @@ export const ChatOverviewCard: React.FC<ChatOverviewCardProps> = ({
 	workspace,
 	workspaceAgent,
 	isWorkspaceUnavailable,
-	repositories,
+	gitWatcher,
 	hasMoreMessages,
 	onOpenTarget,
 }) => {
+	const automations = useOverviewAutomations(chat);
 	const showCost = Boolean(useFeatureVisibility().aibridge);
 	const costQuery = useQuery({
 		...chatCost(getChatCostTreeID(chat) ?? chat.id),
@@ -132,6 +135,7 @@ export const ChatOverviewCard: React.FC<ChatOverviewCardProps> = ({
 		Boolean(chat.workspace_id) && !workspace && !isWorkspaceUnavailable;
 
 	const overview: ChatOverview = {
+		automations: automations.data,
 		cost: getOverviewCost(showCost, costQuery),
 		isSubagent: Boolean(chat.parent_chat_id),
 		workspace: getOverviewWorkspace(
@@ -140,14 +144,7 @@ export const ChatOverviewCard: React.FC<ChatOverviewCardProps> = ({
 			isWorkspaceUnavailable,
 			now,
 		),
-		repos: [...repositories]
-			.map(([root, repo]) => ({
-				root,
-				name: repoLabel(root),
-				branch: repo.branch.trim(),
-				...countRepoChanges(repo),
-			}))
-			.sort((a, b) => a.root.localeCompare(b.root)),
+		repos: getOverviewRepos(gitWatcher),
 		branches: chat.diff_statuses ?? [],
 		primaryBranch: chat.diff_status,
 		subagents: (activeChatChildren ?? chat.children).map((child) => ({
@@ -163,11 +160,12 @@ export const ChatOverviewCard: React.FC<ChatOverviewCardProps> = ({
 			ref={ref}
 			id={id}
 			overview={overview}
-			isLoading={
-				(showCost && costQuery.isPending) ||
-				isWorkspaceLoading ||
-				earlierAttachmentsRequest.isLoading
-			}
+			isLoading={[
+				showCost && costQuery.isPending,
+				automations.isPending,
+				isWorkspaceLoading,
+				earlierAttachmentsRequest.isLoading,
+			].some(Boolean)}
 			sectionOrder={resolveOverviewSectionOrder(storedSectionOrder ?? [])}
 			onReorderSections={
 				// A move saves the whole order, so it waits for the saved one.
@@ -182,6 +180,39 @@ export const ChatOverviewCard: React.FC<ChatOverviewCardProps> = ({
 			className={chatOverviewCardPositionClassName}
 		/>
 	);
+};
+
+const useOverviewAutomations = (chat: Chat) => {
+	const enabled = useDashboard().experiments.includes("chat-automations");
+	const query = useQuery({
+		...chatAutomations(chat.organization_id, {}),
+		enabled,
+		select: (items) =>
+			items
+				.filter(
+					(item) =>
+						item.target_chat_id === chat.id || item.id === chat.automation_id,
+				)
+				.map(({ id, organization_id, name, enabled, kind }) => ({
+					id,
+					name,
+					enabled,
+					organization_id,
+					kind,
+					createdChat: id === chat.automation_id,
+				})),
+	});
+	// Keep the failure and retry control visible while a retry is pending.
+	const failure: ChatOverview["automations"] =
+		query.errorUpdatedAt > 0
+			? {
+					status: "unavailable",
+					isRetrying: query.isFetching,
+					retry: query.refetch,
+				}
+			: undefined;
+	const data = enabled ? (query.data ?? failure) : undefined;
+	return { data, isPending: enabled && query.isPending && data === undefined };
 };
 
 /**
@@ -203,6 +234,24 @@ export const getOverviewCost = (
 	// zero rather than nothing.
 	return data.request_count === 0 ? undefined : data;
 };
+
+const getOverviewRepos = ({
+	repositories,
+	staleRepoRoots,
+}: ChatOverviewCardProps["gitWatcher"]): ChatOverview["repos"] =>
+	(staleRepoRoots ?? [...repositories.keys()])
+		.toSorted((a, b) => a.localeCompare(b))
+		.map((root) => {
+			const repo = staleRepoRoots ? undefined : repositories.get(root);
+			const name = repoLabel(root);
+			if (!repo) return { root, name, lastKnown: true };
+			return {
+				root,
+				name,
+				branch: repo.branch.trim(),
+				...countRepoChanges(repo),
+			};
+		});
 
 const getOverviewWorkspace = (
 	workspace: Workspace | undefined,

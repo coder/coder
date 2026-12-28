@@ -15,7 +15,7 @@ import {
 	useParams,
 	useSearchParams,
 } from "react-router";
-import { watchChats } from "#/api/api";
+import { watchChats } from "#/api/browserStreams";
 import { getErrorMessage } from "#/api/errors";
 import { chatProjectSummariesKey } from "#/api/queries/chatProjects";
 import {
@@ -579,13 +579,12 @@ const AgentsPageLayout: React.FC = () => {
 
 	// Mobile can't fit the sidebar nav and content side by side,
 	// so we show one or the other depending on the route depth.
-	const sidebarView = sidebarViewFromPath(location.pathname);
-	const isSettingsPanel = isSettingsView(sidebarView);
-	const isSettingsIndex = isSettingsPanel && !sidebarView.section;
-	const isSettingsDetail = isSettingsPanel && Boolean(sidebarView.section);
-	const isProjectsRoute =
-		!isSettingsPanel &&
-		(sidebarView.projectId !== undefined || Boolean(sidebarView.projectsPage));
+	const {
+		isSettingsIndex,
+		isSettingsDetail,
+		isProjectsRoute,
+		isMainPanelContents,
+	} = getSidebarLayoutState(location.pathname, agentId);
 
 	// The sidebar expects plain string error messages, but the outlet
 	// context carries structured ChatDetailError objects.
@@ -630,11 +629,10 @@ const AgentsPageLayout: React.FC = () => {
 					"sm:h-full sm:min-h-0 sm:border-b-0",
 					agentId
 						? "hidden sm:block shrink-0 h-[42dvh] min-h-60 border-b"
-						: isSettingsDetail || isProjectsRoute
+						: isSettingsDetail || isProjectsRoute || isNewChatScreen
 							? "hidden sm:block shrink-0"
 							: "order-2 sm:order-0 flex-1 min-h-60 border-b sm:flex-none sm:border-t-0 sm:border-b-0",
 					isMobileChatList && "min-h-0 sm:min-h-60",
-					isNewChatScreen && "hidden sm:block shrink-0",
 					isSidebarCollapsed && "sm:hidden",
 				)}
 			>
@@ -675,11 +673,7 @@ const AgentsPageLayout: React.FC = () => {
 				className={cn(
 					"relative min-h-0 min-w-0 flex-1 flex-col bg-surface-primary",
 					isSettingsIndex ? "hidden sm:flex" : "flex",
-					!agentId &&
-						!isProjectsRoute &&
-						!isSettingsDetail &&
-						sidebarView.panel === "chats" &&
-						"contents sm:flex sm:flex-1 sm:flex-col",
+					isMainPanelContents && "contents sm:flex sm:flex-1 sm:flex-col",
 				)}
 			>
 				<Outlet context={outletContextValue} />
@@ -687,4 +681,29 @@ const AgentsPageLayout: React.FC = () => {
 		</div>
 	);
 };
+
+const getSidebarLayoutState = (
+	pathname: string,
+	agentId: string | undefined,
+) => {
+	const sidebarView = sidebarViewFromPath(pathname);
+	const isSettingsPanel = isSettingsView(sidebarView);
+	const isSettingsIndex = isSettingsPanel && !sidebarView.section;
+	const isSettingsDetail = isSettingsPanel && Boolean(sidebarView.section);
+	const isProjectsRoute =
+		!isSettingsPanel &&
+		(sidebarView.projectId !== undefined || Boolean(sidebarView.projectsPage));
+
+	return {
+		isSettingsIndex,
+		isSettingsDetail,
+		isProjectsRoute,
+		isMainPanelContents:
+			!agentId &&
+			!isProjectsRoute &&
+			!isSettingsDetail &&
+			sidebarView.panel === "chats",
+	};
+};
+
 export default AgentsPageLayout;

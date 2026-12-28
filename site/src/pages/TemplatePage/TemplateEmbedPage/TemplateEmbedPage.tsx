@@ -1,5 +1,5 @@
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
-import { API } from "#/api/api";
+import { templateVersionDynamicParameters } from "#/api/browserStreams";
 import { DetailedError } from "#/api/errors";
 import type {
 	DynamicParametersRequest,
@@ -45,7 +45,7 @@ const TemplateEmbedPage: React.FC = () => {
 			return;
 		}
 
-		const socket = API.templateVersionDynamicParameters(
+		const socket = templateVersionDynamicParameters(
 			template.active_version_id,
 			me.id,
 			{

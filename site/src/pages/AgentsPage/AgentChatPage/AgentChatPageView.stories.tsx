@@ -28,10 +28,14 @@ import {
 	MockChatQueuedMessageUnderEdit,
 } from "#/testHelpers/chatEntities";
 import {
+	MockBuildInfo,
 	MockDefaultOrganization,
+	MockDeploymentConfig,
+	MockDeploymentSSH,
 	MockGroup,
 	MockOrganizationMember,
 	MockOrganizationMember2,
+	MockUserAppearanceSettings,
 	MockUserChatCompactionThresholds,
 	MockUserOwner,
 	MockUserPreferenceSettings,
@@ -158,6 +162,24 @@ const meta: Meta<typeof AgentChatPageView> = {
 	title: "pages/AgentsPage/AgentChatPageView",
 	component: AgentChatPageView,
 	beforeEach: () => {
+		spyOn(API, "getBuildInfo").mockResolvedValue(MockBuildInfo);
+		spyOn(API, "getAppearanceSettings").mockResolvedValue(
+			MockUserAppearanceSettings,
+		);
+		spyOn(API, "getDeploymentConfig").mockResolvedValue(MockDeploymentConfig);
+		spyOn(API, "getDeploymentSSHConfig").mockResolvedValue(MockDeploymentSSH);
+		spyOn(API, "getWorkspaces").mockResolvedValue({ workspaces: [], count: 0 });
+		spyOn(API.experimental, "getChatPrompts").mockResolvedValue({
+			prompts: [],
+		});
+		spyOn(
+			API.experimental,
+			"getOrganizationChatModelOverrides",
+		).mockResolvedValue({ overrides: [] });
+		spyOn(API.experimental, "getChatDebugRuns").mockResolvedValue([]);
+		spyOn(API.experimental, "getChatDiffContents").mockResolvedValue({
+			chat_id: AGENT_ID,
+		});
 		spyOn(API, "checkAuthorization").mockResolvedValue({
 			canShareChat: false,
 		});
@@ -870,9 +892,9 @@ const mockOverviewCardGitWatcher: React.ComponentProps<
 };
 
 const overviewCardFrame =
-	(chatWidth: number): Decorator =>
+	(chatWidth: number, chatHeight = 640): Decorator =>
 	(Story) => (
-		<div style={{ display: "flex", height: 640, width: chatWidth }}>
+		<div style={{ display: "flex", height: chatHeight, width: chatWidth }}>
 			<Story />
 		</div>
 	);
@@ -1034,6 +1056,67 @@ const mockOverviewCardTwoPullRequestsChat: Partial<TypesGen.Chat> = {
 	],
 };
 
+const mockOverviewCardManyRowsChat: Partial<TypesGen.Chat> = {
+	...mockOverviewCardTwoPullRequestsChat,
+	children: Array.from({ length: 5 }, (_, index) =>
+		buildChat({
+			id: `overview-sub-${index}`,
+			title: `Fix flaky test ${index + 1}`,
+			status: "running",
+			parent_chat_id: AGENT_ID,
+		}),
+	),
+};
+
+const mockOverviewCardManyRowsGitWatcher: React.ComponentProps<
+	typeof AgentChatPageView
+>["gitWatcher"] = {
+	...mockOverviewCardGitWatcher,
+	repositories: new Map(
+		["api", "cli", "coder", "docs", "infra", "site", "tools"].map((name) => [
+			`/home/coder/${name}`,
+			{ repo_root: `/home/coder/${name}`, branch: "main", unified_diff: "" },
+		]),
+	),
+};
+
+/** In a tall chat, the card grows to fit its rows instead of scrolling. */
+export const OverviewCardFitsRowsInTallChat: Story = {
+	decorators: [overviewCardFrame(1920 - LEFT_SIDEBAR_DEFAULT_WIDTH, 900)],
+	beforeEach: resetChatFullWidthStorage,
+	render: () => (
+		<StoryAgentChatPageView
+			store={overviewCardStore}
+			chat={mockOverviewCardManyRowsChat}
+			gitWatcher={mockOverviewCardManyRowsGitWatcher}
+		/>
+	),
+	play: async ({ canvasElement }) => {
+		await userEvent.click(
+			await within(canvasElement).findByRole("button", {
+				name: "Show 4 more repositories",
+			}),
+		);
+	},
+};
+
+/**
+ * A banner under the top bar moves the card down. The card gets shorter and
+ * scrolls, so its bottom edge stays inside the chat.
+ */
+export const OverviewCardBelowBanner: Story = {
+	decorators: [overviewCardFrame(1920 - LEFT_SIDEBAR_DEFAULT_WIDTH, 520)],
+	beforeEach: resetChatFullWidthStorage,
+	render: () => (
+		<StoryAgentChatPageView
+			store={overviewCardStore}
+			chat={mockOverviewCardManyRowsChat}
+			gitWatcher={mockOverviewCardManyRowsGitWatcher}
+			modelCatalogError={new Error("Failed to refresh available models.")}
+		/>
+	),
+};
+
 const OverviewCardWithRightPanel: React.FC = () => {
 	const [showSidebarPanel, setShowSidebarPanel] = useState(false);
 	return (
@@ -1054,9 +1137,6 @@ const OverviewCardWithRightPanel: React.FC = () => {
 export const OverviewCardOpensPullRequest: Story = {
 	decorators: [overviewCardFrame(1920 - LEFT_SIDEBAR_DEFAULT_WIDTH)],
 	beforeEach: () => {
-		spyOn(API.experimental, "getChatDiffContents").mockResolvedValue({
-			chat_id: AGENT_ID,
-		});
 		const reset = resetChatFullWidthStorage();
 		localStorage.removeItem(collapsedSectionsStorageKey);
 		localStorage.removeItem(sidebarTabStorageKey);

@@ -1,3 +1,4 @@
+import type { ChatAutomation } from "#/api/typesGenerated";
 import { debugWorkspaceBuildSearchParam } from "#/modules/workspaces/workspaceBuildDebugLink";
 import { readDeepLinkState } from "./deepLinkState";
 
@@ -67,3 +68,10 @@ export const safeBuildAgentChatPath = ({
 
 	return buildAgentChatPath({ chatId: recoverableChatIdPrefix });
 };
+
+/** Returns the editor URL for an organization-scoped automation. */
+export const buildAgentAutomationEditPath = ({
+	organization_id,
+	id,
+}: Pick<ChatAutomation, "id" | "organization_id">) =>
+	`/agents/automations/${encodeURIComponent(organization_id)}/${encodeURIComponent(id)}/edit`;

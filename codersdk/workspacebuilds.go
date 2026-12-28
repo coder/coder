@@ -94,6 +94,21 @@ type WorkspaceBuild struct {
 	MatchedProvisioners     *MatchedProvisioners `json:"matched_provisioners,omitempty" wsrelated:"latest_build.job"`
 	TemplateVersionPresetID *uuid.UUID           `json:"template_version_preset_id" format:"uuid" wsrelated:"latest_build"`
 	HasExternalAgent        *bool                `json:"has_external_agent,omitempty" wsrelated:"latest_build"`
+	// DeadlineChange explains why the deadline changed. Older servers omit it.
+	DeadlineChange *WorkspaceBuildDeadlineChange `json:"deadline_change,omitempty" wsrelated:"latest_build"`
+}
+
+// WorkspaceBuildDeadlineChange explains the last change to a build's deadline.
+type WorkspaceBuildDeadlineChange struct {
+	// Reason is null if the cause is unknown. Treat unrecognized values as null.
+	Reason *WorkspaceBuildDeadlineReason `json:"reason"`
+	// ChangedAt is when the deadline last changed, or null if unknown.
+	ChangedAt *time.Time `json:"changed_at" format:"date-time"`
+	// ChangedBy identifies the user who made the change, if known.
+	ChangedBy *MinimalUser `json:"changed_by"`
+	// Sources lists the activity that extended the deadline, busiest first.
+	// It's empty unless Reason is "activity". Ignore unknown source types.
+	Sources []WorkspaceBuildDeadlineSource `json:"sources"`
 }
 
 // WorkspaceBuildDeadlineSourceType identifies activity that changed a deadline.
@@ -113,6 +128,25 @@ const (
 	// chat uploading a file to the workspace.
 	WorkspaceBuildDeadlineSourceTypeChatWorkspaceUpload WorkspaceBuildDeadlineSourceType = "chat_workspace_upload"
 )
+
+// WorkspaceBuildDeadlineSource identifies activity that extended a deadline.
+type WorkspaceBuildDeadlineSource struct {
+	// Type is the kind of activity.
+	Type WorkspaceBuildDeadlineSourceType `json:"type"`
+	// Method describes how the app connects to the workspace.
+	Method ConnectionLogMethod `json:"method,omitempty"`
+	// AppName is the normalized session name, such as "ssh".
+	// Workspace apps use AppID instead.
+	AppName string `json:"app_name,omitempty"`
+	// AppID identifies the workspace app when Method is "workspace_app".
+	AppID *uuid.UUID `json:"app_id,omitempty" format:"uuid"`
+	// AgentID is the agent that reported the activity. It is set for app and
+	// connection sources.
+	AgentID *uuid.UUID `json:"agent_id,omitempty" format:"uuid"`
+	// DisplayName is a human-readable label, such as "VS Code". It is not a
+	// stable identifier.
+	DisplayName string `json:"display_name"`
+}
 
 // WorkspaceResource describes resources used to create a workspace, for instance:
 // containers, images, volumes.

@@ -3,11 +3,8 @@ import { useQueries } from "react-query";
 import { chatModels } from "#/api/queries/chats";
 
 /**
- * Aggregates chat models across the given organizations.
- *
- * Each model endpoint applies its model ACL. Any request failure is reported
- * through partialError while cached data is present, so callers keep showing
- * cached models during a failed background refetch.
+ * Aggregates models each organization allows the user to see. With cached data,
+ * failures surface as partialError. isPending includes initial requests paused offline.
  */
 export const useOrganizationChatModels = (
 	organizationIds: readonly string[],
@@ -27,6 +24,8 @@ export const useOrganizationChatModels = (
 		models: queries.flatMap((query) => query.data?.models ?? []),
 		providers: latest?.providers ?? [],
 		isLoading: queries.some((query) => query.isLoading),
+		isFetched: queries.every((query) => query.isFetched),
+		isPending: queries.some((query) => query.isPending),
 		isFetching: queries.some((query) => query.isFetching),
 		error: latest ? null : modelError,
 		partialError: latest ? modelError : null,

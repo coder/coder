@@ -22,11 +22,11 @@ function setup() {
 	const onError = vi.fn();
 	const onDone = vi.fn();
 	const received: typeof MockWorkspaceBuildLogs = [];
-	const client = new WebSocketApi(async (request) => open(request), {
-		buildLogs: { isActive, fetchFinalLogs },
-	});
+	const client = new WebSocketApi(async (request) => open(request));
 	async function start() {
-		const watch = client.followWorkspaceBuildLogs("build", {
+		const watch = client.followBuildLogs("build", {
+			isActive,
+			fetchFinalLogs,
 			after: first.id,
 			onError,
 			onDone,
@@ -48,7 +48,7 @@ function setup() {
 	};
 }
 
-it("retries only the final read and excludes history before the initial cursor", async () => {
+it("delivers the final read once, excluding history before the initial cursor", async () => {
 	const {
 		start,
 		isActive,
@@ -59,49 +59,56 @@ it("retries only the final read and excludes history before the initial cursor",
 		onError,
 	} = setup();
 	isActive.mockResolvedValue(false);
-	fetchFinalLogs.mockResolvedValueOnce([{ ...third, id: 1.5 }]);
 	const watch = await start();
 	servers[0].publishJson(second);
 	servers[0].publishClose(new CloseEvent("close", { code: 1000 }));
 	await vi.advanceTimersByTimeAsync(0);
-	expect(onDone).not.toHaveBeenCalled();
-	expect(onError).toHaveBeenCalledOnce();
-	await vi.advanceTimersByTimeAsync(5000);
+	expect(fetchFinalLogs).toHaveBeenCalledWith(
+		"build",
+		second.id,
+		expect.any(AbortSignal),
+	);
 	expect(received).toEqual([second, third]);
 	expect(onDone).toHaveBeenCalledOnce();
+	expect(onError).not.toHaveBeenCalled();
 	watch.reconnect();
-	expect(isActive).toHaveBeenCalledOnce();
+	await vi.advanceTimersByTimeAsync(5000);
 	expect(servers).toHaveLength(1);
 });
 
-it.each(["in flight", "in backoff"])(
-	"resumes only the final read when paused %s",
-	async (phase) => {
-		const { start, isActive, fetchFinalLogs, received, servers, onDone } =
-			setup();
-		isActive.mockResolvedValue(false);
-		const pending = createDeferred<typeof MockWorkspaceBuildLogs>();
-		if (phase === "in flight")
-			fetchFinalLogs.mockReturnValueOnce(pending.promise);
-		else fetchFinalLogs.mockRejectedValueOnce(mockAxiosError({ status: 502 }));
-		const watch = await start();
-		servers[0].publishJson(second);
-		servers[0].publishClose(new CloseEvent("close", { code: 1000 }));
-		await vi.advanceTimersByTimeAsync(0);
-		expect(fetchFinalLogs).toHaveBeenCalledOnce();
-		watch.disconnect();
-		await vi.advanceTimersByTimeAsync(5000);
-		expect(received).toEqual([second]);
-		watch.reconnect();
-		pending.resolve([...MockWorkspaceBuildLogs]);
-		await vi.advanceTimersByTimeAsync(5000);
-		expect(received).toEqual([second, third]);
-		expect(onDone).toHaveBeenCalledOnce();
-		expect(isActive).toHaveBeenCalledOnce();
-		expect(fetchFinalLogs).toHaveBeenCalledTimes(2);
-		expect(servers).toHaveLength(1);
-	},
-);
+it("repeats the whole completion check after a transient failure", async () => {
+	const { start, isActive, fetchFinalLogs, received, servers, onDone } =
+		setup();
+	isActive.mockResolvedValue(false);
+	fetchFinalLogs.mockRejectedValueOnce(mockAxiosError({ status: 502 }));
+	await start();
+	servers[0].publishJson(second);
+	servers[0].publishClose(new CloseEvent("close", { code: 1000 }));
+	await vi.advanceTimersByTimeAsync(5000);
+	expect(isActive).toHaveBeenCalledTimes(2);
+	expect(received).toEqual([second, third]);
+	expect(onDone).toHaveBeenCalledOnce();
+	expect(servers).toHaveLength(1);
+});
+
+it("ignores a final read that resolves after a pause", async () => {
+	const { start, isActive, fetchFinalLogs, received, servers, onDone } =
+		setup();
+	isActive.mockResolvedValue(false);
+	const pending = createDeferred<typeof MockWorkspaceBuildLogs>();
+	fetchFinalLogs.mockReturnValueOnce(pending.promise);
+	const watch = await start();
+	servers[0].publishClose(new CloseEvent("close", { code: 1000 }));
+	await vi.advanceTimersByTimeAsync(0);
+	watch.disconnect();
+	pending.resolve([...MockWorkspaceBuildLogs]);
+	await vi.advanceTimersByTimeAsync(5000);
+	expect(received).toEqual([]);
+	expect(onDone).not.toHaveBeenCalled();
+	watch.reconnect();
+	await vi.advanceTimersByTimeAsync(0);
+	expect(servers).toHaveLength(2);
+});
 
 it("reports a forbidden connection without retrying an active resource", async () => {
 	const { start, open, onError } = setup();

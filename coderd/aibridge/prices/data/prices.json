@@ -129,6 +129,14 @@
   },
   {
     "provider": "anthropic",
+    "model": "claude-opus-5-6",
+    "input_price": 4000000,
+    "output_price": 20000000,
+    "cache_read_price": 200000,
+    "cache_write_price": 5000000
+  },
+  {
+    "provider": "anthropic",
     "model": "claude-sonnet-4-6",
     "input_price": 3000000,
     "output_price": 15000000,
@@ -146,6 +154,14 @@
   {
     "provider": "anthropic",
     "model": "claude-sonnet-5-5",
+    "input_price": 2000000,
+    "output_price": 10000000,
+    "cache_read_price": 100000,
+    "cache_write_price": 2500000
+  },
+  {
+    "provider": "anthropic",
+    "model": "claude-sonnet-5-6",
     "input_price": 2000000,
     "output_price": 10000000,
     "cache_read_price": 100000,
@@ -241,6 +257,14 @@
   },
   {
     "provider": "azure",
+    "model": "claude-opus-5-6",
+    "input_price": 4000000,
+    "output_price": 20000000,
+    "cache_read_price": 200000,
+    "cache_write_price": 5000000
+  },
+  {
+    "provider": "azure",
     "model": "claude-sonnet-4-6",
     "input_price": 3000000,
     "output_price": 15000000,
@@ -261,6 +285,14 @@
     "input_price": 2000000,
     "output_price": 10000000,
     "cache_read_price": 200000,
+    "cache_write_price": 2500000
+  },
+  {
+    "provider": "azure",
+    "model": "claude-sonnet-5-6",
+    "input_price": 2000000,
+    "output_price": 10000000,
+    "cache_read_price": 100000,
     "cache_write_price": 2500000
   },
   {
@@ -1089,6 +1121,14 @@
   },
   {
     "provider": "bedrock",
+    "model": "anthropic.claude-opus-5-6",
+    "input_price": 4400000,
+    "output_price": 22000000,
+    "cache_read_price": 220000,
+    "cache_write_price": 5500000
+  },
+  {
+    "provider": "bedrock",
     "model": "anthropic.claude-sonnet-4-5-20250929-v1:0",
     "input_price": 3300000,
     "output_price": 16500000,
@@ -1114,6 +1154,14 @@
   {
     "provider": "bedrock",
     "model": "anthropic.claude-sonnet-5-5",
+    "input_price": 2200000,
+    "output_price": 11000000,
+    "cache_read_price": 110000,
+    "cache_write_price": 2750000
+  },
+  {
+    "provider": "bedrock",
+    "model": "anthropic.claude-sonnet-5-6",
     "input_price": 2200000,
     "output_price": 11000000,
     "cache_read_price": 110000,
@@ -1521,6 +1569,14 @@
   },
   {
     "provider": "bedrock",
+    "model": "global.anthropic.claude-opus-5-6",
+    "input_price": 4000000,
+    "output_price": 20000000,
+    "cache_read_price": 200000,
+    "cache_write_price": 5000000
+  },
+  {
+    "provider": "bedrock",
     "model": "global.anthropic.claude-sonnet-4-5-20250929-v1:0",
     "input_price": 3000000,
     "output_price": 15000000,
@@ -1546,6 +1602,14 @@
   {
     "provider": "bedrock",
     "model": "global.anthropic.claude-sonnet-5-5",
+    "input_price": 2000000,
+    "output_price": 10000000,
+    "cache_read_price": 100000,
+    "cache_write_price": 2500000
+  },
+  {
+    "provider": "bedrock",
+    "model": "global.anthropic.claude-sonnet-5-6",
     "input_price": 2000000,
     "output_price": 10000000,
     "cache_read_price": 100000,
@@ -2409,6 +2473,14 @@
   },
   {
     "provider": "bedrock",
+    "model": "us.anthropic.claude-opus-5-6",
+    "input_price": 4400000,
+    "output_price": 22000000,
+    "cache_read_price": 220000,
+    "cache_write_price": 5500000
+  },
+  {
+    "provider": "bedrock",
     "model": "us.anthropic.claude-sonnet-4-5-20250929-v1:0",
     "input_price": 3300000,
     "output_price": 16500000,
@@ -2434,6 +2506,14 @@
   {
     "provider": "bedrock",
     "model": "us.anthropic.claude-sonnet-5-5",
+    "input_price": 2200000,
+    "output_price": 11000000,
+    "cache_read_price": 110000,
+    "cache_write_price": 2750000
+  },
+  {
+    "provider": "bedrock",
+    "model": "us.anthropic.claude-sonnet-5-6",
     "input_price": 2200000,
     "output_price": 11000000,
     "cache_read_price": 110000,
@@ -3785,6 +3865,14 @@
   },
   {
     "provider": "openrouter",
+    "model": "anthropic/claude-opus-5.6",
+    "input_price": 4000000,
+    "output_price": 20000000,
+    "cache_read_price": 200000,
+    "cache_write_price": 5000000
+  },
+  {
+    "provider": "openrouter",
     "model": "anthropic/claude-sonnet-4.5",
     "input_price": 3000000,
     "output_price": 15000000,
@@ -3810,6 +3898,14 @@
   {
     "provider": "openrouter",
     "model": "anthropic/claude-sonnet-5.5",
+    "input_price": 2000000,
+    "output_price": 10000000,
+    "cache_read_price": 100000,
+    "cache_write_price": 2500000
+  },
+  {
+    "provider": "openrouter",
+    "model": "anthropic/claude-sonnet-5.6",
     "input_price": 2000000,
     "output_price": 10000000,
     "cache_read_price": 100000,
@@ -6881,6 +6977,14 @@
   },
   {
     "provider": "vercel",
+    "model": "anthropic/claude-opus-5.6",
+    "input_price": 4000000,
+    "output_price": 20000000,
+    "cache_read_price": 200000,
+    "cache_write_price": 5000000
+  },
+  {
+    "provider": "vercel",
     "model": "anthropic/claude-sonnet-4.5",
     "input_price": 3000000,
     "output_price": 15000000,
@@ -6906,6 +7010,14 @@
   {
     "provider": "vercel",
     "model": "anthropic/claude-sonnet-5.5",
+    "input_price": 2000000,
+    "output_price": 10000000,
+    "cache_read_price": 100000,
+    "cache_write_price": 2500000
+  },
+  {
+    "provider": "vercel",
+    "model": "anthropic/claude-sonnet-5.6",
     "input_price": 2000000,
     "output_price": 10000000,
     "cache_read_price": 100000,

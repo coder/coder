@@ -119,8 +119,8 @@ func TestCopilot_CreateInterceptor(t *testing.T) {
 
 		receivedHeadersCh := make(chan http.Header, 1)
 
-		// Mock upstream that captures headers
-		mockUpstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Use TLS to verify the provider uses the injected HTTPClient.
+		mockUpstream := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			receivedHeadersCh <- r.Header.Clone()
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(http.StatusOK)
@@ -130,7 +130,8 @@ func TestCopilot_CreateInterceptor(t *testing.T) {
 
 		// Create provider with mock upstream URL
 		provider := NewCopilot(config.Copilot{
-			BaseURL: mockUpstream.URL,
+			BaseURL:    mockUpstream.URL,
+			HTTPClient: mockUpstream.Client(),
 		})
 
 		body := `{"model": "gpt-4", "messages": [{"role": "user", "content": "hello"}], "stream": false}`
@@ -216,8 +217,8 @@ func TestCopilot_CreateInterceptor(t *testing.T) {
 
 		var receivedHeaders http.Header
 
-		// Mock upstream that captures headers
-		mockUpstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Use TLS to verify the provider uses the injected HTTPClient.
+		mockUpstream := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			receivedHeaders = r.Header.Clone()
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(http.StatusOK)
@@ -227,7 +228,8 @@ func TestCopilot_CreateInterceptor(t *testing.T) {
 
 		// Create provider with mock upstream URL
 		provider := NewCopilot(config.Copilot{
-			BaseURL: mockUpstream.URL,
+			BaseURL:    mockUpstream.URL,
+			HTTPClient: mockUpstream.Client(),
 		})
 
 		body := `{"model": "gpt-5-mini", "input": "hello", "stream": false}`
@@ -307,8 +309,8 @@ func TestCopilot_CreateInterceptor(t *testing.T) {
 
 		var receivedHeaders http.Header
 
-		// Mock upstream that captures headers.
-		mockUpstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Use TLS to verify the provider uses the injected HTTPClient.
+		mockUpstream := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			receivedHeaders = r.Header.Clone()
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(http.StatusOK)
@@ -318,7 +320,8 @@ func TestCopilot_CreateInterceptor(t *testing.T) {
 
 		// Create provider with mock upstream URL.
 		provider := NewCopilot(config.Copilot{
-			BaseURL: mockUpstream.URL,
+			BaseURL:    mockUpstream.URL,
+			HTTPClient: mockUpstream.Client(),
 		})
 
 		body := `{"model": "claude-sonnet-4.5", "max_tokens": 1024, "messages": [{"role": "user", "content": "hello"}], "stream": false}`

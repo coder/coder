@@ -5,6 +5,8 @@ import {
 	assignableRole,
 	MockAuditorRole,
 	MockAuthMethodsPasswordOnly,
+	MockOrganization,
+	MockOrganization2,
 	MockOwnerRole,
 	mockApiError,
 } from "#/testHelpers/entities";
@@ -37,7 +39,7 @@ describe("CreateUserForm", () => {
 			renderForm();
 
 			await user.click(
-				await screen.findByRole("combobox", { name: "Login type" }),
+				await screen.findByRole("combobox", { name: "Login type *" }),
 			);
 			const option = await screen.findByRole("option", {
 				name: "Service account Requires a Premium license. Cannot log in interactively. Intended for automated pipelines, bots, and other non-human access.",
@@ -51,7 +53,7 @@ describe("CreateUserForm", () => {
 			const { onSubmit } = renderForm();
 
 			await user.click(
-				await screen.findByRole("combobox", { name: "Login type" }),
+				await screen.findByRole("combobox", { name: "Login type *" }),
 			);
 			await user.click(
 				await screen.findByRole("option", { name: /service account/i }),
@@ -89,7 +91,7 @@ describe("CreateUserForm", () => {
 
 		await waitFor(() =>
 			expect(
-				screen.getByRole("combobox", { name: "Login type" }),
+				screen.getByRole("combobox", { name: "Login type *" }),
 			).toHaveAccessibleDescription("Login type is invalid"),
 		);
 	});
@@ -110,6 +112,31 @@ describe("CreateUserForm", () => {
 			).toHaveAccessibleDescription("Please select an organization."),
 		);
 		expect(onSubmit).not.toHaveBeenCalled();
+	});
+
+	it("offers a retry when organizations fail to load", async () => {
+		let organizationRequests = 0;
+		server.use(
+			http.get("/api/v2/organizations", () => {
+				organizationRequests++;
+				return organizationRequests === 1
+					? HttpResponse.json({ message: "Boom" }, { status: 500 })
+					: HttpResponse.json([MockOrganization, MockOrganization2]);
+			}),
+			http.post("/api/v2/authcheck", () =>
+				HttpResponse.json({
+					[MockOrganization.id]: true,
+					[MockOrganization2.id]: true,
+				}),
+			),
+		);
+		const user = userEvent.setup();
+		renderForm({ showOrganizations: true });
+
+		await user.click(await screen.findByRole("button", { name: "Retry" }));
+
+		await screen.findByRole("combobox", { name: /^Organization/ });
+		expect(organizationRequests).toBe(2);
 	});
 
 	it("submits the roles checked in the Roles group", async () => {

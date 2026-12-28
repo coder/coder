@@ -1,5 +1,5 @@
 import { useEffect, useEffectEvent, useState } from "react";
-import { watchAppPreview } from "#/api/api";
+import { watchAppPreview } from "#/api/browserStreams";
 import {
 	type AppPreviewSignInRequest,
 	PreviewWatchUnavailableCloseCode,

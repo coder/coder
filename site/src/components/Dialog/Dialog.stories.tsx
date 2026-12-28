@@ -1,6 +1,8 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { userEvent, within } from "storybook/test";
 import { Button } from "#/components/Button/Button";
+import { toast } from "#/components/Toaster/toast";
+import { withToaster } from "#/testHelpers/storybook";
 import {
 	Dialog,
 	DialogContent,
@@ -45,5 +47,25 @@ export const OpenDialog: Story = {
 
 		await userEvent.click(trigger);
 		await body.findByRole("dialog");
+	},
+};
+
+// A toast taller than the viewport, as at 400% zoom, stays on screen and
+// scrolls over an open dialog.
+export const WithTallToast: Story = {
+	decorators: [withToaster],
+	parameters: {
+		pixel: { matrix: { viewports: ["phone"] } },
+	},
+	play: async ({ canvasElement }) => {
+		await userEvent.click(
+			within(canvasElement).getByRole("button", { name: "Open Dialog" }),
+		);
+		toast.error("Cannot add the same user to a group twice!", {
+			description:
+				'pq: duplicate key value violates unique constraint "group_members_user_id_group_id_key". '.repeat(
+					12,
+				),
+		});
 	},
 };

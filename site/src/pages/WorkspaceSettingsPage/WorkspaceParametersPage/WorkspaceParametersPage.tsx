@@ -2,6 +2,7 @@ import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery } from "react-query";
 import { useNavigate, useSearchParams } from "react-router";
 import { API } from "#/api/api";
+import { templateVersionDynamicParameters } from "#/api/browserStreams";
 import { DetailedError } from "#/api/errors";
 import type {
 	DynamicParametersRequest,
@@ -151,7 +152,7 @@ const WorkspaceParametersPage: React.FC = () => {
 		if (!templateVersionId) return;
 
 		// CLEANUP(bad-vibes): raw api call
-		const socket = API.templateVersionDynamicParameters(
+		const socket = templateVersionDynamicParameters(
 			templateVersionId,
 			workspace.owner_id,
 			{

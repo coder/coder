@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -47,6 +48,7 @@ import (
 	"github.com/coder/coder/v2/aibridge/provider"
 	"github.com/coder/coder/v2/aibridge/recorder"
 	"github.com/coder/coder/v2/aibridge/sse"
+	codertestutil "github.com/coder/coder/v2/testutil"
 )
 
 func TestMain(m *testing.M) {
@@ -613,7 +615,7 @@ func TestAWSBedrockIntegration(t *testing.T) {
 			SmallFastModel:  "test-haiku",
 		}
 
-		_, err := provider.NewAnthropic(ctx, anthropicCfg("http://unused", apiKey), bedrockCfg, nil)
+		_, err := provider.NewAnthropic(ctx, anthropicCfg("http://unused", nil, apiKey), bedrockCfg, nil)
 		require.ErrorContains(t, err, "region or base url required")
 	})
 
@@ -639,7 +641,7 @@ func TestAWSBedrockIntegration(t *testing.T) {
 				}
 
 				bridgeServer := newBridgeTestServer(ctx, t, upstream.URL,
-					withCustomProvider(aibridgetest.NewAnthropicProvider(t, anthropicCfg(upstream.URL, apiKey), bedrockCfg)),
+					withCustomProvider(aibridgetest.NewAnthropicProvider(t, anthropicCfg(upstream.URL, upstream.Client(), apiKey), bedrockCfg)),
 				)
 
 				// Make API call to aibridge for Anthropic /v1/messages, which will be routed via AWS Bedrock.
@@ -709,7 +711,7 @@ func TestAWSBedrockIntegration(t *testing.T) {
 		require.NotEmpty(t, wantModel)
 
 		bridgeServer := newBridgeTestServer(ctx, t, upstream.URL,
-			withCustomProvider(aibridgetest.NewAnthropicProvider(t, anthropicCfg(upstream.URL, apiKey), bedrockCfg)),
+			withCustomProvider(aibridgetest.NewAnthropicProvider(t, anthropicCfg(upstream.URL, upstream.Client(), apiKey), bedrockCfg)),
 		)
 
 		resp, err := bridgeServer.makeRequest(t, http.MethodPost, pathAnthropicMessages, fix.Request())
@@ -784,8 +786,9 @@ func TestAWSBedrockIntegration(t *testing.T) {
 				}
 				bridgeServer := newBridgeTestServer(ctx, t, upstream.URL,
 					withCustomProvider(aibridgetest.NewBedrockProvider(t, config.Anthropic{
-						Name:    config.ProviderBedrock,
-						BaseURL: upstream.URL,
+						Name:       config.ProviderBedrock,
+						BaseURL:    upstream.URL,
+						HTTPClient: upstream.Client(),
 					}, bedrockCfg)),
 				)
 
@@ -844,7 +847,7 @@ func TestAWSBedrockIntegration(t *testing.T) {
 				}
 
 				bridgeServer := newBridgeTestServer(ctx, t, upstream.URL,
-					withCustomProvider(aibridgetest.NewAnthropicProvider(t, anthropicCfg(upstream.URL, apiKey), bedrockCfg)),
+					withCustomProvider(aibridgetest.NewAnthropicProvider(t, anthropicCfg(upstream.URL, upstream.Client(), apiKey), bedrockCfg)),
 				)
 
 				reqBody, err := sjson.SetBytes(fix.Request(), "stream", streaming)
@@ -916,7 +919,7 @@ func TestAWSBedrockIntegration(t *testing.T) {
 		}
 
 		bridgeServer := newBridgeTestServer(ctx, t, upstream.URL,
-			withCustomProvider(aibridgetest.NewAnthropicProvider(t, anthropicCfg(upstream.URL, apiKey), bedrockCfg)),
+			withCustomProvider(aibridgetest.NewAnthropicProvider(t, anthropicCfg(upstream.URL, upstream.Client(), apiKey), bedrockCfg)),
 		)
 
 		reqBody, err := sjson.SetBytes(fixtures.Parse(t, fixtures.AntSingleBuiltinTool).Request(), "stream", true)
@@ -958,7 +961,7 @@ func TestAWSBedrockIntegration(t *testing.T) {
 		require.NotEmpty(t, wantModel)
 
 		bridgeServer := newBridgeTestServer(ctx, t, upstream.URL,
-			withCustomProvider(aibridgetest.NewAnthropicProvider(t, anthropicCfg(upstream.URL, apiKey), bedrockCfg)),
+			withCustomProvider(aibridgetest.NewAnthropicProvider(t, anthropicCfg(upstream.URL, upstream.Client(), apiKey), bedrockCfg)),
 		)
 
 		resp, err := bridgeServer.makeRequest(t, http.MethodPost, pathAnthropicMessages, fix.Request(),
@@ -1040,8 +1043,9 @@ func TestAWSBedrockIntegration(t *testing.T) {
 				}
 				bridgeServer := newBridgeTestServer(ctx, t, upstream.URL,
 					withCustomProvider(aibridgetest.NewBedrockProvider(t, config.Anthropic{
-						Name:    config.ProviderBedrock,
-						BaseURL: upstream.URL,
+						Name:       config.ProviderBedrock,
+						BaseURL:    upstream.URL,
+						HTTPClient: upstream.Client(),
 					}, bedrockCfg)),
 				)
 
@@ -1070,6 +1074,160 @@ func TestAWSBedrockIntegration(t *testing.T) {
 				require.Equal(t, tc.model, interceptions[0].Model)
 				bridgeServer.Recorder.VerifyAllInterceptionsEnded(t)
 			})
+		}
+	})
+
+	t.Run("mantle passthrough", func(t *testing.T) {
+		t.Parallel()
+
+		const (
+			userKey = "user-bedrock-api-key-passthrough"
+			catalog = `{"object":"list","data":[{"id":"openai.gpt-5.6-luna"},{"id":"anthropic.claude-sonnet-5"}]}`
+		)
+		for _, tc := range []struct {
+			name       string
+			basePath   string
+			route      string
+			wantURI    string
+			body       string
+			response   string
+			clientAuth http.Header
+			wantBearer bool
+		}{
+			{
+				name: "list models", basePath: "/anthropic",
+				route: "/v1/models", wantURI: "/v1/models", response: catalog,
+			},
+			{
+				name: "get model through proxy", basePath: "/tenant%2Fone/openai/v1/",
+				route: "/v1/models/openai.gpt-5.6-luna", wantURI: "/tenant%2Fone/v1/models/openai.gpt-5.6-luna",
+				response: `{"id":"openai.gpt-5.6-luna"}`,
+			},
+			{
+				name: "vendor-named prefix", basePath: "/openai/anthropic",
+				route: "/v1/models?limit=2", wantURI: "/openai/v1/models?limit=2", response: catalog,
+			},
+			{
+				name: "x-api-key takes precedence", basePath: "/anthropic",
+				route: "/v1/models", wantURI: "/v1/models", response: catalog,
+				clientAuth: http.Header{"X-Api-Key": {userKey}, "Authorization": {"Bearer other"}}, wantBearer: true,
+			},
+			{
+				name: "bearer", basePath: "/anthropic",
+				route: "/v1/models", wantURI: "/v1/models", response: catalog,
+				clientAuth: http.Header{"Authorization": {"Bearer " + userKey}}, wantBearer: true,
+			},
+			{
+				name:  "non-bearer authorization",
+				route: "/v1/models", wantURI: "/v1/models", response: catalog,
+				clientAuth: http.Header{"Authorization": {"Basic dXNlcjpwYXNz"}},
+			},
+			{
+				name: "count tokens", basePath: "/anthropic",
+				route: "/v1/messages/count_tokens", wantURI: "/anthropic/v1/messages/count_tokens",
+				body:     `{"model":"anthropic.claude-sonnet-5","messages":[{"role":"user","content":"hi"}]}`,
+				response: `{"input_tokens":1}`,
+			},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+
+				ctx, cancel := context.WithTimeout(t.Context(), testutil.WaitLong)
+				t.Cleanup(cancel)
+
+				method := http.MethodGet
+				if tc.body != "" {
+					method = http.MethodPost
+				}
+				upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					if r.Method != method || r.RequestURI != tc.wantURI {
+						http.Error(w, "no Mantle route for "+r.Method+" "+r.RequestURI, http.StatusNotFound)
+						return
+					}
+					body, err := io.ReadAll(r.Body)
+					assert.NoError(t, err)
+					assert.Equal(t, tc.body, string(body))
+					assert.Contains(t, r.UserAgent(), awssig.PRMUserAgent)
+					assert.Empty(t, r.Header.Get("X-Api-Key"))
+					// An egress proxy can change forwarding headers after signing.
+					r.Header.Add("X-Forwarded-For", "10.255.0.1")
+					if tc.wantBearer {
+						assert.Equal(t, "Bearer "+userKey, r.Header.Get("Authorization"))
+						assert.Empty(t, r.Header.Get("X-Amz-Date"))
+					} else if !validBedrockSignature(r, body, "bedrock-mantle") {
+						http.Error(w, "invalid Mantle signature", http.StatusForbidden)
+						return
+					}
+					_, _ = io.WriteString(w, tc.response)
+				}))
+				t.Cleanup(upstream.Close)
+
+				cfg := bedrockCfg(upstream.URL + tc.basePath)
+				cfg.Protocol = config.BedrockProtocolMantle
+				bridge := newBridgeTestServer(ctx, t, upstream.URL,
+					withCustomProvider(aibridgetest.NewBedrockProvider(t, config.Anthropic{}, *cfg)))
+				resp, err := bridge.makeRequest(t, method, "/bedrock"+tc.route, []byte(tc.body), tc.clientAuth)
+				require.NoError(t, err)
+				defer resp.Body.Close()
+				body, err := io.ReadAll(resp.Body)
+				require.NoError(t, err)
+				require.Equal(t, http.StatusOK, resp.StatusCode, "%s", body)
+				require.JSONEq(t, tc.response, string(body))
+			})
+		}
+	})
+
+	// Mantle passthrough requests carry the provider's AWS credentials, so
+	// only the method each documented operation needs may reach the upstream.
+	t.Run("mantle passthrough methods", func(t *testing.T) {
+		t.Parallel()
+
+		for _, tc := range []struct {
+			name   string
+			method string
+			route  string
+			body   string
+			served bool
+		}{
+			// Shows the rejections below are due to the method or route.
+			{name: "list models", method: http.MethodGet, route: "/v1/models", served: true},
+			{name: "delete model", method: http.MethodDelete, route: "/v1/models/some-model"},
+			{name: "create model", method: http.MethodPost, route: "/v1/models", body: `{}`},
+			{name: "get count tokens", method: http.MethodGet, route: "/v1/messages/count_tokens"},
+			{name: "event logging", method: http.MethodPost, route: "/api/event_logging/batch", body: `{}`},
+		} {
+			for _, proxy := range []bool{false, true} {
+				t.Run(fmt.Sprintf("%s/proxy=%t", tc.name, proxy), func(t *testing.T) {
+					t.Parallel()
+
+					ctx, cancel := context.WithTimeout(t.Context(), testutil.WaitLong)
+					t.Cleanup(cancel)
+
+					var upstreamCalls atomic.Int32
+					upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+						upstreamCalls.Add(1)
+						_, _ = io.WriteString(w, `{}`)
+					}))
+					t.Cleanup(upstream.Close)
+
+					cfg := bedrockCfg(upstream.URL + "/anthropic")
+					cfg.Protocol = config.BedrockProtocolMantle
+					bridge := newBridgeTestServer(ctx, t, upstream.URL,
+						withCustomProvider(aibridgetest.NewBedrockProvider(t, config.Anthropic{}, *cfg)),
+						withProxyMode(proxy))
+					resp, err := bridge.makeRequest(t, tc.method, "/bedrock"+tc.route, []byte(tc.body))
+					require.NoError(t, err)
+					defer resp.Body.Close()
+
+					if tc.served {
+						require.Equal(t, http.StatusOK, resp.StatusCode)
+						require.EqualValues(t, 1, upstreamCalls.Load())
+						return
+					}
+					require.Equal(t, http.StatusNotFound, resp.StatusCode)
+					require.Zero(t, upstreamCalls.Load(), "request must not reach the upstream")
+				})
+			}
 		}
 	})
 
@@ -1176,7 +1334,7 @@ func TestAWSBedrockIntegration(t *testing.T) {
 					}
 
 					bridgeServer := newBridgeTestServer(ctx, t, upstream.URL,
-						withCustomProvider(aibridgetest.NewAnthropicProvider(t, anthropicCfg(upstream.URL, apiKey), bCfg)),
+						withCustomProvider(aibridgetest.NewAnthropicProvider(t, anthropicCfg(upstream.URL, upstream.Client(), apiKey), bCfg)),
 					)
 
 					reqBody, err := sjson.SetBytes(fix.Request(), "stream", streaming)
@@ -1251,57 +1409,10 @@ func TestAWSBedrockIntegration(t *testing.T) {
 			"X-Forwarded-Proto": {"https"},
 		}
 
-		// Credentials used for both the Bedrock config and the mock's
-		// signature re-verification.
-		accessKey := "test-access-key"
-		secretKey := "test-secret-key"
-		region := "us-west-2"
-
 		var signatureValid atomic.Bool
-
-		// Mock Bedrock endpoint (simulates AWS). The OnRequest callback
-		// re-signs the received request using only the declared
-		// SignedHeaders and stores whether the signatures match.
 		fixResp := testutil.NewFixtureResponse(fix)
 		fixResp.OnRequest = func(r *http.Request, body []byte) {
-			authHeader := r.Header.Get("Authorization")
-			// Passthrough requests have no SigV4 auth; skip verification.
-			if !strings.HasPrefix(authHeader, "AWS4-HMAC-SHA256") {
-				return
-			}
-			originalSig := extractSigV4Field(authHeader, "Signature=")
-
-			// Rebuild the request the way AWS would: keep only
-			// the declared SignedHeaders.
-			signedHeaders := strings.Split(extractSigV4Field(authHeader, "SignedHeaders="), ";")
-			verifyReq := r.Clone(r.Context())
-			verifyReq.Header.Del("Authorization")
-			for h := range verifyReq.Header {
-				if !slices.Contains(signedHeaders, strings.ToLower(h)) {
-					verifyReq.Header.Del(h)
-				}
-			}
-			// Restore ContentLength: Go's HTTP server parses it
-			// from the request but does not put it in r.Header;
-			// the SigV4 signer reads the struct field.
-			verifyReq.ContentLength = int64(len(body))
-
-			// Re-sign with the same credentials, body hash, and
-			// timestamp. SigV4 derives the signature from all three,
-			// so any difference means a header was altered in transit.
-			signingTime, err := time.Parse("20060102T150405Z", verifyReq.Header.Get("X-Amz-Date"))
-			require.NoError(t, err)
-			bodyHash := sha256.Sum256(body)
-			err = v4signer.NewSigner().SignHTTP(
-				ctx,
-				aws.Credentials{AccessKeyID: accessKey, SecretAccessKey: secretKey},
-				verifyReq, hex.EncodeToString(bodyHash[:]),
-				"bedrock", region, signingTime,
-			)
-			require.NoError(t, err)
-
-			recomputedSig := extractSigV4Field(verifyReq.Header.Get("Authorization"), "Signature=")
-			signatureValid.Store(originalSig == recomputedSig)
+			signatureValid.Store(validBedrockSignature(r, body, "bedrock"))
 		}
 		mockBedrock := testutil.NewMockUpstream(ctx, t, fixResp)
 		mockBedrock.AllowOverflow = true
@@ -1318,7 +1429,7 @@ func TestAWSBedrockIntegration(t *testing.T) {
 			proxyReq.Header = r.Header.Clone()
 			proxyReq.Host = r.Host // preserve signed Host
 
-			resp, err := http.DefaultClient.Do(proxyReq)
+			resp, err := mockBedrock.Client().Do(proxyReq)
 			require.NoError(t, err)
 			defer resp.Body.Close()
 
@@ -1333,12 +1444,9 @@ func TestAWSBedrockIntegration(t *testing.T) {
 		t.Cleanup(mockEgressProxy.Close)
 
 		bCfg := bedrockCfg(mockEgressProxy.URL)
-		bCfg.AccessKey = accessKey
-		bCfg.AccessKeySecret = secretKey
-		bCfg.Region = region
 
 		bridgeServer := newBridgeTestServer(ctx, t, mockEgressProxy.URL,
-			withCustomProvider(aibridgetest.NewAnthropicProvider(t, anthropicCfg(mockEgressProxy.URL, apiKey), bCfg)),
+			withCustomProvider(aibridgetest.NewAnthropicProvider(t, anthropicCfg(mockEgressProxy.URL, mockEgressProxy.Client(), apiKey), bCfg)),
 		)
 
 		// Sends a bridge request through a mock egress proxy that
@@ -1357,10 +1465,8 @@ func TestAWSBedrockIntegration(t *testing.T) {
 					"was included in the signed-headers set")
 		})
 
-		// Passthrough routes use httputil.ReverseProxy, which forwards
-		// the request as-is without SigV4 signing, so proxy headers
-		// are safe to include. ReverseProxy sets its own X-Forwarded-*
-		// headers via SetXForwarded. This verifies they arrive upstream.
+		// Unlike Mantle, InvokeModel leaves passthrough requests unsigned,
+		// so ReverseProxy's own X-Forwarded-* headers arrive upstream.
 		t.Run("passthrough proxy sets own forwarded headers", func(t *testing.T) {
 			resp, err := bridgeServer.makeRequest(t, http.MethodGet, "/anthropic/v1/models", nil, proxyHeaders)
 			require.NoError(t, err)
@@ -3515,6 +3621,65 @@ func TestEnvironmentDoNotLeak(t *testing.T) {
 	}
 }
 
+func TestCopilotProxy(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		providerName   string
+		route          string
+		fixture        []byte
+		streaming      bool
+		expectedPrompt string
+	}{
+		{providerName: "copilot", route: "/chat/completions", fixture: fixtures.OaiChatSimple, streaming: true, expectedPrompt: "how many angels can dance on the head of a pin\n"},
+		{providerName: "copilot-business", route: "/responses", fixture: fixtures.OaiResponsesBlockingSimple, expectedPrompt: "tell me a joke"},
+		{providerName: "copilot-enterprise", route: "/v1/messages", fixture: fixtures.AntSimple, expectedPrompt: "how many angels can dance on the head of a pin\n"},
+	} {
+		t.Run(tc.providerName+tc.route, func(t *testing.T) {
+			t.Parallel()
+
+			ctx, cancel := context.WithTimeout(t.Context(), testutil.WaitLong)
+			t.Cleanup(cancel)
+			fix := fixtures.Parse(t, tc.fixture)
+			upstream := testutil.NewMockUpstream(ctx, t, testutil.NewFixtureResponse(fix))
+			bridgeServer := newBridgeTestServer(ctx, t, upstream.URL, withProxyMode(true),
+				withCustomProvider(provider.NewCopilot(config.Copilot{Name: tc.providerName, BaseURL: upstream.URL})),
+			)
+
+			body, err := sjson.SetBytes(fix.Request(), "stream", tc.streaming)
+			require.NoError(t, err)
+			resp, err := bridgeServer.makeRequest(t, http.MethodPost, "/"+tc.providerName+tc.route, body, http.Header{
+				"Authorization": {"Bearer test-copilot-token"},
+			})
+			require.NoError(t, err)
+			defer resp.Body.Close()
+			require.Equal(t, http.StatusOK, resp.StatusCode)
+			_, err = io.Copy(io.Discard, resp.Body)
+			require.NoError(t, err)
+			bridgeServer.awaitRecordings(t)
+
+			received := upstream.ReceivedRequests()
+			require.Len(t, received, 1)
+			assert.Equal(t, tc.route, received[0].Path)
+			assert.Equal(t, "Bearer test-copilot-token", received[0].Header.Get("Authorization"))
+			if tc.streaming && tc.route == "/chat/completions" {
+				assert.True(t, gjson.GetBytes(received[0].Body, "stream_options.include_usage").Bool())
+			}
+
+			requireInterceptionSucceeded(t, bridgeServer)
+			start := bridgeServer.Recorder.RecordedInterceptions()[0]
+			assert.Equal(t, tc.providerName, start.ProviderName)
+			assert.Equal(t, gjson.GetBytes(body, "model").String(), start.Model)
+			assert.Positive(t, bridgeServer.Recorder.TotalInputTokens())
+			assert.Positive(t, bridgeServer.Recorder.TotalOutputTokens())
+
+			promptUsages := bridgeServer.Recorder.RecordedPromptUsages()
+			require.Len(t, promptUsages, 1)
+			assert.Equal(t, tc.expectedPrompt, promptUsages[0].Prompt)
+		})
+	}
+}
+
 func TestCompressedRequestBody(t *testing.T) {
 	t.Parallel()
 
@@ -3545,7 +3710,7 @@ func TestCompressedRequestBody(t *testing.T) {
 			fix := fixtures.Parse(t, tc.fixture)
 			upstream := testutil.NewMockUpstream(ctx, t, testutil.NewFixtureResponse(fix))
 			bridgeServer := newBridgeTestServer(ctx, t, upstream.URL,
-				withCustomProvider(provider.NewCopilot(config.Copilot{BaseURL: upstream.URL})),
+				withCustomProvider(provider.NewCopilot(config.Copilot{BaseURL: upstream.URL, HTTPClient: upstream.Client()})),
 			)
 
 			enc, err := zstd.NewWriter(nil)
@@ -3616,7 +3781,7 @@ func TestCompressedRequestBodyRejected(t *testing.T) {
 			}))
 			t.Cleanup(upstream.Close)
 			bridgeServer := newBridgeTestServer(ctx, t, upstream.URL,
-				withCustomProvider(provider.NewCopilot(config.Copilot{BaseURL: upstream.URL})),
+				withCustomProvider(provider.NewCopilot(config.Copilot{BaseURL: upstream.URL, HTTPClient: upstream.Client()})),
 			)
 
 			resp, err := bridgeServer.makeRequest(t, http.MethodPost, "/copilot/v1/messages", tc.body, http.Header{
@@ -3638,15 +3803,15 @@ func TestActorHeaders(t *testing.T) {
 	cases := []struct {
 		name             string
 		path             string
-		createProviderFn func(url, key string, sendHeaders bool) aibridge.Provider
+		createProviderFn func(upstream *testutil.MockUpstream, sendHeaders bool) aibridge.Provider
 		fixture          []byte
 		streaming        bool
 	}{
 		{
 			name: "openai/v1/chat/completions",
 			path: pathOpenAIChatCompletions,
-			createProviderFn: func(url, key string, sendHeaders bool) aibridge.Provider {
-				cfg := openAICfg(url, key)
+			createProviderFn: func(upstream *testutil.MockUpstream, sendHeaders bool) aibridge.Provider {
+				cfg := openAICfg(upstream.URL, upstream.Client(), apiKey)
 				if sendHeaders {
 					cfg.ActorHeaderNames = map[string]string{
 						"id":       aibheaders.ActorIDHeader,
@@ -3661,8 +3826,8 @@ func TestActorHeaders(t *testing.T) {
 		{
 			name: "openai/v1/chat/completions",
 			path: pathOpenAIChatCompletions,
-			createProviderFn: func(url, key string, sendHeaders bool) aibridge.Provider {
-				cfg := openAICfg(url, key)
+			createProviderFn: func(upstream *testutil.MockUpstream, sendHeaders bool) aibridge.Provider {
+				cfg := openAICfg(upstream.URL, upstream.Client(), apiKey)
 				if sendHeaders {
 					cfg.ActorHeaderNames = map[string]string{
 						"id":       aibheaders.ActorIDHeader,
@@ -3677,8 +3842,8 @@ func TestActorHeaders(t *testing.T) {
 		{
 			name: "openai/v1/responses",
 			path: pathOpenAIResponses,
-			createProviderFn: func(url, key string, sendHeaders bool) aibridge.Provider {
-				cfg := openAICfg(url, key)
+			createProviderFn: func(upstream *testutil.MockUpstream, sendHeaders bool) aibridge.Provider {
+				cfg := openAICfg(upstream.URL, upstream.Client(), apiKey)
 				if sendHeaders {
 					cfg.ActorHeaderNames = map[string]string{
 						"id":       aibheaders.ActorIDHeader,
@@ -3693,8 +3858,8 @@ func TestActorHeaders(t *testing.T) {
 		{
 			name: "openai/v1/responses",
 			path: pathOpenAIResponses,
-			createProviderFn: func(url, key string, sendHeaders bool) aibridge.Provider {
-				cfg := openAICfg(url, key)
+			createProviderFn: func(upstream *testutil.MockUpstream, sendHeaders bool) aibridge.Provider {
+				cfg := openAICfg(upstream.URL, upstream.Client(), apiKey)
 				if sendHeaders {
 					cfg.ActorHeaderNames = map[string]string{
 						"id":       aibheaders.ActorIDHeader,
@@ -3709,8 +3874,8 @@ func TestActorHeaders(t *testing.T) {
 		{
 			name: "anthropic/v1/messages",
 			path: pathAnthropicMessages,
-			createProviderFn: func(url, key string, sendHeaders bool) aibridge.Provider {
-				cfg := anthropicCfg(url, key)
+			createProviderFn: func(upstream *testutil.MockUpstream, sendHeaders bool) aibridge.Provider {
+				cfg := anthropicCfg(upstream.URL, upstream.Client(), apiKey)
 				if sendHeaders {
 					cfg.ActorHeaderNames = map[string]string{
 						"id":       aibheaders.ActorIDHeader,
@@ -3725,8 +3890,8 @@ func TestActorHeaders(t *testing.T) {
 		{
 			name: "anthropic/v1/messages",
 			path: pathAnthropicMessages,
-			createProviderFn: func(url, key string, sendHeaders bool) aibridge.Provider {
-				cfg := anthropicCfg(url, key)
+			createProviderFn: func(upstream *testutil.MockUpstream, sendHeaders bool) aibridge.Provider {
+				cfg := anthropicCfg(upstream.URL, upstream.Client(), apiKey)
 				if sendHeaders {
 					cfg.ActorHeaderNames = map[string]string{
 						"id":       aibheaders.ActorIDHeader,
@@ -3753,7 +3918,7 @@ func TestActorHeaders(t *testing.T) {
 
 				metadataKey := "Username"
 				bridgeServer := newBridgeTestServer(ctx, t, upstream.URL,
-					withCustomProvider(tc.createProviderFn(upstream.URL, apiKey, send)),
+					withCustomProvider(tc.createProviderFn(upstream, send)),
 					withActor(defaultActorUUID, actorUsername),
 				)
 
@@ -3791,6 +3956,29 @@ func TestActorHeaders(t *testing.T) {
 			})
 		}
 	}
+}
+
+// validBedrockSignature re-signs the wire request, including the final path,
+// query and body. Ignore headers added in transit that the caller didn't sign.
+func validBedrockSignature(r *http.Request, body []byte, service string) bool {
+	auth := r.Header.Get("Authorization")
+	signedHeaders := strings.Split(extractSigV4Field(auth, "SignedHeaders="), ";")
+	verify := r.Clone(r.Context())
+	for h := range verify.Header {
+		if !slices.Contains(signedHeaders, strings.ToLower(h)) {
+			verify.Header.Del(h)
+		}
+	}
+	verify.ContentLength = int64(len(body))
+	signingTime, err := time.Parse("20060102T150405Z", r.Header.Get("X-Amz-Date"))
+	if err != nil {
+		return false
+	}
+	hash := sha256.Sum256(body)
+	cfg := bedrockCfg("")
+	creds := aws.Credentials{AccessKeyID: cfg.AccessKey, SecretAccessKey: cfg.AccessKeySecret}
+	err = v4signer.NewSigner().SignHTTP(r.Context(), creds, verify, hex.EncodeToString(hash[:]), service, cfg.Region, signingTime)
+	return err == nil && auth == verify.Header.Get("Authorization")
 }
 
 // extractSigV4Field extracts a named field from an AWS SigV4
@@ -3899,4 +4087,129 @@ func writeBedrockEventStream(w http.ResponseWriter, events ...string) error {
 		flusher.Flush()
 	}
 	return nil
+}
+
+// TestStreamingAccumulateFailureOmitsContent asserts that the lines the
+// streaming interceptors log when an upstream event cannot be accumulated carry
+// no model output. They are logged whatever the structured logging setting.
+func TestStreamingAccumulateFailureOmitsContent(t *testing.T) {
+	t.Parallel()
+
+	const outputCanary = "canary-output-3a7f1c58"
+
+	// Each failing event carries outputCanary and cannot be accumulated: a
+	// delta with no content block before it, and a chunk whose ID differs
+	// from the first chunk's.
+	const (
+		messagesFailingEvent = `{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"` + outputCanary + `"}}`
+		chatFailingChunk     = `{"id":"chatcmpl-2","object":"chat.completion.chunk","created":1,"model":"gpt-4.1","choices":[{"index":0,"delta":{"content":"` + outputCanary + `"},"finish_reason":null}]}`
+	)
+
+	cases := []struct {
+		name        string
+		path        string
+		fixture     []byte
+		stream      string
+		wantMessage string
+		// wantFields is the complete field set of the failure line. Any
+		// other field fails the test, since the line is written whatever
+		// the structured logging setting. A nil value only asserts the key.
+		wantFields map[string]any
+	}{
+		{
+			name:    "Messages",
+			path:    pathAnthropicMessages,
+			fixture: fixtures.AntSimple,
+			stream: `event: message_start
+data: {"type":"message_start","message":{"id":"msg_1","type":"message","role":"assistant","model":"claude-sonnet-4-0","content":[],"stop_reason":null,"stop_sequence":null,"usage":{"input_tokens":1,"output_tokens":1}}}
+
+event: content_block_delta
+data: ` + messagesFailingEvent + `
+
+event: message_delta
+data: {"type":"message_delta","delta":{"stop_reason":"end_turn","stop_sequence":null},"usage":{"output_tokens":1}}
+
+event: message_stop
+data: {"type":"message_stop"}
+
+`,
+			wantMessage: "failed to accumulate streaming events",
+			wantFields: map[string]any{
+				"msg_id":          "msg_1",
+				"event_type":      "content_block_delta",
+				"event_bytes":     float64(len(messagesFailingEvent)),
+				"model":           "claude-sonnet-4-0",
+				"error":           nil,
+				"interception_id": nil,
+				"credential_kind": nil,
+			},
+		},
+		{
+			name:    "ChatCompletions",
+			path:    pathOpenAIChatCompletions,
+			fixture: fixtures.OaiChatSimple,
+			stream: `data: {"id":"chatcmpl-1","object":"chat.completion.chunk","created":1,"model":"gpt-4.1","choices":[{"index":0,"delta":{"role":"assistant","content":"hello"},"finish_reason":null}]}
+
+data: ` + chatFailingChunk + `
+
+data: {"id":"chatcmpl-1","object":"chat.completion.chunk","created":1,"model":"gpt-4.1","choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}
+
+data: [DONE]
+
+`,
+			wantMessage: "failed to accumulate chunk",
+			wantFields: map[string]any{
+				"chunk_id":        "chatcmpl-2",
+				"chunk_bytes":     float64(len(chatFailingChunk)),
+				"interception_id": nil,
+				"credential_kind": nil,
+			},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			ctx, cancel := context.WithTimeout(t.Context(), testutil.WaitLong)
+			t.Cleanup(cancel)
+
+			upstream := testutil.NewMockUpstream(ctx, t, testutil.UpstreamResponse{Streaming: []byte(tc.stream)})
+			logs := codertestutil.NewWaitBuffer()
+			bridgeServer := newBridgeTestServer(ctx, t, upstream.URL, withLogSink(logs))
+
+			reqBody, err := sjson.SetBytes(fixtures.Parse(t, tc.fixture).Request(), "stream", true)
+			require.NoError(t, err)
+			resp, err := bridgeServer.makeRequest(t, http.MethodPost, tc.path, reqBody)
+			require.NoError(t, err)
+			_, err = io.ReadAll(resp.Body)
+			require.NoError(t, err)
+			require.NoError(t, resp.Body.Close())
+			bridgeServer.awaitRecordings(t)
+
+			out := logs.String()
+			require.NotContains(t, out, outputCanary, "model output reached the log output")
+
+			var found bool
+			for _, raw := range strings.Split(strings.TrimSpace(out), "\n") {
+				var line struct {
+					Message string         `json:"msg"`
+					Fields  map[string]any `json:"fields"`
+				}
+				require.NoError(t, json.Unmarshal([]byte(raw), &line))
+				if line.Message != tc.wantMessage {
+					continue
+				}
+				found = true
+				require.ElementsMatch(t, slices.Collect(maps.Keys(tc.wantFields)), slices.Collect(maps.Keys(line.Fields)),
+					"failure line fields changed: this line is written whatever the structured logging setting, so a new field must not carry model output")
+				for key, want := range tc.wantFields {
+					if want != nil {
+						require.Equal(t, want, line.Fields[key], "field %q", key)
+					}
+				}
+			}
+			require.True(t, found, "no %q line logged", tc.wantMessage)
+		})
+	}
 }

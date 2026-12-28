@@ -1,74 +1,61 @@
 import { useEffect, useState } from "react";
-import { watchWorkspaceAgentLogs } from "#/api/api";
+import { useQueryClient } from "react-query";
+import userAgentParser from "ua-parser-js";
+import { API } from "#/api/api";
+import { getErrorMessage } from "#/api/errors";
+import { workspaceById } from "#/api/queries/workspaces";
 import type { WorkspaceAgentLog } from "#/api/typesGenerated";
 import { toast } from "#/components/Toaster/toast";
+import { findWorkspaceAgent } from "#/utils/workspace";
 
 type UseAgentLogsOptions = Readonly<{
 	agentId: string;
+	workspaceId: string;
 	enabled?: boolean;
 }>;
 
+/** Follow an agent until it leaves the latest build, keeping historical logs readable. */
 export function useAgentLogs(
 	options: UseAgentLogsOptions,
 ): readonly WorkspaceAgentLog[] {
-	const { agentId, enabled = true } = options;
+	const { agentId, workspaceId, enabled = true } = options;
+	const queryClient = useQueryClient();
 	const [logs, setLogs] = useState<readonly WorkspaceAgentLog[]>([]);
-
-	// Clean up the logs when the agent is not enabled, using a mid-render
-	// sync to remove any risk of screen flickering. Clearing the logs helps
-	// ensure that if the hook flips back to being enabled, we can receive a
-	// fresh set of logs from the beginning with zero risk of duplicates.
-	const [prevEnabled, setPrevEnabled] = useState(enabled);
-	if (!enabled && prevEnabled) {
+	// Each stream starts at the first log, so clear whenever it restarts.
+	const streamKey = enabled ? `${workspaceId}/${agentId}` : undefined;
+	const [previousKey, setPreviousKey] = useState(streamKey);
+	if (streamKey !== previousKey) {
+		setPreviousKey(streamKey);
 		setLogs([]);
-		setPrevEnabled(false);
-	}
-	if (enabled && !prevEnabled) {
-		setPrevEnabled(true);
 	}
 
 	useEffect(() => {
 		if (!enabled) {
 			return;
 		}
-
-		// Always fetch the logs from the beginning. We may want to optimize
-		// this in the future, but it would add some complexity in the code
-		// that might not be worth it.
-		const socket = watchWorkspaceAgentLogs(agentId, { after: 0 });
-		socket.addEventListener("message", (e) => {
-			if (e.parseError) {
-				console.warn("Error parsing agent log: ", e.parseError);
-				return;
-			}
-
-			if (e.parsedMessage.length === 0) {
-				return;
-			}
-
-			setLogs((logs) => {
-				const newLogs = [...logs, ...e.parsedMessage];
-				newLogs.sort((l1, l2) => {
-					const d1 = new Date(l1.created_at).getTime();
-					const d2 = new Date(l2.created_at).getTime();
-					return d1 - d2;
+		return API.streams.followAgentLogs(agentId, {
+			async isActive(id) {
+				const workspace = await queryClient.fetchQuery({
+					...workspaceById(workspaceId),
+					staleTime: 0,
+					retry: false,
 				});
-				return newLogs;
-			});
-		});
-
-		socket.addEventListener("error", (error) => {
-			console.error("Error in agent log socket: ", error);
-			toast.error(`Unable to watch "${agentId}" agent logs.`, {
-				description: "Please try refreshing the browser.",
-			});
-			socket.close();
-		});
-
-		return () => {
-			socket.close();
-		};
-	}, [agentId, enabled]);
+				return Boolean(findWorkspaceAgent(workspace, id));
+			},
+			fetchFinalLogs: (id, after) => API.getWorkspaceAgentLogs(id, after),
+			// Safari 16.5 can drop large compressed agent log batches.
+			noCompression:
+				userAgentParser(navigator.userAgent).browser.name === "Safari",
+			onLogs: (batch) =>
+				setLogs((previous) =>
+					[...previous, ...batch].sort(
+						(a, b) => Date.parse(a.created_at) - Date.parse(b.created_at),
+					),
+				),
+			onError: (error) =>
+				toast.error(getErrorMessage(error, "Unable to load agent logs.")),
+		}).dispose;
+	}, [agentId, workspaceId, enabled, queryClient]);
 
 	return logs;
 }

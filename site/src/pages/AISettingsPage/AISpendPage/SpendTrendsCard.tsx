@@ -1,7 +1,16 @@
 import { useId } from "react";
-import { Bar, BarChart, CartesianGrid, XAxis, YAxis } from "recharts";
+import {
+	Bar,
+	BarChart,
+	CartesianGrid,
+	Rectangle,
+	type RectangleProps,
+	XAxis,
+	YAxis,
+} from "recharts";
 import type { OrganizationAISpendOverviewInterval } from "#/api/typesGenerated";
 import {
+	ChartActivePoint,
 	type ChartConfig,
 	ChartContainer,
 	ChartTooltip,
@@ -33,6 +42,29 @@ const edgeAndMiddleTicks = (data: readonly { day: string }[]): string[] => {
 		.map((d) => d.day);
 };
 
+type SpendTrendDay = {
+	day: string;
+	spendMicros: number;
+};
+
+// recharts passes the bar's data point and the bounds of its full-height
+// column, but its `activeBar` prop types omit `payload` and `background`.
+const renderActiveBar = (props: unknown) => {
+	const { payload, background, ...rectangle } = props as RectangleProps & {
+		payload: SpendTrendDay;
+		background: React.SVGProps<SVGRectElement>;
+	};
+	return (
+		<ChartActivePoint
+			label={`${formatSpendDayLong(payload.day)}, ${formatCostMicros(payload.spendMicros)}`}
+		>
+			{/* Sizes the focus outline to the column, so zero-spend days show it too. */}
+			<rect {...background} fill="none" />
+			<Rectangle {...rectangle} />
+		</ChartActivePoint>
+	);
+};
+
 type SpendTrendsCardProps = {
 	days: SpendDays;
 	/** Undefined while the spend loads. */
@@ -45,10 +77,12 @@ export const SpendTrendsCard: React.FC<SpendTrendsCardProps> = ({
 }) => {
 	const titleId = useId();
 	const label = formatSpendDaysLabel(days);
-	const data = intervals?.map((interval) => ({
-		day: interval.start_time,
-		spendMicros: interval.spend_micros,
-	}));
+	const data = intervals?.map(
+		(interval): SpendTrendDay => ({
+			day: interval.start_time,
+			spendMicros: interval.spend_micros,
+		}),
+	);
 
 	return (
 		<OverviewCard aria-labelledby={titleId} className="gap-6">
@@ -117,6 +151,7 @@ export const SpendTrendsCard: React.FC<SpendTrendsCardProps> = ({
 							fill="var(--color-spendMicros)"
 							radius={2}
 							maxBarSize={8}
+							activeBar={renderActiveBar}
 						/>
 					</BarChart>
 				</ChartContainer>
