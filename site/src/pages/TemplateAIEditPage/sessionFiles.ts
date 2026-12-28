@@ -90,19 +90,18 @@ export type CheckSummary = {
 };
 
 /**
- * Reads the check to show. The check of the waiting proposal comes first.
- * With no proposal, the only check worth showing is the one that reached
- * the limit and made the server drop the proposal.
+ * Reads the one check the page reports. With no check to report, the only
+ * thing worth showing is the stop that made the server drop the proposal.
  */
 export const summarizeCheck = (
-	proposalCheck: TemplateDraftCheck | undefined,
+	check: TemplateDraftCheck | undefined,
 	checkProgress: CheckProgress,
 ): CheckSummary => {
-	if (proposalCheck !== undefined) {
+	if (check !== undefined) {
 		return {
-			state: proposalCheck.status,
-			error: proposalCheck.error ?? "",
-			errorLogs: proposalCheck.error_logs ?? [],
+			state: check.status,
+			error: check.error ?? "",
+			errorLogs: check.error_logs ?? [],
 		};
 	}
 	if (checkProgress.stopped) {

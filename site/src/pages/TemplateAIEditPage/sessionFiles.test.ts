@@ -63,7 +63,7 @@ describe("countChangedLines", () => {
 });
 
 describe("summarizeCheck", () => {
-	it("prefers the check of the waiting proposal", () => {
+	it("reports the check it is given, not an earlier stop", () => {
 		const summary = summarizeCheck(
 			{ id: "c", status: "failed", error: "boom", error_logs: ["line"] },
 			{ ...NO_CHECK_PROGRESS, stopped: true, lastError: "older" },
