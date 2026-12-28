@@ -181,7 +181,11 @@ export const readCheckProgress = (
 };
 
 export type NotReady = {
-	reason: TemplateWritingNotReadyReason;
+	/**
+	 * The server's reason. "experiment_not_enabled" is the page's own: the deployment
+	 * runs without the feature, and the server then refuses to say more.
+	 */
+	reason: TemplateWritingNotReadyReason | "experiment_not_enabled";
 	/** The user is able to fix what is missing. */
 	canFix: boolean;
 };
@@ -201,6 +205,11 @@ export const describeNotReady = ({
 	canFix,
 }: NotReady): NotReadyMessage => {
 	switch (reason) {
+		case "experiment_not_enabled":
+			return {
+				title: "Template writing is not enabled",
+				detail: "AI template writing is not enabled on this deployment.",
+			};
 		case "disabled":
 			return {
 				title: "Template writing is turned off",

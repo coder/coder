@@ -1,4 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
+import { fn } from "storybook/test";
 import type { TemplateDraftCheck } from "#/api/typesGenerated";
 import {
 	MockTemplateDraft,
@@ -7,7 +8,10 @@ import {
 	MockTemplateDraftProposal,
 } from "#/testHelpers/chatEntities";
 import { mockApiError } from "#/testHelpers/entities";
-import { TemplateAIEditPageView } from "./TemplateAIEditPageView";
+import {
+	TemplateAIEditNotice,
+	TemplateAIEditPageView,
+} from "./TemplateAIEditPageView";
 import { NO_CHECK_PROGRESS, type TranscriptEntry } from "./templateSession";
 
 const mockPrompt: TranscriptEntry = {
@@ -39,6 +43,7 @@ const meta: Meta<typeof TemplateAIEditPageView> = {
 		loadError: undefined,
 		isUnavailable: false,
 		notReady: undefined,
+		isWritingTurnedOff: false,
 		draft: undefined,
 		transcript: [],
 		hasOlderMessages: false,
@@ -52,8 +57,15 @@ const meta: Meta<typeof TemplateAIEditPageView> = {
 		isResolving: false,
 		isStartingCheck: false,
 		isPublishing: false,
+		sendError: undefined,
 		actionError: undefined,
 		publishError: undefined,
+		onSend: fn(),
+		onAccept: fn(),
+		onReject: fn(),
+		onCheck: fn(),
+		onOpenPublish: fn(),
+		onPublish: fn(),
 	},
 };
 
@@ -235,6 +247,16 @@ export const TurnedOff: Story = {
 	args: { notReady: { reason: "disabled", canFix: false } },
 };
 
+export const NotEnabled: Story = {
+	render: (args) => (
+		<TemplateAIEditNotice
+			templateName={args.templateName}
+			templateLink={args.templateLink}
+			notReady={{ reason: "experiment_not_enabled", canFix: false }}
+		/>
+	),
+};
+
 export const NeedsCheck: Story = {
 	args: { transcript: [mockPrompt], draft: MockTemplateDraft },
 };
@@ -246,6 +268,36 @@ export const Checking: Story = {
 			...MockTemplateDraft,
 			last_check: { id: "check-1", status: "running" },
 		},
+	},
+};
+
+/** The model checks its own proposal, which is not a check the user started. */
+export const CheckingProposal: Story = {
+	args: {
+		transcript: [
+			mockPrompt,
+			{ key: "2-0", kind: "tool", text: "Proposed a change" },
+		],
+		isBusy: true,
+		draft: { ...MockTemplateDraft, has_proposal: true },
+		files: MockTemplateDraftFiles,
+		proposal: MockTemplateDraftProposal,
+		proposalCheck: { id: "check-1", status: "running" },
+	},
+};
+
+/** The proposal's own check is shown, not the older check of the draft. */
+export const ProposalCheckedAfterDraftCheckFailed: Story = {
+	args: {
+		transcript: [mockPrompt],
+		draft: {
+			...MockTemplateDraft,
+			has_proposal: true,
+			last_check: failedCheck,
+		},
+		files: MockTemplateDraftFiles,
+		proposal: MockTemplateDraftProposal,
+		proposalCheck: passedCheck,
 	},
 };
 
@@ -343,5 +395,48 @@ export const LastCheckFailedWithoutDetail: Story = {
 			...MockTemplateDraft,
 			last_check: { id: "check-1", status: "failed" },
 		},
+	},
+};
+
+export const SessionWhileTurnedOff: Story = {
+	args: {
+		transcript: [mockPrompt],
+		draft: mockCheckedDraft,
+		isWritingTurnedOff: true,
+	},
+};
+
+export const PublishedWhileTurnedOff: Story = {
+	args: {
+		transcript: [mockPrompt],
+		draft: { ...mockCheckedDraft, published_version_id: "version-2" },
+		isWritingTurnedOff: true,
+	},
+};
+
+export const SendRefused: Story = {
+	args: {
+		transcript: [mockPrompt],
+		draft: mockCheckedDraft,
+		isWritingTurnedOff: true,
+		sendError: mockApiError({
+			message: "AI template writing is turned off on this deployment.",
+		}),
+	},
+};
+
+/** A conversation longer than its column opens at the newest message. */
+export const LongConversation: Story = {
+	args: {
+		transcript: Array.from({ length: 12 }, (_, turn): TranscriptEntry[] => [
+			{ ...mockPrompt, key: `${turn}-prompt` },
+			{ key: `${turn}-tool`, kind: "tool", text: "Proposed a change" },
+			{
+				key: `${turn}-answer`,
+				kind: "assistant",
+				text: `Change ${turn + 1}: I added a \`disk_size\` parameter to **main.tf**.`,
+			},
+		]).flat(),
+		draft: mockCheckedDraft,
 	},
 };
