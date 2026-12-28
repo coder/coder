@@ -2,7 +2,10 @@ import { cn } from "cn";
 import { ChevronLeftIcon, ChevronRightIcon } from "lucide-react";
 import { Button } from "#/components/Button/Button";
 import { InlineMarkdown } from "#/components/Markdown/InlineMarkdown";
-import { readableForegroundColor } from "#/utils/colors";
+import {
+	readableForegroundColor,
+	readableForegroundOpacity,
+} from "#/utils/colors";
 
 type AnnouncementBannerViewProps = {
 	message: string;
@@ -41,6 +44,7 @@ export const AnnouncementBannerView: React.FC<AnnouncementBannerViewProps> = ({
 			style={{
 				backgroundColor,
 				"--banner-fg": readableForegroundColor(backgroundColor),
+				"--banner-body-mix": `${readableForegroundOpacity(backgroundColor, 0.8) * 100}%`,
 			}}
 			data-test-id="service-banner"
 		>
@@ -55,7 +59,7 @@ export const AnnouncementBannerView: React.FC<AnnouncementBannerViewProps> = ({
 			<div
 				className={cn(
 					"mx-auto min-w-0 text-center font-normal text-sm",
-					"text-[color-mix(in_srgb,var(--banner-fg)_80%,transparent)]",
+					"text-[color-mix(in_srgb,var(--banner-fg)_var(--banner-body-mix),transparent)]",
 					"[&_a]:text-(--banner-fg) [&_a:visited]:text-(--banner-fg)",
 					"[&_a]:ml-1 [&_a]:rounded-sm [&_a]:px-1 [&_a]:py-0 [&_a]:my-0 [&_a]:leading-5",
 					"[&_a]:underline [&_a]:underline-offset-2 [&_a]:decoration-[color-mix(in_srgb,var(--banner-fg)_40%,transparent)]",
