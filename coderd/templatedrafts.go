@@ -115,6 +115,13 @@ func (api *API) checkTemplateSessionPrompt(ctx context.Context, chat database.Ch
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
 	}
+	if httpapi.IsUnauthorizedError(err) {
+		// The route already read the chat, so what the caller lacks is
+		// permission to update the template.
+		return httperror.NewResponseError(http.StatusForbidden, codersdk.Response{
+			Message: templateAccessLostMessage,
+		})
+	}
 	if err != nil {
 		return httperror.NewResponseError(http.StatusInternalServerError, codersdk.Response{
 			Message: "Internal error fetching template draft.",
