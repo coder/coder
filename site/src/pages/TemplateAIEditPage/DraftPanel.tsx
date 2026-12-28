@@ -4,9 +4,12 @@ import { Alert, AlertDescription, AlertTitle } from "#/components/Alert/Alert";
 import { Button } from "#/components/Button/Button";
 import { Link } from "#/components/Link/Link";
 import { Spinner } from "#/components/Spinner/Spinner";
+import type { CheckSummary } from "./sessionFiles";
 
 type DraftPanelProps = {
 	draft: TemplateDraft;
+	/** The one check the page reports. It can differ from draft.last_check. */
+	check: CheckSummary;
 	templateLink: string;
 	/** A turn is running, so the files may still change. */
 	isBusy: boolean;
@@ -20,6 +23,7 @@ type DraftPanelProps = {
 /** Says whether the draft can be published, and offers the check and publish actions. */
 export const DraftPanel: React.FC<DraftPanelProps> = ({
 	draft,
+	check,
 	templateLink,
 	isBusy,
 	isStartingCheck,
@@ -43,7 +47,7 @@ export const DraftPanel: React.FC<DraftPanelProps> = ({
 		);
 	}
 
-	const isChecking = draft.last_check?.status === "running";
+	const isChecking = check.state === "running";
 	const filesCanChange = isBusy || draft.has_proposal;
 	const canCheck =
 		!filesCanChange && !isChecking && !isStartingCheck && !draft.files_checked;
@@ -52,11 +56,15 @@ export const DraftPanel: React.FC<DraftPanelProps> = ({
 	return (
 		<div className="flex flex-col gap-3 rounded-md border border-solid border-border p-3">
 			<div role="status" className="text-sm text-content-secondary">
-				<DraftState draft={draft} isChecking={isChecking} />
+				<DraftState draft={draft} check={check} isBusy={isBusy} />
 			</div>
 			<div className="flex items-center gap-2">
 				<Button variant="outline" onClick={onCheck} disabled={!canCheck}>
-					<Spinner loading={isStartingCheck || isChecking} />
+					{/* The model checks its own proposal. The user did not ask for
+					    that check, so the button does not spin for it. */}
+					<Spinner
+						loading={isStartingCheck || (isChecking && !draft.has_proposal)}
+					/>
 					Check files
 				</Button>
 				<Button
@@ -71,25 +79,31 @@ export const DraftPanel: React.FC<DraftPanelProps> = ({
 	);
 };
 
-type DraftStateProps = {
-	draft: TemplateDraft;
-	isChecking: boolean;
-};
+type DraftStateProps = Pick<DraftPanelProps, "draft" | "check" | "isBusy">;
 
-const DraftState: React.FC<DraftStateProps> = ({ draft, isChecking }) => {
-	if (isChecking) {
+const DraftState: React.FC<DraftStateProps> = ({ draft, check, isBusy }) => {
+	if (draft.has_proposal) {
+		return check.state === "running" ? (
+			<>Checking the proposed change.</>
+		) : (
+			<>Accept or reject the proposed change before you publish.</>
+		);
+	}
+	if (check.state === "running") {
 		return <>Checking the accepted files.</>;
 	}
-	if (draft.has_proposal) {
-		return <>Accept or reject the proposed changes before you publish.</>;
+	if (isBusy) {
+		return (
+			<>The model is working. You can check and publish when it is done.</>
+		);
 	}
 	if (draft.files_checked) {
 		return <>The accepted files passed a check and can be published.</>;
 	}
-	if (draft.last_check?.status === "failed") {
+	if (check.state === "failed") {
 		return (
 			<span className="text-content-destructive">
-				The last check failed: {draft.last_check.error || "Unknown error"}
+				The last check failed: {check.error || "Unknown error"}
 			</span>
 		);
 	}

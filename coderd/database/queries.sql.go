@@ -34373,25 +34373,30 @@ FROM
 	template_versions
 JOIN
 	provisioner_jobs ON provisioner_jobs.id = template_versions.job_id
+JOIN
+	chats ON chats.owner_id = template_versions.created_by
 WHERE
-	template_versions.template_id = $1 :: uuid
+	chats.id = $1 :: uuid
+	AND template_versions.template_id = $2 :: uuid
 	AND template_versions.hidden
-	AND provisioner_jobs.file_id = $2 :: uuid
+	AND provisioner_jobs.file_id = $3 :: uuid
 ORDER BY
 	provisioner_jobs.created_at DESC
 LIMIT 1
 `
 
 type GetNewestTemplateDraftCheckJobIDParams struct {
+	ChatID     uuid.UUID `db:"chat_id" json:"chat_id"`
 	TemplateID uuid.UUID `db:"template_id" json:"template_id"`
 	FileID     uuid.UUID `db:"file_id" json:"file_id"`
 }
 
-// Returns the import job of the newest check that ran on the given files of
-// a template. A check runs in a hidden version, and its job holds the
-// archive it ran on.
+// Returns the import job of the newest check that the owner of a chat ran
+// on the given files of a template. A check runs in a hidden version, and
+// its job holds the archive it ran on. Hidden versions can only be read by
+// the user who made them, so a check of another user is left out.
 func (q *sqlQuerier) GetNewestTemplateDraftCheckJobID(ctx context.Context, arg GetNewestTemplateDraftCheckJobIDParams) (uuid.UUID, error) {
-	row := q.db.QueryRowContext(ctx, getNewestTemplateDraftCheckJobID, arg.TemplateID, arg.FileID)
+	row := q.db.QueryRowContext(ctx, getNewestTemplateDraftCheckJobID, arg.ChatID, arg.TemplateID, arg.FileID)
 	var id uuid.UUID
 	err := row.Scan(&id)
 	return id, err
@@ -34633,7 +34638,7 @@ SET
 	END,
 	proposal_file_id = NULL,
 	accepted_summaries = CASE
-		WHEN $1 :: boolean AND proposal_summary <> '' THEN array_append(accepted_summaries, proposal_summary)
+		WHEN $1 :: boolean AND proposal_summary <> '' THEN accepted_summaries || string_to_array(proposal_summary, E'\n')
 		ELSE accepted_summaries
 	END,
 	proposal_summary = '',
@@ -34656,7 +34661,8 @@ type ResolveTemplateDraftProposalParams struct {
 }
 
 // Accepts or rejects the waiting proposal. No row is returned when no
-// proposal waits.
+// proposal waits. A proposal holds one summary on each line, one for every
+// edit that was made to it.
 func (q *sqlQuerier) ResolveTemplateDraftProposal(ctx context.Context, arg ResolveTemplateDraftProposalParams) (TemplateDraft, error) {
 	row := q.db.QueryRowContext(ctx, resolveTemplateDraftProposal, arg.Accept, arg.UpdatedAt, arg.ChatID)
 	var i TemplateDraft
