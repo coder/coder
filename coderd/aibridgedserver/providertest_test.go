@@ -2,8 +2,9 @@ package aibridgedserver_test
 
 import (
 	"context"
-	"strconv"
+	"errors"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 	"storj.io/drpc"
@@ -42,64 +43,55 @@ func TestProviderTests(t *testing.T) {
 		}
 	}
 
-	t.Run("FirstResultWins", func(t *testing.T) {
+	t.Run("ReportsResult", func(t *testing.T) {
 		t.Parallel()
 		ctx := testutil.Context(t, testutil.WaitShort)
 		dispatcher := aibridgedserver.NewProviderTestDispatcher()
-		first, firstStream, _ := watch(ctx, t, dispatcher)
-		second, secondStream, _ := watch(ctx, t, dispatcher)
+		srv, stream, _ := watch(ctx, t, dispatcher)
 
 		type dispatched struct {
 			result *proto.AIProviderTestResult
 			err    error
 		}
-		var (
-			test *proto.AIProviderTest
-			done chan dispatched
-		)
-		// Gateways start watching asynchronously, so retry until one test
-		// reaches both of them. Each attempt is named, to skip tests left over
-		// from an earlier one.
-		attempt := 0
-		testutil.Eventually(ctx, t, func(ctx context.Context) bool {
-			attempt++
-			provider := &proto.AIProvider{Name: strconv.Itoa(attempt), Keys: []string{"key"}}
-			attemptCtx, cancel := context.WithCancel(ctx)
-			done = make(chan dispatched, 1)
-			go func() {
-				result, err := dispatcher.Dispatch(attemptCtx, provider)
-				done <- dispatched{result, err}
-			}()
-
-			recvCtx, recvCancel := context.WithTimeout(ctx, testutil.IntervalMedium)
-			defer recvCancel()
-			test = firstStream.receive(recvCtx, provider.GetName())
-			other := secondStream.receive(recvCtx, provider.GetName())
-			if test != nil && other != nil {
-				t.Cleanup(cancel)
-				require.Equal(t, test.GetId(), other.GetId())
-				return true
+		done := make(chan dispatched, 1)
+		go func() {
+			// The gateway starts watching asynchronously, so retry until it
+			// can take the test.
+			ticker := time.NewTicker(testutil.IntervalFast)
+			defer ticker.Stop()
+			for {
+				result, err := dispatcher.Dispatch(ctx, &proto.AIProvider{Keys: []string{"key"}})
+				if !errors.Is(err, aibridgedserver.ErrNoGatewayAvailable) {
+					done <- dispatched{result, err}
+					return
+				}
+				select {
+				case <-ctx.Done():
+					done <- dispatched{nil, ctx.Err()}
+					return
+				case <-ticker.C:
+				}
 			}
-			cancel()
-			<-done
-			return false
-		}, testutil.IntervalFast)
+		}()
+
+		test := testutil.TryReceive(ctx, t, stream.sent)
 		require.Equal(t, []string{"key"}, test.GetProvider().GetKeys())
 
-		report := func(srv *aibridgedserver.Server, message string) {
+		report := func() {
 			_, err := srv.ReportAIProviderTestResult(ctx, &proto.ReportAIProviderTestResultRequest{
 				Id:     test.GetId(),
-				Result: &proto.AIProviderTestResult{Message: message},
+				Result: &proto.AIProviderTestResult{Ok: true, Message: "reached upstream"},
 			})
 			require.NoError(t, err)
 		}
-		report(second, "second")
+		report()
 		res := testutil.TryReceive(ctx, t, done)
 		require.NoError(t, res.err)
-		require.Equal(t, "second", res.result.GetMessage())
+		require.True(t, res.result.GetOk())
+		require.Equal(t, "reached upstream", res.result.GetMessage())
 
 		// Reporting after the test completed is a no-op.
-		report(first, "first")
+		report()
 	})
 
 	t.Run("NoGatewayAvailable", func(t *testing.T) {
@@ -130,20 +122,6 @@ func (s *fakeProviderTestsStream) Send(test *proto.AIProviderTest) error {
 		return nil
 	case <-s.ctx.Done():
 		return s.ctx.Err()
-	}
-}
-
-// receive returns the test for the named provider, or nil when ctx ends first.
-func (s *fakeProviderTestsStream) receive(ctx context.Context, name string) *proto.AIProviderTest {
-	for {
-		select {
-		case test := <-s.sent:
-			if test.GetProvider().GetName() == name {
-				return test
-			}
-		case <-ctx.Done():
-			return nil
-		}
 	}
 }
 

@@ -16,7 +16,7 @@ import (
 var ErrNoGatewayAvailable = xerrors.New("no AI Gateway available")
 
 // providerTestBuffer bounds the tests queued for one gateway. A gateway that
-// falls this far behind is skipped.
+// falls this far behind is skipped in favor of another.
 const providerTestBuffer = 8
 
 // ProviderTestDispatcher hands AI provider connection tests to the AI Gateways
@@ -35,9 +35,10 @@ func NewProviderTestDispatcher() *ProviderTestDispatcher {
 	}
 }
 
-// Dispatch sends provider to every watching gateway and returns the first
-// result reported. It returns [ErrNoGatewayAvailable] when no gateway received
-// the test, and the context error when none reports before ctx ends.
+// Dispatch sends provider to one watching gateway, the way a load balancer
+// sends a client request to one gateway replica, and returns its result. It
+// returns [ErrNoGatewayAvailable] when no gateway can take the test, and the
+// context error when the gateway does not report before ctx ends.
 //
 // SECURITY: provider carries plaintext API keys. Do not log it.
 func (d *ProviderTestDispatcher) Dispatch(ctx context.Context, provider *proto.AIProvider) (*proto.AIProviderTestResult, error) {
@@ -51,6 +52,9 @@ func (d *ProviderTestDispatcher) Dispatch(ctx context.Context, provider *proto.A
 		case watcher <- test:
 			sent = true
 		default:
+		}
+		if sent {
+			break
 		}
 	}
 	if sent {
@@ -87,8 +91,8 @@ func (d *ProviderTestDispatcher) watch() (<-chan *proto.AIProviderTest, func()) 
 	}
 }
 
-// report completes the test with the given ID. Only the first result counts;
-// later results and results for unknown tests are dropped.
+// report completes the test with the given ID. Results for unknown or
+// completed tests are dropped.
 func (d *ProviderTestDispatcher) report(id string, result *proto.AIProviderTestResult) {
 	d.mu.Lock()
 	defer d.mu.Unlock()

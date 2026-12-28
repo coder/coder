@@ -177,7 +177,7 @@ type Options struct {
 	Clock   quartz.Clock
 	Metrics *Metrics
 	// ProviderTests is shared by every Server of a coderd replica, so a test
-	// reaches all of its connected gateways.
+	// can reach any of its connected gateways.
 	ProviderTests *ProviderTestDispatcher
 }
 
@@ -1308,9 +1308,8 @@ func (s *Server) WatchAIProviders(_ *proto.WatchAIProvidersRequest, stream proto
 	}
 }
 
-// WatchAIProviderTests streams each test dispatched on this coderd replica to
-// the gateway. Blocks until the stream context or the server lifecycle is
-// canceled.
+// WatchAIProviderTests streams the tests dispatched to this gateway. Blocks
+// until the stream context or the server lifecycle is canceled.
 //
 // SECURITY: tests carry plaintext API keys. Do not log them.
 func (s *Server) WatchAIProviderTests(_ *proto.WatchAIProviderTestsRequest, stream proto.DRPCProviderConfigurator_WatchAIProviderTestsStream) error {
