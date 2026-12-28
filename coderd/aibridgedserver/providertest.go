@@ -28,6 +28,7 @@ type ProviderTestDispatcher struct {
 	results  map[string]chan *proto.AIProviderTestResult
 }
 
+// NewProviderTestDispatcher returns a dispatcher with no connected gateways.
 func NewProviderTestDispatcher() *ProviderTestDispatcher {
 	return &ProviderTestDispatcher{
 		watchers: make(map[chan *proto.AIProviderTest]struct{}),
