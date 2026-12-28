@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"log"
 	"net"
@@ -30,6 +31,8 @@ import (
 
 	"github.com/coder/coder/v2/aibridge/recorder"
 	"github.com/coder/coder/v2/cli/clitest"
+	"github.com/coder/coder/v2/coderd/aibridged/proto"
+	"github.com/coder/coder/v2/coderd/aibridgedserver"
 	"github.com/coder/coder/v2/coderd/coderdtest"
 	"github.com/coder/coder/v2/coderd/database/dbtestutil"
 	"github.com/coder/coder/v2/coderd/externalauth"
@@ -322,6 +325,71 @@ func TestAIGatewayStartE2E(t *testing.T) {
 	// When: the command is canceled.
 	waiter.Cancel()
 	// Then: it exits cleanly.
+	require.NoError(t, waiter.Wait())
+}
+
+// TestAIGatewayStartE2E_ProviderTest dispatches provider tests on a coderd
+// whose only gateway is standalone, and expects that gateway to probe the
+// upstream named in the test and report the result.
+func TestAIGatewayStartE2E_ProviderTest(t *testing.T) {
+	t.Parallel()
+
+	const goodKey = "good-key"
+	ctx := testutil.Context(t, testutil.WaitLong)
+
+	dv := coderdtest.DeploymentValues(t)
+	dv.AI.BridgeConfig.Enabled = serpent.Bool(true)
+	client, _, api, _ := coderdenttest.NewWithAPI(t, &coderdenttest.Options{
+		Options: &coderdtest.Options{DeploymentValues: dv},
+		LicenseOptions: &coderdenttest.LicenseOptions{
+			Features: license.Features{codersdk.FeatureAIBridge: 1},
+		},
+	})
+	//nolint:gocritic // Owner role is needed for gateway key management.
+	key, err := client.CreateAIGatewayKey(ctx, codersdk.CreateAIGatewayKeyRequest{Name: "e2e"})
+	require.NoError(t, err)
+
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer "+goodKey {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		_, _ = w.Write([]byte(`{"data":[]}`))
+	}))
+	t.Cleanup(upstream.Close)
+
+	_, waiter := startAIGatewayCommand(ctx, t, client.URL.String(), key.Key)
+
+	for _, tc := range []struct {
+		key         string
+		wantOK      bool
+		wantMessage string
+	}{
+		{key: goodKey, wantOK: true},
+		{key: "bad-key", wantMessage: "rejected the API key"},
+	} {
+		var result *proto.AIProviderTestResult
+		// The gateway starts watching for tests asynchronously.
+		testutil.Eventually(ctx, t, func(ctx context.Context) bool {
+			var err error
+			result, err = api.AGPL.AIProviderTests.Dispatch(ctx, &proto.AIProvider{
+				Type:    "openai",
+				Name:    "under-test",
+				BaseUrl: upstream.URL,
+				Keys:    []string{tc.key},
+			})
+			if errors.Is(err, aibridgedserver.ErrNoGatewayAvailable) {
+				return false
+			}
+			require.NoError(t, err)
+			return true
+		}, testutil.IntervalFast)
+
+		require.Equal(t, tc.wantOK, result.GetOk(), result.GetMessage())
+		require.Contains(t, result.GetMessage(), tc.wantMessage)
+	}
+
+	waiter.Cancel()
 	require.NoError(t, waiter.Wait())
 }
 
