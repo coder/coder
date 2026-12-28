@@ -35543,7 +35543,7 @@ const docTemplate = `{
                     "format": "date-time"
                 },
                 "files_checked": {
-                    "description": "True when the accepted files are exactly the files of the newest\ncheck and that check passed. Only then can the draft be published.",
+                    "description": "True when no change waits and the newest check of the accepted files\npassed. Only then can the draft be published.",
                     "type": "boolean"
                 },
                 "hand_edited": {
@@ -35555,7 +35555,7 @@ const docTemplate = `{
                     "type": "boolean"
                 },
                 "last_check": {
-                    "description": "The newest check on the draft.",
+                    "description": "The newest check that ran on the accepted files. It is not set when\nthose files were not checked. For a published draft it is the check\nthat was published.",
                     "allOf": [
                         {
                             "$ref": "#/definitions/codersdk.TemplateDraftCheck"

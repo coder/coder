@@ -11823,12 +11823,14 @@ export interface TemplateDraft {
 	 */
 	readonly has_proposal: boolean;
 	/**
-	 * True when the accepted files are exactly the files of the newest
-	 * check and that check passed. Only then can the draft be published.
+	 * True when no change waits and the newest check of the accepted files
+	 * passed. Only then can the draft be published.
 	 */
 	readonly files_checked: boolean;
 	/**
-	 * The newest check on the draft.
+	 * The newest check that ran on the accepted files. It is not set when
+	 * those files were not checked. For a published draft it is the check
+	 * that was published.
 	 */
 	readonly last_check?: TemplateDraftCheck;
 	/**
