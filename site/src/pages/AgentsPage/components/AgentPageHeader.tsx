@@ -66,9 +66,6 @@ export const AgentPageHeader: React.FC<AgentPageHeaderProps> = ({
 }) => {
 	const { isSidebarCollapsed, onExpandSidebar } =
 		useOutletContext<AgentsPageOutletContext>();
-	const { appearance, buildInfo } = useDashboard();
-	const { user, permissions, signOut } = useAuthenticated();
-
 	const [internalChimeEnabled, setInternalChimeEnabled] =
 		useState(getChimeEnabled);
 	const internalWebPush = useWebpushNotifications();
@@ -148,75 +145,83 @@ export const AgentPageHeader: React.FC<AgentPageHeaderProps> = ({
 			)}
 			{/* Mobile: meatball menu with all actions */}
 			{!mobileBack && !isDesktop && (
-				<DropdownMenu>
-					<DropdownMenuTrigger asChild>
-						<Button
-							variant="subtle"
-							size="icon"
-							aria-label="More options"
-							className="pointer-events-auto size-7 text-content-secondary hover:text-content-primary sm:hidden"
+				<>
+					<DropdownMenu>
+						<DropdownMenuTrigger asChild>
+							<Button
+								variant="subtle"
+								size="icon"
+								aria-label="More options"
+								className="pointer-events-auto size-7 text-content-secondary hover:text-content-primary sm:hidden"
+							>
+								<EllipsisIcon />
+							</Button>
+						</DropdownMenuTrigger>
+						<DropdownMenuContent
+							align="end"
+							className="mobile-full-width-dropdown mobile-full-width-dropdown-top **:[[role=menuitem]]:text-sm"
 						>
-							<EllipsisIcon />
-						</Button>
-					</DropdownMenuTrigger>
-					<DropdownMenuContent
-						align="end"
-						className="mobile-full-width-dropdown mobile-full-width-dropdown-top **:[[role=menuitem]]:text-sm"
-					>
-						<AgentMobileNavigation />
-						<DropdownMenuItem
-							onSelect={(e) => {
-								e.preventDefault();
-								handleChimeToggle();
-							}}
-						>
-							{chimeEnabled ? (
-								<Volume2Icon className="size-icon-sm" />
-							) : (
-								<VolumeOffIcon className="size-icon-sm" />
-							)}
-							{chimeEnabled ? "Turn sound off" : "Turn sound on"}
-						</DropdownMenuItem>
-						{webPush.enabled && (
+							<AgentMobileNavigation />
 							<DropdownMenuItem
 								onSelect={(e) => {
 									e.preventDefault();
-									void handleNotificationToggle();
+									handleChimeToggle();
 								}}
-								disabled={webPush.loading}
 							>
-								{webPush.loading ? (
-									<Spinner size="sm" loading className="h-icon w-icon-sm" />
-								) : webPush.subscribed ? (
-									<BellIcon className="size-icon-sm" />
+								{chimeEnabled ? (
+									<Volume2Icon className="size-icon-sm" />
 								) : (
-									<BellOffIcon className="size-icon-sm" />
+									<VolumeOffIcon className="size-icon-sm" />
 								)}
-								{webPush.subscribed
-									? "Turn notifications off"
-									: "Turn notifications on"}
+								{chimeEnabled ? "Turn sound off" : "Turn sound on"}
 							</DropdownMenuItem>
-						)}
-					</DropdownMenuContent>
-				</DropdownMenu>
+							{webPush.enabled && (
+								<DropdownMenuItem
+									onSelect={(e) => {
+										e.preventDefault();
+										void handleNotificationToggle();
+									}}
+									disabled={webPush.loading}
+								>
+									{webPush.loading ? (
+										<Spinner size="sm" loading className="h-icon w-icon-sm" />
+									) : webPush.subscribed ? (
+										<BellIcon className="size-icon-sm" />
+									) : (
+										<BellOffIcon className="size-icon-sm" />
+									)}
+									{webPush.subscribed
+										? "Turn notifications off"
+										: "Turn notifications on"}
+								</DropdownMenuItem>
+							)}
+						</DropdownMenuContent>
+					</DropdownMenu>
+					<AgentMobileUserMenu />
+				</>
 			)}
-			{/* The sidebar's account footer hides on a small screen. */}
-			{!mobileBack && !isDesktop && (
-				<div className="pointer-events-auto flex size-7 items-center justify-center sm:hidden">
-					<UserDropdown
-						user={user}
-						buildInfo={buildInfo}
-						supportLinks={
-							appearance.support_links?.filter((link) => !isNavbarLink(link)) ??
-							[]
-						}
-						codernautsEnabled={appearance.codernauts_enabled}
-						onSignOut={signOut}
-						canViewLicenses={permissions.viewAllLicenses}
-						avatarSize="sm"
-					/>
-				</div>
-			)}
+		</div>
+	);
+};
+
+// The sidebar's account footer hides on a small screen.
+const AgentMobileUserMenu: React.FC = () => {
+	const { appearance, buildInfo } = useDashboard();
+	const { user, permissions, signOut } = useAuthenticated();
+
+	return (
+		<div className="pointer-events-auto flex size-7 items-center justify-center sm:hidden">
+			<UserDropdown
+				user={user}
+				buildInfo={buildInfo}
+				supportLinks={
+					appearance.support_links?.filter((link) => !isNavbarLink(link)) ?? []
+				}
+				codernautsEnabled={appearance.codernauts_enabled}
+				onSignOut={signOut}
+				canViewLicenses={permissions.viewAllLicenses}
+				avatarSize="sm"
+			/>
 		</div>
 	);
 };

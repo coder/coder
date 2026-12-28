@@ -133,6 +133,7 @@ export const NavbarView: React.FC<NavbarViewProps> = ({
 						codernautsEnabled={codernautsEnabled}
 						onSignOut={onSignOut}
 						canViewLicenses={canViewLicenses}
+						avatarSize="lg"
 					/>
 				</div>
 
