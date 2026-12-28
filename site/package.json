@@ -103,6 +103,7 @@
 		"react-textarea-autosize": "8.5.9",
 		"react-virtualized-auto-sizer": "1.0.26",
 		"react-window": "1.8.11",
+		"react-zoom-pan-pinch": "4.4.0",
 		"recharts": "2.15.4",
 		"remark-breaks": "4.0.0",
 		"remark-gfm": "4.0.1",
