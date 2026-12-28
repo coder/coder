@@ -272,6 +272,39 @@ func TestPublish(t *testing.T) {
 		require.Len(t, visibleVersions(t, admin, template.ID), 1)
 	})
 
+	t.Run("RejectingALaterProposalKeepsTheCheckOfTheAcceptedFiles", func(t *testing.T) {
+		t.Parallel()
+		s := base.For(t)
+		template := s.Template(admin, templateFiles())
+		chat := acceptCheckedChange(t, s, admin, template.ID)
+		ctx := testutil.Context(t, testutil.WaitLong)
+
+		_, err := admin.Client.ProposeTemplateDraft(ctx, chat.ID, codersdk.ProposeTemplateDraftRequest{
+			Changes: changes("README.md", "# Another title\n"),
+		})
+		require.NoError(t, err)
+		runPassingCheck(t, s, admin, chat.ID)
+		draft, err := admin.Client.RejectTemplateDraftProposal(ctx, chat.ID)
+		require.NoError(t, err)
+		require.True(t, draft.FilesChecked, "the accepted files passed a check before the rejected proposal was checked")
+
+		version, err := admin.Client.PublishTemplateDraft(ctx, chat.ID, codersdk.PublishTemplateDraftRequest{})
+		require.NoError(t, err)
+		var published scenario.ImportJob
+		for _, job := range importsOf(s, template.ID) {
+			if job.VersionID == version.ID.String() {
+				published = job
+			}
+		}
+		require.Equal(t, readme, scenario.TarFiles(t, published.Archive)["README.md"],
+			"the published version is the check of the accepted files, not of the rejected proposal")
+
+		draft, err = admin.Client.TemplateDraft(ctx, chat.ID)
+		require.NoError(t, err)
+		require.NotNil(t, draft.LastCheck)
+		require.Equal(t, version.Job.ID, draft.LastCheck.ID, "a published draft shows the check that was published")
+	})
+
 	t.Run("VersionNameInUseIsRefusedAndTheDraftStaysOpen", func(t *testing.T) {
 		t.Parallel()
 		s := base.For(t)
@@ -406,6 +439,76 @@ func TestPublish_RefusedWhileTheNewestCheckFailedOrStillRuns(t *testing.T) {
 	require.Len(t, visibleVersions(t, admin, template.ID), 2)
 }
 
+func TestDraft_DoesNotShowTheFailedCheckOfARejectedProposal(t *testing.T) {
+	t.Parallel()
+
+	s := scenario.New(t)
+	admin := s.TemplateAdmin()
+	template := s.Template(admin, templateFiles())
+	chat := s.OpenSession(admin, template.ID)
+	ctx := testutil.Context(t, testutil.WaitSuperLong)
+
+	_, err := admin.Client.ProposeTemplateDraft(ctx, chat.ID, codersdk.ProposeTemplateDraftRequest{
+		Changes: changes("README.md", readme),
+	})
+	require.NoError(t, err)
+	s.Provisioner.Next(scenario.ImportFails("Invalid block"))
+	failed, err := admin.Client.StartTemplateDraftCheck(ctx, chat.ID)
+	require.NoError(t, err)
+	s.Await(s.CheckIs(admin, chat.ID, failed.ID, codersdk.TemplateDraftCheckFailed))
+
+	draft, err := admin.Client.TemplateDraft(ctx, chat.ID)
+	require.NoError(t, err)
+	require.NotNil(t, draft.ProposalCheck)
+	require.Equal(t, codersdk.TemplateDraftCheckFailed, draft.ProposalCheck.Status)
+	require.Nil(t, draft.LastCheck, "the failed check ran on the proposal, not on the accepted files")
+
+	draft, err = admin.Client.RejectTemplateDraftProposal(ctx, chat.ID)
+	require.NoError(t, err)
+	require.Nil(t, draft.ProposalCheck)
+	require.Nil(t, draft.LastCheck, "the files the check failed on are gone")
+	require.False(t, draft.FilesChecked)
+}
+
+func TestPrompt_RefusedForAPublishedSession(t *testing.T) {
+	t.Parallel()
+
+	s := scenario.New(t)
+	admin := s.TemplateAdmin()
+	template := s.Template(admin, templateFiles())
+	chat := acceptCheckedChange(t, s, admin, template.ID)
+	ctx := testutil.Context(t, testutil.WaitLong)
+	_, err := admin.Client.PublishTemplateDraft(ctx, chat.ID, codersdk.PublishTemplateDraftRequest{})
+	require.NoError(t, err)
+
+	requirePromptRefused(t, admin, chat.ID, http.StatusConflict, "This draft was published and can no longer change.")
+}
+
+// requirePromptRefused sends a prompt and requires that the server refuses
+// it and keeps no part of it.
+func requirePromptRefused(t *testing.T, u *scenario.User, chatID uuid.UUID, status int, message string) {
+	t.Helper()
+	ctx := testutil.Context(t, testutil.WaitLong)
+
+	before, err := u.Chats.GetChatMessages(ctx, chatID, nil)
+	require.NoError(t, err)
+	_, err = u.Chats.CreateChatMessage(ctx, chatID, codersdk.CreateChatMessageRequest{
+		Content: []codersdk.ChatInputPart{{
+			Type: codersdk.ChatInputPartTypeText,
+			Text: "One more thing.",
+		}},
+	})
+	requireStatus(t, err, status)
+	var apiErr *codersdk.Error
+	require.ErrorAs(t, err, &apiErr)
+	require.Equal(t, message, apiErr.Message)
+
+	after, err := u.Chats.GetChatMessages(ctx, chatID, nil)
+	require.NoError(t, err)
+	require.Len(t, after.Messages, len(before.Messages), "a refused prompt is not stored")
+	require.Len(t, after.QueuedMessages, len(before.QueuedMessages), "a refused prompt is not queued")
+}
+
 func TestReadiness_NamesTheFirstMissingPiece(t *testing.T) {
 	t.Parallel()
 
@@ -459,6 +562,7 @@ func TestOffSwitch_StopsNewSessionsAndKeepsDrafts(t *testing.T) {
 	requireStatus(t, err, http.StatusForbidden)
 
 	chat := s.OpenSessionDirectly(admin, template.ID)
+	requirePromptRefused(t, admin, chat.ID, http.StatusForbidden, "AI template writing is turned off on this deployment.")
 	_, err = admin.Client.EditTemplateDraftFiles(ctx, chat.ID, codersdk.EditTemplateDraftFilesRequest{
 		Changes: changes("README.md", readme),
 	})

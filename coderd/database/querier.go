@@ -891,9 +891,10 @@ type sqlcQuerier interface {
 	GetMCPServerUserToken(ctx context.Context, arg GetMCPServerUserTokenParams) (MCPServerUserToken, error)
 	GetMCPServerUserTokenByID(ctx context.Context, id uuid.UUID) (MCPServerUserToken, error)
 	GetMCPServerUserTokensByUserID(ctx context.Context, userID uuid.UUID) ([]MCPServerUserToken, error)
-	// Returns the import job of the newest check that ran on the given files of
-	// a template. A check runs in a hidden version, and its job holds the
-	// archive it ran on.
+	// Returns the import job of the newest check that the owner of a chat ran
+	// on the given files of a template. A check runs in a hidden version, and
+	// its job holds the archive it ran on. Hidden versions can only be read by
+	// the user who made them, so a check of another user is left out.
 	GetNewestTemplateDraftCheckJobID(ctx context.Context, arg GetNewestTemplateDraftCheckJobIDParams) (uuid.UUID, error)
 	// Must be called from within a transaction. The row lock is released
 	// when the transaction ends.

@@ -491,15 +491,23 @@ func (d *Drafts) ProposalCheck(ctx context.Context, draft database.TemplateDraft
 	if !draft.ProposalFileID.Valid {
 		return nil, nil //nolint:nilnil // No proposal waits, so no check exists.
 	}
+	return d.newestCheckOfFiles(ctx, draft, draft.ProposalFileID.UUID)
+}
+
+// newestCheckOfFiles returns the newest check the session's owner ran on
+// one stored archive of the draft's template. It returns nil when the
+// archive has not been checked.
+func (d *Drafts) newestCheckOfFiles(ctx context.Context, draft database.TemplateDraft, archiveID uuid.UUID) (*Check, error) {
 	jobID, err := d.DB.GetNewestTemplateDraftCheckJobID(ctx, database.GetNewestTemplateDraftCheckJobIDParams{
+		ChatID:     draft.ChatID,
 		TemplateID: draft.TemplateID,
-		FileID:     draft.ProposalFileID.UUID,
+		FileID:     archiveID,
 	})
 	if errors.Is(err, sql.ErrNoRows) {
-		return nil, nil //nolint:nilnil // The proposal has not been checked.
+		return nil, nil //nolint:nilnil // The files have not been checked.
 	}
 	if err != nil {
-		return nil, xerrors.Errorf("get newest check of the proposal: %w", err)
+		return nil, xerrors.Errorf("get newest check of the files: %w", err)
 	}
 	check, err := d.checkOfJob(ctx, jobID)
 	if err != nil {
