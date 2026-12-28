@@ -2,6 +2,7 @@ package aitemplate_test
 
 import (
 	"encoding/json"
+	"net/http"
 	"strings"
 	"testing"
 
@@ -28,6 +29,20 @@ func editWithSummary(t *testing.T, path, content, summary string) scenario.Model
 	encoded, err := json.Marshal(args)
 	require.NoError(t, err)
 	return scenario.CallTool(chattool.EditTemplateFilesToolName, string(encoded))
+}
+
+// newestUserMessage returns the text of the newest user message in a
+// request. A note about the draft belongs there, after the model's own last
+// message, so the model can tell that it is news.
+func newestUserMessage(t *testing.T, request scenario.ModelRequest) string {
+	t.Helper()
+	for i := len(request.Messages) - 1; i >= 0; i-- {
+		if request.Messages[i].Role == "user" {
+			return request.Messages[i].Content
+		}
+	}
+	require.Fail(t, "the request has no user message")
+	return ""
 }
 
 func requireNoRequestContains(t *testing.T, s *scenario.Scenario, text string) {
@@ -93,6 +108,34 @@ func TestSession(t *testing.T) {
 		require.Len(t, s.Model.Requests(), 3, "the message is built without asking the model")
 	})
 
+	t.Run("VersionMessageNamesEveryEditOfOneProposal", func(t *testing.T) {
+		s := base.For(t)
+		s.Model.Reset()
+		s.Provisioner.Reset()
+		template := s.Template(admin, templateFiles())
+		ctx := testutil.Context(t, testutil.WaitSuperLong)
+
+		s.Model.Next(
+			editWithSummary(t, "README.md", readme, "Add a README."),
+			scenario.Reply("I added a README."),
+		)
+		chat := s.StartSession(admin, template.ID, "Add a README")
+		s.AwaitTurnEnded(chat.ID)
+
+		s.Model.Next(
+			editWithSummary(t, "main.tf", mainTF+"# pinned\n", "Pin the provider."),
+			editWithSummary(t, "main.tf", mainTF+"# pinned again\n", "Pin the provider."),
+			scenario.Reply("I pinned the provider."),
+		)
+		s.Prompt(admin, chat.ID, "Also pin the provider")
+		s.AwaitTurnEnded(chat.ID)
+
+		draft, err := admin.Client.AcceptTemplateDraftProposal(ctx, chat.ID)
+		require.NoError(t, err)
+		require.Equal(t, "- Add a README.\n- Pin the provider.", draft.SuggestedVersionMessage,
+			"the second edit landed on the waiting proposal, and its summary is kept beside the first")
+	})
+
 	t.Run("ModelIsToldOnceThatTheUserEditedByHand", func(t *testing.T) {
 		s := base.For(t)
 		s.Model.Reset()
@@ -119,7 +162,8 @@ func TestSession(t *testing.T) {
 		requests := s.Model.Requests()
 		require.Len(t, requests, 3)
 		require.NotContains(t, string(requests[0].Body), handEditNote)
-		require.Contains(t, string(requests[1].Body), handEditNote, "the first request after the hand edit carries the note")
+		require.Contains(t, newestUserMessage(t, requests[1]), handEditNote,
+			"the first request after the hand edit carries the note with the new prompt")
 		require.Contains(t, requests[2].LastMessage(), "# Docker template", "the model reads the hand-edited file")
 		require.NotContains(t, string(requests[2].Body), handEditNote, "the note is gone once the model has read the files")
 
@@ -199,8 +243,7 @@ func TestOffSwitch_RefusesAPromptBeforeTheProviderIsCalled(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	s.Prompt(admin, chat.ID, "one more thing")
-	s.Await(s.ChatFailedWith(admin, chat.ID, "AI template writing is turned off"))
+	requirePromptRefused(t, admin, chat.ID, http.StatusForbidden, "AI template writing is turned off on this deployment.")
 
 	require.Empty(t, s.Model.Requests(), "the provider is not called")
 	draftFiles, err := admin.Client.TemplateDraftFiles(ctx, chat.ID, codersdk.TemplateDraftFileStateAccepted)

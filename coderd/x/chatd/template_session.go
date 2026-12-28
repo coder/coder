@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"slices"
 
 	"charm.land/fantasy"
 	"github.com/google/uuid"
@@ -46,10 +47,11 @@ var ErrTemplateWritingDisabled = xerrors.New("AI template writing is turned off 
 var ErrTemplateWritingExperimentOff = xerrors.New("AI template writing needs the ai-template-writing experiment, which is off on this deployment")
 
 const templateHandEditNote = "The user has changed the template files by hand since you last read them. " +
-	"Call " + chattool.ReadTemplateFilesToolName + " before you edit, and keep the user's changes."
+	"Call " + chattool.ReadTemplateFilesToolName + " before you answer or edit, and keep the user's changes."
 
 const (
-	templateProposalAcceptedNote = "The user accepted your last proposal. Its changes are now part of the draft."
+	templateProposalAcceptedNote = "The user accepted your last proposal. Its changes are now part of the draft, " +
+		"and no proposal waits for a decision."
 	templateProposalRejectedNote = "The user rejected your last proposal. The draft is back at the files the user " +
 		"last accepted and does not hold that change. Do not describe the change as part of the draft, and do " +
 		"not tell the user to accept or publish it. Call " + chattool.ReadTemplateFilesToolName + " before you edit again."
@@ -161,6 +163,39 @@ func templateDecisionNote(messages []database.ChatMessage, draft database.Templa
 		// than guess. The hand edit note makes the model read the files.
 		return ""
 	}
+}
+
+// templateNotePrefix marks a note as written by the server, so the model
+// does not take it for the user's words.
+const templateNotePrefix = "Note from Coder, not written by the user: "
+
+// withNotes adds what happened to the draft since the model last worked on
+// it to the newest user message.
+//
+// The notes say "your last proposal" and "since you last read them", so the
+// model has to see them after its own last message. A system message cannot
+// do that: providers move every system message to the start of the request
+// or drop the ones that come later.
+func (s templateSession) withNotes(prompt []fantasy.Message) []fantasy.Message {
+	var notes []fantasy.MessagePart
+	if s.handEdited {
+		notes = append(notes, fantasy.TextPart{Text: templateNotePrefix + templateHandEditNote})
+	}
+	if s.decisionNote != "" {
+		notes = append(notes, fantasy.TextPart{Text: templateNotePrefix + s.decisionNote})
+	}
+	if len(notes) == 0 {
+		return prompt
+	}
+	for i := len(prompt) - 1; i >= 0; i-- {
+		if prompt[i].Role != fantasy.MessageRoleUser {
+			continue
+		}
+		out := slices.Clone(prompt)
+		out[i].Content = slices.Concat(notes, prompt[i].Content)
+		return out
+	}
+	return prompt
 }
 
 // stopAfterTools ends the turn after the check that reached the limit. A

@@ -14,6 +14,7 @@ import (
 	"errors"
 	"io"
 	"path"
+	"slices"
 	"sort"
 	"strings"
 
@@ -185,7 +186,7 @@ func (d *Drafts) writeProposal(ctx context.Context, draft database.TemplateDraft
 	updated, err := d.DB.SetTemplateDraftProposal(ctx, database.SetTemplateDraftProposalParams{
 		ChatID:                 draft.ChatID,
 		ProposalFileID:         proposalFileID,
-		ProposalSummary:        strings.TrimSpace(summary),
+		ProposalSummary:        addSummary(draft, summary),
 		ExpectedProposalFileID: draft.ProposalFileID,
 		UpdatedAt:              dbtime.Now(),
 	})
@@ -266,6 +267,22 @@ func (d *Drafts) Diff(ctx context.Context, chatID uuid.UUID) ([]FileDiff, error)
 	}
 	sort.Slice(diffs, func(i, j int) bool { return diffs[i].Path < diffs[j].Path })
 	return diffs, nil
+}
+
+// addSummary returns the summaries of the proposal after one more edit, one
+// on each line. An edit on a proposal that already waits adds to it, so its
+// summary is kept beside the earlier ones. Replacing them would leave
+// changes out of the version message.
+func addSummary(draft database.TemplateDraft, summary string) string {
+	summary = strings.Join(strings.Fields(summary), " ")
+	if !draft.ProposalFileID.Valid || draft.ProposalSummary == "" {
+		return summary
+	}
+	earlier := strings.Split(draft.ProposalSummary, "\n")
+	if summary == "" || slices.Contains(earlier, summary) {
+		return draft.ProposalSummary
+	}
+	return draft.ProposalSummary + "\n" + summary
 }
 
 // Accept makes the waiting proposal the accepted files. It fails with
@@ -493,15 +510,23 @@ func (d *Drafts) ProposalCheck(ctx context.Context, draft database.TemplateDraft
 	if !draft.ProposalFileID.Valid {
 		return nil, nil //nolint:nilnil // No proposal waits, so no check exists.
 	}
+	return d.newestCheckOfFiles(ctx, draft, draft.ProposalFileID.UUID)
+}
+
+// newestCheckOfFiles returns the newest check the session's owner ran on
+// one stored archive of the draft's template. It returns nil when the
+// archive has not been checked.
+func (d *Drafts) newestCheckOfFiles(ctx context.Context, draft database.TemplateDraft, archiveID uuid.UUID) (*Check, error) {
 	jobID, err := d.DB.GetNewestTemplateDraftCheckJobID(ctx, database.GetNewestTemplateDraftCheckJobIDParams{
+		ChatID:     draft.ChatID,
 		TemplateID: draft.TemplateID,
-		FileID:     draft.ProposalFileID.UUID,
+		FileID:     archiveID,
 	})
 	if errors.Is(err, sql.ErrNoRows) {
-		return nil, nil //nolint:nilnil // The proposal has not been checked.
+		return nil, nil //nolint:nilnil // The files have not been checked.
 	}
 	if err != nil {
-		return nil, xerrors.Errorf("get newest check of the proposal: %w", err)
+		return nil, xerrors.Errorf("get newest check of the files: %w", err)
 	}
 	check, err := d.checkOfJob(ctx, jobID)
 	if err != nil {
