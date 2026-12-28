@@ -2,7 +2,7 @@
  * Not testing hslToHex, because it's code directly copied from a reliable
  * source
  */
-import { isHexColor, isHslColor } from "./colors";
+import { isHexColor, isHslColor, readableForegroundOpacity } from "./colors";
 
 describe(`${isHslColor.name}`, () => {
 	it("Should reject obviously wrong or malformed inputs", () => {
@@ -76,6 +76,20 @@ describe(`${isHexColor.name}`, () => {
 
 		for (const str of inputs) {
 			expect(isHexColor(str)).toBe(true);
+		}
+	});
+});
+
+describe(`${readableForegroundOpacity.name}`, () => {
+	it("keeps the preferred opacity when it stays readable", () => {
+		for (const color of ["#ABB8C3", "#FACC15", "#004852"]) {
+			expect(readableForegroundOpacity(color, 0.8)).toBe(0.8);
+		}
+	});
+
+	it("uses full opacity on mid-tone backgrounds", () => {
+		for (const color of ["#777777", "#3B82F6", "#DC2626", "#8B5CF6"]) {
+			expect(readableForegroundOpacity(color, 0.8)).toBe(1);
 		}
 	});
 });
