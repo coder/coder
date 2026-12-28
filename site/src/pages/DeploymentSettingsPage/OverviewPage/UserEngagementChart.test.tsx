@@ -7,16 +7,29 @@ import * as stories from "./UserEngagementChart.stories";
 const { Loaded } = composeStories(stories);
 
 describe("UserEngagementChart", () => {
-	afterEach(() => {
-		vi.restoreAllMocks();
-	});
-
-	it("moves focus to the highlighted day and follows arrow navigation", async () => {
-		// Recharts needs nonzero dimensions to map keyboard focus to data points in jsdom.
+	beforeEach(() => {
+		// Recharts renders nothing, and maps no keyboard focus to data points,
+		// without nonzero dimensions in jsdom.
 		vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(
 			new DOMRect(0, 0, 800, 256),
 		);
 		vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(800);
+	});
+
+	afterEach(() => {
+		vi.restoreAllMocks();
+	});
+
+	it("describes the chart with visible text", async () => {
+		render(<Loaded />);
+
+		const chart = await screen.findByRole("group", { name: "User engagement" });
+		expect(chart).toHaveAccessibleDescription(
+			/^Daily engaged users from .+\. Use the Left and Right arrow keys to read each day, or expand the data table below\.$/,
+		);
+	});
+
+	it("moves focus to the highlighted day and follows arrow navigation", async () => {
 		const user = userEvent.setup();
 		render(<Loaded />);
 

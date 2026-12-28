@@ -10,13 +10,13 @@ import {
 	ChartTooltip,
 	ChartTooltipContent,
 	chartActiveDot,
-	getDailyChartDescription,
 } from "#/components/Chart/Chart";
 import {
 	Collapsible,
 	CollapsibleContent,
 	CollapsibleTrigger,
 } from "#/components/Collapsible/Collapsible";
+import { Kbd } from "#/components/Kbd/Kbd";
 import { Link } from "#/components/Link/Link";
 import { Spinner } from "#/components/Spinner/Spinner";
 import {
@@ -47,6 +47,13 @@ const formatDay = (date: string) =>
 		day: "2-digit",
 	});
 
+const formatFullDay = (date: string) =>
+	formatDate(new Date(date), {
+		hour: undefined,
+		minute: undefined,
+		second: undefined,
+	});
+
 type UserEngagementChartProps = {
 	data: UserEngagementDay[] | undefined;
 };
@@ -55,6 +62,7 @@ export const UserEngagementChart: React.FC<UserEngagementChartProps> = ({
 	data,
 }) => {
 	const titleId = useId();
+	const descriptionId = useId();
 
 	return (
 		<section className="border rounded">
@@ -99,6 +107,20 @@ export const UserEngagementChart: React.FC<UserEngagementChartProps> = ({
 			</div>
 
 			<div className="p-6 border-t">
+				{data && data.length > 0 && (
+					// Visible, so screen readers reach it in reading order even though
+					// tabbing into the chart moves focus straight to a point.
+					<p
+						id={descriptionId}
+						className="m-0 mb-4 text-sm text-content-secondary"
+					>
+						Daily engaged users from {formatFullDay(data[0].date)} to{" "}
+						{formatFullDay(data[data.length - 1].date)}. Use the{" "}
+						{/* sentence-case-expect: key names. */}
+						<Kbd>Left</Kbd> and <Kbd>Right</Kbd> arrow keys to read each day, or
+						expand the data table below.
+					</p>
+				)}
 				<div className="h-64">
 					{data ? (
 						data.length > 0 ? (
@@ -111,10 +133,7 @@ export const UserEngagementChart: React.FC<UserEngagementChartProps> = ({
 									role="group"
 									aria-roledescription="chart"
 									aria-labelledby={titleId}
-									desc={`${getDailyChartDescription(
-										"Daily engaged users",
-										data.map((d) => d.date),
-									)} Expand the data table below the chart to read every day.`}
+									aria-describedby={descriptionId}
 									data={data}
 									margin={{
 										top: 10,
@@ -259,11 +278,7 @@ const UserEngagementTable: React.FC<UserEngagementTableProps> = ({ data }) => (
 					{data.map((d) => (
 						<TableRow key={d.date}>
 							<TableHead scope="row" className="border-t font-medium">
-								{formatDate(new Date(d.date), {
-									hour: undefined,
-									minute: undefined,
-									second: undefined,
-								})}
+								{formatFullDay(d.date)}
 							</TableHead>
 							<TableCell>{d.users.toLocaleString("en-US")}</TableCell>
 						</TableRow>
