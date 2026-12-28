@@ -1,11 +1,12 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { Area, AreaChart, CartesianGrid, XAxis, YAxis } from "recharts";
-import { expect, userEvent, waitFor, within } from "storybook/test";
+import { userEvent, within } from "storybook/test";
 import {
 	type ChartConfig,
 	ChartContainer,
 	ChartTooltip,
 	ChartTooltipContent,
+	chartActiveDot,
 } from "./Chart";
 
 const chartData = [
@@ -73,6 +74,10 @@ const meta: Meta<ChartStoryArgs> = {
 						fillOpacity={0.4}
 						stroke="var(--color-users)"
 						stackId="a"
+						activeDot={chartActiveDot(
+							(point: (typeof chartData)[number]) =>
+								`${point.users} users, ${point.month}`,
+						)}
 					/>
 				</AreaChart>
 			</ChartContainer>
@@ -87,13 +92,46 @@ export const Default: Story = {
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 		const chart = await canvas.findByRole("group", { name: "Users" });
-		const liveRegion = canvas.getByRole("status");
-
-		// Without formatters, the announcement uses the label, item name, and value.
 		chart.focus();
-		await waitFor(() =>
-			expect(liveRegion).toHaveTextContent(/^January Users 186$/),
-		);
+		await canvas.findByRole("img", { name: "186 users, January" });
+	},
+};
+
+// recharts reads page coordinates, which user-event does not derive.
+const hoverLastPoint = (chart: Element) => {
+	// (chartFractionX, chartFractionY) represents a point on the chart that
+	// would display a tooltip for the rightmost data point on mouseover
+	const chartFractionX = 0.95;
+	const chartFractionY = 0.6;
+	const { left, top, width, height } = chart.getBoundingClientRect();
+	const pageX = left + width * chartFractionX + window.scrollX;
+	const pageY = top + height * chartFractionY + window.scrollY;
+	return userEvent.pointer({ target: chart, coords: { pageX, pageY } });
+};
+
+// The highlight follows the pointer after keyboard focus moved into the chart.
+export const HoveredAfterKeyboard: Story = {
+	play: async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		const chart = await canvas.findByRole("group", { name: "Users" });
+		chart.focus();
+		await userEvent.keyboard("{ArrowRight}");
+		await hoverLastPoint(chart);
+		await canvas.findByRole("img", { name: "214 users, June" });
+	},
+};
+
+// Keyboard focus stays in the chart, so its point returns when the pointer
+// leaves.
+export const KeyboardFocusAfterPointerLeaves: Story = {
+	play: async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		const chart = await canvas.findByRole("group", { name: "Users" });
+		chart.focus();
+		await userEvent.keyboard("{ArrowRight}");
+		await hoverLastPoint(chart);
+		await userEvent.unhover(chart);
+		await canvas.findByRole("img", { name: "305 users, February" });
 	},
 };
 

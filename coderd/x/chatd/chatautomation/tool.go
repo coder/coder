@@ -152,7 +152,7 @@ func runTool(ctx context.Context, options ToolOptions, args toolArgs) (any, erro
 		if err != nil {
 			return nil, err
 		}
-		before, after, err := Update(ctx, options.DB, options.Chat.OrganizationID, automation.ID, codersdk.UpdateChatAutomationRequest{Enabled: false}, now, options.unsubscriber())
+		before, after, err := updateAutomation(ctx, options.DB, options.Chat.OrganizationID, automation.ID, codersdk.UpdateChatAutomationRequest{Enabled: new(false)}, now, options.unsubscriber(), options.Chat.ID)
 		if err != nil {
 			return nil, notInThisChatIfGone(err)
 		}
@@ -169,7 +169,7 @@ func runTool(ctx context.Context, options ToolOptions, args toolArgs) (any, erro
 		if err != nil {
 			return nil, err
 		}
-		deleted, err := Delete(ctx, options.DB, options.Chat.OrganizationID, automation.ID, options.unsubscriber())
+		deleted, err := deleteAutomation(ctx, options.DB, options.Chat.OrganizationID, automation.ID, options.unsubscriber(), options.Chat.ID)
 		if err != nil {
 			return nil, notInThisChatIfGone(err)
 		}

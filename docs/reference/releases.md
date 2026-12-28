@@ -49,7 +49,6 @@ This means that you should apply the latest patch release to your Coder deployme
 The Coder Support Team may ask you during troubleshooting to apply the latest patch release as a troubleshooting step.
 
 To request a patch release for an issue that affects your deployment, [contact Coder support](../support/index.md) with your Coder version, the impact, and any deadline.
-To test a fix before it's released, use the `preview` image described in [Release schedule](#release-schedule).
 
 Fixes are backported to the release branches that are eligible for them:
 
@@ -63,8 +62,9 @@ Fixes are backported to the release branches that are eligible for them:
 The Coder Team decides which releases receive a bug fix based on its severity and how likely users on each release are to encounter the bug.
 A fix might ship only in mainline and stable, in which case the supported path for older releases is to upgrade to a supported release.
 
-Fixes that require a database schema change aren't backported.
-They ship in the next minor release.
+Patch releases don't include database migrations.
+Changes that need a migration ship in the next minor release, so you can upgrade between patch releases of the same minor version, such as v2.38.5 to v2.38.10, with a rolling update.
+If a critical fix ever needs a migration in a patch release, its release notes say so and point to [Upgrade to a new minor version](../install/operate/upgrade/best-practices.md#upgrade-to-a-new-minor-version).
 
 ## Release channels
 
@@ -164,12 +164,12 @@ You can find best practices for installing Coder in the [Install](../install/ind
 | Release name                                                                                    | Release Date       | Status                   | Latest Release                                                   |
 |-------------------------------------------------------------------------------------------------|--------------------|--------------------------|------------------------------------------------------------------|
 | [2.29](https://coder.com/changelog/coder-2-29)                                                  | December 02, 2025  | Not Supported            | [v2.29.29](https://github.com/coder/coder/releases/tag/v2.29.29) |
-| [2.34](https://coder.com/changelog/coder-2-34)                                                  | June 02, 2026      | Extended Support Release | [v2.34.21](https://github.com/coder/coder/releases/tag/v2.34.21) |
+| [2.34](https://coder.com/changelog/coder-2-34)                                                  | June 02, 2026      | Extended Support Release | [v2.34.25](https://github.com/coder/coder/releases/tag/v2.34.25) |
 | [2.36](https://coder.com/changelog/coder-2-36)                                                  | August 04, 2026    | Not Supported            | [v2.36.12](https://github.com/coder/coder/releases/tag/v2.36.12) |
 | [2.37](https://coder.com/changelog/coder-2-37)                                                  | September 01, 2026 | Not Supported            | [v2.37.14](https://github.com/coder/coder/releases/tag/v2.37.14) |
-| [2.38](https://coder.com/changelog/broader-model-access-and-tighter-governance-controls-in-238) | October 06, 2026   | Security Support         | [v2.38.10](https://github.com/coder/coder/releases/tag/v2.38.10) |
-| [2.39](https://coder.com/changelog/project-level-memory-for-coder-agents-in-239)                | November 03, 2026  | Stable                   | [v2.39.4](https://github.com/coder/coder/releases/tag/v2.39.4)   |
-| [2.40](https://coder.com/changelog/coder-2-40)                                                  | December 01, 2026  | Mainline (ESR)           | [v2.40.0](https://github.com/coder/coder/releases/tag/v2.40.0)   |
+| [2.38](https://coder.com/changelog/broader-model-access-and-tighter-governance-controls-in-238) | October 06, 2026   | Security Support         | [v2.38.14](https://github.com/coder/coder/releases/tag/v2.38.14) |
+| [2.39](https://coder.com/changelog/project-level-memory-for-coder-agents-in-239)                | November 03, 2026  | Stable                   | [v2.39.9](https://github.com/coder/coder/releases/tag/v2.39.9)   |
+| [2.40](https://coder.com/changelog/coder-2-40)                                                  | December 01, 2026  | Mainline (ESR)           | [v2.40.4](https://github.com/coder/coder/releases/tag/v2.40.4)   |
 | 2.41                                                                                            |                    | Not Released             | N/A                                                              |
 <!-- RELEASE_CALENDAR_END -->
 

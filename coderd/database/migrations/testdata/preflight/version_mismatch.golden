@@ -1,0 +1,12 @@
+Schema: 546 -> 548
+Pending migrations: 2
+
+VERSION  MIGRATION                         TABLE                 COLUMN      CHANGE       TABLE SIZE  TABLE ROWS
+547      mcp_server_oauth2_revocation_url  mcp_server_configs    -           ALTER TABLE  40 KiB      -
+548      drop_chat_gateway_key_columns     chat_messages         api_key_id  DROP COLUMN  88 KiB      ~100
+548      drop_chat_gateway_key_columns     chat_messages         -           ALTER TABLE  88 KiB      ~100
+548      drop_chat_gateway_key_columns     chat_queued_messages  api_key_id  DROP COLUMN  24 KiB      0
+548      drop_chat_gateway_key_columns     chat_queued_messages  -           ALTER TABLE  24 KiB      0
+
+Migration lock: not held
+Connected versions: mismatch (v2.28.0, v2.29.0)

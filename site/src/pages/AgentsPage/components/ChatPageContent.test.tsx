@@ -23,10 +23,7 @@ import { MockSkill } from "#/testHelpers/skills";
 import { MessageScroller } from "#/vendor/message-scroller";
 import type { ChatMessageInputRef } from "./AgentChatInput";
 import { createChatStore } from "./ChatConversation/chatStore";
-import {
-	MockCollapsedStepsPreferences,
-	MockWorkingMessages,
-} from "./ChatConversation/storyFixtures";
+import { MockWorkingMessages } from "./ChatConversation/storyFixtures";
 import type { EditingTarget } from "./ChatConversation/types";
 import {
 	ChatPageInput,
@@ -247,7 +244,7 @@ afterEach(() => {
 describe("ChatPageTimeline", () => {
 	it("renders the chat record's status until the stream reports one", async () => {
 		vi.spyOn(API, "getUserPreferenceSettings").mockResolvedValue(
-			MockCollapsedStepsPreferences,
+			MockUserPreferenceSettings,
 		);
 		const store = createChatStore();
 		store.seed({

@@ -285,6 +285,7 @@ sql:
           template_ids: TemplateIDs
           project_ids: ProjectIDs
           active_user_ids: ActiveUserIDs
+          interception_ids: InterceptionIDs
           display_app_ssh_helper: DisplayAppSSHHelper
           oauth2_provider_app: OAuth2ProviderApp
           oauth2_provider_app_secret: OAuth2ProviderAppSecret
@@ -325,6 +326,8 @@ sql:
           mcp_server_user_tokens: MCPServerUserTokens
           mcp_server_tool_snapshot: MCPServerToolSnapshot
           mcp_server_tool_snapshots: MCPServerToolSnapshots
+          mcp_server_producer_event: MCPServerProducerEvent
+          mcp_server_producer_events: MCPServerProducerEvents
           mcp_server_config_id: MCPServerConfigID
           mcp_server_ids: MCPServerIDs
           chat_automation_mcp_subscription: ChatAutomationMCPSubscription

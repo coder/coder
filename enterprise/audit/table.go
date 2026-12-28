@@ -23,7 +23,8 @@ var AuditActionMap = map[string][]codersdk.AuditAction{
 	"TemplateVersion":                  {codersdk.AuditActionCreate, codersdk.AuditActionWrite},
 	"User":                             {codersdk.AuditActionCreate, codersdk.AuditActionWrite, codersdk.AuditActionDelete},
 	"Workspace":                        {codersdk.AuditActionCreate, codersdk.AuditActionWrite, codersdk.AuditActionDelete},
-	"WorkspaceBuild":                   {codersdk.AuditActionStart, codersdk.AuditActionStop},
+	"WorkspaceBuild":                   {codersdk.AuditActionStart, codersdk.AuditActionStop, codersdk.AuditActionCancel},
+	"WorkspaceAgentPortShare":          {codersdk.AuditActionCreate, codersdk.AuditActionWrite, codersdk.AuditActionDelete},
 	"Group":                            {codersdk.AuditActionCreate, codersdk.AuditActionWrite, codersdk.AuditActionDelete},
 	"APIKey":                           {codersdk.AuditActionLogin, codersdk.AuditActionLogout, codersdk.AuditActionRegister, codersdk.AuditActionCreate, codersdk.AuditActionWrite, codersdk.AuditActionDelete},
 	"License":                          {codersdk.AuditActionCreate, codersdk.AuditActionDelete},
@@ -43,6 +44,7 @@ var AuditActionMap = map[string][]codersdk.AuditAction{
 	"ChatOrganizationModelOverride":    {codersdk.AuditActionCreate, codersdk.AuditActionWrite, codersdk.AuditActionDelete},
 	"AuditableChatUserModelOverride":   {codersdk.AuditActionCreate, codersdk.AuditActionWrite},
 	"AIModel":                          {codersdk.AuditActionCreate},
+	"AuditableAIModelOrgPrice":         {codersdk.AuditActionWrite},
 	"MCPServerConfig":                  {codersdk.AuditActionCreate, codersdk.AuditActionWrite, codersdk.AuditActionDelete},
 	"UserSecret":                       {codersdk.AuditActionCreate, codersdk.AuditActionWrite, codersdk.AuditActionDelete},
 	"Skill":                            {codersdk.AuditActionCreate, codersdk.AuditActionWrite, codersdk.AuditActionDelete},
@@ -212,6 +214,13 @@ var auditableResourcesTypes = map[any]map[string]Action{
 		"next_start_at":      ActionTrack,
 		"group_acl":          ActionTrack,
 		"user_acl":           ActionTrack,
+	},
+	&database.WorkspaceAgentPortShare{}: {
+		"workspace_id": ActionIgnore,
+		"agent_name":   ActionTrack,
+		"port":         ActionTrack,
+		"share_level":  ActionTrack,
+		"protocol":     ActionTrack,
 	},
 	&database.WorkspaceBuild{}: {
 		"id":                             ActionIgnore,
@@ -634,6 +643,16 @@ var auditableResourcesTypes = map[any]map[string]Action{
 		"state":           ActionTrack,
 		"created_at":      ActionIgnore,
 		"updated_at":      ActionIgnore,
+	},
+	&database.AuditableAIModelOrgPrice{}: {
+		"ai_model_id":       ActionIgnore, // Conveyed by resource_id.
+		"organization_id":   ActionIgnore, // Conveyed by organization_id.
+		"provider_name":     ActionIgnore, // Conveyed by resource_target.
+		"model":             ActionIgnore, // Conveyed by resource_target.
+		"input_price":       ActionTrack,
+		"output_price":      ActionTrack,
+		"cache_read_price":  ActionTrack,
+		"cache_write_price": ActionTrack,
 	},
 	&database.MCPServerConfig{}: {
 		"id":                          ActionIgnore, // Conveyed by resource_id, not useful in a diff.

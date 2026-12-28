@@ -48,10 +48,9 @@ export type StoryStreamRenderState = {
 	liveStatus: LiveStatusModel;
 };
 
-export const MockCollapsedStepsPreferences: TypesGen.UserPreferenceSettings = {
+export const MockCollapsedShellPreferences: TypesGen.UserPreferenceSettings = {
 	...MockUserPreferenceSettings,
 	shell_tool_display_mode: "always_collapsed",
-	collapse_assistant_steps: true,
 };
 
 /**
@@ -282,7 +281,7 @@ export const MockWorkingBlock: WorkingBlock = {
 	startedAt: FIXTURE_NOW - 12_000,
 	endedAt: FIXTURE_NOW,
 	stepCount: 2,
-	isLive: false,
+	state: "complete",
 	isPartial: false,
 };
 
@@ -292,54 +291,56 @@ type ToolStep = {
 	result: TypesGen.ChatToolResultPart["result"];
 };
 
-const workingStepMessages = (
-	id: number,
-	toolCallId: string,
-	callAt: number,
-	resultAt: number,
-	{
-		toolName = "execute",
-		args = { command: `echo ${toolCallId}` },
-		result = { output: `${toolCallId} output`, exit_code: "0" },
-	}: Partial<ToolStep> = {},
-): TypesGen.ChatMessage[] => [
-	{
-		...MockChatMessage,
-		id,
-		role: "assistant",
-		created_at: workingFixtureTime(callAt),
-		content: [
-			{
-				type: "tool-call",
-				tool_call_id: toolCallId,
-				tool_name: toolName,
-				args,
-				created_at: workingFixtureTime(callAt),
-			},
-		],
-	},
-	{
-		...MockChatMessage,
-		id: id + 1,
-		role: "tool",
-		created_at: workingFixtureTime(resultAt),
-		content: [
-			{
-				type: "tool-result",
-				tool_call_id: toolCallId,
-				tool_name: toolName,
-				result,
-				created_at: workingFixtureTime(resultAt),
-			},
-		],
-	},
-];
-
-/** A tool step that attaches `file`, in the message shape the server stores. */
-export const attachmentStepMessages = ({
+/** A persisted tool call and its result, timed from the fixture clock. */
+export const workingStepMessages = ({
 	id,
 	toolCallId,
 	callAt,
+	resultAt,
+	toolName = "execute",
+	args = { command: `echo ${toolCallId}` },
+	result = { output: `${toolCallId} output`, exit_code: "0" },
+}: Partial<ToolStep> & {
+	id: number;
+	toolCallId: string;
+	callAt: number;
+	resultAt: number;
+}) =>
+	[
+		{
+			...MockChatMessage,
+			id,
+			role: "assistant",
+			created_at: workingFixtureTime(callAt),
+			content: [
+				{
+					type: "tool-call",
+					tool_call_id: toolCallId,
+					tool_name: toolName,
+					args,
+					created_at: workingFixtureTime(callAt),
+				},
+			],
+		},
+		{
+			...MockChatMessage,
+			id: id + 1,
+			role: "tool",
+			created_at: workingFixtureTime(resultAt),
+			content: [
+				{
+					type: "tool-result",
+					tool_call_id: toolCallId,
+					tool_name: toolName,
+					result,
+					created_at: workingFixtureTime(resultAt),
+				},
+			],
+		},
+	] satisfies [TypesGen.ChatMessage, TypesGen.ChatMessage];
+
+/** A tool step that attaches `file`, in the message shape the server stores. */
+export const attachmentStepMessages = ({
 	file,
 	...step
 }: ToolStep & {
@@ -348,13 +349,11 @@ export const attachmentStepMessages = ({
 	callAt: number;
 	file: TypesGen.ChatFilePart;
 }): TypesGen.ChatMessage[] => {
-	const [callMessage, resultMessage] = workingStepMessages(
-		id,
-		toolCallId,
-		callAt,
-		callAt + 1,
-		step,
-	);
+	const { id, callAt } = step;
+	const [callMessage, resultMessage] = workingStepMessages({
+		...step,
+		resultAt: callAt + 1,
+	});
 	return [
 		callMessage,
 		{
@@ -379,8 +378,18 @@ export const MockWorkingMessages: TypesGen.ChatMessage[] = [
 		created_at: workingFixtureTime(0),
 		content: [{ type: "text", text: "Inspect the workspace" }],
 	},
-	...workingStepMessages(2, "first", 1, 4),
-	...workingStepMessages(4, "second", 5, 13),
+	...workingStepMessages({
+		id: 2,
+		toolCallId: "first",
+		callAt: 1,
+		resultAt: 4,
+	}),
+	...workingStepMessages({
+		id: 4,
+		toolCallId: "second",
+		callAt: 5,
+		resultAt: 13,
+	}),
 	{
 		...MockChatMessage,
 		id: 6,
@@ -516,7 +525,12 @@ export const MockAttachedFileMessages: TypesGen.ChatMessage[] = [
  */
 export const MockPageFromAttachedFileMessages: TypesGen.ChatMessage[] = [
 	...MockAttachedFileMessages.slice(2),
-	...workingStepMessages(5, "verify", 5, 13),
+	...workingStepMessages({
+		id: 5,
+		toolCallId: "verify",
+		callAt: 5,
+		resultAt: 13,
+	}),
 	{
 		...MockChatMessage,
 		id: 7,
@@ -582,7 +596,12 @@ export const MockAttachmentWorkingMessages: TypesGen.ChatMessage[] = [
 		},
 		result: { name: "report.pdf" },
 	}),
-	...workingStepMessages(7, "second", 7, 13),
+	...workingStepMessages({
+		id: 7,
+		toolCallId: "second",
+		callAt: 7,
+		resultAt: 13,
+	}),
 	{
 		...MockChatMessage,
 		id: 9,
@@ -656,7 +675,11 @@ export const MockUnansweredAttachmentMessages: TypesGen.ChatMessage[] =
 
 export const MockClearedAttachmentMessages: TypesGen.ChatMessage[] = [
 	...MockMixedAttachmentMessages,
-	...workingStepMessages(24, "clear", 31, 31, {
+	...workingStepMessages({
+		id: 24,
+		toolCallId: "clear",
+		callAt: 31,
+		resultAt: 31,
 		toolName: "chat_cleared",
 		args: { source: "manual" },
 		result: { source: "manual" },
@@ -756,7 +779,12 @@ export const buildReconnectState = (
 });
 
 const MockLongTurn = Array.from({ length: 60 }, (_, index) =>
-	workingStepMessages(100 + index * 2, `step-${index}`, index, index),
+	workingStepMessages({
+		id: 100 + index * 2,
+		toolCallId: `step-${index}`,
+		callAt: index,
+		resultAt: index,
+	}),
 ).flat();
 
 /**

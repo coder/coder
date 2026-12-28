@@ -39,6 +39,26 @@ Use it when you know the workspace name but not its ID.
   "created_at": "2019-08-24T14:15:22Z",
   "daily_cost": 0,
   "deadline": "2019-08-24T14:15:22Z",
+  "deadline_change": {
+    "changed_at": "2019-08-24T14:15:22Z",
+    "changed_by": {
+      "avatar_url": "http://example.com",
+      "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+      "name": "string",
+      "username": "string"
+    },
+    "reason": "build",
+    "sources": [
+      {
+        "agent_id": "2b1e3b65-2c04-4fa2-a2d7-467901e98978",
+        "app_id": "affd1d10-9538-4fc8-9e0b-4594a28c1335",
+        "app_name": "string",
+        "display_name": "string",
+        "method": "ssh",
+        "type": "app"
+      }
+    ]
+  },
   "has_external_agent": true,
   "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
   "initiator_id": "06588898-9a84-4b35-ba8f-f9cbd64946f3",
@@ -304,6 +324,26 @@ Returns one workspace build, including its transition, status, template version,
   "created_at": "2019-08-24T14:15:22Z",
   "daily_cost": 0,
   "deadline": "2019-08-24T14:15:22Z",
+  "deadline_change": {
+    "changed_at": "2019-08-24T14:15:22Z",
+    "changed_by": {
+      "avatar_url": "http://example.com",
+      "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+      "name": "string",
+      "username": "string"
+    },
+    "reason": "build",
+    "sources": [
+      {
+        "agent_id": "2b1e3b65-2c04-4fa2-a2d7-467901e98978",
+        "app_id": "affd1d10-9538-4fc8-9e0b-4594a28c1335",
+        "app_name": "string",
+        "display_name": "string",
+        "method": "ssh",
+        "type": "app"
+      }
+    ]
+  },
   "has_external_agent": true,
   "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
   "initiator_id": "06588898-9a84-4b35-ba8f-f9cbd64946f3",
@@ -1154,7 +1194,7 @@ curl -X GET http://coder-server:8080/api/v2/workspacebuilds/{workspacebuild}/sta
 `GET /api/v2/workspacebuilds/{workspacebuild}/state`
 
 Returns the provisioner state that the build saved, as raw JSON.
-Requires permission to update the workspace's template.
+Requires permission to update the workspace's template and to connect to the workspace.
 
 ### Parameters
 
@@ -1172,6 +1212,26 @@ Requires permission to update the workspace's template.
   "created_at": "2019-08-24T14:15:22Z",
   "daily_cost": 0,
   "deadline": "2019-08-24T14:15:22Z",
+  "deadline_change": {
+    "changed_at": "2019-08-24T14:15:22Z",
+    "changed_by": {
+      "avatar_url": "http://example.com",
+      "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+      "name": "string",
+      "username": "string"
+    },
+    "reason": "build",
+    "sources": [
+      {
+        "agent_id": "2b1e3b65-2c04-4fa2-a2d7-467901e98978",
+        "app_id": "affd1d10-9538-4fc8-9e0b-4594a28c1335",
+        "app_name": "string",
+        "display_name": "string",
+        "method": "ssh",
+        "type": "app"
+      }
+    ]
+  },
   "has_external_agent": true,
   "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
   "initiator_id": "06588898-9a84-4b35-ba8f-f9cbd64946f3",
@@ -1554,6 +1614,26 @@ Use `since` to return only recent builds, and `limit` with `offset` to page thro
     "created_at": "2019-08-24T14:15:22Z",
     "daily_cost": 0,
     "deadline": "2019-08-24T14:15:22Z",
+    "deadline_change": {
+      "changed_at": "2019-08-24T14:15:22Z",
+      "changed_by": {
+        "avatar_url": "http://example.com",
+        "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+        "name": "string",
+        "username": "string"
+      },
+      "reason": "build",
+      "sources": [
+        {
+          "agent_id": "2b1e3b65-2c04-4fa2-a2d7-467901e98978",
+          "app_id": "affd1d10-9538-4fc8-9e0b-4594a28c1335",
+          "app_name": "string",
+          "display_name": "string",
+          "method": "ssh",
+          "type": "app"
+        }
+      ]
+    },
     "has_external_agent": true,
     "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
     "initiator_id": "06588898-9a84-4b35-ba8f-f9cbd64946f3",
@@ -1798,6 +1878,21 @@ Status Code **200**
 | `» created_at`                        | string(date-time)                                                                                                  | false    |              |                                                                                                                                                                                                                                                            |
 | `» daily_cost`                        | integer                                                                                                            | false    |              |                                                                                                                                                                                                                                                            |
 | `» deadline`                          | string(date-time)                                                                                                  | false    |              |                                                                                                                                                                                                                                                            |
+| `» deadline_change`                   | [codersdk.WorkspaceBuildDeadlineChange](schemas.md#codersdkworkspacebuilddeadlinechange)                           | false    |              | Deadline change explains why the deadline changed. Older servers omit it.                                                                                                                                                                                  |
+| `»» changed_at`                       | string(date-time)                                                                                                  | false    |              | Changed at is when the deadline last changed, or null if unknown.                                                                                                                                                                                          |
+| `»» changed_by`                       | [codersdk.MinimalUser](schemas.md#codersdkminimaluser)                                                             | false    |              | Changed by identifies the user who made the change, if known.                                                                                                                                                                                              |
+| `»»» avatar_url`                      | string(uri)                                                                                                        | false    |              |                                                                                                                                                                                                                                                            |
+| `»»» id`                              | string(uuid)                                                                                                       | true     |              |                                                                                                                                                                                                                                                            |
+| `»»» name`                            | string                                                                                                             | false    |              |                                                                                                                                                                                                                                                            |
+| `»»» username`                        | string                                                                                                             | true     |              |                                                                                                                                                                                                                                                            |
+| `»» reason`                           | [codersdk.WorkspaceBuildDeadlineReason](schemas.md#codersdkworkspacebuilddeadlinereason)                           | false    |              | Reason is null if the cause is unknown. Treat unrecognized values as null.                                                                                                                                                                                 |
+| `»» sources`                          | array                                                                                                              | false    |              | Sources lists the activity that extended the deadline, busiest first. It's empty unless Reason is "activity". Ignore unknown source types.                                                                                                                 |
+| `»»» agent_id`                        | string(uuid)                                                                                                       | false    |              | Agent ID is the agent that reported the activity. It is set for app and connection sources.                                                                                                                                                                |
+| `»»» app_id`                          | string(uuid)                                                                                                       | false    |              | App ID identifies the workspace app when Method is "workspace_app".                                                                                                                                                                                        |
+| `»»» app_name`                        | string                                                                                                             | false    |              | App name is the normalized session name, such as "ssh". Workspace apps use AppID instead.                                                                                                                                                                  |
+| `»»» display_name`                    | string                                                                                                             | false    |              | Display name is a human-readable label, such as "VS Code". It is not a stable identifier.                                                                                                                                                                  |
+| `»»» method`                          | [codersdk.ConnectionLogMethod](schemas.md#codersdkconnectionlogmethod)                                             | false    |              | Method describes how the app connects to the workspace.                                                                                                                                                                                                    |
+| `»»» type`                            | [codersdk.WorkspaceBuildDeadlineSourceType](schemas.md#codersdkworkspacebuilddeadlinesourcetype)                   | false    |              | Type is the kind of activity.                                                                                                                                                                                                                              |
 | `» has_external_agent`                | boolean                                                                                                            | false    |              |                                                                                                                                                                                                                                                            |
 | `» id`                                | string(uuid)                                                                                                       | false    |              |                                                                                                                                                                                                                                                            |
 | `» initiator_id`                      | string(uuid)                                                                                                       | false    |              |                                                                                                                                                                                                                                                            |
@@ -1976,11 +2071,12 @@ Deprecated: Remove in the future!|
 
 | Property                     | Value(s)                                                                                                                                                                                                                                                         |
 |------------------------------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `reason`                     | `activity`, `autodelete`, `autostart`, `autostop`, `autostop_disabled`, `build`, `cli`, `dashboard`, `dormancy`, `initiator`, `jetbrains_connection`, `ssh_connection`, `template_schedule`, `user_changed`, `vscode_connection`                                 |
+| `method`                     | `port_forwarding`, `reconnecting_pty`, `ssh`, `tunnel`, `workspace_app`                                                                                                                                                                                          |
+| `type`                       | `app`, `chat_heartbeat`, `chat_workspace_upload`, `connection`, `template_version_dry_run`, `template_version_import`, `workspace_build`                                                                                                                         |
 | `error_code`                 | `INSUFFICIENT_QUOTA`, `MISSING_TEMPLATE_PARAMETER`, `REQUIRED_TEMPLATE_VARIABLES`                                                                                                                                                                                |
 | `workspace_build_transition` | `delete`, `start`, `stop`                                                                                                                                                                                                                                        |
 | `status`                     | `canceled`, `canceling`, `connected`, `connecting`, `deleted`, `deleting`, `disconnected`, `exit_failure`, `failed`, `ok`, `pending`, `pipes_left_open`, `running`, `skipped`, `starting`, `stopped`, `stopping`, `succeeded`, `timed_out`, `timeout`, `unknown` |
-| `type`                       | `template_version_dry_run`, `template_version_import`, `workspace_build`                                                                                                                                                                                         |
-| `reason`                     | `autodelete`, `autostart`, `autostop`, `cli`, `dashboard`, `dormancy`, `initiator`, `jetbrains_connection`, `ssh_connection`, `vscode_connection`                                                                                                                |
 | `health`                     | `disabled`, `healthy`, `initializing`, `unhealthy`                                                                                                                                                                                                               |
 | `open_in`                    | `slim-window`, `tab`                                                                                                                                                                                                                                             |
 | `sharing_level`              | `authenticated`, `organization`, `owner`, `public`                                                                                                                                                                                                               |
@@ -2071,6 +2167,26 @@ Setting `state` or `orphan` also requires permission to update the template, and
   "created_at": "2019-08-24T14:15:22Z",
   "daily_cost": 0,
   "deadline": "2019-08-24T14:15:22Z",
+  "deadline_change": {
+    "changed_at": "2019-08-24T14:15:22Z",
+    "changed_by": {
+      "avatar_url": "http://example.com",
+      "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
+      "name": "string",
+      "username": "string"
+    },
+    "reason": "build",
+    "sources": [
+      {
+        "agent_id": "2b1e3b65-2c04-4fa2-a2d7-467901e98978",
+        "app_id": "affd1d10-9538-4fc8-9e0b-4594a28c1335",
+        "app_name": "string",
+        "display_name": "string",
+        "method": "ssh",
+        "type": "app"
+      }
+    ]
+  },
   "has_external_agent": true,
   "id": "497f6eca-6276-4993-bfeb-53cbbbba6f08",
   "initiator_id": "06588898-9a84-4b35-ba8f-f9cbd64946f3",

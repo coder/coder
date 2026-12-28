@@ -31,12 +31,22 @@ const advancedOptions: ComboboxOption[] = [
 	{ value: "rust", label: "Rust", startIcon: "/icon/rust.svg" },
 ];
 
+const longOptions: ComboboxOption[] = Array.from(
+	{ length: 60 },
+	(_, index) => ({
+		value: `option-${index}`,
+		label: `Option ${index}`,
+	}),
+);
+
 const ComboboxWithHooks = ({
 	optionsList = options,
+	initialValue,
 }: {
 	optionsList?: ComboboxOption[];
+	initialValue?: string;
 }) => {
-	const [value, setValue] = useState<string | undefined>(undefined);
+	const [value, setValue] = useState(initialValue);
 	const [inputValue, setInputValue] = useState("");
 	const selectedOption = optionsList.find((opt) => opt.value === value);
 
@@ -257,5 +267,23 @@ export const TruncatedTriggerFocused: Story = {
 		await expect(await screen.findByRole("tooltip")).toHaveTextContent(
 			longOption.label,
 		);
+	},
+};
+
+export const OpensOnChosenOption: Story = {
+	render: () => (
+		<ComboboxWithHooks optionsList={longOptions} initialValue="option-40" />
+	),
+	play: async ({ canvas }) => {
+		await userEvent.click(canvas.getByRole("button", { name: "Option 40" }));
+		await screen.findByRole("combobox");
+	},
+};
+
+export const SearchFromChosenOption: Story = {
+	...OpensOnChosenOption,
+	play: async (context) => {
+		await OpensOnChosenOption.play?.(context);
+		await userEvent.keyboard("option-5");
 	},
 };

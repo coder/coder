@@ -360,6 +360,30 @@ Requires AI Gateway actor headers to be enabled.
 - YAML key: `ai_gateway.actor_header_username`
 - Default value: `X-AI-Bridge-Actor-Metadata-Username`
 
+### Allow any OAuth2 audience
+
+Let OAuth2 provider app tokens that were issued for a resource other than this deployment's access URL use AI Gateway.
+Use this only while replacing tokens that are rejected.
+This option will be removed in a future release.
+
+- Type: `bool`
+- Environment variable: `CODER_AI_GATEWAY_ALLOW_ANY_OAUTH2_AUDIENCE`
+- CLI flag: [`--ai-gateway-allow-any-oauth2-audience`](../../reference/cli/server/index.md#--ai-gateway-allow-any-oauth2-audience)
+- YAML key: `ai_gateway.allow_any_oauth2_audience`
+- Default value: `false`
+
+### Allow any scope
+
+Let API keys without the coder:all, user:* or user:read_personal scope use AI Gateway, including keys with the coder:application_connect scope.
+Use this only while replacing keys that are rejected.
+This option will be removed in a future release.
+
+- Type: `bool`
+- Environment variable: `CODER_AI_GATEWAY_ALLOW_ANY_SCOPE`
+- CLI flag: [`--ai-gateway-allow-any-scope`](../../reference/cli/server/index.md#--ai-gateway-allow-any-scope)
+- YAML key: `ai_gateway.allow_any_scope`
+- Default value: `false`
+
 ### Allow BYOK
 
 Allow users to provide their own LLM API keys or subscriptions.
@@ -2398,6 +2422,16 @@ How often to reconcile workspace prebuilds state.
 > These options can break your deployment or weaken its security.
 > Change them only when you understand the consequences.
 
+### Allow cross-origin app requests
+
+Allow requests that change state or open a WebSocket to reach non-public workspace apps from any origin.
+By default, Coder refuses them unless they come from the app's own origin or, for apps on the wildcard access URL, another app of the same user.
+Only enable this if your apps must accept such requests and protect themselves against cross-site request forgery.
+
+- Type: `bool`
+- Environment variable: `CODER_DANGEROUS_ALLOW_CROSS_ORIGIN_APP_REQUESTS`
+- CLI flag: [`--dangerous-allow-cross-origin-app-requests`](../../reference/cli/server/index.md#--dangerous-allow-cross-origin-app-requests)
+
 ### Allow path app sharing
 
 Allow workspace apps that are not served from subdomains to be shared.
@@ -2419,3 +2453,15 @@ Path-based apps can be disabled entirely with --disable-path-apps for further se
 - Type: `bool`
 - Environment variable: `CODER_DANGEROUS_ALLOW_PATH_APP_SITE_OWNER_ACCESS`
 - CLI flag: [`--dangerous-allow-path-app-site-owner-access`](../../reference/cli/server/index.md#--dangerous-allow-path-app-site-owner-access)
+
+### Allow template admins to pull workspace state
+
+Allow anyone who can update a template to download the Terraform state of every workspace built from it, even when they cannot connect to those workspaces.
+Terraform state can hold credentials for the workspace and for its owner.
+This is DISABLED by default: only users who can connect to a workspace and update its template can download its state.
+The default restricts the download only.
+Template code runs with the state and the owner's credentials during a build, so anyone who can update a template can still reach them that way.
+
+- Type: `bool`
+- Environment variable: `CODER_DANGEROUS_ALLOW_TEMPLATE_ADMIN_STATE_PULL`
+- CLI flag: [`--dangerous-allow-template-admin-state-pull`](../../reference/cli/server/index.md#--dangerous-allow-template-admin-state-pull)

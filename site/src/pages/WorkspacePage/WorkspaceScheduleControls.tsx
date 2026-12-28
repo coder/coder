@@ -1,7 +1,7 @@
 import { cn } from "cn";
 import type { Dayjs } from "dayjs";
 import { ClockIcon, MinusIcon, PlusIcon } from "lucide-react";
-import { useRef, useState } from "react";
+import { useState } from "react";
 import { useMutation, useQueryClient } from "react-query";
 import { Link as RouterLink } from "react-router";
 import { getErrorDetail, getErrorMessage } from "#/api/errors";
@@ -19,6 +19,7 @@ import {
 	TooltipContent,
 	TooltipTrigger,
 } from "#/components/Tooltip/Tooltip";
+import { useDebouncedFunction } from "#/hooks/debounce";
 import { useTime } from "#/hooks/useTime";
 import { getWorkspaceActivityStatus } from "#/modules/workspaces/activity";
 import {
@@ -94,6 +95,7 @@ export const WorkspaceScheduleControls: React.FC<
 		>
 			{isWorkspaceOn(workspace) ? (
 				<AutostopDisplay
+					key={workspace.latest_build.id}
 					workspace={workspace}
 					template={template}
 					canUpdateSchedule={canUpdateSchedule}
@@ -109,49 +111,21 @@ export const WorkspaceScheduleControls: React.FC<
 	);
 };
 
-type AutostopDisplayProps = {
-	workspace: Workspace;
-	template: Template;
-	canUpdateSchedule: boolean;
-};
-
-const AutostopDisplay: React.FC<AutostopDisplayProps> = ({
-	workspace,
-	template,
-	canUpdateSchedule,
-}) => {
+function useDeadlineEditor(workspace: Workspace) {
 	const queryClient = useQueryClient();
-	const deadline = getDeadline(workspace);
-	const maxDeadlineDecrease = getMaxDeadlineChange(deadline, getMinDeadline());
-	const maxDeadlineIncrease = getMaxDeadlineChange(
-		getMaxDeadline(workspace),
-		deadline,
+	const queryKey = workspaceByOwnerAndNameKey(
+		workspace.owner_name,
+		workspace.name,
 	);
-	const deadlinePlusEnabled = maxDeadlineIncrease >= 1;
-	const deadlineMinusEnabled = maxDeadlineDecrease >= 1;
-	const deadlineUpdateTimeout = useRef<number>(undefined);
-	const lastStableDeadline = useRef<Dayjs>(deadline);
-
-	const updateWorkspaceDeadlineQueryData = (deadline: Dayjs) => {
-		queryClient.setQueryData(
-			workspaceByOwnerAndNameKey(workspace.owner_name, workspace.name),
-			{
-				...workspace,
-				latest_build: {
-					...workspace.latest_build,
-					deadline: deadline.toISOString(),
-				},
-			},
-		);
-	};
+	const [pendingDeadline, setPendingDeadline] = useState<Dayjs>();
 
 	const updateDeadlineMutation = useMutation({
 		...updateDeadline(workspace),
-		onSuccess: (_, updatedDeadline) => {
+		onSuccess: () => {
 			toast.success(
 				`Shutdown time for "${workspace.name}" updated successfully.`,
 			);
-			lastStableDeadline.current = updatedDeadline;
+			return queryClient.invalidateQueries({ queryKey, exact: true });
 		},
 		onError: (error) => {
 			toast.error(
@@ -163,25 +137,48 @@ const AutostopDisplay: React.FC<AutostopDisplayProps> = ({
 					description: getErrorDetail(error),
 				},
 			);
-			updateWorkspaceDeadlineQueryData(lastStableDeadline.current);
 		},
+		onSettled: () => setPendingDeadline(undefined),
 	});
+	const { debounced: saveDeadline } = useDebouncedFunction((value: Dayjs) => {
+		// Keep edits across navigation, but never apply them to a replacement build.
+		const current = queryClient.getQueryData<Workspace>(queryKey);
+		if (current && current.latest_build.id !== workspace.latest_build.id) {
+			return;
+		}
+		updateDeadlineMutation.mutate(value);
+	}, 500);
 
 	const handleDeadlineChange = (newDeadline: Dayjs) => {
-		clearTimeout(deadlineUpdateTimeout.current);
-		// Optimistic update
-		updateWorkspaceDeadlineQueryData(newDeadline);
-		deadlineUpdateTimeout.current = window.setTimeout(() => {
-			updateDeadlineMutation.mutate(newDeadline);
-		}, 500);
+		if (updateDeadlineMutation.isPending) {
+			return;
+		}
+		setPendingDeadline(newDeadline);
+		saveDeadline(newDeadline);
 	};
 
+	return {
+		deadline: pendingDeadline ?? getDeadline(workspace),
+		change: pendingDeadline
+			? undefined
+			: workspace.latest_build.deadline_change,
+		pending: updateDeadlineMutation.isPending || undefined,
+		handleDeadlineChange,
+	};
+}
+
+const AutostopDisplay: React.FC<WorkspaceScheduleControlsProps> = ({
+	workspace,
+	template,
+	canUpdateSchedule,
+}) => {
+	const { deadline, change, pending, handleDeadlineChange } =
+		useDeadlineEditor(workspace);
 	const activityStatus = useTime(() => getWorkspaceActivityStatus(workspace));
-	const { message, tooltip, danger } = autostopDisplay(
-		workspace,
-		activityStatus,
-		template,
-	);
+	const requiredStopAt =
+		activityStatus === "connected" && isRequiredStopSoon(workspace)
+			? workspace.latest_build.max_deadline
+			: undefined;
 
 	const [showControlsAnyway, setShowControlsAnyway] = useState(false);
 	let onClickScheduleIcon: (() => void) | undefined;
@@ -189,12 +186,18 @@ const AutostopDisplay: React.FC<AutostopDisplayProps> = ({
 	if (activityStatus === "connected") {
 		onClickScheduleIcon = () => setShowControlsAnyway((it) => !it);
 
-		// User has shown controls manually, or we should warn about a nearby required stop
-		if (!showControlsAnyway && !isRequiredStopSoon(workspace)) {
+		if (!showControlsAnyway && !requiredStopAt) {
 			return <WorkspaceScheduleContainer onClickIcon={onClickScheduleIcon} />;
 		}
 	}
 
+	const { message, tooltip, danger } = autostopDisplay({
+		deadline,
+		template,
+		requiredStopAt,
+		autostopEnabled: Boolean(workspace.ttl_ms),
+		change,
+	});
 	const display = (
 		<ScheduleSettingsLink
 			data-testid="schedule-controls-autostop"
@@ -204,12 +207,17 @@ const AutostopDisplay: React.FC<AutostopDisplayProps> = ({
 		</ScheduleSettingsLink>
 	);
 
-	const controls = canUpdateSchedule && canEditDeadline(workspace) && (
+	const deadlineMinusEnabled =
+		getMaxDeadlineChange(deadline, getMinDeadline()) >= 1;
+	const deadlinePlusEnabled =
+		getMaxDeadlineChange(getMaxDeadline(workspace), deadline) >= 1;
+	const controls = canUpdateSchedule && (
 		<div className="flex items-center gap-1">
 			<Tooltip>
 				<TooltipTrigger asChild>
 					<Button
 						disabled={!deadlineMinusEnabled}
+						aria-disabled={pending}
 						variant="outline"
 						size="icon"
 						onClick={() => {
@@ -228,6 +236,7 @@ const AutostopDisplay: React.FC<AutostopDisplayProps> = ({
 				<TooltipTrigger asChild>
 					<Button
 						disabled={!deadlinePlusEnabled}
+						aria-disabled={pending}
 						variant="outline"
 						size="icon"
 						onClick={() => {
@@ -291,10 +300,6 @@ const hasDeadline = (workspace: Workspace): boolean => {
 
 const hasAutoStart = (workspace: Workspace): boolean => {
 	return Boolean(workspace.autostart_schedule);
-};
-
-const canEditDeadline = (workspace: Workspace): boolean => {
-	return isWorkspaceOn(workspace) && hasDeadline(workspace);
 };
 
 const shouldDisplayScheduleControls = (workspace: Workspace): boolean => {
