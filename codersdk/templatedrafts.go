@@ -19,10 +19,12 @@ type TemplateDraft struct {
 	BaseVersionID uuid.UUID `json:"base_version_id" format:"uuid"`
 	// True while a change waits for the user to accept or reject it.
 	HasProposal bool `json:"has_proposal"`
-	// True when the accepted files are exactly the files of the newest
-	// check and that check passed. Only then can the draft be published.
+	// True when no change waits and the newest check of the accepted files
+	// passed. Only then can the draft be published.
 	FilesChecked bool `json:"files_checked"`
-	// The newest check on the draft.
+	// The newest check that ran on the accepted files. It is not set when
+	// those files were not checked. For a published draft it is the check
+	// that was published.
 	LastCheck *TemplateDraftCheck `json:"last_check,omitempty"`
 	// The newest check that ran on the files of the waiting proposal. It is
 	// not set when no proposal waits or when its files were not checked. A
