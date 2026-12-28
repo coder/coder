@@ -951,7 +951,7 @@ func (s *Server) proxyWorkspaceApp(rw http.ResponseWriter, r *http.Request, appT
 	ctx := r.Context()
 
 	if !s.allowAppRequestOrigin(r, appToken, app) {
-		msg := "refused cross-origin request to workspace app, to allow these requests for every app set --dangerous-allow-cross-origin-app-requests on the control plane"
+		msg := "refused cross-origin request to workspace app; setting --dangerous-allow-cross-origin-app-requests on the control plane allows these requests for every app, so only set it if your apps protect themselves against cross-site request forgery"
 		// Control planes that don't set the sharing level don't pass the flag
 		// on in the token either, so setting it can't help until they upgrade.
 		if appToken.AppSharingLevel == "" {
