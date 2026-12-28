@@ -347,6 +347,24 @@ describe("WorkspacePage", () => {
 		);
 	});
 
+	it("returns focus to Cancel when its dialog is dismissed", async () => {
+		server.use(
+			http.get("/api/v2/users/:userId/workspace/:workspaceName", () => {
+				return HttpResponse.json(MockStartingWorkspace);
+			}),
+		);
+
+		const user = userEvent.setup({ delay: 0 });
+		await renderWorkspacePage(MockStartingWorkspace);
+
+		const cancelButton = await screen.findByRole("button", { name: "Cancel" });
+		await user.click(cancelButton);
+		await screen.findByTestId("dialog");
+		await user.keyboard("{Escape}");
+
+		await waitFor(() => expect(cancelButton).toHaveFocus());
+	});
+
 	it("requests cancellation when the user presses Cancel and the workspace is pending", async () => {
 		server.use(
 			http.get("/api/v2/users/:userId/workspace/:workspaceName", () => {

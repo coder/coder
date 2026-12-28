@@ -554,9 +554,21 @@ const WorkspaceActionsCell: React.FC<WorkspaceActionsCellProps> = ({
 	const [isCancelConfirmOpen, setIsCancelConfirmOpen] = useState(false);
 	const [confirmReturnFocusElement, setConfirmReturnFocusElement] =
 		useState<HTMLElement | null>(null);
+	const [actionsCell, setActionsCell] = useState<HTMLTableCellElement | null>(
+		null,
+	);
 	const returnFocusFromConfirm = (event: Event) => {
 		event.preventDefault();
 		confirmReturnFocusElement?.focus();
+		// A confirmed action disables or removes the control that opened the
+		// dialog, so fall back to the workspace name link in this row.
+		if (document.activeElement !== confirmReturnFocusElement) {
+			actionsCell?.closest("tr")?.querySelector<HTMLElement>("th a")?.focus();
+		}
+	};
+	const openUpdateDialog = (event: React.MouseEvent<HTMLButtonElement>) => {
+		setConfirmReturnFocusElement(event.currentTarget);
+		workspaceUpdate.update();
 	};
 
 	const isRetrying =
@@ -580,6 +592,7 @@ const WorkspaceActionsCell: React.FC<WorkspaceActionsCellProps> = ({
 
 	return (
 		<TableCell
+			ref={setActionsCell}
 			onClick={(e) => {
 				// Prevent the click in the actions to trigger the row click
 				e.stopPropagation();
@@ -606,52 +619,64 @@ const WorkspaceActionsCell: React.FC<WorkspaceActionsCellProps> = ({
 				{abilities.actions.includes("updateAndStart") && (
 					<>
 						<PrimaryAction
-							onClick={workspaceUpdate.update}
+							onClick={openUpdateDialog}
 							isLoading={workspaceUpdate.isUpdating}
 							label="Update and start workspace"
 						>
 							<RotateCcwIcon />
 						</PrimaryAction>
-						<WorkspaceUpdateDialogs {...workspaceUpdate.dialogProps} />
+						<WorkspaceUpdateDialogs
+							{...workspaceUpdate.dialogProps}
+							onCloseAutoFocus={returnFocusFromConfirm}
+						/>
 					</>
 				)}
 
 				{abilities.actions.includes("updateAndStartRequireActiveVersion") && (
 					<>
 						<PrimaryAction
-							onClick={workspaceUpdate.update}
+							onClick={openUpdateDialog}
 							isLoading={workspaceUpdate.isUpdating}
 							label="This template requires automatic updates on workspace startup. Contact your administrator if you want to preserve the template version."
 						>
 							<PlayIcon />
 						</PrimaryAction>
-						<WorkspaceUpdateDialogs {...workspaceUpdate.dialogProps} />
+						<WorkspaceUpdateDialogs
+							{...workspaceUpdate.dialogProps}
+							onCloseAutoFocus={returnFocusFromConfirm}
+						/>
 					</>
 				)}
 
 				{abilities.actions.includes("updateAndRestart") && (
 					<>
 						<PrimaryAction
-							onClick={workspaceUpdate.update}
+							onClick={openUpdateDialog}
 							isLoading={workspaceUpdate.isUpdating}
 							label="Update and restart workspace"
 						>
 							<RotateCcwIcon />
 						</PrimaryAction>
-						<WorkspaceUpdateDialogs {...workspaceUpdate.dialogProps} />
+						<WorkspaceUpdateDialogs
+							{...workspaceUpdate.dialogProps}
+							onCloseAutoFocus={returnFocusFromConfirm}
+						/>
 					</>
 				)}
 
 				{abilities.actions.includes("updateAndRestartRequireActiveVersion") && (
 					<>
 						<PrimaryAction
-							onClick={workspaceUpdate.update}
+							onClick={openUpdateDialog}
 							isLoading={workspaceUpdate.isUpdating}
 							label="This template requires automatic updates on workspace restart. Contact your administrator if you want to preserve the template version."
 						>
 							<PlayIcon />
 						</PrimaryAction>
-						<WorkspaceUpdateDialogs {...workspaceUpdate.dialogProps} />
+						<WorkspaceUpdateDialogs
+							{...workspaceUpdate.dialogProps}
+							onCloseAutoFocus={returnFocusFromConfirm}
+						/>
 					</>
 				)}
 
