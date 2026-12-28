@@ -236,6 +236,22 @@ it("opens automations from mobile actions and returns to the filtered chat list"
 	expect(router.state.location.search).toBe("?archived=archived");
 });
 
+it("signs out from the mobile header user menu", async () => {
+	vi.spyOn(API.experimental, "getChats").mockResolvedValue([]);
+	vi.spyOn(API.experimental, "getChatProjects").mockResolvedValue([]);
+	vi.spyOn(API.experimental, "getChatProjectSummaries").mockResolvedValue([]);
+	const logout = vi.spyOn(API, "logout").mockResolvedValue();
+	const user = userEvent.setup();
+	renderWithAuth(<AgentsPageLayout />, {
+		path: "/agents",
+		route: "/agents",
+		children: [{ index: true, element: <AgentPageHeader /> }],
+	});
+	await user.click(await screen.findByRole("button", { name: /User menu/ }));
+	await user.click(await screen.findByRole("menuitem", { name: "Sign out" }));
+	await waitFor(() => expect(logout).toHaveBeenCalledTimes(1));
+});
+
 describe("AgentsPageLayout project pages", () => {
 	it.each([
 		["a project page", "/agents/projects/project-1", AgentCreatePage],
