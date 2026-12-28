@@ -13,11 +13,12 @@ import (
 	"github.com/coder/coder/v2/aibridge/x/proxy/replaybody"
 )
 
-// capturedRequest retains the original wire bytes even when the replayable
-// outbound request is rewritten.
+// capturedRequest retains the original wire bytes until SetOutboundBody
+// replaces the replayable outbound request body.
 type capturedRequest struct {
 	outbound *http.Request
-	body     *replaybody.TeeBuffer
+	// body is nil after SetOutboundBody releases the captured wire bytes.
+	body *replaybody.TeeBuffer
 }
 
 // captureRequest reads the size-limited body of r and rewinds it for forwarding
@@ -44,21 +45,27 @@ func captureRequest(ctx context.Context, r *http.Request) (*capturedRequest, err
 
 // Close releases the capture without closing the server-owned request body.
 func (cr *capturedRequest) Close() error {
+	if cr.body == nil {
+		return nil
+	}
 	return cr.body.Close()
 }
 
 // Decode returns the decoded request payload without modifying the captured
 // wire bytes or headers. decoded reports whether the wire bytes were decoded.
-// On error it returns a nil payload.
+// On error it returns a nil payload. It must be called before SetOutboundBody.
 func (cr *capturedRequest) Decode() ([]byte, bool, error) {
 	return routing.DecodePayload(cr.outbound.Header, cr.body.Bytes())
 }
 
 // SetOutboundBody replaces the outbound body with uncompressed bytes. It removes
 // the Content-Encoding header and any client digests in headers or trailers.
-// GetBody replays the replacement for key failover retries.
+// GetBody replays the replacement for key failover retries. The captured wire
+// bytes are released because nothing replays them anymore.
 func (cr *capturedRequest) SetOutboundBody(body []byte) {
 	_ = cr.outbound.Body.Close()
+	_ = cr.body.Close()
+	cr.body = nil
 	// replaybody.NewRequest shares the incoming request's headers and trailers.
 	cr.outbound.Header = cr.outbound.Header.Clone()
 	cr.outbound.Header.Del("Content-Encoding")

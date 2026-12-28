@@ -743,9 +743,9 @@ func TestForwardingReusesUpstreamConnection(t *testing.T) {
 }
 
 // Centralized requests move to the next key after a key failure. The retry
-// replays the whole rewritten body even when the first attempt read only part
-// of it. The rejected response is drained and closed without reaching the
-// client.
+// replays the whole decoded and rewritten body even when the first attempt read
+// only part of it. The rejected response is drained and closed without reaching
+// the client.
 func TestForwardingFailoverRetry(t *testing.T) {
 	t.Parallel()
 	const prefix = `{"model":"gpt-test","stream":true,"stream_options":{"include_usage":true},`
@@ -759,6 +759,7 @@ func TestForwardingFailoverRetry(t *testing.T) {
 	h.transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
 		defer r.Body.Close()
 		auth = append(auth, r.Header.Get("Authorization"))
+		assert.Empty(t, r.Header.Values("Content-Encoding"))
 		assert.EqualValues(t, len(prefix+suffix), r.ContentLength)
 		if len(auth) == 1 {
 			chunk := make([]byte, len(prefix))
@@ -772,7 +773,8 @@ func TestForwardingFailoverRetry(t *testing.T) {
 		assert.Equal(t, prefix+suffix, string(payload), "the retry must replay the whole rewritten body")
 		return &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": {"text/event-stream"}}, Body: io.NopCloser(strings.NewReader(responseBody))}, nil
 	})
-	req := newRequest(t, prov, "/chat/completions", strings.NewReader(requestBody))
+	req := newRequest(t, prov, "/chat/completions", bytes.NewReader(gzipRequestBody(t, requestBody)))
+	req.Header.Set("Content-Encoding", "gzip")
 	response := httptest.NewRecorder()
 	h.ServeHTTP(response, req)
 
