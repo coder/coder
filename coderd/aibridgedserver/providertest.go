@@ -10,9 +10,10 @@ import (
 	"github.com/coder/coder/v2/coderd/aibridged/proto"
 )
 
-// ErrNoGatewayConnected is returned by [ProviderTestDispatcher.Dispatch] when
-// no AI Gateway is watching for provider tests on this coderd replica.
-var ErrNoGatewayConnected = xerrors.New("no AI Gateway connected")
+// ErrNoGatewayAvailable is returned by [ProviderTestDispatcher.Dispatch] when
+// no AI Gateway on this coderd replica can take the test, because none is
+// connected or every connected gateway is busy.
+var ErrNoGatewayAvailable = xerrors.New("no AI Gateway available")
 
 // providerTestBuffer bounds the tests queued for one gateway. A gateway that
 // falls this far behind is skipped.
@@ -35,7 +36,7 @@ func NewProviderTestDispatcher() *ProviderTestDispatcher {
 }
 
 // Dispatch sends provider to every watching gateway and returns the first
-// result reported. It returns [ErrNoGatewayConnected] when no gateway received
+// result reported. It returns [ErrNoGatewayAvailable] when no gateway received
 // the test, and the context error when none reports before ctx ends.
 //
 // SECURITY: provider carries plaintext API keys. Do not log it.
@@ -57,7 +58,7 @@ func (d *ProviderTestDispatcher) Dispatch(ctx context.Context, provider *proto.A
 	}
 	d.mu.Unlock()
 	if !sent {
-		return nil, ErrNoGatewayConnected
+		return nil, ErrNoGatewayAvailable
 	}
 	defer func() {
 		d.mu.Lock()

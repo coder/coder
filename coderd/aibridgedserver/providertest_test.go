@@ -98,23 +98,23 @@ func TestProviderTests(t *testing.T) {
 		require.NoError(t, res.err)
 		require.Equal(t, "second", res.result.GetMessage())
 
-		// A later result for the same test is dropped.
+		// Reporting after the test completed is a no-op.
 		report(first, "first")
 	})
 
-	t.Run("NoGatewayConnected", func(t *testing.T) {
+	t.Run("NoGatewayAvailable", func(t *testing.T) {
 		t.Parallel()
 		ctx := testutil.Context(t, testutil.WaitShort)
 		dispatcher := aibridgedserver.NewProviderTestDispatcher()
 
 		_, err := dispatcher.Dispatch(ctx, &proto.AIProvider{})
-		require.ErrorIs(t, err, aibridgedserver.ErrNoGatewayConnected)
+		require.ErrorIs(t, err, aibridgedserver.ErrNoGatewayAvailable)
 
 		// A disconnected gateway no longer counts.
 		_, _, disconnect := watch(ctx, t, dispatcher)
 		disconnect()
 		_, err = dispatcher.Dispatch(ctx, &proto.AIProvider{})
-		require.ErrorIs(t, err, aibridgedserver.ErrNoGatewayConnected)
+		require.ErrorIs(t, err, aibridgedserver.ErrNoGatewayAvailable)
 	})
 }
 
