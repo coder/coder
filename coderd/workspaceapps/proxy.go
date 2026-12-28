@@ -951,10 +951,20 @@ func (s *Server) proxyWorkspaceApp(rw http.ResponseWriter, r *http.Request, appT
 	ctx := r.Context()
 
 	if !s.allowAppRequestOrigin(r, appToken, app) {
-		s.Logger.Debug(ctx, "refused cross-origin request to workspace app",
+		msg := "refused cross-origin request to workspace app, to allow these requests for every app set --dangerous-allow-cross-origin-app-requests on the control plane"
+		// Control planes that don't set the sharing level don't pass the flag
+		// on in the token either, so setting it can't help until they upgrade.
+		if appToken.AppSharingLevel == "" {
+			msg = "refused cross-origin request to workspace app with a token from an older control plane, upgrade every control plane replica, then retry; --dangerous-allow-cross-origin-app-requests has no effect until then"
+		}
+		s.Logger.Warn(ctx, msg,
 			slog.F("method", r.Method),
 			slog.F("origin", r.Header.Get("Origin")),
 			slog.F("app", appToken.AppSlugOrPort),
+			slog.F("username_or_id", appToken.UsernameOrID),
+			slog.F("workspace_name_or_id", appToken.WorkspaceNameOrID),
+			slog.F("workspace_id", appToken.WorkspaceID),
+			slog.F("agent_id", appToken.AgentID),
 		)
 		site.RenderStaticErrorPage(rw, r, site.ErrorPageData{
 			Status:      http.StatusForbidden,

@@ -307,8 +307,8 @@ The template's CORS behavior doesn't change these checks, so they also apply to 
 The checks don't cover reads, so for apps on the wildcard access URL, a `Passthru` app still decides which origins can read its responses.
 
 A refused request gets a `403 Forbidden` response, which you can see in the browser's network tools.
-Coder logs each refusal with the method, origin, and app at the debug level.
-To see these logs, set [`CODER_LOG_FILTER`](../../reference/cli/server/index.md#-l---log-filter) on the control plane or `CODER_VERBOSE=true` on a workspace proxy.
+Coder logs each refusal as a warning with the method, origin, and app.
+The warning is in the logs of the server that refused the request, either the control plane or a workspace proxy.
 
 On deployments without HTTPS, Coder refuses form submissions that an app's page sends to the app itself when the page uses the `no-referrer` referrer policy.
 Browsers send these forms with `Origin: null` and, without HTTPS, no `Sec-Fetch-Site` header.

@@ -1129,8 +1129,10 @@ func TestProxyWorkspaceAppCrossOrigin(t *testing.T) {
 					WorkspaceNameOrID: "workspace",
 					AppSlugOrPort:     "app",
 				},
-				UserID: ownerID,
-				AppURL: upstream.URL,
+				UserID:      ownerID,
+				WorkspaceID: uuid.New(),
+				AgentID:     uuid.New(),
+				AppURL:      upstream.URL,
 			}
 			if tc.path {
 				token.AccessMethod = workspaceapps.AccessMethodPath
@@ -1139,8 +1141,9 @@ func TestProxyWorkspaceAppCrossOrigin(t *testing.T) {
 			if tc.token != nil {
 				tc.token(token)
 			}
+			sink := testutil.NewFakeSink(t)
 			srv := workspaceapps.NewServer(workspaceapps.ServerOptions{
-				Logger:              testutil.Logger(t),
+				Logger:              sink.Logger(),
 				DashboardURL:        dashboardURL,
 				AccessURL:           dashboardURL,
 				Hostname:            "*" + appSuffix,
@@ -1173,6 +1176,27 @@ func TestProxyWorkspaceAppCrossOrigin(t *testing.T) {
 			if tc.allowOrigin {
 				require.Equal(t, tc.header.Get("Origin"), rec.Header().Get("Access-Control-Allow-Origin"))
 			}
+
+			refusals := sink.Entries(func(e slog.SinkEntry) bool {
+				return e.Level == slog.LevelWarn && strings.Contains(e.Message, "refused cross-origin request")
+			})
+			if tc.want == http.StatusOK {
+				require.Empty(t, refusals)
+				return
+			}
+			require.Len(t, refusals, 1)
+			require.Contains(t, refusals[0].Message, "--dangerous-allow-cross-origin-app-requests")
+			require.Contains(t, refusals[0].Message, "control plane")
+			require.Equal(t, token.AppSharingLevel == "", strings.Contains(refusals[0].Message, "older control plane"))
+			require.Equal(t, slog.M(
+				slog.F("method", req.Method),
+				slog.F("origin", tc.header.Get("Origin")),
+				slog.F("app", token.AppSlugOrPort),
+				slog.F("username_or_id", token.UsernameOrID),
+				slog.F("workspace_name_or_id", token.WorkspaceNameOrID),
+				slog.F("workspace_id", token.WorkspaceID),
+				slog.F("agent_id", token.AgentID),
+			), refusals[0].Fields)
 		})
 	}
 }
