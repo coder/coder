@@ -382,6 +382,26 @@ describe("TemplateAIEditPage", () => {
 		await waitFor(() => expect(getDraft).toHaveBeenCalledTimes(2));
 	});
 
+	it("reads the draft again after a refused prompt, so lost access closes the session", async () => {
+		const getDraft = mockIdleSession(MockTemplateDraft);
+		const refused = mockAxiosError({
+			status: 403,
+			message: "You can no longer edit this template.",
+		});
+		vi.spyOn(API.experimental, "createChatMessage").mockRejectedValue(refused);
+		renderPage(`?chat=${MockChat.id}`);
+		const user = userEvent.setup();
+
+		await user.type(
+			await screen.findByRole("textbox", { name: "Describe the change" }),
+			"add a disk size parameter",
+		);
+		getDraft.mockRejectedValue(refused);
+		await user.click(screen.getByRole("button", { name: "Send" }));
+
+		await waitFor(() => expect(getDraft).toHaveBeenCalledTimes(2));
+	});
+
 	it("reads the template again when the publish dialog opens and publishes a stale draft only through publish anyway", async () => {
 		mockIdleSession({ ...MockTemplateDraft, files_checked: true });
 		const getTemplate = vi.spyOn(API, "getTemplateByName");

@@ -4,7 +4,7 @@ import {
 	useQuery,
 	useQueryClient,
 } from "react-query";
-import { chat, createChatMessage } from "#/api/queries/chats";
+import { chat, chatEntityKey, createChatMessage } from "#/api/queries/chats";
 import {
 	draftAccessLost,
 	publishTemplateDraft,
@@ -224,12 +224,18 @@ export const useSessionActions = (chatId: string, template: Template) => {
 				{ content: [{ type: "text", text }] },
 				{
 					onSuccess: sent,
-					// A refusal can mean the feature was turned off since the
-					// page loaded, so the page asks again whether it is.
+					// A refusal can mean the feature was turned off or the user
+					// lost the template since the page loaded, so the page reads
+					// the readiness and the session again.
 					onError: () =>
-						queryClient.invalidateQueries({
-							queryKey: templateWritingReadiness(template.id).queryKey,
-						}),
+						Promise.all([
+							queryClient.invalidateQueries({
+								queryKey: templateWritingReadiness(template.id).queryKey,
+							}),
+							queryClient.invalidateQueries({
+								queryKey: chatEntityKey(chatId),
+							}),
+						]),
 				},
 			);
 		},
