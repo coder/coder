@@ -23,7 +23,10 @@ import (
 	"github.com/coder/coder/v2/codersdk"
 )
 
-const templateWritingDisabledMessage = "AI template writing is turned off on this deployment."
+const (
+	templateWritingDisabledMessage = "AI template writing is turned off on this deployment."
+	templateDraftClosedMessage     = "This draft was published and can no longer change."
+)
 
 func (api *API) templateDrafts() *aitemplate.Drafts {
 	return &aitemplate.Drafts{
@@ -80,16 +83,17 @@ func (api *API) openTemplateDraftOnCreate(ctx context.Context, req codersdk.Crea
 	return nil
 }
 
-// checkTemplateWritingEnabled refuses a prompt to a template writing chat
-// while the experiment is off. A chat that was opened while the experiment
-// was on keeps its draft, so the draft routes alone do not stop it: a prompt
-// would still reach the model with the template tools. ctx must carry the
-// caller's RBAC actor.
-func (api *API) checkTemplateWritingEnabled(ctx context.Context, chat database.Chat) error {
-	if api.Experiments.Enabled(codersdk.ExperimentAITemplateWriting) {
-		return nil
-	}
-	_, err := api.Database.GetTemplateDraftByChatID(ctx, chat.ID)
+// checkTemplateSessionPrompt refuses a prompt to a template writing chat
+// that cannot take one: the experiment is off, the deployment turned
+// template writing off, or the draft was published. A chat keeps its draft
+// in each of these cases, so the draft routes alone do not stop a prompt.
+//
+// The prompt is refused here, before it is stored. A prompt that is stored
+// and then fails inside the turn stays in the conversation, and the model
+// acts on it in the next turn that runs. ctx must carry the caller's RBAC
+// actor.
+func (api *API) checkTemplateSessionPrompt(ctx context.Context, chat database.Chat) error {
+	draft, err := api.Database.GetTemplateDraftByChatID(ctx, chat.ID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
 	}
@@ -99,10 +103,23 @@ func (api *API) checkTemplateWritingEnabled(ctx context.Context, chat database.C
 			Detail:  err.Error(),
 		})
 	}
-	return httperror.NewResponseError(http.StatusForbidden, codersdk.Response{
-		Message: fmt.Sprintf("%s functionality requires enabling the '%s' experiment.",
-			codersdk.ExperimentAITemplateWriting.DisplayName(), codersdk.ExperimentAITemplateWriting),
-	})
+	if !api.Experiments.Enabled(codersdk.ExperimentAITemplateWriting) {
+		return httperror.NewResponseError(http.StatusForbidden, codersdk.Response{
+			Message: fmt.Sprintf("%s functionality requires enabling the '%s' experiment.",
+				codersdk.ExperimentAITemplateWriting.DisplayName(), codersdk.ExperimentAITemplateWriting),
+		})
+	}
+	if api.DeploymentValues.AI.Chat.TemplateWritingDisabled.Value() {
+		return httperror.NewResponseError(http.StatusForbidden, codersdk.Response{
+			Message: templateWritingDisabledMessage,
+		})
+	}
+	if draft.ClosedAt.Valid {
+		return httperror.NewResponseError(http.StatusConflict, codersdk.Response{
+			Message: templateDraftClosedMessage,
+		})
+	}
+	return nil
 }
 
 func writeTemplateDraftError(ctx context.Context, rw http.ResponseWriter, err error) {
@@ -138,7 +155,7 @@ func writeTemplateDraftError(ctx context.Context, rw http.ResponseWriter, err er
 		})
 	case errors.Is(err, aitemplate.ErrDraftClosed):
 		httpapi.Write(ctx, rw, http.StatusConflict, codersdk.Response{
-			Message: "This draft was published and can no longer change.",
+			Message: templateDraftClosedMessage,
 		})
 	case errors.Is(err, aitemplate.ErrFilesNotChecked):
 		httpapi.Write(ctx, rw, http.StatusConflict, codersdk.Response{

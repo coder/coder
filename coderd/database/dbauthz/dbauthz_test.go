@@ -3601,7 +3601,7 @@ func (s *MethodTestSuite) TestTemplate() {
 	}))
 	s.Run("GetNewestTemplateDraftCheckJobID", s.Mocked(func(dbm *dbmock.MockStore, faker *gofakeit.Faker, check *expects) {
 		tpl := testutil.Fake(s.T(), faker, database.Template{})
-		arg := database.GetNewestTemplateDraftCheckJobIDParams{TemplateID: tpl.ID, FileID: uuid.New()}
+		arg := database.GetNewestTemplateDraftCheckJobIDParams{ChatID: uuid.New(), TemplateID: tpl.ID, FileID: uuid.New()}
 		jobID := uuid.New()
 		dbm.EXPECT().GetTemplateByID(gomock.Any(), tpl.ID).Return(tpl, nil).AnyTimes()
 		dbm.EXPECT().GetNewestTemplateDraftCheckJobID(gomock.Any(), arg).Return(jobID, nil).AnyTimes()
