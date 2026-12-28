@@ -258,22 +258,10 @@ message AIProviderTest {
 }
 
 message AIProviderTestResult {
-  enum Status {
-    STATUS_UNSPECIFIED = 0;
-    OK = 1;
-    // UNREACHABLE means the upstream did not answer.
-    UNREACHABLE = 2;
-    CREDENTIALS_REJECTED = 3;
-    // PROVIDER_ERROR means the provider could not be built, or the upstream
-    // answered with any other error.
-    PROVIDER_ERROR = 4;
-  }
-  Status status = 1;
-  // upstream_status_code is 0 when the upstream did not answer.
-  int32 upstream_status_code = 2;
+  bool ok = 1;
   // message is a short description for an admin. It never carries the
   // upstream response body.
-  string message = 3;
+  string message = 2;
 }
 
 message ReportAIProviderTestResultRequest {

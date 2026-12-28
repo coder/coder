@@ -86,20 +86,20 @@ func TestProviderTests(t *testing.T) {
 		}, testutil.IntervalFast)
 		require.Equal(t, []string{"key"}, test.GetProvider().GetKeys())
 
-		report := func(srv *aibridgedserver.Server, status proto.AIProviderTestResult_Status) {
+		report := func(srv *aibridgedserver.Server, message string) {
 			_, err := srv.ReportAIProviderTestResult(ctx, &proto.ReportAIProviderTestResultRequest{
 				Id:     test.GetId(),
-				Result: &proto.AIProviderTestResult{Status: status},
+				Result: &proto.AIProviderTestResult{Message: message},
 			})
 			require.NoError(t, err)
 		}
-		report(second, proto.AIProviderTestResult_CREDENTIALS_REJECTED)
+		report(second, "second")
 		res := testutil.TryReceive(ctx, t, done)
 		require.NoError(t, res.err)
-		require.Equal(t, proto.AIProviderTestResult_CREDENTIALS_REJECTED, res.result.GetStatus())
+		require.Equal(t, "second", res.result.GetMessage())
 
 		// A later result for the same test is dropped.
-		report(first, proto.AIProviderTestResult_OK)
+		report(first, "first")
 	})
 
 	t.Run("NoGatewayConnected", func(t *testing.T) {
