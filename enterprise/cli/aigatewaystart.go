@@ -345,7 +345,7 @@ func newStandaloneGateway(params standaloneGatewayParams) (*standaloneGateway, e
 	gateway := &standaloneGateway{
 		daemon:   daemon,
 		reloader: agpl.NewProviderRPCReloader(daemon.ReplaceProviders, daemon.Client, params.bridgeConfig, providerLogger, params.metrics, params.providerMetrics),
-		tester:   agpl.NewProviderTester(daemon.Client, params.bridgeConfig, params.experiments, params.logger.Named("provider-test"), params.tracer),
+		tester:   agpl.NewProviderTester(params.bridgeConfig, params.logger.Named("provider-test"), params.tracer),
 
 		coderURL:    params.coderURL,
 		httpAddress: params.httpAddress,
@@ -424,7 +424,7 @@ func (s *standaloneGateway) serve(ctx context.Context) error {
 		defer tests.Wait()
 		defer cancelTests()
 		tests.Go(func() {
-			_ = aibridged.WatchProviderTests(testCtx, s.daemon.Client, s.tester, s.logger.Named("provider-test"))
+			aibridged.WatchProviderTests(testCtx, s.daemon.Client, s.tester, s.logger.Named("provider-test"))
 		})
 		// WatchProviderReload reconnects internally and normally returns only when canceled.
 		err := aibridged.WatchProviderReload(provReloadCtx, s.daemon.Client, s.reloader, s.providerLogger)

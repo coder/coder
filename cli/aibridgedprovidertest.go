@@ -6,13 +6,10 @@ import (
 	"context"
 	"fmt"
 	"net/http"
-	"net/url"
 	"slices"
 	"time"
 
 	"go.opentelemetry.io/otel/trace"
-	"golang.org/x/xerrors"
-	"storj.io/drpc"
 
 	"cdr.dev/slog/v3"
 	"github.com/coder/coder/v2/aibridge"
@@ -25,27 +22,19 @@ import (
 
 const providerTestTimeout = 10 * time.Second
 
-// providerTester runs each test on a temporary [aibridged.Server] whose only
-// provider is the one under test. The probe takes the same path as real
-// traffic without touching the gateway's live providers or metrics.
+// providerTester sends each test through the provider's passthrough handler,
+// the handler real traffic on that route uses, without adding the provider to
+// the gateway's live providers.
 type providerTester struct {
-	client      aibridged.ClientFunc
-	cfg         codersdk.AIBridgeConfig
-	experiments codersdk.Experiments
-	logger      slog.Logger
-	tracer      trace.Tracer
+	cfg    codersdk.AIBridgeConfig
+	logger slog.Logger
+	tracer trace.Tracer
 }
 
 // NewProviderTester returns the [aibridged.ProviderTester] shared by embedded
-// and standalone gateways. client is the gateway's live coderd client.
-func NewProviderTester(client aibridged.ClientFunc, cfg codersdk.AIBridgeConfig, experiments codersdk.Experiments, logger slog.Logger, tracer trace.Tracer) aibridged.ProviderTester {
-	return &providerTester{
-		client:      client,
-		cfg:         cfg,
-		experiments: experiments,
-		logger:      logger,
-		tracer:      tracer,
-	}
+// and standalone gateways.
+func NewProviderTester(cfg codersdk.AIBridgeConfig, logger slog.Logger, tracer trace.Tracer) aibridged.ProviderTester {
+	return &providerTester{cfg: cfg, logger: logger, tracer: tracer}
 }
 
 // Test sends one list-models request to the provider's upstream.
@@ -62,17 +51,27 @@ func (t *providerTester) Test(ctx context.Context, pp *proto.AIProvider) *proto.
 	if !ok {
 		return providerTestFailed("Testing %s providers is not supported.", spec.Type)
 	}
+	// Without a key the probe could only fail. Claude Platform for AWS signs
+	// requests with AWS credentials instead.
+	if len(spec.Keys) == 0 && claudePlatformConfig(spec.BaseURL, spec.ClaudePlatformAWS) == nil {
+		return providerTestFailed("Add an API key to test this provider.")
+	}
 	prov, err := buildProvider(ctx, spec, t.cfg, t.logger, nil)
 	if err != nil {
 		return providerTestFailed("The provider configuration is invalid: %s.", err)
 	}
 
-	status, err := t.probe(ctx, prov, path)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, path, nil)
 	if err != nil {
-		t.logger.Warn(ctx, "ai provider test did not run", slog.F("provider", spec.Name), slog.Error(err))
 		return providerTestFailed("AI Gateway could not run the test.")
 	}
-	switch {
+	if prov.Type() == aibridge.ProviderAnthropic {
+		req.Header.Set("anthropic-version", "2023-06-01")
+	}
+	rw := &statusRecorder{header: http.Header{}}
+	aibridge.NewPassthroughHandler(prov, t.logger, nil, t.tracer).ServeHTTP(rw, req)
+
+	switch status := rw.status; {
 	case status >= http.StatusOK && status < http.StatusMultipleChoices:
 		return &proto.AIProviderTestResult{Ok: true}
 	// The key pool answers 502 once the upstream has rejected every key.
@@ -84,51 +83,6 @@ func (t *providerTester) Test(ctx context.Context, pp *proto.AIProvider) *proto.
 	default:
 		return providerTestFailed("The provider answered with HTTP %d.", status)
 	}
-}
-
-// probe serves one request through a temporary gateway and returns the
-// response status.
-func (t *providerTester) probe(ctx context.Context, prov aibridge.Provider, path string) (int, error) {
-	// No provider watch is attached, so the temporary gateway neither loads
-	// the saved providers nor runs tests of its own.
-	srv, err := aibridged.New(ctx, func(ctx context.Context) (aibridged.DRPCClient, error) {
-		client, err := t.client(ctx)
-		if err != nil {
-			return nil, err
-		}
-		return sharedClient{client}, nil
-	}, t.logger.Leveled(slog.LevelWarn), t.tracer, t.experiments, nil)
-	if err != nil {
-		return 0, xerrors.Errorf("start temporary gateway: %w", err)
-	}
-	defer srv.Close()
-
-	// Client returns once the gateway has selected its mode.
-	if _, err := srv.Client(ctx); err != nil {
-		return 0, xerrors.Errorf("connect temporary gateway: %w", err)
-	}
-	if err := srv.ReplaceProviders(ctx, []aibridge.Provider{prov}); err != nil {
-		return 0, xerrors.Errorf("load provider: %w", err)
-	}
-	handler, err := srv.GetRequestHandler(ctx, aibridged.Request{})
-	if err != nil {
-		return 0, xerrors.Errorf("get request handler: %w", err)
-	}
-
-	target, err := url.JoinPath(prov.RoutePrefix(), path)
-	if err != nil {
-		return 0, xerrors.Errorf("build request path: %w", err)
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
-	if err != nil {
-		return 0, xerrors.Errorf("build request: %w", err)
-	}
-	if prov.Type() == aibridge.ProviderAnthropic {
-		req.Header.Set("anthropic-version", "2023-06-01")
-	}
-	rw := &statusRecorder{header: http.Header{}}
-	handler.ServeHTTP(rw, req)
-	return rw.status, nil
 }
 
 // providerTestPath returns the authenticated, non-generative passthrough route
@@ -160,23 +114,6 @@ func providerTestFailed(format string, args ...any) *proto.AIProviderTestResult 
 func keysRejected(pool *keypool.Pool) bool {
 	return pool != nil && !slices.Contains(pool.PoolState(), keypool.KeyStateValid)
 }
-
-// sharedClient hands a gateway's live coderd client to a temporary
-// [aibridged.Server], which closes its client's connection on shutdown. The
-// live connection must stay open.
-type sharedClient struct {
-	aibridged.DRPCClient
-}
-
-func (c sharedClient) DRPCConn() drpc.Conn {
-	return sharedConn{c.DRPCClient.DRPCConn()}
-}
-
-type sharedConn struct {
-	drpc.Conn
-}
-
-func (sharedConn) Close() error { return nil }
 
 // statusRecorder is an [http.ResponseWriter] that keeps the status and drops
 // the body.

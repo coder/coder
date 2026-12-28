@@ -109,12 +109,12 @@ func NewAIBridgeDaemon(ctx context.Context, opts AIBridgeDaemonOptions) (*aibrid
 	}
 
 	testLogger := logger.Named("provider-test")
-	tester := NewProviderTester(srv.Client, cfg, coderAPI.Experiments, testLogger, tracer)
+	tester := NewProviderTester(cfg, testLogger, tracer)
 	testCtx, cancelTests := context.WithCancel(ctx)
 	testsDone := make(chan struct{})
 	go func() {
 		defer close(testsDone)
-		_ = aibridged.WatchProviderTests(testCtx, srv.Client, tester, testLogger)
+		aibridged.WatchProviderTests(testCtx, srv.Client, tester, testLogger)
 	}()
 
 	return srv, func() {

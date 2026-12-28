@@ -22,25 +22,13 @@ type ProviderTester interface {
 // result. The stream is re-established with exponential backoff whenever it
 // drops.
 //
-// It runs until ctx is canceled, then returns ctx.Err().
-func WatchProviderTests(
-	ctx context.Context,
-	clientFn ClientFunc,
-	tester ProviderTester,
-	logger slog.Logger,
-) error {
-	if clientFn == nil {
-		return xerrors.New("client is required")
-	}
-	if tester == nil {
-		return xerrors.New("tester is required")
-	}
-
+// It runs until ctx is canceled.
+func WatchProviderTests(ctx context.Context, clientFn ClientFunc, tester ProviderTester, logger slog.Logger) {
 	r := retry.New(50*time.Millisecond, 10*time.Second)
 	for {
 		received, err := watchProviderTestsOnce(ctx, clientFn, tester, logger)
 		if ctx.Err() != nil {
-			return ctx.Err()
+			return
 		}
 		logger.Warn(ctx, "ai provider test stream ended; reconnecting", slog.Error(err))
 		// Only reset the backoff once a test was received, so a stream that
@@ -49,7 +37,7 @@ func WatchProviderTests(
 			r.Reset()
 		}
 		if !r.Wait(ctx) {
-			return ctx.Err()
+			return
 		}
 	}
 }
