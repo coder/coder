@@ -29,8 +29,9 @@ const openAIStreamDone = "[DONE]"
 type Extractor interface {
 	// ExtractRequest adds Model and CorrelatingToolCallID to the start record.
 	ExtractRequest(ctx context.Context, reqBody []byte, start *recorder.InterceptionRecord) error
-	// RewriteRequest returns the request body to forward upstream. reqBody
-	// must not be modified. On error, the caller forwards reqBody.
+	// RewriteRequest returns a rewritten request body, or nil when no
+	// rewrite is needed. It must not modify reqBody. On error, the caller
+	// forwards reqBody unchanged.
 	RewriteRequest(reqBody []byte) ([]byte, error)
 	// ExtractResponse returns the recording facts of the final upstream
 	// response. body is the completed capture, partial if capture failed, and
