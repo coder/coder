@@ -26,7 +26,7 @@ const BannerNavButton: React.FC<React.ComponentProps<typeof Button>> = (
 	<Button
 		variant="subtle"
 		size="icon"
-		className="text-(--banner-fg) not-aria-disabled:hover:text-(--banner-fg) not-aria-disabled:hover:bg-[color-mix(in_srgb,var(--banner-fg)_12%,transparent)]"
+		className="size-6 px-0 text-(--banner-fg) not-aria-disabled:hover:text-(--banner-fg) not-aria-disabled:hover:bg-[color-mix(in_srgb,var(--banner-fg)_12%,transparent)]"
 		{...props}
 	/>
 );
@@ -41,7 +41,7 @@ export const AnnouncementBannerView: React.FC<AnnouncementBannerViewProps> = ({
 		<div
 			className={cn(
 				"flex items-center gap-2",
-				pagination ? "px-2 py-2" : "p-3",
+				pagination ? "px-2 py-3" : "p-3",
 			)}
 			style={{
 				backgroundColor,
