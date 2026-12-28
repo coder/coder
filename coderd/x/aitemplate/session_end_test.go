@@ -34,8 +34,7 @@ func TestSessionEnd(t *testing.T) {
 		s.AwaitTurnEnded(chat.ID)
 
 		s.RemoveRoles(user)
-		s.Prompt(user, chat.ID, "Add a README")
-		s.Await(s.ChatFailedWith(user, chat.ID, accessLostChatError))
+		requirePromptRefused(t, user, chat.ID, http.StatusForbidden, accessLostMessage)
 
 		require.Len(t, s.Model.Requests(), 1, "the second prompt is not sent to the provider")
 	})
