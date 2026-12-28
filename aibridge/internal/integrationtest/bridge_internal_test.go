@@ -3621,6 +3621,65 @@ func TestEnvironmentDoNotLeak(t *testing.T) {
 	}
 }
 
+func TestCopilotProxy(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		providerName   string
+		route          string
+		fixture        []byte
+		streaming      bool
+		expectedPrompt string
+	}{
+		{providerName: "copilot", route: "/chat/completions", fixture: fixtures.OaiChatSimple, streaming: true, expectedPrompt: "how many angels can dance on the head of a pin\n"},
+		{providerName: "copilot-business", route: "/responses", fixture: fixtures.OaiResponsesBlockingSimple, expectedPrompt: "tell me a joke"},
+		{providerName: "copilot-enterprise", route: "/v1/messages", fixture: fixtures.AntSimple, expectedPrompt: "how many angels can dance on the head of a pin\n"},
+	} {
+		t.Run(tc.providerName+tc.route, func(t *testing.T) {
+			t.Parallel()
+
+			ctx, cancel := context.WithTimeout(t.Context(), testutil.WaitLong)
+			t.Cleanup(cancel)
+			fix := fixtures.Parse(t, tc.fixture)
+			upstream := testutil.NewMockUpstream(ctx, t, testutil.NewFixtureResponse(fix))
+			bridgeServer := newBridgeTestServer(ctx, t, upstream.URL, withProxyMode(true),
+				withCustomProvider(provider.NewCopilot(config.Copilot{Name: tc.providerName, BaseURL: upstream.URL})),
+			)
+
+			body, err := sjson.SetBytes(fix.Request(), "stream", tc.streaming)
+			require.NoError(t, err)
+			resp, err := bridgeServer.makeRequest(t, http.MethodPost, "/"+tc.providerName+tc.route, body, http.Header{
+				"Authorization": {"Bearer test-copilot-token"},
+			})
+			require.NoError(t, err)
+			defer resp.Body.Close()
+			require.Equal(t, http.StatusOK, resp.StatusCode)
+			_, err = io.Copy(io.Discard, resp.Body)
+			require.NoError(t, err)
+			bridgeServer.awaitRecordings(t)
+
+			received := upstream.ReceivedRequests()
+			require.Len(t, received, 1)
+			assert.Equal(t, tc.route, received[0].Path)
+			assert.Equal(t, "Bearer test-copilot-token", received[0].Header.Get("Authorization"))
+			if tc.streaming && tc.route == "/chat/completions" {
+				assert.True(t, gjson.GetBytes(received[0].Body, "stream_options.include_usage").Bool())
+			}
+
+			requireInterceptionSucceeded(t, bridgeServer)
+			start := bridgeServer.Recorder.RecordedInterceptions()[0]
+			assert.Equal(t, tc.providerName, start.ProviderName)
+			assert.Equal(t, gjson.GetBytes(body, "model").String(), start.Model)
+			assert.Positive(t, bridgeServer.Recorder.TotalInputTokens())
+			assert.Positive(t, bridgeServer.Recorder.TotalOutputTokens())
+
+			promptUsages := bridgeServer.Recorder.RecordedPromptUsages()
+			require.Len(t, promptUsages, 1)
+			assert.Equal(t, tc.expectedPrompt, promptUsages[0].Prompt)
+		})
+	}
+}
+
 func TestCompressedRequestBody(t *testing.T) {
 	t.Parallel()
 
