@@ -3625,14 +3625,15 @@ func TestCopilotProxy(t *testing.T) {
 	t.Parallel()
 
 	for _, tc := range []struct {
-		providerName string
-		route        string
-		fixture      []byte
-		streaming    bool
+		providerName   string
+		route          string
+		fixture        []byte
+		streaming      bool
+		expectedPrompt string
 	}{
-		{providerName: "copilot", route: "/chat/completions", fixture: fixtures.OaiChatSimple, streaming: true},
-		{providerName: "copilot-business", route: "/responses", fixture: fixtures.OaiResponsesBlockingSimple},
-		{providerName: "copilot-enterprise", route: "/v1/messages", fixture: fixtures.AntSimple},
+		{providerName: "copilot", route: "/chat/completions", fixture: fixtures.OaiChatSimple, streaming: true, expectedPrompt: "how many angels can dance on the head of a pin\n"},
+		{providerName: "copilot-business", route: "/responses", fixture: fixtures.OaiResponsesBlockingSimple, expectedPrompt: "tell me a joke"},
+		{providerName: "copilot-enterprise", route: "/v1/messages", fixture: fixtures.AntSimple, expectedPrompt: "how many angels can dance on the head of a pin\n"},
 	} {
 		t.Run(tc.providerName+tc.route, func(t *testing.T) {
 			t.Parallel()
@@ -3671,6 +3672,10 @@ func TestCopilotProxy(t *testing.T) {
 			assert.Equal(t, gjson.GetBytes(body, "model").String(), start.Model)
 			assert.Positive(t, bridgeServer.Recorder.TotalInputTokens())
 			assert.Positive(t, bridgeServer.Recorder.TotalOutputTokens())
+
+			promptUsages := bridgeServer.Recorder.RecordedPromptUsages()
+			require.Len(t, promptUsages, 1)
+			assert.Equal(t, tc.expectedPrompt, promptUsages[0].Prompt)
 		})
 	}
 }
