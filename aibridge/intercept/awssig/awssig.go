@@ -30,6 +30,19 @@ const ServiceBedrockMantle = "bedrock-mantle"
 // without their own attribution agreement.
 const PRMUserAgent = "sdk-ua-app-id/APN_1.1%2Fpc_cdfmjwn8i6u8l9fwz8h82e4w3%24"
 
+const (
+	// Mantle vendor path segments appended to, or trimmed from, the base URL.
+	mantleAnthropicPath   = "/anthropic"
+	mantleAnthropicV1Path = "/anthropic/v1"
+	mantleOpenAIPath      = "/openai"
+	mantleOpenAIV1Path    = "/openai/v1"
+	mantleRootV1Path      = "/v1"
+
+	// Bedrock model ID prefixes that select a vendor-specific Mantle path.
+	anthropicModelPrefix = "anthropic."
+	openAIModelPrefix    = "openai."
+)
+
 // MantleConfig carries only what the OpenAI-shaped interceptors need to reach
 // Bedrock Mantle: the signing region and credentials, and the base URL that
 // BaseURLForModel rewrites per model. It deliberately excludes the InvokeModel
@@ -106,7 +119,7 @@ func BearerMiddleware(token string) func(req *http.Request, next func(*http.Requ
 // path, leaving the Mantle root path. Suffixes are tried longest first.
 func TrimMantleSegments(escapedPath string) string {
 	escapedPath = strings.TrimSuffix(escapedPath, "/")
-	for _, suffix := range []string{"/anthropic/v1", "/openai/v1", "/anthropic", "/openai"} {
+	for _, suffix := range []string{mantleAnthropicV1Path, mantleOpenAIV1Path, mantleAnthropicPath, mantleOpenAIPath} {
 		if trimmed, ok := strings.CutSuffix(escapedPath, suffix); ok {
 			return trimmed
 		}
@@ -119,18 +132,18 @@ func TrimMantleSegments(escapedPath string) string {
 // requires: "anthropic." models use /anthropic, "openai." models use
 // /openai/v1, and anything else (third-party) uses /v1 so the SDK's
 // /chat/completions route hits the root /v1/chat/completions endpoint.
-func BaseURLForModel(rawBase, model string) (string, error) {
+func BaseURLForModel(rawBase string, model string) (string, error) {
 	u, err := url.Parse(rawBase)
 	if err != nil {
 		return "", xerrors.Errorf("mantle base URL: %w", err)
 	}
 
-	suffix := "/v1" // Third-party models use the root /v1 path segment.
+	suffix := mantleRootV1Path // Third-party models use the root /v1 path segment.
 	switch {
-	case strings.HasPrefix(model, "anthropic."):
-		suffix = "/anthropic"
-	case strings.HasPrefix(model, "openai."):
-		suffix = "/openai/v1"
+	case strings.HasPrefix(model, anthropicModelPrefix):
+		suffix = mantleAnthropicPath
+	case strings.HasPrefix(model, openAIModelPrefix):
+		suffix = mantleOpenAIV1Path
 	}
 
 	u.RawPath = TrimMantleSegments(u.EscapedPath()) + suffix
