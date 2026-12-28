@@ -1,5 +1,6 @@
 import { cn } from "cn";
 import { ChevronLeftIcon, ChevronRightIcon } from "lucide-react";
+import { useId } from "react";
 import { Button } from "#/components/Button/Button";
 import { InlineMarkdown } from "#/components/Markdown/InlineMarkdown";
 import {
@@ -35,6 +36,7 @@ export const AnnouncementBannerView: React.FC<AnnouncementBannerViewProps> = ({
 	backgroundColor,
 	pagination,
 }) => {
+	const counterId = useId();
 	return (
 		<div
 			className={cn(
@@ -65,15 +67,22 @@ export const AnnouncementBannerView: React.FC<AnnouncementBannerViewProps> = ({
 					"[&_a]:underline [&_a]:underline-offset-2 [&_a]:decoration-[color-mix(in_srgb,var(--banner-fg)_40%,transparent)]",
 					"[&_a:hover]:bg-[color-mix(in_srgb,var(--banner-fg)_12%,transparent)] [&_a:hover]:after:hidden",
 				)}
+				role={pagination ? "group" : undefined}
+				aria-roledescription={pagination ? "slide" : undefined}
+				aria-labelledby={pagination ? counterId : undefined}
 				aria-live={pagination ? "polite" : undefined}
+				aria-atomic={pagination ? true : undefined}
 			>
 				{pagination && (
-					<span className="mr-2 inline-block rounded-sm bg-[color-mix(in_srgb,var(--banner-fg)_12%,transparent)] px-1.5 py-0.5 font-mono text-xs tabular-nums">
+					<span
+						id={counterId}
+						className="mr-2 inline-block rounded-sm bg-[color-mix(in_srgb,var(--banner-fg)_12%,transparent)] px-1.5 py-0.5 font-mono text-xs tabular-nums"
+					>
 						<span className="sr-only">Announcement </span>
 						{pagination.index + 1} of {pagination.total}
-						<span className="sr-only">:</span>
 					</span>
 				)}
+				{pagination && <span className="sr-only">: </span>}
 				<InlineMarkdown>{message}</InlineMarkdown>
 			</div>
 			{pagination && (
