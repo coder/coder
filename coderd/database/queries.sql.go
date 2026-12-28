@@ -5712,7 +5712,7 @@ SELECT COUNT(*) FROM (
 		END
 		-- Filter by resource_target
 		AND CASE
-			WHEN $4::text != '' THEN resource_target = $4
+			WHEN $4::text != '' THEN lower(resource_target) = lower($4)
 			ELSE true
 		END
 		-- Filter action
@@ -5925,7 +5925,7 @@ WHERE
 	END
 	-- Filter by resource_target
 	AND CASE
-		WHEN $4::text != '' THEN resource_target = $4
+		WHEN $4::text != '' THEN lower(resource_target) = lower($4)
 		ELSE true
 	END
 	-- Filter action
