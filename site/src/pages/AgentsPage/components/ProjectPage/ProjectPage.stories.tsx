@@ -122,7 +122,7 @@ export const LongNameAndDescription: Story = {
  */
 export const Mobile: Story = {
 	parameters: {
-		viewport: { defaultViewport: "mobile1" },
+		viewport: { defaultViewport: "iphone12" },
 		pixel: { matrix: { viewports: ["phone"] } },
 		queries: [
 			...chatQueries(
