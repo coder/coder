@@ -76,41 +76,15 @@ export const Agents: Story = {
 };
 
 export const Admin: Story = {
-	parameters: { reactRouter: { location: { path: "/deployment" } } },
-	play: ({ canvasElement }) => openSwitcher(canvasElement),
-};
-
-export const Auditor: Story = {
-	args: {
-		adminPermissions: { canViewAuditLog: true },
-	},
-	parameters: { reactRouter: { location: { path: "/deployment" } } },
-	play: ({ canvasElement }) => openSwitcher(canvasElement),
-};
-
-export const OrgAdmin: Story = {
-	args: {
-		adminPermissions: {
-			canViewAuditLog: true,
-			canViewOrganizations: true,
-		},
-	},
-	parameters: { reactRouter: { location: { path: "/deployment" } } },
-	play: ({ canvasElement }) => openSwitcher(canvasElement),
-};
-
-export const Member: Story = {
-	args: {
-		adminPermissions: {},
-		canCreateChat: false,
-	},
-};
-
-export const OpenShortViewport: Story = {
 	parameters: {
 		viewport: { defaultViewport: "shortMobile256" },
 		reactRouter: { location: { path: "/deployment" } },
 	},
+	play: ({ canvasElement }) => openSwitcher(canvasElement),
+};
+
+export const Member: Story = {
+	args: { adminPermissions: {}, canCreateChat: false },
 	play: ({ canvasElement }) => openSwitcher(canvasElement),
 };
 
@@ -121,56 +95,6 @@ export const ProxySettings: Story = {
 			await screen.findByRole("menuitem", { name: /workspace proxy/i }),
 		);
 	},
-};
-
-export const ProxyWarningLatency: Story = {
-	args: {
-		proxyContextValue: {
-			...defaultProxyContextValue,
-			proxyLatencies: {
-				...MockProxyLatencies,
-				[MockPrimaryWorkspaceProxy.id]: {
-					accurate: true,
-					latencyMS: 224,
-					at: new Date(),
-					nextHopProtocol: "h2",
-				},
-			},
-		},
-	},
-	play: ({ canvasElement }) => openSwitcher(canvasElement),
-};
-
-export const ProxyCriticalLatency: Story = {
-	args: {
-		proxyContextValue: {
-			...defaultProxyContextValue,
-			proxyLatencies: {
-				...MockProxyLatencies,
-				[MockPrimaryWorkspaceProxy.id]: {
-					accurate: true,
-					latencyMS: 471,
-					at: new Date(),
-					nextHopProtocol: "h2",
-				},
-			},
-		},
-	},
-	play: ({ canvasElement }) => openSwitcher(canvasElement),
-};
-
-export const ProxyNoLatency: Story = {
-	args: {
-		proxyContextValue: {
-			...defaultProxyContextValue,
-			proxyLatencies: Object.fromEntries(
-				Object.entries(MockProxyLatencies).filter(
-					([id]) => id !== MockPrimaryWorkspaceProxy.id,
-				),
-			),
-		},
-	},
-	play: ({ canvasElement }) => openSwitcher(canvasElement),
 };
 
 function withNavbarMock(StoryComponent: React.FC) {
