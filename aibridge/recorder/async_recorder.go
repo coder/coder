@@ -13,8 +13,9 @@ const DefaultAsyncTimeout = time.Second * 5
 
 var _ UsageRecorder = &AsyncRecorder{}
 
-// AsyncRecorder calls [UsageRecorder] methods asynchronously, discarding any
-// errors which may occur; wrap it in a [LogRecorder] to have those logged.
+// AsyncRecorder calls the [UsageRecorder] methods of wrapped in goroutines and
+// discards their errors. To have those errors logged, wrapped must include a
+// [LogRecorder], as the chain built by aibridge.NewRecorder does.
 // It does not record interceptions: an interception must be recorded
 // synchronously, so that the request fails if it cannot be recorded.
 type AsyncRecorder struct {

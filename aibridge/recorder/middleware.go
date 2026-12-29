@@ -24,7 +24,7 @@ type Middleware func(next Recorder) Recorder
 // Middleware are listed outermost first, so the last middleware wraps the recorder.
 //
 // ChainMiddleware does not enforce ordering constraints between decorators; see the
-// individual Decorator constructors for any position a decorator requires.
+// individual Middleware constructors for any position a decorator requires.
 func ChainMiddleware(middleware ...Middleware) Middleware {
 	return func(rec Recorder) Recorder {
 		for i := len(middleware) - 1; i >= 0; i-- {
