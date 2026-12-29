@@ -73,6 +73,14 @@ Always prompt all parameters. Does not pull parameter values from active templat
 
 Whether the new template will be marked active.
 
+### --private
+
+| Property | Value             |
+|----------|-------------------|
+| Type     | <code>bool</code> |
+
+Prevent or remove access for the Everyone group, even with --activate=false. Setting --private=false does not restore access.
+
 ### --display-name
 
 | Property | Value               |

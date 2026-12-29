@@ -111,7 +111,12 @@ mv aws-linux universal-template
 cd universal-template
 ```
 
-Next, push it to Coder with the [`templates push`](../reference/cli/templates/push.md) command:
+By default, [`templates push`](../reference/cli/templates/push.md) grants the `Everyone` group in your organization access to a new template.
+To skip this grant, run `coder templates push --private` instead of the command below.
+For an existing template, `--private` removes the group's access even with `--activate=false`.
+Omitting `--private` or setting `--private=false` doesn't restore access.
+
+To create the template with default permissions, run:
 
 ```sh
 coder templates push

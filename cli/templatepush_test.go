@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
+	"net/http"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -79,6 +80,52 @@ func TestTemplatePush(t *testing.T) {
 		assert.Len(t, templateVersions, 2)
 		assert.NotEqual(t, template.ActiveVersionID, templateVersions[1].ID)
 		require.Equal(t, "example", templateVersions[1].Name)
+	})
+
+	t.Run("Private", func(t *testing.T) {
+		t.Parallel()
+		client := coderdtest.New(t, &coderdtest.Options{IncludeProvisionerDaemon: true})
+		owner := coderdtest.CreateFirstUser(t, client)
+		member, _ := coderdtest.CreateAnotherUser(t, client, owner.OrganizationID)
+		source := clitest.CreateTemplateVersionSource(t, &echo.Responses{
+			Parse:          echo.ParseComplete,
+			ProvisionApply: echo.ApplyComplete,
+		})
+		ctx := testutil.Context(t, testutil.WaitLong)
+		push := func(name string, flags ...string) codersdk.Template {
+			t.Helper()
+			args := []string{"templates", "push", name, "--directory", source, "--test.provisioner", string(database.ProvisionerTypeEcho), "--yes"}
+			inv, root := clitest.New(t, append(args, flags...)...)
+			clitest.SetupConfig(t, client, root)
+			clitest.Run(t, inv.WithContext(ctx))
+			template, err := client.TemplateByName(ctx, owner.OrganizationID, name)
+			require.NoError(t, err)
+			return template
+		}
+		requirePrivate := func(template codersdk.Template) {
+			t.Helper()
+			_, err := member.Template(ctx, template.ID)
+			var apiErr *codersdk.Error
+			require.ErrorAs(t, err, &apiErr)
+			require.Equal(t, http.StatusNotFound, apiErr.StatusCode())
+		}
+
+		requirePrivate(push("private-create", "--private"))
+		requirePrivate(push("private-create"))
+		requirePrivate(push("private-create", "--private=false"))
+
+		before := push("active")
+		_, err := member.Template(ctx, before.ID)
+		require.NoError(t, err)
+		after := push("active", "--private")
+		requirePrivate(after)
+		require.NotEqual(t, before.ActiveVersionID, after.ActiveVersionID)
+
+		before = push("inactive")
+		after = push("inactive", "--private", "--activate=false", "--display-name", "Ignored")
+		requirePrivate(after)
+		require.Equal(t, before.ActiveVersionID, after.ActiveVersionID)
+		require.Equal(t, before.DisplayName, after.DisplayName)
 	})
 
 	t.Run("CreateWithFrontMatter", func(t *testing.T) {

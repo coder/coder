@@ -39,6 +39,7 @@ func (r *RootCmd) templatePush() *serpent.Command {
 		provisionerTags      []string
 		uploadFlags          templateUploadFlags
 		activate             bool
+		disableEveryone      bool
 		displayName          string
 		icon                 string
 		orgContext           = NewOrganizationContext()
@@ -207,15 +208,14 @@ func (r *RootCmd) templatePush() *serpent.Command {
 				return xerrors.Errorf("job failed: %s", job.Job.Status)
 			}
 
-			switch {
-			// Create the template now that an initial template version exists
-			case createTemplate:
+			if createTemplate {
 				_, err := client.CreateTemplate(inv.Context(), organization.ID, codersdk.CreateTemplateRequest{
-					Name:        name,
-					VersionID:   job.ID,
-					DisplayName: displayName,
-					Description: description,
-					Icon:        icon,
+					Name:                       name,
+					VersionID:                  job.ID,
+					DisplayName:                displayName,
+					Description:                description,
+					Icon:                       icon,
+					DisableEveryoneGroupAccess: disableEveryone,
 				})
 				if err != nil {
 					return err
@@ -225,23 +225,25 @@ func (r *RootCmd) templatePush() *serpent.Command {
 					inv.Stdout, "\n"+cliui.Wrap(
 						"The "+cliui.Keyword(name)+" template has been created at "+cliui.Timestamp(time.Now())+"! "+
 							"Developers can provision a workspace with this template using:")+"\n")
-
-			// Set the new template version as the active version for an existing template
-			case activate:
+			} else {
 				meta := codersdk.UpdateTemplateMeta{}
 				shouldUpdateMeta := false
+				if disableEveryone {
+					meta.DisableEveryoneGroupAccess = &disableEveryone
+					shouldUpdateMeta = true
+				}
 
-				if displayName != "" {
+				if activate && displayName != "" {
 					meta.DisplayName = &displayName
 					shouldUpdateMeta = true
 					cliui.Info(inv.Stderr, "updating the display name from README.md front matter")
 				}
-				if icon != "" {
+				if activate && icon != "" {
 					meta.Icon = &icon
 					shouldUpdateMeta = true
 					cliui.Info(inv.Stderr, "updating the icon from README.md front matter")
 				}
-				if description != "" {
+				if activate && description != "" {
 					meta.Description = &description
 					shouldUpdateMeta = true
 					cliui.Info(inv.Stderr, "updating the description from README.md front matter")
@@ -250,15 +252,17 @@ func (r *RootCmd) templatePush() *serpent.Command {
 				if shouldUpdateMeta {
 					_, err := client.UpdateTemplateMeta(inv.Context(), template.ID, meta)
 					if err != nil {
-						return xerrors.Errorf("update template metadata from README.md front matter: %w", err)
+						return xerrors.Errorf("update template metadata: %w", err)
 					}
 				}
 
-				err := client.UpdateActiveTemplateVersion(inv.Context(), template.ID, codersdk.UpdateActiveTemplateVersion{
-					ID: job.ID,
-				})
-				if err != nil {
-					return err
+				if activate {
+					err := client.UpdateActiveTemplateVersion(inv.Context(), template.ID, codersdk.UpdateActiveTemplateVersion{
+						ID: job.ID,
+					})
+					if err != nil {
+						return err
+					}
 				}
 			}
 
@@ -319,6 +323,12 @@ func (r *RootCmd) templatePush() *serpent.Command {
 			Description: "Whether the new template will be marked active.",
 			Default:     "true",
 			Value:       serpent.BoolOf(&activate),
+		},
+		{
+			Flag: "private",
+			Description: "Prevent or remove access for the Everyone group, even with --activate=false. " +
+				"Setting --private=false does not restore access.",
+			Value: serpent.BoolOf(&disableEveryone),
 		},
 		{
 			Flag:        "display-name",

@@ -40,6 +40,10 @@ OPTIONS:
           Specify a name for the new template version. It will be automatically
           generated if not provided.
 
+      --private bool
+          Prevent or remove access for the Everyone group, even with
+          --activate=false. Setting --private=false does not restore access.
+
       --provisioner-tag string-array
           Specify a set of tags to target provisioner daemons. If you do not
           specify any tags, the tags from the active template version will be
