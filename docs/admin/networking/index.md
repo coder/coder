@@ -77,11 +77,14 @@ For information on Tailscale's default port numbers, refer to [Tailscale's firew
 
 With this configuration, allow the following traffic through the workspace firewall for direct connections:
 
-| Direction | Protocol | Source                    | Destination                         | Purpose                         |
-|-----------|----------|---------------------------|-------------------------------------|---------------------------------|
-| Inbound   | UDP      | Client networks, any port | Workspaces, port 41641              | Direct connections from clients |
-| Outbound  | UDP      | Workspaces, port 41641    | Client networks, any port           | Direct connections to clients   |
-| Outbound  | UDP      | Workspaces, any port      | STUN servers, port 19302 by default | Address discovery through NAT   |
+| Direction                | Protocol | Source                    | Destination                         | Purpose                         |
+|--------------------------|----------|---------------------------|-------------------------------------|---------------------------------|
+| Inbound (only if needed) | UDP      | Client networks, any port | Workspaces, port 41641              | Direct connections from clients |
+| Outbound                 | UDP      | Workspaces, port 41641    | Client networks, any port           | Direct connections to clients   |
+| Outbound                 | UDP      | Workspaces, any port      | STUN servers, port 19302 by default | Address discovery through NAT   |
+
+With a stateful firewall, you usually don't need the inbound rule, as long as both the client and the workspace can send UDP to each other.
+Add it if your firewall is stateless (for example, AWS network ACLs), if workspaces can't start outbound UDP connections to clients, or if clients are behind a [hard NAT](./stun.md#hard-nat).
 
 The variable applies only to the agent.
 Clients still use a random UDP port, so the rules can't limit the client port.
