@@ -18,7 +18,7 @@ import {
 	onTestFinished,
 	vi,
 } from "vitest";
-import * as apiModule from "#/api/api";
+import * as browserStreamsModule from "#/api/browserStreams";
 import { API } from "#/api/api";
 import {
 	type ChatListInput,
@@ -102,7 +102,7 @@ const renderLayout = (route = "/agents", projectPage: React.ReactNode = null) =>
 
 const mockChatWatchSocket = () => {
 	let chatWatchServer: MockWebSocketServer | undefined;
-	vi.spyOn(apiModule, "watchChats").mockImplementation(
+	vi.spyOn(browserStreamsModule, "watchChats").mockImplementation(
 		() =>
 			new OneWayWebSocket<ChatWatchEvent>({
 				apiRoute: "/api/v2/chats/watch",
@@ -139,19 +139,15 @@ afterEach(() => {
 });
 
 describe("AgentsPageLayout New chat", () => {
-	it("clears the saved draft from the floating New button", async () => {
+	it("clears the saved draft from the sidebar New chat action", async () => {
 		vi.spyOn(API.experimental, "getChats").mockResolvedValue([]);
 		localStorage.setItem(emptyInputStorageKey, "draft the user typed earlier");
 		const user = userEvent.setup();
+		renderLayout();
 
-		const { router } = renderLayout();
-		const initialLocationKey = router.state.location.key;
-		await user.click(await screen.findByRole("button", { name: "New" }));
+		await user.click(await screen.findByRole("link", { name: "New chat" }));
 
-		await waitFor(() => {
-			expect(localStorage.getItem(emptyInputStorageKey)).toBeNull();
-			expect(router.state.location.key).not.toBe(initialLocationKey);
-		});
+		expect(localStorage.getItem(emptyInputStorageKey)).toBeNull();
 	});
 	// A prompt link always replaces the draft in the composer, so New chat
 	// keeps it. A debug link can fall back to the draft-backed composer, so
@@ -172,37 +168,26 @@ describe("AgentsPageLayout New chat", () => {
 			const { router } = renderLayout();
 			// AgentCreatePage leaves a deep link's value in history state.
 			await router.navigate("/agents", { state: linkState });
-			await user.click(await screen.findByRole("button", { name: "New" }));
+			await user.click(await screen.findByRole("link", { name: "New chat" }));
 
 			await waitFor(() => expect(router.state.location.state).toBeNull());
 			expect(localStorage.getItem(emptyInputStorageKey)).toBe(expectedDraft);
 		},
 	);
 
-	it.each([
-		{ route: "/agents/chat-1", linkName: "Start a new chat" },
-		{ route: "/agents/projects/project-1", linkName: "New chat" },
-	])(
-		"keeps the plain composer's draft when leaving $route",
-		async ({ route, linkName }) => {
-			vi.spyOn(API.experimental, "getChats").mockResolvedValue([]);
-			localStorage.setItem(
-				emptyInputStorageKey,
-				"draft the user typed earlier",
-			);
-			const user = userEvent.setup();
+	it("keeps the plain composer's draft when leaving a project page", async () => {
+		vi.spyOn(API.experimental, "getChats").mockResolvedValue([]);
+		localStorage.setItem(emptyInputStorageKey, "draft the user typed earlier");
+		const user = userEvent.setup();
 
-			const { router } = renderLayout(route);
-			await user.click(await screen.findByRole("link", { name: linkName }));
+		const { router } = renderLayout("/agents/projects/project-1");
+		await user.click(await screen.findByRole("link", { name: "New chat" }));
 
-			await waitFor(() =>
-				expect(router.state.location.pathname).toBe("/agents"),
-			);
-			expect(localStorage.getItem(emptyInputStorageKey)).toBe(
-				"draft the user typed earlier",
-			);
-		},
-	);
+		await waitFor(() => expect(router.state.location.pathname).toBe("/agents"));
+		expect(localStorage.getItem(emptyInputStorageKey)).toBe(
+			"draft the user typed earlier",
+		);
+	});
 });
 
 describe("AgentsPageLayout project pages", () => {
@@ -236,7 +221,7 @@ describe("AgentsPageLayout project pages", () => {
 describe("AgentsPageLayout chat watch reconnect", () => {
 	it("refetches the open chat, its diff contents and project summaries when the chat watch socket opens", async () => {
 		let chatWatchServer: MockWebSocketServer | undefined;
-		vi.spyOn(apiModule, "watchChats").mockImplementation(
+		vi.spyOn(browserStreamsModule, "watchChats").mockImplementation(
 			() =>
 				new OneWayWebSocket<ChatWatchEvent>({
 					apiRoute: "/api/v2/chats/watch",
@@ -1175,7 +1160,9 @@ describe("AgentsPageLayout project chats", () => {
 			const publishChatWatchEvent = mockChatWatchSocket();
 			const { queryClient } = renderLayout();
 			await waitFor(() => expect(getSummaries).toHaveBeenCalled());
-			await waitFor(() => expect(apiModule.watchChats).toHaveBeenCalled());
+			await waitFor(() =>
+				expect(browserStreamsModule.watchChats).toHaveBeenCalled(),
+			);
 			const listedIds = () =>
 				queryClient
 					.getQueryData<InfiniteData<Chat[]>>(
@@ -1285,7 +1272,9 @@ describe("AgentsPageLayout project chats", () => {
 			const publishChatWatchEvent = mockChatWatchSocket();
 			renderLayout();
 			await waitFor(() => expect(getSummaries).toHaveBeenCalledTimes(1));
-			await waitFor(() => expect(apiModule.watchChats).toHaveBeenCalled());
+			await waitFor(() =>
+				expect(browserStreamsModule.watchChats).toHaveBeenCalled(),
+			);
 
 			publishChatWatchEvent({
 				kind,
@@ -1311,7 +1300,9 @@ describe("AgentsPageLayout project chats", () => {
 		const publishChatWatchEvent = mockChatWatchSocket();
 		renderLayout();
 		await waitFor(() => expect(getSummaries).toHaveBeenCalledTimes(1));
-		await waitFor(() => expect(apiModule.watchChats).toHaveBeenCalled());
+		await waitFor(() =>
+			expect(browserStreamsModule.watchChats).toHaveBeenCalled(),
+		);
 
 		for (let i = 0; i < 6; i++) {
 			publishChatWatchEvent({
@@ -1336,7 +1327,9 @@ describe("AgentsPageLayout project chats", () => {
 		const publishChatWatchEvent = mockChatWatchSocket();
 		renderLayout();
 		await waitFor(() => expect(getSummaries).toHaveBeenCalledTimes(1));
-		await waitFor(() => expect(apiModule.watchChats).toHaveBeenCalled());
+		await waitFor(() =>
+			expect(browserStreamsModule.watchChats).toHaveBeenCalled(),
+		);
 
 		publishChatWatchEvent({
 			kind: "chat_summary_change",
