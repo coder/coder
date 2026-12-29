@@ -1,6 +1,6 @@
 import { cn } from "cn";
 import { ChevronRightIcon } from "lucide-react";
-import { useId } from "react";
+import { useId, useRef } from "react";
 import { Link as RouterLink } from "react-router";
 import { Area, AreaChart, CartesianGrid, XAxis, YAxis } from "recharts";
 import { Button } from "#/components/Button/Button";
@@ -11,6 +11,7 @@ import {
 	ChartTooltipContent,
 	chartActiveDot,
 	getDailyChartDescription,
+	useYAxisWidth,
 } from "#/components/Chart/Chart";
 import {
 	Collapsible,
@@ -47,6 +48,13 @@ const formatDay = (date: string) =>
 		day: "2-digit",
 	});
 
+// Axis labels mark scale, so abbreviate large counts (50K, 1M) to keep the axis
+// narrow on small screens. The tooltip and data table show exact counts.
+const compactNumber = new Intl.NumberFormat(undefined, {
+	notation: "compact",
+	maximumFractionDigits: 1,
+});
+
 type UserEngagementChartProps = {
 	data: UserEngagementDay[] | undefined;
 };
@@ -55,6 +63,9 @@ export const UserEngagementChart: React.FC<UserEngagementChartProps> = ({
 	data,
 }) => {
 	const titleId = useId();
+	const chartRef = useRef<HTMLDivElement>(null);
+	const yAxisTickMargin = 12;
+	const yAxisWidth = useYAxisWidth(chartRef, yAxisTickMargin);
 
 	return (
 		<section className="border rounded">
@@ -99,7 +110,7 @@ export const UserEngagementChart: React.FC<UserEngagementChartProps> = ({
 			</div>
 
 			<div className="p-6 border-t">
-				<div className="h-64">
+				<div className="h-64" ref={chartRef}>
 					{data ? (
 						data.length > 0 ? (
 							<ChartContainer
@@ -141,11 +152,12 @@ export const UserEngagementChart: React.FC<UserEngagementChartProps> = ({
 									/>
 									<YAxis
 										dataKey="users"
+										width={yAxisWidth}
 										tickLine={false}
 										axisLine={false}
-										tickMargin={12}
+										tickMargin={yAxisTickMargin}
 										tickFormatter={(value: number) => {
-											return value === 0 ? "" : value.toLocaleString();
+											return value === 0 ? "" : compactNumber.format(value);
 										}}
 									/>
 									<ChartTooltip
