@@ -74,7 +74,7 @@ func (api *API) callerCanMintAPIKeys(ctx context.Context, rw http.ResponseWriter
 // @Description Creates an API token for the user and returns it in `key`, with the scopes, allow list, and lifetime you request.
 // @Description Without `lifetime`, the token lasts for the deployment's default token lifetime, and `lifetime` can't exceed the deployment's maximum token lifetime, which is set separately for users with the Owner role.
 // @Description The token can't grant more than the key you call with, and creating a token for another user requires permission to create API keys for that user.
-// @Description If you authenticate with an OAuth2 provider access token, Coder returns HTTP 403 Forbidden.
+// @Description OAuth2 provider access tokens cannot create API tokens.
 // @ID create-token-api-key
 // @Security CoderSessionToken
 // @Accept json
@@ -238,7 +238,7 @@ func (api *API) postToken(rw http.ResponseWriter, r *http.Request) {
 // @Summary Create new session key
 // @Description Creates a session API key for the user, like the one the CLI uses to log in, and returns it in `key`.
 // @Description The new key can't grant more than the key you call with, and creating a key for another user requires permission to create API keys for that user.
-// @Description If you authenticate with an OAuth2 provider access token, Coder returns HTTP 403 Forbidden.
+// @Description OAuth2 provider access tokens cannot create session keys.
 // @ID create-new-session-key
 // @Security CoderSessionToken
 // @Produce json

@@ -762,7 +762,7 @@ curl -X POST http://coder-server:8080/api/v2/users/{user}/keys \
 
 Creates a session API key for the user, like the one the CLI uses to log in, and returns it in `key`.
 The new key can't grant more than the key you call with, and creating a key for another user requires permission to create API keys for that user.
-If you authenticate with an OAuth2 provider access token, Coder returns HTTP 403 Forbidden.
+OAuth2 provider access tokens cannot create session keys.
 
 ### Parameters
 
@@ -897,7 +897,7 @@ curl -X POST http://coder-server:8080/api/v2/users/{user}/keys/tokens \
 Creates an API token for the user and returns it in `key`, with the scopes, allow list, and lifetime you request.
 Without `lifetime`, the token lasts for the deployment's default token lifetime, and `lifetime` can't exceed the deployment's maximum token lifetime, which is set separately for users with the Owner role.
 The token can't grant more than the key you call with, and creating a token for another user requires permission to create API keys for that user.
-If you authenticate with an OAuth2 provider access token, Coder returns HTTP 403 Forbidden.
+OAuth2 provider access tokens cannot create API tokens.
 
 > Body parameter
 
