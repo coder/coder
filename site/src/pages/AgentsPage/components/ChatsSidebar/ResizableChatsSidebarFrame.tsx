@@ -164,7 +164,7 @@ export const ResizableChatsSidebarFrame = ({
 						className={cn(
 							"absolute top-0 -right-4 z-20 hidden h-full w-6 touch-none cursor-col-resize select-none focus-visible:outline-hidden sm:block",
 							"before:absolute before:inset-y-0 before:right-4 before:w-px before:bg-border-control before:transition-colors",
-							"hover:before:w-1 hover:before:bg-content-link focus-visible:before:w-1 focus-visible:before:bg-content-link",
+							"hover:before:w-[2px] hover:before:bg-[#5D5D65] focus-visible:before:w-[2px] focus-visible:before:bg-[#5D5D65]",
 						)}
 					/>
 				</ContextMenuTrigger>
