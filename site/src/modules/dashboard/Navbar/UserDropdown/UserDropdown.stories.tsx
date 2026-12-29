@@ -9,22 +9,27 @@ import {
 	waitFor,
 	within,
 } from "storybook/test";
-import type { GetLicensesResponse } from "#/api/api";
+import { API, type GetLicensesResponse } from "#/api/api";
 import { licensesKey } from "#/api/queries/licenses";
 import { meAISpendKey, meOrganizationsAISpendKey } from "#/api/queries/users";
+import { getWorkspaceQuotaQueryKey } from "#/api/queries/workspaceQuota";
+import { workspacesKey } from "#/api/queries/workspaces";
 import type {
 	Entitlements,
 	FeatureName,
 	UserAISpendStatus,
 	UserOrganizationsAISpendStatus,
+	WorkspaceQuota as WorkspaceQuotaData,
 } from "#/api/typesGenerated";
 import { DashboardContext } from "#/modules/dashboard/DashboardProvider";
 import {
 	MockBuildInfo,
+	MockDefaultOrganization,
 	MockLicenseResponse,
 	MockMultiOrgExceededUserAISpendStatus,
 	MockMultiOrgExceededUserOrganizationsAISpendStatus,
 	MockMultiOrgUserOrganizationsAISpendStatus,
+	MockOrganization2,
 	MockUserAISpendStatus,
 	MockUserOrganizationAISpend,
 	MockUserOrganizationsAISpendStatus,
@@ -62,6 +67,11 @@ const mockZeroLimitAISpend: UserAISpendStatus = {
 	...MockUserAISpendStatus,
 	current_spend_micros: 0,
 	effective_budget: { spend_limit_micros: 0, limit_source: "group" },
+};
+
+const mockWorkspaceQuotaWithBudget: WorkspaceQuotaData = {
+	credits_consumed: 30,
+	budget: 100,
 };
 
 // The shown organization reports a negative spend, so the menu keeps the
@@ -319,6 +329,146 @@ export const AISpendZeroLimit: Story = {
 				}),
 			).toHaveAttribute("aria-valuenow", "100");
 		});
+	},
+};
+
+export const WorkspaceQuota: Story = {
+	parameters: {
+		...aiCostControl,
+		queries: [
+			{
+				key: meOrganizationsAISpendKey,
+				data: MockUserOrganizationsAISpendStatus,
+			},
+			{ key: meAISpendKey, data: MockUserAISpendStatus },
+			{
+				key: getWorkspaceQuotaQueryKey(
+					MockDefaultOrganization.name,
+					MockUserOwner.username,
+				),
+				data: mockWorkspaceQuotaWithBudget,
+			},
+			{
+				key: workspacesKey({
+					q: `owner:me organization:${MockDefaultOrganization.name}`,
+					limit: 0,
+				}),
+				data: { workspaces: [], count: 3 },
+			},
+		],
+		pixel: { matrix: { viewports: ["phone", "desktop"] } },
+	},
+	play: async ({ canvasElement }) => {
+		await openDropdown(canvasElement);
+	},
+};
+
+export const WorkspaceQuotaWithoutBudget: Story = {
+	parameters: {
+		...aiCostControl,
+		queries: [
+			{
+				key: meOrganizationsAISpendKey,
+				data: MockUserOrganizationsAISpendStatus,
+			},
+			{ key: meAISpendKey, data: MockUserAISpendStatus },
+			{
+				key: getWorkspaceQuotaQueryKey(
+					MockDefaultOrganization.name,
+					MockUserOwner.username,
+				),
+				data: { credits_consumed: 0, budget: 0 },
+			},
+			{
+				key: workspacesKey({
+					q: `owner:me organization:${MockDefaultOrganization.name}`,
+					limit: 0,
+				}),
+				data: { workspaces: [], count: 4 },
+			},
+		],
+		pixel: { matrix: { viewports: ["phone", "desktop"] } },
+	},
+	play: async ({ canvasElement }) => {
+		await openDropdown(canvasElement);
+	},
+};
+
+export const WorkspaceQuotaLoading: Story = {
+	parameters: {
+		...aiCostControl,
+		queries: [
+			{
+				key: meOrganizationsAISpendKey,
+				data: MockUserOrganizationsAISpendStatus,
+			},
+			{ key: meAISpendKey, data: MockUserAISpendStatus },
+		],
+		pixel: { matrix: { viewports: ["phone", "desktop"] } },
+	},
+	beforeEach: () => {
+		const quota = spyOn(API, "getWorkspaceQuota").mockImplementation(
+			() => new Promise(() => {}),
+		);
+		return () => quota.mockRestore();
+	},
+	play: async ({ canvasElement }) => {
+		await openDropdown(canvasElement);
+	},
+};
+
+export const WorkspaceQuotaUnavailable: Story = {
+	parameters: {
+		...aiCostControl,
+		queries: [
+			{
+				key: meOrganizationsAISpendKey,
+				data: MockUserOrganizationsAISpendStatus,
+			},
+			{ key: meAISpendKey, data: MockUserAISpendStatus },
+		],
+		pixel: { matrix: { viewports: ["phone", "desktop"] } },
+	},
+	beforeEach: () => {
+		const quota = spyOn(API, "getWorkspaceQuota").mockRejectedValue(
+			new Error("Workspace quota is unavailable"),
+		);
+		return () => quota.mockRestore();
+	},
+	play: async ({ canvasElement }) => {
+		await openDropdown(canvasElement);
+	},
+};
+
+export const MultipleOrgsWithoutAISpend: Story = {
+	args: {
+		user: {
+			...MockUserOwner,
+			organization_ids: [MockDefaultOrganization.id, MockOrganization2.id],
+		},
+	},
+	parameters: {
+		organizations: [MockDefaultOrganization, MockOrganization2],
+		queries: [
+			{
+				key: getWorkspaceQuotaQueryKey(
+					MockDefaultOrganization.name,
+					MockUserOwner.username,
+				),
+				data: { credits_consumed: 0, budget: 0 },
+			},
+			{
+				key: workspacesKey({
+					q: `owner:me organization:${MockDefaultOrganization.name}`,
+					limit: 0,
+				}),
+				data: { workspaces: [], count: 4 },
+			},
+		],
+		pixel: { matrix: { viewports: ["phone", "desktop"] } },
+	},
+	play: async ({ canvasElement }) => {
+		await openDropdown(canvasElement);
 	},
 };
 
