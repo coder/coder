@@ -1,18 +1,29 @@
+import { useQuery } from "react-query";
 import { Navigate } from "react-router";
+import { aiSpendOrganizations } from "#/api/queries/aiBridge";
 import { ErrorAlert } from "#/components/Alert/ErrorAlert";
 import { Loader } from "#/components/Loader/Loader";
-import { useAISettingsQueries } from "#/modules/management/AISettingsSidebar";
+import { useAuthenticated } from "#/hooks/useAuthenticated";
+import { useDashboard } from "#/modules/dashboard/useDashboard";
 import { canAccessAnyChatModelConfig } from "#/modules/permissions";
 import { canViewAISpend } from "./AISpendPage/spendAccess";
+import { useCanShareOrganizationMCPServers } from "./MCPServersPage/organizationSharing";
+import { useAccessibleModelOrganizations } from "./ModelsPage/organizationModels";
 
 export const AISettingsIndexRedirect = () => {
-	const {
-		permissions,
-		entitlements,
-		accessibleOrgsQuery,
-		organizationMCPSharing,
-		spendOrganizationsQuery,
-	} = useAISettingsQueries();
+	const { permissions } = useAuthenticated();
+	const { entitlements, organizations } = useDashboard();
+	const accessibleOrgsQuery = useAccessibleModelOrganizations(organizations);
+	const organizationMCPSharing = useCanShareOrganizationMCPServers(
+		organizations,
+		{ enabled: !permissions.editDeploymentConfig },
+	);
+	const spendOrganizationsQuery = useQuery({
+		...aiSpendOrganizations(organizations),
+		enabled:
+			entitlements.features.aibridge.enabled &&
+			!permissions.editDeploymentConfig,
+	});
 
 	if (permissions.viewAnyAIProviderConfig) {
 		return <Navigate to="/ai/settings/providers" replace />;

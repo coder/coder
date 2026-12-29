@@ -1,6 +1,6 @@
 import { CheckIcon, PlusIcon } from "lucide-react";
 import { useState } from "react";
-import { type To, useNavigate } from "react-router";
+import { useNavigate } from "react-router";
 import type { Organization } from "#/api/typesGenerated";
 import { ChevronDownIcon } from "#/components/AnimatedIcons/ChevronDown";
 import { Avatar } from "#/components/Avatar/Avatar";
@@ -34,18 +34,17 @@ type OrganizationsSettingsNavigationProps = {
 	permissions: Permissions;
 };
 
-type OrganizationSettingsNavigationItem = Readonly<{
-	label: string;
-	to: To;
-	end?: boolean;
-}>;
-
-/** Sorts the active organization first, followed by other organizations by name. */
-export const sortOrganizations = (
-	organizations: readonly Organization[],
-	activeOrganization: Organization | undefined,
-): Organization[] =>
-	[...organizations].sort((a, b) => {
+/**
+ * Displays navigation items for the active organization and a combobox to
+ * switch between organizations.
+ *
+ * If organizations or their permissions are still loading, show a loader.
+ */
+export const OrganizationSidebarView: React.FC<
+	OrganizationsSettingsNavigationProps
+> = ({ activeOrganization, orgPermissions, organizations, permissions }) => {
+	const sortedOrganizations = [...organizations].sort((a, b) => {
+		// active org first
 		if (a.id === activeOrganization?.id) return -1;
 		if (b.id === activeOrganization?.id) return 1;
 
@@ -54,217 +53,105 @@ export const sortOrganizations = (
 			.localeCompare(b.display_name.toLowerCase());
 	});
 
-/** Returns organization settings links using the sidebar's permission gates. */
-export const getOrganizationSettingsNavigationItems = (
-	organization: Organization | undefined,
-	orgPermissions: OrganizationPermissions | undefined,
-): OrganizationSettingsNavigationItem[] => {
-	if (!organization || !orgPermissions) {
-		return [];
-	}
-
-	return [
-		{
-			label: "Members",
-			to: urlForSubpage(organization.name),
-			end: true,
-		},
-		...(orgPermissions.viewGroups
-			? [{ label: "Groups", to: urlForSubpage(organization.name, "groups") }]
-			: []),
-		...(orgPermissions.viewOrgRoles
-			? [{ label: "Roles", to: urlForSubpage(organization.name, "roles") }]
-			: []),
-		...(orgPermissions.viewProvisioners && orgPermissions.viewProvisionerJobs
-			? [
-					{
-						label: "Provisioners",
-						to: urlForSubpage(organization.name, "provisioners"),
-					},
-					{
-						label: "Provisioner keys",
-						to: urlForSubpage(organization.name, "provisioner-keys"),
-					},
-					{
-						label: "Provisioner jobs",
-						to: urlForSubpage(organization.name, "provisioner-jobs"),
-					},
-				]
-			: []),
-		...(orgPermissions.viewIdpSyncSettings
-			? [
-					{
-						label: "IdP sync",
-						to: urlForSubpage(organization.name, "idp-sync"),
-					},
-				]
-			: []),
-		...(orgPermissions.editSettings
-			? [
-					{
-						label: "Settings",
-						to: urlForSubpage(organization.name, "settings"),
-					},
-				]
-			: []),
-	];
-};
-
-type OrganizationPickerProps = Pick<
-	OrganizationsSettingsNavigationProps,
-	"activeOrganization" | "organizations" | "permissions"
->;
-
-type OrganizationPickerOptionsProps = OrganizationPickerProps & {
-	onSelectOrganization: (organization: Organization) => void;
-	onCreateOrganization: () => void;
-};
-
-// There is currently an issue with the cmdk component for keyboard navigation.
-// https://github.com/pacocoursey/cmdk/issues/322
-const OrganizationOption: React.FC<{
-	organization: Organization;
-	isSelected: boolean;
-	onSelect: () => void;
-}> = ({ organization, isSelected, onSelect }) => (
-	<CommandItem
-		value={`${organization.display_name} ${organization.name}`}
-		aria-selected={isSelected}
-		onSelect={onSelect}
-		tabIndex={0}
-	>
-		<Avatar
-			size="sm"
-			src={organization.icon}
-			fallback={organization.display_name}
-		/>
-		<span className="truncate">
-			{organization.display_name || organization.name}
-		</span>
-		{isSelected && <CheckIcon className="ml-auto" />}
-	</CommandItem>
-);
-
-const OrganizationPickerOptions: React.FC<OrganizationPickerOptionsProps> = ({
-	activeOrganization,
-	organizations,
-	permissions,
-	onSelectOrganization,
-	onCreateOrganization,
-}) => (
-	<Command loop label="Find organization">
-		<CommandInput placeholder="Find organization" />
-		<CommandList>
-			<CommandEmpty>No organization found.</CommandEmpty>
-			<CommandGroup className="pb-2">
-				<div className="flex flex-col max-h-65 overflow-y-auto">
-					{organizations.map((organization) => (
-						<OrganizationOption
-							key={organization.id}
-							organization={organization}
-							isSelected={activeOrganization?.name === organization.name}
-							onSelect={() => onSelectOrganization(organization)}
-						/>
-					))}
-				</div>
-			</CommandGroup>
-			{permissions.createOrganization && (
-				<>
-					{organizations.length > 1 && <CommandSeparator aria-hidden="true" />}
-					<CommandGroup>
-						<CommandItem
-							className="flex justify-center data-[selected=true]:bg-transparent"
-							aria-selected={false}
-							onSelect={onCreateOrganization}
-						>
-							<PlusIcon /> Create organization
-						</CommandItem>
-					</CommandGroup>
-				</>
-			)}
-		</CommandList>
-	</Command>
-);
-
-const OrganizationPicker: React.FC<OrganizationPickerProps> = ({
-	activeOrganization,
-	organizations,
-	permissions,
-}) => {
 	const [isPopoverOpen, setIsPopoverOpen] = useState(false);
 	const navigate = useNavigate();
 
-	const onSelectOrganization = (organization: Organization) => {
-		setIsPopoverOpen(false);
-		navigate(urlForSubpage(organization.name));
-	};
-
-	const onCreateOrganization = () => {
-		setIsPopoverOpen(false);
-		setTimeout(() => navigate("/organizations/new"), 200);
-	};
-
 	return (
-		<Popover open={isPopoverOpen} onOpenChange={setIsPopoverOpen}>
-			<PopoverTrigger asChild>
-				<Button
-					variant="outline"
-					aria-expanded={isPopoverOpen}
-					className="w-60 gap-2 justify-start"
-				>
-					{activeOrganization ? (
-						<>
-							<Avatar
-								size="sm"
-								src={activeOrganization.icon}
-								fallback={activeOrganization.display_name}
-							/>
-							<span className="truncate">
-								{activeOrganization.display_name || activeOrganization.name}
-							</span>
-						</>
-					) : (
-						<span className="truncate">No organization selected</span>
-					)}
-					<ChevronDownIcon className="ml-auto size-icon-sm!" />
-				</Button>
-			</PopoverTrigger>
-			<PopoverContent
-				align="start"
-				aria-label="Find organization"
-				className="w-60"
-			>
-				<OrganizationPickerOptions
-					activeOrganization={activeOrganization}
-					organizations={sortOrganizations(organizations, activeOrganization)}
-					permissions={permissions}
-					onSelectOrganization={onSelectOrganization}
-					onCreateOrganization={onCreateOrganization}
+		<>
+			<Popover open={isPopoverOpen} onOpenChange={setIsPopoverOpen}>
+				<PopoverTrigger asChild>
+					<Button
+						variant="outline"
+						aria-expanded={isPopoverOpen}
+						className="w-60 gap-2 justify-start"
+					>
+						{activeOrganization ? (
+							<>
+								<Avatar
+									size="sm"
+									src={activeOrganization.icon}
+									fallback={activeOrganization.display_name}
+								/>
+								<span className="truncate">
+									{activeOrganization.display_name || activeOrganization.name}
+								</span>
+							</>
+						) : (
+							<span className="truncate">No organization selected</span>
+						)}
+						<ChevronDownIcon className="ml-auto size-icon-sm!" />
+					</Button>
+				</PopoverTrigger>
+				<PopoverContent align="start" className="w-60">
+					<Command loop label="Find organization">
+						<CommandInput placeholder="Find organization" />
+						<CommandList>
+							<CommandEmpty>No organization found.</CommandEmpty>
+							<CommandGroup className="pb-2">
+								<div className="flex flex-col max-h-65 overflow-y-auto">
+									{sortedOrganizations.map((organization) => (
+										<CommandItem
+											key={organization.id}
+											value={`${organization.display_name} ${organization.name}`}
+											aria-selected={
+												activeOrganization?.name === organization.name
+											}
+											onSelect={() => {
+												setIsPopoverOpen(false);
+												navigate(urlForSubpage(organization.name));
+											}}
+											// There is currently an issue with the cmdk component for keyboard navigation
+											// https://github.com/pacocoursey/cmdk/issues/322
+											tabIndex={0}
+										>
+											<Avatar
+												size="sm"
+												src={organization.icon}
+												fallback={organization.display_name}
+											/>
+											<span className="truncate">
+												{organization?.display_name || organization?.name}
+											</span>
+											{activeOrganization?.name === organization.name && (
+												<CheckIcon className="ml-auto" />
+											)}
+										</CommandItem>
+									))}
+								</div>
+							</CommandGroup>
+							{permissions.createOrganization && (
+								<>
+									{organizations.length > 1 && <CommandSeparator />}
+									<CommandGroup>
+										<CommandItem
+											className="flex justify-center data-[selected=true]:bg-transparent"
+											aria-selected={false}
+											onSelect={() => {
+												setIsPopoverOpen(false);
+												setTimeout(() => {
+													navigate("/organizations/new");
+												}, 200);
+											}}
+										>
+											<PlusIcon /> Create organization
+										</CommandItem>
+									</CommandGroup>
+								</>
+							)}
+						</CommandList>
+					</Command>
+				</PopoverContent>
+			</Popover>
+			{activeOrganization && orgPermissions && (
+				<OrganizationSettingsNavigation
+					key={activeOrganization.id}
+					organization={activeOrganization}
+					orgPermissions={orgPermissions}
 				/>
-			</PopoverContent>
-		</Popover>
+			)}
+		</>
 	);
 };
-
-/** Displays organization selection and organization-scoped settings navigation. */
-export const OrganizationSidebarView: React.FC<
-	OrganizationsSettingsNavigationProps
-> = ({ activeOrganization, orgPermissions, organizations, permissions }) => (
-	<>
-		<OrganizationPicker
-			activeOrganization={activeOrganization}
-			organizations={organizations}
-			permissions={permissions}
-		/>
-		{activeOrganization && orgPermissions && (
-			<OrganizationSettingsNavigation
-				key={activeOrganization.id}
-				organization={activeOrganization}
-				orgPermissions={orgPermissions}
-			/>
-		)}
-	</>
-);
 
 function urlForSubpage(organizationName: string, subpage = ""): string {
 	return [`/organizations/${organizationName}`, subpage]
@@ -282,16 +169,56 @@ const OrganizationSettingsNavigation: React.FC<
 > = ({ organization, orgPermissions }) => {
 	return (
 		<div className="flex flex-col gap-1 my-2">
-			{getOrganizationSettingsNavigationItems(organization, orgPermissions).map(
-				(item) => (
-					<SettingsSidebarNavItem
-						end={item.end}
-						href={item.to}
-						key={item.label}
-					>
-						{item.label}
-					</SettingsSidebarNavItem>
-				),
+			<SettingsSidebarNavItem end href={urlForSubpage(organization.name)}>
+				Members
+			</SettingsSidebarNavItem>
+			{orgPermissions.viewGroups && (
+				<SettingsSidebarNavItem
+					href={urlForSubpage(organization.name, "groups")}
+				>
+					Groups
+				</SettingsSidebarNavItem>
+			)}
+			{orgPermissions.viewOrgRoles && (
+				<SettingsSidebarNavItem
+					href={urlForSubpage(organization.name, "roles")}
+				>
+					Roles
+				</SettingsSidebarNavItem>
+			)}
+			{orgPermissions.viewProvisioners &&
+				orgPermissions.viewProvisionerJobs && (
+					<>
+						<SettingsSidebarNavItem
+							href={urlForSubpage(organization.name, "provisioners")}
+						>
+							Provisioners
+						</SettingsSidebarNavItem>
+						<SettingsSidebarNavItem
+							href={urlForSubpage(organization.name, "provisioner-keys")}
+						>
+							Provisioner keys
+						</SettingsSidebarNavItem>
+						<SettingsSidebarNavItem
+							href={urlForSubpage(organization.name, "provisioner-jobs")}
+						>
+							Provisioner jobs
+						</SettingsSidebarNavItem>
+					</>
+				)}
+			{orgPermissions.viewIdpSyncSettings && (
+				<SettingsSidebarNavItem
+					href={urlForSubpage(organization.name, "idp-sync")}
+				>
+					IdP sync
+				</SettingsSidebarNavItem>
+			)}
+			{orgPermissions.editSettings && (
+				<SettingsSidebarNavItem
+					href={urlForSubpage(organization.name, "settings")}
+				>
+					Settings
+				</SettingsSidebarNavItem>
 			)}
 		</div>
 	);
