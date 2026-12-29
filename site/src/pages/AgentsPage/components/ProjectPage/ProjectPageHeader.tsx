@@ -11,12 +11,12 @@ export const ProjectPageHeader: React.FC<ProjectPageHeaderProps> = ({
 	project,
 	actions,
 }) => (
-	<AgentPageTitleBar className="flex min-w-0 items-center gap-1.5 md:gap-3">
-		<div className="flex shrink-0 items-center justify-center md:size-7 md:rounded-md md:border md:bg-surface-secondary">
+	<AgentPageTitleBar className="flex min-w-0 items-center gap-3">
+		<div className="flex size-7 shrink-0 items-center justify-center rounded-md border bg-surface-secondary">
 			<ChatProjectIcon project={project} className="size-4" />
 		</div>
-		<div className="flex min-w-0 flex-1 items-center gap-1.5 md:flex-none md:gap-4">
-			<h1 className="m-0 min-w-0 truncate text-sm text-content-primary md:text-2xl md:font-semibold">
+		<div className="flex min-w-0 items-center gap-4">
+			<h1 className="m-0 min-w-0 truncate text-2xl font-semibold text-content-primary">
 				{project.name}
 			</h1>
 			{actions}
