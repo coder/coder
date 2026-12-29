@@ -35,7 +35,7 @@ func (*DisabledStub) BaseURL() string { return "" }
 func (d *DisabledStub) RoutePrefix() string {
 	return fmt.Sprintf("/%s", d.name)
 }
-func (*DisabledStub) BridgedRoutes() []string    { return nil }
+func (*DisabledStub) BridgedRoutes() []Route     { return nil }
 func (*DisabledStub) PassthroughRoutes() []Route { return nil }
 func (*DisabledStub) AuthHeader() string         { return "" }
 

@@ -2,6 +2,7 @@ package integrationtest
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/base64"
@@ -836,26 +837,18 @@ func TestAWSBedrockIntegration(t *testing.T) {
 
 				fix := fixtures.Parse(t, fixtures.AntSingleBuiltinTool)
 				upstream := testutil.NewMockUpstream(ctx, t, testutil.NewFixtureResponse(fix))
-
-				bedrockCfg := &config.AWSBedrock{
-					Region:          "us-west-2",
-					AccessKey:       "test-access-key",
-					AccessKeySecret: "test-secret-key",
-					Model:           "danthropic",
-					SmallFastModel:  "danthropic-mini",
-					BaseURL:         upstream.URL,
-				}
-
+				cfg := bedrockCfg(upstream.URL)
 				bridgeServer := newBridgeTestServer(ctx, t, upstream.URL,
-					withCustomProvider(aibridgetest.NewAnthropicProvider(t, anthropicCfg(upstream.URL, upstream.Client(), apiKey), bedrockCfg)),
+					withCustomProvider(aibridgetest.NewBedrockProvider(t, config.Anthropic{HTTPClient: upstream.Client()}, *cfg)),
 				)
 
 				reqBody, err := sjson.SetBytes(fix.Request(), "stream", streaming)
 				require.NoError(t, err)
-				resp, err := bridgeServer.makeRequest(t, http.MethodPost, pathAnthropicMessages, reqBody,
+				resp, err := bridgeServer.makeRequest(t, http.MethodPost, "/bedrock/v1/messages", reqBody,
 					http.Header{"X-Api-Key": {userKey}})
 				require.NoError(t, err)
 				defer resp.Body.Close()
+				require.Equal(t, http.StatusOK, resp.StatusCode)
 				if streaming {
 					_, err = io.ReadAll(resp.Body)
 					require.NoError(t, err)
@@ -873,7 +866,7 @@ func TestAWSBedrockIntegration(t *testing.T) {
 				// InvokeModel wire transform still applied.
 				pathParts := strings.Split(received[0].Path, "/")
 				require.True(t, len(pathParts) >= 3 && pathParts[1] == "model", "unexpected path: %s", received[0].Path)
-				require.Equal(t, bedrockCfg.Model, pathParts[2])
+				require.Equal(t, cfg.Model, pathParts[2])
 				require.False(t, gjson.GetBytes(received[0].Body, "model").Exists(), "model should be stripped from body")
 				require.False(t, gjson.GetBytes(received[0].Body, "stream").Exists(), "stream should be stripped from body")
 				require.Contains(t, received[0].Header.Get("User-Agent"), awssig.PRMUserAgent)
@@ -1210,24 +1203,124 @@ func TestAWSBedrockIntegration(t *testing.T) {
 		}
 	})
 
-	// Mantle passthrough requests carry the provider's AWS credentials, so
-	// only the method each documented operation needs may reach the upstream.
-	t.Run("mantle passthrough methods", func(t *testing.T) {
+	// Mantle-specific routes are unavailable with InvokeModel.
+	for _, proxy := range []bool{false, true} {
+		t.Run(fmt.Sprintf("invoke_model_routes/proxy=%t", proxy), func(t *testing.T) {
+			t.Parallel()
+
+			upstream := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+				t.Errorf("unexpected InvokeModel request: %s %s", r.Method, r.URL.Path)
+			}))
+			t.Cleanup(upstream.Close)
+			cfg := bedrockCfg(upstream.URL)
+			bridge := newBridgeTestServer(t.Context(), t, upstream.URL, withProxyMode(proxy),
+				withCustomProvider(aibridgetest.NewBedrockProvider(t, config.Anthropic{}, *cfg)),
+				withCustomProvider(aibridgetest.NewAnthropicProvider(t, config.Anthropic{BaseURL: upstream.URL}, cfg)))
+
+			for _, tc := range []struct {
+				method string
+				path   string
+			}{
+				{http.MethodPost, "/bedrock/v1/chat/completions"},
+				{http.MethodPost, "/bedrock/v1/responses"},
+				{http.MethodGet, "/bedrock/v1/models"},
+				{http.MethodHead, "/bedrock/v1/models/some-model"},
+				{http.MethodPost, "/bedrock/v1/messages/count_tokens"},
+			} {
+				resp, err := bridge.makeRequest(t, tc.method, tc.path, nil, http.Header{"X-Api-Key": {"user-bedrock-key"}})
+				require.NoError(t, err)
+				_ = resp.Body.Close()
+				assert.Equal(t, http.StatusNotFound, resp.StatusCode, "%s %s", tc.method, tc.path)
+			}
+
+			if !proxy {
+				return
+			}
+			// InvokeModel Messages are only available in interception mode.
+			fix := fixtures.Parse(t, fixtures.AntSimple)
+			for _, path := range []string{"/bedrock/v1/messages", pathAnthropicMessages} {
+				for _, auth := range []http.Header{nil, {"X-Api-Key": {"user-bedrock-key"}}} {
+					resp, err := bridge.makeRequest(t, http.MethodPost, path, fix.Request(), auth)
+					require.NoError(t, err)
+					_ = resp.Body.Close()
+					assert.Equal(t, http.StatusNotFound, resp.StatusCode, "%s byok=%t", path, auth != nil)
+				}
+			}
+			bridge.awaitRecordings(t)
+			require.Empty(t, bridge.Recorder.RecordedInterceptions())
+		})
+	}
+
+	// Mantle serves the Messages API directly, so an Anthropic provider
+	// configured with it keeps forwarding user keys in proxy mode. The proxy
+	// cannot sign with the provider's AWS credentials.
+	t.Run("anthropic_mantle_messages/proxy=true", func(t *testing.T) {
+		t.Parallel()
+
+		ctx, cancel := context.WithTimeout(t.Context(), testutil.WaitLong)
+		t.Cleanup(cancel)
+
+		const userKey = "user-bedrock-key"
+		fix := fixtures.Parse(t, fixtures.AntSimple)
+		upstream := testutil.NewMockUpstream(ctx, t, testutil.NewFixtureResponse(fix))
+		cfg := bedrockCfg(upstream.URL)
+		cfg.Protocol = config.BedrockProtocolMantle
+		bridge := newBridgeTestServer(ctx, t, upstream.URL, withProxyMode(true),
+			withCustomProvider(aibridgetest.NewAnthropicProvider(t, config.Anthropic{BaseURL: upstream.URL}, cfg)))
+
+		resp, err := bridge.makeRequest(t, http.MethodPost, pathAnthropicMessages, fix.Request())
+		require.NoError(t, err)
+		_ = resp.Body.Close()
+		require.Equal(t, http.StatusNotImplemented, resp.StatusCode)
+		require.Empty(t, upstream.ReceivedRequests(), "unsigned request must not reach the upstream")
+
+		resp, err = bridge.makeRequest(t, http.MethodPost, pathAnthropicMessages, fix.Request(), http.Header{"X-Api-Key": {userKey}})
+		require.NoError(t, err)
+		defer resp.Body.Close()
+		_, err = io.Copy(io.Discard, resp.Body)
+		require.NoError(t, err)
+		require.Equal(t, http.StatusOK, resp.StatusCode)
+
+		received := upstream.ReceivedRequests()
+		require.Len(t, received, 1)
+		assert.Equal(t, "/v1/messages", received[0].Path)
+		assert.Equal(t, userKey, received[0].Header.Get("X-Api-Key"))
+	})
+
+	// Mantle requests can carry the provider's AWS credentials, so only the
+	// method each documented operation needs may reach the upstream.
+	t.Run("mantle_methods", func(t *testing.T) {
 		t.Parallel()
 
 		for _, tc := range []struct {
 			name   string
 			method string
 			route  string
+			header http.Header
 			body   string
 			served bool
+			// status is the expected rejection. Defaults to 404.
+			status int
 		}{
 			// Shows the rejections below are due to the method or route.
-			{name: "list models", method: http.MethodGet, route: "/v1/models", served: true},
-			{name: "delete model", method: http.MethodDelete, route: "/v1/models/some-model"},
-			{name: "create model", method: http.MethodPost, route: "/v1/models", body: `{}`},
-			{name: "get count tokens", method: http.MethodGet, route: "/v1/messages/count_tokens"},
-			{name: "event logging", method: http.MethodPost, route: "/api/event_logging/batch", body: `{}`},
+			{name: "list_models", method: http.MethodGet, route: "/v1/models", served: true},
+			// A GET route also serves HEAD.
+			{name: "head_model", method: http.MethodHead, route: "/v1/models/some-model", served: true},
+			{name: "delete_model", method: http.MethodDelete, route: "/v1/models/some-model"},
+			{name: "create_model", method: http.MethodPost, route: "/v1/models", body: `{}`},
+			{name: "get_count_tokens", method: http.MethodGet, route: "/v1/messages/count_tokens"},
+			{name: "delete_messages", method: http.MethodDelete, route: "/v1/messages", body: `{}`},
+			{name: "messages_subpath", method: http.MethodPost, route: "/v1/messages/batches", body: `{}`},
+			{name: "get_chat_completions", method: http.MethodGet, route: "/v1/chat/completions"},
+			{name: "delete_responses", method: http.MethodDelete, route: "/v1/responses"},
+			// A WebSocket handshake is a GET. Clients fall back to HTTP on 501.
+			{
+				name: "websocket_responses", method: http.MethodGet, route: "/v1/responses",
+				header: http.Header{"Connection": {"Upgrade"}, "Upgrade": {"websocket"}},
+				status: http.StatusNotImplemented,
+			},
+			{name: "cancel_response", method: http.MethodPost, route: "/v1/responses/resp_123/cancel", body: `{}`},
+			{name: "event_logging", method: http.MethodPost, route: "/api/event_logging/batch", body: `{}`},
 		} {
 			for _, proxy := range []bool{false, true} {
 				t.Run(fmt.Sprintf("%s/proxy=%t", tc.name, proxy), func(t *testing.T) {
@@ -1248,7 +1341,7 @@ func TestAWSBedrockIntegration(t *testing.T) {
 					bridge := newBridgeTestServer(ctx, t, upstream.URL,
 						withCustomProvider(aibridgetest.NewBedrockProvider(t, config.Anthropic{}, *cfg)),
 						withProxyMode(proxy))
-					resp, err := bridge.makeRequest(t, tc.method, "/bedrock"+tc.route, []byte(tc.body))
+					resp, err := bridge.makeRequest(t, tc.method, "/bedrock"+tc.route, []byte(tc.body), tc.header)
 					require.NoError(t, err)
 					defer resp.Body.Close()
 
@@ -1257,7 +1350,7 @@ func TestAWSBedrockIntegration(t *testing.T) {
 						require.EqualValues(t, 1, upstreamCalls.Load())
 						return
 					}
-					require.Equal(t, http.StatusNotFound, resp.StatusCode)
+					require.Equal(t, cmp.Or(tc.status, http.StatusNotFound), resp.StatusCode)
 					require.Zero(t, upstreamCalls.Load(), "request must not reach the upstream")
 				})
 			}

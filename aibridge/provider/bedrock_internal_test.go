@@ -495,20 +495,6 @@ func TestBedrock_KeyPool(t *testing.T) {
 	assert.Nil(t, p.KeyPool(), "Bedrock has no key pool")
 }
 
-func TestBedrock_BridgedRoutes(t *testing.T) {
-	t.Parallel()
-
-	p := newTestBedrock(t, config.Anthropic{}, config.AWSBedrock{
-		Region:          "us-west-2",
-		AccessKey:       "test-key",
-		AccessKeySecret: "test-secret",
-		Model:           "m",
-		SmallFastModel:  "s",
-	})
-	routes := p.BridgedRoutes()
-	assert.ElementsMatch(t, []string{routeMessages, routeBedrockChatCompletions, routeBedrockResponses}, routes)
-}
-
 // NOTE: no t.Parallel() because the subtests use t.Setenv.
 func TestNewBedrock_RegionResolution(t *testing.T) {
 	t.Run("mantle_region_from_env", func(t *testing.T) {
@@ -626,28 +612,18 @@ func TestBedrock_CreateInterceptor_Credential(t *testing.T) {
 	}
 }
 
-// TestBedrock_CreateInterceptor_InvokeModelOpenAIRoutes verifies that an
-// invoke-model provider returns ErrUnknownRoute for the OpenAI routes, since
-// they only make sense under the mantle protocol.
+// Direct callers bypass HTTP route registration but must still get ErrUnknownRoute.
 func TestBedrock_CreateInterceptor_InvokeModelOpenAIRoutes(t *testing.T) {
 	t.Parallel()
 
-	mockUpstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write([]byte(`{"id":"msg-123","type":"message","role":"assistant","content":[{"type":"text","text":"Hello!"}],"model":"claude-opus-4-5","stop_reason":"end_turn","usage":{"input_tokens":10,"output_tokens":5}}`))
-	}))
-	t.Cleanup(mockUpstream.Close)
-
-	p := newTestBedrock(t, config.Anthropic{BaseURL: mockUpstream.URL}, config.AWSBedrock{
+	p := newTestBedrock(t, config.Anthropic{}, config.AWSBedrock{
+		Protocol:        config.BedrockProtocolInvokeModel,
 		Region:          "us-west-2",
 		AccessKey:       "test-key",
 		AccessKeySecret: "test-secret",
 		Model:           "m",
 		SmallFastModel:  "s",
-		BaseURL:         mockUpstream.URL,
 	})
-	require.Equal(t, config.BedrockProtocolInvokeModel, p.runtime.Cfg.ResolvedProtocol())
 
 	for _, path := range []string{routeBedrockChatCompletions, routeBedrockResponses} {
 		t.Run(path, func(t *testing.T) {

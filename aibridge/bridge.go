@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"net/url"
 	"strings"
 	"sync"
 	"time"
@@ -84,19 +83,20 @@ func NewRequestBridge(ctx context.Context, providers []provider.Provider, rec re
 		)
 
 		// Add the known provider-specific routes which are bridged (i.e. intercepted and augmented).
-		for _, path := range prov.BridgedRoutes() {
+		for _, bridged := range prov.BridgedRoutes() {
 			handler := newInterceptionProcessor(prov, cbs, rec, mcpProxy, logger, m, tracer)
-			route, err := url.JoinPath(prov.RoutePrefix(), path)
+			route, err := bridged.MountPattern(prov.RoutePrefix())
 			if err != nil {
 				logger.Error(ctx, "failed to join path",
 					slog.Error(err),
 					slog.F("provider", providerName),
 					slog.F("prefix", prov.RoutePrefix()),
-					slog.F("path", path),
+					slog.F("path", bridged.Path),
 				)
 				return nil, xerrors.Errorf("failed to configure provider '%v': failed to join bridged path: %w", providerName, err)
 			}
 			mux.Handle(route, handler)
+			routing.HandleWebSocketUpgrade(mux, route, handler, routing.RouteNotSupported(logger))
 		}
 
 		// Any requests which passthrough to this will be reverse-proxied to the upstream.

@@ -31,17 +31,13 @@ import (
 	"github.com/coder/coder/v2/aibridge/utils"
 )
 
-// Bedrock Mantle OpenAI protocol routes. The Bedrock provider bridges these
-// only under the mantle protocol; the invoke-model protocol serves messages
-// only, enforced in CreateInterceptor.
 const (
-	routeBedrockChatCompletions = "/v1/chat/completions"
-	routeBedrockResponses       = "/v1/responses"
+	bedrockOpenAIPrefix         = "/v1"
+	routeBedrockChatCompletions = bedrockOpenAIPrefix + routeChatCompletions
+	routeBedrockResponses       = bedrockOpenAIPrefix + routeResponses
+	routeBedrockModels          = "/v1/models"
+	routeBedrockCountTokens     = routeMessages + "/count_tokens"
 )
-
-// routeBedrockModels is the passthrough route for model discovery. Mantle
-// serves it from the endpoint root, not under a vendor path segment.
-const routeBedrockModels = "/v1/models"
 
 var bedrockOpenErrorResponse = func() []byte {
 	return []byte(`{"type":"error","error":{"type":"api_error","message":"circuit breaker is open","code":"service_unavailable"}}`)
@@ -98,22 +94,35 @@ func (p *Bedrock) RoutePrefix() string {
 	return fmt.Sprintf("/%s", p.Name())
 }
 
-// BridgedRoutes returns all three routes for mux registration. Both the
-// invoke-model and mantle protocols serve the messages route; the OpenAI
-// routes are guarded in CreateInterceptor so an invoke-model provider still
-// answers messages but returns ErrUnknownRoute for the OpenAI routes.
-func (*Bedrock) BridgedRoutes() []string {
-	return []string{routeMessages, routeBedrockChatCompletions, routeBedrockResponses}
+func (p *Bedrock) isMantle() bool {
+	return p.runtime.Cfg.ResolvedProtocol() == config.BedrockProtocolMantle
+}
+
+// BridgedRoutes limits inference to POST. InvokeModel only supports Messages.
+func (p *Bedrock) BridgedRoutes() []Route {
+	messagesRoute := Route{Method: http.MethodPost, Path: routeMessages}
+	if !p.isMantle() {
+		messagesRoute.RequiresTranslation = true
+		return []Route{messagesRoute}
+	}
+	return []Route{
+		messagesRoute,
+		{Method: http.MethodPost, Path: routeBedrockChatCompletions},
+		{Method: http.MethodPost, Path: routeBedrockResponses},
+	}
 }
 
 // PassthroughRoutes limits each route to the method its operation needs.
 // Mantle sends these requests with the provider's AWS credentials, so other
 // methods and routes must not reach the upstream.
-func (*Bedrock) PassthroughRoutes() []Route {
+func (p *Bedrock) PassthroughRoutes() []Route {
+	if !p.isMantle() {
+		return nil
+	}
 	return []Route{
 		{Method: http.MethodGet, Path: routeBedrockModels},
 		{Method: http.MethodGet, Path: routeBedrockModels + "/"}, // See https://pkg.go.dev/net/http#hdr-Trailing_slash_redirection-ServeMux.
-		{Method: http.MethodPost, Path: "/v1/messages/count_tokens"},
+		{Method: http.MethodPost, Path: routeBedrockCountTokens},
 	}
 }
 
@@ -124,25 +133,12 @@ func (p *Bedrock) CreateInterceptor(_ http.ResponseWriter, r *http.Request, trac
 
 	path := strings.TrimPrefix(r.URL.Path, p.RoutePrefix())
 
-	switch path {
-	case routeMessages:
+	switch {
+	case path == routeMessages:
 		intr, outErr = p.createMessagesInterceptor(id, r, tracer)
-	case routeBedrockChatCompletions:
-		// The OpenAI routes only make sense for mantle. InvokeModel keeps
-		// messages-only behavior through this guard rather than BridgedRoutes,
-		// because BridgedRoutes is also used for mux registration and an
-		// invoke-model provider must still not 404 on messages.
-		//
-		if p.runtime.Cfg.ResolvedProtocol() != config.BedrockProtocolMantle {
-			span.SetStatus(codes.Error, "unknown route: "+r.URL.Path)
-			return nil, ErrUnknownRoute
-		}
+	case path == routeBedrockChatCompletions && p.isMantle():
 		intr, outErr = p.createChatCompletionsInterceptor(id, r, tracer)
-	case routeBedrockResponses:
-		if p.runtime.Cfg.ResolvedProtocol() != config.BedrockProtocolMantle {
-			span.SetStatus(codes.Error, "unknown route: "+r.URL.Path)
-			return nil, ErrUnknownRoute
-		}
+	case path == routeBedrockResponses && p.isMantle():
 		intr, outErr = p.createResponsesInterceptor(id, r, tracer)
 	default:
 		span.SetStatus(codes.Error, "unknown route: "+r.URL.Path)

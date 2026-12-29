@@ -41,6 +41,9 @@ type Route struct {
 	// Path is an [http.ServeMux]-compatible path.
 	// See https://pkg.go.dev/net/http#hdr-Patterns-ServeMux.
 	Path string
+	// RequiresTranslation marks a bridged route that needs protocol conversion
+	// instead of direct forwarding in proxy mode.
+	RequiresTranslation bool
 }
 
 // MountPattern returns the [http.ServeMux] pattern that mounts the route under
@@ -124,9 +127,8 @@ type Provider interface {
 	// Must be unique across providers to avoid conflicts.
 	RoutePrefix() string
 
-	// BridgedRoutes returns a slice of [http.ServeMux]-compatible routes which will have special handling.
-	// See https://pkg.go.dev/net/http#hdr-Patterns-ServeMux.
-	BridgedRoutes() []string
+	// BridgedRoutes returns the routes handled by interceptors or proxy extractors.
+	BridgedRoutes() []Route
 	// PassthroughRoutes returns the routes which are not currently intercepted and
 	// must be handled by the upstream directly. Providers using centralized
 	// credentials should restrict these routes to known-safe operations.

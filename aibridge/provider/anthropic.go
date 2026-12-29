@@ -125,16 +125,22 @@ func (p *Anthropic) RoutePrefix() string {
 	return fmt.Sprintf("/%s", p.Name())
 }
 
-func (*Anthropic) BridgedRoutes() []string {
-	return []string{routeMessages}
+// BridgedRoutes marks Messages as requiring translation only for InvokeModel.
+// Mantle serves the Messages API directly.
+func (p *Anthropic) BridgedRoutes() []Route {
+	invokeModel := p.bedrock != nil && p.bedrock.Cfg.ResolvedProtocol() == config.BedrockProtocolInvokeModel
+	return []Route{{Path: routeMessages, RequiresTranslation: invokeModel}}
 }
 
+// PassthroughRoutes limits each route to the method its operation needs.
+// These requests can carry the provider's centralized key, so other methods
+// must not reach the upstream.
 func (*Anthropic) PassthroughRoutes() []Route {
 	return []Route{
-		{Path: "/v1/models"},
-		{Path: "/v1/models/"}, // See https://pkg.go.dev/net/http#hdr-Trailing_slash_redirection-ServeMux.
-		{Path: "/v1/messages/count_tokens"},
-		{Path: "/api/event_logging/"},
+		{Method: http.MethodGet, Path: "/v1/models"},
+		{Method: http.MethodGet, Path: "/v1/models/"}, // See https://pkg.go.dev/net/http#hdr-Trailing_slash_redirection-ServeMux.
+		{Method: http.MethodPost, Path: "/v1/messages/count_tokens"},
+		{Method: http.MethodPost, Path: "/api/event_logging/"},
 	}
 }
 
