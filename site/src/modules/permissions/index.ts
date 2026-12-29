@@ -28,6 +28,21 @@ export const canAccessAnyChatModelConfig = (
 	);
 };
 
+/** Whether site-wide permissions grant access to any AI settings page. */
+export const canAccessSiteWideAISettings = (
+	permissions: Permissions,
+): boolean =>
+	permissions.viewAnyAIProviderConfig ||
+	permissions.viewAIGatewayKeys ||
+	permissions.editDeploymentConfig ||
+	permissions.viewAnyMCPServerConfigs ||
+	permissions.createAnyMCPServerConfig ||
+	permissions.updateAnyMCPServerConfig ||
+	permissions.deleteAnyMCPServerConfig ||
+	permissions.viewAnyOrganizationSkills ||
+	permissions.updateAnyTemplate ||
+	canAccessAnyChatModelConfig(permissions);
+
 /**
  * Whether the user can open the Coder Agents settings page at
  * /ai/settings/coder-agents. Deployment admins manage deployment-wide
