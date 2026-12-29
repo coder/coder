@@ -94,6 +94,7 @@ export const ProjectHeaderSection: React.FC<ProjectHeaderSectionProps> = ({
 									variant="subtle"
 									size="icon"
 									aria-label="Project actions"
+									className="size-7 md:size-8"
 								>
 									<EllipsisVerticalIcon />
 								</Button>
