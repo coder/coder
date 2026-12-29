@@ -41,6 +41,7 @@ import (
 	"github.com/coder/coder/v2/aibridge/aibridgetest"
 	aibclient "github.com/coder/coder/v2/aibridge/client"
 	"github.com/coder/coder/v2/aibridge/config"
+	"github.com/coder/coder/v2/aibridge/credential"
 	"github.com/coder/coder/v2/aibridge/fixtures"
 	aibheaders "github.com/coder/coder/v2/aibridge/headers"
 	"github.com/coder/coder/v2/aibridge/intercept/awssig"
@@ -49,6 +50,8 @@ import (
 	"github.com/coder/coder/v2/aibridge/provider"
 	"github.com/coder/coder/v2/aibridge/recorder"
 	"github.com/coder/coder/v2/aibridge/sse"
+	"github.com/coder/coder/v2/aibridge/utils"
+	"github.com/coder/coder/v2/buildinfo"
 	codertestutil "github.com/coder/coder/v2/testutil"
 )
 
@@ -1042,8 +1045,9 @@ func TestAWSBedrockIntegration(t *testing.T) {
 			withCustomProvider(aibridgetest.NewAnthropicProvider(t, anthropicCfg(upstream.URL, upstream.Client(), apiKey), bedrockCfg)),
 		)
 
+		// A client without a user agent must still be attributed.
 		resp, err := bridgeServer.makeRequest(t, http.MethodPost, pathAnthropicMessages, fix.Request(),
-			http.Header{"X-Api-Key": {userKey}})
+			http.Header{"X-Api-Key": {userKey}, "User-Agent": {""}})
 		require.NoError(t, err)
 		defer resp.Body.Close()
 
@@ -1057,7 +1061,7 @@ func TestAWSBedrockIntegration(t *testing.T) {
 		require.Empty(t, received[0].Header.Get("X-Amz-Date"))
 		require.Empty(t, received[0].Header.Get("X-Api-Key"))
 		require.Equal(t, wantModel, gjson.GetBytes(received[0].Body, "model").String(), "model should be forwarded unchanged")
-		require.Contains(t, received[0].Header.Get("User-Agent"), awssig.PRMUserAgent)
+		require.Equal(t, "coder-ai-gateway/"+buildinfo.Version()+" "+awssig.PRMUserAgent, received[0].Header.Get("User-Agent"))
 
 		bridgeServer.Recorder.VerifyAllInterceptionsEnded(t)
 	})
@@ -1359,45 +1363,27 @@ func TestAWSBedrockIntegration(t *testing.T) {
 		assert.Equal(t, userKey, received[0].Header.Get("X-Api-Key"))
 	})
 
-	// A user key needs no signing, so the proxy forwards Mantle Messages to
-	// the configured endpoint. It cannot sign with the provider's AWS
-	// credentials.
-	t.Run("mantle_messages/proxy=true", func(t *testing.T) {
+	// A client's own SigV4 signature cannot be forwarded. The proxy must not
+	// replace it with the provider's AWS identity.
+	t.Run("mantle_client_signature_rejected/proxy=true", func(t *testing.T) {
 		t.Parallel()
 
-		ctx, cancel := context.WithTimeout(t.Context(), testutil.WaitLong)
-		t.Cleanup(cancel)
-
-		const userKey = "user-bedrock-key"
-		fix := fixtures.Parse(t, fixtures.AntSimple)
-		upstream := testutil.NewMockUpstream(ctx, t, testutil.NewFixtureResponse(fix))
+		upstream := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+			t.Errorf("unexpected Mantle request: %s %s", r.Method, r.URL.Path)
+		}))
+		t.Cleanup(upstream.Close)
 		cfg := bedrockCfg(upstream.URL + "/anthropic")
 		cfg.Protocol = config.BedrockProtocolMantle
-		bridge := newBridgeTestServer(ctx, t, upstream.URL, withProxyMode(true),
+		bridge := newBridgeTestServer(t.Context(), t, upstream.URL, withProxyMode(true),
 			withCustomProvider(aibridgetest.NewBedrockProvider(t, config.Anthropic{}, *cfg)))
 
-		resp, err := bridge.makeRequest(t, http.MethodPost, "/bedrock/v1/messages", fix.Request())
+		resp, err := bridge.makeRequest(t, http.MethodPost, "/bedrock/v1/messages", fixtures.Parse(t, fixtures.AntSimple).Request(), http.Header{
+			"Authorization": {"AWS4-HMAC-SHA256 Credential=USERKEY/20260101/us-west-2/bedrock-mantle/aws4_request, SignedHeaders=host, Signature=abc"},
+		})
 		require.NoError(t, err)
 		_ = resp.Body.Close()
 		require.Equal(t, http.StatusNotImplemented, resp.StatusCode)
-		require.Empty(t, upstream.ReceivedRequests())
-
-		resp, err = bridge.makeRequest(t, http.MethodPost, "/bedrock/v1/messages", fix.Request(), http.Header{
-			"X-Api-Key":         {userKey},
-			"Anthropic-Version": {"2023-06-01"},
-		})
-		require.NoError(t, err)
-		defer resp.Body.Close()
-		_, err = io.Copy(io.Discard, resp.Body)
-		require.NoError(t, err)
-		require.Equal(t, http.StatusOK, resp.StatusCode)
-
-		received := upstream.ReceivedRequests()
-		require.Len(t, received, 1)
-		assert.Equal(t, "/anthropic/v1/messages", received[0].Path)
-		assert.Equal(t, "Bearer "+userKey, received[0].Header.Get("Authorization"))
-		assert.Empty(t, received[0].Header.Get("X-Api-Key"))
-		assert.Equal(t, "2023-06-01", received[0].Header.Get("Anthropic-Version"))
+		require.Empty(t, bridge.Recorder.RecordedInterceptions())
 	})
 
 	// Mantle requests can carry the provider's AWS credentials, so only the
@@ -3856,6 +3842,260 @@ func TestEnvironmentDoNotLeak(t *testing.T) {
 			received := upstream.ReceivedRequests()
 			require.Len(t, received, 1)
 			require.Empty(t, received[0].Header.Get(tc.headerName))
+		})
+	}
+}
+
+func TestBedrockMantleProxy(t *testing.T) {
+	t.Parallel()
+
+	const (
+		// Already in the canonical order that SigV4 signing puts on the wire.
+		query  = "?tag=a%2Fb&version=beta"
+		angels = "how many angels can dance on the head of a pin\n"
+		// A custom destination, which client header cleanup does not cover.
+		actorIDHeader = "X-User-Id"
+		actorUsername = "bob"
+	)
+	// Each case sends one request through proxy mode and checks the upstream
+	// path, authentication, headers, and recorded usage. basePath is the path
+	// of the provider's base URL, which may be the Mantle root or carry any
+	// vendor suffix. wantPath shows that suffix replaced by the one the API
+	// and model need. byokHeader selects a user key instead of SigV4.
+	for _, tc := range []struct {
+		name       string
+		route      string
+		basePath   string
+		wantPath   string
+		fixture    []byte
+		model      string
+		wantPrompt string
+		streaming  bool
+		byokHeader string
+	}{
+		{
+			// A custom host serves Messages where the base URL points,
+			// including at its root.
+			name:       "messages_from_root",
+			route:      "/v1/messages",
+			wantPath:   "/v1/messages",
+			fixture:    fixtures.AntSimple,
+			model:      "anthropic.claude-sonnet-5",
+			wantPrompt: angels,
+		},
+		{
+			name:       "messages_custom_base",
+			route:      "/v1/messages",
+			basePath:   "/mantle-prod",
+			wantPath:   "/mantle-prod/v1/messages",
+			fixture:    fixtures.AntSimple,
+			model:      "anthropic.claude-sonnet-5",
+			wantPrompt: angels,
+		},
+		{
+			// Documented base URL form, behind a proxy prefix with an escaped slash.
+			name:       "messages_vendor_suffix",
+			route:      "/v1/messages",
+			streaming:  true,
+			basePath:   "/tenant%2Fone/anthropic/",
+			wantPath:   "/tenant%2Fone/anthropic/v1/messages",
+			fixture:    fixtures.AntSimple,
+			model:      "anthropic.claude-sonnet-5",
+			wantPrompt: angels,
+		},
+		{
+			// Only the last segment is a vendor suffix. /openai is a proxy prefix.
+			name:       "messages_user_key",
+			route:      "/v1/messages",
+			byokHeader: "X-Api-Key",
+			basePath:   "/openai/anthropic",
+			wantPath:   "/openai/anthropic/v1/messages",
+			fixture:    fixtures.AntSimple,
+			model:      "anthropic.claude-sonnet-5",
+			wantPrompt: angels,
+		},
+		{
+			// Third-party models are served from the root /v1, not /openai/v1.
+			name:       "third_party_chat_completions",
+			route:      "/v1/chat/completions",
+			streaming:  true,
+			basePath:   "/tenant%2Fone/openai/v1/",
+			wantPath:   "/tenant%2Fone/v1/chat/completions",
+			fixture:    fixtures.OaiChatSimple,
+			model:      "mistral.ministral-3-3b-instruct",
+			wantPrompt: angels,
+		},
+		{
+			name:       "gpt_oss_chat_completions",
+			route:      "/v1/chat/completions",
+			basePath:   "/openai/v1",
+			wantPath:   "/v1/chat/completions",
+			fixture:    fixtures.OaiChatSimple,
+			model:      "openai.gpt-oss-20b",
+			wantPrompt: angels,
+		},
+		{
+			// The Messages suffix is replaced by the OpenAI one.
+			name:       "openai_chat_completions",
+			route:      "/v1/chat/completions",
+			byokHeader: "Authorization",
+			basePath:   "/anthropic",
+			wantPath:   "/openai/v1/chat/completions",
+			fixture:    fixtures.OaiChatSimple,
+			model:      "openai.gpt-5.6-luna",
+			wantPrompt: angels,
+		},
+		{
+			// Same replacement, keeping the proxy prefix.
+			name:       "openai_responses",
+			route:      "/v%31/responses",
+			basePath:   "/tenant%2Fone/anthropic/",
+			wantPath:   "/tenant%2Fone/openai/v1/responses",
+			fixture:    fixtures.OaiResponsesBlockingSimple,
+			model:      "openai.gpt-5.6-luna",
+			wantPrompt: "tell me a joke",
+		},
+		{
+			// Root base URL.
+			name:       "streaming_responses",
+			route:      "/v1/responses",
+			streaming:  true,
+			byokHeader: "X-Api-Key",
+			wantPath:   "/openai/v1/responses",
+			fixture:    fixtures.OaiResponsesStreamingSimple,
+			model:      "openai.gpt-5.6-luna",
+			wantPrompt: "tell me a joke",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			ctx, cancel := context.WithTimeout(t.Context(), testutil.WaitLong)
+			t.Cleanup(cancel)
+			fix := fixtures.Parse(t, tc.fixture)
+			body, err := sjson.SetBytes(fix.Request(), "model", tc.model)
+			require.NoError(t, err)
+			body, err = sjson.SetBytes(body, "stream", tc.streaming)
+			require.NoError(t, err)
+
+			response := testutil.NewFixtureResponse(fix)
+			response.OnRequest = func(r *http.Request, got []byte) {
+				assert.Equal(t, http.MethodPost, r.Method)
+				assert.Equal(t, tc.wantPath+query, r.RequestURI)
+				if tc.streaming && tc.route == "/v1/chat/completions" {
+					assert.True(t, gjson.GetBytes(got, "stream_options.include_usage").Bool())
+					assert.Equal(t, tc.model, gjson.GetBytes(got, "model").String())
+				} else {
+					assert.Equal(t, body, got)
+				}
+				assert.Contains(t, r.UserAgent(), awssig.PRMUserAgent)
+				assert.Empty(t, r.Header.Get("X-Amz-Security-Token"))
+				assert.Empty(t, r.Header.Get("X-Amz-Content-Sha256"))
+				assert.Empty(t, r.Header.Get("X-Api-Key"))
+				// The actor is the authenticated one, not the one the client claims.
+				assert.Equal(t, defaultActorID, r.Header.Get(actorIDHeader))
+				assert.Equal(t, actorUsername, r.Header.Get(aibheaders.ActorMetadataHeader("Username")))
+				if tc.byokHeader != "" {
+					assert.Equal(t, "Bearer user-bedrock-key", r.Header.Get("Authorization"))
+					assert.Empty(t, r.Header.Get("X-Amz-Date"))
+				} else {
+					assert.True(t, validBedrockSignature(r, got, awssig.ServiceBedrockMantle), "invalid Mantle signature")
+					assert.Contains(t, r.Header.Get("Authorization"), strings.ToLower(actorIDHeader), "actor must be set before signing")
+				}
+			}
+			upstream := testutil.NewMockUpstream(ctx, t, response)
+			cfg := bedrockCfg(upstream.URL + tc.basePath)
+			cfg.Protocol = config.BedrockProtocolMantle
+			bridge := newBridgeTestServer(ctx, t, upstream.URL, withProxyMode(true), withActor(defaultActorUUID, actorUsername),
+				withCustomProvider(aibridgetest.NewBedrockProvider(t, config.Anthropic{
+					Name: "custom-aws",
+					ActorHeaderNames: map[string]string{
+						aibheaders.ActorAttributeID:       actorIDHeader,
+						aibheaders.ActorAttributeUsername: aibheaders.ActorMetadataHeader("Username"),
+					},
+				}, *cfg)))
+			headers := http.Header{
+				actorIDHeader:          {"spoofed"},
+				"X-Amz-Security-Token": {"stale"},
+				"X-Amz-Content-Sha256": {"stale"},
+				"X-Amz-Date":           {"stale"},
+			}
+			switch tc.byokHeader {
+			case "Authorization":
+				headers.Set("Authorization", "Bearer user-bedrock-key")
+			case "X-Api-Key":
+				headers.Set("X-Api-Key", "user-bedrock-key")
+				headers.Set("Authorization", "Bearer other")
+				headers.Set("User-Agent", "")
+			}
+			payload := body
+			if tc.streaming {
+				// The signature must cover the decoded body sent upstream.
+				enc, err := zstd.NewWriter(nil)
+				require.NoError(t, err)
+				defer enc.Close()
+				payload = enc.EncodeAll(body, nil)
+				headers.Set("Content-Encoding", "zstd")
+			}
+			resp, err := bridge.makeRequest(t, http.MethodPost, "/custom-aws"+tc.route+query, payload, headers)
+			require.NoError(t, err)
+			defer resp.Body.Close()
+			require.Equal(t, http.StatusOK, resp.StatusCode)
+			_, err = io.Copy(io.Discard, resp.Body)
+			require.NoError(t, err)
+			bridge.awaitRecordings(t)
+
+			requireInterceptionSucceeded(t, bridge)
+			start := bridge.Recorder.RecordedInterceptions()[0]
+			assert.Equal(t, tc.model, start.Model)
+			if tc.byokHeader != "" {
+				assert.Equal(t, credential.KindBYOK, start.CredentialKind)
+				assert.Equal(t, utils.MaskSecret("user-bedrock-key"), start.CredentialHint)
+			} else {
+				assert.Equal(t, credential.KindCentralized, start.CredentialKind)
+				assert.Equal(t, utils.MaskSecret(cfg.AccessKey), start.CredentialHint)
+			}
+			assert.Positive(t, bridge.Recorder.TotalInputTokens())
+			assert.Positive(t, bridge.Recorder.TotalOutputTokens())
+			prompts := bridge.Recorder.RecordedPromptUsages()
+			require.Len(t, prompts, 1)
+			assert.Equal(t, tc.wantPrompt, prompts[0].Prompt)
+		})
+	}
+}
+
+// TestBedrockMantleProxyConcurrentModels sends two models through one router
+// at the same time. The model selects the upstream path, so a request must
+// not see the model of another.
+func TestBedrockMantleProxyConcurrentModels(t *testing.T) {
+	t.Parallel()
+
+	paths := map[string]string{
+		"openai.gpt-5.6-luna":             "/openai/v1/chat/completions",
+		"mistral.ministral-3-3b-instruct": "/v1/chat/completions",
+	}
+	fix := fixtures.Parse(t, fixtures.OaiChatSimple)
+	response := testutil.NewFixtureResponse(fix)
+	response.OnRequest = func(r *http.Request, body []byte) {
+		model := gjson.GetBytes(body, "model").String()
+		assert.Equal(t, paths[model], r.URL.Path, "upstream path for %s", model)
+	}
+	upstream := testutil.NewMockUpstream(t.Context(), t, response, response)
+	cfg := bedrockCfg(upstream.URL)
+	cfg.Protocol = config.BedrockProtocolMantle
+	bridge := newBridgeTestServer(t.Context(), t, upstream.URL, withProxyMode(true),
+		withCustomProvider(aibridgetest.NewBedrockProvider(t, config.Anthropic{}, *cfg)))
+	for model := range paths {
+		t.Run(model, func(t *testing.T) {
+			t.Parallel()
+			body, err := sjson.SetBytes(fix.Request(), "model", model)
+			require.NoError(t, err)
+			resp, err := bridge.makeRequest(t, http.MethodPost, "/bedrock/v1/chat/completions", body)
+			require.NoError(t, err)
+			defer resp.Body.Close()
+			require.Equal(t, http.StatusOK, resp.StatusCode)
+			_, err = io.Copy(io.Discard, resp.Body)
+			require.NoError(t, err)
 		})
 	}
 }

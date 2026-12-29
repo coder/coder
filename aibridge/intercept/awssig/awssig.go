@@ -36,6 +36,7 @@ import (
 	"golang.org/x/xerrors"
 
 	"github.com/coder/coder/v2/aibridge/utils"
+	"github.com/coder/coder/v2/buildinfo"
 )
 
 // ServiceBedrockMantle is the AWS SigV4 service name for Bedrock Mantle.
@@ -167,8 +168,12 @@ func BearerMiddleware(token string) utils.SDKMiddleware {
 
 // MantleAuthMiddleware adds Coder attribution and authenticates a Mantle
 // request with a user bearer token or, when no token is supplied, SigV4.
+// A request without a user agent gets a default one, so it is attributed too.
 func MantleAuthMiddleware(creds aws.CredentialsProvider, region string, token string) utils.SDKMiddleware {
 	return func(req *http.Request, next utils.SDKMiddlewareNext) (*http.Response, error) {
+		if req.Header.Get("User-Agent") == "" {
+			req.Header.Set("User-Agent", "coder-ai-gateway/"+buildinfo.Version())
+		}
 		AppendPRMUserAgent(req)
 		if token != "" {
 			return BearerMiddleware(token)(req, next)
