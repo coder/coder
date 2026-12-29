@@ -76,6 +76,7 @@ describe("SectionSwitcher", () => {
 		await user.click(trigger);
 		await screen.findByRole("menu");
 		await user.keyboard("{ArrowDown}{ArrowDown}{ArrowDown}{Enter}");
+		screen.getByRole("menuitem", { name: "Agents", expanded: true });
 		await user.click(screen.getByRole("menuitem", { name: "Projects" }));
 
 		expect(
@@ -102,7 +103,7 @@ describe("SectionSwitcher", () => {
 			await screen.findByRole("menu");
 
 			const name = `Workspace proxy. Latency for Default: ${latencyText}`;
-			expect(screen.getByRole("menuitem", { name })).toHaveAccessibleName(name);
+			screen.getByRole("menuitem", { name });
 		},
 	);
 
