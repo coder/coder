@@ -28,7 +28,7 @@ func TestPostWorkspaceBuildsOnSuccessRestart(t *testing.T) {
 	deploymentValues := coderdtest.DeploymentValues(t)
 	deploymentValues.EnableTerraformDebugMode = true
 	db, ps, sqlDB := dbtestutil.NewDBWithSQLDB(t)
-	client, _, _ := coderdtest.NewWithAPI(t, &coderdtest.Options{
+	client, provisionerCloser, api := coderdtest.NewWithAPI(t, &coderdtest.Options{
 		Database:                 db,
 		Pubsub:                   ps,
 		IncludeProvisionerDaemon: true,
@@ -51,6 +51,10 @@ func TestPostWorkspaceBuildsOnSuccessRestart(t *testing.T) {
 	require.Equal(t, codersdk.WorkspaceStatusRunning, initialBuild.Status)
 
 	// WHEN: a stop build is created with an on_success start build.
+
+	// Stop the provisioner so the parent build cannot complete before
+	// the test reads the pending orchestration row.
+	require.NoError(t, provisionerCloser.Close())
 	ctx := testutil.Context(t, testutil.WaitLong)
 	user, err := client.User(ctx, codersdk.Me)
 	require.NoError(t, err)
@@ -90,6 +94,7 @@ func TestPostWorkspaceBuildsOnSuccessRestart(t *testing.T) {
 	}, childRichParameterValues)
 
 	// THEN: the returned parent stop build completes successfully.
+	coderdtest.NewProvisionerDaemon(t, api)
 	stopBuild = coderdtest.AwaitWorkspaceBuildJobCompleted(t, client, stopBuild.ID)
 	require.Equal(t, codersdk.ProvisionerJobSucceeded, stopBuild.Job.Status)
 	require.Equal(t, codersdk.WorkspaceStatusStopped, stopBuild.Status)
@@ -267,7 +272,7 @@ func TestPostWorkspaceBuildsOnSuccessUnpinnedChildNoParams(t *testing.T) {
 
 	// GIVEN: a running workspace owned by a non-template-admin.
 	db, ps, sqlDB := dbtestutil.NewDBWithSQLDB(t)
-	client, _, _ := coderdtest.NewWithAPI(t, &coderdtest.Options{
+	client, provisionerCloser, _ := coderdtest.NewWithAPI(t, &coderdtest.Options{
 		Database:                 db,
 		Pubsub:                   ps,
 		IncludeProvisionerDaemon: true,
@@ -284,6 +289,10 @@ func TestPostWorkspaceBuildsOnSuccessUnpinnedChildNoParams(t *testing.T) {
 
 	// WHEN: the non-template-admin queues a stop build with an unpinned
 	// on_success start build that supplies no parameters, reason, or log level.
+
+	// Stop the provisioner so the parent build cannot complete before
+	// the test reads the pending orchestration row.
+	require.NoError(t, provisionerCloser.Close())
 	ctx := testutil.Context(t, testutil.WaitLong)
 	stopBuild, err := userClient.CreateWorkspaceBuild(ctx, workspace.ID, codersdk.CreateWorkspaceBuildRequest{
 		Transition: codersdk.WorkspaceTransitionStop,
