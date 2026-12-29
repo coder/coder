@@ -1,5 +1,5 @@
 import { composeStories } from "@storybook/react-vite";
-import { act, screen, waitFor } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import {
 	type InfiniteData,
@@ -112,6 +112,26 @@ const renderLayout = (
 		extraRoutes: [{ path: "/workspaces", element: null }],
 	});
 
+const stubMobileViewport = () => {
+	vi.stubGlobal(
+		"matchMedia",
+		(query: string) =>
+			({
+				matches:
+					query === mobileViewportMediaQuery ||
+					query === belowMdViewportMediaQuery,
+				media: query,
+				onchange: null,
+				addListener: () => {},
+				removeListener: () => {},
+				addEventListener: () => {},
+				removeEventListener: () => {},
+				dispatchEvent: () => true,
+			}) satisfies MediaQueryList,
+	);
+	onTestFinished(() => vi.unstubAllGlobals());
+};
+
 const mockChatWatchSocket = () => {
 	let chatWatchServer: MockWebSocketServer | undefined;
 	vi.spyOn(browserStreamsModule, "watchChats").mockImplementation(
@@ -152,23 +172,7 @@ afterEach(() => {
 
 describe("AgentsPageLayout New chat", () => {
 	it("opens and focuses the composer from the mobile New action", async () => {
-		vi.stubGlobal(
-			"matchMedia",
-			(query: string) =>
-				({
-					matches:
-						query === mobileViewportMediaQuery ||
-						query === belowMdViewportMediaQuery,
-					media: query,
-					onchange: null,
-					addListener: () => {},
-					removeListener: () => {},
-					addEventListener: () => {},
-					removeEventListener: () => {},
-					dispatchEvent: () => true,
-				}) satisfies MediaQueryList,
-		);
-		onTestFinished(() => vi.unstubAllGlobals());
+		stubMobileViewport();
 		vi.spyOn(API.experimental, "getChats").mockResolvedValue([]);
 		vi.spyOn(API.experimental, "getChatProjects").mockResolvedValue([]);
 		vi.spyOn(API.experimental, "getChatProjectSummaries").mockResolvedValue([]);
@@ -272,6 +276,7 @@ describe("AgentsPageLayout New chat", () => {
 });
 
 it("opens automations from mobile actions and returns to the filtered chat list", async () => {
+	stubMobileViewport();
 	vi.spyOn(API, "getExperiments").mockResolvedValue(["chat-automations"]);
 	vi.spyOn(API.experimental, "getChats").mockResolvedValue([]);
 	vi.spyOn(API.experimental, "getChatProjects").mockResolvedValue([]);
@@ -287,7 +292,10 @@ it("opens automations from mobile actions and returns to the filtered chat list"
 			{ path: "automations/new", element: <AgentCreateAutomationPage /> },
 		],
 	});
-	await user.click(await screen.findByRole("button", { name: "More options" }));
+	const agentsMainPanel = await screen.findByTestId("agents-main-panel");
+	await user.click(
+		within(agentsMainPanel).getByRole("button", { name: "Agents" }),
+	);
 	const automationsLink = await screen.findByRole("menuitem", {
 		name: "Automations",
 	});
@@ -317,6 +325,7 @@ it("opens automations from mobile actions and returns to the filtered chat list"
 });
 
 it("signs out from the mobile header user menu", async () => {
+	stubMobileViewport();
 	vi.spyOn(API.experimental, "getChats").mockResolvedValue([]);
 	vi.spyOn(API.experimental, "getChatProjects").mockResolvedValue([]);
 	vi.spyOn(API.experimental, "getChatProjectSummaries").mockResolvedValue([]);

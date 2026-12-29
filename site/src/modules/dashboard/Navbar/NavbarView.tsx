@@ -27,6 +27,7 @@ type NavbarViewProps = {
 	onSignOut: () => void;
 	adminPermissions: AdminSettingsPermissions;
 	canCreateChat: boolean;
+	agentsAutomationsEnabled?: boolean;
 	canViewLicenses: boolean;
 	proxyContextValue?: ProxyContextValue;
 };
@@ -45,6 +46,7 @@ export const NavbarView: React.FC<NavbarViewProps> = ({
 	onSignOut,
 	adminPermissions,
 	canCreateChat,
+	agentsAutomationsEnabled = false,
 	canViewLicenses,
 	proxyContextValue,
 }) => {
@@ -78,6 +80,7 @@ export const NavbarView: React.FC<NavbarViewProps> = ({
 					adminPermissions={adminPermissions}
 					canCreateChat={canCreateChat}
 					proxyContextValue={proxyContextValue}
+					agentsAutomationsEnabled={agentsAutomationsEnabled}
 				/>
 			</div>
 

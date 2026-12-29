@@ -11,7 +11,7 @@ import {
 	MockUserOwner,
 } from "#/testHelpers/entities";
 import { renderWithAuth } from "#/testHelpers/renderHelpers";
-import { mobileViewportMediaQuery } from "#/utils/mobile";
+import { belowMdViewportMediaQuery } from "#/utils/mobile";
 import ProjectsPage from "./ProjectsPage";
 import { ProjectsPageView } from "./ProjectsPageView";
 
@@ -50,7 +50,7 @@ describe("ProjectsPage", () => {
 			"matchMedia",
 			(query: string) =>
 				({
-					matches: query === mobileViewportMediaQuery,
+					matches: query === belowMdViewportMediaQuery,
 					media: query,
 					onchange: null,
 					addListener: () => {},

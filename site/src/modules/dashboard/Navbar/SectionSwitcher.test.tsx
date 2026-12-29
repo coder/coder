@@ -12,14 +12,20 @@ import {
 import { AppearanceProvider } from "#/theme/appearance";
 import { SectionSwitcher } from "./SectionSwitcher";
 
-const renderSwitcher = (route = "/workspaces") => {
+const renderSwitcher = (
+	route = "/workspaces",
+	agentsAutomationsEnabled = false,
+) =>
 	render(
 		<MemoryRouter initialEntries={[route]}>
-			<SectionSwitcher adminPermissions={{}} canCreateChat />
+			<SectionSwitcher
+				adminPermissions={{}}
+				canCreateChat
+				agentsAutomationsEnabled={agentsAutomationsEnabled}
+			/>
 			<CurrentRoute />
 		</MemoryRouter>,
 	);
-};
 
 const CurrentRoute: React.FC = () => {
 	const location = useLocation();
@@ -89,6 +95,24 @@ describe("SectionSwitcher", () => {
 		expect(
 			screen.getByRole("status", { name: "Current route" }),
 		).toHaveTextContent(/^\/agents\/projects$/);
+	});
+
+	it("navigates to Automations and preserves search", async () => {
+		const user = userEvent.setup();
+		const search = "?archived=archived";
+		renderSwitcher(`/agents${search}`, true);
+
+		await user.click(screen.getByRole("button", { name: "Agents" }));
+		await user.click(
+			await screen.findByRole("menuitem", { name: "Automations" }),
+		);
+
+		expect(
+			screen.getByRole("status", { name: "Current route" }),
+		).toHaveTextContent(/^\/agents\/automations$/);
+		expect(
+			screen.getByRole("status", { name: "Current search" }),
+		).toHaveTextContent(search);
 	});
 
 	it.each([

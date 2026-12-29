@@ -29,7 +29,6 @@ import {
 	chatStoreKey,
 	organizationChatModelsKey,
 } from "#/api/queries/chats";
-import { permittedOrganizations } from "#/api/queries/organizations";
 import { permittedOrganizationsKey } from "#/api/queries/organizations";
 import {
 	meAISpendKey,
@@ -63,10 +62,10 @@ import {
 	MockNoPermissions,
 	MockOrganization2,
 	MockPermissions,
-	MockUserAISpendStatus,
-	MockUserOrganizationsAISpendStatus,
 	MockUnsetChatProjectInstructions,
+	MockUserAISpendStatus,
 	MockUserMember,
+	MockUserOrganizationsAISpendStatus,
 	MockUserOwner,
 	MockUserPreferenceSettings,
 	MockWorkspaceQuota,

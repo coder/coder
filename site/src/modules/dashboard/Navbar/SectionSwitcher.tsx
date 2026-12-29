@@ -33,7 +33,7 @@ type SectionSwitcherProps = {
 	agentsProjectsEnabled?: boolean;
 	agentsProjectsSearch?: string;
 	agentsSettingsState?: { from: string };
-	agentsGroupFooter?: React.ReactNode;
+	agentsAutomationsEnabled?: boolean;
 };
 
 const groupButtonClassName =
@@ -51,7 +51,7 @@ export const SectionSwitcher: React.FC<SectionSwitcherProps> = ({
 	agentsProjectsEnabled = true,
 	agentsProjectsSearch,
 	agentsSettingsState,
-	agentsGroupFooter,
+	agentsAutomationsEnabled = false,
 }) => {
 	const location = useLocation();
 	const section = getSection(location.pathname);
@@ -133,6 +133,16 @@ export const SectionSwitcher: React.FC<SectionSwitcherProps> = ({
 										Projects
 									</NavigationLink>
 								)}
+								{agentsAutomationsEnabled && (
+									<NavigationLink
+										to="/agents/automations"
+										active={isPath(location.pathname, "/agents/automations")}
+										search={agentsProjectsSearch ?? location.search}
+										sub
+									>
+										Automations
+									</NavigationLink>
+								)}
 								<NavigationLink
 									to="/agents/settings"
 									active={isPath(location.pathname, "/agents/settings")}
@@ -141,7 +151,6 @@ export const SectionSwitcher: React.FC<SectionSwitcherProps> = ({
 								>
 									Settings
 								</NavigationLink>
-								{section === "Agents" && agentsGroupFooter}
 							</div>
 						)}
 					</>

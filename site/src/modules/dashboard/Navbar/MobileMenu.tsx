@@ -47,18 +47,17 @@ type MobileMenuProps = {
 	user?: TypesGen.User;
 	supportLinks?: readonly TypesGen.LinkConfig[];
 	onSignOut: () => void;
-	isDefaultOpen?: boolean; // Useful for storybook
 };
 
+/** Renders dashboard navigation and account sections in the mobile menu. */
 export const MobileMenu: React.FC<MobileMenuProps> = ({
 	adminPermissions,
 	proxyContextValue,
 	user,
 	supportLinks,
 	onSignOut,
-	isDefaultOpen,
 }) => {
-	const [open, setOpen] = useState(isDefaultOpen);
+	const [open, setOpen] = useState(false);
 
 	return (
 		<DropdownMenu open={open} onOpenChange={setOpen}>
@@ -113,105 +112,163 @@ const ProxySettingsSub: React.FC<ProxySettingsSubProps> = ({
 	proxyContextValue,
 }) => {
 	const selectedProxy = proxyContextValue?.proxy.proxy;
-	const latency = selectedProxy
-		? proxyContextValue?.proxyLatencies[selectedProxy?.id]
-		: undefined;
 	const [open, setOpen] = useState(false);
 
-	if (!selectedProxy) {
+	if (!proxyContextValue || !selectedProxy) {
 		return null;
 	}
+
+	const latency = proxyContextValue.proxyLatencies[selectedProxy.id];
+
+	return (
+		<Collapsible open={open} onOpenChange={setOpen}>
+			<ProxySettingsTrigger
+				selectedProxy={selectedProxy}
+				latency={latency}
+				open={open}
+				onToggle={() => setOpen((prev) => !prev)}
+			/>
+			<CollapsibleContent>
+				<ProxySettingsOptions
+					proxyContextValue={proxyContextValue}
+					onProxySelected={() => setOpen(false)}
+				/>
+			</CollapsibleContent>
+		</Collapsible>
+	);
+};
+
+type ProxySettingsTriggerProps = {
+	selectedProxy: NonNullable<ProxyContextValue["proxy"]["proxy"]>;
+	latency: ProxyContextValue["proxyLatencies"][string] | undefined;
+	open: boolean;
+	onToggle: () => void;
+};
+
+const ProxySettingsTrigger: React.FC<ProxySettingsTriggerProps> = ({
+	selectedProxy,
+	latency,
+	open,
+	onToggle,
+}) => (
+	<CollapsibleTrigger asChild>
+		<DropdownMenuItem
+			className={cn(itemStyles.default, open && itemStyles.open)}
+			onClick={(event) => {
+				event.preventDefault();
+				onToggle();
+			}}
+		>
+			Workspace proxy settings:
+			<span className="leading-none flex items-center gap-1">
+				<span className="sr-only">
+					Latency for {selectedProxy.display_name || selectedProxy.name}
+				</span>
+				<RadioIcon
+					aria-hidden="true"
+					className={cn("size-4", getLatencyColor(latency?.latencyMS, "icon"))}
+				/>
+				<Latency
+					className={latency?.latencyMS ? "text-content-primary" : undefined}
+					latency={latency?.latencyMS}
+				/>
+			</span>
+			<ChevronRightIcon className={cn("ml-auto", open && "rotate-90")} />
+		</DropdownMenuItem>
+	</CollapsibleTrigger>
+);
+
+type ProxySettingsOptionsProps = {
+	proxyContextValue: ProxyContextValue;
+	onProxySelected: () => void;
+};
+
+const ProxySettingsOptions: React.FC<ProxySettingsOptionsProps> = ({
+	proxyContextValue,
+	onProxySelected,
+}) => (
+	<>
+		{sortProxiesByLatency(
+			proxyContextValue.proxies ?? [],
+			proxyContextValue.proxyLatencies,
+		).map((proxy) => {
+			const latency = proxyContextValue.proxyLatencies[proxy.id];
+			return (
+				<DropdownMenuItem
+					className={cn(itemStyles.default, itemStyles.sub)}
+					key={proxy.id}
+					onClick={(event) => {
+						event.preventDefault();
+						if (!proxy.healthy) {
+							toast.error("Failed to select proxy.", {
+								description: "Please select a healthy workspace proxy.",
+							});
+							return;
+						}
+
+						proxyContextValue.setProxy(proxy);
+						onProxySelected();
+					}}
+				>
+					<ExternalImage
+						className="size-4"
+						src={proxy.icon_url}
+						alt={proxy.name}
+					/>
+					{proxy.display_name || proxy.name}
+					{latency ? (
+						<Latency className="ml-auto" latency={latency.latencyMS} />
+					) : (
+						<CircleHelpIcon className="ml-auto" />
+					)}
+				</DropdownMenuItem>
+			);
+		})}
+		<DropdownMenuSeparator />
+		<DropdownMenuItem
+			asChild
+			className={cn(itemStyles.default, itemStyles.sub)}
+		>
+			<Link to="/deployment/workspace-proxies">Proxy settings</Link>
+		</DropdownMenuItem>
+		<DropdownMenuItem
+			className={cn(itemStyles.default, itemStyles.sub)}
+			onClick={(event) => {
+				event.stopPropagation();
+				proxyContextValue.refetchProxyLatencies();
+			}}
+		>
+			Refresh latencies
+		</DropdownMenuItem>
+	</>
+);
+
+type CollapsibleMenuSectionProps = {
+	trigger: React.ReactNode;
+	children: React.ReactNode;
+};
+
+const CollapsibleMenuSection: React.FC<CollapsibleMenuSectionProps> = ({
+	trigger,
+	children,
+}) => {
+	const [open, setOpen] = useState(false);
 
 	return (
 		<Collapsible open={open} onOpenChange={setOpen}>
 			<CollapsibleTrigger asChild>
 				<DropdownMenuItem
 					className={cn(itemStyles.default, open && itemStyles.open)}
-					onClick={(e) => {
-						e.preventDefault();
+					onClick={(event) => {
+						event.preventDefault();
 						setOpen((prev) => !prev);
 					}}
 				>
-					Workspace proxy settings:
-					<span className="leading-none flex items-center gap-1">
-						<span className="sr-only">
-							Latency for {selectedProxy.display_name || selectedProxy.name}
-						</span>
-						<RadioIcon
-							aria-hidden="true"
-							className={cn(
-								"size-4",
-								getLatencyColor(latency?.latencyMS, "icon"),
-							)}
-						/>
-						<Latency
-							className={
-								latency?.latencyMS ? "text-content-primary" : undefined
-							}
-							latency={latency?.latencyMS}
-						/>
-					</span>
-					<ChevronRightIcon
-						className={cn("ml-auto", open ? "rotate-90" : "")}
-					/>
+					{trigger}
+					<ChevronRightIcon className={cn("ml-auto", open && "rotate-90")} />
 				</DropdownMenuItem>
 			</CollapsibleTrigger>
-			<CollapsibleContent>
-				{proxyContextValue.proxies &&
-					sortProxiesByLatency(
-						proxyContextValue.proxies,
-						proxyContextValue.proxyLatencies,
-					).map((p) => {
-						const latency = proxyContextValue.proxyLatencies[p.id];
-						return (
-							<DropdownMenuItem
-								className={cn(itemStyles.default, itemStyles.sub)}
-								key={p.id}
-								onClick={(e) => {
-									e.preventDefault();
-
-									if (!p.healthy) {
-										toast.error("Failed to select proxy.", {
-											description: "Please select a healthy workspace proxy.",
-										});
-										return;
-									}
-
-									proxyContextValue.setProxy(p);
-									setOpen(false);
-								}}
-							>
-								<ExternalImage
-									className="size-4"
-									src={p.icon_url}
-									alt={p.name}
-								/>
-								{p.display_name || p.name}
-								{latency ? (
-									<Latency className="ml-auto" latency={latency.latencyMS} />
-								) : (
-									<CircleHelpIcon className="ml-auto" />
-								)}
-							</DropdownMenuItem>
-						);
-					})}
-				<DropdownMenuSeparator />
-				<DropdownMenuItem
-					asChild
-					className={cn(itemStyles.default, itemStyles.sub)}
-				>
-					<Link to="/deployment/workspace-proxies">Proxy settings</Link>
-				</DropdownMenuItem>
-				<DropdownMenuItem
-					className={cn(itemStyles.default, itemStyles.sub)}
-					onClick={(event) => {
-						event.stopPropagation();
-						proxyContextValue.refetchProxyLatencies();
-					}}
-				>
-					Refresh latencies
-				</DropdownMenuItem>
-			</CollapsibleContent>
+			<CollapsibleContent>{children}</CollapsibleContent>
 		</Collapsible>
 	);
 };
@@ -220,34 +277,14 @@ type AdminSettingsSubProps = {
 	permissions: AdminSettingsPermissions;
 };
 
-const AdminSettingsSub: React.FC<AdminSettingsSubProps> = ({ permissions }) => {
-	const [open, setOpen] = useState(false);
-
-	return (
-		<Collapsible open={open} onOpenChange={setOpen}>
-			<CollapsibleTrigger asChild>
-				<DropdownMenuItem
-					className={cn(itemStyles.default, open && itemStyles.open)}
-					onClick={(e) => {
-						e.preventDefault();
-						setOpen((prev) => !prev);
-					}}
-				>
-					Admin settings
-					<ChevronRightIcon
-						className={cn("ml-auto", open ? "rotate-90" : "")}
-					/>
-				</DropdownMenuItem>
-			</CollapsibleTrigger>
-			<CollapsibleContent>
-				<AdminSettingsItems
-					itemClassName={cn(itemStyles.default, itemStyles.sub)}
-					permissions={permissions}
-				/>
-			</CollapsibleContent>
-		</Collapsible>
-	);
-};
+const AdminSettingsSub: React.FC<AdminSettingsSubProps> = ({ permissions }) => (
+	<CollapsibleMenuSection trigger="Admin settings">
+		<AdminSettingsItems
+			itemClassName={cn(itemStyles.default, itemStyles.sub)}
+			permissions={permissions}
+		/>
+	</CollapsibleMenuSection>
+);
 
 type UserSettingsSubProps = {
 	user?: TypesGen.User;
@@ -259,67 +296,54 @@ const UserSettingsSub: React.FC<UserSettingsSubProps> = ({
 	user,
 	supportLinks,
 	onSignOut,
-}) => {
-	const [open, setOpen] = useState(false);
+}) => (
+	<CollapsibleMenuSection
+		trigger={
+			<>
+				<Avatar
+					src={user?.avatar_url}
+					fallback={user?.name || user?.username}
+				/>
+				User settings
+			</>
+		}
+	>
+		<DropdownMenuItem
+			asChild
+			className={cn(itemStyles.default, itemStyles.sub)}
+		>
+			<Link to="/settings/account">Account</Link>
+		</DropdownMenuItem>
+		<DropdownMenuItem
+			className={cn(itemStyles.default, itemStyles.sub)}
+			onClick={onSignOut}
+		>
+			Sign out
+		</DropdownMenuItem>
+		{supportLinks && (
+			<>
+				<DropdownMenuSeparator />
+				{supportLinks.map((link) => (
+					<DropdownMenuItem
+						key={link.name}
+						asChild
+						className={cn(itemStyles.default, itemStyles.sub)}
+					>
+						<a
+							href={includeOrigin(link.target)}
+							target="_blank"
+							rel="noreferrer"
+						>
+							{link.name}
+						</a>
+					</DropdownMenuItem>
+				))}
+			</>
+		)}
+	</CollapsibleMenuSection>
+);
 
-	return (
-		<Collapsible open={open} onOpenChange={setOpen}>
-			<CollapsibleTrigger asChild>
-				<DropdownMenuItem
-					className={cn(itemStyles.default, open && itemStyles.open)}
-					onClick={(e) => {
-						e.preventDefault();
-						setOpen((prev) => !prev);
-					}}
-				>
-					<Avatar
-						src={user?.avatar_url}
-						fallback={user?.name || user?.username}
-					/>
-					User settings
-					<ChevronRightIcon
-						className={cn("ml-auto", open ? "rotate-90" : "")}
-					/>
-				</DropdownMenuItem>
-			</CollapsibleTrigger>
-			<CollapsibleContent>
-				<DropdownMenuItem
-					asChild
-					className={cn(itemStyles.default, itemStyles.sub)}
-				>
-					<Link to="/settings/account">Account</Link>
-				</DropdownMenuItem>
-				<DropdownMenuItem
-					className={cn(itemStyles.default, itemStyles.sub)}
-					onClick={onSignOut}
-				>
-					Sign out
-				</DropdownMenuItem>
-				{supportLinks && (
-					<>
-						<DropdownMenuSeparator />
-						{supportLinks?.map((l) => (
-							<DropdownMenuItem
-								key={l.name}
-								asChild
-								className={cn(itemStyles.default, itemStyles.sub)}
-							>
-								<a
-									href={includeOrigin(l.target)}
-									target="_blank"
-									rel="noreferrer"
-								>
-									{l.name}
-								</a>
-							</DropdownMenuItem>
-						))}
-					</>
-				)}
-			</CollapsibleContent>
-		</Collapsible>
-	);
-};
-
+/** Expands app-relative support links to this deployment's origin. */
 export const includeOrigin = (target: string): string => {
 	if (target.startsWith("/")) {
 		const baseUrl = location.origin;

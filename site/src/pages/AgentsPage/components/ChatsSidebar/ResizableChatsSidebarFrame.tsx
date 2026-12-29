@@ -20,11 +20,13 @@ import {
 type ResizableChatsSidebarFrameProps = {
 	children: React.ReactNode;
 	className?: string;
+	mobileChatList?: boolean;
 };
 
 export const ResizableChatsSidebarFrame = ({
 	children,
 	className,
+	mobileChatList = false,
 }: ResizableChatsSidebarFrameProps) => {
 	const [width, setWidth] = useState(loadPersistedLeftSidebarWidth);
 	const maxWidth = getLeftSidebarMaxWidth();
@@ -121,6 +123,7 @@ export const ResizableChatsSidebarFrame = ({
 	return (
 		<div
 			data-testid="agents-sidebar-panel"
+			data-mobile-chat-list={mobileChatList}
 			style={{
 				"--agents-left-sidebar-width": `${width}px`,
 				"--agents-left-sidebar-min-width": `${LEFT_SIDEBAR_MIN_WIDTH}px`,
@@ -129,6 +132,7 @@ export const ResizableChatsSidebarFrame = ({
 			className={cn(
 				className,
 				"relative sm:w-(--agents-left-sidebar-width) sm:min-w-(--agents-left-sidebar-min-width) sm:max-w-(--agents-left-sidebar-max-width)",
+				"data-[mobile-chat-list=true]:min-h-0 sm:data-[mobile-chat-list=true]:min-h-60",
 			)}
 		>
 			{children}

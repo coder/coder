@@ -1,9 +1,8 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { fn, userEvent, within } from "storybook/test";
+import { fn, screen, userEvent } from "storybook/test";
 import {
 	MockPrimaryWorkspaceProxy,
 	MockProxyLatencies,
-	MockSupportLinks,
 	MockUserMember,
 	MockUserOwner,
 	MockWorkspaceProxies,
@@ -38,9 +37,12 @@ const meta: Meta<typeof MobileMenu> = {
 	args: {
 		proxyContextValue: defaultProxyContextValue,
 		user: MockUserOwner,
-		supportLinks: MockSupportLinks,
+		supportLinks: [
+			{ icon: "docs", name: "Documentation", target: "" },
+			{ icon: "bug", name: "Report a bug", target: "" },
+			{ icon: "chat", name: "Join the Coder Discord", target: "" },
+		],
 		onSignOut: fn(),
-		isDefaultOpen: true,
 		adminPermissions: {
 			canViewDeployment: true,
 			canViewOrganizations: true,
@@ -57,11 +59,7 @@ const meta: Meta<typeof MobileMenu> = {
 export default meta;
 type Story = StoryObj<typeof MobileMenu>;
 
-export const Closed: Story = {
-	args: {
-		isDefaultOpen: false,
-	},
-};
+export const Closed: Story = {};
 
 export const Admin: Story = {
 	play: openAdminSettings,
@@ -93,16 +91,16 @@ export const Member: Story = {
 		user: MockUserMember,
 		adminPermissions: {},
 	},
+	play: openMenu,
 };
 
 export const ProxySettings: Story = {
-	play: async ({ canvasElement }) => {
-		const user = userEvent.setup();
-		const body = within(canvasElement.ownerDocument.body);
-		const menuItem = await body.findByRole("menuitem", {
+	play: async () => {
+		await openMenu();
+		const menuItem = await screen.findByRole("menuitem", {
 			name: /workspace proxy settings/i,
 		});
-		await user.click(menuItem);
+		await userEvent.click(menuItem);
 	},
 };
 
@@ -121,6 +119,7 @@ export const ProxyWarningLatency: Story = {
 			},
 		},
 	},
+	play: openMenu,
 };
 
 export const ProxyCriticalLatency: Story = {
@@ -138,6 +137,7 @@ export const ProxyCriticalLatency: Story = {
 			},
 		},
 	},
+	play: openMenu,
 };
 
 export const ProxyNoLatency: Story = {
@@ -151,16 +151,16 @@ export const ProxyNoLatency: Story = {
 			),
 		},
 	},
+	play: openMenu,
 };
 
 export const UserSettings: Story = {
-	play: async ({ canvasElement }) => {
-		const user = userEvent.setup();
-		const body = within(canvasElement.ownerDocument.body);
-		const menuItem = await body.findByRole("menuitem", {
+	play: async () => {
+		await openMenu();
+		const menuItem = await screen.findByRole("menuitem", {
 			name: /user settings/i,
 		});
-		await user.click(menuItem);
+		await userEvent.click(menuItem);
 	},
 };
 
@@ -172,15 +172,14 @@ function withNavbarMock(Story: React.FC) {
 	);
 }
 
-async function openAdminSettings({
-	canvasElement,
-}: {
-	canvasElement: HTMLElement;
-}) {
-	const user = userEvent.setup();
-	const body = within(canvasElement.ownerDocument.body);
-	const menuItem = await body.findByRole("menuitem", {
+async function openMenu() {
+	await userEvent.click(screen.getByRole("button", { name: "Open menu" }));
+}
+
+async function openAdminSettings() {
+	await openMenu();
+	const menuItem = await screen.findByRole("menuitem", {
 		name: /admin settings/i,
 	});
-	await user.click(menuItem);
+	await userEvent.click(menuItem);
 }
