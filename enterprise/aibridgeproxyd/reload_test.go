@@ -573,8 +573,7 @@ func TestProxy_HotReloadRoutingInvalidProviders(t *testing.T) {
 		require.NoError(t, err)
 
 		for _, name := range []string{"first", "second"} {
-			req := httptest.NewRequest(http.MethodPost, "/"+name+"/v1/models", strings.NewReader(`{}`))
-			req.Header.Set("Content-Type", "application/json")
+			req := httptest.NewRequest(http.MethodGet, "/"+name+"/v1/models", nil)
 			rec := httptest.NewRecorder()
 			bridge.ServeHTTP(rec, req)
 			assert.Equal(t, http.StatusOK, rec.Code, "direct path must route provider %q", name)

@@ -25,6 +25,7 @@ import (
 	"github.com/coder/coder/v2/aibridge/internal/testutil/mockprovider"
 	"github.com/coder/coder/v2/aibridge/keypool"
 	"github.com/coder/coder/v2/aibridge/provider"
+	"github.com/coder/coder/v2/buildinfo"
 	"github.com/coder/coder/v2/coderd/coderdtest/promhelp"
 	codertestutil "github.com/coder/coder/v2/testutil"
 	"github.com/coder/quartz"
@@ -91,7 +92,7 @@ func TestPassthroughRoutes(t *testing.T) {
 			expectRespBody:    upstreamRespBody,
 			expectHeaders: http.Header{
 				"Accept-Encoding":   {"gzip"},
-				"User-Agent":        {"aibridge"},
+				"User-Agent":        {"coder-ai-gateway/" + buildinfo.Version()},
 				"X-Forwarded-For":   {"2.2.2.2, 3.3.3.3, 1.1.1.1"},
 				"X-Forwarded-Host":  {"client.example.com"},
 				"X-Forwarded-Proto": {"http"},
@@ -166,7 +167,7 @@ func TestRewritePassthroughRequest(t *testing.T) {
 				"X-Forwarded-Host":  {"client-host"},
 				"X-Forwarded-Proto": {"http"},
 				"X-Forwarded-For":   {"1.1.1.1"},
-				"User-Agent":        {"aibridge"},
+				"User-Agent":        {"coder-ai-gateway/" + buildinfo.Version()},
 			},
 		},
 		{
@@ -196,7 +197,7 @@ func TestRewritePassthroughRequest(t *testing.T) {
 				"X-Forwarded-Host":  {"client-host"},
 				"X-Forwarded-Proto": {"http"},
 				"X-Forwarded-For":   {"2.2.2.2, 3.3.3.3, 1.1.1.1"},
-				"User-Agent":        {"aibridge"},
+				"User-Agent":        {"coder-ai-gateway/" + buildinfo.Version()},
 			},
 		},
 		{
@@ -210,7 +211,7 @@ func TestRewritePassthroughRequest(t *testing.T) {
 				"X-Forwarded-Host":  {"client-host"},
 				"X-Forwarded-Proto": {"https"},
 				"X-Forwarded-For":   {"1.1.1.1"},
-				"User-Agent":        {"aibridge"},
+				"User-Agent":        {"coder-ai-gateway/" + buildinfo.Version()},
 			},
 		},
 		{
@@ -230,7 +231,7 @@ func TestRewritePassthroughRequest(t *testing.T) {
 			expectHeaders: http.Header{
 				"X-Forwarded-Host":  {"client-host"},
 				"X-Forwarded-Proto": {"http"},
-				"User-Agent":        {"aibridge"},
+				"User-Agent":        {"coder-ai-gateway/" + buildinfo.Version()},
 			},
 		},
 	}

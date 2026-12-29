@@ -92,7 +92,7 @@ func (i *responsesInterceptionBase) newResponsesService(ctx context.Context) res
 		)
 	}
 	if i.bedrockMantle != nil {
-		base, err := awssig.BaseURLForModel(i.bedrockMantle.BaseURL, i.Model())
+		base, err := awssig.MantleBaseURL(i.bedrockMantle.BaseURL, awssig.MantlePathForModel(i.Model()))
 		if err != nil {
 			// Fail the request loudly: a malformed base URL is a provider
 			// misconfiguration, not a retryable upstream error.

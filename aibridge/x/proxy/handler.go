@@ -37,6 +37,12 @@ import (
 	"github.com/coder/quartz"
 )
 
+// modelTransport routes using the extracted model without rereading the body.
+// ForModel must leave the shared transport unchanged.
+type modelTransport interface {
+	ForModel(model string) http.RoundTripper
+}
+
 type forwardingHandler struct {
 	provider provider.Provider
 	baseURL  *url.URL
@@ -497,15 +503,27 @@ func (h *forwardingHandler) checkRequest(w http.ResponseWriter, r *http.Request)
 		return logger, nil, nil
 	}
 
-	switch cred.(type) {
-	case credential.BYOK, *credential.CentralizedPool:
-	default:
-		// The type name identifies the credential kind; the value may hold secrets.
-		// TODO: https://linear.app/codercom/issue/AIGOV-628
-		logger.Warn(ctx, "rejecting unsupported upstream credential", slog.F("credential_type", fmt.Sprintf("%T", cred)))
-		http.Error(w, "upstream authentication is not supported in proxy mode", http.StatusNotImplemented)
-		return logger, nil, nil
+	if forwarder, ok := h.provider.(provider.ProxyForwarder); ok {
+		// Only Bedrock currently implements ProxyForwarder. Mantle supports
+		// proxy mode, but InvokeModel requires request conversion. Other
+		// providers fall back to the credential check below.
+		if err := forwarder.CheckProxyForwarding(); err != nil {
+			logger.Warn(ctx, "rejecting unsupported upstream protocol", slog.Error(err))
+			http.Error(w, "upstream protocol is not supported in proxy mode", http.StatusNotImplemented)
+			return logger, nil, nil
+		}
+	} else {
+		switch cred.(type) {
+		case credential.BYOK, *credential.CentralizedPool:
+		default:
+			// The type name identifies the credential kind; the value may hold secrets.
+			// TODO: https://linear.app/codercom/issue/AIGOV-628
+			logger.Warn(ctx, "rejecting unsupported upstream credential", slog.F("credential_type", fmt.Sprintf("%T", cred)))
+			http.Error(w, "upstream authentication is not supported in proxy mode", http.StatusNotImplemented)
+			return logger, nil, nil
+		}
 	}
+
 	var metadata recorder.Metadata
 	if actor.Username != "" {
 		metadata = recorder.Metadata{"Username": actor.Username}
@@ -552,12 +570,16 @@ func (fr *forwardedRequest) forward(w http.ResponseWriter) (err error) {
 			return fr.handler.failover.BuildKeyPoolResponse(keyErr)
 		}
 	}
+	transport := fr.handler.transport
+	if mt, ok := transport.(modelTransport); ok {
+		transport = mt.ForModel(fr.startRecord.Model)
+	}
 	proxy := &httputil.ReverseProxy{
 		Rewrite: func(pr *httputil.ProxyRequest) {
 			rewriteForwardingURL(pr, fr.handler.provider.RoutePrefix(), fr.handler.baseURL)
 			pr.Out.Header = prepareForwardingHeaders(pr.Out.Header, fr.cred)
 		},
-		Transport:     keypool.NewKeyFailoverTransport(fr.handler.transport, failover),
+		Transport:     keypool.NewKeyFailoverTransport(transport, failover),
 		FlushInterval: -1,
 		// Only the final response returned by key failover is observed.
 		ModifyResponse: func(resp *http.Response) error {

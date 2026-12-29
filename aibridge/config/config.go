@@ -107,8 +107,10 @@ type AWSBedrock struct {
 	// https://bedrock-runtime.{region}.amazonaws.com endpoint. Set it to route
 	// InvokeModel requests through a proxy or test server.
 	//
-	// For mantle, it is required and must be the Messages API prefix without
-	// /v1/messages, e.g. https://bedrock-mantle.{region}.api.aws/anthropic.
+	// For mantle, it is required. It is the Mantle endpoint, with or without
+	// a vendor suffix, e.g. https://bedrock-mantle.{region}.api.aws/anthropic.
+	// Each request is routed from the endpoint root to the vendor path its
+	// API and model need.
 	BaseURL string
 	// RoleARN, when set, is assumed via STS before calling Bedrock. The base
 	// identity (static keys or the AWS SDK default credential chain, e.g.

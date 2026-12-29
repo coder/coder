@@ -8,6 +8,8 @@ import (
 	"net/http"
 	"strconv"
 	"time"
+
+	"github.com/coder/coder/v2/buildinfo"
 )
 
 // SDKMiddlewareNext calls the next middleware or the underlying transport.
@@ -16,6 +18,12 @@ type SDKMiddlewareNext = func(*http.Request) (*http.Response, error)
 // SDKMiddleware is the HTTP middleware accepted by both the Anthropic and
 // OpenAI SDKs' WithMiddleware options.
 type SDKMiddleware = func(*http.Request, SDKMiddlewareNext) (*http.Response, error)
+
+// DefaultUserAgent identifies the gateway on upstream requests whose client
+// sent no user agent.
+func DefaultUserAgent() string {
+	return "coder-ai-gateway/" + buildinfo.Version()
+}
 
 // NewStreamingTransport returns an HTTP transport for long-lived provider
 // responses. It intentionally omits both dial and response-header timeouts so

@@ -97,7 +97,7 @@ func rewritePassthroughRequest(pr *httputil.ProxyRequest, provBaseURL *url.URL) 
 
 	// Avoid default Go user-agent if none provided.
 	if _, ok := pr.Out.Header["User-Agent"]; !ok {
-		pr.Out.Header.Set("User-Agent", "aibridge") // TODO: use build tag.
+		pr.Out.Header.Set("User-Agent", utils.DefaultUserAgent())
 	}
 }
 

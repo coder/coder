@@ -186,7 +186,7 @@ func serveAsync(handler http.Handler) <-chan int {
 	go func() {
 		defer close(done)
 		rec := httptest.NewRecorder()
-		handler.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/openai/v1/models", nil))
+		handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/openai/v1/models", nil))
 		done <- rec.Code
 	}()
 	return done
@@ -372,7 +372,7 @@ func TestServerProxy_DeadlineDoesNotWaitForHandler(t *testing.T) {
 	inflightReqDone := make(chan int, 1)
 	go func() {
 		defer close(inflightReqDone)
-		handler.ServeHTTP(writer, httptest.NewRequest(http.MethodPost, "/openai/v1/models", nil))
+		handler.ServeHTTP(writer, httptest.NewRequest(http.MethodGet, "/openai/v1/models", nil))
 		inflightReqDone <- writer.Code
 	}()
 	t.Cleanup(func() {

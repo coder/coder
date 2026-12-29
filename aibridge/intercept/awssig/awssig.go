@@ -38,8 +38,8 @@ const PRMUserAgent = "sdk-ua-app-id/APN_1.1%2Fpc_cdfmjwn8i6u8l9fwz8h82e4w3%24"
 const CredentialTimeout = 30 * time.Second
 
 const (
-	// Mantle vendor path segments appended to, or trimmed from, the base URL.
-	mantleAnthropicPath   = "/anthropic"
+	// MantleAnthropicPath is the vendor prefix for native Messages requests.
+	MantleAnthropicPath   = "/anthropic"
 	mantleAnthropicV1Path = "/anthropic/v1"
 	mantleOpenAIPath      = "/openai"
 	mantleOpenAIV1Path    = "/openai/v1"
@@ -52,7 +52,7 @@ const (
 
 // MantleConfig carries only what the OpenAI-shaped interceptors need to reach
 // Bedrock Mantle: the signing region and credentials, and the base URL that
-// BaseURLForModel rewrites per model. It deliberately excludes the InvokeModel
+// MantleBaseURL rewrites per model. It deliberately excludes the InvokeModel
 // fields (Model, SmallFastModel, Protocol) that those interceptors never use;
 // the messages interceptor keeps the full messages.BedrockRuntime for those.
 type MantleConfig struct {
@@ -150,8 +150,12 @@ func BearerMiddleware(token string) utils.SDKMiddleware {
 
 // MantleAuthMiddleware adds Coder attribution and authenticates a Mantle
 // request with a user bearer token or, when no token is supplied, SigV4.
+// A request without a user agent gets a default one, so it is attributed too.
 func MantleAuthMiddleware(creds aws.CredentialsProvider, region string, token string) utils.SDKMiddleware {
 	return func(req *http.Request, next utils.SDKMiddlewareNext) (*http.Response, error) {
+		if req.Header.Get("User-Agent") == "" {
+			req.Header.Set("User-Agent", utils.DefaultUserAgent())
+		}
 		AppendPRMUserAgent(req)
 		if token != "" {
 			return BearerMiddleware(token)(req, next)
@@ -164,7 +168,7 @@ func MantleAuthMiddleware(creds aws.CredentialsProvider, region string, token st
 // path, leaving the Mantle root path. Suffixes are tried longest first.
 func TrimMantleSegments(escapedPath string) string {
 	escapedPath = strings.TrimSuffix(escapedPath, "/")
-	for _, suffix := range []string{mantleAnthropicV1Path, mantleOpenAIV1Path, mantleAnthropicPath, mantleOpenAIPath} {
+	for _, suffix := range []string{mantleAnthropicV1Path, mantleOpenAIV1Path, MantleAnthropicPath, mantleOpenAIPath, mantleRootV1Path} {
 		if trimmed, ok := strings.CutSuffix(escapedPath, suffix); ok {
 			return trimmed
 		}
@@ -172,26 +176,35 @@ func TrimMantleSegments(escapedPath string) string {
 	return escapedPath
 }
 
-// BaseURLForModel resolves the upstream Mantle base URL for a given model. It
-// trims the vendor path segment from rawBase, then appends the one the model
-// requires: "anthropic." models use /anthropic, "openai." models use
-// /openai/v1, and anything else (third-party) uses /v1 so the SDK's
-// /chat/completions route hits the root /v1/chat/completions endpoint.
-func BaseURLForModel(rawBase string, model string) (string, error) {
+// MantlePathForModel returns the path relative to the Mantle root that
+// precedes the SDK operation, such as /chat/completions or /responses.
+// "anthropic." models use /anthropic, "openai." models use /openai/v1, and
+// anything else (third-party) uses the root /v1.
+func MantlePathForModel(model string) string {
+	switch {
+	case strings.HasPrefix(model, anthropicModelPrefix):
+		return MantleAnthropicPath
+	case strings.HasPrefix(model, openAIModelPrefix):
+		return mantleOpenAIV1Path
+	default:
+		return mantleRootV1Path
+	}
+}
+
+// MantleBaseURL replaces any vendor suffix configured on rawBase with
+// vendorPath and a trailing slash. The Messages API uses MantleAnthropicPath
+// for every model. The OpenAI-shaped APIs use MantlePathForModel.
+//
+// The trailing slash is kept in the returned URL so SDK WithBaseURL helpers do
+// not append one to URL.Path alone, which would invalidate URL.RawPath and
+// drop percent-encoded characters in a proxy prefix.
+func MantleBaseURL(rawBase string, vendorPath string) (string, error) {
 	u, err := url.Parse(rawBase)
 	if err != nil {
 		return "", xerrors.Errorf("mantle base URL: %w", err)
 	}
 
-	suffix := mantleRootV1Path // Third-party models use the root /v1 path segment.
-	switch {
-	case strings.HasPrefix(model, anthropicModelPrefix):
-		suffix = mantleAnthropicPath
-	case strings.HasPrefix(model, openAIModelPrefix):
-		suffix = mantleOpenAIV1Path
-	}
-
-	u.RawPath = TrimMantleSegments(u.EscapedPath()) + suffix
+	u.RawPath = TrimMantleSegments(u.EscapedPath()) + strings.TrimSuffix(vendorPath, "/") + "/"
 	u.Path, err = url.PathUnescape(u.RawPath)
 	if err != nil {
 		return "", xerrors.Errorf("mantle base URL path: %w", err)

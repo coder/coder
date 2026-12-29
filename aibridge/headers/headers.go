@@ -29,6 +29,10 @@ const (
 	ActorIDHeader          = ActorHeaderPrefix + "-ID"
 	actorHeaderPrefixLower = "x-ai-bridge-actor"
 
+	// awsSigningHeaderPrefixLower prefixes the SigV4 signing headers, such as
+	// X-Amz-Date and X-Amz-Security-Token. It does not match X-Amzn- headers.
+	awsSigningHeaderPrefixLower = "x-amz-"
+
 	// AuthHeaderXAPIKey carries an API key.
 	AuthHeaderXAPIKey = "X-Api-Key" //nolint:gosec // HTTP header name, not a credential.
 	// AuthHeaderAuthorization carries an authorization credential.
@@ -190,7 +194,12 @@ func ExtractAgentFirewallHeaders(r *http.Request) (sessionID *string, seqNumber 
 }
 
 // PrepareClientHeaders returns a copy of the client headers with hop-by-hop,
-// transport, auth, proxy, agent firewall, workspace ID, and actor headers removed.
+// transport, auth, proxy, agent firewall, workspace ID, actor, and AWS signing
+// headers removed.
+//
+// A client that signed the request itself leaves AWS signing headers behind.
+// They belong to the client's signature. A provider that signs the request
+// would otherwise forward them under its own signature.
 func PrepareClientHeaders(clientHeaders http.Header) http.Header {
 	prepared := clientHeaders.Clone()
 	for _, h := range hopByHopHeaders {
@@ -213,7 +222,7 @@ func PrepareClientHeaders(clientHeaders http.Header) http.Header {
 	prepared.Del(HeaderAnthropicWorkspaceID)
 	// Delete raw keys: Del canonicalizes, so it misses noncanonical client keys.
 	for name := range prepared {
-		if IsActorHeader(name) {
+		if IsActorHeader(name) || strings.HasPrefix(strings.ToLower(name), awsSigningHeaderPrefixLower) {
 			delete(prepared, name)
 		}
 	}
@@ -248,14 +257,21 @@ func BuildUpstreamHeaders(sdkHeader http.Header, clientHeaders http.Header, auth
 		headers.Set(authHeaderName, v)
 	}
 
+	SetActorHeaders(headers, actorHeaderNames, actor)
+	return headers
+}
+
+// SetActorHeaders replaces the headers at the configured destinations with the
+// identity of the authenticated request actor, so a client cannot supply its
+// own. A nil actorHeaderNames map leaves h unchanged.
+func SetActorHeaders(h http.Header, actorHeaderNames map[string]string, actor *aibcontext.Actor) {
 	if actorHeaderNames == nil {
-		return headers
+		return
 	}
 	for _, name := range actorHeaderNames {
-		headers.Del(name)
+		h.Del(name)
 	}
 	for name, value := range headersFromActor(actor, actorHeaderNames) {
-		headers.Set(name, value)
+		h.Set(name, value)
 	}
-	return headers
 }

@@ -5,7 +5,6 @@ import (
 	"context"
 	"fmt"
 	"net/http"
-	"net/url"
 	"slices"
 
 	"go.opentelemetry.io/otel/trace"
@@ -42,8 +41,7 @@ var _ http.Handler = (*Router)(nil)
 // Provider names must be valid and unique.
 //
 // Disabled providers serve 503 on every path under their name. Enabled
-// providers proxy passthrough routes upstream, and bridged routes return 501
-// after validation succeeds.
+// providers proxy passthrough and bridged routes upstream.
 // All routes reuse the same inflight gate across a server's snapshots.
 // Shutdown drains all admitted requests. Recorder is shared across requests.
 func NewRouter(ctx context.Context, providers []provider.Provider, logger slog.Logger, m *metrics.Metrics, tracer trace.Tracer, inflight *aibridge.InflightGate, rec recorder.Recorder) (*Router, error) {
@@ -68,8 +66,8 @@ func NewRouter(ctx context.Context, providers []provider.Provider, logger slog.L
 		if err != nil {
 			return nil, xerrors.Errorf("configure provider %q bridged handler: %w", prov.Name(), err)
 		}
-		for _, path := range prov.BridgedRoutes() {
-			pattern, err := url.JoinPath(prov.RoutePrefix(), path)
+		for _, route := range prov.BridgedRoutes() {
+			pattern, err := route.MountPattern(prov.RoutePrefix())
 			if err != nil {
 				return nil, xerrors.Errorf("configure provider %q bridged route: %w", prov.Name(), err)
 			}

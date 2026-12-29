@@ -416,6 +416,13 @@ func (i *interceptionBase) withBedrockOptions(ctx context.Context, token string)
 	var opts []option.RequestOption
 	switch {
 	case i.isBedrockMantle():
+		// Messages are served under /anthropic, whichever vendor suffix the
+		// base URL carries. Proxy mode resolves the same path.
+		base, err := awssig.MantleBaseURL(cfg.BaseURL, awssig.MantleAnthropicPath)
+		if err != nil {
+			return nil, xerrors.Errorf("bedrock mantle base URL: %w", err)
+		}
+		cfg.BaseURL = base
 		//nolint:bodyclose // The SDK closes the upstream response.
 		opts = append(opts, option.WithMiddleware(awssig.MantleAuthMiddleware(i.bedrock.Creds, cfg.Region, token)))
 	case token != "":

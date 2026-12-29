@@ -261,6 +261,7 @@ func TestCheckRequest(t *testing.T) {
 			wantLogLevel   slog.Level
 			wantLogMessage string
 			wantLogError   error
+			wantLogDetail  string
 		}{
 			{
 				name: "WebSocket",
@@ -357,6 +358,27 @@ func TestCheckRequest(t *testing.T) {
 				wantLogError:   resolutionErr,
 			},
 			{
+				// The upstream needs the InvokeModel wire format, whatever the credential.
+				name: "InvokeModelUserKey",
+				prepare: func(_ *testing.T, r *http.Request) *http.Request {
+					r.URL.Path = "/bedrock/v1/messages"
+					return r
+				},
+				provider: func(t *testing.T) provider.Provider {
+					prov, err := provider.NewBedrock(t.Context(), config.Anthropic{}, config.AWSBedrock{
+						Protocol: config.BedrockProtocolInvokeModel, BaseURL: "https://upstream.example.test",
+						Region: "us-west-2", Model: "model", SmallFastModel: "small",
+					})
+					require.NoError(t, err)
+					return prov
+				},
+				status:         http.StatusNotImplemented,
+				wantBody:       "upstream protocol is not supported in proxy mode\n",
+				wantLogLevel:   slog.LevelWarn,
+				wantLogMessage: "rejecting unsupported upstream protocol",
+				wantLogDetail:  string(config.BedrockProtocolInvokeModel),
+			},
+			{
 				name: "UnsupportedSigning",
 				prepare: func(_ *testing.T, r *http.Request) *http.Request {
 					r.Header.Del("Authorization")
@@ -404,6 +426,7 @@ func TestCheckRequest(t *testing.T) {
 					require.Contains(t, entries[0].Fields, slog.Error(tc.wantLogError))
 					require.Contains(t, entries[0].Fields, slog.F("path", req.URL.Path))
 				}
+				require.Contains(t, fmt.Sprint(entries[0].Fields), tc.wantLogDetail)
 				require.NotContains(t, fmt.Sprint(entries), userSecretKey, "rejection logs must not include credentials")
 			})
 		}
