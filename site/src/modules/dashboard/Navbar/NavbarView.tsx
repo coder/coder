@@ -13,7 +13,6 @@ import {
 	canViewAdminSettings,
 } from "./AdminSettings";
 import { AdminSettingsDropdown } from "./DeploymentDropdown";
-import { MobileMenu } from "./MobileMenu";
 import { ProxyMenu } from "./ProxyMenu";
 import { SectionSwitcher } from "./SectionSwitcher";
 import { SupportIcon } from "./SupportIcon";
@@ -27,7 +26,6 @@ type NavbarViewProps = {
 	onSignOut: () => void;
 	adminPermissions: AdminSettingsPermissions;
 	canCreateChat: boolean;
-	agentsAutomationsEnabled?: boolean;
 	canViewLicenses: boolean;
 	proxyContextValue?: ProxyContextValue;
 };
@@ -46,7 +44,6 @@ export const NavbarView: React.FC<NavbarViewProps> = ({
 	onSignOut,
 	adminPermissions,
 	canCreateChat,
-	agentsAutomationsEnabled = false,
 	canViewLicenses,
 	proxyContextValue,
 }) => {
@@ -80,7 +77,6 @@ export const NavbarView: React.FC<NavbarViewProps> = ({
 					adminPermissions={adminPermissions}
 					canCreateChat={canCreateChat}
 					proxyContextValue={proxyContextValue}
-					agentsAutomationsEnabled={agentsAutomationsEnabled}
 				/>
 			</div>
 
@@ -136,27 +132,15 @@ export const NavbarView: React.FC<NavbarViewProps> = ({
 					}
 				/>
 
-				<div className="hidden md:block">
-					<UserDropdown
-						user={user}
-						buildInfo={buildInfo}
-						supportLinks={supportLinks.filter((link) => !isNavbarLink(link))}
-						codernautsEnabled={codernautsEnabled}
-						onSignOut={onSignOut}
-						canViewLicenses={canViewLicenses}
-						avatarSize="lg"
-					/>
-				</div>
-
-				<div className="md:hidden">
-					<MobileMenu
-						proxyContextValue={proxyContextValue}
-						adminPermissions={adminPermissions}
-						user={user}
-						supportLinks={supportLinks}
-						onSignOut={onSignOut}
-					/>
-				</div>
+				<UserDropdown
+					user={user}
+					buildInfo={buildInfo}
+					supportLinks={supportLinks?.filter((link) => !isNavbarLink(link))}
+					codernautsEnabled={codernautsEnabled}
+					onSignOut={onSignOut}
+					canViewLicenses={canViewLicenses}
+					avatarSize="lg"
+				/>
 			</div>
 		</div>
 	);

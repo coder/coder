@@ -11,7 +11,7 @@ import { useAdminSettingsPermissions } from "./useAdminSettingsPermissions";
 export const Navbar: React.FC = () => {
 	const { metadata } = useEmbeddedMetadata();
 	const buildInfoQuery = useQuery(buildInfo(metadata["build-info"]));
-	const { appearance, experiments } = useDashboard();
+	const { appearance } = useDashboard();
 	const { user: me, permissions, signOut } = useAuthenticated();
 	const proxyContextValue = useProxy();
 	const adminPermissions = useAdminSettingsPermissions();
@@ -32,7 +32,6 @@ export const Navbar: React.FC = () => {
 			onSignOut={signOut}
 			adminPermissions={adminPermissions}
 			canCreateChat={canCreateChat}
-			agentsAutomationsEnabled={experiments.includes("chat-automations")}
 			canViewLicenses={permissions.viewAllLicenses}
 			proxyContextValue={proxyContextValue}
 		/>
