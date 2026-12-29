@@ -5,6 +5,7 @@ import {
 	updateUserChatDebugLogging,
 	userChatDebugLogging,
 } from "#/api/queries/chats";
+import { useAgentChatPreferences } from "../../hooks/useAgentChatPreferences";
 import { AgentSettingsGeneralPageView } from "./AgentSettingsGeneralPageView";
 
 const AgentSettingsGeneralPage: React.FC = () => {
@@ -17,6 +18,8 @@ const AgentSettingsGeneralPage: React.FC = () => {
 	const saveUserDebugLoggingMutation = useMutation(
 		updateUserChatDebugLogging(queryClient),
 	);
+	const { chimeEnabled, toggleChime, webPush, toggleNotifications } =
+		useAgentChatPreferences();
 
 	return (
 		<AgentSettingsGeneralPageView
@@ -30,6 +33,10 @@ const AgentSettingsGeneralPage: React.FC = () => {
 			onSaveUserDebugLogging={saveUserDebugLoggingMutation.mutate}
 			isSavingUserDebugLogging={saveUserDebugLoggingMutation.isPending}
 			isSaveUserDebugLoggingError={saveUserDebugLoggingMutation.isError}
+			chimeEnabled={chimeEnabled}
+			onToggleChime={toggleChime}
+			webPush={webPush}
+			onToggleNotifications={toggleNotifications}
 		/>
 	);
 };
