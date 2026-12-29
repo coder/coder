@@ -64,9 +64,8 @@ Additional IDEs, documentation, or services can be associated to your workspace 
 Note that some apps are associated to the agent by default as [`display_apps`](https://registry.terraform.io/providers/coder/coder/latest/docs/resources/agent#nested-schema-for-display_apps) and can be hidden directly in the [`coder_agent`](https://registry.terraform.io/providers/coder/coder/latest/docs/resources/agent) resource.
 You can arrange the display orientation of Coder apps in your template using [resource ordering](./resource-ordering.md).
 
-If Coder proxies your app, use cookie names that do not start with `coder_` or `__Host-coder_`.
-The proxy removes `Set-Cookie` headers that use these prefixes or names Coder reserves for sign-in.
-This applies to both path-based and subdomain-based apps.
+For path-based and subdomain-based workspace apps, use cookie names that do not start with `coder_` or `__Host-coder_`.
+Coder removes `Set-Cookie` headers that use these prefixes or names reserved for sign-in.
 
 ### Coder app examples
 
