@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"sync"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
@@ -19,6 +21,7 @@ import (
 	"github.com/coder/coder/v2/coderd/database/dbauthz"
 	"github.com/coder/coder/v2/coderd/database/dbmock"
 	"github.com/coder/coder/v2/coderd/database/pubsub"
+	"github.com/coder/coder/v2/coderd/httpapi"
 	"github.com/coder/coder/v2/coderd/httpmw"
 	"github.com/coder/coder/v2/coderd/rbac"
 	"github.com/coder/coder/v2/coderd/rbac/rolestore"
@@ -49,7 +52,16 @@ type harness struct {
 	userID, orgID uuid.UUID
 }
 
+type subscribePublisher interface {
+	pubsub.Subscriber
+	pubsub.Publisher
+}
+
 func newHarness(ctx context.Context, t *testing.T, logger slog.Logger) *harness {
+	return newHarnessWithPubsub(ctx, t, logger, pubsub.NewInMemory())
+}
+
+func newHarnessWithPubsub(ctx context.Context, t *testing.T, logger slog.Logger, ps subscribePublisher) *harness {
 	h := &harness{
 		workspace: database.Workspace{
 			ID:             workspaceID,
@@ -60,7 +72,6 @@ func newHarness(ctx context.Context, t *testing.T, logger slog.Logger) *harness 
 		userID: userID,
 		logger: logger,
 	}
-	ps := pubsub.NewInMemory()
 	h.pub = ps
 
 	var authzDB database.Store
@@ -414,6 +425,110 @@ func TestWatcher_PublishChanges(t *testing.T) {
 		ID:        agentID,
 		Lifecycle: codersdk.WorkspaceAgentLifecycleReady,
 	}}, e3)
+}
+
+// waitingPubsub delivers a message to the current listeners before Publish
+// returns, and the cancel func of a subscription waits for that listener's
+// in-flight deliveries, as an unsubscribe that waits for callbacks does.
+// Unlike the in-memory pubsub it never holds a lock while a listener runs, so
+// if a callback never returns every goroutine is durably blocked and synctest
+// advances the clock to the test's deadline instead of hanging.
+type waitingPubsub struct {
+	mu        sync.Mutex
+	listeners map[string]map[*waitingListener]struct{}
+}
+
+type waitingListener struct {
+	fn       pubsub.ListenerWithErr
+	inflight sync.WaitGroup
+}
+
+func newWaitingPubsub() *waitingPubsub {
+	return &waitingPubsub{listeners: map[string]map[*waitingListener]struct{}{}}
+}
+
+func (p *waitingPubsub) Subscribe(event string, fn pubsub.Listener) (func(), error) {
+	return p.SubscribeWithErr(event, func(ctx context.Context, msg []byte, _ error) { fn(ctx, msg) })
+}
+
+func (p *waitingPubsub) SubscribeWithErr(event string, fn pubsub.ListenerWithErr) (func(), error) {
+	l := &waitingListener{fn: fn}
+	p.mu.Lock()
+	if p.listeners[event] == nil {
+		p.listeners[event] = map[*waitingListener]struct{}{}
+	}
+	p.listeners[event][l] = struct{}{}
+	p.mu.Unlock()
+	return func() {
+		p.mu.Lock()
+		delete(p.listeners[event], l)
+		p.mu.Unlock()
+		l.inflight.Wait()
+	}, nil
+}
+
+func (p *waitingPubsub) Publish(event string, msg []byte) error {
+	p.mu.Lock()
+	listeners := make([]*waitingListener, 0, len(p.listeners[event]))
+	for l := range p.listeners[event] {
+		l.inflight.Add(1)
+		listeners = append(listeners, l)
+	}
+	p.mu.Unlock()
+	for _, l := range listeners {
+		l.fn(context.Background(), msg, nil)
+		l.inflight.Done()
+	}
+	return nil
+}
+
+func TestWatcher_DisconnectWithPendingEvent(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		// waitingPubsub makes a callback that is never released fail the
+		// test at the deadline below instead of hanging it.
+		h := newHarnessWithPubsub(t.Context(), t, testutil.Logger(t), newWaitingPubsub())
+		// The initial lookup returns only once the handler's context ends,
+		// so nothing but the client disconnect lets the handler exit.
+		h.db.EXPECT().GetLatestWorkspaceBuildWithStatusByWorkspaceID(gomock.Any(), h.workspace.ID).
+			DoAndReturn(func(ctx context.Context, _ uuid.UUID) (database.GetLatestWorkspaceBuildWithStatusByWorkspaceIDRow, error) {
+				<-ctx.Done()
+				return database.GetLatestWorkspaceBuildWithStatusByWorkspaceIDRow{}, ctx.Err()
+			})
+
+		dec, err := h.Dial(t.Context(), "wss://local.test/")
+		require.NoError(t, err)
+		// Read from the socket so the client answers heartbeat pings while
+		// it is connected. Otherwise the handler's heartbeat fails even
+		// without a disconnect.
+		_ = dec.Chan()
+		synctest.Wait()
+
+		// While the initial lookup is pending, queue one update and leave the next in flight.
+		channel := wspubsub.WorkspaceEventChannel(h.workspace.OwnerID)
+		msg, err := json.Marshal(wspubsub.WorkspaceEvent{
+			WorkspaceID: h.workspace.ID,
+			Kind:        wspubsub.WorkspaceEventKindStateChange,
+		})
+		require.NoError(t, err)
+		require.NoError(t, h.pub.Publish(channel, msg))
+		published := make(chan error, 1)
+		go func() { published <- h.pub.Publish(channel, msg) }()
+		synctest.Wait()
+		require.Empty(t, published)
+
+		// The handler sees the disconnect on its next heartbeat, which ends
+		// the pending lookup and must release the in-flight event. The wait
+		// is in fake time, so it costs nothing when the event is released.
+		require.NoError(t, dec.Close())
+		select {
+		case err := <-published:
+			require.NoError(t, err)
+		case <-time.After(3 * httpapi.HeartbeatInterval):
+			t.Fatal("in-flight event was not released after the client disconnected")
+		}
+	})
 }
 
 // TestWatcher_UnhandledEventsDoNotBlock verifies that workspace events the

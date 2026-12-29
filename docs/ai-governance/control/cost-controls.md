@@ -183,12 +183,16 @@ Coder prices a request by the model the client requested.
 When that model has no price, Coder uses the price of the model the provider reports serving, for example when the provider resolves an alias to a specific model.
 Coder uses the first price it finds, in this order:
 
+1. The organization price for the requested model.
 1. A custom price for the requested model.
 1. The default price for the requested model.
+1. The organization price for the model the provider reports.
 1. A custom price for the model the provider reports.
 1. The default price for the model the provider reports.
 
 A price for the requested model always takes precedence, even when the model the provider reports has a custom price.
+An organization price applies only to requests that AI Gateway assigns to that organization, and only for the provider it is set on.
+For how AI Gateway assigns a request to an organization, refer to [Request organization](./request-organization.md).
 
 Spend accumulates only from the moment v2.36 is deployed.
 Upgrading mid-month therefore produces a partial first period.
@@ -287,6 +291,37 @@ coder exp ai-model-prices update prices.json
 > - `openai-compat` providers cannot be priced.
 >   They pass through to any upstream vendor, so a single price would be wrong for most of them.
 > - This command is experimental and can change without notice.
+
+### Set an organization price
+
+An organization price replaces the deployment's price for one model in one organization, for example when that organization pays a different rate.
+Owners and Organization Admins can set it.
+Auditors and Organization Auditors can view it.
+
+1. Navigate to **Admin settings** > **AI** > **Models**.
+1. If the list has an **Organization** filter, filter the list to the organization.
+1. Select the model to open its [model page](../../coder-agents/models.md#the-model-page).
+1. Under **Cost estimate**, enter the prices in dollars per million tokens.
+
+   With no organization price, each field shows the deployment's price, if it has one, below it.
+   A blank field isn't filled in from that price.
+1. Select **Save price**.
+
+To remove the organization price, select **Remove organization price**.
+The deployment's price then applies again.
+Leaving every field blank doesn't remove the price, and **Save price** stays disabled.
+
+> [!IMPORTANT]
+>
+> - An organization price is used as a whole.
+>   A price you leave blank adds nothing to spend, and isn't filled in from the deployment's price.
+>   Enter `0` to show that a token type is free.
+> - Prices are not retroactive.
+>   Spend recorded before the change keeps its cost.
+> - An organization price is set for one provider, so 2 providers of the same type can have different prices.
+> - A retired model, or a model whose provider is deleted, can't be priced.
+
+Setting, changing, or removing an organization price records an entry in the organization's [audit log](../../admin/security/audit-logs.md), with the old and new prices.
 
 ## Monitor spend
 

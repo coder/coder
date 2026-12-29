@@ -5,12 +5,14 @@ import duration from "dayjs/plugin/duration";
 import relativeTime from "dayjs/plugin/relativeTime";
 import timezone from "dayjs/plugin/timezone";
 import utc from "dayjs/plugin/utc";
-import { Link as RouterLink } from "react-router";
-import type { Template, Workspace } from "#/api/typesGenerated";
+import capitalize from "lodash/capitalize";
+import {
+	type Template,
+	type Workspace,
+	type WorkspaceBuildDeadlineChange,
+	WorkspaceBuildDeadlineSourceTypes,
+} from "#/api/typesGenerated";
 import { HelpPopoverTitle } from "#/components/HelpPopover/HelpPopover";
-import { Link } from "#/components/Link/Link";
-import type { WorkspaceActivityStatus } from "#/modules/workspaces/activity";
-import { isWorkspaceOn } from "./workspace";
 
 // REMARK: some plugins depend on utc, so it's listed first. Otherwise they're
 //         sorted alphabetically.
@@ -67,112 +69,140 @@ export const autostartDisplay = (schedule: string | undefined): string => {
 	return "Manual";
 };
 
-const isShuttingDown = (workspace: Workspace, deadline?: Dayjs): boolean => {
-	if (!deadline) {
-		if (!workspace.latest_build.deadline) {
-			return false;
-		}
-		deadline = dayjs(workspace.latest_build.deadline).utc();
+/** Formats the stop time and tooltip for a running workspace. */
+export const autostopDisplay = ({
+	deadline,
+	requiredStopAt,
+	autostopEnabled,
+	template,
+	change,
+}: {
+	deadline: Dayjs;
+	requiredStopAt?: string;
+	autostopEnabled: boolean;
+	template: Template;
+	change?: WorkspaceBuildDeadlineChange;
+}) => {
+	if (!requiredStopAt && deadline.isBefore(dayjs())) {
+		return { message: "Workspace is shutting down" };
 	}
-	const now = dayjs().utc();
-	return isWorkspaceOn(workspace) && now.isAfter(deadline);
-};
 
-export const autostopDisplay = (
-	workspace: Workspace,
-	activityStatus: WorkspaceActivityStatus,
-	template: Template,
-): {
-	message: React.ReactNode;
-	tooltip?: React.ReactNode;
-	danger?: boolean;
-} => {
-	const ttl = workspace.ttl_ms;
-
-	if (isWorkspaceOn(workspace) && workspace.latest_build.deadline) {
-		// Workspace is on --> derive from latest_build.deadline. Note that the
-		// user may modify their workspace object (ttl) while the workspace is
-		// running and depending on system semantics, the deadline may still
-		// represent the previously defined ttl. Thus, we always derive from the
-		// deadline as the source of truth.
-
-		const deadline = dayjs(workspace.latest_build.deadline).tz(
-			dayjs.tz.guess(),
+	const stopTime = (
+		<span data-pixel="ignore">
+			{dayjs(requiredStopAt ?? deadline)
+				.local()
+				.format("MMMM D [at] h:mm A")}
+		</span>
+	);
+	const explanation =
+		change &&
+		deadlineChangeMessage(
+			change,
+			template,
+			requiredStopAt ? "the autostop deadline" : "this deadline",
 		);
-		const now = dayjs(workspace.latest_build.deadline);
-
-		if (activityStatus === "connected") {
-			const hasMaxDeadline = Boolean(workspace.latest_build.max_deadline);
-			const maxDeadline = dayjs(workspace.latest_build.max_deadline);
-			if (hasMaxDeadline && maxDeadline.isBefore(now.add(2, "hour"))) {
-				return {
-					message: "Required to stop soon",
-					tooltip: (
-						<>
-							<HelpPopoverTitle>Upcoming stop required</HelpPopoverTitle>
-							This workspace will be required to stop by{" "}
-							{dayjs(workspace.latest_build.max_deadline).format(
-								"MMMM D [at] h:mm A",
-							)}
-							. You can restart your workspace before then to avoid
-							interruption.
-						</>
-					),
-					danger: true,
-				};
-			}
-		}
-
-		if (isShuttingDown(workspace, deadline)) {
-			return {
-				message: "Workspace is shutting down",
-			};
-		}
-		let title = (
-			<HelpPopoverTitle>Template autostop requirement</HelpPopoverTitle>
+	let details: React.ReactNode;
+	if (requiredStopAt) {
+		details = (
+			<>
+				<HelpPopoverTitle>Upcoming stop required</HelpPopoverTitle>
+				This workspace must stop by {stopTime}. Restart it before then to avoid
+				interruption.
+			</>
 		);
-		let reason: React.ReactNode = ` because the ${template.display_name} template has an autostop requirement.`;
-		if (template.autostop_requirement && template.allow_user_autostop) {
-			title = <HelpPopoverTitle>Autostop schedule</HelpPopoverTitle>;
-			reason = (
-				<span data-pixel="ignore">
-					{" "}
-					because this workspace has enabled autostop. You can disable autostop
-					from this workspace&apos;s{" "}
-					<Link asChild showExternalIcon={false} size="sm" className="pl-0">
-						<RouterLink to="settings/schedule">schedule settings</RouterLink>
-					</Link>
-					.
-				</span>
-			);
-		}
-		return {
-			message: `Stop ${deadline.fromNow()}`,
-			tooltip: (
-				<span data-pixel="ignore">
-					{title}
-					This workspace will be stopped on{" "}
-					{deadline.format("MMMM D [at] h:mm A")}
-					{reason}
-				</span>
-			),
-			danger: isShutdownSoon(workspace),
-		};
+	} else if (
+		template.autostop_requirement &&
+		template.allow_user_autostop &&
+		autostopEnabled
+	) {
+		details = (
+			<>
+				<HelpPopoverTitle>Autostop schedule</HelpPopoverTitle>
+				This workspace will stop on {stopTime}. Select the deadline to open
+				schedule settings.
+			</>
+		);
+	} else {
+		details = (
+			<>
+				<HelpPopoverTitle>Template autostop requirement</HelpPopoverTitle>
+				Your template ({template.display_name || template.name}) requires this
+				workspace to stop on {stopTime}.
+			</>
+		);
 	}
-	if (!ttl || ttl < 1) {
-		// If the workspace is not on, and the ttl is 0 or undefined, then the
-		// workspace is set to manually shutdown.
-		return {
-			message: "Manual",
-		};
-	}
-	// The workspace has a ttl set, but is either in an unknown state or is
-	// not running. Therefore, we derive from workspace.ttl.
-	const duration = dayjs.duration(ttl, "milliseconds");
 	return {
-		message: `Stop ${duration.humanize()} after start`,
+		message: requiredStopAt
+			? "Required to stop soon"
+			: `Stop ${deadline.fromNow()}`,
+		tooltip: (
+			<>
+				{details}
+				{explanation && <span className="mt-2 block">{explanation}</span>}
+			</>
+		),
+		danger: Boolean(requiredStopAt) || deadlineIsSoon(deadline),
 	};
 };
+
+const maxNamedActivitySources = 3;
+const activitySourceListFormat = new Intl.ListFormat("en-US");
+const knownDeadlineSourceTypes: ReadonlySet<string> = new Set(
+	WorkspaceBuildDeadlineSourceTypes,
+);
+
+function activityNames(sources: WorkspaceBuildDeadlineChange["sources"]) {
+	// Different sessions can share a display name.
+	const names = new Set<string>();
+	for (const source of sources) {
+		if (knownDeadlineSourceTypes.has(source.type)) {
+			names.add(source.display_name);
+		}
+	}
+	const items = [...names].slice(0, maxNamedActivitySources);
+	if (names.size > items.length) {
+		items.push(`${names.size - items.length} more`);
+	}
+	return activitySourceListFormat.format(items);
+}
+
+/** Explains the last deadline change, or just when it happened if the reason is unknown. */
+export const deadlineChangeMessage = (
+	change: WorkspaceBuildDeadlineChange,
+	template: Pick<Template, "name" | "display_name">,
+	deadlineName = "this deadline",
+): string | undefined => {
+	if (!change.changed_at) {
+		return undefined;
+	}
+	const when = dayjs(change.changed_at).fromNow();
+	const actor = change.changed_by?.username ?? "A user";
+	switch (change.reason) {
+		case "build":
+			return change.changed_by
+				? `${change.changed_by.username} started this build ${when}.`
+				: undefined;
+		case "activity": {
+			const names = activityNames(change.sources) || "Activity";
+			return `${names} extended ${deadlineName} ${when}.`;
+		}
+		case "user_changed":
+			return `${actor} changed ${deadlineName} ${when}.`;
+		case "autostop_disabled":
+			return `${actor} turned off autostop ${when}.`;
+		case "template_schedule": {
+			const name = template.display_name || template.name;
+			return change.changed_by
+				? `${actor} changed the schedule for ${name} ${when}.`
+				: `The schedule for ${name} changed ${when}.`;
+		}
+		default:
+			return `${capitalize(deadlineName)} last changed ${when}.`;
+	}
+};
+
+const deadlineIsSoon = (deadline: Dayjs, now = dayjs()) =>
+	deadline.isBefore(now.add(1, "hour"));
 
 /** Whether the workspace's deadline is less than one hour away. */
 export const isShutdownSoon = (
@@ -183,8 +213,7 @@ export const isShutdownSoon = (
 	if (!deadline) {
 		return false;
 	}
-	const oneHour = 1000 * 60 * 60;
-	return dayjs(deadline).diff(now) < oneHour;
+	return deadlineIsSoon(dayjs(deadline), now);
 };
 
 /**

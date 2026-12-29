@@ -2,6 +2,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { act } from "react";
 import { API } from "#/api/api";
+import * as browserStreamsModule from "#/api/browserStreams";
 import type * as TypesGen from "#/api/typesGenerated";
 import { createDeferred } from "#/testHelpers/deferred";
 import {
@@ -39,7 +40,9 @@ async function connectWithInitialParameters(
 	parameters: readonly TypesGen.PreviewParameter[],
 ): Promise<void> {
 	await waitFor(() => {
-		expect(API.templateVersionDynamicParameters).toHaveBeenCalled();
+		expect(
+			browserStreamsModule.templateVersionDynamicParameters,
+		).toHaveBeenCalled();
 	});
 	await act(async () => {
 		mockPublisher.publishOpen(new Event("open"));
@@ -352,8 +355,12 @@ describe("WorkspaceParametersPage", () => {
 				MockPreviewParameter4,
 				MockPreviewParameter7,
 			]);
-			expect(API.templateVersionDynamicParameters).toHaveBeenCalledTimes(1);
-			expect(API.templateVersionDynamicParameters).toHaveBeenCalledWith(
+			expect(
+				browserStreamsModule.templateVersionDynamicParameters,
+			).toHaveBeenCalledTimes(1);
+			expect(
+				browserStreamsModule.templateVersionDynamicParameters,
+			).toHaveBeenCalledWith(
 				expectedVersionId,
 				workspace.owner_id,
 				expect.anything(),

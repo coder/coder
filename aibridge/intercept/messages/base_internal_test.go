@@ -190,7 +190,7 @@ func TestAWSBedrockValidation(t *testing.T) {
 			base := &interceptionBase{
 				bedrock: NewBedrockRuntime(tt.cfg, credentials.NewStaticCredentialsProvider("test-key", "test-secret", "")),
 			}
-			opts, err := base.withBedrockInvokeModelOptions(context.Background())
+			opts, err := base.withBedrockOptions(t.Context(), "")
 
 			if tt.expectError {
 				require.Error(t, err)
@@ -201,18 +201,6 @@ func TestAWSBedrockValidation(t *testing.T) {
 			}
 		})
 	}
-}
-
-// TestAWSBedrockOptionsRequireRuntime verifies that option assembly fails when
-// the Bedrock runtime was not set. This should never happen in practice, since
-// withBedrockInvokeModelOptions is only called when i.bedrock != nil.
-func TestAWSBedrockOptionsRequireRuntime(t *testing.T) {
-	t.Parallel()
-
-	base := &interceptionBase{}
-	_, err := base.withBedrockInvokeModelOptions(context.Background())
-	require.Error(t, err)
-	require.Contains(t, err.Error(), "nil bedrock runtime")
 }
 
 // TestModelForBedrockInvokeModel covers the split between the invocation target
@@ -1634,7 +1622,7 @@ func TestAWSMantleOptionsValidation(t *testing.T) {
 			base := &interceptionBase{
 				bedrock: NewBedrockRuntime(tt.cfg, credentials.NewStaticCredentialsProvider("test-key", "test-secret", "")),
 			}
-			opts, err := base.withBedrockMantleOptions(t.Context())
+			opts, err := base.withBedrockOptions(t.Context(), "")
 			if tt.errorMsg != "" {
 				require.Error(t, err)
 				require.Contains(t, err.Error(), tt.errorMsg)
@@ -1846,43 +1834,38 @@ func TestBedrockInvokeModelBearerMiddleware(t *testing.T) {
 func TestWithBedrockBYOKOptions(t *testing.T) {
 	t.Parallel()
 
+	failingCreds := aws.CredentialsProviderFunc(func(context.Context) (aws.Credentials, error) {
+		return aws.Credentials{}, xerrors.New("AWS credentials must not be resolved for BYOK")
+	})
+
 	t.Run("InvokeModelOK", func(t *testing.T) {
 		t.Parallel()
-		base := &interceptionBase{bedrock: &BedrockRuntime{Cfg: config.AWSBedrock{
+		base := &interceptionBase{bedrock: NewBedrockRuntime(config.AWSBedrock{
 			Region:         "us-east-1",
 			Model:          "anthropic.claude-x",
 			SmallFastModel: "anthropic.claude-haiku",
-		}}}
-		opts, err := base.withBedrockInvokeModelBYOKOptions("tok")
+		}, failingCreds)}
+		opts, err := base.withBedrockOptions(t.Context(), "tok")
 		require.NoError(t, err)
 		require.NotEmpty(t, opts)
 	})
 
 	t.Run("MantleOK", func(t *testing.T) {
 		t.Parallel()
-		base := &interceptionBase{bedrock: &BedrockRuntime{Cfg: config.AWSBedrock{
+		base := &interceptionBase{bedrock: NewBedrockRuntime(config.AWSBedrock{
 			Region:   "us-east-1",
 			BaseURL:  "https://bedrock-mantle.us-east-1.api.aws/anthropic",
 			Protocol: config.BedrockProtocolMantle,
-		}}}
-		opts, err := base.withBedrockMantleBYOKOptions("tok")
+		}, failingCreds)}
+		opts, err := base.withBedrockOptions(t.Context(), "tok")
 		require.NoError(t, err)
 		require.NotEmpty(t, opts)
-	})
-
-	t.Run("NilRuntime", func(t *testing.T) {
-		t.Parallel()
-		base := &interceptionBase{}
-		_, err := base.withBedrockInvokeModelBYOKOptions("tok")
-		require.ErrorContains(t, err, "nil bedrock runtime")
-		_, err = base.withBedrockMantleBYOKOptions("tok")
-		require.ErrorContains(t, err, "nil bedrock runtime")
 	})
 
 	t.Run("InvalidConfig", func(t *testing.T) {
 		t.Parallel()
 		base := &interceptionBase{bedrock: &BedrockRuntime{Cfg: config.AWSBedrock{}}}
-		_, err := base.withBedrockInvokeModelBYOKOptions("tok")
+		_, err := base.withBedrockOptions(t.Context(), "tok")
 		require.Error(t, err)
 	})
 }

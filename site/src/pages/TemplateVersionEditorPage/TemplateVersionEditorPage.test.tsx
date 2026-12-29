@@ -5,6 +5,7 @@ import { QueryClient } from "react-query";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { AppProviders } from "#/AppProviders";
 import * as apiModule from "#/api/api";
+import * as browserStreamsModule from "#/api/browserStreams";
 import { templateVersionVariablesKey } from "#/api/queries/templates";
 import type { TemplateVersion } from "#/api/typesGenerated";
 import { RequireAuth } from "#/contexts/auth/RequireAuth";
@@ -79,16 +80,17 @@ const buildTemplateVersion = async (
 		},
 	});
 	vi.spyOn(API, "getTemplateVersionByName").mockResolvedValue(templateVersion);
-	vi.spyOn(apiModule, "watchBuildLogsByTemplateVersionId").mockImplementation(
-		(_, options) => {
-			options.onMessage(MockWorkspaceBuildLogs[0]);
-			options.onDone?.();
-			const wsMock = {
-				close: vi.fn(),
-			} as unknown;
-			return wsMock as WebSocket;
-		},
-	);
+	vi.spyOn(
+		browserStreamsModule,
+		"watchBuildLogsByTemplateVersionId",
+	).mockImplementation((_, options) => {
+		options.onMessage(MockWorkspaceBuildLogs[0]);
+		options.onDone?.();
+		const wsMock = {
+			close: vi.fn(),
+		} as unknown;
+		return wsMock as WebSocket;
+	});
 	const buildButton = within(topbar).getByRole("button", {
 		name: "Build",
 	});

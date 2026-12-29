@@ -2,6 +2,7 @@ package provider
 
 import (
 	"net/http"
+	"net/url"
 	"regexp"
 
 	"go.opentelemetry.io/otel/trace"
@@ -30,6 +31,29 @@ var ErrUnknownRoute = xerrors.New("unknown route")
 // transport, so BYOK and centralized keys still take precedence.
 type PassthroughTransportWrapper interface {
 	WrapPassthroughTransport(inner http.RoundTripper) http.RoundTripper
+}
+
+// Route is a provider route, relative to the provider's RoutePrefix().
+type Route struct {
+	// Method limits the route to one HTTP method. Empty accepts any method.
+	// As in [http.ServeMux], GET also accepts HEAD.
+	Method string
+	// Path is an [http.ServeMux]-compatible path.
+	// See https://pkg.go.dev/net/http#hdr-Patterns-ServeMux.
+	Path string
+}
+
+// MountPattern returns the [http.ServeMux] pattern that mounts the route under
+// prefix.
+func (r Route) MountPattern(prefix string) (string, error) {
+	pattern, err := url.JoinPath(prefix, r.Path)
+	if err != nil {
+		return "", err
+	}
+	if r.Method != "" {
+		pattern = r.Method + " " + pattern
+	}
+	return pattern, nil
 }
 
 // ErrNoCredential is returned when a request has no usable BYOK credential
@@ -103,13 +127,10 @@ type Provider interface {
 	// BridgedRoutes returns a slice of [http.ServeMux]-compatible routes which will have special handling.
 	// See https://pkg.go.dev/net/http#hdr-Patterns-ServeMux.
 	BridgedRoutes() []string
-	// PassthroughRoutes returns a slice of [http.ServeMux]-compatible* routes which are
-	// not currently intercepted and must be handled by the upstream directly. Providers
-	// using centralized credentials should restrict these routes to known-safe operations.
-	//
-	// * only path routes can be specified, not ones containing HTTP methods. (i.e. GET /route).
-	// By default, these passthrough routes will accept any HTTP method.
-	PassthroughRoutes() []string
+	// PassthroughRoutes returns the routes which are not currently intercepted and
+	// must be handled by the upstream directly. Providers using centralized
+	// credentials should restrict these routes to known-safe operations.
+	PassthroughRoutes() []Route
 
 	// AuthHeader returns the name of the header which the provider expects to find its authentication
 	// token in.

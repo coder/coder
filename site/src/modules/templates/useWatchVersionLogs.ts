@@ -1,5 +1,5 @@
 import { useEffect, useEffectEvent, useState } from "react";
-import { watchBuildLogsByTemplateVersionId } from "#/api/api";
+import { watchBuildLogsByTemplateVersionId } from "#/api/browserStreams";
 import type { ProvisionerJobLog, TemplateVersion } from "#/api/typesGenerated";
 export const useWatchVersionLogs = (
 	templateVersion: TemplateVersion | undefined,

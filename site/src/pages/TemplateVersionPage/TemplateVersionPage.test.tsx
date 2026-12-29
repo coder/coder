@@ -1,4 +1,5 @@
 import { screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import {
 	renderWithAuth,
 	waitForLoaderToBeRemoved,
@@ -19,6 +20,7 @@ const TERRAFORM_FILENAME = "main.tf";
 const README_FILENAME = "readme.md";
 const TEMPLATE_VERSION_FILES = {
 	[TERRAFORM_FILENAME]: "{}",
+	"build/Dockerfile": "FROM scratch",
 	[README_FILENAME]: "Readme",
 };
 
@@ -40,6 +42,29 @@ const setup = async () => {
 
 describe("TemplateVersionPage", () => {
 	beforeEach(setup);
+
+	it("scrolls smoothly each time a file is selected", async () => {
+		const user = userEvent.setup();
+		const originalURL = window.location.href;
+		const scrollIntoView = vi.mocked(HTMLElement.prototype.scrollIntoView);
+		try {
+			const file = screen.getByRole("button", { name: /Dockerfile$/ });
+			await user.click(file);
+			await user.click(file);
+
+			expect(window.location.hash).toBe("#build/Dockerfile");
+			expect(scrollIntoView.mock.instances).toEqual([
+				expect.objectContaining({ id: "build/Dockerfile" }),
+				expect.objectContaining({ id: "build/Dockerfile" }),
+			]);
+			expect(scrollIntoView.mock.calls).toEqual([
+				[{ behavior: "smooth", block: "start" }],
+				[{ behavior: "smooth", block: "start" }],
+			]);
+		} finally {
+			window.history.replaceState(window.history.state, "", originalURL);
+		}
+	});
 
 	it("shows files", () => {
 		const files = screen.getByTestId("template-files-content");

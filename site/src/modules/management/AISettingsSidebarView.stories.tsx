@@ -361,6 +361,7 @@ export const InstructionsForOrganizationAdmin: Story = {
 	args: {
 		permissions: MockNoPermissions,
 		canAccessOrganizationModels: true,
+		canAccessCoderAgents: true,
 		canViewOrganizationInstructions: true,
 	},
 	parameters: {

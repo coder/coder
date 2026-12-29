@@ -17,10 +17,9 @@ export const DIFFS_GIT_COLOR_STYLE = {
 };
 
 /**
- * Removes the blend `@pierre/diffs` applies between changed-line backgrounds
- * and the code background, so the `surface-git-*` tokens render as defined,
- * and keeps hover tinting changed lines like context lines. Relies on the
- * library's internal `--mix-*` variables (checked against 1.5.1).
+ * Keeps `surface-git-*` backgrounds unblended on changed lines and matches
+ * the hover tint of context lines. Relies on internal `--mix-*` variables
+ * checked against `@pierre/diffs` 1.7.3.
  */
 export const DIFFS_GIT_COLOR_CSS = [
 	"[data-line-type='change-addition'], [data-line-type='change-deletion'] {",

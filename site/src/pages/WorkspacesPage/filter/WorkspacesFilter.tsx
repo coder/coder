@@ -43,7 +43,8 @@ export const WorkspacesFilter: React.FC<WorkspaceFilterProps> = ({
 	// TODO(CLIENT-421 follow-up): `viewDeploymentConfig` is the wrong capability
 	// for listing users. It is carried over from the legacy page; replace it with
 	// a list-users capability check. Users without it still get an Owner
-	// category scoped to themselves (below) so `user:me` keeps working.
+	// category scoped to themselves (below) so `owner:me` and `user:me` keep
+	// working.
 	const canListUsers = permissions.viewDeploymentConfig;
 	const canFilterDormant =
 		entitlements.features.advanced_template_scheduling.enabled;
@@ -51,7 +52,7 @@ export const WorkspacesFilter: React.FC<WorkspaceFilterProps> = ({
 
 	const categories = useMemo(() => {
 		// Always expose Owner so `owner` and `user` stay recognized chip keys and
-		// the page's default `user:me` renders as a chip rather than free text.
+		// the page's default `owner:me` renders as a chip rather than free text.
 		// Users who cannot list others only see themselves.
 		const next: FilterCategory[] = [
 			{

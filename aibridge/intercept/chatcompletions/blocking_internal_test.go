@@ -84,7 +84,7 @@ func TestBlockingSendsPreservedCacheControlUpstream(t *testing.T) {
 	interceptor := NewBlockingInterceptor(
 		uuid.New(),
 		&req,
-		intercept.Config{BaseURL: upstream.URL},
+		intercept.Config{BaseURL: upstream.URL, HTTPClient: upstream.Client()},
 		credential.BYOK{Secret: "test-key", Header: aibheaders.AuthHeaderAuthorization},
 		httpReq.Header,
 		otel.Tracer("test"),

@@ -602,29 +602,41 @@ func (r *RootCmd) workspaceAgent() *serpent.Command {
 }
 
 func ServeHandler(ctx context.Context, logger slog.Logger, handler http.Handler, addr, name string) (closeFunc func()) {
-	// ReadHeaderTimeout is purposefully not enabled. It caused some issues with
-	// websockets over the dev tunnel.
-	// See: https://github.com/coder/coder/pull/3730
-	//nolint:gosec
-	srv := &http.Server{
-		Addr:    addr,
-		Handler: handler,
-	}
+	//nolint:gosec // ReadHeaderTimeout breaks WebSockets over the dev tunnel (see #3730).
+	srv := &http.Server{Addr: addr, Handler: handler}
 	go func() {
 		ln, err := net.Listen("tcp", addr)
 		if err != nil {
 			logger.Error(ctx, "http server listen", slog.F("name", name), slog.F("addr", addr), slog.Error(err))
 			return
 		}
-		defer ln.Close()
-		logger.Info(ctx, "http server listening", slog.F("addr", ln.Addr()), slog.F("name", name))
-		if err := srv.Serve(ln); err != nil && !xerrors.Is(err, http.ErrServerClosed) {
-			logger.Error(ctx, "http server serve", slog.F("addr", ln.Addr()), slog.F("name", name), slog.Error(err))
-		}
+		serveListener(ctx, logger, srv, ln, name)
 	}()
 
 	return func() {
 		_ = srv.Close()
+	}
+}
+
+// listenAndServeHandler is like ServeHandler, but binds addr before it
+// returns so the caller can fail when the address is unavailable.
+func listenAndServeHandler(ctx context.Context, logger slog.Logger, handler http.Handler, addr, name string) (closeFunc func(), err error) {
+	ln, err := net.Listen("tcp", addr)
+	if err != nil {
+		return nil, err
+	}
+	srv := &http.Server{Addr: addr, Handler: handler, ReadHeaderTimeout: 10 * time.Second}
+	go serveListener(ctx, logger, srv, ln, name)
+	return func() {
+		_ = srv.Close()
+	}, nil
+}
+
+func serveListener(ctx context.Context, logger slog.Logger, srv *http.Server, ln net.Listener, name string) {
+	defer ln.Close()
+	logger.Info(ctx, "http server listening", slog.F("addr", ln.Addr()), slog.F("name", name))
+	if err := srv.Serve(ln); err != nil && !xerrors.Is(err, http.ErrServerClosed) {
+		logger.Error(ctx, "http server serve", slog.F("addr", ln.Addr()), slog.F("name", name), slog.Error(err))
 	}
 }
 

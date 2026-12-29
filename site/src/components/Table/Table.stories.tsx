@@ -7,6 +7,7 @@ import {
 	TableHead,
 	TableHeader,
 	TableRow,
+	TableRowLink,
 } from "./Table";
 
 const invoices = [
@@ -120,8 +121,12 @@ export const ClickableRowKeyboardFocus: Story = {
 		children: (
 			<TableBody>
 				{invoices.slice(0, 3).map((invoice) => (
-					<TableRow key={invoice.invoice} hover role="button" tabIndex={0}>
-						<TableCell className="font-medium">{invoice.invoice}</TableCell>
+					<TableRow key={invoice.invoice} hover>
+						<TableCell className="font-medium">
+							<TableRowLink to={invoice.invoice}>
+								{invoice.invoice}
+							</TableRowLink>
+						</TableCell>
 						<TableCell>{invoice.paymentStatus}</TableCell>
 					</TableRow>
 				))}

@@ -12,6 +12,9 @@ We believe our users should have the right to know what we collect, why we colle
 
 You can turn telemetry on or off using either the `CODER_TELEMETRY_ENABLE=[true|false]` environment variable or the `--telemetry=[true|false]` command-line flag.
 
+The `coder server migration-preflight-check` command sends a short summary to Coder, including whether the check succeeded and the migration version numbers, only when telemetry is turned on for the deployment.
+To turn off telemetry for this command only, pass `--telemetry=false`.
+
 <a id="what-we-collect"></a>
 
 ## What telemetry we collect

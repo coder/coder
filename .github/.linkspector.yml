@@ -48,6 +48,12 @@ ignorePatterns:
   # IPs and headless Chrome. Pair Red Hat links with an equivalent OKD
   # (docs.okd.io) link so the content is still checked.
   - pattern: "docs.redhat.com"
+  # ironbank.dso.mil resets connections from automated requests.
+  - pattern: "ironbank.dso.mil"
+  # jwt.ms returns 403 or closes the connection for automated requests.
+  - pattern: "jwt.ms"
+  # trust.coder.com returns 403 from GitHub runner IPs.
+  - pattern: "trust.coder.com"
   # AWS Bedrock base URL appears as an illustrative <region> placeholder in
   # the generated configuration reference, not as a live link.
   - pattern: "bedrock-runtime"

@@ -179,6 +179,7 @@ const longLineCodeBlockMarkdown = [
 export const LongLineFencedBlock: Story = {
 	args: {
 		children: longLineCodeBlockMarkdown,
+		className: "max-w-3xl",
 	},
 	play: async ({ canvasElement }) => {
 		// The fenced block renders asynchronously inside the FileViewer
@@ -465,6 +466,38 @@ export const LongFormReadability: Story = {
 
 export const LongFormReadabilityLight: Story = {
 	...LongFormReadability,
+	globals: {
+		theme: "light",
+	},
+};
+
+const sectionedResponseMarkdown = [
+	"### Release and backport strategy",
+	"",
+	"- **On `main`:** Ship layer 1 and layer 2",
+	"- **Backports (supported release branches):**",
+	"  - **Layer 1** applies to any release branch that includes #26204 (`EffectiveHost`), since variant 3 affects deployments without previews",
+	"  - **Layer 2A** can be backported cleanly to any branch with `open-preview`",
+	"- **Future minor release:** flip `--proxy-forwarded-host-mode` default from `auto` to `never`",
+	"",
+	"### Structural follow-up",
+	"",
+	"The underlying amplifier is the wildcard-domain cookie (`coder_subdomain_app_session_token`), which browsers send to every subdomain app, so `auto`, `never`, and `always` all need coverage.",
+].join("\n");
+
+export const SectionedResponse: Story = {
+	args: { children: sectionedResponseMarkdown },
+	decorators: [
+		(Story) => (
+			<div className="max-w-2xl">
+				<Story />
+			</div>
+		),
+	],
+};
+
+export const SectionedResponseLight: Story = {
+	...SectionedResponse,
 	globals: {
 		theme: "light",
 	},

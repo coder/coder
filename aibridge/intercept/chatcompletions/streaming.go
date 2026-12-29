@@ -250,7 +250,7 @@ func (i *StreamingInterception) ProcessRequest(w http.ResponseWriter, r *http.Re
 			// Marshal and relay chunk to client.
 			payload, err := i.marshalChunk(&chunk, i.ID(), processor, cumulativeUsage)
 			if err != nil {
-				logger.Warn(ctx, "failed to marshal chunk", slog.Error(err), slog.F("chunk", chunk.RawJSON()))
+				logger.Warn(ctx, "failed to marshal chunk", slog.Error(err), slog.F("chunk_id", chunk.ID), slog.F("chunk_bytes", len(chunk.RawJSON())))
 				lastErr = xerrors.Errorf("marshal chunk: %w", err)
 				break
 			}
@@ -654,7 +654,7 @@ func (s *streamProcessor) accumulateForRecording(chunk openai.ChatCompletionChun
 
 func (s *streamProcessor) processUpstream(chunk openai.ChatCompletionChunk) bool {
 	if !s.acc.AddChunk(chunk) {
-		s.logger.Debug(s.ctx, "failed to accumulate chunk", slog.F("chunk", chunk.RawJSON()))
+		s.logger.Debug(s.ctx, "failed to accumulate chunk", slog.F("chunk_id", chunk.ID), slog.F("chunk_bytes", len(chunk.RawJSON())))
 		// Potentially not fatal, move along in best effort...
 	}
 

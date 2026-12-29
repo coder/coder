@@ -19,6 +19,7 @@ import {
 	ComboboxButton,
 	ComboboxContent,
 	ComboboxItem,
+	ComboboxList,
 	ComboboxTrigger,
 } from "#/components/Combobox/Combobox";
 import { ExternalImage } from "#/components/ExternalImage/ExternalImage";
@@ -724,21 +725,23 @@ export const CreateWorkspacePageView: React.FC<
 													/>
 												</ComboboxTrigger>
 												<ComboboxContent align="start">
-													{presetOptions.map((preset) => (
-														<ComboboxItem
-															key={preset.value}
-															value={preset.value}
-														>
-															{preset.icon && (
-																<ExternalImage
-																	src={preset.icon}
-																	alt={preset.label}
-																	className="size-4"
-																/>
-															)}
-															{preset.label}
-														</ComboboxItem>
-													))}
+													<ComboboxList label="Presets">
+														{presetOptions.map((preset) => (
+															<ComboboxItem
+																key={preset.value}
+																value={preset.value}
+															>
+																{preset.icon && (
+																	<ExternalImage
+																		src={preset.icon}
+																		alt={preset.label}
+																		className="size-4"
+																	/>
+																)}
+																{preset.label}
+															</ComboboxItem>
+														))}
+													</ComboboxList>
 												</ComboboxContent>
 											</Combobox>
 										</div>
