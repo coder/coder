@@ -52,6 +52,19 @@ func TestExecuteBasic(t *testing.T) {
 	require.Equal(t, "hello", log.Output)
 }
 
+func TestInitCronDescriptor(t *testing.T) {
+	t.Parallel()
+	runner := setup(t, nil)
+	defer runner.Close()
+	aAPI := agenttest.NewFakeAgentAPI(t, testutil.Logger(t), nil, nil)
+	err := runner.Init([]codersdk.WorkspaceAgentScript{{
+		LogSourceID: uuid.New(),
+		Script:      "echo hello",
+		Cron:        "@hourly",
+	}}, aAPI.ScriptCompleted)
+	require.NoError(t, err)
+}
+
 func TestScriptStartErrors(t *testing.T) {
 	t.Parallel()
 	if runtime.GOOS != "linux" {
