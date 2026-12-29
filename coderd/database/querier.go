@@ -123,6 +123,7 @@ type sqlcQuerier interface {
 	CleanTailnetTunnels(ctx context.Context) error
 	CleanupDeletedMCPServerIDsFromChats(ctx context.Context) error
 	ClearChatDiffStatusPR(ctx context.Context, arg ClearChatDiffStatusPRParams) error
+	ClearTemplateDraftHandEdited(ctx context.Context, chatID uuid.UUID) error
 	// Drops the values of every live row that belongs to an earlier build of the
 	// workspace (lower build number than the given build), keeping the rows so
 	// the history of which secrets earlier builds received stays inspectable.
@@ -133,6 +134,9 @@ type sqlcQuerier interface {
 	// Drops the values of every live row of the workspace, keeping the rows as
 	// history. Used when the workspace is deleted.
 	ClearWorkspaceSecretsByWorkspaceID(ctx context.Context, workspaceID uuid.UUID) error
+	// Closes the draft once it is published. No row is returned when it was
+	// already closed.
+	CloseTemplateDraft(ctx context.Context, arg CloseTemplateDraftParams) (TemplateDraft, error)
 	CountAIBridgeSessions(ctx context.Context, arg CountAIBridgeSessionsParams) (int64, error)
 	// Counts the chats that an automation created, with their sub-agent chats,
 	// that are still working: not archived, and not idle in waiting or error. A
@@ -887,9 +891,10 @@ type sqlcQuerier interface {
 	GetMCPServerUserToken(ctx context.Context, arg GetMCPServerUserTokenParams) (MCPServerUserToken, error)
 	GetMCPServerUserTokenByID(ctx context.Context, id uuid.UUID) (MCPServerUserToken, error)
 	GetMCPServerUserTokensByUserID(ctx context.Context, userID uuid.UUID) ([]MCPServerUserToken, error)
-	// Returns the import job of the newest check that ran on the given files of
-	// a template. A check runs in a hidden version, and its job holds the
-	// archive it ran on.
+	// Returns the import job of the newest check that the owner of a chat ran
+	// on the given files of a template. A check runs in a hidden version, and
+	// its job holds the archive it ran on. Hidden versions can only be read by
+	// the user who made them, so a check of another user is left out.
 	GetNewestTemplateDraftCheckJobID(ctx context.Context, arg GetNewestTemplateDraftCheckJobIDParams) (uuid.UUID, error)
 	// Must be called from within a transaction. The row lock is released
 	// when the transaction ends.
@@ -1738,6 +1743,9 @@ type sqlcQuerier interface {
 	// place. Callers must hold the per-user pin lock, or two new pins could
 	// take the same position.
 	PinChatProject(ctx context.Context, arg PinChatProjectParams) error
+	// Turns the hidden version of a passed check into a normal version. No row
+	// is returned when the version is not hidden.
+	PublishHiddenTemplateVersion(ctx context.Context, arg PublishHiddenTemplateVersionParams) (uuid.UUID, error)
 	ReduceWorkspaceAgentShareLevelToAuthenticatedByTemplate(ctx context.Context, templateID uuid.UUID) error
 	RegisterWorkspaceProxy(ctx context.Context, arg RegisterWorkspaceProxyParams) (WorkspaceProxy, error)
 	ReindexStaleChatMessagesSearchTsv(ctx context.Context, batchSize int32) (int64, error)
@@ -1795,6 +1803,12 @@ type sqlcQuerier interface {
 	// unchanged, and a stricter non-zero idle timeout is kept. The CTE reads the
 	// settings before set_config changes them.
 	SetQuotaCommitTimeouts(ctx context.Context, arg SetQuotaCommitTimeoutsParams) (SetQuotaCommitTimeoutsRow, error)
+	// Stores files the user edited by hand as the accepted files. It applies
+	// only when the draft still holds the accepted files the caller read and no
+	// proposal waits. No row is returned otherwise.
+	SetTemplateDraftAcceptedFiles(ctx context.Context, arg SetTemplateDraftAcceptedFilesParams) (TemplateDraft, error)
+	// Records the newest check and the fingerprint of the files it runs on.
+	SetTemplateDraftCheck(ctx context.Context, arg SetTemplateDraftCheckParams) error
 	// Stores a proposal only when the draft still holds the proposal the caller
 	// read, which is NULL when the caller expects none to wait. No row is
 	// returned when another writer changed it first.

@@ -21,7 +21,9 @@ import (
 	"github.com/coder/coder/v2/coderd/aibridgedtest"
 	"github.com/coder/coder/v2/coderd/audit"
 	"github.com/coder/coder/v2/coderd/coderdtest"
+	"github.com/coder/coder/v2/coderd/database/dbauthz"
 	"github.com/coder/coder/v2/coderd/rbac"
+	"github.com/coder/coder/v2/coderd/x/aitemplate"
 	"github.com/coder/coder/v2/coderd/x/chatd"
 	"github.com/coder/coder/v2/codersdk"
 	"github.com/coder/coder/v2/testutil"
@@ -197,6 +199,49 @@ func (s *Scenario) OpenSession(u *User, templateID uuid.UUID) codersdk.Chat {
 	require.NoError(s.t, err)
 	s.Recorder.Record(recordTest, "%s opened session %s on template %s", u.Username, chat.ID, templateID)
 	return chat
+}
+
+// OpenSessionDirectly makes a chat a template writing chat without the
+// checks of chat creation. It stands for a session that was opened before
+// the deployment turned template writing off.
+func (s *Scenario) OpenSessionDirectly(u *User, templateID uuid.UUID) codersdk.Chat {
+	s.t.Helper()
+	ctx := testutil.Context(s.t, testutil.WaitLong)
+	chat, err := u.Chats.CreateChat(ctx, codersdk.CreateChatRequest{
+		OrganizationID: s.OrgID,
+		ModelConfigID:  &s.chatModel.ID,
+	})
+	require.NoError(s.t, err)
+	userCtx := dbauthz.As(ctx, coderdtest.AuthzUserSubject(u.User))
+	template, err := s.API.Database.GetTemplateByID(userCtx, templateID)
+	require.NoError(s.t, err)
+	drafts := &aitemplate.Drafts{DB: s.API.Database, Pubsub: s.API.Pubsub, Logger: s.API.Logger}
+	_, err = drafts.Open(userCtx, s.API.Database, chat.ID, template)
+	require.NoError(s.t, err)
+	s.Recorder.Record(recordTest, "%s got session %s on template %s, written directly", u.Username, chat.ID, templateID)
+	return chat
+}
+
+// RemoveChatModel deletes the chat model that New created, and leaves its
+// provider.
+func (s *Scenario) RemoveChatModel() {
+	s.t.Helper()
+	ctx := testutil.Context(s.t, testutil.WaitLong)
+	require.NoError(s.t, s.Owner.Client.DeleteChatModel(ctx, s.OrgID, s.chatModel.ID))
+	s.Recorder.Record(recordTest, "removed the chat model")
+}
+
+// RemoveAIProviders deletes every AI provider, which also leaves no usable
+// chat model.
+func (s *Scenario) RemoveAIProviders() {
+	s.t.Helper()
+	ctx := testutil.Context(s.t, testutil.WaitLong)
+	providers, err := s.Owner.Client.AIProviders(ctx, codersdk.AIProvidersFilter{})
+	require.NoError(s.t, err)
+	for _, provider := range providers {
+		require.NoError(s.t, s.Owner.Client.DeleteAIProvider(ctx, provider.ID.String()))
+	}
+	s.Recorder.Record(recordTest, "removed %d AI providers", len(providers))
 }
 
 // StartSession creates a template writing chat with a first prompt.

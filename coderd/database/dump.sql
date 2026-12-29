@@ -3867,7 +3867,12 @@ CREATE TABLE template_drafts (
     accepted_file_id uuid NOT NULL,
     proposal_file_id uuid,
     created_at timestamp with time zone NOT NULL,
-    updated_at timestamp with time zone NOT NULL
+    updated_at timestamp with time zone NOT NULL,
+    check_job_id uuid,
+    check_fingerprint text DEFAULT ''::text NOT NULL,
+    hand_edited boolean DEFAULT false NOT NULL,
+    published_version_id uuid,
+    closed_at timestamp with time zone
 );
 
 COMMENT ON TABLE template_drafts IS 'The working copy of a template that a chat edits before a new version is published.';
@@ -3877,6 +3882,16 @@ COMMENT ON COLUMN template_drafts.base_version_id IS 'The template version the d
 COMMENT ON COLUMN template_drafts.accepted_file_id IS 'Archive of the files the user has accepted so far.';
 
 COMMENT ON COLUMN template_drafts.proposal_file_id IS 'Archive of the files with a change that waits for the user to accept or reject it. NULL when nothing waits.';
+
+COMMENT ON COLUMN template_drafts.check_job_id IS 'The import job of the newest check on this draft.';
+
+COMMENT ON COLUMN template_drafts.check_fingerprint IS 'Fingerprint of the files the newest check ran on. Only files with this fingerprint may be published, and only when the check passed.';
+
+COMMENT ON COLUMN template_drafts.hand_edited IS 'True after the user changed the accepted files directly, until the agent has read the files again.';
+
+COMMENT ON COLUMN template_drafts.published_version_id IS 'The template version this draft was published as.';
+
+COMMENT ON COLUMN template_drafts.closed_at IS 'Set when the draft is published. A closed draft cannot change.';
 
 CREATE TABLE template_usage_stats (
     start_time timestamp with time zone NOT NULL,
@@ -6556,7 +6571,13 @@ ALTER TABLE ONLY template_drafts
     ADD CONSTRAINT template_drafts_chat_id_fkey FOREIGN KEY (chat_id) REFERENCES chats(id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED;
 
 ALTER TABLE ONLY template_drafts
+    ADD CONSTRAINT template_drafts_check_job_id_fkey FOREIGN KEY (check_job_id) REFERENCES provisioner_jobs(id) ON DELETE SET NULL;
+
+ALTER TABLE ONLY template_drafts
     ADD CONSTRAINT template_drafts_proposal_file_id_fkey FOREIGN KEY (proposal_file_id) REFERENCES files(id);
+
+ALTER TABLE ONLY template_drafts
+    ADD CONSTRAINT template_drafts_published_version_id_fkey FOREIGN KEY (published_version_id) REFERENCES template_versions(id) ON DELETE SET NULL;
 
 ALTER TABLE ONLY template_drafts
     ADD CONSTRAINT template_drafts_template_id_fkey FOREIGN KEY (template_id) REFERENCES templates(id) ON DELETE CASCADE;

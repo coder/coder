@@ -32,6 +32,7 @@ SET
 WHERE
 	chat_id = @chat_id
 	AND proposal_file_id IS NOT DISTINCT FROM sqlc.narg('expected_proposal_file_id') :: uuid
+	AND closed_at IS NULL
 RETURNING *;
 
 -- name: ResolveTemplateDraftProposal :one
@@ -49,20 +50,75 @@ SET
 WHERE
 	chat_id = @chat_id
 	AND proposal_file_id IS NOT NULL
+	AND closed_at IS NULL
+RETURNING *;
+
+-- name: SetTemplateDraftAcceptedFiles :one
+-- Stores files the user edited by hand as the accepted files. It applies
+-- only when the draft still holds the accepted files the caller read and no
+-- proposal waits. No row is returned otherwise.
+UPDATE
+	template_drafts
+SET
+	accepted_file_id = @accepted_file_id :: uuid,
+	hand_edited = true,
+	updated_at = @updated_at
+WHERE
+	chat_id = @chat_id
+	AND accepted_file_id = @expected_accepted_file_id :: uuid
+	AND proposal_file_id IS NULL
+	AND closed_at IS NULL
+RETURNING *;
+
+-- name: SetTemplateDraftCheck :exec
+-- Records the newest check and the fingerprint of the files it runs on.
+UPDATE
+	template_drafts
+SET
+	check_job_id = @check_job_id :: uuid,
+	check_fingerprint = @check_fingerprint,
+	updated_at = @updated_at
+WHERE
+	chat_id = @chat_id;
+
+-- name: ClearTemplateDraftHandEdited :exec
+UPDATE
+	template_drafts
+SET
+	hand_edited = false
+WHERE
+	chat_id = @chat_id;
+
+-- name: CloseTemplateDraft :one
+-- Closes the draft once it is published. No row is returned when it was
+-- already closed.
+UPDATE
+	template_drafts
+SET
+	published_version_id = @published_version_id :: uuid,
+	closed_at = @closed_at :: timestamptz,
+	updated_at = @closed_at :: timestamptz
+WHERE
+	chat_id = @chat_id
+	AND closed_at IS NULL
 RETURNING *;
 
 -- name: GetNewestTemplateDraftCheckJobID :one
--- Returns the import job of the newest check that ran on the given files of
--- a template. A check runs in a hidden version, and its job holds the
--- archive it ran on.
+-- Returns the import job of the newest check that the owner of a chat ran
+-- on the given files of a template. A check runs in a hidden version, and
+-- its job holds the archive it ran on. Hidden versions can only be read by
+-- the user who made them, so a check of another user is left out.
 SELECT
 	provisioner_jobs.id
 FROM
 	template_versions
 JOIN
 	provisioner_jobs ON provisioner_jobs.id = template_versions.job_id
+JOIN
+	chats ON chats.owner_id = template_versions.created_by
 WHERE
-	template_versions.template_id = @template_id :: uuid
+	chats.id = @chat_id :: uuid
+	AND template_versions.template_id = @template_id :: uuid
 	AND template_versions.hidden
 	AND provisioner_jobs.file_id = @file_id :: uuid
 ORDER BY

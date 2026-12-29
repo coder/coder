@@ -3166,5 +3166,8 @@
     {"kind":"CREATE TABLE","table":"template_drafts"},
     {"kind":"CREATE INDEX","table":"template_drafts"},
     {"kind":"ALTER TABLE","table":"template_drafts"}
+  ],
+  "000666": [
+    {"kind":"ALTER TABLE","table":"template_drafts"}
   ]
 }

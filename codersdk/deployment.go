@@ -4801,6 +4801,18 @@ Write out the current server config as YAML to stdout.`,
 			YAML:        "maxAttachmentsPerChat",
 		},
 		{
+			Name:        "Chat: Template Writing Disabled",
+			Description: "Turn AI template writing off. No new template writing chat can be created and open ones refuse new prompts. Drafts are kept and can still be edited by hand, checked and published.",
+			Flag:        "chat-template-writing-disabled",
+			Env:         "CODER_CHAT_TEMPLATE_WRITING_DISABLED",
+			Value:       &c.AI.Chat.TemplateWritingDisabled,
+			Default:     "false",
+			Group:       &deploymentGroupChat,
+			YAML:        "templateWritingDisabled",
+			// Hidden while the feature is behind an experiment.
+			Hidden: true,
+		},
+		{
 			Name:        "Chat: Max Prompt Bytes",
 			Description: "Maximum size in bytes of the deployment system prompt, the plan mode instructions, and each user's custom prompt. Saving a longer prompt fails with HTTP 400. Lowering the limit does not affect prompts that are already saved. Must be at least 1.",
 			Flag:        "chat-max-prompt-bytes",
@@ -5376,6 +5388,9 @@ type ChatConfig struct {
 	MaxQueuedMessagesPerChat serpent.Int64 `json:"max_queued_messages_per_chat" typescript:",notnull"`
 	// The maximum number of files linked to a chat.
 	MaxAttachmentsPerChat serpent.Int64 `json:"max_attachments_per_chat" typescript:",notnull"`
+	// Turns AI template writing off. Existing drafts can still be edited by
+	// hand, checked and published.
+	TemplateWritingDisabled serpent.Bool `json:"template_writing_disabled" typescript:",notnull"`
 	// The maximum size in bytes of the deployment system prompt, the plan mode
 	// instructions, and each user's custom prompt.
 	MaxPromptBytes serpent.Int64 `json:"max_prompt_bytes" typescript:",notnull"`

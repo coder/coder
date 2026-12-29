@@ -7153,6 +7153,16 @@ type TemplateDraft struct {
 	ProposalFileID uuid.NullUUID `db:"proposal_file_id" json:"proposal_file_id"`
 	CreatedAt      time.Time     `db:"created_at" json:"created_at"`
 	UpdatedAt      time.Time     `db:"updated_at" json:"updated_at"`
+	// The import job of the newest check on this draft.
+	CheckJobID uuid.NullUUID `db:"check_job_id" json:"check_job_id"`
+	// Fingerprint of the files the newest check ran on. Only files with this fingerprint may be published, and only when the check passed.
+	CheckFingerprint string `db:"check_fingerprint" json:"check_fingerprint"`
+	// True after the user changed the accepted files directly, until the agent has read the files again.
+	HandEdited bool `db:"hand_edited" json:"hand_edited"`
+	// The template version this draft was published as.
+	PublishedVersionID uuid.NullUUID `db:"published_version_id" json:"published_version_id"`
+	// Set when the draft is published. A closed draft cannot change.
+	ClosedAt sql.NullTime `db:"closed_at" json:"closed_at"`
 }
 
 type TemplateTable struct {

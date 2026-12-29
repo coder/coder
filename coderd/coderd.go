@@ -1706,6 +1706,8 @@ func New(options *Options) *API {
 					httpmw.ExtractTemplateParam(options.Database),
 				)
 				r.Get("/daus", api.templateDAUs)
+				r.With(httpmw.RequireExperiment(api.Experiments, codersdk.ExperimentAITemplateWriting)).
+					Get("/template-writing", api.templateWritingReadiness)
 				r.Get("/", api.template)
 				r.Delete("/", api.deleteTemplate)
 				r.Patch("/", api.patchTemplateMeta)
