@@ -439,6 +439,45 @@ func TestPublish_RefusedWhileTheNewestCheckFailedOrStillRuns(t *testing.T) {
 	require.Len(t, visibleVersions(t, admin, template.ID), 2)
 }
 
+func TestPublish_NeedsACheckFromTheSameSession(t *testing.T) {
+	t.Parallel()
+
+	s := scenario.New(t)
+	admin := s.TemplateAdmin()
+	template := s.Template(admin, templateFiles())
+	ctx := testutil.Context(t, testutil.WaitSuperLong)
+
+	// Both sessions of one user hold the same files. Only the first one
+	// checks them.
+	checked := s.OpenSession(admin, template.ID)
+	unchecked := s.OpenSession(admin, template.ID)
+	for _, chat := range []codersdk.Chat{checked, unchecked} {
+		_, err := admin.Client.EditTemplateDraftFiles(ctx, chat.ID, codersdk.EditTemplateDraftFilesRequest{
+			Changes: changes("README.md", readme),
+		})
+		require.NoError(t, err)
+	}
+	runPassingCheck(t, s, admin, checked.ID)
+
+	draft, err := admin.Client.TemplateDraft(ctx, unchecked.ID)
+	require.NoError(t, err)
+	require.False(t, draft.FilesChecked)
+	require.Nil(t, draft.LastCheck)
+	_, err = admin.Client.PublishTemplateDraft(ctx, unchecked.ID, codersdk.PublishTemplateDraftRequest{})
+	requireStatus(t, err, http.StatusConflict)
+
+	draft, err = admin.Client.TemplateDraft(ctx, checked.ID)
+	require.NoError(t, err)
+	require.True(t, draft.FilesChecked)
+
+	runPassingCheck(t, s, admin, unchecked.ID)
+	_, err = admin.Client.PublishTemplateDraft(ctx, unchecked.ID, codersdk.PublishTemplateDraftRequest{})
+	require.NoError(t, err)
+	_, err = admin.Client.PublishTemplateDraft(ctx, checked.ID, codersdk.PublishTemplateDraftRequest{})
+	require.NoError(t, err)
+	require.Len(t, visibleVersions(t, admin, template.ID), 3)
+}
+
 func TestDraft_DoesNotShowTheFailedCheckOfARejectedProposal(t *testing.T) {
 	t.Parallel()
 
