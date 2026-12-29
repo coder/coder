@@ -50,7 +50,7 @@ type interceptionBase struct {
 	logger slog.Logger
 	tracer trace.Tracer
 
-	recorder recorder.Recorder
+	recorder recorder.UsageRecorder
 	mcpProxy mcp.ServerProxier
 }
 
@@ -129,7 +129,7 @@ func (i *interceptionBase) Credential() credential.Credential {
 	return i.cred
 }
 
-func (i *interceptionBase) Setup(logger slog.Logger, rec recorder.Recorder, mcpProxy mcp.ServerProxier) {
+func (i *interceptionBase) Setup(logger slog.Logger, rec recorder.UsageRecorder, mcpProxy mcp.ServerProxier) {
 	i.logger = logger
 	i.recorder = rec
 	i.mcpProxy = mcpProxy

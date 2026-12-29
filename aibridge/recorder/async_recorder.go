@@ -11,10 +11,12 @@ import (
 // DefaultAsyncTimeout is the default timeout for asynchronous recordings.
 const DefaultAsyncTimeout = time.Second * 5
 
-var _ Recorder = &AsyncRecorder{}
+var _ UsageRecorder = &AsyncRecorder{}
 
-// AsyncRecorder calls [Recorder] methods asynchronously, discarding any errors
-// which may occur; wrap it in a [LogRecorder] to have those logged.
+// AsyncRecorder calls [UsageRecorder] methods asynchronously, discarding any
+// errors which may occur; wrap it in a [LogRecorder] to have those logged.
+// It does not record interceptions: an interception must be recorded
+// synchronously, so that the request fails if it cannot be recorded.
 type AsyncRecorder struct {
 	wrapped Recorder
 	timeout time.Duration
@@ -54,12 +56,6 @@ func (a *AsyncRecorder) WithClient(client string) {
 	a.client = client
 }
 
-// RecordInterception must NOT be called asynchronously.
-// If an interception cannot be recorded, the whole request should fail.
-func (*AsyncRecorder) RecordInterception(context.Context, *InterceptionRecord) error {
-	panic("RecordInterception must not be called asynchronously")
-}
-
 func (a *AsyncRecorder) RecordInterceptionEnded(ctx context.Context, req *InterceptionRecordEnded) error {
 	a.wg.Add(1)
 	go func() {
@@ -82,7 +78,7 @@ func (a *AsyncRecorder) RecordPromptUsage(ctx context.Context, req *PromptUsageR
 
 		_ = a.wrapped.RecordPromptUsage(timedCtx, req)
 
-		if a.metrics != nil && req.Prompt != "" { // TODO: will be irrelevant once https://github.com/coder/aibridge/issues/55 is fixed.
+		if a.metrics != nil && req.Prompt != "" {
 			a.metrics.PromptCount.WithLabelValues(a.provider, a.model, a.initiatorID, a.client).Add(1)
 		}
 	}()

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 
 	"golang.org/x/xerrors"
 	"google.golang.org/protobuf/types/known/anypb"
@@ -117,12 +118,10 @@ func (t *DRPCRecorder) RecordTokenUsage(ctx context.Context, req *TokenUsageReco
 		return err
 	}
 
-	merged := req.Metadata
-	if merged == nil {
-		merged = Metadata{}
-	}
-
-	// Merge remaining extra token types into metadata.
+	// Merge extra token types into a copy of the metadata, so that the
+	// caller's record is not changed for any recorder it is also passed to.
+	merged := make(Metadata, len(req.Metadata)+len(req.ExtraTokenTypes))
+	maps.Copy(merged, req.Metadata)
 	for k, v := range req.ExtraTokenTypes {
 		merged[k] = v
 	}
