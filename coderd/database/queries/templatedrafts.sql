@@ -175,20 +175,20 @@ WHERE
 	created_at > @created_after;
 
 -- name: GetNewestTemplateDraftCheckJobID :one
--- Returns the import job of the newest check that the owner of a chat ran
--- on the given files of a template. A check runs in a hidden version, and
--- its job holds the archive it ran on. Hidden versions can only be read by
--- the user who made them, so a check of another user is left out.
+-- Returns the import job of the newest check that a draft ran on the given
+-- files. A check runs in a hidden version, and its job holds the archive it
+-- ran on. A check that another draft ran on the same files is left out, so
+-- every draft has to pass its own check before it can be published.
 SELECT
 	provisioner_jobs.id
 FROM
-	template_versions
+	template_draft_checks
 JOIN
-	provisioner_jobs ON provisioner_jobs.id = template_versions.job_id
+	provisioner_jobs ON provisioner_jobs.id = template_draft_checks.job_id
 JOIN
-	chats ON chats.owner_id = template_versions.created_by
+	template_versions ON template_versions.job_id = provisioner_jobs.id
 WHERE
-	chats.id = @chat_id :: uuid
+	template_draft_checks.chat_id = @chat_id :: uuid
 	AND template_versions.template_id = @template_id :: uuid
 	AND template_versions.hidden
 	AND provisioner_jobs.file_id = @file_id :: uuid
