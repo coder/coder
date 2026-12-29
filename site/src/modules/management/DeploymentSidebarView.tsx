@@ -1,4 +1,3 @@
-import { ArrowUpRightIcon } from "lucide-react";
 import type { BuildInfoResponse } from "#/api/typesGenerated";
 import { PREMIUM_PAGE_PATH } from "#/components/Paywall/Paywall";
 import {
@@ -76,18 +75,10 @@ export const DeploymentSidebarView: React.FC<DeploymentSidebarViewProps> = ({
 				)}
 				{permissions.viewAnyGroup && (
 					<SidebarNavItem href="/deployment/groups">
-						<div className="flex items-center gap-1">
-							Groups
-							{showOrganizations && (
-								<>
-									<ArrowUpRightIcon size={16} />
-									<span className="sr-only">
-										{" "}
-										(opens organization settings)
-									</span>
-								</>
-							)}
-						</div>
+						Groups
+						{showOrganizations && (
+							<span className="sr-only"> (opens organization settings)</span>
+						)}
 					</SidebarNavItem>
 				)}
 				{permissions.viewOrganizationIDPSyncSettings && (
