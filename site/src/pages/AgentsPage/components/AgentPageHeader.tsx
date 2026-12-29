@@ -30,6 +30,7 @@ import { useWebpushNotifications } from "#/contexts/useWebpushNotifications";
 import { useAuthenticated } from "#/hooks/useAuthenticated";
 import { useMediaQuery } from "#/hooks/useMediaQuery";
 import { SectionSwitcher } from "#/modules/dashboard/Navbar/SectionSwitcher";
+import { isNavbarLink } from "#/modules/dashboard/Navbar/NavbarView";
 import { UserDropdown } from "#/modules/dashboard/Navbar/UserDropdown/UserDropdown";
 import { useAdminSettingsPermissions } from "#/modules/dashboard/Navbar/useAdminSettingsPermissions";
 import { useDashboard } from "#/modules/dashboard/useDashboard";
@@ -67,9 +68,8 @@ export const AgentPageHeader: React.FC<AgentPageHeaderProps> = ({
 	const { isSidebarCollapsed, onExpandSidebar } =
 		useOutletContext<AgentsPageOutletContext>();
 	const location = useLocation();
-	// Projects need an organization, as in the sidebar.
-	const { organizations, appearance, buildInfo } = useDashboard();
-	const { user, permissions, signOut } = useAuthenticated();
+	const { organizations } = useDashboard();
+	const { permissions } = useAuthenticated();
 	const chatProjectsEnabled = organizations.length > 0;
 
 	const [internalChimeEnabled, setInternalChimeEnabled] =
@@ -194,19 +194,7 @@ export const AgentPageHeader: React.FC<AgentPageHeaderProps> = ({
 							})
 						}
 					/>
-					<UserDropdown
-						user={user}
-						buildInfo={buildInfo}
-						supportLinks={
-							appearance.support_links?.filter(
-								(link) => link.location !== "navbar",
-							) ?? []
-						}
-						codernautsEnabled={appearance.codernauts_enabled}
-						onSignOut={signOut}
-						canViewLicenses={permissions.viewAllLicenses}
-						avatarSize="sm"
-					/>
+					<AgentMobileUserMenu />
 				</div>
 			)}
 		</div>
@@ -280,5 +268,26 @@ const AgentMobileSectionSwitcher: React.FC<AgentMobileSectionSwitcherProps> = ({
 				</>
 			}
 		/>
+	);
+};
+
+const AgentMobileUserMenu: React.FC = () => {
+	const { appearance, buildInfo } = useDashboard();
+	const { user, permissions, signOut } = useAuthenticated();
+
+	return (
+		<div className="pointer-events-auto flex size-7 items-center justify-center sm:hidden">
+			<UserDropdown
+				user={user}
+				buildInfo={buildInfo}
+				supportLinks={
+					appearance.support_links?.filter((link) => !isNavbarLink(link)) ?? []
+				}
+				codernautsEnabled={appearance.codernauts_enabled}
+				onSignOut={signOut}
+				canViewLicenses={permissions.viewAllLicenses}
+				avatarSize="sm"
+			/>
+		</div>
 	);
 };

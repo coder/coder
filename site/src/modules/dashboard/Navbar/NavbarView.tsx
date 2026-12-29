@@ -13,6 +13,7 @@ import {
 	canViewAdminSettings,
 } from "./AdminSettings";
 import { AdminSettingsDropdown } from "./DeploymentDropdown";
+import { MobileMenu } from "./MobileMenu";
 import { ProxyMenu } from "./ProxyMenu";
 import { SectionSwitcher } from "./SectionSwitcher";
 import { SupportIcon } from "./SupportIcon";
@@ -132,14 +133,27 @@ export const NavbarView: React.FC<NavbarViewProps> = ({
 					}
 				/>
 
-				<UserDropdown
-					user={user}
-					buildInfo={buildInfo}
-					supportLinks={supportLinks?.filter((link) => !isNavbarLink(link))}
-					codernautsEnabled={codernautsEnabled}
-					onSignOut={onSignOut}
-					canViewLicenses={canViewLicenses}
-				/>
+				<div className="hidden md:block">
+					<UserDropdown
+						user={user}
+						buildInfo={buildInfo}
+						supportLinks={supportLinks.filter((link) => !isNavbarLink(link))}
+						codernautsEnabled={codernautsEnabled}
+						onSignOut={onSignOut}
+						canViewLicenses={canViewLicenses}
+						avatarSize="lg"
+					/>
+				</div>
+
+				<div className="md:hidden">
+					<MobileMenu
+						proxyContextValue={proxyContextValue}
+						adminPermissions={adminPermissions}
+						user={user}
+						supportLinks={supportLinks}
+						onSignOut={onSignOut}
+					/>
+				</div>
 			</div>
 		</div>
 	);
@@ -188,7 +202,8 @@ const NavItems: React.FC<NavItemsProps> = ({ className, canCreateChat }) => {
 	);
 };
 
-function isNavbarLink(link: TypesGen.LinkConfig): boolean {
+/** Whether a support link renders in the navbar rather than the user menu. */
+export function isNavbarLink(link: TypesGen.LinkConfig): boolean {
 	return link.location === "navbar";
 }
 
