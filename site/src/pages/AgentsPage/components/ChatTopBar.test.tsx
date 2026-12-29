@@ -81,6 +81,22 @@ afterEach(() => {
 	onOpenRenameDialog.mockClear();
 });
 
+describe("ChatTopBar new chat action", () => {
+	it("navigates to the new chat route", async () => {
+		const user = userEvent.setup();
+		const { router } = renderTopBar();
+
+		await user.click(
+			await screen.findByRole("link", { name: "Start a new chat" }),
+		);
+
+		await waitFor(() => {
+			expect(router.state.location.pathname).toBe("/agents");
+			expect(router.state.location.search).toBe("?new=1");
+		});
+	});
+});
+
 describe("ChatTopBar pin state", () => {
 	it.each([
 		{ action: "Pin agent", pinOrder: 0, expectedOrder: 1 },
