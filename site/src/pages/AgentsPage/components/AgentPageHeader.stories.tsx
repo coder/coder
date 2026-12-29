@@ -9,6 +9,7 @@ import {
 	withDashboardProvider,
 	withProxyProvider,
 } from "#/testHelpers/storybook";
+import { belowMdViewportMediaQuery } from "#/utils/mobile";
 import { AgentPageHeader } from "./AgentPageHeader";
 import { ChimeButton } from "./ChimeButton";
 import { WebPushButton } from "./WebPushButton";
@@ -49,8 +50,8 @@ const createMatchMediaController = (initialDesktop: boolean) => {
 
 	const dispatch = (): void => {
 		const event = {
-			matches: desktop,
-			media: "(min-width: 640px)",
+			matches: !desktop,
+			media: belowMdViewportMediaQuery,
 		} as MediaQueryListEvent;
 		for (const listener of listeners) {
 			listener(event);
@@ -58,16 +59,16 @@ const createMatchMediaController = (initialDesktop: boolean) => {
 	};
 
 	const matchMedia = (query: string): MediaQueryList => {
-		const isDesktopQuery = /\(\s*min-width\s*:\s*640px\s*\)/.test(query);
+		const isMobileQuery = query === belowMdViewportMediaQuery;
 		return {
-			matches: isDesktopQuery ? desktop : false,
+			matches: isMobileQuery ? !desktop : false,
 			media: query,
 			onchange: null,
 			addEventListener: (
 				_type: string,
 				listener: EventListenerOrEventListenerObject | null,
 			) => {
-				if (isDesktopQuery) {
+				if (isMobileQuery) {
 					const wrapped = getWrappedEventListener(listener);
 					if (wrapped) {
 						listeners.add(wrapped);
@@ -78,7 +79,7 @@ const createMatchMediaController = (initialDesktop: boolean) => {
 				_type: string,
 				listener: EventListenerOrEventListenerObject | null,
 			) => {
-				if (isDesktopQuery) {
+				if (isMobileQuery) {
 					const wrapped = getWrappedEventListener(listener);
 					if (wrapped) {
 						listeners.delete(wrapped);
@@ -90,12 +91,12 @@ const createMatchMediaController = (initialDesktop: boolean) => {
 			},
 			dispatchEvent: () => true,
 			addListener: (listener: MediaChangeListener) => {
-				if (isDesktopQuery) {
+				if (isMobileQuery) {
 					listeners.add(listener);
 				}
 			},
 			removeListener: (listener: MediaChangeListener) => {
-				if (isDesktopQuery) {
+				if (isMobileQuery) {
 					listeners.delete(listener);
 				}
 			},
@@ -146,12 +147,7 @@ const HeaderStateHarness: React.FC = () => {
 	};
 
 	return (
-		<AgentPageHeader
-			chimeEnabled={chimeEnabled}
-			onToggleChime={() => setChimeEnabled((enabled) => !enabled)}
-			webPush={webPush}
-			onToggleNotifications={handleNotificationToggle}
-		>
+		<AgentPageHeader>
 			<ChimeButton
 				enabled={chimeEnabled}
 				onToggle={() => setChimeEnabled((enabled) => !enabled)}
@@ -192,6 +188,7 @@ export const MobileSectionSwitcher: Story = {
 	render: () => <HeaderStateHarness />,
 	parameters: {
 		layout: "fullscreen",
+		experiments: ["chat-automations"],
 		viewport: { defaultViewport: "shortMobile256" },
 		pixel: { matrix: pixelWithPhone },
 		reactRouter: {
@@ -228,7 +225,7 @@ export const WithoutOrganization: Story = {
 	},
 };
 
-export const AgentPreferencesAtShortHeight: Story = {
+export const AgentSectionsAtShortHeight: Story = {
 	...MobileSectionSwitcher,
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
@@ -239,7 +236,7 @@ export const AgentPreferencesAtShortHeight: Story = {
 	},
 };
 
-export const ToggleStateStaysInSyncAcrossBreakpoints: Story = {
+export const DesktopHeaderActions: Story = {
 	render: () => <HeaderStateHarness />,
 	parameters: {
 		reactRouter: {

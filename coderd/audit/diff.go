@@ -16,6 +16,7 @@ type Auditable interface {
 		database.WorkspaceTable |
 		database.GitSSHKey |
 		database.WorkspaceBuild |
+		database.WorkspaceAgentPortShare |
 		database.AuditableGroup |
 		database.License |
 		database.WorkspaceProxy |
@@ -47,6 +48,7 @@ type Auditable interface {
 		database.AuditableChatUserModelOverride |
 		database.ChatAutomation |
 		database.AIModel |
+		database.AuditableAIModelOrgPrice |
 		database.MCPServerConfig |
 		database.AuditableGroupAIBudget |
 		database.AuditableUserAIBudgetOverride |

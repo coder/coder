@@ -212,7 +212,7 @@ test("mobile scrolling content is keyboard reachable", async () => {
 	await renderDashboardLayout({});
 
 	const user = userEvent.setup();
-	const scrollRegion = screen.getByRole("group", { name: "Main content" });
+	const scrollRegion = screen.getByRole("region", { name: "Main content" });
 	for (
 		let count = 0;
 		count < 20 && document.activeElement !== scrollRegion;

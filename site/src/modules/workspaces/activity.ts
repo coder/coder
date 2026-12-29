@@ -1,7 +1,7 @@
 import dayjs from "dayjs";
 import type { Workspace } from "#/api/typesGenerated";
 
-export type WorkspaceActivityStatus =
+type WorkspaceActivityStatus =
 	| "ready"
 	| "connected"
 	| "inactive"

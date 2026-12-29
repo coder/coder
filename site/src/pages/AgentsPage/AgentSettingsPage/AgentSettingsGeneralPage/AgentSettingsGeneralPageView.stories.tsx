@@ -1,8 +1,8 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, fn, spyOn, userEvent, waitFor, within } from "storybook/test";
-import { API } from "#/api/api";
+import { expect, fn, userEvent, waitFor, within } from "storybook/test";
 import { preferenceSettingsKey } from "#/api/queries/users";
 import { MockUserPreferenceSettings } from "#/testHelpers/entities";
+import { pixelWithPhone } from "#/testHelpers/pixel";
 import {
 	AgentSettingsGeneralPageView,
 	type AgentSettingsGeneralPageViewProps,
@@ -25,6 +25,16 @@ const baseArgs: AgentSettingsGeneralPageViewProps = {
 	onSaveUserDebugLogging: fn(),
 	isSavingUserDebugLogging: false,
 	isSaveUserDebugLoggingError: false,
+	chimeEnabled: true,
+	onToggleChime: fn(),
+	webPush: {
+		enabled: true,
+		subscribed: false,
+		loading: false,
+		subscribe: fn(async () => undefined),
+		unsubscribe: fn(async () => undefined),
+	},
+	onToggleNotifications: fn(async () => undefined),
 };
 
 const meta = {
@@ -140,50 +150,6 @@ export const TogglesSendShortcut: Story = {
 	},
 };
 
-export const CollapseAssistantStepsEnabled: Story = {
-	parameters: {
-		queries: [
-			{
-				key: preferenceSettingsKey,
-				data: { ...MockUserPreferenceSettings, collapse_assistant_steps: true },
-			},
-		],
-	},
-};
-
-export const CollapseAssistantStepsLoadError: Story = {
-	// Drop the seeded preferences so the component fetches and hits the error.
-	parameters: { queries: [] },
-	beforeEach: () => {
-		spyOn(API, "getUserPreferenceSettings").mockRejectedValue(
-			new Error("boom"),
-		);
-	},
-	play: async ({ canvasElement }) => {
-		await within(canvasElement).findByText(
-			"Failed to load your collapse assistant steps preference.",
-		);
-	},
-};
-
-export const CollapseAssistantStepsSaveError: Story = {
-	beforeEach: () => {
-		spyOn(API, "updateUserPreferenceSettings").mockRejectedValue(
-			new Error("boom"),
-		);
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-
-		await userEvent.click(
-			await canvas.findByRole("switch", { name: "Collapse assistant steps" }),
-		);
-		await canvas.findByText(
-			"Failed to save your collapse assistant steps preference.",
-		);
-	},
-};
-
 export const ShowsChatDebugLoggingToggle: Story = {
 	args: {
 		userDebugLoggingData: {
@@ -191,5 +157,12 @@ export const ShowsChatDebugLoggingToggle: Story = {
 			user_toggle_allowed: true,
 			forced_by_deployment: false,
 		},
+	},
+};
+
+export const MobileChatPreferences: Story = {
+	parameters: {
+		viewport: { defaultViewport: "mobile1" },
+		pixel: { matrix: pixelWithPhone },
 	},
 };

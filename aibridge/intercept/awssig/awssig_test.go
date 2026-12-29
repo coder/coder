@@ -68,14 +68,15 @@ func TestSignMiddlewareService(t *testing.T) {
 	}
 }
 
-// TestSignMiddlewareRestoresBody verifies the request body survives the hashing
-// read, so the upstream receives the payload that was signed.
+// TestSignMiddlewareRestoresBody verifies the upstream receives the payload
+// and the signed content length even when the original request is chunked.
 func TestSignMiddlewareRestoresBody(t *testing.T) {
 	t.Parallel()
 
 	const payload = `{"hello":"world"}`
 
-	var gotBody string
+	var gotBody, gotAuth string
+	var gotLength int64
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, err := io.ReadAll(r.Body)
 		if err != nil {
@@ -83,6 +84,8 @@ func TestSignMiddlewareRestoresBody(t *testing.T) {
 			return
 		}
 		gotBody = string(body)
+		gotAuth = r.Header.Get("Authorization")
+		gotLength = r.ContentLength
 		w.WriteHeader(http.StatusOK)
 	}))
 	defer upstream.Close()
@@ -90,8 +93,10 @@ func TestSignMiddlewareRestoresBody(t *testing.T) {
 	//nolint:bodyclose // the caller below closes the response returned by the middleware.
 	mw := awssig.SignMiddleware(testCreds, "us-east-1", "aws-external-anthropic")
 
-	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, upstream.URL, strings.NewReader(payload))
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, upstream.URL, strings.NewReader(payload))
 	require.NoError(t, err)
+	req.ContentLength = -1
+	req.TransferEncoding = []string{"chunked"}
 
 	resp, err := mw(req, func(r *http.Request) (*http.Response, error) {
 		return upstream.Client().Do(r)
@@ -101,6 +106,8 @@ func TestSignMiddlewareRestoresBody(t *testing.T) {
 	_, _ = io.Copy(io.Discard, resp.Body)
 
 	require.Equal(t, payload, gotBody)
+	require.Contains(t, gotAuth, "content-length")
+	require.EqualValues(t, len(payload), gotLength)
 }
 
 // TestAppendPRMUserAgent verifies the Bedrock attribution marker is appended to
@@ -194,6 +201,9 @@ func TestBaseURLForModel(t *testing.T) {
 
 		// Non-vendor path segments survive trimming.
 		{name: "proxy prefix preserved", base: "https://proxy.example.com/mantle", model: "openai.gpt-5.4", want: "https://proxy.example.com/mantle/openai/v1"},
+		{name: "escaped prefix preserved", base: "https://proxy.example.com/tenant%2Fone/anthropic", model: "openai.gpt-5.4", want: "https://proxy.example.com/tenant%2Fone/openai/v1"},
+		{name: "query and fragment preserved", base: "https://proxy.example.com/mantle/anthropic?proxy=1#endpoint", model: "openai.gpt-5.4", want: "https://proxy.example.com/mantle/openai/v1?proxy=1#endpoint"},
+		{name: "only one vendor segment trimmed", base: "https://proxy.example.com/openai/anthropic", model: "openai.gpt-5.4", want: "https://proxy.example.com/openai/openai/v1"},
 
 		{name: "invalid base URL", base: "://not-a-url", model: "openai.gpt-5.4", wantErr: true},
 	}

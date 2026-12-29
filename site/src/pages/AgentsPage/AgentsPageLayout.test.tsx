@@ -1,5 +1,5 @@
 import { composeStories } from "@storybook/react-vite";
-import { act, screen, waitFor } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import {
 	type InfiniteData,
@@ -18,8 +18,8 @@ import {
 	onTestFinished,
 	vi,
 } from "vitest";
-import * as apiModule from "#/api/api";
 import { API } from "#/api/api";
+import * as browserStreamsModule from "#/api/browserStreams";
 import {
 	type ChatListInput,
 	chat as chatById,
@@ -70,12 +70,15 @@ import {
 	mobileViewportMediaQuery,
 } from "#/utils/mobile";
 import { OneWayWebSocket } from "#/utils/OneWayWebSocket";
+import AgentAutomationsPage from "./AgentAutomationsPage/AgentAutomationsPage";
+import AgentCreateAutomationPage from "./AgentCreateAutomationPage/AgentCreateAutomationPage";
 import AgentCreatePage from "./AgentCreatePage/AgentCreatePage";
 import AgentsPageLayout, {
 	type AgentsPageOutletContext,
 } from "./AgentsPageLayout";
 import * as stories from "./AgentsPageLayout.stories";
 import { emptyInputStorageKey } from "./components/AgentCreateForm";
+import { AgentPageHeader } from "./components/AgentPageHeader";
 import { ChatTopBar } from "./components/ChatTopBar";
 import ProjectsPage from "./ProjectsPage/ProjectsPage";
 import { DEFAULT_AGENT_SIDEBAR_FILTERS } from "./utils/agentSidebarFilters";
@@ -109,9 +112,29 @@ const renderLayout = (
 		extraRoutes: [{ path: "/workspaces", element: null }],
 	});
 
+const stubMobileViewport = () => {
+	vi.stubGlobal(
+		"matchMedia",
+		(query: string) =>
+			({
+				matches:
+					query === mobileViewportMediaQuery ||
+					query === belowMdViewportMediaQuery,
+				media: query,
+				onchange: null,
+				addListener: () => {},
+				removeListener: () => {},
+				addEventListener: () => {},
+				removeEventListener: () => {},
+				dispatchEvent: () => true,
+			}) satisfies MediaQueryList,
+	);
+	onTestFinished(() => vi.unstubAllGlobals());
+};
+
 const mockChatWatchSocket = () => {
 	let chatWatchServer: MockWebSocketServer | undefined;
-	vi.spyOn(apiModule, "watchChats").mockImplementation(
+	vi.spyOn(browserStreamsModule, "watchChats").mockImplementation(
 		() =>
 			new OneWayWebSocket<ChatWatchEvent>({
 				apiRoute: "/api/v2/chats/watch",
@@ -149,23 +172,7 @@ afterEach(() => {
 
 describe("AgentsPageLayout New chat", () => {
 	it("opens and focuses the composer from the mobile New action", async () => {
-		vi.stubGlobal(
-			"matchMedia",
-			(query: string) =>
-				({
-					matches:
-						query === mobileViewportMediaQuery ||
-						query === belowMdViewportMediaQuery,
-					media: query,
-					onchange: null,
-					addListener: () => {},
-					removeListener: () => {},
-					addEventListener: () => {},
-					removeEventListener: () => {},
-					dispatchEvent: () => true,
-				}) satisfies MediaQueryList,
-		);
-		onTestFinished(() => vi.unstubAllGlobals());
+		stubMobileViewport();
 		vi.spyOn(API.experimental, "getChats").mockResolvedValue([]);
 		vi.spyOn(API.experimental, "getChatProjects").mockResolvedValue([]);
 		vi.spyOn(API.experimental, "getChatProjectSummaries").mockResolvedValue([]);
@@ -268,6 +275,72 @@ describe("AgentsPageLayout New chat", () => {
 	);
 });
 
+it("opens automations from mobile actions and returns to the filtered chat list", async () => {
+	stubMobileViewport();
+	vi.spyOn(API, "getExperiments").mockResolvedValue(["chat-automations"]);
+	vi.spyOn(API.experimental, "getChats").mockResolvedValue([]);
+	vi.spyOn(API.experimental, "getChatProjects").mockResolvedValue([]);
+	vi.spyOn(API.experimental, "getChatProjectSummaries").mockResolvedValue([]);
+	vi.spyOn(API.experimental, "getChatAutomations").mockResolvedValue([]);
+	const user = userEvent.setup();
+	const { router } = renderWithAuth(<AgentsPageLayout />, {
+		path: "/agents",
+		route: "/agents?archived=archived",
+		children: [
+			{ index: true, element: <AgentPageHeader /> },
+			{ path: "automations", element: <AgentAutomationsPage /> },
+			{ path: "automations/new", element: <AgentCreateAutomationPage /> },
+		],
+	});
+	const agentsMainPanel = await screen.findByTestId("agents-main-panel");
+	await user.click(
+		within(agentsMainPanel).getByRole("button", { name: "Agents" }),
+	);
+	const automationsLink = await screen.findByRole("menuitem", {
+		name: "Automations",
+	});
+	act(() => automationsLink.focus());
+	await user.keyboard("{Enter}");
+	await waitFor(() =>
+		expect(router.state.location.pathname).toBe("/agents/automations"),
+	);
+	await waitFor(() =>
+		expect(screen.getByRole("region", { name: "Automations" })).toHaveFocus(),
+	);
+	expect(document.title).toBe("Automations - Agents - Coder");
+	await user.click(screen.getByRole("link", { name: "Create automation" }));
+	await waitFor(() =>
+		expect(router.state.location.pathname).toBe("/agents/automations/new"),
+	);
+	await user.click(
+		await screen.findByRole("link", { name: "Automations", current: false }),
+	);
+	await waitFor(() =>
+		expect(router.state.location.pathname).toBe("/agents/automations"),
+	);
+	await user.click(await screen.findByRole("link", { name: "Back" }));
+	await waitFor(() => expect(router.state.location.pathname).toBe("/agents"));
+	await waitFor(() => expect(document.title).toBe("Agents - Coder"));
+	expect(router.state.location.search).toBe("?archived=archived");
+});
+
+it("signs out from the mobile header user menu", async () => {
+	stubMobileViewport();
+	vi.spyOn(API.experimental, "getChats").mockResolvedValue([]);
+	vi.spyOn(API.experimental, "getChatProjects").mockResolvedValue([]);
+	vi.spyOn(API.experimental, "getChatProjectSummaries").mockResolvedValue([]);
+	const logout = vi.spyOn(API, "logout").mockResolvedValue();
+	const user = userEvent.setup();
+	renderWithAuth(<AgentsPageLayout />, {
+		path: "/agents",
+		route: "/agents",
+		children: [{ index: true, element: <AgentPageHeader /> }],
+	});
+	await user.click(await screen.findByRole("button", { name: /User menu/ }));
+	await user.click(await screen.findByRole("menuitem", { name: "Sign out" }));
+	await waitFor(() => expect(logout).toHaveBeenCalledTimes(1));
+});
+
 describe("AgentsPageLayout project pages", () => {
 	it.each([
 		["a project page", "/agents/projects/project-1", AgentCreatePage],
@@ -299,7 +372,7 @@ describe("AgentsPageLayout project pages", () => {
 describe("AgentsPageLayout chat watch reconnect", () => {
 	it("refetches the open chat, its diff contents and project summaries when the chat watch socket opens", async () => {
 		let chatWatchServer: MockWebSocketServer | undefined;
-		vi.spyOn(apiModule, "watchChats").mockImplementation(
+		vi.spyOn(browserStreamsModule, "watchChats").mockImplementation(
 			() =>
 				new OneWayWebSocket<ChatWatchEvent>({
 					apiRoute: "/api/v2/chats/watch",
@@ -1238,7 +1311,9 @@ describe("AgentsPageLayout project chats", () => {
 			const publishChatWatchEvent = mockChatWatchSocket();
 			const { queryClient } = renderLayout();
 			await waitFor(() => expect(getSummaries).toHaveBeenCalled());
-			await waitFor(() => expect(apiModule.watchChats).toHaveBeenCalled());
+			await waitFor(() =>
+				expect(browserStreamsModule.watchChats).toHaveBeenCalled(),
+			);
 			const listedIds = () =>
 				queryClient
 					.getQueryData<InfiniteData<Chat[]>>(
@@ -1348,7 +1423,9 @@ describe("AgentsPageLayout project chats", () => {
 			const publishChatWatchEvent = mockChatWatchSocket();
 			renderLayout();
 			await waitFor(() => expect(getSummaries).toHaveBeenCalledTimes(1));
-			await waitFor(() => expect(apiModule.watchChats).toHaveBeenCalled());
+			await waitFor(() =>
+				expect(browserStreamsModule.watchChats).toHaveBeenCalled(),
+			);
 
 			publishChatWatchEvent({
 				kind,
@@ -1374,7 +1451,9 @@ describe("AgentsPageLayout project chats", () => {
 		const publishChatWatchEvent = mockChatWatchSocket();
 		renderLayout();
 		await waitFor(() => expect(getSummaries).toHaveBeenCalledTimes(1));
-		await waitFor(() => expect(apiModule.watchChats).toHaveBeenCalled());
+		await waitFor(() =>
+			expect(browserStreamsModule.watchChats).toHaveBeenCalled(),
+		);
 
 		for (let i = 0; i < 6; i++) {
 			publishChatWatchEvent({
@@ -1399,7 +1478,9 @@ describe("AgentsPageLayout project chats", () => {
 		const publishChatWatchEvent = mockChatWatchSocket();
 		renderLayout();
 		await waitFor(() => expect(getSummaries).toHaveBeenCalledTimes(1));
-		await waitFor(() => expect(apiModule.watchChats).toHaveBeenCalled());
+		await waitFor(() =>
+			expect(browserStreamsModule.watchChats).toHaveBeenCalled(),
+		);
 
 		publishChatWatchEvent({
 			kind: "chat_summary_change",

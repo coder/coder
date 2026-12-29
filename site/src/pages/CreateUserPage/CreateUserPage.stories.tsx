@@ -151,7 +151,7 @@ async function fillForm(
 		);
 	} else {
 		const body = within(document.body);
-		await user.click(canvas.getByRole("combobox", { name: "Login type" }));
+		await user.click(canvas.getByRole("combobox", { name: "Login type *" }));
 		const listbox = await body.findByRole("listbox");
 		await user.click(
 			await body.findByRole("option", { name: /service account/i }),

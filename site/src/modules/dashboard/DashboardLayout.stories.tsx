@@ -169,7 +169,7 @@ export const MobileSettingsBreadcrumbScroll: Story = {
 export const MobileMainKeyboardFocus: Story = {
 	...MobileSettingsBreadcrumbScroll,
 	play: async ({ canvasElement }) => {
-		const scrollRegion = within(canvasElement).getByRole("group", {
+		const scrollRegion = within(canvasElement).getByRole("region", {
 			name: "Main content",
 		});
 		for (
@@ -197,7 +197,7 @@ export const MobileScrolledWithUserMenu: Story = {
 	...MobileSettingsBreadcrumbScroll,
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
-		const scrollRegion = canvas.getByRole("group", { name: "Main content" });
+		const scrollRegion = canvas.getByRole("region", { name: "Main content" });
 		scrollRegion.scrollTop = scrollRegion.scrollHeight;
 		await userEvent.click(canvas.getByRole("button", { name: /User menu/ }));
 	},
@@ -207,7 +207,7 @@ export const MobileScrolledWithSectionMenu: Story = {
 	...MobileSettingsBreadcrumbScroll,
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
-		const scrollRegion = canvas.getByRole("group", { name: "Main content" });
+		const scrollRegion = canvas.getByRole("region", { name: "Main content" });
 		scrollRegion.scrollTop = scrollRegion.scrollHeight;
 		await userEvent.click(canvas.getByRole("button", { name: "Workspaces" }));
 	},

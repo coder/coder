@@ -1,8 +1,9 @@
 import { BlocksIcon, HistoryIcon } from "lucide-react";
 import { Toolbar } from "radix-ui";
-import { useId, useRef } from "react";
+import { useId } from "react";
 import type * as TypesGen from "#/api/typesGenerated";
 import { SidebarIconButton } from "#/components/FullPageLayout/Sidebar";
+import { SkipLink, useSkipLinkTarget } from "#/components/SkipLink/SkipLink";
 import { useSearchParamsKey } from "#/hooks/useSearchParamsKey";
 import { linkToTemplate, useLinks } from "#/modules/navigation";
 import { ProvisionerStatusAlert } from "#/modules/provisioners/ProvisionerStatusAlert";
@@ -85,8 +86,7 @@ export const Workspace: React.FC<WorkspaceProps> = ({
 			sidebarOption.setValue(newOption);
 		}
 	};
-	const sidebarId = useId();
-	const sidebarToolbarRef = useRef<HTMLDivElement>(null);
+	const sidebarRail = useSkipLinkTarget<HTMLDivElement>();
 	const sidebarPanelId = useId();
 	const isSidebarPanelOpen =
 		sidebarOption.value === "resources" || sidebarOption.value === "history";
@@ -112,17 +112,8 @@ export const Workspace: React.FC<WorkspaceProps> = ({
 
 	return (
 		<div className="flex flex-col flex-1 min-h-0">
-			<a
-				href={`#${sidebarId}`}
-				onClick={(e) => {
-					e.preventDefault();
-					// Focusing the toolbar moves focus to its current button.
-					sidebarToolbarRef.current?.focus();
-				}}
-				className="sr-only focus-visible:not-sr-only focus-visible:absolute focus-visible:z-50 focus-visible:p-4 focus-visible:bg-surface-primary focus-visible:text-content-primary"
-			>
-				Skip to workspace sidebar
-			</a>
+			{/* Focusing the toolbar moves focus to its current button. */}
+			<SkipLink target={sidebarRail}>Skip to workspace sidebar</SkipLink>
 			<WorkspaceTopbar
 				workspace={workspace}
 				template={template}
@@ -142,9 +133,9 @@ export const Workspace: React.FC<WorkspaceProps> = ({
 			/>
 
 			<div className="flex flex-1 min-h-0">
-				<section id={sidebarId} aria-label="Workspace sidebar" className="flex">
+				<section aria-label="Workspace sidebar" className="flex">
 					<Toolbar.Root
-						ref={sidebarToolbarRef}
+						{...sidebarRail}
 						orientation="vertical"
 						aria-label="Sidebar panels"
 						className="flex flex-col h-full overflow-y-auto border-r border-r-border"

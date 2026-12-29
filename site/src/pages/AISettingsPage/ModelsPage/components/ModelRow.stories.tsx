@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { fn, userEvent, within } from "storybook/test";
+import { userEvent, within } from "storybook/test";
 import { Table, TableBody } from "#/components/Table/Table";
 import { MockOrganization2 } from "#/testHelpers/entities";
 import { mockClaude, mockGPT5 } from "../testFixtures";
@@ -19,7 +19,7 @@ const meta: Meta<typeof ModelRow> = {
 		providerTypeByID,
 		hasProvider: true,
 		providerEnabled: true,
-		onClick: () => {},
+		link: "/ai/settings/models/gpt-5",
 	},
 	render: (args) => (
 		<Table>
@@ -73,7 +73,6 @@ export const WithoutProviderForcesDisabled: Story = {
 		providerLabel: "",
 		hasProvider: false,
 		providerEnabled: false,
-		onClick: fn(),
 	},
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);

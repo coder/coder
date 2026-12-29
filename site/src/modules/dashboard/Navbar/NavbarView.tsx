@@ -190,7 +190,8 @@ const NavItems: React.FC<NavItemsProps> = ({ className, canCreateChat }) => {
 	);
 };
 
-function isNavbarLink(link: TypesGen.LinkConfig): boolean {
+/** Whether a support link renders in the navbar rather than the user menu. */
+export function isNavbarLink(link: TypesGen.LinkConfig): boolean {
 	return link.location === "navbar";
 }
 

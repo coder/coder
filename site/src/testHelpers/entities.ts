@@ -540,7 +540,6 @@ export const MockUserPreferenceSettings: TypesGen.UserPreferenceSettings = {
 	thinking_display_mode: "auto",
 	shell_tool_display_mode: "auto",
 	code_diff_display_mode: "auto",
-	collapse_assistant_steps: false,
 	agent_chat_send_shortcut: "enter",
 	agent_chat_overview_open: true,
 	chat_overview_section_order: [],
@@ -3739,6 +3738,8 @@ export const MockOrganizationPermissions: OrganizationPermissions = {
 	editChatModelConfigs: true,
 	deleteChatModelConfigs: true,
 	shareChatModelConfigs: true,
+	viewAIModelConfigs: true,
+	editAIModelConfigs: true,
 };
 
 export const MockNoOrganizationPermissions: OrganizationPermissions = {
@@ -3773,6 +3774,8 @@ export const MockNoOrganizationPermissions: OrganizationPermissions = {
 	editChatModelConfigs: false,
 	deleteChatModelConfigs: false,
 	shareChatModelConfigs: false,
+	viewAIModelConfigs: false,
+	editAIModelConfigs: false,
 };
 
 export const MockDeploymentConfig: DeploymentConfig = {

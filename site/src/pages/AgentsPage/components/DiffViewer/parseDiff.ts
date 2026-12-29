@@ -29,16 +29,26 @@ export function dedupeFilesByName(
 
 /**
  * Parses a unified or git diff string into per-file metadata; empty input
- * yields []. Each file is keyed by a hash of its own render inputs so
+ * yields []. By default, each file is keyed by a hash of its own render inputs so
  * unchanged files keep their highlight cache hits.
+ *
+ * Disable `cacheHighlighting` for expandable diffs: the key cannot cover the
+ * lines loaded on expansion, so cached highlights could show outdated text.
  */
 export function parseDiffString(
 	diffString: string | undefined | null,
+	{ cacheHighlighting = true } = {},
 ): FileDiffMetadata[] {
 	if (!diffString) return [];
 	const files = parsePatchFiles(diffString).flatMap((p) => p.files);
 	for (const file of files) {
-		stampCacheKey(file);
+		// Patches always include the whole symlink target or submodule commit.
+		if (file.mode === "120000" || file.mode === "160000") {
+			file.isPartial = false;
+		}
+		if (cacheHighlighting) {
+			stampCacheKey(file);
+		}
 	}
 	return dedupeFilesByName(files);
 }

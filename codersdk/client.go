@@ -442,11 +442,13 @@ func ReadBodyAsError(res *http.Response) error {
 	}
 	defer res.Body.Close()
 
-	resp, err := io.ReadAll(res.Body)
+	const maxErrorBytes = 64 << 10
+	resp, err := io.ReadAll(io.LimitReader(res.Body, maxErrorBytes+1))
 	if err != nil {
 		return xerrors.Errorf("read body: %w", err)
 	}
-
+	// Non-JSON responses, such as HTML from an SSO portal or a proxy,
+	// keep their content type and an excerpt whatever their size.
 	if mimeErr := ExpectJSONMime(res); mimeErr != nil {
 		if len(resp) > 2048 {
 			resp = append(resp[:2048], []byte("...")...)
@@ -457,6 +459,11 @@ func ReadBodyAsError(res *http.Response) error {
 		return newResponseError(res, Response{
 			Message: mimeErr.Error(),
 			Detail:  string(resp),
+		})
+	}
+	if len(resp) > maxErrorBytes {
+		return newResponseError(res, Response{
+			Message: fmt.Sprintf("error response exceeds %d bytes", maxErrorBytes),
 		})
 	}
 

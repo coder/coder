@@ -259,7 +259,7 @@ export const DeleteOnlyOrgAdminCanOpenMCPServer: Story = {
 			}),
 		);
 		await userEvent.click(
-			await canvas.findByRole("button", { name: /Org2 Search/ }),
+			await canvas.findByRole("link", { name: /Org2 Search/ }),
 		);
 		await expect(
 			await canvas.findByRole("heading", {
@@ -299,7 +299,7 @@ export const ShareOnlyOrgAdminCanOpenMCPServer: Story = {
 	},
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
-		await userEvent.click(await canvas.findByRole("button", { name: /Coder/ }));
+		await userEvent.click(await canvas.findByRole("link", { name: /Coder/ }));
 		await expect(
 			await canvas.findByRole("heading", {
 				name: `detail-org:${MockDefaultOrganization.name}`,

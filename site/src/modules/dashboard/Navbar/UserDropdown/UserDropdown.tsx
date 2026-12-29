@@ -40,10 +40,8 @@ export const UserDropdown: React.FC<UserDropdownProps> = ({
 	avatarSize = "lg",
 }) => {
 	const aibridgeVisible = Boolean(useFeatureVisibility().aibridge);
-	const isDesktop = useMediaQuery("(min-width: 768px)");
-	const menuSupportLinks = supportLinks.filter(
-		(link) => !isDesktop || link.location !== "navbar",
-	);
+	const { menuSupportLinks, triggerAvatarSize, triggerClassName } =
+		useResponsiveUserDropdownProps(supportLinks, avatarSize);
 	const siteWideQuery = useQuery({
 		...meAISpend(),
 		enabled: aibridgeVisible,
@@ -68,35 +66,16 @@ export const UserDropdown: React.FC<UserDropdownProps> = ({
 		? byOrganizationQuery.error
 		: siteWideQuery.error;
 	const indicator = severityIndicators[getSpendSeverity(spend)];
-	const isSmallAvatar =
-		avatarSize === "sm" || (avatarSize === "responsive" && !isDesktop);
 
 	return (
 		<DropdownMenu>
 			<DropdownMenuTrigger asChild>
-				<button
-					type="button"
-					className={cn(
-						"relative bg-transparent cursor-pointer p-0",
-						isSmallAvatar &&
-							"size-6 rounded-sm focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-content-link",
-					)}
-				>
-					<Avatar
-						fallback={user.username}
-						src={user.avatar_url}
-						size={isSmallAvatar ? "sm" : "lg"}
-						className={isSmallAvatar ? "rounded-sm" : undefined}
+				<button type="button" className={triggerClassName}>
+					<UserDropdownTriggerContent
+						user={user}
+						avatarSize={triggerAvatarSize}
+						indicator={indicator}
 					/>
-					<span className="sr-only">
-						{indicator ? `User menu. ${indicator.label}` : "User menu"}
-					</span>
-					{indicator && (
-						<SeverityBadge
-							indicator={indicator}
-							className="absolute -top-2 -right-2"
-						/>
-					)}
 				</button>
 			</DropdownMenuTrigger>
 
@@ -152,3 +131,64 @@ export const UserDropdown: React.FC<UserDropdownProps> = ({
 		</DropdownMenu>
 	);
 };
+
+const useResponsiveUserDropdownProps = (
+	supportLinks: readonly TypesGen.LinkConfig[],
+	avatarSize: NonNullable<UserDropdownProps["avatarSize"]>,
+) => {
+	const isDesktop = useMediaQuery("(min-width: 768px)");
+	const isSmallAvatar = isSmallUserDropdownAvatar(avatarSize, isDesktop);
+	const triggerAvatarSize: "sm" | "lg" = isSmallAvatar ? "sm" : "lg";
+
+	return {
+		menuSupportLinks: getMenuSupportLinks(supportLinks, isDesktop),
+		triggerAvatarSize,
+		triggerClassName: cn(
+			"relative bg-transparent cursor-pointer p-0",
+			isSmallAvatar &&
+				"size-6 rounded-sm focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-content-link",
+		),
+	};
+};
+
+const getMenuSupportLinks = (
+	supportLinks: readonly TypesGen.LinkConfig[],
+	isDesktop: boolean,
+) => supportLinks.filter((link) => !isDesktop || link.location !== "navbar");
+
+const isSmallUserDropdownAvatar = (
+	avatarSize: NonNullable<UserDropdownProps["avatarSize"]>,
+	isDesktop: boolean,
+) => avatarSize === "sm" || (avatarSize === "responsive" && !isDesktop);
+
+type UserDropdownTriggerContentProps = {
+	user: TypesGen.User;
+	avatarSize: "sm" | "lg";
+	indicator:
+		| React.ComponentProps<typeof SeverityBadge>["indicator"]
+		| undefined;
+};
+
+const UserDropdownTriggerContent: React.FC<UserDropdownTriggerContentProps> = ({
+	user,
+	avatarSize,
+	indicator,
+}) => (
+	<>
+		<Avatar
+			fallback={user.username}
+			src={user.avatar_url}
+			size={avatarSize}
+			className={avatarSize === "sm" ? "rounded-sm" : undefined}
+		/>
+		<span className="sr-only">
+			{indicator ? `User menu. ${indicator.label}` : "User menu"}
+		</span>
+		{indicator && (
+			<SeverityBadge
+				indicator={indicator}
+				className="absolute -top-2 -right-2"
+			/>
+		)}
+	</>
+);

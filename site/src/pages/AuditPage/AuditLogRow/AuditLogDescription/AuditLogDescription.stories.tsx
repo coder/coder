@@ -29,6 +29,20 @@ export const WorkspaceBuildStop: Story = {
 	},
 };
 
+export const WorkspaceBuildCancelAutomatic: Story = {
+	args: {
+		auditLog: {
+			...MockAuditLogWithWorkspaceBuild,
+			action: "cancel",
+			description: "{user} canceled build for workspace {target}",
+			additional_fields: {
+				workspace_name: "test2",
+				build_reason: "autostart",
+			},
+		},
+	},
+};
+
 export const WorkspaceBuildDuplicatedWord: Story = {
 	args: {
 		auditLog: {

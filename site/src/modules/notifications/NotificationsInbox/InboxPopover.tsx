@@ -63,20 +63,18 @@ export const InboxPopover: React.FC<InboxPopoverProps> = ({
 				/>
 			</PopoverTrigger>
 			<PopoverContent
-				className="w-(--radix-popper-available-width) max-w-116.5"
+				// The list scrolls inside the ScrollArea, which fills the popover's
+				// content box, so the popover itself never scrolls at any zoom level
+				// or rendered border width.
+				className="w-(--radix-popper-available-width) max-w-116.5 flex flex-col overflow-y-hidden"
 				align="end"
 				aria-labelledby={titleId}
 				onFocus={scrollKeyboardFocusIntoView}
 			>
-				{/*
-				 * data-radix-scroll-area-viewport is used to set the max-height of the ScrollArea
-				 * https://github.com/shadcn-ui/ui/issues/542#issuecomment-2339361283
-				 */}
 				<ScrollArea
 					// Keep focused items clear of the sticky header.
-					viewportClassName="[@media(min-height:30rem)]:scroll-pt-15"
-					// Subtract the popover's top and bottom borders so it doesn't scroll too.
-					className="*:data-radix-scroll-area-viewport:max-h-[calc(var(--radix-popover-content-available-height)-2px)]"
+					viewportClassName="[@media(min-height:30rem)]:scroll-pt-15 min-h-0 flex-1"
+					className="flex min-h-0 flex-col"
 				>
 					<div
 						className={cn([
@@ -115,71 +113,112 @@ export const InboxPopover: React.FC<InboxPopoverProps> = ({
 						</div>
 					</div>
 
-					{notifications ? (
-						notifications.length > 0 ? (
-							<>
-								<div
-									role="list"
-									aria-label="Notifications"
-									className={cn([
-										"[&>[role=listitem]:not(:last-child)]:border-b",
-										hasMoreNotifications && "border-b",
-									])}
-								>
-									{notifications.map((notification) => (
-										<InboxItem
-											key={notification.id}
-											notification={notification}
-											onMarkNotificationAsRead={onMarkNotificationAsRead}
-										/>
-									))}
-								</div>
-								{hasMoreNotifications && (
-									<Button
-										variant="subtle"
-										size="sm"
-										disabled={isLoadingMoreNotifications}
-										onClick={onLoadMoreNotifications}
-										className="w-full"
-									>
-										<Spinner loading={isLoadingMoreNotifications} size="sm" />
-										Load more
-									</Button>
-								)}
-							</>
-						) : (
-							<div className="p-6 flex items-center justify-center min-h-48">
-								<div className="text-sm text-center flex flex-col">
-									<span className="font-medium">No notifications</span>
-									<span className="text-xs text-content-secondary">
-										New notifications will be displayed here.
-									</span>
-								</div>
-							</div>
-						)
-					) : error === undefined ? (
-						<div className="p-6 flex items-center justify-center min-h-48">
-							<Spinner loading />
-							<span className="sr-only">Loading notifications...</span>
-						</div>
-					) : (
-						<div className="p-6 flex items-center justify-center min-h-48">
-							<div className="text-sm text-center flex flex-col">
-								<span className="font-medium">Error loading notifications</span>
-								<span className="text-xs text-content-secondary">
-									Click on the button below to retry
-								</span>
-								<div className="mt-3">
-									<Button size="sm" variant="outline" onClick={onRetry}>
-										<RefreshCwIcon />
-										Retry
-									</Button>
-								</div>
-							</div>
-						</div>
-					)}
+					<InboxNotificationList
+						notifications={notifications}
+						error={error}
+						isLoadingMoreNotifications={isLoadingMoreNotifications}
+						hasMoreNotifications={hasMoreNotifications}
+						onRetry={onRetry}
+						onMarkNotificationAsRead={onMarkNotificationAsRead}
+						onLoadMoreNotifications={onLoadMoreNotifications}
+					/>
 				</ScrollArea>
 			</PopoverContent>
 		</Popover>
+	);
+};
+
+type InboxNotificationListProps = Pick<
+	InboxPopoverProps,
+	| "notifications"
+	| "error"
+	| "isLoadingMoreNotifications"
+	| "hasMoreNotifications"
+	| "onRetry"
+	| "onMarkNotificationAsRead"
+	| "onLoadMoreNotifications"
+>;
+
+const InboxNotificationList: React.FC<InboxNotificationListProps> = ({
+	notifications,
+	error,
+	isLoadingMoreNotifications,
+	hasMoreNotifications,
+	onRetry,
+	onMarkNotificationAsRead,
+	onLoadMoreNotifications,
+}) => {
+	if (!notifications) {
+		if (error === undefined) {
+			return (
+				<div className="p-6 flex items-center justify-center min-h-48">
+					<Spinner loading />
+					<span className="sr-only">Loading notifications...</span>
+				</div>
+			);
+		}
+
+		return (
+			<div className="p-6 flex items-center justify-center min-h-48">
+				<div className="text-sm text-center flex flex-col">
+					<span className="font-medium">Error loading notifications</span>
+					<span className="text-xs text-content-secondary">
+						Click on the button below to retry
+					</span>
+					<div className="mt-3">
+						<Button size="sm" variant="outline" onClick={onRetry}>
+							<RefreshCwIcon />
+							Retry
+						</Button>
+					</div>
+				</div>
+			</div>
+		);
+	}
+
+	if (notifications.length === 0) {
+		return (
+			<div className="p-6 flex items-center justify-center min-h-48">
+				<div className="text-sm text-center flex flex-col">
+					<span className="font-medium">No notifications</span>
+					<span className="text-xs text-content-secondary">
+						New notifications will be displayed here.
+					</span>
+				</div>
+			</div>
+		);
+	}
+
+	return (
+		<>
+			<div
+				role="list"
+				aria-label="Notifications"
+				className={cn([
+					"[&>[role=listitem]:not(:last-child)]:border-b",
+					hasMoreNotifications && "border-b",
+				])}
+			>
+				{notifications.map((notification) => (
+					<InboxItem
+						key={notification.id}
+						notification={notification}
+						onMarkNotificationAsRead={onMarkNotificationAsRead}
+					/>
+				))}
+			</div>
+			{hasMoreNotifications && (
+				<Button
+					variant="subtle"
+					size="sm"
+					disabled={isLoadingMoreNotifications}
+					onClick={onLoadMoreNotifications}
+					className="w-full"
+				>
+					<Spinner loading={isLoadingMoreNotifications} size="sm" />
+					Load more
+				</Button>
+			)}
+		</>
 	);
 };

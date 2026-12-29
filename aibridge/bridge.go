@@ -69,11 +69,11 @@ func NewRequestBridge(ctx context.Context, providers []provider.Provider, rec re
 		return nil, err
 	}
 
-	mux := routing.NewProviderMux(providers, logger)
+	mux := routing.NewProviderMux(logger)
 
 	for _, prov := range providers {
-		// The shared mux already returns 503 for disabled providers.
 		if !prov.Enabled() {
+			routing.RegisterDisabledProvider(mux, prov.Name(), logger)
 			continue
 		}
 
@@ -104,14 +104,14 @@ func NewRequestBridge(ctx context.Context, providers []provider.Provider, rec re
 		// We have to whitelist the known-safe routes because an API key with elevated privileges (i.e. admin) might be
 		// configured, so we should just reverse-proxy known-safe routes.
 		ftr := NewPassthroughHandler(prov, logger.Named(fmt.Sprintf("passthrough.%s", prov.Name())), m, tracer)
-		for _, path := range prov.PassthroughRoutes() {
-			route, err := url.JoinPath(prov.RoutePrefix(), path)
+		for _, passthrough := range prov.PassthroughRoutes() {
+			route, err := passthrough.MountPattern(prov.RoutePrefix())
 			if err != nil {
 				logger.Error(ctx, "failed to join path",
 					slog.Error(err),
 					slog.F("provider", providerName),
 					slog.F("prefix", prov.RoutePrefix()),
-					slog.F("path", path),
+					slog.F("path", passthrough.Path),
 				)
 				return nil, xerrors.Errorf("failed to configure provider '%v': failed to join passed through path: %w", providerName, err)
 			}
@@ -148,18 +148,7 @@ func newInterceptionProcessor(p provider.Provider, cbs *circuitbreaker.ProviderC
 		// Decode the body before anything reads it, including client/session detection.
 		if err := routing.DecodeRequestBody(r); err != nil {
 			span.SetStatus(codes.Error, fmt.Sprintf("failed to decode request body: %v", err))
-			maxBytesErr, _ := errors.AsType[*http.MaxBytesError](err)
-			switch {
-			case maxBytesErr != nil:
-				routing.WriteRequestBodyTooLarge(ctx, w)
-			case errors.Is(err, routing.ErrUnsupportedContentEncoding):
-				// TODO: Return this error in the provider's JSON format. https://linear.app/codercom/issue/AIGOV-810
-				http.Error(w, "unsupported content encoding", http.StatusUnsupportedMediaType)
-			default:
-				logger.Warn(ctx, "failed to decode request body", slog.Error(err))
-				// TODO: Return this error in the provider's JSON format. https://linear.app/codercom/issue/AIGOV-810
-				http.Error(w, "invalid compressed request body", http.StatusBadRequest)
-			}
+			routing.WriteRequestBodyDecodeError(ctx, w, logger, err)
 			return
 		}
 

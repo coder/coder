@@ -71,7 +71,7 @@ export const BatchDeleteConfirmation: React.FC<
 			),
 		),
 	].map((url) => (
-		<img key={url} alt="" aria-hidden className="sr-only" src={url} />
+		<ExternalImage key={url} aria-hidden className="sr-only" src={url} />
 	));
 
 	return (

@@ -5,6 +5,17 @@ import { Avatar } from "#/components/Avatar/Avatar";
 import { filterOptionsByText } from "./FilterCombobox/filterQuery";
 import type { FilterOption } from "./FilterCombobox/types";
 
+/** Selects accessible organizations by lowercase name, or all if the filter is empty. */
+export const listedOrganizations = (
+	organizationFilter: readonly string[],
+	accessibleOrganizations: readonly Organization[],
+): readonly Organization[] =>
+	organizationFilter.length === 0
+		? accessibleOrganizations
+		: accessibleOrganizations.filter((org) =>
+				organizationFilter.includes(org.name.toLowerCase()),
+			);
+
 /** Filter options for organizations, labelled by display name and keyed by name. */
 export const toOrganizationFilterOptions = (
 	organizations: readonly Organization[],

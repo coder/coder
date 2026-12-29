@@ -47,7 +47,7 @@ describe("emojiData", () => {
 	});
 
 	it("finds an emoji's cell in the spritesheet", () => {
-		// Coordinates from emoji-datasource-apple's emoji.json.
+		// Coordinates from emoji-datasource-google's emoji.json.
 		expect(emojiSheetCell("\u{1F44B}")).toEqual({ column: 12, row: 48 });
 		expect(emojiSheetCell("\u{1F44B}\u{1F3FD}")).toEqual({
 			column: 12,

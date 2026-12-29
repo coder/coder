@@ -37,6 +37,20 @@ func TestResolveWorkspaceHome(t *testing.T) {
 			want: "/Users/dev",
 		},
 		{
+			// Agents that predate PathOnly ignore it and return the
+			// full listing; only the path is used.
+			name: "OlderAgentReturnsFullListing",
+			resp: workspacesdk.LSResponse{
+				AbsolutePath:       []string{"home", "coder"},
+				AbsolutePathString: "/home/coder",
+				Contents: []workspacesdk.LSFile{
+					{Name: "repos", AbsolutePathString: "/home/coder/repos", IsDir: true},
+					{Name: "notes.txt", AbsolutePathString: "/home/coder/notes.txt"},
+				},
+			},
+			want: "/home/coder",
+		},
+		{
 			name:     "LSError",
 			lsErr:    xerrors.New("list failed"),
 			wantErr:  true,
@@ -69,6 +83,7 @@ func TestResolveWorkspaceHome(t *testing.T) {
 				workspacesdk.LSRequest{
 					Path:       []string{},
 					Relativity: workspacesdk.LSRelativityHome,
+					PathOnly:   true,
 				},
 			).Return(testCase.resp, testCase.lsErr)
 

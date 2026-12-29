@@ -3,7 +3,6 @@ import userEvent from "@testing-library/user-event";
 import { Outlet, useLocation } from "react-router";
 import type { ProxyContextValue, ProxyProvider } from "#/contexts/ProxyContext";
 import { ProxyContext } from "#/contexts/ProxyContext";
-import type { useWebpushNotifications } from "#/contexts/useWebpushNotifications";
 import type {
 	DashboardProvider,
 	DashboardValue,
@@ -16,6 +15,7 @@ import {
 	MockPrimaryWorkspaceProxy,
 } from "#/testHelpers/entities";
 import { renderWithAuth } from "#/testHelpers/renderHelpers";
+import { belowMdViewportMediaQuery } from "#/utils/mobile";
 import type { AgentsPageOutletContext } from "../AgentsPageLayout";
 import { AgentPageHeader } from "./AgentPageHeader";
 
@@ -75,7 +75,7 @@ const CurrentRoute: React.FC = () => {
 };
 
 const mockMatchMedia = (query: string): MediaQueryList => ({
-	matches: false,
+	matches: query === belowMdViewportMediaQuery,
 	media: query,
 	onchange: null,
 	addEventListener: () => undefined,
@@ -94,17 +94,8 @@ describe("AgentPageHeader mobile navigation", () => {
 		vi.unstubAllGlobals();
 	});
 
-	it("toggles chat preferences from the Agents menu and starts a new chat", async () => {
+	it("starts a new chat from the Agents menu", async () => {
 		const user = userEvent.setup();
-		const onToggleChime = vi.fn();
-		const onToggleNotifications = vi.fn();
-		const mockWebPush: ReturnType<typeof useWebpushNotifications> = {
-			enabled: true,
-			subscribed: false,
-			loading: false,
-			subscribe: vi.fn(async () => undefined),
-			unsubscribe: vi.fn(async () => undefined),
-		};
 		const { router } = renderWithAuth(
 			<>
 				<Outlet context={outletContext} />
@@ -116,14 +107,7 @@ describe("AgentPageHeader mobile navigation", () => {
 				children: [
 					{
 						path: "settings",
-						element: (
-							<AgentPageHeader
-								chimeEnabled
-								onToggleChime={onToggleChime}
-								webPush={mockWebPush}
-								onToggleNotifications={onToggleNotifications}
-							/>
-						),
+						element: <AgentPageHeader />,
 					},
 				],
 				mockAuthProviders: {
@@ -134,16 +118,6 @@ describe("AgentPageHeader mobile navigation", () => {
 		);
 
 		await user.click(await screen.findByRole("button", { name: "Agents" }));
-		await user.click(
-			await screen.findByRole("menuitemcheckbox", { name: "Completion chime" }),
-		);
-		await user.click(
-			screen.getByRole("menuitemcheckbox", { name: "Push notifications" }),
-		);
-
-		expect(onToggleChime).toHaveBeenCalledTimes(1);
-		expect(onToggleNotifications).toHaveBeenCalledTimes(1);
-
 		await user.keyboard("{Escape}");
 		await user.click(screen.getByRole("link", { name: "Start a new chat" }));
 

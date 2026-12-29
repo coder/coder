@@ -1,4 +1,5 @@
-import { screen, within } from "@testing-library/react";
+import { composeStories } from "@storybook/react-vite";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { API } from "#/api/api";
 import {
@@ -14,6 +15,9 @@ import {
 	portForwardURL,
 } from "#/utils/portForward";
 import { PortForwardPopoverView } from "./PortForwardButton";
+import * as stories from "./PortForwardButton.stories";
+
+const { Example } = composeStories(stories);
 
 const HOST = "*.example.com";
 
@@ -136,5 +140,17 @@ describe("PortForwardPopoverView", () => {
 		await userEvent.click(screen.getByRole("button", { name: "Connect" }));
 
 		expect(open).not.toHaveBeenCalled();
+	});
+});
+
+describe("PortForwardButton", () => {
+	it("names the dialog it opens after the trigger", async () => {
+		render(<Example />);
+		const trigger = screen.getByRole("button", { name: /Open ports/ });
+		await waitFor(() => expect(trigger).toBeEnabled());
+
+		await userEvent.click(trigger);
+
+		await screen.findByRole("dialog", { name: "Open ports" });
 	});
 });
