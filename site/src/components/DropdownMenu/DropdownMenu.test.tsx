@@ -67,6 +67,19 @@ describe("DropdownMenu", () => {
 		expect(menu).not.toHaveAttribute("data-pointer-input");
 	});
 
+	// Touch also hides the focus fill, so a tapped item doesn't stay filled.
+	it("marks touch-driven focus with the pointer type", async () => {
+		const user = userEvent.setup();
+		renderMenu();
+
+		await user.click(screen.getByRole("button", { name: "Actions" }));
+		const item = await screen.findByRole("menuitem", { name: "Settings" });
+		const menu = screen.getByRole("menu");
+
+		await user.pointer({ keys: "[TouchA]", target: item });
+		expect(menu).toHaveAttribute("data-pointer-input", "touch");
+	});
+
 	it("closes without activating the element clicked outside", async () => {
 		const user = userEvent.setup();
 		const { onOpenChange, onPageAction } = renderMenu();

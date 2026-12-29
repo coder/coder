@@ -49,12 +49,12 @@ export const ContextMenuRadioGroup = ContextMenuPrimitive.RadioGroup;
 
 export const ContextMenuContent: React.FC<
 	React.ComponentProps<typeof ContextMenuPrimitive.Content>
-> = ({ className, onPointerMove, onKeyDown, ...props }) => {
+> = ({ className, onPointerDown, onPointerMove, onKeyDown, ...props }) => {
 	return (
 		<ContextMenuPrimitive.Portal>
 			<ContextMenuPrimitive.Content
 				className={cn(menuContentClass, className)}
-				{...withMenuInputTracking({ onPointerMove, onKeyDown })}
+				{...withMenuInputTracking({ onPointerDown, onPointerMove, onKeyDown })}
 				{...props}
 			/>
 		</ContextMenuPrimitive.Portal>
@@ -100,13 +100,13 @@ export const ContextMenuSubTrigger: React.FC<
 
 export const ContextMenuSubContent: React.FC<
 	React.ComponentProps<typeof ContextMenuPrimitive.SubContent>
-> = ({ className, onPointerMove, onKeyDown, ...props }) => {
+> = ({ className, onPointerDown, onPointerMove, onKeyDown, ...props }) => {
 	return (
 		<ContextMenuPrimitive.Portal>
 			<ContextMenuPrimitive.SubContent
 				className={cn(menuContentClass, className)}
 				{...menuSubContentOffsets}
-				{...withMenuInputTracking({ onPointerMove, onKeyDown })}
+				{...withMenuInputTracking({ onPointerDown, onPointerMove, onKeyDown })}
 				{...props}
 			/>
 		</ContextMenuPrimitive.Portal>

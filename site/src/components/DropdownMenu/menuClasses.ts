@@ -30,31 +30,45 @@ export const menuSubContentOffsets = {
 };
 
 /**
- * Marks menu content while a mouse or pen drives focus. Radix focuses the item
- * under the pointer, which Chrome reports as `:focus-visible`, so items hide
- * the focus ring while this attribute is set. Any key press clears it, so
- * keyboard focus always shows the ring, even on an item under a resting
- * pointer.
+ * Marks menu content with the pointer type (`mouse`, `pen`, or `touch`) while
+ * a pointer drives focus. Radix focuses the item under the pointer, which
+ * Chrome reports as `:focus-visible`, so items hide the focus ring while this
+ * attribute is set. A tapped item also keeps focus after the finger lifts, so
+ * touch input hides the focus fill too. Any key press clears the attribute,
+ * so keyboard focus always shows the fill and ring, even on an item under a
+ * resting pointer.
  */
 const pointerInputAttribute = "data-pointer-input";
 
 type MenuInputHandlers = {
+	onPointerDown?: React.PointerEventHandler<HTMLDivElement>;
 	onPointerMove?: React.PointerEventHandler<HTMLDivElement>;
 	onKeyDown?: React.KeyboardEventHandler<HTMLDivElement>;
 };
 
+const markPointerInput = (event: React.PointerEvent<HTMLDivElement>) => {
+	event.currentTarget.setAttribute(pointerInputAttribute, event.pointerType);
+};
+
 /**
  * Composes the given handlers with the input tracking that
- * `menuItemClass` reads to decide whether to show the focus ring.
+ * `menuItemClass` reads to decide whether to show the focus fill and ring.
  */
 export const withMenuInputTracking = ({
+	onPointerDown,
 	onPointerMove,
 	onKeyDown,
 }: MenuInputHandlers): Required<MenuInputHandlers> => ({
+	onPointerDown: (event) => {
+		onPointerDown?.(event);
+		markPointerInput(event);
+	},
 	onPointerMove: (event) => {
 		onPointerMove?.(event);
+		// Touch reports moves only while a finger is down, and pointerdown
+		// already marked it.
 		if (event.pointerType !== "touch") {
-			event.currentTarget.setAttribute(pointerInputAttribute, "");
+			markPointerInput(event);
 		}
 	},
 	onKeyDown: (event) => {
@@ -62,6 +76,10 @@ export const withMenuInputTracking = ({
 		event.currentTarget.removeAttribute(pointerInputAttribute);
 	},
 });
+
+/** Shows the focus fill unless a tap moved focus to the item. */
+export const menuItemFocusFillClass =
+	"[&:focus:not([data-pointer-input=touch]_*)]:bg-surface-secondary [&:focus:not([data-pointer-input=touch]_*)]:text-content-primary";
 
 /** Shows the focus ring unless the pointer is driving focus in the menu. */
 export const menuItemFocusRingClass =
@@ -71,7 +89,7 @@ export const menuItemClass = cn(
 	"relative flex cursor-default select-none items-center gap-2 rounded-sm",
 	"px-2 py-1.5 text-sm text-content-secondary font-medium outline-hidden",
 	"no-underline",
-	"focus:bg-surface-secondary focus:text-content-primary",
+	menuItemFocusFillClass,
 	menuItemFocusRingClass,
 	"data-disabled:pointer-events-none data-disabled:opacity-50",
 	"aria-disabled:opacity-50",
