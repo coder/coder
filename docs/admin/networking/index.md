@@ -84,7 +84,7 @@ With this configuration, allow the following traffic through the workspace firew
 | Outbound                 | UDP      | Workspaces, any port      | STUN servers, port 19302 by default | Address discovery through NAT   |
 
 With a stateful firewall, you usually don't need the inbound rule, as long as both the client and the workspace can send UDP to each other.
-Add it if your firewall is stateless (for example, AWS network ACLs), if workspaces can't start outbound UDP connections to clients, or if clients are behind a [hard NAT](./stun.md#hard-nat).
+Add it if your firewall is stateless (for example, AWS network access control lists (ACLs)), if workspaces can't start outbound UDP connections to clients, or if clients are behind a [hard NAT](./stun.md#hard-nat).
 
 The variable applies only to the agent.
 Clients still use a random UDP port, so the rules can't limit the client port.
