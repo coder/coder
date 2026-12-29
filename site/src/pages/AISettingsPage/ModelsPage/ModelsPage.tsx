@@ -70,6 +70,7 @@ const ModelsPage: React.FC = () => {
 		permissions,
 		selectedOrganizations,
 		permissionsByOrganization,
+		entitlements.features.aibridge.enabled,
 	);
 
 	const modelQueries = useQueries({

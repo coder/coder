@@ -8,12 +8,12 @@ import { useDashboard } from "#/modules/dashboard/useDashboard";
 import { canAccessAnyChatModelConfig } from "#/modules/permissions";
 import { canViewAISpend } from "./AISpendPage/spendAccess";
 import { useCanShareOrganizationMCPServers } from "./MCPServersPage/organizationSharing";
-import { useAccessibleModelOrganizations } from "./ModelsPage/organizationModels";
+import { useModelsPageOrganizations } from "./ModelsPage/organizationModels";
 
 export const AISettingsIndexRedirect = () => {
 	const { permissions } = useAuthenticated();
 	const { entitlements, organizations } = useDashboard();
-	const accessibleOrgsQuery = useAccessibleModelOrganizations(organizations);
+	const accessibleOrgsQuery = useModelsPageOrganizations();
 	const organizationMCPSharing = useCanShareOrganizationMCPServers(
 		organizations,
 		{ enabled: !permissions.editDeploymentConfig },

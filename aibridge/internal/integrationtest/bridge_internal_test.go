@@ -727,11 +727,11 @@ func TestAWSBedrockIntegration(t *testing.T) {
 		require.Equal(t, wantModel, gjson.GetBytes(received[0].Body, "model").String(),
 			"model should be forwarded unchanged")
 
-		// SigV4-signed for the bedrock-mantle service.
+		// SigV4-signed for the configured region and the bedrock-mantle service.
 		authHeader := received[0].Header.Get("Authorization")
 		require.True(t, strings.HasPrefix(authHeader, "AWS4-HMAC-SHA256"), "missing SigV4 auth: %q", authHeader)
-		require.Contains(t, authHeader, "/bedrock-mantle/aws4_request",
-			"signature must be scoped to the bedrock-mantle service")
+		require.Contains(t, authHeader, "/us-west-2/bedrock-mantle/aws4_request",
+			"signature must be scoped to the configured region and the bedrock-mantle service")
 
 		require.Contains(t, received[0].Header.Get("User-Agent"),
 			awssig.PRMUserAgent)
@@ -809,8 +809,8 @@ func TestAWSBedrockIntegration(t *testing.T) {
 
 				authHeader := received[0].Header.Get("Authorization")
 				require.True(t, strings.HasPrefix(authHeader, "AWS4-HMAC-SHA256"), "missing SigV4 auth: %q", authHeader)
-				require.Contains(t, authHeader, "/bedrock-mantle/aws4_request",
-					"signature must be scoped to the bedrock-mantle service")
+				require.Contains(t, authHeader, "/us-west-2/bedrock-mantle/aws4_request",
+					"signature must be scoped to the configured region and the bedrock-mantle service")
 				require.Contains(t, received[0].Header.Get("User-Agent"), awssig.PRMUserAgent)
 
 				interceptions := bridgeServer.Recorder.RecordedInterceptions()
@@ -881,6 +881,39 @@ func TestAWSBedrockIntegration(t *testing.T) {
 				bridgeServer.Recorder.VerifyAllInterceptionsEnded(t)
 			})
 		}
+	})
+
+	// BYOK without a base URL must reach the regional Bedrock endpoint. Falling
+	// back to the Anthropic base URL would send the user's key to the wrong host.
+	t.Run("byok/invoke-model/default endpoint", func(t *testing.T) {
+		t.Parallel()
+
+		ctx, cancel := context.WithTimeout(t.Context(), testutil.WaitLong)
+		t.Cleanup(cancel)
+
+		fix := fixtures.Parse(t, fixtures.AntSingleBuiltinTool)
+		upstream := testutil.NewMockUpstream(ctx, t, testutil.NewFixtureResponse(fix))
+
+		// Record the host the bridge targets, then serve it from the mock.
+		var gotHost atomic.Value
+		client := &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+			gotHost.Store(req.URL.Host)
+			req = req.Clone(req.Context())
+			req.URL.Scheme, req.URL.Host = "http", upstream.Listener.Addr().String()
+			return upstream.Client().Transport.RoundTrip(req)
+		})}
+
+		bridgeServer := newBridgeTestServer(ctx, t, upstream.URL,
+			withCustomProvider(aibridgetest.NewAnthropicProvider(t, anthropicCfg(upstream.URL, client, apiKey), bedrockCfg(""))),
+		)
+
+		resp, err := bridgeServer.makeRequest(t, http.MethodPost, pathAnthropicMessages, fix.Request(),
+			http.Header{"X-Api-Key": {"user-bedrock-api-key"}})
+		require.NoError(t, err)
+		defer resp.Body.Close()
+		require.Equal(t, http.StatusOK, resp.StatusCode)
+
+		require.Equal(t, "bedrock-runtime.us-west-2.amazonaws.com", gotHost.Load())
 	})
 
 	// BYOK streaming must still decode Bedrock's binary event-stream frames.
@@ -4055,6 +4088,12 @@ func TestTokenUsageRecordedWithoutMCPProxier(t *testing.T) {
 			assert.EqualValues(t, tc.expectedOutputTokens, bridgeServer.Recorder.TotalOutputTokens()-outputBefore, "output tokens miscalculated")
 		})
 	}
+}
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(req *http.Request) (*http.Response, error) {
+	return f(req)
 }
 
 // writeBedrockEventStream writes each JSON event as an AWS binary event-stream
