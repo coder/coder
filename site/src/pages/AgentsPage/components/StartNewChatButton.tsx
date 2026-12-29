@@ -1,7 +1,6 @@
 import { SquarePenIcon } from "lucide-react";
 import { Link } from "react-router";
 import { Button } from "#/components/Button/Button";
-import { buildNewChatSearch } from "../utils/navigation";
 
 type StartNewChatButtonProps = {
 	show: boolean;
@@ -27,7 +26,7 @@ export const StartNewChatButton: React.FC<StartNewChatButtonProps> = ({
 			<Link
 				to={{
 					pathname: "/agents",
-					search: buildNewChatSearch(search),
+					search,
 				}}
 				aria-label="Start a new chat"
 			>

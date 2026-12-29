@@ -725,15 +725,6 @@ export const ShareChatButton: Story = {
 	},
 };
 
-export const MobileShareChatButtonAtShortHeight: Story = {
-	...ShareChatButton,
-	parameters: {
-		...ShareChatButton.parameters,
-		viewport: { defaultViewport: "shortMobile256" },
-		pixel: { matrix: { viewports: ["phone"] } },
-	},
-};
-
 /** The share, overview, and panel actions side by side, none of them open. */
 export const WithAllActions: Story = {
 	args: {

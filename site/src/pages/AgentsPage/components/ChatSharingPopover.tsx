@@ -322,7 +322,6 @@ export const ChatSharingPopoverContent: React.FC<
 	return (
 		<PopoverContent
 			align="end"
-			aria-label="Chat sharing"
 			className="w-[calc(100vw-2rem)] p-3 sm:w-145 sm:p-4"
 		>
 			<div className="flex items-center justify-between gap-2 mb-4">

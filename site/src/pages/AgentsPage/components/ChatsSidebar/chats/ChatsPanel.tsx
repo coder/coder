@@ -9,13 +9,20 @@ import { isSortable } from "@dnd-kit/react/sortable";
 import { cn } from "cn";
 import {
 	FoldersIcon,
+	RotateCwFadingClockIcon,
 	SearchIcon,
 	SettingsIcon,
 	SquarePenIcon,
 } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "react-query";
-import { Link, type Location, NavLink, useNavigate } from "react-router";
+import {
+	Link,
+	type Location,
+	NavLink,
+	useLocation,
+	useMatch,
+} from "react-router";
 import { getErrorMessage } from "#/api/errors";
 import type { ChatProjectWithSummary } from "#/api/queries/chatProjects";
 import { cachedChat, reorderPinnedChat } from "#/api/queries/chats";
@@ -32,6 +39,7 @@ import {
 	TooltipContent,
 	TooltipTrigger,
 } from "#/components/Tooltip/Tooltip";
+import { useDashboard } from "#/modules/dashboard/useDashboard";
 import { getOSKey, isMac } from "#/utils/platform";
 import {
 	AGENT_CHAT_STATUS_GROUP_ORDER,
@@ -172,7 +180,6 @@ export const ChatsPanel: React.FC<ChatsPanelProps> = ({
 	currentUserId,
 }) => {
 	const locationSearch = normalizeLocationSearch(location.search);
-	const navigate = useNavigate();
 	const [expandedById, setExpandedById] = useState<Record<string, boolean>>({});
 	const [collapsedSections, setCollapsedSections] = useState<
 		Record<string, boolean>
@@ -579,6 +586,7 @@ export const ChatsPanel: React.FC<ChatsPanelProps> = ({
 						to={{ pathname: "/agents/projects", search: locationSearch }}
 					/>
 				)}
+				<AutomationsNavItem />
 				{onOpenSearchDialog && (
 					<SettingsNavItem
 						icon={SearchIcon}
@@ -636,12 +644,7 @@ export const ChatsPanel: React.FC<ChatsPanelProps> = ({
 									{chatsHeader}
 								</div>
 							)}
-							<div
-								className={cn(
-									"flex flex-col gap-2 px-2",
-									isChatsActive ? "pb-16 sm:pb-3" : "pb-3",
-								)}
-							>
+							<div className="flex flex-col gap-2 px-2 pb-3">
 								{loadError ? (
 									<div className="space-y-3 px-1">
 										<ErrorAlert error={loadError} />
@@ -819,27 +822,30 @@ export const ChatsPanel: React.FC<ChatsPanelProps> = ({
 						/>
 					</DragDropProvider>
 				</ScrollArea>
-				{isChatsActive && (
-					<Button
-						variant="default"
-						size="xs"
-						disabled={isCreating}
-						onClick={() => {
-							onBeforeNewAgent?.();
-							void navigate({ pathname: "/agents", search: locationSearch });
-						}}
-						className={cn(
-							"absolute right-4 bottom-4 z-20 h-8 min-w-0 gap-1.5 rounded-md px-2.5 py-0",
-							"bg-content-primary text-[13px] font-medium text-surface-primary shadow-md",
-							"[&>svg]:size-[18px] [&>svg]:p-0 sm:hidden",
-						)}
-					>
-						<SquarePenIcon aria-hidden="true" />
-						New
-					</Button>
-				)}
 			</div>
 			<UserSidebarFooter />
 		</div>
+	);
+};
+
+const AutomationsNavItem: React.FC = () => {
+	const { experiments } = useDashboard();
+	const location = useLocation();
+	const isActive = useMatch("/agents/automations/*") !== null;
+
+	if (!experiments.includes("chat-automations")) {
+		return null;
+	}
+
+	return (
+		<SettingsNavItem
+			icon={RotateCwFadingClockIcon}
+			label="Automations"
+			active={isActive}
+			to={{
+				pathname: "/agents/automations",
+				search: normalizeLocationSearch(location.search),
+			}}
+		/>
 	);
 };
