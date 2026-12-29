@@ -1769,8 +1769,7 @@ type AIProviderTestResult struct {
 	unknownFields protoimpl.UnknownFields
 
 	Ok bool `protobuf:"varint,1,opt,name=ok,proto3" json:"ok,omitempty"`
-	// message is a short description for an admin. It never carries the
-	// upstream response body.
+	// message is a short description for an admin.
 	Message string `protobuf:"bytes,2,opt,name=message,proto3" json:"message,omitempty"`
 }
 

@@ -259,8 +259,7 @@ message AIProviderTest {
 
 message AIProviderTestResult {
   bool ok = 1;
-  // message is a short description for an admin. It never carries the
-  // upstream response body.
+  // message is a short description for an admin.
   string message = 2;
 }
 
