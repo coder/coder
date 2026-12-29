@@ -7171,7 +7171,7 @@ type TemplateDraft struct {
 	AcceptedProposals int32 `db:"accepted_proposals" json:"accepted_proposals"`
 }
 
-// One row per check a draft ran. The result of a check is the result of its import job. The rows exist so that checks can be counted per draft.
+// One row per check a draft ran. The result of a check is the result of its import job. The rows say which draft a check belongs to, and let checks be counted per draft.
 type TemplateDraftCheck struct {
 	JobID     uuid.UUID `db:"job_id" json:"job_id"`
 	ChatID    uuid.UUID `db:"chat_id" json:"chat_id"`

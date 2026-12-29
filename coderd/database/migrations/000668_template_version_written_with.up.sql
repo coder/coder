@@ -50,4 +50,4 @@ CREATE TABLE template_draft_checks (
 
 CREATE INDEX template_draft_checks_chat_id_idx ON template_draft_checks (chat_id);
 
-COMMENT ON TABLE template_draft_checks IS 'One row per check a draft ran. The result of a check is the result of its import job. The rows exist so that checks can be counted per draft.';
+COMMENT ON TABLE template_draft_checks IS 'One row per check a draft ran. The result of a check is the result of its import job. The rows say which draft a check belongs to, and let checks be counted per draft.';

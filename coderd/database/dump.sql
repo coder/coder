@@ -3866,7 +3866,7 @@ CREATE TABLE template_draft_checks (
     created_at timestamp with time zone NOT NULL
 );
 
-COMMENT ON TABLE template_draft_checks IS 'One row per check a draft ran. The result of a check is the result of its import job. The rows exist so that checks can be counted per draft.';
+COMMENT ON TABLE template_draft_checks IS 'One row per check a draft ran. The result of a check is the result of its import job. The rows say which draft a check belongs to, and let checks be counted per draft.';
 
 CREATE TABLE template_drafts (
     chat_id uuid NOT NULL,
