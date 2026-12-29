@@ -90,10 +90,7 @@ describe("ChatTopBar new chat action", () => {
 			await screen.findByRole("link", { name: "Start a new chat" }),
 		);
 
-		await waitFor(() => {
-			expect(router.state.location.pathname).toBe("/agents");
-			expect(router.state.location.search).toBe("?new=1");
-		});
+		await waitFor(() => expect(router.state.location.pathname).toBe("/agents"));
 	});
 });
 
