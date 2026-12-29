@@ -250,7 +250,7 @@ describe("AgentsPageLayout New chat", () => {
 	);
 
 	it.each([
-		{ route: "/agents/chat-1", linkName: "New chat" },
+		{ route: "/agents/chat-1", linkName: "Start a new chat" },
 		{ route: "/agents/projects/project-1", linkName: "New chat" },
 	])(
 		"keeps the plain composer's draft when leaving $route",
