@@ -21,8 +21,9 @@ import type { ProviderState } from "#/modules/aiModels/providerStates";
 import { docs } from "#/utils/docs";
 import type { FormHelpers } from "#/utils/formUtils";
 import {
-	creatableModelOrganizations,
+	type AddModelFormKind,
 	selectModelOrganizationPath,
+	useAddModelFormOrganizations,
 	useOrganizationModels,
 	useOrganizationModelsPath,
 } from "../organizationModels";
@@ -38,11 +39,14 @@ import { ModelFormProviderSelect } from "./ModelFormProviderSelect";
  * Read-only when editing. When adding, a picker of the organizations where
  * the user can create models, hidden when there is only one.
  */
-export const ModelFormOrganizationField: React.FC<{ isEditing: boolean }> = ({
-	isEditing,
-}) => {
-	const { organization, accessibleOrganizations, permissionsByOrganization } =
-		useOrganizationModels();
+export const ModelFormOrganizationField: React.FC<{
+	isEditing: boolean;
+	className?: string;
+	/** The form the field belongs to. It offers only organizations that show it. */
+	kind?: AddModelFormKind;
+}> = ({ isEditing, className, kind = "coder-agents" }) => {
+	const { organization, accessibleOrganizations } = useOrganizationModels();
+	const creatableOrganizations = useAddModelFormOrganizations(kind);
 	const location = useLocation();
 	const navigate = useNavigate();
 	const [searchParams] = useSearchParams();
@@ -57,16 +61,13 @@ export const ModelFormOrganizationField: React.FC<{ isEditing: boolean }> = ({
 			/>
 		);
 	}
-	const creatableOrganizations = creatableModelOrganizations(
-		accessibleOrganizations,
-		permissionsByOrganization,
-	);
 	if (creatableOrganizations.length <= 1) {
 		return null;
 	}
 	return (
 		<OrganizationField
 			id="model-form-organization"
+			className={className}
 			organization={organization}
 			organizations={creatableOrganizations}
 			optionsTabbable

@@ -91,6 +91,30 @@ it("links organization group member readers to the Spend page", async () => {
 	expect(getOrganizationsSpy).not.toHaveBeenCalled();
 });
 
+it("links AI Governance model readers to Models but not to Coder Agents", async () => {
+	vi.spyOn(API, "checkAuthorization").mockResolvedValue({
+		[`${MockOrganization.id}.viewAIModelConfigs`]: true,
+	});
+	vi.spyOn(API.experimental, "getChatModels").mockResolvedValue({
+		models: [],
+		providers: [],
+		unsupported_providers: [],
+	});
+	renderWithRouter(
+		createMemoryRouter(
+			[{ path: "/ai/settings/*", element: <AISettingsSidebar /> }],
+			{ initialEntries: ["/ai/settings"] },
+		),
+	);
+
+	expect(
+		await screen.findByRole("link", { name: /models/i }),
+	).toBeInTheDocument();
+	expect(
+		screen.queryByRole("link", { name: "Coder Agents" }),
+	).not.toBeInTheDocument();
+});
+
 it.each([
 	{
 		reader: "organization instruction",

@@ -39,6 +39,8 @@ type DisplayNameFieldProps = ConfigurationFieldProps & {
 	/** Shown when blank, usually the model identifier. */
 	placeholder: string;
 	markRequired?: boolean;
+	/** Says what a blank name falls back to. */
+	description?: string;
 };
 
 /** The optional display name of a Coder Agents configuration. */
@@ -47,6 +49,7 @@ export const DisplayNameField: React.FC<DisplayNameFieldProps> = ({
 	disabled,
 	placeholder,
 	markRequired = false,
+	description = "Friendly name. Defaults to identifier if blank.",
 }) => (
 	<div className="grid gap-1.5">
 		<Label
@@ -61,9 +64,7 @@ export const DisplayNameField: React.FC<DisplayNameFieldProps> = ({
 		{field.error ? (
 			<p className="m-0 text-xs text-content-destructive">{field.helperText}</p>
 		) : (
-			<p className="m-0 text-xs text-content-secondary">
-				Friendly name. Defaults to identifier if blank.
-			</p>
+			<p className="m-0 text-xs text-content-secondary">{description}</p>
 		)}
 		<Input
 			id={field.id}
