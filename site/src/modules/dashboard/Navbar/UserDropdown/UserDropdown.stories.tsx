@@ -94,6 +94,7 @@ const meta: Meta<typeof UserDropdown> = {
 		user: MockUserOwner,
 		buildInfo: MockBuildInfo,
 		canViewLicenses: false,
+		avatarSize: "lg",
 		supportLinks: [
 			{ icon: "docs", name: "Documentation", target: "" },
 			{ icon: "bug", name: "Report a bug", target: "" },
