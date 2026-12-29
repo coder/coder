@@ -927,8 +927,7 @@ export const WithChatList: Story = {
 	},
 };
 
-// Keep the chat list and composer visible in the 320x256 frame. The floating
-// New action stays over the list without covering its last row or the composer.
+// The chat list fills the short mobile viewport. New opens the composer screen.
 export const ShortMobileViewport: Story = {
 	beforeEach: WithChatList.beforeEach,
 	decorators: [
@@ -941,6 +940,17 @@ export const ShortMobileViewport: Story = {
 	parameters: {
 		viewport: { defaultViewport: "mobile1" },
 		pixel: { matrix: { viewports: ["phone"] } },
+	},
+};
+
+export const ShortMobileNewChatViewport: Story = {
+	...ShortMobileViewport,
+	parameters: {
+		...ShortMobileViewport.parameters,
+		reactRouter: reactRouterParameters({
+			location: { path: "/agents", searchParams: { new: "1" } },
+			routing: [agentsRouting, aiSettingsRouting],
+		}),
 	},
 };
 
