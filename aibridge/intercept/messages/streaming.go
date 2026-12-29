@@ -213,6 +213,9 @@ newStream:
 		var message anthropic.Message
 		var lastToolName string
 		var serviceTier anthropic.UsageServiceTier
+		// Usage already recorded for this message, to be subtracted from the
+		// cumulative usage a message_delta reports.
+		var recordedUsage anthropic.Usage
 
 		pendingToolCalls := make(map[string]string)
 
@@ -283,6 +286,7 @@ newStream:
 			case string(constant.ValueOf[constant.MessageStart]()):
 				start := event.AsMessageStart()
 				serviceTier = start.Message.Usage.ServiceTier
+				recordedUsage = start.Message.Usage
 				accumulateUsage(&cumulativeUsage, start.Message.Usage)
 				i.recordTokenUsage(streamCtx, message.ID, message.Model, start.Message.Usage)
 
@@ -294,13 +298,17 @@ newStream:
 				}
 			case string(constant.ValueOf[constant.MessageDelta]()):
 				delta := event.AsMessageDelta()
-				accumulateUsage(&cumulativeUsage, delta.Usage)
 
-				// Only output tokens should change in message_delta.
-				i.recordTokenUsage(streamCtx, message.ID, message.Model, anthropic.Usage{
-					OutputTokens: delta.Usage.OutputTokens,
-					ServiceTier:  serviceTier,
-				})
+				// The usage in message_delta is cumulative for the whole message, not
+				// a change since message_start: output_tokens includes the few
+				// reported at message_start, and for a turn that runs a server tool
+				// (e.g. web search) input_tokens and server_tool_use differ from
+				// message_start. Record only what has not been recorded yet.
+				// See https://platform.claude.com/docs/en/build-with-claude/streaming#event-types
+				unrecorded := unrecordedUsage(&recordedUsage, delta.Usage)
+				unrecorded.ServiceTier = serviceTier
+				accumulateUsage(&cumulativeUsage, unrecorded)
+				i.recordTokenUsage(streamCtx, message.ID, message.Model, unrecorded)
 
 				// A turn that stopped for another reason (e.g. max_tokens) may carry
 				// truncated tool input, so injected tools must not run. An empty
@@ -323,11 +331,11 @@ newStream:
 				}
 
 				// We should be updating the event's usage to the calculated cumulative usage. However...
-				// the SDK only accumulates output tokens on message_delta, since that's all that *should* change.
+				// the SDK only accumulates output tokens on message_delta.
 				//
 				// Backstory: the API reports tokens during message_start AND message_delta. message_start reports the input
-				// tokens and others, while the delta should only report changes to output tokens.
-				// HOWEVER, when we invoke injected tools we're starting a whole new message (and subsequently receive
+				// tokens and others, while the delta reports the cumulative usage of the message.
+				// When we invoke injected tools we're starting a whole new message (and subsequently receive
 				// message_start and message_delta events), and the previous message_start has already been relayed, so in effect
 				// we can't really modify anything other than output tokens here according to the SDK.
 				// This will affect how the client reports token usage for input tokens, for example.

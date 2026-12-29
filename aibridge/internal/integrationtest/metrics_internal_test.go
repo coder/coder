@@ -313,7 +313,7 @@ func TestMetrics_TokenUseCount(t *testing.T) {
 			expectModel:    "claude-sonnet-4-20250514",
 			expectedLabels: map[string]float64{
 				"input":                    2,
-				"output":                   66,
+				"output":                   61,
 				"cache_read_input_tokens":  13993,
 				"cache_write_input_tokens": 22,
 			},

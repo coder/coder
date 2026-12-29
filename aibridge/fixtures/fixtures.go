@@ -27,6 +27,9 @@ var (
 	//go:embed anthropic/single_injected_tool_no_preamble.txtar
 	AntSingleInjectedToolNoPreamble []byte
 
+	//go:embed anthropic/streaming_server_tool_usage.txtar
+	AntServerToolUsage []byte
+
 	//go:embed anthropic/fallthrough.txtar
 	AntFallthrough []byte
 
