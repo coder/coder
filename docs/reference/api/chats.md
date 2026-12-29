@@ -4943,6 +4943,7 @@ Returns the draft of a template writing chat. Use it to see whether a change wai
     "status": "running"
   },
   "published_version_id": "9e5718f5-1907-42cb-bf81-9b6854b603b7",
+  "suggested_version_message": "string",
   "template_id": "c6d67e98-83ea-49f0-8812-e4abae2b68bc",
   "updated_at": "2019-08-24T14:15:22Z"
 }
@@ -5159,6 +5160,7 @@ Changes the accepted files of a draft by hand. The draft is marked as edited by 
     "status": "running"
   },
   "published_version_id": "9e5718f5-1907-42cb-bf81-9b6854b603b7",
+  "suggested_version_message": "string",
   "template_id": "c6d67e98-83ea-49f0-8812-e4abae2b68bc",
   "updated_at": "2019-08-24T14:15:22Z"
 }
@@ -5243,7 +5245,8 @@ Stores a change to the accepted files as the waiting proposal. The accepted file
       "content": "string",
       "path": "string"
     }
-  ]
+  ],
+  "summary": "string"
 }
 ```
 
@@ -5283,6 +5286,7 @@ Stores a change to the accepted files as the waiting proposal. The accepted file
     "status": "running"
   },
   "published_version_id": "9e5718f5-1907-42cb-bf81-9b6854b603b7",
+  "suggested_version_message": "string",
   "template_id": "c6d67e98-83ea-49f0-8812-e4abae2b68bc",
   "updated_at": "2019-08-24T14:15:22Z"
 }
@@ -5346,6 +5350,7 @@ Makes the waiting proposal the accepted files of the draft. The template itself 
     "status": "running"
   },
   "published_version_id": "9e5718f5-1907-42cb-bf81-9b6854b603b7",
+  "suggested_version_message": "string",
   "template_id": "c6d67e98-83ea-49f0-8812-e4abae2b68bc",
   "updated_at": "2019-08-24T14:15:22Z"
 }
@@ -5409,6 +5414,7 @@ Drops the waiting proposal. The accepted files of the draft stay as they are.
     "status": "running"
   },
   "published_version_id": "9e5718f5-1907-42cb-bf81-9b6854b603b7",
+  "suggested_version_message": "string",
   "template_id": "c6d67e98-83ea-49f0-8812-e4abae2b68bc",
   "updated_at": "2019-08-24T14:15:22Z"
 }

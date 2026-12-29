@@ -1017,6 +1017,7 @@ func New(options *Options) *API {
 				NotificationsEnqueuer:          options.NotificationsEnqueuer,
 				Auditor:                        &api.Auditor,
 				Limits:                         api.chatLimits,
+				TemplateWritingDisabled:        options.DeploymentValues.AI.Chat.TemplateWritingDisabled.Value(),
 			})
 			if err != nil {
 				panic(xerrors.Errorf("create chat daemon: %w", err))

@@ -28,6 +28,7 @@ UPDATE
 	template_drafts
 SET
 	proposal_file_id = @proposal_file_id :: uuid,
+	proposal_summary = @proposal_summary,
 	updated_at = @updated_at
 WHERE
 	chat_id = @chat_id
@@ -37,7 +38,8 @@ RETURNING *;
 
 -- name: ResolveTemplateDraftProposal :one
 -- Accepts or rejects the waiting proposal. No row is returned when no
--- proposal waits.
+-- proposal waits. A proposal holds one summary on each line, one for every
+-- edit that was made to it.
 UPDATE
 	template_drafts
 SET
@@ -46,6 +48,11 @@ SET
 		ELSE accepted_file_id
 	END,
 	proposal_file_id = NULL,
+	accepted_summaries = CASE
+		WHEN @accept :: boolean AND proposal_summary <> '' THEN accepted_summaries || string_to_array(proposal_summary, E'\n')
+		ELSE accepted_summaries
+	END,
+	proposal_summary = '',
 	updated_at = @updated_at
 WHERE
 	chat_id = @chat_id

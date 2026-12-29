@@ -3872,7 +3872,9 @@ CREATE TABLE template_drafts (
     check_fingerprint text DEFAULT ''::text NOT NULL,
     hand_edited boolean DEFAULT false NOT NULL,
     published_version_id uuid,
-    closed_at timestamp with time zone
+    closed_at timestamp with time zone,
+    proposal_summary text DEFAULT ''::text NOT NULL,
+    accepted_summaries text[] DEFAULT '{}'::text[] NOT NULL
 );
 
 COMMENT ON TABLE template_drafts IS 'The working copy of a template that a chat edits before a new version is published.';
@@ -3892,6 +3894,10 @@ COMMENT ON COLUMN template_drafts.hand_edited IS 'True after the user changed th
 COMMENT ON COLUMN template_drafts.published_version_id IS 'The template version this draft was published as.';
 
 COMMENT ON COLUMN template_drafts.closed_at IS 'Set when the draft is published. A closed draft cannot change.';
+
+COMMENT ON COLUMN template_drafts.proposal_summary IS 'One sentence from the agent that says what the waiting proposal does.';
+
+COMMENT ON COLUMN template_drafts.accepted_summaries IS 'The summaries of the proposals the user accepted, oldest first. The suggested version message is built from them.';
 
 CREATE TABLE template_usage_stats (
     start_time timestamp with time zone NOT NULL,

@@ -56,6 +56,10 @@ type TemplateEditResult struct {
 	// ProposalID names the files of the proposal as they are after this
 	// edit.
 	ProposalID uuid.UUID `json:"proposal_id"`
+	// AcceptedID names the accepted files the proposal was made on. A
+	// later turn compares both IDs with the draft to tell an accepted
+	// proposal from a rejected one.
+	AcceptedID uuid.UUID `json:"accepted_id"`
 }
 
 // TemplateDraftToolsOptions configures the tools of a template writing
@@ -92,20 +96,39 @@ func (o TemplateDraftToolsOptions) ownerID() (uuid.UUID, error) {
 	return id, nil
 }
 
+const (
+	templateProposalWaiting = "waiting for the user to accept or reject"
+	templateNoProposal      = "none waits, the files are what the user has accepted"
+)
+
 type readTemplateFilesArgs struct{}
 
 func readTemplateFilesTool(opts TemplateDraftToolsOptions) fantasy.AgentTool {
 	return fantasy.NewAgentTool(
 		ReadTemplateFilesToolName,
 		"Read every file of the template draft you are editing. The result "+
-			"includes your own edits that wait for the user to accept.",
+			"includes your own edits that wait for the user to accept, and says "+
+			"whether a proposal waits.",
 		func(ctx context.Context, _ readTemplateFilesArgs, _ fantasy.ToolCall) (fantasy.ToolResponse, error) {
 			ctx = dbauthz.As(ctx, opts.Owner)
+			draft, err := opts.Drafts.Get(ctx, opts.ChatID)
+			if err != nil {
+				return fantasy.NewTextErrorResponse(xerrors.Errorf("read template files: %w", err).Error()), nil
+			}
 			files, err := opts.Drafts.Files(ctx, opts.ChatID, aitemplate.FileStateCurrent)
 			if err != nil {
 				return fantasy.NewTextErrorResponse(xerrors.Errorf("read template files: %w", err).Error()), nil
 			}
-			return toolResponse(map[string]any{"files": files}), nil
+			if err := opts.Drafts.MarkFilesRead(ctx, opts.ChatID); err != nil {
+				return fantasy.NewTextErrorResponse(xerrors.Errorf("read template files: %w", err).Error()), nil
+			}
+			// The model is not part of an accept or a reject, so the
+			// files alone do not tell it whether its change still waits.
+			proposal := templateNoProposal
+			if draft.ProposalFileID.Valid {
+				proposal = templateProposalWaiting
+			}
+			return toolResponse(map[string]any{"files": files, "proposal": proposal}), nil
 		},
 	)
 }
@@ -118,7 +141,8 @@ type templateFileEdit struct {
 }
 
 type editTemplateFilesArgs struct {
-	Edits []templateFileEdit `json:"edits" description:"Edits to apply, in order."`
+	Edits   []templateFileEdit `json:"edits" description:"Edits to apply, in order."`
+	Summary string             `json:"summary" description:"One short sentence that says what this edit does. The user sees it as one line of the message of the published version."`
 }
 
 func editTemplateFilesTool(opts TemplateDraftToolsOptions) fantasy.AgentTool {
@@ -136,6 +160,9 @@ func editTemplateFilesTool(opts TemplateDraftToolsOptions) fantasy.AgentTool {
 			if len(args.Edits) == 0 {
 				return fantasy.NewTextErrorResponse("edits is required."), nil
 			}
+			if strings.TrimSpace(args.Summary) == "" {
+				return fantasy.NewTextErrorResponse("summary is required."), nil
+			}
 			files, err := opts.Drafts.Files(ctx, opts.ChatID, aitemplate.FileStateCurrent)
 			if err != nil {
 				return fantasy.NewTextErrorResponse(xerrors.Errorf("read template files: %w", err).Error()), nil
@@ -144,7 +171,7 @@ func editTemplateFilesTool(opts TemplateDraftToolsOptions) fantasy.AgentTool {
 			if err != nil {
 				return fantasy.NewTextErrorResponse(err.Error()), nil
 			}
-			draft, err := opts.Drafts.Edit(ctx, opts.ChatID, ownerID, changes)
+			draft, err := opts.Drafts.Edit(ctx, opts.ChatID, ownerID, changes, args.Summary)
 			if err != nil {
 				return fantasy.NewTextErrorResponse(xerrors.Errorf("edit template files: %w", err).Error()), nil
 			}
@@ -155,8 +182,9 @@ func editTemplateFilesTool(opts TemplateDraftToolsOptions) fantasy.AgentTool {
 			sort.Strings(changed)
 			return marshalToolResponse(TemplateEditResult{
 				ChangedFiles: changed,
-				Proposal:     "waiting for the user to accept or reject",
+				Proposal:     templateProposalWaiting,
 				ProposalID:   draft.ProposalFileID.UUID,
+				AcceptedID:   draft.AcceptedFileID,
 			}), nil
 		},
 	)

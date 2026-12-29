@@ -443,6 +443,7 @@ export const MockTemplateDraft: TemplateDraft = {
 	has_proposal: false,
 	files_checked: false,
 	hand_edited: false,
+	suggested_version_message: "",
 	created_at: MockChat.created_at,
 	updated_at: MockChat.updated_at,
 };

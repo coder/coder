@@ -7163,6 +7163,10 @@ type TemplateDraft struct {
 	PublishedVersionID uuid.NullUUID `db:"published_version_id" json:"published_version_id"`
 	// Set when the draft is published. A closed draft cannot change.
 	ClosedAt sql.NullTime `db:"closed_at" json:"closed_at"`
+	// One sentence from the agent that says what the waiting proposal does.
+	ProposalSummary string `db:"proposal_summary" json:"proposal_summary"`
+	// The summaries of the proposals the user accepted, oldest first. The suggested version message is built from them.
+	AcceptedSummaries []string `db:"accepted_summaries" json:"accepted_summaries"`
 }
 
 type TemplateTable struct {
