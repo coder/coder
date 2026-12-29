@@ -10,10 +10,13 @@ import { useAISettingsSidebarProps } from "#/modules/management/AISettingsSideba
 import AISettingsSidebarView, {
 	getAISettingsNavigationItems,
 } from "#/modules/management/AISettingsSidebarView";
+import { useAdminSettingsBreadcrumbItems } from "#/modules/management/useAdminSettingsBreadcrumbItems";
 import { modelOrganizationSearchParam } from "./ModelsPage/organizationModels";
 
 const AISettingsLayout = () => {
 	const sidebarProps = useAISettingsSidebarProps();
+	const adminItems = useAdminSettingsBreadcrumbItems("AI");
+	const hasOtherAdminArea = adminItems.some((item) => item.label !== "AI");
 	const location = useLocation();
 	const organizationName = new URLSearchParams(location.search).get(
 		modelOrganizationSearchParam,
@@ -48,7 +51,10 @@ const AISettingsLayout = () => {
 					sidebarProps.isLoading
 						? [{ label: "AI settings", current: true }]
 						: [
-								{ label: "AI settings" },
+								{
+									label: "AI settings",
+									menu: hasOtherAdminArea ? adminItems : undefined,
+								},
 								{
 									label: currentPage?.label ?? "AI settings",
 									current: true,

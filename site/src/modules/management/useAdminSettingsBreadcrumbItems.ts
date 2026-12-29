@@ -17,7 +17,7 @@ import {
 
 const getVisibleAdminSettingsBreadcrumbItems = (
 	permissions: AdminSettingsPermissions,
-	currentItem: "Deployment" | "Organizations",
+	currentItem: "Deployment" | "Organizations" | "AI",
 ): readonly MobileSettingsBreadcrumbMenuItem[] => {
 	if (!canViewAdminSettings(permissions)) {
 		return [];
@@ -34,7 +34,11 @@ const getVisibleAdminSettingsBreadcrumbItems = (
 			to: "/organizations",
 			current: currentItem === "Organizations",
 		},
-		{ label: "AI", to: "/ai/settings" },
+		{
+			label: "AI",
+			to: "/ai/settings",
+			current: currentItem === "AI",
+		},
 		{ label: "Audit logs", to: "/audit" },
 		{ label: "Connection logs", to: "/connectionlog" },
 		{ label: "AI sessions", to: "/ai-gateway/sessions" },
@@ -67,7 +71,7 @@ const getVisibleAdminSettingsBreadcrumbItems = (
  * Returns the Admin settings items visible under the current permissions.
  */
 export const useAdminSettingsBreadcrumbItems = (
-	currentItem: "Deployment" | "Organizations",
+	currentItem: "Deployment" | "Organizations" | "AI",
 ): readonly MobileSettingsBreadcrumbMenuItem[] => {
 	const { permissions } = useAuthenticated();
 	const { canViewOrganizationSettings, entitlements, organizations } =
