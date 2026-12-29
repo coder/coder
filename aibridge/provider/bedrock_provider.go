@@ -3,6 +3,7 @@ package provider
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -290,6 +291,30 @@ func (p *Bedrock) BaseURL() string {
 	return p.cfg.BaseURL
 }
 
+// ResolveUpstreamAuth forwards a user key as a Mantle bearer token. It rejects
+// requests that need the provider's AWS credentials until the proxy can route
+// and sign Mantle requests for the selected model.
+func (p *Bedrock) ResolveUpstreamAuth(r *http.Request, _ slog.Logger) (*UpstreamAuth, error) {
+	cred, err := p.ResolveCredential(r)
+	if err != nil {
+		return nil, err
+	}
+	byok, ok := credential.AsBYOK(cred)
+	if !ok {
+		return nil, errors.ErrUnsupported
+	}
+	authenticate := awssig.MantleAuthMiddleware(p.runtime.Creds, p.runtime.Cfg.Region, byok.Secret)
+	return &UpstreamAuth{
+		kind: cred.Kind(),
+		hint: cred.Hint(),
+		wrap: func(inner http.RoundTripper, _ string) http.RoundTripper {
+			return upstreamTransport(func(req *http.Request) (*http.Response, error) {
+				return awssig.RoundTrip(inner, req, authenticate)
+			})
+		},
+	}, nil
+}
+
 // WrapPassthroughTransport authenticates Mantle requests. InvokeModel does
 // not serve the passthrough routes and must not sign them.
 func (p *Bedrock) WrapPassthroughTransport(inner http.RoundTripper) http.RoundTripper {
@@ -360,6 +385,10 @@ func (p *Bedrock) CircuitBreakerConfig() *config.CircuitBreaker {
 
 func (p *Bedrock) APIDumpDir() string {
 	return p.cfg.APIDumpDir
+}
+
+func (p *Bedrock) ActorHeaderNames() map[string]string {
+	return p.cfg.ActorHeaderNames
 }
 
 // CategorizeError tries the Anthropic error categorizer first (the messages

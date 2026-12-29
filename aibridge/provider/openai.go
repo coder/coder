@@ -261,6 +261,15 @@ func (p *OpenAI) ResolveCredential(r *http.Request) (credential.Credential, erro
 	return &credential.CentralizedPool{Pool: p.cfg.KeyPool, Header: p.AuthHeader()}, nil
 }
 
+// ResolveUpstreamAuth binds the selected bearer token or key pool to the request.
+func (p *OpenAI) ResolveUpstreamAuth(r *http.Request, logger slog.Logger) (*UpstreamAuth, error) {
+	cred, err := p.ResolveCredential(r)
+	if err != nil {
+		return nil, err
+	}
+	return keyAuth(cred, p.KeyFailoverConfig(logger)), nil
+}
+
 func (p *OpenAI) BaseURL() string {
 	return p.cfg.BaseURL
 }
@@ -295,6 +304,10 @@ func (p *OpenAI) CircuitBreakerConfig() *config.CircuitBreaker {
 
 func (p *OpenAI) APIDumpDir() string {
 	return p.cfg.APIDumpDir
+}
+
+func (p *OpenAI) ActorHeaderNames() map[string]string {
+	return p.cfg.ActorHeaderNames
 }
 
 func (*OpenAI) CategorizeError(err error) *recorder.ErrorType {

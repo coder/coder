@@ -23,6 +23,9 @@ type claudePlatformTransport struct {
 	logger slog.Logger
 	// creds is loaded lazily so BYOK and pooled requests do not consult AWS.
 	creds aws.CredentialsProvider
+	// passthrough marks a transport whose requests keep the client's headers.
+	// Bridged requests arrive with client headers already cleaned.
+	passthrough bool
 }
 
 var _ http.RoundTripper = (*claudePlatformTransport)(nil)
@@ -43,22 +46,38 @@ func newLazyAWSCredentials(region string) aws.CredentialsProvider {
 }
 
 func (t *claudePlatformTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	// SDK and passthrough requests arrive with any user or pooled key already
+	// applied. Bridged proxy requests use the preflight decision instead.
+	var sign utils.SDKMiddleware
+	if req.Header.Get(aibheaders.AuthHeaderXAPIKey) == "" && req.Header.Get(aibheaders.AuthHeaderAuthorization) == "" {
+		sign = t.signer()
+	}
+	return t.roundTripWithAuth(t.inner, req, sign)
+}
+
+func (t *claudePlatformTransport) signer() utils.SDKMiddleware {
+	return awssig.SignMiddleware(t.creds, t.cfg.Region, config.ClaudePlatformSigningService)
+}
+
+func (t *claudePlatformTransport) roundTripWithAuth(inner http.RoundTripper, req *http.Request, sign utils.SDKMiddleware) (*http.Response, error) {
 	//nolint:bodyclose // the response is returned to the caller, which closes it.
-	return awssig.RoundTrip(t.inner, req, func(req *http.Request, next utils.SDKMiddlewareNext) (*http.Response, error) {
+	return awssig.RoundTrip(inner, req, func(req *http.Request, next utils.SDKMiddlewareNext) (*http.Response, error) {
 		// Set the required workspace header from provider
 		// configuration, overwriting anything the client sent.
 		req.Header.Set(aibheaders.HeaderAnthropicWorkspaceID, t.cfg.WorkspaceID)
 
-		// A request that already carries a credential is BYOK or a centralized key
-		// selected before this transport runs. Leave it alone: signing on
-		// top would produce two credentials on one request.
-		if req.Header.Get(aibheaders.AuthHeaderXAPIKey) != "" ||
-			req.Header.Get(aibheaders.AuthHeaderAuthorization) != "" {
+		if sign == nil {
 			t.logger.Debug(req.Context(), "claude platform authentication", slog.F("auth_path", "existing_credential"))
 			return next(req)
 		}
 
 		t.logger.Debug(req.Context(), "claude platform authentication", slog.F("auth_path", "aws_sigv4"))
-		return awssig.SignMiddleware(t.creds, t.cfg.Region, config.ClaudePlatformSigningService)(req, next)
+		if t.passthrough {
+			// The signer would otherwise sign and send the client's signing
+			// headers. Bridged requests must keep theirs: an actor header may
+			// be configured under the same prefix.
+			aibheaders.RemoveAWSSigningHeaders(req.Header)
+		}
+		return sign(req, next)
 	})
 }

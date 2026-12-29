@@ -3,7 +3,6 @@ package proxy
 import (
 	"context"
 	"errors"
-	"fmt"
 	"log"
 	"net/http"
 	"net/http/httputil"
@@ -22,12 +21,10 @@ import (
 	"github.com/coder/coder/v2/aibridge/circuitbreaker"
 	aibclient "github.com/coder/coder/v2/aibridge/client"
 	aibcontext "github.com/coder/coder/v2/aibridge/context"
-	"github.com/coder/coder/v2/aibridge/credential"
 	"github.com/coder/coder/v2/aibridge/extractors"
 	"github.com/coder/coder/v2/aibridge/headers"
 	"github.com/coder/coder/v2/aibridge/intercept/apidump"
 	"github.com/coder/coder/v2/aibridge/interceptionerror"
-	"github.com/coder/coder/v2/aibridge/keypool"
 	"github.com/coder/coder/v2/aibridge/metrics"
 	"github.com/coder/coder/v2/aibridge/provider"
 	"github.com/coder/coder/v2/aibridge/recorder"
@@ -46,7 +43,6 @@ type forwardingHandler struct {
 	// transport is shared by the per-request proxies so they reuse upstream
 	// connections.
 	transport http.RoundTripper
-	failover  keypool.KeyFailoverConfig
 	inflight  *aibridge.InflightGate
 	recorder  recorder.Recorder
 	breaker   *circuitbreaker.ProviderCircuitBreakers
@@ -61,11 +57,11 @@ var errForwardingAborted = xerrors.New("forwarding aborted")
 type forwardedRequest struct {
 	handler *forwardingHandler
 
-	// logger is the request logger, set by start. cred and startRecord are
+	// logger is the request logger, set by start. auth and startRecord are
 	// set by start after the request passes validation and its interception
 	// start is recorded. startRecord is nil otherwise.
 	logger      slog.Logger
-	cred        credential.Credential
+	auth        *provider.UpstreamAuth
 	startRecord *recorder.InterceptionRecord
 	// extractor derives recording facts for the route, set by start. Nil when
 	// the route has no extractor yet.
@@ -82,9 +78,6 @@ type forwardedRequest struct {
 	// responseBody captures the final upstream response body, set by forward.
 	// Nil when no upstream response was accepted.
 	responseBody *replaybody.TeeBuffer
-	// credentialHint identifies the last pooled key used, set by forward.
-	// Empty when no pooled key was used.
-	credentialHint string
 
 	// err is why forwarding failed, including circuit breaker rejection.
 	// errForwardingAborted until forwarding returns.
@@ -103,18 +96,12 @@ func newForwardingHandler(prov provider.Provider, logger slog.Logger, m *metrics
 		return nil, xerrors.Errorf("configure provider %q base URL: %w", prov.Name(), err)
 	}
 	transport := apidump.NewPassthroughMiddleware(utils.NewStreamingTransport(), prov.APIDumpDir(), prov.Name(), logger, quartz.NewReal())
-	// Providers that adjust upstream requests themselves, such as Claude
-	// Platform, wrap the transport beneath key failover.
-	if wrapper, ok := prov.(provider.PassthroughTransportWrapper); ok {
-		transport = wrapper.WrapPassthroughTransport(transport)
-	}
 	h := &forwardingHandler{
 		provider:  prov,
 		baseURL:   baseURL,
 		logger:    logger.With(slog.F("provider", prov.Name())),
 		tracer:    tracer,
 		transport: transport,
-		failover:  prov.KeyFailoverConfig(logger),
 		inflight:  inflight,
 		recorder:  rec,
 		breaker:   circuitbreaker.NewProviderCircuitBreakers(prov.Name(), prov.CircuitBreakerConfig(), logger, m),
@@ -131,18 +118,6 @@ func rewriteForwardingURL(pr *httputil.ProxyRequest, routePrefix string, baseURL
 	// Keep the client's query bytes. ReverseProxy rewrites queries it cannot parse.
 	pr.Out.URL.RawQuery = pr.In.URL.RawQuery
 	pr.SetURL(baseURL)
-}
-
-func prepareForwardingHeaders(clientHeaders http.Header, cred credential.Credential) http.Header {
-	prepared := headers.PrepareClientHeaders(clientHeaders)
-	if byok, ok := credential.AsBYOK(cred); ok {
-		value := byok.Secret
-		if byok.Header == headers.AuthHeaderAuthorization {
-			value = "Bearer " + value
-		}
-		prepared.Set(byok.Header, value)
-	}
-	return prepared
 }
 
 func (h *forwardingHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -192,7 +167,7 @@ func (fr *forwardedRequest) serve(w http.ResponseWriter, r *http.Request) {
 // start before forwarding. It returns ctx with the interception ID, which
 // later logs carry. On rejection it writes the response and reports false.
 func (fr *forwardedRequest) start(ctx context.Context, w http.ResponseWriter, r *http.Request) (context.Context, bool) {
-	logger, record, cred := fr.handler.checkRequest(w, r)
+	logger, record, auth := fr.handler.checkRequest(w, r)
 	fr.logger = logger
 	if record == nil {
 		return ctx, false
@@ -226,7 +201,7 @@ func (fr *forwardedRequest) start(ctx context.Context, w http.ResponseWriter, r 
 		http.Error(w, "failed to record interception", http.StatusInternalServerError)
 		return ctx, false
 	}
-	fr.cred = cred
+	fr.auth = auth
 	fr.startRecord = record
 	return ctx, true
 }
@@ -427,15 +402,10 @@ func (fr *forwardedRequest) recordEnd(ctx context.Context, endedAt time.Time, fo
 		}
 	}
 
-	// Keep the initial hint for BYOK, or use the last attempted pooled key.
-	hint := fr.startRecord.CredentialHint
-	if fr.credentialHint != "" {
-		hint = fr.credentialHint
-	}
 	record := &recorder.InterceptionRecordEnded{
 		ID:             fr.startRecord.ID,
 		EndedAt:        endedAt,
-		CredentialHint: hint,
+		CredentialHint: fr.auth.Hint(),
 		ErrorType:      errType,
 		ErrorMessage:   errMsg,
 	}
@@ -444,11 +414,10 @@ func (fr *forwardedRequest) recordEnd(ctx context.Context, endedAt time.Time, fo
 	_ = fr.handler.recorder.RecordInterceptionEnded(ctx, record) //nolint:errcheck // The recorder chain logs failures.
 }
 
-// checkRequest validates a bridged request without reading its body. On rejection
-// it writes the response and returns a nil record and credential. Otherwise it
-// returns the request logger, initial interception record, and credential
-// without writing a response.
-func (h *forwardingHandler) checkRequest(w http.ResponseWriter, r *http.Request) (slog.Logger, *recorder.InterceptionRecord, credential.Credential) {
+// checkRequest validates a bridged request and resolves upstream auth before
+// reading the body. On rejection it writes the response and returns a nil
+// record and auth.
+func (h *forwardingHandler) checkRequest(w http.ResponseWriter, r *http.Request) (slog.Logger, *recorder.InterceptionRecord, *provider.UpstreamAuth) {
 	ctx := r.Context()
 	client := aibclient.GuessClient(r)
 
@@ -485,27 +454,21 @@ func (h *forwardingHandler) checkRequest(w http.ResponseWriter, r *http.Request)
 	}
 	logger = logger.With(slog.F("initiator_id", actor.ID.String()))
 
-	cred, err := h.provider.ResolveCredential(r)
+	auth, err := h.provider.ResolveUpstreamAuth(r, logger)
 	if err != nil {
 		trace.SpanFromContext(ctx).SetStatus(codes.Error, "failed to resolve credential")
 		logger.Warn(ctx, "failed to resolve credential", slog.Error(err))
-		if errors.Is(err, provider.ErrNoCredential) {
+		switch {
+		case errors.Is(err, provider.ErrNoCredential):
 			http.Error(w, "upstream authentication unavailable: no provider credentials supplied or configured", http.StatusForbidden)
-		} else {
+		case errors.Is(err, errors.ErrUnsupported):
+			http.Error(w, "upstream authentication is not supported in proxy mode", http.StatusNotImplemented)
+		default:
 			http.Error(w, "upstream authentication unavailable", http.StatusInternalServerError)
 		}
 		return logger, nil, nil
 	}
 
-	switch cred.(type) {
-	case credential.BYOK, *credential.CentralizedPool:
-	default:
-		// The type name identifies the credential kind; the value may hold secrets.
-		// TODO: https://linear.app/codercom/issue/AIGOV-628
-		logger.Warn(ctx, "rejecting unsupported upstream credential", slog.F("credential_type", fmt.Sprintf("%T", cred)))
-		http.Error(w, "upstream authentication is not supported in proxy mode", http.StatusNotImplemented)
-		return logger, nil, nil
-	}
 	var metadata recorder.Metadata
 	if actor.Username != "" {
 		metadata = recorder.Metadata{"Username": actor.Username}
@@ -521,12 +484,12 @@ func (h *forwardingHandler) checkRequest(w http.ResponseWriter, r *http.Request)
 		Client:                      string(client),
 		AgentFirewallSessionID:      firewallID,
 		AgentFirewallSequenceNumber: firewallSequence,
-		CredentialKind:              cred.Kind(),
-		CredentialHint:              cred.Hint(),
+		CredentialKind:              auth.Kind(),
+		CredentialHint:              auth.Hint(),
 		// forwardedRequest.extractRequest sets ClientSessionID, Model and CorrelatingToolCallID.
 	}
 
-	return logger, ir, cred
+	return logger, ir, auth
 }
 
 // forward proxies the captured request and writes the final response after key
@@ -539,25 +502,14 @@ func (fr *forwardedRequest) forward(w http.ResponseWriter) (err error) {
 			_ = fr.responseBody.Close()
 		}
 	}()
-	failover := fr.handler.failover
-	if failover.Pool != nil {
-		// TODO: key failover transport should provide the key hint and the key
-		// pool error. https://linear.app/codercom/issue/AIGOV-795
-		failover.InjectAuthKey = func(header *http.Header, key string) {
-			fr.credentialHint = utils.MaskSecret(key)
-			fr.handler.failover.InjectAuthKey(header, key)
-		}
-		failover.BuildKeyPoolResponse = func(keyErr *keypool.Error) *http.Response {
-			err = keyErr
-			return fr.handler.failover.BuildKeyPoolResponse(keyErr)
-		}
-	}
 	proxy := &httputil.ReverseProxy{
 		Rewrite: func(pr *httputil.ProxyRequest) {
 			rewriteForwardingURL(pr, fr.handler.provider.RoutePrefix(), fr.handler.baseURL)
-			pr.Out.Header = prepareForwardingHeaders(pr.Out.Header, fr.cred)
+			pr.Out.Header = headers.PrepareClientHeaders(pr.Out.Header)
+			// The transport authenticates after this, so a signature covers the actor.
+			headers.SetActorHeaders(pr.Out.Header, fr.handler.provider.ActorHeaderNames(), aibcontext.ActorFromContext(pr.Out.Context()))
 		},
-		Transport:     keypool.NewKeyFailoverTransport(fr.handler.transport, failover),
+		Transport:     fr.auth.WrapTransport(fr.handler.transport, fr.startRecord.Model),
 		FlushInterval: -1,
 		// Only the final response returned by key failover is observed.
 		ModifyResponse: func(resp *http.Response) error {
@@ -579,5 +531,8 @@ func (fr *forwardedRequest) forward(w http.ResponseWriter) (err error) {
 		ErrorLog: fr.handler.errorLog,
 	}
 	proxy.ServeHTTP(w, fr.request.outbound)
-	return err
+	if err != nil {
+		return err
+	}
+	return fr.auth.Err()
 }

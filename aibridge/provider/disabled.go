@@ -8,7 +8,6 @@ import (
 
 	"cdr.dev/slog/v3"
 	"github.com/coder/coder/v2/aibridge/config"
-	"github.com/coder/coder/v2/aibridge/credential"
 	"github.com/coder/coder/v2/aibridge/extractors"
 	"github.com/coder/coder/v2/aibridge/intercept"
 	"github.com/coder/coder/v2/aibridge/keypool"
@@ -39,8 +38,8 @@ func (*DisabledStub) BridgedRoutes() []Route     { return nil }
 func (*DisabledStub) PassthroughRoutes() []Route { return nil }
 func (*DisabledStub) AuthHeader() string         { return "" }
 
-// ResolveCredential returns ErrNoCredential for a disabled provider.
-func (*DisabledStub) ResolveCredential(*http.Request) (credential.Credential, error) {
+// ResolveUpstreamAuth returns ErrNoCredential for a disabled provider.
+func (*DisabledStub) ResolveUpstreamAuth(*http.Request, slog.Logger) (*UpstreamAuth, error) {
 	return nil, ErrNoCredential
 }
 
@@ -50,6 +49,7 @@ func (*DisabledStub) KeyFailoverConfig(_ slog.Logger) keypool.KeyFailoverConfig 
 }
 func (*DisabledStub) CircuitBreakerConfig() *config.CircuitBreaker { return nil }
 func (*DisabledStub) APIDumpDir() string                           { return "" }
+func (*DisabledStub) ActorHeaderNames() map[string]string          { return nil }
 func (*DisabledStub) CategorizeError(error) *recorder.ErrorType    { return nil }
 
 func (*DisabledStub) CreateInterceptor(_ http.ResponseWriter, _ *http.Request, _ trace.Tracer) (intercept.Interceptor, error) {

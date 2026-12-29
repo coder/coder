@@ -56,7 +56,7 @@ type credentialErrorProvider struct {
 	err error
 }
 
-func (p credentialErrorProvider) ResolveCredential(*http.Request) (credential.Credential, error) {
+func (p credentialErrorProvider) ResolveUpstreamAuth(*http.Request, slog.Logger) (*provider.UpstreamAuth, error) {
 	return nil, p.err
 }
 
@@ -177,9 +177,8 @@ func newTestPool(t *testing.T, keys ...string) *keypool.Pool {
 func prepareAndProxy(t *testing.T, h *forwardingHandler, w http.ResponseWriter, r *http.Request) {
 	t.Helper()
 	fr := &forwardedRequest{handler: h}
-	var record *recorder.InterceptionRecord
-	fr.logger, record, fr.cred = h.checkRequest(w, r)
-	require.NotNil(t, record, "request must pass validation")
+	fr.logger, fr.startRecord, fr.auth = h.checkRequest(w, r)
+	require.NotNil(t, fr.startRecord, "request must pass validation")
 	require.True(t, fr.readRequest(r.Context(), w, r), "request body must be readable")
 	t.Cleanup(func() { _ = fr.request.Close() })
 	_ = fr.forward(w)
@@ -356,22 +355,6 @@ func TestCheckRequest(t *testing.T) {
 				wantLogMessage: "failed to resolve credential",
 				wantLogError:   resolutionErr,
 			},
-			{
-				name: "UnsupportedSigning",
-				prepare: func(_ *testing.T, r *http.Request) *http.Request {
-					r.Header.Del("Authorization")
-					return r
-				},
-				provider: func(t *testing.T) provider.Provider {
-					prov, err := provider.NewAnthropic(t.Context(), config.Anthropic{BaseURL: "https://upstream.example.test"}, nil, &config.AWSClaudePlatform{Region: "us-west-2", WorkspaceID: "wrkspc_test"})
-					require.NoError(t, err)
-					return prov
-				},
-				status:         http.StatusNotImplemented,
-				wantBody:       "upstream authentication is not supported in proxy mode\n",
-				wantLogLevel:   slog.LevelWarn,
-				wantLogMessage: "rejecting unsupported upstream credential",
-			},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
 				t.Parallel()
@@ -388,9 +371,9 @@ func TestCheckRequest(t *testing.T) {
 				h, err := newForwardingHandler(prov, sink.Logger(), nil, nil, nil, &testutil.MockRecorder{})
 				require.NoError(t, err)
 				response := httptest.NewRecorder()
-				_, record, cred := h.checkRequest(response, req)
+				_, record, auth := h.checkRequest(response, req)
 				require.Nil(t, record)
-				require.Nil(t, cred)
+				require.Nil(t, auth)
 				require.Equal(t, tc.status, response.Code)
 				require.Equal(t, tc.wantBody, response.Body.String())
 				require.False(t, body.read, "preflight must not read the request body")
@@ -448,15 +431,15 @@ func TestCheckRequest(t *testing.T) {
 				}
 				response := httptest.NewRecorder()
 				before := time.Now()
-				_, record, cred := h.checkRequest(response, req)
+				_, record, auth := h.checkRequest(response, req)
 				require.NotNil(t, record)
-				require.NotNil(t, cred)
+				require.NotNil(t, auth)
 				id, err := uuid.Parse(record.ID)
 				require.NoError(t, err)
 				require.NotEqual(t, uuid.Nil, id)
 				require.WithinRange(t, record.StartedAt, before, time.Now())
 				require.Equal(t, time.UTC, record.StartedAt.Location())
-				require.Equal(t, tc.wantKind, cred.Kind())
+				require.Equal(t, tc.wantKind, auth.Kind())
 				require.Equal(t, tc.wantKind, record.CredentialKind)
 				require.Equal(t, tc.wantHint, record.CredentialHint)
 				require.Equal(t, aibcontext.ActorIDFromContext(req.Context()), record.InitiatorID)
@@ -660,6 +643,27 @@ func TestForwardingProviderCredentials(t *testing.T) {
 			header:   http.Header{"X-Api-Key": {"anthropic-secret-key"}},
 			wantAuth: http.Header{"X-Api-Key": {"anthropic-secret-key"}},
 		},
+		{
+			name: "ClaudePlatform",
+			provider: func(t *testing.T, baseURL string, pool *keypool.Pool) provider.Provider {
+				prov, err := provider.NewAnthropic(t.Context(), config.Anthropic{KeyPool: pool}, nil, &config.AWSClaudePlatform{
+					Region:      "us-west-2",
+					BaseURL:     baseURL,
+					WorkspaceID: "wrkspc_config",
+				})
+				require.NoError(t, err)
+				return prov
+			},
+			// Losing the original header during forwarding must not switch to IAM or the pool.
+			header: http.Header{
+				"Connection": {"X-Api-Key"},
+				"X-Api-Key":  {"claude-user-key"},
+			},
+			wantAuth: http.Header{
+				"X-Api-Key":              {"claude-user-key"},
+				"Anthropic-Workspace-Id": {"wrkspc_config"},
+			},
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -683,7 +687,7 @@ func TestForwardingProviderCredentials(t *testing.T) {
 			require.Equal(t, []keypool.KeyState{keypool.KeyStateValid}, pool.PoolState(), "BYOK requests must not use pooled keys")
 			require.Equal(t, http.StatusUnauthorized, response.Code)
 			got := codertestutil.RequireReceive(codertestutil.Context(t, codertestutil.WaitShort), t, received)
-			for _, header := range []string{"Authorization", "X-Api-Key"} {
+			for _, header := range []string{"Authorization", "X-Api-Key", "Anthropic-Workspace-Id"} {
 				require.Equal(t, tc.wantAuth.Values(header), got.Values(header), header)
 			}
 		})

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
@@ -17,6 +18,7 @@ import (
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	v4signer "github.com/aws/aws-sdk-go-v2/aws/signer/v4"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/tidwall/gjson"
 	"github.com/tidwall/sjson"
@@ -159,17 +161,44 @@ func TestClaudePlatformIntegration(t *testing.T) {
 
 	t.Run("iam/v1/messages", func(t *testing.T) {
 		t.Parallel()
+		// A custom destination, which client header cleanup does not cover.
+		const actorIDHeader = "X-User-Id"
+		// A destination under the AWS signing prefix must survive signing.
+		const actorUsernameHeader = "X-Amz-Actor-Username"
+		const actorUsername = "alice"
 		for _, streaming := range []bool{true, false} {
-			for _, retry := range []bool{false, true} {
-				t.Run(fmt.Sprintf("streaming=%v/retry=%v", streaming, retry), func(t *testing.T) {
+			for _, tc := range []struct {
+				name  string
+				proxy bool
+				retry bool
+			}{
+				{name: "interception"},
+				{
+					name:  "interception_retry",
+					retry: true,
+				},
+				{
+					name:  "proxy",
+					proxy: true,
+				},
+			} {
+				t.Run(fmt.Sprintf("streaming=%v/%s", streaming, tc.name), func(t *testing.T) {
 					t.Parallel()
 					ctx, cancel := context.WithTimeout(t.Context(), testutil.WaitLong)
 					t.Cleanup(cancel)
 					fix := fixtures.Parse(t, fixtures.AntSingleBuiltinTool)
 					response := testutil.NewFixtureResponse(fix)
-					response.OnRequest = func(r *http.Request, body []byte) { verifySignature(t, r, body) }
+					response.OnRequest = func(r *http.Request, body []byte) {
+						verifySignature(t, r, body)
+						// The actor is the authenticated one, not the one the client claims.
+						assert.Equal(t, defaultActorID, r.Header.Get(actorIDHeader))
+						assert.Equal(t, actorUsername, r.Header.Get(actorUsernameHeader))
+						signedHeaders := extractSigV4Field(r.Header.Get(aibheaders.AuthHeaderAuthorization), "SignedHeaders=")
+						assert.Contains(t, signedHeaders, strings.ToLower(actorIDHeader), "actor must be set before signing")
+						assert.Contains(t, signedHeaders, strings.ToLower(actorUsernameHeader), "actor must be set before signing")
+					}
 					responses := []testutil.UpstreamResponse{response}
-					if retry {
+					if tc.retry {
 						failure := testutil.NewErrorResponse(http.StatusInternalServerError, "")
 						// Exercise SDK retries, not key-pool failover, with minimal backoff.
 						failure.Blocking = bytes.ReplaceAll(failure.Blocking, []byte("x-should-retry: false"), []byte("x-should-retry: true\r\nretry-after-ms: 1"))
@@ -180,11 +209,20 @@ func TestClaudePlatformIntegration(t *testing.T) {
 					upstream := testutil.NewMockUpstream(ctx, t, responses...)
 					cpCfg := claudePlatformCfg(upstream.URL)
 					bridgeServer := newBridgeTestServer(ctx, t, upstream.URL,
-						withCustomProvider(aibridgetest.NewClaudePlatformProvider(t, config.Anthropic{HTTPClient: upstream.Client()}, cpCfg)))
+						withProxyMode(tc.proxy),
+						withActor(defaultActorUUID, actorUsername),
+						withCustomProvider(aibridgetest.NewClaudePlatformProvider(t, config.Anthropic{
+							HTTPClient: upstream.Client(),
+							ActorHeaderNames: map[string]string{
+								aibheaders.ActorAttributeID:       actorIDHeader,
+								aibheaders.ActorAttributeUsername: actorUsernameHeader,
+							},
+						}, cpCfg)))
 					reqBody, err := sjson.SetBytes(fix.Request(), "stream", streaming)
 					require.NoError(t, err)
 					resp, err := bridgeServer.makeRequest(t, http.MethodPost, pathAnthropicMessages, reqBody, http.Header{
 						aibheaders.HeaderAnthropicWorkspaceID: {"wrkspc_from_client"},
+						actorIDHeader:                         {"spoofed"},
 					})
 					require.NoError(t, err)
 					defer resp.Body.Close()
@@ -199,6 +237,7 @@ func TestClaudePlatformIntegration(t *testing.T) {
 						require.Equal(t, http.MethodPost, request.Method)
 						require.JSONEq(t, string(reqBody), string(request.Body))
 					}
+					bridgeServer.awaitRecordings(t)
 					interceptions := bridgeServer.Recorder.RecordedInterceptions()
 					require.Len(t, interceptions, 1)
 					require.Equal(t, wantModel, interceptions[0].Model)
@@ -263,6 +302,27 @@ func TestClaudePlatformIntegration(t *testing.T) {
 		})
 	}
 
+	// A client's own SigV4 signature cannot be forwarded. The proxy must not
+	// replace it with the gateway's IAM identity.
+	t.Run("iam_client_signature_rejected/proxy", func(t *testing.T) {
+		t.Parallel()
+		ctx, cancel := context.WithTimeout(t.Context(), testutil.WaitLong)
+		t.Cleanup(cancel)
+		upstream := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+			t.Errorf("unexpected upstream request: %s %s", r.Method, r.URL.Path)
+		}))
+		t.Cleanup(upstream.Close)
+		bridgeServer := newBridgeTestServer(ctx, t, upstream.URL, withProxyMode(true),
+			withCustomProvider(aibridgetest.NewClaudePlatformProvider(t, config.Anthropic{}, claudePlatformCfg(upstream.URL))))
+		resp, err := bridgeServer.makeRequest(t, http.MethodPost, pathAnthropicMessages, fixtures.Parse(t, fixtures.AntSimple).Request(), http.Header{
+			aibheaders.AuthHeaderAuthorization: {"AWS4-HMAC-SHA256 Credential=USERKEY/20260101/us-west-2/aws-external-anthropic/aws4_request, SignedHeaders=host, Signature=abc"},
+		})
+		require.NoError(t, err)
+		_ = resp.Body.Close()
+		require.Equal(t, http.StatusNotImplemented, resp.StatusCode)
+		require.Empty(t, bridgeServer.Recorder.RecordedInterceptions())
+	})
+
 	t.Run("iam BYOK upstream 401 does not retry with ambient identity", func(t *testing.T) {
 		t.Parallel()
 		ctx, cancel := context.WithTimeout(t.Context(), testutil.WaitLong)
@@ -301,8 +361,10 @@ func TestClaudePlatformIntegration(t *testing.T) {
 		})
 		bridgeServer := newBridgeTestServer(ctx, t, upstream.URL,
 			withCustomProvider(aibridgetest.NewClaudePlatformProvider(t, config.Anthropic{HTTPClient: upstream.Client()}, claudePlatformCfg(upstream.URL))))
+		// A client that signed the request itself leaves stale AWS headers.
 		resp, err := bridgeServer.makeRequest(t, http.MethodGet, "/anthropic/v1/models", nil, http.Header{
 			aibheaders.HeaderAnthropicWorkspaceID: {"wrkspc_from_client"},
+			"X-Amz-Content-Sha256":                {"stale"},
 		})
 		require.NoError(t, err)
 		defer resp.Body.Close()
@@ -312,5 +374,30 @@ func TestClaudePlatformIntegration(t *testing.T) {
 		received := upstream.ReceivedRequests()
 		require.Len(t, received, 1)
 		require.Equal(t, "/v1/models", received[0].Path)
+		require.Empty(t, received[0].Header.Get("X-Amz-Content-Sha256"))
 	})
+}
+
+func TestClaudePlatformProxyIAMCredentialResolutionFailure(t *testing.T) {
+	setFakeAWSChain(t)
+	// Clear the fake credentials and select a nonexistent profile so the
+	// AWS SDK fails to resolve credentials before sending the request.
+	t.Setenv("AWS_ACCESS_KEY_ID", "")
+	t.Setenv("AWS_SECRET_ACCESS_KEY", "")
+	t.Setenv("AWS_SESSION_TOKEN", "")
+	t.Setenv("AWS_PROFILE", "missing-profile")
+
+	upstream := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		t.Error("request reached upstream without AWS credentials")
+	}))
+	t.Cleanup(upstream.Close)
+	bridgeServer := newBridgeTestServer(t.Context(), t, upstream.URL,
+		withProxyMode(true),
+		withCustomProvider(aibridgetest.NewClaudePlatformProvider(t, config.Anthropic{}, claudePlatformCfg(upstream.URL))))
+
+	fix := fixtures.Parse(t, fixtures.AntSimple)
+	resp, err := bridgeServer.makeRequest(t, http.MethodPost, pathAnthropicMessages, fix.Request())
+	require.NoError(t, err)
+	defer resp.Body.Close()
+	require.Equal(t, http.StatusBadGateway, resp.StatusCode)
 }

@@ -25,6 +25,7 @@ import (
 	"github.com/coder/coder/v2/aibridge/keypool"
 	"github.com/coder/coder/v2/aibridge/recorder"
 	"github.com/coder/coder/v2/aibridge/tracing"
+	"github.com/coder/coder/v2/aibridge/utils"
 )
 
 var _ Provider = &Anthropic{}
@@ -228,6 +229,40 @@ func (p *Anthropic) ResolveCredential(r *http.Request) (credential.Credential, e
 	return nil, ErrNoCredential
 }
 
+// ResolveUpstreamAuth selects the request's key or Claude Platform IAM signer.
+// It rejects Bedrock AWS credentials, which this provider cannot sign with in
+// proxy mode.
+func (p *Anthropic) ResolveUpstreamAuth(r *http.Request, logger slog.Logger) (*UpstreamAuth, error) {
+	cred, err := p.ResolveCredential(r)
+	if err != nil {
+		return nil, err
+	}
+	if _, ok := cred.(credential.AWSSigV4); ok {
+		if p.claudePlatform == nil {
+			return nil, errors.ErrUnsupported
+		}
+		// An Authorization header that is not a bearer token, such as a
+		// client's own SigV4 signature, cannot be forwarded. Signing instead
+		// would run the request under the gateway's AWS identity.
+		if r.Header.Get(aibheaders.AuthHeaderAuthorization) != "" {
+			return nil, errors.ErrUnsupported
+		}
+	}
+	auth := keyAuth(cred, p.KeyFailoverConfig(logger))
+	if cp := p.claudePlatform; cp != nil {
+		var sign utils.SDKMiddleware
+		if _, ok := cred.(credential.AWSSigV4); ok {
+			sign = cp.signer()
+		}
+		auth.wrap = func(inner http.RoundTripper, _ string) http.RoundTripper {
+			return upstreamTransport(func(req *http.Request) (*http.Response, error) {
+				return cp.roundTripWithAuth(inner, req, sign)
+			})
+		}
+	}
+	return auth, nil
+}
+
 // BaseURL returns the provider's upstream base URL. Claude Platform for AWS
 // derives it from the configured region unless explicitly overridden, so its
 // passthrough routes reach the same host as bridged requests.
@@ -247,7 +282,7 @@ func (p *Anthropic) WrapPassthroughTransport(inner http.RoundTripper) http.Round
 	if cp == nil {
 		return inner
 	}
-	return &claudePlatformTransport{inner: inner, cfg: cp.cfg, creds: cp.creds, logger: cp.logger}
+	return &claudePlatformTransport{inner: inner, cfg: cp.cfg, creds: cp.creds, logger: cp.logger, passthrough: true}
 }
 
 func (*Anthropic) AuthHeader() string {
@@ -280,6 +315,10 @@ func (p *Anthropic) CircuitBreakerConfig() *config.CircuitBreaker {
 
 func (p *Anthropic) APIDumpDir() string {
 	return p.cfg.APIDumpDir
+}
+
+func (p *Anthropic) ActorHeaderNames() map[string]string {
+	return p.cfg.ActorHeaderNames
 }
 
 func (*Anthropic) CategorizeError(err error) *recorder.ErrorType {

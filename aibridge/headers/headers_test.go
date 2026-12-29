@@ -390,6 +390,24 @@ func TestPrepareClientHeaders(t *testing.T) {
 		}, headers.PrepareClientHeaders(input))
 		require.Equal(t, original, input)
 	})
+	// A client that signed the request itself must not pass its signing
+	// headers to the upstream. Other AWS headers are not signing state.
+	t.Run("aws signing headers are removed case insensitively", func(t *testing.T) {
+		t.Parallel()
+
+		input := http.Header{
+			"X-Amz-Date":           {"19990101T000000Z"},
+			"X-Amz-Security-Token": {"stale-token"},
+			"x-amz-content-sha256": {"stale-hash"},
+			"X-Amzn-Trace-Id":      {"preserved"},
+			"X-Custom":             {"preserved"},
+		}
+
+		require.Equal(t, http.Header{
+			"X-Amzn-Trace-Id": {"preserved"},
+			"X-Custom":        {"preserved"},
+		}, headers.PrepareClientHeaders(input))
+	})
 	t.Run("agent firewall headers are removed", func(t *testing.T) {
 		t.Parallel()
 
