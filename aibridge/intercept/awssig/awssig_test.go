@@ -275,7 +275,8 @@ func TestMantleAuthMiddlewareBearerSkipsAWSCredentials(t *testing.T) {
 	const token = "user-bedrock-api-key" //nolint:gosec // G101: test-only fake credential.
 
 	creds := aws.CredentialsProviderFunc(func(context.Context) (aws.Credentials, error) {
-		return aws.Credentials{}, xerrors.New("AWS credentials must not be resolved for a bearer token")
+		t.Fatal("bearer auth should not look up AWS credentials")
+		return aws.Credentials{}, nil
 	})
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost,
 		"https://bedrock-mantle.us-east-1.api.aws/anthropic/v1/messages", nil)
