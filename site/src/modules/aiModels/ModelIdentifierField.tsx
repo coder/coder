@@ -34,6 +34,8 @@ type ModelIdentifierFieldProps = {
 	selectedProvider: string | null;
 	disabled: boolean;
 	controlClassName?: string;
+	/** Where the help text sits relative to the input. Defaults to above. */
+	descriptionPosition?: "above" | "below";
 };
 /**
  * The model identifier input. When adding a model, it also offers a
@@ -58,6 +60,7 @@ const ProviderModelIdentifierField: React.FC<ModelIdentifierFieldProps> = ({
 	selectedProvider,
 	disabled,
 	controlClassName,
+	descriptionPosition = "above",
 }) => {
 	const normalizedProvider = normalizeProvider(selectedProvider ?? "");
 	const usesKnownModelCatalog =
@@ -85,6 +88,11 @@ const ProviderModelIdentifierField: React.FC<ModelIdentifierFieldProps> = ({
 		placeholder: "e.g. gpt-5, claude-sonnet-4-5",
 		disabled,
 	};
+	const description = (
+		<p className="m-0 text-xs text-content-secondary">
+			The model identifier sent to the provider API.
+		</p>
+	);
 
 	return (
 		<div className="grid gap-1.5" {...search.wrapperProps}>
@@ -95,9 +103,7 @@ const ProviderModelIdentifierField: React.FC<ModelIdentifierFieldProps> = ({
 				Model identifier{" "}
 				<span className="text-xs font-bold text-content-destructive">*</span>
 			</Label>
-			<p className="m-0 text-xs text-content-secondary">
-				The model identifier sent to the provider API.
-			</p>
+			{descriptionPosition === "above" && description}
 			{usesKnownModelCatalog ? (
 				<KnownModelAutocomplete
 					{...controlProps}
@@ -116,6 +122,7 @@ const ProviderModelIdentifierField: React.FC<ModelIdentifierFieldProps> = ({
 					aria-describedby={errorId}
 				/>
 			)}
+			{descriptionPosition === "below" && description}
 			{hasError && (
 				<p id={errorId} className="m-0 text-xs text-content-destructive">
 					{modelField.helperText}

@@ -30,7 +30,11 @@ import {
 	organizationChatModelsKey,
 } from "#/api/queries/chats";
 import { permittedOrganizationsKey } from "#/api/queries/organizations";
-import { preferenceSettingsKey } from "#/api/queries/users";
+import {
+	meAISpendKey,
+	meOrganizationsAISpendKey,
+	preferenceSettingsKey,
+} from "#/api/queries/users";
 import type * as TypesGen from "#/api/typesGenerated";
 import type { Chat } from "#/api/typesGenerated";
 import { debugWorkspaceBuildSearchParam } from "#/modules/workspaces/workspaceBuildDebugLink";
@@ -59,7 +63,9 @@ import {
 	MockOrganization2,
 	MockPermissions,
 	MockUnsetChatProjectInstructions,
+	MockUserAISpendStatus,
 	MockUserMember,
+	MockUserOrganizationsAISpendStatus,
 	MockUserOwner,
 	MockUserPreferenceSettings,
 	MockWorkspaceQuota,
@@ -928,6 +934,28 @@ export const ShortMobileViewport: Story = {
 	parameters: {
 		viewport: { defaultViewport: "mobile1" },
 		pixel: { matrix: { viewports: ["phone"] } },
+	},
+};
+
+export const ShortMobileViewportUserMenu: Story = {
+	...ShortMobileViewport,
+	parameters: {
+		...ShortMobileViewport.parameters,
+		features: ["aibridge"],
+		queries: [
+			{ key: meAISpendKey, data: MockUserAISpendStatus },
+			{
+				key: meOrganizationsAISpendKey,
+				data: MockUserOrganizationsAISpendStatus,
+			},
+		],
+	},
+	play: async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		const userMenu = await canvas.findByRole("button", { name: /^User menu/ });
+		// The header sits at the top of the scrolling page on a short screen.
+		userMenu.scrollIntoView();
+		await userEvent.click(userMenu);
 	},
 };
 

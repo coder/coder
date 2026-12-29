@@ -180,10 +180,10 @@ func (e *responsesExtractor) ExtractRequest(ctx context.Context, reqBody []byte,
 	return nil
 }
 
-// RewriteRequest returns reqBody unchanged: Responses API responses carry
-// every recorded fact by default.
-func (*responsesExtractor) RewriteRequest(reqBody []byte) ([]byte, error) {
-	return reqBody, nil
+// RewriteRequest returns nil: Responses API responses carry every recorded fact
+// by default.
+func (*responsesExtractor) RewriteRequest([]byte) ([]byte, error) {
+	return nil, nil
 }
 
 func (e *responsesExtractor) ExtractResponse(ctx context.Context, statusCode int, header http.Header, body []byte) (ResponseResult, error) {

@@ -54,10 +54,10 @@ export type ConfirmDialogProps = {
 	readonly hideCancel?: boolean;
 	readonly onOpenAutoFocus?: (event: Event) => void;
 	/**
-	 * Forwarded to Radix. This dialog renders no `DialogTrigger`, so Radix has
-	 * nothing to return focus to on close and it lands on `<body>`. Callers that
-	 * open it from a control the user should return to can preventDefault here
-	 * and focus that control instead.
+	 * Forwarded to Radix. On close, `DialogContent` returns focus to the element
+	 * that was focused when the dialog opened. Callers whose opener may be
+	 * disabled or unmounted by then can preventDefault here and focus a
+	 * fallback instead.
 	 */
 	readonly onCloseAutoFocus?: (event: Event) => void;
 };

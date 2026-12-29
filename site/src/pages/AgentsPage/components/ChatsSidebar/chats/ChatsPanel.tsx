@@ -609,7 +609,9 @@ export const ChatsPanel: React.FC<ChatsPanelProps> = ({
 				{!chatProjectsEnabled && chatsHeader}
 				<ScrollArea
 					className="min-h-0 flex-1 [&_[data-radix-scroll-area-viewport]>div]:block!"
-					scrollBarClassName="w-1.5"
+					// z-30 keeps the scrollbar above the sidebar resize handle's hit
+					// area, which overlaps it.
+					scrollBarClassName="z-30 w-1.5"
 					// The default 24px hit-target extends ~18px left of this narrow
 					// scrollbar, onto the row controls (actions menu, timestamp,
 					// indicators). Disable it so those controls stay clickable.

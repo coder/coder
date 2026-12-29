@@ -2,8 +2,6 @@ package integrationtest
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -12,10 +10,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
-	"github.com/aws/aws-sdk-go-v2/aws"
-	v4 "github.com/aws/aws-sdk-go-v2/aws/signer/v4"
 	awsconfig "github.com/aws/aws-sdk-go-v2/config"
 	"github.com/stretchr/testify/require"
 
@@ -61,17 +56,12 @@ func TestMantleLive(t *testing.T) {
 		t.Skip("MANTLE_LIVE_REGION not set; skipping live Mantle test")
 	}
 
-	creds := mantleLiveCredentials(ctx, t, region)
-	models := mantleLiveModels(ctx, t, region, creds)
-	require.NotEmpty(t, models, "mantle catalog returned no models")
-	t.Logf("discovered %d mantle models", len(models))
+	requireMantleLiveCredentials(ctx, t, region)
 
 	bridgeServer := newBridgeTestServer(ctx, t, "", // upstream URL unused for custom providers
 		withCustomProvider(aibridgetest.NewBedrockProvider(t,
 			config.Anthropic{
-				Name:       "bedrock",
 				HTTPClient: aibtestutil.NewHTTPClient(t),
-				BaseURL:    "https://bedrock-mantle." + region + ".api.aws/anthropic",
 			},
 			config.AWSBedrock{
 				Region:   region,
@@ -80,6 +70,10 @@ func TestMantleLive(t *testing.T) {
 			})),
 		withActor(defaultActorUUID, ""),
 	)
+
+	models := mantleLiveModels(t, bridgeServer)
+	require.NotEmpty(t, models, "mantle catalog returned no models")
+	t.Logf("discovered %d mantle models", len(models))
 
 	for _, model := range models {
 		t.Run(model, func(t *testing.T) {
@@ -182,35 +176,21 @@ type mantleLiveCall struct {
 	body []byte
 }
 
-// mantleLiveCredentials resolves the ambient AWS credential chain, skipping
-// the test when no credentials are available.
-func mantleLiveCredentials(ctx context.Context, t *testing.T, region string) aws.Credentials {
+// requireMantleLiveCredentials skips the test if the AWS credential chain is unavailable.
+func requireMantleLiveCredentials(ctx context.Context, t *testing.T, region string) {
 	t.Helper()
 	cfg, err := awsconfig.LoadDefaultConfig(ctx, awsconfig.WithRegion(region))
 	require.NoError(t, err, "load AWS config")
-	creds, err := cfg.Credentials.Retrieve(ctx)
-	if err != nil {
+	if _, err := cfg.Credentials.Retrieve(ctx); err != nil {
 		t.Skipf("no resolvable AWS credentials: %v", err)
 	}
-	return creds
 }
 
-// mantleLiveModels fetches the live Mantle model catalog, SigV4-signed with
-// the same credential chain the bridge uses. Returns sorted model IDs.
-func mantleLiveModels(ctx context.Context, t *testing.T, region string, creds aws.Credentials) []string {
+// mantleLiveModels discovers available models through the bridge's passthrough route.
+func mantleLiveModels(t *testing.T, bridgeServer *bridgeTestServer) []string {
 	t.Helper()
 
-	u := "https://bedrock-mantle." + region + ".api.aws/v1/models"
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
-	require.NoError(t, err)
-
-	// SigV4 over an empty body for GET.
-	emptyHash := sha256.Sum256(nil)
-	signer := v4.NewSigner()
-	err = signer.SignHTTP(ctx, creds, req, hex.EncodeToString(emptyHash[:]), "bedrock-mantle", region, time.Now())
-	require.NoError(t, err, "sign catalog request")
-
-	resp, err := aibtestutil.NewHTTPClient(t).Do(req)
+	resp, err := bridgeServer.makeRequest(t, http.MethodGet, "/bedrock/v1/models", nil)
 	require.NoError(t, err, "fetch mantle catalog")
 	defer resp.Body.Close()
 	respBody, err := io.ReadAll(resp.Body)

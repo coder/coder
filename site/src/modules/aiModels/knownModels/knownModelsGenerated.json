@@ -316,7 +316,7 @@
 			"maxOutputTokens": 128000,
 			"inputCost": 2,
 			"outputCost": 10,
-			"cacheReadCost": 0.2,
+			"cacheReadCost": 0.1,
 			"cacheWriteCost": 2.5
 		},
 		{
@@ -709,9 +709,9 @@
 			"aliases": [],
 			"contextLimit": 1048576,
 			"maxOutputTokens": 65536,
-			"inputCost": 0.75,
-			"outputCost": 3.75,
-			"cacheReadCost": 0.075
+			"inputCost": 1.5,
+			"outputCost": 7.5,
+			"cacheReadCost": 0.15
 		},
 		{
 			"provider": "google",
@@ -720,9 +720,9 @@
 			"aliases": [],
 			"contextLimit": 1048576,
 			"maxOutputTokens": 65536,
-			"inputCost": 0.75,
-			"outputCost": 3.75,
-			"cacheReadCost": 0.075
+			"inputCost": 1.5,
+			"outputCost": 7.5,
+			"cacheReadCost": 0.15
 		},
 		{
 			"provider": "google",
@@ -731,9 +731,9 @@
 			"aliases": [],
 			"contextLimit": 1048576,
 			"maxOutputTokens": 65536,
-			"inputCost": 0.75,
-			"outputCost": 3.75,
-			"cacheReadCost": 0.075
+			"inputCost": 1.5,
+			"outputCost": 7.5,
+			"cacheReadCost": 0.15
 		},
 		{
 			"provider": "google",
@@ -742,9 +742,9 @@
 			"aliases": [],
 			"contextLimit": 1048576,
 			"maxOutputTokens": 65536,
-			"inputCost": 0.75,
-			"outputCost": 3.75,
-			"cacheReadCost": 0.075
+			"inputCost": 1.5,
+			"outputCost": 7.5,
+			"cacheReadCost": 0.15
 		},
 		{
 			"provider": "google",
@@ -1218,9 +1218,9 @@
 			"aliases": [],
 			"contextLimit": 1048576,
 			"maxOutputTokens": 131072,
-			"inputCost": 0.0697,
-			"outputCost": 1.4,
-			"cacheReadCost": 0.0689
+			"inputCost": 0.45,
+			"outputCost": 2,
+			"cacheReadCost": 0
 		},
 		{
 			"provider": "openrouter",
@@ -1229,9 +1229,9 @@
 			"aliases": [],
 			"contextLimit": 1048576,
 			"maxOutputTokens": 131072,
-			"inputCost": 0.074,
-			"outputCost": 0.24,
-			"cacheReadCost": 0.02
+			"inputCost": 0.075,
+			"outputCost": 0.25,
+			"cacheReadCost": 0.015
 		},
 		{
 			"provider": "openrouter",
@@ -1409,8 +1409,7 @@
 			"maxOutputTokens": 65536,
 			"inputCost": 3,
 			"outputCost": 15,
-			"cacheReadCost": 0.15,
-			"cacheWriteCost": 0.083333
+			"cacheReadCost": 0.15
 		},
 		{
 			"provider": "openrouter",
@@ -1421,8 +1420,7 @@
 			"maxOutputTokens": 65536,
 			"inputCost": 1.5,
 			"outputCost": 7.5,
-			"cacheReadCost": 0.075,
-			"cacheWriteCost": 0.083333
+			"cacheReadCost": 0.075
 		},
 		{
 			"provider": "openrouter",
@@ -1433,8 +1431,7 @@
 			"maxOutputTokens": 65536,
 			"inputCost": 4,
 			"outputCost": 20,
-			"cacheReadCost": 0.2,
-			"cacheWriteCost": 0.375
+			"cacheReadCost": 0.2
 		},
 		{
 			"provider": "openrouter",
@@ -1445,8 +1442,7 @@
 			"maxOutputTokens": 65536,
 			"inputCost": 4,
 			"outputCost": 20,
-			"cacheReadCost": 0.2,
-			"cacheWriteCost": 0.375
+			"cacheReadCost": 0.2
 		},
 		{
 			"provider": "openrouter",
@@ -1492,7 +1488,7 @@
 			"contextLimit": 1048576,
 			"maxOutputTokens": 384000,
 			"inputCost": 0.05,
-			"outputCost": 0.48,
+			"outputCost": 0.24,
 			"cacheReadCost": 0.018
 		},
 		{
@@ -1513,8 +1509,8 @@
 			"aliases": [],
 			"contextLimit": 1048576,
 			"maxOutputTokens": 393216,
-			"inputCost": 0.888188,
-			"outputCost": 1.5082,
+			"inputCost": 0.89,
+			"outputCost": 1.5069,
 			"cacheReadCost": 0.2
 		},
 		{
@@ -1591,7 +1587,7 @@
 			"modelIdentifier": "minimax/minimax-m4",
 			"displayName": "MiniMax-M4",
 			"aliases": [],
-			"contextLimit": 1000000,
+			"contextLimit": 1048576,
 			"maxOutputTokens": 524288,
 			"inputCost": 0.8,
 			"outputCost": 3.1,
@@ -1773,17 +1769,6 @@
 			"inputCost": 3,
 			"outputCost": 15,
 			"cacheReadCost": 0.3
-		},
-		{
-			"provider": "vercel",
-			"modelIdentifier": "moonshotai/kimi-k2.7-code",
-			"displayName": "Kimi K2.7 Code",
-			"aliases": [],
-			"contextLimit": 256000,
-			"maxOutputTokens": 32768,
-			"inputCost": 0.95,
-			"outputCost": 4,
-			"cacheReadCost": 0.19
 		},
 		{
 			"provider": "vercel",
@@ -1990,7 +1975,7 @@
 			"modelIdentifier": "google/gemini-4-neon",
 			"displayName": "Gemini 4 Neon",
 			"aliases": [],
-			"contextLimit": 1000000,
+			"contextLimit": 1048576,
 			"maxOutputTokens": 65536,
 			"inputCost": 3,
 			"outputCost": 15,
@@ -2158,7 +2143,7 @@
 			"modelIdentifier": "minimax/minimax-m4",
 			"displayName": "MiniMax M4",
 			"aliases": [],
-			"contextLimit": 1000000,
+			"contextLimit": 1048576,
 			"maxOutputTokens": 262144,
 			"inputCost": 0.8,
 			"outputCost": 3.1,

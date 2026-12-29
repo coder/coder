@@ -69,28 +69,14 @@ func NewAnthropic(ctx context.Context, cfg config.Anthropic, bedrockCfg *config.
 		return nil, xerrors.New("bedrock and claude platform configuration are mutually exclusive")
 	}
 
-	// Resolve the AWS credentials provider once and bundle it with the config.
-	// This performs no network call (the base identity and any AssumeRole
-	// resolve lazily on first retrieval); it only wires up the provider chain,
-	// so it is cheap to run at construction.
 	var bedrock *messages.BedrockRuntime
 	var claudePlatform *claudePlatformTransport
 	if bedrockCfg != nil {
-		awsCfg, err := buildBedrockCredentials(ctx, *bedrockCfg)
+		var err error
+		bedrock, err = buildBedrockRuntime(ctx, *bedrockCfg)
 		if err != nil {
-			return nil, xerrors.Errorf("build bedrock credentials: %w", err)
+			return nil, err
 		}
-		runtimeCfg := *bedrockCfg
-		// awsCfg.Region is bedrockCfg.Region if provided;
-		// otherwise, it is resolved from the environment via awsconfig.LoadDefaultConfig
-		if runtimeCfg.Region == "" {
-			runtimeCfg.Region = awsCfg.Region
-		}
-		if err := runtimeCfg.Validate(); err != nil {
-			return nil, xerrors.Errorf("bedrock config: %w", err)
-		}
-
-		bedrock = messages.NewBedrockRuntime(runtimeCfg, awsCfg.Credentials)
 	}
 
 	if claudePlatformCfg != nil {
@@ -143,12 +129,12 @@ func (*Anthropic) BridgedRoutes() []string {
 	return []string{routeMessages}
 }
 
-func (*Anthropic) PassthroughRoutes() []string {
-	return []string{
-		"/v1/models",
-		"/v1/models/", // See https://pkg.go.dev/net/http#hdr-Trailing_slash_redirection-ServeMux.
-		"/v1/messages/count_tokens",
-		"/api/event_logging/",
+func (*Anthropic) PassthroughRoutes() []Route {
+	return []Route{
+		{Path: "/v1/models"},
+		{Path: "/v1/models/"}, // See https://pkg.go.dev/net/http#hdr-Trailing_slash_redirection-ServeMux.
+		{Path: "/v1/messages/count_tokens"},
+		{Path: "/api/event_logging/"},
 	}
 }
 

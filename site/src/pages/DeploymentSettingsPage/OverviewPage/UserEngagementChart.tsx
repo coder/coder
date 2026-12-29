@@ -1,6 +1,6 @@
 import { cn } from "cn";
 import { ChevronRightIcon } from "lucide-react";
-import { useId, useRef } from "react";
+import { useRef } from "react";
 import { Link as RouterLink } from "react-router";
 import { Area, AreaChart, CartesianGrid, XAxis, YAxis } from "recharts";
 import { Button } from "#/components/Button/Button";
@@ -10,7 +10,6 @@ import {
 	ChartTooltip,
 	ChartTooltipContent,
 	chartActiveDot,
-	getDailyChartDescription,
 	useYAxisWidth,
 } from "#/components/Chart/Chart";
 import {
@@ -48,11 +47,30 @@ const formatDay = (date: string) =>
 		day: "2-digit",
 	});
 
-// Axis labels mark scale, so abbreviate large counts (50K, 1M) to keep the axis
-// narrow on small screens. The tooltip and data table show exact counts.
-const compactNumber = new Intl.NumberFormat(undefined, {
+// "Jan 1 to Jan 7, 2024", with the year on both dates when they differ.
+const formatDayRange = (start: string, end: string) => {
+	const startDate = new Date(start);
+	const endDate = new Date(end);
+	const options = {
+		month: "short",
+		day: "numeric",
+		hour: undefined,
+		minute: undefined,
+		second: undefined,
+	} as const;
+	const sameYear = startDate.getFullYear() === endDate.getFullYear();
+	return `${formatDate(startDate, {
+		...options,
+		year: sameYear ? undefined : "numeric",
+	})} to ${formatDate(endDate, options)}`;
+};
+
+// Abbreviate large counts (50K, 1M) to keep the axis narrow on small screens.
+// Two decimals keep labels such as 0.25 and 2.25K equal to their gridlines. The
+// tooltip and data table show exact counts.
+const compactNumber = new Intl.NumberFormat("en-US", {
 	notation: "compact",
-	maximumFractionDigits: 1,
+	maximumFractionDigits: 2,
 });
 
 type UserEngagementChartProps = {
@@ -62,7 +80,10 @@ type UserEngagementChartProps = {
 export const UserEngagementChart: React.FC<UserEngagementChartProps> = ({
 	data,
 }) => {
-	const titleId = useId();
+	const range =
+		data && data.length > 0
+			? formatDayRange(data[0].date, data[data.length - 1].date)
+			: undefined;
 	const chartRef = useRef<HTMLDivElement>(null);
 	const yAxisTickMargin = 12;
 	const yAxisWidth = useYAxisWidth(chartRef, yAxisTickMargin);
@@ -72,9 +93,7 @@ export const UserEngagementChart: React.FC<UserEngagementChartProps> = ({
 			<div className="p-4">
 				<Collapsible>
 					<header className="flex flex-col gap-2 items-start">
-						<h3 className="text-md m-0 font-medium" id={titleId}>
-							User engagement
-						</h3>
+						<h3 className="text-md m-0 font-medium">User engagement</h3>
 
 						<CollapsibleTrigger asChild>
 							<DisclosureTrigger>
@@ -110,6 +129,11 @@ export const UserEngagementChart: React.FC<UserEngagementChartProps> = ({
 			</div>
 
 			<div className="p-6 border-t">
+				{range && (
+					<p className="m-0 mb-4 text-sm text-content-secondary">
+						Daily engaged users, {range}
+					</p>
+				)}
 				<div className="h-64" ref={chartRef}>
 					{data ? (
 						data.length > 0 ? (
@@ -121,11 +145,9 @@ export const UserEngagementChart: React.FC<UserEngagementChartProps> = ({
 									accessibilityLayer
 									role="group"
 									aria-roledescription="chart"
-									aria-labelledby={titleId}
-									desc={`${getDailyChartDescription(
-										"Daily engaged users",
-										data.map((d) => d.date),
-									)} Expand the data table below the chart to read every day.`}
+									// Tabbing in focuses a point; screen readers then announce
+									// this group's label, but not a description.
+									aria-label={`User engagement chart. Daily engaged users from ${range}. Use the left and right arrow keys to view each day. A data table is below the chart.`}
 									data={data}
 									margin={{
 										top: 10,
