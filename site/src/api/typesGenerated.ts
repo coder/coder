@@ -10188,6 +10188,11 @@ export interface PublishTemplateDraftRequest {
 	 * Name of the new version. A name is generated when it is empty.
 	 */
 	readonly name?: string;
+	/**
+	 * Message of the new version. The version has no message when it is
+	 * empty. The draft's suggested message is not used in its place, so a
+	 * caller that wants it has to send it.
+	 */
 	readonly message?: string;
 	/**
 	 * MakeActive also makes the new version the template's active version.

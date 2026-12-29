@@ -16158,12 +16158,12 @@ Deprecated: Use `mapping` instead.|
 
 ### Properties
 
-| Name          | Type                                                                   | Required | Restrictions | Description                                                           |
-|---------------|------------------------------------------------------------------------|----------|--------------|-----------------------------------------------------------------------|
-| `make_active` | boolean                                                                | false    |              | Make active also makes the new version the template's active version. |
-| `message`     | string                                                                 | false    |              |                                                                       |
-| `mode`        | [codersdk.TemplateDraftPublishMode](#codersdktemplatedraftpublishmode) | false    |              | Mode defaults to checked_version.                                     |
-| `name`        | string                                                                 | false    |              | Name of the new version. A name is generated when it is empty.        |
+| Name          | Type                                                                   | Required | Restrictions | Description                                                                                                                                                                |
+|---------------|------------------------------------------------------------------------|----------|--------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `make_active` | boolean                                                                | false    |              | Make active also makes the new version the template's active version.                                                                                                      |
+| `message`     | string                                                                 | false    |              | Message of the new version. The version has no message when it is empty. The draft's suggested message is not used in its place, so a caller that wants it has to send it. |
+| `mode`        | [codersdk.TemplateDraftPublishMode](#codersdktemplatedraftpublishmode) | false    |              | Mode defaults to checked_version.                                                                                                                                          |
+| `name`        | string                                                                 | false    |              | Name of the new version. A name is generated when it is empty.                                                                                                             |
 
 #### Enumerated Values
 
