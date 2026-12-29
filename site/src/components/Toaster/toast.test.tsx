@@ -1,6 +1,7 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { Dialog, DialogContent, DialogTitle } from "#/components/Dialog/Dialog";
 import { Toaster } from "./Toaster";
 import { toast } from "./toast";
 
@@ -107,6 +108,66 @@ describe("toast", () => {
 			await user.click(screen.getByRole("button", { name: "Pin project" }));
 
 			expect(onClick).toHaveBeenCalledOnce();
+		},
+	);
+
+	it("dismisses a toast over an open dialog without closing the dialog", async () => {
+		// Modal dialogs set pointer-events: none on the body, and jsdom does not
+		// apply the toast's Tailwind override.
+		const user = userEvent.setup({
+			advanceTimers: vi.advanceTimersByTime,
+			pointerEventsCheck: 0,
+		});
+		const onOpenChange = vi.fn();
+		const onDismiss = vi.fn();
+		render(
+			<Dialog defaultOpen onOpenChange={onOpenChange}>
+				<DialogContent>
+					<DialogTitle>Add users</DialogTitle>
+				</DialogContent>
+			</Dialog>,
+		);
+		toast.error("Cannot add the same user to a group twice!", { onDismiss });
+
+		await user.click(
+			await screen.findByRole("button", { name: "Close toast" }),
+		);
+		await waitFor(() => expect(onDismiss).toHaveBeenCalledOnce());
+		expect(onOpenChange).not.toHaveBeenCalled();
+	});
+
+	it.each([
+		{ content: "cannot scroll", scrollTop: 0, reachesDocument: true },
+		{
+			content: "is scrolled to the end",
+			scrollTop: 100,
+			reachesDocument: true,
+		},
+		{ content: "can still scroll", scrollTop: 50, reachesDocument: false },
+	])(
+		"passes a wheel on to the page when the toast content $content: $reachesDocument",
+		async ({ scrollTop, reachesDocument }) => {
+			toast.error("Cannot add the same user to a group twice!");
+			const title = await screen.findByText(
+				"Cannot add the same user to a group twice!",
+			);
+			const content = title.closest("[data-content]");
+			if (!(content instanceof HTMLElement)) {
+				throw new Error("toast content not found");
+			}
+			// jsdom has no layout, so give the content a scrollable box.
+			Object.defineProperties(content, {
+				clientHeight: { value: scrollTop === 0 ? 200 : 100 },
+				scrollHeight: { value: 200 },
+			});
+			content.scrollTop = scrollTop;
+			const documentWheel = vi.fn();
+			document.addEventListener("wheel", documentWheel);
+
+			fireEvent.wheel(title, { deltaY: 40 });
+			document.removeEventListener("wheel", documentWheel);
+
+			expect(documentWheel).toHaveBeenCalledTimes(reachesDocument ? 1 : 0);
 		},
 	);
 
