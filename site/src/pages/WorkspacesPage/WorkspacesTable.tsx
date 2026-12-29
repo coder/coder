@@ -674,7 +674,7 @@ const WorkspaceActionsCell: React.FC<WorkspaceActionsCellProps> = ({
 
 				<WorkspaceMoreActions
 					workspace={workspace}
-					disabled={!abilities.canAcceptJobs}
+					canAcceptJobs={abilities.canAcceptJobs}
 					onStop={
 						abilities.actions.includes("stop")
 							? (returnFocusElement) => {

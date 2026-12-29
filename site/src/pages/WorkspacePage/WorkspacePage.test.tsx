@@ -316,6 +316,22 @@ describe("WorkspacePage", () => {
 		});
 	});
 
+	it("moves focus to the workspace actions menu once Restart is confirmed", async () => {
+		vi.spyOn(API, "stopWorkspace").mockReturnValueOnce(new Promise(() => {}));
+		await renderWorkspacePage(MockWorkspace);
+
+		const user = userEvent.setup();
+		await user.click(screen.getByRole("button", { name: "Restart…" }));
+		const dialog = await screen.findByRole("dialog");
+		await user.click(within(dialog).getByRole("button", { name: "Restart" }));
+
+		await waitFor(() =>
+			expect(
+				screen.getByRole("button", { name: "Workspace actions" }),
+			).toHaveFocus(),
+		);
+	});
+
 	it("requests cancellation when the user presses Cancel", async () => {
 		server.use(
 			http.get("/api/v2/users/:userId/workspace/:workspaceName", () => {
@@ -419,6 +435,25 @@ describe("WorkspacePage", () => {
 		await waitFor(() => {
 			expect(updateWorkspaceMock).toBeCalled();
 		});
+	});
+
+	it("moves focus to the workspace actions menu once Update is confirmed", async () => {
+		vi.spyOn(API, "getWorkspaceByOwnerAndName").mockResolvedValueOnce(
+			MockOutdatedWorkspace,
+		);
+		vi.spyOn(API, "updateWorkspace").mockReturnValueOnce(new Promise(() => {}));
+		await renderWorkspacePage(MockWorkspace);
+
+		const user = userEvent.setup();
+		await user.click(screen.getByRole("button", { name: /^Update and/ }));
+		const dialog = await screen.findByRole("dialog");
+		await user.click(within(dialog).getByRole("button", { name: "Update" }));
+
+		await waitFor(() =>
+			expect(
+				screen.getByRole("button", { name: "Workspace actions" }),
+			).toHaveFocus(),
+		);
 	});
 
 	describe("Retrying failed workspaces", () => {
