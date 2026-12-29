@@ -907,6 +907,32 @@ func TestChatTools(t *testing.T) {
 		coderdtest.WaitForChatSettled(ctx, t, api, chatID)
 	})
 
+	t.Run("CreateChatInProject", func(t *testing.T) {
+		ctx := testutil.Context(t, testutil.WaitLong)
+		project, err := expClient.CreateChatProject(ctx, firstUser.OrganizationID, codersdk.CreateChatProjectRequest{
+			Name: "toolsdk-create-chat-project",
+		})
+		require.NoError(t, err)
+
+		created, err := testTool(t, toolsdk.CreateChat, tb, toolsdk.CreateChatArgs{
+			Prompt:         "Say hello in the project.",
+			OrganizationID: firstUser.OrganizationID.String(),
+			ModelConfigID:  defaultModelConfig.ID.String(),
+			ProjectID:      project.ID.String(),
+		})
+		require.NoError(t, err)
+		require.Equal(t, project.ID.String(), created.ProjectID)
+		chatID, err := uuid.Parse(created.ID)
+		require.NoError(t, err)
+
+		chat, err := expClient.GetChat(ctx, chatID)
+		require.NoError(t, err)
+		require.NotNil(t, chat.ProjectID)
+		require.Equal(t, project.ID, *chat.ProjectID)
+
+		coderdtest.WaitForChatSettled(ctx, t, api, chatID)
+	})
+
 	t.Run("Validation", func(t *testing.T) {
 		_, err := testTool(t, toolsdk.CreateChat, tb, toolsdk.CreateChatArgs{})
 		require.ErrorContains(t, err, "prompt is required")
@@ -919,6 +945,18 @@ func TestChatTools(t *testing.T) {
 				Prompt:         "hi",
 				OrganizationID: firstUser.OrganizationID.String(),
 				OwnerID:        ownerID,
+			})
+			require.ErrorContains(t, err, expected)
+		}
+
+		for projectID, expected := range map[string]string{
+			"not-a-uuid":      "project_id must be a valid UUID",
+			uuid.Nil.String(): "project_id must be a valid nonzero UUID",
+		} {
+			_, err = testTool(t, toolsdk.CreateChat, tb, toolsdk.CreateChatArgs{
+				Prompt:         "hi",
+				OrganizationID: firstUser.OrganizationID.String(),
+				ProjectID:      projectID,
 			})
 			require.ErrorContains(t, err, expected)
 		}
