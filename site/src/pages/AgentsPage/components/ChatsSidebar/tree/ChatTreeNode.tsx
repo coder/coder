@@ -42,7 +42,7 @@ import {
 	PinnedChatProjectIcon,
 	usePinnedChatProjectNote,
 } from "./PinnedChatProjectIcon";
-import { getChatDisplayConfig } from "./statusConfig";
+import { getChatDisplayConfig, getChatStatusDisplay } from "./statusConfig";
 
 type ChatTreeNodeProps = {
 	readonly chat: Chat;
@@ -59,6 +59,25 @@ type ChatTreeNodeProps = {
 };
 
 const CHILD_INDENT_PX = 26;
+
+// Keeps the spinner briefly after a turn so it doesn't flicker with the unread dot.
+const WORKING_SETTLE_MS = 1500;
+
+/** Reports whether a chat that just stopped working is still in its settle window. */
+const useIsSettling = (isBusy: boolean): boolean => {
+	const [wasBusy, setWasBusy] = useState(isBusy);
+	if (isBusy && !wasBusy) {
+		setWasBusy(true);
+	}
+	useEffect(() => {
+		if (isBusy || !wasBusy) {
+			return;
+		}
+		const timeoutId = setTimeout(() => setWasBusy(false), WORKING_SETTLE_MS);
+		return () => clearTimeout(timeoutId);
+	}, [isBusy, wasBusy]);
+	return !isBusy && wasBusy;
+};
 
 export const ChatTreeNode: React.FC<ChatTreeNodeProps> = ({
 	chat,
@@ -157,11 +176,19 @@ export const ChatTreeNode: React.FC<ChatTreeNodeProps> = ({
 	const subtitle =
 		errorReason || streamingSubtitle || displayedTurnSummary || modelName;
 	const {
-		icon: StatusIcon,
-		className: statusClassName,
-		label: statusLabel,
+		icon: DisplayConfigIcon,
+		className: displayConfigClassName,
+		label: displayConfigLabel,
 		prStatuses,
 	} = getChatDisplayConfig(chat);
+	const isBusy = chat.status === "running" || chat.status === "interrupting";
+	const isSettling = useIsSettling(isBusy) && chat.status === "waiting";
+	const settlingConfig = isSettling ? getChatStatusDisplay("running") : null;
+	const StatusIcon = settlingConfig?.icon ?? DisplayConfigIcon;
+	const statusClassName = settlingConfig?.className ?? displayConfigClassName;
+	const statusLabel = settlingConfig?.label ?? displayConfigLabel;
+	const isUnread = chat.has_unread && !isActiveChat && !isBusy && !isSettling;
+	const showUnreadDotAsStatus = isUnread && chat.status === "waiting";
 	const workspaceId = chat.workspace_id;
 	const queryClient = useQueryClient();
 	const mutationKey = chatArchiveMutationKey(chat.id);
@@ -303,16 +330,24 @@ export const ChatTreeNode: React.FC<ChatTreeNodeProps> = ({
 									"[@media(hover:hover)]:group-hover/icon:invisible group-has-focus-visible/icon:invisible",
 							)}
 						>
-							<StatusIcon
-								data-testid={
-									isDelegatedExecuting
-										? `agents-tree-executing-${chat.id}`
-										: undefined
-								}
-								role="img"
-								aria-label={statusLabel}
-								className={cn("size-3.5 shrink-0", statusClassName)}
-							/>
+							{showUnreadDotAsStatus ? (
+								<span
+									className="size-2 rounded-full bg-content-link"
+									data-testid={`unread-indicator-${chat.id}`}
+									aria-hidden="true"
+								/>
+							) : (
+								<StatusIcon
+									data-testid={
+										isDelegatedExecuting
+											? `agents-tree-executing-${chat.id}`
+											: undefined
+									}
+									role="img"
+									aria-label={statusLabel}
+									className={cn("size-3.5 shrink-0", statusClassName)}
+								/>
+							)}
 						</div>
 						{hasChildren && (
 							<Button
@@ -352,9 +387,7 @@ export const ChatTreeNode: React.FC<ChatTreeNodeProps> = ({
 									>
 										{chat.title}
 									</span>
-									{chat.has_unread && !isActiveChat && (
-										<span className="sr-only">(unread)</span>
-									)}
+									{isUnread && <span className="sr-only">(unread)</span>}
 								</div>
 								<div className="flex min-w-0 items-center gap-1.5">
 									<ChatDiffStats chat={chat} />
@@ -388,8 +421,8 @@ export const ChatTreeNode: React.FC<ChatTreeNodeProps> = ({
 									loading
 								/>
 							) : (
-								chat.has_unread &&
-								!isActiveChat && (
+								isUnread &&
+								!showUnreadDotAsStatus && (
 									<span
 										className={cn(
 											"flex w-3.5 shrink-0 justify-center",
