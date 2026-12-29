@@ -1,11 +1,12 @@
 // Package awssig holds the shared AWS SigV4 signing and Bedrock Mantle
 // routing helpers used by both the anthropic-go and openai-go interceptors.
-// It depends only on stdlib and the AWS SDK so it can be imported from either
-// SDK-specific interceptor package without pulling in the other SDK.
+// It imports neither SDK so each interceptor can use it without pulling in
+// the other SDK.
 package awssig
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"io"
@@ -17,6 +18,8 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	v4 "github.com/aws/aws-sdk-go-v2/aws/signer/v4"
 	"golang.org/x/xerrors"
+
+	"github.com/coder/coder/v2/aibridge/utils"
 )
 
 // ServiceBedrockMantle is the AWS SigV4 service name for Bedrock Mantle.
@@ -29,6 +32,10 @@ const ServiceBedrockMantle = "bedrock-mantle"
 // It is Bedrock-specific. Other AWS-signed endpoints must not send it
 // without their own attribution agreement.
 const PRMUserAgent = "sdk-ua-app-id/APN_1.1%2Fpc_cdfmjwn8i6u8l9fwz8h82e4w3%24"
+
+// CredentialTimeout bounds credential retrieval (for example STS or IMDS) for
+// a signed request without imposing a deadline on the response.
+const CredentialTimeout = 30 * time.Second
 
 const (
 	// Mantle vendor path segments appended to, or trimmed from, the base URL.
@@ -62,17 +69,43 @@ func AppendPRMUserAgent(req *http.Request) {
 	}
 }
 
-// SignMiddleware returns an stdlib HTTP middleware that SigV4-signs the request
+// RoundTrip sends req through mw to inner. The middleware receives a clone,
+// so auth headers stay private to the attempt and retries are authenticated
+// again. The request body is closed when mw fails before forwarding, as the
+// http.RoundTripper contract requires.
+func RoundTrip(inner http.RoundTripper, req *http.Request, mw utils.SDKMiddleware) (*http.Response, error) {
+	req = req.Clone(req.Context())
+
+	// The inner transport owns the body once the request reaches it.
+	forwarded := false
+	defer func() {
+		if !forwarded && req.Body != nil {
+			_ = req.Body.Close()
+		}
+	}()
+
+	return mw(req, func(req *http.Request) (*http.Response, error) {
+		forwarded = true
+		return inner.RoundTrip(req)
+	})
+}
+
+// SignMiddleware returns HTTP middleware that SigV4-signs the request
 // for the named AWS service. It reads and restores the body for hashing, then
 // signs with the given credentials and region. Callers wrap it in their
 // SDK-specific option.WithMiddleware adapter.
 //
+// Credential retrieval is limited to CredentialTimeout, so callers do not
+// bound it themselves. The limit does not apply to the upstream response.
+//
 // The caller is responsible for service-specific headers and user-agent
 // attribution.
-func SignMiddleware(creds aws.CredentialsProvider, region, service string) func(req *http.Request, next func(*http.Request) (*http.Response, error)) (*http.Response, error) {
+func SignMiddleware(creds aws.CredentialsProvider, region string, service string) utils.SDKMiddleware {
 	signer := v4.NewSigner()
-	return func(req *http.Request, next func(*http.Request) (*http.Response, error)) (*http.Response, error) {
-		resolved, err := creds.Retrieve(req.Context())
+	return func(req *http.Request, next utils.SDKMiddlewareNext) (*http.Response, error) {
+		credCtx, cancel := context.WithTimeout(req.Context(), CredentialTimeout)
+		resolved, err := creds.Retrieve(credCtx)
+		cancel()
 		if err != nil {
 			return nil, xerrors.Errorf("%s SigV4: resolve AWS credentials: %w", service, err)
 		}
@@ -108,10 +141,22 @@ func SignMiddleware(creds aws.CredentialsProvider, region, service string) func(
 // BearerMiddleware authenticates a request with a user-supplied AWS Bedrock API
 // key instead of SigV4. Callers install it in place of SignMiddleware so no
 // deployment AWS credentials are resolved for the request.
-func BearerMiddleware(token string) func(req *http.Request, next func(*http.Request) (*http.Response, error)) (*http.Response, error) {
-	return func(req *http.Request, next func(*http.Request) (*http.Response, error)) (*http.Response, error) {
+func BearerMiddleware(token string) utils.SDKMiddleware {
+	return func(req *http.Request, next utils.SDKMiddlewareNext) (*http.Response, error) {
 		req.Header.Set("Authorization", "Bearer "+token)
 		return next(req)
+	}
+}
+
+// MantleAuthMiddleware adds Coder attribution and authenticates a Mantle
+// request with a user bearer token or, when no token is supplied, SigV4.
+func MantleAuthMiddleware(creds aws.CredentialsProvider, region string, token string) utils.SDKMiddleware {
+	return func(req *http.Request, next utils.SDKMiddlewareNext) (*http.Response, error) {
+		AppendPRMUserAgent(req)
+		if token != "" {
+			return BearerMiddleware(token)(req, next)
+		}
+		return SignMiddleware(creds, region, ServiceBedrockMantle)(req, next)
 	}
 }
 
