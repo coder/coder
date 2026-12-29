@@ -552,11 +552,15 @@ const WorkspaceActionsCell: React.FC<WorkspaceActionsCellProps> = ({
 	const [isStopConfirmOpen, setIsStopConfirmOpen] = useState(false);
 	const [isRestartConfirmOpen, setIsRestartConfirmOpen] = useState(false);
 	const [isCancelConfirmOpen, setIsCancelConfirmOpen] = useState(false);
-	const [confirmReturnFocusElement, setConfirmReturnFocusElement] =
-		useState<HTMLElement | null>(null);
+	const [confirmReturnFocus, setConfirmReturnFocus] =
+		useState<ReturnFocusTargets>();
 	const returnFocusFromConfirm = (event: Event) => {
 		event.preventDefault();
-		confirmReturnFocusElement?.focus();
+		focusOpenerOrRowLink(confirmReturnFocus);
+	};
+	const openUpdateDialog = (event: React.MouseEvent<HTMLButtonElement>) => {
+		setConfirmReturnFocus(resolveReturnFocusTargets(event.currentTarget));
+		workspaceUpdate.update();
 	};
 
 	const isRetrying =
@@ -604,61 +608,51 @@ const WorkspaceActionsCell: React.FC<WorkspaceActionsCellProps> = ({
 				)}
 
 				{abilities.actions.includes("updateAndStart") && (
-					<>
-						<PrimaryAction
-							onClick={workspaceUpdate.update}
-							isLoading={workspaceUpdate.isUpdating}
-							label="Update and start workspace"
-						>
-							<RotateCcwIcon />
-						</PrimaryAction>
-						<WorkspaceUpdateDialogs {...workspaceUpdate.dialogProps} />
-					</>
+					<PrimaryAction
+						onClick={openUpdateDialog}
+						isLoading={workspaceUpdate.isUpdating}
+						label="Update and start workspace"
+					>
+						<RotateCcwIcon />
+					</PrimaryAction>
 				)}
 
 				{abilities.actions.includes("updateAndStartRequireActiveVersion") && (
-					<>
-						<PrimaryAction
-							onClick={workspaceUpdate.update}
-							isLoading={workspaceUpdate.isUpdating}
-							label="This template requires automatic updates on workspace startup. Contact your administrator if you want to preserve the template version."
-						>
-							<PlayIcon />
-						</PrimaryAction>
-						<WorkspaceUpdateDialogs {...workspaceUpdate.dialogProps} />
-					</>
+					<PrimaryAction
+						onClick={openUpdateDialog}
+						isLoading={workspaceUpdate.isUpdating}
+						label="This template requires automatic updates on workspace startup. Contact your administrator if you want to preserve the template version."
+					>
+						<PlayIcon />
+					</PrimaryAction>
 				)}
 
 				{abilities.actions.includes("updateAndRestart") && (
-					<>
-						<PrimaryAction
-							onClick={workspaceUpdate.update}
-							isLoading={workspaceUpdate.isUpdating}
-							label="Update and restart workspace"
-						>
-							<RotateCcwIcon />
-						</PrimaryAction>
-						<WorkspaceUpdateDialogs {...workspaceUpdate.dialogProps} />
-					</>
+					<PrimaryAction
+						onClick={openUpdateDialog}
+						isLoading={workspaceUpdate.isUpdating}
+						label="Update and restart workspace"
+					>
+						<RotateCcwIcon />
+					</PrimaryAction>
 				)}
 
 				{abilities.actions.includes("updateAndRestartRequireActiveVersion") && (
-					<>
-						<PrimaryAction
-							onClick={workspaceUpdate.update}
-							isLoading={workspaceUpdate.isUpdating}
-							label="This template requires automatic updates on workspace restart. Contact your administrator if you want to preserve the template version."
-						>
-							<PlayIcon />
-						</PrimaryAction>
-						<WorkspaceUpdateDialogs {...workspaceUpdate.dialogProps} />
-					</>
+					<PrimaryAction
+						onClick={openUpdateDialog}
+						isLoading={workspaceUpdate.isUpdating}
+						label="This template requires automatic updates on workspace restart. Contact your administrator if you want to preserve the template version."
+					>
+						<PlayIcon />
+					</PrimaryAction>
 				)}
 
 				{abilities.canCancel && (
 					<PrimaryAction
 						onClick={(event) => {
-							setConfirmReturnFocusElement(event.currentTarget);
+							setConfirmReturnFocus(
+								resolveReturnFocusTargets(event.currentTarget),
+							);
 							setIsCancelConfirmOpen(true);
 						}}
 						isLoading={cancelBuildMutation.isPending}
@@ -680,11 +674,13 @@ const WorkspaceActionsCell: React.FC<WorkspaceActionsCellProps> = ({
 
 				<WorkspaceMoreActions
 					workspace={workspace}
-					disabled={!abilities.canAcceptJobs}
+					canAcceptJobs={abilities.canAcceptJobs}
 					onStop={
 						abilities.actions.includes("stop")
 							? (returnFocusElement) => {
-									setConfirmReturnFocusElement(returnFocusElement);
+									setConfirmReturnFocus(
+										resolveReturnFocusTargets(returnFocusElement),
+									);
 									setIsStopConfirmOpen(true);
 								}
 							: undefined
@@ -693,7 +689,9 @@ const WorkspaceActionsCell: React.FC<WorkspaceActionsCellProps> = ({
 					onRestart={
 						abilities.actions.includes("restart")
 							? (returnFocusElement) => {
-									setConfirmReturnFocusElement(returnFocusElement);
+									setConfirmReturnFocus(
+										resolveReturnFocusTargets(returnFocusElement),
+									);
 									setIsRestartConfirmOpen(true);
 								}
 							: undefined
@@ -732,6 +730,11 @@ const WorkspaceActionsCell: React.FC<WorkspaceActionsCellProps> = ({
 				type="info"
 			/>
 
+			<WorkspaceUpdateDialogs
+				{...workspaceUpdate.dialogProps}
+				onCloseAutoFocus={returnFocusFromConfirm}
+			/>
+
 			<WorkspaceBuildCancelDialog
 				open={isCancelConfirmOpen}
 				onClose={() => setIsCancelConfirmOpen(false)}
@@ -744,6 +747,29 @@ const WorkspaceActionsCell: React.FC<WorkspaceActionsCellProps> = ({
 			/>
 		</TableCell>
 	);
+};
+
+type ReturnFocusTargets = {
+	opener: HTMLElement | null;
+	rowLink: HTMLElement | null;
+};
+
+// Resolved when the dialog opens, while the opener is still in its row.
+const resolveReturnFocusTargets = (
+	opener: HTMLElement | null,
+): ReturnFocusTargets => ({
+	opener,
+	rowLink: opener?.closest("tr")?.querySelector("th a") ?? null,
+});
+
+// A confirmed action disables or removes the control that opened the dialog,
+// and focusing it then does nothing, so fall back to the row's workspace name
+// link.
+const focusOpenerOrRowLink = (targets: ReturnFocusTargets | undefined) => {
+	targets?.opener?.focus();
+	if (document.activeElement !== targets?.opener) {
+		targets?.rowLink?.focus();
+	}
 };
 
 type PrimaryActionProps = React.PropsWithChildren<{
