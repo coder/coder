@@ -56,3 +56,4 @@ site/src/theme/emojiDescriptionsGenerated.json linguist-generated=true
 # AI Gateway prices
 coderd/aibridge/prices/data/prices.json linguist-generated=true
 site/src/modules/aiModels/knownModels/knownModelsGenerated.json linguist-generated=true
+coderd/x/chatd/modelcaps/data/capabilities.json linguist-generated=true
