@@ -523,9 +523,8 @@ func (d *Drafts) ProposalCheck(ctx context.Context, draft database.TemplateDraft
 	return d.newestCheckOfFiles(ctx, draft, draft.ProposalFileID.UUID)
 }
 
-// newestCheckOfFiles returns the newest check the session's owner ran on
-// one stored archive of the draft's template. It returns nil when the
-// archive has not been checked.
+// newestCheckOfFiles returns the newest check the draft ran on one stored
+// archive. It returns nil when the draft has not checked the archive.
 func (d *Drafts) newestCheckOfFiles(ctx context.Context, draft database.TemplateDraft, archiveID uuid.UUID) (*Check, error) {
 	jobID, err := d.DB.GetNewestTemplateDraftCheckJobID(ctx, database.GetNewestTemplateDraftCheckJobIDParams{
 		ChatID:     draft.ChatID,

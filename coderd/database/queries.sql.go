@@ -34370,13 +34370,13 @@ const getNewestTemplateDraftCheckJobID = `-- name: GetNewestTemplateDraftCheckJo
 SELECT
 	provisioner_jobs.id
 FROM
-	template_versions
+	template_draft_checks
 JOIN
-	provisioner_jobs ON provisioner_jobs.id = template_versions.job_id
+	provisioner_jobs ON provisioner_jobs.id = template_draft_checks.job_id
 JOIN
-	chats ON chats.owner_id = template_versions.created_by
+	template_versions ON template_versions.job_id = provisioner_jobs.id
 WHERE
-	chats.id = $1 :: uuid
+	template_draft_checks.chat_id = $1 :: uuid
 	AND template_versions.template_id = $2 :: uuid
 	AND template_versions.hidden
 	AND provisioner_jobs.file_id = $3 :: uuid
@@ -34391,10 +34391,10 @@ type GetNewestTemplateDraftCheckJobIDParams struct {
 	FileID     uuid.UUID `db:"file_id" json:"file_id"`
 }
 
-// Returns the import job of the newest check that the owner of a chat ran
-// on the given files of a template. A check runs in a hidden version, and
-// its job holds the archive it ran on. Hidden versions can only be read by
-// the user who made them, so a check of another user is left out.
+// Returns the import job of the newest check that a draft ran on the given
+// files. A check runs in a hidden version, and its job holds the archive it
+// ran on. A check that another draft ran on the same files is left out, so
+// every draft has to pass its own check before it can be published.
 func (q *sqlQuerier) GetNewestTemplateDraftCheckJobID(ctx context.Context, arg GetNewestTemplateDraftCheckJobIDParams) (uuid.UUID, error) {
 	row := q.db.QueryRowContext(ctx, getNewestTemplateDraftCheckJobID, arg.ChatID, arg.TemplateID, arg.FileID)
 	var id uuid.UUID

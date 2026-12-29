@@ -33914,6 +33914,7 @@ const docTemplate = `{
                     "type": "boolean"
                 },
                 "message": {
+                    "description": "Message of the new version. The version has no message when it is\nempty. The draft's suggested message is not used in its place, so a\ncaller that wants it has to send it.",
                     "type": "string"
                 },
                 "mode": {

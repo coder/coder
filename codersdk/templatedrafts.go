@@ -196,7 +196,10 @@ const (
 // template version.
 type PublishTemplateDraftRequest struct {
 	// Name of the new version. A name is generated when it is empty.
-	Name    string `json:"name,omitempty"`
+	Name string `json:"name,omitempty"`
+	// Message of the new version. The version has no message when it is
+	// empty. The draft's suggested message is not used in its place, so a
+	// caller that wants it has to send it.
 	Message string `json:"message,omitempty"`
 	// MakeActive also makes the new version the template's active version.
 	MakeActive bool `json:"make_active,omitempty"`
