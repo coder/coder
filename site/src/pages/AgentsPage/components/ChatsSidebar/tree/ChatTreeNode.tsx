@@ -422,7 +422,7 @@ export const ChatTreeNode: React.FC<ChatTreeNodeProps> = ({
 									size="icon"
 									variant="subtle"
 									className={cn(
-										"absolute top-0 -right-1.25 flex h-6 w-6 min-w-0 justify-center rounded-none px-0 opacity-0 text-content-secondary hover:text-content-primary [@media(hover:hover)]:group-hover:opacity-100 group-has-focus-visible:opacity-100 data-[state=open]:opacity-100 group-data-[state=open]:opacity-100",
+										"absolute top-0 -right-1.5 flex h-6 w-6 min-w-0 justify-end rounded-none pr-1.5 pl-0 opacity-0 text-content-secondary hover:text-content-primary [@media(hover:hover)]:group-hover:opacity-100 group-has-focus-visible:opacity-100 data-[state=open]:opacity-100 group-data-[state=open]:opacity-100",
 										// Matches the unread dot's 14px slot so both share a center.
 										"[&>svg]:size-3.5! [&>svg]:p-0",
 										isActiveChat && "opacity-100",
