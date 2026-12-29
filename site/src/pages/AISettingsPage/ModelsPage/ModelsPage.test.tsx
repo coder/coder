@@ -228,6 +228,32 @@ describe("ModelsPage", () => {
 		);
 	});
 
+	it("offers Add model to admins who can only create AI Governance models", async () => {
+		vi.spyOn(API.experimental, "getChatModels").mockResolvedValue({
+			models: [],
+			providers: mockProviders,
+			unsupported_providers: [],
+		});
+		vi.spyOn(API.experimental, "getAIModels").mockResolvedValue([]);
+		const aiGovernanceCreator: OrganizationPermissions = {
+			...MockNoOrganizationPermissions,
+			viewAIModelConfigs: true,
+			createAIModelConfigs: true,
+		};
+		renderModelsPage(
+			"/ai/settings/models",
+			{
+				[MockDefaultOrganization.id]: aiGovernanceCreator,
+				[MockOrganization2.id]: aiGovernanceCreator,
+			},
+			MockEntitlementsWithAIBridge,
+		);
+
+		expect(
+			await screen.findByRole("button", { name: /add model/i }),
+		).toBeInTheDocument();
+	});
+
 	it("lists Coder Agents models for organization admins without the AI Governance license", async () => {
 		vi.spyOn(API.experimental, "getChatModels").mockImplementation(
 			async (organizationId) => mockChatModelsByOrganization[organizationId],

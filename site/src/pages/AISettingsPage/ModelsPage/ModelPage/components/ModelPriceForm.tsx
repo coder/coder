@@ -213,7 +213,7 @@ const PriceField: React.FC<PriceFieldProps> = ({
 	const hint =
 		siteWidePrice === null
 			? "USD per 1M tokens"
-			: `USD per 1M tokens. Site-wide: ${formatMicrosPerMillionTokens(siteWidePrice)}`;
+			: `USD per 1M tokens. Deployment price: ${formatMicrosPerMillionTokens(siteWidePrice)}`;
 	const fieldId = `org-price-${name}`;
 	const hintId = error ? `${fieldId}-error` : `${fieldId}-unit`;
 	return (
