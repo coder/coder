@@ -163,8 +163,8 @@ export const ResizableChatsSidebarFrame = ({
 						// at 3:1 contrast (WCAG 1.4.11).
 						className={cn(
 							"absolute top-0 -right-4 z-20 hidden h-full w-6 touch-none cursor-col-resize select-none focus-visible:outline-hidden sm:block",
-							"before:absolute before:inset-y-0 before:right-4 before:w-px before:bg-border-control before:transition-colors",
-							"hover:before:w-[2px] hover:before:bg-[#5D5D65] focus-visible:before:w-[2px] focus-visible:before:bg-[#5D5D65]",
+							"before:absolute before:inset-y-0 before:right-4 before:w-px before:bg-border-control before:transition-colors dark:before:bg-[#5D5D65]",
+							"hover:before:w-0.5 hover:before:bg-content-link focus-visible:before:w-0.5 focus-visible:before:bg-content-link",
 						)}
 					/>
 				</ContextMenuTrigger>
