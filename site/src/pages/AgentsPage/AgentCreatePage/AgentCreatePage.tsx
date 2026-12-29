@@ -27,6 +27,7 @@ import { Link } from "#/components/Link/Link";
 import { Loader } from "#/components/Loader/Loader";
 import { Spinner } from "#/components/Spinner/Spinner";
 import { toast } from "#/components/Toaster/toast";
+import { useWebpushNotifications } from "#/contexts/useWebpushNotifications";
 import { useAuthenticated } from "#/hooks/useAuthenticated";
 import { useAIGatewayEnabled } from "#/hooks/useEmbeddedMetadata";
 import { useMediaQuery } from "#/hooks/useMediaQuery";
@@ -44,7 +45,6 @@ import { AgentPageHeader } from "../components/AgentPageHeader";
 import { ChimeButton } from "../components/ChimeButton";
 import { ProjectPage } from "../components/ProjectPage/ProjectPage";
 import { WebPushButton } from "../components/WebPushButton";
-import { useAgentChatPreferences } from "../hooks/useAgentChatPreferences";
 import { isAbortError } from "../utils/chatAttachments";
 import {
 	buildChatInputContent,
@@ -52,6 +52,7 @@ import {
 } from "../utils/chatInputContent";
 import { hasHighlightComposerState } from "../utils/composerHighlight";
 import { type DeepLinkState, readDeepLinkState } from "../utils/deepLinkState";
+import { getChimeEnabled, setChimeEnabled } from "../utils/chime";
 import {
 	buildAgentChatPath,
 	hasNewChatComposerIntent,
@@ -199,8 +200,8 @@ const AgentCreatePageContent: React.FC<AgentCreatePageContentProps> = ({
 		}
 		return false;
 	};
-	const { chimeEnabled, toggleChime, webPush, toggleNotifications } =
-		useAgentChatPreferences();
+	const webPush = useWebpushNotifications();
+	const [chimeEnabled, setChimeEnabledState] = useState(getChimeEnabled);
 
 	const [mountLocationKey] = useState(location.key);
 
@@ -437,6 +438,25 @@ const AgentCreatePageContent: React.FC<AgentCreatePageContentProps> = ({
 			pathname: buildAgentChatPath({ chatId: createdChat.id }),
 			search: forwardedChatSearch,
 		});
+	};
+
+	const toggleChime = () => {
+		const next = !chimeEnabled;
+		setChimeEnabledState(next);
+		setChimeEnabled(next);
+	};
+
+	const toggleNotifications = async () => {
+		try {
+			if (webPush.subscribed) {
+				await webPush.unsubscribe();
+			} else {
+				await webPush.subscribe();
+			}
+		} catch (error) {
+			const action = webPush.subscribed ? "disable" : "enable";
+			toast.error(getErrorMessage(error, `Failed to ${action} notifications.`));
+		}
 	};
 
 	let formRemountKey = isNewChatComposerScreen ? "new" : "draft";
