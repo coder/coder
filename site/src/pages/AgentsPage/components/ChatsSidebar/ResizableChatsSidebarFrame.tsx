@@ -158,7 +158,7 @@ export const ResizableChatsSidebarFrame = ({
 						onPointerCancel={handlePointerEnd}
 						onLostPointerCapture={handlePointerEnd}
 						onKeyDown={handleKeyDown}
-						className="absolute top-0 right-0 z-20 hidden h-full w-[2px] touch-none cursor-col-resize select-none transition-colors hover:bg-content-link focus-visible:bg-content-link focus-visible:outline-hidden sm:block"
+						className="absolute top-0 right-0 z-20 hidden h-full w-[2px] touch-none cursor-col-resize select-none transition-colors hover:bg-[#5D5D65] focus-visible:bg-[#5D5D65] focus-visible:outline-hidden sm:block"
 					/>
 				</ContextMenuTrigger>
 				<ContextMenuContent aria-label="Sidebar width">
