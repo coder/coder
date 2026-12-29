@@ -108,6 +108,10 @@ jobs:
               # Icon and theme files tested by Go (scripts/gensite):
               - "site/static/icon/**"
               - "site/src/theme/**"
+              # Model catalog inputs and output compared by Go
+              # (scripts/aibridgepricesgen):
+              - "scripts/aibridgepricesgen/**"
+              - "site/src/modules/aiModels/knownModels/knownModelsGenerated.json"
               # Main repo directories for completeness in case other files are
               # touched:
               - "agent/**"
