@@ -2,6 +2,22 @@
 // routing helpers used by both the anthropic-go and openai-go interceptors.
 // It imports neither SDK so each interceptor can use it without pulling in
 // the other SDK.
+//
+// # Mantle URL layout
+//
+// A Mantle upstream URL is the configured base URL, a path chosen by the API,
+// and the operation:
+//
+//	Messages, token counting:    {base}/v1/messages[/count_tokens]
+//	Chat Completions, Responses: {root}{vendor}/chat/completions, /responses
+//	Model discovery:             {root}/v1/models[/{model}]
+//
+// {base} is the base URL path as configured, so it must name the Messages
+// endpoint: /anthropic on AWS. {root} is {base} without one trailing vendor
+// suffix (/anthropic, /anthropic/v1, /openai or /openai/v1), which leaves any
+// proxy prefix in place. A bare /v1 is not a vendor suffix: it can be part of
+// a proxy prefix. {vendor} depends on the model, see MantlePathForModel. All
+// paths are escaped, so a prefix such as /tenant%2Fone keeps its encoding.
 package awssig
 
 import (
@@ -48,11 +64,12 @@ const (
 	// Bedrock model ID prefixes that select a vendor-specific Mantle path.
 	anthropicModelPrefix = "anthropic."
 	openAIModelPrefix    = "openai."
+	gptOSSModelPrefix    = "openai.gpt-oss-"
 )
 
 // MantleConfig carries only what the OpenAI-shaped interceptors need to reach
 // Bedrock Mantle: the signing region and credentials, and the base URL that
-// BaseURLForModel rewrites per model. It deliberately excludes the InvokeModel
+// MantleBaseURL rewrites per model. It deliberately excludes the InvokeModel
 // fields (Model, SmallFastModel, Protocol) that those interceptors never use;
 // the messages interceptor keeps the full messages.BedrockRuntime for those.
 type MantleConfig struct {
@@ -160,38 +177,70 @@ func MantleAuthMiddleware(creds aws.CredentialsProvider, region string, token st
 	}
 }
 
-// TrimMantleSegments removes a trailing vendor suffix from an escaped URL
-// path, leaving the Mantle root path. Suffixes are tried longest first.
-func TrimMantleSegments(escapedPath string) string {
-	escapedPath = strings.TrimSuffix(escapedPath, "/")
-	for _, suffix := range []string{mantleAnthropicV1Path, mantleOpenAIV1Path, mantleAnthropicPath, mantleOpenAIPath} {
-		if trimmed, ok := strings.CutSuffix(escapedPath, suffix); ok {
-			return trimmed
-		}
-	}
-	return escapedPath
+// MantleMessagesBasePath returns {base}: the escaped base path as configured,
+// without trailing slashes.
+func MantleMessagesBasePath(escapedPath string) string {
+	return strings.TrimRight(escapedPath, "/")
 }
 
-// BaseURLForModel resolves the upstream Mantle base URL for a given model. It
-// trims the vendor path segment from rawBase, then appends the one the model
-// requires: "anthropic." models use /anthropic, "openai." models use
-// /openai/v1, and anything else (third-party) uses /v1 so the SDK's
-// /chat/completions route hits the root /v1/chat/completions endpoint.
-func BaseURLForModel(rawBase string, model string) (string, error) {
+// MantleBasePath returns {root}{vendor}. An empty vendorPath selects the
+// discovery root. Suffixes are tried longest first.
+func MantleBasePath(escapedPath string, vendorPath string) string {
+	root := MantleMessagesBasePath(escapedPath)
+	for _, suffix := range []string{mantleAnthropicV1Path, mantleOpenAIV1Path, mantleAnthropicPath, mantleOpenAIPath} {
+		if trimmed, ok := strings.CutSuffix(root, suffix); ok {
+			root = trimmed
+			break
+		}
+	}
+	return root + vendorPath
+}
+
+// MantlePathForModel returns {vendor}: the path between the Mantle root and
+// the SDK operation, such as /chat/completions or /responses.
+// GPT-OSS uses the root /v1 rather than the /openai/v1 vendor endpoint.
+// Mantle serves anthropic.* models on Messages only, so their Chat Completions
+// and Responses requests fail upstream.
+func MantlePathForModel(model string) string {
+	switch {
+	case strings.HasPrefix(model, anthropicModelPrefix):
+		return mantleAnthropicPath
+	case strings.HasPrefix(model, gptOSSModelPrefix):
+		return mantleRootV1Path
+	case strings.HasPrefix(model, openAIModelPrefix):
+		return mantleOpenAIV1Path
+	default:
+		return mantleRootV1Path
+	}
+}
+
+// MantleBaseURL returns the SDK base URL for Chat Completions and Responses:
+// rawBase with its path replaced by {root}{vendor} for the model.
+//
+// The trailing slash is kept in the returned URL so SDK WithBaseURL helpers do
+// not append one to URL.Path alone, which would invalidate URL.RawPath and
+// drop percent-encoded characters in a proxy prefix.
+func MantleBaseURL(rawBase string, model string) (string, error) {
+	return withMantleBasePath(rawBase, func(escapedPath string) string {
+		return MantleBasePath(escapedPath, MantlePathForModel(model))
+	})
+}
+
+// MantleMessagesBaseURL returns the SDK base URL for Messages: rawBase as
+// configured, with the trailing slash that MantleBaseURL explains.
+func MantleMessagesBaseURL(rawBase string) (string, error) {
+	return withMantleBasePath(rawBase, MantleMessagesBasePath)
+}
+
+// withMantleBasePath returns rawBase with its escaped path replaced by the
+// result of basePath and a trailing slash.
+func withMantleBasePath(rawBase string, basePath func(escapedPath string) string) (string, error) {
 	u, err := url.Parse(rawBase)
 	if err != nil {
 		return "", xerrors.Errorf("mantle base URL: %w", err)
 	}
 
-	suffix := mantleRootV1Path // Third-party models use the root /v1 path segment.
-	switch {
-	case strings.HasPrefix(model, anthropicModelPrefix):
-		suffix = mantleAnthropicPath
-	case strings.HasPrefix(model, openAIModelPrefix):
-		suffix = mantleOpenAIV1Path
-	}
-
-	u.RawPath = TrimMantleSegments(u.EscapedPath()) + suffix
+	u.RawPath = basePath(u.EscapedPath()) + "/"
 	u.Path, err = url.PathUnescape(u.RawPath)
 	if err != nil {
 		return "", xerrors.Errorf("mantle base URL path: %w", err)

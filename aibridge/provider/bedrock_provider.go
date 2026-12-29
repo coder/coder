@@ -54,8 +54,9 @@ var (
 // protocols, and the OpenAI-shaped chat-completions and responses routes under
 // mantle only. A user Bedrock API key takes precedence over AWS signing.
 type Bedrock struct {
-	cfg     config.Anthropic
-	runtime *messages.BedrockRuntime
+	cfg      config.Anthropic
+	runtime  *messages.BedrockRuntime
+	basePath string // Escaped path configured on the reverse proxy.
 }
 
 // NewBedrock constructs a Bedrock provider. cfg supplies the shared
@@ -78,7 +79,16 @@ func NewBedrock(ctx context.Context, cfg config.Anthropic, bedrockCfg config.AWS
 	if err != nil {
 		return nil, err
 	}
-	return &Bedrock{cfg: cfg, runtime: runtime}, nil
+	p := &Bedrock{cfg: cfg, runtime: runtime}
+	if p.isMantle() {
+		base, err := url.Parse(cfg.BaseURL)
+		if err != nil {
+			return nil, xerrors.Errorf("parse mantle base URL: %w", err)
+		}
+		// ReverseProxy joins the base and route by merging exactly one slash.
+		p.basePath = strings.TrimSuffix(base.EscapedPath(), "/")
+	}
+	return p, nil
 }
 
 func (*Bedrock) Type() string {
@@ -257,7 +267,7 @@ func (p *Bedrock) mantleConfig() *awssig.MantleConfig {
 
 // bedrockInterceptConfig builds the per-request intercept.Config for Bedrock
 // mantle OpenAI routes. The effective upstream base URL is resolved per-model
-// inside the interceptor via awssig.BaseURLForModel. cfg.BaseURL remains
+// inside the interceptor via awssig.MantleBaseURL. cfg.BaseURL remains
 // the Bedrock runtime base URL so provider-specific request transforms inspect
 // the actual upstream.
 func (p *Bedrock) bedrockInterceptConfig() intercept.Config {
@@ -318,39 +328,59 @@ func (p *Bedrock) ResolveUpstreamAuth(r *http.Request, _ slog.Logger) (*Upstream
 // WrapPassthroughTransport authenticates Mantle requests. InvokeModel does
 // not serve the passthrough routes and must not sign them.
 func (p *Bedrock) WrapPassthroughTransport(inner http.RoundTripper) http.RoundTripper {
-	if p.runtime.Cfg.ResolvedProtocol() != config.BedrockProtocolMantle {
+	if !p.isMantle() {
 		return inner
 	}
-	// Both proxy handlers validate the base URL before wrapping the transport.
-	base, err := url.Parse(p.BaseURL())
-	if err != nil {
-		return inner
-	}
-	return &mantleTransport{inner: inner, provider: p, basePath: strings.TrimSuffix(base.EscapedPath(), "/")}
+	return &mantleTransport{inner: inner, provider: p}
 }
 
 type mantleTransport struct {
 	inner    http.RoundTripper
 	provider *Bedrock
-	basePath string
 }
 
 func (t *mantleTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	return awssig.RoundTrip(t.inner, req, t.authenticate)
 }
 
+// rewritePath resolves the final Mantle path before signing.
+func (t *mantleTransport) rewritePath(req *http.Request) error {
+	escapedRoute, ok := strings.CutPrefix(req.URL.EscapedPath(), t.provider.basePath)
+	if !ok {
+		return ErrUnknownRoute
+	}
+	// Match the same decoded route names as http.ServeMux.
+	route, err := url.PathUnescape(escapedRoute)
+	if err != nil {
+		return xerrors.Errorf("mantle route: %w", err)
+	}
+
+	// See the URL layout in package awssig.
+	var upstreamBasePath string
+	switch {
+	case route == routeBedrockCountTokens:
+		upstreamBasePath = awssig.MantleMessagesBasePath(t.provider.basePath)
+	case route == routeBedrockModels || strings.HasPrefix(route, routeBedrockModels+"/"):
+		upstreamBasePath = awssig.MantleBasePath(t.provider.basePath, "")
+		// Model IDs can contain escaped slashes. Keep them inside their segment.
+		route = escapedRoute
+	default:
+		return ErrUnknownRoute
+	}
+
+	req.URL.RawPath = upstreamBasePath + route
+	path, err := url.PathUnescape(req.URL.RawPath)
+	if err != nil {
+		return xerrors.Errorf("mantle path: %w", err)
+	}
+	req.URL.Path = path
+	trace.SpanFromContext(req.Context()).SetAttributes(attribute.String(tracing.PassthroughUpstreamURL, req.URL.String()))
+	return nil
+}
+
 func (t *mantleTransport) authenticate(req *http.Request, next utils.SDKMiddlewareNext) (*http.Response, error) {
-	// Discovery uses the Mantle root, not the vendor endpoint. Preserve any
-	// escaped proxy prefix and finish rewriting before signing the request.
-	route, ok := strings.CutPrefix(req.URL.EscapedPath(), t.basePath)
-	if ok && (route == routeBedrockModels || strings.HasPrefix(route, routeBedrockModels+"/")) {
-		req.URL.RawPath = awssig.TrimMantleSegments(t.basePath) + route
-		path, err := url.PathUnescape(req.URL.RawPath)
-		if err != nil {
-			return nil, xerrors.Errorf("mantle models path: %w", err)
-		}
-		req.URL.Path = path
-		trace.SpanFromContext(req.Context()).SetAttributes(attribute.String(tracing.PassthroughUpstreamURL, req.URL.String()))
+	if err := t.rewritePath(req); err != nil {
+		return nil, err
 	}
 
 	cred, err := t.provider.ResolveCredential(req)
