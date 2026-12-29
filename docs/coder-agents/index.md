@@ -123,6 +123,14 @@ All chat state is stored in the Coder database, not in the workspace.
 If a workspace is stopped, deleted, or rebuilt, the full conversation history survives.
 The agent can resume work by creating a new workspace with the same template and continuing from the last known state, such as a git branch.
 
+### Unsent drafts
+
+Your browser saves what you type in a chat's message box, including attachments, until you send it.
+The draft stays when you leave the chat or reload the page.
+In the sidebar, a pencil icon marks each chat that has an unsent draft, except the chat you have open.
+**New chat** shows the same icon when the new chat message box has a draft and you're on another page.
+Drafts are saved only in that browser, so they don't follow you to another browser or device.
+
 ### Message queuing
 
 Users can send follow-up messages while the agent is actively working.

@@ -13,10 +13,12 @@ import { getEditableContentPayload } from "../components/ChatConversation/messag
 import type { EditingTarget } from "../components/ChatConversation/types";
 import type { SendChatMessageOptions } from "../components/ChatPageContent";
 import {
-	draftInputStorageKeyPrefix,
+	draftInputStorageKey,
 	getChipNodes,
 	type ParsedDraft,
 	parseStoredDraft,
+	removeDraftItem,
+	setDraftItem,
 } from "../utils/draftStorage";
 import type { ComposerMode } from "./useQueuedMessageEdit";
 
@@ -149,7 +151,7 @@ export function useConversationEditingState(deps: {
 		onLoadedTargetChange,
 	} = deps;
 
-	const draftStorageKey = `${draftInputStorageKeyPrefix}${chatID}`;
+	const draftStorageKey = draftInputStorageKey(chatID);
 	// Holds the SavedQueuedEdit of an open queued edit, so typed text survives
 	// a reload or a return to the chat until the edit ends. Every tab shares
 	// it, and loads it only while the row still has the content it was typed
@@ -249,12 +251,12 @@ export function useConversationEditingState(deps: {
 
 	const saveDraft = (draft: string | undefined) => {
 		if (!draft) {
-			localStorage.removeItem(draftStorageKey);
+			removeDraftItem(draftStorageKey);
 			storedDraftRef.current = null;
 			return;
 		}
 		try {
-			localStorage.setItem(draftStorageKey, draft);
+			setDraftItem(draftStorageKey, draft);
 			storedDraftRef.current = draft;
 		} catch {
 			// QuotaExceededError, silently discard the draft.

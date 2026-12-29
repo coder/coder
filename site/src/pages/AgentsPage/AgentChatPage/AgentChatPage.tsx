@@ -94,10 +94,7 @@ import {
 	type ComposerMode,
 	useQueuedMessageEdit,
 } from "../hooks/useQueuedMessageEdit";
-import {
-	draftInputStorageKeyPrefix,
-	parseStoredDraft,
-} from "../utils/draftStorage";
+import { draftInputStorageKey, parseStoredDraft } from "../utils/draftStorage";
 import {
 	getDefaultMCPSelection,
 	getSavedMCPSelection,
@@ -180,9 +177,7 @@ const AgentChatPage: React.FC = () => {
 	const isEditModelDirtyRef = useRef(false);
 	const chatInputRef = useRef<ChatMessageInputRef | null>(null);
 	const inputValueRef = useRef(
-		parseStoredDraft(
-			localStorage.getItem(`${draftInputStorageKeyPrefix}${agentId}`),
-		).text,
+		parseStoredDraft(localStorage.getItem(draftInputStorageKey(agentId))).text,
 	);
 
 	const { showSidebarPanel, handleSetShowSidebarPanel } =

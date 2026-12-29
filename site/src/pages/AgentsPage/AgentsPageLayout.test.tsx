@@ -179,7 +179,9 @@ describe("AgentsPageLayout New chat", () => {
 			const user = userEvent.setup();
 
 			const { router } = renderLayout(route);
-			await user.click(await screen.findByRole("link", { name: "New chat" }));
+			await user.click(
+				await screen.findByRole("link", { name: "New chat, unsent draft" }),
+			);
 
 			await waitFor(() =>
 				expect(router.state.location.pathname).toBe("/agents"),
