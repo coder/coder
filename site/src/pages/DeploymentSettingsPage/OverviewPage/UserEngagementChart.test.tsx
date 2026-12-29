@@ -20,20 +20,34 @@ describe("UserEngagementChart", () => {
 		vi.restoreAllMocks();
 	});
 
-	it("describes the chart with visible text", async () => {
+	it("names the chart with its date range and a keyboard hint", async () => {
 		render(<Loaded />);
 
-		const chart = await screen.findByRole("group", { name: "User engagement" });
-		expect(chart).toHaveAccessibleDescription(
-			/^Daily engaged users from .+\. Use the Left and Right arrow keys to read each day, or expand the data table below\.$/,
+		await screen.findByRole("group", {
+			name: "User engagement chart. Daily engaged users from Jan 1 to Jan 7, 2024. Use the left and right arrow keys to view each day. A data table is below the chart.",
+		});
+	});
+
+	it("names the year of both dates when the range crosses years", async () => {
+		render(
+			<Loaded
+				data={[
+					{ date: "12/31/2023", users: 100 },
+					{ date: "1/1/2024", users: 120 },
+				]}
+			/>,
 		);
+
+		await screen.findByRole("group", {
+			name: /^User engagement chart\. Daily engaged users from Dec 31, 2023 to Jan 1, 2024\./,
+		});
 	});
 
 	it("moves focus to the highlighted day and follows arrow navigation", async () => {
 		const user = userEvent.setup();
 		render(<Loaded />);
 
-		await screen.findByRole("group", { name: "User engagement" });
+		await screen.findByRole("group", { name: /^User engagement chart\./ });
 		screen
 			.getByRole("button", { name: "How we calculate engaged users" })
 			.focus();

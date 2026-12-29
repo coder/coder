@@ -1,6 +1,5 @@
 import { cn } from "cn";
 import { ChevronRightIcon } from "lucide-react";
-import { useId } from "react";
 import { Link as RouterLink } from "react-router";
 import { Area, AreaChart, CartesianGrid, XAxis, YAxis } from "recharts";
 import { Button } from "#/components/Button/Button";
@@ -16,7 +15,6 @@ import {
 	CollapsibleContent,
 	CollapsibleTrigger,
 } from "#/components/Collapsible/Collapsible";
-import { Kbd } from "#/components/Kbd/Kbd";
 import { Link } from "#/components/Link/Link";
 import { Spinner } from "#/components/Spinner/Spinner";
 import {
@@ -47,12 +45,23 @@ const formatDay = (date: string) =>
 		day: "2-digit",
 	});
 
-const formatFullDay = (date: string) =>
-	formatDate(new Date(date), {
+// "Jan 1 to Jan 7, 2024", with the year on both dates when they differ.
+const formatDayRange = (start: string, end: string) => {
+	const startDate = new Date(start);
+	const endDate = new Date(end);
+	const options = {
+		month: "short",
+		day: "numeric",
 		hour: undefined,
 		minute: undefined,
 		second: undefined,
-	});
+	} as const;
+	const sameYear = startDate.getFullYear() === endDate.getFullYear();
+	return `${formatDate(startDate, {
+		...options,
+		year: sameYear ? undefined : "numeric",
+	})} to ${formatDate(endDate, options)}`;
+};
 
 type UserEngagementChartProps = {
 	data: UserEngagementDay[] | undefined;
@@ -61,17 +70,17 @@ type UserEngagementChartProps = {
 export const UserEngagementChart: React.FC<UserEngagementChartProps> = ({
 	data,
 }) => {
-	const titleId = useId();
-	const descriptionId = useId();
+	const range =
+		data && data.length > 0
+			? formatDayRange(data[0].date, data[data.length - 1].date)
+			: undefined;
 
 	return (
 		<section className="border rounded">
 			<div className="p-4">
 				<Collapsible>
 					<header className="flex flex-col gap-2 items-start">
-						<h3 className="text-md m-0 font-medium" id={titleId}>
-							User engagement
-						</h3>
+						<h3 className="text-md m-0 font-medium">User engagement</h3>
 
 						<CollapsibleTrigger asChild>
 							<DisclosureTrigger>
@@ -107,18 +116,9 @@ export const UserEngagementChart: React.FC<UserEngagementChartProps> = ({
 			</div>
 
 			<div className="p-6 border-t">
-				{data && data.length > 0 && (
-					// Visible, so screen readers reach it in reading order even though
-					// tabbing into the chart moves focus straight to a point.
-					<p
-						id={descriptionId}
-						className="m-0 mb-4 text-sm text-content-secondary"
-					>
-						Daily engaged users from {formatFullDay(data[0].date)} to{" "}
-						{formatFullDay(data[data.length - 1].date)}. Use the{" "}
-						{/* sentence-case-expect: key names. */}
-						<Kbd>Left</Kbd> and <Kbd>Right</Kbd> arrow keys to read each day, or
-						expand the data table below.
+				{range && (
+					<p className="m-0 mb-4 text-sm text-content-secondary">
+						Daily engaged users, {range}
 					</p>
 				)}
 				<div className="h-64">
@@ -132,8 +132,9 @@ export const UserEngagementChart: React.FC<UserEngagementChartProps> = ({
 									accessibilityLayer
 									role="group"
 									aria-roledescription="chart"
-									aria-labelledby={titleId}
-									aria-describedby={descriptionId}
+									// Tabbing in focuses a point; screen readers then announce
+									// this group's label, but not a description.
+									aria-label={`User engagement chart. Daily engaged users from ${range}. Use the left and right arrow keys to view each day. A data table is below the chart.`}
 									data={data}
 									margin={{
 										top: 10,
@@ -278,7 +279,11 @@ const UserEngagementTable: React.FC<UserEngagementTableProps> = ({ data }) => (
 					{data.map((d) => (
 						<TableRow key={d.date}>
 							<TableHead scope="row" className="border-t font-medium">
-								{formatFullDay(d.date)}
+								{formatDate(new Date(d.date), {
+									hour: undefined,
+									minute: undefined,
+									second: undefined,
+								})}
 							</TableHead>
 							<TableCell>{d.users.toLocaleString("en-US")}</TableCell>
 						</TableRow>
