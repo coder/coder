@@ -4,7 +4,6 @@ import { createMemoryRouter } from "react-router";
 import { beforeEach, expect, it, vi } from "vitest";
 import { API, withDefaultFeatures } from "#/api/api";
 import type { Permissions } from "#/modules/permissions";
-import AISettingsLayout from "#/pages/AISettingsPage/AISettingsLayout";
 import {
 	MockEntitlements,
 	MockNoPermissions,
@@ -13,6 +12,7 @@ import {
 	MockUserMember,
 } from "#/testHelpers/entities";
 import { renderWithRouter } from "#/testHelpers/renderHelpers";
+import { AISettingsSidebar } from "./AISettingsSidebar";
 
 const mockAIGatewayEntitlements = {
 	...MockEntitlements,
@@ -52,7 +52,7 @@ it("opens Templates for an organization admin and marks it as the current page",
 		unsupported_providers: [],
 	});
 	const router = createMemoryRouter(
-		[{ path: "/ai/settings/*", element: <AISettingsLayout /> }],
+		[{ path: "/ai/settings/*", element: <AISettingsSidebar /> }],
 		{ initialEntries: ["/ai/settings"] },
 	);
 	renderWithRouter(router);
@@ -78,7 +78,10 @@ it("links organization group member readers to the Spend page", async () => {
 		unsupported_providers: [],
 	});
 	const router = createMemoryRouter(
-		[{ path: "/ai/settings/*", element: <AISettingsLayout /> }],
+		[
+			{ path: "/ai/settings", element: <AISettingsSidebar /> },
+			{ path: "/ai/settings/spend", element: <div /> },
+		],
 		{ initialEntries: ["/ai/settings?org=second"] },
 	);
 	renderWithRouter(router);
@@ -111,7 +114,10 @@ it.each([
 			unsupported_providers: [],
 		});
 		const router = createMemoryRouter(
-			[{ path: "/ai/settings/*", element: <AISettingsLayout /> }],
+			[
+				{ path: "/ai/settings", element: <AISettingsSidebar /> },
+				{ path: "/ai/settings/instructions", element: <div /> },
+			],
 			{ initialEntries: ["/ai/settings?org=second"] },
 		);
 		renderWithRouter(router);
@@ -141,7 +147,10 @@ it.each([
 			unsupported_providers: [],
 		});
 		const router = createMemoryRouter(
-			[{ path: "/ai/settings/*", element: <AISettingsLayout /> }],
+			[
+				{ path: "/ai/settings", element: <AISettingsSidebar /> },
+				{ path: "/ai/settings/skills", element: <div /> },
+			],
 			{ initialEntries: [`/ai/settings?org=${requested}`] },
 		);
 		renderWithRouter(router);
@@ -157,30 +166,3 @@ it.each([
 		expect(router.state.location.search).toBe(expectedSearch);
 	},
 );
-
-it("navigates to another admin area from the AI settings breadcrumb", async () => {
-	const user = userEvent.setup();
-	mockPermissions.current = {
-		editDeploymentConfig: true,
-		viewDeploymentConfig: true,
-	};
-	vi.spyOn(API, "checkAuthorization").mockResolvedValue({});
-	vi.spyOn(API.experimental, "getChatModels").mockResolvedValue({
-		models: [],
-		providers: [],
-		unsupported_providers: [],
-	});
-	const router = createMemoryRouter(
-		[
-			{ path: "/ai/settings/*", element: <AISettingsLayout /> },
-			{ path: "/deployment", element: <h1>Deployment</h1> },
-		],
-		{ initialEntries: ["/ai/settings/coder-agents"] },
-	);
-	renderWithRouter(router);
-
-	await user.click(await screen.findByRole("button", { name: "AI settings" }));
-	await user.click(await screen.findByRole("menuitem", { name: "Deployment" }));
-
-	expect(router.state.location.pathname).toBe("/deployment");
-});

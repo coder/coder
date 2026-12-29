@@ -18,13 +18,8 @@ import {
 	withAuthProvider,
 	withDashboardProvider,
 } from "#/testHelpers/storybook";
-import { useAISettingsSidebarProps } from "./AISettingsSidebar";
+import { AISettingsSidebar } from "./AISettingsSidebar";
 import AISettingsSidebarView from "./AISettingsSidebarView";
-
-const SidebarWithQueries: React.FC = () => {
-	const sidebarProps = useAISettingsSidebarProps();
-	return <AISettingsSidebarView {...sidebarProps} />;
-};
 
 const LocationProbe = () => {
 	const location = useLocation();
@@ -221,7 +216,7 @@ export const ModelsWithReadPermissionOnly: Story = {
 };
 
 export const OrganizationOnlyRoleCanAccessModels: Story = {
-	render: () => <SidebarWithQueries />,
+	render: () => <AISettingsSidebar />,
 	decorators: [withAuthProvider, withDashboardProvider],
 	parameters: {
 		user: MockUserOwner,

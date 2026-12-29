@@ -7,7 +7,7 @@ import { useAuthenticated } from "#/hooks/useAuthenticated";
 import { useEmbeddedMetadata } from "#/hooks/useEmbeddedMetadata";
 import { useDashboard } from "#/modules/dashboard/useDashboard";
 import {
-	canAccessSiteWideAISettings,
+	canAccessAnyChatModelConfig,
 	canViewDeploymentSettings,
 } from "#/modules/permissions";
 import { canViewAISpend } from "#/pages/AISettingsPage/AISpendPage/spendAccess";
@@ -27,6 +27,7 @@ export const Navbar: React.FC = () => {
 	const { user: me, permissions, signOut } = useAuthenticated();
 	const featureVisibility = useFeatureVisibility();
 	const proxyContextValue = useProxy();
+	const canAccessAnyModel = canAccessAnyChatModelConfig(permissions);
 
 	const canViewDeployment = canViewDeploymentSettings(permissions);
 	const canViewOrganizations = canViewOrganizationSettings;
@@ -37,7 +38,17 @@ export const Navbar: React.FC = () => {
 		featureVisibility.connection_log && permissions.viewAnyConnectionLog;
 	const canViewAIBridge =
 		featureVisibility.aibridge && permissions.viewAnyAIBridgeInterception;
-	const canViewSiteWideAISettings = canAccessSiteWideAISettings(permissions);
+	const canViewSiteWideAISettings =
+		permissions.viewAnyAIProviderConfig ||
+		permissions.viewAIGatewayKeys ||
+		permissions.editDeploymentConfig ||
+		permissions.viewAnyMCPServerConfigs ||
+		permissions.createAnyMCPServerConfig ||
+		permissions.updateAnyMCPServerConfig ||
+		permissions.deleteAnyMCPServerConfig ||
+		permissions.viewAnyOrganizationSkills ||
+		permissions.updateAnyTemplate ||
+		canAccessAnyModel;
 	const organizationMCPSharing = useCanShareOrganizationMCPServers(
 		organizations,
 		{ enabled: !canViewSiteWideAISettings },
