@@ -17,12 +17,14 @@ import { createDeferred } from "#/testHelpers/deferred";
 import {
 	MockAppearanceConfig,
 	MockBuildInfo,
+	MockCancelingWorkspace,
 	MockDeploymentConfig,
 	MockEntitlements,
 	MockFailedWorkspace,
 	MockOrganization,
 	MockOutdatedWorkspace,
 	MockPendingWorkspace,
+	MockPreviewParameter,
 	MockStartingWorkspace,
 	MockStoppedWorkspace,
 	MockTemplate,
@@ -44,6 +46,22 @@ import { mockBrowserStreams } from "#/testHelpers/websockets";
 import WorkspacePage from "./WorkspacePage";
 
 const { API } = apiModule;
+
+// Same workspace IDs as their base fixtures, so the page updates in place
+// instead of reloading.
+const mockCancelingStartedWorkspace: Workspace = {
+	...MockStartingWorkspace,
+	latest_build: MockCancelingWorkspace.latest_build,
+};
+const mockStartingStoppedWorkspace: Workspace = {
+	...MockStoppedWorkspace,
+	latest_build: MockStartingWorkspace.latest_build,
+};
+const mockEphemeralParametersResponse = {
+	id: 1,
+	diagnostics: [],
+	parameters: [{ ...MockPreviewParameter, ephemeral: true }],
+};
 
 type RenderWorkspacePageOptions = Omit<RenderWithAuthOptions, "route" | "path">;
 
@@ -324,6 +342,59 @@ describe("WorkspacePage", () => {
 		await user.click(screen.getByRole("button", { name: "Restart…" }));
 		const dialog = await screen.findByRole("dialog");
 		await user.click(within(dialog).getByRole("button", { name: "Restart" }));
+
+		await waitFor(() =>
+			expect(
+				screen.getByRole("button", { name: "Workspace actions" }),
+			).toHaveFocus(),
+		);
+	});
+
+	it("moves focus to the workspace actions menu once Cancel is confirmed", async () => {
+		vi.spyOn(API, "cancelWorkspaceBuild").mockResolvedValue({ message: "ok" });
+		const { queryClient } = await renderWorkspacePage(MockStartingWorkspace);
+
+		const user = userEvent.setup();
+		await user.click(screen.getByRole("button", { name: "Cancel" }));
+		const dialog = await screen.findByRole("dialog");
+		await user.click(within(dialog).getByRole("button", { name: "Confirm" }));
+		act(() => {
+			queryClient.setQueryData(
+				workspaceByOwnerAndNameKey(
+					MockStartingWorkspace.owner_name,
+					MockStartingWorkspace.name,
+				),
+				mockCancelingStartedWorkspace,
+			);
+		});
+
+		await waitFor(() =>
+			expect(
+				screen.getByRole("button", { name: "Workspace actions" }),
+			).toHaveFocus(),
+		);
+	});
+
+	it("moves focus to the workspace actions menu once a start with ephemeral parameters is confirmed", async () => {
+		vi.spyOn(API, "getTemplateVersionDynamicParameters").mockResolvedValueOnce(
+			mockEphemeralParametersResponse,
+		);
+		vi.spyOn(API, "startWorkspace").mockResolvedValue(MockWorkspaceBuild);
+		const { queryClient } = await renderWorkspacePage(MockStoppedWorkspace);
+
+		const user = userEvent.setup();
+		await user.click(screen.getByRole("button", { name: "Start" }));
+		const dialog = await screen.findByRole("dialog");
+		await user.click(within(dialog).getByRole("button", { name: "Continue" }));
+		act(() => {
+			queryClient.setQueryData(
+				workspaceByOwnerAndNameKey(
+					MockStoppedWorkspace.owner_name,
+					MockStoppedWorkspace.name,
+				),
+				mockStartingStoppedWorkspace,
+			);
+		});
 
 		await waitFor(() =>
 			expect(
