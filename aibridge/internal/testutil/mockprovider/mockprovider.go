@@ -16,6 +16,7 @@ import (
 	aibheaders "github.com/coder/coder/v2/aibridge/headers"
 	"github.com/coder/coder/v2/aibridge/intercept"
 	"github.com/coder/coder/v2/aibridge/keypool"
+	"github.com/coder/coder/v2/aibridge/provider"
 	"github.com/coder/coder/v2/aibridge/recorder"
 )
 
@@ -28,14 +29,22 @@ type MockProvider struct {
 	InterceptorFunc func(w http.ResponseWriter, r *http.Request, tracer trace.Tracer) (intercept.Interceptor, error)
 }
 
-func (m *MockProvider) Type() string                { return m.NameStr }
-func (m *MockProvider) Name() string                { return m.NameStr }
-func (m *MockProvider) Enabled() bool               { return !m.Disabled }
-func (m *MockProvider) BaseURL() string             { return m.URL }
-func (m *MockProvider) RoutePrefix() string         { return fmt.Sprintf("/%s", m.NameStr) }
-func (m *MockProvider) BridgedRoutes() []string     { return m.Bridged }
-func (m *MockProvider) PassthroughRoutes() []string { return m.Passthrough }
-func (*MockProvider) AuthHeader() string            { return "Authorization" }
+func (m *MockProvider) Type() string            { return m.NameStr }
+func (m *MockProvider) Name() string            { return m.NameStr }
+func (m *MockProvider) Enabled() bool           { return !m.Disabled }
+func (m *MockProvider) BaseURL() string         { return m.URL }
+func (m *MockProvider) RoutePrefix() string     { return fmt.Sprintf("/%s", m.NameStr) }
+func (m *MockProvider) BridgedRoutes() []string { return m.Bridged }
+func (*MockProvider) AuthHeader() string        { return "Authorization" }
+
+// PassthroughRoutes serves each Passthrough path for any method.
+func (m *MockProvider) PassthroughRoutes() []provider.Route {
+	routes := make([]provider.Route, 0, len(m.Passthrough))
+	for _, path := range m.Passthrough {
+		routes = append(routes, provider.Route{Path: path})
+	}
+	return routes
+}
 
 // ResolveCredential returns a fixed BYOK credential for tests.
 func (*MockProvider) ResolveCredential(*http.Request) (credential.Credential, error) {

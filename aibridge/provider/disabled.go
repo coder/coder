@@ -35,9 +35,9 @@ func (*DisabledStub) BaseURL() string { return "" }
 func (d *DisabledStub) RoutePrefix() string {
 	return fmt.Sprintf("/%s", d.name)
 }
-func (*DisabledStub) BridgedRoutes() []string     { return nil }
-func (*DisabledStub) PassthroughRoutes() []string { return nil }
-func (*DisabledStub) AuthHeader() string          { return "" }
+func (*DisabledStub) BridgedRoutes() []string    { return nil }
+func (*DisabledStub) PassthroughRoutes() []Route { return nil }
+func (*DisabledStub) AuthHeader() string         { return "" }
 
 // ResolveCredential returns ErrNoCredential for a disabled provider.
 func (*DisabledStub) ResolveCredential(*http.Request) (credential.Credential, error) {
