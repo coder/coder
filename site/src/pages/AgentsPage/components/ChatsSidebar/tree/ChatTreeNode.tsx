@@ -422,8 +422,6 @@ export const ChatTreeNode: React.FC<ChatTreeNodeProps> = ({
 									size="icon"
 									variant="subtle"
 									className={cn(
-										// The column is only as wide as the icon; the button extends left
-										// over the row gap to keep a 24px hit target.
 										"absolute top-0 right-0 flex h-6 w-6 min-w-0 justify-end rounded-none px-0 opacity-0 text-content-secondary hover:text-content-primary [@media(hover:hover)]:group-hover:opacity-100 group-has-focus-visible:opacity-100 data-[state=open]:opacity-100 group-data-[state=open]:opacity-100",
 										// Matches the unread dot's 14px slot so both share a center.
 										"[&>svg]:size-3.5! [&>svg]:p-0",
