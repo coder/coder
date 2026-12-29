@@ -142,7 +142,9 @@ Still supported, but Mantle is recommended for new deployments.
 #### Mantle
 
 The newer Anthropic-compatible Bedrock endpoint, recommended by AWS for new deployments.
-AI Gateway serves Anthropic models through the native Messages API, forwarding the request body **unchanged** and only applying AWS SigV4 signing with the provider's base identity.
+AI Gateway serves Anthropic models through the native Messages API and forwards the request body **unchanged**.
+It sends a user's personal Amazon Bedrock API key as a bearer token when [Bring Your Own Key](./auth.md#bring-your-own-key-byok) is enabled and the user provides one.
+Otherwise, it signs the request with AWS SigV4 using the provider's [AWS credentials](#aws-credentials), or the credentials of the role it assumes when [IAM role assumption](#iam-role-assumption) is configured.
 Mantle providers also intercept `/v1/chat/completions` and `/v1/responses`.
 Refer to [Amazon Bedrock](../reference/index.md#amazon-bedrock) for the full route list.
 
@@ -165,6 +167,24 @@ curl "${CODER_URL}/api/v2/ai-gateway/${PROVIDER_NAME}/v1/messages" \
   -d '{"model": "anthropic.claude-sonnet-5","max_tokens": 1024,"messages": [{"role": "user", "content": "Hello, Claude"}]}'
 ```
 
+##### Mantle permissions
+
+Mantle authorizes requests with `bedrock-mantle` IAM actions, not the `bedrock:InvokeModel` actions that InvokeModel uses.
+For each route your clients use, grant the corresponding action to the AWS identity that AI Gateway signs requests with:
+
+| Action                           | Routes                                                  |
+|----------------------------------|---------------------------------------------------------|
+| `bedrock-mantle:CreateInference` | `/v1/messages`, `/v1/chat/completions`, `/v1/responses` |
+| `bedrock-mantle:ListModels`      | `/v1/models`                                            |
+| `bedrock-mantle:GetModel`        | `/v1/models/<model>`                                    |
+| `bedrock-mantle:CountTokens`     | `/v1/messages/count_tokens`                             |
+
+Scope each action to the Mantle project the requests run in, `arn:aws:bedrock-mantle:<region>:<account-id>:project/<project-id>`.
+
+AWS authorizes requests that carry a user's personal Amazon Bedrock API key against the key's IAM identity instead.
+Grant that identity the same actions, plus [`bedrock-mantle:CallWithBearerToken`](https://docs.aws.amazon.com/bedrock/latest/userguide/api-keys-permissions.html) in a separate statement with `"Resource": "*"`.
+Refer to the [Amazon Bedrock Powered by AWS Mantle service authorization reference](https://docs.aws.amazon.com/service-authorization/latest/reference/list_bedrock-mantle.html) for the full list of actions.
+
 #### AWS credentials
 
 Do not attach API keys to a Bedrock provider.
@@ -179,7 +199,7 @@ AI Gateway resolves AWS credentials one of three ways:
 - **AWS SDK default credential chain (recommended).**
   When no explicit credentials are configured, the AWS SDK resolves them automatically from the environment: IAM Roles (instance profiles, IAM Roles for Service Accounts (IRSA), Amazon Elastic Container Service (ECS) task roles), shared config files, environment variables, single sign-on (SSO), and more.
   Attaching an IAM Role to the compute running Coder follows [AWS best practices](https://docs.aws.amazon.com/IAM/latest/UserGuide/best-practices.html) for temporary credentials.
-  The role must permit `bedrock:InvokeModel` and `bedrock:InvokeModelWithResponseStream` for the configured models.
+  The role must permit `bedrock:InvokeModel` and `bedrock:InvokeModelWithResponseStream` for the configured models with InvokeModel, or the [Mantle permissions](#mantle-permissions) with Mantle.
 - **Static credentials.**
   Provide an access key and secret for an IAM user with the same Bedrock permissions.
 - **Assumed IAM role.**
@@ -222,7 +242,7 @@ To use role assumption:
 
 1. **Create the IAM role** in the target account.
 
-   Grant it `bedrock:InvokeModel` and `bedrock:InvokeModelWithResponseStream` for the configured models.
+   Grant it `bedrock:InvokeModel` and `bedrock:InvokeModelWithResponseStream` for the configured models with InvokeModel, or the [Mantle permissions](#mantle-permissions) with Mantle.
    The base identity does not need Bedrock permissions itself.
    The assumed role does.
 

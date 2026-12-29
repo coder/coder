@@ -1,11 +1,31 @@
 package routing
 
 import (
+	"context"
+	"errors"
 	"net/http"
 	"strings"
 
+	"cdr.dev/slog/v3"
 	"github.com/coder/coder/v2/coderd/httpapi"
 )
+
+// WriteRequestBodyDecodeError writes the HTTP response for a failure from
+// [DecodeRequestBody] or [DecodePayload].
+func WriteRequestBodyDecodeError(ctx context.Context, w http.ResponseWriter, logger slog.Logger, err error) {
+	// TODO: Return these errors in the provider's JSON format.
+	// https://linear.app/codercom/issue/AIGOV-810
+	maxBytesErr, _ := errors.AsType[*http.MaxBytesError](err)
+	switch {
+	case maxBytesErr != nil:
+		WriteRequestBodyTooLarge(ctx, w)
+	case errors.Is(err, ErrUnsupportedContentEncoding):
+		http.Error(w, "unsupported content encoding", http.StatusUnsupportedMediaType)
+	default:
+		logger.Warn(ctx, "failed to decode request body", slog.Error(err))
+		http.Error(w, "invalid compressed request body", http.StatusBadRequest)
+	}
+}
 
 // ErrorCodeBudgetExceeded is the code written in the response body when the
 // user's AI budget is exceeded.
