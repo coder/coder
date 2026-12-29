@@ -113,9 +113,13 @@ cd universal-template
 
 By default, [`templates push`](../reference/cli/templates/push.md) grants the `Everyone` group in your organization access to a new template.
 To keep the group from getting access, run `coder templates push --private` instead.
-For an existing template, `--private` removes the group's access even with `--activate=false`.
-Omitting `--private` or setting `--private=false` doesn't restore access.
 
+For an existing template, `--private` removes the group's access after the version imports successfully and before activation.
+This also applies when you skip activation with `--activate=false`.
+Members with access to the template can still read the new version during import.
+To remove the group's access first, run `coder templates edit <template> --private` before you push.
+
+Omitting `--private` or setting `--private=false` doesn't restore access.
 You can use `--private` without a license, but restoring group access requires [template permissions](./template-permissions.md), a Premium feature.
 
 To create the template with default permissions, run:

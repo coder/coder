@@ -102,7 +102,7 @@ func TestTemplatePush(t *testing.T) {
 			require.NoError(t, err)
 			return template
 		}
-		requirePrivate := func(template codersdk.Template) {
+		requireMemberCannotRead := func(template codersdk.Template) {
 			t.Helper()
 			_, err := member.Template(ctx, template.ID)
 			var apiErr *codersdk.Error
@@ -110,20 +110,21 @@ func TestTemplatePush(t *testing.T) {
 			require.Equal(t, http.StatusNotFound, apiErr.StatusCode())
 		}
 
-		requirePrivate(push("private-create", "--private"))
-		requirePrivate(push("private-create"))
-		requirePrivate(push("private-create", "--private=false"))
+		requireMemberCannotRead(push("private-create", "--private"))
+		requireMemberCannotRead(push("private-create"))
+		requireMemberCannotRead(push("private-create", "--private=false"))
+		requireMemberCannotRead(push("private-create", "--private"))
 
 		before := push("active")
 		_, err := member.Template(ctx, before.ID)
 		require.NoError(t, err)
 		after := push("active", "--private")
-		requirePrivate(after)
+		requireMemberCannotRead(after)
 		require.NotEqual(t, before.ActiveVersionID, after.ActiveVersionID)
 
 		before = push("inactive")
 		after = push("inactive", "--private", "--activate=false", "--display-name", "Ignored")
-		requirePrivate(after)
+		requireMemberCannotRead(after)
 		require.Equal(t, before.ActiveVersionID, after.ActiveVersionID)
 		require.Equal(t, before.DisplayName, after.DisplayName)
 	})

@@ -224,10 +224,11 @@ func (r *RootCmd) templatePush() *serpent.Command {
 				_, _ = fmt.Fprintln(
 					inv.Stdout, "\n"+cliui.Wrap(
 						"The "+cliui.Keyword(name)+" template has been created at "+cliui.Timestamp(time.Now())+"! "+
-							"Developers can provision a workspace with this template using:")+"\n")
+							"Users with access can provision a workspace with this template using:")+"\n")
 			} else {
 				meta := codersdk.UpdateTemplateMeta{}
 				shouldUpdateMeta := false
+				// Access applies to the template, even when the new version stays inactive.
 				if disableEveryone {
 					meta.DisableEveryoneGroupAccess = &disableEveryone
 					shouldUpdateMeta = true
