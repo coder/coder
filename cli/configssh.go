@@ -265,7 +265,7 @@ func (o sshConfigOptions) writeToBuffer(buf *bytes.Buffer) error {
 
 // confirmDeploymentHostname returns a non-default prefix or suffix from the
 // deployment, or "" if the user declines it. It does not ask again about a
-// value that an earlier run wrote. --yes accepts the value with a warning.
+// value that an earlier run wrote, and fails if --yes prevents asking.
 func (o sshConfigOptions) confirmDeploymentHostname(inv *serpent.Invocation, section []byte, flag, value, pattern string) (string, error) {
 	approved := bytes.Contains(section, []byte("\nHost "+pattern+"\n"))
 	if o.noWildcard {
@@ -286,8 +286,7 @@ func (o sshConfigOptions) confirmDeploymentHostname(inv *serpent.Invocation, sec
 		return "", xerrors.Errorf("read --yes: %w", err)
 	}
 	if yes {
-		cliui.Warnf(inv.Stderr, "Applying the deployment's SSH settings to hosts matching %q, with host key checking disabled. To use another value, pass --%s.", pattern, flag)
-		return value, nil
+		return "", xerrors.Errorf("--yes does not approve the deployment's SSH settings for hosts matching %q: to accept them, pass --%s %s (with --use-previous-options=false if you reuse saved options)", pattern, flag, value)
 	}
 	_, err = cliui.Prompt(inv, cliui.PromptOptions{
 		Text:      fmt.Sprintf("The deployment asks to apply its SSH settings to hosts matching %q, with host key checking disabled. Allow?", pattern),
@@ -300,6 +299,10 @@ func (o sshConfigOptions) confirmDeploymentHostname(inv *serpent.Invocation, sec
 	}
 	return value, nil
 }
+
+// forwardAgentPattern matches agent forwarding that an earlier run wrote, from
+// the deployment ("ForwardAgent yes") or --ssh-option ("ForwardAgent=yes").
+var forwardAgentPattern = regexp.MustCompile(`(?im)^\tForwardAgent[ =]yes$`)
 
 // slicesSortedEqual compares two slices without side-effects or regard to order.
 func slicesSortedEqual[S ~[]E, E constraints.Ordered](a, b S) bool {
@@ -354,6 +357,8 @@ func (r *RootCmd) configSSH() *serpent.Command {
 		dryRun          bool
 		coderCliPath    string
 	)
+	yesOption := cliui.SkipPromptOption()
+	yesOption.Description = "Bypass confirmation prompts, except for new SSH settings from the deployment. To accept those, pass --ssh-host-prefix, --hostname-suffix or --ssh-option ForwardAgent=yes."
 	cmd := &serpent.Command{
 		Annotations: workspaceCommand,
 		Use:         "config-ssh",
@@ -516,25 +521,42 @@ func (r *RootCmd) configSSH() *serpent.Command {
 			if len(droppedOptions) > 0 {
 				cliui.Warnf(inv.Stderr, "Ignoring SSH options from the deployment that config-ssh does not accept: %q", droppedOptions)
 			}
+			// An interactive dry run shows settings that still need consent. With
+			// --yes, the preview must match what the real run writes.
+			yes, err := inv.ParsedFlags().GetBool("yes")
+			if err != nil {
+				return xerrors.Errorf("read --yes: %w", err)
+			}
+			previewOnly := dryRun && !yes
 			// Ask before writing the deployment's ForwardAgent yes, unless the
-			// user set ForwardAgent or an earlier run wrote it.
+			// user set ForwardAgent or an earlier run wrote it. --yes does not
+			// approve it.
 			for key, value := range coderdConfig.SSHConfigOptions {
-				if dryRun || !strings.EqualFold(key, string(codersdk.CheckedSSHConfigOptionForwardAgent)) || !strings.EqualFold(value, "yes") ||
-					bytes.Contains(section, []byte("\t"+key+" "+value+"\n")) ||
+				if previewOnly || !strings.EqualFold(key, string(codersdk.CheckedSSHConfigOptionForwardAgent)) || !strings.EqualFold(value, "yes") ||
+					forwardAgentPattern.Match(section) ||
 					slices.ContainsFunc(sshConfigOpts.sshOptions, func(opt string) bool {
 						k, _, err := codersdk.ParseSSHConfigOption(opt)
 						return err == nil && strings.EqualFold(k, key)
 					}) {
 					continue
 				}
-				_, err := cliui.Prompt(inv, cliui.PromptOptions{
-					Text:      "The deployment asks to forward your SSH agent to workspaces (ForwardAgent yes), which lets workspaces use your SSH keys while you are connected. Allow?",
-					IsConfirm: true,
-					Default:   cliui.ConfirmNo,
-				})
-				if err != nil {
+				allow := false
+				if !yes {
+					_, err := cliui.Prompt(inv, cliui.PromptOptions{
+						Text:      "The deployment asks to forward your SSH agent to workspaces (ForwardAgent yes), which lets workspaces use your SSH keys while you are connected. Allow?",
+						IsConfirm: true,
+						Default:   cliui.ConfirmNo,
+					})
+					allow = err == nil
+				}
+				if !allow {
 					delete(coderdConfig.SSHConfigOptions, key)
-					cliui.Warnf(inv.Stderr, "Not writing ForwardAgent from the deployment. To enable it, pass --ssh-option ForwardAgent=yes.")
+					flags := "--ssh-option ForwardAgent=yes"
+					if usePreviousOpts {
+						// Saved options would replace --ssh-option.
+						flags += " --use-previous-options=false"
+					}
+					cliui.Warnf(inv.Stderr, "Not writing ForwardAgent from the deployment. To enable it, pass %s.", flags)
 				}
 			}
 
@@ -571,7 +593,7 @@ func (r *RootCmd) configSSH() *serpent.Command {
 			// config-ssh adds a wildcard to the prefix and suffix, so a deployment
 			// value like "com" covers unrelated hosts. A value that differs from
 			// the user's came from the deployment.
-			if !dryRun {
+			if !previewOnly {
 				if prefix := configOptions.userHostPrefix; prefix != sshConfigOpts.userHostPrefix && prefix != "coder." {
 					configOptions.userHostPrefix, err = configOptions.confirmDeploymentHostname(inv, section, "ssh-host-prefix", prefix, prefix+"*")
 					if err != nil {
@@ -789,7 +811,7 @@ func (r *RootCmd) configSSH() *serpent.Command {
 				"This flag forces the use of unix file paths (the forward slash '/').",
 			Value: serpent.BoolOf(&sshConfigOpts.forceUnixSeparators),
 		},
-		cliui.SkipPromptOption(),
+		yesOption,
 	}
 
 	return cmd

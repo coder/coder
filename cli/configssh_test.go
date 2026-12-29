@@ -414,7 +414,6 @@ func TestConfigSSH_DeploymentHostname(t *testing.T) {
 
 	const (
 		asks       = `The deployment asks to apply its SSH settings to hosts matching "*.com"`
-		warns      = `Applying the deployment's SSH settings to hosts matching "*.com"`
 		saved      = "# :no-wildcard=true\n"
 		individual = "Host dev.com\n\tProxyCommand coder ssh --hostname-suffix com %h\n"
 	)
@@ -430,7 +429,6 @@ func TestConfigSSH_DeploymentHostname(t *testing.T) {
 		{name: "Allow", answers: "yes\nyes\n", output: asks, host: "Host *.com\n"},
 		// The first answer accepts the new options.
 		{name: "Flag", args: []string{"--hostname-suffix=com"}, answers: "yes\nyes\n", host: "Host *.com\n"},
-		{name: "Yes", args: []string{"--yes"}, output: warns, host: "Host *.com\n"},
 		{name: "ApprovedWildcard", previous: "Host *.com\n", answers: "yes\n", host: "Host *.com\n"},
 		{name: "ApprovedIndividual", previous: saved + individual, args: []string{"--no-wildcard"}, answers: "yes\n", host: "Host dev.com\n"},
 		{name: "IndividualIsNotWildcard", previous: individual, answers: "no\nyes\n", output: asks},
@@ -463,6 +461,81 @@ func TestConfigSSH_DeploymentHostname(t *testing.T) {
 			} else {
 				require.Contains(t, config, tc.host)
 			}
+		})
+	}
+}
+
+func TestConfigSSH_YesDeploymentSettings(t *testing.T) {
+	t.Parallel()
+
+	client, db := coderdtest.NewWithDatabase(t, &coderdtest.Options{
+		ConfigSSH: codersdk.SSHConfigResponse{
+			HostnamePrefix:   "corp-",
+			HostnameSuffix:   "com",
+			SSHConfigOptions: map[string]string{"ForwardAgent": "yes"},
+		},
+	})
+	user := coderdtest.CreateFirstUser(t, client)
+	// --no-wildcard only asks about hosts that exist.
+	_ = dbfake.WorkspaceBuild(t, db, database.WorkspaceTable{
+		OrganizationID: user.OrganizationID,
+		OwnerID:        user.UserID,
+		Name:           "dev",
+	}).WithAgent().Do()
+
+	const (
+		prefixFlag = "--ssh-host-prefix=corp-"
+		suffixFlag = "--hostname-suffix=com"
+		wildcards  = "Host corp-*\n\nHost *.com\n"
+		individual = "# :no-wildcard=true\n" +
+			"Host corp-dev\n\tProxyCommand coder ssh --ssh-host-prefix corp- %h\n" +
+			"Host dev.com\n\tProxyCommand coder ssh --hostname-suffix com %h\n"
+	)
+	for _, tc := range []struct {
+		name     string
+		previous string // Coder section from an earlier run.
+		args     []string
+		forward  string // ForwardAgent line, or empty if it is skipped with a warning.
+		hint     bool   // The warning says that saved options replace flags.
+		wantErr  string // If set, the config must not change.
+	}{
+		{name: "NewPrefix", args: []string{suffixFlag}, wantErr: "--ssh-host-prefix corp-"},
+		{name: "NewSuffix", args: []string{prefixFlag}, wantErr: "--hostname-suffix com"},
+		{name: "DryRunNewSuffix", args: []string{prefixFlag, "--dry-run"}, wantErr: "--hostname-suffix com"},
+		{name: "NoWildcardNewSuffix", args: []string{prefixFlag, "--no-wildcard"}, wantErr: "--hostname-suffix com"},
+		{name: "NoWildcardApproved", previous: individual, args: []string{"--no-wildcard"}},
+		{name: "NewForwarding", args: []string{prefixFlag, suffixFlag}},
+		{name: "ForwardingOption", args: []string{prefixFlag, suffixFlag, "-o", "ForwardAgent=yes"}, forward: "\tForwardAgent=yes\n"},
+		{name: "SavedOptions", previous: wildcards, args: []string{"--use-previous-options", "-o", "ForwardAgent=yes"}, hint: true},
+		{name: "ApprovedForwarding", previous: wildcards + "\tForwardAgent yes\n", forward: "\tForwardAgent yes\n"},
+		{name: "ApprovedForwardingOption", previous: wildcards + "\tForwardAgent=yes\n", forward: "\tForwardAgent yes\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			path := sshConfigFileName(t)
+			original := "# ------------START-CODER-----------\n" + tc.previous + "# ------------END-CODER------------\n"
+			sshConfigFileCreate(t, path, strings.NewReader(original))
+			inv, root := clitest.New(t, append([]string{"config-ssh", "--yes", "--ssh-config-file", path}, tc.args...)...)
+			clitest.SetupConfig(t, client, root)
+			var stderr bytes.Buffer
+			inv.Stderr = &stderr
+			err := inv.Run()
+			config := sshConfigFileRead(t, path)
+			if tc.wantErr != "" {
+				require.ErrorContains(t, err, tc.wantErr)
+				require.Equal(t, original, config)
+				return
+			}
+			require.NoError(t, err)
+			require.Contains(t, config, ".com\n")
+			if tc.forward == "" {
+				require.NotContains(t, config, "\tForwardAgent")
+				require.Contains(t, stderr.String(), "pass --ssh-option ForwardAgent=yes")
+			} else {
+				require.Contains(t, config, tc.forward)
+			}
+			require.Equal(t, tc.hint, strings.Contains(stderr.String(), "--use-previous-options=false"))
 		})
 	}
 }

@@ -60,7 +60,9 @@ OPTIONS:
           configured in the workspace template is used.
 
   -y, --yes bool
-          Bypass confirmation prompts.
+          Bypass confirmation prompts, except for new SSH settings from the
+          deployment. To accept those, pass --ssh-host-prefix, --hostname-suffix
+          or --ssh-option ForwardAgent=yes.
 
 ———
 Run `coder --help` for a list of global options.
