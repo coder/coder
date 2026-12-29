@@ -1,8 +1,11 @@
 import { cn } from "cn";
 import { CheckIcon, SendIcon, SparklesIcon, XIcon } from "lucide-react";
 import { useState } from "react";
+import { Link as RouterLink } from "react-router";
+import { getErrorMessage } from "#/api/errors";
 import { Alert, AlertDescription, AlertTitle } from "#/components/Alert/Alert";
 import { Button } from "#/components/Button/Button";
+import { Link } from "#/components/Link/Link";
 import { Markdown } from "#/components/Markdown/Markdown";
 import { Spinner } from "#/components/Spinner/Spinner";
 import { Textarea } from "#/components/Textarea/Textarea";
@@ -11,15 +14,22 @@ import {
 	MAX_FAILED_CHECKS,
 	type TranscriptEntry,
 } from "./templateSession";
+import { useFollowNewest } from "./useFollowNewest";
 
 type ChatPanelProps = {
 	templateName: string;
+	templateLink: string;
+	/** A published draft cannot change, so it takes no more prompts. */
+	isPublished: boolean;
+	/** The deployment takes no prompts, but the draft can still be published. */
+	isWritingTurnedOff: boolean;
 	transcript: readonly TranscriptEntry[];
 	hasOlderMessages: boolean;
 	isBusy: boolean;
 	checkProgress: CheckProgress;
 	chatError: string | undefined;
 	isSending: boolean;
+	sendError: unknown;
 	/** Calls sent once the server has the prompt, so a failed send keeps the text. */
 	onSend: (prompt: string, sent: () => void) => void;
 };
@@ -27,14 +37,20 @@ type ChatPanelProps = {
 /** The conversation with the model and the box for the next prompt. */
 export const ChatPanel: React.FC<ChatPanelProps> = ({
 	templateName,
+	templateLink,
+	isPublished,
+	isWritingTurnedOff,
 	transcript,
 	hasOlderMessages,
 	isBusy,
 	checkProgress,
 	chatError,
 	isSending,
+	sendError,
 	onSend,
 }) => {
+	const { viewportRef, contentRef, onScroll, follow } = useFollowNewest();
+
 	return (
 		<aside
 			aria-label="Conversation"
@@ -48,19 +64,39 @@ export const ChatPanel: React.FC<ChatPanelProps> = ({
 				</span>
 			</header>
 
-			<div className="flex flex-1 flex-col gap-3 overflow-y-auto p-4">
-				<Transcript
-					transcript={transcript}
-					hasOlderMessages={hasOlderMessages}
-				/>
-				<SessionStatus
-					isBusy={isBusy}
-					checkProgress={checkProgress}
-					chatError={chatError}
-				/>
+			<div
+				ref={viewportRef}
+				onScroll={onScroll}
+				role="region"
+				aria-label="Messages"
+				className="flex-1 overflow-y-auto"
+			>
+				<div ref={contentRef} className="flex flex-col gap-3 p-4">
+					<Transcript
+						transcript={transcript}
+						hasOlderMessages={hasOlderMessages}
+					/>
+					<SessionStatus
+						isBusy={isBusy}
+						checkProgress={checkProgress}
+						chatError={chatError}
+					/>
+				</div>
 			</div>
 
-			<PromptForm isBusy={isBusy} isSending={isSending} onSend={onSend} />
+			<PromptForm
+				templateLink={templateLink}
+				isPublished={isPublished}
+				isWritingTurnedOff={isWritingTurnedOff}
+				isBusy={isBusy}
+				isSending={isSending}
+				sendError={sendError}
+				onSend={(prompt, sent) => {
+					// The user's own prompt is always brought into view.
+					follow();
+					onSend(prompt, sent);
+				}}
+			/>
 		</aside>
 	);
 };
@@ -155,15 +191,30 @@ export const ErrorLines: React.FC<ErrorLinesProps> = ({ lines, className }) => (
 	</pre>
 );
 
-type PromptFormProps = Pick<ChatPanelProps, "isBusy" | "isSending" | "onSend">;
+type PromptFormProps = Pick<
+	ChatPanelProps,
+	| "templateLink"
+	| "isPublished"
+	| "isWritingTurnedOff"
+	| "isBusy"
+	| "isSending"
+	| "sendError"
+	| "onSend"
+>;
 
 const PromptForm: React.FC<PromptFormProps> = ({
+	templateLink,
+	isPublished,
+	isWritingTurnedOff,
 	isBusy,
 	isSending,
+	sendError,
 	onSend,
 }) => {
 	const [prompt, setPrompt] = useState("");
-	const canSend = prompt.trim() !== "" && !isBusy && !isSending;
+	const takesNoPrompts = isPublished || isWritingTurnedOff;
+	const canSend =
+		prompt.trim() !== "" && !isBusy && !isSending && !takesNoPrompts;
 
 	const handleSubmit = (event: React.FormEvent) => {
 		event.preventDefault();
@@ -181,6 +232,7 @@ const PromptForm: React.FC<PromptFormProps> = ({
 				aria-label="Describe the change"
 				placeholder="Describe a change to this template…"
 				rows={3}
+				disabled={takesNoPrompts}
 				value={prompt}
 				onChange={(event) => setPrompt(event.target.value)}
 			/>
@@ -192,8 +244,59 @@ const PromptForm: React.FC<PromptFormProps> = ({
 					Send
 				</Button>
 			</div>
+			{Boolean(sendError) && (
+				<p role="alert" className="m-0 text-sm text-content-destructive">
+					{getErrorMessage(sendError, "The prompt could not be sent.")}
+				</p>
+			)}
+			<NoPromptsNote
+				templateLink={templateLink}
+				isPublished={isPublished}
+				isWritingTurnedOff={isWritingTurnedOff}
+			/>
 		</form>
 	);
+};
+
+type NoPromptsNoteProps = Pick<
+	ChatPanelProps,
+	"templateLink" | "isPublished" | "isWritingTurnedOff"
+>;
+
+/** Why the prompt box is off, and what the user can do instead. */
+const NoPromptsNote: React.FC<NoPromptsNoteProps> = ({
+	templateLink,
+	isPublished,
+	isWritingTurnedOff,
+}) => {
+	if (isPublished) {
+		return (
+			<p className="m-0 text-sm text-content-secondary">
+				This session is finished.
+				{/* A new session cannot start while the feature is turned off. */}
+				{!isWritingTurnedOff && (
+					<>
+						{" "}
+						<Link asChild>
+							<RouterLink to={`${templateLink}/ai-edit`}>
+								Start a new session
+							</RouterLink>
+						</Link>{" "}
+						to make more changes.
+					</>
+				)}
+			</p>
+		);
+	}
+	if (isWritingTurnedOff) {
+		return (
+			<p className="m-0 text-sm text-content-secondary">
+				AI template writing is turned off. You can still check and publish this
+				draft.
+			</p>
+		);
+	}
+	return null;
 };
 
 type SessionStatusProps = Pick<

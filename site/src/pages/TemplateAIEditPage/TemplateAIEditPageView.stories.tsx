@@ -1,12 +1,17 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
+import { fn } from "storybook/test";
 import type { TemplateDraftCheck } from "#/api/typesGenerated";
 import {
+	MockTemplateDraft,
 	MockTemplateDraftAcceptedFiles,
 	MockTemplateDraftFiles,
 	MockTemplateDraftProposal,
 } from "#/testHelpers/chatEntities";
 import { mockApiError } from "#/testHelpers/entities";
-import { TemplateAIEditPageView } from "./TemplateAIEditPageView";
+import {
+	TemplateAIEditNotice,
+	TemplateAIEditPageView,
+} from "./TemplateAIEditPageView";
 import { NO_CHECK_PROGRESS, type TranscriptEntry } from "./templateSession";
 
 const mockPrompt: TranscriptEntry = {
@@ -37,6 +42,9 @@ const meta: Meta<typeof TemplateAIEditPageView> = {
 		isLoading: false,
 		loadError: undefined,
 		isUnavailable: false,
+		notReady: undefined,
+		isWritingTurnedOff: false,
+		draft: undefined,
 		transcript: [],
 		hasOlderMessages: false,
 		isBusy: false,
@@ -47,7 +55,17 @@ const meta: Meta<typeof TemplateAIEditPageView> = {
 		proposalCheck: undefined,
 		isSending: false,
 		isResolving: false,
+		isStartingCheck: false,
+		isPublishing: false,
+		sendError: undefined,
 		actionError: undefined,
+		publishError: undefined,
+		onSend: fn(),
+		onAccept: fn(),
+		onReject: fn(),
+		onCheck: fn(),
+		onOpenPublish: fn(),
+		onPublish: fn(),
 	},
 };
 
@@ -202,5 +220,223 @@ export const ActionError: Story = {
 		files: MockTemplateDraftFiles,
 		proposal: MockTemplateDraftProposal,
 		actionError: mockApiError({ message: "Draft has no proposal." }),
+	},
+};
+
+export const NoProviderAdmin: Story = {
+	args: { notReady: { reason: "no_provider", canFix: true } },
+};
+
+export const NoProviderMember: Story = {
+	args: { notReady: { reason: "no_provider", canFix: false } },
+};
+
+export const NoModelAdmin: Story = {
+	args: { notReady: { reason: "no_model", canFix: true } },
+};
+
+export const NoModelMember: Story = {
+	args: { notReady: { reason: "no_model", canFix: false } },
+};
+
+export const NoAgentsAccess: Story = {
+	args: { notReady: { reason: "no_agents_access", canFix: false } },
+};
+
+export const TurnedOff: Story = {
+	args: { notReady: { reason: "disabled", canFix: false } },
+};
+
+export const NotEnabled: Story = {
+	render: (args) => (
+		<TemplateAIEditNotice
+			templateName={args.templateName}
+			templateLink={args.templateLink}
+			notReady={{ reason: "experiment_not_enabled", canFix: false }}
+		/>
+	),
+};
+
+export const NeedsCheck: Story = {
+	args: { transcript: [mockPrompt], draft: MockTemplateDraft },
+};
+
+export const Checking: Story = {
+	args: {
+		transcript: [mockPrompt],
+		draft: {
+			...MockTemplateDraft,
+			last_check: { id: "check-1", status: "running" },
+		},
+	},
+};
+
+/** The model checks its own proposal, which is not a check the user started. */
+export const CheckingProposal: Story = {
+	args: {
+		transcript: [
+			mockPrompt,
+			{ key: "2-0", kind: "tool", text: "Proposed a change" },
+		],
+		isBusy: true,
+		draft: { ...MockTemplateDraft, has_proposal: true },
+		files: MockTemplateDraftFiles,
+		proposal: MockTemplateDraftProposal,
+		proposalCheck: { id: "check-1", status: "running" },
+	},
+};
+
+/** The proposal's own check is shown, not the older check of the draft. */
+export const ProposalCheckedAfterDraftCheckFailed: Story = {
+	args: {
+		transcript: [mockPrompt],
+		draft: {
+			...MockTemplateDraft,
+			has_proposal: true,
+			last_check: failedCheck,
+		},
+		files: MockTemplateDraftFiles,
+		proposal: MockTemplateDraftProposal,
+		proposalCheck: passedCheck,
+	},
+};
+
+export const LastCheckFailed: Story = {
+	args: {
+		transcript: [mockPrompt],
+		draft: {
+			...MockTemplateDraft,
+			last_check: {
+				id: "check-1",
+				status: "failed",
+				error: 'Unsupported argument "size_gb"',
+			},
+		},
+	},
+};
+
+export const ProposalBlocksPublish: Story = {
+	args: {
+		transcript: [mockPrompt],
+		draft: { ...MockTemplateDraft, has_proposal: true },
+		proposal: MockTemplateDraftProposal,
+	},
+};
+
+const mockCheckedDraft = {
+	...MockTemplateDraft,
+	files_checked: true,
+	last_check: { id: "check-1", status: "passed" },
+	suggested_version_message:
+		"- Add a disk size parameter\n- Raise the default memory",
+} as const;
+
+export const ReadyToPublish: Story = {
+	args: { transcript: [mockPrompt], draft: mockCheckedDraft },
+};
+
+const openPublishDialog: Story["play"] = async ({ canvas, userEvent }) => {
+	await userEvent.click(canvas.getByRole("button", { name: "Publish" }));
+};
+
+export const PublishDialog: Story = {
+	args: { transcript: [mockPrompt], draft: mockCheckedDraft },
+	play: openPublishDialog,
+};
+
+export const Publishing: Story = {
+	args: {
+		transcript: [mockPrompt],
+		draft: mockCheckedDraft,
+		isPublishing: true,
+	},
+	play: openPublishDialog,
+};
+
+export const PublishError: Story = {
+	args: {
+		transcript: [mockPrompt],
+		draft: mockCheckedDraft,
+		publishError: mockApiError({
+			message: "A version with this name already exists.",
+			validations: [{ field: "name", detail: "This name is taken." }],
+		}),
+	},
+	play: openPublishDialog,
+};
+
+export const Published: Story = {
+	args: {
+		transcript: [mockPrompt],
+		draft: { ...mockCheckedDraft, published_version_id: "version-2" },
+	},
+};
+
+export const StartingCheck: Story = {
+	args: {
+		transcript: [mockPrompt],
+		draft: MockTemplateDraft,
+		isStartingCheck: true,
+	},
+};
+
+export const WorkingWithDraft: Story = {
+	args: {
+		transcript: [mockPrompt],
+		draft: mockCheckedDraft,
+		isBusy: true,
+	},
+};
+
+export const LastCheckFailedWithoutDetail: Story = {
+	args: {
+		transcript: [mockPrompt],
+		draft: {
+			...MockTemplateDraft,
+			last_check: { id: "check-1", status: "failed" },
+		},
+	},
+};
+
+export const SessionWhileTurnedOff: Story = {
+	args: {
+		transcript: [mockPrompt],
+		draft: mockCheckedDraft,
+		isWritingTurnedOff: true,
+	},
+};
+
+export const PublishedWhileTurnedOff: Story = {
+	args: {
+		transcript: [mockPrompt],
+		draft: { ...mockCheckedDraft, published_version_id: "version-2" },
+		isWritingTurnedOff: true,
+	},
+};
+
+export const SendRefused: Story = {
+	args: {
+		transcript: [mockPrompt],
+		draft: mockCheckedDraft,
+		isWritingTurnedOff: true,
+		sendError: mockApiError({
+			message: "AI template writing is turned off on this deployment.",
+		}),
+	},
+};
+
+/** A conversation longer than its column opens at the newest message. */
+export const LongConversation: Story = {
+	args: {
+		transcript: Array.from({ length: 12 }, (_, turn): TranscriptEntry[] => [
+			{ ...mockPrompt, key: `${turn}-prompt` },
+			{ key: `${turn}-tool`, kind: "tool", text: "Proposed a change" },
+			{
+				key: `${turn}-answer`,
+				kind: "assistant",
+				text: `Change ${turn + 1}: I added a \`disk_size\` parameter to **main.tf**.`,
+			},
+		]).flat(),
+		draft: mockCheckedDraft,
 	},
 };

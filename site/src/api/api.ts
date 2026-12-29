@@ -3560,6 +3560,37 @@ class ExperimentalApiMethods {
 		return response.data;
 	};
 
+	startChatTemplateDraftCheck = async (
+		chatId: string,
+	): Promise<TypesGen.TemplateDraftCheck> => {
+		const response = await this.axios.post<TypesGen.TemplateDraftCheck>(
+			`/api/v2/chats/${encodePathSegment(chatId)}/template-draft/checks`,
+		);
+		return response.data;
+	};
+
+	publishChatTemplateDraft = async (
+		chatId: string,
+		req: TypesGen.PublishTemplateDraftRequest,
+	): Promise<TypesGen.TemplateVersion> => {
+		const response = await this.axios.post<TypesGen.TemplateVersion>(
+			`/api/v2/chats/${encodePathSegment(chatId)}/template-draft/publish`,
+			req,
+		);
+		return response.data;
+	};
+
+	getTemplateWritingReadiness = async (
+		templateId: string,
+		signal?: AbortSignal,
+	): Promise<TypesGen.TemplateWritingReadiness> => {
+		const response = await this.axios.get<TypesGen.TemplateWritingReadiness>(
+			`/api/v2/templates/${encodePathSegment(templateId)}/template-writing`,
+			{ signal },
+		);
+		return response.data;
+	};
+
 	createChat = async (
 		req: TypesGen.CreateChatRequest,
 	): Promise<TypesGen.Chat> => {

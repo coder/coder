@@ -1,17 +1,22 @@
 import { useMutation, useQuery, useQueryClient } from "react-query";
 import { useParams, useSearchParams } from "react-router";
 import { createChat } from "#/api/queries/chats";
+import { templateWritingReadiness } from "#/api/queries/templateDrafts";
 import {
 	templateByName,
 	templateFiles,
 	templateVersion,
 } from "#/api/queries/templates";
-import type { Template } from "#/api/typesGenerated";
+import type { Template, TemplateWritingReadiness } from "#/api/typesGenerated";
 import { ErrorAlert } from "#/components/Alert/ErrorAlert";
 import { Loader } from "#/components/Loader/Loader";
+import { useDashboard } from "#/modules/dashboard/useDashboard";
 import { linkToTemplate, useLinks } from "#/modules/navigation";
-import { TemplateAIEditPageView } from "./TemplateAIEditPageView";
-import { NO_CHECK_PROGRESS } from "./templateSession";
+import {
+	TemplateAIEditNotice,
+	TemplateAIEditPageView,
+} from "./TemplateAIEditPageView";
+import { NO_CHECK_PROGRESS, type NotReady } from "./templateSession";
 import { useSessionActions, useSessionState } from "./useTemplateSession";
 
 const CHAT_PARAM = "chat";
@@ -30,6 +35,7 @@ const TemplateAIEditPage: React.FC = () => {
 	const chatId = searchParams.get(CHAT_PARAM);
 	const templateQuery = useQuery(templateByName(organization, templateName));
 	const getLink = useLinks();
+	const { experiments } = useDashboard();
 
 	if (templateQuery.error) {
 		return (
@@ -45,6 +51,17 @@ const TemplateAIEditPage: React.FC = () => {
 	const templateLink = getLink(
 		linkToTemplate(template.organization_name, template.name),
 	);
+	// Without the experiment the server refuses the readiness and draft calls,
+	// so the page starts no session and says why, for a new one and an old one.
+	if (!experiments.includes("ai-template-writing")) {
+		return (
+			<TemplateAIEditNotice
+				templateName={template.display_name || template.name}
+				templateLink={templateLink}
+				notReady={{ reason: "experiment_not_enabled", canFix: false }}
+			/>
+		);
+	}
 	return chatId ? (
 		<TemplateSession
 			template={template}
@@ -56,6 +73,15 @@ const TemplateAIEditPage: React.FC = () => {
 	);
 };
 
+const readNotReady = (
+	readiness: TemplateWritingReadiness | undefined,
+): NotReady | undefined => {
+	if (!readiness || readiness.ready || !readiness.reason) {
+		return undefined;
+	}
+	return { reason: readiness.reason, canFix: readiness.can_fix };
+};
+
 const NewTemplateSession: React.FC<SessionProps> = ({
 	template,
 	templateLink,
@@ -63,6 +89,7 @@ const NewTemplateSession: React.FC<SessionProps> = ({
 	const queryClient = useQueryClient();
 	const [, setSearchParams] = useSearchParams();
 	const createMutation = useMutation(createChat(queryClient));
+	const readinessQuery = useQuery(templateWritingReadiness(template.id));
 	// A session opens from the template's active version, so those are the
 	// files to show before the first prompt creates the session.
 	const versionQuery = useQuery(templateVersion(template.active_version_id));
@@ -76,9 +103,17 @@ const NewTemplateSession: React.FC<SessionProps> = ({
 		<TemplateAIEditPageView
 			templateName={template.display_name || template.name}
 			templateLink={templateLink}
-			isLoading={false}
-			loadError={versionQuery.error ?? filesQuery.error ?? undefined}
-			isUnavailable={false}
+			isLoading={readinessQuery.isLoading}
+			loadError={
+				readinessQuery.error ??
+				versionQuery.error ??
+				filesQuery.error ??
+				undefined
+			}
+			isUnavailable={readinessQuery.isLoadingError}
+			notReady={readNotReady(readinessQuery.data)}
+			isWritingTurnedOff={false}
+			draft={undefined}
 			transcript={[]}
 			hasOlderMessages={false}
 			isBusy={false}
@@ -89,7 +124,11 @@ const NewTemplateSession: React.FC<SessionProps> = ({
 			proposalCheck={undefined}
 			isSending={createMutation.isPending}
 			isResolving={false}
-			actionError={createMutation.error}
+			isStartingCheck={false}
+			isPublishing={false}
+			sendError={createMutation.error}
+			actionError={undefined}
+			publishError={undefined}
 			onSend={(text, sent) =>
 				createMutation.mutate(
 					{
@@ -107,6 +146,9 @@ const NewTemplateSession: React.FC<SessionProps> = ({
 			}
 			onAccept={() => {}}
 			onReject={() => {}}
+			onCheck={() => {}}
+			onOpenPublish={() => {}}
+			onPublish={() => {}}
 		/>
 	);
 };
@@ -121,12 +163,16 @@ const TemplateSession: React.FC<TemplateSessionProps> = ({
 	chatId,
 }) => {
 	const state = useSessionState(chatId);
-	const actions = useSessionActions(chatId);
+	const actions = useSessionActions(chatId, template);
+	// A session that is open stays open when the feature is turned off, so
+	// the user can still check and publish it. It only takes no prompts.
+	const readinessQuery = useQuery(templateWritingReadiness(template.id));
 
 	return (
 		<TemplateAIEditPageView
 			templateName={template.display_name || template.name}
 			templateLink={templateLink}
+			isWritingTurnedOff={readinessQuery.data?.reason === "disabled"}
 			{...state}
 			{...actions}
 		/>
