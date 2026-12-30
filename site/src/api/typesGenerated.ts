@@ -11072,22 +11072,6 @@ export interface SessionLifetime {
 	readonly max_admin_token_lifetime?: number;
 }
 
-// From codersdk/appname.go
-/**
- * SessionTokenHandler is a deep-link handler that may receive the session
- * token.
- */
-export interface SessionTokenHandler {
-	/**
-	 * Base is the scheme and authority, matched case-insensitively.
-	 */
-	readonly base: string;
-	/**
-	 * Path runs through the first required param, matched exactly.
-	 */
-	readonly path: string;
-}
-
 // From codersdk/client.go
 /**
  * SessionTokenHeader is the custom header to use for authentication.
@@ -12053,6 +12037,21 @@ export const TimingStages: TimingStage[] = [
 // From codersdk/apikey.go
 export interface TokenConfig {
 	readonly max_token_lifetime: number;
+}
+
+// From codersdk/appname.go
+/**
+ * TokenHandler is a deep-link handler that may receive the session token.
+ */
+export interface TokenHandler {
+	/**
+	 * Base is the scheme and authority, matched case-insensitively.
+	 */
+	readonly base: string;
+	/**
+	 * Path is matched exactly and includes any param that must come first.
+	 */
+	readonly path: string;
 }
 
 // From codersdk/apikey.go

@@ -697,8 +697,6 @@ func buildAppLinkURL(baseURL *url.URL, workspace codersdk.Workspace, agent coder
 	return u.String()
 }
 
-var sessionTokenHandlers = codersdk.SessionTokenHandlers()
-
 // sessionTokenOrigins returns the origins that external app links may send
 // the session token to: the URL the CLI is logged in to and, when the server
 // reports one, the deployment's dashboard URL.
@@ -729,7 +727,8 @@ func sessionTokenDestinationTrusted(appURL string, origins []string) bool {
 		strings.Count(appURL, externalSessionTokenPlaceholder) != 1 {
 		return false
 	}
-	handlerIdx := slices.IndexFunc(sessionTokenHandlers, func(h codersdk.SessionTokenHandler) bool {
+	handlers := codersdk.TokenHandlers()
+	handlerIdx := slices.IndexFunc(handlers, func(h codersdk.TokenHandler) bool {
 		return len(appURL) >= len(h.Base) &&
 			asciiLower(appURL[:len(h.Base)]) == h.Base &&
 			strings.HasPrefix(appURL[len(h.Base):], h.Path)
@@ -737,7 +736,7 @@ func sessionTokenDestinationTrusted(appURL string, origins []string) bool {
 	if handlerIdx == -1 {
 		return false
 	}
-	handler := sessionTokenHandlers[handlerIdx]
+	handler := handlers[handlerIdx]
 	params := appURL[len(handler.Base)+strings.IndexAny(handler.Path, "?#")+1:]
 	// A later `#` would hide params from IDEs that read only the query.
 	if strings.Contains(params, "#") {

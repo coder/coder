@@ -68,12 +68,11 @@ type SessionCountApp struct {
 	Family AppFamilyName `json:"family"`
 }
 
-// SessionTokenHandler is a deep-link handler that may receive the session
-// token.
-type SessionTokenHandler struct {
+// TokenHandler is a deep-link handler that may receive the session token.
+type TokenHandler struct {
 	// Base is the scheme and authority, matched case-insensitively.
 	Base string `json:"base"`
-	// Path runs through the first required param, matched exactly.
+	// Path is matched exactly and includes any param that must come first.
 	Path string `json:"path"`
 }
 
@@ -83,14 +82,14 @@ type sessionApp struct {
 	icon        string
 	// tokenHandlers are the app's links trusted with the session token. Leave
 	// nil unless the app runs a Coder client that handles them.
-	tokenHandlers []SessionTokenHandler
+	tokenHandlers []TokenHandler
 }
 
-// vscodeTokenHandlers are the Coder extension's links in the editor that
-// registers scheme.
-func vscodeTokenHandlers(scheme string) []SessionTokenHandler {
+// vscodeHandlers are the Coder extension's links in the editor that registers
+// scheme.
+func vscodeHandlers(scheme string) []TokenHandler {
 	base := scheme + "://coder.coder-remote"
-	return []SessionTokenHandler{
+	return []TokenHandler{
 		{Base: base, Path: "/open?"},
 		{Base: base, Path: "/openDevContainer?"},
 	}
@@ -102,26 +101,26 @@ func vscodeTokenHandlers(scheme string) []SessionTokenHandler {
 // changing token handlers.
 var sessionApps = map[string]sessionApp{
 	// VS Code forks report their URI scheme, with hyphens folded.
-	"vscode":          {AppFamilyVSCode, "VS Code", "/icon/code.svg", vscodeTokenHandlers("vscode")},
-	"vscode_insiders": {AppFamilyVSCode, "VS Code Insiders", "/icon/code-insiders.svg", vscodeTokenHandlers("vscode-insiders")},
+	"vscode":          {AppFamilyVSCode, "VS Code", "/icon/code.svg", vscodeHandlers("vscode")},
+	"vscode_insiders": {AppFamilyVSCode, "VS Code Insiders", "/icon/code-insiders.svg", vscodeHandlers("vscode-insiders")},
 	"vscode_web":      {AppFamilyVSCode, "VS Code Web", "/icon/code.svg", nil},
 	"code_server":     {AppFamilyVSCode, "code-server", "/icon/code.svg", nil},
 	"code_oss":        {AppFamilyVSCode, "Code - OSS", "", nil},
-	"cursor":          {AppFamilyVSCode, "Cursor", "/icon/cursor.svg", vscodeTokenHandlers("cursor")},
+	"cursor":          {AppFamilyVSCode, "Cursor", "/icon/cursor.svg", vscodeHandlers("cursor")},
 	// Reported by Windsurf builds from before the Devin Desktop rename.
-	"windsurf":          {AppFamilyVSCode, "Windsurf", "/icon/windsurf.svg", vscodeTokenHandlers("windsurf")},
-	"positron":          {AppFamilyVSCode, "Positron", "/icon/positron.svg", vscodeTokenHandlers("positron")},
+	"windsurf":          {AppFamilyVSCode, "Windsurf", "/icon/windsurf.svg", vscodeHandlers("windsurf")},
+	"positron":          {AppFamilyVSCode, "Positron", "/icon/positron.svg", vscodeHandlers("positron")},
 	"vscodium":          {AppFamilyVSCode, "VSCodium", "", nil},
 	"vscodium_insiders": {AppFamilyVSCode, "VSCodium Insiders", "", nil},
 	"codium":            {AppFamilyVSCode, "VSCodium", "", nil},
-	"antigravity":       {AppFamilyVSCode, "Antigravity", "/icon/antigravity.svg", vscodeTokenHandlers("antigravity")},
-	"antigravity_ide":   {AppFamilyVSCode, "Antigravity IDE", "/icon/antigravity.svg", vscodeTokenHandlers("antigravity-ide")},
+	"antigravity":       {AppFamilyVSCode, "Antigravity", "/icon/antigravity.svg", vscodeHandlers("antigravity")},
+	"antigravity_ide":   {AppFamilyVSCode, "Antigravity IDE", "/icon/antigravity.svg", vscodeHandlers("antigravity-ide")},
 	"trae":              {AppFamilyVSCode, "Trae", "", nil},
 	"trae_cn":           {AppFamilyVSCode, "Trae CN", "", nil},
-	"kiro":              {AppFamilyVSCode, "Kiro", "/icon/kiro.svg", vscodeTokenHandlers("kiro")},
-	"devin":             {AppFamilyVSCode, "Devin Desktop", "/icon/devin.svg", vscodeTokenHandlers("devin")},
+	"kiro":              {AppFamilyVSCode, "Kiro", "/icon/kiro.svg", vscodeHandlers("kiro")},
+	"devin":             {AppFamilyVSCode, "Devin Desktop", "/icon/devin.svg", vscodeHandlers("devin")},
 	"devin_next":        {AppFamilyVSCode, "Devin Desktop Next", "/icon/devin.svg", nil},
-	"jetbrains": {AppFamilyJetBrains, "JetBrains", "/icon/jetbrains.svg", []SessionTokenHandler{
+	"jetbrains": {AppFamilyJetBrains, "JetBrains", "/icon/jetbrains.svg", []TokenHandler{
 		{Base: "jetbrains://gateway", Path: "/coder?"},
 		{Base: "jetbrains://gateway", Path: "/com.coder.toolbox?"},
 		// Gateway also handles non-Coder providers, such as `type=ssh`.
@@ -193,10 +192,10 @@ func SessionCountAppFamilies() map[string]AppFamilyName {
 	return families
 }
 
-// SessionTokenHandlers returns the only deep-link handlers that may receive the
-// session token, ordered by app name.
-func SessionTokenHandlers() []SessionTokenHandler {
-	var handlers []SessionTokenHandler
+// TokenHandlers returns the only deep-link handlers that may receive the session
+// token, ordered by app name.
+func TokenHandlers() []TokenHandler {
+	var handlers []TokenHandler
 	for _, appName := range slices.Sorted(maps.Keys(sessionApps)) {
 		handlers = append(handlers, sessionApps[appName].tokenHandlers...)
 	}

@@ -1,6 +1,6 @@
-import { sessionTokenHandlers } from "#/api/sessionTokenHandlersGenerated";
+import { tokenHandlers } from "#/api/appsGenerated";
 import type {
-	SessionTokenHandler,
+	TokenHandler,
 	Workspace,
 	WorkspaceAgent,
 	WorkspaceApp,
@@ -218,8 +218,8 @@ export const isSessionTokenDestinationTrusted = (
 };
 
 /** The known handler the link starts with, if any. Case folding is ASCII only. */
-const getHandler = (appUrl: string): SessionTokenHandler | undefined =>
-	sessionTokenHandlers.find(
+const getHandler = (appUrl: string): TokenHandler | undefined =>
+	tokenHandlers.find(
 		({ base, path }) =>
 			appUrl.slice(0, base.length).replace(/[A-Z]/g, (c) => c.toLowerCase()) ===
 				base && appUrl.startsWith(path, base.length),
