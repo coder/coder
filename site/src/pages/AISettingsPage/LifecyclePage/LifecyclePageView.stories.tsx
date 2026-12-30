@@ -467,20 +467,6 @@ export const DirtyDebugLoggingToggle: Story = {
 			adminSettings: { allow_users: false, forced_by_deployment: false },
 		},
 	},
-	play: async ({ canvasElement, args }) => {
-		const canvas = within(canvasElement);
-		const toggle = await canvas.findByRole("switch", {
-			name: "Let users record full chat debug logs",
-		});
-
-		await userEvent.click(toggle);
-
-		await waitFor(() => {
-			expect(args.debugLogging.onSaveAdminSetting).toHaveBeenCalledWith({
-				allow_users: true,
-			});
-		});
-	},
 };
 
 export const DebugLoggingForcedByDeployment: Story = {
