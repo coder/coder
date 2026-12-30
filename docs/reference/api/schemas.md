@@ -1365,6 +1365,7 @@ title: Schemas
           "use_responses_api": true
         },
         "presence_penalty": 0,
+        "prompt_cache_minutes": 0,
         "provider_options": {
           "anthropic": {
             "allowed_domains": [
@@ -4643,6 +4644,7 @@ AuthorizationObject can represent a "set" of objects, such as: all workspaces in
       "use_responses_api": true
     },
     "presence_penalty": 0,
+    "prompt_cache_minutes": 0,
     "provider_options": {
       "anthropic": {
         "allowed_domains": [
@@ -4937,6 +4939,7 @@ AuthorizationObject can represent a "set" of objects, such as: all workspaces in
     "use_responses_api": true
   },
   "presence_penalty": 0,
+  "prompt_cache_minutes": 0,
   "provider_options": {
     "anthropic": {
       "allowed_domains": [
@@ -5088,18 +5091,19 @@ AuthorizationObject can represent a "set" of objects, such as: all workspaces in
 
 ### Properties
 
-| Name                | Type                                                                               | Required | Restrictions | Description |
-|---------------------|------------------------------------------------------------------------------------|----------|--------------|-------------|
-| `capabilities`      | [codersdk.ChatModelCapabilities](#codersdkchatmodelcapabilities)                   | false    |              |             |
-| `frequency_penalty` | number                                                                             | false    |              |             |
-| `max_output_tokens` | integer                                                                            | false    |              |             |
-| `openai_config`     | [codersdk.ChatModelOpenAIConfig](#codersdkchatmodelopenaiconfig)                   | false    |              |             |
-| `presence_penalty`  | number                                                                             | false    |              |             |
-| `provider_options`  | [codersdk.ChatModelProviderOptions](#codersdkchatmodelprovideroptions)             | false    |              |             |
-| `reasoning_effort`  | [codersdk.ChatModelReasoningEffortConfig](#codersdkchatmodelreasoningeffortconfig) | false    |              |             |
-| `temperature`       | number                                                                             | false    |              |             |
-| `top_k`             | integer                                                                            | false    |              |             |
-| `top_p`             | number                                                                             | false    |              |             |
+| Name                   | Type                                                                               | Required | Restrictions | Description                                                                                                                                                           |
+|------------------------|------------------------------------------------------------------------------------|----------|--------------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `capabilities`         | [codersdk.ChatModelCapabilities](#codersdkchatmodelcapabilities)                   | false    |              |                                                                                                                                                                       |
+| `frequency_penalty`    | number                                                                             | false    |              |                                                                                                                                                                       |
+| `max_output_tokens`    | integer                                                                            | false    |              |                                                                                                                                                                       |
+| `openai_config`        | [codersdk.ChatModelOpenAIConfig](#codersdkchatmodelopenaiconfig)                   | false    |              |                                                                                                                                                                       |
+| `presence_penalty`     | number                                                                             | false    |              |                                                                                                                                                                       |
+| `prompt_cache_minutes` | integer                                                                            | false    |              | Prompt cache minutes is how long after a request the provider surely dropped its prompt cache. Zero means that it never does. When unset, it depends on the provider. |
+| `provider_options`     | [codersdk.ChatModelProviderOptions](#codersdkchatmodelprovideroptions)             | false    |              |                                                                                                                                                                       |
+| `reasoning_effort`     | [codersdk.ChatModelReasoningEffortConfig](#codersdkchatmodelreasoningeffortconfig) | false    |              |                                                                                                                                                                       |
+| `temperature`          | number                                                                             | false    |              |                                                                                                                                                                       |
+| `top_k`                | integer                                                                            | false    |              |                                                                                                                                                                       |
+| `top_p`                | number                                                                             | false    |              |                                                                                                                                                                       |
 
 ## codersdk.ChatModelCapabilities
 
@@ -7480,6 +7484,7 @@ AuthorizationObject can represent a "set" of objects, such as: all workspaces in
       "use_responses_api": true
     },
     "presence_penalty": 0,
+    "prompt_cache_minutes": 0,
     "provider_options": {
       "anthropic": {
         "allowed_domains": [
@@ -7664,6 +7669,7 @@ AuthorizationObject can represent a "set" of objects, such as: all workspaces in
           "use_responses_api": true
         },
         "presence_penalty": 0,
+        "prompt_cache_minutes": 0,
         "provider_options": {
           "anthropic": {
             "allowed_domains": [
@@ -8220,6 +8226,7 @@ AuthorizationObject can represent a "set" of objects, such as: all workspaces in
       "use_responses_api": true
     },
     "presence_penalty": 0,
+    "prompt_cache_minutes": 0,
     "provider_options": {
       "anthropic": {
         "allowed_domains": [
@@ -11387,9 +11394,9 @@ CreateWorkspaceRequest provides options for creating a new workspace. Only one o
 
 #### Enumerated Values
 
-| Value(s)                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
-|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `agent-lifecycle-hooks`, `agent-plugins`, `ai-gateway-reverse-proxy`, `ai-gateway-seat-exclusion`, `chat-acp-subagents`, `chat-automations`, `chat-inline-mcp-servers`, `chat-project-sharing`, `chat-stage-metrics`, `chat-virtual-desktop`, `enable-ai-workspace-debug`, `example`, `mcp-server-http`, `mcp-server-producer-events`, `no_nats_pubsub`, `notifications`, `open-preview`, `workspace-build-updates`, `workspace-capable-licensing`, `workspace-usage` |
+| Value(s)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `agent-lifecycle-hooks`, `agent-plugins`, `ai-gateway-reverse-proxy`, `ai-gateway-seat-exclusion`, `chat-acp-subagents`, `chat-automations`, `chat-inline-mcp-servers`, `chat-project-sharing`, `chat-stage-metrics`, `chat-trim-old-results`, `chat-virtual-desktop`, `enable-ai-workspace-debug`, `example`, `mcp-server-http`, `mcp-server-producer-events`, `no_nats_pubsub`, `notifications`, `open-preview`, `workspace-build-updates`, `workspace-capable-licensing`, `workspace-usage` |
 
 ## codersdk.ExperimentRule
 
@@ -14326,6 +14333,7 @@ Deprecated: Use `mapping` instead.|
           "use_responses_api": true
         },
         "presence_penalty": 0,
+        "prompt_cache_minutes": 0,
         "provider_options": {
           "anthropic": {
             "allowed_domains": [
@@ -18762,6 +18770,7 @@ Restarts will only happen on weekdays in this list on weeks which line up with `
       "use_responses_api": true
     },
     "presence_penalty": 0,
+    "prompt_cache_minutes": 0,
     "provider_options": {
       "anthropic": {
         "allowed_domains": [

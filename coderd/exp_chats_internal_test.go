@@ -655,12 +655,13 @@ func TestIsZeroChatModelCallConfigCoversEveryField(t *testing.T) {
 	t.Parallel()
 
 	sampled := codersdk.ChatModelCallConfig{
-		MaxOutputTokens:  new(int64(4096)),
-		Temperature:      new(0.7),
-		TopP:             new(0.9),
-		TopK:             new(int64(40)),
-		PresencePenalty:  new(0.1),
-		FrequencyPenalty: new(0.2),
+		MaxOutputTokens:    new(int64(4096)),
+		Temperature:        new(0.7),
+		TopP:               new(0.9),
+		TopK:               new(int64(40)),
+		PresencePenalty:    new(0.1),
+		FrequencyPenalty:   new(0.2),
+		PromptCacheMinutes: new(int64(6)),
 		ReasoningEffort: &codersdk.ChatModelReasoningEffortConfig{
 			Default: new("medium"),
 		},

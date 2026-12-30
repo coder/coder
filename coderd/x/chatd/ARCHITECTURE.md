@@ -1202,6 +1202,7 @@ The generation goroutine supports:
 
 - chat compaction (automatic and manual, see [Manual compaction](#manual-compaction))
 - MCP tools
+- trimmed old results (`chat-trim-old-results` experiment). After a pause that outlives the prompt cache (`prompt_cache_minutes` in the model config, else 6 minutes for Anthropic, 35 for OpenAI, and never for others), large, repeatable tool results from before it are cleared: Anthropic models use server-side context editing (`clear_tool_uses_20250919`, preserving signed thinking), while other providers cut the text to its start and end. Row timestamps decide this, so later prompts stay cacheable, and stored messages do not change.
 - user-scoped experiments. `turnExperiments` reads the owner's flags at most once per step, and `coderd_chatd_experiment_*` counts the steps that an experiment could change, with one label per experiment.
 - memory tools (`read_memory`, `save_memory`, `delete_memory`) for root chats in a project, see [Project memory](#project-memory)
   <!-- TODO(f0ssel): add `consolidate_memory` to this tool list. -->

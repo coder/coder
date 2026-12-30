@@ -3803,6 +3803,12 @@ export interface ChatModelCallConfig {
 	readonly frequency_penalty?: number;
 	readonly reasoning_effort?: ChatModelReasoningEffortConfig;
 	readonly capabilities?: ChatModelCapabilities;
+	/**
+	 * PromptCacheMinutes is how long after a request the provider surely
+	 * dropped its prompt cache. Zero means that it never does. When unset, it
+	 * depends on the provider.
+	 */
+	readonly prompt_cache_minutes?: number;
 	readonly openai_config?: ChatModelOpenAIConfig;
 	readonly provider_options?: ChatModelProviderOptions;
 }
@@ -6625,6 +6631,7 @@ export type Experiment =
 	| "chat-inline-mcp-servers"
 	| "chat-project-sharing"
 	| "chat-stage-metrics"
+	| "chat-trim-old-results"
 	| "chat-virtual-desktop"
 	| "enable-ai-workspace-debug"
 	| "example"
@@ -6707,6 +6714,7 @@ export const Experiments: Experiment[] = [
 	"chat-inline-mcp-servers",
 	"chat-project-sharing",
 	"chat-stage-metrics",
+	"chat-trim-old-results",
 	"chat-virtual-desktop",
 	"enable-ai-workspace-debug",
 	"example",

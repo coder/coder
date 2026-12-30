@@ -1,6 +1,7 @@
 package chatd
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"maps"
@@ -69,16 +70,13 @@ func (p *Server) withThinkingDropBlock(
 	}
 	// Call headers replace client headers of the same name, so the value
 	// must repeat the betas the client already sends.
-	betas := []string{thinkingBindingBeta}
-	if existing := chatprovider.BetaHeadersFromCallConfig(fantasyanthropic.Name, &callConfig)[chatprovider.HeaderAnthropicBeta]; existing != "" {
-		betas = []string{existing, thinkingBindingBeta}
-	}
+	baseBetas := chatprovider.BetaHeadersFromCallConfig(fantasyanthropic.Name, &callConfig)[chatprovider.HeaderAnthropicBeta]
 	return model.WithLanguageModel(&thinkingDropBlockModel{
 		LanguageModel: model.LanguageModel(),
 		logger:        p.logger.With(slog.F("chat_id", chatID)),
 		hints:         &p.thinkingDropBlock,
 		key:           thinkingDropBlockKey{providerID: providerID, model: model.ModelID()},
-		betas:         strings.Join(betas, ","),
+		baseBetas:     baseBetas,
 	})
 }
 
@@ -88,10 +86,10 @@ func (p *Server) withThinkingDropBlock(
 // hidden behind a binding error.
 type thinkingDropBlockModel struct {
 	fantasy.LanguageModel
-	logger slog.Logger
-	hints  *sync.Map
-	key    thinkingDropBlockKey
-	betas  string
+	logger    slog.Logger
+	hints     *sync.Map
+	key       thinkingDropBlockKey
+	baseBetas string
 }
 
 // Stream retries only when the rejection arrives before any output.
@@ -156,43 +154,62 @@ func (m *thinkingDropBlockModel) retryStream(ctx context.Context, fallback fanta
 	}
 }
 
-// withDropBlock adds the drop_block body field and the beta header, which
-// must travel together.
-func (m *thinkingDropBlockModel) withDropBlock(call fantasy.Call) fantasy.Call {
-	options := maps.Clone(call.ProviderOptions)
-	if options == nil {
-		options = fantasy.ProviderOptions{}
-	}
-	anthropicOptions := &fantasyanthropic.ProviderOptions{}
+// withAnthropicExtraBody returns a copy of options with ExtraBody[key] = value
+// set on the Anthropic provider options.
+func withAnthropicExtraBody(options fantasy.ProviderOptions, key string, value any) fantasy.ProviderOptions {
+	anthropicOptions := fantasyanthropic.ProviderOptions{}
 	if existing, ok := options[fantasyanthropic.Name].(*fantasyanthropic.ProviderOptions); ok && existing != nil {
-		copied := *existing
-		anthropicOptions = &copied
+		anthropicOptions = *existing
 	}
 	anthropicOptions.ExtraBody = maps.Clone(anthropicOptions.ExtraBody)
 	if anthropicOptions.ExtraBody == nil {
 		anthropicOptions.ExtraBody = map[string]any{}
 	}
-	if anthropicThinkingOmitted(anthropicOptions, m.Model()) {
+	anthropicOptions.ExtraBody[key] = value
+	cloned := maps.Clone(options)
+	if cloned == nil {
+		cloned = fantasy.ProviderOptions{}
+	}
+	cloned[fantasyanthropic.Name] = &anthropicOptions
+	return cloned
+}
+
+// appendAnthropicBeta appends beta to the Anthropic-Beta header in headers,
+// seeding from base when the header is absent.
+func appendAnthropicBeta(headers map[string]string, base, beta string) map[string]string {
+	out := maps.Clone(headers)
+	if out == nil {
+		out = map[string]string{}
+	}
+	existing := cmp.Or(out[chatprovider.HeaderAnthropicBeta], base)
+	if existing != "" {
+		out[chatprovider.HeaderAnthropicBeta] = existing + "," + beta
+	} else {
+		out[chatprovider.HeaderAnthropicBeta] = beta
+	}
+	return out
+}
+
+// withDropBlock adds the drop_block body field and the beta header, which
+// must travel together.
+func (m *thinkingDropBlockModel) withDropBlock(call fantasy.Call) fantasy.Call {
+	existing, _ := call.ProviderOptions[fantasyanthropic.Name].(*fantasyanthropic.ProviderOptions)
+	if existing == nil {
+		existing = &fantasyanthropic.ProviderOptions{}
+	}
+	if anthropicThinkingOmitted(existing, m.Model()) {
 		// Claude 5+ models think by default when the request omits the
 		// thinking field, so an explicit adaptive config keeps behavior.
-		anthropicOptions.ExtraBody["thinking"] = map[string]any{
+		call.ProviderOptions = withAnthropicExtraBody(call.ProviderOptions, "thinking", map[string]any{
 			"type": "adaptive",
 			"block_binding": map[string]any{
 				"prefix_mismatch_behavior": thinkingBindingDropBlock,
 			},
-		}
+		})
 	} else {
-		anthropicOptions.ExtraBody[thinkingBindingDropBlockPath] = thinkingBindingDropBlock
+		call.ProviderOptions = withAnthropicExtraBody(call.ProviderOptions, thinkingBindingDropBlockPath, thinkingBindingDropBlock)
 	}
-	options[fantasyanthropic.Name] = anthropicOptions
-	call.ProviderOptions = options
-
-	headers := maps.Clone(call.Headers)
-	if headers == nil {
-		headers = map[string]string{}
-	}
-	headers[chatprovider.HeaderAnthropicBeta] = m.betas
-	call.Headers = headers
+	call.Headers = appendAnthropicBeta(call.Headers, m.baseBetas, thinkingBindingBeta)
 	return call
 }
 

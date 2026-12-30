@@ -32,6 +32,7 @@ type AnthropicRequest struct {
 	Tools         []AnthropicRequestTool    `json:"tools,omitempty"`
 	Stream        bool                      `json:"stream,omitempty"`
 	MaxTokens     int                       `json:"max_tokens,omitempty"`
+	ContextEdits  json.RawMessage           `json:"context_management,omitempty"`
 	OutputConfig  json.RawMessage           `json:"output_config,omitempty"`
 	Thinking      json.RawMessage           `json:"thinking,omitempty"`
 }
