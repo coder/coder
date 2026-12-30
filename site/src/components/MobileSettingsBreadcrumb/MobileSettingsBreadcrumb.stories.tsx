@@ -78,3 +78,66 @@ export const OpenAt320Pixels: Story = {
 		);
 	},
 };
+
+export const AISettingsAdminSwitcherOnPhone: Story = {
+	args: {
+		items: [
+			{
+				label: "AI settings",
+				menu: [
+					{ label: "Deployment", to: "/deployment" },
+					{ label: "Organizations", to: "/organizations" },
+					{ label: "AI", to: "/ai/settings", current: true },
+				],
+			},
+			{
+				label: "Templates",
+				current: true,
+				menu: [
+					{
+						label: "Templates",
+						to: "/ai/settings/templates",
+						current: true,
+					},
+					{ label: "Models", to: "/ai/settings/models" },
+				],
+			},
+		],
+	},
+	parameters: {
+		pixel: { matrix: { viewports: ["phone"] } },
+	},
+	play: async ({ canvasElement }) => {
+		await userEvent.click(
+			within(canvasElement).getByRole("button", { name: "AI settings" }),
+		);
+	},
+};
+
+export const AISettingsOnlyAdminAreaOnPhone: Story = {
+	args: {
+		items: [
+			{ label: "AI settings" },
+			{
+				label: "Templates",
+				current: true,
+				menu: [
+					{
+						label: "Templates",
+						to: "/ai/settings/templates",
+						current: true,
+					},
+					{ label: "Models", to: "/ai/settings/models" },
+				],
+			},
+		],
+	},
+	parameters: {
+		pixel: { matrix: { viewports: ["phone"] } },
+	},
+	play: async ({ canvasElement }) => {
+		await userEvent.click(
+			within(canvasElement).getByRole("button", { name: "Templates" }),
+		);
+	},
+};
