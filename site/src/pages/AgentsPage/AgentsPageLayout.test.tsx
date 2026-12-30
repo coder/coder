@@ -18,8 +18,8 @@ import {
 	onTestFinished,
 	vi,
 } from "vitest";
-import * as browserStreamsModule from "#/api/browserStreams";
 import { API } from "#/api/api";
+import * as browserStreamsModule from "#/api/browserStreams";
 import {
 	type ChatListInput,
 	chat as chatById,
