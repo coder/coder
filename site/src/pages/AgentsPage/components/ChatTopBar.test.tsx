@@ -24,7 +24,6 @@ import { ChatTopBar } from "./ChatTopBar";
 const chat = { ...MockChat, workspace_id: "workspace-1" };
 const navigateAfterArchive = vi.fn();
 const onOpenRenameDialog = vi.fn();
-const onNewChatPointerActivation = vi.fn();
 
 const renderTopBar = (
 	currentChat: Chat = chat,
@@ -35,7 +34,6 @@ const renderTopBar = (
 			context={{
 				navigateAfterArchive,
 				onOpenRenameDialog,
-				onNewChatPointerActivation,
 			}}
 		/>,
 		{
@@ -86,23 +84,27 @@ afterEach(() => {
 	localStorage.clear();
 	navigateAfterArchive.mockClear();
 	onOpenRenameDialog.mockClear();
-	onNewChatPointerActivation.mockClear();
 });
 
-describe("ChatTopBar new chat action", () => {
-	it("navigates to the new chat route", async () => {
+describe("ChatTopBar sharing action", () => {
+	it("opens chat sharing from the actions menu", async () => {
 		const user = userEvent.setup();
-		const { router } = renderTopBar();
+		vi.spyOn(API, "checkAuthorization").mockResolvedValue({
+			canShareChat: true,
+		});
+		const getChatACL = vi
+			.spyOn(API.experimental, "getChatACL")
+			.mockResolvedValue({ users: [], groups: [] });
+		renderTopBar();
 
 		await user.click(
-			await screen.findByRole("link", { name: "Start a new chat" }),
+			await screen.findByRole("button", { name: "Open agent actions" }),
+		);
+		await user.click(
+			await screen.findByRole("menuitem", { name: "Share chat" }),
 		);
 
-		await waitFor(() => {
-			expect(router.state.location.pathname).toBe("/agents");
-			expect(router.state.location.search).toBe("?new=1");
-			expect(onNewChatPointerActivation).toHaveBeenCalledTimes(1);
-		});
+		await waitFor(() => expect(getChatACL).toHaveBeenCalledWith(chat.id));
 	});
 });
 

@@ -11,6 +11,7 @@ import {
 	MailOpenIcon,
 	PinIcon,
 	PinOffIcon,
+	Share2Icon,
 	SquarePenIcon,
 	Trash2Icon,
 } from "lucide-react";
@@ -150,6 +151,8 @@ type ChatActionsMenuItemsProps = {
 	readonly onArchiveAndDeleteWorkspace: () => void;
 	/** When omitted, the "Rename chat" item is hidden. */
 	readonly onOpenRenameDialog?: () => void;
+	/** When omitted, the mobile share action is hidden. */
+	readonly onShareChat?: () => void;
 	/** When omitted or empty, no PR links render. */
 	readonly prStatuses?: readonly TypesGen.ChatDiffStatus[];
 	readonly Item: ItemComponent;
@@ -341,6 +344,7 @@ const ChatActionsMenuItems: React.FC<ChatActionsMenuItemsProps> = ({
 	onUnarchiveAgent,
 	onArchiveAndDeleteWorkspace,
 	onOpenRenameDialog,
+	onShareChat,
 	prStatuses,
 	Item,
 	Separator,
@@ -364,6 +368,7 @@ const ChatActionsMenuItems: React.FC<ChatActionsMenuItemsProps> = ({
 		? showUnarchiveAction ||
 			(!isArchived &&
 				(Boolean(onOpenRenameDialog) ||
+					Boolean(onShareChat) ||
 					showArchiveActions ||
 					showPinAction ||
 					showSubagentsToggle ||
@@ -472,6 +477,12 @@ const ChatActionsMenuItems: React.FC<ChatActionsMenuItemsProps> = ({
 
 	return (
 		<>
+			{onShareChat && (
+				<Item className="sm:hidden" onSelect={onShareChat}>
+					<Share2Icon className="size-3.5" />
+					Share chat
+				</Item>
+			)}
 			{showPinAction && (
 				<Item onSelect={isPinned ? onUnpinAgent : onPinAgent}>
 					{isPinned ? (

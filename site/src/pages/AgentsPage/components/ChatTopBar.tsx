@@ -9,7 +9,7 @@ import {
 	Share2Icon,
 	UsersIcon,
 } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import {
 	useIsMutating,
 	useMutation,
@@ -35,7 +35,11 @@ import {
 	DropdownMenuItem,
 	DropdownMenuTrigger,
 } from "#/components/DropdownMenu/DropdownMenu";
-import { Popover, PopoverTrigger } from "#/components/Popover/Popover";
+import {
+	Popover,
+	PopoverAnchor,
+	PopoverTrigger,
+} from "#/components/Popover/Popover";
 import { toast } from "#/components/Toaster/toast";
 import {
 	Tooltip,
@@ -59,7 +63,6 @@ import { useEmbedContext } from "./EmbedContext";
 import { PrStateIcon } from "./GitPanel/GitPanel";
 import { PRMenuLinks, prMenuContentClassName } from "./PRMenuLinks";
 import { RightPanelToggle } from "./RightPanel/RightPanel";
-import { StartNewChatButton } from "./StartNewChatButton";
 import { TopBarActionButton } from "./TopBarActionButton";
 
 type SidebarPanelState = {
@@ -133,7 +136,10 @@ const ChatSharingTopBarButton: React.FC<ChatSharingTopBarButtonProps> = ({
 	return (
 		<Popover open={isChatSharingOpen} onOpenChange={handleOpenChange}>
 			<PopoverTrigger asChild>
-				<TopBarActionButton aria-label="Share chat">
+				<TopBarActionButton
+					aria-label="Share chat"
+					className="hidden sm:inline-flex"
+				>
 					<Share2Icon />
 				</TopBarActionButton>
 			</PopoverTrigger>
@@ -155,6 +161,16 @@ export const ChatTopBar: React.FC<ChatTopBarProps> = ({
 }) => {
 	const { isEmbedded } = useEmbedContext();
 	const { user: currentUser } = useAuthenticated();
+	const mobileShareAnchorRef = useRef<HTMLButtonElement>(null);
+	const [isMobileChatSharingOpen, setIsMobileChatSharingOpen] = useState(false);
+	const [mobileSharingContentGeneration, setMobileSharingContentGeneration] =
+		useState(0);
+	const handleMobileChatSharingOpenChange = (nextOpen: boolean) => {
+		if (nextOpen) {
+			setMobileSharingContentGeneration((generation) => generation + 1);
+		}
+		setIsMobileChatSharingOpen(nextOpen);
+	};
 	const location = useLocation();
 	const parentChatID = getParentChatID(chat);
 	const parentChatQuery = useQuery({
@@ -187,7 +203,6 @@ export const ChatTopBar: React.FC<ChatTopBarProps> = ({
 		navigateAfterArchive,
 		onOpenRenameDialog,
 		activeChatChildren,
-		onNewChatPointerActivation,
 	} = useOutletContext<AgentsPageOutletContext | undefined>() ?? {};
 
 	const queryClient = useQueryClient();
@@ -329,6 +344,11 @@ export const ChatTopBar: React.FC<ChatTopBarProps> = ({
 						onArchived={navigateAfterArchive}
 						chat={chat}
 						canManage={canManage}
+						onShareChat={
+							canShareChat && canManage
+								? () => handleMobileChatSharingOpenChange(true)
+								: undefined
+						}
 						hasWorkspace={hasWorkspace}
 						isArchiving={isArchivingThisChat}
 						archiveBlockedReason={archiveBlockedReason}
@@ -353,6 +373,7 @@ export const ChatTopBar: React.FC<ChatTopBarProps> = ({
 						}
 					>
 						<Button
+							ref={mobileShareAnchorRef}
 							size="icon"
 							variant="subtle"
 							className="size-7 shrink-0 text-content-secondary hover:text-content-primary"
@@ -361,6 +382,20 @@ export const ChatTopBar: React.FC<ChatTopBarProps> = ({
 							<EllipsisVerticalIcon className="size-4" />
 						</Button>
 					</ChatActionsMenu>
+				)}
+				{!isEmbedded && canShareChat && canManage && chat && (
+					<Popover
+						open={isMobileChatSharingOpen}
+						onOpenChange={handleMobileChatSharingOpenChange}
+					>
+						<PopoverAnchor virtualRef={mobileShareAnchorRef} />
+						<ChatSharingPopoverContent
+							key={mobileSharingContentGeneration}
+							chatId={chat.id}
+							organizationId={chat.organization_id}
+							open={isMobileChatSharingOpen}
+						/>
+					</Popover>
 				)}
 			</div>
 			{/* Hidden on desktop when the sidebar panel is open,
@@ -395,11 +430,6 @@ export const ChatTopBar: React.FC<ChatTopBarProps> = ({
 			)}
 			{/* Actions area */}
 			<div className="ml-auto flex items-center gap-1 sm:gap-2">
-				<StartNewChatButton
-					show={!isEmbedded}
-					search={location.search}
-					onPointerActivation={onNewChatPointerActivation}
-				/>
 				{!isEmbedded && canShareChat && canManage && chat && (
 					<ChatSharingTopBarButton
 						chatId={chat.id}
