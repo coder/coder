@@ -4,6 +4,7 @@ import {
 	Link as RouterLink,
 	useLocation,
 	useNavigate,
+	useOutletContext,
 	useParams,
 	useSearchParams,
 } from "react-router";
@@ -35,6 +36,7 @@ import { useDashboard } from "#/modules/dashboard/useDashboard";
 import { debugWorkspaceBuildSearchParam } from "#/modules/workspaces/workspaceBuildDebugLink";
 import { mobileViewportMediaQuery } from "#/utils/mobile";
 import { isUUID } from "#/utils/uuid";
+import type { AgentsPageOutletContext } from "../AgentsPageLayout";
 import {
 	AgentCreateForm,
 	type AgentCreatePrefill,
@@ -55,6 +57,7 @@ import { hasHighlightComposerState } from "../utils/composerHighlight";
 import { type DeepLinkState, readDeepLinkState } from "../utils/deepLinkState";
 import {
 	buildAgentChatPath,
+	buildAgentProjectPath,
 	hasNewChatComposerIntent,
 	newChatSearchParam,
 	promptSearchParam,
@@ -99,22 +102,22 @@ const isConflictError = (error: unknown) =>
 	isApiError(error) && error.response.status === 409;
 
 const getAgentCreatePageState = ({
-	projectId,
 	isMobile,
 	search,
 	locationState,
 	locationKey,
 	mountLocationKey,
 }: {
-	projectId: string | undefined;
 	isMobile: boolean;
 	search: string;
 	locationState: unknown;
 	locationKey: string;
 	mountLocationKey: string;
 }) => {
-	const isNewChatComposerScreen =
-		projectId === undefined && hasNewChatComposerIntent(search, locationState);
+	const isNewChatComposerScreen = hasNewChatComposerIntent(
+		search,
+		locationState,
+	);
 	const isMobileNewChatScreen = isMobile && isNewChatComposerScreen;
 	const composerHighlightKey =
 		isMobileNewChatScreen ||
@@ -144,6 +147,8 @@ const AgentCreatePageContent: React.FC<AgentCreatePageContentProps> = ({
 	const queryClient = useQueryClient();
 	const location = useLocation();
 	const navigate = useNavigate();
+	const { onStartNewChat, onNewChatPointerActivation } =
+		useOutletContext<AgentsPageOutletContext | undefined>() ?? {};
 	const [searchParams] = useSearchParams();
 	const isMobile = useMediaQuery(mobileViewportMediaQuery);
 	const { permissions } = useAuthenticated();
@@ -300,13 +305,17 @@ const AgentCreatePageContent: React.FC<AgentCreatePageContentProps> = ({
 			(debugBuildFailed && debugBuildLogsQuery.data === undefined));
 	const { isNewChatComposerScreen, composerHighlightKey } =
 		getAgentCreatePageState({
-			projectId,
 			isMobile,
 			search: location.search,
 			locationState: location.state,
 			locationKey: location.key,
 			mountLocationKey,
 		});
+	const isMobileProjectComposer =
+		isMobile &&
+		projectId !== undefined &&
+		project !== undefined &&
+		isNewChatComposerScreen;
 
 	const handleCreateChat = async (options: CreateChatOptions) => {
 		try {
@@ -498,11 +507,19 @@ const AgentCreatePageContent: React.FC<AgentCreatePageContentProps> = ({
 				mobileBack={
 					projectId !== undefined
 						? {
-								to: { pathname: "/agents", search: forwardedSearch },
+								to: isMobileProjectComposer
+									? {
+											pathname: buildAgentProjectPath({ projectId }),
+											search: forwardedChatSearch,
+										}
+									: { pathname: "/agents", search: forwardedSearch },
 								label: "Back",
 								alignWithChatTopBar: true,
 							}
 						: undefined
+				}
+				mobileTitle={
+					projectId !== undefined ? (project?.name ?? "Project") : undefined
 				}
 				floating={project !== undefined}
 			>
@@ -548,8 +565,21 @@ const AgentCreatePageContent: React.FC<AgentCreatePageContentProps> = ({
 				<Loader className="flex-1" label="Loading project" />
 			) : isPrefillLoading ? (
 				<Loader className="flex-1" label="Loading workspace build logs" />
+			) : isMobileProjectComposer ? (
+				<AgentCreateFormFrame className="min-h-0 flex-1 items-center">
+					{form}
+				</AgentCreateFormFrame>
 			) : project ? (
-				<ProjectPage project={project}>{form}</ProjectPage>
+				<ProjectPage
+					project={project}
+					hideTitleOnMobile
+					onNewChat={
+						onStartNewChat ? () => onStartNewChat(project.id) : undefined
+					}
+					onNewChatPointerActivation={onNewChatPointerActivation}
+				>
+					{form}
+				</ProjectPage>
 			) : (
 				<AgentCreateFormFrame
 					isProjectPage={projectId !== undefined}

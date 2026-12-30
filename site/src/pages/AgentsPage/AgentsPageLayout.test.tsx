@@ -259,6 +259,58 @@ describe("AgentsPageLayout New chat", () => {
 		expect(router.state.location.pathname).toBe("/agents");
 	});
 
+	it("starts the mobile project FAB in the same project", async () => {
+		stubMobileViewport();
+		mockNewChatPageAPIs();
+		vi.mocked(API.experimental.getChatProjects).mockResolvedValue([
+			MockChatProject,
+		]);
+		const user = userEvent.setup();
+		const { router } = renderLayout(
+			`/agents/projects/${MockChatProject.id}`,
+			<AgentCreatePage />,
+		);
+		const focusOrder: string[] = [];
+		const trackFocus = (event: FocusEvent) => {
+			if (
+				event.target instanceof HTMLElement &&
+				event.target.getAttribute("data-testid") === "new-chat-focus-proxy"
+			) {
+				focusOrder.push("proxy");
+			} else if (
+				event.target instanceof HTMLElement &&
+				event.target.getAttribute("aria-label") === "Chat message"
+			) {
+				focusOrder.push("composer");
+			}
+		};
+		const unsubscribe = router.subscribe((state) => {
+			if (state.location.search === "?new=1") {
+				focusOrder.push("navigation");
+			}
+		});
+		document.addEventListener("focusin", trackFocus);
+		try {
+			await user.click(await screen.findByRole("button", { name: "New" }));
+
+			await waitFor(() => {
+				expect(router.state.location.pathname).toBe(
+					`/agents/projects/${MockChatProject.id}`,
+				);
+				expect(router.state.location.search).toBe("?new=1");
+			});
+			await waitFor(() =>
+				expect(
+					screen.getByRole("textbox", { name: "Chat message" }),
+				).toHaveFocus(),
+			);
+			expect(focusOrder).toEqual(["proxy", "navigation", "composer"]);
+		} finally {
+			document.removeEventListener("focusin", trackFocus);
+			unsubscribe();
+		}
+	});
+
 	it("focuses the proxy from StartNewChatButton before navigating", async () => {
 		stubMobileViewport();
 		mockNewChatPageAPIs();

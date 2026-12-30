@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { within } from "storybook/test";
+import { fn, within } from "storybook/test";
 import { chatProjectSkillsKey } from "#/api/queries/chatProjectSkills";
 import {
 	chatProjectACLKey,
@@ -70,6 +70,7 @@ const meta: Meta<typeof ProjectPage> = {
 				Composer
 			</div>
 		),
+		onNewChat: fn(),
 	},
 	parameters: {
 		user: MockUserOwner,
@@ -147,6 +148,31 @@ export const Mobile: Story = {
 		const canvas = within(canvasElement);
 		const lastChat = await canvas.findByText("Chat 12");
 		lastChat.scrollIntoView({ block: "end", behavior: "instant" });
+	},
+};
+
+export const MobileProjectPage320x640: Story = {
+	...Mobile,
+	decorators: [
+		(Story) => (
+			<div className="h-[640px] w-[320px]">
+				<Story />
+			</div>
+		),
+	],
+};
+
+export const MobileProjectPage320x256: Story = {
+	...Mobile,
+	decorators: [
+		(Story) => (
+			<div className="h-[256px] w-[320px]">
+				<Story />
+			</div>
+		),
+	],
+	play: async ({ canvasElement }) => {
+		await within(canvasElement).findByText("Chat 12");
 	},
 };
 

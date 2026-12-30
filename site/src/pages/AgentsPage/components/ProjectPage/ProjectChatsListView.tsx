@@ -4,8 +4,11 @@ import type { Chat, User } from "#/api/typesGenerated";
 import { ErrorAlert } from "#/components/Alert/ErrorAlert";
 import { Button } from "#/components/Button/Button";
 import { Skeleton } from "#/components/Skeleton/Skeleton";
+import { useMediaQuery } from "#/hooks/useMediaQuery";
+import { mobileViewportMediaQuery } from "#/utils/mobile";
 import { getOwnPinnedChats } from "../../utils/pinnedChats";
 import { LoadMoreSentinel } from "../ChatsSidebar/chats/LoadMoreSentinel";
+import { MobileChatListScrollArea } from "../MobileChatListScrollArea";
 import { ProjectChatRow, type ProjectChatRowActions } from "./ProjectChatRow";
 
 type ProjectChatsListViewProps = {
@@ -61,23 +64,28 @@ const ProjectChatRows: React.FC<ProjectChatRowsProps> = ({
 type ProjectChatsSectionProps = {
 	readonly title: string;
 	readonly className?: string;
+	readonly hideTitle?: boolean;
 	readonly children: React.ReactNode;
 };
 
 const ProjectChatsSection: React.FC<ProjectChatsSectionProps> = ({
 	title,
 	className,
+	hideTitle = false,
 	children,
 }) => {
 	const headingId = useId();
 	return (
 		<section
-			aria-labelledby={headingId}
+			aria-label={hideTitle ? title : undefined}
+			aria-labelledby={hideTitle ? undefined : headingId}
 			className={cn("flex flex-col gap-3", className)}
 		>
-			<h2 id={headingId} className="m-0 text-sm text-content-primary">
-				{title}
-			</h2>
+			{!hideTitle && (
+				<h2 id={headingId} className="m-0 text-sm text-content-primary">
+					{title}
+				</h2>
+			)}
 			{children}
 		</section>
 	);
@@ -98,6 +106,7 @@ export const ProjectChatsListView: React.FC<ProjectChatsListViewProps> = ({
 	actions,
 	showCost,
 }) => {
+	const isMobileViewport = useMediaQuery(mobileViewportMediaQuery);
 	const pinnedChats = getOwnPinnedChats(chats ?? [], currentUser.id);
 	const pinnedChatIds = new Set(pinnedChats.map((chat) => chat.id));
 	const unpinnedChats = (chats ?? []).filter(
@@ -142,56 +151,71 @@ export const ProjectChatsListView: React.FC<ProjectChatsListViewProps> = ({
 			}
 		/>
 	);
-
-	return (
-		<div className="flex flex-col gap-8">
-			{pinnedChats.length > 0 && (
-				<ProjectChatsSection title="Pinned">
-					<ProjectChatRows chats={pinnedChats} {...rowProps} />
-				</ProjectChatsSection>
-			)}
-			{isShowingChatsSection && (
-				<ProjectChatsSection title="Chats" className="flex-1">
-					{chats === undefined ? (
-						errorAlert || (
-							<div className="flex flex-col">
-								{[0, 1, 2].map((index) => (
-									<div key={index} className="flex items-center gap-3 py-3">
-										<Skeleton
-											className="size-3.5 shrink-0"
-											variant="circular"
-										/>
-										<Skeleton variant="text" className="w-1/3" />
-									</div>
-								))}
+	const pinnedSection = pinnedChats.length > 0 && (
+		<ProjectChatsSection title="Pinned">
+			<ProjectChatRows chats={pinnedChats} {...rowProps} />
+		</ProjectChatsSection>
+	);
+	const chatsSection = isShowingChatsSection && (
+		<ProjectChatsSection
+			title="Chats"
+			className="flex-1"
+			hideTitle={isMobileViewport}
+		>
+			{chats === undefined ? (
+				errorAlert || (
+					<div className="flex flex-col">
+						{[0, 1, 2].map((index) => (
+							<div key={index} className="flex items-center gap-3 py-3">
+								<Skeleton className="size-3.5 shrink-0" variant="circular" />
+								<Skeleton variant="text" className="w-1/3" />
 							</div>
-						)
-					) : chats.length === 0 ? (
-						<>
-							{/* Fills the grid row so the box matches the details panel
-							    beside it. */}
-							<div className="flex flex-1 items-center justify-center rounded-lg border border-dashed px-4 py-8 text-center text-sm text-content-secondary">
-								No chats yet. Every chat will leverage the same settings and
-								history.
-							</div>
-							{errorAlert}
-						</>
-					) : (
-						<>
-							{unpinnedChats.length > 0 && (
-								<ProjectChatRows chats={unpinnedChats} {...rowProps} />
-							)}
-							{errorAlert}
-							{hasNextPage && !error && (
-								<LoadMoreSentinel
-									onLoadMore={onLoadMore}
-									isFetchingNextPage={isFetchingNextPage}
-								/>
-							)}
-						</>
+						))}
+					</div>
+				)
+			) : chats.length === 0 ? (
+				<>
+					<div className="flex flex-1 items-center justify-center rounded-lg border border-dashed px-4 py-8 text-center text-sm text-content-secondary">
+						No chats yet. Every chat will leverage the same settings and
+						history.
+					</div>
+					{errorAlert}
+				</>
+			) : (
+				<>
+					{unpinnedChats.length > 0 && (
+						<ProjectChatRows chats={unpinnedChats} {...rowProps} />
 					)}
-				</ProjectChatsSection>
+					{errorAlert}
+					{hasNextPage && !error && (
+						<LoadMoreSentinel
+							onLoadMore={onLoadMore}
+							isFetchingNextPage={isFetchingNextPage}
+						/>
+					)}
+				</>
 			)}
+		</ProjectChatsSection>
+	);
+
+	return isMobileViewport ? (
+		<div className="flex min-h-0 flex-1 flex-col">
+			<div className="mx-4 mb-1.5 mt-3 flex h-7 shrink-0 items-center">
+				<h2 className="m-0 text-sm font-normal leading-6 text-content-secondary">
+					Chats
+				</h2>
+			</div>
+			<MobileChatListScrollArea active viewportClassName="pb-16">
+				<div className="flex flex-col gap-8 px-4 pb-3">
+					{pinnedSection}
+					{chatsSection}
+				</div>
+			</MobileChatListScrollArea>
+		</div>
+	) : (
+		<div className="flex flex-col gap-8">
+			{pinnedSection}
+			{chatsSection}
 		</div>
 	);
 };

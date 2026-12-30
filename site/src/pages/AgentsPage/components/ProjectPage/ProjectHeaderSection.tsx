@@ -29,11 +29,13 @@ import { ProjectPageHeader } from "./ProjectPageHeader";
 
 type ProjectHeaderSectionProps = {
 	readonly project: ChatProject;
+	readonly hideTitleOnMobile?: boolean;
 };
 
 /** The project page header with its edit and delete actions. */
 export const ProjectHeaderSection: React.FC<ProjectHeaderSectionProps> = ({
 	project,
+	hideTitleOnMobile,
 }) => {
 	const queryClient = useQueryClient();
 	const navigate = useNavigate();
@@ -85,6 +87,7 @@ export const ProjectHeaderSection: React.FC<ProjectHeaderSectionProps> = ({
 		<>
 			<ProjectPageHeader
 				project={project}
+				hideTitleOnMobile={hideTitleOnMobile}
 				actions={
 					hasProjectUpdateOrDeleteAction(project.permissions) && (
 						<DropdownMenu>
