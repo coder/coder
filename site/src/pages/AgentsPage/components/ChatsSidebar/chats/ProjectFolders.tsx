@@ -376,7 +376,7 @@ const ProjectFolder: React.FC<ProjectFolderProps> = ({
 			<ContextMenu>
 				<ContextMenuTrigger asChild>
 					<div
-						className="group relative flex items-center gap-1 rounded-md pl-1 pr-2 text-content-secondary group-data-[drop=unavailable]/project-drop:opacity-50 [@media(hover:hover)]:hover:text-content-primary data-[state=open]:text-content-primary has-data-[state=open]:text-content-primary has-aria-[current=page]:text-content-primary"
+						className="group relative flex items-center gap-1 rounded-md pl-1 text-content-secondary group-data-[drop=unavailable]/project-drop:opacity-50 [@media(hover:hover)]:hover:text-content-primary data-[state=open]:text-content-primary has-data-[state=open]:text-content-primary has-aria-[current=page]:text-content-primary"
 						onPointerEnter={prefetchChatsOnRest}
 						onPointerLeave={cancelPrefetchOnRest}
 					>
@@ -422,7 +422,7 @@ const ProjectFolder: React.FC<ProjectFolderProps> = ({
 							<span
 								aria-hidden="true"
 								className={cn(
-									"pointer-events-none absolute inset-y-0 right-2 flex min-w-6 items-center justify-end gap-1.5",
+									"pointer-events-none absolute inset-y-0 right-1.5 flex min-w-6 items-center justify-end gap-1.5",
 									"text-[13px] text-content-secondary tabular-nums",
 									"group-hover:invisible group-has-focus-visible:invisible group-has-data-[state=open]:invisible",
 								)}
@@ -436,7 +436,12 @@ const ProjectFolder: React.FC<ProjectFolderProps> = ({
 								<Button
 									variant="subtle"
 									size="icon"
-									className="size-6 opacity-0 group-hover:opacity-100 group-has-focus-visible:opacity-100 data-[state=open]:opacity-100"
+									className={cn(
+										"size-6 justify-end pr-1.5 pl-0 opacity-0 group-hover:opacity-100 group-has-focus-visible:opacity-100 data-[state=open]:opacity-100",
+										// Puts the icon in the same 14px slot as the chat rows'
+										// actions trigger and the section header chevrons.
+										"[&>svg]:size-3.5! [&>svg]:p-0",
+									)}
 									aria-label={`Open project actions for ${projectLabel}`}
 									{...preventRowContextMenuProps}
 								>
@@ -471,7 +476,7 @@ const ProjectFolder: React.FC<ProjectFolderProps> = ({
 				</ContextMenuContent>
 			</ContextMenu>
 			{expanded && (
-				<div className="ml-[15.5px] flex flex-col gap-0.5 border-l pl-1.75 pr-2">
+				<div className="ml-[15.5px] flex flex-col gap-0.5 border-l pl-1.75">
 					<ProjectFolderChats
 						projectId={project.id}
 						projectLabel={projectLabel}
