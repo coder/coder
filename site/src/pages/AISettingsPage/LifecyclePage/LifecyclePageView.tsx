@@ -9,7 +9,6 @@ import {
 	AdminChatDebugErrorCaptureSettings,
 	type AdminChatDebugErrorCaptureSettingsProps,
 	AdminChatDebugLoggingSettings,
-	type AdminChatDebugLoggingSettingsProps,
 } from "#/pages/AgentsPage/components/AdminChatDebugLoggingSettings";
 import { AutoArchiveSettings } from "./components/AutoArchiveSettings";
 import { DebugRetentionSettings } from "./components/DebugRetentionSettings";
@@ -61,13 +60,23 @@ export type LifecyclePageViewProps = {
 	>;
 	isSavingAutoArchiveDays: boolean;
 	isSaveAutoArchiveDaysError: boolean;
-	debugLogging: AdminChatDebugLoggingSettingsProps;
+	debugLoggingData: TypesGen.ChatDebugLoggingAdminSettings | undefined;
+	isDebugLoggingLoading: boolean;
+	onSaveDebugLogging: UseMutateFunction<
+		void,
+		Error,
+		TypesGen.UpdateChatDebugLoggingAllowUsersRequest,
+		unknown
+	>;
+	isSavingDebugLogging: boolean;
+	isSaveDebugLoggingError: boolean;
 	debugErrorCapture: Omit<
 		AdminChatDebugErrorCaptureSettingsProps,
 		"debugLoggingSettings"
 	>;
 };
 
+// fallow-ignore-next-line complexity -- the score is the flat list of props each settings section passes through; this view has no branching of its own
 export const LifecyclePageView: React.FC<LifecyclePageViewProps> = ({
 	workspaceTTLData,
 	isWorkspaceTTLLoading,
@@ -93,7 +102,11 @@ export const LifecyclePageView: React.FC<LifecyclePageViewProps> = ({
 	onSaveAutoArchiveDays,
 	isSavingAutoArchiveDays,
 	isSaveAutoArchiveDaysError,
-	debugLogging,
+	debugLoggingData,
+	isDebugLoggingLoading,
+	onSaveDebugLogging,
+	isSavingDebugLogging,
+	isSaveDebugLoggingError,
 	debugErrorCapture,
 }) => {
 	return (
@@ -137,10 +150,16 @@ export const LifecyclePageView: React.FC<LifecyclePageViewProps> = ({
 					isSavingDebugRetentionDays={isSavingDebugRetentionDays}
 					isSaveDebugRetentionDaysError={isSaveDebugRetentionDaysError}
 				/>
-				<AdminChatDebugLoggingSettings {...debugLogging} />
+				<AdminChatDebugLoggingSettings
+					adminSettings={debugLoggingData}
+					isLoadingAdminSetting={isDebugLoggingLoading}
+					onSaveAdminSetting={onSaveDebugLogging}
+					isSavingAdminSetting={isSavingDebugLogging}
+					isSaveAdminSettingError={isSaveDebugLoggingError}
+				/>
 				<AdminChatDebugErrorCaptureSettings
 					{...debugErrorCapture}
-					debugLoggingSettings={debugLogging.adminSettings}
+					debugLoggingSettings={debugLoggingData}
 				/>
 			</div>
 		</div>

@@ -11,7 +11,7 @@ Four layers control whether it runs for a given chat:
 1. **Deployment override.**
 
    Setting `CODER_CHAT_DEBUG_LOGGING_ENABLED=true` (or `--chat-debug-logging-enabled` at server start) forces debug logging on for every chat.
-   The **Let users record full chat debug logs** and **Record full debug logs for my chats** toggles become read-only.
+   The **Let users record full chat debug logs**, **Record unexpected chat errors**, and **Record full debug logs for my chats** toggles become read-only.
 1. **Runtime admin gate.**
 
    With the deployment override unset, the **Let users record full chat debug logs** toggle decides whether users can opt in.

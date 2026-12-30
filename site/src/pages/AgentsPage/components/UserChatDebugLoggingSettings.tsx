@@ -38,8 +38,8 @@ export const UserChatDebugLoggingSettings: React.FC<
 				<div className="mt-0.5! flex-1 text-xs text-content-secondary">
 					{forcedByDeployment ? (
 						<p className="m-0">
-							An administrator has enabled debug logging for every chat in this
-							deployment, so this toggle is locked on.
+							An administrator has enabled full debug logging for every chat in
+							this deployment, so this toggle is locked on.
 						</p>
 					) : (
 						<p className="m-0">

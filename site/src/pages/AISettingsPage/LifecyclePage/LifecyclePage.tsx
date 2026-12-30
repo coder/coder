@@ -92,16 +92,14 @@ const LifecyclePage: React.FC = () => {
 				onSaveAutoArchiveDays={saveAutoArchiveDaysMutation.mutate}
 				isSavingAutoArchiveDays={saveAutoArchiveDaysMutation.isPending}
 				isSaveAutoArchiveDaysError={saveAutoArchiveDaysMutation.isError}
-				debugLogging={{
-					adminSettings: debugLoggingQuery.data,
-					isLoadingAdminSetting: debugLoggingQuery.isLoading,
-					onSaveAdminSetting: saveDebugLoggingMutation.mutate,
-					isSavingAdminSetting: saveDebugLoggingMutation.isPending,
-					isSaveAdminSettingError: saveDebugLoggingMutation.isError,
-				}}
+				debugLoggingData={debugLoggingQuery.data}
+				isDebugLoggingLoading={debugLoggingQuery.isLoading}
+				onSaveDebugLogging={saveDebugLoggingMutation.mutate}
+				isSavingDebugLogging={saveDebugLoggingMutation.isPending}
+				isSaveDebugLoggingError={saveDebugLoggingMutation.isError}
 				debugErrorCapture={{
 					errorCaptureSettings: debugErrorCaptureQuery.data,
-					isLoadErrorCaptureSettingError: debugErrorCaptureQuery.isError,
+					isErrorCaptureSettingLoadError: debugErrorCaptureQuery.isError,
 					onSaveErrorCaptureSetting: saveDebugErrorCaptureMutation.mutate,
 					isSavingErrorCaptureSetting: saveDebugErrorCaptureMutation.isPending,
 					isSaveErrorCaptureSettingError: saveDebugErrorCaptureMutation.isError,

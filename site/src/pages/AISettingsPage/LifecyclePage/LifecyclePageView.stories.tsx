@@ -30,16 +30,14 @@ const baseArgs: LifecyclePageViewProps = {
 	onSaveAutoArchiveDays: fn(),
 	isSavingAutoArchiveDays: false,
 	isSaveAutoArchiveDaysError: false,
-	debugLogging: {
-		adminSettings: undefined,
-		isLoadingAdminSetting: false,
-		onSaveAdminSetting: fn(),
-		isSavingAdminSetting: false,
-		isSaveAdminSettingError: false,
-	},
+	debugLoggingData: undefined,
+	isDebugLoggingLoading: false,
+	onSaveDebugLogging: fn(),
+	isSavingDebugLogging: false,
+	isSaveDebugLoggingError: false,
 	debugErrorCapture: {
 		errorCaptureSettings: { enabled: true },
-		isLoadErrorCaptureSettingError: false,
+		isErrorCaptureSettingLoadError: false,
 		onSaveErrorCaptureSetting: fn(),
 		isSavingErrorCaptureSetting: false,
 		isSaveErrorCaptureSettingError: false,
@@ -462,41 +460,29 @@ export const DebugRetentionInputDisabledWhenToggleOff: Story = {
 
 export const DirtyDebugLoggingToggle: Story = {
 	args: {
-		debugLogging: {
-			...baseArgs.debugLogging,
-			adminSettings: { allow_users: false, forced_by_deployment: false },
-		},
+		debugLoggingData: { allow_users: false, forced_by_deployment: false },
 	},
 };
 
 export const DebugLoggingForcedByDeployment: Story = {
 	parameters: pixelCapture,
 	args: {
-		debugLogging: {
-			...baseArgs.debugLogging,
-			adminSettings: { allow_users: false, forced_by_deployment: true },
-		},
+		debugLoggingData: { allow_users: false, forced_by_deployment: true },
 	},
 };
 
 export const DebugLoggingSaveError: Story = {
 	parameters: pixelCapture,
 	args: {
-		debugLogging: {
-			...baseArgs.debugLogging,
-			adminSettings: { allow_users: false, forced_by_deployment: false },
-			isSaveAdminSettingError: true,
-		},
+		debugLoggingData: { allow_users: false, forced_by_deployment: false },
+		isSaveDebugLoggingError: true,
 	},
 };
 
 export const DebugErrorCaptureOff: Story = {
 	parameters: pixelCapture,
 	args: {
-		debugLogging: {
-			...baseArgs.debugLogging,
-			adminSettings: { allow_users: false, forced_by_deployment: false },
-		},
+		debugLoggingData: { allow_users: false, forced_by_deployment: false },
 		debugErrorCapture: {
 			...baseArgs.debugErrorCapture,
 			errorCaptureSettings: { enabled: false },
@@ -507,10 +493,7 @@ export const DebugErrorCaptureOff: Story = {
 export const DebugErrorCaptureSaveError: Story = {
 	parameters: pixelCapture,
 	args: {
-		debugLogging: {
-			...baseArgs.debugLogging,
-			adminSettings: { allow_users: false, forced_by_deployment: false },
-		},
+		debugLoggingData: { allow_users: false, forced_by_deployment: false },
 		debugErrorCapture: {
 			...baseArgs.debugErrorCapture,
 			isSaveErrorCaptureSettingError: true,
@@ -521,14 +504,11 @@ export const DebugErrorCaptureSaveError: Story = {
 export const DebugErrorCaptureLoadError: Story = {
 	parameters: pixelCapture,
 	args: {
-		debugLogging: {
-			...baseArgs.debugLogging,
-			adminSettings: { allow_users: false, forced_by_deployment: false },
-		},
+		debugLoggingData: { allow_users: false, forced_by_deployment: false },
 		debugErrorCapture: {
 			...baseArgs.debugErrorCapture,
 			errorCaptureSettings: undefined,
-			isLoadErrorCaptureSettingError: true,
+			isErrorCaptureSettingLoadError: true,
 		},
 	},
 };
