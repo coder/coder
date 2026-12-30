@@ -205,14 +205,6 @@ export const MobilePopulatedACL: Story = {
 	},
 };
 
-export const ShortMobilePopulatedACL: Story = {
-	...MobilePopulatedACL,
-	parameters: {
-		...MobilePopulatedACL.parameters,
-		viewport: { defaultViewport: "shortMobile256" },
-	},
-};
-
 export const CurrentUserHidden: Story = {
 	beforeEach: () =>
 		mockDialogRequests({

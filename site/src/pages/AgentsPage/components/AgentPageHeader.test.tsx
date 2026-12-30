@@ -94,7 +94,7 @@ describe("AgentPageHeader mobile navigation", () => {
 		vi.unstubAllGlobals();
 	});
 
-	it("starts a new chat from the Agents menu", async () => {
+	it("navigates to Chats from the mobile Agents section switcher", async () => {
 		const user = userEvent.setup();
 		const { router } = renderWithAuth(
 			<>
@@ -118,12 +118,8 @@ describe("AgentPageHeader mobile navigation", () => {
 		);
 
 		await user.click(await screen.findByRole("button", { name: "Agents" }));
-		await user.keyboard("{Escape}");
-		await user.click(screen.getByRole("link", { name: "Start a new chat" }));
+		await user.click(await screen.findByRole("menuitem", { name: "Chats" }));
 
-		expect(
-			screen.getByRole("status", { name: "Current route" }),
-		).toHaveTextContent(/^\/agents$/);
-		expect(router.state.location.search).toBe("?new=1");
+		expect(router.state.location.pathname).toBe("/agents");
 	});
 });

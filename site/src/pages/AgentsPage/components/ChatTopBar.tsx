@@ -59,7 +59,6 @@ import { useEmbedContext } from "./EmbedContext";
 import { PrStateIcon } from "./GitPanel/GitPanel";
 import { PRMenuLinks, prMenuContentClassName } from "./PRMenuLinks";
 import { RightPanelToggle } from "./RightPanel/RightPanel";
-import { StartNewChatButton } from "./StartNewChatButton";
 import { TopBarActionButton } from "./TopBarActionButton";
 
 type SidebarPanelState = {
@@ -255,7 +254,7 @@ export const ChatTopBar: React.FC<ChatTopBarProps> = ({
 	const hasMultiplePRs = prStatuses.length > 1;
 
 	return (
-		<div className="flex h-12 shrink-0 items-center gap-2 border-b px-4 py-0 sm:h-auto sm:border-b-0 sm:py-1">
+		<div className="flex shrink-0 items-center gap-2 px-4 py-1">
 			{/* Mobile back button */}
 			{!isEmbedded && (
 				<Button
@@ -393,8 +392,7 @@ export const ChatTopBar: React.FC<ChatTopBarProps> = ({
 				)
 			)}
 			{/* Actions area */}
-			<div className="ml-auto flex items-center gap-1 sm:gap-2">
-				<StartNewChatButton show={!isEmbedded} search={location.search} />
+			<div className="flex items-center gap-2">
 				{!isEmbedded && canShareChat && canManage && chat && (
 					<ChatSharingTopBarButton
 						chatId={chat.id}

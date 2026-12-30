@@ -3,16 +3,10 @@ import { EllipsisVerticalIcon } from "lucide-react";
 import type { ChatProject } from "#/api/typesGenerated";
 import { Button } from "#/components/Button/Button";
 import { MockChatProject } from "#/testHelpers/entities";
-import { pixelWithPhone } from "#/testHelpers/pixel";
 import { ProjectPageHeader } from "./ProjectPageHeader";
 
 const actions = (
-	<Button
-		variant="subtle"
-		size="icon"
-		aria-label="Project actions"
-		className="size-7 md:size-8"
-	>
+	<Button variant="subtle" size="icon" aria-label="Project actions">
 		<EllipsisVerticalIcon />
 	</Button>
 );
@@ -27,7 +21,7 @@ const meta: Meta<typeof ProjectPageHeader> = {
 	component: ProjectPageHeader,
 	decorators: [
 		(Story) => (
-			<div className="max-w-5xl p-6 max-sm:p-0">
+			<div className="max-w-5xl p-6">
 				<Story />
 			</div>
 		),
@@ -46,9 +40,5 @@ export const Default: Story = {};
 export const LongName: Story = {
 	args: {
 		project: mockProjectWithLongName,
-	},
-	parameters: {
-		viewport: { defaultViewport: "iphone12" },
-		pixel: { matrix: pixelWithPhone },
 	},
 };

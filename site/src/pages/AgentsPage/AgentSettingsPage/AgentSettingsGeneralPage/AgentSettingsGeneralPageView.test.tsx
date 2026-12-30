@@ -43,30 +43,6 @@ describe("AgentSettingsGeneralPageView", () => {
 		});
 	});
 
-	it("calls the chat preference handlers when toggling the settings", async () => {
-		vi.spyOn(API, "getUserPreferenceSettings").mockResolvedValue(
-			MockUserPreferenceSettings,
-		);
-		const onToggleChime = vi.fn();
-		const onToggleNotifications = vi.fn(async () => undefined);
-		const user = userEvent.setup();
-
-		render(
-			<Default
-				onToggleChime={onToggleChime}
-				onToggleNotifications={onToggleNotifications}
-			/>,
-		);
-
-		await user.click(screen.getByRole("switch", { name: "Completion chime" }));
-		await user.click(
-			screen.getByRole("switch", { name: "Push notifications" }),
-		);
-
-		expect(onToggleChime).toHaveBeenCalledTimes(1);
-		expect(onToggleNotifications).toHaveBeenCalledTimes(1);
-	});
-
 	it("calls onSaveUserDebugLogging when toggling personal chat debug logging", async () => {
 		vi.spyOn(API, "getUserPreferenceSettings").mockResolvedValue(
 			MockUserPreferenceSettings,
