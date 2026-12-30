@@ -338,6 +338,8 @@ func (c *Cleaner) record(ctx context.Context, share endedShare, now time.Time) {
 		slog.F("cause", CauseExpired),
 		slog.F("expires_at", share.expiresAt),
 		slog.F("removal_delay", now.Sub(share.expiresAt).String()),
+		// The request logger already uses request_id for the HTTP request.
+		slog.F("access_request_id", share.requestID),
 	)
 	audit.BackgroundAudit(ctx, &audit.BackgroundAuditParams[database.WorkspaceTable]{
 		Audit:          *c.auditor.Load(),
