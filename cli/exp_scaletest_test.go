@@ -3,6 +3,7 @@ package cli_test
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -13,6 +14,7 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"cdr.dev/slog/v3/sloggers/slogtest"
@@ -313,6 +315,72 @@ func TestScaleTestWorkspaceTraffic_TargetWorkspaces(t *testing.T) {
 	clitest.SetupConfig(t, client, root)
 	err := inv.WithContext(ctx).Run()
 	require.ErrorContains(t, err, "invalid target workspaces \"0:0\": start and end cannot be equal")
+}
+
+func TestScaleTestWorkspaceTraffic_SkipsNonRunningWorkspaces(t *testing.T) {
+	t.Parallel()
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var response any
+		status := http.StatusOK
+		switch r.URL.Path {
+		case "/api/v2/users/me":
+			response = codersdk.User{Roles: []codersdk.SlimRole{{Name: "owner"}}}
+		case "/api/v2/deployment/config":
+			response = struct{}{}
+		case "/api/v2/workspaces":
+			page := codersdk.WorkspacesResponse{}
+			if r.URL.Query().Get("offset") == "" {
+				page.Workspaces = []codersdk.Workspace{
+					{Name: "scaletest-stopped", LatestBuild: codersdk.WorkspaceBuild{Status: codersdk.WorkspaceStatusStopped}},
+					{Name: "scaletest-running", LatestBuild: codersdk.WorkspaceBuild{Status: codersdk.WorkspaceStatusRunning}},
+				}
+			}
+			response = page
+		case "/api/v2/applications/host":
+			// Stop before starting traffic against the running workspace.
+			status = http.StatusServiceUnavailable
+			response = codersdk.Response{Message: "app host unavailable in test"}
+		default:
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(status)
+		assert.NoError(t, json.NewEncoder(w).Encode(response))
+	}))
+	t.Cleanup(server.Close)
+
+	serverURL, err := url.Parse(server.URL)
+	require.NoError(t, err)
+	client := codersdk.New(serverURL)
+
+	for _, tc := range []struct {
+		name      string
+		target    string
+		wantError string
+	}{
+		{name: "stopped only", target: "0:1", wantError: "no running scaletest workspaces in the selected range"},
+		{name: "mixed", target: "0:2", wantError: "app host unavailable in test"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			ctx, cancel := context.WithTimeout(context.Background(), testutil.WaitMedium)
+			defer cancel()
+			inv, root := clitest.New(t, "exp", "scaletest", "workspace-traffic",
+				"--target-workspaces", tc.target,
+				"--scaletest-prometheus-address", "127.0.0.1:0",
+			)
+			clitest.SetupConfig(t, client, root)
+			var stderr bytes.Buffer
+			inv.Stderr = &stderr
+
+			err := inv.WithContext(ctx).Run()
+			require.ErrorContains(t, err, tc.wantError)
+			require.Contains(t, stderr.String(), "skipped 1 workspace(s) that are not running")
+		})
+	}
 }
 
 // This test just validates that the CLI command accepts its known arguments.
