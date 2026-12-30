@@ -48,31 +48,18 @@ func parseBaseURL(baseURL string) (*url.URL, bool) {
 	return parsed, true
 }
 
-// AddThoughtSignaturesToLatestTurn patches only the current turn because
-// completed tool-call/result pairs from earlier turns are not validated by
-// Google as active function calls.
-func AddThoughtSignaturesToLatestTurn(payload map[string]any) bool {
+// AddThoughtSignatures patches the tool calls of every turn. Google validates
+// only the current turn, but Gemini caches prompts by prefix: signing only the
+// current turn would change the previous turn's messages as soon as the user
+// replies, and the whole turn would be billed as uncached input again.
+func AddThoughtSignatures(payload map[string]any) bool {
 	messages, ok := payload["messages"].([]any)
 	if !ok {
 		return false
 	}
 
-	currentTurnStart := -1
-	for i, raw := range messages {
-		message, ok := raw.(map[string]any)
-		if !ok {
-			continue
-		}
-		if role, _ := message["role"].(string); role == "user" {
-			currentTurnStart = i
-		}
-	}
-	if currentTurnStart == -1 {
-		return false
-	}
-
 	changed := false
-	for _, raw := range messages[currentTurnStart+1:] {
+	for _, raw := range messages {
 		message, ok := raw.(map[string]any)
 		if !ok || !isAssistantRole(message["role"]) {
 			continue

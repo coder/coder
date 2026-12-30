@@ -41,7 +41,7 @@ func TestShouldPatchGoogleUpstreamRequest(t *testing.T) {
 	}
 }
 
-func TestAddThoughtSignaturesToLatestTurn(t *testing.T) {
+func TestAddThoughtSignatures(t *testing.T) {
 	t.Parallel()
 
 	payload := decodePayload(t, []byte(`{
@@ -63,13 +63,13 @@ func TestAddThoughtSignaturesToLatestTurn(t *testing.T) {
 		]
 	}`))
 
-	require.True(t, googleopenai.AddThoughtSignaturesToLatestTurn(payload))
-	require.Empty(t, thoughtSignature(t, payload, 1, 0), "previous turns should stay unchanged")
+	require.True(t, googleopenai.AddThoughtSignatures(payload))
+	require.Equal(t, googleopenai.DummyThoughtSignature, thoughtSignature(t, payload, 1, 0), "an unsigned earlier turn would break the prompt cache")
 	require.Equal(t, googleopenai.DummyThoughtSignature, thoughtSignature(t, payload, 4, 0))
 	require.Equal(t, googleopenai.DummyThoughtSignature, thoughtSignature(t, payload, 4, 1))
 }
 
-func TestAddThoughtSignaturesToLatestTurnPreservesRealSignature(t *testing.T) {
+func TestAddThoughtSignaturesPreservesRealSignature(t *testing.T) {
 	t.Parallel()
 
 	payload := decodePayload(t, []byte(`{
@@ -87,7 +87,7 @@ func TestAddThoughtSignaturesToLatestTurnPreservesRealSignature(t *testing.T) {
 		]
 	}`))
 
-	require.False(t, googleopenai.AddThoughtSignaturesToLatestTurn(payload))
+	require.False(t, googleopenai.AddThoughtSignatures(payload))
 	require.Equal(t, "real-signature", thoughtSignature(t, payload, 1, 0))
 }
 
