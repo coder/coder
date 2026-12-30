@@ -4974,7 +4974,7 @@ const docTemplate = `{
         },
         "/api/v2/chats/config/user-debug-logging": {
             "get": {
-                "description": "Returns whether chat debug logging is on for you, whether you can change it, and whether the deployment forces it on.\nUse it to decide whether to show a debug logging toggle.",
+                "description": "Returns your own chat debug logging setting, whether you can change it, and whether the deployment forces debug logging on.\nIt doesn't report an administrator override for you or your chats.\nUse it to decide whether to show a debug logging toggle.",
                 "produces": [
                     "application/json"
                 ],
@@ -4998,7 +4998,7 @@ const docTemplate = `{
                 ]
             },
             "put": {
-                "description": "Turns chat debug logging on or off for your own chats.\nIt returns ` + "`" + `403` + "`" + ` unless an administrator allowed user opt-in with ` + "`" + `PUT /api/v2/chats/config/debug-logging` + "`" + `, and ` + "`" + `409` + "`" + ` while the deployment forces debug logging on.",
+                "description": "Turns your own chat debug logging setting on or off.\nAn administrator override for you or one of your chats still records full debug logs while your setting is off.\nIt returns ` + "`" + `403` + "`" + ` unless an administrator allowed user opt-in with ` + "`" + `PUT /api/v2/chats/config/debug-logging` + "`" + `, and ` + "`" + `409` + "`" + ` while the deployment forces debug logging on.",
                 "consumes": [
                     "application/json"
                 ],
@@ -5768,7 +5768,7 @@ const docTemplate = `{
                 ]
             },
             "put": {
-                "description": "Turns full debug logging on or off for one chat, regardless of the chat owner's setting and whether users may opt in.\nRequires permission to update deployment configuration. It returns ` + "`" + `409` + "`" + ` while ` + "`" + `--chat-debug-logging-enabled` + "`" + ` forces debug logging on.",
+                "description": "Turns an administrator override on or off for one chat. While the override is on, full debug logging runs for the chat regardless of the chat owner's setting and whether users may opt in.\nTurning the override off doesn't turn off debug logging that the owner's setting or a user override turns on.\nRequires permission to update deployment configuration. It returns ` + "`" + `409` + "`" + ` while ` + "`" + `--chat-debug-logging-enabled` + "`" + ` forces debug logging on.",
                 "consumes": [
                     "application/json"
                 ],
@@ -15912,7 +15912,7 @@ const docTemplate = `{
                 ]
             },
             "put": {
-                "description": "Turns full chat debug logging on or off for all of the user's chats, regardless of the user's own setting and whether users may opt in.\nRequires permission to update deployment configuration. It returns ` + "`" + `409` + "`" + ` while ` + "`" + `--chat-debug-logging-enabled` + "`" + ` forces debug logging on.",
+                "description": "Turns an administrator override on or off for all of the user's chats. While the override is on, full chat debug logging runs for the user's chats regardless of the user's own setting and whether users may opt in.\nTurning the override off doesn't turn off debug logging that the user's own setting turns on.\nRequires permission to update deployment configuration. It returns ` + "`" + `409` + "`" + ` while ` + "`" + `--chat-debug-logging-enabled` + "`" + ` forces debug logging on.",
                 "consumes": [
                     "application/json"
                 ],

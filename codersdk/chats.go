@@ -1512,8 +1512,9 @@ type ChatDebugLoggingAdminSettings struct {
 	ForcedByDeployment bool `json:"forced_by_deployment"`
 }
 
-// UserChatDebugLoggingSettings describes whether debug logging is
-// active for the current user and whether the user may control it.
+// UserChatDebugLoggingSettings describes the current user's own debug
+// logging setting and whether the user may control it. It does not
+// reflect administrator overrides.
 type UserChatDebugLoggingSettings struct {
 	DebugLoggingEnabled bool `json:"debug_logging_enabled"`
 	UserToggleAllowed   bool `json:"user_toggle_allowed"`
