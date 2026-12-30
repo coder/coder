@@ -1,3 +1,4 @@
+import { cn } from "cn";
 import { useState } from "react";
 import { useQuery } from "react-query";
 import { getErrorMessage } from "#/api/errors";
@@ -10,6 +11,7 @@ import {
 	DropdownMenuSeparator,
 	DropdownMenuTrigger,
 } from "#/components/DropdownMenu/DropdownMenu";
+import { useMediaQuery } from "#/hooks/useMediaQuery";
 import { useFeatureVisibility } from "#/modules/dashboard/useFeatureVisibility";
 import { SeverityBadge, severityIndicators } from "./severityIndicators";
 import { UserDropdownAISpend } from "./UserDropdownAISpend";
@@ -25,7 +27,7 @@ type UserDropdownProps = {
 	codernautsEnabled?: boolean;
 	onSignOut: () => void;
 	canViewLicenses: boolean;
-	avatarSize: "sm" | "lg";
+	avatarSize: "sm" | "lg" | "responsive";
 };
 
 export const UserDropdown: React.FC<UserDropdownProps> = ({
@@ -38,6 +40,8 @@ export const UserDropdown: React.FC<UserDropdownProps> = ({
 	avatarSize,
 }) => {
 	const aibridgeVisible = Boolean(useFeatureVisibility().aibridge);
+	const { menuSupportLinks, triggerAvatarSize, triggerClassName } =
+		useResponsiveUserDropdownProps(supportLinks, avatarSize);
 	const siteWideQuery = useQuery({
 		...meAISpend(),
 		enabled: aibridgeVisible,
@@ -58,27 +62,30 @@ export const UserDropdown: React.FC<UserDropdownProps> = ({
 			)
 		: undefined;
 	const spend = menuSpend?.spend ?? null;
-	const error = menuSpend?.orgSelection
-		? byOrganizationQuery.error
-		: siteWideQuery.error;
+	const error = getSpendError(
+		menuSpend,
+		byOrganizationQuery.error,
+		siteWideQuery.error,
+	);
 	const indicator = severityIndicators[getSpendSeverity(spend)];
 
 	return (
 		<DropdownMenu>
 			<DropdownMenuTrigger asChild>
-				<button
-					type="button"
-					className="relative bg-transparent cursor-pointer p-0"
-				>
+				<button type="button" className={triggerClassName}>
 					<UserDropdownTriggerContent
 						user={user}
-						avatarSize={avatarSize}
+						avatarSize={triggerAvatarSize}
 						indicator={indicator}
 					/>
 				</button>
 			</DropdownMenuTrigger>
 
-			<DropdownMenuContent align="end" className="w-65">
+			<DropdownMenuContent
+				tabIndex={0}
+				align="end"
+				className="w-65 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-content-link"
+			>
 				<UserDropdownContent
 					user={user}
 					buildInfo={buildInfo}
@@ -115,7 +122,7 @@ export const UserDropdown: React.FC<UserDropdownProps> = ({
 							</>
 						)
 					}
-					supportLinks={supportLinks}
+					supportLinks={menuSupportLinks}
 					codernautsEnabled={codernautsEnabled}
 					onSignOut={onSignOut}
 					trialCta={
@@ -126,6 +133,41 @@ export const UserDropdown: React.FC<UserDropdownProps> = ({
 		</DropdownMenu>
 	);
 };
+
+const getSpendError = (
+	menuSpend: ReturnType<typeof getUserMenuSpend>,
+	organizationError: unknown,
+	siteWideError: unknown,
+) => (menuSpend?.orgSelection ? organizationError : siteWideError);
+
+const useResponsiveUserDropdownProps = (
+	supportLinks: readonly TypesGen.LinkConfig[],
+	avatarSize: UserDropdownProps["avatarSize"],
+) => {
+	const isDesktop = useMediaQuery("(min-width: 768px)");
+	const isSmallAvatar = isSmallUserDropdownAvatar(avatarSize, isDesktop);
+	const triggerAvatarSize: "sm" | "lg" = isSmallAvatar ? "sm" : "lg";
+
+	return {
+		menuSupportLinks: getMenuSupportLinks(supportLinks, isDesktop),
+		triggerAvatarSize,
+		triggerClassName: cn(
+			"relative bg-transparent cursor-pointer p-0",
+			isSmallAvatar &&
+				"size-6 rounded-sm focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-content-link",
+		),
+	};
+};
+
+const getMenuSupportLinks = (
+	supportLinks: readonly TypesGen.LinkConfig[],
+	isDesktop: boolean,
+) => supportLinks.filter((link) => !isDesktop || link.location !== "navbar");
+
+const isSmallUserDropdownAvatar = (
+	avatarSize: UserDropdownProps["avatarSize"],
+	isDesktop: boolean,
+) => avatarSize === "sm" || (avatarSize === "responsive" && !isDesktop);
 
 type UserDropdownTriggerContentProps = {
 	user: TypesGen.User;
@@ -141,7 +183,12 @@ const UserDropdownTriggerContent: React.FC<UserDropdownTriggerContentProps> = ({
 	indicator,
 }) => (
 	<>
-		<Avatar fallback={user.username} src={user.avatar_url} size={avatarSize} />
+		<Avatar
+			fallback={user.username}
+			src={user.avatar_url}
+			size={avatarSize}
+			className={avatarSize === "sm" ? "rounded-sm" : undefined}
+		/>
 		<span className="sr-only">
 			{indicator ? `User menu. ${indicator.label}` : "User menu"}
 		</span>

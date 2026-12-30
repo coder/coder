@@ -30,6 +30,14 @@ export const Mobile: Story = {
 	},
 };
 
+export const MobileTwoDigitUnread: Story = {
+	...Mobile,
+	args: {
+		...Mobile.args,
+		unreadCount: 24,
+	},
+};
+
 export const BadgeTransition: Story = {
 	render: function BadgeTransitionStory() {
 		const [count, setCount] = useState(0);
