@@ -22,3 +22,11 @@ export const Preview: Story = {
 		backgroundColor: "#4cd473",
 	},
 };
+
+export const WithLink: Story = {
+	args: {
+		message:
+			"Scheduled maintenance **Saturday 02:00 to 04:00 UTC**. [Status page](https://status.example.com)",
+		backgroundColor: "#004852",
+	},
+};

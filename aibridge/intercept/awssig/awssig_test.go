@@ -9,9 +9,12 @@ import (
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"golang.org/x/xerrors"
 
 	"github.com/coder/coder/v2/aibridge/intercept/awssig"
+	"github.com/coder/coder/v2/aibridge/utils"
 )
 
 var testCreds = aws.CredentialsProviderFunc(func(context.Context) (aws.Credentials, error) {
@@ -68,14 +71,15 @@ func TestSignMiddlewareService(t *testing.T) {
 	}
 }
 
-// TestSignMiddlewareRestoresBody verifies the request body survives the hashing
-// read, so the upstream receives the payload that was signed.
+// TestSignMiddlewareRestoresBody verifies the upstream receives the payload
+// and the signed content length even when the original request is chunked.
 func TestSignMiddlewareRestoresBody(t *testing.T) {
 	t.Parallel()
 
 	const payload = `{"hello":"world"}`
 
-	var gotBody string
+	var gotBody, gotAuth string
+	var gotLength int64
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, err := io.ReadAll(r.Body)
 		if err != nil {
@@ -83,6 +87,8 @@ func TestSignMiddlewareRestoresBody(t *testing.T) {
 			return
 		}
 		gotBody = string(body)
+		gotAuth = r.Header.Get("Authorization")
+		gotLength = r.ContentLength
 		w.WriteHeader(http.StatusOK)
 	}))
 	defer upstream.Close()
@@ -90,8 +96,10 @@ func TestSignMiddlewareRestoresBody(t *testing.T) {
 	//nolint:bodyclose // the caller below closes the response returned by the middleware.
 	mw := awssig.SignMiddleware(testCreds, "us-east-1", "aws-external-anthropic")
 
-	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, upstream.URL, strings.NewReader(payload))
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, upstream.URL, strings.NewReader(payload))
 	require.NoError(t, err)
+	req.ContentLength = -1
+	req.TransferEncoding = []string{"chunked"}
 
 	resp, err := mw(req, func(r *http.Request) (*http.Response, error) {
 		return upstream.Client().Do(r)
@@ -101,6 +109,103 @@ func TestSignMiddlewareRestoresBody(t *testing.T) {
 	_, _ = io.Copy(io.Discard, resp.Body)
 
 	require.Equal(t, payload, gotBody)
+	require.Contains(t, gotAuth, "content-length")
+	require.EqualValues(t, len(payload), gotLength)
+}
+
+type closeCountingBody struct {
+	io.Reader
+	closes int
+}
+
+func (b *closeCountingBody) Close() error {
+	b.closes++
+	return nil
+}
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(req *http.Request) (*http.Response, error) {
+	return f(req)
+}
+
+// TestRoundTrip verifies the transport contract shared by the provider
+// transports: the body is closed exactly once whether or not the middleware
+// forwards the request, and the caller's request is left unchanged.
+func TestRoundTrip(t *testing.T) {
+	t.Parallel()
+
+	innerErr := xerrors.New("inner transport failed")
+	outerErr := xerrors.New("middleware failed")
+
+	cases := []struct {
+		name            string
+		innerErr        error
+		mw              utils.SDKMiddleware
+		wantErr         error
+		wantInnerCalled bool
+	}{
+		{
+			name:     "middleware_fails",
+			innerErr: innerErr,
+			mw: func(req *http.Request, _ utils.SDKMiddlewareNext) (*http.Response, error) {
+				req.Header.Set("Authorization", "secret")
+				return nil, outerErr
+			},
+			wantErr:         outerErr,
+			wantInnerCalled: false,
+		},
+		{
+			name:     "inner_fails",
+			innerErr: innerErr,
+			mw: func(req *http.Request, next utils.SDKMiddlewareNext) (*http.Response, error) {
+				req.Header.Set("Authorization", "secret")
+				return next(req)
+			},
+			wantErr:         innerErr,
+			wantInnerCalled: true,
+		},
+		{
+			name: "success",
+			mw: func(req *http.Request, next utils.SDKMiddlewareNext) (*http.Response, error) {
+				req.Header.Set("Authorization", "secret")
+				return next(req)
+			},
+			wantInnerCalled: true,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			innerCalled := false
+			inner := roundTripFunc(func(req *http.Request) (*http.Response, error) {
+				innerCalled = true
+				assert.Equal(t, "secret", req.Header.Get("Authorization"))
+				assert.NoError(t, req.Body.Close())
+				if tc.innerErr != nil {
+					return nil, tc.innerErr
+				}
+				return &http.Response{StatusCode: http.StatusOK, Body: http.NoBody}, nil
+			})
+			body := &closeCountingBody{Reader: strings.NewReader("request")}
+			req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "https://aws.example.com", body)
+
+			resp, err := awssig.RoundTrip(inner, req, tc.mw)
+			if resp != nil {
+				defer resp.Body.Close()
+			}
+			require.ErrorIs(t, err, tc.wantErr)
+			if tc.wantErr == nil {
+				require.NotNil(t, resp)
+				require.Equal(t, http.StatusOK, resp.StatusCode)
+			}
+			require.Equal(t, tc.wantInnerCalled, innerCalled)
+			require.Equal(t, 1, body.closes)
+			require.Empty(t, req.Header.Get("Authorization"), "caller's request must not be modified")
+		})
+	}
 }
 
 // TestAppendPRMUserAgent verifies the Bedrock attribution marker is appended to
@@ -161,6 +266,32 @@ func TestBearerMiddleware(t *testing.T) {
 	require.JSONEq(t, body, capturedBody)
 }
 
+// TestMantleAuthMiddlewareBearerSkipsAWSCredentials verifies a user token
+// authenticates a Mantle request without resolving deployment AWS credentials,
+// which a BYOK request must not depend on.
+func TestMantleAuthMiddlewareBearerSkipsAWSCredentials(t *testing.T) {
+	t.Parallel()
+
+	const token = "user-bedrock-api-key" //nolint:gosec // G101: test-only fake credential.
+
+	creds := aws.CredentialsProviderFunc(func(context.Context) (aws.Credentials, error) {
+		t.Fatal("bearer auth should not look up AWS credentials")
+		return aws.Credentials{}, nil
+	})
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost,
+		"https://bedrock-mantle.us-east-1.api.aws/anthropic/v1/messages", nil)
+
+	var gotAuth string
+	resp, err := awssig.MantleAuthMiddleware(creds, "us-east-1", token)(req, func(r *http.Request) (*http.Response, error) {
+		gotAuth = r.Header.Get("Authorization")
+		return &http.Response{StatusCode: http.StatusOK, Body: http.NoBody}, nil
+	})
+	require.NoError(t, err)
+	defer resp.Body.Close()
+
+	require.Equal(t, "Bearer "+token, gotAuth)
+}
+
 func TestBaseURLForModel(t *testing.T) {
 	t.Parallel()
 
@@ -194,6 +325,9 @@ func TestBaseURLForModel(t *testing.T) {
 
 		// Non-vendor path segments survive trimming.
 		{name: "proxy prefix preserved", base: "https://proxy.example.com/mantle", model: "openai.gpt-5.4", want: "https://proxy.example.com/mantle/openai/v1"},
+		{name: "escaped prefix preserved", base: "https://proxy.example.com/tenant%2Fone/anthropic", model: "openai.gpt-5.4", want: "https://proxy.example.com/tenant%2Fone/openai/v1"},
+		{name: "query and fragment preserved", base: "https://proxy.example.com/mantle/anthropic?proxy=1#endpoint", model: "openai.gpt-5.4", want: "https://proxy.example.com/mantle/openai/v1?proxy=1#endpoint"},
+		{name: "only one vendor segment trimmed", base: "https://proxy.example.com/openai/anthropic", model: "openai.gpt-5.4", want: "https://proxy.example.com/openai/openai/v1"},
 
 		{name: "invalid base URL", base: "://not-a-url", model: "openai.gpt-5.4", wantErr: true},
 	}

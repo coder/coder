@@ -380,8 +380,8 @@ export const ChatTreeNode: React.FC<ChatTreeNodeProps> = ({
 							isOpenFromLinkFocus={projectNoteLink.isNoteOpenFromFocus}
 						/>
 					)}
-					<div className="relative my-1 flex w-7 shrink-0 flex-col items-end self-stretch">
-						<div className="flex h-6 w-7 shrink-0 items-center justify-end">
+					<div className="relative my-1 flex w-3.5 shrink-0 flex-col items-end self-stretch">
+						<div className="flex h-6 w-3.5 shrink-0 items-center justify-end">
 							{isArchivingThisChat ? (
 								<Spinner
 									className="h-3.5 w-3.5 text-content-secondary"
@@ -422,13 +422,15 @@ export const ChatTreeNode: React.FC<ChatTreeNodeProps> = ({
 									size="icon"
 									variant="subtle"
 									className={cn(
-										"absolute inset-0 flex h-6 w-7 min-w-0 justify-end rounded-none px-0 opacity-0 text-content-secondary hover:text-content-primary [@media(hover:hover)]:group-hover:opacity-100 group-has-focus-visible:opacity-100 data-[state=open]:opacity-100 group-data-[state=open]:opacity-100",
+										"absolute top-0 -right-1.5 flex h-6 w-6 min-w-0 justify-end rounded-none pr-1.5 pl-0 opacity-0 text-content-secondary hover:text-content-primary [@media(hover:hover)]:group-hover:opacity-100 group-has-focus-visible:opacity-100 data-[state=open]:opacity-100 group-data-[state=open]:opacity-100",
+										// Matches the unread dot's 14px slot so both share a center.
+										"[&>svg]:size-3.5! [&>svg]:p-0",
 										isActiveChat && "opacity-100",
 									)}
 									aria-label={`Open actions for ${chat.title}`}
 									{...preventRowContextMenuProps}
 								>
-									<EllipsisVerticalIcon className="size-3.5" />
+									<EllipsisVerticalIcon />
 								</Button>
 							</ChatActionsMenu>
 						)}

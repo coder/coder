@@ -729,7 +729,7 @@ func TestResponsesStreamingRelaysWithoutInjectedTools(t *testing.T) {
 				req, err := http.NewRequestWithContext(ctx, http.MethodPost, bridgeServer.URL+pathOpenAIResponses, bytes.NewReader(fix.Request()))
 				require.NoError(t, err)
 				req.Header.Set("Content-Type", "application/json")
-				resp, err := http.DefaultClient.Do(req)
+				resp, err := bridgeServer.Client().Do(req)
 				require.NoError(t, err, "bridge did not relay headers while upstream was mid-stream")
 				defer resp.Body.Close()
 				require.Equal(t, http.StatusOK, resp.StatusCode)
@@ -990,7 +990,7 @@ func TestClientAndConnectionError(t *testing.T) {
 			t.Cleanup(cancel)
 
 			// tc.addr may be an intentionally invalid URL; use withCustomProvider.
-			cfg := openAICfg(tc.addr, apiKey)
+			cfg := openAICfg(tc.addr, testutil.NewHTTPClient(t), apiKey)
 			bridgeServer := newBridgeTestServer(ctx, t, tc.addr, withCustomProvider(provider.NewOpenAI(cfg)))
 
 			reqBytes := responsesRequestBytes(t, tc.streaming)
@@ -1087,7 +1087,7 @@ func TestUpstreamError(t *testing.T) {
 				}))
 				t.Cleanup(upstream.Close)
 
-				cfg := openAICfg(upstream.URL, apiKey)
+				cfg := openAICfg(upstream.URL, upstream.Client(), apiKey)
 				bridgeServer := newBridgeTestServer(ctx, t, upstream.URL, withCustomProvider(provider.NewOpenAI(cfg)), withProxyMode(proxy))
 
 				reqBytes := responsesRequestBytes(t, tc.streaming)

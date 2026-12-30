@@ -13,6 +13,7 @@ import (
 	"golang.org/x/xerrors"
 
 	"github.com/coder/coder/v2/aibridge/config"
+	"github.com/coder/coder/v2/aibridge/intercept/messages"
 )
 
 // awsSessionName is the STS role session name attached to AssumeRole calls.
@@ -139,6 +140,22 @@ func buildAWSCredentials(ctx context.Context, spec awsCredentialSpec) (aws.Confi
 	// AWS_DEFAULT_REGION, shared config, or IMDS).
 	base.Credentials = credsProvider
 	return base, nil
+}
+
+// buildBedrockRuntime validates the provider after the AWS SDK has resolved
+// the region. Credentials are cached and only fetched on first use.
+func buildBedrockRuntime(ctx context.Context, cfg config.AWSBedrock) (*messages.BedrockRuntime, error) {
+	awsCfg, err := buildBedrockCredentials(ctx, cfg)
+	if err != nil {
+		return nil, xerrors.Errorf("build bedrock credentials: %w", err)
+	}
+	if cfg.Region == "" {
+		cfg.Region = awsCfg.Region
+	}
+	if err := cfg.Validate(); err != nil {
+		return nil, xerrors.Errorf("bedrock config: %w", err)
+	}
+	return messages.NewBedrockRuntime(cfg, awsCfg.Credentials), nil
 }
 
 // buildBedrockCredentials resolves the AWS credentials used to sign Bedrock

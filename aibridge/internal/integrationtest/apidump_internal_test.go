@@ -31,15 +31,15 @@ const osSep = string(filepath.Separator)
 func TestAPIDump(t *testing.T) {
 	t.Parallel()
 
-	anthropicFunc := func(addr, dumpDir string, pool *keypool.Pool) aibridge.Provider {
-		cfg := anthropicCfgWithAPIDump(addr, apiKey, dumpDir)
+	anthropicFunc := func(upstream *httptest.Server, dumpDir string, pool *keypool.Pool) aibridge.Provider {
+		cfg := anthropicCfgWithAPIDump(upstream, apiKey, dumpDir)
 		if pool != nil {
 			cfg.KeyPool = pool
 		}
 		return aibridgetest.NewAnthropicProvider(t, cfg, nil)
 	}
-	openAIFunc := func(addr, dumpDir string, pool *keypool.Pool) aibridge.Provider {
-		cfg := openaiCfgWithAPIDump(addr, apiKey, dumpDir)
+	openAIFunc := func(upstream *httptest.Server, dumpDir string, pool *keypool.Pool) aibridge.Provider {
+		cfg := openaiCfgWithAPIDump(upstream, apiKey, dumpDir)
 		if pool != nil {
 			cfg.KeyPool = pool
 		}
@@ -49,7 +49,7 @@ func TestAPIDump(t *testing.T) {
 	cases := []struct {
 		name              string
 		fixture           []byte
-		providerFunc      func(addr, dumpDir string, pool *keypool.Pool) aibridge.Provider
+		providerFunc      func(upstream *httptest.Server, dumpDir string, pool *keypool.Pool) aibridge.Provider
 		path              string
 		headers           http.Header
 		expectProviderDir string
@@ -83,8 +83,8 @@ func TestAPIDump(t *testing.T) {
 		{
 			name:    "copilot_chat_completions",
 			fixture: fixtures.OaiChatSimple,
-			providerFunc: func(addr, dumpDir string, _ *keypool.Pool) aibridge.Provider {
-				return provider.NewCopilot(config.Copilot{BaseURL: addr, APIDumpDir: dumpDir})
+			providerFunc: func(upstream *httptest.Server, dumpDir string, _ *keypool.Pool) aibridge.Provider {
+				return provider.NewCopilot(config.Copilot{BaseURL: upstream.URL, HTTPClient: upstream.Client(), APIDumpDir: dumpDir})
 			},
 			path:              pathCopilotChatCompletions,
 			headers:           http.Header{"Authorization": {"Bearer test-copilot-token"}},
@@ -93,8 +93,8 @@ func TestAPIDump(t *testing.T) {
 		{
 			name:    "copilot_responses",
 			fixture: fixtures.OaiResponsesBlockingSimple,
-			providerFunc: func(addr, dumpDir string, _ *keypool.Pool) aibridge.Provider {
-				return provider.NewCopilot(config.Copilot{BaseURL: addr, APIDumpDir: dumpDir})
+			providerFunc: func(upstream *httptest.Server, dumpDir string, _ *keypool.Pool) aibridge.Provider {
+				return provider.NewCopilot(config.Copilot{BaseURL: upstream.URL, HTTPClient: upstream.Client(), APIDumpDir: dumpDir})
 			},
 			path:              pathCopilotResponses,
 			headers:           http.Header{"Authorization": {"Bearer test-copilot-token"}},
@@ -103,10 +103,11 @@ func TestAPIDump(t *testing.T) {
 		{
 			name:    "copilot_custom_name_chat_completions",
 			fixture: fixtures.OaiChatSimple,
-			providerFunc: func(addr, dumpDir string, _ *keypool.Pool) aibridge.Provider {
+			providerFunc: func(upstream *httptest.Server, dumpDir string, _ *keypool.Pool) aibridge.Provider {
 				return provider.NewCopilot(config.Copilot{
 					Name:       "copilot-business",
-					BaseURL:    addr,
+					BaseURL:    upstream.URL,
+					HTTPClient: upstream.Client(),
 					APIDumpDir: dumpDir,
 				})
 			},
@@ -117,10 +118,11 @@ func TestAPIDump(t *testing.T) {
 		{
 			name:    "copilot_custom_name_responses",
 			fixture: fixtures.OaiChatSimple,
-			providerFunc: func(addr, dumpDir string, _ *keypool.Pool) aibridge.Provider {
+			providerFunc: func(upstream *httptest.Server, dumpDir string, _ *keypool.Pool) aibridge.Provider {
 				return provider.NewCopilot(config.Copilot{
 					Name:       "copilot-enterprise",
-					BaseURL:    addr,
+					BaseURL:    upstream.URL,
+					HTTPClient: upstream.Client(),
 					APIDumpDir: dumpDir,
 				})
 			},
@@ -207,7 +209,7 @@ func TestAPIDump(t *testing.T) {
 			dumpDir := t.TempDir()
 
 			bridgeServer := newBridgeTestServer(ctx, t, srv.URL,
-				withCustomProvider(tc.providerFunc(srv.URL, dumpDir, pool)),
+				withCustomProvider(tc.providerFunc(srv.Server, dumpDir, pool)),
 			)
 
 			requestBody := fix.Request()
@@ -294,30 +296,30 @@ func TestAPIDumpPassthrough(t *testing.T) {
 
 	cases := []struct {
 		name           string
-		providerFunc   func(addr string, dumpDir string) aibridge.Provider
+		providerFunc   func(upstream *httptest.Server, dumpDir string) aibridge.Provider
 		requestPath    string
 		expectDumpName string
 	}{
 		{
 			name: "anthropic",
-			providerFunc: func(addr string, dumpDir string) aibridge.Provider {
-				return aibridgetest.NewAnthropicProvider(t, anthropicCfgWithAPIDump(addr, apiKey, dumpDir), nil)
+			providerFunc: func(upstream *httptest.Server, dumpDir string) aibridge.Provider {
+				return aibridgetest.NewAnthropicProvider(t, anthropicCfgWithAPIDump(upstream, apiKey, dumpDir), nil)
 			},
 			requestPath:    "/anthropic/v1/models",
 			expectDumpName: "-v1-models-",
 		},
 		{
 			name: "openai",
-			providerFunc: func(addr string, dumpDir string) aibridge.Provider {
-				return provider.NewOpenAI(openaiCfgWithAPIDump(addr, apiKey, dumpDir))
+			providerFunc: func(upstream *httptest.Server, dumpDir string) aibridge.Provider {
+				return provider.NewOpenAI(openaiCfgWithAPIDump(upstream, apiKey, dumpDir))
 			},
 			requestPath:    "/openai/v1/models",
 			expectDumpName: "-models-",
 		},
 		{
 			name: "copilot",
-			providerFunc: func(addr string, dumpDir string) aibridge.Provider {
-				return provider.NewCopilot(config.Copilot{BaseURL: addr, APIDumpDir: dumpDir})
+			providerFunc: func(upstream *httptest.Server, dumpDir string) aibridge.Provider {
+				return provider.NewCopilot(config.Copilot{BaseURL: upstream.URL, HTTPClient: upstream.Client(), APIDumpDir: dumpDir})
 			},
 			requestPath:    "/copilot/models",
 			expectDumpName: "-models-",
@@ -340,7 +342,7 @@ func TestAPIDumpPassthrough(t *testing.T) {
 			dumpDir := t.TempDir()
 
 			bridgeServer := newBridgeTestServer(ctx, t, upstream.URL,
-				withCustomProvider(tc.providerFunc(upstream.URL, dumpDir)),
+				withCustomProvider(tc.providerFunc(upstream, dumpDir)),
 			)
 
 			resp, err := bridgeServer.makeRequest(t, http.MethodGet, tc.requestPath, nil)

@@ -26,7 +26,7 @@ export const ChatSectionHeader: React.FC<ChatSectionHeaderProps> = ({
 }) => {
 	const actionLabel = expanded ? "Collapse" : "Expand";
 	return (
-		<div className="group/header mb-1 ml-2.5 mr-2 flex h-7 items-center text-xs text-content-secondary">
+		<div className="group/header mb-1 ml-2.5 mr-1.5 flex h-7 items-center text-xs text-content-secondary">
 			<button
 				ref={ref}
 				type="button"

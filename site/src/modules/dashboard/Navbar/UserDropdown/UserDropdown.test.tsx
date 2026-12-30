@@ -55,6 +55,7 @@ const renderOpenMenu = async (user: ReturnType<typeof userEvent.setup>) => {
 			supportLinks={[]}
 			onSignOut={vi.fn()}
 			canViewLicenses={false}
+			avatarSize="lg"
 		/>,
 	);
 	await user.click(

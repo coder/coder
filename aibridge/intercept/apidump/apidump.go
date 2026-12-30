@@ -31,22 +31,16 @@ const (
 	SuffixError = ".req_error.txt"
 )
 
-// MiddlewareNext is the function to call the next middleware or the actual request.
-type MiddlewareNext = func(*http.Request) (*http.Response, error)
-
-// Middleware is an HTTP middleware function compatible with SDK WithMiddleware options.
-type Middleware = func(*http.Request, MiddlewareNext) (*http.Response, error)
-
 // NewBridgeMiddleware returns a middleware that dumps each upstream request and
 // response passing through it to its own numbered files, so key failover
 // attempts do not overwrite each other. If baseDir is empty, it returns nil.
-func NewBridgeMiddleware(baseDir string, provider string, model string, interceptionID uuid.UUID, logger slog.Logger, clk quartz.Clock) Middleware {
+func NewBridgeMiddleware(baseDir string, provider string, model string, interceptionID uuid.UUID, logger slog.Logger, clk quartz.Clock) utils.SDKMiddleware {
 	if baseDir == "" {
 		return nil
 	}
 
 	var seq atomic.Int64
-	return func(req *http.Request, next MiddlewareNext) (*http.Response, error) {
+	return func(req *http.Request, next utils.SDKMiddlewareNext) (*http.Response, error) {
 		d := &Dumper{
 			dumpPath: interceptDumpPath(baseDir, provider, model, interceptionID, seq.Add(1), clk),
 			logger:   logger,

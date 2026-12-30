@@ -24,7 +24,6 @@ import {
 	type OverviewAttachmentFilterOption,
 } from "../utils/overviewAttachments";
 import { ImageThumbnail } from "./AttachmentPreview";
-import { AttachmentsErrorAlert } from "./AttachmentsErrorAlert";
 import {
 	AttachmentGalleryProvider,
 	useAttachmentGalleryItems,
@@ -44,6 +43,7 @@ import {
 	OVERVIEW_MAX_LIST_ROWS,
 } from "./ChatOverviewCardSection";
 import { ImageLightbox } from "./ImageLightbox";
+import { OverviewErrorAlert } from "./OverviewErrorAlert";
 
 /** Two rows of the gallery. */
 const OVERVIEW_MAX_THUMBNAILS = 6;
@@ -289,7 +289,8 @@ const AttachmentsNotes: React.FC<AttachmentsNotesProps> = ({
 			</p>
 		)}
 		{earlierAttachmentsRequest?.error ? (
-			<AttachmentsErrorAlert
+			<OverviewErrorAlert
+				error="Failed to get attachments"
 				className="mt-1"
 				isRetrying={earlierAttachmentsRequest.isRetrying}
 				onRetry={earlierAttachmentsRequest.retry}

@@ -9,14 +9,19 @@ vi.mock("#/components/Toaster/toast", () => ({
 	},
 }));
 
+import { QueryClient } from "react-query";
+import { API } from "#/api/api";
 import { ArchiveAndDeleteError } from "#/api/queries/chats";
+import { workspaceByIdKey } from "#/api/queries/workspaces";
 import {
 	PrebuildsSystemUserID,
 	type Workspace,
 	type WorkspaceBuild,
 } from "#/api/typesGenerated";
 import { toast } from "#/components/Toaster/toast";
+import { MockWorkspace } from "#/testHelpers/entities";
 import {
+	fetchArchiveAndDeleteAction,
 	isWorkspaceAutoCreated,
 	notifyArchiveAndDeleteFailed,
 	notifyDeleteQueueState,
@@ -305,6 +310,25 @@ describe("resolveArchiveAndDeleteAction", () => {
 			() => chatCreatedAt,
 		);
 		expect(result).toBe(expected);
+	});
+
+	it("retries the workspace lookup when a live snapshot cancels it", async () => {
+		const queryClient = new QueryClient();
+		const getWorkspace = vi
+			.spyOn(API, "getWorkspace")
+			.mockReturnValueOnce(new Promise(() => {}))
+			.mockResolvedValueOnce(MockWorkspace);
+		const action = fetchArchiveAndDeleteAction(
+			queryClient,
+			MockWorkspace.id,
+			undefined,
+		);
+		await vi.waitFor(() => expect(getWorkspace).toHaveBeenCalledOnce());
+		await queryClient.cancelQueries({
+			queryKey: workspaceByIdKey(MockWorkspace.id),
+		});
+		await expect(action).resolves.toBe("confirm");
+		expect(getWorkspace).toHaveBeenCalledTimes(2);
 	});
 
 	it("does not fetch builds when the chat is not in the cache", async () => {

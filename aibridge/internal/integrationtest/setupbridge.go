@@ -122,7 +122,7 @@ func (s *bridgeTestServer) makeRequest(t *testing.T, method string, path string,
 			}
 		}
 	}
-	return http.DefaultClient.Do(req)
+	return s.Client().Do(req)
 }
 
 type bridgeOption func(*bridgeConfig)
@@ -334,13 +334,14 @@ func setupInjectedToolTest(
 
 // newDefaultProvider creates a Provider with default test configuration.
 func newDefaultProvider(t *testing.T, providerType string, addr string) aibridge.Provider {
+	client := testutil.NewHTTPClient(t)
 	switch providerType {
 	case config.ProviderAnthropic:
-		return aibridgetest.NewAnthropicProvider(t, anthropicCfg(addr, apiKey), nil)
+		return aibridgetest.NewAnthropicProvider(t, anthropicCfg(addr, client, apiKey), nil)
 	case config.ProviderOpenAI:
-		return provider.NewOpenAI(openAICfg(addr, apiKey))
+		return provider.NewOpenAI(openAICfg(addr, client, apiKey))
 	case providerBedrock:
-		return aibridgetest.NewAnthropicProvider(t, anthropicCfg(addr, apiKey), bedrockCfg(addr))
+		return aibridgetest.NewAnthropicProvider(t, anthropicCfg(addr, client, apiKey), bedrockCfg(addr))
 	default:
 		panic("unknown provider type: " + providerType)
 	}

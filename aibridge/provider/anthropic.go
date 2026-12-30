@@ -1,6 +1,7 @@
 package provider
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -68,28 +69,14 @@ func NewAnthropic(ctx context.Context, cfg config.Anthropic, bedrockCfg *config.
 		return nil, xerrors.New("bedrock and claude platform configuration are mutually exclusive")
 	}
 
-	// Resolve the AWS credentials provider once and bundle it with the config.
-	// This performs no network call (the base identity and any AssumeRole
-	// resolve lazily on first retrieval); it only wires up the provider chain,
-	// so it is cheap to run at construction.
 	var bedrock *messages.BedrockRuntime
 	var claudePlatform *claudePlatformTransport
 	if bedrockCfg != nil {
-		awsCfg, err := buildBedrockCredentials(ctx, *bedrockCfg)
+		var err error
+		bedrock, err = buildBedrockRuntime(ctx, *bedrockCfg)
 		if err != nil {
-			return nil, xerrors.Errorf("build bedrock credentials: %w", err)
+			return nil, err
 		}
-		runtimeCfg := *bedrockCfg
-		// awsCfg.Region is bedrockCfg.Region if provided;
-		// otherwise, it is resolved from the environment via awsconfig.LoadDefaultConfig
-		if runtimeCfg.Region == "" {
-			runtimeCfg.Region = awsCfg.Region
-		}
-		if err := runtimeCfg.Validate(); err != nil {
-			return nil, xerrors.Errorf("bedrock config: %w", err)
-		}
-
-		bedrock = messages.NewBedrockRuntime(runtimeCfg, awsCfg.Credentials)
 	}
 
 	if claudePlatformCfg != nil {
@@ -101,13 +88,19 @@ func NewAnthropic(ctx context.Context, cfg config.Anthropic, bedrockCfg *config.
 			return nil, xerrors.Errorf("claude platform config: %w", err)
 		}
 
-		runtime := &claudePlatformTransport{
+		// Wrap the transport without changing the caller's client or its settings.
+		var client http.Client
+		if cfg.HTTPClient != nil {
+			client = *cfg.HTTPClient
+		}
+		claudePlatform = &claudePlatformTransport{
 			logger: cfg.Logger,
 			cfg:    runtimeCfg,
-			inner:  http.DefaultTransport,
+			inner:  cmp.Or(client.Transport, http.DefaultTransport),
 			creds:  newLazyAWSCredentials(runtimeCfg.Region),
 		}
-		claudePlatform = runtime
+		client.Transport = claudePlatform
+		cfg.HTTPClient = &client
 		cfg.BaseURL = runtimeCfg.ResolvedBaseURL()
 	}
 
@@ -136,12 +129,12 @@ func (*Anthropic) BridgedRoutes() []string {
 	return []string{routeMessages}
 }
 
-func (*Anthropic) PassthroughRoutes() []string {
-	return []string{
-		"/v1/models",
-		"/v1/models/", // See https://pkg.go.dev/net/http#hdr-Trailing_slash_redirection-ServeMux.
-		"/v1/messages/count_tokens",
-		"/api/event_logging/",
+func (*Anthropic) PassthroughRoutes() []Route {
+	return []Route{
+		{Path: "/v1/models"},
+		{Path: "/v1/models/"}, // See https://pkg.go.dev/net/http#hdr-Trailing_slash_redirection-ServeMux.
+		{Path: "/v1/messages/count_tokens"},
+		{Path: "/api/event_logging/"},
 	}
 }
 
@@ -169,11 +162,9 @@ func (p *Anthropic) CreateInterceptor(_ http.ResponseWriter, r *http.Request, tr
 	cfg := intercept.Config{
 		ProviderName:     p.Name(),
 		BaseURL:          p.BaseURL(),
+		HTTPClient:       p.cfg.HTTPClient,
 		APIDumpDir:       p.cfg.APIDumpDir,
 		ActorHeaderNames: p.cfg.ActorHeaderNames,
-	}
-	if p.claudePlatform != nil {
-		cfg.HTTPClient = &http.Client{Transport: p.claudePlatform}
 	}
 	cred, err := p.ResolveCredential(r)
 	if err != nil {

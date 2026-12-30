@@ -415,7 +415,7 @@ export const RightPanel = ({
 				onPointerCancel={handlePointerAbort}
 				onLostPointerCapture={handlePointerAbort}
 				className={cn(
-					"absolute top-0 left-0 z-20 hidden h-full w-1 touch-none cursor-col-resize select-none transition-colors hover:bg-content-link lg:block",
+					"absolute top-0 left-0 z-20 hidden h-full w-1 touch-none cursor-col-resize select-none after:absolute after:inset-y-0 after:left-0 after:w-0.5 after:transition-colors hover:after:bg-content-link lg:block",
 					visualExpanded && "-left-1",
 				)}
 			/>

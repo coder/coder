@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "react-query";
 import { API } from "#/api/api";
 import {
@@ -369,7 +369,7 @@ export const WorkspaceReadyPage: React.FC<WorkspaceReadyPageProps> = ({
 				}
 			/>
 
-			<WorkspaceBuildCancelDialog
+			<WorkspacePageCancelDialog
 				open={isCancelConfirmOpen}
 				onClose={() => setIsCancelConfirmOpen(false)}
 				onConfirm={() => {
@@ -379,7 +379,7 @@ export const WorkspaceReadyPage: React.FC<WorkspaceReadyPageProps> = ({
 				workspace={workspace}
 			/>
 
-			<EphemeralParametersDialog
+			<WorkspacePageEphemeralParametersDialog
 				open={ephemeralParametersDialog.open}
 				onClose={() =>
 					setEphemeralParametersDialog({
@@ -409,7 +409,7 @@ export const WorkspaceReadyPage: React.FC<WorkspaceReadyPageProps> = ({
 				templateVersionId={workspace.latest_build.template_version_id}
 			/>
 
-			<WorkspaceUpdateDialogs {...workspaceUpdate.dialogProps} />
+			<WorkspacePageUpdateDialogs {...workspaceUpdate.dialogProps} />
 
 			<WorkspaceErrorDialog
 				open={workspaceErrorDialog.open}
@@ -430,7 +430,93 @@ const WarningDialog: React.FC<
 		"open" | "onClose" | "title" | "confirmText" | "description" | "onConfirm"
 	>
 > = (props) => {
-	return <ConfirmDialog type="info" hideCancel={false} {...props} />;
+	return (
+		<ConfirmDialog
+			type="info"
+			hideCancel={false}
+			onCloseAutoFocus={focusActionsMenuIfFocusLost}
+			{...props}
+		/>
+	);
+};
+
+const WorkspacePageUpdateDialogs: React.FC<
+	React.ComponentProps<typeof WorkspaceUpdateDialogs>
+> = (props) => {
+	return (
+		<WorkspaceUpdateDialogs
+			onCloseAutoFocus={focusActionsMenuIfFocusLost}
+			{...props}
+		/>
+	);
+};
+
+const WorkspacePageCancelDialog: React.FC<
+	React.ComponentProps<typeof WorkspaceBuildCancelDialog>
+> = ({ onConfirm, ...props }) => {
+	const focusAfterConfirm = useFocusActionsMenuAfterConfirm();
+	return (
+		<WorkspaceBuildCancelDialog
+			{...props}
+			onConfirm={focusAfterConfirm.trackConfirm(onConfirm)}
+			onCloseAutoFocus={focusAfterConfirm.onCloseAutoFocus}
+		/>
+	);
+};
+
+const WorkspacePageEphemeralParametersDialog: React.FC<
+	React.ComponentProps<typeof EphemeralParametersDialog>
+> = ({ onContinue, ...props }) => {
+	const focusAfterConfirm = useFocusActionsMenuAfterConfirm();
+	return (
+		<EphemeralParametersDialog
+			{...props}
+			onContinue={focusAfterConfirm.trackConfirm(onContinue)}
+			onCloseAutoFocus={focusAfterConfirm.onCloseAutoFocus}
+		/>
+	);
+};
+
+const focusActionsMenu = () => {
+	document
+		.querySelector<HTMLElement>('[aria-controls="workspace-options"]')
+		?.focus();
+};
+
+// Confirming Restart or Update unmounts the button that opened the dialog, so
+// fall back to the workspace actions menu. The timeout runs after
+// DialogContent's own focus return, which handles Escape and Cancel.
+const focusActionsMenuIfFocusLost = () => {
+	setTimeout(() => {
+		if (document.activeElement === document.body) {
+			focusActionsMenu();
+		}
+	});
+};
+
+// After Cancel build or an ephemeral start is confirmed, the opener unmounts
+// only once the next status arrives, so focus the actions menu instead. Skip it
+// when the confirm opened another dialog (ephemeral parameters, then Restart).
+const useFocusActionsMenuAfterConfirm = () => {
+	const confirmed = useRef(false);
+	return {
+		trackConfirm: (action: () => void) => () => {
+			confirmed.current = true;
+			action();
+		},
+		onCloseAutoFocus: (event: Event) => {
+			if (!confirmed.current) {
+				return;
+			}
+			confirmed.current = false;
+			event.preventDefault();
+			setTimeout(() => {
+				if (!document.querySelector('[role="dialog"]')) {
+					focusActionsMenu();
+				}
+			});
+		},
+	};
 };
 
 // You can see the favicon designs here: https://www.figma.com/file/YIGBkXUcnRGz2ZKNmLaJQf/Coder-v2-Design?node-id=560%3A620

@@ -1,8 +1,11 @@
 import { preloadHighlighter } from "@pierre/diffs";
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { userEvent, within } from "storybook/test";
+import { spyOn, userEvent, within } from "storybook/test";
+import { API } from "#/api/api";
 import {
+	MockACPCompletionText,
 	MockACPExpiredLoginResult,
+	MockACPProgressText,
 	MockACPSession,
 	MockACPSessionArgs,
 	MockACPSpawnArgs,
@@ -11,6 +14,7 @@ import {
 	MockACPWaitResult,
 } from "#/testHelpers/acp";
 import { MockChatModel } from "#/testHelpers/chatModels";
+import { MockUserPreferenceSettings } from "#/testHelpers/entities";
 import { ACPContext, buildACPSessionDescriptors } from "./ACPContext";
 import { ACPToolNames } from "./acpToolNames";
 import { mergeACPTranscriptDelta } from "./acpTranscript";
@@ -147,6 +151,11 @@ const mockCodexClaudeNamedSession = {
 const meta: Meta<typeof Tool> = {
 	title: "pages/AgentsPage/ChatElements/tools/ACPTool",
 	component: Tool,
+	beforeEach: () => {
+		spyOn(API, "getUserPreferenceSettings").mockResolvedValue(
+			MockUserPreferenceSettings,
+		);
+	},
 	// Preload the fallback highlighter so StrictMode remounts preserve output.
 	loaders: [
 		async () => {
@@ -222,6 +231,9 @@ export const WaitingWithTools: Story = {
 			MockACPTranscriptDeltas.slice(0, 3).join(""),
 		).value,
 	},
+	play: async ({ canvas }) => {
+		await canvas.findByText(MockACPProgressText, {}, { timeout: 5_000 });
+	},
 };
 export const WaitingWithCompletedTools: Story = {
 	args: {
@@ -231,6 +243,10 @@ export const WaitingWithCompletedTools: Story = {
 			undefined,
 			MockACPTranscriptDeltas.join(""),
 		).value,
+	},
+	play: async ({ canvas }) => {
+		await canvas.findByText(MockACPProgressText, {}, { timeout: 5_000 });
+		await canvas.findByText(MockACPCompletionText, {}, { timeout: 5_000 });
 	},
 };
 export const WaitingWithLongContent: Story = {
