@@ -19,6 +19,9 @@ Reason: Build 42 is stuck.
 Nobody gets access unless you accept. If you do not answer, the request clo=
 ses by itself.
 
+To answer, run coder sharing accept 00000000-0000-0000-0000-000000000000 or=
+ coder sharing decline 00000000-0000-0000-0000-000000000000.
+
 
 View workspace: http://test.com/@bobby/bobby-workspace
 
@@ -58,6 +61,10 @@ obby-workspace</strong> for 1 hour.</p>
 
 <p>Nobody gets access unless you accept. If you do not answer, the request =
 closes by itself.</p>
+
+<p>To answer, run <code>coder sharing accept 00000000-0000-0000-0000-000000=
+000000</code> or <code>coder sharing decline 00000000-0000-0000-0000-000000=
+000000</code>.</p>
       </div>
       <div style=3D"text-align: center; margin-top: 32px;">
        =20

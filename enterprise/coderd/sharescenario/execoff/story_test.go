@@ -22,6 +22,8 @@ func TestAuditTellsTheWholeStory(t *testing.T) {
 	s.Assert(
 		s.Notified(uma, notifications.TemplateWorkspaceAccessRequested, 1),
 		s.Notified(ana, notifications.TemplateWorkspaceAccessRequested, 0),
+		// The owner answers by the request's ID, so the notification names it.
+		s.NotifiedOfRequest(uma, first.ID),
 	)
 	require.NoError(t, s.Decline(uma, first))
 	s.Assert(s.Notified(ana, notifications.TemplateWorkspaceAccessRequestDeclined, 1))

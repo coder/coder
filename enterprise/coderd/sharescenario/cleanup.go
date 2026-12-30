@@ -9,6 +9,7 @@ import (
 	"golang.org/x/xerrors"
 
 	"github.com/coder/coder/v2/coderd/database"
+	"github.com/coder/coder/v2/coderd/notifications"
 	"github.com/coder/coder/v2/coderd/notifications/notificationstest"
 	"github.com/coder/coder/v2/coderd/shareexpiry"
 	"github.com/coder/coder/v2/testutil"
@@ -67,6 +68,22 @@ func (s *Scenario) Notified(u *User, template uuid.UUID, n int) Condition {
 		})
 		if len(sent) != n {
 			return xerrors.Errorf("%s got %d notifications from template %s, want %d", u.Username, len(sent), template, n)
+		}
+		return nil
+	}
+}
+
+// NotifiedOfRequest holds when the user got exactly one "access requested"
+// notification that names the request by its ID.
+func (s *Scenario) NotifiedOfRequest(u *User, requestID uuid.UUID) Condition {
+	return func(context.Context) error {
+		sent := s.Enqueuer.Sent(func(notification *notificationstest.FakeNotification) bool {
+			return notification.UserID == u.ID &&
+				notification.TemplateID == notifications.TemplateWorkspaceAccessRequested &&
+				notification.Labels["access_request_id"] == requestID.String()
+		})
+		if len(sent) != 1 {
+			return xerrors.Errorf("%s got %d notifications that name request %s, want 1", u.Username, len(sent), requestID)
 		}
 		return nil
 	}

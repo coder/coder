@@ -4,7 +4,7 @@ INSERT INTO notification_templates (
 	'be775898-4772-4495-9edd-ef2d06e74e3d',
 	'Workspace Access Requested',
 	E'{{.Labels.requester}} asks for access to "{{.Labels.workspace}}"',
-	E'**{{.Labels.requester}}** asks for access to your workspace **{{.Labels.workspace}}** for {{.Labels.duration}}.\n\nReason: {{.Labels.reason}}\n\nNobody gets access unless you accept. If you do not answer, the request closes by itself.',
+	E'**{{.Labels.requester}}** asks for access to your workspace **{{.Labels.workspace}}** for {{.Labels.duration}}.\n\nReason: {{.Labels.reason}}\n\nNobody gets access unless you accept. If you do not answer, the request closes by itself.\n\nTo answer, run `coder sharing accept {{.Labels.access_request_id}}` or `coder sharing decline {{.Labels.access_request_id}}`.',
 	'[{"label": "View workspace", "url": "{{base_url}}/@{{.UserUsername}}/{{.Labels.workspace}}"}]'::jsonb,
 	'Workspace Events',
 	NULL,

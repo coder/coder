@@ -142,6 +142,9 @@ func (api *API) postWorkspaceAccessRequest(rw http.ResponseWriter, r *http.Reque
 		"requester": converted[0].RequesterName,
 		"duration":  humanDuration(duration),
 		"reason":    request.Reason,
+		// The owner answers with this ID. Nothing else in the notification
+		// leads to the request.
+		"access_request_id": request.ID.String(),
 	})
 
 	httpapi.Write(ctx, rw, http.StatusCreated, converted[0])
