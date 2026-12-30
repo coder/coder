@@ -1,5 +1,9 @@
 import { cn } from "cn";
-import { ChevronRightIcon, RadioIcon } from "lucide-react";
+import {
+	ChevronRightIcon,
+	RadioIcon,
+	RotateCwFadingClockIcon,
+} from "lucide-react";
 import { useState } from "react";
 import { Link, useLocation } from "react-router";
 import { ChevronDownIcon } from "#/components/AnimatedIcons/ChevronDown";
@@ -34,6 +38,8 @@ type SectionSwitcherProps = {
 	agentsProjectsSearch?: string;
 	agentsSettingsState?: { from: string };
 	agentsAutomationsEnabled?: boolean;
+	agentsAutomationsSearch?: string;
+	triggerAriaLabel?: string;
 };
 
 const groupButtonClassName =
@@ -52,6 +58,8 @@ export const SectionSwitcher: React.FC<SectionSwitcherProps> = ({
 	agentsProjectsSearch,
 	agentsSettingsState,
 	agentsAutomationsEnabled = false,
+	agentsAutomationsSearch,
+	triggerAriaLabel,
 }) => {
 	const location = useLocation();
 	const section = getSection(location.pathname);
@@ -76,6 +84,7 @@ export const SectionSwitcher: React.FC<SectionSwitcherProps> = ({
 					variant="subtle"
 					size="sm"
 					className="min-w-0 gap-1 px-1.5 text-sm font-medium text-content-primary"
+					aria-label={triggerAriaLabel}
 				>
 					{section}
 					<ChevronDownIcon
@@ -137,9 +146,10 @@ export const SectionSwitcher: React.FC<SectionSwitcherProps> = ({
 									<NavigationLink
 										to="/agents/automations"
 										active={isPath(location.pathname, "/agents/automations")}
-										search={agentsProjectsSearch ?? location.search}
+										search={agentsAutomationsSearch}
 										sub
 									>
+										<RotateCwFadingClockIcon className="size-icon-sm" />
 										Automations
 									</NavigationLink>
 								)}
