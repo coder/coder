@@ -3,8 +3,6 @@ import { CoinsIcon, InfoIcon, ServerIcon } from "lucide-react";
 import { Fragment } from "react";
 import { useQuery } from "react-query";
 import { meAISpend } from "#/api/queries/users";
-import { workspaceQuota } from "#/api/queries/workspaceQuota";
-import { workspaces } from "#/api/queries/workspaces";
 import {
 	DropdownMenu,
 	DropdownMenuContent,
@@ -23,6 +21,10 @@ import {
 	useDashboard,
 } from "#/modules/dashboard/useDashboard";
 import { useFeatureVisibility } from "#/modules/dashboard/useFeatureVisibility";
+import {
+	getWorkspaceQuotaPresentation,
+	useWorkspaceQuotaUsage,
+} from "#/modules/dashboard/useWorkspaceQuotaUsage";
 import {
 	clampPercentage,
 	formatSpendPeriodLabel,
@@ -46,8 +48,6 @@ type UsageSectionData = {
 	severity: UsageSeverity;
 };
 
-const numberFormatter = new Intl.NumberFormat("en-US");
-
 export const UsageIndicator: React.FC = () => {
 	const { user } = useAuthenticated();
 	const { organizations } = useDashboard();
@@ -58,20 +58,13 @@ export const UsageIndicator: React.FC = () => {
 	});
 	const organizationName = getDefaultOrganizationName(organizations);
 	const username = user.username;
-	const { data: quota, isError: isQuotaError } = useQuery({
-		...workspaceQuota(organizationName, username),
-		refetchInterval: 60_000,
-		enabled: organizationName !== "" && username !== "",
-	});
-	const hasWorkspaceQuotaUsage =
-		quota !== undefined && quota.budget >= 0 && quota.credits_consumed > 0;
-	const workspacesQuery = useQuery({
-		...workspaces({
-			q: `owner:me organization:${organizationName}`,
-			limit: 0,
-		}),
-		enabled: hasWorkspaceQuotaUsage && organizationName !== "",
-	});
+	const {
+		quota,
+		hasWorkspaceQuotaUsage,
+		isQuotaError,
+		isWorkspaceCountError,
+		workspaceCount,
+	} = useWorkspaceQuotaUsage(organizationName, username);
 	const sections: UsageSectionData[] = [];
 
 	if (
@@ -112,30 +105,21 @@ export const UsageIndicator: React.FC = () => {
 		});
 	}
 
-	if (!isQuotaError && hasWorkspaceQuotaUsage) {
-		const creditsConsumed = quota.credits_consumed;
-		const workspaceCount = workspacesQuery.isError
-			? undefined
-			: getWorkspaceCount(workspacesQuery.data?.count);
-		const quotaDetail =
-			workspaceCount === undefined
-				? `${formatNumber(creditsConsumed)} of ${formatNumber(quota.budget)} credits used`
-				: `${formatNumber(workspaceCount)} ${workspaceCount === 1 ? "workspace" : "workspaces"} using ${formatNumber(creditsConsumed)} of ${formatNumber(quota.budget)} credits`;
-
-		const workspaceHoverLabel =
-			quota.budget > 0
-				? `Workspaces ${formatNumber(creditsConsumed)}/${formatNumber(quota.budget)}`
-				: `Workspaces ${formatNumber(creditsConsumed)}`;
+	if (!isQuotaError && quota && hasWorkspaceQuotaUsage) {
+		const usage = getWorkspaceQuotaPresentation(
+			quota,
+			isWorkspaceCountError ? undefined : workspaceCount,
+		);
 
 		sections.push({
 			id: "workspace-quota",
 			title: "Workspace quota",
 			progressLabel: "Workspace quota usage",
-			percent: usageProgressPercentage(creditsConsumed, quota.budget),
-			severity: getSeverity(creditsConsumed, quota.budget),
+			percent: usage.percent,
+			severity: usage.severity,
 			icon: <ServerIcon className="size-3.5" />,
-			hoverLabel: workspaceHoverLabel,
-			detail: quotaDetail,
+			hoverLabel: usage.hoverLabel,
+			detail: usage.detail,
 			tooltip:
 				"Workspaces, stopped or running, may consume credits. Stop or delete unused ones to free quota.",
 		});
@@ -322,14 +306,3 @@ const UsageSection: React.FC<{ section: UsageSectionData }> = ({ section }) => {
 		</>
 	);
 };
-
-function getWorkspaceCount(count: number | undefined): number | undefined {
-	if (count === undefined || !Number.isFinite(count) || count < 0) {
-		return undefined;
-	}
-	return count;
-}
-
-function formatNumber(value: number): string {
-	return numberFormatter.format(value);
-}

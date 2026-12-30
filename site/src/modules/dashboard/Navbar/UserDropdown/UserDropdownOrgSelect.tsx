@@ -21,8 +21,9 @@ import { SeverityBadge, severityIndicators } from "./severityIndicators";
 import { getSpendSeverity, toViewedSpend } from "./viewedSpend";
 
 type UserDropdownOrgSelectProps = {
-	organizations: readonly UserOrganizationAISpend[];
+	organizations: readonly MinimalOrganization[];
 	selected: MinimalOrganization;
+	spendByOrganization?: ReadonlyMap<string, UserOrganizationAISpend>;
 	onSelectedOrgIdChange: (orgId: string) => void;
 };
 
@@ -36,11 +37,12 @@ const OrgAvatar: React.FC<OrgAvatarProps> = ({ org }) => (
 );
 
 /**
- * Picks which organization's AI spend the user menu shows.
+ * Selects the organization whose usage the user menu shows.
  */
 export const UserDropdownOrgSelect: React.FC<UserDropdownOrgSelectProps> = ({
 	organizations,
 	selected,
+	spendByOrganization,
 	onSelectedOrgIdChange,
 }) => {
 	const [open, setOpen] = useState(false);
@@ -78,6 +80,7 @@ export const UserDropdownOrgSelect: React.FC<UserDropdownOrgSelectProps> = ({
 				align="start"
 				side="bottom"
 				className="w-65 p-1"
+				aria-label="Organization"
 				onFocusOutside={(event) => {
 					// The parent menu briefly takes focus while this popover opens.
 					if (event.target === triggerRef.current?.closest('[role="menu"]')) {
@@ -108,27 +111,29 @@ export const UserDropdownOrgSelect: React.FC<UserDropdownOrgSelectProps> = ({
 					label="Organization"
 				>
 					<CommandList id={listId} role="listbox">
-						{organizations.map((entry) => {
-							const indicator =
-								severityIndicators[getSpendSeverity(toViewedSpend(entry))];
-							const isSelected = entry.organization.id === selected.id;
+						{organizations.map((organization) => {
+							const spend = spendByOrganization?.get(organization.id);
+							const indicator = spend
+								? severityIndicators[getSpendSeverity(toViewedSpend(spend))]
+								: undefined;
+							const isSelected = organization.id === selected.id;
 							return (
 								<CommandItem
-									key={entry.organization.id}
-									value={entry.organization.id}
-									keywords={[orgName(entry.organization)]}
+									key={organization.id}
+									value={organization.id}
+									keywords={[orgName(organization)]}
 									aria-selected={isSelected}
 									aria-current={isSelected ? "true" : undefined}
 									className="gap-2 font-normal"
 									onSelect={() => {
-										onSelectedOrgIdChange(entry.organization.id);
+										onSelectedOrgIdChange(organization.id);
 										focusTriggerOnCloseRef.current = true;
 										setOpen(false);
 									}}
 								>
-									<OrgAvatar org={entry.organization} />
+									<OrgAvatar org={organization} />
 									<span className="min-w-0 truncate">
-										{orgName(entry.organization)}
+										{orgName(organization)}
 									</span>
 									{indicator && (
 										<SeverityBadge indicator={indicator}>
