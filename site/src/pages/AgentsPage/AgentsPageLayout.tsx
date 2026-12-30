@@ -47,12 +47,14 @@ import {
 import type * as TypesGen from "#/api/typesGenerated";
 import { toast } from "#/components/Toaster/toast";
 import { useAuthenticated } from "#/hooks/useAuthenticated";
+import { useMediaQuery } from "#/hooks/useMediaQuery";
 import {
 	getDefaultOrganizationId,
 	useDashboard,
 } from "#/modules/dashboard/useDashboard";
 import { canAccessCoderAgentsSettings } from "#/modules/permissions";
 import { pageTitle } from "#/utils/page";
+import { mobileViewportMediaQuery } from "#/utils/mobile";
 import { createReconnectingWebSocket } from "#/utils/reconnectingWebSocket";
 import { emptyInputStorageKey } from "./components/AgentCreateForm";
 import { canManageChat } from "./components/ChatActionsMenuItems";
@@ -106,6 +108,7 @@ export type AgentsPageOutletContext = {
 	onToggleSidebarCollapsed: () => void;
 	onExpandSidebar: () => void;
 	onChatReady: () => void;
+	onNewChatPointerActivation?: () => void;
 };
 
 const FILTER_MEMBERSHIP_EVENT_KINDS = new Set<TypesGen.ChatWatchEventKind>([
@@ -196,6 +199,7 @@ export const chatCostIdToInvalidate = (
 
 const AgentsPageLayout: React.FC = () => {
 	useAgentsPWA();
+	const isMobile = useMediaQuery(mobileViewportMediaQuery);
 	const queryClient = useQueryClient();
 	const summariesRefreshTimeoutRef = useRef<
 		ReturnType<typeof setTimeout> | undefined
@@ -299,6 +303,7 @@ const AgentsPageLayout: React.FC = () => {
 		},
 	});
 	const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
+	const newChatFocusProxyRef = useRef<HTMLInputElement>(null);
 	const chatList = chatsQuery.data?.pages.flat() ?? [];
 	const activeChatChildren = useActiveChatChildren(
 		agentId,
@@ -367,6 +372,12 @@ const AgentsPageLayout: React.FC = () => {
 			pathname: "/agents",
 			search: buildNewChatSearch(location.search),
 		});
+	};
+
+	const focusNewChatProxy = () => {
+		if (window.matchMedia(mobileViewportMediaQuery).matches) {
+			newChatFocusProxyRef.current?.focus();
+		}
 	};
 
 	const handleOpenSettings = () => {
@@ -612,6 +623,7 @@ const AgentsPageLayout: React.FC = () => {
 		onToggleSidebarCollapsed: handleToggleSidebarCollapsed,
 		onExpandSidebar: () => setIsSidebarCollapsed(false),
 		onChatReady: () => {},
+		onNewChatPointerActivation: focusNewChatProxy,
 	};
 
 	return (
@@ -623,6 +635,16 @@ const AgentsPageLayout: React.FC = () => {
 			className={layoutClasses.root}
 		>
 			<title>{pageTitle("Agents")}</title>
+			{isMobile && (
+				<input
+					ref={newChatFocusProxyRef}
+					type="text"
+					aria-hidden="true"
+					tabIndex={-1}
+					data-testid="new-chat-focus-proxy"
+					className="sr-only"
+				/>
+			)}
 			<ResizableChatsSidebarFrame
 				mobileChatList={isMobileChatList}
 				className={layoutClasses.sidebar}
@@ -640,6 +662,7 @@ const AgentsPageLayout: React.FC = () => {
 					chatPendingRename={chatPendingRename}
 					onChatPendingRenameChange={setChatPendingRename}
 					onBeforeNewAgent={clearNewAgentDraft}
+					onNewChatPointerActivation={focusNewChatProxy}
 					isSearchDialogOpen={isSearchDialogOpen}
 					onSearchDialogOpenChange={setIsSearchDialogOpen}
 					isCreating={false}

@@ -6,12 +6,14 @@ import { buildNewChatSearch } from "../utils/navigation";
 type StartNewChatButtonProps = {
 	show: boolean;
 	search: string;
+	onPointerActivation?: () => void;
 };
 
 /** Renders the compact action that opens a fresh Agents composer. */
 export const StartNewChatButton: React.FC<StartNewChatButtonProps> = ({
 	show,
 	search,
+	onPointerActivation,
 }) => {
 	if (!show) {
 		return null;
@@ -30,6 +32,11 @@ export const StartNewChatButton: React.FC<StartNewChatButtonProps> = ({
 					search: buildNewChatSearch(search),
 				}}
 				aria-label="Start a new chat"
+				onClick={(event) => {
+					if (event.detail > 0) {
+						onPointerActivation?.();
+					}
+				}}
 			>
 				<SquarePenIcon />
 			</Link>
