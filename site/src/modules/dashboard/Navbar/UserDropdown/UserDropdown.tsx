@@ -1,21 +1,26 @@
 import { useState } from "react";
 import { useQuery } from "react-query";
-import { getErrorMessage } from "#/api/errors";
 import { meAISpend, meOrganizationsAISpend } from "#/api/queries/users";
 import type * as TypesGen from "#/api/typesGenerated";
 import { Avatar } from "#/components/Avatar/Avatar";
 import {
 	DropdownMenu,
 	DropdownMenuContent,
-	DropdownMenuSeparator,
 	DropdownMenuTrigger,
 } from "#/components/DropdownMenu/DropdownMenu";
+import {
+	getMemberOrganizations,
+	useDashboard,
+} from "#/modules/dashboard/useDashboard";
 import { useFeatureVisibility } from "#/modules/dashboard/useFeatureVisibility";
+import {
+	getWorkspaceQuotaPresentation,
+	useWorkspaceQuotaUsage,
+} from "#/modules/dashboard/useWorkspaceQuotaUsage";
 import { SeverityBadge, severityIndicators } from "./severityIndicators";
-import { UserDropdownAISpend } from "./UserDropdownAISpend";
 import { UserDropdownContent } from "./UserDropdownContent";
-import { UserDropdownOrgSelect } from "./UserDropdownOrgSelect";
 import { UserDropdownPremiumTrialCTA } from "./UserDropdownPremiumTrialCTA";
+import { UserDropdownUsageDetails } from "./UserDropdownUsageDetails";
 import { getSpendSeverity, getUserMenuSpend } from "./viewedSpend";
 
 type UserDropdownProps = {
@@ -38,6 +43,11 @@ export const UserDropdown: React.FC<UserDropdownProps> = ({
 	avatarSize,
 }) => {
 	const aibridgeVisible = Boolean(useFeatureVisibility().aibridge);
+	const { organizations: dashboardOrganizations } = useDashboard();
+	const userOrganizations = getMemberOrganizations(
+		dashboardOrganizations,
+		user,
+	);
 	const siteWideQuery = useQuery({
 		...meAISpend(),
 		enabled: aibridgeVisible,
@@ -57,10 +67,24 @@ export const UserDropdown: React.FC<UserDropdownProps> = ({
 				selectedOrgId,
 			)
 		: undefined;
+	const selectedOrganization = getSelectedOrganization(
+		userOrganizations,
+		selectedOrgId,
+		menuSpend,
+	);
+	const workspaceUsageQuery = useWorkspaceQuotaUsage(
+		selectedOrganization?.name ?? "",
+		user.username,
+		{ includeCountWhenUnused: true },
+	);
+	const workspaceUsage = getWorkspaceUsage(workspaceUsageQuery);
+	const hasWorkspaceInfo = hasWorkspaceQuotaInfo(workspaceUsageQuery);
 	const spend = menuSpend?.spend ?? null;
-	const error = menuSpend?.orgSelection
-		? byOrganizationQuery.error
-		: siteWideQuery.error;
+	const error = getSpendError(
+		menuSpend,
+		byOrganizationQuery.error,
+		siteWideQuery.error,
+	);
 	const indicator = severityIndicators[getSpendSeverity(spend)];
 
 	return (
@@ -83,37 +107,17 @@ export const UserDropdown: React.FC<UserDropdownProps> = ({
 					user={user}
 					buildInfo={buildInfo}
 					profileExtra={
-						menuSpend &&
-						(menuSpend.orgSelection || spend) && (
-							<>
-								<DropdownMenuSeparator />
-								{menuSpend.orgSelection && (
-									<UserDropdownOrgSelect
-										organizations={menuSpend.orgSelection.organizations}
-										selected={menuSpend.orgSelection.shown.organization}
-										onSelectedOrgIdChange={setSelectedOrgId}
-									/>
-								)}
-								{spend ? (
-									<UserDropdownAISpend
-										{...spend}
-										perOrganization={Boolean(menuSpend.orgSelection)}
-										periodStart={menuSpend.period.period_start}
-										periodEnd={menuSpend.period.period_end}
-									/>
-								) : (
-									<div className="px-2 py-2 text-xs text-content-secondary">
-										AI spend unavailable
-									</div>
-								)}
-								{error && (
-									<div className="px-2 pb-2 text-xs text-content-secondary">
-										Couldn't refresh AI spend:{" "}
-										{getErrorMessage(error, "Unknown error")}
-									</div>
-								)}
-							</>
-						)
+						<UserDropdownUsageDetails
+							userOrganizations={userOrganizations}
+							selectedOrganization={selectedOrganization}
+							onSelectedOrgIdChange={setSelectedOrgId}
+							menuSpend={menuSpend}
+							spend={spend}
+							spendError={error}
+							workspaceQuota={workspaceUsageQuery.quota}
+							workspaceUsage={workspaceUsage}
+							hasWorkspaceInfo={hasWorkspaceInfo}
+						/>
 					}
 					supportLinks={supportLinks}
 					codernautsEnabled={codernautsEnabled}
@@ -153,3 +157,48 @@ const UserDropdownTriggerContent: React.FC<UserDropdownTriggerContentProps> = ({
 		)}
 	</>
 );
+
+function getSelectedOrganization(
+	organizations: readonly TypesGen.Organization[],
+	selectedOrgId: string | undefined,
+	menuSpend: ReturnType<typeof getUserMenuSpend>,
+) {
+	return (
+		organizations.find((organization) => organization.id === selectedOrgId) ??
+		menuSpend?.orgSelection?.shown.organization ??
+		organizations.find((organization) => organization.is_default) ??
+		organizations[0]
+	);
+}
+
+function getWorkspaceUsage(query: ReturnType<typeof useWorkspaceQuotaUsage>) {
+	if (
+		query.quota === undefined ||
+		query.isQuotaError ||
+		query.isWorkspaceCountError ||
+		query.workspaceCount === undefined
+	) {
+		return undefined;
+	}
+	return getWorkspaceQuotaPresentation(query.quota, query.workspaceCount);
+}
+
+function hasWorkspaceQuotaInfo(
+	query: ReturnType<typeof useWorkspaceQuotaUsage>,
+): boolean {
+	return (
+		query.quota !== undefined &&
+		!query.isQuotaError &&
+		!query.isWorkspaceCountError &&
+		query.workspaceCount !== undefined &&
+		(query.quota.budget > 0 || query.workspaceCount > 0)
+	);
+}
+
+function getSpendError(
+	menuSpend: ReturnType<typeof getUserMenuSpend>,
+	organizationError: unknown,
+	siteWideError: unknown,
+) {
+	return menuSpend?.orgSelection ? organizationError : siteWideError;
+}
