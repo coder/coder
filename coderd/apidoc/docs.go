@@ -29111,7 +29111,8 @@ const docTemplate = `{
                 "chat-automations",
                 "agent-plugins",
                 "open-preview",
-                "mcp-server-producer-events"
+                "mcp-server-producer-events",
+                "chat-stable-tool-prefix"
             ],
             "x-enum-comments": {
                 "ExperimentAIGatewayReverseProxy": "Uses stateless reverse proxy routing when MCP injection is not configured.",
@@ -29122,6 +29123,7 @@ const docTemplate = `{
                 "ExperimentChatAutomations": "Enables webhook and scheduled automations that deliver prompts to agent chats.",
                 "ExperimentChatInlineMCPServers": "Enables inline MCP servers declared on POST /chats.",
                 "ExperimentChatProjectSharing": "Enables sharing agent chat projects with other users and groups.",
+                "ExperimentChatStableToolPrefix": "Keeps the prompt cache valid when agent chats discover MCP tools.",
                 "ExperimentChatStageMetrics": "Exposes chat lifecycle stage durations as Prometheus metrics.",
                 "ExperimentChatVirtualDesktop": "Enables virtual desktop and computer use for agents.",
                 "ExperimentEnableAIWorkspaceDebug": "Enables debugging failed workspace builds with Coder Agents.",
@@ -29155,7 +29157,8 @@ const docTemplate = `{
                 "Enables webhook and scheduled automations that deliver prompts to agent chats.",
                 "Enables skills and MCP servers from Agent Plugins (agent-plugins.org) in workspaces.",
                 "Enables workspace previews in Coder Agents.",
-                "Enables MCP Events produced by the Coder MCP server."
+                "Enables MCP Events produced by the Coder MCP server.",
+                "Keeps the prompt cache valid when agent chats discover MCP tools."
             ],
             "x-enum-varnames": [
                 "ExperimentExample",
@@ -29177,7 +29180,8 @@ const docTemplate = `{
                 "ExperimentChatAutomations",
                 "ExperimentAgentPlugins",
                 "ExperimentOpenPreview",
-                "ExperimentMCPServerProducerEvents"
+                "ExperimentMCPServerProducerEvents",
+                "ExperimentChatStableToolPrefix"
             ]
         },
         "codersdk.ExperimentRule": {

@@ -302,6 +302,28 @@ func TestFindTools(t *testing.T) {
 	resp, err = tool.Run(context.Background(), fantasy.ToolCall{Input: `{}`})
 	require.NoError(t, err)
 	require.True(t, resp.IsError)
+	t.Run("native references omit direct-call guidance", func(t *testing.T) {
+		t.Parallel()
+		tool := FindTools(FindToolsOptions{
+			Entries: []FindToolCatalogEntry{
+				{Name: "server__a", SchemaTokens: 60},
+				{Name: "server__b", SchemaTokens: 60},
+			},
+			SchemaTokenBudget: 60,
+			NativeReferences:  true,
+		})
+		require.NotContains(t, tool.Info().Description, "Direct calls to cataloged tools also work")
+		require.Contains(t, tool.Info().Description, "Load a cataloged tool before you call it")
+
+		resp, err := tool.Run(context.Background(), fantasy.ToolCall{Input: `{"names":["server__a"]}`})
+		require.NoError(t, err)
+		require.False(t, resp.IsError)
+
+		resp, err = tool.Run(context.Background(), fantasy.ToolCall{Input: `{"names":["server__b"]}`})
+		require.NoError(t, err)
+		require.True(t, resp.IsError)
+		require.Equal(t, nativeFindToolsBudgetExhausted, resp.Content)
+	})
 }
 
 func TestFindToolsArgDescriptions(t *testing.T) {
@@ -630,7 +652,7 @@ func TestBuildFindToolsDescription(t *testing.T) {
 		{Name: "alpha__second", Description: strings.Repeat("x", 100), Server: "alpha", ServerDescription: "Alpha server"},
 		{Name: "alpha__first", Description: "First tool\nmore detail", Server: "alpha", ServerDescription: "Alpha server"},
 	}
-	description := buildFindToolsDescription(entries, 0)
+	description := buildFindToolsDescription(findToolsUsage, entries, 0)
 	require.Less(t, strings.Index(description, "## alpha"), strings.Index(description, "## zeta"))
 	require.Less(t, strings.Index(description, "alpha__first"), strings.Index(description, "alpha__second"))
 	require.Contains(t, description, "First tool")
@@ -645,7 +667,7 @@ func TestBuildFindToolsDescription(t *testing.T) {
 			Server:      "server",
 		}
 	}
-	degraded := buildFindToolsDescription(many, 0)
+	degraded := buildFindToolsDescription(findToolsUsage, many, 0)
 	require.Contains(t, degraded, "## server (300 tools)")
 	require.NotContains(t, degraded, "server__tool_000")
 
@@ -656,12 +678,12 @@ func TestBuildFindToolsDescription(t *testing.T) {
 			Server: fmt.Sprintf("server_%03d_%s", i, strings.Repeat("s", 40)),
 		}
 	}
-	countsExceeded := buildFindToolsDescription(manyServers, 0)
+	countsExceeded := buildFindToolsDescription(findToolsUsage, manyServers, 0)
 	require.Contains(t, countsExceeded, "500 deferred tools across 500 servers.")
 	require.NotContains(t, countsExceeded, "## server_000")
 	require.LessOrEqual(t, estimatedFindToolsTokens(countsExceeded), float64(findToolsCatalogTokens))
 
-	smallWindow := buildFindToolsDescription(entries, 150)
+	smallWindow := buildFindToolsDescription(findToolsUsage, entries, 150)
 	require.NotContains(t, smallWindow, "First tool",
 		"a small context window budget forces catalog degradation below the 4000-token default")
 }

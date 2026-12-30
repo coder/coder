@@ -936,11 +936,14 @@ func (p *Server) buildTurnEnvironment(
 		candidates:       deferredCandidates,
 		dynamicToolNames: dynamicToolNames,
 	}) {
+		native := supportsNativeDiscovery(resolved.stageModel()) &&
+			experiments.apply(codersdk.ExperimentChatStableToolPrefix, "native")
 		activationTokenBudget := float64(modelConfig.ContextLimit) / mcpToolSearchBudgetDivisor
 		findTools := chattool.FindTools(chattool.FindToolsOptions{
 			Entries:            deferredMCPToolEntries(deferredCandidates),
 			SchemaTokenBudget:  activationTokenBudget,
 			CatalogTokenBudget: activationTokenBudget,
+			NativeReferences:   native,
 			// Calls total is counted in executeLocalTools, which also
 			// sees calls rejected before the tool runs; OnCall covers
 			// only calls that reach the handler or its decode.
@@ -963,15 +966,24 @@ func (p *Server) buildTurnEnvironment(
 					slog.F("activated_count", len(call.Activated)),
 					slog.F("total_deferred", call.TotalDeferred),
 					slog.F("rejection", call.Rejection),
+					slog.F("experiment_arms", experiments.arms),
 				)
 			},
 		})
+		var activations []string
+		if native {
+			activations = deferNatively(deferredCandidates, activeToolNames)
+			prompt = referenceFoundTools(prompt)
+			compactionPromptMessages = referenceFoundTools(compactionPromptMessages)
+		} else {
+			activations = deriveDeferredMCPActivations(promptRows, deferredCandidates, activationTokenBudget)
+		}
 		tools, activeToolNames, allowInactiveTools = configureDeferredMCPToolSearch(
 			tools,
 			activeToolNames,
 			deferredCandidates,
 			findTools,
-			deriveDeferredMCPActivations(promptRows, deferredCandidates, activationTokenBudget),
+			activations,
 		)
 		builtinToolNames[chattool.FindToolsName] = true
 	}
