@@ -11,8 +11,9 @@ import (
 
 const (
 	// MaxHeadBytes is the number of bytes retained from the
-	// beginning of the output for LLM consumption.
-	MaxHeadBytes = 16 << 10 // 16KB
+	// beginning of the output for LLM consumption. It leaves room
+	// for the omission marker so that the result fits in 32KB.
+	MaxHeadBytes = 16<<10 - 128
 
 	// MaxTailBytes is the number of bytes retained from the
 	// end of the output for LLM consumption.
@@ -93,8 +94,8 @@ func (b *HeadTailBuffer) TotalWritten() int {
 // consumption, along with truncation metadata. If the total
 // output fits within the head buffer alone, the full output is
 // returned with nil truncation info. Otherwise the head and
-// tail are joined with an omission marker and long lines are
-// truncated.
+// tail are joined, with an omission marker if bytes were
+// dropped. Long lines are always truncated.
 func (b *HeadTailBuffer) Output() (string, *workspacesdk.ProcessTruncation) {
 	b.mu.Lock()
 	head, tail, dropped := b.buf.Snapshot()
@@ -104,23 +105,12 @@ func (b *HeadTailBuffer) Output() (string, *workspacesdk.ProcessTruncation) {
 		return truncateLines(head), nil
 	}
 
-	headStr := truncateLines(head)
-	tailStr := truncateLines(tail)
-
-	var sb strings.Builder
-	_, _ = sb.WriteString(headStr)
+	// Without dropped bytes, head and tail are contiguous.
+	var marker string
 	if dropped > 0 {
-		_, _ = sb.WriteString(fmt.Sprintf(
-			"\n\n... [omitted %d bytes] ...\n\n",
-			dropped,
-		))
-	} else {
-		// Head and tail are contiguous but were stored
-		// separately because the head filled up.
-		_, _ = sb.WriteString("\n")
+		marker = fmt.Sprintf("\n\n... [omitted %d bytes] ...\n\n", dropped)
 	}
-	_, _ = sb.WriteString(tailStr)
-	result := sb.String()
+	result := truncateLines(head + marker + tail)
 
 	return result, &workspacesdk.ProcessTruncation{
 		OriginalBytes: len(head) + len(tail) + int(dropped),

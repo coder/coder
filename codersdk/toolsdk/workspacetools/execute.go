@@ -309,12 +309,17 @@ func SignalSent(processID, signal string) SignalResult {
 }
 
 // truncateOutput truncates output to MaxOutputBytes, keeping the result
-// valid UTF-8 even if the cut falls inside a multi-byte character.
+// valid UTF-8 even if a cut falls inside a multi-byte character. It cuts
+// just before the middle: the end usually says what failed, and older
+// agents exceed the limit with an omission marker right after the middle.
+// However long the output is, at least a quarter of the limit is its start.
 func truncateOutput(output string) string {
-	if len(output) > MaxOutputBytes {
-		output = strings.ToValidUTF8(output[:MaxOutputBytes], "")
+	excess := len(output) - MaxOutputBytes
+	if excess <= 0 {
+		return output
 	}
-	return output
+	head := max(MaxOutputBytes/4, MaxOutputBytes/2-excess)
+	return strings.ToValidUTF8(output[:head], "") + strings.ToValidUTF8(output[head+excess:], "")
 }
 
 // ExitedResult converts the output of a finished process to a result.
