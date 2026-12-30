@@ -261,8 +261,18 @@ func TestChatAuditConcurrentReversal(t *testing.T) {
 
 			logs := f.auditLogs(t, tc.rt)
 			require.Len(t, logs, 2, "both the A-to-B write and B-to-A reversal must be audited")
-			requireChatAuditDiff(t, logs[0].AuditLog, audit.Map{endpoint.field: {Old: endpoint.change.New, New: endpoint.change.Old}})
-			requireChatAuditDiff(t, logs[1].AuditLog, audit.Map{endpoint.field: endpoint.change})
+			// Both writes can share an audit timestamp, so compare the diffs
+			// without relying on the order of the returned rows.
+			diffs := make([]audit.Map, 0, len(logs))
+			for _, log := range logs {
+				var diff audit.Map
+				require.NoError(t, json.Unmarshal(log.AuditLog.Diff, &diff))
+				diffs = append(diffs, diff)
+			}
+			require.ElementsMatch(t, []audit.Map{
+				{endpoint.field: endpoint.change},
+				{endpoint.field: {Old: endpoint.change.New, New: endpoint.change.Old}},
+			}, diffs)
 			if tc.rt == database.ResourceTypeChatOperationalSettings {
 				require.EqualValues(t, 2, countedPS.advisorPublications.Load(), "an aborted attempt must not publish")
 			} else {
