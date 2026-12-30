@@ -84,14 +84,15 @@ const TerminalPageHead: React.FC<TerminalPageHeadProps> = ({
 	]
 		.filter(Boolean)
 		.join("/");
-	const label = app?.display_name || "Terminal";
-	const defaultLabel = context ? `${label} (${context})` : label;
+	const defaultLabel = context ? `Terminal (${context})` : "Terminal";
+	// GNU Screen sends the literal title "screen" when the shell clears it.
+	const title = shellTitle === "screen" ? "" : shellTitle.trim();
 	// An app's terminal keeps the app's name, so a PWA installed from it
 	// keeps a stable window name while the shell changes its title.
 	return (
 		<title>
 			{pageTitle(
-				(!app && shellTitle.trim()) || defaultLabel,
+				app ? app.display_name || "Terminal" : title || defaultLabel,
 				`${workspace.owner_name}/${workspace.name}`,
 			)}
 		</title>

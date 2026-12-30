@@ -521,7 +521,7 @@ describe("TerminalPage", () => {
 			);
 		});
 
-		it("keeps the app's name when the shell sets a title", async () => {
+		it("keeps the app's name when a shell in a container sets a title", async () => {
 			mockAgentApp({
 				slug: "my-app",
 				display_name: "My App",
@@ -529,7 +529,7 @@ describe("TerminalPage", () => {
 			});
 			const ws = createWorkspaceTerminalWebSocket();
 			const { container } = await renderTerminal(
-				`/${MockUserOwner.username}/${MockWorkspace.name}/terminal?app=my-app`,
+				`/${MockUserOwner.username}/${MockWorkspace.name}/terminal?app=my-app&container=my-container`,
 			);
 			await ws.nextMessage();
 
@@ -577,25 +577,28 @@ describe("TerminalPage", () => {
 		expect(document.head.querySelector('link[rel="icon"]')).toBeNull();
 	});
 
-	it("uses the title the shell sets until the shell clears it", async () => {
-		const ws = createWorkspaceTerminalWebSocket();
-		await renderTerminal();
-		await ws.nextMessage();
+	it.each(["", "screen"])(
+		"restores the default title when the shell sends %j",
+		async (title) => {
+			const ws = createWorkspaceTerminalWebSocket();
+			await renderTerminal();
+			await ws.nextMessage();
 
-		sendOutput(ws, "\x1b]0;alice@ws: ~/src\x07");
-		await waitFor(() => {
-			expect(document.title).toBe(
-				`alice@ws: ~/src - ${MockWorkspace.owner_name}/${MockWorkspace.name} - Coder`,
-			);
-		});
+			sendOutput(ws, "\x1b]0;alice@ws: ~/src\x07");
+			await waitFor(() => {
+				expect(document.title).toBe(
+					`alice@ws: ~/src - ${MockWorkspace.owner_name}/${MockWorkspace.name} - Coder`,
+				);
+			});
 
-		sendOutput(ws, "\x1b]2;\x07");
-		await waitFor(() => {
-			expect(document.title).toBe(
-				`Terminal - ${MockWorkspace.owner_name}/${MockWorkspace.name} - Coder`,
-			);
-		});
-	});
+			sendOutput(ws, `\x1b]2;${title}\x07`);
+			await waitFor(() => {
+				expect(document.title).toBe(
+					`Terminal - ${MockWorkspace.owner_name}/${MockWorkspace.name} - Coder`,
+				);
+			});
+		},
+	);
 
 	it("clears the title the shell set when the session restarts", async () => {
 		const ws = createWorkspaceTerminalWebSocket();
@@ -631,7 +634,7 @@ describe("TerminalPage", () => {
 		},
 	};
 
-	it.each<{ name: string; workspace?: Workspace; label: string }>([
+	it.each<{ name: string; workspace: Workspace; label: string }>([
 		{
 			name: "names the agent and container when there are several agents",
 			workspace: mockMultiAgentWorkspace,
@@ -639,16 +642,15 @@ describe("TerminalPage", () => {
 		},
 		{
 			name: "names only the container when there is one agent",
+			workspace: MockWorkspace,
 			label: "Terminal (my-container)",
 		},
 	])("$name", async ({ workspace, label }) => {
-		if (workspace) {
-			server.use(
-				http.get("/api/v2/users/:userId/workspace/:workspaceName", () => {
-					return HttpResponse.json(workspace);
-				}),
-			);
-		}
+		server.use(
+			http.get("/api/v2/users/:userId/workspace/:workspaceName", () => {
+				return HttpResponse.json(workspace);
+			}),
+		);
 		createWorkspaceTerminalWebSocket();
 		await renderTerminal(
 			`/${MockUserOwner.username}/${MockWorkspace.name}.${MockWorkspaceAgent.name}/terminal?container=my-container`,
