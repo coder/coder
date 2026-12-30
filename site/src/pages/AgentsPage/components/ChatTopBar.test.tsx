@@ -30,7 +30,12 @@ const renderTopBar = (
 	liveChatStatus?: Chat["status"],
 ) =>
 	renderWithAuth(
-		<Outlet context={{ navigateAfterArchive, onOpenRenameDialog }} />,
+		<Outlet
+			context={{
+				navigateAfterArchive,
+				onOpenRenameDialog,
+			}}
+		/>,
 		{
 			route: `/agents/${chat.id}`,
 			path: "/agents",
@@ -79,6 +84,28 @@ afterEach(() => {
 	localStorage.clear();
 	navigateAfterArchive.mockClear();
 	onOpenRenameDialog.mockClear();
+});
+
+describe("ChatTopBar sharing action", () => {
+	it("opens chat sharing from the actions menu", async () => {
+		const user = userEvent.setup();
+		vi.spyOn(API, "checkAuthorization").mockResolvedValue({
+			canShareChat: true,
+		});
+		const getChatACL = vi
+			.spyOn(API.experimental, "getChatACL")
+			.mockResolvedValue({ users: [], groups: [] });
+		renderTopBar();
+
+		await user.click(
+			await screen.findByRole("button", { name: "Open agent actions" }),
+		);
+		await user.click(
+			await screen.findByRole("menuitem", { name: "Share chat" }),
+		);
+
+		await waitFor(() => expect(getChatACL).toHaveBeenCalledWith(chat.id));
+	});
 });
 
 describe("ChatTopBar pin state", () => {
