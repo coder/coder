@@ -30,8 +30,10 @@ import { toast } from "#/components/Toaster/toast";
 import { useWebpushNotifications } from "#/contexts/useWebpushNotifications";
 import { useAuthenticated } from "#/hooks/useAuthenticated";
 import { useAIGatewayEnabled } from "#/hooks/useEmbeddedMetadata";
+import { useMediaQuery } from "#/hooks/useMediaQuery";
 import { useDashboard } from "#/modules/dashboard/useDashboard";
 import { debugWorkspaceBuildSearchParam } from "#/modules/workspaces/workspaceBuildDebugLink";
+import { mobileViewportMediaQuery } from "#/utils/mobile";
 import { isUUID } from "#/utils/uuid";
 import {
 	AgentCreateForm,
@@ -51,14 +53,17 @@ import {
 import { getChimeEnabled, setChimeEnabled } from "../utils/chime";
 import { hasHighlightComposerState } from "../utils/composerHighlight";
 import { type DeepLinkState, readDeepLinkState } from "../utils/deepLinkState";
-import { buildAgentChatPath } from "../utils/navigation";
+import {
+	buildAgentChatPath,
+	hasNewChatComposerIntent,
+	newChatSearchParam,
+	promptSearchParam,
+} from "../utils/navigation";
 import {
 	debugWorkspaceBuildLogsFileName,
 	debugWorkspaceBuildPrompt,
 	formatWorkspaceBuildLogsForDebug,
 } from "../utils/workspaceBuildDebug";
-
-const promptSearchParam = "prompt";
 
 type DebugWorkspaceBuildAlertProps = {
 	error: unknown;
@@ -92,6 +97,50 @@ const DebugWorkspaceBuildAlert: React.FC<DebugWorkspaceBuildAlertProps> = ({
 
 const isConflictError = (error: unknown) =>
 	isApiError(error) && error.response.status === 409;
+
+const useNewChatComposerState = (projectId: string | undefined) => {
+	const location = useLocation();
+	const isMobile = useMediaQuery(mobileViewportMediaQuery);
+	// The highlight state persists on its history entry, so only a location
+	// key that differs from the one at mount is a fresh New chat click.
+	// Mounting on that entry (a reload, or Back to it) must not replay it.
+	const [mountLocationKey] = useState(location.key);
+	const isNewChatComposerScreen =
+		projectId === undefined &&
+		hasNewChatComposerIntent(location.search, location.state);
+	const shouldHighlight =
+		(isMobile && isNewChatComposerScreen) ||
+		(hasHighlightComposerState(location.state) &&
+			location.key !== mountLocationKey);
+	return {
+		isNewChatComposerScreen,
+		composerHighlightKey: shouldHighlight ? location.key : undefined,
+	};
+};
+
+const getFormRemountKey = ({
+	debugPrefillKey,
+	linkPrompt,
+	isNewChatComposerScreen,
+}: {
+	debugPrefillKey: string | undefined;
+	linkPrompt: string | undefined;
+	isNewChatComposerScreen: boolean;
+}): string => {
+	if (debugPrefillKey !== undefined) {
+		return debugPrefillKey;
+	}
+	if (linkPrompt !== undefined) {
+		return `prompt:${linkPrompt}`;
+	}
+	return isNewChatComposerScreen ? "new" : "draft";
+};
+
+const withoutNewChatParam = (search: string): string => {
+	const searchParams = new URLSearchParams(search);
+	searchParams.delete(newChatSearchParam);
+	return searchParams.toString();
+};
 
 const AgentCreatePage: React.FC = () => {
 	const { projectId } = useParams<{ projectId?: string }>();
@@ -170,15 +219,8 @@ const AgentCreatePageContent: React.FC<AgentCreatePageContentProps> = ({
 	const webPush = useWebpushNotifications();
 	const [chimeEnabled, setChimeEnabledState] = useState(getChimeEnabled);
 
-	// The highlight state persists on its history entry, so only a location
-	// key that differs from the one at mount is a fresh New chat click.
-	// Mounting on that entry (a reload, or Back to it) must not replay it.
-	const [mountLocationKey] = useState(location.key);
-	const composerHighlightKey =
-		hasHighlightComposerState(location.state) &&
-		location.key !== mountLocationKey
-			? location.key
-			: undefined;
+	const { isNewChatComposerScreen, composerHighlightKey } =
+		useNewChatComposerState(projectId);
 
 	const linkState = readDeepLinkState(location.state);
 	const debugLinkParam = searchParams.get(debugWorkspaceBuildSearchParam);
@@ -270,7 +312,6 @@ const AgentCreatePageContent: React.FC<AgentCreatePageContentProps> = ({
 		prefillError === null &&
 		(debugBuild === undefined ||
 			(debugBuildFailed && debugBuildLogsQuery.data === undefined));
-
 	const handleCreateChat = async (options: CreateChatOptions) => {
 		try {
 			await createChatAndNavigate(options);
@@ -399,17 +440,17 @@ const AgentCreatePageContent: React.FC<AgentCreatePageContentProps> = ({
 
 		navigate({
 			pathname: buildAgentChatPath({ chatId: createdChat.id }),
-			search: forwardedSearch,
+			search: withoutNewChatParam(forwardedSearch),
 		});
 	};
 
-	const handleChimeToggle = () => {
+	const toggleChime = () => {
 		const next = !chimeEnabled;
 		setChimeEnabledState(next);
 		setChimeEnabled(next);
 	};
 
-	const handleNotificationToggle = async () => {
+	const toggleNotifications = async () => {
 		try {
 			if (webPush.subscribed) {
 				await webPush.unsubscribe();
@@ -425,13 +466,11 @@ const AgentCreatePageContent: React.FC<AgentCreatePageContentProps> = ({
 	const form = (
 		<AgentCreateForm
 			fillWidth={project !== undefined}
-			key={
-				debugPrefill
-					? debugBuildId
-					: linkPrompt
-						? `prompt:${linkPrompt}`
-						: "draft"
-			}
+			key={getFormRemountKey({
+				debugPrefillKey: debugPrefill ? (debugBuildId ?? "debug") : undefined,
+				linkPrompt,
+				isNewChatComposerScreen,
+			})}
 			project={project}
 			onCreateChat={handleCreateChat}
 			isCreating={createMutation.isPending}
@@ -467,8 +506,8 @@ const AgentCreatePageContent: React.FC<AgentCreatePageContentProps> = ({
 				}
 				floating={project !== undefined}
 			>
-				<ChimeButton enabled={chimeEnabled} onToggle={handleChimeToggle} />
-				<WebPushButton webPush={webPush} onToggle={handleNotificationToggle} />
+				<ChimeButton enabled={chimeEnabled} onToggle={toggleChime} />
+				<WebPushButton webPush={webPush} onToggle={toggleNotifications} />
 			</AgentPageHeader>
 			<DebugWorkspaceBuildAlert error={prefillError} build={debugBuild} />
 			{isProjectMissing ? (
@@ -512,7 +551,12 @@ const AgentCreatePageContent: React.FC<AgentCreatePageContentProps> = ({
 			) : project ? (
 				<ProjectPage project={project}>{form}</ProjectPage>
 			) : (
-				<AgentCreateFormFrame>{form}</AgentCreateFormFrame>
+				<AgentCreateFormFrame
+					isProjectPage={projectId !== undefined}
+					isNewChatComposerScreen={isNewChatComposerScreen}
+				>
+					{form}
+				</AgentCreateFormFrame>
 			)}
 		</>
 	);

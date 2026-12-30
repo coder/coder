@@ -22,6 +22,7 @@ import {
 	NavLink,
 	useLocation,
 	useMatch,
+	useNavigate,
 } from "react-router";
 import { getErrorMessage } from "#/api/errors";
 import type { ChatProjectWithSummary } from "#/api/queries/chatProjects";
@@ -31,7 +32,6 @@ import { ErrorAlert } from "#/components/Alert/ErrorAlert";
 import { Button } from "#/components/Button/Button";
 import { ProductLogo } from "#/components/Icons/ProductLogo";
 import { Kbd, KbdGroup } from "#/components/Kbd/Kbd";
-import { ScrollArea } from "#/components/ScrollArea/ScrollArea";
 import { Skeleton } from "#/components/Skeleton/Skeleton";
 import { toast } from "#/components/Toaster/toast";
 import {
@@ -39,7 +39,9 @@ import {
 	TooltipContent,
 	TooltipTrigger,
 } from "#/components/Tooltip/Tooltip";
+import { useMediaQuery } from "#/hooks/useMediaQuery";
 import { useDashboard } from "#/modules/dashboard/useDashboard";
+import { mobileViewportMediaQuery } from "#/utils/mobile";
 import { getOSKey, isMac } from "#/utils/platform";
 import {
 	AGENT_CHAT_STATUS_GROUP_ORDER,
@@ -49,6 +51,7 @@ import {
 	getSidebarChatListInput,
 } from "../../../utils/agentSidebarFilters";
 import { focusFirstVisible } from "../../../utils/focus";
+import { buildNewChatSearch } from "../../../utils/navigation";
 import { getOwnPinnedChats, isOwnPinnedChat } from "../../../utils/pinnedChats";
 import {
 	clickableHandleDragSensors,
@@ -56,7 +59,9 @@ import {
 } from "../../../utils/sortableDrag";
 import { getTimeGroup, TIME_GROUPS } from "../../../utils/timeGroups";
 import { canManageChat } from "../../ChatActionsMenuItems";
+import { MobileChatListScrollArea } from "../../MobileChatListScrollArea";
 import { useMoveChatToProject } from "../../MoveToProjectMenuItems";
+import { NewChatFab } from "../../NewChatFab";
 import { FilterPopover } from "../filters/FilterPopover";
 import { LeftSidebarToggle } from "../LeftSidebarToggle";
 import { normalizeLocationSearch } from "../locationSearch";
@@ -102,6 +107,140 @@ import { UserSidebarFooter } from "./UserSidebarFooter";
 
 const SHARED_WITH_YOU_SECTION_KEY = "Shared with you";
 
+type ChatHeaderActionsProps = {
+	readonly filters: AgentSidebarFilters;
+	readonly onFiltersChange: (filters: AgentSidebarFilters) => void;
+	readonly onOpenSearchDialog?: () => void;
+	readonly triggerRef: (element: HTMLButtonElement | null) => void;
+};
+
+const ChatHeaderActions: React.FC<ChatHeaderActionsProps> = ({
+	filters,
+	onFiltersChange,
+	onOpenSearchDialog,
+	triggerRef,
+}) => (
+	<>
+		{onOpenSearchDialog && (
+			<Button
+				variant="subtle"
+				size="icon"
+				aria-label="Search chats"
+				onClick={onOpenSearchDialog}
+				className="size-7 sm:hidden [&>svg]:size-4 [&>svg]:p-0"
+			>
+				<SearchIcon />
+			</Button>
+		)}
+		<FilterPopover
+			filters={filters}
+			onFiltersChange={onFiltersChange}
+			triggerRef={triggerRef}
+		/>
+	</>
+);
+
+type ChatsHeaderProps = ChatHeaderActionsProps & {
+	readonly title: string;
+};
+
+const MobileChatsHeader: React.FC<ChatsHeaderProps> = ({
+	title,
+	...actionsProps
+}) => (
+	<div className="mx-2 mb-1.5 ml-[18px] mt-3 flex h-7 shrink-0 items-center justify-between sm:hidden">
+		<h2 className="m-0 text-sm font-normal leading-6 text-content-secondary">
+			{title}
+		</h2>
+		<div className="flex items-center gap-3 [&_svg]:size-4 [&_svg]:p-0">
+			<ChatHeaderActions {...actionsProps} />
+		</div>
+	</div>
+);
+
+const DesktopChatsHeader: React.FC<ChatsHeaderProps> = ({
+	title,
+	...actionsProps
+}) => {
+	const isMobileViewport = useMediaQuery(mobileViewportMediaQuery);
+	if (isMobileViewport) {
+		return null;
+	}
+	return (
+		<SidebarSectionHeader
+			title={title}
+			actions={<ChatHeaderActions {...actionsProps} />}
+		/>
+	);
+};
+
+export type NewChatActions = {
+	/** Runs inside the tap, before navigation. */
+	readonly onPointerActivation: () => void;
+	readonly onStart: () => void;
+};
+
+type ChatListScrollAreaProps = {
+	readonly isChatsActive: boolean;
+	/** Stays above the scrolling list on mobile. */
+	readonly mobileHeader: React.ReactNode;
+	readonly isCreating: boolean;
+	readonly onBeforeNewAgent?: () => void;
+	readonly newChatActions?: NewChatActions;
+	readonly locationSearch: string;
+	readonly children: React.ReactNode;
+};
+
+/** Scrolls the chat list, with a sticky header and New button on mobile. */
+const ChatListScrollArea: React.FC<ChatListScrollAreaProps> = ({
+	isChatsActive,
+	mobileHeader,
+	isCreating,
+	onBeforeNewAgent,
+	newChatActions,
+	locationSearch,
+	children,
+}) => {
+	const navigate = useNavigate();
+	const isMobileViewport = useMediaQuery(mobileViewportMediaQuery);
+	const isMobileChatList = isChatsActive && isMobileViewport;
+	const handleNewChat = () => {
+		onBeforeNewAgent?.();
+		if (newChatActions) {
+			newChatActions.onStart();
+			return;
+		}
+		void navigate({
+			pathname: "/agents",
+			search: buildNewChatSearch(locationSearch),
+		});
+	};
+
+	return (
+		<>
+			{isMobileChatList && mobileHeader}
+			<MobileChatListScrollArea
+				active={isMobileChatList}
+				viewportClassName={cn(
+					"sm:mask-none sm:[-webkit-mask-image:none] sm:px-0 sm:pb-0",
+					isChatsActive ? "px-2 pb-16" : "px-2 pb-3",
+				)}
+				overlay={
+					isChatsActive && (
+						<NewChatFab
+							disabled={isCreating}
+							onPointerActivation={newChatActions?.onPointerActivation}
+							onClick={handleNewChat}
+						/>
+					)
+				}
+			>
+				{children}
+			</MobileChatListScrollArea>
+		</>
+	);
+};
+
 type ChatsPanelProps = {
 	readonly chatProjectsEnabled: boolean;
 	/** The user's pinned projects, in pin order. */
@@ -121,6 +260,7 @@ type ChatsPanelProps = {
 	readonly onArchiveSuccess?: (chatId: string) => void;
 	readonly navigateAfterArchive: (chatId: string) => void;
 	readonly onBeforeNewAgent?: () => void;
+	readonly newChatActions?: NewChatActions;
 	readonly onOpenSearchDialog?: () => void;
 	readonly onOpenRenameDialog?: (chat: Chat) => void;
 	readonly isCreating: boolean;
@@ -159,6 +299,7 @@ export const ChatsPanel: React.FC<ChatsPanelProps> = ({
 	onArchiveSuccess,
 	navigateAfterArchive,
 	onBeforeNewAgent,
+	newChatActions,
 	onOpenSearchDialog,
 	onOpenRenameDialog,
 	isCreating,
@@ -472,33 +613,16 @@ export const ChatsPanel: React.FC<ChatsPanelProps> = ({
 		: isViewingArchived
 			? "No archived chats"
 			: "No chats yet";
-	const chatsHeader = (
-		<SidebarSectionHeader
-			title={chatsHeadingLabel}
-			actions={
-				<>
-					{onOpenSearchDialog && (
-						<Button
-							variant="subtle"
-							size="icon"
-							aria-label="Search chats"
-							onClick={onOpenSearchDialog}
-							className="size-7 sm:hidden"
-						>
-							<SearchIcon />
-						</Button>
-					)}
-					<FilterPopover
-						filters={sidebarFilters}
-						onFiltersChange={onSidebarFiltersChange}
-						triggerRef={(element) => {
-							filterTriggerRef.current = element;
-						}}
-					/>
-				</>
-			}
-		/>
-	);
+	const chatsHeaderProps: ChatsHeaderProps = {
+		title: chatsHeadingLabel,
+		filters: sidebarFilters,
+		onFiltersChange: onSidebarFiltersChange,
+		onOpenSearchDialog,
+		triggerRef: (element) => {
+			filterTriggerRef.current = element;
+		},
+	};
+	const chatsHeader = <DesktopChatsHeader {...chatsHeaderProps} />;
 
 	const clearResultFilters = () => {
 		onSidebarFiltersChange({
@@ -607,20 +731,13 @@ export const ChatsPanel: React.FC<ChatsPanelProps> = ({
 			</nav>
 			<div className="relative min-h-0 flex-1 flex flex-col">
 				{!chatProjectsEnabled && chatsHeader}
-				<ScrollArea
-					className="min-h-0 flex-1 [&_[data-radix-scroll-area-viewport]>div]:block!"
-					// z-30 keeps the scrollbar above the sidebar resize handle's hit
-					// area, which overlaps it.
-					scrollBarClassName="z-30 w-1.5"
-					// The default 24px hit-target extends ~18px left of this narrow
-					// scrollbar, onto the row controls (actions menu, timestamp,
-					// indicators). Disable it so those controls stay clickable.
-					scrollThumbClassName="before:hidden"
-					viewportClassName={cn(
-						"mask-[linear-gradient(to_bottom,transparent_0,black_20px,black_calc(100%-20px),transparent_100%)]",
-						"[-webkit-mask-image:linear-gradient(to_bottom,transparent_0,black_20px,black_calc(100%-20px),transparent_100%)]",
-						"sm:mask-none sm:[-webkit-mask-image:none]",
-					)}
+				<ChatListScrollArea
+					isChatsActive={isChatsActive}
+					isCreating={isCreating}
+					onBeforeNewAgent={onBeforeNewAgent}
+					newChatActions={newChatActions}
+					locationSearch={locationSearch}
+					mobileHeader={<MobileChatsHeader {...chatsHeaderProps} />}
 				>
 					<DragDropProvider
 						// The chat link is the drag handle, so a click and Enter must
@@ -646,7 +763,7 @@ export const ChatsPanel: React.FC<ChatsPanelProps> = ({
 									{chatsHeader}
 								</div>
 							)}
-							<div className="flex flex-col gap-2 px-2 pb-3">
+							<div className="flex flex-col gap-2 sm:px-2 sm:pb-3">
 								{loadError ? (
 									<div className="space-y-3 px-1">
 										<ErrorAlert error={loadError} />
@@ -823,7 +940,7 @@ export const ChatsPanel: React.FC<ChatsPanelProps> = ({
 							projectPinCount={pinnedProjects.length}
 						/>
 					</DragDropProvider>
-				</ScrollArea>
+				</ChatListScrollArea>
 			</div>
 			<UserSidebarFooter />
 		</div>

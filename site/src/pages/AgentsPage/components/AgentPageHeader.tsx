@@ -41,7 +41,7 @@ export const AgentPageHeader: React.FC<AgentPageHeaderProps> = ({
 	mobileTitle,
 	floating = false,
 }) => {
-	const { isSidebarCollapsed, onExpandSidebar } =
+	const { isSidebarCollapsed, onExpandSidebar, onNewChatPointerActivation } =
 		useOutletContext<AgentsPageOutletContext>();
 	const location = useLocation();
 	const { organizations, experiments } = useDashboard();
@@ -112,6 +112,7 @@ export const AgentPageHeader: React.FC<AgentPageHeaderProps> = ({
 					<StartNewChatButton
 						show={location.pathname !== "/agents"}
 						search={location.search}
+						onPointerActivation={onNewChatPointerActivation}
 					/>
 					<NotificationsInbox
 						triggerVariant="mobile"
