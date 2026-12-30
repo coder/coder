@@ -75,6 +75,12 @@ export const Agents: Story = {
 	play: ({ canvasElement }) => openSwitcher(canvasElement),
 };
 
+export const AgentsWithAutomations: Story = {
+	args: { agentsAutomationsEnabled: true },
+	parameters: { reactRouter: { location: { path: "/agents" } } },
+	play: ({ canvasElement }) => openSwitcher(canvasElement),
+};
+
 export const Admin: Story = {
 	parameters: {
 		viewport: { defaultViewport: "shortMobile256" },

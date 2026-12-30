@@ -117,7 +117,9 @@ describe("AgentPageHeader mobile navigation", () => {
 			},
 		);
 
-		await user.click(await screen.findByRole("button", { name: "Agents" }));
+		await user.click(
+			await screen.findByRole("button", { name: "Agents navigation" }),
+		);
 		await user.click(await screen.findByRole("menuitem", { name: "Chats" }));
 
 		expect(router.state.location.pathname).toBe("/agents");
