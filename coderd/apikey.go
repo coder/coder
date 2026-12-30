@@ -63,7 +63,7 @@ func (api *API) callerCanMintAPIKeys(ctx context.Context, rw http.ResponseWriter
 	api.Logger.Warn(ctx, "disallowed creating api key with oauth2 provider app token",
 		slog.F("user_id", caller.UserID), slog.F("api_key_id", caller.ID))
 	httpapi.Write(ctx, rw, http.StatusForbidden, codersdk.Response{
-		Message: "OAuth2 provider app tokens cannot create API keys.",
+		Message: "OAuth2 provider access tokens cannot create API keys.",
 	})
 	return false
 }

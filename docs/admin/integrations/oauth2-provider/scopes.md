@@ -11,6 +11,9 @@ Refer to ["invalid_scope" returned to your callback](./troubleshooting.md#invali
 
 Scope names come from the same vocabulary as [API key scopes](../../users/sessions-tokens.md#api-key-scopes): individual `resource:action` names such as `workspace:ssh`, and `coder:` composites such as `coder:workspaces.access` that stand for a set of them.
 `coder:all` records an unrestricted grant.
+Even with `coder:all`, you can't use an OAuth2 provider access token to create session keys or API tokens.
+If you use an OAuth2 provider access token to grant consent, Coder returns `access_denied` to the application's callback.
+To grant consent, sign in to Coder in your browser.
 
 A client asks for a scope with the `scope` parameter on the authorization request, space separated:
 

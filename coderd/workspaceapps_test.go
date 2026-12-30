@@ -569,6 +569,8 @@ func TestWorkspaceApplicationAuthOAuth2Expiry(t *testing.T) {
 		err = jwtutils.Decrypt(ctx, api.AppEncryptionKeyCache, loc.Query().Get(appurl.SubdomainProxyAPIKeyParam), &payload)
 		require.NoError(t, err)
 
+		// Use the key before checking its expiry. A sliding session would
+		// renew for 24 hours instead of expiring with the parent.
 		derived := codersdk.New(client.URL, codersdk.WithSessionToken(payload.APIKey))
 		_, err = derived.AppHost(ctx)
 		require.NoError(t, err)

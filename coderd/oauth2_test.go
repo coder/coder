@@ -741,9 +741,10 @@ func TestOAuth2ProviderTokenRefresh(t *testing.T) {
 		// refreshSecret, if set, is presented instead of apps.Default's.
 		refreshSecret string
 		// If null, assume the token should be valid.
-		defaultToken *string
-		error        string
-		expires      time.Time
+		defaultToken      *string
+		error             string
+		expires           time.Time
+		expireAccessToken bool
 	}{
 		{
 			name:         "NoTokenScheme",
@@ -813,6 +814,11 @@ func TestOAuth2ProviderTokenRefresh(t *testing.T) {
 			name: "OK",
 			app:  apps.Default,
 		},
+		{
+			name:              "OKExpiredAccessToken",
+			app:               apps.Default,
+			expireAccessToken: true,
+		},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
@@ -860,6 +866,12 @@ func TestOAuth2ProviderTokenRefresh(t *testing.T) {
 			gotUser, err := newClient.User(ctx, codersdk.Me)
 			require.NoError(t, err)
 			require.Equal(t, user.ID, gotUser.ID)
+
+			if test.expireAccessToken {
+				require.NoError(t, userClient.ExpireAPIKey(ctx, codersdk.Me, newKey.ID))
+				_, err = newClient.User(ctx, codersdk.Me)
+				requireStatus(t, err, http.StatusUnauthorized)
+			}
 
 			refreshAsApp := test.app
 			if test.refreshAsApp != nil {
@@ -1137,7 +1149,7 @@ func TestOAuth2ProviderTokenCannotCreateAPIKeys(t *testing.T) {
 	}
 	before := userKeyIDs()
 
-	const wantMessage = "OAuth2 provider app tokens cannot create API keys."
+	const wantMessage = "OAuth2 provider access tokens cannot create API keys."
 	_, err = appClient.CreateAPIKey(ctx, codersdk.Me)
 	require.Equal(t, wantMessage, requireStatus(t, err, http.StatusForbidden).Message)
 

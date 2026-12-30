@@ -13,6 +13,13 @@ It covers how to refresh an access token, revoke a token, revoke your own author
 
 The `expires_in` field in the token response gives the access token's lifetime in seconds.
 API requests don't extend that lifetime.
+Deployment administrators can configure both token lifetimes:
+
+- `CODER_SESSION_DURATION` sets the access token lifetime (default: 24 hours).
+- `CODER_DEFAULT_OAUTH_REFRESH_LIFETIME` sets the refresh token lifetime (default: 30 days).
+
+The refresh token lifetime must exceed the access token lifetime.
+
 To continue after the access token expires, use your refresh token to request a new access token.
 Choose the authentication method you registered for your client.
 
@@ -68,6 +75,10 @@ A public client sends `client_id` alone.
 Revoking a refresh token also ends the access token issued with it.
 A successful revocation returns HTTP 200, but that response does not confirm that the token existed or belonged to your client.
 A confidential client that fails to authenticate receives HTTP 401 with `error=invalid_client` and nothing is revoked.
+
+If you use an OAuth2 access token to sign in to a workspace app, Coder creates a separate key for that connection.
+Revoking the token or application authorization doesn't revoke that key.
+The key expires no later than the access token's original expiration time.
 
 ## Revoke your authorization for an application
 
