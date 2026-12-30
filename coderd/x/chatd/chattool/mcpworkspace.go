@@ -38,9 +38,17 @@ type WorkspaceMCPTool struct {
 	// calls the original tool name. info.Name is the sanitized, provider-safe
 	// name shown to the model, so the two can differ when the server or tool
 	// name contains characters outside the provider's allowed set.
-	routingName  string
-	getConn      func(context.Context) (workspacesdk.AgentConn, error)
-	providerOpts fantasy.ProviderOptions
+	routingName   string
+	getConn       func(context.Context) (workspacesdk.AgentConn, error)
+	dedupeResults bool
+	providerOpts  fantasy.ProviderOptions
+}
+
+var _ mcpclient.ResultDeduper = (*WorkspaceMCPTool)(nil)
+
+// DedupeResults implements mcpclient.ResultDeduper.
+func (t *WorkspaceMCPTool) DedupeResults() {
+	t.dedupeResults = true
 }
 
 // NewWorkspaceMCPTools builds wrappers for a set of workspace MCP tools.
@@ -182,6 +190,9 @@ func (t *WorkspaceMCPTool) Run(
 		return fantasy.NewTextErrorResponse(
 			"decode workspace MCP tool result: " + err.Error(),
 		), nil
+	}
+	if t.dedupeResults {
+		mcpclient.DropDuplicateStructuredContent(result)
 	}
 	return mcpclient.ConvertCallResult(result), nil
 }

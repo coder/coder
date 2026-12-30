@@ -1193,7 +1193,15 @@ type mcpToolWrapper struct {
 	maxResultBytes int
 	// resultTextOnly excludes media from maxResultBytes.
 	resultTextOnly  bool
+	dedupeResults   bool
 	providerOptions fantasy.ProviderOptions
+}
+
+var _ ResultDeduper = (*mcpToolWrapper)(nil)
+
+// DedupeResults implements ResultDeduper.
+func (t *mcpToolWrapper) DedupeResults() {
+	t.dedupeResults = true
 }
 
 // MCPServerConfigID returns the database ID of the MCP server
@@ -1331,6 +1339,11 @@ func (t *mcpToolWrapper) Run(
 	if err != nil {
 		resp = fantasy.NewTextErrorResponse(t.redactor.redactString(err.Error()))
 	} else {
+		// Compare before the structured copy is redacted, because the text
+		// is redacted later.
+		if t.dedupeResults {
+			DropDuplicateStructuredContent(result)
+		}
 		// Structured content is redacted before ConvertCallResult encodes it
 		// as JSON, where escaping would hide a secret from the string match.
 		if result != nil {

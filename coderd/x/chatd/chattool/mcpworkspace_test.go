@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/coder/coder/v2/coderd/x/chatd/chattool"
+	"github.com/coder/coder/v2/coderd/x/chatd/mcpclient"
 	"github.com/coder/coder/v2/codersdk"
 	"github.com/coder/coder/v2/codersdk/workspacesdk"
 )
@@ -125,9 +126,10 @@ func TestWorkspaceMCPTool_ConvertsMixedContent(t *testing.T) {
 	png := workspacesdk.MCPToolContent{Type: "image", Data: encoded(image), MediaType: "image/png"}
 
 	for _, tc := range []struct {
-		name string
-		resp workspacesdk.CallMCPToolResponse
-		want fantasy.ToolResponse
+		name   string
+		dedupe bool
+		resp   workspacesdk.CallMCPToolResponse
+		want   fantasy.ToolResponse
 	}{
 		{
 			name: "TextThenImage",
@@ -186,6 +188,15 @@ func TestWorkspaceMCPTool_ConvertsMixedContent(t *testing.T) {
 			}`)},
 			want: fantasy.ToolResponse{Type: "media", Data: pdf, MediaType: "application/pdf", Filename: "report.pdf", Content: "Report ready\n{\"pages\":2}"},
 		},
+		{
+			name:   "DedupeResults",
+			dedupe: true,
+			resp: workspacesdk.CallMCPToolResponse{Result: json.RawMessage(`{
+				"content": [{"type": "text", "text": "{ \"pages\": 2 }"}],
+				"structuredContent": {"pages": 2}
+			}`)},
+			want: fantasy.NewTextResponse(`{ "pages": 2 }`),
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -202,6 +213,9 @@ func TestWorkspaceMCPTool_ConvertsMixedContent(t *testing.T) {
 				},
 			)[0]
 
+			if tc.dedupe {
+				tool.(mcpclient.ResultDeduper).DedupeResults()
+			}
 			resp, err := tool.Run(context.Background(), fantasy.ToolCall{Input: "{}"})
 			require.NoError(t, err)
 			require.Equal(t, tc.want, resp)
