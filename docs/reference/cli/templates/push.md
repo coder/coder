@@ -73,6 +73,14 @@ Always prompt all parameters. Does not pull parameter values from active templat
 
 Whether the new template will be marked active.
 
+### --agents-allowed
+
+| Property | Value             |
+|----------|-------------------|
+| Type     | <code>bool</code> |
+
+Allow Coder Agents to create workspaces using this template. If you omit this flag, new templates allow agents and existing templates keep their current setting. An explicit value applies even with --activate=false.
+
 ### --display-name
 
 | Property | Value               |

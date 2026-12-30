@@ -39,6 +39,7 @@ func (r *RootCmd) templatePush() *serpent.Command {
 		provisionerTags      []string
 		uploadFlags          templateUploadFlags
 		activate             bool
+		agentsAllowed        bool
 		displayName          string
 		icon                 string
 		orgContext           = NewOrganizationContext()
@@ -207,15 +208,19 @@ func (r *RootCmd) templatePush() *serpent.Command {
 				return xerrors.Errorf("job failed: %s", job.Job.Status)
 			}
 
-			switch {
-			// Create the template now that an initial template version exists
-			case createTemplate:
+			var agentsAllowedOverride *bool
+			if userSetOption(inv, "agents-allowed") {
+				agentsAllowedOverride = &agentsAllowed
+			}
+
+			if createTemplate {
 				_, err := client.CreateTemplate(inv.Context(), organization.ID, codersdk.CreateTemplateRequest{
-					Name:        name,
-					VersionID:   job.ID,
-					DisplayName: displayName,
-					Description: description,
-					Icon:        icon,
+					Name:          name,
+					VersionID:     job.ID,
+					DisplayName:   displayName,
+					Description:   description,
+					Icon:          icon,
+					AgentsAllowed: agentsAllowedOverride,
 				})
 				if err != nil {
 					return err
@@ -225,23 +230,21 @@ func (r *RootCmd) templatePush() *serpent.Command {
 					inv.Stdout, "\n"+cliui.Wrap(
 						"The "+cliui.Keyword(name)+" template has been created at "+cliui.Timestamp(time.Now())+"! "+
 							"Developers can provision a workspace with this template using:")+"\n")
+			} else {
+				meta := codersdk.UpdateTemplateMeta{AgentsAllowed: agentsAllowedOverride}
+				shouldUpdateMeta := agentsAllowedOverride != nil
 
-			// Set the new template version as the active version for an existing template
-			case activate:
-				meta := codersdk.UpdateTemplateMeta{}
-				shouldUpdateMeta := false
-
-				if displayName != "" {
+				if activate && displayName != "" {
 					meta.DisplayName = &displayName
 					shouldUpdateMeta = true
 					cliui.Info(inv.Stderr, "updating the display name from README.md front matter")
 				}
-				if icon != "" {
+				if activate && icon != "" {
 					meta.Icon = &icon
 					shouldUpdateMeta = true
 					cliui.Info(inv.Stderr, "updating the icon from README.md front matter")
 				}
-				if description != "" {
+				if activate && description != "" {
 					meta.Description = &description
 					shouldUpdateMeta = true
 					cliui.Info(inv.Stderr, "updating the description from README.md front matter")
@@ -250,15 +253,17 @@ func (r *RootCmd) templatePush() *serpent.Command {
 				if shouldUpdateMeta {
 					_, err := client.UpdateTemplateMeta(inv.Context(), template.ID, meta)
 					if err != nil {
-						return xerrors.Errorf("update template metadata from README.md front matter: %w", err)
+						return xerrors.Errorf("update template metadata: %w", err)
 					}
 				}
 
-				err := client.UpdateActiveTemplateVersion(inv.Context(), template.ID, codersdk.UpdateActiveTemplateVersion{
-					ID: job.ID,
-				})
-				if err != nil {
-					return err
+				if activate {
+					err := client.UpdateActiveTemplateVersion(inv.Context(), template.ID, codersdk.UpdateActiveTemplateVersion{
+						ID: job.ID,
+					})
+					if err != nil {
+						return err
+					}
 				}
 			}
 
@@ -319,6 +324,11 @@ func (r *RootCmd) templatePush() *serpent.Command {
 			Description: "Whether the new template will be marked active.",
 			Default:     "true",
 			Value:       serpent.BoolOf(&activate),
+		},
+		{
+			Flag:        "agents-allowed",
+			Description: "Allow Coder Agents to create workspaces using this template. If you omit this flag, new templates allow agents and existing templates keep their current setting. An explicit value applies even with --activate=false.",
+			Value:       serpent.BoolOf(&agentsAllowed),
 		},
 		{
 			Flag:        "display-name",
