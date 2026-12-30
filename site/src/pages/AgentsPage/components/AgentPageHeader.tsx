@@ -155,6 +155,8 @@ const AgentMobileSectionSwitcher: React.FC<AgentMobileSectionSwitcherProps> = ({
 			agentsProjectsSearch={normalizeLocationSearch(location.search)}
 			agentsSettingsState={{ from: location.pathname + location.search }}
 			agentsAutomationsEnabled={agentsAutomationsEnabled}
+			agentsAutomationsSearch={normalizeLocationSearch(location.search)}
+			triggerAriaLabel="Agents navigation"
 		/>
 	);
 };

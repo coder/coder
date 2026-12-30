@@ -213,7 +213,9 @@ export const MobileSectionSwitcher: Story = {
 	},
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
-		await userEvent.click(canvas.getByRole("button", { name: "Agents" }));
+		await userEvent.click(
+			canvas.getByRole("button", { name: "Agents navigation" }),
+		);
 	},
 };
 
@@ -229,7 +231,9 @@ export const AgentSectionsAtShortHeight: Story = {
 	...MobileSectionSwitcher,
 	play: async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
-		await userEvent.click(canvas.getByRole("button", { name: "Agents" }));
+		await userEvent.click(
+			canvas.getByRole("button", { name: "Agents navigation" }),
+		);
 		await userEvent.keyboard(
 			"{ArrowDown}{ArrowDown}{ArrowDown}{ArrowDown}{ArrowDown}{ArrowDown}{ArrowDown}{ArrowDown}",
 		);
