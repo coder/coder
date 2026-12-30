@@ -575,6 +575,7 @@ func Run(t *testing.T, appHostIsPrimary bool, factory DeploymentFactory) {
 					w.Header().Add("Set-Cookie", "__Host-"+name+"=from-app; Secure; Path=/")
 				}
 				w.Header().Add("Set-Cookie", "=coder_custom=from-app; Path=/")
+				w.Header().Add("Set-Cookie", "oauth_state =from-app; Path=/")
 				w.Header().Add("Set-Cookie", prefixed)
 			}),
 		})
