@@ -265,6 +265,21 @@ func TestChatOperationalSettingsAudit(t *testing.T) {
 			},
 		},
 		{
+			name:             "DebugErrorCapture",
+			key:              "agents_chat_debug_error_capture_enabled",
+			diffField:        "debug_error_capture_enabled",
+			oldValue:         "true",
+			newValue:         "false",
+			effectiveDefault: "true",
+			write: func(ctx context.Context, client *codersdk.ExperimentalClient, value string) error {
+				enabled, err := strconv.ParseBool(value)
+				if err != nil {
+					return err
+				}
+				return client.UpdateChatDebugErrorCapture(ctx, codersdk.UpdateChatDebugErrorCaptureRequest{Enabled: enabled})
+			},
+		},
+		{
 			name:             "PersonalModelOverrides",
 			key:              "agents_chat_personal_model_overrides_enabled",
 			diffField:        "personal_model_overrides_enabled",

@@ -543,6 +543,10 @@ type sqlcQuerier interface {
 	GetChatByID(ctx context.Context, id uuid.UUID) (Chat, error)
 	GetChatByIDForShare(ctx context.Context, id uuid.UUID) (Chat, error)
 	GetChatByIDForUpdate(ctx context.Context, id uuid.UUID) (Chat, error)
+	// GetChatDebugErrorCaptureEnabled returns whether chatd records unexpected
+	// model errors in chat turns that run without full debug logging. It
+	// defaults to true when unset.
+	GetChatDebugErrorCaptureEnabled(ctx context.Context) (bool, error)
 	// GetChatDebugLoggingAdminOverrides reports whether an administrator
 	// turned full debug logging on for the chat or for its owner. Both
 	// overrides bypass the runtime admin gate.
@@ -2140,6 +2144,9 @@ type sqlcQuerier interface {
 	// before invoking this query.
 	UpsertChatAdvisorConfig(ctx context.Context, value string) error
 	UpsertChatAutoArchiveDays(ctx context.Context, autoArchiveDays int32) error
+	// UpsertChatDebugErrorCaptureEnabled updates whether chatd records
+	// unexpected model errors without full debug logging.
+	UpsertChatDebugErrorCaptureEnabled(ctx context.Context, enabled bool) error
 	// UpsertChatDebugLoggingAllowUsers updates the runtime admin setting that
 	// allows users to opt into chat debug logging.
 	UpsertChatDebugLoggingAllowUsers(ctx context.Context, allowUsers bool) error

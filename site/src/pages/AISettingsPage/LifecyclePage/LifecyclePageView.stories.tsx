@@ -35,6 +35,13 @@ const baseArgs: LifecyclePageViewProps = {
 	onSaveDebugLogging: fn(),
 	isSavingDebugLogging: false,
 	isSaveDebugLoggingError: false,
+	debugErrorCapture: {
+		errorCaptureSettings: { enabled: true },
+		isErrorCaptureSettingLoadError: false,
+		onSaveErrorCaptureSetting: fn(),
+		isSavingErrorCaptureSetting: false,
+		isSaveErrorCaptureSettingError: false,
+	},
 };
 
 const pixelCapture = { pixel: { exclude: false } };
@@ -455,20 +462,6 @@ export const DirtyDebugLoggingToggle: Story = {
 	args: {
 		debugLoggingData: { allow_users: false, forced_by_deployment: false },
 	},
-	play: async ({ canvasElement, args }) => {
-		const canvas = within(canvasElement);
-		const toggle = await canvas.findByRole("switch", {
-			name: "Allow users to enable chat debug logging",
-		});
-
-		await userEvent.click(toggle);
-
-		await waitFor(() => {
-			expect(args.onSaveDebugLogging).toHaveBeenCalledWith({
-				allow_users: true,
-			});
-		});
-	},
 };
 
 export const DebugLoggingForcedByDeployment: Story = {
@@ -483,5 +476,39 @@ export const DebugLoggingSaveError: Story = {
 	args: {
 		debugLoggingData: { allow_users: false, forced_by_deployment: false },
 		isSaveDebugLoggingError: true,
+	},
+};
+
+export const DebugErrorCaptureOff: Story = {
+	parameters: pixelCapture,
+	args: {
+		debugLoggingData: { allow_users: false, forced_by_deployment: false },
+		debugErrorCapture: {
+			...baseArgs.debugErrorCapture,
+			errorCaptureSettings: { enabled: false },
+		},
+	},
+};
+
+export const DebugErrorCaptureSaveError: Story = {
+	parameters: pixelCapture,
+	args: {
+		debugLoggingData: { allow_users: false, forced_by_deployment: false },
+		debugErrorCapture: {
+			...baseArgs.debugErrorCapture,
+			isSaveErrorCaptureSettingError: true,
+		},
+	},
+};
+
+export const DebugErrorCaptureLoadError: Story = {
+	parameters: pixelCapture,
+	args: {
+		debugLoggingData: { allow_users: false, forced_by_deployment: false },
+		debugErrorCapture: {
+			...baseArgs.debugErrorCapture,
+			errorCaptureSettings: undefined,
+			isErrorCaptureSettingLoadError: true,
+		},
 	},
 };

@@ -3083,6 +3083,16 @@ export interface ChatCost {
 
 // From codersdk/chats.go
 /**
+ * ChatDebugErrorCaptureSettings describes whether Coder records
+ * unexpected model errors in chat turns that run without full debug
+ * logging.
+ */
+export interface ChatDebugErrorCaptureSettings {
+	readonly enabled: boolean;
+}
+
+// From codersdk/chats.go
+/**
  * ChatDebugLoggingAdminSettings describes the runtime admin setting
  * that allows users to opt into chat debug logging.
  */
@@ -12169,6 +12179,15 @@ export interface UpdateChatAutomationRequest {
 	readonly target_chat_id?: string;
 	readonly new_chat_model_config_id?: string;
 	readonly project_id?: string;
+}
+
+// From codersdk/chats.go
+/**
+ * UpdateChatDebugErrorCaptureRequest turns recording of unexpected
+ * chat model errors on or off for the deployment.
+ */
+export interface UpdateChatDebugErrorCaptureRequest {
+	readonly enabled: boolean;
 }
 
 // From codersdk/chats.go

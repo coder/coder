@@ -477,6 +477,7 @@ Actions: `write`
 <tr><td><code>chat_auto_archive_days</code></td><td>Yes</td></tr>
 <tr><td><code>chat_debug_retention_days</code></td><td>Yes</td></tr>
 <tr><td><code>chat_retention_days</code></td><td>Yes</td></tr>
+<tr><td><code>debug_error_capture_enabled</code></td><td>Yes</td></tr>
 <tr><td><code>debug_logging_allow_users</code></td><td>Yes</td></tr>
 <tr><td><code>id</code></td><td>No</td></tr>
 <tr><td><code>personal_model_overrides_enabled</code></td><td>Yes</td></tr>

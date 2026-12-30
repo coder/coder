@@ -4154,6 +4154,21 @@ class ExperimentalApiMethods {
 		await this.axios.put("/api/v2/chats/config/debug-logging", req);
 	};
 
+	getChatDebugErrorCapture =
+		async (): Promise<TypesGen.ChatDebugErrorCaptureSettings> => {
+			const response =
+				await this.axios.get<TypesGen.ChatDebugErrorCaptureSettings>(
+					"/api/v2/chats/config/debug-error-capture",
+				);
+			return response.data;
+		};
+
+	updateChatDebugErrorCapture = async (
+		req: TypesGen.UpdateChatDebugErrorCaptureRequest,
+	): Promise<void> => {
+		await this.axios.put("/api/v2/chats/config/debug-error-capture", req);
+	};
+
 	getUserChatDebugLogging =
 		async (): Promise<TypesGen.UserChatDebugLoggingSettings> => {
 			const response =

@@ -274,6 +274,31 @@ SET value = CASE
 END
 WHERE site_configs.key = 'agents_chat_debug_logging_allow_users';
 
+-- GetChatDebugErrorCaptureEnabled returns whether chatd records unexpected
+-- model errors in chat turns that run without full debug logging. It
+-- defaults to true when unset.
+-- name: GetChatDebugErrorCaptureEnabled :one
+SELECT
+	COALESCE((SELECT value = 'true' FROM site_configs WHERE key = 'agents_chat_debug_error_capture_enabled'), true) :: boolean AS enabled;
+
+-- UpsertChatDebugErrorCaptureEnabled updates whether chatd records
+-- unexpected model errors without full debug logging.
+-- name: UpsertChatDebugErrorCaptureEnabled :exec
+INSERT INTO site_configs (key, value)
+VALUES (
+    'agents_chat_debug_error_capture_enabled',
+    CASE
+        WHEN sqlc.arg(enabled)::bool THEN 'true'
+        ELSE 'false'
+    END
+)
+ON CONFLICT (key) DO UPDATE
+SET value = CASE
+    WHEN sqlc.arg(enabled)::bool THEN 'true'
+    ELSE 'false'
+END
+WHERE site_configs.key = 'agents_chat_debug_error_capture_enabled';
+
 -- GetChatPersonalModelOverridesEnabled returns whether users may configure
 -- personal chat model overrides. It defaults to false when unset.
 -- name: GetChatPersonalModelOverridesEnabled :one
@@ -404,6 +429,7 @@ WHERE site_configs.key = sqlc.arg(config_key)
         'agents_chat_auto_archive_days',
         'agents_workspace_ttl',
         'agents_chat_debug_logging_allow_users',
+        'agents_chat_debug_error_capture_enabled',
         'agents_chat_personal_model_overrides_enabled'
     );
 

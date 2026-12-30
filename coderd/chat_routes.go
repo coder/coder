@@ -52,6 +52,8 @@ func (api *API) registerChatAPIRoutes(r chi.Router, apiKeyMiddleware func(http.H
 			r.Put("/personal-model-overrides", api.putChatPersonalModelOverridesAdminSettings)
 			r.Get("/debug-logging", api.getChatDebugLogging)
 			r.Put("/debug-logging", api.putChatDebugLogging)
+			r.Get("/debug-error-capture", api.getChatDebugErrorCapture)
+			r.Put("/debug-error-capture", api.putChatDebugErrorCapture)
 			r.Get("/user-debug-logging", api.getUserChatDebugLogging)
 			r.Put("/user-debug-logging", api.putUserChatDebugLogging)
 			r.Get("/user-prompt", api.getUserChatCustomPrompt)

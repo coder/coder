@@ -3384,6 +3384,21 @@ func (mr *MockStoreMockRecorder) GetChatByIDForUpdate(ctx, id any) *gomock.Call 
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetChatByIDForUpdate", reflect.TypeOf((*MockStore)(nil).GetChatByIDForUpdate), ctx, id)
 }
 
+// GetChatDebugErrorCaptureEnabled mocks base method.
+func (m *MockStore) GetChatDebugErrorCaptureEnabled(ctx context.Context) (bool, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetChatDebugErrorCaptureEnabled", ctx)
+	ret0, _ := ret[0].(bool)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetChatDebugErrorCaptureEnabled indicates an expected call of GetChatDebugErrorCaptureEnabled.
+func (mr *MockStoreMockRecorder) GetChatDebugErrorCaptureEnabled(ctx any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetChatDebugErrorCaptureEnabled", reflect.TypeOf((*MockStore)(nil).GetChatDebugErrorCaptureEnabled), ctx)
+}
+
 // GetChatDebugLoggingAdminOverrides mocks base method.
 func (m *MockStore) GetChatDebugLoggingAdminOverrides(ctx context.Context, arg database.GetChatDebugLoggingAdminOverridesParams) (database.GetChatDebugLoggingAdminOverridesRow, error) {
 	m.ctrl.T.Helper()
@@ -14025,6 +14040,20 @@ func (m *MockStore) UpsertChatAutoArchiveDays(ctx context.Context, autoArchiveDa
 func (mr *MockStoreMockRecorder) UpsertChatAutoArchiveDays(ctx, autoArchiveDays any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpsertChatAutoArchiveDays", reflect.TypeOf((*MockStore)(nil).UpsertChatAutoArchiveDays), ctx, autoArchiveDays)
+}
+
+// UpsertChatDebugErrorCaptureEnabled mocks base method.
+func (m *MockStore) UpsertChatDebugErrorCaptureEnabled(ctx context.Context, enabled bool) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "UpsertChatDebugErrorCaptureEnabled", ctx, enabled)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// UpsertChatDebugErrorCaptureEnabled indicates an expected call of UpsertChatDebugErrorCaptureEnabled.
+func (mr *MockStoreMockRecorder) UpsertChatDebugErrorCaptureEnabled(ctx, enabled any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpsertChatDebugErrorCaptureEnabled", reflect.TypeOf((*MockStore)(nil).UpsertChatDebugErrorCaptureEnabled), ctx, enabled)
 }
 
 // UpsertChatDebugLoggingAllowUsers mocks base method.

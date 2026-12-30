@@ -165,8 +165,9 @@ export const DebugPanel: React.FC<DebugPanelProps> = ({
 						title generation, and compaction operation.
 					</p>
 					<p>
-						Runs appear here once debug logging is on for this chat, or when a
-						model call in a chat turn fails with an unexpected error.
+						Runs appear here once full debug logging is on for this chat, or
+						when a model call in a chat turn fails with an unexpected error and
+						error recording is on.
 					</p>
 				</div>
 			</>

@@ -11,14 +11,14 @@ Four layers control whether it runs for a given chat:
 1. **Deployment override.**
 
    Setting `CODER_CHAT_DEBUG_LOGGING_ENABLED=true` (or `--chat-debug-logging-enabled` at server start) forces debug logging on for every chat.
-   The runtime admin and user toggles become read-only.
+   The **Let users record full chat debug logs**, **Record unexpected chat errors**, and **Record full debug logs for my chats** toggles become read-only.
 1. **Runtime admin gate.**
 
-   With the deployment override unset, the *Let users record chat debug logs* toggle decides whether users can opt in.
+   With the deployment override unset, the **Let users record full chat debug logs** toggle decides whether users can opt in.
    Configure it under **Admin settings** > **AI** > **Coder Agents** > **Lifecycle**, or at `GET/PUT /api/v2/chats/config/debug-logging`.
 1. **Per-user toggle.**
 
-   Users with the admin gate enabled can turn debug logging on for their own chats from **Agents** > **Settings** > **General** under *Record debug logs for my chats*.
+   Users with the admin gate enabled can turn debug logging on for their own chats from **Agents** > **Settings** > **General** under **Record full debug logs for my chats**.
    The endpoint `PUT /api/v2/chats/config/user-debug-logging` returns `409 Conflict` if the deployment override is active and `403 Forbidden` if the admin has not enabled user opt-in.
 1. **Administrator overrides.**
 
@@ -31,6 +31,8 @@ Four layers control whether it runs for a given chat:
    `GET` on the same paths returns `enabled` and `forced_by_deployment`.
    A user override covers the user's subagent chats, but a chat override covers only that chat.
    The user's own toggle doesn't show an override, and Coder doesn't record override changes in the audit log.
+   Changing an override requires permission to update deployment configuration, which only the Owner role has.
+   Custom roles can't grant it.
 
 > [!IMPORTANT]
 > Debug logs can contain sensitive content from prompts, responses, tool calls, and errors.
@@ -40,7 +42,7 @@ Four layers control whether it runs for a given chat:
 You can add a **Debug** tab to the right panel of any chat you can open.
 The tab starts hidden: open the **Add panel** menu (the arrow next to **+** at the end of the right panel's tabs) and select **Debug**.
 Coder records full runs only for chats where the deployment override, the chat owner's own toggle, or an administrator override turns debug logging on.
-Otherwise, Coder records a run only when a model call in a chat turn fails with an unexpected error, so the tab can be empty.
+Otherwise, if error recording is on, Coder records a run only when a model call in a chat turn fails with an unexpected error, so the tab can be empty.
 The tab lists recent debug runs and lets you expand a run into its per-step request, response, token usage, retry attempts, errors, and policy metadata.
 
 An error run holds one step per failed model call, with the error message and, for provider errors, the HTTP status, but no request or response bodies.
@@ -57,7 +59,10 @@ Coder skips errors with a known cause, such as the following:
 
 Coder also skips cancellations.
 A completed run with failed steps means the turn recovered after a retry.
-No setting turns off error recording.
+
+Error recording is on by default.
+To turn it off, use the **Record unexpected chat errors** toggle under **Admin settings** > **AI** > **Coder Agents** > **Lifecycle**, or `PUT /api/v2/chats/config/debug-error-capture` with `{"enabled": false}`.
+The setting doesn't affect full debug logging, and Coder records each change in the [audit log](../../admin/security/audit-logs.md).
 
 ## Export debug logs
 

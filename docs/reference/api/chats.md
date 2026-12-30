@@ -982,6 +982,78 @@ The value `0` turns off auto-archive. Requires permission to update deployment c
 
 To perform this operation, you must be authenticated. [Learn more](authentication.md).
 
+## Get chat debug error capture setting
+
+### Code samples
+
+```sh
+# Example request using curl
+curl -X GET http://coder-server:8080/api/v2/chats/config/debug-error-capture \
+  -H 'Accept: application/json' \
+  -H 'Coder-Session-Token: API_KEY'
+```
+
+`GET /api/v2/chats/config/debug-error-capture`
+
+Returns whether Coder records unexpected model errors in chat turns that run without full debug logging.
+Requires permission to read deployment configuration.
+
+### Example responses
+
+> 200 Response
+
+```json
+{
+  "enabled": true
+}
+```
+
+### Responses
+
+| Status | Meaning                                                 | Description | Schema                                                                                     |
+|--------|---------------------------------------------------------|-------------|--------------------------------------------------------------------------------------------|
+| 200    | [OK](https://tools.ietf.org/html/rfc7231#section-6.3.1) | OK          | [codersdk.ChatDebugErrorCaptureSettings](schemas.md#codersdkchatdebugerrorcapturesettings) |
+
+To perform this operation, you must be authenticated. [Learn more](authentication.md).
+
+## Update chat debug error capture setting
+
+### Code samples
+
+```sh
+# Example request using curl
+curl -X PUT http://coder-server:8080/api/v2/chats/config/debug-error-capture \
+  -H 'Content-Type: application/json' \
+  -H 'Coder-Session-Token: API_KEY'
+```
+
+`PUT /api/v2/chats/config/debug-error-capture`
+
+Turns recording of unexpected model errors on or off for chat turns that run without full debug logging. It is on by default.
+Requires permission to update deployment configuration. Full debug logging is not affected.
+
+> Body parameter
+
+```json
+{
+  "enabled": true
+}
+```
+
+### Parameters
+
+| Name   | In   | Type                                                                                                 | Required | Description                                                                   |
+|--------|------|------------------------------------------------------------------------------------------------------|----------|-------------------------------------------------------------------------------|
+| `body` | body | [codersdk.UpdateChatDebugErrorCaptureRequest](schemas.md#codersdkupdatechatdebugerrorcapturerequest) | true     | Error capture setting. `enabled` is `true` to record unexpected model errors. |
+
+### Responses
+
+| Status | Meaning                                                         | Description | Schema |
+|--------|-----------------------------------------------------------------|-------------|--------|
+| 204    | [No Content](https://tools.ietf.org/html/rfc7231#section-6.3.5) | No Content  |        |
+
+To perform this operation, you must be authenticated. [Learn more](authentication.md).
+
 ## Get chat debug logging setting
 
 ### Code samples

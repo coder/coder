@@ -1760,6 +1760,14 @@ func (m queryMetricsStore) GetChatByIDForUpdate(ctx context.Context, id uuid.UUI
 	return r0, r1
 }
 
+func (m queryMetricsStore) GetChatDebugErrorCaptureEnabled(ctx context.Context) (bool, error) {
+	start := time.Now()
+	r0, r1 := m.s.GetChatDebugErrorCaptureEnabled(ctx)
+	m.queryLatencies.WithLabelValues("GetChatDebugErrorCaptureEnabled").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "GetChatDebugErrorCaptureEnabled").Inc()
+	return r0, r1
+}
+
 func (m queryMetricsStore) GetChatDebugLoggingAdminOverrides(ctx context.Context, arg database.GetChatDebugLoggingAdminOverridesParams) (database.GetChatDebugLoggingAdminOverridesRow, error) {
 	start := time.Now()
 	r0, r1 := m.s.GetChatDebugLoggingAdminOverrides(ctx, arg)
@@ -7406,6 +7414,14 @@ func (m queryMetricsStore) UpsertChatAutoArchiveDays(ctx context.Context, autoAr
 	r0 := m.s.UpsertChatAutoArchiveDays(ctx, autoArchiveDays)
 	m.queryLatencies.WithLabelValues("UpsertChatAutoArchiveDays").Observe(time.Since(start).Seconds())
 	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "UpsertChatAutoArchiveDays").Inc()
+	return r0
+}
+
+func (m queryMetricsStore) UpsertChatDebugErrorCaptureEnabled(ctx context.Context, enabled bool) error {
+	start := time.Now()
+	r0 := m.s.UpsertChatDebugErrorCaptureEnabled(ctx, enabled)
+	m.queryLatencies.WithLabelValues("UpsertChatDebugErrorCaptureEnabled").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "UpsertChatDebugErrorCaptureEnabled").Inc()
 	return r0
 }
 

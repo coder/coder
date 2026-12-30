@@ -6141,6 +6141,7 @@ const (
 	chatOperationalSettingChatAutoArchiveDays           chatOperationalSetting = "agents_chat_auto_archive_days"
 	chatOperationalSettingWorkspaceTTL                  chatOperationalSetting = "agents_workspace_ttl"
 	chatOperationalSettingDebugLoggingAllowUsers        chatOperationalSetting = "agents_chat_debug_logging_allow_users"
+	chatOperationalSettingDebugErrorCaptureEnabled      chatOperationalSetting = "agents_chat_debug_error_capture_enabled"
 	chatOperationalSettingPersonalModelOverridesEnabled chatOperationalSetting = "agents_chat_personal_model_overrides_enabled"
 )
 
@@ -6157,6 +6158,8 @@ func (s chatOperationalSetting) defaultValue() string {
 	case chatOperationalSettingDebugLoggingAllowUsers,
 		chatOperationalSettingPersonalModelOverridesEnabled:
 		return "false"
+	case chatOperationalSettingDebugErrorCaptureEnabled:
+		return "true"
 	default:
 		panic(fmt.Sprintf("unknown chat operational setting %q", s))
 	}
@@ -6175,6 +6178,8 @@ func (s chatOperationalSetting) auditValue(value string, id uuid.UUID) database.
 		settings.WorkspaceTTL = value
 	case chatOperationalSettingDebugLoggingAllowUsers:
 		settings.DebugLoggingAllowUsers = value
+	case chatOperationalSettingDebugErrorCaptureEnabled:
+		settings.DebugErrorCaptureEnabled = value
 	case chatOperationalSettingPersonalModelOverridesEnabled:
 		settings.PersonalModelOverridesEnabled = value
 	default:
@@ -6582,6 +6587,56 @@ func (api *API) putChatDebugLogging(rw http.ResponseWriter, r *http.Request) {
 		func(ctx context.Context, req codersdk.UpdateChatDebugLoggingAllowUsersRequest) (string, func(database.Store) error, *codersdk.Response) {
 			return strconv.FormatBool(req.AllowUsers), func(tx database.Store) error {
 				return tx.UpsertChatDebugLoggingAllowUsers(ctx, req.AllowUsers)
+			}, nil
+		})
+}
+
+// @Summary Get chat debug error capture setting
+// @Description Returns whether Coder records unexpected model errors in chat turns that run without full debug logging.
+// @Description Requires permission to read deployment configuration.
+// @ID get-chat-debug-error-capture-setting
+// @Security CoderSessionToken
+// @Tags Chats
+// @Produce json
+// @Success 200 {object} codersdk.ChatDebugErrorCaptureSettings
+// @Router /api/v2/chats/config/debug-error-capture [get]
+//
+//nolint:revive // get-return: revive assumes get* must be a getter, but this is an HTTP handler.
+func (api *API) getChatDebugErrorCapture(rw http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	if !api.Authorize(r, policy.ActionRead, rbac.ResourceDeploymentConfig) {
+		httpapi.ResourceNotFound(rw)
+		return
+	}
+
+	enabled, err := api.Database.GetChatDebugErrorCaptureEnabled(ctx)
+	if err != nil {
+		httpapi.Write(ctx, rw, http.StatusInternalServerError, codersdk.Response{
+			Message: "Internal error fetching chat debug error capture setting.",
+			Detail:  err.Error(),
+		})
+		return
+	}
+	httpapi.Write(ctx, rw, http.StatusOK, codersdk.ChatDebugErrorCaptureSettings{
+		Enabled: enabled,
+	})
+}
+
+// @Summary Update chat debug error capture setting
+// @Description Turns recording of unexpected model errors on or off for chat turns that run without full debug logging. It is on by default.
+// @Description Requires permission to update deployment configuration. Full debug logging is not affected.
+// @ID update-chat-debug-error-capture-setting
+// @Security CoderSessionToken
+// @Tags Chats
+// @Accept json
+// @Param request body codersdk.UpdateChatDebugErrorCaptureRequest true "Error capture setting. `enabled` is `true` to record unexpected model errors."
+// @Success 204
+// @Router /api/v2/chats/config/debug-error-capture [put]
+func (api *API) putChatDebugErrorCapture(rw http.ResponseWriter, r *http.Request) {
+	putChatOperationalSetting(api, rw, r, chatOperationalSettingDebugErrorCaptureEnabled, "Internal error updating chat debug error capture setting.",
+		func(ctx context.Context, req codersdk.UpdateChatDebugErrorCaptureRequest) (string, func(database.Store) error, *codersdk.Response) {
+			return strconv.FormatBool(req.Enabled), func(tx database.Store) error {
+				return tx.UpsertChatDebugErrorCaptureEnabled(ctx, req.Enabled)
 			}, nil
 		})
 }

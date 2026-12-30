@@ -32077,6 +32077,21 @@ func (q *sqlQuerier) GetChatAutoArchiveDays(ctx context.Context, defaultAutoArch
 	return auto_archive_days, err
 }
 
+const getChatDebugErrorCaptureEnabled = `-- name: GetChatDebugErrorCaptureEnabled :one
+SELECT
+	COALESCE((SELECT value = 'true' FROM site_configs WHERE key = 'agents_chat_debug_error_capture_enabled'), true) :: boolean AS enabled
+`
+
+// GetChatDebugErrorCaptureEnabled returns whether chatd records unexpected
+// model errors in chat turns that run without full debug logging. It
+// defaults to true when unset.
+func (q *sqlQuerier) GetChatDebugErrorCaptureEnabled(ctx context.Context) (bool, error) {
+	row := q.db.QueryRowContext(ctx, getChatDebugErrorCaptureEnabled)
+	var enabled bool
+	err := row.Scan(&enabled)
+	return enabled, err
+}
+
 const getChatDebugLoggingAllowUsers = `-- name: GetChatDebugLoggingAllowUsers :one
 SELECT
 	COALESCE((SELECT value = 'true' FROM site_configs WHERE key = 'agents_chat_debug_logging_allow_users'), false) :: boolean AS allow_users
@@ -32201,6 +32216,7 @@ WHERE site_configs.key = $1
         'agents_chat_auto_archive_days',
         'agents_workspace_ttl',
         'agents_chat_debug_logging_allow_users',
+        'agents_chat_debug_error_capture_enabled',
         'agents_chat_personal_model_overrides_enabled'
     )
 `
@@ -32567,6 +32583,30 @@ WHERE site_configs.key = 'agents_chat_auto_archive_days'
 
 func (q *sqlQuerier) UpsertChatAutoArchiveDays(ctx context.Context, autoArchiveDays int32) error {
 	_, err := q.db.ExecContext(ctx, upsertChatAutoArchiveDays, autoArchiveDays)
+	return err
+}
+
+const upsertChatDebugErrorCaptureEnabled = `-- name: UpsertChatDebugErrorCaptureEnabled :exec
+INSERT INTO site_configs (key, value)
+VALUES (
+    'agents_chat_debug_error_capture_enabled',
+    CASE
+        WHEN $1::bool THEN 'true'
+        ELSE 'false'
+    END
+)
+ON CONFLICT (key) DO UPDATE
+SET value = CASE
+    WHEN $1::bool THEN 'true'
+    ELSE 'false'
+END
+WHERE site_configs.key = 'agents_chat_debug_error_capture_enabled'
+`
+
+// UpsertChatDebugErrorCaptureEnabled updates whether chatd records
+// unexpected model errors without full debug logging.
+func (q *sqlQuerier) UpsertChatDebugErrorCaptureEnabled(ctx context.Context, enabled bool) error {
+	_, err := q.db.ExecContext(ctx, upsertChatDebugErrorCaptureEnabled, enabled)
 	return err
 }
 

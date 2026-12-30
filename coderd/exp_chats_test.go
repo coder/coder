@@ -17681,6 +17681,29 @@ func TestChatDebugLoggingSettings(t *testing.T) {
 		requireSDKError(t, err, http.StatusForbidden)
 	})
 
+	t.Run("AdminTogglesErrorCapture", func(t *testing.T) {
+		t.Parallel()
+		ctx := testutil.Context(t, testutil.WaitLong)
+
+		adminClient := newChatClient(t)
+		firstUser := coderdtest.CreateFirstUser(t, adminClient.Client)
+		memberClientRaw, _ := coderdtest.CreateAnotherUser(t, adminClient.Client, firstUser.OrganizationID)
+		memberClient := codersdk.NewExperimentalClient(memberClientRaw)
+
+		resp, err := adminClient.GetChatDebugErrorCapture(ctx)
+		require.NoError(t, err)
+		require.True(t, resp.Enabled, "error capture is on by default")
+
+		err = adminClient.UpdateChatDebugErrorCapture(ctx, codersdk.UpdateChatDebugErrorCaptureRequest{Enabled: false})
+		require.NoError(t, err)
+		resp, err = adminClient.GetChatDebugErrorCapture(ctx)
+		require.NoError(t, err)
+		require.False(t, resp.Enabled)
+
+		_, err = memberClient.GetChatDebugErrorCapture(ctx)
+		requireSDKError(t, err, http.StatusNotFound)
+	})
+
 	t.Run("NonAdminCannotManageAdminSetting", func(t *testing.T) {
 		t.Parallel()
 		ctx := testutil.Context(t, testutil.WaitLong)
@@ -18339,6 +18362,9 @@ func TestChatOperationalSettingsAuditDeniedWrites(t *testing.T) {
 		},
 		"DebugLogging": func() error {
 			return memberClient.UpdateChatDebugLogging(ctx, codersdk.UpdateChatDebugLoggingAllowUsersRequest{AllowUsers: true})
+		},
+		"DebugErrorCapture": func() error {
+			return memberClient.UpdateChatDebugErrorCapture(ctx, codersdk.UpdateChatDebugErrorCaptureRequest{Enabled: false})
 		},
 		"PersonalModelOverrides": func() error {
 			return memberClient.UpdateChatPersonalModelOverridesAdminSettings(ctx, codersdk.UpdateChatPersonalModelOverridesAdminSettingsRequest{AllowUsers: true})

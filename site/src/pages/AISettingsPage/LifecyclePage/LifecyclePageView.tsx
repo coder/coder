@@ -5,7 +5,11 @@ import {
 	SettingsHeaderDescription,
 	SettingsHeaderTitle,
 } from "#/components/SettingsHeader/SettingsHeader";
-import { AdminChatDebugLoggingSettings } from "#/pages/AgentsPage/components/AdminChatDebugLoggingSettings";
+import {
+	AdminChatDebugErrorCaptureSettings,
+	type AdminChatDebugErrorCaptureSettingsProps,
+	AdminChatDebugLoggingSettings,
+} from "#/pages/AgentsPage/components/AdminChatDebugLoggingSettings";
 import { AutoArchiveSettings } from "./components/AutoArchiveSettings";
 import { DebugRetentionSettings } from "./components/DebugRetentionSettings";
 import { RetentionPeriodSettings } from "./components/RetentionPeriodSettings";
@@ -66,8 +70,13 @@ export type LifecyclePageViewProps = {
 	>;
 	isSavingDebugLogging: boolean;
 	isSaveDebugLoggingError: boolean;
+	debugErrorCapture: Omit<
+		AdminChatDebugErrorCaptureSettingsProps,
+		"debugLoggingSettings"
+	>;
 };
 
+// fallow-ignore-next-line complexity -- the score is the flat list of props each settings section passes through; this view has no branching of its own
 export const LifecyclePageView: React.FC<LifecyclePageViewProps> = ({
 	workspaceTTLData,
 	isWorkspaceTTLLoading,
@@ -98,6 +107,7 @@ export const LifecyclePageView: React.FC<LifecyclePageViewProps> = ({
 	onSaveDebugLogging,
 	isSavingDebugLogging,
 	isSaveDebugLoggingError,
+	debugErrorCapture,
 }) => {
 	return (
 		<div className="flex max-w-275 flex-col gap-4">
@@ -146,6 +156,10 @@ export const LifecyclePageView: React.FC<LifecyclePageViewProps> = ({
 					onSaveAdminSetting={onSaveDebugLogging}
 					isSavingAdminSetting={isSavingDebugLogging}
 					isSaveAdminSettingError={isSaveDebugLoggingError}
+				/>
+				<AdminChatDebugErrorCaptureSettings
+					{...debugErrorCapture}
+					debugLoggingSettings={debugLoggingData}
 				/>
 			</div>
 		</div>

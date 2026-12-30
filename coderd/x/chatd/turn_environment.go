@@ -489,7 +489,7 @@ func (p *Server) buildTurnEnvironment(
 	if resolved.debugEnabled && debugSvc == nil {
 		return turnEnvironment{}, xerrors.New("chat debug service missing after enablement check")
 	}
-	if debugSvc != nil {
+	if debugSvc != nil && (resolved.debugEnabled || debugSvc.IsErrorCaptureEnabled(ctx)) {
 		debug = &generationDebug{
 			FullRecording:       resolved.debugEnabled,
 			Service:             debugSvc,
