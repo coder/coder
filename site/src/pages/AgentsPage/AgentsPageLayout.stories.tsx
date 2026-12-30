@@ -30,7 +30,11 @@ import {
 	organizationChatModelsKey,
 } from "#/api/queries/chats";
 import { permittedOrganizationsKey } from "#/api/queries/organizations";
-import { preferenceSettingsKey } from "#/api/queries/users";
+import {
+	meAISpendKey,
+	meOrganizationsAISpendKey,
+	preferenceSettingsKey,
+} from "#/api/queries/users";
 import type * as TypesGen from "#/api/typesGenerated";
 import type { Chat } from "#/api/typesGenerated";
 import { debugWorkspaceBuildSearchParam } from "#/modules/workspaces/workspaceBuildDebugLink";
@@ -48,20 +52,27 @@ import {
 	MockUnsetUserChatPersonalModelOverrides,
 } from "#/testHelpers/chatModels";
 import {
+	MockAIProviderOpenAI,
+	MockBuildInfo,
 	MockChatProject,
+	MockChatProjectACL,
 	MockChatProjectSummary,
 	MockDefaultOrganization,
 	MockFailedWorkspaceBuild,
 	MockNoPermissions,
 	MockOrganization2,
 	MockPermissions,
+	MockUnsetChatProjectInstructions,
+	MockUserAISpendStatus,
 	MockUserMember,
+	MockUserOrganizationsAISpendStatus,
 	MockUserOwner,
 	MockUserPreferenceSettings,
 	MockWorkspaceQuota,
 	mockApiError,
 } from "#/testHelpers/entities";
 import { pixelWithPhone } from "#/testHelpers/pixel";
+import { MockOrganizationSkillPreferences } from "#/testHelpers/skills";
 import {
 	withAuthProvider,
 	withDashboardProvider,
@@ -94,13 +105,19 @@ import { RIGHT_PANEL_OPEN_KEY } from "./components/RightPanel/RightPanel";
 import ProjectsPage from "./ProjectsPage/ProjectsPage";
 import { buildAgentAutomationEditPath } from "./utils/navigation";
 
+const mockChatProvider: TypesGen.AIProvider = {
+	...MockAIProviderOpenAI,
+	id: MockChatModelProviderDescriptor.id,
+	enabled: true,
+};
+
 const defaultModelID = "model-config-1";
 
 const defaultModels: TypesGen.ChatModel[] = [
 	{
 		id: defaultModelID,
 		organization_id: "my-organization-id",
-		ai_provider_id: "provider-openai",
+		ai_provider_id: mockChatProvider.id,
 		model: "gpt-4o",
 		display_name: "GPT-4o",
 		enabled: true,
@@ -302,6 +319,11 @@ const meta: Meta<typeof AgentsPageLayout> = {
 		localStorage.removeItem(LEFT_SIDEBAR_STORAGE_KEY);
 		localStorage.removeItem(emptyInputStorageKey);
 		// Mocks for the queries AgentsPageLayout runs for the sidebar.
+		spyOn(API, "getBuildInfo").mockResolvedValue(MockBuildInfo);
+		spyOn(API, "getUserPreferenceSettings").mockResolvedValue(
+			MockUserPreferenceSettings,
+		);
+		spyOn(API, "getAIProviders").mockResolvedValue([mockChatProvider]);
 		spyOn(API, "getWorkspaceQuota").mockResolvedValue(MockWorkspaceQuota);
 		spyOn(API.experimental, "getChats").mockResolvedValue([]);
 		spyOn(API.experimental, "getChatProjects").mockResolvedValue([]);
@@ -347,27 +369,14 @@ const meta: Meta<typeof AgentsPageLayout> = {
 						organization_id: organizationId,
 					},
 				],
-				providers: [
-					{
-						id: defaultModels[0].ai_provider_id,
-						type: "openai",
-						display_name: "OpenAI",
-						icon: "",
-						enabled: true,
-						has_api_key: true,
-						has_user_api_key: false,
-						has_effective_api_key: true,
-						allow_user_api_key: false,
-						available: true,
-					},
-				],
+				providers: [MockChatModelProviderDescriptor],
 				unsupported_providers: [],
 			}),
 		);
 		spyOn(API.experimental, "getUserAIProviderKeyConfigs").mockResolvedValue([
 			{
 				provider: {
-					id: "provider-openai",
+					id: mockChatProvider.id,
 					type: "openai",
 					name: "openai",
 					display_name: "OpenAI",
@@ -928,6 +937,28 @@ export const ShortMobileViewport: Story = {
 	},
 };
 
+export const ShortMobileViewportUserMenu: Story = {
+	...ShortMobileViewport,
+	parameters: {
+		...ShortMobileViewport.parameters,
+		features: ["aibridge"],
+		queries: [
+			{ key: meAISpendKey, data: MockUserAISpendStatus },
+			{
+				key: meOrganizationsAISpendKey,
+				data: MockUserOrganizationsAISpendStatus,
+			},
+		],
+	},
+	play: async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		const userMenu = await canvas.findByRole("button", { name: /^User menu/ });
+		// The header sits at the top of the scrolling page on a short screen.
+		userMenu.scrollIntoView();
+		await userEvent.click(userMenu);
+	},
+};
+
 export const ResizableSidebar: Story = {
 	beforeEach: () => {
 		mockChats([
@@ -1342,6 +1373,15 @@ const mockAgentChatPageAPIs = () => {
 	localStorage.removeItem(RIGHT_PANEL_OPEN_KEY);
 	spyOn(API, "getApiKey").mockRejectedValue(new Error("missing API key"));
 	spyOn(API.experimental, "updateChat").mockResolvedValue();
+	spyOn(
+		API.experimental,
+		"getOrganizationChatModelOverrides",
+	).mockResolvedValue({ overrides: [] });
+	spyOn(API.experimental, "getUserSkills").mockResolvedValue([]);
+	spyOn(API.experimental, "getOrganizationSkills").mockResolvedValue([]);
+	spyOn(API.experimental, "getOrganizationSkillPreferences").mockResolvedValue(
+		MockOrganizationSkillPreferences,
+	);
 	return () => localStorage.removeItem(RIGHT_PANEL_OPEN_KEY);
 };
 
@@ -1541,6 +1581,13 @@ export const ProjectLoadError: Story = {
 export const ProjectLoaded: Story = {
 	parameters: projectPageParameters,
 	beforeEach: () => {
+		spyOn(API.experimental, "getChatProjectSkills").mockResolvedValue([]);
+		spyOn(API.experimental, "getChatProjectACL").mockResolvedValue(
+			MockChatProjectACL,
+		);
+		spyOn(API.experimental, "getChatProjectInstructions").mockResolvedValue(
+			MockUnsetChatProjectInstructions,
+		);
 		spyOn(API.experimental, "getChatProjects").mockResolvedValue([
 			MockChatProject,
 		]);

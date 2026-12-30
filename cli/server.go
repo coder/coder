@@ -533,6 +533,11 @@ func (r *RootCmd) Server(newAPI func(context.Context, *coderd.Options) (*coderd.
 			if err := sshConfigResponse.Validate(); err != nil {
 				return xerrors.Errorf("invalid ssh config: %w", err)
 			}
+			for _, value := range []string{sshConfigResponse.HostnamePrefix, sshConfigResponse.HostnameSuffix} {
+				if err := codersdk.ValidateWorkspaceHostnameCharacters(value); err != nil {
+					logger.Warn(ctx, "coder config-ssh rejects this deployment's ssh hostname", slog.Error(err))
+				}
+			}
 
 			httpServers, err := ConfigureHTTPServers(logger, inv, vals)
 			if err != nil {

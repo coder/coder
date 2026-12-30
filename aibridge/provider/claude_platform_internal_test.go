@@ -110,18 +110,20 @@ func TestAnthropic_ClaudePlatformResolveCredential(t *testing.T) {
 		t.Setenv("AWS_PROFILE", "missing-profile")
 		t.Setenv("AWS_CONFIG_FILE", "/dev/null")
 		t.Setenv("AWS_SHARED_CREDENTIALS_FILE", "/dev/null")
-		p, err := NewAnthropic(context.Background(), config.Anthropic{}, nil, claudePlatformIAMCfg())
+		inner := &captureTransport{}
+		p, err := NewAnthropic(context.Background(), config.Anthropic{
+			HTTPClient: &http.Client{Transport: inner},
+		}, nil, claudePlatformIAMCfg())
 		require.NoError(t, err)
 		req := httptest.NewRequest(http.MethodPost, routeMessages, nil)
 		req.Header.Set(aibheaders.AuthHeaderXAPIKey, "user-key")
 		cred, err := p.ResolveCredential(req)
 		require.NoError(t, err)
 		require.Equal(t, credential.BYOK{Secret: "user-key", Header: aibheaders.AuthHeaderXAPIKey}, cred)
-		inner := &captureTransport{}
-		p.claudePlatform.inner = inner
 		resp, err := p.claudePlatform.RoundTrip(req)
 		require.NoError(t, err)
 		require.NoError(t, resp.Body.Close())
+		require.NotNil(t, inner.req, "request must reach the configured transport")
 		require.Equal(t, "user-key", inner.req.Header.Get(aibheaders.AuthHeaderXAPIKey))
 		require.Empty(t, inner.req.Header.Get(aibheaders.AuthHeaderAuthorization))
 	})

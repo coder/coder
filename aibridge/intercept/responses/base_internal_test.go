@@ -768,6 +768,7 @@ func TestNewResponsesServiceBedrockAuth(t *testing.T) {
 
 			base := &responsesInterceptionBase{
 				reqPayload: reqPayload,
+				cfg:        intercept.Config{HTTPClient: upstream.Client()},
 				cred:       tc.cred,
 				bedrockMantle: &awssig.MantleConfig{
 					BaseURL: upstream.URL,

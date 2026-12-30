@@ -91,6 +91,7 @@ var sessionApps = map[string]sessionApp{
 	"vscodium_insiders": {AppFamilyVSCode, "VSCodium Insiders", ""},
 	"codium":            {AppFamilyVSCode, "VSCodium", ""},
 	"antigravity":       {AppFamilyVSCode, "Antigravity", "/icon/antigravity.svg"},
+	"antigravity_ide":   {AppFamilyVSCode, "Antigravity IDE", "/icon/antigravity.svg"},
 	"trae":              {AppFamilyVSCode, "Trae", ""},
 	"trae_cn":           {AppFamilyVSCode, "Trae CN", ""},
 	"kiro":              {AppFamilyVSCode, "Kiro", "/icon/kiro.svg"},

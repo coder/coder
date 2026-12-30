@@ -2633,6 +2633,18 @@ export const chatDiffContents = (
 			API.experimental.getChatDiffContents(chatId, ref, signal),
 	});
 
+/** Reads a file from the chat's workspace as it is now. */
+export const chatDiffLocalFile = (
+	chatId: string,
+	{ repoRoot, path }: { repoRoot: string; path: string },
+) =>
+	queryOptions({
+		queryKey: [...chatEntityKey(chatId), "diff-local-file", repoRoot, path],
+		queryFn: ({ signal }) =>
+			API.experimental.getChatDiffLocalFile(chatId, { repoRoot, path }, signal),
+		gcTime: 0,
+	});
+
 const chatSystemPromptKey = [...chatConfigKey, "system-prompt"] as const;
 
 export const chatSystemPrompt = () => ({

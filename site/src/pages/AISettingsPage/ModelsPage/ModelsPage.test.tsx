@@ -212,9 +212,9 @@ describe("ModelsPage", () => {
 		expect((await cellTexts(/GPT-4o mini/))[0]).toContain("Disabled");
 		// A deleted provider's recorded price no longer applies.
 		expect((await cellTexts(/GPT-4\.1/)).at(-3)).toBe("Not configured");
-		// A model without a display name is listed by its model ID.
-		expect((await cellTexts(/o4-mini/))[0]).toContain("o4-mini");
-		// Without one, a model shows its Coder Agents configuration's name.
+		// A model with no display name and no catalog entry is listed by its model ID.
+		expect((await cellTexts(/unlisted-model/))[0]).toContain("unlisted-model");
+		// A model with no display name shows its Coder Agents configuration's name.
 		expect((await cellTexts(/Nano \(configuration name\)/))[0]).toContain(
 			"Nano (configuration name)",
 		);
@@ -226,6 +226,32 @@ describe("ModelsPage", () => {
 		expect(router.state.location.pathname).toBe(
 			`/ai/settings/models/governance/${mockAIModelGPT5.id}`,
 		);
+	});
+
+	it("offers Add model to admins who can only create AI Governance models", async () => {
+		vi.spyOn(API.experimental, "getChatModels").mockResolvedValue({
+			models: [],
+			providers: mockProviders,
+			unsupported_providers: [],
+		});
+		vi.spyOn(API.experimental, "getAIModels").mockResolvedValue([]);
+		const aiGovernanceCreator: OrganizationPermissions = {
+			...MockNoOrganizationPermissions,
+			viewAIModelConfigs: true,
+			createAIModelConfigs: true,
+		};
+		renderModelsPage(
+			"/ai/settings/models",
+			{
+				[MockDefaultOrganization.id]: aiGovernanceCreator,
+				[MockOrganization2.id]: aiGovernanceCreator,
+			},
+			MockEntitlementsWithAIBridge,
+		);
+
+		expect(
+			await screen.findByRole("button", { name: /add model/i }),
+		).toBeInTheDocument();
 	});
 
 	it("lists Coder Agents models for organization admins without the AI Governance license", async () => {

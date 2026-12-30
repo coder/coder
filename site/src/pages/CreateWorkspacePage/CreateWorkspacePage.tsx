@@ -8,7 +8,7 @@ import {
 } from "react";
 import { useMutation, useQuery, useQueryClient } from "react-query";
 import { useNavigate, useParams, useSearchParams } from "react-router";
-import { API } from "#/api/api";
+import { templateVersionDynamicParameters } from "#/api/browserStreams";
 import { type ApiErrorResponse, DetailedError } from "#/api/errors";
 import { checkAuthorization } from "#/api/queries/authCheck";
 import {
@@ -224,7 +224,7 @@ const CreateWorkspacePage: React.FC = () => {
 	useEffect(() => {
 		if (!realizedVersionId) return;
 
-		const socket = API.templateVersionDynamicParameters(
+		const socket = templateVersionDynamicParameters(
 			realizedVersionId,
 			defaultOwner.id,
 			{

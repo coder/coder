@@ -10,7 +10,7 @@ afterEach(() => {
 	vi.restoreAllMocks();
 });
 
-it("identifies the focused chart to assistive technology and updates the active point with Arrow Right", async () => {
+it("identifies the chart to assistive technology and moves focus to the highlighted day", async () => {
 	// Recharts needs nonzero dimensions to map keyboard focus to data points in jsdom.
 	vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(
 		new DOMRect(0, 0, 800, 256),
@@ -28,15 +28,18 @@ it("identifies the focused chart to assistive technology and updates the active 
 			name: "How we calculate license seat consumption",
 		}),
 	).toHaveFocus();
-	await user.tab();
-	expect(chart).toHaveFocus();
 	expect(chart).toHaveAttribute("aria-roledescription", "chart");
+	await user.tab();
 	await waitFor(() =>
-		expect(within(chart).getByRole("img")).toHaveAccessibleName(/^150 seats, /),
+		expect(
+			within(chart).getByRole("img", { name: /^150 seats, / }),
+		).toHaveFocus(),
 	);
 
 	await user.keyboard("{ArrowRight}");
 	await waitFor(() =>
-		expect(within(chart).getByRole("img")).toHaveAccessibleName(/^165 seats, /),
+		expect(
+			within(chart).getByRole("img", { name: /^165 seats, / }),
+		).toHaveFocus(),
 	);
 });

@@ -2,24 +2,22 @@ import { cn } from "cn";
 import { ErrorAlert } from "#/components/Alert/ErrorAlert";
 import { RetryButton } from "#/components/RetryButton/RetryButton";
 
-type AttachmentsErrorAlertProps = {
+type OverviewErrorAlertProps = {
+	error: string;
 	isRetrying: boolean;
 	onRetry: () => void;
 	className?: string;
 };
 
-/**
- * One line, because the attachments request error is too tall for the
- * overview card. The request message wraps, and ErrorAlert also renders the
- * error detail and stack trace.
- */
-export const AttachmentsErrorAlert: React.FC<AttachmentsErrorAlertProps> = ({
+/** A compact overview error without request details or a stack trace. */
+export const OverviewErrorAlert: React.FC<OverviewErrorAlertProps> = ({
+	error,
 	isRetrying,
 	onRetry,
 	className,
 }) => (
 	<ErrorAlert
-		error="Failed to get attachments"
+		error={error}
 		showDebugDetail={false}
 		className={cn(
 			"p-2",

@@ -1799,7 +1799,7 @@ describe("getTurnPillsByRow attachments", () => {
 		message("tool", [result("attach", undefined, { name: "attach_file" })]),
 	];
 
-	it("lists each turn's agent files on its last assistant row", () => {
+	it("lists each turn's agent files newest first on its last assistant row", () => {
 		const { rows } = group([
 			user("Build the first report"),
 			message("assistant", [text("Here:"), file("old")]),
@@ -1811,7 +1811,7 @@ describe("getTurnPillsByRow attachments", () => {
 
 		expect(pills(rows)).toEqual([
 			["message:2", ["old"]],
-			["message:6", ["a", "b"]],
+			["message:6", ["b", "a"]],
 		]);
 	});
 

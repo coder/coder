@@ -60,7 +60,7 @@ func TestCircuitBreaker_FullRecoveryCycle(t *testing.T) {
 		requestBody    string
 		headers        http.Header
 		path           string
-		createProvider func(baseURL string, cbConfig *config.CircuitBreaker) provider.Provider
+		createProvider func(upstream *httptest.Server, cbConfig *config.CircuitBreaker) provider.Provider
 		expectProvider string
 		expectEndpoint string
 		expectModel    string
@@ -80,9 +80,10 @@ func TestCircuitBreaker_FullRecoveryCycle(t *testing.T) {
 				"anthropic-version": {"2023-06-01"},
 			},
 			path: pathAnthropicMessages,
-			createProvider: func(baseURL string, cbConfig *config.CircuitBreaker) provider.Provider {
+			createProvider: func(upstream *httptest.Server, cbConfig *config.CircuitBreaker) provider.Provider {
 				return aibridgetest.NewAnthropicProvider(t, config.Anthropic{
-					BaseURL:        baseURL,
+					BaseURL:        upstream.URL,
+					HTTPClient:     upstream.Client(),
 					KeyPool:        testutil.SingleKeyPool(config.ProviderAnthropic, "test-key"),
 					CircuitBreaker: cbConfig,
 				}, nil)
@@ -98,9 +99,10 @@ func TestCircuitBreaker_FullRecoveryCycle(t *testing.T) {
 			requestBody:    `{"model":"gpt-4o","messages":[{"role":"user","content":"hi"}]}`,
 			headers:        http.Header{"Authorization": {"Bearer test-key"}},
 			path:           pathOpenAIChatCompletions,
-			createProvider: func(baseURL string, cbConfig *config.CircuitBreaker) provider.Provider {
+			createProvider: func(upstream *httptest.Server, cbConfig *config.CircuitBreaker) provider.Provider {
 				return provider.NewOpenAI(config.OpenAI{
-					BaseURL:        baseURL,
+					BaseURL:        upstream.URL,
+					HTTPClient:     upstream.Client(),
 					KeyPool:        testutil.SingleKeyPool(config.ProviderOpenAI, "test-key"),
 					CircuitBreaker: cbConfig,
 				})
@@ -144,7 +146,7 @@ func TestCircuitBreaker_FullRecoveryCycle(t *testing.T) {
 
 			ctx := t.Context()
 			bridgeServer := newBridgeTestServer(ctx, t, mockUpstream.URL,
-				withCustomProvider(tc.createProvider(mockUpstream.URL, cbConfig)),
+				withCustomProvider(tc.createProvider(mockUpstream, cbConfig)),
 				withMetrics(m),
 				withActor(circuitBreakerActorID, ""),
 			)
@@ -230,7 +232,7 @@ func TestCircuitBreaker_HalfOpenFailure(t *testing.T) {
 		requestBody    string
 		headers        http.Header
 		path           string
-		createProvider func(baseURL string, cbConfig *config.CircuitBreaker) provider.Provider
+		createProvider func(upstream *httptest.Server, cbConfig *config.CircuitBreaker) provider.Provider
 		expectProvider string
 		expectEndpoint string
 		expectModel    string
@@ -249,9 +251,10 @@ func TestCircuitBreaker_HalfOpenFailure(t *testing.T) {
 				"anthropic-version": {"2023-06-01"},
 			},
 			path: pathAnthropicMessages,
-			createProvider: func(baseURL string, cbConfig *config.CircuitBreaker) provider.Provider {
+			createProvider: func(upstream *httptest.Server, cbConfig *config.CircuitBreaker) provider.Provider {
 				return aibridgetest.NewAnthropicProvider(t, config.Anthropic{
-					BaseURL:        baseURL,
+					BaseURL:        upstream.URL,
+					HTTPClient:     upstream.Client(),
 					KeyPool:        testutil.SingleKeyPool(config.ProviderAnthropic, "test-key"),
 					CircuitBreaker: cbConfig,
 				}, nil)
@@ -266,9 +269,10 @@ func TestCircuitBreaker_HalfOpenFailure(t *testing.T) {
 			requestBody:    `{"model":"gpt-4o","messages":[{"role":"user","content":"hi"}]}`,
 			headers:        http.Header{"Authorization": {"Bearer test-key"}},
 			path:           pathOpenAIChatCompletions,
-			createProvider: func(baseURL string, cbConfig *config.CircuitBreaker) provider.Provider {
+			createProvider: func(upstream *httptest.Server, cbConfig *config.CircuitBreaker) provider.Provider {
 				return provider.NewOpenAI(config.OpenAI{
-					BaseURL:        baseURL,
+					BaseURL:        upstream.URL,
+					HTTPClient:     upstream.Client(),
 					KeyPool:        testutil.SingleKeyPool(config.ProviderOpenAI, "test-key"),
 					CircuitBreaker: cbConfig,
 				})
@@ -303,7 +307,7 @@ func TestCircuitBreaker_HalfOpenFailure(t *testing.T) {
 
 			ctx := t.Context()
 			bridgeServer := newBridgeTestServer(ctx, t, mockUpstream.URL,
-				withCustomProvider(tc.createProvider(mockUpstream.URL, cbConfig)),
+				withCustomProvider(tc.createProvider(mockUpstream, cbConfig)),
 				withMetrics(m),
 				withActor(circuitBreakerActorID, ""),
 			)
@@ -368,7 +372,7 @@ func TestCircuitBreaker_HalfOpenMaxRequests(t *testing.T) {
 		requestBody    string
 		headers        http.Header
 		path           string
-		createProvider func(baseURL string, cbConfig *config.CircuitBreaker) provider.Provider
+		createProvider func(upstream *httptest.Server, cbConfig *config.CircuitBreaker) provider.Provider
 		expectProvider string
 		expectEndpoint string
 		expectModel    string
@@ -388,9 +392,10 @@ func TestCircuitBreaker_HalfOpenMaxRequests(t *testing.T) {
 				"anthropic-version": {"2023-06-01"},
 			},
 			path: pathAnthropicMessages,
-			createProvider: func(baseURL string, cbConfig *config.CircuitBreaker) provider.Provider {
+			createProvider: func(upstream *httptest.Server, cbConfig *config.CircuitBreaker) provider.Provider {
 				return aibridgetest.NewAnthropicProvider(t, config.Anthropic{
-					BaseURL:        baseURL,
+					BaseURL:        upstream.URL,
+					HTTPClient:     upstream.Client(),
 					KeyPool:        testutil.SingleKeyPool(config.ProviderAnthropic, "test-key"),
 					CircuitBreaker: cbConfig,
 				}, nil)
@@ -406,9 +411,10 @@ func TestCircuitBreaker_HalfOpenMaxRequests(t *testing.T) {
 			requestBody:    `{"model":"gpt-4o","messages":[{"role":"user","content":"hi"}]}`,
 			headers:        http.Header{"Authorization": {"Bearer test-key"}},
 			path:           pathOpenAIChatCompletions,
-			createProvider: func(baseURL string, cbConfig *config.CircuitBreaker) provider.Provider {
+			createProvider: func(upstream *httptest.Server, cbConfig *config.CircuitBreaker) provider.Provider {
 				return provider.NewOpenAI(config.OpenAI{
-					BaseURL:        baseURL,
+					BaseURL:        upstream.URL,
+					HTTPClient:     upstream.Client(),
 					KeyPool:        testutil.SingleKeyPool(config.ProviderOpenAI, "test-key"),
 					CircuitBreaker: cbConfig,
 				})
@@ -454,7 +460,7 @@ func TestCircuitBreaker_HalfOpenMaxRequests(t *testing.T) {
 
 			ctx := t.Context()
 			bridgeServer := newBridgeTestServer(ctx, t, mockUpstream.URL,
-				withCustomProvider(tc.createProvider(mockUpstream.URL, cbConfig)),
+				withCustomProvider(tc.createProvider(mockUpstream, cbConfig)),
 				withMetrics(m),
 				withActor(circuitBreakerActorID, ""),
 			)
@@ -565,6 +571,7 @@ func TestCircuitBreaker_PerModelIsolation(t *testing.T) {
 	bridgeServer := newBridgeTestServer(ctx, t, mockUpstream.URL,
 		withCustomProvider(aibridgetest.NewAnthropicProvider(t, config.Anthropic{
 			BaseURL:        mockUpstream.URL,
+			HTTPClient:     mockUpstream.Client(),
 			KeyPool:        testutil.SingleKeyPool(config.ProviderAnthropic, "test-key"),
 			CircuitBreaker: cbConfig,
 		}, nil)),

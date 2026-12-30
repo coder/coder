@@ -162,15 +162,15 @@ func (*OpenAI) BridgedRoutes() []string {
 // but must be passed through to the upstream.
 // The /v1/completions legacy API is deprecated and will not be passed through.
 // See https://platform.openai.com/docs/api-reference/completions.
-func (*OpenAI) PassthroughRoutes() []string {
-	return []string{
+func (*OpenAI) PassthroughRoutes() []Route {
+	return []Route{
 		// See https://pkg.go.dev/net/http#hdr-Trailing_slash_redirection-ServeMux.
 		// but without non trailing slash route requests to `/v1/conversations` are going to catch all
-		"/conversations",
-		"/conversations/",
-		"/models",
-		"/models/",
-		"/responses/", // Forwards other responses API endpoints, eg: https://platform.openai.com/docs/api-reference/responses/get
+		{Path: "/conversations"},
+		{Path: "/conversations/"},
+		{Path: "/models"},
+		{Path: "/models/"},
+		{Path: "/responses/"}, // Forwards other responses API endpoints, eg: https://platform.openai.com/docs/api-reference/responses/get
 	}
 }
 
@@ -185,6 +185,7 @@ func (p *OpenAI) CreateInterceptor(_ http.ResponseWriter, r *http.Request, trace
 	cfg := intercept.Config{
 		ProviderName:     p.Name(),
 		BaseURL:          p.cfg.BaseURL,
+		HTTPClient:       p.cfg.HTTPClient,
 		APIDumpDir:       p.cfg.APIDumpDir,
 		ActorHeaderNames: p.cfg.ActorHeaderNames,
 	}

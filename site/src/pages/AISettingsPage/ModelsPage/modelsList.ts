@@ -1,4 +1,5 @@
 import type { AIModel, ChatModel, Organization } from "#/api/typesGenerated";
+import { findKnownModelByCanonicalId } from "#/modules/aiModels/knownModels/catalog";
 import { parseModelFilterQuery } from "#/modules/aiModels/ModelsFilter";
 import type { ProviderState } from "#/modules/aiModels/providerStates";
 
@@ -15,8 +16,10 @@ type ListFilter = Pick<
 
 /**
  * The name an AI Governance model shows: its display name, else the display
- * name its Coder Agents configurations share, else its model ID. Models
- * created by Coder Agents configurations have no display name of their own.
+ * name its Coder Agents configurations share, else the known-models catalog
+ * name for its exact model ID, else its model ID. Aliases are not matched: an
+ * alias can be a different model on the same provider, such as a Bedrock
+ * inference profile.
  */
 export const aiModelDisplayName = (model: AIModel): string => {
 	if (model.display_name) {
@@ -28,7 +31,13 @@ export const aiModelDisplayName = (model: AIModel): string => {
 			.filter(Boolean),
 	);
 	const [sharedName] = configurationNames;
-	return configurationNames.size === 1 ? sharedName : model.model;
+	if (configurationNames.size === 1) {
+		return sharedName;
+	}
+	return (
+		findKnownModelByCanonicalId(model.provider.type, model.model)
+			?.displayName || model.model
+	);
 };
 
 /**

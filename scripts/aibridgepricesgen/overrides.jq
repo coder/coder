@@ -6,33 +6,11 @@
 # Every patch guards its assumption about upstream, so a stale override
 # fails the pipeline loudly instead of silently patching nothing.
 
-# gemini-4-argon: models.dev lists 32,768 output tokens, but Google documents
-# 65,536 as the default synchronous limit. The limit includes thinking tokens,
-# so the lower value cuts long coding turns short.
-# Ref: https://ai.google.dev/gemini-api/docs/models/gemini-4-argon
-if (.google.models | has("gemini-4-argon") | not) then
-    error("overrides.jq: google/gemini-4-argon gone from upstream; drop its output pin")
-  elif .google.models."gemini-4-argon".limit.output != 32768 then
-    error("overrides.jq: google/gemini-4-argon output limit changed upstream; review or drop its output pin")
-  else
-    .google.models."gemini-4-argon".limit.output = 65536
-  end
-
-# gemini-4-carbon: same models.dev gap as gemini-4-argon above.
-# Ref: https://ai.google.dev/gemini-api/docs/models/gemini-4-carbon
-| if (.google.models | has("gemini-4-carbon") | not) then
-    error("overrides.jq: google/gemini-4-carbon gone from upstream; drop its output pin")
-  elif .google.models."gemini-4-carbon".limit.output != 32768 then
-    error("overrides.jq: google/gemini-4-carbon output limit changed upstream; review or drop its output pin")
-  else
-    .google.models."gemini-4-carbon".limit.output = 65536
-  end
-
 # claude-mythos-5: not listed on models.dev. Anthropic documents it as sharing
 # claude-fable-5's specs and pricing, so inject it as a copy with its own
 # id and display name.
 # Ref: https://platform.claude.com/docs/en/about-claude/pricing#model-pricing
-| if (.anthropic.models | has("claude-fable-5") | not) then
+if (.anthropic.models | has("claude-fable-5") | not) then
     error("overrides.jq: claude-fable-5 gone from upstream; the claude-mythos-5 copy has no source")
   elif (.anthropic.models | has("claude-mythos-5")) then
     error("overrides.jq: claude-mythos-5 now present upstream; drop the injection")
@@ -116,26 +94,19 @@ else
   .copilot = ."github-copilot" | del(."github-copilot")
 end
 
-# Bedrock global profiles use Claude API rates. Base and US IDs carry
-# the 10% regional premium. Fill the gap until models.dev lists them.
+# Bedrock base IDs carry the 10% regional premium over Claude API
+# rates. Fill the gap until models.dev lists them.
 # Ref: https://platform.claude.com/docs/en/about-claude/pricing#cloud-platform-pricing
 # Ref: https://platform.claude.com/docs/en/build-with-claude/claude-on-amazon-bedrock-legacy#api-model-ids
 | reduce ("claude-opus-5-6", "claude-sonnet-5-6") as $model (.;
     (.anthropic.models[$model] // error("overrides.jq: anthropic/\($model) missing upstream")) as $source
-    | reduce [
-        {prefix: "global.", suffix: " (Global)"},
-        {prefix: "us.", suffix: " (US)"},
-        {prefix: "", suffix: ""}
-      ][] as $profile (.;
-        ($profile.prefix + "anthropic." + $model) as $id
-        | if (.bedrock.models | has($id)) then
-            error("overrides.jq: bedrock/\($id) now present upstream; drop the injection")
-          else
-            .bedrock.models[$id] = ($source
-              | .id = $id
-              | .name += $profile.suffix
-              | if $profile.prefix == "global." then . else .cost |= map_values(. * 1.1) end
-            )
-          end
-      )
+    | ("anthropic." + $model) as $id
+    | if (.bedrock.models | has($id)) then
+        error("overrides.jq: bedrock/\($id) now present upstream; drop the injection")
+      else
+        .bedrock.models[$id] = ($source
+          | .id = $id
+          | .cost |= map_values(. * 1.1)
+        )
+      end
   )

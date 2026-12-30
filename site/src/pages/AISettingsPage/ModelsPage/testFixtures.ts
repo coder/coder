@@ -325,13 +325,13 @@ export const mockAIModelPriceRemoved: AIModel = {
 };
 
 /**
- * A model created by saving a Coder Agents configuration has no display name
- * of its own, so the list shows its model ID.
+ * Has no display name, no configurations and a model ID the known-models
+ * catalog does not list, so the list shows its model ID.
  */
 export const mockAIModelNoDisplayName: AIModel = {
 	...mockAIModelGPT5,
 	id: "ai-model-no-display-name",
-	model: "o4-mini",
+	model: "unlisted-model",
 	display_name: "",
 	coder_agents_configurations: [],
 };

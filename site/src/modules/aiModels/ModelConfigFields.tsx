@@ -439,9 +439,6 @@ const MultiSelectField: React.FC<
 				commandProps={{ label }}
 				className="has-[input:disabled]:[&_svg]:text-content-disabled"
 				inputProps={{ className: disabledControlClassName }}
-				// The combobox reads `value` only when it changes, so the stored
-				// selection must also be its initial state.
-				defaultOptions={selected}
 				value={selected}
 				options={options.map(toMultiSelectOption)}
 				onChange={(picked) =>

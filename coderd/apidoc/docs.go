@@ -635,6 +635,55 @@ const docTemplate = `{
                 "x-apidocgen": {
                     "skip": true
                 }
+            },
+            "post": {
+                "description": "Creates an AI Governance model, its organization price and its Coder Agents configurations in one save. Nothing is saved if any part fails.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Enterprise"
+                ],
+                "summary": "Create an AI Governance model",
+                "operationId": "create-organization-ai-model",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "format": "uuid",
+                        "description": "Organization ID",
+                        "name": "organization",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Model to create",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/codersdk.CreateAIModelRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "description": "Created",
+                        "schema": {
+                            "$ref": "#/definitions/codersdk.AIModel"
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "CoderSessionToken": []
+                    }
+                ],
+                "x-apidocgen": {
+                    "skip": true
+                }
             }
         },
         "/api/experimental/organizations/{organization}/ai/models/{aimodel}": {
@@ -21390,8 +21439,12 @@ const docTemplate = `{
                 "actor_header_username": {
                     "type": "string"
                 },
+                "allow_any_oauth2_audience": {
+                    "description": "Lets OAuth2 provider app tokens whose audience is not the deployment's\naccess URL use AI Gateway.",
+                    "type": "boolean"
+                },
                 "allow_any_scope": {
-                    "description": "Lets API keys without the coder:all, user:* or user:read_personal scope\nuse AI Gateway. Keys with the coder:application_connect scope are still\nrejected.",
+                    "description": "Lets API keys without the coder:all, user:* or user:read_personal scope\nuse AI Gateway, including keys with the coder:application_connect scope.",
                     "type": "boolean"
                 },
                 "allow_byok": {
@@ -26961,6 +27014,56 @@ const docTemplate = `{
                 },
                 "name": {
                     "type": "string"
+                }
+            }
+        },
+        "codersdk.CreateAIModelCoderAgentsConfiguration": {
+            "type": "object",
+            "properties": {
+                "compression_threshold": {
+                    "type": "integer"
+                },
+                "context_limit": {
+                    "type": "integer"
+                },
+                "display_name": {
+                    "description": "DisplayName falls back to the AI Governance model's display name.",
+                    "type": "string"
+                },
+                "enabled": {
+                    "type": "boolean"
+                },
+                "model_config": {
+                    "$ref": "#/definitions/codersdk.ChatModelCallConfig"
+                }
+            }
+        },
+        "codersdk.CreateAIModelRequest": {
+            "type": "object",
+            "properties": {
+                "coder_agents_configurations": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/codersdk.CreateAIModelCoderAgentsConfiguration"
+                    }
+                },
+                "display_name": {
+                    "type": "string"
+                },
+                "model": {
+                    "type": "string"
+                },
+                "price": {
+                    "description": "Price is optional. Omit it, or leave every price nil, to use the\nsite-wide price.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/codersdk.AIModelTokenPrices"
+                        }
+                    ]
+                },
+                "provider_id": {
+                    "type": "string",
+                    "format": "uuid"
                 }
             }
         },

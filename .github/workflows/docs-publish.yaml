@@ -64,6 +64,13 @@ jobs:
         with:
           egress-policy: audit
 
+      # Fails open: if Wiz or its registry is down, the job runs unmonitored with a warning.
+      - name: Start Wiz sensor
+        uses: wiz-sec-public/wiz-sensor-github-action@2f72488477988739561233bbc10ceff0c53273fd # v0.9.6 + 2 commits
+        continue-on-error: true
+        with:
+          token: ${{ secrets.WIZ_SENSOR_TOKEN }}
+
       - name: Check the App secrets
         env:
           HAS_APP_ID: ${{ secrets.DOCS_PUBLISH_APP_ID != '' }}

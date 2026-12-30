@@ -178,7 +178,7 @@ export const ComboboxContent = ({
 }: ComboboxContentProps) => {
 	const inputRef = useRef<HTMLInputElement>(null);
 	const listRef = useRef<HTMLDivElement>(null);
-	const { trigger } = useCombobox();
+	const { trigger, value } = useCombobox();
 
 	return (
 		<PopoverContent
@@ -200,6 +200,7 @@ export const ComboboxContent = ({
 			{...props}
 		>
 			<Command
+				defaultValue={value}
 				shouldFilter={shouldFilter}
 				label={label}
 				className="min-h-0 flex-1"

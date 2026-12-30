@@ -69,10 +69,7 @@ export const WorkspaceBuildLogSection: React.FC<
 	const build = watchedBuild ?? buildByIdQuery.data;
 
 	// --- Running builds: stream via WebSocket ---
-	const streamingLogs = useWorkspaceBuildLogs(
-		isRunning ? effectiveBuildId : undefined,
-		isRunning && Boolean(effectiveBuildId),
-	);
+	const streamingLogs = useWorkspaceBuildLogs(effectiveBuildId, isRunning);
 
 	// --- Completed builds: fetch via REST (cached across mounts) ---
 	const completedLogsQuery = useQuery({

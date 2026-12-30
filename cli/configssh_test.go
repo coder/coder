@@ -149,6 +149,7 @@ func TestConfigSSH(t *testing.T) {
 	matches := []struct {
 		match, write string
 	}{
+		{match: `"test-coder.*"`, write: "yes"},
 		{match: "Continue?", write: "yes"},
 	}
 	for _, m := range matches {
@@ -392,6 +393,188 @@ func TestConfigSSH_DeploymentOptions(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestConfigSSH_DeploymentHostname(t *testing.T) {
+	t.Parallel()
+
+	if runtime.GOOS == "windows" {
+		t.Skip("See coder/internal#117")
+	}
+
+	client, db := coderdtest.NewWithDatabase(t, &coderdtest.Options{
+		ConfigSSH: codersdk.SSHConfigResponse{HostnameSuffix: "com"},
+	})
+	user := coderdtest.CreateFirstUser(t, client)
+	_ = dbfake.WorkspaceBuild(t, db, database.WorkspaceTable{
+		OrganizationID: user.OrganizationID,
+		OwnerID:        user.UserID,
+		Name:           "dev",
+	}).WithAgent().Do()
+
+	const (
+		asks       = `The deployment asks to apply its SSH settings to hosts matching "*.com"`
+		saved      = "# :no-wildcard=true\n"
+		individual = "Host dev.com\n\tProxyCommand coder ssh --hostname-suffix com %h\n"
+	)
+	for _, tc := range []struct {
+		name     string
+		previous string // Coder section from an earlier run.
+		args     []string
+		answers  string
+		output   string // Empty if the command must not mention the hosts.
+		host     string // Empty if no host with the suffix is written.
+	}{
+		{name: "Decline", answers: "no\nyes\n", output: asks},
+		{name: "Allow", answers: "yes\nyes\n", output: asks, host: "Host *.com\n"},
+		// The first answer accepts the new options.
+		{name: "Flag", args: []string{"--hostname-suffix=com"}, answers: "yes\nyes\n", host: "Host *.com\n"},
+		{name: "ApprovedWildcard", previous: "Host *.com\n", answers: "yes\n", host: "Host *.com\n"},
+		{name: "ApprovedIndividual", previous: saved + individual, args: []string{"--no-wildcard"}, answers: "yes\n", host: "Host dev.com\n"},
+		{name: "IndividualIsNotWildcard", previous: individual, answers: "no\nyes\n", output: asks},
+		// Workspace "com" with prefix "dev." has the same Host line.
+		{name: "PrefixIsNotSuffix", previous: saved + "Host dev.com\n\tProxyCommand coder ssh --ssh-host-prefix dev. %h\n", args: []string{"--no-wildcard"}, answers: "no\nyes\n", output: asks},
+		{name: "OtherOptionIsNotApproval", previous: saved + "\tLogLevel ERROR --hostname-suffix com %h\n", args: []string{"--no-wildcard"}, answers: "no\nyes\n", output: asks},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			path := sshConfigFileName(t)
+			sshConfigFileCreate(t, path, strings.NewReader("# ------------START-CODER-----------\n"+tc.previous+"# ------------END-CODER------------\n"))
+			inv, root := clitest.New(t, append([]string{"config-ssh", "--ssh-config-file", path}, tc.args...)...)
+			clitest.SetupConfig(t, client, root)
+			stdin := strings.NewReader(tc.answers)
+			var output bytes.Buffer
+			inv.Stdin, inv.Stdout, inv.Stderr = stdin, &output, &output
+			require.NoError(t, inv.Run())
+			require.Zero(t, stdin.Len(), "unused answers: %s", output.String())
+
+			if tc.output == "" {
+				require.NotContains(t, output.String(), "hosts matching")
+			} else {
+				require.Contains(t, output.String(), tc.output)
+			}
+			config := sshConfigFileRead(t, path)
+			require.Contains(t, config, "Host coder.")
+			if tc.host == "" {
+				require.NotContains(t, config, ".com\n")
+			} else {
+				require.Contains(t, config, tc.host)
+			}
+		})
+	}
+}
+
+func TestConfigSSH_YesDeploymentSettings(t *testing.T) {
+	t.Parallel()
+
+	client, db := coderdtest.NewWithDatabase(t, &coderdtest.Options{
+		ConfigSSH: codersdk.SSHConfigResponse{
+			HostnamePrefix:   "corp-",
+			HostnameSuffix:   "com",
+			SSHConfigOptions: map[string]string{"ForwardAgent": "yes"},
+		},
+	})
+	user := coderdtest.CreateFirstUser(t, client)
+	// --no-wildcard only asks about hosts that exist.
+	_ = dbfake.WorkspaceBuild(t, db, database.WorkspaceTable{
+		OrganizationID: user.OrganizationID,
+		OwnerID:        user.UserID,
+		Name:           "dev",
+	}).WithAgent().Do()
+
+	const (
+		prefixFlag = "--ssh-host-prefix=corp-"
+		suffixFlag = "--hostname-suffix=com"
+		wildcards  = "Host corp-*\n\nHost *.com\n"
+		individual = "# :no-wildcard=true\n" +
+			"Host corp-dev\n\tProxyCommand coder ssh --ssh-host-prefix corp- %h\n" +
+			"Host dev.com\n\tProxyCommand coder ssh --hostname-suffix com %h\n"
+	)
+	for _, tc := range []struct {
+		name     string
+		previous string // Coder section from an earlier run.
+		args     []string
+		forward  string // ForwardAgent line, or empty if it is skipped with a warning.
+		hint     bool   // The warning says that saved options replace flags.
+		wantErr  string // If set, the config must not change.
+	}{
+		{name: "NewPrefix", args: []string{suffixFlag}, wantErr: "--ssh-host-prefix corp-"},
+		{name: "NewSuffix", args: []string{prefixFlag}, wantErr: "--hostname-suffix com"},
+		{name: "DryRunNewSuffix", args: []string{prefixFlag, "--dry-run"}, wantErr: "--hostname-suffix com"},
+		{name: "NoWildcardNewSuffix", args: []string{prefixFlag, "--no-wildcard"}, wantErr: "--hostname-suffix com"},
+		{name: "NoWildcardApproved", previous: individual, args: []string{"--no-wildcard"}},
+		{name: "NewForwarding", args: []string{prefixFlag, suffixFlag}},
+		{name: "ForwardingOption", args: []string{prefixFlag, suffixFlag, "-o", "ForwardAgent=yes"}, forward: "\tForwardAgent=yes\n"},
+		{name: "SavedOptions", previous: wildcards, args: []string{"--use-previous-options", "-o", "ForwardAgent=yes"}, hint: true},
+		{name: "ApprovedForwarding", previous: wildcards + "\tForwardAgent yes\n", forward: "\tForwardAgent yes\n"},
+		{name: "ApprovedForwardingOption", previous: wildcards + "\tForwardAgent=yes\n", forward: "\tForwardAgent yes\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			path := sshConfigFileName(t)
+			original := "# ------------START-CODER-----------\n" + tc.previous + "# ------------END-CODER------------\n"
+			sshConfigFileCreate(t, path, strings.NewReader(original))
+			inv, root := clitest.New(t, append([]string{"config-ssh", "--yes", "--ssh-config-file", path}, tc.args...)...)
+			clitest.SetupConfig(t, client, root)
+			var stderr bytes.Buffer
+			inv.Stderr = &stderr
+			err := inv.Run()
+			config := sshConfigFileRead(t, path)
+			if tc.wantErr != "" {
+				require.ErrorContains(t, err, tc.wantErr)
+				require.Equal(t, original, config)
+				return
+			}
+			require.NoError(t, err)
+			require.Contains(t, config, ".com\n")
+			if tc.forward == "" {
+				require.NotContains(t, config, "\tForwardAgent")
+				require.Contains(t, stderr.String(), "pass --ssh-option ForwardAgent=yes")
+			} else {
+				require.Contains(t, config, tc.forward)
+			}
+			require.Equal(t, tc.hint, strings.Contains(stderr.String(), "--use-previous-options=false"))
+		})
+	}
+}
+
+// Without a ProxyCommand, individual hosts do not show which prefix or suffix
+// the user approved, so a later run must find the approval elsewhere.
+func TestConfigSSH_SkipProxyCommandRemembersApproval(t *testing.T) {
+	t.Parallel()
+
+	client, db := coderdtest.NewWithDatabase(t, &coderdtest.Options{
+		ConfigSSH: codersdk.SSHConfigResponse{HostnamePrefix: "corp-", HostnameSuffix: "com"},
+	})
+	user := coderdtest.CreateFirstUser(t, client)
+	path := sshConfigFileName(t)
+	run := func(answers string, args ...string) error {
+		inv, root := clitest.New(t, append([]string{"config-ssh", "--ssh-config-file", path, "--no-wildcard", "--skip-proxy-command"}, args...)...)
+		clitest.SetupConfig(t, client, root)
+		inv.Stdin = strings.NewReader(answers)
+		return inv.Run()
+	}
+
+	// Without workspaces there is nothing to ask about, so nothing is approved.
+	require.NoError(t, run("", "--yes"))
+	_ = dbfake.WorkspaceBuild(t, db, database.WorkspaceTable{
+		OrganizationID: user.OrganizationID,
+		OwnerID:        user.UserID,
+		Name:           "dev",
+	}).WithAgent().Do()
+	require.ErrorContains(t, run("", "--yes"), "--ssh-host-prefix corp-")
+
+	// Approve the prefix, the suffix and the write.
+	require.NoError(t, run("yes\nyes\nyes\n"))
+	approved := sshConfigFileRead(t, path)
+	require.Contains(t, approved, "Host corp-dev\n")
+	require.Contains(t, approved, "Host dev.com\n")
+
+	// --yes fails if either value still needs approval.
+	require.NoError(t, run("", "--yes"))
+	require.Equal(t, approved, sshConfigFileRead(t, path))
 }
 
 func TestConfigSSH_MissingDirectory(t *testing.T) {
