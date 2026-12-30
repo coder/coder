@@ -13247,8 +13247,9 @@ export interface UserChatCustomPrompt {
 
 // From codersdk/chats.go
 /**
- * UserChatDebugLoggingSettings describes whether debug logging is
- * active for the current user and whether the user may control it.
+ * UserChatDebugLoggingSettings describes the current user's own debug
+ * logging setting and whether the user may control it. It does not
+ * reflect administrator overrides.
  */
 export interface UserChatDebugLoggingSettings {
 	readonly debug_logging_enabled: boolean;

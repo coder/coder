@@ -17763,9 +17763,6 @@ func TestChatDebugLoggingSettings(t *testing.T) {
 	})
 }
 
-// seedChatDebugRun inserts a debug run for a chat, bypassing the chatd
-// service so HTTP handlers can be exercised in isolation. Steps are
-// inserted separately via seedChatDebugStep.
 func TestChatDebugLoggingOverrides(t *testing.T) {
 	t.Parallel()
 
@@ -17838,6 +17835,9 @@ func TestChatDebugLoggingOverrides(t *testing.T) {
 	})
 }
 
+// seedChatDebugRun inserts a debug run for a chat, bypassing the chatd
+// service so HTTP handlers can be exercised in isolation. Steps are
+// inserted separately via seedChatDebugStep.
 func seedChatDebugRun(
 	ctx context.Context,
 	t *testing.T,
