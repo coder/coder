@@ -11,6 +11,7 @@ import type {
 	ChatMessage,
 	ChatQueuedMessage,
 	ChatStatus,
+	CreateChatMessageResponse,
 } from "#/api/typesGenerated";
 import { toast } from "#/components/Toaster/toast";
 import type { ModelSelectorOption } from "#/modules/aiModels/ModelSelector";
@@ -536,14 +537,21 @@ describe("submitChatTurn", () => {
 
 	it("shows a sent message from submit until the stream reports it", async () => {
 		const store = seededStore([textMessage(1, "user", "first")]);
-		const send = createDeferred<{ queued: boolean }>();
+		const send = createDeferred<CreateChatMessageResponse>();
+		const sentMessage = textMessage(9, "user", "hello");
+		const finishPin = vi.fn();
+		const preparePin = vi.fn(() => finishPin);
 		const sendMessage = vi.fn(() => send.promise);
 
-		const submitted = submitChatTurn(buildParams({ store, sendMessage }));
+		const submitted = submitChatTurn(
+			buildParams({ store, sendMessage, preparePin }),
+		);
 		expect(visibleTexts(store)).toEqual(["first", "hello"]);
 
-		send.resolve({ queued: false });
+		send.resolve({ queued: false, message: sentMessage });
 		await submitted;
+		expect(preparePin).toHaveBeenCalledOnce();
+		expect(finishPin).toHaveBeenCalledWith("message:9");
 		expect(sendMessage).toHaveBeenCalledWith(
 			expect.objectContaining({
 				model_config_id: pickerModel.id,

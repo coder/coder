@@ -826,6 +826,19 @@ export const AutomationDeleting: Story = {
 	},
 };
 
+const mockLongMobileChatList = () => {
+	mockChats(
+		Array.from({ length: 18 }, (_, index) =>
+			buildChat({
+				id: `mobile-chat-${index + 1}`,
+				title: `Mobile chat ${index + 1}`,
+				status: "waiting",
+				updated_at: todayTimestamp,
+			}),
+		),
+	);
+};
+
 export const EmptyState: Story = {
 	play: async () => {
 		await waitFor(() => {
@@ -927,8 +940,7 @@ export const WithChatList: Story = {
 	},
 };
 
-// Keep the chat list and composer visible in the 320x256 frame. The floating
-// New action stays over the list without covering its last row or the composer.
+// The chat list fills the short mobile viewport. New opens the composer screen.
 export const ShortMobileViewport: Story = {
 	beforeEach: WithChatList.beforeEach,
 	decorators: [
@@ -941,6 +953,53 @@ export const ShortMobileViewport: Story = {
 	parameters: {
 		viewport: { defaultViewport: "mobile1" },
 		pixel: { matrix: { viewports: ["phone"] } },
+	},
+};
+
+export const MobileChatList640: Story = {
+	beforeEach: mockLongMobileChatList,
+	decorators: [
+		(Story) => (
+			<div className="h-[640px] w-[320px]">
+				<Story />
+			</div>
+		),
+	],
+	parameters: {
+		viewport: { defaultViewport: "mobile1" },
+		pixel: { matrix: { viewports: ["phone"] } },
+	},
+};
+
+export const ShortMobileChatListScrolledToEnd256: Story = {
+	beforeEach: mockLongMobileChatList,
+	decorators: [
+		(Story) => (
+			<div className="h-[256px] w-[320px]">
+				<Story />
+			</div>
+		),
+	],
+	parameters: {
+		viewport: { defaultViewport: "mobile1" },
+		pixel: { matrix: { viewports: ["phone"] } },
+	},
+	play: async ({ canvasElement }) => {
+		const chatList = await within(canvasElement).findByRole("region", {
+			name: "Chat list",
+		});
+		chatList.scrollTop = chatList.scrollHeight;
+	},
+};
+
+export const ShortMobileNewChatViewport: Story = {
+	...ShortMobileViewport,
+	parameters: {
+		...ShortMobileViewport.parameters,
+		reactRouter: reactRouterParameters({
+			location: { path: "/agents", searchParams: { new: "1" } },
+			routing: [agentsRouting, aiSettingsRouting],
+		}),
 	},
 };
 

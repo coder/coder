@@ -47,11 +47,13 @@ import {
 import type * as TypesGen from "#/api/typesGenerated";
 import { toast } from "#/components/Toaster/toast";
 import { useAuthenticated } from "#/hooks/useAuthenticated";
+import { useMediaQuery } from "#/hooks/useMediaQuery";
 import {
 	getDefaultOrganizationId,
 	useDashboard,
 } from "#/modules/dashboard/useDashboard";
 import { canAccessCoderAgentsSettings } from "#/modules/permissions";
+import { mobileViewportMediaQuery } from "#/utils/mobile";
 import { pageTitle } from "#/utils/page";
 import { createReconnectingWebSocket } from "#/utils/reconnectingWebSocket";
 import { emptyInputStorageKey } from "./components/AgentCreateForm";
@@ -80,6 +82,12 @@ import {
 import { shouldNavigateAfterArchive } from "./utils/agentWorkspaceUtils";
 import { maybePlayChime } from "./utils/chime";
 import { readDeepLinkState } from "./utils/deepLinkState";
+import {
+	buildAgentProjectPath,
+	buildNewChatSearch,
+	hasNewChatComposerIntent,
+	promptSearchParam,
+} from "./utils/navigation";
 import { useOpenNotificationChat } from "./utils/notificationWindow";
 
 export type AgentsPageOutletContext = {
@@ -94,6 +102,7 @@ export type AgentsPageOutletContext = {
 	 * actions disabled after a child finishes.
 	 */
 	activeChatChildren: readonly TypesGen.Chat[] | undefined;
+	onStartNewChat?: (projectId?: string) => void;
 	onRenameTitle?: (chatId: string, title: string) => Promise<void>;
 	/** Opens the shared rename dialog so both menus drive the same instance. */
 	onOpenRenameDialog?: (chat: TypesGen.Chat) => void;
@@ -101,6 +110,7 @@ export type AgentsPageOutletContext = {
 	onToggleSidebarCollapsed: () => void;
 	onExpandSidebar: () => void;
 	onChatReady: () => void;
+	onNewChatPointerActivation?: () => void;
 };
 
 const FILTER_MEMBERSHIP_EVENT_KINDS = new Set<TypesGen.ChatWatchEventKind>([
@@ -191,6 +201,7 @@ export const chatCostIdToInvalidate = (
 
 const AgentsPageLayout: React.FC = () => {
 	useAgentsPWA();
+	const isMobile = useMediaQuery(mobileViewportMediaQuery);
 	const queryClient = useQueryClient();
 	const summariesRefreshTimeoutRef = useRef<
 		ReturnType<typeof setTimeout> | undefined
@@ -294,6 +305,7 @@ const AgentsPageLayout: React.FC = () => {
 		},
 	});
 	const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
+	const newChatFocusProxyRef = useRef<HTMLInputElement>(null);
 	const chatList = chatsQuery.data?.pages.flat() ?? [];
 	const activeChatChildren = useActiveChatChildren(
 		agentId,
@@ -347,21 +359,34 @@ const AgentsPageLayout: React.FC = () => {
 	const handleToggleSidebarCollapsed = () =>
 		setIsSidebarCollapsed((prev) => !prev);
 
-	const handleNewAgent = () => {
-		// Only clear the draft when the user is already on the empty
-		// state and explicitly requests a blank slate.  When navigating
-		// back from a conversation the existing draft is preserved.
-		// A composer prefilled from a prompt link shows the link's text,
-		// not the draft, so the draft is preserved there too. A debug link
-		// can fall back to the draft-backed composer, so it is not exempt.
-		// Other routes, such as a project composer, keep this draft too.
-		if (
-			isPlainComposerRoute &&
-			readDeepLinkState(location.state).prompt === undefined
-		) {
+	const clearNewAgentDraft = () => {
+		const hasPromptLink =
+			searchParams.has(promptSearchParam) ||
+			readDeepLinkState(location.state).prompt !== undefined;
+		if (isPlainComposerRoute && !hasPromptLink) {
 			localStorage.removeItem(emptyInputStorageKey);
 		}
-		navigate({ pathname: "/agents", search: location.search });
+	};
+
+	const handleStartNewChat = (projectId?: string) => {
+		void navigate(
+			{
+				pathname: projectId ? buildAgentProjectPath({ projectId }) : "/agents",
+				search: buildNewChatSearch(location.search),
+			},
+			{ flushSync: true },
+		);
+	};
+
+	const handleNewAgent = () => {
+		clearNewAgentDraft();
+		handleStartNewChat();
+	};
+
+	const focusNewChatProxy = () => {
+		if (window.matchMedia(mobileViewportMediaQuery).matches) {
+			newChatFocusProxyRef.current?.focus();
+		}
 	};
 
 	const handleOpenSettings = () => {
@@ -570,13 +595,17 @@ const AgentsPageLayout: React.FC = () => {
 
 	// Mobile can't fit the sidebar nav and content side by side,
 	// so we show one or the other depending on the route depth.
-	const sidebarView = sidebarViewFromPath(location.pathname);
-	const isSettingsPanel = isSettingsView(sidebarView);
-	const isSettingsIndex = isSettingsPanel && !sidebarView.section;
-	const isSettingsDetail = isSettingsPanel && Boolean(sidebarView.section);
-	const isProjectsRoute =
-		!isSettingsPanel &&
-		(sidebarView.projectId !== undefined || Boolean(sidebarView.projectsPage));
+	const layoutState = getAgentsPageLayoutState(
+		location,
+		agentId,
+		isPlainComposerRoute,
+	);
+	const isMobileChatList = isPlainComposerRoute && !layoutState.isNewChatScreen;
+	const layoutClasses = getAgentsPageLayoutClasses(
+		layoutState,
+		agentId,
+		isSidebarCollapsed,
+	);
 
 	// The sidebar expects plain string error messages, but the outlet
 	// context carries structured ChatDetailError objects.
@@ -603,26 +632,32 @@ const AgentsPageLayout: React.FC = () => {
 		onToggleSidebarCollapsed: handleToggleSidebarCollapsed,
 		onExpandSidebar: () => setIsSidebarCollapsed(false),
 		onChatReady: () => {},
+		onNewChatPointerActivation: focusNewChatProxy,
+		onStartNewChat: handleStartNewChat,
 	};
 
 	return (
 		<div
 			data-testid="agents-page-layout"
-			// On short mobile viewports (such as 400% zoom) the page scrolls so
-			// the chat list keeps a usable height next to the composer.
-			className="flex h-full min-h-0 flex-col overflow-y-auto bg-surface-primary sm:flex-row sm:overflow-hidden"
+			data-mobile-chat-list={isMobileChatList}
+			// The composer screen can scroll on short mobile viewports to keep
+			// the send button reachable.
+			className={layoutClasses.root}
 		>
 			<title>{pageTitle("Agents")}</title>
+			{isMobile && (
+				<input
+					ref={newChatFocusProxyRef}
+					type="text"
+					aria-hidden="true"
+					tabIndex={-1}
+					data-testid="new-chat-focus-proxy"
+					className="sr-only"
+				/>
+			)}
 			<ResizableChatsSidebarFrame
-				className={cn(
-					"sm:h-full sm:min-h-0 sm:border-b-0",
-					agentId
-						? "hidden sm:block shrink-0 h-[42dvh] min-h-60 border-b"
-						: isSettingsDetail || isProjectsRoute
-							? "hidden sm:block shrink-0"
-							: "order-2 sm:order-0 flex-1 min-h-60 border-b sm:flex-none sm:border-t-0 sm:border-b-0",
-					isSidebarCollapsed && "sm:hidden",
-				)}
+				mobileChatList={isMobileChatList}
+				className={layoutClasses.sidebar}
 			>
 				<ChatsSidebar
 					chats={chatList}
@@ -636,7 +671,9 @@ const AgentsPageLayout: React.FC = () => {
 					onProposeTitle={requestProposeTitle}
 					chatPendingRename={chatPendingRename}
 					onChatPendingRenameChange={setChatPendingRename}
-					onBeforeNewAgent={handleNewAgent}
+					onBeforeNewAgent={clearNewAgentDraft}
+					onNewChatPointerActivation={focusNewChatProxy}
+					onStartNewChat={handleStartNewChat}
 					isSearchDialogOpen={isSearchDialogOpen}
 					onSearchDialogOpenChange={setIsSearchDialogOpen}
 					isCreating={false}
@@ -656,21 +693,67 @@ const AgentsPageLayout: React.FC = () => {
 					canManageAgentSettings={canManageAgentSettings}
 				/>
 			</ResizableChatsSidebarFrame>
-			<div
-				data-testid="agents-main-panel"
-				className={cn(
-					"relative min-h-0 min-w-0 flex-1 flex-col bg-surface-primary",
-					isSettingsIndex ? "hidden sm:flex" : "flex",
-					!agentId &&
-						!isProjectsRoute &&
-						!isSettingsDetail &&
-						sidebarView.panel === "chats" &&
-						"contents sm:flex sm:flex-1 sm:flex-col",
-				)}
-			>
+			<div data-testid="agents-main-panel" className={layoutClasses.main}>
 				<Outlet context={outletContextValue} />
 			</div>
 		</div>
 	);
 };
+
+const getAgentsPageLayoutState = (
+	location: ReturnType<typeof useLocation>,
+	agentId: string | undefined,
+	isPlainComposerRoute: boolean,
+) => {
+	const isNewChatScreen =
+		isPlainComposerRoute &&
+		hasNewChatComposerIntent(location.search, location.state);
+	const sidebarView = sidebarViewFromPath(location.pathname);
+	const isSettingsPanel = isSettingsView(sidebarView);
+	const isSettingsIndex = isSettingsPanel && !sidebarView.section;
+	const isSettingsDetail = isSettingsPanel && Boolean(sidebarView.section);
+	const isProjectsRoute =
+		!isSettingsPanel &&
+		(sidebarView.projectId !== undefined || Boolean(sidebarView.projectsPage));
+
+	return {
+		isNewChatScreen,
+		isSettingsIndex,
+		isSettingsDetail,
+		isProjectsRoute,
+		isMainPanelContents:
+			!agentId &&
+			!isProjectsRoute &&
+			!isSettingsDetail &&
+			sidebarView.panel === "chats",
+	};
+};
+
+const getAgentsPageLayoutClasses = (
+	layoutState: ReturnType<typeof getAgentsPageLayoutState>,
+	agentId: string | undefined,
+	isSidebarCollapsed: boolean,
+) => ({
+	root: cn(
+		"flex h-full min-h-0 flex-col overflow-y-auto bg-surface-primary sm:flex-row sm:overflow-hidden",
+		"data-[mobile-chat-list=true]:overflow-hidden",
+	),
+	sidebar: cn(
+		"sm:h-full sm:min-h-0 sm:border-b-0",
+		agentId
+			? "hidden sm:block shrink-0 h-[42dvh] min-h-60 border-b"
+			: layoutState.isSettingsDetail ||
+					layoutState.isProjectsRoute ||
+					layoutState.isNewChatScreen
+				? "hidden sm:block shrink-0"
+				: "order-2 sm:order-0 flex-1 min-h-60 border-b sm:flex-none sm:border-t-0 sm:border-b-0",
+		isSidebarCollapsed && "sm:hidden",
+	),
+	main: cn(
+		"relative min-h-0 min-w-0 flex-1 flex-col bg-surface-primary",
+		layoutState.isSettingsIndex ? "hidden sm:flex" : "flex",
+		layoutState.isMainPanelContents && "contents sm:flex sm:flex-1 sm:flex-col",
+	),
+});
+
 export default AgentsPageLayout;
