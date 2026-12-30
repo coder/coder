@@ -22,6 +22,7 @@ import {
 	isBedrockProvider,
 	isClaudePlatformProvider,
 	providerFormValuesToCreate,
+	providerFormValuesToTest,
 	providerFormValuesToUpdate,
 } from "./providerFormApiMap";
 
@@ -807,6 +808,31 @@ describe("providerFormValuesToUpdate", () => {
 			expect(req.api_keys).toBeUndefined();
 			expect(req.settings).toBeUndefined();
 			expect(req.base_url).toBe("https://api.business.githubcopilot.com");
+		});
+	});
+});
+
+describe("providerFormValuesToTest", () => {
+	it("sends the typed key for a provider that is not saved", () => {
+		expect(
+			providerFormValuesToTest({
+				...baseOpenAIFormValues,
+				baseUrl: " https://api.openai.com/v1 ",
+			}),
+		).toEqual({
+			type: "openai",
+			base_url: "https://api.openai.com/v1",
+			api_keys: [{ api_key: "sk-test" }],
+		});
+	});
+
+	it("includes the Claude Platform for AWS settings", () => {
+		const req = providerFormValuesToTest(baseClaudePlatformFormValues);
+		expect(req.settings).toEqual({
+			_type: "claude_platform_aws",
+			_version: 1,
+			region: "us-east-1",
+			workspace_id: "wrkspc_123",
 		});
 	});
 });

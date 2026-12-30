@@ -60,6 +60,16 @@ Open an existing provider to rotate credentials, update its endpoint, or disable
 
 ![Edit Anthropic provider form](../../images/aibridge/provider-edit-anthropic.png)
 
+### Test a provider connection
+
+To check a provider's endpoint and credentials, select **Test connection** on the form that adds or edits the provider.
+AI Gateway sends a request to the provider with the values in the form, and the dashboard reports whether the provider accepted it.
+The test saves nothing.
+When you edit a provider and leave the API key unchanged, the test uses the saved keys.
+
+You can't test Amazon Bedrock or GitHub Copilot providers.
+To run the same test from the API, refer to [Test an AI provider connection](../../reference/api/aiproviders.md#test-an-ai-provider-connection).
+
 ## API Dumps
 
 AI Gateway can dump provider request and response pairs to disk for debugging.

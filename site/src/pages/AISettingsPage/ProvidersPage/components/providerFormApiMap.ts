@@ -7,6 +7,7 @@ import type {
 	AIProviderSettings,
 	AIProviderType,
 	CreateAIProviderRequest,
+	TestAIProviderRequest,
 	UpdateAIProviderRequest,
 } from "#/api/typesGenerated";
 import {
@@ -237,6 +238,21 @@ export const providerFormValuesToCreate = (
 	};
 };
 
+const apiKeyMutationsFromValues = (
+	values: ProviderFormValues,
+	existingProvider?: AIProvider,
+): AIProviderKeyMutation[] => {
+	const savedKeys = existingProvider?.api_keys ?? [];
+	// If the user didn't touch the input, the form still holds the seeded
+	// mask and sanitizes to `""` (no rotation).
+	const newApiKey = sanitizeCredential(values.apiKey, savedKeys[0]?.masked);
+	// A new key goes out as the plaintext alone, without the saved keys' ids.
+	// The backend rejects sending both fields on the same entry today.
+	return newApiKey === ""
+		? savedKeys.map((k) => ({ id: k.id }))
+		: [{ api_key: newApiKey }];
+};
+
 // Bedrock secrets follow an "empty = keep" contract: blank inputs are
 // omitted and the server leaves them unchanged. OpenAI/Anthropic keys ship
 // as a declarative list: `{ id }` retains a saved key, `{ api_key }` inserts
@@ -257,24 +273,13 @@ export const providerFormValuesToUpdate = (
 	}
 
 	if (values.type !== "bedrock") {
-		// If the user didn't touch the input, the form still holds the seeded
-		// mask and sanitizes to `""` (no rotation).
-		const savedMasked = existingProvider.api_keys[0]?.masked;
-		const newApiKey = sanitizeCredential(values.apiKey, savedMasked);
-		// Rotation goes out as the new plaintext alone: the saved key's id is
-		// omitted (which deletes it) and the plaintext is inserted as a fresh
-		// row. The backend rejects sending both fields on the same entry today.
-		const apiKeys: AIProviderKeyMutation[] =
-			newApiKey === ""
-				? existingProvider.api_keys.map((k) => ({ id: k.id }))
-				: [{ api_key: newApiKey }];
 		const settings =
 			values.authMethod === "claude_platform_aws"
 				? claudePlatformSettingsFromValues(values)
 				: undefined;
 		return {
 			...base,
-			api_keys: apiKeys,
+			api_keys: apiKeyMutationsFromValues(values, existingProvider),
 			...(settings ? { settings } : {}),
 		};
 	}
@@ -300,6 +305,27 @@ export const providerFormValuesToUpdate = (
 	);
 
 	return { ...base, settings: settings as AIProviderSettings };
+};
+
+// A test uses the keys a save would leave on the provider.
+export const providerFormValuesToTest = (
+	values: ProviderFormValues,
+	existingProvider?: AIProvider,
+): TestAIProviderRequest => {
+	if (values.type === "") {
+		throw new Error("provider type is required");
+	}
+	const settings =
+		values.authMethod === "claude_platform_aws"
+			? claudePlatformSettingsFromValues(values)
+			: undefined;
+	return {
+		...(existingProvider ? { provider_id: existingProvider.id } : {}),
+		type: values.type,
+		base_url: values.baseUrl.trim(),
+		api_keys: apiKeyMutationsFromValues(values, existingProvider),
+		...(settings ? { settings } : {}),
+	};
 };
 
 // `name` is immutable on the server and the edit form hides it; we seed
