@@ -18,12 +18,13 @@ var strippedFlowCookies = func() map[string]struct{} {
 	return m
 }()
 
-// IsCoderCookie reports whether a workspace app is forbidden from setting name.
-// Unlike request filtering, responses reserve the entire coder_ namespace.
-func IsCoderCookie(name string) bool {
+// IsReservedCookieName reports whether a workspace app is forbidden from setting name.
+// Unlike request filtering, responses reserve the coder_ and mcp_oauth2_ namespaces.
+func IsReservedCookieName(name string) bool {
 	name = strings.TrimPrefix(name, "__Host-")
 	_, isFlowCookie := strippedFlowCookies[name]
-	return strings.HasPrefix(name, "coder_") || name == codersdk.SessionTokenCookie || isFlowCookie
+	return strings.HasPrefix(name, "coder_") || strings.HasPrefix(name, "mcp_oauth2_") ||
+		name == codersdk.SessionTokenCookie || isFlowCookie
 }
 
 // StripCoderCookies removes Coder authentication cookies from a request Cookie header.

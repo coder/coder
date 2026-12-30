@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net"
 	"net/http"
 	"net/http/httputil"
@@ -1143,7 +1144,37 @@ func (s *Server) proxyWorkspaceApp(rw http.ResponseWriter, r *http.Request, appT
 		s.collectStats(report)
 	}()
 
-	proxy.ServeHTTP(rw, r)
+	proxy.ServeHTTP(&appResponseWriter{ResponseWriter: rw, original: rw.Header().Clone()}, r)
+}
+
+// appResponseWriter drops informational responses that bypass ModifyResponse.
+// ReverseProxy clears the writer's headers after each 1xx, so restore Coder's
+// headers (including the signed app token) before it copies the next response.
+type appResponseWriter struct {
+	http.ResponseWriter
+	original http.Header
+	restore  bool
+}
+
+func (w *appResponseWriter) Header() http.Header {
+	h := w.ResponseWriter.Header()
+	if w.restore {
+		maps.Copy(h, w.original)
+		w.restore = false
+	}
+	return h
+}
+
+func (w *appResponseWriter) WriteHeader(code int) {
+	if code >= 100 && code < 200 && code != http.StatusSwitchingProtocols {
+		w.restore = true
+		return
+	}
+	w.ResponseWriter.WriteHeader(code)
+}
+
+func (w *appResponseWriter) Unwrap() http.ResponseWriter {
+	return w.ResponseWriter
 }
 
 func removeCoderdAgentHeaders(h http.Header) {
@@ -1162,7 +1193,7 @@ func stripCoderSetCookies(h http.Header) {
 		if strings.TrimSpace(name) == "" {
 			name, _, _ = strings.Cut(value, "=")
 		}
-		if !httpapi.IsCoderCookie(strings.TrimSpace(name)) {
+		if !httpapi.IsReservedCookieName(strings.TrimSpace(name)) {
 			h.Add("Set-Cookie", line)
 		}
 	}

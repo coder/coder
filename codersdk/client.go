@@ -29,7 +29,8 @@ import (
 
 // These cookies are Coder-specific. If a new one is added or changed, the name
 // shouldn't be likely to conflict with any user-application set cookies.
-// Be sure to strip additional cookies in httpapi.StripCoderCookies!
+// Check both httpapi.StripCoderCookies (requests) and httpapi.IsReservedCookieName
+// (responses) when adding or changing a cookie.
 // SessionTokenCookie represents the name of the cookie or query parameter the API key is stored in.
 // NOTE: This is declared as a var so that we can override it in `develop.sh` if required.
 var SessionTokenCookie = "coder_session_token"

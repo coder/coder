@@ -9,13 +9,16 @@ import (
 	"github.com/coder/coder/v2/codersdk"
 )
 
-func TestIsCoderCookie(t *testing.T) {
+func TestIsReservedCookieName(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
 		name string
 		want bool
 	}{
 		{"coder_custom", true},
+		{"mcp_oauth2_verifier_test", true},
+		{"__Host-mcp_oauth2_resource_test", true},
+		{"mcp_other", false},
 		{codersdk.SessionTokenCookie, true},
 		{"oauth_state", true},
 		{"oauth_redirect", true},
@@ -26,7 +29,7 @@ func TestIsCoderCookie(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			require.Equal(t, tc.want, httpapi.IsCoderCookie(tc.name))
+			require.Equal(t, tc.want, httpapi.IsReservedCookieName(tc.name))
 		})
 	}
 }
