@@ -11,7 +11,10 @@ import { toast } from "#/components/Toaster/toast";
 import { getProviderIcon } from "#/modules/aiModels/ProviderIcon";
 import type { AddableProvider } from "../components/addableProviderTypes";
 import { ProviderForm } from "../components/ProviderForm";
-import { providerFormValuesToCreate } from "../components/providerFormApiMap";
+import {
+	providerFormValuesToCreate,
+	providerFormValuesToTest,
+} from "../components/providerFormApiMap";
 
 type AddProviderPageViewProps = {
 	provider: AddableProvider;
@@ -54,6 +57,7 @@ const AddProviderPageView: React.FC<AddProviderPageViewProps> = ({
 						onIconChange={setIcon}
 						isLoading={createMutation.isPending}
 						submitError={createMutation.error}
+						getTestRequest={providerFormValuesToTest}
 						onSubmit={async (values) => {
 							const request = providerFormValuesToCreate(values);
 							try {

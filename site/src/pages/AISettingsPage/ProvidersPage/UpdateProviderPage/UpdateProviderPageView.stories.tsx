@@ -1,6 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { screen, userEvent, within } from "storybook/test";
+import { screen, spyOn, userEvent, within } from "storybook/test";
 import { reactRouterParameters } from "storybook-addon-remix-react-router";
+import { API } from "#/api/api";
 import type { AIProvider } from "#/api/typesGenerated";
 import {
 	MockAIProviderAnthropic,
@@ -9,6 +10,7 @@ import {
 	MockAIProviderClaudePlatformAWSAPIKey,
 	MockAIProviderCopilot,
 	MockAIProviderOpenAI,
+	mockApiError,
 } from "#/testHelpers/entities";
 import { withToaster } from "#/testHelpers/storybook";
 import UpdateProviderPageView from "./UpdateProviderPageView";
@@ -92,6 +94,66 @@ export const ClaudePlatformSavedWorkspaceKey: Story = {
 			`/ai/settings/providers/${MockAIProviderClaudePlatformAWSAPIKey.name}`,
 		),
 		...seed(MockAIProviderClaudePlatformAWSAPIKey),
+	},
+};
+
+const clickTestConnection = async (canvasElement: HTMLElement) => {
+	const canvas = within(canvasElement);
+	await userEvent.click(
+		await canvas.findByRole("button", { name: "Test connection" }),
+	);
+};
+
+export const TestConnectionSucceeded: Story = {
+	parameters: {
+		reactRouter: routingFor(
+			`/ai/settings/providers/${MockAIProviderOpenAI.name}`,
+		),
+		...seed(MockAIProviderOpenAI),
+	},
+	beforeEach: () => {
+		spyOn(API, "testAIProvider").mockResolvedValue({ ok: true });
+	},
+	play: async ({ canvasElement }) => {
+		await clickTestConnection(canvasElement);
+		await screen.findByText("Provider connection succeeded.");
+	},
+};
+
+export const TestConnectionFailed: Story = {
+	parameters: {
+		reactRouter: routingFor(
+			`/ai/settings/providers/${MockAIProviderOpenAI.name}`,
+		),
+		...seed(MockAIProviderOpenAI),
+	},
+	beforeEach: () => {
+		spyOn(API, "testAIProvider").mockResolvedValue({
+			ok: false,
+			message: "The provider rejected the API key.",
+		});
+	},
+	play: async ({ canvasElement }) => {
+		await clickTestConnection(canvasElement);
+		await screen.findByText("Provider connection failed.");
+	},
+};
+
+export const TestConnectionUnavailable: Story = {
+	parameters: {
+		reactRouter: routingFor(
+			`/ai/settings/providers/${MockAIProviderOpenAI.name}`,
+		),
+		...seed(MockAIProviderOpenAI),
+	},
+	beforeEach: () => {
+		spyOn(API, "testAIProvider").mockRejectedValue(
+			mockApiError({ message: "No AI Gateway is available to run the test." }),
+		);
+	},
+	play: async ({ canvasElement }) => {
+		await clickTestConnection(canvasElement);
+		await screen.findByText("No AI Gateway is available to run the test.");
 	},
 };
 

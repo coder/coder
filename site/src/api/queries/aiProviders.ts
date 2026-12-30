@@ -10,6 +10,8 @@ import type {
 	AIProvider,
 	ChatProviderConfig,
 	CreateAIProviderRequest,
+	TestAIProviderRequest,
+	TestAIProviderResponse,
 	UpdateAIProviderRequest,
 } from "#/api/typesGenerated";
 
@@ -161,6 +163,12 @@ export const updateAIProviderMutation = (
 			invalidateChatProviderDependentQueries(queryClient),
 		]);
 	},
+});
+
+export const testAIProviderMutation = () => ({
+	mutationFn: (
+		request: TestAIProviderRequest,
+	): Promise<TestAIProviderResponse> => API.testAIProvider(request),
 });
 
 export const deleteAIProviderMutation = (

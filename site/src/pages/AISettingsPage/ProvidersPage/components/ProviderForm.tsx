@@ -5,6 +5,7 @@ import * as Yup from "yup";
 import type {
 	AIProviderBedrockProtocol,
 	AIProviderType,
+	TestAIProviderRequest,
 } from "#/api/typesGenerated";
 import { ErrorAlert } from "#/components/Alert/ErrorAlert";
 import { Button } from "#/components/Button/Button";
@@ -40,6 +41,7 @@ import {
 	isCanonicalClaudePlatformUrl,
 } from "./claudePlatform";
 import { ProviderConnectionFields } from "./ProviderConnectionFields";
+import { TestProviderButton } from "./TestProviderButton";
 
 export type ProviderFormValues = {
 	type: AIProviderType | "";
@@ -357,6 +359,8 @@ type ProviderFormProps = {
 	/** Fires whenever the icon field changes, so page headers can preview it. */
 	onIconChange?: (icon: string) => void;
 	onSubmit?: (values: ProviderFormValues) => void;
+	/** Omit to hide the test button. */
+	getTestRequest?: (values: ProviderFormValues) => TestAIProviderRequest;
 	isLoading?: boolean;
 	submitError?: unknown;
 };
@@ -386,6 +390,7 @@ export const ProviderForm: React.FC<ProviderFormProps> = ({
 	initialValues,
 	onIconChange,
 	onSubmit,
+	getTestRequest,
 	isLoading = false,
 	submitError,
 }) => {
@@ -784,6 +789,15 @@ export const ProviderForm: React.FC<ProviderFormProps> = ({
 							Cancel
 						</Button>
 					</Link>
+					{/* AI Gateway cannot test Bedrock or Copilot providers. */}
+					{getTestRequest &&
+						form.values.type !== "bedrock" &&
+						form.values.type !== "copilot" && (
+							<TestProviderButton
+								disabled={isLoading || !form.isValid}
+								getRequest={() => getTestRequest(form.values)}
+							/>
+						)}
 					<Button
 						disabled={isLoading || !form.isValid || (editing && !form.dirty)}
 						type="submit"

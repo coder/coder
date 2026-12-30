@@ -29,6 +29,7 @@ import {
 	getProviderDisplayType,
 	hasBedrockStoredCredentials,
 	isBedrockProvider,
+	providerFormValuesToTest,
 	providerFormValuesToUpdate,
 } from "../components/providerFormApiMap";
 
@@ -210,6 +211,9 @@ const UpdateProviderPageView: React.FC = () => {
 						initialValues={aiProviderToFormValues(provider)}
 						isLoading={updateMutation.isPending}
 						submitError={updateMutation.error}
+						getTestRequest={(values) =>
+							providerFormValuesToTest(values, provider)
+						}
 						onSubmit={async (values) => {
 							const request = providerFormValuesToUpdate(values, provider);
 							try {

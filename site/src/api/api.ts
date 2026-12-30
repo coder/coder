@@ -3047,6 +3047,16 @@ class ApiMethods {
 		return response.data;
 	};
 
+	testAIProvider = async (
+		req: TypesGen.TestAIProviderRequest,
+	): Promise<TypesGen.TestAIProviderResponse> => {
+		const response = await this.axios.post<TypesGen.TestAIProviderResponse>(
+			"/api/v2/ai/providers/test",
+			req,
+		);
+		return response.data;
+	};
+
 	deleteAIProvider = async (idOrName: string): Promise<void> => {
 		await this.axios.delete(
 			`/api/v2/ai/providers/${encodePathSegment(idOrName)}`,
