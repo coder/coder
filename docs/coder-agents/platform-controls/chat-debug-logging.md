@@ -44,7 +44,17 @@ Otherwise, Coder records a run only when a model call in a chat turn fails with 
 The tab lists recent debug runs and lets you expand a run into its per-step request, response, token usage, retry attempts, errors, and policy metadata.
 
 An error run holds one step per failed model call, with the error message and, for provider errors, the HTTP status, but no request or response bodies.
-Coder skips errors with a known cause, such as authentication, configuration, usage limit, rate limit, provider overloaded, provider unavailable, content filter, and timeout errors.
+Coder skips errors with a known cause, such as the following:
+
+- Authentication errors
+- Configuration errors
+- Usage limit errors
+- Rate limit errors
+- Provider overloaded errors
+- Provider unavailable errors
+- Content filter errors
+- Timeout errors
+
 Coder also skips cancellations.
 A completed run with failed steps means the turn recovered after a retry.
 No setting turns off error recording.
