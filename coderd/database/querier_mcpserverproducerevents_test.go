@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/lib/pq"
 	"github.com/stretchr/testify/require"
 	"golang.org/x/sync/errgroup"
 	"golang.org/x/xerrors"
@@ -73,18 +74,15 @@ func insertProducerEvent(ctx context.Context, db database.Store, eventType strin
 	})
 }
 
-// insertProducerEventBacklog writes n events in one transaction, as writes
-// do while no reader polls.
-func insertProducerEventBacklog(ctx context.Context, t *testing.T, db database.Store, eventType string, n int) {
+// insertProducerEventBacklog writes n events in one statement, as writes
+// do while no round runs.
+func insertProducerEventBacklog(ctx context.Context, t *testing.T, sqlDB *sql.DB, eventType string, n int) {
 	t.Helper()
-	require.NoError(t, db.InTx(func(tx database.Store) error {
-		for range n {
-			if err := insertProducerEvent(ctx, tx, eventType, uuid.New()); err != nil {
-				return err
-			}
-		}
-		return nil
-	}, nil))
+	_, err := sqlDB.ExecContext(ctx, `
+		INSERT INTO mcp_server_producer_events (event_type, organization_id, owner_id, resource_id, data)
+		SELECT $1, gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), '{}'
+		FROM generate_series(1, $2)`, eventType, n)
+	require.NoError(t, err)
 }
 
 func countUnnumberedProducerEvents(ctx context.Context, t *testing.T, sqlDB *sql.DB) int {
@@ -217,9 +215,9 @@ func TestMCPServerProducerEvents(t *testing.T) {
 	//     before it started, and every event whose insert began after its
 	//     start returned. An event in between may go either way.
 	//   - Once the writes end, every reader catches up within a bounded
-	//     number of polls.
+	//     time.
 	//
-	// The decisions come from the logged seed.
+	// The random choices come from the logged seed.
 	t.Run("ConcurrentPolls", func(t *testing.T) {
 		t.Parallel()
 		ctx := testutil.Context(t, testutil.WaitSuperLong)
@@ -243,13 +241,13 @@ func TestMCPServerProducerEvents(t *testing.T) {
 			eventType = "test.concurrent"
 			// Events of another type, old enough for the purge, share the
 			// counter and the numbering.
-			oldEventType  = "test.concurrent.old"
-			writers       = 6
-			perWriter     = 60
-			burst         = 1500
+			oldEventType = "test.concurrent.old"
+			writers      = 6
+			perWriter    = 60
+			// More than numberBatchSize, so a round takes several batches.
+			burst         = 12000
 			followers     = 3
 			starters      = 10
-			maxCatchUp    = 200
 			maxHeldPolls  = 3
 			rollbackEvery = 10
 		)
@@ -334,21 +332,18 @@ func TestMCPServerProducerEvents(t *testing.T) {
 			if err := tried.wait(egCtx, burstRand.IntN(attempts/2), nil); err != nil {
 				return err
 			}
-			ids := make([]uuid.UUID, burst)
+			ids := make([]string, burst)
 			burstEvents := make([]*event, burst)
 			for i := range ids {
-				ids[i] = uuid.New()
-				burstEvents[i] = track(ids[i])
+				id := uuid.New()
+				ids[i] = id.String()
+				burstEvents[i] = track(id)
 			}
 			start := tick.Add(1)
-			err := dbA.InTx(func(tx database.Store) error {
-				for _, id := range ids {
-					if err := insertProducerEvent(egCtx, tx, eventType, id); err != nil {
-						return err
-					}
-				}
-				return nil
-			}, nil)
+			_, err := sqlDB.ExecContext(egCtx, `
+				INSERT INTO mcp_server_producer_events (event_type, organization_id, owner_id, resource_id, data)
+				SELECT $1, gen_random_uuid(), gen_random_uuid(), id, '{}'
+				FROM unnest($2::uuid[]) AS id`, eventType, pq.Array(ids))
 			if err != nil {
 				return xerrors.Errorf("write burst: %w", err)
 			}
@@ -412,23 +407,37 @@ func TestMCPServerProducerEvents(t *testing.T) {
 			return nil
 		})
 
+		// Readers that start from now, one after another, make both
+		// numberers run rounds back to back while the writes run, so rounds
+		// meet transactions that are still open.
+		startRand := newRand(writers + 2)
+		eg.Go(func() error {
+			for !writesEnded() {
+				if _, err := numberers[startRand.IntN(len(numberers))].NumberCommitted(egCtx); err != nil {
+					return xerrors.Errorf("start: %w", err)
+				}
+			}
+			return nil
+		})
+
 		// follow polls as events/poll does until the writes have ended and
-		// the reader has every event.
+		// the reader has every event. Polls do not number, so once the
+		// writes end the reader waits for the rounds of the numberers.
 		follow := func(r *reader, rng *rand.Rand, cursor int64) error {
-			catchUp := 0
+			var catchUpBy time.Time
 			for {
 				replica := rng.IntN(len(pools))
 				db := pools[replica]
-				head, err := numberers[replica].Number(egCtx)
+				head, err := db.GetMCPServerProducerEventsLastSeq(egCtx)
 				if err != nil {
-					return xerrors.Errorf("%s: number: %w", r.name, err)
+					return xerrors.Errorf("%s: head: %w", r.name, err)
 				}
-				limit := 1 + rng.IntN(50)
+				limit := 1 + rng.IntN(500)
 				rows, err := db.GetMCPServerProducerEventsAfter(egCtx, database.GetMCPServerProducerEventsAfterParams{
 					EventType:    eventType,
 					AfterSeq:     cursor,
 					CreatedAfter: time.Unix(0, 0),
-					LimitCount:   int32(limit), //nolint:gosec // At most 50.
+					LimitCount:   int32(limit), //nolint:gosec // At most 500.
 				})
 				if err != nil {
 					return xerrors.Errorf("%s: read: %w", r.name, err)
@@ -454,9 +463,17 @@ func TestMCPServerProducerEvents(t *testing.T) {
 				if !latest.Pending && cursor >= latest.LastSeq {
 					return nil
 				}
-				catchUp++
-				if catchUp > maxCatchUp {
-					return xerrors.Errorf("%s: not caught up after %d polls past the writes, at %d of %d", r.name, catchUp, cursor, latest.LastSeq)
+				if catchUpBy.IsZero() {
+					catchUpBy = time.Now().Add(testutil.WaitMedium)
+				}
+				if time.Now().After(catchUpBy) {
+					return xerrors.Errorf("%s: not caught up %s after the writes, at %d of %d", r.name, testutil.WaitMedium, cursor, latest.LastSeq)
+				}
+				// Poll at an interval while a round numbers the rest.
+				select {
+				case <-egCtx.Done():
+					return egCtx.Err()
+				case <-time.After(testutil.IntervalFast):
 				}
 			}
 		}
@@ -548,32 +565,6 @@ func TestMCPServerProducerEvents(t *testing.T) {
 		require.False(t, head.Pending)
 	})
 
-	// A poll does not wait while another holds the counter lock. It returns
-	// the last number given, and a later poll numbers the event.
-	t.Run("LockHeld", func(t *testing.T) {
-		t.Parallel()
-		ctx := testutil.Context(t, testutil.WaitLong)
-		db, _, sqlDB := dbtestutil.NewDBWithSQLDB(t)
-		const eventType = "test.lock_held"
-		resourceID := uuid.New()
-		require.NoError(t, insertProducerEvent(ctx, db, eventType, resourceID))
-
-		holder := lockProducerEventCounter(ctx, t, sqlDB)
-		// A poll that waited for the lock would fail with this deadline.
-		shortCtx := testutil.Context(t, testutil.WaitShort)
-		seq, err := newNumberer(t, db, quartz.NewMock(t)).Number(shortCtx)
-		require.NoError(t, err)
-		require.Zero(t, seq)
-		require.Equal(t, 1, countUnnumberedProducerEvents(ctx, t, sqlDB), "the event was numbered while another held the lock")
-
-		require.NoError(t, holder.Rollback())
-		rows, err := readProducerEvents(ctx, t, db, eventType, seq)
-		require.NoError(t, err)
-		require.Len(t, rows, 1)
-		require.Equal(t, resourceID, rows[0].ResourceID)
-		require.EqualValues(t, 1, rows[0].Seq.Int64)
-	})
-
 	// A reader that starts from now while another reader holds the counter
 	// lock waits for it, and then starts after every event that committed
 	// before it, here a backlog of more than one batch. Returning the last
@@ -582,8 +573,8 @@ func TestMCPServerProducerEvents(t *testing.T) {
 		t.Parallel()
 		ctx := testutil.Context(t, testutil.WaitLong)
 		db, _, sqlDB := dbtestutil.NewDBWithSQLDB(t)
-		const backlog = 1500
-		insertProducerEventBacklog(ctx, t, db, "test.start_waits", backlog)
+		const backlog = 10500
+		insertProducerEventBacklog(ctx, t, sqlDB, "test.start_waits", backlog)
 		holder := lockProducerEventCounter(ctx, t, sqlDB)
 
 		clock := quartz.NewMock(t)
@@ -639,7 +630,7 @@ func TestMCPServerProducerEvents(t *testing.T) {
 
 	// A reader that starts while a round runs waits for the next round: the
 	// running round can miss events that committed after it started and
-	// before the reader did. Readers that wait at the same time share it.
+	// before the reader did.
 	t.Run("StartWaitsForLaterRound", func(t *testing.T) {
 		t.Parallel()
 		ctx := testutil.Context(t, testutil.WaitLong)
@@ -713,11 +704,13 @@ func TestMCPServerProducerEvents(t *testing.T) {
 		waitCall.MustRelease(ctx)
 
 		// The round waits for the lock, which stays held past the wait
-		// bound.
+		// bound. The clock passes interval ticks on the way.
 		call := retry.MustWait(ctx)
-		d, w := clock.AdvanceNext()
-		require.Equal(t, waitCall.Duration, d, "the next timer is not the wait bound")
-		w.MustWait(ctx)
+		for waited := time.Duration(0); waited < waitCall.Duration; {
+			d, w := clock.AdvanceNext()
+			w.MustWait(ctx)
+			waited += d
+		}
 		call.MustRelease(ctx)
 		res := testutil.RequireReceive(ctx, t, done)
 		require.ErrorIs(t, res.err, producerevents.ErrNumberTimeout)
@@ -731,8 +724,8 @@ func TestMCPServerProducerEvents(t *testing.T) {
 		ctx := testutil.Context(t, testutil.WaitLong)
 		db, _, sqlDB := dbtestutil.NewDBWithSQLDB(t)
 		require.NoError(t, insertProducerEvent(ctx, db, "test.start_retries", uuid.New()))
-		// The first call is the reader's own check, the second the round's.
-		store := &failHeadStore{Store: db, failCall: 2}
+		// The round makes the only call.
+		store := &failHeadStore{Store: db, failCall: 1}
 
 		clock := quartz.NewMock(t)
 		pause := clock.Trap().NewTimer("producerevents", "error")
@@ -750,20 +743,26 @@ func TestMCPServerProducerEvents(t *testing.T) {
 		require.Zero(t, countUnnumberedProducerEvents(ctx, t, sqlDB))
 	})
 
-	// The numberer also numbers on its own at an interval, so events do not
-	// pile up while no reader polls.
+	// Polls only read the last number given. The numberer numbers on its own
+	// every interval, so polls get events without a reader that starts.
 	t.Run("IntervalRound", func(t *testing.T) {
 		t.Parallel()
 		ctx := testutil.Context(t, testutil.WaitLong)
 		db, _, sqlDB := dbtestutil.NewDBWithSQLDB(t)
-		insertProducerEventBacklog(ctx, t, db, "test.interval_round", 1500)
+		const backlog = 1500
+		insertProducerEventBacklog(ctx, t, sqlDB, "test.interval_round", backlog)
 
 		clock := quartz.NewMock(t)
 		newNumberer(t, db, clock)
+		head, err := db.GetMCPServerProducerEventsLastSeq(ctx)
+		require.NoError(t, err)
+		require.Zero(t, head)
 		_, w := clock.AdvanceNext()
 		w.MustWait(ctx)
 		testutil.Eventually(ctx, t, func(context.Context) bool {
-			return countUnnumberedProducerEvents(ctx, t, sqlDB) == 0
+			head, err := db.GetMCPServerProducerEventsLastSeq(ctx)
+			require.NoError(t, err)
+			return head == backlog
 		}, testutil.IntervalFast)
 	})
 
@@ -783,46 +782,7 @@ func TestMCPServerProducerEvents(t *testing.T) {
 		retry.MustWait(ctx).MustRelease(ctx)
 		numberer.Close()
 		res := testutil.RequireReceive(ctx, t, done)
-		require.Error(t, res.err)
+		require.ErrorContains(t, res.err, "numberer closed")
 		require.Zero(t, res.seq)
-	})
-
-	// A reader that holds a cursor stops numbering a large backlog when its
-	// time budget is used up, and the next poll numbers the rest. No event
-	// is skipped.
-	t.Run("NumberBudget", func(t *testing.T) {
-		t.Parallel()
-		ctx := testutil.Context(t, testutil.WaitLong)
-		db, _, sqlDB := dbtestutil.NewDBWithSQLDB(t)
-		const backlog = 2500
-		insertProducerEventBacklog(ctx, t, db, "test.number_budget", backlog)
-
-		clock := quartz.NewMock(t)
-		numberer := newNumberer(t, db, clock)
-		budget := clock.Trap().Since("producerevents", "budget")
-		done := make(chan numberResult, 1)
-		go func() {
-			seq, err := numberer.Number(ctx)
-			done <- numberResult{seq, err}
-		}()
-
-		// Past the budget, and before the first round of the numberer.
-		call := budget.MustWait(ctx)
-		clock.Advance(time.Second).MustWait(ctx)
-		call.MustRelease(ctx)
-		res := testutil.RequireReceive(ctx, t, done)
-		budget.Close()
-		require.NoError(t, res.err)
-		require.Greater(t, res.seq, int64(0))
-		require.Less(t, res.seq, int64(backlog))
-		require.Equal(t, backlog-int(res.seq), countUnnumberedProducerEvents(ctx, t, sqlDB))
-
-		seq, err := numberer.Number(ctx)
-		require.NoError(t, err)
-		require.EqualValues(t, backlog, seq)
-		var distinct, maxSeq int64
-		require.NoError(t, sqlDB.QueryRowContext(ctx, `SELECT count(DISTINCT seq), max(seq) FROM mcp_server_producer_events`).Scan(&distinct, &maxSeq))
-		require.EqualValues(t, backlog, distinct)
-		require.EqualValues(t, backlog, maxSeq)
 	})
 }

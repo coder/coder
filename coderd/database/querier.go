@@ -871,6 +871,10 @@ type sqlcQuerier interface {
 	// max_id is the highest id of a committed event: every event that committed
 	// before the statement has an id at or below it.
 	GetMCPServerProducerEventsHead(ctx context.Context, upToID int64) (GetMCPServerProducerEventsHeadRow, error)
+	// The last number given to an event. Every event at or below it is numbered
+	// and committed, and every event without a number gets a higher one later, so
+	// a poll can move its cursor to it without skipping an event.
+	GetMCPServerProducerEventsLastSeq(ctx context.Context) (int64, error)
 	// The rows of GetMCPServerProducerEventsAfter whose workspace the caller can
 	// read, after the optional filters: resource_id (the nil UUID matches every
 	// workspace) and data_match, a JSON object that the payload must contain.
@@ -1708,7 +1712,7 @@ type sqlcQuerier interface {
 	// transaction that is still open is not visible here: it gets a later number
 	// once it commits. SKIP LOCKED leaves out rows that the retention purge is
 	// deleting, so the two never wait for each other in a cycle. No other
-	// statement may lock event rows: readers treat a batch below limit_count as
+	// statement may lock event rows: a round treats a batch below limit_count as
 	// having numbered every committed event, which holds only for rows that are
 	// older than any reader reads.
 	NumberMCPServerProducerEvents(ctx context.Context, limitCount int32) (NumberMCPServerProducerEventsRow, error)
@@ -1832,7 +1836,7 @@ type sqlcQuerier interface {
 	// released when the transaction ends.
 	TryAcquireLock(ctx context.Context, pgTryAdvisoryXactLock int64) (bool, error)
 	// Makes numbering transactions run one at a time. Returns false without
-	// waiting when another transaction holds the lock, so readers never queue for
+	// waiting when another transaction holds the lock, so rounds never queue for
 	// it. It must be a statement of its own, before NumberMCPServerProducerEvents
 	// in a READ COMMITTED transaction: the next statement then takes its snapshot
 	// after the lock and sees what the previous holder numbered.

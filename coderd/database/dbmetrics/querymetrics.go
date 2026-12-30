@@ -2864,6 +2864,14 @@ func (m queryMetricsStore) GetMCPServerProducerEventsHead(ctx context.Context, u
 	return r0, r1
 }
 
+func (m queryMetricsStore) GetMCPServerProducerEventsLastSeq(ctx context.Context) (int64, error) {
+	start := time.Now()
+	r0, r1 := m.s.GetMCPServerProducerEventsLastSeq(ctx)
+	m.queryLatencies.WithLabelValues("GetMCPServerProducerEventsLastSeq").Observe(time.Since(start).Seconds())
+	m.queryCounts.WithLabelValues(httpmw.ExtractHTTPRoute(ctx), httpmw.ExtractHTTPMethod(ctx), "GetMCPServerProducerEventsLastSeq").Inc()
+	return r0, r1
+}
+
 func (m queryMetricsStore) GetMCPServerProducerWorkspaceEventsAfter(ctx context.Context, arg database.GetMCPServerProducerWorkspaceEventsAfterParams) ([]database.GetMCPServerProducerWorkspaceEventsAfterRow, error) {
 	start := time.Now()
 	r0, r1 := m.s.GetMCPServerProducerWorkspaceEventsAfter(ctx, arg)

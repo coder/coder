@@ -2513,6 +2513,10 @@ func (s *MethodTestSuite) TestChats() {
 		dbm.EXPECT().GetMCPServerProducerEventsHead(gomock.Any(), int64(50)).Return(row, nil).AnyTimes()
 		check.Args(int64(50)).Asserts(rbac.ResourceSystem, policy.ActionRead).Returns(row)
 	}))
+	s.Run("GetMCPServerProducerEventsLastSeq", s.Mocked(func(dbm *dbmock.MockStore, _ *gofakeit.Faker, check *expects) {
+		dbm.EXPECT().GetMCPServerProducerEventsLastSeq(gomock.Any()).Return(int64(42), nil).AnyTimes()
+		check.Args().Asserts(rbac.ResourceSystem, policy.ActionRead).Returns(int64(42))
+	}))
 	s.Run("TryLockMCPServerProducerEventCounter", s.Mocked(func(dbm *dbmock.MockStore, _ *gofakeit.Faker, check *expects) {
 		dbm.EXPECT().TryLockMCPServerProducerEventCounter(gomock.Any()).Return(true, nil).AnyTimes()
 		check.Args().Asserts(rbac.ResourceSystem, policy.ActionUpdate).Returns(true)

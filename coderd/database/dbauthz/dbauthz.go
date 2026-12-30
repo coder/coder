@@ -5015,6 +5015,13 @@ func (q *querier) GetMCPServerProducerEventsHead(ctx context.Context, upToID int
 	return q.db.GetMCPServerProducerEventsHead(ctx, upToID)
 }
 
+func (q *querier) GetMCPServerProducerEventsLastSeq(ctx context.Context) (int64, error) {
+	if err := q.authorizeContext(ctx, policy.ActionRead, rbac.ResourceSystem); err != nil {
+		return 0, err
+	}
+	return q.db.GetMCPServerProducerEventsLastSeq(ctx)
+}
+
 // GetMCPServerProducerWorkspaceEventsAfter returns only the events whose
 // workspace the caller can read, with the workspace read filter in SQL.
 func (q *querier) GetMCPServerProducerWorkspaceEventsAfter(ctx context.Context, arg database.GetMCPServerProducerWorkspaceEventsAfterParams) ([]database.GetMCPServerProducerWorkspaceEventsAfterRow, error) {

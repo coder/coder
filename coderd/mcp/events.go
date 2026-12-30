@@ -231,9 +231,9 @@ type EventSource interface {
 	// cursor. Every event at or before it is visible to a later Read, and
 	// every other event will be after it, so moving a cursor to the head
 	// skips no event. Events that committed before the call can be after
-	// it, for example while another reader numbers a backlog; a later Head
-	// gets past them. Every cursor that the source returned before is at or
-	// before it. Head does not wait for other readers.
+	// it until they get their number; a later Head gets past them. Every
+	// cursor that the source returned before is at or before it. Head does
+	// not wait for other readers.
 	Head(ctx context.Context) (EventCursor, error)
 	// Start returns the cursor for a reader that starts from now. It is a
 	// Head that is also at or after every event that committed before the

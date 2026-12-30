@@ -2,6 +2,7 @@ DROP TABLE mcp_server_producer_event_counter;
 
 DROP INDEX mcp_server_producer_events_type_resource_id_idx;
 DROP INDEX mcp_server_producer_events_unnumbered_idx;
+DROP INDEX mcp_server_producer_events_type_resource_seq_idx;
 DROP INDEX mcp_server_producer_events_type_seq_idx;
 ALTER TABLE mcp_server_producer_events DROP COLUMN seq;
 

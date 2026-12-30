@@ -3171,6 +3171,8 @@
     {"kind":"SCAN","table":"mcp_server_producer_events"},
     {"kind":"CREATE INDEX","table":"mcp_server_producer_events"},
     {"kind":"SCAN","table":"mcp_server_producer_events"},
+    {"kind":"CREATE INDEX","table":"mcp_server_producer_events"},
+    {"kind":"SCAN","table":"mcp_server_producer_events"},
     {"kind":"CREATE TABLE","table":"mcp_server_producer_event_counter"},
     {"kind":"CREATE INDEX","table":"mcp_server_producer_event_counter"},
     {"kind":"INSERT","table":"mcp_server_producer_event_counter"}

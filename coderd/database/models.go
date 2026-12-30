@@ -6686,7 +6686,7 @@ type MCPServerProducerEvent struct {
 	ResourceID     uuid.UUID       `db:"resource_id" json:"resource_id"`
 	Data           json.RawMessage `db:"data" json:"data"`
 	CreatedAt      time.Time       `db:"created_at" json:"created_at"`
-	// Position in the delivery order. NULL until a reader numbers the event after it commits.
+	// Position in the delivery order. NULL until coderd numbers the event after it commits.
 	Seq sql.NullInt64 `db:"seq" json:"seq"`
 }
 

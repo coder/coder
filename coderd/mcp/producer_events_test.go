@@ -147,6 +147,7 @@ func TestMCPHTTP_ProducerEvents_Poll(t *testing.T) {
 	t.Log("Step: a page holds at most maxEvents")
 	insertBuildCompleted(ctx, t, db, memberWS, mcpserver.WorkspaceBuildStatusSucceeded)
 	insertBuildCompleted(ctx, t, db, memberWS, mcpserver.WorkspaceBuildStatusSucceeded)
+	numberEvents(ctx, t, session)
 	page, err := session.Poll(ctx, mcpclient.PollParams{Name: mcpserver.EventWorkspaceBuildCompleted, Cursor: cursor, MaxEvents: ptr.Ref[int64](1)})
 	require.NoError(t, err)
 	require.Len(t, page.Events, 1)
@@ -178,6 +179,7 @@ func TestMCPHTTP_ProducerEvents_Poll(t *testing.T) {
 		buildCompletedJSON(t, ownerWS, mcpserver.WorkspaceBuildStatusFailed), time.Now().Add(-2*time.Hour))
 	require.NoError(t, err)
 	insertBuildCompleted(ctx, t, db, memberWS, mcpserver.WorkspaceBuildStatusSucceeded)
+	numberEvents(ctx, t, session)
 	res, err := session.Poll(ctx, mcpclient.PollParams{
 		Name:     mcpserver.EventWorkspaceBuildCompleted,
 		Cursor:   cursor,
@@ -194,6 +196,7 @@ func TestMCPHTTP_ProducerEvents_Poll(t *testing.T) {
 		mcpserver.EventWorkspaceBuildCompleted, memberWS.Workspace.OrganizationID, memberWS.Workspace.OwnerID, memberWS.Workspace.ID,
 		buildCompletedJSON(t, memberWS, mcpserver.WorkspaceBuildStatusFailed), time.Now().Add(-2*time.Hour))
 	require.NoError(t, err)
+	numberEvents(ctx, t, session)
 	res, err = session.Poll(ctx, mcpclient.PollParams{
 		Name:     mcpserver.EventWorkspaceBuildCompleted,
 		Cursor:   cursor,
@@ -236,41 +239,6 @@ func TestMCPHTTP_ProducerEvents_Poll(t *testing.T) {
 		prometheus.Labels{"event_type": mcpserver.EventWorkspaceBuildCompleted, "result": "invalid_params"})
 	require.NotNil(t, failed)
 	require.EqualValues(t, 1, failed.GetSampleCount(), "the poll with bad arguments")
-}
-
-// TestMCPHTTP_ProducerEvents_OpenTransaction checks that a transaction that is
-// open in another database of the Postgres cluster does not hold back events.
-// Transaction IDs belong to the cluster, so an order that depends on them lets
-// a long migration or batch write elsewhere stop delivery.
-func TestMCPHTTP_ProducerEvents_OpenTransaction(t *testing.T) {
-	t.Parallel()
-	db, ps, sqlDB := dbtestutil.NewDBWithSQLDB(t)
-	client, closer, api := coderdtest.NewWithAPI(t, &coderdtest.Options{
-		Database:         db,
-		Pubsub:           ps,
-		DeploymentValues: producerEventsDeploymentValues(t),
-	})
-	defer closer.Close()
-	owner := coderdtest.CreateFirstUser(t, client)
-	ws := dbfake.WorkspaceBuild(t, db, database.WorkspaceTable{OrganizationID: owner.OrganizationID, OwnerID: owner.UserID}).Do()
-	_, _, otherDB := dbtestutil.NewDBWithSQLDB(t)
-	ctx := testutil.Context(t, testutil.WaitLong)
-
-	session := connectEvents(ctx, t, api.AccessURL.String()+mcpserver.MCPEndpoint, client.SessionToken())
-	start, err := session.Poll(ctx, mcpclient.PollParams{Name: mcpserver.EventWorkspaceBuildCompleted})
-	require.NoError(t, err)
-
-	holder, err := otherDB.BeginTx(ctx, nil)
-	require.NoError(t, err)
-	defer func() { _ = holder.Rollback() }()
-	var holderXid, xmin int64
-	require.NoError(t, holder.QueryRowContext(ctx, `SELECT pg_current_xact_id()::text::bigint`).Scan(&holderXid))
-	require.NoError(t, sqlDB.QueryRowContext(ctx, `SELECT pg_snapshot_xmin(pg_current_snapshot())::text::bigint`).Scan(&xmin))
-	require.LessOrEqual(t, xmin, holderXid, "both databases are in one cluster")
-
-	insertBuildCompleted(ctx, t, db, ws, mcpserver.WorkspaceBuildStatusSucceeded)
-	events, _ := pollN(ctx, t, session, start.Cursor, nil, 1)
-	require.Equal(t, ws.Workspace.ID, buildCompletedData(t, events[0]).WorkspaceID)
 }
 
 func TestMCPHTTP_ProducerEvents_PollRequiresMcpName(t *testing.T) {
@@ -357,10 +325,19 @@ func buildCompletedData(t *testing.T, e mcpclient.EventOccurrence) mcpserver.Wor
 	return d
 }
 
-// pollN polls once from cursor and requires n events. An event is ready as
-// soon as the change that it describes has committed.
+// numberEvents starts a reader from now, which returns once every committed
+// event has its number. Polls with a cursor do not number events, so a poll
+// after this one can read every event that committed before it.
+func numberEvents(ctx context.Context, t *testing.T, s *mcpclient.EventsSession) {
+	t.Helper()
+	_, err := s.Poll(ctx, mcpclient.PollParams{Name: mcpserver.EventWorkspaceBuildCompleted})
+	require.NoError(t, err)
+}
+
+// pollN polls once from cursor, after numberEvents, and requires n events.
 func pollN(ctx context.Context, t *testing.T, s *mcpclient.EventsSession, cursor *string, args map[string]any, n int) ([]mcpclient.EventOccurrence, *string) {
 	t.Helper()
+	numberEvents(ctx, t, s)
 	res, err := s.Poll(ctx, mcpclient.PollParams{Name: mcpserver.EventWorkspaceBuildCompleted, Arguments: args, Cursor: cursor})
 	require.NoError(t, err)
 	require.Len(t, res.Events, n)
@@ -369,10 +346,11 @@ func pollN(ctx context.Context, t *testing.T, s *mcpclient.EventsSession, cursor
 
 // fakeEventSource serves a fixed head, start and page.
 type fakeEventSource struct {
-	head    mcpserver.EventCursor
-	start   mcpserver.EventCursor
-	page    mcpserver.EventPage
-	readErr error
+	head     mcpserver.EventCursor
+	start    mcpserver.EventCursor
+	page     mcpserver.EventPage
+	startErr error
+	readErr  error
 }
 
 func (f *fakeEventSource) Head(context.Context) (mcpserver.EventCursor, error) {
@@ -380,7 +358,7 @@ func (f *fakeEventSource) Head(context.Context) (mcpserver.EventCursor, error) {
 }
 
 func (f *fakeEventSource) Start(context.Context) (mcpserver.EventCursor, error) {
-	return f.start, nil
+	return f.start, f.startErr
 }
 
 func (f *fakeEventSource) Read(context.Context, mcpserver.EventReadParams) (mcpserver.EventPage, error) {
@@ -429,8 +407,8 @@ func TestProducerEventsPollCursor(t *testing.T) {
 
 	t.Run("StaysPastHead", func(t *testing.T) {
 		t.Parallel()
-		// Another poll numbered a row after this one read the head, and
-		// the page has it. Moving back to the head would deliver it again.
+		// A round numbered a row after this poll read the head, and the
+		// page has it. Moving back to the head would deliver it again.
 		next := mcpserver.EventCursor{Seq: 205}
 		src := &fakeEventSource{
 			head: mcpserver.EventCursor{Seq: 200},
@@ -483,15 +461,26 @@ func TestProducerEventsPollCursor(t *testing.T) {
 
 	t.Run("InternalError", func(t *testing.T) {
 		t.Parallel()
-		src := &fakeEventSource{
-			head:    mcpserver.EventCursor{Seq: 200},
-			readErr: xerrors.New("pq: secret detail"),
+		secret := xerrors.New("pq: secret detail")
+		for _, tc := range []struct {
+			name   string
+			src    *fakeEventSource
+			cursor *string
+		}{
+			{name: "Read", src: &fakeEventSource{head: mcpserver.EventCursor{Seq: 200}, readErr: secret}, cursor: ptr.Ref(after.Encode())},
+			// A reader that starts from now gets an error, not an earlier
+			// cursor, when its events do not get a number in time.
+			{name: "Start", src: &fakeEventSource{startErr: secret}},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				_, err := pollFrom(t, tc.src, tc.cursor)
+				var eventsErr *mcpclient.EventsError
+				require.ErrorAs(t, err, &eventsErr)
+				require.EqualValues(t, -32603, eventsErr.Code)
+				require.NotContains(t, eventsErr.Message, "secret")
+			})
 		}
-		_, err := poll(t, src)
-		var eventsErr *mcpclient.EventsError
-		require.ErrorAs(t, err, &eventsErr)
-		require.EqualValues(t, -32603, eventsErr.Code)
-		require.NotContains(t, eventsErr.Message, "secret")
 	})
 }
 

@@ -3363,7 +3363,7 @@ CREATE TABLE mcp_server_producer_events (
 
 COMMENT ON TABLE mcp_server_producer_events IS 'Outbox of MCP Events that the Coder MCP server produces.';
 
-COMMENT ON COLUMN mcp_server_producer_events.seq IS 'Position in the delivery order. NULL until a reader numbers the event after it commits.';
+COMMENT ON COLUMN mcp_server_producer_events.seq IS 'Position in the delivery order. NULL until coderd numbers the event after it commits.';
 
 CREATE SEQUENCE mcp_server_producer_events_id_seq
     START WITH 1
@@ -5908,7 +5908,9 @@ CREATE INDEX mcp_server_producer_events_created_at_idx ON mcp_server_producer_ev
 
 CREATE INDEX mcp_server_producer_events_type_resource_id_idx ON mcp_server_producer_events USING btree (event_type, resource_id, id DESC);
 
-CREATE UNIQUE INDEX mcp_server_producer_events_type_seq_idx ON mcp_server_producer_events USING btree (event_type, seq);
+CREATE INDEX mcp_server_producer_events_type_resource_seq_idx ON mcp_server_producer_events USING btree (event_type, resource_id, seq) WHERE (seq IS NOT NULL);
+
+CREATE UNIQUE INDEX mcp_server_producer_events_type_seq_idx ON mcp_server_producer_events USING btree (event_type, seq) WHERE (seq IS NOT NULL);
 
 CREATE INDEX mcp_server_producer_events_unnumbered_idx ON mcp_server_producer_events USING btree (id) WHERE (seq IS NULL);
 

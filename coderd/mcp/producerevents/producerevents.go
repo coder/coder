@@ -76,17 +76,16 @@ func RecordChatStatusChanged(ctx context.Context, db database.Store, chat databa
 
 const (
 	// numberBatchSize bounds the events that one numbering transaction
-	// numbers.
-	numberBatchSize = 1000
-	// numberBudget bounds the time that one Number call spends numbering, so
-	// that a backlog does not hold one poll for long. A batch takes
-	// milliseconds, and rounds number every numberInterval, so a backlog
-	// builds up only from a burst of writes.
-	numberBudget = 500 * time.Millisecond
+	// numbers. Each batch walks the unnumbered events from the start of their
+	// partial index, so a backlog is numbered in few batches.
+	numberBatchSize = 10000
 	// numberInterval is the time between two rounds that the Numberer runs
-	// on its own, so that events do not pile up while no reader polls: a
-	// reader that starts after a quiet period finds few events to number.
-	numberInterval = 10 * time.Second
+	// on its own. Polls do not number, so it bounds the time from the commit
+	// of an event to the poll that can read it.
+	numberInterval = time.Second
+	// numberRoundTimeout bounds one round, so that a stuck query does not
+	// stop the numbering of this coderd.
+	numberRoundTimeout = 30 * time.Second
 	// numberCommittedTimeout bounds the time that NumberCommitted waits for
 	// a round.
 	numberCommittedTimeout = 10 * time.Second
@@ -104,7 +103,6 @@ const (
 // Tags of the clock calls of the numbering, which tests trap.
 const (
 	clockTag         = "producerevents"
-	clockTagBudget   = "budget"
 	clockTagError    = "error"
 	clockTagInterval = "interval"
 	clockTagRetry    = "retry"
@@ -113,7 +111,7 @@ const (
 
 // ErrNumberTimeout is returned by NumberCommitted when no round numbered the
 // events that committed before the call within its time bound, because
-// other readers held the counter lock, the backlog was large, or the rounds
+// another coderd held the counter lock, the backlog was large, or the rounds
 // failed.
 var ErrNumberTimeout = xerrors.New("timed out numbering events")
 
@@ -122,11 +120,12 @@ var ErrNumberTimeout = xerrors.New("timed out numbering events")
 // from there.
 var errRoundUnwanted = xerrors.New("no reader waits for the round")
 
-// Numberer numbers the events for the readers of one coderd. Readers that
-// hold a cursor number with Number. Rounds, which number every event that
-// committed before the round started, run one at a time on a goroutine of
-// their own: for readers that start from now and call NumberCommitted, and
-// every numberInterval.
+// Numberer numbers the events for the readers of one coderd. Rounds, which
+// number every event that committed before the round started, run one at a
+// time on a goroutine of their own: every numberInterval, and for readers
+// that start from now and call NumberCommitted. Polls only read the last
+// number given, with GetMCPServerProducerEventsLastSeq, so every scan of the
+// events without a number runs on this goroutine.
 type Numberer struct {
 	logger slog.Logger
 	db     database.Store
@@ -177,76 +176,18 @@ func (n *Numberer) Close() {
 	<-n.closed
 }
 
-// Number gives committed events that have none their number, which is their
-// position in the delivery order, and returns the last number given. Every
-// event without a number at or below it gets a higher number later, so the
-// result is a cursor that skips no event.
+// NumberCommitted gives every event that committed before the call its
+// number, which is its position in the delivery order, and returns the last
+// number given. A reader that starts from the result gets no event from
+// before it started. An event of a transaction that is still open during the
+// call can be on either side.
 //
-// Readers that already hold a cursor call it before they read. It writes
-// only when an event waits for a number. An event of a transaction that is
-// still open gets a later number once it commits, so readers neither wait
-// for the transaction nor skip its event.
-//
-// Number never waits for the counter lock: readers under constant writes do
-// not queue on it and hold database connections. When another reader holds
-// the lock, or when numbering takes longer than numberBudget, it returns
-// before every committed event has its number. Those events get theirs from
-// a later call or round, and reach the reader on a later poll; a backlog of
-// many batches can take several polls. A reader without a cursor must use
-// NumberCommitted instead.
-func (n *Numberer) Number(ctx context.Context) (int64, error) {
-	//nolint:gocritic // The outbox is a system table, and the numbers reveal
-	// no event.
-	ctx = dbauthz.AsSystemRestricted(ctx)
-	head, err := n.db.GetMCPServerProducerEventsHead(ctx, math.MaxInt64)
-	if err != nil {
-		return 0, xerrors.Errorf("get events head: %w", err)
-	}
-	lastSeq := head.LastSeq
-	if !head.Pending {
-		return lastSeq, nil
-	}
-	start := n.clock.Now(clockTag, clockTagBudget)
-	for {
-		locked, batch, err := numberBatch(ctx, n.db)
-		if err != nil {
-			return 0, err
-		}
-		if !locked {
-			return lastSeq, nil
-		}
-		lastSeq = batch.LastSeq
-		if batch.Numbered < numberBatchSize {
-			return lastSeq, nil
-		}
-		if n.clock.Since(start, clockTag, clockTagBudget) >= numberBudget {
-			return lastSeq, nil
-		}
-	}
-}
-
-// NumberCommitted is Number for a reader that starts from now. Every event
-// that committed before the call has a number at or below the result, so a
-// reader that starts from it gets no event from before it started. An event
-// of a transaction that is still open during the call can be on either
-// side.
-//
-// Unless no event waits for a number, it waits, without a database
-// connection, for a round that starts after the call; calls that wait at
-// the same time share one. After numberCommittedTimeout it returns
-// ErrNumberTimeout rather than an earlier number. The rounds go on, and
-// every batch commits on its own, so a retry continues where the numbering
-// got to.
+// It waits, without a database connection, for a round that starts after
+// the call; calls that wait at the same time share one. After
+// numberCommittedTimeout it returns ErrNumberTimeout rather than an earlier
+// number. The rounds go on, and every batch commits on its own, so a retry
+// continues where the numbering got to.
 func (n *Numberer) NumberCommitted(ctx context.Context) (int64, error) {
-	//nolint:gocritic // The outbox is a system table, and the numbers reveal
-	// no event.
-	head, err := n.db.GetMCPServerProducerEventsHead(dbauthz.AsSystemRestricted(ctx), math.MaxInt64)
-	if err != nil {
-		return 0, xerrors.Errorf("get events head: %w", err)
-	}
-	if !head.Pending {
-		return head.LastSeq, nil
-	}
 	// A round that starts after this point numbers every event that
 	// committed before the call. One that started earlier can miss some.
 	n.mu.Lock()
@@ -335,7 +276,9 @@ func (n *Numberer) runRounds(ctx context.Context) {
 		n.started++
 		round := n.started
 		n.mu.Unlock()
-		seq, err := n.numberRound(ctx)
+		roundCtx, cancel := context.WithTimeout(ctx, numberRoundTimeout)
+		seq, err := n.numberRound(roundCtx)
+		cancel()
 		n.mu.Lock()
 		if err == nil {
 			n.succeeded, n.lastSeq = round, seq
@@ -367,8 +310,8 @@ func (n *Numberer) runRounds(ctx context.Context) {
 }
 
 // numberRound numbers every event that committed before the round started,
-// and returns the last number given. While another reader holds the counter
-// lock, it waits for that reader only if a NumberCommitted call waits.
+// and returns the last number given. While another coderd holds the counter
+// lock, it waits for that coderd only if a NumberCommitted call waits.
 func (n *Numberer) numberRound(ctx context.Context) (int64, error) {
 	head, err := n.db.GetMCPServerProducerEventsHead(ctx, math.MaxInt64)
 	if err != nil {
@@ -394,7 +337,7 @@ func (n *Numberer) numberRound(ctx context.Context) (int64, error) {
 			return batch.LastSeq, nil
 		}
 		if !locked {
-			// Another reader numbers. Unless a reader waits for the round,
+			// Another coderd numbers. Unless a reader waits for the round,
 			// leave the rest to it rather than retry for as long as it
 			// holds the lock.
 			n.mu.Lock()
@@ -455,8 +398,8 @@ func numberBatch(ctx context.Context, db database.Store) (bool, database.NumberM
 // chatStatusStore records chat.status_changed for every query that
 // writes chats.status, in the transaction of the write.
 //
-// Readers get events in the order that Number gives them. The events of one
-// chat are in status order: the write locks the chat row until its
+// Readers get events in the order that the Numberer numbers them. The events
+// of one chat are in status order: the write locks the chat row until its
 // transaction ends, so the event of the next status has a higher ID and
 // commits later.
 type chatStatusStore struct {

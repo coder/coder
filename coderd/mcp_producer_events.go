@@ -9,6 +9,7 @@ import (
 	"golang.org/x/xerrors"
 
 	"github.com/coder/coder/v2/coderd/database"
+	"github.com/coder/coder/v2/coderd/database/dbauthz"
 	"github.com/coder/coder/v2/coderd/mcp"
 	"github.com/coder/coder/v2/coderd/mcp/producerevents"
 )
@@ -26,11 +27,15 @@ type mcpProducerEventSource struct {
 
 var _ mcp.EventSource = (*mcpProducerEventSource)(nil)
 
+// Head reads the last number given. It does not number events: the
+// Numberer does that every second, so a poll stays cheap however many old
+// row versions the outbox holds.
 func (s *mcpProducerEventSource) Head(ctx context.Context) (mcp.EventCursor, error) {
 	now := s.now()
-	seq, err := s.numberer.Number(ctx)
+	//nolint:gocritic // The counter is a system row, and the number reveals no event.
+	seq, err := s.db.GetMCPServerProducerEventsLastSeq(dbauthz.AsSystemRestricted(ctx))
 	if err != nil {
-		return mcp.EventCursor{}, err
+		return mcp.EventCursor{}, xerrors.Errorf("get last event number: %w", err)
 	}
 	return mcp.EventCursor{Seq: seq, At: now}, nil
 }

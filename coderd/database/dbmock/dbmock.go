@@ -5455,6 +5455,21 @@ func (mr *MockStoreMockRecorder) GetMCPServerProducerEventsHead(ctx, upToID any)
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetMCPServerProducerEventsHead", reflect.TypeOf((*MockStore)(nil).GetMCPServerProducerEventsHead), ctx, upToID)
 }
 
+// GetMCPServerProducerEventsLastSeq mocks base method.
+func (m *MockStore) GetMCPServerProducerEventsLastSeq(ctx context.Context) (int64, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetMCPServerProducerEventsLastSeq", ctx)
+	ret0, _ := ret[0].(int64)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetMCPServerProducerEventsLastSeq indicates an expected call of GetMCPServerProducerEventsLastSeq.
+func (mr *MockStoreMockRecorder) GetMCPServerProducerEventsLastSeq(ctx any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetMCPServerProducerEventsLastSeq", reflect.TypeOf((*MockStore)(nil).GetMCPServerProducerEventsLastSeq), ctx)
+}
+
 // GetMCPServerProducerWorkspaceEventsAfter mocks base method.
 func (m *MockStore) GetMCPServerProducerWorkspaceEventsAfter(ctx context.Context, arg database.GetMCPServerProducerWorkspaceEventsAfterParams) ([]database.GetMCPServerProducerWorkspaceEventsAfterRow, error) {
 	m.ctrl.T.Helper()
