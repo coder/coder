@@ -187,6 +187,7 @@ export const ChatTopBar: React.FC<ChatTopBarProps> = ({
 		navigateAfterArchive,
 		onOpenRenameDialog,
 		activeChatChildren,
+		onNewChatPointerActivation,
 	} = useOutletContext<AgentsPageOutletContext | undefined>() ?? {};
 
 	const queryClient = useQueryClient();
@@ -394,7 +395,11 @@ export const ChatTopBar: React.FC<ChatTopBarProps> = ({
 			)}
 			{/* Actions area */}
 			<div className="ml-auto flex items-center gap-1 sm:gap-2">
-				<StartNewChatButton show={!isEmbedded} search={location.search} />
+				<StartNewChatButton
+					show={!isEmbedded}
+					search={location.search}
+					onPointerActivation={onNewChatPointerActivation}
+				/>
 				{!isEmbedded && canShareChat && canManage && chat && (
 					<ChatSharingTopBarButton
 						chatId={chat.id}

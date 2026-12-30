@@ -24,13 +24,20 @@ import { ChatTopBar } from "./ChatTopBar";
 const chat = { ...MockChat, workspace_id: "workspace-1" };
 const navigateAfterArchive = vi.fn();
 const onOpenRenameDialog = vi.fn();
+const onNewChatPointerActivation = vi.fn();
 
 const renderTopBar = (
 	currentChat: Chat = chat,
 	liveChatStatus?: Chat["status"],
 ) =>
 	renderWithAuth(
-		<Outlet context={{ navigateAfterArchive, onOpenRenameDialog }} />,
+		<Outlet
+			context={{
+				navigateAfterArchive,
+				onOpenRenameDialog,
+				onNewChatPointerActivation,
+			}}
+		/>,
 		{
 			route: `/agents/${chat.id}`,
 			path: "/agents",
@@ -79,6 +86,7 @@ afterEach(() => {
 	localStorage.clear();
 	navigateAfterArchive.mockClear();
 	onOpenRenameDialog.mockClear();
+	onNewChatPointerActivation.mockClear();
 });
 
 describe("ChatTopBar new chat action", () => {
@@ -93,6 +101,7 @@ describe("ChatTopBar new chat action", () => {
 		await waitFor(() => {
 			expect(router.state.location.pathname).toBe("/agents");
 			expect(router.state.location.search).toBe("?new=1");
+			expect(onNewChatPointerActivation).toHaveBeenCalledTimes(1);
 		});
 	});
 });
