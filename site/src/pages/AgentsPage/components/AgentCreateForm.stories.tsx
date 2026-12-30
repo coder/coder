@@ -263,7 +263,10 @@ const meta: Meta<typeof AgentCreateForm> = {
 	component: AgentCreateForm,
 	decorators: [
 		(Story) => (
-			<AgentCreateFormFrame>
+			<AgentCreateFormFrame
+				isProjectPage={false}
+				isNewChatComposerScreen={false}
+			>
 				<Story />
 			</AgentCreateFormFrame>
 		),

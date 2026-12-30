@@ -20,7 +20,7 @@ import {
 } from "#/modules/dashboard/useDashboard";
 import type { AgentSidebarFilters } from "../../utils/agentSidebarFilters";
 import { draftStorageKeys } from "../AgentCreateForm";
-import { ChatsPanel } from "./chats/ChatsPanel";
+import { ChatsPanel, type NewChatActions } from "./chats/ChatsPanel";
 import { getOrganizationLabels } from "./chats/projectGrouping";
 import {
 	ChatProjectDialog,
@@ -51,6 +51,7 @@ type ChatsSidebarProps = {
 	chatPendingRename?: Chat | null;
 	onChatPendingRenameChange?: (chat: Chat | null) => void;
 	onBeforeNewAgent?: () => void;
+	newChatActions?: NewChatActions;
 	isSearchDialogOpen: boolean;
 	onSearchDialogOpenChange: (open: boolean) => void;
 	isCreating: boolean;
@@ -87,6 +88,7 @@ export const ChatsSidebar: React.FC<ChatsSidebarProps> = (props) => {
 		chatPendingRename: chatPendingRenameProp,
 		onChatPendingRenameChange,
 		onBeforeNewAgent,
+		newChatActions,
 		isSearchDialogOpen,
 		onSearchDialogOpenChange,
 		isCreating,
@@ -265,6 +267,7 @@ export const ChatsSidebar: React.FC<ChatsSidebarProps> = (props) => {
 				onArchiveSuccess={onArchiveSuccess}
 				navigateAfterArchive={navigateAfterArchive}
 				onBeforeNewAgent={onBeforeNewAgent}
+				newChatActions={newChatActions}
 				onOpenSearchDialog={() => onSearchDialogOpenChange(true)}
 				onOpenRenameDialog={onRenameTitle ? setChatPendingRename : undefined}
 				isCreating={isCreating}

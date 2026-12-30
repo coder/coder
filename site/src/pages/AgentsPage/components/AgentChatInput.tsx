@@ -14,7 +14,14 @@ import {
 	XIcon,
 } from "lucide-react";
 import type React from "react";
-import { useEffect, useId, useImperativeHandle, useRef, useState } from "react";
+import {
+	useEffect,
+	useId,
+	useImperativeHandle,
+	useLayoutEffect,
+	useRef,
+	useState,
+} from "react";
 import { useQuery } from "react-query";
 import { useLocation, useNavigate } from "react-router";
 import { preferenceSettings } from "#/api/queries/users";
@@ -408,7 +415,7 @@ export const AgentChatInput: React.FC<AgentChatInputProps> = ({
 		aiGatewayDisabled,
 	});
 	const internalRef = useRef<ChatMessageInputRef>(null);
-	useEffect(() => {
+	useLayoutEffect(() => {
 		if (highlightKey !== undefined) {
 			internalRef.current?.focus();
 		}
