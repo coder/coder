@@ -566,7 +566,10 @@ const AgentCreatePageContent: React.FC<AgentCreatePageContentProps> = ({
 			) : isPrefillLoading ? (
 				<Loader className="flex-1" label="Loading workspace build logs" />
 			) : isMobileProjectComposer ? (
-				<AgentCreateFormFrame className="min-h-0 flex-1 items-center">
+				<AgentCreateFormFrame
+					isProjectPage
+					isNewChatComposerScreen={isNewChatComposerScreen}
+				>
 					{form}
 				</AgentCreateFormFrame>
 			) : project ? (
