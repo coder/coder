@@ -53,8 +53,8 @@ import {
 	useDashboard,
 } from "#/modules/dashboard/useDashboard";
 import { canAccessCoderAgentsSettings } from "#/modules/permissions";
-import { pageTitle } from "#/utils/page";
 import { mobileViewportMediaQuery } from "#/utils/mobile";
+import { pageTitle } from "#/utils/page";
 import { createReconnectingWebSocket } from "#/utils/reconnectingWebSocket";
 import { emptyInputStorageKey } from "./components/AgentCreateForm";
 import { canManageChat } from "./components/ChatActionsMenuItems";

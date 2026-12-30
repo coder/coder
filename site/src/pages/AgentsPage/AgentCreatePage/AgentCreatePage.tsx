@@ -50,9 +50,9 @@ import {
 	buildChatInputContent,
 	toWorkspaceFileReferencePart,
 } from "../utils/chatInputContent";
+import { getChimeEnabled, setChimeEnabled } from "../utils/chime";
 import { hasHighlightComposerState } from "../utils/composerHighlight";
 import { type DeepLinkState, readDeepLinkState } from "../utils/deepLinkState";
-import { getChimeEnabled, setChimeEnabled } from "../utils/chime";
 import {
 	buildAgentChatPath,
 	hasNewChatComposerIntent,
