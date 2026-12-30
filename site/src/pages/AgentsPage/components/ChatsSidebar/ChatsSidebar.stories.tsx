@@ -2546,16 +2546,32 @@ export const PinnedChatProjectTooltip: Story = {
 	},
 };
 
+const mockLongNameProject = {
+	...MockChatProject,
+	name: "Launch planning and release readiness checklist",
+};
+
 export const ProjectFolderWithUnreadChats: Story = {
 	args: { chats: mockProjectChats },
 	parameters: {
 		queries: [
-			{ key: chatProjectsKey, data: [MockChatProject] },
+			{ key: chatProjectsKey, data: [mockLongNameProject] },
 			{
 				key: chatProjectSummariesKey,
-				data: [{ ...MockChatProjectSummary, own_unread_count: 3 }],
+				data: [{ ...MockChatProjectSummary, own_unread_count: 128 }],
 			},
 		],
+	},
+};
+
+/** Keyboard focus replaces the unread count without moving the truncated name. */
+export const ProjectFolderWithUnreadChatsFocused: Story = {
+	...ProjectFolderWithUnreadChats,
+	play: async ({ canvasElement }) => {
+		const trigger = await within(canvasElement).findByRole("button", {
+			name: `Open project actions for ${mockLongNameProject.name}`,
+		});
+		trigger.focus();
 	},
 };
 

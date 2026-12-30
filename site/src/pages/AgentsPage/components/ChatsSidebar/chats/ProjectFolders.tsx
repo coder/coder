@@ -290,6 +290,26 @@ const SortableProjectFolder: React.FC<SortableProjectFolderProps> = ({
 	);
 };
 
+type ProjectUnreadCountProps = {
+	readonly count: number;
+};
+
+// Sharing a grid cell with the trigger reserves the full count width even
+// when hover or keyboard focus replaces it with the actions button.
+const ProjectUnreadCount: React.FC<ProjectUnreadCountProps> = ({ count }) => (
+	<span
+		aria-hidden="true"
+		className={cn(
+			"pointer-events-none col-start-1 row-start-1 flex items-center gap-1.5 pr-1.5",
+			"text-[13px] text-content-secondary tabular-nums",
+			"group-hover:invisible group-has-focus-visible:invisible group-has-data-[state=open]:invisible",
+		)}
+	>
+		<span className="size-1.5 rounded-full bg-content-link" />
+		{count}
+	</span>
+);
+
 const ProjectFolder: React.FC<ProjectFolderProps> = ({
 	project,
 	handleRef,
@@ -416,38 +436,26 @@ const ProjectFolder: React.FC<ProjectFolderProps> = ({
 							/>
 							<span className="flex-1 truncate">{project.name}</span>
 						</NavLink>
-						{!expanded && unreadCount > 0 && (
-							// Covers the actions button, which takes its place on hover
-							// or keyboard focus without moving anything.
-							<span
-								aria-hidden="true"
-								className={cn(
-									"pointer-events-none absolute inset-y-0 right-1.5 flex min-w-6 items-center justify-end gap-1.5",
-									"text-[13px] text-content-secondary tabular-nums",
-									"group-hover:invisible group-has-focus-visible:invisible group-has-data-[state=open]:invisible",
-								)}
-							>
-								<span className="size-1.5 rounded-full bg-content-link" />
-								{unreadCount}
-							</span>
-						)}
 						<DropdownMenu>
-							<DropdownMenuTrigger asChild>
-								<Button
-									variant="subtle"
-									size="icon"
-									className={cn(
-										"size-6 justify-end pr-1.5 pl-0 opacity-0 group-hover:opacity-100 group-has-focus-visible:opacity-100 data-[state=open]:opacity-100",
-										// Puts the icon in the same 14px slot as the chat rows'
-										// actions trigger and the section header chevrons.
-										"[&>svg]:size-3.5! [&>svg]:p-0",
-									)}
-									aria-label={`Open project actions for ${projectLabel}`}
-									{...preventRowContextMenuProps}
-								>
-									<EllipsisVerticalIcon />
-								</Button>
-							</DropdownMenuTrigger>
+							<div className="grid shrink-0 items-center justify-items-end">
+								{!expanded && unreadCount > 0 && (
+									<ProjectUnreadCount count={unreadCount} />
+								)}
+								<DropdownMenuTrigger asChild>
+									<Button
+										variant="subtle"
+										size="icon"
+										className={cn(
+											"col-start-1 row-start-1 size-6 justify-end pr-1.5 pl-0 [&>svg]:size-3.5! [&>svg]:p-0",
+											"opacity-0 group-hover:opacity-100 group-has-focus-visible:opacity-100 data-[state=open]:opacity-100",
+										)}
+										aria-label={`Open project actions for ${projectLabel}`}
+										{...preventRowContextMenuProps}
+									>
+										<EllipsisVerticalIcon />
+									</Button>
+								</DropdownMenuTrigger>
+							</div>
 							<DropdownMenuContent
 								align="end"
 								onCloseAutoFocus={handleMenuCloseAutoFocus}
