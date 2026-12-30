@@ -71,3 +71,32 @@ export const readableForegroundColor = (backgroundColor: string): string => {
 	const yiq = (rgb[0] * 299 + rgb[1] * 587 + rgb[2] * 114) / 1000;
 	return yiq >= 128 ? "#000" : "#fff";
 };
+
+const relativeLuminance = ([r, g, b]: readonly number[]): number => {
+	const channel = (value: number) => {
+		const c = value / 255;
+		return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+	};
+	return 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b);
+};
+
+/**
+ * Returns `preferred` when text in the readable foreground color at that
+ * opacity keeps the WCAG AA 4.5:1 contrast ratio on `backgroundColor`, and
+ * 1 otherwise. Mid-tone backgrounds need full-opacity text to stay readable.
+ */
+export const readableForegroundOpacity = (
+	backgroundColor: string,
+	preferred: number,
+): number => {
+	const background = hex.rgb(backgroundColor);
+	const foreground = hex.rgb(readableForegroundColor(backgroundColor));
+	const blended = foreground.map(
+		(value, i) => value * preferred + background[i] * (1 - preferred),
+	);
+	const [lighter, darker] = [
+		relativeLuminance(blended),
+		relativeLuminance(background),
+	].sort((a, b) => b - a);
+	return (lighter + 0.05) / (darker + 0.05) >= 4.5 ? preferred : 1;
+};

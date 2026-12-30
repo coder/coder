@@ -18,6 +18,7 @@ type EphemeralParametersDialogProps = {
 	workspaceOwner: string;
 	workspaceName: string;
 	templateVersionId: string;
+	onCloseAutoFocus?: (event: Event) => void;
 };
 
 export const EphemeralParametersDialog: React.FC<
@@ -30,6 +31,7 @@ export const EphemeralParametersDialog: React.FC<
 	workspaceOwner,
 	workspaceName,
 	templateVersionId,
+	onCloseAutoFocus,
 }) => {
 	const navigate = useNavigate();
 
@@ -42,7 +44,7 @@ export const EphemeralParametersDialog: React.FC<
 
 	return (
 		<Dialog open={open} onOpenChange={(isOpen) => !isOpen && onClose()}>
-			<DialogContent>
+			<DialogContent onCloseAutoFocus={onCloseAutoFocus}>
 				<DialogHeader>
 					<DialogTitle>Ephemeral parameters detected</DialogTitle>
 					<DialogDescription>
