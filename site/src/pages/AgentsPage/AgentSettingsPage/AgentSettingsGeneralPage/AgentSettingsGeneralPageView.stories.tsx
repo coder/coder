@@ -2,6 +2,7 @@ import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, fn, userEvent, waitFor, within } from "storybook/test";
 import { preferenceSettingsKey } from "#/api/queries/users";
 import { MockUserPreferenceSettings } from "#/testHelpers/entities";
+import { pixelWithPhone } from "#/testHelpers/pixel";
 import {
 	AgentSettingsGeneralPageView,
 	type AgentSettingsGeneralPageViewProps,
@@ -24,6 +25,16 @@ const baseArgs: AgentSettingsGeneralPageViewProps = {
 	onSaveUserDebugLogging: fn(),
 	isSavingUserDebugLogging: false,
 	isSaveUserDebugLoggingError: false,
+	chimeEnabled: true,
+	onToggleChime: fn(),
+	webPush: {
+		enabled: true,
+		subscribed: false,
+		loading: false,
+		subscribe: fn(async () => undefined),
+		unsubscribe: fn(async () => undefined),
+	},
+	onToggleNotifications: fn(async () => undefined),
 };
 
 const meta = {
@@ -146,5 +157,12 @@ export const ShowsChatDebugLoggingToggle: Story = {
 			user_toggle_allowed: true,
 			forced_by_deployment: false,
 		},
+	},
+};
+
+export const MobileChatPreferences: Story = {
+	parameters: {
+		viewport: { defaultViewport: "mobile1" },
+		pixel: { matrix: pixelWithPhone },
 	},
 };
