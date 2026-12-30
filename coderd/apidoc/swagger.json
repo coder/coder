@@ -26624,7 +26624,8 @@
 				"chat-automations",
 				"agent-plugins",
 				"open-preview",
-				"mcp-server-producer-events"
+				"mcp-server-producer-events",
+				"chat-filter-mcp-results"
 			],
 			"x-enum-comments": {
 				"ExperimentAIGatewayReverseProxy": "Uses stateless reverse proxy routing when MCP injection is not configured.",
@@ -26633,6 +26634,7 @@
 				"ExperimentAgentPlugins": "Enables skills and MCP servers from Agent Plugins (agent-plugins.org) in workspaces.",
 				"ExperimentChatACPSubagents": "Enables workspace-local ACP subagent tools in root chats.",
 				"ExperimentChatAutomations": "Enables webhook and scheduled automations that deliver prompts to agent chats.",
+				"ExperimentChatFilterMCPResults": "Lets agent chats ask MCP tools for chosen rows, fields or totals instead of the full result.",
 				"ExperimentChatInlineMCPServers": "Enables inline MCP servers declared on POST /chats.",
 				"ExperimentChatProjectSharing": "Enables sharing agent chat projects with other users and groups.",
 				"ExperimentChatStageMetrics": "Exposes chat lifecycle stage durations as Prometheus metrics.",
@@ -26668,7 +26670,8 @@
 				"Enables webhook and scheduled automations that deliver prompts to agent chats.",
 				"Enables skills and MCP servers from Agent Plugins (agent-plugins.org) in workspaces.",
 				"Enables workspace previews in Coder Agents.",
-				"Enables MCP Events produced by the Coder MCP server."
+				"Enables MCP Events produced by the Coder MCP server.",
+				"Lets agent chats ask MCP tools for chosen rows, fields or totals instead of the full result."
 			],
 			"x-enum-varnames": [
 				"ExperimentExample",
@@ -26690,7 +26693,8 @@
 				"ExperimentChatAutomations",
 				"ExperimentAgentPlugins",
 				"ExperimentOpenPreview",
-				"ExperimentMCPServerProducerEvents"
+				"ExperimentMCPServerProducerEvents",
+				"ExperimentChatFilterMCPResults"
 			]
 		},
 		"codersdk.ExperimentRule": {

@@ -1202,6 +1202,7 @@ The generation goroutine supports:
 
 - chat compaction (automatic and manual, see [Manual compaction](#manual-compaction))
 - MCP tools
+- MCP result filters (`chat-filter-mcp-results` experiment). Read-only tools accept `where`, `select_fields`, `sum_fields` and `count_by`, handled in chatd, that reduce a JSON result to the matching rows, the named fields, or their sums and counts.
 - user-scoped experiments. `turnExperiments` reads the owner's flags at most once per step, and `coderd_chatd_experiment_*` counts the steps that an experiment could change, with one label per experiment.
 - memory tools (`read_memory`, `save_memory`, `delete_memory`) for root chats in a project, see [Project memory](#project-memory)
   <!-- TODO(f0ssel): add `consolidate_memory` to this tool list. -->
