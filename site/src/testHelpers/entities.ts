@@ -269,6 +269,30 @@ export const MockBuildInfo: TypesGen.BuildInfoResponse = {
 	oauth2_provider: true,
 };
 
+export const MockSupportLinks: TypesGen.LinkConfig[] = [
+	{
+		name: "First link",
+		target: "https://first-link.example.com",
+		icon: "chat",
+	},
+	{
+		name: "Second link",
+		target: "https://second-link.example.com",
+		icon: "docs",
+	},
+	{
+		name: "Third link",
+		target:
+			"https://example.com/issues/new?labels=needs+grooming&body={CODER_BUILD_INFO}",
+		icon: "",
+	},
+	{
+		name: "Fourth link",
+		target: "/icons",
+		icon: "",
+	},
+];
+
 export const MockUpdateCheck: TypesGen.UpdateCheckResponse = {
 	current: true,
 	url: "file:///mock-url",
