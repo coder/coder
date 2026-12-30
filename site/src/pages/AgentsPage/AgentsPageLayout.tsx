@@ -83,6 +83,7 @@ import { shouldNavigateAfterArchive } from "./utils/agentWorkspaceUtils";
 import { maybePlayChime } from "./utils/chime";
 import { readDeepLinkState } from "./utils/deepLinkState";
 import {
+	buildAgentProjectPath,
 	buildNewChatSearch,
 	hasNewChatComposerIntent,
 	promptSearchParam,
@@ -101,6 +102,7 @@ export type AgentsPageOutletContext = {
 	 * actions disabled after a child finishes.
 	 */
 	activeChatChildren: readonly TypesGen.Chat[] | undefined;
+	onStartNewChat?: (projectId?: string) => void;
 	onRenameTitle?: (chatId: string, title: string) => Promise<void>;
 	/** Opens the shared rename dialog so both menus drive the same instance. */
 	onOpenRenameDialog?: (chat: TypesGen.Chat) => void;
@@ -366,12 +368,19 @@ const AgentsPageLayout: React.FC = () => {
 		}
 	};
 
+	const handleStartNewChat = (projectId?: string) => {
+		void navigate(
+			{
+				pathname: projectId ? buildAgentProjectPath({ projectId }) : "/agents",
+				search: buildNewChatSearch(location.search),
+			},
+			{ flushSync: true },
+		);
+	};
+
 	const handleNewAgent = () => {
 		clearNewAgentDraft();
-		void navigate({
-			pathname: "/agents",
-			search: buildNewChatSearch(location.search),
-		});
+		handleStartNewChat();
 	};
 
 	const focusNewChatProxy = () => {
@@ -624,6 +633,7 @@ const AgentsPageLayout: React.FC = () => {
 		onExpandSidebar: () => setIsSidebarCollapsed(false),
 		onChatReady: () => {},
 		onNewChatPointerActivation: focusNewChatProxy,
+		onStartNewChat: handleStartNewChat,
 	};
 
 	return (
@@ -663,6 +673,7 @@ const AgentsPageLayout: React.FC = () => {
 					onChatPendingRenameChange={setChatPendingRename}
 					onBeforeNewAgent={clearNewAgentDraft}
 					onNewChatPointerActivation={focusNewChatProxy}
+					onStartNewChat={handleStartNewChat}
 					isSearchDialogOpen={isSearchDialogOpen}
 					onSearchDialogOpenChange={setIsSearchDialogOpen}
 					isCreating={false}

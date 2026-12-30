@@ -52,6 +52,7 @@ type ChatsSidebarProps = {
 	onChatPendingRenameChange?: (chat: Chat | null) => void;
 	onBeforeNewAgent?: () => void;
 	onNewChatPointerActivation?: () => void;
+	onStartNewChat?: () => void;
 	isSearchDialogOpen: boolean;
 	onSearchDialogOpenChange: (open: boolean) => void;
 	isCreating: boolean;
@@ -89,6 +90,7 @@ export const ChatsSidebar: React.FC<ChatsSidebarProps> = (props) => {
 		onChatPendingRenameChange,
 		onBeforeNewAgent,
 		onNewChatPointerActivation,
+		onStartNewChat,
 		isSearchDialogOpen,
 		onSearchDialogOpenChange,
 		isCreating,
@@ -244,7 +246,7 @@ export const ChatsSidebar: React.FC<ChatsSidebarProps> = (props) => {
 	};
 
 	return (
-		<div className="relative flex size-full min-h-0 sm:border-r overflow-hidden">
+		<div className="relative flex size-full min-h-0 border-r overflow-hidden">
 			<ChatsPanel
 				chatProjectsEnabled={chatProjectsEnabled}
 				pinnedProjects={pinnedProjects}
@@ -268,6 +270,7 @@ export const ChatsSidebar: React.FC<ChatsSidebarProps> = (props) => {
 				navigateAfterArchive={navigateAfterArchive}
 				onBeforeNewAgent={onBeforeNewAgent}
 				onNewChatPointerActivation={onNewChatPointerActivation}
+				onStartNewChat={onStartNewChat}
 				onOpenSearchDialog={() => onSearchDialogOpenChange(true)}
 				onOpenRenameDialog={onRenameTitle ? setChatPendingRename : undefined}
 				isCreating={isCreating}
