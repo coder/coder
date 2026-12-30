@@ -516,7 +516,7 @@ func (api *API) aiProvidersUpdate(rw http.ResponseWriter, r *http.Request) {
 }
 
 // @Summary Test an AI provider connection
-// @Description Sends one request from an AI Gateway to the provider's API, using the configuration in the request, and reports whether the provider accepted it.
+// @Description Sends a request from an AI Gateway to the provider's API, using the configuration in the request, and reports whether the provider accepted it.
 // @Description When the provider didn't accept it, `ok` is `false` and `message` says why.
 // @Description Nothing is saved, so you can test changes before you save them.
 // @Description To test API keys of a saved provider, set `provider_id` and reference each key by `id` in `api_keys`.

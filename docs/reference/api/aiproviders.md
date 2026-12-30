@@ -198,7 +198,7 @@ curl -X POST http://coder-server:8080/api/v2/ai/providers/test \
 
 `POST /api/v2/ai/providers/test`
 
-Sends one request from an AI Gateway to the provider's API, using the configuration in the request, and reports whether the provider accepted it.
+Sends a request from an AI Gateway to the provider's API, using the configuration in the request, and reports whether the provider accepted it.
 When the provider didn't accept it, `ok` is `false` and `message` says why.
 Nothing is saved, so you can test changes before you save them.
 To test API keys of a saved provider, set `provider_id` and reference each key by `id` in `api_keys`.
