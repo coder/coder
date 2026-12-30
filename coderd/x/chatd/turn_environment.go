@@ -51,6 +51,7 @@ type turnEnvironment struct {
 	Tools              []fantasy.AgentTool
 	ActiveTools        []string
 	AllowInactiveTools map[string]bool
+	ExperimentArms     chatloop.ExperimentArms
 	ProviderTools      []chatloop.ProviderTool
 	ModelBuildOptions  modelBuildOptions
 
@@ -161,6 +162,7 @@ func (p *Server) buildTurnEnvironment(
 		return turnEnvironment{}, xerrors.Errorf("load chat owner: %w", err)
 	}
 	ctx = withChatOwner(ctx, owner)
+	experiments := p.newTurnExperiments(ctx, chat.OwnerID)
 
 	var (
 		promptRows       []database.ChatMessage
@@ -1061,6 +1063,7 @@ func (p *Server) buildTurnEnvironment(
 		Tools:                tools,
 		ActiveTools:          activeToolNames,
 		AllowInactiveTools:   allowInactiveTools,
+		ExperimentArms:       experiments.arms,
 		ProviderTools:        providerTools,
 		ModelBuildOptions:    modelOpts,
 		ResolvedProvider:     resolved.resolvedProvider,

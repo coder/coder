@@ -361,6 +361,15 @@ coderd_chatd_chats{state=""} 0
 # HELP coderd_chatd_compaction_total Total compaction outcomes (only recorded when compaction was triggered or failed).
 # TYPE coderd_chatd_compaction_total counter
 coderd_chatd_compaction_total{provider="",model="",result=""} 0
+# HELP coderd_chatd_experiment_steps_total Total assistant steps that a user-scoped experiment could change. Each experiment has a label, named after it with underscores, that holds its arm: baseline when it is off for the chat owner, on or the applied variant when it is on, or empty when it could not change the step.
+# TYPE coderd_chatd_experiment_steps_total counter
+coderd_chatd_experiment_steps_total 0
+# HELP coderd_chatd_experiment_tokens_total Total tokens of the steps in experiment_steps_total, with the same experiment labels, by type: input (excludes cached tokens), output, cache_read, or cache_creation.
+# TYPE coderd_chatd_experiment_tokens_total counter
+coderd_chatd_experiment_tokens_total 0
+# HELP coderd_chatd_experiment_tool_calls_total Total tool calls in the steps in experiment_steps_total, with the same experiment labels, by source (builtin, dynamic, or mcp, which includes names that match no tool) and result: valid, or invalid when the arguments are malformed or do not match the tool's input schema.
+# TYPE coderd_chatd_experiment_tool_calls_total counter
+coderd_chatd_experiment_tool_calls_total 0
 # HELP coderd_chatd_find_tools_activations_total Total deferred tool activations returned by find_tools.
 # TYPE coderd_chatd_find_tools_activations_total counter
 coderd_chatd_find_tools_activations_total 0

@@ -564,7 +564,7 @@ func codersdkResponseBodyDecode(m dsl.Matcher) {
 // runtime rules per user, instead of the static startup list. SDK clients
 // may still check lists they have already resolved.
 //
-// The experiment names in the regular expressions below must equal
+// The experiment names in isUserScoped must equal
 // codersdk.ExperimentsUserScoped; a codersdk test enforces this. The rule
 // is syntactic: it does not prove that enforcement is complete.
 //
@@ -573,10 +573,14 @@ func userScopedExperimentStaticCheck(m dsl.Matcher) {
 	m.Import("github.com/coder/coder/v2/codersdk")
 	m.Import("github.com/coder/coder/v2/coderd/httpmw")
 
+	isUserScoped := func(v dsl.Var) bool {
+		return v.Text.Matches(`(^|[\s,])codersdk\.(ExperimentExample|ExperimentChatAutomations)\s*(,|$)`)
+	}
+
 	m.Match(`$x.Enabled($e)`).
 		Where(
 			m["x"].Type.Is("codersdk.Experiments") &&
-				m["e"].Text.Matches(`^codersdk\.(ExperimentExample|ExperimentChatAutomations)$`) &&
+				isUserScoped(m["e"]) &&
 				m.File().PkgPath.Matches(`^github\.com/coder/coder/v2/(enterprise/)?coderd(/|$)`) &&
 				!m.File().Name.Matches(`_test\.go$`),
 		).
@@ -585,7 +589,7 @@ func userScopedExperimentStaticCheck(m dsl.Matcher) {
 	m.Match(`httpmw.$f($_, $*e)`).
 		Where(
 			m["f"].Text.Matches(`^RequireExperiment`) &&
-				m["e"].Text.Matches(`(^|[\s,])codersdk\.(ExperimentExample|ExperimentChatAutomations)\s*(,|$)`) &&
+				isUserScoped(m["e"]) &&
 				m.File().PkgPath.Matches(`^github\.com/coder/coder/v2/(enterprise/)?coderd(/|$)`) &&
 				!m.File().Name.Matches(`_test\.go$`),
 		).

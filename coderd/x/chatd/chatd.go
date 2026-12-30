@@ -205,6 +205,9 @@ type Server struct {
 
 	aibridgeTransportFactory *atomic.Pointer[aibridge.TransportFactory]
 	experiments              codersdk.Experiments
+	// userExperiments returns the experiments that are on for an owner.
+	// Nil means that every user-scoped experiment is off.
+	userExperiments func(ctx context.Context, ownerID uuid.UUID) codersdk.Experiments
 	// automationsEnabled reports whether chat automations run for an
 	// owner. Nil means that no automation runs.
 	automationsEnabled func(ctx context.Context, ownerID uuid.UUID) bool
@@ -1287,6 +1290,10 @@ type Config struct {
 	Clock                          quartz.Clock
 	AIBridgeTransportFactory       *atomic.Pointer[aibridge.TransportFactory]
 	Experiments                    codersdk.Experiments
+	// UserExperiments returns the experiments that are on for an owner,
+	// including the user-scoped ones that Experiments cannot decide. Nil
+	// turns every user-scoped experiment off.
+	UserExperiments func(ctx context.Context, ownerID uuid.UUID) codersdk.Experiments
 	// AutomationsEnabled reports whether chat automations run for an
 	// owner, the user-scoped chat-automations experiment. Nil starts no
 	// automation loop.
@@ -1423,6 +1430,7 @@ func New(ps pubsub.Pubsub, cfg Config) (*Server, error) {
 		},
 		aibridgeTransportFactory: cfg.AIBridgeTransportFactory,
 		experiments:              cfg.Experiments,
+		userExperiments:          cfg.UserExperiments,
 		automationsEnabled:       cfg.AutomationsEnabled,
 		accessURL:                cfg.AccessURL,
 		inFlightChatStaleAfter:   inFlightChatStaleAfter,

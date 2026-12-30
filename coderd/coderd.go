@@ -993,6 +993,7 @@ func New(options *Options) *API {
 				PreviewHosts:                   api.previewHosts,
 				Experiments:                    experiments,
 				AutomationsEnabled:             api.chatAutomationsEnabled,
+				UserExperiments:                api.ExperimentEvaluator.EnabledExperiments,
 				AccessURL:                      options.AccessURL,
 				AgentConn:                      api.agentProvider.AgentConn,
 				AgentInactiveDisconnectTimeout: api.AgentInactiveDisconnectTimeout,

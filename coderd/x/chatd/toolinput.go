@@ -68,18 +68,9 @@ func validateBuiltinToolInput(prepared turnEnvironment, toolName string, input [
 		if err := toolschema.ValidateUnambiguous(info.Parameters, input); err != nil {
 			return err
 		}
-		schemaJSON, err := json.Marshal(info.Parameters)
+		compiled, err := compileToolInputSchema(info)
 		if err != nil {
-			return xerrors.Errorf("marshal tool schema: %w", err)
-		}
-		schema := jsonschema.Schema{Type: "object", Required: info.Required}
-		if err := json.Unmarshal(schemaJSON, &schema.Properties); err != nil {
-			return xerrors.Errorf("decode tool schema: %w", err)
-		}
-		normalizeToolMapSchemas(&schema)
-		compiled, err := schema.Resolve(nil)
-		if err != nil {
-			return xerrors.Errorf("compile tool schema: %w", err)
+			return err
 		}
 		var value any
 		if err := json.Unmarshal(input, &value); err != nil {
@@ -98,6 +89,23 @@ func validateBuiltinToolInput(prepared turnEnvironment, toolName string, input [
 		}
 	}
 	return nil
+}
+
+func compileToolInputSchema(info fantasy.ToolInfo) (*jsonschema.Resolved, error) {
+	schemaJSON, err := json.Marshal(info.Parameters)
+	if err != nil {
+		return nil, xerrors.Errorf("marshal tool schema: %w", err)
+	}
+	schema := jsonschema.Schema{Type: "object", Required: info.Required}
+	if err := json.Unmarshal(schemaJSON, &schema.Properties); err != nil {
+		return nil, xerrors.Errorf("decode tool schema: %w", err)
+	}
+	normalizeToolMapSchemas(&schema)
+	compiled, err := schema.Resolve(nil)
+	if err != nil {
+		return nil, xerrors.Errorf("compile tool schema: %w", err)
+	}
+	return compiled, nil
 }
 
 // normalizeToolMapSchemas translates Fantasy's map[string]T wildcard property
