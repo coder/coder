@@ -149,17 +149,25 @@ func TestResolveQuickgenModel_TitleGenerationOverrideUnset(t *testing.T) {
 	logger := slogtest.Make(t, &slogtest.Options{IgnoreErrors: true})
 	chat, _ := titleOverrideTestChatAndMessages(t)
 	providerID := uuid.New()
+	callConfig, err := json.Marshal(codersdk.ChatModelCallConfig{
+		ReasoningEffort: &codersdk.ChatModelReasoningEffortConfig{
+			Default: new(codersdk.ChatModelReasoningEffortHigh),
+			Max:     new(codersdk.ChatModelReasoningEffortHigh),
+		},
+	})
+	require.NoError(t, err)
 	preferredConfig := database.ChatModelConfig{
 		ID:           uuid.New(),
 		AIProviderID: uuid.NullUUID{UUID: providerID, Valid: true},
-		Model:        preferredTitleModels[1].model,
+		Model:        "gpt-6-luna",
 		Enabled:      true,
+		Options:      callConfig,
 	}
 
 	db.EXPECT().GetChatOrganizationModelOverride(gomock.Any(), modelOverrideParams(chat, titleGenerationOverrideContext)).Return(database.ChatOrganizationModelOverride{}, sql.ErrNoRows)
 	db.EXPECT().GetEnabledChatModelConfigsByOrganization(gomock.Any(), chat.OrganizationID).Return([]database.GetEnabledChatModelConfigsByOrganizationRow{
 		{ChatModelConfig: database.ChatModelConfig{Model: "gpt-4.1", Enabled: true}, Provider: "openai"},
-		{ChatModelConfig: preferredConfig, Provider: preferredTitleModels[1].provider},
+		{ChatModelConfig: preferredConfig, Provider: "openai"},
 	}, nil)
 	expectAIProvider(db, aibridgeTestProvider(providerID, "primary-openai", database.AIProviderTypeOpenai))
 
@@ -173,6 +181,7 @@ func TestResolveQuickgenModel_TitleGenerationOverrideUnset(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, resolved.model.Valid())
 	require.Equal(t, preferredConfig, resolved.dbConfig)
+	require.Equal(t, codersdk.ChatModelReasoningEffortNone, resolved.resolvedEffort)
 }
 
 func TestResolveQuickgenModel_NonDefaultOrgDoesNotUseDefaultOrgConfigs(t *testing.T) {
