@@ -64,6 +64,7 @@ import {
 	createMockWebSocket,
 	type MockWebSocketServer,
 } from "#/testHelpers/websockets";
+import { belowMdViewportMediaQuery } from "#/utils/mobile";
 import { OneWayWebSocket } from "#/utils/OneWayWebSocket";
 import AgentCreatePage from "./AgentCreatePage/AgentCreatePage";
 import AgentsPageLayout, {
@@ -136,6 +137,7 @@ beforeEach(() => {
 
 afterEach(() => {
 	vi.restoreAllMocks();
+	vi.unstubAllGlobals();
 	localStorage.clear();
 });
 
@@ -196,6 +198,12 @@ it("signs out from the mobile header user menu", async () => {
 	vi.spyOn(API.experimental, "getChatProjects").mockResolvedValue([]);
 	vi.spyOn(API.experimental, "getChatProjectSummaries").mockResolvedValue([]);
 	const logout = vi.spyOn(API, "logout").mockResolvedValue();
+	vi.stubGlobal("matchMedia", (query: string) => ({
+		matches: query === belowMdViewportMediaQuery,
+		media: query,
+		addEventListener: vi.fn(),
+		removeEventListener: vi.fn(),
+	}));
 	const user = userEvent.setup();
 	renderWithAuth(<AgentsPageLayout />, {
 		path: "/agents",
