@@ -31,6 +31,8 @@ type AgentPageHeaderProps = {
 	mobileBack?: { to: To; label: string; alignWithChatTopBar?: boolean };
 	/** Adds a centered mobile title and hides the mobile action row. */
 	mobileTitle?: string;
+	/** Hides the mobile action row for a page that fills it. */
+	hideMobileActions?: boolean;
 	/** Overlays the page instead of taking its own row. */
 	floating?: boolean;
 };
@@ -39,6 +41,7 @@ export const AgentPageHeader: React.FC<AgentPageHeaderProps> = ({
 	children,
 	mobileBack,
 	mobileTitle,
+	hideMobileActions = false,
 	floating = false,
 }) => {
 	const { isSidebarCollapsed, onExpandSidebar, onNewChatPointerActivation } =
@@ -107,7 +110,7 @@ export const AgentPageHeader: React.FC<AgentPageHeaderProps> = ({
 					{children}
 				</div>
 			)}
-			{!isDesktop && !mobileTitle && (
+			{!isDesktop && !mobileTitle && !hideMobileActions && (
 				<div className="pointer-events-auto ml-auto flex items-center gap-1 md:hidden">
 					<StartNewChatButton
 						show={location.pathname !== "/agents"}

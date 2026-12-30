@@ -161,13 +161,14 @@ const getProjectMobileHeader = ({
 	forwardedSearch,
 }: ProjectMobileHeaderOptions): Pick<
 	React.ComponentProps<typeof AgentPageHeader>,
-	"mobileBack" | "mobileTitle"
+	"mobileBack" | "mobileTitle" | "hideMobileActions"
 > => {
 	if (projectId === undefined) {
 		return {};
 	}
 	// The layout hides the chat list on project routes on mobile, so the
 	// loading, error and not-found states need the way back too.
+	const isProjectPage = project !== undefined && !isMobileNewChatScreen;
 	return {
 		mobileBack: {
 			to:
@@ -180,7 +181,9 @@ const getProjectMobileHeader = ({
 			label: "Back",
 			alignWithChatTopBar: true,
 		},
-		mobileTitle: project?.name ?? "Project",
+		// The project page puts its own title and actions menu in this row.
+		mobileTitle: isProjectPage ? undefined : (project?.name ?? "Project"),
+		hideMobileActions: true,
 	};
 };
 
@@ -208,7 +211,6 @@ const ProjectContent: React.FC<ProjectContentProps> = ({
 	return (
 		<ProjectPage
 			project={project}
-			hideTitleOnMobile
 			onNewChat={onStartNewChat ? () => onStartNewChat(project.id) : undefined}
 			onNewChatPointerActivation={onNewChatPointerActivation}
 		>

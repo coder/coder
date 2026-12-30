@@ -18,7 +18,6 @@ import { ProjectHeaderSection } from "./ProjectHeaderSection";
 type ProjectPageProps = {
 	readonly project: ChatProject;
 	readonly children: React.ReactNode;
-	readonly hideTitleOnMobile?: boolean;
 	readonly onNewChat?: () => void;
 	readonly onNewChatPointerActivation?: () => void;
 };
@@ -26,7 +25,6 @@ type ProjectPageProps = {
 export const ProjectPage: React.FC<ProjectPageProps> = ({
 	project,
 	children,
-	hideTitleOnMobile,
 	onNewChat,
 	onNewChatPointerActivation,
 }) => {
@@ -35,17 +33,9 @@ export const ProjectPage: React.FC<ProjectPageProps> = ({
 
 	if (isMobileViewport) {
 		return (
-			<div
-				className={cn(
-					"relative flex min-h-0 flex-1 flex-col overflow-hidden",
-					hideTitleOnMobile && "pt-12",
-				)}
-			>
+			<div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
+				<ProjectHeaderSection project={project} />
 				<div className="mx-auto w-full max-w-6xl shrink-0 px-4">
-					<ProjectHeaderSection
-						project={project}
-						hideTitleOnMobile={hideTitleOnMobile}
-					/>
 					{project.description && (
 						<p className="m-0 mt-1 text-sm text-content-secondary wrap-anywhere">
 							{project.description}
@@ -86,7 +76,7 @@ export const ProjectPage: React.FC<ProjectPageProps> = ({
 	}
 
 	return (
-		<div className="flex flex-1 flex-col overflow-hidden sm:overflow-auto sm:px-[85.5px] sm:pt-6">
+		<div className="flex flex-1 flex-col overflow-hidden sm:overflow-auto sm:px-[85.5px] sm:pt-16 md:pt-6">
 			<div className="mx-auto flex w-full max-w-6xl flex-col @container sm:pb-8">
 				<ProjectHeaderSection project={project} />
 				{project.description && (
