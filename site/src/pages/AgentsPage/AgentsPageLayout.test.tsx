@@ -401,7 +401,9 @@ it("opens automations from mobile actions and returns to the filtered chat list"
 	});
 	const agentsMainPanel = await screen.findByTestId("agents-main-panel");
 	await user.click(
-		within(agentsMainPanel).getByRole("button", { name: "Agents" }),
+		within(agentsMainPanel).getByRole("button", {
+			name: "Agents navigation",
+		}),
 	);
 	const automationsLink = await screen.findByRole("menuitem", {
 		name: "Automations",
