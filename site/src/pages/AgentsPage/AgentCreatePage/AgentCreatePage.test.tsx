@@ -2,6 +2,7 @@ import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { onlineManager, QueryClient } from "react-query";
+import { Outlet } from "react-router";
 import {
 	afterEach,
 	beforeAll,
@@ -39,6 +40,7 @@ import {
 } from "#/testHelpers/entities";
 import { renderWithAuth } from "#/testHelpers/renderHelpers";
 import { server } from "#/testHelpers/server";
+import { mobileViewportMediaQuery } from "#/utils/mobile";
 import type * as AgentCreateFormModule from "../components/AgentCreateForm";
 import {
 	type CreateChatOptions,
@@ -139,15 +141,22 @@ const serveProjects = (...projects: TypesGen.ChatProject[]) => {
 	);
 };
 
-const renderAgentsRoutes = (route = projectPath(MockChatProject.id)) =>
-	renderWithAuth(<AgentCreatePage />, {
-		path: "/agents/projects/:projectId",
-		route,
-		extraRoutes: [
-			{ path: "/agents", element: <AgentCreatePage /> },
-			{ path: "/agents/:agentId", element: null },
-		],
-	});
+const renderAgentsRoutes = (
+	route = projectPath(MockChatProject.id),
+	onStartNewChat?: (projectId?: string) => void,
+) =>
+	renderWithAuth(
+		<Outlet context={onStartNewChat ? { onStartNewChat } : undefined} />,
+		{
+			path: "/agents",
+			route,
+			children: [
+				{ index: true, element: <AgentCreatePage /> },
+				{ path: "projects/:projectId", element: <AgentCreatePage /> },
+				{ path: ":agentId", element: null },
+			],
+		},
+	);
 
 const openProjectAction = async (
 	user: ReturnType<typeof userEvent.setup>,
@@ -227,10 +236,36 @@ afterEach(() => {
 	formProps.prefill = undefined;
 	formProps.highlightKey = undefined;
 	vi.restoreAllMocks();
+	vi.unstubAllGlobals();
 	localStorage.clear();
 });
 
 describe("AgentCreatePage project assignment", () => {
+	it("passes the active project ID to the mobile New action", async () => {
+		vi.stubGlobal(
+			"matchMedia",
+			(query: string) =>
+				({
+					matches: query === mobileViewportMediaQuery,
+					media: query,
+					onchange: null,
+					addListener: () => {},
+					removeListener: () => {},
+					addEventListener: () => {},
+					removeEventListener: () => {},
+					dispatchEvent: () => true,
+				}) satisfies MediaQueryList,
+		);
+		serveProjects(MockChatProject);
+		const onStartNewChat = vi.fn();
+		const user = userEvent.setup();
+		renderAgentsRoutes(projectPath(MockChatProject.id), onStartNewChat);
+
+		await user.click(await screen.findByRole("button", { name: "New" }));
+
+		expect(onStartNewChat).toHaveBeenCalledWith(MockChatProject.id);
+	});
+
 	it("passes the route's project to the composer once it loads", async () => {
 		serveProjects({
 			...MockChatProject,

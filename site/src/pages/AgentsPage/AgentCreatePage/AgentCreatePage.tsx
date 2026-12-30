@@ -4,6 +4,7 @@ import {
 	Link as RouterLink,
 	useLocation,
 	useNavigate,
+	useOutletContext,
 	useParams,
 	useSearchParams,
 } from "react-router";
@@ -35,6 +36,7 @@ import { useDashboard } from "#/modules/dashboard/useDashboard";
 import { debugWorkspaceBuildSearchParam } from "#/modules/workspaces/workspaceBuildDebugLink";
 import { mobileViewportMediaQuery } from "#/utils/mobile";
 import { isUUID } from "#/utils/uuid";
+import type { AgentsPageOutletContext } from "../AgentsPageLayout";
 import {
 	AgentCreateForm,
 	type AgentCreatePrefill,
@@ -55,6 +57,7 @@ import { hasHighlightComposerState } from "../utils/composerHighlight";
 import { type DeepLinkState, readDeepLinkState } from "../utils/deepLinkState";
 import {
 	buildAgentChatPath,
+	buildAgentProjectPath,
 	hasNewChatComposerIntent,
 	newChatSearchParam,
 	promptSearchParam,
@@ -98,22 +101,24 @@ const DebugWorkspaceBuildAlert: React.FC<DebugWorkspaceBuildAlertProps> = ({
 const isConflictError = (error: unknown) =>
 	isApiError(error) && error.response.status === 409;
 
-const useNewChatComposerState = (projectId: string | undefined) => {
+const useNewChatComposerState = () => {
 	const location = useLocation();
 	const isMobile = useMediaQuery(mobileViewportMediaQuery);
 	// The highlight state persists on its history entry, so only a location
 	// key that differs from the one at mount is a fresh New chat click.
 	// Mounting on that entry (a reload, or Back to it) must not replay it.
 	const [mountLocationKey] = useState(location.key);
-	const isNewChatComposerScreen =
-		projectId === undefined &&
-		hasNewChatComposerIntent(location.search, location.state);
+	const isNewChatComposerScreen = hasNewChatComposerIntent(
+		location.search,
+		location.state,
+	);
 	const shouldHighlight =
 		(isMobile && isNewChatComposerScreen) ||
 		(hasHighlightComposerState(location.state) &&
 			location.key !== mountLocationKey);
 	return {
 		isNewChatComposerScreen,
+		isMobileNewChatScreen: isMobile && isNewChatComposerScreen,
 		composerHighlightKey: shouldHighlight ? location.key : undefined,
 	};
 };
@@ -140,6 +145,78 @@ const withoutNewChatParam = (search: string): string => {
 	const searchParams = new URLSearchParams(search);
 	searchParams.delete(newChatSearchParam);
 	return searchParams.toString();
+};
+
+type ProjectMobileHeaderOptions = {
+	projectId: string | undefined;
+	project: TypesGen.ChatProject | undefined;
+	isMobileNewChatScreen: boolean;
+	forwardedSearch: string;
+};
+
+const getProjectMobileHeader = ({
+	projectId,
+	project,
+	isMobileNewChatScreen,
+	forwardedSearch,
+}: ProjectMobileHeaderOptions): Pick<
+	React.ComponentProps<typeof AgentPageHeader>,
+	"mobileBack" | "mobileTitle" | "hideMobileActions"
+> => {
+	if (projectId === undefined) {
+		return {};
+	}
+	// The layout hides the chat list on project routes on mobile, so the
+	// loading, error and not-found states need the way back too.
+	const isProjectPage = project !== undefined && !isMobileNewChatScreen;
+	return {
+		mobileBack: {
+			to:
+				project && isMobileNewChatScreen
+					? {
+							pathname: buildAgentProjectPath({ projectId }),
+							search: withoutNewChatParam(forwardedSearch),
+						}
+					: { pathname: "/agents", search: forwardedSearch },
+			label: "Back",
+			alignWithChatTopBar: true,
+		},
+		// The project page puts its own title and actions menu in this row.
+		mobileTitle: isProjectPage ? undefined : (project?.name ?? "Project"),
+		hideMobileActions: true,
+	};
+};
+
+type ProjectContentProps = {
+	project: TypesGen.ChatProject;
+	isMobileNewChatScreen: boolean;
+	children: React.ReactNode;
+};
+
+/** Shows the project page, or only its composer on mobile after New. */
+const ProjectContent: React.FC<ProjectContentProps> = ({
+	project,
+	isMobileNewChatScreen,
+	children,
+}) => {
+	const { onStartNewChat, onNewChatPointerActivation } =
+		useOutletContext<AgentsPageOutletContext | undefined>() ?? {};
+	if (isMobileNewChatScreen) {
+		return (
+			<AgentCreateFormFrame isProjectPage isNewChatComposerScreen>
+				{children}
+			</AgentCreateFormFrame>
+		);
+	}
+	return (
+		<ProjectPage
+			project={project}
+			onNewChat={onStartNewChat ? () => onStartNewChat(project.id) : undefined}
+			onNewChatPointerActivation={onNewChatPointerActivation}
+		>
+			{children}
+		</ProjectPage>
+	);
 };
 
 const AgentCreatePage: React.FC = () => {
@@ -219,8 +296,11 @@ const AgentCreatePageContent: React.FC<AgentCreatePageContentProps> = ({
 	const webPush = useWebpushNotifications();
 	const [chimeEnabled, setChimeEnabledState] = useState(getChimeEnabled);
 
-	const { isNewChatComposerScreen, composerHighlightKey } =
-		useNewChatComposerState(projectId);
+	const {
+		isNewChatComposerScreen,
+		isMobileNewChatScreen,
+		composerHighlightKey,
+	} = useNewChatComposerState();
 
 	const linkState = readDeepLinkState(location.state);
 	const debugLinkParam = searchParams.get(debugWorkspaceBuildSearchParam);
@@ -493,17 +573,12 @@ const AgentCreatePageContent: React.FC<AgentCreatePageContentProps> = ({
 	return (
 		<>
 			<AgentPageHeader
-				// The layout hides the chat list on project routes on mobile, so
-				// the loading, error and not-found states need the way back too.
-				mobileBack={
-					projectId !== undefined
-						? {
-								to: { pathname: "/agents", search: forwardedSearch },
-								label: "Back",
-								alignWithChatTopBar: true,
-							}
-						: undefined
-				}
+				{...getProjectMobileHeader({
+					projectId,
+					project,
+					isMobileNewChatScreen,
+					forwardedSearch,
+				})}
 				floating={project !== undefined}
 			>
 				<ChimeButton enabled={chimeEnabled} onToggle={toggleChime} />
@@ -549,7 +624,12 @@ const AgentCreatePageContent: React.FC<AgentCreatePageContentProps> = ({
 			) : isPrefillLoading ? (
 				<Loader className="flex-1" label="Loading workspace build logs" />
 			) : project ? (
-				<ProjectPage project={project}>{form}</ProjectPage>
+				<ProjectContent
+					project={project}
+					isMobileNewChatScreen={isMobileNewChatScreen}
+				>
+					{form}
+				</ProjectContent>
 			) : (
 				<AgentCreateFormFrame
 					isProjectPage={projectId !== undefined}

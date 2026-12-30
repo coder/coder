@@ -1,4 +1,16 @@
+import { cn } from "cn";
+import { ChevronDownIcon } from "lucide-react";
+import { useState } from "react";
 import type { ChatProject } from "#/api/typesGenerated";
+import { Button } from "#/components/Button/Button";
+import {
+	Collapsible,
+	CollapsibleContent,
+	CollapsibleTrigger,
+} from "#/components/Collapsible/Collapsible";
+import { useMediaQuery } from "#/hooks/useMediaQuery";
+import { mobileViewportMediaQuery } from "#/utils/mobile";
+import { NewChatFab } from "../NewChatFab";
 import { ProjectChatsList } from "./ProjectChatsList";
 import { ProjectDetailsPanel } from "./ProjectDetailsPanel";
 import { ProjectHeaderSection } from "./ProjectHeaderSection";
@@ -6,19 +18,67 @@ import { ProjectHeaderSection } from "./ProjectHeaderSection";
 type ProjectPageProps = {
 	readonly project: ChatProject;
 	readonly children: React.ReactNode;
+	readonly onNewChat?: () => void;
+	readonly onNewChatPointerActivation?: () => void;
 };
 
 export const ProjectPage: React.FC<ProjectPageProps> = ({
 	project,
 	children,
-}) => (
-	// flex-1 bounds the page to the layout's height. On mobile the header
-	// stays in place as a top bar, as in a chat, and only the content under
-	// it scrolls.
-	<div className="flex flex-1 flex-col overflow-hidden sm:overflow-auto sm:px-[85.5px] sm:pt-6">
-		<div className="mx-auto flex w-full max-w-6xl flex-col @container max-sm:min-h-0 max-sm:flex-1 sm:pb-8">
-			<ProjectHeaderSection key={project.id} project={project} />
-			<div className="flex flex-col max-sm:flex-1 max-sm:overflow-auto max-sm:px-4 max-sm:pb-8">
+	onNewChat,
+	onNewChatPointerActivation,
+}) => {
+	const isMobileViewport = useMediaQuery(mobileViewportMediaQuery);
+	const [isDetailsExpanded, setIsDetailsExpanded] = useState(false);
+
+	if (isMobileViewport) {
+		return (
+			<div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
+				<ProjectHeaderSection project={project} />
+				<div className="mx-auto w-full max-w-6xl shrink-0 px-4">
+					{project.description && (
+						<p className="m-0 mt-1 text-sm text-content-secondary wrap-anywhere">
+							{project.description}
+						</p>
+					)}
+					<Collapsible
+						open={isDetailsExpanded}
+						onOpenChange={setIsDetailsExpanded}
+					>
+						<CollapsibleTrigger asChild>
+							<Button
+								variant="subtle"
+								className="h-9 w-full justify-between px-0 text-content-secondary"
+							>
+								Project details
+								<ChevronDownIcon
+									className={cn(
+										"size-4 transition-transform",
+										isDetailsExpanded && "rotate-180",
+									)}
+								/>
+							</Button>
+						</CollapsibleTrigger>
+						<CollapsibleContent className="pb-3">
+							<ProjectDetailsPanel project={project} />
+						</CollapsibleContent>
+					</Collapsible>
+				</div>
+				<ProjectChatsList project={project} />
+				{onNewChat && (
+					<NewChatFab
+						onPointerActivation={onNewChatPointerActivation}
+						onClick={onNewChat}
+					/>
+				)}
+			</div>
+		);
+	}
+
+	return (
+		<div className="flex flex-1 flex-col overflow-hidden sm:overflow-auto sm:px-[85.5px] sm:pt-16 md:pt-6">
+			<div className="mx-auto flex w-full max-w-6xl flex-col @container sm:pb-8">
+				<ProjectHeaderSection project={project} />
 				{project.description && (
 					<p className="m-0 mt-1 text-sm text-content-secondary wrap-anywhere">
 						{project.description}
@@ -26,8 +86,6 @@ export const ProjectPage: React.FC<ProjectPageProps> = ({
 				)}
 				<div className="mt-24 flex flex-col gap-14">
 					{children}
-					{/* Columns follow the page width rather than the viewport, which
-					    the agents sidebar narrows. */}
 					<div className="grid grid-cols-1 gap-8 @4xl:grid-cols-[minmax(0,554fr)_minmax(0,310fr)]">
 						<ProjectChatsList project={project} />
 						<ProjectDetailsPanel project={project} />
@@ -35,5 +93,5 @@ export const ProjectPage: React.FC<ProjectPageProps> = ({
 				</div>
 			</div>
 		</div>
-	</div>
-);
+	);
+};
