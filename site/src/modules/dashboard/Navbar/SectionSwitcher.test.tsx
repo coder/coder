@@ -12,18 +12,34 @@ import {
 import { AppearanceProvider } from "#/theme/appearance";
 import { SectionSwitcher } from "./SectionSwitcher";
 
-const renderSwitcher = (route = "/workspaces") => {
+const renderSwitcher = (
+	route = "/workspaces",
+	agentsAutomationsEnabled = false,
+	agentsAutomationsSearch?: string,
+) =>
 	render(
 		<MemoryRouter initialEntries={[route]}>
-			<SectionSwitcher adminPermissions={{}} canCreateChat />
+			<SectionSwitcher
+				adminPermissions={{}}
+				canCreateChat
+				agentsAutomationsEnabled={agentsAutomationsEnabled}
+				agentsAutomationsSearch={agentsAutomationsSearch}
+			/>
 			<CurrentRoute />
 		</MemoryRouter>,
 	);
-};
 
 const CurrentRoute: React.FC = () => {
 	const location = useLocation();
-	return <output aria-label="Current route">{location.pathname}</output>;
+	return (
+		<>
+			<output aria-label="Current route">{location.pathname}</output>
+			<output aria-label="Current search">{location.search}</output>
+			<output aria-label="Current route state">
+				{JSON.stringify(location.state)}
+			</output>
+		</>
+	);
 };
 
 const renderProxySwitcher = (
@@ -84,6 +100,25 @@ describe("SectionSwitcher", () => {
 		).toHaveTextContent(/^\/agents\/projects$/);
 	});
 
+	it("navigates to Automations and preserves search", async () => {
+		const user = userEvent.setup();
+		const routeSearch = "?project_id=project-1";
+		const automationSearch = "?archived=archived";
+		renderSwitcher(`/agents${routeSearch}`, true, automationSearch);
+
+		await user.click(screen.getByRole("button", { name: "Agents" }));
+		await user.click(
+			await screen.findByRole("menuitem", { name: "Automations" }),
+		);
+
+		expect(
+			screen.getByRole("status", { name: "Current route" }),
+		).toHaveTextContent(/^\/agents\/automations$/);
+		expect(
+			screen.getByRole("status", { name: "Current search" }),
+		).toHaveTextContent(automationSearch);
+	});
+
 	it.each([
 		{
 			proxyLatencies: MockProxyLatencies,
@@ -106,6 +141,56 @@ describe("SectionSwitcher", () => {
 			screen.getByRole("menuitem", { name });
 		},
 	);
+
+	it("preserves search when navigating to Projects", async () => {
+		const user = userEvent.setup();
+		const search = "?project_id=project-1";
+		render(
+			<MemoryRouter initialEntries={[`/agents/chat-1${search}`]}>
+				<SectionSwitcher
+					adminPermissions={{}}
+					canCreateChat
+					agentsProjectsSearch={search}
+				/>
+				<CurrentRoute />
+			</MemoryRouter>,
+		);
+
+		await user.click(screen.getByRole("button", { name: "Agents" }));
+		await user.click(await screen.findByRole("menuitem", { name: "Projects" }));
+
+		expect(
+			screen.getByRole("status", { name: "Current route" }),
+		).toHaveTextContent(/^\/agents\/projects$/);
+		expect(
+			screen.getByRole("status", { name: "Current search" }),
+		).toHaveTextContent(search);
+	});
+
+	it("preserves the return route when navigating to Settings", async () => {
+		const user = userEvent.setup();
+		const from = "/agents/chat-1?project_id=project-1";
+		render(
+			<MemoryRouter initialEntries={[from]}>
+				<SectionSwitcher
+					adminPermissions={{}}
+					canCreateChat
+					agentsSettingsState={{ from }}
+				/>
+				<CurrentRoute />
+			</MemoryRouter>,
+		);
+
+		await user.click(screen.getByRole("button", { name: "Agents" }));
+		await user.click(await screen.findByRole("menuitem", { name: "Settings" }));
+
+		expect(
+			screen.getByRole("status", { name: "Current route" }),
+		).toHaveTextContent(/^\/agents\/settings$/);
+		expect(
+			screen.getByRole("status", { name: "Current route state" }),
+		).toHaveTextContent(from);
+	});
 
 	it("selects a healthy proxy and refreshes its latency", async () => {
 		const user = userEvent.setup();

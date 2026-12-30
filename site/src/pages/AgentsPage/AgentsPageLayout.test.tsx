@@ -64,9 +64,8 @@ import {
 	createMockWebSocket,
 	type MockWebSocketServer,
 } from "#/testHelpers/websockets";
+import { belowMdViewportMediaQuery } from "#/utils/mobile";
 import { OneWayWebSocket } from "#/utils/OneWayWebSocket";
-import AgentAutomationsPage from "./AgentAutomationsPage/AgentAutomationsPage";
-import AgentCreateAutomationPage from "./AgentCreateAutomationPage/AgentCreateAutomationPage";
 import AgentCreatePage from "./AgentCreatePage/AgentCreatePage";
 import AgentsPageLayout, {
 	type AgentsPageOutletContext,
@@ -138,10 +137,21 @@ beforeEach(() => {
 
 afterEach(() => {
 	vi.restoreAllMocks();
+	vi.unstubAllGlobals();
 	localStorage.clear();
 });
 
 describe("AgentsPageLayout New chat", () => {
+	it("clears the saved draft from the sidebar New chat action", async () => {
+		vi.spyOn(API.experimental, "getChats").mockResolvedValue([]);
+		localStorage.setItem(emptyInputStorageKey, "draft the user typed earlier");
+		const user = userEvent.setup();
+		renderLayout();
+
+		await user.click(await screen.findByRole("link", { name: "New chat" }));
+
+		expect(localStorage.getItem(emptyInputStorageKey)).toBeNull();
+	});
 	// A prompt link always replaces the draft in the composer, so New chat
 	// keeps it. A debug link can fall back to the draft-backed composer, so
 	// New chat clears the draft as it does on a plain composer.
@@ -168,72 +178,19 @@ describe("AgentsPageLayout New chat", () => {
 		},
 	);
 
-	it.each(["/agents/chat-1", "/agents/projects/project-1"])(
-		"keeps the plain composer's draft when leaving %s",
-		async (route) => {
-			vi.spyOn(API.experimental, "getChats").mockResolvedValue([]);
-			localStorage.setItem(
-				emptyInputStorageKey,
-				"draft the user typed earlier",
-			);
-			const user = userEvent.setup();
+	it("keeps the plain composer's draft when leaving a project page", async () => {
+		vi.spyOn(API.experimental, "getChats").mockResolvedValue([]);
+		localStorage.setItem(emptyInputStorageKey, "draft the user typed earlier");
+		const user = userEvent.setup();
 
-			const { router } = renderLayout(route);
-			await user.click(await screen.findByRole("link", { name: "New chat" }));
+		const { router } = renderLayout("/agents/projects/project-1");
+		await user.click(await screen.findByRole("link", { name: "New chat" }));
 
-			await waitFor(() =>
-				expect(router.state.location.pathname).toBe("/agents"),
-			);
-			expect(localStorage.getItem(emptyInputStorageKey)).toBe(
-				"draft the user typed earlier",
-			);
-		},
-	);
-});
-
-it("opens automations from mobile actions and returns to the filtered chat list", async () => {
-	vi.spyOn(API, "getExperiments").mockResolvedValue(["chat-automations"]);
-	vi.spyOn(API.experimental, "getChats").mockResolvedValue([]);
-	vi.spyOn(API.experimental, "getChatProjects").mockResolvedValue([]);
-	vi.spyOn(API.experimental, "getChatProjectSummaries").mockResolvedValue([]);
-	vi.spyOn(API.experimental, "getChatAutomations").mockResolvedValue([]);
-	const user = userEvent.setup();
-	const { router } = renderWithAuth(<AgentsPageLayout />, {
-		path: "/agents",
-		route: "/agents?archived=archived",
-		children: [
-			{ index: true, element: <AgentPageHeader /> },
-			{ path: "automations", element: <AgentAutomationsPage /> },
-			{ path: "automations/new", element: <AgentCreateAutomationPage /> },
-		],
+		await waitFor(() => expect(router.state.location.pathname).toBe("/agents"));
+		expect(localStorage.getItem(emptyInputStorageKey)).toBe(
+			"draft the user typed earlier",
+		);
 	});
-	await user.click(await screen.findByRole("button", { name: "More options" }));
-	const automationsLink = await screen.findByRole("menuitem", {
-		name: "Automations",
-	});
-	act(() => automationsLink.focus());
-	await user.keyboard("{Enter}");
-	await waitFor(() =>
-		expect(router.state.location.pathname).toBe("/agents/automations"),
-	);
-	await waitFor(() =>
-		expect(screen.getByRole("region", { name: "Automations" })).toHaveFocus(),
-	);
-	expect(document.title).toBe("Automations - Agents - Coder");
-	await user.click(screen.getByRole("link", { name: "Create automation" }));
-	await waitFor(() =>
-		expect(router.state.location.pathname).toBe("/agents/automations/new"),
-	);
-	await user.click(
-		await screen.findByRole("link", { name: "Automations", current: false }),
-	);
-	await waitFor(() =>
-		expect(router.state.location.pathname).toBe("/agents/automations"),
-	);
-	await user.click(await screen.findByRole("link", { name: "Back" }));
-	await waitFor(() => expect(router.state.location.pathname).toBe("/agents"));
-	await waitFor(() => expect(document.title).toBe("Agents - Coder"));
-	expect(router.state.location.search).toBe("?archived=archived");
 });
 
 it("signs out from the mobile header user menu", async () => {
@@ -241,6 +198,12 @@ it("signs out from the mobile header user menu", async () => {
 	vi.spyOn(API.experimental, "getChatProjects").mockResolvedValue([]);
 	vi.spyOn(API.experimental, "getChatProjectSummaries").mockResolvedValue([]);
 	const logout = vi.spyOn(API, "logout").mockResolvedValue();
+	vi.stubGlobal("matchMedia", (query: string) => ({
+		matches: query === belowMdViewportMediaQuery,
+		media: query,
+		addEventListener: vi.fn(),
+		removeEventListener: vi.fn(),
+	}));
 	const user = userEvent.setup();
 	renderWithAuth(<AgentsPageLayout />, {
 		path: "/agents",

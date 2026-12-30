@@ -466,10 +466,6 @@ const AgentCreatePageContent: React.FC<AgentCreatePageContentProps> = ({
 						: undefined
 				}
 				floating={project !== undefined}
-				chimeEnabled={chimeEnabled}
-				onToggleChime={handleChimeToggle}
-				webPush={webPush}
-				onToggleNotifications={handleNotificationToggle}
 			>
 				<ChimeButton enabled={chimeEnabled} onToggle={handleChimeToggle} />
 				<WebPushButton webPush={webPush} onToggle={handleNotificationToggle} />

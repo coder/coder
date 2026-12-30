@@ -301,7 +301,14 @@ const agentsWithChatTopBarRouting = {
 const meta: Meta<typeof AgentsPageLayout> = {
 	title: "pages/AgentsPage/AgentsPageLayout",
 	component: AgentsPageLayout,
-	decorators: [withAuthProvider, withDashboardProvider, withWebSocket],
+	// The mobile header's section switcher reads the workspace proxy, which
+	// RequireAuth provides in the app.
+	decorators: [
+		withAuthProvider,
+		withDashboardProvider,
+		withWebSocket,
+		withProxyProvider(),
+	],
 	parameters: {
 		layout: "fullscreen",
 		// The layout opens a chat-watch WebSocket on mount. An empty
@@ -920,8 +927,8 @@ export const WithChatList: Story = {
 	},
 };
 
-// 320x256 matches a 1280px window at 400% zoom, where the chat list must keep
-// a usable height next to the composer.
+// Keep the chat list and composer visible in the 320x256 frame. The floating
+// New action stays over the list without covering its last row or the composer.
 export const ShortMobileViewport: Story = {
 	beforeEach: WithChatList.beforeEach,
 	decorators: [
@@ -1386,7 +1393,6 @@ const mockAgentChatPageAPIs = () => {
 };
 
 export const ArchiveWatchEventKeepsOpenChatMounted: Story = {
-	decorators: [withProxyProvider()],
 	beforeEach: () => {
 		mockChats([watchedChat()]);
 		return mockAgentChatPageAPIs();
@@ -1401,7 +1407,6 @@ export const ArchiveWatchEventKeepsOpenChatMounted: Story = {
 };
 
 export const UnarchiveWatchEventRecoversArchivedChat: Story = {
-	decorators: [withProxyProvider()],
 	beforeEach: () => {
 		mockChats([watchedChat({ archived: true })]);
 		return mockAgentChatPageAPIs();
@@ -1620,6 +1625,15 @@ export const ProjectsList: Story = {
 			{ key: chatProjectsKey, data: [MockChatProject] },
 			{ key: chatProjectSummariesKey, data: [MockChatProjectSummary] },
 		],
+	},
+};
+
+export const ShortMobileProjectsList: Story = {
+	...ProjectsList,
+	decorators: ShortMobileViewport.decorators,
+	parameters: {
+		...ProjectsList.parameters,
+		...ShortMobileViewport.parameters,
 	},
 };
 

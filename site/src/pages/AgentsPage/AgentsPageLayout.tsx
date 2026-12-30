@@ -570,9 +570,11 @@ const AgentsPageLayout: React.FC = () => {
 
 	// Mobile can't fit the sidebar nav and content side by side,
 	// so we show one or the other depending on the route depth.
-	const sidebarView = sidebarViewFromPath(location.pathname);
-	const isSettingsPanel = isSettingsView(sidebarView);
-	const isSettingsIndex = isSettingsPanel && !sidebarView.section;
+	const layoutClasses = getAgentsPageLayoutClasses(
+		getAgentsPageLayoutState(location.pathname, agentId),
+		agentId,
+		isSidebarCollapsed,
+	);
 
 	// The sidebar expects plain string error messages, but the outlet
 	// context carries structured ChatDetailError objects.
@@ -609,17 +611,7 @@ const AgentsPageLayout: React.FC = () => {
 			className="flex h-full min-h-0 flex-col overflow-y-auto bg-surface-primary sm:flex-row sm:overflow-hidden"
 		>
 			<title>{pageTitle("Agents")}</title>
-			<ResizableChatsSidebarFrame
-				className={cn(
-					"sm:h-full sm:min-h-0 sm:border-b-0",
-					agentId
-						? "hidden sm:block shrink-0 h-[42dvh] min-h-60 border-b"
-						: isPlainComposerRoute || isSettingsIndex
-							? "order-2 sm:order-0 flex-1 min-h-60 border-b sm:flex-none sm:border-t-0 sm:border-b-0"
-							: "hidden sm:block shrink-0",
-					isSidebarCollapsed && "sm:hidden",
-				)}
-			>
+			<ResizableChatsSidebarFrame className={layoutClasses.sidebar}>
 				<ChatsSidebar
 					chats={chatList}
 					currentUserId={user.id}
@@ -652,17 +644,56 @@ const AgentsPageLayout: React.FC = () => {
 					canManageAgentSettings={canManageAgentSettings}
 				/>
 			</ResizableChatsSidebarFrame>
-			<div
-				data-testid="agents-main-panel"
-				className={cn(
-					"relative min-h-0 min-w-0 flex-1 flex-col bg-surface-primary",
-					isSettingsIndex ? "hidden sm:flex" : "flex",
-					isPlainComposerRoute && "contents sm:flex sm:flex-1 sm:flex-col",
-				)}
-			>
+			<div data-testid="agents-main-panel" className={layoutClasses.main}>
 				<Outlet context={outletContextValue} />
 			</div>
 		</div>
 	);
 };
+
+const getAgentsPageLayoutState = (
+	pathname: string,
+	agentId: string | undefined,
+) => {
+	const sidebarView = sidebarViewFromPath(pathname);
+	const isSettingsPanel = isSettingsView(sidebarView);
+	const isSettingsIndex = isSettingsPanel && !sidebarView.section;
+	const isSettingsDetail = isSettingsPanel && Boolean(sidebarView.section);
+	const isProjectsRoute =
+		!isSettingsPanel &&
+		(sidebarView.projectId !== undefined || Boolean(sidebarView.projectsPage));
+
+	return {
+		isSettingsIndex,
+		isSettingsDetail,
+		isProjectsRoute,
+		isMainPanelContents:
+			!agentId &&
+			!isProjectsRoute &&
+			!isSettingsDetail &&
+			sidebarView.panel === "chats",
+	};
+};
+
+const getAgentsPageLayoutClasses = (
+	layoutState: ReturnType<typeof getAgentsPageLayoutState>,
+	agentId: string | undefined,
+	isSidebarCollapsed: boolean,
+) => ({
+	sidebar: cn(
+		"sm:h-full sm:min-h-0 sm:border-b-0",
+		agentId
+			? "hidden sm:block shrink-0 h-[42dvh] min-h-60 border-b"
+			: layoutState.isSettingsDetail || layoutState.isProjectsRoute
+				? "hidden sm:block shrink-0"
+				: "order-2 sm:order-0 flex-1 min-h-60 border-b sm:flex-none sm:border-t-0 sm:border-b-0",
+		isSidebarCollapsed && "sm:hidden",
+	),
+	main: cn(
+		"relative min-h-0 min-w-0 flex-1 flex-col bg-surface-primary",
+		layoutState.isSettingsIndex ? "hidden sm:flex" : "flex",
+		layoutState.isMainPanelContents && "contents sm:flex sm:flex-1 sm:flex-col",
+	),
+});
+
 export default AgentsPageLayout;
