@@ -63,7 +63,7 @@ func (r *RootCmd) statusWorkspaceSharing() *serpent.Command {
 				return xerrors.Errorf("unable to fetch ACL for Workspace: %w", err)
 			}
 
-			out, err := workspaceACLToTable(inv.Context(), &acl)
+			out, err := workspaceACLToTable(&acl)
 			if err != nil {
 				return err
 			}
@@ -185,7 +185,7 @@ func (r *RootCmd) shareWorkspace() *serpent.Command {
 				return xerrors.Errorf("could not fetch current workspace ACL after sharing %w", err)
 			}
 
-			out, err := workspaceACLToTable(inv.Context(), &acl)
+			out, err := workspaceACLToTable(&acl)
 			if err != nil {
 				return err
 			}
@@ -284,7 +284,7 @@ func (r *RootCmd) unshareWorkspace() *serpent.Command {
 				return xerrors.Errorf("could not fetch current workspace ACL after sharing %w", err)
 			}
 
-			out, err := workspaceACLToTable(inv.Context(), &acl)
+			out, err := workspaceACLToTable(&acl)
 			if err != nil {
 				return err
 			}
@@ -311,7 +311,7 @@ func stringToWorkspaceRole(role string) (codersdk.WorkspaceRole, error) {
 	}
 }
 
-func workspaceACLToTable(ctx context.Context, acl *codersdk.WorkspaceACL) (string, error) {
+func workspaceACLToTable(acl *codersdk.WorkspaceACL) (string, error) {
 	type workspaceShareRow struct {
 		User    string                 `table:"user"`
 		Group   string                 `table:"group,default_sort"`
@@ -328,10 +328,6 @@ func workspaceACLToTable(ctx context.Context, acl *codersdk.WorkspaceACL) (strin
 			break
 		}
 	}
-	formatter := cliui.NewOutputFormatter(
-		cliui.TableFormat([]workspaceShareRow{}, columns),
-		cliui.JSONFormat())
-
 	outputRows := make([]workspaceShareRow, 0)
 	for _, user := range acl.Users {
 		if user.Role == codersdk.WorkspaceRoleDeleted {
@@ -364,12 +360,7 @@ func workspaceACLToTable(ctx context.Context, acl *codersdk.WorkspaceACL) (strin
 			Expires: "-",
 		})
 	}
-	out, err := formatter.Format(ctx, outputRows)
-	if err != nil {
-		return "", err
-	}
-
-	return out, nil
+	return cliui.DisplayTable(outputRows, "", columns)
 }
 
 type fetchUsersAndGroupsParams struct {

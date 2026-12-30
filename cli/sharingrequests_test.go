@@ -95,3 +95,36 @@ func TestSharingAddExpiresIn(t *testing.T) {
 	require.NotNil(t, acl.Users[0].ExpiresAt)
 	require.WithinDuration(t, time.Now().Add(45*time.Minute), *acl.Users[0].ExpiresAt, time.Minute)
 }
+
+// A share list with no end time prints the same columns as before the
+// end time existed, so scripts that read the table keep working.
+func TestSharingStatusHidesExpiresWithoutEndTime(t *testing.T) {
+	t.Parallel()
+
+	client, db := coderdtest.NewWithDatabase(t, nil)
+	first := coderdtest.CreateFirstUser(t, client)
+	ownerClient, owner := coderdtest.CreateAnotherUser(t, client, first.OrganizationID)
+	_, other := coderdtest.CreateAnotherUser(t, client, first.OrganizationID)
+	workspace := dbfake.WorkspaceBuild(t, db, database.WorkspaceTable{
+		OwnerID:        owner.ID,
+		OrganizationID: first.OrganizationID,
+	}).Do().Workspace
+
+	ctx := testutil.Context(t, testutil.WaitMedium)
+	for _, args := range [][]string{
+		{"sharing", "add", workspace.Name, "--user", other.Username},
+		{"sharing", "status", workspace.Name},
+		{"sharing", "remove", workspace.Name, "--user", other.Username},
+	} {
+		inv, root := clitest.New(t, args...)
+		clitest.SetupConfig(t, ownerClient, root)
+		out := new(bytes.Buffer)
+		inv.Stdout = out
+		require.NoError(t, inv.WithContext(ctx).Run())
+		// Removing the only entry leaves no rows, so no table is printed.
+		if args[1] != "remove" {
+			require.Contains(t, out.String(), "ROLE", args[1])
+		}
+		require.NotContains(t, out.String(), "EXPIRES", args[1])
+	}
+}
